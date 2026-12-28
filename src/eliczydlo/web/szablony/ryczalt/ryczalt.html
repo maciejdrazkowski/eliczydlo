@@ -65,6 +65,18 @@
   </form>
 </section>
 
+<section aria-labelledby="naglowek-przychod-roku">
+  <div class="karta-naglowek"><h2 id="naglowek-przychod-roku">Kompletność ewidencji roku</h2></div>
+  {% if wynik_przychod_roku %}{{ komunikat("blad" if wynik_przychod_roku.blad else "ok", wynik_przychod_roku.tekst) }}{% if wynik_przychod_roku.powtorka and not wynik_przychod_roku.blad %}{{ nota_powtorki() }}{% endif %}{% endif %}
+  <form method="post" action="/ryczalt/przychod-roku">
+    <input type="hidden" name="token_operacji" value="{{ token_przychod_roku }}">
+    <label for="przychod-roku-rok">Rok ewidencji (RRRR)</label>
+    <input type="text" id="przychod-roku-rok" name="rok" required inputmode="numeric" autocomplete="off" value="{{ rok_napis }}">
+    <p>Potwierdź, że ewidencja za ten rok ma cały przychód z działalności, także za miesiące przed pierwszym wpisem. Bez tego wpłaty kwartalne na następny rok nie liczą sumy z ewidencji.</p>
+    <button type="submit" id="przycisk-przychod-roku">Potwierdź kompletność roku</button>
+  </form>
+</section>
+
 <section aria-labelledby="naglowek-najem">
   <div class="karta-naglowek"><h2 id="naglowek-najem">Cecha najmu wpisu punktu 4</h2></div>
   <p class="przytlumiony">Wpis punktu 4 sprzed migracji 0252 nie ma cechy najmu prywatnego, a bez niej program nie liczy zaliczki, składki zdrowotnej ani DRA. Podaj nr z kolumny „Nr” i odpowiedź: program nie zgaduje.</p>

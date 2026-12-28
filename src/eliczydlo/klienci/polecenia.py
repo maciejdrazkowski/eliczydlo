@@ -14583,6 +14583,18 @@ def dodaj_przychod_ryczalt(
 
 
 
+def potwierdz_przychod_roku_ryczalt(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    kontekst: Kontekst,
+) -> None:
+    """Potwierdzenie, że ewidencja ryczałtu za `rok` ma cały przychód, mimo pierwszego wpisu po stycznii. Okno, strona
+    i CLI `ryczalt przychod-roku potwierdz` wołają tę samą usługę."""
+    uslugi_ryczalt.potwierdz_przychod_roku(conn, rok=rok, kontekst=kontekst)
+
+
 def skoryguj_przychod_ryczalt(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

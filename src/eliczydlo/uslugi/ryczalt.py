@@ -1340,6 +1340,32 @@ def _przychod_roku_znany(conn: sqlite3.Connection, rok: int) -> bool:
     return wpis is not None
 
 
+#: Encja dziennika dla potwierdzenia kompletności przychodu roku (art. 21 ust. 1b), wzorem `podmiot.pkd`.
+_ENCJA_PRZYCHODU_ROKU = "ryczalt_przychod_roku"
+
+
+def _przychod_roku_potwierdzony(conn: sqlite3.Connection, rok: int) -> bool:
+    return any(json.loads(str(w["dane_po"]))["rok"] == rok for w in dziennik.wpisy(conn, _ENCJA_PRZYCHODU_ROKU))
+
+
+def potwierdz_przychod_roku(conn: sqlite3.Connection, *, rok: int, kontekst: Kontekst) -> None:
+    """Człowiek potwierdza, że ewidencja ryczałtu za `rok` ma cały przychód z działalności, choć pierwszy wpis jest
+    po stycznii. Bez tego potwierdzenia suma roku nie wchodzi do limitu wpłat kwartalnych następnego roku."""
+    pierwszy = miesiac_pierwszego_przychodu(conn, rok=rok)
+    if pierwszy is None:
+        raise NieprawidloweDaneError(
+            f"Ewidencja ryczałtu za {rok} r. nie ma wpisów, więc nie ma czego potwierdzać.",
+            kod="ryczalt.przychod_roku_brak_wpisow",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        dziennik.zapisz(
+            conn,
+            operacja="ryczalt_przychod_roku_potwierdzony",
+            encja=_ENCJA_PRZYCHODU_ROKU,
+            dane_po={"rok": rok, "pierwszy_miesiac": pierwszy},
+        )
+
+
 def _podstawa_wplat_kwartalnych(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, kurs_euro: Decimal | None
 ) -> str:
@@ -1362,12 +1388,22 @@ def _podstawa_wplat_kwartalnych(
                 kod="ryczalt.kurs_wymagany",
             )
         kurs_euro = potwierdzony.kurs
-    if not _przychod_roku_znany(conn, rok - 1):
+    pierwszy = miesiac_pierwszego_przychodu(conn, rok=rok - 1)
+    if not _przychod_roku_znany(conn, rok - 1) or pierwszy is None:
         raise PodatkiError(
             f"Program nie zna całego przychodu za {rok - 1} r.: rok nie był w całości na ryczałcie z ewidencją "
             "w programie. Limit 200 000 euro liczy przychody z działalności prowadzonej samodzielnie "
             "(art. 21 ust. 1b), więc program nie zgaduje sumy. Wpłaty kwartalne nie są przyznane, zostają miesięczne.",
             kod="ryczalt.przychod_roku_poprzedniego_nieznany",
+        )
+    oczekiwany = _pierwszy_dzien_roku(conn, rok - 1)
+    if pierwszy > f"{oczekiwany:%Y-%m}" and not _przychod_roku_potwierdzony(conn, rok - 1):
+        raise PodatkiError(
+            f"Ewidencja ryczałtu za {rok - 1} r. ma pierwszy przychód dopiero w {pierwszy}, a działalność na "
+            f"ryczałcie była od {oczekiwany:%Y-%m}. Program nie wie, czy przychody wcześniejszych miesięcy są poza "
+            f"ewidencją, więc suma z ewidencji od {pierwszy} wymaga potwierdzenia kompletności: "
+            f"`ryczalt przychod-roku potwierdz --rok {rok - 1}`.",
+            kod="ryczalt.przychod_roku_do_potwierdzenia",
         )
     limit_zl = przelicz_na_zlote(_LIMIT_WPLAT_KWARTALNYCH_EURO, kurs_euro)
     przychod = _przychod_roku_do_limitu(conn, rok - 1)
@@ -1379,7 +1415,7 @@ def _podstawa_wplat_kwartalnych(
         )
     return (
         f"przychód {rok - 1} r. {przychod} zł nie przekracza 200 000 euro "
-        f"({limit_zl} zł przy kursie {kurs_euro})"
+        f"({limit_zl} zł przy kursie {kurs_euro}), suma z ewidencji od {pierwszy}"
     )
 
 

@@ -16027,6 +16027,27 @@ def _polecenie_ryczalt_najem_ustaw(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_ryczalt_przychod_roku_potwierdz(args: argparse.Namespace) -> int:
+    """`ryczalt przychod-roku potwierdz --rok RRRR`: człowiek potwierdza, że ewidencja roku ma cały przychód z działalności,
+    choć pierwszy wpis jest po stycznii. Ta sama usługa co okno i strona (adapter
+    `klienci.polecenia.potwierdz_przychod_roku_ryczalt`)."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        polecenia.potwierdz_przychod_roku_ryczalt(
+            cfg, conn, rok=args.rok, kontekst=_kontekst(cfg, f"ryczalt: potwierdzenie przychodu roku {args.rok}")
+        )
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Potwierdzono kompletność ewidencji ryczałtu za {args.rok} r.")
+    return 0
+
+
 def _polecenie_ryczalt_kontrahent(args: argparse.Namespace) -> int:
     """`ryczalt przychod kontrahent --id`: kolumny 5-7 wpisu ewidencji (JPK_EWP). Ta sama usługa co okno
     i strona (adapter `klienci.polecenia.ustaw_dane_kontrahenta_ryczalt`)."""
@@ -28303,6 +28324,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ryczalt_sub = ryczalt_parser.add_subparsers(dest="ryczalt_polecenie")
     ryczalt_przychod_parser = ryczalt_sub.add_parser("przychod", help="przychody w ewidencji")
     ryczalt_przychod_sub = ryczalt_przychod_parser.add_subparsers(dest="ryczalt_przychod_polecenie")
+    ryczalt_przychod_roku_parser = ryczalt_sub.add_parser(
+        "przychod-roku", help="kompletność przychodu roku przy wpłatach kwartalnych (art. 21 ust. 1b)"
+    )
+    ryczalt_przychod_roku_sub = ryczalt_przychod_roku_parser.add_subparsers(dest="ryczalt_przychod_roku_polecenie")
+    ryczalt_przychod_roku_potwierdz = ryczalt_przychod_roku_sub.add_parser(
+        "potwierdz", help="potwierdź, że ewidencja roku ma cały przychód, choć pierwszy wpis jest po stycznii"
+    )
+    ryczalt_przychod_roku_potwierdz.add_argument("--rok", type=int, required=True)
     ryczalt_dodaj = ryczalt_przychod_sub.add_parser(
         "dodaj", help="zapisz przychód z punktem art. 12 ust. 1 ustawy o zryczałtowanym podatku dochodowym"
     )
@@ -29836,6 +29865,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_ryczalt_kontrahent(args)
         if args.ryczalt_polecenie == "przychod" and args.ryczalt_przychod_polecenie == "najem-ustaw":
             return _polecenie_ryczalt_najem_ustaw(args)
+        if args.ryczalt_polecenie == "przychod-roku" and args.ryczalt_przychod_roku_polecenie == "potwierdz":
+            return _polecenie_ryczalt_przychod_roku_potwierdz(args)
         if args.ryczalt_polecenie == "ewidencja":
             return _polecenie_ryczalt_ewidencja(args)
         if args.ryczalt_polecenie == "jpk-ewp":
