@@ -296,3 +296,44 @@ def _liczba_wpisow_wycofania(repo: Path) -> int:
         return len([w for w in dziennik.wpisy(conn) if w["operacja"] == uslugi_czynnosci.OPERACJA_WYCOFANIA])
     finally:
         conn.close()
+
+
+def _zapisz_zakup_3500(repo: Path) -> None:
+    _uruchom(
+        repo,
+        "czynnosci-cywilnoprawne", "zapisz",
+        "--rodzaj", "zakup_od_osoby_prywatnej",
+        "--data", "2027-03-10",
+        "--wartosc", "3500",
+    )
+
+
+def _zaplacono(repo: Path):
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        return conn.execute("SELECT zaplacono FROM czynnosc_cywilnoprawna WHERE id = 1").fetchone()[0]
+    finally:
+        conn.close()
+
+
+def test_zaplacone_z_cli_zapisuje_dzien_zaplaty(repo, capsys):
+    _zapisz_zakup_3500(repo)
+    capsys.readouterr()
+
+    kod = _uruchom(repo, "czynnosci-cywilnoprawne", "zaplacone", "--id", "1", "--data", "2027-03-20")
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0
+    assert "Zapisano zapłatę PCC 20.03.2027 za czynność nr 1: 70 zł." in wyjscie
+    assert _zaplacono(repo) == "2027-03-20"
+
+
+def test_zaplacone_przed_czynnoscia_odmawia_bez_zapisu(repo, capsys):
+    _zapisz_zakup_3500(repo)
+    capsys.readouterr()
+
+    kod = _uruchom(repo, "czynnosci-cywilnoprawne", "zaplacone", "--id", "1", "--data", "2027-03-01")
+
+    assert kod == 1
+    assert "BŁĄD" in capsys.readouterr().out
+    assert _zaplacono(repo) is None
