@@ -337,7 +337,7 @@ def usun_profil(
     request: Request,
     token_operacji: str = Form(""),
     potwierdzenie: str = Form(""),
-):
+) -> Response:
     """Usuwa ostatnią, błędnie wpisaną kartotekę CIT. Fraza „USUŃ KARTOTEKĘ {obowiazuje_od}” jest składana po stronie
     serwera: bez zgodnej frazy odpowiedź 409 i nic się nie zapisuje. Ta sama usługa co okno i CLI."""
     from eliczydlo.bledy import NieprawidloweDaneError
