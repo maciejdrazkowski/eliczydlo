@@ -1275,6 +1275,29 @@ def test_jdg_v02_daje_kol10_w_miesiacu_zlozenia(jdg_z_pracownica):
     assert _liczba(conn, "SELECT COUNT(*) FROM dekret") == 0
 
 
+def test_zlozenie_z_godzina_ujmuje_v02_w_dniu_z_daty(jdg_z_pracownica):
+    """Rejestr przyjmuje `zlozono` z godziną. Ujęcie bierze z niego dzień (RRRR-MM-DD): 2027-01-10 11:03
+    to 10.01.2027, więc V.02 0,35 zł trafia do KPiR 2027-01 z datą 2027-01-10 i zdaniem o kol. 10.
+    Przed poprawką `date.fromisoformat` dostawał cały tekst z godziną, rzucał ValueError i cofał złożenie."""
+    cfg, conn = jdg_z_pracownica
+    _remanent_2027(conn)
+    plik = _zapisz_plik_platnika(cfg, "2026-12", _V02)
+
+    wynik = uslugi_wynagrodzenie.odnotuj_zlozenie_dra_rca(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("złożenie DRA z godziną"),
+        okres="2026-12",
+        zlozono="2027-01-10 11:03",
+        identyfikator="ZUS-DRA-2026-12",
+        oczekiwany_sha256=hashlib.sha256(plik).hexdigest(),
+    )
+
+    assert conn.execute("SELECT COUNT(*) FROM zlozenie WHERE id = ?", (wynik.zlozenie_id,)).fetchone()[0] == 1
+    assert conn.execute("SELECT data_zdarzenia FROM wynagrodzenie_platnika_dra").fetchone()[0] == "2027-01-10"
+    assert "ujęte w KPiR, kolumna 10" in wynik.zdanie
+
+
 def test_jdg_zamkniety_miesiac_bez_wpisu_z_przyczyna(jdg_z_pracownica):
     """Złożenie w zamkniętym 2027-01: wpisu KPiR nie ma, a przyczyna zostaje w wierszu, a nie znika."""
     cfg, conn = jdg_z_pracownica
