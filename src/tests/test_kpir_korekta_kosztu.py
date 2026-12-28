@@ -1104,6 +1104,66 @@ def test_korekta_z_wyborem_przy_pierwotnej_z_rodzajem_odmawia(
     assert blad.value.kod == "kpir.samochod_korekta_z_pierwotnej"
 
 
+def _leasing_samochodu_kat_a(czesc: str) -> kpir_srodki_trwale.LeasingSamochodu:
+    """Samochód 450 000 zł w kategorii a, limit 225 000 zł: udział limitu 0,5, więc połowa części objętej limitem poza kosztem."""
+    return kpir_srodki_trwale.LeasingSamochodu(
+        wartosc_samochodu=Decimal("450000.00"), kategoria="a", czesc_objeta_limitem=Decimal(czesc)
+    )
+
+
+def _rata_leasingu_w_kpir(conn: sqlite3.Connection, cfg: Konfiguracja, kontekst) -> int:
+    """Rata leasingu 1000 zł netto w 12.2026, część objęta limitem 1000 zł, numer RATA-LEAS."""
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg, conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=ZERO, kontekst=kontekst
+    )
+    rata = _wstaw_fakture(
+        conn, nr_ksef="RATA-LEAS", netto="1000.00",
+        data_wystawienia="2026-12-10", data_przyjecia_ksef="2026-12-10T09:00:00+00:00",
+    )
+    uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn, rata, miesiac="2026-12", kolumna_kosztu="15", odliczenie="pelne",
+        leasing_samochodu=_leasing_samochodu_kat_a("1000.00"), kontekst=kontekst,
+    )
+    return rata
+
+
+def test_korekta_raty_leasingu_zmniejsza_koszt_tym_samym_ulamkiem(
+    conn_uslugi: sqlite3.Connection, cfg, kontekst, tmp_path
+):
+    # Rata 1000 zł, część objęta limitem 1000 zł: 1000 x (1 − 0,5) = 500 zł poza kosztem, koszt raty 500 zł.
+    # Korekta −200 zł, część 200 zł: 200 x (1 − 0,5) = 100 zł poza kosztem, koszt korekty −(200 − 100) = −100 zł.
+    # Rejestr VAT dostaje wiersz korekty z netto −200 zł.
+    _rata_leasingu_w_kpir(conn_uslugi, cfg, kontekst)
+    korekta = _korekta_z_xml(conn_uslugi, tmp_path, nr_ksef="KOR-LEAS", korygowana="RATA-LEAS", netto="-200.00", data_nadania="2026-12-20")
+
+    wynik_kor = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", odliczenie="pelne",
+        przyczyna_korekty="blad_rachunkowy", leasing_samochodu=_leasing_samochodu_kat_a("200.00"), kontekst=kontekst,
+    )
+
+    assert Decimal(_kolumny(conn_uslugi, wynik_kor.wpis_id)["kol15_pozostale_wydatki"]) == Decimal("-100.00")
+    k_42 = conn_uslugi.execute("SELECT k_42 FROM rejestr_vat_zakup WHERE id = ?", (wynik_kor.rejestr_vat_id,)).fetchone()[0]
+    assert Decimal(k_42) == Decimal("-200.00")
+
+
+def test_korekta_raty_leasingu_bez_danych_leasingu_odmawia(
+    conn_uslugi: sqlite3.Connection, cfg, kontekst, tmp_path
+):
+    # Pierwotna to rata leasingu, więc limitu korekty nie da się policzyć bez wartości samochodu, kategorii i części.
+    # Odmowa kodem `kpir.korekta_leasing_bez_danych` z flagami do podania, a wpis KPiR nie powstaje.
+    _rata_leasingu_w_kpir(conn_uslugi, cfg, kontekst)
+    korekta = _korekta_z_xml(conn_uslugi, tmp_path, nr_ksef="KOR-LEAS-BEZ", korygowana="RATA-LEAS", netto="-200.00", data_nadania="2026-12-20")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", odliczenie="pelne",
+            przyczyna_korekty="blad_rachunkowy", kontekst=kontekst,
+        )
+    assert blad.value.kod == "kpir.korekta_leasing_bez_danych"
+    assert "--leasing-wartosc-samochodu" in str(blad.value)
+    assert conn_uslugi.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_id = ?", (korekta,)).fetchone()[0] == 0
+
+
 def test_opis_korekty_bledu_z_reprezentacja_i_vat_nieodliczonym_miesci_sie_w_limicie(conn_uslugi):
     # Reprezentacja: koszt zero, więc VAT nieodliczony nie jest kosztem i opis go nie podaje. Zmiana kosztu zero
     # nie ma miesiąca do poprawy, więc opis nie pisze "zmiana kosztu 0,00 zł".
