@@ -1451,21 +1451,34 @@ def test_zakup_w_walucie_obcej_bez_kursu_odmawia_bez_zapisu(
         assert conn.execute(f"SELECT COUNT(*) FROM {tabela}").fetchone()[0] == 0  # noqa: S608 — stała nazwa tabeli
 
 
-def test_zakup_w_walucie_obcej_wykonanie_po_wystawieniu_odmawia(
+def test_zakup_w_walucie_obcej_wykonanie_po_wystawieniu_ksieguje_dzien_wystawienia(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
-    """Dekret datuje się dniem wystawienia, więc wykonanie po wystawieniu nie ma gdzie
-    wejść. Program odmawia przed kursem i zapisem, zamiast wybrać datę za użytkownika."""
+    """Usługa wykonana po wystawieniu, np. abonament z góry: FZ 100,00 EUR netto i 23,00 EUR VAT wystawiona 8.09.2027
+    (środa), wykonanie 10.09.2027. Kurs bierze się z dnia roboczego przed wystawieniem, czyli 7.09.2027 (wtorek), a to
+    jest kurs z faktury, 4,3100. Dzień operacji to wcześniejsza z obu dat, czyli 8.09.2027.
+    Ręcznie: 100,00 x 4,3100 = 431,00 zł (koszt netto); 23,00 x 4,3100 = 99,13 zł (VAT naliczony); data kursu 2027-09-07.
+    Bez poprawki odmowa `ksiegi.zakup_wykonanie_po_wystawieniu` przed zapisem, więc test jest czerwony."""
     cfg, conn = spolka
     faktura_id = _wstaw_fakture_zakupu(conn, waluta="EUR")
+    conn.execute(
+        "UPDATE faktura_zakupu SET netto = '100.00', vat = '23.00', brutto = '123.00', "
+        "data_wystawienia = '2027-09-08', data_przyjecia_ksef = '2027-09-08', "
+        "data_nadania_numeru = '2027-09-08' WHERE id = ?",
+        (faktura_id,),
+    )
+    conn.commit()
     _zapisz_kurs_faktury(
-        conn, faktura_id, kurs_nbp="4,3100", tabela_nbp="173/A/NBP/2027", data_wykonania="2027-03-12"
+        conn, faktura_id, kurs_nbp="4,3100", tabela_nbp="173/A/NBP/2027", data_wykonania="2027-09-10"
     )
 
-    with pytest.raises(KsiegiError) as exc:
-        _dekret_zakupu_w_eur(cfg, conn, faktura_id)
-    assert exc.value.kod == "ksiegi.zakup_wykonanie_po_wystawieniu"
-    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+    wynik = _dekret_zakupu_w_eur(cfg, conn, faktura_id, termin=date(2027, 9, 24))
+
+    kwoty = {(z.konto_numer, z.strona): z.kwota for z in ksiegi_dziennik.pozycje_dekretu(conn, wynik.dekret_id)}
+    assert kwoty[("402", "Wn")] == Decimal("431.00")
+    assert kwoty[("222", "Wn")] == Decimal("99.13")
+    assert wynik.kurs is not None
+    assert (wynik.kurs.zrodlo, wynik.kurs.data_kursu) == ("faktura", date(2027, 9, 7))
 
 
 def test_zakup_100_eur_z_kursem_z_faktury_daje_431_zl_jak_w_planie(
