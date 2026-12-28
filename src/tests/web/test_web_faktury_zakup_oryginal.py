@@ -6,8 +6,8 @@ w bazie i wpis w dzienniku, a nie sama odpowiedź HTTP. Wszystkie pola wpisuje c
 Korekta ma prawdziwy plik XML z `NrKSeFFaKorygowanej` faktury, której program nie zna. Bez pliku program nie wiedziałby,
 który oryginał koryguje, a test padałby na innej odmowie.
 
-Dane każdego testu: jedna faktura zakupu, id 1, wstawiana raz. Test formularza zamienia ją w korektę przez UPDATE, bez
-drugiego INSERT, więc nie ma konfliktu klucza.
+Każdy test wstawia fakturę zakupu id 1 raz. Korektę robi z niej UPDATE (`_zamien_w_korekte_eur`), bez drugiego INSERT
+z tym samym id.
 """
 
 from __future__ import annotations
@@ -21,12 +21,14 @@ TOKEN_ORYGINALU = "token-kurs-oryginalu-0123456789ab"
 
 
 def _zamien_w_korekte_eur(baza, tmp_path: Path) -> None:
-    """Zamienia fakturę id 1 w korektę KOR w EUR: -100 EUR netto i -23 EUR VAT z 28.12.2026, z XML wskazującym
-    fakturę pierwotną `KSEF-SPOZA-1`, której program nie zna. Bez INSERT, tylko UPDATE."""
+    """Zamienia fakturę id 1 w korektę KOR w EUR: -100 EUR netto i -23 EUR VAT, przyjętą i wystawioną 28.12.2026, z XML
+    wskazującym fakturę pierwotną `KSEF-SPOZA-1`, której program nie zna. Bez INSERT, tylko UPDATE."""
     sciezka = zapisz_xml_korekty(tmp_path, "kor-strona", "KSEF-SPOZA-1")
     baza.execute(
         "UPDATE faktura_zakupu SET waluta = 'EUR', netto = '-100.00', vat = '-23.00', brutto = '-123.00', "
-        "data_wystawienia = '2026-12-28', rodzaj_faktury = 'KOR', sciezka_xml = ? WHERE id = 1",
+        "data_wystawienia = '2026-12-28', data_przyjecia_ksef = '2026-12-28T10:00:00+00:00', "
+        "data_nadania_numeru = '2026-12-28', data_trwalego_zapisu = '2026-12-28', rodzaj_faktury = 'KOR', "
+        "sciezka_xml = ? WHERE id = 1",
         (sciezka,),
     )
     baza.commit()
@@ -65,6 +67,7 @@ def test_kurs_oryginalu_zapisuje_raz_a_drugi_wpis_zastepuje_pierwszy(klient, csr
     """Kursy 4,3000 (PIT) i 4,3100 (VAT) z tabel 173/A i 173/B z 23.12.2026. Korekta jeszcze nie jest zaksięgowana,
     więc drugi wpis z kursem PIT 4,2000 zastępuje pierwszy. Odpowiedź niesie zdanie o zastąpieniu z jednego miejsca,
     a dziennik ma dwa zapisy: pierwszy bez poprzedniego wpisu, drugi z poprzednim w `dane_przed`."""
+    wstaw_fakture_zakupu(baza_ksiegowa, waluta="EUR")
     _zamien_w_korekte_eur(baza_ksiegowa, tmp_path)
     dane = _dane(csrf_sesji)
 
@@ -76,6 +79,10 @@ def test_kurs_oryginalu_zapisuje_raz_a_drugi_wpis_zastepuje_pierwszy(klient, csr
         "SELECT oryginal_kurs_pit, oryginal_tabela_pit, oryginal_kurs_vat, oryginal_tabela_vat, oryginal_data_kursu "
         "FROM faktura_zakupu WHERE id = 1",
     ) == ("4.3000", "173/A/NBP/2026", "4.3100", "173/B/NBP/2026", "2026-12-23")
+    # Formularz zostaje na stronie i pokazuje zapisany wpis, bo korekta nie jest jeszcze zaksięgowana.
+    strona = klient.get("/faktury-zakup/1?rok=2026").text
+    assert 'action="/faktury-zakup/1/kurs-oryginalu"' in strona
+    assert "Zapisany teraz: PIT 4.3000 (173/A/NBP/2026), VAT 4.3100 (173/B/NBP/2026)" in strona
     # Ten sam formularz z innym tokenem drugi raz zastępuje wpis tą samą wartością. Pierwszy zapis nie ma poprzedniego.
     assert klient.post(
         "/faktury-zakup/1/kurs-oryginalu", data=_dane(csrf_sesji, token=f"{TOKEN_ORYGINALU}-1")
@@ -101,6 +108,7 @@ def test_kurs_oryginalu_zapisuje_raz_a_drugi_wpis_zastepuje_pierwszy(klient, csr
 
 def test_pusty_kurs_to_odmowa_bez_zapisu(klient, csrf_sesji, baza_ksiegowa, ustawienia, tmp_path):
     """Pusty kurs PIT nie jest zgadywany: 400 z nazwą pola i zero zmian w bazie."""
+    wstaw_fakture_zakupu(baza_ksiegowa, waluta="EUR")
     _zamien_w_korekte_eur(baza_ksiegowa, tmp_path)
 
     odp = klient.post(

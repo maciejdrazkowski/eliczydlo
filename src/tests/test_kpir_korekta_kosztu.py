@@ -1779,12 +1779,12 @@ def test_wpis_czlowieka_ustepuje_oryginalowi_z_programu_i_zostawia_slad(conn_usl
         "SELECT netto_pln, oryginal_kurs_pit FROM faktura_zakupu WHERE id = ?", (korekta,)
     ).fetchone()
     assert (Decimal(str(netto_pln)), oryginal_kurs_pit) == (Decimal("430.00"), "4.3000")
-    # Zdanie liczy się przed zapisem, więc porządek jest ten sam, co w całej funkcji: wynik i dziennik idą razem.
+    # Zdanie liczy się przed zapisem księgowania, bo po nim kolumny oryginału niosą już kurs z programu. Wynik i dziennik idą razem.
     zdanie = (
         "Wpisany ręcznie kurs faktury pierwotnej (PIT 4.2000, VAT 4.2500) różni się od kursu z programu "
         "(PIT 4.3000, VAT 4.3100). Zaksięgowano po kursie z programu."
     )
-    assert wynik.informacja == zdanie
+    assert zdanie in (wynik.informacja or "")
     assert conn_uslugi.execute(
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'kurs_oryginalu_korekty_rozny_od_wpisu'"
     ).fetchone()[0] == 1

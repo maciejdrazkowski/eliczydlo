@@ -5238,6 +5238,35 @@ def test_korekta_walutowa_idzie_po_kursie_faktury_pierwotnej(
     assert (Decimal(str(k_korekty[0])), Decimal(str(k_korekty[1]))) == (Decimal("-431.00"), Decimal("-99.13"))
 
 
+def test_korekta_walutowa_w_spolce_zachowuje_kurs_dekretu_oryginalu_w_rejestrze(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Oryginał 100 EUR + 23 EUR jest zadekretowany po kursie 4,3100, a w fakturze stoi kurs 4,2000 (inny niż ten, którym
+    zadekretowano). Korekta -100 EUR i -23 EUR idzie po kursie dekretu oryginału, jak wymaga art. 31b ust. 1 ustawy o VAT,
+    więc rejestr VAT ma tę samą kwotę co dekret: netto -431,00 zł (K_42), VAT -99,13 zł (K_43).
+    Ręcznie: 100,00 x 4,3100 = 431,00 zł; 23,00 x 4,3100 = 99,13 zł. Bez poprawki rejestr przelicza korektę od nowa
+    po kursie z faktury 4,2000 (100,00 x 4,2000 = 420,00 zł), więc K_42 wychodzi -420,00 zł i asercja pada."""
+    cfg, conn = spolka
+    fz = _wstaw_fakture_zakupu(
+        conn, nr_ksef=_NR_KSEF_FZ_EUR, numer="FZ 9/2027", waluta="EUR", netto="100.00", vat="23.00", brutto="123.00"
+    )
+    _zapisz_kurs_faktury(conn, fz, kurs_nbp="4,3100", tabela_nbp="173/A/NBP/2027")
+    _dekret_zakupu_w_eur(cfg, conn, fz)
+    conn.execute("UPDATE faktura_zakupu SET kurs_nbp = '4.2000' WHERE id = ?", (fz,))
+    conn.commit()
+    kor = _wstaw_korekte_walutowa(
+        conn, nr_ksef=_NR_KSEF_KOR_EUR, numer="FK 9/2027", netto="-100.00", vat="-23.00", brutto="-123.00",
+        data="2027-03-24", korygowana=_NR_KSEF_FZ_EUR, kurs_nbp="4,5000", tabela_nbp="062/A/NBP/2027",
+    )
+
+    _dekret_zakupu_w_eur(cfg, conn, kor)
+
+    k_korekty = conn.execute(
+        "SELECT k_42, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (kor,)
+    ).fetchone()
+    assert (Decimal(str(k_korekty[0])), Decimal(str(k_korekty[1]))) == (Decimal("-431.00"), Decimal("-99.13"))
+
+
 def test_korekta_walutowa_oryginal_spoza_programu_idzie_po_kursie_wpisanym_przez_czlowieka(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:

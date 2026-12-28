@@ -84,7 +84,7 @@ _ZAPIS_WEJSCIA_Z_BAJTOW: dict[Klucz, str] = {
     ),
 }
 _TYLKO_OKNO: dict[Klucz, str] = {
-    ("eliczydlo.uslugi.kursy", "kurs_oryginalu_dla_formularza"): (
+    ("eliczydlo.uslugi.kursy", "formularz_kursu_oryginalu"): (
         "odczyt, czy szczegóły korekty w walucie pokazują formularz kursu faktury pierwotnej: tylko odczyt bez zapisu, "
         "pokazywany na stronie; CLI wpisuje kurs poleceniem `kurs oryginal-korekty`"
     ),
