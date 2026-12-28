@@ -952,9 +952,9 @@ def zaksieguj_fakture_zakupu(
             # Oryginał z programu wygrywa; wpis człowieka zostaje tylko wtedy, gdy oryginału nie ma.
             kurs_korekty = rv_model.kurs_korekty_z_oryginalu(conn, faktura_zakupu_id)
             if kurs_korekty is None:
-                wpisany = rv_model.wpisany_kurs_oryginalu(conn, faktura_zakupu_id)
-                if wpisany is not None:
-                    kurs_korekty = rv_model.kurs_korekty_z_wpisu(conn, faktura_zakupu_id, wpisany)
+                wpis_czlowieka = rv_model.wpisany_kurs_oryginalu(conn, faktura_zakupu_id)
+                if wpis_czlowieka is not None:
+                    kurs_korekty = rv_model.kurs_korekty_z_wpisu(conn, faktura_zakupu_id, wpis_czlowieka)
             if kurs_korekty is not None:
                 rv_model.zapisz_kurs_korekty(conn, faktura_zakupu_id, kurs_korekty)
 
