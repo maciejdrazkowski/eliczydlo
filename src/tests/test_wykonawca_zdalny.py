@@ -12,6 +12,7 @@ nagłówka."""
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import os
@@ -23,6 +24,7 @@ import threading
 import uuid
 from datetime import date
 from pathlib import Path
+from collections.abc import Iterator
 from typing import Any
 
 import httpx
@@ -1334,8 +1336,8 @@ def test_nieudany_adapter_zostawia_polecenie_zakonczone_a_command_id_zajety(
 def test_rownolegle_zadanie_z_tym_samym_command_id_nie_wykonuje_adaptera_drugi_raz(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Dwa równoległe żądania z tym samym `command_id` dochodzą do rezerwacji (`_zarezerwuj`), zanim którekolwiek
-    zarezerwuje `command_id`: bariera trzyma je przed rezerwacją, a potem każde idzie do niej naraz. Rezerwacja w transakcji z blokadą zapisu musi
+    """Dwa równoległe żądania z tym samym `command_id` dochodzą do założenia blokady polecenia, zanim którekolwiek
+    ją założy: bariera trzyma je przed blokadą, a potem każde idzie po nią naraz. Rezerwacja w transakcji z blokadą zapisu musi
     odrzucić drugie, więc adapter wykonuje się raz. Gdyby sprawdzenie przenieśić przed transakcję, oba
     żądania wstawią rezerwację i adapter pójdzie dwa razy."""
     command_id = str(uuid.uuid4())
@@ -1343,11 +1345,11 @@ def test_rownolegle_zadanie_z_tym_samym_command_id_nie_wykonuje_adaptera_drugi_r
     wywolania: list[int] = []
     wyniki: list[dict[str, Any]] = []
     bariera = threading.Barrier(2, timeout=10)
-    prawdziwe_zarezerwuj = wykonawca_zdalny._zarezerwuj
+    prawdziwa_blokada = wykonawca_zdalny._zajmij_blokade
 
-    def czekaj_i_zarezerwuj(conn, kontekst, nazwa, *reszta):  # noqa: ANN001
+    def czekaj_i_zajmij_blokade(*args: Any) -> Any:
         bariera.wait()
-        prawdziwe_zarezerwuj(conn, kontekst, nazwa, *reszta)
+        return prawdziwa_blokada(*args)
 
     def adapter(cfg, conn, *, kontekst):  # noqa: ANN001
         wywolania.append(1)
@@ -1357,7 +1359,7 @@ def test_rownolegle_zadanie_z_tym_samym_command_id_nie_wykonuje_adaptera_drugi_r
         _, odpowiedz = _wykonaj(repo, "sprawdz_integralnosc_bazy", command_id=command_id, wersja_kopii=znacznik)
         wyniki.append(odpowiedz)
 
-    monkeypatch.setattr(wykonawca_zdalny, "_zarezerwuj", czekaj_i_zarezerwuj)
+    monkeypatch.setattr(wykonawca_zdalny, "_zajmij_blokade", czekaj_i_zajmij_blokade)
     monkeypatch.setattr(polecenia, "sprawdz_integralnosc_bazy", adapter)
     watki = [threading.Thread(target=zadanie) for _ in range(2)]
     for watek in watki:
@@ -1637,3 +1639,83 @@ def test_kopia_zmieniona_po_odczycie_odmawia_przed_adapterem_i_bez_rezerwacji(
     assert wywolania == []
     assert _dziennik_command(repo, command_id) == 0
     assert _dziennik_wierszy(repo) == wierszy
+
+
+# --- blokada polecenia i stan „przerwane” ------------------------------------------------------
+
+
+def _rezerwacja_bez_procesu(repo: Path, command_id: str) -> None:
+    """Rezerwacja zapisana przez wykonawcę, po której proces padł przed zakończeniem: bez zakończenia i bez blokady."""
+    from eliczydlo.core.kontekst import Kontekst
+
+    sciezka = repo / "dane" / "k.db"
+    conn = _bez_transakcji(sqlite3.connect(sciezka))
+    try:
+        kontekst = Kontekst(entity_id=NIP_TESTOWY, command_id=command_id, source="gui", reason="test")
+        wykonawca_zdalny._zarezerwuj(conn, kontekst, "sprawdz_integralnosc_bazy", sciezka, _znacznik(repo))
+    finally:
+        conn.close()
+
+
+@contextlib.contextmanager
+def _blokada_trzymana(repo: Path, command_id: str) -> Iterator[None]:
+    """Druga strona trzyma blokadę polecenia, jak proces, który wciąż wykonuje adapter."""
+    import fcntl
+
+    sciezka = repo / "dane" / f".zdalne-{command_id}.lock"
+    fd = os.open(sciezka, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+    finally:
+        os.close(fd)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="blokada polecenia to flock, serwer jest linuksowy")
+def test_rezerwacja_bez_zakonczenia_i_bez_procesu_to_przerwane(repo: Path) -> None:
+    """Proces padł po rezerwacji, zanim zapisał zakończenie. Blokada jest wolna, więc stan to „przerwane”, nie
+    „w_toku”. Dziś ten sam dziennik daje „w_toku”, a okno czeka na zakończenie, którego nie będzie."""
+    command_id = str(uuid.uuid4())
+    _rezerwacja_bez_procesu(repo, command_id)
+    assert _stan(repo, command_id)["stan"] == "przerwane"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="blokada polecenia to flock, serwer jest linuksowy")
+def test_rezerwacja_z_zywa_blokada_to_w_toku(repo: Path) -> None:
+    command_id = str(uuid.uuid4())
+    _rezerwacja_bez_procesu(repo, command_id)
+    with _blokada_trzymana(repo, command_id):
+        assert _stan(repo, command_id)["stan"] == "w_toku"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="blokada polecenia to flock, serwer jest linuksowy")
+def test_zapis_przy_zajetej_blokadzie_odmawia_przed_adapterem_i_nie_rusza_pliku(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Blokadę trzyma żywy proces z tym samym `command_id`. Zapis dostaje odmowę przed adapterem, a plik blokady
+    zostaje, bo nie należy do żądania, które jej nie dostało."""
+    wywolania = _podstaw_adapter(monkeypatch, "sprawdz_integralnosc_bazy")
+    command_id = str(uuid.uuid4())
+    with _blokada_trzymana(repo, command_id):
+        _, naglowek = _wykonaj(repo, "sprawdz_integralnosc_bazy", command_id=command_id)
+        assert (repo / "dane" / f".zdalne-{command_id}.lock").exists()
+    _odmowa(naglowek, KOD_COMMAND_ID_ZREALIZOWANY)
+    assert wywolania == []
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="blokada polecenia to flock, serwer jest linuksowy")
+def test_po_zakonczeniu_polecenia_nie_zostaje_plik_blokady(repo: Path) -> None:
+    command_id = str(uuid.uuid4())
+    _, naglowek = _wykonaj(repo, "sprawdz_integralnosc_bazy", command_id=command_id)
+    assert naglowek["ok"] is True, naglowek
+    assert not (repo / "dane" / f".zdalne-{command_id}.lock").exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="blokada polecenia to flock, serwer jest linuksowy")
+def test_odmowa_z_rezerwacji_zwalnia_blokade_i_usuwa_jej_plik(repo: Path) -> None:
+    """Żądanie zdobyło blokadę, ale rezerwacja już istnieje: odmowa, a plik blokady, który założyło, znika."""
+    command_id = str(uuid.uuid4())
+    _rezerwacja_bez_procesu(repo, command_id)
+    _, naglowek = _wykonaj(repo, "sprawdz_integralnosc_bazy", command_id=command_id)
+    _odmowa(naglowek, KOD_COMMAND_ID_ZREALIZOWANY)
+    assert not (repo / "dane" / f".zdalne-{command_id}.lock").exists()
