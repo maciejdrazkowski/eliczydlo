@@ -136,7 +136,7 @@ _ETYKIETY_ZRODLA: dict[str, str] = {
 _ETYKIETY_STANU_RACHUNKU: dict[str, str] = {
     "zweryfikowany": "Zweryfikowany",
     "poza_weryfikacja": "Poza wykazem",
-    "niesprawdzony": "Niesprawdzony (błąd zapytania)",
+    "niesprawdzony": "Niesprawdzony",
 }
 
 
@@ -531,7 +531,8 @@ class EkranRachunkiBankowe(QWidget):
             self._tabela.setItem(i, 5, QTableWidgetItem(_etykieta(_ETYKIETY_ZRODLA, w.zrodlo)))
             biala_lista = _etykieta(_ETYKIETY_STANU_RACHUNKU, w.biala_lista_status)
             if w.biala_lista_data:
-                biala_lista += f" ({w.biala_lista_data.isoformat()})"
+                dopisek = "błąd zapytania, " if w.biala_lista_status == "niesprawdzony" else ""
+                biala_lista += f" ({dopisek}{w.biala_lista_data.isoformat()})"
             self._tabela.setItem(i, 6, QTableWidgetItem(biala_lista))
             self._tabela.setItem(i, 7, QTableWidgetItem("Aktywny" if w.aktywny else "NIEAKTYWNY"))
             self._tabela.setItem(i, 8, QTableWidgetItem("Domyślny" if w.domyslny else ""))
@@ -618,7 +619,8 @@ class EkranRachunkiBankowe(QWidget):
             return
         biala_lista = _etykieta(_ETYKIETY_STANU_RACHUNKU, w.biala_lista_status)
         if w.biala_lista_data:
-            biala_lista += f" ({w.biala_lista_data.isoformat()})"
+            dopisek = "błąd zapytania, " if w.biala_lista_status == "niesprawdzony" else ""
+            biala_lista += f" ({dopisek}{w.biala_lista_data.isoformat()})"
         self._panel_szczegolow.ustaw(
             (
                 ("Właściciel", w.wlasciciel_nazwa),
