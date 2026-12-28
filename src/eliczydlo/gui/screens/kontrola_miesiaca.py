@@ -219,8 +219,9 @@ class EkranKontrolaMiesiaca(QWidget):
         if not self._kontekst.przyjmij(id_polecenia):
             return
         if id_polecenia == _POL_STAN:
-            self._ustaw_zajety(False)
             self._pokaz_stan(wynik)  # type: ignore[arg-type]
+            # Przyciski liczą się z `_stan`, a ten ustawia dopiero `_pokaz_stan`.
+            self._ustaw_zajety(False)
         elif id_polecenia == _POL_ZAKONCZ:
             self._ustaw_zajety(False)
             QMessageBox.information(
