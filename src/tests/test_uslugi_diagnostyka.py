@@ -826,17 +826,25 @@ def test_automat_ksef_uwaga_dopiero_po_progu_ciszy(
     assert "Ostatnie udane pobranie z KSeF:" in pozycja.szczegoly
 
 
-def test_cli_diagnostyka_stan_pokazuje_blad_dziennika_i_zwraca_1(tmp_path, capsys, monkeypatch):
-    """Dziennik, którego nie dało się odczytać, to nie zero zdarzeń: CLI pokazuje powód i kończy kodem 1.
-    Na starym kodzie CLI wypisuje „Zdarzenia z ostatniej doby: 0” i kończy kodem 0."""
+@pytest.mark.parametrize(
+    ("pole", "wiersz"),
+    [
+        ("zdarzenia_blad", "Zdarzenia z ostatniej doby: nie udało się sprawdzić (database is locked)."),
+        ("nieudane_operacje_blad", "Nieudane operacje: nie udało się sprawdzić (database is locked)."),
+    ],
+)
+def test_cli_diagnostyka_stan_pokazuje_blad_odczytu_i_zwraca_1(tmp_path, capsys, monkeypatch, pole, wiersz):
+    """Nieczytelny dziennik albo lista nieudanych operacji to błąd, nie zero: CLI pokazuje powód i kończy kodem 1.
+    Każde z dwóch pól ma własną gałąź w `_polecenie_diagnostyka_stan`, więc test idzie po obu.
+    Na starym kodzie CLI wypisuje „Zdarzenia z ostatniej doby: 0” albo nic o błędzie i kończy kodem 0."""
     plik = _zapisz_config(tmp_path)
     prawdziwy = diagnostyka.stan_systemu
 
-    def z_bledem_dziennika(cfg, conn, **kwargs):
-        return dataclasses.replace(prawdziwy(cfg, conn, **kwargs), zdarzenia_blad="database is locked")
+    def z_bledem(cfg, conn, **kwargs):
+        return dataclasses.replace(prawdziwy(cfg, conn, **kwargs), **{pole: "database is locked"})
 
-    monkeypatch.setattr(diagnostyka, "stan_systemu", z_bledem_dziennika)
+    monkeypatch.setattr(diagnostyka, "stan_systemu", z_bledem)
     assert main(["--config", str(plik), "diagnostyka", "stan"]) == 1
-    wyjscie = capsys.readouterr().out
-    assert "nie udało się sprawdzić (database is locked)" in wyjscie
+    wyjscie = capsys.readouterr().out.splitlines()
+    assert wiersz in wyjscie
     assert "Zdarzenia z ostatniej doby: 0" not in wyjscie
