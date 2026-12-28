@@ -249,7 +249,7 @@
               <td data-label="Kwota" class="liczba">{{ z.kwota }}</td>
               <td data-label="Sposób">{{ z.sposob }}</td>
               <td>
-                <form method="post" action="/podatki/zwrot-nadplaty/usun" hx-post="/podatki/zwrot-nadplaty/usun" hx-target="#wynik-usuniecia-zwrotu-{{ z.id }}">
+                <form method="post" action="/podatki/zwrot-nadplaty/usun?okres={{ okres_naglowka }}" hx-post="/podatki/zwrot-nadplaty/usun?okres={{ okres_naglowka }}" hx-target="#wynik-usuniecia-zwrotu-{{ z.id }}">
                   <input type="hidden" name="csrf" value="{{ csrf }}">
                   <input type="hidden" name="token_operacji" value="{{ z.token }}">
                   <input type="hidden" name="id_zwrotu" value="{{ z.id }}">
@@ -267,7 +267,7 @@
     {% endif %}
     <h3>Odnotuj zwrot albo zaliczenie</h3>
     <p class="przytlumiony">Program nie wykonuje zwrotu. Zapisz tu to, co urząd zwrócił albo zaliczył. Zwrot zdejmuje kwotę z nadpłaty na Skrzynce; wpłat i deklaracji nie rusza.</p>
-    <form method="post" action="/podatki/zwrot-nadplaty" hx-post="/podatki/zwrot-nadplaty" hx-target="#wynik-zwrotu">
+    <form method="post" action="/podatki/zwrot-nadplaty?okres={{ okres_naglowka }}" hx-post="/podatki/zwrot-nadplaty?okres={{ okres_naglowka }}" hx-target="#wynik-zwrotu">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_zwrotu }}">
       <div class="pola-wplaty">
