@@ -660,3 +660,37 @@ def test_faktura_wystawiona_po_korekcie_nie_zatrzymuje_jpk_w_okresie_jej_zaplaty
 
     # Zapłacone w całości 1230,00 zł: netto 1000,00 i VAT 230,00 wchodzą do lipca jako jedna pozycja.
     assert _kwoty_okresu(conn, "2027-07") == [{"k_42": Decimal("1000.00"), "k_43": Decimal("230.00")}]
+
+
+def test_korekta_spoza_ksef_wskazana_przez_podzial_zmniejsza_vat(conn, tmp_path, cfg):
+    # Zakup 1230,00 zł (netto 1000,00, VAT 230,00) zapłacony w całości w maju, faktura pierwotna spoza KSeF. Korekta
+    # w czerwcu bez NrKSeFFaKorygowanej: -123,00 zł (netto -100,00, VAT -23,00). Ręcznie: po korekcie należność to
+    # 1230,00 − 123,00 = 1107,00 zł, zapłacono 1230,00 zł, więc 123,00 zł ponad nią i cała korekta się zmniejsza.
+    # Odlicza się VAT do zmniejszenia 23,00 zł. Przed wskazaniem faktury program odmawia, a po podziale 123,00 zł
+    # na tę fakturę daje w czerwcu K_42 −100,00 i K_43 −23,00.
+    zakup = _faktura(
+        conn, nr="C073-35", data="2027-05-10", netto="1000.00", vat="230.00",
+        data_nadania="2027-05-10T10:00:05+00:00",
+    )
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata_zakup (faktura_zakupu_id, data_zaplaty, kwota_brutto) "
+        "VALUES (?, '2027-05-20', '1230.00')",
+        (zakup,),
+    )
+    conn.commit()
+    _zakup_kasowy(conn, zakup)
+    korekta = _faktura(
+        conn, nr="C073-36", data="2027-06-15", netto="-100.00", vat="-23.00",
+        data_nadania="2027-06-15T10:00:05+00:00",
+        sciezka_xml=_xml_korekty_zbiorczej(tmp_path, "C073-36.xml", [None]),
+    )
+    _zakup_kasowy(conn, korekta)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        vat_kasowy.zakupy_okresu(conn, "2027-06")
+    assert blad.value.kod == "podatki.vat_kasowy_korekta_bez_faktury"
+
+    uslugi_vat_kasowy.podziel_korekte_zakupu(
+        cfg, conn, kontekst=kontekst_testowy(), korekta_id=korekta, czesci=f"{zakup}=123.00",
+    )
+    assert _kwoty_okresu(conn, "2027-06") == [{"k_42": Decimal("-100.00"), "k_43": Decimal("-23.00")}]
