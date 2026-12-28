@@ -5307,8 +5307,8 @@ def _pozycje_naliczonego_przed_utrata(
                 zrodlo="VAT",
                 cel_nawigacji="VAT i JPK",
                 naprawa=(
-                    "Korektę z art. 91 ust. 7a wykonaj poza programem: wartość początkową i odpisy amortyzacyjne "
-                    "rozlicz w księgach. Program nie przyjmuje takiego zakupu do P_48."
+                    "Korektę z art. 91 ust. 7a wykonaj poza programem. Kwota korekty VAT jest przychodem, a wartość "
+                    "początkowa środka się nie zmienia; program tej korekty nie liczy i nie przyjmuje takiego zakupu do P_48."
                 ),
             )
         )
