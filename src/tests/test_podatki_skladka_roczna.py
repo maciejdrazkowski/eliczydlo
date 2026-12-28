@@ -774,6 +774,35 @@ def test_skladki_spoleczne_pomniejszaja_roczna_podstawe(tmp_path):
     assert r.skladka_roczna == Decimal("5190.48")
 
 
+def test_zalegla_skladka_grudnia_nie_blokuje_rocznego_rozliczenia(tmp_path):
+    """Pełny ZUS właściciela od 1.01.2026, składki społeczne wpłacone za styczeń–listopad, grudzień zaległy.
+    Rozliczenie roczne odlicza tylko wpłacone kwoty i podaje grudzień na liście zaległości, zamiast odmawiać.
+
+    Ręcznie: dochod 2026 = 100 000,00 zł; składki społeczne za 11 miesięcy = 11 × 1 788,29 = 19 671,19 zł.
+    Roczna podstawa = 100 000,00 − 19 671,19 = 80 328,81 zł. Przed poprawką `wylicz` odmawiał `podatki.skladka_nieoplacona`
+    za 2026-12. Bramka PIT (`odliczenie_zaplacone_w_roku`) nadal odmawia za taką samą zaległość."""
+    conn = db.polacz(tmp_path / "zus.db")
+    db.migruj(conn)
+    zasiej_zus_wlasciciela(conn, rok=2026, pominiete_miesiace=(12,))
+    _profil(conn, forma_opodatkowania="liniowy")
+    try:
+        _rok_2026_pelny(conn, {"2026-06": "100000"})
+        r = skladka_roczna.wylicz(
+            conn, rok_skladkowy=2026, data_rozpoczecia=date(2026, 1, 1), dzis=PO_KONCU_OKRESU
+        )
+        with pytest.raises(PodatkiError) as blad:
+            skladki_spoleczne.odliczenie_zaplacone_w_roku(
+                conn, rok=2026, miesiac_startowy="2026-01", data_zakonczenia=None
+            )
+    finally:
+        conn.close()
+
+    assert r.skladki_spoleczne_odliczone == Decimal("19671.19")
+    assert r.roczna_podstawa == Decimal("80328.81")
+    assert r.skladki_niezaplacone == ("2026-12",)
+    assert blad.value.kod == skladki_spoleczne.KOD_SKLADKA_NIEOPLACONA
+
+
 def test_minimum_roczne_liczy_miesiace_do_zakonczenia_dzialalnosci(tmp_path):
     """Okres w kartotece nie ma daty końca, a działalność kończy się 30.09.2026 (config). Minimum z art. 81
     ust. 2b liczy miesiące podlegania do tej daty, tak jak składki miesięczne.
