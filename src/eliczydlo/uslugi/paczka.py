@@ -115,9 +115,19 @@ def _policz_skutki(
     paczka = {p.klucz: p for p in po_blokadzie}
     wynik: list[model.PozycjaPaczki] = []
     for start in range(0, len(po_blokadzie), PORCJA_SKUTKOW):
-        porcja = po_blokadzie[start : start + PORCJA_SKUTKOW]
-        wynik.extend(proba(conn, lambda porcja=porcja: _skutki_w_probie(cfg, conn, kontekst, porcja, paczka)))
+        wynik.extend(_skutki_porcji(cfg, conn, kontekst, po_blokadzie[start : start + PORCJA_SKUTKOW], paczka))
     return tuple(wynik)
+
+
+def _skutki_porcji(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    kontekst: Kontekst,
+    porcja: tuple[model.PozycjaPaczki, ...],
+    paczka: dict[str, model.PozycjaPaczki],
+) -> tuple[model.PozycjaPaczki, ...]:
+    """Jedna porcja w zewnętrznej próbie. Jej zapisy znikają razem z próbą, zanim ruszy następna porcja."""
+    return proba(conn, lambda: _skutki_w_probie(cfg, conn, kontekst, porcja, paczka))
 
 
 def _skutki_w_probie(
@@ -196,9 +206,10 @@ def _wykonaj(cfg: Konfiguracja, conn: sqlite3.Connection, kontekst: Kontekst, p:
     rodzaj = _RODZAJE[p.rodzaj]
     if p.operacja is None:
         raise BladProgramuError(f"Pozycja {p.klucz} nie ma operacji.", kod="paczka.brak_operacji")
-    return rodzaj.modul.wykonaj(
+    skutek: model.Skutek = rodzaj.modul.wykonaj(
         cfg, conn, kontekst=kontekst, operacja=p.operacja, argumenty=dict(p.argumenty)
     )
+    return skutek
 
 
 def _kod_paczki(okres: str, pozycje: tuple[model.PozycjaPaczki, ...]) -> str:
