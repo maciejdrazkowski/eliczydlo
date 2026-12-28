@@ -1,7 +1,7 @@
 import dataclasses
 import sys
 from collections.abc import Callable
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from types import ModuleType
@@ -538,6 +538,17 @@ def _zapis_zaplaty_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> None:
     from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 
     monkeypatch.setattr(uslugi_kontrahenci, "_dzis", lambda: date.max)
+
+
+@pytest.fixture(autouse=True)
+def _data_zaplaty_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Zapłaty w testach idą z datami 2027 r., a zegar CI stoi w 2026 r. Bramka daty z przyszłości czyta dzień z
+    `core.zegar.teraz`, więc testy zamrażają go na koniec 2027 r. Odmowę sprawdzają
+    `test_zaplata_zakupu_z_przyszlosci_odmawia_przed_zapisem` i `test_zaplata_sprzedazy_z_przyszlosci_odmawia_przed_zapisem`,
+    które podmieniają zegar same."""
+    from eliczydlo.core import zegar
+
+    monkeypatch.setattr(zegar, "teraz", lambda: datetime(2027, 12, 31, 12, 0, tzinfo=timezone.utc))
 
 
 @pytest.fixture(autouse=True)

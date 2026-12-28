@@ -26,6 +26,7 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from eliczydlo.uslugi import zamkniecie_okresu as uslugi_zamkniecie_okresu
+from eliczydlo.uslugi.prawo_odliczenia import data_zaplaty_nie_z_przyszlosci
 from eliczydlo.uslugi.wejscie import operacja
 
 
@@ -79,6 +80,7 @@ def zaplac_fakture(
         raise NieprawidloweDaneError(
             "Zapłata musi być dodatnia.", kod="podatki.vat_kasowy_kwota"
         )
+    data_zaplaty_nie_z_przyszlosci(data_zaplaty)
     wiersz = conn.execute(
         "SELECT w.kasowa, w.nabywca_czynny, f.brutto, f.data_sprzedazy, f.data_wystawienia, f.numer "
         "FROM rejestr_vat_sprzedaz w JOIN faktura_sprzedazy f ON f.id = w.faktura_sprzedazy_id "
@@ -141,6 +143,7 @@ def zaplac_zakup(
     kwota_zl = _kwota(kwota)
     if kwota_zl <= 0:
         raise NieprawidloweDaneError("Zapłata musi być dodatnia.", kod="podatki.vat_kasowy_kwota")
+    data_zaplaty_nie_z_przyszlosci(data_zaplaty)
     wiersz = conn.execute(
         "SELECT z.kasowa, f.brutto, f.numer_faktury, f.anulowany_powod FROM rejestr_vat_zakup z "
         "JOIN faktura_zakupu f ON f.id = z.faktura_zakupu_id WHERE z.faktura_zakupu_id = ?",
