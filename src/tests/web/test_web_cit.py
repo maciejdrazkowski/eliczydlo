@@ -1032,7 +1032,11 @@ def _kartoteka_do_usuniecia(baza_ksiegowa) -> None:
     baza_ksiegowa.commit()
 
 
-def test_usuniecie_kartoteki_bez_frazy_odmawia_409_i_zostawia_profil(klient, csrf_sesji, baza_ksiegowa):
+@SPOLKA
+@pokrywa_mutacje("usun_profil_cit")
+def test_usuniecie_kartoteki_bez_frazy_odmawia_409_i_zostawia_profil(
+    klient, csrf_sesji, baza_ksiegowa, forma_prawna
+):
     """Fraza „USUŃ KARTOTEKĘ {obowiazuje_od}” składana po stronie serwera. Zła fraza: 409, kartoteka zostaje,
     brak wpisu w dzienniku. Przed zmianą trasy nie było, więc POST zwracał 404."""
     _kartoteka_do_usuniecia(baza_ksiegowa)
@@ -1047,7 +1051,11 @@ def test_usuniecie_kartoteki_bez_frazy_odmawia_409_i_zostawia_profil(klient, csr
     ) == 0
 
 
-def test_usuniecie_kartoteki_z_fraza_usuwa_i_zapisuje_dziennik(klient, csrf_sesji, baza_ksiegowa):
+@SPOLKA
+@pokrywa_mutacje("usun_profil_cit")
+def test_usuniecie_kartoteki_z_fraza_usuwa_i_zapisuje_dziennik(
+    klient, csrf_sesji, baza_ksiegowa, forma_prawna
+):
     """Fraza zgodna z obowiązującą kartoteką („USUŃ KARTOTEKĘ 2027-01-01”): kartoteka znika, jeden wpis w dzienniku."""
     _kartoteka_do_usuniecia(baza_ksiegowa)
     odp = klient.post(

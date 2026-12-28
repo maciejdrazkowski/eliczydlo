@@ -55,7 +55,7 @@ from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi.ksiegi import PozycjaBilansuOtwarcia, PozycjaDekretu
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, potwierdz_stawke_cit_testowo
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, potwierdz_stawke_cit_testowo
 
 _START = date(2027, 1, 1)
 _KONIEC = date(2027, 12, 31)
@@ -1153,12 +1153,14 @@ def test_pozostaly_z_kwartalnym_wierszem_sprzed_zakazu_liczy_zaliczki_miesieczni
 def _polaczenie_kartoteki(tmp_path: Path) -> sqlite3.Connection:
     conn = db.polacz(tmp_path / "kartoteki.db")
     db.migruj(conn)
+    oznacz_podmiot(conn)
     return conn
 
 
 def _kartoteka(conn: sqlite3.Connection, *, od: date, status: str = "pozostaly") -> None:
     uslugi_cit.ustal_profil(
         conn,
+        kontekst=kontekst_testowy("kartoteka CIT"),
         obowiazuje_od=od,
         status_podatnika=status,
         czestotliwosc_zaliczek="miesieczna",

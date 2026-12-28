@@ -54,6 +54,7 @@ ZAPISY_OKNA = frozenset(
         "cofnij_pominiecie_faktury_zakupu",
         "dezaktywuj_rachunek",
         "ujmij_koszt_samochodu",
+        "usun_profil_cit",
         "odnotuj_korekte_call_off_vat_ue",
         # Ustanie wyłączenia zapisuje WDT w JPK_V7M i VAT-UE, więc jest w ZAPISY i w WYMAGAJA_POTWIERDZENIA.
         "ustanie_wylaczenia",
