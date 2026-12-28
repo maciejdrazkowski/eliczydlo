@@ -143,7 +143,7 @@ def test_kopia_tworzy_plik_wpis_dziennika_i_jeden_skutek_na_token(klient, konto,
 @pokrywa_mutacje("sprawdz_integralnosc_bazy")
 def test_integralnosc_zwraca_wynik_pragmy_i_slad(klient, konto, csrf_sesji, ustawienia):
     odp = _post(klient, csrf_sesji, "integralnosc")
-    assert "Wynik PRAGMA integrity_check: ok" in odp.text
+    assert "Baza jest zdrowa" in odp.text
     n = [r[0] for r in wiersze(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'backup_sprawdz_integralnosc'")]
     assert n[0] >= 1
 
@@ -304,8 +304,29 @@ def test_integralnosc_bez_przeladowania_pokazuje_wynik_i_daje_nowy_token(klient,
 
     assert odp.status_code == 200, odp.text
     assert "HX-Refresh" not in odp.headers
-    assert "Wynik PRAGMA integrity_check: ok" in odp.text
+    assert "Baza jest zdrowa" in odp.text
     bez_nowego_tokenu(odp.text)
+
+
+def test_integralnosc_uszkodzonej_bazy_to_ostrzezenie_z_osobnymi_wierszami(klient, konto, csrf_sesji, ustawienia, monkeypatch):
+    """Uszkodzona baza na Centrum > Backup to ostrzeżenie z każdą usterką w osobnym wierszu i instrukcją odtworzenia.
+
+    Stary kod oddawał wynik jako zwykły udany (`komunikat-ok`), a wszystkie linie zlewały się w jeden ciąg. Oczekiwane:
+    brak `komunikat-ok`, klasa ostrzeżenia albo błędu, usterki w osobnych wierszach, „Nie zapisuj dalej” w wyniku.
+    """
+    monkeypatch.setattr(
+        polecenia,
+        "sprawdz_integralnosc_bazy",
+        lambda _cfg, _conn, *, kontekst: "row 1 missing from index\nCHECK constraint failed in t",
+    )
+
+    odp = _post(klient, csrf_sesji, "integralnosc")
+
+    assert odp.status_code == 200, odp.text
+    assert "komunikat-ok" not in odp.text
+    assert "<p>row 1 missing from index</p>" in odp.text
+    assert "<p>CHECK constraint failed in t</p>" in odp.text
+    assert "Nie zapisuj dalej" in odp.text
 
 
 def test_nieudane_odtworzenie_bez_przeladowania_zostawia_komunikat_i_nowy_token(klient, konto, csrf_sesji, ustawienia):

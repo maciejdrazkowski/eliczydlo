@@ -782,3 +782,33 @@ def test_odrzucony_plan_pokazuje_zdanie_a_nie_obiekt(dialog, monkeypatch):
     dialog._wynik_gotowy(okno_planow._POL_ODRZUC, SimpleNamespace(id=7))
 
     assert informacje == [("Plan odrzucony", "Plan nr 7 odrzucony. Treść zostaje w bazie do wglądu.")]
+
+
+def test_zmiana_planu_czysci_okres_i_wywoz_poprzedniego(dialog):
+    """Okres 2026-10-01..2026-12-31 i wywóz wpisane dla planu nr 1 nie zostają przy zaznaczeniu planu nr 2.
+    Po zmianie zaznaczenia pola okresu są puste, a potwierdzenie wywozu odznaczone."""
+    dialog._ustaw_wiersze([_plan(id=1), _plan(id=2, numer_zrodlowy="FV/2026/2")])
+    dialog._tabela.selectRow(0)
+    dialog._pole_okres_od.setText("2026-10-01")
+    dialog._pole_okres_do.setText("2026-12-31")
+    dialog._pole_potwierdzenie_wywozu.setChecked(True)
+
+    dialog._tabela.selectRow(1)
+
+    assert dialog._zaznaczony_plan().id == 2
+    assert dialog._pole_okres_od.text() == ""
+    assert dialog._pole_okres_do.text() == ""
+    assert not dialog._pole_potwierdzenie_wywozu.isChecked()
+
+
+def test_odswiezenie_tego_samego_planu_zachowuje_okres_i_wywoz(dialog):
+    """Lista odświeża się, a zaznaczony plan nr 1 zostaje ten sam: wpisany okres i wywóz nie znikają."""
+    dialog._ustaw_wiersze([_plan(id=1)])
+    dialog._tabela.selectRow(0)
+    dialog._pole_okres_od.setText("2026-10-01")
+    dialog._pole_potwierdzenie_wywozu.setChecked(True)
+
+    dialog._ustaw_wiersze([_plan(id=1)])
+
+    assert dialog._pole_okres_od.text() == "2026-10-01"
+    assert dialog._pole_potwierdzenie_wywozu.isChecked()

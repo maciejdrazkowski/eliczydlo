@@ -478,6 +478,12 @@ def _rozmowa(
 ) -> Mapping[str, object]:
     try:
         sesja.login(ust.uzytkownik, haslo)
+    except UnicodeError as znaki:
+        # Login i hasło idą w ASCII; litera spoza ASCII to błąd danych, a nie awaria serwera.
+        raise _AwariaSmtp(
+            ValueError("login lub hasło zawiera znaki spoza ASCII, a serwer poczty ich nie przyjmuje"),
+            stan_nieznany=False,
+        ) from znaki
     except (smtplib.SMTPException, OSError) as awaria:
         raise _AwariaSmtp(awaria, stan_nieznany=False) from awaria
     try:

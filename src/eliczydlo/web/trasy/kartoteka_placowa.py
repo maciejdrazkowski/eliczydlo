@@ -22,6 +22,7 @@ from typing import Any, TypeVar
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi.place import (
@@ -754,7 +755,7 @@ def zwolnienie_art21_strona(
         zwolnienie = None if rodzaj == "brak" else rodzaj
         if zwolnienie is not None:
             uzupelnij({"rodzaj zwolnienia": rodzaj, "data oświadczenia": data_oswiadczenia})
-        polecenia.ustaw_zwolnienie_art21_umowy(
+        wynik = polecenia.ustaw_zwolnienie_art21_umowy(
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: zwolnienie z art. 21 umowy nr {umowa_id}"),
@@ -766,7 +767,7 @@ def zwolnienie_art21_strona(
         )
         if zwolnienie is None:
             return f"Skasowano zwolnienie z art. 21 ust. 1 pkt 152–154 w umowie nr {umowa_id}."
-        return f"Zapisano zwolnienie z art. 21 ust. 1 pkt 152–154 w umowie nr {umowa_id}."
+        return " ".join([f"Zapisano zwolnienie z art. 21 ust. 1 pkt 152–154 w umowie nr {umowa_id}.", *wynik.uwagi])
 
     return uruchom(
         request,
@@ -789,11 +790,13 @@ def podstawa_etatu_strona(
     miesiac_do: str = Form(""),
     bez_konca: str = Form(""),
     kwota: str = Form(""),
+    potwierdzam_korekte_dra: bool = Form(False),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"miesiąc od": miesiac_od, "kwota": kwota})
         koniec = koniec_miesiaca_okna(miesiac_do, bez_konca)
-        okno_id = polecenia.zapisz_podstawe_etatu(
+        # Komunikat z usługi podaje miesiące do korekty DRA; zapisany koniec okna widać na liście podstaw.
+        return polecenia.zapisz_podstawe_etatu(
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: podstawa z etatu osoby nr {ubezpieczony_id} od {miesiac_od.strip()}"),
@@ -801,9 +804,8 @@ def podstawa_etatu_strona(
             miesiac_od=miesiac_od.strip(),
             miesiac_do=koniec,
             kwota_tekst=kwota.strip(),
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
         )
-        # Komunikat podaje zapisany koniec, a nie tylko początek: użytkownik widzi, czy okno trwa.
-        return f"Zapisano podstawę z etatu od {miesiac_od.strip()} do {koniec or 'bez końca'} (okno nr {okno_id})."
 
     return uruchom(
         request,
@@ -923,6 +925,13 @@ def zapisz_dane_osoby_strona(
     wczytano: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
+        # Dane wczytane dla innej osoby nie zapisują się pod ten PESEL: pusta pola wysłane z cudzym `wczytano`
+        # skasowałyby adresy tej osoby.
+        if wczytano.strip() and wczytano.strip() != pesel.strip():
+            raise NieprawidloweDaneError(
+                "Dane wczytano dla innego PESEL, wczytaj je ponownie", kod="place.dane_osoby"
+            )
+
         def pole(wartosc: str) -> str | None:
             # Formularz bez wczytanych danych wysyła puste pola: wtedy pustość zostawia zapis, a jawne czyszczenie
             # jest możliwe tylko po wczytaniu danych z kartoteki (pole `wczytano`).

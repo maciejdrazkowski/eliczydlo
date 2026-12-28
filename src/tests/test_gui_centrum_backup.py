@@ -720,7 +720,7 @@ def test_sprawdz_integralnosc_przycisk_woła_usluge_i_pokazuje_wynik(
 
     def _atrapa_integralnosci(cfg_, conn, *, kontekst):
         wolania.append(kontekst)
-        return "ok-testowy"
+        return "ok"
 
     informacje: list[tuple[object, ...]] = []
     monkeypatch.setattr(ekran_modul.polecenia, "sprawdz_integralnosc_bazy", _atrapa_integralnosci)
@@ -734,4 +734,38 @@ def test_sprawdz_integralnosc_przycisk_woła_usluge_i_pokazuje_wynik(
 
     assert len(wolania) == 1
     assert informacje[0][1] == "Sprawdzenie integralności"
-    assert informacje[0][2] == "Wynik PRAGMA integrity_check: ok-testowy"
+    assert informacje[0][2] == uslugi_backup.opis_integralnosci("ok")
+
+
+def test_sprawdz_integralnosc_z_usterkami_pokazuje_ostrzezenie(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Uszkodzona baza idzie do okna jako OSTRZEŻENIE z instrukcją odtworzenia, a nie jako zwykła informacja.
+
+    Stary kod pokazywał każdy wynik przez `information` z surowym tekstem SQLite. Oczekiwane: `QMessageBox.warning`
+    z "odtwórz z kopii sprzed uszkodzenia" i pełną listą usterek; `information` nie jest wołane. Dziś: information.
+    """
+    cfg, watek = watek_gotowy
+    ekran = EkranCentrumBackup(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    def _atrapa_integralnosci(cfg_, conn, *, kontekst):
+        return "row 12 missing from index"
+
+    ostrzezenia: list[tuple[object, ...]] = []
+    informacje: list[tuple[object, ...]] = []
+    monkeypatch.setattr(ekran_modul.polecenia, "sprawdz_integralnosc_bazy", _atrapa_integralnosci)
+    monkeypatch.setattr(
+        ekran_modul.QMessageBox, "warning", lambda *a, **k: ostrzezenia.append(a)
+    )
+    monkeypatch.setattr(
+        ekran_modul.QMessageBox, "information", lambda *a, **k: informacje.append(a)
+    )
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_INTEGRALNOSC, timeout=5000):
+        ekran._przycisk_integralnosc.click()
+    qtbot.waitUntil(lambda: bool(ostrzezenia), timeout=5000)
+
+    assert informacje == []
+    assert "row 12 missing from index" in ostrzezenia[0][2]
+    assert "odtwórz z kopii sprzed uszkodzenia" in ostrzezenia[0][2]

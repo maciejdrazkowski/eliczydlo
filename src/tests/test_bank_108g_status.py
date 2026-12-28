@@ -326,7 +326,7 @@ def test_usluga_rozstrzygniecia_zwraca_uwage_108g_dla_recznie_wskazanej_faktury(
             "sciezki": {"baza_danych": "dane/k.db", "eksport": "dane/eksport", "biezace": "biezace"},
         },
     )
-    monkeypatch.setattr(uslugi_bank, "eksportuj_wyciagi", lambda _cfg, _conn: [])
+    monkeypatch.setattr(uslugi_bank, "eksportuj_wyciagi", lambda _cfg, _conn, lata=None: [])
     faktura = _zakup(conn, nr_ksef="KSEF-A", numer="FZ/1", nip=NIP_A)
     oznacz_profil_vat(conn, status_vat="czynny")
     _wykaz(conn, NIP_A, "Czynny")
