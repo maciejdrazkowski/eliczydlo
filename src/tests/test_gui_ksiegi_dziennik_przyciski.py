@@ -174,3 +174,21 @@ def test_przycisk_osoba_zapisuje_wskazanie_od_poczatku_okresu(
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def test_blad_zapisu_spoza_formularza_odswieza_dziennik(qtbot, spolka, pomost_zadan, monkeypatch):
+    """Storno idzie bez formularza dekretu. Gdy zapis padnie po tym, jak mógł już dojść do bazy, Dziennik ma się
+    przeczytać od nowa i pokazać, co jest w księgach naprawdę. Na starym kodzie `odswiez` nie było wołane,
+    więc licznik zostaje na zero i asercja pada."""
+    ekran, watek = _ekran(qtbot, pomost_zadan, spolka)
+    try:
+        wywolania: list[int] = []
+        monkeypatch.setattr(ekran, "odswiez", lambda: wywolania.append(1))
+        monkeypatch.setattr(dziennik_modul, "pokaz_blad_domenowy", lambda *_: None)
+
+        ekran._blad_akcji(dziennik_modul._POL_STORNO, OSError("plik zajęty"))
+
+        assert len(wywolania) == 1
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
