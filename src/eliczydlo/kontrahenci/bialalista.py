@@ -408,7 +408,7 @@ def komunikat_kosztu(
     ostrzezenia: list[str] = []
     nieustalone_kwoty: list[Platnosc] = []
     #: Indeksy zapłat, które weszły do `wylaczone`: zapłata z obowiązkiem MPP z tej listy nie wyłącza kosztu drugi raz.
-    wylaczone_idx: set[int] = set()
+    wylaczone_idx: dict[int, tuple[str, tuple[int, int]]] = {}
     mpp_idx: list[tuple[int, Decimal]] = []
     mpp_nieznany: list[Platnosc] = []
     for indeks, p in enumerate(platnosci):
@@ -420,7 +420,7 @@ def komunikat_kosztu(
                 wylaczone[(p.data.year, p.data.month)] = wylaczone.get((p.data.year, p.data.month), Decimal(0)) + (
                     _udzial_kosztu(p.kwota, koszt, brutto_kosztu)
                 )
-                wylaczone_idx.add(indeks)
+                wylaczone_idx[indeks] = ("pkt 1", (p.data.year, p.data.month))
             continue
         # Obowiązek MPP zapłacony zwykłym przelewem wyłącza koszt niezależnie od rachunku, więc sprawdza się go przed
         # `continue` dla rachunku z wykazu. Kwoty nie dolicza: wyłączenie podaje Skrzynka.
@@ -461,7 +461,7 @@ def komunikat_kosztu(
                     (p.zlecenie.year, p.zlecenie.month), Decimal(0)
                 ) + _udzial_kosztu(p.kwota, koszt, brutto_kosztu)
                 if p.dostawca_czynny:
-                    wylaczone_idx.add(indeks)
+                    wylaczone_idx[indeks] = ("pkt 2", (p.zlecenie.year, p.zlecenie.month))
 
     wylaczenia = tuple(
         (rok, miesiac, kwota) for (rok, miesiac), kwota in sorted(wylaczone.items())
@@ -510,10 +510,11 @@ def komunikat_kosztu(
         p = platnosci[indeks]
         okres_zaplaty = f"{p.data.month:02d}.{p.data.year}"
         if indeks in wylaczone_idx:
+            tytul, (rok_w, miesiac_w) = wylaczone_idx[indeks]
             linie.append(
-                f"Zapłata {formatuj_kwote(kwota_mpp)} zł z {okres_zaplaty} na fakturę z obowiązkiem MPP, zapłaconą zwykłym "
-                "przelewem, jest już wyłączona z kosztów z innego tytułu (art. 22p ust. 1 pkt 3 ustawy o PIT): tej części "
-                "nie wyłącza się drugi raz."
+                f"Zapłata {formatuj_kwote(kwota_mpp)} zł na fakturę z obowiązkiem MPP, zapłaconą zwykłym "
+                f"przelewem, jest już wyłączona z kosztów w miesiącu {miesiac_w:02d}.{rok_w} z innego tytułu "
+                f"(art. 22p ust. 1 {tytul} ustawy o PIT): tej części nie wyłącza się drugi raz."
             )
         else:
             linie.append(
