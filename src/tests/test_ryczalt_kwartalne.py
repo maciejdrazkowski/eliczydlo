@@ -169,6 +169,7 @@ def test_kwartalna_odmawia_gdy_przychod_roku_poprzedniego_przekracza_limit(kwart
     cfg, conn = kwartalna
     # 900 000 zł w 2026 r. przy kursie 4,0000: limit to 200 000 euro = 800 000 zł (art. 21 ust. 1b).
     _wpis(cfg, conn, date(2026, 6, 10), "900000", "FV/2026")
+    uslugi_ryczalt.potwierdz_przychod_roku(conn, rok=2026, kontekst=kontekst_testowy())
     _wpis(cfg, conn, date(2027, 1, 10), "1000", "FV/2027")
     with pytest.raises(PodatkiError) as blad:
         uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=Decimal("4"))
@@ -181,6 +182,7 @@ def test_kwartalna_bez_kursu_w_wywolaniu_bierze_kurs_potwierdzony_na_rok(kwartal
     # się w limicie. I kwartał 2027: 3 × 1 000 zł po 17 % (pkt 1) = 3 × 170 zł = 510 zł. Płatność i zaległość
     # idą tą samą drogą, więc kwota bez podanego kursu musi być z zapisanego potwierdzenia, nie z odmowy.
     _wpis(cfg, conn, date(2026, 6, 10), "700000", "FV/2026")
+    uslugi_ryczalt.potwierdz_przychod_roku(conn, rok=2026, kontekst=kontekst_testowy())
     for m in (1, 2, 3):
         _wpis(cfg, conn, date(2027, m, 10), "1000", f"FV/2027/{m}")
     podatki_maly.zapisz_kurs(
@@ -199,6 +201,7 @@ def test_kwartalna_przy_przychodzie_ponizej_limitu_liczy_kwartal(kwartalna):
     cfg, conn = kwartalna
     # 700 000 zł w 2026 r. przy kursie 4,0000 mieści się w 800 000 zł.
     _wpis(cfg, conn, date(2026, 6, 10), "700000", "FV/2026")
+    uslugi_ryczalt.potwierdz_przychod_roku(conn, rok=2026, kontekst=kontekst_testowy())
     _wpis(cfg, conn, date(2027, 1, 10), "1000", "FV/2027")
     wynik = uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=Decimal("4"))
     assert wynik.zaliczka == Decimal("170.00")
@@ -232,6 +235,7 @@ def test_limit_liczy_zwykla_korekte_zmniejszajaca_przychod(kwartalna):
         data_wpisu=date(2026, 6, 10),
         dzisiaj=DZISIAJ,
     )
+    uslugi_ryczalt.potwierdz_przychod_roku(conn, rok=2026, kontekst=kontekst_testowy())
     _wpis(cfg, conn, date(2027, 1, 10), "1000", "FV/2027")
     wynik = uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=Decimal("4"))
     assert "przychód 2026 r. 700000.00 zł nie przekracza" in wynik.podstawa
@@ -252,6 +256,7 @@ def test_limit_wplat_przelicza_kurs_do_grosza_bez_zaokraglenia_do_tysiecy(kwarta
     # 200 000 euro x 4,2345 = 846 900,00 zł dokładnie. Zaokrąglenie do 1000 zł dawało 847 000 zł,
     # więc 846 900,01 zł przeszłoby. Program odmawia, bo limit to 846 900,00 zł (art. 21 ust. 1b).
     _wpis(cfg, conn, date(2026, 6, 10), "846900.01", "FV/2026")
+    uslugi_ryczalt.potwierdz_przychod_roku(conn, rok=2026, kontekst=kontekst_testowy())
     _wpis(cfg, conn, date(2027, 1, 10), "1000", "FV/2027")
     with pytest.raises(PodatkiError) as blad:
         uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=Decimal("4.2345"))
@@ -262,6 +267,7 @@ def test_limit_wplat_przy_przychodzie_rownym_limitowi_przechodzi(kwartalna):
     cfg, conn = kwartalna
     # Ta sama granica po grosz: 846 900,00 zł równa się limitowi (art. 21 ust. 1b, nie przekracza).
     _wpis(cfg, conn, date(2026, 6, 10), "846900.00", "FV/2026")
+    uslugi_ryczalt.potwierdz_przychod_roku(conn, rok=2026, kontekst=kontekst_testowy())
     _wpis(cfg, conn, date(2027, 1, 10), "1000", "FV/2027")
     wynik = uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=Decimal("4.2345"))
     assert "846900.00 zł przy kursie 4.2345" in wynik.podstawa
@@ -410,6 +416,7 @@ def test_limit_pomija_najem_prywatny(kwartalna):
         dzisiaj=DZISIAJ,
         najem_prywatny=True,
     )
+    uslugi_ryczalt.potwierdz_przychod_roku(conn, rok=2026, kontekst=kontekst_testowy())
     _wpis(cfg, conn, date(2027, 1, 10), "1000", "FV/2027")
     wynik = uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=Decimal("4"))
     assert "przychód 2026 r. 800000.00 zł nie przekracza" in wynik.podstawa
@@ -431,6 +438,7 @@ def test_limit_z_kursem_potwierdzonym_bez_argumentu_jak_z_kursem_podanym(kwartal
         data_wpisu=date(2026, 6, 10),
         dzisiaj=DZISIAJ,
     )
+    uslugi_ryczalt.potwierdz_przychod_roku(conn, rok=2026, kontekst=kontekst_testowy())
     _wpis(cfg, conn, date(2027, 1, 10), "1000", "FV/2027")
     podatki_maly.zapisz_kurs(
         conn, rok=2027, kurs=Decimal("4"), tabela="A/001/Z/26", data_publikacji=date(2026, 10, 1)
@@ -472,6 +480,7 @@ def test_kwartalna_odmawia_gdy_pkt_4_roku_poprzedniego_nie_ma_cechy_najmu(kwarta
         najem_prywatny=None,
         dane_kontrahenta=uslugi_ryczalt.DaneKontrahenta(None, None, None, None),
     )
+    uslugi_ryczalt.potwierdz_przychod_roku(conn, rok=2026, kontekst=kontekst_testowy())
     _wpis(cfg, conn, date(2027, 1, 10), "1000", "FV/2027")
     with pytest.raises(PodatkiError) as blad:
         uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=Decimal("4"))
@@ -521,6 +530,7 @@ def test_korekta_pkt_4_zdejmuje_cechy_wpisu_korygowanego_nie_wiersza_stawki(kwar
         data_wpisu=date(2026, 6, 15),
         dzisiaj=DZISIAJ,
     )
+    uslugi_ryczalt.potwierdz_przychod_roku(conn, rok=2026, kontekst=kontekst_testowy())
     _wpis(cfg, conn, date(2027, 1, 10), "1000", "FV/2027")
     with pytest.raises(PodatkiError) as blad:
         uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=Decimal("4"))
