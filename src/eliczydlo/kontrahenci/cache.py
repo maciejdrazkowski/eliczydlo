@@ -22,20 +22,33 @@ from eliczydlo.core.transakcja import transakcja
 
 @dataclass(frozen=True)
 class KontrahentCache:
+    """Wpis karty kontrahenta z `kontrahenci_cache`. Tabela wymaga adresu i daty zapisu, więc oba pola są zawsze napisami."""
+
     nip: str
     nazwa: str | None
-    #: `None`, gdy NIP jest na liście tylko dlatego, że wykaz go sprawdził bez adresu (wiersza cache brak).
-    adres: str | None
-    #: `None` j.w. dla NIP-u widocznego wyłącznie z historii sprawdzeń.
-    data_zapisu: str | None
+    adres: str
+    data_zapisu: str
     #: Status VAT z białej listy na dzień zapisu (`WynikWeryfikacji.status_vat`,
     #: np. "Czynny", "Zwolniony") — kolumna dodana migracją 0012 (
     #:, ekran Kontrahenci). `None` dla wpisów zapisanych PRZED tą
     #: migracją, dla których program nie ma skąd odtworzyć tej wartości.
     status_vat: str | None = None
-    #: Dzień ostatniego sprawdzenia statusu w wykazie (z `status_vat_dostawcy_na_dzien`); `None`, gdy nie było sprawdzenia.
-    #: Tylko `wszyscy` go wypełnia, bo to on czyta historię.
-    data_statusu: str | None = None
+
+
+@dataclass(frozen=True)
+class KontrahentLista:
+    """Wiersz listy kontrahentów (`wszyscy`): NIP z karty albo tylko z historii sprawdzeń.
+
+    `adres` i `data_zapisu` są `None` dla NIP-u, który wykaz sprawdził, ale którego karty w programie nie ma
+    (sprawdzenie bez adresu zapisuje tylko historię). `status_vat` i `data_statusu` pochodzą z najnowszego sprawdzenia.
+    """
+
+    nip: str
+    nazwa: str | None
+    adres: str | None
+    data_zapisu: str | None
+    status_vat: str | None
+    data_statusu: str | None
 
 
 def zapisz(
@@ -142,7 +155,7 @@ def status_na_dzien(conn: sqlite3.Connection, nip: str, dzien: date) -> str | No
     return None if wiersz is None else str(wiersz[0])
 
 
-def wszyscy(conn: sqlite3.Connection) -> tuple[KontrahentCache, ...]:
+def wszyscy(conn: sqlite3.Connection) -> tuple[KontrahentLista, ...]:
     """Wszyscy kontrahenci znani programowi, posortowani po NIP-ie — ekran Kontrahenci GUI i strona.
     NIP-y z cache (karta) i z historii sprawdzeń (`status_vat_dostawcy_na_dzien`) w jednej liście; NIP z samej
     historii ma `adres` i `data_zapisu` równe `None`."""
@@ -168,7 +181,7 @@ def wszyscy(conn: sqlite3.Connection) -> tuple[KontrahentCache, ...]:
         """
     ).fetchall()
     return tuple(
-        KontrahentCache(
+        KontrahentLista(
             nip=w["nip"],
             nazwa=w["nazwa"],
             adres=w["adres"],

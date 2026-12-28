@@ -176,7 +176,7 @@ from eliczydlo.kontrahenci.bialalista import KomunikatKosztu, WynikRachunku, Wyn
 
 from eliczydlo.kontrahenci.gus import WynikGus
 from eliczydlo.kontrahenci.vies import WynikVies
-from eliczydlo.kontrahenci.cache import KontrahentCache
+from eliczydlo.kontrahenci.cache import KontrahentCache, KontrahentLista
 from eliczydlo.kontrahenci.cache import wszyscy as kontrahenci_wszyscy
 from eliczydlo.kpir import widok as kpir_widok
 from eliczydlo.kpir.stan import StanKsiegi, stan_ksiegi
@@ -3232,7 +3232,7 @@ def zadekretuj_fakture_zakupu_z_formularza(
 
 def pobierz_kontrahentow(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
-) -> tuple[KontrahentCache, ...]:
+) -> tuple[KontrahentLista, ...]:
     return kontrahenci_wszyscy(conn)
 
 

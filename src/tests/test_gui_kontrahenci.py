@@ -469,12 +469,12 @@ def test_sprawdz_nip_status_bialej_listy_czysci_sie_po_udanym_sprawdzeniu(
 
 
 def test_model_oznacza_wpis_zweryfikowany_dawno(qtbot):
-    from eliczydlo.kontrahenci.cache import KontrahentCache
+    from eliczydlo.kontrahenci.cache import KontrahentLista
 
     dawno = (date.today() - timedelta(days=60)).isoformat()
-    wiersz = KontrahentCache(
+    wiersz = KontrahentLista(
         nip="1112223344", nazwa="Stary Kontrahent", adres="ul. Stara 1",
-        data_zapisu=dawno, status_vat="Czynny",
+        data_zapisu=dawno, status_vat="Czynny", data_statusu=dawno,
     )
     model = ModelKontrahenci((wiersz,))
     tlo = model.data(model.index(0, 4), Qt.ItemDataRole.BackgroundRole)
@@ -1146,12 +1146,12 @@ def test_zawiadomienia_zaw_nr_czyszcza_sie_przy_zmianie_podmiotu_i_blokuja_sie_z
 
 
 def test_model_nie_oznacza_wpis_zweryfikowany_niedawno(qtbot):
-    from eliczydlo.kontrahenci.cache import KontrahentCache
+    from eliczydlo.kontrahenci.cache import KontrahentLista
 
     niedawno = (date.today() - timedelta(days=2)).isoformat()
-    wiersz = KontrahentCache(
+    wiersz = KontrahentLista(
         nip="1112223344", nazwa="Swiezy Kontrahent", adres="ul. Nowa 1",
-        data_zapisu=niedawno, status_vat="Czynny",
+        data_zapisu=niedawno, status_vat="Czynny", data_statusu=niedawno,
     )
     model = ModelKontrahenci((wiersz,))
     tlo = model.data(model.index(0, 4), Qt.ItemDataRole.BackgroundRole)

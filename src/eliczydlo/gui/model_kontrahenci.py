@@ -27,7 +27,7 @@ from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelInd
 from PySide6.QtGui import QColor
 
 from eliczydlo.gui import styl
-from eliczydlo.kontrahenci.cache import KontrahentCache
+from eliczydlo.kontrahenci.cache import KontrahentLista
 
 _NAGLOWKI: tuple[str, ...] = ("NIP", "Nazwa", "Adres", "Status VAT", "Data weryfikacji")
 
@@ -47,16 +47,16 @@ def _dni_temu(data_zapisu: str, dzisiaj: date) -> int | None:
 
 
 class ModelKontrahenci(QAbstractTableModel):
-    def __init__(self, wiersze: tuple[KontrahentCache, ...] = (), parent=None) -> None:
+    def __init__(self, wiersze: tuple[KontrahentLista, ...] = (), parent=None) -> None:
         super().__init__(parent)
         self._wiersze = wiersze
 
-    def ustaw_wiersze(self, wiersze: tuple[KontrahentCache, ...]) -> None:
+    def ustaw_wiersze(self, wiersze: tuple[KontrahentLista, ...]) -> None:
         self.beginResetModel()
         self._wiersze = wiersze
         self.endResetModel()
 
-    def wiersz(self, indeks: int) -> KontrahentCache:
+    def wiersz(self, indeks: int) -> KontrahentLista:
         return self._wiersze[indeks]
 
     def rowCount(self, parent: QModelIndex | QPersistentModelIndex = QModelIndex()) -> int:  # noqa: N802
@@ -82,12 +82,12 @@ class ModelKontrahenci(QAbstractTableModel):
             return Qt.ItemFlag.NoItemFlags
         return Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
 
-    def _dni_temu_wiersza(self, wiersz: KontrahentCache) -> int | None:
+    def _dni_temu_wiersza(self, wiersz: KontrahentLista) -> int | None:
         if wiersz.data_statusu is None:
             return None
         return _dni_temu(wiersz.data_statusu, date.today())
 
-    def _tekst_daty(self, wiersz: KontrahentCache) -> str:
+    def _tekst_daty(self, wiersz: KontrahentLista) -> str:
         # Data to dzień sprawdzenia statusu w wykazie, nie data ręcznej edycji karty: bez sprawdzenia nie ma czego pokazać.
         if wiersz.data_statusu is None:
             return "nie sprawdzano"
@@ -98,7 +98,7 @@ class ModelKontrahenci(QAbstractTableModel):
             return f"{wiersz.data_statusu} (dziś)"
         return f"{wiersz.data_statusu} ({dni} dni temu)"
 
-    def _wartosc_komorki(self, wiersz: KontrahentCache, kolumna: int) -> str:
+    def _wartosc_komorki(self, wiersz: KontrahentLista, kolumna: int) -> str:
         mapowanie = (
             wiersz.nip,
             wiersz.nazwa or "",

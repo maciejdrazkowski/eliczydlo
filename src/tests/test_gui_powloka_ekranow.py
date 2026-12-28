@@ -47,7 +47,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury.widok import WierszFaktury
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.watek_bazy import WatekBazy
-from eliczydlo.kontrahenci.cache import KontrahentCache
+from eliczydlo.kontrahenci.cache import KontrahentLista
 from eliczydlo.kpir.srodki_trwale import WierszSrodkaTrwalego
 
 # Prywatne stałe modułów ekranów — importowane jawnie, bo te testy
@@ -231,14 +231,15 @@ def test_zalegla_odpowiedz_nie_wpada_na_przelaczony_ekran_faktur_sprzedazy(
 # --------------------------------------------------------------------
 
 
-def _kontrahenci(ile: int) -> tuple[KontrahentCache, ...]:
+def _kontrahenci(ile: int) -> tuple[KontrahentLista, ...]:
     return tuple(
-        KontrahentCache(
+        KontrahentLista(
             nip=f"111111111{lp}",
             nazwa=f"Kontrahent {lp}",
             adres="ul. Testowa 1",
             data_zapisu="2026-01-01",
             status_vat="Czynny",
+            data_statusu="2026-01-01",
         )
         for lp in range(1, ile + 1)
     )
