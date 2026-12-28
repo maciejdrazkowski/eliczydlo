@@ -43,7 +43,7 @@ from eliczydlo.faktury.model import (
     podsumuj_pozycje,
 )
 from eliczydlo.faktury.numeracja import Seria, niedokonczony_szkic
-from eliczydlo.faktury.widok import WierszFaktury, faktury_roku
+from eliczydlo.faktury.widok import WierszFaktury, faktura_po_id, faktury_roku
 from eliczydlo.faktury.wystaw import (
     OfflinePrzypadek,
     TrybWystawienia,
@@ -393,13 +393,14 @@ LEFT JOIN rejestr_vat_sprzedaz AS r
        ON r.faktura_sprzedazy_id = f.id
 """
 
-_ZAPYTANIE_NIEZAKSIEGOWANE = (
-    _SELECT_FAKTURY_Z_BRAKAMI
-    + f"""WHERE f.status IN ('wyslana', 'przyjeta', 'offline')
+_WARUNEK_NIEZAKSIEGOWANE = f"""WHERE f.status IN ('wyslana', 'przyjeta', 'offline')
   AND ({_WYMAGA_WPISU_KPIR_SQL} OR r.id IS NULL)
-ORDER BY f.rok, f.nr_w_roku
 """
-)
+
+_ZAPYTANIE_NIEZAKSIEGOWANE = _SELECT_FAKTURY_Z_BRAKAMI + _WARUNEK_NIEZAKSIEGOWANE + "ORDER BY f.rok, f.nr_w_roku\n"
+
+#: Ta sama lista zawężona do jednej faktury po id; bez sortowania, bo jest co najwyżej jeden wiersz.
+_ZAPYTANIE_NIEZAKSIEGOWANE_PO_ID = _SELECT_FAKTURY_Z_BRAKAMI + _WARUNEK_NIEZAKSIEGOWANE + "  AND f.id = ?\n"
 
 #: Ta sama faktura po id, BEZ filtra na braki: używa jej `faktura_do_domkniecia_po_zatwierdzeniu`.
 _ZAPYTANIE_FAKTURA_PO_ID = _SELECT_FAKTURY_Z_BRAKAMI + "WHERE f.id = ?\n"
@@ -550,15 +551,34 @@ def wiersze_roku_z_brakami(
     braki = {f.faktura_id: f.czego_brakuje for f in niezaksiegowane(cfg, conn)}
     wiersze = faktury_roku(conn, rok)
     po_zatwierdzeniu = braki_po_zatwierdzeniu(conn, [w.id for w in wiersze])
-    return tuple(
-        replace(
-            w,
-            braki_ksiegowania=", ".join(
-                z for z in (braki.get(w.id, ""), po_zatwierdzeniu.get(w.id, "")) if z
-            ),
-        )
-        for w in wiersze
-    )
+    return tuple(_z_brakami(w, braki.get(w.id, ""), po_zatwierdzeniu.get(w.id, "")) for w in wiersze)
+
+
+def _z_brakami(wiersz: WierszFaktury, braki: str, po_zatwierdzeniu: str) -> WierszFaktury:
+    """Wiersz listy z połączonym opisem braków: brak w księdze i brak po zatwierdzeniu. Pusty napis to „komplet”."""
+    return replace(wiersz, braki_ksiegowania=", ".join(z for z in (braki, po_zatwierdzeniu) if z))
+
+
+def wiersz_z_brakami(cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int) -> WierszFaktury | None:
+    """Jedna faktura z listy roku, z tym samym opisem braków co `wiersze_roku_z_brakami`, bez czytania całego roku.
+    `None`, gdy takiej faktury nie ma. Bramka `_wymagaj_kpir` jak w liście."""
+    _wymagaj_kpir(cfg)
+    wiersz = faktura_po_id(conn, faktura_id)
+    if wiersz is None:
+        return None
+    poprzednie_row_factory = conn.row_factory
+    conn.row_factory = sqlite3.Row
+    try:
+        wiersze = conn.execute(_ZAPYTANIE_NIEZAKSIEGOWANE_PO_ID, (faktura_id,)).fetchall()
+    finally:
+        conn.row_factory = poprzednie_row_factory
+    braki = {
+        f.faktura_id: f.czego_brakuje
+        for f in _faktury_z_wierszy(cfg, conn, wiersze)
+        if f.brak_kpir or f.brak_rejestru_vat
+    }
+    po_zatwierdzeniu = BRAK_PDF_LUB_EKSPORT if _zostalo_po_zatwierdzeniu(conn, faktura_id) else ""
+    return _z_brakami(wiersz, braki.get(faktura_id, ""), po_zatwierdzeniu)
 
 
 @dataclass(frozen=True)

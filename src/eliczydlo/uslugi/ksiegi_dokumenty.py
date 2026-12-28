@@ -94,7 +94,7 @@ from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury import wizualizacja
 from eliczydlo.faktury.model import DaneFaktury
 from eliczydlo.faktury.numeracja import Seria
-from eliczydlo.faktury.widok import WierszFaktury, faktury_roku
+from eliczydlo.faktury.widok import WierszFaktury, faktura_po_id, faktury_roku
 from eliczydlo.faktury.wystaw import (
     OfflinePrzypadek,
     TrybWystawienia,
@@ -685,7 +685,7 @@ _BRAK_DEKRETU_SQL = f"""(
     )
 )"""
 
-_ZAPYTANIE_NIEZAKSIEGOWANE_W_KSIEGACH = f"""
+_SELECT_NIEZAKSIEGOWANE_W_KSIEGACH = f"""
 SELECT
     f.id                AS faktura_id,
     f.numer             AS numer,
@@ -706,8 +706,12 @@ LEFT JOIN rejestr_vat_sprzedaz AS r
        ON r.faktura_sprzedazy_id = f.id
 WHERE f.status IN ('wyslana', 'przyjeta', 'offline')
   AND ({_BRAK_DEKRETU_SQL} OR r.id IS NULL)
-ORDER BY f.rok, f.nr_w_roku
 """
+
+_ZAPYTANIE_NIEZAKSIEGOWANE_W_KSIEGACH = _SELECT_NIEZAKSIEGOWANE_W_KSIEGACH + "ORDER BY f.rok, f.nr_w_roku\n"
+
+#: Ta sama lista zawężona do jednej faktury po id; bez sortowania, bo jest co najwyżej jeden wiersz.
+_ZAPYTANIE_NIEZAKSIEGOWANE_W_KSIEGACH_PO_ID = _SELECT_NIEZAKSIEGOWANE_W_KSIEGACH + "  AND f.id = ?\n"
 
 
 def niezaksiegowane_w_ksiegach(conn: sqlite3.Connection) -> list[FakturaNiezaksiegowana]:
@@ -728,7 +732,12 @@ def niezaksiegowane_w_ksiegach(conn: sqlite3.Connection) -> list[FakturaNiezaksi
         wiersze = conn.execute(_ZAPYTANIE_NIEZAKSIEGOWANE_W_KSIEGACH).fetchall()
     finally:
         conn.row_factory = poprzednie_row_factory
+    return _faktury_w_ksiegach_z_wierszy(conn, wiersze)
 
+
+def _faktury_w_ksiegach_z_wierszy(
+    conn: sqlite3.Connection, wiersze: list[sqlite3.Row]
+) -> list[FakturaNiezaksiegowana]:
     wynik = []
     for w in wiersze:
         # Ta sama decyzja co w `uslugi.faktury.niezaksiegowane`: faktura
@@ -1056,19 +1065,39 @@ def wiersze_roku_z_brakami_w_ksiegach(
     }
     wiersze = faktury_roku(conn, rok)
     po_zatwierdzeniu = uslugi_faktury.braki_po_zatwierdzeniu(conn, [w.id for w in wiersze])
+    return tuple(_z_brakami_w_ksiegach(cfg, w, braki.get(w.id, ""), po_zatwierdzeniu.get(w.id, "")) for w in wiersze)
+
+
+def _z_brakami_w_ksiegach(cfg: Konfiguracja, wiersz: WierszFaktury, braki: str, po_zatwierdzeniu: str) -> WierszFaktury:
+    """Wiersz listy z brakami toru ksiąg i jego zasadami: forma zapłaty zaliczki w spółce, bez ponowienia korekty FK."""
     # Korekta FK w spółce nie ma ponowienia: dekretacja jej nie księguje, a wysłanie po raz drugi zostawiłoby
     # korektę w KSeF bez storna. Przycisk znika, a odmowa usługi stoi przed wysyłką (`faktury koryguj` wznawia szkic).
-    return tuple(
-        replace(
-            w,
-            braki_ksiegowania=", ".join(
-                z for z in (braki.get(w.id, ""), po_zatwierdzeniu.get(w.id, "")) if z
-            ),
-            ponowienie_mozliwe=w.ponowienie_mozliwe and w.seria != "FK",
-            forma_zaplaty_wymagana=forma_zaplaty_zaliczki_wymagana(cfg, w.seria),
-        )
-        for w in wiersze
+    return replace(
+        wiersz,
+        braki_ksiegowania=", ".join(z for z in (braki, po_zatwierdzeniu) if z),
+        ponowienie_mozliwe=wiersz.ponowienie_mozliwe and wiersz.seria != "FK",
+        forma_zaplaty_wymagana=forma_zaplaty_zaliczki_wymagana(cfg, wiersz.seria),
     )
+
+
+def wiersz_z_brakami_w_ksiegach(
+    cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int
+) -> WierszFaktury | None:
+    """Lustro `uslugi.faktury.wiersz_z_brakami` dla toru księg: jedna faktura spółki z tym samym opisem braków
+    co w `wiersze_roku_z_brakami_w_ksiegach`, bez czytania całego roku. `None`, gdy takiej faktury nie ma."""
+    wymagaj_ksiegi_handlowe(cfg)
+    wiersz = faktura_po_id(conn, faktura_id)
+    if wiersz is None:
+        return None
+    poprzednie_row_factory = conn.row_factory
+    conn.row_factory = sqlite3.Row
+    try:
+        wiersze = conn.execute(_ZAPYTANIE_NIEZAKSIEGOWANE_W_KSIEGACH_PO_ID, (faktura_id,)).fetchall()
+    finally:
+        conn.row_factory = poprzednie_row_factory
+    braki = {f.faktura_id: _czego_brakuje_w_ksiegach(f) for f in _faktury_w_ksiegach_z_wierszy(conn, wiersze)}
+    po_zatwierdzeniu = uslugi_faktury.braki_po_zatwierdzeniu(conn, [faktura_id])
+    return _z_brakami_w_ksiegach(cfg, wiersz, braki.get(faktura_id, ""), po_zatwierdzeniu.get(faktura_id, ""))
 
 
 @dataclass(frozen=True)
