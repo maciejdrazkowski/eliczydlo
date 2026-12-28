@@ -492,6 +492,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "uzupelnienie_dowodu": "Uzupełniono dowód dekretu",
     "uzupelnienie_kol3_nr_ksef": "Uzupełniono numer KSeF w kolumnie 3 KPiR",
     "uzupelnienie_roznicy_podatkowej": "Uzupełniono różnicę podatkową",
+    "uzupelnienie_waluty_wyciagu": "Uzupełniono walutę wyciągu bankowego",
     "vat_kasowy_zaplata": "Zapisano zapłatę w VAT kasowym",
     "vat_kasowy_zaplata_cofnieta": "Cofnięto zapłatę w VAT kasowym",
     "vat_kasowy_zaplata_zakup": "Zapisano zapłatę zakupu w VAT kasowym",

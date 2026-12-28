@@ -67,6 +67,27 @@ def test_granica_okna_15_wrzesnia_jest_wlaczna(conn, cfg, rejestr_do_konca_2027)
     assert "art. 2 ust. 5" in monitoring.zdanie_braku(brak, dzien)
 
 
+def test_naprawa_braku_nie_odsyla_do_pliku_programu(conn, cfg, rejestr_do_konca_2027):
+    """Pozycja w karcie ma mówić użytkownikowi, co zrobić, a nie wskazywać plik kodu.
+    Ręcznie: termin odmowy to 1.01.2028. 16.09.2027 jest przed nim, więc zdanie niesie
+    też potwierdzenie przeglądu; 1.01.2028 jest po nim, więc zostaje sama aktualizacja.
+    W obu wariantach nie ma „.py”.
+
+    MUTACJA-DOWOD: powrót do „podatki/rejestr_regul.py” czerwieni test przez „.py”."""
+    rejestr_do_konca_2027()
+    przed = date(2027, 9, 16)
+    brak = _brak(monitoring.braki(conn, cfg=cfg, dzisiaj=przed), ROZPORZADZENIE_2027)
+
+    assert "Zaktualizuj" in monitoring.naprawa_braku(brak, przed)
+    assert ".py" not in monitoring.naprawa_braku(brak, przed)
+    assert "monitoring potwierdz" in monitoring.naprawa_braku(brak, przed)
+
+    po_terminie = date(2028, 1, 1)
+    assert "Zaktualizuj" in monitoring.naprawa_braku(brak, po_terminie)
+    assert ".py" not in monitoring.naprawa_braku(brak, po_terminie)
+    assert "monitoring potwierdz" not in monitoring.naprawa_braku(brak, po_terminie)
+
+
 def test_obwieszczenie_ostrzega_od_1_grudnia_a_odmawia_od_1_stycznia(conn, cfg, rejestr_do_konca_2027):
     """Obwieszczenie na 2028 r.: przed 1 grudnia 2027 pozycji nie ma, od 1 grudnia
     jest ostrzeżenie, bo okno jeszcze trwa do 31.12, a 1 stycznia 2028 program
