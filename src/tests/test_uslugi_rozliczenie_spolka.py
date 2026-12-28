@@ -1610,8 +1610,8 @@ def test_rok_spolki_czyta_zakupy_i_niezaksiegowane_raz(spolka, monkeypatch) -> N
 
 
 def test_podsumowanie_spolki_liczy_zaliczke_cit_raz(spolka, monkeypatch) -> None:
-    """Y12-02: krok 4, krok 6, karta i suma wyliczeń czytają zaliczkę CIT z jednego odczytu, więc `uslugi.cit.zaliczka`
-    idzie raz. Dziś ta sama zaliczka liczy się cztery razy."""
+    """Krok 4, krok 6, karta i suma wyliczeń czytają zaliczkę CIT z jednego odczytu, więc `uslugi.cit.zaliczka`
+    idzie raz."""
     wywolania: list[int] = []
     oryginal = uslugi_cit.zaliczka
 
@@ -1627,7 +1627,7 @@ def test_podsumowanie_spolki_liczy_zaliczke_cit_raz(spolka, monkeypatch) -> None
 
 
 def test_domkniecie_miesiaca_czyta_dokumenty_raz(spolka, monkeypatch) -> None:
-    """Y12-01: `domknij_miesiac` liczy problemy dokumentów jeden raz. Bramka miesiąca i stan z tego samego
+    """`domknij_miesiac` liczy problemy dokumentów jeden raz. Bramka miesiąca i stan z tego samego
     wyniku, więc drugie liczenie (dziś: bramka i stan osobno) nie wchodzi."""
     wywolania: list[int] = []
     oryginal = uslugi_rozliczenie._problemy_dokumenty
@@ -1795,7 +1795,7 @@ def test_czysty_miesiac_bez_zlozonego_jpk_nie_jest_zakonczony(spolka) -> None:
 def test_zaliczka_cit_nieznana_nie_dostaje_terminu_ani_tytulu(spolka, monkeypatch) -> None:
     """C187#8: miesiąc z listy zaliczek, ale zaliczki nie da się policzyć (odmowę symuluje monkeypatch).
     Pozycja ma kwotę nieznaną i NIE dostaje terminu ani tytułu przelewu, bo data i gotowy tytuł zachęcałyby
-    do wpłaty zgadniętej kwoty. Przed poprawką termin to 2026-09-21, a tytuł „CIT 26M08 / NIP …”."""
+    do wpłaty zgadniętej kwoty. Termin to 2026-09-21, a tytuł „CIT 26M08 / NIP …”."""
     monkeypatch.setattr(
         uslugi_rozliczenie,
         "_zaliczka_cit_lub_powod",
@@ -1813,7 +1813,7 @@ def test_zaliczka_cit_nieznana_nie_dostaje_terminu_ani_tytulu(spolka, monkeypatc
 
 def test_zaliczka_cit_kwartalna_ma_tytul_z_numerem_kwartalu(spolka_kwartalna_cit) -> None:
     """C187#7: spółka na zaliczkach kwartalnych płaci za wrzesień zaliczkę za III kwartał (art. 25 ust. 1b ustawy o CIT).
-    Okres przelewu to `26K03`. Przed poprawką tytuł był miesięczny, `CIT 26M09 / NIP …`, czyli opisywał zaliczkę jako miesięczną."""
+    Okres przelewu to `26K03`. Tytuł jest kwartalny, a nie miesięczny (`CIT 26M09 / NIP …` opisywałby zaliczkę jako miesięczną)."""
     platnosci = uslugi_rozliczenie.platnosci_miesiaca(
         spolka_kwartalna_cit.cfg, spolka_kwartalna_cit.conn, "2026-09", dzisiaj=date(2026, 10, 1)
     )
@@ -1824,7 +1824,7 @@ def test_zaliczka_cit_kwartalna_ma_tytul_z_numerem_kwartalu(spolka_kwartalna_cit
 
 def test_kod_qr_zaliczki_cit_kwartalnej_niesie_tytul_kwartalny(spolka_kwartalna_cit) -> None:
     """C187#7: kod QR zaliczki CIT bierze tytuł z tego samego miejsca co krok 6, więc za wrzesień kwartalnika to
-    `CIT 26K03`. Przed poprawką kod QR składał tytuł miesięczny `CIT 26M09`."""
+    `CIT 26K03`, nie miesięczny `CIT 26M09`."""
     from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
 
     tytul = uslugi_przelew_qr._tytul_kodu(
@@ -1836,7 +1836,7 @@ def test_kod_qr_zaliczki_cit_kwartalnej_niesie_tytul_kwartalny(spolka_kwartalna_
 def test_zaliczka_cit_kwartalna_niesie_flage_i_kwote_z_ksiag(spolka_kwartalna_cit) -> None:
     """W49 uwaga 4: zaliczka CIT na kwartalnych zaliczkach niesie `kwartalna=True`, więc prognoza szacuje ją z końca
     kwartału. Sprzedaż września 20 000,00 zł netto zadekretowana na gotówkę (VAT 4 600,00 zł). Ręcznie: dochód
-    narastająco 20 000,00 zł, podatek 9 % = 1 800,00 zł, ponad próg 1000 zł. Przed poprawką flaga była `False`."""
+    narastająco 20 000,00 zł, podatek 9 % = 1 800,00 zł, ponad próg 1000 zł. Flaga kwartalnej zaliczki jest `True`."""
     conn = spolka_kwartalna_cit.conn
     uslugi_ksiegi.zaksieguj_dekret(
         conn,
@@ -1863,8 +1863,8 @@ def test_zaliczka_cit_kwartalna_naleznosc_za_kwartal_a_nie_za_wrzesien(spolka_kw
     """W49 uwaga 7: należność kwartalnej zaliczki CIT za III kwartał to podatek narastająco do 30.09 minus podatek
     do 30.06, czyli za cały kwartał, nie za wrzesień. Sprzedaż lipca 10 000,00 zł, sierpnia 5 000,00 zł i września
     5 000,00 zł netto, każda zadekretowana na gotówkę. Ręcznie: dochód narastająco do 30.09 = 20 000,00 zł, podatek 9 % =
-    1 800,00 zł; do 30.06 zero. Przed poprawką `kwota_za_miesiac` brał różnicę do 31.08: 1 800,00 - 1 350,00 = 450,00 zł.
-    Kwota do zapłaty za wrzesień (1 800,00 zł) nie zmienia się przez tę poprawkę."""
+    1 800,00 zł; do 30.06 zero. `kwota_za_miesiac` bierze różnicę do 30.09, czyli 1 800,00 zł, a nie do 31.08
+    (1 800,00 - 1 350,00 = 450,00 zł)."""
     conn = spolka_kwartalna_cit.conn
     for data, netto, brutto, opis in (
         (date(2026, 7, 10), "10000.00", "12300.00", "FV/2026/7 za gotówkę"),

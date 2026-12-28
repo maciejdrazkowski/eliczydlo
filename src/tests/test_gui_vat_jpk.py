@@ -1742,8 +1742,8 @@ def test_odrzucenie_okna_potwierdzenia_nie_zleca_wysylki_jpk(qtbot, watek_z_prof
 
 def test_zdanie_o_wiszacej_probie_nazywa_wyslany_okres_a_nie_wygenerowany(qtbot, watek_z_profilem, monkeypatch):
     """Wysyłka za 2026-10 odpada zerwanym połączeniem, a w tym czasie wygenerowano plik za 2026-11. Zdanie stanu 6
-    i zamknięcie próby mają mówić o 2026-10, bo tam wisi próba. Przed poprawką okres brano z ostatnio
-    wygenerowanego pliku, więc zdanie i zamknięcie wskazywały 2026-11 (C099#3)."""
+    i zamknięcie próby mają mówić o 2026-10, bo tam wisi próba. Okres bierze się z wysyłanej próby, a nie z ostatnio
+    wygenerowanego pliku."""
     from types import SimpleNamespace
 
     from eliczydlo.gui.screens import vat_jpk as vat_modul
@@ -1787,8 +1787,8 @@ def test_zdanie_o_wiszacej_probie_nazywa_wyslany_okres_a_nie_wygenerowany(qtbot,
 
 def test_decyzja_o_zakupie_uniewaznia_wygenerowany_plik(qtbot, watek_z_profilem, monkeypatch):
     """Po ustawieniu albo cofnięciu decyzji o zakupie plik wygenerowany wcześniej nie idzie do bramki: wysyłka
-    wyłączona, plik zdjęty z ekranu, rejestry odświeżone. Przed poprawką przycisk zostawał aktywny, a plik miał
-    stare kwoty (np. bez VAT z zakupu w P_48, co zawyżałoby podatek do zapłaty) (C098#5)."""
+    wyłączona, plik zdjęty z ekranu, rejestry odświeżone. Plik ze starymi kwotami (bez VAT z zakupu w P_48,
+    co zawyżałoby podatek do zapłaty) nie może pójść do bramki."""
     from types import SimpleNamespace
 
     from eliczydlo.gui.screens import vat_jpk as vat_modul
@@ -2039,7 +2039,7 @@ def test_anuluj_podglad_nie_zapisuje_i_nie_rusza_przycisku_wyslij(
     qtbot, watek_z_profilem, pomost_zadan, monkeypatch
 ):
     """„Anuluj” w oknie podglądu nic nie zapisuje (ani pliku, ani wiersza) i zostawia „Wyślij” tak, jak był przed
-    podglądem. Przed poprawką podgląd wyłączał „Wyślij”, a po anulowaniu nic go nie włączało."""
+    podglądem. Podgląd nie wyłącza „Wyślij”, a po anulowaniu nic go nie zmienia."""
     cfg, watek = watek_z_profilem
     _zapisz_nadwyzke_otwarcia_testu(watek.conn, "2026-10", Decimal("0"))
     f_zakup = _dodaj_fakture_zakupu(watek.conn, netto="1000.00", vat="230.00", data="2026-10-10")

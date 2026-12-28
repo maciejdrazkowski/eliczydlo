@@ -519,7 +519,7 @@ def _uchwaly_w_dzienniku(conn: sqlite3.Connection) -> list[tuple[str, str]]:
 
 
 def test_zatwierdzenie_w_dniu_bilansowym_albo_wczesniej_odmawia(spolka, monkeypatch):
-    """Y14-21: sprawozdanie zatwierdza się po dniu bilansowym. Data równa dniu bilansowemu albo wcześniejsza
+    """Sprawozdanie zatwierdza się po dniu bilansowym. Data równa dniu bilansowemu albo wcześniejsza
     odmawia przed bramką i przed pieczęcią, a nic nie zapisuje."""
     monkeypatch.setattr(uslugi_rozliczenie, "_dzis_do_zatwierdzenia", lambda: date(2027, 6, 20))
     okres_id = uslugi_ksiegi.okresy(spolka.conn)[0].id
@@ -892,8 +892,8 @@ def _klient_nbp_eur(*, dzien: str, kurs: str) -> httpx.Client:
 
 def test_zamkniecie_2027_odmawia_faktury_w_walucie_wykonanej_w_zamknietym_2026(spolka, monkeypatch):
     """Faktura w EUR wykonana 22.12.2026 (okres 2026 zamknięty), wystawiona 5.01.2027 bez dekretu. Dekret datuje ją
-    wystawieniem, więc zamknięcie 2027 musi ją wymienić i odmówić. Przed poprawką predykat wykluczał walutę, kontrola
-    liczyła dzień operacji w zamkniętym 2026 i faktura znikała bez odmowy."""
+    wystawieniem, więc zamknięcie 2027 musi ją wymienić i odmówić. Predykat nie wyklucza waluty, a kontrola
+    nie liczy dnia operacji w zamkniętym 2026, bo wtedy faktura znikniełaby bez odmowy."""
     monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 1, 2))
     _zamknij_okres_2026(spolka)
     _otworz_okres_2027(spolka)

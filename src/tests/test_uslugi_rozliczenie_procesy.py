@@ -481,9 +481,9 @@ def test_kwartalnik_w_sierpniu_bez_pozycji_vat_i_z_wierszem_o_wplacie_kwartalnej
 
 
 def test_kwartalnik_w_miesiacach_1_i_2_nie_liczy_kwartalu(cfg_conn_kwartalny, monkeypatch):
-    """Y12-03: kwartał (`jpk_dane.zbierz_kwartal`) liczy się tylko w miesiącu 3. Lipiec i sierpień nie czytają całego
+    """Kwartał (`jpk_dane.zbierz_kwartal`) liczy się tylko w miesiącu 3. Lipiec i sierpień nie czytają całego
     kwartału, którego i tak nie płacą: karta VAT to 0,00 zł z zastrzeżeniem o wpłacie za kwartał. Wrzesień liczy
-    kwartał raz. Przed poprawką każdy miesiąc liczył kwartał."""
+    kwartał raz."""
     cfg, conn = cfg_conn_kwartalny
     wywolania: dict[str, int] = {}
     oryginal = jpk_dane.zbierz_kwartal
@@ -896,8 +896,7 @@ def _bez_odmowy(wywolanie) -> None:
 
 
 def test_platnosci_licza_kwoty_raz_a_bramki_wcale(cfg_conn, monkeypatch):
-    """Y12-01: `platnosci_miesiaca` liczy VAT i PIT raz (same pozycje). Wysyłka i bramki roku nie liczą kwot wcale.
-    Przed poprawką płatności liczyły je trzy razy (pozycje, krok 4, krok 6), a wysyłka i bramki po dwa razy na miesiąc."""
+    """`platnosci_miesiaca` liczy VAT i PIT raz (same pozycje). Wysyłka i bramki roku nie liczą kwot wcale."""
     cfg, conn = cfg_conn
     zaksiegowana_faktura_zakupu(conn, nr_ksef="KSEF-SIERPIEN-1", data="2026-08-10")
     wywolania = _liczniki_kwot(monkeypatch)
@@ -914,9 +913,8 @@ def test_platnosci_licza_kwoty_raz_a_bramki_wcale(cfg_conn, monkeypatch):
 
 
 def test_jdg_rok_czyta_niezaksiegowane_raz_a_xsd_tylko_w_marcu(cfg_conn, monkeypatch):
-    """Y12-04: JDG (KPiR): bramka roku nie czyta listy zakupów roku wcale (zakup przypada do miesiąca wystawienia), a lista
-    niezaksięgowanych jest jedna na przejście. Faktura z błędem XSD w marcu daje `zakup_kwarantanna_xsd` tylko w 2026-03.
-    Dziś: 12 odczytów listy roku i 12 listy niezaksięgowanych."""
+    """JDG (KPiR): bramka roku nie czyta listy zakupów roku wcale (zakup przypada do miesiąca wystawienia), a lista
+    niezaksięgowanych jest jedna na przejście. Faktura z błędem XSD w marcu daje `zakup_kwarantanna_xsd` tylko w 2026-03."""
     from eliczydlo.core import odczyt
     from eliczydlo.ksef import widok as ksef_widok
     from eliczydlo.uslugi import faktury as uslugi_faktury
@@ -956,9 +954,8 @@ def test_jdg_rok_czyta_niezaksiegowane_raz_a_xsd_tylko_w_marcu(cfg_conn, monkeyp
 
 
 def test_stan_i_podsumowanie_licza_kwoty_raz(cfg_conn, monkeypatch):
-    """Y12-02: krok 4 i krok 6 dostają ten sam wynik PIT i VAT z jednego odczytu, więc `stan_miesiaca` liczy je
-    raz. `podsumowanie_zamkniecia` czyta to samo co stan w tym samym odczycie. Dziś stan liczy po dwa razy,
-    podsumowanie po trzy."""
+    """Krok 4 i krok 6 dostają ten sam wynik PIT i VAT z jednego odczytu, więc `stan_miesiaca` liczy je raz.
+    `podsumowanie_zamkniecia` czyta to samo co stan w tym samym odczycie."""
     cfg, conn = cfg_conn
     zaksiegowana_faktura_zakupu(conn, nr_ksef="KSEF-SIERPIEN-2", data="2026-08-10")
     wywolania = _liczniki_kwot(monkeypatch)
@@ -996,7 +993,7 @@ def test_bramka_i_stan_daja_te_same_problemy_i_kroki(cfg_conn):
 
 def test_wysylki_jpk_po_odrzuceniu_prod_nowszy_xml_pozwala_wyslac(cfg_conn):
     """R170#4: po odrzuceniu 20.08 właściciel wygenerował JPK 21.08. Panel pokazuje ponowną wysyłkę
-    (`mozna_wyslac=True`). Przed poprawką w 619f84a08 gałąź „odrzucone” blokowała na stałe."""
+    (`mozna_wyslac=True`)."""
     cfg, conn = cfg_conn
     _wstaw_wysylke_jpk(conn, srodowisko="prod", status="odrzucone")
     _ustaw_czasy_jpk(conn, wygenerowano="2026-08-21T10:00:00.000Z", wyslano="2026-08-20T10:00:00.000Z")

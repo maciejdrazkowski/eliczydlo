@@ -307,7 +307,7 @@ def test_tor_kpir_nie_ma_okresu_obrotowego_i_akcje_odpowiadaja_404(klient, konto
 def test_zamkniecie_okresu_bez_daty_zatwierdzenia_odmawia_400_bez_zapisu(
     klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
 ):
-    """Y14-21: data zatwierdzenia sprawozdania jest wymagana. Pusta albo błędna data to 400 i żaden wiersz
+    """Data zatwierdzenia sprawozdania jest wymagana. Pusta albo błędna data to 400 i żadne wiersz
     pieczęci nie powstaje, nawet gdy fraza potwierdzenia jest dobra."""
     zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
     okres_id = _id_okresu(baza_ksiegowa, str(ROK))
