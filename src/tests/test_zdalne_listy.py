@@ -387,6 +387,11 @@ def test_odczyty_serwera_to_znany_zbior():
         "lista_obnizen_zobowiazania_vat",
         # Potwierdzenie ponowienia czyta numer, środowisko próby i datę P_1 z bazy serwera.
         "podsumowanie_ponowienia",
+        # Sytuacje liczą zaległości (XML zakupów i faktur leżą na serwerze) i skrzynkę pracy
+        # (certyfikat KSeF w sekretach serwera); kopia laptopa tych plików i sekretów nie ma.
+        "pobierz_sytuacje",
+        "pobierz_karte_sytuacji",
+        "katalog_sytuacji",
     }
 
 

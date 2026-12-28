@@ -49,7 +49,7 @@ from typing import Any
 
 from eliczydlo.bledy import KpirError
 
-from eliczydlo.core import db, dziennik
+from eliczydlo.core import db, dziennik, pamiec_odczytu
 from eliczydlo.core.pliki import pisarz_csv
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import kolumny
@@ -259,7 +259,12 @@ def miesiace_roku(conn: sqlite3.Connection, rok: int) -> list[str]:
 
 def _wpis_przeksztalcenia(conn: sqlite3.Connection) -> date | None:
     """Data wpisu przekształcenia JDG do KRS (migracja 0199). To ten sam odczyt co
-    `podatki.cit.wpis_przeksztalcenia`; tu powtórzony, bo `podatki.cit` importuje `kpir`."""
+    `podatki.cit.wpis_przeksztalcenia`; tu powtórzony, bo `podatki.cit` importuje `kpir`.
+    W bloku `pamiec_odczytu.na_wywolanie()` czytany raz."""
+    return pamiec_odczytu.raz(conn, "przeksztalcenie", lambda: _wpis_przeksztalcenia_z_bazy(conn))
+
+
+def _wpis_przeksztalcenia_z_bazy(conn: sqlite3.Connection) -> date | None:
     wiersz = conn.execute("SELECT data_wpisu_krs FROM przeksztalcenie WHERE id = 1").fetchone()
     return None if wiersz is None else date.fromisoformat(str(wiersz[0]))
 

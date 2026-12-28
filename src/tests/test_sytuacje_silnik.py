@@ -125,6 +125,9 @@ def _vat_8000_bez_jpk():
 
 
 def test_vat_bez_jpk_daje_jeden_wiersz_b01_z_odsetkami_i_razem(cfg, conn, zaleglosci_podmiotu):
+    """Liczby policzone ręcznie. VAT 8 000 zł, termin 25.11.2026, dzień 23.12.2026: 28 dni po terminie.
+    Odsetki zwykłe: 8 000 × 10,50 % × 28 / 365 = 64,44 zł, do złotych 64 zł. Przy ujawnieniu przez urząd
+    mnożnik 150 %: 8 000 × 10,50 % × 1,5 × 28 / 365 = 96,66 zł, do złotych 97 zł. Razem 8 000 + 64 = 8 064 zł."""
     zaleglosci_podmiotu["wynik"] = _vat_8000_bez_jpk()
 
     wynik = silnik.wykryj(cfg, conn, dzisiaj=DZIS)
@@ -133,10 +136,10 @@ def test_vat_bez_jpk_daje_jeden_wiersz_b01_z_odsetkami_i_razem(cfg, conn, zalegl
     assert wynik.wiersze[0].karta == "B01"
     widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
     liczby = dict(widok.liczby)
-    assert liczby["Zaległy VAT za okres"] == "8000,00 zł"
+    assert liczby["Zaległy VAT za okres"] == "8 000,00 zł"
     assert liczby["Odsetki na dziś"] == "64,00 zł"
     assert liczby["Odsetki przy ujawnieniu przez urząd"] == "97,00 zł"
-    assert liczby["Razem do zapłaty"] == "8064,00 zł"
+    assert liczby["Razem do zapłaty"] == "8 064,00 zł"
     assert liczby["Liczba kolejnych okresów bez JPK"] == "1"
 
 
@@ -147,10 +150,11 @@ def test_bez_odpowiedzi_zadne_wyjscie_nie_jest_mozliwe_i_pytan_najwyzej_trzy(cfg
 
     assert widok.wazna
     assert all(wyjscie.stan != "mozliwe" for wyjscie in widok.wyjscia)
-    assert len(widok.pytania) <= 3
+    assert len(widok.pytania) == 3, "karta B01 ma więcej pytań niż limit, więc program pokazuje dokładnie trzy"
 
 
 def test_zaplacony_vat_daje_zero_bez_tekstu_o_niezaplaconym_vat(cfg, conn, zaleglosci_podmiotu):
+    """Zaległości nie mają pozycji VAT za 2026-10 (VAT zapłacony), więc obie kwoty to 0,00 zł i nie ma tekstu o niezapłaconym VAT."""
     zaleglosci_podmiotu["wynik"] = _zaleglosci(_pozycja("JPK_V7M", "złożenie", "2026-10", TERMIN_VAT))
 
     widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
@@ -191,6 +195,7 @@ def test_v7k_za_lipiec_bez_wplaty_daje_zero_i_tekst_bez_kwoty(cfg, conn, zaleglo
 
 
 def test_v7k_za_wrzesien_z_niedoplata_8000_daje_8000_z_vat_kwartalnego(cfg, conn, zaleglosci_podmiotu):
+    """Kwota 8 000 zł to niedopłata VAT kwartalnego z danych wejściowych, nie wynik odsetek. Termin 26.10.2026."""
     termin = date(2026, 10, 26)
     zaleglosci_podmiotu["wynik"] = _zaleglosci(
         _pozycja("JPK_V7K", "złożenie", "2026-09", termin),
@@ -199,7 +204,7 @@ def test_v7k_za_wrzesien_z_niedoplata_8000_daje_8000_z_vat_kwartalnego(cfg, conn
 
     widok = silnik.otworz(cfg, conn, kod="B01", klucz="JPK_V7K:2026-09", dzisiaj=DZIS)
 
-    assert dict(widok.liczby)["Zaległy VAT za okres"] == "8000,00 zł"
+    assert dict(widok.liczby)["Zaległy VAT za okres"] == "8 000,00 zł"
     assert widok.najpierw == "JPK za 2026-09 nie jest złożony, a VAT nie jest zapłacony w całości."
 
 
@@ -372,6 +377,8 @@ def test_wykryj_czyta_zaleglosci_raz_i_liczy_okresy_bez_jpk(cfg, tmp_path, zaleg
 
 
 def test_brak_stawki_odsetek_daje_kwoty_nie_zna_i_karta_zostaje_do_wazna_do(cfg, conn, zaleglosci_podmiotu, monkeypatch):
+    """VAT 8 000 zł z terminem 25.11.2026 (dane wejściowe). Brak stawki odsetek to „kwoty program nie zna” z powodem,
+    a kwota VAT i termin zostają. Po dniu ważności karty tekst „Termin” to ten sam termin 25.11.2026."""
     prawdziwe = rejestr_regul.obowiazujaca
 
     def bez_stawki(klucz, na_dzien):
@@ -387,7 +394,7 @@ def test_brak_stawki_odsetek_daje_kwoty_nie_zna_i_karta_zostaje_do_wazna_do(cfg,
     assert widok.wazna
     assert liczby["Odsetki na dziś"].startswith("kwoty program nie zna")
     assert "Brak stawki" in liczby["Odsetki na dziś"]
-    assert liczby["Zaległy VAT za okres"] == "8000,00 zł"
+    assert liczby["Zaległy VAT za okres"] == "8 000,00 zł"
 
     po_waznosci = ks.karta("B01").wazna_do + timedelta(days=1)
     nieaktualna = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=po_waznosci)
@@ -419,7 +426,7 @@ def test_prawdziwe_zaleglosci_bez_podmiany_daja_b01_z_kwotami_i_znikaja_po_zloze
         assert [w.klucz for w in wynik.wiersze] == [KLUCZ]
         liczby = dict(silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS).liczby)
         assert liczby["Odsetki na dziś"] == "64,00 zł"
-        assert liczby["Razem do zapłaty"] == "8064,00 zł"
+        assert liczby["Razem do zapłaty"] == "8 064,00 zł"
 
         conn.execute(
             "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
