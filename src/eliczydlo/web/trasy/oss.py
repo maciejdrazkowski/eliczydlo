@@ -9,10 +9,12 @@ i `uruchom`, bez sieci i bez kolejki. Program niczego nie wysyła do urzędu.
 
 from __future__ import annotations
 
+from datetime import date
+
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
-from eliczydlo.bledy import OssError
+from eliczydlo.bledy import NieprawidloweDaneError, OssError
 from eliczydlo.klienci import polecenia
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import potwierdz, uruchom
@@ -407,6 +409,53 @@ def ioss_zgloszenie(
         odswiez=EKRAN.sciezka,
         odmowa_zwalnia_token=True,
     )
+
+
+@router.post(f"{EKRAN.sciezka}/ioss-koniec")
+def ioss_koniec(
+    request: Request,
+    token_operacji: str = Form(""),
+    data_zakonczenia: str = Form(""),
+    cofnij: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Koniec identyfikacji IOSS (jak CLI `oss ioss-koniec`): zapis daty albo jej cofnięcie. Potwierdza frazą, bo od daty
+    zależą karty deklaracji i odmowy zapisu sprzedaży."""
+    dzien = data_zakonczenia.strip()
+
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        if cofnij:
+            potwierdz(potwierdzenie, "COFNIJ KONIEC IOSS")
+            polecenia.cofnij_date_zakonczenia_ioss(kon.cfg, kon.conn, kontekst=kon.kontekst("oss: koniec IOSS cofnięty"))
+            return ["Koniec identyfikacji IOSS cofnięty, identyfikacja trwa."]
+        potwierdz(potwierdzenie, ioss_fraza_konca(dzien))
+        try:
+            data_konca = date.fromisoformat(dzien)
+        except ValueError as blad:
+            raise NieprawidloweDaneError("Data końca w formacie RRRR-MM-DD.") from blad
+        polecenia.zapisz_date_zakonczenia_ioss(
+            kon.cfg,
+            kon.conn,
+            data_zakonczenia=data_konca,
+            kontekst=kon.kontekst(f"oss: koniec IOSS {dzien}"),
+        )
+        return [f"Koniec identyfikacji IOSS ustawiony na {dzien}."]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="ioss_koniec",
+        tytul="Koniec identyfikacji IOSS",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
+    )
+
+
+def ioss_fraza_konca(data_zakonczenia: str) -> str:
+    """Fraza potwierdzenia końca identyfikacji IOSS: dzień, tak jak zapisze go usługa."""
+    return f"KONIEC IOSS OD {data_zakonczenia}"
 
 
 def ioss_fraza_zgloszenia(numer_im: str, data_zgloszenia: str) -> str:
