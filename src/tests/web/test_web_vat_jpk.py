@@ -1270,6 +1270,7 @@ def test_zamkniecie_bez_otwartej_proby_to_odmowa_z_powodem(klient, konto, zegar,
             "token_operacji": TOKEN,
             "okres": "2026-08",
             "potwierdzenie": "ZAMKNIJ PROBE JPK 2026-08",
+            "potwierdzam_odrzucenie": "tak",
         },
     )
     assert odp.status_code == 409
@@ -1314,15 +1315,71 @@ def test_proba_v7k_zamykana_z_formularza_strony(klient, konto, zegar, ustawienia
             "token_operacji": TOKEN,
             "okres": "2026-09",
             "potwierdzenie": "ZAMKNIJ PROBE JPK 2026-09",
+            "potwierdzam_odrzucenie": "tak",
         },
     )
 
     assert odp.status_code == 200, odp.text[:300]
+    assert "jako odrzuconą" in odp.text
     wiersz = baza_ksiegowa.execute(
         "SELECT wynik, zakonczono_ts IS NOT NULL FROM proba_wysylki_jpk_v7k"
     ).fetchone()
     assert tuple(wiersz) == ("odrzucone", 1)
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'jpk_proba_zamknieta_recznie'") == 1
+
+
+def _otworz_probe_v7k(baza_ksiegowa, ustawienia) -> None:
+    """Kwartalny podatnik z jedną nierozstrzygniętą próbą JPK_V7K za wrzesień 2026."""
+    from eliczydlo.uslugi.jpk import srodowisko_wysylki_jpk
+
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    baza_ksiegowa.execute(
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml) VALUES ('2026-09', 1, 'v7k.xml')"
+    )
+    baza_ksiegowa.execute(
+        "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji, szczegoly) "
+        "VALUES ('2026-09', ?, 'dane_autoryzujace', 'ConnectError')",
+        (srodowisko_wysylki_jpk(ustawienia.cfg),),
+    )
+    baza_ksiegowa.commit()
+
+
+@pokrywa_mutacje("zamknij_probe_jpk")
+@pytest.mark.parametrize("numer", ["", "   "])
+def test_zamkniecie_bez_numeru_bez_zgody_odmawia_i_proba_zostaje_otwarta(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, numer
+):
+    """Pusty numer referencyjny znaczy, że deklaracji nie ma w urzędzie, więc zamknięcie bez zaznaczonego
+    potwierdzenia odmawia (409) przed usługą, a próba zostaje otwarta. Same spacje to brak numeru, jak w usłudze."""
+    _otworz_probe_v7k(baza_ksiegowa, ustawienia)
+    csrf = zaloguj(klient, zegar)
+    strona = klient.get("/vat-jpk?okres=2026-09")
+    assert 'name="potwierdzam_odrzucenie"' in strona.text
+
+    odp = klient.post(
+        "/vat-jpk/zamknij-probe",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "okres": "2026-09",
+            "potwierdzenie": "ZAMKNIJ PROBE JPK 2026-09",
+            "numer_referencyjny": numer,
+        },
+    )
+
+    assert odp.status_code == 409, odp.text[:300]
+    assert "znaczy odrzucenie deklaracji" in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM proba_wysylki_jpk_v7k WHERE zakonczono_ts IS NULL") == 1
 
 
 @pokrywa_mutacje("zamknij_probe_jpk")
@@ -1362,6 +1419,8 @@ def test_proba_v7m_zamykana_z_formularza_strony_zapisuje_dziennik(
     )
 
     assert odp.status_code == 200, odp.text[:300]
+    assert odp.status_code == 200, odp.text[:300]
+    assert "jako przyjętą pod numerem 1234567890" in odp.text
     wiersz = baza_ksiegowa.execute(
         "SELECT wynik, numer_referencyjny, zakonczono_ts IS NOT NULL FROM proba_wysylki_jpk"
     ).fetchone()
@@ -1869,6 +1928,7 @@ def test_zamkniecie_na_stronie_przy_dwoch_probach_wymaga_rodzaju(klient, konto, 
         "okres": OKRES,
         "potwierdzenie": f"ZAMKNIJ PROBE JPK {OKRES}",
         "numer_referencyjny": "",
+        "potwierdzam_odrzucenie": "tak",
     }
 
     bez_rodzaju = klient.post("/vat-jpk/zamknij-probe", data=dane)
