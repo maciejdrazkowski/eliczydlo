@@ -258,8 +258,8 @@ def test_baner_pokazuje_ze_firma_nie_jest_podatnikiem_vat(qtbot, watek_gotowy):
         timeout=5000,
     )
     tekst = ekran._etykieta_status_vat.text()
-    assert "NIE jest zarejestrowana" in tekst
-    assert "puste dlatego, że VAT nie jest naliczany" in tekst
+    assert "Dziś firma nie jest czynnym podatnikiem VAT." in tekst
+    assert "Rejestry poniżej są puste" not in tekst
 
 
 def test_ekran_ma_dokladnie_jeden_przycisk_glowny(qtbot, watek_gotowy):
@@ -533,6 +533,53 @@ def test_nieustalony_z_przekroczeniem_wskazuje_pozycje_skrzynki(qtbot, tmp_path,
     assert pozycja.tytul == "Nie wiadomo, od kiedy firma jest czynnym podatnikiem VAT"
     # Baner ma wymieniać dosłowny tytuł pozycji, którą Skrzynka pokazuje, a nie jej opis.
     assert pozycja.tytul in tekst
+
+
+def test_baner_zwolnienia_przy_wpisach_w_okresie_nie_twierdzi_ze_rejestry_sa_puste(qtbot, tmp_path):
+    """Firma dziś zwolniona, a wybrany okres ma jedną pozycję sprzedaży. Baner mówi, że status dotyczy dziś,
+    i że rejestry wybranego miesiąca mają wpisy. Zdania „Rejestry poniżej są puste” nie ma.
+    Przed poprawką baner mówi o pustych rejestrach bez słowa „Dziś”, więc asercja o „Dziś” pada.
+    Wpisy podstawiamy własnym obiektem z jedną pozycją, bo test sprawdza regułę banera, a nie odczyt rejestru."""
+    from types import SimpleNamespace
+
+    from eliczydlo.podatki import profil as podatki_profil
+
+    cfg = _cfg(tmp_path)
+    sciezka_bazy = tmp_path / "test.db"
+    conn_setup = db.polacz(sciezka_bazy)
+    db.migruj(conn_setup)
+    podatki_profil.zapisz(
+        conn_setup,
+        obowiazuje_od=date(2020, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="zwolniony",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+    )
+    conn_setup.close()
+
+    watek = WatekBazy(cfg, sciezka_bazy)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    try:
+        stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+        ekran = EkranVatJpk(cfg, watek, stan)
+        qtbot.addWidget(ekran)
+        qtbot.waitUntil(
+            lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(),
+            timeout=5000,
+        )
+        ekran._dane_okresu = SimpleNamespace(sprzedaz=[object()], zakup=[])
+        ekran._przelicz_etykieta_status()
+        tekst = ekran._etykieta_status_vat.text()
+        assert "Dziś" in tekst
+        assert "Rejestry wybranego miesiąca mają wpisy i liczą się według jego zasad." in tekst
+        assert "Rejestry poniżej są puste" not in tekst
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
 
 
 def test_baner_czyta_profil_gdy_istnieje_mimo_innej_wartosci_w_config_toml(

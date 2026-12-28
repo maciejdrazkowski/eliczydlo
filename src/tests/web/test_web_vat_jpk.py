@@ -22,7 +22,7 @@ import hashlib
 import html
 import json
 import re
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
@@ -166,6 +166,34 @@ def test_decyzja_o_zakupie_przed_utrata_na_stronie_przenosi_vat_do_p48_i_cofa_si
     assert p48() == Decimal("690")
 
 
+def test_baner_zwolnienia_dzis_przy_wpisach_w_grudniu_mowi_o_wpisach_nie_o_pustych_rejestrach(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Firma zwolniona (profil od 2026-01-01), zegar 2027-01-10, okres 2026-12 z jedną sprzedażą 23 %. Baner mówi
+    o statusie na dziś i o wpisach wybranego miesiąca, a zdania „Rejestry poniżej są puste” nie ma. Przed poprawką
+    baner mówi o pustych rejestrach, więc asercja o „Dziś” pada."""
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        status_vat="zwolniony",
+        forma_opodatkowania="liniowy",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+    )
+    _zasiej_sprzedaz_23(baza_ksiegowa, 1, "2026-12-05", "1000.00", "230.00")
+    zegar.teraz = datetime(2027, 1, 10, 10, 0, 0, tzinfo=UTC)
+    zaloguj(klient, zegar)
+
+    odp = klient.get("/vat-jpk?okres=2026-12")
+
+    assert odp.status_code == 200, odp.text[:300]
+    assert "Dziś firma korzysta ze zwolnienia podmiotowego z VAT" in odp.text
+    assert "Rejestry wybranego miesiąca mają wpisy i liczą się według jego zasad." in odp.text
+    assert "Rejestry poniżej są puste" not in odp.text
+
+
 def test_widok_okresu_zgadza_sie_z_adapterem_a_wysylka_nie_dotyczy(klient, konto, zegar, ustawienia, baza_ksiegowa):
     zaloguj(klient, zegar)
     # Wiersz profilu rozstrzyga okres (`jpk_dotyczy_okresu`): bez niego metoda
@@ -185,7 +213,7 @@ def test_widok_okresu_zgadza_sie_z_adapterem_a_wysylka_nie_dotyczy(klient, konto
     assert status == "niezarejestrowany"
     odp = klient.get(f"/vat-jpk?okres={OKRES}")
     assert odp.status_code == 200
-    assert "NIE jest zarejestrowana jako czynny podatnik VAT" in odp.text
+    assert "Dziś firma nie jest czynnym podatnikiem VAT." in odp.text
     dane = polecenia.pobierz_dane_okresu_jpk(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=_kontekst(ustawienia))
     assert (len(dane.sprzedaz), len(dane.zakup)) == (0, 0)
     assert "Brak wpisów w rejestrze sprzedaży." in odp.text and "Brak wpisów w rejestrze zakupów." in odp.text
