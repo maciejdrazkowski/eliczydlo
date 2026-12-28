@@ -23,7 +23,7 @@ from decimal import Decimal
 
 from lxml import etree
 
-from eliczydlo.bledy import BankError, VatJpkError
+from eliczydlo.bledy import BankError, KsiegiError, VatJpkError
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.podatki import rejestr_regul
 
@@ -58,7 +58,8 @@ def kwoty_pln_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> tuple[
     komunikatu (ust. 3) liczą się w złotych. PLN bez przeliczenia. Waluta obca: netto i VAT po kursie VAT
     (art. 31a ustawy o VAT), tym samym co rejestr VAT. Brak kwoty w złotych to BankError (`bank.mpp_brak_kursu`,
     rodzina braku kwoty, nie tylko kursu). Przyczynę niesie `__cause__`: `ZakupXmlError` przy pliku XML, `VatJpkError`
-    przy kursie. Program nie zgaduje kwoty w złotych."""
+    przy kursie, `KsiegiError` przy korekcie w walucie bez faktury pierwotnej w programie (`ksiegi.korekta_waluta_bez_oryginalu`).
+    Program nie zgaduje kwoty w złotych."""
     # Import w funkcji: `jpk.dane` importuje ten moduł, a rejestr VAT czyta `jpk`, więc na górze zamknąłby cykl.
     from eliczydlo.rejestr_vat.model import kwoty_nalezne_zakupu, kwoty_zakupu_pln
 
@@ -74,7 +75,7 @@ def kwoty_pln_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> tuple[
         return vat, brutto
     try:
         netto_pln, vat_pln = kwoty_zakupu_pln(conn, faktura_zakupu_id)
-    except VatJpkError as blad:
+    except (VatJpkError, KsiegiError) as blad:
         # Kod jest ten sam dla każdej odmowy źródłowej; wołający rozróżniają przyczynę po `__cause__`.
         raise BankError(str(blad), kod="bank.mpp_brak_kursu") from blad
     return vat_pln, netto_pln + vat_pln

@@ -135,6 +135,9 @@ class WierszFakturyZakupu:
     #: (art. 31a ustawy o VAT). Ekran i strona pokazują uzupełnienie tylko wtedy; ta sama reguła co usługa
     #: `uslugi.kursy.uzupelnij_kurs_zakupu`.
     potrzebuje_kursu: bool = False
+    #: Zapisany kurs w walucie, który wolno poprawić ręcznie (`rejestr_vat.model.zakup_kurs_mozna_poprawic`):
+    #: zakup nie jest zaksięgowany, nie ma wiersza rejestru VAT ani różnicy kursowej. Ekran pokazuje "Popraw kurs".
+    kurs_do_poprawy: bool = False
     #: Czynny dekret w księgach handlowych (`ksiegi.dekretacja.dekret_dokumentu`). Dekretacja nie zmienia
     #: `status_ksiegowania` (to pole należy do KPiR), więc bez tej flagi ekran oferowałby zadekretowaną fakturę ponownie.
     ujeta_w_ksiegach: bool = False
@@ -221,6 +224,12 @@ def _potrzebuje_kursu(conn: sqlite3.Connection, w: sqlite3.Row) -> bool:
         return rv_model.kurs_vat_brakuje(conn, w)
     except ZakupXmlError:
         return True
+
+
+def _kurs_do_poprawy(conn: sqlite3.Connection, w: sqlite3.Row) -> bool:
+    """Faktura w walucie z zapisanym kursem PIT, którego jeszcze nie wzięły rozliczenia. Ta sama reguła co
+    `uslugi.kursy.uzupelnij_kurs_zakupu`, która przy poprawce odmawia dla pozostałych."""
+    return w["waluta"] != "PLN" and w["kurs_nbp"] is not None and rv_model.zakup_kurs_mozna_poprawic(conn, int(w["id"]))
 
 
 def _data_wykonania_do_listy(conn: sqlite3.Connection, w: sqlite3.Row) -> str | None:
@@ -387,6 +396,7 @@ def _wiersze_zakupu(
             waluta=w["waluta"],
             kurs_nbp=w["kurs_nbp"],
             potrzebuje_kursu=_potrzebuje_kursu(conn, w),
+            kurs_do_poprawy=_kurs_do_poprawy(conn, w),
             ujeta_w_ksiegach=w["id"] in ujete,
             adres_dostawcy_brak=w["zrodlo"] == "poza_ksef" and not (w["sprzedawca_adres"] or "").strip(),
             data_wykonania=wykonania[w["id"]],

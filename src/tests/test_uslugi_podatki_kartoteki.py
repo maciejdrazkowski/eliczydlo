@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 from datetime import date
+from decimal import Decimal
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 import pytest
@@ -13,6 +14,7 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import wplaty
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.zlozenia import model as zlozenia_model
@@ -52,6 +54,27 @@ def test_dane_profili_pustych_ma_ostrzezenie_silnika_i_pusta_liste(tmp_path, con
     assert dane.profile == ()
     assert dane.biezacy_id is None
     assert "NIEPOKRYTE" in dane.ostrzezenie_silnika
+
+
+def test_ostrzezenie_nie_twierdzi_ze_program_nie_liczy_ryczaltu(tmp_path, conn):
+    # Ryczałt liczy ekran Ryczałt (uslugi/ryczalt.py), więc kartoteka profilu
+    # nie może mówić, że program go nie liczy.
+    cfg = _cfg(tmp_path)
+
+    dane = uslugi_podatki.dane_profili_podatkowych(cfg, conn, na_dzien=date(2026, 6, 1))
+
+    assert "ryczałt — program" not in dane.ostrzezenie_silnika
+    assert "ekran Ryczałt" in dane.ostrzezenie_silnika
+
+
+def test_ostrzezenie_mowi_ze_ryczalt_czyta_forme_z_profilu(tmp_path, conn):
+    # Ryczałt bierze formę i wpłaty z tego profilu, więc zdanie o nim nie może twierdzić, że profil jest bez związku.
+    cfg = _cfg(tmp_path)
+
+    dane = uslugi_podatki.dane_profili_podatkowych(cfg, conn, na_dzien=date(2026, 6, 1))
+
+    assert "Ryczałt czyta formę i wpłaty z tego profilu" in dane.ostrzezenie_silnika
+    assert "a nie ten profil" not in dane.ostrzezenie_silnika
 
 
 def test_ostrzezenie_silnika_zawsze_obecne_takze_gdy_profil_jest_liniowy(tmp_path, conn, kontekst):
@@ -547,11 +570,12 @@ def test_pelna_historia_osoby_ma_okresy_i_ulgi_takze_usunieta(tmp_path, conn, ko
     okres_id = uslugi_podatki.dane_profili_ubezpieczeniowych(
         cfg, conn, na_dzien=date(2026, 6, 1)
     )[0].okresy[0].id
-    ulga_id = uslugi_podatki.zapisz_ulge_skladkowa(
+    uslugi_podatki.zapisz_ulge_skladkowa(
         cfg, conn, kontekst=kontekst, okres_ubezpieczenia_id=okres_id, rodzaj="ulga_na_start",
         obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst="2026-06-30",
         podstawa_prawna="art. 18 ust. 1", byly_pracodawca=False,
     )
+    ulga_id = conn.execute("SELECT id FROM ulga_skladkowa").fetchone()[0]
     uslugi_podatki.usun_ulge_skladkowa(
         cfg, conn, kontekst=kontekst, ulga_id=ulga_id, potwierdzam_korekte_dra=True
     )
@@ -630,6 +654,201 @@ def test_popraw_bez_zmiany_formy_nie_mowi_o_dra(tmp_path, conn, kontekst):
     )
 
     assert wynik.ostrzezenia == ()
+
+
+def test_historia_zachowuje_usuniety_okres_i_jego_ulgi(tmp_path, conn, kontekst):
+    """Okres 05 10 00 (kod właściciela; 05 11 00 to kod osoby współpracującej, więc program go dla właściciela
+    odmawia) od 1.01.2026 z ulgą `ulga_na_start` na 2026-01..06. Program nie usuwa okresu z ulgą: najpierw ulga
+    (`usun_ulge_skladkowa`), potem okres. Historia osoby zachowuje dodanie okresu, dodanie i usunięcie ulgi oraz
+    usunięcie okresu. Rachunek: okres 1 zapisany, ulga 1 zapisana i usunięta, okres usunięty; po usunięciu nie
+    ma wierszy okresu ani ulgi, a w historii są cztery operacje."""
+    cfg = _cfg(tmp_path)
+    osoba_id = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel="90010100016", rola="wlasciciel"
+    )
+    uslugi_podatki.zapisz_okres_ubezpieczenia(
+        cfg, conn, kontekst=kontekst, ubezpieczony_id=osoba_id, kod_tytulu="05 10 00",
+        obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst=None,
+        zakres_skladek=("zdrowotne",), podstawa_zdrowotnej="dochod",
+    )
+    okres_id = conn.execute("SELECT id FROM okres_ubezpieczenia").fetchone()[0]
+    uslugi_podatki.zapisz_ulge_skladkowa(
+        cfg, conn, kontekst=kontekst, okres_ubezpieczenia_id=okres_id, rodzaj="ulga_na_start",
+        obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst="2026-06-30",
+        podstawa_prawna="art. 18 ust. 1", byly_pracodawca=False,
+    )
+    ulga_id = conn.execute("SELECT id FROM ulga_skladkowa").fetchone()[0]
+    uslugi_podatki.usun_ulge_skladkowa(
+        cfg, conn, kontekst=kontekst, ulga_id=ulga_id, potwierdzam_korekte_dra=True
+    )
+    uslugi_podatki.usun_okres_ubezpieczenia(
+        cfg, conn, kontekst=kontekst, okres_id=okres_id, potwierdzam_korekte_dra=True
+    )
+
+    assert conn.execute("SELECT COUNT(*) FROM okres_ubezpieczenia").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM ulga_skladkowa").fetchone()[0] == 0
+    historia = uslugi_podatki.pobierz_historie_ubezpieczenia(cfg, conn, osoba_id)
+    operacje = [w.operacja for w in historia]
+    assert operacje.count("okres_ubezpieczenia_zapisany") == 1
+    assert "ulga_skladkowa_zapisana" in operacje
+    assert "ulga_skladkowa_usunieta" in operacje
+    assert "okres_ubezpieczenia_usuniety" in operacje
+
+
+def test_zmiana_skladki_recznej_za_rozliczony_miesiac_zapisuje_korekte_w_dzienniku_i_komunikacie(
+    tmp_path, conn, kontekst
+):
+    """Składka ręczna za 2026-07 wpisana na 1234,56 zł, potem zmiana na 1300,00 zł po wpłacie składki właściciela
+    za lipiec 2026 (miesiąc rozliczony). Rachunek: zmiana kwoty przelicza 2026-07, więc bez potwierdzenia odmowa;
+    z potwierdzeniem zapis, komunikat wymienia 2026-07 do korekty DRA, a dziennik ma `miesiace_do_korekty_dra`
+    z tym samym miesiącem. Pierwszy zapis bez wpłaty nie ma korekty (komunikat bez ostrzeżenia)."""
+    cfg = _cfg(tmp_path)
+    osoba = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel="90010100016", rola="wlasciciel"
+    )
+    # Ręczna kwota ma sens tylko za miesiąc, którego program nie liczy: Mały ZUS Plus od połowy miesiąca
+    # (kod właściciela 05 90 00, ulga maly_zus_plus, podstawa MZP na rok). Pełny ZUS 05 10 00 program liczy sam
+    # i odrzuca ręczną kwotę, więc tu nie pasuje.
+    uslugi_podatki.zapisz_okres_ubezpieczenia(
+        cfg, conn, kontekst=kontekst, ubezpieczony_id=osoba, kod_tytulu="05 90 00",
+        obowiazuje_od_tekst="2026-07-13", obowiazuje_do_tekst=None,
+        zakres_skladek=("emerytalne", "zdrowotne"), podstawa_zdrowotnej="dochod",
+    )
+    okres_id = conn.execute("SELECT id FROM okres_ubezpieczenia").fetchone()[0]
+    uslugi_podatki.zapisz_ulge_skladkowa(
+        cfg, conn, kontekst=kontekst, okres_ubezpieczenia_id=okres_id, rodzaj="maly_zus_plus",
+        obowiazuje_od_tekst="2026-07-13", obowiazuje_do_tekst=None,
+        podstawa_prawna="art. 18c ustawy o systemie ubezpieczeń społecznych", byly_pracodawca=None,
+    )
+    uslugi_podatki.zapisz_podstawe_mzp(
+        cfg, conn, kontekst=kontekst, ubezpieczony_id=osoba, rok=2026,
+        kwota_tekst="2465,76", potwierdzam_korekte_dra=False,
+    )
+    pierwszy = uslugi_podatki.zapisz_skladke_reczna(
+        cfg, conn, kontekst=kontekst, miesiac="2026-07", kwota_tekst="1234,56",
+    )
+    assert "korektę DRA" not in pierwszy, pierwszy
+
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 8, 10),
+        okres="2026-07",
+        kwota=Decimal("1000.00"),
+    )
+    with pytest.raises(NieprawidloweDaneError, match="korekty DRA"):
+        uslugi_podatki.zapisz_skladke_reczna(
+            cfg, conn, kontekst=kontekst, miesiac="2026-07", kwota_tekst="1300,00",
+        )
+
+    zmiana = uslugi_podatki.zapisz_skladke_reczna(
+        cfg, conn, kontekst=kontekst, miesiac="2026-07", kwota_tekst="1300,00",
+        potwierdzam_korekte_dra=True,
+    )
+    assert "korektę DRA" in zmiana and "2026-07" in zmiana, zmiana
+    dane_po = json.loads(
+        conn.execute(
+            "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'skladka_reczna_zapisana' ORDER BY id DESC LIMIT 1"
+        ).fetchone()[0]
+    )
+    assert dane_po["miesiace_do_korekty_dra"] == ["2026-07"]
+
+
+def test_popraw_osobe_nazwisko_w_dziennik_przed_i_po_pesel_bez_zmian(tmp_path, conn, kontekst):
+    """Zmiana nazwiska Testowy na Nowak. PESEL 90010100016 (fikcyjny) zostaje; dziennik ma stare
+    nazwisko w `dane_przed` i nowe w `dane_po` (operacja `ubezpieczony_poprawiony`). Rachunek: jeden wiersz
+    dziennika, odczyt z bazy zwraca `Nowak` i ten sam PESEL."""
+    cfg = _cfg(tmp_path)
+    osoba = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel="90010100016", rola="wlasciciel"
+    )
+
+    uslugi_podatki.popraw_osobe_ubezpieczenia(
+        cfg, conn, kontekst=kontekst, ubezpieczony_id=osoba, imie="Jan", nazwisko="Nowak"
+    )
+
+    assert tuple(conn.execute("SELECT imie, nazwisko, pesel FROM ubezpieczony").fetchone()) == (
+        "Jan", "Nowak", "90010100016",
+    )
+    przed, po = conn.execute(
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'ubezpieczony_poprawiony'"
+    ).fetchall()[0]
+    assert json.loads(przed)["nazwisko"] == "Testowy"
+    assert json.loads(po)["nazwisko"] == "Nowak"
+
+
+def test_historia_osoby_ma_poprawke_podstawy_z_etatu_z_ubezpieczony_id(tmp_path, conn, kontekst):
+    """Uwaga z recenzji 7 i 10: wpis poprawki podstawy z etatu niesie `ubezpieczony_id`, więc trafia do historii osoby.
+    Rachunek: okno od 2026-07 bez końca, poprawka kwoty na 5000,00 zł bez wpłat (bez potwierdzenia); historia
+    ma `podstawa_etatu_poprawiona` z `ubezpieczony_id` osoby."""
+    cfg = _cfg(tmp_path)
+    osoba = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel="90010100016", rola="wlasciciel"
+    )
+    podatki_ubezpieczenie.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=osoba, miesiac_od="2026-07", miesiac_do=None, kwota=Decimal("4806.00")
+    )
+    okno = conn.execute("SELECT id FROM podstawa_etatu").fetchone()[0]
+
+    uslugi_podatki.popraw_podstawe_etatu(
+        cfg, conn, kontekst=kontekst, okno_id=okno, miesiac_od="2026-07", miesiac_do=None,
+        kwota_tekst="5000,00", potwierdzam_korekte_dra=False,
+    )
+
+    historia = uslugi_podatki.pobierz_historie_ubezpieczenia(cfg, conn, osoba)
+    assert "podstawa_etatu_poprawiona" in [w.operacja for w in historia]
+
+
+def test_usuniecie_okna_mowi_ktore_zamknieto_i_od_ktorego_miesiaca_brak_podstawy(tmp_path, conn, kontekst):
+    """Uwaga z recenzji 8: usunięcie okna wpisanego po otwartym oknie zostawia poprzednie zamknięte, a komunikat to
+    mówi. Rachunek: okno A od 2026-01 bez końca; okno B od 2026-07 bez końca zamyka A na 2026-06 (miesiąc przed
+    początkiem B). Usunięcie B: A zostaje zamknięte na 2026-06, a od 2026-07 nie ma podstawy z etatu. Brak wpłat,
+    więc nie ma korekty DRA."""
+    cfg = _cfg(tmp_path)
+    osoba = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel="90010100016", rola="wlasciciel"
+    )
+    podatki_ubezpieczenie.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=osoba, miesiac_od="2026-01", miesiac_do=None, kwota=Decimal("4806.00")
+    )
+    podatki_ubezpieczenie.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=osoba, miesiac_od="2026-07", miesiac_do=None, kwota=Decimal("5000.00")
+    )
+    okno_b = conn.execute("SELECT id FROM podstawa_etatu WHERE miesiac_od = '2026-07'").fetchone()[0]
+
+    tekst = uslugi_podatki.usun_podstawe_etatu(
+        cfg, conn, kontekst=kontekst, okno_id=okno_b, potwierdzam_korekte_dra=False
+    )
+
+    assert "Okno od 2026-01 zostaje zamknięte na 2026-06." in tekst
+    assert "Od 2026-07 nie ma podstawy z etatu." in tekst
+
+
+def test_dziennik_poprawki_podstawy_z_etatu_ma_osobe_i_kwoty_przed_i_po(tmp_path, conn, kontekst):
+    """Treść wpisu poprawki podstawy z etatu: `dane_przed` i `dane_po` niosą `ubezpieczony_id` osoby oraz kwotę
+    sprzed i po. Rachunek: okno od 2026-07 bez końca za 4806,00 zł, poprawka na 5000,00 zł (bez wpłat, bez
+    potwierdzenia). Oczekiwane: przed `ubezpieczony_id` = osoba i kwota `4806.00`; po kwota `5000.00`."""
+    cfg = _cfg(tmp_path)
+    osoba = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel="90010100016", rola="wlasciciel"
+    )
+    podatki_ubezpieczenie.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=osoba, miesiac_od="2026-07", miesiac_do=None, kwota=Decimal("4806.00")
+    )
+    okno = conn.execute("SELECT id FROM podstawa_etatu").fetchone()[0]
+
+    uslugi_podatki.popraw_podstawe_etatu(
+        cfg, conn, kontekst=kontekst, okno_id=okno, miesiac_od="2026-07", miesiac_do=None,
+        kwota_tekst="5000,00", potwierdzam_korekte_dra=False,
+    )
+
+    przed, po = conn.execute(
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'podstawa_etatu_poprawiona'"
+    ).fetchall()[0]
+    assert json.loads(przed)["ubezpieczony_id"] == osoba
+    assert json.loads(przed)["kwota"] == "4806.00"
+    assert json.loads(po)["ubezpieczony_id"] == osoba
+    assert json.loads(po)["kwota"] == "5000.00"
 
 
 def test_usluga_profil_od_startu_dopisany_przed_pozniejszym_dostaje_koniec(tmp_path, conn, kontekst):
