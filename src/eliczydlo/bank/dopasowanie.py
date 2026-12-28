@@ -1865,6 +1865,7 @@ def cofnij_przypisanie(conn: sqlite3.Connection, pozycja_id: int) -> None:
             "pewnosc_dopasowania = 'niepewne', zaplata_mpp = NULL WHERE id = ?",
             (pozycja_id,),
         )
+        conn.execute("DELETE FROM mpp_rozstrzygniecie WHERE wyciag_pozycja_id = ?", (pozycja_id,))
         dziennik.zapisz(
             conn,
             operacja="dopasowanie_platnosci_cofniete",
@@ -2604,6 +2605,7 @@ def cofnij_rozdzial_zakupu(conn: sqlite3.Connection, pozycja_id: int) -> None:
                 kod="bank.cofniecie_dekret_czynny",
             )
         conn.execute("DELETE FROM wyciag_pozycja_przypisanie_zakup WHERE pozycja_id = ?", (pozycja_id,))
+        conn.execute("DELETE FROM mpp_rozstrzygniecie WHERE wyciag_pozycja_id = ?", (pozycja_id,))
         dziennik.zapisz(
             conn,
             operacja="zaplata_rozdzial_cofniety",
@@ -2615,6 +2617,77 @@ def cofnij_rozdzial_zakupu(conn: sqlite3.Connection, pozycja_id: int) -> None:
                     {"faktura_id": f, "kwota_grosze": k, "zaplata_mpp": m} for f, k, m in przydzialy
                 ],
             },
+        )
+
+
+_RODZAJE_MPP_ROZSTRZYGNIECIA: tuple[str, ...] = ("koszt_skorygowany", "dostawca_rozliczyl_vat")
+
+
+def zapisz_rozstrzygniecie_mpp(
+    conn: sqlite3.Connection, pozycja_id: int, faktura_id: int, *, rodzaj: str, data: date
+) -> None:
+    """Zapisuje rozstrzygnięcie zapłaty poza MPP: `koszt_skorygowany` (koszt tej płatności już zmniejszono) albo
+    `dostawca_rozliczyl_vat` (dostawca rozliczył VAT z faktury, więc sankcja dla wszystkich jej płatności znika).
+    Odmawia, gdy rodzaj jest nieznany, płatność nie jest przypisana do tej faktury, nie jest zapłatą poza MPP albo
+    rozstrzygnięcie już istnieje. Znacznika `zaplata_mpp` nie rusza: dalej mówi, jak przelew poszedł do banku."""
+    if rodzaj not in _RODZAJE_MPP_ROZSTRZYGNIECIA:
+        raise BankError(f"Nieznany rodzaj rozstrzygnięcia MPP: {rodzaj}.", kod="bank.mpp_rozstrzygniecie_rodzaj")
+    with transakcja(conn):
+        znaczniki = conn.execute(
+            "SELECT zaplata_mpp FROM wyciag_pozycja WHERE id = ? AND faktura_zakupu_id = ? "
+            "UNION ALL "
+            "SELECT zaplata_mpp FROM wyciag_pozycja_przypisanie_zakup WHERE pozycja_id = ? AND faktura_zakupu_id = ?",
+            (pozycja_id, faktura_id, pozycja_id, faktura_id),
+        ).fetchall()
+        if not znaczniki:
+            raise BankError(
+                f"Zapłata id={pozycja_id} nie jest przypisana do faktury id={faktura_id}, więc nie ma czego rozstrzygać.",
+                kod="bank.mpp_rozstrzygniecie_brak_platnosci",
+            )
+        if any(z[0] != 0 for z in znaczniki):
+            raise BankError(
+                f"Rozstrzygnięcie dotyczy zapłaty poza MPP (znacznik 0). Zapłata id={pozycja_id} ma inny znacznik.",
+                kod="bank.mpp_rozstrzygniecie_nie_poza_mpp",
+            )
+        try:
+            conn.execute(
+                "INSERT INTO mpp_rozstrzygniecie (wyciag_pozycja_id, faktura_zakupu_id, rodzaj, data) VALUES (?, ?, ?, ?)",
+                (pozycja_id, faktura_id, rodzaj, data.isoformat()),
+            )
+        except sqlite3.IntegrityError as blad:
+            raise BankError(
+                f"Rozstrzygnięcie „{rodzaj}” dla zapłaty id={pozycja_id} i faktury id={faktura_id} już jest zapisane.",
+                kod="bank.mpp_rozstrzygniecie_jest",
+            ) from blad
+        dziennik.zapisz(
+            conn,
+            operacja="mpp_rozstrzygniecie_zapisany",
+            encja="wyciag_pozycja",
+            encja_id=pozycja_id,
+            dane_po={"id": pozycja_id, "faktura_id": faktura_id, "rodzaj": rodzaj, "data": data.isoformat()},
+        )
+
+
+def usun_rozstrzygniecie_mpp(conn: sqlite3.Connection, pozycja_id: int, faktura_id: int, *, rodzaj: str) -> None:
+    """Cofa rozstrzygnięcie zapłaty poza MPP, które zapisał człowiek. Przywraca kartę, którą rozstrzygnięcie zdjęło.
+    Odmawia, gdy takiego rozstrzygnięcia nie ma."""
+    with transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT id, data FROM mpp_rozstrzygniecie WHERE wyciag_pozycja_id = ? AND faktura_zakupu_id = ? AND rodzaj = ?",
+            (pozycja_id, faktura_id, rodzaj),
+        ).fetchone()
+        if wiersz is None:
+            raise BankError(
+                f"Zapłata id={pozycja_id} nie ma rozstrzygnięcia „{rodzaj}” dla faktury id={faktura_id}, więc nie ma czego cofnąć.",
+                kod="bank.mpp_rozstrzygniecie_nie_ma",
+            )
+        conn.execute("DELETE FROM mpp_rozstrzygniecie WHERE id = ?", (wiersz[0],))
+        dziennik.zapisz(
+            conn,
+            operacja="mpp_rozstrzygniecie_cofniety",
+            encja="wyciag_pozycja",
+            encja_id=pozycja_id,
+            dane_przed={"id": pozycja_id, "faktura_id": faktura_id, "rodzaj": rodzaj, "data": wiersz[1]},
         )
 
 

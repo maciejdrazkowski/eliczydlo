@@ -1114,6 +1114,7 @@ def _rozepnij_zaplaty(
             dane_przed={"pozycja_id": pozycja_id, "kpir_wpis_id": wpis_id, "faktura_zakupu_id": faktura_zakupu_id},
         )
     for pozycja_id, _, _ in pozycje:
+        conn.execute("DELETE FROM mpp_rozstrzygniecie WHERE wyciag_pozycja_id = ?", (pozycja_id,))
         conn.execute(
             "UPDATE wyciag_pozycja SET faktura_zakupu_id = NULL, pewnosc_dopasowania = NULL, zaplata_mpp = NULL, "
             "data_zlecenia = NULL "

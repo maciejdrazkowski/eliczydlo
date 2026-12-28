@@ -542,6 +542,8 @@ OPISY_OPERACJI: dict[str, str] = {
     "zaplata_bez_rachunku": "Zapisano zapłatę bez rachunku",
     "zaplata_bez_rachunku_cofnieta": "Cofnięto zapłatę bez rachunku",
     "zaplata_rozdzial_cofniety": "Cofnięto rozdział zapłaty",
+    "mpp_rozstrzygniecie_zapisany": "Zapisano rozstrzygnięcie zapłaty poza MPP",
+    "mpp_rozstrzygniecie_cofniety": "Cofnięto rozstrzygnięcie zapłaty poza MPP",
     "zaplata_rozdzielona": "Rozdzielono zapłatę na faktury zakupu",
     "zasianie_planu_kont": "Zasiano plan kont",
     "zastapienie_polityki_rachunkowosci": "Zastąpiono politykę rachunkowości",
