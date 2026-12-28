@@ -175,6 +175,11 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "odczyt wpłat zaliczki CIT czekających na wskazanie okresu (SELECT). Okno i strona czytają ją przed "
         "`ustal_okres_wplaty_cit`; CLI tej listy nie ma, więc ten wpis to jawny brak, a nie cicha dziura."
     ),
+    ("eliczydlo.uslugi.podatki", "okresy_zaliczki_cit_miesiaca"): (
+        "odczyt listy okresów do wyboru przy wpłacie zaliczki CIT (pusta lista, gdy miesiąc nie dzieli granicy). "
+        "Okno CIT, strona CIT i zatwierdzenie propozycji banku czytają ją przed zapisem; CLI zapisu wpłaty przyjmuje "
+        "numer okresu wprost (`podatki wplata dodaj --okres-obrotowy`), więc listy w CLI nie ma: jawny brak."
+    ),
     ("eliczydlo.uslugi.place", "dane_zgloszenia_osoby_stan"): (
         "odczyt zapisanych danych osoby do zgłoszenia jako tekstów formularza (SELECT); okno i strona wczytują je "
         "przed zmianą, żeby pusty formularz nie skasował adresów. CLI `place osoba dane` zapisuje podane pola i nie "
