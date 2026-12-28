@@ -399,10 +399,12 @@ def test_zapisz_profil_kod_w_wykazie_nazwa_niezgodna_ma_ostrzezenie(tmp_path, co
         adres_urzedu="ul. Testowa 1",
     )
 
-    assert len(wynik.ostrzezenia) == 1
+    # Dwa ostrzeżenia: nazwa urzędu niezgodna z wykazem (pierwsze) i luka przed profilem od 1.01.2026 (Y08-24).
+    assert len(wynik.ostrzezenia) == 2
     assert "1435" in wynik.ostrzezenia[0]
     assert "PIERWSZY URZĄD SKARBOWY WARSZAWA-ŚRÓDMIEŚCIE" in wynik.ostrzezenia[0]
     assert "US w Bolesławcu" in wynik.ostrzezenia[0]
+    assert "2026-09-01" in wynik.ostrzezenia[1]
 
 
 def test_zapisz_profil_kod_w_wykazie_nazwa_zgodna_bez_wzgledu_na_wielkosc_liter_brak_ostrzezenia(
