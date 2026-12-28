@@ -922,6 +922,23 @@ def test_przydzialy_rozdzialu_poza_mpp_licza_sankcje_od_swojej_kwoty_raz_od_fakt
     assert "18450,00" in sankcje[1].zdanie and not _kwota_w_tekscie(sankcje[1].zdanie, "43050,00")
 
 
+def test_karta_sankcji_podaje_gotowe_polecenia_rozstrzygniecia_i_cofniecia(conn, tmp_path):
+    """Karta sankcji za zapłatę poza MPP podaje id zapłaty i id faktury w gotowych poleceniach, żeby użytkownik nie
+    szukał ich po numerze faktury. Przelew 24 600,00 zł za fakturę SP-3 (id z bazy) z odpowiedzią „nie”: polecenie
+    rozstrzygnięcia z `--pozycja`, `--faktura`, `--rodzaj dostawca_rozliczyl_vat` i `--data`, oraz cofnięcie z tymi
+    samymi trzema flagami, bez `--data`. Przed zmianą `naprawa` nie zawiera ani jednego polecenia."""
+    faktura = _zakup(conn, tmp_path, numer="SP-3", brutto="24600.00", vat="4600.00")
+    pozycja = _platnosc(conn, data="2027-01-05", kwota="-24600.00")
+    dop.rozdziel_zaplate_zakupu(conn, pozycja, przydzialy=[(faktura, Decimal("24600.00"))], zaplata_mpp=False)
+
+    sankcja = [p for p in skrzynka._pozycje_zaplat_poza_mpp(conn) if p.identyfikator.startswith("zaplata-poza-mpp-sankcja:")]
+
+    assert len(sankcja) == 1
+    naprawa = sankcja[0].naprawa
+    assert f"bank mpp-rozstrzygnij --pozycja {pozycja} --faktura {faktura} --rodzaj dostawca_rozliczyl_vat --data " in naprawa
+    assert f"bank mpp-cofnij --pozycja {pozycja} --faktura {faktura} --rodzaj dostawca_rozliczyl_vat" in naprawa
+
+
 def test_wycofana_faktura_po_stornie_nie_daje_pozycji_kosztu(conn, cfg, tmp_path):
     """Zakup 20 000,00 zł netto w grudniu 2026, zapłata 5.01.2027 zwykłym przelewem poza MPP, a potem wycofanie.
     Storno w grudniu zdejmuje cały koszt z KPiR (kol. 13 = 0), więc skrzynka nie podaje kosztu do zmniejszenia.
