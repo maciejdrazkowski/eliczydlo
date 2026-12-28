@@ -1335,13 +1335,13 @@ def dochod_roku(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, dzisia
                 zamkniete_miesiace=0,
                 powod=f"Nie ma zamkniętego miesiąca księgi spółki w {rok} roku, więc program nie zna jej dochodu.",
             )
-        kwota = podatki_wspolnicy.dochod_spolki_narastajaco(conn, zamkniete[-1])
-        return DochodRoku(kwota=kwota, zamkniete_miesiace=len(zamkniete), powod=None)
+        dochod_spolki = podatki_wspolnicy.dochod_spolki_narastajaco(conn, zamkniete[-1])
+        return DochodRoku(kwota=dochod_spolki, zamkniete_miesiace=len(zamkniete), powod=None)
     uslugi_kpir.wymagaj_kpir(cfg)
     forma = _forma_na_1_grudnia(conn, rok)
     zamkniete = _miesiace_zamkniete(conn, rok, dzisiaj)
-    kwota, powod = _dochod_z_ksiegi(conn, rok, zamkniete, forma, cfg.data_zakonczenia)
-    return DochodRoku(kwota=kwota, zamkniete_miesiace=len(zamkniete), powod=powod)
+    dochod_ksiegi, powod_ksiegi = _dochod_z_ksiegi(conn, rok, zamkniete, forma, cfg.data_zakonczenia)
+    return DochodRoku(kwota=dochod_ksiegi, zamkniete_miesiace=len(zamkniete), powod=powod_ksiegi)
 
 
 def forma_roku(conn: sqlite3.Connection, rok: int) -> str:
