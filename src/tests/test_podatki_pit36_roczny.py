@@ -839,7 +839,7 @@ def test_liniowy_wpis_przeksztalcenia_15_06_odlicza_skladke_za_czerwiec_w_propor
 
 
 def test_zdrowotna_za_czerwiec_zaplacona_w_lipcu_wchodzi_do_skladek_zaplaconych_w_roku(conn_bez_zbiegu):
-    """Uwaga 2 (recenzja W44), PIT-36: koniec działalności 30.06, zdrowotna za czerwiec 1 000 zł zapłacona 20.07.2026.
+    """PIT-36: koniec działalności 30.06, zdrowotna za czerwiec 1 000 zł zapłacona 20.07.2026.
     Składka zapłacona w roku (art. 30c ust. 2 ustawy o PIT, a w XML `skladki_do_zwrotu`) to 1 000 zł, nie 0 zł:
     wpłata nie zależy od tego, czy przebieg kończy się w czerwcu."""
     rok = 2026
