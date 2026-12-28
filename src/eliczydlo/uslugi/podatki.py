@@ -4445,6 +4445,7 @@ def _pozycja_pit36l(
         elif ryczalt:
             uslugi_ryczalt.pit28_roczny(conn, rok=rok, data_zakonczenia=data_zakonczenia)
         else:
+            pit36l_roczny.wymagaj_bez_ulg(conn, rok)
             pit36l_roczny.wylicz(
                 conn, rok, od_dzialalnosci=od_dzialalnosci, data_zakonczenia=data_zakonczenia
             )
@@ -5097,6 +5098,7 @@ def _zeznanie_pit36l_xml_zapisz(
         data_wytworzenia=dzis,
     )
 
+    pit36l_roczny.wymagaj_bez_ulg(conn, rok)
     dane = pit36l_roczny.wylicz(
         conn, rok, od_dzialalnosci=cfg.data_rozpoczecia, data_zakonczenia=cfg.data_zakonczenia
     )

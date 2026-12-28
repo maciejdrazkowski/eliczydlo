@@ -423,6 +423,7 @@ def _podatek_z_zeznania(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, f
             kod="podatki.zeznanie_wyliczenie_nieobejmuje",
         )
     if rodzaj == "PIT-36L":
+        pit36l_roczny.wymagaj_bez_ulg(conn, rok)
         liniowy = pit36l_roczny.wylicz(
             conn, rok, od_dzialalnosci=cfg.data_rozpoczecia, data_zakonczenia=cfg.data_zakonczenia
         )

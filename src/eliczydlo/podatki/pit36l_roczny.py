@@ -37,7 +37,7 @@ from decimal import Decimal
 
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
-from eliczydlo.podatki import deklaracja, obliczenia, pit36_roczny, skladki_spoleczne, stawki, straty, wplaty
+from eliczydlo.podatki import deklaracja, obliczenia, pit36_roczny, pit36_ulgi, skladki_spoleczne, stawki, straty, wplaty
 
 
 @dataclass(frozen=True)
@@ -111,6 +111,27 @@ class DaneRoczneP36L:
         `kierunek_rozliczenia` (znak jest już wyrażony słownie w
         kierunku, nie trzeba go powtarzać minusem w kwocie)."""
         return abs(self.kwota_do_doplaty)
+
+
+def wymagaj_bez_ulg(conn: sqlite3.Connection, rok: int) -> None:
+    """PIT-36L nie odlicza wpłat na IKZE (art. 26 ust. 1 pkt 2b ustawy o PIT) ani darowizny na kształcenie zawodowe
+    (art. 26 ust. 1 pkt 9 lit. d). Wpis takiej ulgi za `rok` to odmowa, a nie cichy pominięty odliczenie, bo zeznanie
+    wyszłoby z zawyżonym podatkiem. Wołający sprawdza to przed `wylicz`, tak samo w oknie, na stronie i w CLI."""
+    ulgi = pit36_ulgi.wczytaj(conn, rok)
+    if ulgi.ikze:
+        raise PodatkiError(
+            f"Za {rok} wpisano wpłaty na IKZE, a PIT-36L tej ulgi nie odlicza (art. 26 ust. 1 pkt 2b ustawy o PIT). "
+            "Rozlicz ją poza programem albo usuń wpis poleceniem `podatki pit36-ulgi usun --rok "
+            f"{rok} --rodzaj ikze --id N` (N z `pokaz`).",
+            kod="podatki.pit36l_ulgi",
+        )
+    if any(d.rodzaj == "ksztalcenia" for d in ulgi.darowizny):
+        raise PodatkiError(
+            f"Za {rok} wpisano darowiznę na kształcenie zawodowe, a PIT-36L jej nie odlicza (art. 26 ust. 1 pkt 9 lit. d "
+            "ustawy o PIT). Rozlicz ją poza programem albo usuń wpis poleceniem `podatki pit36-ulgi usun --rok "
+            f"{rok} --rodzaj darowizna --id N` (N z `pokaz`).",
+            kod="podatki.pit36l_ulgi",
+        )
 
 
 def wylicz(

@@ -5079,6 +5079,7 @@ def pobierz_historie_ubezpieczenia(
 def pobierz_dane_pit36l_roczny(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
 ) -> DaneRoczneP36L:
+    pit36l_roczny.wymagaj_bez_ulg(conn, rok)
     return pit36l_roczny.wylicz(
         conn, rok, od_dzialalnosci=cfg.data_rozpoczecia, data_zakonczenia=cfg.data_zakonczenia
     )
@@ -5089,6 +5090,7 @@ def zapisz_wydruk_pit36l(
 ) -> Path:
     """Ten sam wydruk i to samo miejsce co `eliczydlo.__main__
     ._polecenie_podatki_pit36l` (CLI `podatki pit36l --rok`)."""
+    pit36l_roczny.wymagaj_bez_ulg(conn, rok)
     dane = pit36l_roczny.wylicz(
         conn, rok, od_dzialalnosci=cfg.data_rozpoczecia, data_zakonczenia=cfg.data_zakonczenia
     )
