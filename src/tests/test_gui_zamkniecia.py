@@ -1183,7 +1183,9 @@ def _problem_do_furtki(*, obchodzalna: bool) -> Problem:
     )
 
 
-def _stan_z_blokadami(okres: str, problemy: tuple[Problem, ...]) -> StanRozliczenia:
+def _stan_z_blokadami(
+    okres: str, problemy: tuple[Problem, ...], *, furtka: bool = False
+) -> StanRozliczenia:
     """Miesiąc, którego zamknięcie odmawia z podanymi blokadami; pola bez znaczenia dla furtki neutralne."""
     return StanRozliczenia(
         okres=okres,
@@ -1195,6 +1197,7 @@ def _stan_z_blokadami(okres: str, problemy: tuple[Problem, ...]) -> StanRozlicze
         poza_zakresem_ksiegi=False,
         mozna_zamknac=False,
         powod_odmowy_zamkniecia="Są blokady zamknięcia.",
+        furtka=furtka,
     )
 
 
@@ -1225,7 +1228,7 @@ def test_furtka_mimo_ostrzezen_widoczna_tylko_gdy_wszystkie_blokady_obchodzalne(
         )
 
         ekran._stan_miesiaca = _stan_z_blokadami(
-            f"{ROK}-01", (_problem_do_furtki(obchodzalna=True),)
+            f"{ROK}-01", (_problem_do_furtki(obchodzalna=True),), furtka=True
         )
         ekran._ustaw_stan_przyciskow()
         assert not ekran._przycisk_mimo_ostrzezen.isHidden()
@@ -1270,7 +1273,7 @@ def test_furtka_mimo_ostrzezen_przekazuje_flage_i_uzasadnienie_do_zamkniecia(
         )
 
         ekran._stan_miesiaca = _stan_z_blokadami(
-            f"{ROK}-01", (_problem_do_furtki(obchodzalna=True),)
+            f"{ROK}-01", (_problem_do_furtki(obchodzalna=True),), furtka=True
         )
         ekran._ustaw_stan_przyciskow()
 
@@ -1514,7 +1517,7 @@ def test_anulowana_furtka_mimo_ostrzezen_nic_nie_zamyka(qtbot, tmp_path, pomost_
             timeout=5000,
         )
         ekran._stan_miesiaca = _stan_z_blokadami(
-            f"{ROK}-01", (_problem_do_furtki(obchodzalna=True),)
+            f"{ROK}-01", (_problem_do_furtki(obchodzalna=True),), furtka=True
         )
         ekran._ustaw_stan_przyciskow()
 
@@ -1567,7 +1570,7 @@ def test_furtka_mimo_ostrzezen_odmawia_gdy_stan_nie_zgadza_sie_z_selektorem(
             timeout=5000,
         )
         ekran._stan_miesiaca = _stan_z_blokadami(
-            f"{ROK}-12", (_problem_do_furtki(obchodzalna=True),)
+            f"{ROK}-12", (_problem_do_furtki(obchodzalna=True),), furtka=True
         )
         ekran._ustaw_stan_przyciskow()
 
