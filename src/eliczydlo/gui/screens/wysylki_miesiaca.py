@@ -297,8 +297,6 @@ class EkranWysylkiMiesiaca(QWidget):
         self._zlozenia: tuple[Zlozenie, ...] = ()
         #: Zapytania bieżącego okresu, na które nie przyszła jeszcze odpowiedź (C119#5).
         self._czeka: set[object] = set()
-        #: Miesiąc z nagłówka wpisany, gdy ekran był ukryty; czyta się go przy wejściu.
-        self._okres_do_odczytu = False
 
         self._naglowek = naglowek_ekranu("Rozliczenie miesiąca — Wysyłki (krok 5 z 7)")
 
@@ -496,24 +494,17 @@ class EkranWysylkiMiesiaca(QWidget):
         return okres
 
     def ustaw_okres(self, okres: str) -> None:
-        """Miesiąc z nagłówka programu. Widoczny ekran czyta wysyłki od razu, ukryty przy wejściu."""
+        """Miesiąc z nagłówka programu wchodzi do pola okresu. Nic nie czyta: odczyt zleca `odswiez`."""
         self._pole_okres.setText(okres)
-        if self.isVisible():
-            self._pokaz()
-        else:
-            self._okres_do_odczytu = True
 
-    def showEvent(self, zdarzenie) -> None:  # noqa: N802, nazwa Qt
-        super().showEvent(zdarzenie)
-        if self._okres_do_odczytu:
-            self._okres_do_odczytu = False
+    def odswiez(self) -> None:
+        if self._pole_okres.text().strip():
             self._pokaz()
 
     def _pokaz(self) -> None:
         okres = self._okres()
         if okres is None:
             return
-        self._okres_do_odczytu = False
         self._pokazano_wyniki(True)
         # Dane poprzedniego okresu schodzą od razu: inaczej nowy stan łączy się z kwotami starego okresu (C119#5).
         self._stan = None

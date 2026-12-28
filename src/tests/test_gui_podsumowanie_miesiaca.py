@@ -164,6 +164,35 @@ def test_okno_pokazuje_wiersz_sum_z_produkcji(qtbot, tmp_path, pomost_zadan, mon
         watek.wait()
 
 
+def test_ustaw_okres_wpisuje_miesiac_bez_odczytu_a_odswiez_czyta(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Miesiąc z nagłówka wchodzi do pola i nic nie czyta; odczyt zleca dopiero `odswiez`."""
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = EkranPodsumowanieMiesiaca(cfg, watek)
+        qtbot.addWidget(ekran)
+        odczyty: list[tuple[object, ...]] = []
+        wyslij_oryginalny = ekran._kontekst.wyslij
+
+        def licznik(*a, **k):
+            odczyty.append(a)
+            return wyslij_oryginalny(*a, **k)
+
+        monkeypatch.setattr(ekran._kontekst, "wyslij", licznik)
+
+        ekran.ustaw_okres(OKRES)
+
+        assert ekran._pole_okres.text() == OKRES
+        assert odczyty == []
+
+        with pomost_zadan.czekaj_na(qtbot, _POL_DANE):
+            ekran.odswiez()
+        assert len(odczyty) == 1
+        assert ekran._dane is not None
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_dialog_odbiorcow_nie_wysyla_bez_adresata(qtbot):
     dialog = PodsumowanieMailaDialog(OKRES)
     qtbot.addWidget(dialog)
@@ -231,52 +260,6 @@ def test_akceptacja_dialogu_przekazuje_okres_odbiorcow_i_dopisek(qtbot, tmp_path
 
         assert wyslane == [(OKRES, ("ksiegowa@example.test",), "Proszę o przegląd")]
         assert len(komunikaty) == 1
-    finally:
-        watek.zatrzymaj()
-        watek.wait()
-
-
-def test_ustaw_okres_ukryty_ekran_nie_czyta_a_wejscie_czyta(qtbot, tmp_path, pomost_zadan, monkeypatch):
-    """Miesiąc z nagłówka na ukrytym ekranie tylko wpisuje się w pole; odczyt idzie przy wejściu."""
-    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
-    try:
-        ekran = EkranPodsumowanieMiesiaca(cfg, watek)
-        qtbot.addWidget(ekran)
-        odczyty: list[tuple[object, ...]] = []
-        wyslij_oryginalny = ekran._kontekst.wyslij
-
-        def licznik(*a, **k):
-            odczyty.append(a)
-            return wyslij_oryginalny(*a, **k)
-
-        monkeypatch.setattr(ekran._kontekst, "wyslij", licznik)
-
-        ekran.ustaw_okres(OKRES)
-
-        assert ekran._pole_okres.text() == OKRES
-        assert odczyty == []
-
-        with pomost_zadan.czekaj_na(qtbot, _POL_DANE):
-            ekran.show()
-        assert ekran._dane is not None
-        assert ekran._pole_okres.text() == OKRES
-    finally:
-        watek.zatrzymaj()
-        watek.wait()
-
-
-def test_ustaw_okres_widoczny_ekran_czyta_od_razu(qtbot, tmp_path, pomost_zadan):
-    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
-    try:
-        ekran = EkranPodsumowanieMiesiaca(cfg, watek)
-        qtbot.addWidget(ekran)
-        ekran.show()
-
-        with pomost_zadan.czekaj_na(qtbot, _POL_DANE):
-            ekran.ustaw_okres(OKRES)
-
-        assert ekran._pole_okres.text() == OKRES
-        assert ekran._dane is not None
     finally:
         watek.zatrzymaj()
         watek.wait()

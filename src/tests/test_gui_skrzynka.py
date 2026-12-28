@@ -552,8 +552,8 @@ def test_zakladki_biora_liczniki_wprost_z_uslugi(
     ]
 
 
-def test_ustaw_okres_ukryty_ekran_nie_czyta_a_wejscie_czyta(qtbot, watek_gotowy, monkeypatch):
-    """Miesiąc z nagłówka na ukrytym ekranie tylko wpisuje się w pole; przeliczenie idzie przy wejściu."""
+def test_ustaw_okres_wpisuje_miesiac_bez_odczytu_a_odswiez_czyta(qtbot, watek_gotowy, monkeypatch):
+    """Miesiąc z nagłówka wchodzi do pola i nic nie czyta; przeliczenie zleca dopiero `odswiez`."""
     cfg, watek, _ = watek_gotowy
     ekran = EkranSkrzynka(cfg, watek)
     qtbot.addWidget(ekran)
@@ -565,7 +565,7 @@ def test_ustaw_okres_ukryty_ekran_nie_czyta_a_wejscie_czyta(qtbot, watek_gotowy,
     assert ekran._pole_okres.text() == OKRES
     assert wyslane == []
 
-    ekran.show()
+    ekran.odswiez()
     assert wyslane[0][3] == OKRES
 
 

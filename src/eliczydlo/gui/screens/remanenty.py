@@ -474,8 +474,6 @@ class EkranRemanenty(QWidget):
         # długo, jak ekran) — patrz pułapka opisana przy `NakladkaZajetosci`
         # w `powloka.py`.
         self._zaslona = NakladkaZajetosci(self)
-        #: Miesiąc z nagłówka wpisany, gdy ekran był ukryty; czyta się go przy wejściu.
-        self._okres_do_odczytu = False
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
@@ -490,19 +488,10 @@ class EkranRemanenty(QWidget):
     # --- pobieranie danych ---
 
     def ustaw_okres(self, okres: str) -> None:
-        """Miesiąc z nagłówka programu: rok ekranu to jego rok, miesiąc wpisuje się w pole remanentu miesięcznego.
-        Widoczny ekran czyta od razu, ukryty przy wejściu."""
+        """Miesiąc z nagłówka programu: rok idzie do pola roku, miesiąc do pola remanentu miesięcznego.
+        Nic nie czyta: odczyt zleca `odswiez`."""
         self.ustaw_rok(int(okres[:4]))
         self._pole_miesiac.setText(okres)
-        if self.isVisible():
-            self.odswiez()
-        else:
-            self._okres_do_odczytu = True
-
-    def showEvent(self, zdarzenie) -> None:  # noqa: N802, nazwa Qt
-        super().showEvent(zdarzenie)
-        if self._okres_do_odczytu:
-            self.odswiez()
 
     def ustaw_rok(self, rok: int) -> None:
         """Rok z nagłówka (`StanAplikacji.rok_podatkowy`). Pole go tylko pokazuje, więc ekran nie może mieć
@@ -536,7 +525,6 @@ class EkranRemanenty(QWidget):
 
     def odswiez(self) -> None:
         """Nazwa wspólna z resztą ekranów (`OknoGlowne._odswiez_dane`)."""
-        self._okres_do_odczytu = False
         self._pokaz()
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:

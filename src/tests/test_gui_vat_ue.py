@@ -96,8 +96,8 @@ def watek_zdalny(qtbot, tmp_path, pomost_zadan):
     watek.wait(30000)
 
 
-def test_ustaw_okres_ukryty_ekran_nie_czyta_a_wejscie_czyta(qtbot, watek_gotowy, monkeypatch):
-    """Miesiąc z nagłówka na ukrytym ekranie tylko wpisuje się w pole; stan idzie przy wejściu."""
+def test_ustaw_okres_wpisuje_miesiac_bez_odczytu_a_odswiez_czyta(qtbot, watek_gotowy, monkeypatch):
+    """Miesiąc z nagłówka wchodzi do pola i nic nie czyta; stan zleca dopiero `odswiez`."""
     cfg, watek = watek_gotowy
     ekran = EkranVatUe(cfg, watek)
     qtbot.addWidget(ekran)
@@ -109,13 +109,9 @@ def test_ustaw_okres_ukryty_ekran_nie_czyta_a_wejscie_czyta(qtbot, watek_gotowy,
     assert ekran._okres.text() == "2026-10"
     assert wyslane == []
 
-    ekran.show()
+    ekran.odswiez()
     assert len(wyslane) == 1
     assert wyslane[0][3] == "2026-10"
-
-    ekran.ustaw_okres("2026-11")
-    assert len(wyslane) == 2
-    assert wyslane[1][3] == "2026-11"
 
 
 def test_stan_okresu_bez_informacji_pokazuje_pusty_wynik_z_adaptera(qtbot, watek_gotowy, pomost_zadan):

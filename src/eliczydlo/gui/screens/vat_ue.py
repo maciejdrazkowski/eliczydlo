@@ -450,8 +450,6 @@ class EkranVatUe(QWidget):
         # Id i uzasadnienie zapamiętane przed pytaniem: kasuje się dokładnie ten rekord, który opisano.
         self._oczekujace_id: int | None = None
         self._oczekujace_uzasadnienie = ""
-        #: Miesiąc z nagłówka wpisany, gdy ekran był ukryty; czyta się go przy wejściu.
-        self._okres_do_odczytu = False
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
@@ -477,21 +475,14 @@ class EkranVatUe(QWidget):
     # --- zlecenia ---
 
     def ustaw_okres(self, okres: str) -> None:
-        """Miesiąc z nagłówka programu. Widoczny ekran czyta stan od razu, ukryty przy wejściu."""
+        """Miesiąc z nagłówka programu wchodzi do pola okresu. Nic nie czyta: odczyt zleca `odswiez`."""
         self._okres.setText(okres)
-        if self.isVisible():
-            self.pokaz_stan()
-        else:
-            self._okres_do_odczytu = True
 
-    def showEvent(self, zdarzenie) -> None:  # noqa: N802, nazwa Qt
-        super().showEvent(zdarzenie)
-        if self._okres_do_odczytu:
-            self._okres_do_odczytu = False
+    def odswiez(self) -> None:
+        if self._okres.text().strip():
             self.pokaz_stan()
 
     def pokaz_stan(self) -> None:
-        self._okres_do_odczytu = False
         self._ustaw_zajety(True)
         self._kontekst.wyslij(self._watek, _POL_STAN, polecenia.pobierz_informacje_vat_ue, self._okres.text().strip())
 

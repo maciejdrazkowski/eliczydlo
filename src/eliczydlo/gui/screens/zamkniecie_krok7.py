@@ -421,8 +421,6 @@ class EkranZamkniecieKrok7(QWidget):
         # NIEODWRACALNA, więc pytanie „czy to już się zapisało?" pod
         # zasłoną ma tu szczególną wagę.
         self._zajetosc = NakladkaZajetosci(self)
-        #: Miesiąc z nagłówka wpisany, gdy ekran był ukryty; czyta się go przy wejściu.
-        self._okres_do_odczytu = False
 
         self._pokazano_wyniki(False)
 
@@ -447,24 +445,17 @@ class EkranZamkniecieKrok7(QWidget):
         return okres
 
     def ustaw_okres(self, okres: str) -> None:
-        """Miesiąc z nagłówka programu. Widoczny ekran czyta podsumowanie od razu, ukryty przy wejściu."""
+        """Miesiąc z nagłówka programu wchodzi do pola okresu. Nic nie czyta: odczyt zleca `odswiez`."""
         self._pole_okres.setText(okres)
-        if self.isVisible():
-            self._pokaz()
-        else:
-            self._okres_do_odczytu = True
 
-    def showEvent(self, zdarzenie) -> None:  # noqa: N802, nazwa Qt
-        super().showEvent(zdarzenie)
-        if self._okres_do_odczytu:
-            self._okres_do_odczytu = False
+    def odswiez(self) -> None:
+        if self._pole_okres.text().strip():
             self._pokaz()
 
     def _pokaz(self) -> None:
         okres = self._okres()
         if okres is None:
             return
-        self._okres_do_odczytu = False
         self._pokazano_wyniki(True)
         self._ustaw_zajety(True)
         self._kontekst.wyslij(

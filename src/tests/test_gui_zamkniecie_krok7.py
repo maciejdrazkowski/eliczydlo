@@ -226,16 +226,16 @@ def test_bramka_przycisku_rowna_sie_dokladnie_mozna_zamknac(
         assert ekran._przycisk_zamknij.toolTip() == powod
         assert "nie można zamknąć" in ekran._karta_werdyktu.text().lower()
 
-def test_ustaw_okres_ukryty_ekran_nie_czyta_a_wejscie_czyta(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
-    """Miesiąc z nagłówka na ukrytym ekranie tylko wpisuje się w pole; odczyt idzie przy wejściu."""
+def test_ustaw_okres_wpisuje_miesiac_bez_odczytu_a_odswiez_czyta(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """Miesiąc z nagłówka wchodzi do pola i nic nie czyta; odczyt zleca dopiero `odswiez`."""
     cfg, watek, _ = watek_gotowy
     ekran = EkranZamkniecieKrok7(cfg, watek)
     qtbot.addWidget(ekran)
-    wyslane: list[tuple[object, ...]] = []
+    odczyty: list[tuple[object, ...]] = []
     wyslij_oryginalny = ekran._kontekst.wyslij
 
     def licznik(*a, **k):
-        wyslane.append(a)
+        odczyty.append(a)
         return wyslij_oryginalny(*a, **k)
 
     monkeypatch.setattr(ekran._kontekst, "wyslij", licznik)
@@ -243,10 +243,11 @@ def test_ustaw_okres_ukryty_ekran_nie_czyta_a_wejscie_czyta(qtbot, watek_gotowy,
     ekran.ustaw_okres(OKRES)
 
     assert ekran._pole_okres.text() == OKRES
-    assert wyslane == []
+    assert odczyty == []
 
     with pomost_zadan.czekaj_na(qtbot, _POL_PODSUMOWANIE):
-        ekran.show()
+        ekran.odswiez()
+    assert len(odczyty) == 1
     assert ekran._podsumowanie is not None
 
 

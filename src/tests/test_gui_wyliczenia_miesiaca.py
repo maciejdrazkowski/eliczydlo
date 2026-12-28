@@ -367,6 +367,34 @@ def test_blad_odczytu_po_udanym_pokazie_nie_zostawia_kart_z_poprzedniego_wyniku(
         watek.wait()
 
 
+def test_ustaw_okres_wpisuje_miesiac_bez_odczytu_a_odswiez_czyta(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Miesiąc z nagłówka wchodzi do pola i nic nie czyta; odczyt zleca dopiero `odswiez`."""
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = EkranWyliczeniaMiesiaca(cfg, watek)
+        qtbot.addWidget(ekran)
+        odczyty: list[tuple[object, ...]] = []
+        wyslij_oryginalny = ekran._kontekst.wyslij
+
+        def licznik(*a, **k):
+            odczyty.append(a)
+            return wyslij_oryginalny(*a, **k)
+
+        monkeypatch.setattr(ekran._kontekst, "wyslij", licznik)
+
+        ekran.ustaw_okres(OKRES)
+
+        assert ekran._pole_okres.text() == OKRES
+        assert odczyty == []
+
+        ekran.odswiez()
+        assert len(odczyty) == 1
+        qtbot.waitUntil(lambda: ekran._wyliczenia is not None, timeout=5000)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_podmiot_zmieniony_czysci_widok(qtbot, tmp_path, pomost_zadan):
     cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
     try:
@@ -420,50 +448,6 @@ def test_podmiot_zmieniony_w_trakcie_ladowania_zdejmuje_zaslone(qtbot, tmp_path,
         ekran._podmiot_zmieniony(NIP_TESTOWY)
 
         assert ekran._zajetosc.isHidden()
-    finally:
-        watek.zatrzymaj()
-        watek.wait()
-
-
-def test_ustaw_okres_ukryty_ekran_nie_czyta_a_wejscie_czyta(qtbot, tmp_path, pomost_zadan, monkeypatch):
-    """Miesiąc z nagłówka na ukrytym ekranie tylko wpisuje się w pole; odczyt idzie przy wejściu."""
-    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
-    try:
-        ekran = EkranWyliczeniaMiesiaca(cfg, watek)
-        qtbot.addWidget(ekran)
-        wyslane: list[tuple[object, ...]] = []
-        wyslij_oryginalny = ekran._kontekst.wyslij
-
-        def licznik(*a, **k):
-            wyslane.append(a)
-            return wyslij_oryginalny(*a, **k)
-
-        monkeypatch.setattr(ekran._kontekst, "wyslij", licznik)
-
-        ekran.ustaw_okres(OKRES)
-
-        assert ekran._pole_okres.text() == OKRES
-        assert wyslane == []
-
-        ekran.show()
-        qtbot.waitUntil(lambda: ekran._wyliczenia is not None, timeout=5000)
-        assert wyslane
-    finally:
-        watek.zatrzymaj()
-        watek.wait()
-
-
-def test_ustaw_okres_widoczny_ekran_czyta_od_razu(qtbot, tmp_path, pomost_zadan):
-    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
-    try:
-        ekran = EkranWyliczeniaMiesiaca(cfg, watek)
-        qtbot.addWidget(ekran)
-        ekran.show()
-
-        ekran.ustaw_okres(OKRES)
-
-        assert ekran._pole_okres.text() == OKRES
-        qtbot.waitUntil(lambda: ekran._wyliczenia is not None, timeout=5000)
     finally:
         watek.zatrzymaj()
         watek.wait()

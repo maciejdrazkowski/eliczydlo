@@ -425,8 +425,6 @@ class EkranSkrzynka(QWidget):
         # pierwszym `pokaz` wołanym z sygnału, bo Qt zdąży już go
         # skasować.
         self._zaslona = NakladkaZajetosci(self)
-        #: Miesiąc z nagłówka wpisany, gdy ekran był ukryty; czyta się go przy wejściu.
-        self._okres_do_odczytu = False
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         self._watek.router_bledow.zarejestruj(_POL_SKRZYNKA, self._blad)
@@ -595,23 +593,13 @@ class EkranSkrzynka(QWidget):
     # ------------------------------------------------------------------
 
     def ustaw_okres(self, okres: str) -> None:
-        """Miesiąc z nagłówka programu. Widoczny ekran przelicza skrzynkę od razu, ukryty przy wejściu."""
+        """Miesiąc z nagłówka programu wchodzi do pola okresu. Nic nie czyta: odczyt zleca `odswiez`."""
         self._pole_okres.setText(okres)
-        if self.isVisible():
-            self.odswiez()
-        else:
-            self._okres_do_odczytu = True
-
-    def showEvent(self, zdarzenie) -> None:  # noqa: N802, nazwa Qt
-        super().showEvent(zdarzenie)
-        if self._okres_do_odczytu:
-            self.odswiez()
 
     def odswiez(self) -> None:
         """Zleca przeliczenie skrzynki. Wołane z `OknoGlowne
         ._odswiez_dane` (start programu, zmiana roku, zmiana podmiotu)
         i z przycisku „Pokaż"."""
-        self._okres_do_odczytu = False
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
