@@ -42,6 +42,7 @@ from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import jpk_kr_pd as uslugi_jpk_kr_pd
 from eliczydlo.uslugi import ksiegi
+from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
@@ -2044,29 +2045,38 @@ def test_odpowiedz_w_zamknietym_okresie_daje_k_1_i_k_6_i_wpis_w_dzienniku(spolka
 
 
 def test_zamkniety_okres_nie_przyjmuje_zmiany_kwoty_przy_uzupelnieniu(spolka_jpk):
-    """Wyzwalacz z migracji 0484 przepuszcza tylko zmianę z NULL na wartość w charakterze albo roku. Zmiana kwoty,
-    także razem z uzupełnieniem, odmawia, a wiersz zostaje z kwotą 500,00 zł i bez charakteru."""
+    """Po złożeniu CIT-8 za rok okresu wyzwalacz z migracji 0507 odmawia zmiany kwoty, także razem z uzupełnieniem.
+    Ręcznie: przychód 500,00 zł (50000 gr) z charakterem przejściowym, CIT-8 złożony za 2026.
+    Oczekiwane: `IntegrityError` przy zmianie kwoty na 999,00 zł (99900 gr) i przy zmianie kwoty razem z charakterem.
+    Wiersz zostaje z kwotą 50000 gr i charakterem `przejsciowy` (taki zapisano na początku).
+    Na kodzie, w którym wyzwalacz nie chroni zamkniętego okresu po CIT-8, ta zmiana przechodzi i test pada."""
     cfg, conn, okres_id = spolka_jpk
     kontekst = kontekst_testowy(_KONTEKST_TESTU)
     _dodaj_dekrety_testowe(conn, kontekst)
     wpis = _wpis_sprzed_0336(conn, okres_id, "przychod_niepodatkowy", "500.00", charakter="przejsciowy")
     ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2027-03-02", okres="2026")
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute("UPDATE roznica_podatkowa SET kwota_grosze = 99900 WHERE id = ?", (wpis,))
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute("UPDATE roznica_podatkowa SET charakter = 'trwaly', kwota_grosze = 99900 WHERE id = ?", (wpis,))
     assert tuple(conn.execute("SELECT kwota_grosze, charakter FROM roznica_podatkowa WHERE id = ?", (wpis,)).fetchone()) == (
         50000,
-        None,
+        "przejsciowy",
     )
 
 
 def test_druga_odpowiedz_nie_podmienia_pierwszej(spolka_jpk):
+    """Druga odpowiedź na pytanie o charakter odmawia zdaniem. Po złożeniu CIT-8 wyzwalacz 0507 dodatkowo blokuje
+    bezpośredni UPDATE zmiany charakteru z „trwały” na „przejściowy”.
+    Ręcznie: przychód z charakterem `przejsciowy`, odpowiedź „trwaly”, CIT-8 za 2026, potem próby podmiany.
+    Oczekiwane: dwie odmowy `podatki.roznica_odpowiedziana`, a UPDATE charakteru daje `IntegrityError`."""
     cfg, conn, okres_id = spolka_jpk
     kontekst = kontekst_testowy(_KONTEKST_TESTU)
     _dodaj_dekrety_testowe(conn, kontekst)
     wpis = _wpis_sprzed_0336(conn, okres_id, "przychod_niepodatkowy", "500.00", charakter="przejsciowy")
     ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2027-03-02", okres="2026")
     uslugi_cit.uzupelnij_roznice(conn, kontekst=kontekst, roznica_id=wpis, charakter="trwaly")
     for charakter in ("przejsciowy", "trwaly"):
         with pytest.raises(NieprawidloweDaneError) as blad:
@@ -2076,6 +2086,21 @@ def test_druga_odpowiedz_nie_podmienia_pierwszej(spolka_jpk):
         conn.execute("UPDATE roznica_podatkowa SET charakter = 'przejsciowy' WHERE id = ?", (wpis,))
     assert conn.execute("SELECT charakter FROM roznica_podatkowa WHERE id = ?", (wpis,)).fetchone()[0] == "trwaly"
     assert _liczba_dziennika(conn, "uzupelnienie_roznicy_podatkowej") == 1
+
+
+def test_zamkniety_okres_bez_cit8_przepuszcza_zmiane_kwoty(spolka_jpk):
+    """Strażnik granicy z migracji 0507: w zamkniętym okresie, za który CIT-8 nie jest złożony, ewidencja różnic
+    nadal się zmienia, bo wiersz wchodzi do zeznania dopiero po CIT-8.
+    Ręcznie: przychód 500,00 zł, okres zamknięty, bez wpisu CIT-8; zmiana kwoty na 999,00 zł (99900 gr).
+    Oczekiwane: UPDATE przechodzi, kwota w bazie 99900 gr.
+    Na kodzie, w którym wyzwalacz blokuje samo zamknięcie okresu, ta zmiana odmawia i test pada."""
+    cfg, conn, okres_id = spolka_jpk
+    kontekst = kontekst_testowy(_KONTEKST_TESTU)
+    _dodaj_dekrety_testowe(conn, kontekst)
+    wpis = _wpis_sprzed_0336(conn, okres_id, "przychod_niepodatkowy", "500.00", charakter="przejsciowy")
+    ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+    conn.execute("UPDATE roznica_podatkowa SET kwota_grosze = 99900 WHERE id = ?", (wpis,))
+    assert conn.execute("SELECT kwota_grosze FROM roznica_podatkowa WHERE id = ?", (wpis,)).fetchone()[0] == 99900
 
 
 def test_druga_odpowiedz_nazywa_tylko_pole_ktore_jest_wypelnione(spolka_jpk):
@@ -2187,7 +2212,8 @@ def test_odpowiedz_musi_byc_dokladnie_jedna(spolka_jpk):
 
 def test_zamkniety_okres_po_nieujetym_nie_przepuszcza_zmian_znacznika_kwoty_ani_roku(spolka_jpk):
     """Wyzwalacz 0484 w zamkniętym okresie: znacznik 1 na 0 tylko jako odpowiedź „nieujęty”, powrót 0 na 1 nie.
-    Po odpowiedzi wiersz zostaje bez zmian, a zmiana kwoty, znacznika, roku albo przychodu odmawia."""
+    Po odpowiedzi wiersz zostaje bez zmian, a zmiana kwoty, znacznika, roku albo przychodu odmawia.
+    Po złożeniu CIT-8 za rok okresu (migracja 0507) odmowa obowiązuje także dla odpowiedzi, co testujemy tu."""
     cfg, conn, okres_id = spolka_jpk
     kontekst = kontekst_testowy(_KONTEKST_TESTU)
     _dodaj_dekrety_testowe(conn, kontekst)
@@ -2195,6 +2221,7 @@ def test_zamkniety_okres_po_nieujetym_nie_przepuszcza_zmian_znacznika_kwoty_ani_
     drugi = _wpis_sprzed_0336(conn, okres_id, "koszt_podatkowy_spoza_ksiag", "77.00")
     przychod = _wpis_sprzed_0336(conn, okres_id, "przychod_niepodatkowy", "500.00", charakter="przejsciowy")
     ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2027-03-02", okres="2026")
     stan = "SELECT kwota_grosze, wymaga_odpowiedzi, charakter, rok_ujecia_w_ksiegach FROM roznica_podatkowa WHERE id = ?"
     uslugi_cit.uzupelnij_roznice(conn, kontekst=kontekst, roznica_id=koszt, nieujety_w_ksiegach=True)
     przed = {w: tuple(conn.execute(stan, (w,)).fetchone()) for w in (koszt, drugi, przychod)}
