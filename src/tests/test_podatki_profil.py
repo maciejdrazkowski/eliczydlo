@@ -812,6 +812,34 @@ def test_popraw_liniowego_na_ryczalt_przy_zlozonym_jpk_zeruje_zaliczki_pit(conn)
     assert (po.forma_opodatkowania, po.zaliczki_sposob) == ("ryczalt", None)
 
 
+def test_popraw_drugiego_profilu_skali_na_ryczalt_w_srodku_roku_odmawia(conn):
+    # Skala od 1.01.2027 do 30.06 i skala od 1.07. Korekta drugiego na ryczałt to przejście ze skali na ryczałt w środku
+    # roku. `popraw` tego nie sprawdzał i zapisywał zmianę, a rok miałby dwie formy. Odmowa cofa korektę, oba profile zostają.
+    _zapisz(conn, obowiazuje_od=date(2027, 1, 1), obowiazuje_do=date(2027, 6, 30), forma_opodatkowania="skala")
+    drugi = _zapisz(conn, obowiazuje_od=date(2027, 7, 1), forma_opodatkowania="skala")
+    stan = _wiersze(conn)
+
+    with pytest.raises(NieprawidloweDaneError, match="tylko od 1 stycznia") as blad:
+        profil.popraw(conn, profil_id=drugi, forma_opodatkowania="ryczalt", **_KOREKTA)
+
+    assert blad.value.kod == "podatki.profil.ryczalt_w_trakcie_roku"
+    assert _wiersze(conn) == stan
+
+
+def test_popraw_pierwszego_profilu_ryczaltu_na_skale_odmawia_gdy_nastepny_ryczalt_od_lipca(conn):
+    # Ryczałt od 1.01.2027 do 30.06 i ryczałt od 1.07. Korekta pierwszego na skalę zostawia następny ryczałt zaczynający
+    # się w środku roku, czyli przejście ze skali na ryczałt od 1.07. Odmowa, oba profile bez zmian.
+    pierwszy = _zapisz(conn, obowiazuje_od=date(2027, 1, 1), obowiazuje_do=date(2027, 6, 30), forma_opodatkowania="ryczalt")
+    _zapisz(conn, obowiazuje_od=date(2027, 7, 1), forma_opodatkowania="ryczalt")
+    stan = _wiersze(conn)
+
+    with pytest.raises(NieprawidloweDaneError, match="tylko od 1 stycznia") as blad:
+        profil.popraw(conn, profil_id=pierwszy, forma_opodatkowania="skala", **_KOREKTA)
+
+    assert blad.value.kod == "podatki.profil.ryczalt_w_trakcie_roku"
+    assert _wiersze(conn) == stan
+
+
 def test_zmiana_samego_urzedu_przy_starej_mieszanej_formie_roku_przechodzi(conn):
     # Rok 2026 jest już mieszany (liniowy do 30.06, skala od 1.07). Zmienia się tylko urząd od 1.08, forma zostaje,
     # więc kontrola jednej formy roku nie wchodzi.
