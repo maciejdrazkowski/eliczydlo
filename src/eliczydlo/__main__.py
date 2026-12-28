@@ -3429,6 +3429,7 @@ def _polecenie_cit_zaliczka(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     wynik = uslugi_cit.zaliczka(cfg, conn, okres_id=args.okres, miesiac=args.miesiac)
+    miesiace = uslugi_cit.miesiace_do_zaksiegowania(conn, okres_id=args.okres, miesiac=args.miesiac)
     conn.close()
 
     print(
@@ -3456,7 +3457,7 @@ def _polecenie_cit_zaliczka(args: argparse.Namespace) -> int:
     print(f"  DO ZAPŁATY: {formatuj_kwote(wynik.do_zaplaty)}")
     print(
         "  Miesiące z planem bez odpisu w księgach (nie wchodzą do dochodu, dopóki nie są zaksięgowane): "
-        + (", ".join(wynik.miesiace_do_zaksiegowania) or "brak")
+        + (", ".join(miesiace) or "brak")
     )
     print(f"  Wersja reguł CIT: {wynik.wersja_regul}")
     return 0
