@@ -448,6 +448,19 @@ def test_cli_czynny_z_wylaczeniem_zapisuje_kody(repo):
 def _zbycie_auta_z_faktury(conn: sqlite3.Connection, faktura_id: int, data: str, netto: str) -> None:
     """Zbycie środka zaksięgowane z faktury jak w programie: wpis KPiR z faktury i wyłączenie ze składki na tym wpisie."""
     kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Samochód",
+        kst="741",
+        data_przyjecia=date(2026, 3, 10),
+        wartosc_poczatkowa=Decimal(netto),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+    # Zbycie odmawia, dopóki odpisy za otwarte miesiące do miesiąca zbycia włącznie nie są w KPiR
+    # (`kpir.zbycie_niemozliwe`). Księguje je program z planu odpisów, tak jak w pozostałych testach.
+    for pozycja in srodki_trwale.plan_odpisow(conn, srodek_id):
+        if pozycja.miesiac <= data[:7] and not pozycja.zaksiegowany:
+            srodki_trwale.zaksieguj_odpis(conn, srodek_id, pozycja.miesiac)
     kpir_id = kpir_model.zaksieguj_przychod(
         conn,
         rok=2026,
@@ -460,14 +473,6 @@ def _zbycie_auta_z_faktury(conn: sqlite3.Connection, faktura_id: int, data: str,
         kwota_netto=Decimal(netto),
         nip_pracodawcow=[],
         zrodlo_id=faktura_id,
-    )
-    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
-        conn,
-        nazwa="Samochód",
-        kst="741",
-        data_przyjecia=date(2026, 3, 10),
-        wartosc_poczatkowa=Decimal(netto),
-        stawka_amortyzacji_roczna=Decimal("0.20"),
     )
     srodki_trwale.zbadz_skladnik(
         conn,

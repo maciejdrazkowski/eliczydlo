@@ -168,11 +168,12 @@ def test_cli_licznik_pokazuje_czesc_bez_faktury_osobno(repo, capsys):
         "--wartosc", "0", "--spis-pusty",
     )
     _zasil_limit(repo)
-    _uruchom(
+    # Bez `--dowod` (albo `--faktura-id`) program odmawia i nic nie księguje: kod wyjścia trzeba sprawdzić.
+    assert _uruchom(
         repo, "kpir", "zaksieguj", "przychod", "--rok", "2026", "--miesiac", "2026-08", "--data", "2026-08-20",
         "--nip", "1111111111", "--nazwa", "Klient bez faktury", "--opis", "Sprzedaż bez faktury",
-        "--kwota", "5000.00",
-    )
+        "--kwota", "5000.00", "--dowod", "PAR/2026/8",
+    ) == 0
     capsys.readouterr()
 
     kod = _uruchom(repo, "podatki", "profil", "licznik", "--rok", "2026")
