@@ -1775,7 +1775,7 @@ def test_otwarcie_rozrachunku_na_zuzytym_zapisie_wplaty_odmawia(conn: sqlite3.Co
     rozr.rozlicz(conn, rozrachunek_id=rid, zapis_id=zapis_wplaty)
 
     with pytest.raises(KsiegiError) as exc:
-        rozr.otworz_rozrachunek(conn, zapis_id=zapis_wplaty, termin=_TERMIN)
+        rozr.otworz_rozrachunek(conn, zapis_id=zapis_wplaty, termin=date(2027, 4, 1))
     assert exc.value.kod == "ksiegi.rozrachunek_zapis_zuzyty"
     assert conn.execute("SELECT COUNT(*) FROM rozrachunek").fetchone()[0] == 1
 
