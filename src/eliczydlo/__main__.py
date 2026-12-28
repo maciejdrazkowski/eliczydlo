@@ -1321,7 +1321,8 @@ def _polecenie_ksiegi_likwidacja_otworz(args: argparse.Namespace) -> int:
         stan_przed = "był już zamknięty"
     else:
         stan_przed = (
-            f"jest nadal otwarty: zamknij go poleceniem `ksiegi zamknij --okres {wynik.okres_przed_id}`"
+            f"jest nadal otwarty: zamknij go poleceniem `ksiegi zamknij --okres {wynik.okres_przed_id} "
+            "--zatwierdzono <data zatwierdzenia>` albo, bez daty, `--bez-zatwierdzenia`"
         )
     print(
         f"Likwidacja otwarta {wynik.data_otwarcia.isoformat()} (zdarzenie nr {wynik.likwidacja_id}).\n"
@@ -2346,6 +2347,8 @@ def _polecenie_ksiegi_zamknij(args: argparse.Namespace) -> int:
         cfg,
         conn,
         args.okres,
+        data_zatwierdzenia=args.zatwierdzono,
+        bez_zatwierdzenia=args.bez_zatwierdzenia,
         kontekst=_kontekst(cfg, f"ksiegi zamknij okres {args.okres}"),
     )
     conn.close()
@@ -11296,7 +11299,7 @@ def _polecenie_rozliczenie_domknij(args: argparse.Namespace) -> int:
     """Miękkie domknięcie miesiąca ksiąg rachunkowych.
 
     Kod wyjścia 0 znaczy „ślad powstał", a nie „miesiąc zapieczętowany":
-    pieczęć stawia dopiero `ksiegi zamknij --okres N` i obejmuje CAŁY
+    pieczęć stawia dopiero `ksiegi zamknij --okres N --zatwierdzono RRRR-MM-DD` i obejmuje CAŁY
     okres obrotowy. Wydruk mówi to wprost, żeby kod 0 nie został wzięty
     za coś, czym nie jest."""
     from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
@@ -11325,7 +11328,7 @@ def _polecenie_rozliczenie_domknij(args: argparse.Namespace) -> int:
     )
     print(
         "To NIE jest pieczęć: dopisanie dekretu do tego miesiąca nadal jest "
-        "możliwe, a księgi za okres obrotowy zamyka `ksiegi zamknij --okres N`."
+        "możliwe, a księgi za okres obrotowy zamyka `ksiegi zamknij --okres N --zatwierdzono RRRR-MM-DD`."
     )
     if obchodzone:
         print(f"Domknięto WBREW {len(obchodzone)} blokadom obchodzalnym:")
@@ -21402,6 +21405,20 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ksiegi_zamknij.add_argument(
         "--okres", type=int, required=True,
         help="identyfikator okresu obrotowego (pokazuje go `ksiegi okres lista`)",
+    )
+    grupa_zatwierdzenia = ksiegi_zamknij.add_mutually_exclusive_group(required=True)
+    grupa_zatwierdzenia.add_argument(
+        "--zatwierdzono", type=date.fromisoformat, metavar="RRRR-MM-DD",
+        help=(
+            "dzień zatwierdzenia sprawozdania (uchwała); po dniu bilansowym okresu i nie później niż dziś"
+        ),
+    )
+    grupa_zatwierdzenia.add_argument(
+        "--bez-zatwierdzenia", action="store_true",
+        help=(
+            "zamknij okres przed likwidacją albo przed ogłoszeniem upadłości bez daty zatwierdzenia; "
+            "program nie zapisze uchwały ani nie liczy terminu KRS"
+        ),
     )
 
     ksiegi_wycena_parser = ksiegi_sub.add_parser(

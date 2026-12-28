@@ -383,7 +383,10 @@ def _granica_rozliczen(na_dzien: date | None) -> str:
     return _BEZ_GRANICY_ROZLICZEN if na_dzien is None else na_dzien.isoformat()
 
 
-_SQL_ROZRACHUNKI = f"""
+def _select_rozrachunkow(numer_dekretu: str) -> str:
+    """SELECT rozrachunku. `numer_dekretu` to wyrażenie na numer z dziennika: podzapytanie po całym okresie na
+    każdy wiersz, albo `NULL`, gdy wołający go nie czyta (suma salda)."""
+    return f"""
     SELECT
         r.id                AS id,
         r.zapis_id          AS zapis_id,
@@ -393,7 +396,7 @@ _SQL_ROZRACHUNKI = f"""
         z.kwota_grosze      AS kwota_grosze,
         z.opis              AS opis_zapisu,
         d.id                AS dekret_id,
-        {nr_w_dzienniku_sql('d')} AS numer_dekretu,
+        {numer_dekretu} AS numer_dekretu,
         d.data_operacji     AS data_operacji,
         d.opis              AS opis_dekretu,
         COALESCE((
@@ -409,6 +412,11 @@ _SQL_ROZRACHUNKI = f"""
       JOIN dekret AS d ON d.id = z.dekret_id
      WHERE d.status IN ({_STATUSY_SQL})
 """
+
+
+_SQL_ROZRACHUNKI = _select_rozrachunkow(nr_w_dzienniku_sql("d"))
+#: Ten sam SELECT bez numeru z dziennika: suma otwartych rozrachunków go nie czyta, a podzapytanie liczy po całym okresie.
+_SQL_ROZRACHUNKI_BEZ_NUMERU = _select_rozrachunkow("NULL")
 
 
 def _rozrachunek_z_wiersza(wiersz: sqlite3.Row) -> Rozrachunek:
@@ -1261,6 +1269,26 @@ def wycena_na_koncie(
     return suma
 
 
+def _otwarte_do_sumy(
+    conn: sqlite3.Connection, *, na_dzien: date, konto_syntetyczne: str
+) -> list[Rozrachunek]:
+    """Otwarte rozrachunki konta na `na_dzien` do sumy kotwicy: te same filtry co `rozrachunki(...,
+    tylko_otwarte=True)`, bez numeru z dziennika, bo suma salda go nie używa."""
+    _ustaw_row_factory(conn)
+    wiersze = conn.execute(
+        _SQL_ROZRACHUNKI_BEZ_NUMERU
+        + " AND d.data_operacji <= ? AND (z.konto_numer = ? OR z.konto_numer LIKE ?) ORDER BY r.termin, r.id",
+        (
+            _granica_rozliczen(na_dzien),
+            *STATUSY_W_KSIEGACH,
+            na_dzien.isoformat(),
+            konto_syntetyczne,
+            f"{konto_syntetyczne}.%",
+        ),
+    ).fetchall()
+    return [r for r in map(_rozrachunek_z_wiersza, wiersze) if not r.rozliczony]
+
+
 def zgodnosc_z_ksiega(
     conn: sqlite3.Connection,
     *,
@@ -1281,12 +1309,7 @@ def zgodnosc_z_ksiega(
     saldo = saldo_konta(
         conn, konto_numer=konto_syntetyczne, na_dzien=na_dzien, z_analityka=True
     )
-    otwarte = rozrachunki(
-        conn,
-        na_dzien=na_dzien,
-        konto_syntetyczne=konto_syntetyczne,
-        tylko_otwarte=True,
-    )
+    otwarte = _otwarte_do_sumy(conn, na_dzien=na_dzien, konto_syntetyczne=konto_syntetyczne)
     suma = sum(
         (
             r.pozostalo if r.rodzaj == "naleznosc" else -r.pozostalo

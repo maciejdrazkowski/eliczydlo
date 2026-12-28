@@ -10237,6 +10237,14 @@ def pobierz_podsumowanie_zamkniecia(
     return uslugi_rozliczenie.podsumowanie_zamkniecia(cfg, conn, okres)
 
 
+def pobierz_artefakty_miesiaca(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+) -> tuple[uslugi_rozliczenie.Artefakt, ...]:
+    """Czysty odczyt — pliki, które proces miesiąca zostawia, dla pobrania z listy artefaktów. Bez reszty
+    podsumowania, żeby pobranie nie liczyło kroków, których nie potrzebuje."""
+    return uslugi_rozliczenie.artefakty_miesiaca(cfg, conn, okres)
+
+
 # ---: Podatki > Rozliczenie roczne -----------------
 
 
@@ -12417,15 +12425,29 @@ def usun_okres_obrotowy(
 
 
 def zamknij_okres(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int, *, kontekst: Kontekst
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres_id: int,
+    *,
+    data_zatwierdzenia: date | None,
+    kontekst: Kontekst,
+    bez_zatwierdzenia: bool = False,
 ) -> WynikZamknieciaOkresu:
     """„Zamknij okres” (okno, strona, CLI): ta sama funkcja co `ksiegi zamknij`.
     NIEODWRACALNE: wynik idzie na 860, okres dostaje pieczęć i przestaje przyjmować dekrety.
-    Wynik niesie pieczęć, żeby ekran mógł ją pokazać.
+    Wynik niesie pieczęć, żeby ekran mogł ją pokazać. `data_zatwierdzenia` to dzień zatwierdzenia
+    sprawozdania, wymagany przed każdą bramką.
 
     Bramkę i pieczęć składa `uslugi.rozliczenie.zamknij_okres_obrotowy`, więc odmowa jest ta sama
     z każdego klienta. Ten adapter tylko przekazuje wynik dalej."""
-    return uslugi_rozliczenie.zamknij_okres_obrotowy(cfg, conn, okres_id, kontekst=kontekst)
+    return uslugi_rozliczenie.zamknij_okres_obrotowy(
+        cfg,
+        conn,
+        okres_id,
+        data_zatwierdzenia=data_zatwierdzenia,
+        kontekst=kontekst,
+        bez_zatwierdzenia=bez_zatwierdzenia,
+    )
 
 
 def wycen_zobowiazania_walutowe(
