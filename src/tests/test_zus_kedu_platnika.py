@@ -4461,7 +4461,7 @@ def test_odnotowanie_dra_wakacji_idzie_droga_platnika(tmp_path, monkeypatch):
     finally:
         conn.close()
     assert isinstance(wynik, uslugi_zus.PlikDraRcaKedu)
-    assert isinstance(id_wpisu, int)
+    assert "wpis #" in id_wpisu
     assert wynik.sha256 in skroty
 
 
@@ -4503,6 +4503,32 @@ def _argumenty_zlozenia_dra_cli(plik_config, okres: str) -> list[str]:
         "--config", str(plik_config), "zlozenia", "dodaj", "--kanal", "zus_dra", "--rodzaj", "ZUS DRA",
         "--okres", okres, "--zlozono", _ZLOZONO_PLATNIKA,
     ]
+
+
+def test_wakacje_kedu_oddaje_zdanie_uslugi_nie_samo_id(tmp_path, monkeypatch):
+    """W wakacjach `odnotuj_zlozenie_dra_kedu` oddaje zdanie z `odnotuj_zlozenie_dra_rca` (ujęcie i eksport), a nie
+    sam numer wpisu. Przed poprawką zwracało `zlozenie_id`, więc okno i strona nie mogły powiedzieć, że eksport nie powstał."""
+    _plik_config, cfg, conn = _baza(tmp_path)
+    _ustaw_tryb_wakacji(monkeypatch, _budzet_wakacje_wlasciciela())
+    zdanie = (
+        "Odnotowano złożenie ZUS DRA płatnika za 2026-12 (wpis #7 w rejestrze złożeń). "
+        "Plik eksportu KPiR za 2027 NIE powstał: test."
+    )
+    monkeypatch.setattr(
+        uslugi_wynagrodzenie,
+        "odnotuj_zlozenie_dra_rca",
+        lambda *args, **kwargs: uslugi_wynagrodzenie.WynikZlozeniaDra(zlozenie_id=7, zdanie=zdanie),
+    )
+    try:
+        wynik = uslugi_zus.dra_kedu(cfg, conn, _OKRES_WAKACJI, dzis=DZIS)
+        oznacz_podmiot(conn)
+        odpowiedz = polecenia.odnotuj_zlozenie_dra_kedu(
+            cfg, conn, _OKRES_WAKACJI, kontekst=kontekst_testowy(), zlozono=_ZLOZONO_PLATNIKA,
+            identyfikator=None, oczekiwany_sha256=wynik.sha256,
+        )
+    finally:
+        conn.close()
+    assert odpowiedz == zdanie
 
 
 def test_zlozenie_dra_w_wakacjach_odmawia_cli_i_okna_przed_zapisem(tmp_path, monkeypatch, capsys):

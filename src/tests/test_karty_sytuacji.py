@@ -396,3 +396,191 @@ def test_kazdy_plik_katalogu_kart_jest_na_liscie_pakietu_okna() -> None:
     assert karty, "katalog kart nie ma żadnego pliku, test byłby pusty"
     for plik in karty:
         assert f"podatki/karty/{plik.name}" in pliki
+
+
+def _karta_z_liczeniami(tmp_path: Path, liczenia: str) -> ks.Karta:
+    """Baza T01 z dopisanymi liczeniami; `kwota_sprawy` z bazy zostaje, żeby `{kwota_sprawy}` w wyjściu miał liczenie."""
+    return _karta(tmp_path, BAZA + liczenia)
+
+
+def test_suma_nie_moze_laczyc_sankcji_vat_z_podwyzszona_stawka(tmp_path: Path) -> None:
+    # Art. 56ba Ordynacji: art. 56b nie stosuje się, gdy ustala się dodatkowe zobowiązanie z art. 112b.
+    liczenia = """
+[[liczenia]]
+nazwa = "sankcja"
+etykieta = "Sankcja"
+rodzaj = "sankcja_vat"
+parametry = []
+wzor = ""
+dane = ""
+
+[[liczenia]]
+nazwa = "odsetki_150"
+etykieta = "Odsetki 150 %"
+rodzaj = "podwyzszona_stawka"
+parametry = [["naleznosc_z", "naleznosc"], ["przypadek", "korekta"]]
+wzor = ""
+dane = ""
+
+[[liczenia]]
+nazwa = "razem"
+etykieta = "Razem"
+rodzaj = "suma"
+parametry = [["skladniki", "sankcja,odsetki_150"]]
+wzor = ""
+dane = ""
+"""
+    bledy = _bledy(_karta_z_liczeniami(tmp_path, liczenia))
+    assert any("razem" in b and "sankcja_vat" in b and "podwyzszona_stawka" in b for b in bledy), bledy
+
+
+def test_suma_zagniezdzona_tez_nie_moze_laczyc_obu_rodzajow(tmp_path: Path) -> None:
+    liczenia = """
+[[liczenia]]
+nazwa = "sankcja"
+etykieta = "Sankcja"
+rodzaj = "sankcja_vat"
+parametry = []
+wzor = ""
+dane = ""
+
+[[liczenia]]
+nazwa = "odsetki_150"
+etykieta = "Odsetki 150 %"
+rodzaj = "podwyzszona_stawka"
+parametry = [["naleznosc_z", "naleznosc"], ["przypadek", "korekta"]]
+wzor = ""
+dane = ""
+
+[[liczenia]]
+nazwa = "suma_posrednia"
+etykieta = "Suma"
+rodzaj = "suma"
+parametry = [["skladniki", "odsetki_150"]]
+wzor = ""
+dane = ""
+
+[[liczenia]]
+nazwa = "razem"
+etykieta = "Razem"
+rodzaj = "suma"
+parametry = [["skladniki", "sankcja,suma_posrednia"]]
+wzor = ""
+dane = ""
+"""
+    bledy = _bledy(_karta_z_liczeniami(tmp_path, liczenia))
+    assert any("razem" in b for b in bledy), bledy
+
+
+def test_suma_tylko_z_sankcja_vat_jest_w_porzadku(tmp_path: Path) -> None:
+    liczenia = """
+[[liczenia]]
+nazwa = "sankcja"
+etykieta = "Sankcja"
+rodzaj = "sankcja_vat"
+parametry = []
+wzor = ""
+dane = ""
+
+[[liczenia]]
+nazwa = "razem"
+etykieta = "Razem"
+rodzaj = "suma"
+parametry = [["skladniki", "sankcja"]]
+wzor = ""
+dane = ""
+"""
+    assert _bledy(_karta_z_liczeniami(tmp_path, liczenia)) == ()
+
+
+def _liczenie_podwyzszona(parametry: str) -> str:
+    return f"""
+[[liczenia]]
+nazwa = "odsetki_150"
+etykieta = "Odsetki 150 %"
+rodzaj = "podwyzszona_stawka"
+parametry = [{parametry}]
+wzor = ""
+dane = ""
+"""
+
+
+def test_podwyzszona_stawka_bez_przypadku_jest_bledem(tmp_path: Path) -> None:
+    bledy = _bledy(_karta_z_liczeniami(tmp_path, _liczenie_podwyzszona('["naleznosc_z", "naleznosc"]')))
+    assert any("odsetki_150" in b and "przypadek" in b for b in bledy), bledy
+
+
+def test_podwyzszona_stawka_nieznany_przypadek_jest_bledem(tmp_path: Path) -> None:
+    bledy = _bledy(_karta_z_liczeniami(tmp_path, _liczenie_podwyzszona('["przypadek", "zlamany"]')))
+    assert any("odsetki_150" in b and "przypadek" in b for b in bledy), bledy
+
+
+def test_podwyzszona_stawka_korekta_bez_naleznosci_jest_bledem(tmp_path: Path) -> None:
+    bledy = _bledy(_karta_z_liczeniami(tmp_path, _liczenie_podwyzszona('["przypadek", "korekta"]')))
+    assert any("odsetki_150" in b and "naleznosc_z" in b for b in bledy), bledy
+
+
+def test_podwyzszona_stawka_niezlozona_deklaracja_bez_naleznosci_jest_w_porzadku(tmp_path: Path) -> None:
+    bledy = _bledy(_karta_z_liczeniami(tmp_path, _liczenie_podwyzszona('["przypadek", "niezlozona_deklaracja"]')))
+    assert bledy == ()
+
+
+def test_podwyzszona_stawka_ujawnione_przez_organ_bez_naleznosci_jest_bledem(tmp_path: Path) -> None:
+    """Art. 56b pkt 1 ma próg 25 % i pięciokrotność (wyliczenia.py), więc bez `naleznosc_z` karta jest błędna."""
+    bledy = _bledy(_karta_z_liczeniami(tmp_path, _liczenie_podwyzszona('["przypadek", "ujawnione_przez_organ"]')))
+    assert any("odsetki_150" in b and "naleznosc_z" in b for b in bledy), bledy
+
+
+def test_odsetki_podstawowe_wskazuje_liczenie_wczesniejsze(tmp_path: Path) -> None:
+    """Parametr `odsetki_podstawowe` nazywa liczenie wcześniejsze w karcie; nazwa nieistniejąca albo późniejsza to błąd."""
+    parametry = '["przypadek", "ujawnione_przez_organ"], ["naleznosc_z", "naleznosc"], ["odsetki_podstawowe", "nieistniejace"]'
+    bledy = _bledy(_karta_z_liczeniami(tmp_path, _liczenie_podwyzszona(parametry)))
+    assert any("odsetki_150" in b and "odsetki_podstawowe" in b for b in bledy), bledy
+
+
+SANKCJA_56B = """
+[[liczenia]]
+nazwa = "sankcja"
+etykieta = "Sankcja"
+rodzaj = "sankcja_vat"
+parametry = []
+wzor = ""
+dane = ""
+"""
+
+SUMA_SANKCJI_I_ODSETEK = """
+[[liczenia]]
+nazwa = "razem"
+etykieta = "Razem"
+rodzaj = "suma"
+parametry = [["skladniki", "sankcja,odsetki_150"]]
+wzor = ""
+dane = ""
+"""
+
+
+def _liczenie_odsetek(parametry: str) -> str:
+    return f"""
+[[liczenia]]
+nazwa = "odsetki_150"
+etykieta = "Odsetki"
+rodzaj = "odsetki"
+parametry = [{parametry}]
+wzor = ""
+dane = ""
+"""
+
+
+def test_suma_sankcji_z_odsetkami_z_mnoznikiem_150_jest_bledem(tmp_path: Path) -> None:
+    """`odsetki` z mnożnikiem `odsetki_podwyzszone_ulamek` to odsetki 150 % jak `podwyzszona_stawka`: art. 56ba."""
+    liczenia = SANKCJA_56B + _liczenie_odsetek('["mnoznik", "odsetki_podwyzszone_ulamek"]') + SUMA_SANKCJI_I_ODSETEK
+    bledy = _bledy(_karta_z_liczeniami(tmp_path, liczenia))
+    assert any("razem" in b and "sankcja_vat" in b for b in bledy), bledy
+
+
+def test_suma_sankcji_z_odsetkami_bez_mnoznika_jest_w_porzadku(tmp_path: Path) -> None:
+    """Zwykłe `odsetki` (stawka bez mnożnika 150 %) nie łączą się z sankcją w błąd."""
+    liczenia = SANKCJA_56B + _liczenie_odsetek('["mnoznik", "odsetki_obnizone_ulamek"]') + SUMA_SANKCJI_I_ODSETEK
+    bledy = _bledy(_karta_z_liczeniami(tmp_path, liczenia))
+    assert not any("razem" in b for b in bledy), bledy
+

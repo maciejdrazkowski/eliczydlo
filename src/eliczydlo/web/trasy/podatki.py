@@ -1148,7 +1148,7 @@ def odnotuj_dra_kedu(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            id_wpisu = polecenia.odnotuj_zlozenie_dra_kedu(
+            zdanie = polecenia.odnotuj_zlozenie_dra_kedu(
                 kon.cfg,
                 kon.conn,
                 okres_dra,
@@ -1158,8 +1158,7 @@ def odnotuj_dra_kedu(
                 oczekiwany_sha256=sha256,
             )
             return {
-                "tekst": f"Odnotowano złożenie ZUS DRA za {okres_dra} (wpis #{id_wpisu} w rejestrze "
-                f"złożeń, SHA-256 pliku {sha256})."
+                "tekst": f"{zdanie} SHA-256 pliku {sha256}."
             }
 
         wynik, stan = operacje.jednorazowo(
