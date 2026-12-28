@@ -9,6 +9,7 @@ Limit 50% nie zależy od dochodu roku odliczenia: dochód sprawdza generator zez
 
 from __future__ import annotations
 
+import json
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -68,6 +69,21 @@ def test_strata_zapisana_w_bazie_z_kwota_w_groszach(spolka):
     assert conn.execute("SELECT rok_powstania, kwota_grosze, zrodlo FROM cit_strata").fetchall() == [
         (2026, 10000000, "wpis_czlowieka")
     ]
+
+
+def test_zastapienie_straty_zwraca_stara_kwote_i_dziennik_ja_niesie(spolka):
+    # Pierwszy wpis 10 000 zł za 2024 r., drugi 12 000 zł za ten sam rok: drugi zastępuje kwotę. Usługa zwraca starą
+    # kwotę, a wpis w dzienniku niesie ją w dane_przed.
+    conn, cfg = spolka
+    _zapisz(conn, cfg, 2024, "10000")
+    stara = uslugi_cit8.zapisz_strate(
+        cfg, conn, kontekst=kontekst_testowy("strata CIT"), rok_powstania=2024, kwota_tekst="12000"
+    )
+    assert stara == Decimal("10000.00")
+    dane_przed = conn.execute(
+        "SELECT dane_przed FROM dziennik_zdarzen WHERE operacja = 'cit_strata_zapisana' ORDER BY id DESC LIMIT 1"
+    ).fetchone()[0]
+    assert json.loads(dane_przed) == {"kwota": "10000.00"}
 
 
 def test_odliczenie_do_polowy_straty_przechodzi(spolka):
