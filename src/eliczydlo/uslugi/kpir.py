@@ -2277,8 +2277,9 @@ def zmien_stawke_roku(
             conn, srodek_trwaly_id=srodek_trwaly_id, rok=rok
         ):
             raise PodatkiError(
-                f"Za {rok} rok są już zaksięgowane odpisy tego samochodu osobowego w zamkniętym okresie. Nkup z limitu "
-                "stoi na zamkniętym dekrecie i nie da się go poprawić, więc stawki za ten rok nie zmienia się po zamknięciu.",
+                f"Za {rok} rok są już zaksięgowane odpisy samochodu osobowego z napędem w zamkniętym okresie. "
+                "Stawka za ten rok zostaje bez zmiany. Jeśli ten samochód ma nkup z limitu, stoi on na zamkniętym "
+                "dekrecie i nie da się go poprawić. Zmianę stawki można zapisać na kolejny rok, jeśli termin na to pozwala.",
                 kod="podatki.zmiana_stawki_okres_zamkniety",
             )
 
