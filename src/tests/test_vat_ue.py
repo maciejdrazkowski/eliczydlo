@@ -1114,6 +1114,29 @@ def test_odrzucona_przez_urzad_informacja_nie_jest_pokazywana_jako_zlozona(cfg_i
     assert wpis.odrzucone is True
 
 
+def test_cli_lista_pokazuje_odrzucona_informacje_slowem_odrzucone(cfg_i_baza, tmp_path, capsys):
+    # Ta sama informacja co w teście usługi: po odrzuceniu `vat-ue lista` ma napisać „odrzucone”, tak jak okno i strona.
+    # Przed poprawką CLI pisał „odrzucona przez urząd”, a okno i strona „odrzucone”.
+    from eliczydlo.__main__ import main
+    from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
+
+    cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn)
+    _faktura(conn, 1, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
+    wynik = uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+    id_wpisu = uslugi_vat_ue.odnotuj(
+        conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=wynik.sha256, zlozono="2026-10-10"
+    )
+    uslugi_zlozenia.zmien_status(conn, kontekst=kontekst_testowy(), id_wpisu=id_wpisu, status="odrzucone")
+    capsys.readouterr()
+
+    assert main(["--config", str(tmp_path / "config.toml"), "vat-ue", "lista", "--okres", _OKRES]) == 0
+
+    wyjscie = capsys.readouterr().out
+    assert "odrzucone" in wyjscie
+    assert "odrzucona przez urząd" not in wyjscie
+
+
 def test_zlozenie_przed_koncem_okresu_odmawia_i_nie_zapisuje_wpisu(cfg_i_baza):
     # VAT-UE za marzec 2026 nie może być złożona 20.03.2026: okres kończy się 31.03. Odmowa przed zapisem wpisu
     # w `zlozenie` i przed zmianą wiersza informacji. Przed poprawką odnotowanie przechodziło.
