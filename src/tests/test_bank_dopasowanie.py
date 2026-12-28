@@ -1230,9 +1230,9 @@ def test_reczna_zaplata_odmawia_gdy_przydzial_z_rozdzielonego_przelewu_jest_ta_s
 
 
 def test_reczna_zaplata_innej_kwoty_niz_przydzial_z_rozdzielonego_przelewu_przechodzi(conn, cfg):
-    """Ten sam rozdział co wyżej. Ręczna zapłata 1000,00 zł za fakturę A tego dnia to inna wpłata niż przydział 500,00 zł,
-    więc przechodzi. Przed poprawką odmowa też nie padała (1000 ≠ 1500), ale ta asercja pilnuje, że nowe porównanie
-    nie odmawia każdej zapłaty za fakturę rozdzieloną."""
+    """Ten sam rozdział co wyżej. Ręczna zapłata 700,00 zł za fakturę A tego dnia to inna wpłata niż przydział 500,00 zł,
+    więc przechodzi. Razem z przydziałem to 1200 zł, czyli w granicach brutto 1230 zł (niżej nie ma nadpłaty).
+    Ta asercja pilnuje, że porównanie nie odmawia każdej zapłaty za fakturę rozdzieloną."""
     oznacz_podmiot(conn)
     faktura_a = _faktura_kasowa_1230(conn, "FV/2026/1")
     faktura_b = _faktura_kasowa_1230(conn, "FV/2026/2")
@@ -1241,7 +1241,7 @@ def test_reczna_zaplata_innej_kwoty_niz_przydzial_z_rozdzielonego_przelewu_przec
 
     vat_kasowy_uslugi.zaplac_fakture(
         cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_a,
-        data_zaplaty=date(2026, 9, 5), kwota="1000,00",
+        data_zaplaty=date(2026, 9, 5), kwota="700,00",
     )
 
     assert conn.execute("SELECT COUNT(*) FROM vat_kasowy_zaplata WHERE faktura_sprzedazy_id = ?", (faktura_a,)).fetchone()[0] == 1

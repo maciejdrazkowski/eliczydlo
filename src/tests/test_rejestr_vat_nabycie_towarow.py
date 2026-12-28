@@ -3597,18 +3597,18 @@ def test_zapis_dowodu_eksport_po_terminie_wskazuje_okres_korekty_a_nie_zlozony_o
 
 
 def test_wycofanie_dowodu_nie_mowi_o_otwartej_v7k_za_inny_kwartal(cfg_i_baza):
-    # Otwarta wysyłka JPK_V7K za grudzień 2026 niesie grudzień i własne miesiące, a nie wrzesień. Zmiana dowodu za wrzesień
-    # nie rusza jej pliku, więc komunikat nie może wymieniać września. Przed poprawką warunek brał każdy późniejszy kwartał.
+    # Otwarta wysyłka JPK_V7K za marzec 2027 niesie kwartał I 2027, a nie wrzesień ani listopad 2026. Zmiana dowodu za
+    # wrzesień i listopad nie rusza jej pliku, więc komunikat nie może ich wymieniać. Przed poprawką warunek brał każdy późniejszy kwartał.
     _cfg, conn = cfg_i_baza
     faktura = _wdt_wrzesien(conn)
     nabycie.zapisz_dowod(
         conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2026, 10, 20), dokument="CMR 1/2026"
     )
     conn.execute(
-        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml) VALUES ('2026-12', 1, 'JPK_V7K_2026-12.xml')"
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml) VALUES ('2027-03', 1, 'JPK_V7K_2027-03.xml')"
     )
     conn.execute(
-        "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji) VALUES ('2026-12', 'prod', 'dane_autoryzujace')"
+        "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji) VALUES ('2027-03', 'prod', 'dane_autoryzujace')"
     )
     conn.commit()
 
