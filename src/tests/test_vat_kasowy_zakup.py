@@ -11,7 +11,7 @@ metodzie kasowej (P_16 = 1); zakup nabywcy z fakturą od zwykłego dostawcy idzi
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -25,6 +25,7 @@ from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwa
 from eliczydlo.bledy import NieprawidloweDaneError, VatJpkError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.core import zegar
 from eliczydlo.jpk import v7k
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import profil as podatki_profil
@@ -126,6 +127,39 @@ def test_reczna_zaplata_zakupu_przechodzi_gdy_pozycja_wyciagu_ma_rozstrzygnieta_
     )
 
     assert conn.execute("SELECT COUNT(*) FROM vat_kasowy_zaplata_zakup").fetchone()[0] == 1
+
+
+def test_zaplata_zakupu_z_przyszlosci_odmawia_przed_zapisem(conn, cfg):
+    """Zakup kasowy z `_zakup_kasowy` (brutto 12 300 zł). Zapłata z 01.01.2072 jest w przyszłości: odmowa
+    `rejestr_vat.data_zaplaty_przyszla` przed jakimkolwiek zapisem, więc wiersz zapłaty nie powstaje. Przed poprawką
+    zapis przechodził."""
+    faktura_id = _zakup_kasowy(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_vat_kasowy.zaplac_zakup(
+            cfg, conn, kontekst=kontekst_testowy(), faktura_zakupu_id=faktura_id,
+            data_zaplaty=date(2072, 1, 1), kwota="6150,00",
+        )
+
+    assert blad.value.kod == "rejestr_vat.data_zaplaty_przyszla"
+    assert conn.execute("SELECT COUNT(*) FROM vat_kasowy_zaplata_zakup").fetchone()[0] == 0
+
+
+def test_zaplata_sprzedazy_z_przyszlosci_odmawia_przed_zapisem(conn, cfg):
+    """Zapłata sprzedaży na metodzie kasowej jutro (dzień z zegara programu). Odmowa `rejestr_vat.data_zaplaty_przyszla`
+    idzie przed sprawdzeniem metody kasowej, więc wiersz zapłaty nie powstaje. Faktura jest zwykła, bez wiersza kasowego:
+    przed poprawką program odmawiał innym kodem (`podatki.vat_kasowy_nie_kasowa`), a zapłaty nie zapisywał."""
+    faktura_id = _dodaj_fakture_sprzedazy(conn)
+    jutro = zegar.teraz().date() + timedelta(days=1)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_vat_kasowy.zaplac_fakture(
+            cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_id,
+            data_zaplaty=jutro, kwota="100,00",
+        )
+
+    assert blad.value.kod == "rejestr_vat.data_zaplaty_przyszla"
+    assert conn.execute("SELECT COUNT(*) FROM vat_kasowy_zaplata").fetchone()[0] == 0
 
 
 def test_reczna_zaplata_zakupu_w_innym_dniu_niz_przelew_z_wyciagu_przechodzi(conn, cfg):
