@@ -122,7 +122,7 @@ _POL_WYCEN_ZOBOWIAZANIA = "zamkniecia_wycen_zobowiazania"
 _POL_WYCENY = "zamkniecia_wyceny"
 _POL_COFNIJ_WYCENE = "zamkniecia_cofnij_wycene"
 #: Odczyty danych ekranu zamknięć (bez zapisu): błąd połączenia przy nich to baner, nie okno błędu.
-_ODCZYTY_ZAMKNIEC = frozenset({_POL_GOTOWOSC_ROKU, _POL_OKRESY, _POL_REMANENT_POCZATKOWY, _POL_REMANENT_KONCOWY, _POL_WYCENY})
+_ODCZYTY_ZAMKNIEC = frozenset({_POL_GOTOWOSC_ROKU, _POL_OKRESY, _POL_STAN_MIESIACA, _POL_WYCENY})
 
 _NAPIS_BRAK_OKRESU = "— wybierz okres —"
 _KONTA_PODZIALU_WYNIKU = (("820 Rozliczenie wyniku finansowego", "820"), ("801 Kapitał zapasowy", "801"))
