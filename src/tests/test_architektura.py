@@ -2053,8 +2053,11 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 52 and len(_R8_JAWNIE_WSPOLNE) == 20, (
-        "Zestawienie wylicza 52 funkcje pod bramą i 20 jawnie wspólnych; "
+    assert len(_R8_POD_BRAMA) == 53 and len(_R8_JAWNIE_WSPOLNE) == 23, (
+        "Zestawienie wylicza 53 funkcje pod bramą i 23 jawnie wspólne; "
+        "usunięcie okresu ubezpieczenia `usun_okres_ubezpieczenia` jest pod bramą, bo jego CLI jest w bramie KPiR; "
+        "poprawka osoby `popraw_osobe_ubezpieczenia` oraz poprawka i usunięcie podstawy z etatu "
+        "(`popraw_podstawe_etatu`, `usun_podstawe_etatu`) są wspólne jak zapis podstawy, bo ich CLI jest poza bramą; "
         "nazwa i symbol zaliczki PIT z formy profilu (`nazwa_i_symbol_zaliczki_pit`) jest pod bramą, "
         "bo symbol zaliczki bierze z `symbol_zaliczki_pit`, a ta odmawia spółce; "
         "dochodzą pod bramę: `pit_kwartal_po_zakonczeniu` (kwartalna zaliczka PIT osoby fizycznej) "
