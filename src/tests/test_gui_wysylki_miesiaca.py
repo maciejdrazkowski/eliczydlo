@@ -688,6 +688,11 @@ def test_v7k_bez_danych_kwartalu_nie_pozwala_wyslac(
         assert ekran._dane_kwartalu is None
         _wymus_mozna_wyslac(ekran)
         assert not ekran._przycisk_wyslij.isEnabled()
+        # Kontrola dodatnia: te same warunki, ale z danymi kwartału — przycisk się włącza. Bez tej asercji
+        # wyłączenie mogłoby wynikać z innej blokady sceny, a nie z braku danych kwartału.
+        ekran._dane_kwartalu = object()
+        ekran._ustaw_stan_przyciskow()
+        assert ekran._przycisk_wyslij.isEnabled()
     finally:
         watek.zatrzymaj()
         watek.wait()
