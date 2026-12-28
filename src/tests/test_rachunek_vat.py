@@ -214,7 +214,7 @@ def test_odmowa_nie_ma_kwoty_i_drugie_postanowienie_jest_odmawiane(conn, cfg, ko
     )
     with pytest.raises(NieprawidloweDaneError, match="już postanowienie"):
         ur.zapisz_postanowienie(
-            cfg, conn, kontekst=kontekst, wniosek_id=wid, data_postanowienia="2027-03-02", wynik="odmowa",
+            cfg, conn, kontekst=kontekst, wniosek_id=wid, data_postanowienia="2027-03-01", wynik="odmowa",
         )
 
 
@@ -365,7 +365,8 @@ def test_obnizenie_po_przyjetym_jpk_niesie_uwage_o_korekcie(conn, cfg, kontekst)
 
     wynik = _obnizenie(conn, cfg, kontekst, zobowiazanie="10000", data_zaplaty="2027-02-15")
 
-    assert "korekt" in wynik.uwaga
+    assert wynik.uwaga.startswith("JPK za 2027-01 jest już przyjęty")
+    assert "w korekcie deklaracji (P_67)" in wynik.uwaga
     assert [o.obnizenie for o in ur.obnizenia(cfg, conn)] == [Decimal("16")]
 
 
@@ -573,7 +574,7 @@ def test_drugi_zapis_postanowienia_po_sprawdzeniu_nie_nadpisuje_pierwszego(conn,
     monkeypatch.setattr(ur, "_data", wyscig)
     with pytest.raises(NieprawidloweDaneError, match="ma już postanowienie"):
         ur.zapisz_postanowienie(
-            cfg, conn, kontekst=kontekst, wniosek_id=wid, data_postanowienia="2027-03-02",
+            cfg, conn, kontekst=kontekst, wniosek_id=wid, data_postanowienia="2027-03-01",
             wynik="zgoda", kwota_przekazana="100",
         )
     [wniosek] = ur.wnioski(conn)
