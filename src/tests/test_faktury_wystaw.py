@@ -34,6 +34,7 @@ from eliczydlo.ksef.auth import SesjaKSeF, TokenSesyjny
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksef as uslugi_ksef
 
+from tests.atrapy_ksef import atrapa_wysylki
 from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat, wstaw_rachunek_wlasny_domyslny
 
 _SESSREF = "MOCK-SESSION-REF-1"
@@ -538,7 +539,7 @@ def test_przerwana_wysylka_blokuje_ponowna_zamiast_wyslac_duplikat(
         refresh_token=TokenSesyjny(token="TEST-REFRESH", wazny_do=przyszlosc),
     )
     monkeypatch.setattr(wystaw.ksef_auth, "uwierzytelnij", lambda *a, **k: sesja_prawdziwa)
-    monkeypatch.setattr(wystaw.ksef_wyslij, "wyslij_fakture", padnij_w_trakcie_wysylki)
+    monkeypatch.setattr(wystaw.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(padnij_w_trakcie_wysylki))
 
     with pytest.raises(httpx.ReadTimeout):
         wystaw.wystaw(
@@ -567,7 +568,7 @@ def test_przerwana_wysylka_blokuje_ponowna_zamiast_wyslac_duplikat(
     monkeypatch.setattr(
         wystaw.ksef_wyslij,
         "wyslij_fakture",
-        lambda *a, **k: pytest.fail("wysyłka nie miała prawa się powtórzyć"),
+        atrapa_wysylki(lambda *a, **k: pytest.fail("wysyłka nie miała prawa się powtórzyć")),
     )
     with pytest.raises(KsefError) as e:
         wystaw.wystaw(
@@ -1245,6 +1246,53 @@ def test_nieudane_logowanie_do_ksef_nie_zamyka_drogi_offline(conn, cfg, mock_kse
 
     wynik = wystaw.wystaw(cfg, conn, tryb="offline", offline_przypadek="niedostepnosc", **wspolne)
     assert (wynik.numer, wynik.status) == ("FV/2026/1", "offline")
+
+
+def _ksef_odrzuca_otwarcie_sesji(request: httpx.Request) -> httpx.Response:
+    if request.method == "POST" and request.url.path.endswith("/sessions/online"):
+        return httpx.Response(503, json={"status": {"code": 503, "description": "niedostepny"}})
+    return _mock_handler(request)
+
+
+def _ksef_sesja_sesja1_zrywa_wysylke(request: httpx.Request) -> httpx.Response:
+    if request.method == "POST" and request.url.path.endswith("/sessions/online"):
+        return httpx.Response(200, json={"referenceNumber": "SESJA-1"})
+    if request.method == "POST" and request.url.path.endswith("/sessions/online/SESJA-1/invoices"):
+        raise httpx.ReadTimeout("brak odpowiedzi KSeF", request=request)
+    return _mock_handler(request)
+
+
+def test_odrzucone_otwarcie_sesji_nie_zostawia_proby_a_offline_wysyla_ta_sama_tresc(conn, cfg, mock_ksef_client):
+    """KSeF nie otworzył sesji (503 na POST /sessions/online): faktura nie wyszła, więc nie ma czego rozstrzygać.
+    Próba nie powstaje, a ta sama treść wystawiona offline przechodzi z tym samym numerem."""
+    with httpx.Client(transport=httpx.MockTransport(_ksef_odrzuca_otwarcie_sesji)) as klient_ksef:
+        with pytest.raises(KsefError):
+            wystaw.wystaw(
+                cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026, nabywca_nip="1111111111",
+                tryb="online", srodowisko="test", http=klient_ksef,
+            )
+    assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_ksef").fetchone()[0] == 0
+
+    wynik = wystaw.wystaw(
+        cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026, nabywca_nip="1111111111",
+        tryb="offline", srodowisko="test", http=mock_ksef_client,
+    )
+    assert (wynik.numer, wynik.status) == ("FV/2026/1", "offline")
+
+
+def test_zerwana_wysylka_zostawia_otwarta_probe_z_numerem_sesji(conn, cfg):
+    """Sesja otwarta (referenceNumber SESJA-1), POST faktury pada po odpowiedzi tylko z timeoutem: próba zostaje
+    otwarta, a faktura zna numer sesji, po którym KSeF da się odpytać."""
+    with httpx.Client(transport=httpx.MockTransport(_ksef_sesja_sesja1_zrywa_wysylke)) as klient_ksef:
+        with pytest.raises(httpx.ReadTimeout):
+            wystaw.wystaw(
+                cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026, nabywca_nip="1111111111",
+                tryb="online", srodowisko="test", http=klient_ksef,
+            )
+    proby = conn.execute("SELECT zakonczono_ts FROM proba_wysylki_ksef").fetchall()
+    assert [tuple(p) for p in proby] == [(None,)]
+    sesja = conn.execute("SELECT ksef_session_ref FROM faktura_sprzedazy WHERE numer = 'FV/2026/1'").fetchone()[0]
+    assert sesja == "SESJA-1"
 
 
 def test_szkic_wyslany_przez_drugi_proces_nie_daje_sie_nadpisac(conn, cfg, mock_ksef_client):

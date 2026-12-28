@@ -20,7 +20,7 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import httpx
@@ -35,7 +35,9 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.uslugi import diagnostyka as uslugi_diagnostyka
 from eliczydlo.faktury.wystaw import PRZYPADKI_OFFLINE, polecenie_zamiast_zamknietego_szkicu
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
+from eliczydlo.podatki.momenty import dzien_w_polsce
 from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety
+from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import certyfikaty as ksef_certyfikaty
 from eliczydlo.ksef import dosylka as ksef_dosylka
 from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
@@ -1149,6 +1151,50 @@ def generuj_identyfikator_zbiorczy(
         return ksef_zbiorcze.generuj(
             cfg, conn, faktury_zakupu_ids=faktury_zakupu_ids, srodowisko=srodowisko, http=http
         )
+
+
+_HTTP_TIMEOUT_S = 60.0
+
+
+def _dzisiaj() -> date:
+    return dzien_w_polsce(datetime.now(timezone.utc).isoformat())
+
+
+def uzupelnij_zbiorcze(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    srodowisko: str | None = None,
+    http: httpx.Client | None = None,
+) -> ksef_zbiorcze.WynikZbiorczych:
+    """Sprawdzenie identyfikatorów zbiorczych faktur zakupu, których jeszcze nie sprawdzono. To osobne zadanie
+    po pobraniu, a nie jego część: pobranie nie czeka na zapytania o identyfikatory. Bez faktur do sprawdzenia
+    nie loguje się w KSeF. Błąd jednej faktury (400, 404, zerwane połączenie) i odmowa uwierzytelnienia
+    zostają w `bledy` i nie przerywają pobrania, które już się udało; pozostałe faktury są sprawdzane dalej."""
+    podmiot.wymagaj_zgodny(conn, kontekst.entity_id)
+    srodowisko = srodowisko or cfg.ksef_srodowisko_domyslne
+    dzisiaj = _dzisiaj()
+    if not ksef_zbiorcze.do_sprawdzenia(conn, dzisiaj):
+        return ksef_zbiorcze.WynikZbiorczych()
+    wlasny_klient = http is None
+    klient = http or httpx.Client(timeout=_HTTP_TIMEOUT_S)
+    try:
+        with ustaw(kontekst):
+            try:
+                sesja = ksef_auth.uwierzytelnij(cfg, srodowisko=srodowisko, client=klient, conn=conn)
+            except (KsefError, httpx.HTTPError) as blad:
+                wynik = ksef_zbiorcze.WynikZbiorczych()
+                wynik.bledy.append(f"logowanie do KSeF: {blad}")
+                return wynik
+            _, wynik = ksef_zbiorcze.uzupelnij(
+                cfg, conn, http=klient, base_url=cfg.ksef_base_url(srodowisko), sesja=sesja,
+                srodowisko=srodowisko, dzisiaj=dzisiaj,
+            )
+            return wynik
+    finally:
+        if wlasny_klient:
+            klient.close()
 
 
 def pull_i_zapisz(
