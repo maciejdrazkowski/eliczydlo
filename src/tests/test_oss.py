@@ -456,7 +456,9 @@ def test_potwierdz_korekte_progu_zdejmuje_pozycje_a_numer_spoza_listy_odmawia(cf
 
 
 def test_wystawienie_z_potwierdzeniem_zapisuje_przesuniety_numer_w_dzienniku(cfg_i_baza, zegar_2027):
-    """Krajowo 31.03.2027 na 40 000 zł (FV/2027/1), potem wystawienie dostawy WSTO do DE z 1.03 na 5 000 zł.
+    """Krajowo 31.03.2027 na 40 000 zł (FV/2027/1), potem sprzedaż do konsumenta z DE z 1.03 na 5 000 zł stawką krajową 23 %.
+    Sprzedaż z 1.03 jest krajowa w dniu sprzedaży (suma do 1.03 to 5 000 zł), więc nie ma stawki państwa ani źródła:
+    reguła odmawia stawki państwa przy sprzedaży opodatkowanej w Polsce (oss.stawka_przy_sprzedazy_krajowej).
     Suma do 31.03 to 45 000 zł > 42 000 zł, więc próg przesuwa FV/2027/1. Bez potwierdzenia `wystaw` odmawia
     `oss.prog_przesuniety` przed rezerwacją numeru: w bazie zostaje jedna faktura. Z potwierdzeniem wystawienie zapisuje
     w dzienniku `faktura_potwierdzenie_prog_oss` z numerem FV/2027/1 i Skrzynka pokazuje pozycję `oss-korekta:FV/2027/1`.
@@ -469,7 +471,7 @@ def test_wystawienie_z_potwierdzeniem_zapisuje_przesuniety_numer_w_dzienniku(cfg
               stawka_panstwa=None, zrodlo=None)
 
     def zbuduj(numer: str) -> DaneFaktury:
-        pozycja = _pozycja("np I", oss=OssPozycja("wsto", Decimal("19"), "test: DE 19 %"))
+        pozycja = _pozycja("23", oss=OssPozycja("wsto"))
         return replace(
             _dane(pozycje=(pozycja,), nabywca_kod="DE", data=date(2027, 3, 1), cena=Decimal("5000")),
             numer=numer,
