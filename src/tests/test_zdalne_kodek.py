@@ -1239,3 +1239,35 @@ def test_pola_sytuacji_przechodza_przez_kodek():
     odtworzony = _wokol(widok)
     assert odtworzony == widok
     assert odtworzony.sygnal_brak is True
+
+
+def test_wynik_cofniecia_wykonania_zaliczki_przechodzi_przez_kodek_w_obie_strony():
+    """Cofnięcie wykonania zaliczki idzie łączem: wynik `WynikCofnieciaWykonania` (z listą `Path` w `eksport`) i podgląd
+    `PodgladCofniecia` (kwota `Decimal` ujemna, data) po zakodowaniu i odtworzeniu są tej samej klasy i równe oryginałowi.
+    Przed poprawką oba typy nie są w rejestrze `_DANE`, więc `zakoduj` odmawia kodem `kodek.typ_nieobslugiwany`
+    ("nie jest w rejestrze kodeka zdalnego; dopisz go do _DANE") i test pada na pierwszym `_wokol`."""
+    from decimal import Decimal as D
+
+    from eliczydlo.uslugi import faktury as uslugi_faktury
+
+    wynik = uslugi_faktury.WynikCofnieciaWykonania(
+        faktura_id=7,
+        numer="ZAL/2026/1",
+        kpir_wpis_id=12,
+        netto=D("-1000.00"),
+        miesiac="2026-08",
+        eksport=[Path("dane/eksport/kpir-2026.csv")],
+    )
+    podglad = uslugi_faktury.PodgladCofniecia(
+        faktura_id=7,
+        numer="ZAL/2026/1",
+        netto=D("1000.00"),
+        miesiac="2026-08",
+        data_zdarzenia=date(2026, 8, 26),
+    )
+
+    for oryginal in (wynik, podglad):
+        odtworzony = _wokol(oryginal)
+        assert type(odtworzony) is type(oryginal)
+        assert _identyczne(odtworzony, oryginal)
+        assert odtworzony.netto == oryginal.netto
