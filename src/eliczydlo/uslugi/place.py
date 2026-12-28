@@ -3040,23 +3040,25 @@ def dodaj_pozycje_listy_plac(
 ) -> WynikPozycjiListy:
     """Dopisuje pozycję do roboczej listy. Wejścia i odmowy opisuje `_dodaj_pozycje_bez_plikow`; tu dochodzą
     ostrzeżenia o plikach DRA, które zmiana nazw wykonuje dopiero po zapisie w bazie."""
-    wynik = _dodaj_pozycje_bez_plikow(
-        cfg,
-        conn,
-        kontekst=kontekst,
-        lista_id=lista_id,
-        umowa_id=umowa_id,
-        brutto_tekst=brutto_tekst,
-        data_rachunku_tekst=data_rachunku_tekst,
-        godziny_tekst=godziny_tekst,
-        natura_tekst=natura_tekst,
-        samochod=samochod,
-        samochod_dni_tekst=samochod_dni_tekst,
-        samochod_odplatnosc_tekst=samochod_odplatnosc_tekst,
-        autorskie_tekst=autorskie_tekst,
-        dni_przepracowane_tekst=dni_przepracowane_tekst,
-        potwierdz_naleznosc_ppk=potwierdz_naleznosc_ppk,
-    )
+    # Odczyt listy i pozycji idzie pod tą samą blokadą co zapis: inaczej zatwierdzenie może zmienić listę po odczycie.
+    with transakcja(conn):
+        wynik = _dodaj_pozycje_bez_plikow(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            lista_id=lista_id,
+            umowa_id=umowa_id,
+            brutto_tekst=brutto_tekst,
+            data_rachunku_tekst=data_rachunku_tekst,
+            godziny_tekst=godziny_tekst,
+            natura_tekst=natura_tekst,
+            samochod=samochod,
+            samochod_dni_tekst=samochod_dni_tekst,
+            samochod_odplatnosc_tekst=samochod_odplatnosc_tekst,
+            autorskie_tekst=autorskie_tekst,
+            dni_przepracowane_tekst=dni_przepracowane_tekst,
+            potwierdz_naleznosc_ppk=potwierdz_naleznosc_ppk,
+        )
     return WynikPozycjiListy(id=wynik.id, uwagi=wynik.uwagi + _uwagi_plikow_po_zmianie(cfg, conn, lista_id))
 
 
@@ -4801,15 +4803,16 @@ def usun_nieobecnosc_listy_plac(
 ) -> None:
     """Usuwa nieobecność listy płac, dopóki lista jest robocza i nie ma na niej pozycji tej umowy.
     Odmowa idzie wyjątkiem bez zmiany w bazie; dziennik niesie dane sprzed usunięcia."""
-    nieobecnosc = lista_plac.odczytaj_nieobecnosc(conn, nieobecnosc_id)
-    if nieobecnosc is None:
-        raise NieprawidloweDaneError(
-            f"Nie ma nieobecności listy nr {nieobecnosc_id}.", kod="place.nieobecnosci"
-        )
-    powod = _powod_usuniecia_nieobecnosci_listy(conn, nieobecnosc)
-    if powod:
-        raise NieprawidloweDaneError(powod, kod="place.lista")
     with operacja(conn, kontekst), transakcja(conn):
+        # Odczyt powodu i DELETE w jednej transakcji: inaczej równoległy zapis pozycji wejdzie między nimi.
+        nieobecnosc = lista_plac.odczytaj_nieobecnosc(conn, nieobecnosc_id)
+        if nieobecnosc is None:
+            raise NieprawidloweDaneError(
+                f"Nie ma nieobecności listy nr {nieobecnosc_id}.", kod="place.nieobecnosci"
+            )
+        powod = _powod_usuniecia_nieobecnosci_listy(conn, nieobecnosc)
+        if powod:
+            raise NieprawidloweDaneError(powod, kod="place.lista")
         lista_plac.usun_nieobecnosc(conn, nieobecnosc_id)
         dziennik.zapisz(
             conn,
@@ -5268,20 +5271,21 @@ def _dodaj_z_wejsc(
     wejscia: _WejsciaPozycji,
 ) -> WynikPozycjiListy:
     """Dodaje pozycję tą samą funkcją co ręczne dodanie; przeliczenie nie ma własnego liczenia."""
-    return _dodaj_pozycje_bez_plikow(
-        cfg,
-        conn,
-        kontekst=kontekst,
-        lista_id=lista_id,
-        umowa_id=umowa_id,
-        brutto_tekst=wejscia.brutto,
-        data_rachunku_tekst=wejscia.data_rachunku,
-        godziny_tekst=wejscia.godziny,
-        natura_tekst=wejscia.natura,
-        autorskie_tekst=wejscia.autorskie,
-        dni_przepracowane_tekst=wejscia.dni_przepracowane,
-        potwierdz_naleznosc_ppk=wejscia.potwierdz_naleznosc_ppk,
-    )
+    with transakcja(conn):
+        return _dodaj_pozycje_bez_plikow(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            lista_id=lista_id,
+            umowa_id=umowa_id,
+            brutto_tekst=wejscia.brutto,
+            data_rachunku_tekst=wejscia.data_rachunku,
+            godziny_tekst=wejscia.godziny,
+            natura_tekst=wejscia.natura,
+            autorskie_tekst=wejscia.autorskie,
+            dni_przepracowane_tekst=wejscia.dni_przepracowane,
+            potwierdz_naleznosc_ppk=wejscia.potwierdz_naleznosc_ppk,
+        )
 
 
 def _uwagi_plikow_po_zmianie(cfg: Konfiguracja, conn: sqlite3.Connection, lista_id: int) -> tuple[str, ...]:
@@ -7032,6 +7036,23 @@ def zatwierdz_liste_plac(
     """Zatwierdza listę jednym przejściem `roboczy -> zatwierdzona`, wpisując
     do każdej pozycji kod tytułu z umowy w DNIU zatwierdzenia. Ponowne
     zatwierdzenie i edycja zatwierdzonej listy są odmową."""
+    with operacja(conn, kontekst), transakcja(conn):
+        miesiac, okres_wyplaty = _zatwierdz_liste_plac_w_transakcji(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, dzisiaj=dzisiaj
+        )
+    return WynikZmiany(uwagi=uslugi_zus.oznacz_pliki_bez_zasilku_platnika(cfg, conn, miesiac, okres_wyplaty))
+
+
+def _zatwierdz_liste_plac_w_transakcji(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    lista_id: int,
+    dzisiaj: date | None,
+) -> tuple[str, str]:
+    """Odczyt, sprawdzenia i zatwierdzenie w jednej transakcji: równoległy zapis pozycji nie wejdzie między sprawdzeniem
+    a zmianą statusu. Zwraca miesiąc należności i okres wypłaty, na których pracują pliki DRA."""
     lista = lista_plac.odczytaj_liste(conn, lista_id)
     if lista is None:
         raise NieprawidloweDaneError(
@@ -7193,9 +7214,7 @@ def zatwierdz_liste_plac(
                 "zatwierdzono": dnia.isoformat(),
             },
         )
-    return WynikZmiany(
-        uwagi=uslugi_zus.oznacz_pliki_bez_zasilku_platnika(cfg, conn, lista.miesiac_naleznosci, okres_wyplaty)
-    )
+    return lista.miesiac_naleznosci, okres_wyplaty
 
 
 def ustaw_przekazanie_ppk_listy(
