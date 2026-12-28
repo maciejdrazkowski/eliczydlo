@@ -1128,9 +1128,12 @@ def test_grudzien_gotowy_do_zamkniecia_zostaje_w_zatwierdzeniu_w_styczniu(
     monkeypatch.setattr(skrzynka.uslugi_rozliczenie, "bramka_miesiaca", stan)
 
     domyslna = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 10))
+    # Awaria źródła znika z pozycji i trafia tu, więc brak pozycji ma pokazać przyczynę, nie tylko jej brak.
+    assert domyslna.bledy_zrodel == (), domyslna.bledy_zrodel
     assert "zamkniecie:2026-12" in [p.identyfikator for p in domyslna.pozycje]
 
     grudniowa = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 10), okres="2026-12", rok=2026)
+    assert grudniowa.bledy_zrodel == (), grudniowa.bledy_zrodel
     assert "zamkniecie:2026-12" in [p.identyfikator for p in grudniowa.pozycje]
 
 
