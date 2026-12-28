@@ -801,3 +801,41 @@ def test_stan_przerwany_wylacza_wystawienie_i_chowa_pytanie_o_stan(qtbot, kreato
     assert dialog._przycisk_wystaw.isEnabled() is False
     assert "Serwer przerwał polecenie" in dialog._etykieta_siec.text()
     assert "Sprawdź listę faktur" in dialog._etykieta_siec.text()
+
+
+def test_kreator_otwiera_sie_drugi_raz_na_tym_samym_watku(qtbot, watek_gotowy, pomost_zadan, monkeypatch, mock_ksef_client):
+    """Zamknięcie kreatora wyrejestrowuje jego identyfikatory błędów. Router żyje razem z wątkiem, więc bez tego drugie
+    otwarcie na tym samym wątku wywala się w `RouterBledow.zarejestruj` (`ValueError`) już przy rejestracji
+    `_POL_OSTRZEZENIE_RACHUNKU`. Na starym kodzie ten test pada właśnie na drugim `KreatorFakturyDialog`."""
+    pierwszy, _watek = _zbuduj_kreator(qtbot, watek_gotowy, pomost_zadan, monkeypatch, mock_ksef_client)
+    pierwszy.reject()
+
+    drugi, _watek = _zbuduj_kreator(qtbot, watek_gotowy, pomost_zadan, monkeypatch, mock_ksef_client)
+    drugi.reject()
+
+
+def test_kreator_wyrejestrowuje_wszystkie_identyfikatory_ktore_rejestruje():
+    """Każdy identyfikator, który kreator rejestruje w `RouterBledow`, ma być wyrejestrowany przy zamknięciu, i odwrotnie.
+    Porównanie idzie po drzewie źródła, więc nowy identyfikator bez wyrejestrowania wykrywa test, a nie kolejne otwarcie."""
+    import ast
+    from pathlib import Path
+
+    drzewo = ast.parse(Path(kreator_modul.__file__).read_text(encoding="utf-8"))
+    zarejestrowane: set[str] = set()
+    wyrejestrowane: set[str] = set()
+    for wezel in ast.walk(drzewo):
+        if (
+            isinstance(wezel, ast.Call)
+            and isinstance(wezel.func, ast.Attribute)
+            and isinstance(wezel.func.value, ast.Name)
+            and wezel.func.value.id == "router"
+            and wezel.args
+        ):
+            if wezel.func.attr == "zarejestruj":
+                zarejestrowane.add(ast.unparse(wezel.args[0]))
+            elif wezel.func.attr == "wyrejestruj":
+                wyrejestrowane.add(ast.unparse(wezel.args[0]))
+
+    assert zarejestrowane, "kreator musi rejestrować swoje błędy w routerze"
+    assert zarejestrowane - wyrejestrowane == set(), "zarejestrowane bez wyrejestrowania przy zamknięciu"
+    assert wyrejestrowane - zarejestrowane == set(), "wyrejestrowane, a nigdy nie zarejestrowane"
