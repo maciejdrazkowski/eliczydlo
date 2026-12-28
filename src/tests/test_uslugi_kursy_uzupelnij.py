@@ -20,7 +20,8 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import kursy as uslugi_kursy
 from eliczydlo.uslugi import skrzynka
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
+from tests.test_uslugi_skrzynka import cfg  # noqa: F401 — fikstura konfiguracji
 from tests.test_ksef_zakup_kurs_okres import _faktura_zakupu
 
 
@@ -138,13 +139,13 @@ def test_faktura_w_zlotych_i_z_kursem_nie_przyjmuje_uzupelnienia(conn):
     assert blad_kurs.value.kod == "kurs.juz_jest"
 
 
-def test_skrzynka_pokazuje_fakture_bez_kursu_do_chwili_uzupelnienia(conn):
+def test_skrzynka_pokazuje_fakture_bez_kursu_do_chwili_uzupelnienia(conn, cfg):
     fid = _faktura_zakupu(conn, nr="EUR-6", waluta="EUR", netto="100.00")
-    assert [p.identyfikator for p in skrzynka._pozycje_kursow_zakupu(conn)] == [f"kurs:zakup-bez-kursu:{fid}"]
+    assert [p.identyfikator for p in skrzynka._pozycje_kursow_zakupu(cfg, conn)] == [f"kurs:zakup-bez-kursu:{fid}"]
 
     uslugi_kursy.uzupelnij_kurs_zakupu(None, conn, fid, kontekst=_kontekst(), kurs=Decimal("4.31"), tabela="T")
 
-    assert skrzynka._pozycje_kursow_zakupu(conn) == ()
+    assert skrzynka._pozycje_kursow_zakupu(cfg, conn) == ()
 
 
 def test_rownolegle_uzupelnienie_nie_nadpisuje_kursu_i_nie_pisze_do_dziennika(conn, tmp_path):
@@ -230,6 +231,35 @@ def test_reczny_kurs_vat_bez_kursu_pit_w_fakturze_dopisuje_tylko_vat(conn):
     wiersz = conn.execute("SELECT kurs_nbp, netto_pln, kurs_vat FROM faktura_zakupu WHERE id = ?", (fid,)).fetchone()
     assert tuple(wiersz) == ("4,31", "431.00", "4,30")
 
+
+
+def test_karta_zostaje_gdy_brakuje_tylko_kursu_vat(conn, cfg):
+    """Czynny podatnik, wykonanie 7.09.2026 i wystawienie 8.09.2026, kurs PIT 4,31 zapisany, kursu VAT brak. Dzień tabeli
+    VAT (obowiązek 7.09, tabela z 4.09) różni się od dnia tabeli PIT, więc kurs VAT jest potrzebny: 100,00 EUR z VAT
+    to osobny kurs. Przed poprawką zapytanie patrzyło tylko na kurs PIT, więc karta znikała. Oczekiwane: karta
+    `kurs:zakup-bez-kursu:{id}` z wzmianką o kursie VAT."""
+    oznacz_profil_vat(conn)
+    fid = _faktura_zakupu(
+        conn, nr="EUR-KARTA-VAT", waluta="EUR", netto="100.00", kurs_nbp="4,31", tabela_nbp="173/A/NBP/2026",
+        netto_pln="431.00", data_wystawienia="2026-09-08", data_wykonania="2026-09-07",
+    )
+
+    pozycje = skrzynka._pozycje_kursow_zakupu(cfg, conn)
+
+    assert [p.identyfikator for p in pozycje] == [f"kurs:zakup-bez-kursu:{fid}"]
+    assert "kursu VAT" in pozycje[0].zdanie
+
+
+def test_zwolniony_z_vat_nie_dostaje_karty_kursu_vat(conn, cfg):
+    """Ta sama faktura u podatnika zwolnionego z VAT (art. 113): nie ma podatku naliczonego, więc kurs VAT nie jest
+    potrzebny i karta nie powstaje. Przed poprawką też jej nie było (kurs PIT zapisany), i ma tak zostać."""
+    oznacz_profil_vat(conn, status_vat="zwolniony")
+    _faktura_zakupu(
+        conn, nr="EUR-KARTA-ZW", waluta="EUR", netto="100.00", kurs_nbp="4,31", tabela_nbp="173/A/NBP/2026",
+        netto_pln="431.00", data_wystawienia="2026-09-08", data_wykonania="2026-09-07",
+    )
+
+    assert skrzynka._pozycje_kursow_zakupu(cfg, conn) == ()
 
 
 def test_reczny_kurs_vat_bez_potrzeby_jest_odmowa_bez_zapisu(conn):
