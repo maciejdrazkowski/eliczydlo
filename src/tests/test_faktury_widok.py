@@ -332,3 +332,36 @@ def test_szkic_odtwarza_pola_naglowka_z_wartosciami_innymi_niz_domyslne(conn):
         wznowienie.vat_ue_posrednik,
         wznowienie.faktura_do_paragonu,
     ) == ("2026-08-20", "2026-08-18", "EUR", "DE", "vat_ue", True, True, True)
+
+
+def test_szkic_z_poprzedniego_roku_wraca_w_styczniu(conn):
+    """Przerwana faktura z grudnia 2026 zostaje w bazie jako szkic. W styczniu 2027 kreator startuje na roku 2027,
+    więc wznowienie ma znaleźć szkic z roku poprzedniego. Gdy w roku bieżącym szkic jest, wygrywa on."""
+    stary = numeracja.zarezerwuj_numer(conn, 2026)
+    _zapisz_naglowek_i_pozycje(
+        conn,
+        stary.id,
+        nabywca_nip="1111111111",
+        nabywca_nazwa="Gmina Testowa",
+        nabywca_adres_l1="ul. Urzędowa 5",
+        nabywca_adres_l2="00-002 Testowo",
+        brutto="100.00",
+    )
+    conn.commit()
+
+    wznowienie = szkic_do_wznowienia(conn, 2027)
+    assert wznowienie is not None
+    assert wznowienie.numer == stary.numer
+
+    nowy = numeracja.zarezerwuj_numer(conn, 2027)
+    _zapisz_naglowek_i_pozycje(
+        conn,
+        nowy.id,
+        nabywca_nip="2222222222",
+        nabywca_nazwa="Kontrahent 2027",
+        nabywca_adres_l1="ul. Nowa 1",
+        nabywca_adres_l2="00-901 Nowo",
+        brutto="50.00",
+    )
+    conn.commit()
+    assert szkic_do_wznowienia(conn, 2027).numer == nowy.numer
