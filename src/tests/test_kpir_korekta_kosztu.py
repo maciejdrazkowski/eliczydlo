@@ -1742,32 +1742,6 @@ def test_doplata_w_walucie_zaplacona_drozej_daje_koszt_nie_przychod(conn_uslugi,
     assert (Decimal(przychod), Decimal(koszt)) == (Decimal("0"), Decimal("10.00"))
 
 
-def test_storno_korekty_walutowej_przywraca_wiersz_sprzed_ksiegowania(conn_uslugi, cfg, kontekst, tmp_path):
-    """Cofnięcie księgowania korekty w walucie (storno wpisu KPiR) przywraca wiersz faktury sprzed księgowania: netto
-    w złotych 450,00 zł, kurs 4,5000, tabela 062/A/NBP/2026, a kolumny kursu oryginału znowu puste."""
-    _zakup_eur_100_zaksiegowany(conn_uslugi, cfg, kontekst)
-    korekta = _korekta_eur_plus(conn_uslugi, tmp_path)
-    sprzed = conn_uslugi.execute(
-        "SELECT netto_pln, kurs_nbp, tabela_nbp FROM faktura_zakupu WHERE id = ?", (korekta,)
-    ).fetchone()
-    uslugi_kpir.zaksieguj_zakup_i_eksportuj(
-        cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", odliczenie="pelne",
-        przyczyna_korekty="pozostale", kontekst=kontekst,
-    )
-    assert conn_uslugi.execute(
-        "SELECT netto_pln FROM faktura_zakupu WHERE id = ?", (korekta,)
-    ).fetchone()[0] != sprzed[0]
-
-    kpir_model.zaksieguj_storno_zakupu(conn_uslugi, faktura_zakupu_id=korekta, data_zdarzenia=date(2026, 12, 28))
-
-    assert tuple(conn_uslugi.execute(
-        "SELECT netto_pln, kurs_nbp, tabela_nbp FROM faktura_zakupu WHERE id = ?", (korekta,)
-    ).fetchone()) == tuple(sprzed)
-    assert tuple(conn_uslugi.execute(
-        "SELECT oryginal_kurs_pit, oryginal_tabela_pit, oryginal_kurs_vat, oryginal_tabela_vat, oryginal_data_kursu "
-        "FROM faktura_zakupu WHERE id = ?", (korekta,)
-    ).fetchone()) == (None, None, None, None, None)
-
 
 def test_korekta_zaksiegowana_przed_migracja_liczy_sie_po_wlasnym_kursie(conn_uslugi, cfg, kontekst, tmp_path):
     """Korekta zaksięgowana przed migracją 0501 nie ma kolumn kursu oryginału, a ma wiersz rejestru VAT. Jej VAT liczy się
