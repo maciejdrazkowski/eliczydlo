@@ -106,9 +106,11 @@ def koszt_planu(
 ) -> KosztRat:
     """Koszt planu rat: odsetki do wniosku o plan, opłata prolongacyjna za raty i odsetki bez decyzji.
 
-    Opłata prolongacyjna (art. 57 OP) liczy się jedną stawką z dnia `max(termin, wniosek)`, czyli z dnia
-    wniosku, bo dnia decyzji funkcja nie zna. To szacunek: decyzja może wziąć stawkę z innego dnia (art. 57 § 3 OP).
-    Każda rata: kwota × stawka × dni od tego dnia do raty × ułamek / 365, zaokrąglona do złotego, bez progu.
+    Opłata prolongacyjna (art. 57 § 2 i 3 OP) to obniżona stawka odsetek za zwłokę, a jej wysokość liczy się
+    stawką z dnia decyzji (art. 57 § 3 OP). Funkcja nie zna dnia decyzji, więc bierze jedną stawką z dnia
+    `max(termin, wniosek)`, czyli z dnia wniosku. To szacunek: decyzja może przyjąć stawkę z innego dnia.
+    Każda rata: kwota × stawka × dni od tego dnia do raty × ułamek / 365, zaokrąglona do pełnego złotego
+    (art. 63 § 1 OP), bez progu.
     Odsetki bez decyzji: cała należność od terminu, próg raz na dzień ostatniej raty.
 
     Raty muszą mieć kwoty dodatnie, rosnące terminy i sumę równą należności."""

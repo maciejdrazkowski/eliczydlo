@@ -9,7 +9,7 @@ leżą w `podatki/rejestr_regul.py` z podstawą prawną przy każdej.
 `podatki/odsetki.py` liczy odsetki dla zaległości (`uslugi/zaleglosci.py`), koszt planu rat (`koszt_planu`)
 i dzień bez odsetek (`ostatni_dzien_bez_odsetek`). Wszystkie wołają te same funkcje. Próg bierze się z rejestru:
 dla podatków trzy opłaty za polecenie, dla składek 1% minimalnego wynagrodzenia. Opłata prolongacyjna w `koszt_planu`
-liczy się jedną stawką z dnia wniosku: to szacunek, bo decyzja może przyjąć stawkę z innego dnia (art. 57 OP).
+liczy się jedną stawką z dnia wniosku: to szacunek, bo art. 57 § 3 OP każe brać stawkę z dnia decyzji, a ten dzień funkcja nie zna.
 
 ## Koszt samochodu osobowego (KŚT 741)
 
