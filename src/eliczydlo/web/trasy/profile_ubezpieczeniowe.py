@@ -153,6 +153,14 @@ def profile_ubezpieczeniowe(request: Request) -> Response:
                 }
             )
         osoby_do_wyboru = [(str(o.id), f"{o.imie} {o.nazwisko}") for o in profile]
+        podstawy_do_zmiany = [
+            (
+                str(p.id),
+                f"{o.imie} {o.nazwisko}: od {p.miesiac_od} do {p.miesiac_do or 'nadal'}, {p.kwota_tekst} zł",
+            )
+            for o in profile
+            for p in o.podstawy_etatu
+        ]
         osoby_nieaktywne = [(str(o.id), f"{o.imie} {o.nazwisko}") for o in profile if not o.aktywny]
         kafelki = (
             ("Ubezpieczonych", str(len(profile))),
@@ -167,6 +175,7 @@ def profile_ubezpieczeniowe(request: Request) -> Response:
         {
             "osoby": osoby,
             "osoby_do_wyboru": osoby_do_wyboru,
+            "podstawy_do_zmiany": podstawy_do_zmiany,
             "osoby_nieaktywne": osoby_nieaktywne,
             "okresy_do_ulg": okresy_do_ulg,
             "ulgi_do_usuniecia": ulgi_do_usuniecia,
