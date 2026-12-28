@@ -405,6 +405,28 @@ def test_ekwiwalent_wchodzi_do_brutto_pozycji(tmp_path, conn, kontekst):
     assert conn.execute("SELECT brutto FROM pozycja_listy_plac").fetchone()[0] == "7434.03"
 
 
+def test_pozycja_z_samym_ekwiwalentem_przyjmuje_brutto_zero(tmp_path, conn, kontekst):
+    # Osoba, która w miesiącu dostaje tylko ekwiwalent za 5 dni urlopu (podstawa 6000,00): 6000 × 5 / 20,92 = 1434,03.
+    # Pozycja z brutto 0 przyjmuje ekwiwalent jako brutto, a lista się zatwierdza. Przed poprawką brutto 0 odmawiało
+    # przy walidacji, choć zatwierdzenie samo wymaga tej pozycji.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista_listopad(cfg, conn, kontekst, nieobecnosci="brak")
+    uslugi_place.zapisz_ekwiwalent_urlopu_listy(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        dni_tekst="5", podstawa_miesieczna_tekst="6000,00",
+    )
+
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="0",
+    )
+    assert conn.execute("SELECT brutto FROM pozycja_listy_plac").fetchone()[0] == "1434.03"
+
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id, dzisiaj=date(2026, 12, 10))
+    assert lista_plac.odczytaj_liste(conn, lista_id).status == "zatwierdzona"
+
+
 def test_zatwierdzenie_listy_ze_starym_ekwiwalentem_odmawia(tmp_path, conn, kontekst):
     # Ekwiwalent sprzed poprawki (bez podstawy, liczony od sumy 12 miesięcy) z pozycją już na liście: zatwierdzenie
     # odmawia, zanim kwota pójdzie do DRA i PIT. Lista zostaje robocza.
