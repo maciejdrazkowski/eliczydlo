@@ -54,6 +54,8 @@ class EkranWspolnicySpolki(QWidget):
         self._watek = watek
         self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, self._podmiot_zmieniony)
         self._zaslona = NakladkaZajetosci(self)
+        #: Miesiąc z nagłówka wpisany, gdy ekran był ukryty; czyta się go przy wejściu.
+        self._okres_do_odczytu = False
 
         self._naglowek = naglowek_ekranu("Wspólnicy spółki cywilnej")
         self._etykieta = QLabel(
@@ -211,7 +213,21 @@ class EkranWspolnicySpolki(QWidget):
         self._zaslona.pokaz("Czytanie wspólników…")
         self._kontekst.wyslij(self._watek, _POL_WSPOLNICY, polecenia.wspolnicy_spolki)
 
+    def ustaw_okres(self, okres: str) -> None:
+        """Miesiąc z nagłówka programu. Widoczny ekran czyta zaliczki od razu, ukryty przy wejściu."""
+        self._miesiac.setText(okres)
+        if self.isVisible():
+            self.odswiez_zaliczki()
+        else:
+            self._okres_do_odczytu = True
+
+    def showEvent(self, zdarzenie) -> None:  # noqa: N802, nazwa Qt
+        super().showEvent(zdarzenie)
+        if self._okres_do_odczytu:
+            self.odswiez_zaliczki()
+
     def odswiez_zaliczki(self) -> None:
+        self._okres_do_odczytu = False
         self._zaslona.pokaz("Czytanie zaliczek…")
         self._kontekst.wyslij(self._watek, _POL_ZALICZKI, polecenia.zaliczki_wspolnikow, self._miesiac.text().strip())
 
