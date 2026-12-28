@@ -135,6 +135,7 @@ from eliczydlo.uslugi import diagnostyka as uslugi_diagnostyka
 from eliczydlo.uslugi import harmonogram as uslugi_harmonogram
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ksef as uslugi_ksef
+from eliczydlo.uslugi import mail as uslugi_mail
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from eliczydlo.uslugi import kontrole as uslugi_kontrole
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
@@ -3760,6 +3761,33 @@ def _pozycje_ksef(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
 
 
 # --- źródło 5: nieudane biegi z dziennika ----------------------------------
+
+
+def _pozycje_poczty_bez_wyniku(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
+    """Wysyłka e-maila z samym `.proba` w dzienniku z ostatnich 30 dni: serwer mógł list przyjąć, a program o tym nie
+    wie. Karta może pokazać odbiorców i każe potwierdzić u odbiorcy przed ponowną wysyłką, żeby nie wysłać dwa razy."""
+    pozycje: list[PozycjaSkrzynki] = []
+    for proba in uslugi_mail.wysylki_bez_wyniku(conn, dzisiaj - timedelta(days=30)):
+        sprawa = f"faktura {proba.numer}" if proba.numer else f"list „{proba.temat}”"
+        odbiorcy = ", ".join(proba.odbiorcy) or "nie podano"
+        pozycje.append(
+            PozycjaSkrzynki(
+                identyfikator=f"kontrola:poczta-bez-wyniku:{proba.wpis_id}",
+                kategoria="Do decyzji",
+                waga="Średni",
+                tytul=f"Wysyłka bez wyniku: {sprawa}",
+                zdanie=(
+                    f"{proba.ts} — wysyłka do: {odbiorcy}, bez zapisanego wyniku. List mógł dojść: "
+                    "potwierdź u odbiorcy przed ponowną wysyłką."
+                ),
+                termin=None,
+                termin_tekst="",
+                zrodlo="Poczta",
+                cel_nawigacji="Historia",
+                naprawa="Potwierdź u odbiorcy, czy list doszedł. Ponowną wysyłkę zrób dopiero po odpowiedzi.",
+            )
+        )
+    return tuple(pozycje)
 
 
 def _pozycje_nieudanych(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
@@ -7524,6 +7552,7 @@ def skrzynka_pracy(
         ("KSeF", lambda: _pozycje_ksef(conn)),
         *zrodla_certyfikatu,
         ("Dziennik", lambda: _pozycje_nieudanych(conn)),
+        ("Poczta", lambda: _pozycje_poczty_bez_wyniku(conn, dzisiaj)),
         ("Automat KSeF", lambda: _pozycje_automatu(conn, teraz=teraz)),
         ("Zapłata poza MPP", lambda: _pozycje_zaplat_poza_mpp(conn)),
         ("Rachunek VAT", lambda: _pozycje_rachunku_vat(cfg, conn, dzisiaj)),
