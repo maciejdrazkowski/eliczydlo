@@ -2374,3 +2374,23 @@ def test_nota_z_data_przyczyny_przed_importem_to_odmowa_bez_zapisu(cfg, conn):
 
     assert blad.value.kod == "rejestr_vat.korekta_importu_data"
     assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == faktur_przed
+
+
+def test_nota_odswieza_eksport_sprzedazy_i_zakupu(cfg, conn):
+    """Import UE 1000,00 zł netto, VAT 230,00 zł. Nota −200,00 zł. Ręcznie: 1000 − 200 = 800,00 w K_29 i K_42,
+    230 − 46 = 184,00 w K_30 i K_43. Po zapisie noty pliki CSV rejestru za 2026 muszą pokazywać te kwoty, a nie
+    stare 1000,00 i 230,00: eksport jest nieodświeżony bez `eksportuj_po_zmianie`, tak jak po zakupie."""
+    import csv
+
+    oznacz_profil_vat(conn, status_vat="czynny")
+    faktura = _dodaj(cfg, conn, ("2026-09-08", "DA-1000-E", _DOSTAWCA_A, "PLN", "1000.00", None, None, "1000.00", "230.00"))
+    _korekta_importu(cfg, conn, faktura.faktura_zakupu_id, data_przyczyny=date(2026, 9, 8))
+
+    sprzedaz = cfg.sciezka("eksport") / "rejestr-vat-sprzedaz-2026.csv"
+    zakup = cfg.sciezka("eksport") / "rejestr-vat-zakup-2026.csv"
+    with sprzedaz.open(encoding="utf-8", newline="") as f:
+        k29 = [w["k_29"] for w in csv.DictReader(f) if w["k_29"]]
+    with zakup.open(encoding="utf-8", newline="") as f:
+        k42 = [w["k_42"] for w in csv.DictReader(f) if w["k_42"]]
+    assert k29 == ["800.00"]
+    assert k42 == ["800.00"]
