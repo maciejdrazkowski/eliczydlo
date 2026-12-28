@@ -565,3 +565,31 @@ def test_czesci_kasowe_nieliczalne_daja_brak_zamiast_blokady_teki(
         "rejestr VAT za 2026-12, części z zapłat metody kasowej: nie da się ich policzyć: "
     )
     assert "FV/2026/12/9" in wynik.braki[0]
+
+
+def test_nabycie_z_prawem_bez_znacznika_srodka_jest_brakiem_teki(cfg, conn):
+    """WNT 43 000,00 zł netto, VAT 9 890,00 zł (ręcznie: 23 % z 43 000,00), prawo „pelne”, ale bez znacznika środka
+    trwałego (wiersz sprzed migracji 0321). CSV zakupu takiego nabycia nie pokazuje, więc teka musi je zgłosić,
+    a nie zamilknąć: inaczej księgowa dostaje komplet bez 9 890,00 zł VAT naliczonego."""
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik_zapisu = rv_nabycie.zapisz_wnt(
+        conn,
+        dowod="DE-FV/2026/12/3",
+        nazwa_dostawcy="Muster GmbH",
+        kraj_dostawcy="DE",
+        nr_vat_dostawcy="DE123456789",
+        data_dostawy=date(2026, 12, 11),
+        data_wystawienia=date(2026, 12, 11),
+        waluta="PLN",
+        kwota=Decimal("43000.00"),
+        stawka_vat="23",
+        prawo_do_odliczenia="pelne",
+        srodek_trwaly=False,
+    )
+    conn.execute("UPDATE rejestr_vat_nabycie_towarow SET srodek_trwaly = NULL WHERE id = ?", (wynik_zapisu.id,))
+    conn.commit()
+
+    wynik = uslugi_teka.zbuduj_teke_ksiegowa(cfg, conn, rok=2026, miesiac=12, kontekst=kontekst_testowy())
+
+    assert any("9890,00" in brak or "9 890,00" in brak for brak in wynik.braki)
+    assert any("WNT" in brak and "znacznik" in brak for brak in wynik.braki)
