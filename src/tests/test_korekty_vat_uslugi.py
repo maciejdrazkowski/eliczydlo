@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.bledy import KpirError, NieprawidloweDaneError
-from eliczydlo.core import db, dziennik
+from eliczydlo.core import db, dziennik, kwoty
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury.fa3 import _NS_MAIN
@@ -2911,6 +2911,39 @@ def test_bez_zadnej_sprzedazy_pyta_o_czynnosci_zwolnione_a_szacunek_100_daje_art
         conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
         ewidencja_przebiegu=False, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
         proporcja_szacunkowa=Decimal("1"),
+    )
+
+    prawo, proporcja, k_43, podstawa = conn.execute(
+        "SELECT prawo_do_odliczenia, proporcja_odliczenia, k_43, podstawa_czesciowego FROM rejestr_vat_zakup "
+        "WHERE faktura_zakupu_id = ?",
+        (faktura,),
+    ).fetchone()
+    assert prawo == "czesciowe"
+    assert Decimal(proporcja) == Decimal("0.5")
+    assert Decimal(k_43) == Decimal("115.00")
+    assert podstawa == "art90"
+
+
+def test_odpowiedz_100_procent_z_formularza_przechodzi_jako_art90(conn):
+    # Klient zapisuje proporcję przez `parsuj_proporcje_ulamek`: „100%” to 1, a „1” i „100” są odrzucane (0 < p < 1).
+    # Odmowa ma więc podawać zapis ze znakiem %. Liczby: netto 1000 zł, VAT 230 zł, pojazd 50 %, proporcja 100 %:
+    # K_43 = 230 x 0,5 x 1 = 115 zł, źródło art90. Przed poprawką odmowa pisała „100 %” i radziła „1”, którą parser odrzuca.
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-03-10", przyjecie_ksef="2027-03-10")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat.wejscie_pojazdu(
+            conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
+            ewidencja_przebiegu=False, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
+        )
+    assert blad.value.kod == "korekty.proporcja_brak"
+    assert "podaj proporcję 100%" in str(blad.value)
+    with pytest.raises(NieprawidloweDaneError):
+        kwoty.parsuj_proporcje_ulamek("1")
+
+    korekty_vat.wejscie_pojazdu(
+        conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
+        ewidencja_przebiegu=False, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
+        proporcja_szacunkowa=kwoty.parsuj_proporcje_ulamek("100%"),
     )
 
     prawo, proporcja, k_43, podstawa = conn.execute(
