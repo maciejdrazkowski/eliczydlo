@@ -33,6 +33,7 @@ from eliczydlo.gui.screens.rachunki_bankowe import (
     EkranRachunkiBankowe,
     _DodajRachunekDialog,
     _PowodDezaktywacjiDialog,
+    _UstawFlageVatDialog,
     _UstawWaluteDialog,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -485,6 +486,61 @@ def test_ustaw_walute_z_ekranu_mutuje_i_zapisuje_dziennik(qtbot, watek_gotowy, p
         "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'rachunek_bankowy_ustaw_walute'"
     ).fetchone()[0] == 1
     conn.close()
+
+def test_ustaw_vat_z_ekranu_mutuje_i_zapisuje_dziennik(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """Rachunek własny dostaje flagę VAT przez `WatekBazy`: wiersz w bazie i wpis w dzienniku zdarzeń."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    id_rachunku = _dodaj_rachunek_wprost(conn, cfg)
+    conn.close()
+
+    ekran = _zbuduj_ekran(qtbot, pomost_zadan, cfg, watek)
+    qtbot.waitUntil(lambda: ekran._tabela.rowCount() == 1, timeout=5000)
+    ekran._tabela.selectRow(_indeks_wiersza(ekran, id_rachunku))
+
+    monkeypatch.setattr(_UstawFlageVatDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(_UstawFlageVatDialog, "rachunek_vat", lambda self: True)
+    ekran._ustaw_vat()
+    qtbot.waitUntil(
+        lambda: any(w.rachunek_id == id_rachunku and w.rachunek_vat for w in ekran._wiersze),
+        timeout=5000,
+    )
+
+    conn = db.polacz(sciezka_bazy)
+    assert conn.execute("SELECT rachunek_vat FROM rachunek_bankowy WHERE id = ?", (id_rachunku,)).fetchone()[0] == 1
+    assert conn.execute(
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'rachunek_bankowy_ustaw_vat'"
+    ).fetchone()[0] == 1
+    conn.close()
+
+
+def test_odmowa_flagi_vat_pokazuje_powod_i_zostawia_przycisk_aktywnym(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Rachunek już oznaczony jako VAT: ta sama wartość to odmowa usługi ("nic do zmiany"), a nie cicha zmiana.
+    Okno pokazuje powód przez `router_bledow`, a przycisk wraca do stanu aktywnego po odmowie, bo `_ustaw_zajety(False)`
+    przelicza jego stan z zaznaczenia. Bez rejestracji polecenia w routerze okno zostawiałoby przycisk wyłączony."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    id_rachunku = _dodaj_rachunek_wprost(conn, cfg)
+    conn.execute("UPDATE rachunek_bankowy SET rachunek_vat = 1 WHERE id = ?", (id_rachunku,))
+    conn.commit()
+    conn.close()
+
+    ekran = _zbuduj_ekran(qtbot, pomost_zadan, cfg, watek)
+    qtbot.waitUntil(lambda: ekran._tabela.rowCount() == 1, timeout=5000)
+    ekran._tabela.selectRow(_indeks_wiersza(ekran, id_rachunku))
+
+    bledy: list[BaseException] = []
+    monkeypatch.setattr(rachunki_modul, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: bledy.append(wyjatek))
+    monkeypatch.setattr(_UstawFlageVatDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(_UstawFlageVatDialog, "rachunek_vat", lambda self: True)
+    ekran._ustaw_vat()
+    qtbot.waitUntil(lambda: len(bledy) == 1, timeout=5000)
+
+    assert "nic do zmiany" in str(bledy[0])
+    assert ekran._przycisk_vat.isEnabled()
+
 
 # --- ekran: dodawanie rachunku ---
 
