@@ -34,7 +34,7 @@ from eliczydlo.ksef.auth import SesjaKSeF, TokenSesyjny
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksef as uslugi_ksef
 
-from tests.atrapy_ksef import atrapa_wysylki
+from tests.atrapy_ksef import atrapa_wysylki, odpowiedz_listy_sesji
 from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat, wstaw_rachunek_wlasny_domyslny
 
 _SESSREF = "MOCK-SESSION-REF-1"
@@ -62,6 +62,9 @@ def _cert_mf_b64der() -> str:
         .sign(klucz, hashes.SHA256())
     )
     return base64.b64encode(cert.public_bytes(Encoding.DER)).decode()
+
+_SKROT_WYSLANEJ: dict[str, str] = {}
+
 
 def _mock_handler(request: httpx.Request) -> httpx.Response:
     path = request.url.path
@@ -101,11 +104,13 @@ def _mock_handler(request: httpx.Request) -> httpx.Response:
     if path.endswith("/sessions/online"):
         return httpx.Response(200, json={"referenceNumber": _SESSREF})
     if path.endswith(f"/sessions/online/{_SESSREF}/invoices"):
+        # Skrót XML wysłanej faktury z treści POST-u: program dopasowuje numer z sesji po nim.
+        _SKROT_WYSLANEJ["skrot"] = json.loads(request.content)["invoiceHash"]
         return httpx.Response(200, json={})
     if path.endswith(f"/sessions/online/{_SESSREF}/close"):
         return httpx.Response(200, json={})
     if path.endswith(f"/sessions/{_SESSREF}/invoices"):
-        return httpx.Response(200, json={"invoices": [{"ksefNumber": _KSEF_NUMBER}]})
+        return httpx.Response(200, json=odpowiedz_listy_sesji(_SESSREF, _KSEF_NUMBER, _SKROT_WYSLANEJ.get("skrot")))
     if path.endswith(f"/sessions/{_SESSREF}"):
         return httpx.Response(
             200,

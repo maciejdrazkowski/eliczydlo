@@ -17,6 +17,7 @@ from __future__ import annotations
 import base64
 import dataclasses
 import hashlib
+import json
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -38,7 +39,7 @@ from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksef as uslugi_ksef
-from tests.atrapy_ksef import atrapa_wysylki
+from tests.atrapy_ksef import atrapa_wysylki, odpowiedz_listy_sesji
 from tests.conftest import oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 
 
@@ -78,6 +79,8 @@ def _mock_dosylka_handler(sessref: str, ksef_number: str, uporef: str):
     `test_ksef_dosylka.py::_mock_handler`, sparametryzowany numerami, żeby
     dwa testy w tym pliku mogły użyć różnych wartości bez kolizji."""
 
+    skrot_wyslanej: dict[str, str] = {}
+
     def handler(request: httpx.Request) -> httpx.Response:
         path = request.url.path
         future = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
@@ -113,11 +116,13 @@ def _mock_dosylka_handler(sessref: str, ksef_number: str, uporef: str):
         if path.endswith("/sessions/online"):
             return httpx.Response(200, json={"referenceNumber": sessref})
         if path.endswith(f"/sessions/online/{sessref}/invoices"):
+            # Skrót XML wysłanej faktury z treści POST-u: program dopasowuje numer z sesji po nim.
+            skrot_wyslanej["skrot"] = json.loads(request.content)["invoiceHash"]
             return httpx.Response(200, json={})
         if path.endswith(f"/sessions/online/{sessref}/close"):
             return httpx.Response(200, json={})
         if path.endswith(f"/sessions/{sessref}/invoices"):
-            return httpx.Response(200, json={"invoices": [{"ksefNumber": ksef_number}]})
+            return httpx.Response(200, json=odpowiedz_listy_sesji(sessref, ksef_number, skrot_wyslanej.get("skrot")))
         if path.endswith(f"/sessions/{sessref}"):
             return httpx.Response(
                 200,
@@ -550,6 +555,8 @@ def test_dokoncz_ksiegowanie_generuje_pdf_ktorego_wczesniej_nie_bylo(cfg, conn, 
     ten test dowodzi, że prawdziwa generacja PDF działa i plik realnie
     powstaje na dysku."""
 
+    skrot_wyslanej: dict[str, str] = {}
+
     def mock_handler(request: httpx.Request) -> httpx.Response:
         path = request.url.path
         future = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
@@ -583,11 +590,12 @@ def test_dokoncz_ksiegowanie_generuje_pdf_ktorego_wczesniej_nie_bylo(cfg, conn, 
         if path.endswith("/sessions/online"):
             return httpx.Response(200, json={"referenceNumber": "DK-SESJA"})
         if path.endswith("/sessions/online/DK-SESJA/invoices"):
+            skrot_wyslanej["skrot"] = json.loads(request.content)["invoiceHash"]
             return httpx.Response(200, json={})
         if path.endswith("/sessions/online/DK-SESJA/close"):
             return httpx.Response(200, json={})
         if path.endswith("/sessions/DK-SESJA/invoices"):
-            return httpx.Response(200, json={"invoices": [{"ksefNumber": "DK-KSEF-0001"}]})
+            return httpx.Response(200, json=odpowiedz_listy_sesji("DK-SESJA", "DK-KSEF-0001", skrot_wyslanej.get("skrot")))
         if path.endswith("/sessions/DK-SESJA"):
             return httpx.Response(
                 200, json={"status": {"code": 200, "description": "ok"}, "upo": {"pages": [{"referenceNumber": "DK-UPO"}]}}

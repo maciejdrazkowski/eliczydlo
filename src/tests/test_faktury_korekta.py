@@ -12,6 +12,7 @@ Wszystko na piaskownicy (`tmp_path`), KSeF i biała lista przez
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from dataclasses import replace
 from datetime import date
@@ -40,7 +41,7 @@ from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from tests import test_integracja_faktury_kpir as integracja
-from tests.atrapy_ksef import atrapa_wysylki
+from tests.atrapy_ksef import atrapa_wysylki, odpowiedz_listy_sesji
 from tests.conftest import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 from tests.test_faktury_wizualizacja import _przechwyc_teksty
 from tests.test_cli_faktury_offline24 import jdg  # noqa: F401  (fixture JDG na KPiR z remanentem i rachunkiem)
@@ -81,8 +82,11 @@ class _KSeF:
         sciezka = request.url.path
         if sciezka.endswith("/sessions/online"):
             self.biezacy = self.numery.pop(0)
+        if sciezka.endswith(f"/sessions/online/{integracja._SESSREF}/invoices"):
+            # Skrót XML wysłanej faktury z treści POST-u: program dopasowuje numer z sesji po nim.
+            self.skrot = json.loads(request.content)["invoiceHash"]
         if sciezka.endswith(f"/sessions/{integracja._SESSREF}/invoices"):
-            return httpx.Response(200, json={"invoices": [{"ksefNumber": self.biezacy}]})
+            return httpx.Response(200, json=odpowiedz_listy_sesji(integracja._SESSREF, self.biezacy, self.skrot))
         return integracja._mock_handler(request)
 
 

@@ -29,6 +29,7 @@ from cryptography.x509.oid import NameOID
 
 from eliczydlo.core import config as core_config
 from eliczydlo.core.config import Konfiguracja
+from tests.atrapy_ksef import odpowiedz_listy_sesji
 
 #: `scripts/` celowo NIE jest pakietem (luźne narzędzia uruchamiane wprost),
 #: więc ładowanie po ścieżce, nie `import`.
@@ -115,6 +116,7 @@ class _KSeF:
     def __init__(self, odpowiedzi_person: list[httpx.Response]) -> None:
         self.odpowiedzi_person = list(odpowiedzi_person)
         self.zadania: list[tuple[str, str, object]] = []
+        self.skrot_wyslanej: str | None = None
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         sciezka = request.url.path
@@ -161,11 +163,13 @@ class _KSeF:
         if sciezka.endswith("/sessions/online"):
             return httpx.Response(200, json={"referenceNumber": "REF"})
         if sciezka.endswith("/sessions/online/REF/invoices") and request.method == "POST":
+            # Skrót XML wysłanej faktury z treści POST-u: program dopasowuje numer z sesji po nim.
+            self.skrot_wyslanej = json.loads(request.content)["invoiceHash"]
             return httpx.Response(200, json={})
         if sciezka.endswith("/sessions/online/REF/close"):
             return httpx.Response(200, json={})
         if sciezka.endswith("/sessions/REF/invoices"):
-            return httpx.Response(200, json={"invoices": [{"ksefNumber": _NR_KSEF}]})
+            return httpx.Response(200, json=odpowiedz_listy_sesji("REF", _NR_KSEF, self.skrot_wyslanej))
         if sciezka.endswith("/sessions/REF"):
             return httpx.Response(200, json={"status": {"code": 200, "description": "ok"}, "upo": {}})
         raise AssertionError(f"Nieoczekiwane zapytanie: {request.method} {sciezka}")

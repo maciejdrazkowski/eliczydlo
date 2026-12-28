@@ -8,6 +8,7 @@ XML (dosyłka wysyła DOKŁADNIE ten sam plik)."""
 from __future__ import annotations
 
 import base64
+import json
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -35,7 +36,7 @@ from eliczydlo.ksef import ponawianie
 from eliczydlo.ksef import proba as ksef_proba
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.uslugi import przeniesienie
-from tests.atrapy_ksef import atrapa_wysylki
+from tests.atrapy_ksef import atrapa_wysylki, odpowiedz_listy_sesji
 from tests.conftest import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 
 _SESSREF = "DOSYLKA-SESJA-1"
@@ -57,6 +58,9 @@ def _cert_mf_b64der() -> str:
         .sign(klucz, hashes.SHA256())
     )
     return base64.b64encode(cert.public_bytes(Encoding.DER)).decode()
+
+_SKROT_WYSLANEJ: dict[str, str] = {}
+
 
 def _mock_handler(request: httpx.Request) -> httpx.Response:
     path = request.url.path
@@ -84,11 +88,13 @@ def _mock_handler(request: httpx.Request) -> httpx.Response:
     if path.endswith("/sessions/online"):
         return httpx.Response(200, json={"referenceNumber": _SESSREF})
     if path.endswith(f"/sessions/online/{_SESSREF}/invoices"):
+        # Skrót XML wysłanej faktury z treści POST-u: program dopasowuje numer z sesji po nim.
+        _SKROT_WYSLANEJ["skrot"] = json.loads(request.content)["invoiceHash"]
         return httpx.Response(200, json={})
     if path.endswith(f"/sessions/online/{_SESSREF}/close"):
         return httpx.Response(200, json={})
     if path.endswith(f"/sessions/{_SESSREF}/invoices"):
-        return httpx.Response(200, json={"invoices": [{"ksefNumber": _KSEF_NUMBER}]})
+        return httpx.Response(200, json=odpowiedz_listy_sesji(_SESSREF, _KSEF_NUMBER, _SKROT_WYSLANEJ.get("skrot")))
     if path.endswith(f"/sessions/{_SESSREF}"):
         return httpx.Response(
             200, json={"status": {"code": 200, "description": "ok"}, "upo": {"pages": [{"referenceNumber": _UPOREF}]}}
