@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
+from datetime import date
 from decimal import Decimal
 
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.uslugi import zmiana_danych_podmiotu as uslugi_zmiana
 from tests.web.dane_ekranow import liczba
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 
@@ -26,13 +28,14 @@ def _zmiana(klient, csrf: str, dzien: str, token: str = TOKEN):
 
 
 @pokrywa_mutacje("zapisz_zmiane_danych_podmiotu")
-def test_zmiana_danych_zostawia_wpis_w_dzienniku(klient, csrf_sesji, baza_ksiegowa):
+def test_zmiana_danych_zostawia_wpis_w_dzienniku(klient, csrf_sesji, baza_ksiegowa, monkeypatch):
+    monkeypatch.setattr(uslugi_zmiana, "_dzis", lambda: date(2027, 3, 4))
     przed = liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ?", OPERACJA)
 
     odp = _zmiana(klient, csrf_sesji, "2027-03-03")
 
     assert odp.status_code == 200
-    assert "Wpisano zmianę danych z dnia 03.03.2027" in odp.text
+    assert "Termin 10.03.2027 jest w skrzynce pracy i na pulpicie." in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ?", OPERACJA) == przed + 1
     # Termin w skrzynce liczy się z dziennika, nie z komunikatu: sprawdzamy datę zapisaną w wpisie.
     dane_po = baza_ksiegowa.execute(
