@@ -3687,7 +3687,7 @@ def zaksieguj_odpis(
     skutkach księgowych: w KPiR wpis w kolumnie 15
     (`uslugi.kpir.zaksieguj_odpis_i_eksportuj`), w księgach rachunkowych
     dekret Wn 400 / Ma 070 albo 075
-    (`uslugi.ksiegi.zaksieguj_odpis_amortyzacyjny`). Wcześniej
+    (`uslugi.ksiegi.zaksieguj_odpis_amortyzacyjny_i_eksportuj`). Wcześniej
     adapter wołał BEZWARUNKOWO gałąź KPiR-ową, więc przycisk „Zaksięguj
     odpis" na ekranie spółki dopisywał jej wiersz do `kpir_wpis` — to
     jest cała i cały powód tego rozgałęzienia.
@@ -3698,7 +3698,8 @@ def zaksieguj_odpis(
     `forma_prawna` ma zachować się tak, jak zachowywała się wcześniej,
     a nie odmówić."""
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
-        return uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        return uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny_i_eksportuj(
+            cfg,
             conn,
             kontekst=kontekst,
             srodek_trwaly_id=srodek_trwaly_id,
@@ -11331,7 +11332,8 @@ def wprowadz_bilans_otwarcia(
 
     Pusty opis to opis z usługi („Bilans otwarcia”), a nie wartość wpisana za jednostkę.
     Okres musi być pierwszym okresem spółki; inny odmawia usługa."""
-    return uslugi_ksiegi.wprowadz_bilans_otwarcia(
+    return uslugi_ksiegi.wprowadz_bilans_otwarcia_i_eksportuj(
+        cfg,
         conn,
         kontekst=kontekst,
         okres_id=_liczba_ksiegi(okres_id_tekst, "okres"),
@@ -12132,6 +12134,8 @@ class DaneZaliczkiCit:
     wynik_rachunkowy: str
     suma_korekt: str
     dochod: str
+    #: Strata z lat ubiegłych odliczona w roku okresu, przed podstawą.
+    odliczona_strata: str
     podstawa: str
     podatek_narastajaco: str
     zaplacono: str
@@ -12370,7 +12374,7 @@ def usun_roznice_cit(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, roznica_id: int
 ) -> None:
     """Usunięcie wpisu ewidencji różnic: CLI `cit roznica usun`, okno i strona wołają tę samą
-    funkcję. Wolno bez storna, bo ewidencja to rejestr pomocniczy; po zamknięciu okresu usługa odmawia."""
+    funkcję. Wolno bez storna, bo ewidencja to rejestr pomocniczy; po złożeniu CIT-8 za rok okresu usługa odmawia."""
     uslugi_cit.usun_roznice(conn, kontekst=kontekst, roznica_id=roznica_id)
 
 
@@ -12437,6 +12441,7 @@ def policz_zaliczke_cit(
         wynik_rachunkowy=formatuj_kwote(wynik.dochod.wynik_rachunkowy),
         suma_korekt=formatuj_kwote(wynik.dochod.suma_korekt),
         dochod=formatuj_kwote(wynik.dochod.dochod),
+        odliczona_strata=formatuj_kwote(wynik.odliczenie_straty),
         podstawa=formatuj_kwote(wynik.podstawa),
         podatek_narastajaco=formatuj_kwote(wynik.podatek_narastajaco),
         zaplacono=formatuj_kwote(wynik.zaplacono),
