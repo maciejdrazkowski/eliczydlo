@@ -3069,17 +3069,19 @@ def test_kolejne_okresy_bez_jpk_podaje_co_najmniej_przy_nieznanym_sasiedzie():
 
 
 def _umowa_zlecenia(
-    conn, *, do: str, kod: str = "05 10 00", od: str = "2026-06-01", pesel: str = "90010100009"
+    conn, *, do: str, kod: str = "041100", od: str = "2026-06-01", pesel: str = "90010100009"
 ) -> int:
-    """Umowa zlecenia z tytułem `kod` do `do`. Zwraca id osoby. PESEL musi mieć poprawną cyfrę kontrolną, bo zapis
+    """Umowa z tytułem `kod` do `do` (041100 to zlecenie, 011000 to umowa o pracę). Zwraca id osoby. PESEL musi mieć poprawną cyfrę kontrolną, bo zapis
     osoby ją sprawdza; osoby w jednym teście mają różne numery."""
     ubezpieczony_id = podatki_ubezpieczenie.zapisz_ubezpieczonego(
         conn, imie="Piotr", nazwisko="Zlecony", pesel=pesel, rola="pracownik"
     )
+    # Schemat wiąże rodzaj z kodem: 011000 to umowa o pracę (grupa 01), 041100 to umowa zlecenia.
+    rodzaj = "umowa_o_prace" if kod == "011000" else "umowa_zlecenia"
     conn.execute(
         "INSERT INTO umowa_placowa (ubezpieczony_id, rodzaj, obowiazuje_od, obowiazuje_do, kod_tytulu, kup, pit2, ppk) "
-        "VALUES (?, 'umowa_zlecenie', ?, ?, ?, 'podstawowe', 0, 'nie_uczestniczy')",
-        (ubezpieczony_id, od, do, kod),
+        "VALUES (?, ?, ?, ?, ?, 'podstawowe', 0, 'nie_uczestniczy')",
+        (ubezpieczony_id, rodzaj, od, do, kod),
     )
     conn.commit()
     return ubezpieczony_id
@@ -3107,13 +3109,13 @@ def test_zwua_umowy_zleceniobiorcy_po_terminie_jest_zaleglosc_i_znika_po_odnotow
 
 
 def test_zwua_nie_powstaje_gdy_ta_sama_osoba_ma_nastepna_umowe_z_tym_samym_kodem(tmp_path, conn):
-    # Dwie umowy tej samej osoby z kodem 05 10 00: pierwsza do 01.03.2027, druga od 02.03.2027 bez końca. Druga obejmuje
+    # Dwie umowy tej samej osoby z kodem 041100: pierwsza do 01.03.2027, druga od 02.03.2027 bez końca. Druga obejmuje
     # dzień po końcu pierwszej, więc ZWUA dla pierwszej nie powstaje. Bez poprawki pozycja pojawia się mimo ciągłości.
     cfg = _cfg(tmp_path)
     osoba = _umowa_zlecenia(conn, do="2027-03-01")
     conn.execute(
         "INSERT INTO umowa_placowa (ubezpieczony_id, rodzaj, obowiazuje_od, obowiazuje_do, kod_tytulu, kup, pit2, ppk) "
-        "VALUES (?, 'umowa_zlecenie', '2027-03-02', NULL, '05 10 00', 'podstawowe', 0, 'nie_uczestniczy')",
+        "VALUES (?, 'umowa_zlecenia', '2027-03-02', NULL, '041100', 'podstawowe', 0, 'nie_uczestniczy')",
         (osoba,),
     )
     conn.commit()
@@ -3142,10 +3144,10 @@ def test_zwua_pracownika_grupy_01_nie_podaje_pliku_z_programu(tmp_path, conn):
 def test_zwua_pracownika_grupy_01_nie_podpowiada_polecenia_generatora(tmp_path, conn):
     # Pracownik (grupa 01, kod 011000) z umową do 01.03.2027, dziś 12.03.2027. Generator ZWUA odmawia dla grupy 01
     # (`kedu.buduj_wyrejestrowanie_xml`), więc naprawa to tylko zgłoszenie poza programem i odnotowanie. Polecenie
-    # `zus wyrejestrowanie --umowa` nie jest podpowiadane, bo się nie uda. Zleceniobiorca (05 10 00) dostaje je jak dotąd.
+    # `zus wyrejestrowanie --umowa` nie jest podpowiadane, bo się nie uda. Zleceniobiorca (041100) dostaje je jak dotąd.
     cfg = _cfg(tmp_path)
     pracownik = _umowa_zlecenia(conn, do="2027-03-01", kod="011000")
-    zleceniobiorca = _umowa_zlecenia(conn, do="2027-03-01", kod="05 10 00", pesel="90010100115")
+    zleceniobiorca = _umowa_zlecenia(conn, do="2027-03-01", kod="041100", pesel="90010100115")
 
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 3, 12))
     zwua = {z.obowiazek: z for z in wynik.pozycje if z.obowiazek.startswith("ZUS ZWUA umowy nr")}

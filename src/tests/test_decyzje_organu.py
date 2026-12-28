@@ -1078,6 +1078,11 @@ def test_rata_skladek_dra_wchodzi_do_rejestru_skladek_platnika(conn, kontekst, c
     conn.execute("INSERT INTO okres_obrotowy (nazwa, data_od, data_do) VALUES ('2026', '2026-01-01', '2026-12-31')")
     conn.execute("INSERT INTO okres_obrotowy (nazwa, data_od, data_do) VALUES ('2027', '2027-01-01', '2027-12-31')")
     conn.commit()
+    # Zapłata składek księguje na 225 (Rozrachunki z ZUS) i 130. Plan wzorcowy je zawiera, a księgowanie na koncie
+    # spoza planu jest odmową, więc scena zasiewa ten plan jak spółka po pierwszym uruchomieniu ksiąg.
+    from eliczydlo.ksiegi import plan_kont as ksiegi_plan_kont  # noqa: PLC0415
+
+    ksiegi_plan_kont.zasiej_plan_kont(conn, obowiazuje_od=date(2026, 1, 1))
     decyzja_id = decyzje_organu.dodaj(
         cfg_zaplaty,
         conn,
