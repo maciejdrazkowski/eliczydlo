@@ -107,6 +107,19 @@ def test_zapis_wpisu_w_bazie_jdg_zostawia_wiersz_i_slad_w_dzienniku(tmp_path, co
     assert "art. 93a § 4" in zdania
 
 
+def test_jdg_wpis_i_korekta_przypominaja_o_dacie_w_bazie_spolki(tmp_path, conn: sqlite3.Connection, monkeypatch):
+    """Baza JDG mówi, że tę samą datę trzeba zapisać w bazie spółki, bo bez niej CIT spółki nie zna przekształcenia
+    i może policzyć 9 % zamiast 19 %. Korekta daty (1.12 na 2.12.2026) powtarza to przypomnienie dla drugiej bazy."""
+    monkeypatch.setattr(uslugi_przeksztalcenie, "_dzisiaj", lambda: date(2026, 12, 22))
+    cfg = _cfg(tmp_path)
+    wynik = _zapisz_wpis(cfg, conn, date(2026, 12, 1))
+    assert any("w bazie spółki" in zdanie for zdanie in wynik.konsekwencje)
+    poprawka = uslugi_przeksztalcenie.korekta(
+        cfg, conn, date(2026, 12, 2), kontekst=kontekst_testowy("korekta wpisu")
+    )
+    assert any("w drugiej bazie" in zdanie for zdanie in poprawka.konsekwencje)
+
+
 def test_druga_data_to_odmowa(tmp_path, conn: sqlite3.Connection):
     cfg = _cfg(tmp_path)
     _zapisz_wpis(cfg, conn)
