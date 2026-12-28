@@ -5686,7 +5686,7 @@ def _pozycje_zmian_ksef(conn: sqlite3.Connection, dzisiaj: date) -> tuple[Pozycj
     return tuple(pozycje)
 
 
-def _pozycje_bialej_listy(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
+def _pozycje_bialej_listy(conn: sqlite3.Connection, dzisiaj: date | None = None) -> tuple[PozycjaSkrzynki, ...]:
     """Faktury zakupu powyżej 15 000 zł bez potwierdzonego rachunku w
     wykazie MF — ta sama lista co polecenie `kontrahenci do-zaplaty` i
     kafel „Biała lista VAT", po raz pierwszy w skrzynce: zapłata jest
@@ -5695,7 +5695,10 @@ def _pozycje_bialej_listy(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ..
     rozliczeniu miesiąca."""
     dni_zaw = int(rejestr_regul.wartosc(rejestr_regul.BIALA_LISTA_DNI_ZAW_NR, date.today()))
     pozycje: list[PozycjaSkrzynki] = []
+    dzisiaj = dzisiaj if dzisiaj is not None else date.today()
     for f in uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn):
+        if not uslugi_kontrahenci.czy_wymaga_karty_bialej_listy(conn, f, dzisiaj):
+            continue
         pozycje.append(
             PozycjaSkrzynki(
                 identyfikator=f"kontrola:biala-lista:{f.faktura_zakupu_id}",
@@ -7438,7 +7441,7 @@ def skrzynka_pracy(
         ("Naliczony VAT przed utratą", lambda: _pozycje_naliczonego_przed_utrata(cfg, conn, rok)),
         ("Faktury zw po utracie", lambda: _pozycje_zw_po_utracie(cfg, conn, rok)),
         ("KSeF od 2027", lambda: _pozycje_zmian_ksef(conn, dzisiaj)),
-        ("Biała lista", lambda: _pozycje_bialej_listy(conn)),
+        ("Biała lista", lambda: _pozycje_bialej_listy(conn, dzisiaj)),
         ("Zapłaty zakupów", lambda: _pozycje_zaplat_zakupow(conn, dzisiaj)),
         ("Kursy zakupu", lambda: _pozycje_kursow_zakupu(conn)),
         ("Kursy sprzedaży", lambda: _pozycje_kursow_sprzedazy(conn)),

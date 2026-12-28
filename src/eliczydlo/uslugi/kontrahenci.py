@@ -2140,16 +2140,16 @@ def _zaplacono(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Decimal:
     return suma
 
 
-def _zaplata_bez_potwierdzenia(conn: sqlite3.Connection, faktura_zakupu_id: int) -> bool:
-    """Czy zapłata z wyciągu tej faktury ma skutek w kosztach, a jej rachunek nie był potwierdzony w wykazie
-    na dzień zlecenia przelewu. Taka zapłata wymaga ZAW-NR, więc faktura zostaje na liście. Zapłata bez daty
-    zlecenia też zostaje, bo nie wiadomo, czy wykaz ją obejmuje. Ta sama reguła co w
+def _rachunki_zaplat_bez_potwierdzenia(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Iterator[str | None]:
+    """Zapłaty z wyciągu tej faktury, które mają skutek w kosztach, a ich rachunek nie był potwierdzony w wykazie
+    na dzień zlecenia przelewu. Dla każdej zwraca znormalizowany rachunek, a `None`, gdy zapłata nie ma daty zlecenia,
+    bo wtedy nie wiadomo, czy wykaz ją obejmuje, i ZAW-NR nie da się do niej przypisać. Ta sama reguła co w
     `komunikat_kosztu_faktury`: MPP, rozliczenie przez nabywcę i dostawca nieczynny w dniu zlecenia skutku nie dają."""
     faktura = conn.execute(
         "SELECT sprzedawca_nip, art17_dostawa, kraj_dostawcy FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
     ).fetchone()
     if faktura is None or faktura[0] is None or faktura[1] or (faktura[2] or "PL") != "PL":
-        return False
+        return
     nip = str(faktura[0])
     for data_zlecenia, kwota, rachunek, zaplata_mpp in conn.execute(
         "SELECT data_zlecenia, kwota, kontrahent_rachunek, zaplata_mpp FROM wyciag_pozycja WHERE faktura_zakupu_id = ? "
@@ -2161,7 +2161,8 @@ def _zaplata_bez_potwierdzenia(conn: sqlite3.Connection, faktura_zakupu_id: int)
         if Decimal(kwota) >= 0 or zaplata_mpp:
             continue
         if data_zlecenia is None:
-            return True
+            yield None
+            continue
         zlecenie = date.fromisoformat(data_zlecenia)
         if _dostawca_czynny(conn, nip, zlecenie) is False:
             continue
@@ -2171,8 +2172,47 @@ def _zaplata_bez_potwierdzenia(conn: sqlite3.Connection, faktura_zakupu_id: int)
             (nip, _znormalizuj(rachunek or ""), data_zlecenia),
         ).fetchone()
         if potwierdzony is None:
-            return True
-    return False
+            yield _znormalizuj(rachunek or "")
+
+
+def _zaplata_bez_potwierdzenia(conn: sqlite3.Connection, faktura_zakupu_id: int) -> bool:
+    """Czy zapłata z wyciągu tej faktury wymaga ZAW-NR, bo nie była potwierdzona w wykazie na dzień zlecenia.
+    Taka zapłata zostawia fakturę na liście. Zapłata bez daty zlecenia też zostaje (patrz `_rachunki_zaplat_bez_potwierdzenia`)."""
+    return any(True for _ in _rachunki_zaplat_bez_potwierdzenia(conn, faktura_zakupu_id))
+
+
+def _zaplacona_do(conn: sqlite3.Connection, faktura: FakturaDoSprawdzenia, dzisiaj: date) -> bool:
+    """Ta sama reguła co `do_zaplaty`: data zapłaty z faktury nie późniejsza niż dzień, albo zapłaty w pełnej kwocie
+    brutto. Zapłata, której kwoty program nie zna (`BankError`), nie zamyka faktury."""
+    dzien = conn.execute(
+        "SELECT data_zaplaty FROM faktura_zakupu WHERE id = ?", (faktura.faktura_zakupu_id,)
+    ).fetchone()[0]
+    if dzien is not None and date.fromisoformat(dzien) <= dzisiaj:
+        return True
+    try:
+        return _zaplacono(conn, faktura.faktura_zakupu_id) >= faktura.brutto
+    except BankError:
+        return False
+
+
+def czy_wymaga_karty_bialej_listy(conn: sqlite3.Connection, faktura: FakturaDoSprawdzenia, dzisiaj: date) -> bool:
+    """Czy faktura z listy `faktury_wymagajace_sprawdzenia` ma kartę „Biała lista” w skrzynce. Faktura pominięta w
+    księgach karty nie ma. Nieopłacona ma kartę zawsze. Zapłacona ma ją tylko wtedy, gdy któraś jej zapłata z wyciągu
+    idzie na rachunek niepotwierdzony na dzień zlecenia i nie ma do tego rachunku zawiadomienia ZAW-NR."""
+    id_ = faktura.faktura_zakupu_id
+    if conn.execute("SELECT 1 FROM pominiecie_faktury_zakupu WHERE faktura_zakupu_id = ?", (id_,)).fetchone() is not None:
+        return False
+    if not _zaplacona_do(conn, faktura, dzisiaj):
+        return True
+    return any(
+        rachunek is None
+        or conn.execute(
+            "SELECT 1 FROM zawiadomienie_zaw_nr WHERE nip = ? AND rachunek_znormalizowany = ? LIMIT 1",
+            (faktura.sprzedawca_nip, rachunek),
+        ).fetchone()
+        is None
+        for rachunek in _rachunki_zaplat_bez_potwierdzenia(conn, id_)
+    )
 
 
 #: Ile identyfikatorów wchodzi do jednego `IN (...)`: SQLite ogranicza liczbę parametrów zapytania.
