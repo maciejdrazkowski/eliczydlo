@@ -725,6 +725,7 @@ def test_zdanie_o_skladce_podaje_podstawe_skladki_a_nie_dochod_miesiaca(conn: sq
 
     Stary kod wstawiał dochód lutego (8000 zł) do zdania, więc asercja na „3000,00 zł” pada."""
     _profil_liniowy(conn)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 14), wartosc=Decimal("0"))
     zasiej_koszt_kpir(conn, "2026-01", 5000)
     kpir_model.zaksieguj_przychod(
         conn,
