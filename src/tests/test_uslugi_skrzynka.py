@@ -1088,6 +1088,7 @@ def test_widok_startowy_pokazuje_zalegly_listopad_a_reczny_wrzesien_nie(
 
     monkeypatch.setattr(skrzynka, "_pozycje_rozliczenia", problemy)
     startowy = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 10), okres="2026-12")
+    assert startowy.bledy_zrodel == (), startowy.bledy_zrodel
     assert "problem:2026-11:faktura-bez-wpisu" in [p.identyfikator for p in startowy.pozycje]
 
     reczny = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 10), okres="2026-10")
