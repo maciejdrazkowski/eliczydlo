@@ -571,9 +571,10 @@ def usuniete_przez_retencje(conn: sqlite3.Connection, command_id: str) -> list[s
     return [str(nazwa) for nazwa in json.loads(wiersz[0]).get("usuniete", [])]
 
 
-#: Domyślny limit SQLite to 100 usterek. Przy większej liczbie lista była po cichu ucięta, więc limit jest wyższy,
-#: a pełny limit jest wprost sygnalizowany w wyniku.
-_LIMIT_USTEREK = 1000
+#: `PRAGMA integrity_check(N)` zwraca najwyżej N usterek, a bez argumentu N = 100. Lista ma być pełna, więc N to
+#: największa wartość całkowita, jaką SQLite przyjmuje. Komunikat o obcięciu zostaje jako zabezpieczenie na
+#: wypadek, gdyby lista się do niej zbliżyła.
+_LIMIT_USTEREK = 2**31 - 1
 
 
 def sprawdz_integralnosc(
