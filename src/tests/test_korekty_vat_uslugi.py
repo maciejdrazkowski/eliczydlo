@@ -4236,6 +4236,7 @@ def test_zbycie_srodka_jedna_pozycja_nie_wchodzi_do_obrotu_proporcji(conn):
     # zbycia środka (faktura jednopozycyjna, zbycie zaksięgowane). Zbycie nie jest obrotem do proporcji,
     # więc z prawem 40 000,00 zł, ogółem 100 000,00 zł, proporcja 2027 = 40 %.
     # Bez poprawki zbycie wchodzi do obu sum: 120 000,00 / 180 000,00 = 66,67 %, zaokrąglone w górę do 67 %.
+    _zasiej_kpir_2026(conn)
     _sprzedaz_roku(conn, 2026, netto="40000.00", vat="9200.00", zwolnione="60000.00")
     zbycie = _dodaj_fakture_sprzedazy(
         conn, numer="FV/2026/3", pozycje=(("23", "80000.00", "18400.00"),), data="2026-08-10"
