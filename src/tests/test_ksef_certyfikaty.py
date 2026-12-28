@@ -21,7 +21,7 @@ import httpx
 import pytest
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.serialization import Encoding
+from cryptography.hazmat.primitives.serialization import Encoding, pkcs12
 from cryptography.x509.oid import NameOID
 
 from eliczydlo.bledy import KsefError, SekretyError
@@ -915,6 +915,58 @@ def test_osierocony_ref_bez_klucza_nie_wraca_do_starego_numeru(cfg, monkeypatch)
     assert len(zlozenia) == 1, "osierocony .ref musi dać nowy wniosek, a nie kontynuację starego numeru"
     assert wynik.numer_referencyjny == _REF
     assert not sciezka_ref.exists()
+
+
+_HASLO_DEMO = "haslo-testowe-demo"
+
+
+def _odnow_demo_p12(cfg, monkeypatch) -> tuple[bytes, bytes]:
+    """Na demo leży `ksef-demo.p12` z bajtami A, a wniosek `authentication` zwraca certyfikat B.
+    Hasło do plików demo jest w `secrets.toml`. Zwraca bajty A sprzed odnowienia i bajty pliku po nim."""
+    monkeypatch.setattr(certyfikaty.ponawianie, "_spij", lambda sekundy: None)
+    klucz_a = certyfikaty.wygeneruj_klucz()
+    sekrety.zapisz_p12_ksef(
+        cfg, "ksef-demo.p12", cert_der=_cert_testowy(klucz_a, cn="Stary"), klucz=klucz_a, srodowisko="demo"
+    )
+    plik_p12 = sekrety.sciezka_sekretu(cfg, "ksef-demo.p12")
+    bajty_a = plik_p12.read_bytes()
+    plik_sekretow = sekrety.sciezka_sekretu(cfg, "secrets.toml")
+    plik_sekretow.parent.mkdir(parents=True, exist_ok=True)
+    plik_sekretow.write_text(f'[ksef]\nhaslo_p12_demo = "{_HASLO_DEMO}"\n', encoding="utf-8")
+
+    klucz_b = certyfikaty.wygeneruj_klucz()
+    cert_b = _cert_testowy(klucz_b, cn="Nowy")
+    monkeypatch.setattr(certyfikaty, "uwierzytelnij", lambda *a, **k: SimpleNamespace())
+    monkeypatch.setattr(certyfikaty, "limity", lambda *a, **k: {"canRequest": True})
+    monkeypatch.setattr(certyfikaty, "dane_do_wniosku", lambda *a, **k: _dane_osoby())
+    monkeypatch.setattr(certyfikaty, "wygeneruj_klucz", lambda: klucz_b)
+    monkeypatch.setattr(certyfikaty, "zloz_wniosek", lambda *a, **k: SimpleNamespace(numer_referencyjny=_REF))
+    monkeypatch.setattr(certyfikaty, "czekaj_na_wystawienie", lambda *a, **k: _SERIAL)
+    monkeypatch.setattr(
+        certyfikaty, "pobierz_certyfikat", lambda *a, **k: SimpleNamespace(der=cert_b, nazwa_wlasna=None)
+    )
+    certyfikaty.zloz_i_zapisz(cfg, "demo", "authentication", "licencja-test-1")
+    return bajty_a, plik_p12.read_bytes()
+
+
+def test_demo_z_istniejacym_p12_odnawia_i_zostawia_kopie(cfg, monkeypatch):
+    """Istniejący `ksef-demo.p12` nie blokuje wniosku `authentication` na demo, bo logowanie idzie tym
+    plikiem. Po pobraniu certyfikatu B plik ma B, a bajty A zostają obok w kopii `.poprzedni-<data>`
+    z prawami 0600. Przed poprawką wniosek odmawia kodem `ksef.certyfikat_plik_istnieje`."""
+    bajty_a, po_odnowieniu = _odnow_demo_p12(cfg, monkeypatch)
+    kopie = list(sekrety.sciezka_sekretu(cfg, "ksef-demo.p12").parent.glob("ksef-demo.p12.poprzedni-*"))
+    assert len(kopie) == 1
+    assert kopie[0].read_bytes() == bajty_a
+    assert stat.S_IMODE(kopie[0].stat().st_mode) == 0o600
+    cert_po = pkcs12.load_key_and_certificates(po_odnowieniu, _HASLO_DEMO.encode())[1]
+    assert cert_po.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value == "Nowy"
+
+
+def test_odnowione_p12_wczytuje_sie_haslem_z_secrets(cfg, monkeypatch):
+    """Odnowiony plik idzie pod hasłem z `secrets.toml`, tym samym, którym czyta go `core.sekrety`.
+    Certyfikat ma się wczytać, bo logowanie na demo korzysta z tego pliku."""
+    _odnow_demo_p12(cfg, monkeypatch)
+    assert sekrety.wczytaj_certyfikat_ksef(cfg, "demo") is not None
 
 
 def test_kontynuacja_bez_klucza_nazywa_oba_pliki(cfg, monkeypatch):
