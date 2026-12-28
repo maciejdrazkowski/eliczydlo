@@ -1217,3 +1217,53 @@ def test_sprawozdanie_spolki_nie_przesuwa_sie_w_terminach_podmiotu(spolka_z_okre
 
     assert [t.data for t in sprawozdanie] == [date(2026, 2, 28)], sprawozdanie
     assert sprawozdanie[0].data.weekday() == 5, "pomiar stracił sens: termin nie wypada w sobotę"
+
+
+def test_zalegle_cit8_i_sprawozdanie_po_terminie_znikaja_po_zlozeniu(spolka_po_pierwszym_roku: Podmiot) -> None:
+    """Okres 2026 zamknął się 31.12.2026, a CIT-8 i sprawozdanie bez złożeń mają termin 31.03.2027. Dzisiaj jest
+    1.04.2027, więc oba terminy minęły i zostają jako „Po terminie” z odnotowaniem w naprawie. Złożony CIT-8 za 2026
+    zdejmuje tylko CIT-8; sprawozdanie zostaje.
+
+    Stary kod wkładał te terminy do `najblizsze`, a ta funkcja odrzuca daty przed dzisiaj. Lista miała więc zero
+    wpisów „Po terminie” i pierwsza asercja padała."""
+
+    def zalegle() -> list:
+        return [
+            t
+            for t in _terminy(spolka_po_pierwszym_roku, date(2027, 4, 1))
+            if t.opis.startswith("Po terminie:") and "za okres obrotowy „2026”" in t.opis
+        ]
+
+    assert [t.opis.split(" — ")[0] for t in zalegle()] == [
+        "Po terminie: CIT-8 za okres obrotowy „2026”",
+        "Po terminie: Sprawozdanie finansowe za okres obrotowy „2026”",
+    ]
+    assert [t.data for t in zalegle()] == [date(2027, 3, 31), date(2027, 3, 31)]
+
+    uslugi_zlozenia.odnotuj(
+        spolka_po_pierwszym_roku.conn,
+        kontekst=kontekst_testowy("odnotowanie CIT-8", nip=NIP_TESTOWY_SPOLKA),
+        kanal="inny",
+        rodzaj="CIT-8",
+        okres="2026",
+        zlozono="2027-03-20",
+    )
+
+    assert [t.opis.split(" — ")[0] for t in zalegle()] == [
+        "Po terminie: Sprawozdanie finansowe za okres obrotowy „2026”",
+    ]
+
+
+def test_po_terminie_wylaczone_parametrem(spolka_po_pierwszym_roku: Podmiot) -> None:
+    """`po_terminie=False` zdejmuje pozycje „Po terminie” z zestawu podmiotu (kalendarz i prognoza z niego korzystają),
+    a reszta zostaje. Dzisiaj 1.04.2027, zaległe są CIT-8 i sprawozdanie za 2026.
+
+    Stary kod nie zna tego parametru: wywołanie pada na `TypeError`, zanim dojdzie do asercji."""
+    podmiot = spolka_po_pierwszym_roku
+    dzisiaj = date(2027, 4, 1)
+
+    wszystkie = uslugi_skrzynka.terminy_podmiotu(podmiot.cfg, podmiot.conn, dzisiaj)
+    bez_zaleglych = uslugi_skrzynka.terminy_podmiotu(podmiot.cfg, podmiot.conn, dzisiaj, po_terminie=False)
+
+    assert [t for t in wszystkie if t.opis.startswith("Po terminie:")]
+    assert not [t for t in bez_zaleglych if t.opis.startswith("Po terminie:")]

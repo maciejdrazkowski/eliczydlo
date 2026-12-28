@@ -98,7 +98,8 @@ class OpisSrodowiska:
 
 def opis_srodowiska(cfg: Konfiguracja, conn: sqlite3.Connection) -> OpisSrodowiska:
     """Czysty odczyt (bez `kontekst` — nic nie mutuje): podmiot, ścieżka i rozmiar
-    pliku bazy, `PRAGMA integrity_check`, stan migracji.
+    pliku bazy, `PRAGMA quick_check`, stan migracji. Pełne `integrity_check`
+    zostaje w kopii zapasowej, bo ten opis czyta się przy każdym otwarciu ekranu.
 
     Podnosi `BazaError`, gdyby `podmiot` był pusty — stan spoza
     normalnego biegu programu (baza podmieniona pod otwartym oknem), bo
@@ -118,7 +119,7 @@ def opis_srodowiska(cfg: Konfiguracja, conn: sqlite3.Connection) -> OpisSrodowis
     dostepne = db.dostepne_migracje()
     zalegle = tuple(plik.stem for plik in dostepne if plik.stem not in zastosowane)
 
-    integralnosc = str(conn.execute("PRAGMA integrity_check").fetchone()[0])
+    integralnosc = str(conn.execute("PRAGMA quick_check").fetchone()[0])
 
     return OpisSrodowiska(
         podmiot=istniejacy,

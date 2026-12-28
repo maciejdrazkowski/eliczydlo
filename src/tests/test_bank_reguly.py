@@ -28,6 +28,8 @@ from eliczydlo.bledy import BankError
 from eliczydlo.ksiegi import osoba
 from eliczydlo.podatki import mikrorachunek, wplaty
 from eliczydlo.uslugi import bank as uslugi_bank
+from eliczydlo.uslugi import place as uslugi_place
+from eliczydlo.uslugi import podatki as uslugi_podatki
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_bank_mt940 import PRZYKLAD_PROSTY
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje, _rachunek_wlasny
@@ -250,7 +252,7 @@ def test_mikrorachunek_podatkowy_rozpoznany_jako_podatek(cfg, conn):
 
 
 def test_mikrorachunek_tylko_w_opisie_przelewu_rozpoznany(cfg, conn):
-    """Uwaga 8: bank może wpisać mikrorachunek w opis `:86:` zamiast w pole odbiorcy.
+    """Bank może wpisać mikrorachunek w opis `:86:` zamiast w pole odbiorcy.
     Sam tytuł `PPL 26M11` nie daje propozycji, więc trafienie dowodzi odczytu z opisu."""
     pozycja_id = _pozycja(
         conn, kwota=Decimal("-1073.00"), opis=f"PPL 26M11 NIP 1122003017 PL {MIKRO}"
@@ -682,7 +684,7 @@ def test_zatwierdzenie_nieznanego_id_i_bez_propozycji_odmawia(cfg, conn):
 
 
 def test_zus_bez_podzialu_odmawia_i_nie_zapisuje_nic(cfg, conn):
-    """Uwaga 1 (HIGH): przelew na ZUS może obejmować również składki społeczne,
+    """Przelew na ZUS może obejmować również składki społeczne,
     więc jego cała kwota nie jest składką zdrowotną. Bez podziału na rodzaje program odmawia."""
     pozycja_id = _pozycja(conn, kwota=Decimal("-314.96"), opis="ZUS składki za 11.2026", rachunek=NRS_CYFRY, data_waluty="2026-12-07")
     with pytest.raises(BankError, match="Podaj, z jakich składek") as wyjatek:
@@ -899,7 +901,7 @@ def test_odrzucenie_zdejmuje_pozycje_z_listy_i_zostawia_slad_w_dzienniku(cfg, co
 
 
 def test_reczna_wplata_tego_samego_przelewu_zostaje_dowiazana_bez_duplikatu(cfg, conn):
-    """Uwaga 2 (HIGH): wpłata wpisana ręcznie za ten sam przelew nie może dać drugiej
+    """Wpłata wpisana ręcznie za ten sam przelew nie może dać drugiej
     wpłaty. Zatwierdzenie dowiązuje istniejącą (`wyciag_pozycja_id`, pewność `pewne`)."""
     reczna = wplaty.zapisz(
         conn,
@@ -953,7 +955,7 @@ def test_dwie_identyczne_reczne_wplaty_sa_niejednoznaczne(cfg, conn):
 
 
 def test_symbole_innych_formularzy_nie_daja_zaliczki(cfg, conn):
-    """Uwaga 3: PIT-4R i CIT 6R to inne formularze, DRA i goły VAT nic nie wnoszą.
+    """PIT-4R i CIT 6R to inne formularze, DRA i goły VAT nic nie wnoszą.
     Pauza Unicode w symbolu (PIT—36L) to ten sam symbol co PIT-36L, czyli zeznanie roczne bez rodzaju wpłaty."""
     assert bank_reguly._z_tytulu("PIT-4R 26M11", podatek=True)[0] is None
     assert bank_reguly._z_tytulu("PIT 4R 26M11", podatek=True)[0] is None
@@ -972,7 +974,7 @@ def test_pozycja_z_decyzja_znika_z_listy_nierozliczonych(cfg, conn):
 
 
 def test_odrzucenie_pozycji_bez_propozycji_odmawia(cfg, conn):
-    """Uwaga 11 / B2: `odrzuc_propozycje` przyjmuje tylko pozycję z propozycją."""
+    """`odrzuc_propozycje` przyjmuje tylko pozycję z propozycją."""
     obca = _pozycja(conn, kwota=Decimal("-100.00"), opis="obca pozycja", rachunek="90101010123456789012345678")
     with pytest.raises(BankError, match="nie ma propozycji wpisu do odrzucenia") as wyjatek:
         uslugi_bank.odrzuc_propozycje(cfg, conn, obca, kontekst=kontekst_testowy("odrzucenie obcej"))
@@ -981,7 +983,7 @@ def test_odrzucenie_pozycji_bez_propozycji_odmawia(cfg, conn):
 
 
 def test_nieprawidlowy_nip_firmy_nie_przerywa_rozpoznania(conn):
-    """Uwaga 7: NIP firmy, z którego nie da się wyliczyć mikrorachunku, to brak cechy
+    """NIP firmy, z którego nie da się wyliczyć mikrorachunku, to brak cechy
     (bez wyjątku), a nie AttributeError z nieistniejącego `NieprawidlowyNipError`."""
     cfg_zly = Konfiguracja(
         katalog_glowny=Path("/tmp"),
@@ -1030,7 +1032,7 @@ def test_import_mt940_z_niezgodnym_saldem_nie_zapisuje_nic(cfg, conn, tmp_path):
 
 
 def test_wyciag_bez_pozycji_z_niezgodnym_saldem_jest_odrzucany(cfg, conn, tmp_path):
-    """Uwaga 11: wyciąg bez żadnej pozycji też sprawdza zgodność sald. Pusta lista pozycji
+    """Wyciąg bez żadnej pozycji też sprawdza zgodność sald. Pusta lista pozycji
     nie jest pominięciem kontroli: plik z saldem zamknięcia innym niż otwarcie odrzuca się w całości."""
     plik = tmp_path / "pusty.sta"
     plik.write_text(
@@ -1060,7 +1062,7 @@ def _kontekst(opis: str):
 
 
 def test_tytul_goly_cit_i_pit_bez_okresu_nie_daje_rodzaju_wplaty():
-    """Uwaga 3: CIT bez formularza to płatność z decyzji, nie zaliczka. Goly `PIT` bez
+    """CIT bez formularza to płatność z decyzji, nie zaliczka. Goly `PIT` bez
     okresu też nie daje rodzaju; `PIT` z okresem miesięcznym to zaliczka przy skali (test niżej)."""
     assert bank_reguly._z_tytulu("CIT 26M11", podatek=True)[:2] == ("zaliczka_cit", "2026-11")
     for tytul in ("CIT", "PIT"):
@@ -1124,7 +1126,7 @@ def test_goly_pit_skali_na_mikrorachunku_daje_zaliczke_pit(cfg, conn):
 
 
 def test_tytul_z_okresem_rocznym_nie_daje_rodzaju_a_kwartalny_nie_jest_miesieczny():
-    """Uwaga 13: dopłata roczna albo kwartalna nie jest zaliczką miesięczną. Zaliczka CIT za I kwartał
+    """Dopłata roczna albo kwartalna nie jest zaliczką miesięczną. Zaliczka CIT za I kwartał
     idzie w ewidencji na marzec (1 × 3), a nie na miesiąc zgadnięty z numeru kwartału."""
     assert bank_reguly._z_tytulu("PIT-36L 26R", podatek=True)[0] is None
     assert bank_reguly._z_tytulu("CIT-8 26R", podatek=True)[0] is None
@@ -1133,7 +1135,7 @@ def test_tytul_z_okresem_rocznym_nie_daje_rodzaju_a_kwartalny_nie_jest_miesieczn
 
 
 def test_plik_mt940_z_mikrorachunkiem_w_polu_86_daje_propozycje(cfg, conn):
-    """Uwaga 10: ścieżka od pliku do propozycji. Parser czyta pole :86: z `~38`
+    """Ścieżka od pliku do propozycji. Parser czyta pole :86: z `~38`
     przyklejonym do `PL`, pozycja trafia do bazy i `zbadaj` daje propozycję podatku.
     Plik jest syntetyczny; realnego formatu banku nadal nie sprawdzono."""
     plik = PRZYKLAD_PROSTY.replace("Czynsz za biuro wrzesien", f"PPL 26M11 ~38{MIKRO}")
@@ -1148,7 +1150,7 @@ def test_plik_mt940_z_mikrorachunkiem_w_polu_86_daje_propozycje(cfg, conn):
 
 
 def test_rachunek_z_przyklejonym_pl_po_podpolu_86_rozpoznany(cfg, conn):
-    """Uwaga 10: w `:86:` podpole `~38` przykleja się do `PL`, `~38PL61…`. Granica
+    """W `:86:` podpole `~38` przykleja się do `PL`, `~38PL61…`. Granica
     cyfr przed `PL` odrzucała taką pozycję, więc propozycji nie było."""
     pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis=f"PPL 26M11 ~38{MIKRO}")
     propozycja = bank_reguly.zbadaj(cfg, _wiersz(conn, pozycja_id), bank_reguly.reguly(conn))
@@ -1157,7 +1159,7 @@ def test_rachunek_z_przyklejonym_pl_po_podpolu_86_rozpoznany(cfg, conn):
 
 
 def test_reczna_skladka_innego_okresu_przy_zgodnej_kwocie_i_dacie_odmawia(cfg, conn):
-    """Uwaga 2, wariant ZUS: składka wpisana ręcznie za ten przelew z innym okresem to
+    """Składka wpisana ręcznie za ten przelew z innym okresem to
     odmowa `bank.wplata_bliska`, a nie druga składka zdrowotna."""
     reczna = wplaty.zapisz(
         conn,
@@ -1184,7 +1186,7 @@ def test_reczna_skladka_innego_okresu_przy_zgodnej_kwocie_i_dacie_odmawia(cfg, c
 
 
 def test_reczna_wplata_innego_okresu_przy_zgodnej_kwocie_i_dacie_odmawia(cfg, conn):
-    """Uwaga 2: okres nie jest kluczem dowiązania. Wpłata o tej samej kwocie i dacie
+    """Okres nie jest kluczem dowiązania. Wpłata o tej samej kwocie i dacie
     z innym okresem to odmowa `bank.wplata_bliska`, a nie druga wpłata."""
     reczna = wplaty.zapisz(
         conn,
@@ -1219,7 +1221,7 @@ def test_ta_sama_data_i_okres_przy_innej_kwocie_odmawia_bliskosci(cfg, conn):
 
 
 def test_reczna_skladka_zdrowotna_tego_samego_przelewu_zostaje_dowiazana(cfg, conn):
-    """Uwaga 2, wariant ZUS: składka wpisana ręcznie za ten przelew zostaje dowiązana."""
+    """Składka wpisana ręcznie za ten przelew zostaje dowiązana."""
     reczna = wplaty.zapisz(
         conn,
         rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
@@ -1282,7 +1284,7 @@ def test_stala_skladka_zdrowotna_w_trzech_miesiacach_daje_trzy_wplaty(cfg, conn)
 
 
 def test_dowiazanie_odmawia_nieprawidlowej_daty_z_formularza(cfg, conn):
-    """Uwaga 14: data z formularza przechodzi walidację przed dowiązaniem, nie dopiero w zapisie."""
+    """Data z formularza przechodzi walidację przed dowiązaniem, nie dopiero w zapisie."""
     reczna = wplaty.zapisz(
         conn,
         rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
@@ -1314,7 +1316,7 @@ def test_zatwierdzona_prowizja_nie_daje_problemu_kroku_bank(cfg, conn):
 
 
 def test_zatwierdz_dopasowanie_pozycji_z_decyzja_odmawia(cfg, conn):
-    """Uwaga 11: pozycja z decyzją o propozycji nie przyjmuje dopasowania do faktury."""
+    """Pozycja z decyzją o propozycji nie przyjmuje dopasowania do faktury."""
     faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
     pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL 26M11", rachunek=MIKRO)
     uslugi_bank.odrzuc_propozycje(cfg, conn, pozycja_id, kontekst=_kontekst("odrzucenie przed dopasowaniem"))
@@ -1383,13 +1385,13 @@ def test_cofniecie_dowiazanej_wplaty_recznej_zostawia_wplate_i_odpina_ja(cfg, co
     assert wiersz is not None
     assert tuple(wiersz) == (None, None)
     assert bank_reguly.decyzja_pozycji(conn, pozycja_id) is None
-    # Uwaga 5b: pozycja wraca do nierozliczonych, a odpięcie trafia do dziennika.
+    # Pozycja wraca do nierozliczonych, a odpięcie trafia do dziennika.
     assert [p.pozycja_id for p in uslugi_bank.nierozliczone_pozycje(conn, "2026-11")] == [pozycja_id]
     assert _liczba_wpisow(conn, "wplata_odpieta_od_wyciagu") == 1
 
 
 def test_wplata_z_decyzja_nie_da_sie_usunac_zwyklym_usunieciem(cfg, conn):
-    """Uwaga 1: `podatki wplata usun` na wpłacie wskazanej przez decyzję odmawia z wyjściem
+    """`podatki wplata usun` na wpłacie wskazanej przez decyzję odmawia z wyjściem
     o kodzie, który kieruje do cofnięcia, zamiast wyjścia z SQLite o kluczu obcym."""
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
@@ -1672,6 +1674,19 @@ def test_pit28_blokuje_usuniecie_skladki_zdrowotnej_i_spolecznej(cfg, conn):
     assert spoleczne in _id_wplat(conn, wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA)
 
 
+def test_sp_cywilna_nie_ma_zaliczki_cit():
+    """Spółka cywilna nie jest podatnikiem CIT (art. 1 ustawy o CIT), więc z wyciągu nie zapisze
+    zaliczki CIT. Ręcznie: ('vat', 'zaliczka_pit4', 'zaliczka_pit8ar'). Spółka z o.o. zostaje z CIT.
+
+    MUTACJA-DOWOD: powrót do wspólnej listy spółek daje `zaliczka_cit` i czerwieni pierwszy assert."""
+    assert bank_reguly.rodzaje_podatku_dla_formy("sp_cywilna") == (
+        "vat",
+        "zaliczka_pit4",
+        "zaliczka_pit8ar",
+    )
+    assert "zaliczka_cit" in bank_reguly.rodzaje_podatku_dla_formy("sp_zoo")
+
+
 def test_zaliczka_cit_wchodzi_do_cit8_za_rok_poczatku_okresu_obrotowego(cfg, conn):
     """Zaliczka CIT liczy się per okres do ewidencji CIT-8 za rok początku okresu obrotowego. CIT-8 za
     poprzedni rok nie blokuje zaliczki bieżącego roku."""
@@ -1748,10 +1763,12 @@ def test_usuniecie_wplaty_za_miesiac_granicy_sprawdza_zeznanie_jej_okresu(cfg, c
     assert _id_wplat(conn, wplaty.RODZAJ_ZALICZKA_CIT) == [wplata_likwidacji]
 
 
-def test_wplata_z_dolaczonym_potwierdzeniem_odmawia_usuniecia_bez_zeznania(cfg, conn):
-    """Potwierdzenie przelewu jest dowodem zapłaty. Usunięcie odmawia nawet bez złożonego zeznania,
-    a powiązanie dokumentu z wpłatą liczy się tak samo jak plik przy zapisie."""
+def test_wplata_z_dolaczonym_potwierdzeniem_da_sie_usunac_a_plik_zostaje_w_rejestrze(cfg, conn):
+    """Błędną wpłatę z potwierdzeniem przelewu da się usunąć i wpisać od nowa. Potwierdzenie zostaje w rejestrze
+    dokumentów bez powiązania (`encja_typ` NULL), gotowe do przypięcia do poprawnej wpłaty. Liczby: wpłata 1073,00 zł
+    za 2026-11, bez złożonego zeznania i bez wpisu KPiR, więc nic innego jej nie blokuje."""
     from eliczydlo.dokumenty import model as dokumenty_model
+    from eliczydlo.uslugi import podatki as uslugi_podatki
 
     wplata_id = wplaty.zapisz(
         conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, data_wplaty=date(2026, 11, 7), okres="2026-11", kwota=Decimal("1073.00")
@@ -1760,10 +1777,16 @@ def test_wplata_z_dolaczonym_potwierdzeniem_odmawia_usuniecia_bez_zeznania(cfg, 
         conn, rodzaj="inny", sciezka="przelew.pdf", zrodlo="recznie", hash_sha256="h-przelew", rozmiar_bajtow=3
     )
     dokumenty_model.powiaz_z_encja(conn, dokument_id, encja_typ="wplata", encja_id=wplata_id)
-    with pytest.raises(NieprawidloweDaneError) as wyjatek:
-        _usun(cfg, conn, wplata_id)
-    assert wyjatek.value.kod == "podatki.wplata_z_potwierdzeniem"
-    assert wplata_id in _id_wplat(conn, wplaty.RODZAJ_ZALICZKA_PIT)
+    zdanie = uslugi_podatki.usun_wplate(cfg, conn, wplata_id, kontekst=_kontekst("usunięcie z potwierdzeniem"))
+    conn.commit()
+
+    assert wplata_id not in _id_wplat(conn, wplaty.RODZAJ_ZALICZKA_PIT)
+    assert tuple(conn.execute("SELECT encja_typ, encja_id FROM dokument WHERE id = ?", (dokument_id,)).fetchone()) == (
+        None,
+        None,
+    )
+    assert zdanie is not None and "w rejestrze dokumentów" in zdanie
+    assert "--plik" in zdanie
 
 
 def test_skladka_po_zlozeniu_dra_da_sie_usunac_bo_dra_nie_czyta_wplat(cfg, conn):
@@ -2026,3 +2049,56 @@ def test_rachunek_bez_waluty_nie_daje_propozycji_zgadywanego_pln(cfg, conn):
         uslugi_bank.odrzuc_propozycje(cfg, conn, pozycja_id, kontekst=_kontekst("odrzucenie bez waluty"))
     assert wyjatek.value.kod == "bank.propozycja_waluta"
     assert conn.execute("SELECT COUNT(*) FROM bank_propozycja_decyzja").fetchone()[0] == 0
+
+
+def test_powtorzona_skladka_zdrowotna_z_przelewu_ostrzega_numerem_pierwszej_wplaty(cfg, conn):
+    """Składka zdrowotna 500,00 zł za 2026-03 zatwierdzona z przelewu (wpłata pierwsza). Ta sama wpłata wpisana ręcznie:
+    ten sam rodzaj, okres, data i kwota. Zapis idzie (dwie równe raty są możliwe), a zdanie wskazuje pierwszą wpłatę
+    numerem i datą. Liczby: 500,00 zł, w bazie przed zapisem jedna wpłata, po nim dwie."""
+    pozycja_id = _pozycja(
+        conn, kwota=Decimal("-500.00"), opis="ZUS składki za 03.2026", rachunek=NRS_CYFRY, data_waluty="2026-03-10"
+    )
+    zatwierdzona = uslugi_bank.zatwierdz_propozycje(
+        cfg,
+        conn,
+        pozycja_id,
+        kontekst=kontekst_testowy("zdrowotna z przelewu"),
+        okres="2026-03",
+        podzial={"skladka_zdrowotna": "500,00"},
+    )
+    pierwsza_id = zatwierdzona.wplaty[0].wplata_id
+    assert len(wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA)) == 1
+
+    wynik = uslugi_podatki.zapisz_wplate_i_tytul(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reczny wpis tej samej wplaty"),
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_tekst="2026-03-10",
+        okres="2026-03",
+        kwota_tekst="500,00",
+    )
+
+    assert len(wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA)) == 2
+    assert wynik.id != pierwsza_id
+    assert f"Taka sama wpłata jest już wpisana: wpis #{pierwsza_id} z datą 2026-03-10" in wynik.zdanie
+
+
+def test_powtorzona_wplata_skladek_platnika_ostrzega_w_komunikacie(cfg, conn):
+    """Składki płatnika za DRA 2026-12 w JDG bez listy: dwie wpłaty 500,00 zł z tą samą datą (20.01.2027).
+    Pierwsza nie ma ostrzeżenia, druga wskazuje pierwszą wpłatę numerem i datą. Oba zapisy przechodzą."""
+    kontekst = kontekst_testowy("wpłata składek")
+    pierwsza = uslugi_place.zaplac_skladki_platnika(
+        cfg, conn, kontekst=kontekst, okres="2026-12", data_tekst="2027-01-20", kwota_tekst="500,00"
+    )
+    assert "Taka sama wpłata" not in pierwsza.komunikat
+
+    druga = uslugi_place.zaplac_skladki_platnika(
+        cfg, conn, kontekst=kontekst, okres="2026-12", data_tekst="2027-01-20", kwota_tekst="500,00"
+    )
+
+    assert druga.wplata_id != pierwsza.wplata_id
+    assert len(wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA)) == 2
+    assert (
+        f"Taka sama wpłata jest już wpisana: wpis #{pierwsza.wplata_id} z datą 2027-01-20" in druga.komunikat
+    )
