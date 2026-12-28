@@ -953,6 +953,8 @@ def zaksieguj_fakture_zakupu(
                 wpis_id,
             ),
         )
+        if korekta and not korekta_bledu:
+            zapisz_nadwyzke_art22_7d(conn, wpis_id, przychod_z_korekty)
         # Zmiana kosztu zamkniętego miesiąca idzie do własnej tabeli, bo wpis tego miesiąca program nie zmienia.
         # Zerowa zmiana (np. reprezentacja) nie ma czego zapisywać.
         if poprawa_pierwotnego is not None and poprawa_pierwotnego[1] != zero:
@@ -1138,6 +1140,7 @@ def zaksieguj_korekte_kosztu_rr(
             ),
         )
         wpis_id = db.wymagany_lastrowid(cur)
+        zapisz_nadwyzke_art22_7d(conn, wpis_id, przychod)
         dziennik.zapisz(
             conn,
             operacja="korekta_kosztu_rr_w_kpir",
@@ -1229,6 +1232,7 @@ def zaksieguj_korekte_kosztu_vat(
             ),
         )
         wpis_id = db.wymagany_lastrowid(cur)
+        zapisz_nadwyzke_art22_7d(conn, wpis_id, przychod)
         dziennik.zapisz(
             conn,
             operacja="korekta_kosztu_vat_po_utracie",
@@ -1336,6 +1340,7 @@ def zaksieguj_storno_zakupu(conn: sqlite3.Connection, *, faktura_zakupu_id: int,
             ),
         )
         wpis_id = db.wymagany_lastrowid(cur)
+        zapisz_nadwyzke_art22_7d(conn, wpis_id, przychod)
         dziennik.zapisz(
             conn,
             operacja="storno_zakupu_kpir",
@@ -1696,16 +1701,20 @@ def zaksieguj_storno_roznicy_kursowej(
     kol. 10 = 15 zł. Zwraca id wpisu storna."""
     zero = Decimal("0")
     redukcja = min(koszt, max(suma_kosztow_do_dochodu(conn, miesiac), zero))
-    return zaksieguj_roznice_kursowa(
-        conn,
-        rok=rok,
-        miesiac=miesiac,
-        data_zdarzenia=data_zdarzenia,
-        numer_dowodu=numer_dowodu,
-        opis=opis,
-        kol10=kol10 + (koszt - redukcja),
-        kol15=zero - redukcja,
-    )
+    # Nadwyżka storna to sama kosztowa część różnicy, bez `kol10`, bo ten przychód już stoi w różnicy kursowej.
+    with transakcja(conn):
+        wpis_id = zaksieguj_roznice_kursowa(
+            conn,
+            rok=rok,
+            miesiac=miesiac,
+            data_zdarzenia=data_zdarzenia,
+            numer_dowodu=numer_dowodu,
+            opis=opis,
+            kol10=kol10 + (koszt - redukcja),
+            kol15=zero - redukcja,
+        )
+        zapisz_nadwyzke_art22_7d(conn, wpis_id, koszt - redukcja)
+    return wpis_id
 
 
 def _zapisz_wpis_listy(
@@ -1803,6 +1812,12 @@ def _zapisz_wpis(
             dane_po={"kpir_wpis_id": wpis_id, **dane_dziennika},
         )
     return wpis_id
+
+
+def zapisz_nadwyzke_art22_7d(conn: sqlite3.Connection, wpis_id: int, nadwyzka: Decimal) -> None:
+    """Zapisuje w wpisie samą nadwyżkę zmniejszenia kosztu, która weszła do kol. 10 (art. 22 ust. 7d ustawy o PIT).
+    Zamknięcie miesiąca sumuje tę kolumnę i netuje ją z kosztami miesiąca. Wołający stoi w transakcji wpisu."""
+    conn.execute("UPDATE kpir_wpis SET przychod_art22_7d = ? WHERE id = ?", (_fmt(nadwyzka), wpis_id))
 
 
 def suma_przychodu(conn: sqlite3.Connection, miesiac: str) -> Decimal:

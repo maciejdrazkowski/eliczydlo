@@ -1458,7 +1458,7 @@ def test_migracja_0497_nadwyzka_art22_7d_null_dla_wpisu_sprzed_migracji(tmp_path
     db.migruj(conn, katalog=katalog)
     conn.execute(
         "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol8_opis, kol11_razem_przychod, kol10_pozostale_przychody, zrodlo_typ) "
-        "VALUES (2027, 1, '2027-03', '2027-03-05', 'Korekta testowa', '1000.00', '1000.00', 'faktura_zakupu')"
+        "VALUES (2027, 1, '2027-03', '2027-03-05', 'Korekta testowa', '1000.00', '1000.00', 'faktura_sprzedazy')"
     )
     conn.commit()
     kwoty = "SELECT rok, lp, miesiac, kol10_pozostale_przychody, kol11_razem_przychod FROM kpir_wpis"

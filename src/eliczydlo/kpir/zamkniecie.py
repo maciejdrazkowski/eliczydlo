@@ -5,6 +5,7 @@ uzupełnienie kolumny 3 (nr KSeF) po fakcie (akapit
 
 from __future__ import annotations
 
+import calendar
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -20,6 +21,36 @@ from eliczydlo.podatki import rejestr_regul
 
 def czy_zamkniety(conn: sqlite3.Connection, okres: str) -> bool:
     return kpir_model.czy_miesiac_zamkniety(conn, okres)
+
+
+def _wyrownaj_nadwyzke_art22_7d(conn: sqlite3.Connection, okres: str) -> None:
+    """Nadwyżka zmniejszenia kosztu z art. 22 ust. 7d, która weszła do przychodu przed resztami kosztów miesiąca,
+    wraca do kosztów przy zamknięciu. Wyrównanie to wpis wewnętrzny: kol. 10 i kol. 15 maleją o tę samą kwotę, więc
+    przychód i koszt spadają razem. Netuje się tylko tyle, ile koszty miesiąca pokrywają, a reszta zostaje przychodem.
+    Zamknięcie po otwarciu nie podwaja wyrównania: suma nadwyżki zawiera już ujemny wiersz poprzedniego."""
+    rows = conn.execute("SELECT przychod_art22_7d FROM kpir_wpis WHERE miesiac = ?", (okres,)).fetchall()
+    nadwyzka = sum((Decimal(r[0]) for r in rows if r[0] is not None), Decimal("0"))
+    koszty = max(kpir_model.suma_kosztow_do_dochodu(conn, okres), Decimal("0"))
+    x = min(nadwyzka, koszty)
+    if x <= 0:
+        return
+    rok, numer_miesiaca = int(okres[:4]), int(okres[5:7])
+    wpis_id = kpir_model._zapisz_wpis(
+        conn,
+        rok=rok,
+        miesiac=okres,
+        data_zdarzenia=date(rok, numer_miesiaca, calendar.monthrange(rok, numer_miesiaca)[1]),
+        numer_dowodu=f"wyrownanie-art22-7d-{okres}",
+        opis="Wyrównanie nadwyżki korekt kosztu z art. 22 ust. 7d ustawy o PIT przy zamknięciu miesiąca",
+        kol9=Decimal("0"),
+        kol10=-x,
+        kol14=Decimal("0"),
+        kol15=-x,
+        zrodlo_id=None,
+        operacja="wyrownanie_art22_7d",
+        dane_dziennika={"miesiac": okres, "kwota": str(x)},
+    )
+    kpir_model.zapisz_nadwyzke_art22_7d(conn, wpis_id, -x)
 
 
 def zamknij_miesiac(conn: sqlite3.Connection, okres: str) -> None:
@@ -49,6 +80,7 @@ def zamknij_miesiac(conn: sqlite3.Connection, okres: str) -> None:
         conn.row_factory = sqlite3.Row
         if czy_zamkniety(conn, okres):
             raise KpirError(f"Miesiąc {okres} jest już zamknięty.", kod="kpir.miesiac_juz_zamkniety")
+        _wyrownaj_nadwyzke_art22_7d(conn, okres)
 
         wpisy = conn.execute(
             """
