@@ -9,6 +9,7 @@ czyta z niego te same liczby, które go zbudowały.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 from collections.abc import Callable
@@ -26,6 +27,9 @@ from eliczydlo.ksiegi import obroty_salda, osoba
 from eliczydlo.bledy import BazaError, KonfiguracjaError, KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.core import pliki as core_pliki
+from eliczydlo.core import plik_wyniku as core_plik_wyniku
+from eliczydlo.core.plik_wyniku import PlikWynikuError
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import kr_pd
@@ -1200,7 +1204,7 @@ def test_zera_bez_potwierdzenia_odmawiaja_bez_pliku_i_bez_wpisu(spolka_jpk):
 
 
 def test_przerwany_zapis_nie_obcina_poprzedniego_pliku(spolka_jpk, monkeypatch):
-    # `os.replace` pada po zapisie tymczasowym: stary plik zostaje, `.tmp` znika.
+    # `os.replace` pada po zapisie tymczasowym: stary plik zostaje, plik tymczasowy znika, a bajty czekają w kolejce.
     cfg, conn, okres_id = spolka_jpk
     _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
     ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
@@ -1214,14 +1218,16 @@ def test_przerwany_zapis_nie_obcina_poprzedniego_pliku(spolka_jpk, monkeypatch):
     def padnij(zrodlo, cel):
         raise OSError("przerwano")
 
-    monkeypatch.setattr(uslugi_jpk_kr_pd.os, "replace", padnij)
-    with pytest.raises(OSError, match="przerwano"):
+    monkeypatch.setattr(core_pliki.os, "replace", padnij)
+    with pytest.raises(PlikWynikuError, match="przerwano"):
         uslugi_jpk_kr_pd.generuj(
             cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
             data_wytworzenia=DATA_WYTWORZENIA, nadpisz=True,
         )
     assert pierwszy.sciezka_xml.read_bytes() == bajty_przed
-    assert not pierwszy.sciezka_xml.with_name(pierwszy.sciezka_xml.name + ".tmp").exists()
+    katalog = pierwszy.sciezka_xml.parent
+    assert list(katalog.glob(f".{pierwszy.sciezka_xml.name}.*.tmp")) == []
+    assert conn.execute("SELECT COUNT(*) FROM plik_oczekujacy").fetchone()[0] == 1
 
 
 def test_plik_juz_istnieje_odmawia_bez_nadpisz_i_nie_rusza_pliku(spolka_jpk):
@@ -2170,6 +2176,59 @@ def test_faktura_odrzucona_przez_ksef_nie_ma_d_12_i_nie_odmawia():
     assert dekret.d_11_grosze == 100000
 
 
+def test_nadpisanie_zlozenia_po_korekcie_odmawia_i_nie_rusza_plikow(spolka_jpk):
+    """Plik złożenia pierwotnego jest dowodem tego, co poszło do urzędu. Po korekcie `nadpisz` go nie nadpisuje:
+    odmowa `ksiegi.jpk_kr_pd_jest_korekta`, a bajty złożenia i korekty zostają bez zmian. Przed poprawką `nadpisz`
+    przepisywał złożenie pierwotne."""
+    cfg, conn, okres_id = spolka_jpk
+    _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    pierwszy = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_wytworzenia=DATA_WYTWORZENIA,
+    )
+    bajty_zlozenia = pierwszy.sciezka_xml.read_bytes()
+    korekta = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_wytworzenia=DATA_WYTWORZENIA, korekta=True,
+    )
+    bajty_korekty = korekta.sciezka_xml.read_bytes()
+
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_jpk_kr_pd.generuj(
+            cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+            data_wytworzenia=datetime(2026, 3, 1, 9, 0, 0, tzinfo=UTC), nadpisz=True,
+        )
+
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_jest_korekta"
+    assert pierwszy.sciezka_xml.read_bytes() == bajty_zlozenia
+    assert korekta.sciezka_xml.read_bytes() == bajty_korekty
+
+
+def test_korekta_po_usunieciu_pliku_zlozenia_powstaje_z_celem_2(spolka_jpk):
+    """Baza przywrócona bez katalogu z plikami: dziennik zna złożenie, pliku nie ma. Korekta ma powstać z
+    CelZlozenia 2, a nie odmawiać `ksiegi.jpk_kr_pd_korekta_bez_pliku`. Przed poprawką odmawiała."""
+    cfg, conn, okres_id = spolka_jpk
+    _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    pierwszy = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_wytworzenia=DATA_WYTWORZENIA,
+    )
+    pierwszy.sciezka_xml.unlink()
+
+    korekta = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_wytworzenia=DATA_WYTWORZENIA, korekta=True,
+    )
+
+    assert korekta.sciezka_xml.name.endswith("_korekta.xml")
+    assert korekta.sciezka_xml.exists()
+    assert etree.fromstring(korekta.xml_bytes).xpath("//*[local-name()='CelZlozenia']/text()") == ["2"]
+
+
 def test_korekta_bez_pierwszego_pliku_odmawia_i_nie_zapisuje_dziennika(spolka_jpk):
     """C030#7: CelZlozenia 2 wymaga zapisanego pliku za okres. Bez niego program odmawia, a nie
     wypuszcza korektę bez złożenia pierwszego. Bez poprawki generowanie przechodzi, więc test jest czerwony."""
@@ -2237,6 +2296,153 @@ def test_korekta_zapisuje_obok_zlozenia_bez_nadpisz_i_pobranie_wskazuje_najnowsz
     assert pierwszy.sciezka_xml.read_bytes() == bajty_zlozenia
     assert korekta.sciezka_xml.exists() and korekta2.sciezka_xml.exists()
     assert uslugi_jpk_kr_pd.sciezka_zapisanego(cfg, conn, okres_id) == korekta2.sciezka_xml
+
+
+def _odmowa_zapisu_pliku(monkeypatch) -> None:
+    """Atrapa `os.replace` w zapisie pliku: wpis w dzienniku zostaje, bajty czekają w `plik_oczekujacy`."""
+
+    def padnij(zrodlo, cel):
+        raise OSError("przerwano")
+
+    monkeypatch.setattr(core_pliki.os, "replace", padnij)
+
+
+def test_nieudane_nadpisanie_zostawia_plik_w_kolejce_i_pobranie_odmawia(spolka_jpk, monkeypatch):
+    """Złożenie zapisane, nadpisanie pada na zapisie pliku. Wpis i nowa treść czekają w `plik_oczekujacy`, a pobranie
+    odmawia kodem `jpk.plik_zalegly_zapis`, zamiast oddać stary plik. Przed poprawką kolejka była pusta,
+    a `sciezka_zapisanego` zwracał stary plik."""
+    cfg, conn, okres_id = spolka_jpk
+    _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_wytworzenia=DATA_WYTWORZENIA,
+    )
+    _odmowa_zapisu_pliku(monkeypatch)
+
+    with pytest.raises(PlikWynikuError):
+        uslugi_jpk_kr_pd.generuj(
+            cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+            data_wytworzenia=datetime(2026, 3, 1, 9, 0, 0, tzinfo=UTC), nadpisz=True,
+        )
+
+    assert conn.execute("SELECT COUNT(*) FROM plik_oczekujacy").fetchone()[0] == 1
+    with pytest.raises(KsiegiError) as odmowa:
+        uslugi_jpk_kr_pd.sciezka_zapisanego(cfg, conn, okres_id)
+    assert odmowa.value.kod == "jpk.plik_zalegly_zapis"
+    assert "plik ponow" in str(odmowa.value)
+
+
+def test_korekta_z_zaleglym_zapisem_nie_daje_pobrania_zlozenia(spolka_jpk, monkeypatch):
+    """Złożenie zapisane, korekta pada na zapisie pliku. Korekta czeka w `plik_oczekujacy`, więc pobranie odmawia,
+    zamiast oddać złożenie. Przed poprawką korekta nie była w kolejce, a `sciezka_zapisanego` zwracał złożenie."""
+    cfg, conn, okres_id = spolka_jpk
+    _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_wytworzenia=DATA_WYTWORZENIA,
+    )
+    _odmowa_zapisu_pliku(monkeypatch)
+
+    with pytest.raises(PlikWynikuError):
+        uslugi_jpk_kr_pd.generuj(
+            cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+            data_wytworzenia=DATA_WYTWORZENIA, korekta=True,
+        )
+
+    with pytest.raises(KsiegiError) as odmowa:
+        uslugi_jpk_kr_pd.sciezka_zapisanego(cfg, conn, okres_id)
+    assert odmowa.value.kod == "jpk.plik_zalegly_zapis"
+
+
+def test_korekta_przy_zaleglym_zlozeniu_odmawia_i_nie_dopisuje_wpisu(spolka_jpk, monkeypatch):
+    """Złożenie zapisało się w dzienniku, ale plik nie trafił na dysk. Korekta do takiego złożenia nie może powstać:
+    urząd nie dostał złożenia, na które korekta by się powoływała. Odmowa `jpk.plik_zalegly_zapis` przychodzi przed
+    zapisem, więc wpis `jpk.kr_pd.korekta` nie powstaje. Warunek chroni tań odmowa, nie kolejka: bez niego korekta
+    zapisałaby się przed złożeniem na dysku."""
+    cfg, conn, okres_id = spolka_jpk
+    _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    _odmowa_zapisu_pliku(monkeypatch)
+    with pytest.raises(PlikWynikuError):
+        uslugi_jpk_kr_pd.generuj(
+            cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU), data_wytworzenia=DATA_WYTWORZENIA,
+        )
+    monkeypatch.undo()
+    przed = conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'jpk.kr_pd.korekta'").fetchone()[0]
+
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_jpk_kr_pd.generuj(
+            cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+            data_wytworzenia=DATA_WYTWORZENIA, korekta=True,
+        )
+
+    assert blad.value.kod == "jpk.plik_zalegly_zapis"
+    assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'jpk.kr_pd.korekta'").fetchone()[0] == przed
+    assert conn.execute("SELECT COUNT(*) FROM plik_oczekujacy").fetchone()[0] == 1
+
+
+def test_dwie_korekty_w_jednej_transakcji_dostaja_rozne_nazwy(spolka_jpk):
+    """Pierwsza korekta czeka w `plik_oczekujacy`, a jej plik jeszcze nie powstał na dysku. Druga korekta w tej samej
+    transakcji musi zająć `_korekta2`. Przed poprawką obie dostawały `_korekta`, więc druga nadpisałaby pierwszą."""
+    cfg, conn, okres_id = spolka_jpk
+    _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_wytworzenia=DATA_WYTWORZENIA,
+    )
+
+    with transakcja(conn):
+        korekta = uslugi_jpk_kr_pd.generuj(
+            cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+            data_wytworzenia=DATA_WYTWORZENIA, korekta=True,
+        )
+        korekta2 = uslugi_jpk_kr_pd.generuj(
+            cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+            data_wytworzenia=DATA_WYTWORZENIA, korekta=True,
+        )
+
+    assert korekta.sciezka_xml.name.endswith("_korekta.xml")
+    assert korekta2.sciezka_xml.name.endswith("_korekta2.xml")
+    assert korekta.sciezka_xml.exists() and korekta2.sciezka_xml.exists()
+
+
+def test_ponowione_zapisanie_daje_plik_o_sha256_z_wpisu(spolka_jpk, monkeypatch):
+    """Nieudany zapis nadpisania czeka w kolejce. Ponowienie zapisuje nowe bajty, których skrót zgadza się z wpisem
+    w dzienniku (`plik_wynikowy`), a nie stare bajty złożenia."""
+    cfg, conn, okres_id = spolka_jpk
+    _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    pierwszy = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_wytworzenia=DATA_WYTWORZENIA,
+    )
+    bajty_zlozenia = pierwszy.sciezka_xml.read_bytes()
+    _odmowa_zapisu_pliku(monkeypatch)
+    with pytest.raises(PlikWynikuError):
+        uslugi_jpk_kr_pd.generuj(
+            cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+            data_wytworzenia=datetime(2026, 3, 1, 9, 0, 0, tzinfo=UTC), nadpisz=True,
+        )
+    monkeypatch.undo()
+
+    zapisane, bledy = core_plik_wyniku.ponow_oczekujace(conn)
+
+    assert bledy == []
+    assert pierwszy.sciezka_xml in zapisane
+    bajty_po_ponowieniu = pierwszy.sciezka_xml.read_bytes()
+    assert bajty_po_ponowieniu != bajty_zlozenia
+    wpis = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'jpk.kr_pd.nadpisanie'"
+    ).fetchone()[0]
+    assert hashlib.sha256(bajty_po_ponowieniu).hexdigest() == json.loads(str(wpis))["plik_wynikowy"]["sha256"]
 
 
 def test_faktura_offline_komunikat_bez_dosylki_nie_ma_d_12():

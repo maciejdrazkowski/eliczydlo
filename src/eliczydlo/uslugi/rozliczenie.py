@@ -684,6 +684,24 @@ def _niezaksiegowane(
     )
 
 
+def _rozwiazanie_ksiegi_sprzedazy(conn: sqlite3.Connection, faktura: uslugi_faktury.FakturaNiezaksiegowana) -> str:
+    """Podpowiedź dla faktury sprzedaży bez dekretu w księgach spółki. Korekta (FK) niesie storno pierwotnej, więc
+    ręczny dekret sprzedaży jej nie zrobi: odmawia. Dokończenie zapisuje storno i dekret razem."""
+    if uslugi_ksiegi_dokumenty.seria_faktury_sprzedazy(conn, faktura.faktura_id) == "FK":
+        return (
+            f"dokończ księgowanie korekty {faktura.numer} — polecenie zapisuje storno i dekret razem, "
+            "a drugiej korekty nie wystawiaj:\n        python -m eliczydlo "
+            f"{uslugi_ksiegi_dokumenty.polecenie_dokonczenia(faktura.faktura_id)}"
+        )
+    return (
+        f"zadekretuj fakturę {faktura.numer} w dzienniku — "
+        "dekret wiąże ją z księgami i zdejmuje tę blokadę:\n"
+        "        python -m eliczydlo ksiegi dekret sprzedaz "
+        f"--faktura-id {faktura.faktura_id} "
+        "--konto-przychodu KONTO --termin RRRR-MM-DD"
+    )
+
+
 def _problemy_dokumenty(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, rok: int
 ) -> list[Problem]:
@@ -1502,13 +1520,7 @@ def _problemy_kontrola(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) 
                 blokuje_wysylke=True,
                 obchodzalna=False,
                 rozwiazanie=(
-                    (
-                        f"zadekretuj fakturę {faktura.numer} w dzienniku — "
-                        "dekret wiąże ją z księgami i zdejmuje tę blokadę:\n"
-                        "        python -m eliczydlo ksiegi dekret sprzedaz "
-                        f"--faktura-id {faktura.faktura_id} "
-                        "--konto-przychodu KONTO --termin RRRR-MM-DD"
-                    )
+                    _rozwiazanie_ksiegi_sprzedazy(conn, faktura)
                     if ksiegi_handlowe
                     else (
                         f"uzupełnij brak przy fakturze {faktura.numer} — "
@@ -4058,6 +4070,28 @@ def tytul_zaliczki_cit(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) 
     )
 
 
+def _podatek_poprzedniej_zaliczki_lub_powod(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, okres_id: int, zaliczka_cit: podatki_cit.Zaliczka
+) -> tuple[Decimal, str]:
+    """`(podatek, "")` albo `(0, powód)`: podatek narastająco do końca poprzedniej zaliczki okresu.
+
+    Odmowa ma tę samą obsługę co w `_zaliczka_cit_lub_powod`, bo to ta sama odmowa przychodu z ksiąg. Wołający
+    zeruje wtedy zaliczkę bieżącą, tak jak przy jej własnej odmowie."""
+    try:
+        return (
+            uslugi_cit.podatek_do_poprzedniej_zaliczki(
+                cfg, conn, okres_id=okres_id, miesiac=okres, stawka=zaliczka_cit.stawka
+            ),
+            "",
+        )
+    except (PodatkiError, NieprawidloweDaneError) as blad:
+        return Decimal("0"), str(blad)
+    except KsiegiError as blad:
+        if blad.kod not in ksiegi_zamkniecie.KODY_ODMOWY_PRZYCHODU_CIT:
+            raise
+        return Decimal("0"), str(blad)
+
+
 def _zobowiazanie_cit(
     zaliczka_cit: podatki_cit.Zaliczka | None,
     *,
@@ -4068,6 +4102,7 @@ def _zobowiazanie_cit(
     wplacono: Decimal,
     powod: str,
     kwartalna: bool,
+    podatek_poprzedni: Decimal,
 ) -> ZobowiazanieDoZaplaty:
     """Zobowiązanie kroku 6 toru CIT — kształt `ZobowiazanieDoZaplaty`
     współdzielony z PIT-em, VAT-em i składką.
@@ -4094,7 +4129,10 @@ def _zobowiazanie_cit(
     stronie okna.
 
     `kwartalna` idzie do pozycji (`ZobowiazanieDoZaplaty.kwartalna`): prognoza szacuje zaliczkę kwartalną
-    z końca kwartału, a nie z miesiąca bez zaliczki. Wołający podaje go jawnie, bo bez kartoteki nie wiadomo."""
+    z końca kwartału, a nie z miesiąca bez zaliczki. Wołający podaje go jawnie, bo bez kartoteki nie wiadomo.
+
+    `podatek_poprzedni` to podatek narastająco do końca poprzedniej zaliczki okresu, od którego odejmuje się podatek
+    bieżący. Wołający liczy go w `_platnosci_miesiaca_ksiegi`; bez zaliczki podaje zero."""
     if zaliczka_cit is None:
         return ZobowiazanieDoZaplaty(
             rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
@@ -4123,7 +4161,7 @@ def _zobowiazanie_cit(
         status=_status_zobowiazania(nalezna, wplacono),
         kwota=nalezna,
         zaplacono=wplacono,
-        kwota_za_miesiac=zaliczka_cit.naleznosc_za_miesiac,
+        kwota_za_miesiac=zaliczka_cit.naleznosc_za_miesiac(podatek_poprzedni),
         kwartalna=kwartalna,
     )
 
@@ -4364,6 +4402,21 @@ def _platnosci_miesiaca_ksiegi(
         do_miesiaca=okres,
         okres_obrotowy_id=None if okres_obrotowy_zaliczki is None else okres_obrotowy_zaliczki.id,
     )
+    # Podatek poprzedniej zaliczki liczy się tylko tam, gdzie miesiąc dostaje zobowiązanie. Odmowa zeruje zaliczkę
+    # bieżącą, więc tytuł, termin i sumy są nieznane jak przy każdej innej odmowie zaliczki.
+    podatek_poprzedni = Decimal("0")
+    if (
+        not powod_kalendarza
+        and okres in miesiace_zaliczek
+        and zaliczka_cit is not None
+        and okres_obrotowy_zaliczki is not None
+    ):
+        podatek_poprzedni, powod_poprzedni = _podatek_poprzedniej_zaliczki_lub_powod(
+            cfg, conn, okres, okres_obrotowy_zaliczki.id, zaliczka_cit
+        )
+        if powod_poprzedni:
+            zaliczka_cit = None
+            powod_zaliczki = powod_poprzedni
     if powod_kalendarza:
         cit = _zobowiazanie_cit(
             None,
@@ -4375,6 +4428,7 @@ def _platnosci_miesiaca_ksiegi(
             powod=powod_kalendarza,
             # Bez kartoteki nie wiadomo, czy zaliczki są kwartalne; pozycja i tak nie ma kwoty ani terminu.
             kwartalna=False,
+            podatek_poprzedni=Decimal("0"),
         )
     elif okres in miesiace_zaliczek:
         cit = _zobowiazanie_cit(
@@ -4390,6 +4444,7 @@ def _platnosci_miesiaca_ksiegi(
             wplacono=wplacono_cit,
             powod=powod_zaliczki,
             kwartalna=_zaliczka_cit_kwartalna(conn, okres),
+            podatek_poprzedni=podatek_poprzedni,
         )
     else:
         cit = None
