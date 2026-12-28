@@ -981,7 +981,7 @@ def decyzja_zaplac(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            polecenia.zaplac_rate_decyzji(
+            zdanie = polecenia.zaplac_rate_decyzji(
                 kon.cfg,
                 kon.conn,
                 numer_decyzji,
@@ -990,7 +990,7 @@ def decyzja_zaplac(
                 kwota=kwota,
                 kontekst=kon.kontekst("strona: wpłata raty decyzji organu"),
             )
-            return {"tekst": f"Zapisano wpłatę raty nr {numer_raty} decyzji nr {numer_decyzji}."}
+            return {"tekst": zdanie}
 
         wynik, _stan = operacje.jednorazowo(
             kon.ust, "skrzynka_decyzja_zaplac", token_operacji, wykonaj, odmowa_zwalnia_token=True,

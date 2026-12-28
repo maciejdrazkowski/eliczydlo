@@ -147,6 +147,7 @@ from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import lista as place_lista
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import odsetki as podatki_odsetki
+from eliczydlo.podatki import wplaty
 from eliczydlo.podatki import pit36_dane, pit36_roczny, pit36_ulgi, pit36l_roczny, pit37, zeznanie_plik
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul, wplaty
@@ -863,6 +864,50 @@ def _kwota_zdjeta(zaleglosc: Zaleglosc, objete: list[uslugi_decyzje.DecyzjaOrgan
     return min(zaliczkowe, zaleglosc.zaliczkowa) + doplaty
 
 
+def _wplacone_przez_rate(
+    conn: sqlite3.Connection, zaleglosc: Zaleglosc, objete: list[uslugi_decyzje.DecyzjaOrganu]
+) -> Decimal:
+    """Raty decyzji już zapisane w rejestrze wpłat (`wplata_id`), które zdejmują tę pozycję.
+
+    Rata z wiązaniem jest już w rejestrze, więc pozycja rejestru ją odejmuje. Liczy się tylko wpłata o tym samym rodzaju
+    co pozycja: rata podatku nie zdejmuje innego zobowiązania. Bez wiązania rata liczy się jak dziś, z samej decyzji."""
+    if not objete:
+        return Decimal("0")
+    wplacone = Decimal("0")
+    for decyzja in objete:
+        for rata in decyzja.raty:
+            wiazanie = conn.execute(
+                "SELECT w.kwota, w.rodzaj FROM decyzja_organu_wplata dw "
+                "JOIN decyzja_organu_rata r ON r.id = dw.rata_id "
+                "JOIN wplata w ON w.id = dw.wplata_id "
+                "WHERE r.decyzja_id = ? AND r.nr = ?",
+                (decyzja.id, rata.nr),
+            ).fetchall()
+            for kwota, rodzaj in wiazanie:
+                if _rodzaj_pasuje_do_pozycji(rodzaj, zaleglosc):
+                    wplacone += Decimal(kwota)
+    return wplacone
+
+
+def _rodzaj_pasuje_do_pozycji(rodzaj: str, zaleglosc: Zaleglosc) -> bool:
+    """Czy rodzaj wpłaty rejestru odpowiada pozycji zaległości (tabela z Y13-33 w planie, według obowiązku)."""
+    if zaleglosc.obowiazek.startswith("VAT"):
+        return rodzaj == wplaty.RODZAJ_VAT
+    if zaleglosc.obowiazek == terminarz_model.opis_formy("ryczalt").zaliczka:
+        return rodzaj == wplaty.RODZAJ_ZALICZKA_RYCZALTU
+    if zaleglosc.obowiazek.startswith("Zaliczka PIT") and zaleglosc.obowiazek != "Zaliczka PIT-4":
+        return rodzaj == wplaty.RODZAJ_ZALICZKA_PIT
+    if zaleglosc.obowiazek.startswith("Składka zdrowotna") or zaleglosc.obowiazek == "Składka zdrowotna":
+        return rodzaj == wplaty.RODZAJ_SKLADKA_ZDROWOTNA
+    if zaleglosc.obowiazek.startswith("ZUS DRA"):
+        return rodzaj == wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA
+    if zaleglosc.obowiazek.startswith("Składki społeczne"):
+        return rodzaj == wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA
+    if zaleglosc.obowiazek.startswith("Dopłata z zeznania"):
+        return rodzaj == wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA
+    return False
+
+
 def _przez_decyzje_organu(
     conn: sqlite3.Connection, pozycje: list[Zaleglosc], dzisiaj: date
 ) -> list[Zaleglosc]:
@@ -880,7 +925,7 @@ def _przez_decyzje_organu(
         if not objete:
             zostaw.append(z)
             continue
-        objeta = _kwota_zdjeta(z, objete)
+        objeta = _kwota_zdjeta(z, objete) + _wplacone_przez_rate(conn, z, objete)
         reszta = (z.brakuje or Decimal("0")) - objeta
         if reszta > 0:
             zostaw.append(_reszta_po_decyzjach(z, reszta, objeta, dzisiaj))

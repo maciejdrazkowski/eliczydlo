@@ -29,9 +29,11 @@ from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
 from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
 from eliczydlo.uslugi.wejscie import operacja
+from eliczydlo.uslugi.rozliczenie import skladki_spoleczne_jdg_poza_dra as skladki_jdg_poza_dra
 
 __all__ = [
     "NAZWY_ZOBOWIAZAN",
@@ -381,9 +383,10 @@ def zaplac(
     rata_nr: int,
     data_wplaty: str,
     kwota: str,
-) -> None:
-    """Rejestruje wpłatę jednej raty. Ponad kwotę raty program nie przyjmuje: nadpłaty raty
-    nie ma w dokumencie, więc nie wie, dokąd ją zaliczyć."""
+) -> str:
+    """Rejestruje wpłatę jednej raty i zapisuje ją w rejestrze wpłat, z wiązaniem `wplata_id`, żeby zaległość nie
+    odejmowała jej drugi raz. Zwraca zdanie dla użytkownika: rata jest już zapisana, więc nie dopisuje się jej ręcznie.
+    Ponad kwotę raty program nie przyjmuje: nadpłaty raty nie ma w dokumencie, więc nie wie, dokąd ją zaliczyć."""
     wynik = _wczytaj(conn, "WHERE id = ?", (decyzja_id,))
     if not wynik:
         raise NieprawidloweDaneError(f"Nie ma decyzji organu nr {decyzja_id}.", kod="decyzja.brak")
@@ -406,9 +409,29 @@ def zaplac(
         (decyzja_id, rata_nr),
     ).fetchone()[0]
     with operacja(conn, kontekst), transakcja(conn):
+        zobowiazanie = decyzja.zobowiazanie
+        rodzaj, okres = _rodzaj_i_okres_raty(cfg, conn, zobowiazanie, decyzja.okres, dzien)
+        zdanie = ""
+        if rodzaj == wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA:
+            from eliczydlo.uslugi import place as uslugi_place  # noqa: PLC0415
+
+            wynik_platnika = uslugi_place.zaplac_skladki_platnika(
+                cfg, conn, kontekst=kontekst, okres=okres, data_tekst=dzien.isoformat(),
+                kwota_tekst=str(kwota_wplaty),
+                uwagi=f"rata nr {rata_nr} decyzji nr {decyzja_id}",
+            )
+            wplata_id = wynik_platnika.wplata_id
+            zdanie = wynik_platnika.komunikat
+        else:
+            from eliczydlo.uslugi import podatki as uslugi_podatki  # noqa: PLC0415
+
+            wplata_id = uslugi_podatki.zapisz_wplate(
+                cfg, conn, kontekst=kontekst, rodzaj=rodzaj, data_tekst=dzien.isoformat(), okres=okres,
+                kwota_tekst=str(kwota_wplaty), uwagi=f"rata nr {rata_nr} decyzji nr {decyzja_id}",
+            )
         cur = conn.execute(
-            "INSERT INTO decyzja_organu_wplata (rata_id, data_wplaty, kwota) VALUES (?, ?, ?)",
-            (rata_id, dzien.isoformat(), str(kwota_wplaty)),
+            "INSERT INTO decyzja_organu_wplata (rata_id, data_wplaty, kwota, wplata_id) VALUES (?, ?, ?, ?)",
+            (rata_id, dzien.isoformat(), str(kwota_wplaty), wplata_id),
         )
         dziennik.zapisz(
             conn,
@@ -420,5 +443,34 @@ def zaplac(
                 "rata_nr": rata_nr,
                 "data_wplaty": dzien.isoformat(),
                 "kwota": str(kwota_wplaty),
+                "wplata_id": wplata_id,
             },
         )
+    if not zdanie:
+        zdanie = (
+            f"Zapisano wpłatę {formatuj_kwote(kwota_wplaty)} zł na ratę {rata_nr} decyzji nr {decyzja_id} "
+            "w rejestrze wpłat; nie dopisuj jej ręcznie."
+        )
+    return zdanie
+
+
+def _rodzaj_i_okres_raty(
+    cfg: Konfiguracja, conn: sqlite3.Connection, zobowiazanie: str, okres: str, dzien: date
+) -> tuple[str, str]:
+    """Rodzaj wpłaty i okres, w którym rata trafia do rejestru, według zobowiązania decyzji. Dopłata z zeznania ma
+    okres roczny `RRRR-12`, jak jej pozycja w zaleganiu."""
+    if zobowiazanie == "vat":
+        return wplaty.RODZAJ_VAT, okres
+    if zobowiazanie == "zaliczka-pit":
+        if podatki_profil.forma_ryczalt_dnia(conn, date(int(okres[:4]), int(okres[5:7]), 1)):
+            return wplaty.RODZAJ_ZALICZKA_RYCZALTU, okres
+        return wplaty.RODZAJ_ZALICZKA_PIT, okres
+    if zobowiazanie == "skladka-zdrowotna":
+        return wplaty.RODZAJ_SKLADKA_ZDROWOTNA, okres
+    if zobowiazanie == "zus-dra":
+        if skladki_jdg_poza_dra(cfg, conn, okres):
+            return wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA, okres
+        return wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA, okres
+    if zobowiazanie == "doplata-zeznania":
+        return wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA, f"{okres[:4]}-12"
+    raise NieprawidloweDaneError(f"Nieznane zobowiązanie decyzji: {zobowiazanie}.", kod="decyzja.zobowiazanie")

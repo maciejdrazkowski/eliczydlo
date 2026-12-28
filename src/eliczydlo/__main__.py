@@ -3950,7 +3950,7 @@ def _polecenie_podatki_decyzja(args: argparse.Namespace) -> int:
             print(f"Usunięto decyzję nr {args.id}.")
             return 0
         if args.decyzja_polecenie == "zaplac":
-            uslugi_decyzje_organu.zaplac(
+            zdanie = uslugi_decyzje_organu.zaplac(
                 cfg,
                 conn,
                 kontekst=_kontekst(cfg, "podatki decyzja zapłać"),
@@ -3959,7 +3959,7 @@ def _polecenie_podatki_decyzja(args: argparse.Namespace) -> int:
                 data_wplaty=args.data,
                 kwota=args.kwota,
             )
-            print(f"Zapisano wpłatę {args.kwota} zł na ratę {args.rata} decyzji nr {args.id}.")
+            print(zdanie)
             return 0
         print("Podaj polecenie: dodaj, lista, usun albo zaplac (python -m eliczydlo podatki decyzja --help).")
         return 1

@@ -13057,9 +13057,9 @@ def zaplac_rate_decyzji(
     data_wplaty: str,
     kwota: str,
     kontekst: Kontekst,
-) -> None:
-    """Rejestruje wpłatę jednej raty decyzji (okno, strona i `podatki decyzja zaplac`)."""
-    uslugi_decyzje_organu.zaplac(
+) -> str:
+    """Rejestruje wpłatę jednej raty decyzji (okno, strona i `podatki decyzja zaplac`) i zwraca zdanie dla użytkownika."""
+    return uslugi_decyzje_organu.zaplac(
         cfg,
         conn,
         kontekst=kontekst,
