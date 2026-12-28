@@ -104,6 +104,25 @@ _POL_STAWKA_PRZEMIESZCZENIA = "faktury_zakupu_stawka_przemieszczenia"
 _POL_ANULUJ_CALL_OFF = "faktury_zakupu_anuluj_call_off"
 _POL_ANULUJ_ZDARZENIE_CALL_OFF = "faktury_zakupu_anuluj_zdarzenie_call_off"
 _POL_WYCOFAJ_DOSTAWE_ART17 = "faktury_zakupu_wycofaj_dostawe_art17"
+_POL_WYCOFAJ_IMPORT_USLUG = "faktury_zakupu_wycofaj_import_uslug"
+
+
+def _tytul_wycofania(id_polecenia: str) -> str:
+    return "Wycofanie importu usług" if id_polecenia == _POL_WYCOFAJ_IMPORT_USLUG else "Wycofanie dostawy z art. 17"
+
+
+def _rodzaj_wycofania(id_polecenia: str) -> str:
+    return polecenia.RODZAJ_IMPORT_USLUG if id_polecenia == _POL_WYCOFAJ_IMPORT_USLUG else polecenia.RODZAJ_DOSTAWA_ART17
+
+
+def tresc_pytania_wycofania(*, import_uslug: bool, numer: str, data: str) -> str:
+    """Pytanie tak/nie przed wycofaniem zakupu spoza KSeF. Import usług nie jest dostawą z art. 17, a wiersze rejestru VAT
+    dostają znacznik tylko wtedy, gdy są (podatnik nieczynny ich nie ma), więc pytanie mówi o nich warunkowo."""
+    rodzaj = "import usług" if import_uslug else "dostawę z art. 17"
+    return (
+        f"Wycofać {rodzaj} z faktury {numer} ze storno kosztu w miesiącu {data}? "
+        "Wiersze rejestru VAT, jeśli są, dostają znacznik anulowania i wypadają z JPK. Cofnięcia nie ma."
+    )
 _POL_ZAMKNIJ_WYLACZENIE = "faktury_zakupu_zamknij_wylaczenie"
 _POL_USTANIE_WYLACZENIA = "faktury_zakupu_ustanie_wylaczenia"
 _POL_OTWARTE_WYLACZENIA = "faktury_zakupu_otwarte_wylaczenia"
@@ -154,6 +173,7 @@ _POLECENIA_ZAJMUJACE = (
     _POL_DOWOD_PRZEMIESZCZENIA,
     _POL_STAWKA_PRZEMIESZCZENIA,
     _POL_WYCOFAJ_DOSTAWE_ART17,
+    _POL_WYCOFAJ_IMPORT_USLUG,
     _POL_ANULUJ_CALL_OFF,
     _POL_ANULUJ_ZDARZENIE_CALL_OFF,
     _POL_ZAMKNIJ_WYLACZENIE,
@@ -306,9 +326,11 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_stawka_przemieszczenia = QPushButton("Stawka krajowa przemieszczenia…")
         self._przycisk_anuluj_call_off = QPushButton("Anuluj wysyłkę call-off…")
         self._przycisk_wycofaj_dostawe_art17 = QPushButton("Wycofaj dostawę art. 17…")
+        self._przycisk_wycofaj_import_uslug = QPushButton("Wycofaj import usług…")
         self._przycisk_anuluj_zdarzenie_call_off = QPushButton("Anuluj przejęcie albo powrót call-off…")
         #: Wycofanie czekające na potwierdzenie storna w innym roku: (id faktury, data, powód).
         self._wycofanie_czeka: tuple[int, str, str] | None = None
+        self._wycofanie_pol: str = _POL_WYCOFAJ_DOSTAWE_ART17
         self._przycisk_powrot_wylaczenia = QPushButton("Powrót towaru z wyłączenia…")
         self._przycisk_ustanie_wylaczenia = QPushButton("Ustanie wyłączenia (WDT)…")
         self._przycisk_otwarte_wylaczenia = QPushButton("Otwarte wyłączenia")
@@ -376,6 +398,7 @@ class EkranFakturyZakupu(QWidget):
         pasek.addWidget(self._przycisk_stawka_przemieszczenia)
         pasek.addWidget(self._przycisk_anuluj_call_off)
         pasek.addWidget(self._przycisk_wycofaj_dostawe_art17)
+        pasek.addWidget(self._przycisk_wycofaj_import_uslug)
         pasek.addWidget(self._przycisk_anuluj_zdarzenie_call_off)
         pasek.addWidget(self._przycisk_powrot_wylaczenia)
         pasek.addWidget(self._przycisk_ustanie_wylaczenia)
@@ -473,6 +496,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_stawka_przemieszczenia.clicked.connect(self._stawka_przemieszczenia)
         self._przycisk_anuluj_call_off.clicked.connect(self._anuluj_call_off)
         self._przycisk_wycofaj_dostawe_art17.clicked.connect(self._wycofaj_dostawe_art17)
+        self._przycisk_wycofaj_import_uslug.clicked.connect(self._wycofaj_import_uslug)
         self._przycisk_anuluj_zdarzenie_call_off.clicked.connect(self._anuluj_zdarzenie_call_off)
         self._przycisk_powrot_wylaczenia.clicked.connect(self._powrot_wylaczenia)
         self._przycisk_ustanie_wylaczenia.clicked.connect(self._ustanie_wylaczenia)
@@ -874,11 +898,14 @@ class EkranFakturyZakupu(QWidget):
         # przed jakimkolwiek wpisem na ekran (patrz `kontekst_powloki.py`).
         if not self._kontekst.przyjmij(id_polecenia):
             return
+        # Jedno miejsce na zdjęcie zajętości dla wszystkich poleceń z `_POLECENIA_ZAJMUJACE`. Gałąź, która
+        # łańcuchuje kolejne polecenie, zajmuje ekran ponownie.
+        if id_polecenia in _POLECENIA_ZAJMUJACE:
+            self._ustaw_zajety(False)
         if id_polecenia == _POL_LISTA:
             self._model.ustaw_wiersze(wynik)  # type: ignore[arg-type]
             self._pokaz_pusto_lub_nie(wynik)
         elif id_polecenia == _POL_PULL:
-            self._ustaw_zajety(False)
             # Wynik wrócił — KSeF odpowiedziało, więc ewentualna blokada
             # stanu 6 z poprzedniej próby przestała być prawdą.
             self._wyczysc_siec_niedostepna()
@@ -903,15 +930,12 @@ class EkranFakturyZakupu(QWidget):
                     "\n".join(f"OSTRZEŻENIE (identyfikatory zbiorcze): {blad}" for blad in bledy),
                 )
         elif id_polecenia == _POL_ZAKSIEGUJ:
-            self._ustaw_zajety(False)
             self._pokaz_wynik_zaksiegowania(wynik)
             self.odswiez()
         elif id_polecenia == _POL_KURS:
-            self._ustaw_zajety(False)
             self._pokaz_wynik_kursu(wynik)
             self.odswiez()
         elif id_polecenia == _POL_PODPOWIEDZ_REGULY:
-            self._ustaw_zajety(False)
             wiersz, self._wiersz_do_zaksiegowania = self._wiersz_do_zaksiegowania, None
             if wiersz is not None:
                 self._otworz_zaksieguj(wiersz, wynik)  # type: ignore[arg-type]
@@ -922,7 +946,6 @@ class EkranFakturyZakupu(QWidget):
             self._propozycje_regul = tuple(wynik)  # type: ignore[arg-type]
             self._wypelnij_tabele_propozycji()
         elif id_polecenia == _POL_REGULA_DODAJ:
-            self._ustaw_zajety(False)
             QMessageBox.information(
                 self,
                 "Reguła zapisana",
@@ -931,11 +954,9 @@ class EkranFakturyZakupu(QWidget):
             )
             self.odswiez()
         elif id_polecenia == _POL_REGULA_USUN:
-            self._ustaw_zajety(False)
             QMessageBox.information(self, "Reguła usunięta", "Reguła księgowania usunięta.")
             self.odswiez()
         elif id_polecenia == _POL_PROPOZYCJA_ODRZUC:
-            self._ustaw_zajety(False)
             QMessageBox.information(
                 self,
                 "Propozycja odrzucona",
@@ -944,24 +965,26 @@ class EkranFakturyZakupu(QWidget):
             )
             self.odswiez()
         elif id_polecenia == _POL_ZADEKRETUJ:
-            self._ustaw_zajety(False)
             self._pokaz_wynik_zadekretowania(wynik)
             self.odswiez()
         elif id_polecenia == _POL_ZAGRANICZNY:
-            self._ustaw_zajety(False)
             self._pokaz_wynik_zagraniczny(wynik)
             self.odswiez()
         elif id_polecenia == _POL_ODLICZENIE_IMPORTU:
-            self._ustaw_zajety(False)
             # Zdanie o złożonym JPK (wynik usługi) trzeba pokazać, bo sama zmiana nie dociera do pliku.
             if isinstance(wynik, str) and wynik.strip():
                 QMessageBox.information(self, "Prawo do odliczenia importu", wynik.strip())
             self.odswiez()
+        elif id_polecenia == _POL_PODZIAL_KORYGOWANIA:
+            QMessageBox.information(
+                self,
+                "Podział korekty zakupu",
+                "Zapisano podział korekty zakupu między faktury pierwotne.",
+            )
+            self.odswiez()
         elif id_polecenia == _POL_ADRES_DOSTAWCY:
-            self._ustaw_zajety(False)
             self.odswiez()
         elif id_polecenia == _POL_ZAPLATA_KASOWA:
-            self._ustaw_zajety(False)
             QMessageBox.information(
                 self,
                 "Zapłata na metodzie kasowej",
@@ -974,7 +997,6 @@ class EkranFakturyZakupu(QWidget):
         elif id_polecenia == _POL_RR_ROLNICY:
             self._rolnicy = tuple(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_RR_ROLNIK:
-            self._ustaw_zajety(False)
             QMessageBox.information(
                 self,
                 "Rolnik zapisany",
@@ -982,7 +1004,6 @@ class EkranFakturyZakupu(QWidget):
             )
             self.odswiez()
         elif id_polecenia == _POL_RR_ZMIEN_ROLNIKA:
-            self._ustaw_zajety(False)
             QMessageBox.information(
                 self,
                 "Rolnik zmieniony",
@@ -990,7 +1011,6 @@ class EkranFakturyZakupu(QWidget):
             )
             self.odswiez()
         elif id_polecenia == _POL_RR_WYSTAW:
-            self._ustaw_zajety(False)
             assert isinstance(wynik, WynikRR)
             QMessageBox.information(
                 self,
@@ -999,7 +1019,6 @@ class EkranFakturyZakupu(QWidget):
             )
             self.odswiez()
         elif id_polecenia == _POL_RR_ZAPLAC:
-            self._ustaw_zajety(False)
             assert isinstance(wynik, WynikZaplatyRR)
             # Prawo do odliczenia i zwrot w KPiR zmieniają skutek zapłaty, więc okno podaje je wprost.
             prawo = (
@@ -1019,7 +1038,6 @@ class EkranFakturyZakupu(QWidget):
             )
             self.odswiez()
         elif id_polecenia == _POL_RR_KOREKTA:
-            self._ustaw_zajety(False)
             assert isinstance(wynik, WynikKorektyRR)
             linie = [
                 f"Wystawiono fakturę VAT RR KOREKTA {wynik.numer} do faktury pierwotnej.",
@@ -1034,12 +1052,10 @@ class EkranFakturyZakupu(QWidget):
             QMessageBox.information(self, "Faktura VAT RR KOREKTA", "\n".join(linie))
             self.odswiez()
         elif id_polecenia == _POL_RR_COFNIJ_ZAPLATE:
-            self._ustaw_zajety(False)
             assert isinstance(wynik, WynikCofnieciaZaplatyRR)
             QMessageBox.information(self, "Zapłata cofnięta", f"Cofnięto zapłatę faktury VAT RR {wynik.numer}.")
             self.odswiez()
         elif id_polecenia == _POL_RR_ROZLICZ_KOREKTE:
-            self._ustaw_zajety(False)
             assert isinstance(wynik, WynikRozliczeniaKorektyRR)
             komunikat = f"Rozliczono korektę VAT RR {wynik.numer}: {wynik.powod}."
             if wynik.korekta_jpk is not None:
@@ -1047,34 +1063,25 @@ class EkranFakturyZakupu(QWidget):
             QMessageBox.information(self, "Korekta rozliczona", komunikat)
             self.odswiez()
         elif id_polecenia == _POL_RR_PDF:
-            self._ustaw_zajety(False)
             self._otworz_plik_rr(str(wynik))
         elif id_polecenia == _POL_WEWNETRZNY:
-            self._ustaw_zajety(False)
             self._pokaz_wynik_wewnetrzny(wynik)
         elif id_polecenia == _POL_ANULUJ_WEWNETRZNY:
-            self._ustaw_zajety(False)
             QMessageBox.information(self, "Anulowano", str(wynik))
         elif id_polecenia in (_POL_DOWOD_PRZEMIESZCZENIA, _POL_STAWKA_PRZEMIESZCZENIA):
-            self._ustaw_zajety(False)
             tytul = "Dowód wywozu" if id_polecenia == _POL_DOWOD_PRZEMIESZCZENIA else "Stawka krajowa"
             QMessageBox.information(self, tytul, str(wynik))
         elif id_polecenia in (_POL_ANULUJ_PRZEMIESZCZENIE, _POL_ANULUJ_CALL_OFF, _POL_ANULUJ_ZDARZENIE_CALL_OFF):
-            self._ustaw_zajety(False)
             QMessageBox.information(self, "Anulowanie", str(wynik))
-        elif id_polecenia == _POL_WYCOFAJ_DOSTAWE_ART17:
-            self._ustaw_zajety(False)
-            QMessageBox.information(self, "Wycofanie dostawy z art. 17", str(wynik))
+        elif id_polecenia in (_POL_WYCOFAJ_DOSTAWE_ART17, _POL_WYCOFAJ_IMPORT_USLUG):
+            QMessageBox.information(self, _tytul_wycofania(id_polecenia), str(wynik))
             # Lista musi pokazać wiersz po wycofaniu, a nie stan sprzed niego.
             self.odswiez()
         elif id_polecenia in (_POL_ZAMKNIJ_WYLACZENIE, _POL_USTANIE_WYLACZENIA, _POL_OTWARTE_WYLACZENIA):
-            self._ustaw_zajety(False)
             QMessageBox.information(self, "Wyłączenia z art. 13 ust. 4", str(wynik))
         elif id_polecenia == _POL_PRZEMIESZCZENIE:
-            self._ustaw_zajety(False)
             self._pokaz_wynik_przemieszczenia(wynik)
         elif id_polecenia == _POL_CALL_OFF:
-            self._ustaw_zajety(False)
             assert isinstance(wynik, tuple)
             id_wysylki, uwaga_wysylki = wynik
             tekst = f"Zapisano wysyłkę call-off id={id_wysylki}."
@@ -1082,7 +1089,6 @@ class EkranFakturyZakupu(QWidget):
                 self, "Magazyn call-off", tekst if uwaga_wysylki is None else f"{tekst} {uwaga_wysylki}"
             )
         elif id_polecenia == _POL_CALL_OFF_ZDARZENIE:
-            self._ustaw_zajety(False)
             # Przejęcie zwraca numer zdarzenia (do anulowania), powrót (numer zdarzenia, uwaga), ustanie i rozliczenie
             # (id, numer WEW, uwaga). Zdanie o korekcie dopisuje się tylko wtedy, gdy nie jest None.
             uwaga: str | None = None
@@ -1098,16 +1104,12 @@ class EkranFakturyZakupu(QWidget):
                     uwaga = wynik[2]
             QMessageBox.information(self, "Magazyn call-off", tekst if uwaga is None else f"{tekst} {uwaga}")
         elif id_polecenia == _POL_CALL_OFF_LISTA:
-            self._ustaw_zajety(False)
             QMessageBox.information(self, "Otwarte wysyłki call-off", self._opis_otwartych(wynik))
         elif id_polecenia == _POL_CALL_OFF_ZDARZENIA_LISTA:
-            self._ustaw_zajety(False)
             QMessageBox.information(self, "Zdarzenia call-off", self._opis_zdarzen_call_off(wynik))
         elif id_polecenia == _POL_REPREZENTACJA:
-            self._ustaw_zajety(False)
             self.odswiez()
         elif id_polecenia == _POL_POMIN:
-            self._ustaw_zajety(False)
             # `odswiez` przeładowuje listę z bazy — dopiero wtedy
             # `wiersz.pominieta` i `status_opis` mówią prawdę, a przycisk
             # dostaje nową etykietę przez `_ustaw_stan_przyciskow`.
@@ -1155,7 +1157,7 @@ class EkranFakturyZakupu(QWidget):
         if id_polecenia in _POLECENIA_ZAJMUJACE:
             self._ustaw_zajety(False)
         if (
-            id_polecenia == _POL_WYCOFAJ_DOSTAWE_ART17
+            id_polecenia in (_POL_WYCOFAJ_DOSTAWE_ART17, _POL_WYCOFAJ_IMPORT_USLUG)
             and isinstance(wyjatek, NieprawidloweDaneError)
             and wyjatek.kod == "rejestr_vat.dostawa_art17_inny_rok"
             and self._wycofanie_czeka is not None
@@ -1164,7 +1166,7 @@ class EkranFakturyZakupu(QWidget):
             czekajace, self._wycofanie_czeka = self._wycofanie_czeka, None
             odpowiedz = QMessageBox.question(
                 self,
-                "Wycofanie dostawy z art. 17",
+                _tytul_wycofania(id_polecenia),
                 f"{wyjatek}\n\nWycofać mimo to?",
             )
             if odpowiedz == QMessageBox.StandardButton.Yes:
@@ -1273,6 +1275,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_stawka_przemieszczenia.setEnabled(wolny)
         self._przycisk_anuluj_call_off.setEnabled(wolny)
         self._przycisk_wycofaj_dostawe_art17.setEnabled(wolny)
+        self._przycisk_wycofaj_import_uslug.setEnabled(wolny)
         self._przycisk_anuluj_zdarzenie_call_off.setEnabled(wolny)
         self._przycisk_powrot_wylaczenia.setEnabled(wolny)
         self._przycisk_ustanie_wylaczenia.setEnabled(wolny)
@@ -1834,14 +1837,16 @@ class EkranFakturyZakupu(QWidget):
         )
 
     def _pokaz_wynik_zaksiegowania(self, wynik) -> None:
-        if wynik.wpis_id is None and wynik.rejestr_vat_id is None:
+        if wynik.wpis_id is None and wynik.rejestr_vat_id is None and wynik.opis_kosztu is None:
             QMessageBox.information(
                 self,
                 "Faktura odfiltrowana",
                 "Sprzedawca testowy (api-test) — faktura NIE została zaksięgowana.",
             )
             return
-        if wynik.wpis_id is None:
+        if wynik.wpis_id is None and wynik.rejestr_vat_id is None:
+            tresc = "Zaksięgowano korektę bez wpisu KPiR i bez wiersza rejestru VAT."
+        elif wynik.wpis_id is None:
             tresc = "Zaksięgowano korektę tylko w VAT, bez wpisu KPiR."
         else:
             tresc = f"Zaksięgowano jako kpir_wpis id={wynik.wpis_id}."
@@ -2253,17 +2258,27 @@ class EkranFakturyZakupu(QWidget):
 
     def _wycofaj_dostawe_art17(self) -> None:
         """Wycofanie dostawy z art. 17 zaznaczonej faktury zakupu: ta sama funkcja co `rejestr-vat
-        dostawa-art17-anuluj` i strona. Storno kosztu w KPiR wchodzi w miesiąc podanej daty, a zapłaty z wyciągu
-        się rozpinają (ich różnice kursowe stornują się w późniejszym z miesięcy: wycofania albo zapłaty)."""
+        dostawa-art17-anuluj` i strona."""
+        self._wycofaj_zakup_poza_ksef(_POL_WYCOFAJ_DOSTAWE_ART17)
+
+    def _wycofaj_import_uslug(self) -> None:
+        """Wycofanie importu usług zaznaczonej faktury zakupu: ta sama funkcja co `rejestr-vat import-uslug-anuluj`
+        i strona."""
+        self._wycofaj_zakup_poza_ksef(_POL_WYCOFAJ_IMPORT_USLUG)
+
+    def _wycofaj_zakup_poza_ksef(self, id_polecenia: str) -> None:
+        """Wspólne pytania przed wycofaniem zakupu spoza KSeF. Storno kosztu w KPiR wchodzi w miesiąc podanej daty,
+        a zapłaty z wyciągu się rozpinają (ich różnice kursowe stornują się w późniejszym z miesięcy:
+        wycofania albo zapłaty)."""
         wiersz = self._zaznaczony_wiersz()
         if wiersz is None:
             return
-        tytul = "Wycofanie dostawy z art. 17"
+        tytul = _tytul_wycofania(id_polecenia)
         tekst_daty, ok = QInputDialog.getText(
             self,
             tytul,
             "Data wycofania (RRRR-MM-DD). Storno kosztu wchodzi w ten miesiąc, który musi być otwarty: koszty do ich "
-            "wysokości, nadwyżka do przychodu (kol. 10). Odmowa, gdy miesiąc obowiązku VAT dostawy albo miesiąc storna "
+            "wysokości, nadwyżka do przychodu (kol. 10). Odmowa, gdy miesiąc obowiązku VAT zakupu albo miesiąc storna "
             "jest zamknięty. Zapłaty z wyciągu są rozpinane, a ich różnice kursowe stornują się w miesiącu późniejszej z dat: "
             "wycofania albo zapłaty:",
         )
@@ -2276,31 +2291,40 @@ class EkranFakturyZakupu(QWidget):
         odpowiedz = QMessageBox.question(
             self,
             tytul,
-            f"Wycofać dostawę z faktury {wiersz.numer_faktury} ze storno kosztu w miesiącu {tekst_daty.strip()}? "
-            "Oba wiersze rejestru VAT dostają znacznik anulowania i wypadają z JPK. Cofnięcia nie ma.",
+            tresc_pytania_wycofania(
+                import_uslug=id_polecenia == _POL_WYCOFAJ_IMPORT_USLUG,
+                numer=wiersz.numer_faktury,
+                data=tekst_daty.strip(),
+            ),
         )
         if odpowiedz != QMessageBox.StandardButton.Yes:
             return
-        self._wyslij_wycofanie(wiersz.id, tekst_daty.strip(), powod.strip())
+        self._wyslij_wycofanie(wiersz.id, tekst_daty.strip(), powod.strip(), pol_id=id_polecenia)
 
-    def _wyslij_wycofanie(self, faktura_id: int, data: str, powod: str, *, potwierdzam_inny_rok: bool = False) -> None:
-        """Jedno wejście do wycofania dostawy: pierwsze wysłanie i ponowienie po potwierdzeniu storna w innym roku."""
+    def _wyslij_wycofanie(
+        self, faktura_id: int, data: str, powod: str, *, potwierdzam_inny_rok: bool = False, pol_id: str | None = None
+    ) -> None:
+        """Jedno wejście do wycofania zakupu spoza KSeF: pierwsze wysłanie i ponowienie po potwierdzeniu storna w innym
+        roku. Ponowienie nie podaje `pol_id`, więc bierze polecenie z pierwszego wysłania."""
+        if pol_id is not None:
+            self._wycofanie_pol = pol_id
         self._wycofanie_czeka = (faktura_id, data, powod)
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
-            _POL_WYCOFAJ_DOSTAWE_ART17,
+            self._wycofanie_pol,
             potwierdzone_w_dialogu(
                 self._watek,
                 partial(
-                    polecenia.wycofaj_dostawe_art17,
+                    polecenia.wycofaj_zakup_poza_ksef,
                     faktura_zakupu_id=faktura_id,
                     data_storna=data,
                     powod=powod,
+                    rodzaj=_rodzaj_wycofania(self._wycofanie_pol),
                     potwierdzam_inny_rok=potwierdzam_inny_rok,
                 ),
             ),
-            opis=f"Wycofanie dostawy z art. 17 (id {faktura_id})",
+            opis=f"{_tytul_wycofania(self._wycofanie_pol)} (id {faktura_id})",
         )
 
     def _anuluj_call_off(self) -> None:
