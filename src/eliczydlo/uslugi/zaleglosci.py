@@ -164,6 +164,7 @@ from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
 from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
+from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.zus import kedu
@@ -1221,6 +1222,7 @@ def _zalegle_zgloszenia_zus(
     Zgłoszenie złożone poza programem zostaje na liście, dopóki nie zostanie odnotowane, więc pozycja nie znika
     przez sam upływ czasu. Okres pozycji to `RRRR-MM` miesiąca, w którym przypada obowiązek."""
     wynik: list[Zaleglosc] = []
+    zlozenia = uslugi_zlozenia.lista(conn)
     for umowa in place_kartoteka.lista_umow(conn):
         if umowa.kod_tytulu is None or umowa.obowiazuje_od < cfg.data_rozpoczecia:
             continue
@@ -1231,7 +1233,9 @@ def _zalegle_zgloszenia_zus(
             conn, osoba_id=umowa.ubezpieczony_id, klucz=f"umowa-{umowa.id}", data=umowa.obowiazuje_od,
             kod_umowy=umowa.kod_tytulu, status_na=umowa.obowiazuje_od,
         )
-        if termin >= dzisiaj or uslugi_zus.zgloszenie_zlozone(cfg, conn, rodzaj=rodzaj, identyfikator=identyfikator):
+        if termin >= dzisiaj or uslugi_zus.zgloszenie_zlozone(
+            cfg, conn, rodzaj=rodzaj, identyfikator=identyfikator, zlozenia=zlozenia
+        ):
             continue
         wynik.append(
             _pozycja(
@@ -1251,7 +1255,7 @@ def _zalegle_zgloszenia_zus(
         termin = terminarz_model.przesun_na_dzien_roboczy(ustawowy)
         identyfikator_zwua = uslugi_zus.identyfikator_zwua_wlasciciela(conn, koniec=koniec)
         zlozone = identyfikator_zwua is not None and uslugi_zus.zgloszenie_zlozone(
-            cfg, conn, rodzaj="ZWUA", identyfikator=identyfikator_zwua
+            cfg, conn, rodzaj="ZWUA", identyfikator=identyfikator_zwua, zlozenia=zlozenia
         )
         if termin < dzisiaj and not zlozone:
             wynik.append(
