@@ -933,19 +933,37 @@ def _wyslij_szkic(
     # pisarz (GUI, zadanie Harmonogramu) mógł w tym oknie przejść to samo
     # sprawdzenie. Dlatego zapis idzie przez `otworz_probe`: kolizję
     # wyłapuje indeks w bazie (migracja 0025), a nie sprawdzenie w kodzie.
-    with transakcja(conn):
-        _wymagaj_szkicu(conn, szkic, xml_bytes, ponowienie=ponowienie)
-        proba_id = otworz_probe(conn, szkic.id, szkic.numer, srodowisko)
+    # Próba i `ksef_session_ref` zapisują się w funkcji zwrotnej, tuż przed POST-em faktury. Wcześniejszy błąd
+    # (logowanie, otwarcie sesji) nie zostawia więc otwartej próby, a próba, która istnieje, zna już numer sesji.
+    proba_id: int | None = None
+
+    def przed_wyslaniem(session_ref: str) -> None:
+        nonlocal proba_id
+        with transakcja(conn):
+            _wymagaj_szkicu(conn, szkic, xml_bytes, ponowienie=ponowienie)
+            proba_id = otworz_probe(conn, szkic.id, szkic.numer, srodowisko)
+            conn.execute(
+                "UPDATE faktura_sprzedazy SET ksef_session_ref = ? WHERE id = ?", (session_ref, szkic.id)
+            )
 
     try:
         base_url = cfg.ksef_base_url(srodowisko)
         wynik_wysylki = ksef_wyslij.wyslij_fakture(
-            base_url, sesja, xml_bytes, client=http, conn=conn
+            base_url, sesja, xml_bytes, client=http, conn=conn, przed_wyslaniem=przed_wyslaniem
         )
     except Exception as blad_wysylki:
+        if proba_id is None:
+            # Przed próbą nic nie poszło do KSeF: stan faktury się nie zmienił, więc nie ma czego zapisywać.
+            if isinstance(blad_wysylki, httpx.HTTPError):
+                raise KsefError(
+                    f"Nie udało się wysłać faktury {szkic.numer} do KSeF ({nazwa_bledu(blad_wysylki)}). Faktura "
+                    "na pewno nie wyszła i czeka jako szkic.",
+                    kod="ksef.wyslij",
+                ) from blad_wysylki
+            raise
         # Wyjątek z warstwy HTTP nie rozstrzyga, czy żądanie doszło do
         # KSeF: timeout i zerwane połączenie wyglądają tak samo po stronie
-        # klienta niezależnie od tego, co zdążył zrobić serwer. Próba
+        # klienta niezależnie od tego, co zdołał zrobić serwer. Próba
         # zostaje więc OTWARTA — zamknie ją dopiero sprawdzenie stanu po
         # stronie KSeF. Zapisujemy tylko treść błędu, do diagnozy.
         with transakcja(conn):
@@ -954,6 +972,14 @@ def _wyslij_szkic(
                 (f"{nazwa_bledu(blad_wysylki)}: {blad_wysylki}", proba_id),
             )
         raise
+
+    if proba_id is None:
+        # Wysyłka wróciła bez wywołania `przed_wyslaniem`: nie wiadomo, czy i z jaką próbą poszła, więc
+        # wynik nie zapisuje się do faktury.
+        raise KsefError(
+            f"Wysyłka faktury {szkic.numer} wróciła bez zapisu próby wysyłki. Wynik nie został zapisany.",
+            kod="ksef.wyslij",
+        )
 
     if wynik_wysylki.odrzucona:
         # Twarde „nie" od KSeF. Zapis odmowy i zamknięcie próby idą w
