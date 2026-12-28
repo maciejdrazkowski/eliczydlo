@@ -463,7 +463,9 @@ SprzedazWiersz z `TypDokumentu` WEW, `BFK` i `NrKontrahenta` BRAK.
   przekazanie z prawem do odliczenia z tą samą datą zdarzenia (art. 19a ust. 1), a ten
   prezent też jako przekazanie. Gdy takich nie ma, prezent wchodzi z VAT. Odmowę
   wywołuje też przekazanie z prawem do odliczenia, gdy suma przekracza 100 zł, a są
-  zwolnione prezenty tej osoby; bez nich przekazanie dostaje VAT. Gdy JPK za ten
+  zwolnione prezenty tej osoby; bez nich przekazanie dostaje VAT. Zwolnione z
+  zamkniętego miesiąca nie dają się anulować w programie: nie wywołują odmowy, a bieżący wpis dostaje VAT
+  i uwagę z ich numerami do korekty JPK poza programem. Gdy JPK za ten
   okres jest już złożony, trzeba złożyć jego korektę.
 - `uzycie`: użycie towaru z przedsiębiorstwa na cele inne niż działalność (art. 8
   ust. 2 pkt 1). Podstawa to koszt świadczenia (art. 29a ust. 5). Wymaga prawa do
