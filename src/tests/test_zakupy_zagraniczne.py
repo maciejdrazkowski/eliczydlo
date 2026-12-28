@@ -1671,3 +1671,77 @@ def test_nota_z_dodatnia_roznica_to_odmowa_bez_zapisu(cfg, conn):
 
     assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == 1
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_import_uslug").fetchone()[0] == 1
+
+
+def test_adapter_korekty_importu_ma_wszystkie_argumenty_nazwane():
+    # Adapter wołany z okna, strony i CLI: `*, kontekst` jak u reszty adapterów zapisu (okno zawsze przekazuje kontekst).
+    import inspect
+
+    from eliczydlo.klienci import polecenia
+
+    parametry = list(inspect.signature(polecenia.korekta_importu_uslug_zagranicznego).parameters.values())
+    assert [p.name for p in parametry[:2]] == ["cfg", "conn"]
+    assert all(p.kind is inspect.Parameter.KEYWORD_ONLY for p in parametry[2:])
+    assert all(p.default is inspect.Parameter.empty for p in parametry[2:]), "bez wartości domyślnych"
+
+
+def test_adapter_korekty_importu_odmawia_zla_date_bez_zapisu(cfg, conn):
+    from eliczydlo.klienci import polecenia
+
+    oznacz_profil_vat(conn, status_vat="czynny")
+    faktura = _dodaj(cfg, conn, ("2026-09-08", "DA-ADAPTER-1", _DOSTAWCA_A, "PLN", "1000.00", None, None, "1000.00", "230.00"))
+
+    with pytest.raises(NieprawidloweDaneError, match="RRRR-MM-DD"):
+        polecenia.korekta_importu_uslug_zagranicznego(
+            cfg,
+            conn,
+            kontekst=_kontekst(),
+            faktura_zakupu_id=faktura.faktura_zakupu_id,
+            numer="DA-NOTA-ZLA",
+            data_wystawienia="2026-13-40",
+            data_otrzymania="2026-09-20",
+            data_przyczyny="2026-09-08",
+            przyczyna_korekty="pozostale",
+            kwota_netto_roznicy="-200,00",
+        )
+
+    assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == 1
+    assert _koszty_kpir(conn, "2026-09") == Decimal("1000.00")
+
+
+def test_cli_korekty_importu_uslug_zapisuje_note_i_koszt_800(cfg, tmp_path, capsys):
+    # Import 1000,00 zł netto z 8.09.2026, nota -200,00 zł otrzymana tego dnia, przyczyna „pozostałe”. Ręcznie: koszt
+    # KPiR 1000,00 − 200,00 = 800,00 zł, nota ma netto −200,00 zł w bazie.
+    sciezka_bazy = cfg.sciezka("baza_danych")
+    sciezka_bazy.parent.mkdir(parents=True, exist_ok=True)
+    baza = db.polacz(sciezka_bazy)
+    db.migruj(baza)
+    zasiej_zbieg_tytulow(baza)
+    oznacz_podmiot(baza)
+    oznacz_profil_vat(baza, status_vat="czynny")
+    kpir_model.zapisz_remanent_poczatkowy(baza, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    wynik = _dodaj(cfg, baza, ("2026-09-08", "DA-CLI-NOTA", _DOSTAWCA_A, "PLN", "1000.00", None, None, "1000.00", "230.00"))
+    baza.commit()
+    baza.close()
+
+    kod = main([
+        "--config", str(tmp_path / "config.toml"),
+        "rejestr-vat", "import-uslug-korekta",
+        "--faktura", str(wynik.faktura_zakupu_id),
+        "--numer", "DA-NOTA-CLI",
+        "--data-wystawienia", "2026-09-20",
+        "--data-otrzymania", "2026-09-20",
+        "--data-przyczyny", "2026-09-08",
+        "--przyczyna", "pozostale",
+        "--kwota-roznicy", "-200,00",
+    ])
+
+    assert kod == 0
+    baza = db.polacz(sciezka_bazy)
+    try:
+        assert baza.execute(
+            "SELECT netto FROM faktura_zakupu WHERE koryguje_faktura_zakupu_id = ?", (wynik.faktura_zakupu_id,)
+        ).fetchone() == ("-200.00",)
+        assert _koszty_kpir(baza, "2026-09") == Decimal("800.00")
+    finally:
+        baza.close()
