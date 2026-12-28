@@ -17,7 +17,6 @@ from pathlib import Path
 
 from tests.conftest import kontekst_testowy
 from tests.test_kpir_korekta_kosztu import _korekta_srodka_eur, _srodek_eur_z_rejestrem
-from tests.web import dane_testowe
 from tests.web.dane_faktur import TOKEN, liczba, wiersz, wstaw_fakture_zakupu, zapisz_xml_korekty
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 
@@ -143,7 +142,6 @@ def test_zaksiegowanie_korekty_srodka_bez_czynnego_wiersza_pokazuje_zdanie_o_roz
     o rozbieżności, bo trasa dokleja `wynik.informacja` w `_opis_zaksiegowania`.
     Ręcznie: korekta -1 000 EUR x 4,3000 = -4 300,00 zł netto (kurs PIT oryginału); kurs VAT oryginału 4,3000."""
     kontekst = kontekst_testowy("strona: korekta srodka")
-    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
     korekta = _korekta_srodka_eur(
         baza_ksiegowa, tmp_path, nr_ksef="WEB-EUR-KOR", netto="-1000.00", vat="-230.00", brutto="-1230.00",
         oryginal="WEB-EUR-SRODEK",
