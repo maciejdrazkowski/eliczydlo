@@ -555,7 +555,10 @@ def test_pit4r_nie_potraca_wynagrodzenia_za_miesiac_zaplaconego_po_terminie(tmp_
         conn, rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT4, data_wplaty=date(2027, 2, 5), okres="2026-12",
         kwota=Decimal("291"),
     )
-    xml, _wydruk = uslugi_place.zbuduj_pit4r(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15), terminowosc=TERMINOWO_WSZYSTKIE)
+    # Grudzień wpłacono po terminie, więc odpowiedź o nim to „nie”; „tak” przy tej wpłacie odmawia (Y07-11).
+    xml, _wydruk = uslugi_place.zbuduj_pit4r(
+        cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15), terminowosc="11:tak,12:nie"
+    )
     pola = _pola(xml)
     assert pola["P_144"] == "1"
     assert pola["P_145"] == "0"
