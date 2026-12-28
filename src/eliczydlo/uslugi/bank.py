@@ -404,6 +404,7 @@ class WynikRozstrzygniecia:
     eksport: list[Path]  # pliki wyciągów po regeneracji; przy różnicy kursowej też `kpir-RRRR.csv`
     uwagi: str  # dopiski kontroli zakupu (art. 108g, 105a) dla wskazanej faktury; "" gdy nie ma czego pokazać
     ostrzezenia: list[str]  # rozchód z rachunku walutowego, patrz `bank.dopasowanie.zatwierdz_dopasowanie`
+    uwagi_faktur: tuple[str, ...] = ()  # rozdział zapłaty: „faktura {id}: {uwagi}” dla faktur z niepustymi uwagami kontroli
 
 
 def zatwierdz_dopasowanie(
@@ -654,8 +655,15 @@ def rozdziel_zaplate_zakupu(
         ostrzezenia = bank_dopasowanie.rozdziel_zaplate_zakupu(
             conn, pozycja_id, przydzialy=przydzialy, zaplata_mpp=zaplata_mpp, zgoda_na_nadplate=zgoda_na_nadplate
         )
+        uwagi_faktur = tuple(
+            f"faktura {faktura_id}: {tekst}"
+            for faktura_id, _ in przydzialy
+            if (tekst := bank_dopasowanie.uwagi_zakupu_przy_rozstrzygnieciu(conn, pozycja_id, faktura_id))
+        )
         eksport, ostrzezenie = eksportuj_po_zapisie(cfg, conn)
-        return WynikRozstrzygniecia(eksport=eksport, uwagi="", ostrzezenia=[*ostrzezenia, *_dopisz(ostrzezenie)])
+        return WynikRozstrzygniecia(
+            eksport=eksport, uwagi="", ostrzezenia=[*ostrzezenia, *_dopisz(ostrzezenie)], uwagi_faktur=uwagi_faktur
+        )
 
 
 def cofnij_rozdzial_zakupu(

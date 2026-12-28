@@ -11939,6 +11939,8 @@ def _polecenie_bank_rozdziel_zakupu(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(f"Pozycja {args.pozycja}: zapisano rozdział na {len(przydzialy)} faktur zakupu.")
+    for uwaga in wynik.uwagi_faktur:
+        print(uwaga)
     _wypisz_rozstrzygniecie(wynik)
     return 0
 

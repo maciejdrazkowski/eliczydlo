@@ -1309,7 +1309,11 @@ def rozdziel_zakupu(
                 zaplata_mpp=zaplata_mpp,
                 zgoda_na_nadplate=zgoda_na_nadplate.strip() == "tak",
             )
-            return _wynik_zapisu(f"Pozycja #{pozycja}: wydatek rozdzielony na {len(podzial)} faktur zakupu.", wynik_rozdzialu.ostrzezenia)
+            uwagi = wynik_rozdzialu.uwagi_faktur
+            tekst = f"Pozycja #{pozycja}: wydatek rozdzielony na {len(podzial)} faktur zakupu." + "".join(f" {uwaga}" for uwaga in uwagi)
+            wynik = _wynik_zapisu(tekst, wynik_rozdzialu.ostrzezenia)
+            # Uwagi kontroli zakupu zostają na ekranie: przeładowanie widoku by je zgubiło.
+            return {**wynik, "zostaje_na_ekranie": bool(uwagi) or bool(wynik["zostaje_na_ekranie"])}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,

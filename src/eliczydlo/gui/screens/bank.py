@@ -1303,7 +1303,7 @@ class EkranBank(QWidget):
             self._po_cofnieciu_brak()
         elif id_polecenia == _POL_ROZDZIEL_ZAKUPU:
             self._ustaw_zajety(False)
-            self._po_rozdziale_zakupu()
+            self._po_rozdziale_zakupu(wynik)
         elif id_polecenia == _POL_COFNIJ_ROZDZIAL_ZAKUPU:
             self._ustaw_zajety(False)
             self._po_cofnieciu_rozdzialu_zakupu()
@@ -1959,7 +1959,7 @@ class EkranBank(QWidget):
         )
         self._pokaz()
 
-    def _po_rozdziale_zakupu(self) -> None:
+    def _po_rozdziale_zakupu(self, wynik: object) -> None:
         # Rozdzielona pozycja znika z lokalnej listy „do przejrzenia”: odświeżenie z bazy tej listy nie zmienia.
         if self._rozdzial_czeka is not None:
             pozycja_id, _, _ = self._rozdzial_czeka
@@ -1970,6 +1970,9 @@ class EkranBank(QWidget):
             "Rozdział zapłaty zakupu",
             "Zmiana zapisana. Rozdzielony wydatek znika z listy „do przejrzenia”, a po cofnięciu na nią wraca.",
         )
+        # Uwagi kontroli zakupu (art. 108g, 105a) dla każdej faktury z rozdziału, osobnym oknem.
+        if isinstance(wynik, WynikRozstrzygniecia) and wynik.uwagi_faktur:
+            QMessageBox.information(self, "Uwagi przy rozdziale", "\n".join(wynik.uwagi_faktur))
         self._pokaz()
 
     def _po_cofnieciu_rozdzialu_zakupu(self) -> None:

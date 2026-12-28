@@ -408,7 +408,7 @@ python -m eliczydlo bank rozdziel --pozycja ID --faktura ID:KWOTA [--faktura ID:
 python -m eliczydlo bank rozdziel-zakupu --pozycja ID --przydzial FAKTURA:KWOTA [--przydzial ...] [--mpp tak|nie] [--zgoda-na-nadplate]
     Rozdziela JEDEN wydatek z wyciągu na kilka faktur zakupu w złotych (`uslugi.bank.rozdziel_zaplate_zakupu`; okno i strona
     wołają tę samą funkcję). Te same warunki i odmowy co przy wpłacie, plus odpowiedź o MPP: `--mpp tak` dotyczy każdej
-    faktury przelewu, `--mpp nie` tylko tych, które jej wymagają (zob. sekcję o MPP). Cofa `bank cofnij-rozdzial-zakupu --pozycja ID`.
+    faktury przelewu, `--mpp nie` tylko tych, które jej wymagają (zob. sekcję o MPP). Po zapisie wypisuje uwagi kontroli zakupu (art. 108g, 105a) dla każdej faktury, która je ma; okno i strona pokazują te same. Cofa `bank cofnij-rozdzial-zakupu --pozycja ID`.
 
 python -m eliczydlo bank eksportuj
     Regeneruje `dane/eksport/wyciagi-{rok}.csv` dla każdego roku obecnego
