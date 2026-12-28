@@ -213,9 +213,9 @@ def test_raty_vat_z_decyzji_w_bazie_wchodza_do_kwoty_za_okres_a_odsetki_sa_nie_w
     widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
 
     assert [w.klucz for w in wynik.wiersze] == [KLUCZ]
-    assert wynik.wiersze[0].kwota_tekst == "8000,00 zł za 2026-10"
+    assert wynik.wiersze[0].kwota_tekst == "8\u00a0000,00 zł za 2026-10"
     liczby = dict(widok.liczby)
-    assert liczby["Zaległy VAT za okres"] == "8000,00 zł"
+    assert liczby["Zaległy VAT za okres"] == "8\u00a0000,00 zł"
     assert liczby["Odsetki na dziś"] == "nie wiadomo"
     assert "składa się z rat z decyzji" in widok.ile
 
@@ -239,8 +239,8 @@ def test_zaplacona_rata_wypada_z_kwoty_a_pozostala_zostaje(jdg):
     wynik = silnik.wykryj(cfg, conn, dzisiaj=DZIS)
     liczby = dict(silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS).liczby)
 
-    assert [w.kwota_tekst for w in wynik.wiersze] == ["4000,00 zł za 2026-10"]
-    assert liczby["Zaległy VAT za okres"] == "4000,00 zł"
+    assert [w.kwota_tekst for w in wynik.wiersze] == ["4\u00a0000,00 zł za 2026-10"]
+    assert liczby["Zaległy VAT za okres"] == "4\u00a0000,00 zł"
 
 
 def test_spolka_z_oo_z_kartoteka_spolki_dostaje_b01(tmp_path):
