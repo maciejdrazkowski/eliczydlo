@@ -56,7 +56,7 @@ def conn(tmp_path: Path):
 def dzis_marzec_2027(monkeypatch):
     """Wniosek i postanowienie nie mogą mieć daty z przyszłości. Testy tej części pracują w 2027 roku, więc
     ustawiają dzień zamiast zegara."""
-    monkeypatch.setattr(ur, "_dzis", lambda: date(2027, 3, 1), raising=False)
+    monkeypatch.setattr(ur, "_dzis", lambda: date(2027, 3, 1))
 
 
 @pytest.fixture

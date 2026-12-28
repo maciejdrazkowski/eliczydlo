@@ -70,7 +70,7 @@ def _watek(qtbot, tmp_path: Path, pomost_zadan) -> tuple[Konfiguracja, WatekBazy
 @pytest.fixture(autouse=True)
 def dzis_marzec_2027(monkeypatch):
     """Wnioski i postanowienia z 2027 roku nie mogą mieć daty z przyszłości: testy ustawiają dzień zamiast zegara."""
-    monkeypatch.setattr(uslugi_rachunek_vat, "_dzis", lambda: date(2027, 3, 1), raising=False)
+    monkeypatch.setattr(uslugi_rachunek_vat, "_dzis", lambda: date(2027, 3, 1))
 
 
 @pytest.fixture

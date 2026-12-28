@@ -24,7 +24,7 @@ from tests.web.pomocnicze_ekranow import token_formularza, wiersze
 @pytest.fixture(autouse=True)
 def dzis_marzec_2027(monkeypatch):
     """Wnioski i postanowienia z 2027 roku nie mogą mieć daty z przyszłości: testy ustawiają dzień zamiast zegara."""
-    monkeypatch.setattr(uslugi_rachunek_vat, "_dzis", lambda: date(2027, 3, 1), raising=False)
+    monkeypatch.setattr(uslugi_rachunek_vat, "_dzis", lambda: date(2027, 3, 1))
 
 _AKCJA_WNIOSEK = "/skrzynka/rachunek/wniosek/dodaj"
 _AKCJA_POSTANOWIENIE = "/skrzynka/rachunek/wniosek/postanowienie"
