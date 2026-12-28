@@ -742,8 +742,9 @@ def ustaw_odliczenie(
                 lata.add(int(str(po_kwoty[0])[:4]))
             if rok_korekty is not None:
                 lata.add(rok_korekty)
-            for rok_do_eksportu in sorted(lata):
-                po_zatwierdzeniu(conn, lambda r=rok_do_eksportu: eksportuj_po_zmianie(cfg, conn, r))
+            if lata:
+                lata_do_eksportu = sorted(lata)
+                po_zatwierdzeniu(conn, lambda: eksportuj_po_zmianie(cfg, conn, *lata_do_eksportu))
     return uwaga
 
 
