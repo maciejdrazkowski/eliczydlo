@@ -161,7 +161,7 @@ def _uruchom_watek(qtbot, pomost_zadan, tmp_path, cfg_kwargs=None, przygotuj=Non
     oznacz_podmiot(conn_setup)
     oznacz_profil_vat(conn_setup, czestotliwosc_jpk=czestotliwosc_jpk)
     if przygotuj is not None:
-        przygotuj(conn_setup)
+        przygotuj(conn_setup, cfg)
     conn_setup.close()
 
     watek = WatekBazy(cfg, sciezka_bazy)
@@ -214,7 +214,7 @@ def test_blokada_pokazuje_problem_i_pelny_tekst_rozwiazania_z_faktura_id(
         qtbot,
         pomost_zadan,
         tmp_path,
-        przygotuj=lambda conn: _dodaj_niezaksiegowana_fakture_sprzedazy(
+        przygotuj=lambda conn, _cfg: _dodaj_niezaksiegowana_fakture_sprzedazy(
             conn, numer=f"FS/{ROK}/1", data_wystawienia=f"{OKRES}-15"
         ),
     )
@@ -278,7 +278,7 @@ def test_wyslij_woloa_adapter_z_poprawnymi_argumentami(
         tmp_path,
         cfg_kwargs={"srodowisko_jpk": "prod"},
         # Wysyłka odmawia bez znanego P_39, więc scena podaje jawne zero (brak nadwyżki).
-        przygotuj=lambda conn: uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, OKRES, "0", kontekst=kontekst_testowy()),
+        przygotuj=lambda conn, cfg: uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, OKRES, "0", kontekst=kontekst_testowy()),
     )
     try:
         ekran = EkranWysylkiMiesiaca(cfg, watek, _stan_aplikacji())
@@ -360,7 +360,7 @@ def test_blad_polaczenia_przy_wysylce_pokazuje_zdanie_nie_dialog(
         pomost_zadan,
         tmp_path,
         # Wysyłka odmawia bez znanego P_39, więc scena podaje jawne zero (brak nadwyżki).
-        przygotuj=lambda conn: uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, OKRES, "0", kontekst=kontekst_testowy()),
+        przygotuj=lambda conn, cfg: uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, OKRES, "0", kontekst=kontekst_testowy()),
     )
     try:
         ekran = EkranWysylkiMiesiaca(cfg, watek, _stan_aplikacji())
@@ -434,7 +434,7 @@ def test_blad_domenowy_przy_wysylce_pokazuje_dialog_i_odswieza(
         pomost_zadan,
         tmp_path,
         # Wysyłka odmawia bez znanego P_39, więc scena podaje jawne zero (brak nadwyżki).
-        przygotuj=lambda conn: uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, OKRES, "0", kontekst=kontekst_testowy()),
+        przygotuj=lambda conn, cfg: uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, OKRES, "0", kontekst=kontekst_testowy()),
     )
     try:
         ekran = EkranWysylkiMiesiaca(cfg, watek, _stan_aplikacji())
@@ -610,7 +610,7 @@ def test_rejestr_zlozen_pokazuje_dra_zlozona_poza_programem(
     urzędu poszedł — a milczenie czytało się jak „nie złożono"."""
     from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 
-    def przygotuj(conn):
+    def przygotuj(conn, _cfg):
         uslugi_zlozenia.odnotuj(
             conn,
             kontekst=kontekst_testowy("test ekranu"),
@@ -689,7 +689,7 @@ def test_odnotowanie_zlozenia_z_okna_zapisuje_wpis_recznie(
         watek.wait()
 
 
-def _zasil_fakture_ze_zwrotem(conn: sqlite3.Connection) -> None:
+def _zasil_fakture_ze_zwrotem(conn: sqlite3.Connection, _cfg) -> None:
     """Należny 230, naliczony 500: P_53 = 270. Zwrot idzie w P_54, więc P_62 zostaje zerem (C119#1)."""
     rv.zasilanie_sprzedaz(
         conn,
@@ -711,7 +711,7 @@ def test_potwierdzenie_wysylki_pokazuje_p54_zamiast_p62_przy_zwrocie(
     przeniesienie 270,00 w P_62 byłoby zdaniem o treści pliku, którego w nim nie ma."""
     cfg = _cfg(tmp_path)
 
-    def przygotuj(conn: sqlite3.Connection) -> None:
+    def przygotuj(conn: sqlite3.Connection, _cfg) -> None:
         # Nadwyżka z poprzedniego okresu jest jawnym zerem: generator bez P_39 odmawia.
         uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, OKRES, "0", kontekst=kontekst_testowy())
         _zasil_fakture_ze_zwrotem(conn)
@@ -783,7 +783,7 @@ def _przygotuj_kwartal_ze_zwrotem(tmp_path):
     należny 230 i zwrot 270, więc kwota 270 w potwierdzeniu kwartalnym byłaby kwotą miesięczną."""
     cfg = _cfg(tmp_path)
 
-    def przygotuj(conn: sqlite3.Connection) -> None:
+    def przygotuj(conn: sqlite3.Connection, _cfg) -> None:
         rv.zasilanie_sprzedaz(
             conn,
             _dodaj_fakture_sprzedazy(
@@ -916,7 +916,7 @@ def test_zmiana_statusu_z_okna_woła_te_sama_usluge_co_cli(
     `zlozenia status`): wpis zostaje, a w bazie zmienia się tylko status."""
     from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 
-    def przygotuj(conn):
+    def przygotuj(conn, _cfg):
         uslugi_zlozenia.odnotuj(
             conn,
             kontekst=kontekst_testowy("test ekranu"),
@@ -1006,7 +1006,7 @@ def _pokaz_okres_kwartalny(qtbot, ekran, okres: str) -> None:
     )
 
 
-def _przygotuj_sprzedaz_pazdziernik(conn: sqlite3.Connection) -> None:
+def _przygotuj_sprzedaz_pazdziernik(conn: sqlite3.Connection, _cfg) -> None:
     rv.zasilanie_sprzedaz(
         conn,
         _dodaj_fakture_sprzedazy(
