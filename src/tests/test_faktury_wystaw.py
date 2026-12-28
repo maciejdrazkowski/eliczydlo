@@ -916,9 +916,13 @@ def test_szkic_bez_proby_z_inna_korekta_nazywa_korygowana_fakture(conn, cfg, moc
     korygowanej faktury ze szkicu, żeby wiadomo było, którą korektę dokończyć. Nic nie zapisano."""
     szkic_id = _szkic_bez_proby_nabywcy_a(cfg, conn, mock_ksef_client, monkeypatch)
     korygowana_id = _wstaw_odrzucona_zastepowana(conn)
-    conn.execute("UPDATE faktura_sprzedazy SET koryguje_fakture_id = ? WHERE id = ?", (korygowana_id, szkic_id))
+    # Korekta (seria FK) wymaga pary koryguje_fakture_id i typ_korekty (CHECK w schemacie).
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET seria = 'FK', koryguje_fakture_id = ?, typ_korekty = 1 WHERE id = ?",
+        (korygowana_id, szkic_id),
+    )
     conn.commit()
-    szkic = numeracja.niedokonczony_szkic(conn, rok=2026)
+    szkic = numeracja.niedokonczony_szkic(conn, rok=2026, seria="FK")
 
     with pytest.raises(FakturyError) as blad:
         wystaw._sprawdz_szkic_innego_nabywcy(
