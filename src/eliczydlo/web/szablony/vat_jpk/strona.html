@@ -117,6 +117,14 @@
                 <button type="submit">Związany ze sprzedażą opodatkowaną</button>
                 {% endif %}
               </form>
+              <form method="post" action="/vat-jpk/zwiazek-zakupu">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <input type="hidden" name="token_operacji" value="{{ z.token_nie_odliczam }}">
+                <input type="hidden" name="okres" value="{{ okres }}">
+                <input type="hidden" name="faktura_zakupu_id" value="{{ z.faktura_zakupu_id }}">
+                <input type="hidden" name="akcja" value="nie_odliczam">
+                <button type="submit">Nie odliczam</button>
+              </form>
             </td>
           </tr>
         {% endfor %}

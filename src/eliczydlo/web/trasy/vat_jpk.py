@@ -204,6 +204,7 @@ def _zakupy_przed_utrata(kon: KontekstEkranu, rok: int) -> list[dict[str, Any]]:
             "vat": kwota(z.vat),
             "data_decyzji": z.data_decyzji.isoformat() if z.data_decyzji is not None else "",
             "token": operacje.nowy_token(),
+            "token_nie_odliczam": operacje.nowy_token(),
         }
         for z in zakupy
     ]
@@ -1143,6 +1144,10 @@ def zwiazek_zakupu(
                 raise ValueError("Brak numeru zakupu w formularzu.")
             if akcja == "ustaw":
                 polecenia.ustaw_zwiazek_zakupu(kon.cfg, kon.conn, int(faktura_zakupu_id), kontekst=kontekst)
+            elif akcja == "nie_odliczam":
+                polecenia.ustaw_zwiazek_zakupu(
+                    kon.cfg, kon.conn, int(faktura_zakupu_id), kontekst=kontekst, zwiazany=False
+                )
             elif akcja == "cofnij":
                 polecenia.cofnij_zwiazek_zakupu(kon.cfg, kon.conn, int(faktura_zakupu_id), kontekst=kontekst)
             else:

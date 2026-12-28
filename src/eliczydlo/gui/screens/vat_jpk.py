@@ -618,10 +618,13 @@ class EkranVatJpk(QWidget):
         self._tabela_zakupow.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self._przycisk_zwiazek = QPushButton("Związany ze sprzedażą opodatkowaną")
         self._przycisk_zwiazek.clicked.connect(self._ustaw_zwiazek)
+        self._przycisk_nie_odliczam = QPushButton("Nie odliczam")
+        self._przycisk_nie_odliczam.clicked.connect(self._nie_odliczam)
         self._przycisk_cofnij_zwiazek = QPushButton("Cofnij decyzję")
         self._przycisk_cofnij_zwiazek.clicked.connect(self._cofnij_zwiazek)
         pasek_zakupow = QHBoxLayout()
         pasek_zakupow.addWidget(self._przycisk_zwiazek)
+        pasek_zakupow.addWidget(self._przycisk_nie_odliczam)
         pasek_zakupow.addWidget(self._przycisk_cofnij_zwiazek)
         pasek_zakupow.addStretch()
         self._grupa_zakupow = QGroupBox("Zakupy sprzed utraty zwolnienia (art. 91 ust. 7d)")
@@ -1011,6 +1014,19 @@ class EkranVatJpk(QWidget):
             polecenia.ustaw_zwiazek_zakupu,
             id_zakupu,
             opis=f"Decyzja: zakup {id_zakupu} związany ze sprzedażą opodatkowaną",
+        )
+
+    def _nie_odliczam(self) -> None:
+        id_zakupu = self._zaznaczony_zakup_id()
+        if id_zakupu is None:
+            return
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZWIAZEK,
+            polecenia.ustaw_zwiazek_zakupu,
+            id_zakupu,
+            opis=f"Decyzja: zakup {id_zakupu} sprzed utraty nie wchodzi do P_48",
+            zwiazany=False,
         )
 
     def _cofnij_zwiazek(self) -> None:
