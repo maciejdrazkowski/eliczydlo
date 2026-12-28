@@ -637,3 +637,20 @@ def test_zmiana_na_tak_z_proporcja_czesciowa_daje_10_lat_i_harmonogram_k44(
     )
     assert pary == sorted((f"{rok}-01", Decimal("500")) for rok in range(2027, 2035))
     assert panel._przycisk_harmonogram.isEnabled()
+
+
+def test_odnotowanie_vat26_po_odmowie_odblokowuje_przycisk(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    # Pojazdu o tym numerze nie ma w rejestrze VAT: usługa odmawia przed zapisem, a odmowa idzie przez router_bledow
+    # do panelu, który odblokowuje przycisk. Data 20.03.2026 jest przeszła, więc odmowa dotyczy numeru, nie daty.
+    cfg, sciezka_bazy = _podmiot(tmp_path)
+    watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
+    panel = PanelKorektVat(cfg, watek)
+    qtbot.addWidget(panel)
+
+    panel._vat26_numer.setText("XX00001")
+    panel._vat26_data.setText("2026-03-20")
+    panel._przycisk_vat26.click()
+
+    qtbot.waitUntil(lambda: panel._wynik.text().startswith("Odmowa:"), timeout=5000)
+    assert panel._wynik.text().startswith("Odmowa: W rejestrze VAT nie ma pojazdu XX00001.")
+    assert panel._przycisk_vat26.isEnabled()
