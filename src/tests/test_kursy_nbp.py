@@ -224,6 +224,33 @@ def test_brak_publikacji_w_granicy_limitu_odmawia():
     assert len(zapytania) == nbp.MAX_DNI_WSTECZ
 
 
+def test_kurs_obowiazujacy_dzis_bez_tabeli_odmawia(monkeypatch):
+    """Dzisiejsza tabela NBP jeszcze nie wyszła (dzień roboczy): wycena bilansowa
+    nie bierze po cichu kursu z wczoraj, tylko zwraca błąd. Ręcznie: 2026-12-01 to
+    wtorek, tabela na ten dzień nie istnieje, więc jedyne zapytanie dotyczy 2026-12-01."""
+    monkeypatch.setattr(nbp, "_dzis", lambda: _WTOREK)
+    zapytania: list[str] = []
+    wynik = nbp.kurs_obowiazujacy("EUR", _WTOREK, client=httpx.Client(transport=_transport(_TABELE_PRZYKLADU, zapytania)))
+    assert wynik.kurs is None
+    assert wynik.tabela is None
+    assert wynik.blad is not None
+    assert "tabela na dziś nie jest jeszcze ogłoszona" in wynik.blad
+    dni = [u.split("/tables/A/")[1].split("/")[0] for u in zapytania]
+    assert dni == ["2026-12-01"], "odmowa bez schodzenia wstecz do 2026-11-30"
+
+
+def test_kurs_obowiazujacy_sobota_bez_tabeli_schodzi_do_piatku(monkeypatch):
+    """Sobota 2026-11-28 bez tabeli nie jest dniem roboczym, więc wycena nadal
+    szuka wstecz i bierze kurs z ostatniego dnia publikacji: piątku 2026-11-27."""
+    sobota = date(2026, 11, 28)
+    monkeypatch.setattr(nbp, "_dzis", lambda: sobota)
+    wynik = nbp.kurs_obowiazujacy("EUR", sobota, client=httpx.Client(transport=_transport(_TABELE_PRZYKLADU, [])))
+    assert wynik.blad is None
+    assert wynik.kurs == Decimal("4.4673")
+    assert wynik.tabela == "231/A/NBP/2026"
+    assert wynik.data_publikacji == _PIATEK
+
+
 # --- uslugi: sklejka ze śladem w dzienniku ---------------------------------
 
 
