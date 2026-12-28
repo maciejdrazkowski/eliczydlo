@@ -15779,10 +15779,15 @@ def _polecenie_diagnostyka_stan(args: argparse.Namespace) -> int:
         conn.close()
     for pozycja in stan.pozycje:
         print(f"[{pozycja.status:5}] {pozycja.obszar}: {pozycja.szczegoly}")
-    print(f"Zdarzenia z ostatniej doby: {stan.zdarzenia_24h}")
-    if stan.nieudane_operacje:
+    if stan.zdarzenia_blad:
+        print(f"Zdarzenia z ostatniej doby: nie udało się sprawdzić ({stan.zdarzenia_blad}).")
+    else:
+        print(f"Zdarzenia z ostatniej doby: {stan.zdarzenia_24h}")
+    if stan.nieudane_operacje_blad:
+        print(f"Nieudane operacje: nie udało się sprawdzić ({stan.nieudane_operacje_blad}).")
+    elif stan.nieudane_operacje:
         print("Nieudane operacje: " + ", ".join(stan.nieudane_operacje))
-    return 0
+    return 1 if stan.zdarzenia_blad or stan.nieudane_operacje_blad else 0
 
 
 def _polecenie_kpir_eksportuj_ksiega(args: argparse.Namespace) -> int:
@@ -23115,7 +23120,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zawieszenie_dodaj.add_argument(
         "--podstawa", required=True, help="skąd wiadomo o zawieszeniu, np. numer wniosku CEIDG"
     )
-    from eliczydlo.uslugi.zawieszenie import URLOPY_ART_22, WARUNEK_ART_22
+    from eliczydlo.place.zasilki import URLOPY_ART_22, WARUNEK_ART_22
 
     zawieszenie_dodaj.add_argument(
         "--urlopy",
@@ -25461,7 +25466,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pl_stan.add_argument("--rok", type=int, required=True)
 
     # --- czynności cywilnoprawne JDG i spółki cywilnej (PCC z zakupu i pożyczki, wpisuje człowiek) ---
-    from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
+    from eliczydlo.podatki.pcc import POZYCZKODAWCY
 
     czynnosci_parser = subparsers.add_parser(
         "czynnosci-cywilnoprawne",
@@ -25485,7 +25490,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     cz_zapisz.add_argument(
         "--pozyczkodawca",
-        choices=tuple(uslugi_czynnosci.POZYCZKODAWCY),
+        choices=tuple(POZYCZKODAWCY),
         default=None,
         help="tylko pożyczka zaciągnięta: inny albo i_grupa (osoba niebędąca wspólnikiem; i_grupa program odmawia), wspolnik (tylko spółka cywilna: zmiana umowy spółki, 0,5 %% od całej kwoty; w JDG program odmawia)",
     )
@@ -28181,12 +28186,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--miesiac", required=True, metavar="RRRR-MM", help="miesiąc choroby (zasiłek z ZUS idzie do RSA za ten miesiąc); przy zasiłku płatnika to miesiąc należności listy"
     )
     from eliczydlo.place import zasilki as place_zasilki_modul
-    from eliczydlo.uslugi import place as uslugi_place
 
     place_zasilek_dodaj.add_argument(
         "--kod",
         required=True,
-        choices=uslugi_place.KODY_ZASILKU_ZUS + tuple(place_zasilki_modul.KODY_POZA_ZAKRESEM),
+        choices=place_zasilki_modul.KODY_ZASILKU_ZUS + tuple(place_zasilki_modul.KODY_POZA_ZAKRESEM),
         help="kod świadczenia RSA: 311, 319, 327 macierzyński; 312 opiekuńczy; 313 chorobowy; 314 wypadkowy; 329 odmawia (osobna wypłata podwyższenia, art. 31 ust. 3a-3c)",
     )
     place_zasilek_dodaj.add_argument("--od", required=True, metavar="RRRR-MM-DD")
@@ -28664,7 +28668,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_wyplata_usun.add_argument("--tabela", required=True, choices=["dywidenda", "odsetki"])
     place_wyplata_usun.add_argument("--id", required=True, type=int, metavar="NR")
-    from eliczydlo.uslugi import pozyczka_wspolnika as uslugi_pozyczka
+    from eliczydlo.podatki.pcc import KIERUNKI
 
     place_pozyczka = place_sub.add_parser(
         "pozyczka-wspolnika",
@@ -28673,7 +28677,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pozyczka_sub = place_pozyczka.add_subparsers(dest="pozyczka_polecenie")
     pozyczka_dodaj = pozyczka_sub.add_parser("dodaj", help="zapisz pożyczkę z komunikatem PCC")
     pozyczka_dodaj.add_argument(
-        "--kierunek", required=True, choices=list(uslugi_pozyczka.KIERUNKI),
+        "--kierunek", required=True, choices=list(KIERUNKI),
         help="od_wspolnika: wspólnik pożycza spółce; dla_wspolnika: spółka pożycza wspólnikowi",
     )
     pozyczka_dodaj.add_argument("--wspolnik", required=True, metavar="NAZWA")

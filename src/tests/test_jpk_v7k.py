@@ -24,6 +24,7 @@ from eliczydlo.bledy import KonfiguracjaError, PodatkiError, VatJpkError
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import podglad as jpk_podglad
@@ -873,3 +874,32 @@ def test_mpp_czytane_raz_na_miesiac_i_raz_na_kwartal(conn, tmp_path, monkeypatch
     assert len(wywolania) == 1
     assert [(z.faktura_zakupu_id, z.vat_mpp) for z in kwartal.kwartal_dane.zaplacone_mpp] == oczekiwane
     assert kwartal.kwartal_dane.zakupy_bez_znacznika_mpp == ()
+
+
+def test_dwie_korekty_tego_samego_okresu_w_jednej_transakcji_dostaja_osobne_pliki(conn, cfg, walidator):
+    """Dwie korekty JPK_V7K za ten sam kwartał w jednej transakcji: osobne pliki `_korekta` i `_korekta2`
+    z własną treścią. Zapis pierwszej czeka w `plik_oczekujacy`, więc druga nie może wziąć tej samej nazwy.
+    Na starym kodzie obie dostają `_korekta`, a druga kasuje bajty pierwszej."""
+    f = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-12-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, f)
+    conn.execute(
+        """
+        INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo)
+        VALUES ('inny', 'JPK_V7K', '2026-12', '2026-12-20', 'przyjete', 'program')
+        """
+    )
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-12", Decimal("0"))
+    with transakcja(conn):
+        pierwsza = v7k.generuj(conn, cfg, "2026-12", data_wytworzenia=_WYTWORZENIE, uzasadnienie="Pominięta faktura")
+        f_druga = _dodaj_fakture_sprzedazy(
+            conn, numer="FV/2026/2", data="2026-12-06", pozycje=(("23", "500.00", "115.00"),)
+        )
+        rv.zasilanie_sprzedaz(conn, f_druga)
+        druga = v7k.generuj(conn, cfg, "2026-12", data_wytworzenia=_WYTWORZENIE, uzasadnienie="Druga korekta")
+    assert pierwsza.sciezka_xml.name == "JPK_V7K_2026-12_korekta.xml"
+    assert druga.sciezka_xml.name == "JPK_V7K_2026-12_korekta2.xml"
+    assert pierwsza.sciezka_xml.read_bytes() == pierwsza.xml_bytes
+    assert druga.sciezka_xml.read_bytes() == druga.xml_bytes
+    assert pierwsza.xml_bytes != druga.xml_bytes
