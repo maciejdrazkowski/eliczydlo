@@ -207,6 +207,11 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "błędzie wysyłki, żeby nie zgadywać z typu wyjątku. CLI `jpk wyslij` odmawia tej samej próby "
         "(`jpk.nierozstrzygnieta_wysylka`) i podaje jej id"
     ),
+    ("eliczydlo.uslugi.kpir", "wymagaj_ksiege_podatkowej"): (
+        "brama tylko do odczytu: `pobierz_wiersze_ksiegi` odmawia spółce, zamiast dać pustą listę, dla MCP "
+        "`kpir_wiersze` i okna księgi. CLI nie ma odczytu wierszy KPiR, więc tej odmowy nie wywoła żaden podpolecenie; "
+        "odmowa KPiR w CLI idzie przez `_brama_rodzaju_ksiegi`, a nie przez ten odczyt."
+    ),
     ("eliczydlo.uslugi.kpir", "dni_spisow_zakonczenia"): (
         "odczyt dni spisu zakończenia (koniec działalności z configu i wpis przekształcenia), tylko do blokady "
         "przycisku remanentu na 31.12 w oknie i na stronie. CLI `kpir remanent-koncowy` odmawia tego samego dnia "
@@ -836,6 +841,9 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "koryguj_fakture"),
         (_MODUL_ADAPTERA, "zaksieguj_wykonanie_zaliczki"),
         (_MODUL_ADAPTERA, "cofnij_wykonanie_zaliczki"),
+        # `faktury cofnij-wykonanie-lista` i `faktury cofnij-wykonanie` (pytanie przed zapisem) wołają te odczyty wprost.
+        (_MODUL_ADAPTERA, "lista_zaliczek_z_przychodem"),
+        (_MODUL_ADAPTERA, "podglad_cofniecia_wykonania"),
         (_MODUL_ADAPTERA, "generuj_jpk_v7m"),
         (_MODUL_ADAPTERA, "wpisz_pojazd_vat"),
         (_MODUL_ADAPTERA, "uzupelnij_zrodlo_proporcji_vat"),
