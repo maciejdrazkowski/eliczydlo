@@ -25869,6 +25869,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "zaliczka_pit8ar",
             "doplata_z_zeznania",
             "odsetki_zaliczek_pit",
+            "doplata_cit8",
+            "odsetki_zaliczek_cit",
             "skladka_zdrowotna",
             "skladki_spoleczne_wlasciciela",
             "skladki_zus_platnika",
@@ -27493,7 +27495,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
         # Ten sam zbiór, co w `podatki wplata dodaj --rodzaj` wyżej
         # (i w `podatki.wplaty.RODZAJE`) bez odsetek od zaliczek: kod QR powstaje tylko dla
         # zobowiązań, które krok 6 umie policzyć, a odsetek program nie ma symbolu mikrorachunku.
-        choices=[r for r in podatki_wplaty.RODZAJE if r != podatki_wplaty.RODZAJ_ODSETKI_ZALICZEK_PIT],
+        choices=[
+            r
+            for r in podatki_wplaty.RODZAJE
+            if r
+            not in (
+                podatki_wplaty.RODZAJ_ODSETKI_ZALICZEK_PIT,
+                podatki_wplaty.RODZAJ_DOPLATA_CIT8,
+                podatki_wplaty.RODZAJ_ODSETKI_ZALICZEK_CIT,
+            )
+        ],
     )
     mzp_parser = podatki_sub.add_parser(
         "mzp-podstawa",

@@ -80,6 +80,8 @@ RODZAJE_WPLAT_PODATKU = (
     "zaliczka_pit8ar",
     "doplata_z_zeznania",
     "odsetki_zaliczek_pit",
+    "doplata_cit8",
+    "odsetki_zaliczek_cit",
 )
 
 #: Rodzaje wpłat na rachunek składkowy ZUS. Przelew na ten rachunek nie ma rodzaju z tytułu: obejmuje składki różnych
@@ -98,7 +100,9 @@ _RODZAJE_PODATKU_JDG = (
     "doplata_z_zeznania",
     "odsetki_zaliczek_pit",
 )
-_RODZAJE_PODATKU_SPOLKA = ("vat", "zaliczka_cit", "zaliczka_pit4", "zaliczka_pit8ar")
+_RODZAJE_PODATKU_SPOLKA = (
+    "vat", "zaliczka_cit", "zaliczka_pit4", "zaliczka_pit8ar", "doplata_cit8", "odsetki_zaliczek_cit",
+)
 _RODZAJE_ZUS_SPOLKA = ("skladki_zus_platnika",)
 
 

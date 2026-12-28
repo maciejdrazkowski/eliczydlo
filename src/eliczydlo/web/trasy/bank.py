@@ -78,6 +78,8 @@ _RODZAJE_WPLAT_FORMULARZ = (
     "zaliczka_pit8ar",
     "doplata_z_zeznania",
     "odsetki_zaliczek_pit",
+    "doplata_cit8",
+    "odsetki_zaliczek_cit",
     "skladka_zdrowotna",
     "skladki_spoleczne_wlasciciela",
     "skladki_zus_platnika",
@@ -1153,7 +1155,7 @@ def zatwierdz_propozycje(
     if rodzaj_wplaty not in _RODZAJE_WPLAT_FORMULARZ:
         raise HTTPException(
             status_code=400,
-            detail="Rodzaj wpłaty: zaliczka_pit, vat, zaliczka_cit, zaliczka_ryczaltu, zaliczka_pit4, zaliczka_pit8ar, doplata_z_zeznania, skladka_zdrowotna, skladki_spoleczne_wlasciciela, skladki_zus_platnika albo odsetki_zaliczek_pit.",
+            detail="Rodzaj wpłaty: zaliczka_pit, vat, zaliczka_cit, zaliczka_ryczaltu, zaliczka_pit4, zaliczka_pit8ar, doplata_z_zeznania, doplata_cit8, odsetki_zaliczek_cit, skladka_zdrowotna, skladki_spoleczne_wlasciciela, skladki_zus_platnika albo odsetki_zaliczek_pit.",
         )
     pozycja = int(pozycja_id)
     with otworz(request, EKRAN) as kon:

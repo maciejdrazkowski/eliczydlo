@@ -112,6 +112,11 @@ RODZAJ_ZALICZKA_RYCZALTU = "zaliczka_ryczaltu"
 #: Nie wchodzą ani do zeznania (`_zeznanie_obejmujace_wplate` ich nie liczy), ani do sumy zaliczek PIT, bo są odsetkami, nie podatkiem.
 #: Okres to rok zaliczek, zapisany jako `RRRR-12`, tak jak dopłata: odsetki nie należą do miesiąca.
 RODZAJ_ODSETKI_ZALICZEK_PIT = "odsetki_zaliczek_pit"
+#: Dopłata CIT-8 za rok obrotowy po terminie CIT-8 (art. 27 ust. 1 i art. 53a OP). Okres to miesiąc końca okresu,
+#: bo zobowiązanie jest roczne, a wpłata idzie na mikrorachunek.
+RODZAJ_DOPLATA_CIT8 = "doplata_cit8"
+#: Odsetki od zaliczek CIT wpłacane po złożeniu CIT-8 (art. 53a OP). Nie wchodzą do zaliczek miesiąca.
+RODZAJ_ODSETKI_ZALICZEK_CIT = "odsetki_zaliczek_cit"
 
 RODZAJE = (
     RODZAJ_SKLADKA_ZDROWOTNA,
@@ -125,6 +130,8 @@ RODZAJE = (
     RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
     RODZAJ_ZALICZKA_RYCZALTU,
     RODZAJ_ODSETKI_ZALICZEK_PIT,
+    RODZAJ_DOPLATA_CIT8,
+    RODZAJ_ODSETKI_ZALICZEK_CIT,
 )
 
 #: Rodzaje należące do TORU PIT — czyli te, o które w ogóle może
@@ -169,6 +176,8 @@ NAZWY_RODZAJOW = {
     RODZAJ_ZALICZKA_PIT8AR: "zryczałtowany podatek z zleceń 12 %, PIT-8AR (mikrorachunek)",
     RODZAJ_DOPLATA_Z_ZEZNANIA: "dopłata z zeznania (mikrorachunek)",
     RODZAJ_ODSETKI_ZALICZEK_PIT: "odsetki od zaliczek PIT po zeznaniu (mikrorachunek)",
+    RODZAJ_DOPLATA_CIT8: "dopłata CIT-8 (mikrorachunek)",
+    RODZAJ_ODSETKI_ZALICZEK_CIT: "odsetki od zaliczek CIT po CIT-8 (mikrorachunek)",
     RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA: "składki społeczne właściciela (ZUS, rachunek składkowy)",
 }
 

@@ -1000,19 +1000,33 @@ def _zalegle_zaliczki_cit(
         except (PodatkiError, NieprawidloweDaneError, KsiegiError) as blad:
             nie_sprawdzono.append(Nieustalone(pierwszy, "zaliczka CIT", f"zaliczka CIT: {blad}"))
             continue
+        zlozony = okres.id in zlozone_cit8
         if zalegly is not None:
             miesiac, termin = zalegly
             # Wpłacono to suma transz minus niewpłacone: wpłaty zdejmują najstarsze transze.
             wplacono = sum((kwota for _termin, kwota in transze), Decimal("0")) - niewplacone
-            pozycja = _pozycja(
-                "Zaliczka CIT",
-                "wpłata",
-                miesiac,
-                termin,
-                dzisiaj,
-                _naprawa_wplaty(wplaty.RODZAJ_ZALICZKA_CIT, miesiac),
-                brakuje=niewplacone,
-            )
+            # Po odnotowanym CIT-8 zaliczki nie są już zaległością wpłaty: zostają z nich odsetki (art. 53a OP),
+            # a podatek z zeznania pokazuje osobna pozycja „Dopłata CIT-8”.
+            if zlozony:
+                pozycja = _pozycja(
+                    "Zaliczka CIT",
+                    "odsetki",
+                    miesiac,
+                    termin,
+                    dzisiaj,
+                    _naprawa_wplaty(wplaty.RODZAJ_ODSETKI_ZALICZEK_CIT, f"{okres.data_do:%Y-%m}"),
+                    brakuje=Decimal("0"),
+                )
+            else:
+                pozycja = _pozycja(
+                    "Zaliczka CIT",
+                    "wpłata",
+                    miesiac,
+                    termin,
+                    dzisiaj,
+                    _naprawa_wplaty(wplaty.RODZAJ_ZALICZKA_CIT, miesiac),
+                    brakuje=niewplacone,
+                )
             pozycje.append(
                 replace(
                     pozycja,
@@ -1020,7 +1034,53 @@ def _zalegle_zaliczki_cit(
                     odsetki_do=_odsetki_do_cit8(okres, zlozone_cit8, dzisiaj),
                 )
             )
+        if zlozony:
+            try:
+                doplata = _doplata_cit8(cfg, conn, okres, dzisiaj)
+            except (PodatkiError, NieprawidloweDaneError, KsiegiError) as blad:
+                nie_sprawdzono.append(Nieustalone(f"{okres.data_od:%Y-%m}", "dopłata CIT-8", f"dopłata CIT-8: {blad}"))
+            else:
+                if doplata is not None:
+                    pozycje.append(doplata)
     return pozycje, nie_sprawdzono
+
+
+def _wplaty_okresu(conn: sqlite3.Connection, rodzaj: str, od: str, do: str) -> list[tuple[date, Decimal]]:
+    """Wpłaty rodzaju za miesiące `od`..`do` (`RRRR-MM`, włącznie), w kolejności dat."""
+    return [
+        (date.fromisoformat(data), Decimal(kwota))
+        for data, kwota in conn.execute(
+            "SELECT data_wplaty, kwota FROM wplata WHERE rodzaj = ? AND okres BETWEEN ? AND ? ORDER BY data_wplaty, id",
+            (rodzaj, od, do),
+        ).fetchall()
+    ]
+
+
+def _doplata_cit8(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: ksiegi_model.OkresObrotowy, dzisiaj: date
+) -> Zaleglosc | None:
+    """Dopłata CIT-8 po jej terminie (art. 27 ust. 1 ustawy o CIT): podatek z zeznania minus zaliczki i minus dopłaty już
+    wpłacone. Pozycja powstaje dopiero po terminie, a okres to miesiąc końca okresu obrotowego, bo zobowiązanie jest
+    roczne. Wynik zero albo mniej nie jest zaległością."""
+    termin_ustawowy = terminarz_model.termin_cit8(okres.data_do)
+    termin = terminarz_model.przesun_na_dzien_roboczy(termin_ustawowy)
+    if termin >= dzisiaj:
+        return None
+    ewidencja = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres.id)
+    miesiac = f"{okres.data_do:%Y-%m}"
+    doplacono = sum((kwota for _data, kwota in _wplaty_okresu(conn, wplaty.RODZAJ_DOPLATA_CIT8, miesiac, miesiac)), Decimal("0"))
+    kwota = max(ewidencja.podatek_nalezny - ewidencja.zaliczki_zaplacone - doplacono, Decimal("0"))
+    if kwota == 0:
+        return None
+    return _pozycja(
+        "Dopłata CIT-8",
+        "wpłata",
+        miesiac,
+        terminarz_model.Termin(data=termin, opis="CIT-8", data_ustawowa=termin_ustawowy),
+        dzisiaj,
+        _naprawa_wplaty(wplaty.RODZAJ_DOPLATA_CIT8, miesiac),
+        brakuje=kwota,
+    )
 
 
 def _zalegle_dra_platnika(
