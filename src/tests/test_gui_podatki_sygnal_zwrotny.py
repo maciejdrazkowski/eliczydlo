@@ -30,6 +30,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QMessageBox, QWidget
 
 from eliczydlo.core.config import Konfiguracja
@@ -42,6 +43,9 @@ from eliczydlo.gui.screens.podatki import (
     _POL_PLATNOSCI,
     _POL_SKLADKA_ZDROWOTNA,
     _POL_WPLATA_PRZEKLASYFIKUJ,
+    _POL_WPLATY_ZWROTOW,
+    _POL_ZWROT_NADPLATY_USUN,
+    _POL_ZWROT_NADPLATY_ZAPISZ,
     _POL_WPLATA_USUN,
     _POL_WPLATA_ZAPISZ,
     _POL_WPLATY_LISTA,
@@ -355,3 +359,85 @@ def test_status_numeru_w_toku_zostaje_przy_swoim_dokumencie(ekran):
 
     ekran._wynik_gotowy(_POL_EDEKLARACJE_WYSLIJ, _wynik_bramki("REF-B"))
     assert ekran._edeklaracje_w_toku == ("REF-B", plik_b, "2025")
+
+
+def _przygotuj_zwrot(ekran):
+    ekran._pole_okres_zwrotu.setText("2026-12")
+    ekran._pole_data_zwrotu.setText("2027-03-02")
+    ekran._pole_kwota_zwrotu.setText("500,00")
+
+
+def _przygotuj_wybrany_zwrot(ekran):
+    """Lista z jednym zwrotem (id 3) i zaznaczonym wierszem: usunięcie bierze numer z zaznaczenia."""
+    zwrot = SimpleNamespace(
+        id=3,
+        rodzaj="JPK_V7M",
+        okres="2026-12",
+        data=date(2027, 3, 2),
+        kwota_tekst="500,00",
+        sposob="zwrot",
+    )
+    ekran._pokaz_zwroty((zwrot,))
+    ekran._tabela_zwrotow.setCurrentCell(0, 0)
+
+
+@pytest.mark.parametrize(
+    ("id_polecenia", "przycisk", "przygotuj", "pyta_o_potwierdzenie"),
+    [
+        (_POL_ZWROT_NADPLATY_ZAPISZ, "_przycisk_zapisz_zwrot", _przygotuj_zwrot, False),
+        (_POL_ZWROT_NADPLATY_USUN, "_przycisk_usun_zwrot", _przygotuj_wybrany_zwrot, True),
+    ],
+)
+def test_zalegla_odpowiedz_zwrotu_nadplaty_wraca_do_zycia(
+    ekran, okno_z_powloka, okna, monkeypatch, id_polecenia, przycisk, przygotuj, pyta_o_potwierdzenie
+):
+    """Zapis i usunięcie zwrotu wyłączają swój przycisk na czas zlecenia. Zaległa odpowiedź po przełączeniu
+    podmiotu ma go przywrócić bez komunikatu. Przed poprawką ekran nie ma tych przycisków (AttributeError).
+    MUTACJA: usuń `setEnabled(True)` tego przycisku z `_podmiot_zmieniony` albo z `_wynik_gotowy`."""
+    if pyta_o_potwierdzenie:
+        monkeypatch.setattr(
+            QMessageBox, "question", staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes)
+        )
+    przygotuj(ekran)
+    getattr(ekran, przycisk).click()
+    assert getattr(ekran, przycisk).isEnabled() is False
+
+    okno_z_powloka.kontekst_powloki.przelacz_podmiot(NIP_B)
+    ekran._wynik_gotowy(id_polecenia, object())
+
+    assert okna == []
+    assert getattr(ekran, przycisk).isEnabled() is True
+
+
+def test_odmowa_zapisu_zwrotu_wraca_do_zycia_przycisku(ekran):
+    """Odmowa zapisu zwrotu idzie przez `RouterBledow` do ekranu, który wysłał polecenie. Bez rejestracji
+    `_POL_ZWROT_NADPLATY_ZAPISZ` przycisk „Odnotuj zwrot” zostaje wyłączony do restartu programu.
+    MUTACJA: usuń `router.zarejestruj(_POL_ZWROT_NADPLATY_ZAPISZ, ...)` z `EkranPodatki.__init__`."""
+    ekran._przycisk_zapisz_zwrot.setEnabled(False)
+
+    ekran._watek.router_bledow.obsluz(_POL_ZWROT_NADPLATY_ZAPISZ, RuntimeError("odmowa zwrotu"))
+
+    assert ekran._przycisk_zapisz_zwrot.isEnabled() is True
+
+
+def test_lista_zwrotow_pokazuje_kwote_z_uslugi(ekran):
+    """Kwota w tabeli to tekst z usługi (`kwota_tekst`), a numer zwrotu siedzi w danych wiersza.
+    Przed poprawką `_pokaz_zwroty` nie istnieje (AttributeError)."""
+    _przygotuj_wybrany_zwrot(ekran)
+
+    assert ekran._tabela_zwrotow.item(0, 3).text() == "500,00"
+    assert ekran._tabela_zwrotow.item(0, 0).data(Qt.ItemDataRole.UserRole) == 3
+
+
+def test_usuniecie_zwrotu_potwierdza_zdaniem_z_uslugi(ekran, okna, monkeypatch):
+    """Po usunięciu zwrotu okno pokazuje zdanie z usługi, to samo co CLI i strona („Usunięto zwrot nadpłaty nr 3.”).
+    Przed poprawką okno tylko odświeża tabelę i nie ma żadnego komunikatu, więc asercja na `okna` pada."""
+    monkeypatch.setattr(
+        QMessageBox, "question", staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes)
+    )
+    _przygotuj_wybrany_zwrot(ekran)
+    ekran._przycisk_usun_zwrot.click()
+
+    ekran._wynik_gotowy(_POL_ZWROT_NADPLATY_USUN, "Usunięto zwrot nadpłaty nr 3.")
+
+    assert ("information", "Usunięcie zwrotu: Usunięto zwrot nadpłaty nr 3.") in okna

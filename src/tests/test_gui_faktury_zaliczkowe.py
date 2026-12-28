@@ -376,6 +376,29 @@ def test_okno_nie_podstawia_daty_wystawienia_za_date_sprzedazy_zaliczki(
     assert zebrane[0]["data_otrzymania"] == "2026-08-20"
 
 
+def test_zaliczka_wyslana_bez_numeru_ksef_nie_jest_trybem_offline(qtbot, watek_gotowy):
+    """Status „wyslana” bez numeru KSeF to wysyłka w toku: okno każe nie wysyłać ponownie i nie pisze o trybie offline."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    wystawienie = SimpleNamespace(
+        numer="ZAL/2026/1",
+        status="wyslana",
+        nr_ksef=None,
+        ostrzezenia_bialej_listy=(),
+        ostrzezenia_vat_ue=(),
+        ostrzezenia_bezpieczenstwa=(),
+        ostrzezenia_limitu_vat=(),
+        ostrzezenia_terminu=(),
+        ostrzezenie_pliku_upo=None,
+    )
+
+    ekran._pokaz_wystawienie(SimpleNamespace(wystawienie=wystawienie, ostrzezenie_zapisu=None))
+
+    tekst = ekran._komunikat.text()
+    assert "nie wysyłaj ponownie" in tekst
+    assert "offline" not in tekst
+
+
 def test_wystawienie_pokazuje_numer_ksef_i_ostrzezenia_i_czysci_dane(qtbot, watek_gotowy, zapadka_okien_bledu):
     """Po sukcesie ekran mówi numer, status, numer KSeF i ostrzeżenia jak kreator FV, a dane formularza znikają,
     żeby kolejne kliknięcie nie wysłało tych samych danych jako drugiej faktury."""
@@ -549,6 +572,21 @@ def test_wynik_nierozstrzygniety_wystawienia_zostawia_przycisk_wylaczony(qtbot, 
 
     ekran._blad(ekran_modul._POL_PODGLAD, FakturyError("Podgląd kwot nie powiódł się."))
     assert ekran._przycisk_wystaw.isEnabled() is True
+
+
+def test_zerwana_wysylka_zaliczki_blokuje_przycisk_i_mowi_nie_wiadomo(qtbot, watek_gotowy, zapadka_okien_bledu):
+    """Zerwane połączenie przy wystawieniu ZAL: przycisk zostaje wyłączony, a komunikat mówi NIE WIADOMO
+    i odsyła do „Przerwane wysyłki”. Surowy wyjątek transportu nie idzie do okna błędu."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran._przycisk_wystaw.setEnabled(True)
+
+    ekran._blad(ekran_modul._POL_WYSTAW, httpx.ReadTimeout("x"))
+
+    assert ekran._przycisk_wystaw.isEnabled() is False
+    assert "NIE WIADOMO" in ekran._komunikat.text()
+    assert "Przerwane wysyłki" in ekran._komunikat.text()
+    assert zapadka_okien_bledu == []
 
 
 def test_zapis_zal_zawija_polecenie_w_potwierdzenie_z_dialogu(qtbot, watek_gotowy, zapadka_okien_bledu, monkeypatch):

@@ -283,6 +283,8 @@ def test_dodanie_rolnika_z_wybrana_data_zapisuje_wiersz_w_bazie(
         self._pesel.setText("44051401458")
         self._rachunek.setText(RACHUNEK_ROLNIKA)
         self._data_oswiadczenia.setDate(QDate(2026, 1, 2))
+        # Odpowiedź o wskazanie w KSeF jest wymagana: wybór „nie” (indeks 1) zapisuje 0.
+        self._wskazany_w_ksef.setCurrentIndex(1)
         return QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(RolnikRRDialog, "exec", _wypelnij_i_zatwierdz)
@@ -291,10 +293,12 @@ def test_dodanie_rolnika_z_wybrana_data_zapisuje_wiersz_w_bazie(
 
     conn = db.polacz(sciezka_bazy)
     try:
-        wiersze = conn.execute("SELECT nazwa, data_oswiadczenia FROM rolnik_ryczaltowy").fetchall()
+        wiersze = conn.execute(
+            "SELECT nazwa, data_oswiadczenia, wskazany_w_ksef FROM rolnik_ryczaltowy"
+        ).fetchall()
     finally:
         conn.close()
-    assert [tuple(w) for w in wiersze] == [("Jan Kowalski", "2026-01-02")]
+    assert [tuple(w) for w in wiersze] == [("Jan Kowalski", "2026-01-02", 0)]
 
 
 def test_udane_wystawienie_rr_zdejmuje_zaslone_i_pokazuje_jedna_fakture(

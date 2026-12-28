@@ -142,6 +142,7 @@ from eliczydlo.terminarz.model import najblizsze
 from eliczydlo.uslugi import bank as uslugi_bank
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import diagnostyka as uslugi_diagnostyka
+from eliczydlo.uslugi import eksport as uslugi_eksport
 from eliczydlo.uslugi import harmonogram as uslugi_harmonogram
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ksef as uslugi_ksef
@@ -3739,7 +3740,11 @@ def _pozycje_nadplat(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSk
                 termin_tekst=_termin_tekst(nadplata.termin, dzisiaj),
                 zrodlo="Terminarz",
                 cel_nawigacji="Podatki i deklaracje",
-                naprawa="Sprawdź rachunek; zwrot wykonuje urząd (art. 77 § 1 OP), program go nie zapisuje.",
+                naprawa=(
+                    "Sprawdź rachunek; zwrot wykonuje urząd (art. 77 § 1 OP). Gdy urząd zwróci albo zaliczy "
+                    f"pieniądze, zapisz to: podatki wplata zwrot --rodzaj {nadplata.rodzaj} --okres {nadplata.okres} "
+                    "--data <data> --kwota <kwota> --sposob zwrot|zaliczenie."
+                ),
             )
         )
     return tuple(pozycje)
@@ -7468,6 +7473,32 @@ def _pozycje_odrzuconych_w_ksiegach(conn: sqlite3.Connection) -> tuple[PozycjaSk
     )
 
 
+def _pozycje_zalegle_pliki(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
+    """Plik, którego zapis nie wyszedł na dysk po commicie wpisu (`plik_oczekujacy`). Dopóki nie zostanie
+    zapisany, na dysku leży poprzednia wersja. Pozycja znika po ponowieniu zapisu."""
+    sciezki = uslugi_eksport.zalegle_pliki(conn)
+    if not sciezki:
+        return ()
+    lista = ", ".join(str(sciezka) for sciezka in sciezki)
+    return (
+        PozycjaSkrzynki(
+            identyfikator="zalegle-pliki",
+            kategoria="Do decyzji",
+            waga="Wysoki",
+            tytul="Plik nie został zapisany na dysku",
+            zdanie=f"Pliki niezapisane na dysku ({len(sciezki)}): {lista}.",
+            termin=None,
+            termin_tekst="",
+            zrodlo="Dziennik",
+            cel_nawigacji="Centrum systemu",
+            naprawa=(
+                "Centrum systemu > Diagnostyka, przycisk „Zapisz zaległe pliki” (albo `eliczydlo plik ponow`). "
+                "Zamknij program, który może blokować plik, np. Excel."
+            ),
+        ),
+    )
+
+
 # --- kod PKD 2025 (od 1.01.2027) -----------------------------------------
 
 
@@ -7611,6 +7642,7 @@ def skrzynka_pracy(
         ("KSeF", lambda: _pozycje_ksef(conn)),
         *zrodla_certyfikatu,
         ("Dziennik", lambda: _pozycje_nieudanych(conn)),
+        ("Zaległe pliki", lambda: _pozycje_zalegle_pliki(conn)),
         ("Automat KSeF", lambda: _pozycje_automatu(conn, teraz=teraz)),
         ("Zapłata poza MPP", lambda: _pozycje_zaplat_poza_mpp(conn)),
         ("Rachunek VAT", lambda: _pozycje_rachunku_vat(cfg, conn, dzisiaj)),

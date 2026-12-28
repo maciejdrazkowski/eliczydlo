@@ -105,21 +105,21 @@ def test_skrzynka_wybor_miesiaca_to_zakladki_bez_pola_i_przycisku_pokaz(
     assert "Pokaż" not in html and 'name="okres"' not in html
     # Zakładki to zwykłe odsyłacze (działają bez JS), zaznaczony jest wrzesień, a kategoria zostaje w zapytaniu.
     assert 'title="wrzesień 2026" aria-label="wrzesień 2026" aria-current="page"' in html
-    assert 'href="?okres=2026-03&amp;kategoria=Wszystkie"' in html
-    assert 'href="?okres=2027-09&amp;kategoria=Wszystkie"' in html
+    assert 'href="/skrzynka?okres=2026-03&amp;kategoria=Wszystkie"' in html
+    assert 'href="/skrzynka?okres=2027-09&amp;kategoria=Wszystkie"' in html
     odp = klient.get("/skrzynka?okres=2026-03&kategoria=Wszystkie")
     assert 'title="marzec 2026" aria-label="marzec 2026" aria-current="page"' in odp.text
     # Wybrana kategoria jest niesiona przez odsyłacze miesięcy.
     kategoria = KATEGORIE[0]
     html = klient.get(f"/skrzynka?okres=2026-09&kategoria={kategoria}").text
-    assert f'href="?okres=2026-03&amp;kategoria={kategoria}"' in html
+    assert f'href="/skrzynka?okres=2026-03&amp;kategoria={kategoria}"' in html
 
 
 def test_skrzynka_bez_okresu_pokazuje_zakladki_okresu_domyslnego(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     dane = polecenia.pobierz_skrzynke_pracy(ustawienia.cfg, baza_ksiegowa, "", kontekst=kontekst_testowy())
     html = klient.get("/skrzynka").text
     assert f'<strong>{dane.okres[:4]}</strong>' in html
-    assert f'href="?okres={dane.okres}&amp;kategoria=Wszystkie"' in html
+    assert f'href="/skrzynka?okres={dane.okres}&amp;kategoria=Wszystkie"' in html
 
 
 def test_skrzynka_link_do_ekranu_tylko_gdy_ekran_jest_na_stronie(klient, csrf_sesji, ustawienia, baza_ksiegowa):

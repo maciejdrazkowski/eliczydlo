@@ -39,6 +39,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import decyzje_organu
 from eliczydlo.uslugi import harmonogram as uslugi_harmonogram
+from eliczydlo.uslugi import nadplaty as uslugi_nadplaty
 from eliczydlo.uslugi import skrzynka
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 
@@ -1264,6 +1265,57 @@ def test_nadplata_z_korekty_jest_w_skrzynce_z_kwota_i_terminem(
     assert pozycja.termin == date(2027, 4, 12)
 
 
+def _scena_nadplaty_2026_12(conn: sqlite3.Connection) -> None:
+    """Ta sama scena co w teście karty nadpłaty: VAT 2000,00 zł za 2026-12, korekta z P_51 800,00 zł."""
+    for dzien, kwota in (("2027-01-25", None), ("2027-02-10", "800")):
+        conn.execute(
+            "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo, kwota) "
+            "VALUES ('inny', 'JPK_V7M', '2026-12', ?, 'przyjete', 'recznie', ?)",
+            (dzien, kwota),
+        )
+    conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES ('2026-12', 'v7m.xml', '0', '0', '0', '800', '0', '0')"
+    )
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_VAT,
+        data_wplaty=date(2027, 1, 20),
+        okres="2026-12",
+        kwota=Decimal("2000"),
+        uwagi=None,
+        dokument_id=None,
+        dekret_id=None,
+        kpir_wpis_id=None,
+    )
+
+
+def _karty_nadplat(cfg: Konfiguracja, conn: sqlite3.Connection) -> list[skrzynka.PozycjaSkrzynki]:
+    wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 3, 1))
+    return [p for p in wynik.pozycje if p.identyfikator.startswith("nadplata:")]
+
+
+def test_zwrot_nadplaty_zmniejsza_karte_i_pelny_zwrot_ja_zdejmuje(cfg: Konfiguracja, conn: sqlite3.Connection):
+    """Nadpłata 2000,00 − 800,00 = 1200,00 zł. Zwrot 500,00 zł zostawia na karcie 700,00 zł (1200 − 500).
+    Drugi zwrot 700,00 zł zjada resztę (700 − 700 = 0), więc karty nie ma.
+    Przed poprawką `odnotuj_zwrot` nie istnieje (AttributeError), a karta zostaje na 1200,00 zł."""
+    _scena_nadplaty_2026_12(conn)
+
+    uslugi_nadplaty.odnotuj_zwrot(
+        conn, kontekst_testowy(), rodzaj="JPK_V7M", okres="2026-12", data=date(2027, 3, 2),
+        kwota=Decimal("500"), sposob="zwrot",
+    )
+    (karta,) = _karty_nadplat(cfg, conn)
+    assert karta.tytul == "Zwrot nadpłaty VAT za 2026-12: 700,00 zł"
+
+    uslugi_nadplaty.odnotuj_zwrot(
+        conn, kontekst_testowy(), rodzaj="JPK_V7M", okres="2026-12", data=date(2027, 3, 4),
+        kwota=Decimal("700"), sposob="zwrot",
+    )
+    assert _karty_nadplat(cfg, conn) == []
+
+
 def test_wplata_pit_nie_wstawia_miesiaca_sprzed_rozpoczecia_dzialalnosci(
     cfg: Konfiguracja, conn: sqlite3.Connection, tmp_path: Path
 ):
@@ -1603,7 +1655,8 @@ def test_zaksiegowana_jedyna_niezaksiegowana_faktura_znika_ze_skrzynki(cfg, conn
     assert any(p.identyfikator.startswith(prefiks) for p in przed.pozycje)
 
     uslugi_kpir.zaksieguj_zakup_i_eksportuj(
-        cfg, conn, faktura, kontekst=kontekst_testowy(), miesiac="2026-08", odliczenie="pelne"
+        cfg, conn, faktura, kontekst=kontekst_testowy(), miesiac="2026-08", kolumna_kosztu="15",
+        odliczenie="pelne"
     )
 
     po = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj)

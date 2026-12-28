@@ -29,6 +29,8 @@ from tests.web.pomocnicze import zaloguj
 
 TOKEN = "tokenTestowyJpkKrPd01"
 SPOLKA = pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+# Adres formularza może nieść `?okres=`, więc test przyjmuje adres z okresem i bez; cudzysłów zamyka dopasowanie.
+_FORMULARZ_ZAKRESU = re.compile(r'action="/jpk-kr-pd/potwierdz-zakres\?okres=[0-9]{4}-[0-9]{2}"')
 
 
 def _kontekst(ustawienia):
@@ -108,7 +110,7 @@ def test_strona_ma_formularz_potwierdzenia_zakresu(klient, csrf_sesji, ustawieni
     okres_id = _okres(ustawienia, baza_ksiegowa, zamknij=True)
     odp = klient.get(f"/jpk-kr-pd?okres_id={okres_id}")
     assert odp.status_code == 200
-    assert re.search(r'action="/jpk-kr-pd/potwierdz-zakres(?:\?okres=[0-9]{4}-[0-9]{2})"', odp.text)
+    assert _FORMULARZ_ZAKRESU.search(odp.text) is not None
     assert 'name="zakresy" value="zalacznik_3"' in odp.text
     # Etykieta mówi wprost, co się potwierdza, jak okno, a nie surowy kod zakresu.
     assert "Potwierdzam, że spółka NIE jest jednostką z Załącznika nr 3" in odp.text
@@ -143,7 +145,7 @@ def test_potwierdzenie_zakresu_zostawia_wpis_w_dzienniku(
     okres_id = _okres(ustawienia, baza_ksiegowa, zamknij=True)
     # Spółka potwierdza zakres formularzem na stronie: najpierw strona musi go pokazać, dopiero potem wysyłka.
     strona = klient.get(f"/jpk-kr-pd?okres_id={okres_id}")
-    assert re.search(r'action="/jpk-kr-pd/potwierdz-zakres(?:\?okres=[0-9]{4}-[0-9]{2})"', strona.text)
+    assert _FORMULARZ_ZAKRESU.search(strona.text) is not None
     assert 'name="zakresy" value="zalacznik_3"' in strona.text
     zapytanie = "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ? AND encja = ? AND encja_id = ?"
     przed = liczba(baza_ksiegowa, zapytanie, "jpk.kr_pd.potwierdz_zakres", "jpk_kr_pd_zakres", okres_id)
@@ -325,4 +327,5 @@ def test_nadpisanie_z_nieudanym_zapisem_pokazuje_przyczyne_a_nie_podglad(
     assert odp.status_code == 409
     assert "NIE został zapisany" in odp.text
     assert "Zamknij program, który może go blokować" in odp.text
+    assert "Zapisz zaległe pliki" in odp.text
     assert "pobierz plik ponownie" not in odp.text

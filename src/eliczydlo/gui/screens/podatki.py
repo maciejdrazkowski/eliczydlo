@@ -115,6 +115,9 @@ _POL_WPLATY_LISTA = "podatki_wplaty_lista"
 _POL_WPLATA_ZAPISZ = "podatki_wplata_zapisz"
 _POL_WPLATA_USUN = "podatki_wplata_usun"
 _POL_WPLATA_PRZEKLASYFIKUJ = "podatki_wplata_przeklasyfikuj"
+_POL_ZWROT_NADPLATY_ZAPISZ = "podatki_zwrot_nadplaty_zapisz"
+_POL_ZWROT_NADPLATY_USUN = "podatki_zwrot_nadplaty_usun"
+_POL_WPLATY_ZWROTOW = "podatki_wplaty_zwrotow"
 _POL_PLATNOSCI = "podatki_platnosci"
 _POL_SKLADKA_ZDROWOTNA = "podatki_skladka_zdrowotna"
 _POL_ZRODLA_REGULY = "podatki_zrodla_reguly"
@@ -128,6 +131,7 @@ _POLECENIA_MIESIECZNE = frozenset({_POL_ZALICZKA, _POL_PLATNOSCI, _POL_SKLADKA_Z
 #: Kolejność kolumn tabeli ewidencji — id trzymany w danych pierwszej
 #: kolumny (Qt.UserRole), nie pokazywany jako liczba do przepisywania.
 _KOL_WPLATY = ("Data przelewu", "Za okres", "Kwota", "Rodzaj", "Uwagi", "Okres obrotowy")
+_KOL_ZWROTOW = ("Za okres", "Rodzaj", "Data", "Kwota", "Sposób")
 
 #: Kolumny tabeli „Płatności" — świadomie BEZ kolumny „Rachunek"
 #: z prawdziwym numerem: `Zobowiazanie.instrukcja_rachunku` niesie
@@ -677,6 +681,52 @@ class EkranPodatki(QWidget):
         uklad_grupy_wplaty.addWidget(self._etykieta_podsumowanie_wplat)
         uklad.addWidget(grupa_wplaty)
 
+        # --- Zwroty nadpłat VAT ---
+        # Program nie wykonuje zwrotu: zapisuje to, co urząd zwrócił albo zaliczył (art. 77 § 1 OP).
+        # Te same usługi co `podatki wplata zwrot|zwrot-lista|zwrot-usun` i strona.
+        self._wybor_rodzaju_zwrotu = QComboBox()
+        self._wybor_rodzaju_zwrotu.addItem("JPK_V7M (miesięczna)", "JPK_V7M")
+        self._wybor_rodzaju_zwrotu.addItem("JPK_V7K (kwartalna)", "JPK_V7K")
+        self._pole_okres_zwrotu = QLineEdit()
+        self._pole_okres_zwrotu.setPlaceholderText("RRRR-MM (za jaki miesiąc)")
+        self._pole_data_zwrotu = QLineEdit()
+        self._pole_data_zwrotu.setPlaceholderText("RRRR-MM-DD (dzień zwrotu albo zaliczenia)")
+        self._pole_kwota_zwrotu = QLineEdit()
+        self._pole_kwota_zwrotu.setPlaceholderText("np. 500,00")
+        self._wybor_sposobu_zwrotu = QComboBox()
+        self._wybor_sposobu_zwrotu.addItem("Urząd zwrócił pieniądze", "zwrot")
+        self._wybor_sposobu_zwrotu.addItem("Urząd zaliczył na inne zobowiązanie", "zaliczenie")
+        self._przycisk_zapisz_zwrot = QPushButton("Odnotuj zwrot")
+        self._przycisk_usun_zwrot = QPushButton("Usuń zaznaczony zwrot")
+
+        formularz_zwrotu = QFormLayout()
+        formularz_zwrotu.addRow("Rodzaj:", self._wybor_rodzaju_zwrotu)
+        formularz_zwrotu.addRow("Za okres:", self._pole_okres_zwrotu)
+        formularz_zwrotu.addRow("Data:", self._pole_data_zwrotu)
+        formularz_zwrotu.addRow("Kwota:", self._pole_kwota_zwrotu)
+        formularz_zwrotu.addRow("Sposób:", self._wybor_sposobu_zwrotu)
+
+        pasek_zwrotu = QHBoxLayout()
+        pasek_zwrotu.addWidget(self._przycisk_zapisz_zwrot)
+        pasek_zwrotu.addWidget(self._przycisk_usun_zwrot)
+        pasek_zwrotu.addStretch()
+
+        self._tabela_zwrotow = QTableWidget(0, len(_KOL_ZWROTOW))
+        self._tabela_zwrotow.setHorizontalHeaderLabels(list(_KOL_ZWROTOW))
+        self._tabela_zwrotow.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self._tabela_zwrotow.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self._tabela_zwrotow.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self._tabela_zwrotow.verticalHeader().setVisible(False)
+        self._tabela_zwrotow.setMaximumHeight(_wysokosc_tabeli(3))
+        zastosuj_wyglad_tabeli(self._tabela_zwrotow)
+
+        grupa_zwrotow = QGroupBox("Zwroty nadpłat VAT — co urząd zwrócił albo zaliczył")
+        uklad_grupy_zwrotow = QVBoxLayout(grupa_zwrotow)
+        uklad_grupy_zwrotow.addLayout(formularz_zwrotu)
+        uklad_grupy_zwrotow.addLayout(pasek_zwrotu)
+        uklad_grupy_zwrotow.addWidget(self._tabela_zwrotow)
+        uklad.addWidget(grupa_zwrotow)
+
         grupa_pit36l = QGroupBox("PIT-36L roczny")
         uklad_grupy_pit36l = QVBoxLayout(grupa_pit36l)
         uklad_grupy_pit36l.addLayout(pasek_pit36l)
@@ -784,6 +834,8 @@ class EkranPodatki(QWidget):
         self._przycisk_edeklaracje_status.clicked.connect(self._sprawdz_status_edeklaracji)
         self._przycisk_zapisz_wplate.clicked.connect(self._zapisz_wplate)
         self._przycisk_usun_wplate.clicked.connect(self._usun_wplate)
+        self._przycisk_zapisz_zwrot.clicked.connect(self._zapisz_zwrot)
+        self._przycisk_usun_zwrot.clicked.connect(self._usun_zwrot)
         self._przycisk_na_ryczalt.clicked.connect(self._przeklasyfikuj_na_ryczalt)
         self._przycisk_odswiez_wplaty.clicked.connect(self._odswiez_wplaty)
         self._przycisk_pokaz_platnosci.clicked.connect(self._pobierz_platnosci)
@@ -801,6 +853,9 @@ class EkranPodatki(QWidget):
         router.zarejestruj(_POL_WPLATA_ZAPISZ, self._blad)
         router.zarejestruj(_POL_WPLATA_USUN, self._blad)
         router.zarejestruj(_POL_WPLATA_PRZEKLASYFIKUJ, self._blad)
+        router.zarejestruj(_POL_ZWROT_NADPLATY_ZAPISZ, self._blad)
+        router.zarejestruj(_POL_ZWROT_NADPLATY_USUN, self._blad)
+        router.zarejestruj(_POL_WPLATY_ZWROTOW, self._blad)
         router.zarejestruj(_POL_PLATNOSCI, self._blad)
         router.zarejestruj(_POL_SKLADKA_ZDROWOTNA, self._blad)
         router.zarejestruj(_POL_ZRODLA_REGULY, self._blad)
@@ -1165,6 +1220,8 @@ class EkranPodatki(QWidget):
         # Zaległa odpowiedź z tymi przyciskami odrzucana jest zapadką w `_wynik_gotowy`/`_blad`, więc przycisk
         # wraca tylko stąd. Bez tego zostaje wyłączony do restartu programu.
         self._przycisk_na_ryczalt.setEnabled(True)
+        self._przycisk_zapisz_zwrot.setEnabled(True)
+        self._przycisk_usun_zwrot.setEnabled(True)
         self._przycisk_os.setEnabled(True)
         self._wyczysc_os()
         # Numer referencyjny bramki należy do podmiotu, który go wysłał.
@@ -1177,6 +1234,7 @@ class EkranPodatki(QWidget):
         self._panel_wydrukow.wyczysc()
         self._tabela_wplat.setRowCount(0)
         self._stos_wplat.setCurrentWidget(self._tabela_wplat)
+        self._tabela_zwrotow.setRowCount(0)
         # Trzy tabele, trzy RÓŻNE przyczyny pustki po przełączeniu
         # podmiotu — i trzy różne zdania.
         # Ewidencja wpłat jedzie kaskadą `OknoGlowne._odswiez_dane` ->
@@ -1196,6 +1254,49 @@ class EkranPodatki(QWidget):
             _POL_WPLATY_LISTA,
             polecenia.pobierz_ewidencje_wplat,
             int(self._okres_miesiaca[:4]),
+        )
+        self._kontekst.wyslij(self._watek, _POL_WPLATY_ZWROTOW, polecenia.lista_zwrotow_nadplat)
+
+    def _zapisz_zwrot(self) -> None:
+        # Pusty rodzaj albo sposób nie jest cichym powrotem: idzie do usługi, która odmawia i mówi, co wybrać.
+        rodzaj = self._wybor_rodzaju_zwrotu.currentData()
+        sposob = self._wybor_sposobu_zwrotu.currentData()
+        self._przycisk_zapisz_zwrot.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZWROT_NADPLATY_ZAPISZ,
+            polecenia.zapisz_zwrot_nadplaty,
+            rodzaj=rodzaj if rodzaj is not None else "",
+            okres=self._pole_okres_zwrotu.text(),
+            data_tekst=self._pole_data_zwrotu.text(),
+            kwota_tekst=self._pole_kwota_zwrotu.text(),
+            sposob=sposob if sposob is not None else "",
+            opis=f"Zwrot nadpłaty VAT za {self._pole_okres_zwrotu.text()}",
+        )
+
+    def _usun_zwrot(self) -> None:
+        wiersz = self._tabela_zwrotow.currentRow()
+        if wiersz < 0:
+            QMessageBox.warning(self, "Nic nie zaznaczono", "Zaznacz w tabeli zwrot do usunięcia.")
+            return
+        element = self._tabela_zwrotow.item(wiersz, 0)
+        if element is None:
+            return
+        id_zwrotu = int(element.data(Qt.ItemDataRole.UserRole))
+        odpowiedz = QMessageBox.question(
+            self,
+            "Usunąć zwrot?",
+            "Nadpłata wróci o kwotę tego zwrotu, a Skrzynka znowu ją pokaże. Usunąć?",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._przycisk_usun_zwrot.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZWROT_NADPLATY_USUN,
+            polecenia.usun_zwrot_nadplaty,
+            id_zwrotu=id_zwrotu,
+            opis=f"Usunięcie zwrotu nadpłaty (id {id_zwrotu})",
         )
 
     def _zapisz_wplate(self) -> None:
@@ -1471,6 +1572,17 @@ class EkranPodatki(QWidget):
             self._uniewaznij_wyliczenia()
             self._odswiez_wplaty()
             QMessageBox.information(self, "Zmieniono rodzaj wpłaty", str(wynik))
+        elif id_polecenia == _POL_ZWROT_NADPLATY_ZAPISZ:
+            self._przycisk_zapisz_zwrot.setEnabled(True)
+            self._pole_kwota_zwrotu.clear()
+            self._odswiez_wplaty()
+            QMessageBox.information(self, "Zwrot nadpłaty VAT", str(wynik))
+        elif id_polecenia == _POL_ZWROT_NADPLATY_USUN:
+            self._przycisk_usun_zwrot.setEnabled(True)
+            self._odswiez_wplaty()
+            QMessageBox.information(self, "Usunięcie zwrotu", str(wynik))
+        elif id_polecenia == _POL_WPLATY_ZWROTOW:
+            self._pokaz_zwroty(wynik)
         elif id_polecenia == _POL_PLATNOSCI:
             self._przycisk_pokaz_platnosci.setEnabled(True)
             self._pokaz_dane_platnosci(wynik)  # type: ignore[arg-type]
@@ -1534,6 +1646,10 @@ class EkranPodatki(QWidget):
             self._przycisk_usun_wplate.setEnabled(True)
         elif id_polecenia == _POL_WPLATA_PRZEKLASYFIKUJ:
             self._przycisk_na_ryczalt.setEnabled(True)
+        elif id_polecenia == _POL_ZWROT_NADPLATY_ZAPISZ:
+            self._przycisk_zapisz_zwrot.setEnabled(True)
+        elif id_polecenia == _POL_ZWROT_NADPLATY_USUN:
+            self._przycisk_usun_zwrot.setEnabled(True)
         elif id_polecenia == _POL_PLATNOSCI:
             self._przycisk_pokaz_platnosci.setEnabled(True)
         elif id_polecenia == _POL_SKLADKA_ZDROWOTNA:
@@ -1594,6 +1710,18 @@ class EkranPodatki(QWidget):
         # wyglądałyby na aktualne, a „Wyślij ten plik do bramki testowej” zostałoby włączone.
         self.panel_xml_pit36l.uniewaznij()
         self.panel_xml_pit36.uniewaznij()
+
+    def _pokaz_zwroty(self, zwroty) -> None:
+        """Lista zwrotów z usługi. Numer zwrotu siedzi w danych pierwszej kolumny, a kwotę liczy usługa."""
+        self._tabela_zwrotow.setRowCount(len(zwroty))
+        for wiersz, z in enumerate(zwroty):
+            wartosci = (z.okres, z.rodzaj, z.data.isoformat(), z.kwota_tekst, z.sposob)
+            for kolumna, wartosc in enumerate(wartosci):
+                element = QTableWidgetItem(wartosc)
+                if kolumna == 0:
+                    element.setData(Qt.ItemDataRole.UserRole, z.id)
+                self._tabela_zwrotow.setItem(wiersz, kolumna, element)
+        self._tabela_zwrotow.resizeColumnsToContents()
 
     def _pokaz_ewidencje_wplat(self, dane) -> None:
         # Lista rodzajów zależy od roku (zaliczka ryczałtu tylko w roku na ryczałcie), więc przebudowuje

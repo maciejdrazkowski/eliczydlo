@@ -271,3 +271,47 @@ def test_ksiega_konta_csv_przekazuje_zaznaczona_analityke(klient, csrf_sesji, ko
         {"konto_numer": "200", "okres_id": 7, "z_analityka": True},
         {"konto_numer": "200", "okres_id": None, "z_analityka": False},
     ]
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_strona_obrotow_ostrzega_o_niezamknietym_poprzednim_okresie(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Okres 2026 otwarty przed okresem 2027: strona zestawienia 2027 pokazuje uwagę z nazwą 2026 i tę samą
+    wartość, co adapter. Po zamknięciu 2026 (SQL, bo samo zamknięcie nie jest tu przedmiotem testu) uwagi nie ma.
+    Przed poprawką szablon nie dostawał pola `ostrzezenie`, więc pierwsza asercja pada."""
+    from eliczydlo.ksiegi import osoba
+    from eliczydlo.ksiegi.dziennik import PozycjaDekretu
+
+    kontekst = _kontekst(ustawienia)
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        baza_ksiegowa, kontekst=kontekst, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31)
+    )
+    osoba.ustal(baza_ksiegowa, nazwa="Anna Testowa", od=date(2026, 1, 1))
+    # 2027 idzie bez bilansu otwarcia: bilans wolno wpisać tylko do pierwszego okresu, a 2026 już istnieje.
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        baza_ksiegowa, kontekst=kontekst, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31)
+    )
+    osoba.ustal(baza_ksiegowa, nazwa="Anna Testowa", od=date(2027, 1, 1))
+    uslugi_ksiegi.zasiej_plan_kont(baza_ksiegowa, kontekst=kontekst, obowiazuje_od=date(2026, 1, 1))
+    uslugi_ksiegi.zaksieguj_dekret(
+        baza_ksiegowa,
+        kontekst=kontekst,
+        data_operacji=date(2027, 3, 1),
+        data_zaksiegowania=date(2027, 3, 1),
+        opis="wpłata 2027",
+        pozycje=[
+            PozycjaDekretu("130", "Wn", Decimal("100.00")),
+            PozycjaDekretu("700", "Ma", Decimal("100.00")),
+        ],
+    )
+
+    obroty = polecenia.pobierz_obroty_i_salda(ustawienia.cfg, baza_ksiegowa, kontekst=kontekst)
+    assert obroty.ostrzezenie is not None and "„2026”" in obroty.ostrzezenie
+    strona = tekst_widoczny(klient.get("/ksiegi/obroty-salda").text)
+    assert "Okres „2026” nie jest zamknięty." in strona
+    assert obroty.zgadza_sie and "zestawienie się domyka" in strona
+
+    baza_ksiegowa.execute("UPDATE okres_obrotowy SET status = 'zamkniety' WHERE nazwa = '2026'")
+    baza_ksiegowa.commit()
+    assert "nie jest zamknięty" not in tekst_widoczny(klient.get("/ksiegi/obroty-salda").text)

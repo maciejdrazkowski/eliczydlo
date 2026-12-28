@@ -34,7 +34,7 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.powloka import zastosuj_wyglad_tabeli
 from eliczydlo.gui.watek_bazy import WatekBazy
-from eliczydlo.uslugi.rachunek_vat import ObnizenieVat, WniosekRachunekVat
+from eliczydlo.uslugi.rachunek_vat import ObnizenieVat, WniosekRachunekVat, WynikObnizenia
 
 _POL_LISTA_WNIOSKOW = "rachunek_vat_wnioski_lista"
 _POL_LISTA_OBNIZEN = "rachunek_vat_obnizenia_lista"
@@ -290,7 +290,13 @@ class DialogRachunekVat(QDialog):
         self.odswiez()
 
     def odswiez(self) -> None:
+        self._czytaj_wnioski()
+        self._czytaj_obnizenia()
+
+    def _czytaj_wnioski(self) -> None:
         self._kontekst.wyslij(self._watek, _POL_LISTA_WNIOSKOW, polecenia.lista_wnioskow_rachunek_vat, opis="Wnioski o środki z rachunku VAT")
+
+    def _czytaj_obnizenia(self) -> None:
         self._kontekst.wyslij(self._watek, _POL_LISTA_OBNIZEN, polecenia.lista_obnizen_zobowiazania_vat, opis="Zapłaty z rachunku VAT")
 
     def _wyczysc(self) -> None:
@@ -442,14 +448,21 @@ class DialogRachunekVat(QDialog):
         if id_polecenia == _POL_LISTA_OBNIZEN:
             self._wypelnij_obnizenia(cast("tuple[ObnizenieVat, ...]", wynik))
             return
-        komunikat = {
-            _POL_WNIOSEK: f"Zapisano wniosek nr {wynik}.",
-            _POL_POSTANOWIENIE: "Zapisano postanowienie.",
-            _POL_OBNIZENIE: f"Zapisano zapłatę z rachunku VAT nr {wynik}.",
-            _POL_USUN_OBNIZENIE: "Usunięto wpis obniżenia.",
-        }[str(id_polecenia)]
+        if id_polecenia == _POL_OBNIZENIE:
+            obnizenie = cast("WynikObnizenia", wynik)
+            komunikat = f"Zapisano zapłatę z rachunku VAT nr {obnizenie.id}. {obnizenie.uwaga}".strip()
+        else:
+            komunikat = {
+                _POL_WNIOSEK: f"Zapisano wniosek nr {wynik}.",
+                _POL_POSTANOWIENIE: "Zapisano postanowienie.",
+                _POL_USUN_OBNIZENIE: f"Usunięto wpis obniżenia. {wynik}".strip(),
+            }[str(id_polecenia)]
         self._komunikat.setText(komunikat)
-        self.odswiez()
+        # Wniosek i postanowienie nie zmieniają obniżeń, a lista obniżeń zbiera pełne JPK na każdy wpis.
+        if id_polecenia in (_POL_WNIOSEK, _POL_POSTANOWIENIE):
+            self._czytaj_wnioski()
+        else:
+            self.odswiez()
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):

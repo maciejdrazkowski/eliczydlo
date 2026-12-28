@@ -2434,6 +2434,54 @@ def test_ostrzezenie_eksportu_po_dacie_zlecenia_i_znaczniku_mpp_ma_tytul_dopasow
     assert tytuly == ["Dopasowanie: do sprawdzenia"]
 
 
+def test_po_bledzie_pliku_wyciagow_ekran_pokazuje_ostrzezenie_i_odswieza_widok(
+    qtbot, watek_gotowy, kontekst, monkeypatch
+):
+    """Zapis przypisania jest w bazie, a plik wyciągów nie powstał, bo zablokował go arkusz (PermissionError z eksportu).
+    Droga idzie od błędu pliku przez usługę (`zatwierdz_dopasowanie`) do ekranu: ekran pokazuje jedno ostrzeżenie z
+    „bank eksportuj” i odświeża widok, żeby pozycja z zapisem nie wyglądała na nierozliczoną. Usługa łapie błąd pliku
+    już w `eksportuj_po_zapisie`, więc test pilnuje tej drogi przed regresją, a nie naprawia brak obsługi."""
+    from eliczydlo.bank import eksport as bank_eksport
+    from eliczydlo.gui.screens.bank import _POL_ROZSTRZYGNIJ
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    cfg, watek, _ = watek_gotowy
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        _rachunek_wlasny(conn, "PL0", "PLN")
+        faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+        pozycja_id = _dodaj_pozycje(
+            conn, data_waluty=f"{OKRES}-10", kwota=Decimal("1230.00"), opis="wpłata bez tytułu"
+        )
+
+        def _zablokowany(_conn, _rok, _sciezka):
+            raise PermissionError("plik otwarty w arkuszu")
+
+        monkeypatch.setattr(bank_eksport, "eksportuj_wyciagi", _zablokowany)
+        wynik = uslugi_bank.zatwierdz_dopasowanie(
+            cfg, conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz", kontekst=kontekst
+        )
+    finally:
+        conn.close()
+
+    ostrzezenia_okien: list[str] = []
+    odswiezenia: list[bool] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda parent, tytul, tekst, *a, **kw: ostrzezenia_okien.append(tekst))
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **kw: None)
+
+    ekran = EkranBank(cfg, watek)
+    qtbot.addWidget(ekran)
+    monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
+    monkeypatch.setattr(ekran, "_ustaw_zajety", lambda *_: None)
+    monkeypatch.setattr(ekran, "_po_rozstrzygnieciu", lambda: odswiezenia.append(True))
+
+    ekran._wynik_gotowy(_POL_ROZSTRZYGNIJ, wynik)
+
+    assert len(ostrzezenia_okien) == 1
+    assert "bank eksportuj" in ostrzezenia_okien[0]
+    assert odswiezenia == [True]
+
+
 def test_ostrzezenie_eksportu_po_poprawie_roznicy_ma_tytul_dopasowanie_a_kwota_zostaje_przy_roznicy(
     qtbot, watek_gotowy, monkeypatch
 ):
