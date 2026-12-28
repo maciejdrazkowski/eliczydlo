@@ -1674,6 +1674,45 @@ def test_zaplata_rozdzielona_na_dwie_faktury_zakupu_zamyka_oba_rozrachunki(
     assert all(ksiegi_rozrachunki.rozrachunek(conn, d.rozrachunek_id).rozliczony for d in wynik.domkniete)
 
 
+def test_zaplata_zakupu_z_rachunku_vat_ksieguje_sie_na_131(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Faktura zakupu brutto 230,00 zł (netto 200,00, VAT 30,00) jest zadekretowana, a przelew 230,00 zł z rachunku VAT
+    spółki trafia do dostawcy i jest dopasowany do tej faktury. Rachunek VAT spółki jest we wniosku o przekazanie
+    środków z rachunku VAT, więc zapłata schodzi z konta 131, a nie 130.
+
+    Ręcznie: dług dostawcy 230,00 zł zdejmuje dekret zapłaty Wn 210.NIP / Ma 131 na 23000 gr, a konto 130 zostaje bez ruchu.
+    Oczekiwane: saldo 131 = -23000 gr (Ma), saldo 130 = 0, pominiętych pozycji zero.
+    Bez poprawki dekret schodzi z konta 130: saldo 130 = -23000 i 131 = 0, więc asercja na 131 pada.
+    """
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn, netto="200.00", vat="30.00", brutto="230.00")
+    _dekret_zakupu(cfg, conn, faktura_id, odliczenie="pelne", proporcja=None)
+    _rachunek_w_kartotece(conn, iban=_IBAN_PLN_TESTOWY, waluta="PLN")
+    conn.execute(
+        "INSERT INTO wniosek_rachunek_vat (rachunek_vat, rachunek_docelowy, kwota, data_zlozenia) VALUES (?, ?, ?, ?)",
+        ("61 1090 1014 0000 0712 1981 2874", "PL27114020040000300201355387", "230.00", "2027-03-15"),
+    )
+    conn.commit()
+    cur = conn.execute(
+        "INSERT INTO wyciag_pozycja (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla, "
+        "hash_pozycji, faktura_zakupu_id, pewnosc_dopasowania) "
+        "VALUES (?, ?, '-230.00', 'Przelew do dostawcy', 'wyciag.mt940', 'mt940', 'hash-zaplata-vat-230', ?, 'pewne')",
+        (_IBAN_PLN_TESTOWY, _ZAPLATA.isoformat(), faktura_id),
+    )
+    conn.commit()
+    pozycja_id = int(cur.lastrowid or 0)
+
+    wynik = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(
+        cfg, conn, kontekst=kontekst_testowy("domknięcie z rachunku VAT")
+    )
+
+    assert wynik.pominiete == ()
+    assert [d.pozycja_id for d in wynik.domkniete] == [pozycja_id]
+    assert _saldo_konta_grosze(conn, "131") == -23000
+    assert _saldo_konta_grosze(conn, "130") == 0
+
+
 def _rozdzial_1845_na_dwie_faktury(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[int, int, int]:
     """Przelew 1845,00 zł rozdzielony na FZ 7/2027 (1230,00 zł) i FZ 8/2027 (615,00 zł). Dane fikcyjne: druga faktura
     ma netto 500,00 i VAT 115,00 zł (500,00 + 115,00 = 615,00). Zwraca id pozycji wyciągu i id obu faktur."""
