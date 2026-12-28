@@ -883,6 +883,94 @@ def test_zlozona_pozycja_call_off_z_liczba_wieksza_niz_1_nie_daje_falszywej_kore
     assert not uslugi_vat_ue.korekta_wymagana(conn, _OKRES)
 
 
+def _zlozona_vat_ue_potem_zmiana_call_off(cfg, conn, *, z_wdt: bool) -> None:
+    """Wrzesień złożony jako VAT-UE, potem wysyłka call-off do DE987654321 i (jeśli `z_wdt`) dostawa WDT DE 250,00 zł.
+    Ręcznie: WDT DE 123456789 zwykła to 1000,00 + 2500,40 = 3500,40 zł -> 3500 zł w VAT-UE, a po dostawie 3750,40 zł -> 3750 zł."""
+    oznacz_profil_vat(conn)
+    _zestaw_wrzesniowy(conn)
+    wynik = uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+    uslugi_vat_ue.odnotuj(conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=wynik.sha256, zlozono="2026-10-10")
+    if z_wdt:
+        _faktura(conn, 7, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "250.00"),))
+    _wysylka_call_off(cfg, conn, data="2026-09-20")
+
+
+def test_korekta_vat_uek_z_inna_zmiana_pomija_call_off_z_ostrzezeniem(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _zlozona_vat_ue_potem_zmiana_call_off(cfg, conn, z_wdt=True)
+
+    wynik = uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UEK", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+
+    assert wynik.zmiany == ((("WDT", "DE", "123456789", 1), 3500, 3750),)
+    root = etree.fromstring(wynik.sciezka_xml.read_bytes())
+    assert len(_grupy(root, _TNS_VAT_UEK, "Grupa1")) == 1
+    assert _grupy(root, _TNS_VAT_UEK, "Grupa4") == []
+    assert any(
+        "DE 987654321 (wysyłka)" in o and "vat-ue odnotuj-call-off --okres 2026-09 --potwierdzam" in o
+        for o in wynik.ostrzezenia
+    )
+
+
+def test_sama_zmiana_call_off_nie_daje_pliku_vat_uek(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _zlozona_vat_ue_potem_zmiana_call_off(cfg, conn, z_wdt=False)
+
+    with pytest.raises(VatUeError) as blad:
+        uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UEK", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+    assert blad.value.kod == "vat_ue.call_off_korekta"
+    assert "vat-ue odnotuj-call-off --okres 2026-09 --potwierdzam" in str(blad.value)
+    assert conn.execute("SELECT count(*) FROM vat_ue_informacja WHERE okres = ?", (_OKRES,)).fetchone()[0] == 1
+
+    assert uslugi_vat_ue.korekta_wymagana(conn, _OKRES)
+    assert uslugi_vat_ue.odnotuj_korekte_call_off(conn, okres=_OKRES, potwierdzono=True, kontekst=kontekst_testowy()) == 1
+    assert not uslugi_vat_ue.korekta_wymagana(conn, _OKRES)
+    with pytest.raises(VatUeError) as ponownie:
+        uslugi_vat_ue.odnotuj_korekte_call_off(conn, okres=_OKRES, potwierdzono=True, kontekst=kontekst_testowy())
+    assert ponownie.value.kod == "vat_ue.brak_zmian"
+
+
+def test_call_off_odnotowana_przed_vat_uek_zamyka_korekte(cfg_i_baza):
+    # Kolejność pierwsza: CO odnotowane, zanim złożono VAT-UEK. Po odnotowaniu CO WDT nadal różni się od
+    # złożonej VAT-UE, więc korekta jest do złożenia; po złożeniu VAT-UEK nie ma już nic do korekty.
+    cfg, conn = cfg_i_baza
+    _zlozona_vat_ue_potem_zmiana_call_off(cfg, conn, z_wdt=True)
+    wynik = uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UEK", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+
+    assert uslugi_vat_ue.odnotuj_korekte_call_off(conn, okres=_OKRES, potwierdzono=True, kontekst=kontekst_testowy()) == 1
+    assert uslugi_vat_ue.korekta_wymagana(conn, _OKRES)
+
+    uslugi_vat_ue.odnotuj(conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=wynik.sha256, zlozono="2026-10-12")
+    assert not uslugi_vat_ue.korekta_wymagana(conn, _OKRES)
+
+
+def test_call_off_odnotowana_po_vat_uek_zostaje_korekta_do_zlozenia(cfg_i_baza):
+    # Kolejność druga: VAT-UEK złożona bez CO, więc skrzynka pokazuje korektę CO. Po odnotowaniu CO korekta znika.
+    cfg, conn = cfg_i_baza
+    _zlozona_vat_ue_potem_zmiana_call_off(cfg, conn, z_wdt=True)
+    wynik = uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UEK", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+    uslugi_vat_ue.odnotuj(conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=wynik.sha256, zlozono="2026-10-12")
+    assert uslugi_vat_ue.korekta_wymagana(conn, _OKRES)
+
+    assert uslugi_vat_ue.odnotuj_korekte_call_off(conn, okres=_OKRES, potwierdzono=True, kontekst=kontekst_testowy()) == 1
+    assert not uslugi_vat_ue.korekta_wymagana(conn, _OKRES)
+
+
+def test_odnotowanie_call_off_bez_potwierdzenia_i_bez_zlozonej_odmawia(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    with pytest.raises(VatUeError) as bez_zlozonej:
+        uslugi_vat_ue.odnotuj_korekte_call_off(conn, okres=_OKRES, potwierdzono=True, kontekst=kontekst_testowy())
+    assert bez_zlozonej.value.kod == "vat_ue.brak_zlozonej"
+
+    _zlozona_vat_ue_potem_zmiana_call_off(cfg, conn, z_wdt=False)
+    with pytest.raises(VatUeError) as bez_potwierdzenia:
+        uslugi_vat_ue.odnotuj_korekte_call_off(conn, okres=_OKRES, potwierdzono=False, kontekst=kontekst_testowy())
+    assert bez_potwierdzenia.value.kod == "vat_ue.brak_potwierdzenia"
+    assert conn.execute(
+        "SELECT count(*) FROM vat_ue_informacja_pozycja WHERE grupa = 'CO'"
+    ).fetchone()[0] == 0
+    assert uslugi_vat_ue.korekta_wymagana(conn, _OKRES)
+
+
 def test_zapis_pliku_padl_zostaje_do_ponowienia_a_wpis_dziennika_jest(cfg_i_baza, monkeypatch):
     """Plik informacji idzie przez `core.plik_wyniku`: wiersz, wpis dziennika i bajty w `plik_oczekujacy` powstają
     w jednej transakcji. Gdy dysk odmówi, wiersz i wpis zostają, a `ponow_oczekujace` (`plik ponow`) dopisuje plik,

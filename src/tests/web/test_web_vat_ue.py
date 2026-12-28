@@ -288,6 +288,60 @@ def test_odnotuj_zapisuje_zlozenie_i_wiaze_je_z_informacja(
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM zlozenie WHERE id = ?", (zlozenie_id,)).fetchone()[0] == 1
 
 
+def _zloz_vat_ue_w_bazie(klient, csrf, baza_ksiegowa, tmp_path) -> None:
+    plik = tmp_path / "VAT-UE_2026-09.xml"
+    plik.write_bytes(b"<informacja/>")
+    sha = hashlib.sha256(plik.read_bytes()).hexdigest()
+    baza_ksiegowa.execute(
+        "INSERT INTO vat_ue_informacja (okres, rodzaj, sciezka_xml, sha256) VALUES ('2026-09', 'VAT-UE', ?, ?)",
+        (str(plik), sha),
+    )
+    baza_ksiegowa.commit()
+    klient.post(
+        "/vat-ue/odnotuj",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "okres": "2026-09",
+            "sha256": sha,
+            "zlozono": "2026-10-05",
+            "identyfikator": "",
+        },
+    )
+
+
+@pokrywa_mutacje("odnotuj_korekte_call_off_vat_ue")
+def test_odnotuj_call_off_bez_potwierdzenia_odmawia_i_nic_nie_zapisuje(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, tmp_path
+):
+    csrf = zaloguj(klient, zegar)
+    _zloz_vat_ue_w_bazie(klient, csrf, baza_ksiegowa, tmp_path)
+
+    odp = klient.post(
+        "/vat-ue/odnotuj-call-off",
+        data={"csrf": csrf, "token_operacji": TOKEN, "okres": "2026-09"},
+    )
+
+    assert "Potwierdź, że korekta grupy 4 została złożona poza programem." in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM vat_ue_informacja_pozycja WHERE grupa = 'CO'").fetchone()[0] == 0
+
+
+@pokrywa_mutacje("odnotuj_korekte_call_off_vat_ue")
+def test_odnotuj_call_off_z_potwierdzeniem_dochodzi_do_uslugi(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, tmp_path
+):
+    csrf = zaloguj(klient, zegar)
+    _zloz_vat_ue_w_bazie(klient, csrf, baza_ksiegowa, tmp_path)
+
+    # Bez wysyłki call-off w rejestrze pozycje CO są takie same jak w złożonej informacji: usługa odmawia brak_zmian.
+    odp = klient.post(
+        "/vat-ue/odnotuj-call-off",
+        data={"csrf": csrf, "token_operacji": TOKEN, "okres": "2026-09", "potwierdzam": "tak"},
+    )
+
+    assert "Pozycje call-off za 2026-09 są takie same jak w złożonej informacji" in odp.text
+
+
 @pokrywa_mutacje("wycofaj_nabycie_ue")
 def test_wycofanie_nabycia_ze_strony_zostawia_wpis_ze_sladem(klient, konto, zegar, ustawienia, baza_ksiegowa):
     csrf = zaloguj(klient, zegar)
