@@ -457,9 +457,6 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "podgląd gotowości roku; `kpir zamknij-rok` woła tę samą funkcję w "
         "`uslugi.kpir` i odmawia z jej komunikatem"
     ),
-    ("eliczydlo.uslugi.rozliczenie", "wysylki_miesiaca"): (
-        "krok wysyłek procesu miesięcznego; CLI daje `rozliczenie status`"
-    ),
     ("eliczydlo.uslugi.zus", "miesiac_naleznosci_dla_dra"): (
         "podpowiedź miesiąca listy we wniosku o wyrównanie do 100 % (strona), bez własnego znaczenia; "
         "CLI `place zasilek-zus wniosek-wyrownania` podaje miesiąc wprost"

@@ -11487,7 +11487,7 @@ def _polecenie_rozliczenie_status(args: argparse.Namespace) -> int:
         ksiegi_handlowe = uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
     except KonfiguracjaError as e:
         return _odmowa_po_otwarciu_bazy(conn, e)
-    stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, args.okres)
+    stan, wysylki = uslugi_rozliczenie.stan_i_wysylki_miesiaca(cfg, conn, args.okres)
     blokujace_zamkniecie = [p for p in stan.problemy if p.blokuje_zamkniecie]
     blokujace_wysylke = [p for p in stan.problemy if p.blokuje_wysylke]
 
@@ -11531,6 +11531,12 @@ def _polecenie_rozliczenie_status(args: argparse.Namespace) -> int:
         print(f"  {krok.numer}. {krok.nazwa}: {krok.status}")
         if krok.powod_blokady:
             print(f"      {krok.powod_blokady}")
+    # Wysyłki z tego samego stanu co okno (krok 5): ten sam wynik `stan_i_wysylki_miesiaca`, bez drugiego liczenia.
+    print("Wysyłki (krok 5):")
+    for pozycja in wysylki.pozycje:
+        print(f"  {pozycja.nazwa}: {'można wysłać' if pozycja.mozna_wyslac else 'nie można wysłać'}")
+        if not pozycja.mozna_wyslac and pozycja.powod_odmowy:
+            print(f"      {pozycja.powod_odmowy}")
 
     # Kwoty kroku 4 liczone WYŁĄCZNIE wtedy, gdy krok 4 nie jest
     # zablokowany: powód blokady wypisał już pasek kroków wyżej, a
