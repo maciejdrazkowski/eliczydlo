@@ -2018,6 +2018,41 @@ def test_raport_zw_po_utracie_jest_odmowany_i_trafia_do_listy(conn, tmp_path: Pa
     assert [(z.numer, z.netto) for z in listy] == [(dowod, Decimal("5000.00"))]
 
 
+def test_pozycja_zw_po_utracie_dla_raportu_kasy_mowi_o_stornie_i_nowym_raporcie(conn, tmp_path: Path):
+    """Ręcznie: faktury zw 239 000,00 zł (1.09.2026) i raport zw 5 000,00 zł z 10.10.2026 po utracie. Pozycja skrzynki
+    ma tytuł o raporcie kasy (nie o fakturze), a naprawa każe storno raportu (`rejestr-vat raport-kasy-storno`) i nowy
+    raport ze stawką VAT (`rejestr-vat raport-kasy`), bo to nie korekta faktury. Tekst o korekcie faktury z VAT zostaje
+    tylko przy fakturze, której pozycja obejmuje faktury."""
+    _profil_zwolniony(conn)
+    _sprzedaz(conn, "zw", "239000.00", numer="FV/2026/1", data="2026-09-01")
+    raport_kasy.zapisz(conn, raport_kasy.przygotuj(data_raportu=date(2026, 10, 10), stawka="zw", brutto=Decimal("5000.00")))
+
+    wynik = uslugi_skrzynka.skrzynka_pracy(_cfg(tmp_path), conn, dzisiaj=date(2026, 10, 12))
+    pozycje = [p for p in wynik.pozycje if p.identyfikator == f"vat-zw-po-utracie:{ROK}"]
+
+    assert len(pozycje) == 1
+    assert pozycje[0].tytul == f"1 raportów kasy zw po utracie zwolnienia z VAT w {ROK} r."
+    assert "rejestr-vat raport-kasy-storno" in pozycje[0].naprawa
+    assert "rejestr-vat raport-kasy" in pozycje[0].naprawa
+    assert "korekty faktury" not in pozycje[0].naprawa
+
+
+def test_pozycja_zw_po_utracie_dla_faktury_dalej_mowi_o_korekcie_z_vat(conn, tmp_path: Path):
+    """Ręcznie: faktury zw 239 000,00 zł (1.09.2026) i faktura zw 5 000,00 zł z 10.10.2026 po utracie. Tytuł mówi o fakturach,
+    a naprawa o korekcie z VAT poza programem (art. 106j ust. 1 pkt 1), bez raportu kasy."""
+    _profil_zwolniony(conn)
+    _sprzedaz(conn, "zw", "239000.00", numer="FV/2026/1", data="2026-09-01")
+    _sprzedaz(conn, "zw", "5000.00", numer="FV/2026/2", data="2026-10-10")
+
+    wynik = uslugi_skrzynka.skrzynka_pracy(_cfg(tmp_path), conn, dzisiaj=date(2026, 10, 12))
+    pozycje = [p for p in wynik.pozycje if p.identyfikator == f"vat-zw-po-utracie:{ROK}"]
+
+    assert len(pozycje) == 1
+    assert pozycje[0].tytul == f"1 faktur zw po utracie zwolnienia z VAT w {ROK} r."
+    assert "106j ust. 1 pkt 1" in pozycje[0].naprawa
+    assert "raport-kasy" not in pozycje[0].naprawa
+
+
 def test_zdanie_bez_faktury_wymienia_ryczalt(conn):
     """Ręcznie: 5 000,00 zł przychodu bez faktury, bez FP poza sumą. Zdanie mówi o KPiR albo o ewidencji ryczałtu,
     bo ryczałtowiec KPiR nie prowadzi. Stary tekst mówił tylko o KPiR."""
