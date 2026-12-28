@@ -428,7 +428,7 @@ def pobierz_zrodla_wyliczen(
 
 def eksportuj_ksiege(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
-) -> Path:
+) -> Path | None:
     return uslugi_kpir.eksportuj_ksiege(cfg, conn, rok)
 
 
