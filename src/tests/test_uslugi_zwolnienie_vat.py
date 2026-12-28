@@ -16,7 +16,6 @@ import sqlite3
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -24,6 +23,7 @@ from eliczydlo.bledy import FakturyError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.kwoty import formatuj_kwote
+from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale
 from eliczydlo.podatki import profil as podatki_profil
@@ -1024,6 +1024,14 @@ def _sprzedaz_przed_i_po_15_wrzesnia(conn: sqlite3.Connection) -> None:
     _sprzedaz(conn, "23", "20000.00", numer="FV/2026/3", data="2026-09-15")
 
 
+_SPRZEDAWCA_ATRAPY = Podmiot(
+    nip=NIP_TESTOWY,
+    nazwa="Testowa firma",
+    adres_l1="ul. Testowa 1",
+    adres_l2="00-001 Testowo",
+)
+
+
 def _faktura_do_ostrzezenia(
     dzien: date,
     netto: str,
@@ -1031,24 +1039,34 @@ def _faktura_do_ostrzezenia(
     *,
     dostawa_srodka_trwalego: bool | None = None,
     liczba_pozycji: int = 1,
-) -> SimpleNamespace:
-    """Atrapa `DaneFaktury` dla ostrzeżeń i odmowy zw. Pola, które czyta `_dzien_obowiazku_faktury`,
-    mają wartości prawdziwe dla zwykłej sprzedaży zw: krajowy nabywca z NIP (`rodzaj_id` "nip", jak domyślnie
-    w `faktura_sprzedazy`), bez usługi z art. 19a ust. 5 pkt 4 i bez terminu płatności, tak jak domyślne wartości
-    `DaneFaktury`."""
-    return SimpleNamespace(
-        tryb_vat=tryb,
-        data_sprzedazy=dzien,
+) -> DaneFaktury:
+    """Prawdziwy `DaneFaktury` dla ostrzeżeń i odmowy zw: krajowy nabywca z NIP, bez usługi z art. 19a ust. 5 pkt 4 i bez
+    terminu płatności, tak jak domyślne wartości `DaneFaktury`. Każda pozycja ma tę samą kwotę netto, więc suma pozycji
+    zgadza się z `netto` tylko przy jednej pozycji; testy z kilkoma pozycjami sprawdzają liczbę pozycji, nie kwotę."""
+    return DaneFaktury(
+        numer="FV/2026/ATRAPA",
         data_wystawienia=dzien,
-        nabywca=SimpleNamespace(rodzaj_id="nip"),
-        usluga_budowlana=False,
-        usluga_art19a_5pkt4=False,
-        termin_platnosci=None,
-        netto=Decimal(netto),
+        data_sprzedazy=dzien,
+        miejsce_wystawienia="Testowo",
+        sprzedawca=_SPRZEDAWCA_ATRAPY,
+        nabywca=Podmiot(
+            nip="1111111111",
+            nazwa="Nabywca testowy",
+            adres_l1="ul. Testowa 2",
+            adres_l2="00-002 Testowo",
+        ),
+        tryb_vat=tryb,
+        pozycje=tuple(
+            PozycjaFaktury(
+                nazwa="Usługa testowa",
+                ilosc=Decimal("1"),
+                jm="szt",
+                cena_netto=Decimal(netto),
+                stawka_vat="zw",
+            )
+            for _ in range(liczba_pozycji)
+        ),
         dostawa_srodka_trwalego=dostawa_srodka_trwalego,
-        pozycje=tuple(range(liczba_pozycji)),
-        # Owijacz sprawdza też zwolnienie SME (`uslugi.sme.zastosuj_zwolnienie`); bez SME faktura go nie ma.
-        zwolnienie_sme_kraj=None,
     )
 
 
