@@ -229,13 +229,24 @@ def _przyjeta_proba(conn, sciezka, skrot, okres, *, tabela="proba_wysylki_jpk", 
     )
 
 
-def _konfiguracja(tmp_path):
+def _przyjeta_wysylka_v7k(conn, okres, skrot, rozpoczeto="2026-02-10T09:00:00.000Z"):
+    """Wysyłka JPK_V7K przyjęta przez urząd, zapisana w rejestrze złożeń tak jak robi to wysyłka produkcyjna
+    (`jpk_v7k_wysylka`, status `przetworzone`). Bez tego wiersza `v_zlozenie` nie widzi przyjęcia, a ostrzeżenie
+    uznaje kwartał za niezłożony i zwraca pusty tekst."""
+    conn.execute(
+        "INSERT INTO jpk_v7k_wysylka (okres, tryb_autoryzacji, srodowisko, status, skrot_pliku, wyslano_ts) "
+        "VALUES (?, 'dane_autoryzujace', 'prod', 'przetworzone', ?, ?)",
+        (okres, skrot, rozpoczeto),
+    )
+
+
+def _konfiguracja(tmp_path, od=date(2026, 1, 1)):
     return Konfiguracja(
         katalog_glowny=tmp_path,
         dane_surowe={
             "firma": {"nip": "1122003017", "nazwa": "Testowa Firma"},
             "sciezki": {"biezace": "biezace"},
-            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1), "status_vat": "czynny"},
+            "dzialalnosc": {"data_rozpoczecia": od, "status_vat": "czynny"},
         },
     )
 
@@ -518,14 +529,16 @@ def _przyjety_kwartal_2027_06(conn, tmp_path, *, przesuniecie_p62: int) -> Konfi
     _przyjeta_proba(
         conn, r"C:\dane\20_BIEZACE\2027\jpk\JPK_V7K_2027-03.xml", skrot_q1, "2027-03", tabela="proba_wysylki_jpk_v7k"
     )
+    _przyjeta_wysylka_v7k(conn, "2027-03", skrot_q1)
     przeliczona = jpk_dane.zbierz_kwartal(conn, "2027-06", cfg=cfg).kwartal_dane
     kwoty = {pole: str(getattr(przeliczona, atrybut)) for pole, atrybut in _ATRYBUTY_KWOT_DEKLARACJI.items()}
     kwoty_pliku = {**kwoty, "P_62": str(przeliczona.p_62_do_przeniesienia + przesuniecie_p62)}
     _, skrot_q2 = _plik_v7k_z_kwotami(katalog, "JPK_V7K_2027-06.xml", kwoty_pliku)
+    _wiersz_v7k_z_kwotami(conn, "2027-06", kwoty)
     _przyjeta_proba(
         conn, r"C:\dane\20_BIEZACE\2027\jpk\JPK_V7K_2027-06.xml", skrot_q2, "2027-06", tabela="proba_wysylki_jpk_v7k"
     )
-    _wiersz_v7k_z_kwotami(conn, "2027-06", kwoty)
+    _przyjeta_wysylka_v7k(conn, "2027-06", skrot_q2)
     return cfg
 
 
@@ -558,9 +571,10 @@ def test_ostrzezenie_przy_zlozeniu_spoza_programu_po_wysylce_nie_porownuje(conn,
 
 
 def test_przyjety_kwartal_bez_nadwyzki_otwarcia_daje_powod_zamiast_wyjatku(conn, tmp_path):
-    """Działalność od pierwszego miesiąca kwartału, bez wpisu nadwyżki, miesiąc 3 złożony; generacja miesiąca 1.
-    Ręcznie: P_39 za 2027-03 nieznane (brak deklaracji za 2026-12), więc przeliczenie zwraca powód.
-    Oczekiwane: tekst zaczyna się od przeliczenia z powodem, bez wyjątku, także po zapisie pliku."""
+    """Działalność trwa od 1.01.2026 (config), więc grudzień 2026 to czynne dni, za które w programie nie ma deklaracji
+    ani wpisu nadwyżki: P_39 za 2027-03 jest nieznane. Q1 2027 przyjęty z P_62 = 230 i złożony w marcu.
+    Oczekiwane: ostrzeżenie dla stycznia 2027 zaczyna się od zdania o przeliczeniu z powodem, bez wyjątku.
+    Przy fixturze bez wiersza wysyłki kwartał wygląda na niezłożony i wynik jest pusty; ta asercja to wtedy wykryje."""
     oznacz_podmiot(conn)
     _profil_czynny_od(conn, date(2027, 1, 1), czestotliwosc="kwartalna")
     cfg = _konfiguracja(tmp_path)
@@ -571,6 +585,31 @@ def test_przyjety_kwartal_bez_nadwyzki_otwarcia_daje_powod_zamiast_wyjatku(conn,
     _przyjeta_proba(
         conn, r"C:\dane\20_BIEZACE\2027\jpk\JPK_V7K_2027-03.xml", skrot, "2027-03", tabela="proba_wysylki_jpk_v7k"
     )
+    _przyjeta_wysylka_v7k(conn, "2027-03", skrot)
     dane = jpk_dane.zbierz_kwartal(conn, "2027-01", cfg=cfg)
     tekst = jpk_v7k.ostrzezenie_zmiany_po_deklaracji(conn, "2027-01", dane, None, cfg)
     assert tekst.startswith("UWAGA: deklaracji kwartalnej za 2027-03 nie da się teraz przeliczyć")
+
+
+def test_dzialalnosc_od_pierwszego_miesiaca_kwartalu_daje_p39_zero_bez_powodu(conn, tmp_path):
+    """Działalność od 1.01.2027 (config i profil), Q1 2027 złożony w marcu, nadwyżki otwarcia nie trzeba wpisywać.
+    Grudzień 2026 to dni przed startem działalności: `czynny_w_okresie` daje False, więc P_39 za marzec 2027 to zero,
+    a nie nieznana kwota.
+    Ręcznie: bez sprzedaży i zakupów przeliczony P_62 to 0,00; plik z P_62 = 0 się zgadza, więc ostrzeżenia nie ma.
+    Oczekiwane: P_39 = 0,00 bez powodu i pusty tekst. Test czerwony, gdy ta gałąź uzna P_39 za nieznane."""
+    oznacz_podmiot(conn)
+    _profil_czynny_od(conn, date(2027, 1, 1), czestotliwosc="kwartalna")
+    cfg = _konfiguracja(tmp_path, od=date(2027, 1, 1))
+    katalog = cfg.sciezka("biezace") / "2027" / "jpk"
+    katalog.mkdir(parents=True)
+    _, skrot = _plik_deklaracji(katalog, "JPK_V7K_2027-03.xml", "0")
+    _deklaracja_v7k(conn, "2027-03", "0")
+    _przyjeta_proba(
+        conn, r"C:\dane\20_BIEZACE\2027\jpk\JPK_V7K_2027-03.xml", skrot, "2027-03", tabela="proba_wysylki_jpk_v7k"
+    )
+    _przyjeta_wysylka_v7k(conn, "2027-03", skrot)
+    kwartal = jpk_dane.zbierz_kwartal(conn, "2027-03", cfg=cfg).kwartal_dane
+    assert kwartal.p_39 == Decimal("0")
+    assert kwartal.p_39_powod == ""
+    dane = jpk_dane.zbierz_kwartal(conn, "2027-01", cfg=cfg)
+    assert jpk_v7k.ostrzezenie_zmiany_po_deklaracji(conn, "2027-01", dane, None, cfg) == ""
