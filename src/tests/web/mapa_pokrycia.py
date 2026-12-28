@@ -124,6 +124,7 @@ MAPA: dict[str, Wpis] = {
     # Ewidencja wyposażenia na stronie środków trwałych (ta sama usługa co CLI `wyposazenie dodaj`).
     "dodaj_wyposazenie": Wpis("srodki_trwale", "2"),
     "wykonaj_ksef_pull": Wpis("faktury_zakup", "2"),
+    "wykonaj_ksef_zbiorcze": Wpis("faktury_zakup", "2"),
     "zaksieguj_fakture_zakupu": Wpis("faktury_zakup", "2"),
     "dodaj_zakup_zagraniczny": Wpis("faktury_zakup", "2"),
     "uzupelnij_adres_dostawcy_zakupu": Wpis("faktury_zakup", "2"),
@@ -657,4 +658,6 @@ BEZ_STRONY: dict[str, str] = {
 #: zamknięcia ekranu żąda wtedy wpięcia i testu ZASTĘPCY, nie oryginału.
 ZASTAPIONE_NA_STRONIE: dict[str, str] = {
     "zarejestruj_zalacznik_roczny": "zarejestruj_zalacznik_roczny_z_bajtow",
+    "importuj_csv_wyciagu": "importuj_csv_wyciagu_z_bajtow",
+    "importuj_mt940_wyciagu": "importuj_mt940_z_bajtow",
 }

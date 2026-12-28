@@ -205,6 +205,7 @@ from eliczydlo.ksef import certyfikaty as ksef_certyfikaty
 from eliczydlo.ksef import proba as ksef_proba
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.ksef.pull import WynikPull
+from eliczydlo.ksef.zbiorcze import WynikZbiorczych
 from eliczydlo.ksef.widok import WierszFakturyZakupu, faktury_zakupu_roku
 from eliczydlo.kursy.nbp import WynikKursu, kurs_obowiazujacy
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
@@ -348,6 +349,8 @@ from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import vat_rr as uslugi_vat_rr
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+from eliczydlo.uslugi.sytuacje import silnik as uslugi_sytuacje
+from eliczydlo.podatki import karty_sytuacji as podatki_karty_sytuacji
 from eliczydlo.uslugi import straty as uslugi_straty
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import oss as uslugi_oss
@@ -2643,6 +2646,19 @@ def wykonaj_ksef_pull(
     return uslugi_ksef.pull_i_zapisz(
         cfg, conn, kontekst=kontekst, srodowisko=srodowisko, od_daty=od_daty, http=client
     )
+
+
+def wykonaj_ksef_zbiorcze(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    srodowisko: str | None = None,
+    client: httpx.Client | None = None,
+) -> WynikZbiorczych:
+    """Sprawdzenie identyfikatorów zbiorczych faktur zakupu po pobraniu: ta sama usługa co
+    `uslugi.ksef.uzupelnij_zbiorcze`, osobne zadanie kolejki."""
+    return uslugi_ksef.uzupelnij_zbiorcze(cfg, conn, kontekst=kontekst, srodowisko=srodowisko, http=client)
 
 
 def wykonaj_ksef_identyfikator_zbiorczy(
@@ -15955,3 +15971,43 @@ def pobierz_sprawy_urzedu(
     `uslugi.sprawy_urzedu.lista`. `dzisiaj` domyślnie dzień z zegara komputera."""
     del kontekst
     return uslugi_sprawy_urzedu.lista(cfg, conn, dzisiaj or date.today())
+
+
+def pobierz_sytuacje(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    dzisiaj: date | None = None,
+) -> uslugi_sytuacje.Wykryte:
+    """Sytuacje podmiotu na dzień (`sytuacje lista`, okno, strona): ta sama funkcja co `uslugi.sytuacje.silnik.wykryj`.
+    `dzisiaj` domyślnie dzień z zegara komputera. Czysty odczyt."""
+    del kontekst
+    return uslugi_sytuacje.wykryj(cfg, conn, dzisiaj=dzisiaj or date.today())
+
+
+def pobierz_karte_sytuacji(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kod: str,
+    klucz: str,
+    kontekst: Kontekst,
+    dzisiaj: date | None = None,
+) -> uslugi_sytuacje.WidokKarty:
+    """Karta jednej sytuacji (`sytuacje pokaz`, okno, strona): ta sama funkcja co `uslugi.sytuacje.silnik.otworz`.
+    Czysty odczyt; bez odpowiedzi człowieka nie ma wyjść, które od nich zależą."""
+    del kontekst
+    return uslugi_sytuacje.otworz(cfg, conn, kod=kod, klucz=klucz, dzisiaj=dzisiaj or date.today())
+
+
+def katalog_sytuacji(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    dzisiaj: date | None = None,
+) -> tuple[podatki_karty_sytuacji.WpisIndeksu, ...]:
+    """Karty pasujące do formy i VAT podmiotu na dzień (okno, strona): ta sama funkcja co `silnik.katalog`. Czysty odczyt."""
+    del kontekst
+    return uslugi_sytuacje.katalog(cfg, conn, dzisiaj=dzisiaj or date.today())

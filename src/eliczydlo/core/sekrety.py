@@ -51,6 +51,7 @@ from cryptography.x509 import load_der_x509_certificate
 from eliczydlo.bledy import KonfiguracjaError, SekretyError
 from eliczydlo.core import dpapi
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.pliki import zapisz_atomowo
 
 #: Typy klucza prywatnego, którymi `signxml` potrafi podpisać XAdES.
 #: `.p12` może zawierać klucz innego typu (Ed25519, DH, ML-DSA) — taki
@@ -540,11 +541,11 @@ def zapisz_klucz_pem(sciezka: Path, klucz: KluczPodpisu) -> None:
     `secrets.toml`. Wołający zapisuje go PRZED wyjściem do sieci, żeby
     złożony wniosek nie stracił klucza przy awarii."""
     sciezka.parent.mkdir(parents=True, exist_ok=True)
-    sciezka.write_bytes(klucz.private_bytes(
+    zapisz_atomowo(sciezka, klucz.private_bytes(
         Encoding.PEM,
         PrivateFormat.PKCS8,
         NoEncryption(),
-    ))
+    ), tryb=0o600)
     _ustaw_prawa_wlasciciela(sciezka)
 
 
@@ -591,10 +592,12 @@ def zapisz_p12_ksef(
     cert = load_der_x509_certificate(cert_der)
     plik = sciezka_sekretu(cfg, nazwa)
     plik.parent.mkdir(parents=True, exist_ok=True)
-    plik.write_bytes(
+    zapisz_atomowo(
+        plik,
         pkcs12.serialize_key_and_certificates(
             nazwa.encode("utf-8"), klucz, cert, None, NoEncryption()
-        )
+        ),
+        tryb=0o600,
     )
     _ustaw_prawa_wlasciciela(plik)
     return ()
