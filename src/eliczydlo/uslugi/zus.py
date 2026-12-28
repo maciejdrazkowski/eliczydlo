@@ -3915,7 +3915,7 @@ def terminy_zgloszen_zus(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[t
     for umowa in place_kartoteka.lista_umow(conn):
         if umowa.kod_tytulu is None:
             continue
-        if umowa_zakonczona_zwua(conn, umowa):
+        if umowa.obowiazuje_do is not None and umowa_zakonczona_zwua(conn, umowa):
             identyfikator = identyfikator_zgloszenia(
                 conn, osoba_id=umowa.ubezpieczony_id, klucz=f"umowa-{umowa.id}",
                 data=umowa.obowiazuje_do + timedelta(days=1), kod_umowy=umowa.kod_tytulu, status_na=umowa.obowiazuje_do,

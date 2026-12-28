@@ -1451,20 +1451,26 @@ def _zaleglosci_ryczaltu(
 
 
 def _zalegle_zwua_umowy(
-    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date, umowa: place_kartoteka.UmowaPlacowa
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    dzisiaj: date,
+    umowa: place_kartoteka.UmowaPlacowa,
+    koniec: date,
+    kod: str,
 ) -> list[Zaleglosc]:
-    """ZWUA umowy zakończonej, której termin minął bez odnotowanego złożenia. Okres pozycji to miesiąc końca tytułu,
-    tak jak przy ZWUA właściciela. Tytuł grupy 01 (pracownik) nie ma pliku z programu: generator go odmawia."""
-    ustawowy, _opis = kedu.termin_wyrejestrowania(umowa.obowiazuje_do, "ZWUA")
+    """ZWUA umowy zakończonej, której termin minął bez odnotowanego złożenia. `koniec` to ostatni dzień tytułu,
+    `kod` jego kod; wywołujący sprawdza, że oba są ustalone (`umowa_zakonczona_zwua`). Okres pozycji to miesiąc końca
+    tytułu, tak jak przy ZWUA właściciela. Tytuł grupy 01 (pracownik) nie ma pliku z programu: generator go odmawia."""
+    ustawowy, _opis = kedu.termin_wyrejestrowania(koniec, "ZWUA")
     termin = terminarz_model.przesun_na_dzien_roboczy(ustawowy)
     identyfikator = uslugi_zus.identyfikator_zgloszenia(
         conn, osoba_id=umowa.ubezpieczony_id, klucz=f"umowa-{umowa.id}",
-        data=umowa.obowiazuje_do + timedelta(days=1), kod_umowy=umowa.kod_tytulu, status_na=umowa.obowiazuje_do,
+        data=koniec + timedelta(days=1), kod_umowy=kod, status_na=koniec,
     )
     if termin >= dzisiaj or uslugi_zus.zgloszenie_zlozone(cfg, conn, rodzaj="ZWUA", identyfikator=identyfikator):
         return []
     # Kod tytułu z grupy 01 to pracownik (załącznik nr 24 do KEDU): wyrejestrowanie wymaga bloku V, którego program nie wypełnia.
-    if umowa.kod_tytulu.startswith("01"):
+    if kod.startswith("01"):
         naprawa = (
             "Pracownik (grupa 01): zgłoś poza programem, a złożone odnotuj: `zlozenia dodaj --kanal inny --rodzaj ZWUA "
             f"--identyfikator {identyfikator} --zlozono <data>`."
@@ -1479,7 +1485,7 @@ def _zalegle_zwua_umowy(
         _pozycja(
             f"ZUS ZWUA umowy nr {umowa.id}",
             "złożenie",
-            umowa.obowiazuje_do.strftime("%Y-%m"),
+            koniec.strftime("%Y-%m"),
             terminarz_model.Termin(data=termin, opis="ZWUA", data_ustawowa=ustawowy),
             dzisiaj,
             naprawa,
@@ -1505,8 +1511,8 @@ def _zalegle_zgloszenia_zus(
         # Umowa zakończona przed początkiem działalności nie ma zgłoszenia do odnotowania: była poza programem.
         if umowa.obowiazuje_do is not None and umowa.obowiazuje_do < cfg.data_rozpoczecia:
             continue
-        if uslugi_zus.umowa_zakonczona_zwua(conn, umowa):
-            wynik.extend(_zalegle_zwua_umowy(cfg, conn, dzisiaj, umowa))
+        if umowa.obowiazuje_do is not None and uslugi_zus.umowa_zakonczona_zwua(conn, umowa):
+            wynik.extend(_zalegle_zwua_umowy(cfg, conn, dzisiaj, umowa, umowa.obowiazuje_do, umowa.kod_tytulu))
             continue
         if umowa.obowiazuje_od < cfg.data_rozpoczecia:
             continue
