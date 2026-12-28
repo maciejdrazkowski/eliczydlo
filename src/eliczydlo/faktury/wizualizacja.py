@@ -5,7 +5,7 @@ na Windows). Kod QR — `segno`.
 KOD I (weryfikacja faktury) jest generowany zawsze — reguła i format URL
 w pełni rozpoznane w patrz `eliczydlo/ksef/README.md` sekcja
 "Kody QR KOD I / KOD II". Etykieta pod kodem to numer KSeF, jeśli już
-nadany, w przeciwnym razie `"OFFLINE"`.
+nadany, w przeciwnym razie `"OFFLINE"` dla faktury offline i `"BEZ NUMERU"` dla wysłanej online.
 
 KOD II (weryfikacja wystawcy certyfikatem offline) dotyczy WYŁĄCZNIE
 faktur wystawionych w trybie offline. Podpisuje go klucz certyfikatu
@@ -258,9 +258,12 @@ def _stawka_pozycji(poz: PozycjaFaktury) -> str:
     return f"{poz.oss.stawka_panstwa}%".replace(".", ",")
 
 
-def _identyfikator(podmiot: Podmiot) -> tuple[str, str]:
+def _identyfikator(podmiot: Podmiot) -> tuple[str, str] | None:
     """Etykieta i wartość identyfikatora na PDF. Nabywca z UE ma numer VAT UE z
-    prefiksem kraju (jak `KodUE`), spoza UE identyfikator podatkowy bez prefiksu."""
+    prefiksem kraju (jak `KodUE`), spoza UE identyfikator podatkowy bez prefiksu.
+    Nabywca `brak_id` nie ma numeru do wydrukowania: `None`, a wiersz się nie rysuje."""
+    if podmiot.rodzaj_id == "brak_id":
+        return None
     if podmiot.rodzaj_id == "nip":
         return "NIP", podmiot.nip
     if podmiot.rodzaj_id == "vat_ue":
@@ -445,7 +448,7 @@ class _Uklad:
         return y - 11 * mm
 
     def _podmiot(self, x: float, y: float, etykieta: str, kolor: Color, podmiot_nazwa: str,
-                 adres: tuple[str, str], identyfikator: tuple[str, str]) -> float:
+                 adres: tuple[str, str], identyfikator: tuple[str, str] | None) -> float:
         c = self.c
         szer = 80 * mm
         self._etykieta(c, x, y, etykieta)
@@ -456,11 +459,12 @@ class _Uklad:
         y = self._akapit(c, x, y - 8 * mm, podmiot_nazwa, _POGRUBIONA, 10, szer, 4.6 * mm)
         for wiersz in adres:
             y = self._akapit(c, x, y, wiersz, _ZWYKLA, 9, szer, 4.3 * mm)
-        etykieta_id, wartosc_id = identyfikator
-        c.setFillColor(_SZARY)
-        c.drawString(x, y, etykieta_id)
-        c.setFillColor(_ATRAMENT)
-        c.drawString(x + c.stringWidth(f"{etykieta_id} ", _ZWYKLA, 9), y, wartosc_id)
+        if identyfikator is not None:
+            etykieta_id, wartosc_id = identyfikator
+            c.setFillColor(_SZARY)
+            c.drawString(x, y, etykieta_id)
+            c.setFillColor(_ATRAMENT)
+            c.drawString(x + c.stringWidth(f"{etykieta_id} ", _ZWYKLA, 9), y, wartosc_id)
         return y
 
     def _podmioty(self, y: float) -> float:
@@ -895,8 +899,12 @@ class _Uklad:
         dol = 23 * mm
         c.drawImage(_qr_reader(self.url_kod_i), _LEWY, dol, width=bok, height=bok)
         c.setFont(_POGRUBIONA, 7)
+        # Offline to faktura z KOD II (`url_kod_ii`). Bez numeru faktura offline jest OFFLINE, a wysłana online
+        # czeka na numer, więc taka dostaje BEZ NUMERU.
+        offline = self.url_kod_ii is not None
         c.setFillColor(_ATRAMENT)
-        c.drawString(_LEWY + 1.2 * mm, dol - 3 * mm, self.nr_ksef if self.nr_ksef else "OFFLINE")
+        c.drawString(_LEWY + 1.2 * mm, dol - 3 * mm,
+                     self.nr_ksef if self.nr_ksef else ("OFFLINE" if offline else "BEZ NUMERU"))
 
         x = _LEWY + bok + 6 * mm
         if self.url_kod_ii is not None:
@@ -913,7 +921,8 @@ class _Uklad:
         c.setFont(_POGRUBIONA, 9)
         c.setFillColor(_ATRAMENT)
         c.drawString(x, y - 10.5 * mm,
-                     self.nr_ksef if self.nr_ksef else "nadawany po przesłaniu (tryb offline)")
+                     self.nr_ksef if self.nr_ksef else ("nadawany po przesłaniu (tryb offline)" if offline
+                                                        else "wysłana, numer KSeF jeszcze nienadany"))
         c.setFillColor(_SZARY)
         self._akapit(
             c, x, y - 16.5 * mm,
