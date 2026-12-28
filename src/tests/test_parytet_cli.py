@@ -84,6 +84,7 @@ _ZAPIS_WEJSCIA_Z_BAJTOW: dict[Klucz, str] = {
     ),
 }
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.paczka", "suma_pozycji"): "suma zaznaczenia na ekranie, bez bazy i zapisu",
     ("eliczydlo.uslugi.paczka", "liczba_do_przyjecia"): (
         "sama liczba do menu; CLI pokazuje całą paczkę poleceniem `paczka pokaz`"
     ),
@@ -779,6 +780,8 @@ _MODUL_ADAPTERA = "eliczydlo.klienci.polecenia"
 _ADAPTERY_Z_DROGA_CLI = frozenset(
     {
         (_MODUL_ADAPTERA, "zaloz_podmiot"),
+        (_MODUL_ADAPTERA, "zapisz_decyzje_paczki"),
+        (_MODUL_ADAPTERA, "przyjmij_pozycje_paczki"),
         # `paczka pokaz`: CLI woła adapter wprost, a skutki liczy usługa w próbie.
         (_MODUL_ADAPTERA, "pobierz_widok_miesiaca"),
         # `ryczalt przychod-roku potwierdz`: CLI woła adapter wprost, a potwierdzenie idzie jedną usługą.

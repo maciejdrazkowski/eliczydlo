@@ -255,6 +255,7 @@ from eliczydlo.faktury import kartoteka as fak_kartoteka
 from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import paczka as uslugi_paczka
+from eliczydlo.uslugi.propozycje import model as propozycje_model
 from eliczydlo.uslugi import eksport as uslugi_eksport
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
@@ -2770,6 +2771,49 @@ def pobierz_liczbe_do_przyjecia(
     """Liczba pozycji do przyjęcia dla menu okna: sam zbiór, bez próby, bez zapisu."""
     del kontekst
     return uslugi_paczka.liczba_do_przyjecia(cfg, conn, okres)
+
+
+def zapisz_decyzje_paczki(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    klucz: str,
+    kod: str,
+    powod: str,
+    tekst: str,
+    wariant: str | None,
+    *,
+    kontekst: Kontekst,
+) -> uslugi_paczka.PaczkaMiesiaca:
+    """Odpowiedź na pytanie pozycji paczki miesiąca: ta sama usługa co okno, strona i CLI."""
+    return uslugi_paczka.zapisz_decyzje(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        okres=okres,
+        klucz=klucz,
+        kod=kod,
+        powod=powod,
+        tekst=tekst,
+        wariant=wariant,
+    )
+
+
+def przyjmij_pozycje_paczki(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    pozycje: tuple[tuple[str, str], ...],
+    *,
+    kontekst: Kontekst,
+) -> uslugi_paczka.WynikPrzyjecia:
+    """Przyjęcie zaznaczonych pozycji paczki miesiąca: ta sama usługa co okno, strona i CLI."""
+    return uslugi_paczka.przyjmij(cfg, conn, kontekst=kontekst, okres=okres, pozycje=pozycje)
+
+
+def suma_pozycji_paczki(paczka: uslugi_paczka.PaczkaMiesiaca, klucze: tuple[str, ...]) -> propozycje_model.Skutek:
+    """Suma zaznaczenia na ekranie. Czysta funkcja na wczytanej paczce: bez bazy i bez zapisu."""
+    return uslugi_paczka.suma_pozycji(paczka, klucze)
 
 
 def pobierz_reguly_zakupu(

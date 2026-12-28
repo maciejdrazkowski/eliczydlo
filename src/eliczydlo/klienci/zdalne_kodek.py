@@ -336,6 +336,8 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.rejestr_vat:WynikPrzemieszczenia",
     "eliczydlo.uslugi.paczka:PaczkaMiesiaca",
     "eliczydlo.uslugi.paczka:WidokMiesiaca",
+    "eliczydlo.uslugi.paczka:WynikPozycji",
+    "eliczydlo.uslugi.paczka:WynikPrzyjecia",
     "eliczydlo.uslugi.propozycje.model:Powod",
     "eliczydlo.uslugi.propozycje.model:PozycjaPaczki",
     "eliczydlo.uslugi.propozycje.model:Skutek",
