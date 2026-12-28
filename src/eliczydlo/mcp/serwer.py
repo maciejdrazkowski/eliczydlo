@@ -315,9 +315,13 @@ _SLOWO = r"[^\\/\s'\"“”„,;()\[\]]+"
 #: Segment katalogu może mieć dwa słowa (`Jan Kowalski` w `C:\Users\Jan Kowalski\...`,
 #: nazwa konta Windows), ostatni segment nie ma spacji, więc zdanie po ścieżce zostaje.
 #: Numer `FV/2026/1` nie jest ścieżką: ukośnik stoi przy literze albo cyfrze.
+#: Ukośnik z przodu bez przedrostka (`/srv/...`) to ścieżka tylko na początku tekstu albo po spacji, cudzysłowie,
+#: dwukropku, równości, nawiasie, i tylko z dwoma segmentami: `FA/(1)/2026`, `23%/8%` i `FV 12 /2026` to numery.
 _SCIEZKA_W_TEKSCIE = re.compile(
-    r"(?<![\w/\\.~])(?:[A-Za-z]:|\.{1,2}|~)?[\\/]+"
+    r"(?<![\w/\\.~])(?:(?:[A-Za-z]:|\.{1,2}|~)[\\/]+|\\+)"
     rf"(?:{_SLOWO}(?: {_SLOWO})?[\\/]+)*{_SLOWO}"
+    r"|(?<![^\s'\"“”„:=(\[])/"
+    rf"(?:{_SLOWO}(?: {_SLOWO})?/)+{_SLOWO}"
 )
 
 
