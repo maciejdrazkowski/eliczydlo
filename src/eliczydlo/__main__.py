@@ -7767,6 +7767,7 @@ def _polecenie_kontrahenci_sprawdz_gus(args: argparse.Namespace) -> int:
     print(f"  REGON: {wynik.regon or '-'}")
     if wynik.blad:
         print(f"  OSTRZEŻENIE: nie udało się sprawdzić: {wynik.blad}")
+        return 1
     elif args.srodowisko == "test":
         print("  DANE TESTOWE GUS: nic nie zapisano do cache kontrahentów (zapis tylko z --srodowisko prod).")
     elif wynik.zakonczona_dnia:
