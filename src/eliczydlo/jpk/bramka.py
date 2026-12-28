@@ -147,6 +147,13 @@ class WynikWysylkiJPK:
         return self.upo_xml is not None
 
 
+def wysylka_z_programu(cfg: Konfiguracja) -> bool:
+    """Czy program wysyła JPK sam, bramką MF. Dane autoryzujące istnieją tylko dla JDG (osoba fizyczna), więc
+    spółka wysyła plikiem podpisanym zewnętrznie. Ten warunek czyta bramka i skrzynka, bo tylko one wiedzą,
+    czy certyfikat MF do bramki w ogóle dotyczy podmiotu."""
+    return cfg.forma_prawna == "jdg"
+
+
 def sprawdz_tryb_autoryzacji(cfg: Konfiguracja, tryb: TrybAutoryzacji) -> None:
     """Dane autoryzujące istnieją wyłącznie dla podatnika będącego osobą
     fizyczną.
@@ -163,7 +170,7 @@ def sprawdz_tryb_autoryzacji(cfg: Konfiguracja, tryb: TrybAutoryzacji) -> None:
     Forma prawna jest czytana BEZ wartości domyślnej razem z resztą
     konfiguracji: podmiot bez ustalonej formy nie ma rozpoznawalnej
     drogi autoryzacji i dostaje odmowę konfiguracji, nie przypisanie."""
-    if cfg.forma_prawna == "jdg":
+    if wysylka_z_programu(cfg):
         return
     raise KonfiguracjaError(
         f"Tryb autoryzacji 'dane_autoryzujace' nie istnieje dla podmiotu o "
