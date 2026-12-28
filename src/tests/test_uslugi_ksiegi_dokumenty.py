@@ -605,6 +605,36 @@ def test_dekret_z_innym_prawem_niz_wiersz_rejestru_odmawia_bez_dekretu(
     assert wiersz["k_43"] == "2300.00"
 
 
+def test_faktura_koncowa_bez_decyzji_o_zaliczkach_odmawia_przed_dekretem(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Zamówienie 1500,00 zł netto. Zaliczka od tego samego dostawcy, 1000,00 zł netto (1230,00 zł brutto), jeszcze nie
+    jest zadekretowana, a faktura końcowa 500,00 zł netto (615,00 zł brutto) przychodzi bez wskazania zaliczki i bez decyzji
+    `nie_rozlicza_zaliczek`. Ochrona przed niepełnym kosztem (art. 106f ust. 3 ustawy o VAT) widzi tylko zaliczki już
+    zadekretowane, więc bez tej odmowy końcowa dekretuje się z kosztem 500,00 zł i bez powiązania z zaliczką.
+
+    Oczekiwane: `ksiegi.roz_bez_decyzji_o_zaliczkach` przed zapisem, zero dekretów. Bez poprawki faktura końcowa
+    dostaje dekret, więc asercja na kod pada i liczba dekretów wynosi 1.
+    """
+    cfg, conn = spolka
+    _wstaw_fakture_zakupu(
+        conn, nr_ksef="KSEF-ZAL-1500", numer="ZAL 1/2027", netto="1000.00", vat="230.00", brutto="1230.00"
+    )
+    roz_id = _wstaw_fakture_zakupu(
+        conn, nr_ksef="KSEF-ROZ-1500", numer="ROZ 1/2027", netto="500.00", vat="115.00", brutto="615.00"
+    )
+    conn.execute("UPDATE faktura_zakupu SET rodzaj_faktury = 'ROZ' WHERE id = ?", (roz_id,))
+    conn.commit()
+
+    with pytest.raises(KsiegiError) as blad:
+        _dekret_zakupu(cfg, conn, roz_id, odliczenie="pelne", proporcja=None)
+
+    assert blad.value.kod == "ksiegi.roz_bez_decyzji_o_zaliczkach"
+    assert "--zaliczka" in str(blad.value)
+    assert "--nie-rozlicza-zaliczek" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+
+
 def _storno_zakupu(cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int) -> None:
     """Storno żywą drogą (`uslugi.ksiegi.stornuj_dekret`, tą samą co CLI i strona) czynnego dekretu faktury."""
     ksiegi_dokumenty.wymagaj_ksiegi_handlowe(cfg)
