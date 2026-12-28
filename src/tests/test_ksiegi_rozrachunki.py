@@ -1681,6 +1681,48 @@ def test_storno_faktury_z_rozrachunkiem_domyka_go_w_stornie_dekretu(conn: sqlite
 # =====================================================================
 
 
+def _ruch_na_konto(conn: sqlite3.Connection, konto: str, strona: str, kwota: str) -> int:
+    """Ruch po stronie `strona` konta rozrachunkowego, przeciw kasie 130. Zwraca ID zapisu na tym koncie."""
+    przeciwna = "Wn" if strona == "Ma" else "Ma"
+    dekret_id = dziennik.zaksieguj(
+        conn,
+        data_operacji=_OPERACJA,
+        data_zaksiegowania=_OPERACJA,
+        opis="Ruch zaliczki",
+        pozycje=[
+            PozycjaDekretu("130", przeciwna, Decimal(kwota)),
+            PozycjaDekretu(konto, strona, Decimal(kwota)),
+        ],
+    )
+    return _zapis_konta(conn, dekret_id, konto)
+
+
+def test_lista_zapisow_do_rozliczenia_idzie_jednym_zapytaniem(conn: sqlite3.Connection):
+    """Na zaliczkach 201.<NIP> jest 200 zapisów bez rozrachunku. 50 z nich to zapisy zdejmujące dług: każdy
+    rozlicza w całości (1230,00 zł) rozrachunek otwarty na osobnym zapisie zaliczki, więc ich wolne saldo to 0.
+    Pozostałe 150 to wolne wpłaty po 1230,00 zł, czyli 150 pozycji listy: 150 × 1230,00 zł = 184 500,00 zł.
+    Całą listę liczy jedno zapytanie SELECT. Dawniej każdy zapis dokładał zapytania o konto i o wykorzystanie,
+    więc przy 200 zapisach było ich kilkaset."""
+    konto = _konto(conn, _NIP_A, syntetyczne="201")
+    for _ in range(50):
+        otwarcie = _ruch_na_konto(conn, konto, "Ma", "1230.00")
+        rid = rozr.otworz_rozrachunek(conn, zapis_id=otwarcie, termin=_TERMIN)
+        rozr.rozlicz(conn, rozrachunek_id=rid, zapis_id=_ruch_na_konto(conn, konto, "Wn", "1230.00"))
+    for _ in range(150):
+        _ruch_na_konto(conn, konto, "Ma", "1230.00")
+
+    zapytania: list[str] = []
+    conn.set_trace_callback(zapytania.append)
+    try:
+        lista = rozr.zapisy_do_rozliczenia(conn)
+    finally:
+        conn.set_trace_callback(None)
+
+    assert len(lista) == 150
+    assert sum(1 for z in lista if z.wolne == Decimal("1230.00")) == 150
+    assert len([s for s in zapytania if s.lstrip().upper().startswith("SELECT")]) == 1
+
+
 def _rozlicz_z_klienta(conn: sqlite3.Connection, *, rozrachunek_id: int, zapis_id: int) -> int:
     """Ręczne rozliczenie tą samą usługą, którą wołają CLI, okno i strona."""
     return uslugi_ksiegi.rozlicz_rozrachunek(

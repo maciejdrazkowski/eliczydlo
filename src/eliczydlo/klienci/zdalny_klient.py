@@ -485,7 +485,7 @@ class KlientZdalny:
 
     def stan(self, podmiot: str, command_id: str) -> dict[str, Any]:
         """Stan polecenia o danym `command_id`: `stan` (`brak`, `w_toku`,
-        `zakonczone`) i `wpisy` dziennika serwera z tym identyfikatorem."""
+        `przerwane`, `zakonczone`) i `wpisy` dziennika serwera z tym identyfikatorem."""
         naglowek = self._rozmowa(
             {"op": "stan", "podmiot": podmiot, "command_id": command_id},
             nazwa="-",

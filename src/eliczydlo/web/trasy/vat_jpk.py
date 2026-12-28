@@ -222,6 +222,7 @@ def _widok(
     blad: str = "",
     uzgodnienie: bool = False,
     uwagi: tuple[str, ...] = (),
+    uwaga_decyzji: str = "",
     sciezka_zapisu: str = "",
     ostrzezenie_pliku: str = "",
 ) -> dict[str, Any]:
@@ -244,6 +245,7 @@ def _widok(
         ),
         "blad": blad,
         "uwagi_pozycji": uwagi,
+        "uwaga_decyzji": uwaga_decyzji,
         "sciezka_zapisu": sciezka_zapisu,
         "ostrzezenie_pliku": ostrzezenie_pliku,
         "status_vat": status,
@@ -487,6 +489,7 @@ def _strona(
     uzgodnienie: bool = False,
     status: int = 200,
     uwagi: tuple[str, ...] = (),
+    uwaga_decyzji: str = "",
     sciezka_zapisu: str = "",
     zapisany_rodzaj: str = "",
     ostrzezenie_pliku: str = "",
@@ -498,6 +501,7 @@ def _strona(
         blad=blad,
         uzgodnienie=uzgodnienie,
         uwagi=uwagi,
+        uwaga_decyzji=uwaga_decyzji,
         sciezka_zapisu=sciezka_zapisu,
         ostrzezenie_pliku=ostrzezenie_pliku,
     )
@@ -1144,18 +1148,19 @@ def zwiazek_zakupu(
     napis = okres_z_napisu(okres) if okres.strip() else None
     with otworz(request, EKRAN) as kon:
         kontekst = kon.kontekst(f"strona: zakup sprzed utraty ({akcja})")
+        zdanie: str | None = None
         try:
             if not faktura_zakupu_id.isdigit():
                 raise ValueError("Brak numeru zakupu w formularzu.")
             if akcja == "ustaw":
-                polecenia.ustaw_zwiazek_zakupu(kon.cfg, kon.conn, int(faktura_zakupu_id), kontekst=kontekst)
+                zdanie = polecenia.ustaw_zwiazek_zakupu(kon.cfg, kon.conn, int(faktura_zakupu_id), kontekst=kontekst)
             elif akcja == "cofnij":
-                polecenia.cofnij_zwiazek_zakupu(kon.cfg, kon.conn, int(faktura_zakupu_id), kontekst=kontekst)
+                zdanie = polecenia.cofnij_zwiazek_zakupu(kon.cfg, kon.conn, int(faktura_zakupu_id), kontekst=kontekst)
             else:
                 raise ValueError("Nieznana czynność wobec zakupu.")
         except Exception as blad:  # noqa: BLE001 — odmowa decyzji jest wynikiem strony, nie awarią
             return _strona(request, kon, napis, kon.rok_biezacy, blad=opis_odmowy(blad), status=409)
-        return _strona(request, kon, napis, kon.rok_biezacy)
+        return _strona(request, kon, napis, kon.rok_biezacy, uwaga_decyzji=zdanie or "")
 
 
 @router.post("/vat-jpk/generuj-pkpir")

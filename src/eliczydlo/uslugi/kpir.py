@@ -293,6 +293,8 @@ class ZapisZakupu:
     ksiegowanie: kpir_model.WynikKsiegowaniaFaktury | None
     #: Zdanie o koszcie korekty bez wpisu KPiR; `None` w pozostałych gałęziach.
     opis_bez_wpisu: str | None
+    #: Zdanie o rozbieżności wpisu człowieka z kursem oryginału; `None`, gdy rozbieżności nie ma.
+    zdanie_rozbieznosci: str | None = None
 
 
 def opis_kosztu_zakupu(wynik: kpir_model.WynikKsiegowaniaFaktury, *, zeznanie_zlozone: bool = False) -> str:
@@ -1416,6 +1418,14 @@ def _okres_oryginalu_korekty(conn: sqlite3.Connection, numer: str, numery: list[
     return okresy.pop()
 
 
+def _dolacz_zdanie(zdanie: str | None, informacja: str | None) -> str | None:
+    """Dokleja zdanie o wpisie człowieka różniącym się od kursu z programu do informacji wyniku, tak jak ostrzeżenie
+    o okresie. Zdanie i wpis w dzienniku powstają raz, w `zapisz_rozbieznosc_wpisu_z_programem`."""
+    if zdanie is None:
+        return informacja
+    return zdanie if informacja is None else f"{informacja} {zdanie}"
+
+
 def _zasil_rejestr_vat(
     conn: sqlite3.Connection,
     faktura_zakupu_id: int,
@@ -1470,6 +1480,7 @@ def zaksieguj_zakup(
     # razem albo wcale. Osobno: koszt w KPIR bez wpisu w rejestrze daje
     # deklarację niezgodną z księgą, a program nie ma czym takiej
     # rozbieżności wykryć.
+    zdanie_rozbieznosci: str | None = None
     wymagaj_ksiege_podatkowej(cfg)
     if leasing_samochodu is not None and samochod is not None:
         raise NieprawidloweDaneError(
@@ -1506,6 +1517,9 @@ def zaksieguj_zakup(
         wymagaj_przed_zakonczeniem(cfg, conn, date.fromisoformat(f"{miesiac}-01"))
     with operacja(conn, kontekst):
         with transakcja(conn):
+            # Rozbieżność wpisu człowieka z kursem oryginału liczy się przed jakimkolwiek zapisem, bo po księgowaniu
+            # kolumny oryginału niosą już kurs z programu i porównanie byłoby program z programem.
+            zdanie_rozbieznosci = rv_model.zapisz_rozbieznosc_wpisu_z_programem(conn, faktura_zakupu_id)
             # Data wykonania starego zakupu z KSeF idzie z XML przed pierwszym zapisem, w tej samej transakcji: odmowa
             # poniżej cofa też datę, więc nie zostaje utrwalona bez wpisu. Po wpisie zakup byłby zapisany i kurs VAT
             # z rejestru czytałby już datę wystawienia. Zakup z prawem `brak` nie potrzebuje pliku XML. Prawo niepodane
@@ -1570,6 +1584,7 @@ def zaksieguj_zakup(
                     vat_nieodliczony=Decimal("0"),
                     ksiegowanie=None,
                     opis_bez_wpisu=OPIS_KOREKTY_SRODKA_TRWALEGO if srodkiem else OPIS_KOREKTY_TYLKO_VAT,
+                    zdanie_rozbieznosci=zdanie_rozbieznosci,
                 )
             # Korekta z kosztem bierze prawo oryginału, gdy każdy oryginał ma czynny wiersz rejestru. Korekta obniża
             # VAT naliczony oryginału, więc inny wybór przy korekcie to odmowa w `_prawo_korekty_tylko_vat`.
@@ -1629,6 +1644,7 @@ def zaksieguj_zakup(
                     vat_nieodliczony=Decimal("0"),
                     ksiegowanie=None,
                     opis_bez_wpisu=None,
+                    zdanie_rozbieznosci=zdanie_rozbieznosci,
                 )
             rv_id = _zasil_rejestr_vat(
                 conn, faktura_zakupu_id, odliczenie, proporcja, srodek_trwaly, podstawa_czesciowego
@@ -1642,6 +1658,7 @@ def zaksieguj_zakup(
         vat_nieodliczony=vat_nieodliczony,
         ksiegowanie=ksiegowanie,
         opis_bez_wpisu=None,
+        zdanie_rozbieznosci=zdanie_rozbieznosci,
     )
 
 
@@ -1708,8 +1725,11 @@ def zaksieguj_zakup_i_eksportuj(
                 opis_kosztu=zapis.opis_bez_wpisu,
                 # Korekta tylko VAT zmienia okres odliczenia jak zwykły zakup, więc zdanie o JPK idzie tą samą drogą.
                 # Bez wiersza rejestru nie ma okresu, którego zdanie dotyczy.
-                informacja=None if zapis.rejestr_vat_id is None else rv_model.ostrzezenie_okresu_zakupu(
-                    conn, faktura_zakupu_id, wysylka_z_programu=placi_pit_osoby_fizycznej(cfg)
+                informacja=_dolacz_zdanie(
+                    zapis.zdanie_rozbieznosci,
+                    None if zapis.rejestr_vat_id is None else rv_model.ostrzezenie_okresu_zakupu(
+                        conn, faktura_zakupu_id, wysylka_z_programu=placi_pit_osoby_fizycznej(cfg)
+                    ),
                 ),
             )
         ksiegowanie = zapis.ksiegowanie
@@ -1759,6 +1779,7 @@ def zaksieguj_zakup_i_eksportuj(
         )
         if blad_progu is not None:
             informacja = blad_progu if informacja is None else f"{informacja} {blad_progu}"
+        informacja = _dolacz_zdanie(zapis.zdanie_rozbieznosci, informacja)
         return WynikZaksiegowaniaZakupu(
             wpis_id=ksiegowanie.wpis_id,
             faktura_zakupu_id=faktura_zakupu_id,
@@ -2569,14 +2590,19 @@ def blokada_remanentu_koncowego(cfg: Konfiguracja, conn: sqlite3.Connection, rok
     """Zdanie, dlaczego remanentu końcowego roku `rok` nie da się teraz zapisać na 31.12, albo "" gdy się da.
 
     Ten sam tekst czyta ekran Zamknięcia, żeby przycisk gasł z powodem przed kliknięciem; domena odmawia tego samego."""
+    # Odmowa zakończenia działalności przed warunkiem daty: taki remanent nigdy się nie zapisze, więc nie ma
+    # sensu mówić, że zapisze się po 31.12.
+    odmowa = kpir_zamkniecie_roku.odmowa_remanentu_koncowego_na_31_12(
+        rok, dni_spisow_zakonczenia(cfg, conn)
+    )
+    if odmowa is not None:
+        return odmowa
     dzis = _dzis()
     if date(rok, 12, 31) > dzis:
         return (
             f"Remanent końcowy na 31.12.{rok} zapisze się dopiero po tym dniu, a dziś jest {dzis.isoformat()}."
         )
-    return kpir_zamkniecie_roku.odmowa_remanentu_koncowego_na_31_12(
-        rok, dni_spisow_zakonczenia(cfg, conn)
-    ) or ""
+    return ""
 
 
 def dni_spisow_zakonczenia(cfg: Konfiguracja, conn: sqlite3.Connection) -> frozenset[date]:
