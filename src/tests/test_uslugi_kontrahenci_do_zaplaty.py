@@ -596,3 +596,32 @@ def test_xml_czyta_sie_tylko_dla_kandydatow_na_korekte(conn, tmp_path, monkeypat
     bank_rozrachunki.korekty_zakupu(conn, kandydaci)
 
     assert sorted(odczytane) == ["FV/KSEF-KOR-SPY", "FV/KSEF-NULL-SPY"]
+
+
+def test_xml_czyta_sie_takze_dla_pustego_rodzaju(conn, tmp_path, monkeypatch):
+    """Pusty rodzaj (`''`) znaczy to samo co NULL: nie wiadomo, czy faktura jest korektą, więc jej plik się czyta.
+    Wiersz VAT z tym samym plikiem nie jest czytany. Przed poprawką `''` przechodziło filtr jak znany rodzaj spoza
+    korekt, więc plik takiej korekty nie był czytany, a asercja na listę odczytów pada z pustą listą."""
+    xml = tmp_path / "pusty.xml"
+    xml.write_text("<x/>", encoding="utf-8")
+    odczytane: list[str] = []
+    prawdziwy = faktury_odtworz.korygowane_z_zakupu
+
+    def sledzony(zakup):
+        odczytane.append(zakup.numer)
+        return prawdziwy(zakup)
+
+    monkeypatch.setattr(faktury_odtworz, "korygowane_z_zakupu", sledzony)
+    vat = _faktura_zakupu(conn, nr="KSEF-VAT-PUSTY", netto="100.00", data_wystawienia="2026-12-01")
+    pusty = _faktura_zakupu(conn, nr="KSEF-PUSTY-SPY", netto="100.00", data_wystawienia="2026-12-01")
+    conn.execute("UPDATE faktura_zakupu SET rodzaj_faktury = 'VAT', sciezka_xml = ? WHERE id = ?", (str(xml), vat))
+    conn.execute("UPDATE faktura_zakupu SET rodzaj_faktury = '', sciezka_xml = ? WHERE id = ?", (str(xml), pusty))
+    conn.commit()
+    kandydaci = [
+        bank_rozrachunki.KandydatZakupu(vat, "KSEF-VAT-PUSTY", "PLN"),
+        bank_rozrachunki.KandydatZakupu(pusty, "KSEF-PUSTY-SPY", "PLN"),
+    ]
+
+    bank_rozrachunki.korekty_zakupu(conn, kandydaci)
+
+    assert odczytane == ["FV/KSEF-PUSTY-SPY"]
