@@ -88,7 +88,10 @@ _CFG_JDG_BEZ_STATUSU = Konfiguracja(
 #: wpisem profilu (`_profil_zwolniony`), a ten config nie niesie statusu zwolnionego.
 _CFG_JDG_ZWOLNIONY = Konfiguracja(
     katalog_glowny=Path("."),
-    dane_surowe={"firma": {"forma_prawna": "jdg"}, "dzialalnosc": {"status_vat": "czynny"}},
+    dane_surowe={
+        "firma": {"forma_prawna": "jdg"},
+        "dzialalnosc": {"status_vat": "czynny", "data_rozpoczecia": "2020-01-01"},
+    },
 )
 
 
@@ -721,10 +724,13 @@ def test_zw_z_firmy_niezarejestrowanej_to_odmowa(conn):
 
 
 def test_zw_z_firmy_zwolnionej_zapisuje_raport_w_limicie(conn):
-    _profil_zwolniony_raportu(conn)
     """Ręcznie: raport zw 1000,00 zł brutto. Stawka zw nie ma VAT, więc netto 1000,00 zł i podatek 0,00 zł.
     Firma zwolniona z VAT (art. 113) wpisuje tak swoją sprzedaż zwolnioną, a licznik limitu ją liczy.
-    Stary kod odmawiał każdej firmy bez statusu czynnego, więc ten zapis padłby na odmowie `rejestr_vat.raport_kasy`."""
+    Stary kod odmawiał każdej firmy bez statusu czynnego, więc ten zapis padłby na odmowie `rejestr_vat.raport_kasy`.
+    Zapis zw przechodzi przez kontrolę limitu roku poprzedniego (`utrata_z_roku_poprzedniego`), a ta liczy limit
+    w proporcji do `data_rozpoczecia` z konfiguracji (`_limit_w_proporcji`). Data 1.01.2020 to pełny limit 2025 r.,
+    suma 2025 r. jest zero, więc utraty nie ma i zapis przechodzi. Bez daty program odmawia; test jej nie omija."""
+    _profil_zwolniony_raportu(conn)
     _zapisz(conn, cfg=_CFG_JDG_ZWOLNIONY, brutto="1000,00", stawka="zw")
 
     stawka, netto, podatek = conn.execute("SELECT stawka, netto, podatek FROM rejestr_vat_raport_kasy").fetchone()
