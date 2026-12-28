@@ -15,6 +15,7 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core import dziennik
 from eliczydlo.core import zegar
+from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury.model import DaneFaktury, DaneKorekty, DaneZaliczki, KursNbp, Podmiot, PozycjaFaktury
 from eliczydlo.klienci import formularze_faktury, polecenia
 from eliczydlo.oss import model as oss_model
@@ -452,6 +453,74 @@ def test_potwierdz_korekte_progu_zdejmuje_pozycje_a_numer_spoza_listy_odmawia(cf
     assert conn.execute(
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'oss.korekta_potwierdzona'"
     ).fetchone()[0] == 1
+
+
+def test_wystawienie_z_potwierdzeniem_zapisuje_przesuniety_numer_w_dzienniku(cfg_i_baza, zegar_2027):
+    """Krajowo 31.03.2027 na 40 000 zł (FV/2027/1), potem wystawienie dostawy WSTO do DE z 1.03 na 5 000 zł.
+    Suma do 31.03 to 45 000 zł > 42 000 zł, więc próg przesuwa FV/2027/1. Bez potwierdzenia `wystaw` odmawia
+    `oss.prog_przesuniety` przed rezerwacją numeru: w bazie zostaje jedna faktura. Z potwierdzeniem wystawienie zapisuje
+    w dzienniku `faktura_potwierdzenie_prog_oss` z numerem FV/2027/1 i Skrzynka pokazuje pozycję `oss-korekta:FV/2027/1`.
+    Przed poprawką `dane_po` nie ma listy numerów, więc `przesuniete_z_dziennika` zwraca pustą krotkę."""
+    cfg, conn = cfg_i_baza
+    _sprzedaz(conn, 1, data="2027-03-31", netto="40000.00", stawka_vat="23", oss_rodzaj="wsto",
+              stawka_panstwa=None, zrodlo=None)
+
+    def zbuduj(numer: str) -> DaneFaktury:
+        pozycja = _pozycja("np I", oss=OssPozycja("wsto", Decimal("19"), "test: DE 19 %"))
+        return replace(
+            _dane(pozycje=(pozycja,), nabywca_kod="DE", data=date(2027, 3, 1), cena=Decimal("5000")),
+            numer=numer,
+        )
+
+    wystawienie = dict(rok=2027, nabywca_nip="", tryb="offline", offline_przypadek="niedostepnosc")
+    with pytest.raises(OssError) as blad:
+        faktury_wystaw.wystaw(cfg, conn, zbuduj_dane=zbuduj, **wystawienie)
+    assert blad.value.kod == "oss.prog_przesuniety"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy WHERE rok = 2027").fetchone()[0] == 1
+
+    wynik = faktury_wystaw.wystaw(
+        cfg, conn, zbuduj_dane=zbuduj, potwierdzono_przesuniecie_progu_oss=True, **wystawienie
+    )
+    assert wynik.numer == "FV/2027/2"
+    assert sprzedaz.przesuniete_z_dziennika(conn) == ("FV/2027/1",)
+    pozycje = [
+        p.identyfikator
+        for p in uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 4, 1)).pozycje
+        if p.identyfikator.startswith("oss-korekta:")
+    ]
+    assert pozycje == ["oss-korekta:FV/2027/1"]
+
+
+def test_korekta_ze_stawka_krajowa_nie_zdejmuje_pozycji_z_listy(cfg_i_baza, zegar_2027):
+    """FV/2027/1 (krajowo 40 000 zł, 31.03.2027) przesunięta progiem i potwierdzona w dzienniku. Korekta tej faktury
+    ze stawką krajową 23 % (nabywca z Polski, bez stawki państwa) przechodzi kontrolę OSS bez wyjątku i nie
+    zdejmuje pozycji: zdjęcie wymaga wpisu `oss.korekta_potwierdzona`, a nie samej korekty. Ręcznie: podstawa po korekcie
+    30 000 zł, kwota przed korektą 40 000 zł * 1,23 = 49 200 zł. Dziś ten test nie ma czego sprawdzać, bo
+    `przesuniete_z_dziennika` i `oss-korekta` nie istnieją przed zmianą."""
+    cfg, conn = cfg_i_baza
+    _sprzedaz(conn, 1, data="2027-03-31", netto="40000.00", stawka_vat="23", oss_rodzaj="wsto",
+              stawka_panstwa=None, zrodlo=None)
+    dziennik.zapisz(
+        conn, operacja="faktura_potwierdzenie_prog_oss", encja="faktura_sprzedazy", dane_po={"numery": ["FV/2027/1"]}
+    )
+    conn.commit()
+    korekta = replace(
+        _dane(pozycje=(_pozycja("23", oss=None),), nabywca_kod="PL", data=date(2027, 4, 2), cena=Decimal("30000")),
+        korekta=DaneKorekty(
+            przyczyna="Obniżenie ceny", typ=1, data_wystawienia_korygowanej=date(2027, 3, 31),
+            numer_korygowanej="FV/2027/1", nr_ksef_korygowanej="KSEF-2027-1",
+            kwota_przed=Decimal("49200.00"),
+        ),
+    )
+
+    assert sprzedaz.sprawdz_sprzedaz(conn, korekta) == ()
+    assert sprzedaz.przesuniete_z_dziennika(conn) == ("FV/2027/1",)
+    pozycje = [
+        p.identyfikator
+        for p in uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 4, 1)).pozycje
+        if p.identyfikator.startswith("oss-korekta:")
+    ]
+    assert pozycje == ["oss-korekta:FV/2027/1"]
 
 
 def test_zaliczka_i_rozliczenie_licza_sie_raz_w_progu(cfg_i_baza):
