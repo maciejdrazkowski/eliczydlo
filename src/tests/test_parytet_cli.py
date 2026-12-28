@@ -809,6 +809,13 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zapisz_zestawienie_ioss"),
         (_MODUL_ADAPTERA, "usun_zestawienie_ioss"),
         (_MODUL_ADAPTERA, "potwierdz_brak_sprzedazy_ioss"),
+        # `bank mpp-rozstrzygnij|mpp-cofnij`: CLI woła adaptery wprost; odmowy (rodzaj, brak płatności, brak rozstrzygnięcia)
+        # stoją w usłudze przed zapisem.
+        (_MODUL_ADAPTERA, "zapisz_rozstrzygniecie_mpp"),
+        (_MODUL_ADAPTERA, "cofnij_rozstrzygniecie_mpp"),
+        # `oss ioss-koniec`: CLI woła adaptery wprost; odmowy daty stoją w usłudze przed zapisem.
+        (_MODUL_ADAPTERA, "zapisz_date_zakonczenia_ioss"),
+        (_MODUL_ADAPTERA, "cofnij_date_zakonczenia_ioss"),
         (_MODUL_ADAPTERA, "cofnij_brak_sprzedazy_ioss"),
         (_MODUL_ADAPTERA, "lista_zestawienia_ioss"),
         (_MODUL_ADAPTERA, "wystaw_fakture_z_planu"),

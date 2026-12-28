@@ -16,6 +16,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.ksiegi import osoba
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import skrzynka
+from eliczydlo.web.trasy import skrzynka as web_skrzynka
 from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_uslugi_skrzynka_spolka import (
@@ -380,7 +381,7 @@ def test_ryczalt_niezaplacony_wskazuje_ekran_estonskiego_cit_nie_vat(spolka_rycz
         if p.identyfikator.startswith("ryczalt:niezaplacony:")
     ]
     assert len(niezaplacone) == 1
-    assert skrzynka.klucz_celu(niezaplacone[0].cel_nawigacji, handlowe=True, spolka_cywilna=False) == "estonski"
+    assert web_skrzynka.klucz_celu(niezaplacone[0].cel_nawigacji, handlowe=True, spolka_cywilna=False) == "estonski"
 
 
 def test_pit8ar_roczny_za_rok_z_podatkiem_zryczaltowanym_ma_termin_po_przesunieciu(spolka_maly_2026):
