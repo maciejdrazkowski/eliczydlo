@@ -271,6 +271,7 @@ def faktury_zakup(request: Request) -> Response:
             "token_pull": operacje.nowy_token(),
             "token_zagraniczna": operacje.nowy_token(),
             "token_odliczenie_importu": operacje.nowy_token(),
+            "token_korekta_importu": operacje.nowy_token(),
             "token_adres_dostawcy": operacje.nowy_token(),
             "token_kurs_nbp": operacje.nowy_token(),
             "token_wewnetrzny": operacje.nowy_token(),
@@ -604,6 +605,53 @@ def dodaj_zagraniczna(
     return odpowiedz_operacji(
         request, "Faktura zagraniczna (poza KSeF)", wynik, stan
     )
+
+
+@router.post("/faktury-zakup/zagraniczna-korekta")
+def korekta_importu(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_id: str = Form(""),
+    numer: str = Form(""),
+    data_wystawienia: str = Form(""),
+    data_otrzymania: str = Form(""),
+    data_przyczyny: str = Form(""),
+    przyczyna_korekty: str = Form(""),
+    kwota_netto_roznicy: str = Form(""),
+) -> Response:
+    """Nota korygująca import usług spoza KSeF: ujemna różnica netto w walucie faktury. Ta sama funkcja co CLI
+    `rejestr-vat import-uslug-korekta` i okno (`klienci.polecenia.korekta_importu_uslug_zagranicznego`). Daty i przyczynę
+    podaje człowiek w formularzu, bez wartości domyślnych."""
+    if not faktura_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Podaj id faktury importu usług spoza KSeF.")
+    with otworz(request, EKRAN) as kon:
+        _wymagaj_toru(kon, TOR_KPIR, "Import usług")
+
+        def wykonaj() -> dict[str, Any]:
+            wynik = polecenia.korekta_importu_uslug_zagranicznego(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: nota korygująca import usług {faktura_id.strip()}"),
+                faktura_zakupu_id=int(faktura_id),
+                numer=numer.strip(),
+                data_wystawienia=data_wystawienia.strip(),
+                data_otrzymania=data_otrzymania.strip(),
+                data_przyczyny=data_przyczyny.strip(),
+                przyczyna_korekty=przyczyna_korekty.strip().replace("-", "_"),
+                kwota_netto_roznicy=kwota_netto_roznicy.strip(),
+            )
+            return {
+                "wynik": (
+                    f"Nota korygująca zapisana: faktura zakupu id={wynik.faktura_zakupu_id} do id="
+                    f"{wynik.pierwotna_faktura_zakupu_id}, KPiR {wynik.miesiac_kpir}, VAT za {wynik.okres_vat}.{wynik.uwaga_jpk}"
+                )
+            }
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "zakup_zagraniczny_korekta", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych, ustawia_stan=True,
+        )
+    return odpowiedz_operacji(request, "Nota korygująca import usług", wynik, stan)
 
 
 @router.post("/faktury-zakup/zagraniczna-odliczenie")
