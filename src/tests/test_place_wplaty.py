@@ -2596,7 +2596,7 @@ def test_nkup_dwoch_lat_kazda_lista_do_swojego_okresu(spolka_od_2025, monkeypatc
     cfg, conn = spolka_od_2025
     kontekst = kontekst_testowy("lista płac")
     _stopa(cfg, conn, kontekst)
-    _naleznosc_stala(monkeypatch, "2517.37")
+    _naleznosc_stala(monkeypatch, "5034.74")
     umowa_id = _umowa(
         cfg, conn, kontekst, imie="Anna", nazwisko="Testowa", obowiazuje_od_tekst="2025-01-01"
     )
@@ -2642,4 +2642,40 @@ def test_decyzja_kol15_dla_wplaty_i_zatwierdzenia_dzieli_ta_sama_regule(jdg_bez_
     ).fetchall()
     assert [(w[0], w[1], w[2]) for w in wpisy] == [(2027, "2027-01", "2027-01-16")], wynik.uwagi
     assert Decimal(wpisy[0][3]) == Decimal("1228.80")
+
+
+def test_przywrocenie_nkup_za_zamkniety_okres_odmawia_bez_zapisu(spolka_od_2025, monkeypatch):
+    """Spółka od 1.01.2025, DRA 2026-02 z dwiema listami: 2025-12 (wypłata 09.02.2026, nkup za 31.12.2025, okres 2025)
+    i 2026-01 (wypłata 09.02.2026, nkup za 31.01.2026, okres 2026). Należne 2 × 2517,37 = 5034,74 zł (przypięte, rachunek
+    w `test_nkup_dwoch_lat_kazda_lista_do_swojego_okresu`). Nkup ujęty 16.03.2026: dwie różnice po 122880 gr.
+    Wpłata 5034,74 zł z 10.03.2026 (w terminie 15.03.2026) zdejmuje oba nkup. Okres 2025 zamknięty. Usunięcie tej
+    wpłaty wywołuje przywrócenie: brakujący nkup za 2025-12 trafia do zamkniętego okresu, więc przywrócenie odmawia
+    zdaniem „nie został ujęty” i nie zapisuje żadnego nkup (0 różnic nkup, 0 wierszy nkup_dra). Wpłata sama się usuwa,
+    bo odmowa przywrócenia nie cofa usunięcia wpłaty. Uruchomienie: niesprawdzone, wynik pokaże wspólny bieg."""
+    cfg, conn = spolka_od_2025
+    kontekst = kontekst_testowy("lista płac")
+    _stopa(cfg, conn, kontekst)
+    _naleznosc_stala(monkeypatch, "5034.74")
+    umowa_id = _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa", obowiazuje_od_tekst="2025-01-01")
+    _lista_jednej_osoby(cfg, conn, umowa_id, miesiac="2025-12", wyplata="2026-02-09", numer="12/2025")
+    _lista_jednej_osoby(cfg, conn, umowa_id, miesiac="2026-01", wyplata="2026-02-09", numer="01/2026")
+    uslugi_place.ujmij_nkup_skladek_spolki(
+        cfg, conn, kontekst=kontekst_testowy("nkup"), okres="2026-02", dzisiaj=date(2026, 3, 16)
+    )
+    assert _roznice_nkup(conn) == 2
+
+    wynik = _zaplac_dra(cfg, conn, okres="2026-02", data_tekst="2026-03-10", kwota_tekst="5034,74")
+    assert _roznice_nkup(conn) == 0
+    assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 0
+
+    okres_2025 = next(o for o in uslugi_ksiegi.okresy(conn) if o.nazwa == "2025")
+    uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy("zamknięcie okresu"), okres_id=okres_2025.id)
+
+    zdanie = uslugi_podatki.usun_wplate(
+        cfg, conn, wynik.wplata_id, kontekst=kontekst_testowy("usunięcie wpłaty"), dzisiaj=date(2026, 3, 16)
+    )
+
+    assert zdanie is not None and "nie został ujęty" in zdanie and "„2025” jest zamknięty" in zdanie, zdanie
+    assert _roznice_nkup(conn) == 0
+    assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 0
 
