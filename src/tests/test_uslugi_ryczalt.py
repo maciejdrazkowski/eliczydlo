@@ -1241,6 +1241,34 @@ def test_kod_qr_zaliczki_ryczaltu_miesiecznej_niesie_symbol_ppe_i_kwote_kroku_6(
     assert kod.tytul == f"PPE 26M08 / NIP {cfg.firma_nip}"
 
 
+def test_kwartalnik_nie_pokazuje_kwartalu_w_zarejestrowano_w_styczniu(tmp_path):
+    # Ryczałt kwartalny, 2026 r. Pkt 1 = 17 %, po 1 000 zł przychodu w każdym miesiącu I kwartału: zaliczka za kwartał
+    # 3 × 170,00 zł = 510,00 zł. Jedyna wpłata to 510,00 zł PPE zapisana za marzec, bez innych wpłat.
+    # Styczeń nie ma zobowiązania, więc nie może pokazywać wpłaty całego kwartału w „Zarejestrowano”.
+    # Przed poprawką styczeń dawał 510,00 zł, bo suma szła po kwartale, a pozycji ryczałtu w tym miesiącu nie było.
+    from eliczydlo.uslugi import rozliczenie
+
+    cfg, conn = _zbuduj_baze(tmp_path, wplaty_ryczaltu="kwartalna")
+    try:
+        for m in (1, 2, 3):
+            _dodaj(cfg, conn, kwota="1000", punkt="1", dowod=f"FV/{m}", data_uzyskania=date(2026, m, 10))
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU,
+            data_wplaty=date(2026, 4, 15),
+            okres="2026-03",
+            kwota=Decimal("510"),
+        )
+
+        styczen = rozliczenie.platnosci_miesiaca(cfg, conn, "2026-01", dzisiaj=date(2026, 2, 1))
+        marzec = rozliczenie.platnosci_miesiaca(cfg, conn, "2026-03", dzisiaj=date(2026, 4, 10))
+
+        assert styczen.zarejestrowano == Decimal("0")
+        assert marzec.zarejestrowano == Decimal("510")
+    finally:
+        conn.close()
+
+
 def test_platnosci_ryczalt_z_czynnym_vat_odmowa_pit_nie_wywraca_vat(baza):
     # Ryczałt, VAT miesięczny czynny. Jedna faktura sierpniowa 1000,00 zł netto i 230,00 zł VAT, więc
     # P_51 za 2026-08 to 230,00 zł. Zaliczka PIT i składka nie mają wyliczenia dla ryczałtu: zostają
