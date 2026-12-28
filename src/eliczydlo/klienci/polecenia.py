@@ -13670,6 +13670,20 @@ def odnotuj_zlozenie_vat_ue(
     )
 
 
+def odnotuj_korekte_call_off_vat_ue(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    potwierdzono: bool,
+    kontekst: Kontekst,
+) -> int:
+    """Odnotowanie korekty pozycji call-off (grupa 4) złożonej poza programem. Program jej nie tworzy; wyrównuje
+    CO w złożonej informacji do rejestru, żeby korekta VAT-UEK wróciła do zwykłego porównania. Zwraca liczbę zmienionych
+    pozycji. Ten sam adapter co CLI `vat-ue odnotuj-call-off`, okno i strona."""
+    return uslugi_vat_ue.odnotuj_korekte_call_off(conn, okres=okres, potwierdzono=potwierdzono, kontekst=kontekst)
+
+
 def pobierz_informacje_vat_ue(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
 ) -> tuple[uslugi_vat_ue.WpisInformacji, ...]:

@@ -74,6 +74,7 @@ def vat_ue(request: Request, okres: str = "", faktura: str = "") -> Response:
             "csrf": kon.csrf,
             "token_generuj": operacje.nowy_token(),
             "token_odnotuj": operacje.nowy_token(),
+            "token_odnotuj_call_off": operacje.nowy_token(),
             "token_wnt": operacje.nowy_token(),
             "token_odliczenie": operacje.nowy_token(),
             "token_wycofaj_nabycie": operacje.nowy_token(),
@@ -147,6 +148,39 @@ def odnotuj(
         EKRAN,
         operacja="vat_ue_odnotuj",
         tytul=f"Złożenie informacji za {napis}",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=f"{EKRAN.sciezka}?okres={napis}",
+        odmowa_zwalnia_token=True,
+        skrot_danych=True,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/odnotuj-call-off")
+def odnotuj_call_off(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres: str = Form(""),
+    potwierdzam: str = Form(""),
+) -> Response:
+    napis = okres_z_napisu(okres, "")
+
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        liczba = polecenia.odnotuj_korekte_call_off_vat_ue(
+            kon.cfg,
+            kon.conn,
+            napis,
+            potwierdzono=potwierdzam == "tak",
+            kontekst=kon.kontekst("vat-ue: korekta call-off"),
+        )
+        return [f"Odnotowano korektę call-off za {napis}. Zmienione pozycje: {liczba}."]
+
+    # Odmowa (brak potwierdzenia, brak złożonej informacji, brak zmian) nie zostawia wpisu: transakcja się cofa.
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="vat_ue_odnotuj_call_off",
+        tytul=f"Korekta call-off za {napis}",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=f"{EKRAN.sciezka}?okres={napis}",

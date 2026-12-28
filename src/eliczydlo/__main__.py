@@ -10531,9 +10531,9 @@ def _polecenie_zus_potwierdz_brak_wyplat(args: argparse.Namespace) -> int:
 
 
 def _polecenie_vat_ue(args: argparse.Namespace) -> int:
-    """`vat-ue generuj|zloz|lista`: informacja VAT-UE/VAT-UEK za okres.
+    """`vat-ue generuj|zloz|lista|odnotuj-call-off`: informacja VAT-UE/VAT-UEK za okres.
     Ta sama funkcja co w oknie i na stronie (`klienci.polecenia`). Program
-    niczego nie wysyła; składa właściciel, a `zloz` odnotowuje złożenie."""
+    niczego nie wysyła; składa właściciel, a `zloz` odnotowuje złożenie, a `odnotuj-call-off` korektę call-off."""
     from eliczydlo.klienci import polecenia
     from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 
@@ -10563,8 +10563,17 @@ def _polecenie_vat_ue(args: argparse.Namespace) -> int:
             for wpis in stan_okresu:
                 stan = "złożona" if wpis.zlozono else "nie złożona"
                 print(f"{wpis.id}  {wpis.rodzaj}  {stan}  sha256={wpis.sha256}  {wpis.sciezka_xml}")
+        elif args.vat_ue_polecenie == "odnotuj-call-off":
+            liczba = polecenia.odnotuj_korekte_call_off_vat_ue(
+                cfg,
+                conn,
+                args.okres,
+                potwierdzono=args.potwierdzam,
+                kontekst=_kontekst(cfg, f"vat-ue odnotuj-call-off {args.okres}"),
+            )
+            print(f"Odnotowano korektę call-off za {args.okres}. Zmienione pozycje: {liczba}.")
         else:
-            print("BŁĄD: podaj polecenie: generuj, zloz albo lista.")
+            print("BŁĄD: podaj polecenie: generuj, zloz, lista albo odnotuj-call-off.")
             return 2
     except (ValueError, RuntimeError) as e:
         print(f"BŁĄD: {e}")
@@ -26077,6 +26086,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     vat_ue_zloz_parser.add_argument("--identyfikator", default=None, help="numer z potwierdzenia, jeśli jest")
     vat_ue_lista_parser = vat_ue_sub.add_parser("lista", help="informacje za okres i czy złożone")
     vat_ue_lista_parser.add_argument("--okres", required=True, metavar="RRRR-MM")
+    vat_ue_call_off_parser = vat_ue_sub.add_parser(
+        "odnotuj-call-off",
+        help="odnotuj korektę pozycji call-off (grupa 4) złożoną poza programem",
+    )
+    vat_ue_call_off_parser.add_argument("--okres", required=True, metavar="RRRR-MM")
+    vat_ue_call_off_parser.add_argument(
+        "--potwierdzam", action="store_true", help="potwierdzam, że korekta została złożona poza programem"
+    )
 
     # --- OSS: sprzedaż na odległość do konsumentów w UE (handler: _polecenie_oss) ---
     oss_parser = subparsers.add_parser(

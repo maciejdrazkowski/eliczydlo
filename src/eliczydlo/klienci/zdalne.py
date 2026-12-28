@@ -491,6 +491,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "odnotuj_zlozenie_dra_rca_kedu",
     "potwierdz_brak_wyplat_zus",
     "odnotuj_zlozenie_vat_ue",
+    "odnotuj_korekte_call_off_vat_ue",
     "zmien_status_zlozenia",
     "odrzuc_propozycje_bankowa",
     "odrzuc_propozycje_reguly",
@@ -966,6 +967,9 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         # Wycofanie dostawy z art. 17 zostawia wiersze rejestru VAT ze znacznikiem, wypada z JPK i stornuje koszt w KPiR,
         # a cofnięcia nie ma, więc potwierdza się je przed zapisem.
         "wycofaj_dostawe_art17",
+        # Odnotowanie korekty call-off zmienia stan BYŁO, z którego liczy się korekta VAT-UEK, a cofnięcia nie ma,
+        # więc potwierdza się je przed zapisem.
+        "odnotuj_korekte_call_off_vat_ue",
     }
 )
 

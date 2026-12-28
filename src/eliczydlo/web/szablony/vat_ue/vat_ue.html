@@ -55,6 +55,11 @@
     <label for="id-vat-ue">Identyfikator z UPO (nieobowiązkowy)</label>
     <input type="text" id="id-vat-ue" name="identyfikator">
   {% endcall %}
+  <p class="podtytul">Korektę pozycji call-off (grupa 4) program nie tworzy. Złóż ją poza programem i odnotuj tutaj.</p>
+  {% call formularz("/vat-ue/odnotuj-call-off", "vat-ue-call-off-wynik", token_odnotuj_call_off, "Odnotuj korektę call-off") %}
+    <input type="hidden" name="okres" value="{{ okres }}">
+    <label><input type="checkbox" name="potwierdzam" value="tak"> Potwierdzam, że korekta grupy 4 została złożona poza programem</label>
+  {% endcall %}
 </section>
 
 <section aria-labelledby="naglowek-odliczenie">
