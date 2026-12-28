@@ -32,7 +32,6 @@ from eliczydlo.ksiegi import dziennik, model as ksiegi_model, plan_kont, osoba
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.podatki import cit as podatki_cit
-from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import straty as podatki_straty
 from eliczydlo.terminarz import model as terminarz_model
@@ -576,31 +575,6 @@ def test_prog_skali_nie_przekrojony_nie_zna_miesiaca(conn_skala: sqlite3.Connect
     assert prog is not None
     assert prog.miesiac_przekroczenia is None
     assert prog.pozostalo == Decimal("24000.00")
-
-
-def test_prog_skali_przeglada_miesiace_jednym_przebiegiem(
-    conn_skala: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
-):
-    """Przychód 50 000 zł w styczniu, lutym i marcu: 150 000 zł narastająco w marcu, próg 120 000 zł, więc miesiąc
-    przekroczenia to 2026-03. Silnik liczy zaliczkę raz, a dochód każdego miesiąca bierze z tego jednego przebiegu.
-    Kod sprzed poprawki: cztery wywołania (pełny przebieg i przebiegi od stycznia do stycznia, lutego i marca),
-    więc asercja na liczbę wywołań pada."""
-    wywolania: list[tuple[str, str]] = []
-    oryginal = podatki_deklaracja.wylicz_narastajaco
-
-    def liczony(conn, miesiac_startowy, miesiac_docelowy, **kwargs):
-        wywolania.append((miesiac_startowy, miesiac_docelowy))
-        return oryginal(conn, miesiac_startowy, miesiac_docelowy, **kwargs)
-
-    monkeypatch.setattr(podatki_deklaracja, "wylicz_narastajaco", liczony)
-    for miesiac in ("2026-01", "2026-02", "2026-03"):
-        _dodaj_wpis_dzialalnosci(conn_skala, miesiac=miesiac, kwota="50000.00")
-
-    prog = kontrole.prog_skali(conn_skala, dzisiaj=date(2026, 7, 20), miesiac_startowy="2026-01")
-
-    assert prog is not None
-    assert prog.miesiac_przekroczenia == "2026-03"
-    assert len(wywolania) == 1
 
 
 def test_prog_skali_liczy_od_dochodu_po_odliczeniu_straty(

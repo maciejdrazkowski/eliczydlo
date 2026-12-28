@@ -173,9 +173,6 @@ class WynikMiesiaca:
     skladki_reczne: bool = False
     #: Wakacje składkowe za `miesiac` (art. 17a): składki z budżetu, odliczenie z działalności to zero.
     skladki_wakacje: bool = False
-    #: Dochód po stracie narastająco na koniec każdego miesiąca od startu przebiegu do `miesiac` (miesiąc, kwota).
-    #: Kontrola progu skali szuka z niego miesiąca przekroczenia bez kolejnych przebiegów silnika.
-    dochody_po_stracie: tuple[tuple[str, Decimal], ...] = ()
 
     @property
     def zaliczki_nalezne_narastajaco(self) -> Decimal:
@@ -892,7 +889,6 @@ def wylicz_narastajaco(
     skladka_zaplacona_poprzednia = Decimal("0")
     odliczenie_spol_poprzednie = Decimal("0")
     naleznosci_poprzednie: list[tuple[str, Decimal, Decimal]] = []
-    dochody_po_stracie: list[tuple[str, Decimal]] = []
 
     # Jedna pamięć na przebieg: składki za każdy miesiąc liczą się raz, a nie przy każdym kroku narastania.
     pamiec: podatki_skladki_spoleczne.PamiecMiesiecy = {}
@@ -973,7 +969,6 @@ def wylicz_narastajaco(
         # podstawy poniżej zera, a rok z przekroczeniem dochodu odmawia zeznanie roczne.
         odliczenie_narastajaco = min(odliczenie_roku, max(dochod_narastajaco, Decimal("0")))
         dochod_do_zaliczki = dochod_narastajaco - odliczenie_narastajaco
-        dochody_po_stracie.append((miesiac, dochod_do_zaliczki))
         # Wzór zaliczki zależy od formy: liniowy odlicza składkę
         # zdrowotną zapłaconą w granicach rocznego limitu (art. 30c ust. 2
         # ustawy o PIT), skala nie odlicza jej wcale (Polski Ład, od 2022)
@@ -1080,7 +1075,6 @@ def wylicz_narastajaco(
                 koszty_narastajaco=koszty_narastajaco,
                 dochod_narastajaco=dochod_narastajaco,
                 dochod_po_stracie_narastajaco=dochod_do_zaliczki,
-                dochody_po_stracie=tuple(dochody_po_stracie),
                 skladka_zdrowotna_narastajaco=skladka_narastajaco,
                 zaliczka_narastajaco=zaliczka_narastajaco_calk,
                 zaliczka_biezaca=zaliczka_biezaca,
