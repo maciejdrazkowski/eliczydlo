@@ -105,7 +105,7 @@ def _zaksieguj(
     with transakcja(conn):
         wpis_id = kpir_model.zaksieguj_fakture_zakupu(
             conn, faktura_id, miesiac="2026-08", kolumna_kosztu=kolumna
-        )
+        ).wpis_id
         rv_model.zasilanie_zakup(
             conn,
             faktura_id,

@@ -81,6 +81,8 @@ class DokumentWewnetrzny:
     podatek: Decimal = Decimal("0")
     kwoty: dict[str, Decimal] = field(default_factory=dict)
     powod_braku_vat: str | None = None
+    #: Zdanie o wpisach z zamkniętych miesięcy, które limit zostawił bez VAT: program ich nie koryguje.
+    uwaga_zamknietych: str | None = None
 
     @property
     def okres(self) -> str:
@@ -123,11 +125,19 @@ def _dokumenty_limitu_roku(
 
 
 def _odmowa_przekroczenia(
-    wczesniej: list[tuple[str, str, Decimal, bool]], razem: Decimal, limit: Decimal, *, dalej: str
+    wczesniej: list[tuple[str, str, Decimal, bool]],
+    razem: Decimal,
+    limit: Decimal,
+    *,
+    dalej: str,
+    zamkniete_okresy: frozenset[str],
 ) -> NieprawidloweDaneError | None:
-    """Odmowa, gdy suma osoby w roku przekracza limit, a wcześniejsze prezenty są zwolnione. Wskazuje tylko
-    zwolnione: dokumenty z VAT nie wymagają korekty. `dalej` dopisuje wskazówkę dla bieżącego dokumentu."""
-    zwolnione = [(dowod, data, w) for dowod, data, w, bez_vat in wczesniej if bez_vat]
+    """Odmowa, gdy suma osoby w roku przekracza limit, a zwolnione wpisy są z miesięcy otwartych: tylko je da się
+    anulować i wpisać ponownie. Zwolnione z zamkniętego miesiąca zostają (`_uwaga_zamknietych`). Dokumenty z VAT nie
+    wymagają korekty. `dalej` dopisuje wskazówkę dla bieżącego dokumentu."""
+    zwolnione = [
+        (dowod, data, w) for dowod, data, w, bez_vat in wczesniej if bez_vat and data[:7] not in zamkniete_okresy
+    ]
     if not zwolnione:
         return None
     wypisane = ", ".join(f"{dowod} z {data} ({w} zł)" for dowod, data, w in zwolnione)
@@ -141,18 +151,43 @@ def _odmowa_przekroczenia(
     )
 
 
-def _sprawdz_limit_przekazania(conn: sqlite3.Connection, odbiorca: str, dzien: date, wartosc: Decimal) -> None:
+def _uwaga_zamknietych(
+    wczesniej: list[tuple[str, str, Decimal, bool]], zamkniete_okresy: frozenset[str]
+) -> str | None:
+    """Zdanie o wpisach z zamkniętych miesięcy, które limit zostawił bez VAT. Program ich nie koryguje, więc trzeba
+    wskazać numery do korekty JPK poza programem."""
+    zwolnione = [
+        (dowod, data, w) for dowod, data, w, bez_vat in wczesniej if bez_vat and data[:7] in zamkniete_okresy
+    ]
+    if not zwolnione:
+        return None
+    wypisane = ", ".join(f"{dowod} z {data} ({w} zł)" for dowod, data, w in zwolnione)
+    return (
+        f"Wpisy z zamkniętego miesiąca zapisane bez VAT z powodu tego limitu: {wypisane}. "
+        "Program ich nie koryguje: korektę JPK za ich okres trzeba złożyć poza programem."
+    )
+
+
+def _sprawdz_limit_przekazania(
+    conn: sqlite3.Connection,
+    odbiorca: str,
+    dzien: date,
+    wartosc: Decimal,
+    zamkniete_okresy: frozenset[str],
+) -> str | None:
     """Przekazanie z pełnym odliczeniem nie jest zwolnieniem, ale wchodzi do sumy limitu osoby w roku. Gdy suma
-    przekracza próg, a wcześniejsze prezenty są zwolnione, przepis ich już nie wyłącza: odmowa jak przy prezencie.
-    Poza tym przypadkiem przekazanie dostaje VAT i nic nie odmawia."""
+    przekracza próg, a wcześniejsze prezenty z otwartych miesięcy są zwolnione, przepis ich już nie wyłącza: odmowa
+    jak przy prezencie. Zwolnione z zamkniętych miesięcy zostają, a przekazanie dostaje VAT; zwraca wtedy zdanie
+    o tych wpisach. Poza tym przypadkiem przekazanie dostaje VAT i nic nie odmawia."""
     limit = rejestr_regul.wartosc(rejestr_regul.VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA, dzien)
     wczesniej = _dokumenty_limitu_roku(conn, odbiorca, dzien.year)
     razem = sum((w for _, _, w, _ in wczesniej), Decimal("0")) + wartosc
     if razem <= limit:
-        return
-    odmowa = _odmowa_przekroczenia(wczesniej, razem, limit, dalej="")
+        return None
+    odmowa = _odmowa_przekroczenia(wczesniej, razem, limit, dalej="", zamkniete_okresy=zamkniete_okresy)
     if odmowa is not None:
         raise odmowa
+    return _uwaga_zamknietych(wczesniej, zamkniete_okresy)
 
 
 def _powod_prezentu(
@@ -162,8 +197,10 @@ def _powod_prezentu(
     wartosc: Decimal,
     ilosc: int,
     ewidencja: bool,
-) -> str | None:
-    """Powód wyłączenia prezentu z art. 7 ust. 2 albo `None`, gdy prezent podlega VAT."""
+    zamkniete_okresy: frozenset[str],
+) -> tuple[str | None, str | None]:
+    """Powód wyłączenia prezentu z art. 7 ust. 2 albo `None`, gdy prezent podlega VAT, i zdanie o zwolnionych
+    wpisach z zamkniętych miesięcy, które zostały bez VAT z powodu limitu."""
     if ewidencja:
         limit = rejestr_regul.wartosc(rejestr_regul.VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA, dzien)
         wczesniej = _dokumenty_limitu_roku(conn, odbiorca, dzien.year)
@@ -171,27 +208,31 @@ def _powod_prezentu(
         if razem <= limit:
             return (
                 f"Prezent w ewidencji, łącznie {razem} zł w roku, nie więcej niż {limit} zł "
-                "bez podatku (art. 7 ust. 4 pkt 1 ustawy o VAT): nie podlega art. 7 ust. 2."
+                "bez podatku (art. 7 ust. 4 pkt 1 ustawy o VAT): nie podlega art. 7 ust. 2.",
+                None,
             )
         # Przekroczenie wyłącza z art. 7 ust. 4 pkt 1 zwolnienie z limitu także dla wcześniejszych prezentów
         # zapisanych bez VAT z tego powodu. Dokumenty już opodatkowane (z VAT) nie są zwolnione, więc nie są
-        # w odmowie. Program ich nie koryguje, więc odmawia i wskazuje tylko te zwolnione.
+        # w odmowie. Zwolnione z otwartych miesięcy odmawiają i są wskazane; z zamkniętych zostają, a prezent
+        # dostaje VAT ze wskazaniem ich numerów do korekty JPK poza programem.
         odmowa = _odmowa_przekroczenia(
             wczesniej,
             razem,
             limit,
             dalej=", a ten prezent też jako przekazanie z tą samą wartością i prawem do odliczenia",
+            zamkniete_okresy=zamkniete_okresy,
         )
         if odmowa is not None:
             raise odmowa
-        return None
+        return None, _uwaga_zamknietych(wczesniej, zamkniete_okresy)
     limit = rejestr_regul.wartosc(rejestr_regul.VAT_PREZENT_LIMIT_JEDNOSTKOWY, dzien)
     if wartosc <= limit * ilosc:
         return (
             f"Prezent poza ewidencją, cena jednostkowa nie przekracza {limit} zł bez podatku "
-            "(art. 7 ust. 4 pkt 2 ustawy o VAT): nie podlega art. 7 ust. 2."
+            "(art. 7 ust. 4 pkt 2 ustawy o VAT): nie podlega art. 7 ust. 2.",
+            None,
         )
-    return None
+    return None, None
 
 
 def przygotuj(
@@ -205,11 +246,13 @@ def przygotuj(
     ilosc: int | None = None,
     prawo_do_odliczenia: str | None = None,
     ewidencja: bool | None = None,
+    zamkniete_okresy: frozenset[str],
 ) -> DokumentWewnetrzny:
     """Waliduje dokument i liczy kwoty K_xx. Nic nie zgaduje: brak prawa do
     odliczenia, ewidencji albo ilości przy prezencie to odmowa, a nie wartość
     domyślna. Dla `usluga` prawo do odliczenia i ewidencja są niedozwolone, bo
-    nie mają wpływu na wynik."""
+    nie mają wpływu na wynik. `zamkniete_okresy` (`RRRR-MM`) mówi, które wcześniejsze wpisy
+    z limitu są nie do skorygowania: zwolnione z zamkniętego miesiąca nie blokują kolejnego wpisu."""
     if rodzaj not in RODZAJE:
         raise _odmowa(f"Nieznany rodzaj {rodzaj!r}. Dopuszczone: {', '.join(RODZAJE)}.")
     odbiorca = (nazwa_odbiorcy or "").strip()
@@ -253,14 +296,17 @@ def przygotuj(
     elif prawo_do_odliczenia not in PRAWA_DO_ODLICZENIA:
         raise _odmowa(f"Prawo do odliczenia {prawo_do_odliczenia!r} nie jest obsługiwane.")
 
+    uwaga_zamknietych: str | None = None
     if rodzaj == "przekazanie" and prawo_do_odliczenia == "pelne":
-        _sprawdz_limit_przekazania(conn, odbiorca, data_zdarzenia, wartosc)
+        uwaga_zamknietych = _sprawdz_limit_przekazania(conn, odbiorca, data_zdarzenia, wartosc, zamkniete_okresy)
 
     powod: str | None = None
     if rodzaj != "usluga" and prawo_do_odliczenia == "brak":
         powod = _POWOD_BRAK_ODLICZENIA
     elif rodzaj == "prezent" and ilosc is not None and ewidencja is not None:
-        powod = _powod_prezentu(conn, odbiorca, data_zdarzenia, wartosc, ilosc, ewidencja)
+        powod, uwaga_zamknietych = _powod_prezentu(
+            conn, odbiorca, data_zdarzenia, wartosc, ilosc, ewidencja, zamkniete_okresy
+        )
 
     if powod is not None:
         return DokumentWewnetrzny(
@@ -273,6 +319,7 @@ def przygotuj(
             prawo_do_odliczenia=prawo_do_odliczenia,
             ewidencja=ewidencja,
             powod_braku_vat=powod,
+            uwaga_zamknietych=uwaga_zamknietych,
         )
 
     kolumna_podstawy, kolumna_podatku = _KOLUMNY_STAWKI[stawka]
@@ -288,6 +335,7 @@ def przygotuj(
         ewidencja=ewidencja,
         podatek=podatek,
         kwoty={kolumna_podstawy: wartosc, kolumna_podatku: podatek},
+        uwaga_zamknietych=uwaga_zamknietych,
     )
 
 
