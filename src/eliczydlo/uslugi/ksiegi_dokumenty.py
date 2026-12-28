@@ -3308,18 +3308,30 @@ def _rozrachunek_faktury(
     return int(wiersz["rozrachunek_id"]), str(wiersz["konto_numer"])
 
 
+#: Korzeń faktury z wiersza wpłaty (alias `l`): sprzedaż wg korzenia sprzedaży, zakup bez zmian. Wiersz zapisany
+#: przed tą zmianą niesie id korekty, więc porównanie idzie po korzeniu, a nie po surowym id.
+_KORZEN_LINII_WPLATY_SQL = (
+    "(CASE WHEN l.typ = 'sprzedaz' THEN " + ksiegi_rozrachunki.korzen_sprzedazy_sql("l.faktura_id") + " ELSE l.faktura_id END)"
+)
+
+
+def _korzen_wplaty(conn: sqlite3.Connection, *, typ: str, faktura_id: int) -> int:
+    """Korzeń faktury, z którą porównuje się wiersz wpłaty tego typu."""
+    return ksiegi_rozrachunki.korzen_faktury_sprzedazy(conn, faktura_id) if typ == "sprzedaz" else faktura_id
+
+
 def _wplata_pozycji(
     conn: sqlite3.Connection, *, pozycja_id: int, typ: str, faktura_id: int
 ) -> sqlite3.Row | None:
     """Dekret wpłaty, którym domknięcie już zdjęło dług tej faktury z tej pozycji wyciągu, albo `None`."""
     conn.row_factory = sqlite3.Row
     wiersz: sqlite3.Row | None = conn.execute(
-        """
-        SELECT rozrachunek_id, zapis_rozrachunkowy_id, dekret_id, dekret_roznicy_id, kwota_grosze
-          FROM wyciag_pozycja_dekret_wplaty
-         WHERE pozycja_id = ? AND typ = ? AND faktura_id = ?
-        """,
-        (pozycja_id, typ, faktura_id),
+        f"""
+        SELECT l.rozrachunek_id, l.zapis_rozrachunkowy_id, l.dekret_id, l.dekret_roznicy_id, l.kwota_grosze
+          FROM wyciag_pozycja_dekret_wplaty AS l
+         WHERE l.pozycja_id = ? AND l.typ = ? AND {_KORZEN_LINII_WPLATY_SQL} = ?
+        """,  # noqa: S608 — stały fragment SQL, wartości idą przez parametry
+        (pozycja_id, typ, _korzen_wplaty(conn, typ=typ, faktura_id=faktura_id)),
     ).fetchone()
     return wiersz
 
@@ -3337,12 +3349,12 @@ def _dekret_wplaty_obcy(
         SELECT l.dekret_id, l.typ, l.faktura_id
           FROM wyciag_pozycja_dekret_wplaty AS l
           JOIN dekret AS d ON d.id = l.dekret_id
-         WHERE l.pozycja_id = ? AND NOT (l.typ = ? AND l.faktura_id = ?)
+         WHERE l.pozycja_id = ? AND NOT (l.typ = ? AND {_KORZEN_LINII_WPLATY_SQL} = ?)
            AND d.status = 'zatwierdzony' AND d.storno_do_dekretu_id IS NULL
            AND NOT EXISTS (
                 SELECT 1 FROM wyciag_pozycja_przypisanie AS a
                  WHERE a.pozycja_id = l.pozycja_id AND l.typ = 'sprzedaz'
-                   AND {ksiegi_rozrachunki.korzen_sprzedazy_sql('a.faktura_sprzedazy_id')} = l.faktura_id
+                   AND {ksiegi_rozrachunki.korzen_sprzedazy_sql('a.faktura_sprzedazy_id')} = {_KORZEN_LINII_WPLATY_SQL}
            )
            AND NOT EXISTS (
                 SELECT 1 FROM wyciag_pozycja_przypisanie_zakup AS a
@@ -3353,13 +3365,13 @@ def _dekret_wplaty_obcy(
                 SELECT 1 FROM wyciag_pozycja AS w
                  WHERE w.id = l.pozycja_id
                    AND ((l.typ = 'sprzedaz'
-                         AND {ksiegi_rozrachunki.korzen_sprzedazy_sql('w.faktura_sprzedazy_id')} = l.faktura_id)
+                         AND {ksiegi_rozrachunki.korzen_sprzedazy_sql('w.faktura_sprzedazy_id')} = {_KORZEN_LINII_WPLATY_SQL})
                         OR (l.typ = 'zakup' AND w.faktura_zakupu_id = l.faktura_id))
            )
          ORDER BY l.id
          LIMIT 1
         """,  # noqa: S608 — stały fragment SQL, wartości idą przez parametry
-        (pozycja_id, typ, faktura_id),
+        (pozycja_id, typ, _korzen_wplaty(conn, typ=typ, faktura_id=faktura_id)),
     ).fetchone()
     return wiersz
 
