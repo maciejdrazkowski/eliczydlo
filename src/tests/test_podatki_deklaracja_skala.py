@@ -348,7 +348,7 @@ def test_strata_miesiaca_wnosi_zero_a_podstawa_jest_narastajaca(
     monkeypatch.setattr(
         podatki_skladki_spoleczne,
         "odliczenie_miesiaca",
-        lambda _conn, _miesiac: SimpleNamespace(odliczenie_pit=Decimal("0")),
+        lambda _conn, _miesiac, **_kw: SimpleNamespace(odliczenie_pit=Decimal("0")),
     )
     od = date(2026, 1, 1)
 

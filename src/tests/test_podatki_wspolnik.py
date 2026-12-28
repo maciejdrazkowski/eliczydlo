@@ -23,6 +23,7 @@ from lxml import etree
 from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.podatki import rejestr_regul as rr
+from eliczydlo.podatki import skladki_spoleczne
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.uslugi import podatki as uslugi_podatki
@@ -255,6 +256,43 @@ def test_zdrowotna_wspolnika_za_miesiac_niepelny_to_pelna_skladka(tmp_path, conn
     wynik = podatki_wspolnik.skladka_zdrowotna_za_miesiac(conn, date(2027, 3, 1))
     assert wynik is not None
     assert wynik.skladka == Decimal("810.00")
+
+
+def test_wpis_w_srodku_miesiaca_z_etatem_daje_zero_skladek_spolecznych(conn):
+    """Wpis wspólnika 15.03.2026 to pierwszy niepełny miesiąc. Etat za marzec równy minimalnemu wynagrodzeniu (4 806 zł)
+    czyni składki społeczne dobrowolnymi (art. 9 ust. 1 u.s.u.s.): za marzec zero, bez odmowy, więc DRA i zeznanie
+    wspólnika nie są blokowane."""
+    uid = _wlasciciel(conn)
+    podatki_wspolnik.zapisz_okres(
+        conn, obowiazuje_od=date(2026, 3, 15), obowiazuje_do=None, tytul_skladek=podatki_wspolnik.TYTUL_WSPOLNIK
+    )
+    podatki_ubezpieczenie.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=uid, miesiac_od="2026-03", miesiac_do=None, kwota=Decimal("4806.00")
+    )
+    conn.commit()
+
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-03")
+    assert wynik.podstawa == Decimal("0.00")
+    assert wynik.suma_do_zaplaty == Decimal("0.00")
+
+
+def test_wpis_w_srodku_miesiaca_bez_etatu_przyjmuje_kwote_reczna(conn):
+    """Ten sam wpis 15.03.2026 bez etatu: wspólnik podlega obowiązkowo, a za marzec program odmawia jako za
+    pierwszy niepełny miesiąc. Wtedy kwota ręczna przechodzi i wraca w odliczeniu z `reczna=True`."""
+    _wlasciciel(conn)
+    podatki_wspolnik.zapisz_okres(
+        conn, obowiazuje_od=date(2026, 3, 15), obowiazuje_do=None, tytul_skladek=podatki_wspolnik.TYTUL_WSPOLNIK
+    )
+    conn.commit()
+
+    with pytest.raises(skladki_spoleczne.OdmowaMiesiacaRecznego) as odmowa:
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-03")
+    assert odmowa.value.kod == podatki_wspolnik.KOD_MIESIAC_NIEPELNY
+
+    skladki_spoleczne.zapisz_skladke_reczna(conn, miesiac="2026-03", kwota=Decimal("800.00"))
+    odliczenie = skladki_spoleczne.odliczenie_miesiaca(conn, "2026-03")
+    assert odliczenie.reczna is True
+    assert odliczenie.odliczenie_pit == Decimal("800.00")
 
 
 def test_zamkniecie_bez_otwartego_okresu_odmawia(tmp_path, conn):

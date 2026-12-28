@@ -263,6 +263,7 @@ def dochod_zamknietych_miesiecy(
     rok: int,
     zamkniete: tuple[str, ...],
     data_zakonczenia: date | None,
+    pamiec: podatki_skladki_spoleczne.PamiecMiesiecy | None = None,
 ) -> Decimal:
     """Suma `dochod_miesiaca` za `zamkniete` miesiące roku `rok`, liczona jak w `wylicz_narastajaco`.
 
@@ -272,6 +273,8 @@ def dochod_zamknietych_miesiecy(
     tak jak w silniku."""
     if not zamkniete:
         return Decimal("0")
+    if pamiec is None:
+        pamiec = {}
     zamkniete_zbior = frozenset(zamkniete)
     ostatni = int(max(zamkniete)[5:7])
     suma = Decimal("0")
@@ -282,10 +285,10 @@ def dochod_zamknietych_miesiecy(
             # Tryb składek za zamknięty miesiąc (zakres, brak okresu) odmawia tu jak w silniku; kwota
             # należna nie wchodzi do dochodu, bo dochód odejmuje składkę zapłaconą.
             podatki_skladki_spoleczne.odliczenie_miesiaca(
-                conn, miesiac, data_zakonczenia=data_zakonczenia
+                conn, miesiac, data_zakonczenia=data_zakonczenia, pamiec=pamiec
             )
         zaplacone = podatki_skladki_spoleczne.odliczenie_zaplacone_do_miesiaca(
-            conn, rok=rok, do_miesiaca=miesiac, data_zakonczenia=data_zakonczenia
+            conn, rok=rok, do_miesiaca=miesiac, data_zakonczenia=data_zakonczenia, pamiec=pamiec
         )
         dochod = dochod_miesiaca(
             conn, miesiac, odliczenie_spol_miesiac=zaplacone - zaplacone_poprzednio
@@ -329,7 +332,11 @@ def sumy_wylaczone_ze_skladki(
 
 
 def dochod_podstawy_skladki(
-    conn: sqlite3.Connection, miesiac: str, *, od_dzialalnosci: date | None = None
+    conn: sqlite3.Connection,
+    miesiac: str,
+    *,
+    od_dzialalnosci: date | None = None,
+    pamiec: podatki_skladki_spoleczne.PamiecMiesiecy | None = None,
 ) -> Decimal:
     """Dochód ustalony ZA `miesiac` według art. 81 ust. 2c pkt 1-4 ustawy o świadczeniach
     opieki zdrowotnej. Jedyna funkcja, która go liczy: z niej bierze podstawę składki miesiąca
@@ -347,6 +354,8 @@ def dochod_podstawy_skladki(
     Wynik to kwota w groszach: wydruk i DRA pokazują ją z dwoma miejscami po przecinku, a suma
     kwot z księgi bez kwantyzacji zostawiałaby miejsca dziesiętne zależne od tego, czy składki
     były wpisane."""
+    if pamiec is None:
+        pamiec = {}
     poczatek = podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci)
     start = start_w_roku_docelowym(f"{poczatek.year:04d}-{poczatek.month:02d}", miesiac)
     if start > miesiac:
@@ -359,9 +368,9 @@ def dochod_podstawy_skladki(
         wylaczony_przychod, wylaczony_koszt = sumy_wylaczone_ze_skladki(conn, m)
         # Odmowa za pierwszy niepełny miesiąc bez ręcznej kwoty zostaje, jak była: sprawdza ją
         # `odliczenie_miesiaca`. Odejmowana kwota to już wpłaty, nie składka należna.
-        podatki_skladki_spoleczne.odliczenie_miesiaca(conn, m)
+        podatki_skladki_spoleczne.odliczenie_miesiaca(conn, m, pamiec=pamiec)
         zaplacone = podatki_skladki_spoleczne.odliczenie_zaplacone_do_miesiaca(
-            conn, rok=int(m[:4]), do_miesiaca=m
+            conn, rok=int(m[:4]), do_miesiaca=m, pamiec=pamiec
         )
         skladki = zaplacone - zaplacone_poprzednio
         zaplacone_poprzednio = zaplacone
@@ -406,6 +415,7 @@ def _skladka_za_miesiac_ze_stawka(
     *,
     klucz_stawki: str,
     od_dzialalnosci: date | None = None,
+    pamiec: podatki_skladki_spoleczne.PamiecMiesiecy | None = None,
 ) -> tuple[str, Decimal, Decimal]:
     """Ciało wspólne `skladka_za_miesiac`/`skladka_za_miesiac_skala` — dwie
     formy opodatkowania liczą składkę zdrowotną tym samym wzorem (dochód
@@ -424,7 +434,7 @@ def _skladka_za_miesiac_ze_stawka(
         dochod_podstawy = Decimal("0")
     else:
         dochod_podstawy = dochod_podstawy_skladki(
-            conn, miesiac_podstawy, od_dzialalnosci=od_dzialalnosci
+            conn, miesiac_podstawy, od_dzialalnosci=od_dzialalnosci, pamiec=pamiec
         )
     pierwszy_dzien = date(int(miesiac[:4]), int(miesiac[5:7]), 1)
     skladka = obliczenia.skladka_zdrowotna_miesieczna(
@@ -442,6 +452,7 @@ def skladka_za_miesiac(
     miesiac: str,
     *,
     od_dzialalnosci: date | None = None,
+    pamiec: podatki_skladki_spoleczne.PamiecMiesiecy | None = None,
 ) -> tuple[str, Decimal, Decimal]:
     """Składka zdrowotna należna ZA `miesiac` dla PODATKU LINIOWEGO
     (stawka 4,9% — `rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA`).
@@ -471,6 +482,7 @@ def skladka_za_miesiac(
         miesiac,
         klucz_stawki=rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA,
         od_dzialalnosci=od_dzialalnosci,
+        pamiec=pamiec,
     )
 
 
@@ -479,6 +491,7 @@ def skladka_za_miesiac_skala(
     miesiac: str,
     *,
     od_dzialalnosci: date | None = None,
+    pamiec: podatki_skladki_spoleczne.PamiecMiesiecy | None = None,
 ) -> tuple[str, Decimal, Decimal]:
     """Jak `skladka_za_miesiac`, ale stawką OGÓLNĄ 9%
     (`rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA`, art. 79 ust. 1
@@ -495,6 +508,7 @@ def skladka_za_miesiac_skala(
         miesiac,
         klucz_stawki=rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA,
         od_dzialalnosci=od_dzialalnosci,
+        pamiec=pamiec,
     )
 
 
@@ -870,6 +884,8 @@ def wylicz_narastajaco(
     skladka_zaplacona_poprzednia = Decimal("0")
     odliczenie_spol_poprzednie = Decimal("0")
 
+    # Jedna pamięć na przebieg: składki za każdy miesiąc liczą się raz, a nie przy każdym kroku narastania.
+    pamiec: podatki_skladki_spoleczne.PamiecMiesiecy = {}
     for miesiac in _zakres_miesiecy(miesiac_startowy, miesiac_docelowy):
         # Tryb składek społecznych rozstrzyga się PER MIESIĄC z kartoteki
         # ubezpieczeń (kod tytułu okresu + rejestr reguł); wołający
@@ -877,7 +893,7 @@ def wylicz_narastajaco(
         # liczy się z kartoteki, żeby jeden przebieg nie mógł mieszać
         # dwóch rozsądków odliczenia.
         tryb_miesiaca = podatki_skladki_spoleczne.odliczenie_miesiaca(
-            conn, miesiac, data_zakonczenia=data_zakonczenia
+            conn, miesiac, data_zakonczenia=data_zakonczenia, pamiec=pamiec
         )
         if miesiac == miesiac_docelowy and skladki_spoleczne_miesiac is not None:
             if skladki_spoleczne_miesiac != tryb_miesiaca.odliczenie_pit:
@@ -896,7 +912,7 @@ def wylicz_narastajaco(
         # zaliczka miesiąca odlicza przyrost sumy wpłat zapisanych do jego końca, a nie składkę należną za
         # miesiąc. Składka nieopłacona nie zmniejsza podstawy, a wpłata zmniejsza ją w miesiącu wpłaty.
         odliczenie_spol_narastajaco = podatki_skladki_spoleczne.odliczenie_zaplacone_do_miesiaca(
-            conn, rok=rok_efektywny, do_miesiaca=miesiac, data_zakonczenia=data_zakonczenia
+            conn, rok=rok_efektywny, do_miesiaca=miesiac, data_zakonczenia=data_zakonczenia, pamiec=pamiec
         )
         odliczenie_spol_miesiac = odliczenie_spol_narastajaco - odliczenie_spol_poprzednie
         # Art. 44 ust. 2 ustawy o PIT: przyrost różnicy remanentowej liczy się od poprzedniego miesiąca.
@@ -915,11 +931,11 @@ def wylicz_narastajaco(
             miesiac_podstawy, dochod_podstawy, skladka_miesiac = miesiac, Decimal("0"), Decimal("0")
         elif forma == "skala":
             miesiac_podstawy, dochod_podstawy, skladka_miesiac = skladka_za_miesiac_skala(
-                conn, miesiac, od_dzialalnosci=od_dzialalnosci
+                conn, miesiac, od_dzialalnosci=od_dzialalnosci, pamiec=pamiec
             )
         else:
             miesiac_podstawy, dochod_podstawy, skladka_miesiac = skladka_za_miesiac(
-                conn, miesiac, od_dzialalnosci=od_dzialalnosci
+                conn, miesiac, od_dzialalnosci=od_dzialalnosci, pamiec=pamiec
             )
 
         przychod_narastajaco += przychod
