@@ -36,7 +36,7 @@ from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi.place import WierszPit11, WynikPit11, WynikWystawieniaPit11, ZablokowanaPit11
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.zlozenia import model as zlozenia_model
-from eliczydlo.uslugi.pozyczka_wspolnika import KIERUNKI
+from eliczydlo.podatki.pcc import KIERUNKI
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.estonski_pomocnicze import ryczalt_z_podzialem_2027, spolka_pozostala_do_2025
 from tests.test_place_lista import PESEL_PRACOWNIK, PESEL_ZLECENIUSZ, _lista, _stopa
