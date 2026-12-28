@@ -269,7 +269,7 @@ def _rejestr_zlozenia(
     (rodzaj, okres, skrót i chwila złożenia z wysyłki, nie z tej chwili); istniejący zmienia
     status, ale tylko na `przyjete` albo `odrzucone`. Zwraca, czy wiersz powstał albo zmienił stan."""
     wiersz = conn.execute(
-        "SELECT id, status FROM zlozenie WHERE kanal = ? AND identyfikator = ?",
+        "SELECT id, status, sciezka_potwierdzenia FROM zlozenie WHERE kanal = ? AND identyfikator = ?",
         (KANAL, ref_id),
     ).fetchone()
     if wiersz is None:
@@ -288,11 +288,18 @@ def _rejestr_zlozenia(
             teraz=datetime.strptime(wysylka["zlozono"], "%Y-%m-%d %H:%M"),
         )
         return True
+    zmieniono = False
     nowy = "przyjete" if wynik.przyjete else "odrzucone" if wynik.odrzucone else None
     if nowy is not None and nowy != wiersz[1]:
         uslugi_zlozenia.zmien_status(conn, kontekst=kontekst, id_wpisu=wiersz[0], status=nowy)
-        return True
-    return False
+        zmieniono = True
+    # Pusta ścieżka potwierdzenia dostaje UPO z tego wyniku; istniejącej ścieżki nie rusza.
+    if sciezka_upo is not None and not wiersz[2]:
+        uslugi_zlozenia.uzupelnij_sciezke_potwierdzenia(
+            conn, kontekst=kontekst, id_wpisu=wiersz[0], sciezka=str(sciezka_upo)
+        )
+        zmieniono = True
+    return zmieniono
 
 
 def _dane_wysylki(conn: sqlite3.Connection, ref_id: str) -> dict[str, str | None] | None:
