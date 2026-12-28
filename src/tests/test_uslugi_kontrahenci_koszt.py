@@ -1836,3 +1836,27 @@ def test_faktura_mpp_zaplacona_zwyklym_przelewem_przez_usluge(conn, tmp_path, za
     if zaplata_mpp == 0:
         assert "Wyłączenie dotyczy tylko kosztu pozycji z załącznika nr 15" in wynik.tekst
         assert wynik.wylaczenia == ()
+
+
+def test_zaplata_juz_wylaczona_z_pkt_2_podaje_tytul_i_miesiac_wyłączenia(conn, tmp_path):
+    """Recenzja (niska): zapłata z zleceniem 31.03.2026 i walutą 01.04.2026 na rachunek spoza wykazu, bez ZAW-NR,
+    dostawca czynny, z flagą MPP. Wyłączenie idzie z pkt 2 w miesiącu zlecenia (03.2026). Zdanie o już wyłączonej
+    zapłacie ma wskazać pkt 2 i miesiąc wyłączenia, a nie pkt 3 i miesiąc waluty.
+
+    Kwoty ręcznie: faktura brutto 40 000,00 zł, netto 32 520,33 zł, zapłata 32 520,33 zł (kwota w PLN do kosztu).
+
+    MUTACJA-DOWOD: wzięcie miesiąca z `p.data` zamiast wyłączenia (04.2026) i napis pkt 3 zamiast pkt 2.
+    """
+    faktura_id = _zasiej_fakture(conn, "40000.00", "2026-03-10", "FZ/MPP-PKT2")
+    _ustaw_xml_z_p18a(conn, faktura_id, tmp_path, "1")
+    _zasiej_status_vat(conn, "2026-03-31")
+    _zasiej_zaplate_z_wyciagu(
+        conn, faktura_id, "32520.33", "2026-04-01", _RACHUNEK_SPOZA, "hPKT2", data_zlecenia="2026-03-31"
+    )
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
+
+    assert wynik.wylaczenia == ((2026, 3, Decimal("32520.33")),)
+    assert "art. 22p ust. 1 pkt 2" in wynik.tekst
+    assert "03.2026" in wynik.tekst
+    assert "04.2026" not in wynik.tekst
