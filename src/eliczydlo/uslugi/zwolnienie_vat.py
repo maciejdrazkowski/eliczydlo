@@ -218,6 +218,8 @@ class LicznikZwolnienia:
     limit: Decimal
     uzycie: Decimal
     utrata: UtrataWRoku | None = None
+    #: Część `uzycie` z przychodu KPiR bez faktury (Y04-36); program nie odróżnia jej od sprzedaży, więc pokazuje ją osobno.
+    w_tym_bez_faktury: Decimal = Decimal("0")
 
     @property
     def procent(self) -> Decimal | None:
@@ -343,6 +345,46 @@ class _Wiersz:
     numer: str
     dzien: date
     netto: Decimal
+    #: Przychód KPiR zaksięgowany bez faktury (Y04-36): nie ma wiersza rejestru sprzedaży.
+    bez_faktury: bool = False
+
+
+def _wiersze_bez_faktury(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, ...]:
+    """Przychód KPiR zaksięgowany bez faktury roku `rok`, kol. 9 (wartość sprzedanych towarów; kol. 10 to pozostałe
+    przychody). Wpis bez faktury nie ma wiersza w rejestrze sprzedaży, więc nic innego go nie liczy. Gdy jego numer
+    dowodu już jest w rejestrze, sprzedaż jest tam zarejestrowana i nie liczy się drugi raz. Dzień to data zdarzenia,
+    a id 0 stawia wpis przed fakturami tego dnia."""
+    wiersze = conn.execute(
+        "SELECT k.data_zdarzenia, k.kol4_nr_dowodu, k.kol9_wartosc_sprzedanych_towarow FROM kpir_wpis k "
+        "WHERE k.rok = ? AND k.zrodlo_typ = 'faktura_sprzedazy' AND k.zrodlo_id IS NULL "
+        "AND NOT EXISTS (SELECT 1 FROM rejestr_vat_sprzedaz r WHERE r.dowod_sprzedazy = k.kol4_nr_dowodu) "
+        "ORDER BY k.data_zdarzenia, k.id",
+        (rok,),
+    ).fetchall()
+    return tuple(
+        _Wiersz(
+            id=0,
+            numer=str(numer or "KPiR bez faktury"),
+            dzien=date.fromisoformat(dzien),
+            netto=Decimal(str(kwota)),
+            bez_faktury=True,
+        )
+        for dzien, numer, kwota in wiersze
+    )
+
+
+def _suma_bez_faktury_okresow(conn: sqlite3.Connection, okresy: tuple[str, ...]) -> Decimal:
+    """Suma przychodu KPiR bez faktury (kol. 9) w podanych miesiącach `RRRR-MM`, z tymi samymi warunkami co wiersze."""
+    znaki = ", ".join("?" for _ in okresy)
+    suma = _ZERO
+    for (kwota,) in conn.execute(
+        "SELECT k.kol9_wartosc_sprzedanych_towarow FROM kpir_wpis k "
+        f"WHERE k.miesiac IN ({znaki}) AND k.zrodlo_typ = 'faktura_sprzedazy' AND k.zrodlo_id IS NULL "
+        "AND NOT EXISTS (SELECT 1 FROM rejestr_vat_sprzedaz r WHERE r.dowod_sprzedazy = k.kol4_nr_dowodu)",
+        tuple(okresy),
+    ).fetchall():
+        suma += Decimal(str(kwota))
+    return suma
 
 
 def _wiersze_roku(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, ...]:
@@ -415,6 +457,7 @@ def _wiersze_roku(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, ...]:
                     netto=Decimal(str(przem[3])),
                 )
             )
+    wyniki.extend(_wiersze_bez_faktury(conn, rok))
     return tuple(sorted(wyniki, key=lambda w: (w.dzien, w.id)))
 
 
@@ -446,7 +489,7 @@ def sprzedaz_okresow(conn: sqlite3.Connection, okresy: tuple[str, ...]) -> Decim
         f"WHERE okres IN ({znaki}) AND {rv_model.wylaczenie_dostawy_srodka_sql('rejestr_vat_sprzedaz')}",
         tuple(okresy),
     ).fetchall()
-    return _suma_wierszy_sprzedazy(wiersze)
+    return _suma_wierszy_sprzedazy(wiersze) + _suma_bez_faktury_okresow(conn, okresy)
 
 
 def _pierwsze_przekroczenie(wiersze: tuple[_Wiersz, ...], limit: Decimal) -> Przekroczenie | None:
@@ -537,6 +580,8 @@ class _Rok:
     suma: Decimal
     przekroczenie: Przekroczenie | None
     ocena: UtrataWRoku | NieustalonaUtrata | None
+    #: Część `suma` z przychodu KPiR bez faktury (Y04-36), pokazywana osobno.
+    bez_faktury: Decimal
 
 
 def _niepewne_skladniki(conn: sqlite3.Connection, rok: int) -> dict[int, str]:
@@ -591,6 +636,7 @@ def _rok(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> _Rok:
         suma=_suma(wiersze),
         przekroczenie=przekroczenie,
         ocena=ocena,
+        bez_faktury=_suma(tuple(w for w in wiersze if w.bez_faktury)),
     )
 
 
@@ -697,10 +743,12 @@ def licznik(
     if isinstance(ocena, NieustalonaUtrata):
         return ocena
     if isinstance(ocena, UtrataWRoku):
-        return LicznikZwolnienia(rok=rok, limit=dane.limit, uzycie=dane.suma, utrata=ocena)
+        return LicznikZwolnienia(
+            rok=rok, limit=dane.limit, uzycie=dane.suma, utrata=ocena, w_tym_bez_faktury=dane.bez_faktury
+        )
     if czynny:
         return None
-    return LicznikZwolnienia(rok=rok, limit=dane.limit, uzycie=dane.suma)
+    return LicznikZwolnienia(rok=rok, limit=dane.limit, uzycie=dane.suma, w_tym_bez_faktury=dane.bez_faktury)
 
 
 def status_vat_na_dzien(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date) -> str:
