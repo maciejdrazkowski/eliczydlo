@@ -54,6 +54,7 @@ from eliczydlo.gui.powloka import (
 )
 from eliczydlo.gui.uklady import RzadZawijany
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi import backup as uslugi_backup
 from eliczydlo.uslugi.backup import StanKopii, WynikProbnegoOdtworzenia, ZrzutLokalny
 
 _POL_STAN = "centrum_backup_stan"
@@ -353,9 +354,12 @@ class EkranCentrumBackup(QWidget):
             self.odswiez()
         elif id_polecenia == _POL_INTEGRALNOSC:
             self._ustaw_zajety(False)
-            QMessageBox.information(
-                self, "Sprawdzenie integralności", f"Wynik PRAGMA integrity_check: {wynik}"
-            )
+            wynik_integralnosci: str = wynik  # type: ignore[assignment]
+            opis = uslugi_backup.opis_integralnosci(wynik_integralnosci)
+            if wynik_integralnosci == "ok":
+                QMessageBox.information(self, "Sprawdzenie integralności", opis)
+            else:
+                QMessageBox.warning(self, "Sprawdzenie integralności", opis)
         elif id_polecenia == _POL_ODTWORZENIE:
             self._ustaw_zajety(False)
             wynik_odtworzenia: WynikProbnegoOdtworzenia = wynik  # type: ignore[assignment]
