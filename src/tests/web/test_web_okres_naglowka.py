@@ -378,3 +378,20 @@ def test_zakladka_miesiaca_bez_jawnego_roku_nie_niesie_rok_w_adresie(
     zakladki = re.findall(r'href="(/faktury-sprzedaz\?[^"]*miesiac=[^"]*)"', odpowiedz.text)
     assert zakladki, "na liście faktur nie ma zakładek miesięcy"
     assert not [z for z in zakladki if "rok=" in z], zakladki
+
+
+def test_strzalka_miesiaca_na_zamknieciach_przechodzi_granice_roku(zegar_14_grudnia, klient, csrf_sesji):
+    """Z grudnia 2026 strzałka „następny” prowadzi na styczeń 2027, nie na styczeń 2026, i wraca na grudzień 2026.
+    Rok z adresu nie może przeciągnąć miesiąca przez granicę roku."""
+    strona = klient.get("/zamkniecia?rok=2026&okres=2026-12")
+    assert strona.status_code == 200
+    dalej = re.search(r'href="([^"]*)"[^>]*aria-label="Następny miesiąc"', strona.text)
+    assert dalej is not None, "na zamknięciach nie ma strzałki „następny”"
+    nastepna = klient.get(dalej.group(1).replace("&amp;", "&"))
+    assert nastepna.status_code == 200
+    assert _naglowek(nastepna) == "styczeń 2027", _naglowek(nastepna)
+
+    wstecz = re.search(r'href="([^"]*)"[^>]*aria-label="Poprzedni miesiąc"', nastepna.text)
+    assert wstecz is not None
+    powrot = klient.get(wstecz.group(1).replace("&amp;", "&"))
+    assert _naglowek(powrot) == "grudzień 2026", _naglowek(powrot)
