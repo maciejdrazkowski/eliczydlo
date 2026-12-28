@@ -269,7 +269,13 @@ def test_zatwierdzenie_zaleglej_listy_po_pit11_podaje_korekte(tmp_path, conn, ko
     )
     wynik = uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_b)
 
-    assert any("korekt" in uwaga and "Testowa" in uwaga for uwaga in wynik.uwagi)
+    uwaga = next(u for u in wynik.uwagi if "Testowa" in u)
+    # Polecenie istnieje w CLI tylko z --osoba i --korekta; PESEL idzie z wejścia, więc nie ma go w komunikacie.
+    assert "place pit11 --rok 2026 --osoba --katalog KATALOG --korekta" in uwaga
+    assert PESEL_PRACOWNIK not in uwaga
+    assert "Płace > PIT-4R i PIT-11" in uwaga
+    assert "Korekta PIT-11…" in uwaga
+    assert "korekta już wystawionej informacji tej osoby" in uwaga
 
 
 def test_dwa_miesiace_pracownika_i_zleceniobiorca_przez_usluge(tmp_path, conn, kontekst):
