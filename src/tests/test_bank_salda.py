@@ -196,7 +196,7 @@ def test_ponowny_import_tego_samego_wyciagu_nie_dubluje_wiersza(conn):
 
 
 def test_niedomkniety_wyciag_jest_porownany_z_poprzednikiem(conn):
-    """Uwaga 8: wyciąg bez `:62F:` ma `data_zamkniecia` NULL. Sortowanie po
+    """Wyciąg bez `:62F:` ma `data_zamkniecia` NULL. Sortowanie po
     samym zamknięciu stawiało go PRZED poprzednikiem (NULL sortuje się pierwszy
     w SQLite), więc jego otwarcie nigdy nie było porównane. Teraz porządek bierze
     datę otwarcia, gdy zamknięcia brak: rozjazd na ostatnim wyciągu jest widoczny."""
@@ -223,7 +223,7 @@ def test_niedomkniety_wyciag_jest_porownany_z_poprzednikiem(conn):
 
 
 def test_rozstrzygniecie_wyciagu_bez_rozjazdu_odmawia(conn):
-    """Uwaga 11: `bank.rozjazd_nieaktualny` — wyciąg bez aktualnego rozjazdu nie przyjmuje
+    """`bank.rozjazd_nieaktualny` — wyciąg bez aktualnego rozjazdu nie przyjmuje
     decyzji, a decyzja nie zostaje zapisana."""
     oznacz_podmiot(conn)
     _zaladuj_wyciag(

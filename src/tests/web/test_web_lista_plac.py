@@ -830,7 +830,7 @@ def test_przycisk_zatwierdzenia_nazywa_liste_numerem_i_miesiacem(klient, konto, 
 
 
 def test_strona_pokazuje_rodzaj_pozycji_a_brak_z_numerem_i_osobne_pole_numeru(klient, konto, csrf_sesji, ustawienia):
-    """Uwagi 14 i 18 (strona). Kolumna „Rodzaj” pokazuje rodzaj pozycji. Pozycja bez rodzaju (sprzed migracji 0343)
+    """Kolumna „Rodzaj” pokazuje rodzaj pozycji. Pozycja bez rodzaju (sprzed migracji 0343)
     pokazuje „brak (wpisz), pozycja nr N”. Formularz wpisu rodzaju ma pole numeru z prefiksem `rodzaj-`, a na stronie
     jest jedno pole o id `pozycja_id` (formularz usuwania), nie dwa."""
     lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
