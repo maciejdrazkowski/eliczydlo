@@ -67,6 +67,7 @@ go pokazuje. Daty startują puste, bo dzień zdarzenia podaje właściciel."""
 from __future__ import annotations
 
 from datetime import date
+from typing import cast
 
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -114,7 +115,12 @@ from eliczydlo.kontrahenci.bialalista import KomunikatKosztu, WynikWeryfikacji
 from eliczydlo.kontrahenci.gus import SRODOWISKA, SRODOWISKO_TEST, WynikGus
 from eliczydlo.kontrahenci.vies import WynikVies
 from eliczydlo.podatki import rejestr_regul
-from eliczydlo.uslugi.kontrahenci import FakturaZZaplataBezRachunku, WierszKontrahenta, WpisWeryfikacji
+from eliczydlo.uslugi.kontrahenci import (
+    CofnietaZaplata,
+    FakturaZZaplataBezRachunku,
+    WierszKontrahenta,
+    WpisWeryfikacji,
+)
 
 #: Etykieta, nazwa ikony i token koloru dla każdego z czterech kafelków
 #: KPI na górze ekranu — te same liczby, które program już liczy
@@ -601,6 +607,7 @@ class EkranKontrahenci(QWidget):
         ekran jeszcze nic nie sprawdzał dla niego."""
         self._model.ustaw_wiersze(())
         self._ustaw_do_zaplaty(())
+        self._ustaw_zawiadomienia_zaw_nr(())
         self._ustaw_zaplaty_do_cofniecia(())
         self._werdykt_do_zaplaty.setText("")
         self._werdykt_kosztu.setText("")
@@ -671,6 +678,7 @@ class EkranKontrahenci(QWidget):
             )
             self._wyczysc_pola_faktury()
             self._komunikat_kosztu()
+            self.odswiez()
         elif id_polecenia == _POL_ZAWIADOMIENIA:
             self._ustaw_zawiadomienia_zaw_nr(wynik)
         elif id_polecenia == _POL_USUN_ZAW_NR:
@@ -695,11 +703,13 @@ class EkranKontrahenci(QWidget):
             self._pokaz_komunikat_kosztu_faktury(self._id_zapisu_zaplaty, self._faktura_zapisu_zaplaty)
         elif id_polecenia == _POL_COFNIJ_ZAPLATE_BEZ_RACHUNKU:
             self._ustaw_zajety(False)
+            cofnieta = cast(CofnietaZaplata, wynik)
             QMessageBox.information(
                 self,
                 "Cofnięcie zapłaty bez rachunku",
-                f"Cofnięto zapłatę bez rachunku {formatuj_kwote(wynik)} zł za fakturę "  # type: ignore[arg-type]
-                f"{self._faktura_zapisu_zaplaty}. Powód został w dzienniku.",
+                f"Cofnięto zapłatę bez rachunku {formatuj_kwote(cofnieta.kwota)} zł za fakturę "
+                f"{self._faktura_zapisu_zaplaty}. Powód został w dzienniku."
+                + (f"\n{cofnieta.uwaga}" if cofnieta.uwaga else ""),
             )
             self.odswiez()
             self._pokaz_komunikat_kosztu_faktury(self._id_zapisu_zaplaty, self._faktura_zapisu_zaplaty)
@@ -753,6 +763,7 @@ class EkranKontrahenci(QWidget):
         self._przycisk_odswiez.setEnabled(not zajety)
         self._przycisk_sprawdz_rachunek.setEnabled(not zajety)
         self._przycisk_zaw_nr.setEnabled(not zajety)
+        self._przycisk_usun_zaw_nr.setEnabled(not zajety)
         self._przycisk_zaplata.setEnabled(not zajety)
         self._przycisk_cofnij_zaplate.setEnabled(not zajety)
         self._przycisk_komunikat_kosztu.setEnabled(not zajety)
@@ -945,7 +956,11 @@ class EkranKontrahenci(QWidget):
                 pozycja.opis_brutto,
                 pozycja.data_wystawienia,
                 platnosc.tekst_tytulu,
-                platnosc.komunikat_mpp or "",
+                " ".join(
+                    czesc
+                    for czesc in (platnosc.komunikat_mpp or "", *(f"UWAGA: {o}" for o in platnosc.ostrzezenia))
+                    if czesc
+                ),
                 f"{platnosc.obowiazek_108g.zdanie} {platnosc.oznaczenie_sprawdzenia}",
             )
             for kolumna, tekst in enumerate(komorki):

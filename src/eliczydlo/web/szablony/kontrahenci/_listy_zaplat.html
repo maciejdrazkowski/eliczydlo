@@ -26,7 +26,7 @@
           <td data-label="Brutto" class="liczba">{{ f.brutto }}</td>
           <td data-label="Wystawiona">{{ f.wystawiona }}</td>
           <td data-label="Tytuł przelewu">{{ f.tytul }}</td>
-          <td data-label="Komunikat MPP">{{ f.mpp }}</td>
+          <td data-label="Komunikat MPP">{{ f.mpp }}{% for o in f.ostrzezenia %}<p class="ostrzezenie">{{ o }}</p>{% endfor %}</td>
           <td data-label="Art. 108g">{{ f.art108g }}</td>
           <td data-label="Próg i sprawdzenie">{{ f.oznaczenie }}</td>
           <td data-label="Sprawdź rachunek">

@@ -3346,7 +3346,7 @@ def cofnij_zaplate_bez_rachunku(
     powod: str,
     *,
     kontekst: Kontekst,
-) -> Decimal:
+) -> uslugi_kontrahenci.CofnietaZaplata:
     """Cofa zapłatę gotówką `wpis_id` tej faktury, pokazaną użytkownikowi; usługa odmawia, gdy nie jest to ostatni wpis
     faktury. Powód zostaje w dzienniku. Zwraca cofniętą kwotę."""
     return uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(

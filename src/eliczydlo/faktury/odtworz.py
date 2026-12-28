@@ -245,6 +245,9 @@ def _podmiot(element: etree._Element, nabywca: bool = False, konsument_oss: bool
 
 #: `RodzajFaktury` korekty w FA(3) → rodzaj korygowanej faktury (odwrotność `faktury.fa3._RODZAJ_KOREKTY`).
 _RODZAJ_KOREKTY_Z_XML: dict[str, RodzajKorygowanej] = {"KOR": "VAT", "KOR_ZAL": "ZAL", "KOR_ROZ": "ROZ"}
+#: Wartości `faktura_zakupu.rodzaj_faktury` (z KSeF), przy których XML może być korektą. Inne nie są korektami, więc
+#: grupowanie korekt nie czyta ich plików.
+RODZAJE_KOREKTY_W_BAZIE: frozenset[str] = frozenset(_RODZAJ_KOREKTY_Z_XML)
 
 
 def _korekta_z_fa(
@@ -928,38 +931,45 @@ def korygowane_z_zakupu(zakup: ZakupXml) -> list[str | None]:
 
 
 class ZakupXml(NamedTuple):
-    """Kolumny faktury zakupu potrzebne do odczytu XML: numer do komunikatów i pola, które mówią, co przywrócić."""
+    """Kolumny faktury zakupu potrzebne do odczytu XML: numer do komunikatów, pola, które mówią, co przywrócić,
+    i rodzaj, po którym widać, czy to korekta."""
 
     numer: str
     zrodlo: str
     nr_ksef: str | None
     sciezka_xml: str | None
+    rodzaj_faktury: str | None
+
+
+#: Ile identyfikatorów wchodzi do jednego `IN (...)`: SQLite ogranicza liczbę parametrów zapytania.
+_ROZMIAR_PORCJI = 500
 
 
 def zakupy_xml(conn: sqlite3.Connection, faktura_zakupu_ids: Sequence[int]) -> dict[int, ZakupXml]:
-    """Kolumny XML wszystkich wskazanych faktur zakupu jednym zapytaniem. Id, których nie ma w bazie, nie wchodzą do
-    wyniku."""
-    if not faktura_zakupu_ids:
-        return {}
-    znaki = ", ".join("?" * len(faktura_zakupu_ids))
-    return {
-        int(w[0]): ZakupXml(str(w[1]), str(w[2]), w[3], w[4])
+    """Kolumny XML wskazanych faktur zakupu, po jednym zapytaniu na porcję identyfikatorów. Id, których nie ma w bazie,
+    nie wchodzą do wyniku."""
+    wynik: dict[int, ZakupXml] = {}
+    for start in range(0, len(faktura_zakupu_ids), _ROZMIAR_PORCJI):
+        porcja = tuple(faktura_zakupu_ids[start : start + _ROZMIAR_PORCJI])
+        znaki = ", ".join("?" * len(porcja))
         for w in conn.execute(
-            f"SELECT id, numer_faktury, zrodlo, nr_ksef, sciezka_xml FROM faktura_zakupu WHERE id IN ({znaki})",
-            tuple(faktura_zakupu_ids),
-        ).fetchall()
-    }
+            "SELECT id, numer_faktury, zrodlo, nr_ksef, sciezka_xml, rodzaj_faktury "
+            f"FROM faktura_zakupu WHERE id IN ({znaki})",
+            porcja,
+        ).fetchall():
+            wynik[int(w[0])] = ZakupXml(str(w[1]), str(w[2]), w[3], w[4], w[5])
+    return wynik
 
 
 def _zakup(conn: sqlite3.Connection, faktura_zakupu_id: int) -> ZakupXml:
     """Wiersz zakupu do odczytu XML. Brak wiersza to `ValueError`: nie ma faktury, o której można mówić."""
     wiersz = conn.execute(
-        "SELECT numer_faktury, zrodlo, nr_ksef, sciezka_xml FROM faktura_zakupu WHERE id = ?",
+        "SELECT numer_faktury, zrodlo, nr_ksef, sciezka_xml, rodzaj_faktury FROM faktura_zakupu WHERE id = ?",
         (faktura_zakupu_id,),
     ).fetchone()
     if wiersz is None:
         raise ValueError(f"Nie ma faktury zakupu #{faktura_zakupu_id}.")
-    return ZakupXml(str(wiersz[0]), str(wiersz[1]), wiersz[2], wiersz[3])
+    return ZakupXml(str(wiersz[0]), str(wiersz[1]), wiersz[2], wiersz[3], wiersz[4])
 
 
 def _brak_xml_zakupu(zakup: ZakupXml, cel: str) -> ZakupXmlError:

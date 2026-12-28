@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import calendar
 import sqlite3
+from collections import Counter
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -32,6 +34,7 @@ from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.bank import rozrachunki as bank_rozrachunki
 from eliczydlo.bank.dopasowanie import data_zlecenia_zmienia_ocene, waluta_wyciagu
 from eliczydlo.bank.przelew_mpp import kwoty_pln_zakupu
+from eliczydlo.bank import przelew_zbiorczy as bank_przelew_zbiorczy
 from eliczydlo.bank.przelew_zbiorczy import TytulZbiorczy
 from eliczydlo.kontrahenci.cache import KontrahentCache
 from eliczydlo.kursy.nbp import przelicz_na_zlote
@@ -1349,13 +1352,13 @@ def cofnij_zaplate_bez_rachunku(
     wpis_id: int,
     powod: str,
     kontekst: Kontekst,
-) -> Decimal:
+) -> CofnietaZaplata:
     """Cofa zapłatę gotówką `wpis_id` tej faktury zakupu, jeśli jest jej OSTATNIM wpisem. `wpis_id` to id wpisu
     pokazanego użytkownikowi: gdy po jego wyświetleniu dopisano późniejszą zapłatę, cofnięcie odmawia, zanim
     cokolwiek zapisze, bo cofnąć trzeba byłoby inną zapłatę niż ta, którą użytkownik widział. Wpis znika z
     `zaplata_bez_rachunku`, a w dzienniku zostaje jego dawny stan (data, kwota) i powód, więc korekta zostawia ślad,
     a nie ciche usunięcie. Powód jest obowiązkowy. Gotówki za fakturę VAT RR ta funkcja nie cofa: odmawia przed zapisem,
-    a cofa ją `rr cofnij-zaplate`. Zwraca cofniętą kwotę."""
+    a cofa ją `rr cofnij-zaplate`. Zwraca cofniętą kwotę i uwagę o korekcie kosztu w KPiR (art. 22p ust. 2 PIT)."""
     powod = powod.strip()
     if not powod:
         raise NieprawidloweDaneError(
@@ -1393,6 +1396,7 @@ def cofnij_zaplate_bez_rachunku(
             uslugi_vat_kasowy._sprawdz_mozna_cofnac_zaplate_bez_rachunku(
                 cfg, conn, faktura_zakupu_id, str(numer), str(wiersz[1])
             )
+            uwaga = uslugi_vat_kasowy.uwaga_o_korekcie_kosztu(conn, faktura_zakupu_id, str(wiersz[1]))
             conn.execute("DELETE FROM zaplata_bez_rachunku WHERE id = ?", (wiersz[0],))
             dziennik.zapisz(
                 conn,
@@ -1402,7 +1406,16 @@ def cofnij_zaplate_bez_rachunku(
                 dane_przed={"faktura_zakupu_id": faktura_zakupu_id, "data": wiersz[1], "kwota": wiersz[2]},
                 dane_po={"powod": powod},
             )
-    return Decimal(wiersz[2])
+    return CofnietaZaplata(kwota=Decimal(wiersz[2]), uwaga=uwaga)
+
+
+@dataclass(frozen=True)
+class CofnietaZaplata:
+    """Wynik cofnięcia zapłaty gotówką: cofnięta kwota i uwaga o korekcie kosztu w KPiR, gdy zapłata ponad próg ma
+    wpis w KPiR za ten zakup. Uwaga jest pusta, gdy nie dotyczy."""
+
+    kwota: Decimal
+    uwaga: str
 
 
 @dataclass(frozen=True)
@@ -2004,6 +2017,9 @@ class PlatnoscDoZaplaty:
     #: Powód, dla którego nie wiadomo, ile z faktury zapłacono (zapłata bez kwoty w walucie faktury). `None`,
     #: gdy wiadomo. Wtedy tytuł przelewu i komunikat MPP się nie podaje, bo można by zapłacić całość drugi raz.
     nieustalona: str | None = None
+    #: Ostrzeżenia przy tej pozycji: korekty dostawcy, których program nie przypisał do faktury. Pusta krotka, gdy
+    #: nie ma czego ostrzegać.
+    ostrzezenia: tuple[str, ...] = ()
 
     @property
     def tekst_tytulu(self) -> str:
@@ -2159,6 +2175,74 @@ def _zaplata_bez_potwierdzenia(conn: sqlite3.Connection, faktura_zakupu_id: int)
     return False
 
 
+#: Ile identyfikatorów wchodzi do jednego `IN (...)`: SQLite ogranicza liczbę parametrów zapytania.
+_ROZMIAR_PORCJI = 500
+
+
+def _po_porcjach(wartosci: Sequence[int]) -> Iterator[list[int]]:
+    for start in range(0, len(wartosci), _ROZMIAR_PORCJI):
+        yield list(wartosci[start : start + _ROZMIAR_PORCJI])
+
+
+def _zaplacono_pln_zbiorczo(conn: sqlite3.Connection, ids: Sequence[int]) -> dict[int, Decimal | BankError]:
+    """Suma zapłat faktur zakupu w PLN, jak `_zaplacono`, ale dla wielu faktur naraz: wyciąg, gotówka i ręczna zapłata
+    kasowa czytane są po porcji identyfikatorów, a nie po fakturze. Waluta rachunku z kartoteki czytana jest raz na rachunek.
+    Błąd faktury (zapłata z rachunku w obcej walucie bez wiersza różnicy kursowej) zostaje jej wartością."""
+    suma: dict[int, Decimal] = {i: Decimal(0) for i in ids}
+    bledy: dict[int, BankError] = {}
+    waluty: dict[str | None, str | None] = {}
+    for porcja in _po_porcjach(ids):
+        znaki = ", ".join("?" * len(porcja))
+        for faktura_id, pozycja_id, kwota, rachunek, kwota_waluty in conn.execute(
+            "SELECT p.faktura_zakupu_id, p.id, p.kwota, p.rachunek_wlasny, r.kwota_waluty FROM wyciag_pozycja AS p "
+            "LEFT JOIN roznica_kursowa AS r ON r.pozycja_id = p.id "
+            f"WHERE p.faktura_zakupu_id IN ({znaki}) ORDER BY p.id",
+            porcja,
+        ).fetchall():
+            if faktura_id in bledy or Decimal(kwota) >= 0:
+                continue
+            if kwota_waluty is not None:
+                suma[faktura_id] += Decimal(kwota_waluty)
+                continue
+            if rachunek not in waluty:
+                waluty[rachunek] = waluta_wyciagu(conn, rachunek or "")
+            if waluty[rachunek] != "PLN":
+                bledy[faktura_id] = BankError(
+                    f"Zapłata z pozycji wyciągu {pozycja_id} jest z rachunku w walucie "
+                    f"{waluty[rachunek] or 'nieznanej'}, a faktura w PLN, i nie ma wiersza różnicy "
+                    "kursowej z kwotą w walucie faktury.",
+                    kod="kontrahent.zaplata_bez_kwoty_w_walucie",
+                )
+                continue
+            suma[faktura_id] += -Decimal(kwota)
+        # Rozdział zapłaty (`bank.dopasowanie.rozdziel_zaplate_zakupu`) przyjmuje tylko rachunek i fakturę w złotych.
+        for faktura_id, grosze in conn.execute(
+            f"SELECT faktura_zakupu_id, kwota_grosze FROM wyciag_pozycja_przypisanie_zakup "
+            f"WHERE faktura_zakupu_id IN ({znaki})",
+            porcja,
+        ).fetchall():
+            suma[faktura_id] += Decimal(grosze).scaleb(-2)
+        for faktura_id, kwota in conn.execute(
+            f"SELECT faktura_zakupu_id, kwota FROM zaplata_bez_rachunku WHERE faktura_zakupu_id IN ({znaki}) "
+            f"UNION ALL SELECT faktura_zakupu_id, kwota_brutto FROM vat_kasowy_zaplata_zakup "
+            f"WHERE faktura_zakupu_id IN ({znaki})",
+            [*porcja, *porcja],
+        ).fetchall():
+            suma[faktura_id] += Decimal(kwota)
+    return {i: bledy[i] if i in bledy else suma[i] for i in ids}
+
+
+def _zaplacono_ze_stanu(conn: sqlite3.Connection, stan: _StanZaplat, faktura_zakupu_id: int) -> Decimal:
+    """Suma zapłat faktury z odczytu zbiorczego, a dla walut obcych pojedynczo, jak `_zaplacono`. Rzuca `BankError`,
+    gdy ta faktura nie ma znanej kwoty zapłaty."""
+    wynik = stan.zaplacono_pln.get(faktura_zakupu_id)
+    if wynik is None:
+        return _zaplacono(conn, faktura_zakupu_id)
+    if isinstance(wynik, BankError):
+        raise wynik
+    return wynik
+
+
 @dataclass(frozen=True)
 class _StanZaplat:
     """Odczyty zbiorcze dla listy „Do zapłaty”: po jednym zapytaniu na rodzaj danych, zamiast jednego na fakturę.
@@ -2178,6 +2262,11 @@ class _StanZaplat:
     wlaczone_dla: dict[int, tuple[FakturaDoSprawdzenia, ...]]
     #: Id wszystkich korekt włączonych do należności; nie są osobnymi pozycjami.
     wlaczone_ids: frozenset[int]
+    #: Zapłaty faktur w PLN (wyciąg, gotówka, ręczna zapłata kasowa) policzone zbiorczo. Błąd jednej faktury
+    #: (zapłata bez kwoty w walucie faktury) zostaje jej wartością, żeby ocena tylko tej faktury go zgłosiła.
+    zaplacono_pln: dict[int, Decimal | BankError]
+    #: Korekty z kwotą ujemną, których program nie przypisał do faktury i które nie mają zapłaty, po NIP dostawcy.
+    nieprzypisane_po_nip: dict[str, tuple[FakturaDoSprawdzenia, ...]]
 
 
 def _stan_zaplat(conn: sqlite3.Connection, data_platnosci: date) -> _StanZaplat:
@@ -2215,10 +2304,30 @@ def _stan_zaplat(conn: sqlite3.Connection, data_platnosci: date) -> _StanZaplat:
         conn,
         [bank_rozrachunki.KandydatZakupu(f.faktura_zakupu_id, f.nr_ksef, f.waluta) for f in kandydaci],
     )
-    wlaczone_dla = {
-        pierwotna: tuple(po_id[k] for k in korekty if k not in z_zaplata) for pierwotna, korekty in grupy.items()
-    }
+    wlaczone_dla: dict[int, tuple[FakturaDoSprawdzenia, ...]] = {}
+    for pierwotna, korekty in grupy.items():
+        zaplacona_data = dzien_zaplaty.get(pierwotna)
+        zaplacona_przed_dniem = zaplacona_data is not None and zaplacona_data <= data_platnosci
+        wlaczone = [po_id[k] for k in korekty if k not in z_zaplata]
+        # Korekta na plus do faktury zapłaconej datą nie wchodzi do jej należności: zapłacona faktura nie ma czego
+        # dopłacać, a korekta bez własnej zapłaty zostaje osobną pozycją, żeby nie zniknęła z listy.
+        if zaplacona_przed_dniem:
+            wlaczone = [k for k in wlaczone if k.brutto <= 0]
+        if wlaczone:
+            wlaczone_dla[pierwotna] = tuple(wlaczone)
     wlaczone_ids = frozenset(k.faktura_zakupu_id for ks in wlaczone_dla.values() for k in ks)
+    # Korekta z kwotą ujemną, której nic nie przypisało i która nie ma zapłaty, zmniejsza należność, ale program jej
+    # nie zna: lista pokazuje pełną kwotę pierwotnej, więc dostawca dostaje ostrzeżenie przy swoich pozycjach.
+    nieprzypisane: dict[str, list[FakturaDoSprawdzenia]] = {}
+    for f in kandydaci:
+        if (
+            f.brutto < 0
+            and f.sprzedawca_nip
+            and f.faktura_zakupu_id not in wlaczone_ids
+            and f.faktura_zakupu_id not in z_zaplata
+        ):
+            nieprzypisane.setdefault(f.sprzedawca_nip, []).append(f)
+    pln_z_zaplata = [f.faktura_zakupu_id for f in kandydaci if f.waluta == "PLN" and f.faktura_zakupu_id in z_zaplata]
     return _StanZaplat(
         prog=prog,
         kandydaci=kandydaci,
@@ -2228,6 +2337,8 @@ def _stan_zaplat(conn: sqlite3.Connection, data_platnosci: date) -> _StanZaplat:
         sprawdzone=sprawdzone,
         wlaczone_dla=wlaczone_dla,
         wlaczone_ids=wlaczone_ids,
+        zaplacono_pln=_zaplacono_pln_zbiorczo(conn, pln_z_zaplata),
+        nieprzypisane_po_nip={nip: tuple(fs) for nip, fs in nieprzypisane.items()},
     )
 
 
@@ -2282,7 +2393,7 @@ def _ocena(
     zaplacona = dzien is not None and dzien <= data_platnosci
     if not zaplacona and id_ in stan.z_zaplata:
         try:
-            zaplacono = _zaplacono(conn, id_)
+            zaplacono = _zaplacono_ze_stanu(conn, stan, id_)
         except BankError as blad:
             if blad.kod not in _KODY_ZAPLATY_BEZ_KWOTY:
                 raise
@@ -2316,24 +2427,36 @@ def _ocena(
 
 
 def _komunikat_po_korektach(conn: sqlite3.Connection, ocena: _Ocena, data_platnosci: date, jednostka: str) -> str:
-    """Komunikat dla faktury z włączonymi korektami i bez zapłaty. Komunikat MPP z faktury pierwotnej podaje jej
-    brutto, więc by nadpłacił. Zdanie podaje kwotę po korektach i, jeśli faktura wymaga MPP, VAT po korektach."""
+    """Komunikat dla faktury z włączonymi korektami. Kwota do zapłaty to należność po korektach minus zapłacono, więc
+    zdanie podaje ją zawsze, także przy zapłacie częściowej. Zdanie o MPP z faktury pierwotnej mówi, w którą stronę by
+    się pomyliło (korekta na minus: nadpłata, na plus: niedopłata) i pada tylko przy obowiązku MPP albo gdy nie wiadomo,
+    czy go jest."""
     from eliczydlo.bank import przelew_mpp as bank_przelew_mpp
 
     faktura = ocena.faktura
-    tekst = (
-        f"Do zapłaty {formatuj_kwote(ocena.naleznosc)} {jednostka} po korektach ({len(ocena.wlaczone)}). "
-        f"Komunikat MPP z faktury pierwotnej {formatuj_kwote(faktura.brutto)} {jednostka} by nadpłacił."
-    )
-    nieustalony = " Nie ustalono, czy faktura wymaga MPP."
+    zmiana = sum((k.brutto for k in ocena.wlaczone), Decimal(0))
+    zdania = [
+        f"Do zapłaty {formatuj_kwote(ocena.naleznosc - ocena.zaplacono)} {jednostka} po korektach ({len(ocena.wlaczone)})."
+    ]
+    if ocena.zaplacono > 0:
+        zdania.append(
+            f"Zapłacono {formatuj_kwote(ocena.zaplacono)} z {formatuj_kwote(ocena.naleznosc)} {jednostka}."
+        )
+    zdanie_o_mpp = ""
+    if zmiana != 0:
+        kierunek = "nadpłacił" if zmiana < 0 else "niedopłacił"
+        zdanie_o_mpp = (
+            f"Komunikat MPP z faktury pierwotnej {formatuj_kwote(faktura.brutto)} {jednostka} by {kierunek}."
+        )
     try:
         mpp = bank_przelew_mpp.obowiazek_mpp(conn, faktura.faktura_zakupu_id, data_platnosci)
     except BankError:
-        return tekst + nieustalony
+        mpp = None
+    if mpp is False:
+        return " ".join(zdania)
     if mpp is None:
-        return tekst + nieustalony
-    if not mpp:
-        return tekst
+        zdania += [zdanie_o_mpp, "Nie ustalono, czy faktura wymaga MPP."]
+        return " ".join(z for z in zdania if z)
     try:
         vat = sum(
             (
@@ -2343,8 +2466,19 @@ def _komunikat_po_korektach(conn: sqlite3.Connection, ocena: _Ocena, data_platno
             Decimal(0),
         )
     except BankError:
-        return tekst + nieustalony
-    return tekst + f" Zapłać mechanizmem podzielonej płatności z VAT po korektach: {formatuj_kwote(vat)} zł."
+        zdania += [zdanie_o_mpp, "Nie ustalono VAT po korektach, więc kwoty MPP nie podaje się."]
+        return " ".join(z for z in zdania if z)
+    if ocena.zaplacono > 0:
+        zdania.append(
+            f"Zapłata mechanizmem podzielonej płatności: VAT po korektach {formatuj_kwote(vat)} zł dotyczy całej należności; "
+            "przy częściowej zapłacie komunikat MPP nie podaje części przelewu."
+        )
+    else:
+        zdania += [
+            zdanie_o_mpp,
+            f"Zapłać mechanizmem podzielonej płatności z VAT po korektach: {formatuj_kwote(vat)} zł.",
+        ]
+    return " ".join(z for z in zdania if z)
 
 
 def _komunikat_mpp_pozycji(conn: sqlite3.Connection, ocena: _Ocena, data_platnosci: date) -> str | None:
@@ -2359,6 +2493,8 @@ def _komunikat_mpp_pozycji(conn: sqlite3.Connection, ocena: _Ocena, data_platnos
         )
     if ocena.zaplacona:
         return "Faktura jest już zapłacona: nie rób drugiego przelewu."
+    if ocena.wlaczone:
+        return _komunikat_po_korektach(conn, ocena, data_platnosci, jednostka)
     if ocena.zaplacono > 0:
         # Komunikat MPP dotyczy całej należności (VAT i brutto z faktury), więc przy częściowej zapłacie przelew z niego
         # by nadpłacił. Program pokazuje, ile zapłacono i ile zostało, i nie podaje kwoty MPP.
@@ -2367,24 +2503,57 @@ def _komunikat_mpp_pozycji(conn: sqlite3.Connection, ocena: _Ocena, data_platnos
             "komunikat MPP nie podaje części przelewu. Pozostało "
             f"{formatuj_kwote(ocena.naleznosc - ocena.zaplacono)} {jednostka}; rozbij przelew MPP według VAT z faktury."
         )
-    if ocena.wlaczone:
-        return _komunikat_po_korektach(conn, ocena, data_platnosci, jednostka)
     try:
         return bank_przelew_mpp.komunikat_mpp_dla_faktury(conn, faktura.faktura_zakupu_id, data_platnosci)
     except BankError as blad:
         return f"komunikat MPP nie powstaje: {blad}"
 
 
-def _pozycja_platnosci(conn: sqlite3.Connection, ocena: _Ocena, data_platnosci: date) -> PlatnoscDoZaplaty:
+def _numery_tytulu(ocena: _Ocena) -> list[str]:
+    """Numery KSeF, które niesie tytuł pozycji: faktura pierwotna i korekty na plus, bo zapłata obejmuje także je.
+    Korekta na minus nie wchodzi, bo zmniejsza zobowiązanie i nie jest płatnością. Faktura spoza KSeF nie ma numeru."""
+    if ocena.faktura.nr_ksef is None:
+        return []
+    return [ocena.faktura.nr_ksef, *(k.nr_ksef for k in ocena.wlaczone if k.brutto > 0 and k.nr_ksef is not None)]
+
+
+def _ostrzezenia_dostawcy(stan: _StanZaplat, nip: str | None) -> tuple[str, ...]:
+    """Ostrzeżenia o korektach dostawcy, których program nie przypisał do żadnej faktury: kwota na liście może być za duża."""
+    if nip is None:
+        return ()
+    return tuple(
+        f"Od tego dostawcy jest korekta {k.numer_faktury} na {formatuj_kwote(-k.brutto)} "
+        f"{'zł' if k.waluta == 'PLN' else k.waluta}, której program nie przypisał do faktury; kwota na liście może być "
+        "za duża, sprawdź przed przelewem."
+        for k in stan.nieprzypisane_po_nip.get(nip, ())
+    )
+
+
+def _pozycja_platnosci(
+    conn: sqlite3.Connection, ocena: _Ocena, data_platnosci: date, ostrzezenia: tuple[str, ...]
+) -> PlatnoscDoZaplaty:
     """Pozycja listy z tytułem przelewu, komunikatem MPP i stanem art. 108g. Wołana tylko dla faktur, które zostają."""
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
 
     faktura = ocena.faktura
-    tytul = (
-        None
-        if faktura.nr_ksef is None or ocena.zaplacona or ocena.nieustalona is not None
-        else bank_dopasowanie.tytul_przelewu_za_fakture_zakupu(faktura.nr_ksef, faktura.numer_faktury)
-    )
+    dodatkowe = list(ostrzezenia)
+    tytul: str | None = None
+    if faktura.nr_ksef is not None and not ocena.zaplacona and ocena.nieustalona is None:
+        numery = _numery_tytulu(ocena)
+        if len(numery) == 1:
+            tytul = bank_dopasowanie.tytul_przelewu_za_fakture_zakupu(faktura.nr_ksef, faktura.numer_faktury)
+        elif len(numery) > 1:
+            # Korekta na plus jest osobnym dokumentem z numerem KSeF: tytuł niesie oba numery, a gdy się nie mieszczą
+            # albo nie są od jednego dostawcy, zdanie mówi, co zrobić.
+            try:
+                zbiorczy = bank_przelew_zbiorczy.tytul_za_faktury(conn, numery)
+            except NieprawidloweDaneError as blad:
+                dodatkowe.append(f"Tytułu przelewu nie podano: {blad}")
+            else:
+                if zbiorczy.tytul:
+                    tytul = zbiorczy.tytul
+                else:
+                    dodatkowe.append(zbiorczy.zdanie)
     obowiazek = bank_dopasowanie.obowiazek_108g(
         conn,
         nip=faktura.sprzedawca_nip,
@@ -2400,6 +2569,7 @@ def _pozycja_platnosci(conn: sqlite3.Connection, ocena: _Ocena, data_platnosci: 
         nieustalona=ocena.nieustalona,
         powyzej_progu=ocena.powyzej_progu,
         sprawdzony_dnia=ocena.sprawdzony_dnia,
+        ostrzezenia=tuple(dodatkowe),
     )
 
 
@@ -2413,7 +2583,7 @@ def do_zaplaty(conn: sqlite3.Connection, data_platnosci: date) -> tuple[Platnosc
     zbiorcze = _tytuly_zbiorcze(conn, oceny)
     return tuple(
         replace(
-            _pozycja_platnosci(conn, o, data_platnosci),
+            _pozycja_platnosci(conn, o, data_platnosci, _ostrzezenia_dostawcy(stan, o.faktura.sprzedawca_nip)),
             przelew_zbiorczy=_przelew_zbiorczy_dla(o, zbiorcze),
         )
         for o in oceny
@@ -2444,7 +2614,7 @@ def faktura_do_zaplaty(
     ]
     zbiorcze = _tytuly_zbiorcze(conn, sasiedzi)
     return replace(
-        _pozycja_platnosci(conn, ocena, data_platnosci),
+        _pozycja_platnosci(conn, ocena, data_platnosci, _ostrzezenia_dostawcy(stan, faktura.sprzedawca_nip)),
         przelew_zbiorczy=_przelew_zbiorczy_dla(ocena, zbiorcze),
     )
 
@@ -2452,18 +2622,23 @@ def faktura_do_zaplaty(
 def _tytuly_zbiorcze(conn: sqlite3.Connection, oceny: list[_Ocena]) -> dict[str, TytulZbiorczy]:
     """Tytuł przelewu zbiorczego dla każdego dostawcy, który ma na liście co najmniej dwie faktury z numerem KSeF do
     zapłaty. Dostawca z jedną fakturą nie dostaje tytułu zbiorczego: nie ma co łączyć."""
-    from eliczydlo.bank import przelew_zbiorczy as bank_przelew_zbiorczy
-
-    numery_po_dostawcy: dict[str, list[str]] = {}
-    for ocena in oceny:
-        f = ocena.faktura
-        if f.nr_ksef is not None and not ocena.zaplacona and ocena.nieustalona is None:
-            numery_po_dostawcy.setdefault(f.sprzedawca_nip, []).append(f.nr_ksef)
-    return {
-        nip: bank_przelew_zbiorczy.tytul_za_faktury(conn, numery)
-        for nip, numery in numery_po_dostawcy.items()
-        if len(set(numery)) >= 2
-    }
+    otwarte = [o for o in oceny if not o.zaplacona and o.nieustalona is None]
+    # Dostawca z jedną pozycją na liście nie dostaje tytułu zbiorczego, nawet gdy ma korektę na plus z numerem KSeF.
+    liczba_pozycji = Counter(o.faktura.sprzedawca_nip for o in otwarte)
+    numery_po_dostawcy: dict[str | None, list[str]] = {}
+    for ocena in otwarte:
+        if liczba_pozycji[ocena.faktura.sprzedawca_nip] >= 2:
+            numery_po_dostawcy.setdefault(ocena.faktura.sprzedawca_nip, []).extend(_numery_tytulu(ocena))
+    zbiorcze: dict[str, TytulZbiorczy] = {}
+    for nip, numery in numery_po_dostawcy.items():
+        if nip is None or len(set(numery)) < 2:
+            continue
+        try:
+            zbiorcze[nip] = bank_przelew_zbiorczy.tytul_za_faktury(conn, numery)
+        except NieprawidloweDaneError:
+            # Numery od różnych dostawców albo spoza bazy: zbiorczego tytułu nie ma, a pozycje zostają z własnymi.
+            continue
+    return zbiorcze
 
 
 def _przelew_zbiorczy_dla(ocena: _Ocena, zbiorcze: dict[str, TytulZbiorczy]) -> TytulZbiorczy | None:

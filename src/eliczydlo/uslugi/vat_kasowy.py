@@ -368,19 +368,18 @@ def _sprawdz_mozna_cofnac_zaplate_bez_rachunku(
         )
 
 
-def _uwaga_o_korekcie_kosztu(conn: sqlite3.Connection, zaplata: ZaplataReczna) -> str:
+def uwaga_o_korekcie_kosztu(conn: sqlite3.Connection, faktura_id: int, data_zaplaty: str) -> str:
     """Zapłata gotówką za transakcję ponad próg zmniejsza koszt w miesiącu zapłaty (art. 22p ust. 2 ustawy o PIT).
     Tę korektę człowiek wpisuje w KPiR sam, więc po cofnięciu zapłaty sam ją też wycofuje. Zakup bez wpisu KPiR
-    nie ma czego korygować. Bez kursu nie wiadomo, czy próg przekroczono, więc uwaga zostaje."""
+    nie ma czego korygujeć. Bez kursu nie wiadomo, czy próg przekroczono, więc uwaga zostaje. Wspólna dla cofnięcia z
+    `podatki vat-kasowy cofnij` i z `kontrahenci zaplata-bez-rachunku-cofnij`."""
     if not conn.execute(
-        "SELECT 1 FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ? LIMIT 1", (zaplata.faktura_id,)
+        "SELECT 1 FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ? LIMIT 1", (faktura_id,)
     ).fetchone():
         return ""
-    (wystawiona,) = conn.execute(
-        "SELECT data_wystawienia FROM faktura_zakupu WHERE id = ?", (zaplata.faktura_id,)
-    ).fetchone()
+    (wystawiona,) = conn.execute("SELECT data_wystawienia FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()
     try:
-        _, brutto_pln = kwoty_pln_zakupu(conn, zaplata.faktura_id)
+        _, brutto_pln = kwoty_pln_zakupu(conn, faktura_id)
     except BankError:
         pass
     else:
@@ -388,7 +387,7 @@ def _uwaga_o_korekcie_kosztu(conn: sqlite3.Connection, zaplata: ZaplataReczna) -
         if brutto_pln <= prog:
             return ""
     return (
-        f"Jeśli w KPiR za {zaplata.data_zaplaty[:7]} jest wpisana korekta kosztu od tej zapłaty (art. 22p ust. 2 ustawy "
+        f"Jeśli w KPiR za {data_zaplaty[:7]} jest wpisana korekta kosztu od tej zapłaty (art. 22p ust. 2 ustawy "
         "o PIT), wycofaj ją: program nie zmienia jej sam."
     )
 
@@ -409,7 +408,7 @@ def cofnij_zaplate(
             _sprawdz_mozna_cofnac_zaplate_bez_rachunku(
                 cfg, conn, zaplata.faktura_id, zaplata.numer_faktury, zaplata.data_zaplaty
             )
-            zaplata = replace(zaplata, uwaga=_uwaga_o_korekcie_kosztu(conn, zaplata))
+            zaplata = replace(zaplata, uwaga=uwaga_o_korekcie_kosztu(conn, zaplata.faktura_id, zaplata.data_zaplaty))
         conn.execute(f"DELETE FROM {_TABELE[rodzaj][0]} WHERE id = ?", (zaplata_id,))
         dziennik.zapisz(
             conn,

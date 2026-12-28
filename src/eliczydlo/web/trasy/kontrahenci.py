@@ -95,6 +95,7 @@ def _listy_zaplat(kon: KontekstEkranu, dzisiaj: date) -> dict[str, Any]:
             "wystawiona": p.faktura.data_wystawienia,
             "tytul": p.tekst_tytulu,
             "mpp": p.komunikat_mpp or "",
+            "ostrzezenia": p.ostrzezenia,
             "art108g": p.obowiazek_108g.zdanie,
             "token": operacje.nowy_token(),
         }
@@ -445,7 +446,16 @@ def zapisz_zaw_nr(
             odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return odpowiedz_operacji(request, "Zawiadomienie ZAW-NR", wynik, stan)
+        # Po zapisie odpowiedź podmienia blok zapisanych ZAW-NR, żeby nowy wpis był widoczny bez odświeżania strony.
+        kontekst = None if "blad" in wynik else _kontekst_listy(kon)
+    return odpowiedz_operacji(
+        request,
+        "Zawiadomienie ZAW-NR",
+        wynik,
+        stan,
+        szablon="kontrahenci/_wynik_zaplat.html",
+        kontekst=kontekst,
+    )
 
 
 @router.post("/kontrahenci/zaw-nr/usun")
@@ -581,8 +591,10 @@ def cofnij_zaplate_bez_rachunku(
                     f"strona: cofnięcie zapłaty bez rachunku za fakturę {pozycja.numer_faktury}"
                 ),
             )
+            # Uwaga o korekcie kosztu w KPiR idzie w tym samym wyniku, bo cofnięcie samo jej nie wycofuje.
+            uwaga = f"\n{cofnieta.uwaga}" if cofnieta.uwaga else ""
             return {
-                "wynik": f"Cofnięto zapłatę bez rachunku {kwota(cofnieta)} za fakturę {pozycja.numer_faktury}."
+                "wynik": f"Cofnięto zapłatę bez rachunku {kwota(cofnieta.kwota)} za fakturę {pozycja.numer_faktury}.{uwaga}"
             }
 
         # Odmowa usługi (brak zapisu, pusty powód) zwalnia token, bo nic nie zostało zmienione. Po udanym cofnięciu

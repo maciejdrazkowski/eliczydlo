@@ -173,7 +173,11 @@ def korekty_zakupu(conn: sqlite3.Connection, kandydaci: Sequence[KandydatZakupu]
     wskazania: dict[int, int] = {}
     for k in kandydaci:
         zakup = zakupy.get(k.id)
-        if zakup is None:
+        # Plik XML czyta się tylko u korekt i u wierszy bez zapisanego rodzaju (dane spoza KSeF). Faktura z innym rodzajem
+        # z KSeF nie jest korektą, więc jej plik nie wskazuje innej faktury i nie trzeba go otwierać.
+        if zakup is None or (
+            zakup.rodzaj_faktury is not None and zakup.rodzaj_faktury not in faktury_odtworz.RODZAJE_KOREKTY_W_BAZIE
+        ):
             continue
         try:
             numery = faktury_odtworz.korygowane_z_zakupu(zakup)

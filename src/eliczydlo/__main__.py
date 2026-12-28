@@ -7203,6 +7203,8 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
         print(f"  {faktura.numer_faktury} — {faktura.sprzedawca_nazwa} ({nip_dostawcy})")
         print(f"    brutto {faktura.opis_brutto}, wystawiona {faktura.data_wystawienia}")
         print("    " + pozycja.oznaczenie_sprawdzenia)
+        for ostrzezenie in pozycja.ostrzezenia:
+            print(f"    UWAGA: {ostrzezenie}")
         # Bez NIP sprzedawcy (import usług, WNT) nie ma czego sprawdzić w wykazie MF, więc polecenia też nie ma.
         if faktura.sprzedawca_nip:
             kwota_polecenia = "" if faktura.brutto_pln is None else f"--kwota {faktura.brutto_pln} "
@@ -7351,7 +7353,7 @@ def _polecenie_kontrahenci_zaplata_bez_rachunku_cofnij(args: argparse.Namespace)
                     return 1
             print(f"BŁĄD: Faktura zakupu o id={args.faktura} nie ma zapłaty bez rachunku do cofnięcia.")
             return 1
-        kwota = uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
+        cofnieta = uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
             cfg,
             conn,
             faktura_zakupu_id=args.faktura,
@@ -7364,7 +7366,9 @@ def _polecenie_kontrahenci_zaplata_bez_rachunku_cofnij(args: argparse.Namespace)
         return 1
     finally:
         conn.close()
-    print(f"Cofnięto zapłatę bez rachunku {formatuj_kwote(kwota)} zł za fakturę id={args.faktura}.")
+    print(f"Cofnięto zapłatę bez rachunku {formatuj_kwote(cofnieta.kwota)} zł za fakturę id={args.faktura}.")
+    if cofnieta.uwaga:
+        print(cofnieta.uwaga)
     return 0
 
 
