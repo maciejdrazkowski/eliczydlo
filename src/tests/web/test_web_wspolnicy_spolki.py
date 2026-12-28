@@ -7,6 +7,7 @@ Mutacje dowodzą skutkiem: wiersz w `wspolnik_spolki` albo `zaliczka_wspolnika` 
 from __future__ import annotations
 
 import re
+from html import unescape
 
 import pytest
 
@@ -437,6 +438,40 @@ def test_dwa_zapisy_skladek_z_tego_samego_formularza_daja_dwa_miesiace(klient, c
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+@pokrywa_mutacje("zapisz_skladki_wspolnika_spolki")
+def test_po_zapisie_skladek_odsylacz_zostaje_na_wspolniku_i_nazywa_go_przy_tabeli(klient, csrf_sesji, ustawienia):
+    """Składki wspólnika nr 2 za styczeń. Odsyłacz „Odśwież widok” niesie wybranego wspólnika, więc strona wraca na
+    niego: jego nazwa stoi przy tabeli składek, a w poprawce wybrany jest wspólnik nr 2. Przed poprawką odsyłacz niósł
+    tylko miesiąc, widok wracał na wspólnika nr 1, a kolejny zapis z tego widoku nadpisywał jego miesiąc."""
+    assert _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/3").status_code == 200
+    assert (
+        _dodaj(klient, csrf_sesji, nazwa="Jan Testowy", udzial="1/3", token="token-jan-0123456789abcdef").status_code
+        == 200
+    )
+    odp = klient.post(
+        "/wspolnicy-spolki/skladki",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": "token-skladki-jan-odsylacz-0123456789abcdef",
+            "wspolnik_id": "2",
+            "miesiac": "2027-01",
+            "spoleczne": "1000,00",
+            "zdrowotna": "400,00",
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    odsylacz = unescape(re.search(r'href="(/wspolnicy-spolki\?[^"]*)"', odp.text).group(1))
+    assert odsylacz == "/wspolnicy-spolki?miesiac=2027-01&wybrany=2"
+
+    pokaz = klient.get(odsylacz)
+
+    assert pokaz.status_code == 200
+    assert '<option value="2" selected>' in pokaz.text
+    assert '<option value="1" selected>' not in pokaz.text
+    assert "<caption>Składki wspólnika: Jan Testowy</caption>" in pokaz.text
+
+
 @pytest.mark.parametrize("miesiac", ["01-2027", "2027-13"])
 def test_zly_miesiac_w_adresie_to_komunikat_na_stronie_a_nie_blad_500(klient, csrf_sesji, ustawienia, miesiac):
     """Miesiąc spoza RRRR-MM (w tym `2027-13`) w adresie to komunikat na stronie. Składki i zaliczki czytają rok
