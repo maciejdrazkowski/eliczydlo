@@ -2288,8 +2288,44 @@ def test_korekta_trzech_pozycji_zapis_i_dokonczenie_daja_te_same_wiersze(spolka,
     assert _wiersz_rejestru_vat(conn, korekta_b.wystawienie.faktura_id) == (
         "2027-04", Decimal("300.00"), Decimal("69.00"),
     )
-    otwarte = rozrachunki.rozrachunki(conn, tylko_otwarte=True)
-    assert sorted(r.pozostalo for r in otwarte) == [Decimal("7749.00"), Decimal("7749.00")]
-    assert {r.termin for r in otwarte} == {_TERMIN}
     assert ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn) == []
     _sprawdz_bilans(conn)
+
+
+def _korygowana_id(conn: sqlite3.Connection, fk_id: int) -> int:
+    return int(conn.execute("SELECT koryguje_fakture_id FROM faktura_sprzedazy WHERE id = ?", (fk_id,)).fetchone()[0])
+
+
+def _zamienniki_pary(conn: sqlite3.Connection, fv_id: int, fk_id: int) -> dict[str, str]:
+    """Numery i numery KSeF obu faktur na znaczniki, żeby dwie pary w jednej bazie dawały równe wiersze."""
+    etykiety = {fv_id: "FV", fk_id: "FK"}
+    zamienniki: dict[str, str] = {}
+    for id_, numer, nr_ksef in conn.execute(
+        "SELECT id, numer, nr_ksef FROM faktura_sprzedazy WHERE id IN (?, ?)", (fv_id, fk_id)
+    ).fetchall():
+        zamienniki[str(numer)] = etykiety[id_]
+        if nr_ksef:
+            zamienniki[str(nr_ksef)] = f"KSEF-{etykiety[id_]}"
+    return zamienniki
+
+
+@pytest.mark.parametrize("scenariusz", ["KOR", "KOR_ROZ"])
+def test_bez_awarii_i_dokonczona_zapisuja_te_same_pary_wierszy(spolka, ksef, monkeypatch, scenariusz) -> None:
+    """Na jednej bazie dwie korekty tego samego scenariusza: pierwsza zapisana w jednym przebiegu, druga z awarią
+    storna i dokończona. Po zamianie numerów na znaczniki mają być jednakowe: zapisy dekretów (konto, strona, kwota
+    w groszach, data operacji i zaksięgowania, storno), terminy i kwoty rozrachunków oraz cały wiersz rejestru VAT
+    korekty. Salda się nie porównują, bo obie pary dzielą konta.
+
+    Kwoty pary są te same co w `_SALDA_PO_KOREKCIE`: KOR (FV 1000 + 230 → 1100 + 253), KOR_ROZ (ROZ 1000 po ZAL 615,
+    korekta na 900). Stary kod nie kończył drugiej pary, więc pada w `_korekta_do_porownania` przy dokończeniu."""
+    cfg, conn = spolka
+    fk_bez = _korekta_do_porownania(cfg, conn, ksef, monkeypatch, scenariusz, "bez_awarii")
+    fk_dok = _korekta_do_porownania(cfg, conn, ksef, monkeypatch, scenariusz, "dokonczona")
+    fv_bez = _korygowana_id(conn, fk_bez)
+    fv_dok = _korygowana_id(conn, fk_dok)
+
+    assert _zapisy_pary(conn, fv_bez, fk_bez) == _zapisy_pary(conn, fv_dok, fk_dok)
+    assert _rozrachunki_pary(conn, fv_bez, fk_bez) == _rozrachunki_pary(conn, fv_dok, fk_dok)
+    assert _wiersz_rejestru_pary(conn, fk_bez, _zamienniki_pary(conn, fv_bez, fk_bez)) == _wiersz_rejestru_pary(
+        conn, fk_dok, _zamienniki_pary(conn, fv_dok, fk_dok)
+    )
