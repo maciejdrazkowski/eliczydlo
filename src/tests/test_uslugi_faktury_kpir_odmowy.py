@@ -621,7 +621,7 @@ def test_storno_do_zamknietego_sierpnia_zostaje_biuru(conn, cfg, monkeypatch, ko
             kwota_netto=Decimal("1234.56"),
             nip_pracodawcow=[],
             nr_ksef=_KSEF_NUMBER,
-            zrodlo_id=faktura_id,
+            nr_dowodu="FV/2026/1",
         )
     assert blad.value.kod == "kpir.miesiac_zamkniety"
     assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == 0
