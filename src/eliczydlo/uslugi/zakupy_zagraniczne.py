@@ -1589,6 +1589,10 @@ def dodaj_korekte_importu_uslug(
                     "miesiac_kpir": miesiac_wpisu,
                 },
             )
+            # Nota zmienia rejestr i KPiR za rok pierwotnej i za rok noty, więc eksport odświeża oba, jak zakup.
+            lata_eksportu = sorted({int(okres_vat[:4]), int(miesiac_wpisu[:4])})
+            for rok in lata_eksportu:
+                eksportuj_po_zmianie(cfg, conn, rok)
             uwaga = _zdanie_o_zlozonym_okresie_zakupu(cfg, conn, okres_vat)
             return WynikKorektyImportuUslug(
                 faktura_zakupu_id=nota_id,
