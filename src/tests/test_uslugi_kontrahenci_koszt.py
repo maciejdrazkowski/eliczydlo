@@ -1811,7 +1811,7 @@ def _ustaw_xml_z_p18a(conn, faktura_id: int, tmp_path: Path, p18a: str) -> None:
     ids=["mpp_nieznane", "mpp_nie", "mpp_tak"],
 )
 def test_faktura_mpp_zaplacona_zwyklym_przelewem_przez_usluge(conn, tmp_path, zaplata_mpp, ma_zdanie_pkt_3):
-    """Y05-24 przez `komunikat_kosztu_faktury`: faktura z P_18A = 1 na 40 000,00 zł brutto (netto 32 520,33 zł,
+    """Przez `komunikat_kosztu_faktury`: faktura z P_18A = 1 na 40 000,00 zł brutto (netto 32 520,33 zł,
     VAT 7 479,67 zł), zapłacona jednym przelewem na rachunek spoza wykazu.
 
     Z `zaplata_mpp = 0` komunikat mówi o wyłączeniu z pkt 3 i nie ma „Koszt nie wymaga korekty”. Z `NULL` (nie wiadomo,
