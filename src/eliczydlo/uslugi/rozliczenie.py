@@ -1907,6 +1907,22 @@ def _stan_kroku_wyliczen_vat(cfg: Konfiguracja, conn: sqlite3.Connection, okres:
     return "Zakończone", ""
 
 
+def _stan_kroku_wyliczen_ryczaltu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> tuple[Status, str]:
+    """Krok 4 ryczałtu: zaliczka z `_zaliczka_ryczaltu_kroku6` (w miesiącu 1 i 2 kwartału brak zobowiązania), składka z
+    `_skladka_zdrowotna_jdg` i VAT z `_kwoty_vat_albo_powod`. Odmowa któregokolwiek składnika to "Zablokowane" z powodem,
+    inaczej "Zakończone". PIT-36L ryczałtowca nie istnieje, więc tej gałęzi nie pyta o `dane_zaliczki`."""
+    zaliczka = _zaliczka_ryczaltu_kroku6(cfg, conn, okres, termin="", odbiorca="", rachunek="")
+    if zaliczka is not None and zaliczka.kwota is None:
+        return "Zablokowane", zaliczka.powod_braku_kwoty
+    skladka, powod_skladki = _skladka_zdrowotna_jdg(cfg, conn, okres, _dzis(), None, "")
+    if skladka is None:
+        return "Zablokowane", powod_skladki
+    kwota_vat, _, _, zastrzezenie = _kwoty_vat_albo_powod(conn, cfg, okres)
+    if kwota_vat is None:
+        return "Zablokowane", zastrzezenie
+    return "Zakończone", ""
+
+
 def _jpk_zlozony(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> bool:
     """Czy za `okres` złożono JPK VAT albo VAT nie dotyczy. Brak nierozstrzygniętej próby nie dowodzi złożenia:
     czysty miesiąc bez wysyłki dawał "Zakończone" przy kroku Wysyłki. Złożenie to nieodrzucony wpis w rejestrze złożeń
@@ -2026,9 +2042,13 @@ def _bramka_miesiaca_z_bazy(cfg: Konfiguracja, conn: sqlite3.Connection, okres: 
     else:
         status_5 = _status_z_problemow(problemy_5)
         powod_5 = ""
+        kwartalna = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
         if status_5 == "Zakończone" and not _jpk_zlozony(cfg, conn, okres):
             status_5 = "Oczekuje"
             powod_5 = f"Plik JPK za {okres} nie został jeszcze złożony."
+        elif status_5 == "Zakończone" and kwartalna is not None and _korekta_czeka(conn, okres, kwartalna=kwartalna):
+            status_5 = "Oczekuje"
+            powod_5 = f"Korekta JPK za {okres} jest wygenerowana i niewysłana."
 
     problemy = tuple(problemy_1 + problemy_2 + problemy_3 + problemy_5)
     blokujace_zamkniecie = tuple(p for p in problemy if p.blokuje_zamkniecie)
@@ -2142,6 +2162,8 @@ def _stan_z_bramka(
             f"Brak zakodowanych stawek podatkowych dla {rok} r. — program odmawia "
             "wyliczenia zamiast podstawić wartość zastępczą."
         )
+    elif _forma_ryczalt_okresu(cfg, conn, okres):
+        status_4, powod_4 = _stan_kroku_wyliczen_ryczaltu(cfg, conn, okres)
     elif okres not in kpir_widok.miesiace_dostepne(conn, rok):
         status_4 = "Oczekuje"
         powod_4 = f"Brak wpisów KPiR w {okres} — nie ma z czego wyliczyć zaliczki."
@@ -3240,6 +3262,8 @@ def _wyliczenia_miesiaca_z_bazy(cfg: Konfiguracja, conn: sqlite3.Connection, okr
     koniec_dzialalnosci = _koniec_przed_okresem_albo_brak(cfg, conn, okres)
     if koniec_dzialalnosci is not None:
         return _wyliczenia_miesiaca_po_zakonczeniu(cfg, conn, okres, koniec_dzialalnosci)
+    if _forma_ryczalt_okresu(cfg, conn, okres):
+        return _wyliczenia_miesiaca_ryczaltu(cfg, conn, okres)
     dane, powod_pit = _dane_pit_lub_powod(cfg, conn, okres)
     nazwa_pit, _ = uslugi_podatki.nazwa_i_symbol_zaliczki_pit(cfg, conn, okres, sp_cywilna=False)
     kwoty_vat = _kwoty_vat_albo_powod(conn, cfg, okres)
@@ -3304,6 +3328,89 @@ def _wyliczenia_miesiaca_z_bazy(cfg: Konfiguracja, conn: sqlite3.Connection, okr
     )
 
 
+def _wyliczenia_miesiaca_ryczaltu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> WyliczeniaMiesiaca:
+    """Karta Wyliczeń ryczałtowca: zaliczka PIT-28, składka zdrowotna i VAT. Kwoty te same co w Płatnościach
+    (`_zaliczka_ryczaltu_kroku6`, `_skladka_zdrowotna_jdg`), więc ekrany się nie rozjadą. W miesiącu bez zaliczki
+    kwartalnej karta zaliczki nie występuje, a zdanie o niej idzie do `nie_dotyczy`. Odmowa składnika to karta z
+    myślnikiem i powodem, a suma jest nieznana."""
+    zaliczka = _zaliczka_ryczaltu_kroku6(cfg, conn, okres, termin="", odbiorca="", rachunek="")
+    skladka, powod_skladki = _skladka_zdrowotna_jdg(cfg, conn, okres, _dzis(), None, "")
+    kwoty_vat = _kwoty_vat_albo_powod(conn, cfg, okres)
+
+    pozycje: list[PozycjaWyliczenia] = []
+    razem: Decimal | None = Decimal("0")
+    if zaliczka is not None:
+        nazwa_zaliczki = "Zaliczka ryczałtu za kwartał (PIT-28)" if zaliczka.kwartalna else "Zaliczka ryczałtu (PIT-28)"
+        if zaliczka.kwota is None:
+            pozycje.append(
+                PozycjaWyliczenia(
+                    nazwa=nazwa_zaliczki,
+                    kwota_tekst=_KWOTA_NIEZNANA,
+                    podstawa_tekst="—",
+                    odliczenia_tekst="—",
+                    zastrzezenie=zaliczka.powod_braku_kwoty,
+                )
+            )
+            razem = None
+        else:
+            pozycje.append(
+                PozycjaWyliczenia(
+                    nazwa=nazwa_zaliczki,
+                    kwota_tekst=zaliczka.kwota_tekst,
+                    podstawa_tekst="—",
+                    odliczenia_tekst="—",
+                    zastrzezenie="",
+                    kwota=zaliczka.kwota,
+                )
+            )
+            if razem is not None:
+                razem = razem + zaliczka.kwota
+
+    if skladka is None:
+        pozycje.append(
+            PozycjaWyliczenia(
+                nazwa="Składka zdrowotna",
+                kwota_tekst=_KWOTA_NIEZNANA,
+                podstawa_tekst="—",
+                odliczenia_tekst="—",
+                zastrzezenie=powod_skladki,
+            )
+        )
+        razem = None
+    else:
+        pozycje.append(
+            PozycjaWyliczenia(
+                nazwa="Składka zdrowotna",
+                kwota_tekst=f"{formatuj_kwote(skladka)} zł",
+                podstawa_tekst="—",
+                odliczenia_tekst="—",
+                zastrzezenie="",
+                kwota=skladka,
+            )
+        )
+        if razem is not None:
+            razem = razem + skladka
+
+    pozycje.append(_vat_wyliczenie(kwoty_vat))
+    kwota_vat = kwoty_vat[0]
+    if kwota_vat is None:
+        razem = None
+    elif razem is not None:
+        razem = razem + kwota_vat
+
+    razem_tekst = _KWOTA_NIEZNANA if razem is None else f"{formatuj_kwote(razem)} zł"
+    return WyliczeniaMiesiaca(
+        okres=okres,
+        pozycje=tuple(pozycje),
+        zrodla_kpir=False,
+        nie_dotyczy=_informacja_ryczaltu_kwartalnej(cfg, conn, okres),
+        razem_tekst=razem_tekst,
+        wersja_regul=rejestr_regul.wersja_regul(date.fromisoformat(f"{okres}-01")),
+        policzono_ts="",
+        razem=razem,
+    )
+
+
 @dataclass(frozen=True)
 class EtapWysylki:
     nazwa: str
@@ -3346,20 +3453,59 @@ def _skrot_do_wysylki(conn: sqlite3.Connection, okres: str, rodzaj: str) -> tupl
         return None, str(blad)
 
 
-def _otwarta_proba(conn: sqlite3.Connection, okres: str, tabela_proby: uslugi_jpk.TabelaProby) -> sqlite3.Row | None:
-    """Nierozstrzygnięta próba wysyłki za `okres`: najpierw `prod`, potem `test`. To jedyne środowiska bramki
-    e-Dokumenty (`jpk.bramka.SRODOWISKA`), a wisząca próba blokuje wysyłkę na TĘ SAMĄ bramkę, na którą poszłaby
-    (`uslugi.jpk.wyslij_v7m_i_zapisz` sprawdza ją per środowisko). Nie zmienia to „złożono w urzędzie” ani blokady
+def _otwarta_proba(
+    conn: sqlite3.Connection,
+    okres: str,
+    tabela_proby: uslugi_jpk.TabelaProby,
+    srodowisko_domyslne: str,
+) -> sqlite3.Row | None:
+    """Nierozstrzygnięta próba wysyłki za `okres` na bramkę `prod` albo na bramkę domyślną z konfiguracji
+    (`[jpk] srodowisko_domyslne`). Próba `prod` blokuje zawsze, bo jej wynik w urzędzie jest nieznany. Próba na bramce
+    innej niż `prod` blokuje tylko wtedy, gdy ta bramka jest domyślna, bo wysyłka poszłaby właśnie tam
+    (`uslugi.jpk.wyslij_v7m_i_zapisz` sprawdza próbę per środowisko). Nie zmienia to „złożono w urzędzie” ani blokady
     zamknięcia miesiąca, bo te liczą wyłącznie `prod`."""
-    for srodowisko in ("prod", "test"):
+    for srodowisko in dict.fromkeys(("prod", srodowisko_domyslne)):
         proba = uslugi_jpk.nierozstrzygnieta_proba(conn, okres, srodowisko, tabela=tabela_proby)
         if proba is not None:
             return proba
     return None
 
 
+def _korekta_czeka(conn: sqlite3.Connection, okres: str, *, kwartalna: bool) -> bool:
+    """Czy za `okres` jest wygenerowana korekta JPK, która jeszcze nie poszła do urzędu.
+
+    Czeka, gdy ostatnia wysyłka prod za okres nie jest odrzucona, XML powstał po jej wysłaniu i nosi sufiks
+    `_korekta`. Ręczne złożenie tego samego rodzaju, nieodrzucone i zrobione w dniu wygenerowania korekty albo
+    później, oznacza, że korekta jest już złożona poza programem, więc nie czeka. Tabele i rodzaj wg metody podatnika."""
+    tabela_deklaracji = "jpk_v7k_deklaracja" if kwartalna else "jpk_v7m_deklaracja"
+    tabela_wysylki = "jpk_v7k_wysylka" if kwartalna else "jpk_v7m_wysylka"
+    warunek = zlozenia_model.WARUNEK_JPK_V7K if kwartalna else zlozenia_model.WARUNEK_JPK
+    wysylka = conn.execute(
+        f"SELECT status, wyslano_ts FROM {tabela_wysylki} WHERE okres = ? AND srodowisko = 'prod' "
+        "ORDER BY id DESC LIMIT 1",
+        (okres,),
+    ).fetchone()
+    if wysylka is None or wysylka[0] == "odrzucone" or not wysylka[1]:
+        return False
+    deklaracja = conn.execute(
+        f"SELECT sciezka_xml, wygenerowano_ts FROM {tabela_deklaracji} WHERE okres = ?", (okres,)
+    ).fetchone()
+    if deklaracja is None or not deklaracja[0] or not deklaracja[1]:
+        return False
+    if deklaracja[1] <= wysylka[1]:
+        return False
+    if not uslugi_jpk.sufiks_korekty(Path(deklaracja[0])):
+        return False
+    zlozone_recznie = conn.execute(
+        f"SELECT 1 FROM v_zlozenie WHERE ({warunek}) AND okres = ? AND zrodlo = 'recznie' "
+        "AND status <> 'odrzucone' AND date(zlozono) >= date(?, 'localtime') LIMIT 1",
+        (okres, deklaracja[1]),
+    ).fetchone()
+    return zlozone_recznie is None
+
+
 def _pozycja_jpk_vat(
-    conn: sqlite3.Connection, okres: str, *, kwartalna: bool
+    conn: sqlite3.Connection, okres: str, *, kwartalna: bool, srodowisko_domyslne: str
 ) -> PozycjaWysylki:
     """Cztery etapy JPK (V7M albo V7K wg `kwartalna`) z tabeli
     `jpk_v7m_deklaracja` / `jpk_v7k_deklaracja` (czy wygenerowany XML) +
@@ -3402,8 +3548,9 @@ def _pozycja_jpk_vat(
         "" if wygenerowany else f"{rodzaj} nie został jeszcze wygenerowany dla tego okresu.",
     )
 
-    proba = _otwarta_proba(conn, okres, tabela_proby)
-    if wiersz is not None and wiersz["status"] != "odrzucone":
+    proba = _otwarta_proba(conn, okres, tabela_proby, srodowisko_domyslne)
+    korekta = _korekta_czeka(conn, okres, kwartalna=kwartalna)
+    if wiersz is not None and wiersz["status"] != "odrzucone" and not korekta:
         ma_upo = bool(wiersz["sciezka_upo"])
         etapy: tuple[EtapWysylki, ...] = (
             etap_walidacji,
@@ -3434,6 +3581,16 @@ def _pozycja_jpk_vat(
             "jest zarejestrowana; dopóki ten wiersz nie ma `zakonczono_ts`, program nie "
             "wyśle deklaracji drugi raz."
         )
+    elif korekta:
+        # Przyjęta wysyłka za okres nie zamyka już sprawy: nowszy XML korekty czeka na własną wysyłkę.
+        etapy = (
+            etap_walidacji,
+            EtapWysylki("Zatwierdzenie", "oczekuje", ""),
+            EtapWysylki("Wysyłanie", "oczekuje", f"Korekta {rodzaj} wygenerowana, niewysłana."),
+            EtapWysylki("UPO / poświadczenie", "oczekuje", ""),
+        )
+        mozna_wyslac = True
+        powod_odmowy = ""
     elif wiersz is not None and wygenerowany and deklaracja["wygenerowano_ts"] > wiersz["wyslano_ts"]:
         # Odrzucenie zostaje w rejestrze, ale XML wygenerowany PO nim można wysłać ponownie: serwis blokuje
         # tylko otwartą próbę (`uslugi.jpk.wyslij_v7m_i_zapisz`), a nie odrzuconą wysyłkę.
@@ -3534,7 +3691,9 @@ def _pozycja_jpk(
                 _brak_metody_za_okres(cfg, conn, okres)
             ),
         )
-    return _pozycja_jpk_vat(conn, okres, kwartalna=metoda)
+    return _pozycja_jpk_vat(
+        conn, okres, kwartalna=metoda, srodowisko_domyslne=uslugi_jpk.srodowisko_wysylki_jpk(cfg)
+    )
 
 
 def _pozycja_ksef(conn: sqlite3.Connection, okres: str) -> PozycjaWysylki:
@@ -5831,7 +5990,14 @@ def _podsumowanie_zamkniecia_z_bazy(
         else:
             zamknieto_ts = str(wiersz["zamknieto_ts"] or "")
             suma_kontrolna = str(wiersz["suma_kontrolna_kpir"] or "")
-        pusty = okres not in kpir_widok.miesiace_dostepne(conn, rok)
+        if _forma_ryczalt_okresu(cfg, conn, okres):
+            miesiace_ewidencji = {
+                f"{wiersz.data_uzyskania.year}-{wiersz.data_uzyskania.month:02d}"
+                for wiersz in uslugi_ryczalt.ewidencja(conn, rok).wiersze
+            }
+            pusty = okres not in miesiace_ewidencji
+        else:
+            pusty = okres not in kpir_widok.miesiace_dostepne(conn, rok)
         wersja_regul = rejestr_regul.wersja_regul(date(rok, miesiac, 1))
 
     blokujace = tuple(p for p in stan.problemy if p.blokuje_zamkniecie)

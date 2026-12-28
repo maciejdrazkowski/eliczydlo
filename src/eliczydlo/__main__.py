@@ -314,7 +314,7 @@ _PODATKI_POZA_BRAMA: frozenset[str] = frozenset(
     {
         "reguly", "gotowosc", "wplata", "urzady", "ile-odlozyc", "qr-przelew", "zawieszenie",
         "podstawa-etatu", "podstawa-etatu-zamknij", "postepowanie", "decyzja", "zwiazek-zakupu",
-        "rachunek-vat",
+        "rachunek-vat", "vat-kasowy",
     }
 )
 
@@ -4103,9 +4103,19 @@ def _polecenie_podatki_wplata_lista(args: argparse.Namespace) -> int:
     pozycje = wplaty.lista(conn, rodzaj=args.rodzaj, rok=args.rok)
 
     if not pozycje:
-        # Pusty rejestr to informacja, nie awaria — ale musi być powiedziany
-        # wprost, bo znaczy „program liczy odliczenie od zera".
-        print("Ewidencja wpłat jest pusta — program przyjmuje, że nic nie zapłacono.")
+        # Pusty wynik filtra nie znaczy, że nic nie zapłacono w ogóle: nazywa filtr, a zdanie o zapłacie zostaje
+        # tylko dla pełnej, pustej ewidencji.
+        filtry = []
+        if args.rodzaj is not None:
+            filtry.append(f"rodzaj={args.rodzaj}")
+        if args.rok is not None:
+            filtry.append(f"rok przelewu={args.rok}")
+        if filtry:
+            print(f"Brak wpłat dla filtra: {', '.join(filtry)}.")
+        else:
+            # Pusty rejestr to informacja, nie awaria — ale musi być powiedziany
+            # wprost, bo znaczy „program liczy odliczenie od zera”.
+            print("Ewidencja wpłat jest pusta — program przyjmuje, że nic nie zapłacono.")
         conn.close()
         return 0
 
@@ -6993,12 +7003,16 @@ def _polecenie_jpk_wyslij_v7k(args: argparse.Namespace) -> int:
 
 
 def _polecenie_jpk_uzgodnij(args: argparse.Namespace) -> int:
-    from eliczydlo.jpk import uzgodnienie as jpk_uzgodnienie
+    from eliczydlo.klienci import polecenia
 
     cfg, conn = _otworz_baze(args)
-    raport = jpk_uzgodnienie.uzgodnij(conn, args.okres)
+    try:
+        raport = polecenia.uzgodnij_kpir_jpk(
+            cfg, conn, args.okres, kontekst=_kontekst(cfg, "jpk uzgodnij")
+        )
+    finally:
+        conn.close()
     print(raport.tekst_raportu())
-    conn.close()
     return 0 if raport.zgodne else 1
 
 
@@ -9577,7 +9591,10 @@ def _polecenie_backup_sprawdz(args: argparse.Namespace) -> int:
     dokładnie ta sytuacja, w której człowiek sięga po kopię), i sam bieg
     `backup sprawdz` może PODNIEŚĆ SCHEMAT bazy roboczej do najnowszej
     migracji. Kopię z uszkodzonej instalacji odtwarza się wtedy przez
-    `--zrzut` na innej maszynie albo ręcznie."""
+    `--zrzut` na innej maszynie albo ręcznie.
+
+    Wyjątek: gdy podano `--zrzut`, a baza robocza nie istnieje, sprawdzenie idzie bez bazy
+    (`uslugi.backup.sprawdz_zrzut_bez_bazy`). Wtedy nie ma połączenia ani wpisu w dzienniku, bo dziennik leży w tej bazie."""
     from pathlib import Path
 
     from eliczydlo.core import backup
@@ -9589,6 +9606,19 @@ def _polecenie_backup_sprawdz(args: argparse.Namespace) -> int:
         if not zrzut.exists():
             print(f"BŁĄD: nie ma pliku {zrzut}")
             return 1
+
+    if zrzut is not None:
+        cfg_zrzutu = core_config.wczytaj(sciezka_config=args.config)
+        if not cfg_zrzutu.sciezka("baza_danych").exists():
+            try:
+                wynik = uslugi_backup.sprawdz_zrzut_bez_bazy(
+                    cfg_zrzutu, zrzut, Path(args.katalog) if args.katalog else None
+                )
+            except BackupError as e:
+                print(f"BŁĄD: {e}")
+                return 1
+            print(wynik.komunikat)
+            return 0 if wynik.udane else 1
 
     cfg, conn = _otworz_baze(args)
     # Bez `--katalog` usługa zakłada katalog sama i kasuje kopię po sprawdzeniu: kopia zawiera dane firmy.
@@ -18606,7 +18636,7 @@ def _polecenie_place_umowa_skoryguj(args: argparse.Namespace) -> int:
             obowiazuje_od_tekst=args.od or umowa.obowiazuje_od.isoformat(),
             obowiazuje_do_tekst=data_albo_brak(args.do, umowa.obowiazuje_do, "trwa"),
             wynagradzany=not tak_nie(args.bez_wynagrodzenia, not umowa.wynagradzany),
-            kod_tytulu=args.kod or (umowa.kod_tytulu if ten_sam else None),
+            kod_tytulu=args.kod if args.kod is not None else (umowa.kod_tytulu if ten_sam else None),
             kup=args.kup or umowa.kup,
             pit2=pit2,
             pit2_platnikow=args.pit2_platnikow or (umowa.pit2_platnikow if pit2 else 1),
@@ -27830,7 +27860,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_umowa_skoryguj.add_argument(
         "--do", default=None, metavar="RRRR-MM-DD", help="dzień końca albo `trwa`, gdy umowa nie ma końca"
     )
-    place_umowa_skoryguj.add_argument("--kod", default=None, metavar="RRRRRR")
+    place_umowa_skoryguj.add_argument(
+        "--kod", default=None, metavar="RRRRRR",
+        help="kod tytułu: 011000, 041100 albo 225000; pusty napis (--kod '') czyści kod",
+    )
     place_umowa_skoryguj.add_argument(
         "--kup", default=None, choices=["podstawowe", "podwyzszone", "procent20", "tworca", "brak"]
     )

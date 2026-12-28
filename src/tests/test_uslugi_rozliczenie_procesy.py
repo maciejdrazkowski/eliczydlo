@@ -36,6 +36,9 @@ def _zasiej_podmiot(
     status_vat: str = "czynny",
     od: date = date(2026, 7, 1),
     status_vat_w_configu: str | None = None,
+    srodowisko_domyslne: str = "test",
+    forma: str = "liniowy",
+    data_rozpoczecia: date = date(2026, 7, 14),
 ):
     (tmp_path / "dane").mkdir()
     dzialalnosc_status = (
@@ -46,11 +49,11 @@ def _zasiej_podmiot(
         "[podatnik]\n"
         'imie = "Jan"\nnazwisko = "Kowalski"\n'
         'data_urodzenia = "1990-01-01"\nemail = "test@example.com"\n'
-        f"[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n{dzialalnosc_status}"
+        f"[dzialalnosc]\ndata_rozpoczecia = {data_rozpoczecia.isoformat()}\n{dzialalnosc_status}"
         '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
         'biezace = "biezace"\n'
         # BEZ "xsd": Konfiguracja.sciezka("xsd") ma domyślną wartość (spakowany katalog schem), a ten test jej nie nadpisuje.
-        '[jpk]\nkod_urzedu_skarbowego = "0202"\nsrodowisko_domyslne = "test"\n',
+        f'[jpk]\nkod_urzedu_skarbowego = "0202"\nsrodowisko_domyslne = "{srodowisko_domyslne}"\n',
         encoding="utf-8",
     )
     cfg = core_config.wczytaj(sciezka_config=str(tmp_path / "config.toml"))
@@ -65,11 +68,12 @@ def _zasiej_podmiot(
     podatki_profil.zapisz(
         conn,
         obowiazuje_od=od,
-        forma_opodatkowania="liniowy",
+        forma_opodatkowania=forma,
         status_vat=status_vat,
         czestotliwosc_jpk=czestotliwosc_jpk,
         metoda_kasowa=False,
         kod_urzedu_skarbowego="0202",
+        **({"wplaty_ryczaltu": "miesieczna"} if forma == "ryczalt" else {}),
         # Nazwa z wykazu urzędów dla kodu 0202: profil ma pierwszeństwo
         # przed wykazem, więc wpis "Urząd Skarbowy Testowy" zmieniłby
         # odbiorcę przelewu, o który pyta test odbiorcy niżej.
@@ -91,6 +95,39 @@ def cfg_conn_kwartalny(tmp_path: Path):
     cfg, conn = _zasiej_podmiot(tmp_path, "kwartalna")
     yield cfg, conn
     conn.close()
+
+def test_ryczaltowiec_widzi_kwoty_w_kroku_4_i_na_wyliczeniach(tmp_path):
+    """Ryczałt JDG, VAT czynny miesięczny, bez DRA. Przychód 1000 zł z punktu 1 w ewidencji w marcu 2026, bez wpłat i faktur.
+    Ręcznie: zaliczka 1000 zł × 17 % = 170,00 zł; składka zdrowotna za przychód do 60 000 zł = 498,35 zł; VAT 0,00 zł;
+    razem 668,35 zł. Przed poprawką krok 4 to „Oczekuje” z „Brak wpisów KPiR”, a karty PIT i składki to myślniki z odmową
+    formy ryczałt, więc asercja statusu kroku 4 pada na starym kodzie."""
+    from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
+
+    cfg, conn = _zasiej_podmiot(
+        tmp_path, "miesieczna", forma="ryczalt", od=date(2026, 1, 1), data_rozpoczecia=date(2026, 1, 1)
+    )
+    try:
+        uslugi_ryczalt.dodaj_przychod(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("przychód ryczałtu"),
+            data_uzyskania=date(2026, 3, 10),
+            kwota=Decimal("1000"),
+            punkt="1",
+            numer_dowodu="FV/1",
+            data_wpisu=date(2026, 3, 10),
+            dzisiaj=date(2026, 3, 10),
+        )
+        stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, "2026-03")
+        wyliczenia = uslugi_rozliczenie.wyliczenia_miesiaca(cfg, conn, "2026-03")
+    finally:
+        conn.close()
+
+    (krok_4,) = [krok for krok in stan.kroki if krok.numer == 4]
+    assert krok_4.status == "Zakończone"
+    assert [pozycja.kwota_tekst for pozycja in wyliczenia.pozycje] == ["170,00 zł", "498,35 zł", "0,00 zł"]
+    assert wyliczenia.razem_tekst == "668,35 zł"
+
 
 def _przygotuj_remanent(cfg, conn) -> None:
     from eliczydlo.uslugi import kpir as uslugi_kpir
@@ -869,6 +906,88 @@ def test_wysylki_jpk_po_odrzuceniu_prod_xml_sprzed_odrzucenia_blokuje(cfg_conn):
 
     assert jpk.mozna_wyslac is False
     assert jpk.powod_odmowy.startswith("Poprzednia wysyłka odrzucona")
+
+
+def _wstaw_korekte_po_przyjetej_wysylce(conn, katalog: Path, *, wygenerowano: str) -> None:
+    """Przyjęta wysyłka prod za 2026-08 (10.09) i XML korekty wygenerowany później, pod nazwą z sufiksem `_korekta`."""
+    sciezka = katalog / "JPK_V7M_2026-08_korekta.xml"
+    sciezka.write_bytes(b"<JPK_V7M/>")
+    conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, wygenerowano_ts, p_37_suma_podstaw, "
+        "p_38_podatek_nalezny, p_48_podatek_naliczony, p_51_do_zaplaty, "
+        "p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES ('2026-08', ?, ?, '0', '0', '0', '0', '0', '0')",
+        (str(sciezka), wygenerowano),
+    )
+    conn.execute(
+        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, wyslano_ts) "
+        "VALUES ('2026-08', 'dane_autoryzujace', 'prod', 'przetworzone', '2026-09-10T10:00:00.000Z')"
+    )
+    conn.commit()
+
+
+def test_korekta_wygenerowana_po_przyjetej_wysylce_jest_do_wyslania(cfg_conn):
+    """Przyjęta wysyłka prod za 2026-08 i korekta wygenerowana 15.09, bez ręcznego złożenia. Ręcznie: XML korekty
+    powstał po wysłanym pliku, a jego nazwa ma sufiks `_korekta`, więc JPK jest do wysłania, a krok 5 czeka.
+    Przed poprawką pozycja ma `mozna_wyslac=False` z „została już wysłana”, a krok 5 jest „Zakończone”."""
+    cfg, conn = cfg_conn
+    _wstaw_korekte_po_przyjetej_wysylce(conn, cfg.katalog_glowny, wygenerowano="2026-09-15T10:00:00.000Z")
+
+    jpk = uslugi_rozliczenie.wysylki_miesiaca(cfg, conn, "2026-08").pozycje[0]
+    krok_5 = uslugi_rozliczenie.bramka_miesiaca(cfg, conn, "2026-08").krok5
+
+    assert jpk.mozna_wyslac is True
+    assert jpk.powod_odmowy == ""
+    assert krok_5.status == "Oczekuje"
+    assert "Korekta" in krok_5.powod_blokady
+
+
+def test_reczne_zlozenie_korekty_w_dniu_jej_wygenerowania_nie_czeka(cfg_conn):
+    """Ten sam plik korekty, ale złożenie odnotowane ręcznie 15.09, czyli tego samego dnia co wygenerowanie.
+    Korekta jest już złożona poza programem, więc krok 5 nie czeka z powodu korekty. Test chroni przed
+    nadgorliwą blokadą: przed poprawką przechodzi, bo stary kod i tak nie sprawdza korekty."""
+    cfg, conn = cfg_conn
+    _wstaw_korekte_po_przyjetej_wysylce(conn, cfg.katalog_glowny, wygenerowano="2026-09-15T10:00:00.000Z")
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7M', '2026-08', '2026-09-15', 'przyjete', 'recznie')"
+    )
+    conn.commit()
+
+    krok_5 = uslugi_rozliczenie.bramka_miesiaca(cfg, conn, "2026-08").krok5
+
+    assert krok_5.status == "Zakończone"
+    assert "Korekta" not in krok_5.powod_blokady
+
+
+def test_otwarta_proba_testowa_nie_blokuje_wysylki_na_bramke_domyslna_prod(tmp_path):
+    """Bramka domyślna to `prod`. Wisząca próba na bramce testowej nie blokuje wysyłki produkcyjnej, bo na
+    `test` poszłaby inna wysyłka. Próba `prod` blokuje zawsze (`test_wysylki_jpk_otwarta_proba_prod_blokuje_wysylke`).
+    Ręcznie: JPK za 2026-08 wygenerowany, bez wysyłki, próba na `test` bez zakończenia. Oczekiwane: `mozna_wyslac=True`.
+    Przed poprawką `_otwarta_proba` pyta o `prod`, potem o `test`, więc próba testowa blokuje: `mozna_wyslac=False`,
+    asercja pada."""
+    cfg, conn = _zasiej_podmiot(tmp_path, "miesieczna", srodowisko_domyslne="prod")
+    try:
+        sciezka = tmp_path / "v7m.xml"
+        sciezka.write_bytes(b"<JPK_V7M/>")
+        conn.execute(
+            "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, "
+            "p_38_podatek_nalezny, p_48_podatek_naliczony, p_51_do_zaplaty, "
+            "p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+            "VALUES ('2026-08', ?, '0', '0', '0', '0', '0', '0')",
+            (str(sciezka),),
+        )
+        conn.execute(
+            "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji) "
+            "VALUES ('2026-08', 'test', 'token_eus')"
+        )
+        conn.commit()
+        jpk = uslugi_rozliczenie.wysylki_miesiaca(cfg, conn, "2026-08").pozycje[0]
+    finally:
+        conn.close()
+
+    assert jpk.mozna_wyslac is True
+    assert jpk.powod_odmowy == ""
 
 
 # --- Bramka miesiąca: problemy i statusy bez liczenia kwot ---

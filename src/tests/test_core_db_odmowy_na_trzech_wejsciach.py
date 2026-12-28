@@ -41,6 +41,8 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.bledy import BazaError
+from eliczydlo.core import backup as core_backup
+from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -113,6 +115,29 @@ def test_cli_odmawia_gdy_baza_zniknela_ze_sladami_eksportu(tmp_path: Path, capsy
     # otwarciu, więc jego brak PO wywołaniu dowodzi, że `db.polacz`
     # nigdy nie zdążył wystartować.
     assert not sciezka_bazy.exists()
+
+
+def test_cli_backup_sprawdz_zrzutu_bez_bazy_odtwarza_kopie_i_nie_tworzy_bazy(tmp_path: Path, capsys):
+    """Zrzut istnieje, baza robocza zniknęła. `backup sprawdz --zrzut` ma odtworzyć kopię bez otwierania bazy:
+    kod 0 i plik bazy nadal nie istnieje. Przed poprawką polecenie otwiera bazę, na tym etapie odmawia
+    `BazaError` (baza zniknęła ze śladami kopii) i kończy się kodem 1, więc asercja kodu pada."""
+    (tmp_path / "config.toml").write_text(
+        _tekst_configu() + '[backup]\nzrzuty_katalog_lokalny = "dane/backup"\n', encoding="utf-8"
+    )
+    cfg = core_config.wczytaj(sciezka_config=str(tmp_path / "config.toml"))
+    sciezka_bazy = tmp_path / "dane" / "k.db"
+    conn = db.polacz(sciezka_bazy)
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    conn.close()
+    kopia = core_backup.zrob_snapshot(cfg)
+    sciezka_bazy.unlink()
+
+    kod = main(["--config", str(tmp_path / "config.toml"), "backup", "sprawdz", "--zrzut", str(kopia)])
+
+    assert kod == 0
+    assert not sciezka_bazy.exists()
+    assert "BAZA NIE ISTNIEJE" not in capsys.readouterr().out
 
 
 def test_cli_odmawia_gdy_baza_nowsza_niz_program(tmp_path: Path, capsys):

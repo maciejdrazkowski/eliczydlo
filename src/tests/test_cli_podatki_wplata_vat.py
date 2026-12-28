@@ -99,3 +99,31 @@ def test_wplata_dodaj_rodzaj_vat_zapisuje_wiersz_w_bazie(repo, capsys):
     assert len(wpisy) == 1
     assert wpisy[0].okres == "2026-08"
     assert wpisy[0].kwota.__str__() == "230.00"
+
+
+def test_lista_z_filtrem_bez_wynikow_nie_mowi_ze_nic_nie_zaplacono(repo, capsys):
+    """Jedna wpłata VAT z 20.05.2026 za kwiecień 2026. Filtr `--rok 2027` nie ma ani jednego wiersza, więc
+    wydruk ma nazwać filtr, a nie całą ewidencję. Przed poprawką wydruk brzmi „Ewidencja wpłat jest pusta —
+    program przyjmuje, że nic nie zapłacono”, więc asercja o zdaniu o zapłacie pada."""
+    _uruchom(
+        repo,
+        "podatki",
+        "wplata",
+        "dodaj",
+        "--rodzaj",
+        "vat",
+        "--data",
+        "2026-05-20",
+        "--okres",
+        "2026-04",
+        "--kwota",
+        "230,00",
+    )
+    capsys.readouterr()
+
+    kod = _uruchom(repo, "podatki", "wplata", "lista", "--rok", "2027")
+
+    assert kod == 0
+    wydruk = capsys.readouterr().out
+    assert "2027" in wydruk
+    assert "nic nie zapłacono" not in wydruk

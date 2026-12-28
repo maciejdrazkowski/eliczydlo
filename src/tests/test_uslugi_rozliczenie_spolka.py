@@ -519,6 +519,26 @@ def test_podsumowanie_jdg_zostaje_bez_okresu_obrotowego(jdg) -> None:
 # 5. Siedem kroków jedną funkcją, także z wiersza poleceń
 # ---------------------------------------------------------------------
 
+def test_domkniecie_miesiaca_szuka_po_operacji_przez_indeks(spolka) -> None:
+    """Miękkie domknięcie szuka wiersza `rozliczenie_miesiac_domkniety` po kolumnie `operacja`. Plan wykonanego
+    zapytania ma wymieniać indeks `idx_dziennik_zdarzen_operacja` (migracja 0505), a nie czytać całej tabeli.
+    Zapytanie bierze się z przechwyconego SQL, a nie z kopii w teście, więc zmiana `_domkniecie_miekkie_ts`
+    też tu wychodzi.
+    Ręcznie: dla operacji `rozliczenie_miesiac_domkniety` plan ma postać
+    `SEARCH dziennik_zdarzen USING INDEX idx_dziennik_zdarzen_operacja (operacja=?)`. Przed poprawką plan to
+    `SCAN dziennik_zdarzen`, więc asercja pada."""
+    conn = spolka.conn
+    zapytania: list[str] = []
+    conn.set_trace_callback(zapytania.append)
+    try:
+        uslugi_rozliczenie._domkniecie_miekkie_ts(conn, _OKRES)
+    finally:
+        conn.set_trace_callback(None)
+    (zapytanie,) = [z for z in zapytania if "FROM dziennik_zdarzen" in z]
+    plan = " ".join(str(w[3]) for w in conn.execute("EXPLAIN QUERY PLAN " + zapytanie).fetchall())
+    assert "idx_dziennik_zdarzen_operacja" in plan
+
+
 def test_stan_miesiaca_spolki_daje_siedem_krokow(spolka) -> None:
     """Wymaganie: `stan_miesiaca` jest JEDNYM wejściem obu form.
 

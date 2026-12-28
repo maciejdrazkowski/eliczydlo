@@ -381,8 +381,34 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0492_roznica_korekta_srodka",
         "0493_faktura_zakupu_indeks_brutto",
         "0494_raport_kasy_zw_i_zero",
+        "0505_dziennik_operacja",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
+
+
+def test_migracja_0505_indeks_operacji_dziennika_bez_zmian_wierszy(tmp_path):
+    """0505 dodaje indeks `idx_dziennik_zdarzen_operacja` i nie dotyka danych dziennika: wpis zapisany przed
+    migracją zostaje identyczny, bo indeks nie zmienia wierszy ani wyzwalaczy tabeli."""
+    katalog = tmp_path / "przed0505"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem < "0505":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0505.db")
+    db.migruj(conn, katalog=katalog)
+    dziennik.zapisz(conn, "rozliczenie_miesiac_domkniety", "rozliczenie", dane_po={"okres": "2026-08"})
+    conn.commit()
+    wpisy_przed = conn.execute("SELECT * FROM dziennik_zdarzen ORDER BY id").fetchall()
+
+    db.migruj(conn)
+
+    assert conn.execute("SELECT * FROM dziennik_zdarzen ORDER BY id").fetchall() == wpisy_przed
+    indeksy = {
+        wiersz[0]
+        for wiersz in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'dziennik_zdarzen'")
+    }
+    assert "idx_dziennik_zdarzen_operacja" in indeksy
+    conn.close()
 
 
 def test_migracja_0426_dodaje_znaczniki_jst_gv_do_istniejacego_szablonu(tmp_path):

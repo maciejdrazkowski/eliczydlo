@@ -2588,11 +2588,6 @@ def zamknij_rok_i_eksportuj(
             uslugi_rozliczenie.waliduj_gotowosc_roku(cfg, conn, rok)
             wynik = kpir_zamkniecie_roku.zamknij_rok(conn, rok)
         eksport = eksportuj_po_zmianie(cfg, conn, rok)
-        eksport.append(
-            kpir_zamkniecie_roku.eksportuj_zamkniecie_roku(
-                conn, cfg.sciezka("eksport") / "zamkniecia-roczne.csv"
-            )
-        )
         return WynikZamknieciaRokuIEksportu(
             rok=wynik.rok,
             dochod_roczny=wynik.dochod_roczny,

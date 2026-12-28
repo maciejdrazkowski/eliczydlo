@@ -391,17 +391,57 @@ def test_zamknij_rok_i_eksportuj_tworzy_eksport_zamkniec_rocznych(cfg, conn, tmp
         kpir_zamkniecie.zamknij_miesiac(conn, f"2026-{miesiac_nr:02d}")
 
     plik_roczny = tmp_path / "eksport" / "zamkniecia-roczne.csv"
-    assert not plik_roczny.exists()
 
     wynik = uslugi_kpir.zamknij_rok_i_eksportuj(cfg, conn, 2026, kontekst=kontekst)
 
     assert plik_roczny.is_file()
     assert plik_roczny in wynik.eksport
+    with plik_roczny.open(encoding="utf-8", newline="") as f:
+        assert [w["rok"] for w in csv.DictReader(f)] == ["2026"]
     # Osobny plik od zamknięć miesięcznych — obydwa muszą istnieć.
     assert (tmp_path / "eksport" / "zamkniecia.csv").is_file()
     # Znak korekty remanentowej (art. 24 ust. 2 ustawy o PIT): nadwyżka
     # remanentu końcowego nad początkowym POWIĘKSZA dochód.
     assert wynik.dochod_roczny == Decimal("800.00")
+
+
+def test_przerwany_eksport_zamkniecia_roku_nie_gubi_pliku_zamkniec_rocznych(
+    cfg, conn, tmp_path, kontekst, monkeypatch
+):
+    """Zamknięcie roku zapisuje się w bazie przed eksportem. Gdy eksport zamknięć miesięcznych
+    odmówi (`OSError`, zamienione na `BazaError`), zwykły eksport po zmianie musi odtworzyć
+    `zamkniecia-roczne.csv` z bazy: jeden wiersz roku 2026. Oczekiwany dochód: remanent końcowy
+    800,00 zł minus początkowy 0,00 zł, czyli 800,00 zł."""
+    from eliczydlo.bledy import BazaError
+    from eliczydlo.kpir import eksport as kpir_eksport
+    from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
+    from eliczydlo.uslugi import eksport as uslugi_eksport
+
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg, conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"), kontekst=kontekst
+    )
+    uslugi_kpir.zapisz_remanent_koncowy_i_eksportuj(
+        cfg, conn, rok=2026, data_spisu=date(2026, 12, 31), wartosc=Decimal("800.00"), kontekst=kontekst
+    )
+    for miesiac_nr in range(7, 13):
+        kpir_zamkniecie.zamknij_miesiac(conn, f"2026-{miesiac_nr:02d}")
+
+    def _zablokowany_plik_zamkniec(conn, sciezka):
+        raise OSError("plik zamkniecia.csv jest otwarty")
+
+    monkeypatch.setattr(kpir_eksport, "eksportuj_zamkniecia", _zablokowany_plik_zamkniec)
+    with pytest.raises(BazaError):
+        uslugi_kpir.zamknij_rok_i_eksportuj(cfg, conn, 2026, kontekst=kontekst)
+    monkeypatch.undo()
+
+    eksport = uslugi_eksport.eksportuj_po_zmianie(cfg, conn, 2026)
+
+    plik_roczny = tmp_path / "eksport" / "zamkniecia-roczne.csv"
+    assert plik_roczny in eksport
+    with plik_roczny.open(encoding="utf-8", newline="") as f:
+        wiersze = list(csv.DictReader(f))
+    assert [w["rok"] for w in wiersze] == ["2026"]
+    assert Decimal(wiersze[0]["dochod_roczny"]) == Decimal("800.00")
 
 
 def test_zaksieguj_odpis_i_eksportuj_zmienia_plik_eksportu(cfg, conn, tmp_path, kontekst):
