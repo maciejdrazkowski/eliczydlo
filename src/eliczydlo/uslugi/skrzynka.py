@@ -5312,7 +5312,7 @@ def _pozycje_sme(conn: sqlite3.Connection, rok: int, dzisiaj: date) -> tuple[Poz
                     termin_tekst="",
                     zrodlo="VAT",
                     cel_nawigacji="VAT i JPK",
-                    naprawa="Wpisz datę poleceniem `sme uprzednie --data RRRR-MM-DD`.",
+                    naprawa=f"Wpisz datę poleceniem `sme uprzednie --data RRRR-MM-DD --numer-ex {numer.numer_ex}`.",
                 )
             )
     # Limit roku bieżącego, tak jak w `zastosuj_zwolnienie`: obrót roku poprzedniego wobec niego. Rok bez

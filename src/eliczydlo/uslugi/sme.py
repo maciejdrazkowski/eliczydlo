@@ -494,16 +494,24 @@ def zapisz_zwolnienie(
     return wynik
 
 
-def ustaw_uprzednie_powiadomienie(conn: sqlite3.Connection, *, data: date, kontekst: Kontekst) -> Zwolnienie:
-    """Zapisuje dzień uprzedniego powiadomienia (art. 113b ust. 16) w bieżącym numerze. Stare profile go nie mają:
-    program go nie zgaduje, tylko prosi o datę. Dzień musi być przed nadaniem numeru i nie z przyszłości. Poprzednia
-    data idzie do dziennika razem z nową."""
-    zw = zwolnienie(conn)
-    if zw is None:
-        raise NieprawidloweDaneError(
-            "Brak numeru EX, więc nie ma do czego przypisać daty uprzedniego powiadomienia. CO ZROBIĆ: wpisz numer EX "
-            "poleceniem `sme ustaw`."
-        )
+def ustaw_uprzednie_powiadomienie(
+    conn: sqlite3.Connection, *, data: date, numer_ex: str | None = None, kontekst: Kontekst
+) -> Zwolnienie:
+    """Zapisuje dzień uprzedniego powiadomienia (art. 113b ust. 16) w numerze `numer_ex`, a bez niego w bieżącym.
+    Dezaktywowany numer dostaje datę tą drogą, bo bieżący jest nowszy. Stare profile go nie mają: program go nie
+    zgaduje, tylko prosi o datę. Dzień musi być przed nadaniem numeru i nie z przyszłości. Poprzednia data idzie do
+    dziennika razem z nową."""
+    if numer_ex is None:
+        zw = zwolnienie(conn)
+        if zw is None:
+            raise NieprawidloweDaneError(
+                "Brak numeru EX, więc nie ma do czego przypisać daty uprzedniego powiadomienia. CO ZROBIĆ: wpisz numer EX "
+                "poleceniem `sme ustaw`."
+            )
+    else:
+        zw = next((z for z in numery(conn) if z.numer_ex == numer_ex.strip().upper()), None)
+        if zw is None:
+            raise NieprawidloweDaneError(f"Numer EX {numer_ex} nie jest w programie.")
     _sprawdz_uprzednie(data, nadanie=zw.od)
     numer_id = _id_numeru(conn, zw.numer_ex)
     with operacja(conn, kontekst):

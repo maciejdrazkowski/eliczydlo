@@ -15171,6 +15171,7 @@ def _polecenie_sme(args: argparse.Namespace) -> int:
                 cfg,
                 conn,
                 data_tekst=args.data,
+                numer_ex=args.numer_ex,
                 kontekst=_kontekst(cfg, f"sme uprzednie {args.data}"),
             )
             print(
@@ -23863,6 +23864,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "uprzednie", help="zapisz dzień uprzedniego powiadomienia bieżącego numeru EX (art. 113b ust. 16)"
     )
     sme_uprzednie_parser.add_argument("--data", required=True, metavar="RRRR-MM-DD", help="dzień powiadomienia")
+    sme_uprzednie_parser.add_argument(
+        "--numer-ex", default=None, metavar="PLxxxxxxEX",
+        help="numer EX, którego dotyczy data (np. dezaktywowany); bez niego bieżący numer",
+    )
     sme_dezaktywacja_parser = sme_sub.add_parser(
         "dezaktywacja",
         help="dezaktywuj numer EX postanowieniem naczelnika (art. 113b ust. 12): okresy państw się kończą, nowy numer można wpisać",
