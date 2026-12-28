@@ -304,7 +304,7 @@ def _dodaj_zakup_niezaksiegowany(conn: sqlite3.Connection, *, numer: str, data: 
         VALUES (?, ?, '1111111111', 'Dostawca', ?, ?, ?, ?, ?, '100.00', '23.00', '123.00',
                 'PLN', ?, 'ok')
         """,
-        (f"9999999999-{numer.replace('/', '-')}-TEKA", numer, NIP_TESTOWY, data, data, data, data, data,
+        (f"9999999999-{numer.replace('/', '-')}-TEKA", numer, NIP_TESTOWY, data, data, data, data,
          str(sciezka_xml)),
     )
     conn.commit()
