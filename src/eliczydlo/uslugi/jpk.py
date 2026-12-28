@@ -900,14 +900,18 @@ def _wymagaj_potwierdzonego_pliku(xml_bytes: bytes, oczekiwany_sha256: str | Non
         )
 
 
-def skrot_wygenerowanego(conn: sqlite3.Connection, okres: str, *, rodzaj: str) -> str | None:
-    """SHA-256 pliku wygenerowanego za `okres`, czyli tego, który wysyłka sprawdzi przed wysłaniem. `None`,
-    gdy plik za okres jeszcze nie powstał. `rodzaj` (JPK_V7M albo JPK_V7K) wybiera tabelę ze stałych."""
-    tabela = _TABELA_DEKLARACJI[rodzaj]
+def skrot_wygenerowanego(conn: sqlite3.Connection, okres: str, *, rodzaj: str) -> str:
+    """SHA-256 pliku wygenerowanego za `okres`: ten sam skrót, który wysyłka porówna z bajtami na dysku przed
+    wysłaniem. Brak pliku albo nieczytelny plik to odmowa z komunikatem, nie pusty skrót. `rodzaj` (JPK_V7M albo
+    JPK_V7K) wybiera tabelę deklaracji."""
+    tabela = _TABELA_DEKLARACJI_PO_RODZAJU[rodzaj]
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute(f"SELECT sciezka_xml FROM {tabela} WHERE okres = ?", (okres,)).fetchone()
     if wiersz is None:
-        return None
+        raise VatJpkError(
+            f"Za okres {okres} nie ma wygenerowanego {rodzaj}. Najpierw zbuduj plik na ekranie VAT i JPK.",
+            kod="jpk.brak_wygenerowanego",
+        )
     try:
         return _skrot_pliku(Path(wiersz["sciezka_xml"]).read_bytes())
     except OSError as blad:
@@ -951,8 +955,6 @@ class _TabeleWysylki:
 
 _TABELE_V7M = _TabeleWysylki("proba_wysylki_jpk", "jpk_v7m_wysylka", "wysylka_jpk_v7m", "JPK_V7M")
 _TABELE_V7K = _TabeleWysylki("proba_wysylki_jpk_v7k", "jpk_v7k_wysylka", "wysylka_jpk_v7k", "JPK_V7K")
-
-_TABELA_DEKLARACJI = {"JPK_V7M": "jpk_v7m_deklaracja", "JPK_V7K": "jpk_v7k_deklaracja"}
 
 
 #: Wysyłka, której wynik jest nieznany (zerwane połączenie albo bramka nie zwróciła statusu na czas).

@@ -6339,7 +6339,7 @@ def wyslij_jpk_v7m(
 
 def skrot_jpk_wygenerowanego(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, rodzaj: str, kontekst: Kontekst
-) -> str | None:
+) -> str:
     """Skrót pliku JPK za `okres`, który wysyłka sprawdzi przed wysłaniem. Okno i strona biorą go stąd,
     a nie z własnego odczytu pliku."""
     return uslugi_jpk.skrot_wygenerowanego(conn, okres, rodzaj=rodzaj)

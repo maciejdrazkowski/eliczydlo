@@ -1364,7 +1364,7 @@ def test_strona_v7k_bez_pliku_nie_daje_formularza_wysylki(klient, konto, zegar, 
     strona = klient.get(f"/vat-jpk?okres={OKRES}")
 
     assert strona.status_code == 200
-    assert "nie ma wygenerowanego JPK_V7K" in strona.text
+    assert "Za okres 2026-09 nie ma wygenerowanego JPK_V7K" in strona.text
     assert 'action="/vat-jpk/wyslij-v7k"' not in strona.text
 
 

@@ -468,8 +468,8 @@ def test_blad_polaczenia_przy_wysylce_pokazuje_zdanie_nie_dialog(
         qtbot,
         pomost_zadan,
         tmp_path,
-        # Wysyłka odmawia bez znanego P_39, więc scena podaje jawne zero (brak nadwyżki).
-        przygotuj=lambda conn: uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy()),
+        # Wysyłka potwierdza skrót wygenerowanego pliku, więc scena ma plik JPK_V7M za okres.
+        przygotuj=_przygotuj_miesiac_z_plikiem(_cfg(tmp_path)),
     )
     try:
         ekran = EkranWysylkiMiesiaca(cfg, watek, _stan_aplikacji())
@@ -542,8 +542,8 @@ def test_blad_domenowy_przy_wysylce_pokazuje_dialog_i_odswieza(
         qtbot,
         pomost_zadan,
         tmp_path,
-        # Wysyłka odmawia bez znanego P_39, więc scena podaje jawne zero (brak nadwyżki).
-        przygotuj=lambda conn: uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy()),
+        # Wysyłka potwierdza skrót wygenerowanego pliku, więc scena ma plik JPK_V7M za okres.
+        przygotuj=_przygotuj_miesiac_z_plikiem(_cfg(tmp_path)),
     )
     try:
         ekran = EkranWysylkiMiesiaca(cfg, watek, _stan_aplikacji())
@@ -987,7 +987,9 @@ def test_anulowanie_dialogu_nie_zleca_wysylki(qtbot, tmp_path, pomost_zadan, mon
     Wysyłka jest zaślepiona licznikiem. Po odrzuceniu ekran zleca odczyt stanu, a kolejka wątku
     wykonuje zlecenia po kolei: gdy ten odczyt wróci, każde wcześniejsze zlecenie wysyłki już by się wykonało.
     Wynik: zero wywołań bramki i zero prób w `proba_wysylki_jpk`."""
-    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, przygotuj=_przygotuj_miesiac_z_plikiem(_cfg(tmp_path))
+    )
     try:
         ekran = EkranWysylkiMiesiaca(cfg, watek, _stan_aplikacji())
         qtbot.addWidget(ekran)
@@ -1125,6 +1127,17 @@ def _przygotuj_sprzedaz_pazdziernik(conn: sqlite3.Connection) -> None:
     )
 
 
+def _przygotuj_ewidencje_v7k_pazdziernik(cfg):
+    """Sprzedaż października i plik JPK_V7K za ten miesiąc (ewidencja, bez deklaracji). Wysyłka potwierdza skrót
+    tego pliku, więc bez zapisanego pliku scena nie dochodzi do potwierdzenia."""
+
+    def przygotuj(conn: sqlite3.Connection) -> None:
+        _przygotuj_sprzedaz_pazdziernik(conn)
+        uslugi_jpk.generuj_v7k(cfg, conn, f"{ROK}-10", kontekst=kontekst_testowy())
+
+    return przygotuj
+
+
 def test_v7k_za_miesiac_1_kwartalu_wysyla_bez_p39(qtbot, tmp_path, pomost_zadan, monkeypatch):
     """SA1: plik kwartalnika za miesiąc 1 kwartału niesie samą ewidencję (art. 99 ust. 2 ustawy o VAT), więc P_39
     mu nie potrzeba. Okno nie może go odmówić powodem z deklaracji: potwierdzenie się otwiera i mówi, że plik
@@ -1133,7 +1146,7 @@ def test_v7k_za_miesiac_1_kwartalu_wysyla_bez_p39(qtbot, tmp_path, pomost_zadan,
         qtbot,
         pomost_zadan,
         tmp_path,
-        przygotuj=_przygotuj_sprzedaz_pazdziernik,
+        przygotuj=_przygotuj_ewidencje_v7k_pazdziernik(_cfg(tmp_path)),
         czestotliwosc_jpk="kwartalna",
     )
     try:

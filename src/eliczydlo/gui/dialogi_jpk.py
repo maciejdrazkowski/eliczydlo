@@ -117,8 +117,8 @@ class PotwierdzenieWysylkiJPKDialog(OknoPotwierdzenia):
                 f"Podatek należny (P_38): {formatuj_kwote(dane.p_38_podatek_nalezny)} zł\n"
                 f"Podatek naliczony (P_48): {formatuj_kwote(dane.p_48_podatek_naliczony)} zł"
             )
-            if dane.p_51_do_zaplaty:
-                skutki += f"\nDo zapłaty (P_51): {formatuj_kwote(dane.p_51_do_zaplaty)} zł"
+            # P_51 jest w pliku z deklaracją także wtedy, gdy wynosi zero, więc potwierdzenie pokazuje go zawsze.
+            skutki += f"\nDo zapłaty (P_51): {formatuj_kwote(dane.p_51_do_zaplaty)} zł"
             if dane.zwrot_termin is not None and dane.p_54_zwrot:
                 # Nadwyżka zwracana idzie w P_54, a P_62 zostaje zerem. Pokazanie P_62 obok
                 # byłoby zdaniem o treści pliku, której nie ma (C119#1).
