@@ -16,7 +16,7 @@ from eliczydlo.bledy import BladProgramuError
 from eliczydlo.core import db
 from eliczydlo.uslugi.sytuacje import silnik, zapis
 from tests.conftest import kontekst_testowy
-from tests.test_sytuacje_prawdziwe import KLUCZ, _faktura_vat_pazdziernik, _zlozony_jpk, jdg, jdg_goly  # noqa: F401
+from tests.test_sytuacje_prawdziwe import KLUCZ, _faktura_vat_pazdziernik, _zlozony_jpk, jdg  # noqa: F401
 from tests.test_sytuacje_silnik import (  # noqa: F401
     DZIS,
     TERMIN_VAT,
@@ -158,7 +158,7 @@ def test_odlozona_starsza_sprawa_chowa_sie_a_wiersz_pokazuje_najstarszy_widoczny
         rodzaj="odlozone",
         wyjscie=None,
         uzasadnienie="",
-        przypomnij_od=date(2026, 12, 30),
+        przypomnij_od="2026-12-30",
         dzisiaj=DZIS,
     )
 
@@ -176,11 +176,11 @@ def test_odlozenie_sprawy_po_terminie_najwyzej_o_siedem_dni(cfg, conn, zaleglosc
     )
     widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
 
-    assert _decyduj(cfg, conn, widok, rodzaj="odlozone", przypomnij_od=date(2026, 12, 30)) > 0
+    assert _decyduj(cfg, conn, widok, rodzaj="odlozone", przypomnij_od="2026-12-30") > 0
 
     widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
     with pytest.raises(BladProgramuError) as blad:
-        _decyduj(cfg, conn, widok, rodzaj="odlozone", przypomnij_od=date(2026, 12, 31))
+        _decyduj(cfg, conn, widok, rodzaj="odlozone", przypomnij_od="2026-12-31")
 
     assert blad.value.kod == "sytuacje.odlozenie_po_terminie"
     assert str(blad.value) == "Sprawę po terminie można odłożyć najwyżej o 7 dni."
@@ -194,7 +194,7 @@ def test_odlozenie_za_termin_karty_jest_odmowa(jdg):
     widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
 
     with pytest.raises(BladProgramuError) as blad:
-        _decyduj(cfg, conn, widok, rodzaj="odlozone", przypomnij_od=date(2027, 7, 1))
+        _decyduj(cfg, conn, widok, rodzaj="odlozone", przypomnij_od="2027-07-01")
 
     assert blad.value.kod == "sytuacje.termin_karty"
     assert str(blad.value) == "Termin mija 28.06.2027. Wybierz wcześniejszy dzień."

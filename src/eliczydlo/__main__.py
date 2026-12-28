@@ -4444,9 +4444,16 @@ def _polecenie_ordynacja(args: argparse.Namespace) -> int:
     return 0
 
 
+#: Podpolecenie zapisu decyzji -> rodzaj decyzji w dzienniku (CHECK w migracji 0487).
+_SYTUACJE_DECYZJE = {"wybierz": "wybrane", "odloz": "odlozone", "nie-dotyczy": "nie_dotyczy", "zakoncz": "zakonczone"}
+_SYTUACJE_ZAPISY = frozenset({"odpowiedz", *_SYTUACJE_DECYZJE})
+
+
 def _polecenie_sytuacje(args: argparse.Namespace) -> int:
-    """`sytuacje lista|pokaz`: sytuacje podatkowe podmiotu (silnik sytuacji). Oba to odczyt: program niczego nie zapisuje.
-    Ta sama usługa co okno i strona (`klienci.polecenia`); wydruk tylko układa tekst gotowego wyniku."""
+    """`sytuacje lista|pokaz` czytają, a `sytuacje odpowiedz|wybierz|odloz|nie-dotyczy|zakoncz` zapisują. Oba idą tą samą
+    usługą co okno i strona (`klienci.polecenia`); wydruk tylko układa tekst gotowego wyniku."""
+    if args.sytuacje_polecenie in _SYTUACJE_ZAPISY:
+        return _polecenie_sytuacje_zapis(args)
     from eliczydlo.bledy import BladProgramuError
     from eliczydlo.klienci import polecenia as klienci_polecenia
 
@@ -4482,6 +4489,49 @@ def _polecenie_sytuacje(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_sytuacje_zapis(args: argparse.Namespace) -> int:
+    """Zapis odpowiedzi albo decyzji w sprawie sytuacji. `--kod` to kod stanu z `sytuacje pokaz`: gdy karta zmieniła się
+    od pokazania, program odmawia i niczego nie zapisuje. Dzień zapisu to dzisiejszy dzień z zegara komputera."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    karta = args.karta.upper()
+    try:
+        if args.sytuacje_polecenie == "odpowiedz":
+            klienci_polecenia.zapisz_odpowiedz_sytuacji(
+                cfg,
+                conn,
+                kontekst=_kontekst(cfg, f"sytuacje odpowiedz {karta}"),
+                karta=karta,
+                klucz=args.klucz,
+                fakt=args.fakt,
+                wartosc=args.wartosc,
+            )
+            print(f"Zapisano odpowiedź „{args.wartosc}” na pytanie „{args.fakt}” w sprawie {karta} {args.klucz}.")
+            return 0
+        rodzaj = _SYTUACJE_DECYZJE[args.sytuacje_polecenie]
+        decyzja_id = klienci_polecenia.zapisz_decyzje_sytuacji(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"sytuacje {args.sytuacje_polecenie} {karta}"),
+            karta=karta,
+            klucz=args.klucz,
+            kod_stanu=args.kod,
+            rodzaj=rodzaj,
+            wyjscie=getattr(args, "wyjscie", None),
+            uzasadnienie=args.dlaczego,
+            przypomnij_od=getattr(args, "do", None),
+        )
+        print(f"Zapisano decyzję nr {decyzja_id} w sprawie {karta} {args.klucz}: {rodzaj}.")
+        return 0
+    except BladProgramuError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+
+
 _STAN_WYJSCIA_TEKST = {
     "mozliwe": "możliwe",
     "zalezy_od_urzedu": "zależy od urzędu",
@@ -4505,6 +4555,8 @@ def _drukuj_liste_sytuacji(wykryte: Wykryte) -> None:
         print()
         print(f"{wiersz.tytul} [{wiersz.karta} {wiersz.klucz}]")
         print(f"  {wiersz.najpierw}")
+        if wiersz.dopisek:
+            print(f"  {wiersz.dopisek}")
         print(f"  Kwota: {wiersz.kwota_tekst}")
         if wiersz.termin is not None:
             print(f"  Termin: {wiersz.termin.strftime('%d.%m.%Y')}")
@@ -4514,6 +4566,11 @@ def _drukuj_liste_sytuacji(wykryte: Wykryte) -> None:
                 f"  Ten sam rodzaj za {inny.okres}: sytuacje pokaz --karta {wiersz.karta} "
                 f"--klucz {inny.klucz} --na-dzien {dzien}"
             )
+    if wykryte.schowane:
+        print()
+        print(f"Schowane ({len(wykryte.schowane)})")
+        for wiersz in wykryte.schowane:
+            print(f"  {wiersz.tytul} [{wiersz.karta} {wiersz.klucz}]")
     if wykryte.nie_sprawdzono:
         print()
         print("Czego nie sprawdziliśmy:")
@@ -22608,6 +22665,31 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="klucz sytuacji z listy, np. JPK_V7M:2026-10; bez niego sytuacja zgłoszona na dzień --na-dzien",
     )
     sytuacje_pokaz.add_argument("--na-dzien", metavar="RRRR-MM-DD", help="dzień oceny (domyślnie dziś)")
+    sytuacje_odp = sytuacje_sub.add_parser("odpowiedz", help="zapisz odpowiedź człowieka na pytanie karty")
+    sytuacje_odp.add_argument("--karta", required=True, metavar="KOD", help="kod karty, np. B01")
+    sytuacje_odp.add_argument("--klucz", required=True, metavar="KLUCZ", help="klucz sytuacji z listy")
+    sytuacje_odp.add_argument("--fakt", required=True, metavar="FAKT", help="nazwa pytania z karty")
+    sytuacje_odp.add_argument("--wartosc", required=True, metavar="WARTOSC", help="odpowiedź: kod wyboru, data albo kwota")
+    for nazwa, opis in (
+        ("wybierz", "zapisz wybrane wyjście przy sprawie"),
+        ("odloz", "odłóż sprawę do dnia powrotu"),
+        ("nie-dotyczy", "zapisz, że sprawa nie dotyczy tej firmy"),
+        ("zakoncz", "zapisz, że sprawa jest zakończona, ale sygnał trwa"),
+    ):
+        sytuacje_dec = sytuacje_sub.add_parser(nazwa, help=opis)
+        sytuacje_dec.add_argument("--karta", required=True, metavar="KOD", help="kod karty, np. B01")
+        sytuacje_dec.add_argument("--klucz", required=True, metavar="KLUCZ", help="klucz sytuacji z listy")
+        sytuacje_dec.add_argument(
+            "--kod", required=True, metavar="KOD_STANU",
+            help="kod stanu z `sytuacje pokaz`: gdy karta zmieniła się od pokazania, zapis jest odmawiany",
+        )
+        sytuacje_dec.add_argument("--dlaczego", default="", help="uzasadnienie decyzji, zapisywane w dzienniku")
+        if nazwa == "wybierz":
+            sytuacje_dec.add_argument("--wyjscie", required=True, metavar="KOD", help="wyjście z karty, np. w1")
+        if nazwa == "odloz":
+            sytuacje_dec.add_argument(
+                "--do", required=True, metavar="RRRR-MM-DD", help="dzień, od którego sprawa wraca na listę"
+            )
     ordynacja_parser = subparsers.add_parser(
         "ordynacja",
         help="korespondencja z urzędem: pełnomocnictwa, interpretacje, pisma z terminami, MDR",

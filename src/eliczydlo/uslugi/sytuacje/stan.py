@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import calendar
 import sqlite3
+from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import date, timedelta
 from functools import cached_property
 
@@ -19,6 +21,7 @@ from eliczydlo.podatki import postepowania as podatki_postepowania
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import status_vat as podatki_status_vat
 from eliczydlo.podatki import wplaty as podatki_wplaty
+from eliczydlo.podatki.momenty import czas_w_polsce
 from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
@@ -34,6 +37,20 @@ def dzien_okresu(okres: str | None, dzisiaj: date) -> date:
         rok, miesiac = int(okres[:4]), int(okres[5:7])
         return date(rok, miesiac, calendar.monthrange(rok, miesiac)[1])
     return date(int(okres[:4]), 12, 31)
+
+
+@dataclass(frozen=True)
+class DecyzjaSprawy:
+    """Ostatnia decyzja w sprawie (`sytuacja_decyzja`): rodzaj, wyjście, dzień zapisu po polsku i obraz, na którym stoi.
+
+    `obraz` to JSON stanu karty z chwili decyzji (fakty, warunki, kwoty, stan prawny, treść wybranego wyjścia)."""
+
+    id: int
+    rodzaj: str
+    wyjscie: str | None
+    dzien: date
+    przypomnij_od: date | None
+    obraz: str
 
 
 class Stan:
@@ -137,3 +154,47 @@ class Stan:
                 return dzien
             dzien -= timedelta(days=1)
         return ostatni
+
+    @cached_property
+    def _odpowiedzi_spraw(self) -> dict[tuple[str, str], dict[str, str]]:
+        """Wszystkie odpowiedzi człowieka jednym odczytem: sprawa -> fakt -> ostatnia wartość. Zapisy dopisują, więc
+        późniejszy wiersz tego samego faktu wygrywa."""
+        wynik: dict[tuple[str, str], dict[str, str]] = {}
+        for karta, klucz, fakt, wartosc in self.conn.execute(
+            "SELECT karta, klucz, fakt, wartosc FROM sytuacja_odpowiedz ORDER BY id"
+        ).fetchall():
+            wynik.setdefault((karta, klucz), {})[fakt] = wartosc
+        return wynik
+
+    @cached_property
+    def _decyzje_spraw(self) -> dict[tuple[str, str], DecyzjaSprawy]:
+        """Ostatnia decyzja każdej sprawy jednym odczytem. Każda nowa decyzja wskazuje poprzednią, więc najwyższe `id`
+        to ta, która obowiązuje."""
+        wynik: dict[tuple[str, str], DecyzjaSprawy] = {}
+        for id_, karta, klucz, rodzaj, wyjscie, zapisano, przypomnij_od, obraz in self.conn.execute(
+            "SELECT id, karta, klucz, rodzaj, wyjscie, zapisano_ts, przypomnij_od, obraz "
+            "FROM sytuacja_decyzja ORDER BY id"
+        ).fetchall():
+            wynik[(karta, klucz)] = DecyzjaSprawy(
+                id=int(id_),
+                rodzaj=rodzaj,
+                wyjscie=wyjscie,
+                dzien=czas_w_polsce(zapisano).date(),
+                przypomnij_od=None if przypomnij_od is None else date.fromisoformat(przypomnij_od),
+                obraz=obraz,
+            )
+        return wynik
+
+    def odpowiedzi(self, karta: str, klucz: str) -> Mapping[str, str]:
+        """Ostatnia odpowiedź człowieka na każdy fakt sprawy; pusta, gdy człowiek jeszcze nie odpowiedział."""
+        return self._odpowiedzi_spraw.get((karta, klucz), {})
+
+    def decyzja(self, karta: str, klucz: str) -> DecyzjaSprawy | None:
+        """Ostatnia decyzja w sprawie albo `None`, gdy nikt jej nie zapisał."""
+        return self._decyzje_spraw.get((karta, klucz))
+
+    def sprawy_do_dolozenia(self) -> frozenset[tuple[str, str]]:
+        """Sprawy, na które człowiek odpowiedział albo których ostatnia decyzja to „wybrane”. Silnik dokłada je do listy
+        nawet bez sygnału, bo człowiek już w nie wszedł."""
+        wybrane = {klucz for klucz, decyzja in self._decyzje_spraw.items() if decyzja.rodzaj == "wybrane"}
+        return frozenset(set(self._odpowiedzi_spraw) | wybrane)
