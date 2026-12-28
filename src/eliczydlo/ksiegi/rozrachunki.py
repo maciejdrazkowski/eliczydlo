@@ -375,6 +375,14 @@ def otworz_rozrachunek(
                 f"(id={istniejacy['id']}). Dwa rozrachunki na jednym zapisie "
                 "znaczyłyby, że ta sama kwota jest winna dwa razy.", kod="ksiegi.rozrachunek_juz_otwarty"
             )
+        if _wykorzystano_z_zapisu(conn, zapis_id) > 0:
+            raise KsiegiError(
+                f"Zapis {zapis_id} jest już częściowo rozliczony, więc nie może być nowym długiem. Otwarcie "
+                "rozrachunku na nim policzyłoby tę samą wpłatę drugi raz. Zrób tak: stornuj dekret wpłaty, "
+                "zaksięguj go dwoma zapisami na koncie rozrachunkowym (kwota faktury i nadwyżka), a potem otwórz "
+                "rozrachunek na nadwyżce.",
+                kod="ksiegi.rozrachunek_zapis_zuzyty",
+            )
         cur = conn.execute(
             "INSERT INTO rozrachunek (zapis_id, termin) VALUES (?, ?)",
             (zapis_id, termin.isoformat()),
@@ -894,8 +902,9 @@ def rozlicz(
                 f"rozrachunku {rozrachunek_id} pozostało "
                 f"({z_groszy(pozostalo_g)}) o "
                 f"{z_groszy(kwota_g - pozostalo_g)}. Rozrachunek rozliczony "
-                "ponad swoją kwotę pokazałby ujemne „pozostało”; nadwyżkę "
-                "wpłaty księguje się jako osobny rozrachunek (nadpłata).", kod="ksiegi.rozliczenie_nadmiarowe"
+                "ponad swoją kwotę pokazałby ujemne „pozostało”. Nadwyżkę wpłaty trzeba zaksięgować osobno: "
+                "stornuj dekret wpłaty, zaksięguj go dwoma zapisami na koncie rozrachunkowym (kwota faktury i nadwyżka), "
+                "a potem otwórz rozrachunek na nadwyżce.", kod="ksiegi.rozliczenie_nadmiarowe"
             )
         if kwota_g > wolne_z_zapisu_g:
             raise KsiegiError(
