@@ -654,6 +654,77 @@ def test_rozliczenie_okresowe_niesie_flage_w_polach_zlecenia(qtbot, watek_gotowy
     assert ekran._zlecenie["pola"]["data_sprzedazy"] == ""
 
 
+def _pytanie_o_cofniecie(monkeypatch, odpowiedz: str) -> None:
+    """Atrapa `QMessageBox` modułu ekranu: pytanie zwraca zadaną odpowiedź, a zapadka błędu nie jest potrzebna."""
+
+    class _Okno:
+        class StandardButton:
+            Yes = "tak"
+            No = "nie"
+
+        @staticmethod
+        def question(*_a, **_k):
+            return odpowiedz
+
+        @staticmethod
+        def warning(*_a, **_k):
+            return None
+
+    monkeypatch.setattr(ekran_modul, "QMessageBox", _Okno)
+
+
+def _zaliczka_z_przychodem():
+    from datetime import date
+    from decimal import Decimal
+
+    from eliczydlo.uslugi.faktury import ZaliczkaZPrzychodem
+
+    return ZaliczkaZPrzychodem(
+        faktura_id=7,
+        numer="ZAL/2026/1",
+        netto=Decimal("1000.00"),
+        miesiac="2026-08",
+        data_zdarzenia=date(2026, 8, 26),
+    )
+
+
+def test_cofniecie_bez_potwierdzenia_nie_zleca_polecenia(qtbot, watek_gotowy, zapadka_okien_bledu, monkeypatch):
+    """Pytanie przed cofnięciem: odpowiedź „Nie” nie zleca polecenia i nie zapisuje niczego. Przed poprawką
+    ekran nie ma sekcji cofnięcia, więc test pada na AttributeError przy `_pokaz_z_przychodem`."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran._pokaz_z_przychodem([_zaliczka_z_przychodem()])
+    ekran._cofniecie_zaliczka.setCurrentRow(0)
+    ekran._cofniecie_powod.setText("pomyłka")
+    _pytanie_o_cofniecie(monkeypatch, "nie")
+    przechwycone: list[dict] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: przechwycone.append(k))
+
+    ekran._cofnij()
+
+    assert przechwycone == []
+    assert zapadka_okien_bledu == []
+
+
+def test_cofniecie_z_potwierdzeniem_zleca_polecenie_z_id_i_powodem(qtbot, watek_gotowy, zapadka_okien_bledu, monkeypatch):
+    """Pytanie z odpowiedzią „Tak” zleca `cofnij_wykonanie_zaliczki` z id zaliczki i wpisanym powodem. Przed
+    poprawką polecenia cofnięcia nie ma, więc test pada na AttributeError."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran._pokaz_z_przychodem([_zaliczka_z_przychodem()])
+    ekran._cofniecie_zaliczka.setCurrentRow(0)
+    ekran._cofniecie_powod.setText("pomyłka")
+    _pytanie_o_cofniecie(monkeypatch, "tak")
+    przechwycone: list[dict] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: przechwycone.append(k))
+
+    ekran._cofnij()
+
+    assert len(przechwycone) == 1
+    assert przechwycone[0]["zaliczka_id"] == 7
+    assert przechwycone[0]["powod"] == "pomyłka"
+
+
 def _biala_lista(request: httpx.Request) -> httpx.Response:
     """Mock białej listy dla nabywcy testowego. Inne zapytania (KSeF) nie mają prawa paść: tryb offline."""
     if "/api/search/nip/" not in request.url.path:

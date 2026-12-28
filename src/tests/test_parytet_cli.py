@@ -840,6 +840,7 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "ustanie_wylaczenia"),
         (_MODUL_ADAPTERA, "koryguj_fakture"),
         (_MODUL_ADAPTERA, "zaksieguj_wykonanie_zaliczki"),
+        (_MODUL_ADAPTERA, "cofnij_wykonanie_zaliczki"),
         (_MODUL_ADAPTERA, "generuj_jpk_v7m"),
         (_MODUL_ADAPTERA, "wpisz_pojazd_vat"),
         (_MODUL_ADAPTERA, "uzupelnij_zrodlo_proporcji_vat"),

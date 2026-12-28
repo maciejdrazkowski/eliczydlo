@@ -29,6 +29,7 @@ from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi.faktury import WynikWystawieniaIZaksiegowania
 from tests.atrapy_ksef import atrapa_wysylki
@@ -1093,6 +1094,103 @@ def test_cofniecie_odmawia_przy_pustym_powodzie_i_bez_przychodu_przed_zapisem(co
         uslugi_faktury.cofnij_wykonanie_zaliczki(cfg, conn, zal_id, "pomyłka", kontekst=kontekst)
     assert bez_przychodu.value.kod == "faktury.wykonanie_zaliczki"
     assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_id = ?", (zal_id,)).fetchone()[0] == 0
+
+
+def test_lista_z_przychodem_pokazuje_wykonanie_i_znika_po_cofnieciu(conn, cfg, kontekst, monkeypatch):
+    """Zaliczka 1230,00 zł brutto (1000,00 zł netto) wykonana 26.08.2026 ma przychód w sierpniu. Lista z przychodem
+    pokazuje ją z miesiącem i dniem wpisu, a po cofnięciu saldo wraca do zera i zaliczki na liście nie ma.
+    Przed poprawką funkcja `zaliczki_z_przychodem` nie istnieje, więc test pada na AttributeError."""
+    zal_id = _zaliczka_na_zamowienie(conn, cfg, kontekst, nazwa="Strona", kwota="1230.00")
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2026, 9, 3, 10, 0, tzinfo=UTC))
+    uslugi_faktury.zaksieguj_wykonanie_zaliczki(
+        cfg, conn, (zal_id,), data_wykonania=date(2026, 8, 26), kontekst=kontekst
+    )
+
+    lista = uslugi_faktury.zaliczki_z_przychodem(conn)
+    assert [(z.faktura_id, z.netto, z.miesiac, z.data_zdarzenia) for z in lista] == [
+        (zal_id, Decimal("1000.00"), "2026-08", date(2026, 8, 26))
+    ]
+
+    uslugi_faktury.cofnij_wykonanie_zaliczki(cfg, conn, zal_id, "pomyłka", kontekst=kontekst)
+    assert uslugi_faktury.zaliczki_z_przychodem(conn) == []
+
+
+def test_cofniecie_w_zamknietym_miesiacu_odmawia_bez_zapisu(conn, cfg, kontekst, monkeypatch):
+    """Wykonanie w sierpniu, potem sierpień zamknięty. Cofnięcie odmawia kodem `faktury.w_zamknietym_miesiacu` przed
+    zapisem, a komunikat mówi, że program nie ma drogi dla zamkniętego miesiąca. Liczba wpisów KPiR zostaje.
+    Przed poprawką funkcja cofnięcia nie istnieje (AttributeError)."""
+    zal_id = _zaliczka_na_zamowienie(conn, cfg, kontekst, nazwa="Strona", kwota="1230.00")
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2026, 9, 3, 10, 0, tzinfo=UTC))
+    uslugi_faktury.zaksieguj_wykonanie_zaliczki(
+        cfg, conn, (zal_id,), data_wykonania=date(2026, 8, 26), kontekst=kontekst
+    )
+    kpir_zamkniecie.zamknij_miesiac(conn, "2026-08")
+    kpir_przed = conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0]
+
+    with pytest.raises(FakturyError) as blad:
+        uslugi_faktury.cofnij_wykonanie_zaliczki(cfg, conn, zal_id, "pomyłka", kontekst=kontekst)
+    assert blad.value.kod == "faktury.w_zamknietym_miesiacu"
+    assert "nie ma drogi" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0] == kpir_przed
+
+
+def test_zdejmij_ujecie_storno_idzie_do_miesiaca_ostatniego_dodatniego_wpisu(conn, cfg, kontekst, monkeypatch):
+    """Zaliczka wykonana w sierpniu, cofnięta (storno w sierpniu), wykonana ponownie we wrześniu. Saldo 1000,00 zł
+    netto. Zdjęcie ujoęcia storno (-1000,00 zł) idzie do września, czyli miesiąca ostatniego dodatniego wpisu, a nie do
+    sierpnia, gdzie leży pierwszy wpis. Przed poprawką storno trafia do sierpnia, więc asercja o miesiącu pada."""
+    zal_id = _zaliczka_na_zamowienie(conn, cfg, kontekst, nazwa="Strona", kwota="1230.00")
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2026, 9, 3, 10, 0, tzinfo=UTC))
+    uslugi_faktury.zaksieguj_wykonanie_zaliczki(
+        cfg, conn, (zal_id,), data_wykonania=date(2026, 8, 26), kontekst=kontekst
+    )
+    uslugi_faktury.cofnij_wykonanie_zaliczki(cfg, conn, zal_id, "pierwsze", kontekst=kontekst)
+    uslugi_faktury.zaksieguj_wykonanie_zaliczki(
+        cfg, conn, (zal_id,), data_wykonania=date(2026, 9, 2), kontekst=kontekst
+    )
+    # Odmowa JPK i zdjęcie wiersza rejestru VAT to nie przedmiot tego testu; wyłączone, żeby sprawdzić tylko KPiR.
+    monkeypatch.setattr(uslugi_faktury, "_sprawdz_jpk_wiersza_odrzuconej", lambda *a, **k: None)
+    monkeypatch.setattr("eliczydlo.rejestr_vat.model.wycofaj_sprzedaz", lambda *a, **k: None)
+    conn.row_factory = sqlite3.Row
+    odrzucona = conn.execute(
+        "SELECT id, numer, nabywca_kod_kraju, nabywca_nip, nabywca_nazwa, potwierdzono_9a "
+        "FROM faktura_sprzedazy WHERE id = ?",
+        (zal_id,),
+    ).fetchone()
+
+    uslugi_faktury._zdejmij_ujecie(cfg, conn, odrzucona, None)
+
+    storno = conn.execute(
+        "SELECT miesiac, kol11_razem_przychod FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' "
+        "AND zrodlo_id = ? ORDER BY id DESC LIMIT 1",
+        (zal_id,),
+    ).fetchone()
+    assert (storno["miesiac"], storno["kol11_razem_przychod"]) == ("2026-09", "-1000.00")
+
+
+def test_uzupelnienie_kolumny3_wpisuje_numer_ksef_do_wszystkich_wpisow_faktury(conn, cfg, kontekst, monkeypatch):
+    """Wykonanie w sierpniu, cofnięcie i wykonanie we wrześniu dają trzy wpisy KPiR bez kolumny 3. Dosyłka numeru KSeF
+    wypełnia wszystkie trzy, a eksport idzie za latami wpisów. Przed poprawką wypełnia się tylko pierwszy wpis."""
+    zal_id = _zaliczka_na_zamowienie(conn, cfg, kontekst, nazwa="Strona", kwota="1230.00")
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2026, 9, 3, 10, 0, tzinfo=UTC))
+    uslugi_faktury.zaksieguj_wykonanie_zaliczki(
+        cfg, conn, (zal_id,), data_wykonania=date(2026, 8, 26), kontekst=kontekst
+    )
+    uslugi_faktury.cofnij_wykonanie_zaliczki(cfg, conn, zal_id, "pierwsze", kontekst=kontekst)
+    uslugi_faktury.zaksieguj_wykonanie_zaliczki(
+        cfg, conn, (zal_id,), data_wykonania=date(2026, 9, 2), kontekst=kontekst
+    )
+    conn.execute("UPDATE kpir_wpis SET kol3_nr_ksef = NULL WHERE zrodlo_id = ?", (zal_id,))
+    conn.commit()
+    lata: list[int] = []
+    monkeypatch.setattr(uslugi_ksef, "eksportuj_po_zmianie", lambda cfg_, conn_, rok: lata.append(rok) or [])
+    nr_ksef = "1122003017-20260902-0F0F0F000000-3B"
+
+    wynik = uslugi_ksef._uzupelnij_kolumne3(cfg, conn, faktura_id=zal_id, nr_ksef=nr_ksef)
+
+    kolumny = [w[0] for w in conn.execute("SELECT kol3_nr_ksef FROM kpir_wpis WHERE zrodlo_id = ? ORDER BY id", (zal_id,))]
+    assert kolumny == [nr_ksef, nr_ksef, nr_ksef]
+    assert wynik.uzupelniono_teraz is True
+    assert lata == [2026]
 
 
 def test_dwa_cykle_wykonania_i_cofniecia_stornuja_kazdy_w_swoim_miesiacu(conn, cfg, kontekst, monkeypatch):

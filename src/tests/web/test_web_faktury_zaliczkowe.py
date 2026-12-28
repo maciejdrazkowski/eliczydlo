@@ -667,6 +667,61 @@ def test_wykonanie_zamowienia_oplaconego_w_calosci_daje_przychod_w_dniu_wykonani
     assert "Żadna wystawiona zaliczka nie czeka na przychód." in klient.get("/faktury-zaliczkowe").text
 
 
+@pokrywa_mutacje("cofnij_wykonanie_zaliczki")
+@JDG
+def test_cofniecie_bez_potwierdzenia_odmawia_przed_zapisem(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    """Wykonanie zapisane, cofnięcie bez zaznaczonego potwierdzenia: 400 przed tokenem i zapisem, więc w KPiR zostaje
+    jeden wpis. Przed poprawką trasa nie istnieje i odpowiedź to 404, nie 400."""
+    zaliczka = _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, zaplata="1230.00")
+    klient.post(
+        "/faktury-zaliczkowe/wykonanie",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN, "zaliczka": str(zaliczka), "data_wykonania": "2026-09-10",
+        },
+    )
+
+    odp = klient.post(
+        "/faktury-zaliczkowe/cofnij-wykonanie",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN, "zaliczka": str(zaliczka), "powod": "pomyłka",
+        },
+    )
+
+    assert odp.status_code == 400, odp.text
+    assert "Potwierdź" in odp.text, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == 1
+
+
+@pokrywa_mutacje("cofnij_wykonanie_zaliczki")
+@JDG
+def test_cofniecie_z_potwierdzeniem_storniuje_przychod_i_wraca_na_liste(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Wykonanie 10.09.2026, potem cofnięcie z potwierdzeniem: storno 1000,00 zł netto idzie w tym samym miesiącu,
+    a zaliczka widnieje na liście z przychodem. Przed poprawką trasy nie ma, więc asercja o statusie pada."""
+    zaliczka = _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, zaplata="1230.00")
+    klient.post(
+        "/faktury-zaliczkowe/wykonanie",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN, "zaliczka": str(zaliczka), "data_wykonania": "2026-09-10",
+        },
+    )
+    assert f'value="{zaliczka}"' in klient.get("/faktury-zaliczkowe").text
+
+    odp = klient.post(
+        "/faktury-zaliczkowe/cofnij-wykonanie",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN, "zaliczka": str(zaliczka), "powod": "pomyłka",
+            "potwierdzam": "tak",
+        },
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "Cofnięto wykonanie zaliczki" in odp.text, odp.text
+    wpisy = "SELECT miesiac, kol11_razem_przychod FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' ORDER BY id"
+    assert wiersze(ustawienia, wpisy) == [("2026-09", "1000.00"), ("2026-09", "-1000.00")]
+
+
 @pokrywa_mutacje("zaksieguj_wykonanie_zaliczki")
 @JDG
 def test_zaliczka_na_czesc_zamowienia_nie_daje_przychodu_z_wykonania(

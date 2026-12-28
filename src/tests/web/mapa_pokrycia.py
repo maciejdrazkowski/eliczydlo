@@ -68,6 +68,7 @@ MAPA: dict[str, Wpis] = {
     # ZAL i ROZ: jedna droga dla okna, strony i CLI; odmowa dla spółki przed numeracją.
     "wystaw_zaliczke_lub_rozliczenie": Wpis("faktury_zaliczkowe", "2"),
     "zaksieguj_wykonanie_zaliczki": Wpis("faktury_zaliczkowe", "2"),
+    "cofnij_wykonanie_zaliczki": Wpis("faktury_zaliczkowe", "2"),
     # Napisy formularza (rodzaj kolejki `faktura_zaliczkowa`): woła `wystaw_zaliczke_lub_rozliczenie`.
     "wystaw_zaliczke_z_formularza": Wpis("faktury_zaliczkowe", "2"),
     # Korekta FV, ZAL i ROZ: jedna droga dla okna, strony i CLI; tor (KPiR albo spółka) wybiera adapter.
