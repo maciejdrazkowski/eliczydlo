@@ -355,3 +355,18 @@ def test_plan_na_spolce_powstaje_a_zatwierdzenie_odmawia_w_zamknietym_okresie(
         assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety
     finally:
         conn.close()
+
+
+def test_ostrzezenie_o_walucie_rachunku_pojawia_sie_takze_na_torze_ksiag(spolka: Path, capsys) -> None:
+    """Rachunek domyślny w EUR przy fakturze w PLN: CLI ostrzega przed wydrukiem tak samo na torze ksiąg rachunkowych
+    jak na torze KPiR. Ostrzeżenie idzie przed rozgałęzieniem, więc spółka nie wysyła bez niego.
+    Na starym kodzie zdanie „OSTRZEŻENIE (rachunek)” nie pada wcale, bo blok stoi za `return` toru ksiąg."""
+    assert main(["--config", str(spolka), "bank", "rachunek", "dodaj", "--waluta", "EUR",
+                 "--nazwa", "Konto walutowe", "--iban", "PL27114020040000300201355387", "--domyslny"]) == 0
+    capsys.readouterr()
+
+    kod = _wystaw(spolka, "--termin", _TERMIN)
+
+    wydruk = capsys.readouterr().out
+    assert "OSTRZEŻENIE (rachunek): Domyślny rachunek firmy jest w walucie EUR, a faktura w walucie PLN." in wydruk
+    assert kod in (0, 1)
