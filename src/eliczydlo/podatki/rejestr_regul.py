@@ -853,7 +853,7 @@ WYKAZ_STAWEK_AMORTYZACYJNYCH: tuple[WierszWykazu, ...] = (
 # jednorazowego odpisu i limity samochodu osobowego (art. 23 ust. 1 pkt 4).
 AMORT_DEGRESYWNA_WSPOLCZYNNIK = "amort_degresywna_wspolczynnik"
 #: Ten sam współczynnik w CIT (art. 16k ust. 1). Osobny klucz: CIT sprawdzono wstecz do 2000 r.,
-#: a PIT (art. 22k) zostaje przy 2026, bo jego historii nie sprawdzono.
+#: a PIT (art. 22k) obowiązuje od 2018 r., jak w rejestrze.
 AMORT_DEGRESYWNA_WSPOLCZYNNIK_CIT = "amort_degresywna_wspolczynnik_cit"
 AMORT_JEDNORAZOWY_LIMIT_EURO = "amort_jednorazowy_limit_euro"
 AMORT_JEDNORAZOWY_PROG_ZL = "amort_jednorazowy_prog_zl"
@@ -4259,12 +4259,12 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=AMORT_DEGRESYWNA_WSPOLCZYNNIK,
         wartosc=Decimal("2.0"),
-        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_od=date(2018, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
             "art. 22k ust. 1 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): odpis w pierwszym roku "
             "używania maszyny lub środka transportu (bez samochodów osobowych) z podwyższeniem "
-            "stawki Wykazu współczynnikiem niewyższym niż 2,0."
+            "stawki Wykazu współczynnikiem niewyższym niż 2,0. Od 2018 r. wartość jest ta sama, a wcześniejszych lat reguła nie obejmuje."
         ),
         podstawy=(Podstawa("DU/1991/350", "art. 22k ust. 1"),),
     ),
@@ -4287,22 +4287,22 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=AMORT_JEDNORAZOWY_LIMIT_EURO,
         wartosc=Decimal("50000"),
-        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_od=date(2018, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
             "art. 22k ust. 7 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): limit jednorazowych odpisów "
-            "w roku podatkowym, w euro; przeliczenie na złote wg art. 22k ust. 12."
+            "w roku podatkowym, w euro; przeliczenie na złote wg art. 22k ust. 12. Od 2018 r. wartość jest ta sama, a wcześniejszych lat reguła nie obejmuje."
         ),
         podstawy=(Podstawa("DU/1991/350", "art. 22k ust. 7"),),
     ),
     Regula(
         klucz=AMORT_JEDNORAZOWY_PROG_ZL,
         wartosc=Decimal("10000"),
-        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_od=date(2018, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
             "art. 22k ust. 9 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): odpisy od wartości początkowej "
-            "nieprzekraczającej 10 000 zł nie wchodzą do limitu jednorazowych odpisów."
+            "nieprzekraczającej 10 000 zł nie wchodzą do limitu jednorazowych odpisów. Próg 10 000 zł obowiązuje od 1.01.2018 na podstawie DU/2017/2175."
         ),
         podstawy=(Podstawa("DU/1991/350", "art. 22k ust. 9"),),
     ),
@@ -4514,7 +4514,7 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=CIT_ZLE_DLUGI_DNI,
         wartosc=Decimal("90"),
-        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_od=date(2020, 1, 1),
         obowiazuje_do=None,
         zrodlo="art. 18f ust. 1 pkt 1 i 2 ustawy o CIT (t.j. Dz.U. 2026 poz. 554): 90 dni od dnia upływu terminu zapłaty, liczonych od pierwszego dnia po terminie (ust. 11).",
         zakres=ZAKRES_CIT,
@@ -4527,7 +4527,7 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=CIT_ZLE_DLUGI_LAT_OD_FAKTURY,
         wartosc=Decimal("2"),
-        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_od=date(2020, 1, 1),
         obowiazuje_do=None,
         zrodlo="art. 18f ust. 10 pkt 2 ustawy o CIT (t.j. Dz.U. 2026 poz. 554): od daty wystawienia faktury nie mogą upłynąć 2 lata, licząc od końca roku kalendarzowego wystawienia.",
         zakres=ZAKRES_CIT,
@@ -5260,11 +5260,11 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=WNIP_OKRES_LICENCJA_PROGRAM,
         wartosc=Decimal("24"),
-        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_od=date(2018, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
             "art. 22m ust. 1 pkt 1 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): okres odpisów od licencji "
-            "(sublicencji) na programy komputerowe oraz od praw autorskich nie krótszy niż 24 miesiące."
+            "(sublicencji) na programy komputerowe oraz od praw autorskich nie krótszy niż 24 miesiące. Od 2018 r. wartość jest ta sama, a wcześniejszych lat reguła nie obejmuje."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1991/350", "art. 22m ust. 1 pkt 1"),),
@@ -5272,12 +5272,12 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=WNIP_OKRES_LICENCJA_FILM_EMISJA,
         wartosc=Decimal("24"),
-        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_od=date(2018, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
             "art. 22m ust. 1 pkt 2 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): okres odpisów od licencji "
             "na wyświetlanie filmów oraz na emisję programów radiowych i telewizyjnych nie krótszy niż "
-            "24 miesiące (ust. 2: krótszy okres z umowy)."
+            "24 miesiące (ust. 2: krótszy okres z umowy). Od 2018 r. wartość jest ta sama, a wcześniejszych lat reguła nie obejmuje."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1991/350", "art. 22m ust. 1 pkt 2"),),
@@ -5285,11 +5285,11 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=WNIP_OKRES_PRACE_ROZWOJOWE,
         wartosc=Decimal("12"),
-        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_od=date(2018, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
             "art. 22m ust. 1 pkt 3 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): okres odpisów od poniesionych "
-            "kosztów zakończonych prac rozwojowych nie krótszy niż 12 miesięcy."
+            "kosztów zakończonych prac rozwojowych nie krótszy niż 12 miesięcy. Od 2018 r. wartość jest ta sama, a wcześniejszych lat reguła nie obejmuje."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1991/350", "art. 22m ust. 1 pkt 3"),),
@@ -5297,11 +5297,11 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=WNIP_OKRES_POZOSTALE,
         wartosc=Decimal("60"),
-        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_od=date(2018, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
             "art. 22m ust. 1 pkt 4 ustawy o PIT (t.j. Dz.U. 2026 poz. 592): okres odpisów od pozostałych "
-            "wartości niematerialnych i prawnych nie krótszy niż 60 miesięcy."
+            "wartości niematerialnych i prawnych nie krótszy niż 60 miesięcy. Od 2018 r. wartość jest ta sama, a wcześniejszych lat reguła nie obejmuje."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1991/350", "art. 22m ust. 1 pkt 4"),),

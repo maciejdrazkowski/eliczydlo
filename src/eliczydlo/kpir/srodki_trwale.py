@@ -854,7 +854,7 @@ def koszt_samochodu_zakupu(kwota: Decimal, samochod: SamochodZakupu, na_dzien: d
 
 
 def _sprawdz_wspolczynnik_degresywny(data_przyjecia: date) -> None:
-    """Współczynnik degresywny z art. 22k ust. 1 (rejestr: 2,0 od 1.01.2026) musi istnieć dla roku
+    """Współczynnik degresywny z art. 22k ust. 1 (rejestr: 2,0 od 1.01.2018) musi istnieć dla roku
     pierwszego odpisu. Bez niego plan rzuca `podatki.brak_reguly`, a składnik już zapisany psuje
     listę wszystkich środków, więc odmowa idzie przed INSERT-em. Program nie zgaduje współczynnika."""
     rok = int(miesiac_pierwszego_odpisu(data_przyjecia)[:4])
@@ -865,7 +865,8 @@ def _sprawdz_wspolczynnik_degresywny(data_przyjecia: date) -> None:
         raise KpirError(
             f"Odpis degresywny za {rok} rok wymaga współczynnika z art. 22k ust. 1 ustawy o PIT, "
             f"a program zna go od {rejestr_regul.poczatek(klucz).isoformat()}, więc za ten rok nie zgaduje go. "
-            "Przy tej dacie przyjęcia wybierz metodę liniową.",
+            "Jeżeli środek nie był jeszcze amortyzowany, wybierz metodę liniową. "
+            "Środka amortyzowanego już metodą degresywną tą drogą nie przyjmiesz.",
             kod="kpir.degresywna_brak_wspolczynnika",
         ) from blad
 

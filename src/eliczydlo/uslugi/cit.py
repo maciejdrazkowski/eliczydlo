@@ -863,6 +863,9 @@ def kandydaci_zlych_dlugow(
         ujete = _etapy_ujete(conn, r.id)
         do_ujecia: Decimal | None
         if "dzien_90" not in ujete:
+            # Zapłacony w całości nie ma czego ujmować, więc nie pyta o reguły z dat jego operacji i terminu.
+            if r.rozliczony:
+                continue
             if not _w_okresie_ulgi(r, na_dzien):
                 continue
             etap = "dzien_90"
