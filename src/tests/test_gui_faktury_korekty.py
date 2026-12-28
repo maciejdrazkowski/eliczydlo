@@ -76,7 +76,7 @@ def watek_gotowy(qtbot, tmp_path, pomost_zadan):
 def _ekran(qtbot, cfg, watek, srodowisko: str = "test") -> EkranFakturyKorekty:
     # Środowisko tylko w sesji: wybór nie trafia do QSettings i nie przecieka do innych testów.
     stan = StanAplikacji(
-        rok_domyslny=2026, srodowisko_domyslne="test", entity_id=_NIP, srodowisko_tylko_w_sesji=True
+        srodowisko_domyslne="test", entity_id=_NIP, srodowisko_tylko_w_sesji=True
     )
     stan.ksef_srodowisko = srodowisko
     ekran = EkranFakturyKorekty(cfg, watek, stan)

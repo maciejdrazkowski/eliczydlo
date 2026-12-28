@@ -343,7 +343,7 @@ def test_rok_bez_wpisow_pokazuje_stan_pusty_nie_okno_bledu(
     zapadka NIE łapie ani jednego okna błędu (`len(zapadka_okien_bledu) ==
     0`)."""
     cfg, watek, _ = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranZamkniecia(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -364,7 +364,7 @@ def test_ekran_ma_dokladnie_jeden_przycisk_glowny(qtbot, watek_gotowy):
     `rola="glowny"` — tu „Zamknij rok" (cel ekranu), nie „Zamknij
     miesiąc" (krok pośredni, powtarzany 12x/rok)."""
     cfg, watek, _ = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranZamkniecia(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -382,7 +382,7 @@ def test_checklist_miesiaca_i_przycisk_gotowy_do_zamkniecia(qtbot, tmp_path, pom
         qtbot, pomost_zadan, tmp_path, lambda conn: _wpis_kosztowy(conn, miesiac=f"{ROK}-01")
     )
     try:
-        stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+        stan = StanAplikacji(srodowisko_domyslne="test")
         ekran = EkranZamkniecia(cfg, watek, stan)
         qtbot.addWidget(ekran)
 
@@ -428,7 +428,7 @@ def test_zamkniecie_miesiaca_mutuje_i_odswieza(qtbot, tmp_path, pomost_zadan, mo
         qtbot, pomost_zadan, tmp_path, lambda conn: _wpis_kosztowy(conn, miesiac=f"{ROK}-01")
     )
     try:
-        stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+        stan = StanAplikacji(srodowisko_domyslne="test")
         ekran = EkranZamkniecia(cfg, watek, stan)
         qtbot.addWidget(ekran)
 
@@ -506,7 +506,7 @@ def test_zamkniecie_roku_mutuje(qtbot, tmp_path, pomost_zadan, monkeypatch):
         qtbot, pomost_zadan, tmp_path, _rok_gotowy_do_zamkniecia
     )
     try:
-        stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+        stan = StanAplikacji(srodowisko_domyslne="test")
         ekran = EkranZamkniecia(cfg, watek, stan)
         qtbot.addWidget(ekran)
 
@@ -558,7 +558,7 @@ def test_bramka_remanentow_widoczna_przed_kliknieciem_rok_pusty(
     bramka pokazana PRZED kliknięciem, nie jako okno
     błędu po nim."""
     cfg, watek, sciezka_bazy = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranZamkniecia(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -583,7 +583,7 @@ def test_bramka_remanentu_poczatkowego_zablokowana_gdy_sa_wczesniejsze_wpisy(
         qtbot, pomost_zadan, tmp_path, lambda conn: _wpis_kosztowy(conn, miesiac=f"{ROK}-01")
     )
     try:
-        stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+        stan = StanAplikacji(srodowisko_domyslne="test")
         ekran = EkranZamkniecia(cfg, watek, stan)
         qtbot.addWidget(ekran)
 
@@ -604,7 +604,7 @@ def test_wpisanie_remanentu_poczatkowego_z_ekranu_mutuje_i_odswieza(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch
 ):
     cfg, watek, sciezka_bazy = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranZamkniecia(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -678,7 +678,7 @@ def test_wpisanie_remanentu_koncowego_z_ekranu_mutuje_i_odswieza(
         ),
     )
     try:
-        stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+        stan = StanAplikacji(srodowisko_domyslne="test")
         ekran = EkranZamkniecia(cfg, watek, stan)
         qtbot.addWidget(ekran)
 
@@ -756,7 +756,7 @@ def test_remanent_koncowy_z_pozycji_ekranu_daje_poprawny_dochod_roczny_po_zamkni
         qtbot, pomost_zadan, tmp_path, _rok_gotowy_bez_remanentu_koncowego
     )
     try:
-        stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+        stan = StanAplikacji(srodowisko_domyslne="test")
         ekran = EkranZamkniecia(cfg, watek, stan)
         qtbot.addWidget(ekran)
 
@@ -859,7 +859,7 @@ def test_remanent_koncowy_spis_pusty_z_ekranu_daje_poprawny_dochod_roczny_po_zam
         qtbot, pomost_zadan, tmp_path, _rok_gotowy_bez_remanentu_koncowego
     )
     try:
-        stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+        stan = StanAplikacji(srodowisko_domyslne="test")
         ekran = EkranZamkniecia(cfg, watek, stan)
         qtbot.addWidget(ekran)
 
@@ -1062,7 +1062,7 @@ def test_zamknij_miesiac_odmawia_gdy_stan_nie_zgadza_sie_z_selektorem(
             lambda self: QDialog.DialogCode.Accepted,
         )
 
-        stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+        stan = StanAplikacji(srodowisko_domyslne="test")
 
         # Domyślny jest ostatni skończony miesiąc, więc grudzień wybiera ekran oglądany w styczniu.
         class _StyczenPoRoku(date):
@@ -1209,7 +1209,7 @@ def test_furtka_mimo_ostrzezen_widoczna_tylko_gdy_wszystkie_blokady_obchodzalne(
         qtbot, pomost_zadan, tmp_path, lambda conn: _wpis_kosztowy(conn, miesiac=f"{ROK}-01")
     )
     try:
-        stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+        stan = StanAplikacji(srodowisko_domyslne="test")
         ekran = EkranZamkniecia(cfg, watek, stan)
         qtbot.addWidget(ekran)
 
@@ -1254,7 +1254,7 @@ def test_furtka_mimo_ostrzezen_przekazuje_flage_i_uzasadnienie_do_zamkniecia(
         qtbot, pomost_zadan, tmp_path, lambda conn: _wpis_kosztowy(conn, miesiac=f"{ROK}-01")
     )
     try:
-        stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+        stan = StanAplikacji(srodowisko_domyslne="test")
         ekran = EkranZamkniecia(cfg, watek, stan)
         qtbot.addWidget(ekran)
 
@@ -1367,7 +1367,7 @@ def test_sekcje_kpir_chowane_dla_jdg_a_okres_ukryty(qtbot, tmp_path, watek_gotow
     Jeden ekran na jednym wątku: `EkranZamkniecia` rejestruje swoje id w `router_bledow` w konstruktorze,
     więc dwa ekrany na tym samym wątku dzieliłyby id (`ValueError`). Ekran spółki ma osobny test."""
     _, watek, _ = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran_jdg = EkranZamkniecia(_cfg(tmp_path), watek, stan)
     qtbot.addWidget(ekran_jdg)
 
@@ -1380,7 +1380,7 @@ def test_sekcje_kpir_chowane_dla_spolki_a_okres_pokazany(qtbot, tmp_path, watek_
     początkowego jest aktywny, a odmowa `wymagaj_ksiege_podatkowej` przychodzi dopiero po wpisaniu spisu
     i potwierdzeniu. Sekcja okresu obrotowego jest pokazana. Ekran JDG ma osobny test (jeden ekran na wątek)."""
     _, watek, _ = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran_spolka = EkranZamkniecia(_cfg_spolki(tmp_path), watek, stan)
     qtbot.addWidget(ekran_spolka)
 
@@ -1395,7 +1395,7 @@ def test_wynik_remanentu_poczatkowego_pokazuje_niezgodnosc_ciaglosci(
     poprzedniego, tak jak wiersz poleceń. Ręcznie: początkowy 2026 = 4000,00 zł, końcowy 2025 =
     40000,00 zł, różnica 4000,00 − 40000,00 = −36000,00 zł."""
     cfg, watek, _ = watek_gotowy
-    ekran = EkranZamkniecia(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+    ekran = EkranZamkniecia(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     komunikaty: list[str] = []
     monkeypatch.setattr(
@@ -1448,7 +1448,7 @@ def test_pusty_formularz_bez_deklaracji_nie_otwiera_potwierdzenia(
         qtbot, pomost_zadan, tmp_path, _rok_gotowy_bez_remanentu_koncowego
     )
     try:
-        stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+        stan = StanAplikacji(srodowisko_domyslne="test")
         ekran = EkranZamkniecia(cfg, watek, stan)
         qtbot.addWidget(ekran)
 
@@ -1500,7 +1500,7 @@ def test_anulowana_furtka_mimo_ostrzezen_nic_nie_zamyka(qtbot, tmp_path, pomost_
         qtbot, pomost_zadan, tmp_path, lambda conn: _wpis_kosztowy(conn, miesiac=f"{ROK}-01")
     )
     try:
-        stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+        stan = StanAplikacji(srodowisko_domyslne="test")
         ekran = EkranZamkniecia(cfg, watek, stan)
         qtbot.addWidget(ekran)
 
@@ -1553,7 +1553,7 @@ def test_furtka_mimo_ostrzezen_odmawia_gdy_stan_nie_zgadza_sie_z_selektorem(
         qtbot, pomost_zadan, tmp_path, lambda conn: _wpis_kosztowy(conn, miesiac=f"{ROK}-01")
     )
     try:
-        stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+        stan = StanAplikacji(srodowisko_domyslne="test")
         ekran = EkranZamkniecia(cfg, watek, stan)
         qtbot.addWidget(ekran)
 
@@ -1614,7 +1614,7 @@ def test_anulowane_zamkniecie_miesiaca_nic_nie_zamyka(qtbot, tmp_path, pomost_za
         qtbot, pomost_zadan, tmp_path, lambda conn: _wpis_kosztowy(conn, miesiac=f"{ROK}-01")
     )
     try:
-        stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+        stan = StanAplikacji(srodowisko_domyslne="test")
         ekran = EkranZamkniecia(cfg, watek, stan)
         qtbot.addWidget(ekran)
 
@@ -1656,7 +1656,7 @@ def test_anulowany_remanent_poczatkowy_nic_nie_zapisuje(qtbot, tmp_path, pomost_
     MUTACJA: usunięcie `if potwierdzenie.exec() != Accepted: return` w `_wpisz_remanent_poczatkowy`."""
     cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
     try:
-        stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+        stan = StanAplikacji(srodowisko_domyslne="test")
         ekran = EkranZamkniecia(cfg, watek, stan)
         qtbot.addWidget(ekran)
 
@@ -1701,7 +1701,7 @@ def test_anulowany_remanent_koncowy_nic_nie_zapisuje(qtbot, tmp_path, pomost_zad
         qtbot, pomost_zadan, tmp_path, _rok_gotowy_bez_remanentu_koncowego
     )
     try:
-        stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+        stan = StanAplikacji(srodowisko_domyslne="test")
         ekran = EkranZamkniecia(cfg, watek, stan)
         qtbot.addWidget(ekran)
 

@@ -68,7 +68,7 @@ from tests.conftest import NIP_TESTOWY
 
 
 def _stan(rok: int = 2026, srodowisko: str = "test", *, entity_id: str) -> StanAplikacji:
-    return StanAplikacji(rok_domyslny=rok, srodowisko_domyslne=srodowisko, entity_id=entity_id)
+    return StanAplikacji(srodowisko_domyslne=srodowisko, entity_id=entity_id)
 
 
 def _zapisz_config(tmp_path: Path) -> Path:

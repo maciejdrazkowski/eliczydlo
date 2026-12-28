@@ -88,7 +88,7 @@ def uruchom(qtbot, tmp_path, komunikaty):
         watki.append(watek)
         with qtbot.waitSignal(watek.gotowy, timeout=60000):
             watek.start()
-        glowne = OknoGlowne(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+        glowne = OknoGlowne(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
         qtbot.addWidget(glowne)
         return SimpleNamespace(cfg=cfg, watek=watek, glowne=glowne)
 

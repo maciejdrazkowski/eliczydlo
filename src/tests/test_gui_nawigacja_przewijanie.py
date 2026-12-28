@@ -83,7 +83,7 @@ def okno_1180(qtbot, arkusz, tmp_path, szablon_bazy):
     watek = WatekBazy(cfg, tmp_path / "test.db")
     with qtbot.waitSignal(watek.gotowy, timeout=5000):
         watek.start()
-    okno = OknoGlowne(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    okno = OknoGlowne(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(okno)
     okno.resize(1180, 820)
     okno.show()

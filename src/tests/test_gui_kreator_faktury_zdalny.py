@@ -49,7 +49,7 @@ def _zbuduj_kreator(qtbot, watek_gotowy, pomost_zadan, monkeypatch, klient_http)
     monkeypatch.setattr(
         kreator_modul.QMessageBox, "information", lambda *a, **k: komunikaty.append(a[2])
     )
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
         dialog = KreatorFakturyDialog(cfg, watek, stan, 2026, http_klient_testowy=klient_http)
         qtbot.addWidget(dialog)

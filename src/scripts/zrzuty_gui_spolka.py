@@ -272,7 +272,6 @@ def _wyczysc_nieaktualne(nazwy_z_biegu: list[str]) -> None:
 
 def _gotowy() -> None:
     stan = StanAplikacji(
-        rok_domyslny=cfg.data_rozpoczecia.year,
         srodowisko_domyslne=cfg.ksef_srodowisko_domyslne,
         entity_id=cfg.firma_nip,
     )

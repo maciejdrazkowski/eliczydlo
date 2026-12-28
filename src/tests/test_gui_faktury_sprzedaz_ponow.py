@@ -218,7 +218,7 @@ def _teksty(okno) -> str:
 def test_przycisk_ponowienia_jest_tylko_dla_szkicu_z_zamknieta_proba(qtbot, watek_ponow, pomost_zadan, monkeypatch):
     cfg, watek, sciezka_bazy = watek_ponow
     faktura_id, _ = _zasiej_szkic_z_zamknieta_proba(cfg, sciezka_bazy, monkeypatch)
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturySprzedazy(cfg, watek, stan)
     qtbot.addWidget(ekran)
     _odswiez(qtbot, pomost_zadan, ekran)
@@ -239,7 +239,7 @@ def test_ponowienie_czyta_podsumowanie_a_anulowanie_nic_nie_zleca(qtbot, watek_p
     """Krok 1 zleca tylko odczyt podsumowania. Anulowany dialog kroku 2 nie zleca wysyłki."""
     cfg, watek, sciezka_bazy = watek_ponow
     faktura_id, zapisane = _zasiej_szkic_z_zamknieta_proba(cfg, sciezka_bazy, monkeypatch)
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturySprzedazy(cfg, watek, stan)
     qtbot.addWidget(ekran)
     _odswiez(qtbot, pomost_zadan, ekran)
@@ -260,7 +260,7 @@ def test_ponowienie_czyta_podsumowanie_a_anulowanie_nic_nie_zleca(qtbot, watek_p
 def test_zatwierdzone_ponowienie_wysyla_ten_sam_xml_przez_watek(qtbot, watek_ponow, pomost_zadan, monkeypatch):
     cfg, watek, sciezka_bazy = watek_ponow
     faktura_id, zapisane = _zasiej_szkic_z_zamknieta_proba(cfg, sciezka_bazy, monkeypatch)
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturySprzedazy(cfg, watek, stan)
     qtbot.addWidget(ekran)
     _odswiez(qtbot, pomost_zadan, ekran)
@@ -293,7 +293,7 @@ def test_zatwierdzone_ponowienie_wysyla_ten_sam_xml_przez_watek(qtbot, watek_pon
 def test_okno_pokazuje_plan_do_wznowienia_tylko_gdy_plan_zostal(qtbot, watek_ponow, monkeypatch):
     """Wynik ponowienia z planem w `wystawiana` mówi o nim w oknie z poleceniem CLI; bez planu komunikat go nie ma."""
     cfg, watek, _ = watek_ponow
-    ekran = EkranFakturySprzedazy(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranFakturySprzedazy(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     komunikaty: list[str] = []
     monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda *a, **k: komunikaty.append(a[2]))
@@ -376,7 +376,7 @@ def test_okno_przekazuje_wybrana_forme_zaplaty_do_ponowienia(qtbot, watek_ponow,
     """Forma wybrana w potwierdzeniu idzie do ponowienia tym samym wywołaniem, które zleca wysyłkę."""
     cfg, watek, sciezka_bazy = watek_ponow
     faktura_id, _zapisane = _zasiej_szkic_z_zamknieta_proba(cfg, sciezka_bazy, monkeypatch)
-    ekran = EkranFakturySprzedazy(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranFakturySprzedazy(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     _odswiez(qtbot, pomost_zadan, ekran)
     _wycisz_okna(monkeypatch)
@@ -431,7 +431,7 @@ def test_zamknij_szkic_przycisk_czynny_dopiero_z_uzasadnieniem_i_frazy(qtbot):
 def test_przycisk_zamknij_szkic_czynny_tylko_dla_zamkniecie_mozliwe(qtbot, watek_ponow, pomost_zadan, monkeypatch):
     cfg, watek, sciezka_bazy = watek_ponow
     faktura_id, _ = _zasiej_szkic_z_zamknieta_proba(cfg, sciezka_bazy, monkeypatch)
-    ekran = EkranFakturySprzedazy(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranFakturySprzedazy(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     _odswiez(qtbot, pomost_zadan, ekran)
 
@@ -452,7 +452,7 @@ def test_przycisk_zamknij_szkic_czynny_tylko_dla_zamkniecie_mozliwe(qtbot, watek
 def test_zatwierdzone_zamkniecie_szkicu_zleca_uzasadnienie_i_potwierdzenie(qtbot, watek_ponow, pomost_zadan, monkeypatch):
     cfg, watek, sciezka_bazy = watek_ponow
     faktura_id, zapisane = _zasiej_szkic_z_zamknieta_proba(cfg, sciezka_bazy, monkeypatch)
-    ekran = EkranFakturySprzedazy(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranFakturySprzedazy(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     _odswiez(qtbot, pomost_zadan, ekran)
     wiersz = _wiersz(sciezka_bazy, faktura_id)

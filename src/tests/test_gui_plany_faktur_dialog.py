@@ -70,7 +70,7 @@ def okno_z_powloka(qtbot) -> QWidget:
 
 @pytest.fixture
 def dialog(qtbot, cfg, watek, okno_z_powloka) -> okno_planow.PlanyFakturDialog:
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     okno = okno_planow.PlanyFakturDialog(cfg, watek, stan, parent=okno_z_powloka)
     qtbot.addWidget(okno)
     return okno
@@ -467,7 +467,7 @@ def test_wystawienie_zleca_srodowisko_z_paska_i_pokazuje_je_w_potwierdzeniu(
     """Zlecenie niesie środowisko z paska (`StanAplikacji`), nie na sztywno. Sesja
     z `srodowisko_tylko_w_sesji` omija QSettings, więc wynik nie zależy od maszyny."""
     dialog._stan = StanAplikacji(
-        rok_domyslny=2026, srodowisko_domyslne="test", srodowisko_tylko_w_sesji=True
+        srodowisko_domyslne="test", srodowisko_tylko_w_sesji=True
     )
     _pytania(monkeypatch, [])
     potwierdzenia = _potwierdzenia_nieodwracalne(monkeypatch, [True])

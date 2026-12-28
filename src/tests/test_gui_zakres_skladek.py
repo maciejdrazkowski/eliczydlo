@@ -89,7 +89,7 @@ def ekran_z_kodem(qtbot, tmp_path, pomost_zadan):
         with qtbot.waitSignal(watek.gotowy, timeout=5000):
             watek.start()
         watki.append(watek)
-        ekran = EkranPodatki(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+        ekran = EkranPodatki(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
         qtbot.addWidget(ekran)
         return cfg, watek, ekran
 

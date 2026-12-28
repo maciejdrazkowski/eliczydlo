@@ -276,7 +276,7 @@ def _kreator(qtbot, pomost_zadan, wynik) -> tuple[KreatorFakturyDialog, WatekBaz
     pomost_zadan.sledz(watek)
     with qtbot.waitSignal(watek.gotowy, timeout=5000):
         watek.start()
-    stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     dialog = KreatorFakturyDialog(cfg, watek, stan, ROK)
     qtbot.addWidget(dialog)
     return dialog, watek

@@ -35,7 +35,7 @@ def _ekran_z_faktura(qtbot, watek_gotowy, *, waluta: str):
     _wstaw_fakture_zakupu(watek.conn)
     watek.conn.execute("UPDATE faktura_zakupu SET waluta = ? WHERE id = 1", (waluta,))
     watek.conn.commit()
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
     return ekran

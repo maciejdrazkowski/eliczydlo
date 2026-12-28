@@ -61,7 +61,7 @@ def test_pasek_srodowiska_ma_ta_sama_wysokosc_na_krotkim_i_dlugim_ekranie(
     qtbot, watek_gotowy
 ):
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     okno = OknoGlowne(cfg, watek, stan)
     qtbot.addWidget(okno)
     okno.resize(1100, 700)

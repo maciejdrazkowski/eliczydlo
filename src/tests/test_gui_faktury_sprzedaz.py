@@ -282,7 +282,7 @@ def test_ekran_lista_pokazuje_status_przerwana_i_przyjeta(qtbot, watek_gotowy, p
     )
     conn.commit()
 
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturySprzedazy(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -322,7 +322,7 @@ def test_kreator_wykrywa_i_pokazuje_wznowienie_z_zalacznikiem_15(qtbot, watek_go
     )
     conn.commit()
 
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     # Konstrukcja dialogu MUSI być wewnątrz oczekiwania — dispatch
     # `_POL_SZKIC` dzieje się w `__init__`, przed powrotem konstruktora;
     # poza blokiem sygnał mógłby zdążyć wyemitować się, zanim nasłuch
@@ -424,7 +424,7 @@ def test_pelne_wystawienie_z_mockiem_ksef_przez_kreator(
     qtbot, watek_gotowy, pomost_zadan, mock_ksef_client, monkeypatch
 ):
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
 
     monkeypatch.setattr(
         kreator_modul.PotwierdzenieWysylkiDialog, "exec", lambda self: QDialog.DialogCode.Accepted
@@ -504,7 +504,7 @@ def test_wystawienie_z_kontrahentem_poza_biala_lista_pokazuje_ostrzezenie_a_fakt
     from eliczydlo.kontrahenci.bialalista import WynikWeryfikacji
 
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
 
     monkeypatch.setattr(
         kreator_modul.PotwierdzenieWysylkiDialog, "exec", lambda self: QDialog.DialogCode.Accepted
@@ -593,7 +593,7 @@ def test_wystawienie_z_kontrahentem_na_biala_liscie_bez_ostrzezenia(
     tu ZNALAZŁA kontrahenta i status się zgadza) — patrz dla tego
     samego rozróżnienia przy urzędzie skarbowym."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
 
     monkeypatch.setattr(
         kreator_modul.PotwierdzenieWysylkiDialog, "exec", lambda self: QDialog.DialogCode.Accepted
@@ -657,7 +657,7 @@ def test_stop_9a_pokazuje_modal_i_ponowienie_z_potwierdzeniem_zapisuje_dziennik(
     i zostawić ślad w dzienniku zdarzeń (`faktury.wystaw.wystaw` —
 : "zapisywane w dzienniku zdarzeń")."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
 
     monkeypatch.setattr(
         kreator_modul.PotwierdzenieWysylkiDialog, "exec", lambda self: QDialog.DialogCode.Accepted
@@ -833,7 +833,7 @@ def test_lista_pokazuje_brak_w_ksiegach_i_odblokowuje_przycisk(
     conn.row_factory = sqlite3.Row
     faktura_id = _zasiej_fakture_bez_ksiag(conn)
 
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturySprzedazy(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -870,7 +870,7 @@ def test_przycisk_dokancza_ksiegowanie_bez_dotykania_ksef(
     conn.row_factory = sqlite3.Row
     faktura_id = _zasiej_fakture_bez_ksiag(conn)
 
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturySprzedazy(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -946,7 +946,7 @@ def test_lista_pusta_pokazuje_zdanie_nie_pusta_tabele(qtbot, watek_gotowy, pomos
     liczbę wierszy — ten sam wzorzec co `test_gui_dokumenty.py::
     test_panele_lezace_i_duplikaty_puste_pokazuja_zdanie_nie_pusta_tabele`."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturySprzedazy(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -968,7 +968,7 @@ def test_lista_niepusta_nie_pokazuje_zdania_pustej_ewidencji(
     conn.row_factory = sqlite3.Row
     _zasiej_fakture_bez_ksiag(conn)
 
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturySprzedazy(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -992,7 +992,7 @@ def test_podmiot_zmieniony_czysci_etykiete_pusto(qtbot, watek_gotowy):
     wzorzec co bliźniaczy test w `test_gui_faktury_zakup.py`
     (`ekran._pokaz_pusto_lub_nie`)."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturySprzedazy(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -1057,7 +1057,7 @@ def test_wysylka_bez_lacza_nie_twierdzi_ze_faktura_nie_poszla(
     ODRADZAĆ ponowne wystawienie — a nie zapewniać, że nic się nie stało."""
     _lacze_pada_po_zalogowaniu(monkeypatch)
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     monkeypatch.setattr(
         kreator_modul.PotwierdzenieWysylkiDialog, "exec", lambda self: QDialog.DialogCode.Accepted
     )
@@ -1105,7 +1105,7 @@ def test_wysylka_bez_lacza_zostawia_probe_otwarta_w_bazie(
     sciezka_bazy = tmp_path / "test.db"
     _lacze_pada_po_zalogowaniu(monkeypatch)
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     monkeypatch.setattr(
         kreator_modul.PotwierdzenieWysylkiDialog, "exec", lambda self: QDialog.DialogCode.Accepted
     )
@@ -1142,7 +1142,7 @@ def test_sprawdzenie_nip_idzie_na_dzien_sprzedazy(
     pyta wykaz o dzień z pola „Data sprzedaży” (wczoraj), a nie o dzisiaj. Przed poprawką zawsze szło
     `date.today()`, więc wczorajszy status nigdy nie trafiał pod swój dzień i wystawienie kasowe go nie widziało."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     wczoraj = date.today() - timedelta(days=1)
     wywolane_dni: list[date] = []
     oryginal = polecenia.sprawdz_kontrahenta
@@ -1170,7 +1170,7 @@ def test_data_sprzedazy_w_przyszlosci_nie_pyta_wykazu(
     """E068: wykaz nie podaje stanu na dzień przyszły, więc „Sprawdź NIP” go nie pyta i nie zapisuje statusu pod
     datą, której jeszcze nie ma. Komunikat mówi, w którym dniu sprawdzić."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     jutro = date.today() + timedelta(days=1)
     wywolania: list[object] = []
     monkeypatch.setattr(polecenia, "sprawdz_kontrahenta", lambda *a, **k: wywolania.append(a))
@@ -1199,7 +1199,7 @@ def test_awaria_bialej_listy_nie_blokuje_wystawienia(
     wypisywało „Kontrahent NIEZNALEZIONY na białej liście VAT". To
     twierdzenie o kontrahencie, którego nikt nie sprawdził."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
 
     with _klient_zrywajacy_polaczenie() as klient:
         with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
@@ -1235,7 +1235,7 @@ def test_ekran_jest_zajety_w_trakcie_odswiezania(qtbot, watek_gotowy, pomost_zad
     odświeżenia. `odswiez` zleca DWA zadania, więc zajętość ma zejść
     dopiero po komplecie."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturySprzedazy(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -1266,7 +1266,7 @@ def test_zajetosc_schodzi_dopiero_po_obu_zleceniach(qtbot, watek_gotowy, pomost_
     mierzyłby szybkość maszyny, nie kontrakt (zmierzone — przechodził i
     dla licznika, i dla zwykłej flagi)."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturySprzedazy(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -1304,7 +1304,7 @@ def test_zmiana_podmiotu_zeruje_zajetosc(qtbot, watek_gotowy, pomost_zadan):
     zerowania ekran zostawałby zajęty NA ZAWSZE — z „Odśwież" wyłączonym,
     czyli bez możliwości naprawienia tego przez właściciela."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturySprzedazy(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -1327,7 +1327,7 @@ def test_zmiana_podmiotu_zeruje_zajetosc(qtbot, watek_gotowy, pomost_zadan):
 
 def _kreator_do_odmowy(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ostrzezenia: list[tuple[str, str]] = []
     monkeypatch.setattr(
         kreator_modul.QMessageBox,
@@ -1389,7 +1389,7 @@ def test_przycisk_email_zleca_adapter_z_dialogu_i_pokazuje_dowod(
     conn.row_factory = sqlite3.Row
     faktura_id = _zasiej_fakture_bez_ksiag(conn)
 
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturySprzedazy(cfg, watek, stan)
     qtbot.addWidget(ekran)
     _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
@@ -1450,7 +1450,7 @@ def test_anulowanie_dialogu_emaila_nie_zleca_niczego(
     conn.row_factory = sqlite3.Row
     _zasiej_fakture_bez_ksiag(conn)
 
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturySprzedazy(cfg, watek, stan)
     qtbot.addWidget(ekran)
     _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
@@ -1490,7 +1490,7 @@ def test_anulowanie_dialogu_wezwania_nie_zleca_niczego(
     conn.row_factory = sqlite3.Row
     _zasiej_fakture_do_wezwania(conn, cfg)
 
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturySprzedazy(cfg, watek, stan)
     qtbot.addWidget(ekran)
     _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
@@ -1528,7 +1528,7 @@ def test_wezwanie_z_okna_zapisuje_pdf_i_wpis_dziennika(
     conn.row_factory = sqlite3.Row
     _zasiej_fakture_do_wezwania(conn, cfg)
 
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturySprzedazy(cfg, watek, stan)
     qtbot.addWidget(ekran)
     _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
@@ -1676,7 +1676,7 @@ def _kreator_zagraniczny(qtbot, pomost_zadan, watek, cfg, klient) -> KreatorFakt
     """Kreator z nabywcą z UE i fakturą w EUR. Kursy wpisane ręcznie, bo okno
     przyjmuje je z pól, a nie z NBP; daty odpowiadają kursom (publikacja 24.08,
     wystawienie 25.08), tak jak w testach formularza."""
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
         dialog = KreatorFakturyDialog(cfg, watek, stan, 2026, http_klient_testowy=klient)
         qtbot.addWidget(dialog)
@@ -1818,7 +1818,7 @@ def test_okno_zapisuje_fp_w_rejestrze_i_nie_podwaja_sumy_jpk(
     z pola wyboru musi dojść do faktury i do rejestru VAT, inaczej JPK_V7M liczy sprzedaż
     dwa razy: K_19 = 2000,00 i K_20 = 460,00. Oczekiwane ręcznie: K_19 = 1000,00, K_20 = 230,00."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     monkeypatch.setattr(
         kreator_modul.PotwierdzenieWysylkiDialog, "exec", lambda self: QDialog.DialogCode.Accepted
     )
@@ -1869,7 +1869,7 @@ def test_okno_zapisuje_gtu_i_tp_w_rejestrze_vat(
     rejestru VAT ma kod 12 i tp = 1, a sumy JPK liczą K_19 = 1000,00 i K_20 = 230,00 (ręcznie). Przed
     poprawką okno nie miało pól GTU ani TP, więc żadne oznaczenie nie trafiało do rejestru."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     monkeypatch.setattr(
         kreator_modul.PotwierdzenieWysylkiDialog, "exec", lambda self: QDialog.DialogCode.Accepted
     )
@@ -1904,7 +1904,7 @@ def test_pole_zwolnienia_sme_bez_wartosci_domyslnej_idzie_do_formularza(qtbot, w
     """Pole „Zwolnienie SME, państwo” startuje puste (program nie zgaduje państwa) i trafia do
     formularza wystawienia dopiero po wpisaniu kraju."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
         dialog = KreatorFakturyDialog(cfg, watek, stan, 2026)
         qtbot.addWidget(dialog)
@@ -1937,7 +1937,7 @@ def test_blad_logowania_do_ksef_nie_zostawia_otwartej_proby(
 ):
     """Bez zalogowania nic nie wyszło: nie ma próby do rozstrzygnięcia, a wystawienie można ponowić od razu."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     monkeypatch.setattr(
         kreator_modul.PotwierdzenieWysylkiDialog, "exec", lambda self: QDialog.DialogCode.Accepted
     )

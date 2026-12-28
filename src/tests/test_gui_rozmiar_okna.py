@@ -61,7 +61,7 @@ def test_kazdy_ekran_miesci_sie_w_oknie(forma, qtbot, dwa_podmioty_jdg_i_spolka,
     with qtbot.waitSignal(watek.gotowy, timeout=5000):
         watek.start()
     try:
-        okno = OknoGlowne(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+        okno = OknoGlowne(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
         qtbot.addWidget(okno)
         okno.resize(1180, 820)
         okno.show()

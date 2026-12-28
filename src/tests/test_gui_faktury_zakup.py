@@ -150,7 +150,7 @@ def test_ekran_z_blednym_progiem_powstaje_i_mowi_co_poprawic(
     bo odświeżenie po księgowaniu nie może wyskoczyć z błędem po udanym zapisie: lista jest pusta."""
     cfg, watek = watek_gotowy
     cfg.dane_surowe["kpir"] = {"prog_reguly_zakupu": prog}
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
 
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
@@ -167,7 +167,7 @@ def test_naglowek_propozycji_spolki_nie_czyta_progu(
     cfg, watek = watek_gotowy
     cfg.dane_surowe["kpir"] = {"prog_reguly_zakupu": "3"}
     monkeypatch.setattr(ekran_modul, "prowadzi_ksiegi_handlowe", lambda _cfg: True)
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
 
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
@@ -181,7 +181,7 @@ def test_lista_pokazuje_faktury_zakupu_i_status(qtbot, watek_gotowy, pomost_zada
     cfg, watek = watek_gotowy
     _wstaw_fakture_zakupu(watek.conn)
 
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -268,7 +268,7 @@ def test_zaksieguj_do_kpir_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan,
     cfg, watek = watek_gotowy
     _wstaw_fakture_zakupu(watek.conn)
 
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -381,7 +381,7 @@ def test_pobierz_z_ksef_pokazuje_raport(qtbot, watek_gotowy, pomost_zadan, monke
     się WYŁĄCZNIE `.exec` (pętla modalna zawiesiłaby test), nigdy
     `__init__`."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -396,7 +396,7 @@ def test_pobierz_z_ksef_pokazuje_raport(qtbot, watek_gotowy, pomost_zadan, monke
 
     wynik_stub = _wynik_pull_stub()
     # Środowisko inne niż domyślne (`test`), tylko w pamięci okna: test nie czyta QSettings.
-    ekran._stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="prod", srodowisko_tylko_w_sesji=True)
+    ekran._stan = StanAplikacji(srodowisko_domyslne="prod", srodowisko_tylko_w_sesji=True)
     wywolania_pull: list[dict] = []
     monkeypatch.setattr(polecenia, "wykonaj_ksef_pull", _zapamietaj_pull(wynik_stub, wywolania_pull))
     monkeypatch.setattr(dialogi_ksef_modul.PobierzZKSeFDialog, "exec", _wypelnij_pobranie_od_daty)
@@ -490,7 +490,7 @@ def test_pobierz_z_ksef_odswieza_liste(qtbot, watek_gotowy, pomost_zadan, monkey
     mierzy mechanizm wprost: mutacja, która usunęłaby `self.odswiez`
     z gałęzi `_POL_PULL`, zostawiłaby licznik na 1 zamiast 2."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -515,7 +515,7 @@ def test_pobierz_z_ksef_odswieza_liste(qtbot, watek_gotowy, pomost_zadan, monkey
 
     wynik_stub = _wynik_pull_stub()
     # Środowisko inne niż domyślne (`test`), tylko w pamięci okna: test nie czyta QSettings.
-    ekran._stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="prod", srodowisko_tylko_w_sesji=True)
+    ekran._stan = StanAplikacji(srodowisko_domyslne="prod", srodowisko_tylko_w_sesji=True)
     wywolania_pull: list[dict] = []
     monkeypatch.setattr(polecenia, "wykonaj_ksef_pull", _zapamietaj_pull(wynik_stub, wywolania_pull))
     monkeypatch.setattr(dialogi_ksef_modul.PobierzZKSeFDialog, "exec", _wypelnij_pobranie_od_daty)
@@ -563,7 +563,7 @@ def test_pull_siec_niedostepna_pokazuje_zdanie_i_wylacza_pobierz(
     cfg, watek = watek_gotowy
     _wstaw_fakture_zakupu(watek.conn)
 
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -608,7 +608,7 @@ def test_pull_siec_niedostepna_ustepuje_po_odswiez(
     wyszarzony NA ZAWSZE po pierwszej awarii sieci, co jest gorsze niż
     stary stan (zwykłe okno błędu dawało chociaż możliwość ponowienia)."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -660,7 +660,7 @@ def test_pull_blad_inny_niz_siec_pokazuje_okno_i_nie_blokuje_przycisku(
     NIE problem transportu."""
 
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -696,7 +696,7 @@ def test_lista_pusta_pokazuje_zdanie_nie_pusta_tabele(qtbot, watek_gotowy, pomos
     `test_gui_dokumenty.py::
     test_panele_lezace_i_duplikaty_puste_pokazuja_zdanie_nie_pusta_tabele`."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -720,7 +720,7 @@ def test_lista_pusta_pokazuje_zdanie_nie_pusta_tabele(qtbot, watek_gotowy, pomos
 def test_lista_niepusta_nie_pokazuje_zdania_pustej_ewidencji(qtbot, watek_gotowy, pomost_zadan):
     cfg, watek = watek_gotowy
     _wstaw_fakture_zakupu(watek.conn)
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -744,7 +744,7 @@ def test_podmiot_zmieniony_czysci_etykiety_pusto_i_siec(qtbot, watek_gotowy, pom
     "sprawdzone, puste" / "KSeF nie odpowiada" o danych, których jeszcze
     nie miał jak sprawdzić dla TEGO podmiotu."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -774,7 +774,7 @@ def test_odmowa_kazdego_polecenia_zajmujacego_ekran_zdejmuje_zaslone(
     wewnętrzny, przemieszczenie i call-off nie zdejmowały zajętości po odmowie (albo nie miały właściciela
     w routerze), więc zasłona zostawała do restartu albo zmiany podmiotu."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
     # Tak jak handler przed zleceniem: ekran zajęty, zasłona pokazana.
@@ -801,7 +801,7 @@ def test_reprezentacja_jest_ukryta_na_ksiegach_handlowych(qtbot, watek_gotowy, p
     na spółce oba przyciski reprezentacji są ukryte, a nie wyszarzone jako oferta."""
     cfg, watek = watek_gotowy
     monkeypatch.setattr(ekran_modul, "prowadzi_ksiegi_handlowe", lambda _cfg: True)
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
     assert ekran._przycisk_reprezentacja.isHidden()
@@ -810,7 +810,7 @@ def test_reprezentacja_jest_ukryta_na_ksiegach_handlowych(qtbot, watek_gotowy, p
 
 def test_reprezentacja_jest_widoczna_w_jdg(qtbot, watek_gotowy, pomost_zadan):
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
     assert not ekran._przycisk_reprezentacja.isHidden()
@@ -822,7 +822,7 @@ def test_wycofanie_dostawy_zwalnia_ekran_i_odswieza_liste(qtbot, watek_gotowy, p
     listę. Przed poprawką polecenie nie było w `_POLECENIA_ZAJMUJACE` ani w `_wynik_gotowy`, więc zasłona
     „Wczytywanie danych…” zostawała do restartu."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
     komunikaty: list[tuple[str, str]] = []
@@ -855,7 +855,7 @@ def test_zapis_dowodu_i_stawki_przemieszczenia_nie_mowi_o_anulowaniu(
     """Zapis dowodu wywozu i stawki krajowej WDT z przemieszczenia pokazuje komunikat zapisu. Przed poprawką oba
     szły pod tytułem „Anulowanie”."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
     komunikaty: list[tuple[str, str]] = []
@@ -921,7 +921,7 @@ def _ekran_z_wycofaniem(qtbot, tmp_path, watek_gotowy, monkeypatch, odpowiedz_ta
     cfg, watek = watek_gotowy
     _wstaw_fakture_zakupu(watek.conn, faktura_id=7, numer="DE-0001")
     wiersz = _z_dysku(tmp_path / "test.db", lambda c: next(w for w in faktury_zakupu_roku(c, 2026) if w.id == 7))
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
     monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: wiersz)

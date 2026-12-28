@@ -82,7 +82,7 @@ def test_watek_bazy_startuje_i_migruje(watek_gotowy):
 
 def test_okno_glowne_startuje_i_pokazuje_wszystkie_ekrany(qtbot, watek_gotowy):
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     okno = OknoGlowne(cfg, watek, stan)
     qtbot.addWidget(okno)
 
@@ -130,7 +130,7 @@ Przedtem
     assert (numer, klucz, etykieta) == (7, "zamkniecie_krok7", "Zamknięcie")
 
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     okno = OknoGlowne(cfg, watek, stan)
     qtbot.addWidget(okno)
 
@@ -163,7 +163,7 @@ def test_skrzynka_i_historia_sa_wpiete_w_nawigacje_pod_swoimi_kluczami(
     from eliczydlo.gui.screens.skrzynka import EkranSkrzynka
 
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     okno = OknoGlowne(cfg, watek, stan)
     qtbot.addWidget(okno)
 
@@ -209,7 +209,7 @@ def test_cele_nawigacji_skrzynki_prowadza_do_istniejacych_ekranow(
     from eliczydlo.gui.screens.zamkniecia import EkranZamkniecia
 
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     okno = OknoGlowne(cfg, watek, stan)
     qtbot.addWidget(okno)
 
@@ -281,7 +281,7 @@ def test_okno_odswieza_skrzynke_i_historie_przy_starcie(
     monkeypatch.setattr(polecenia, "pobierz_strone_historii", _historia)
 
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     okno = OknoGlowne(cfg, watek, stan)
     qtbot.addWidget(okno)
 

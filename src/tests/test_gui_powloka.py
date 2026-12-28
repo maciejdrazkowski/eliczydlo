@@ -556,7 +556,7 @@ def test_zalegla_odpowiedz_ksiegi_nie_wpada_na_przelaczony_ekran(qtbot, watek_go
     testu. Odpowiedzi podajemy ręcznie, w tej samej kolejności, w jakiej
     wypuściłby je wątek (FIFO)."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     okno = OknoGlowne(cfg, watek, stan)
     qtbot.addWidget(okno)
     _uspokoj_kolejke_ksiegi(qtbot, okno)
@@ -605,7 +605,7 @@ def test_zalegly_blad_nie_pokazuje_okna_komunikatu(qtbot, watek_gotowy, monkeypa
     Inscenizacja jak w teście wyżej i z tego samego powodu (patrz
     `_uspokoj_kolejke_ksiegi` i komentarze tam)."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     okno = OknoGlowne(cfg, watek, stan)
     qtbot.addWidget(okno)
     _uspokoj_kolejke_ksiegi(qtbot, okno)
@@ -640,7 +640,7 @@ def test_blad_pulpitu_pokazuje_stan_bledu_na_ekranie(qtbot, watek_gotowy, monkey
     pierwszym otwarciu) — nie do odróżnienia od „sprawdzone, zero
     zaległości"."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     okno = OknoGlowne(cfg, watek, stan)
     qtbot.addWidget(okno)
     _uspokoj_kolejke_ksiegi(qtbot, okno)
@@ -673,7 +673,7 @@ def test_blad_ksiegi_pokazuje_stan_bledu_na_ekranie(qtbot, watek_gotowy, monkeyp
     albo pustą — nie do odróżnienia od roku bez wpisów, czyli od obrazu
     zerowego przychodu."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     okno = OknoGlowne(cfg, watek, stan)
     qtbot.addWidget(okno)
     _uspokoj_kolejke_ksiegi(qtbot, okno)
@@ -993,7 +993,7 @@ def _okno_po_pierwszym_odczycie(qtbot, pomost_zadan, watek_gotowy):
     prywatnej kolejce rewizji, bo tu badamy skutek KONKRETNEGO handlera
     (`_POL_PULPIT` -> stopka), a nie samo uspokojenie kolejki."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     with pomost_zadan.czekaj_na(qtbot, _POL_PULPIT, _POL_KSIEGA):
         okno = OknoGlowne(cfg, watek, stan)
         qtbot.addWidget(okno)

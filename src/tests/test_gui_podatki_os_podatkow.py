@@ -137,7 +137,7 @@ def _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=None):
 
 
 def _ekran(qtbot, cfg, watek) -> EkranPodatki:
-    e = EkranPodatki(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+    e = EkranPodatki(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(e)
     return e
 

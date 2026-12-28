@@ -110,7 +110,7 @@ def test_ekran_pokazuje_wpis_roku_z_bazy(qtbot, watek_gotowy):
     )
     conn.close()
 
-    stan = StanAplikacji(rok_domyslny=date.today().year, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranRyczalt(cfg, watek, stan)
     ekran.odswiez()
     qtbot.waitUntil(lambda: ekran._tabela.rowCount() == 1, timeout=5000)
@@ -122,7 +122,7 @@ def test_ekran_pokazuje_wpis_roku_z_bazy(qtbot, watek_gotowy):
 
 
 def test_ekran_podaza_za_rokiem_z_naglowka(qtbot, watek_gotowy):
-    """Zmiana roku w nagłówku (`stan.rok_podatkowy`) i `odswiez` pokazują ewidencję tego roku.
+    """Zmiana miesiąca w nagłówku (`ustaw_okres`) i `odswiez` pokazują ewidencję tego roku.
     Wpis z 2026 nie jest widoczny przy roku 2027 i wraca po przełączeniu na 2026.
     Najpierw czeka na wynik roku 2027 (pusty), żeby późna odpowiedź nie nadpisała roku 2026."""
     cfg, watek, sciezka_bazy = watek_gotowy
@@ -150,14 +150,15 @@ def test_ekran_podaza_za_rokiem_z_naglowka(qtbot, watek_gotowy):
     )
     conn.close()
 
-    stan = StanAplikacji(rok_domyslny=2027, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranRyczalt(cfg, watek, stan)
+    ekran.ustaw_okres("2027-06")
     ekran.odswiez()
     qtbot.waitUntil(lambda: ekran._suma.text().startswith("Wpisów: 0"), timeout=5000)
     assert ekran.tytul_karty.text() == "Ewidencja 2027"
     assert ekran._tabela.rowCount() == 0
 
-    stan.rok_podatkowy = 2026
+    ekran.ustaw_okres("2026-06")
     ekran.odswiez()
     qtbot.waitUntil(lambda: ekran._tabela.rowCount() == 1, timeout=5000)
     assert ekran.tytul_karty.text() == "Ewidencja 2026"
@@ -254,7 +255,7 @@ def test_dialog_jpk_korekta_domyslnie_wylaczona_i_zwracana(qtbot):
 
 def test_przycisk_zeznania_pit28_xml_jest_obok_wydruku(qtbot, watek_gotowy):
     cfg, watek, _sciezka_bazy = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranRyczalt(cfg, watek, stan)
     assert ekran._przycisk_pit28.text() == "Wydruk PIT-28…"
     assert ekran._przycisk_pit28_xml.text() == "Zeznanie PIT-28 (XML)…"
@@ -277,7 +278,7 @@ def test_zeznanie_pit28_xml_z_okna_zapisuje_plik(qtbot, tmp_path, pomost_zadan, 
     with qtbot.waitSignal(watek.gotowy, timeout=5000):
         watek.start()
     try:
-        stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+        stan = StanAplikacji(srodowisko_domyslne="test")
         ekran = EkranRyczalt(cfg, watek, stan)
         qtbot.addWidget(ekran)
         monkeypatch.setattr(_PitDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
@@ -306,7 +307,7 @@ def ekran_z_baza(qtbot, tmp_path, pomost_zadan):
     pomost_zadan.sledz(watek)
     with qtbot.waitSignal(watek.gotowy, timeout=5000):
         watek.start()
-    ekran = EkranRyczalt(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranRyczalt(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     yield cfg, watek, ekran
     watek.zatrzymaj()
@@ -559,7 +560,7 @@ def _pobierz_z_panelu(qtbot, otwarte: list[str], panel, plik: Path, tresc: bytes
 
 def test_jpk_i_zeznanie_z_okna_zdalnego_maja_pobranie_i_nazwe_na_serwerze(qtbot, okno, otwarte, monkeypatch):
     informacje, _ostrzezenia = _komunikaty(monkeypatch)
-    ekran = EkranRyczalt(okno.cfg, okno.watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranRyczalt(okno.cfg, okno.watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
 
     jpk = _plik_serwera(okno, "2026", "eksport", "JPK_EWP_2026-03-01_2026-03-31_cel0.xml", tresc=b"<JPK>")

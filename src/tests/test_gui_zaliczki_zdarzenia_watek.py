@@ -71,7 +71,7 @@ def test_ekran_zaliczek_czyta_liste_przez_watek_bazy_bez_bledu(qtbot, tmp_path, 
     """JDG na KPiR: ekran zleca listę zaliczek bez przychodu. Pusta baza daje pustą listę, a nie TypeError."""
     cfg, watek = _watek(qtbot, tmp_path, pomost_zadan)
     zamknij_watek.append(watek)
-    ekran = EkranFakturyZaliczkowej(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranFakturyZaliczkowej(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
 
     with pomost_zadan.czekaj_na(qtbot, _POL_LISTA):

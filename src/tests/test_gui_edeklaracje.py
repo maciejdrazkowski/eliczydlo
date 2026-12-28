@@ -115,7 +115,7 @@ def _bramka(monkeypatch, atrapa: Atrapa) -> None:
 
 
 def _ekran(qtbot, cfg, watek) -> EkranPodatki:
-    ekran = EkranPodatki(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranPodatki(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     ekran._selektor_rok_pit36l.setValue(2026)
     return ekran

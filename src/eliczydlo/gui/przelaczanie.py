@@ -249,7 +249,6 @@ class PrzelacznikPodmiotu(QObject):
         else:
             pozycje, ostrzezenie = pozycje_podmiotow(self._cfg, rejestr=self._rejestr)
         self._stan = StanAplikacji(
-            rok_domyslny=self._cfg.data_rozpoczecia.year,
             srodowisko_domyslne=self._cfg.ksef_srodowisko_domyslne,
             entity_id=self._cfg.firma_nip,
             srodowisko_tylko_w_sesji=self._watek.tryb_zdalny,

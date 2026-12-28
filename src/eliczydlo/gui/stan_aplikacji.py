@@ -1,6 +1,8 @@
-"""Preferencje GUI trwałe między uruchomieniami — rok podatkowy wybrany
-w Ustawieniach i środowisko KSeF
+"""Preferencje GUI trwałe między uruchomieniami — środowisko KSeF
 pokazywane w pasku.
+
+Rok i miesiąc okna nie są tu zapisane: wybiera się je w nagłówku okna i nie
+przechodzą do następnego uruchomienia.
 
 To NIE jest konfiguracja domenowa (`core.config`/`config.toml`) — to
 preferencja UI, więc mieszka w `QSettings` (mechanizm natywny Qt), nie w
@@ -31,7 +33,6 @@ from PySide6.QtCore import QSettings
 _ORGANIZACJA = "kowalski.example"
 _APLIKACJA = "eliczydlo-gui"
 
-_KLUCZ_ROK = "rok_podatkowy"
 _KLUCZ_SRODOWISKO = "ksef_srodowisko"
 
 #: Środowiska KSeF dopuszczone w pasku — dokładnie te
@@ -62,7 +63,6 @@ class StanAplikacji:
 
     def __init__(
         self,
-        rok_domyslny: int,
         srodowisko_domyslne: str,
         *,
         entity_id: str | None = None,
@@ -74,7 +74,6 @@ class StanAplikacji:
         wybór z laptopa nie przesłania configu serwera."""
         self._ustawienia = QSettings(_ORGANIZACJA, _APLIKACJA)
         self._srodowisko_sesji: str | None = srodowisko_domyslne if srodowisko_tylko_w_sesji else None
-        self._rok_domyslny = rok_domyslny
         self._srodowisko_domyslne = srodowisko_domyslne
         self._entity_id = entity_id
 
@@ -93,9 +92,9 @@ class StanAplikacji:
         przełączeniu podmiotu, a `QSettings` do tej chwili trzyma zapisy
         wyłącznie w pamięci. Zmierzone sondą w biegu:
 
-            stan.rok_podatkowy = 2087
+            stan.ksef_srodowisko = "prod"
             PRZED sync: <BRAK PLIKU>
-            PO sync: [podmiot] | 1122003017\\rok_podatkowy=2087
+            PO sync: [podmiot] | 1122003017\\ksef_srodowisko=prod
 
         Bez tego wywołania zaległy zapis trafia na dysk dopiero z
         destruktora porzuconego obiektu — a ten idzie przez zbieranie
@@ -120,20 +119,6 @@ class StanAplikacji:
         """Podmiot, którego preferencje ten obiekt czyta i zapisuje.
         `None` = magazyn wspólny (test pojedynczego ekranu)."""
         return self._entity_id
-
-    @property
-    def rok_podatkowy(self) -> int:
-        wartosc = self._ustawienia.value(self._klucz(_KLUCZ_ROK), self._rok_domyslny)
-        if not isinstance(wartosc, (int, float, str)):
-            return self._rok_domyslny
-        try:
-            return int(wartosc)
-        except (TypeError, ValueError):
-            return self._rok_domyslny
-
-    @rok_podatkowy.setter
-    def rok_podatkowy(self, rok: int) -> None:
-        self._ustawienia.setValue(self._klucz(_KLUCZ_ROK), int(rok))
 
     @property
     def ksef_srodowisko(self) -> str:

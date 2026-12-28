@@ -98,7 +98,7 @@ def _wstaw_fakture_zakupu(conn: sqlite3.Connection, *, faktura_id: int = 1) -> N
 
 
 def _ekran(qtbot, cfg, watek, pomost_zadan) -> EkranFakturyZakupu:
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test", entity_id=_NIP)
+    stan = StanAplikacji(srodowisko_domyslne="test", entity_id=_NIP)
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
     with pomost_zadan.czekaj_na(

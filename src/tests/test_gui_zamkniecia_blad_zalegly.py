@@ -70,7 +70,7 @@ def okno_z_powloka(qtbot) -> QWidget:
 
 @pytest.fixture
 def ekran(qtbot, cfg, watek, okno_z_powloka) -> EkranZamkniecia:
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     e = EkranZamkniecia(cfg, watek, stan, parent=okno_z_powloka)
     qtbot.addWidget(e)
     return e

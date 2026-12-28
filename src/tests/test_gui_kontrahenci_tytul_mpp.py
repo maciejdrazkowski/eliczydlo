@@ -46,7 +46,7 @@ def test_do_zaplaty_pokazuje_tytul_przelewu_z_numerem_ksef_i_kolumne_mpp(
         (str(sciezka), id_faktury),
     )
     watek.conn.commit()
-    ekran = EkranKontrahenci(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranKontrahenci(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
 
@@ -88,7 +88,7 @@ def test_zaplata_nieustalona_nie_pisze_o_braku_numeru_ksef(qtbot, watek_gotowy, 
         (date.today().isoformat(), fid),
     )
     watek.conn.commit()
-    ekran = EkranKontrahenci(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranKontrahenci(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
 

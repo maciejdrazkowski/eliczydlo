@@ -219,7 +219,7 @@ def test_zalegla_odpowiedz_nie_wpada_na_przelaczony_ekran_faktur_sprzedazy(
 ):
     from eliczydlo.gui.stan_aplikacji import StanAplikacji
 
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturySprzedazy(cfg, watek, stan, okno_z_powloka)
     _sprawdz_zapadke(
         ekran, okno_z_powloka, _POL_FAKTURY, ekran._model.rowCount, _faktury
@@ -249,7 +249,7 @@ def test_zalegla_odpowiedz_nie_wpada_na_przelaczony_ekran_kontrahentow(
 ):
     from eliczydlo.gui.stan_aplikacji import StanAplikacji
 
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranKontrahenci(cfg, watek, stan, okno_z_powloka)
     _sprawdz_zapadke(
         ekran, okno_z_powloka, _POL_KONTRAHENCI, ekran._model.rowCount, _kontrahenci

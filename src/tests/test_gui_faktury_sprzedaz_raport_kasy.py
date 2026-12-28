@@ -65,7 +65,7 @@ def _wypelnij_dialog(dialog) -> None:
 
 
 def _ekran_z_oknem(qtbot, cfg, watek, pomost_zadan, monkeypatch):
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturySprzedazy(cfg, watek, stan)
     qtbot.addWidget(ekran)
     with pomost_zadan.czekaj_na(
@@ -154,7 +154,7 @@ def test_odmowa_uslugi_pokazuje_blad_i_odblokowuje_ekran(
     """Odmowa usługi dla zlecenia z ekranu trafia do tego ekranu (router), a nie do domyślnego odbiorcy.
     Ekran schodzi z zajętości i przyciski wracają, zamiast zostać z zasłoną do restartu."""
     cfg, watek, _sciezka_bazy = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturySprzedazy(cfg, watek, stan)
     qtbot.addWidget(ekran)
     ekran._zlecenia_w_locie = 1

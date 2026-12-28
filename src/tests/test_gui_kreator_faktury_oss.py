@@ -24,7 +24,7 @@ from tests.test_gui_faktury_sprzedaz import watek_gotowy  # noqa: E402,F401 (fik
 
 
 def _kreator(qtbot, pomost_zadan, cfg, watek) -> KreatorFakturyDialog:
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
         dialog = KreatorFakturyDialog(cfg, watek, stan, 2026)
         qtbot.addWidget(dialog)
@@ -94,7 +94,7 @@ def test_wznowienie_szkicu_przywraca_oznaczenie_oss(qtbot, watek_gotowy, pomost_
     )
     conn.commit()
 
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
         dialog = KreatorFakturyDialog(cfg, watek, stan, 2026)
         qtbot.addWidget(dialog)

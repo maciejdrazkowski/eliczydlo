@@ -120,7 +120,7 @@ def _wypelnij_i_zatwierdz(self: ekran_modul._PrzychodDialog) -> QDialog.DialogCo
 
 def test_przychod_z_okna_zapisuje_wiersz_dziennik_i_csv(qtbot, watek_kpir, monkeypatch):
     monkeypatch.setattr(ekran_modul._PrzychodDialog, "exec", _wypelnij_i_zatwierdz)
-    glowne = OknoGlowne(watek_kpir.cfg, watek_kpir.watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+    glowne = OknoGlowne(watek_kpir.cfg, watek_kpir.watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(glowne)
     plik = watek_kpir.cfg.sciezka("eksport") / f"kpir-{ROK}.csv"
 

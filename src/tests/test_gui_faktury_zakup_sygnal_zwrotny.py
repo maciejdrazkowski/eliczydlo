@@ -72,7 +72,7 @@ def okno_z_powloka(qtbot) -> QWidget:
 @pytest.fixture
 def ekran(qtbot, cfg, watek, okno_z_powloka) -> EkranFakturyZakupu:
     e = EkranFakturyZakupu(
-        cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"),
+        cfg, watek, StanAplikacji(srodowisko_domyslne="test"),
         parent=okno_z_powloka,
     )
     qtbot.addWidget(e)

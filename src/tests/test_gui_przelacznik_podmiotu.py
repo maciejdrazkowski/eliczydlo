@@ -59,6 +59,7 @@ from eliczydlo.gui.screens.centrum_podmioty import EkranCentrumPodmioty
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import inicjacja, rejestr_podmiotow
+from eliczydlo.uslugi import okres as uslugi_okres
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 
 NIP_A = NIP_TESTOWY
@@ -256,21 +257,21 @@ def test_przelaczenie_wymienia_watek_bazy_a_stary_zostaje_zamkniety(
 
 
 def test_stan_aplikacji_nie_przenosi_roku_miedzy_podmiotami(qtbot, przelacznik_na_a, pomost_zadan):
-    """`QSettings` jest jeden na użytkownika systemu, więc bez
-    segmentu podmiotu rok wybrany w oknie firmy A pokazywałby się w oknie
-    firmy B — i właściciel widziałby cudzy rok pod swoją nazwą."""
+    """`QSettings` jest jeden na użytkownika systemu, więc bez segmentu podmiotu
+    preferencje jednej firmy pokazywałyby się w oknie drugiej. Miesiąc z nagłówka
+    nie trafia do magazynu i nie może przejść do okna firmy B."""
     przelacznik = przelacznik_na_a
     okno_a = przelacznik.okno
     assert okno_a is not None
-    okno_a._rok_z_naglowka(2031)
-    assert okno_a._stan.rok_podatkowy == 2031
+    okno_a._zmien_okres("2031-03")
+    assert okno_a._okres == "2031-03"
 
     okno_b = _przelacz_i_poczekaj(qtbot, pomost_zadan, przelacznik, NIP_B)
 
     assert okno_b._stan.entity_id == NIP_B
-    assert okno_b._stan.rok_podatkowy == ROK, (
-        "rok podatkowy firmy A przeszedł do okna firmy B — `StanAplikacji` "
-        "czyta QSettings bez segmentu podmiotu"
+    assert okno_b._okres != "2031-03", (
+        "miesiąc okna firmy A przeszedł do okna firmy B — miesiąc z nagłówka "
+        "nie jest zapisany i nie wędruje między podmiotami"
     )
 
 
@@ -298,13 +299,13 @@ def test_przelaczenie_dopisuje_preferencje_starej_firmy_na_dysk(qtbot, przelaczn
     plik = Path(okno_a._stan._ustawienia.fileName())
     assert not plik.name.upper().startswith("\\HKEY")
 
-    okno_a._rok_z_naglowka(2031)
+    okno_a._stan.ksef_srodowisko = "prod"
     qtbot.waitUntil(lambda: przelacznik.watek.zadan_w_toku() == 0, timeout=10000)
     przelacznik.przelacz(NIP_B)
 
     zapisane = plik.read_text(encoding="utf-8") if plik.exists() else "<BRAK PLIKU>"
-    assert f"{NIP_A}\\rok_podatkowy=2031" in zapisane, (
-        "rok firmy A nie doszedł do magazynu w chwili porzucenia jej "
+    assert f"{NIP_A}\\ksef_srodowisko=prod" in zapisane, (
+        "środowisko firmy A nie doszło do magazynu w chwili porzucenia jej "
         f"`StanAplikacji` — na dysku jest: {zapisane!r}"
     )
 
@@ -581,7 +582,7 @@ def test_okno_zglasza_powloke_watkowi_zanim_zlecy_pierwsze_pobranie(
     # a ten test pyta wyłącznie o kolejność wywołań w wątku interfejsu.
     # Kolejka wypełnia się i tak — `wykonaj` tylko wkłada do niej zadania.
     watek = WatekBazy(cfg, cfg.sciezka("baza_danych"))
-    stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test", entity_id=NIP_A)
+    stan = StanAplikacji(srodowisko_domyslne="test", entity_id=NIP_A)
     okno = OknoGlowne(cfg, watek, stan)
     qtbot.addWidget(okno)
 
@@ -639,17 +640,16 @@ def test_przycisk_dodaj_podmiot_jest_czynny_i_pokazuje_procedure(
 
 
 def test_zmiana_roku_w_pasku_zmienia_rok_liczenia_i_ustawien(qtbot, przelacznik_na_a):
-    """Selektor roku w pasku ma zmienić rok, z którego okno liczy, drukuje i eksportuje,
-    a nie tylko napis. Test wywołuje prawdziwy sygnał `valueChanged` przez `setValue`,
-    a nie `_rok_z_naglowka` wprost. Bez `wybor_roku.valueChanged.connect(self.rok_zmieniony)`
-    rok w stanie zostaje stary, a ten test pada.
+    """Przycisk ‹ w nagłówku przesuwa miesiąc, z którego okno liczy, i ekrany miesięczne.
+    Test klika prawdziwy przycisk, a nie wywołuje metodę okna wprost.
     """
     okno = przelacznik_na_a.okno
     assert okno is not None
-    okno._naglowek.wybor_roku.setValue(2031)
+    start = okno._okres
+    okno._naglowek.przycisk_wstecz.click()
 
-    assert okno._stan.rok_podatkowy == 2031
-    assert okno._ekran_ustawienia._selektor_roku.value() == 2031
+    assert okno._okres == uslugi_okres.sasiedni(start, -1)
+    assert okno._naglowek.okres() == okno._okres
 
 
 def test_polecenie_z_procedury_podmiotu_przechodzi_parser_cli(monkeypatch):

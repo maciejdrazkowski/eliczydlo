@@ -162,7 +162,7 @@ def _okno_ostylowane(qtbot, pomost_zadan, wynik, arkusz) -> tuple[OknoGlowne, Wa
     pomost_zadan.sledz(watek)
     with qtbot.waitSignal(watek.gotowy, timeout=5000):
         watek.start()
-    stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     okno = OknoGlowne(cfg, watek, stan)
     qtbot.addWidget(okno)
     okno.resize(SZEROKOSC_OKNA, WYSOKOSC_OKNA)

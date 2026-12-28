@@ -120,7 +120,7 @@ def _zaloz_rolnika_i_fakture(cfg, sciezka_bazy) -> int:
 
 
 def _ekran(qtbot, cfg, watek, pomost_zadan):
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
     with pomost_zadan.czekaj_na(

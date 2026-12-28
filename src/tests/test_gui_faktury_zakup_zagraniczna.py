@@ -106,7 +106,7 @@ def _ekran_z_oknem(
 ):
     """Ekran po pierwszym odświeżeniu; `.exec` dialogu wypełnia go danymi
     faktury i zwraca Accepted. Zwraca listę otwartych dialogów."""
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
     with pomost_zadan.czekaj_na(
@@ -284,7 +284,7 @@ def test_dialog_prawa_do_odliczenia_importu_bez_domyslnego_wyboru(qtbot):
 def test_przycisk_odliczenia_importu_wysyla_wybor_do_uslugi(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
     """Okno nie liczy nic samo: wybór z dialogu idzie tą samą funkcją co CLI i strona."""
     cfg, watek, _sciezka = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
     wiersz = SimpleNamespace(
@@ -325,7 +325,7 @@ def test_przycisk_odliczenia_importu_przekazuje_rodzaj_zmiany_i_vat(qtbot, watek
     """R058#3: rodzaj zmiany i kwota VAT z pól dialogu idą do tej samej funkcji co CLI. Import 180,00 EUR x 4,3100
     = 775,80 zł, VAT 23 % = 178,43 zł (ręcznie). Poprawa błędu w innym miesiącu potrzebuje obu pól."""
     cfg, watek, _sciezka = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
     wiersz = SimpleNamespace(
@@ -363,7 +363,7 @@ def test_przycisk_odliczenia_importu_przekazuje_rodzaj_zmiany_i_vat(qtbot, watek
 
 def test_przycisk_odliczenia_importu_tylko_dla_faktury_spoza_ksef(qtbot, watek_gotowy):
     cfg, watek, _sciezka = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -495,7 +495,7 @@ def test_dialog_magazynu_call_off_daje_argumenty_polecenia(qtbot):
 
 
 def _ekran_odswiezony(qtbot, cfg, watek, pomost_zadan):
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
     with pomost_zadan.czekaj_na(

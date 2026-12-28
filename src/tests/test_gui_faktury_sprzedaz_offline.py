@@ -177,7 +177,7 @@ def _odswiez(qtbot, pomost_zadan, ekran) -> None:
 def test_przycisk_dosylki_pokazuje_srodowisko_w_potwierdzeniu(qtbot, watek_offline, pomost_zadan, monkeypatch):
     cfg, watek, sciezka_bazy = watek_offline
     _zasiej_fakture_offline(cfg, sciezka_bazy)
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturySprzedazy(cfg, watek, stan)
     qtbot.addWidget(ekran)
     _odswiez(qtbot, pomost_zadan, ekran)
@@ -215,7 +215,7 @@ def test_zatwierdzona_dosylka_idzie_przez_watek_i_nadaje_numer_ksef(qtbot, watek
     _wycisz_okna(monkeypatch)
     monkeypatch.setattr(dialogi_ksef.PotwierdzenieDosylkiDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
 
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturySprzedazy(cfg, watek, stan)
     qtbot.addWidget(ekran)
     _odswiez(qtbot, pomost_zadan, ekran)
@@ -243,7 +243,7 @@ def test_srodowisko_offline_okno_nie_zaznacza_testu(qtbot, watek_offline, pomost
     MUTACJA-DOWOD: z `current=0` na pierwszej pozycji „test” Enter zapisałby „test”, a asercja listy pozycji padła."""
     cfg, watek, sciezka_bazy = watek_offline
     faktura_id = _zasiej_fakture_offline(cfg, sciezka_bazy)
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturySprzedazy(cfg, watek, stan)
     qtbot.addWidget(ekran)
     _odswiez(qtbot, pomost_zadan, ekran)
@@ -288,7 +288,7 @@ def test_odmowa_rodzaju_zal15_wraca_do_ekranu_i_odblokowuje_go(qtbot, watek_offl
     MUTACJA-DOWOD: usunięcie `zarejestruj(_POL_RODZAJ_ZAL15, ...)` zostawia `_zlecenia_w_locie == 1`, a asercja pada."""
     cfg, watek, sciezka_bazy = watek_offline
     faktura_id = _zasiej_fakture_offline(cfg, sciezka_bazy)
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturySprzedazy(cfg, watek, stan)
     qtbot.addWidget(ekran)
     monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: SimpleNamespace(
@@ -324,7 +324,7 @@ def test_srodowisko_offline_dialog_pokazuje_zapisane_srodowisko(
     (sprzed migracji 0277) pokazuje „brak”."""
     cfg, watek, sciezka_bazy = watek_offline
     faktura_id = _zasiej_fakture_offline(cfg, sciezka_bazy)
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturySprzedazy(cfg, watek, stan)
     qtbot.addWidget(ekran)
     _odswiez(qtbot, pomost_zadan, ekran)
@@ -355,7 +355,7 @@ def test_przycisk_przypadku_zapisuje_przypadek_i_date_zakonczenia_z_dialogu(
     Mutacja, która gubi `zakonczono` albo przekazuje zły przypadek, pada tutaj."""
     cfg, watek, sciezka_bazy = watek_offline
     faktura_id = _zasiej_fakture_offline(cfg, sciezka_bazy)
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturySprzedazy(cfg, watek, stan)
     qtbot.addWidget(ekran)
     _odswiez(qtbot, pomost_zadan, ekran)
@@ -445,7 +445,7 @@ def test_wynik_dosylki_bez_wpisu_kpir_pokazuje_braki_i_nie_twierdzi_o_kolumnie_3
     są w kolumnie 3 KPiR, choć żadnego wpisu nie było. Kolumna 3 zostaje pusta, więc tego zdania być nie może.
     """
     cfg, watek, _sciezka = watek_offline
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturySprzedazy(cfg, watek, stan)
     qtbot.addWidget(ekran)
     wyswietlone: list[str] = []
@@ -471,7 +471,7 @@ def test_wynik_dosylki_bez_wpisu_kpir_pokazuje_braki_i_nie_twierdzi_o_kolumnie_3
 
 def test_wynik_dosylki_z_uzupelniona_kolumna_3_mowi_o_niej_i_o_odswiezonym_pdf(qtbot, watek_offline, monkeypatch):
     cfg, watek, _sciezka = watek_offline
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturySprzedazy(cfg, watek, stan)
     qtbot.addWidget(ekran)
     wyswietlone: list[str] = []

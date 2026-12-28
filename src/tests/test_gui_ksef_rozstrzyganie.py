@@ -213,7 +213,7 @@ def _przechwyc_okna(monkeypatch) -> list[tuple[str, str, str]]:
 
 def test_przycisk_przerwane_wysylki_wylaczony_gdy_brak_prob(qtbot, watek_gotowy, pomost_zadan):
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturySprzedazy(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -238,7 +238,7 @@ def test_przycisk_pokazuje_licznik_dwoch_otwartych_prob(qtbot, watek_gotowy, pom
     _zasiej_otwarta_probe(conn, 2026, rozpoczeto_ts=teraz.strftime("%Y-%m-%dT%H:%M:%S.%fZ"))
     _zasiej_otwarta_probe(conn, 2027, rozpoczeto_ts=teraz.strftime("%Y-%m-%dT%H:%M:%S.%fZ"))
 
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturySprzedazy(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -886,7 +886,7 @@ def test_przycisk_przerwane_wysylki_otwiera_dialog_i_rozstrzygniecie_odswieza_ek
     cfg, watek = watek_gotowy
     teraz = datetime.now(timezone.utc)
     _zasiej_otwarta_probe(watek.conn, 2026, rozpoczeto_ts=teraz.strftime("%Y-%m-%dT%H:%M:%S.%fZ"))
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturySprzedazy(cfg, watek, stan)
     qtbot.addWidget(ekran)
     with qtbot.waitSignal(

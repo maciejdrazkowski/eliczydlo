@@ -1,5 +1,5 @@
-"""Ekran Ustawienia — selektor roku podatkowego (wybór widoczny na
-Pulpicie) i środowiska KSeF. Dane firmy są na ekranie „Ustawienia
+"""Ekran Ustawienia — środowisko KSeF i stawki za rok miesiąca z nagłówka
+(rok wybiera się w nagłówku okna, nie tutaj). Dane firmy są na ekranie „Ustawienia
 firmy”, stan certyfikatu i tokenów — w Centrum systemu.
 
 `_odswiez_status_stawek` woła `podatki.stawki.czy_dostepne(rok)`
@@ -60,7 +60,6 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
-    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
@@ -71,7 +70,7 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy, potwierdz_nieodwracalne
 from eliczydlo.gui.dialogi_ksef import PotwierdzenieZmianySrodowiskaDialog
 from eliczydlo.gui.powloka import Karta, naglowek_ekranu
-from eliczydlo.gui.stan_aplikacji import SRODOWISKA, StanAplikacji, dolna_granica_roku
+from eliczydlo.gui.stan_aplikacji import SRODOWISKA, StanAplikacji
 from eliczydlo.uslugi import okres as uslugi_okres
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.ksef.certyfikaty import (
@@ -91,7 +90,6 @@ _POL_WNIOSEK_CERTYFIKAT = "ustawienia_wniosek_certyfikat_ksef"
 
 
 class EkranUstawienia(QWidget):
-    rok_zmieniony = Signal(int)
     srodowisko_zmienione = Signal(str)
 
     def __init__(
@@ -111,11 +109,6 @@ class EkranUstawienia(QWidget):
         #: odczytu, więc nie potrzebuje `na_zmiane_podmiotu`.
         self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip)
 
-        self._selektor_roku = QSpinBox()
-        rok_stanu = int(self._okres_miesiaca[:4])
-        self._selektor_roku.setRange(dolna_granica_roku(rok_stanu, cfg.data_rozpoczecia.year), 2100)
-        self._selektor_roku.setValue(rok_stanu)
-
         self._status_stawek = QLabel()
 
         self._selektor_srodowiska = QComboBox()
@@ -128,7 +121,6 @@ class EkranUstawienia(QWidget):
         self._srodowisko_przed_zleceniem: str | None = None
 
         formularz = QFormLayout()
-        formularz.addRow("Rok podatkowy:", self._selektor_roku)
         formularz.addRow("Stawki podatkowe:", self._status_stawek)
         formularz.addRow("Środowisko KSeF:", self._selektor_srodowiska)
 
@@ -164,7 +156,6 @@ class EkranUstawienia(QWidget):
         uklad.addWidget(karta_wniosek)
         uklad.addStretch()
 
-        self._selektor_roku.valueChanged.connect(self._rok_zmieniony)
         self._selektor_srodowiska.currentTextChanged.connect(self._srodowisko_zmienione)
         self._przycisk_wniosek.clicked.connect(self._wniosek_clicked)
 
@@ -191,11 +182,6 @@ class EkranUstawienia(QWidget):
                 f"BRAK modułu stawek dla {rok} — ekran Podatki będzie dla tego "
                 "roku niedostępny, dopóki nie zostaną dodane"
             )
-
-    def _rok_zmieniony(self, rok: int) -> None:
-        self._stan.rok_podatkowy = rok
-        self._odswiez_status_stawek(rok)
-        self.rok_zmieniony.emit(rok)
 
     def _srodowisko_zmienione(self, srodowisko: str) -> None:
         poprzednie = self._stan.ksef_srodowisko

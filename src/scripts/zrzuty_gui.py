@@ -302,7 +302,6 @@ _wylacz_modale()
 _zrzuty_dane.zasiej(cfg, SCIEZKA_BAZY)
 
 stan = StanAplikacji(
-    rok_domyslny=cfg.data_rozpoczecia.year,
     srodowisko_domyslne=cfg.ksef_srodowisko_domyslne,
     entity_id=cfg.firma_nip,
 )
@@ -805,7 +804,6 @@ def _stan3_pusty() -> None:
     _zrzuty_stany.utworz_baze_pusta(sciezka_pusta)
 
     stan_pusty = StanAplikacji(
-        rok_domyslny=cfg.data_rozpoczecia.year,
         srodowisko_domyslne=cfg.ksef_srodowisko_domyslne,
         entity_id=cfg.firma_nip,
     )

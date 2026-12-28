@@ -86,7 +86,7 @@ _DANE_V7M = SimpleNamespace(
 
 
 def _stan() -> StanAplikacji:
-    return StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+    return StanAplikacji(srodowisko_domyslne="test")
 
 
 def _wynik(klasa: type, **pola: Any) -> Any:

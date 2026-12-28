@@ -130,7 +130,7 @@ def test_regula_czesciowa_w_oknie_nie_zapisuje_sie_bez_zrodla(qtbot) -> None:
 
 
 def _ekran(qtbot, cfg, watek, pomost_zadan) -> EkranFakturyZakupu:
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test", entity_id=_NIP_FIRMY)
+    stan = StanAplikacji(srodowisko_domyslne="test", entity_id=_NIP_FIRMY)
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
     # Odświeżenie zleca listę i, dla JDG, reguły i propozycje. Czekamy na

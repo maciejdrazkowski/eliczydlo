@@ -80,7 +80,7 @@ class Serwer:
         return watek
 
     def okno(self, watek: WatekZdalnyTestowy) -> OknoGlowne:
-        stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+        stan = StanAplikacji(srodowisko_domyslne="test")
         okno = OknoGlowne(watek.cfg_okna, watek, stan)
         self.qtbot.addWidget(okno)
         return okno

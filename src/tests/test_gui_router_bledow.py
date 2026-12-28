@@ -102,7 +102,7 @@ def test_blad_wlasnego_polecenia_otwartego_ekranu_pokazuje_dokladnie_jedno_okno(
     """Scenariusz 1: błąd polecenia zleconego przez ekran, który jest
     aktualnie otwarty (widoczny) — `EkranKontrahenci` na `_POL_SPRAWDZ`."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     okno = OknoGlowne(cfg, watek, stan)
     qtbot.addWidget(okno)
     ekran = okno._ekran_kontrahenci
@@ -129,7 +129,7 @@ def test_blad_bez_wlasciciela_pokazuje_dokladnie_jedno_okno_z_okna_glownego(
     przez odbiorcę ostatniej instancji (`OknoGlowne.ustaw_domyslnego`),
     dokładnie raz. Cisza byłaby gorsza niż duplikat okna."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     okno = OknoGlowne(cfg, watek, stan)
     qtbot.addWidget(okno)
 
@@ -151,7 +151,7 @@ def test_blad_ekranu_a_gdy_widoczny_jest_ekran_b_pokazuje_dokladnie_jedno_okno(
     rejestracja w `router_bledow` wciąż obowiązuje, więc nadal dokładnie
     jedno okno, mimo że ekran A nie jest teraz widoczny."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     okno = OknoGlowne(cfg, watek, stan)
     qtbot.addWidget(okno)
     ekran_a = okno._ekran_kontrahenci

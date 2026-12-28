@@ -178,7 +178,7 @@ def _saldo(zestawienie, konto: str) -> Decimal:
 def test_sekcja_okresu_jest_tylko_dla_ksiag_handlowych(qtbot, tmp_path, pomost_zadan):
     cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, forma="jdg", nip=NIP_TESTOWY)
     try:
-        ekran = EkranZamkniecia(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+        ekran = EkranZamkniecia(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
         qtbot.addWidget(ekran)
         assert not ekran._ksiegi_handlowe
         assert ekran._sekcja_ksiegi.isHidden()
@@ -192,7 +192,7 @@ def test_sekcja_okresu_widoczna_dla_spolki(qtbot, tmp_path, pomost_zadan):
         qtbot, pomost_zadan, tmp_path, forma="sp_zoo", nip=NIP_TESTOWY_SPOLKA, przygotuj=_zasiej_spolke
     )
     try:
-        ekran = EkranZamkniecia(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+        ekran = EkranZamkniecia(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
         qtbot.addWidget(ekran)
         assert ekran._ksiegi_handlowe
         assert not ekran._sekcja_ksiegi.isHidden()
@@ -216,7 +216,7 @@ def test_okno_otwiera_zamyka_z_pieczecia_i_rozlicza_wynik_na_801(
         ekran_modul._PotwierdzZamkniecieOkresuDialog, "exec", lambda self: QDialog.DialogCode.Accepted
     )
     try:
-        ekran = EkranZamkniecia(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+        ekran = EkranZamkniecia(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
         qtbot.addWidget(ekran)
         with pomost_zadan.czekaj_na(
             qtbot,
@@ -299,7 +299,7 @@ def test_okno_wypelnia_pola_okresem_i_zdejmuje_bledna_flage(
     komunikaty: list[tuple] = []
     monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda *a, **k: komunikaty.append(a))
     try:
-        ekran = EkranZamkniecia(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+        ekran = EkranZamkniecia(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
         qtbot.addWidget(ekran)
         with pomost_zadan.czekaj_na(
             qtbot,
@@ -341,7 +341,7 @@ def test_okno_zaklada_okres_do_polowy_miesiaca_z_podstawa_i_wypelnia_ja_przy_wyb
     monkeypatch.setattr(ekran_modul.QMessageBox, "question", lambda *a, **k: ekran_modul.QMessageBox.StandardButton.Yes)
     monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda *a, **k: None)
     try:
-        ekran = EkranZamkniecia(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+        ekran = EkranZamkniecia(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
         qtbot.addWidget(ekran)
         ekran._pole_nazwa_okresu.setText(nazwa)
         ekran._pole_od.setDate(QDate(ROK + 1, 1, 1))
@@ -437,7 +437,7 @@ def test_okno_nie_obcina_nazwy_okresu_przy_poprawie_samej_daty(
     komunikaty: list[tuple] = []
     monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda *a, **k: komunikaty.append(a))
     try:
-        ekran = EkranZamkniecia(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+        ekran = EkranZamkniecia(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
         qtbot.addWidget(ekran)
         with pomost_zadan.czekaj_na(
             qtbot,
@@ -476,7 +476,7 @@ def test_wybor_okresu_czysci_pole_podstawa_i_wypelnia_podstawe_zamkniecia(
         qtbot, pomost_zadan, tmp_path, forma="sp_zoo", nip=NIP_TESTOWY_SPOLKA, przygotuj=_zasiej_okres_z_podstawa
     )
     try:
-        ekran = EkranZamkniecia(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+        ekran = EkranZamkniecia(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
         qtbot.addWidget(ekran)
         with pomost_zadan.czekaj_na(
             qtbot,
@@ -510,7 +510,7 @@ def test_powrot_listy_i_zmiana_podmiotu_czysca_wszystkie_pola_okresu(
         ekran._pole_podstawa_okresu.setText("wpisany ręcznie")
 
     try:
-        ekran = EkranZamkniecia(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+        ekran = EkranZamkniecia(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
         qtbot.addWidget(ekran)
         with pomost_zadan.czekaj_na(
             qtbot,
@@ -563,7 +563,7 @@ def test_wyczysc_zdejmuje_poczatek_roku_a_poprawa_zapisuje_brak(
     komunikaty: list[tuple] = []
     monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda *a, **k: komunikaty.append(a))
     try:
-        ekran = EkranZamkniecia(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+        ekran = EkranZamkniecia(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
         qtbot.addWidget(ekran)
         with pomost_zadan.czekaj_na(
             qtbot,
@@ -600,7 +600,7 @@ def test_okno_pokazuje_podstawe_zamkniecia_na_liscie_okresow(
         qtbot, pomost_zadan, tmp_path, forma="sp_zoo", nip=NIP_TESTOWY_SPOLKA, przygotuj=_zasiej_okres_z_podstawa
     )
     try:
-        ekran = EkranZamkniecia(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+        ekran = EkranZamkniecia(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
         qtbot.addWidget(ekran)
         with pomost_zadan.czekaj_na(
             qtbot,

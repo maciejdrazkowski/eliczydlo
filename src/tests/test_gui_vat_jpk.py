@@ -239,7 +239,7 @@ def test_baner_pokazuje_ze_firma_nie_jest_podatnikiem_vat(qtbot, watek_gotowy):
     jest ten sam co przed — to jest test zachowania zapasowego, nie
     profilu (ten jest niżej, `test_baner_czyta_profil_gdy_istnieje...`)."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranVatJpk(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -256,7 +256,7 @@ def test_ekran_ma_dokladnie_jeden_przycisk_glowny(qtbot, watek_gotowy):
     """dokładnie JEDEN przycisk na ekranie ma
     `rola="glowny"` — „Wyślij do e-bramki", czyn kończący workflow JPK."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranVatJpk(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -274,7 +274,7 @@ def test_ustaw_metode_tri_stan_wylacza_jpk_i_nie_zgaduje_miesiecznej(qtbot, wate
     (brak profilu) wyłączają przyciski JPK i nie podają miesięcznego formularza;
     metoda z profilu nazywa formularz, który powstanie (JPK_V7K albo JPK_V7M)."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranVatJpk(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -301,7 +301,7 @@ def test_przyciski_jpk_wylaczone_do_pokaz_rejestry_i_po_zmianie_okresu(qtbot, wa
     pobierze metodę z profilu. Zmiana okresu wyłącza je ponownie, bo metoda była dla innego miesiąca.
     Dawniej klik po otwarciu ekranu dał fałszywy komunikat „Brak profilu” przy profilu poprawnym."""
     cfg, watek = watek_z_profilem
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranVatJpk(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -321,7 +321,7 @@ def test_metoda_jeszcze_nieodczytana_nie_mowi_o_braku_profilu(qtbot, watek_z_pro
     odsyła do „Pokaż rejestry” i nie każe dopisywać profilu. Przyciski JPK są wyłączone. Dopiero odpowiedź
     „brak profilu” z bazy (None) daje zdanie o profilu."""
     cfg, watek = watek_z_profilem
-    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
 
     def sprawdz_nieodczytana() -> None:
@@ -354,7 +354,7 @@ def test_okres_pokazany_po_restarcie_pokazuje_wiszaca_probe_z_bazy(qtbot, watek_
     więc zdanie, zamknięcie i zablokowana wysyłka wracają same."""
     cfg, watek = watek_z_profilem
     _wstaw_wiszaca_probe(watek)
-    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
 
     _pokaz_okres(qtbot, ekran, "2026-10")
@@ -371,7 +371,7 @@ def test_timeout_bramki_przy_wiszacej_probie_pokazuje_zdanie_bez_okna_bledu(qtbo
     from eliczydlo.gui.screens import vat_jpk as vat_modul
 
     cfg, watek = watek_z_profilem
-    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     _wstaw_wiszaca_probe(watek)
     _pokaz_okres(qtbot, ekran, "2026-10")
@@ -394,7 +394,7 @@ def test_blad_bez_wiszacej_proby_wraca_do_okna_i_odblokowuje_wysylke(qtbot, wate
     from eliczydlo.gui.screens import vat_jpk as vat_modul
 
     cfg, watek = watek_z_profilem
-    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     _pokaz_okres(qtbot, ekran, "2026-10")
     okna: list[tuple] = []
@@ -422,7 +422,7 @@ def test_baner_pokazuje_status_czynny_gdy_skonfigurowany(qtbot, tmp_path):
     with qtbot.waitSignal(watek.gotowy, timeout=5000):
         watek.start()
     try:
-        stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+        stan = StanAplikacji(srodowisko_domyslne="test")
         ekran = EkranVatJpk(cfg, watek, stan)
         qtbot.addWidget(ekran)
 
@@ -466,7 +466,7 @@ def _baner_nieustalonego_statusu(qtbot, tmp_path, monkeypatch, *, status_vat: st
     with qtbot.waitSignal(watek.gotowy, timeout=5000):
         watek.start()
     try:
-        stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+        stan = StanAplikacji(srodowisko_domyslne="test")
         ekran = EkranVatJpk(cfg, watek, stan)
         qtbot.addWidget(ekran)
         qtbot.waitUntil(
@@ -557,7 +557,7 @@ def test_baner_czyta_profil_gdy_istnieje_mimo_innej_wartosci_w_config_toml(
     with qtbot.waitSignal(watek.gotowy, timeout=5000):
         watek.start()
     try:
-        stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+        stan = StanAplikacji(srodowisko_domyslne="test")
         ekran = EkranVatJpk(cfg, watek, stan)
         qtbot.addWidget(ekran)
 
@@ -580,7 +580,7 @@ def test_generowanie_jpk_v7m_i_wysylka_z_potwierdzeniem(
 ):
     cfg, watek = watek_z_profilem
     _nadwyzka_zero(watek, cfg, "2026-10")
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
 
     f_sprzedaz = _dodaj_fakture_sprzedazy(
         watek.conn, numer="FV/2026/1", data="2026-10-05", pozycje=(("23", "10000.00", "2300.00"),)
@@ -720,7 +720,7 @@ def test_wysylka_bez_odpowiedzi_bramki_pokazuje_stan_nierozstrzygniety_i_blokuje
     nie znikają, bo bramka nie odpowiedziała."""
     cfg, watek = watek_z_profilem
     _nadwyzka_zero(watek, cfg, "2026-10")
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
 
     f_sprzedaz = _dodaj_fakture_sprzedazy(
         watek.conn, numer="FV/2026/1", data="2026-10-05", pozycje=(("23", "10000.00", "2300.00"),)
@@ -892,7 +892,7 @@ srodowisko_domyslne = "test"
         watek.start()
 
     try:
-        stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+        stan = StanAplikacji(srodowisko_domyslne="test")
         ekran = EkranVatJpk(cfg, watek, stan)
         qtbot.addWidget(ekran)
         qtbot.waitUntil(
@@ -923,7 +923,7 @@ def test_uzgodnienie_pokazuje_raport_pozycja_po_pozycji(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch
 ):
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranVatJpk(cfg, watek, stan)
     qtbot.addWidget(ekran)
     qtbot.waitUntil(
@@ -977,7 +977,7 @@ def test_generowanie_jpk_st_pisze_plik(qtbot, watek_gotowy, pomost_zadan):
     odrzucić (`_wymagaj_dane` iteruje po zerowej liczbie wierszy) — sam
     zapis pliku i aktualizacja etykiety są tym, co ten test dowodzi."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranVatJpk(cfg, watek, stan)
     qtbot.addWidget(ekran)
     qtbot.waitUntil(
@@ -1003,7 +1003,7 @@ def test_podglad_jpk_pokazuje_kontrole_p_wobec_k(
     komunikatem."""
     cfg, watek = watek_z_profilem
     _nadwyzka_zero(watek, cfg, "2026-10")
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
 
     f_sprzedaz = _dodaj_fakture_sprzedazy(
         watek.conn,
@@ -1052,7 +1052,7 @@ def test_podglad_jpk_z_pliku_uzytkownika_pokazuje_rozbieznosc(
     tylko jako bajty (`podglad_jpk_z_bajtow`): jedna zła suma w P_38
     zamyka plik z rozbieżnością wskazującą to pole."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranVatJpk(cfg, watek, stan)
     qtbot.addWidget(ekran)
     qtbot.waitUntil(
@@ -1096,7 +1096,7 @@ def test_podglad_upo_bez_wysylki_pokazuje_informacje(
     """UPO dla okresu bez wysyłki to `None` z usługi: okno mówi to
     zdaniem, nie błędem."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranVatJpk(cfg, watek, stan)
     qtbot.addWidget(ekran)
     qtbot.waitUntil(
@@ -1127,7 +1127,7 @@ def test_podglad_upo_z_pliku_uzytkownika(
     """UPO wskazane plikiem pokazuje numer referencyjny i skrót dokumentu
     — to one są dowodem złożenia."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranVatJpk(cfg, watek, stan)
     qtbot.addWidget(ekran)
     qtbot.waitUntil(
@@ -1162,7 +1162,7 @@ def test_generowanie_v7m_pokazuje_pozycje_poza_jpk(qtbot, watek_z_profilem, pomo
     dokumentu i poleceniem uzupełnienia, zamiast pominąć dostawę po cichu."""
     cfg, watek = watek_z_profilem
     _nadwyzka_zero(watek, cfg, "2026-12")
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
 
     f_wdt = _dodaj_fakture_sprzedazy(
         watek.conn,
@@ -1199,7 +1199,7 @@ def test_korekta_jpk_v7m_przekazuje_uzasadnienie_z_pola_do_adaptera(
     Adapter dostaje przycięty tekst i kończy błędem, więc żadna deklaracja nie
     powstaje; test sprawdza to, co adapter dostał."""
     cfg, watek = watek_z_profilem
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranVatJpk(cfg, watek, stan)
     qtbot.addWidget(ekran)
     qtbot.waitUntil(
@@ -1237,7 +1237,7 @@ def test_zwrot_wybrany_w_oknie_idzie_do_v7k_i_do_potwierdzenia(
     """
     cfg, watek = watek_kwartalny
     _nadwyzka_zero(watek, cfg, "2026-12")
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
 
     f_sprzedaz = _dodaj_fakture_sprzedazy(
         watek.conn, numer="FV/2026/1", data="2026-10-05", pozycje=(("23", "1000.00", "230.00"),)
@@ -1350,7 +1350,7 @@ def test_kwartalna_generacja_i_wysylka_v7k_z_okna(
     cfg, watek = watek_kwartalny
     # P_39 grudnia niesie nadwyżkę z deklaracji za wrzesień; bez zapisu zerowej generacja odmawia (jpk.brak_nadwyzki_otwarcia).
     _nadwyzka_zero(watek, cfg, "2026-12")
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
 
     f_sprzedaz = _dodaj_fakture_sprzedazy(
         watek.conn, numer="FV/2026/1", data="2026-12-05", pozycje=(("23", "1000.00", "230.00"),)
@@ -1421,7 +1421,7 @@ def test_napis_pola_uzasadnienia_niesie_prog_z_uslugi(qtbot, watek_gotowy, monke
         polecenia, "pobierz_prog_uzasadnienia_korekty", lambda cfg, conn, *, kontekst: Decimal("12345.67")
     )
     cfg, watek = watek_gotowy
-    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
 
     qtbot.waitUntil(lambda: "12345,67" in ekran._pole_uzasadnienia.placeholderText(), timeout=5000)
@@ -1440,7 +1440,7 @@ def test_zamkniecie_probe_po_nierozstrzygnietej_wysylce_wola_adapter_po_potwierd
     from eliczydlo.uslugi.jpk import srodowisko_wysylki_jpk
 
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranVatJpk(cfg, watek, stan)
     qtbot.addWidget(ekran)
     ekran._pokaz_wysylke_nierozstrzygnieta(
@@ -1476,7 +1476,7 @@ def test_zamkniecie_probe_odpowiedz_nie_nie_wola_adaptera_i_zostawia_przycisk(qt
     from eliczydlo.gui.screens import vat_jpk as vat_modul
 
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranVatJpk(cfg, watek, stan)
     qtbot.addWidget(ekran)
     ekran._pokaz_wysylke_nierozstrzygnieta(
@@ -1508,7 +1508,7 @@ def test_nadwyzka_zapisuje_okres_z_formularza_a_nie_z_nierozstrzygnietej_proby(
     from eliczydlo.gui.screens import vat_jpk as vat_modul
 
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranVatJpk(cfg, watek, stan)
     qtbot.addWidget(ekran)
     ekran._pokaz_wysylke_nierozstrzygnieta(
@@ -1534,7 +1534,7 @@ def test_blad_decyzji_o_zakupie_i_listy_zakupow_idzie_do_okna(qtbot, watek_z_pro
     from eliczydlo.gui.screens import vat_jpk as vat_modul
 
     cfg, watek = watek_z_profilem
-    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     okna: list[tuple] = []
     monkeypatch.setattr(vat_modul, "pokaz_blad_domenowy", lambda *a, **k: okna.append(a))
@@ -1574,7 +1574,7 @@ def test_odrzucenie_okna_potwierdzenia_nie_zleca_wysylki_jpk(qtbot, watek_z_prof
     monkeypatch.setattr(vat_modul, "PotwierdzenieWysylkiJPKDialog", _DialogOdrzucony)
 
     cfg, watek = watek_z_profilem
-    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     _pokaz_okres(qtbot, ekran, "2026-10")
     assert ekran._kwartalna is False
@@ -1615,7 +1615,7 @@ def test_zdanie_o_wiszacej_probie_nazywa_wyslany_okres_a_nie_wygenerowany(qtbot,
 
     monkeypatch.setattr(vat_modul, "PotwierdzenieWysylkiJPKDialog", _DialogZaakceptowany)
     cfg, watek = watek_z_profilem
-    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     _pokaz_okres(qtbot, ekran, "2026-10")
     ekran._ostatni_wynik_v7m = SimpleNamespace(okres="2026-10", dane=None)
@@ -1647,7 +1647,7 @@ def test_decyzja_o_zakupie_uniewaznia_wygenerowany_plik(qtbot, watek_z_profilem,
     from eliczydlo.gui.screens import vat_jpk as vat_modul
 
     cfg, watek = watek_z_profilem
-    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     _pokaz_okres(qtbot, ekran, "2026-10")
     ekran._ostatni_wynik_v7m = SimpleNamespace(okres="2026-10", dane=None)
@@ -1674,7 +1674,7 @@ def test_suma_podatnika_kwartalnego_nie_nazywa_p51_kwota_do_zaplaty(qtbot, watek
     )
     rv.zasilanie_sprzedaz(watek.conn, f_sprzedaz)
 
-    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     _pokaz_okres(qtbot, ekran, "2026-12")
     qtbot.waitUntil(lambda: "Ewidencja miesiąca" in ekran._etykieta_sumy.text(), timeout=5000)
@@ -1697,7 +1697,7 @@ def test_kwartalnik_ogladajacy_miesiac_widzi_naliczony_miesiaca_bez_p39(qtbot, w
     f_zakup = _dodaj_fakture_zakupu(watek.conn, netto="1000.00", vat="230.00", data="2026-12-10")
     rv.zasilanie_zakup(watek.conn, f_zakup, prawo_do_odliczenia="pelne")
 
-    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     _pokaz_okres(qtbot, ekran, "2026-12")
     qtbot.waitUntil(lambda: "Ewidencja miesiąca" in ekran._etykieta_sumy.text(), timeout=5000)
@@ -1718,7 +1718,7 @@ def test_zmiana_okresu_czysci_zwrot_i_uzasadnienie(qtbot, watek_kwartalny):
     """Zwrot nadwyżki i uzasadnienie korekty są dla jednego okresu. Zmiana okresu wraca je do pustych, żeby nie
     przeszły do pliku za inny miesiąc (C098#7)."""
     cfg, watek = watek_kwartalny
-    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     ekran._pole_okres.setText("2026-12")
     ekran._wybor_zwrotu.setCurrentIndex(ekran._wybor_zwrotu.findData("rozliczeniowy-25"))
@@ -1736,7 +1736,7 @@ def test_zmiana_okresu_czysci_nadwyzke(qtbot, watek_kwartalny):
 
     MUTACJA-DOWOD: usunięcie `self._pole_nadwyzki.clear()` z `_okres_zmieniony` czerwieni ostatnią asercję."""
     cfg, watek = watek_kwartalny
-    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     ekran._pole_okres.setText("2026-03")
     ekran._pole_nadwyzki.setText("500")
@@ -1757,7 +1757,7 @@ def test_zapis_nadwyzki_podaje_poprzednia_i_nowa_kwote_i_czysci_pole(
     from eliczydlo.gui.screens import vat_jpk as vat_modul
 
     cfg, watek = watek_z_profilem
-    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     ekran._pole_okres.setText("2026-10")
 
@@ -1786,7 +1786,7 @@ def test_przyciski_jpk_wylaczone_bez_metody_rozliczenia(qtbot, watek_kwartalny):
 
     MUTACJA-DOWOD: powrót do `setEnabled(True)` dla obu przycisków w `_ustaw_przyciski_generowania` czerwieni asercje."""
     cfg, watek = watek_kwartalny
-    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     ekran._ustaw_metode(None)
 
@@ -1803,7 +1803,7 @@ def test_blad_odczytu_stanu_nie_kasuje_bledu_wysylki(qtbot, watek_kwartalny, mon
 
     MUTACJA-DOWOD: usunięcie pokazania `blad_wysylki` z `_blad_stanu_prob` zostawia jeden komunikat i asercja czerwieni."""
     cfg, watek = watek_kwartalny
-    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     from eliczydlo.gui.screens import vat_jpk as vat_modul
 
@@ -1828,7 +1828,7 @@ def test_komunikat_po_generacji_pokazuje_p54_z_terminem(qtbot, watek_z_profilem,
     rv.zasilanie_zakup(watek.conn, f_zakup, prawo_do_odliczenia="pelne")
     _zapisz_nadwyzke_otwarcia_testu(watek.conn, "2026-10", Decimal("0"))
 
-    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     qtbot.waitUntil(
         lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(),
@@ -1864,7 +1864,7 @@ def test_dwie_probe_za_okres_pytaja_o_rodzaj_i_przekazuja_go_do_zamkniecia(qtbot
         "VALUES ('2026-08', 'test', 'dane_autoryzujace')"
     )
     watek.conn.commit()
-    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     ekran._pole_okres.setText("2026-08")
     ekran._okres_zapytania_stanu = "2026-08"
@@ -1895,7 +1895,7 @@ def test_odrzucenie_przy_dopytaniu_odswieza_stan_z_bazy(qtbot, watek_gotowy, mon
     from eliczydlo.gui.screens import vat_jpk as vat_modul
 
     cfg, watek = watek_gotowy
-    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     ekran._pokaz_wysylke_nierozstrzygnieta(
         RuntimeError("bramka nie odpowiedziała"), okres="2026-08", rodzaj="JPK_V7M"

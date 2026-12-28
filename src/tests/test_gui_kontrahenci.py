@@ -37,7 +37,7 @@ from tests.test_kontrahenci_vies import _odpowiedz_wazna
 
 
 def _stan() -> StanAplikacji:
-    return StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    return StanAplikacji(srodowisko_domyslne="test")
 
 
 def _cfg(tmp_path) -> Konfiguracja:

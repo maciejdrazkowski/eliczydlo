@@ -130,7 +130,7 @@ def test_okno_spolki_po_obiegu_pokazuje_zaliczke_cit_bez_okna_bledu(
     try:
         cfg = core_config.wczytaj(sciezka_config=spolka_po_obiegu.plik_config)
         stan = StanAplikacji(
-            rok_domyslny=spolka_po_obiegu.rok, srodowisko_domyslne="test"
+            srodowisko_domyslne="test"
         )
         okno = OknoGlowne(cfg, watek, stan)
         qtbot.addWidget(okno)

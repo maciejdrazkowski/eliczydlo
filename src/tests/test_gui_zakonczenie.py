@@ -345,7 +345,7 @@ def test_okno_wczytuje_zakonczenie_na_remanentach_bez_recznego_odswiez(
         watek.start()
     try:
         with pomost_zadan.czekaj_na(qtbot, okno_glowne_modul._POL_PULPIT):
-            okno = OknoGlowne(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+            okno = OknoGlowne(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
             qtbot.addWidget(okno)
 
         ekran_remanentow = okno._ekran_remanenty

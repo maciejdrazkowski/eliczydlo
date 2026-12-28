@@ -157,7 +157,7 @@ def okno_ksiegi(qtbot, pomost_zadan):
         with qtbot.waitSignal(watek.gotowy, timeout=5000):
             watek.start()
 
-        stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+        stan = StanAplikacji(srodowisko_domyslne="test")
         with pomost_zadan.czekaj_na(qtbot, _POL_PULPIT, _POL_KSIEGA):
             okno = OknoGlowne(cfg, watek, stan)
             qtbot.addWidget(okno)

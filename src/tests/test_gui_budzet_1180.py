@@ -142,7 +142,7 @@ def watek_gotowy(qtbot, tmp_path, pomost_zadan):
 
 def _stan(rok: int = ROK) -> StanAplikacji:
     return StanAplikacji(
-        rok_domyslny=rok, srodowisko_domyslne="test", entity_id=NIP_TESTOWY
+        srodowisko_domyslne="test", entity_id=NIP_TESTOWY
     )
 
 

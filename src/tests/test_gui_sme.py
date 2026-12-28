@@ -159,7 +159,7 @@ def test_okno_odswieza_zwolnienie_sme_przy_wejsciu_i_po_odswiezeniu_danych(qtbot
     ekranie i po kopii z serwera) ekran SME i korespondencji czyta dane od nowa. Liczba wywołań: wejście 1, odswiez 2."""
     cfg, watek, sciezka_bazy = watek_jdg
     _zasiej_zwolnienie(cfg, sciezka_bazy)
-    okno = OknoGlowne(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    okno = OknoGlowne(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(okno)
     wywolania: list[str] = []
     monkeypatch.setattr(EkranSme, "odswiez", lambda self: wywolania.append("sme"))

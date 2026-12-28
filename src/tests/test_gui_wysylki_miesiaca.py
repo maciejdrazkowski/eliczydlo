@@ -172,7 +172,7 @@ def _uruchom_watek(qtbot, pomost_zadan, tmp_path, cfg_kwargs=None, przygotuj=Non
 
 
 def _stan_aplikacji() -> StanAplikacji:
-    return StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+    return StanAplikacji(srodowisko_domyslne="test")
 
 
 def _pokaz_i_czekaj(qtbot, ekran) -> None:

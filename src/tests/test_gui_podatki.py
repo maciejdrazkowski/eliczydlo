@@ -97,7 +97,7 @@ def test_zaliczka_w_oknie_zgadza_sie_co_do_grosza_z_deklaracja_wylicz_narastajac
     qtbot, watek_gotowy, pomost_zadan
 ):
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranPodatki(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -132,7 +132,7 @@ def test_ekran_wyjasnia_zerowe_skladki_spoleczne_jako_fakt_nie_blad(
     qtbot, watek_gotowy, pomost_zadan
 ):
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranPodatki(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -155,7 +155,7 @@ def test_brak_danych_konfiguracyjnych_dla_pit36l_pokazuje_komunikat_a_nie_wywala
     NIE wywalić się nieobsłużonym wyjątkiem (blokady konfiguracyjne mają
     być czytelne, nie wywalać aplikacji)."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranPodatki(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -179,7 +179,7 @@ def test_ekran_ostrzega_ze_skladka_zdrowotna_jest_nalezna_nie_zaplacona(
     # właściciel odczytuje kwotę do przelewu. Ostrzeżenie musi być w obu
     # powłokach i musi być tym samym napisem.
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranPodatki(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -204,7 +204,7 @@ def test_ekran_zapisuje_wplate_i_pokazuje_ja_w_ewidencji(qtbot, watek_gotowy, po
     test architektury, reguła 3), więc parsowanie kwoty i daty musi zajść
     po stronie domeny. Ten test przechodzi tylko wtedy, gdy tak jest."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranPodatki(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -286,7 +286,7 @@ def test_zapis_doplaty_pokazuje_tytul_przelewu_w_potwierdzeniu(
     formy na koniec roku (liniowy: PIT-36L, okres RRR), ten sam co CLI i strona."""
     # Profil liniowy z fikstury `watek_gotowy` już obowiązuje od 1.01.2026; tytuł zależy od formy, nie od statusu VAT.
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranPodatki(cfg, watek, stan)
     qtbot.addWidget(ekran)
     with pomost_zadan.czekaj_na(qtbot, podatki_modul._POL_WPLATY_LISTA, timeout=5000):
@@ -329,7 +329,7 @@ def test_zapis_wplaty_uniewaznia_pokazane_kwoty_zamiast_zostawiac_nieaktualne(
     Zostawienie starej liczby wyglądałoby jak wynik uwzględniający świeżą
     wpłatę — a to jest kwota, którą właściciel przepisuje do przelewu."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranPodatki(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -363,7 +363,7 @@ def test_bledna_kwota_wplaty_daje_okno_komunikatu_a_nie_wywala_ekranu(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch
 ):
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranPodatki(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -455,7 +455,7 @@ def test_platnosci_karta_pokazuje_urzad_z_profilu_wraz_z_instrukcja_rachunku(
     with qtbot.waitSignal(watek.gotowy, timeout=5000):
         watek.start()
     try:
-        stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+        stan = StanAplikacji(srodowisko_domyslne="test")
         ekran = EkranPodatki(cfg, watek, stan)
         qtbot.addWidget(ekran)
 
@@ -502,7 +502,7 @@ def test_platnosci_bez_kodu_w_configu_bierze_urzad_z_profilu(
     """Profil podatkowy niesie kod i urząd, więc brak kodu w `config.toml` nie
     psuje odbiorcy PIT: ekran pokazuje urząd z profilu, a nie wyjątek."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranPodatki(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -535,7 +535,7 @@ def test_tabele_platnosci_i_skladki_przed_policzeniem_maja_zdanie_nie_gola_ramke
     ustawiane w `_wyczysc_pola` — oraz oba `setText("")` po odebraniu
     wyniku."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranPodatki(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -571,7 +571,7 @@ def test_tabele_platnosci_i_skladki_przed_policzeniem_maja_zdanie_nie_gola_ramke
 def test_ekran_zapisuje_skladki_spoleczne_wlasciciela_do_rejestru(qtbot, watek_gotowy, pomost_zadan):
     """Nowy rodzaj wybrany w oknie trafia do rejestru wpłat tą samą usługą co CLI i strona."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranPodatki(cfg, watek, stan)
     qtbot.addWidget(ekran)
     with pomost_zadan.czekaj_na(qtbot, podatki_modul._POL_WPLATY_LISTA, timeout=5000):
@@ -607,7 +607,7 @@ def test_zapis_wplaty_mowi_ze_platnosci_sa_nieaktualne_nie_ze_ich_nie_ma(
     MUTACJA-DOWOD: cel to `_etykieta_platnosci_puste.setText
     (_ZDANIE_PLATNOSCI_NIEAKTUALNE)` w `_uniewaznij_wyliczenia`."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranPodatki(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -658,7 +658,7 @@ def test_podmiot_zmieniony_nie_twierdzi_ze_wplaty_sprawdzono_i_jest_pusto(
     `EkranPodatki._podmiot_zmieniony` (`_etykieta_podsumowanie_wplat` i
     `_etykieta_platnosci_puste`)."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranPodatki(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -691,7 +691,7 @@ def test_ewidencja_pusta_pokazuje_pusty_stan_nie_gola_tabele(qtbot, watek_gotowy
     (`TOKENS.json`) ma więc tu CO robić: pusta ramka + zdanie POD nią
     ustępuje miejsca `PustyStan`."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranPodatki(cfg, watek, stan)
     qtbot.addWidget(ekran)
 
@@ -715,7 +715,7 @@ def test_pit36l_odmowa_czysci_wynik_poprzedniego_roku(
     odmawia bramka `czy_dostepne` bez wołania usługi; rok 2027 odmawia usługa (brak remanentu końcowego).
     Po obu odmowach żadna kwota roku 2026 nie może zostać pod polem."""
     cfg, watek = watek_gotowy
-    ekran = EkranPodatki(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranPodatki(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
 
     ostrzezenia: list[str] = []
@@ -759,7 +759,7 @@ def test_skladka_odmowa_czysci_wynik_poprzedniego_miesiaca(
     """Miesiąc 2026-08 liczy się prawdziwą usługą (jak w teście składki wyżej). Miesiąc 2030-08 nie ma
     stawek: bramka `czy_dostepne` odmawia oknem, a żadna część wyniku 2026-08 nie może zostać na ekranie."""
     cfg, watek = watek_gotowy
-    ekran = EkranPodatki(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranPodatki(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
 
     ostrzezenia: list[str] = []
@@ -793,7 +793,7 @@ def test_platnosci_odmowa_czysci_zobowiazania_poprzedniego_miesiaca(
     podnosi `podatki.brak_stawek_dla_roku`, bo testowana jest ścieżka odmowy, a nie reguła stawek.
     Po odmowie tabela i kwoty zobowiązań nie mogą zostać z 2026-08."""
     cfg, watek = watek_gotowy
-    ekran = EkranPodatki(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranPodatki(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
 
     bez_okien: list[str] = []

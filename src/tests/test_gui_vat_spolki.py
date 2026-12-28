@@ -64,7 +64,7 @@ def _watek(qtbot, cfg, sciezka_bazy: Path, pomost_zadan, zamknij_watek) -> Watek
 
 
 def _stan() -> StanAplikacji:
-    return StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    return StanAplikacji(srodowisko_domyslne="test")
 
 
 def test_spolka_bez_kartoteki_pokazuje_status_z_configu_z_uslugi(
@@ -278,7 +278,7 @@ def test_selektory_roku_vat_i_podatkow_zaczynaja_sie_od_roku_rozpoczecia_firmy(
     """Firma od 2018 r. z zapamiętanym 2026: selektory roku w VAT i JPK oraz w Podatkach sięgają 2018.
 
     Dolna granica liczyła się z roku zapamiętanego, więc 2018 i 2019 nie dawały się wybrać.
-    MUTACJA: przywróć `dolna_granica_roku(stan.rok_podatkowy)` w ekranach — minimum wraca do 2020 i test pada."""
+    MUTACJA: przywróć `dolna_granica_roku(rok)` z roku ustawionego zamiast miesiąca z nagłówka — minimum wraca do 2020 i test pada."""
     cfg, sciezka_bazy = _podmiot(tmp_path, "sp_zoo", data_rozpoczecia=date(2018, 3, 1))
     watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
     vat = EkranVatJpk(cfg, watek, _stan())

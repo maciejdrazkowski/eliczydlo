@@ -162,7 +162,7 @@ def _nie_ma_sciezki_laptopa(okno: Any, laptop: Path) -> None:
 
 def test_pdf_faktury_jest_pobierany_przy_kazdym_otwarciu(qtbot, okno, otwarte):
     pdf = _plik_serwera(okno, "2026", "faktury", "FV-1.pdf")
-    ekran = EkranFakturySprzedazy(okno.cfg, okno.watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+    ekran = EkranFakturySprzedazy(okno.cfg, okno.watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     ekran._zaznaczony_wiersz = lambda: SimpleNamespace(sciezka_pdf=str(pdf))  # type: ignore[method-assign]
 
@@ -181,7 +181,7 @@ def test_drugi_wydruk_faktury_rr_bierze_swiezy_plik_z_serwera(qtbot, okno, otwar
     """Serwer zapisuje PDF faktury RR pod stałą nazwą `<rok>/vat-rr/<numer>.pdf`, więc po zapłacie drugi wydruk
     ma otworzyć świeży plik. Kopia z katalogu podręcznego to wydruk sprzed zapłaty."""
     pdf = _plik_serwera(okno, "2026", "vat-rr", "RR_2026_0001.pdf", tresc=PDF + b" przed zaplata")
-    ekran = EkranFakturyZakupu(okno.cfg, okno.watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+    ekran = EkranFakturyZakupu(okno.cfg, okno.watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     ekran._otworz_plik_rr(str(pdf))
     qtbot.waitUntil(lambda: len(otwarte) == 1, timeout=60000)
@@ -196,7 +196,7 @@ def test_drugi_wydruk_faktury_rr_bierze_swiezy_plik_z_serwera(qtbot, okno, otwar
 
 def test_xml_faktury_zakupu_jest_otwierany_z_katalogu_podrecznego(qtbot, okno, otwarte):
     xml = _plik_serwera(okno, "2026", "ksef", "zakup.xml", tresc=b"<Faktura/>")
-    ekran = EkranFakturyZakupu(okno.cfg, okno.watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+    ekran = EkranFakturyZakupu(okno.cfg, okno.watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     ekran._zaznaczony_wiersz = lambda: SimpleNamespace(sciezka_xml=str(xml))  # type: ignore[method-assign]
 
@@ -210,7 +210,7 @@ def test_xml_faktury_zakupu_jest_otwierany_z_katalogu_podrecznego(qtbot, okno, o
 def test_dwa_pliki_o_tej_samej_nazwie_z_roznych_katalogow_nie_nadpisuja_sie(qtbot, okno, otwarte):
     a = _plik_serwera(okno, "2026", "a", "faktura.pdf", tresc=PDF + b" A")
     b = _plik_serwera(okno, "2026", "b", "faktura.pdf", tresc=PDF + b" B")
-    ekran = EkranFakturySprzedazy(okno.cfg, okno.watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+    ekran = EkranFakturySprzedazy(okno.cfg, okno.watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     for plik in (a, b):
         ekran._zaznaczony_wiersz = lambda plik=plik: SimpleNamespace(sciezka_pdf=str(plik))  # type: ignore[method-assign]
@@ -241,7 +241,7 @@ def test_plik_wygenerowany_ponownie_pod_ta_sama_nazwa_jest_pobierany_od_nowa(qtb
 def test_plik_poza_katalogami_danych_jest_odmowa_i_nic_sie_nie_otwiera(qtbot, okno, laptop, otwarte, monkeypatch):
     obcy = laptop / "obcy.pdf"
     obcy.write_bytes(PDF)
-    ekran = EkranFakturySprzedazy(okno.cfg, okno.watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+    ekran = EkranFakturySprzedazy(okno.cfg, okno.watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     ekran._zaznaczony_wiersz = lambda: SimpleNamespace(sciezka_pdf=str(obcy))  # type: ignore[method-assign]
     bledy: list[BaseException] = []
@@ -481,7 +481,7 @@ def test_zeznanie_z_laptopa_idzie_na_serwer_jako_bajty_a_kwota_nie_trafia_do_log
     xml.write_bytes(_XML_ZEZNANIA)
     _formularz(monkeypatch, xml)
     _bramka(monkeypatch, Atrapa((301, "w trakcie"), [(200, "pobierz UPO", _UPO)]))
-    ekran = EkranPodatki(okno.cfg, okno.watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+    ekran = EkranPodatki(okno.cfg, okno.watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     ekran._selektor_rok_pit36l.setValue(ROK)
     caplog.set_level(logging.DEBUG)
@@ -660,7 +660,7 @@ def test_anulowanie_wewnetrznego_z_okna_zdalnego_idzie_z_potwierdzeniem(qtbot, o
     )
     assert rodzaj == "wynik", wynik
 
-    ekran = EkranFakturyZakupu(okno.cfg, okno.watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+    ekran = EkranFakturyZakupu(okno.cfg, okno.watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     odpowiedzi = iter(["WEW/2026/0001", "pomyłka przy wpisie"])
     monkeypatch.setattr(
@@ -694,12 +694,12 @@ def test_anulowanie_wewnetrznego_z_okna_zdalnego_idzie_z_potwierdzeniem(qtbot, o
 def test_srodowisko_ksef_okna_zdalnego_startuje_z_configu_serwera_a_nie_z_qsettings_laptopa():
     from eliczydlo.gui.stan_aplikacji import StanAplikacji
 
-    stary_laptop = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test", entity_id="1111111111")
+    stary_laptop = StanAplikacji(srodowisko_domyslne="test", entity_id="1111111111")
     stary_laptop.ksef_srodowisko = "prod"
     stary_laptop.zsynchronizuj()
 
     okno_zdalne = StanAplikacji(
-        rok_domyslny=ROK, srodowisko_domyslne="test", entity_id="1111111111", srodowisko_tylko_w_sesji=True
+        srodowisko_domyslne="test", entity_id="1111111111", srodowisko_tylko_w_sesji=True
     )
     assert okno_zdalne.ksef_srodowisko == "test"
     okno_zdalne.ksef_srodowisko = "prod"
@@ -710,11 +710,11 @@ def test_srodowisko_ksef_okna_zdalnego_startuje_z_configu_serwera_a_nie_z_qsetti
 
     # Wybór na czas pracy okna: nie ląduje w QSettings laptopa.
     inny = StanAplikacji(
-        rok_domyslny=ROK, srodowisko_domyslne="test", entity_id="2222222222", srodowisko_tylko_w_sesji=True
+        srodowisko_domyslne="test", entity_id="2222222222", srodowisko_tylko_w_sesji=True
     )
     inny.ksef_srodowisko = "prod"
     inny.zsynchronizuj()
-    assert StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test", entity_id="2222222222").ksef_srodowisko == "test"
+    assert StanAplikacji(srodowisko_domyslne="test", entity_id="2222222222").ksef_srodowisko == "test"
 
 
 def test_okno_zdalne_zbudowane_przez_przelacznik_startuje_z_serwera_mimo_prod_na_laptopie(qtbot, okno):
@@ -725,7 +725,7 @@ def test_okno_zdalne_zbudowane_przez_przelacznik_startuje_z_serwera_mimo_prod_na
     from eliczydlo.gui.przelaczanie import PrzelacznikPodmiotu
 
     nip = okno.cfg.firma_nip
-    stary_laptop = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test", entity_id=nip)
+    stary_laptop = StanAplikacji(srodowisko_domyslne="test", entity_id=nip)
     stary_laptop.ksef_srodowisko = "prod"
     stary_laptop.zsynchronizuj()
 
@@ -745,7 +745,7 @@ def test_zmiana_srodowiska_w_ustawieniach_idzie_zdalnie_a_laptop_nic_nie_zapamie
     from eliczydlo.gui.stan_aplikacji import StanAplikacji
 
     stan = StanAplikacji(
-        rok_domyslny=ROK, srodowisko_domyslne="test", entity_id=okno.cfg.firma_nip, srodowisko_tylko_w_sesji=True
+        srodowisko_domyslne="test", entity_id=okno.cfg.firma_nip, srodowisko_tylko_w_sesji=True
     )
     ekran = ustawienia_modul.EkranUstawienia(okno.cfg, okno.watek, stan)
     qtbot.addWidget(ekran)
@@ -761,7 +761,7 @@ def test_zmiana_srodowiska_w_ustawieniach_idzie_zdalnie_a_laptop_nic_nie_zapamie
     assert stan.ksef_srodowisko == "prod"
     stan.zsynchronizuj()
     assert StanAplikacji(
-        rok_domyslny=ROK, srodowisko_domyslne="test", entity_id=okno.cfg.firma_nip
+        srodowisko_domyslne="test", entity_id=okno.cfg.firma_nip
     ).ksef_srodowisko == "test"
 
 

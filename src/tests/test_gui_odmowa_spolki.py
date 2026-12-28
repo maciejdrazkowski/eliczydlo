@@ -207,7 +207,7 @@ def test_okno_spolki_z_okresem_pokazuje_zaliczke_cit_bez_okna_bledu(
     with qtbot.waitSignal(watek.gotowy, timeout=5000):
         watek.start()
     try:
-        stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+        stan = StanAplikacji(srodowisko_domyslne="test")
         okno = OknoGlowne(cfg, watek, stan)
         qtbot.addWidget(okno)
         ekran = okno._ekran_wyliczenia_miesiaca

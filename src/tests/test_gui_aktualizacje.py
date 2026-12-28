@@ -105,7 +105,7 @@ def _okno(
         # `watek_gotowy` stoi na cfg bez flagi; okno czyta flagę z tej samej
         # instancji, więc włączenie to dopisanie sekcji do dane_surowe.
         cfg.dane_surowe["aktualizacja"] = {"sprawdzaj_przy_starcie": True}
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     with pomost_zadan.czekaj_na(qtbot, _POL_PULPIT, _POL_KSIEGA, *dodatkowe):
         okno = OknoGlowne(cfg, watek, stan)
         qtbot.addWidget(okno)

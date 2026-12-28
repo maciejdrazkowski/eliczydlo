@@ -91,7 +91,7 @@ def watek_gotowy(qtbot, tmp_path, pomost_zadan):
 
 
 def _ekran(qtbot, cfg, watek, srodowisko: str = "test") -> EkranFakturyZaliczkowej:
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne=srodowisko)
+    stan = StanAplikacji(srodowisko_domyslne=srodowisko)
     ekran = EkranFakturyZaliczkowej(cfg, watek, stan)
     qtbot.addWidget(ekran)
     return ekran

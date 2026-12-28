@@ -70,7 +70,7 @@ def _wypelnij_dialog(dialog) -> None:
 
 
 def _ekran_z_oknem(qtbot, cfg, watek, pomost_zadan, monkeypatch):
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
     with pomost_zadan.czekaj_na(

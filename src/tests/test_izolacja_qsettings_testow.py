@@ -38,10 +38,9 @@ from pathlib import Path
 
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 
-#: Rok, którego żaden człowiek nie wpisze sobie w Ustawieniach i którego
-#: nie ma w żadnym innym teście — gdyby wyciekł do magazynu natywnego,
-#: ma być rozpoznawalny co do jednego wpisu.
-ROK_ZNACZNIK = 2087
+#: Środowisko, którego domyślnie nie ma — gdyby wyciekło do magazynu natywnego,
+#: ma być rozpoznawalne co do jednego wpisu.
+SRODOWISKO_ZNACZNIK = "prod"
 NIP = "1122003017"
 
 
@@ -54,7 +53,7 @@ def test_stan_aplikacji_pisze_do_pliku_pod_tmp_a_nie_do_rejestru_wlasciciela(
     Trzy pytania, bo dwa pierwsze przechodziły także w układzie zepsutym:
     format, ścieżka i to, czy zapis NAPRAWDĘ ląduje w pliku pod
     katalogiem tymczasowym."""
-    stan = StanAplikacji(2026, "test", entity_id=NIP)
+    stan = StanAplikacji("test", entity_id=NIP)
     ustawienia = stan._ustawienia
 
     nazwa_pliku = ustawienia.fileName()
@@ -72,9 +71,9 @@ def test_stan_aplikacji_pisze_do_pliku_pod_tmp_a_nie_do_rejestru_wlasciciela(
 
     # Sam format i ścieżka nie wystarczą za dowód: liczy się, czy wartość
     # zapisana przez program pojawia się w TYM pliku.
-    stan.rok_podatkowy = ROK_ZNACZNIK
+    stan.ksef_srodowisko = SRODOWISKO_ZNACZNIK
     ustawienia.sync()
-    assert str(ROK_ZNACZNIK) in Path(nazwa_pliku).read_text(encoding="utf-8"), (
-        "rok zapisany przez `StanAplikacji` nie trafił do pliku, który "
+    assert f"ksef_srodowisko={SRODOWISKO_ZNACZNIK}" in Path(nazwa_pliku).read_text(encoding="utf-8"), (
+        "środowisko zapisane przez `StanAplikacji` nie trafiło do pliku, który "
         "zapadka wskazała jako magazyn testowy"
     )

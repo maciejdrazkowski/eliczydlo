@@ -94,7 +94,7 @@ def _z_dysku(sciezka_bazy, odczyt):
 def _zdarzenie_z_okna(qtbot, watek_z_wysylka, pomost_zadan, monkeypatch, *, rodzaj, data, wartosc, powod):
     """Otwiera ekran, wpisuje zdarzenie w dialogu i czeka na wynik polecenia z okna. Zwraca ścieżkę bazy."""
     cfg, watek, sciezka_bazy = watek_z_wysylka
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
     with pomost_zadan.czekaj_na(
@@ -193,7 +193,7 @@ def test_lista_call_off_pokazuje_numer_zdarzenia_wysylki_zamknietej(
     finally:
         conn.close()
 
-    stan = StanAplikacji(rok_domyslny=2027, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
     with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_CALL_OFF_ZDARZENIA_LISTA, timeout=10000):
@@ -212,7 +212,7 @@ def test_wysylka_call_off_z_okna_zapisuje_adres_opis_i_ilosc(
     """Dialog zbiera adres magazynu, opis i ilość (art. 109 ust. 11c). Okno ma je przekazać do `polecenia.zapisz_call_off`,
     a nie tylko zebrać: bez tego każda wysyłka z okna kończy się błędem."""
     cfg, watek, sciezka_bazy = watek_z_wysylka
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
     with pomost_zadan.czekaj_na(

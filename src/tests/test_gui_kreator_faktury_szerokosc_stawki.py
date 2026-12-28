@@ -40,7 +40,7 @@ def _szerokosc_pola_tekstu(combo: QComboBox) -> int:
 
 def test_stawka_vat_miesci_sie_w_kolumnie_przy_domyslnym_rozmiarze(qtbot, arkusz, watek_gotowy, pomost_zadan):
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
         dialog = KreatorFakturyDialog(cfg, watek, stan, 2026)
         qtbot.addWidget(dialog)

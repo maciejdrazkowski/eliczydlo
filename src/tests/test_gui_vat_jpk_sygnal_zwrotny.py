@@ -99,7 +99,7 @@ def ekran(qtbot, cfg, watek, okno_z_powloka) -> EkranVatJpk:
     e = EkranVatJpk(
         cfg,
         watek,
-        StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"),
+        StanAplikacji(srodowisko_domyslne="test"),
         parent=okno_z_powloka,
     )
     qtbot.addWidget(e)
