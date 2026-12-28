@@ -400,6 +400,37 @@ def test_zerwanie_po_wyslaniu_zapisu_to_wynik_nierozstrzygniety_bez_zmiany_typu(
     stanowisko.qtbot.waitUntil(lambda: stanowisko.zapis.stany[-1].nieaktualna, timeout=30000)
 
 
+def test_wynik_nierozstrzygniety_pobiera_swieza_kopie_i_oznacza_wynik_jako_nieznany(stanowisko: Stanowisko):
+    """Serwer zapisał, a odpowiedź nie doszła: okno pobiera świeżą kopię (1 pobranie, 1 emisja), zostawia
+    stan „wynik zapisu nieznany”, a błąd dalej idzie do ekranu z tym samym typem.
+
+    MUTACJA-DOWOD: usunięcie gałęzi `except WynikNierozstrzygniety` w `_wykonaj_zapis` — pobrań i emisji zostaje 0,
+    a kopia nie zawiera zapisu.
+    """
+    watek = stanowisko.uruchom()
+    pobrania_przed = stanowisko.lacze.pobrania_kopii
+    odswiezenia = stanowisko.zapis.odswiezenia
+    wykonaj = stanowisko.lacze.wykonaj
+
+    def _wykonaj(*a: Any, **k: Any) -> Any:
+        wykonaj(*a, **k)  # serwer wykonuje zapis
+        raise WynikNierozstrzygniety("Zapis wysłany, odpowiedzi brak.", command_id="c-2", podmiot="p", nazwa="n")
+
+    stanowisko.lacze.wykonaj = _wykonaj  # type: ignore[method-assign]
+    rodzaj, blad = stanowisko.zlec(watek, polecenia.sprawdz_integralnosc_bazy)
+    assert rodzaj == "blad"
+    assert isinstance(blad, WynikNierozstrzygniety) and blad.command_id == "c-2"
+    assert stanowisko.lacze.pobrania_kopii == pobrania_przed + 1
+    stanowisko.qtbot.waitUntil(lambda: stanowisko.zapis.odswiezenia > odswiezenia, timeout=30000)
+    stanowisko.qtbot.waitUntil(
+        lambda: bool(stanowisko.zapis.stany)
+        and stanowisko.zapis.stany[-1].przyczyna == "wynik zapisu nieznany, serwer może jeszcze pracować",
+        timeout=30000,
+    )
+    assert stanowisko.zapis.stany[-1].nieaktualna
+    assert watek.conn is not None and _liczba_wpisow_dziennika(watek.conn) == _dziennik_serwera(stanowisko)
+
+
 def test_wyjatek_adaptera_wraca_do_ekranu_z_tym_samym_typem(stanowisko: Stanowisko):
     watek = stanowisko.uruchom()
     # Zapis z potwierdzeniem dochodzi do łącza, a adapter odrzuca okres „zly” wyjątkiem KpirError.
