@@ -1192,3 +1192,47 @@ def test_pozostaly_z_kwartalnym_wierszem_sprzed_zakazu_liczy_zaliczki_miesieczni
     assert brak is None
     assert termin == (date(2027, 2, 20), "Zaliczka CIT za 2027-01 (narastająco)")
     assert skrzynka._termin_zaliczki_okresu(cfg, conn, okres, date(2027, 1, 10), date(2026, 12, 31)) == (None, None)
+
+
+def test_usuniecie_korekty_w_zamknietym_okresie_przechodzi_do_zlozenia_cit8(spolka) -> None:
+    """Okres 2027 zamknięty pieczęcią, CIT-8 za 2027 jeszcze niezłożony: korekta NKUP 100,00 zł dopisana przed
+    złożeniem da się usunąć (pieczęć nie blokuje). Po złożeniu CIT-8 usunięcie odmawia zdaniem
+    (`podatki.cit_roznica_po_cit8`), wiersz zostaje, a surowy DELETE dostaje błąd wyzwalacza z migracji 0507.
+
+    Liczby: dochód przed korektą D, po korekcie D + 100,00 zł; po usunięciu znów D; po złożeniu CIT-8 wiersz
+    nadal jest, więc liczba wierszy ewidencji wynosi 1 więcej niż przed korektą.
+    """
+    cfg, conn, okres_id, _srodek = spolka
+    przed = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id).dochod.dochod
+    roznica_id = uslugi_cit.zapisz_roznice(
+        conn,
+        kontekst=kontekst_testowy("korekta przed złożeniem CIT-8"),
+        okres_id=okres_id,
+        data_ujecia=date(2027, 11, 30),
+        rodzaj="nkup",
+        kwota=Decimal("100.00"),
+        opis="Dopisana przed złożeniem CIT-8",
+        podstawa_prawna="art. 16 ust. 1 ustawy o CIT",
+    )
+    assert uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id).dochod.dochod == przed + Decimal("100.00")
+
+    uslugi_cit.usun_roznice(conn, kontekst=kontekst_testowy("usunięcie korekty"), roznica_id=roznica_id)
+    assert uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id).dochod.dochod == przed
+
+    roznica_id = uslugi_cit.zapisz_roznice(
+        conn,
+        kontekst=kontekst_testowy("korekta przed złożeniem CIT-8, druga"),
+        okres_id=okres_id,
+        data_ujecia=date(2027, 11, 30),
+        rodzaj="nkup",
+        kwota=Decimal("100.00"),
+        opis="Dopisana przed złożeniem CIT-8, druga",
+        podstawa_prawna="art. 16 ust. 1 ustawy o CIT",
+    )
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2028-03-02", okres="2027")
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit.usun_roznice(conn, kontekst=kontekst_testowy("usunięcie po CIT-8"), roznica_id=roznica_id)
+    assert blad.value.kod == "podatki.cit_roznica_po_cit8"
+    assert conn.execute("SELECT COUNT(*) FROM roznica_podatkowa WHERE id = ?", (roznica_id,)).fetchone()[0] == 1
+    with pytest.raises(sqlite3.IntegrityError, match="CIT-8"):
+        conn.execute("DELETE FROM roznica_podatkowa WHERE id = ?", (roznica_id,))
