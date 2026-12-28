@@ -625,7 +625,7 @@ def test_chorobowe_z_listy_nachodzi_na_zasilek_zus_odmawia(tmp_path, conn, konte
     assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_listy_plac").fetchone()[0] == 0
 
 
-def _choroba_z_oswiadczeniem(cfg, conn, kontekst, lista_id: int, umowa_id: int, dni_u_innych: str):
+def _choroba_z_oswiadczeniem(cfg, conn, kontekst, lista_id: int, umowa_id: int, dni_u_innych: str | None):
     return uslugi_place.dodaj_nieobecnosc_listy_plac(
         cfg,
         conn,
@@ -656,6 +656,22 @@ def test_oswiadczenie_o_dniach_u_innych_platnikow_zmniejsza_limit(tmp_path, conn
     assert (wynik.dni_platnika, wynik.dni_zasilku) == (3, 7)
     assert wynik.kwota == D("480.00")
     assert conn.execute("SELECT dni_u_innych_platnikow FROM oswiadczenie_chorobowe_roku").fetchone() == (30,)
+
+
+def test_brak_wartosci_oswiadczenia_wymienia_okres_przed_wdrozeniem(tmp_path, conn, kontekst):
+    # Pytanie obejmuje dni u innych płatników oraz u tego płatnika przed rozpoczęciem pracy w programie, bo
+    # limit 33 dni w roku liczy też te dni. Brak wartości (None) to odmowa, która mówi o tym okresie.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    _historia_12(cfg, conn, kontekst, umowa_id)
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+    _ewidencja(cfg, conn, kontekst, lista_id, umowa_id)
+
+    with pytest.raises(NieprawidloweDaneError, match="przed rozpoczęciem pracy w programie") as blad:
+        _choroba_z_oswiadczeniem(cfg, conn, kontekst, lista_id, umowa_id, None)
+    assert blad.value.kod == "place.oswiadczenie"
+    assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_listy_plac").fetchone()[0] == 0
 
 
 def test_brak_oswiadczenia_o_dniach_u_innych_platnikow_odmawia(tmp_path, conn, kontekst):
