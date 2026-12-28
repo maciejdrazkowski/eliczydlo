@@ -345,16 +345,28 @@ def dosylka(
         # przetworzonych faktur) — drugi pisarz mógł w tym oknie przejść to
         # samo sprawdzenie. `otworz_probe` opiera odmowę na indeksie w bazie
         # (migracja 0025), więc nie zależy ona od tego, kto woła INSERT.
-        with transakcja(conn):
-            proba_id = otworz_probe(conn, wiersz["id"], wiersz["numer"], srodowisko)
-        if po_otwarciu_proby is not None:
-            po_otwarciu_proby(proba_id, wiersz["id"], wiersz["numer"])
+        proba_id: int | None = None
+
+        def przed_wyslaniem(session_ref: str) -> None:
+            # Próba i numer sesji zapisują się tuż przed POST-em faktury, po otwarciu sesji w KSeF.
+            nonlocal proba_id
+            with transakcja(conn):
+                proba_id = otworz_probe(conn, wiersz["id"], wiersz["numer"], srodowisko)
+                conn.execute(
+                    "UPDATE faktura_sprzedazy SET ksef_session_ref = ? WHERE id = ?",
+                    (session_ref, wiersz["id"]),
+                )
+            if po_otwarciu_proby is not None:
+                po_otwarciu_proby(proba_id, wiersz["id"], wiersz["numer"])
 
         try:
             wynik_wysylki = ksef_wyslij.wyslij_fakture(
-                base_url, sesja, xml_bytes, client=http, conn=conn
+                base_url, sesja, xml_bytes, client=http, conn=conn, przed_wyslaniem=przed_wyslaniem
             )
         except Exception as blad_wysylki:
+            if proba_id is None:
+                # Przed POST-em faktury nie otwarto próby: nic nie zapisujemy, wyjątek idzie dalej.
+                raise
             # Próba zostaje OTWARTA (`zakonczono_ts` NULL): wyjątek z
             # warstwy HTTP nie rozstrzyga, czy żądanie doszło do KSeF.
             with transakcja(conn):
@@ -375,6 +387,12 @@ def dosylka(
                 ),
             ))
             continue
+
+        if proba_id is None:
+            raise KsefError(
+                f"Wysyłka faktury {wiersz['numer']} wróciła bez zapisu próby wysyłki. Wynik nie został zapisany.",
+                kod="ksef.wyslij",
+            )
 
         if wynik_wysylki.odrzucona:
             # Trzeci koniec wysyłki (patrz `WynikWysylki.odrzucona` w

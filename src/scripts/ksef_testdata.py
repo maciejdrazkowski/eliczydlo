@@ -171,7 +171,9 @@ def wystaw_fakture_testowa(
     wynik_xsd = WalidatorXSD(cfg.sciezka("xsd") / "schemat_FA(3)_v1-0E.xsd").waliduj(faktura_xml)
     if not wynik_xsd.ok:
         raise TestdataError(f"Faktura {numer} nie przechodzi walidacji XSD: {wynik_xsd.bledy[:3]}")
-    wynik = wyslij.wyslij_fakture(base_url, sesja, faktura_xml, client=http)
+    wynik = wyslij.wyslij_fakture(
+        base_url, sesja, faktura_xml, client=http, przed_wyslaniem=lambda session_ref: None
+    )
     if not wynik.przyjeta or not wynik.nr_ksef:
         raise TestdataError(
             f"KSeF nie nadał numeru fakturze {numer}: status {wynik.status_kod} "
