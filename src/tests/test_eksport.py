@@ -241,3 +241,47 @@ def test_eksport_dziennika_pokazuje_czego_dotyczy_wpis(conn, tmp_path):
     assert rekord["encja_id"] == 7
     for klucz in ("command_id", "source", "reason", "entity_id"):
         assert klucz in rekord
+
+
+def _policz_dumps(monkeypatch) -> dict[str, int]:
+    """Licznik wywołań `json.dumps` w `core.eksport`; wynik i tak idzie z prawdziwego `json.dumps`."""
+    licznik = {"n": 0}
+    prawdziwy = json.dumps
+
+    def liczony(*args, **kwargs):
+        licznik["n"] += 1
+        return prawdziwy(*args, **kwargs)
+
+    monkeypatch.setattr(core_eksport, "json", types.SimpleNamespace(dumps=liczony, loads=json.loads))
+    return licznik
+
+
+def test_kolejny_eksport_dopisuje_tylko_nowe_wiersze(conn, tmp_path, monkeypatch):
+    """Kolejny eksport serializuje tylko nowe wiersze (plus jedną kontrolną linię), a wynik jest bajt w bajt
+    jak pełny zrzut. Gdy plik nie zgadza się z bazą (usunięta linia), eksport robi pełny zrzut i naprawia plik.
+
+    Na starym kodzie drugi eksport serializuje cały dziennik: 102 wywołania zamiast 3."""
+    sciezka = tmp_path / "dziennik-zdarzen.jsonl"
+    with transakcja(conn):
+        for nr in range(100):
+            dziennik.zapisz(conn, operacja="test", encja="test_eksport", dane_po={"nr": nr})
+    core_eksport.eksportuj_dziennik_zdarzen(conn, sciezka)
+    with transakcja(conn):
+        for nr in (100, 101):
+            dziennik.zapisz(conn, operacja="test", encja="test_eksport", dane_po={"nr": nr})
+
+    licznik = _policz_dumps(monkeypatch)
+    core_eksport.eksportuj_dziennik_zdarzen(conn, sciezka)
+
+    # Kontrola ostatniej linii (1) i dwa nowe wiersze.
+    assert licznik["n"] == 3
+    pelny = tmp_path / "pelny" / "dziennik-zdarzen.jsonl"
+    core_eksport.eksportuj_dziennik_zdarzen(conn, pelny)
+    assert sciezka.read_bytes() == pelny.read_bytes()
+
+    linie = sciezka.read_bytes().split(b"\n")
+    del linie[50]
+    sciezka.write_bytes(b"\n".join(linie))
+    core_eksport.eksportuj_dziennik_zdarzen(conn, sciezka)
+
+    assert sciezka.read_bytes() == pelny.read_bytes()
