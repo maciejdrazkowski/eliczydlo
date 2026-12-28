@@ -14,6 +14,7 @@ Liczby policzone ręcznie:
 
 from __future__ import annotations
 
+import json
 from datetime import date
 from decimal import Decimal
 
@@ -25,8 +26,10 @@ from eliczydlo.core import db
 from eliczydlo.podatki import rejestr_regul as rr
 from eliczydlo.podatki import skladki_spoleczne
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from eliczydlo.podatki import wplaty
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus.kedu import PRZESTRZEN_NAZW
 from tests.conftest import oznacz_podmiot
@@ -601,3 +604,67 @@ def test_usluga_poprawy_zapisuje_okres_zwiniety_tytul_i_dziennik(tmp_path, conn,
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'okres_wspolnika_poprawiony'"
     ).fetchone()[0]
     assert wpisy == 1
+
+
+def _okres_od_stycznia_z_dra_za_lipiec(conn, kontekst) -> int:
+    """JDG od 14.07.2026 jak w gotowej firmie, okres wspólnika od 1.01.2026 bez końca i złożona DRA za lipiec 2026."""
+    _wlasciciel(conn)
+    okres_id = podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=None)
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="zus_dra", rodzaj="ZUS DRA", okres="2026-07", zlozono="2026-08-10 10:00"
+    )
+    conn.commit()
+    return okres_id
+
+
+def test_zamkniecie_okresu_wspolnika_bez_potwierdzenia_korekty_dra_odmawia(tmp_path, conn, kontekst):
+    """Zamknięcie 30.06.2026 okresu od 1.01.2026 zmienia pokrycie tylko lipca (cały, potem brak); czerwiec zostaje cały.
+    Lipiec ma złożoną DRA, więc bez potwierdzenia odmowa z kodem i okres zostaje otwarty. Z potwierdzeniem zapis
+    i w dzienniku miesiąc 2026-07."""
+    okres_id = _okres_od_stycznia_z_dra_za_lipiec(conn, kontekst)
+    cfg = _cfg(tmp_path, forma="jdg")
+
+    with pytest.raises(NieprawidloweDaneError) as odmowa:
+        uslugi_podatki.zamknij_okres_wspolnika(cfg, conn, kontekst=kontekst, obowiazuje_do_tekst="2026-06-30")
+    assert odmowa.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
+    assert "2026-07" in str(odmowa.value)
+    assert conn.execute("SELECT obowiazuje_do FROM okres_wspolnika WHERE id = ?", (okres_id,)).fetchone()[0] is None
+
+    wynik_id, uwagi = uslugi_podatki.zamknij_okres_wspolnika(
+        cfg, conn, kontekst=kontekst, obowiazuje_do_tekst="2026-06-30", potwierdzam_korekte_dra=True
+    )
+    conn.commit()
+    assert wynik_id == okres_id
+    assert uwagi == ("Za miesiące 2026-07 trzeba złożyć korektę DRA; program jej nie składa.",)
+    assert conn.execute("SELECT obowiazuje_do FROM okres_wspolnika WHERE id = ?", (okres_id,)).fetchone()[0] == "2026-06-30"
+    dane_po = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'okres_wspolnika_zamkniety'"
+    ).fetchone()[0]
+    assert json.loads(dane_po)["miesiace_do_korekty_dra"] == ["2026-07"]
+
+
+def test_usuniecie_okresu_wspolnika_z_wplata_w_miesiacu_bez_potwierdzenia_odmawia(tmp_path, conn, kontekst):
+    """Okres od 1.01.2026 bez końca i wpłata składki za lipiec 2026 bez DRA: usunięcie zmienia pokrycie lipca
+    (cały na brak), więc bez potwierdzenia odmowa i okres zostaje. Z potwierdzeniem okres znika."""
+    _wlasciciel(conn)
+    okres_id = podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=None)
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 8, 10),
+        okres="2026-07",
+        kwota=Decimal("400.00"),
+    )
+    conn.commit()
+    cfg = _cfg(tmp_path, forma="jdg")
+
+    with pytest.raises(NieprawidloweDaneError) as odmowa:
+        uslugi_podatki.usun_okres_wspolnika(cfg, conn, kontekst=kontekst, okres_id=okres_id)
+    assert odmowa.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
+    assert conn.execute("SELECT COUNT(*) FROM okres_wspolnika WHERE id = ?", (okres_id,)).fetchone()[0] == 1
+
+    uslugi_podatki.usun_okres_wspolnika(
+        cfg, conn, kontekst=kontekst, okres_id=okres_id, potwierdzam_korekte_dra=True
+    )
+    conn.commit()
+    assert conn.execute("SELECT COUNT(*) FROM okres_wspolnika").fetchone()[0] == 0
