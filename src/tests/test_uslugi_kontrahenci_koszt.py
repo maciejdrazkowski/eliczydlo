@@ -1095,6 +1095,7 @@ def test_zaw_nr_liczy_sie_od_dnia_zlecenia_nie_od_daty_waluty(conn):
         rachunek="PL 10 2030 4050 6070 8090 1011 1213",
         data_zlozenia=date(2027, 1, 8),
         kontekst=kontekst_testowy("zaw-nr od zlecenia"),
+        dzisiaj=date(2027, 1, 9),
     )
 
     wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura, rodzaj_ksiegi="kpir")
@@ -1457,6 +1458,7 @@ def test_zaw_nr_sprzed_zaplaty_nie_zastepuje_pozniejszego_poza_terminem(conn):
             rachunek=_RACHUNEK_SPOZA,
             data_zlozenia=data_zlozenia,
             kontekst=kontekst_testowy("zaw-nr sprzed i poza terminem"),
+            dzisiaj=date(2027, 3, 1),
         )
 
     wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
@@ -1545,3 +1547,76 @@ def test_zaw_nr_w_pierwszym_dniu_roboczym_po_terminie_z_zlecenia_w_piatek_obejmu
 
     assert wynik.wylaczenia == ()
     assert wynik.ostrzezenia == ()
+
+
+def test_zaw_nr_z_data_z_przyszlosci_odmawia_bez_zapisu(conn):
+    # ZAW-NR z 27.12.2027 złożony 20.12.2027 to data z przyszłości. Odmowa przed zapisem: nie ma wiersza, który
+    # zdjąłby koszt z wyłączenia na zawsze.
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
+            conn,
+            nip=_NIP_DOSTAWCY,
+            rachunek=_RACHUNEK_WYKAZ,
+            data_zlozenia=date(2027, 12, 27),
+            kontekst=kontekst_testowy("zaw-nr z przyszlosci"),
+            dzisiaj=date(2027, 12, 20),
+        )
+
+    assert blad.value.kod == "kontrahent.zaw_nr_data_z_przyszlosci"
+    assert conn.execute("SELECT COUNT(*) FROM zawiadomienie_zaw_nr").fetchone()[0] == 0
+
+
+def test_zaw_nr_w_terminie_da_sie_usunac_i_koszt_wraca_do_ostrzezenia(conn):
+    # Zapłata 15.12.2027 na rachunek spoza wykazu. ZAW-NR 18.12.2027 mieści się w terminie, więc koszt zostaje.
+    # Po usunięciu wpisu koszt znów się wyłącza, a w dzienniku zostaje dawny wpis.
+    faktura_id = _zasiej_fakture(conn, "20000.00", "2027-12-01", "FZ/Z22")
+    _zasiej_status_vat(conn, "2027-12-15")
+    _zasiej_zaplate_z_wyciagu(conn, faktura_id, "20000.00", "2027-12-15", _RACHUNEK_SPOZA, "h-z22")
+    uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
+        conn,
+        nip=_NIP_DOSTAWCY,
+        rachunek=_RACHUNEK_SPOZA,
+        data_zlozenia=date(2027, 12, 18),
+        kontekst=kontekst_testowy("zaw-nr w terminie"),
+        dzisiaj=date(2027, 12, 20),
+    )
+    assert uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir").wylaczenia == ()
+
+    (wpis,) = uslugi_kontrahenci.lista_zawiadomien_zaw_nr(conn)
+    uslugi_kontrahenci.usun_zawiadomienie_zaw_nr(
+        conn, zawiadomienie_id=wpis.id, powod="zly dzien", kontekst=kontekst_testowy("usun zaw-nr")
+    )
+
+    assert uslugi_kontrahenci.lista_zawiadomien_zaw_nr(conn) == ()
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
+    assert wynik.wylaczenia == ((2027, 12, Decimal("20000.00")),)
+    slad = conn.execute(
+        "SELECT dane_przed FROM dziennik_zdarzen WHERE operacja = 'zawiadomienie_zaw_nr_usuniete'"
+    ).fetchall()
+    assert len(slad) == 1
+    assert "2027-12-18" in slad[0][0]
+
+
+def test_usuniecie_zaw_nr_bez_powodu_albo_bez_wpisu_odmawia(conn):
+    uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
+        conn,
+        nip=_NIP_DOSTAWCY,
+        rachunek=_RACHUNEK_WYKAZ,
+        data_zlozenia=date(2026, 12, 18),
+        kontekst=kontekst_testowy("zaw-nr do usuniecia"),
+        dzisiaj=date(2026, 12, 28),
+    )
+    (wpis,) = uslugi_kontrahenci.lista_zawiadomien_zaw_nr(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as bez_powodu:
+        uslugi_kontrahenci.usun_zawiadomienie_zaw_nr(
+            conn, zawiadomienie_id=wpis.id, powod="   ", kontekst=kontekst_testowy("usun bez powodu")
+        )
+    with pytest.raises(NieprawidloweDaneError) as bez_wpisu:
+        uslugi_kontrahenci.usun_zawiadomienie_zaw_nr(
+            conn, zawiadomienie_id=wpis.id + 100, powod="pomylka", kontekst=kontekst_testowy("usun nieistniejacy")
+        )
+
+    assert bez_powodu.value.kod == "kontrahent.zaw_nr_brak_powodu"
+    assert bez_wpisu.value.kod == "kontrahent.zaw_nr_brak_wpisu"
+    assert len(uslugi_kontrahenci.lista_zawiadomien_zaw_nr(conn)) == 1

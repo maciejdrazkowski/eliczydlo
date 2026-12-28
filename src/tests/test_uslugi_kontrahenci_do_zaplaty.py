@@ -8,11 +8,15 @@ from decimal import Decimal
 
 import pytest
 
+from eliczydlo.bank import dopasowanie as bank_dopasowanie
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.faktury.fa3 import _NS_MAIN
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.test_jpk_v7k import _zapisz_config
 from tests.test_ksef_zakup_kurs_okres import _faktura_zakupu
 
 
@@ -259,3 +263,161 @@ def test_data_zaplaty_z_przyszlosci_nie_oznacza_zaplaty(conn):
     assert [p.faktura.nr_ksef for p in pozycje] == ["KSEF-PRZYSZLA"]
     assert pozycje[0].zaplacona is False
     assert "KSEF-PRZYSZLA" in pozycje[0].tytul_przelewu
+
+
+def _zapytania(conn, funkcja):
+    """Wynik `funkcja()` i liczba zapytań SQL, jakie wykonała (śledzenie połączenia)."""
+    zapytania: list[str] = []
+    conn.set_trace_callback(zapytania.append)
+    try:
+        wynik = funkcja()
+    finally:
+        conn.set_trace_callback(None)
+    return wynik, len(zapytania)
+
+
+def _xml_korekty_wskazuje(tmp_path, nazwa: str, nr_ksef_oryginalu: str) -> str:
+    """XML korekty KOR z `DaneFaKorygowanej`: program czyta z niego numer KSeF faktury, którą korekta koryguje."""
+    sciezka = tmp_path / nazwa
+    sciezka.write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        f'<Faktura xmlns="{_NS_MAIN}"><Fa>'
+        "<RodzajFaktury>KOR</RodzajFaktury>"
+        f"<DaneFaKorygowanej><NrKSeFFaKorygowanej>{nr_ksef_oryginalu}</NrKSeFFaKorygowanej></DaneFaKorygowanej>"
+        "</Fa></Faktura>",
+        encoding="utf-8",
+    )
+    return str(sciezka)
+
+
+def test_cofniecie_gotowki_z_zamknietego_miesiaca_odmawia_i_zostawia_wiersz(conn, tmp_path):
+    # Gotówka z 10.05.2027 za fakturę, maj zamknięty: cofnięcie gotówki zmieniłoby zamknięte księgi. Odmowa z
+    # kodem zamkniętego miesiąca i wiersz zostaje. Przed poprawką cofnięcie przechodziło bez sprawdzenia.
+    cfg = core_config.wczytaj(sciezka_config=_zapisz_config(tmp_path))
+    _faktura_zakupu(conn, nr="KSEF-GOTOWKA-MAJ", netto="2000.00", data_wystawienia="2027-05-02")
+    faktura = int(conn.execute("SELECT id FROM faktura_zakupu WHERE nr_ksef = 'KSEF-GOTOWKA-MAJ'").fetchone()[0])
+    uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+        conn,
+        faktura_zakupu_id=faktura,
+        data=date(2027, 5, 10),
+        kwota_tekst="2000,00",
+        kontekst=kontekst_testowy("zaplata gotowka maj"),
+        dzisiaj=date(2027, 6, 1),
+    )
+    conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2027-05')")
+    conn.commit()
+    (wpis,) = uslugi_kontrahenci.faktury_z_zaplata_bez_rachunku(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
+            cfg,
+            conn,
+            faktura_zakupu_id=faktura,
+            wpis_id=wpis.wpis_id,
+            powod="pomyłka",
+            kontekst=kontekst_testowy("cofnij gotowke maj"),
+        )
+
+    assert blad.value.kod == "podatki.vat_kasowy_miesiac_zamkniety"
+    assert len(uslugi_kontrahenci.faktury_z_zaplata_bez_rachunku(conn)) == 1
+
+
+def test_korekta_bez_zaplaty_schodzi_do_naleznosci_i_nadplata_odmawia(conn, tmp_path):
+    # Faktura 1230 zł i jej korekta -615 zł (XML wskazuje numer KSeF faktury), korekta bez własnej zapłaty. Na liście
+    # jedna pozycja z należnością 615 zł, a korekta nie jest osobną pozycją. Gotówka 700 zł przekracza należność,
+    # więc odmowa z kodem nadpłaty. Przed poprawką były dwie pozycje (1230 zł i korekta) i gotówka 700 zł przechodziła.
+    pierwotna = _faktura_zakupu(conn, nr="KSEF-PIERWOTNA", netto="1230.00", data_wystawienia="2026-12-01")
+    korekta = _faktura_zakupu(conn, nr="KSEF-KOREKTA", netto="-615.00", data_wystawienia="2026-12-05")
+    conn.execute(
+        "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?",
+        (_xml_korekty_wskazuje(tmp_path, "korekta.xml", "KSEF-PIERWOTNA"), korekta),
+    )
+    conn.commit()
+
+    pozycje = uslugi_kontrahenci.do_zaplaty(conn, date(2026, 12, 20))
+
+    assert [p.faktura.faktura_zakupu_id for p in pozycje] == [pierwotna]
+    assert pozycje[0].faktura.brutto == Decimal("615.00")
+    # Komunikat MPP z faktury pierwotnej (1230 zł) nie wychodzi: podaje kwotę po korektach.
+    assert pozycje[0].komunikat_mpp is not None
+    assert "615,00" in pozycje[0].komunikat_mpp
+    assert "komunikat MPP (art. 108a" not in pozycje[0].komunikat_mpp
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+            conn,
+            faktura_zakupu_id=pierwotna,
+            data=date(2026, 12, 10),
+            kwota_tekst="700,00",
+            kontekst=kontekst_testowy("gotowka 700"),
+        )
+    assert blad.value.kod == "zaplata.nadplata"
+
+
+def test_lista_do_zaplaty_nie_pyta_bazy_za_kazda_dawno_zaplacona_fakture(conn):
+    # 10 i 200 faktur po 100 zł, każda zapłacona przed dniem płatności, poniżej progu: lista jest pusta, a liczba
+    # zapytań nie rośnie z liczbą faktur. Przed poprawką rosła około 3 na fakturę.
+    def _dodaj(od: int, do: int) -> int:
+        for i in range(od, do):
+            _faktura_zakupu(conn, nr=f"KSEF-STARA-{i}", netto="100.00", data_wystawienia="2026-12-01")
+            conn.execute("UPDATE faktura_zakupu SET data_zaplaty = '2026-12-10' WHERE nr_ksef = ?", (f"KSEF-STARA-{i}",))
+        conn.commit()
+        return int(conn.execute("SELECT id FROM faktura_zakupu WHERE nr_ksef = ?", (f"KSEF-STARA-{do - 1}",)).fetchone()[0])
+
+    ostatnia = _dodaj(0, 10)
+    wynik10, zapytan10 = _zapytania(conn, lambda: uslugi_kontrahenci.do_zaplaty(conn, date(2026, 12, 20)))
+    _, zapytan_pojedyncza10 = _zapytania(
+        conn, lambda: uslugi_kontrahenci.faktura_do_zaplaty(conn, ostatnia, date(2026, 12, 20))
+    )
+    _dodaj(10, 200)
+    wynik200, zapytan200 = _zapytania(conn, lambda: uslugi_kontrahenci.do_zaplaty(conn, date(2026, 12, 20)))
+    _, zapytan_pojedyncza200 = _zapytania(
+        conn, lambda: uslugi_kontrahenci.faktura_do_zaplaty(conn, ostatnia, date(2026, 12, 20))
+    )
+
+    assert wynik10 == () and wynik200 == ()
+    assert zapytan200 == zapytan10
+    assert zapytan_pojedyncza200 == zapytan_pojedyncza10
+
+
+def test_faktura_do_zaplaty_sprawdza_jedna_fakture_i_wola_108g_raz(conn, monkeypatch):
+    # Pięć niezapłaconych faktur, pojedyncza kontrola trzeciej: jedna pozycja i jedno wywołanie obowiązku art. 108g.
+    # Przed poprawką kontrola budowała listę dla wszystkich faktur i pięć wywołań.
+    ids = [
+        _faktura_zakupu(conn, nr=f"KSEF-NIEZAPL-{i}", netto="2000.00", data_wystawienia="2026-12-01")
+        for i in range(5)
+    ]
+    wywolania: list[object] = []
+    prawdziwy = bank_dopasowanie.obowiazek_108g
+
+    def sledzony(*args, **kwargs):
+        wywolania.append(kwargs.get("nr_ksef"))
+        return prawdziwy(*args, **kwargs)
+
+    monkeypatch.setattr(bank_dopasowanie, "obowiazek_108g", sledzony)
+
+    pozycja = uslugi_kontrahenci.faktura_do_zaplaty(conn, ids[2], date(2026, 12, 20))
+
+    assert pozycja is not None
+    assert pozycja.faktura.faktura_zakupu_id == ids[2]
+    assert wywolania == ["KSEF-NIEZAPL-2"]
+
+
+def test_zaplacone_ponizej_progu_daja_jedno_zapytanie_zbiorcze(conn):
+    # 20 zapłaconych faktur poniżej progu: lista czyta daty zapłat i ostatnie sprawdzenia po jednym zapytaniu zbiorczym,
+    # a nie po jednym na fakturę.
+    for i in range(20):
+        _faktura_zakupu(conn, nr=f"KSEF-ZAPL-{i}", netto="100.00", data_wystawienia="2026-12-01")
+        conn.execute("UPDATE faktura_zakupu SET data_zaplaty = '2026-12-10' WHERE nr_ksef = ?", (f"KSEF-ZAPL-{i}",))
+    conn.commit()
+
+    sql: list[str] = []
+    conn.set_trace_callback(sql.append)
+    try:
+        wynik = uslugi_kontrahenci.do_zaplaty(conn, date(2026, 12, 20))
+    finally:
+        conn.set_trace_callback(None)
+
+    assert wynik == ()
+    assert sum("SELECT id, data_zaplaty FROM faktura_zakupu" in s for s in sql) == 1
+    assert sum("SELECT faktura_zakupu_id, MAX(data_sprawdzenia) FROM weryfikacja_rachunku" in s for s in sql) == 1

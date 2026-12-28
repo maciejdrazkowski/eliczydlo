@@ -491,3 +491,54 @@ def test_pozycja_bialej_listy_podaje_walute_faktury_nie_zlote(conn):
         "Zapłata 10000,00 EUR (brak kursu NBP, kwoty w złotych nie ma) — rachunek dostawcy "
         "niesprawdzony na białej liście"
     )
+
+
+def _zasiej_zakup_pln(conn, *, numer: str, brutto: str) -> None:
+    # Zwykła faktura PLN od polskiego dostawcy: brutto w kolumnie `brutto` i nic więcej do policzenia.
+    conn.execute(
+        """
+        INSERT INTO faktura_zakupu
+            (nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa,
+             nabywca_nip, data_wystawienia, data_przyjecia_ksef,
+             data_nadania_numeru, data_trwalego_zapisu, waluta,
+             netto, vat, brutto,
+             sciezka_xml, hash_sha256_ksef, status_walidacji_xsd)
+        VALUES (?, ?, ?, 'Dostawca Alfa', ?, '2026-08-20',
+                '2026-08-20T10:00:00Z', '2026-08-20T10:00:00Z',
+                '2026-08-20T10:00:00Z', 'PLN', ?, '0.00', ?,
+                'x.xml', 'hash', 'ok')
+        """,
+        (f"IMPORT-{numer}", numer, _NIP_DOSTAWCY, NIP_TESTOWY, brutto, brutto),
+    )
+    conn.commit()
+
+
+def _zapytania(conn, funkcja) -> int:
+    zapytania: list[str] = []
+    conn.set_trace_callback(zapytania.append)
+    try:
+        funkcja()
+    finally:
+        conn.set_trace_callback(None)
+    return len(zapytania)
+
+
+def test_lista_pln_nie_pyta_bazy_o_brutto_ktore_faktura_ma(conn):
+    # Próg w złotych dla faktury PLN to jej brutto, a nie zapytanie o kwotę po korektach. Przy 50 zwykłych fakturach
+    # i jednej powyżej progu lista ma jedną pozycję i tyle samo zapytań co przy samej dużej fakturze. Przed poprawką
+    # każda faktura PLN kosztowała dwa zapytania.
+    _zasiej_zakup_pln(conn, numer="FZ/PLN-DUZA", brutto="18450.00")
+    liczba_sama = _zapytania(
+        conn, lambda: uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn, prog=Decimal("15000"))
+    )
+    for i in range(50):
+        _zasiej_zakup_pln(conn, numer=f"FZ/PLN-{i}", brutto="1000.00")
+
+    lista: list = []
+    liczba_wiele = _zapytania(
+        conn,
+        lambda: lista.extend(uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn, prog=Decimal("15000"))),
+    )
+
+    assert [f.numer_faktury for f in lista] == ["FZ/PLN-DUZA"]
+    assert liczba_wiele == liczba_sama
