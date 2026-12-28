@@ -132,6 +132,8 @@ class PanelWspolnika(QGroupBox):
         )
         self._potwierdzenie_okresu.setObjectName("wspolnik_okres_potwierdzenie")
 
+        #: Miesiąc, za który zlecono ostatnią składkę wspólnika (None przed pierwszym zleceniem).
+        self._zlecony_okres_skladki: str | None = None
         self._pole_miesiac = QLineEdit()
         self._pole_miesiac.setObjectName("wspolnik_miesiac")
         self._pole_miesiac.setPlaceholderText("miesiąc składki (RRRR-MM)")
@@ -226,7 +228,10 @@ class PanelWspolnika(QGroupBox):
         self._watek.router_bledow.zarejestruj(_POL_USUN, self._blad)
 
     def ustaw_okres(self, okres: str) -> None:
-        """Miesiąc ekranu wchodzi do pola składki. Nic nie czyta."""
+        """Miesiąc ekranu wchodzi do pola składki. Nic nie czyta. Zmieniony miesiąc zdejmuje wynik
+        poprzedniego: komunikat wraca do pustego, a składka zlecona za inny miesiąc nie wejdzie na ekran."""
+        if okres != self._pole_miesiac.text().strip():
+            self._komunikat.setText("")
         self._pole_miesiac.setText(okres)
 
     def wyczysc(self) -> None:
@@ -359,16 +364,21 @@ class PanelWspolnika(QGroupBox):
         return len(lista)
 
     def _pokaz_skladke(self) -> None:
+        miesiac = self._pole_miesiac.text().strip()
+        self._zlecony_okres_skladki = miesiac
         self._kontekst.wyslij(
             self._watek,
             _POL_SKLADKA,
             polecenia.pobierz_skladke_zdrowotnej_wspolnika,
-            miesiac=self._pole_miesiac.text().strip(),
+            miesiac=miesiac,
             opis="Składka zdrowotna wspólnika",
         )
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
         if id_polecenia not in _POLECENIA_WPISU or not self._kontekst.przyjmij(id_polecenia):
+            return
+        # Składka zlecona za inny miesiąc niż bieżący nagłówek nie wchodzi na ekran (jak w dialogach DRA).
+        if id_polecenia == _POL_SKLADKA and self._zlecony_okres_skladki != self._pole_miesiac.text().strip():
             return
         if id_polecenia == _POL_SKLADKA:
             self._komunikat.setText(str(wynik))
