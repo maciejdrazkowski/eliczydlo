@@ -18,6 +18,7 @@ import sqlite3
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
+from pathlib import Path
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal, get_args
 
@@ -912,22 +913,36 @@ def oryginal_korekty_waluty(conn: sqlite3.Connection, faktura_id: int) -> int | 
     return int(oryginal[0])
 
 
-def korekty_srodka_w_zlotych(conn: sqlite3.Connection, faktura_zakupu_id: int) -> tuple[Decimal, Decimal]:
+def korekty_srodka_w_zlotych(
+    conn: sqlite3.Connection, faktura_zakupu_id: int, *, do_roku: int | None = None
+) -> tuple[Decimal, Decimal]:
     """(netto, VAT) w złotych korekt zaksięgowanych do środka z tej faktury: KOR i KOR_ROZ ze znacznikiem środka w rejestrze,
     które w XML wskazują jej numer KSeF. Wiersz korekty nie jest osobnym środkiem: jego kwoty wchodzą do wartości
     początkowej i VAT oryginału (art. 22g ust. 3 ustawy o PIT, art. 91 ust. 1 ustawy o VAT). Faktura bez numeru KSeF nie ma
-    korekt w tej drodze."""
+    korekt w tej drodze.
+
+    `do_roku` ogranicza korekty do okresu rejestru do końca tego roku (wyliczenie K_44 za rok): korekta z późniejszego roku
+    nie zmienia wartości za rok wcześniejszy. `None` to wszystkie korekty (bieżąca wartość środka). Korekta bez pliku XML
+    odmawia, bo bez XML nie wiadomo, któremu środkowi służy."""
     netto = vat = Decimal("0")
     nr_ksef = conn.execute("SELECT nr_ksef FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)).fetchone()[0]
     if nr_ksef is None:
         return netto, vat
     kandydaci = conn.execute(
-        "SELECT f.id FROM faktura_zakupu f JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = f.id "
+        "SELECT f.id, r.okres, f.sciezka_xml FROM faktura_zakupu f JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = f.id "
         "WHERE f.rodzaj_faktury IN ('KOR', 'KOR_ROZ') AND r.srodek_trwaly = 1 AND r.anulowany_powod IS NULL "
         "AND f.anulowany_powod IS NULL AND f.id <> ? ORDER BY f.id",
         (faktura_zakupu_id,),
     ).fetchall()
-    for (korekta_id,) in kandydaci:
+    for korekta_id, okres, sciezka in kandydaci:
+        if do_roku is not None and int(okres[:4]) > do_roku:
+            continue
+        if not sciezka or not Path(sciezka).is_file():
+            raise faktury_odtworz.ZakupXmlError(
+                f"Korekta środka id={korekta_id} nie ma pliku XML, więc nie wiadomo, który środek koryguje. "
+                "Pobierz XML tej korekty z KSeF.",
+                kod="faktury.zakup_bez_xml",
+            )
         if nr_ksef in faktury_odtworz.korygowane_zakupu_z_xml(conn, int(korekta_id)):
             netto_korekty, vat_korekty = netto_i_vat_zakupu_pln(conn, int(korekta_id))
             netto += netto_korekty

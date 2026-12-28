@@ -157,14 +157,17 @@ def _vat_zakupu_pln(conn: sqlite3.Connection, zakup: sqlite3.Row) -> Decimal:
     return rv.netto_i_vat_zakupu_pln(conn, faktura_id)[1] + rv.korekty_srodka_w_zlotych(conn, faktura_id)[1]
 
 
-def _wartosc_poczatkowa(conn: sqlite3.Connection, zakup: sqlite3.Row, *, z_korektami: bool = True) -> Decimal:
+def _wartosc_poczatkowa(
+    conn: sqlite3.Connection, zakup: sqlite3.Row, *, z_korektami: bool = True, do_roku: int | None = None
+) -> Decimal:
     """Wartość początkowa środka trwałego: netto plus VAT nieodliczony (art. 22g ust. 3 PIT), oba w złotych.
     To ją porównuje art. 91 ust. 7a z progiem 15 000 zł, a nie samo netto. Domyślnie wlicza zaksięgowane korekty
-    tego środka; `z_korektami=False` to wartość samej faktury sprzed korekt."""
+    tego środka; `z_korektami=False` to wartość samej faktury sprzed korekt, a `do_roku` to korekty z okresem rejestru
+    do końca tego roku (K_44 za rok)."""
     faktura_id = zakup["faktura_zakupu_id"]
     netto, vat = rv.netto_i_vat_zakupu_pln(conn, faktura_id)
     if z_korektami:
-        netto_korekt, vat_korekt = rv.korekty_srodka_w_zlotych(conn, faktura_id)
+        netto_korekt, vat_korekt = rv.korekty_srodka_w_zlotych(conn, faktura_id, do_roku=do_roku)
         netto += netto_korekt
         vat += vat_korekt
     nieodliczony = rv.vat_nieodliczony(
@@ -3564,7 +3567,9 @@ def _korekta_srodka_w_roku(
     rok_korygowany = rok - 1
     if rok_korygowany < rok_y:
         return None
-    wartosc = _wartosc_poczatkowa(conn, zakup)
+    # Wartość do progu i okresu liczy się z korektami zaksięgowanymi do końca roku korygowanego (N7): korekta z późniejszego roku
+    # nie zmienia K_44 za wcześniejszy rok, także gdy JPK za ten rok generuje się ponownie.
+    wartosc = _wartosc_poczatkowa(conn, zakup, do_roku=rok_korygowany)
     prog = rejestr_regul.wartosc(rejestr_regul.VAT_PROG_KORYGOWANIA_SRODKA, date(rok_y, 1, 1))
     if wartosc <= prog:
         if rok_korygowany != rok_y:
