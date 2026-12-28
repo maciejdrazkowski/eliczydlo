@@ -138,6 +138,8 @@ AKTY_BAZOWE: Mapping[str, AktBazowy] = {
     # Terminy sprawozdania i zamknięcia roku nie mają kluczy w rejestrze reguł.
     # Art. 16 KKS (czynny żal) i inne przepisy karnoskarbowe cytowane przez karty sytuacji podatkowych.
     "DU/1999/930": AktBazowy("ustawa - Kodeks karny skarbowy"),
+    # Opłaty egzekucyjne (art. 64) z reguł EGZEKUCJA_* w rejestrze reguł.
+    "DU/1966/151": AktBazowy("ustawa o postępowaniu egzekucyjnym w administracji"),
     # Rozporządzenie o odsetkach za zwłokę: karty cytują obwieszczenie o jego tekście jednolitym (DU/2021/703), więc akt bazowy.
     "DU/2005/1373": AktBazowy("rozporządzenie o naliczaniu odsetek za zwłokę oraz opłaty prolongacyjnej"),
     "DU/1994/591": AktBazowy("ustawa o rachunkowości"),
