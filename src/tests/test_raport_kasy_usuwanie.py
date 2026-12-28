@@ -20,6 +20,7 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.ksiegi import osoba
+from eliczydlo.podatki import status_vat as podatki_status_vat
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
@@ -151,6 +152,10 @@ def test_raport_zw_w_dekrecie_spolki_nie_ma_pozycji_vat_z_kwota_zero(spolka) -> 
     """Zwolniona nie ma VAT należnego, więc dekret nie dostaje pozycji VAT (zapis z kwotą zero jest zabroniony).
     Ręcznie: 1000,00 zł zw, netto i brutto 1000,00 zł. Przy 23 % VAT należny 230,00 zł jest w dekrecie."""
     cfg, conn = spolka
+    # RO zw wymaga statusu czynnego VAT na dzień raportu (kartoteka statusu spółki).
+    podatki_status_vat.ustal_spolki(
+        conn, obowiazuje_od=_START, status_vat="czynny", podstawa="VAT-R przyjęty (test)"
+    )
     zw = _zapisz(cfg, conn, brutto="1000,00", stawka="zw")
     dwadziescia_trzy = _zapisz(cfg, conn, data_raportu="2026-12-11")
 

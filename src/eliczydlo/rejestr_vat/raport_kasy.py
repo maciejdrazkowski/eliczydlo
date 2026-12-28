@@ -87,8 +87,13 @@ def _odmowa(tekst: str) -> NieprawidloweDaneError:
     return NieprawidloweDaneError(tekst, kod="rejestr_vat.raport_kasy")
 
 
+def stawka_w_napisie(stawka: str) -> str:
+    """Stawka w zdaniu dla użytkownika: `23 %`, `0 %`, a zwolniona `zw` bez znaku % (zw nie jest procentem)."""
+    return stawka if stawka == "zw" else f"{stawka} %"
+
+
 def przygotuj(*, data_raportu: date, stawka: str, brutto: Decimal) -> RaportKasy:
-    """Waliduje raport i liczy netto oraz podatek. Stawka spoza 23, 8, 5 i kwota
+    """Waliduje raport i liczy netto oraz podatek. Stawka spoza STAWKI_RAPORTU_KASY (23, 8, 5, 0 i zw) i kwota
     niedodatnia to odmowa: program nie zgaduje stawki z raportu zbiorczego."""
     if stawka not in STAWKI_RAPORTU_KASY:
         raise _odmowa(
@@ -133,7 +138,7 @@ def zapisz(
             ).fetchall():
                 if Decimal(brutto_istniejacy) == raport.brutto:
                     raise _odmowa(
-                        f"Raport z {raport.data_raportu.isoformat()} na stawkę {raport.stawka} % z kwotą "
+                        f"Raport z {raport.data_raportu.isoformat()} na stawkę {stawka_w_napisie(raport.stawka)} z kwotą "
                         f"{raport.brutto} zł już jest w rejestrze ({dowod_istniejacy}). Jeśli to ten sam "
                         "raport wpisany drugi raz, nie wpisuj go: podwoiłby sprzedaż w JPK_V7M. Jeśli to "
                         "druga kasa z tą samą kwotą, potwierdź to (`--potwierdzam-druga-kase`, w oknie pole "

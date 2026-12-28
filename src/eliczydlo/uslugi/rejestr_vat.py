@@ -262,6 +262,7 @@ def zapisz_raport_kasy(
     with operacja(conn, kontekst):
         with transakcja(conn):
             raport = raport_kasy.przygotuj(data_raportu=dzien, stawka=stawka.strip(), brutto=kwota)
+            _wymagaj_czynnego_vat_raportu(cfg, conn, dzien, raport.stawka)
             if czy_miesiac_zamkniety(cfg, conn, raport.okres) and not raport_kasy.ma_stornowany_raport(conn, dzien):
                 jpk_zamknietego = jpk_zlozony_za_okres(conn, raport.okres)
                 raise NieprawidloweDaneError(
@@ -551,6 +552,22 @@ def _wymagaj_czynnego_vat(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: da
             "Podatnik zwolniony z art. 113 nie dokonuje WDT, a program nie liczy progu WNT dla zwolnionego, "
             "więc tego zapisu nie przyjmuje. Jeśli status się zmienił, popraw go na dzień zdarzenia (firma w profilu, spółka w kartotece statusu VAT).",
             kod="rejestr_vat.przemieszczenie",
+        )
+
+
+def _wymagaj_czynnego_vat_raportu(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date, stawka: str) -> None:
+    """Stawka zw w raporcie kasy to sprzedaż zwolniona z art. 113, a licznik limitu tego zwolnienia nie czyta raportów
+    kasy. Dlatego RO zw przyjmuje tylko podatnik ze statusem czynnym VAT na dzień raportu. Brak ustalonego statusu
+    to odmowa, nie domysł. Odmowa wskazuje drogę, która zlicza sprzedaż zwolnioną: fakturę zwolniony_113 ze stawką zw."""
+    if stawka != "zw":
+        return
+    status = podatki_profil.status_vat_biezacy(cfg, conn, dzien)
+    if status != "czynny":
+        raise NieprawidloweDaneError(
+            f"Raport kasy na stawkę zw wymaga statusu czynnego VAT na dzień {dzien.isoformat()}, a firma ma status "
+            f"{status}. Licznik limitu zwolnienia z art. 113 nie liczy raportów kasy, więc zwolniony nie wpisuje tu "
+            "sprzedaży zwolnionej. Taką sprzedaż wystaw faktę w trybie zwolniony_113 ze stawką zw.",
+            kod="rejestr_vat.raport_kasy",
         )
 
 

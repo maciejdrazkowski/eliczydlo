@@ -23735,7 +23735,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     wystaw_parser.add_argument(
         "--fp",
         action="store_true",
-        help="faktura do paragonu (FP): sprzedaż jest już w raporcie kasy RO, więc nie wchodzi do sum deklaracji; nabywca z numerem na paragonie (NIP, VAT UE albo identyfikator spoza UE) albo konsument (brak_id); w trybie vat tylko stawki 23, 8 i 5 %%, w zwolnieniu (zwolniony_113) stawka zw",
+        help="faktura do paragonu (FP): sprzedaż jest już w raporcie kasy RO, więc nie wchodzi do sum deklaracji; nabywca z numerem na paragonie (NIP, VAT UE albo identyfikator spoza UE) albo konsument (brak_id); w trybie vat stawki 23, 8, 5 i 0 %%, w zwolnieniu (zwolniony_113) stawka zw",
     )
     wystaw_parser.add_argument(
         "--vat-ue-posrednik",
@@ -25550,7 +25550,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--stawka",
         required=True,
         choices=list(STAWKI_RAPORTU_KASY),
-        help="stawka VAT sprzedaży w raporcie: 23, 8, 5 albo 0 %%, a zw dla sprzedaży zwolnionej z VAT",
+        help="stawka VAT sprzedaży w raporcie: 23, 8, 5 albo 0 %%; zw dla sprzedaży zwolnionej z VAT, tylko przy statusie czynnym VAT na dzień raportu",
     )
     raport_kasy_parser.add_argument(
         "--potwierdzam-druga-kase",
