@@ -551,18 +551,16 @@ def _wiele_faktur_ksef_w_przelewie(
     if not numer_ksef_w_komunikacie(data_waluty):
         return None
     opis_fold = opis.casefold()
-    nazwane = [
-        w
-        for w in conn.execute(
-            "SELECT id, numer_faktury, sprzedawca_nip, brutto, nr_ksef, sciezka_xml "
-            "FROM faktura_zakupu WHERE zrodlo = 'ksef' AND nr_ksef IS NOT NULL AND nr_ksef <> '' "
-            "AND anulowany_powod IS NULL "
-            "AND id NOT IN (SELECT faktura_zakupu_id FROM wyciag_pozycja "
-            "WHERE faktura_zakupu_id IS NOT NULL) "
-            "AND id NOT IN (SELECT faktura_zakupu_id FROM wyciag_pozycja_przypisanie_zakup) ORDER BY id"
-        ).fetchall()
-        if w["nr_ksef"].casefold() in opis_fold
-    ]
+    nazwane = conn.execute(
+        "SELECT id, numer_faktury, sprzedawca_nip, brutto, nr_ksef, sciezka_xml "
+        "FROM faktura_zakupu WHERE zrodlo = 'ksef' AND nr_ksef IS NOT NULL AND nr_ksef <> '' "
+        "AND anulowany_powod IS NULL "
+        "AND id NOT IN (SELECT faktura_zakupu_id FROM wyciag_pozycja "
+        "WHERE faktura_zakupu_id IS NOT NULL) "
+        "AND id NOT IN (SELECT faktura_zakupu_id FROM wyciag_pozycja_przypisanie_zakup) "
+        "AND instr(?, lower(nr_ksef)) > 0 ORDER BY id",
+        (opis_fold,),
+    ).fetchall()
     obowiazkowe = [
         w
         for w in nazwane
@@ -635,7 +633,7 @@ def _zakup_z_przypisanym_numerem(
     for w in przypisane:
         numer = w["numer_faktury"].casefold().strip()
         # Ten sam próg co przy `numer_ok` w `_dopasuj_zakup`: krótki numer trafia w datę albo inny numer.
-        if len(numer) > 3 and _caly_numer(numer, opis_fold) and not _caly_numer(numer, wyjasniony):
+        if len(numer) > 3 and numer in opis_fold and _caly_numer(numer, opis_fold) and not _caly_numer(numer, wyjasniony):
             return Kandydat(
                 faktura_id=w["id"],
                 typ="zakup",
@@ -693,7 +691,7 @@ def _zakupy_z_kwota(
     surowi = conn.execute(
         "SELECT id, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, brutto, data_wystawienia, "
         "CASE WHEN zrodlo = 'ksef' THEN nr_ksef END AS nr_ksef, sciezka_xml "
-        "FROM faktura_zakupu WHERE (ABS(CAST(brutto AS REAL) - ?) < 0.005 "
+        "FROM faktura_zakupu WHERE (CAST(brutto AS REAL) BETWEEN ? - 0.005 AND ? + 0.005 "
         "OR id IN (SELECT faktura_zakupu_wystawienia_id FROM faktura_rr WHERE faktura_zakupu_wystawienia_id IS NOT NULL)) "
         "AND waluta = ? "
         "AND anulowany_powod IS NULL "
@@ -701,7 +699,7 @@ def _zakupy_z_kwota(
         "AND id NOT IN (SELECT faktura_zakupu_id FROM wyciag_pozycja_przypisanie_zakup) "
         "AND (id IN (SELECT faktura_zakupu_id FROM zaplata_bez_rachunku)) = ? "
         "AND id NOT IN (SELECT faktura_zakupu_id FROM pominiecie_faktury_zakupu)",
-        (float(kwota_abs), waluta, int(zaplacone_bez_rachunku)),
+        (float(kwota_abs), float(kwota_abs), waluta, int(zaplacone_bez_rachunku)),
     ).fetchall()
     return [
         w for w in surowi
