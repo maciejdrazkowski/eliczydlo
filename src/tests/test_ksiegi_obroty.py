@@ -1014,3 +1014,28 @@ def test_csv_ksiegi_konta_z_analityka_ma_inna_nazwe_i_naglowek(
     linie_z = plik_z.read_text(encoding="utf-8").splitlines()
     assert linie_bez[1] == 'ksiega,"Księga główna, konto 200"'
     assert linie_z[1] == 'ksiega,"Księga główna, konto 200, z analityką"'
+
+
+def test_cli_obroty_ostrzega_o_niezamknietym_poprzednim_okresie(repo: Path, capsys):
+    """Okres 2026 otwarty, 2027 z dekretem: zestawienie 2027 wypisuje `UWAGA:` z nazwą 2026 i liczby zostają
+    takie same. Po zamknięciu 2026 (SQL, bo sama procedura zamknięcia nie jest tu przedmiotem testu) uwagi nie ma.
+    Przed poprawką zdanie z usługi nie trafiało do wyjścia CLI, więc asercja na `UWAGA:` pada."""
+    _uruchom(
+        repo, "ksiegi", "okres", "otworz", "--nazwa", "2026",
+        "--od", "2026-01-01", "--do", "2026-12-31",
+    )
+    _przygotuj_cli(repo)
+    capsys.readouterr()
+
+    assert _uruchom(repo, "ksiegi", "obroty", "--okres", "2") == 0
+    wyjscie = capsys.readouterr().out
+    assert "UWAGA: Okres „2026” nie jest zamknięty." in wyjscie
+    assert "zgadza się" in wyjscie
+
+    conn = db.polacz(repo / "dane" / "k.db")
+    conn.execute("UPDATE okres_obrotowy SET status = 'zamkniety' WHERE nazwa = '2026'")
+    conn.commit()
+    conn.close()
+
+    assert _uruchom(repo, "ksiegi", "obroty", "--okres", "2") == 0
+    assert "UWAGA:" not in capsys.readouterr().out

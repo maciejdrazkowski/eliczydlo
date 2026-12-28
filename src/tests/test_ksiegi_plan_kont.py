@@ -252,3 +252,13 @@ def test_zapis_na_koncie_zamknietym_odmawia_w_ksiegowaniu(zasiany: sqlite3.Conne
     assert exc.value.kod == "ksiegi.konto_zamkniete"
     assert zasiany.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
     assert zasiany.execute("SELECT COUNT(*) FROM zapis").fetchone()[0] == 0
+
+
+def test_zamkniecie_konta_przed_jego_poczatkiem_odmawia_po_polsku(zasiany: sqlite3.Connection):
+    """Komunikat o dacie zamknięcia trafia do człowieka, więc ma poprawną polszczyznę: „obowiązuje”, z ogonkiem.
+    Przed poprawką komunikat miał „obowiazuje” bez ogonka, więc asercja na tę formę pada."""
+    with pytest.raises(NieprawidloweDaneError) as exc:
+        plan_kont.zamknij_konto(zasiany, numer="100", obowiazuje_do=date(2026, 12, 31))
+    assert exc.value.kod == "ksiegi.daty_konta"
+    assert "obowiązuje" in str(exc.value)
+    assert "obowiazuje" not in str(exc.value)

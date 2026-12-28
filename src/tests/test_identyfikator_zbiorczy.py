@@ -786,3 +786,40 @@ def test_odmowa_uwierzytelnienia_wraca_w_bledach_a_nie_wyjatkiem(conn, cfg, kont
     assert fragment in wynik.bledy[0]
     assert wynik.sprawdzone == 0
 
+
+
+@pytest.mark.parametrize("wariant", ["nadzbior", "podzbior"])
+def test_identyfikator_o_innym_zestawie_nie_zostaje_przejety(conn, bez_logowania, wariant):
+    """KSeF zna identyfikator dla pierwszej z naszych faktur, ale obejmuje on inny zestaw: z obcą fakturą albo bez
+    jednej z naszych. Przejęcie go zapisałoby cudze faktury pod tym identyfikatorem, więc program wysyła POST i zapisuje
+    nowy identyfikator. Przed poprawką (porównanie zestawu pominięte) drugi bieg przejmuje stary, bez POST-u, i asercja
+    o nowym identyfikatorze oraz o POST-cie pada."""
+    numery = _trzy_faktury(conn)
+    czlonkowie_w_ksef = [*numery, "KSEF-OBCA"] if wariant == "nadzbior" else numery[:2]
+    zapytania: list[str] = []
+
+    def ksef(request: httpx.Request) -> httpx.Response:
+        zapytania.append(f"{request.method} {request.url.path}")
+        if request.method == "GET":
+            return httpx.Response(
+                200, json={"collectiveIdentifiers": [{"collectiveIdentifierNumber": IDENTYFIKATOR}]}
+            )
+        if request.url.path == "/collective-identifiers/invoices":
+            return httpx.Response(
+                200,
+                json={
+                    "invoices": [
+                        {"collectiveIdentifierNumber": IDENTYFIKATOR, "ksefNumber": nr} for nr in czlonkowie_w_ksef
+                    ]
+                },
+            )
+        return httpx.Response(201, json={"collectiveIdentifierNumber": INNY_IDENTYFIKATOR})
+
+    wynik = _generuj(conn, _id_faktur(conn), ksef)
+
+    assert wynik.identyfikator == INNY_IDENTYFIKATOR
+    assert zapytania.count("POST /collective-identifiers") == 1
+    czlonkowie = conn.execute(
+        "SELECT identyfikator FROM ksef_identyfikator_zbiorczy WHERE nr_ksef = ?", (numery[0],)
+    ).fetchall()
+    assert [w[0] for w in czlonkowie] == [INNY_IDENTYFIKATOR]

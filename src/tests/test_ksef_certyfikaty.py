@@ -27,7 +27,7 @@ from cryptography.x509.oid import NameOID
 from eliczydlo.bledy import KsefError, SekretyError
 from eliczydlo.core import sekrety
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.ksef import certyfikaty
+from eliczydlo.ksef import auth, certyfikaty
 
 _REF = "WNIOSEK-REF-0001"
 _SERIAL = "5EF1A2B3C4D5E6F7"
@@ -1008,3 +1008,79 @@ def test_plik_tymczasowy_klucza_ma_tryb_0600_od_utworzenia(tmp_path, monkeypatch
         os.umask(stary_umask)
     assert tryby_przed_zamiana == [0o600]
     assert stat.S_IMODE(os.stat(tmp_path / "klucz.pem").st_mode) == 0o600
+
+
+def test_offline_na_demo_z_istniejacym_p12_odmawia_przed_siecia(cfg):
+    """Odnowienie dotyczy tylko certyfikatu logowania. Certyfikat offline na demo zostaje nietknięty: istniejący plik
+    blokuje wniosek przed siecią, a bajty pliku nie zmieniają się. Przed poprawką test pada tylko wtedy, gdy wyjątek
+    dla `authentication` zostanie poszerzony na inne typy, więc to strażnik regresji."""
+    klucz = certyfikaty.wygeneruj_klucz()
+    sekrety.zapisz_p12_ksef(
+        cfg, "ksef-offline-demo.p12", cert_der=_cert_testowy(klucz), klucz=klucz, srodowisko="demo"
+    )
+    plik = sekrety.sciezka_sekretu(cfg, "ksef-offline-demo.p12")
+    bajty_przed = plik.read_bytes()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"odmowa musiała paść przed siecią: {request.url.path}")
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(KsefError) as wyjatek:
+            certyfikaty.zloz_i_zapisz(cfg, "demo", "offline", "licencja-test-1", client=client)
+    assert wyjatek.value.kod == "ksef.certyfikat_plik_istnieje"
+    assert plik.read_bytes() == bajty_przed
+    assert list(plik.parent.glob("ksef-offline-demo.p12.poprzedni-*")) == []
+
+
+@pytest.mark.parametrize("przez_plik_ref", [False, True], ids=["numer_w_argumencie", "numer_z_pliku_ref"])
+def test_wznowienie_logowania_na_demo_odnawia_p12_z_kopia(cfg, monkeypatch, przez_plik_ref):
+    """Wniosek `authentication` na demo przerwany po złożeniu wraca z numerem referencyjnym: z argumentu albo z pliku
+    `.wniosek.ref` obok klucza. Istniejący `ksef-demo.p12` nie blokuje, nie składa się drugi wniosek, stary plik
+    zostaje kopią, a klucz oczekujący znika po zapisie."""
+    monkeypatch.setattr(certyfikaty.ponawianie, "_spij", lambda sekundy: None)
+    klucz_a = certyfikaty.wygeneruj_klucz()
+    sekrety.zapisz_p12_ksef(
+        cfg, "ksef-demo.p12", cert_der=_cert_testowy(klucz_a, cn="Stary"), klucz=klucz_a, srodowisko="demo"
+    )
+    plik = sekrety.sciezka_sekretu(cfg, "ksef-demo.p12")
+    bajty_a = plik.read_bytes()
+    klucz_b = certyfikaty.wygeneruj_klucz()
+    sciezka_klucza = certyfikaty._sciezka_klucza_oczekujacego(cfg, "demo", "authentication")
+    sekrety.zapisz_klucz_pem(sciezka_klucza, klucz_b)
+    sciezka_ref = certyfikaty._sciezka_referencji(cfg, "demo", "authentication")
+    if przez_plik_ref:
+        sciezka_ref.write_text(_REF, encoding="utf-8")
+
+    def nie_skladaj(*_a, **_k):
+        raise AssertionError("wznowienie nie składa nowego wniosku")
+
+    monkeypatch.setattr(certyfikaty, "zloz_wniosek", nie_skladaj)
+    monkeypatch.setattr(certyfikaty, "uwierzytelnij", lambda *a, **k: SimpleNamespace())
+    monkeypatch.setattr(certyfikaty, "czekaj_na_wystawienie", lambda *a, **k: _SERIAL)
+    cert_b = _cert_testowy(klucz_b, cn="Nowy")
+    monkeypatch.setattr(
+        certyfikaty, "pobierz_certyfikat", lambda *a, **k: SimpleNamespace(der=cert_b, nazwa_wlasna=None)
+    )
+
+    wynik = certyfikaty.zloz_i_zapisz(
+        cfg, "demo", "authentication", "licencja-test-1",
+        numer_referencyjny=None if przez_plik_ref else _REF,
+    )
+
+    assert wynik.numer_referencyjny == _REF
+    kopie = list(plik.parent.glob("ksef-demo.p12.poprzedni-*"))
+    assert len(kopie) == 1 and kopie[0].read_bytes() == bajty_a
+    cert = pkcs12.load_key_and_certificates(plik.read_bytes(), None)[1]
+    assert cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value == "Nowy"
+    assert not sciezka_klucza.exists()
+    assert not sciezka_ref.exists()
+
+
+def test_brak_p12_na_demo_opisuje_konwersje_pem_i_haslo(cfg):
+    """Aplikacja KSeF daje na demo klucz i certyfikat w PEM, a program czyta tylko `.p12`. Komunikat podaje polecenie
+    łączące je w `.p12` i miejsce hasła w `secrets.toml`. Przed poprawką komunikat tego nie mówił, więc asercje pady."""
+    blad = auth._brak_certyfikatu(cfg, "demo")
+
+    assert blad.kod == "ksef.auth"
+    assert "openssl pkcs12 -export" in str(blad)
+    assert "haslo_p12_demo" in str(blad)
