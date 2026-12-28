@@ -2657,9 +2657,9 @@ def _zakup_zle_dlugi(
         # Zapłata w złotych bez kwoty w walucie faktury: program nie wie, ile pokryła, więc nie liczy K_46 ani K_47.
         # Wyjaśnienie idzie w okresie tej zapłaty, a dla zapłat do 90. dnia w okresie, w którym ten dzień mija.
         bez_przeliczenia = _zaplaty_zakupu_w_walucie(conn, faktura_id)[1]
-        for dzien, opis in bez_przeliczenia:
-            if dzien > koniec_90 and _okres_platnosci(conn, dzien) == okres:
-                wyjasnienia.append(_wyjasnienie_bez_przeliczenia(conn, okres, faktura_id, vat, [opis]))
+        po_90 = [opis for dzien, opis in bez_przeliczenia if dzien > koniec_90 and _okres_platnosci(conn, dzien) == okres]
+        if po_90:
+            wyjasnienia.append(_wyjasnienie_bez_przeliczenia(conn, okres, faktura_id, vat, po_90))
         przed_90 = [opis for dzien, opis in bez_przeliczenia if dzien <= koniec_90]
         znane_do_90 = sum(
             (z.kwota for z in zaplaty_surowe if z.data <= koniec_90 and not z.dublet), _ZERO
