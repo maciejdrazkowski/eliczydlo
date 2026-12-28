@@ -116,14 +116,16 @@ def test_worker_wykonuje_sprawdzenie_a_podsumowanie_czyta_wynik(
 
 @pokrywa_mutacje("zrob_kopie_przed_aktualizacja")
 def test_kopia_przed_aktualizacja_pokazuje_zrzut_skasowany_przez_retencje(
-    klient: Any, csrf_sesji: str, monkeypatch: pytest.MonkeyPatch
+    klient: Any, csrf_sesji: str, ustawienia: Any, monkeypatch: pytest.MonkeyPatch
 ):
     """Strona podaje nazwę zrzutu, który retencja skasowała w tym samym poleceniu, tak jak CLI i okno. Retencję
-    podmieniamy na jej wynik (warunki są w `test_uslugi_backup_retencja.py`). Przed poprawką odpowiedź nie zawierała nazwy."""
+    podmieniamy na jej wynik (warunki są w `test_uslugi_backup_retencja.py`). Skutkiem jest zrzut w katalogu kopii
+    i wpis `aktualizacja_kopia` w dzienniku, który niesie nazwę nowego zrzutu."""
     from eliczydlo.uslugi import backup as uslugi_backup
 
     _zakaz_httpx(monkeypatch)
     monkeypatch.setattr(uslugi_backup, "usuniete_przez_retencje", lambda conn, command_id: ["stary-zrzut.db"])
+    assert _zrzuty(ustawienia) == []
     odp = klient.post(
         f"{URL}/aktualizacja-kopia",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN, "wersja": "v9.9.9"},
@@ -131,6 +133,10 @@ def test_kopia_przed_aktualizacja_pokazuje_zrzut_skasowany_przez_retencje(
 
     assert odp.status_code == 200, odp.text
     assert "stary-zrzut.db" in odp.text
+    zrzuty = _zrzuty(ustawienia)
+    assert len(zrzuty) == 1 and zrzuty[0] in odp.text
+    wpisy = wiersze(ustawienia, "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'aktualizacja_kopia'")
+    assert len(wpisy) == 1 and zrzuty[0] in wpisy[0][0]
 
 
 @pokrywa_mutacje("zrob_kopie_przed_aktualizacja")
