@@ -779,7 +779,7 @@ class EkranFakturySprzedazy(QWidget):
         self._kontekst.wyslij(
             self._watek,
             _POL_ZDEJMIJ_UJECIE,
-            polecenia.zdejmij_ujecie_odrzuconej,
+            potwierdzone_w_dialogu(self._watek, polecenia.zdejmij_ujecie_odrzuconej),
             faktura_id=wiersz.id,
             opis=f"Zdjęcie ujęcia faktury {wiersz.numer}",
         )

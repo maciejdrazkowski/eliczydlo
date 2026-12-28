@@ -163,6 +163,7 @@ Kontrole i postępowania podatkowe wpisuje człowiek (`podatki postepowanie doda
 - JPK_KR_PD:
   - Po korekcie program nie nadpisuje złożenia pierwotnego, także przy `nadpisz`: odmowa `ksiegi.jpk_kr_pd_jest_korekta`. Korekta da się zrobić, nawet gdy plik złożenia z dysku zniknął, jeśli dziennik zna złożenie.
   - Gdy zapis pliku się nie udał, pobranie i podgląd odmawiają kodem `jpk.plik_zalegly_zapis`, zamiast oddać stary plik. `eliczydlo plik ponow` dokańcza zapis z tym samym skrótem co wpis w dzienniku.
+- Faktura sprzedaży wystawiona offline, którą KSeF odrzucił, bo jej numer był już zajęty przez inny dokument, jest zdejmowana z ksiąg: storno w KPiR, rejestrze VAT i dekretach spółki. Gdy storno się nie uda, odrzucenie zostaje, a ujęcie stoi do ręcznego zdjęcia: `ksef zdejmij-ujecie --faktura ID`, przycisk „Zdejmij ujęcie…” w oknie albo „Zdejmij ujęcie” na stronie faktury. Sprzedaż się odbyła, więc potem wystawia się fakturę zastępczą. Zdjęcia nie da się zrobić dla faktury przyjętej przez KSeF; program odmawia przed zapisem.
 
 ## Plany faktur
 
