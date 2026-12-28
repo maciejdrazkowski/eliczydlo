@@ -137,6 +137,7 @@ _POL_ROZLICZ = "bank_rozlicz_rozrachunek"
 _POL_COFNIJ_ROZLICZENIE = "bank_cofnij_rozliczenie"
 _POL_PROPOZYCJE = "bank_propozycje"
 _POL_ZATWIERDZ = "bank_zatwierdz_propozycje"
+_POL_OKRESY_BANK = "bank_okresy_obrotowe"
 _POL_ODRZUC = "bank_odrzucz_propozycje"
 _POL_DECYZJE = "bank_decyzje_propozycji"
 _POL_POMINIETE = "bank_pominiete_propozycje"
@@ -215,7 +216,12 @@ class _DialogZatwierdzeniaPropozycji(QDialog):
     poprawiania właściciel nie da się oszukać — pole puste znaczy „z
     propozycji", a program i tak odmówi zapisu wpłaty bez okresu."""
 
-    def __init__(self, propozycja: PropozycjaWpisu, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        propozycja: PropozycjaWpisu,
+        okresy: tuple[polecenia.WierszOkresuObrotowego, ...],
+        parent: QWidget | None = None,
+    ) -> None:
         super().__init__(parent)
         self.setWindowTitle(f"Zatwierdź propozycję #{propozycja.pozycja_id}")
 
@@ -234,6 +240,13 @@ class _DialogZatwierdzeniaPropozycji(QDialog):
 
         etykieta_okres = QLabel("Okres wpłaty RRRR-MM (pusty = z propozycji):")
         self._okres = QLineEdit(propozycja.okres or "")
+        # Okres obrotowy: zaliczka CIT za miesiąc na granicy okresów. Pusty wybór to brak wskazania, bez domyślnego okresu.
+        etykieta_okres_obrotowy = QLabel("Okres obrotowy (zaliczka CIT za miesiąc na granicy okresów):")
+        self._okres_obrotowy = QComboBox()
+        self._okres_obrotowy.addItem("— bez wskazania —", None)
+        for okres_obrotowy in okresy:
+            self._okres_obrotowy.addItem(okres_obrotowy.etykieta, okres_obrotowy.okres_id)
+        self._okres_obrotowy.setCurrentIndex(0)
 
         etykieta_data = QLabel("Data wpłaty RRRR-MM-DD (pusta = z propozycji):")
         self._data = QLineEdit(propozycja.data_wplaty)
@@ -245,7 +258,16 @@ class _DialogZatwierdzeniaPropozycji(QDialog):
         )
         etykieta_prowizja.setWordWrap(True)
         etykieta_prowizja.setVisible(self._prowizja)
-        for korekta in (etykieta_rodzaj, self._rodzaj, etykieta_okres, self._okres, etykieta_data, self._data):
+        for korekta in (
+            etykieta_rodzaj,
+            self._rodzaj,
+            etykieta_okres,
+            self._okres,
+            etykieta_okres_obrotowy,
+            self._okres_obrotowy,
+            etykieta_data,
+            self._data,
+        ):
             korekta.setVisible(not self._prowizja)
 
         # Przelew ZUS: kwota każdego rodzaju składki z przelewu. Suma musi równać się przelewowi, bez wartości domyślnej.
@@ -276,6 +298,8 @@ class _DialogZatwierdzeniaPropozycji(QDialog):
         uklad.addWidget(self._rodzaj)
         uklad.addWidget(etykieta_okres)
         uklad.addWidget(self._okres)
+        uklad.addWidget(etykieta_okres_obrotowy)
+        uklad.addWidget(self._okres_obrotowy)
         uklad.addWidget(etykieta_data)
         uklad.addWidget(self._data)
         uklad.addWidget(etykieta_prowizja)
@@ -301,13 +325,20 @@ class _DialogZatwierdzeniaPropozycji(QDialog):
             return
         self.accept()
 
-    def korekty(self) -> dict[str, str | dict[str, str] | None]:
+    def korekty(self) -> dict[str, str | int | dict[str, str] | None]:
         if self._prowizja:
-            return {"rodzaj_wplaty": None, "okres": None, "data_wplaty": None, "podzial": None}
+            return {
+                "rodzaj_wplaty": None,
+                "okres": None,
+                "okres_obrotowy_id": None,
+                "data_wplaty": None,
+                "podzial": None,
+            }
         rodzaj = self._rodzaj.currentText()
         return {
             "rodzaj_wplaty": None if rodzaj == "z propozycji" else rodzaj,
             "okres": self._okres.text().strip() or None,
+            "okres_obrotowy_id": self._okres_obrotowy.currentData(),
             "data_wplaty": self._data.text().strip() or None,
             "podzial": {rodzaj: pole.text().strip() for rodzaj, pole in self._pola_podzialu.items()},
         }
@@ -1030,6 +1061,7 @@ class EkranBank(QWidget):
             _POL_PROPOZYCJE,
             _POL_POMINIETE,
             _POL_ZATWIERDZ,
+            _POL_OKRESY_BANK,
             _POL_ODRZUC,
             _POL_DECYZJE,
             _POL_COFNIJ,
@@ -1111,6 +1143,7 @@ class EkranBank(QWidget):
             polecenia.pobierz_propozycje_bankowe,
             okres,
         )
+        self._kontekst.wyslij(self._watek, _POL_OKRESY_BANK, polecenia.pobierz_okresy_obrotowe)
         self._kontekst.wyslij(
             self._watek,
             _POL_POMINIETE,
@@ -1136,6 +1169,7 @@ class EkranBank(QWidget):
         self._pozycja_w_trakcie_rozstrzygania = None
         self._rozdzial_czeka = None
         self._propozycje = ()
+        self._okresy: tuple[polecenia.WierszOkresuObrotowego, ...] = ()
         self._pominiete = ()
         self._decyzje = ()
         self._rozjazdy = ()
@@ -1229,6 +1263,8 @@ class EkranBank(QWidget):
             self._ustaw_zajety(False)
             self._pokaz_wynik_zaliczki(wynik)
             self._pokaz()
+        elif id_polecenia == _POL_OKRESY_BANK:
+            self._okresy = wynik  # type: ignore[assignment]
         elif id_polecenia == _POL_PROPOZYCJE:
             self._ustaw_zajety(False)
             self._ustaw_propozycje(wynik)  # type: ignore[arg-type]
@@ -1771,7 +1807,7 @@ class EkranBank(QWidget):
             return
         propozycja = self._propozycje[indeksy[0].row()]
 
-        dialog = _DialogZatwierdzeniaPropozycji(propozycja, parent=self)
+        dialog = _DialogZatwierdzeniaPropozycji(propozycja, self._okresy, parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         korekty = dialog.korekty()
@@ -1787,6 +1823,7 @@ class EkranBank(QWidget):
                 f"({propozycja.rodzaj})."
             ),
             okres=korekty["okres"],
+            okres_obrotowy_id=korekty["okres_obrotowy_id"],
             rodzaj_wplaty=korekty["rodzaj_wplaty"],
             data_wplaty=korekty["data_wplaty"],
             podzial=korekty["podzial"],
