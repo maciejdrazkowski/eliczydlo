@@ -3769,6 +3769,30 @@ def test_zmiana_pojazdu_w_zlozonym_okresie_jpk_zwraca_zdanie_o_korekcie(conn):
     assert zdanie == "Za 2026-05 JPK jest już złożony, więc trzeba złożyć korektę tego okresu."
 
 
+def test_zdanie_o_zmianie_nie_wymienia_okresu_jpk_ktorego_kwota_sie_nie_zmienila(conn):
+    """Pojazd 50 % kupiony 10.03.2026. Zmiana 15.05.2026 na pełne z ewidencją (VAT-26 z tą datą) zmienia K_44 w 2026-05,
+    a JPK za 2026-05 już złożony: zdanie o korekcie dotyczy tego okresu. Potem zmiana 100 → 50 w 15.06.2027 (wiersz
+    z prawem częściowym 0,5). Jej korekta wchodzi w okresy 2027, a 2026-05 zostaje z kwotą, którą urząd już przyjął.
+    Zdanie o tej drugiej zmianie nie może wymieniać 2026-05: taka instrukcja byłaby fałszywa.
+
+    Przed poprawką `_zdanie_o_zmianie` dla drugiej zmiany dawało zdanie o wszystkich kluczach, więc wymieniało 2026-05.
+    Po poprawce zdanie zawiera tylko okresy, których kwota się zmieniła."""
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-03-10", przyjecie_ksef="2026-03-10")
+    _wejscie_pojazdu(
+        conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00009", rodzaj_wiersza="nabycie", udzial_procent=50,
+        ewidencja_przebiegu=False, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
+    )
+    _zlozenie_jpk(conn, "2026-05", "2026-05-25T09:00:00")
+    _zmien(
+        conn, faktura, data_zmiany=date(2026, 5, 15), prawo="pelne", podstawa_pelnego="ewidencja",
+        data_zlozenia_vat26=date(2026, 5, 15),
+    )
+
+    _, zdanie = _zmien(conn, faktura, data_zmiany=date(2027, 6, 15), prawo="czesciowe", proporcja=Decimal("0.5"))
+    assert "2026-05" not in zdanie
+
+
 def test_ulga_wobec_nabywcy_nieczynnego_to_odmowa(conn, monkeypatch):
     # Ulga wobec nabywcy spoza wykazu wymaga orzeczenia albo wpisu do rejestru długów (art. 89a ust. 2a).
     faktura = _faktura_do_ulgi(conn, monkeypatch, status_nabywcy="Niezarejestrowany")
