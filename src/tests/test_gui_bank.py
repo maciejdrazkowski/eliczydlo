@@ -1052,6 +1052,84 @@ def test_cofnij_rozdzial_zakupu_z_okna_przekazuje_pozycje_do_uslugi(qtbot, tmp_p
         watek.wait()
 
 
+def test_rozstrzygniecie_mpp_z_okna_przekazuje_argumenty_do_uslugi(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Okno „Rozstrzygnij zapłatę poza MPP…”: id zapłaty i faktury z dialogów, rodzaj z listy i dzień z pola idą do
+    `polecenia.zapisz_rozstrzygniecie_mpp` tą samą usługą co CLI `bank mpp-rozstrzygnij` i strona. Atrapa zapamiętuje
+    argumenty. Wybrany rodzaj „Dostawca rozliczył VAT” przechodzi jako `dostawca_rozliczyl_vat`, dzień 10.01.2027 jako data."""
+    from eliczydlo.gui import polecenia as gui_polecenia
+
+    cfg, watek, _sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    przekazane: list[tuple] = []
+
+    def _zapamietaj(cfg_, conn_, pozycja_id, faktura_id, **kwargs):
+        przekazane.append((pozycja_id, faktura_id, kwargs["rodzaj"], kwargs["data"]))
+
+    monkeypatch.setattr(gui_polecenia, "zapisz_rozstrzygniecie_mpp", _zapamietaj)
+    _nie_pokazuj_okien(monkeypatch)
+    liczby = iter([7, 9])
+    monkeypatch.setattr("eliczydlo.gui.screens.bank.QInputDialog.getInt", lambda *a, **k: (next(liczby), True))
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.bank.QInputDialog.getItem",
+        lambda *a, **k: ("Dostawca rozliczył VAT (cała faktura)", True),
+    )
+    monkeypatch.setattr("eliczydlo.gui.screens.bank.QInputDialog.getText", lambda *a, **k: ("2027-01-10", True))
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.bank.QMessageBox.question",
+        lambda *a, **k: QMessageBox.StandardButton.Yes,
+    )
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        ekran._mpp_rozstrzygnij()
+
+        qtbot.waitUntil(
+            lambda: przekazane == [(7, 9, "dostawca_rozliczyl_vat", date(2027, 1, 10))], timeout=5000
+        )
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_cofniecie_rozstrzygniecia_mpp_z_okna_przekazuje_argumenty_do_uslugi(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """Okno „Cofnij rozstrzygnięcie MPP…”: id zapłaty, faktury i rodzaj z dialogów idą do
+    `polecenia.cofnij_rozstrzygniecie_mpp` tą samą usługą co CLI `bank mpp-cofnij` i strona."""
+    from eliczydlo.gui import polecenia as gui_polecenia
+
+    cfg, watek, _sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    przekazane: list[tuple] = []
+
+    def _zapamietaj(cfg_, conn_, pozycja_id, faktura_id, **kwargs):
+        przekazane.append((pozycja_id, faktura_id, kwargs["rodzaj"]))
+
+    monkeypatch.setattr(gui_polecenia, "cofnij_rozstrzygniecie_mpp", _zapamietaj)
+    _nie_pokazuj_okien(monkeypatch)
+    liczby = iter([7, 9])
+    monkeypatch.setattr("eliczydlo.gui.screens.bank.QInputDialog.getInt", lambda *a, **k: (next(liczby), True))
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.bank.QInputDialog.getItem",
+        lambda *a, **k: ("Koszt skorygowany (ta płatność)", True),
+    )
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.bank.QMessageBox.question",
+        lambda *a, **k: QMessageBox.StandardButton.Yes,
+    )
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        ekran._mpp_cofnij()
+
+        qtbot.waitUntil(lambda: przekazane == [(7, 9, "koszt_skorygowany")], timeout=5000)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def _monkeypatch_dialog_wybor(monkeypatch, wybor: tuple[str, int | None]) -> None:
     """Omija modalne `exec` (nigdy nie domyka się pod offscreen) i
     wymusza wybór, jakby właściciel zaznaczył dany radiobutton i
