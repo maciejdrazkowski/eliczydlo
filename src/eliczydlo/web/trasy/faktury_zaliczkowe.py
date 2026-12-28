@@ -54,8 +54,12 @@ def strona(request: Request) -> Response:
             "token_wykonania": operacje.nowy_token(),
             "rok": kon.rok_biezacy,
             "token_wystawu": operacje.nowy_token(),
-            "zastepowane_zal": zastepowane_do_wyboru(kon.cfg, kon.conn, "ZAL"),
-            "zastepowane_roz": zastepowane_do_wyboru(kon.cfg, kon.conn, "ROZ"),
+            "zastepowane_zal": zastepowane_do_wyboru(
+                kon.cfg, kon.conn, "ZAL", kontekst=kon.kontekst("strona: faktury zaliczkowe, lista zastępowanych")
+            ),
+            "zastepowane_roz": zastepowane_do_wyboru(
+                kon.cfg, kon.conn, "ROZ", kontekst=kon.kontekst("strona: faktury zaliczkowe, lista zastępowanych")
+            ),
             "srodowisko": srodowisko_ksef(kon.sesja, kon.cfg),
         }
         return strona_ekranu(request, kon, "faktury_zaliczkowe/strona.html", widok)

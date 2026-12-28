@@ -1263,7 +1263,9 @@ def sprawdz_zaliczke_z_formularza(
     )
 
 
-def pobierz_odrzucone_faktury(cfg: Konfiguracja, conn: sqlite3.Connection) -> list[uslugi_faktury.FakturaOdrzucona]:
+def pobierz_odrzucone_faktury(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> list[uslugi_faktury.FakturaOdrzucona]:
     """Faktury odrzucone przez KSeF, z tym, czy ktoraś już je zastąpiła. Formularze okna i strony biorą z tej listy
     wybór `zastepuje_fakture_id`. Czysty odczyt."""
     return uslugi_faktury.odrzucone(conn)

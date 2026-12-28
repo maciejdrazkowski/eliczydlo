@@ -1166,7 +1166,9 @@ def _ctx_kreatora(
         "blad": blad,
         "token_nip": operacje.nowy_token(),
         "token_kurs_nbp": operacje.nowy_token(),
-        "zastepowane": zastepowane_do_wyboru(kon.cfg, kon.conn, "FV"),
+        "zastepowane": zastepowane_do_wyboru(
+            kon.cfg, kon.conn, "FV", kontekst=kon.kontekst("strona: kreator faktury, lista zastępowanych")
+        ),
     }
 
 

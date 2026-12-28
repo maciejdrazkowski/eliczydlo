@@ -207,11 +207,11 @@ class FormularzFaktury:
 TRYBY_WYSTAWIENIA = ("online", "offline")
 
 
-def zastepowane_do_wyboru(cfg: Any, conn: Any, seria: str) -> list[dict[str, str]]:
+def zastepowane_do_wyboru(cfg: Any, conn: Any, seria: str, *, kontekst: Any) -> list[dict[str, str]]:
     """Odrzucone faktury serii `seria`, których nic jeszcze nie zastąpiło: lista wyboru „zastępuje odrzuconą”."""
     return [
         {"id": str(o.faktura_id), "etykieta": f"{o.numer} ({o.nabywca_nazwa or 'bez nazwy'}, {o.brutto or '-'} zł)"}
-        for o in polecenia.pobierz_odrzucone_faktury(cfg, conn)
+        for o in polecenia.pobierz_odrzucone_faktury(cfg, conn, kontekst=kontekst)
         if o.seria == seria and o.do_zalatwienia
     ]
 
