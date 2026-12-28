@@ -423,6 +423,7 @@ def _dziecko(
     odlicza: str = pit36_ulgi.ODLICZA_PODATNIK,
     samotnie_wychowuje: bool | None = None,
     ma_orzeczenie: bool | None = None,
+    pelnoletnie_ust6: int | None = None,
 ) -> pit36_ulgi.Dziecko:
     return pit36_ulgi.Dziecko(
         id=id,
@@ -434,6 +435,7 @@ def _dziecko(
         odlicza=odlicza,
         samotnie_wychowuje=samotnie_wychowuje,
         ma_orzeczenie=ma_orzeczenie,
+        pelnoletnie_ust6=pelnoletnie_ust6,
     )
 
 
@@ -1605,3 +1607,82 @@ def test_malzonek_osobno_ponad_112000_bez_orzeczenia_pyta_zamiast_zgadywac(conn:
             malzonek_osobno=_osobno("62000.01"),
             ulgi=_ulgi(dzieci=(_dziecko(),)),
         )
+
+
+def test_pelnoletnie_uczace_sie_liczy_sie_obok_maloletniego():
+    """Dwoje dzieci po 12 miesięcy: małoletnie urodzone 1.05.2015 (92,67 zł × 12 = 1 112,04 zł) i pełnoletnie
+    urodzone 10.06.2008 z odpowiedzią „pkt 2” (art. 6 ust. 4c pkt 2 ustawy o PIT). Ulga na pełnoletnie dziecko liczy
+    się tak samo (art. 27f ust. 6): 1 112,04 zł. Razem 2 × 1 112,04 = 2 224,08 zł. Dwoje dzieci nie ma progu dochodu
+    (ust. 2 pkt 2), więc dochód 150 000 zł nie zeruje ulgi. Przed poprawką pełnoletnie dziecko odmawiało
+    kodem podatki.ulga_dziecko_miesiace, a pole odpowiedzi nie istniało."""
+    ulga = pit36_ulgi.ulga_na_dzieci(
+        (
+            _dziecko(id=1, data_urodzenia=date(2015, 5, 1)),
+            _dziecko(id=2, data_urodzenia=date(2008, 6, 10), pelnoletnie_ust6=2),
+        ),
+        rok=ROK,
+        malzonek_wpisany=False,
+        dochod_podatnika=Decimal("150000.00"),
+        dochod_malzonka=Decimal("0"),
+    )
+    assert ulga.przysluguje_podatnik == Decimal("2224.08")
+
+
+def test_pelnoletnie_dziecko_podzial_6_i_6_miesiecy_przechodzi():
+    """Pełnoletnie dziecko urodzone 10.06.2008, odpowiedź „pkt 2”, po 6 miesięcy u podatnika i u małżonka.
+    Dwa wpisy tego samego dziecka to jedno dziecko. Dochód rodziców 30 000 zł + 30 000 zł = 60 000 zł, poniżej
+    progu 112 000 zł przy małżeństwie przez cały rok. Każdy z rodziców odlicza 92,67 zł × 6 = 556,02 zł."""
+    ulga = pit36_ulgi.ulga_na_dzieci(
+        (
+            _dziecko(
+                id=1, data_urodzenia=date(2008, 6, 10), miesiace=6,
+                odlicza=pit36_ulgi.ODLICZA_PODATNIK, pelnoletnie_ust6=2,
+            ),
+            _dziecko(
+                id=2, data_urodzenia=date(2008, 6, 10), miesiace=6,
+                odlicza=pit36_ulgi.ODLICZA_MALZONEK, pelnoletnie_ust6=2,
+            ),
+        ),
+        rok=ROK,
+        malzonek_wpisany=True,
+        dochod_podatnika=Decimal("30000.00"),
+        dochod_malzonka=Decimal("30000.00"),
+    )
+    assert ulga.przysluguje_podatnik == Decimal("556.02")
+    assert ulga.przysluguje_malzonek == Decimal("556.02")
+
+
+def test_pelnoletnie_do_25_lat_miesiace_po_ukonczeniu_25_lat_odpadaja():
+    """Dziecko urodzone 15.07.2001 z odpowiedzią „pkt 3” (art. 6 ust. 4c pkt 3: do 25. roku życia). Lata kończy
+    15.07.2026. Miesiąc liczy się, gdy 1. dnia miesiąca dziecko nie ma jeszcze 25 lat, czyli styczeń–lipiec: 7 miesięcy
+    (1.07.2026 dziecko ma 24 lata). Za 12 miesięcy odmowa, za 7: 92,67 zł × 7 = 648,69 zł."""
+    dochod = {"dochod_podatnika": Decimal("50000.00"), "dochod_malzonka": Decimal("0")}
+    with pytest.raises(PodatkiError, match="7 miesiącach") as blad:
+        pit36_ulgi.ulga_na_dzieci(
+            (_dziecko(data_urodzenia=date(2001, 7, 15), miesiace=12, pelnoletnie_ust6=3),),
+            rok=ROK, malzonek_wpisany=False, **dochod,
+        )
+    assert blad.value.kod == "podatki.ulga_dziecko_miesiace"
+
+    ulga = pit36_ulgi.ulga_na_dzieci(
+        (_dziecko(data_urodzenia=date(2001, 7, 15), miesiace=7, pelnoletnie_ust6=3),),
+        rok=ROK, malzonek_wpisany=False, **dochod,
+    )
+    assert ulga.przysluguje_podatnik == Decimal("648.69")
+
+
+def test_sprzeczne_odpowiedzi_pelnoletnie_w_grupie_odmawiaja():
+    """Dwa wpisy tego samego pełnoletniego dziecka (po 6 miesięcy) z odpowiedziami „pkt 2” i „pkt 3”. Program nie
+    wybiera jednej, tylko odmawia kodem podatki.ulga_dziecko_wpisy_sprzeczne."""
+    dzieci = (
+        _dziecko(id=1, data_urodzenia=date(2008, 6, 10), miesiace=6,
+                 odlicza=pit36_ulgi.ODLICZA_PODATNIK, pelnoletnie_ust6=2),
+        _dziecko(id=2, data_urodzenia=date(2008, 6, 10), miesiace=6,
+                 odlicza=pit36_ulgi.ODLICZA_MALZONEK, pelnoletnie_ust6=3),
+    )
+    with pytest.raises(PodatkiError) as blad:
+        pit36_ulgi.ulga_na_dzieci(
+            dzieci, rok=ROK, malzonek_wpisany=True,
+            dochod_podatnika=Decimal("30000.00"), dochod_malzonka=Decimal("30000.00"),
+        )
+    assert blad.value.kod == "podatki.ulga_dziecko_wpisy_sprzeczne"
