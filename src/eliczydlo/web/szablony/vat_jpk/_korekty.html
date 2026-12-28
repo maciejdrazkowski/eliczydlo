@@ -37,6 +37,11 @@
       {{ zaznaczane("srodek", "Środek trwały", [("1", "zakup zaliczany do środków trwałych")]) }}
     {% endcall %}
     <div id="wynik-korekty-pojazd" aria-live="polite"></div>
+    {% call formularz("/vat-jpk/korekty/vat26", "wynik-korekty-vat26", token_vat26, "Odnotuj złożenie VAT-26") %}
+      {{ pole("numer_pojazdu", "Numer rejestracyjny albo VIN pojazdu z rejestru VAT", typ="text", podpowiedz="pojazd już wpisany", prefiks="korekty-vat26-") }}
+      {{ pole("data_zlozenia", "Data złożenia informacji VAT-26", typ="date", prefiks="korekty-vat26-") }}
+    {% endcall %}
+    <div id="wynik-korekty-vat26" aria-live="polite"></div>
   </details>
   <details class="sekcja" id="korekty-zmiana">
     <summary>Zmiana przeznaczenia środka trwałego (art. 91 ust. 7a i 7b)</summary>

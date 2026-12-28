@@ -3147,6 +3147,18 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
                 print(uslugi_korekty_vat.ZDANIE_BRAKU_TERMINOW_VAT26)
             for t in terminy:
                 print(uslugi_korekty_vat.zdanie_terminu_vat26(t))
+        elif polecenie == "odnotuj-vat26":
+            numer = "".join(args.numer.split()).upper()
+            zdanie = polecenia.odnotuj_vat26_pojazdu(
+                cfg,
+                conn,
+                numer_pojazdu=numer,
+                data_zlozenia_tekst=args.data,
+                kontekst=_kontekst(cfg, "korekty-vat odnotuj-vat26"),
+            )
+            print(f"Odnotowano złożenie VAT-26 za pojazd {numer} z {args.data.strip()}.")
+            if zdanie:
+                print(zdanie)
         elif polecenie == "mk":
             if args.mk_polecenie == "uzupelnij" and args.faktura_zakup is None:
                 for zdanie in polecenia.zdania_zakupow_bez_mk_vat(
@@ -3187,7 +3199,7 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
         else:
             print(
                 "Podaj polecenie: pojazd, zmiana-przeznaczenia, oddanie-popraw, dane-srodka, dane-srodka-nabycia, "
-                "ulga-zle-dlugi, proporcja, zrodlo, vat26."
+                "ulga-zle-dlugi, proporcja, zrodlo, vat26, odnotuj-vat26."
             )
             return 2
     except (KonfiguracjaError, NieprawidloweDaneError, VatJpkError, ArithmeticError) as e:
@@ -22452,6 +22464,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="nieruchomość albo prawo wieczystego użytkowania gruntu; przy wartości powyżej 15 000 zł",
     )
     korekty_vat_sub.add_parser("vat26", help="terminy VAT-26 dla wpisanych pojazdów (art. 86a ust. 12)")
+    kv_odnotuj_vat26 = korekty_vat_sub.add_parser(
+        "odnotuj-vat26", help="odnotowuje datę złożenia VAT-26 o pojeździe (art. 86a ust. 12 i 13)"
+    )
+    kv_odnotuj_vat26.add_argument("--numer", required=True, help="numer rejestracyjny albo VIN pojazdu z rejestru VAT")
+    kv_odnotuj_vat26.add_argument("--data", required=True, metavar="RRRR-MM-DD", help="dzień złożenia informacji VAT-26")
 
     monitoring_parser = subparsers.add_parser(
         "monitoring",
@@ -29795,7 +29812,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_korekty_vat(args)
         if args.korekty_vat_polecenie == "proporcja":
             return _polecenie_korekty_vat(args)
-        if args.korekty_vat_polecenie == "vat26":
+        if args.korekty_vat_polecenie in ("vat26", "odnotuj-vat26"):
             return _polecenie_korekty_vat(args)
         if args.korekty_vat_polecenie == "mk":
             if args.mk_polecenie == "uzupelnij":

@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Literal, NamedTuple
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
-from eliczydlo.core import dziennik, odczyt
+from eliczydlo.core import dziennik, odczyt, zegar
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury import odtworz as faktury_odtworz
@@ -73,11 +73,26 @@ _RADA_METODY_JPK = "uzupełnij profil podatkowy, a w spółce kartotekę statusu
 
 @dataclass(frozen=True)
 class TerminVat26:
-    """Termin informacji VAT-26 o pojeździe (art. 86a ust. 12) dla jednego zakupu."""
+    """Termin informacji VAT-26 o pojeździe (art. 86a ust. 12) dla jednego zakupu, bez odnotowanej daty złożenia.
+    `po_terminie` to dzień po terminie: pozycja zostaje do odnotowania daty złożenia."""
 
     faktura_zakupu_id: int
     dowod: str
     termin: date
+    numer_pojazdu: str
+    po_terminie: bool
+
+
+class _ZdarzenieVat26(NamedTuple):
+    """Zdarzenie rodzące termin VAT-26: wydatek na pojazd albo zmiana na pełne z ewidencją. `zlozone` to złożona
+    informacja: data w rejestrze pojazdu albo w wierszu zmiany przeznaczenia."""
+
+    dzien: date
+    numer: str
+    faktura_zakupu_id: int
+    dowod: str
+    termin: date
+    zlozone: bool
 
 
 @dataclass(frozen=True)
@@ -321,13 +336,7 @@ def wejscie_pojazdu(
         )
     # Numer identyfikuje pojazd: terminarz VAT-26 liczy jeden termin na numer. Bez niego program nie wie, czy
     # dwie faktury dotyczą tego samego auta, więc odmawia zamiast zgadywać.
-    numer = "".join(numer_pojazdu.split()).upper()
-    if not numer or numer.startswith("BRAK:"):
-        raise NieprawidloweDaneError(
-            "Podaj numer rejestracyjny albo VIN pojazdu (bez spacji, nie zaczynaj od „brak:”). Bez numeru terminarz "
-            "VAT-26 nie odróżni dwóch faktur tego samego auta od dwóch aut (art. 86a ust. 12 ustawy o VAT).",
-            kod="korekty.pojazd_bez_numeru",
-        )
+    numer = _numer_pojazdu(numer_pojazdu)
     if rodzaj_wiersza not in RODZAJE_WIERSZA_POJAZDU:
         raise NieprawidloweDaneError(
             "Podaj, czy wiersz to nabycie pojazdu (wtedy zmiana wykorzystania daje korektę z art. 90b ustawy o VAT) "
@@ -377,6 +386,8 @@ def wejscie_pojazdu(
                 "nie zmieni się tutaj. Pojazd wpisuje się przed zaksięgowaniem.",
                 kod="korekty.pojazd_juz_w_rejestrze",
             )
+        if udzial_procent == 100:
+            _wymagaj_pelnego_po_zlozeniu_vat26(conn, numer, date.fromisoformat(faktura["data_wystawienia"]))
         udzial = (
             udzial_pojazdu_mieszanego(date.fromisoformat(faktura["data_wystawienia"]))
             if udzial_procent == 50
@@ -415,7 +426,10 @@ def wejscie_pojazdu(
 
 def zdanie_terminu_vat26(termin: TerminVat26) -> str:
     """Wiersz terminu VAT-26 do wydruku. Ta sama treść w wierszu poleceń, oknie i na stronie."""
-    return f"{termin.termin.isoformat()}  VAT-26 za zakup {termin.dowod} (faktura #{termin.faktura_zakupu_id})"
+    zdanie = f"{termin.termin.isoformat()}  VAT-26 za zakup {termin.dowod} (faktura #{termin.faktura_zakupu_id})"
+    if termin.po_terminie:
+        return f"{zdanie}, po terminie, brak odnotowanej daty złożenia"
+    return zdanie
 
 
 #: Zdanie dla pustej listy terminów. Pusta lista nie znaczy, że nie ma pojazdów: pojazd z 50 %, bez ewidencji
@@ -456,7 +470,61 @@ def wskaz_fakture(conn: sqlite3.Connection, rodzaj: Literal["zakup", "sprzedaz"]
     return int(wiersze[0][0])
 
 
-def terminy_vat26(conn: sqlite3.Connection) -> tuple[TerminVat26, ...]:
+def _zdarzenia_vat26(conn: sqlite3.Connection) -> list[_ZdarzenieVat26]:
+    """Zdarzenia pojazdów z obowiązkiem VAT-26 (wydatki i zmiany na pełne z ewidencją), także złożone.
+    Terminy wybiera `terminy_vat26`."""
+    conn.row_factory = sqlite3.Row
+    zlozone_pojazdy = {w[0] for w in conn.execute("SELECT numer_pojazdu FROM rejestr_vat_pojazd_vat26").fetchall()}
+    zdarzenia: list[_ZdarzenieVat26] = []
+    for w in conn.execute(
+        "SELECT p.faktura_zakupu_id, p.numer_pojazdu, r.data_zakupu, r.dowod_zakupu, r.okres "
+        "FROM rejestr_vat_pojazd p JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = p.faktura_zakupu_id "
+        "WHERE p.udzial = '1' AND p.ewidencja_przebiegu = 1 AND p.przewoz_10_osob = 0 "
+        "AND r.anulowany_powod IS NULL"
+    ).fetchall():
+        dzien = date.fromisoformat(w["data_zakupu"])
+        wyslano = _data_wyslania_jpk(conn, w["okres"])
+        zdarzenia.append(
+            _ZdarzenieVat26(
+                dzien=dzien,
+                numer=w["numer_pojazdu"],
+                faktura_zakupu_id=w["faktura_zakupu_id"],
+                dowod=w["dowod_zakupu"],
+                termin=rv_korekty.termin_vat26(dzien, data_wyslania_jpk=wyslano),
+                zlozone=w["numer_pojazdu"] in zlozone_pojazdy,
+            )
+        )
+    for w in conn.execute(
+        "SELECT z.data_zmiany, z.faktura_zakupu_id, p.numer_pojazdu, r.dowod_zakupu, z.data_zlozenia_vat26 "
+        "FROM rejestr_vat_zmiana_przeznaczenia z "
+        "JOIN rejestr_vat_pojazd p ON p.faktura_zakupu_id = z.faktura_zakupu_id "
+        "JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = z.faktura_zakupu_id "
+        # Podstawę pełnego użycia zapisuje się także przy proporcji poniżej 100 % (wtedy prawo to `czesciowe` z
+        # odliczeniem udział × proporcja), więc rozpoznaje ją podstawa, a nie prawo.
+        "WHERE z.podstawa_pelnego = 'ewidencja' AND r.anulowany_powod IS NULL"
+    ).fetchall():
+        dzien = date.fromisoformat(w["data_zmiany"])
+        zdarzenia.append(
+            _ZdarzenieVat26(
+                dzien=dzien,
+                numer=w["numer_pojazdu"],
+                faktura_zakupu_id=w["faktura_zakupu_id"],
+                dowod=w["dowod_zakupu"],
+                termin=_koniec_miesiaca(_okres_dnia(dzien)),
+                # Zmiana z datą złożenia w swoim wierszu jest złożona; pojazd z datą w tabeli złożony jest w całości.
+                zlozone=w["data_zlozenia_vat26"] is not None or w["numer_pojazdu"] in zlozone_pojazdy,
+            )
+        )
+    return zdarzenia
+
+
+def _termin_pojazdu_vat26(conn: sqlite3.Connection, numer: str) -> date | None:
+    """Termin VAT-26 pojazdu, złożonego czy nie: najwcześniejsze zdarzenie tego numeru. Od niego zależy, czy data
+    złożenia jest po terminie (art. 86a ust. 13 ustawy o VAT)."""
+    return min((z.termin for z in _zdarzenia_vat26(conn) if z.numer == numer), default=None)
+
+
+def terminy_vat26(conn: sqlite3.Connection, *, dzisiaj: date | None = None) -> tuple[TerminVat26, ...]:
     """Terminy VAT-26 dla pojazdów z obowiązkiem informacji: 25. dzień miesiąca po pierwszym wydatku,
     a nie później niż wysłanie JPK za ten miesiąc (`rv_korekty.termin_vat26`). Obowiązek ma tylko pojazd
     wykorzystywany wyłącznie do działalności (udział 100 %) z ewidencją przebiegu i bez przewozu 10 osób
@@ -468,53 +536,133 @@ def terminy_vat26(conn: sqlite3.Connection) -> tuple[TerminVat26, ...]:
 
     Pojazd przechodzący na pełne odliczenie z ewidencją przy zmianie (art. 86a ust. 14) ma termin od zmiany:
     aktualizację informacji składa się najpóźniej do końca miesiąca zmiany. Gdy pojazd ma już termin z wydatku,
-    zostaje ten wcześniejszy."""
-    conn.row_factory = sqlite3.Row
-    zdarzenia: list[tuple[date, str, int, str, date]] = []
-    for w in conn.execute(
-        "SELECT p.faktura_zakupu_id, p.numer_pojazdu, r.data_zakupu, r.dowod_zakupu, r.okres "
-        "FROM rejestr_vat_pojazd p JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = p.faktura_zakupu_id "
-        "WHERE p.udzial = '1' AND p.ewidencja_przebiegu = 1 AND p.przewoz_10_osob = 0 "
-        "AND r.anulowany_powod IS NULL"
-    ).fetchall():
-        dzien = date.fromisoformat(w["data_zakupu"])
-        wyslano = _data_wyslania_jpk(conn, w["okres"])
-        zdarzenia.append(
-            (
-                dzien,
-                w["numer_pojazdu"],
-                w["faktura_zakupu_id"],
-                w["dowod_zakupu"],
-                rv_korekty.termin_vat26(dzien, data_wyslania_jpk=wyslano),
-            )
-        )
-    for w in conn.execute(
-        "SELECT z.data_zmiany, z.faktura_zakupu_id, p.numer_pojazdu, r.dowod_zakupu "
-        "FROM rejestr_vat_zmiana_przeznaczenia z "
-        "JOIN rejestr_vat_pojazd p ON p.faktura_zakupu_id = z.faktura_zakupu_id "
-        "JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = z.faktura_zakupu_id "
-        # Podstawę pełnego użycia zapisuje się także przy proporcji poniżej 100 % (wtedy prawo to `czesciowe` z
-        # odliczeniem udział × proporcja), więc rozpoznaje ją podstawa, a nie prawo.
-        "WHERE z.podstawa_pelnego = 'ewidencja' AND r.anulowany_powod IS NULL"
-    ).fetchall():
-        dzien = date.fromisoformat(w["data_zmiany"])
-        zdarzenia.append(
-            (
-                dzien,
-                w["numer_pojazdu"],
-                w["faktura_zakupu_id"],
-                w["dowod_zakupu"],
-                _koniec_miesiaca(_okres_dnia(dzien)),
-            )
-        )
+    zostaje ten wcześniejszy.
+
+    Pojazd z odnotowaną datą złożenia (`rejestr_vat_pojazd_vat26`) i zmiana z datą złożenia w wierszu nie mają
+    terminu do odnotowania. `po_terminie` liczy się względem `dzisiaj`, domyślnie z zegara programu."""
+    if dzisiaj is None:
+        dzisiaj = zegar.teraz().date()
     wynik: list[TerminVat26] = []
     pojazdy_z_terminem: set[str] = set()
-    for _, numer, faktura_id, dowod, termin in sorted(zdarzenia, key=lambda z: (z[0], z[2])):
-        if numer in pojazdy_z_terminem:
+    for z in sorted(_zdarzenia_vat26(conn), key=lambda z: (z.dzien, z.faktura_zakupu_id)):
+        if z.zlozone or z.numer in pojazdy_z_terminem:
             continue
-        pojazdy_z_terminem.add(numer)
-        wynik.append(TerminVat26(faktura_zakupu_id=faktura_id, dowod=dowod, termin=termin))
+        pojazdy_z_terminem.add(z.numer)
+        wynik.append(
+            TerminVat26(
+                faktura_zakupu_id=z.faktura_zakupu_id,
+                dowod=z.dowod,
+                termin=z.termin,
+                numer_pojazdu=z.numer,
+                po_terminie=dzisiaj > z.termin,
+            )
+        )
     return tuple(wynik)
+
+
+def _numer_pojazdu(numer_pojazdu: str) -> str:
+    """Numer pojazdu tak, jak zapisuje go rejestr: bez białych znaków, wielkimi literami. Bez numeru program nie wie,
+    czy dwie faktury dotyczą tego samego auta, więc odmawia zamiast zgadywać (art. 86a ust. 12 ustawy o VAT)."""
+    numer = "".join(numer_pojazdu.split()).upper()
+    if not numer or numer.startswith("BRAK:"):
+        raise NieprawidloweDaneError(
+            "Podaj numer rejestracyjny albo VIN pojazdu (bez spacji, nie zaczynaj od „brak:”). Bez numeru terminarz "
+            "VAT-26 nie odróżni dwóch faktur tego samego auta od dwóch aut (art. 86a ust. 12 ustawy o VAT).",
+            kod="korekty.pojazd_bez_numeru",
+        )
+    return numer
+
+
+def _wymagaj_pelnego_po_zlozeniu_vat26(conn: sqlite3.Connection, numer: str, data_zakupu: date) -> None:
+    """Zakup na 100 % sprzed pierwszego dnia miesiąca złożenia VAT-26, które było po terminie: do tego dnia pojazd
+    liczy się jako mieszany (art. 86a ust. 13), więc program nie przyjmuje takiego zakupu z 100 %."""
+    wiersz = conn.execute(
+        "SELECT data_zlozenia FROM rejestr_vat_pojazd_vat26 WHERE numer_pojazdu = ?", (numer,)
+    ).fetchone()
+    if wiersz is None:
+        return
+    zlozenie = date.fromisoformat(wiersz[0])
+    termin = _termin_pojazdu_vat26(conn, numer)
+    if termin is None or zlozenie <= termin:
+        return
+    pierwszy = date(zlozenie.year, zlozenie.month, 1)
+    if data_zakupu < pierwszy:
+        raise NieprawidloweDaneError(
+            f"Informacja VAT-26 za pojazd {numer} złożona {zlozenie.isoformat()} jest po terminie "
+            f"{termin.isoformat()}, więc pełne odliczenie działa od {pierwszy.isoformat()}. Zakup z "
+            f"{data_zakupu.isoformat()} nie może mieć 100 %: wpisz 50 %.",
+            kod="korekty.pojazd_vat26_spozniony",
+        )
+
+
+def _zdanie_o_spoznieniu_vat26(conn: sqlite3.Connection, numer: str, zlozenie: date, termin: date) -> str:
+    """Zdanie o skutku spóźnionej informacji: do końca miesiąca przed złożeniem pojazd liczy się jako mieszany, a zakupy
+    tego pojazdu sprzed pierwszego dnia miesiąca złożenia zostają na 100 %, więc zdanie je wymienia."""
+    pierwszy = date(zlozenie.year, zlozenie.month, 1)
+    koniec = pierwszy - timedelta(days=1)
+    zakupy = conn.execute(
+        "SELECT r.dowod_zakupu FROM rejestr_vat_pojazd p "
+        "JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = p.faktura_zakupu_id "
+        "WHERE p.numer_pojazdu = ? AND p.udzial = '1' AND r.anulowany_powod IS NULL AND r.data_zakupu < ? "
+        "ORDER BY r.data_zakupu, r.faktura_zakupu_id",
+        (numer, pierwszy.isoformat()),
+    ).fetchall()
+    zdanie = (
+        f"Informacja VAT-26 za pojazd {numer} złożona {zlozenie.isoformat()} jest po terminie {termin.isoformat()}. "
+        f"Pojazd liczy się jako mieszany (50 %) do {koniec.isoformat()}, a pełne odliczenie działa od "
+        f"{pierwszy.isoformat()} (art. 86a ust. 13 ustawy o VAT)."
+    )
+    if zakupy:
+        lista = ", ".join(w[0] for w in zakupy)
+        zdanie += (
+            f" Zakupy tego pojazdu z datą przed {pierwszy.isoformat()} zostają na 100 %: {lista}. "
+            "Program ich nie przelicza, różnicę rozlicz ręcznie."
+        )
+    return zdanie
+
+
+def odnotuj_vat26(
+    conn: sqlite3.Connection, *, kontekst: Kontekst, numer_pojazdu: str, data_zlozenia: date
+) -> str:
+    """Odnotowuje datę złożenia informacji VAT-26 o pojeździe (art. 86a ust. 12 i 13 ustawy o VAT). Zwraca zdanie o
+    skutku spóźnienia, a przy złożeniu w terminie pusty napis. Odmawia przed zapisem: gdy data jest z przyszłości
+    (dzień z zegara programu), gdy pojazdu nie ma w rejestrze VAT albo gdy data dla tego pojazdu jest już zapisana.
+    Zapis i wpis w dzienniku są w tej samej transakcji."""
+    numer = _numer_pojazdu(numer_pojazdu)
+    if data_zlozenia > zegar.teraz().date():
+        raise NieprawidloweDaneError(
+            f"Data złożenia VAT-26 ({data_zlozenia.isoformat()}) jest z przyszłości. Odnotować można tylko złożoną informację.",
+            kod="korekty.vat26_z_przyszlosci",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        if conn.execute(
+            "SELECT 1 FROM rejestr_vat_pojazd WHERE numer_pojazdu = ? LIMIT 1", (numer,)
+        ).fetchone() is None:
+            raise NieprawidloweDaneError(
+                f"W rejestrze VAT nie ma pojazdu {numer}. Najpierw wpisz pojazd z zakupu, potem jego datę złożenia.",
+                kod="korekty.pojazd_nieznany",
+            )
+        if conn.execute(
+            "SELECT 1 FROM rejestr_vat_pojazd_vat26 WHERE numer_pojazdu = ?", (numer,)
+        ).fetchone() is not None:
+            raise NieprawidloweDaneError(
+                f"Data złożenia VAT-26 dla pojazdu {numer} jest już zapisana. Drugiej daty program nie przyjmuje.",
+                kod="korekty.vat26_juz_zapisany",
+            )
+        conn.execute(
+            "INSERT INTO rejestr_vat_pojazd_vat26 (numer_pojazdu, data_zlozenia) VALUES (?, ?)",
+            (numer, data_zlozenia.isoformat()),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="rejestr_vat_pojazd_vat26_odnotowany",
+            encja="rejestr_vat_pojazd_vat26",
+            dane_po={"numer_pojazdu": numer, "data_zlozenia": data_zlozenia.isoformat()},
+        )
+        termin = _termin_pojazdu_vat26(conn, numer)
+        if termin is None or data_zlozenia <= termin:
+            return ""
+        return _zdanie_o_spoznieniu_vat26(conn, numer, data_zlozenia, termin)
 
 
 

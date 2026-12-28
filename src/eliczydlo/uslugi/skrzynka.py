@@ -1660,7 +1660,7 @@ def _terminy_spolki(
     przesuwane.extend(_terminy_pit4(conn))
     przesuwane.extend(_terminy_pit8ar(conn))
     przesuwane.extend(_terminy_pit8ar_roczne(conn, koniec))
-    przesuwane.extend(_terminy_vat26(conn))
+    przesuwane.extend(_terminy_vat26(conn, dzisiaj))
     przesuwane.extend(_terminy_wplat_ppk(conn))
 
     nieprzesuwane.extend(_terminy_ppk(conn))
@@ -1775,6 +1775,7 @@ def _terminy_spolki(
         terminy_jednorazowe_nieprzesuwane=tuple(nieprzesuwane),
     )
     zalegle.extend(_terminy_roczne_po_terminie(conn, koniec, dzisiaj))
+    zalegle.extend(_zalegle_vat26(conn, dzisiaj))
     terminy = sorted(
         [
             *terminy,
@@ -2271,7 +2272,7 @@ def terminy_podmiotu(
                     *_terminy_pit4(conn),
                     *_terminy_pit8ar(conn),
                     *_terminy_pit8ar_roczne(conn, koniec),
-                    *_terminy_vat26(conn),
+                    *_terminy_vat26(conn, dzisiaj),
                     *uslugi_podatki_lokalne.terminy(conn),
                     *_terminy_wplat_ppk(conn),
                     *uslugi_czynnosci.terminy(conn),
@@ -2289,6 +2290,7 @@ def terminy_podmiotu(
             *_wplaty_pit_i_ryczaltu(cfg, conn, dzisiaj)[0],
             *_terminy_zaprzestania_po_terminie(conn, koniec, dzisiaj),
             *(_terminy_roczne_po_terminie(conn, koniec, dzisiaj) if po_terminie else ()),
+            *(_zalegle_vat26(conn, dzisiaj) if po_terminie else ()),
             *_terminy_zmian_ksef(dzisiaj),
             *_terminy_zawiadomienia_kwartalnego(conn, dzisiaj),
         ],
@@ -6395,16 +6397,35 @@ def _pozycje_wyjasnien_korekt(
     )
 
 
-def _terminy_vat26(conn: sqlite3.Connection) -> list[tuple[date, str]]:
-    """Termin VAT-26 za każdy pojazd z obowiązkiem informacji (art. 86a ust. 12): 25. dzień miesiąca po
-    pierwszym wydatku, przesunięty na dzień roboczy, a nie później niż wysyłanie JPK."""
+def _terminy_vat26(conn: sqlite3.Connection, dzisiaj: date) -> list[tuple[date, str]]:
+    """Termin VAT-26 za pojazd bez odnotowanej daty złożenia (art. 86a ust. 12): 25. dzień miesiąca po pierwszym
+    wydatku, przesunięty na dzień roboczy, a nie później niż wysyłanie JPK. Po terminie idzie do `_zalegle_vat26`."""
     return [
         (
             t.termin,
             f"VAT-26 o pojeździe za zakup {t.dowod} (art. 86a ust. 12 ustawy o VAT)",
         )
-        for t in uslugi_korekty_vat.terminy_vat26(conn)
+        for t in uslugi_korekty_vat.terminy_vat26(conn, dzisiaj=dzisiaj)
+        if not t.po_terminie
     ]
+
+
+def _zalegle_vat26(conn: sqlite3.Connection, dzisiaj: date) -> list[terminarz_model.Termin]:
+    """VAT-26 po terminie bez odnotowanej daty złożenia: pozycja „Po terminie” z poleceniem odnotowania. Skutek z
+    art. 86a ust. 13: do złożenia pojazd liczy się jako mieszany, a pełne odliczenie działa od miesiąca złożenia."""
+    zalegle: list[terminarz_model.Termin] = []
+    for t in uslugi_korekty_vat.terminy_vat26(conn, dzisiaj=dzisiaj):
+        if not t.po_terminie:
+            continue
+        naprawa = f"python -m eliczydlo korekty-vat odnotuj-vat26 --numer {t.numer_pojazdu} --data <data z potwierdzenia>"
+        opis = (
+            f"VAT-26 o pojeździe za zakup {t.dowod}: pojazd nie ma odnotowanej daty złożenia "
+            "(art. 86a ust. 12 ustawy o VAT)\n"
+            "Do złożenia pojazd liczy się jako mieszany (50 %), a pełne odliczenie działa od miesiąca złożenia "
+            f"(art. 86a ust. 13 ustawy o VAT). Złożone poza programem odnotuj: `{naprawa}`."
+        )
+        zalegle.append(_zalegly_termin(t.termin, t.termin, opis, naprawa))
+    return zalegle
 _TYTUL_WYWOZU = {
     "brak_dowodu": "Brak dowodu wywozu",
     "korekta": "Dowód wywozu po terminie",

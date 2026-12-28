@@ -502,6 +502,7 @@ def _strona(
     widok["token_zmiana"] = operacje.nowy_token()
     widok["token_oddanie"] = operacje.nowy_token()
     widok["token_ulga"] = operacje.nowy_token()
+    widok["token_vat26"] = operacje.nowy_token()
     widok["token_rejestru_sprzedaz"] = operacje.nowy_token()
     widok["token_rejestru_zakup"] = operacje.nowy_token()
     widok["token_zrodlo"] = operacje.nowy_token()
@@ -978,6 +979,40 @@ def korekty_zmiana(
         odswiez=EKRAN.sciezka,
         odmowa_zwalnia_token=True,
         skrot_danych=True,
+    )
+
+
+@router.post("/vat-jpk/korekty/vat26")
+def korekty_odnotuj_vat26(
+    request: Request,
+    token_operacji: str = Form(""),
+    numer_pojazdu: str = Form(""),
+    data_zlozenia: str = Form(""),
+) -> Response:
+    """Odnotowanie daty złożenia VAT-26 o pojejeździe (art. 86a ust. 12 i 13). Ta sama usługa co CLI `korekty-vat odnotuj-vat26`."""
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        numer = "".join(numer_pojazdu.split()).upper()
+        zdanie = polecenia.odnotuj_vat26_pojazdu(
+            kon.cfg,
+            kon.conn,
+            numer_pojazdu=numer_pojazdu,
+            data_zlozenia_tekst=data_zlozenia,
+            kontekst=kon.kontekst(f"strona: odnotowanie VAT-26 pojazdu {numer}"),
+        )
+        return " ".join(
+            tekst for tekst in (f"Odnotowano złożenie VAT-26 za pojazd {numer} z {data_zlozenia.strip()}.", zdanie) if tekst
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="korekty_odnotuj_vat26",
+        tytul="Złożenie VAT-26 pojazdu",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
     )
 
 

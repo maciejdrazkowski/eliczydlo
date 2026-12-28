@@ -39,6 +39,7 @@ _POL_ULGA = "ulga"
 _POL_PROPORCJA = "proporcja"
 _POL_HARMONOGRAM = "harmonogram"
 _POL_TERMINY = "terminy"
+_POL_VAT26 = "vat26"
 _POL_ZRODLO = "zrodlo"
 _POL_ZRODLO_LISTA = "zrodlo_lista"
 _POL_DANE = "dane_srodka"
@@ -227,6 +228,14 @@ class PanelKorektVat(QGroupBox):
         self._przycisk_harmonogram.setObjectName("korekty_harmonogram_pokaz")
         self._przycisk_terminy = QPushButton("Pokaż terminy VAT-26 pojazdów")
         self._przycisk_terminy.setObjectName("korekty_terminy_pokaz")
+        self._vat26_numer = QLineEdit()
+        self._vat26_numer.setObjectName("korekty_vat26_numer")
+        self._vat26_numer.setPlaceholderText("numer rejestracyjny albo VIN")
+        self._vat26_data = QLineEdit()
+        self._vat26_data.setObjectName("korekty_vat26_data")
+        self._vat26_data.setPlaceholderText("RRRR-MM-DD")
+        self._przycisk_vat26 = QPushButton("Odnotuj złożenie VAT-26")
+        self._przycisk_vat26.setObjectName("korekty_vat26_odnotuj")
 
         self._wynik = QLabel()
         self._wynik.setObjectName("korekty_wynik")
@@ -371,6 +380,13 @@ class PanelKorektVat(QGroupBox):
         uklad_terminy.addWidget(self._przycisk_terminy)
         uklad_terminy.addStretch()
         uklad.addLayout(uklad_terminy)
+        uklad_vat26 = QHBoxLayout()
+        uklad_vat26.addWidget(QLabel("Złożona informacja VAT-26 (pojazd, data):"))
+        uklad_vat26.addWidget(self._vat26_numer)
+        uklad_vat26.addWidget(self._vat26_data)
+        uklad_vat26.addWidget(self._przycisk_vat26)
+        uklad_vat26.addStretch()
+        uklad.addLayout(uklad_vat26)
         uklad.addWidget(self._wynik)
 
         self._przycisk_pojazd.clicked.connect(self._zapisz_pojazd)
@@ -380,6 +396,7 @@ class PanelKorektVat(QGroupBox):
         self._przycisk_proporcja.clicked.connect(self._pokaz_proporcje)
         self._przycisk_harmonogram.clicked.connect(self._pokaz_harmonogram)
         self._przycisk_terminy.clicked.connect(self._pokaz_terminy)
+        self._przycisk_vat26.clicked.connect(self._odnotuj_vat26)
         self._przycisk_zrodlo.clicked.connect(self._zapisz_zrodlo)
         self._przycisk_zrodlo_lista.clicked.connect(self._pokaz_zrodla)
         self._przycisk_mk.clicked.connect(self._zapisz_mk)
@@ -389,7 +406,7 @@ class PanelKorektVat(QGroupBox):
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         for pole in (
             _POL_POJAZD, _POL_ZMIANA, _POL_ODDANIE, _POL_ULGA, _POL_PROPORCJA, _POL_HARMONOGRAM, _POL_TERMINY,
-            _POL_ZRODLO, _POL_ZRODLO_LISTA, _POL_DANE, _POL_DANE_NABYCIE, _POL_MK, _POL_MK_LISTA,
+            _POL_ZRODLO, _POL_ZRODLO_LISTA, _POL_DANE, _POL_DANE_NABYCIE, _POL_MK, _POL_MK_LISTA, _POL_VAT26,
         ):
             self._watek.router_bledow.zarejestruj(self._id(pole), self._blad)
 
@@ -558,6 +575,18 @@ class PanelKorektVat(QGroupBox):
         self._przycisk_terminy.setEnabled(False)
         self._kontekst.wyslij(self._watek, self._id(_POL_TERMINY), polecenia.terminy_vat26_pojazdow)
 
+    def _odnotuj_vat26(self) -> None:
+        # Data złożenia VAT-26 o pojeździe: zapis, ta sama usługa co CLI `korekty-vat odnotuj-vat26` i strona.
+        self._przycisk_vat26.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            self._id(_POL_VAT26),
+            polecenia.odnotuj_vat26_pojazdu,
+            numer_pojazdu=self._vat26_numer.text(),
+            data_zlozenia_tekst=self._vat26_data.text(),
+            opis="Odnotowanie złożenia VAT-26 pojazdu",
+        )
+
     def _pokaz_harmonogram(self) -> None:
         faktura = self._wskazanie(self._harmonogram_faktura.text(), "Numer faktury zakupu")
         if faktura is None:
@@ -609,6 +638,8 @@ class PanelKorektVat(QGroupBox):
         elif pole in (_POL_PROPORCJA, _POL_HARMONOGRAM, _POL_ZRODLO_LISTA, _POL_MK_LISTA):
             assert isinstance(wynik, tuple)
             self._wynik.setText("\n".join(str(zdanie) for zdanie in wynik))
+        elif pole == _POL_VAT26:
+            self._wynik.setText(str(wynik))
         elif pole == _POL_TERMINY:
             assert isinstance(wynik, tuple)
             terminy: tuple[TerminVat26, ...] = wynik
@@ -643,6 +674,8 @@ class PanelKorektVat(QGroupBox):
             self._przycisk_harmonogram.setEnabled(True)
         elif pole == _POL_TERMINY:
             self._przycisk_terminy.setEnabled(True)
+        elif pole == _POL_VAT26:
+            self._przycisk_vat26.setEnabled(True)
         elif pole == _POL_DANE:
             self._przycisk_dane.setEnabled(True)
         elif pole == _POL_DANE_NABYCIE:

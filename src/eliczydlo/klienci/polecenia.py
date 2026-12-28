@@ -5693,6 +5693,25 @@ def terminy_vat26_pojazdow(
     return uslugi_korekty_vat.terminy_vat26(conn)
 
 
+def odnotuj_vat26_pojazdu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, numer_pojazdu: str, data_zlozenia_tekst: str, kontekst: Kontekst
+) -> str:
+    """Odnotowanie daty złożenia informacji VAT-26 o pojeździe (art. 86a ust. 12 i 13). Ta sama usługa co CLI
+    `korekty-vat odnotuj-vat26`, okno i strona. Zwraca zdanie o skutku spóźnienia, a pusty napis przy złożeniu w terminie.
+    Data w formacie RRRR-MM-DD."""
+    del cfg
+    try:
+        data_zlozenia = date.fromisoformat(data_zlozenia_tekst.strip())
+    except ValueError as blad:
+        raise NieprawidloweDaneError(
+            f"Data złożenia VAT-26 musi mieć postać RRRR-MM-DD, jest {data_zlozenia_tekst!r}.",
+            kod="korekty.data_vat26_zla",
+        ) from blad
+    return uslugi_korekty_vat.odnotuj_vat26(
+        conn, kontekst=kontekst, numer_pojazdu=numer_pojazdu, data_zlozenia=data_zlozenia
+    )
+
+
 def zdania_proporcji_vat(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
 ) -> tuple[str, ...]:
