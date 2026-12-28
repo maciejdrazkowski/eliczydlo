@@ -230,7 +230,10 @@ def test_odpowiedz_o_dochodzie_ma_pierwszenstwo_przed_ksiega(monkeypatch: pytest
 
 
 def test_brak_zamknietych_miesiecy_to_odmowa_z_powodem(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Bez zamkniętego miesiąca księgi nie ma dochodu do liczenia: wynik nieznany z powodem z osi podatków."""
+    """Bez zamkniętego miesiąca księgi nie ma dochodu do liczenia: wynik nieznany z powodem z osi podatków.
+
+    Forma liniowy z profilu na 1 grudnia (łatana, bo test nie ma bazy). Dochód z księgi to odmowa z powodem, nie zero."""
+    _forma_profilu(monkeypatch, "liniowy")
     _dochod_ksiegi(monkeypatch, None, miesiace=0, powod="brak zamkniętych miesięcy księgi w tym roku")
     wynik = _policz(
         _liczenie("skutek_kwoty", forma="liniowy", rodzaj="koszt"),
