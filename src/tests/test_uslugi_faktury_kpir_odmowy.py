@@ -1677,6 +1677,8 @@ def test_dokonczenie_po_zlozonym_jpk_zapisuje_wiersz_i_mowi_o_korekcie_ewidencji
     """Faktura w KSeF bez wiersza rejestru VAT (awaria po wysyłce), JPK za jej okres złożony. Odmowa po wysyłce
     nie jest dozwolona, więc dokończenie zapisuje wiersz rejestru VAT, a wynik niesie zdanie o korekcie ewidencji.
     Przed poprawką wynik nie ma pola `korekta_jpk`, a JPK za złożony okres nie jest sprawdzany."""
+    from eliczydlo.rejestr_vat import model as rv_model
+
     faktura_id = _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch)
     okres = rv_model.okres_sprzedazy(conn, faktura_id)
     _zloz_jpk_recznie(conn, okres)
