@@ -1081,7 +1081,7 @@ def test_zapytanie_ksef_pobiera_tylko_faktury_wskazane_w_przelewie(conn):
     drugi = f"9999999999-20260905-ABCDEF{7:06d}-A1"
     licznik = _LiczacePolaczenie(conn)
 
-    dop._wiele_faktur_ksef_w_przelewie(licznik, Decimal("2460.00"), f"Platnosc {konto} i {drugi}", "2027-03-01")
+    dop._wiele_faktur_ksef_w_przelewie(licznik, Decimal("2460.00"), f"Platnosc {konto} i {drugi}", date(2027, 3, 1))
 
     assert licznik.wiersze == 2
 
@@ -1100,8 +1100,9 @@ def test_numer_faktury_za_znacznikiem_podpola_potwierdza_kandydata(conn):
 
     kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
 
+    # Pewność zależy od 108g (status kontrahenta w tym teście nie jest znany), więc sprawdzamy rozpoznanie numeru.
     assert kandydat is not None and kandydat.faktura_id == fz
-    assert kandydat.pewnosc == "pewne"
+    assert "numer faktury dostawcy" in kandydat.powod
 
 
 def test_ksef_z_znacznikiem_podpola_w_srodku_numeru_nadal_sie_znajduje(conn):

@@ -171,29 +171,6 @@ def _z_kopii(conn: sqlite3.Connection, kopia: Path, importuj: Callable[[], Wynik
         raise
 
 
-def importuj_mt940_z_kopii(
-    cfg: Konfiguracja, conn: sqlite3.Connection, kopia: Path, *, kontekst: Kontekst
-) -> WynikImportu:
-    """Import MT940 z kopii przysłanej przez stronę albo okno zdalne (adapter tylko zapisuje bajty i podaje ścieżkę)."""
-    return _z_kopii(conn, kopia, lambda: importuj_mt940_i_eksportuj(cfg, conn, kopia, kontekst=kontekst))
-
-
-def importuj_csv_z_kopii(
-    cfg: Konfiguracja,
-    conn: sqlite3.Connection,
-    kopia: Path,
-    *,
-    kontekst: Kontekst,
-    rachunek_wlasny: str | None = None,
-) -> WynikImportu:
-    """Import CSV z kopii przysłanej przez stronę albo okno zdalne, jak `importuj_mt940_z_kopii`."""
-    return _z_kopii(
-        conn,
-        kopia,
-        lambda: importuj_csv_i_eksportuj(cfg, conn, kopia, kontekst=kontekst, rachunek_wlasny=rachunek_wlasny),
-    )
-
-
 def _wynik_po_imporcie(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -239,6 +216,21 @@ def importuj_mt940_i_eksportuj(
     sciezka_pliku: Path,
     *,
     kontekst: Kontekst,
+    kopia: bool = False,
+) -> WynikImportu:
+    """Import MT940 z regeneracją eksportu. `kopia=True`: plik to kopia z uploadu (strona, okno zdalne), którą
+    import sprząta po nieudanym imporcie albo po wycofaniu transakcji zewnętrznej (`_z_kopii`)."""
+    if not kopia:
+        return _importuj_mt940(cfg, conn, sciezka_pliku, kontekst=kontekst)
+    return _z_kopii(conn, sciezka_pliku, lambda: _importuj_mt940(cfg, conn, sciezka_pliku, kontekst=kontekst))
+
+
+def _importuj_mt940(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    sciezka_pliku: Path,
+    *,
+    kontekst: Kontekst,
 ) -> WynikImportu:
     """Parsuje plik MT940 i importuje pozycje idempotentnie, po czym
     regeneruje eksport wyciągów.
@@ -276,6 +268,25 @@ def importuj_mt940_i_eksportuj(
 
 
 def importuj_csv_i_eksportuj(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    sciezka_pliku: Path,
+    *,
+    kontekst: Kontekst,
+    rachunek_wlasny: str | None = None,
+    kopia: bool = False,
+) -> WynikImportu:
+    """Import CSV z regeneracją eksportu; `kopia` jak w `importuj_mt940_i_eksportuj`."""
+    if not kopia:
+        return _importuj_csv(cfg, conn, sciezka_pliku, kontekst=kontekst, rachunek_wlasny=rachunek_wlasny)
+    return _z_kopii(
+        conn,
+        sciezka_pliku,
+        lambda: _importuj_csv(cfg, conn, sciezka_pliku, kontekst=kontekst, rachunek_wlasny=rachunek_wlasny),
+    )
+
+
+def _importuj_csv(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     sciezka_pliku: Path,

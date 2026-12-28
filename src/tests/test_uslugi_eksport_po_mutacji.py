@@ -818,7 +818,7 @@ def test_kopia_wyciagu_znika_gdy_zewnetrzna_transakcja_sie_wycofa(cfg, conn, tmp
 
     with pytest.raises(RuntimeError):
         with transakcja(conn):
-            uslugi_bank.importuj_mt940_z_kopii(cfg, conn, kopia, kontekst=kontekst)
+            uslugi_bank.importuj_mt940_i_eksportuj(cfg, conn, kopia, kontekst=kontekst, kopia=True)
             raise RuntimeError("awaria po imporcie")
 
     assert not kopia.exists()
@@ -831,7 +831,7 @@ def test_kopia_wyciagu_zostaje_po_udanym_imporcie(cfg, conn, tmp_path, kontekst)
     kopia = tmp_path / "wyciag.sta"
     kopia.write_bytes((REPO_ROOT / "src" / "tests" / "fixtures" / "wyciag_syntetyczny_20.sta").read_bytes())
 
-    uslugi_bank.importuj_mt940_z_kopii(cfg, conn, kopia, kontekst=kontekst)
+    uslugi_bank.importuj_mt940_i_eksportuj(cfg, conn, kopia, kontekst=kontekst, kopia=True)
 
     assert kopia.exists()
     assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja").fetchone()[0] > 0
@@ -853,7 +853,7 @@ def test_blad_eksportu_wyciagow_nie_blokuje_eksportu_roku_kpir(cfg, conn, monkey
     monkeypatch.setattr(uslugi_bank, "eksportuj_wyciagi", wyciagi_zablokowane)
     monkeypatch.setattr(uslugi_eksport, "eksportuj_po_zmianie", po_zmianie)
 
-    eksport, ostrzezenie = uslugi_bank._eksportuj_po_zapisie(cfg, conn, (2026, 2027))
+    eksport, ostrzezenie = uslugi_bank.eksportuj_po_zapisie(cfg, conn, (2026, 2027))
 
     assert wywolane == [2026, 2027]
     assert [plik.name for plik in eksport] == ["kpir-2026.csv", "kpir-2027.csv"]
@@ -873,7 +873,7 @@ def test_blad_eksportu_jednego_roku_nie_blokuje_wyciagow_ani_innego_roku(cfg, co
 
     monkeypatch.setattr(uslugi_eksport, "eksportuj_po_zmianie", po_zmianie)
 
-    eksport, ostrzezenie = uslugi_bank._eksportuj_po_zapisie(cfg, conn, (2026, 2027))
+    eksport, ostrzezenie = uslugi_bank.eksportuj_po_zapisie(cfg, conn, (2026, 2027))
 
     assert [plik.name for plik in eksport] == ["wyciagi-2026.csv", "kpir-2026.csv"]
     assert ostrzezenie is not None and "2027" in ostrzezenie

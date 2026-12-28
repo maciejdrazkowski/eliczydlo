@@ -7227,7 +7227,7 @@ def importuj_mt940_z_bajtow(
     uda (parser odmawia, błąd bazy), kopia jest usuwana: na dysku nie
     zostaje wyciąg, którego nie ma w bazie."""
     sciezka = _zapisz_kopie_wyciagu(cfg, nazwa_pliku, tresc)
-    return uslugi_bank.importuj_mt940_z_kopii(cfg, conn, sciezka, kontekst=kontekst)
+    return uslugi_bank.importuj_mt940_i_eksportuj(cfg, conn, sciezka, kontekst=kontekst, kopia=True)
 
 
 def _zapisz_kopie_wyciagu(cfg: Konfiguracja, nazwa_pliku: str, tresc: bytes) -> Path:
@@ -7284,7 +7284,9 @@ def importuj_csv_wyciagu_z_bajtow(
     odmówi, kopia jest usuwana, żeby na dysku nie został wyciąg, którego nie ma w bazie.
     Zwraca ten sam wynik co `importuj_csv_wyciagu`, bo okno zdalne dostaje wynik zastępcy."""
     sciezka = _zapisz_kopie_wyciagu(cfg, nazwa, zawartosc)
-    return uslugi_bank.importuj_csv_z_kopii(cfg, conn, sciezka, kontekst=kontekst, rachunek_wlasny=rachunek_wlasny)
+    return uslugi_bank.importuj_csv_i_eksportuj(
+        cfg, conn, sciezka, kontekst=kontekst, rachunek_wlasny=rachunek_wlasny, kopia=True
+    )
 
 
 def ustaw_walute_rachunku(
