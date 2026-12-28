@@ -12950,7 +12950,7 @@ def _polecenie_bank_propozycje_odrzuc(args: argparse.Namespace) -> int:
         conn.close()
         return 1
 
-    print(f"pozycja #{args.pozycja}: propozycja odrzucona — cofnąć ją można przez „bank propozycje cofnij”.")
+    print(f"pozycja #{args.pozycja}: propozycja odrzucona — pozycja wypada też z dopasowania do faktur; cofnąć ją można przez „bank propozycje cofnij”.")
     conn.close()
     return 0
 

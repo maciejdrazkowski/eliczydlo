@@ -869,7 +869,8 @@ class EkranBank(QWidget):
         self._etykieta_propozycji = QLabel(
             "Pozycje bez faktury rozpoznane po mikrorachunku podatkowym, rachunku "
             "składkowym albo regule tytułu. Program niczego nie księguje sam — "
-            "zatwierdzenie tworzy wpłatę, odrzucenie zdejmuje pozycję z listy."
+            "zatwierdzenie tworzy wpłatę. Odrzucenie zdejmuje pozycję z listy i z dopasowania do faktur. "
+            "Cofnąć je można w „Rozstrzygniętych propozycjach wpisów”."
         )
         self._etykieta_propozycji.setWordWrap(True)
 
@@ -2022,7 +2023,7 @@ class EkranBank(QWidget):
             QMessageBox.information(
                 self,
                 "Odrzucenie propozycji",
-                "Propozycja odrzucona. Cofnąć ją można w „Rozstrzygniętych propozycjach wpisów”."
+                "Propozycja odrzucona. Pozycja wypada też z dopasowania do faktur. Cofnąć ją można w „Rozstrzygniętych propozycjach wpisów”."
             )
         self._pokaz()
 
