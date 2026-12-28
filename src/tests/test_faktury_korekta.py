@@ -77,6 +77,7 @@ class _KSeF:
     def __init__(self, numery: list[str]) -> None:
         self.numery = list(numery)
         self.biezacy = self.numery[0]
+        self.skrot: str | None = None
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         sciezka = request.url.path
