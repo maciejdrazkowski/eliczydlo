@@ -2379,19 +2379,39 @@ def zaplaty_bez_daty_zlecenia(conn: sqlite3.Connection) -> tuple[ZaplataBezDatyZ
     fakturą, przy której data zmienia ocenę, bo datę zlecenia ma przelew. Nic nie zapisuje."""
     wiersze = conn.execute(
         "SELECT w.id, w.data_waluty, w.kwota, w.opis, w.faktura_zakupu_id, w.zaplata_mpp, "
-        "f.data_wystawienia, f.art17_dostawa, f.kraj_dostawcy "
+        "f.data_wystawienia, f.art17_dostawa, f.kraj_dostawcy, f.waluta, f.brutto "
         "FROM wyciag_pozycja w JOIN faktura_zakupu f ON f.id = w.faktura_zakupu_id "
         "WHERE w.data_zlecenia IS NULL "
         "UNION ALL "
         "SELECT w.id, w.data_waluty, w.kwota, w.opis, a.faktura_zakupu_id, a.zaplata_mpp, "
-        "f.data_wystawienia, f.art17_dostawa, f.kraj_dostawcy "
+        "f.data_wystawienia, f.art17_dostawa, f.kraj_dostawcy, f.waluta, f.brutto "
         "FROM wyciag_pozycja_przypisanie_zakup a JOIN wyciag_pozycja w ON w.id = a.pozycja_id "
         "JOIN faktura_zakupu f ON f.id = a.faktura_zakupu_id "
         "WHERE w.data_zlecenia IS NULL ORDER BY 2, 1, 5"
     ).fetchall()
+    # Zakupy RR liczy `kwoty_nalezne_zakupu` ze stanu korekt, więc nie wolno ich oceniać z brutto faktury.
+    rr_zakupy = {
+        int(r[0])
+        for r in conn.execute(
+            "SELECT faktura_zakupu_wystawienia_id FROM faktura_rr UNION SELECT faktura_zakupu_id FROM faktura_rr"
+        ).fetchall()
+        if r[0] is not None
+    }
     zaplaty: dict[int, ZaplataBezDatyZlecenia] = {}
     for w in wiersze:
-        if w[0] not in zaplaty and data_zlecenia_zmienia_ocene(
+        if w[0] in zaplaty:
+            continue
+        # Zwykła faktura PLN do progu nie zmienia oceny (`data_zlecenia_zmienia_ocene` odpowiada tym samym porównaniem),
+        # więc pomijamy ją przed wywołaniem, które czyta kwoty z ksiąg.
+        if (
+            w[9] == "PLN"
+            and w[4] not in rr_zakupy
+            and _dec(w[10]) <= rejestr_regul.wartosc(
+                rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI, date.fromisoformat(w[6])
+            )
+        ):
+            continue
+        if data_zlecenia_zmienia_ocene(
             conn,
             kwota=_dec(w[2]),
             zaplata_mpp=w[5],
