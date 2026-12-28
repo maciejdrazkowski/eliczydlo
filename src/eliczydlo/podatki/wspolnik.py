@@ -429,8 +429,18 @@ def popraw_okres(
     okres = _okres_po_id(conn, okres_id)
     przeszkoda = _zgloszony_okres(conn, okres)
     if przeszkoda is not None:
+        # Przygotowany plik ZUA/ZZA/ZWUA da się zdjąć flagą; złożona DRA nie, bo ją trzeba korygować w ZUS.
+        zgloszenie = conn.execute(
+            "SELECT 1 FROM wspolnik_zgloszenie WHERE okres_id = ? LIMIT 1", (okres_id,)
+        ).fetchone() is not None
+        dopisek = (
+            " CO ZROBIĆ: jeśli zgłoszenie nie poszło do ZUS albo jest już skorygowane, podaj "
+            "`--zgloszenie-nieaktualne` (w oknie i na stronie pole zaznaczenia zgłoszenia)."
+            if zgloszenie
+            else ""
+        )
         raise PodatkiError(
-            f"Nie poprawiam okresu wspólnika: {przeszkoda}. Korekta dat wymaga korekty w ZUS.",
+            f"Nie poprawiam okresu wspólnika: {przeszkoda}. Korekta dat wymaga korekty w ZUS.{dopisek}",
             kod=KOD_OKRES_ZGLOSZONY,
         )
     if obowiazuje_do is not None and obowiazuje_do < obowiazuje_od:

@@ -1334,6 +1334,7 @@ def popraw_okres_wspolnika_strona(
     obowiazuje_do: str = Form(""),
     okres_trwa: str = Form(""),
     potwierdzam_korekte_dra: bool = Form(False),
+    zgloszenie_nieaktualne: bool = Form(False),
     token_operacji: str = Form(""),
 ) -> Response:
     # Pusta data nie znaczy okresu bez końca: okres trwa tylko przy zaznaczeniu, a data razem z zaznaczeniem to sprzeczność.
@@ -1353,6 +1354,7 @@ def popraw_okres_wspolnika_strona(
                 obowiazuje_od_tekst=obowiazuje_od.strip(),
                 obowiazuje_do_tekst=wykreslenie,
                 potwierdzam_korekte_dra=potwierdzam_korekte_dra,
+                zgloszenie_niewyslane_albo_skorygowane=zgloszenie_nieaktualne,
             )
             return {"tekst": " ".join((f"Poprawiono okres wspólnika nr {id_okresu}.", *uwagi)), "uwagi": " ".join(uwagi)}
 

@@ -14793,6 +14793,7 @@ def _polecenie_podatki_wspolnik_popraw(args: argparse.Namespace) -> int:
             obowiazuje_od_tekst=args.od,
             obowiazuje_do_tekst=_okres_do_z_argumentu(args.do) or "",
             potwierdzam_korekte_dra=args.potwierdzam_korekte_dra,
+            zgloszenie_niewyslane_albo_skorygowane=args.zgloszenie_nieaktualne,
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -27436,6 +27437,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     wspolnik_popraw_parser.add_argument(
         "--potwierdzam-korekte-dra", action="store_true",
         help="potwierdzam korektę DRA za rozliczone miesiące, które poprawka przelicza; bez flagi taka zmiana odmawia",
+    )
+    wspolnik_popraw_parser.add_argument(
+        "--zgloszenie-nieaktualne", action="store_true",
+        help="przygotowane ZUA/ZZA/ZWUA nie poszło do ZUS albo jest już skorygowane: zdejmuje zgłoszenie z bazy i oznacza "
+        "plik jako nieaktualny; złożonej DRA ta flaga nie zdejmuje",
     )
     wspolnik_usun_parser = podatki_sub.add_parser(
         "wspolnik-usun",

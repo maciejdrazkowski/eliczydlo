@@ -49,7 +49,7 @@ from eliczydlo.uslugi.okres_dzialalnosci import (
     tekst_skladki_po_zakonczeniu,
     zakonczenie_przed_okresem,
 )
-from eliczydlo.core.transakcja import transakcja
+from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.dokumenty.model import Dokument
 from eliczydlo.jpk import dane as jpk_dane
@@ -3630,9 +3630,12 @@ def popraw_okres_wspolnika(
     obowiazuje_od_tekst: str,
     obowiazuje_do_tekst: str,
     potwierdzam_korekte_dra: bool = False,
+    zgloszenie_niewyslane_albo_skorygowane: bool = False,
 ) -> tuple[int, tuple[str, ...]]:
     """`podatki wspolnik-popraw`, okno i strona: poprawa dat okresu wspólnika po błędnym wpisie. Odmawia, gdy za ten
-    okres przygotowano ZUA/ZZA/ZWUA albo złożono DRA (`podatki_wspolnik.popraw_okres`). Pusta data wykreślenia to okres trwający."""
+    okres przygotowano ZUA/ZZA/ZWUA albo złożono DRA (`podatki_wspolnik.popraw_okres`). Pusta data wykreślenia to okres trwający.
+    `zgloszenie_niewyslane_albo_skorygowane` zdejmuje przygotowane ZUA/ZZA/ZWUA z bazy i oznacza ich pliki jako nieaktualne
+    (program nie wie, czy plik poszedł do ZUS, więc to decyzja człowieka). Złożona DRA dalej odmawia."""
     uslugi_kpir.wymagaj_kpir(cfg)
     obowiazuje_od = _parsuj_date_pola(
         obowiazuje_od_tekst, blad=NieprawidloweDaneError, nazwa_pola="Wpis do KRS"
@@ -3650,7 +3653,10 @@ def popraw_okres_wspolnika(
         )
     if do_korekty and not potwierdzam_korekte_dra:
         raise _odmowa_bez_korekty_wspolnika(do_korekty)
+    zgloszenia = _zgloszenia_okresu(conn, okres_id) if zgloszenie_niewyslane_albo_skorygowane else ()
     with operacja(conn, kontekst), transakcja(conn):
+        if zgloszenia:
+            conn.execute("DELETE FROM wspolnik_zgloszenie WHERE okres_id = ?", (okres_id,))
         id_okresu = podatki_wspolnik.popraw_okres(
             conn, okres_id=okres_id, obowiazuje_od=obowiazuje_od, obowiazuje_do=obowiazuje_do
         )
@@ -3659,13 +3665,26 @@ def popraw_okres_wspolnika(
             operacja="okres_wspolnika_poprawiony",
             encja="okres_wspolnika",
             encja_id=id_okresu,
+            dane_przed={"zgloszenia_usuniete": [{"rodzaj": r, "sciezka": s} for r, s in zgloszenia]},
             dane_po={
                 "obowiazuje_od": obowiazuje_od.isoformat(),
                 "obowiazuje_do": obowiazuje_do.isoformat() if obowiazuje_do is not None else None,
                 "miesiace_do_korekty_dra": list(do_korekty),
             },
         )
+        for _rodzaj, sciezka in zgloszenia:
+            po_zatwierdzeniu(conn, lambda s=sciezka: oznacz_plik_nieaktualny(Path(s)))
     return id_okresu, _uwagi_zmiany_okresu(cfg, conn, do_korekty)
+
+
+def _zgloszenia_okresu(conn: sqlite3.Connection, okres_id: int) -> tuple[tuple[str, str], ...]:
+    """Przygotowane ZUA/ZZA/ZWUA okresu wspólnika jako (rodzaj, ścieżka pliku)."""
+    return tuple(
+        (str(r[0]), str(r[1]))
+        for r in conn.execute(
+            "SELECT rodzaj, sciezka FROM wspolnik_zgloszenie WHERE okres_id = ? ORDER BY id", (okres_id,)
+        ).fetchall()
+    )
 
 
 def usun_okres_wspolnika(

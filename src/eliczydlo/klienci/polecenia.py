@@ -4997,6 +4997,7 @@ def popraw_okres_wspolnika(
     obowiazuje_od_tekst: str,
     obowiazuje_do_tekst: str,
     potwierdzam_korekte_dra: bool = False,
+    zgloszenie_niewyslane_albo_skorygowane: bool = False,
 ) -> tuple[int, tuple[str, ...]]:
     """Okno i strona: poprawa dat okresu wspólnika (`uslugi.podatki.popraw_okres_wspolnika`), ta sama usluga co CLI
     `podatki wspolnik-popraw`."""
@@ -5008,6 +5009,7 @@ def popraw_okres_wspolnika(
         obowiazuje_od_tekst=obowiazuje_od_tekst,
         obowiazuje_do_tekst=obowiazuje_do_tekst,
         potwierdzam_korekte_dra=potwierdzam_korekte_dra,
+        zgloszenie_niewyslane_albo_skorygowane=zgloszenie_niewyslane_albo_skorygowane,
     )
 
 

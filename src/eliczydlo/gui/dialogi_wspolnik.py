@@ -135,6 +135,10 @@ class PanelWspolnika(QGroupBox):
             "Potwierdzam korektę DRA za rozliczone miesiące, które zmiana tytułu od początku okresu przelicza"
         )
         self._potwierdzenie_tytulu.setObjectName("wspolnik_tytul_potwierdzenie")
+        self._zgloszenie_nieaktualne = PoleWyboruZawijane(
+            "Zgłoszenie ZUA/ZZA/ZWUA nie poszło do ZUS albo jest już skorygowane: zdejmij je i oznacz plik jako nieaktualny"
+        )
+        self._zgloszenie_nieaktualne.setObjectName("wspolnik_zgloszenie_nieaktualne")
 
         self._pole_miesiac = QLineEdit()
         self._pole_miesiac.setObjectName("wspolnik_miesiac")
@@ -206,6 +210,7 @@ class PanelWspolnika(QGroupBox):
         uklad.addWidget(self._tytul_od_poczatku)
         uklad.addWidget(self._potwierdzenie_tytulu)
         uklad.addWidget(self._potwierdzenie_okresu)
+        uklad.addWidget(self._zgloszenie_nieaktualne)
         uklad.addLayout(uklad_skladka)
         uklad.addWidget(self._komunikat)
 
@@ -320,6 +325,7 @@ class PanelWspolnika(QGroupBox):
             obowiazuje_od_tekst=self._pole_popraw_od.text().strip(),
             obowiazuje_do_tekst=self._pole_popraw_do.text().strip(),
             potwierdzam_korekte_dra=self._potwierdzenie_okresu.isChecked(),
+            zgloszenie_niewyslane_albo_skorygowane=self._zgloszenie_nieaktualne.isChecked(),
             opis="Poprawka okresu wspólnika",
         )
 
@@ -400,6 +406,7 @@ class PanelWspolnika(QGroupBox):
             numer, uwagi = cast(tuple[int, tuple[str, ...]], wynik)
             self._komunikat.setText(" ".join((f"Poprawiono okres wspólnika nr {numer}.", *uwagi)))
             self._potwierdzenie_okresu.setChecked(False)
+            self._zgloszenie_nieaktualne.setChecked(False)
             self._wczytaj_okresy_po_zapisie()
         else:
             numer, uwagi = cast(tuple[int, tuple[str, ...]], wynik)
