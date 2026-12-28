@@ -748,10 +748,10 @@ def test_kod_nfz_przez_cli_odmawia_kodu_spoza_listy_bez_zapisu(repo, monkeypatch
 
 def test_potwierdzenie_ciaglosci_iwa_przez_cli(repo, capsys):
     """`place iwa potwierdz` zapisuje rok; drugie potwierdzenie tego roku to odmowa z kodem 1."""
-    assert _uruchom(repo, "place", "iwa", "potwierdz", "--rok", "2027") == 0
+    assert _uruchom(repo, "place", "iwa", "potwierdz", "--rok", "2025") == 0
     assert "Potwierdzono ciągłość" in capsys.readouterr().out
-    assert _zapytaj(repo, "SELECT rok FROM iwa_ciaglosc_zgloszenia")[0][0] == 2027
-    assert _uruchom(repo, "place", "iwa", "potwierdz", "--rok", "2027") == 1
+    assert _zapytaj(repo, "SELECT rok FROM iwa_ciaglosc_zgloszenia")[0][0] == 2025
+    assert _uruchom(repo, "place", "iwa", "potwierdz", "--rok", "2025") == 1
     assert "już potwierdzona" in capsys.readouterr().out
 
 

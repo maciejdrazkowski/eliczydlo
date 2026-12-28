@@ -144,3 +144,19 @@ def test_zalegly_blad_po_zmianie_podmiotu_nie_pokazuje_okna(ekran, okno_z_powlok
     ekran._blad(_POL_SPRAWDZ, RuntimeError("błąd z poprzedniego podmiotu"))
 
     assert okna == [], f"zaległy błąd pokazał komunikat: {okna}"
+
+
+def test_brak_polaczenia_przy_liscie_do_zaplaty_daje_baner_a_nie_okno(ekran, okna):
+    """Lista „Do zapłaty” idzie przez serwer. Gdy połączenia brak, odczyt zwraca odmowę braku połączenia: ekran
+    pokazuje baner i nie otwiera okna błędu, bo to stan łącza, a nie błąd danych.
+    Ręcznie: odmowa `okno.brak_polaczenia` jako odpowiedź na zlecenie listy „Do zapłaty”.
+    Oczekiwane: `okna` puste, baner nie jest ukryty.
+    Na kodzie sprzed poprawki `_blad` pokazuje okno błędu z tą odmową, a banera nie ma, więc asercja pada."""
+    from eliczydlo.bledy import OknoError
+    from eliczydlo.gui.bez_polaczenia import KOD_BRAK_POLACZENIA
+    from eliczydlo.gui.screens.kontrahenci import _POL_DO_ZAPLATY
+
+    ekran._blad(_POL_DO_ZAPLATY, OknoError("Brak połączenia z serwerem.", kod=KOD_BRAK_POLACZENIA))
+
+    assert okna == []
+    assert not ekran._banner_do_zaplaty.isHidden()

@@ -148,6 +148,7 @@ from eliczydlo.uslugi import eksport as uslugi_eksport
 from eliczydlo.uslugi import harmonogram as uslugi_harmonogram
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ksef as uslugi_ksef
+from eliczydlo.uslugi import mail as uslugi_mail
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from eliczydlo.uslugi import kontrole as uslugi_kontrole
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
@@ -3789,6 +3790,33 @@ def _pozycje_ksef(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
 # --- źródło 5: nieudane biegi z dziennika ----------------------------------
 
 
+def _pozycje_poczty_bez_wyniku(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
+    """Wysyłka e-maila z samym `.proba` w dzienniku z ostatnich 30 dni: serwer mógł list przyjąć, a program o tym nie
+    wie. Karta może pokazać odbiorców i każe potwierdzić u odbiorcy przed ponowną wysyłką, żeby nie wysłać dwa razy."""
+    pozycje: list[PozycjaSkrzynki] = []
+    for proba in uslugi_mail.wysylki_bez_wyniku(conn, dzisiaj - timedelta(days=30)):
+        sprawa = f"faktura {proba.numer}" if proba.numer else f"list „{proba.temat}”"
+        odbiorcy = ", ".join(proba.odbiorcy) or "nie podano"
+        pozycje.append(
+            PozycjaSkrzynki(
+                identyfikator=f"kontrola:poczta-bez-wyniku:{proba.wpis_id}",
+                kategoria="Do decyzji",
+                waga="Średni",
+                tytul=f"Wysyłka bez wyniku: {sprawa}",
+                zdanie=(
+                    f"{proba.ts} — wysyłka do: {odbiorcy}, bez zapisanego wyniku. List mógł dojść: "
+                    "potwierdź u odbiorcy przed ponowną wysyłką."
+                ),
+                termin=None,
+                termin_tekst="",
+                zrodlo="Poczta",
+                cel_nawigacji="Historia",
+                naprawa="Potwierdź u odbiorcy, czy list doszedł. Ponowną wysyłkę zrób dopiero po odpowiedzi.",
+            )
+        )
+    return tuple(pozycje)
+
+
 def _pozycje_nieudanych(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
     """Wpisy `*.nieudana` z dziennika — nieudany zrzut kopii, nieudana
     wysyłka do celu zdalnego, przerwane pobranie. Kategoria `Do decyzji`,
@@ -5469,15 +5497,14 @@ def _pozycje_sme(conn: sqlite3.Connection, rok: int, dzisiaj: date) -> tuple[Poz
                     naprawa="Wpisz kurs EBC tej waluty poleceniem `sme kurs-waluty` albo na ekranie SME.",
                 )
             )
-    # Przekroczenie roku poprzedniego pokazuje się, dopóki termin 15 dni roboczych (art. 113b ust. 17) wypada
-    # w bieżącym roku albo później. Rok bez limitu w rejestrze nie ma przekroczeń (`przekroczenie` daje `None`).
+    # Przekroczenie roku poprzedniego pokazuje się, dopóki informacja za jego kwartał nie jest odnotowana jako złożona,
+    # także gdy termin 15 dni roboczych (art. 113b ust. 17) wypadł już w roku poprzednim. Rok bez limitu w rejestrze nie
+    # ma przekroczeń (`przekroczenie` daje `None`).
     for rok_przekroczenia in (rok - 1, rok):
         przekroczenie = uslugi_sme.przekroczenie(conn, rok_przekroczenia)
         if przekroczenie is None:
             continue
         termin = uslugi_sme.termin_przekroczenia(przekroczenie.sprzedaz.dzien)
-        if termin.year < rok:
-            continue
         kwartal_przekroczenia = _kwartal_daty(przekroczenie.sprzedaz.dzien)
         if uslugi_sme.informacja_zlozona(conn, rok=rok_przekroczenia, kwartal=kwartal_przekroczenia) is not None:
             continue
@@ -5506,10 +5533,12 @@ def _pozycje_sme(conn: sqlite3.Connection, rok: int, dzisiaj: date) -> tuple[Poz
         )
 
     # Informacja kwartalna za kwartał roku poprzedniego (IV kwartał wypada w styczniu) i za kwartały bieżącego
-    # roku. Pokazuje się od końca kwartału do końca roku jej terminu, także gdy Skrzynka liczona jest za rok
+    # roku. Pokazuje się od końca kwartału, także gdy Skrzynka liczona jest za rok
     # kwartału (IV kwartał 2026 ma termin 31.01.2027 i w styczniu 2027 jest dalej do złożenia). Po terminie
-    # zostaje jako przeterminowana, do końca roku terminu. Informacja złożona i odnotowana przez człowieka
-    # (`sme zlozenie`) znika ze Skrzynki.
+    # zostaje jako przeterminowana, aż człowiek odnotuje jej złożenie. Informacja złożona i odnotowana przez człowieka
+    # (`sme zlozenie`) znika ze Skrzynki. Pętla sięga tylko roku poprzedniego: starsze kwartały nie wracają, bo
+    # pozycje za nie są już poza zakresem tego widoku. Niezłożona informacja z dawniejszego roku wymaga osobnego
+    # przeglądu przez człowieka (`sme zlozenie`), a program jej nie szuka.
     for rok_kwartalu in (rok - 1, rok):
         for kwartal in (1, 2, 3, 4):
             poczatek, koniec = uslugi_sme.granice_kwartalu(rok_kwartalu, kwartal)
@@ -5523,7 +5552,7 @@ def _pozycje_sme(conn: sqlite3.Connection, rok: int, dzisiaj: date) -> tuple[Poz
                 termin_kw = termin_przed
             else:
                 termin_kw = uslugi_sme.termin_informacji_kwartalnej(rok_kwartalu, kwartal)
-            if koniec >= dzisiaj or termin_kw.year < rok:
+            if koniec >= dzisiaj:
                 continue
             if uslugi_sme.informacja_zlozona(conn, rok=rok_kwartalu, kwartal=kwartal) is not None:
                 continue
@@ -6208,14 +6237,14 @@ def _poprzedni_okres(okres: str) -> str:
     return f"{rok:04d}-{miesiac:02d}"
 
 
-def _vat_ue_do_zlozenia(conn: sqlite3.Connection, za: str) -> str | None:
+def _vat_ue_do_zlozenia(conn: sqlite3.Connection, za: str, zerowe: frozenset[int] | None = None) -> str | None:
     """Informacja za `za`, która czeka na złożenie, albo `None`.
 
     VAT-UE, gdy nic nie jest złożone, a są WDT albo usługi art. 28b. VAT-UEK, gdy złożona informacja przestała
     zgadzać się z rejestrem (korekta WDT, spóźniony dowód wywozu, wycofana dostawa)."""
     if uslugi_vat_ue.zlozona(conn, za):
-        return "VAT-UEK" if uslugi_vat_ue.korekta_wymagana(conn, za) else None
-    return "VAT-UE" if uslugi_vat_ue.informacja_wymagana(conn, za) else None
+        return "VAT-UEK" if uslugi_vat_ue.korekta_wymagana(conn, za, zerowe=zerowe) else None
+    return "VAT-UE" if uslugi_vat_ue.informacja_wymagana(conn, za, zerowe=zerowe) else None
 
 
 def _kwartaly_viu_do_niezlozone(conn: sqlite3.Connection, dzisiaj: date) -> list[tuple[int, int]]:
@@ -6286,8 +6315,9 @@ def _pozycje_vat_ue(
     wynik: list[PozycjaSkrzynki] = []
     start = cfg.data_rozpoczecia.strftime("%Y-%m")
     za = _poprzedni_okres(okres)
+    zerowe = rv_nabycie.czlonkowie_wywozu_zerowe(conn)
     while za >= start:
-        rodzaj = _vat_ue_do_zlozenia(conn, za)
+        rodzaj = _vat_ue_do_zlozenia(conn, za, zerowe)
         if rodzaj is not None:
             wynik.append(_pozycja_vat_ue(za, rodzaj, dzisiaj))
         za = _poprzedni_okres(za)
@@ -7682,6 +7712,7 @@ def skrzynka_pracy(
         ("Certyfikat MF", lambda: _pozycje_certyfikatu_mf(cfg, dzisiaj)),
         *zrodla_certyfikatu,
         ("Dziennik", lambda: _pozycje_nieudanych(conn)),
+        ("Poczta", lambda: _pozycje_poczty_bez_wyniku(conn, dzisiaj)),
         ("Zaległe pliki", lambda: _pozycje_zalegle_pliki(conn)),
         ("Automat KSeF", lambda: _pozycje_automatu(conn, teraz=teraz)),
         ("Zapłata poza MPP", lambda: _pozycje_zaplat_poza_mpp(conn)),

@@ -35,6 +35,7 @@ from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import postepowania as podatki_postepowania
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.vat_ue import dane as vat_dane
@@ -115,11 +116,11 @@ def sprawdz_okres(okres: str) -> None:
         )
 
 
-def informacja_wymagana(conn: sqlite3.Connection, okres: str) -> bool:
+def informacja_wymagana(conn: sqlite3.Connection, okres: str, *, zerowe: frozenset[int] | None = None) -> bool:
     """Czy za `okres` jest pozycja VAT-UE: WDT albo usługa art. 28b, która wchodzi do pliku. WDT wypadnięte bez
     dowodu wywozu nie wymaga informacji, bo `generuj` dla samych takich dostaw odmawia. Brak dowodu przed terminem
     pokazuje skrzynka jako brak dowodu wywozu, a po dowodzie dostawa wchodzi jako pozycja."""
-    jest = vat_dane.zbierz(conn, okres)
+    jest = vat_dane.zbierz(conn, okres, zerowe=zerowe, z_uwagami=False)
     return bool(jest.pozycje)
 
 
@@ -127,7 +128,7 @@ def zlozona(conn: sqlite3.Connection, okres: str) -> bool:
     return _ostatnia_zlozona(conn, okres) is not None
 
 
-def korekta_wymagana(conn: sqlite3.Connection, okres: str) -> bool:
+def korekta_wymagana(conn: sqlite3.Connection, okres: str, *, zerowe: frozenset[int] | None = None) -> bool:
     """Czy złożona informacja za `okres` przestała zgadzać się z rejestrem, czyli VAT-UEK do złożenia (art. 101 ustawy o VAT).
 
     Porównanie to samo co w `generuj` dla VAT-UEK (BYŁO ze złożonej, JEST z rejestru), więc skrzynka nie pokazuje
@@ -135,7 +136,7 @@ def korekta_wymagana(conn: sqlite3.Connection, okres: str) -> bool:
     zlozona_id = _ostatnia_zlozona(conn, okres)
     if zlozona_id is None:
         return False
-    jest = vat_dane.zbierz(conn, okres)
+    jest = vat_dane.zbierz(conn, okres, zerowe=zerowe, z_uwagami=False)
     return bool(roznica_stanow(_pozycje_informacji(conn, zlozona_id), jest.pozycje))
 
 
@@ -219,6 +220,7 @@ def generuj(
     wytworzenie = data_wytworzenia or datetime.now()
 
     with operacja(conn, kontekst), transakcja(conn):
+        rv_przemieszczenia.sprawdz_zaleglosci(conn, okres)
         jest = vat_dane.zbierz(conn, okres)
         if rodzaj == "VAT-UE":
             _sprawdz_przed_vat_ue(conn, okres, jest)

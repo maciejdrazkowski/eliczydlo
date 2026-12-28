@@ -90,8 +90,20 @@ def widok_pulpitu(dane: Any, *, handlowe: bool, dzisiaj: date) -> dict[str, Any]
         }
         for m in dane.stan.miesiace
     ]
-    z_wpisami = len(dane.stan.miesiace)
     bez_wpisow = len(dane.miesiace_bez_wpisow)
+    if dane.ryczalt:
+        # Ryczałt nie ma KPiR: kompletność liczy usługa z ewidencji przychodów.
+        z_wpisami = dane.miesiace_z_dekretami
+        wszystkie = dane.miesiace_w_zakresie
+        napis_bez = (
+            f"{bez_wpisow} mies. bez przychodu w ewidencji."
+            if bez_wpisow
+            else "Każdy miesiąc do dziś ma przychód w ewidencji."
+        )
+    else:
+        z_wpisami = len(dane.stan.miesiace)
+        wszystkie = z_wpisami + bez_wpisow
+        napis_bez = f"{bez_wpisow} mies. bez ani jednego wpisu"
     ostatni = dane.stan.miesiace[-1] if dane.stan.miesiace else None
     do_sprawdzenia = dane.do_sprawdzenia
     terminy = []
@@ -120,7 +132,11 @@ def widok_pulpitu(dane: Any, *, handlowe: bool, dzisiaj: date) -> dict[str, Any]
             for z in (dane.zaleglosci.pozycje if dane.zaleglosci is not None else ())
         ],
         "nie_ustalono": list(dane.zaleglosci_nie_ustalono),
-        "naglowek_luk": "Miesiące bez dekretów" if handlowe else "Miesiące bez wpisów",
+        "naglowek_luk": (
+            "Miesiące bez przychodu w ewidencji"
+            if dane.ryczalt
+            else "Miesiące bez dekretów" if handlowe else "Miesiące bez wpisów"
+        ),
         "luki": list(dane.miesiace_bez_wpisow),
         "luki_napis": (
             "Brak luk do dziś." if dane.miesiace_liczone else (dane.powod_nieliczenia or NAPIS_LUK_NIE_LICZONYCH)
@@ -133,8 +149,9 @@ def widok_pulpitu(dane: Any, *, handlowe: bool, dzisiaj: date) -> dict[str, Any]
             "liczone": dane.miesiace_liczone,
             "napis_nieliczone": dane.powod_nieliczenia or NAPIS_KOMPLETNOSCI_NIE_LICZONEJ,
             "z_wpisami": str(z_wpisami),
-            "wszystkie": str(z_wpisami + bez_wpisow),
+            "wszystkie": str(wszystkie),
             "bez_wpisow": str(bez_wpisow),
+            "napis_bez": napis_bez,
             "blokady": str(len(dane.blokady)),
             "sa_blokady": bool(dane.blokady),
             "termin": najblizszy,

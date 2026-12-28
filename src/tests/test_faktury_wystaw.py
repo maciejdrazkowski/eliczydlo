@@ -25,6 +25,7 @@ from cryptography.hazmat.primitives.serialization import Encoding
 from cryptography.x509.oid import NameOID
 
 from eliczydlo.core import db, stop_9a
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.bledy import FakturyError, KonfiguracjaError, KsefError, SekretyError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import numeracja, wystaw
@@ -1407,3 +1408,69 @@ def test_spolka_z_wpisem_pracodawcy_wystawia_bez_potwierdzenia_9a(conn, cfg):
             tryb="offline",
             srodowisko="test",
         )
+
+
+def test_wysylka_online_wewnatrz_cudzej_transakcji_odmawia_przed_pierwszym_zadaniem(conn, cfg):
+    """Zamiar wysyłki trwa tylko wtedy, gdy zatwierdza go zewnętrzna transakcja, a nie savepoint. Wewnątrz cudzej
+    transakcji zabity proces cofnąłby ślad wysłania, więc wystaw odmawia, zanim wyjdzie choćby jedno żądanie POST."""
+    zadania: list[httpx.Request] = []
+
+    def zlicz(request: httpx.Request) -> httpx.Response:
+        zadania.append(request)
+        return _mock_handler(request)
+
+    klient = httpx.Client(transport=httpx.MockTransport(zlicz))
+    with transakcja(conn):
+        with pytest.raises(KsefError) as blad:
+            wystaw.wystaw(
+                cfg,
+                conn,
+                zbuduj_dane=_zbuduj_dane,
+                rok=2026,
+                nabywca_nip="1111111111",
+                tryb="online",
+                srodowisko="test",
+                http=klient,
+            )
+    assert blad.value.kod == "ksef.wysylka_w_transakcji"
+    assert [r for r in zadania if r.method == "POST"] == []
+    assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_ksef").fetchone()[0] == 0
+
+
+def _ustaw_walute_rachunku_domyslnego(conn, waluta: str | None) -> None:
+    conn.execute("UPDATE rachunek_bankowy SET waluta = ? WHERE domyslny = 1", (waluta,))
+    conn.commit()
+
+
+def test_ostrzezenie_waluty_rachunku_pln_przy_fakturze_w_eur_nazywa_obie_waluty(conn):
+    """Rachunek domyślny w PLN, faktura w EUR: wydruk pokaże rachunek w PLN, więc ostrzeżenie nazywa obie waluty."""
+    _ustaw_walute_rachunku_domyslnego(conn, "PLN")
+    ostrzezenie = wystaw.ostrzezenie_waluty_rachunku(conn, "EUR")
+    assert ostrzezenie is not None
+    assert "PLN" in ostrzezenie and "EUR" in ostrzezenie
+
+
+def test_ostrzezenie_waluty_rachunku_brak_gdy_waluty_sie_zgadzaja(conn):
+    """Rachunek w PLN przy fakturze w PLN: nic do ostrzegania."""
+    _ustaw_walute_rachunku_domyslnego(conn, "PLN")
+    assert wystaw.ostrzezenie_waluty_rachunku(conn, "PLN") is None
+
+
+def test_ostrzezenie_waluty_rachunku_bez_waluty_przy_fakturze_obcej_mowi_ze_program_nie_zna_waluty(conn):
+    """Rachunek bez zapisanej waluty (NULL to waluta nieznana, nie PLN): przy fakturze w EUR program nie wie, co wydrukuje."""
+    _ustaw_walute_rachunku_domyslnego(conn, None)
+    ostrzezenie = wystaw.ostrzezenie_waluty_rachunku(conn, "EUR")
+    assert ostrzezenie is not None
+    assert "EUR" in ostrzezenie
+    assert wystaw.ostrzezenie_waluty_rachunku(conn, "PLN") is None
+
+
+def test_ostrzezenie_przy_koncie_obcym_nie_zapowiada_wydruku_ktorego_wystawienie_nie_zrobi(conn):
+    """Rachunek domyślny w EUR przy fakturze w PLN: wystawienie odmawia, bo rachunek w walucie obcej innej niż faktura
+    nie wejdzie na wydruk. Ostrzeżenie więc nie może zapowiadać wydruku w EUR. Ma mówić, że wystawienie odmówi i trzeba
+    zmienić rachunek domyślny."""
+    _ustaw_walute_rachunku_domyslnego(conn, "EUR")
+    ostrzezenie = wystaw.ostrzezenie_waluty_rachunku(conn, "PLN")
+    assert ostrzezenie is not None
+    assert "Na wydruku pojawi się" not in ostrzezenie
+    assert "odmówi" in ostrzezenie and "bank rachunek ustaw-domyslny" in ostrzezenie

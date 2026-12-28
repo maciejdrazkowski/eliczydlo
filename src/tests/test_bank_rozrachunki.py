@@ -350,6 +350,78 @@ def test_wplata_za_korekte_numerem_fk_zdejmuje_tylko_korekte(conn, tmp_path):
     assert raport.wplaty_bez_faktury == ()
 
 
+def test_termin_z_kolumny_faktury_nie_czyta_xml(conn, monkeypatch):
+    """Dwie nieopłacone faktury sprzedaży. Pierwsza ma `termin_platnosci` 2026-12-01 w kolumnie, druga NULL, więc XML
+    czytany jest tylko dla drugiej: jedno wywołanie `termin_platnosci_z_xml`. Przed poprawką czytano oba (dwa wywołania)."""
+    from eliczydlo.faktury import odtworz as faktury_odtworz
+
+    z_kolumna = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/91", data="2026-09-01", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    conn.execute("UPDATE faktura_sprzedazy SET termin_platnosci = '2026-12-01' WHERE id = ?", (z_kolumna,))
+    _dodaj_fakture_sprzedazy(conn, numer="FV/2026/92", data="2026-09-02", pozycje=(("23", "500.00", "115.00"),))
+    conn.commit()
+
+    wywolania: list[int] = []
+    prawdziwa = faktury_odtworz.termin_platnosci_z_xml
+
+    def liczona(conn_, faktura_id):
+        wywolania.append(faktura_id)
+        return prawdziwa(conn_, faktura_id)
+
+    monkeypatch.setattr(faktury_odtworz, "termin_platnosci_z_xml", liczona)
+    raport = rozrachunki.zbuduj_raport(conn, date(2026, 9, 30))
+
+    assert len(wywolania) == 1
+    assert {f.numer: f.termin_platnosci for f in raport.nieoplacone_faktury}["FV/2026/91"] == date(2026, 12, 1)
+
+
+def test_korekta_z_reczna_zaplata_nie_wchodzi_do_naleznosci_faktury(conn):
+    """Faktura kasowa FV 1230,00 zł (1000,00 netto + 230,00 VAT) i jej korekta +123,00 zł (100,00 + 23,00), obie
+    opłacone ręcznie w ewidencji VAT kasowego: 1230,00 zł i 123,00 zł. Korekta ma własną zapłatę, więc nie wchodzi do
+    należności faktury pierwotnej: 1230,00 - 1230,00 = 0,00 zł, a korekta 123,00 - 123,00 = 0,00 zł. Raport nie pokazuje
+    żadnej z nich. Przed poprawką należność pierwotnej wynosiła 1230,00 + 123,00 = 1353,00 zł, więc zostawało 123,00 zł."""
+    fv_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/31", data="2026-09-01", pozycje=(("23", "1000.00", "230.00"),))
+    fk_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FK/2026/31", data="2026-09-05", pozycje=(("23", "100.00", "23.00"),), koryguje=fv_id
+    )
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata (faktura_sprzedazy_id, data_zaplaty, kwota_brutto) VALUES (?, '2026-09-10', '1230.00')",
+        (fv_id,),
+    )
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata (faktura_sprzedazy_id, data_zaplaty, kwota_brutto) VALUES (?, '2026-09-12', '123.00')",
+        (fk_id,),
+    )
+    conn.commit()
+
+    assert rozrachunki.zbuduj_raport(conn, date(2026, 9, 30)).nieoplacone_faktury == ()
+
+
+def test_reczna_zaplata_kasowa_pomniejsza_naleznosc_raz(conn):
+    """Faktura sprzedaży 1230,00 zł (1000,00 netto + 230,00 VAT) na metodzie kasowej. Ręczna zapłata 300,00 zł z
+    ewidencji VAT kasowego zostawia 1230,00 - 300,00 = 930,00 zł do zapłaty, a `_reszta_przed_platnoscia` też 930,00 zł,
+    nie 630,00 zł (wcześniej zapłata odejmowała się dwa razy). Przed poprawką raport pokazywał całe 1230,00 zł,
+    bo nałeżność nie czytała ewidencji. Druga zapłata 930,00 zł zamyka fakturę: raport jest pusty."""
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/9", data="2026-09-01", pozycje=(("23", "1000.00", "230.00"),))
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata (faktura_sprzedazy_id, data_zaplaty, kwota_brutto) VALUES (?, '2026-09-10', '300.00')",
+        (faktura_id,),
+    )
+    conn.commit()
+
+    raport = rozrachunki.zbuduj_raport(conn, date(2026, 9, 30))
+    assert [(f.numer, f.do_zaplaty) for f in raport.nieoplacone_faktury] == [("FV/2026/9", Decimal("930.00"))]
+    assert dop._reszta_przed_platnoscia(conn, "sprzedaz", faktura_id, date(2026, 9, 30)) == Decimal("930.00")
+
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata (faktura_sprzedazy_id, data_zaplaty, kwota_brutto) VALUES (?, '2026-09-20', '930.00')",
+        (faktura_id,),
+    )
+    conn.commit()
+    assert rozrachunki.zbuduj_raport(conn, date(2026, 9, 30)).nieoplacone_faktury == ()
+
+
 def test_wplata_czesciowa_zostawia_reszte_do_zaplaty(conn):
     faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-09-01", pozycje=(("23", "1000.00", "230.00"),))
     pierwsza = _dodaj_pozycje(conn, kwota=Decimal("300.00"), opis="rata")
