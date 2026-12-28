@@ -175,6 +175,8 @@
   {% call formularz("/oss/ioss-zestawienie-usun", "wynik-oss-ioss-zestawienie-usun", token_ioss_usun, "Usuń wpis") %}
     <label for="ioss-usun-id">Numer wpisu z listy</label>
     <input type="text" id="ioss-usun-id" name="id_wpisu" inputmode="numeric" required>
+    <label for="ioss-usun-potwierdzenie">Aby potwierdzić, wpisz napis <code>USUŃ WPIS IOSS &lt;numer wpisu&gt;</code> z tym samym numerem, co pole wyżej; kraj i kwotę wpisu widać w wykazie wpisów miesiąca</label>
+    <input type="text" id="ioss-usun-potwierdzenie" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
   {% endcall %}
   {% call formularz("/oss/ioss-brak-sprzedazy", "wynik-oss-ioss-brak-sprzedazy", token_ioss_brak, "Potwierdź brak sprzedaży w miesiącu") %}
     <label for="ioss-brak-rok">Rok (RRRR)</label>

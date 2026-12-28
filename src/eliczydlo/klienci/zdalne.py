@@ -165,6 +165,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "wydruk_ioss",
         "ewidencja_ioss",
         "lista_zestawienia_ioss",
+        "opis_wpisu_zestawienia_ioss",
         "pobierz_dane_pit36l_roczny",
         "pokaz_ulgi_pit36",
         "lista_decyzji_organu",

@@ -527,17 +527,27 @@ def ioss_zestawienie_usun(
     request: Request,
     token_operacji: str = Form(""),
     id_wpisu: str = Form(""),
+    potwierdzenie: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         if not id_wpisu.strip().isdigit():
             raise OssError("Podaj numer wpisu z listy zestawienia (liczbę).", kod="ioss.brak_wpisu")
+        numer = int(id_wpisu)
+        # Opis czyta ta sama usługa co okno: brak wpisu to odmowa przed frazyą, a fraza ma numer wpisu.
+        opis = polecenia.opis_wpisu_zestawienia_ioss(
+            kon.cfg,
+            kon.conn,
+            id_wpisu=numer,
+            kontekst=kon.kontekst("oss: opis wpisu zestawienia IOSS"),
+        )
+        potwierdz(potwierdzenie, f"USUŃ WPIS IOSS {numer}")
         polecenia.usun_zestawienie_ioss(
             kon.cfg,
             kon.conn,
-            id_wpisu=int(id_wpisu),
+            id_wpisu=numer,
             kontekst=kon.kontekst("oss: usunięcie wpisu zestawienia IOSS"),
         )
-        return [f"Zestawienie IOSS: wpis nr {id_wpisu.strip()} usunięty."]
+        return [f"Zestawienie IOSS: usunięto {opis}."]
 
     return uruchom(
         request,

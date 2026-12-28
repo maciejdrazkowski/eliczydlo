@@ -979,6 +979,19 @@ def usun_zestawienie_ioss(conn: sqlite3.Connection, *, kontekst: Kontekst, id_wp
         )
 
 
+def opis_wpisu_zestawienia_ioss(conn: sqlite3.Connection, *, id_wpisu: int) -> str:
+    """Opis wpisu zestawienia IOSS pokazywany przed jego usunięciem: numer, miesiąc, kraj, stawka i netto z walutą.
+
+    Tylko odczyt. Brak wpisu to odmowa, a nie pusty opis, bo potwierdzenie z pustym opisem nie mówiłoby, co znika."""
+    wpis = sprzedaz.wpis_zestawienia_ioss(conn, id_wpisu)
+    if wpis is None:
+        raise OssError(f"Brak wpisu zestawienia IOSS o numerze {id_wpisu}.", kod="ioss.brak_wpisu")
+    return (
+        f"wpis nr {id_wpisu}: {wpis.miesiac:02d}.{wpis.rok}, {wpis.kraj}, stawka {wpis.stawka_panstwa}, "
+        f"netto {wpis.netto} {wpis.waluta}"
+    )
+
+
 def potwierdz_brak_sprzedazy_ioss(
     conn: sqlite3.Connection,
     *,

@@ -14390,6 +14390,13 @@ def usun_zestawienie_ioss(
     uslugi_oss.usun_zestawienie_ioss(conn, kontekst=kontekst, id_wpisu=id_wpisu)
 
 
+def opis_wpisu_zestawienia_ioss(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, id_wpisu: int, kontekst: Kontekst
+) -> str:
+    """Opis wpisu zestawienia IOSS przed usunięciem: okno i strona pokazują go w potwierdzeniu. Tylko odczyt."""
+    return uslugi_oss.opis_wpisu_zestawienia_ioss(conn, id_wpisu=id_wpisu)
+
+
 def potwierdz_brak_sprzedazy_ioss(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
