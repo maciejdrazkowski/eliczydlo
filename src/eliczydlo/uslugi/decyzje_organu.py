@@ -372,6 +372,11 @@ def usun(
         conn.execute("DELETE FROM decyzja_organu WHERE id = ?", (decyzja_id,))
 
 
+def dzisiaj() -> date:
+    """Dzień biegu. Osobna funkcja, żeby testy mogły zamrozić datę (jak w `czynnosci_cywilnoprawne`)."""
+    return date.today()
+
+
 def zaplac(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -394,6 +399,12 @@ def zaplac(
             f"Decyzja nr {decyzja_id} nie ma raty nr {rata_nr}.", kod="decyzja.brak_raty"
         )
     dzien = _data(data_wplaty, "data wpłaty")
+    if dzien > dzisiaj():
+        raise NieprawidloweDaneError(
+            f"Wpłata z datą {dzien:%d.%m.%Y} jest z przyszłości, a rata zapisuje się dopiero po zapłacie.\n"
+            "CO ZROBIĆ: wpisz datę wpłaty nie późniejszą niż dzisiaj.",
+            kod="decyzja.data",
+        )
     kwota_wplaty = _kwota(kwota, "kwota wpłaty")
     if kwota_wplaty > rata.pozostalo:
         raise NieprawidloweDaneError(
