@@ -775,6 +775,18 @@ def wartosc_logiczna(pole: str, wartosc: object) -> bool:
     return wartosc
 
 
+def odpowiedz_tak_nie(pole: str, wartosc: object) -> bool | None:
+    """Odpowiedź „tak”/„nie” z formularza. Brak albo pusty napis to brak odpowiedzi (`None`), a nie „nie”: program
+    nie zgaduje dostawy własnego środka trwałego."""
+    if wartosc is None or wartosc == "":
+        return None
+    if isinstance(wartosc, bool):
+        return wartosc
+    if wartosc in ("tak", "nie"):
+        return wartosc == "tak"
+    raise BladFormularzaFakturyError(pole, f"oczekiwano tak, nie albo braku odpowiedzi, otrzymano {wartosc!r}.")
+
+
 def przygotuj_dane_z_formularza(
     cfg: Konfiguracja,
     *,
@@ -834,6 +846,7 @@ def przygotuj_dane_z_formularza(
             potwierdzenie_wywozu=wartosc_logiczna("potwierdzenie_wywozu", pola.get("potwierdzenie_wywozu", False)),
             usluga_art19a_ust3_4=wartosc_logiczna("usluga_art19a_ust3_4", pola.get("usluga_art19a_ust3_4", False)),
             usluga_okresowa=wartosc_logiczna("usluga_okresowa", pola.get("usluga_okresowa", False)),
+            dostawa_srodka_trwalego=odpowiedz_tak_nie("dostawa_srodka_trwalego", pola.get("dostawa_srodka_trwalego")),
             okres_od=pola.get("okres_od") or None,
             okres_do=pola.get("okres_do") or None,
             termin_platnosci=termin,
