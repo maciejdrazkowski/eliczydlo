@@ -160,6 +160,8 @@ def test_rolnik_rr_bez_daty_oswiadczenia_nie_pozwala_zatwierdzic(qtbot):
     okno._data_oswiadczenia.setDate(QDate(2026, 1, 2))
 
     assert okno._ok.isEnabled()
+    # Odpowiedź o KSeF też jest wymagana: bez niej `parametry` odmawia, więc test ją podaje.
+    okno._wskazany_w_ksef.setCurrentIndex(1)
     assert okno.parametry()["data_oswiadczenia"] == date(2026, 1, 2)
 
 
