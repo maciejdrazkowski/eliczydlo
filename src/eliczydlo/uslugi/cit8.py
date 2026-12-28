@@ -144,12 +144,15 @@ def zapisz_strate(
     kontekst: Kontekst,
     rok_powstania: int,
     kwota_tekst: str,
-) -> None:
+) -> Decimal | None:
     """Wpisuje stratę spółki z lat ubiegłych (przepisaną z zeznania za `rok_powstania`).
 
     Strata z roku, za który program ma już zamknięte zeznanie, pochodzi z eksportu tego
     roku (`zamkniety_rok`) i tu nie jest zmieniana. Zmiana kwoty wpisanej ręcznie jest
-    dozwolona tylko przed pierwszym odliczeniem tej straty."""
+    dozwolona tylko przed pierwszym odliczeniem tej straty.
+
+    Zwraca kwotę, którą wpis zastąpił (ta sama strata za ten rok była już wpisana), albo `None`, gdy
+    wpisu za ten rok nie było. Poprzednia kwota idzie też do dziennika jako `dane_przed`."""
     uslugi_cit.wymagaj_cit(cfg)
     kwota = _kwota(kwota_tekst, "strata")
     if not 2000 <= rok_powstania <= 2100:
@@ -158,6 +161,7 @@ def zapisz_strate(
         wiersz = conn.execute(
             "SELECT id, kwota_grosze, zrodlo FROM cit_strata WHERE rok_powstania = ?", (rok_powstania,)
         ).fetchone()
+        stara = None if wiersz is None else (Decimal(wiersz[1]) / 100).quantize(Decimal("0.01"))
         if wiersz is not None:
             if wiersz[2] == "zamkniety_rok":
                 raise PodatkiError(
@@ -181,8 +185,10 @@ def zapisz_strate(
             conn,
             operacja="cit_strata_zapisana",
             encja="cit_strata",
+            dane_przed=None if stara is None else {"kwota": f"{stara:.2f}"},
             dane_po={"rok_powstania": rok_powstania, "kwota": f"{kwota:.2f}"},
         )
+    return stara
 
 
 def odlicz_strate(
@@ -674,15 +680,15 @@ ETYKIETY_ODPOWIEDZI: dict[str, str] = {
     "P_33": "Tymczasowe przeniesienie składników majątku poza RP — tak = było (program odmawia)",
     "P_35": "Hipotetyczne odsetki od dopłat do spółki — tak = są (program odmawia)",
     "P_315": "Rok podatkowy inny niż kalendarzowy — tak = tak",
-    "P_316": "Opodatkowanie ryczałtem od dochodów spółek w następnym roku — tak = tak",
+    "P_316": "Opodatkowanie ryczałtem od dochodów spółek w następnym roku — tak = będzie stosowane",
     "P_317": "Zakończenie ryczałtu od dochodów spółek w roku poprzedzającym — tak = tak",
     "P_318": "Odpisy na fundusz inwestycyjny (art. 15 ust. 1hb) — tak = były (program odmawia)",
     "P_320": "Informacja o planowanych inwestycjach (art. 15 ust. 1hb pkt 4 lit. a) złożona — tak = tak",
     "P_321": "Spółka nieruchomościowa (art. 4a pkt 35) — tak = tak",
     "zyski_kapitalowe": "Przychody z zysków kapitałowych w roku (art. 7 ust. 1) — tak = są (program odmawia)",
-    "blok_wolne": "Dochody wolne i odliczenia od dochodu (poz. 96–111) — tak = brak zdarzeń",
-    "blok_doliczenia": "Doliczenia i zwiększenia podstawy (poz. 121–136) — tak = brak zdarzeń",
-    "blok_1994": "Dochody z 1994 r. (poz. 307–308) — tak = brak zdarzeń",
+    "blok_wolne": "Potwierdzasz, że spółka nie ma dochodów wolnych i odliczeń od dochodu (poz. 96–111)? tak = nie ma, nie = są (program odmawia)",
+    "blok_doliczenia": "Potwierdzasz, że spółka nie ma doliczeń i zwiększeń podstawy (poz. 121–136)? tak = nie ma, nie = są (program odmawia)",
+    "blok_1994": "Potwierdzasz, że spółka nie ma dochodów z 1994 r. (poz. 307–308)? tak = nie ma, nie = są (program odmawia)",
 }
 
 

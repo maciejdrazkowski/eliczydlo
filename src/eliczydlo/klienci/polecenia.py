@@ -13356,11 +13356,16 @@ def zapisz_strate_cit8(
     kontekst: Kontekst,
     rok_powstania: int,
     kwota_tekst: str,
-) -> None:
-    """Wpis straty spółki z lat ubiegłych (okno, strona, CLI)."""
-    uslugi_cit8.zapisz_strate(
+) -> str:
+    """Wpis straty spółki z lat ubiegłych (okno, strona, CLI). Zwraca zdanie o zapisie: zapisano nowy wpis albo
+    zastąpiono poprzednią kwotą."""
+    stara = uslugi_cit8.zapisz_strate(
         cfg, conn, kontekst=kontekst, rok_powstania=rok_powstania, kwota_tekst=kwota_tekst
     )
+    if stara is None:
+        return f"Zapisano stratę za {rok_powstania}"
+    nowa = conn.execute("SELECT kwota_grosze FROM cit_strata WHERE rok_powstania = ?", (rok_powstania,)).fetchone()[0]
+    return f"Zastąpiono {stara:.2f} zł kwotą {nowa / 100:.2f} zł za {rok_powstania}"
 
 
 def odlicz_strate_cit8(

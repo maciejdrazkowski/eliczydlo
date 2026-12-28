@@ -378,7 +378,7 @@ class PanelCit8(QGroupBox):
             assert isinstance(wynik, dict)
             self._odczyt.setPlainText(self._tekst_odczytu(wynik))
         elif id_polecenia == _POL_STRATA:
-            self._komunikat.setText("Strata zapisana.")
+            self._komunikat.setText(f"{wynik}.")
             self._odswiez_straty()
         elif id_polecenia == _POL_ODLICZENIE:
             self._komunikat.setText("Odliczenie straty zapisane.")

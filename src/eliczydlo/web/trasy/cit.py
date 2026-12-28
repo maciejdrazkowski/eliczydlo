@@ -803,14 +803,14 @@ def zapisz_strate_cit8_strona(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, Any]:
-            polecenia.zapisz_strate_cit8(
+            zdanie = polecenia.zapisz_strate_cit8(
                 kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst(f"strona: strata CIT z {rok_straty}"),
                 rok_powstania=rok_straty,
                 kwota_tekst=kwota,
             )
-            return {"tekst": f"Zapisano stratę z {rok_straty} roku."}
+            return {"tekst": f"{zdanie}."}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust, "cit8_strata", token_operacji, wykonaj, odmowa_zwalnia_token=True,

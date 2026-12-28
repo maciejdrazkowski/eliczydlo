@@ -3697,14 +3697,14 @@ def _polecenie_cit8(args: argparse.Namespace) -> int:
             return 0
         if args.cit8_polecenie == "strata":
             if args.cit8_strata_polecenie == "dodaj":
-                polecenia.zapisz_strate_cit8(
+                zdanie = polecenia.zapisz_strate_cit8(
                     cfg,
                     conn,
                     kontekst=_kontekst(cfg, "cit8 strata dodaj"),
                     rok_powstania=args.rok_powstania,
                     kwota_tekst=args.kwota,
                 )
-                print(f"Strata za {args.rok_powstania} zapisana.")
+                print(f"{zdanie}.")
                 return 0
             if args.cit8_strata_polecenie == "odlicz":
                 polecenia.odlicz_strate_cit8(

@@ -154,7 +154,7 @@ def test_strata_i_odliczenie_zapisuja_sie_przez_watek(qtbot, tmp_path, pomost_za
     panel._kwota_straty.setText("100000,00")
     with pomost_zadan.czekaj_na(qtbot, _POL_STRATA, timeout=10000):
         panel._zapisz_strate()
-    assert panel._komunikat.text() == "Strata zapisana."
+    assert panel._komunikat.text() == "Zapisano stratę za 2026."
 
     panel._rok.setValue(2027)
     panel._strata_odliczenia.setValue(2026)
