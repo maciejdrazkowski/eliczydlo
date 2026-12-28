@@ -2855,14 +2855,13 @@ def ustaw_rodzaj_zal15(
         )
 
 
-def zaksieguj_wykonanie_zaliczki(
+def _przygotuj_wykonanie_zaliczki(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     zaliczki_ids: tuple[int, ...],
     *,
     data_wykonania: date,
-    kontekst: Kontekst,
-) -> WynikWykonaniaZaliczki:
+) -> tuple[list[sqlite3.Row], list[DaneZaliczki]]:
     """Przychód z zaliczek, które razem pokryły całe zamówienie: netto każdej wpada do KPiR w dniu wykonania
     usługi (art. 14 ust. 1c PIT), nie w dniu wpłaty. Faktura końcowa nie powstaje, bo zaliczki nie objęły
     tylko części zapłaty (art. 106f ust. 3 ustawy o VAT).
@@ -2929,12 +2928,41 @@ def zaksieguj_wykonanie_zaliczki(
             "zaliczka przekracza zamówienie. Nadpłaty program nie księguje jako przychodu tego zamówienia.",
             kod="faktury.wykonanie_zaliczki",
         )
+    dzisiaj = zegar.teraz().date()
+    if data_wykonania > dzisiaj:
+        raise FakturyError(
+            f"Wykonanie zamówienia nie może być po dzisiejszym dniu ({dzisiaj:%d.%m.%Y}), a podano "
+            f"{data_wykonania:%d.%m.%Y}. Przychód z zaliczki wpisuje się w dniu wykonania usługi, który już nastąpił.",
+            kod="faktury.wykonanie_zaliczki",
+        )
+    ostatnia_wplata = max(z.data_otrzymania for z in zaliczki)
+    if data_wykonania < ostatnia_wplata:
+        raise FakturyError(
+            f"Wykonanie zamówienia {data_wykonania:%d.%m.%Y} jest przed wpłatą zaliczki ({ostatnia_wplata:%d.%m.%Y}). "
+            "Usługi nie wykonuje się przed wpłatą, a przychód z zaliczki wpisuje się w dniu wykonania.",
+            kod="faktury.wykonanie_zaliczki",
+        )
     _wymagaj_nie_ryczalt(conn, data_wykonania)
     _wymagaj_przed_zakonczeniem(cfg, conn, data_wykonania)
+    return wiersze, zaliczki
 
+
+def zaksieguj_wykonanie_zaliczki(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    zaliczki_ids: tuple[int, ...],
+    *,
+    data_wykonania: date,
+    kontekst: Kontekst,
+) -> WynikWykonaniaZaliczki:
+    """Zapisuje przychód z zaliczek wykonania. Odmowy i zapisy idzą w jednej transakcji (BEGIN IMMEDIATE), a eksport
+    po niej, więc kontrola “już ujmowane” widzi ten sam stan, który zapis zmienia."""
     with operacja(conn, kontekst):
-        wykonane: list[WykonanaZaliczka] = []
         with transakcja(conn):
+            wiersze, zaliczki = _przygotuj_wykonanie_zaliczki(
+                cfg, conn, zaliczki_ids, data_wykonania=data_wykonania
+            )
+            wykonane: list[WykonanaZaliczka] = []
             for wiersz, zaliczka in zip(wiersze, zaliczki):
                 kpir_wpis_id = kpir_model.zaksieguj_przychod(
                     conn,
