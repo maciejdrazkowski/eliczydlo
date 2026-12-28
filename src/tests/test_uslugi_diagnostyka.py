@@ -348,6 +348,7 @@ def test_stan_systemu_pozycje_w_ustalonej_kolejnosci(cfg: Konfiguracja, conn: sq
         "Certyfikat",
         "Reguły",
         "Dysk",
+        "Zaległe pliki",
     ]
     for pozycja in stan.pozycje:
         assert pozycja.status in ("ok", "uwaga", "brak")
@@ -599,6 +600,7 @@ def test_stan_systemu_izoluje_awarie_zdarzen_od(
         "Certyfikat",
         "Reguły",
         "Dysk",
+        "Zaległe pliki",
     ]
     migracje_pozycja = next(p for p in stan.pozycje if p.obszar == "Migracje")
     assert migracje_pozycja.status == "ok"

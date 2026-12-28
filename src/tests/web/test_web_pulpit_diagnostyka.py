@@ -7,12 +7,15 @@ from __future__ import annotations
 
 import ast
 import dataclasses
+import os
 from datetime import date
 from decimal import Decimal
 
 import pytest
 
+from eliczydlo.core.plik_wyniku import PlikWynikuError, zapisz_wpis_z_plikiem
 from eliczydlo.klienci import polecenia
+from eliczydlo.uslugi import eksport as uslugi_eksport
 from eliczydlo.web import ekrany, ekrany_gui
 from eliczydlo.web.formaty import kwota
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
@@ -22,9 +25,15 @@ from eliczydlo.web.trasy import centrum_diagnostyka, pulpit
 from tests.conftest import kontekst_testowy
 from tests.test_architektura import PACKAGE_ROOT, _parsuj
 from tests.web import dane_testowe
+from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.narzedzia_html import tabele, tekst_widoczny
+from tests.web.pomocnicze_ekranow import TOKEN
 
 TORY = pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
+
+
+def _cel_otwarty_do_zapisu(*_argumenty, **_slowa):
+    raise PermissionError("plik otwarty w innym programie")
 
 
 def _zwin(napis: str) -> str:
@@ -381,3 +390,29 @@ def test_diagnostyka_pokazuje_incydenty_z_dziennika(klient, csrf_sesji, ustawien
     for incydent in stan.nieudane_operacje:
         assert _zwin(incydent) in tekst
     assert "kpir.zaksieguj.nieudana" in tekst
+
+
+@pokrywa_mutacje("ponow_zalegle_pliki")
+def test_diagnostyka_zapisuje_zalegle_pliki_przyciskiem(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, tmp_path, monkeypatch
+):
+    """Przycisk „Zapisz zaległe pliki” na stronie zapisuje plik, którego zapis padł, bez wiersza poleceń.
+
+    Plik UPO zostaje w `plik_oczekujacy` po awarii `os.replace` (cel otwarty w innym programie).
+    Na starym kodzie trasy nie ma, więc POST kończy się 404 i plik nie wraca na dysk."""
+    cel = tmp_path / "UPO.xml"
+    monkeypatch.setattr(os, "replace", _cel_otwarty_do_zapisu)
+    with pytest.raises(PlikWynikuError):
+        zapisz_wpis_z_plikiem(
+            baza_ksiegowa, operacja="test_zapis", encja="test_plik", sciezka=cel, bajty=b"<UPO/>"
+        )
+    monkeypatch.undo()
+
+    odp = klient.post(
+        "/centrum/diagnostyka/zalegle-pliki", data={"csrf": csrf_sesji, "token_operacji": TOKEN}
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert cel.read_bytes() == b"<UPO/>"
+    assert str(cel) in odp.text
+    assert uslugi_eksport.zalegle_pliki(baza_ksiegowa) == []

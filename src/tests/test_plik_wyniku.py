@@ -24,6 +24,8 @@ from eliczydlo.core.plik_wyniku import (
     zapisz_wpis_z_plikiem,
 )
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.uslugi import diagnostyka as uslugi_diagnostyka
+from eliczydlo.uslugi import eksport as uslugi_eksport
 from eliczydlo.uslugi import jpk as uslugi_jpk
 
 _BAJTY = b"<JPK>tresc</JPK>"
@@ -89,6 +91,7 @@ def test_awaria_zapisu_zostawia_wpis_i_bajty_do_ponowienia(conn, tmp_path, monke
     assert list(tmp_path.glob(".*.tmp")) == [], "plik tymczasowy zostaje po awarii"
     assert "NIE został zapisany" in str(blad.value)
     assert "plik ponow" in str(blad.value)
+    assert "Zapisz zaległe pliki" in str(blad.value)
 
 
 def test_ponowienie_zapisuje_plik_z_bazy_i_oprozni_kolejke(conn, tmp_path, monkeypatch):
@@ -215,3 +218,27 @@ def test_ponowienie_nie_przywraca_starej_tresci_nad_nowszym_zapisem(conn, tmp_pa
 
     assert cel_b.read_bytes() == b"nowa"
     assert _oczekujace(conn) == []
+
+
+def test_zalegle_pliki_i_pozycja_diagnostyki_znikaja_po_ponowieniu(conn, tmp_path, monkeypatch):
+    """Plik, którego zapis padł, widać w liście zaległych i na pozycji diagnostyki (`uwaga`, ścieżka).
+
+    Po ponowieniu z kolejki (ta sama droga co przycisk w oknie i na stronie) plik jest na dysku,
+    kolejka pusta, a pozycja wraca do `ok`. Na starym kodzie nie ma `zalegle_pliki` ani pozycji."""
+    cel = tmp_path / "UPO.xml"
+    monkeypatch.setattr(os, "replace", _cel_otwarty)
+    with pytest.raises(PlikWynikuError):
+        _zapisz(conn, cel)
+    assert uslugi_eksport.zalegle_pliki(conn) == [cel]
+    uwaga = uslugi_diagnostyka._policz_pozycja_zalegle(conn, sprawdzono_tekst="2026-08-28 12:00")
+    assert (uwaga.obszar, uwaga.status) == ("Zaległe pliki", "uwaga")
+    assert str(cel) in uwaga.szczegoly
+
+    monkeypatch.undo()
+    zapisane, bledy = uslugi_eksport.ponow_oczekujace_plikow(conn)
+
+    assert (zapisane, bledy) == ([cel], [])
+    assert cel.read_bytes() == _BAJTY
+    assert uslugi_eksport.zalegle_pliki(conn) == []
+    ok = uslugi_diagnostyka._policz_pozycja_zalegle(conn, sprawdzono_tekst="2026-08-28 12:00")
+    assert ok.status == "ok"
