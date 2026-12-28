@@ -1277,8 +1277,13 @@ def _terminy_pit4r(conn: sqlite3.Connection, koniec: date | None = None) -> list
     """Termin PIT-4R za każdy rok, w którym jest zatwierdzona lista płac z wypłatą.
 
     Bez zatwierdzonej listy za rok nie ma czego wykazać, więc nie ma i terminu. Rok, w którym płatnik
-    zaprzestał działalności, ma termin z dnia zaprzestania (`_terminy_zakonczenia`), nie zwykły."""
-    lata = _lata_wyplat_zatwierdzonych(conn)
+    zaprzestał działalności, ma termin z dnia zaprzestania (`_terminy_zakonczenia`), nie zwykły.
+    Odnotowane złożenie w rejestrze zdejmuje termin roku."""
+    lata = {
+        rok
+        for rok in _lata_wyplat_zatwierdzonych(conn)
+        if not _zlozono_roczny(conn, zlozenia_model.WARUNEK_PIT4R, rok)
+    }
     if koniec is not None:
         lata = {rok for rok in lata if not _zaprzestanie_w_roku_pit4r(rok, koniec)}
     return terminarz_model.pit4r_roczny(sorted(lata))
@@ -1346,11 +1351,19 @@ def _termin_pit11_po_zaprzestaniu(data: date, koniec: date) -> bool:
 def _terminy_pit11(conn: sqlite3.Connection, koniec: date | None = None) -> list[tuple[date, str]]:
     """Terminy PIT-11 (urząd i podatnik) za każdy rok z zatwierdzoną wypłatą. Bez wypłaty
     w roku nie ma czego wykazać, więc nie ma terminu. Termin, który wypada w dniu zaprzestania albo po nim,
-    zastępuje `_terminy_pit_przy_zaprzestaniu`, bo przy zaprzestaniu obowiązek wypada dniem zaprzestania."""
-    wynik = terminarz_model.pit11_roczny(sorted(_lata_wyplat_zatwierdzonych(conn)))
-    if koniec is None:
-        return wynik
-    return [(data, opis) for data, opis in wynik if not _termin_pit11_po_zaprzestaniu(data, koniec)]
+    zastępuje `_terminy_pit_przy_zaprzestaniu`, bo przy zaprzestaniu obowiązek wypada dniem zaprzestania.
+    Odnotowane złożenie zdejmuje termin do urzędu skarbowego; termin do podatnika zostaje, bo rejestr złożeń
+    nie ma jego złożenia."""
+    wynik: list[tuple[date, str]] = []
+    for rok in sorted(_lata_wyplat_zatwierdzonych(conn)):
+        urzad_zlozony = _zlozono_roczny(conn, zlozenia_model.WARUNEK_PIT11, rok)
+        for data, opis in terminarz_model.pit11_roczny([rok]):
+            if urzad_zlozony and "do urzędu skarbowego" in opis:
+                continue
+            if koniec is not None and _termin_pit11_po_zaprzestaniu(data, koniec):
+                continue
+            wynik.append((data, opis))
+    return wynik
 
 
 def _lata_pit8ar(conn: sqlite3.Connection) -> list[int]:
