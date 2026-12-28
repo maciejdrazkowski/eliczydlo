@@ -20,6 +20,7 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
+from eliczydlo.kontrahenci.bialalista import Platnosc, komunikat_kosztu
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_jpk_v7k import _zapisz_config
@@ -1680,3 +1681,83 @@ def test_usuniecie_zaw_nr_bez_powodu_albo_bez_wpisu_odmawia(conn):
     assert bez_powodu.value.kod == "kontrahent.zaw_nr_brak_powodu"
     assert bez_wpisu.value.kod == "kontrahent.zaw_nr_brak_wpisu"
     assert len(uslugi_kontrahenci.lista_zawiadomien_zaw_nr(conn)) == 1
+
+
+def test_zaplata_przelewem_przy_obowiazku_mpp_zapowiada_wylaczenie_z_pkt_3():
+    """Y05-24: faktura z obowiązkiem MPP (P_18A = 1) 40 000 zł, zapłacona zwykłym przelewem na rachunek z wykazu.
+    Rachunek z wykazu nie zdejmuje wyłączenia z art. 22p ust. 1 pkt 3, więc komunikat wymienia tę przyczynę i nie
+    kończy się zdaniem „Koszt nie wymaga korekty”. Kwoty wyłączenia komunikat nie liczy: wyłączenia zostają puste.
+
+    MUTACJA-DOWOD: usunięcie linii o `poza_obowiazkowym_mpp` w `komunikat_kosztu` — tekst znów zawiera „nie wymaga korekty”
+    i nie ma „pkt 3”.
+    """
+    wynik = komunikat_kosztu(
+        brutto=Decimal("40000.00"),
+        koszt=Decimal("40000.00"),
+        data_wystawienia=date(2026, 11, 10),
+        platnosci=[
+            Platnosc(
+                data=date(2026, 12, 5),
+                kwota=Decimal("40000.00"),
+                w_wykazie=True,
+                zlecenie=date(2026, 12, 3),
+                dostawca_czynny=True,
+                poza_obowiazkowym_mpp=True,
+            )
+        ],
+    )
+
+    assert "art. 22p ust. 1 pkt 3" in wynik.tekst
+    assert "Wyłączenie dotyczy tylko kosztu pozycji z załącznika nr 15" in wynik.tekst
+    assert "Koszt nie wymaga korekty" not in wynik.tekst
+    assert wynik.wylaczenia == ()
+
+
+def test_zaplata_przelewem_mpp_bez_flagi_nie_dostaje_linii_pkt_3():
+    """Zapłata MPP (`zaplata_mpp`) albo faktura bez obowiązku MPP nie ma flagi, więc komunikat nie wspomina pkt 3."""
+    wynik = komunikat_kosztu(
+        brutto=Decimal("40000.00"),
+        koszt=Decimal("40000.00"),
+        data_wystawienia=date(2026, 11, 10),
+        platnosci=[
+            Platnosc(
+                data=date(2026, 12, 5),
+                kwota=Decimal("40000.00"),
+                w_wykazie=True,
+                zaplata_mpp=True,
+                zlecenie=date(2026, 12, 3),
+                dostawca_czynny=True,
+            )
+        ],
+    )
+
+    assert "pkt 3" not in wynik.tekst
+    assert "Koszt nie wymaga korekty z tych zapłat." in wynik.tekst
+
+
+def test_zaplata_mpp_juz_wylaczona_z_innego_tytulu_nie_wylacza_drugi_raz():
+    """Ta sama zapłata z flagą obowiązku MPP trafia też do `wylaczenia` z rachunku spoza wykazu bez ZAW-NR.
+    Komunikat mówi, że tej części nie wyłącza się drugi raz, i nie dodaje jej do wyłączeń ponownie.
+
+    MUTACJA-DOWOD: liczenie flagi do `wylaczone` (drugie wyłączenie tej samej kwoty) — `wylaczenia` ma 80 000 zł.
+    """
+    wynik = komunikat_kosztu(
+        brutto=Decimal("40000.00"),
+        koszt=Decimal("40000.00"),
+        data_wystawienia=date(2026, 11, 10),
+        platnosci=[
+            Platnosc(
+                data=date(2026, 12, 5),
+                kwota=Decimal("40000.00"),
+                w_wykazie=False,
+                zlecenie=date(2026, 12, 3),
+                dostawca_czynny=True,
+                poza_obowiazkowym_mpp=True,
+            )
+        ],
+    )
+
+    assert wynik.wylaczenia == ((2026, 12, Decimal("40000.00")),)
+    assert "nie wyłącza się drugi raz" in wynik.tekst
+    assert wynik.tekst.count("pkt 3") == 1
+    assert "Zmniejsz koszty w miesiącu 12.2026" in wynik.tekst
