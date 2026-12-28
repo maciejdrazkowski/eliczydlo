@@ -13,6 +13,7 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -27,6 +28,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.ksiegi import osoba
 from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
+from eliczydlo.ksiegi.wycena_zobowiazan import Wycena
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, exec_bez_petli, kontekst_testowy, oznacz_podmiot
 
@@ -277,6 +279,100 @@ def test_okno_otwiera_zamyka_z_pieczecia_i_rozlicza_wynik_na_801(
         watek.zatrzymaj()
         watek.wait()
     assert len(zapadka_okien_bledu) == 0
+
+
+def _wycena_strata_10() -> Wycena:
+    """Wycena 100,00 EUR na 31.12.2026: w księdze 420,00 zł, po wycenie 430,00 zł, czyli strata 10,00 zł.
+    Ręcznie: 100,00 × 4,3000 = 430,00; 430,00 − 420,00 = 10,00."""
+    return Wycena(
+        id=7,
+        rozrachunek_id=3,
+        dzien=date(ROK, 12, 31),
+        waluta="EUR",
+        kwota_waluty=Decimal("100.00"),
+        kurs=Decimal("4.3000"),
+        tabela_nbp="250/A/NBP/2026",
+        data_kursu=date(ROK, 12, 31),
+        wartosc_ksiegi=Decimal("420.00"),
+        wartosc_bilansowa=Decimal("430.00"),
+        roznica=Decimal("10.00"),
+        dekret_wyceny_id=None,
+        dekret_odwrocenia_id=None,
+    )
+
+
+def _ekran_z_zaznaczona_wycena(qtbot, tmp_path, monkeypatch, wycena=None):
+    """Ekran spółki z jedną wyceną zaznaczoną na liście. Zlecenia idą do szpiega zamiast do wątku."""
+    cfg = _cfg(tmp_path, forma="sp_zoo", nip=NIP_TESTOWY_SPOLKA)
+    watek = WatekBazy(cfg, tmp_path / "test.db")
+    ekran = EkranZamkniecia(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    ekran._pokaz_wyceny((wycena or _wycena_strata_10(),))
+    ekran._tabela_wycen.selectRow(0)
+    zlecenia: list[object] = []
+    monkeypatch.setattr(
+        ekran._kontekst, "wyslij", lambda _watek, id_polecenia, *a, **k: zlecenia.append(id_polecenia)
+    )
+    return ekran, zlecenia
+
+
+def test_cofnij_wycene_bez_zgody_nic_nie_zleca(qtbot, tmp_path, monkeypatch):
+    """„Cofnij wycenę” pyta z numerem, datą i kwotą zaznaczonej wyceny. Bez zgody zlecenie nie idzie.
+    Ręcznie: wycena nr 7 z 31.12.2026, strata 10,00 zł; po odmowie zero zleceń.
+
+    MUTACJA: usunięcie `if not potwierdz_nieodwracalne(...): return` w `_cofnij_wycene` — ten test czerwienieje.
+    """
+    ekran, zlecenia = _ekran_z_zaznaczona_wycena(qtbot, tmp_path, monkeypatch)
+    pytania: list[tuple[str, str]] = []
+
+    def odmowa(rodzic, tytul, podtytul="", skutki="", napis_potwierdzenia=""):
+        pytania.append((podtytul, skutki))
+        return False
+
+    monkeypatch.setattr(ekran_modul, "potwierdz_nieodwracalne", odmowa, raising=False)
+    ekran._cofnij_wycene()
+
+    assert len(pytania) == 1
+    podtytul, _skutki = pytania[0]
+    assert "nr 7" in podtytul
+    assert "31.12.2026" in podtytul
+    assert "strata 10,00 zł" in podtytul
+    assert zlecenia == []
+
+
+def test_cofnij_wycene_bez_roznicy_nie_pisze_o_stornie(qtbot, tmp_path, monkeypatch):
+    """Wycena bez różnicy nie ma dekretów (`roznica != 0` w `ksiegi.wycena_zobowiazan`), więc potwierdzenie
+    nie zapowiada storna. Ręcznie: 100,00 EUR × 4,2000 = 420,00 zł, księga też 420,00 zł, różnica 0,00 zł.
+    Na starym kodzie podtytuł to „brak 0,00 zł”, więc test pada."""
+    wycena = replace(
+        _wycena_strata_10(), kurs=Decimal("4.2000"), wartosc_bilansowa=Decimal("420.00"), roznica=Decimal("0.00")
+    )
+    ekran, zlecenia = _ekran_z_zaznaczona_wycena(qtbot, tmp_path, monkeypatch, wycena=wycena)
+    pytania: list[tuple[str, str]] = []
+
+    def odmowa(rodzic, tytul, podtytul="", skutki="", napis_potwierdzenia=""):
+        pytania.append((podtytul, skutki))
+        return False
+
+    monkeypatch.setattr(ekran_modul, "potwierdz_nieodwracalne", odmowa, raising=False)
+    ekran._cofnij_wycene()
+
+    assert len(pytania) == 1
+    podtytul, skutki = pytania[0]
+    assert "bez różnicy kursowej" in podtytul
+    assert "brak" not in podtytul
+    assert "dekretów do stornowania nie ma" in skutki
+    assert "Storno" not in skutki
+    assert zlecenia == []
+
+
+def test_cofnij_wycene_po_zgodzie_zleca_storno(qtbot, tmp_path, monkeypatch):
+    ekran, zlecenia = _ekran_z_zaznaczona_wycena(qtbot, tmp_path, monkeypatch)
+    monkeypatch.setattr(ekran_modul, "potwierdz_nieodwracalne", lambda *a, **k: True, raising=False)
+
+    ekran._cofnij_wycene()
+
+    assert zlecenia == [ekran_modul._POL_COFNIJ_WYCENE]
 
 
 def _zasiej_okres_z_flaga(conn) -> None:

@@ -452,6 +452,35 @@ def test_zaplata_po_wycenie_z_data_przed_bilansem_zmienia_reszte_i_zamkniecie_od
     assert ksiegi_zamkniecie.czy_zamkniety(conn, okres.id)
 
 
+def test_zapis_wyceny_nie_jest_na_liscie_i_rozlicz_go_odmawia(spolka) -> None:
+    """Liczby ręcznie: faktura 1000 EUR, 4300,00 zł na dzień powstania, kurs bilansowy 4,35 daje wycenę 4350,00 zł
+    i stratę 50,00 zł (konto dostawcy Ma 50,00 zł). Jej odwrócenie to zapis Wn 50,00 zł na koncie dostawcy z 1 stycznia
+    2028. Ten zapis nie zdejmuje długu, tylko go przelicza: nie wchodzi na listę zapisów do rozliczenia, a `rozlicz`
+    nim odmawia kodem `ksiegi.zapis_wyceny` przed zapisem. Rozrachunek zostaje 4300,00 zł."""
+    cfg, conn = spolka
+    rozrachunek_id = _zadekretuj(cfg, conn)
+    _dodaj_okres_2028(conn)
+    okres = ksiegi_model.okres_dla_daty(conn, _KONIEC)
+    assert okres is not None
+    uslugi_ksiegi.wycen_zobowiazania_walutowe(
+        conn, kontekst=kontekst_testowy("wycena"), okres_id=okres.id, pobierz_kurs=_pobierz("4.35")
+    )
+    wycena = _wyceny(conn)[0]
+    assert wycena.roznica == Decimal("50.00")
+
+    zapis_odwrocenia = conn.execute(
+        "SELECT z.id FROM zapis AS z WHERE z.dekret_id = "
+        "(SELECT dekret_odwrocenia_id FROM wycena_zobowiazania WHERE id = ?) AND z.konto_numer = ?",
+        (wycena.id, _KONTO_DOSTAWCY),
+    ).fetchone()[0]
+    assert zapis_odwrocenia not in [z.id for z in ksiegi_rozrachunki.zapisy_do_rozliczenia(conn)]
+
+    with pytest.raises(KsiegiError) as odmowa:
+        ksiegi_rozrachunki.rozlicz(conn, rozrachunek_id=rozrachunek_id, zapis_id=zapis_odwrocenia)
+    assert odmowa.value.kod == "ksiegi.zapis_wyceny"
+    assert ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id).pozostalo == Decimal("4300.00")
+
+
 def test_brak_kursu_dla_waluty_pojawiajacej_sie_po_pobraniu_odmawia_bez_zapisu(spolka) -> None:
     """Punkt 2: kursy pobiera się przed transakcją. Jeżeli w transakcji pojawi się waluta bez kursu,
     wycena odmawia przed pierwszym zapisem. Nie zostaje wycena części pozycji."""

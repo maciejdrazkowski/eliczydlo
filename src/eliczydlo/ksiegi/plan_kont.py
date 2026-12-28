@@ -44,7 +44,7 @@ from pathlib import Path
 from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import db, dziennik as core_dziennik
 from eliczydlo.core.transakcja import transakcja
-from eliczydlo.ksiegi.model import RodzajKonta, TypSalda
+from eliczydlo.ksiegi.model import RodzajKonta, TypSalda, okres_dla_daty
 
 #: Wzorcowy plan kont dostarczany z programem. Ścieżka liczona tak samo
 #: jak `core.config.SCHEMATY_XSD_DOMYSLNE` — od katalogu pakietu, więc
@@ -294,6 +294,45 @@ def zamknij_konto(
                 f"({obowiazuje_do.isoformat()}) przed dniem, od którego "
                 f"obowiązuje ({istniejace.obowiazuje_od.isoformat()}).",
                 kod="ksiegi.daty_konta",
+            )
+        zapis_po = conn.execute(
+            "SELECT 1 FROM zapis AS z JOIN dekret AS d ON d.id = z.dekret_id "
+            "WHERE z.konto_numer = ? AND d.data_operacji > ? LIMIT 1",
+            (numer, obowiazuje_do.isoformat()),
+        ).fetchone()
+        if zapis_po is not None:
+            raise KsiegiError(
+                f"Konto „{numer}” ma zapisy po {obowiazuje_do.isoformat()} (także robocze). Zamknięcie "
+                "datą sprzed nich zostawiłoby zapis na koncie, którego już nie ma w użyciu. Usuń dekrety robocze, "
+                "a przy zatwierdzonych przesuń datę zamknięcia na późniejszą.",
+                kod="ksiegi.konto_ma_zapisy_po_dacie",
+            )
+        # Import tu, a nie na górze: `ksiega_glowna` sama importuje ten moduł, więc na górze powstałby cykl.
+        from eliczydlo.ksiegi.ksiega_glowna import saldo_konta
+
+        saldo = saldo_konta(conn, konto_numer=numer, na_dzien=obowiazuje_do)
+        okres = okres_dla_daty(conn, obowiazuje_do)
+        # Konto wynikowe zamknięte na ostatni dzień okresu wyzeruje przeksięgowanie roku, więc saldo nie blokuje.
+        wyzeruje_rok = istniejace.rodzaj == "wynikowe" and okres is not None and okres.data_do == obowiazuje_do
+        if saldo != 0 and not wyzeruje_rok:
+            raise KsiegiError(
+                f"Konto „{numer}” ma saldo {abs(saldo):.2f} zł na dzień {obowiazuje_do.isoformat()}. "
+                "Zamknięcie z saldem zostawiłoby je w zestawieniach bez pokrycia. Wyjście: zdejmij saldo dekretem "
+                "przed zamknięciem, a konto wynikowe zamknij na ostatni dzień okresu, bo przeksięgowanie roku je wyzeruje.",
+                kod="ksiegi.konto_ma_saldo",
+            )
+        roboczy = conn.execute(
+            "SELECT 1 FROM zapis AS z JOIN dekret AS d ON d.id = z.dekret_id "
+            "WHERE z.konto_numer = ? AND d.status = 'roboczy' LIMIT 1",
+            (numer,),
+        ).fetchone()
+        # Dekret roboczy nie wchodzi do salda, więc po zatwierdzeniu zamknięte konto dostaje saldo. Wyjątek: konto
+        # wynikowe zamykane na ostatni dzień okresu, które przeksięgowanie roku wyzeruje.
+        if roboczy is not None and not wyzeruje_rok:
+            raise KsiegiError(
+                f"Konto „{numer}” ma dekrety robocze. Po ich zatwierdzeniu zamknięte konto dostałoby saldo, którego "
+                "nie pokazuje. Usuń dekrety robocze, a przy zatwierdzonych przesuń datę zamknięcia na późniejszą.",
+                kod="ksiegi.konto_ma_zapisy_robocze",
             )
         conn.execute(
             "UPDATE konto SET obowiazuje_do = ? WHERE numer = ?",

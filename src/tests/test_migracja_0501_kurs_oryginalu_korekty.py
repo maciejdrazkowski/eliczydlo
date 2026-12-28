@@ -26,7 +26,7 @@ def _migracje_do(tmp_path: Path, ostatnia: str) -> Path:
 
 def test_migracja_0501_dodaje_piec_kolumn_tekstowych_bez_wartosci(tmp_path):
     """Baza zamknięta na 0494 dostaje 0501: pięć kolumn TEXT NULL w `faktura_zakupu`. Przed migracją korekty mają
-    te kolumny puste (NULL), więc przeliczają się po własnym kursie. Przed dodać plik migracji test pada na pierwszej
+    te kolumny puste (NULL), więc przeliczają się po własnym kursie. Przed dodaniem pliku migracji test pada na pierwszej
     asercji, że plik istnieje.
 
     Wspólny bieg łączy gałęzie, więc po 0494 mogą być też migracje z innych gałęzi (np. 0499 i 0505). Oczekiwana

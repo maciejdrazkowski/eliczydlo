@@ -84,6 +84,10 @@ _ZAPIS_WEJSCIA_Z_BAJTOW: dict[Klucz, str] = {
     ),
 }
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.kursy", "formularz_kursu_oryginalu"): (
+        "odczyt, czy szczegóły korekty w walucie pokazują formularz kursu faktury pierwotnej: tylko odczyt bez zapisu, "
+        "pokazywany na stronie; CLI wpisuje kurs poleceniem `kurs oryginal-korekty`"
+    ),
     ("eliczydlo.uslugi.sytuacje.silnik", "katalog"): (
         "katalog kart pasujących do formy i VAT: adapter `katalog_sytuacji` dla okna i strony; CLI ma "
         "`sytuacje lista` i `sytuacje pokaz`, które czytają wykrycia i kartę, a nie katalog"
@@ -906,6 +910,9 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "uzupelnij_kurs_zakupu"),
         # `kurs uzupelnij --sprzedaz`: odmowy (waluta, status, brak tabeli) są w usłudze.
         (_MODUL_ADAPTERA, "uzupelnij_kurs_sprzedazy"),
+        # `kurs oryginal-korekty`: CLI woła adapter wprost; odmowy (kurs, tabela, waluta, zaksięgowana korekta) są w usłudze
+        # przed zapisem, a adapter tylko parsuje datę i liczby.
+        (_MODUL_ADAPTERA, "zapisz_kurs_oryginalu_korekty"),
         (_MODUL_ADAPTERA, "potwierdz_pkd"),
         (_MODUL_ADAPTERA, "zapisz_zdarzenie_podmiotu"),
         (_MODUL_ADAPTERA, "wycofaj_zdarzenie"),

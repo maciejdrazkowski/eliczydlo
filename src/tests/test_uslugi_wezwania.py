@@ -99,6 +99,7 @@ def _zasiej_fakture(
     termin: date = TERMIN,
     data_wystawienia: date = date(2026, 6, 10),
     brutto: str = "1000.00",
+    nabywca: Podmiot = _NABYWCA,
     iban: str | None = "PL61109010140000071219812874",
     korekta: DaneKorekty | None = None,
 ) -> int:
@@ -106,7 +107,7 @@ def _zasiej_fakture(
         pozycje = (
             PozycjaFaktury(
                 nazwa="Usługa", ilosc=Decimal("1"), jm="szt",
-                cena_netto=Decimal("1000.00"), stawka_vat="zw",
+                cena_netto=Decimal(brutto), stawka_vat="zw",
             ),
         )
     else:
@@ -128,7 +129,7 @@ def _zasiej_fakture(
         data_sprzedazy=data_wystawienia,
         miejsce_wystawienia="Warszawa",
         sprzedawca=_SPRZEDAWCA,
-        nabywca=_NABYWCA,
+        nabywca=nabywca,
         tryb_vat="zwolniony_113",
         pozycje=pozycje,
         termin_platnosci=termin if z_terminem else None,
@@ -145,13 +146,14 @@ def _zasiej_fakture(
         """
         INSERT INTO faktura_sprzedazy (
             numer, rok, nr_w_roku, data_wystawienia, sprzedawca_nip,
-            nabywca_nip, nabywca_nazwa, nabywca_adres, tryb_vat, netto, vat,
+            nabywca_nip, nabywca_nazwa, nabywca_adres, nabywca_kod_kraju, nabywca_rodzaj_id, tryb_vat, netto, vat,
             brutto, status, sciezka_xml, rachunek_bankowy_iban
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
-            numer, 2026, nr_w_roku, data_wystawienia.isoformat(), NIP_TESTOWY, _NABYWCA.nip,
-            _NABYWCA.nazwa, "ul. Urzędowa 5, 00-002 Testowo", "zwolniony_113",
+            numer, 2026, nr_w_roku, data_wystawienia.isoformat(), NIP_TESTOWY, nabywca.nip,
+            nabywca.nazwa, f"{nabywca.adres_l1}, {nabywca.adres_l2}", nabywca.kod_kraju, nabywca.rodzaj_id,
+            "zwolniony_113",
             brutto, "0.00", brutto, status, str(sciezka_xml), iban,
         ),
     )
@@ -856,6 +858,45 @@ def test_nabywca_bez_nip_dostaje_odmowe_przed_zapisem(conn, cfg, tmp_path, zamie
         int(conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0])
         == wpisow_przed
     )
+
+
+def test_nabywca_z_vat_ue_po_terminie_dostaje_odmowe_przed_zapisem(conn, cfg, tmp_path):
+    """Faktura 2000,00 zł po terminie dla nabywcy z numerem VAT UE (DE, 123456789), bez polskiego NIP.
+    Program nie czyta zagranicznego identyfikatora, więc nie stwierdzi statusu przedsiębiorcy i wezwania nie wystawi.
+    Ręcznie: termin 16.11.2026, naliczenie 26.12.2026, zaległość 2000,00 zł. Odmowa `brak_nip` przed PDF
+    i przed wpisem w dzienniku zdarzeń."""
+    faktura_id = _zasiej_fakture(
+        conn, tmp_path, brutto="2000.00", termin=date(2026, 11, 16), nabywca=_KONTRAHENT_UE
+    )
+    dzien = date(2026, 12, 26)
+    zmiany_przed = conn.total_changes
+    wpisow_przed = int(conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0])
+
+    with pytest.raises(FakturyError) as przygotowanie:
+        wezwania.przygotuj(cfg, conn, faktura_id, dzien, kontekst=kontekst_testowy())
+    assert przygotowanie.value.kod == "wezwanie.brak_nip"
+
+    with pytest.raises(FakturyError) as wystawienie:
+        _wystaw(cfg, conn, faktura_id, na_dzien=dzien, kontekst=kontekst_testowy())
+    assert wystawienie.value.kod == "wezwanie.brak_nip"
+
+    assert not wezwania.sciezka_pliku(cfg, "FV/2026/7/1", date.today()).exists()
+    assert conn.total_changes == zmiany_przed
+    assert int(conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0]) == wpisow_przed
+
+
+def test_wezwanie_z_polskim_nip_po_terminie_liczy_odsetki_i_rekompensate(conn, cfg, tmp_path):
+    """Faktura 2460,00 zł, polski NIP, termin 16.11.2026, naliczenie 26.12.2026.
+    Ręcznie: wymagalność od 17.11.2026, dni od 17.11 do 26.12 włącznie: 14 + 26 = 40.
+    Stopa od 1.07.2026 to 13,75%: 2460 * 0,1375 * 40 / 365 = 37,0684, czyli 37,07 zł.
+    Rekompensata 40 euro bez zmian."""
+    faktura_id = _zasiej_fakture(conn, tmp_path, brutto="2460.00", termin=date(2026, 11, 16))
+
+    propozycja = wezwania.przygotuj(cfg, conn, faktura_id, date(2026, 12, 26), kontekst=kontekst_testowy())
+
+    assert propozycja.zaleglosc == Decimal("2460.00")
+    assert propozycja.rekompensata_euro == Decimal("40")
+    assert propozycja.odsetki.suma == Decimal("37.07")
 
 
 def _zasiej_korekte(conn: sqlite3.Connection, tmp_path: Path, faktura_id: int, status: str) -> int:

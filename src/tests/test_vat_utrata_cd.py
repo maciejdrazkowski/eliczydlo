@@ -277,6 +277,36 @@ def _scenariusz_utraty(conn: sqlite3.Connection) -> int:
     return z1
 
 
+def test_decyzja_po_zlozonym_jpk_za_miesiac_utraty_zwraca_zdanie_o_korekcie(cfg_conn):
+    """Ten sam zakup Z1 z sierpnia, utrata 05.08.2026. Bez złożonego JPK za sierpień decyzja i jej cofnięcie nie zwracają
+    zdania. Po odnotowaniu przyjętego JPK za sierpień każde z nich zwraca zdanie o korekcie ewidencji za ten miesiąc,
+    bo zmienia P_48 miesiąca, który urząd ma już w pliku (art. 109 ust. 3e ustawy o VAT)."""
+    from eliczydlo.zlozenia import model as zlozenia_model
+
+    cfg, conn = cfg_conn
+    z1 = _scenariusz_utraty(conn)
+    assert uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, z1, kontekst=kontekst_testowy("bez JPK")) is None
+    assert uslugi_zwolnienie_vat.cofnij_zwiazek_zakupu(cfg, conn, z1, kontekst=kontekst_testowy("bez JPK")) is None
+
+    zlozenia_model.zapisz(
+        conn,
+        kanal="inny",
+        rodzaj="JPK_V7M",
+        zlozono="2026-08-25 10:00",
+        status="przyjete",
+        zrodlo="recznie",
+        okres=OKRES,
+    )
+
+    ustaw = uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, z1, kontekst=kontekst_testowy("po JPK"))
+    cofnij = uslugi_zwolnienie_vat.cofnij_zwiazek_zakupu(cfg, conn, z1, kontekst=kontekst_testowy("po JPK"))
+
+    for zdanie in (ustaw, cofnij):
+        assert zdanie is not None
+        assert "JPK za 2026-08 jest już złożony" in zdanie
+        assert "art. 109 ust. 3e ustawy o VAT" in zdanie
+
+
 def test_ustalony_zakup_z_sierpnia_wchodzi_do_p48_miesiaca_utraty(cfg_conn):
     """Liczby ręcznie. Ten sam scenariusz co wyżej: Z1 (wpływ 03.08, VAT 920,00) wchodzi
     po decyzji właściciela (art. 91 ust. 7d: korekta w deklaracji za miesiąc zmiany, czyli
