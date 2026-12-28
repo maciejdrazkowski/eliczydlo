@@ -32,6 +32,7 @@ import pytest
 import httpx
 from lxml import etree
 from PySide6.QtWidgets import QDialog, QInputDialog, QLabel, QMessageBox
+from pytestqt.exceptions import TimeoutError as QtTimeoutError
 
 from eliczydlo.bledy import VatJpkError
 from eliczydlo.core import db
@@ -753,7 +754,7 @@ def test_rejestr_zlozen_pokazuje_dra_zlozona_poza_programem(
 
 
 def test_odnotowanie_zlozenia_z_okna_zapisuje_wpis_recznie(
-    qtbot, tmp_path, pomost_zadan, monkeypatch
+    qtbot, tmp_path, pomost_zadan, monkeypatch, zapadka_okien_bledu
 ):
     """Przycisk okna woła tę samą usługę co `zlozenia dodaj`.
 
@@ -783,7 +784,16 @@ def test_odnotowanie_zlozenia_z_okna_zapisuje_wpis_recznie(
         monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
 
         ekran._odnotuj_zlozenie()
-        qtbot.waitUntil(lambda: ekran._tabela_zlozen.rowCount() == 1, timeout=5000)
+        try:
+            qtbot.waitUntil(lambda: ekran._tabela_zlozen.rowCount() == 1, timeout=5000)
+        except QtTimeoutError:
+            # Odmowa usługi idzie do okna błędu, którego test sam nie czyta: bez tego zostaje sam timeout.
+            okna = [f"{okno.tytul}: {okno.tekst}" for okno in zapadka_okien_bledu]
+            okna += [f"{okno.metoda} {okno.tytul}: {okno.tekst}" for okno in zapadka_okien_bledu.statyczne]
+            pytest.fail(
+                "Złożenie nie trafiło do tabeli. Okna przechwycone w teście: "
+                + (" | ".join(okna) or "brak; odpowiedź usługi nie dotarła do ekranu")
+            )
 
         conn = sqlite3.connect(sciezka_bazy)
         try:
