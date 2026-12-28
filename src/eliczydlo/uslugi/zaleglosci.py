@@ -121,7 +121,7 @@ Spółka: JPK_V7M i VAT, złożenie DRA i RCA za miesiące z osobami zgłoszonym
 (wyżej). Zaliczka CIT liczy się narastająco od początku roku podatkowego, tak jak
 zaliczka PIT: na rok przypada jedna pozycja z kwotą z ostatniego miesiąca, którego
 termin minął, a miesiące i próg bierze się z kartoteki podatkowej i z rejestru reguł.
-Odnotowanie CIT-8 nie zdejmuje zaległych zaliczek: odsetki liczą się do dnia złożenia CIT-8, a bez złożenia do końca jego terminu (art. 53a OP).
+Odnotowanie CIT-8 zmienia układ. Pozycja „Zaliczka CIT” niesie wtedy tylko odsetki od zaliczek niezapłaconych w terminie, liczone do dnia złożenia CIT-8 albo ostatniego dnia jego terminu, co wcześniej (art. 53a OP); bez złożenia do końca terminu, gdy już minął. Podatek z zeznania idzie do osobnej pozycji „Dopłata CIT-8” za miesiąc końca okresu obrotowego: podatek minus zaliczki i dopłaty już wpłacone, z terminem CIT-8 (art. 27 ust. 1 ustawy o CIT, od dnia bilansowego okresu). Od tego terminu biegną odsetki od dopłaty, więc te same dni nie liczą się dwa razy. Wpłaty zaliczek z datą po dniu odsetek dzielą się na odsetki i zaległość (art. 55 § 2 OP); wpłata „odsetki od zaliczek CIT” zdejmuje tylko pozycję odsetek.
 
 Ryczałt z wpłatami kwartalnymi: zaliczkę za kwartał liczy `uslugi.ryczalt.zaliczka_kwartalna`, także za kwartał
 zakończenia działalności. Właściciel nie ma DRA za miesiąc po końcu działalności, bo po końcu nie ma składek za ten miesiąc.
@@ -890,7 +890,7 @@ def _wplacone_przez_rate(
 
 
 def _rodzaj_pasuje_do_pozycji(rodzaj: str, zaleglosc: Zaleglosc) -> bool:
-    """Czy rodzaj wpłaty rejestru odpowiada pozycji zaległości (tabela z Y13-33 w planie, według obowiązku)."""
+    """Czy rodzaj wpłaty rejestru odpowiada pozycji zaległości, według obowiązku."""
     if zaleglosc.obowiazek.startswith("VAT"):
         return rodzaj == wplaty.RODZAJ_VAT
     if zaleglosc.obowiazek == terminarz_model.opis_formy("ryczalt").zaliczka:
@@ -1051,48 +1051,145 @@ def _zalegle_zaliczki_cit(
             nie_sprawdzono.append(Nieustalone(pierwszy, "zaliczka CIT", f"zaliczka CIT: {blad}"))
             continue
         zlozony = okres.id in zlozone_cit8
-        if zalegly is not None:
+        odsetki_do = _odsetki_do_cit8(okres, zlozone_cit8, dzisiaj)
+        odsetki_z_zaliczek = Decimal("0")
+        if zlozony and odsetki_do is not None:
+            # Po odnotowanym CIT-8 zaliczki nie są już zaległością wpłaty: zostają z nich odsetki (art. 53a OP),
+            # a podatek z zeznania pokazuje osobna pozycja „Dopłata CIT-8”.
+            pozycja_odsetek, odsetki_z_zaliczek = _odsetki_zaliczek_po_cit8(
+                conn, okres, transze, terminy, odsetki_do, dzisiaj
+            )
+            if pozycja_odsetek is not None:
+                pozycje.append(pozycja_odsetek)
+        elif not zlozony and zalegly is not None:
             miesiac, termin = zalegly
             # Wpłacono to suma transz minus niewpłacone: wpłaty zdejmują najstarsze transze.
             wplacono = sum((kwota for _termin, kwota in transze), Decimal("0")) - niewplacone
-            # Po odnotowanym CIT-8 zaliczki nie są już zaległością wpłaty: zostają z nich odsetki (art. 53a OP),
-            # a podatek z zeznania pokazuje osobna pozycja „Dopłata CIT-8”.
-            if zlozony:
-                pozycja = _pozycja(
-                    "Zaliczka CIT",
-                    "odsetki",
-                    miesiac,
-                    termin,
-                    dzisiaj,
-                    _naprawa_wplaty(wplaty.RODZAJ_ODSETKI_ZALICZEK_CIT, f"{okres.data_do:%Y-%m}"),
-                    brakuje=Decimal("0"),
-                )
-            else:
-                pozycja = _pozycja(
-                    "Zaliczka CIT",
-                    "wpłata",
-                    miesiac,
-                    termin,
-                    dzisiaj,
-                    _naprawa_wplaty(wplaty.RODZAJ_ZALICZKA_CIT, miesiac),
-                    brakuje=niewplacone,
-                )
+            pozycja = _pozycja(
+                "Zaliczka CIT",
+                "wpłata",
+                miesiac,
+                termin,
+                dzisiaj,
+                _naprawa_wplaty(wplaty.RODZAJ_ZALICZKA_CIT, miesiac),
+                brakuje=niewplacone,
+            )
             pozycje.append(
                 replace(
                     pozycja,
                     transze=_zdejmij_najstarsze(tuple(transze), wplacono),
-                    odsetki_do=_odsetki_do_cit8(okres, zlozone_cit8, dzisiaj),
+                    odsetki_do=odsetki_do,
                 )
             )
         if zlozony:
             try:
-                doplata = _doplata_cit8(cfg, conn, okres, dzisiaj)
+                doplata = _doplata_cit8(cfg, conn, okres, dzisiaj, odsetki_z_zaliczek=odsetki_z_zaliczek)
             except (PodatkiError, NieprawidloweDaneError, KsiegiError) as blad:
-                nie_sprawdzono.append(Nieustalone(f"{okres.data_od:%Y-%m}", "dopłata CIT-8", f"dopłata CIT-8: {blad}"))
+                nie_sprawdzono.append(Nieustalone(f"{okres.data_do:%Y-%m}", "dopłata CIT-8", f"dopłata CIT-8: {blad}"))
             else:
                 if doplata is not None:
                     pozycje.append(doplata)
     return pozycje, nie_sprawdzono
+
+
+def _wplacone_zaliczki_cit_do(conn: sqlite3.Connection, okres: ksiegi_model.OkresObrotowy, odsetki_do: date) -> Decimal:
+    """Zaliczki CIT okresu wpłacone z datą nie późniejszą niż `odsetki_do`. Wpłaty bez wskazania okresu liczy się,
+    gdy ich miesiąc leży w jednym okresie (jak przy sumie zaliczek)."""
+    return wplaty.suma_zaplacona_za_okresy_do(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
+        rok=okres.data_od.year,
+        od_miesiaca=f"{okres.data_od:%Y-%m}",
+        do_miesiaca=f"{okres.data_do:%Y-%m}",
+        do_dnia=odsetki_do,
+        okres_obrotowy_id=okres.id,
+    )
+
+
+def _wplaty_zaliczek_cit_po(
+    conn: sqlite3.Connection, okres: ksiegi_model.OkresObrotowy, odsetki_do: date
+) -> list[tuple[date, Decimal]]:
+    """Wpłaty zaliczek CIT okresu z datą późniejszą niż `odsetki_do`, w kolejności dat. Okres wskazuje się jak przy sumie."""
+    return [
+        (date.fromisoformat(data), Decimal(kwota))
+        for data, kwota in conn.execute(
+            "SELECT data_wplaty, kwota FROM wplata WHERE rodzaj = ? AND okres BETWEEN ? AND ? "
+            "AND (okres_obrotowy_id IS NULL OR okres_obrotowy_id = ?) AND data_wplaty > ? ORDER BY data_wplaty, id",
+            (
+                wplaty.RODZAJ_ZALICZKA_CIT,
+                f"{okres.data_od:%Y-%m}",
+                f"{okres.data_do:%Y-%m}",
+                okres.id,
+                odsetki_do.isoformat(),
+            ),
+        ).fetchall()
+    ]
+
+
+def _odsetki_zaliczek_cit_okresu(conn: sqlite3.Connection, okres: ksiegi_model.OkresObrotowy) -> Decimal:
+    """Wpłaty `odsetki_zaliczek_cit` za miesiąc końca okresu, czyli ten, który podaje naprawa pozycji odsetek."""
+    miesiac = f"{okres.data_do:%Y-%m}"
+    return sum(
+        (kwota for _data, kwota in _wplaty_okresu(conn, wplaty.RODZAJ_ODSETKI_ZALICZEK_CIT, miesiac, miesiac)),
+        Decimal("0"),
+    )
+
+
+def _odsetki_zaliczek_po_cit8(
+    conn: sqlite3.Connection,
+    okres: ksiegi_model.OkresObrotowy,
+    transze: list[tuple[date, Decimal]],
+    terminy: dict[str, terminarz_model.Termin],
+    odsetki_do: date,
+    dzisiaj: date,
+) -> tuple[Zaleglosc | None, Decimal]:
+    """Pozycja odsetek od zaliczek CIT po odnotowanym CIT-8 (art. 53a OP) i odsetki, które pokryły wpłaty zaliczek po
+    `odsetki_do`.
+
+    Transze to zaliczki niepokryte wpłatami z datą do `odsetki_do` włącznie. Pozycja powstaje, gdy takie zostały, także
+    gdy późniejsze wpłaty pokryły już zaliczki. Wpłaty zaliczek po tym dniu dzielą się na odsetki i zaległość (art. 55 § 2 OP);
+    wpłaty `odsetki_zaliczek_cit` zdejmują tylko odsetki. Zwraca pozycję (albo `None`, gdy nic nie zostało) i część
+    wpłat zaliczek, która poszła na odsetki. Ta część nie wchodzi do dopłaty, bo dopłata liczy tylko zaliczkową część podatku."""
+    if not transze:
+        return None, Decimal("0")
+    transze_do = _zdejmij_najstarsze(tuple(transze), _wplacone_zaliczki_cit_do(conn, okres, odsetki_do))
+    if not transze_do:
+        return None, Decimal("0")
+    miesiac = next(m for m, termin in terminy.items() if termin.data == transze[0][0])
+    pozycja = _pozycja(
+        "Zaliczka CIT",
+        "odsetki",
+        miesiac,
+        terminy[miesiac],
+        dzisiaj,
+        _naprawa_wplaty(wplaty.RODZAJ_ODSETKI_ZALICZEK_CIT, f"{okres.data_do:%Y-%m}"),
+        brakuje=Decimal("0"),
+    )
+    pozycja = replace(pozycja, transze=transze_do, odsetki_do=odsetki_do)
+    naliczone = _z_odsetkami(pozycja, dzisiaj).odsetki or Decimal("0")
+    zaleglosc_do = sum((kwota for _termin, kwota in transze_do), Decimal("0"))
+    # Pierwsza wartość podziału to odsetki pokryte wpłatami zaliczek po `odsetki_do`; reszta idzie na zaległość.
+    na_odsetki, _zostalo = _podzial_wplat_po_zeznaniu(
+        _wplaty_zaliczek_cit_po(conn, okres, odsetki_do), zaleglosc_do, naliczone
+    )
+    wyznaczone = min(_odsetki_zaliczek_cit_okresu(conn, okres), max(naliczone - na_odsetki, Decimal("0")))
+    zaplacone = na_odsetki + wyznaczone
+    dopisek = (
+        f" Pokryte wpłatami: {formatuj_kwote(na_odsetki)} zł z wpłat zaliczek po tym dniu (art. 55 § 2 OP) i "
+        f"{formatuj_kwote(wyznaczone)} zł z wpłat na odsetki."
+        if zaplacone > 0
+        else ""
+    )
+    pozycja = replace(
+        pozycja,
+        odsetki_zaplacone=zaplacone,
+        zdanie=(
+            f"Zaliczka CIT za {miesiac}: odsetki od zaliczek niezapłaconych w terminie, liczone do {odsetki_do:%d.%m.%Y}: "
+            "dnia złożenia CIT-8 albo ostatniego dnia jego terminu, co wcześniej (art. 53a § 1 OP)."
+            f"{dopisek}"
+        ),
+    )
+    return pozycja, na_odsetki
 
 
 def _wplaty_okresu(conn: sqlite3.Connection, rodzaj: str, od: str, do: str) -> list[tuple[date, Decimal]]:
@@ -1107,7 +1204,12 @@ def _wplaty_okresu(conn: sqlite3.Connection, rodzaj: str, od: str, do: str) -> l
 
 
 def _doplata_cit8(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: ksiegi_model.OkresObrotowy, dzisiaj: date
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: ksiegi_model.OkresObrotowy,
+    dzisiaj: date,
+    *,
+    odsetki_z_zaliczek: Decimal = Decimal("0"),
 ) -> Zaleglosc | None:
     """Dopłata CIT-8 po jej terminie (art. 27 ust. 1 ustawy o CIT): podatek z zeznania minus zaliczki i minus dopłaty już
     wpłacone. Pozycja powstaje dopiero po terminie, a okres to miesiąc końca okresu obrotowego, bo zobowiązanie jest
@@ -1119,7 +1221,9 @@ def _doplata_cit8(
     ewidencja = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres.id)
     miesiac = f"{okres.data_do:%Y-%m}"
     doplacono = sum((kwota for _data, kwota in _wplaty_okresu(conn, wplaty.RODZAJ_DOPLATA_CIT8, miesiac, miesiac)), Decimal("0"))
-    kwota = max(ewidencja.podatek_nalezny - ewidencja.zaliczki_zaplacone - doplacono, Decimal("0"))
+    kwota = max(
+        ewidencja.podatek_nalezny - (ewidencja.zaliczki_zaplacone - odsetki_z_zaliczek) - doplacono, Decimal("0")
+    )
     if kwota == 0:
         return None
     return _pozycja(
