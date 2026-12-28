@@ -1138,7 +1138,10 @@ class OknoGlowne(QMainWindow):
         # je od nowa, a nie z chwili budowy okna. Umowy kartoteki idą też do panelu ZUS na tym samym ekranie.
         self._stos_ekranow.setCurrentIndex(indeks)
         ekran = self._stos_ekranow.widget(indeks)
-        self._doczytaj(ekran)
+        if ekran in self._do_odswiezenia:
+            # Oznaczony ekran czyta przy wejściu raz, przez `_doczytaj`; drugi odczyt niżej dublowałby zapytanie.
+            self._doczytaj(ekran)
+            return
         if ekran is self._ekran_sme:
             self._ekran_sme.odswiez()
         elif ekran is self._ekran_korespondencja_urzedu:
