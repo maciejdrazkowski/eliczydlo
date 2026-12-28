@@ -1060,6 +1060,35 @@ def kurs_vat_brakuje(conn: sqlite3.Connection, faktura: Mapping[str, object] | s
     return faktura["kurs_vat"] is None or faktura["data_obowiazku"] != dni.obowiazek.isoformat()
 
 
+def zakup_kurs_mozna_poprawic(conn: sqlite3.Connection, faktura_zakupu_id: int) -> bool:
+    """Czy zapisany kurs zakupu w walucie wolno poprawić ręcznie. Kurs wszedł do rozliczeń, gdy faktura jest
+    zaksięgowana (status albo czynny dekret), ma wiersz rejestru VAT (zostaje też po storno dekretu) albo ma
+    różnicę kursową zapłaty. Wtedy poprawka rozjechałaby KPiR, rejestr i JPK, więc program odmawia."""
+    wiersz = conn.execute(
+        """
+        SELECT f.status_ksiegowania,
+               EXISTS (
+                   SELECT 1
+                     FROM dokument AS dk
+                     JOIN dekret AS d ON d.dokument_id = dk.id
+                    WHERE dk.encja_typ = 'faktura_zakupu'
+                      AND dk.encja_id = f.id
+                      AND d.storno_do_dekretu_id IS NULL
+                      AND d.status IN ('roboczy', 'zatwierdzony')
+               ) AS ma_dekret,
+               EXISTS (SELECT 1 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = f.id) AS ma_rejestr,
+               EXISTS (SELECT 1 FROM roznica_kursowa WHERE faktura_zakupu_id = f.id) AS ma_roznice
+          FROM faktura_zakupu AS f
+         WHERE f.id = ?
+        """,
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise VatJpkError(f"Brak faktury zakupu id={faktura_zakupu_id}", kod="rejestr_vat.faktura_nieznana")
+    zaksiegowana = wiersz[0] == "zaksiegowana" or bool(wiersz[1]) or bool(wiersz[2]) or bool(wiersz[3])
+    return not zaksiegowana
+
+
 def _odmow_przy_sprzecznym_wierszu(
     wiersz: sqlite3.Row,
     faktura_zakupu_id: int,

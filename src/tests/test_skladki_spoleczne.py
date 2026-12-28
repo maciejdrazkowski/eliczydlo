@@ -1040,7 +1040,12 @@ def test_wakacje_maly_zus_plus_podstawa_z_art_18c(tmp_path: Path):
 def test_wakacje_zbieg_bez_skladek_odmowa(tmp_path: Path):
     conn, uid = _baza(tmp_path)
     okres = _okres(conn, uid, "05 10 00", od=date(2025, 1, 1), zakres=("zdrowotne",))
-    _ulga(conn, okres, "wakacje_skladkowe", od=date(2026, 12, 1), do=date(2026, 12, 31))
+    # Wiersz wprost: zapis ulgi odmawia przy okresie bez pełnych składek, a ten test sprawdza odmowę liczenia.
+    conn.execute(
+        "INSERT INTO ulga_skladkowa (okres_ubezpieczenia_id, rodzaj, obowiazuje_od, obowiazuje_do, "
+        "podstawa_prawna) VALUES (?, 'wakacje_skladkowe', '2026-12-01', '2026-12-31', 'art. 17a')",
+        (okres,),
+    )
     with pytest.raises(PodatkiError, match="pełnymi składkami"):
         skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-12")
     conn.close()
@@ -1064,9 +1069,9 @@ def test_wakacje_drugi_miesiac_tego_samego_roku_odmawia(tmp_path: Path):
     _ulga(conn, okres, "wakacje_skladkowe", od=date(2027, 3, 1), do=date(2027, 3, 31))
     with pytest.raises(NieprawidloweDaneError, match="2027-03"):
         _ulga(conn, okres, "wakacje_skladkowe", od=date(2027, 7, 1), do=date(2027, 7, 31))
-    assert conn.execute("SELECT COUNT(*) FROM ulga_skladkowa WHERE rodzaj = 'wakacje_skladkowe'").fetchone() == (1,)
+    assert conn.execute("SELECT COUNT(*) FROM ulga_skladkowa WHERE rodzaj = 'wakacje_skladkowe'").fetchone()[0] == 1
     _ulga(conn, okres, "wakacje_skladkowe", od=date(2028, 7, 1), do=date(2028, 7, 31))
-    assert conn.execute("SELECT COUNT(*) FROM ulga_skladkowa WHERE rodzaj = 'wakacje_skladkowe'").fetchone() == (2,)
+    assert conn.execute("SELECT COUNT(*) FROM ulga_skladkowa WHERE rodzaj = 'wakacje_skladkowe'").fetchone()[0] == 2
     conn.close()
 
 
@@ -1645,10 +1650,10 @@ def test_reczna_suma_poprawka_nadpisuje_wpis(tmp_path: Path):
     okres = _okres(conn, uid, "05 90 00", od=date(2026, 7, 13), podstawa="2465.76")
     _ulga(conn, okres, "maly_zus_plus")
 
-    pierwszy, bez_poprzedniej = skladki_spoleczne.zapisz_skladke_reczna(
+    pierwszy, bez_poprzedniej, _ = skladki_spoleczne.zapisz_skladke_reczna(
         conn, miesiac="2026-07", kwota=Decimal("1234.56")
     )
-    drugi, poprzednia = skladki_spoleczne.zapisz_skladke_reczna(
+    drugi, poprzednia, _ = skladki_spoleczne.zapisz_skladke_reczna(
         conn, miesiac="2026-07", kwota=Decimal("1300.00")
     )
     wiersze = conn.execute("SELECT kwota, typeof(kwota) FROM skladka_reczna_miesiaca").fetchall()
@@ -2750,3 +2755,43 @@ def test_okres_otwarty_koniec_15_11_liczy_listopad_za_15_z_30_dni(tmp_path: Path
     conn.close()
     assert wynik.podstawa == Decimal("2826.00")
     assert wynik.emerytalne + wynik.rentowe + wynik.wypadkowe + wynik.chorobowe + wynik.fp_fs == Decimal("963.39")
+
+
+def test_zmiana_recznej_kwoty_za_rozliczony_miesiac_wymaga_potwierdzenia(tmp_path: Path):
+    """Okres 05 10 00 od 13.07.2026 z podstawą 6000,00 zł: lipiec 2026 to pierwszy niepełny miesiąc, więc kwota ręczna
+    1234,56 zł jest dopuszczona. Wpłata składek za lipiec z 10.08.2026 rozlicza miesiąc. Zmiana na 1300,00 zł bez
+    potwierdzenia odmawia i kwota zostaje 1234,56 zł. Z potwierdzeniem zapis przechodzi. Kwoty to wpisy właściciela,
+    więc nie ma tu rachunku składek."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 7, 13), podstawa="6000.00")
+    skladki_spoleczne.zapisz_skladke_reczna(conn, miesiac="2026-07", kwota=Decimal("1234.56"))
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 8, 10),
+        okres="2026-07",
+        kwota=Decimal("1234.56"),
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        skladki_spoleczne.zapisz_skladke_reczna(conn, miesiac="2026-07", kwota=Decimal("1300.00"))
+    assert blad.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
+    assert podatki_ubezpieczenie.skladka_reczna(conn, ubezpieczony_id=uid, miesiac="2026-07") == Decimal("1234.56")
+
+    skladki_spoleczne.zapisz_skladke_reczna(
+        conn, miesiac="2026-07", kwota=Decimal("1300.00"), potwierdzam_korekte_dra=True
+    )
+    assert podatki_ubezpieczenie.skladka_reczna(conn, ubezpieczony_id=uid, miesiac="2026-07") == Decimal("1300.00")
+    conn.close()
+
+
+def test_zmiana_recznej_kwoty_bez_rozliczenia_nie_wymaga_potwierdzenia(tmp_path: Path):
+    """Ta sama kwota ręczna za lipiec 2026, ale bez wpłaty i bez DRA: miesiąc nie jest rozliczony, więc zmiana na
+    1300,00 zł przechodzi bez potwierdzenia."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 7, 13), podstawa="6000.00")
+    skladki_spoleczne.zapisz_skladke_reczna(conn, miesiac="2026-07", kwota=Decimal("1234.56"))
+
+    skladki_spoleczne.zapisz_skladke_reczna(conn, miesiac="2026-07", kwota=Decimal("1300.00"))
+    assert podatki_ubezpieczenie.skladka_reczna(conn, ubezpieczony_id=uid, miesiac="2026-07") == Decimal("1300.00")
+    conn.close()
