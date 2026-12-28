@@ -232,12 +232,20 @@ def dodaj_konto(
         raise ValueError(f"Konto „{pelny}” musi mieć nazwę — pusta nie opisuje niczego.")
 
     with transakcja(conn):
-        if nadrzedny is not None and konto(conn, nadrzedny) is None:
+        rodzic = konto(conn, nadrzedny) if nadrzedny is not None else None
+        if nadrzedny is not None and rodzic is None:
             raise KsiegiError(
                 f"Konto analityczne „{pelny}” wskazuje na konto syntetyczne "
                 f"„{nadrzedny}”, którego nie ma w planie. Załóż najpierw "
                 "konto syntetyczne — analityka bez niego nie doliczy się do "
                 "żadnego zestawienia.", kod="ksiegi.konto_nieznane"
+            )
+        if rodzic is not None and rodzic.rodzaj != rodzaj:
+            raise KsiegiError(
+                f"Konto analityczne „{pelny}” ma rodzaj „{rodzaj}”, a konto nadrzędne „{nadrzedny}” "
+                f"ma rodzaj „{rodzic.rodzaj}”. Analityka ma ten sam rodzaj co konto, na którym stoi: inaczej "
+                "zamknięcie roku przeniosłoby jej saldo poza właściwe miejsce. Załóż konto z rodzajem "
+                f"„{rodzic.rodzaj}”.", kod="ksiegi.rodzaj_analityki"
             )
         cur = conn.execute(
             """
