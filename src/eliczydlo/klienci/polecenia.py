@@ -6014,7 +6014,7 @@ def zapisz_czynnosc_cywilnoprawna(
     conn: sqlite3.Connection,
     *,
     rodzaj: str,
-    data: date,
+    data: date | None,
     wartosc: str,
     pozyczkodawca: str | None,
     kontekst: Kontekst,
