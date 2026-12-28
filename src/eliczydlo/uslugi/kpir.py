@@ -2273,16 +2273,6 @@ def zmien_stawke_roku(
                     kod="kpir.zmiana_stawki_odpisy_zaksiegowane",
                 )
 
-        if w_ksiegach and _odpis_samochodu_w_zamknietym_okresie(
-            conn, srodek_trwaly_id=srodek_trwaly_id, rok=rok
-        ):
-            raise PodatkiError(
-                f"Za {rok} rok są już zaksięgowane odpisy samochodu osobowego z napędem w zamkniętym okresie. "
-                "Stawka za ten rok zostaje bez zmiany. Jeśli ten samochód ma nkup z limitu, stoi on na zamkniętym "
-                "dekrecie i nie da się go poprawić. Zmianę stawki można zapisać na kolejny rok, jeśli termin na to pozwala.",
-                kod="podatki.zmiana_stawki_okres_zamkniety",
-            )
-
         if stawka == stawka_skladnika:
             amortyzacja_stawki.usun_zmiane(conn, srodek_trwaly_id=srodek_trwaly_id, rok=rok)
         else:
@@ -2293,25 +2283,6 @@ def zmien_stawke_roku(
                 stawka=stawka,
                 podstawa=podstawa,
             )
-
-
-def _odpis_samochodu_w_zamknietym_okresie(conn: sqlite3.Connection, *, srodek_trwaly_id: int, rok: int) -> bool:
-    """Czy samochód osobowy z wpisanym napędem ma odpis za `rok` na dekrecie zamkniętego okresu. Tylko wtedy nkup z
-    limitu zapisany na tym dekrecie zostaje po zmianie stawki zamrożony w zamkniętych księgach."""
-    # Import w ciele funkcji: `uslugi.ksiegi` ciągnie ten moduł przez łańcuch importów.
-    from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
-    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
-
-    if not uslugi_ksiegi.samochod_osobowy_z_napedem(conn, srodek_trwaly_id):
-        return False
-    okresy = conn.execute(
-        "SELECT DISTINCT d.okres_id FROM odpis_amortyzacyjny AS o "
-        "JOIN dekret AS d ON d.id = o.dekret_id "
-        "WHERE o.srodek_trwaly_id = ? AND o.miesiac LIKE ? "
-        "AND d.status <> 'stornowany' AND d.storno_do_dekretu_id IS NULL",
-        (srodek_trwaly_id, f"{rok}-%"),
-    ).fetchall()
-    return any(ksiegi_zamkniecie.czy_zamkniety(conn, int(okres_id)) for (okres_id,) in okresy)
 
 
 def _koniec_okresu_obrotowego(conn: sqlite3.Connection, rok: int) -> date:
