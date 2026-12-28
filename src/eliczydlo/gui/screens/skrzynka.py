@@ -1267,7 +1267,7 @@ class EkranSkrzynka(QWidget):
     def _otworz_rachunek_vat(self) -> None:
         """Rachunek VAT (wnioski i zapłaty z rachunku VAT); okno trzyma dialog przy życiu z tego samego powodu."""
         if self._dialog_rachunku is None:
-            self._dialog_rachunku = DialogRachunekVat(self._cfg, self._watek, self)
+            self._dialog_rachunku = DialogRachunekVat(self._cfg, self._watek, self, okres=self._pole_okres.text().strip())
         self._dialog_rachunku.exec()
 
     def _potwierdzono(self) -> None:
