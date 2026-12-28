@@ -1778,3 +1778,57 @@ def test_migracja_odrzuca_odpowiedz_spoza_zbioru(conn):
     )
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute("UPDATE zeznanie_pit36_dziecko SET pelnoletnie_ust6 = 1")
+
+
+def test_xml_pit36_skala_zaliczka_za_marzec_po_koncu_lutego_wchodzi_do_naleznych(conn: sqlite3.Connection):
+    """PIT-36 na skali, zaliczki kwartalne, działalność kończy się 28.02.2026, więc marzec to miesiąc 3 kwartału po
+    końcu (art. 44 ust. 3g i 3h ustawy o PIT). Przychód stycznia 50 000 zł, bez kosztów i składek.
+    Ręcznie: podatek roczny 12 % × 50 000 zł − 3 600 zł = 2 400 zł. Zaliczka za marzec 2 400 zł, wpłacona 20.04.2026
+    (okres 2026-03). Oczekiwane w XML: P_307 (należne) = 2 400 zł, P_308 (do zapłaty ponad należne) = 0 zł,
+    P_433 (dopłata) = 0 zł; P_309 i P_435 nie występują. Przed poprawką P_307 = 0 zł, a P_308 = 2 400 zł do zapłaty,
+    choć zaliczka za ten sam miesiąc już była wpłacona."""
+    _profil_skala(conn, "kwartalne", False)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0"))
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=ROK,
+        miesiac=f"{ROK}-01",
+        data_zdarzenia=date(ROK, 1, 10),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="9990001122",
+        nazwa_kontrahenta="Kontrahent",
+        opis="Faktura testowa",
+        kwota_netto=Decimal("50000"),
+        nip_pracodawcow=[],
+    )
+    for m in (1, 2):
+        zamkniecie.zamknij_miesiac(conn, f"{ROK}-{m:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(
+        conn,
+        rok=ROK,
+        data_spisu=date(ROK, 2, 28),
+        wartosc=Decimal("0"),
+        pozycje=[],
+        dni_spisu_zakonczenia=frozenset({date(ROK, 2, 28)}),
+        ze_spisu_zakonczenia=True,
+    )
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(ROK, 4, 20),
+        okres=f"{ROK}-03",
+        kwota=Decimal("2400"),
+    )
+
+    koniec = date(ROK, 2, 28)
+    zaliczki = pit36l_xml.zaliczki_miesieczne(conn, ROK, od_dzialalnosci=date(ROK, 1, 1), data_zakonczenia=koniec)
+    obl = pit36_xml.wylicz(
+        conn, ROK, zaliczki, malzonek=None, ulgi=_BEZ_ULG, od_dzialalnosci=date(ROK, 1, 1), data_zakonczenia=koniec
+    )
+    xml = pit36_xml.buduj_xml(obl, _podatnik(), None, rok=ROK, katalog_xsd=SCHEMATY_XSD_DOMYSLNE)
+
+    assert Decimal(_pozycja(xml, "P_307")) == Decimal("2400")
+    assert Decimal(_pozycja(xml, "P_308")) == Decimal("0")
+    assert Decimal(_pozycja(xml, "P_433")) == Decimal("0")
+    _brak_pozycji(xml, "P_309")
+    _brak_pozycji(xml, "P_435")
