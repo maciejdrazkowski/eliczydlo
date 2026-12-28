@@ -586,6 +586,80 @@ def test_wycofanie_przepisuje_eksport_zakupu_za_rok_dostawy_i_storna(cfg, conn):
     assert "DE-0001" not in (katalog / "rejestr-vat-zakup-2027.csv").read_text(encoding="utf-8")
 
 
+def _pozycja_wyciagu_bez_faktury(conn, *, kwota: str = "-12300.00", data: str = "2026-10-20") -> int:
+    cur = conn.execute(
+        "INSERT INTO wyciag_pozycja (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla, "
+        "hash_pozycji, pewnosc_dopasowania) VALUES ('PL61109010140000071219812874', ?, ?, "
+        "'Zapłata rozdzielona', 'wyciag.mt940', 'mt940', 'hash-zaplata-rozdzielona', NULL)",
+        (data, kwota),
+    )
+    return cur.lastrowid
+
+
+def test_wycofanie_dostawy_z_zaplata_rozdzielona_na_faktury_odmawia_bez_zapisu(cfg, conn):
+    """Zapłata 12 300,00 zł rozdzielona przydziałem na dostawę (`wyciag_pozycja_przypisanie_zakup`), a `faktura_zakupu_id`
+    na pozycji pusty. Wycofanie widziało tylko tę kolumnę, więc przechodziło i przydział zostawał przy wycofanej fakturze.
+    Teraz odmowa z numerem pozycji i drogą `bank cofnij-rozdzial-zakupu`, a faktura zostaje nietknięta."""
+    wynik = _dodaj(cfg, conn)
+    pozycja = _pozycja_wyciagu_bez_faktury(conn)
+    conn.execute(
+        "INSERT INTO wyciag_pozycja_przypisanie_zakup (pozycja_id, faktura_zakupu_id, kwota_grosze) VALUES (?, ?, ?)",
+        (pozycja, wynik.faktura_zakupu_id, 1230000),
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="bank cofnij-rozdzial-zakupu") as blad:
+        _wycofaj(cfg, conn, wynik.faktura_zakupu_id)
+
+    assert str(pozycja) in str(blad.value)
+    assert conn.execute(
+        "SELECT anulowany_powod FROM faktura_zakupu WHERE id = ?", (wynik.faktura_zakupu_id,)
+    ).fetchone()[0] is None
+    assert conn.execute(
+        "SELECT COUNT(*) FROM wyciag_pozycja_przypisanie_zakup WHERE faktura_zakupu_id = ?", (wynik.faktura_zakupu_id,)
+    ).fetchone()[0] == 1
+
+
+def test_wycofanie_w_innym_miesiacu_tego_samego_roku_mowi_o_miesiacu_zakupu(cfg, conn):
+    """Dostawa zaksięgowana w październiku 2026 (otwartym), wycofanie 3.11.2026. Storno idzie w listopad, więc komunikat
+    mówi, że omyłka idzie w miesiącu zakupu (art. 22 ust. 7c), a nie w miesiącu storna."""
+    wynik = _dodaj(cfg, conn)
+
+    komunikat = _wycofaj(cfg, conn, wynik.faktura_zakupu_id, data="2026-11-03")
+
+    assert "art. 22 ust. 7c" in komunikat
+    assert "2026-10" in komunikat
+
+
+def test_wycofanie_w_innym_roku_bez_potwierdzenia_odmawia_bez_zapisu(cfg, conn, _zegar_2027):
+    """Dostawa zaksięgowana w grudniu 2026, wycofanie 5.01.2027. Storno wpadłby w inny rok, więc bez potwierdzenia
+    program odmawia i nic nie zapisuje."""
+    wynik = _dodaj(cfg, conn, data_wystawienia="2026-12-05", data_wykonania="2026-12-05", data_zaplaty="2026-12-05")
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0"))
+
+    with pytest.raises(NieprawidloweDaneError, match="inny rok"):
+        _wycofaj(cfg, conn, wynik.faktura_zakupu_id, data="2027-01-05")
+
+    assert conn.execute(
+        "SELECT anulowany_powod FROM faktura_zakupu WHERE id = ?", (wynik.faktura_zakupu_id,)
+    ).fetchone()[0] is None
+    assert conn.execute(
+        "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny' AND rok = 2027"
+    ).fetchone()[0] == 0
+
+
+def test_wycofanie_w_innym_roku_z_potwierdzeniem_mowi_o_miesiacu_zakupu(cfg, conn, _zegar_2027):
+    wynik = _dodaj(cfg, conn, data_wystawienia="2026-12-05", data_wykonania="2026-12-05", data_zaplaty="2026-12-05")
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0"))
+
+    komunikat = uslugi_rejestr_vat.wycofaj_dostawe_art17(
+        cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id,
+        data_storna="2027-01-05", powod="błędna kwota netto", potwierdzam_inny_rok=True,
+    )
+
+    assert "art. 22 ust. 7c" in komunikat
+    assert "2026-12" in komunikat
+
+
 def _zaplata_z_wyciagu(conn, faktura_id: int, *, kwota: str = "-12300.00", data: str = "2026-10-20") -> int:
     cur = conn.execute(
         "INSERT INTO wyciag_pozycja (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla, "
