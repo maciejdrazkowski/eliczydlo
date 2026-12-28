@@ -1182,3 +1182,32 @@ def test_cli_ioss_zestawienie_lista_usun_i_brak_sprzedazy(plik_config: Path, cap
     dekl = capsys.readouterr().out
     assert "deklaracja zerowa" in dekl
     assert "Kwota podatku należnego ogółem: 0.00 EUR." in dekl
+
+
+def test_zestawienie_po_zlozonym_viosdo_podaje_droge_przez_odrzucone(cfg_i_baza):
+    """Po odnotowaniu VIOSS-DO wpis zestawienia za ten miesiąc to odmowa, a komunikat mówi, jak wycofać pomyłkowe
+    odnotowanie: status „odrzucone”. Na starym kodzie komunikat tego słowa nie zawiera (pada na `match`)."""
+    cfg, conn = cfg_i_baza
+    _zgloszenie(cfg, conn)
+    _zestawienie(cfg, conn)
+    uslugi_oss.zloz_deklaracje_ioss(
+        conn, kontekst=_kontekst(), rok=2027, miesiac=3, zlozono=date(2027, 4, 20), dzisiaj=date(2027, 4, 20)
+    )
+    with pytest.raises(OssError, match="odrzucone") as blad:
+        _zestawienie(cfg, conn, netto="10.00")
+    assert blad.value.kod == "ioss.okres_zlozony"
+
+
+def test_zloz_ioss_bez_kursu_ebc_odmawia_bez_wpisu_w_zlozeniach(cfg_i_baza):
+    """Wpis w złotych (kurs wpisu 4,20) za marzec 2027, a w tabeli nie ma kursu EBC z 31.03.2027. Złożenie
+    VIOSS-DO liczy deklarację przed zapisem, więc brak kursu odmawia i w rejestrze złożeń nie powstaje wiersz.
+    Na starym kodzie złożenie przechodzi (DID NOT RAISE) i wiersz powstaje."""
+    cfg, conn = cfg_i_baza
+    _zgloszenie(cfg, conn)
+    _zestawienie(cfg, conn, netto="1000.00", waluta="PLN", kurs="4,20")
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.zloz_deklaracje_ioss(
+            conn, kontekst=_kontekst(), rok=2027, miesiac=3, zlozono=date(2027, 4, 20), dzisiaj=date(2027, 4, 20)
+        )
+    assert blad.value.kod == "oss.brak_kursu_ebc"
+    assert conn.execute("SELECT COUNT(*) FROM zlozenie").fetchone()[0] == 0
