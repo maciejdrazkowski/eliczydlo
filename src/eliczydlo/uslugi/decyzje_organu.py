@@ -47,10 +47,11 @@ __all__ = [
     "zaplac",
 ]
 
-#: Zobowiązania, których dotyczy dokument. Klucze zapisane w CHECK migracji 0230.
+#: Zobowiązania, których dotyczy dokument. Klucze zapisane w CHECK migracji 0230 i 0506.
 NAZWY_ZOBOWIAZAN: dict[str, str] = {
     "vat": "VAT",
     "zaliczka-pit": "Zaliczka PIT",
+    "zaliczka-cit": "Zaliczka CIT",
     "skladka-zdrowotna": "Składka zdrowotna",
     "zus-dra": "ZUS DRA",
     "doplata-zeznania": "Dopłata z zeznania",

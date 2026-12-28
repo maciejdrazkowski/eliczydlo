@@ -792,26 +792,46 @@ def _termin_art_47_par_3(zobowiazanie: str, okres: str) -> date:
     podatkowych, po przesunięciu na dzień roboczy (art. 12 § 5 OP). Tak wraca termin niezapłaconej
     raty zobowiązania samoobliczanego (art. 49 § 2 OP). Nie zależy od daty doręczenia decyzji.
 
-    VAT i zaliczka PIT płacone są w miesiącu następującym po okresie `RRRR-MM` (dzień z rejestru
+    VAT, zaliczka PIT i zaliczka CIT płacone są w miesiącu następującym po okresie `RRRR-MM` (dzień z rejestru
     na pierwszy dzień okresu). Dopłata z zeznania za rok `RRRR` do 30 kwietnia roku następnego
     (art. 45 ust. 1 ustawy o PIT)."""
     if zobowiazanie == "doplata-zeznania":
         return terminarz_model.przesun_na_dzien_roboczy(date(int(okres) + 1, 4, 30))
-    regula = (
-        terminarz_model.REGULA_JPK_VAT
-        if zobowiazanie == "vat"
-        else terminarz_model.REGULA_ZALICZKA_PIT
-    )
+    if zobowiazanie == "vat":
+        regula = terminarz_model.REGULA_JPK_VAT
+    elif zobowiazanie == "zaliczka-cit":
+        regula = terminarz_model.REGULA_ZALICZKA_CIT
+    else:
+        regula = terminarz_model.REGULA_ZALICZKA_PIT
     pierwszy = date(int(okres[:4]), int(okres[5:7]), 1)
     nastepny = date(pierwszy.year + pierwszy.month // 12, pierwszy.month % 12 + 1, 1)
     ustawowa = date(nastepny.year, nastepny.month, terminarz_model.dzien_terminu(regula, pierwszy))
     return terminarz_model.przesun_na_dzien_roboczy(ustawowa)
 
 
-def _okres_pasuje_do_decyzji(decyzja: uslugi_decyzje.DecyzjaOrganu, zaleglosc: Zaleglosc) -> bool:
+def _okresy_obrotowe_miesiaca(okresy: list[ksiegi_model.OkresObrotowy], miesiac: str) -> set[int]:
+    """Identyfikatory okresów obrotowych, które mają choć jeden dzień w miesiącu `RRRR-MM`."""
+    pierwszy = date(int(miesiac[:4]), int(miesiac[5:7]), 1)
+    nastepny = date(pierwszy.year + pierwszy.month // 12, pierwszy.month % 12 + 1, 1)
+    ostatni = nastepny - timedelta(days=1)
+    return {o.id for o in okresy if o.data_od <= ostatni and o.data_do >= pierwszy}
+
+
+def _okres_pasuje_do_decyzji(
+    decyzja: uslugi_decyzje.DecyzjaOrganu,
+    zaleglosc: Zaleglosc,
+    okresy: list[ksiegi_model.OkresObrotowy],
+) -> bool:
     """Zaliczka PIT jest jedną pozycją na rok, narastająco (art. 44 ust. 15 ustawy o PIT), więc
     decyzja za jeden miesiąc obejmuje część kwoty tej pozycji. Dopasowuje się więc po roku, a kwota
-    decyzji schodzi z kwoty pozycji. Pozostałe zobowiązania dopasowują się po okresie."""
+    decyzji schodzi z kwoty pozycji. Pozostałe zobowiązania dopasowują się po okresie.
+
+    Zaliczka CIT liczy się w okresie obrotowym, nie w roku kalendarzowym: decyzja i pozycja muszą leżeć w tym
+    samym okresie. Przy roku kalendarzowym wynik jest taki jak przy porównaniu roku."""
+    if decyzja.zobowiazanie == "zaliczka-cit":
+        return bool(
+            _okresy_obrotowe_miesiaca(okresy, decyzja.okres) & _okresy_obrotowe_miesiaca(okresy, zaleglosc.okres)
+        )
     if decyzja.zobowiazanie in ("zaliczka-pit", "doplata-zeznania"):
         # Dopłata z zeznania idzie za rok (RRRR), a jej pozycja ma okres RRRR-12, więc dopasowanie też po roku.
         return decyzja.okres[:4] == zaleglosc.okres[:4]
@@ -865,12 +885,13 @@ def _przez_decyzje_organu(
     tego zobowiązania i okresu. Reszta zostaje pozycją, a rata staje się pozycją rat. Złożenie
     (np. DRA) to osobny obowiązek i zostaje."""
     aktywne = [d for d in uslugi_decyzje.lista(conn) if d.data_decyzji <= dzisiaj]
+    okresy = ksiegi_model.okresy(conn)
     zostaw: list[Zaleglosc] = []
     for z in pozycje:
         objete = [
             d
             for d in aktywne
-            if _okres_pasuje_do_decyzji(d, z) and _pasuje_do_decyzji(d.zobowiazanie, z)
+            if _okres_pasuje_do_decyzji(d, z, okresy) and _pasuje_do_decyzji(d.zobowiazanie, z)
         ]
         if not objete:
             zostaw.append(z)
