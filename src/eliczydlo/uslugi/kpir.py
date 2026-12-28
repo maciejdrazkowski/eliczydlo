@@ -1960,26 +1960,27 @@ def zaksieguj_przychod_i_eksportuj(
             "NIP kontrahenta ma błędną sumę kontrolną (dziesięć cyfr, bez kresek).",
             kod="kpir.nip_kontrahenta",
         )
-    with operacja(conn, kontekst), transakcja(conn):
-        if zrodlo_id is not None:
-            nr_dowodu = _sprawdz_fakture_przychodu(conn, zrodlo_id, nr_dowodu)
-        wpis_id = kpir_model.zaksieguj_przychod(
-            conn,
-            rok=rok,
-            miesiac=miesiac,
-            data_zdarzenia=data_zdarzenia,
-            # Ręczny wpis przychodu przyjmuje NIP kontrahenta krajowego (CLI `--nip`, opcjonalny).
-            kraj_kontrahenta="PL",
-            nip_kontrahenta=nip,
-            nazwa_kontrahenta=nazwa_kontrahenta,
-            opis=opis,
-            kwota_netto=kwota_netto,
-            nip_pracodawcow=nip_pracodawcow,
-            nr_ksef=nr_ksef,
-            potwierdzono_9a=potwierdzono_9a,
-            zrodlo_id=zrodlo_id,
-            nr_dowodu=nr_dowodu,
-        )
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            if zrodlo_id is not None:
+                nr_dowodu = _sprawdz_fakture_przychodu(conn, zrodlo_id, nr_dowodu)
+            wpis_id = kpir_model.zaksieguj_przychod(
+                conn,
+                rok=rok,
+                miesiac=miesiac,
+                data_zdarzenia=data_zdarzenia,
+                # Ręczny wpis przychodu przyjmuje NIP kontrahenta krajowego (CLI `--nip`, opcjonalny).
+                kraj_kontrahenta="PL",
+                nip_kontrahenta=nip,
+                nazwa_kontrahenta=nazwa_kontrahenta,
+                opis=opis,
+                kwota_netto=kwota_netto,
+                nip_pracodawcow=nip_pracodawcow,
+                nr_ksef=nr_ksef,
+                potwierdzono_9a=potwierdzono_9a,
+                zrodlo_id=zrodlo_id,
+                nr_dowodu=nr_dowodu,
+            )
         eksport = eksportuj_po_zmianie(cfg, conn, rok)
     return WynikZaksiegowaniaPrzychodu(
         wpis_id=wpis_id, eksport=eksport, ostrzezenie=_ostrzezenie_terminu_zapisu(miesiac)
@@ -2170,18 +2171,19 @@ def zamknij_miesiac_i_eksportuj(
     pierwsza. Dlatego jest jedna brama, a furtka i ślad w dzienniku są w niej."""
     wymagaj_ksiege_podatkowej(cfg)
     kpir_model.wymagaj_format_miesiaca(okres)
-    with operacja(conn, kontekst), transakcja(conn):
-        obchodzone = uslugi_rozliczenie.waliduj_gotowosc_miesiaca(
-            cfg, conn, okres, mimo_ostrzezen=mimo_ostrzezen, uzasadnienie=uzasadnienie
-        )
-        if obchodzone:
-            # Ślad idzie do dziennika PRZED zamknięciem i w tej samej
-            # transakcji: albo zamknięcie i notatka „wbrew czemu" są w
-            # księdze razem, albo nie ma żadnego z nich.
-            _zapisz_obejscie_blokad(
-                conn, okres, uzasadnienie=uzasadnienie, obchodzone=obchodzone
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            obchodzone = uslugi_rozliczenie.waliduj_gotowosc_miesiaca(
+                cfg, conn, okres, mimo_ostrzezen=mimo_ostrzezen, uzasadnienie=uzasadnienie
             )
-        kpir_zamkniecie.zamknij_miesiac(conn, okres)
+            if obchodzone:
+                # Ślad idzie do dziennika PRZED zamknięciem i w tej samej
+                # transakcji: albo zamknięcie i notatka „wbrew czemu" są w
+                # księdze razem, albo nie ma żadnego z nich.
+                _zapisz_obejscie_blokad(
+                    conn, okres, uzasadnienie=uzasadnienie, obchodzone=obchodzone
+                )
+            kpir_zamkniecie.zamknij_miesiac(conn, okres)
         return eksportuj_po_zmianie(cfg, conn, int(okres[:4]))
 
 

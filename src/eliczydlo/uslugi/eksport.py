@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 from eliczydlo.bledy import BazaError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core import plik_wyniku
+from eliczydlo.core import transakcja as core_transakcja
 from eliczydlo.core.pliki import pisarz_csv, zapisz_atomowo
 
 if TYPE_CHECKING:
@@ -88,6 +89,11 @@ def eksportuj_po_zmianie(cfg: Konfiguracja, conn: sqlite3.Connection, *lata: int
     Wychodzi jako `BazaError`: strona nie pozwala wtedy ponowić operacji z tego samego formularza
     (`web.operacje.jednorazowo`), a odmowy sprzed zapisu zostają zwykłymi odmowami. Zapis plików pod blokadą
     albo bez miejsca to `OSError`, więc też idzie tą drogą."""
+    # W cudzej transakcji plik nie powstaje przed commitem: po wycofaniu zostałby z wpisem, którego nie ma w bazie.
+    # Akcja rusza po commicie zewnętrznego bloku; tu zwracamy pustą listę, bo pliki jeszcze nie istnieją.
+    if core_transakcja.aktywna(conn):
+        core_transakcja.po_zatwierdzeniu(conn, lambda: eksportuj_po_zmianie(cfg, conn, *lata))
+        return []
     try:
         return _eksportuj_pliki(cfg, conn, *lata)
     except BazaError:
