@@ -588,7 +588,7 @@ def _sprawdz_oswiadczenie(
             "Student do 26 lat nie ma dobrowolnego chorobowego w tym programie.",
             kod="place.oswiadczenie",
         )
-    granica = kartoteka.dzien_konca_wieku_studenta(pesel)
+    granica = kartoteka.dzien_konca_wieku_studenta(pesel, od)
     if od >= granica:
         raise NieprawidloweDaneError(
             "Osoba ma już 26 lat w dniu początku umowy, więc oświadczenie o studiowaniu "

@@ -255,14 +255,15 @@ def data_urodzenia_z_pesel(pesel: str) -> date:
     )
 
 
-def dzien_konca_wieku_studenta(pesel: str) -> date:
+def dzien_konca_wieku_studenta(pesel: str, na_dzien: date) -> date:
     """Dzień 26. urodzin osoby z PESEL-u: od niego student nie jest wyjęty.
 
-    Dla urodzonej 29 lutego w roku bez tego dnia odmowa: program nie zgaduje,
+    Wiek z rejestru czyta się na `na_dzien` (początek umowy), a nie na datę urodzenia: przepis może
+    wejść później niż urodzenie osoby. Dla urodzonej 29 lutego w roku bez tego dnia odmowa: program nie zgaduje,
     którego dnia wypada granica."""
     urodzony = data_urodzenia_z_pesel(pesel)
     try:
-        wiek = int(rejestr_regul.wartosc(rejestr_regul.STUDENT_WIEK_DO_UKONCZENIA, urodzony))
+        wiek = int(rejestr_regul.wartosc(rejestr_regul.STUDENT_WIEK_DO_UKONCZENIA, na_dzien))
         return urodzony.replace(year=urodzony.year + wiek)
     except ValueError as blad:
         raise NieprawidloweDaneError(
