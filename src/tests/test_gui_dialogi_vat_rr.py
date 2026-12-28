@@ -12,6 +12,7 @@ pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
 from PySide6.QtCore import QDate
+from PySide6.QtWidgets import QMessageBox
 
 from eliczydlo.gui.dialogi_vat_rr import (
     KorektaRRDialog,
@@ -160,6 +161,41 @@ def test_rolnik_rr_bez_daty_oswiadczenia_nie_pozwala_zatwierdzic(qtbot):
 
     assert okno._ok.isEnabled()
     assert okno.parametry()["data_oswiadczenia"] == date(2026, 1, 2)
+
+
+def _rolnik_rr_z_data(qtbot) -> RolnikRRDialog:
+    okno = RolnikRRDialog()
+    qtbot.addWidget(okno)
+    okno._nazwa.setText("Jan Kowalski")
+    okno._adres.setText("Wieś 1, 00-001 Wieś")
+    okno._pesel.setText("44051401458")
+    okno._data_oswiadczenia.setDate(QDate(2027, 1, 2))
+    return okno
+
+
+def test_rolnik_rr_bez_odpowiedzi_ksef_nie_zatwierdza_sie(qtbot, monkeypatch):
+    """Dane wypełnione, data oświadczenia wybrana, ale brak odpowiedzi o wskazanie w KSeF: `accept` odmawia i pokazuje
+    komunikat. Wynik 0 to odrzucenie, 1 to zatwierdzenie. Atrapa `QMessageBox.warning` nie blokuje testu."""
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda _rodzic, _tytul, tekst, *_a, **_k: ostrzezenia.append(tekst))
+    okno = _rolnik_rr_z_data(qtbot)
+
+    okno.accept()
+
+    assert okno.result() == 0
+    assert len(ostrzezenia) == 1
+    assert "KSeF" in ostrzezenia[0]
+
+
+def test_rolnik_rr_z_odpowiedzia_ksef_przekazuje_wartosc_i_zatwierdza(qtbot):
+    """Wybór „nie” w polu KSeF idzie do parametrów jako `False`, a dialog zatwierdza się (wynik 1)."""
+    okno = _rolnik_rr_z_data(qtbot)
+    okno._wskazany_w_ksef.setCurrentIndex(1)
+
+    okno.accept()
+
+    assert okno.result() == 1
+    assert okno.parametry()["wskazany_w_ksef"] is False
 
 
 def test_wystaw_rr_wymaga_rolnika_i_obu_dat(qtbot):
