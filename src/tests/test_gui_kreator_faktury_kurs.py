@@ -23,7 +23,7 @@ from tests.test_gui_vat_ue import watek_gotowy
 def _kreator(qtbot, pomost_zadan, cfg, watek) -> KreatorFakturyDialog:
     stan = StanAplikacji(srodowisko_domyslne="test")
     with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
-        dialog = KreatorFakturyDialog(cfg, watek, stan, 2026)
+        dialog = KreatorFakturyDialog(cfg, watek, stan)
         qtbot.addWidget(dialog)
     return dialog
 

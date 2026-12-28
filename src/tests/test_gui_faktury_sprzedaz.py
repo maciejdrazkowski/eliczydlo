@@ -342,7 +342,7 @@ def test_kreator_wykrywa_i_pokazuje_wznowienie_z_zalacznikiem_15(qtbot, watek_go
     # tylko zamieniłoby asercje niżej w rzut monetą, dokładnie tak, jak
     # stało się z `odswiez` po dołożeniu `_POL_PROBY_KSEF`.
     with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
-        dialog = KreatorFakturyDialog(cfg, watek, stan, 2026)
+        dialog = KreatorFakturyDialog(cfg, watek, stan)
         qtbot.addWidget(dialog)
     dialog.show()  # `isVisible` odzwierciedla łańcuch widoczności tylko dla pokazanego okna
 
@@ -442,7 +442,7 @@ def test_pelne_wystawienie_z_mockiem_ksef_przez_kreator(
     # nie nadpisał pól wypełnianych niżej PO powrocie konstruktora.
     with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
         dialog = KreatorFakturyDialog(
-            cfg, watek, stan, 2026, http_klient_testowy=mock_ksef_client
+            cfg, watek, stan, http_klient_testowy=mock_ksef_client
         )
         qtbot.addWidget(dialog)
 
@@ -543,7 +543,7 @@ def test_wystawienie_z_kontrahentem_poza_biala_lista_pokazuje_ostrzezenie_a_fakt
     # nie nadpisał pól wypełnianych niżej PO powrocie konstruktora.
     with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
         dialog = KreatorFakturyDialog(
-            cfg, watek, stan, 2026, http_klient_testowy=mock_ksef_client
+            cfg, watek, stan, http_klient_testowy=mock_ksef_client
         )
         qtbot.addWidget(dialog)
 
@@ -614,7 +614,7 @@ def test_wystawienie_z_kontrahentem_na_biala_liscie_bez_ostrzezenia(
     # nie nadpisał pól wypełnianych niżej PO powrocie konstruktora.
     with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
         dialog = KreatorFakturyDialog(
-            cfg, watek, stan, 2026, http_klient_testowy=mock_ksef_client
+            cfg, watek, stan, http_klient_testowy=mock_ksef_client
         )
         qtbot.addWidget(dialog)
 
@@ -692,7 +692,7 @@ def test_stop_9a_pokazuje_modal_i_ponowienie_z_potwierdzeniem_zapisuje_dziennik(
     # nie nadpisał pól wypełnianych niżej PO powrocie konstruktora.
     with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
         dialog = KreatorFakturyDialog(
-            cfg, watek, stan, 2026, http_klient_testowy=mock_ksef_client
+            cfg, watek, stan, http_klient_testowy=mock_ksef_client
         )
         qtbot.addWidget(dialog)
 
@@ -1067,7 +1067,7 @@ def test_wysylka_bez_lacza_nie_twierdzi_ze_faktura_nie_poszla(
     with _klient_zrywajacy_polaczenie() as klient:
         with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
             dialog = KreatorFakturyDialog(
-                cfg, watek, stan, 2026, http_klient_testowy=klient
+                cfg, watek, stan, http_klient_testowy=klient
             )
             qtbot.addWidget(dialog)
         _wypelnij_kreator(dialog)
@@ -1115,7 +1115,7 @@ def test_wysylka_bez_lacza_zostawia_probe_otwarta_w_bazie(
     with _klient_zrywajacy_polaczenie() as klient:
         with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
             dialog = KreatorFakturyDialog(
-                cfg, watek, stan, 2026, http_klient_testowy=klient
+                cfg, watek, stan, http_klient_testowy=klient
             )
             qtbot.addWidget(dialog)
         _wypelnij_kreator(dialog)
@@ -1156,7 +1156,7 @@ def test_sprawdzenie_nip_idzie_na_dzien_sprzedazy(
     monkeypatch.setattr(polecenia, "sprawdz_kontrahenta", _sprawdz_zapamietujac_dzien)
     with _klient_zrywajacy_polaczenie() as klient:
         with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
-            dialog = KreatorFakturyDialog(cfg, watek, stan, 2026, http_klient_testowy=klient)
+            dialog = KreatorFakturyDialog(cfg, watek, stan, http_klient_testowy=klient)
             qtbot.addWidget(dialog)
         dialog._pole_nip.setText(_NABYWCA_NIP)
         dialog._data_sprzedazy.setDate(QDate(wczoraj.year, wczoraj.month, wczoraj.day))
@@ -1178,7 +1178,7 @@ def test_data_sprzedazy_w_przyszlosci_nie_pyta_wykazu(
     monkeypatch.setattr(polecenia, "sprawdz_kontrahenta", lambda *a, **k: wywolania.append(a))
     with _klient_zrywajacy_polaczenie() as klient:
         with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
-            dialog = KreatorFakturyDialog(cfg, watek, stan, 2026, http_klient_testowy=klient)
+            dialog = KreatorFakturyDialog(cfg, watek, stan, http_klient_testowy=klient)
             qtbot.addWidget(dialog)
         dialog._pole_nip.setText(_NABYWCA_NIP)
         dialog._data_sprzedazy.setDate(QDate(jutro.year, jutro.month, jutro.day))
@@ -1206,7 +1206,7 @@ def test_awaria_bialej_listy_nie_blokuje_wystawienia(
     with _klient_zrywajacy_polaczenie() as klient:
         with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
             dialog = KreatorFakturyDialog(
-                cfg, watek, stan, 2026, http_klient_testowy=klient
+                cfg, watek, stan, http_klient_testowy=klient
             )
             qtbot.addWidget(dialog)
         dialog._pole_nip.setText(_NABYWCA_NIP)
@@ -1261,7 +1261,7 @@ def test_zmiana_nip_kasuje_nazwe_i_adres_z_wykazu_i_sprawdzenie_nowego_wstawia_s
 
     with _klient_zrywajacy_polaczenie() as klient:
         with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
-            dialog = KreatorFakturyDialog(cfg, watek, stan, 2026, http_klient_testowy=klient)
+            dialog = KreatorFakturyDialog(cfg, watek, stan, http_klient_testowy=klient)
             qtbot.addWidget(dialog)
         dialog._pole_nip.setText(_NABYWCA_NIP)
         with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SPRAWDZ_NIP):
@@ -1289,7 +1289,7 @@ def test_spozniona_odpowiedz_dla_starego_nip_niczego_nie_wstawia(
 
     with _klient_zrywajacy_polaczenie() as klient:
         with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
-            dialog = KreatorFakturyDialog(cfg, watek, stan, 2026, http_klient_testowy=klient)
+            dialog = KreatorFakturyDialog(cfg, watek, stan, http_klient_testowy=klient)
             qtbot.addWidget(dialog)
         dialog._pole_nip.setText(_NABYWCA_NIP)
         with qtbot.waitSignal(
@@ -1328,7 +1328,7 @@ def test_odpiecie_szkicu_nie_nadpisuje_nabywcy_wpisanego_w_formularzu(qtbot, wat
 
     stan = StanAplikacji(srodowisko_domyslne="test")
     with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
-        dialog = KreatorFakturyDialog(cfg, watek, stan, 2026)
+        dialog = KreatorFakturyDialog(cfg, watek, stan)
         qtbot.addWidget(dialog)
     assert dialog._przycisk_odepnij.isHidden() is False
 
@@ -1352,7 +1352,7 @@ def test_zmiana_nip_nie_rusza_nazwy_wpisanej_recznie(qtbot, watek_gotowy, pomost
 
     with _klient_zrywajacy_polaczenie() as klient:
         with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
-            dialog = KreatorFakturyDialog(cfg, watek, stan, 2026, http_klient_testowy=klient)
+            dialog = KreatorFakturyDialog(cfg, watek, stan, http_klient_testowy=klient)
             qtbot.addWidget(dialog)
         dialog._pole_nip.setText(_NABYWCA_NIP)
         with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SPRAWDZ_NIP):
@@ -1380,7 +1380,7 @@ def _szkic_z_nabywca_w_formularzu(qtbot, watek_gotowy, pomost_zadan) -> KreatorF
     conn.commit()
     stan = StanAplikacji(srodowisko_domyslne="test")
     with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
-        dialog = KreatorFakturyDialog(cfg, watek, stan, 2026)
+        dialog = KreatorFakturyDialog(cfg, watek, stan)
         qtbot.addWidget(dialog)
     return dialog
 
@@ -1527,7 +1527,7 @@ def _kreator_do_odmowy(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
 
     monkeypatch.setattr(kreator_modul.PotwierdzenieWysylkiDialog, "exec", _nie_pokazuj)
     with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
-        dialog = KreatorFakturyDialog(cfg, watek, stan, 2026)
+        dialog = KreatorFakturyDialog(cfg, watek, stan)
         qtbot.addWidget(dialog)
     _wypelnij_kreator(dialog)
     return dialog, watek, ostrzezenia
@@ -1865,7 +1865,7 @@ def _kreator_zagraniczny(qtbot, pomost_zadan, watek, cfg, klient) -> KreatorFakt
     wystawienie 25.08), tak jak w testach formularza."""
     stan = StanAplikacji(srodowisko_domyslne="test")
     with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
-        dialog = KreatorFakturyDialog(cfg, watek, stan, 2026, http_klient_testowy=klient)
+        dialog = KreatorFakturyDialog(cfg, watek, stan, http_klient_testowy=klient)
         qtbot.addWidget(dialog)
     _wypelnij_kreator(dialog)
     dialog._pole_nip.setText(_NABYWCA_UE_NIP)
@@ -2025,7 +2025,7 @@ def test_okno_zapisuje_fp_w_rejestrze_i_nie_podwaja_sumy_jpk(
 
     with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
         dialog = KreatorFakturyDialog(
-            cfg, watek, stan, 2026, http_klient_testowy=mock_ksef_client
+            cfg, watek, stan, http_klient_testowy=mock_ksef_client
         )
         qtbot.addWidget(dialog)
     _wypelnij_kreator(dialog)
@@ -2064,7 +2064,7 @@ def test_okno_zapisuje_gtu_i_tp_w_rejestrze_vat(
 
     with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
         dialog = KreatorFakturyDialog(
-            cfg, watek, stan, 2026, http_klient_testowy=mock_ksef_client
+            cfg, watek, stan, http_klient_testowy=mock_ksef_client
         )
         qtbot.addWidget(dialog)
     _wypelnij_kreator(dialog)
@@ -2093,7 +2093,7 @@ def test_pole_zwolnienia_sme_bez_wartosci_domyslnej_idzie_do_formularza(qtbot, w
     cfg, watek = watek_gotowy
     stan = StanAplikacji(srodowisko_domyslne="test")
     with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
-        dialog = KreatorFakturyDialog(cfg, watek, stan, 2026)
+        dialog = KreatorFakturyDialog(cfg, watek, stan)
         qtbot.addWidget(dialog)
 
     assert dialog._pole_zwolnienie_sme.text() == ""
@@ -2130,7 +2130,7 @@ def test_blad_logowania_do_ksef_nie_zostawia_otwartej_proby(
     )
     with _klient_zrywajacy_polaczenie() as klient:
         with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
-            dialog = KreatorFakturyDialog(cfg, watek, stan, 2026, http_klient_testowy=klient)
+            dialog = KreatorFakturyDialog(cfg, watek, stan, http_klient_testowy=klient)
             qtbot.addWidget(dialog)
         _wypelnij_kreator(dialog)
         with qtbot.waitSignal(

@@ -31,7 +31,7 @@ from tests.test_gui_faktury_sprzedaz import (  # noqa: F401 — fikstury
 def _kreator(qtbot, pomost_zadan, cfg, watek, klient_http) -> KreatorFakturyDialog:
     stan = StanAplikacji(srodowisko_domyslne="test")
     with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
-        dialog = KreatorFakturyDialog(cfg, watek, stan, 2026, http_klient_testowy=klient_http)
+        dialog = KreatorFakturyDialog(cfg, watek, stan, http_klient_testowy=klient_http)
         qtbot.addWidget(dialog)
     return dialog
 

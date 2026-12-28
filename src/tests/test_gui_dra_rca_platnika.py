@@ -23,7 +23,7 @@ from PySide6.QtWidgets import QMessageBox
 
 from eliczydlo.core import db
 from eliczydlo.gui import polecenia
-from eliczydlo.gui.dialogi_dra_rca import PanelDraRcaPlatnika
+from eliczydlo.gui.dialogi_dra_rca import _POL_NIEOBECNOSCI, PanelDraRcaPlatnika
 from eliczydlo.gui.screens.podatki import EkranPodatki
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -816,3 +816,42 @@ def test_podstawa_przejeta_znika_po_dopisaniu_i_po_zmianie_pracownika(
     panel._zasilek_podstawa_przejeta.setText("4000,00")
     panel._zasilek_umowa.setCurrentIndex(0)
     assert panel._zasilek_podstawa_przejeta.text() == ""
+
+
+def test_zmiana_miesiaca_w_naglowku_przelicza_miesiace_dra_i_zdejmuje_stare(qtbot, tmp_path, pomost_zadan):
+    """Miesiąc z nagłówka wchodzi do miesięcy zasiłku i wniosku i zdejmuje wymóg oraz tabelę starego miesiąca."""
+    _cfg_, _watek, ekran, _ = _ekran(qtbot, tmp_path, pomost_zadan)
+    panel = ekran.panel_dra_rca
+    ekran.ustaw_okres("2026-10")
+    panel._wymog.setText("wymóg października")
+
+    ekran.ustaw_okres("2026-11")
+
+    assert panel._pole_okres.text() == "2026-11"
+    assert panel._zasilek_miesiac.text() == polecenia.miesiac_naleznosci_dla_dra("2026-11")
+    assert panel._wniosek_miesiac.text() == polecenia.miesiac_listy_dla_dra("2026-11")
+    assert panel._wymog.text() == ""
+    assert panel._okres_nieobecnosci == ""
+
+
+def test_odswiezenie_czyta_nieobecnosci_za_miesiac_naglowka(qtbot, tmp_path, pomost_zadan):
+    """Odświeżenie ekranu Podatki zleca nieobecności za miesiąc z nagłówka, nie za miesiąc sprzed zmiany."""
+    _cfg_, _watek, ekran, _ = _ekran(qtbot, tmp_path, pomost_zadan)
+    ekran.ustaw_okres("2026-11")
+    ekran.odswiez()
+
+    assert ekran.panel_dra_rca._okres_nieobecnosci == "2026-11"
+
+
+def test_nieobecnosci_za_stary_miesiac_nie_wpadaja_do_tabeli(qtbot, tmp_path, pomost_zadan):
+    """Strzałka w nagłówku przed odpowiedzią: lista za poprzedni miesiąc nie wchodzi pod nowy."""
+    _cfg_, _watek, ekran, _ = _ekran(qtbot, tmp_path, pomost_zadan)
+    panel = ekran.panel_dra_rca
+    ekran.ustaw_okres("2026-10")
+    panel._odswiez_nieobecnosci()  # zlecenie za październik w locie
+    ekran.ustaw_okres("2026-11")  # nagłówek przeszedł na listopad
+
+    panel._wynik_gotowy(panel._id(_POL_NIEOBECNOSCI), ())
+
+    assert panel._tabela_nieobecnosci.rowCount() == 0
+    assert panel._okres_nieobecnosci == ""

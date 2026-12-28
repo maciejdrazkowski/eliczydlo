@@ -24,13 +24,13 @@ from tests.test_gui_vat_ue import watek_gotowy  # noqa: F401,E402
 def _kreator(qtbot, pomost_zadan, cfg, watek) -> KreatorFakturyDialog:
     stan = StanAplikacji(srodowisko_domyslne="test")
     with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
-        dialog = KreatorFakturyDialog(cfg, watek, stan, 2026)
+        dialog = KreatorFakturyDialog(cfg, watek, stan)
         qtbot.addWidget(dialog)
     return dialog
 
 
 def test_rok_serii_idzie_z_daty_wystawienia_nie_z_roku_podanego(qtbot, pomost_zadan, watek_gotowy):
-    """Dialog dostaje rok 2026 (nagłówek), a data wystawienia jest w 2027: seria to 2027."""
+    """Data wystawienia w 2027 daje serię 2027. Kreator nie dostaje roku z nagłówka, więc nic więcej nie ustala."""
     cfg, watek = watek_gotowy
     dialog = _kreator(qtbot, pomost_zadan, cfg, watek)
     dialog._data_wystawienia.setDate(QDate(2027, 1, 5))

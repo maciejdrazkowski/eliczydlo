@@ -42,7 +42,7 @@ def test_stawka_vat_miesci_sie_w_kolumnie_przy_domyslnym_rozmiarze(qtbot, arkusz
     cfg, watek = watek_gotowy
     stan = StanAplikacji(srodowisko_domyslne="test")
     with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
-        dialog = KreatorFakturyDialog(cfg, watek, stan, 2026)
+        dialog = KreatorFakturyDialog(cfg, watek, stan)
         qtbot.addWidget(dialog)
     dialog.show()
     qtbot.waitExposed(dialog)
