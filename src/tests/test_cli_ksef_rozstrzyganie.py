@@ -395,3 +395,40 @@ def test_rozstrzygnij_recznie_bez_potwierdzenia_odmawia_i_nic_nie_zmienia(
     assert stan["status"] == "robocza"
     assert stan["nr_ksef"] is None
     assert _stan_proby(repo, proba_id)["zakonczono_ts"] is None
+
+
+
+_NR_RECZNY_CLI = "1122003017-20260826-0A1B2C3D4E5F-7B"
+
+
+def _wyslana_bez_numeru_cli(repo) -> int:
+    faktura_id, _proba_id = _zasiej_probe(repo, numer="FV/2026/1")
+    conn = db.polacz(repo / "dane" / "k.db")
+    conn.execute("UPDATE faktura_sprzedazy SET status = 'wyslana', nr_ksef = NULL WHERE id = ?", (faktura_id,))
+    conn.commit()
+    conn.close()
+    return faktura_id
+
+
+def test_wpisz_numer_zapisuje_numer_wyslanej_bez_numeru(repo, capsys):
+    faktura_id = _wyslana_bez_numeru_cli(repo)
+
+    kod = _uruchom(repo, "ksef", "wpisz-numer", "--faktura-id", str(faktura_id), "--nr-ksef", _NR_RECZNY_CLI)
+
+    assert kod == 0
+    assert _NR_RECZNY_CLI in capsys.readouterr().out
+    stan = _stan_faktury(repo, faktura_id)
+    assert stan["status"] == "przyjeta"
+    assert stan["nr_ksef"] == _NR_RECZNY_CLI
+
+
+def test_wpisz_numer_odmawia_przepisanego_numeru_i_nic_nie_zmienia(repo, capsys):
+    faktura_id = _wyslana_bez_numeru_cli(repo)
+
+    kod = _uruchom(repo, "ksef", "wpisz-numer", "--faktura-id", str(faktura_id), "--nr-ksef", _NR_RECZNY_CLI[:-1] + "C")
+
+    assert kod == 1
+    assert "BŁĄD" in capsys.readouterr().out
+    stan = _stan_faktury(repo, faktura_id)
+    assert stan["status"] == "wyslana"
+    assert stan["nr_ksef"] is None

@@ -3993,9 +3993,9 @@ def test_brama_eksportu_z_przesunietym_okresem_odmawia_w_okresie_wykazania(tmp_p
 
 
 def test_brama_v7k_odmawia_za_miesiac_zaplaty_w_trzecim_miesiacu_kwartalu(tmp_path, conn, kontekst):
-    """V7K za IV kwartał 2026 (deklaracja z października). Sprzedaż kasowa 05.08.2026, zapłata 10.10.2026: w pliku
-    kwartalnym wchodzi z października, czyli z ostatniego miesiąca kwartału, który niesie deklarację. Brama dla V7K
-    ma patrzeć na miesiące pliku, więc odmawia, a plik nie powstaje."""
+    """V7K za październik (ewidencja pierwszego miesiąca IV kwartału, nie deklaracja). Sprzedaż kasowa 05.08.2026,
+    zapłata 10.10.2026: wchodzi do pliku za październik. Brama dla V7K patrzy na miesiące pliku, więc odmawia,
+    a plik nie powstaje. Ścieżkę deklaracji pokrywa `test_brama_v7k_deklaracji_odmawia_przez_kwartal`."""
     cfg = _cfg(tmp_path)
     _przygotuj_kpir(conn)
     _profil_v7k(conn, czestotliwosc="kwartalna")
@@ -4071,7 +4071,9 @@ def test_brama_offline_nie_obiecuje_znacznika_bfk_i_podaje_droge_wyjscia(tmp_pat
     assert blad.value.kod == "jpk.brak_numeru_ksef"
     assert "FV/2026/66" in str(blad.value)
     assert "BFK" not in str(blad.value)
-    assert "ksef rozstrzygnij-recznie" in str(blad.value)
+    assert "ksef wpisz-numer" in str(blad.value)
+    assert "ksef rozstrzygnij-recznie" not in str(blad.value)
+    assert "ksef odrzuc-numer-zajety" not in str(blad.value)
 
 
 @pytest.mark.parametrize("rodzaj", ["v7m", "v7k"])
@@ -4091,3 +4093,37 @@ def test_droga_wysylki_udana_zapisuje_probe_i_wysylke(tmp_path, conn, kontekst, 
     assert (proby[0]["numer_referencyjny"], proby[0]["zakonczono_ts"] is not None) == (_REF, True)
     wysylki = conn.execute(f"SELECT status, numer_referencyjny FROM {tabela_wysylki}").fetchall()
     assert [tuple(w) for w in wysylki] == [("przetworzone", _REF)]
+
+
+
+def test_brama_v7k_deklaracji_odmawia_przez_kwartal(tmp_path, conn, kontekst):
+    """Deklaracja V7K za grudzień niesie cały IV kwartał. Faktura kasowa 05.08.2026 z zapłatą 10.10.2026 nie jest
+    w miesiącach pliku za grudzień, więc wchodzi do niego tylko przez `kwartal_dane`. Odmowa musi dojść także tą
+    ścieżką, a nie tylko przez miesiąc."""
+    cfg = _cfg(tmp_path)
+    _przygotuj_kpir(conn)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    faktura = _sprzedaz_wyslana_bez_numeru(conn, numer="FV/2026/67", data="2026-08-05")
+    _metoda_kasowa_sprzedazy(conn, faktura, zaplata="2026-10-10")
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-09", Decimal("0"))
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_jpk.generuj_v7k(cfg, conn, "2026-12", kontekst=kontekst)
+    assert blad.value.kod == "jpk.brak_numeru_ksef"
+    assert "FV/2026/67" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7k_deklaracja").fetchone()[0] == 0
+
+
+def test_wiersz_ulgi_niesie_id_faktury_zeby_brama_ja_widziala(tmp_path, conn, kontekst):
+    """Wiersz ulgi na złe długi (art. 89a) ma `faktura_sprzedazy_id`, więc brama numeru KSeF widzi fakturę, której
+    dotyczy. Przed poprawką wiersz ulgi nie miał id i brama go pomijała, a faktura bez numeru wchodziła do pliku."""
+    from eliczydlo.uslugi import korekty_vat as uslugi_korekty_vat
+
+    faktura = _sprzedaz_wyslana_bez_numeru(conn, numer="FV/2026/68", data="2026-08-05")
+
+    wiersz = uslugi_korekty_vat._wiersz_sprzedazy(
+        conn, faktura, {"K_19": Decimal("-230.00")}, termin_platnosci="2026-10-20"
+    )
+
+    assert wiersz.faktura_sprzedazy_id == faktura
+    assert wiersz.termin_platnosci == "2026-10-20"

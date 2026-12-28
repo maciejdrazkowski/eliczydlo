@@ -441,6 +441,7 @@ def test_wyslij_fakture_ponawia_429_na_kazdym_bezpiecznym_kroku(sesja, zegar_i_s
         f"{_BASE}/sessions/REF/upo/UPO-1": "7",
     }
     posty_faktury = 0
+    skrot_wyslanej: dict[str, str] = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
         nonlocal posty_faktury
@@ -462,6 +463,7 @@ def test_wyslij_fakture_ponawia_429_na_kazdym_bezpiecznym_kroku(sesja, zegar_i_s
             return httpx.Response(200, json={"referenceNumber": "REF"})
         if request.method == "POST" and adres == f"{_BASE}/sessions/online/REF/invoices":
             posty_faktury += 1
+            skrot_wyslanej["v"] = json.loads(request.content)["invoiceHash"]
             return httpx.Response(200, json={"referenceNumber": "FAK-1"})
         if request.method == "POST" and adres == f"{_BASE}/sessions/online/REF/close":
             return httpx.Response(202)
@@ -478,7 +480,11 @@ def test_wyslij_fakture_ponawia_429_na_kazdym_bezpiecznym_kroku(sesja, zegar_i_s
                 200,
                 json={
                     "invoices": [
-                        {"ksefNumber": "1122003017-20260825-ABCDEF000000-11", "status": {"code": 200}}
+                        {
+                            "ksefNumber": "1122003017-20260825-ABCDEF000000-11",
+                            "invoiceHash": skrot_wyslanej["v"],
+                            "status": {"code": 200},
+                        }
                     ]
                 },
             )

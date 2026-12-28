@@ -1786,8 +1786,7 @@ def test_blad_sekretow_jednej_faktury_nie_przerywa_uzupelnienia_reszty(cfg, conn
 
     assert wynik.numery_uzupelnione == [f"FV/2026/2: {_NR_Z_SESJI}"]
     assert len(wynik.numery_bledy) == 1
-    assert wynik.numery_bledy[0].startswith("FV/2026/1: ")
-    assert "certyfikat" in wynik.numery_bledy[0]
+    assert wynik.numery_bledy[0] == "FV/2026/1: numer nie został wpisany: certyfikat w starym układzie płaskim"
 
 
 @pytest.mark.parametrize("pozycja", [
@@ -1797,8 +1796,8 @@ def test_blad_sekretow_jednej_faktury_nie_przerywa_uzupelnienia_reszty(cfg, conn
 def test_pozycja_bez_dopasowanego_skrotu_zostawia_fakture_z_droga_dalej(cfg, conn, monkeypatch, kontekst, pozycja):
     """Pozycja sesji bez skrótu albo z obcym skrótem nie potwierdza numeru naszej faktury. Program nie wpisuje numeru
     i nie zgaduje go z listy. Faktura zostaje `wyslana` bez numeru, a komunikat mówi, co zrobić dalej: ponowić
-    pobranie, a gdy KSeF nadal nie zwraca skrótu, rozstrzygnąć próbę wysyłki ręcznie. Przed poprawką komunikat
-    nie mówił, co dalej."""
+    pobranie, a gdy KSeF nadal nie zwraca skrótu, wpisać numer ręcznie poleceniem `ksef wpisz-numer`. Przed poprawką
+    komunikat nie mówił, co dalej."""
     _wyslana_bez_numeru(cfg, conn, monkeypatch)
     monkeypatch.setattr(ksef_auth, "uwierzytelnij", lambda *a, **k: _SesjaMock())
     _pull_bez_nowych_faktur(monkeypatch)
@@ -1812,8 +1811,116 @@ def test_pozycja_bez_dopasowanego_skrotu_zostawia_fakture_z_droga_dalej(cfg, con
     assert komunikat.startswith("FV/2026/1: ")
     assert "Numer nie został wpisany" in komunikat
     assert "ksef pull" in komunikat
-    assert "ksef rozstrzygnij-recznie" in komunikat
+    assert "ksef wpisz-numer" in komunikat
+    assert "ksef rozstrzygnij-recznie" not in komunikat
     status, nr_ksef = conn.execute(
         "SELECT status, nr_ksef FROM faktura_sprzedazy WHERE numer = 'FV/2026/1'"
     ).fetchone()
     assert (status, nr_ksef) == ("wyslana", None)
+
+
+def _id_fv1(conn: sqlite3.Connection) -> int:
+    return conn.execute("SELECT id FROM faktura_sprzedazy WHERE numer = 'FV/2026/1'").fetchone()[0]
+
+
+_NR_RECZNY = "1122003017-20260826-0A1B2C3D4E5F-7B"
+
+
+def test_wpisz_nr_reczny_zapisuje_numer_wyslanej_bez_numeru(cfg, conn, monkeypatch, kontekst):
+    """Faktura `wyslana` bez numeru po odmowie pobrania dostaje numer wpisany ręcznie: status `przyjeta`, numer w
+    fakturze i w dzienniku jako `faktura_nr_ksef_reczny`. Przed dodaniem polecenia taka faktura nie miała drogi
+    do zapisu numeru, a JPK i pobranie odsyłały do poleceń odmawiających dla `wyslana`."""
+    _wyslana_bez_numeru(cfg, conn, monkeypatch)
+
+    wynik = uslugi_ksef.wpisz_nr_ksef_reczny(cfg, conn, _id_fv1(conn), _NR_RECZNY, kontekst=kontekst)
+
+    assert wynik.numer == "FV/2026/1"
+    assert wynik.nr_ksef == _NR_RECZNY
+    status, nr_ksef = conn.execute("SELECT status, nr_ksef FROM faktura_sprzedazy WHERE numer = 'FV/2026/1'").fetchone()
+    assert (status, nr_ksef) == ("przyjeta", _NR_RECZNY)
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_nr_ksef_reczny'"
+    ).fetchone()[0] == 1
+
+
+def test_wpisz_nr_reczny_odmawia_faktury_bez_stanu_wyslana(cfg, conn, monkeypatch, kontekst):
+    from eliczydlo.bledy import KsefError
+
+    _wyslana_bez_numeru(cfg, conn, monkeypatch)
+    conn.execute("UPDATE faktura_sprzedazy SET status = 'przyjeta' WHERE numer = 'FV/2026/1'")
+    conn.commit()
+
+    with pytest.raises(KsefError) as blad:
+        uslugi_ksef.wpisz_nr_ksef_reczny(cfg, conn, _id_fv1(conn), _NR_RECZNY, kontekst=kontekst)
+    assert blad.value.kod == "ksef.wpisz_nr_stan"
+    assert conn.execute("SELECT nr_ksef FROM faktura_sprzedazy WHERE numer = 'FV/2026/1'").fetchone()[0] is None
+
+
+def test_wpisz_nr_reczny_odmawia_faktury_ktora_ma_juz_numer(cfg, conn, monkeypatch, kontekst):
+    from eliczydlo.bledy import KsefError
+
+    _wyslana_bez_numeru(cfg, conn, monkeypatch)
+    conn.execute("UPDATE faktura_sprzedazy SET nr_ksef = ? WHERE numer = 'FV/2026/1'", (_NR_Z_SESJI,))
+    conn.commit()
+
+    with pytest.raises(KsefError) as blad:
+        uslugi_ksef.wpisz_nr_ksef_reczny(cfg, conn, _id_fv1(conn), _NR_RECZNY, kontekst=kontekst)
+    assert blad.value.kod == "ksef.wpisz_nr_juz_jest"
+    assert conn.execute("SELECT nr_ksef FROM faktura_sprzedazy WHERE numer = 'FV/2026/1'").fetchone()[0] == _NR_Z_SESJI
+
+
+def test_wpisz_nr_reczny_odmawia_numeru_z_bledna_suma_kontrolna(cfg, conn, monkeypatch, kontekst):
+    from eliczydlo.bledy import KsefError
+
+    _wyslana_bez_numeru(cfg, conn, monkeypatch)
+    przepisany = _NR_RECZNY[:-1] + "C"  # CRC inny niż w numerze: przepisany znak
+
+    with pytest.raises(KsefError) as blad:
+        uslugi_ksef.wpisz_nr_ksef_reczny(cfg, conn, _id_fv1(conn), przepisany, kontekst=kontekst)
+    assert blad.value.kod == "ksef.wpisz_nr_bledny"
+    status, nr_ksef = conn.execute("SELECT status, nr_ksef FROM faktura_sprzedazy WHERE numer = 'FV/2026/1'").fetchone()
+    assert (status, nr_ksef) == ("wyslana", None)
+
+
+def test_wpisz_nr_reczny_odmawia_numeru_innej_faktury(cfg, conn, monkeypatch, kontekst):
+    from eliczydlo.bledy import KsefError
+
+    _wyslana_bez_numeru(cfg, conn, monkeypatch)
+    conn.execute(
+        "INSERT INTO faktura_sprzedazy (numer, rok, nr_w_roku, sprzedawca_nip, nabywca_nip, nabywca_nazwa, "
+        "nabywca_adres, tryb_vat, netto, vat, brutto, status, nr_ksef, seria, data_wystawienia, data_sprzedazy, "
+        "ksef_session_ref, typ_korekty, tryb_wystawienia) "
+        "SELECT 'FV/2026/2', 2026, 2, sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres, tryb_vat, netto, vat, "
+        "brutto, 'przyjeta', ?, seria, data_wystawienia, data_sprzedazy, NULL, typ_korekty, tryb_wystawienia "
+        "FROM faktura_sprzedazy WHERE numer = 'FV/2026/1'",
+        (_NR_RECZNY,),
+    )
+    conn.commit()
+
+    with pytest.raises(KsefError) as blad:
+        uslugi_ksef.wpisz_nr_ksef_reczny(cfg, conn, _id_fv1(conn), _NR_RECZNY, kontekst=kontekst)
+    assert blad.value.kod == "ksef.wpisz_nr_zajety"
+    assert "FV/2026/2" in str(blad.value)
+    assert conn.execute("SELECT nr_ksef FROM faktura_sprzedazy WHERE numer = 'FV/2026/1'").fetchone()[0] is None
+
+
+def test_pobranie_blad_eksportu_kpir_nie_mowi_o_nie_domknietych_ksiegach(cfg, conn, monkeypatch, kontekst):
+    """Numer z sesji zapisany, a nie wyszedł tylko eksport KPiR. Komunikat ma to nazwać wprost, a nie mówić o księgach
+    nie domkniętych, bo kolumna 3 jest wypełniona."""
+    from eliczydlo.uslugi.ksef import UzupelnienieKolumny3
+
+    _wyslana_bez_numeru(cfg, conn, monkeypatch)
+    monkeypatch.setattr(ksef_auth, "uwierzytelnij", lambda *a, **k: _SesjaMock())
+    _pull_bez_nowych_faktur(monkeypatch)
+    monkeypatch.setattr(
+        uslugi_ksef, "domknij_ksiegi_po_numerze",
+        lambda *a, **k: UzupelnienieKolumny3(blad_eksportu="brak uprawnień do pliku eksportu"),
+    )
+
+    with _klient_sesji([{"ksefNumber": _NR_Z_SESJI, "invoiceHash": _skrot_faktury(conn)}]) as klient:
+        wynik = uslugi_ksef.pull_i_zapisz(cfg, conn, kontekst=kontekst, http=klient)
+
+    assert wynik.numery_uzupelnione == [f"FV/2026/1: {_NR_Z_SESJI}"]
+    assert wynik.numery_bledy == [
+        "FV/2026/1: numer KSeF wpisany, eksport KPiR nie wyszedł: brak uprawnień do pliku eksportu"
+    ]
