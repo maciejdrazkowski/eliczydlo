@@ -4455,10 +4455,14 @@ def _polecenie_sytuacje(args: argparse.Namespace) -> int:
         elif args.sytuacje_polecenie == "pokaz":
             dzien = na_dzien or date.today()
             klucz = args.klucz or f"zgloszona:{dzien.isoformat()}"
+            karta = args.karta.upper()
             widok = klienci_polecenia.pobierz_karte_sytuacji(
-                cfg, conn, kod=args.karta, klucz=klucz,
-                kontekst=_kontekst(cfg, f"sytuacje pokaz {args.karta}"), dzisiaj=dzien,
+                cfg, conn, kod=karta, klucz=klucz,
+                kontekst=_kontekst(cfg, f"sytuacje pokaz {karta}"), dzisiaj=dzien,
             )
+            if widok.sygnal_brak:
+                print(f"BŁĄD: {widok.komunikat} Klucz weź z: sytuacje lista --na-dzien {dzien.isoformat()}.")
+                return 1
             _drukuj_karte_sytuacji(widok)
     except BladProgramuError as e:
         print(f"BŁĄD: {e}")
@@ -4474,9 +4478,18 @@ _STAN_WYJSCIA_TEKST = {
     "sprawdz": "do sprawdzenia",
     "nie_teraz": "nie teraz",
 }
+_STAN_WARUNKU_TEKST = {"spelniony": "spełniony", "niespelniony": "niespełniony", "nie_wiadomo": "nie wiadomo"}
+_PEWNOSC_TEKST = {"PRZEPIS_WPROST": "wprost z przepisu", "SPORNE": "sporne, zależy od interpretacji"}
+
+
+def _linia(etykieta: str, tekst: str) -> None:
+    """Pole drukuje się tylko wtedy, gdy ma treść: pustego pola nie ma na wydruku."""
+    if tekst:
+        print(f"{etykieta}: {tekst}")
 
 
 def _drukuj_liste_sytuacji(wykryte: Wykryte) -> None:
+    dzien = wykryte.na_dzien.isoformat()
     print(f"Sytuacje na {wykryte.na_dzien.strftime('%d.%m.%Y')}:")
     for wiersz in wykryte.wiersze:
         print()
@@ -4485,10 +4498,12 @@ def _drukuj_liste_sytuacji(wykryte: Wykryte) -> None:
         print(f"  Kwota: {wiersz.kwota_tekst}")
         if wiersz.termin is not None:
             print(f"  Termin: {wiersz.termin.strftime('%d.%m.%Y')}")
-        print(
-            f"  Szczegóły: sytuacje pokaz --karta {wiersz.karta} --klucz {wiersz.klucz} "
-            f"--na-dzien {wykryte.na_dzien.isoformat()}"
-        )
+        print(f"  Szczegóły: sytuacje pokaz --karta {wiersz.karta} --klucz {wiersz.klucz} --na-dzien {dzien}")
+        for inny in wiersz.inne:
+            print(
+                f"  Ten sam rodzaj za {inny.okres}: sytuacje pokaz --karta {wiersz.karta} "
+                f"--klucz {inny.klucz} --na-dzien {dzien}"
+            )
     if wykryte.nie_sprawdzono:
         print()
         print("Czego nie sprawdziliśmy:")
@@ -4497,16 +4512,19 @@ def _drukuj_liste_sytuacji(wykryte: Wykryte) -> None:
     if not wykryte.wiersze and not wykryte.nie_sprawdzono:
         print()
         print("Nie widzimy spraw, które wymagają decyzji.")
+    print()
+    print(wykryte.zastrzezenie)
 
 
 def _drukuj_karte_sytuacji(widok: WidokKarty) -> None:
     print(widok.tytul)
+    print(f"Klucz: {widok.klucz}")
     if widok.komunikat:
         print(widok.komunikat)
-    print(f"Sytuacja: {widok.sytuacja}")
-    print(f"Najpierw: {widok.najpierw}")
-    print(f"Ile: {widok.ile}")
-    print(f"Do kiedy: {widok.do_kiedy}")
+    _linia("Sytuacja", widok.sytuacja)
+    _linia("Najpierw", widok.najpierw)
+    _linia("Ile", widok.ile)
+    _linia("Do kiedy", widok.do_kiedy)
     if widok.liczby:
         print("Liczby:")
         for etykieta, wartosc in widok.liczby:
@@ -4518,12 +4536,28 @@ def _drukuj_karte_sytuacji(widok: WidokKarty) -> None:
     for wyjscie in widok.wyjscia:
         print()
         print(f"Wyjście {wyjscie.kod}: {wyjscie.nazwa} ({_STAN_WYJSCIA_TEKST.get(wyjscie.stan, wyjscie.stan)})")
-        print(f"  Koszt: {wyjscie.koszt}")
-        print(f"  Co zamyka: {wyjscie.co_zamyka}")
-        print(f"  Ryzyko: {wyjscie.ryzyko}")
-        print(f"  Do kiedy: {wyjscie.do_kiedy}")
+        _linia("  Koszt", wyjscie.koszt)
+        _linia("  Co zamyka", wyjscie.co_zamyka)
+        _linia("  Ryzyko", wyjscie.ryzyko)
+        _linia("  Do kiedy", wyjscie.do_kiedy)
         for numer, krok in enumerate(wyjscie.kroki, start=1):
             print(f"  Krok {numer}: {krok}")
+        if wyjscie.warunki:
+            print("  Warunki:")
+            for warunek in wyjscie.warunki:
+                ocenia = ", ocenia urząd" if warunek.ocenia == "urzad" else ""
+                print(f"    - {_STAN_WARUNKU_TEKST.get(warunek.stan, warunek.stan)}{ocenia}: {warunek.tekst}")
+                _linia("      skąd", warunek.skad)
+        _linia("  Pewność", _PEWNOSC_TEKST.get(wyjscie.pewnosc, wyjscie.pewnosc))
+        if wyjscie.podstawy:
+            print("  Podstawy:")
+            for podstawa in wyjscie.podstawy:
+                print(f"    - {podstawa.jednostka}: {podstawa.cytat}")
+        if wyjscie.rozstrzygniecia:
+            print("  Rozstrzygnięcia:")
+            for rozstrzygniecie in wyjscie.rozstrzygniecia:
+                print(f"    - {rozstrzygniecie.strona}: {rozstrzygniecie.sygnatura} ({rozstrzygniecie.data}): {rozstrzygniecie.teza}")
+                _linia("      źródło", rozstrzygniecie.adres)
     if widok.wstrzymane:
         print("Wstrzymane:")
         for kod, powod in widok.wstrzymane:
@@ -4532,8 +4566,7 @@ def _drukuj_karte_sytuacji(widok: WidokKarty) -> None:
         print("Pytania:")
         for pytanie in widok.pytania:
             print(f"  {pytanie.tresc}")
-    if widok.kiedy_do_doradcy:
-        print(f"Kiedy do doradcy: {widok.kiedy_do_doradcy}")
+    _linia("Kiedy do doradcy", widok.kiedy_do_doradcy)
     print(f"Kod stanu: {widok.kod_stanu}")
     print(widok.zastrzezenie)
 
