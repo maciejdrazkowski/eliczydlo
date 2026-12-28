@@ -3453,12 +3453,18 @@ def _skrot_do_wysylki(conn: sqlite3.Connection, okres: str, rodzaj: str) -> tupl
         return None, str(blad)
 
 
-def _otwarta_proba(conn: sqlite3.Connection, okres: str, tabela_proby: uslugi_jpk.TabelaProby) -> sqlite3.Row | None:
-    """Nierozstrzygnięta próba wysyłki za `okres`: najpierw `prod`, potem `test`. To jedyne środowiska bramki
-    e-Dokumenty (`jpk.bramka.SRODOWISKA`), a wisząca próba blokuje wysyłkę na TĘ SAMĄ bramkę, na którą poszłaby
-    (`uslugi.jpk.wyslij_v7m_i_zapisz` sprawdza ją per środowisko). Nie zmienia to „złożono w urzędzie” ani blokady
+def _otwarta_proba(
+    conn: sqlite3.Connection,
+    okres: str,
+    tabela_proby: uslugi_jpk.TabelaProby,
+    srodowisko_domyslne: str,
+) -> sqlite3.Row | None:
+    """Nierozstrzygnięta próba wysyłki za `okres` na bramkę `prod` albo na bramkę domyślną z konfiguracji
+    (`[jpk] srodowisko_domyslne`). Próba `prod` blokuje zawsze, bo jej wynik w urzędzie jest nieznany. Próba na bramce
+    innej niż `prod` blokuje tylko wtedy, gdy ta bramka jest domyślna, bo wysyłka poszłaby właśnie tam
+    (`uslugi.jpk.wyslij_v7m_i_zapisz` sprawdza próbę per środowisko). Nie zmienia to „złożono w urzędzie” ani blokady
     zamknięcia miesiąca, bo te liczą wyłącznie `prod`."""
-    for srodowisko in ("prod", "test"):
+    for srodowisko in dict.fromkeys(("prod", srodowisko_domyslne)):
         proba = uslugi_jpk.nierozstrzygnieta_proba(conn, okres, srodowisko, tabela=tabela_proby)
         if proba is not None:
             return proba
@@ -3499,7 +3505,7 @@ def _korekta_czeka(conn: sqlite3.Connection, okres: str, *, kwartalna: bool) -> 
 
 
 def _pozycja_jpk_vat(
-    conn: sqlite3.Connection, okres: str, *, kwartalna: bool
+    conn: sqlite3.Connection, okres: str, *, kwartalna: bool, srodowisko_domyslne: str
 ) -> PozycjaWysylki:
     """Cztery etapy JPK (V7M albo V7K wg `kwartalna`) z tabeli
     `jpk_v7m_deklaracja` / `jpk_v7k_deklaracja` (czy wygenerowany XML) +
@@ -3542,7 +3548,7 @@ def _pozycja_jpk_vat(
         "" if wygenerowany else f"{rodzaj} nie został jeszcze wygenerowany dla tego okresu.",
     )
 
-    proba = _otwarta_proba(conn, okres, tabela_proby)
+    proba = _otwarta_proba(conn, okres, tabela_proby, srodowisko_domyslne)
     korekta = _korekta_czeka(conn, okres, kwartalna=kwartalna)
     if wiersz is not None and wiersz["status"] != "odrzucone" and not korekta:
         ma_upo = bool(wiersz["sciezka_upo"])
@@ -3685,7 +3691,9 @@ def _pozycja_jpk(
                 _brak_metody_za_okres(cfg, conn, okres)
             ),
         )
-    return _pozycja_jpk_vat(conn, okres, kwartalna=metoda)
+    return _pozycja_jpk_vat(
+        conn, okres, kwartalna=metoda, srodowisko_domyslne=uslugi_jpk.srodowisko_wysylki_jpk(cfg)
+    )
 
 
 def _pozycja_ksef(conn: sqlite3.Connection, okres: str) -> PozycjaWysylki:
