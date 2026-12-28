@@ -1,15 +1,17 @@
-"""Zmiana danych JDG w CEIDG: data zdarzenia i termin.
+"""Zmiana danych podmiotu bez ksiąg handlowych: data zdarzenia i termin.
 
 Człowiek podaje datę zmiany danych. Data trafia do dziennika zdarzeń podmiotu, wzorem
 potwierdzenia zer w JPK_KR_PD. Termin liczy `terminy`, a `uslugi.skrzynka.terminy_podmiotu`
 dokłada go do terminów nieprzesuwanych: art. 12 Ordynacji podatkowej dotyczy terminów
-podatkowych, a wniosku do CEIDG nie przesuwa się na dzień roboczy.
+podatkowych, a zgłoszenia zmiany danych nie przesuwa się na dzień roboczy.
+
+Dokument zależy od formy. JDG zgłasza zmianę wnioskiem o zmianę wpisu w CEIDG, który
+aktualizuje też dane zgłoszenia NIP, więc jedna zmiana daje jeden termin i nie ma osobnego
+zgłoszenia NIP-8. Spółka cywilna nie ma wpisu w CEIDG: zgłasza zmianę zgłoszeniem NIP-2
+w tym samym terminie (od 1.11.2028 przejdzie do CEIDG, co trzeba wtedy zmienić).
 
 Liczba dni i jej podstawa są w rejestrze reguł (`podatki.rejestr_regul`), nie w tym module.
-Wniosek o zmianę wpisu w CEIDG aktualizuje też dane zgłoszenia NIP, więc jedna zmiana daje
-jeden termin i nie ma osobnego zgłoszenia NIP-8.
-
-Spółka tej drogi nie ma: jej zmiany idą do KRS, a termin liczy się w `_terminy_spolki`.
+Spółka z o.o. tej drogi nie ma: jej zmiany idą do KRS.
 """
 
 from __future__ import annotations

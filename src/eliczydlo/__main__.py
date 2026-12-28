@@ -6662,7 +6662,8 @@ def _jpk_kr_pd_potwierdz_zakres(args: argparse.Namespace) -> int:
 
 
 def _polecenie_podmiot_zmiana_danych(args: argparse.Namespace) -> int:
-    """Wpis dnia zmiany danych JDG: od niego program liczy termin 7 dni na wniosek w CEIDG."""
+    """Wpis dnia zmiany danych JDG i spółki cywilnej: od niego program liczy termin 7 dni na wniosek w CEIDG
+    (JDG) albo zgłoszenie NIP-2 (spółka cywilna)."""
     from datetime import date
 
     from eliczydlo.bledy import BladProgramuError
@@ -27371,7 +27372,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     podmiot_sub.add_parser("lista", help="wypisz podmioty znane programowi")
     podmiot_zmiana = podmiot_sub.add_parser(
-        "zmiana-danych", help="wpisz dzień zmiany danych JDG (termin wniosku w CEIDG, wpis w dzienniku zdarzeń)"
+        "zmiana-danych",
+        help="wpisz dzień zmiany danych JDG i spółki cywilnej (termin wniosku w CEIDG albo zgłoszenia NIP-2, wpis w dzienniku zdarzeń)",
     )
     podmiot_zmiana.add_argument("--data", required=True, metavar="RRRR-MM-DD", help="dzień zmiany danych")
     podmiot_sub.add_parser(
