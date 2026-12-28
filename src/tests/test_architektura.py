@@ -2673,6 +2673,10 @@ def _liczba_add_parser(drzewo: ast.Module) -> int:
 #: przeniesiony do funkcji spoza niej czerwieni się jako komplet
 #: osieroconych podpoleceń tej grupy, nie jako cichy brak.
 _DYSPOZYTORY_GRUP: dict[str, str] = {
+    "_polecenie_sytuacje": (
+        "grupa `sytuacje` (lista, pokaz): `_uruchom` oddaje jej rozgałęzienie całej tej funkcji: porównania "
+        "`args.sytuacje_polecenie` stoją w niej, dokładnie jak w `_polecenie_sprawy`."
+    ),
     "_polecenie_sprawy": (
         "grupa `sprawy` (lista): `_uruchom` oddaje jej rozgałęzienie całej tej funkcji: porównanie "
         "`args.sprawy_polecenie` stoi w niej, dokładnie jak w `_polecenie_ordynacja`."
