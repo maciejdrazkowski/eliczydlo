@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.bledy import KpirError, NieprawidloweDaneError
+from eliczydlo.bank import rozrachunki as bank_rozrachunki
 from eliczydlo.core import db, dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import odtworz as faktury_odtworz
@@ -4196,3 +4197,118 @@ def test_k44_srodka_nabycia_bez_metody_wskazuje_kartoteke(conn):
 
     assert blad.value.kod == "korekty.brak_metody_jpk"
     assert _RADA_KARTOTEKI_KOREKTY in str(blad.value)
+
+
+_RACHUNEK_PLN_ZA_EUR = "PL61109010140000071219812874"
+
+
+def _zakup_eur_z_rachunkiem_pln(conn, tmp_path, monkeypatch):
+    # Zakup 1000 + 230 EUR (brutto 1230 EUR), termin 10.01.2027 z XML, bez płatności w XML. Okres 2027-04 to okres
+    # 90. dnia od terminu (10.04.2027). Rachunek w złotych jest w kartotece, więc walutę wyciągu zna program.
+    _termin_zakupu_stub(monkeypatch)
+    oznacz_profil_vat(conn)
+    faktura = _zakup_z_xml(conn, tmp_path, "")
+    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR' WHERE id = ?", (faktura,))
+    conn.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nazwa, iban, zrodlo, aktywny, domyslny, waluta) "
+        "VALUES ('wlasny', 'Testowa', ?, 'recznie', 1, 0, 'PLN')",
+        (_RACHUNEK_PLN_ZA_EUR,),
+    )
+    conn.commit()
+    return faktura
+
+
+def _wydatek_pln_za_eur(conn, faktura, data, kwota_zl, *, kwota_waluty=None) -> int:
+    """Wydatek z rachunku w złotych za fakturę w EUR. Bez `kwota_waluty` to zapłata bez wiersza różnicy kursowej."""
+    cur = conn.execute(
+        "INSERT INTO wyciag_pozycja (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla, "
+        "hash_pozycji, faktura_zakupu_id) VALUES (?, ?, ?, 'x', 'x', 'mt940', ?, ?)",
+        (_RACHUNEK_PLN_ZA_EUR, data, f"-{kwota_zl}", f"hash-pln-eur-{faktura}-{data}-{kwota_zl}", faktura),
+    )
+    pozycja = int(cur.lastrowid or 0)
+    if kwota_waluty is not None:
+        conn.execute(
+            "INSERT INTO roznica_kursowa (pozycja_id, faktura_zakupu_id, faktura_sprzedazy_id, data_platnosci, "
+            "kwota_waluty, wartosc_nbp_pln, wartosc_platnosci_pln, kurs_platnosci, kpir_wpis_id) "
+            "VALUES (?, ?, NULL, ?, ?, '5250.00', ?, NULL, NULL)",
+            (pozycja, faktura, data, kwota_waluty, f"{kwota_zl}"),
+        )
+    conn.commit()
+    return pozycja
+
+
+def test_zakup_eur_zaplata_w_zlotych_z_roznica_nie_odmawia_jpk(conn, tmp_path, monkeypatch):
+    # Brutto 1230 EUR. Zapłata 5300 zł z rachunku w złotych 15.02.2027, różnica kursowa podaje 1230 EUR. Przed 90. dniem
+    # zapłata pokrywa brutto w walucie faktury, więc okres 2027-04 nie ma K_46 ani K_47 i nie ma wyjaśnień.
+    # Przed zmianą suma 5300 zł przekracza brutto 1230, więc JPK odmawia (`korekty.zaplata_ponad_brutto`).
+    faktura = _zakup_eur_z_rachunkiem_pln(conn, tmp_path, monkeypatch)
+    _wydatek_pln_za_eur(conn, faktura, "2027-02-15", "5300.00", kwota_waluty="1230.00")
+    wyjasnienia: list[korekty_vat.WyjasnienieKorekty] = []
+
+    wiersze = korekty_vat._zakup_zle_dlugi(conn, "2027-04", wyjasnienia)
+
+    assert wiersze == []
+    assert wyjasnienia == []
+
+
+def test_zakup_eur_zaplata_w_zlotych_bez_rozliczenia_daje_jedno_wyjasnienie(conn, tmp_path, monkeypatch):
+    # Brutto 1230 EUR, VAT 230 EUR. Zapłata 5300 zł 15.02.2027 z rachunku w złotych bez wiersza różnicy i bez rozliczenia
+    # w księgach: nie wiadomo, ile pokryła, więc JPK się składa, bez K_46 i z jednym wyjaśnieniem na okres 2027-04.
+    # Przed zmianą suma 5300 zł przekracza brutto 1230, więc JPK odmawia.
+    faktura = _zakup_eur_z_rachunkiem_pln(conn, tmp_path, monkeypatch)
+    pozycja = _wydatek_pln_za_eur(conn, faktura, "2027-02-15", "5300.00")
+    wyjasnienia: list[korekty_vat.WyjasnienieKorekty] = []
+
+    wiersze = korekty_vat._zakup_zle_dlugi(conn, "2027-04", wyjasnienia)
+
+    assert wiersze == []
+    assert len(wyjasnienia) == 1
+    assert wyjasnienia[0].rodzaj == "zaplata_bez_przeliczenia"
+    assert wyjasnienia[0].faktura_id == faktura
+    assert wyjasnienia[0].kwota == Decimal("230.00")
+    assert f"pozycja {pozycja}" in wyjasnienia[0].powod
+
+
+def test_zakup_eur_rozrachunek_zamkniety_w_ksiegach_nie_daje_wyjasnienia(conn, tmp_path, monkeypatch):
+    # Brutto 1230 EUR. Zapłata 5300 zł 15.02.2027 z rachunku w złotych, którą księgi handlowe zamknęły w całości. Ta
+    # pozycja jest zapłatą całego brutto: K_46 nie ma i nie ma wyjaśnienia. Przed zmianą suma 5300 zł przekracza brutto.
+    faktura = _zakup_eur_z_rachunkiem_pln(conn, tmp_path, monkeypatch)
+    pozycja = _wydatek_pln_za_eur(conn, faktura, "2027-02-15", "5300.00")
+    monkeypatch.setattr(
+        bank_rozrachunki,
+        "rozliczona_w_ksiegach",
+        lambda _conn, _faktura, pozycja_id, _granica, encja_typ: (
+            pozycja_id == pozycja and encja_typ == "faktura_zakupu"
+        ),
+    )
+    wyjasnienia: list[korekty_vat.WyjasnienieKorekty] = []
+
+    wiersze = korekty_vat._zakup_zle_dlugi(conn, "2027-04", wyjasnienia)
+
+    assert wiersze == []
+    assert wyjasnienia == []
+
+
+def test_zaplata_zamykajaca_w_ksiegach_po_90_dniu_zostawia_wyjasnienie_wczesniejszej(
+    conn, tmp_path, monkeypatch
+):
+    # Brutto 1230 EUR. Pierwsza zapłata 500 zł 15.02.2027 bez rozliczenia w księgach, druga 4801,30 zł 05.05.2027 zamyka
+    # rozrachunek w księgach. Druga dostaje kwotę brutto 1230 EUR, bo wcześniejsze zapłaty z pierwszej listy są zerem,
+    # i wpada w okres 2027-05, już po 90. dniu. Okres 2027-04 ma wyjaśnienie tylko dla pierwszej pozycji, bez K_46.
+    faktura = _zakup_eur_z_rachunkiem_pln(conn, tmp_path, monkeypatch)
+    pierwsza = _wydatek_pln_za_eur(conn, faktura, "2027-02-15", "500.00")
+    druga = _wydatek_pln_za_eur(conn, faktura, "2027-05-05", "4801.30")
+    monkeypatch.setattr(
+        bank_rozrachunki,
+        "rozliczona_w_ksiegach",
+        lambda _conn, _faktura, pozycja_id, _granica, encja_typ: pozycja_id == druga,
+    )
+    wyjasnienia: list[korekty_vat.WyjasnienieKorekty] = []
+
+    wiersze = korekty_vat._zakup_zle_dlugi(conn, "2027-04", wyjasnienia)
+
+    assert wiersze == []
+    assert len(wyjasnienia) == 1
+    assert wyjasnienia[0].rodzaj == "zaplata_bez_przeliczenia"
+    assert f"pozycja {pierwsza}" in wyjasnienia[0].powod
+    assert f"pozycja {druga}" not in wyjasnienia[0].powod
