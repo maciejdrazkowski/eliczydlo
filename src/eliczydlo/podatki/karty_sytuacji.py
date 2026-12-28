@@ -173,7 +173,11 @@ TEKST_NIEAKTUALNA = (
 )
 
 _ZWROTY_ZAKAZANE = ("zalecamy", "najlepiej zrób", "to jest bezpieczne")
-_ANTYDATY = ("antydat", "wsteczną datą")
+_RDZEN_ANTYDATY = "antydat"
+_WSTECZNA_DATA = "wsteczną datą"
+# Przeczenie tuż przed rdzeniem („nie antydatuj”, „ani nie antydatuj”) zakazuje
+# antydatowania, więc taki krok nie jest instrukcją do zgłoszenia.
+_ZAPRZECZENIE_PRZED = re.compile(r"\bnie\s+$")
 # Dzień i miesiąc bez roku: nie wolno, gdy za nimi stoi „.rrrr”.
 _DATA_BEZ_ROKU = re.compile(r"(?<![\d.])\d{1,2}\.(?:0[1-9]|1[0-2])(?!\.\d)")
 _SYMBOL = re.compile(r"\{([^{}]*)\}")
@@ -265,7 +269,7 @@ def wczytaj(sciezka: Path) -> Karta:
     try:
         with sciezka.open("rb") as plik:
             dane = tomllib.load(plik)
-    except (OSError, tomllib.TOMLDecodeError) as e:
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
         raise NieprawidloweDaneError(
             f"Karta {kod}: nie da się odczytać pliku: {e}", kod="sytuacje.karta_zepsuta"
         ) from e
@@ -327,6 +331,17 @@ def _miejsce(sciezka: str) -> str:
 
 def _pierwszy_ekran(sciezka: str) -> bool:
     return sciezka.startswith("najpierw.") or sciezka == "skrot_listy"
+
+
+def _antydata_w_kroku(tekst: str) -> bool:
+    """Czy krok każe antydatować albo wpisać wsteczną datę."""
+    zlozony = tekst.casefold()
+    if _WSTECZNA_DATA in zlozony:
+        return True
+    return any(
+        not _ZAPRZECZENIE_PRZED.search(zlozony[: dopasowanie.start()])
+        for dopasowanie in re.finditer(_RDZEN_ANTYDATY, zlozony)
+    )
 
 
 def _dodaj_miesiace(dzien: date, miesiace: int) -> date:
@@ -398,14 +413,15 @@ def bledy_karty(karta: Karta, *, fakty: frozenset[str], rodzaje_liczen: frozense
                 zglos(miejsce, f"{{{symbol}}} w tekście bez liczenia o tej nazwie")
         if any(zwrot in tekst.casefold() for zwrot in _ZWROTY_ZAKAZANE):
             zglos(miejsce, "zwrot zakazany w karcie")
-        if ".kroki[" in sciezka and any(antydata in tekst for antydata in _ANTYDATY):
+        if ".kroki[" in sciezka and _antydata_w_kroku(tekst):
             zglos(miejsce, "krok z antydatą albo wsteczną datą")
         if _pierwszy_ekran(sciezka) or sciezka in ("sytuacja", "okno_czasu"):
             for dopasowanie in _DATA_BEZ_ROKU.finditer(tekst):
                 zglos(miejsce, f"data bez roku ({dopasowanie.group(0)})")
-        if _pierwszy_ekran(sciezka):
+        if _pierwszy_ekran(sciezka) and not sciezka.startswith("najpierw.podstawy"):
+            zlozony = tekst.casefold()
             for nazwa in nazwy_wyjsc:
-                if nazwa in tekst:
+                if nazwa.casefold() in zlozony:
                     zglos(miejsce, f"nazwa wyjścia {nazwa} w pierwszym ekranie")
 
     limit = 6 if any(not p.wycinana for p in _podstawy_karty(karta)) else 12
