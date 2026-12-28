@@ -1237,7 +1237,7 @@ def test_ponowne_przypisanie_po_cofnieciu_liczy_roznice_raz(conn):
 
 
 def test_kurs_nbp_pobierany_przed_zapisem_przypisania(conn, monkeypatch):
-    """Uwaga 16 recenzji W53. Ta sama zapłata co w teście o 30.11 (1 000,00 EUR, kurs 4,4732 z poniedziałku 30.11):
+    """Ta sama zapłata co w teście o 30.11 (1 000,00 EUR, kurs 4,4732 z poniedziałku 30.11):
     zapytanie do NBP ma się odbyć PRZED `BEGIN IMMEDIATE`, bo sieć nie może czekać wewnątrz blokady pisarza.
     W chwili pytania połączenie nie jest w transakcji. Zapytanie idzie o 30.11, a przypisanie zapisuje się jak przy
     poprzednim teście (1 000,00 x 4,4732 = 4 473,20 zł). Bez poprawki pytanie pada w trakcie transakcji.

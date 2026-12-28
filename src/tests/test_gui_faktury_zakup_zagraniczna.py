@@ -799,6 +799,27 @@ def test_dialog_zakupu_zagranicznego_accept_z_data_albo_znacznikiem_zamyka_okno(
     assert komunikaty == []
 
 
+def test_dialog_zakupu_zagranicznego_accept_dostawy_art17_bez_kolumny_zostaje_otwarty(qtbot, watek_gotowy, monkeypatch):
+    """Dostawa towaru z art. 17 bez kolumny kosztu: `accept()` zatrzymuje się przed zamknięciem z ostrzeżeniem o kolumnie
+    (nie o dacie zapłaty), a wpisane pola zostają. Usługa odmówiłaby dopiero po zamknięciu okna, więc formularz przepadał."""
+    cfg, watek, _sciezka = watek_gotowy
+    dialog = dialogi_ksef_modul.ZakupZagranicznyDialog(cfg, watek)
+    qtbot.addWidget(dialog)
+    _wypelnij_dialog(dialog, z_kursem=False)
+    dialog._towar_art17.setChecked(True)
+    assert dialog.kolumna_kosztu() is None
+    ostrzezenia: list[tuple[str, str]] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: ostrzezenia.append((a[1], a[2])))
+
+    dialog.accept()
+
+    assert dialog.result() != QDialog.DialogCode.Accepted
+    assert len(ostrzezenia) == 1
+    assert ostrzezenia[0][0] != "Brak daty zapłaty"
+    assert "kolumn" in ostrzezenia[0][1]
+    assert dialog._numer.text() == _NUMER
+
+
 def test_opis_okna_zakupu_zagranicznego_nie_podaje_stalej_stawki_23(qtbot, watek_gotowy):
     """Opis okna mówi, że podatek liczy się stawką wybraną w formularzu (23, 8 albo 5 %), a nie zapowiada stałej
     23 %. Stawki nie wolno podać za właściciela: import usług i dostawa towaru z art. 17 wymagają wyboru."""

@@ -375,6 +375,34 @@ def test_zaplanuj_zmiane_domyka_poprzedni_profil_bez_wplywu_na_przeszlosc(repo):
         conn.close()
 
 
+def test_zaplanuj_zmiane_z_data_wsteczna_mowi_to_samo_co_okno_i_strona(repo, capsys):
+    """Data wsteczna 1.07.2026 przy profilu liniowym od 1.01.2026: wyjście CLI podaje przeliczenie od tej daty tak
+    jak okno i strona (także miesiące bez złożonego pliku), odmowy po zeznaniu i JPK, korektę DRA i zdanie o 1 stycznia.
+    Stare zdanie „Zakończone miesiące nie są przeliczane wstecz” przeczyło oknu i stronie, więc asercja na nie pada na nim."""
+    assert _uruchom(repo, *_ZAPISZ_LINIOWY) == 0
+    capsys.readouterr()
+
+    kod = _uruchom(
+        repo,
+        "podatki", "profil", "zaplanuj-zmiane",
+        "--od", "2026-07-01",
+        "--forma-opodatkowania", "liniowy",
+        "--status-vat", "czynny",
+        "--czestotliwosc-jpk", "miesieczna",
+        "--kod-urzedu-skarbowego", "1435",
+        "--nazwa-urzedu", "US Test",
+        "--adres-urzedu", "ul. Testowa 1",
+    )
+
+    wydruk = capsys.readouterr().out
+    assert kod == 0
+    assert "Data wsteczna przelicza od tej daty rozliczenia, także miesiące, za które nie złożono pliku." in wydruk
+    assert "Po złożonym zeznaniu rocznym program odmawia zmiany." in wydruk
+    assert "Po złożonej DRA zmiana formy wymaga korekty DRA." in wydruk
+    assert "Zmiana formy od 1 stycznia przestawia też profile tego roku." in wydruk
+    assert "nie są przeliczane wstecz" not in wydruk
+
+
 def test_zaplanuj_zmiane_liniowy_na_skale_w_srodku_roku_odmawia(repo, capsys):
     """Zmiana liniowy→skala od 1 lipca 2026 jest odmawiana (art. 9a PIT): rok miałby dwie formy,
     a program nie ma usunięcia ani poprawy formy w istniejącym profilu. Profil zostaje bez zmian."""
@@ -515,7 +543,10 @@ def test_zapisz_kod_w_wykazie_nazwa_zgodna_bez_ostrzezenia(repo, capsys):
     )
 
     assert kod == 0
-    assert "OSTRZEŻENIE" not in capsys.readouterr().out
+    # Start 1.01.2026, profil od 1.09.2026: nazwa zgodna z wykazem, więc jedynym ostrzeżeniem jest luka.
+    wyjscie = capsys.readouterr().out
+    assert "naprawdę ten sam urząd" not in wyjscie
+    assert "Najwcześniejszy profil zaczyna się 2026-09-01" in wyjscie
 
 
 def test_zapisz_kod_spoza_wykazu_bez_ostrzezenia_bo_nie_bylo_czego_sprawdzic(repo, capsys):
@@ -534,7 +565,10 @@ def test_zapisz_kod_spoza_wykazu_bez_ostrzezenia_bo_nie_bylo_czego_sprawdzic(rep
     )
 
     assert kod == 0
-    assert "OSTRZEŻENIE" not in capsys.readouterr().out
+    # Kod spoza wykazu nie daje ostrzeżenia o nazwie. Jedynym ostrzeżeniem jest luka przed profilem od 1.09.2026.
+    wyjscie = capsys.readouterr().out
+    assert "naprawdę ten sam urząd" not in wyjscie
+    assert "Najwcześniejszy profil zaczyna się 2026-09-01" in wyjscie
 
 
 def test_zaplanuj_zmiane_kod_w_wykazie_nazwa_niezgodna_drukuje_ostrzezenie(repo, capsys):

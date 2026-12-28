@@ -177,6 +177,23 @@ def test_oswiadczenia_zostaja_w_tabeli_i_w_dzienniku(klient, csrf_sesji, ustawie
 
 
 @SPOLKA
+@pokrywa_mutacje("zapisz_oswiadczenia_estonski")
+def test_oswiadczenia_ponowny_zapis_po_innej_odpowiedzi_zostawia_pierwsza(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """A, B, A z jednym tokenem. Trzeci zapis to nowy zapis, a nie powtórka wyniku B, więc w tabeli zostają
+    odpowiedzi A: sześć warunków spełnionych.
+
+    Bez `ustawia_stan` trzeci zapis dostaje zapamiętany wynik pierwszego, a w tabeli zostaje B: pięć warunków."""
+    _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
+    inna = {**WARUNKI, "brak_sprawozdan_msr": "nie"}
+    for odpowiedzi in (WARUNKI, inna, WARUNKI):
+        odp = _zapisz_warunki(klient, csrf_sesji, odpowiedzi=odpowiedzi)
+        assert odp.status_code == 200, odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM estonski_oswiadczenie WHERE spelnia = 1") == 6
+
+
+@SPOLKA
 def test_zatrudnienie_nie_w_roku_rozpoczecia_nie_blokuje_zawiadomienia(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
 ):
