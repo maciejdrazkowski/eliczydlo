@@ -95,6 +95,8 @@ class ProporcjaRoku:
     proporcja: Decimal | None
     alternatywa: Decimal | None
     nieodliczony_w_roku: Decimal
+    #: Faktury zbycia środka z kilkoma pozycjami w roku obrotu (`rok - 1`), które weszły do obrotu w całości.
+    zbycia_wielopozycyjne: tuple[str, ...] = ()
 
 
 def _dec(wartosc: object) -> Decimal:
@@ -539,7 +541,7 @@ def _obroty_roku(conn: sqlite3.Connection, rok: int) -> tuple[Decimal, Decimal]:
     program nie stosuje do niej: to decyzja właściciela, bo zakłada, że czynność w kraju byłaby opodatkowana."""
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
-        "SELECT * FROM rejestr_vat_sprzedaz WHERE okres >= ? AND okres <= ?",
+        f"SELECT * FROM rejestr_vat_sprzedaz r WHERE r.okres >= ? AND r.okres <= ? AND {rv.wylaczenie_dostawy_srodka_sql('r')}",
         (f"{rok:04d}-01", f"{rok:04d}-12"),
     ).fetchall()
     z_prawem = sum(
@@ -618,6 +620,7 @@ def proporcja_roku(conn: sqlite3.Connection, rok: int) -> ProporcjaRoku:
     Zwolnienie pojawiające się później w `rok` zmienia proporcję roku, więc różnicę wyrównuje korekta roczna."""
     z_prawem, calkowity = _obroty_roku(conn, rok - 1)
     nieodliczony = _vat_nieodliczony_roku(conn, rok)
+    zbycia = _zbycia_wielopozycyjne(conn, rok - 1)
     if calkowity < rejestr_regul.wartosc(rejestr_regul.VAT_PROG_OBROTU_UST8, date(rok, 1, 1)):
         # Bieżący rok czyta się dopiero tutaj: gdy obrót roku poprzedniego wystarcza, sprzedaż z `rok` niczego nie zmienia.
         return ProporcjaRoku(
@@ -627,6 +630,7 @@ def proporcja_roku(conn: sqlite3.Connection, rok: int) -> ProporcjaRoku:
             proporcja=_JEDEN if calkowity == z_prawem and _sprzedaz_bez_zwolnien(conn, rok) else None,
             alternatywa=None,
             nieodliczony_w_roku=nieodliczony,
+            zbycia_wielopozycyjne=zbycia,
         )
     proporcja = rv_korekty.proporcja_art90(z_prawem, calkowity)
     return ProporcjaRoku(
@@ -638,6 +642,21 @@ def proporcja_roku(conn: sqlite3.Connection, rok: int) -> ProporcjaRoku:
             proporcja, nieodliczony, na_dzien=date(rok, 1, 1)
         ),
         nieodliczony_w_roku=nieodliczony,
+        zbycia_wielopozycyjne=zbycia,
+    )
+
+
+def _zbycia_wielopozycyjne(conn: sqlite3.Connection, rok: int) -> tuple[str, ...]:
+    """Numery faktur zbycia środka z kilkoma pozycjami w roku `rok`. Zostają w obrocie w całości, więc zdanie o
+    proporcji prosi o rozstrzygnięcie zamiast cicho liczyć całą fakturę."""
+    return tuple(
+        str(wiersz[0])
+        for wiersz in conn.execute(
+            "SELECT DISTINCT r.dowod_sprzedazy FROM rejestr_vat_sprzedaz r "
+            f"WHERE r.okres >= ? AND r.okres <= ? AND {rv.zbycie_wielopozycyjne_sql('r')} "
+            "ORDER BY r.dowod_sprzedazy",
+            (f"{rok:04d}-01", f"{rok:04d}-12"),
+        ).fetchall()
     )
 
 
@@ -664,6 +683,12 @@ def zdania_proporcji(p: ProporcjaRoku) -> tuple[str, ...]:
                 f"Art. 90 ust. 10 pozwala przyjąć {p.alternatywa * 100:.0f} %; "
                 "program tej wartości nie stosuje sam.",
             )
+    if p.zbycia_wielopozycyjne:
+        zdania += (
+            f"Zbycie środka trwałego fakturą z kilkoma pozycjami ({', '.join(p.zbycia_wielopozycyjne)}) zostaje "
+            f"w obrocie roku {p.rok - 1} w całości, bo program nie zna kwoty samego składnika. Rozstrzygnij, "
+            "która część to składnik, zanim złożysz deklarację.",
+        )
     return zdania + (f"Nieodliczony VAT z zakupów roku {p.rok}: {p.nieodliczony_w_roku} zł.",)
 
 

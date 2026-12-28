@@ -345,24 +345,6 @@ class _Wiersz:
     netto: Decimal
 
 
-def _wylaczenie_srodka_sql(alias: str) -> str:
-    """Warunek SQL: wiersz rejestru NIE jest dostawą środka trwałego z art. 113 ust. 2 pkt 3.
-
-    Dostawę poznaje się po wyłączeniu z podstawy składki, które zbycie składnika zapisuje
-    (`wylaczenie_ze_skladki`): przy sprzedaży fakturą wskazuje ono wpis KPiR tej faktury. Wtedy
-    wyłączona jest cała faktura, ale tylko gdy ma jedną pozycję. Faktura z kilkoma pozycjami
-    zostaje w sumie, bo program nie zapisuje kwoty samego składnika, a zawyżona suma jest tu
-    bezpieczniejsza niż zaniżona."""
-    return (
-        "NOT (EXISTS (SELECT 1 FROM wylaczenie_ze_skladki w "
-        "JOIN kpir_wpis k ON k.id = w.kpir_wpis_id "
-        "WHERE w.srodek_trwaly_id IS NOT NULL AND k.zrodlo_typ = 'faktura_sprzedazy' "
-        f"AND k.zrodlo_id = {alias}.faktura_sprzedazy_id) "
-        "AND (SELECT COUNT(*) FROM pozycja_faktury_sprzedazy p "
-        f"WHERE p.faktura_id = {alias}.faktura_sprzedazy_id) = 1)"
-    )
-
-
 def _wiersze_roku(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, ...]:
     """Wiersze rejestru sprzedaży roku w kolejności dnia obowiązku VAT.
 
@@ -378,7 +360,7 @@ def _wiersze_roku(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, ...]:
         f"{', '.join('r.' + k for k in _KOLUMNY_SPRZEDAZY)} "
         "FROM rejestr_vat_sprzedaz r "
         "JOIN faktura_sprzedazy f ON f.id = r.faktura_sprzedazy_id "
-        f"WHERE r.okres LIKE ? AND {_wylaczenie_srodka_sql('r')}",
+        f"WHERE r.okres LIKE ? AND {rv_model.wylaczenie_dostawy_srodka_sql('r')}",
         (f"{rok:04d}-%",),
     ).fetchall()
     wyniki: list[_Wiersz] = []
@@ -461,7 +443,7 @@ def sprzedaz_okresow(conn: sqlite3.Connection, okresy: tuple[str, ...]) -> Decim
     znaki = ", ".join("?" for _ in okresy)
     wiersze = conn.execute(
         f"SELECT {', '.join(_KOLUMNY_SPRZEDAZY)} FROM rejestr_vat_sprzedaz "
-        f"WHERE okres IN ({znaki}) AND {_wylaczenie_srodka_sql('rejestr_vat_sprzedaz')}",
+        f"WHERE okres IN ({znaki}) AND {rv_model.wylaczenie_dostawy_srodka_sql('rejestr_vat_sprzedaz')}",
         tuple(okresy),
     ).fetchall()
     return _suma_wierszy_sprzedazy(wiersze)
@@ -564,12 +546,7 @@ def _niepewne_skladniki(conn: sqlite3.Connection, rok: int) -> dict[int, str]:
         int(wiersz[0]): str(wiersz[1])
         for wiersz in conn.execute(
             "SELECT r.id, r.dowod_sprzedazy FROM rejestr_vat_sprzedaz r "
-            "WHERE r.okres LIKE ? AND EXISTS (SELECT 1 FROM wylaczenie_ze_skladki w "
-            "JOIN kpir_wpis k ON k.id = w.kpir_wpis_id "
-            "WHERE w.srodek_trwaly_id IS NOT NULL AND k.zrodlo_typ = 'faktura_sprzedazy' "
-            "AND k.zrodlo_id = r.faktura_sprzedazy_id) "
-            "AND (SELECT COUNT(*) FROM pozycja_faktury_sprzedazy p "
-            "WHERE p.faktura_id = r.faktura_sprzedazy_id) > 1",
+            f"WHERE r.okres LIKE ? AND {rv_model.zbycie_wielopozycyjne_sql('r')}",
             (f"{rok:04d}-%",),
         ).fetchall()
     }

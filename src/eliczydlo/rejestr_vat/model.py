@@ -1906,3 +1906,44 @@ def zasilanie_zakup(
 
         nowy_id = wymagany_lastrowid(cur)
     return nowy_id
+
+
+def faktura_pierwotna_sql(alias: str) -> str:
+    """Id faktury, do której należy wiersz rejestru sprzedaży `alias`. Korekta zbycia to osobna faktura FK z własnym
+    id, więc wpis KPiR i wyłączenie zbycia są przy fakturze pierwotnej (`koryguje_fakture_id`). Bez tego korekta
+    zerująca zbycie wchodziłaby do sum jako ujemna sprzedaż, której nic nie wyłącza."""
+    return (
+        "COALESCE((SELECT f0.koryguje_fakture_id FROM faktura_sprzedazy f0 "
+        f"WHERE f0.id = {alias}.faktura_sprzedazy_id), {alias}.faktura_sprzedazy_id)"
+    )
+
+
+def _zbycie_srodka_sql(alias: str) -> str:
+    """Faktura (albo faktura pierwotna korekty) ma wpis KPiR z wyłączeniem ze składki (`wylaczenie_ze_skladki`).
+    Wyłączenie zapisuje zbycie składnika, więc to ono, a nie sam przychód, wskazuje dostawę środka."""
+    return (
+        "EXISTS (SELECT 1 FROM wylaczenie_ze_skladki w "
+        "JOIN kpir_wpis k ON k.id = w.kpir_wpis_id "
+        "WHERE w.srodek_trwaly_id IS NOT NULL AND k.zrodlo_typ = 'faktura_sprzedazy' "
+        f"AND k.zrodlo_id = {faktura_pierwotna_sql(alias)})"
+    )
+
+
+def _pozycji_faktury_sql(alias: str) -> str:
+    return f"(SELECT COUNT(*) FROM pozycja_faktury_sprzedazy p WHERE p.faktura_id = {faktura_pierwotna_sql(alias)})"
+
+
+def wylaczenie_dostawy_srodka_sql(alias: str) -> str:
+    """Warunek SQL: wiersz rejestru NIE jest dostawą środka trwałego z art. 113 ust. 2 pkt 3.
+
+    Wyłącza się cała faktura zbycia, ale tylko gdy ma jedną pozycję. Faktura z kilkoma pozycjami zostaje w sumie,
+    bo program nie zapisuje kwoty samego składnika, a zawyżona suma jest bezpieczniejsza niż zaniżona
+    (`zbycie_wielopozycyjne_sql` pokazuje taką fakturę do rozstrzygnięcia). Tym samym warunkiem liczą się
+    proporcja art. 90 i limit zwolnienia z art. 113."""
+    return f"NOT ({_zbycie_srodka_sql(alias)} AND {_pozycji_faktury_sql(alias)} = 1)"
+
+
+def zbycie_wielopozycyjne_sql(alias: str) -> str:
+    """Warunek SQL: zbycie środka fakturą z kilkoma pozycjami, które zostaje w obrocie w całości."""
+    return f"({_zbycie_srodka_sql(alias)} AND {_pozycji_faktury_sql(alias)} > 1)"
+
