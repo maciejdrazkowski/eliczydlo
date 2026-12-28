@@ -465,3 +465,64 @@ def test_zakonczenie_znacznika_po_pozycji_roboczej_odmawia_zatwierdzenia(tmp_pat
         uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
     assert blad.value.kod == "place.fep"
     assert "pozycja-usun" in str(blad.value)
+
+
+def test_zakonczenie_wymienia_zatwierdzona_liste_po_zakonczeniu_z_wyplata(tmp_path, conn, kontekst):
+    # Znacznik od 1.10.2026 bez końca. Lista za listopad 2026 zatwierdzona ze składką FEP: 8000 zł × 1,5 % = 120,00 zł.
+    # Znacznik kończy się 31.10.2026, więc listopad nie ma obowiązku: składka nadpłacona. Uwaga wymienia 2026-11 i
+    # wypłatę 2026-12, bo za nią koryguje się DRA. Oczekiwane: jedna uwaga z obu miesiącami.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa_id = _umowa(cfg, conn, kontekst)
+    uslugi_place.ustaw_znacznik_fep(
+        cfg, conn, kontekst=kontekst, umowa_id=umowa_id, od_dnia_tekst="2026-10-01", podstawa="pod ziemią"
+    )
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(umowa_id, "8000.00")])
+
+    wynik = uslugi_place.zakoncz_znacznik_fep(
+        cfg, conn, kontekst=kontekst, umowa_id=umowa_id, do_dnia_tekst="2026-10-31"
+    )
+
+    assert len(wynik.uwagi) == 1
+    assert "2026-11" in wynik.uwagi[0]
+    assert "2026-12" in wynik.uwagi[0]
+    assert "nadpłacona" in wynik.uwagi[0]
+
+
+def test_zakonczenie_w_miesiacu_listy_wymienia_ja_do_sprawdzenia(tmp_path, conn, kontekst):
+    # Znacznik od 1.09.2026. Lista za październik zatwierdzona ze składką 8000 zł × 1,5 % = 120,00 zł. Znacznik kończy
+    # się 15.10.2026, w połowie miesiąca, więc składkę za październik trzeba sprawdzić. Oczekiwane: uwaga z 2026-10.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa_id = _umowa(cfg, conn, kontekst)
+    uslugi_place.ustaw_znacznik_fep(
+        cfg, conn, kontekst=kontekst, umowa_id=umowa_id, od_dnia_tekst="2026-09-01", podstawa="pod ziemią"
+    )
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-10", [(umowa_id, "8000.00")])
+
+    wynik = uslugi_place.zakoncz_znacznik_fep(
+        cfg, conn, kontekst=kontekst, umowa_id=umowa_id, do_dnia_tekst="2026-10-15"
+    )
+
+    assert len(wynik.uwagi) == 1
+    assert "2026-10" in wynik.uwagi[0]
+    assert "trzeba sprawdzić" in wynik.uwagi[0]
+
+
+def test_zakonczenie_z_ostatnim_dniem_miesiaca_bez_uwagi_za_ten_miesiac(tmp_path, conn, kontekst):
+    # Znacznik od 1.09.2026, lista za wrzesień zatwierdzona ze składką 120,00 zł. Znacznik kończy się 30.09.2026,
+    # czyli ostatnim dniem umowy w tym miesiącu: wrzesień zostaje w całości objęty FEP i nie ma czego korygować.
+    # Oczekiwane: brak uwag.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa_id = _umowa(cfg, conn, kontekst)
+    uslugi_place.ustaw_znacznik_fep(
+        cfg, conn, kontekst=kontekst, umowa_id=umowa_id, od_dnia_tekst="2026-09-01", podstawa="pod ziemią"
+    )
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-09", [(umowa_id, "8000.00")])
+
+    wynik = uslugi_place.zakoncz_znacznik_fep(
+        cfg, conn, kontekst=kontekst, umowa_id=umowa_id, do_dnia_tekst="2026-09-30"
+    )
+
+    assert wynik.uwagi == ()
