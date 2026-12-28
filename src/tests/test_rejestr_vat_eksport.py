@@ -131,3 +131,19 @@ def test_eksportuj_wszystko_zwraca_obie_sciezki(conn, tmp_path):
     assert nazwy == {"rejestr-vat-sprzedaz-2026.csv", "rejestr-vat-zakup-2026.csv"}
     for p in pliki:
         assert p.is_file()
+
+
+def test_eksport_sprzedaz_pomija_fakture_odrzucona(conn, tmp_path):
+    """Faktura przyjęta (1000,00 zł netto, VAT 230,00 zł) i faktura odrzucona w KSeF z takim samym wierszem rejestru.
+    JPK bierze tylko przyjętą, więc CSV ma jeden wiersz z K_19 = 1000.00 i K_20 = 230.00."""
+    przyjeta = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1")
+    odrzucona = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2", status="odrzucona", nr_ksef=None)
+    rv.zasilanie_sprzedaz(conn, przyjeta)
+    rv.zasilanie_sprzedaz(conn, odrzucona)
+
+    sciezka = rv_eksport.eksportuj_sprzedaz(conn, 2026, tmp_path / "sprzedaz.csv")
+    with sciezka.open(encoding="utf-8", newline="") as f:
+        wiersze = list(csv.DictReader(f))
+
+    assert [w["faktura_sprzedazy_id"] for w in wiersze] == [str(przyjeta)]
+    assert (wiersze[0]["k_19"], wiersze[0]["k_20"]) == ("1000.00", "230.00")
