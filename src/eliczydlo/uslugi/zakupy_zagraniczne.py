@@ -1278,6 +1278,8 @@ class WynikKorektyImportuUslug:
     netto_pln: Decimal
     podatek_pln: Decimal
     uwaga_jpk: str
+    #: Zdanie o koszcie w KPiR, z korektą kosztu za miesiąc zakupu (`opis_kosztu_zakupu`), dla okna, strony i CLI.
+    koszt_opis: str = ""
 
 
 _GROSZ = Decimal("0.01")
@@ -1582,4 +1584,5 @@ def dodaj_korekte_importu_uslug(
                 netto_pln=netto_pln,
                 podatek_pln=podatek,
                 uwaga_jpk=uwaga,
+                koszt_opis=opis_kosztu_zakupu(ksiegowanie),
             )
