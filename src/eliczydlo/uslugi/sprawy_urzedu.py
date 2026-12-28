@@ -37,6 +37,19 @@ _TYTUL_POSTEPOWANIA: dict[str, str] = {
     "postepowanie_119g": "Postępowanie z art. 119g",
 }
 
+#: Napisy sposobów doręczenia i wysłania dla człowieka. Klucze zostają w bazie i w CLI.
+_SPOSOB: dict[str, str] = {
+    "bezposrednio": "bezpośrednio",
+    "awizo": "awizo",
+    "e_doreczenie": "e-doręczenie",
+    "e_us": "e-US",
+    "placowka": "placówka",
+    "urzad": "urząd",
+}
+
+#: Napisy roli w informacji MDR dla człowieka.
+_ROLA: dict[str, str] = {"promotor": "promotor", "korzystajacy": "korzystający"}
+
 
 @dataclass(frozen=True)
 class Sprawa:
@@ -140,15 +153,20 @@ def _pisma(conn: sqlite3.Connection, dzisiaj: date) -> list[_Pozycja]:
             assert w.doreczenie is not None  # pismo od organu zawsze ma doręczenie (`lista_pism`)
             otwarta = nieuniewazniony and w.zalatwione is None and w.id not in zamkniete_wezwania
             termin = w.termin_koniec if otwarta else None
-            opis = f"Doręczono {_pl(w.doreczenie)} ({w.sposob})"
+            # Awizo albo e-doręczenie nieodebrane jeszcze nie jest doręczone: doręczenie przyjdzie z upływem okresu.
+            if w.doreczenie > dzisiaj:
+                opis = f"Doręczenie zastępcze nastąpi {_pl(w.doreczenie)} ({_SPOSOB[w.sposob]})"
+            else:
+                opis = f"Doręczono {_pl(w.doreczenie)} ({_SPOSOB[w.sposob]})"
             if w.termin_koniec is not None:
                 opis += f", termin do {_pl(w.termin_koniec)}"
             czynnosci = _czynnosci_pisma_od_organu(w, nieuniewazniony)
             tytul = f"Pismo {w.znak} od {w.organ}"
         else:
-            otwarta = nieuniewazniony and w.zalatwione is None
+            # Odpowiedź z zachowanym terminem jest załatwiona. Bez dowodu albo po terminie została otwarta.
+            otwarta = nieuniewazniony and w.zalatwione is None and w.zachowany is not True
             termin = None
-            opis = f"Wysłano {_pl(w.data_zdarzenia)} ({w.sposob})"
+            opis = f"Wysłano {_pl(w.data_zdarzenia)} ({_SPOSOB[w.sposob]})"
             czynnosci = _czynnosci_pisma_do_organu(w, nieuniewazniony)
             tytul = f"Nasze pismo {w.znak} do {w.organ}"
         wynik.append(
@@ -196,8 +214,14 @@ def _kontrole(conn: sqlite3.Connection, dzisiaj: date) -> list[_Pozycja]:
     for w in uslugi_postepowania.lista(conn):
         otwarta = w.data_zakonczenia is None
         termin: date | None = None
+        dopisek = ""
         if otwarta and w.rodzaj == "postepowanie_119g" and w.data_doreczenia is not None:
-            termin = podatki_postepowania.koniec_terminu_119g(w.data_doreczenia)
+            koniec = podatki_postepowania.koniec_terminu_119g(w.data_doreczenia)
+            # Po końcu okna korekta nie ma już terminu do wykonania, zostaje tylko informacja (art. 81b § 1a).
+            if koniec >= dzisiaj:
+                termin = koniec
+            else:
+                dopisek = f", okno korekty (art. 81b § 1a) minęło {_pl(koniec)}"
         klucze: list[str] = []
         if otwarta:
             klucze.append("zakonczenie")
@@ -209,7 +233,7 @@ def _kontrole(conn: sqlite3.Connection, dzisiaj: date) -> list[_Pozycja]:
             _pozycja(
                 rodzaj="kontrola", wpis_id=w.id,
                 tytul=f"{_TYTUL_POSTEPOWANIA[w.rodzaj]} {w.podatek}",
-                opis=f"{podatki_postepowania.opis_zakresu(w)}, organ {w.organ}",
+                opis=f"{podatki_postepowania.opis_zakresu(w)}, organ {w.organ}{dopisek}",
                 termin=termin, otwarta=otwarta, czynnosci=tuple(klucze),
                 data_ref=w.data_zakonczenia or w.data_wszczecia, dzisiaj=dzisiaj,
             )
@@ -246,7 +270,12 @@ def _raty(conn: sqlite3.Connection, dzisiaj: date) -> list[_Pozycja]:
 def _interpretacje(conn: sqlite3.Connection, ksiegi_handlowe: bool, dzisiaj: date) -> list[_Pozycja]:
     wynik: list[_Pozycja] = []
     for i in podatki_ordynacja.lista_interpretacji(conn, ksiegi_handlowe):
-        otwarta = i.uniewazniono is None and i.zamkniecie is None
+        # Żywa: nie unieważniona i nie zamknięta. Z niej biorą się klucze, bo usługi zmiany i dni wyłączone
+        # przyjmują także wniosek już doręczony.
+        zywa = i.uniewazniono is None and i.zamkniecie is None
+        # Otwarta: wciąż czeka na coś. Brak doręczenia, albo doręczenie po terminie bez wydania (stan NIEZNANE).
+        # Wniosek wydany i doręczony w terminie jest załatwiony, a usługa zamknięcia takiego odmawia.
+        otwarta = zywa and (i.data_doreczenia is None or i.stan_wydania == reguly.NIEZNANE)
         termin = i.termin_wydania if otwarta and i.data_wydania is None else None
         # Te same warunki co w `uslugi.ordynacja`: daty, zmiana, dni wyłączone, zamknięcie i unieważnienie.
         zmiana = (
@@ -256,13 +285,13 @@ def _interpretacje(conn: sqlite3.Connection, ksiegi_handlowe: bool, dzisiaj: dat
             and (i.data_doreczenia is not None or i.milczaca_od is not None)
         )
         klucze: list[str] = []
-        if otwarta and (i.data_wydania is None or i.data_doreczenia is None):
+        if zywa and (i.data_wydania is None or i.data_doreczenia is None):
             klucze.append("daty")
         if zmiana:
             klucze.append("zmiana")
-        if otwarta:
+        if zywa:
             klucze.append("dni_wylaczone")
-        if otwarta and i.data_wydania is None and i.data_doreczenia is None:
+        if zywa and i.data_wydania is None and i.data_doreczenia is None:
             klucze.append("zamknij")
         if i.uniewazniono is None:
             klucze.append("uniewaznij")
@@ -284,7 +313,7 @@ def _mdr(conn: sqlite3.Connection, dzisiaj: date) -> list[_Pozycja]:
         otwarta = m.przekazano is None and m.uniewazniono is None
         if m.rodzaj == "schemat":
             tytul = "Schemat podatkowy (MDR-1)"
-            opis = f"Rola: {m.rola or 'brak'}"
+            opis = f"Rola: {_ROLA.get(m.rola or '', 'brak')}"
         else:
             tytul = f"Stosowanie schematu (MDR-3) za {m.rok}"
             opis = f"NSP: {m.nsp or 'brak'}"
@@ -313,7 +342,18 @@ def _mdr(conn: sqlite3.Connection, dzisiaj: date) -> list[_Pozycja]:
 def _pelnomocnictwa(conn: sqlite3.Connection, dzisiaj: date) -> list[_Pozycja]:
     wynik: list[_Pozycja] = []
     for p in podatki_ordynacja.lista_pelnomocnictw(conn):
-        otwarta = podatki_ordynacja.pelnomocnictwo_dziala(p, dzisiaj)
+        # Otwarte, dopóki nie unieważniono, nie minął koniec i nie odwołano go wcześniej. Przed początkiem
+        # pełnomocnictwo jeszcze nie działa, ale nie wygasło, więc też czeka na swoją datę.
+        otwarta = (
+            p.uniewazniono is None
+            and (p.data_do is None or dzisiaj <= p.data_do)
+            and (p.data_odwolania is None or dzisiaj < p.data_odwolania)
+        )
+        # Odwołanie z datą przyszłą kończy pełnomocnictwo tego dnia, więc to ono jest terminem.
+        if p.data_odwolania is not None:
+            termin = p.data_odwolania
+        else:
+            termin = p.data_do
         klucze: list[str] = []
         if p.uniewazniono is None and p.data_odwolania is None:
             klucze.append("odwolaj")
@@ -324,7 +364,7 @@ def _pelnomocnictwa(conn: sqlite3.Connection, dzisiaj: date) -> list[_Pozycja]:
                 rodzaj="pelnomocnictwo", wpis_id=p.id,
                 tytul=f"Pełnomocnictwo dla {p.pelnomocnik}",
                 opis=f"{podatki_ordynacja.RODZAJE_PELNOMOCNICTWA[p.rodzaj]}, zakres: {p.zakres}",
-                termin=p.data_do if otwarta else None, otwarta=otwarta, czynnosci=tuple(klucze),
+                termin=termin if otwarta else None, otwarta=otwarta, czynnosci=tuple(klucze),
                 data_ref=p.data_od, dzisiaj=dzisiaj,
             )
         )
