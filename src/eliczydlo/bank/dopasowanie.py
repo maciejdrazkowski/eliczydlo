@@ -1954,6 +1954,9 @@ def rozdziel_wplate(
             kod="bank.rozdzial_powtorzona_faktura",
         )
     with transakcja(conn):
+        # Najpierw rozliczenie w księgach: ogólna odmowa `sprawdz_niezajeta` w `_pobierz_pozycje_do_rozstrzygniecia` byłaby
+        # odpowiedzią złego rodzaju, a przyczyna i rada dla rozdziału są w tym helperze.
+        _odmow_rozdzialu_zaksiegowanej_platnosci(conn, pozycja_id)
         pozycja = _pobierz_pozycje_do_rozstrzygniecia(conn, pozycja_id)
         kwota = _dec(pozycja["kwota"])
         if kwota <= 0:
@@ -1962,7 +1965,6 @@ def rozdziel_wplate(
                 "`bank rozdziel-zakupu`.",
                 kod="bank.rozdzial_nie_wplata",
             )
-        _odmow_rozdzialu_zaksiegowanej_platnosci(conn, pozycja_id)
         waluta_rachunku = waluta_wyciagu(conn, pozycja["rachunek_wlasny"])
         if waluta_rachunku != "PLN":
             # Brak waluty w kartotece to nie waluta obca: odmowa mówi, co uzupełnić, zamiast zgadywać PLN.
@@ -2521,6 +2523,8 @@ def rozdziel_zaplate_zakupu(
                 kod="bank.rozdzial_kwota",
             )
     with transakcja(conn):
+        # Najpierw rozliczenie w księgach, jak w `rozdziel_wplate`: przed ogólną odmową pozycji.
+        _odmow_rozdzialu_zaksiegowanej_platnosci(conn, pozycja_id)
         pozycja = _pobierz_pozycje_do_rozstrzygniecia(conn, pozycja_id)
         kwota = -_dec(pozycja["kwota"])
         if kwota <= 0:
@@ -2528,7 +2532,6 @@ def rozdziel_zaplate_zakupu(
                 f"Pozycja id={pozycja_id} nie jest wydatkiem, więc nie rozdziela się jej na faktury zakupu.",
                 kod="bank.rozdzial_nie_wydatek",
             )
-        _odmow_rozdzialu_zaksiegowanej_platnosci(conn, pozycja_id)
         # Rozdział działa tylko w złotych. Brak rachunku albo waluty w kartotece to odmowa z podpowiedzią, a nie PLN.
         waluta_rachunku = waluta_wyciagu(conn, pozycja["rachunek_wlasny"])
         if waluta_rachunku != _PLN:
