@@ -2568,11 +2568,9 @@ def test_rodzaj_usluga_w_zapisie_pozycji_przyjmuja_szablon_i_zaliczka_w_wierszu_
     assert pozycja.wartosc_netto == Decimal("200.00")
 
 
-def test_plan_podobnej_zapisuje_ilosc_i_cene_z_przecinkiem_jak_formularz():
-    """Ilość 1,500 i cena 6,459 w planie zapisane tak jak w formularzu faktury. Zapis z kropką (6.459) czyta
-    `parsuj_kwote` jako tysiące, więc wystawienie z planu odmawia. Ręcznie: 1,500 × 6,459 = 9,6885 zł netto."""
-    from eliczydlo.core.kwoty import parsuj_kwote
-
+def test_plan_podobnej_zapisuje_ilosc_i_cene_z_kropka_jako_dane():
+    """Ilość 1.500 i cena 6.459 w planie zapisane jako dane: kropka, bez przecinka. Przecinek jest tylko w formularzu
+    i tam go dokłada wystawienie z planu."""
     pozycje = (
         PozycjaFaktury(
             nazwa="Stal", ilosc=Decimal("1.500"), jm="t", cena_netto=Decimal("6.459"), stawka_vat="23",
@@ -2581,10 +2579,40 @@ def test_plan_podobnej_zapisuje_ilosc_i_cene_z_przecinkiem_jak_formularz():
 
     wiersz = uslugi_kartoteka._wiersze_planu_z_pozycji(pozycje)[0]
 
-    assert wiersz["ilosc"] == "1,500"
-    assert wiersz["cena_netto"] == "6,459"
-    assert parsuj_kwote(wiersz["cena_netto"]) == Decimal("6.459")
-    assert parsuj_kwote(wiersz["ilosc"]) == Decimal("1.500")
+    assert wiersz["ilosc"] == "1.500"
+    assert wiersz["cena_netto"] == "6.459"
+
+
+def test_wystaw_z_planu_z_kropka_w_danych_liczy_ilosc_razy_cena(repo, capsys):
+    """Plan z pozycją 1.500 t po 6.459 zł netto, zapisaną z kropką, wystawia się z tymi wartościami. Czytnik formularza
+    czyta kropkę jako separator tysięcy (1.500 -> 1500, 6.459 -> 6459), więc bez zamiany na tekst formularza cena
+    wychodzi tysiąc razy za duża. Ręcznie: 1,500 × 6,459 = 9,6885 zł netto."""
+    _baza_do_wystawienia(repo, capsys)
+    assert _uruchom(
+        repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01", "--jst", "nie", "--gv", "nie",
+    ) == 0
+    capsys.readouterr()
+    pozycja_planu = {
+        "nazwa": "Stal", "ilosc": "1.500", "jm": "t", "cena_netto": "6.459", "stawka_vat": "23",
+        "zalacznik_15": False, "towar_zal15": None,
+    }
+    polaczenie = sqlite3.connect(repo / "dane" / "k.db")
+    try:
+        polaczenie.execute("UPDATE plan_faktury SET pozycje = ? WHERE id = 1", (json.dumps([pozycja_planu]),))
+        polaczenie.commit()
+    finally:
+        polaczenie.close()
+
+    assert _uruchom(
+        repo, "faktury", "wystaw-z-planu", "--plan", "1", "--data-wystawienia", "2026-07-01", "--tryb", "offline",
+    ) == 0
+    pozycje = _zapytaj(
+        repo, "SELECT p.ilosc, p.cena_netto FROM pozycja_faktury_sprzedaz p "
+        "JOIN faktura_sprzedazy f ON f.id = p.faktura_id WHERE f.numer = 'FV/2026/2'",
+    )
+    assert len(pozycje) == 1
+    assert Decimal(pozycje[0]["ilosc"]) == Decimal("1.500")
+    assert Decimal(pozycje[0]["cena_netto"]) == Decimal("6.459")
 
 
 def test_plan_podobnej_niesie_rodzaj_zal15_z_pozycji_zrodla():
