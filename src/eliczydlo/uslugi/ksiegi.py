@@ -2432,6 +2432,29 @@ def plan_naprawy_limitu_samochodu(conn: sqlite3.Connection, *, srodek_trwaly_id:
     return _plan_naprawy_limitu(conn, srodek_trwaly_id=srodek_trwaly_id)
 
 
+def samochod_osobowy_z_napedem(conn: sqlite3.Connection, srodek_trwaly_id: int) -> bool:
+    """Samochód osobowy z wpisanym napędem: tylko wtedy limit odpisu ma liczbową wartość. Czysty odczyt."""
+    if not _samochod_osobowy_do_naprawy(conn, srodek_trwaly_id):
+        return False
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT naped_samochodu FROM srodek_trwaly WHERE id = ?", (srodek_trwaly_id,)).fetchone()
+    return wiersz is not None and wiersz["naped_samochodu"] is not None
+
+
+def miesiace_nkup_do_naprawy(conn: sqlite3.Connection, *, okres_id: int) -> tuple[tuple[int, str], ...]:
+    """Odpisy samochodu osobowego z nkup do naprawy w okresie jako pary (składnik, miesiąc). Czysty odczyt: to te same
+    miesiące, które podgląd naprawy pokazuje do naprawy programem. Decyzje człowieka i okresy zamknięte są poza listą,
+    bo programem się ich nie naprawi."""
+    wynik: list[tuple[int, str]] = []
+    ids = [int(r[0]) for r in conn.execute("SELECT id FROM srodek_trwaly WHERE naped_samochodu IS NOT NULL ORDER BY id")]
+    for srodek_trwaly_id in ids:
+        if not _samochod_osobowy_do_naprawy(conn, srodek_trwaly_id):
+            continue
+        plan = _plan_naprawy_limitu(conn, srodek_trwaly_id=srodek_trwaly_id)
+        wynik.extend((srodek_trwaly_id, o.miesiac) for o in plan.naprawy if o.okres_id == okres_id)
+    return tuple(wynik)
+
+
 def zatwierdz_naprawe_limitu_samochodu(
     conn: sqlite3.Connection, *, kontekst: Kontekst, srodek_trwaly_id: int, kod: str
 ) -> WynikNaprawyLimitu:
@@ -2625,7 +2648,10 @@ def zamknij_okres(
     `uslugi.kpir.zamknij_miesiac_i_eksportuj` jest jedyną drogą do
     zamknięcia miesiąca KPiR. Sama nieodwracalność stoi jednak niżej, w
     wyzwalaczach migracji 0036: warstwa usług pilnuje koperty i
-    kolejności, nie granicy."""
+    kolejności, nie granicy.
+
+    Odmawia też, gdy nkup z limitu samochodu w okresie nie jest naprawiony: pieczęć odcina okres, więc
+    podatek liczony z tego nkup zostałby na zawsze. Komunikat jest ten sam co przy liczeniu CIT."""
     with operacja(conn, kontekst):
         okres = ksiegi_model.okres_po_id(conn, okres_id)
         if _dzis() <= okres.data_do:
@@ -2634,6 +2660,10 @@ def zamknij_okres(
                 "kończący rok obrotowy (art. 12 ust. 2 ustawy o rachunkowości), a zamknięcia nie da się cofnąć.",
                 kod="ksiegi.okres_trwa",
             )
+        # Import w ciele funkcji: `uslugi.cit` ciągnie ten moduł przez łańcuch importów.
+        from eliczydlo.uslugi import cit as uslugi_cit
+
+        uslugi_cit.wymagaj_aktualnego_nkup_limitu(conn, okres_id=okres_id, do_miesiaca=None)
         _wymagaj_kompletnych_ksiag(conn, okres)
         return ksiegi_zamkniecie.zamknij_okres(conn, okres_id=okres_id)
 
