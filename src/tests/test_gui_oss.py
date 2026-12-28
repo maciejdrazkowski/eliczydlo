@@ -377,6 +377,73 @@ def test_zestawienie_ioss_w_oknie_dodaje_wpis_i_pokazuje_go(qtbot, watek_oss, po
     assert "  nr 1: DE, stawka 19%: netto 120.00 EUR" in ekran._wynik.toPlainText()
 
 
+def _wpis_zestawienia_ioss_w_bazie(sciezka_bazy, netto: str) -> None:
+    """Wpis zestawienia za marzec 2027: DE, stawka 19 %, netto w EUR (dane fikcyjne)."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        conn.execute(
+            "INSERT INTO ioss_zestawienie (rok, miesiac, kraj, stawka_panstwa, netto, waluta) "
+            "VALUES (2027, 3, 'DE', '19', ?, 'EUR')",
+            (netto,),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _liczba_wpisow_zestawienia_ioss(sciezka_bazy) -> int:
+    conn = db.polacz(sciezka_bazy)
+    try:
+        return conn.execute("SELECT COUNT(*) FROM ioss_zestawienie").fetchone()[0]
+    finally:
+        conn.close()
+
+
+def test_usuniecie_wpisu_ioss_bez_zgody_nic_nie_znika(qtbot, watek_oss, pomost_zadan, monkeypatch):
+    """Przed usunięciem okno czyta opis wpisu i pyta o zgodę z jego treścią. Wpis DE, stawka 19, netto
+    3000.00 EUR: w potwierdzeniu muszą być kraj i kwota, a odpowiedź Nie zostawia wiersz w bazie.
+    MUTACJA: usuń `potwierdz_nieodwracalne` z `usun_ioss_zestawienie` — test czerwienieje."""
+    from eliczydlo.gui.screens.oss import _POL_IOSS_ZESTAWIENIE_OPIS
+
+    cfg, watek, sciezka_bazy = watek_oss
+    _wpis_zestawienia_ioss_w_bazie(sciezka_bazy, netto="3000.00")
+    ekran = EkranOss(cfg, watek)
+    qtbot.addWidget(ekran)
+    skutki: list[str] = []
+
+    def _odpowiedz_nie(*_a, **kwargs):
+        skutki.append(kwargs["skutki"])
+        return False
+
+    monkeypatch.setattr(ekran_oss, "potwierdz_nieodwracalne", _odpowiedz_nie)
+    ekran._id_wpisu_ioss.setText("1")
+    with pomost_zadan.czekaj_na(qtbot, _POL_IOSS_ZESTAWIENIE_OPIS, timeout=5000):
+        ekran.usun_ioss_zestawienie()
+
+    assert len(skutki) == 1
+    assert "DE" in skutki[0] and "3000.00" in skutki[0]
+    assert _liczba_wpisow_zestawienia_ioss(sciezka_bazy) == 1
+    assert "anulowane" in ekran._wynik.toPlainText()
+
+
+def test_usuniecie_wpisu_ioss_po_zgodzie_usuwa_i_podaje_opis(qtbot, watek_oss, pomost_zadan, monkeypatch):
+    """Po zgodzie wpis znika, a komunikat po usunięciu niesie ten sam opis, który był w potwierdzeniu."""
+    from eliczydlo.gui.screens.oss import _POL_IOSS_ZESTAWIENIE_OPIS, _POL_IOSS_ZESTAWIENIE_USUN
+
+    cfg, watek, sciezka_bazy = watek_oss
+    _wpis_zestawienia_ioss_w_bazie(sciezka_bazy, netto="3000.00")
+    ekran = EkranOss(cfg, watek)
+    qtbot.addWidget(ekran)
+    monkeypatch.setattr(ekran_oss, "potwierdz_nieodwracalne", lambda *_a, **_k: True)
+
+    ekran._id_wpisu_ioss.setText("1")
+    with pomost_zadan.czekaj_na(qtbot, _POL_IOSS_ZESTAWIENIE_OPIS, _POL_IOSS_ZESTAWIENIE_USUN, timeout=5000):
+        ekran.usun_ioss_zestawienie()
+
+    assert _liczba_wpisow_zestawienia_ioss(sciezka_bazy) == 0
+    assert "03.2027, DE, stawka 19, netto 3000.00 EUR" in ekran._wynik.toPlainText()
+
+
 def test_odnotowanie_bez_kwartalu_odmawia(qtbot, watek_oss):
     """Bez wybranego kwartału ekran nie zgaduje I kwartału: odmowa przed wysłaniem polecenia."""
     cfg, watek, _ = watek_oss

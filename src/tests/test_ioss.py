@@ -934,6 +934,29 @@ def test_usuniety_wpis_zestawienia_zostawia_slad_z_pelnymi_danymi(cfg_i_baza):
     assert "DE" in slady[0][0] and "3000.00" in slady[0][0] and "19" in slady[0][0]
 
 
+def test_opis_wpisu_zestawienia_podaje_miesiac_kraj_stawke_i_netto(cfg_i_baza):
+    """Opis pokazywany przed usunięciem: numer, miesiąc MM.RRRR, kraj, stawka i netto z walutą.
+    Rachunek: wpis za marzec 2027, DE, stawka 19, netto 3000,00 EUR (dane fikcyjne); napis ma te same liczby.
+    MUTACJA: zamień `wpis.miesiac` na `wpis.rok` w opisie — test czerwienieje."""
+    cfg, conn = cfg_i_baza
+    _zgloszenie(conn)
+    wpis_id = _zestawienie(conn, miesiac=3, kraj="DE", stawka="19", netto="3000.00", waluta="EUR")
+    assert uslugi_oss.opis_wpisu_zestawienia_ioss(conn, id_wpisu=wpis_id) == (
+        f"wpis nr {wpis_id}: 03.2027, DE, stawka 19, netto 3000.00 EUR"
+    )
+    # Opis nie zmienia wpisu: odczyt przed potwierdzeniem zostawia zestawienie bez zmian.
+    assert len(uslugi_oss.zestawienia_ioss(conn, 2027, 3)) == 1
+
+
+def test_opis_brakujacego_wpisu_zestawienia_to_odmowa(cfg_i_baza):
+    """Brak wpisu o numerze to odmowa z kodem, a nie pusty opis, który okno zatwierdziłoby."""
+    cfg, conn = cfg_i_baza
+    _zgloszenie(conn)
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.opis_wpisu_zestawienia_ioss(conn, id_wpisu=999)
+    assert blad.value.kod == "ioss.brak_wpisu"
+
+
 def test_wpis_i_potwierdzenie_braku_sprzedazy_wykluczaja_sie(cfg_i_baza):
     cfg, conn = cfg_i_baza
     _zgloszenie(conn)

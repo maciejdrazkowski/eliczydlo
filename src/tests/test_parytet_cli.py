@@ -84,6 +84,9 @@ _ZAPIS_WEJSCIA_Z_BAJTOW: dict[Klucz, str] = {
     ),
 }
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.oss", "opis_wpisu_zestawienia_ioss"): (
+        "odczyt opisu wpisu zestawienia IOSS przed potwierdzeniem usunięcia w oknie i na stronie; CLI usuwa po numerze"
+    ),
     ("eliczydlo.uslugi.ordynacja", "podglad_pisma"): (
         "podgląd terminu pisma przed zapisem: tylko odczyt bez bazy i zapisu, pokazywany w oknie i na stronie"
     ),
