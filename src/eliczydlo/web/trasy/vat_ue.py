@@ -10,8 +10,6 @@ składa się w e-formularzu MF albo w e-Urzędzie Skarbowym.
 
 from __future__ import annotations
 
-from datetime import date
-
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
