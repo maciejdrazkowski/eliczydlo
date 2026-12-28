@@ -2439,15 +2439,6 @@ def plan_naprawy_limitu_samochodu(conn: sqlite3.Connection, *, srodek_trwaly_id:
     return _plan_naprawy_limitu(conn, srodek_trwaly_id=srodek_trwaly_id)
 
 
-def samochod_osobowy_z_napedem(conn: sqlite3.Connection, srodek_trwaly_id: int) -> bool:
-    """Samochód osobowy z wpisanym napędem: tylko wtedy limit odpisu ma liczbową wartość. Czysty odczyt."""
-    if not _samochod_osobowy_do_naprawy(conn, srodek_trwaly_id):
-        return False
-    conn.row_factory = sqlite3.Row
-    wiersz = conn.execute("SELECT naped_samochodu FROM srodek_trwaly WHERE id = ?", (srodek_trwaly_id,)).fetchone()
-    return wiersz is not None and wiersz["naped_samochodu"] is not None
-
-
 def miesiace_nkup_do_naprawy(conn: sqlite3.Connection, *, okres_id: int) -> tuple[tuple[int, str], ...]:
     """Odpisy samochodu osobowego z nkup do naprawy w okresie jako pary (składnik, miesiąc). Czysty odczyt: to te same
     miesiące, które podgląd naprawy pokazuje do naprawy programem. Decyzje człowieka i okresy zamknięte są poza listą,
