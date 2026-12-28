@@ -437,6 +437,7 @@ def test_ekrany_i_wydruk_zawieszonego_miesiaca_powstaja_bez_kodu_tytulu(tmp_path
         conn,
         miesiac_startowy="2027-01",
         miesiac_docelowy="2027-03",
+        dzisiaj=date(2027, 3, 28),
         nip_firmy=NIP,
         od_dzialalnosci=date(2027, 1, 1),
         koniec_dzialalnosci=None,
@@ -899,7 +900,7 @@ def _zeznanie_bez_pliku(conn: sqlite3.Connection) -> None:
 
 
 def test_naleznosc_z_zeznania_odejmuje_zaliczki_platnikow_i_malzonka(tmp_path, conn):
-    # Uwaga 1, przykład z zapisu: podatek z zeznania 17 200 zł, własne zaliczki 3 600 zł (1 900 zł za styczeń w terminie,
+    # Podatek z zeznania 17 200 zł, własne zaliczki 3 600 zł (1 900 zł za styczeń w terminie,
     # 1 700 zł na 10.03.2027 za luty, bez zaliczki za luty), zaliczki płatników (PIT-11) 6 000 zł, dopłata 7 600 zł.
     # Należność: 17 200 − 3 600 − 6 000 − 7 600 = 0. Zaliczka za styczeń zapłacona w terminie, więc odsetek nie ma.
     _przygotuj_rok(conn, koszt_lutego=None, przychod_stycznia="10000")
@@ -935,7 +936,7 @@ def test_bez_zaliczek_platnikow_naleznosc_z_zeznania_zostaje_w_calosci(tmp_path,
 
 
 def test_wyliczenie_bez_pliku_zeznania_mowi_ze_liczy_sie_bez_ulg_i_malzonka(tmp_path, conn):
-    # Uwaga 2. Liniowy, dochód 100 000 zł, zeznanie złożone bez pliku w rejestrze. Wyliczenie programu: 100 000 × 19 % =
+    # Liniowy, dochód 100 000 zł, zeznanie złożone bez pliku w rejestrze. Wyliczenie programu: 100 000 × 19 % =
     # 19 000 zł. Zaliczka 19 000 zł niezapłacona, więc dopłata z wyliczenia to 19 000 zł. Zdanie mówi, że to wyliczenie
     # bez ulg i małżonka, a nie kwota z zeznania. Bez ulg i małżonka w programie wyliczenie nie odmawia.
     # Wyliczenie roczne wymaga zamkniętych miesięcy i remanentu końcowego (0 zł, jak początkowy).
@@ -954,7 +955,7 @@ def test_wyliczenie_bez_pliku_zeznania_mowi_ze_liczy_sie_bez_ulg_i_malzonka(tmp_
 
 
 def test_odmowa_wyliczenia_zostawia_zaliczki_na_liscie_z_zastrzezeniem(tmp_path, conn):
-    # Uwaga 3 i 2. Liniowy, dochód 100 000 zł, zaliczka 19 000 zł niezapłacona, termin 22.02.2027. W programie jest PIT-11
+    # Liniowy, dochód 100 000 zł, zaliczka 19 000 zł niezapłacona, termin 22.02.2027. W programie jest PIT-11
     # z dochodem 50 000 zł: liniowe wyliczenie go nie obejmuje, więc odmawia. Zaliczki nie znikają z listy: zostają jako
     # dopłata z zastrzeżeniem (podatku z zeznania program nie zna), a odmowa idzie do nie_sprawdzono z powodem.
     _przygotuj_rok(conn, koszt_lutego=None, przychod_stycznia="100000")
@@ -983,7 +984,7 @@ def test_odmowa_wyliczenia_zostawia_zaliczki_na_liscie_z_zastrzezeniem(tmp_path,
 
 
 def test_wplata_odsetek_po_zeznaniu_zdejmuje_odsetki_a_nie_naleznosc(tmp_path, conn):
-    # Uwaga 4. Zaliczka 19 000 zł (dochód 100 000 zł × 19 %), termin 22.02.2027, bez wpłat. Zeznanie 10.04.2028 z podatkiem
+    # Zaliczka 19 000 zł (dochód 100 000 zł × 19 %), termin 22.02.2027, bez wpłat. Zeznanie 10.04.2028 z podatkiem
     # 19 000 zł z pliku, bez zaliczek płatników, więc dopłata 19 000 zł. Odsetki od zaliczki do 10.04.2028: 413 dni,
     # 19 000 × 10,50 % × 413 / 365 = 2 257,36 zł, czyli 2 257 zł. Wpłata 100 zł na odsetki (20.04.2028, rodzaj
     # odsetki_zaliczek_pit) zdejmuje je: 2 257 − 100 = 2 157 zł. Dopłata 19 000 zł zostaje: wpłata na odsetki nie wchodzi
@@ -1008,7 +1009,7 @@ def test_wplata_odsetek_po_zeznaniu_zdejmuje_odsetki_a_nie_naleznosc(tmp_path, c
 
 
 def test_podzial_wplaty_po_zeznaniu_proporcjonalnie_na_zaleglosc_i_odsetki(conn):
-    # Uwaga 5, art. 55 § 2 OP. Zaległość 10 000 zł, odsetki 1 000 zł, wpłata 5 000 zł: na odsetki 5 000 × 1 000 / 11 000 =
+    # Art. 55 § 2 OP. Zaległość 10 000 zł, odsetki 1 000 zł, wpłata 5 000 zł: na odsetki 5 000 × 1 000 / 11 000 =
     # 454,55 zł, na zaległość 4 545,45 zł. Zostaje zaległość 5 454,55 zł i odsetki 545,45 zł.
     pokryte, zostalo = uslugi_zaleglosci._podzial_wplat_po_zeznaniu(
         [(date(2028, 5, 3), Decimal("5000"))], Decimal("10000"), Decimal("1000")
@@ -1026,7 +1027,7 @@ def test_podzial_wplaty_po_zeznaniu_proporcjonalnie_na_zaleglosc_i_odsetki(conn)
 
 
 def test_plik_zeznania_sprzed_migracji_0483_bez_sumy_zaliczek_idzie_do_nie_sprawdzono(tmp_path, conn):
-    # Uwaga 1. Plik zapisany przed migracją 0483 nie ma sumy zaliczek płatników i małżonka (NULL). Zaliczka 19 000 zł
+    # Plik zapisany przed migracją 0483 nie ma sumy zaliczek płatników i małżonka (NULL). Zaliczka 19 000 zł
     # niezapłacona, plik z podatkiem 19 000 zł. Bez sumy program nie podaje należności: zero by ją zaniżyło. Odmowa idzie do
     # nie_sprawdzono z powodem, a zaliczka zostaje na liście jako dopłata z zastrzeżeniem (uwaga 3), bez kwoty z zeznania.
     _przygotuj_rok(conn, koszt_lutego=None, przychod_stycznia="100000")

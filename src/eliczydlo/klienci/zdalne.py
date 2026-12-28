@@ -355,6 +355,11 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         "pobierz_artefakty_miesiaca",
         # Lista dat zdarzeń z numerami wpisów do wycofania: numer ma być ten sam, który widzi serwer.
         "zdarzenia_podmiotu_z_id",
+        # Sytuacje liczą zaległości (XML zakupów i faktur leżą na serwerze) i skrzynkę pracy
+        # (certyfikat KSeF w sekretach serwera); kopia laptopa tych plików i sekretów nie ma.
+        "pobierz_sytuacje",
+        "pobierz_karte_sytuacji",
+        "katalog_sytuacji",
         # Próba wysyłki leży w bazie serwera; w kopii okna mogłoby jej jeszcze nie być.
         "otwarte_proby_wysylki_jpk",
         # Skrzynka czyta certyfikat KSeF z katalogu sekretów serwera; kopia laptopa sekretów nie ma,
@@ -416,6 +421,8 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_skladki_wspolnika_spolki",
     "cit8e_estonski",
     "dodaj_podstawe_estonski",
+    "zapisz_odpowiedz_sytuacji",
+    "zapisz_decyzje_sytuacji",
     "usun_podstawe_estonski",
     "cofnij_dywidende",
     "zapisz_dywidende",
@@ -488,7 +495,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "anuluj_zdarzenie_call_off",
     "zapisz_dowod_przemieszczenia",
     "zapisz_stawke_przemieszczenia",
-    "wycofaj_dostawe_art17",
+    "wycofaj_zakup_poza_ksef",
     "zapisz_kontrahenta",
     "dodaj_pozycje_listy_plac",
     "dokoncz_ksiegowanie",
@@ -648,8 +655,10 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_kod_qr_przelewu",
     "zapisz_okres_ubezpieczenia",
     "zamknij_okres_ubezpieczenia",
+    "usun_okres_ubezpieczenia",
     "dezaktywuj_osobe_ubezpieczenia",
     "przywroc_osobe_ubezpieczenia",
+    "popraw_osobe_ubezpieczenia",
     "popraw_podstawe_okresu",
     "zapisz_podstawe_mzp",
     "zapisz_okres_wspolnika",
@@ -661,6 +670,8 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "ustaw_chorobowa_wspolnika",
     "zapisz_podstawe_etatu",
     "zamknij_podstawe_etatu",
+    "popraw_podstawe_etatu",
+    "usun_podstawe_etatu",
     "zapisz_wniosek_pit11",
     "zapisz_pit4r",
     "zapisz_pit8ar",
@@ -834,6 +845,8 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     "sprawdz_vies_kontrahenta": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "rozstrzygnij_probe_ksef": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "wykonaj_ksef_pull": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
+    # Sprawdzenie identyfikatorów zbiorczych idzie zapytaniami do KSeF, więc klienta HTTP dokłada serwer.
+    "wykonaj_ksef_zbiorcze": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     # Dosyłka faktur offline: klienta KSeF dokłada serwer, tak jak przy wystawieniu; wysyłka jest nieodwracalna (lista niżej).
     "wykonaj_ksef_dosylke": OpisZapisu(dokladane_na_serwerze=("http",)),
     "ponow_wysylke_zapisanej": OpisZapisu(dokladane_na_serwerze=("http",)),
@@ -999,7 +1012,7 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "korekta_przeksztalcenia",
         # Wycofanie dostawy z art. 17 zostawia wiersze rejestru VAT ze znacznikiem, wypada z JPK i stornuje koszt w KPiR,
         # a cofnięcia nie ma, więc potwierdza się je przed zapisem.
-        "wycofaj_dostawe_art17",
+        "wycofaj_zakup_poza_ksef",
         # Odnotowanie korekty call-off zmienia stan BYŁO, z którego liczy się korekta VAT-UEK, a cofnięcia nie ma,
         # więc potwierdza się je przed zapisem.
         "odnotuj_korekte_call_off_vat_ue",

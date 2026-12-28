@@ -465,6 +465,7 @@ def zapisz_wplate(
     okres: str = Form(""),
     kwota_wplaty: str = Form(""),
     uwagi: str = Form(""),
+    zlozone_bez_tej_wplaty: bool = Form(False),
 ) -> Response:
     """Zapis wpłaty podatku do ewidencji. Napisy idą PROSTO do usługi
     (parsowanie kwoty i daty siedzi po stronie domeny); odmowa usługi
@@ -484,6 +485,7 @@ def zapisz_wplate(
                 kwota_wplaty,
                 uwagi,
                 kontekst=kon.kontekst(f"strona: zapis wpłaty {rodzaj.strip()} za okres {okres}"),
+                zlozone_bez_tej_wplaty=zlozone_bez_tej_wplaty,
             )
             # `zdanie` niesie numer wpisu i rok, w którym wpis jest w ewidencji (te same słowa co okno i CLI).
             return {"tekst": f"{wynik.zdanie} Odśwież stronę, aby zobaczyć przeliczone kwoty."}
@@ -1146,7 +1148,7 @@ def odnotuj_dra_kedu(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            id_wpisu = polecenia.odnotuj_zlozenie_dra_kedu(
+            zdanie = polecenia.odnotuj_zlozenie_dra_kedu(
                 kon.cfg,
                 kon.conn,
                 okres_dra,
@@ -1156,8 +1158,7 @@ def odnotuj_dra_kedu(
                 oczekiwany_sha256=sha256,
             )
             return {
-                "tekst": f"Odnotowano złożenie ZUS DRA za {okres_dra} (wpis #{id_wpisu} w rejestrze "
-                f"złożeń, SHA-256 pliku {sha256})."
+                "tekst": f"{zdanie} SHA-256 pliku {sha256}."
             }
 
         wynik, stan = operacje.jednorazowo(
@@ -1177,25 +1178,42 @@ def odnotuj_dra_kedu(
 # operacji (powtórka nie zapisuje drugi raz); odczyt składki nie zapisuje niczego.
 
 
+def _odpowiedz_okresu_wspolnika(request: Request, wynik: dict[str, str], stan: str) -> Response:
+    """Odpowiedź karty okresów wspólnika. Zmiana z uwagą o korekcie DRA (`uwagi` w wyniku) zostaje na ekranie: bez
+    przeładowania (`HX-Refresh`) i z odsyłaczem „Odśwież widok”, bo przeładowanie zgubiłoby uwagę do przepisania.
+    Samo potwierdzenie zmiany przeładowuje widok."""
+    ma_uwagi = bool(wynik.get("uwagi"))
+    return odpowiedz_wyniku(
+        request,
+        "Wspólnik jednoosobowej spółki z o.o.",
+        wynik,
+        stan,
+        odswiez_widok=not ma_uwagi,
+        odswiez=EKRAN.sciezka if ma_uwagi else "",
+    )
+
+
 @router.post("/podatki/wspolnik/okres")
 def zapisz_okres_wspolnika_strona(
     request: Request,
     obowiazuje_od: str = Form(""),
     obowiazuje_do: str = Form(""),
+    potwierdzam_korekte_dra: bool = Form(False),
     token_operacji: str = Form(""),
 ) -> Response:
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            id_nowy = polecenia.zapisz_okres_wspolnika(
+            id_nowy, uwagi = polecenia.zapisz_okres_wspolnika(
                 kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst("strona: wpis wspólnika do KRS"),
                 obowiazuje_od_tekst=obowiazuje_od.strip(),
                 obowiazuje_do_tekst=obowiazuje_do.strip() or None,
+                potwierdzam_korekte_dra=potwierdzam_korekte_dra,
             )
-            return {"tekst": f"Zapisano wpis wspólnika do KRS (okres nr {id_nowy})."}
+            return {"tekst": " ".join((f"Zapisano wpis wspólnika do KRS (okres nr {id_nowy}).", *uwagi)), "uwagi": " ".join(uwagi)}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,
@@ -1205,26 +1223,28 @@ def zapisz_okres_wspolnika_strona(
             skrot_danych=request.state.skrot_danych,
             odmowa_zwalnia_token=True,
         )
-    return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan, odswiez_widok=True)
+    return _odpowiedz_okresu_wspolnika(request, wynik, stan)
 
 
 @router.post("/podatki/wspolnik/zamknij")
 def zamknij_okres_wspolnika_strona(
     request: Request,
     obowiazuje_do: str = Form(""),
+    potwierdzam_korekte_dra: bool = Form(False),
     token_operacji: str = Form(""),
 ) -> Response:
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            id_okresu = polecenia.zamknij_okres_wspolnika(
+            id_okresu, uwagi = polecenia.zamknij_okres_wspolnika(
                 kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst("strona: wykreślenie wspólnika z KRS"),
                 obowiazuje_do_tekst=obowiazuje_do.strip(),
+                potwierdzam_korekte_dra=potwierdzam_korekte_dra,
             )
-            return {"tekst": f"Zapisano wykreślenie wspólnika z KRS (okres nr {id_okresu})."}
+            return {"tekst": " ".join((f"Zapisano wykreślenie wspólnika z KRS (okres nr {id_okresu}).", *uwagi)), "uwagi": " ".join(uwagi)}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,
@@ -1234,7 +1254,7 @@ def zamknij_okres_wspolnika_strona(
             skrot_danych=request.state.skrot_danych,
             odmowa_zwalnia_token=True,
         )
-    return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan, odswiez_widok=True)
+    return _odpowiedz_okresu_wspolnika(request, wynik, stan)
 
 
 @router.post("/podatki/wspolnik/tytul")
@@ -1308,6 +1328,7 @@ def popraw_okres_wspolnika_strona(
     obowiazuje_od: str = Form(""),
     obowiazuje_do: str = Form(""),
     okres_trwa: str = Form(""),
+    potwierdzam_korekte_dra: bool = Form(False),
     token_operacji: str = Form(""),
 ) -> Response:
     # Pusta data nie znaczy okresu bez końca: okres trwa tylko przy zaznaczeniu, a data razem z zaznaczeniem to sprzeczność.
@@ -1319,15 +1340,16 @@ def popraw_okres_wspolnika_strona(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            id_okresu = polecenia.popraw_okres_wspolnika(
+            id_okresu, uwagi = polecenia.popraw_okres_wspolnika(
                 kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst("strona: poprawa okresu wspólnika"),
                 okres_id=okres_id,
                 obowiazuje_od_tekst=obowiazuje_od.strip(),
                 obowiazuje_do_tekst=wykreslenie,
+                potwierdzam_korekte_dra=potwierdzam_korekte_dra,
             )
-            return {"tekst": f"Poprawiono okres wspólnika nr {id_okresu}."}
+            return {"tekst": " ".join((f"Poprawiono okres wspólnika nr {id_okresu}.", *uwagi)), "uwagi": " ".join(uwagi)}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,
@@ -1337,25 +1359,27 @@ def popraw_okres_wspolnika_strona(
             skrot_danych=request.state.skrot_danych,
             odmowa_zwalnia_token=True,
         )
-    return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan, odswiez_widok=True)
+    return _odpowiedz_okresu_wspolnika(request, wynik, stan)
 
 
 @router.post("/podatki/wspolnik/usun")
 def usun_okres_wspolnika_strona(
     request: Request,
     okres_id: int = Form(...),
+    potwierdzam_korekte_dra: bool = Form(False),
     token_operacji: str = Form(""),
 ) -> Response:
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            id_okresu = polecenia.usun_okres_wspolnika(
+            id_okresu, uwagi = polecenia.usun_okres_wspolnika(
                 kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst("strona: usunięcie okresu wspólnika"),
                 okres_id=okres_id,
+                potwierdzam_korekte_dra=potwierdzam_korekte_dra,
             )
-            return {"tekst": f"Usunięto okres wspólnika nr {id_okresu}."}
+            return {"tekst": " ".join((f"Usunięto okres wspólnika nr {id_okresu}.", *uwagi)), "uwagi": " ".join(uwagi)}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,
@@ -1365,7 +1389,7 @@ def usun_okres_wspolnika_strona(
             skrot_danych=request.state.skrot_danych,
             odmowa_zwalnia_token=True,
         )
-    return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan, odswiez_widok=True)
+    return _odpowiedz_okresu_wspolnika(request, wynik, stan)
 
 
 @router.post("/podatki/wspolnik/skladka")

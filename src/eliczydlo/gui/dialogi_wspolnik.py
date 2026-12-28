@@ -8,7 +8,7 @@ odmowa domenowa, którą pokazuje pod przyciskiem i w oknie błędu."""
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -126,6 +126,11 @@ class PanelWspolnika(QGroupBox):
             "Potwierdzam korektę DRA za rozliczone miesiące, które zmiana przelicza"
         )
         self._potwierdzenie_chorobowej.setObjectName("wspolnik_chorobowa_potwierdzenie")
+        # Jedno pole dla wpisu, wykreślenia, poprawki i usunięcia: każda z tych zmian przelicza te same miesiące.
+        self._potwierdzenie_okresu = PoleWyboruZawijane(
+            "Potwierdzam korektę DRA za rozliczone miesiące, które zmiana okresu przelicza"
+        )
+        self._potwierdzenie_okresu.setObjectName("wspolnik_okres_potwierdzenie")
 
         self._pole_miesiac = QLineEdit()
         self._pole_miesiac.setObjectName("wspolnik_miesiac")
@@ -196,6 +201,7 @@ class PanelWspolnika(QGroupBox):
         uklad.addLayout(uklad_chorobowej)
         uklad.addLayout(uklad_okresu)
         uklad.addLayout(uklad_poprawki)
+        uklad.addWidget(self._potwierdzenie_okresu)
         uklad.addLayout(uklad_skladka)
         uklad.addWidget(self._komunikat)
 
@@ -230,6 +236,7 @@ class PanelWspolnika(QGroupBox):
         self._pole_chorobowa_od.clear()
         self._potwierdzenie_daty.setChecked(False)
         self._potwierdzenie_chorobowej.setChecked(False)
+        self._potwierdzenie_okresu.setChecked(False)
         self._pole_miesiac.clear()
         self._wybor_okresu.clear()
         self._pole_popraw_od.clear()
@@ -243,6 +250,7 @@ class PanelWspolnika(QGroupBox):
             polecenia.zapisz_okres_wspolnika,
             obowiazuje_od_tekst=self._pole_wpis.text().strip(),
             obowiazuje_do_tekst=self._pole_wykreslenie.text().strip() or None,
+            potwierdzam_korekte_dra=self._potwierdzenie_okresu.isChecked(),
             opis="Wpis wspólnika do KRS",
         )
 
@@ -252,6 +260,7 @@ class PanelWspolnika(QGroupBox):
             _POL_ZAMKNIJ,
             polecenia.zamknij_okres_wspolnika,
             obowiazuje_do_tekst=self._pole_wykreslenie.text().strip(),
+            potwierdzam_korekte_dra=self._potwierdzenie_okresu.isChecked(),
             opis="Wykreślenie wspólnika z KRS",
         )
 
@@ -308,6 +317,7 @@ class PanelWspolnika(QGroupBox):
             okres_id=int(numer),
             obowiazuje_od_tekst=self._pole_popraw_od.text().strip(),
             obowiazuje_do_tekst=self._pole_popraw_do.text().strip(),
+            potwierdzam_korekte_dra=self._potwierdzenie_okresu.isChecked(),
             opis="Poprawka okresu wspólnika",
         )
 
@@ -332,6 +342,7 @@ class PanelWspolnika(QGroupBox):
             _POL_USUN,
             polecenia.usun_okres_wspolnika,
             okres_id=int(numer),
+            potwierdzam_korekte_dra=self._potwierdzenie_okresu.isChecked(),
             opis="Usunięcie okresu wspólnika",
         )
 
@@ -370,16 +381,26 @@ class PanelWspolnika(QGroupBox):
         elif id_polecenia == _POL_CHOROBOWA:
             self._komunikat.setText(str(wynik))
         elif id_polecenia == _POL_OKRES:
-            self._komunikat.setText(f"Zapisano wpis wspólnika do KRS (okres nr {wynik}).")
+            numer, uwagi = cast(tuple[int, tuple[str, ...]], wynik)
+            self._komunikat.setText(" ".join((f"Zapisano wpis wspólnika do KRS (okres nr {numer}).", *uwagi)))
+            self._potwierdzenie_okresu.setChecked(False)
             self._wczytaj_okresy_po_zapisie()
         elif id_polecenia == _POL_ZAMKNIJ:
-            self._komunikat.setText(f"Zapisano wykreślenie wspólnika z KRS (okres nr {wynik}).")
+            numer, uwagi = cast(tuple[int, tuple[str, ...]], wynik)
+            self._komunikat.setText(
+                " ".join((f"Zapisano wykreślenie wspólnika z KRS (okres nr {numer}).", *uwagi))
+            )
+            self._potwierdzenie_okresu.setChecked(False)
             self._wczytaj_okresy_po_zapisie()
         elif id_polecenia == _POL_POPRAW:
-            self._komunikat.setText(f"Poprawiono okres wspólnika nr {wynik}.")
+            numer, uwagi = cast(tuple[int, tuple[str, ...]], wynik)
+            self._komunikat.setText(" ".join((f"Poprawiono okres wspólnika nr {numer}.", *uwagi)))
+            self._potwierdzenie_okresu.setChecked(False)
             self._wczytaj_okresy_po_zapisie()
         else:
-            self._komunikat.setText(f"Usunięto okres wspólnika nr {wynik}.")
+            numer, uwagi = cast(tuple[int, tuple[str, ...]], wynik)
+            self._komunikat.setText(" ".join((f"Usunięto okres wspólnika nr {numer}.", *uwagi)))
+            self._potwierdzenie_okresu.setChecked(False)
             self._wczytaj_okresy_po_zapisie()
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:

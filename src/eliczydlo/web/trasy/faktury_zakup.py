@@ -288,6 +288,7 @@ def faktury_zakup(request: Request) -> Response:
             "token_dowod_przemieszczenia": operacje.nowy_token(),
             "token_stawka_przemieszczenia": operacje.nowy_token(),
             "token_wycofaj_dostawe_art17": operacje.nowy_token(),
+            "token_wycofaj_import_uslug": operacje.nowy_token(),
             "token_anulowania_call_off": operacje.nowy_token(),
             "token_anulowania_zdarzenia": operacje.nowy_token(),
             "token_powrot_wylaczenia": operacje.nowy_token(),
@@ -331,10 +332,22 @@ def pobierz_z_ksef(
                 parametry,
                 kontekst=kon.kontekst("strona: pobranie faktur zakupu z KSeF"),
             )
+            # Sprawdzenie identyfikatorów zbiorczych idzie po pobraniu, z własnym tokenem: worker bierze zadania
+            # po kolei, a wspólny token dawałby konflikt tokenu.
+            zadanie_zbiorcze = kolejka.zlec(
+                kon.conn,
+                _token_zlecenia(token, {"zadanie": "ksef_zbiorcze"}),
+                "ksef_zbiorcze",
+                {"srodowisko": parametry["srodowisko"]},
+                kontekst=kon.kontekst("strona: sprawdzenie identyfikatorów zbiorczych po pobraniu"),
+            )
         except KolejkaError as blad:
             status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
             return fragment_zadania(request, None, blad=str(blad), status=status)
-    return fragment_zadania(request, zadanie, odnow_token="tok-pull")
+    # Dwa fragmenty w jednej odpowiedzi: przeglądarka odpytuje oba zadania, a ostrzeżenie zbiorczego trafia na stronę.
+    pobranie = fragment_zadania(request, zadanie, odnow_token="tok-pull")
+    zbiorcze = fragment_zadania(request, zadanie_zbiorcze)
+    return Response(content=bytes(pobranie.body) + bytes(zbiorcze.body), media_type=pobranie.media_type)
 
 
 @router.post("/faktury-zakup/kurs-nbp")
@@ -390,7 +403,7 @@ def pobierz_kurs_nbp(
         try:
             zadanie = kolejka.zlec(
                 kon.conn,
-                _token_zlecenia_kursu(token, parametry),
+                _token_zlecenia(token, parametry),
                 "kurs_nbp_pobierz",
                 parametry,
                 kontekst=kon.kontekst(f"strona: pobranie kursu NBP dla {kod} z dnia {dzien}"),
@@ -401,8 +414,8 @@ def pobierz_kurs_nbp(
     return fragment_zadania(request, zadanie)
 
 
-def _token_zlecenia_kursu(token: str, parametry: dict[str, str]) -> str:
-    """Token kolejki dla jednego zlecenia kursu. Przyciski PIT i VAT dzielą token formularza, a `kolejka.zlec`
+def _token_zlecenia(token: str, parametry: dict[str, str]) -> str:
+    """Token kolejki dla jednego zlecenia. Przyciski PIT i VAT dzielą token formularza, a `kolejka.zlec`
     odmawia tego samego tokenu z innymi parametrami (`kolejka.konflikt_tokenu`). Token wyliczony z
     parametrów daje każdemu zleceniu własny klucz, a to samo kliknięcie z tymi samymi danymi trafia w to
     samo zadanie, bo `UNIQUE(token_operacji)` nadal chroni przed podwójnym skutkiem."""
@@ -461,10 +474,11 @@ def uzupelnij_kurs(
             if wynik.zrodlo == "zapisany":
                 tekst = f"Kurs PIT był już zapisany ({wynik.kurs}, tabela {wynik.tabela})."
             else:
-                tekst = f"Uzupełniono kurs faktury {wynik.numer_faktury}: {wynik.kurs} (tabela {wynik.tabela})."
+                slowo = "Poprawiono" if wynik.poprawiono_pit else "Uzupełniono"
+                tekst = f"{slowo} kurs faktury {wynik.numer_faktury}: {wynik.kurs} (tabela {wynik.tabela})."
             tekst += f" Netto w złotych dla KPiR: {wynik.netto_pln} zł."
             if wynik.kurs_vat is not None:
-                tekst += f" Kurs VAT (art. 31a ustawy o VAT): {wynik.kurs_vat} (tabela {wynik.tabela_vat})."
+                tekst += f" {'Poprawiono kurs' if wynik.poprawiono_vat else 'Kurs'} VAT (art. 31a ustawy o VAT): {wynik.kurs_vat} (tabela {wynik.tabela_vat})."
             return {"wynik": tekst}
 
         wynik, stan = operacje.jednorazowo(
@@ -517,8 +531,9 @@ def dodaj_zagraniczna(
     co `kpir zaksieguj zakup-zagraniczny` i okno. Pola idą z formularza jako
     napisy (kwoty i kurs parsuje usługa); brak odpowiedzi „wliczyć obcy VAT
     do kosztów" to `None`, nie „nie" (reguła 5)."""
+    # Pusty wybór to brak kolumny: import usług przyjmie 15, a dostawa towaru art. 17 odmowi (`uslugi.zakupy_zagraniczne`).
     kolumna = kolumna_kosztu.strip()
-    if kolumna not in _KODY_KOLUMN:
+    if kolumna and kolumna not in _KODY_KOLUMN:
         raise HTTPException(status_code=400, detail="Wybierz kolumnę kosztu księgi (12–15).")
     odliczenie_napis = _odliczenie_importu(odliczenie)
     vat_koszty = vat_do_kosztow.strip()
@@ -561,7 +576,7 @@ def dodaj_zagraniczna(
                 usluga_zwolniona=None if not zwolniona_napis else zwolniona_napis == "tak",
                 vat_do_kosztow=None if not vat_koszty else vat_koszty == "tak",
                 opis=opis.strip() or None,
-                kolumna_kosztu=kolumna,
+                kolumna_kosztu=kolumna or None,
                 # Pusty wybór = zwykły zakup: formularz zagraniczny nie miał tego pola.
                 srodek_trwaly=srodek_trwaly.strip() == "tak",
                 odliczenie=odliczenie_napis,
@@ -606,6 +621,7 @@ def odliczenie_importu(
     vat_zaksiegowany: str = Form(""),
     proporcja_szacunkowa: str = Form(""),
     data_zaplaty: str = Form(""),
+    koszt_poza_programem: str = Form(""),
 ) -> Response:
     """Prawo do odliczenia importu usług dla faktury spoza KSeF zapisanej bez niego (sprzed migracji 0216).
     Ta sama funkcja co `rejestr-vat import-uslug-odliczenie` i okno. `rodzaj` idzie tylko przy zmianie
@@ -633,6 +649,7 @@ def odliczenie_importu(
                 vat_zaksiegowany=vat_zaksiegowany.strip() or None,
                 proporcja_szacunkowa=proporcja_szacunkowa.strip() or None,
                 data_zaplaty=data_zaplaty.strip() or None,
+                koszt_poza_programem=koszt_poza_programem.strip() == "tak",
             )
             return {
                 "wynik": f"Prawo do odliczenia importu zapisane dla faktury zakupu id={faktura_id.strip()}.{uwaga}"
@@ -856,21 +873,79 @@ def wycofaj_dostawe_art17(
     potwierdzam_inny_rok: str = Form(""),
 ) -> Response:
     """Wycofanie dostawy z art. 17 po id faktury zakupu: ta sama funkcja co `rejestr-vat dostawa-art17-anuluj`
-    i okno. Storno kosztu w KPiR wchodzi w miesiąc podanej daty. Cofnięcia nie ma, więc wymaga potwierdzenia
-    `ANULUJ DOSTAWĘ ART17 <id>`, które trasa sprawdza przed zapisem. `potwierdzam_inny_rok` to zaznaczenie
-    "storno wpada w inny rok niż zakup"; bez niego usługa odmawia."""
+    i okno. Potwierdzenie `ANULUJ DOSTAWĘ ART17 <id>` sprawdza trasa przed zapisem."""
+    return _wycofaj_zakup_poza_ksef_strona(
+        request,
+        token_operacji=token_operacji,
+        faktura_id=faktura_id,
+        data_storna=data_storna,
+        powod=powod,
+        potwierdzenie=potwierdzenie,
+        potwierdzam_inny_rok=potwierdzam_inny_rok,
+        slowo_potwierdzenia="ANULUJ DOSTAWĘ ART17",
+        tytul="Wycofanie dostawy z art. 17",
+        kontekst_opis="wycofanie dostawy art. 17",
+        rodzaj=polecenia.RODZAJ_DOSTAWA_ART17,
+    )
+
+
+@router.post("/faktury-zakup/import-uslug/wycofaj")
+def wycofaj_import_uslug(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_id: str = Form(""),
+    data_storna: str = Form(""),
+    powod: str = Form(""),
+    potwierdzenie: str = Form(""),
+    potwierdzam_inny_rok: str = Form(""),
+) -> Response:
+    """Wycofanie importu usług spoza KSeF po id faktury zakupu: ta sama funkcja co `rejestr-vat import-uslug-anuluj`
+    i okno. Potwierdzenie `ANULUJ IMPORT USŁUG <id>` sprawdza trasa przed zapisem."""
+    return _wycofaj_zakup_poza_ksef_strona(
+        request,
+        token_operacji=token_operacji,
+        faktura_id=faktura_id,
+        data_storna=data_storna,
+        powod=powod,
+        potwierdzenie=potwierdzenie,
+        potwierdzam_inny_rok=potwierdzam_inny_rok,
+        slowo_potwierdzenia="ANULUJ IMPORT USŁUG",
+        tytul="Wycofanie importu usług",
+        kontekst_opis="wycofanie importu usług",
+        rodzaj=polecenia.RODZAJ_IMPORT_USLUG,
+    )
+
+
+def _wycofaj_zakup_poza_ksef_strona(
+    request: Request,
+    *,
+    token_operacji: str,
+    faktura_id: str,
+    data_storna: str,
+    powod: str,
+    potwierdzenie: str,
+    potwierdzam_inny_rok: str,
+    slowo_potwierdzenia: str,
+    tytul: str,
+    kontekst_opis: str,
+    rodzaj: str,
+) -> Response:
+    """Wspólna trasa wycofania zakupu spoza KSeF: ta sama usługa co CLI i okno. Cofnięcia nie ma, więc trasa wymaga
+    potwierdzenia `<slowo> <id>` przed zapisem. `potwierdzam_inny_rok` to zaznaczenie "storno wpada w inny rok niż
+    zakup"; bez niego usługa odmawia."""
     id_faktury = _id_faktury_zakupu(faktura_id)
     with otworz(request, EKRAN) as kon:
-        sprawdz_potwierdzenie(potwierdzenie, f"ANULUJ DOSTAWĘ ART17 {id_faktury}")
+        sprawdz_potwierdzenie(potwierdzenie, f"{slowo_potwierdzenia} {id_faktury}")
 
         def wykonaj() -> dict[str, Any]:
-            komunikat = polecenia.wycofaj_dostawe_art17(
+            komunikat = polecenia.wycofaj_zakup_poza_ksef(
                 kon.cfg,
                 kon.conn,
-                kontekst=kon.kontekst(f"strona: wycofanie dostawy art. 17 faktury {id_faktury}"),
+                kontekst=kon.kontekst(f"strona: {kontekst_opis} faktury {id_faktury}"),
                 faktura_zakupu_id=id_faktury,
                 data_storna=data_storna,
                 powod=powod,
+                rodzaj=rodzaj,
                 potwierdzam_inny_rok=potwierdzam_inny_rok.strip() == "tak",
             )
             return {"wynik": komunikat}
@@ -878,13 +953,13 @@ def wycofaj_dostawe_art17(
         # Odmowy wycofania padają przed pierwszym zapisem (jedna transakcja), więc zwalniają token.
         wynik, stan = operacje.jednorazowo(
             kon.ust,
-            "wycofaj_dostawe_art17",
+            "wycofaj_zakup_poza_ksef",
             token_operacji,
             wykonaj,
             odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return odpowiedz_operacji(request, "Wycofanie dostawy z art. 17", wynik, stan)
+    return odpowiedz_operacji(request, tytul, wynik, stan)
 
 
 @router.get("/faktury-zakup/wylaczenia-otwarte")
@@ -1288,6 +1363,8 @@ def szczegoly(request: Request, faktura_id: int) -> Response:
             "waluta": w.waluta,
             # Kurs potrzebny w walucie obcej, gdy brakuje kursu PIT albo kursu VAT (ta sama reguła co okno).
             "bez_kursu": w.potrzebuje_kursu,
+            # Zapisany kurs w walucie, który wolno jeszcze poprawić ręcznie (ta sama reguła co usługa).
+            "kurs_do_poprawy": w.kurs_do_poprawy,
             # Ręczny wpis zapisuje kurs PIT; gdy ten jest, zostaje tylko pobranie z NBP.
             "tylko_nbp": w.kurs_nbp is not None,
             "kurs_nbp": w.kurs_nbp or "",
@@ -1434,8 +1511,10 @@ def _data_formularza(napis: str, pole: str) -> date:
 
 
 def _opis_zaksiegowania(wynik: Any) -> str:
-    if wynik.wpis_id is None and wynik.rejestr_vat_id is None:
+    if wynik.wpis_id is None and wynik.rejestr_vat_id is None and wynik.opis_kosztu is None:
         return "Sprzedawca testowy (api-test) — faktura NIE została zaksięgowana."
+    if wynik.wpis_id is None and wynik.rejestr_vat_id is None:
+        return f"Zaksięgowano korektę bez wpisu KPiR i bez wiersza rejestru VAT. {wynik.opis_kosztu}"
     if wynik.wpis_id is None:
         # Korekta tylko VAT zmienia okres odliczenia, więc zdanie o złożonym JPK idzie na stronę tak samo jak przy wpisie.
         zdanie = f"Zaksięgowano korektę tylko w VAT: rejestr VAT id={wynik.rejestr_vat_id}, bez wpisu KPiR. {wynik.opis_kosztu}"

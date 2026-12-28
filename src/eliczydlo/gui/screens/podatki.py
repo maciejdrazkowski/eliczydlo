@@ -56,6 +56,7 @@ from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (
     QFormLayout,
     QAbstractItemView,
+    QCheckBox,
     QComboBox,
     QDialog,
     QGroupBox,
@@ -603,6 +604,11 @@ class EkranPodatki(QWidget):
         self._pole_kwota_wplaty.setPlaceholderText("np. 432,54")
         self._pole_uwagi_wplaty = QLineEdit()
         self._pole_uwagi_wplaty.setPlaceholderText("uwagi (nieobowiązkowe)")
+        self._potwierdzenie_zlozonego_wplaty = QCheckBox(
+            "Wpłata jest przed złożeniem zeznania, a wpisuję ją z prawdziwą datą po potwierdzeniu "
+            "(tej wpłaty nie da się potem usunąć)"
+        )
+        self._potwierdzenie_zlozonego_wplaty.setObjectName("wplata_zlozone_bez_tej_wplaty")
         self._przycisk_zapisz_wplate = QPushButton("Zapisz wpłatę")
         self._przycisk_usun_wplate = QPushButton("Usuń zaznaczoną")
         self._przycisk_na_ryczalt = QPushButton("Zmień na zaliczkę ryczałtu…")
@@ -614,6 +620,7 @@ class EkranPodatki(QWidget):
         formularz_wplaty.addRow("Za okres:", self._pole_okres_wplaty)
         formularz_wplaty.addRow("Kwota:", self._pole_kwota_wplaty)
         formularz_wplaty.addRow("Uwagi:", self._pole_uwagi_wplaty)
+        formularz_wplaty.addRow("", self._potwierdzenie_zlozonego_wplaty)
 
         pasek_wplaty = QHBoxLayout()
         pasek_wplaty.addWidget(self._przycisk_zapisz_wplate)
@@ -1161,6 +1168,7 @@ class EkranPodatki(QWidget):
             self._pole_okres_wplaty.text(),
             self._pole_kwota_wplaty.text(),
             self._pole_uwagi_wplaty.text(),
+            zlozone_bez_tej_wplaty=self._potwierdzenie_zlozonego_wplaty.isChecked(),
             opis=(
                 f"Zapis wpłaty: {self._wybor_rodzaju_wplaty.currentText()} "
                 f"za okres {self._pole_okres_wplaty.text()}"
@@ -1385,6 +1393,7 @@ class EkranPodatki(QWidget):
             self._przycisk_zapisz_wplate.setEnabled(True)
             self._pole_kwota_wplaty.clear()
             self._pole_uwagi_wplaty.clear()
+            self._potwierdzenie_zlozonego_wplaty.setChecked(False)
             # Kwoty wykazane wyżej właśnie się zdezaktualizowały — mówimy o
             # tym wprost, zamiast zostawiać na ekranie nieaktualną zaliczkę
             # wyglądającą na aktualną.

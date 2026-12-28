@@ -124,6 +124,7 @@ MAPA: dict[str, Wpis] = {
     # Ewidencja wyposażenia na stronie środków trwałych (ta sama usługa co CLI `wyposazenie dodaj`).
     "dodaj_wyposazenie": Wpis("srodki_trwale", "2"),
     "wykonaj_ksef_pull": Wpis("faktury_zakup", "2"),
+    "wykonaj_ksef_zbiorcze": Wpis("faktury_zakup", "2"),
     "zaksieguj_fakture_zakupu": Wpis("faktury_zakup", "2"),
     "dodaj_zakup_zagraniczny": Wpis("faktury_zakup", "2"),
     "uzupelnij_adres_dostawcy_zakupu": Wpis("faktury_zakup", "2"),
@@ -143,7 +144,7 @@ MAPA: dict[str, Wpis] = {
     "zapisz_stawke_przemieszczenia": Wpis("faktury_zakup", "2"),
     "anuluj_call_off": Wpis("faktury_zakup", "2"),
     "anuluj_zdarzenie_call_off": Wpis("faktury_zakup", "2"),
-    "wycofaj_dostawe_art17": Wpis("faktury_zakup", "2"),
+    "wycofaj_zakup_poza_ksef": Wpis("faktury_zakup", "2"),
     "zapisz_raport_kasy": Wpis("faktury_sprzedaz", "2"),
     # Usunięcie błędnego raportu kasy (RO): okno, strona i CLI wołają tę samą funkcję.
     "usun_raport_kasy": Wpis("faktury_sprzedaz", "2"),
@@ -415,10 +416,14 @@ MAPA: dict[str, Wpis] = {
     # Kartoteka płacowa (`/kartoteka-placowa/podstawa-etatu-zamknij`) woła tę samą funkcję; jej test HTTP też ma
     # `@pokrywa_mutacje`, a mapa trzyma jeden ekran na funkcję.
     "zamknij_podstawe_etatu": Wpis("profile_ubezpieczeniowe", "5"),
+    "popraw_podstawe_etatu": Wpis("profile_ubezpieczeniowe", "5"),
+    "usun_podstawe_etatu": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_skladke_reczna": Wpis("profile_ubezpieczeniowe", "5"),
     "zamknij_okres_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
+    "usun_okres_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
     "dezaktywuj_osobe_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
     "przywroc_osobe_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
+    "popraw_osobe_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
     "popraw_podstawe_okresu": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_podstawe_mzp": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_ulge_skladkowa": Wpis("profile_ubezpieczeniowe", "5"),
@@ -649,6 +654,8 @@ BEZ_STRONY: dict[str, str] = {
     "zapisz_daty_interpretacji": "trasa w F23",
     "zaloz_podmiot": "strona nie zakłada podmiotów; centrum pokazuje procedurę `podmiot zaloz`, okno startu zakłada przez adapter",
     "dodaj_regule_konta": "regułę zapisuje przyjęcie paczki, a listę obsługuje CLI",
+    "zapisz_odpowiedz_sytuacji": "strona nie ma jeszcze ekranu sytuacji; zapis idzie przez `sytuacje odpowiedz`",
+    "zapisz_decyzje_sytuacji": "strona nie ma jeszcze ekranu sytuacji; zapis idzie przez `sytuacje wybierz|odloz|nie-dotyczy|zakoncz`",
     "usun_regule_konta": "regułę zapisuje przyjęcie paczki, a listę obsługuje CLI",
 }
 
@@ -657,4 +664,6 @@ BEZ_STRONY: dict[str, str] = {
 #: zamknięcia ekranu żąda wtedy wpięcia i testu ZASTĘPCY, nie oryginału.
 ZASTAPIONE_NA_STRONIE: dict[str, str] = {
     "zarejestruj_zalacznik_roczny": "zarejestruj_zalacznik_roczny_z_bajtow",
+    "importuj_csv_wyciagu": "importuj_csv_wyciagu_z_bajtow",
+    "importuj_mt940_wyciagu": "importuj_mt940_z_bajtow",
 }

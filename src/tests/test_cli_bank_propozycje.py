@@ -258,6 +258,14 @@ def test_decyzje_pokazuje_wszystkie_wplaty_podzialu_i_znika_po_cofnieciu(repo, c
     assert "Brak rozstrzygniętych propozycji." in capsys.readouterr().out
 
 
+def test_decyzje_zly_okres_odmawia_zamiast_pustej_listy(repo, capsys):
+    """Okres `2026/12` nie ma postaci RRRR-MM: odmowa z komunikatem, kod 1, a nie pusta lista z kodem 0.
+    Przed poprawką zapytanie po `substr(data_waluty, 1, 7)` nic nie znajdowało i CLI pisało
+    "Brak rozstrzygniętych propozycji."""
+    assert _uruchom(repo, "bank", "propozycje", "decyzje", "--okres", "2026/12") == 1
+    assert "RRRR-MM" in capsys.readouterr().out
+
+
 def test_cofnij_bez_decyzji_konczy_sie_bledem(repo, capsys):
     pozycja_id = _przygotuj_podatek(repo)
     capsys.readouterr()

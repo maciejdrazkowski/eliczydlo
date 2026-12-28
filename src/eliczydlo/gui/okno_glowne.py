@@ -1594,14 +1594,22 @@ class OknoGlowne(QMainWindow):
                 self._watek, _POL_KSIEGA, polecenia.pobierz_wiersze_ksiegi, int(self._okres[:4])
             )
         elif id_polecenia == _POL_EKSPORT:
-            if self._panel_eksportu_ksiegi is not None:
-                self._panel_eksportu_ksiegi.ustaw_pliki([str(wynik)])
-            QMessageBox.information(
-                self,
-                "Eksport zakończony",
-                f"Zapisano: {opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)}",
-            )
-            self._naglowek.status.gotowe("Eksport zakończony.")
+            if wynik is None:
+                QMessageBox.information(
+                    self,
+                    "Eksport księgi",
+                    f"Brak wpisów w księdze za rok {self._stan.rok_podatkowy}, plik nie powstał",
+                )
+                self._naglowek.status.gotowe("Brak wpisów w księdze.")
+            else:
+                if self._panel_eksportu_ksiegi is not None:
+                    self._panel_eksportu_ksiegi.ustaw_pliki([str(wynik)])
+                QMessageBox.information(
+                    self,
+                    "Eksport zakończony",
+                    f"Zapisano: {opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)}",
+                )
+                self._naglowek.status.gotowe("Eksport zakończony.")
         elif id_polecenia in (_POL_AKTUALIZACJA, _POL_AKTUALIZACJA_START):
             self._pokaz_wynik_aktualizacji(
                 cast(WynikSprawdzenia, wynik),

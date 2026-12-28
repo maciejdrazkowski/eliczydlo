@@ -138,6 +138,7 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.bledy import KonfiguracjaError, KpirError, KsiegiError, NieprawidloweDaneError, PodatkiError, nazwa_bledu
+from eliczydlo.core import pamiec_odczytu
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.jpk import dane as jpk_dane
@@ -272,6 +273,11 @@ OBOWIAZEK_SKLADKA_ZDROWOTNA = "Składka zdrowotna"
 _OBOWIAZKI_SKLADKOWE = frozenset(
     {"ZUS DRA", OBOWIAZEK_SKLADKA_ZDROWOTNA, uslugi_rozliczenie.NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA}
 )
+
+
+def czy_skladkowy(obowiazek: str) -> bool:
+    """Czy obowiązek to składka ZUS albo zdrowotna: od niej odsetki mają próg z 1 % minimalnego wynagrodzenia."""
+    return obowiazek in _OBOWIAZKI_SKLADKOWE
 
 #: Pierwszy rok zeznania, za który moduł sprawdza złożenie PIT-36L.
 #: Wcześniej program nie przygotowywał zeznania.
@@ -1289,6 +1295,15 @@ _ZDANIE_BRAK_XML_NA_KOPII = (
 
 
 def zaleglosci(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, dzisiaj: date | None = None, z_kopii: bool = False
+) -> Zaleglosci:
+    """Zaległości na `dzisiaj`. Cały rachunek idzie w jednym bloku pamięci odczytu: profile, kartoteki VAT,
+    ubezpieczeni i zawieszenia są czytane raz, a nie na każdy miesiąc. Szczegóły w `_zaleglosci`."""
+    with pamiec_odczytu.na_wywolanie():
+        return _zaleglosci(cfg, conn, dzisiaj=dzisiaj, z_kopii=z_kopii)
+
+
+def _zaleglosci(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, dzisiaj: date | None = None, z_kopii: bool = False
 ) -> Zaleglosci:
     """Wszystkie obowiązki po terminie od `cfg.data_rozpoczecia` do
