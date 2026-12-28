@@ -30,7 +30,7 @@ import pytest
 
 from eliczydlo import __version__
 from eliczydlo.core import db
-from eliczydlo.klienci import polecenia, wykonawca_zdalny, zdalne_kodek as kodek
+from eliczydlo.klienci import polecenia, sesja, wykonawca_zdalny, zdalne_kodek as kodek
 from eliczydlo.klienci.wykonawca_zdalny import (
     KOD_ARGUMENTY,
     KOD_BRAK_POTWIERDZENIA,
@@ -1374,6 +1374,48 @@ def test_rownolegle_zadanie_z_tym_samym_command_id_nie_wykonuje_adaptera_drugi_r
     assert len(odrzucone) == 1, wyniki
     _odmowa(odrzucone[0], KOD_COMMAND_ID_ZREALIZOWANY)
     assert len(wywolania) == 1
+
+
+def test_zapis_po_zmianie_bazy_przed_rezerwacja_odmawia_kopii_bez_adaptera(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Strona albo worker zapisuje do bazy po zrobieniu kopii, a przed rezerwacją `command_id`.
+
+    Atrapa `sesja.otworz_baze` dopisuje wiersz drugim połączeniem, zanim wykonawca dostanie połączenie do
+    zapisu. Kontrola świeżości jest w tej samej transakcji co rezerwacja, więc widzi ten zapis i odmawia.
+    Ręcznie: kopia ma znacznik `stary`, baza po dopisaniu wiersza ma inny znacznik, więc odmowa
+    `kopia_nieaktualna`. Adapter nie wykonuje się, a dziennik nie dostaje rezerwacji tego `command_id`.
+
+    Na kodzie sprzed poprawki kontrola przechodzi przed dopisaniem wiersza, adapter się wykonuje i
+    rezerwacja trafia do dziennika (asercja na `ok is False` pada).
+    """
+    stary = _znacznik(repo)
+    wywolania: list[int] = []
+    prawdziwy_otworz = sesja.otworz_baze
+
+    def otworz_z_zapisem_strony(cfg, **kwargs):  # noqa: ANN001, ANN003
+        polaczenie = prawdziwy_otworz(cfg, **kwargs)
+        zewnetrzne = sqlite3.connect(repo / "dane" / "k.db")
+        try:
+            zewnetrzne.execute(
+                "INSERT INTO dziennik_zdarzen (operacja, encja) VALUES (?, ?)", ("test.zapis_stronie", "test")
+            )
+            zewnetrzne.commit()
+        finally:
+            zewnetrzne.close()
+        return polaczenie
+
+    def adapter(cfg, conn, *, kontekst):  # noqa: ANN001
+        wywolania.append(1)
+        return "ok"
+
+    monkeypatch.setattr(sesja, "otworz_baze", otworz_z_zapisem_strony)
+    monkeypatch.setattr(polecenia, "sprawdz_integralnosc_bazy", adapter)
+    command_id = str(uuid.uuid4())
+    _, naglowek = _wykonaj(repo, "sprawdz_integralnosc_bazy", command_id=command_id, wersja_kopii=stary)
+    _odmowa(naglowek, KOD_KOPIA_NIEAKTUALNA)
+    assert wywolania == []
+    assert _dziennik_command(repo, command_id) == 0
 
 
 def test_wyjatek_systemowy_oddaje_na_laptop_sam_typ_a_tresc_idzie_do_logu(
