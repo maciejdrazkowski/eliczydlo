@@ -1009,7 +1009,9 @@ def test_zakupy_bez_numeru_w_opisie_nie_sprawdzaja_numeru_kazdej_faktury(conn, m
     oryginal = dop._caly_numer
 
     def _policz(numer: str, opis: str) -> bool:
-        wywolania.append(numer)
+        # Liczymy tylko numery faktur (`fz/…`), bo NIP dostawcy sprawdza osobna ścieżka i jest wspólny dla wszystkich.
+        if numer.startswith("fz/"):
+            wywolania.append(numer)
         return oryginal(numer, opis)
 
     monkeypatch.setattr(dop, "_caly_numer", _policz)
@@ -1040,6 +1042,7 @@ def test_zaplata_rr_bez_wpisu_zapisu_pokazuje_ostrzezenie_z_numerem_rr(cfg_rr, c
     from eliczydlo.bank import model as bank_model
     from tests.test_vat_rr_uslugi import _rolnik, _wystaw
 
+    _rachunek_wlasny(conn_rr, "PL61109010140000071219812874", "PLN")
     wynik = _wystaw(cfg_rr, conn_rr, _rolnik(conn_rr))
     fz_id, numer = conn_rr.execute(
         "SELECT faktura_zakupu_wystawienia_id, numer FROM faktura_rr WHERE id = ?", (wynik.id,)
