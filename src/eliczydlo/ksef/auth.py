@@ -102,11 +102,15 @@ def _cert_testowy_ephemeral(nip: str) -> tuple[str, sekrety.KluczPodpisu]:
 
 def _brak_certyfikatu(cfg: Konfiguracja, srodowisko: str) -> KsefError:
     if srodowisko == "demo":
+        plik = sekrety.sciezka_sekretu(cfg, 'ksef-demo.p12')
         return KsefError(
-            f"Brak certyfikatu KSeF dla środowiska 'demo' "
-            f"({sekrety.sciezka_sekretu(cfg, 'ksef-demo.p12')}). Pierwszy certyfikat logowania wystawia "
-            "aplikacja KSeF na demo, nie program: złóż wniosek o certyfikat w aplikacji KSeF "
-            "i zapisz plik .p12 w tym miejscu.", kod="ksef.auth")
+            f"Brak certyfikatu KSeF dla środowiska 'demo' ({plik}). Pierwszy certyfikat logowania wystawia "
+            "aplikacja KSeF na demo, nie program. Z aplikacji dostaniesz klucz (.key) i certyfikat (.crt) "
+            "w formacie PEM, a program czyta tylko plik .p12. Połącz je poleceniem "
+            f"`openssl pkcs12 -export -inkey KLUCZ.key -in CERTYFIKAT.crt -out {plik}`. "
+            "Hasło eksportu wpisz w secrets.toml w sekcji [ksef] jako haslo_p12_demo: "
+            "`sekrety zaszyfruj-haslo-p12` przyjmuje tylko test i prod, więc na demo hasło zostaje jawne "
+            "i program to ostrzega.", kod="ksef.auth")
     return KsefError(
         f"Brak certyfikatu KSeF dla środowiska '{srodowisko}' "
         f"({sekrety.sciezka_sekretu(cfg, f'ksef-{srodowisko}.p12')}) — produkcja "
