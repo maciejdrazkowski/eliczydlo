@@ -1959,6 +1959,9 @@ def dane_platnosci(
     KWARTALNEJ z `jpk.dane.zbierz_kwartal` (art. 103 ust. 2 ustawy o VAT);
     brak profilu obejmującego okres — kwota „—” z powodem, co uzupełnić.
     Symbol formularza w wierszu idzie za metodą (JPK_V7M albo JPK_V7K)."""
+    # Import leniwy: `uslugi.rozliczenie` importuje ten moduł. Składkę i wpłaty ryczałtu liczy ta sama funkcja co krok 6.
+    from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+
     sp_cywilna = uslugi_spolka.jest_spolka_cywilna(cfg)
     if sp_cywilna:
         # Spółka cywilna prowadzi KPiR, ale PIT i składkę płacą wspólnicy: brama księgi, nie brama PIT.
@@ -2021,6 +2024,11 @@ def dane_platnosci(
         )
         is not None
     )
+    # Zwykły miesiąc na ryczałcie (bez końca działalności): zaliczkę i składkę daje ewidencja ryczałtu, nie silnik PIT.
+    zwykly_ryczalt = (
+        koniec_dzialalnosci is None and not sp_cywilna and _miesiac_na_ryczalcie(conn, okres, cfg.data_rozpoczecia)
+    )
+    kwartalnie_zwykle = False
     termin_pit = termin_us
     if ryczalt_kwartalu and koniec_dzialalnosci is not None:
         kwota_skladka = Decimal("0")
@@ -2051,6 +2059,24 @@ def dane_platnosci(
             if isinstance(blad, PodatkiError) and blad.kod == "podatki.brak_profilu":
                 raise
             powod_pit = str(blad)
+    elif zwykly_ryczalt:
+        try:
+            kwartalnie_zwykle = uslugi_ryczalt.wplaty_kwartalne(conn, miesiac=okres)
+            if not kwartalnie_zwykle:
+                kwota_pit = uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac=okres).zaliczka
+            elif miesiac % 3 == 0:
+                kwartalna = uslugi_ryczalt.zaliczka_kwartalna(
+                    cfg, conn, rok=rok, kwartal=miesiac // 3, kurs_euro=None
+                )
+                kwota_pit, termin_pit = kwartalna.zaliczka, kwartalna.termin
+            else:
+                # Miesiąc 1 i 2 kwartału nie płaci zaliczki: znana zerowa kwota, jak przy VAT kwartalnym.
+                kwota_pit = Decimal("0")
+        except (PodatkiError, NieprawidloweDaneError, KpirError) as blad:
+            powod_pit = str(blad)
+        kwota_skladka, powod_skladki = uslugi_rozliczenie._skladka_zdrowotna_jdg(
+            cfg, conn, okres, dzisiaj, None, powod_pit
+        )
     elif not sp_cywilna:
         try:
             wynik = dane_zaliczki(cfg, conn, okres).wynik
@@ -2074,6 +2100,9 @@ def dane_platnosci(
             (sumy_ryczaltu.get(f"{rok}-{m:02d}", Decimal("0")) for m in range(miesiac - 2, miesiac + 1)),
             Decimal("0"),
         )
+    elif zwykly_ryczalt:
+        # Zwykły miesiąc na ryczałcie płaci PPE, więc wpłaty czyta ta sama suma co krok 6, a nie PIT-36L.
+        wplacono_pit = uslugi_rozliczenie._wplacono_zaliczke_ryczaltu(conn, okres)
     else:
         wplacono_pit = wplaty.sumy_po_okresach(
             conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok
@@ -2172,9 +2201,13 @@ def dane_platnosci(
         kwota_pit, wplacono_pit, termin_pit
     )
     rodzaj_pit = wplaty.RODZAJ_ZALICZKA_PIT
-    if ryczalt_kwartalu:
+    if ryczalt_kwartalu or zwykly_ryczalt:
         rodzaj_pit = wplaty.RODZAJ_ZALICZKA_RYCZALTU
-        nazwa_pit = "Zaliczka ryczałtu za kwartał (PIT-28)"
+        nazwa_pit = (
+            "Zaliczka ryczałtu za kwartał (PIT-28)"
+            if ryczalt_kwartalu or kwartalnie_zwykle
+            else "Zaliczka ryczałtu (PIT-28)"
+        )
         symbol_pit = podatki_mikrorachunek.SYMBOL_ZALICZKA_RYCZALTU
     kwota_skl_str, wplac_skl_str, do_skl_str, termin_skl_str, status_skl = _pozycja_kwotowa(
         kwota_skladka, wplacono_skladka, termin_us
@@ -2248,7 +2281,8 @@ def dane_platnosci(
     # z nazwą brakującej kwoty, a nie cichą sumą reszty.
     naleznosci: list[tuple[str, Decimal | None, Decimal, date]] = []
     if not sp_cywilna:
-        naleznosci.append(("ryczałt" if ryczalt_kwartalu else "PIT", kwota_pit, wplacono_pit, termin_pit))
+        nazwa_zaliczki = "ryczałt" if ryczalt_kwartalu or zwykly_ryczalt else "PIT"
+        naleznosci.append((nazwa_zaliczki, kwota_pit, wplacono_pit, termin_pit))
         naleznosci.append(("składka zdrowotna", kwota_skladka, wplacono_skladka, termin_us))
     naleznosci.append(("VAT", kwota_vat, wplacono_vat, termin_vat))
     nieznane = [nazwa for nazwa, kwota, _wplacono, _termin in naleznosci if kwota is None]
