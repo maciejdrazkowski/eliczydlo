@@ -264,7 +264,8 @@ class WynikDosylkiPozycji:
     blad_domkniecia: str | None = None
     #: Błąd eksportu KPiR po zapisanej kolumnie 3 (zdanie z dziennika); `None`, gdy eksport się udał.
     blad_eksportu: str | None = None
-    #: `True` dla faktury przyjętej przez KSeF wcześniej, którą ten bieg nadrabiał, a nie dosyła.
+    #: `True` dla faktury przyjętej przez KSeF wcześniej, którą ten bieg nadrabiał, a nie dosyła, albo dla
+    #: faktury odrzuconej wcześniej, której ujęcie ten bieg zdejmował.
     nadrobienie: bool = False
 
 
@@ -318,6 +319,46 @@ def _nadrob_kolumne3_przyjetych(
                 )
             )
     return bledy
+
+
+def _nadrob_storno_odrzuconych(cfg: Konfiguracja, conn: sqlite3.Connection) -> list[WynikDosylkiPozycji]:
+    """Zdejmuje ujęcie faktur offline, które KSeF odrzucił przy dosyłce, a których storno przerwano.
+
+    `ksef.dosylka` zapisuje odrzucenie, a storno idzie dopiero potem, w osobnej transakcji. Proces przerwany
+    między tymi krokami zostawia fakturę 'odrzucona' z ujęciem w księgach. Dosyłka bierze tylko faktury 'offline',
+    więc żaden kolejny bieg by tego nie zdjął. Ten krok odpala się przy każdym biegu, także bez faktur do wysłania,
+    i jest idempotentny: po udanym stornie faktura znika z `odrzucone_z_zywym_ujeciem`. Odrzuconą online domyka
+    zastępcza, więc jej tu nie ruszamy."""
+    pozycje: list[WynikDosylkiPozycji] = []
+    for odrzucona in uslugi_faktury.odrzucone_z_zywym_ujeciem(conn):
+        if odrzucona.tryb_wystawienia != "offline":
+            continue
+        storno_nieudane = ksef_dosylka.storno_odrzuconej(
+            conn, odrzucona.faktura_id, lambda faktura_id: _storno_przy_odrzuceniu(cfg, conn, faktura_id)
+        )
+        # Eksport idzie tylko po udanym stornie: przy porażce księga się nie zmieniła.
+        kpir = UzupelnienieKolumny3() if storno_nieudane else _eksport_po_odrzuceniu(cfg, conn, odrzucona.faktura_id)
+        pozycje.append(
+            WynikDosylkiPozycji(
+                dosylka=ksef_dosylka.WynikDosylkiFaktury(
+                    faktura_id=odrzucona.faktura_id,
+                    numer=odrzucona.numer,
+                    nr_ksef=None,
+                    status="odrzucona",
+                    powod_odrzucenia=odrzucona.powod_odrzucenia,
+                    storno_nieudane=storno_nieudane,
+                ),
+                kpir_wpis_id=None,
+                brak_wpisu_kpir=False,
+                brak_dekretu=False,
+                kolumna_juz_wypelniona=None,
+                uzupelniono_teraz=False,
+                eksport=kpir.eksport,
+                blad_domkniecia=kpir.blad,
+                nadrobienie=True,
+            )
+        )
+    return pozycje
 
 
 def _tresc_przerwanej_dosylki(
@@ -408,6 +449,8 @@ def dosylka_i_eksportuj(
         # Faktury przyjęte wcześniej, którym księga nie została domknięta, nadrabiamy na starcie; ich błędy
         # idą w wyniku razem z dosyłką, a nie jako wyjątek przed pierwszą wysyłką.
         pozycje: list[WynikDosylkiPozycji] = _nadrob_kolumne3_przyjetych(cfg, conn)
+        # Storno odrzuconej faktury, której przerwano, też nadrabiamy na starcie, także bez faktur do wysłania.
+        pozycje += _nadrob_storno_odrzuconych(cfg, conn)
 
         # Czy partia cokolwiek wysłała (otwarta próba albo przyjęta faktura) i która próba jest otwarta.
         # Odmowa sprzed pierwszej wysyłki nie może dostać opakowania, które mówiłoby, że coś poszło.

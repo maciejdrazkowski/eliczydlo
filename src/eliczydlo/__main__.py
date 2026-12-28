@@ -8086,6 +8086,18 @@ def _wypisz_pozycje_dosylki(pozycje: list) -> None:
 
     for pozycja in pozycje:
         wynik = pozycja.dosylka
+        if pozycja.nadrobienie and wynik.status == "odrzucona":
+            # Odrzucona faktura bez numeru KSeF: tu chodzi o zdjęcie ujęcia po przerwanym storno, nie o kolumnę 3.
+            if wynik.storno_nieudane:
+                print(f"NIE UDAŁO SIĘ zdjąć ujęcia odrzuconej faktury {wynik.numer} (id={wynik.faktura_id}): "
+                      f"{wynik.storno_nieudane}")
+            else:
+                print(f"Zdjęto ujęcie odrzuconej faktury {wynik.numer} (id={wynik.faktura_id}), bo poprzednie storno przerwano.")
+            if wynik.powod_odrzucenia:
+                print(f"  ODRZUCONA przez KSeF: {wynik.powod_odrzucenia}")
+            _wypisz_bledy_domkniecia(pozycja)
+            _wypisz_eksport(pozycja.eksport)
+            continue
         if pozycja.nadrobienie:
             print(
                 f"BŁĄD: faktura {wynik.numer} (id={wynik.faktura_id}) ma numer KSeF {wynik.nr_ksef}, "

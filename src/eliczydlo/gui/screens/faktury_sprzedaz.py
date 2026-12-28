@@ -691,6 +691,8 @@ class EkranFakturySprzedazy(QWidget):
             if wynik.storno_nieudane:
                 zdanie += f"; NIE UDAŁO SIĘ zdjąć ujęcia: {wynik.storno_nieudane}"
             linie.append(zdanie)
+            if pozycja.nadrobienie and wynik.status == "odrzucona" and not wynik.storno_nieudane:
+                linie.append("  Ujęcie zdjęte, bo poprzednie storno przerwano.")
             if pozycja.blad_domkniecia:
                 linie.append(
                     f"  BŁĄD: kolumna 3 KPiR NIE uzupełniona: {pozycja.blad_domkniecia}. Ponów dosyłkę, nadrobi ją."

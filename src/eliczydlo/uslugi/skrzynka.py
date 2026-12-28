@@ -134,6 +134,7 @@ from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import diagnostyka as uslugi_diagnostyka
 from eliczydlo.uslugi import harmonogram as uslugi_harmonogram
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from eliczydlo.uslugi import kontrole as uslugi_kontrole
@@ -7333,39 +7334,14 @@ def _pozycje_odrzuconych_w_ksiegach(conn: sqlite3.Connection) -> tuple[PozycjaSk
     (suma kolumn 9 i 10 niezerowa), wiersz rejestru VAT albo czynny dekret główny lub pomocniczy. Stan liczy się
     z bazy, bez osobnej tabeli, więc pozycja znika, gdy ujęcia już nie ma. Waga wysoka, bo przychód i VAT
     odrzuconej faktury są w księgach mimo odrzucenia."""
-    wiersze = conn.execute(
-        """
-        SELECT f.id, f.numer
-          FROM faktura_sprzedazy AS f
-         WHERE f.status = 'odrzucona'
-           AND (
-               ROUND(COALESCE((
-                   SELECT SUM(k.kol9_wartosc_sprzedanych_towarow + k.kol10_pozostale_przychody)
-                     FROM kpir_wpis AS k
-                    WHERE k.zrodlo_typ = 'faktura_sprzedazy' AND k.zrodlo_id = f.id), 0), 2) <> 0
-            OR EXISTS (SELECT 1 FROM rejestr_vat_sprzedaz AS r WHERE r.faktura_sprzedazy_id = f.id)
-            OR EXISTS (
-                SELECT 1 FROM dekret AS d
-                  JOIN dokument AS dk ON dk.id = d.dokument_id
-                 WHERE dk.encja_typ = 'faktura_sprzedazy' AND dk.encja_id = f.id
-                   AND d.storno_do_dekretu_id IS NULL AND d.status IN ('roboczy', 'zatwierdzony'))
-            OR EXISTS (
-                SELECT 1 FROM dekret_pomocniczy_faktury AS p
-                  JOIN dekret AS d ON d.id = p.dekret_id
-                 WHERE p.faktura_id = f.id
-                   AND d.storno_do_dekretu_id IS NULL AND d.status IN ('roboczy', 'zatwierdzony'))
-           )
-         ORDER BY f.id
-        """
-    ).fetchall()
     return tuple(
         PozycjaSkrzynki(
-            identyfikator=f"odrzucona-w-ksiegach:{wiersz[0]}",
+            identyfikator=f"odrzucona-w-ksiegach:{faktura.faktura_id}",
             kategoria="Do decyzji",
             waga="Wysoki",
             tytul="Faktura odrzucona przez KSeF nadal stoi w księgach",
             zdanie=(
-                f"Faktura {wiersz[1]} została odrzucona przez KSeF, a jej ujęcie w KPiR, rejestrze VAT albo dekrecie "
+                f"Faktura {faktura.numer} została odrzucona przez KSeF, a jej ujęcie w KPiR, rejestrze VAT albo dekrecie "
                 "nie zostało zdjęte, bo storno się nie udało. Przychód i VAT są w księgach."
             ),
             termin=None,
@@ -7377,7 +7353,7 @@ def _pozycje_odrzuconych_w_ksiegach(conn: sqlite3.Connection) -> tuple[PozycjaSk
                 "i uzgodnij z biurem zdjęcie ujęcia. Pozycja zniknie, gdy ujęcia nie będzie w księgach."
             ),
         )
-        for wiersz in wiersze
+        for faktura in uslugi_faktury.odrzucone_z_zywym_ujeciem(conn)
     )
 
 

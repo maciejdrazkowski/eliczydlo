@@ -18,7 +18,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
-from typing import Callable
+from typing import Callable, NamedTuple
 
 import httpx
 from lxml import etree
@@ -1567,6 +1567,47 @@ def wycofaj_ujecie_odrzuconej_dosylki(cfg: Konfiguracja, conn: sqlite3.Connectio
         (faktura_id,),
     ).fetchone()
     _zdejmij_ujecie(cfg, conn, odrzucona, numer_zastepczej=None)
+
+
+class OdrzuconaZUjeciem(NamedTuple):
+    """Faktura sprzedaży odrzucona przez KSeF, której ujęcie w księgach jeszcze stoi."""
+
+    faktura_id: int
+    numer: str
+    tryb_wystawienia: str
+    powod_odrzucenia: str | None
+
+
+def odrzucone_z_zywym_ujeciem(conn: sqlite3.Connection) -> tuple[OdrzuconaZUjeciem, ...]:
+    """Faktury sprzedaży odrzucone przez KSeF, których ujęcie nadal stoi w księgach: czynny wpis KPiR (suma kolumn 9
+    i 10 niezerowa), wiersz rejestru VAT albo czynny dekret główny lub pomocniczy. Stan liczy się z bazy, bez osobnej
+    tabeli, więc faktura znika z wyniku, gdy ujęcia już nie ma."""
+    wiersze = conn.execute(
+        """
+        SELECT f.id, f.numer, f.tryb_wystawienia, f.powod_odrzucenia
+          FROM faktura_sprzedazy AS f
+         WHERE f.status = 'odrzucona'
+           AND (
+               ROUND(COALESCE((
+                   SELECT SUM(k.kol9_wartosc_sprzedanych_towarow + k.kol10_pozostale_przychody)
+                     FROM kpir_wpis AS k
+                    WHERE k.zrodlo_typ = 'faktura_sprzedazy' AND k.zrodlo_id = f.id), 0), 2) <> 0
+            OR EXISTS (SELECT 1 FROM rejestr_vat_sprzedaz AS r WHERE r.faktura_sprzedazy_id = f.id)
+            OR EXISTS (
+                SELECT 1 FROM dekret AS d
+                  JOIN dokument AS dk ON dk.id = d.dokument_id
+                 WHERE dk.encja_typ = 'faktura_sprzedazy' AND dk.encja_id = f.id
+                   AND d.storno_do_dekretu_id IS NULL AND d.status IN ('roboczy', 'zatwierdzony'))
+            OR EXISTS (
+                SELECT 1 FROM dekret_pomocniczy_faktury AS p
+                  JOIN dekret AS d ON d.id = p.dekret_id
+                 WHERE p.faktura_id = f.id
+                   AND d.storno_do_dekretu_id IS NULL AND d.status IN ('roboczy', 'zatwierdzony'))
+           )
+         ORDER BY f.id
+        """
+    ).fetchall()
+    return tuple(OdrzuconaZUjeciem(*wiersz) for wiersz in wiersze)
 
 
 def _wymagaj_nie_ryczalt(conn: sqlite3.Connection, dzien: date) -> None:

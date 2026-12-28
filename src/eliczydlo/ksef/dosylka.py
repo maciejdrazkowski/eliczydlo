@@ -222,7 +222,7 @@ def _powod_pominiecia_srodowiska(wiersz: sqlite3.Row, srodowisko: str) -> str | 
     return None
 
 
-def _storno_odrzuconej(
+def storno_odrzuconej(
     conn: sqlite3.Connection, faktura_id: int, storno: Callable[[int], None] | None
 ) -> str | None:
     """Zdejmuje ujęcie faktury, którą KSeF odrzucił, w osobnej transakcji, już po zapisie odrzucenia.
@@ -482,7 +482,7 @@ def dosylka(
                         "powod": wynik_wysylki.powod_odrzucenia,
                     },
                 )
-            storno_nieudane = _storno_odrzuconej(conn, wiersz["id"], storno_przy_odrzuceniu)
+            storno_nieudane = storno_odrzuconej(conn, wiersz["id"], storno_przy_odrzuceniu)
             wyniki.append(
                 WynikDosylkiFaktury(
                     faktura_id=wiersz["id"],
