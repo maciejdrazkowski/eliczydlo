@@ -189,11 +189,33 @@ class _PotwierdzZamkniecieOkresuDialog(OknoPotwierdzenia):
             "Zamknij okres obrotowy",
             f"Zamknięcie okresu {etykieta_okresu} jest NIEODWRACALNE.",
             (
-                "Przeksięgowuje wynik na konto 860, pieczętuje okres i blokuje dalsze "
+                "Przeksięguje wynik na konto 860, pieczętuje okres i blokuje dalsze "
                 "dekrety w tym okresie. Program nie ma funkcji cofającej zamknięcie okresu."
             ),
             "Zamknij okres",
         )
+        # Bez wartości domyślnej: zgadnięta data zatwierdzenia trafiłaby do pieczęci.
+        self._pole_zatwierdzenia = PoleDatyBezWartosciPoczatkowej(self)
+        formularz = QFormLayout()
+        opis = QLabel(
+            "Podaj dzień zatwierdzenia sprawozdania. Do tego dnia zdarzenia dotyczące roku ujmuje się w jego "
+            "księgach (art. 54 ust. 1 ustawy o rachunkowości), a zamknięcia nie da się cofnąć."
+        )
+        opis.setWordWrap(True)
+        formularz.addRow(opis)
+        formularz.addRow("Dzień zatwierdzenia sprawozdania:", self._pole_zatwierdzenia)
+        # Miejsce: po bannerze, przed rozpychaczem i przyciskami (indeks 3 w układzie `OknoPotwierdzenia`).
+        self.uklad.insertLayout(3, formularz)
+
+    def data_zatwierdzenia(self) -> date | None:
+        return self._pole_zatwierdzenia.wartosc()
+
+    def accept(self) -> None:
+        # Potwierdzenie bez daty zatwierdzenia nie idzie do usługi: pieczęć bez niej nie ma podstawy.
+        if self.data_zatwierdzenia() is None:
+            QMessageBox.warning(self, "Zamknij okres obrotowy", "Podaj dzień zatwierdzenia sprawozdania.")
+            return
+        super().accept()
 
 
 class ZamknijMimoOstrzezenDialog(QDialog):
@@ -1625,12 +1647,16 @@ class EkranZamkniecia(QWidget):
         dialog = _PotwierdzZamkniecieOkresuDialog(self._combo_okres.currentText(), parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
+        data_zatwierdzenia = dialog.data_zatwierdzenia()
+        if data_zatwierdzenia is None:
+            return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_ZAMKNIJ_OKRES,
             potwierdzone_w_dialogu(self._watek, polecenia.zamknij_okres),
             okres_id,
+            data_zatwierdzenia=data_zatwierdzenia,
             opis=f"Zamknięcie okresu {okres_id}.",
         )
 

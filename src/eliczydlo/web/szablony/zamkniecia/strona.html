@@ -50,6 +50,9 @@
       <option value="">— wybierz okres —</option>
       {% for o in okresy %}<option value="{{ o.id }}">{{ o.etykieta }}</option>{% endfor %}
     </select>
+    <label for="okres-zatwierdzono">Dzień zatwierdzenia sprawozdania</label>
+    <p>Podaj dzień zatwierdzenia sprawozdania. Do tego dnia zdarzenia dotyczące roku ujmuje się w jego księgach (art. 54 ust. 1 ustawy o rachunkowości), a zamknięcia nie da się cofnąć.</p>
+    <input type="date" id="okres-zatwierdzono" name="zatwierdzono" required>
     <label for="okres-potwierdz">Aby potwierdzić, wpisz: <code>ZAMKNIJ OKRES</code> i numer wybranego okresu, podany przy nim na liście</label>
     <input type="text" id="okres-potwierdz" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
     <button type="submit" class="nieodwracalny">Zamknij okres</button>

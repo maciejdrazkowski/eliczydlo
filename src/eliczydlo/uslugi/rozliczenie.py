@@ -132,6 +132,7 @@ from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi import zdarzenia_podmiotu
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
@@ -2237,7 +2238,12 @@ def waliduj_gotowosc_okresu_obrotowego(
 
 
 def zamknij_okres_obrotowy(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int, *, kontekst: Kontekst
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres_id: int,
+    *,
+    data_zatwierdzenia: date,
+    kontekst: Kontekst,
 ) -> uslugi_ksiegi.WynikZamknieciaOkresu:
     """„Zamknij okres” (okno, strona, CLI): jedyna droga do pieczęci okresu obrotowego.
 
@@ -2248,8 +2254,60 @@ def zamknij_okres_obrotowy(
     """
     with transakcja(conn):
         okres = ksiegi_model.okres_po_id(conn, okres_id)
+        _sprawdz_zatwierdzenie_sprawozdania(conn, okres, data_zatwierdzenia)
         waliduj_gotowosc_okresu_obrotowego(cfg, conn, okres)
+        if not _uchwaly_zatwierdzenia(conn, okres):
+            # Ten wpis dziennika jest zapisem daty zatwierdzenia: bez niego pieczęć nie mówi, kiedy sprawozdanie przyjęto.
+            zdarzenia_podmiotu.zapisz_zdarzenie(
+                conn,
+                rodzaj="uchwala_zatwierdzenia",
+                data=data_zatwierdzenia,
+                bilans_tekst=okres.data_do.isoformat(),
+                kontekst=kontekst,
+            )
         return uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+
+
+def _uchwaly_zatwierdzenia(conn: sqlite3.Connection, okres: ksiegi_model.OkresObrotowy) -> list[zdarzenia_podmiotu.Zdarzenie]:
+    """Uchwały zatwierdzające sprawozdanie za ten dzień bilansowy, z dziennika zdarzeń podmiotu."""
+    return [
+        z
+        for z in zdarzenia_podmiotu.odczytaj(conn, "uchwala_zatwierdzenia")
+        if z.bilans == okres.data_do
+    ]
+
+
+def _sprawdz_zatwierdzenie_sprawozdania(
+    conn: sqlite3.Connection, okres: ksiegi_model.OkresObrotowy, data_zatwierdzenia: date
+) -> None:
+    """Sprawozdanie zatwierdza się PO dniu bilansowym i nie w przyszłości. Gdy w dzienniku jest uchwała za ten
+    bilans, jej data musi być tą podaną. Odmowa idzie przed bramką i przed pieczęcią (art. 54 ust. 1 i art. 12
+    ust. 4 ustawy o rachunkowości: księgi zamyka się ostatecznie po zatwierdzeniu sprawozdania)."""
+    kod = "rozliczenie.zatwierdzenie_sprawozdania"
+    if data_zatwierdzenia <= okres.data_do:
+        raise RozliczenieError(
+            f"Okres „{okres.nazwa}” ma dzień bilansowy {okres.data_do.isoformat()}. Sprawozdanie zatwierdza się "
+            f"po tym dniu, a podano {data_zatwierdzenia.isoformat()}. Księgi zamyka się ostatecznie po zatwierdzeniu "
+            "sprawozdania (art. 12 ust. 4 i art. 54 ust. 1 ustawy o rachunkowości).",
+            kod=kod,
+        )
+    dzis = _dzis()
+    if data_zatwierdzenia > dzis:
+        raise RozliczenieError(
+            f"Data zatwierdzenia {data_zatwierdzenia.isoformat()} jest późniejsza niż dziś ({dzis.isoformat()}). "
+            "Zatwierdzenie odbywa się w dniu uchwały, nie przed nią.",
+            kod=kod,
+        )
+    uchwaly = _uchwaly_zatwierdzenia(conn, okres)
+    if uchwaly:
+        ostatnia = max(uchwaly, key=lambda z: z.data)
+        if ostatnia.data != data_zatwierdzenia:
+            raise RozliczenieError(
+                f"W dzienniku jest uchwała zatwierdzająca sprawozdanie za {okres.data_do.isoformat()} z dnia "
+                f"{ostatnia.data.isoformat()}, a podano {data_zatwierdzenia.isoformat()}. Podaj tę datę albo "
+                "wycofaj błędny wpis: `zdarzenia lista`, potem `zdarzenia wycofaj --wpis N`.",
+                kod=kod,
+            )
 
 
 def _odmow_gdy_miesiace_niegotowe(
