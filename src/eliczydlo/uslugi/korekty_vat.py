@@ -27,6 +27,8 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.jpk.dane import WierszSprzedazy, WierszZakupu, znacznik_nabycia, znacznik_sprzedazy, znacznik_zakupu
+from eliczydlo.bank import rozrachunki as bank_rozrachunki
+from eliczydlo.bank.dopasowanie import waluta_wyciagu
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
@@ -710,6 +712,7 @@ RodzajWyjasnienia = Literal[
     "srodek_nabycia",
     "pojazd_86a_bez_wiersza",
     "zbycie_w_okresie_korekty",
+    "zaplata_bez_przeliczenia",
 ]
 
 
@@ -726,7 +729,9 @@ class WyjasnienieKorekty:
     `udzial_nieznany`: wiersz z częściowym prawem zapisany przed udziałem pojazdu (strona `nabycie`: `faktura_id`
     to id wiersza nabycia WNT albo IMP). Korekta rocznej kwoty nie liczy, bo nie wie, czy to pojazd-50.
     `proporcja_roku_nieznana`: korekta z proporcji środka za rok bez obrotu, którego proporcji nie da się policzyć
-    (art. 90 ust. 3); reszta lat liczy się dalej."""
+    (art. 90 ust. 3); reszta lat liczy się dalej. `zaplata_bez_przeliczenia`: zapłata zakupu w walucie obcej z rachunku
+    w złotych bez kwoty w walucie faktury, której program nie zna. Nie wiadomo, ile pokryła, więc K_46 nie jest liczony,
+    a JPK się składa."""
 
     okres: str
     rodzaj: RodzajWyjasnienia
@@ -2649,6 +2654,20 @@ def _zakup_zle_dlugi(
             continue
         if vat_eff == _ZERO:
             continue
+        # Zapłata w złotych bez kwoty w walucie faktury: program nie wie, ile pokryła, więc nie liczy K_46 ani K_47.
+        # Wyjaśnienie idzie w okresie tej zapłaty, a dla zapłat do 90. dnia w okresie, w którym ten dzień mija.
+        bez_przeliczenia = _zaplaty_zakupu_w_walucie(conn, faktura_id)[1]
+        for dzien, opis in bez_przeliczenia:
+            if dzien > koniec_90 and _okres_platnosci(conn, dzien) == okres:
+                wyjasnienia.append(_wyjasnienie_bez_przeliczenia(conn, okres, faktura_id, vat, [opis]))
+        przed_90 = [opis for dzien, opis in bez_przeliczenia if dzien <= koniec_90]
+        znane_do_90 = sum(
+            (z.kwota for z in zaplaty_surowe if z.data <= koniec_90 and not z.dublet), _ZERO
+        )
+        if przed_90 and znane_do_90 < brutto_eff:
+            if miejsce_k46 == okres:
+                wyjasnienia.append(_wyjasnienie_bez_przeliczenia(conn, okres, faktura_id, vat, przed_90))
+            continue
         zaplaty, nadwyzka = _uzgodnij_do_brutto(zaplaty_surowe, brutto_eff)
         zdarzenia = podatki_vat_kasowy.rozloz_zakup({"vat": vat_eff}, brutto_eff, zaplaty)
         zaplacone_do_90 = sum(
@@ -2686,6 +2705,22 @@ def _zakup_zle_dlugi(
             if zdarzenie.data > koniec_90 and zdarzenie.okres == okres and vat_czesci != _ZERO:
                 wiersze.append(_wiersz_zakupu(r, {"k_47": vat_czesci}))
     return wiersze
+
+
+def _wyjasnienie_bez_przeliczenia(
+    conn: sqlite3.Connection, okres: str, faktura_id: int, vat: Decimal, opisy: list[str]
+) -> WyjasnienieKorekty:
+    """Wyjaśnienie zapłaty zakupu bez przeliczenia na walutę faktury. Kwota to VAT faktury, którego K_46 nie policzono."""
+    return WyjasnienieKorekty(
+        okres=okres,
+        rodzaj="zaplata_bez_przeliczenia",
+        strona="zakup",
+        faktura_id=faktura_id,
+        dowod=_dowod(conn, "zakup", faktura_id),
+        kwota=vat,
+        powod="zapłata w złotych bez kwoty w walucie faktury, nie wiadomo, ile pokryła; K_46 nie jest liczony: "
+        + "; ".join(opisy),
+    )
 
 
 def _koniec_okresu_jpk(conn: sqlite3.Connection, okres: str) -> date | None:
@@ -2732,8 +2767,8 @@ def _brak_xml_pomijany(conn: sqlite3.Connection, r: sqlite3.Row, okres: str, kor
     - faktura zapłacona w całości według ewidencji, z ostatnią zapłatą nie później niż w dniu wystawienia plus
       90 dni (art. 89b ust. 1a), liczona od brutto po korektach na minus (`kor`, art. 89b ust. 1). Zapłata późniejsza
       albo częściowa pozycji nie usuwa.
-    Faktura w walucie obcej nie jest porównywana: zapłaty (wyciąg, gotówka, ręczne) są w złotych, a brutto w walucie,
-      więc pozycja zostaje.
+    Zapłaty idą z `_zaplaty_zakupu_w_walucie`: faktura w walucie obcej, której zapłat nie da się wyrazić w jej walucie,
+    ma pozycję na liście zapłat bez przeliczenia, więc nie jest pomijana.
 
     Data wystawienia jest zawsze znana (`faktura_zakupu.data_wystawienia` jest NOT NULL). Gdy metody JPK nie da się
     ustalić z profilu, koniec okresu jest nieznany i pozycja zostaje: program nie zgaduje."""
@@ -2742,10 +2777,8 @@ def _brak_xml_pomijany(conn: sqlite3.Connection, r: sqlite3.Row, okres: str, kor
     koniec = _koniec_okresu_jpk(conn, okres)
     if koniec is not None and koniec < dzien_90:
         return True
-    if r["waluta_faktury"] != "PLN":
-        return False
-    zaplaty = podatki_vat_kasowy.zaplaty_zakupu(conn, faktura_id)
-    if not zaplaty:
+    zaplaty, bez_przeliczenia = _zaplaty_zakupu_w_walucie(conn, faktura_id)
+    if bez_przeliczenia or not zaplaty:
         return False
     zaplacone = sum((kwota for _, kwota in zaplaty), _ZERO)
     # Korekta na minus zmniejsza brutto faktury pierwotnej (art. 89b), więc porównuje się z kwotą po korektach.
@@ -2846,16 +2879,120 @@ def _zaplaty_zakupu_pelne(
     )
 
 
+def _zaplaty_zakupu_w_walucie(
+    conn: sqlite3.Connection, faktura_zakupu_id: int
+) -> tuple[list[tuple[date, Decimal]], list[tuple[date, str]]]:
+    """Zapłaty zakupu w walucie faktury (pierwsza lista: data, kwota) i zapłaty, których kwoty w tej walucie program
+    nie zna (druga lista: data, opis z numerem pozycji). Faktura w złotych ma całą ewidencję na pierwszej liście.
+
+    Faktura w walucie obcej: pozycja wyciągu z rachunku w tej walucie idzie kwotą wyciągu, a z rachunku w złotych
+    kwotą `roznica_kursowa.kwota_waluty`. Rachunek bez znanej waluty przyjmuje walutę faktury, jak w należności sprzedaży.
+    Gotówka, ręczne wpisy i przydziały rozdzielonej zapłaty idą na drugą listę. Rachunek w złotych bez wiersza różnicy
+    kursowej idzie na drugą listę, chyba że księgi handlowe zamknęły nim cały rozrachunek: wtedy najwcześniejsza taka
+    pozycja dostaje kwotę brutto minus zapłaty z pierwszej listy do jej dnia włącznie. Pozycje z jej dnia i późniejsze
+    nie dają ani kwoty, ani wyjaśnienia."""
+    return odczyt.raz(
+        ("_zaplaty_zakupu_w_walucie", id(conn), faktura_zakupu_id),
+        lambda: _zaplaty_zakupu_w_walucie_z_bazy(conn, faktura_zakupu_id),
+    )
+
+
+def _zaplaty_zakupu_w_walucie_z_bazy(
+    conn: sqlite3.Connection, faktura_zakupu_id: int
+) -> tuple[list[tuple[date, Decimal]], list[tuple[date, str]]]:
+    """Szczegóły w `_zaplaty_zakupu_w_walucie`."""
+    waluta, brutto_txt = conn.execute(
+        "SELECT waluta, brutto FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+    ).fetchone()
+    if waluta == "PLN":
+        return list(podatki_vat_kasowy.zaplaty_zakupu(conn, faktura_zakupu_id)), []
+    pierwsza: list[tuple[date, Decimal]] = []
+    druga: list[tuple[date, str]] = []
+    w_zlotych: list[tuple[int, date, Decimal]] = []
+    for pozycja in conn.execute(
+        "SELECT id, rachunek_wlasny, data_waluty, kwota FROM wyciag_pozycja WHERE faktura_zakupu_id = ? "
+        "ORDER BY data_waluty, id",
+        (faktura_zakupu_id,),
+    ).fetchall():
+        pozycja_id, rachunek, data_waluty, kwota_txt = pozycja
+        kwota = Decimal(kwota_txt)
+        if kwota >= _ZERO:
+            continue
+        dzien = date.fromisoformat(data_waluty)
+        waluta_rachunku = waluta_wyciagu(conn, rachunek) or waluta
+        if waluta_rachunku == waluta:
+            pierwsza.append((dzien, -kwota))
+            continue
+        if waluta_rachunku != "PLN":
+            druga.append((dzien, f"zapłata z rachunku w walucie {waluta_rachunku} (pozycja {pozycja_id}), "
+                                 f"a faktura w {waluta}: program nie przelicza między walutami"))
+            continue
+        wiersz = conn.execute(
+            "SELECT kwota_waluty FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)
+        ).fetchone()
+        if wiersz is not None:
+            pierwsza.append((dzien, _dec(wiersz[0])))
+            continue
+        w_zlotych.append((pozycja_id, dzien, -kwota))
+    for data_zaplaty, kwota in conn.execute(
+        "SELECT data, kwota FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+    ):
+        druga.append((date.fromisoformat(data_zaplaty), f"zapłata gotówką (kwota {kwota} zł), bez kwoty w walucie faktury"))
+    for data_zaplaty, kwota in conn.execute(
+        "SELECT data_zaplaty, kwota_brutto FROM vat_kasowy_zaplata_zakup WHERE faktura_zakupu_id = ?",
+        (faktura_zakupu_id,),
+    ):
+        druga.append((date.fromisoformat(data_zaplaty), f"zapłata ręczna (kwota {kwota} zł), bez kwoty w walucie faktury"))
+    for pozycja_id, dzien, _kwota_grosze in conn.execute(
+        "SELECT p.id, p.data_waluty, a.kwota_grosze FROM wyciag_pozycja_przypisanie_zakup a "
+        "JOIN wyciag_pozycja p ON p.id = a.pozycja_id WHERE a.faktura_zakupu_id = ?",
+        (faktura_zakupu_id,),
+    ):
+        druga.append((
+            date.fromisoformat(dzien),
+            f"przydział rozdzielonej zapłaty (pozycja {pozycja_id}), bez kwoty w walucie faktury",
+        ))
+    zamykajaca: tuple[int, date] | None = None
+    for pozycja_id, dzien, _kwota in w_zlotych:
+        if bank_rozrachunki.rozliczona_w_ksiegach(
+            conn, faktura_zakupu_id, pozycja_id, dzien.isoformat(), "faktura_zakupu"
+        ):
+            zamykajaca = (pozycja_id, dzien)
+            break
+    if zamykajaca is not None:
+        dzien_zamkniecia = zamykajaca[1]
+        wczesniejsze = sum((kwota for d, kwota in pierwsza if d <= dzien_zamkniecia), _ZERO)
+        reszta = _dec(brutto_txt) - wczesniejsze
+        if reszta > _ZERO:
+            pierwsza.append((dzien_zamkniecia, reszta))
+    for pozycja_id, dzien, _kwota in w_zlotych:
+        if zamykajaca is not None and dzien >= zamykajaca[1]:
+            continue
+        druga.append((
+            dzien,
+            f"zapłata z rachunku w złotych (pozycja {pozycja_id}) bez kwoty w walucie faktury: "
+            "nie wiadomo, ile pokryła",
+        ))
+    return pierwsza, druga
+
+
+def _okres_platnosci(conn: sqlite3.Connection, dzien: date) -> str:
+    """Okres JPK, do którego wpada dzień zapłaty: miesiąc, a dla metody kwartalnej ostatni miesiąc kwartału. Bez
+    profilu w tym dniu liczy się miesięcznie."""
+    miesiac = dzien.isoformat()[:7]
+    return _koniec_kwartalu(miesiac) if podatki_profil.jpk_kwartalny_na_dzien(conn, dzien) else miesiac
+
+
 def _zaplaty_zakupu_pelne_z_bazy(
     conn: sqlite3.Connection, faktura_zakupu_id: int, brutto: Decimal
 ) -> tuple[tuple[_ZaplataZakupu, ...], tuple[tuple[str, Decimal], ...], tuple[tuple[date, Decimal], ...]]:
-    """Zapłaty za zakup do korekty art. 89b: wyciąg, gotówka i ręczne wpisy (wspólne źródło metody kasowej)
-    oraz zapłaty z XML faktury (`Platnosc`). Zwraca zapłaty bez cięcia do brutto, uwagi (opis, kwota) o zapłatach
+    """Zapłaty za zakup do korekty art. 89b: pierwsza lista `_zaplaty_zakupu_w_walucie` (wyciąg, gotówka, ręczne wpisy
+    i przydziały) oraz zapłaty z XML faktury (`Platnosc`). Zwraca zapłaty bez cięcia do brutto, uwagi (opis, kwota) o zapłatach
     z XML o innej dacie niż w ewidencji i samą ewidencję (sprawdza ją wołający, `_sprawdz_nie_ponad_brutto`).
 
     Zapłata z XML to ta sama wpłata co wpis ewidencji tylko przy tej samej kwocie i dacie. Inna data: zapłata z XML
     liczy się osobno, a program nie wie, czy to dwie raty, czy jedna wpłata zapisana dwa razy, więc idzie do uwag."""
-    ewidencja = list(podatki_vat_kasowy.zaplaty_zakupu(conn, faktura_zakupu_id))
+    ewidencja, _bez_przeliczenia = _zaplaty_zakupu_w_walucie(conn, faktura_zakupu_id)
     try:
         z_xml = faktury_odtworz.zaplaty_zakupu_z_xml(conn, faktura_zakupu_id, brutto)
     except (ValueError, OSError) as blad:
