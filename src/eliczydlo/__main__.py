@@ -27030,7 +27030,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--przyczyna",
         required=True,
         metavar="KOD",
-        help="kod przyczyny z załącznika nr 24 (100 ustanie tytułu, 500 zgon, 600, 700, 750, 800)",
+        help=(
+            "kod przyczyny z załącznika nr 24 do DU/2026/518: 100 ustanie tytułu, 500 zgon, 600 inna przyczyna, "
+            "700 zawieszenie działalności, 750 zawieszenie statusu marynarza, 800 przejście zakładu pracy"
+        ),
     )
     zus_wyrejestrowanie_parser.add_argument(
         "--umowa",
