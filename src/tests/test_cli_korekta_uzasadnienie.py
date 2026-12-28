@@ -16,6 +16,7 @@ bez zmiany wszystkich pozycji zeznania."""
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import sqlite3
 from decimal import Decimal
 from pathlib import Path
@@ -103,6 +104,51 @@ def test_cli_jpk_v7k_zwrot_wypisuje_p_54(tmp_path, capsys):
     assert kod == 0, wyjscie
     assert "P_54 (zwrot na rachunek): 1150" in wyjscie
     assert "P_62 (do przeniesienia): 0" in wyjscie
+
+
+def _skrot_zapisanego(cfg: core_config.Konfiguracja, tabela: str, okres: str) -> str:
+    """SHA-256 bajtów pliku, który program zapisał za okres. Ścieżkę bierze z wiersza deklaracji, tak jak usługa."""
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        sciezka = conn.execute(f"SELECT sciezka_xml FROM {tabela} WHERE okres = ?", (okres,)).fetchone()[0]
+    finally:
+        conn.close()
+    return hashlib.sha256(Path(sciezka).read_bytes()).hexdigest()
+
+
+def test_cli_jpk_v7m_wypisuje_sha256_zapisanego_pliku(tmp_path, capsys):
+    """`jpk v7m` drukuje SHA-256 pliku, który przed chwilą zapisał. Ten skrót podaje się na produkcji
+    w `jpk wyslij --oczekiwany-sha256`, więc musi być skrótem bajtów na dysku, a nie wartością trzymaną w pamięci."""
+    plik, cfg = _konfiguracja(tmp_path)
+    conn = _baza(cfg)
+    oznacz_profil_vat(conn, czestotliwosc_jpk="miesieczna")
+    fz = _dodaj_fakture_zakupu(conn, netto="5000.00", vat="1150.00", data="2026-08-10")
+    rv.zasilanie_zakup(conn, fz, prawo_do_odliczenia="pelne")
+    conn.close()
+    _nadwyzka_zero(plik, "2026-08")
+
+    kod = main(["--config", str(plik), "jpk", "v7m", "--okres", "2026-08"])
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0, wyjscie
+    assert f"  SHA-256 pliku: {_skrot_zapisanego(cfg, 'jpk_v7m_deklaracja', '2026-08')}" in wyjscie
+
+
+def test_cli_jpk_v7k_wypisuje_sha256_zapisanego_pliku(tmp_path, capsys):
+    """`jpk v7k` drukuje SHA-256 pliku kwartalnego, tak jak `jpk v7m`."""
+    plik, cfg = _konfiguracja(tmp_path)
+    conn = _baza(cfg)
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    fz = _dodaj_fakture_zakupu(conn, netto="5000.00", vat="1150.00", data="2026-12-10")
+    rv.zasilanie_zakup(conn, fz, prawo_do_odliczenia="pelne")
+    conn.close()
+    _nadwyzka_zero(plik, "2026-12")
+
+    kod = main(["--config", str(plik), "jpk", "v7k", "--okres", "2026-12", "--zwrot", "rozliczeniowy-25"])
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0, wyjscie
+    assert f"  SHA-256 pliku: {_skrot_zapisanego(cfg, 'jpk_v7k_deklaracja', '2026-12')}" in wyjscie
 
 
 def test_cli_pit36l_korekta_ponad_prog_bez_uzasadnienia_kod_1_bez_pliku(tmp_path, capsys, monkeypatch):
@@ -295,7 +341,7 @@ def test_cli_jpk_v7m_nadplata_ponad_prog_z_znanym_p51_bez_uzasadnienia_odmawia(t
     _zakup_ponad_prog(conn, "2026-10-10")
     _zloz(conn, "JPK_V7M", "2026-10")
     # Za wrzesień nie ma deklaracji w programie, więc P_39 października to kwota wpisana przez człowieka (zero).
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-10", "0", kontekst=kontekst_testowy())
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-10", "0", kontekst=kontekst_testowy())
     _wysylka_z_p51(conn, "jpk_v7m_wysylka", "2026-10", "10001")
     conn.close()
 
@@ -315,7 +361,7 @@ def test_cli_jpk_v7m_nadplata_rowna_progowi_przechodzi_bez_uzasadnienia(tmp_path
     oznacz_profil_vat(conn)
     _zakup_ponad_prog(conn, "2026-10-10")
     _zloz(conn, "JPK_V7M", "2026-10")
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-10", "0", kontekst=kontekst_testowy())
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-10", "0", kontekst=kontekst_testowy())
     _wysylka_z_p51(conn, "jpk_v7m_wysylka", "2026-10", "10000")
     conn.close()
 

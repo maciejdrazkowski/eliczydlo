@@ -148,6 +148,7 @@ aktywny = true
 
 [podatki]
 # DO UZUPEŁNIENIA (jak na laptopie) — NIP-y pracodawców, art. 9a ust. 3 PIT.
+# Każdy wpis to NIP w cudzysłowie, 10 cyfr, np. "1234563218". Inny zapis (napis zamiast listy, liczba) program odrzuca.
 nip_pracodawcow = []
 # Deklaracja, że podatnik nigdy nie miał pracodawcy: domyślnie wyłączona, jak w configu wzorcowym.
 brak_pracodawcow = false

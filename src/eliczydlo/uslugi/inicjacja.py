@@ -213,6 +213,7 @@ _BLOKI_SZABLONU: dict[str, dict[str, str]] = {
             "# NIP-y obecnego i byłych pracodawców — art. 9a ust. 3 ustawy o PIT.\n"
             '# Pusta lista znaczy "żaden NIP nie jest jeszcze rozpoznany", nie "stop\n'
             '# wyłączony".\n'
+            '# Każdy wpis to NIP w cudzysłowie, 10 cyfr, np. "1234563218". Inny zapis (napis zamiast listy, liczba) program odrzuca.\n'
             "nip_pracodawcow = []\n"
         ),
         "blok_jpk_autoryzacja": (

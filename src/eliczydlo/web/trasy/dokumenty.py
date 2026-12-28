@@ -247,7 +247,7 @@ def ustaw_date(
 
         wynik, stan = operacje.jednorazowo(
             kon.ust, "dokumenty_ustaw_date", token_operacji, wykonaj, odmowa_zwalnia_token=True,
-            skrot_danych=request.state.skrot_danych,
+            skrot_danych=request.state.skrot_danych, ustawia_stan=True,
         )
     return odpowiedz_operacji(request, "Ustawienie daty", wynik, stan)
 

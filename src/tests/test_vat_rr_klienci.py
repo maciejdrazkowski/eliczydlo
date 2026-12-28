@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import io
 import sys
-from datetime import date
+from datetime import UTC, datetime, date
 from decimal import Decimal
 
 import pytest
@@ -22,6 +22,12 @@ from tests.test_jpk_v7m import _zapisz_config
 
 RACHUNEK_ROLNIKA = "10203040506070809010111213"
 TYTUL_2027 = "Zapłata faktury VAT RR/2027/0001 z 15.04.2027"
+
+
+@pytest.fixture(autouse=True)
+def _zegar_po_zaplatach_2027(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Zapłaty RR z 2027 r. są z przyszłości dla zegara CI (2026 r.), więc zegar programu stoi po nich."""
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 12, 31, 10, 0, tzinfo=UTC))
 
 
 @pytest.fixture

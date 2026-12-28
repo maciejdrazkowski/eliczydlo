@@ -893,6 +893,13 @@ class EkranWysylkiMiesiaca(QWidget):
             # w slocie Qt. Odmowa niesie powód z programu, tak jak generator.
             QMessageBox.warning(self, "Wysyłka JPK", dane_do_wysylki.p_39_powod)
             return
+        # Skrót pliku z chwili Pokaż: potwierdzenie go pokazuje, a usługa porówna z plikiem na dysku przed wysyłką.
+        # Bez skrótu nie ma czego potwierdzić, więc odmowa idzie przed dialogiem, z powodem z modelu.
+        pozycja = self._wysylki.pozycje[0] if self._wysylki else None
+        if pozycja is None or pozycja.skrot is None:
+            QMessageBox.warning(self, "Wysyłka JPK", pozycja.powod_odmowy if pozycja else "Brak pliku do wysyłki.")
+            return
+        skrot = pozycja.skrot
         dialog = PotwierdzenieWysylkiJPKDialog(
             okres,
             dane_do_wysylki,
@@ -901,6 +908,7 @@ class EkranWysylkiMiesiaca(QWidget):
             forma_prawna=self._cfg.forma_prawna,
             rodzaj="JPK_V7K" if kwartalna else "JPK_V7M",
             z_deklaracja=(dane_kwartalu.z_deklaracja if kwartalna and dane_kwartalu is not None else True),
+            skrot=skrot,
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
@@ -919,4 +927,5 @@ class EkranWysylkiMiesiaca(QWidget):
             srodowisko=srodowisko,
             tryb_autoryzacji=dialog.tryb_autoryzacji(),
             client=self._http_klient_testowy,
+            oczekiwany_sha256=skrot,
         )

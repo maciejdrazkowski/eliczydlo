@@ -7,8 +7,11 @@
 {% block tresc %}
 <section aria-labelledby="naglowek-rejestrowe">
   <div class="karta-naglowek"><h2 id="naglowek-rejestrowe"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#budynek"/></svg>Dane rejestrowe firmy</h2></div>
-  {{ komunikat("uwaga", "Strona NIE zapisuje config.toml. Po zatwierdzeniu dostaniesz gotowy tekst do ręcznego wklejenia (plik należy do właściciela), a zmiana zostanie odnotowana w dzienniku zdarzeń. Zmiana wpływa na treść PRZYSZŁYCH faktur i deklaracji.") }}
+  {{ komunikat("uwaga", "Zapis zmienia config.toml firmy i zostaje odnotowany w dzienniku zdarzeń. Zmiana wpływa na treść PRZYSZŁYCH faktur i deklaracji. NIP zmienia się tylko ręcznie w config.toml.") }}
   {% call formularz("/centrum/ustawienia-firmy/zapisz", "wynik-ustawienia-firmy", token_zapisu, "Zapisz zmiany") %}
+    <input type="hidden" id="skrot_configu" name="skrot_configu" value="{{ skrot_configu }}">
+    <p class="pole"><label for="firma_nip">NIP</label>
+    <input type="text" id="firma_nip" value="{{ nip }}" readonly></p>
     {% for nazwa, etykieta, wartosc in pola %}
     {% if nazwa == "jpk_kod_urzedu_skarbowego" %}
     {{ wybor(nazwa, etykieta, urzedy, wybrana=wartosc, pusta="(nie ustawiono w config.toml)", wymagane=False) }}
@@ -19,7 +22,6 @@
     {% endfor %}
     <p class="pole"><label for="obowiazuje_od">Obowiązuje od</label>
     <input type="date" id="obowiazuje_od" name="obowiazuje_od" value="{{ dzisiaj }}" required></p>
-    <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam" value="1" required> Rozumiem: zmiana wpływa na przyszłe faktury i deklaracje, a program nie zapisze config.toml sam.</label></p>
   {% endcall %}
 </section>
 {% if jdg %}

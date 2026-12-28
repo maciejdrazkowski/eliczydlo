@@ -243,6 +243,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.ile_odlozyc:WierszZestawienia",
     "eliczydlo.uslugi.import_historii:WierszImportu",
     "eliczydlo.uslugi.import_historii:WynikZatwierdzenia",
+    "eliczydlo.uslugi.jpk:PodgladV7",
     "eliczydlo.uslugi.jpk:WynikWysylkiIZapisu",
     "eliczydlo.uslugi.kalendarz:KalendarzIcs",
     "eliczydlo.uslugi.kartoteka:WynikPlanow",

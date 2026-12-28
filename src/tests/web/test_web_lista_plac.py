@@ -374,6 +374,29 @@ def test_ekwiwalent_urlopu_ze_strony_i_z_cli_to_ten_sam_wiersz(
     ) == [(anna, 5, "1434.03"), (jan, 5, "1434.03")]
 
 
+@pokrywa_mutacje("zapisz_ekwiwalent_urlopu_listy")
+def test_ekwiwalent_ponowny_zapis_po_innych_dniach_zostawia_pierwsze_dni(klient, konto, csrf_sesji, ustawienia):
+    """A, B, A z jednym tokenem. Ekwiwalent w bazie zostaje z dniami A i kwotą A, a wiersz jest jeden."""
+    _umowa(klient, csrf_sesji)
+    _stopa(klient, csrf_sesji)
+    lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia, nieobecnosci="wystepuja")
+    umowa = _id_umowy(ustawienia)
+    for dni in ("5", "3", "5"):
+        odp = klient.post(
+            f"{URL}/ekwiwalent",
+            data={
+                "csrf": csrf_sesji,
+                "token_operacji": TOKEN + "k",
+                "lista_id": str(lista_id),
+                "umowa_id": str(umowa),
+                "dni": dni,
+                "podstawa_miesieczna": "6000,00",
+            },
+        )
+        assert "Zapisano ekwiwalent" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT dni, kwota FROM ekwiwalent_urlopu_listy") == [(5, "1434.03")]
+
+
 @pokrywa_mutacje("dodaj_pozycje_listy_plac")
 def test_druga_pozycja_tej_samej_umowy_to_odmowa_bez_wiersza(klient, konto, csrf_sesji, ustawienia):
     lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)

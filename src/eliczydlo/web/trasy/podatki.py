@@ -1307,8 +1307,15 @@ def popraw_okres_wspolnika_strona(
     okres_id: int = Form(...),
     obowiazuje_od: str = Form(""),
     obowiazuje_do: str = Form(""),
+    okres_trwa: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
+    # Pusta data nie znaczy okresu bez końca: okres trwa tylko przy zaznaczeniu, a data razem z zaznaczeniem to sprzeczność.
+    wykreslenie = obowiazuje_do.strip()
+    if okres_trwa and wykreslenie:
+        raise HTTPException(status_code=400, detail="Okres trwa i wykreślenie z KRS: zaznacz jedno, nie oba.")
+    if not okres_trwa and not wykreslenie:
+        raise HTTPException(status_code=400, detail="Podaj wykreślenie z KRS albo zaznacz „okres trwa”.")
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
@@ -1318,7 +1325,7 @@ def popraw_okres_wspolnika_strona(
                 kontekst=kon.kontekst("strona: poprawa okresu wspólnika"),
                 okres_id=okres_id,
                 obowiazuje_od_tekst=obowiazuje_od.strip(),
-                obowiazuje_do_tekst=obowiazuje_do.strip(),
+                obowiazuje_do_tekst=wykreslenie,
             )
             return {"tekst": f"Poprawiono okres wspólnika nr {id_okresu}."}
 

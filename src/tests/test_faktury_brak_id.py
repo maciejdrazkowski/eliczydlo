@@ -258,9 +258,6 @@ _NABYWCA_NIP = {"nabywca_rodzaj_id": "nip", "nabywca_nip": "1111111111"}
         ("np II", _NABYWCA_VAT_UE),
         ("0 EX", _NABYWCA_NR_ID),
         ("np I", _NABYWCA_NR_ID),
-        ("0", _NABYWCA_NIP),
-        # W trybie `vat` stawki `zw` nie ma; FP ze `zw` przechodzi tylko w zwolnieniu (test niżej).
-        ("zw", _NABYWCA_NIP),
     ],
 )
 def test_faktura_do_paragonu_z_stawka_spoza_raportu_kasy_to_odmowa(stawka, nabywca):
@@ -275,13 +272,37 @@ def test_faktura_do_paragonu_z_stawka_spoza_raportu_kasy_to_odmowa(stawka, nabyw
 def test_odmowa_fp_mowi_ze_sprzedazy_nie_wpisuje_sie_drugi_raz_do_kpir():
     with pytest.raises(BladFormularzaFakturyError) as blad:
         przygotuj_dane_faktury(
-            _pola(faktura_do_paragonu=True, **_NABYWCA_NIP), _pozycje_ze_stawka("0"), rok_rozpoczecia_dzialalnosci=lambda: 2026
+            _pola(faktura_do_paragonu=True, **_NABYWCA_VAT_UE), _pozycje_ze_stawka("0 WDT"), rok_rozpoczecia_dzialalnosci=lambda: 2026
         )
 
     assert blad.value.pole == "faktura do paragonu"
     assert "Sprzedaży z tej faktury nie wpisuje się drugi raz z raportu fiskalnego do KPiR (w spółce do ksiąg)." in (
         blad.value.komunikat
     )
+
+
+def test_formularz_fp_ze_stawka_0_w_trybie_vat_przechodzi():
+    """Raport kasy niesie 0 % (K_13), więc FP z tą stawką przechodzi tak jak FP z 23 %: odmowy nie ma."""
+    zbuduj = przygotuj_dane_faktury(
+        _pola(faktura_do_paragonu=True, **_NABYWCA_NIP),
+        _pozycje_ze_stawka("0"),
+        rok_rozpoczecia_dzialalnosci=lambda: 2026,
+    )
+
+    dane = zbuduj("FV/2026/5")
+
+    assert (dane.tryb_vat, dane.faktura_do_paragonu) == ("vat", True)
+    assert dane.pozycje[0].stawka_vat == "0"
+
+
+def test_formularz_fp_ze_zw_w_trybie_vat_to_odmowa():
+    """W trybie `vat` pozycji `zw` nie ma, także w FP. Raport kasy `zw` nie zmienia tej reguły: zwolnienie to zwolniony_113."""
+    with pytest.raises(BladFormularzaFakturyError, match="pozycji ze stawką 'zw'"):
+        przygotuj_dane_faktury(
+            _pola(faktura_do_paragonu=True, **_NABYWCA_NIP),
+            _pozycje_ze_stawka("zw"),
+            rok_rozpoczecia_dzialalnosci=lambda: 2026,
+        )
 
 
 def test_formularz_fp_ze_zw_w_zwolnieniu_przechodzi():

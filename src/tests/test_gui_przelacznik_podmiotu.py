@@ -726,6 +726,111 @@ def test_przelaczenie_w_locie_odmawia_zamiast_gubic_wynik_zapisu(qtbot, przelacz
 
 
 
+def test_przeladuj_config_czeka_na_zadanie_w_tle_i_pokazuje_komunikat(
+    qtbot, przelacznik_na_a, pomost_zadan, monkeypatch
+):
+    """Zapis danych firmy: okno czeka, aż zadanie w tle wróci do ekranu, potem wczytuje config z pliku
+    i pokazuje ekran danych firmy z komunikatem. Bez czekania wynik zapisu trafiłby w zamknięte okno."""
+    from PySide6.QtWidgets import QMessageBox
+
+    from eliczydlo.core import config_zapis
+
+    przelacznik = przelacznik_na_a
+    stary_watek = przelacznik.watek
+    okno_przed = przelacznik.okno
+    komunikaty: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        QMessageBox, "information", lambda rodzic, tytul, tekst, *a, **kw: komunikaty.append((tytul, tekst))
+    )
+    zwolnij = threading.Event()
+
+    qtbot.waitUntil(lambda: stary_watek.zadan_w_toku() == 0, timeout=10000)
+    stary_watek.wykonaj("zapis-w-locie", lambda cfg, conn, kontekst: zwolnij.wait(2), opis="test zapisu")
+    assert stary_watek.zadan_w_toku() == 1
+
+    plik = przelacznik.cfg.plik_config
+    config_zapis.zapisz_pola(
+        plik,
+        {"firma.adres": "ul. Nowa 2, 00-002 Warszawa"},
+        oczekiwany_skrot=config_zapis.skrot_configu(plik),
+    )
+
+    przelacznik.przeladuj_config("centrum_ustawienia_firmy", "Zapisano: adres siedziby.")
+
+    assert przelacznik.okno is okno_przed
+    assert okno_przed.isEnabled() is False
+
+    zwolnij.set()
+    qtbot.waitUntil(lambda: przelacznik.okno is not okno_przed, timeout=10000)
+    assert przelacznik.cfg.firma_adres == "ul. Nowa 2, 00-002 Warszawa"
+    assert komunikaty == [("Dane firmy", "Zapisano: adres siedziby.")]
+
+
+def test_zapis_w_kolejce_za_zadaniem_przeladowuje_okno_z_nowym_adresem(
+    qtbot, przelacznik_na_a, pomost_zadan, monkeypatch
+):
+    """Zapis danych firmy z ekranu okna, gdy przed nim w kolejce stoi zadanie w tle. Zapis jest drugi, więc ekran
+    prosi okno o przeładowanie przez połączenia ekran -> `OknoGlowne` -> `przeladuj_config`. Okno czeka na zadania,
+    wczytuje config z pliku i pokazuje ekran danych firmy z komunikatem „Zapisano: adres siedziby.”. Nowy ekran
+    po odświeżeniu pokazuje nowy adres. Bez połączenia ekranu z oknem okno nie wymienia się wcale."""
+    from PySide6.QtWidgets import QMessageBox
+
+    przelacznik = przelacznik_na_a
+    okno_przed = przelacznik.okno
+    ekran = okno_przed._ekran_centrum_ustawienia_firmy
+    komunikaty: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        QMessageBox, "information", lambda rodzic, tytul, tekst, *a, **kw: komunikaty.append((tytul, tekst))
+    )
+    zwolnij = threading.Event()
+
+    # Okno wysyła własne zadania przy budowie ekranów, więc czekam, aż kolejka się opróżni, zanim ustawię kolejkę testu.
+    qtbot.waitUntil(lambda: przelacznik.watek.zadan_w_toku() == 0, timeout=10000)
+    # Czekam na odczyt tego ekranu, a nie na pierwszy wynik: ten, który wraca najpierw, może być odczytem okna.
+    with pomost_zadan.czekaj_na(qtbot, "centrum_ustawienia_firmy_dane", timeout=5000):
+        ekran.odswiez()
+    # Odczyt zajmuje przycisk zapisu, a klik w zajęty przycisk nic nie robi: czekam, aż odpowiedź dojdzie do ekranu.
+    qtbot.waitUntil(lambda: ekran._przycisk_zapisz.isEnabled(), timeout=5000)
+    ekran._pola["firma.adres"].setText("ul. Testowa 1, 00-001 Warszawa")
+    # Zadanie w tle idzie pierwsze, zapis za nim: kolejka jest FIFO, a liczby zadań nie porównuję, bo okno dorzuca własne.
+    przelacznik.watek.wykonaj("zadanie-w-tle", lambda cfg, conn, kontekst: zwolnij.wait(2), opis="test kolejki")
+
+    with qtbot.waitSignal(ekran.przeladowanie_zadane, timeout=5000) as sygnal:
+        with pomost_zadan.czekaj_na(qtbot, "centrum_ustawienia_firmy_zapisz", timeout=5000):
+            ekran._przycisk_zapisz.click()
+    assert sygnal.args == ["centrum_ustawienia_firmy", "Zapisano: adres siedziby."]
+
+    # Stare okno znika od razu, a nowe powstaje po `gotowy` nowego wątku. Komunikat idzie na końcu budowy okna.
+    qtbot.waitUntil(
+        lambda: przelacznik.okno is not None and przelacznik.okno is not okno_przed and len(komunikaty) == 1,
+        timeout=10000,
+    )
+    nowe_okno = przelacznik.okno
+    assert przelacznik.cfg.firma_adres == "ul. Testowa 1, 00-001 Warszawa"
+    assert komunikaty == [("Dane firmy", "Zapisano: adres siedziby.")]
+
+    pomost_zadan.sledz(przelacznik.watek)
+    nowy_ekran = nowe_okno._ekran_centrum_ustawienia_firmy
+    nowy_ekran.odswiez()
+    # Czekam na wartość pola, a nie na sygnał: nowe okno ma własne odczyty w kolejce, więc pierwszy wynik nie jest mój.
+    qtbot.waitUntil(lambda: nowy_ekran._pola["firma.adres"].text() == "ul. Testowa 1, 00-001 Warszawa", timeout=10000)
+
+
+def test_przeladuj_config_przy_zlym_pliku_odmawia_i_zostawia_okno(qtbot, przelacznik_na_a):
+    przelacznik = przelacznik_na_a
+    okno_przed = przelacznik.okno
+    odmowy: list[BaseException] = []
+    przelacznik.przelaczenie_nieudane.connect(odmowy.append)
+    przelacznik.cfg.plik_config.write_text("[firma\n", encoding="utf-8")
+
+    przelacznik.przeladuj_config("centrum_ustawienia_firmy", "Zapisano: adres siedziby.")
+
+    assert przelacznik.okno is okno_przed
+    assert okno_przed.isEnabled()
+    assert len(odmowy) == 1
+    assert "Nie udało się ponownie wczytać" in str(odmowy[0])
+
+
 # --- ostrzeżenia i awarie widoczne w oknie, nie tylko zwracane z funkcji ---
 
 

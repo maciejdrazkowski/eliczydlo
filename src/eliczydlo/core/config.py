@@ -85,6 +85,13 @@ NAZWA_SKROCONA_LIMIT_ZNAKOW = 31
 PRODUCENT_PROGRAMU_LIMIT_ZNAKOW = 64
 
 
+def _nip_pracodawcy_poprawny(wpis: object) -> bool:
+    """Prawda, gdy wpis to napis z dokładnie 10 cyframi po odrzuceniu pozostałych znaków (kreski, spacje)."""
+    if not isinstance(wpis, str):
+        return False
+    return sum(1 for znak in wpis if znak.isascii() and znak.isdigit()) == 10
+
+
 def _znaki_xml_ok(tekst: str) -> bool:
     """Prawda, gdy każdy znak `tekst` wolno wpisać w treść dokumentu XML
     1.0 (produkcja `[2] Char`: tabulator, końce linii, znaki od spacji
@@ -541,7 +548,21 @@ class Konfiguracja:
         forma = self.dane_surowe.get("firma", {}).get("forma_prawna", "")
         if RODZAJ_KSIEGI.get(forma) == "ksiegi_handlowe":
             return []
-        return list(self.dane_surowe.get("podatki", {}).get("nip_pracodawcow", []))
+        wartosc = self.dane_surowe.get("podatki", {}).get("nip_pracodawcow", [])
+        if not isinstance(wartosc, list):
+            raise KonfiguracjaError(
+                'config.toml [podatki] nip_pracodawcow ma być listą NIP-ów w cudzysłowie, np. ["1234563218"]. '
+                "Sam napis albo liczba nie są listą NIP-ów.",
+                kod="konfiguracja.nip_pracodawcow_format",
+            )
+        zle = [wpis for wpis in wartosc if not _nip_pracodawcy_poprawny(wpis)]
+        if zle:
+            raise KonfiguracjaError(
+                'config.toml [podatki] nip_pracodawcow: każdy wpis ma mieć 10 cyfr, np. ["1234563218"]. '
+                f"Pierwszy błędny wpis: {zle[0]!r}.",
+                kod="konfiguracja.nip_pracodawcow_format",
+            )
+        return list(wartosc)
 
     @property
     def brak_pracodawcow(self) -> bool:
@@ -1072,15 +1093,18 @@ def wczytaj(
                 "Popraw go w tym miejscu i uruchom program ponownie.",
                 kod="konfiguracja.zly_toml",
             ) from exc
-    _sprawdz_wymagane_sekcje(dane, sciezka)
+    sprawdz_wymagane_sekcje(dane, sciezka)
     return Konfiguracja(katalog_glowny=root, dane_surowe=dane, sciezka_config=sciezka)
 
 
 _PRZYKLAD_NIP = 'nip = "1122003017"'
 
 
-def _sprawdz_wymagane_sekcje(dane: dict[str, Any], sciezka: Path) -> None:
-    """Klucze, bez których każdy start padał dotąd na `KeyError` albo na złym typie w środku
+def sprawdz_wymagane_sekcje(dane: dict[str, Any], sciezka: Path) -> None:
+    """Odmowa, gdy w treści brakuje sekcji albo klucza, bez których program nie wystartuje. `sciezka` to
+    nazwa pliku w komunikacie. Zapis configu sprawdza tą funkcją nową treść PRZED podmianą pliku.
+
+    Klucze, bez których każdy start padał dotąd na `KeyError` albo na złym typie w środku
     otwierania bazy, a ekran pokazywał to jako awarię bazy. Odmowa tutaj nazywa klucz i plik.
     Wszystkie odmowy są przed resztką startu, a wzór `uslugi.inicjacja.SZABLON_CONFIG` ma
     każdy z tych kluczy, więc zakładany podmiot nie zostaje odrzucony.

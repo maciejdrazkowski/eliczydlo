@@ -40,11 +40,16 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.gui import polecenia
-from eliczydlo.gui.screens.bank import EkranBank, _DialogRozstrzygniecia, _ImportCsvDialog
+from eliczydlo.gui.screens.bank import _POL_ROZNICA_POPRAW, EkranBank, _DialogRozstrzygniecia, _ImportCsvDialog
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir.roznice_kursowe import WierszDoPoprawy
-from eliczydlo.uslugi.bank import DecyzjaPropozycji, WplataZatwierdzenia, WynikZatwierdzeniaPropozycji
+from eliczydlo.uslugi.bank import (
+    DecyzjaPropozycji,
+    WplataZatwierdzenia,
+    WynikPoprawyRoznicy,
+    WynikZatwierdzeniaPropozycji,
+)
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje, _rachunek_wlasny
 from tests.test_bank_roznice_kursowe import _rachunek, _stan_sprzed_poprawki
@@ -2373,3 +2378,24 @@ def test_etykiety_banku_odmieniaja_liczbe_po_polsku(
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def test_ostrzezenie_po_poprawie_roznicy_ma_tytul_roznica_kursowa(qtbot, watek_gotowy, monkeypatch):
+    # Po poprawie kwoty zdanie o zapłacie (także o przedpłacie, która nie jest środkiem trwałym) idzie pod tytułem
+    # „Różnica kursowa”. Tytuł „Zapłata za środek trwały” mylił przy zakupie, który środkiem nie jest.
+    cfg, watek, _ = watek_gotowy
+    tytuly: list[str] = []
+    monkeypatch.setattr(QMessageBox, "information", lambda parent, tytul, tekst, *a, **kw: tytuly.append(tytul))
+
+    ekran = EkranBank(cfg, watek)
+    qtbot.addWidget(ekran)
+    monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
+    monkeypatch.setattr(ekran, "_ustaw_zajety", lambda *_: None)
+    monkeypatch.setattr(ekran, "_pokaz", lambda: None)
+
+    ekran._wynik_gotowy(
+        _POL_ROZNICA_POPRAW,
+        WynikPoprawyRoznicy(zmieniono=True, eksport=[], ostrzezenia=("Zapłata z 2026-12-30 jest przed fakturą",)),
+    )
+
+    assert tytuly == ["Różnica kursowa"]

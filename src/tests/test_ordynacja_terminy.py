@@ -194,3 +194,24 @@ def test_mdr_schemat_po_informacji_14_dni_od_otrzymania_art_86c_par_5():
 )
 def test_pelnomocnictwo_aktywne_w_dniu(do, odwolanie, na_dzien, oczekiwany):
     assert r.pelnomocnictwo_aktywne(date(2027, 1, 1), do, odwolanie, na_dzien) is oczekiwany
+
+
+# Termin z dnia zdarzenia: `termin_od`. Daty policzone ręcznie: 25.12.2026 to piątek (święto), 26.12 sobota,
+# 27.12 niedziela, więc 11.12 + 14 dni przesuwa się na poniedziałek 28.12.2026. 28.02.2027 to niedziela,
+# więc 31.12.2026 + 2 miesiące przesuwa się na poniedziałek 1.03.2027.
+@pytest.mark.parametrize(
+    ("od", "kwargs", "oczekiwany"),
+    [
+        (date(2026, 12, 23), {"dni": 7}, date(2026, 12, 30)),
+        (date(2026, 12, 11), {"dni": 14}, date(2026, 12, 28)),
+        (date(2026, 12, 31), {"miesiace": 2}, date(2027, 3, 1)),
+        (date(2025, 3, 14), {"lata": 2, "koniec_roku": True, "roboczy": False}, date(2027, 12, 31)),
+    ],
+)
+def test_termin_od_liczy_i_przesuwa_na_dzien_roboczy(od, kwargs, oczekiwany):
+    assert r.termin_od(od, **kwargs) == oczekiwany
+
+
+def test_termin_od_bez_przesuniecia_zostaje_w_sobote():
+    # 26.12.2026 to sobota, drugi dzień świąt. Bez `roboczy` wynik zostaje tym dniem.
+    assert r.termin_od(date(2026, 12, 11), dni=15, roboczy=False) == date(2026, 12, 26)

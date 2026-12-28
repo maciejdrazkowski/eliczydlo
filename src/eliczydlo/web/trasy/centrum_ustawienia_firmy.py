@@ -1,18 +1,15 @@
 """Centrum systemu — Ustawienia firmy — odpowiednik
 `gui/screens/centrum_ustawienia_firmy.py`.
 
-STRONA NIE ZAPISUJE config.toml (ani żadnego pliku konfiguracji). Tak jak
-w oknie: `polecenia.zapisz_ustawienia_firmy` waliduje datę obowiązywania
-(zamknięty miesiąc to odmowa), zostawia wpis w dzienniku zdarzeń i zwraca
-GOTOWY TEKST do ręcznego wklejenia; plik zostaje nietknięty.
+Strona zapisuje pola firmy w `config.toml` przez `polecenia.zapisz_ustawienia_firmy`, tę samą usługę co
+okno i CLI. Usługa waliduje datę obowiązywania (zamknięty miesiąc i data z przyszłości to odmowa), zostawia
+wpis w dzienniku zdarzeń i zapisuje plik w jednej transakcji. Formularz niesie skrót pliku z chwili otwarcia
+strony (`skrot_configu`): gdy plik zmienił się od tej chwili, zapis odmawia zamiast nadpisać cudzą zmianę.
 
-Wejście jest ścisłą listą dozwolonych pól (`POLA`: osiem kluczy
-`sekcja.pole`, te same co w oknie). Trasa czyta WYŁĄCZNIE te pola formularza
-po nazwie — każde inne pole (np. `rclone_exe`, `*_exe`, ścieżki) w ogóle
-nie jest odczytywane, więc nie ma jak dotrzeć do adaptera. Wartości z
-cudzysłowem, ukośnikiem odwrotnym i znakami sterującymi odrzuca także
-usługa (tekst do wklejenia nie może dopisać obcego klucza). Puste pole nie
-zastępuje wartości (program nie wklei pustego `nip = ""`).
+Wejście jest ścisłą listą dozwolonych pól (`POLA`: siedem kluczy `sekcja.pole`, te same co w oknie). NIP
+jest tylko do odczytu, więc nie ma go na liście. Trasa czyta WYŁĄCZNIE te pola formularza po nazwie: każde
+inne pole (np. `rclone_exe`, `*_exe`, ścieżki) nie jest odczytywane, więc nie ma jak dotrzeć do adaptera.
+Puste pole nie zastępuje wartości (program nie zapisze pustej wartości, poza kodem urzędu).
 """
 
 from __future__ import annotations
@@ -38,7 +35,6 @@ EKRAN = Ekran(klucz="centrum_ustawienia_firmy", sciezka="/centrum/ustawienia-fir
 #: — jedyna lista kluczy, które ta strona w ogóle przyjmuje.
 POLA: tuple[tuple[str, str, str, str], ...] = (
     ("firma_nazwa", "Nazwa firmy", "firma.nazwa", "nazwa"),
-    ("firma_nip", "NIP", "firma.nip", "nip"),
     ("firma_regon", "REGON", "firma.regon", "regon"),
     ("firma_adres", "Adres siedziby", "firma.adres", "adres"),
     ("dzialalnosc_status_vat", "Status podatnika VAT", "dzialalnosc.status_vat", "status_vat"),
@@ -51,13 +47,13 @@ POLA: tuple[tuple[str, str, str, str], ...] = (
 #: Ten sam tekst co w oknie (`gui/screens/centrum_ustawienia_firmy.py`).
 ZAKRES_KPIR = (
     "Pokazane są pola z config.toml, które trafiają do faktur i deklaracji: dane rejestrowe, status VAT, "
-    "kod urzędu skarbowego, e-mail i PKD. Jednoosobowa działalność nie ma KRS ani kapitału zakładowego, "
-    "a formy prawnej nie zmienia się na tym ekranie."
+    "kod urzędu skarbowego, e-mail i PKD. NIP jest tylko do odczytu. Jednoosobowa działalność nie ma KRS "
+    "ani kapitału zakładowego, a formy prawnej nie zmienia się na tym ekranie."
 )
 ZAKRES_HANDLOWE = (
     "Pokazane są pola z config.toml, które ten ekran umie zapisać: dane rejestrowe, status VAT, "
-    "kod urzędu skarbowego, e-mail i PKD. KRS, kapitał zakładowy i organ zatwierdzający spółki są w sekcji "
-    "[spolka] w config.toml i zmienia się je tam ręcznie."
+    "kod urzędu skarbowego, e-mail i PKD. NIP jest tylko do odczytu. KRS, kapitał zakładowy i organ "
+    "zatwierdzający spółki są w sekcji [spolka] w config.toml i zmienia się je tam ręcznie."
 )
 
 
@@ -77,7 +73,9 @@ def ustawienia_firmy(request: Request) -> Response:
         kon,
         "centrum/ustawienia_firmy.html",
         {
+            "nip": dane.nip,
             "pola": pola,
+            "skrot_configu": dane.skrot_configu,
             "zakres": zakres,
             "dzisiaj": dzisiaj,
             "token_zapisu": operacje.nowy_token(),
@@ -94,9 +92,8 @@ def zapisz(
     request: Request,
     token_operacji: str = Form(""),
     obowiazuje_od: str = Form(""),
-    potwierdzam: str = Form(""),
+    skrot_configu: str = Form(""),
     firma_nazwa: str = Form(""),
-    firma_nip: str = Form(""),
     firma_regon: str = Form(""),
     firma_adres: str = Form(""),
     dzialalnosc_status_vat: str = Form(""),
@@ -106,7 +103,6 @@ def zapisz(
 ) -> Response:
     nowe = {
         "firma_nazwa": firma_nazwa,
-        "firma_nip": firma_nip,
         "firma_regon": firma_regon,
         "firma_adres": firma_adres,
         "dzialalnosc_status_vat": dzialalnosc_status_vat,
@@ -116,15 +112,12 @@ def zapisz(
     }
 
     def wykonaj(kon: KontekstEkranu) -> Wynik:
-        if not potwierdzam:
-            raise ValueError(
-                "Zaznacz potwierdzenie: zmiana wpływa na treść PRZYSZŁYCH faktur i deklaracji, a program nie zapisze config.toml sam."
-            )
         data = obowiazuje_od.strip()
         if not data:
             raise ValueError("Uzupełnij: obowiązuje od.")
         biezace = polecenia.pobierz_dane_firmy(kon.cfg, kon.conn, kontekst=kon.kontekst("ustawienia firmy: stan przed zapisem"))
         zmiany: list[ZmianaUstawienia] = []
+        nazwy: list[str] = []
         for nazwa, etykieta, klucz, atrybut in POLA:
             if atrybut == "email":
                 klucz = klucz_emaila(kon.cfg)
@@ -133,8 +126,9 @@ def zapisz(
             if nowa == obecna:
                 continue
             if not nowa:
-                raise ValueError(f"Pole „{etykieta}” nie może zostać puste — program nie wkleja pustych wartości.")
+                raise ValueError(f"Pole „{etykieta}” nie może zostać puste — program nie zapisuje pustych wartości.")
             zmiany.append(ZmianaUstawienia(klucz=klucz, z_wartosci=obecna, na_wartosc=nowa, obowiazuje_od=data))
+            nazwy.append(etykieta.lower())
         if not zmiany:
             return Wynik(("Nie wprowadzono żadnych zmian.",))
         wynik = polecenia.zapisz_ustawienia_firmy(
@@ -143,22 +137,16 @@ def zapisz(
             tuple(zmiany),
             kontekst=kon.kontekst(f"strona: zmiana danych firmy obowiązująca od {data}"),
             obowiazuje_od_tekst=data,
+            oczekiwany_skrot=skrot_configu,
         )
-        opis = [f"{z.klucz}: „{z.z_wartosci or 'nie ustawiono'}” → „{z.na_wartosc}”" for z in wynik.zastosowane]
-        return Wynik(
-            (
-                f"Program NIE zapisał pliku {wynik.sciezka_pliku}. Skopiuj poniższy tekst i wklej go ręcznie "
-                "do właściwych sekcji config.toml. Zmiana została odnotowana w dzienniku zdarzeń.",
-                *opis,
-            ),
-            blok=wynik.do_recznego_wklejenia,
-        )
+        return Wynik((f"Zapisano: {', '.join(nazwy)}.",), skrot=wynik.nowy_skrot)
 
     return uruchom(
         request,
         EKRAN,
         operacja="ustawienia_firmy_zapisz",
         tytul="Zmiana danych firmy",
+        pole_skrotu="skrot_configu",
         odmowa_zwalnia_token=True,
         skrot_danych=True,
         token=token_operacji,

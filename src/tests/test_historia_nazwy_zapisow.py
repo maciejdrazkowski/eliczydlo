@@ -42,6 +42,7 @@ OPAKOWANIA: dict[tuple[str, str], tuple[str, str, str | None]] = {
 
 #: Miejsca, których nazwa nie da się ustalić: (plik, funkcja) -> nazwy, które mogą zapisać.
 NIEJAWNE_OPERACJE: dict[tuple[str, str], tuple[str, ...]] = {
+    ("kpir/srodki_trwale.py", "_zapisz_wartosc"): ("srodek_korekta_roznicy_kursowej", "srodek_korekta_roznicy_kursowej_zdjeta"),
     ("uslugi/dokumenty.py", "_zapisz_rozstrzygniecie"): ("duplikat_dokumentu_oznaczony", "duplikat_dokumentu_odrzucony"),
     ("uslugi/jpk.py", "_zapisz_wynik_wysylki"): (
         "wysylka_jpk_v7m", "wysylka_jpk_v7k", "wysylka_jpk_v7m.dopytanie", "wysylka_jpk_v7k.dopytanie",

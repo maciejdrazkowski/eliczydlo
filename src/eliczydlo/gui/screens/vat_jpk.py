@@ -48,11 +48,13 @@ lokalne, nieznane bramce nic o nich nie ubywa."""
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelIndex, Qt
 from PySide6.QtWidgets import (
     QComboBox,
+    QDialog,
     QFileDialog,
     QFormLayout,
     QGroupBox,
@@ -97,6 +99,7 @@ from eliczydlo.uslugi.jpk import (
     KOD_WYNIK_NIEZNANY,
     NAZWA_NALICZONEGO_MIESIACA,
     UWAGA_SRODOWISKO_TEST,
+    PodgladV7,
     WynikWysylkiIZapisu,
     srodowisko_wysylki_jpk,
 )
@@ -120,6 +123,7 @@ _POL_DOPYTAJ_STATUS = "vat_jpk_dopytaj_status"
 _POL_NADWYZKA_OTWARCIA = "vat_jpk_nadwyzka_otwarcia"
 _POL_PODGLAD_JPK = "vat_jpk_podglad_jpk"
 _POL_PODGLAD_JPK_PLIK = "vat_jpk_podglad_jpk_plik"
+_POL_PODGLAD_ZAPISU = "vat_jpk_podglad_zapisu"
 _POL_PODGLAD_UPO = "vat_jpk_podglad_upo"
 _POL_PODGLAD_UPO_PLIK = "vat_jpk_podglad_upo_plik"
 _POL_PROG_KOREKTY = "vat_jpk_prog_uzasadnienia_korekty"
@@ -227,6 +231,47 @@ def _kwoty_wg_stawek(kwoty: dict) -> str:
     if not kwoty:
         return "(brak)"
     return ", ".join(f"{kod.upper()}={formatuj_kwote(wartosc)}" for kod, wartosc in sorted(kwoty.items()))
+
+
+class OknoPodgladuJpk(QDialog):
+    """Okno podglądu JPK przed zapisem: kwoty P_38-P_53, uwagi i SHA-256 z tej samej usługi co strona i CLI.
+    „Zapisz plik” zamyka okno z wynikiem akceptacji; zapis z tym podglądem woła ekran. Osobna klasa, żeby
+    kolejne ekrany (np. wysyłka) mogły pokazać ten sam podgląd."""
+
+    def __init__(self, rodzic: QWidget, podglad: PodgladV7) -> None:
+        super().__init__(rodzic)
+        self.setWindowTitle(f"Podgląd {podglad.rodzaj} za {podglad.okres}")
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(QLabel("Nic jeszcze nie zapisano. Zapis zapisze dokładnie ten plik."))
+        formularz = QFormLayout()
+        formularz.addRow("Cel złożenia", QLabel("korekta" if podglad.cel_zlozenia == 2 else "pierwsze złożenie"))
+        if podglad.zwrot_termin is not None:
+            formularz.addRow("Termin zwrotu", QLabel(dict(OPCJE_ZWROTU)[podglad.zwrot_termin]))
+        # Kwoty P_38-P_53 są razem albo wszystkie brak (plik bez deklaracji), więc sprawdzam wszystkie cztery.
+        if podglad.p_38 is None or podglad.p_48 is None or podglad.p_51 is None or podglad.p_53 is None:
+            formularz.addRow("Kwoty deklaracji", QLabel("brak, plik za ten miesiąc nie niesie deklaracji kwartalnej"))
+        else:
+            formularz.addRow("P_38 (podatek należny)", QLabel(f"{formatuj_kwote(podglad.p_38)} zł"))
+            formularz.addRow("P_48 (podatek naliczony)", QLabel(f"{formatuj_kwote(podglad.p_48)} zł"))
+            formularz.addRow("P_51 (do zapłaty)", QLabel(f"{formatuj_kwote(podglad.p_51)} zł"))
+            formularz.addRow("P_53 (nadwyżka naliczonego)", QLabel(f"{formatuj_kwote(podglad.p_53)} zł"))
+        formularz.addRow("Data wytworzenia", QLabel(podglad.data_wytworzenia))
+        formularz.addRow("SHA-256 pliku", QLabel(podglad.sha256))
+        uklad.addLayout(formularz)
+        for uwaga in podglad.uwagi:
+            etykieta = QLabel(uwaga)
+            etykieta.setWordWrap(True)
+            uklad.addWidget(etykieta)
+        przyciski = QHBoxLayout()
+        anuluj = QPushButton("Anuluj")
+        anuluj.clicked.connect(self.reject)
+        zapisz = QPushButton("Zapisz plik")
+        zapisz.setDefault(True)
+        zapisz.clicked.connect(self.accept)
+        przyciski.addStretch(1)
+        przyciski.addWidget(anuluj)
+        przyciski.addWidget(zapisz)
+        uklad.addLayout(przyciski)
 
 
 class _ModelRejestruSprzedaz(QAbstractTableModel):
@@ -426,6 +471,8 @@ class EkranVatJpk(QWidget):
         self._przycisk_podglad_upo_plik = QPushButton("Podgląd UPO z pliku…")
         self._przycisk_wyslij = QPushButton("Wyślij do e-bramki")
         self._przycisk_wyslij.setEnabled(False)
+        # Stan „Wyślij” sprzed zapisu z podglądu: po odmowie zapisu wraca ten, a nie zgadywany.
+        self._wyslij_przed_zapisem = False
         self._przycisk_wyslij.setToolTip(
             "Wymaga najpierw wygenerowania JPK_V7M dla tego samego okresu."
         )
@@ -471,8 +518,9 @@ class EkranVatJpk(QWidget):
         self._przycisk_dopytaj_status.clicked.connect(self._dopytaj_status)
         self._watek.router_bledow.zarejestruj(_POL_DOPYTAJ_STATUS, self._blad_dopytania_status)
 
-        # Nadwyżka z poprzedniej deklaracji (P_39) z deklaracji złożonej poza programem. Bez niej JPK za miesiąc,
-        # którego poprzedni miesiąc nie jest w programie, nie powstaje (`ustaw_nadwyzke_otwarcia_jpk`).
+        # Nadwyżka z poprzedniej deklaracji (P_39). Przyjęty przez urząd plik za poprzedni okres ma pierwszeństwo
+        # przed wpisem, a wpis przed szkicem z programu. Bez wpisu i bez przyjętego pliku JPK za miesiąc, którego
+        # poprzedni miesiąc nie jest w programie, nie powstaje (`ustaw_nadwyzke_otwarcia_jpk`).
         self._pole_nadwyzki = QLineEdit()
         self._pole_nadwyzki.setPlaceholderText("kwota w zł, także 0")
         self._pole_nadwyzki.setObjectName("vat_jpk_nadwyzka_pole")
@@ -672,6 +720,7 @@ class EkranVatJpk(QWidget):
         router.zarejestruj(_POL_UZGODNIJ, self._blad)
         router.zarejestruj(_POL_PODGLAD_JPK, self._blad)
         router.zarejestruj(_POL_PODGLAD_JPK_PLIK, self._blad)
+        router.zarejestruj(_POL_PODGLAD_ZAPISU, self._blad)
         router.zarejestruj(_POL_PODGLAD_UPO, self._blad)
         router.zarejestruj(_POL_PODGLAD_UPO_PLIK, self._blad)
         router.zarejestruj(_POL_WYSLIJ, self._blad)
@@ -887,26 +936,35 @@ class EkranVatJpk(QWidget):
             )
             return
         self._przycisk_generuj_v7m.setEnabled(False)
+        # Najpierw podgląd: kwoty i skrót pliku. Wyślij zostaje, jak było, dopóki podgląd nie zostanie zapisany. Zapis rusza dopiero po „Zapisz plik” w oknie podglądu.
+        funkcja = polecenia.podglad_przed_jpk_v7k if self._kwartalna else polecenia.podglad_przed_jpk_v7m
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PODGLAD_ZAPISU,
+            funkcja,
+            okres,
+            zwrot_termin=self._wybor_zwrotu.currentData(),
+            opis=f"Podgląd JPK za okres {okres} przed zapisem",
+            uzasadnienie=self._pole_uzasadnienia.text().strip() or None,
+        )
+
+    def _zapisz_z_podgladu(self, podglad: PodgladV7) -> None:
+        """Zapis dokładnie tego pliku, który pokazał podgląd: data wytworzenia i SHA-256 idą do usługi, która
+        odmówi, gdy dane zmieniły się od podglądu."""
+        self._przycisk_generuj_v7m.setEnabled(False)
+        self._wyslij_przed_zapisem = self._przycisk_wyslij.isEnabled()
         self._przycisk_wyslij.setEnabled(False)
-        if self._kwartalna:
-            self._kontekst.wyslij(
-                self._watek,
-                _POL_GENERUJ_V7M,
-                polecenia.generuj_jpk_v7k,
-                okres,
-                zwrot_termin=self._wybor_zwrotu.currentData(),
-                opis=f"Wygenerowanie JPK_V7K za okres {okres}",
-                uzasadnienie=self._pole_uzasadnienia.text().strip() or None,
-            )
-            return
+        funkcja = polecenia.generuj_jpk_v7k if podglad.rodzaj == "JPK_V7K" else polecenia.generuj_jpk_v7m
         self._kontekst.wyslij(
             self._watek,
             _POL_GENERUJ_V7M,
-            polecenia.generuj_jpk_v7m,
-            okres,
-            zwrot_termin=self._wybor_zwrotu.currentData(),
-            opis=f"Wygenerowanie JPK_V7M za okres {okres}",
-            uzasadnienie=self._pole_uzasadnienia.text().strip() or None,
+            funkcja,
+            podglad.okres,
+            zwrot_termin=podglad.zwrot_termin,
+            uzasadnienie=podglad.uzasadnienie,
+            data_wytworzenia=podglad.data_wytworzenia,
+            oczekiwany_sha256=podglad.sha256,
+            opis=f"Zapis {podglad.rodzaj} za okres {podglad.okres} z podglądu",
         )
 
     def _odswiez_zakupy(self) -> None:
@@ -1091,6 +1149,8 @@ class EkranVatJpk(QWidget):
             # a nie kwotami, których w tym pliku nie ma.
             okres = self._ostatni_wynik_v7k.okres
             srodowisko = srodowisko_wysylki_jpk(self._cfg)
+            # Skrót bajtów, które pokazuje potwierdzenie, idzie do wysyłki: inny plik na dysku to odmowa.
+            skrot = hashlib.sha256(self._ostatni_wynik_v7k.xml_bytes).hexdigest()
             dialog = PotwierdzenieWysylkiJPKDialog(
                 okres,
                 self._ostatni_wynik_v7k.dane.kwartal_dane,
@@ -1099,6 +1159,7 @@ class EkranVatJpk(QWidget):
                 forma_prawna=self._cfg.forma_prawna,
                 rodzaj="JPK_V7K",
                 z_deklaracja=self._ostatni_wynik_v7k.dane.z_deklaracja,
+                skrot=skrot,
             )
             if dialog.exec() != PotwierdzenieWysylkiJPKDialog.DialogCode.Accepted:
                 return
@@ -1114,6 +1175,7 @@ class EkranVatJpk(QWidget):
                 srodowisko=srodowisko,
                 tryb_autoryzacji=dialog.tryb_autoryzacji(),
                 client=self._http_klient_testowy,
+                oczekiwany_sha256=skrot,
             )
             return
         if self._ostatni_wynik_v7m is None:
@@ -1121,6 +1183,8 @@ class EkranVatJpk(QWidget):
             return
         okres = self._ostatni_wynik_v7m.okres
         srodowisko = srodowisko_wysylki_jpk(self._cfg)
+        # Skrót bajtów, które pokazuje potwierdzenie, idzie do wysyłki: inny plik na dysku to odmowa.
+        skrot = hashlib.sha256(self._ostatni_wynik_v7m.xml_bytes).hexdigest()
         dialog = PotwierdzenieWysylkiJPKDialog(
             okres,
             self._ostatni_wynik_v7m.dane,
@@ -1128,6 +1192,7 @@ class EkranVatJpk(QWidget):
             parent=self,
             forma_prawna=self._cfg.forma_prawna,
             rodzaj="JPK_V7M",
+            skrot=skrot,
         )
         if dialog.exec() != PotwierdzenieWysylkiJPKDialog.DialogCode.Accepted:
             return
@@ -1143,6 +1208,7 @@ class EkranVatJpk(QWidget):
             srodowisko=srodowisko,
             tryb_autoryzacji=dialog.tryb_autoryzacji(),
             client=self._http_klient_testowy,
+            oczekiwany_sha256=skrot,
         )
 
     def _eksportuj_rejestr(self, rodzaj: str) -> None:
@@ -1357,6 +1423,12 @@ class EkranVatJpk(QWidget):
             okno.setText(wynik.tekst_raportu())
             okno.setStandardButtons(QMessageBox.StandardButton.Ok)
             okno.exec()
+        elif id_polecenia == _POL_PODGLAD_ZAPISU:
+            self._ustaw_przyciski_generowania()
+            if not isinstance(wynik, PodgladV7):
+                return
+            if OknoPodgladuJpk(self, wynik).exec() == QDialog.DialogCode.Accepted:
+                self._zapisz_z_podgladu(wynik)
         elif id_polecenia in (_POL_PODGLAD_JPK, _POL_PODGLAD_JPK_PLIK):
             self._ustaw_przyciski_generowania()
             if not isinstance(wynik, PodgladJPK):
@@ -1531,6 +1603,7 @@ class EkranVatJpk(QWidget):
             pass
         elif id_polecenia == _POL_GENERUJ_V7M:
             self._przycisk_generuj_v7m.setEnabled(True)
+            self._przycisk_wyslij.setEnabled(self._wyslij_przed_zapisem)
         elif id_polecenia == _POL_UZGODNIJ:
             self._przycisk_uzgodnij.setEnabled(True)
         elif id_polecenia in (
@@ -1567,6 +1640,8 @@ class EkranVatJpk(QWidget):
             self._przycisk_generuj_pkpir.setEnabled(True)
         elif id_polecenia == _POL_GENERUJ_ST:
             self._przycisk_generuj_st.setEnabled(True)
+        elif id_polecenia == _POL_PODGLAD_ZAPISU:
+            self._ustaw_przyciski_generowania()
         else:
             return
         pokaz_blad_domenowy(self, wyjatek)

@@ -313,6 +313,7 @@ def skladki_zapisz(
         odswiez=_odswiez_miesiac(miesiac),
         odmowa_zwalnia_token=True,
         skrot_danych=True,
+        ustawia_stan=True,
     )
 
 

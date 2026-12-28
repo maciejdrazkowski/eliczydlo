@@ -51,6 +51,68 @@ def _liczba_wierszy(conn) -> int:
     return conn.execute("SELECT COUNT(*) FROM ryczalt_przychod").fetchone()[0]
 
 
+def test_druga_czesc_faktury_pkt_4_wymaga_flagi_mimo_powtorzenia(baza):
+    # Przed wpisem w roku jest 60 000 zł (FV/8). Faktura FV/9 na 50 000 zł idzie w dwóch wpisach o tym samym numerze,
+    # punkcie i dacie: 40 000 zł do progu i 10 000 zł ponad próg. Drugi wpis bez flagi odmawia jako powtórka, a z flagą
+    # wchodzi. W ewidencji są trzy wiersze, a suma roku to 110 000 zł.
+    cfg, conn = baza
+    _wpisz(cfg, conn, data=date(2026, 3, 10), kwota="60000", punkt="4", dowod="FV/8")
+    _wpisz(cfg, conn, data=date(2026, 6, 10), kwota="40000", punkt="4", dowod="FV/9")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _wpisz(cfg, conn, data=date(2026, 6, 10), kwota="10000", punkt="4", dowod="FV/9")
+    assert blad.value.kod == "ryczalt.przychod_powtorzony"
+    assert "wpisz mimo to" in str(blad.value)
+    wpis = uslugi_ryczalt.dodaj_przychod(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(),
+        data_uzyskania=date(2026, 6, 10),
+        kwota=Decimal("10000"),
+        punkt="4",
+        numer_dowodu="FV/9",
+        data_wpisu=date(2026, 6, 10),
+        dzisiaj=DZISIAJ_2027,
+        najem_prywatny=True,
+        mimo_powtorzenia=True,
+    )
+    assert wpis.stawka_procent == "12.5"
+    assert _liczba_wierszy(conn) == 3
+
+
+def test_odmowa_progu_mowi_o_fladze_dla_drugiej_czesci_faktury(baza):
+    cfg, conn = baza
+    _wpisz(cfg, conn, data=date(2026, 6, 10), kwota="99000", punkt="4", dowod="FV/a")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _wpisz(cfg, conn, data=date(2026, 3, 1), kwota="2000", punkt="4", dowod="FV/b")
+    assert blad.value.kod == "ryczalt.pkt_4_kolejnosc"
+    assert "wpisz mimo to" in str(blad.value)
+    assert "zmieniłby stawki wierszy z późniejszą datą" in str(blad.value)
+
+
+def test_wpis_wsteczny_pkt_4_liczy_najwyzsza_sume_po_korekcie(baza):
+    # Czerwiec: 99 000 zł. Sierpień: korekta tego wpisu o 50 000 zł, więc suma spada do 49 000 zł. Wpis z marca na 2 000 zł
+    # podnosi sumę czerwca do 101 000 zł, a czerwcowy wiersz zostałby na 8,5 %. Suma roku (51 000 zł) tego nie widzi,
+    # więc wpis odmawia. Wpis na 1 000 zł mieści się pod sumą czerwca (100 000 zł) i przechodzi.
+    cfg, conn = baza
+    wpis_czerwiec = _wpisz(cfg, conn, data=date(2026, 6, 10), kwota="99000", punkt="4", dowod="FV/a")
+    uslugi_ryczalt.skoryguj_przychod(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(),
+        id_wpisu=wpis_czerwiec.id,
+        kwota=Decimal("50000"),
+        numer_dowodu="KFV/a",
+        data_uzyskania=date(2026, 8, 10),
+        data_wpisu=date(2026, 8, 10),
+        dzisiaj=DZISIAJ_2027,
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _wpisz(cfg, conn, data=date(2026, 3, 10), kwota="2000", punkt="4", dowod="FV/b")
+    assert blad.value.kod == "ryczalt.pkt_4_kolejnosc"
+    _wpisz(cfg, conn, data=date(2026, 3, 10), kwota="1000", punkt="4", dowod="FV/c")
+    assert _liczba_wierszy(conn) == 3
+
+
 def test_korekta_pkt_4_schodzaca_pod_prog_zdejmuje_nadwyzke_z_wyzszej_stawki(baza):
     # Ręcznie: 90 000 zł (8,5 %), 10 000 zł (8,5 %, razem 100 000), 20 000 zł (12,5 %, nadwyżka).
     # Korekta pierwszego wpisu o 50 000 zł: rok ma 70 000 zł, cała kwota 8,5 %: 8,5 % z 70 000 zł = 5 950 zł.
@@ -136,9 +198,21 @@ def test_punkt_4_wpis_przez_prog_odmawia_bez_zapisu(baza):
     assert _liczba_wierszy(conn) == 1
 
 
-def test_punkt_4_wpis_wsteczny_przed_pozniejszym_odmawia(baza):
+def test_punkt_4_wpis_wsteczny_pod_progiem_przyjmuje_stawke_niska(baza):
+    # Ręcznie: 1000 zł w czerwcu i 1000 zł w marcu to 2000 zł w roku, pod progiem 100 000 zł. Oba wiersze
+    # idą po 8,5 %, bo suma roku nie przekracza progu. Odmowa przy takiej kwocie byłaby błędem.
     cfg, conn = baza
     _wpisz(cfg, conn, data=date(2026, 6, 1), kwota="1000", punkt="4", dowod="FV/a")
+    wsteczny = _wpisz(cfg, conn, data=date(2026, 3, 1), kwota="1000", punkt="4", dowod="FV/b")
+    assert wsteczny.stawka_procent == "8.5"
+    assert _liczba_wierszy(conn) == 2
+
+
+def test_punkt_4_wpis_wsteczny_ponad_prog_odmawia(baza):
+    # Ręcznie: 100 000 zł w czerwcu i 1000 zł w marcu to 101 000 zł w roku, ponad próg. Wpis w marcu zmieniłby
+    # stawkę czerwcowego wiersza, więc odmawiamy.
+    cfg, conn = baza
+    _wpisz(cfg, conn, data=date(2026, 6, 1), kwota="100000", punkt="4", dowod="FV/a")
     with pytest.raises(NieprawidloweDaneError) as blad:
         _wpisz(cfg, conn, data=date(2026, 3, 1), kwota="1000", punkt="4", dowod="FV/b")
     assert blad.value.kod == "ryczalt.pkt_4_kolejnosc"

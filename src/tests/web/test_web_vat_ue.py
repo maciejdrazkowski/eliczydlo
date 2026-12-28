@@ -17,6 +17,7 @@ from eliczydlo.core import db
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.rejestr_vat import nabycie
+from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import zaloguj
 
@@ -286,6 +287,106 @@ def test_odnotuj_zapisuje_zlozenie_i_wiaze_je_z_informacja(
     zlozenie_id = baza_ksiegowa.execute("SELECT zlozenie_id FROM vat_ue_informacja").fetchone()[0]
     assert zlozenie_id is not None, "odnotowanie musi wiązać informację z wpisem rejestru złożeń"
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM zlozenie WHERE id = ?", (zlozenie_id,)).fetchone()[0] == 1
+
+
+def _zloz_vat_ue_w_bazie(klient, csrf, baza_ksiegowa, tmp_path) -> None:
+    plik = tmp_path / "VAT-UE_2026-09.xml"
+    plik.write_bytes(b"<informacja/>")
+    sha = hashlib.sha256(plik.read_bytes()).hexdigest()
+    baza_ksiegowa.execute(
+        "INSERT INTO vat_ue_informacja (okres, rodzaj, sciezka_xml, sha256) VALUES ('2026-09', 'VAT-UE', ?, ?)",
+        (str(plik), sha),
+    )
+    baza_ksiegowa.commit()
+    klient.post(
+        "/vat-ue/odnotuj",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "okres": "2026-09",
+            "sha256": sha,
+            "zlozono": "2026-10-05",
+            "identyfikator": "",
+        },
+    )
+
+
+def _pozycja_call_off_znika_z_rejestru(baza) -> None:
+    """Złożona informacja niesie wysyłkę, której rejestr już nie zna: lista pokaże ją jako zniknęła."""
+    baza.execute(
+        "INSERT INTO vat_ue_informacja_pozycja (informacja_id, grupa, kraj, nr_vat, flaga, kwota) "
+        "SELECT id, 'CO', 'FR', '555666777', 1, 1 FROM vat_ue_informacja"
+    )
+    baza.commit()
+
+
+def _kod_listy(baza) -> str:
+    return uslugi_vat_ue.lista_call_off(baza, "2026-09").kod
+
+
+@pokrywa_mutacje("odnotuj_korekte_call_off_vat_ue")
+def test_odnotuj_call_off_bez_potwierdzenia_odmawia_i_nic_nie_zapisuje(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, tmp_path
+):
+    csrf = zaloguj(klient, zegar)
+    _zloz_vat_ue_w_bazie(klient, csrf, baza_ksiegowa, tmp_path)
+    _pozycja_call_off_znika_z_rejestru(baza_ksiegowa)
+
+    # Kod listy jest w formularzu, ale bez zaznaczonego potwierdzenia usługa nie dostaje kodu i odmawia.
+    odp = klient.post(
+        "/vat-ue/odnotuj-call-off",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN_KOREKTA,
+            "okres": "2026-09",
+            "kod": _kod_listy(baza_ksiegowa),
+        },
+    )
+
+    assert "Potwierdź, że korekta grupy 4 została złożona poza programem" in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM vat_ue_informacja_pozycja WHERE grupa = 'CO'").fetchone()[0] == 1
+    assert (
+        baza_ksiegowa.execute(
+            "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'vat_ue_call_off_odnotowana'"
+        ).fetchone()[0]
+        == 0
+    )
+
+
+@pokrywa_mutacje("odnotuj_korekte_call_off_vat_ue")
+def test_odnotuj_call_off_z_potwierdzeniem_zapisuje_i_zostawia_slad(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, tmp_path
+):
+    csrf = zaloguj(klient, zegar)
+    _zloz_vat_ue_w_bazie(klient, csrf, baza_ksiegowa, tmp_path)
+    _pozycja_call_off_znika_z_rejestru(baza_ksiegowa)
+    kod = _kod_listy(baza_ksiegowa)
+
+    # Strona pokazuje listę i kod, który potwierdzenie zatwierdza.
+    strona = klient.get("/vat-ue?okres=2026-09")
+    assert "FR 555666777 (wysyłka): zniknęła" in strona.text
+    assert kod in strona.text
+
+    odp = klient.post(
+        "/vat-ue/odnotuj-call-off",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN_KOREKTA,
+            "okres": "2026-09",
+            "kod": kod,
+            "potwierdzam": "tak",
+        },
+    )
+
+    assert "Odnotowano korektę call-off za 2026-09. Zmienione pozycje: 1." in odp.text
+    assert "FR 555666777 (wysyłka): zniknęła" in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM vat_ue_informacja_pozycja WHERE grupa = 'CO'").fetchone()[0] == 0
+    assert (
+        baza_ksiegowa.execute(
+            "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'vat_ue_call_off_odnotowana'"
+        ).fetchone()[0]
+        == 1
+    )
 
 
 @pokrywa_mutacje("wycofaj_nabycie_ue")

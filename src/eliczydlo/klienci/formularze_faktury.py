@@ -165,7 +165,7 @@ class PolaFaktury:
     nabywca_rodzaj_id: str = "nip"
     #: Faktura do paragonu (oznaczenie FP): sprzedaż jest już w raporcie kasy, więc nie wchodzi
     #: do sum deklaracji. Dla każdego nabywcy (NIP, VAT UE, identyfikator spoza UE, konsument `brak_id`).
-    #: W trybie `vat` stawki 23, 8 i 5 % (raport kasy niesie tylko te); w `zwolniony_113` stawka `zw`.
+    #: W trybie `vat` stawki 23, 8, 5 i 0 % (tyle niesie raport kasy); w `zwolniony_113` stawka `zw`.
     #: Inna stawka to odmowa przed numerem.
     faktura_do_paragonu: bool = False
     #: Kod państwa, w którym sprzedaż jest zwolniona w procedurze SME (art. 113b ust. 1). Pusty to

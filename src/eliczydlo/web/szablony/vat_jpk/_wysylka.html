@@ -14,6 +14,9 @@
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="token_operacji" value="{{ token_wysylki }}">
   <input type="hidden" name="okres" value="{{ okres }}">
+  <input type="hidden" name="sha256" value="{{ skrot_pliku }}">
+  {% if odmowa_skrotu %}{{ komunikat("blad", odmowa_skrotu) }}{% endif %}
+  {% if skrot_pliku_krotki %}<p id="skrot-pliku-v7m">Skrót SHA-256 pliku za {{ okres }}: <code>{{ skrot_pliku_krotki }}</code> (pierwsze 12 znaków). Wysyłka pośle tylko plik o tym skrócie.</p>{% endif %}
   <fieldset class="pole wybor-segmenty" id="tryb-wysylki">
     <legend>Tryb autoryzacji</legend>
     <div class="segmenty-radio">

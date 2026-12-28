@@ -572,3 +572,128 @@ def test_zaliczka_kwartalna_bez_profilu_na_miesiac_przed_startem(tmp_path):
     assert wynik.zaliczka == Decimal("340")
     assert wynik.termin == date(2026, 10, 20)
     conn.close()
+
+
+def test_kwartalna_z_pierwszym_przychodem_po_stycznii_wymaga_potwierdzenia(tmp_path):
+    # Działalność od lat, cały 2026 r. na ryczałcie, ale ewidencja ma wpisy dopiero od października. Ręcznie:
+    # 300 000 zł i 100 000 zł to 400 000 zł w 2026 r. Przy kursie 4 limit to 800 000 zł, więc po kompletnej ewidencji
+    # zaliczka I kwartału 2027 r. to 1 000 zł × 17 % = 170 zł. Miesiące przed październikiem mogły mieć przychód poza
+    # programem, więc bez potwierdzenia kompletności zaliczka odmawia, a po potwierdzeniu liczy.
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2020, 3, 1))
+    conn = db.polacz(tmp_path / "test.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2020, 3, 1),
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+        wplaty_ryczaltu="kwartalna",
+    )
+    try:
+        _wpis(cfg, conn, date(2026, 10, 10), "300000", "FV/10")
+        _wpis(cfg, conn, date(2026, 11, 10), "100000", "FV/11")
+        _wpis(cfg, conn, date(2027, 1, 10), "1000", "FV/2027")
+        with pytest.raises(PodatkiError) as blad:
+            uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=Decimal("4"))
+        assert blad.value.kod == "ryczalt.przychod_roku_do_potwierdzenia"
+        assert "2026-10" in str(blad.value)
+        assert "Potwierdź kompletność roku" in str(blad.value)
+        assert "wybierając rok 2026" in str(blad.value)
+        uslugi_ryczalt.potwierdz_przychod_roku(conn, rok=2026, kontekst=kontekst_testowy())
+        wynik = uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=Decimal("4"))
+    finally:
+        conn.close()
+    assert wynik.zaliczka == Decimal("170.00")
+    assert "suma z ewidencji od 2026-10" in wynik.podstawa
+
+
+def test_firma_od_2020_z_profilem_od_pazdziernika_wymaga_potwierdzenia(tmp_path):
+    # Firma działa od 2020 r., a program zna profil dopiero od 1.10.2026, więc wpisy są od października. Oczekiwany
+    # początek ewidencji to 1 stycznia 2026 r. (rok poprzedni cały), a nie miesiąc pierwszego profilu. Suma od
+    # października wymaga więc potwierdzenia kompletności, zanim zaliczka kwartalna na 2027 r. policzy limit.
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2020, 1, 1))
+    conn = db.polacz(tmp_path / "test.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 10, 1),
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+        wplaty_ryczaltu="kwartalna",
+    )
+    try:
+        _wpis(cfg, conn, date(2026, 10, 10), "1000", "FV/10")
+        _wpis(cfg, conn, date(2026, 11, 10), "1000", "FV/11")
+        _wpis(cfg, conn, date(2027, 1, 10), "1000", "FV/2027")
+        with pytest.raises(PodatkiError) as blad:
+            uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=Decimal("4"))
+        assert blad.value.kod == "ryczalt.przychod_roku_do_potwierdzenia"
+    finally:
+        conn.close()
+
+
+def test_pierwszy_wpis_w_styczniu_roku_poprzedniego_nie_wymaga_potwierdzenia(tmp_path):
+    # Ewidencja od 1 stycznia 2026 r. zaczyna się w styczniu, więc suma roku jest kompletna bez potwierdzenia.
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2020, 1, 1))
+    conn = db.polacz(tmp_path / "test.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+        wplaty_ryczaltu="kwartalna",
+    )
+    try:
+        _wpis(cfg, conn, date(2026, 1, 10), "1000", "FV/1")
+        _wpis(cfg, conn, date(2027, 1, 10), "1000", "FV/2027")
+        wynik = uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=Decimal("4"))
+    finally:
+        conn.close()
+    assert "suma z ewidencji od 2026-01" in wynik.podstawa
+
+
+def test_start_dzialalnosci_w_roku_poprzednim_nie_wymaga_potwierdzenia(tmp_path):
+    # Działalność od 10.08.2026 r. i profil od tego dnia: suma z ewidencji zaczyna się w sierpniu, czyli od początku
+    # działalności (art. 7), a nie od stycznia. Brak potwierdzenia nie blokuje zaliczki na 2027 r.
+    cfg = _cfg_od_startu(tmp_path, date(2026, 8, 10))
+    conn = db.polacz(tmp_path / "test.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 8, 10),
+        forma_opodatkowania="ryczalt",
+        status_vat="niezarejestrowany",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+        wplaty_ryczaltu="kwartalna",
+    )
+    try:
+        _wpis(cfg, conn, date(2026, 8, 15), "1000", "FV/2026/08")
+        _wpis(cfg, conn, date(2027, 1, 10), "1000", "FV/2027")
+        wynik = uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=Decimal("4"))
+    finally:
+        conn.close()
+    assert "suma z ewidencji od 2026-08" in wynik.podstawa

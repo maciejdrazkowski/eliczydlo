@@ -288,8 +288,12 @@ class PanelKorektVat(QGroupBox):
         uklad_zmiana_proporcja = QHBoxLayout()
         uklad_zmiana_proporcja.addWidget(QLabel("Proporcja (tylko przy częściowym):"))
         uklad_zmiana_proporcja.addWidget(self._zmiana_proporcja)
-        uklad_zmiana_proporcja.addWidget(self._przycisk_zmiana)
-        uklad_zmiana_proporcja.addWidget(self._przycisk_oddanie)
+        # Przyciski w osobnym wierszu: w jednym wierszu z polem zabierały mu prawie całą szerokość,
+        # a podpowiedź „np. 80 %” przestawała się mieścić (test_gui_nawigacja_przewijanie, okno 1180 px).
+        uklad_zmiana_przyciski = QHBoxLayout()
+        uklad_zmiana_przyciski.addWidget(self._przycisk_zmiana)
+        uklad_zmiana_przyciski.addWidget(self._przycisk_oddanie)
+        uklad_zmiana_przyciski.addStretch()
 
         uklad_ulga = QHBoxLayout()
         uklad_ulga.addWidget(QLabel("Ulga na złe długi, faktura sprzedaży:"))
@@ -321,6 +325,7 @@ class PanelKorektVat(QGroupBox):
         uklad.addLayout(uklad_zmiana_miesiac)
         uklad.addLayout(uklad_zmiana_vat26)
         uklad.addLayout(uklad_zmiana_proporcja)
+        uklad.addLayout(uklad_zmiana_przyciski)
         uklad.addLayout(uklad_ulga)
         uklad.addLayout(uklad_proporcja)
         uklad.addLayout(uklad_harmonogram)

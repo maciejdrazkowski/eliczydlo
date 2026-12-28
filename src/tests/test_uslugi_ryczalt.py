@@ -1085,7 +1085,7 @@ def test_krok_6_miesiaca_na_ryczalcie_chce_zaliczki_ryczaltu_a_nie_pit(baza):
     zasiej_zus_wlasciciela(conn, rok=2026, pominiete_miesiace=(8,))
     _dodaj(cfg, conn, kwota="10000", punkt="2b", dowod="FV/8", data_uzyskania=date(2026, 8, 1))
     # Brak deklaracji za lipiec w programie: P_39 sierpnia wpisuje człowiek, tu zero (program nie zgaduje).
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst_testowy("nadwyżka P_39 sierpnia"))
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-08", "0", kontekst=kontekst_testowy("nadwyżka P_39 sierpnia"))
     platnosci = rozliczenie.platnosci_miesiaca(cfg, conn, "2026-08", dzisiaj=date(2026, 9, 10))
     pozycja = next(p for p in platnosci.pozycje if p.rodzaj == wplaty.RODZAJ_ZALICZKA_RYCZALTU)
     assert pozycja.kwota == Decimal("1200")
@@ -1249,7 +1249,7 @@ def test_platnosci_ryczalt_z_czynnym_vat_odmowa_pit_nie_wywraca_vat(baza):
     faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/8", data="2026-08-05")
     rejestr_vat_model.zasilanie_sprzedaz(conn, faktura_id)
     # Brak deklaracji za lipiec w programie: P_39 sierpnia wpisuje człowiek, tu zero (program nie zgaduje).
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst_testowy("nadwyżka P_39 sierpnia"))
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-08", "0", kontekst=kontekst_testowy("nadwyżka P_39 sierpnia"))
 
     dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 9, 1))
 
@@ -1528,3 +1528,105 @@ def test_miesiac_startu_dzialalnosci_liczy_sie_od_dnia_startu(tmp_path):
     assert uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac="2026-03").przychod_narastajaco == Decimal("10000")
     assert uslugi_ryczalt.rozliczenie_zdrowotnej_roku(conn, rok=2026, miesiace=10).przychod_roku == Decimal("10000")
     assert uslugi_ryczalt._miesiace_ryczaltu(conn, 2026) == [f"2026-{m:02d}" for m in range(3, 13)]
+
+
+def _wiersze_dowodu(conn, dowod: str) -> int:
+    return conn.execute("SELECT COUNT(*) FROM ryczalt_przychod WHERE numer_dowodu = ?", (dowod,)).fetchone()[0]
+
+
+def test_ta_sama_faktura_drugi_raz_odmawia_bez_flagi(tmp_path):
+    # Ręcznie: FV/12/2026 to jeden wiersz 1000 zł. Drugi wpis tej samej faktury (ten sam punkt i data uzyskania)
+    # zdubluje przychód, więc bez świadomego potwierdzenia odmawia i w ewidencji zostaje jeden wiersz.
+    cfg, conn = _zbuduj_baze(tmp_path)
+    try:
+        _dodaj(cfg, conn, kwota="1000", punkt="1", dowod="FV/12/2026")
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            _dodaj(cfg, conn, kwota="1000", punkt="1", dowod="FV/12/2026")
+        assert blad.value.kod == "ryczalt.przychod_powtorzony"
+        assert _wiersze_dowodu(conn, "FV/12/2026") == 1
+    finally:
+        conn.close()
+
+
+def test_ta_sama_faktura_z_inna_kwota_tez_odmawia(tmp_path):
+    # Kwota jest poza kluczem: faktura przepisana z błędną kwotą dublowałaby przychód tak samo.
+    cfg, conn = _zbuduj_baze(tmp_path)
+    try:
+        _dodaj(cfg, conn, kwota="1000", punkt="1", dowod="FV/12/2026")
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            _dodaj(cfg, conn, kwota="1200", punkt="1", dowod="FV/12/2026")
+        assert blad.value.kod == "ryczalt.przychod_powtorzony"
+        assert _wiersze_dowodu(conn, "FV/12/2026") == 1
+    finally:
+        conn.close()
+
+
+def test_ta_sama_faktura_z_flaga_zapisuje_drugi_wiersz(tmp_path):
+    cfg, conn = _zbuduj_baze(tmp_path)
+    try:
+        _dodaj(cfg, conn, kwota="1000", punkt="1", dowod="FV/12/2026")
+        uslugi_ryczalt.dodaj_przychod(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy(),
+            data_uzyskania=date(2026, 3, 1),
+            kwota=Decimal("1000"),
+            punkt="1",
+            numer_dowodu="FV/12/2026",
+            data_wpisu=date(2026, 3, 1),
+            dzisiaj=DZISIAJ,
+            mimo_powtorzenia=True,
+        )
+        assert _wiersze_dowodu(conn, "FV/12/2026") == 2
+    finally:
+        conn.close()
+
+
+def test_ta_sama_faktura_w_dwoch_punktach_to_dwa_wpisy(tmp_path):
+    # Faktura z dwiema stawkami (punkt 1 i punkt 2b) to dwa wpisy, więc punkt jest częścią klucza.
+    cfg, conn = _zbuduj_baze(tmp_path)
+    try:
+        _dodaj(cfg, conn, kwota="1000", punkt="1", dowod="FV/12/2026")
+        _dodaj(cfg, conn, kwota="500", punkt="2b", dowod="FV/12/2026")
+        assert _wiersze_dowodu(conn, "FV/12/2026") == 2
+    finally:
+        conn.close()
+
+
+def _zawieszenie_ceidg(conn, od: date, do: date) -> None:
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa, rejestr) VALUES (?, ?, ?, 'ceidg')",
+        (od.isoformat(), do.isoformat(), "test"),
+    )
+
+
+def test_zawieszenie_calego_miesiaca_zeruje_skladke_zdrowotna(tmp_path):
+    # Przychód 10 000 zł w marcu daje składkę za maj powyżej zera. Zawieszenie od 1 do 31 maja zeruje ją, bo za taki
+    # miesiąc nie ma składki do zapłaty. Powód widać w oknie, w CLI i na stronie.
+    cfg, conn = _zbuduj_baze(tmp_path)
+    try:
+        _dodaj(cfg, conn, kwota="10000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        bez_zawieszenia = uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac="2026-05")
+        assert bez_zawieszenia.skladka > 0
+        _zawieszenie_ceidg(conn, date(2026, 5, 1), date(2026, 5, 31))
+        wynik = uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac="2026-05")
+    finally:
+        conn.close()
+    assert wynik.skladka == Decimal("0")
+    assert wynik.powod == "działalność zawieszona cały miesiąc"
+
+
+def test_zawieszenie_od_15_maja_zostawia_skladke_pelna(tmp_path):
+    # Zawieszenie od 15 maja do 13 czerwca (30 dni, najmniej jak wymaga schemat `okres_zawieszenia`) nie obejmuje całego
+    # maja, więc składka za maj jest taka sama jak bez niego.
+    cfg, conn = _zbuduj_baze(tmp_path)
+    try:
+        _dodaj(cfg, conn, kwota="10000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        bez_zawieszenia = uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac="2026-05")
+        assert bez_zawieszenia.skladka > 0
+        _zawieszenie_ceidg(conn, date(2026, 5, 15), date(2026, 6, 13))
+        wynik = uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac="2026-05")
+    finally:
+        conn.close()
+    assert wynik.skladka == bez_zawieszenia.skladka
+    assert wynik.powod is None

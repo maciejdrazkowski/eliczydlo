@@ -18,6 +18,7 @@ pytestmark = pytest.mark.gui
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -53,6 +54,7 @@ _AUTHREF = "GUI-MOCK-AUTH-1"
 _UPOREF = "GUI-MOCK-UPO-1"
 _KSEF_NUMBER = "GUI-MOCK-KSEF-0000000001"
 _NABYWCA_NIP = "1111111111"
+_NIP_DRUGI = "1234563218"
 
 def _cert_mf_b64der() -> str:
     import base64
@@ -1226,6 +1228,191 @@ def test_awaria_bialej_listy_nie_blokuje_wystawienia(
     assert dialog._siec_niedostepna is False, (
         "Awaria białej listy to INNA usługa niż KSeF — nie wolno jej wpisywać w stan 6 wysyłki."
     )
+
+def _wykaz_z_nazwa_wedlug_nip(monkeypatch) -> None:
+    """Biała lista z nazwą zależną od NIP-u, żeby było widać, którą odpowiedź kreator wstawił."""
+    from eliczydlo.kontrahenci import bialalista as bialalista_modul
+    from eliczydlo.kontrahenci.bialalista import WynikWeryfikacji
+
+    nazwy = {_NABYWCA_NIP: "Alfa sp. z o.o.", _NIP_DRUGI: "Beta sp. z o.o."}
+
+    def _sprawdz(nip, *_args, **_kwargs):
+        return WynikWeryfikacji(
+            nip=nip,
+            data_sprawdzenia=date(2026, 8, 25),
+            znaleziony=True,
+            status_vat="Czynny",
+            nazwa=nazwy[nip],
+            adres=f"ul. {nazwy[nip]}, 00-001 Testowo",
+            rachunki=(),
+            request_id="MOCK-BL-REQUEST",
+            request_datetime="2026-08-25T09:00:00",
+        )
+
+    monkeypatch.setattr(bialalista_modul, "sprawdz", _sprawdz)
+
+def test_zmiana_nip_kasuje_nazwe_i_adres_z_wykazu_i_sprawdzenie_nowego_wstawia_swoje(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Nazwa i adres wstawione z wykazu dla poprzedniego NIP-u znikają po zmianie NIP-u, a sprawdzenie
+    nowego NIP-u wstawia dane nowego kontrahenta."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    _wykaz_z_nazwa_wedlug_nip(monkeypatch)
+
+    with _klient_zrywajacy_polaczenie() as klient:
+        with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
+            dialog = KreatorFakturyDialog(cfg, watek, stan, 2026, http_klient_testowy=klient)
+            qtbot.addWidget(dialog)
+        dialog._pole_nip.setText(_NABYWCA_NIP)
+        with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SPRAWDZ_NIP):
+            dialog._przycisk_sprawdz_nip.click()
+        assert dialog._pole_nazwa.text() == "Alfa sp. z o.o."
+
+        dialog._pole_nip.setText(_NIP_DRUGI)
+        assert dialog._pole_nazwa.text() == ""
+        assert dialog._pole_adres_l1.text() == ""
+
+        with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SPRAWDZ_NIP):
+            dialog._przycisk_sprawdz_nip.click()
+
+    assert dialog._pole_nazwa.text() == "Beta sp. z o.o."
+    assert dialog._pole_adres_l1.text() == "ul. Beta sp. z o.o., 00-001 Testowo"
+
+def test_spozniona_odpowiedz_dla_starego_nip_niczego_nie_wstawia(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Odpowiedź wykazu dla NIP-u, który w polu został już zmieniony, nie wypełnia nazwy, adresu ani etykiety.
+    Zmiana pola następuje, zanim wynik zostanie przetworzony w pętli zdarzeń."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    _wykaz_z_nazwa_wedlug_nip(monkeypatch)
+
+    with _klient_zrywajacy_polaczenie() as klient:
+        with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
+            dialog = KreatorFakturyDialog(cfg, watek, stan, 2026, http_klient_testowy=klient)
+            qtbot.addWidget(dialog)
+        dialog._pole_nip.setText(_NABYWCA_NIP)
+        with qtbot.waitSignal(
+            pomost_zadan.wynik_gotowy,
+            timeout=15000,
+            check_params_cb=lambda id_p, _w: id_p == kreator_modul._POL_SPRAWDZ_NIP,
+        ):
+            dialog._przycisk_sprawdz_nip.click()
+            dialog._pole_nip.setText(_NIP_DRUGI)
+
+    assert dialog._pole_nip.text() == _NIP_DRUGI
+    assert dialog._pole_nazwa.text() == ""
+    assert dialog._pole_adres_l1.text() == ""
+    assert "Alfa" not in dialog._etykieta_weryfikacji.text()
+
+def test_odpiecie_szkicu_nie_nadpisuje_nabywcy_wpisanego_w_formularzu(qtbot, watek_gotowy, pomost_zadan):
+    """Po odpięciu szkicu od zastępowanej faktury formularz zostaje z tym, co człowiek w nim wpisał: ponowny odczyt
+    szkicu nie może przywrócić nabywcy ze szkicu."""
+    cfg, watek = watek_gotowy
+    conn = watek.conn
+    conn.row_factory = sqlite3.Row
+
+    odrzucona = numeracja.zarezerwuj_numer(conn, 2026)
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET status = 'odrzucona', nabywca_nazwa = 'Stara sp. z o.o.' WHERE id = ?",
+        (odrzucona.id,),
+    )
+    szkic = numeracja.zarezerwuj_numer(conn, 2026)
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET nabywca_nazwa = 'Stara sp. z o.o.', nabywca_nip = ?, "
+        "tryb_vat = 'zwolniony_113', brutto = '1000.00', status = 'robocza', zastepuje_fakture_id = ? "
+        "WHERE id = ?",
+        (_NABYWCA_NIP, odrzucona.id, szkic.id),
+    )
+    conn.commit()
+
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
+        dialog = KreatorFakturyDialog(cfg, watek, stan, 2026)
+        qtbot.addWidget(dialog)
+    assert dialog._przycisk_odepnij.isHidden() is False
+
+    dialog._pole_nazwa.setText("Nowa sp. z o.o.")
+    dialog._pokaz_odpiecie(SimpleNamespace(szkic_numer=szkic.numer, odpieta_od_numeru=odrzucona.numer))
+    # Dawny kod czytał szkic ponownie w tle; odczyt wraca sygnałem, więc czekamy, zanim sprawdzimy pole.
+    qtbot.wait(300)
+
+    assert dialog._pole_nazwa.text() == "Nowa sp. z o.o."
+    assert dialog._przycisk_odepnij.isHidden() is True
+    # Baner nie traci ostrzeżeń o polach do ponownego wpisania ani o znacznikach „Zał. 15”; zdanie o zastępowaniu znika.
+    baner = dialog._banner_wznowienie.text()
+    assert "Zał. 15" in baner and "GTU i TP" in baner
+    assert "zastępuje fakturę" not in baner
+
+def test_zmiana_nip_nie_rusza_nazwy_wpisanej_recznie(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """Czego nie robić: nazwa poprawiona ręcznie przetrwa zmianę NIP-u. Z wykazu znika tylko to, czego człowiek nie ruszył."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    _wykaz_z_nazwa_wedlug_nip(monkeypatch)
+
+    with _klient_zrywajacy_polaczenie() as klient:
+        with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
+            dialog = KreatorFakturyDialog(cfg, watek, stan, 2026, http_klient_testowy=klient)
+            qtbot.addWidget(dialog)
+        dialog._pole_nip.setText(_NABYWCA_NIP)
+        with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SPRAWDZ_NIP):
+            dialog._przycisk_sprawdz_nip.click()
+        dialog._pole_nazwa.setText("Ręcznie wpisana sp.")
+
+        dialog._pole_nip.setText(_NIP_DRUGI)
+
+    assert dialog._pole_nazwa.text() == "Ręcznie wpisana sp."
+    assert dialog._pole_adres_l1.text() == ""
+    assert "jeszcze niesprawdzony" in dialog._etykieta_weryfikacji.text()
+
+def _szkic_z_nabywca_w_formularzu(qtbot, watek_gotowy, pomost_zadan) -> KreatorFakturyDialog:
+    """Kreator wznowiony ze szkicu dla NIP-u `_NABYWCA_NIP`, z nazwą i adresem szkicu."""
+    cfg, watek = watek_gotowy
+    conn = watek.conn
+    conn.row_factory = sqlite3.Row
+    szkic = numeracja.zarezerwuj_numer(conn, 2026)
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET nabywca_nazwa = 'Szkic sp. z o.o.', nabywca_nip = ?, "
+        "nabywca_adres = 'ul. Szkicowa 3, 00-003 Szkicowo', tryb_vat = 'zwolniony_113', brutto = '1000.00', "
+        "status = 'robocza' WHERE id = ?",
+        (_NABYWCA_NIP, szkic.id),
+    )
+    conn.commit()
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
+        dialog = KreatorFakturyDialog(cfg, watek, stan, 2026)
+        qtbot.addWidget(dialog)
+    return dialog
+
+def test_zmiana_nip_przy_wznowionym_szkicu_ostrzega_ze_nabywca_jest_ze_szkicu(qtbot, watek_gotowy, pomost_zadan):
+    """Nazwa i adres nadal pochodzą ze szkicu, a NIP w formularzu jest inny: etykieta ostrzega, pola zostają.
+    Wrócenie NIP-u szkicu zdejmuje ostrzeżenie."""
+    dialog = _szkic_z_nabywca_w_formularzu(qtbot, watek_gotowy, pomost_zadan)
+    ostrzezenie = f"Nazwa i adres pochodzą ze szkicu dla NIP {_NABYWCA_NIP}, sprawdź je"
+
+    dialog._pole_nip.setText(_NIP_DRUGI)
+
+    assert ostrzezenie in dialog._etykieta_weryfikacji.text()
+    assert dialog._pole_nazwa.text() == "Szkic sp. z o.o."
+    assert dialog._pole_adres_l1.text() == "ul. Szkicowa 3"
+
+    dialog._pole_nip.setText(_NABYWCA_NIP)
+
+    assert ostrzezenie not in dialog._etykieta_weryfikacji.text()
+
+def test_sprawdzenie_innego_nip_przy_wznowionym_szkicu_nadal_ostrzega(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """Wynik wykazu dla nowego NIP-u wpisuje swoją etykietę, ale nie zdejmuje ostrzeżenia: nazwa dalej jest ze szkicu."""
+    _wykaz_z_nazwa_wedlug_nip(monkeypatch)
+    dialog = _szkic_z_nabywca_w_formularzu(qtbot, watek_gotowy, pomost_zadan)
+    dialog._pole_nip.setText(_NIP_DRUGI)
+    with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SPRAWDZ_NIP):
+        dialog._przycisk_sprawdz_nip.click()
+
+    tekst = dialog._etykieta_weryfikacji.text()
+    assert "Znaleziono: Beta sp. z o.o." in tekst
+    assert f"Nazwa i adres pochodzą ze szkicu dla NIP {_NABYWCA_NIP}, sprawdź je" in tekst
+    assert dialog._pole_nazwa.text() == "Szkic sp. z o.o."
 
 # --- Stan 1 (Ładowanie) na ekranie Faktury sprzedaży ---
 

@@ -43,6 +43,7 @@ __all__ = [
     "zakoncz",
     "stan",
     "porzuc_przeterminowane",
+    "porzuc_zalegle_oczekujace",
 ]
 
 # Zamknięta lista rodzajów zadań. Odpowiadają operacjom sieciowym z 
@@ -211,14 +212,25 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "data_przyczyny": "str?",
     },
     "ksef_rozstrzygnij_probe": {"proba_id": "int"},
-    "jpk_wyslij_v7m": {"okres": "str", "srodowisko": "str", "tryb_autoryzacji": "str?"},
+    # `oczekiwany_sha256` jest opcjonalny: zadania zlecone przed aktualizacją go nie niosą.
+    "jpk_wyslij_v7m": {
+        "okres": "str",
+        "srodowisko": "str",
+        "tryb_autoryzacji": "str?",
+        "oczekiwany_sha256": "str?",
+    },
     "ksef_wniosek_certyfikat": {
         "srodowisko": "str",
         "typ": "str",
         "nazwa": "str?",
         "referencja": "str?",
     },
-    "jpk_wyslij_v7k": {"okres": "str", "srodowisko": "str", "tryb_autoryzacji": "str?"},
+    "jpk_wyslij_v7k": {
+        "okres": "str",
+        "srodowisko": "str",
+        "tryb_autoryzacji": "str?",
+        "oczekiwany_sha256": "str?",
+    },
     "jpk_dopytaj_status": {"okres": "str", "srodowisko": "str"},
     "kontrahent_sprawdz": {"nip": "str", "na_dzien": "data"},
     "kontrahent_gus_sprawdz": {"nip": "str", "srodowisko": "str?"},
@@ -640,6 +652,43 @@ def porzuc_przeterminowane(
                 "kolejka_porzucono",
                 _ENCJA,
                 dane_przed={"stan": "w_toku"},
+                dane_po={"stan": "blad", "blad": opis},
+                encja_id=zadanie_id,
+            )
+        return ids
+
+
+def porzuc_zalegle_oczekujace(
+    conn: sqlite3.Connection, *, limit_sekund: int, kontekst: Kontekst
+) -> tuple[int, ...]:
+    """Zadania `oczekuje` zlecone dawniej niż `limit_sekund` przechodzą w `blad`.
+
+    Woła je worker przy pierwszym otwarciu bazy firmy z rejestru w procesie: zadanie zlecone, gdy worker
+    tej firmy nie obsługiwał, mogło już zostać zrobione z okna albo wiersza poleceń. Bez ponawiania, jak
+    `porzuc_przeterminowane`. Zwraca numery porzuconych zadań."""
+    if limit_sekund <= 0:
+        raise KolejkaError("Limit porzucenia musi być dodatni.", kod="kolejka.limit_porzucenia")
+    with operacja(conn, kontekst), transakcja(conn):
+        ids = tuple(
+            int(w[0])
+            for w in conn.execute(
+                "SELECT id FROM kolejka_zadan WHERE stan = 'oczekuje' AND zlecono_ts < "
+                "strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?) ORDER BY id",
+                (f"-{int(limit_sekund)} seconds",),
+            )
+        )
+        for zadanie_id in ids:
+            opis = "Nie wykonano: worker nie obsługiwał tej firmy. Sprawdź stan i zleć ponownie."
+            conn.execute(
+                "UPDATE kolejka_zadan SET stan = 'blad', wynik = ?, "
+                "zakonczono_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
+                (_json({"blad": opis}), zadanie_id),
+            )
+            dziennik.zapisz(
+                conn,
+                "kolejka_porzucono",
+                _ENCJA,
+                dane_przed={"stan": "oczekuje"},
                 dane_po={"stan": "blad", "blad": opis},
                 encja_id=zadanie_id,
             )

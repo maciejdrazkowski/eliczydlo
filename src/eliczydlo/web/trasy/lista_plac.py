@@ -383,6 +383,7 @@ def zapisz_ewidencje(
         wykonaj=wykonaj,
         odswiez=_odswiez_listy(lista_id),
         odmowa_zwalnia_token=True,
+        ustawia_stan=True,
     )
 
 
@@ -420,6 +421,7 @@ def zapisz_ekwiwalent(
         wykonaj=wykonaj,
         odswiez=_odswiez_listy(lista_id),
         odmowa_zwalnia_token=True,
+        ustawia_stan=True,
     )
 
 
@@ -599,6 +601,7 @@ def ustaw_autorskie_pozycji(
         odswiez=EKRAN.sciezka,
         skrot_danych=True,
         odmowa_zwalnia_token=True,
+        ustawia_stan=True,
     )
 
 
