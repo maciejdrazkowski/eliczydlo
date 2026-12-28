@@ -1494,6 +1494,7 @@ class EkranFakturyZakupu(QWidget):
                 vat_zaksiegowany=dialog.vat_zaksiegowany(),
                 proporcja_szacunkowa=dialog.proporcja_szacunkowa(),
                 data_zaplaty=dialog.data_zaplaty(),
+                koszt_poza_programem=dialog.koszt_poza_programem(),
             ),
             opis=f"Prawo do odliczenia importu, faktura {wiersz.numer_faktury}",
         )
