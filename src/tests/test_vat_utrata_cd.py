@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import dataclasses
 import sqlite3
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -568,6 +568,31 @@ def test_decyzja_odmawia_zakupu_srodka_trwalego_z_flaga_bez_wiersza(cfg_conn):
     assert conn.execute("SELECT COUNT(*) FROM zakup_zwiazany_ze_sprzedaza").fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM srodek_trwaly").fetchone()[0] == 0
 
+
+def test_opis_decyzji_rozroznia_zwiazany_i_nie_odliczam(cfg_conn, monkeypatch):
+    """Trzy stany jednej pozycji: bez decyzji, „związany” i „nie odliczam”, każdy z dniem decyzji 28.12.2026.
+    Ręcznie: decyzja `zwiazany=True` daje „związany, z dnia 2026-12-28”, `zwiazany=False` daje „nie odliczam, z dnia
+    2026-12-28”, a brak decyzji „bez decyzji”. Na starym kodzie właściwości `opis_decyzji` nie ma (AttributeError),
+    a okno, strona i CLI pokazują tę samą datę dla obu decyzji."""
+    cfg, conn = cfg_conn
+    _scenariusz_utraty(conn)
+    z0 = _zakup(conn, numer="F/Z0", wplyw="2026-03-10", netto="500.00", vat="115.00")
+    wiersz = uslugi_zwolnienie_vat.naliczony_przed_utrata(cfg, conn, 2026)[0]
+    assert wiersz.opis_decyzji == "bez decyzji"
+
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2026, 12, 28, 10, 0, tzinfo=timezone.utc))
+    uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(
+        cfg, conn, z0, kontekst=kontekst_testowy("związany"), zwiazany=True
+    )
+    wiersz = uslugi_zwolnienie_vat.naliczony_przed_utrata(cfg, conn, 2026)[0]
+    assert wiersz.opis_decyzji == "związany, z dnia 2026-12-28"
+
+    uslugi_zwolnienie_vat.cofnij_zwiazek_zakupu(cfg, conn, z0, kontekst=kontekst_testowy("cofnięcie"))
+    uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(
+        cfg, conn, z0, kontekst=kontekst_testowy("nie odliczam"), zwiazany=False
+    )
+    wiersz = uslugi_zwolnienie_vat.naliczony_przed_utrata(cfg, conn, 2026)[0]
+    assert wiersz.opis_decyzji == "nie odliczam, z dnia 2026-12-28"
 
 def test_nie_odliczam_zdejmuje_karte_i_nie_rusza_p48_ani_korekt(cfg_conn):
     """Scenariusz utraty jak wyżej. Zakup Z0 z 10.03.2026, netto 500,00 zł, VAT 115,00 zł, przed utratą. Decyzja
