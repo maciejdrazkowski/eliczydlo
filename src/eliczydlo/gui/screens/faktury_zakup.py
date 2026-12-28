@@ -1418,7 +1418,7 @@ class EkranFakturyZakupu(QWidget):
             f"Zapisano kurs faktury pierwotnej korekty: PIT {wpis.kurs_pit} ({wpis.tabela_pit}), "
             f"VAT {wpis.kurs_vat} ({wpis.tabela_vat}), dzień {wpis.data_kursu}."
         )
-        zastapienie = polecenia.zdanie_o_zastapieniu_kursu(wynik)
+        zastapienie = wynik.zdanie_o_zastapieniu
         if zastapienie is not None:
             tekst = f"{tekst} {zastapienie}"
         QMessageBox.information(self, "Kurs faktury pierwotnej zapisany", tekst)

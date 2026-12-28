@@ -3402,11 +3402,6 @@ def uzupelnij_kurs_zakupu(
     )
 
 
-def zdanie_o_zastapieniu_kursu(wynik: uslugi_kursy.WynikKursuOryginalu) -> str | None:
-    """Zdanie „Zastąpiono poprzedni wpis” dla CLI, okna i strony: jeden tekst z usługi kursów."""
-    return uslugi_kursy.zdanie_o_zastapieniu(wynik)
-
-
 def zapisz_kurs_oryginalu_korekty(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3441,14 +3436,12 @@ def zapisz_kurs_oryginalu_korekty(
     )
 
 
-def kurs_oryginalu_dla_formularza(conn: sqlite3.Connection, faktura_zakupu_id: int) -> bool:
-    """Czy strona ma pokazać formularz kursu faktury pierwotnej dla tej korekty (odczyt, nic nie zapisuje)."""
-    return uslugi_kursy.kurs_oryginalu_dla_formularza(conn, faktura_zakupu_id)
-
-
-def biezacy_kurs_oryginalu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> rv_model.KursOryginaluWpisany | None:
-    """Wpis kursu faktury pierwotnej, który jest teraz zapisany dla korekty, albo `None`. Strona pokazuje go nad formularzem."""
-    return rv_model.wpisany_kurs_oryginalu(conn, faktura_zakupu_id)
+def formularz_kursu_oryginalu(
+    conn: sqlite3.Connection, faktura_zakupu_id: int
+) -> uslugi_kursy.FormularzKursuOryginalu | None:
+    """Formularz kursu faktury pierwotnej dla korekty albo `None` (odczyt, nic nie zapisuje). Strona pokazuje go razem
+    z bieżącym wpisem."""
+    return uslugi_kursy.formularz_kursu_oryginalu(conn, faktura_zakupu_id)
 
 
 def uzupelnij_kurs_sprzedazy(
@@ -5412,7 +5405,7 @@ def wpisz_pojazd_vat(
     Zwraca zdanie o zapisanym pojeździe z jego źródłem proporcji, z wiersza rejestru."""
     faktura = uslugi_korekty_vat.wskaz_fakture(conn, "zakup", faktura_zakupu_id)
     szacunek = parsuj_proporcje_ulamek(proporcja_szacunkowa_tekst) if proporcja_szacunkowa_tekst.strip() else None
-    rozbieznosc = uslugi_korekty_vat.wejscie_pojazdu(
+    zdanie_rozbieznosci = uslugi_korekty_vat.wejscie_pojazdu(
         conn,
         faktura_zakupu_id=faktura,
         numer_pojazdu=numer_pojazdu,
@@ -5427,7 +5420,7 @@ def wpisz_pojazd_vat(
         proporcja_szacunkowa=szacunek,
     )
     zdanie = uslugi_korekty_vat.zdanie_pojazdu_vat(conn, faktura)
-    return zdanie if rozbieznosc is None else f"{zdanie} {rozbieznosc}"
+    return zdanie if zdanie_rozbieznosci is None else f"{zdanie} {zdanie_rozbieznosci}"
 
 
 #: Źródła proporcji zakupu z częściowym odliczeniem i ich opisy. Jedno miejsce to `rejestr_vat.model`; okno, strona

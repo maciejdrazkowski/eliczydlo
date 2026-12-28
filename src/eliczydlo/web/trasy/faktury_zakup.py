@@ -503,7 +503,7 @@ def zapisz_kurs_oryginalu(
                 data_kursu=data_kursu,
             )
             wpis = wynik_kursu.wpis
-            zdanie = polecenia.zdanie_o_zastapieniu_kursu(wynik_kursu)
+            zdanie = wynik_kursu.zdanie_o_zastapieniu
             return {
                 "wynik": f"Zapisano kurs faktury pierwotnej: PIT {wpis.kurs_pit}, VAT {wpis.kurs_vat} "
                 f"(tabela {wpis.tabela_vat}), dzień {wpis.data_kursu}."
@@ -1335,8 +1335,7 @@ def szczegoly(request: Request, faktura_id: int) -> Response:
             "tylko_nbp": w.kurs_nbp is not None,
             "kurs_nbp": w.kurs_nbp or "",
             # Korekta w walucie bez faktury pierwotnej w programie: kurs wpisuje człowiek (`kurs oryginal-korekty`).
-            "kurs_oryginalu_dla_formularza": polecenia.kurs_oryginalu_dla_formularza(kon.conn, faktura_id),
-            "biezacy_kurs_oryginalu": polecenia.biezacy_kurs_oryginalu(kon.conn, faktura_id),
+            "formularz_kursu": polecenia.formularz_kursu_oryginalu(kon.conn, faktura_id),
         }
         ksiegi_handlowe = dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg)
         kpir = dostepny(TOR_KPIR, kon.cfg)

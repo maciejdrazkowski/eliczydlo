@@ -7657,7 +7657,7 @@ def _polecenie_kurs_oryginal_korekty(args: argparse.Namespace) -> int:
         f"Zapisano kurs faktury pierwotnej korekty (id {args.faktura}): PIT {wpis.kurs_pit.replace('.', ',')} "
         f"({wpis.tabela_pit}), VAT {wpis.kurs_vat.replace('.', ',')} ({wpis.tabela_vat}), dzień {wpis.data_kursu}."
     )
-    zastapienie = polecenia.zdanie_o_zastapieniu_kursu(wynik)
+    zastapienie = wynik.zdanie_o_zastapieniu
     if zastapienie is not None:
         print(zastapienie)
     return 0

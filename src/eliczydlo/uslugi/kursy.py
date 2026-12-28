@@ -459,6 +459,17 @@ class WynikKursuOryginalu:
     wpis: rv_model.KursOryginaluWpisany
     poprzedni: rv_model.KursOryginaluWpisany | None
 
+    @property
+    def zdanie_o_zastapieniu(self) -> str | None:
+        """Zdanie o zastąpieniu poprzedniego wpisu, `None` przy pierwszym wpisie. CLI, okno i strona biorą je stąd,
+        więc tekst jest jeden."""
+        if self.poprzedni is None:
+            return None
+        return (
+            f"Zastąpiono poprzedni wpis: PIT {self.poprzedni.kurs_pit}, VAT {self.poprzedni.kurs_vat} "
+            f"(tabela {self.poprzedni.tabela_vat}). Nowy wpis: PIT {self.wpis.kurs_pit}, VAT {self.wpis.kurs_vat}."
+        )
+
 
 #: Kod odmów kursu faktury pierwotnej spoza programu. Wspólny dla wszystkich powodów odmowy tej usługi.
 _KOD_KURS_ORYGINALU = "kurs.oryginal_korekty"
@@ -477,14 +488,13 @@ def zapisz_kurs_oryginalu_korekty(
 ) -> WynikKursuOryginalu:
     """Zapisuje kurs NBP faktury pierwotnej, której program nie zna, i odnotowuje go w dzienniku.
 
-    Wynik niesie nowy wpis i poprzedni wpis (`None`, gdy to pierwszy). Zdanie o zastąpieniu buduje się z niego w jednym
-    miejscu, `zdanie_o_zastapieniu`, dla CLI, okna i strony.
+    Wynik niesie nowy wpis i poprzedni wpis (`None`, gdy to pierwszy); zdanie o zastąpieniu daje `zdanie_o_zastapieniu`.
 
     Kurs wpisany wcześniej można zastąpić, dopóki korekta nie jest zaksięgowana (wpis KPiR, wiersz rejestru VAT albo
-    żywy dekret). Poprzedni wpis idzie do dziennika w `dane_przed`, a wynik niesie oba wpisy, żeby zdanie o zastąpieniu
-    było jedno dla CLI, okna i strony. Odmowa (kod `kurs.oryginal_korekty`), gdy faktura nie jest korektą KOR albo KOR_ROZ
-    w walucie obcej z jedną fakturą pierwotną, gdy korekta jest już zaksięgowana, gdy oryginał jest w programie, gdy kurs
-    jest niedodatni albo nie przechodzi walidacji. Nic wtedy nie zapisuje. Zapis i wpis w dzienniku idą w jednej transakcji."""
+    żywy dekret). Poprzedni wpis idzie do dziennika w `dane_przed`. Odmowa (kod `kurs.oryginal_korekty`), gdy faktura
+    nie jest korektą KOR albo KOR_ROZ w walucie obcej z jedną fakturą pierwotną, gdy korekta jest już zaksięgowana, gdy
+    oryginał jest w programie, gdy kurs jest niedodatni albo nie przechodzi walidacji. Nic wtedy nie zapisuje. Zapis i
+    wpis w dzienniku idą w jednej transakcji."""
     with operacja(conn, kontekst), transakcja(conn):
         numer = _numer_faktury_zakupu(conn, faktura_id)
         _wymagaj_niezaksiegowanej_korekty(conn, faktura_id, numer)
@@ -537,16 +547,6 @@ def zapisz_kurs_oryginalu_korekty(
     return WynikKursuOryginalu(wpis=wpis, poprzedni=poprzedni)
 
 
-def zdanie_o_zastapieniu(wynik: WynikKursuOryginalu) -> str | None:
-    """Zdanie o zastąpieniu wpisu, gdy był poprzedni. Jedno miejsce dla CLI, okna i strony, żeby tekst był ten sam."""
-    if wynik.poprzedni is None:
-        return None
-    return (
-        f"Zastąpiono poprzedni wpis: PIT {wynik.poprzedni.kurs_pit}, VAT {wynik.poprzedni.kurs_vat} "
-        f"(tabela {wynik.poprzedni.tabela_vat}). Nowy wpis: PIT {wynik.wpis.kurs_pit}, VAT {wynik.wpis.kurs_vat}."
-    )
-
-
 def _numer_faktury_zakupu(conn: sqlite3.Connection, faktura_id: int) -> str:
     wiersz = conn.execute("SELECT numer_faktury FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()
     if wiersz is None:
@@ -568,18 +568,27 @@ def _zaksiegowana(conn: sqlite3.Connection, faktura_id: int) -> bool:
     return wiersz is not None
 
 
-def kurs_oryginalu_dla_formularza(conn: sqlite3.Connection, faktura_id: int) -> bool:
-    """Czy strona pokazuje formularz kursu faktury pierwotnej: dla każdej niezaksięgowanej korekty w walucie z oryginałem
-    spoza programu, także gdy wpis już jest (wtedy formularz pokazuje bieżący wpis i pozwala go poprawić). Tylko odczyt."""
+@dataclass(frozen=True)
+class FormularzKursuOryginalu:
+    """Formularz kursu faktury pierwotnej korekty: bieżący wpis, który nowy zastąpi (`None`, gdy wpisu jeszcze nie ma)."""
+
+    biezacy: rv_model.KursOryginaluWpisany | None
+
+
+def formularz_kursu_oryginalu(conn: sqlite3.Connection, faktura_id: int) -> FormularzKursuOryginalu | None:
+    """Formularz kursu dla każdej niezaksięgowanej korekty w walucie z oryginałem spoza programu, także gdy wpis już jest:
+    wtedy formularz pokazuje bieżący wpis i pozwala go zastąpić. `None`, gdy formularza nie ma. Tylko odczyt."""
     # Najpierw reguła, bez kolumn `oryginal_*`: szczegóły każdej faktury zakupu przechodzą tędy, a większość to nie korekty.
     try:
         rv_model.oryginal_korekty_waluty(conn, faktura_id)
     except KsiegiError as blad:
         if blad.kod != rv_model.KOD_KOREKTA_BEZ_ORYGINALU:
-            return False
+            return None
     else:
-        return False
-    return not _zaksiegowana(conn, faktura_id)
+        return None
+    if _zaksiegowana(conn, faktura_id):
+        return None
+    return FormularzKursuOryginalu(biezacy=rv_model.wpisany_kurs_oryginalu(conn, faktura_id))
 
 
 def _wymagaj_niezaksiegowanej_korekty(conn: sqlite3.Connection, faktura_id: int, numer: str) -> None:
