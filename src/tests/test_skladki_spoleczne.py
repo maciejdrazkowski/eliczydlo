@@ -31,9 +31,11 @@ from eliczydlo.podatki import skladka_roczna
 from eliczydlo.podatki import skladki_spoleczne
 from eliczydlo.podatki import wplaty
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
+from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.zlozenia import model as zlozenia_model
-from tests.conftest import oznacz_profil_vat
+from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_pit36l_xml import _config
+from tests.test_uslugi_podatki_skladka_i_platnosci import _cfg
 
 #: Mężczyzna ur. 1990-01-01 (36 lat w 2026 — pod progiem FP).
 PESEL_MEZCZYZNA_36 = "90010100016"
@@ -1462,6 +1464,31 @@ def test_reczna_suma_za_miesiac_zamkniecia_dzialalnosci(tmp_path: Path):
     assert wierszy == 1
     assert odliczenie.reczna is True
     assert odliczenie.odliczenie_pit == Decimal("1234.56")
+
+
+def test_usluga_reczna_suma_za_miesiac_zamkniecia_zapisuje_wiersz(tmp_path: Path):
+    """Usługa (CLI, okno, strona) podaje datę końca z configu. Bez niej zapis za marzec 2026 odmawia
+    o braku pokrycia, bo kartoteka kończy się 15.03, a program nie zna końca działalności. Test woła usługę
+    z configu i sprawdza jeden wiersz w `skladka_reczna_miesiaca`."""
+    conn, uid = _baza(tmp_path)
+    oznacz_podmiot(conn)
+    koniec = date(2026, 3, 15)
+    okres = _okres(conn, uid, "05 90 00", od=date(2026, 1, 1), do=koniec, podstawa="2465.76")
+    _ulga(conn, okres, "maly_zus_plus", od=date(2026, 1, 1), do=koniec)
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2026, 1, 1), data_zakonczenia=koniec)
+
+    uslugi_podatki.zapisz_skladke_reczna(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("ręczna suma za miesiąc zamknięcia"),
+        miesiac="2026-03",
+        kwota_tekst="1234,56",
+    )
+    wierszy = conn.execute(
+        "SELECT COUNT(*) FROM skladka_reczna_miesiaca WHERE miesiac = ?", ("2026-03",)
+    ).fetchone()[0]
+    conn.close()
+    assert wierszy == 1
 
 
 def test_reczna_suma_tylko_za_miesiac_odmowy(tmp_path: Path):
