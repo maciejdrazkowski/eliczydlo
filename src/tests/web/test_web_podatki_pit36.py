@@ -282,10 +282,11 @@ def test_ekran_podatki_prowadzi_odsylaczem_do_pobrania_xml(klient, csrf_sesji, u
 
     ekran = klient.get("/podatki?okres=2026-09&rok=2026&karta=roczne")
     assert ekran.status_code == 200, ekran.text
-    odsylacz = re.search(r'href="(/podatki/pit36-xml\?rok=2026)"', ekran.text)
-    assert odsylacz is not None
+    # Odsyłacz niesie rok podatkowy i miesiąc z nagłówka; cel zostaje ten sam, tylko z okresem.
+    odsylacz = re.search(r'href="(/podatki/pit36-xml\?rok=2026(?:&amp;okres=[0-9]{4}-[0-9]{2})?)"', ekran.text)
+    assert odsylacz is not None, "na ekranie podatków nie ma odsyłacza do XML PIT-36"
 
-    strona = klient.get(odsylacz.group(1))
+    strona = klient.get(odsylacz.group(1).replace("&amp;", "&"))
     assert strona.status_code == 200, strona.text
     zapis = klient.post("/podatki/pit36-xml", data=_formularz(strona.text, "/podatki/pit36-xml"))
     assert zapis.status_code == 200, zapis.text
