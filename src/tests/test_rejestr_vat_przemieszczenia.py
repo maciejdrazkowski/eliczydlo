@@ -2773,3 +2773,26 @@ def test_powrot_call_off_bez_pozycji_do_odnotowania_nie_ma_uwagi(cfg_i_baza, vat
     )
 
     assert uwaga is None
+
+
+def test_wdt_z_miesiaca_bez_metody_jpk_odmawia_zamiast_zgadywac(cfg_i_baza, monkeypatch):
+    """Ręcznie: WDT 20 000,00 zł z 15.12.2026 ma obowiązek 15.01.2027, czyli okres 2027-01. Ten miesiąc nie ma metody JPK
+    (kartoteka bez częstotliwości), więc stawka krajowa bez dowodu może wypaść w marcu albo w kwietniu. Program odmawia
+    z numerem WEW i nie wstawia wiersza do marca. Odmowa w VAT-UE i w uwagach JPK ma ten sam numer."""
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn, data="2026-12-15", wartosc="20000,00")
+    oryginalna = podatki_profil.jpk_kwartalny
+
+    def bez_metody_za_styczen(conn_, okres, *args, **kwargs):
+        return None if okres == "2027-01" else oryginalna(conn_, okres, *args, **kwargs)
+
+    monkeypatch.setattr(podatki_profil, "jpk_kwartalny", bez_metody_za_styczen)
+
+    jpk = dane.zbierz(conn, "2027-03")
+    assert any("WEW/2026/0001" in odmowa and "2027-01" in odmowa for odmowa in jpk.odmowy_pozycji)
+    assert all(w.dowod_sprzedazy != "WEW/2026/0001" for w in jpk.sprzedaz)
+
+    with pytest.raises(NieprawidloweDaneError, match="WEW/2026/0001"):
+        rv_nabycie.wdt_przemieszczen_bez_wykazania(conn, "2027-01")
+    with pytest.raises(NieprawidloweDaneError, match="WEW/2026/0001"):
+        rv_nabycie.uwagi_przemieszczen_do_okresu(conn, "2027-03")
