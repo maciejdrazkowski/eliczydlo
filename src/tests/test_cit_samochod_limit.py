@@ -2857,3 +2857,50 @@ def test_cli_srodki_trwale_odpis_wypisuje_ostrzezenie_dla_spolki(spolka, tmp_pat
     wyjscie = capsys.readouterr().out
     assert "Zaksięgowano odpis amortyzacyjny" in wyjscie
     assert f"OSTRZEŻENIE: W tym okresie jest ręczny koszt niepodatkowy bez numeru dekretu: wiersz nr {wpis_id} " in wyjscie
+
+
+def test_zmiana_stawki_za_okres_od_lipca_odmawia_po_cit8_zapisanym_pod_rokiem_poczatku(tmp_path: Path) -> None:
+    """Okres 1.07.2025–30.06.2026 kończy się w 2026, a jego CIT-8 jest zapisany pod rokiem początku, „2025”.
+
+    Złożenie z 5.08.2026 przypisuje się do tego okresu, bo przypada po jego końcu. Zmiana stawki za 2026 zmieniłaby
+    złożone liczby, więc odmawia kodem `podatki.zmiana_stawki_zlozone_zeznanie`. Przed poprawką warunek szukał złożenia
+    po `str(2026)`, nie znalazł go i zmiana przechodziła.
+
+    Liczby pomocnicze: samochód spalinowy 240 000 zł, stawka 20%, odpis miesięczny 4 000 zł, limit 100 000 zł.
+    Po obniżce do 10% odpis to 2 000 zł, więc zmiana wymagałaby naprawy nkup w złożonym zeznaniu.
+    """
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie spółki"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=date(2025, 7, 1),
+        forma_prawna="sp_zoo",
+    )
+    conn = db.polacz(wynik.sciezka_bazy)
+    try:
+        kontekst = kontekst_testowy("przygotowanie ksiąg")
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn, kontekst=kontekst, nazwa="2026", data_od=date(2025, 7, 1), data_do=date(2026, 6, 30)
+        )
+        uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=date(2025, 7, 1))
+        osoba.ustal(conn, nazwa="Anna Testowa", od=date(2025, 7, 1))
+        cfg = _cfg_spolki_samochodu(tmp_path)
+        srodek_id = _przyjmij(
+            conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="240000", stawka="0.20", data_przyjecia=date(2025, 7, 1)
+        )
+        zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2026-08-05", okres="2025")
+
+        with pytest.raises(PodatkiError) as blad:
+            uslugi_kpir.zmien_stawke_roku(
+                cfg,
+                conn,
+                kontekst=kontekst_testowy("obniżka za 2026 po CIT-8 okresu od lipca"),
+                srodek_trwaly_id=srodek_id,
+                rok=2026,
+                stawka=Decimal("0.10"),
+                dzis=date(2026, 8, 10),
+            )
+        assert blad.value.kod == "podatki.zmiana_stawki_zlozone_zeznanie"
+    finally:
+        conn.close()
