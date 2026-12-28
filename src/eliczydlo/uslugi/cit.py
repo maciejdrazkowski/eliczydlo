@@ -631,7 +631,7 @@ def _w_okresie_ulgi(data_faktury: date, na_dzien: date) -> bool:
 
 
 def _etapy_ujete(conn: sqlite3.Connection, rozrachunek_id: int) -> dict[str, int]:
-    """Etap -> id wiersza korekty, który już ujęto dla tego rozrachunku."""
+    """Etap -> id wiersza korekty, który już ujmońno dla tego rozrachunku."""
     return {
         str(etap): int(roznica_id)
         for etap, roznica_id in conn.execute(
@@ -639,6 +639,16 @@ def _etapy_ujete(conn: sqlite3.Connection, rozrachunek_id: int) -> dict[str, int
             (rozrachunek_id,),
         ).fetchall()
     }
+
+
+def _etapy_ujete_wszystkie(conn: sqlite3.Connection) -> dict[int, dict[str, int]]:
+    """Jak `_etapy_ujete`, dla wszystkich rozrachunków naraz: jedno zapytanie zamiast jednego na rozrachunek."""
+    wynik: dict[int, dict[str, int]] = {}
+    for rozrachunek_id, etap, roznica_id in conn.execute(
+        "SELECT rozrachunek_id, etap, roznica_id FROM zly_dlug_cit"
+    ).fetchall():
+        wynik.setdefault(int(rozrachunek_id), {})[str(etap)] = int(roznica_id)
+    return wynik
 
 
 _GROSZ = Decimal("0.01")
@@ -879,8 +889,9 @@ def kandydaci_zlych_dlugow(
     co człowiek powinien rozstrzygnąć.
     """
     wynik: list[KandydatZlegoDlugu] = []
+    ujete_wszystkie = _etapy_ujete_wszystkie(conn)
     for r in ksiegi_rozrachunki.rozrachunki(conn, na_dzien=na_dzien):
-        ujete = _etapy_ujete(conn, r.id)
+        ujete = ujete_wszystkie.get(r.id, {})
         do_ujecia: Decimal | None
         if "dzien_90" not in ujete:
             if not _w_okresie_ulgi(r.data_operacji, na_dzien):
