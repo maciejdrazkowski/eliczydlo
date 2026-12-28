@@ -18172,7 +18172,7 @@ def _polecenie_place_umowa_zwolnienie(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_place.ustaw_zwolnienie_art21(
+        wynik = uslugi_place.ustaw_zwolnienie_art21(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "place umowa zwolnienie"),
@@ -18192,6 +18192,8 @@ def _polecenie_place_umowa_zwolnienie(args: argparse.Namespace) -> int:
         print(f"Skasowano zwolnienie z art. 21 ust. 1 pkt 152–154 w umowie nr {args.id}.")
     else:
         print(f"Zapisano zwolnienie {args.rodzaj} w umowie nr {args.id} (oświadczenie z {args.data}).")
+    for uwaga in wynik.uwagi:
+        print(f"UWAGA: {uwaga}")
     return 0
 
 
@@ -19070,7 +19072,8 @@ def _polecenie_place_lista_nieobecnosc(args: argparse.Namespace) -> int:
         conn.close()
     print(
         f"Dopisano nieobecność nr {wynik.id} do listy nr {args.lista}: {wynik.dni_platnika} dni płatnika "
-        f"(do {wynik.okres_do_platnika.isoformat()}), wynagrodzenie {formatuj_kwote(wynik.kwota)} zł."
+        f"(do {wynik.okres_do_platnika.isoformat()}), wynagrodzenie {formatuj_kwote(wynik.kwota)} zł. "
+        "Brutto obejmuje wynagrodzenie chorobowe wpisane na tej liście."
     )
     if wynik.dni_zasilku:
         print(
@@ -28750,7 +28753,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_lista_pozycja.add_argument("--lista", type=int, required=True, help="numer z `place lista utworz`")
     place_lista_pozycja.add_argument("--umowa", type=int, required=True, help="numer z `place umowa lista`")
-    place_lista_pozycja.add_argument("--brutto", required=True, metavar="KWOTA", help="wynagrodzenie w gotówce, np. 6000,00")
+    place_lista_pozycja.add_argument("--brutto", required=True, metavar="KWOTA", help="wynagrodzenie w gotówce, np. 6000,00; brutto obejmuje wynagrodzenie chorobowe wpisane na tej liście")
     place_lista_pozycja.add_argument(
         "--natura", default="", metavar="KWOTA",
         help="świadczenie w naturze bez samochodu (przychód, bez wypłaty gotówki); bez niego zostaw puste",
@@ -28822,8 +28825,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_lista_nieobecnosc.add_argument(
         "--dni-u-innych", required=True, metavar="DNI",
         help=(
-            "ile dni wynagrodzenia za czas choroby ta osoba wykorzystała u innych płatników w tym roku "
-            "kalendarzowym (art. 92 § 1 pkt 1 KP); 0, gdy żadnych"
+            "dni wynagrodzenia chorobowego w tym roku kalendarzowym u innych płatników oraz u Ciebie "
+            "przed rozpoczęciem pracy w programie (art. 92 § 1 pkt 1 KP); 0, gdy żadnych"
         ),
     )
     place_lista_nieobecnosc.add_argument(
