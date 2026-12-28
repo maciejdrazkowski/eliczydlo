@@ -196,7 +196,7 @@ def test_kazde_pytanie_ma_wlasny_token(klient, konto, zegar, ustawienia, baza_ks
     csrf = zaloguj(klient, zegar)
     tresc = klient.get("/cit/cit8?rok=2026").text
     tokeny = re.findall(
-        r'action="/cit/cit8/odpowiedz(?:\?[^"]*)?">\s*<input type="hidden" name="csrf" value="[^"]*">\s*'
+        r'action="/cit/cit8/odpowiedz(?:\?okres=[0-9]{4}-[0-9]{2})">\s*<input type="hidden" name="csrf" value="[^"]*">\s*'
         r'<input type="hidden" name="token_operacji" value="([^"]+)">',
         tresc,
     )

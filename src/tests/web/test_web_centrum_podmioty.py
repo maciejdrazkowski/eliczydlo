@@ -16,6 +16,8 @@ Po cofnięciu zielono."""
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from eliczydlo.klienci import sesja as sesja_bazy
@@ -93,7 +95,7 @@ def test_przelaczenie_zmienia_podmiot_sesji_a_dane_drugiego_zostaja_nietkniete(k
     assert "księgi rachunkowe" in tekst_widoczny(po.text).lower() and "Firma Spolka" in po.text
     # Pod spółką nie widać rachunku JDG, a menu ma tor ksiąg handlowych.
     assert IBAN not in klient.get("/rachunki-bankowe").text
-    assert 'href="/ksiegi/dziennik"' in po.text
+    assert re.search(r'href="/ksiegi/dziennik\?okres=[0-9]{4}-[0-9]{2}"', po.text)
     # Zapis pod spółką trafia do bazy spółki; baza JDG zostaje bez zmian.
     csrf = csrf_z_strony(po.text)
     assert "Dodano rachunek" in _dodaj_rachunek(klient, csrf, TOKEN + "2").text

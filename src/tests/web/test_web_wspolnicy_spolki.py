@@ -143,8 +143,8 @@ def test_post_zakoncz_ustawia_koniec_udzialu_i_zapisuje_dziennik(klient, csrf_se
 def test_strona_pokazuje_wspolnikow_i_formularze(klient, csrf_sesji):
     odp = klient.get("/wspolnicy-spolki")
     assert odp.status_code == 200
-    assert re.search(r'action="/wspolnicy-spolki/dodaj(?:\?[^"]*)?"', odp.text)
-    assert re.search(r'action="/wspolnicy-spolki/policz(?:\?[^"]*)?"', odp.text)
+    assert re.search(r'action="/wspolnicy-spolki/dodaj(?:\?okres=[0-9]{4}-[0-9]{2})"', odp.text)
+    assert re.search(r'action="/wspolnicy-spolki/policz(?:\?okres=[0-9]{4}-[0-9]{2})"', odp.text)
     assert "Spółka nie ma jeszcze wspólników" in odp.text
 
 

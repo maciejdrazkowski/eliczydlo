@@ -26,7 +26,7 @@ def test_szczegoly_faktury_w_walucie_bez_kursu_maja_formularz(klient, csrf_sesji
     wstaw_fakture_zakupu(baza_ksiegowa, waluta="EUR")
     html = klient.get("/faktury-zakup/1?rok=2026").text
     assert "Uzupełnij kurs NBP (EUR)" in html
-    assert re.search(r'action="/faktury-zakup/1/kurs(?:\?[^"]*)?"', html)
+    assert re.search(r'action="/faktury-zakup/1/kurs(?:\?okres=[0-9]{4}-[0-9]{2})"', html)
     assert 'name="tryb" value="nbp"' in html
     assert 'name="tryb" value="reczny"' in html
 

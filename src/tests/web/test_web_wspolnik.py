@@ -148,10 +148,10 @@ def test_strona_podatkow_ma_formularze_wspolnika_i_wybor_w_zgloszeniach(klient, 
     odp = klient.get("/podatki?karta=skladka")
 
     assert odp.status_code == 200
-    assert re.search(r'action="/podatki/wspolnik/okres(?:\?[^"]*)?"', odp.text)
-    assert re.search(r'action="/podatki/wspolnik/zamknij(?:\?[^"]*)?"', odp.text)
-    assert re.search(r'action="/podatki/wspolnik/skladka(?:\?[^"]*)?"', odp.text)
-    assert re.search(r'action="/podatki/wspolnik/tytul(?:\?[^"]*)?"', odp.text)
+    assert re.search(r'action="/podatki/wspolnik/okres(?:\?okres=[0-9]{4}-[0-9]{2})"', odp.text)
+    assert re.search(r'action="/podatki/wspolnik/zamknij(?:\?okres=[0-9]{4}-[0-9]{2})"', odp.text)
+    assert re.search(r'action="/podatki/wspolnik/skladka(?:\?okres=[0-9]{4}-[0-9]{2})"', odp.text)
+    assert re.search(r'action="/podatki/wspolnik/tytul(?:\?okres=[0-9]{4}-[0-9]{2})"', odp.text)
     assert '<option value="wspolnik">' in odp.text
 
 
@@ -298,7 +298,7 @@ def test_formularze_wspolnika_ida_przez_htmx_do_wlasnego_pola_wyniku(klient, csr
         formularz = re.search(rf'<form[^>]*action="{re.escape(akcja)}(?:\?[^"]*)?"[^>]*>', tekst)
         assert formularz is not None, akcja
         znacznik = formularz.group(0)
-        assert re.search(rf'hx-post="{re.escape(akcja)}(?:\?[^"]*)?"', znacznik), akcja
+        assert re.search(rf'hx-post="{re.escape(akcja)}(?:\?okres=[0-9]{{4}}-[0-9]{{2}})"', znacznik), akcja
         cel = re.search(r'hx-target="#([^"]+)"', znacznik)
         assert cel is not None, akcja
         assert f'id="{cel.group(1)}"' in tekst, akcja
@@ -416,4 +416,4 @@ def test_formularz_zgloszen_zus_na_kartotece_ma_wybor_wspolnika(klient, csrf_ses
         '<option value="wspolnik">Wspólnik jednoosobowej spółki z o.o. (ZUA przy tytule wspólnika, ZZA przy tytule jdg, '
         "ZWUA, kod 05 43 00)</option>" in odp.text
     )
-    assert re.search(r'action="/kartoteka-placowa/zgloszenie-zus(?:\?[^"]*)?"', odp.text)
+    assert re.search(r'action="/kartoteka-placowa/zgloszenie-zus(?:\?okres=[0-9]{4}-[0-9]{2})"', odp.text)

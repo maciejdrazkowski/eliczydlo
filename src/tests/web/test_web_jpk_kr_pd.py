@@ -106,7 +106,7 @@ def test_strona_ma_formularz_potwierdzenia_zakresu(klient, csrf_sesji, ustawieni
     okres_id = _okres(ustawienia, baza_ksiegowa, zamknij=True)
     odp = klient.get(f"/jpk-kr-pd?okres_id={okres_id}")
     assert odp.status_code == 200
-    assert re.search(r'action="/jpk-kr-pd/potwierdz-zakres(?:\?[^"]*)?"', odp.text)
+    assert re.search(r'action="/jpk-kr-pd/potwierdz-zakres(?:\?okres=[0-9]{4}-[0-9]{2})"', odp.text)
     assert 'name="zakresy" value="zalacznik_3"' in odp.text
     # Etykieta mówi wprost, co się potwierdza, jak okno, a nie surowy kod zakresu.
     assert "Potwierdzam, że spółka NIE jest jednostką z Załącznika nr 3" in odp.text
@@ -141,7 +141,7 @@ def test_potwierdzenie_zakresu_zostawia_wpis_w_dzienniku(
     okres_id = _okres(ustawienia, baza_ksiegowa, zamknij=True)
     # Spółka potwierdza zakres formularzem na stronie: najpierw strona musi go pokazać, dopiero potem wysyłka.
     strona = klient.get(f"/jpk-kr-pd?okres_id={okres_id}")
-    assert re.search(r'action="/jpk-kr-pd/potwierdz-zakres(?:\?[^"]*)?"', strona.text)
+    assert re.search(r'action="/jpk-kr-pd/potwierdz-zakres(?:\?okres=[0-9]{4}-[0-9]{2})"', strona.text)
     assert 'name="zakresy" value="zalacznik_3"' in strona.text
     zapytanie = "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ? AND encja = ? AND encja_id = ?"
     przed = liczba(baza_ksiegowa, zapytanie, "jpk.kr_pd.potwierdz_zakres", "jpk_kr_pd_zakres", okres_id)

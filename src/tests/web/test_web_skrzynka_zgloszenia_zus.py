@@ -6,6 +6,8 @@ za dwa dni od dzisiaj, a termin 7 dni wypada za dziewięć dni, więc nie jest m
 
 from __future__ import annotations
 
+import re
+
 from datetime import date, timedelta
 
 import pytest
@@ -60,4 +62,4 @@ def test_przycisk_zua_z_umowy_wiedzie_do_osoby_i_umowy_na_stronie(
 
     assert strona.status_code == 200
     assert f"ZUS ZUA, umowa nr {umowa_id}" in strona.text
-    assert 'href="/kartoteka-placowa">Przejdź do ekranu: Osoby i umowy' in strona.text
+    assert re.search(r'href="/kartoteka-placowa\?okres=[0-9]{4}-[0-9]{2}">Przejdź do ekranu: Osoby i umowy', strona.text)
