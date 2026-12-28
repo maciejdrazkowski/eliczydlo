@@ -565,7 +565,20 @@ def zloz_i_zapisz(
             "przenieś albo usuń stary plik i uruchom ponownie.",
             kod="ksef.certyfikat_plik_istnieje",
         )
-    if numer_referencyjny is None and sciezka_ref.is_file():
+    if sciezka_ref.is_file() and sciezka_klucza.is_file():
+        # Para klucz + numer z przerwanego biegu. Podany numer inny niż zapisany to inny wniosek: klucz pasuje do
+        # tego zapisanego, więc kontynuacja cudzego numeru zużyłaby ten klucz, a jego certyfikatu nie dałoby się
+        # już użyć. Odmowa przed siecią, a para zostaje.
+        zapisany_ref = sciezka_ref.read_text(encoding="utf-8").strip()
+        if numer_referencyjny is not None and numer_referencyjny != zapisany_ref:
+            raise KsefError(
+                f"Przerwany wniosek {typ} na {srodowisko} ma numer {zapisany_ref} i klucz w {sciezka_klucza}, "
+                f"a podano {numer_referencyjny}. Klucz pasuje tylko do numeru {zapisany_ref}: kontynuuj ten "
+                "wniosek albo przenieś oba pliki w inne miejsce, zanim złożysz nowy.",
+                kod="ksef.certyfikat_numer_nie_pasuje",
+            )
+        numer_referencyjny = zapisany_ref
+    elif numer_referencyjny is None and sciezka_ref.is_file():
         if sciezka_klucza.is_file():
             # Wniosek złożony przed przerwaniem: numer leży obok klucza, więc dokończenie nie wymaga podawania.
             numer_referencyjny = sciezka_ref.read_text(encoding="utf-8").strip()
@@ -580,7 +593,8 @@ def zloz_i_zapisz(
             raise KsefError(
                 f"Wniosek {typ} na {srodowisko} czeka na wystawienie: klucz w {sciezka_klucza}. "
                 "Nowy wniosek nadpisałby ten klucz i zużył kolejny limit. Dokończ poprzedni wniosek "
-                "kontynuacją z numerem referencyjnym z aplikacji KSeF (`--referencja`). Jeśli wniosek "
+                "kontynuacją z numerem referencyjnym z aplikacji KSeF (`--referencja`, a w oknie i na stronie "
+                "pole „Numer referencyjny przerwanego wniosku”). Jeśli wniosek "
                 "przepadł, usuń ten plik i złóż nowy.",
                 kod="ksef.certyfikat_klucz_oczekujacy_istnieje",
             )
