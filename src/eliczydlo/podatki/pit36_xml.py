@@ -46,7 +46,7 @@ from __future__ import annotations
 import functools
 import sqlite3
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
@@ -529,14 +529,21 @@ def wylicz(
         poz[poz_nal] = z.nalezna
         poz[poz_zap] = z.zaplacona
 
+    # Załącznik PIT/O składa każdy z rodziców za siebie. Bez małżonka w zeznaniu jego wpisy dzieci i jego ulga
+    # nie wchodzą do PIT/O (są w jego zeznaniu). Próg i ulga podatnika liczą się z pełnego wyliczenia powyżej.
+    dzieci_pit_o = dzieci if malzonek is not None else replace(
+        dzieci,
+        dzieci=tuple(o for o in dzieci.dzieci if o.dziecko.odlicza == pit36_ulgi.ODLICZA_PODATNIK),
+        przysluguje_malzonek=_ZERO,
+    )
     pit_o: ZalacznikPitO | None = None
-    if odliczenia_od_dochodu != _ZERO or dzieci.dzieci:
+    if odliczenia_od_dochodu != _ZERO or dzieci_pit_o.dzieci:
         pit_o = _zalacznik_pit_o(
             darowizny=darowizny,
             ikze=ikze,
             internet=internet,
             odliczenia_od_dochodu=odliczenia_od_dochodu,
-            dzieci=dzieci,
+            dzieci=dzieci_pit_o,
             ulga_p=ulga_p,
             ulga_m=ulga_m,
             ulgi=ulgi,
