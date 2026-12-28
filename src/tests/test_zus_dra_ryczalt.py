@@ -17,14 +17,18 @@ import pytest
 from lxml import etree
 
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import db
+from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus import kedu
 from tests.conftest import XSD_DIR, oznacz_podmiot
 from tests.test_uslugi_ryczalt import _dodaj, _zbuduj_baze
 from tests.test_zus_kedu import DZIS, _baza, _dane_dra, _pole, _profil
+from tests.test_zus_kedu_platnika import _cfg, _godziny_zlecenia, _profil_ryczalt, _stopa, _umowa, _wlasciciel_jdg
 
 
 def test_skladka_ryczaltu_w_dra_liczy_sie_z_ewidencji(tmp_path):
@@ -290,3 +294,49 @@ def test_dra_kedu_wlasciciela_na_ryczalcie_powyzej_60_tys_niesie_plik_z_kwotami(
     assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:XI/k:p16") == "9228.64"
     assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:XI/k:p17") == "830.58"
     assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "830.58"
+
+
+def test_reczny_wpis_dra_platnika_na_ryczalcie_za_kwiecien_przechodzi(tmp_path, kontekst, przecietne_iv_kw):
+    # JDG na ryczałcie od 2025 z pracownicą. Lista za grudzień 2026 wypłacona w kwietniu 2027. DRA za kwiecień 2027 zatrzymuje
+    # roczne rozliczenie ryczałtu (`zus.dra_roczne_ryczalt`), więc plik nie powstaje, a płatnik składa ją w ePłatniku.
+    # Ręczny wpis za ten miesiąc przechodzi zamiast odmowy `zus.dra_platnika_inna_droga` i niesie zdanie o V.02.
+    przecietne_iv_kw(2027, Decimal("9228.64"))
+    cfg = _cfg(tmp_path, forma="jdg")
+    conn = db.polacz(tmp_path / "test.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    try:
+        _profil_ryczalt(conn)
+        _wlasciciel_jdg(conn)
+        _stopa(cfg, conn, kontekst)
+        lista_id = uslugi_place.utworz_liste_plac(
+            cfg, conn, kontekst=kontekst, miesiac_tekst="2026-12", data_wyplaty_tekst="2027-04-10", numer_tekst="12/2026",
+        )
+        umowa_id = _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa")
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+            brutto_tekst="6000.00", godziny_tekst=_godziny_zlecenia(conn, umowa_id, "6000.00"),
+        )
+        uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+
+        assert uslugi_zus.dra_poza_programem(cfg, conn, "2027-04") == "zus.dra_roczne_ryczalt"
+        wynik = polecenia.odnotuj_zlozenie(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            kanal=uslugi_zus.KANAL_ZLOZENIA,
+            rodzaj=uslugi_zus.RODZAJ_ZLOZENIA,
+            zlozono="2027-05-20",
+            status="wyslane",
+            okres="2027-04",
+            identyfikator=None,
+            kwota=None,
+            sciezka_potwierdzenia=None,
+            uwagi=None,
+        )
+        assert "V.02" in wynik.uwaga
+        assert conn.execute(
+            "SELECT COUNT(*) FROM zlozenie WHERE kanal = 'zus_dra' AND okres = '2027-04'"
+        ).fetchone()[0] == 1
+    finally:
+        conn.close()
