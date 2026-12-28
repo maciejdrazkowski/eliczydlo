@@ -1008,6 +1008,28 @@ def _zloz_od_startu(conn, *, czestotliwosc_zaliczek=None):
     )
 
 
+def test_brak_kartoteki_przed_ryczaltem_podaje_polecenie_ktore_istnieje(conn):
+    """Okres od 1.01.2026 przy rozpoczęciu 1.12.2025 różnią się od siebie, więc program szuka kartoteki na 31.12.2025.
+    Kartoteki nie ma, więc odmowa ma wskazać ekran CIT albo `cit profil ustal`. Nazwy `cit kartoteka` nie ma w programie."""
+    conn.execute("DELETE FROM profil_cit")
+    uslugi_estonski.zapisz_oswiadczenia(
+        conn, kontekst=kontekst_testowy("oswiadczenia"), okres_od=_OKRES, odpowiedzi=dict(_WSZYSTKIE_TAK),
+    )
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_estonski.zloz_zawiadomienie(
+            conn,
+            kontekst=kontekst_testowy("ZAW-RD"),
+            okres_od=_OKRES,
+            data_zlozenia=date(2026, 1, 20),
+            status_stawki="maly",
+            data_rozpoczecia=date(2025, 12, 1),
+            dzisiaj=date(2026, 1, 25),
+        )
+    assert blad.value.kod == "podatki.estonski_brak_kartoteki"
+    assert "cit profil ustal" in str(blad.value)
+    assert "cit kartoteka" not in str(blad.value)
+
+
 def test_spolka_rozpoczynajaca_wybiera_ryczalt_bez_kartoteki_przed_nim(conn):
     # Spółka zaczyna 1.03.2027 i wybiera ryczałt od początku. Kartoteki na 28.02.2027 nie ma, bo spółki jeszcze nie było.
     # Przed poprawką odmowa `podatki.estonski_brak_kartoteki`, a zaliczki bierze się z wyboru człowieka.
