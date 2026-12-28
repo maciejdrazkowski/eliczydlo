@@ -129,6 +129,7 @@ MAPA: dict[str, Wpis] = {
     "dodaj_zakup_zagraniczny": Wpis("faktury_zakup", "2"),
     "uzupelnij_adres_dostawcy_zakupu": Wpis("faktury_zakup", "2"),
     "ustaw_odliczenie_zakupu_zagranicznego": Wpis("faktury_zakup", "2"),
+    "korekta_importu_uslug_zagranicznego": Wpis("faktury_zakup", "2"),
     "zapisz_dokument_wewnetrzny": Wpis("faktury_zakup", "2"),
     "anuluj_dokument_wewnetrzny": Wpis("faktury_zakup", "2"),
     "zapisz_przemieszczenie": Wpis("faktury_zakup", "2"),
