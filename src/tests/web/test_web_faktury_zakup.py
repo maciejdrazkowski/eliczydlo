@@ -3481,3 +3481,35 @@ def test_wycofanie_dostawy_w_innym_roku_wymaga_zaznaczenia_na_stronie(
 
     assert zgoda.status_code == 200, zgoda.text
     assert wiersz(ustawienia, "SELECT anulowany_powod FROM rejestr_vat_dostawa_art17") != (None,)
+
+
+@pokrywa_mutacje("korekta_importu_uslug_zagranicznego")
+@JDG
+def test_korekta_importu_uslug_z_formularza_zapisuje_note_i_nie_rusza_pierwotnej(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Import 180,00 EUR po kursie 4,3100 (775,80 zł), nota -18,00 EUR otrzymana tego dnia, przyczyna „pozostałe”.
+    Ręcznie: nota w złotych to −18 × 4,31 = −77,58 zł; pierwotna zostaje 775,80 zł."""
+    oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
+    klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji))
+
+    odp = klient.post(
+        "/faktury-zakup/zagraniczna-korekta",
+        data={
+            **_podstawa(csrf_sesji, "token-korekta-importu-1"),
+            "faktura_id": "1",
+            "numer": "DA-NOTA-WEB",
+            "data_wystawienia": "2026-09-08",
+            "data_otrzymania": "2026-09-08",
+            "data_przyczyny": "2026-09-08",
+            "przyczyna_korekty": "pozostale",
+            "kwota_netto_roznicy": "-18,00",
+        },
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert wiersz(
+        ustawienia,
+        "SELECT netto, netto_pln, koryguje_faktura_zakupu_id FROM faktura_zakupu WHERE koryguje_faktura_zakupu_id IS NOT NULL",
+    ) == ("-18.00", "-77.58", 1)
+    assert wiersz(ustawienia, "SELECT netto_pln FROM faktura_zakupu WHERE id = 1") == ("775.80",)
