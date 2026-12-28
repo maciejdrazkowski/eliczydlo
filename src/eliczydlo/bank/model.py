@@ -430,6 +430,24 @@ def _id_wyciagu_pod_starym_kluczem(conn: sqlite3.Connection, wyciag: WyciagBanko
     return None
 
 
+def _uzupelnij_walute(conn: sqlite3.Connection, wyciag_id: int, waluta: str | None) -> None:
+    """Wyciąg zapisany przed migracją 0354 nie ma waluty, a ponowny import tego samego pliku ją zna.
+    Uzupełnia pustą walutę i zostawia wpis w dzienniku; wiersz z już zapisaną walutą się nie zmienia."""
+    if waluta is None:
+        return
+    biezaca = conn.execute("SELECT waluta FROM bank_wyciag WHERE id = ?", (wyciag_id,)).fetchone()
+    if biezaca["waluta"] is not None:
+        return
+    conn.execute("UPDATE bank_wyciag SET waluta = ? WHERE id = ?", (waluta, wyciag_id))
+    dziennik.zapisz(
+        conn,
+        operacja="uzupelnienie_waluty_wyciagu",
+        encja="bank_wyciag",
+        encja_id=wyciag_id,
+        dane_po={"waluta": waluta},
+    )
+
+
 def zapisz_wyciagi(conn: sqlite3.Connection, wyciagi: list[WyciagBankowy]) -> tuple[int, ...]:
     """Zapisuje `wyciagi` do `bank_wyciag` (migracja 0059). Wyciąg o tym
     samym `hash_wyciagu` jest pomijany bez drugiego wiersza. Pozycje wyciągu
@@ -491,6 +509,8 @@ def zapisz_wyciagi(conn: sqlite3.Connection, wyciagi: list[WyciagBankowy]) -> tu
                         "liczba_pozycji": len(wyciag.pozycje),
                     },
                 )
+            else:
+                _uzupelnij_walute(conn, wyciag_id, wyciag.waluta)
             ids.append(wyciag_id)
 
     return tuple(ids)
