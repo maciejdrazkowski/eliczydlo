@@ -682,7 +682,7 @@ def test_formularz_napedu_pokazuje_sie_dla_745_z_kategoria(klient, konto, zegar,
     )
     zaloguj(klient, zegar)
     strona = klient.get(f"/srodki-trwale?id={srodek}").text
-    assert re.search(r'action="/srodki-trwale/samochod(?:\?[^"]*)?"', strona)
+    assert re.search(r'action="/srodki-trwale/samochod(?:\?okres=[0-9]{4}-[0-9]{2})"', strona)
     _formularz_nie_jest_htmx(strona, "/srodki-trwale/samochod")
     assert "Bez tych danych odpis od samochodu nie zostanie zaksięgowany" in strona
     assert "takiej zmiany nie da się cofnąć" not in strona
@@ -695,7 +695,7 @@ def test_formularz_napedu_pokazuje_sie_dla_745_nieosobowy_bez_odpisow(klient, ko
     srodek = _przyjmij(ustawienia, baza_ksiegowa, nazwa="Ciężarówka elektryczna", kst="745", stawka="14", kategoria="nie_osobowy")
     zaloguj(klient, zegar)
     strona = klient.get(f"/srodki-trwale?id={srodek}").text
-    assert re.search(r'action="/srodki-trwale/samochod(?:\?[^"]*)?"', strona)
+    assert re.search(r'action="/srodki-trwale/samochod(?:\?okres=[0-9]{4}-[0-9]{2})"', strona)
     _formularz_nie_jest_htmx(strona, "/srodki-trwale/samochod")
     # Przy „nieosobowy” zdanie nad formularzem mówi, że zapis jest nieodwracalny, a nie to, że bez danych odpisu nie ma.
     assert "Ten formularz wypełnia się tylko, gdy samochód jest jednak osobowy" in strona
@@ -752,7 +752,7 @@ def test_naprawa_limitu_nie_pokazuje_sie_bez_napedu(klient, konto, zegar, ustawi
 
 def _kod_i_token_naprawy(strona: str) -> tuple[str, str]:
     """Kod planu i jednorazowy token formularza zatwierdzenia z karty składnika (wartości z formularza, nie z tekstu)."""
-    sekcja = strona[re.search(r'action="/srodki-trwale/naprawa-limitu(?:\?[^"]*)?"', strona).start() :]
+    sekcja = strona[re.search(r'action="/srodki-trwale/naprawa-limitu(?:\?okres=[0-9]{4}-[0-9]{2})"', strona).start() :]
     kod = re.search(r'name="kod" value="([0-9a-f]{12})"', sekcja)
     token = re.search(r'name="token_operacji" value="([^"]+)"', sekcja)
     assert kod is not None and token is not None, strona
@@ -1096,7 +1096,7 @@ def test_spolka_nie_widzi_storna_odpisu_na_stronie(klient, konto, zegar, ustawie
     odp = klient.get(f"/srodki-trwale?id={srodek}")
     assert odp.status_code == 200, odp.text
     assert not re.search(r'action="/srodki-trwale/odpis-storno(?:\?[^"]*)?"', odp.text)
-    assert re.search(r'action="/srodki-trwale/odpis(?:\?[^"]*)?"', odp.text)
+    assert re.search(r'action="/srodki-trwale/odpis(?:\?okres=[0-9]{4}-[0-9]{2})"', odp.text)
 
 
 def test_zbycie_bez_faktury_zapisuje_przychod_i_koszt_w_kpir_i_skladce(klient, konto, zegar, ustawienia, baza_ksiegowa):

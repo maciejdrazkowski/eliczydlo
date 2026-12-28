@@ -10,6 +10,7 @@ sam adapter co okno (`polecenia.zatwierdz_import_faktur`).
 from __future__ import annotations
 
 import hashlib
+import re
 from datetime import date
 from pathlib import Path
 
@@ -77,8 +78,8 @@ def test_strona_pokazuje_rejestr_formularze_i_wiersz_podmiotu(klient, csrf_sesji
     assert "Podgląd partii plików FA(3)" in odp.text
     assert "Rejestr importu — wszystkie lata" in odp.text
     assert "FV/2024/12" in odp.text
-    assert re.search(r'action="/import-historii/podglad(?:\?[^"]*)?"', odp.text)
-    assert re.search(r'action="/import-historii/zatwierdz(?:\?[^"]*)?"', odp.text)
+    assert re.search(r'action="/import-historii/podglad(?:\?okres=[0-9]{4}-[0-9]{2})"', odp.text)
+    assert re.search(r'action="/import-historii/zatwierdz(?:\?okres=[0-9]{4}-[0-9]{2})"', odp.text)
     assert f"wpisz: <code>{FRAZA_POTWIERDZENIA}</code>" in odp.text
 
 

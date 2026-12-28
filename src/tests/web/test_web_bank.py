@@ -83,7 +83,7 @@ def test_formularz_zaliczki_z_wyciagu_tylko_dla_ksiag_handlowych(
     spółki, a dla KPiR trasa odmawia 404, tak jak przycisk w oknie."""
     odp = klient.get(f"/bank?okres={OKRES}")
     assert odp.status_code == 200
-    assert bool(re.search(r'action="/bank/zaliczka-z-wyciagu[?"]', odp.text)) == (forma_prawna == "sp_zoo")
+    assert bool(re.search(r'action="/bank/zaliczka-z-wyciagu\?okres=[0-9]{4}-[0-9]{2}"', odp.text)) == (forma_prawna == "sp_zoo")
     if forma_prawna == "sp_zoo":
         assert 'id="zal-pozycja_id"' in odp.text and 'id="zal-faktura_id"' in odp.text
         assert 'id="wynik-zaliczki"' in odp.text
@@ -836,7 +836,7 @@ def test_widok_pokazuje_propozycje_rozjazdy_i_puste_reguly(klient, csrf_sesji, u
     assert "Salda wyciągów" in tekst and "1 rozjazdów" in tekst
     assert "4,00" in tekst
     # Pozycja z propozycją nadal jest pozycją bez dopasowania — obie sekcje ją pokazują.
-    assert re.search(r'action="/bank/propozycja-zatwierdz[?"]', odp.text)
+    assert re.search(r'action="/bank/propozycja-zatwierdz\?okres=[0-9]{4}-[0-9]{2}"', odp.text)
     assert f'value="{pozycja_id}"' in odp.text
 
 
@@ -950,7 +950,7 @@ def test_regula_dodanie_i_usuniecie_zapisuje_w_bazie(klient, csrf_sesji, ustawie
         "SELECT wzorzec, rodzaj, etykieta FROM bank_regula WHERE id = 1"
     ).fetchone()
     assert tuple(wiersz) == ("prowizja za prowadzenie", "prowizja", "prowizja bankowa")
-    assert re.search(r'action="/bank/regula-usun[?"]', klient.get(f"/bank?okres={OKRES}").text)
+    assert re.search(r'action="/bank/regula-usun\?okres=[0-9]{4}-[0-9]{2}"', klient.get(f"/bank?okres={OKRES}").text)
 
     usuniecie = klient.post(
         "/bank/regula-usun",
@@ -2099,11 +2099,11 @@ def test_strona_banku_ma_formularze_rozdzialu_i_rozrachunkow(klient, csrf_sesji,
     """
     tekst = klient.get(f"/bank?okres={OKRES}").text
 
-    assert re.search(r'action="/bank/rozdziel[?"]', tekst)
+    assert re.search(r'action="/bank/rozdziel\?okres=[0-9]{4}-[0-9]{2}"', tekst)
     assert 'name="przydzialy"' in tekst
-    assert re.search(r'action="/bank/cofnij-przypisanie[?"]', tekst)
-    assert re.search(r'action="/bank/rozlicz-rozrachunek[?"]', tekst)
-    assert re.search(r'action="/bank/cofnij-rozliczenie[?"]', tekst)
+    assert re.search(r'action="/bank/cofnij-przypisanie\?okres=[0-9]{4}-[0-9]{2}"', tekst)
+    assert re.search(r'action="/bank/rozlicz-rozrachunek\?okres=[0-9]{4}-[0-9]{2}"', tekst)
+    assert re.search(r'action="/bank/cofnij-rozliczenie\?okres=[0-9]{4}-[0-9]{2}"', tekst)
     assert 'name="rozliczenie_id"' in tekst
 
 

@@ -9,6 +9,7 @@ może zależeć od dnia, w którym biegnie CI."""
 
 from __future__ import annotations
 
+import re
 from datetime import date
 
 from eliczydlo.uslugi import monitoring as uslugi_monitoring
@@ -93,7 +94,7 @@ def test_strona_skrzynki_pokazuje_przycisk_przegladu_przy_pozycji_kalendarza(
 
     assert odp.status_code == 200
     html = odp.text
-    assert f'action="{_AKCJA}"' in html
+    assert re.search(rf'action="{re.escape(_AKCJA)}\?okres=[0-9]{{4}}-[0-9]{{2}}"', html)
     assert 'name="csrf"' in html
     assert f'name="identyfikator" value="{_POZYCJA_2027}"' in html
     assert "Potwierdź przegląd" in html

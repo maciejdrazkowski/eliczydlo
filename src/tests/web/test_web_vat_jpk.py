@@ -1305,7 +1305,7 @@ def test_proba_v7k_zamykana_z_formularza_strony(klient, konto, zegar, ustawienia
     csrf = zaloguj(klient, zegar)
 
     strona = klient.get("/vat-jpk?okres=2026-09")
-    assert re.search(r'action="/vat-jpk/zamknij-probe[?"]', strona.text)
+    assert re.search(r'action="/vat-jpk/zamknij-probe\?okres=[0-9]{4}-[0-9]{2}"', strona.text)
 
     odp = klient.post(
         "/vat-jpk/zamknij-probe",
@@ -1773,7 +1773,7 @@ def test_dopytanie_statusu_v7k_ma_formularz_na_stronie_i_zleca_to_samo_zadanie(
 
     strona = klient.get(f"/vat-jpk?okres={OKRES}")
 
-    assert re.search(r'action="/vat-jpk/dopytaj-status[?"]', strona.text)
+    assert re.search(r'action="/vat-jpk/dopytaj-status\?okres=[0-9]{4}-[0-9]{2}"', strona.text)
     assert 'hx-target="#zadanie-wysylki-v7k"' in strona.text
     odp = klient.post("/vat-jpk/dopytaj-status", data={"csrf": csrf, "token_operacji": TOKEN, "okres": OKRES})
     assert odp.status_code == 200, odp.text[:300]

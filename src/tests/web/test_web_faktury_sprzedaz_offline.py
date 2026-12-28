@@ -575,8 +575,8 @@ def test_srodowisko_offline_ze_strony_zapisuje_kolumne_i_dziennik(klient, csrf_s
         "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_srodowisko_offline_ustawione'",
     ) == [(1,)]
     # Formularz idzie zwykłym POST-em. Z `hx-post` htmx wstawiłby całą stronę w środek strony.
-    assert f'hx-post="/faktury-sprzedaz/{faktura_id}/srodowisko-offline"' not in odp.text
-    assert f'action="/faktury-sprzedaz/{faktura_id}/srodowisko-offline"' in odp.text
+    assert not re.search(rf'hx-post="/faktury-sprzedaz/{faktura_id}/srodowisko-offline', odp.text)
+    assert re.search(rf'action="/faktury-sprzedaz/{faktura_id}/srodowisko-offline\?okres=[0-9]{{4}}-[0-9]{{2}}"', odp.text)
 
 
 def test_podsumowanie_dosylki_pokazuje_pominiete_faktury():
@@ -648,7 +648,7 @@ def test_karta_offline_pokazuje_zapisane_srodowisko_nad_wyborem(klient, csrf_ses
     assert strona.status_code == 200
     assert "Zapisane środowisko tej faktury: test." in strona.text
     assert "Faktura sprzed migracji 0277" not in strona.text
-    assert f'action="/faktury-sprzedaz/{faktura_id}/srodowisko-offline"' in strona.text
+    assert re.search(rf'action="/faktury-sprzedaz/{faktura_id}/srodowisko-offline\?okres=[0-9]{{4}}-[0-9]{{2}}"', strona.text)
 
 
 @pokrywa_mutacje("ustaw_srodowisko_offline")

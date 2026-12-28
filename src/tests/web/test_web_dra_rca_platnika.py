@@ -98,7 +98,7 @@ def test_strona_pokazuje_wymog_i_przyciski_gdy_sa_osoby(klient, csrf_sesji, usta
     assert "DRA i RCA płatnika za 2026-12 jest wymagana" in tekst
     assert f"Pokaż DRA i RCA płatnika za {OKRES}" in tekst
     assert re.search(r'action="/dra-rca-platnika/podglad(?:\?[^"]*)?"', odp.text)
-    assert re.search(r'action="/dra-rca-platnika/wplata(?:\?[^"]*)?"', odp.text)
+    assert re.search(r'action="/dra-rca-platnika/wplata(?:\?okres=[0-9]{4}-[0-9]{2})"', odp.text)
     assert PESEL_WLASCICIEL not in odp.text
 
 

@@ -11,6 +11,7 @@ Liczby policzone ręcznie: 1000,00 EUR netto po kursie 4,31 to 4310,00 zł.
 from __future__ import annotations
 
 import json
+import re
 
 from tests.web.dane_faktur import TOKEN, liczba, wiersz, wstaw_fakture_zakupu
 from tests.web.mapa_pokrycia import pokrywa_mutacje

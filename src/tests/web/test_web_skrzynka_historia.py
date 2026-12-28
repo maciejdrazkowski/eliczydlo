@@ -6,6 +6,7 @@ oba tory księgowe, odczyt nie zostawia wpisu w dzienniku.
 from __future__ import annotations
 
 import ast
+import re
 from datetime import UTC, date, datetime
 
 import pytest
@@ -59,7 +60,7 @@ def test_skrzynka_rowna_sie_adapterowi(klient, csrf_sesji, ustawienia, baza_ksie
     dane = polecenia.pobierz_skrzynke_pracy(ustawienia.cfg, baza_ksiegowa, "", kontekst=kontekst_testowy())
     assert dane.pozycje, "piaskownica ma mieć co pokazać"
 
-    odp = klient.get("/skrzynka")
+    odp = klient.get(f"/skrzynka?okres={dane.okres}")
 
     assert odp.status_code == 200
     tekst = tekst_widoczny(odp.text)
@@ -129,7 +130,7 @@ def test_skrzynka_link_do_ekranu_tylko_gdy_ekran_jest_na_stronie(klient, csrf_se
     html = klient.get("/skrzynka").text
     cele = {p.cel_nawigacji for p in dane.pozycje if p.cel_nawigacji}
     if "Centrum systemu" in cele:
-        assert 'href="/centrum/diagnostyka"' in html
+        assert re.search(r'href="/centrum/diagnostyka\?[^"]*okres=[0-9]{4}-[0-9]{2}"', html)
     if "Zamknięcia" in cele:
         assert "Przejdź do ekranu: Zamknięcia" not in html
 

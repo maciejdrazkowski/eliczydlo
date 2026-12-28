@@ -16,6 +16,7 @@ Usunięcie tej kontroli czerwieni odpowiedni test.
 from __future__ import annotations
 
 import json
+import re
 from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace

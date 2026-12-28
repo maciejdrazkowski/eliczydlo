@@ -274,7 +274,7 @@ def test_strata_z_lat_ubieglych_odliczona_w_zeznaniu_jest_w_pliku_i_na_stronie(
 def _formularz_wysylki(odp) -> dict[str, str]:
     """Pola ukrytego formularza „Wyślij ten plik do bramki testowej” z
     odpowiedzi strony; sam formularz, żeby nie złapać pól innych form."""
-    poczatek = re.search(r'action="/podatki/edeklaracje/wyslij(?:\?[^"]*)?"', odp.text).start()
+    poczatek = re.search(r'action="/podatki/edeklaracje/wyslij(?:\?okres=[0-9]{4}-[0-9]{2})"', odp.text).start()
     formularz = odp.text[poczatek : odp.text.index("</form>", poczatek)]
     # Pole tokenu ma `id` (podmiana przez hx-swap-oob), a `name` nie zawsze stoi zaraz po `type`.
     return dict(re.findall(r'<input type="hidden"(?: id="[^"]*")? name="(\w+)" value="([^"]*)"', formularz))

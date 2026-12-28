@@ -13,6 +13,7 @@ czerwone `test_limit_tresci_*` oraz `test_prawdziwa_aplikacja_odrzuca_zbyt_duze_
 from __future__ import annotations
 
 import glob
+import re
 import tomllib
 from pathlib import Path
 

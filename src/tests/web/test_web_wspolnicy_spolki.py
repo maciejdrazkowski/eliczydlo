@@ -151,7 +151,7 @@ def test_strona_pokazuje_wspolnikow_i_formularze(klient, csrf_sesji):
 @pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
 def test_pozycja_wspolnikow_jest_w_menu_spolki_cywilnej(klient, csrf_sesji):
     odp = klient.get("/wspolnicy-spolki")
-    assert 'href="/wspolnicy-spolki"' in odp.text
+    assert re.search(r'href="/wspolnicy-spolki\?okres=[0-9]{4}-[0-9]{2}"', odp.text)
     assert "Wspólnicy spółki cywilnej" in odp.text
 
 

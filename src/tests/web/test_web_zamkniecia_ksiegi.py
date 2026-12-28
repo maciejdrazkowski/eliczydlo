@@ -39,9 +39,9 @@ def test_strona_spolki_pokazuje_okres_i_trzy_formularze(klient, konto, zegar, us
     zaloguj(klient, zegar)
     odp = klient.get(f"/zamkniecia?rok={ROK}")
     assert odp.status_code == 200
-    assert re.search(r'action="/zamkniecia/okres-otworz(?:\?[^"]*)?"', odp.text)
-    assert re.search(r'action="/zamkniecia/okres-zamknij(?:\?[^"]*)?"', odp.text)
-    assert re.search(r'action="/zamkniecia/wynik-rozlicz(?:\?[^"]*)?"', odp.text)
+    assert re.search(r'action="/zamkniecia/okres-otworz(?:\?okres=[0-9]{4}-[0-9]{2})"', odp.text)
+    assert re.search(r'action="/zamkniecia/okres-zamknij(?:\?okres=[0-9]{4}-[0-9]{2})"', odp.text)
+    assert re.search(r'action="/zamkniecia/wynik-rozlicz(?:\?okres=[0-9]{4}-[0-9]{2})"', odp.text)
     assert f"{ROK} ({ROK}-01-01" in odp.text
     # Odczyt nic nie zamyka i nic nie zakłada.
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_okresu") == 0

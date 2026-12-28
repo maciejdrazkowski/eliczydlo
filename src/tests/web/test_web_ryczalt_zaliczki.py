@@ -10,6 +10,7 @@ miesiąc z przychodem narastająco 1 000 zł: 9 228,64 zł × 60 % = 5 537,18 z�
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from decimal import Decimal
 
@@ -58,15 +59,15 @@ def _przychod_2026(cfg, baza_ksiegowa, *, kwota: str, punkt: str = "2b", dowod: 
 def test_strona_pokazuje_trzy_nowe_formularze(klient, csrf_sesji):
     odp = klient.get("/ryczalt")
     assert odp.status_code == 200
-    assert re.search(r'action="/ryczalt/zaliczka(?:\?[^"]*)?"', odp.text)
-    assert re.search(r'action="/ryczalt/zdrowotna(?:\?[^"]*)?"', odp.text)
-    assert re.search(r'action="/ryczalt/zdrowotna-roczna(?:\?[^"]*)?"', odp.text)
+    assert re.search(r'action="/ryczalt/zaliczka(?:\?okres=[0-9]{4}-[0-9]{2})"', odp.text)
+    assert re.search(r'action="/ryczalt/zdrowotna(?:\?okres=[0-9]{4}-[0-9]{2})"', odp.text)
+    assert re.search(r'action="/ryczalt/zdrowotna-roczna(?:\?okres=[0-9]{4}-[0-9]{2})"', odp.text)
     assert 'name="podmiot_powiazany"' in odp.text
 
 
 def test_strona_pokazuje_formularz_zaliczki_kwartalnej(klient, csrf_sesji):
     odp = klient.get("/ryczalt")
-    assert re.search(r'action="/ryczalt/zaliczka-kwartalna(?:\?[^"]*)?"', odp.text)
+    assert re.search(r'action="/ryczalt/zaliczka-kwartalna(?:\?okres=[0-9]{4}-[0-9]{2})"', odp.text)
     assert 'name="kurs_euro"' in odp.text
 
 
@@ -232,7 +233,7 @@ TOKEN_PIT28 = "token-pit28-0123456789abcdef"
 
 def test_strona_pokazuje_formularz_wydruku_pit28(klient, csrf_sesji):
     odp = klient.get("/ryczalt")
-    assert re.search(r'action="/ryczalt/pit28(?:\?[^"]*)?"', odp.text)
+    assert re.search(r'action="/ryczalt/pit28(?:\?okres=[0-9]{4}-[0-9]{2})"', odp.text)
 
 
 def test_wydruk_pit28_pokazuje_sumy_z_ewidencji_i_symbol_ppe(klient, csrf_sesji, baza_ksiegowa, ustawienia):

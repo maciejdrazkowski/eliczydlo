@@ -10,6 +10,7 @@ w każdym teście: dla JDG strona odpowiada 404, co pokrywa osobny test ekranu.
 
 from __future__ import annotations
 
+import re
 from datetime import date, timedelta
 from decimal import Decimal
 

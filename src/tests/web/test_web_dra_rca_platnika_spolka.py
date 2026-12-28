@@ -9,6 +9,7 @@ w `test_zus_kedu_platnika.py`: IV.37 1898,40, VI.07 465,97, VII.03 153,00.
 from __future__ import annotations
 
 import hashlib
+import re
 from pathlib import Path
 
 import pytest
@@ -74,7 +75,7 @@ def test_spolka_widzi_wymog_i_przyciski_na_ekranie_dra_rca(klient, csrf_sesji, u
     tekst = tekst_strony(odp)
     assert "DRA i RCA płatnika za 2026-12 jest wymagana" in tekst
     assert re.search(r'action="/dra-rca-platnika/podglad(?:\?[^"]*)?"', odp.text)
-    assert re.search(r'action="/dra-rca-platnika/wplata(?:\?[^"]*)?"', odp.text)
+    assert re.search(r'action="/dra-rca-platnika/wplata(?:\?okres=[0-9]{4}-[0-9]{2})"', odp.text)
 
 
 @pokrywa_mutacje("podglad_dra_rca_kedu")

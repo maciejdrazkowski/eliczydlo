@@ -8,6 +8,7 @@ Wn 130 100,00 = Ma 700 60,00 + Ma 700 40,00, czyli 10000 groszy po obu stronach.
 from __future__ import annotations
 
 import pytest
+import re
 
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import TOKEN, wiersze, zasiej_ksiegi
@@ -24,7 +25,7 @@ def test_formularz_ma_przyciski_dokladania_pozycji_dekretu_i_bilansu(
 
     strona = klient.get(ADRES).text
 
-    assert 'hx-get="/ksiegi/dziennik/pozycja?z_opisem=1"' in strona
+    assert re.search(r'hx-get="/ksiegi/dziennik/pozycja\?z_opisem=1(?:&amp;|&)okres=[0-9]{4}-[0-9]{2}"', strona)
     assert re.search(r'hx-get="/ksiegi/dziennik/pozycja(?:\?[^"]*)?"', strona)
     # Sześć wierszy dekretu i sześć bilansu, każdy z ukrytym numerem dla przycisku „Dodaj pozycję”.
     assert strona.count('name="numer_pozycji"') == 12
