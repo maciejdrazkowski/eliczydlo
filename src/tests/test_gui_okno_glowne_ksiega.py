@@ -24,6 +24,7 @@ pytestmark = pytest.mark.gui
 
 from eliczydlo.core import db  # noqa: E402
 from eliczydlo.core.config import Konfiguracja  # noqa: E402
+from eliczydlo.gui import polecenia  # noqa: E402
 from eliczydlo.gui.okno_glowne import (  # noqa: E402
     _POL_KOREKTA_VAT,
     _POL_KSIEGA,
@@ -167,6 +168,28 @@ def okno_ksiegi(qtbot, pomost_zadan):
     for watek in watki:
         watek.zatrzymaj()
         watek.wait()
+
+
+def test_wejscie_na_ksiege_czyta_wiersze_od_nowa(qtbot, tmp_path, pomost_zadan, okno_ksiegi, monkeypatch):
+    """Przejście na Księgę zleca odczyt wierszy KPiR i nie pokazuje stanu z chwili budowy okna. Zapis zrobiony na
+    innym ekranie po starcie musi być widoczny od razu. Przed poprawką przejście nie zlecało żadnego odczytu, więc
+    licznik zostałby na zerze."""
+    okno, _, _ = okno_ksiegi(tmp_path, lambda _cfg, conn: _baza_z_wynagrodzeniem(conn))
+    ekran = okno._ekran_ksiega
+    assert ekran is not None
+    odczyty: list[str] = []
+    oryginal = polecenia.pobierz_wiersze_ksiegi
+
+    def liczony(*args, **kwargs):
+        odczyty.append("ksiega")
+        return oryginal(*args, **kwargs)
+
+    monkeypatch.setattr(polecenia, "pobierz_wiersze_ksiegi", liczony)
+
+    with pomost_zadan.czekaj_na(qtbot, _POL_KSIEGA):
+        okno._przelacz_ekran_nawigacji(okno._stos_ekranow.indexOf(ekran))
+
+    assert odczyty == ["ksiega"]
 
 
 def test_natura_z_ksiegi_zapisuje_kwote_i_odswieza_ksiege(qtbot, tmp_path, pomost_zadan, okno_ksiegi):
