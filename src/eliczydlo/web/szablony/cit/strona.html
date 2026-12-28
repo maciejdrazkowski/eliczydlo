@@ -164,6 +164,7 @@
       <input type="hidden" name="token_operacji" value="{{ token_nkup_samochodu }}">
       <div class="pole"><label for="samochod-okres">Okres obrotowy</label>
       <select id="samochod-okres" name="okres_id" required>
+        <option value="">— wybierz okres obrotowy —</option>
         {% for o in okresy %}<option value="{{ o.id }}">{{ o.etykieta }}</option>{% endfor %}
       </select></div>
       <div class="pole"><label for="samochod-data">Data ujmowania</label>
@@ -220,6 +221,7 @@
     <input type="hidden" id="tok-stawka" name="token_operacji" value="{{ token_stawka }}">
     <div class="pole"><label for="stawka-okres">Okres obrotowy</label>
     <select id="stawka-okres" name="okres_id" required>
+      <option value="">— wybierz okres obrotowy —</option>
       {% for o in okresy %}<option value="{{ o.id }}"{% if o.id == okres_id %} selected{% endif %}>{{ o.etykieta }}</option>{% endfor %}
     </select></div>
     <div class="pole"><label for="stawka-1a">Wyłączenie z ust. 1a (utworzenie przez przekształcenie albo wniesienie składników powyżej 10 000 euro, w tym roku lub poprzednim)</label>
@@ -242,6 +244,7 @@
     <input type="hidden" id="tok-kurs-progu" name="token_operacji" value="{{ token_kurs_38ae }}">
     <div class="pole"><label for="kurs-38ae-okres">Okres obrotowy roku poprzedniego</label>
     <select id="kurs-38ae-okres" name="okres_id" required>
+      <option value="">— wybierz okres obrotowy —</option>
       {% for o in okresy %}<option value="{{ o.id }}"{% if o.id == okres_id %} selected{% endif %}>{{ o.etykieta }}</option>{% endfor %}
     </select></div>
     <button type="submit">Pobierz kurs z NBP</button>
