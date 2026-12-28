@@ -1575,19 +1575,20 @@ def test_zaw_nr_z_data_z_przyszlosci_odmawia_bez_zapisu(conn):
     assert conn.execute("SELECT COUNT(*) FROM zawiadomienie_zaw_nr").fetchone()[0] == 0
 
 
-def test_zaw_nr_w_terminie_da_sie_usunac_i_koszt_wraca_do_ostrzezenia(conn):
-    # Zapłata 15.12.2027 na rachunek spoza wykazu. ZAW-NR 18.12.2027 mieści się w terminie, więc koszt zostaje.
-    # Po usunięciu wpisu koszt znów się wyłącza, a w dzienniku zostaje dawny wpis.
-    faktura_id = _zasiej_fakture(conn, "20000.00", "2027-12-01", "FZ/Z22")
-    _zasiej_status_vat(conn, "2027-12-15")
-    _zasiej_zaplate_z_wyciagu(conn, faktura_id, "20000.00", "2027-12-15", _RACHUNEK_SPOZA, "h-z22")
+def test_zaw_nr_w_terminie_da_sie_usunac_i_koszt_wraca_do_wylaczenia(conn):
+    # Zapłata 10.12.2026 na rachunek spoza wykazu, termin 7 dni minął 15.12.2026 (dziś 28.12.2026). ZAW-NR 13.12.2026
+    # mieści się w terminie, więc koszt zostaje. Po usunięciu wpisu bez zawiadomienia termin minął, więc koszt wypada,
+    # a w dzienniku zostaje dawny wpis. Dla terminu jeszcze trwającego bez ZAW-NR program nie wyłącza, tylko ostrzega.
+    faktura_id = _zasiej_fakture(conn, "20000.00", "2026-12-01", "FZ/Z22")
+    _zasiej_status_vat(conn, "2026-12-10")
+    _zasiej_zaplate_z_wyciagu(conn, faktura_id, "20000.00", "2026-12-10", _RACHUNEK_SPOZA, "h-z22")
     uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
         conn,
         nip=_NIP_DOSTAWCY,
         rachunek=_RACHUNEK_SPOZA,
-        data_zlozenia=date(2027, 12, 18),
+        data_zlozenia=date(2026, 12, 13),
         kontekst=kontekst_testowy("zaw-nr w terminie"),
-        dzisiaj=date(2027, 12, 20),
+        dzisiaj=date(2026, 12, 28),
     )
     assert uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir").wylaczenia == ()
 
@@ -1598,12 +1599,12 @@ def test_zaw_nr_w_terminie_da_sie_usunac_i_koszt_wraca_do_ostrzezenia(conn):
 
     assert uslugi_kontrahenci.lista_zawiadomien_zaw_nr(conn) == ()
     wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
-    assert wynik.wylaczenia == ((2027, 12, Decimal("20000.00")),)
+    assert wynik.wylaczenia == ((2026, 12, Decimal("20000.00")),)
     slad = conn.execute(
         "SELECT dane_przed FROM dziennik_zdarzen WHERE operacja = 'zawiadomienie_zaw_nr_usuniete'"
     ).fetchall()
     assert len(slad) == 1
-    assert "2027-12-18" in slad[0][0]
+    assert "2026-12-13" in slad[0][0]
 
 
 def test_usuniecie_zaw_nr_bez_powodu_albo_bez_wpisu_odmawia(conn):
