@@ -1405,8 +1405,10 @@ class EkranPodatki(QWidget):
         # Obliczenie zlecone za inny miesiąc niż bieżący nagłówek nie wchodzi na ekran (jak w dialogach DRA).
         if id_polecenia in _POLECENIA_MIESIECZNE and self._okres_zlecen != self._okres_miesiaca:
             return
-        # Oś progów zlecona za inny rok niż ostatnio zlecony rok nie wchodzi na ekran.
+        # Oś progów zlecona za inny rok niż ostatnio zlecony rok nie wchodzi na ekran, ale przycisk wraca do aktywnego:
+        # odpowiedź odrzucona to nadal odpowiedź na zlecenie, a bez tego po zmianie roku nie dałoby się policzyć osi.
         if id_polecenia == _POL_OS_PODATKOW and self._rok_zlecenia_os != getattr(wynik, "rok", None):
+            self._przycisk_os.setEnabled(True)
             return
         if id_polecenia == _POL_ZALICZKA:
             self._przycisk_przelicz.setEnabled(True)
