@@ -347,7 +347,7 @@ async def formularz_faktury(
         "usluga_art19a_5pkt4": _tak_nie(usluga_art19a_5pkt4, "usluga z art. 19a ust. 5 pkt 4"),
         "usluga_art19a_ust3_4": _tak_nie(usluga_art19a_ust3_4, "usluga z art. 19a ust. 3 i 4"),
         "usluga_okresowa": _tak_nie(usluga_okresowa, "usluga rozliczana w okresach"),
-        # Pusta odpowiedź to brak odpowiedzi: formularz jej nie domyśla, usługa ją pokazuje jako brak.
+        # Pusta odpowiedź to brak odpowiedzi: formularz jej nie domyśla, a sprzedaż bez „Tak” liczy się jak zwykła.
         "dostawa_srodka_trwalego": dostawa_srodka_trwalego.strip(),
         "potwierdzenie_wywozu": _tak_nie(potwierdzenie_wywozu, "potwierdzenie wywozu poza UE"),
         "okres_od": okres_od.strip(),

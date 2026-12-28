@@ -233,13 +233,13 @@ class LicznikZwolnienia:
         zdanie = ""
         if self.w_tym_bez_faktury != _ZERO:
             zdanie += (
-                f" W tym {formatuj_kwote(self.w_tym_bez_faktury)} zł przychodu zaksięgowanego w KPiR bez faktury "
+                f" W tym {formatuj_kwote(self.w_tym_bez_faktury)} zł przychodu zaksięgowanego w KPiR albo w ewidencji ryczałtu bez faktury "
                 "(program nie rozróżnia tej sprzedaży od sprzedaży z faktur w sumie)."
             )
         if self.fp_poza_suma != _ZERO:
             zdanie += (
-                f" Faktury do paragonu na {formatuj_kwote(self.fp_poza_suma)} zł nie są w sumie, bo ich sprzedaż "
-                "jest w raporcie kasy RO. Program nie wie, który raport obejmuje który paragon: jeśli paragonu "
+                f" Faktury do paragonu na {formatuj_kwote(self.fp_poza_suma)} zł nie są w sumie, bo w ich miesiącu "
+                "jest raport kasy RO. Program nie wie, który raport obejmuje który paragon: jeśli paragonu "
                 "nie ma w raporcie, limit jest zaniżony o tę kwotę."
             )
         return zdanie
@@ -372,57 +372,92 @@ class _Wiersz:
     bez_faktury: bool = False
 
 
-def _wiersze_bez_faktury(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, ...]:
-    """Przychód KPiR zaksięgowany bez faktury roku `rok`, kol. 9 (wartość sprzedanych towarów; kol. 10 to pozostałe
-    przychody). Wpis bez faktury nie ma wiersza w rejestrze sprzedaży, więc nic innego go nie liczy. Gdy jego numer
-    dowodu już jest w rejestrze, sprzedaż jest tam zarejestrowana i nie liczy się drugi raz. Dzień to data zdarzenia,
-    a id 0 stawia wpis przed fakturami tego dnia."""
-    wiersze = conn.execute(
-        "SELECT k.data_zdarzenia, k.kol4_nr_dowodu, k.kol9_wartosc_sprzedanych_towarow FROM kpir_wpis k "
-        "WHERE k.rok = ? AND k.zrodlo_typ = 'faktura_sprzedazy' AND k.zrodlo_id IS NULL "
-        "AND NOT EXISTS (SELECT 1 FROM rejestr_vat_sprzedaz r WHERE r.dowod_sprzedazy = k.kol4_nr_dowodu) AND NOT EXISTS (SELECT 1 FROM rejestr_vat_raport_kasy rk WHERE rk.dowod_sprzedazy = k.kol4_nr_dowodu) "
+_ID_KPIR_BEZ_FAKTURY = -1_000_000_000
+_ID_RYCZALT_BEZ_FAKTURY = -2_000_000_000
+
+#: Raport kasy żywy: nie jest storniem i nie ma storna. Storno wpisuje się z `koryguje_dowod` i kwotami ze znakiem
+#: minus, a para raport i storno wychodzi zerem, więc znika z listy przed liczeniem narastającym.
+_RO_ZYWE_SQL = (
+    "rk.koryguje_dowod IS NULL AND rk.dowod_sprzedazy NOT IN "
+    "(SELECT koryguje_dowod FROM rejestr_vat_raport_kasy WHERE koryguje_dowod IS NOT NULL)"
+)
+
+#: Faktura do paragonu (FP) poza sumą tylko wtedy, gdy w miesiącu jej sprzedaży jest żywy raport RO (art. 109 ust. 3d):
+#: paragon już jest w raporcie kasy. Bez raportu w tym miesiącu FP liczy się do sumy. Alias `r` to rejestr sprzedaży.
+_FP_POZA_SUMA_SQL = (
+    "(COALESCE(r.typ_dokumentu, '') = 'FP' AND EXISTS "
+    f"(SELECT 1 FROM rejestr_vat_raport_kasy rk WHERE rk.okres = r.okres AND {_RO_ZYWE_SQL}))"
+)
+
+
+def _przychody_bez_faktury(
+    conn: sqlite3.Connection, *, rok: int | None = None, okresy: tuple[str, ...] = ()
+) -> tuple[_Wiersz, ...]:
+    """Przychód bez faktury z KPiR (kol. 9) i z ewidencji ryczałtu za `rok` albo za miesiące `okresy`.
+
+    Wpisy z tym samym dowodem idą razem: ujemny wpis KPiR z dowodem wpisu pierwotnego, a w ryczałcie korekta
+    z `korygowany_id`. Para dająca zero znika, a dzień grupy to dzień wpisu pierwotnego. Wpis KPiR zbycia składnika
+    (wyłączenie ze składki) nie jest obrotem (art. 113 ust. 2 pkt 3), więc go pomija. Id są ujemne i unikalne,
+    więc sortują się przed fakturami tego dnia i nie zlewają się w pętli o niepewnej sprzedaży."""
+    if rok is not None:
+        warunek_kpir, parametry_kpir = "k.rok = ?", (rok,)
+        warunek_ryczalt, parametry_ryczalt = "substr(r.data_uzyskania, 1, 4) = ?", (f"{rok:04d}",)
+    elif okresy:
+        znaki = ", ".join("?" for _ in okresy)
+        warunek_kpir, parametry_kpir = f"k.miesiac IN ({znaki})", tuple(okresy)
+        warunek_ryczalt, parametry_ryczalt = f"substr(r.data_uzyskania, 1, 7) IN ({znaki})", tuple(okresy)
+    else:
+        return ()
+    kpir = conn.execute(
+        "SELECT k.id, k.data_zdarzenia, k.kol4_nr_dowodu, k.kol9_wartosc_sprzedanych_towarow FROM kpir_wpis k "
+        f"WHERE {warunek_kpir} AND k.zrodlo_typ = 'faktura_sprzedazy' AND k.zrodlo_id IS NULL "
+        "AND NOT EXISTS (SELECT 1 FROM rejestr_vat_sprzedaz r WHERE r.dowod_sprzedazy = k.kol4_nr_dowodu) "
+        "AND NOT EXISTS (SELECT 1 FROM rejestr_vat_raport_kasy rk WHERE rk.dowod_sprzedazy = k.kol4_nr_dowodu) "
+        "AND NOT EXISTS (SELECT 1 FROM wylaczenie_ze_skladki w "
+        "WHERE w.kpir_wpis_id = k.id AND w.srodek_trwaly_id IS NOT NULL) "
         "ORDER BY k.data_zdarzenia, k.id",
-        (rok,),
+        parametry_kpir,
     ).fetchall()
     ryczalt = conn.execute(
-        "SELECT r.data_uzyskania, r.numer_dowodu, r.kwota FROM ryczalt_przychod r "
-        "WHERE r.korygowany_id IS NULL AND substr(r.data_uzyskania, 1, 4) = ? "
-        "AND NOT EXISTS (SELECT 1 FROM rejestr_vat_sprzedaz s WHERE s.dowod_sprzedazy = r.numer_dowodu) AND NOT EXISTS (SELECT 1 FROM rejestr_vat_raport_kasy rk WHERE rk.dowod_sprzedazy = r.numer_dowodu) "
+        "SELECT r.id, r.data_uzyskania, r.numer_dowodu, r.kwota FROM ryczalt_przychod r "
+        f"WHERE r.korygowany_id IS NULL AND {warunek_ryczalt} "
+        "AND NOT EXISTS (SELECT 1 FROM rejestr_vat_sprzedaz s WHERE s.dowod_sprzedazy = r.numer_dowodu) "
+        "AND NOT EXISTS (SELECT 1 FROM rejestr_vat_raport_kasy rk WHERE rk.dowod_sprzedazy = r.numer_dowodu) "
         "ORDER BY r.data_uzyskania, r.id",
-        (f"{rok:04d}",),
+        parametry_ryczalt,
     ).fetchall()
-    return tuple(
-        _Wiersz(
-            id=0,
-            numer=str(numer or "KPiR bez faktury"),
-            dzien=date.fromisoformat(dzien),
-            netto=Decimal(str(kwota)),
-            bez_faktury=True,
-        )
-        for dzien, numer, kwota in (*wiersze, *ryczalt)
-    )
+    korekty: dict[int, Decimal] = {}
+    for korygowany, kwota in conn.execute(
+        "SELECT korygowany_id, kwota FROM ryczalt_przychod WHERE korygowany_id IS NOT NULL"
+    ).fetchall():
+        korekty[int(korygowany)] = korekty.get(int(korygowany), _ZERO) + Decimal(str(kwota))
+    grupy: dict[str, list] = {}
+    for kid, dzien, dowod, kwota in kpir:
+        klucz = f"d:{dowod}" if dowod else f"k:{kid}"
+        grupa = grupy.setdefault(klucz, [_ID_KPIR_BEZ_FAKTURY - int(kid), dzien, dowod or "KPiR bez faktury", _ZERO])
+        grupa[0] = max(grupa[0], _ID_KPIR_BEZ_FAKTURY - int(kid))
+        grupa[1] = min(grupa[1], dzien)
+        grupa[3] += Decimal(str(kwota))
+    for rid, dzien, numer, kwota in ryczalt:
+        netto = Decimal(str(kwota)) + korekty.get(int(rid), _ZERO)
+        grupy[f"r:{rid}"] = [_ID_RYCZALT_BEZ_FAKTURY - int(rid), dzien, str(numer), netto]
+    wyniki = [
+        _Wiersz(id=id_, numer=str(numer), dzien=date.fromisoformat(dzien), netto=netto, bez_faktury=True)
+        for id_, dzien, numer, netto in grupy.values()
+        if netto != _ZERO
+    ]
+    return tuple(sorted(wyniki, key=lambda w: (w.dzien, w.id)))
+
+
+def _wiersze_bez_faktury(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, ...]:
+    """Przychód bez faktury roku `rok` (`_przychody_bez_faktury`). Gdy numer dowodu już jest w rejestrze, sprzedaż jest
+    tam zarejestrowana i nie liczy się drugi raz."""
+    return _przychody_bez_faktury(conn, rok=rok)
 
 
 def _suma_bez_faktury_okresow(conn: sqlite3.Connection, okresy: tuple[str, ...]) -> Decimal:
-    """Suma przychodu bez faktury w podanych miesiącach `RRRR-MM`: KPiR (kol. 9) i ewidencja ryczałtu, z tymi samymi warunkami co wiersze."""
-    znaki = ", ".join("?" for _ in okresy)
-    suma = _ZERO
-    for (kwota,) in conn.execute(
-        "SELECT k.kol9_wartosc_sprzedanych_towarow FROM kpir_wpis k "
-        f"WHERE k.miesiac IN ({znaki}) AND k.zrodlo_typ = 'faktura_sprzedazy' AND k.zrodlo_id IS NULL "
-        "AND NOT EXISTS (SELECT 1 FROM rejestr_vat_sprzedaz r WHERE r.dowod_sprzedazy = k.kol4_nr_dowodu) AND NOT EXISTS (SELECT 1 FROM rejestr_vat_raport_kasy rk WHERE rk.dowod_sprzedazy = k.kol4_nr_dowodu)",
-        tuple(okresy),
-    ).fetchall():
-        suma += Decimal(str(kwota))
-    # Ryczałt datuje się miesiącem data_uzyskania, tak samo jak wiersze KPiR miesiącem zdarzenia.
-    for (kwota,) in conn.execute(
-        "SELECT r.kwota FROM ryczalt_przychod r WHERE r.korygowany_id IS NULL "
-        f"AND substr(r.data_uzyskania, 1, 7) IN ({znaki}) "
-        "AND NOT EXISTS (SELECT 1 FROM rejestr_vat_sprzedaz s WHERE s.dowod_sprzedazy = r.numer_dowodu) AND NOT EXISTS (SELECT 1 FROM rejestr_vat_raport_kasy rk WHERE rk.dowod_sprzedazy = r.numer_dowodu)",
-        tuple(okresy),
-    ).fetchall():
-        suma += Decimal(str(kwota))
-    return suma
+    """Suma przychodu bez faktury w miesiącach `RRRR-MM` (ryczałt datuje się miesiącem uzyskania, KPiR miesiącem zdarzenia)."""
+    return _suma(_przychody_bez_faktury(conn, okresy=okresy))
 
 
 def _wiersze_roku(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, ...]:
@@ -440,7 +475,7 @@ def _wiersze_roku(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, ...]:
         f"{', '.join('r.' + k for k in _KOLUMNY_SPRZEDAZY)} "
         "FROM rejestr_vat_sprzedaz r "
         "JOIN faktura_sprzedazy f ON f.id = r.faktura_sprzedazy_id "
-        f"WHERE r.okres LIKE ? AND (r.typ_dokumentu IS NULL OR r.typ_dokumentu <> 'FP') "
+        f"WHERE r.okres LIKE ? AND NOT {_FP_POZA_SUMA_SQL} "
         f"AND {rv_model.wylaczenie_dostawy_srodka_sql('r')}",
         (f"{rok:04d}-%",),
     ).fetchall()
@@ -499,7 +534,8 @@ def _wiersze_roku(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, ...]:
     # Raport kasy (RO) to sprzedaż bez faktury we wszystkich stawkach, także zwolnionej (art. 113 ust. 1). Storno
     # (wiersz z minusem) stoi w miesiącu raportu, więc para raport i storno wychodzi zerem.
     for raport in conn.execute(
-        "SELECT id, dowod_sprzedazy, data_raportu, netto FROM rejestr_vat_raport_kasy WHERE data_raportu LIKE ?",
+        "SELECT rk.id, rk.dowod_sprzedazy, rk.data_raportu, rk.netto FROM rejestr_vat_raport_kasy rk "
+        f"WHERE rk.data_raportu LIKE ? AND {_RO_ZYWE_SQL}",
         (f"{rok:04d}-%",),
     ).fetchall():
         wyniki.append(
@@ -530,22 +566,27 @@ def ostatni_miesiac_sprzedazy(conn: sqlite3.Connection, rok: int) -> int:
         "UNION ALL SELECT okres FROM rejestr_vat_raport_kasy WHERE okres LIKE ?)",
         (f"{rok:04d}-%", f"{rok:04d}-%"),
     ).fetchone()[0]
-    return int(okres[5:7]) if okres else 0
+    ostatni = int(okres[5:7]) if okres else 0
+    return max([ostatni, *(w.dzien.month for w in _wiersze_bez_faktury(conn, rok))])
 
 
 def sprzedaz_okresow(conn: sqlite3.Connection, okresy: tuple[str, ...]) -> Decimal:
     """Suma podstaw netto rejestru sprzedaży za podane okresy 'RRRR-MM'. Tempo
-    osi progów liczy się z zamkniętych miesięcy, nie z całego roku."""
+    osi progów liczy się z zamkniętych miesięcy, nie z całego roku. FP i pary raportu z storno
+    liczą się tak samo jak w `_wiersze_roku`."""
     if not okresy:
         return _ZERO.quantize(_GROSZ)
     znaki = ", ".join("?" for _ in okresy)
     wiersze = conn.execute(
-        f"SELECT {', '.join(_KOLUMNY_SPRZEDAZY)} FROM rejestr_vat_sprzedaz "
-        f"WHERE okres IN ({znaki}) AND (typ_dokumentu IS NULL OR typ_dokumentu <> 'FP') "
-        f"AND {rv_model.wylaczenie_dostawy_srodka_sql('rejestr_vat_sprzedaz')}",
+        f"SELECT {', '.join('r.' + k for k in _KOLUMNY_SPRZEDAZY)} FROM rejestr_vat_sprzedaz r "
+        f"WHERE r.okres IN ({znaki}) AND NOT {_FP_POZA_SUMA_SQL} "
+        f"AND {rv_model.wylaczenie_dostawy_srodka_sql('r')}",
         tuple(okresy),
     ).fetchall()
-    raporty = conn.execute(f"SELECT netto FROM rejestr_vat_raport_kasy WHERE okres IN ({znaki})", tuple(okresy))
+    raporty = conn.execute(
+        f"SELECT rk.netto FROM rejestr_vat_raport_kasy rk WHERE rk.okres IN ({znaki}) AND {_RO_ZYWE_SQL}",
+        tuple(okresy),
+    )
     netto_raportow = sum((Decimal(str(netto)) for (netto,) in raporty.fetchall()), _ZERO)
     return (
         _suma_wierszy_sprzedazy(wiersze) + _suma_bez_faktury_okresow(conn, okresy) + netto_raportow.quantize(_GROSZ)
@@ -682,13 +723,13 @@ def _niepewna_sprzedaz_skladnika(
 
 
 def _suma_fp(conn: sqlite3.Connection, rok: int) -> Decimal:
-    """Netto faktur do paragonu (FP) roku poza sumą limitu: ich sprzedaż jest już w raporcie kasy, więc drugi raz
-    by się nie liczyła. Ta sama reguła co w `_wiersze_roku` i `sprzedaz_okresow`."""
+    """Netto faktur do paragonu (FP) roku poza sumą limitu: w miesiącu ich sprzedaży jest żywy raport kasy, który
+    już je obejmuje. Ta sama reguła co w `_wiersze_roku` i `sprzedaz_okresow`."""
     suma = _ZERO
     for wiersz in conn.execute(
-        f"SELECT {', '.join(_KOLUMNY_SPRZEDAZY)} FROM rejestr_vat_sprzedaz "
-        f"WHERE okres LIKE ? AND typ_dokumentu = 'FP' "
-        f"AND {rv_model.wylaczenie_dostawy_srodka_sql('rejestr_vat_sprzedaz')}",
+        f"SELECT {', '.join('r.' + k for k in _KOLUMNY_SPRZEDAZY)} FROM rejestr_vat_sprzedaz r "
+        f"WHERE r.okres LIKE ? AND {_FP_POZA_SUMA_SQL} "
+        f"AND {rv_model.wylaczenie_dostawy_srodka_sql('r')}",
         (f"{rok:04d}-%",),
     ).fetchall():
         for wartosc in wiersz:
@@ -912,10 +953,21 @@ def poziom_tekstem(poziom: str) -> str:
     }[poziom]
 
 
-def _netto_do_limitu(dane: DaneFaktury) -> Decimal:
+def _ro_zywy_w_miesiacu(conn: sqlite3.Connection, dzien: date) -> bool:
+    """Czy w miesiącu `dzien` jest żywy raport kasy (`_RO_ZYWE_SQL`). Tak samo jak przy liczeniu sumy."""
+    okres = f"{dzien.year:04d}-{dzien.month:02d}"
+    return conn.execute(
+        f"SELECT EXISTS (SELECT 1 FROM rejestr_vat_raport_kasy rk WHERE rk.okres = ? AND {_RO_ZYWE_SQL})", (okres,)
+    ).fetchone()[0] == 1
+
+
+def _netto_do_limitu(conn: sqlite3.Connection, dane: DaneFaktury) -> Decimal:
     """Netto faktury liczone do limitu zwolnienia. Dostawa własnego środka z jedną pozycją (art. 113 ust. 2 pkt 3)
-    nie wchodzi do limitu. Z kilkoma pozycjami wchodzi w całości, bo program nie zna kwoty samego składnika."""
+    nie wchodzi do limitu. Z kilkoma pozycjami wchodzi w całości, bo program nie zna kwoty samego składnika.
+    Faktura do paragonu nie wchodzi, gdy w miesiącu jej sprzedaży jest żywy raport kasy (ta sama reguła co w sumie)."""
     if dane.dostawa_srodka_trwalego is True and len(dane.pozycje) == 1:
+        return Decimal("0")
+    if dane.faktura_do_paragonu and _ro_zywy_w_miesiacu(conn, _dzien_obowiazku_faktury(dane)):
         return Decimal("0")
     return dane.netto
 
@@ -987,6 +1039,8 @@ def ostrzezenia_dla_faktury(cfg: Konfiguracja, conn: sqlite3.Connection, dane: D
         )
     status = _status_na_dzien(cfg, conn, dzien, rok)
     ocena = rok.ocena
+    if dane.dostawa_srodka_trwalego is True and len(dane.pozycje) > 1:
+        return (_ZDANIE_KILKA_POZYCJI,)
     if status == "nieustalony" and isinstance(ocena, NieustalonaUtrata) and ocena.powod is not None:
         if dzien >= ocena.przekroczenie.data:
             return (f"{ocena.powod} Sprawdź przed wystawieniem faktury bez VAT.",)
@@ -1013,6 +1067,25 @@ def _zdanie_o_statusie_z_configu(status_w_configu: bool) -> str:
     return "w konfiguracji statusu VAT nie ma"
 
 
+_ZDANIE_KILKA_POZYCJI = (
+    "Faktura z kilkoma pozycjami, która jest dostawą środka, wchodzi do sumy w całości, bo program nie zna "
+    "kwoty samego składnika. Jeśli składnik jest tylko częścią, rozdziel go na osobną fakturę."
+)
+_ZDANIE_BEZ_ODPOWIEDZI = (
+    "Bez odpowiedzi „Tak” na pytanie o dostawę własnego środka trwałego sprzedaż wchodzi do limitu i do "
+    "proporcji art. 90 jak zwykła sprzedaż. Jeśli to dostawa środka, oznacz ją jako „Tak”."
+)
+
+
+def _zdanie_o_dostawie(dane: DaneFaktury) -> str:
+    """Dopisek do odmowy o odpowiedzi na pytanie o dostawę środka: kilka pozycji albo brak odpowiedzi."""
+    if dane.dostawa_srodka_trwalego is True and len(dane.pozycje) > 1:
+        return " " + _ZDANIE_KILKA_POZYCJI
+    if dane.dostawa_srodka_trwalego is None:
+        return " " + _ZDANIE_BEZ_ODPOWIEDZI
+    return ""
+
+
 def odmowa_zw_po_przekroczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, dane: DaneFaktury) -> str | None:
     """Treść odmowy dla faktury zwolnionej (`zwolniony_113`), która wypada po przekroczeniu
     limitu albo sama go przekracza (art. 113 ust. 5 ustawy o VAT: zwolnienie traci moc od
@@ -1023,11 +1096,50 @@ def odmowa_zw_po_przekroczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, dane
     if dane.tryb_vat != "zwolniony_113":
         return None
     # Zwolnienie SME (art. 113b ust. 1) nie zależy od limitu krajowego z art. 113: jedynym progiem
-    # jest 100 000 euro, który pilnuje `uslugi.sme.zastosuj_zwolnienie`. Krajowa odmowa dokładałaby
-    # drugi próg, którego ustawa dla tego zwolnienia nie zna (art. 113b ust. 1).
+    # jest 100 000 euro, który pilnuje `uslugi.sme.zastosuj_zwolnienie`.
     if dane.zwolnienie_sme_kraj is not None:
         return None
-    dzien = _dzien_obowiazku_faktury(dane)
+    return _odmowa_zw_na_dzien(
+        cfg,
+        conn,
+        _dzien_obowiazku_faktury(dane),
+        _netto_do_limitu(conn, dane),
+        faktura=True,
+        dopisek=_zdanie_o_dostawie(dane),
+    )
+
+
+def odmowa_zw_raportu(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date, netto: Decimal) -> str | None:
+    """Odmowa dla raportu kasy na stawkę zw (art. 113 ust. 5): ta sama ocena co dla faktury zwolnionej w tym dniu.
+    Raport zapisuje się tylko przy statusie zwolnionym na dzień raportu (`status_vat_biezacy`), bo czynny podatnik
+    nie liczy zwolnienia z art. 113 i nie ma tu czego odmawiać."""
+    if podatki_profil.status_vat_biezacy(cfg, conn, dzien) != "zwolniony":
+        return None
+    return _odmowa_zw_na_dzien(cfg, conn, dzien, netto, faktura=False)
+
+
+def _odmowa_zw_na_dzien(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    dzien: date,
+    netto: Decimal,
+    *,
+    faktura: bool,
+    dopisek: str = "",
+) -> str | None:
+    """Wspólna ocena odmowy zwolnienia dla dnia `dzien` i netto `netto` (faktura albo raport kasy zw)."""
+    if faktura:
+        sprzedaz = f"Sprzedaż z dnia {dzien.isoformat()}"
+        podmiot = "faktura"
+        koniec_bez = "nie wystawia się jej bez VAT."
+        koniec_jako = "nie wystawia się jej jako zwolnionej."
+        ta = "Ta sprzedaż"
+    else:
+        sprzedaz = f"Raport kasy na stawkę zw z dnia {dzien.isoformat()}"
+        podmiot = "raport"
+        koniec_bez = "nie zapisuje się go jako zwolnionego."
+        koniec_jako = koniec_bez
+        ta = "Ten raport"
     utrata_poprzednia = utrata_z_roku_poprzedniego(cfg, conn, rok=dzien.year)
     if utrata_poprzednia is not None:
         if isinstance(utrata_poprzednia, NieustalonaUtrata):
@@ -1037,8 +1149,8 @@ def odmowa_zw_po_przekroczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, dane
         return (
             f"Zwolnienie z VAT nie przysługuje w {dzien.year} r. (art. 113 ust. 1 i 11 ustawy "
             f"o VAT): suma {dzien.year - 1} r. ({formatuj_kwote(utrata_poprzednia.suma)} z "
-            f"{formatuj_kwote(utrata_poprzednia.limit)} zł) przekroczyła limit. Sprzedaż z dnia "
-            f"{dzien.isoformat()} podlega VAT, więc nie wystawia się jej bez VAT."
+            f"{formatuj_kwote(utrata_poprzednia.limit)} zł) przekroczyła limit. {sprzedaz} podlega VAT, "
+            f"więc {koniec_bez}"
         )
     try:
         rok = _rok(cfg, conn, dzien.year)
@@ -1055,8 +1167,8 @@ def odmowa_zw_po_przekroczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, dane
             return (
                 f"Zwolnienie z VAT straciło moc od {ocena.przekroczenie.data.isoformat()} "
                 "(art. 113 ust. 5 ustawy o VAT), a VAT-R nie była zgłoszona przed tym "
-                f"dniem. Sprzedaż z dnia {dzien.isoformat()} podlega VAT, więc nie wystawia się "
-                "jej jako zwolnionej. Aktualizację VAT-R złożyć jak najszybciej (art. 96 ust. 5 pkt 2)."
+                f"dniem. {sprzedaz} podlega VAT, więc {koniec_jako} "
+                "Aktualizację VAT-R złożyć jak najszybciej (art. 96 ust. 5 pkt 2)."
             )
         if ocena.zadeklarowany_od == ocena.przekroczenie.data:
             # Zgłoszenie z dniem równym dniu utraty nie dowodzi terminu: art. 96 ust. 5 pkt 2
@@ -1070,29 +1182,21 @@ def odmowa_zw_po_przekroczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, dane
                 f"Zwolnienie z VAT straciło moc od {ocena.przekroczenie.data.isoformat()} "
                 f"(art. 113 ust. 5 ustawy o VAT), a {wpis} zaczyna VAT od tego "
                 "samego dnia: art. 96 ust. 5 pkt 2 wymaga zgłoszenia aktualizacji VAT-R "
-                "PRZED dniem utraty, więc sprawdź, czy została złożona w terminie. Sprzedaż "
-                f"z dnia {dzien.isoformat()} podlega VAT, więc nie wystawia się jej jako zwolnionej."
+                f"PRZED dniem utraty, więc sprawdź, czy została złożona w terminie. {sprzedaz} "
+                f"podlega VAT, więc {koniec_jako}"
             )
         return (
             f"Zwolnienie z VAT nie działa od {ocena.przekroczenie.data.isoformat()} "
-            "(art. 113 ust. 5 ustawy o VAT). Sprzedaż z dnia "
-            f"{dzien.isoformat()} podlega VAT, więc nie wystawia się jej jako zwolnionej."
+            f"(art. 113 ust. 5 ustawy o VAT). {sprzedaz} podlega VAT, więc {koniec_jako}"
         )
     if status in ("zwolniony", "niezarejestrowany"):
-        suma_po = _suma(tuple(w for w in rok.wiersze if w.dzien <= dzien)) + _netto_do_limitu(dane)
+        suma_po = _suma(tuple(w for w in rok.wiersze if w.dzien <= dzien)) + netto
         if suma_po > rok.limit:
-            kilka = ""
-            if dane.dostawa_srodka_trwalego is True and len(dane.pozycje) > 1:
-                # Dostawa środka z kilkoma pozycjami wchodzi w sumie w całości, więc odmowa mówi, skąd ta kwota.
-                kilka = (
-                    " Faktura z kilkoma pozycjami, która jest dostawą środka, wchodzi do sumy w całości, bo program nie zna "
-                    "kwoty samego składnika. Jeśli składnik jest tylko częścią, rozdziel go na osobną fakturę."
-                )
             return (
-                "Ta sprzedaż przekroczyłaby limit zwolnienia z VAT: suma narastająco po niej "
+                f"{ta} przekroczyłaby limit zwolnienia z VAT: suma narastająco po niej "
                 f"{formatuj_kwote(suma_po)} z {formatuj_kwote(rok.limit)} zł. Według rejestru, "
-                "bez wyłączeń z art. 113 ust. 2. Od tej czynności zwolnienie traci moc "
-                "(art. 113 ust. 5), więc faktura podlega VAT i nie wystawia się jej jako zwolnionej." + kilka
+                "z wyłączeniami z art. 113 ust. 2 (dostawa środka z jedną pozycją). Od tej czynności zwolnienie traci moc "
+                f"(art. 113 ust. 5), więc {podmiot} podlega VAT i {koniec_jako}" + dopisek
             )
     return None
 
@@ -1159,6 +1263,11 @@ class NaliczonyPrzedUtrata:
     def decyzja_tekst(self) -> str:
         """Decyzja w tabelach okna i strony: decyzja, a bez niej „powyżej progu” dla środka, którego program nie oznacza."""
         if self.data_decyzji is not None:
+            if self.srodek_poza_kpir:
+                return (
+                    f"z dnia {self.data_decyzji.isoformat()} (środek trwały: wartość początkową i odpisy "
+                    "rozlicza się poza programem)"
+                )
             return f"z dnia {self.data_decyzji.isoformat()}"
         if self.srodek_powyzej_progu:
             return "powyżej progu, poza programem"
@@ -1643,5 +1752,20 @@ def zw_po_utracie(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> tupl
                 netto=suma.quantize(_GROSZ),
                 dzien_utraty=dzien_utraty,
             )
+        )
+    for raport_id, dowod, dzien_raportu, netto_raportu in conn.execute(
+        f"SELECT rk.id, rk.dowod_sprzedazy, rk.data_raportu, rk.netto FROM rejestr_vat_raport_kasy rk "
+        f"WHERE rk.data_raportu LIKE ? AND rk.stawka = 'zw' AND {_RO_ZYWE_SQL}",
+        (f"{rok:04d}-%",),
+    ).fetchall():
+        # Raport zw wpisany po utracie tak samo jak faktura zw: ten sam porządek (dzień, id) co `_wiersze_roku`.
+        dzien = date.fromisoformat(dzien_raportu)
+        if (dzien, _PRZESUNIECIE_ID_RAPORTOW + int(raport_id)) < (dzien_utraty, id_utraty):
+            continue
+        netto = Decimal(str(netto_raportu))
+        if netto <= _ZERO:
+            continue
+        wynik.append(
+            ZwPoUtracie(numer=str(dowod), dzien=dzien, netto=netto.quantize(_GROSZ), dzien_utraty=dzien_utraty)
         )
     return tuple(sorted(wynik, key=lambda z: (z.dzien, z.numer)))

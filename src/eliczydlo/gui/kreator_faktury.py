@@ -379,7 +379,8 @@ class KreatorFakturyDialog(QDialog):
         self._combo_dostawa_srodka.addItem("Tak", "tak")
         self._combo_dostawa_srodka.setToolTip(
             "Dostawa własnego środka trwałego (art. 113 ust. 2 pkt 3 ustawy o VAT). Tak wyłącza z limitu zwolnienia "
-            "sprzedaż z jedną pozycją; z kilkoma pozycjami wchodzi w całości. Brak odpowiedzi nie zakłada „nie”."
+            "sprzedaż z jedną pozycją z limitu zwolnienia i z proporcji art. 90; z kilkoma pozycjami wchodzi w całości. "
+            "Brak odpowiedzi liczy się jak „Nie”: sprzedaż wchodzi do limitu jak zwykła."
         )
         formularz_kontrahent.addRow("Dostawa własnego środka trwałego:", self._combo_dostawa_srodka)
         # Wybór człowieka, bez domyślnej wartości: pusty napis to odmowa tam, gdzie pole jest wymagane.

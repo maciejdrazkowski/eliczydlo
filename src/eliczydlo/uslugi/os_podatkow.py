@@ -1135,10 +1135,12 @@ def _pozycja_vat(
         klucz=klucz,
         przepis=przepis,
         uzycie_opis=(
-            "sprzedaż netto z rejestru VAT za cały rok kalendarzowy, bez cięcia po dniu "
-            "odczytu; limit jest już po "
+            "sprzedaż netto z rejestru VAT, raportów kasy oraz przychodu bez faktury z KPiR albo z ewidencji "
+            "ryczałtu za cały rok kalendarzowy, bez cięcia po dniu odczytu; bez faktur do paragonu, gdy w ich "
+            "miesiącu jest raport kasy, i bez dostawy środka trwałego z jedną pozycją; limit jest już po "
             "proporcji z art. 113 ust. 9 ustawy o VAT (start działalności w trakcie roku), "
             "liczonej przez `uslugi.zwolnienie_vat`"
+            + licznik.zdanie_bez_faktury()
         ),
         uzycie=licznik.uzycie,
         baza=baza,

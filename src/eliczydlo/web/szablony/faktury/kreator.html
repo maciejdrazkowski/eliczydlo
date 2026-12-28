@@ -259,7 +259,7 @@
           <label><input type="radio" name="dostawa_srodka_trwalego" value="nie"{% if p.dostawa_srodka_trwalego == "nie" %} checked{% endif %}><span>Nie</span></label>
           <label><input type="radio" name="dostawa_srodka_trwalego" value="tak"{% if p.dostawa_srodka_trwalego == "tak" %} checked{% endif %}><span>Tak</span></label>
         </div>
-        <details class="dlaczego"><summary>Dlaczego?</summary><p>Zbycie własnego środka trwałego z zaznaczeniem „Tak” nie wchodzi do limitu zwolnienia z VAT, gdy faktura ma jedną pozycję. Z kilkoma pozycjami wchodzi w całości. Brak odpowiedzi program pokazuje jako brak i nie zakłada „nie”.</p></details>
+        <details class="dlaczego"><summary>Dlaczego?</summary><p>Zbycie własnego środka trwałego z zaznaczeniem „Tak” nie wchodzi do limitu zwolnienia z VAT ani do proporcji art. 90, gdy faktura ma jedną pozycję. Z kilkoma pozycjami wchodzi w całości. Brak odpowiedzi liczy się jak „Nie”: sprzedaż wchodzi do limitu jak zwykła.</p></details>
       </fieldset>
       <fieldset class="pole">
         <legend>Kody GTU (zaznacz tylko te, które dotyczą faktury)</legend>

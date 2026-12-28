@@ -323,9 +323,10 @@ _PODATKI_POZA_BRAMA: frozenset[str] = frozenset(
 
 
 def _podatki_poza_brama(args: argparse.Namespace) -> bool:
-    """Czy polecenie `podatki` stoi poza bramą KPiR. Z grupy `profil` poza nią jest tylko `status`."""
+    """Czy polecenie `podatki` stoi poza bramą KPiR. Z grupy `profil` poza nią są `status` i `licznik`: limit
+    zwolnienia z VAT dotyczy też spółek, które nie prowadzą KPiR."""
     if args.podatki_polecenie == "profil":
-        return args.profil_polecenie == "status"
+        return args.profil_polecenie in ("status", "licznik")
     return args.podatki_polecenie in _PODATKI_POZA_BRAMA
 
 
@@ -5276,6 +5277,7 @@ def _polecenie_podatki_profil_licznik(args: argparse.Namespace) -> int:
     from datetime import date as _date
 
     from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
     from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 
     cfg, conn = _otworz_baze(args)
@@ -5287,13 +5289,28 @@ def _polecenie_podatki_profil_licznik(args: argparse.Namespace) -> int:
         return 1
     conn.close()
     if wynik is None:
-        print(f"Limit zwolnienia z VAT w {args.rok} r.: brak danych o zużyciu.")
+        print(
+            f"Limit zwolnienia z VAT w {args.rok} r.: firma jest czynnym podatnikiem VAT na dziś, "
+            "limit zwolnienia jej nie dotyczy."
+        )
         return 0
     if isinstance(wynik, uslugi_zwolnienie_vat.LicznikZwolnienia):
         print(f"Limit zwolnienia z VAT w {args.rok} r.: {formatuj_kwote(wynik.uzycie)} z {formatuj_kwote(wynik.limit)} zł.")
-        print(wynik.zdanie_bez_faktury().strip() or "Bez przychodu KPiR bez faktury.")
+        if wynik.utrata is not None:
+            print(wynik.zdanie_naruszenia())
+        print(wynik.zdanie_bez_faktury().strip() or "Bez przychodu z KPiR ani z ewidencji ryczałtu bez faktury.")
         return 0
-    print(f"Limit zwolnienia z VAT w {args.rok} r.: {wynik}")
+    if isinstance(wynik, uslugi_zwolnienie_vat.UtrataPrawaWRoku):
+        print(f"Zwolnienie z VAT w {args.rok} r. nie przysługuje.")
+        print(wynik.zdanie_naruszenia())
+        return 0
+    print(
+        wynik.zdanie(
+            spolka=uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg),
+            status_w_configu=not cfg.status_vat_do_uzupelnienia,
+        )
+    )
+    return 0
     return 0
 
 
@@ -24281,8 +24298,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     wystaw_parser.add_argument("--miejsce", required=True, help="miejsce wystawienia (P_1M)")
     wystaw_parser.add_argument(
         "--dostawa-srodka-trwalego", choices=["tak", "nie"], default=None,
-        help="dostawa własnego środka trwałego (art. 113 ust. 2 pkt 3): tak wyłącza jednopozycyjną sprzedaż z limitu; "
-        "brak wartości to brak odpowiedzi, który program pokaże, a nie zgaduje",
+        help="dostawa własnego środka trwałego (art. 113 ust. 2 pkt 3): tak wyłącza jednopozycyjną sprzedaż z limitu "
+        "zwolnienia i z proporcji art. 90; brak wartości to brak odpowiedzi, który liczy się jak „nie”",
     )
     wystaw_parser.add_argument("--sprzedawca-adres-l1", required=True)
     wystaw_parser.add_argument("--sprzedawca-adres-l2", required=True)

@@ -5013,10 +5013,17 @@ _ZRODLO_STATUSU_SPOLKI = _ZrodloStatusu(
 #: orzekają o utracie prawa wprost, a polecenie rejestracji jako czynny
 #: podatnik jest warunkowe.
 _WARUNEK_REJESTRU = (
-    "Według rejestru, bez wyłączeń z art. 113 ust. 2 ustawy o VAT "
-    "(sprzedaż zwolniona z art. 43 ust. 1 i środki trwałe mogą sumę "
-    "zawyżać), "
+    "Suma to sprzedaż z rejestru VAT, raportów kasy oraz przychodu bez faktury z KPiR albo z ewidencji ryczałtu. "
+    "Program nie wyłącza sprzedaży zwolnionej z art. 43 ust. 1 ani innych wyłączeń z art. 113 ust. 2 ustawy o VAT, "
+    "więc suma może być zawyżona. Sprzedaż niewpisana do żadnego z tych źródeł nie wchodzi do niej wcale, "
+    "więc suma może też być zaniżona. "
 )
+
+
+def _zdanie_zuzycia(licznik) -> str:
+    """Zdanie o zużyciu limitu: naruszenie, a potem część bez faktury jako osobne zdanie. Jedna kropka na końcu."""
+    bez = licznik.zdanie_bez_faktury().strip()
+    return licznik.zdanie_naruszenia() + "." + (f" {bez}" if bez else "")
 
 #: Dopisek do pozycji „ostrzeżenie" i „alarm": suma pochodzi z pełnego
 #: rejestru sprzedaży, bo rejestr nie oznacza sprzedaży wyłączonych
@@ -5024,8 +5031,8 @@ _WARUNEK_REJESTRU = (
 #: sam warunek na swoim początku (`_WARUNEK_REJESTRU`), więc dopisek tylko
 #: tu się nie powtarza.
 _UWAGA_DO_SUMY_LIMITU = (
-    " Suma pochodzi z pełnego rejestru sprzedaży, bez wyłączeń z art. 113 "
-    "ust. 2 ustawy o VAT, więc bywa zawyżona — program ostrzega ostrożnie."
+    " Faktury do paragonu nie wchodzą do sumy, gdy w ich miesiącu jest raport kasy, a dostawa środka trwałego "
+    "z jedną pozycją jest wyłączona. Sprzedaż niewpisana w żadne z tych źródeł może sumę zaniżyć."
 )
 
 #: Skutek przekroczenia na rok NASTĘPNY — jedno źródło dla pozycji
@@ -5233,7 +5240,7 @@ def _pozycje_naliczonego_przed_utrata(
             PozycjaSkrzynki(
                 identyfikator=f"vat-naliczony-przed-utrata-powyzej-progu:{okres}",
                 kategoria="Do decyzji",
-                waga="Wysoki",
+                waga="Niski",
                 tytul=f"Naliczony VAT {okres}: środek trwały powyżej progu poza programem",
                 zdanie=(
                     "Środki trwałe z wpływem przed dniem utraty zwolnienia z VAT, których wartość początkowa "
@@ -5594,7 +5601,7 @@ def _pozycje_limitu_vat(
     tytul = f"Sprzedaż roku {rok} {uslugi_zwolnienie_vat.poziom_tekstem(licznik.poziom)}"
     if licznik.poziom == "ostrzezenie":
         zdanie = (
-            f"{licznik.zdanie_naruszenia()}{licznik.zdanie_bez_faktury()}; próg ostrzeżenia "
+            f"{_zdanie_zuzycia(licznik)} Próg ostrzeżenia "
             f"{_PROG_OSTRZEZENIA_PROCENT}%. Jedna większa faktura może zużyć "
             "resztę limitu, a od czynności, którą przekroczono limit, zwolnienie "
             "traci moc (art. 113 ust. 5 ustawy o VAT)."
@@ -5608,7 +5615,7 @@ def _pozycje_limitu_vat(
         )
     elif licznik.poziom == "alarm":
         zdanie = (
-            f"{licznik.zdanie_naruszenia()}{licznik.zdanie_bez_faktury()}; próg alarmu {_PROG_ALARMU_PROCENT}%. "
+            f"{_zdanie_zuzycia(licznik)} Próg alarmu {_PROG_ALARMU_PROCENT}%. "
             "Od czynności, którą przekroczono limit, zwolnienie traci moc "
             "(art. 113 ust. 5), a aktualizację zgłoszenia rejestracyjnego VAT-R "
             "trzeba złożyć PRZED dniem utraty prawa (art. 96 ust. 5 pkt 2)."

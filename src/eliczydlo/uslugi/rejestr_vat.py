@@ -46,6 +46,7 @@ from eliczydlo.rejestr_vat.model import jpk_zlozony_za_okres
 from eliczydlo.uslugi import bank as uslugi_bank
 from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
+from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety
 
@@ -265,6 +266,11 @@ def zapisz_raport_kasy(
         with transakcja(conn):
             raport = raport_kasy.przygotuj(data_raportu=dzien, stawka=stawka.strip(), brutto=kwota)
             _wymagaj_statusu_raportu_zw(cfg, conn, dzien, raport.stawka)
+            if raport.stawka == "zw":
+                # Raport zw idzie do limitu zwolnienia tak samo jak faktura zw: po utracie albo ponad limitem odmowa.
+                odmowa = uslugi_zwolnienie_vat.odmowa_zw_raportu(cfg, conn, dzien, raport.netto)
+                if odmowa is not None:
+                    raise NieprawidloweDaneError(odmowa, kod="uslugi.zwolnienie_vat.limit_zwolnienia")
             if czy_miesiac_zamkniety(cfg, conn, raport.okres) and not raport_kasy.ma_stornowany_raport(conn, dzien):
                 jpk_zamknietego = jpk_zlozony_za_okres(conn, raport.okres)
                 raise NieprawidloweDaneError(
