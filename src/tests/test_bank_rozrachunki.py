@@ -18,6 +18,7 @@ from eliczydlo.bank import rozrachunki
 from eliczydlo.bledy import BankError
 from eliczydlo.core import db
 from eliczydlo.uslugi import prognoza_gotowki
+from tests.conftest import NIP_TESTOWY
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _faktura_i_korekta
 
 _SZABLON_XML = (
@@ -184,6 +185,52 @@ def test_wplata_bez_faktury_wymieniona_w_raporcie(conn):
 
 def test_wyplaty_ujemne_nie_liczą_się_jako_wplaty_bez_faktury(conn):
     _dodaj_pozycje(conn, kwota=Decimal("-500.00"), opis="oplata")
+    raport = rozrachunki.zbuduj_raport(conn, date(2026, 9, 30))
+    assert raport.wplaty_bez_faktury == ()
+
+
+def _faktura_zakupu_testowa(conn, *, nr: str) -> int:
+    """Faktura zakupu 100,00 zł od dostawcy o fikcyjnym NIP-ie; wiersz, do którego da się przypiąć wpływ."""
+    kursor = conn.execute(
+        "INSERT INTO faktura_zakupu (nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip, "
+        "data_wystawienia, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu, netto, vat, brutto, "
+        "waluta, sciezka_xml) VALUES (?, ?, '1234563218', 'Dostawca Testowy', ?, '2026-09-01', '2026-09-01', "
+        "'2026-09-01', '2026-09-01', '100.00', '0', '100.00', 'PLN', 'x.xml')",
+        (nr, f"FZ/{nr}", NIP_TESTOWY),
+    )
+    conn.commit()
+    return int(kursor.lastrowid or 0)
+
+
+def test_wplata_przypisana_do_faktury_zakupu_nie_jest_bez_faktury(conn):
+    """Zwrot 100,00 zł od dostawcy przypisany do faktury zakupu (`wyciag_pozycja.faktura_zakupu_id`)
+    nie jest wpłatą bez faktury. Ręcznie: 100,00 > 0 i data waluty 10.09 <= 30.09, więc bez
+    przypisania pozycja stałaby na liście.
+
+    MUTACJA-DOWOD: usunięcie warunku `faktura_zakupu_id IS NULL` z zapytania czerwieni test."""
+    faktura = _faktura_zakupu_testowa(conn, nr="KZ/1")
+    zwrot = _dodaj_pozycje(conn, kwota=Decimal("100.00"), opis="zwrot od dostawcy", data_waluty="2026-09-10")
+    conn.execute("UPDATE wyciag_pozycja SET faktura_zakupu_id = ? WHERE id = ?", (faktura, zwrot))
+    conn.commit()
+
+    raport = rozrachunki.zbuduj_raport(conn, date(2026, 9, 30))
+    assert raport.wplaty_bez_faktury == ()
+
+
+def test_wplata_rozdzielona_na_zakup_nie_jest_bez_faktury(conn):
+    """To samo 100,00 zł, ale przydzielone rozdziałem zakupu (`wyciag_pozycja_przypisanie_zakup`),
+    a nie przypisane wprost. Bez tego warunku pozycja wraca na listę wpłat bez faktury.
+
+    MUTACJA-DOWOD: usunięcie warunku `NOT IN (... wyciag_pozycja_przypisanie_zakup)` czerwieni test."""
+    faktura = _faktura_zakupu_testowa(conn, nr="KZ/2")
+    zwrot = _dodaj_pozycje(conn, kwota=Decimal("100.00"), opis="zwrot od dostawcy", data_waluty="2026-09-10")
+    conn.execute(
+        "INSERT INTO wyciag_pozycja_przypisanie_zakup (pozycja_id, faktura_zakupu_id, kwota_grosze) "
+        "VALUES (?, ?, 10000)",
+        (zwrot, faktura),
+    )
+    conn.commit()
+
     raport = rozrachunki.zbuduj_raport(conn, date(2026, 9, 30))
     assert raport.wplaty_bez_faktury == ()
 
