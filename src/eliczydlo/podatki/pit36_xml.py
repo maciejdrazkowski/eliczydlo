@@ -255,6 +255,21 @@ def _darowizny_pozycje(ulgi: pit36_ulgi.UlgiZeznania) -> dict[str, Decimal]:
     return suma
 
 
+def _wpisy_podatnika_do_pit_o(dzieci: pit36_ulgi.UlgaNaDzieci) -> pit36_ulgi.UlgaNaDzieci:
+    """Wpisy dzieci do PIT/O podatnika, gdy małżonka nie ma we wspólnym zeznaniu. PESEL bierze się z całego podziału
+    dziecka: wpis małżonka z PESEL-em zostaje w wierszu P_E podatnika, bo to to samo dziecko."""
+    pesele = {o.kolejnosc: o.dziecko.pesel for o in dzieci.dzieci if o.dziecko.pesel is not None}
+    return replace(
+        dzieci,
+        dzieci=tuple(
+            replace(o, dziecko=replace(o.dziecko, pesel=pesele.get(o.kolejnosc)))
+            for o in dzieci.dzieci
+            if o.dziecko.odlicza == pit36_ulgi.ODLICZA_PODATNIK
+        ),
+        przysluguje_malzonek=_ZERO,
+    )
+
+
 def wylicz(
     conn: sqlite3.Connection,
     rok: int,
@@ -531,11 +546,7 @@ def wylicz(
 
     # Załącznik PIT/O składa każdy z rodziców za siebie. Bez małżonka w zeznaniu jego wpisy dzieci i jego ulga
     # nie wchodzą do PIT/O (są w jego zeznaniu). Próg i ulga podatnika liczą się z pełnego wyliczenia powyżej.
-    dzieci_pit_o = dzieci if malzonek is not None else replace(
-        dzieci,
-        dzieci=tuple(o for o in dzieci.dzieci if o.dziecko.odlicza == pit36_ulgi.ODLICZA_PODATNIK),
-        przysluguje_malzonek=_ZERO,
-    )
+    dzieci_pit_o = dzieci if malzonek is not None else _wpisy_podatnika_do_pit_o(dzieci)
     pit_o: ZalacznikPitO | None = None
     if odliczenia_od_dochodu != _ZERO or dzieci_pit_o.dzieci:
         pit_o = _zalacznik_pit_o(
