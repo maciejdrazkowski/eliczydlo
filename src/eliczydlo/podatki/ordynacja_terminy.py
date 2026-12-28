@@ -54,6 +54,26 @@ def termin_miesiace(od: date, miesiace: int) -> date:
     return przesun_na_dzien_roboczy(dodaj_miesiace(od, miesiace))
 
 
+def termin_od(
+    od: date,
+    *,
+    dni: int = 0,
+    miesiace: int = 0,
+    lata: int = 0,
+    koniec_roku: bool = False,
+    roboczy: bool = True,
+) -> date:
+    """Termin liczony od dnia zdarzenia `od`: najpierw lata i miesiące (art. 12 § 3), potem dni (art. 12 § 1),
+    potem koniec roku kalendarzowego, na końcu przesunięcie na dzień roboczy (art. 12 § 5), gdy `roboczy`."""
+    dzien = dodaj_miesiace(od, 12 * lata + miesiace)
+    dzien = dzien + timedelta(days=dni)
+    if koniec_roku:
+        dzien = date(dzien.year, 12, 31)
+    if roboczy:
+        dzien = przesun_na_dzien_roboczy(dzien)
+    return dzien
+
+
 def termin_pisma(doreczenie: date, rodzaj: str, liczba: int) -> date:
     """Koniec terminu z pisma organu liczonego od dnia doręczenia (art. 12 § 1 i § 3)."""
     if rodzaj == "dni":
