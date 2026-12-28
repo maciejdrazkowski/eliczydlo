@@ -236,7 +236,6 @@ def test_klikniecie_policz_zaliczke_wola_usluge_cit(
             do_zaplaty=Decimal("0.00"),
             podstawa=Decimal("0.00"),
             wersja_regul="v-test",
-            miesiace_do_zaksiegowania=(),
         )
 
         def _spy_usluga(cfg, conn, *, okres_id, miesiac):
@@ -295,7 +294,6 @@ def test_zaliczka_odmowa_po_udanym_miesiacu_czysci_panel(
             do_zaplaty=Decimal("0.00"),
             podstawa=Decimal("0.00"),
             wersja_regul="v-test",
-            miesiace_do_zaksiegowania=(),
         )
         monkeypatch.setattr(
             polecenia.uslugi_cit, "zaliczka", lambda *_a, **_k: falszywa_zaliczka
@@ -383,7 +381,6 @@ def test_zaliczka_bierze_okres_miesiaca_a_nie_ostatni(
                 do_zaplaty=Decimal("0.00"),
                 podstawa=Decimal("0.00"),
                 wersja_regul="v-test",
-                miesiace_do_zaksiegowania=(),
             )
 
         monkeypatch.setattr(polecenia.uslugi_cit, "zaliczka", _spy_usluga)
@@ -474,7 +471,6 @@ def test_zaliczka_za_miesiac_z_okresem_zaczynajacym_sie_w_polowie_miesiaca_liczy
                 do_zaplaty=Decimal("0.00"),
                 podstawa=Decimal("0.00"),
                 wersja_regul="v-test",
-                miesiace_do_zaksiegowania=(),
             )
 
         monkeypatch.setattr(polecenia.uslugi_cit, "zaliczka", _spy_usluga)

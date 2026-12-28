@@ -8,13 +8,20 @@ samą drogą co właściciel, a asercja idzie na WIERSZ w bazie, wpis w
 from __future__ import annotations
 
 import io
+import os
 import sqlite3
+import subprocess
+import sys
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
+import eliczydlo
 from eliczydlo.__main__ import main
+from eliczydlo.core import db
+from eliczydlo.kpir import model as kpir_model
 from tests.conftest import NIP_TESTOWY, zasiej_zbieg_tytulow_w_pliku
 
 
@@ -258,9 +265,32 @@ def test_diagnostyka_stan_wypisuje_obszary(repo, capsys):
     assert "Zdarzenia z ostatniej doby" in wyjscie
 
 
+def _remanent_poczatkowy_2026(repo: Path) -> None:
+    """Pierwszy wpis księgi 2026 (pozycja 1 z remanentu początkowego), bez którego eksport roku jest pusty."""
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        db.migruj(conn)
+        kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def test_kpir_eksportuj_ksiega_pisze_ten_sam_plik_co_okno(repo):
+    _remanent_poczatkowy_2026(repo)
     assert _uruchom(repo, "kpir", "eksportuj", "ksiega", "--rok", "2026") == 0
     assert (repo / "dane" / "eksport" / "kpir-2026.csv").is_file()
+
+
+def test_kpir_eksportuj_ksiega_pustego_roku_mowi_i_nie_tworzy_pliku(repo, capsys):
+    """Rok bez wpisów: komunikat, kod 0 i brak pliku z samym nagłówkiem."""
+    _remanent_poczatkowy_2026(repo)
+    capsys.readouterr()
+
+    assert _uruchom(repo, "kpir", "eksportuj", "ksiega", "--rok", "2025") == 0
+
+    assert "Brak wpisów w księdze za rok 2025, plik nie powstał" in capsys.readouterr().out
+    assert not (repo / "dane" / "eksport" / "kpir-2025.csv").exists()
 
 
 def test_backup_integralnosc_zapisuje_dziennik(repo):
@@ -390,3 +420,60 @@ def test_potwierdz_brak_wyplat_nie_obiecuje_zlozenia_dra(repo, capsys, monkeypat
     wyjscie = capsys.readouterr().out
     assert "ePłatnik" in wyjscie
     assert "złoży DRA" not in wyjscie
+
+
+def test_podstawa_etatu_popraw_z_cli_zmienia_miesiace_i_kwote(repo, monkeypatch, capsys):
+    """Uwaga z recenzji 5: `podatki podstawa-etatu-popraw --od --do --kwota` poprawia zakres i kwotę okna. Rachunek:
+    okno od 2026-01 bez końca z kwotą 5000 zostaje poprawione na 2026-02..2026-12 z kwotą 5100. W bazie jest
+    jedno okno z tym zakresem i kwotą 5100,00; sam miesiąc początku (2026-01) nie zostaje."""
+    monkeypatch.setattr("sys.stdin", io.StringIO("87010112349\n"))
+    assert _uruchom(
+        repo, "podatki", "profil-ubezpieczonego",
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rola", "wlasciciel",
+    ) == 0
+    osoba = _zapytaj(repo, "SELECT id FROM ubezpieczony")[0]["id"]
+    assert _uruchom(
+        repo, "podatki", "podstawa-etatu", "--ubezpieczony", str(osoba),
+        "--od", "2026-01", "--kwota", "5000",
+    ) == 0
+    okno = _zapytaj(repo, "SELECT id FROM podstawa_etatu")[0]["id"]
+    capsys.readouterr()
+
+    assert _uruchom(
+        repo, "podatki", "podstawa-etatu-popraw", "--okno", str(okno),
+        "--od", "2026-02", "--do", "2026-12", "--kwota", "5100",
+    ) == 0
+
+    okna = _zapytaj(repo, "SELECT miesiac_od, miesiac_do, kwota FROM podstawa_etatu")
+    assert [tuple(w) for w in okna] == [("2026-02", "2026-12", "5100.00")]
+    assert "Poprawiono podstawę z etatu" in capsys.readouterr().out
+
+
+def test_okres_usun_jest_w_spisie_podatkow_z_potwierdzeniem_korekty(monkeypatch, capsys):
+    """Uwaga z recenzji 15: opis polecenia `okres-usun` w spisie `podatki --help` mówi o wyjątku dla rozliczonych
+    miesięcy, a nie o zakazie. argparse zawija wiersze także na myślnikach, więc szerokość terminala ustawiamy
+    tak, by opis `okres-usun` był w jednym wierszu i `--potwierdzam-korekte-dra` nie został rozcięty."""
+    monkeypatch.setenv("COLUMNS", "400")
+    with pytest.raises(SystemExit):
+        main(["podatki", "--help"])
+
+    spis = " ".join(capsys.readouterr().out.split())
+    assert "okres-usun" in spis
+    assert "rozliczone miesiące tylko z --potwierdzam-korekte-dra" in spis
+
+
+def test_polecenie_wersja_nie_laduje_bibliotek_pdf_i_podpisu():
+    """Budowa parsera, także przy `--version`, nie ładuje reportlab, segno ani signxml: każde polecenie startuje
+    lekko. Osobny proces, bo w pytestowym procesie inne testy mogły już załadować te biblioteki.
+    Na starym kodzie budowa parsera ciągnie `uslugi.ksiegi_dokumenty` i lista nie jest pusta."""
+    kod = (
+        "import sys\n"
+        "from eliczydlo.__main__ import main\n"
+        "main(['--version'])\n"
+        "print('ZALADOWANE', [m for m in ('reportlab', 'segno', 'signxml') if m in sys.modules])\n"
+    )
+    srodowisko = {**os.environ, "PYTHONPATH": str(Path(eliczydlo.__file__).resolve().parents[1])}
+    wynik = subprocess.run(
+        [sys.executable, "-c", kod], capture_output=True, text=True, check=True, env=srodowisko
+    )
+    assert wynik.stdout.splitlines()[-1] == "ZALADOWANE []"

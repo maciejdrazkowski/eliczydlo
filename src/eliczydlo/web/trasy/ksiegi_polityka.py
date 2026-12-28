@@ -125,4 +125,5 @@ def ustal_polityke(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odmowa_zwalnia_token=True,
+        ustawia_stan=True,
     )

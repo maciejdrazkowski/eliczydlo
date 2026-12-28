@@ -1726,6 +1726,92 @@ def test_zapisz_odnosniki_aktow_inicjuje_akt_spoza_pliku_bez_podawania(tmp_path:
     assert f"{eli_vat}: zainicjowano wpis aktu w przepisy_odnosniki.json, odnośników: 2" in raport.sprawdzone
 
 
+def test_zapisz_odnosniki_z_nieprzyjetym_starym_zapisuje_tylko_wpis_nowego_aktu(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Plik ma dwa stare akty. Jeden dostał nowy odnośnik, którego nie przyjęto. Trzeci akt wpisu w pliku nie ma.
+
+    Zapisuje się tylko wpis trzeciego aktu. Wpisy starych aktów zostają co do bajtu, a ostrzeżenie dalej wymienia
+    nieprzyjęty odnośnik DU/2026/1900.
+    """
+    eli_vat = "DU/2004/535"
+    eli_nowy = "DU/1966/151"
+    plik = tmp_path / "przepisy_odnosniki.json"
+    monkeypatch.setattr(sprawdz_przepisy, "PLIK_ODNOSNIKOW", plik)
+    stan_pit = sprawdz_przepisy.StanAktu("1991-07-26", "1992-01-01", frozenset({"DU/2026/1800"}))
+    stan_vat = sprawdz_przepisy.StanAktu("2004-02-11", "2004-05-01", frozenset({"DU/2026/1901"}))
+    # Stare wpisy jak w repo: sam klucz `odnosniki`, bez `z_dnia` i `w_zyciu_od` (przed c69c17b40 tak wyglądał plik).
+    # Gdyby test budował je przez `zapisz_odnosniki`, dostałyby te pola i test nie wykryłby zmiany bajtów.
+    plik.write_text(
+        "{\n"
+        ' "DU/1991/350": {\n'
+        '  "odnosniki": [\n'
+        '   "DU/2026/1800"\n'
+        "  ]\n"
+        " },\n"
+        ' "DU/2004/535": {\n'
+        '  "odnosniki": [\n'
+        '   "DU/2026/1901"\n'
+        "  ]\n"
+        " }\n"
+        "}\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    przed = plik.read_text(encoding="utf-8")
+    assert "z_dnia" not in przed
+    zrodla = FikcyjneZrodla()
+    zrodla.dodaj(
+        sprawdz_przepisy.adres_szczegolow(ELI_PIT), _metadane_pit_z_odnosnikami(["DU/2026/1800", "DU/2026/1900"])
+    )
+    zrodla.dodaj(
+        sprawdz_przepisy.adres_szczegolow(eli_vat),
+        json.dumps(
+            {
+                "announcementDate": "2004-02-11",
+                "entryIntoForce": "2004-05-01",
+                "references": {"Akty zmieniające": [{"id": "DU/2026/1901"}]},
+            }
+        ),
+    )
+    zrodla.dodaj(
+        sprawdz_przepisy.adres_szczegolow(eli_nowy),
+        json.dumps(
+            {
+                "announcementDate": "1966-06-17",
+                "entryIntoForce": "1966-07-01",
+                "references": {"Akty zmieniające": [{"id": "DU/2026/1902"}]},
+            }
+        ),
+    )
+    raport = _czujka.Raport()
+
+    sprawdz_przepisy.zapisz_odnosniki_aktow(
+        raport,
+        zrodla,
+        akty={
+            ELI_PIT: sprawdz_przepisy.AktBazowy("test"),
+            eli_vat: sprawdz_przepisy.AktBazowy("test"),
+            eli_nowy: sprawdz_przepisy.AktBazowy("test"),
+        },
+    )
+
+    nowy = plik.read_text(encoding="utf-8")
+    stan = sprawdz_przepisy.wczytaj_odnosniki(plik)
+    # Stary wpis nie ma dat (`z_dnia`, `w_zyciu_od`), więc porównujemy tylko odnośniki, które w nim są.
+    assert stan[ELI_PIT].odnosniki == stan_pit.odnosniki
+    assert stan[ELI_PIT].z_dnia is None
+    assert stan[ELI_PIT].w_zyciu_od is None
+    assert stan[eli_vat].odnosniki == stan_vat.odnosniki
+    assert stan[eli_vat].z_dnia is None
+    assert stan[eli_vat].w_zyciu_od is None
+    assert stan[eli_nowy] == sprawdz_przepisy.StanAktu("1966-06-17", "1966-07-01", frozenset({"DU/2026/1902"}))
+    # Wpisy starych aktów to ciąg bajtów między nawiasami pliku; po dopisaniu nowego wpisu ten ciąg zostaje w pliku.
+    assert przed[len("{\n") : -len("}\n")] in nowy
+    assert any("DU/2026/1900" in ostrzezenie for ostrzezenie in raport.ostrzezenia)
+    assert f"{eli_nowy}: zainicjowano wpis aktu w przepisy_odnosniki.json, odnośników: 1" in raport.sprawdzone
+
+
 def test_zapisz_odnosniki_aktow_bez_pliku_nadal_odmawia(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Brakujący plik to brak pamięci, nie poprawnie wczytany stan: nowe odnośniki bez podania nadal odmawiają."""
     plik = tmp_path / "brak.json"
