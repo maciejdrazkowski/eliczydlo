@@ -1334,9 +1334,8 @@ def test_nieudany_adapter_zostawia_polecenie_zakonczone_a_command_id_zajety(
 def test_rownolegle_zadanie_z_tym_samym_command_id_nie_wykonuje_adaptera_drugi_raz(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Dwa równoległe żądania z tym samym `command_id` przechodzą kontrolę wstępną
-    (`_sprawdz_swiezosc`), zanim którekolwiek zarezerwuje `command_id`: bariera trzyma je między tymi
-    krokami, a potem każde idzie do rezerwacji naraz. Rezerwacja w transakcji z blokadą zapisu musi
+    """Dwa równoległe żądania z tym samym `command_id` dochodzą do rezerwacji (`_zarezerwuj`), zanim którekolwiek
+    zarezerwuje `command_id`: bariera trzyma je przed rezerwacją, a potem każde idzie do niej naraz. Rezerwacja w transakcji z blokadą zapisu musi
     odrzucić drugie, więc adapter wykonuje się raz. Gdyby sprawdzenie przenieśić przed transakcję, oba
     żądania wstawią rezerwację i adapter pójdzie dwa razy."""
     command_id = str(uuid.uuid4())
@@ -1608,7 +1607,7 @@ def test_kopia_zmieniona_po_odczycie_odmawia_przed_adapterem_i_bez_rezerwacji(
 ) -> None:
     """Drugi proces dopisuje rachunek między otwarciem bazy przez wykonawcę a rezerwacją. Świeżość kopii liczy się
     przy rezerwacji, w transakcji z blokadą pisarza, więc zapis odmawia przed adapterem: adapter nie wywołany, brak
-    wpisu rezerwacji, odmowa „kopia nieaktualna”. Ręcznie: przed zapisem dziennik ma W wierszy, po odmowie też W."""
+    wpisu rezerwacji, odmowa „kopia nieaktualna”. Dziennik nie rośnie: wpisów przed odmową i po niej jest tyle samo."""
     from eliczydlo.klienci import sesja
 
     znacznik = _znacznik(repo)
