@@ -151,10 +151,10 @@ def test_eksport_kpir_naglowek_i_tresc(conn: sqlite3.Connection, tmp_path):
     assert wiersze_danych[0].startswith("1,")  # remanent = pozycja 1
 
 
-def test_eksport_wszystko_tworzy_cztery_pliki(conn: sqlite3.Connection, tmp_path):
+def test_eksport_wszystko_tworzy_piec_plikow(conn: sqlite3.Connection, tmp_path):
     _przygotuj_dane(conn)
     pliki = kpir_eksport.eksportuj_wszystko(conn, tmp_path / "eksport", 2026)
-    assert len(pliki) == 4
+    assert len(pliki) == 5
     for p in pliki:
         assert p.exists()
 

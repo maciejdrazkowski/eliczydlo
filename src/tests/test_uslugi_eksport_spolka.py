@@ -41,9 +41,15 @@ _KONIEC = date(2027, 12, 31)
 _OPERACJA = date(2027, 3, 1)
 _ROK = 2027
 
-#: Cztery pliki toru KPiR, które spółka dostawała wcześniej, a które teraz
-#: nie powstają dla podmiotu prowadzącego księgi rachunkowe.
-_PLIKI_TORU_KPIR = (f"kpir-{_ROK}.csv", "remanenty.csv", "srodki-trwale.csv", "zamkniecia.csv")
+#: Pliki toru KPiR, których spółka z o.o. nie dostaje, bo nie powstają dla podmiotu
+#: prowadzącego księgi rachunkowe.
+_PLIKI_TORU_KPIR = (
+    f"kpir-{_ROK}.csv",
+    "remanenty.csv",
+    "srodki-trwale.csv",
+    "zamkniecia.csv",
+    "zamkniecia-roczne.csv",
+)
 
 
 @pytest.fixture
@@ -122,7 +128,7 @@ def test_spolka_nie_dostaje_plikow_toru_kpir(
         )
 
 
-def test_jdg_dostaje_wciaz_siedem_plikow_toru_kpir(
+def test_jdg_dostaje_wciaz_osiem_plikow_toru_kpir(
     jdg: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
     cfg, conn = jdg
@@ -140,6 +146,7 @@ def test_jdg_dostaje_wciaz_siedem_plikow_toru_kpir(
             "remanenty.csv",
             "srodki-trwale.csv",
             "zamkniecia.csv",
+            "zamkniecia-roczne.csv",
         ]
     )
     assert all((katalog / n).is_file() for n in nazwy)
