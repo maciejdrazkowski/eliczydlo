@@ -492,8 +492,8 @@ def zasilanie(
 
 
 def anuluj_dostawe(conn: sqlite3.Connection, *, faktura_zakupu_id: int, powod: str, data: date) -> None:
-    """Wycofuje dostawę z art. 17 po zapisie: oba wiersze rejestru VAT i faktura dostają znacznik anulowania
-    z powodem i datą. Wiersze zostają, bo JPK mógł już pójść, więc nic się nie kasuje ani nie przelicza.
+    """Wycofuje zakup spoza KSeF (dostawę z art. 17 albo import usług) po zapisie: wiersze rejestru VAT (jeśli są)
+    i zakup dostają znacznik anulowania z powodem i datą. Wiersze zostają, bo JPK mógł już pójść, więc nic się nie kasuje ani nie przelicza.
     Faktura traci klucz `nr_ksef` (zostaje ślad z jej id), dzięki czemu ta sama faktura da się wpisać ponownie.
 
     Wołający otwiera transakcję, sprawdza, że dostawa nie jest już wycofana, i podaje niepusty powód."""
@@ -501,7 +501,7 @@ def anuluj_dostawe(conn: sqlite3.Connection, *, faktura_zakupu_id: int, powod: s
     wiersz = conn.execute("SELECT nr_ksef FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)).fetchone()
     stary_nr = wiersz[0]
     slad_nr = f"{stary_nr} (anulowana, id {faktura_zakupu_id})"
-    for tabela in ("rejestr_vat_dostawa_art17", "rejestr_vat_zakup"):
+    for tabela in ("rejestr_vat_dostawa_art17", "rejestr_vat_import_uslug", "rejestr_vat_zakup"):
         conn.execute(
             f"UPDATE {tabela} SET anulowany_powod = ?, anulowano_data = ? WHERE faktura_zakupu_id = ?",
             (tekst, data.isoformat(), faktura_zakupu_id),
