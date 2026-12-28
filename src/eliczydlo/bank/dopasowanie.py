@@ -264,13 +264,16 @@ def _dopasuj_sprzedaz(
     # tytule/kwocie (np. omyłkowa podwójna zapłata) obie zaklaimowałyby tę
     # samą fakturę jako 'pewne'. Drugi taki przypadek ma trafić do ręcznego
     # przejrzenia, nie zniknąć jako rzekomo rozstrzygnięty.
-    kandydaci_kwota = conn.execute(
+    # `brutto` to TEXT, a zapisy bywają bez groszy ("1230.5"), więc SQL zawęża kwotą z tolerancją,
+    # a grosz sprawdza Python przez Decimal, tak samo jak przy zakupach.
+    surowi = conn.execute(
         f"SELECT id, numer, brutto FROM faktura_sprzedazy "
-        f"WHERE status IN ({placeholders}) AND brutto = ? AND waluta = ? "
+        f"WHERE status IN ({placeholders}) AND ABS(CAST(brutto AS REAL) - ?) < 0.005 AND waluta = ? "
         f"AND id NOT IN (SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE faktura_sprzedazy_id IS NOT NULL) "
         f"AND id NOT IN (SELECT faktura_sprzedazy_id FROM wyciag_pozycja_przypisanie)",
-        (*_STATUSY_FAKTURY_WYSTAWIONEJ, str(_zaokr(kwota_abs)), waluta),
+        (*_STATUSY_FAKTURY_WYSTAWIONEJ, float(_zaokr(kwota_abs)), waluta),
     ).fetchall()
+    kandydaci_kwota = [w for w in surowi if _zaokr(_dec(w["brutto"])) == _zaokr(kwota_abs)]
 
     numery_w_opisie = _numery_faktur_sprzedazy_w_opisie(opis)
 
