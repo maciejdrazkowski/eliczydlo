@@ -34,7 +34,7 @@ from eliczydlo.core import dziennik
 from eliczydlo.core import zegar
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote, parsuj_proporcje_ulamek
-from eliczydlo.core.transakcja import transakcja
+from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki.momenty import okres_miesieczny
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
@@ -46,6 +46,7 @@ from eliczydlo.rejestr_vat.model import jpk_zlozony_za_okres
 from eliczydlo.uslugi import bank as uslugi_bank
 from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
+from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety
 
@@ -276,6 +277,8 @@ def zapisz_raport_kasy(
             rejestr_id, dowod = raport_kasy.zapisz(
                 conn, raport, potwierdzona_druga_kasa=potwierdz_druga_kase
             )
+            rok = int(raport.okres[:4])
+            po_zatwierdzeniu(conn, lambda: eksportuj_po_zmianie(cfg, conn, rok))
             # Te same pozycje co skrzynka, bez pozycji o braku daty rozpoczęcia: ta pojawia się przy każdym zapisie
             # bez daty w konfiguracji, więc zostaje w skrzynce.
             pozycje_kas = [
@@ -359,6 +362,8 @@ def anuluj_dokument_wewnetrzny(
             miesiac = conn.execute(
                 "SELECT okres FROM rejestr_vat_wewnetrzny WHERE dowod_sprzedazy = ?", (numer,)
             ).fetchone()[0]
+            rok = int(miesiac[:4])
+            po_zatwierdzeniu(conn, lambda: eksportuj_po_zmianie(cfg, conn, rok))
             _wymagaj_otwartego_miesiaca(cfg, conn, miesiac, "Anulowanie dokumentu WEW", jpk=True, vat_ue=False)
             uwaga = _uwaga_korekt(conn, miesiac, jpk=True, vat_ue=False)
     return _dopisz_uwage(f"Anulowano {numer}. Poprawny dokument wystaw od nowa.", uwaga)
@@ -459,6 +464,8 @@ def usun_raport_kasy(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: K
                     kod="rejestr_vat.raport_kasy_zamkniety",
                 )
             raport_kasy.usun(conn, numer)
+            rok = int(okres[:4])
+            po_zatwierdzeniu(conn, lambda: eksportuj_po_zmianie(cfg, conn, rok))
             jpk_zlozony = jpk_zlozony_za_okres(conn, okres)
             zdanie_wpisow = _zdanie_wpisow_raportu(cfg, conn, numer)
     komunikat = f"Usunięto raport {numer}. Ślad zostaje w dzienniku zdarzeń."
@@ -496,6 +503,8 @@ def storno_raportu_kasy(
         with transakcja(conn):
             okres_raportu = raport_kasy.okres_raportu(conn, numer)
             _, numer_storna = raport_kasy.storno(conn, numer, dzien)
+            rok = int(okres_raportu[:4])
+            po_zatwierdzeniu(conn, lambda: eksportuj_po_zmianie(cfg, conn, rok))
             zamkniety = czy_miesiac_zamkniety(cfg, conn, okres_raportu)
             jpk_zlozony = jpk_zlozony_za_okres(conn, okres_raportu)
             zdanie_wpisow = _zdanie_wpisow_raportu(cfg, conn, numer)
@@ -577,6 +586,8 @@ def zapisz_dokument_wewnetrzny(
             )
             _wymagaj_otwartego_miesiaca(cfg, conn, dokument.okres, "Zapis dokumentu WEW", jpk=True, vat_ue=False)
             rejestr_id, dowod = wewnetrzny.zapisz(conn, dokument)
+            rok = int(dokument.okres[:4])
+            po_zatwierdzeniu(conn, lambda: eksportuj_po_zmianie(cfg, conn, rok))
             uwaga = _uwaga_korekt(conn, dokument.okres, jpk=True, vat_ue=False)
 
     return WynikDokumentuWewnetrznego(
