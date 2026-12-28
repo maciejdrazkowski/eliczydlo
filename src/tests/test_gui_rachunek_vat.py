@@ -111,6 +111,23 @@ def test_dialog_zaplaty_oddaje_pola_pod_nazwami_adaptera(qtbot):
     assert set(dialog.wartosci()) == parametry
 
 
+def test_obnizenie_z_okna_startuje_z_miesiacem_ekranu(qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch):
+    """Okno rachunku VAT otwarte z ekranu podaje miesiąc ekranu jako okres nowej zapłaty z rachunku."""
+    cfg, watek = _watek(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    okno = DialogRachunekVat(cfg, watek, okres="2026-10")
+    qtbot.addWidget(okno)
+    widziane: list[str] = []
+
+    def _exec(self: DialogObnizenie) -> QDialog.DialogCode:
+        widziane.append(self._okres.text())
+        return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(DialogObnizenie, "exec", _exec)
+    okno._dodaj_obnizenie()
+    assert widziane == ["2026-10"]
+
+
 def test_wniosek_z_okna_zapisuje_wiersz_i_pokazuje_termin_postanowienia(
     qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
 ):

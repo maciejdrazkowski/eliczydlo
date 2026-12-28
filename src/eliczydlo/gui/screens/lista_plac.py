@@ -141,13 +141,13 @@ def _tytul_dialogu(tytul: str, opis_listy: str) -> str:
 
 
 class _NowaListaDialog(QDialog):
-    """„+ Nowa lista…" — miesiąc należności i data wypłaty. Puste pola nie dostają
-    wartości domyślnej: lista bez miesiąca albo daty to odmowa, nie zgadywanie."""
+    """„+ Nowa lista…" — miesiąc należności i data wypłaty. Miesiąc startuje z miesiąca ekranu, a data wypłaty
+    pusta: lista bez daty to odmowa, nie zgadywanie."""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None, *, miesiac: str = "") -> None:
         super().__init__(parent)
         self.setWindowTitle("Nowa lista płac")
-        self._miesiac = QLineEdit()
+        self._miesiac = QLineEdit(miesiac)
         self._miesiac.setPlaceholderText("RRRR-MM")
         self._wyplata = QLineEdit()
         self._wyplata.setPlaceholderText("RRRR-MM-DD")
@@ -558,6 +558,8 @@ class EkranListaPlac(QWidget):
             self, watek, cfg.firma_nip, self._podmiot_zmieniony, na_odswiezenie_kopii=self._pokaz
         )
         self._listy: tuple[ListaPlac, ...] = ()
+        #: Miesiąc z nagłówka: podpowiada miesiąc należności nowej listy. Sama lista go nie filtruje.
+        self._okres_ekranu = ""
         # Tekst stanu księgowania każdej listy z usługi (`listy_ze_stanem_ksiegowania`), po id listy.
         self._stany: dict[int, str] = {}
         self._pozycje: tuple[PozycjaListy, ...] = ()
@@ -993,8 +995,12 @@ class EkranListaPlac(QWidget):
 
     # --- akcje ---
 
+    def ustaw_okres(self, okres: str) -> None:
+        """Zapamiętuje miesiąc z nagłówka dla nowej listy. Lista nie zależy od miesiąca, więc nic nie czyta."""
+        self._okres_ekranu = okres
+
     def _nowa_lista(self) -> None:
-        dialog = _NowaListaDialog(parent=self)
+        dialog = _NowaListaDialog(parent=self, miesiac=self._okres_ekranu)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         dane = dialog.dane()

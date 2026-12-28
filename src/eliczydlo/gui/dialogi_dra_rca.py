@@ -102,7 +102,12 @@ class PanelDraRcaPlatnika(QGroupBox):
     składek, nkupem spółki i kodem QR składek. Każdy wynik to wynik usługi."""
 
     def __init__(
-        self, cfg: Konfiguracja, watek: WatekBazy, miejsce: str, parent: QWidget | None = None
+        self,
+        cfg: Konfiguracja,
+        watek: WatekBazy,
+        miejsce: str,
+        parent: QWidget | None = None,
+        okres: str | None = None,
     ) -> None:
         super().__init__("DRA i RCA płatnika (KEDU 5.7) z osobami zgłoszonymi", parent)
         self._watek = watek
@@ -111,7 +116,9 @@ class PanelDraRcaPlatnika(QGroupBox):
         self.ostatni_plik: PlikDraRcaKedu | None = None
         self._okres_pliku = ""
 
-        self._pole_okres = QLineEdit(QDate.currentDate().addMonths(-1).toString("yyyy-MM"))
+        self._pole_okres = QLineEdit(
+            okres if okres is not None else QDate.currentDate().addMonths(-1).toString("yyyy-MM")
+        )
         self._pole_okres.setObjectName("dra_rca_okres")
         self._pole_okres.setToolTip("Miesiąc deklaracji w formacie RRRR-MM.")
         self._przycisk_wymogu = QPushButton("Sprawdź wymóg DRA i RCA")

@@ -19,12 +19,11 @@ nie liczbą wpisaną tutaj. Reguła 3 testu architektury
 (`test_architektura.py`) pilnuje, żeby w `gui/**` nie było importu
 `decimal` ani stawek podatkowych — ten plik go nie ma.
 
-## Miesiąc zaliczki i okres zestawienia BEZ wartości domyślnej
+## Miesiąc zaliczki i okres zestawienia
 
-Pole „Miesiąc (RRRR-MM)" startuje puste, bez podpowiedzi konkretnego
-miesiąca — program nie zgaduje, za który miesiąc liczyć zobowiązanie,
-które idzie do urzędu (reguła 5 AGENTS.md). Przycisk „Policz zaliczkę"
-jest zablokowany, dopóki pole jest puste. Okres obrotowy zaliczki NIE
+Pole „Miesiąc (RRRR-MM)" dostaje miesiąc z nagłówka programu, który właściciel wybrał na górze. Zaliczki
+nie liczy samo okno: przycisk „Policz zaliczkę" jest zablokowany, dopóki pole jest puste, a liczy dopiero po
+kliknięciu. Okres obrotowy zaliczki NIE
 jest wybierany na ekranie: adapter `polecenia.policz_zaliczke_cit`
 rozwiązuje go Z MIESIĄCA, tą samą drogą co `uslugi.rozliczenie`
 — okno nie ma prawa mieć własnej
@@ -1232,6 +1231,12 @@ class EkranCit(QWidget):
             polecenie,
             opis=f"Kurs NBP do progu art. 38ae okresu {okres_id}",
         )
+
+    def ustaw_okres(self, okres: str) -> None:
+        """Miesiąc z nagłówka programu wchodzi do pola zaliczki. Stary wynik dotyczy innego miesiąca, więc znika.
+        Zaliczki nie liczy sama: liczy ją przycisk „Policz zaliczkę”."""
+        self._panel_zaliczka.wyczysc()
+        self._pole_miesiac.setText(okres)
 
     def _miesiac_zmieniony(self, tekst: str) -> None:
         self._ustaw_stan_przyciskow_zaliczki()
