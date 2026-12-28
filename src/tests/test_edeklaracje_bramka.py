@@ -943,6 +943,60 @@ def test_wpis_zlozenia_uzupelniony_przez_sprawdzenie_po_przerwaniu(
     ]
 
 
+def _wiersz_zlozenia_bez_potwierdzenia(conn, status: str = "wyslane") -> None:
+    """Wiersz rejestru dopisany przed UPO (np. przerwanie po wysyłce): bez ścieżki potwierdzenia."""
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo, identyfikator) "
+        "VALUES ('edeklaracje', 'PIT-36L', '2026', '2027-04-20 10:30', ?, 'program', ?)",
+        (status, _REF),
+    )
+
+
+def _sprawdz_status_prod(tmp_path, conn, plik_xml):
+    return uslugi_edeklaracje.sprawdz_status_zeznania(
+        conn,
+        _REF,
+        plik_xml,
+        kontekst=kontekst_testowy("test edeklaracje"),
+        srodowisko="prod",
+        okres="2026",
+        teraz=datetime(2027, 4, 21, 9, 0),
+        client=Atrapa((301, "w trakcie"), [(200, "Przetwarzanie zakończone poprawnie", _UPO)]).klient(),
+    )
+
+
+def test_status_przyjete_uzupelnia_pusta_sciezke_potwierdzenia(
+    tmp_path, conn, plik_xml, produkcja_wlaczona_w_tescie
+):
+    """Wiersz `wyslane` bez ścieżki. Sprawdzenie statusu zmienia status na `przyjete` i wpisuje ścieżkę UPO
+    z tego sprawdzenia; wierszy nadal jest jeden.
+
+    Przed poprawką status się zmienia, a `sciezka_potwierdzenia` zostaje NULL: asercja na wierszu
+    `[("przyjete", ścieżka)]` pada. Po poprawce ścieżka równa się `sciezka_upo` wyniku."""
+    _wiersz_zlozenia_bez_potwierdzenia(conn)
+
+    wynik = _sprawdz_status_prod(tmp_path, conn, plik_xml)
+
+    assert wynik.sciezka_upo is not None and wynik.odnotowano_zlozenie
+    assert conn.execute("SELECT status, sciezka_potwierdzenia FROM zlozenie").fetchall() == [
+        ("przyjete", str(wynik.sciezka_upo))
+    ]
+
+
+def test_status_nie_nadpisuje_istniejacej_sciezki_potwierdzenia(
+    tmp_path, conn, plik_xml, produkcja_wlaczona_w_tescie
+):
+    """Wiersz już ma ścieżkę potwierdzenia: sprawdzenie statusu zmienia tylko status, ścieżki nie rusza.
+    Test strzeże warunku „jeżeli wcześniej była pusta”; na starym kodzie przechodzi, bo stary kod nie
+    dotykał ścieżki wcale."""
+    _wiersz_zlozenia_bez_potwierdzenia(conn)
+    conn.execute("UPDATE zlozenie SET sciezka_potwierdzenia = ?", ("/dane/stare-UPO.xml",))
+
+    _sprawdz_status_prod(tmp_path, conn, plik_xml)
+
+    assert conn.execute("SELECT sciezka_potwierdzenia FROM zlozenie").fetchone()[0] == "/dane/stare-UPO.xml"
+
+
 def test_wynik_z_testu_nie_staje_sie_zlozeniem_nawet_przy_prod_w_argumencie(conn):
     """Zapis złożenia patrzy na środowisko z wyniku bramki."""
     testowy = bramka.WynikBramki(
