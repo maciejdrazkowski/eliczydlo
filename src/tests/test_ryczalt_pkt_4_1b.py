@@ -86,6 +86,7 @@ def test_odmowa_progu_mowi_o_fladze_dla_drugiej_czesci_faktury(baza):
         _wpisz(cfg, conn, data=date(2026, 3, 1), kwota="2000", punkt="4", dowod="FV/b")
     assert blad.value.kod == "ryczalt.pkt_4_kolejnosc"
     assert "wpisz mimo to" in str(blad.value)
+    assert "zmieniłby stawki wierszy z późniejszą datą" in str(blad.value)
 
 
 def test_wpis_wsteczny_pkt_4_liczy_najwyzsza_sume_po_korekcie(baza):
