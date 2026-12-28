@@ -13260,7 +13260,14 @@ ZDANIE_IMPORT_DRA_KEDU = uslugi_zus.ZDANIE_IMPORT_EPLATNIKA
 
 
 def zapisz_dra_kedu(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst, korekta: bool = False
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kontekst: Kontekst,
+    korekta: bool = False,
+    stanowiska_fep_tekst: str = "",
+    oczekiwany_sha256: str | None = None,
 ) -> uslugi_zus.PlikDraKedu | uslugi_zus.PlikDraRcaKedu:
     """Plik KEDU 5.7 z deklaracją ZUS DRA za `okres` ('RRRR-MM') dla okna i
     strony: ta sama funkcja co `eliczydlo.__main__._polecenie_zus_dra_kedu`
@@ -13268,15 +13275,42 @@ def zapisz_dra_kedu(
     waliduje go XSD przed zapisem i niczego nie wysyła. Odmowa (inny kod
     tytułu, okres przed działalnością albo bez reguł, brak danych płatnika)
     wychodzi wyjątkiem domenowym bez pliku. Operacja lokalna, bez kolejki. `korekta=True` zapisuje
-    korektę z numerem o jeden wyższym niż ostatnia złożona deklaracja (okno i strona pokazują to pole)."""
-    return uslugi_zus.dra_kedu(cfg, conn, okres, dzis=date.today(), korekta=korekta)
+    korektę z numerem o jeden wyższym niż ostatnia złożona deklaracja (okno i strona pokazują to pole).
+    `oczekiwany_sha256` to skrót z podglądu: gdy dane się zmieniły, zapis odmawia bez pliku."""
+    return uslugi_zus.zapisz_dra(
+        cfg,
+        conn,
+        okres,
+        dzis=date.today(),
+        korekta=korekta,
+        stanowiska_fep_tekst=stanowiska_fep_tekst,
+        oczekiwany_sha256=oczekiwany_sha256,
+    )
 
 
-def wydruk_kontrolny_dra_kedu(wynik: uslugi_zus.PlikDraKedu | uslugi_zus.PlikDraRcaKedu) -> str:
-    """Wydruk kontrolny pliku z `zapisz_dra_kedu` (kod tytułu, dochód,
-    podstawa, składka, ścieżka, SHA-256) — ten sam tekst, który wypisuje CLI.
-    Bez PESEL-u i nazwiska: idzie na ekran, do okna i na stronę."""
-    return uslugi_zus.opis_wyniku(wynik)
+def podglad_dra_kedu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kontekst: Kontekst,
+    korekta: bool = False,
+    stanowiska_fep_tekst: str = "",
+) -> uslugi_zus.PlikDraKedu | uslugi_zus.PlikDraRcaKedu:
+    """Pokazanie DRA za `okres` bez zapisu pliku, dla okna i strony: ta sama funkcja co
+    `zus dra-kedu --podglad` (`uslugi.zus.podglad_dra`). Kwoty i odmowy są jak przy zapisie, a na dysku
+    nic się nie zmienia. Zapis z `oczekiwany_sha256` tego podglądu to osobny krok."""
+    return uslugi_zus.podglad_dra(
+        cfg, conn, okres, dzis=date.today(), korekta=korekta, stanowiska_fep_tekst=stanowiska_fep_tekst
+    )
+
+
+def wydruk_kontrolny_dra_kedu(
+    wynik: uslugi_zus.PlikDraKedu | uslugi_zus.PlikDraRcaKedu, *, zapisano: bool = True
+) -> str:
+    """Wydruk kontrolny DRA (właściciela albo płatnika) z zapisu, albo podglądu z `podglad_dra_kedu`
+    (`zapisano=False`), ten sam tekst co w CLI. Bez PESEL-u i nazwiska: idzie na ekran, do okna i na stronę."""
+    return uslugi_zus.opis_wyniku(wynik, zapisano=zapisano)
 
 
 def odnotuj_zlozenie_dra_kedu(
@@ -13580,14 +13614,36 @@ def zapisz_dra_rca_kedu(
     *,
     kontekst: Kontekst,
     stanowiska_fep_tekst: str = "",
+    oczekiwany_sha256: str | None = None,
 ) -> uslugi_zus.PlikDraRcaKedu:
     """Plik KEDU 5.7 płatnika z osobami zgłoszonymi za `okres`: ta sama funkcja co CLI
     `zus dra-rca-kedu --okres`. Zapisuje plik w `20_BIEZACE/<rok>/zus/`, waliduje XSD
     i niczego nie wysyła. Odmowa (brak osób, brak zatwierdzonej listy, zła stopa,
     brak VIII.02 przy pracownikach z FEP) wychodzi wyjątkiem bez pliku. `stanowiska_fep_tekst`
-    to pole VIII.02 z formularza albo okna, pusty tekst to brak wartości."""
+    to pole VIII.02 z formularza albo okna, pusty tekst to brak wartości. `oczekiwany_sha256` działa jak przy DRA właściciela."""
     return uslugi_zus.dra_rca_kedu_platnika(
-        cfg, conn, okres, dzis=date.today(), stanowiska_fep_tekst=stanowiska_fep_tekst
+        cfg,
+        conn,
+        okres,
+        dzis=date.today(),
+        stanowiska_fep_tekst=stanowiska_fep_tekst,
+        oczekiwany_sha256=oczekiwany_sha256,
+    )
+
+
+def podglad_dra_rca_kedu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kontekst: Kontekst,
+    stanowiska_fep_tekst: str = "",
+) -> uslugi_zus.PlikDraRcaKedu:
+    """Pokazanie DRA płatnika z osobami zgłoszonymi bez zapisu pliku, dla panelu „DRA i RCA płatnika” (okno i strona).
+    Odmowa (brak osób, brak listy, VIII.02) jest ta sama co przy zapisie. Zapis z `oczekiwany_sha256` tego podglądu
+    idzie przez `zapisz_dra_rca_kedu`."""
+    return uslugi_zus.dra_rca_kedu_platnika(
+        cfg, conn, okres, dzis=date.today(), stanowiska_fep_tekst=stanowiska_fep_tekst, zapisz=False
     )
 
 
@@ -13598,12 +13654,6 @@ def potwierdz_brak_wyplat_zus(
     `zus potwierdz-brak-wyplat --okres`. Zapis to wpis w dzienniku zdarzeń; bez niego DRA płatnika z umową
     w tym miesiącu odmawia. Odmowa wychodzi wyjątkiem i nie zostawia wpisu."""
     uslugi_zus.potwierdz_brak_wyplat(cfg, conn, okres, kontekst=kontekst)
-
-
-def wydruk_kontrolny_dra_rca_kedu(wynik: uslugi_zus.PlikDraRcaKedu) -> str:
-    """Wydruk kontrolny pliku z `zapisz_dra_rca_kedu` (sumy IV.37, VI.07, VII.03, IX.02,
-    ścieżka, SHA-256). Bez PESEL-u i nazwisk: idzie na ekran, do okna i na stronę."""
-    return uslugi_zus.opis_wyniku_platnika(wynik)
 
 
 def odnotuj_zlozenie_dra_rca_kedu(
