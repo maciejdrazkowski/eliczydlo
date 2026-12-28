@@ -3569,6 +3569,34 @@ def test_wycofanie_dowodu_po_wysylce_bez_upo_mowi_o_korekcie(cfg_i_baza):
     assert komunikat.endswith("program jej nie wysyła.")
 
 
+def test_zapis_dowodu_wdt_po_terminie_wymienia_wrzesien_i_listopad_ze_stawka_krajowa(cfg_i_baza):
+    # WDT 1000 z 15.09.2026 bez dowodu: od terminu za wrzesień (26.10.2026) i za listopad wykazany ze stawką krajową 23 %,
+    # czyli K_19 1000 i K_20 230 w 11/2026. JPK za 09 i za 11 są złożone. Dowód 10.01.2027 przyszedł po terminie za wrzesień, więc
+    # wrzesień dostaje 0 % korektą (art. 42 ust. 12a), a listopad traci stawkę krajową. Oba pliki trzeba skorygować ręcznie.
+    # Przed poprawką zdanie wymieniało tylko wrzesień, bo listopad był po stronie „przed” i nie pojawiał się w „po”.
+    _cfg, conn = cfg_i_baza
+    faktura = _wdt_wrzesien(conn)
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23", cena="netto")
+    dane_przed = jpk_dane.zbierz(conn, "2026-11")
+    assert (dane_przed.k_19, dane_przed.k_20) == (Decimal("1000.00"), Decimal("230.00"))
+    _zloz_jpk_v7m_recznie(conn, "2026-09", "2026-10-20")
+    _zloz_jpk_v7m_recznie(conn, "2026-11", "2026-12-20")
+
+    _id_dowodu, zdanie = uslugi_towary_ue.zapisz_dowod(
+        conn,
+        kontekst=kontekst_testowy(),
+        faktura_sprzedazy_id=faktura,
+        rodzaj="WDT",
+        data_otrzymania="2027-01-10",
+        dokument="CMR 2/2027",
+        dzisiaj=date(2027, 1, 10),
+    )
+
+    assert zdanie is not None
+    assert "Za 2026-09 złożono już VAT-UE albo JPK" in zdanie
+    assert "Za 2026-11 złożono już VAT-UE albo JPK" in zdanie
+
+
 def test_zapis_dowodu_eksport_po_terminie_wskazuje_okres_korekty_a_nie_zlozony_okres_wysylki(cfg_i_baza):
     # Eksport 2000 zł z 15.09.2026 idzie ze stawką krajową do 10/2026 (460 zł). JPK za 10/2026 i za 12/2026 są złożone.
     # Dowód 1.12.2026 przyszedł po terminie, więc JPK za 10/2026 się nie zmienia, a korekta na 0 % wraca do 12/2026.
