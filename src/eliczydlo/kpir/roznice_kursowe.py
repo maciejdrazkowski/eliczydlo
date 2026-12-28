@@ -7,32 +7,35 @@ zaksięgować, przypisanie też się nie zapisuje.
 Wzór (art. 24c ust. 2 i 3): część netto faktury w walucie wyceniona kursem NBP
 z dnia powstania kosztu albo przychodu (`netto_pln` faktury zakupu,
 `netto_pln_kpir` faktury sprzedaży) porównana z tą samą częścią wyceniona kursem
-dnia zapłaty albo wpływu. Zapłata w złotych daje kurs wynikający z kwoty
-(zapłata w złotych podzielona przez część brutto faktury w walucie). Rachunek w
-walucie faktury daje kurs NBP z ostatniego dnia
-roboczego przed dniem zapłaty (art. 24c ust. 4), Program nie zna kursu, po
-którym bank przeliczył wpływ.
+dnia zapłaty albo wpływu. Część netto w złotych liczy się z proporcji do brutto
+pokrytego łącznie: `_zaokr(netto_pln * pokryte_razem / brutto) -
+_zaokr(netto_pln * pokryte_przed / brutto)`. Suma części po pełnym pokryciu równa
+się `netto_pln` co do grosza, a zmiana podstawy kosztu między zapłatami nie zmienia
+kwot już zapisanych w wierszach.
 
-Zapłata z rachunku w złotych może pokrywać część faktury: człowiek podaje kwotę w
-walucie faktury, jaką przelew pokrywa, a program liczy różnicę tylko z tej części
-(netto i netto_pln w tej samej proporcji). Kolejne zapłaty z rachunku w złotych
+Zapłata z rachunku w złotych pokrywa część faktury: człowiek podaje kwotę w walucie
+faktury, jaką przelew pokrywa, i tylko z tej części liczy się różnica. Kolejne zapłaty
 tej samej faktury liczą się tak samo, każda we własnym wierszu `roznica_kursowa`,
-dopóki ich kwoty w walucie faktury nie dojdą do brutto. Część netto po kursie NBP
-liczy się jako różnica między częścią pokrytą łącznie a tym, co wcześniej
-zaksięgowano, więc po pełnym pokryciu suma części daje `netto_pln` co do grosza.
-Zapłata z rachunku w walucie faktury może pokrywać część faktury w tej samej walucie co faktura:
-kwota pozycji wyciągu to część brutto, a jej część netto liczy się z kursem NBP z dnia zapłaty, tak jak
-przy zapłacie z rachunku w złotych. Każda część ma własny wiersz `roznica_kursowa`, a część netto
-narasta od poprzednich wierszy tej samej faktury. Brakująca prowizja zostaje niezapłaconą resztą.
+dopóki ich kwoty nie dojdą do brutto. Zapłata z rachunku w walucie faktury też może
+pokrywać część faktury (kwota pozycji wyciągu to część brutto). Kurs NBP z ostatniego
+dnia roboczego przed zapłatą pobiera program (art. 24c ust. 4); kurs podany ręcznie
+musi być równy tabeli. Brakująca prowizja zostaje niezapłaconą resztą.
 
-Dzień wpisu KPiR (`_data_wpisu`) jest jedynym miejscem wyboru daty. Zakup datuje się od dnia, w którym
-powstał koszt: od dnia wystawienia faktury, gdy zapłata jest wcześniej (art. 24c ust. 7, art. 22 ust. 6b
-ustawy o PIT). Sprzedaż datuje się od dnia wpływu. Zapłata przed dniem przychodu sprzedaży zatrzymuje
-przypisanie. Zapłata zaliczki KSeF (rodzaj ZAL) też zatrzymuje przypisanie: faktura zaliczkowa nie
-dokumentuje kosztu, a rozliczenie robi ZAL-KPIR.
+Dzień wpisu KPiR wybiera jedna funkcja, `_data_wpisu`. Zakup datuje się od dnia
+powstania kosztu: od dnia wystawienia faktury, gdy zapłata była wcześniej (art. 24c
+ust. 7, art. 22 ust. 6b ustawy o PIT). Sprzedaż datuje się od dnia wpływu. Kurs zawsze
+z dnia zapłaty. Wpływ przed dniem przychodu sprzedaży zatrzymuje przypisanie.
 
-Zapłata za środek trwały przed jego przyjęciem do używania nie idzie do KPiR. Różnicę dolicza się do
-wartości początkowej środka (art. 22g ust. 5 ustawy o PIT) i zapisuje w wierszu kwotę korekty oraz id środka.
+Faktura zaliczkowa w walucie obcej (zakup KSeF ZAL i KOR_ZAL, sprzedaż seria ZAL)
+zatrzymuje przypisanie zawsze, bo program nie rozlicza zapłaty zaliczki.
+
+Faktura KSeF z VAT, której nie ma w rejestrze VAT zakupu, zatrzymuje przypisanie:
+bez wpisu w rejestrze nie wiadomo, ile VAT wchodzi do kosztu. Reprezentacja i faktura
+pominięta tego nie wymagają, bo ich koszt nie wchodzi do KPiR.
+
+Zapłata za środek trwały przed jego przyjęciem do używania nie idzie do KPiR. Różnicę
+dolicza się do wartości początkowej środka (art. 22g ust. 5 ustawy o PIT), a wiersz
+zapisuje kwotę korekty i id środka.
 """
 
 from __future__ import annotations
@@ -54,6 +57,7 @@ from eliczydlo.podatki import momenty as podatki_momenty
 
 _GROSZ = Decimal("0.01")
 _PLN = "PLN"
+_KOMUNIKAT_ZALICZKI = "Program jeszcze nie rozlicza zapłaty zaliczki. Przypisanie nie zostało zapisane."
 
 
 @dataclass(frozen=True)
@@ -70,12 +74,16 @@ class _Faktura:
     koszt_w_kpir: bool
     #: Zakup będący środkiem trwałym: dzień przyjęcia do używania (najpóźniejszy z jego środków). `None` dla reszty.
     przyjecie_srodka: date | None
-    #: Zaliczka z KSeF (rodzaj ZAL): nie dokumentuje kosztu, więc jej zapłata nie ma daty różnicy.
+    #: Zaliczka (zakup KSeF ZAL i KOR_ZAL, sprzedaż seria ZAL): nie dokumentuje kosztu ani przychodu, więc jej zapłata nie ma daty różnicy.
     zaliczkowa: bool
     #: Sprzedaż: data sprzedaży z faktury (przy usłudze okresowej koniec okresu). `None` dla zakupu.
     data_sprzedazy: date | None
     #: Sprzedaż: usługa rozliczana w okresach (art. 14 ust. 1e PIT). `False` dla zakupu.
     usluga_okresowa: bool
+    #: Zakup: kwota VAT z faktury w jej walucie (dla sprzedaży zero).
+    vat: Decimal
+    #: Zakup KSeF z VAT, bez wiersza w rejestrze VAT zakupu: zatrzymuje przypisanie, dopóki nie ma wpisu.
+    brak_rejestru_vat: bool
 
 
 def _zaokr(wartosc: Decimal) -> Decimal:
@@ -88,14 +96,16 @@ def _wczytaj_fakture(conn: sqlite3.Connection, typ: str, faktura_id: int) -> _Fa
             "SELECT numer_faktury, waluta, data_wystawienia, netto, brutto, netto_pln, COALESCE(vat, '0'), "
             "vat_obcy_pln, vat_obcy_do_kosztow, zrodlo, rodzaj_faktury, COALESCE(reprezentacja, 0), "
             "EXISTS (SELECT 1 FROM pominiecie_faktury_zakupu p WHERE p.faktura_zakupu_id = faktura_zakupu.id), "
-            "(SELECT MAX(s.data_przyjecia) FROM srodek_trwaly s WHERE s.faktura_zakupu_id = faktura_zakupu.id) "
+            "(SELECT MAX(s.data_przyjecia) FROM srodek_trwaly s WHERE s.faktura_zakupu_id = faktura_zakupu.id), "
+            "EXISTS (SELECT 1 FROM rejestr_vat_zakup r WHERE r.faktura_zakupu_id = faktura_zakupu.id) "
             "FROM faktura_zakupu WHERE id = ?",
             (faktura_id,),
         ).fetchone()
         if wiersz is None:
             raise _brak_faktury(faktura_id, typ)
         numer, waluta, wystawienie, netto, brutto, netto_pln, vat, vat_obcy_pln, vat_obcy_do_kosztow = wiersz[:9]
-        zrodlo, rodzaj, reprezentacja, pominiecie, przyjecie = wiersz[9:]
+        zrodlo, rodzaj, reprezentacja, pominiecie, przyjecie, w_rejestrze = wiersz[9:]
+        koszt_w_kpir = not (bool(reprezentacja) or bool(pominiecie))
         netto_kpir, netto_pln_kpir = _koszt_z_vat_zakupu(
             conn,
             faktura_id,
@@ -114,20 +124,22 @@ def _wczytaj_fakture(conn: sqlite3.Connection, typ: str, faktura_id: int) -> _Fa
             brutto=Decimal(brutto),
             netto_pln=netto_pln_kpir,
             korekta=False,
-            koszt_w_kpir=not (bool(reprezentacja) or bool(pominiecie)),
+            koszt_w_kpir=koszt_w_kpir,
             przyjecie_srodka=None if przyjecie is None else date.fromisoformat(przyjecie),
-            zaliczkowa=zrodlo == "ksef" and rodzaj == "ZAL",
+            zaliczkowa=zrodlo == "ksef" and rodzaj in ("ZAL", "KOR_ZAL"),
             data_sprzedazy=None,
             usluga_okresowa=False,
+            vat=Decimal(vat),
+            brak_rejestru_vat=zrodlo == "ksef" and Decimal(vat) != 0 and not w_rejestrze and koszt_w_kpir,
         )
     wiersz = conn.execute(
         "SELECT numer, waluta, data_wystawienia, netto, brutto, netto_pln_kpir, koryguje_fakture_id IS NOT NULL, "
-        "data_sprzedazy, usluga_okresowa FROM faktura_sprzedazy WHERE id = ?",
+        "data_sprzedazy, usluga_okresowa, seria FROM faktura_sprzedazy WHERE id = ?",
         (faktura_id,),
     ).fetchone()
     if wiersz is None:
         raise _brak_faktury(faktura_id, typ)
-    numer, waluta, wystawienie, netto, brutto, netto_pln, korekta, data_sprzedazy, okresowa = wiersz
+    numer, waluta, wystawienie, netto, brutto, netto_pln, korekta, data_sprzedazy, okresowa, seria = wiersz
     return _Faktura(
         numer=numer,
         waluta=waluta,
@@ -138,9 +150,11 @@ def _wczytaj_fakture(conn: sqlite3.Connection, typ: str, faktura_id: int) -> _Fa
         korekta=bool(korekta),
         koszt_w_kpir=True,
         przyjecie_srodka=None,
-        zaliczkowa=False,
+        zaliczkowa=seria == "ZAL",
         data_sprzedazy=None if data_sprzedazy is None else date.fromisoformat(data_sprzedazy),
         usluga_okresowa=bool(okresowa),
+        vat=Decimal("0"),
+        brak_rejestru_vat=False,
     )
 
 
@@ -190,20 +204,16 @@ def _koszt_z_vat_zakupu(
     return netto + vat * nieodliczony_pln / vat_pln, netto_pln + nieodliczony_pln
 
 
-def _rozliczone(
-    conn: sqlite3.Connection, typ: str, faktura_id: int, *, bez_wiersza: int | None = None
-) -> tuple[Decimal, Decimal]:
-    """Co już pokryły zapłaty tej faktury: suma kwot w walucie faktury i suma części
-    netto po kursie NBP, obie z wierszy `roznica_kursowa`. `bez_wiersza` pomija jeden wiersz
-    (poprawiany), a `None` nie pomija nic, bo `id IS NOT NULL` jest prawdą dla każdego wiersza."""
+def _rozliczone(conn: sqlite3.Connection, typ: str, faktura_id: int, *, bez_wiersza: int | None = None) -> Decimal:
+    """Suma kwot w walucie faktury, jakie pokryły zapłaty tej faktury (z wierszy `roznica_kursowa`). `bez_wiersza`
+    pomija jeden wiersz (poprawiany), a `None` nie pomija nic, bo `id IS NOT NULL` jest prawdą dla każdego wiersza.
+    Części w złotych nie czyta się z wierszy: liczy się je z proporcji (`_czesc_netto_i_roznica`)."""
     kolumna = "faktura_zakupu_id" if typ == "zakup" else "faktura_sprzedazy_id"
     wiersze = conn.execute(
-        f"SELECT kwota_waluty, wartosc_nbp_pln FROM roznica_kursowa WHERE {kolumna} = ? AND id IS NOT ?",
+        f"SELECT kwota_waluty FROM roznica_kursowa WHERE {kolumna} = ? AND id IS NOT ?",
         (faktura_id, bez_wiersza),
     ).fetchall()
-    pokryte = sum((Decimal(kwota) for kwota, _ in wiersze), Decimal("0"))
-    nbp = sum((Decimal(wartosc) for _, wartosc in wiersze), Decimal("0"))
-    return pokryte, nbp
+    return sum((Decimal(kwota) for (kwota,) in wiersze), Decimal("0"))
 
 
 def _inna_pozycja_bez_wiersza(conn: sqlite3.Connection, typ: str, faktura_id: int, pozycja_id: int) -> int | None:
@@ -269,15 +279,19 @@ def _ostrzezenie_przedplaty(faktura: _Faktura, data_platnosci: date, roznica: De
 
 
 def _czesc_netto_i_roznica(
-    faktura: _Faktura, pokryte_razem: Decimal, nbp_wczesniej: Decimal, wartosc_platnosci: Decimal
+    faktura: _Faktura, pokryte_przed: Decimal, pokryte_razem: Decimal, wartosc_platnosci: Decimal
 ) -> tuple[Decimal, Decimal]:
-    """Część netto po kursie NBP przypadająca na tę zapłatę i różnica kursowa. `pokryte_razem` to część brutto pokryta
-    wcześniejszymi zapłatami razem z tą, a `nbp_wczesniej` to netto już przypisane wcześniejszym.
+    """Część netto po kursie NBP przypadająca na tę zapłatę i różnica kursowa. Część netto to różnica dwóch części
+    z proporcji do brutto: pokrytej razem z tą zapłatą (`pokryte_razem`) i pokrytej przed nią (`pokryte_przed`).
+    Nie czyta się jej z zapisanych wierszy, bo podstawa kosztu mogła się zmienić między zapłatami (VAT dołączony do
+    kosztu po pierwszej racie); stare wiersze nie niosą wtedy tej samej podstawy.
     Część netto liczy się zawsze, także przy reprezentacji albo pominięciu: czy różnica trafia do KPiR, to osobna
     decyzja (`_ksieguj_roznice`). Gdyby reprezentację liczono jako zero, następna rata wzięłaby na siebie całe netto
     z wcześniejszych rat, a różnica zamieniłaby się w przychód."""
     assert faktura.netto_pln is not None
-    netto_pln_czesci = _zaokr(faktura.netto_pln * pokryte_razem / faktura.brutto) - nbp_wczesniej
+    netto_pln_czesci = _zaokr(faktura.netto_pln * pokryte_razem / faktura.brutto) - _zaokr(
+        faktura.netto_pln * pokryte_przed / faktura.brutto
+    )
     return netto_pln_czesci, wartosc_platnosci - netto_pln_czesci
 
 
@@ -362,12 +376,7 @@ def zaksieguj_pare(
             kod="bank.roznica_korekta",
         )
     if faktura.zaliczkowa:
-        raise BankError(
-            f"Faktura zaliczkowa {faktura.numer} z KSeF (ZAL) nie dokumentuje kosztu, więc różnicy jeszcze nie ma. "
-            "Zapłata zaliczki nie ma dnia, od którego liczy się różnica, i zatrzymuje przypisanie. Rozliczy ją "
-            "ZAL-KPIR przy fakturze końcowej. Przypisanie nie zostało zapisane.",
-            kod="bank.roznica_przed_faktura",
-        )
+        raise BankError(_KOMUNIKAT_ZALICZKI, kod="bank.roznica_zaliczka")
     if typ == "sprzedaz":
         dzien = podatki_momenty.dzien_przychodu_faktury(
             faktura.data_sprzedazy, faktura.data_wystawienia, okresowa=faktura.usluga_okresowa
@@ -404,6 +413,14 @@ def zaksieguj_pare(
             kod="bank.roznica_brak_waluty_rachunku",
         )
 
+    if faktura.brak_rejestru_vat:
+        raise BankError(
+            f"Faktura {faktura.numer} z KSeF ma VAT {formatuj_kwote(faktura.vat)} {faktura.waluta}, a nie ma jej w "
+            "rejestrze VAT zakupu, więc nie wiadomo, ile VAT wchodzi do kosztu. Najpierw zaksięguj fakturę poleceniem "
+            f"`kpir zaksieguj zakup --faktura-id {faktura_id} --miesiac RRRR-MM`, potem przypisz zapłatę. "
+            "Przypisanie nie zostało zapisane.",
+            kod="bank.roznica_brak_rejestru_vat",
+        )
     inna = _inna_pozycja_bez_wiersza(conn, typ, faktura_id, pozycja_id)
     if inna is not None:
         raise BankError(
@@ -413,7 +430,7 @@ def zaksieguj_pare(
             kod="bank.roznica_inna_pozycja_bez_wiersza",
         )
 
-    pokryte, nbp_wczesniej = _rozliczone(conn, typ, faktura_id)
+    pokryte = _rozliczone(conn, typ, faktura_id)
     kwota_abs = abs(kwota)
     if waluta_rachunku == _PLN:
         if kurs_platnosci is not None:
@@ -492,7 +509,7 @@ def zaksieguj_pare(
 
     # Część netto po kursie NBP za tę zapłatę: różnica między częścią pokrytą łącznie
     # a tym, co już zaksięgowano, więc po pełnym pokryciu suma części równa się netto_pln.
-    netto_pln_czesci, roznica = _czesc_netto_i_roznica(faktura, pokryte + kwota_pokryta, nbp_wczesniej, wartosc_platnosci)
+    netto_pln_czesci, roznica = _czesc_netto_i_roznica(faktura, pokryte, pokryte + kwota_pokryta, wartosc_platnosci)
     ostrzezenia: list[str] = []
     srodek_przed_przyjeciem = _srodek_przed_przyjeciem(typ, faktura, data_platnosci)
     korekta_kwota: str | None = None
@@ -753,7 +770,7 @@ def popraw_kwote_waluty(
                 kod="bank.roznica_brak_kursu_faktury",
             )
 
-        pokryte_inne, nbp_inne = _rozliczone(conn, typ, faktura_id, bez_wiersza=roznica_id)
+        pokryte_inne = _rozliczone(conn, typ, faktura_id, bez_wiersza=roznica_id)
         pozostalo = faktura.brutto - pokryte_inne
         if kwota_waluty <= 0 or kwota_waluty > pozostalo:
             raise BankError(
@@ -771,7 +788,7 @@ def popraw_kwote_waluty(
         kwota_pozycji = conn.execute("SELECT kwota FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0]
         wartosc_platnosci = _zaokr(faktura.netto * abs(Decimal(kwota_pozycji)) / faktura.brutto)
         netto_pln_czesci, roznica = _czesc_netto_i_roznica(
-            faktura, pokryte_inne + kwota_waluty, nbp_inne, wartosc_platnosci
+            faktura, pokryte_inne, pokryte_inne + kwota_waluty, wartosc_platnosci
         )
         if (
             kwota_waluty == Decimal(stara_kwota)
