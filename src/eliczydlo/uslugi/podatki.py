@@ -27,7 +27,7 @@ import hashlib
 import json
 import os
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -3672,8 +3672,18 @@ def popraw_okres_wspolnika(
             },
         )
         for _rodzaj, sciezka in zgloszenia:
-            po_zatwierdzeniu(conn, lambda s=sciezka: oznacz_plik_nieaktualny(Path(s)))
+            po_zatwierdzeniu(conn, _oznacz_nieaktualny_po_zatwierdzeniu(sciezka))
     return id_okresu, _uwagi_zmiany_okresu(cfg, conn, do_korekty)
+
+
+def _oznacz_nieaktualny_po_zatwierdzeniu(sciezka: str) -> Callable[[], None]:
+    """Akcja po udanym zapisie: plik przygotowanego zgłoszenia idzie do nieaktualnych. Zwraca nazwaną funkcję z
+    adnotacjami zamiast lambdy, a `sciezka` wiąże się przy wywołaniu fabryki, nie przy pętli."""
+
+    def akcja() -> None:
+        oznacz_plik_nieaktualny(Path(sciezka))
+
+    return akcja
 
 
 def _zgloszenia_okresu(conn: sqlite3.Connection, okres_id: int) -> tuple[tuple[str, str], ...]:
