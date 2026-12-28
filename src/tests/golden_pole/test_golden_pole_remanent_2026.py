@@ -35,7 +35,7 @@ _ZAPIS_DZIENNIKA = {
     "dane_przed": None,
     "encja": "remanent",
     "encja_id": None,
-    "entity_id": "",
+    "entity_id": NIP_FIRMY,
     "id": 1,
     "operacja": "remanent_poczatkowy",
     "reason": "golden z pola",

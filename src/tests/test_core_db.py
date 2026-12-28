@@ -1730,6 +1730,7 @@ def test_migracja_0518_indeks_dekret_dokument_zawaza_wyszukiwanie_po_dokumencie(
     """Wyszukiwanie dekretów po `dokument_id` idzie po indeksie `idx_dekret_dokument`, a nie skanuje tabeli.
 
     Na starym kodzie indeksu nie ma, więc plan zapytania to `SCAN dekret` i asercja na nazwę indeksu pada."""
+    db.migruj(conn)
     plan = " | ".join(
         w[3] for w in conn.execute("EXPLAIN QUERY PLAN SELECT id FROM dekret WHERE dokument_id = 1").fetchall()
     )
