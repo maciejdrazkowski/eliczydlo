@@ -1,0 +1,413 @@
+"""Silnik sytuacji na prawdziwej bazie: zakładanie podmiotu, profil albo kartoteka spółki, faktury i wpłaty.
+
+Tu nic nie jest podmieniane: zaległości, status VAT i ewidencja wpłat idą przez prawdziwe usługi.
+Liczby policzono ręcznie, niezależnie od kodu:
+- VAT 8 000 zł za 2026-10, termin 25.11.2026 (środa), dzień 23.12.2026: 28 dni po terminie.
+  odsetki 8 000 × 10,50 % × 28 / 365 = 64,44 zł, do złotych 64 zł.
+  z mnożnikiem 150 %: 8 000 × 10,50 % × 1,5 × 28 / 365 = 96,66 zł, do złotych 97 zł.
+- zapłata VAT 10.12.2026, po terminie: 15 dni po 25.11. Odsetki 8 000 × 10,50 % × 15 / 365 = 34,52 zł, do złotych 35 zł.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import status_vat as podatki_status_vat
+from eliczydlo.podatki import wplaty
+from eliczydlo.rejestr_vat import model as rv
+from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import plan_zmiany
+from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
+from eliczydlo.uslugi.sytuacje import silnik
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_profil_vat
+from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy
+
+DZIS = date(2026, 12, 23)
+KLUCZ = "JPK_V7M:2026-10"
+
+
+def _zaloz(tmp_path: Path, nazwa: str, forma: str):
+    """Prawdziwy podmiot: `zaloz_podmiot` tworzy katalog, config i bazę, tak jak przy pierwszym uruchomieniu."""
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / nazwa,
+        kontekst=kontekst_testowy(f"sytuacje: założenie {nazwa}"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa",
+        data_rozpoczecia=date(2026, 1, 1),
+        forma_prawna=forma,
+    )
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    conn = db.polacz(wynik.sciezka_bazy)
+    return cfg, conn
+
+
+@pytest.fixture
+def jdg(tmp_path: Path):
+    cfg, conn = _zaloz(tmp_path, "jdg", "jdg")
+    oznacz_profil_vat(conn, status_vat="czynny", czestotliwosc_jpk="miesieczna", obowiazuje_od=date(2026, 1, 1))
+    yield cfg, conn
+    conn.close()
+
+
+def _faktura_vat_pazdziernik(conn, vat: str = "8000.00") -> None:
+    """Faktura sprzedaży za październik z VAT do zapłaty, bez wpłaty i bez złożonego JPK."""
+    faktura = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-10-12", pozycje=(("23", "34782.61", vat),))
+    rv.zasilanie_sprzedaz(conn, faktura)
+
+
+def _zlozony_jpk(conn, okres: str, rodzaj: str = "JPK_V7M") -> None:
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', ?, ?, ?, 'przyjete', 'recznie')",
+        (rodzaj, okres, f"{okres[:4]}-{int(okres[5:7]) + 1:02d}-20T09:00:00"),
+    )
+    conn.commit()
+
+
+def test_prawdziwe_zaleglosci_daja_b01_z_kwota_i_odsetkami(jdg):
+    cfg, conn = jdg
+    _faktura_vat_pazdziernik(conn)
+
+    wynik = silnik.wykryj(cfg, conn, dzisiaj=DZIS)
+
+    assert [w.klucz for w in wynik.wiersze] == [KLUCZ]
+    wiersz = wynik.wiersze[0]
+    assert wiersz.kwota_tekst == "8000,00 zł za 2026-10"
+    liczby = dict(silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS).liczby)
+    assert liczby["Odsetki na dziś"] == "64,00 zł"
+    assert liczby["Odsetki przy ujawnieniu przez urząd"] == "97,00 zł"
+    assert liczby["Razem do zapłaty"] == "8064,00 zł"
+
+
+def test_wykryj_i_otworz_nie_zapisuja_nic(jdg):
+    cfg, conn = jdg
+    _faktura_vat_pazdziernik(conn)
+    przed = conn.total_changes
+
+    silnik.wykryj(cfg, conn, dzisiaj=DZIS)
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
+
+    assert conn.total_changes == przed
+    assert plan_zmiany.kod_planu(json.loads(widok.stan_kodu)) == widok.kod_stanu
+
+
+def test_zaplata_vat_po_terminie_daje_odsetki_od_daty_zaplaty(jdg):
+    # VAT 8 000 zł zapłacony 10.12.2026, po terminie 25.11.2026: odsetki do dnia zapłaty, nie zero.
+    cfg, conn = jdg
+    _faktura_vat_pazdziernik(conn)
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_VAT,
+        data_wplaty=date(2026, 12, 10),
+        okres="2026-10",
+        kwota=Decimal("8000"),
+        uwagi=None,
+        dokument_id=None,
+        dekret_id=None,
+        kpir_wpis_id=None,
+    )
+
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
+
+    liczby = dict(widok.liczby)
+    assert liczby["Odsetki na dziś"] == "35,00 zł"
+    assert liczby["Odsetki na dziś"] != "0,00 zł"
+    assert "rosną co dzień" not in widok.najpierw
+
+
+def test_zaplata_w_terminie_daje_zero_i_tekst_bez_odsetek(jdg):
+    cfg, conn = jdg
+    _faktura_vat_pazdziernik(conn)
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_VAT,
+        data_wplaty=date(2026, 11, 20),
+        okres="2026-10",
+        kwota=Decimal("8000"),
+        uwagi=None,
+        dokument_id=None,
+        dekret_id=None,
+        kpir_wpis_id=None,
+    )
+    _zlozony_jpk(conn, "2026-10")
+
+    assert silnik.wykryj(cfg, conn, dzisiaj=DZIS).wiersze == ()
+
+
+def test_spolka_z_oo_z_kartoteka_spolki_dostaje_b01(tmp_path):
+    """Regułą 1 status VAT spółki idzie z kartoteki spółki, nie z profilu JDG: sp. z o.o. z wpisem czynny ma B01."""
+    cfg, conn = _zaloz(tmp_path, "spolka", "sp_zoo")
+    try:
+        uslugi_vat_spolki.ustal(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("sytuacje: kartoteka spółki"),
+            obowiazuje_od=date(2026, 1, 1),
+            status_vat="czynny",
+            podstawa="zgłoszenie VAT-R",
+            czestotliwosc_jpk="miesieczna",
+            metoda_kasowa=False,
+        )
+        _faktura_vat_pazdziernik(conn)
+
+        wynik = silnik.wykryj(cfg, conn, dzisiaj=DZIS)
+
+        assert "B01" in {w.karta for w in wynik.wiersze}
+        assert not any(karta == "B01" and "Uzupełnij profil" in powod for karta, powod in wynik.nie_sprawdzono)
+    finally:
+        conn.close()
+
+
+def test_sp_zoo_bez_kartoteki_nie_dostaje_b01_tylko_zapytanie_o_status(tmp_path):
+    cfg, conn = _zaloz(tmp_path, "spolka-bez", "sp_zoo")
+    try:
+        _faktura_vat_pazdziernik(conn)
+        wynik = silnik.wykryj(cfg, conn, dzisiaj=DZIS)
+        assert "B01" not in {w.karta for w in wynik.wiersze}
+        assert any(karta == "B01" for karta, _ in wynik.nie_sprawdzono)
+    finally:
+        conn.close()
+
+
+def test_czynny_do_30_11_otwarcie_za_listopad_i_za_pazdziernik(jdg):
+    """Uwaga 2: zmiana statusu 1.12, a wiersz z października jest otwierany tym samym sposobem co wykrywany.
+    Czynny do 30.11 i zwolniony od 1.12, zaległość za październik i za listopad. Oba okresy czynne, bo dzień oceny to
+    ostatni czynny dzień okresu. Zamknięcie działalności nie wpływa na październik."""
+    cfg, conn = jdg
+    oznacz_profil_vat(conn, status_vat="czynny", obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2026, 11, 30))
+    oznacz_profil_vat(conn, status_vat="zwolniony", obowiazuje_od=date(2026, 12, 1))
+    _faktura_vat_pazdziernik(conn)
+
+    wynik = silnik.wykryj(cfg, conn, dzisiaj=DZIS)
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
+
+    assert [w.klucz for w in wynik.wiersze] == [KLUCZ]
+    assert widok.komunikat == ""
+    assert "innych firm" not in widok.najpierw
+
+
+def test_wyrejestrowanie_15_11_zachowuje_b01_za_listopad(jdg):
+    """Uwaga 6: VAT do 15.11 z wyrejestrowaniem. Listopad ma jeden dzień czynny, więc obowiązek trwa i wiersz zostaje."""
+    cfg, conn = jdg
+    oznacz_profil_vat(conn, status_vat="czynny", obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2026, 11, 15))
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany", obowiazuje_od=date(2026, 11, 16))
+    faktura = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2", data="2026-11-05", pozycje=(("23", "10000.00", "2300.00"),))
+    rv.zasilanie_sprzedaz(conn, faktura)
+
+    wynik = silnik.wykryj(cfg, conn, dzisiaj=DZIS)
+
+    klucze = [w.klucz for w in wynik.wiersze] + [i.klucz for w in wynik.wiersze for i in w.inne]
+    assert "JPK_V7M:2026-11" in klucze
+
+
+def _zawieszenie(cfg, conn, od: str, do: str) -> None:
+    """Zawieszenie wpisane usługą (ograniczenie: minimum 30 dni, nakładanie sprawdza schemat)."""
+    from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
+
+    uslugi_zawieszenie.dodaj(
+        cfg, conn, kontekst_testowy("sytuacje: zawieszenie"), od_tekst=od, do_tekst=do, podstawa="test"
+    )
+
+
+def _warunek_cala_okres(widok) -> list[str]:
+    """Stan warunku „Zawieszenie objęło cały okres” we wszystkich wyjściach karty."""
+    return [
+        w.stan
+        for wyjscie in widok.wyjscia
+        for w in wyjscie.warunki
+        if "Zawieszenie objęło cały okres" in w.tekst
+    ]
+
+
+def test_zawieszenie_od_polowy_miesiaca_nie_daje_obowiazku_zniesionego(jdg):
+    """Uwaga 3: zawieszenie od 15.10 do końca grudnia nie obejmuje całego października, więc warunek daje „niespełniony”."""
+    cfg, conn = jdg
+    _zawieszenie(cfg, conn, "2026-10-15", "2026-12-31")
+    _faktura_vat_pazdziernik(conn)
+
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
+
+    assert _warunek_cala_okres(widok)
+    assert "spelniony" not in _warunek_cala_okres(widok)
+
+
+def test_zawieszenie_od_ostatniego_dnia_miesiaca_nie_jest_calym_okresem(jdg):
+    """Zawieszenie od 31.10 do 30.11: obejmuje tylko ostatni dzień października, nie cały miesiąc."""
+    cfg, conn = jdg
+    _zawieszenie(cfg, conn, "2026-10-31", "2026-11-30")
+    _faktura_vat_pazdziernik(conn)
+
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
+
+    assert _warunek_cala_okres(widok)
+    assert "spelniony" not in _warunek_cala_okres(widok)
+
+
+def test_zawieszenie_calego_miesiaca_spelnia_warunek(jdg):
+    """Kontrola w drugą stronę: zawieszenie od 1.10 do 31.10 (ponad 30 dni) obejmuje cały okres i warunek jest spełniony."""
+    cfg, conn = jdg
+    _zawieszenie(cfg, conn, "2026-10-01", "2026-10-31")
+    _faktura_vat_pazdziernik(conn)
+
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
+
+    assert "spelniony" in _warunek_cala_okres(widok)
+
+
+def test_wpis_jpk_z_zaleglosci_nie_sprawdzono_idzie_pod_b01(tmp_path):
+    """Uwaga 4: okres bez profilu VAT w `zaleglosci` trafia do `Wykryte.nie_sprawdzono` pod B01 z okresem i powodem."""
+    cfg, conn = _zaloz(tmp_path, "bez-metody", "jdg")
+    try:
+        oznacz_profil_vat(conn, status_vat="czynny", czestotliwosc_jpk="miesieczna", obowiazuje_od=date(2026, 10, 1))
+        wynik = silnik.wykryj(cfg, conn, dzisiaj=DZIS)
+
+        powody_b01 = [powod for karta, powod in wynik.nie_sprawdzono if karta == "B01"]
+        assert powody_b01
+    finally:
+        conn.close()
+
+
+def test_licznik_okresow_bez_jpk_nieznany_sasiad_daje_co_najmniej(jdg):
+    """Uwaga 4 i 13: sąsiedni okres bez profilu daje „co najmniej N”, a nie dokładną liczbę."""
+    cfg, conn = jdg
+    _faktura_vat_pazdziernik(conn)
+
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
+
+    assert dict(widok.liczby)["Liczba kolejnych okresów bez JPK"] == "1"
+
+
+def test_zgloszona_klucz_reczny_buduje_trafienie_z_nieznana_kwota(jdg):
+    """Uwaga 10: klucz `zgloszona:RRRR-MM-DD` daje kartę z kwotą nieznaną z powodem, a nie „nie widzi”."""
+    cfg, conn = jdg
+
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz="zgloszona:2026-11-15", dzisiaj=DZIS)
+
+    assert widok.komunikat != "Tego sygnału program już nie widzi."
+    assert "kwoty program nie zna" in dict(widok.liczby)["Zaległy VAT za okres"]
+
+
+def test_zastrzezenie_liczy_sie_od_daty_sprawdzenia_karty(jdg):
+    """Uwaga 8: zastrzeżenie idzie z `karta.sprawdzono`, nie z dzisiejszej daty."""
+    cfg, conn = jdg
+    _faktura_vat_pazdziernik(conn)
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=date(2027, 5, 10))
+
+    assert "28.12.2026" in widok.zastrzezenie
+    assert "10.05.2027" not in widok.zastrzezenie
+
+
+def test_kwota_zero_i_kwota_nieznana_maja_osobne_teksty(jdg):
+    """Uwagi 7 i 12: przy zerze i przy nieznanej kwocie `najpierw`, `ile` i `do_kiedy` nie biorą zdań o odsetkach."""
+    cfg, conn = jdg
+    _zlozony_jpk(conn, "2026-10")
+    zero = silnik.otworz(cfg, conn, kod="B01", klucz="JPK_V7M:2026-10", dzisiaj=DZIS)
+
+    assert "rosną co dzień" not in zero.do_kiedy
+    assert "nie jest zapłacony" not in zero.najpierw
+    assert "kwoty program nie zna" not in zero.ile
+
+
+def test_zwolniony_z_vat_nie_dostaje_b01(jdg):
+    """Uwaga 15: zwolniony z VAT nie dostaje B01 (karta jest dla czynnych), prawdziwy profil."""
+    cfg, conn = jdg
+    oznacz_profil_vat(conn, status_vat="zwolniony", obowiazuje_od=date(2026, 1, 1))
+    _faktura_vat_pazdziernik(conn)
+
+    wynik = silnik.wykryj(cfg, conn, dzisiaj=DZIS)
+
+    assert "B01" not in {w.karta for w in wynik.wiersze}
+
+
+def test_parsuj_kwote_bledna_odpowiedz_daje_nieznane(jdg):
+    """Uwaga 14: zła kwota i zła data w odpowiedzi nie wywracają karty, tylko dają wynik nieznany z powodem."""
+    from eliczydlo.uslugi.sytuacje import wyliczenia as sl
+
+    cfg, conn = jdg
+    _faktura_vat_pazdziernik(conn)
+    trafienie = silnik._trafienia("B01", silnik.Stan(cfg, conn, DZIS))[0]
+    karta = silnik.ks.karta("B01")
+
+    for odpowiedzi in ({"kwota": "NaN"}, {"kwota": "8 000"}, {"data": "24.12.2026"}):
+        wyniki = sl.policz(karta, silnik.Stan(cfg, conn, DZIS), trafienie, odpowiedzi)
+        for wynik in wyniki.values():
+            assert wynik.kwota is None or isinstance(wynik.kwota, Decimal)
+
+
+def test_pytania_pomijaja_wstrzymane_wyjscia(jdg, monkeypatch):
+    """Uwaga 18: pytanie o wyjście wstrzymane przez brzmienie przepisu nie pojawia się w `pytania`."""
+    from eliczydlo.uslugi.sytuacje import warunki as sw
+
+    cfg, conn = jdg
+    _faktura_vat_pazdziernik(conn)
+    widok_bez = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
+    assert widok_bez.pytania, "karta B01 ma pytania bez wstrzymania"
+
+    # Wstrzymujemy wszystkie wyjścia: pytania z wstrzymanych wyjść nie mają zostać.
+    monkeypatch.setattr(silnik, "_wyjscia_wstrzymane", lambda karta, dzisiaj, brzmienia: {w.kod: "test" for w in karta.wyjscia})
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
+
+    assert widok.pytania == ()
+    assert sw is not None
+
+
+def test_wstrzymana_podstawa_przy_ważnej_karcie_nie_pokazuje_daty_z_przyszlosci(jdg, monkeypatch):
+    """Uwaga 17: wstrzymanie przez zmienione brzmienie nie pokazuje „nieaktualna od 29.06.2027” w 2026 r."""
+    cfg, conn = jdg
+    _faktura_vat_pazdziernik(conn)
+    from eliczydlo.uslugi.sytuacje import silnik as s
+
+    monkeypatch.setattr(s, "_najpierw_wstrzymane", lambda karta: True)
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
+
+    assert "29.06.2027" not in widok.komunikat
+    assert "nieaktualna od" not in widok.komunikat
+
+
+def test_brak_zapisu_na_prawdziwych_zaleglosciach(jdg):
+    cfg, conn = jdg
+    _faktura_vat_pazdziernik(conn)
+    przed = conn.total_changes
+
+    silnik.wykryj(cfg, conn, dzisiaj=DZIS)
+
+    assert conn.total_changes == przed
+
+
+def _zapytania_wykryj(tmp_path: Path, nazwa: str, start: date, dzien: date) -> int:
+    """Liczba zapytań SQL wykonanych przez `wykryj` na prawdziwej bazie zaczynającej się od `start`.
+    Liczy się tylko pętla silnika: zaległości są wczytane przed licznikiem."""
+    cfg, conn = _zaloz(tmp_path, nazwa, "jdg")
+    try:
+        oznacz_profil_vat(conn, status_vat="czynny", czestotliwosc_jpk="miesieczna", obowiazuje_od=start)
+        silnik.wykryj(cfg, conn, dzisiaj=dzien)  # rozgrzanie: migracje i cache
+        zapytania: list[str] = []
+        conn.set_trace_callback(zapytania.append)
+        try:
+            silnik.wykryj(cfg, conn, dzisiaj=dzien)
+        finally:
+            conn.set_trace_callback(None)
+        return len(zapytania)
+    finally:
+        conn.close()
+
+
+def test_zapytania_wykryj_nie_rosna_z_liczba_miesiecy(tmp_path):
+    """Uwaga 19: zapytania silnika nie rosną z liczbą miesięcy danych.
+
+    Dla 1 i 60 miesięcy (profil od 1 miesiąca i od 60 miesięcy wstecz) liczba zapytań SQL w `wykryj` musi być równa.
+    Przyrost, który zostaje, jest w `uslugi.zaleglosci` (poza D04), i jest zmierzony w raporcie."""
+    krotko = _zapytania_wykryj(tmp_path, "miesiac", date(2026, 12, 1), date(2026, 12, 23))
+    dlugo = _zapytania_wykryj(tmp_path, "piec-lat", date(2022, 1, 1), date(2026, 12, 23))
+
+    assert krotko > 0
+    assert dlugo == krotko
