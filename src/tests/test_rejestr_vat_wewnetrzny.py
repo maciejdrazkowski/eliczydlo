@@ -351,6 +351,19 @@ def test_anulowanie_wew_w_zamknietym_miesiacu_odmawia_i_nie_anuluje(cfg, conn):
     assert conn.execute("SELECT anulowany_powod FROM rejestr_vat_wewnetrzny").fetchone() == (None,)
 
 
+def test_anulowanie_wew_w_zamknietym_miesiacu_kaze_usunac_wpis_z_jpk(cfg, conn):
+    """Wycofanie usuwa wpis z JPK, więc odmowa każe go usunąć poza programem, a nie dopisać. Miesiąc zamknięty, JPK
+    za niego nie złożony: zdanie o JPK to "usuń ją z tego JPK poza programem, przed złożeniem"."""
+    pomylka = _zapisz(cfg, conn, rodzaj="przekazanie", wartosc="5000,00", stawka="23", odliczenie="tak")
+    _zamknij_miesiac(conn, _OKRES)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _anuluj(cfg, conn, pomylka.dowod)
+
+    assert "usuń ją z tego JPK poza programem, przed złożeniem." in str(blad.value)
+    assert "dopisz" not in str(blad.value)
+
+
 def test_zamkniety_miesiac_nie_blokuje_zapisu_w_otwartym(cfg, conn):
     _zamknij_miesiac(conn, "2026-11")
 

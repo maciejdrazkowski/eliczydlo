@@ -158,3 +158,23 @@ def test_cli_odnotuj_pit4r_zapisuje_wiersz_zlozenia_ze_skrotem_pliku(
         conn.close()
     skrot = hashlib.sha256(zapisany.read_bytes()).hexdigest()
     assert [tuple(w) for w in wiersze] == [("inny", "PIT-4R", "2026", "recznie", skrot)]
+
+
+def test_cli_zbuduj_pit4r_do_nieistniejacego_katalogu_podaje_sciezke(
+    tmp_path: Path, capsys, monkeypatch
+) -> None:
+    """Zapis `--plik` do katalogu, którego nie ma, to zdanie „BŁĄD:” z nazwą pliku i kod 1.
+    Przed poprawką `FileNotFoundError` przechodził przez `main()` i test padał na wyjątku."""
+    plik = _config_spolka(tmp_path)
+    _zasiej_2026(tmp_path)
+    # `zbuduj` czyta dzisiejszą datę w `klienci.polecenia` (tam woła usługę), a nie w `__main__`,
+    # więc zegar podstawiamy w tym module; inaczej odmowa „rok się nie skończył” zasłania zapis.
+    monkeypatch.setattr("eliczydlo.klienci.polecenia.date", _DzisiajPoKoncuRoku)
+    cel = tmp_path / "nieistniejacy" / "pit4r.xml"
+
+    kod = main(["--config", str(plik), "place", "pit4r", "zbuduj", "--rok", "2026", "--plik", str(cel)])
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1, wyjscie
+    assert "BŁĄD:" in wyjscie
+    assert "pit4r.xml" in wyjscie

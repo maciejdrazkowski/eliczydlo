@@ -94,6 +94,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia, styl
+from eliczydlo.gui.bez_polaczenia import BannerBezPolaczenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.model_kontrahenci import ModelKontrahenci
 from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
@@ -474,6 +475,10 @@ class EkranKontrahenci(QWidget):
         karta_lista.dodaj(self._stos_lista)
 
         karta_do_zaplaty = Karta("Do zapłaty — rachunki do sprawdzenia")
+        self._banner_do_zaplaty = BannerBezPolaczenia(
+            "Lista „Do zapłaty” wróci po przywróceniu połączenia i odświeżeniu.", parent=self
+        )
+        karta_do_zaplaty.dodaj(self._banner_do_zaplaty)
         karta_do_zaplaty.dodaj(self._etykieta_liczniki)
         karta_do_zaplaty.dodaj(self._tabela_do_zaplaty)
         karta_do_zaplaty.dodaj(self._etykieta_zbiorcze)
@@ -661,6 +666,7 @@ class EkranKontrahenci(QWidget):
                 self._stos_lista.setCurrentWidget(self._pusty_stan)
             self._kafelek_lista.ustaw(str(self._model.rowCount()))
         elif id_polecenia == _POL_DO_ZAPLATY:
+            self._banner_do_zaplaty.hide()
             self._ustaw_do_zaplaty(wynik)
         elif id_polecenia == _POL_WIERSZE_KONTRAHENTOW:
             self._ustaw_rachunki(wynik)  # type: ignore[arg-type]
@@ -748,6 +754,8 @@ class EkranKontrahenci(QWidget):
         # już opuścił) pokazywałby okno komunikatu opisujące podmiot,
         # który nie jest już na ekranie.
         if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_DO_ZAPLATY and self._banner_do_zaplaty.pokaz_gdy_brak_polaczenia(wyjatek):
             return
         if id_polecenia in (
             _POL_SPRAWDZ,
