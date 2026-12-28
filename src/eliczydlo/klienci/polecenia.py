@@ -11631,22 +11631,26 @@ def eksportuj_sprawozdanie(
 
 
 def ustal_osobe_odpowiedzialna(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, nazwa: str, okres_id: int | None = None
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    nazwa: str,
+    okres_id: int | None = None,
+    od: str = "",
 ) -> str:
-    """Osoba odpowiedzialna za zapisy od początku okresu obrotowego wskazanego na ekranie albo na stronie
-    (UoR art. 14 ust. 4). Bez wskazania okresu bierze ostatni. To ten sam skutek co `ksiegi osoba ustal`
-    z datą początku okresu.
-
-    Ekran nie wybiera dnia sam: zmiana osoby w tym samym okresie to decyzja
-    z innym dniem obowiązywania, a ta wymaga polecenia CLI."""
+    """Osoba odpowiedzialna za zapisy na ekranie, na stronie i w CLI (UoR art. 14 ust. 4). Bez wskazania okresu
+    bierze ostatni. `od` to dzień obowiązywania w formacie RRRR-MM-DD; pusty napis znaczy początek okresu,
+    a zmiana osoby w trakcie okresu podaje dzień zmiany. Tak samo działa `ksiegi osoba ustal --od`."""
     okres = _okres_wybrany(conn, okres_id)
     if okres is None:
         raise RuntimeError(
             "Nie ma żadnego okresu obrotowego, więc nie ma komu przypisać zapisów. "
             "Okres zakłada polecenie `ksiegi okres otworz`."
         )
-    uslugi_ksiegi.ustal_osobe_ksiag(conn, kontekst=kontekst, nazwa=nazwa, od=okres.data_od)
-    return f"Osoba odpowiedzialna za zapisy od {okres.data_od.isoformat()}: {nazwa.strip()}."
+    dzien = _data_z_napisu(od, "obowiązuje od") if od.strip() else okres.data_od
+    uslugi_ksiegi.ustal_osobe_ksiag(conn, kontekst=kontekst, nazwa=nazwa, od=dzien)
+    return f"Osoba odpowiedzialna za zapisy od {dzien.isoformat()}: {nazwa.strip()}."
 
 
 def wydruk_dziennika(

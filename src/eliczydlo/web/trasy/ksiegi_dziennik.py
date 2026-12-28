@@ -165,7 +165,11 @@ def dziennik(request: Request, okres_id: str = "") -> Response:
 
 @router.post(f"{EKRAN.sciezka}/osoba")
 def osoba(
-    request: Request, token_operacji: str = Form(""), nazwa: str = Form(""), okres_id: str = Form("")
+    request: Request,
+    token_operacji: str = Form(""),
+    nazwa: str = Form(""),
+    okres_id: str = Form(""),
+    obowiazuje_od: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         return polecenia.ustal_osobe_odpowiedzialna(
@@ -174,6 +178,7 @@ def osoba(
             kontekst=kon.kontekst("strona: osoba odpowiedzialna za zapisy"),
             nazwa=nazwa,
             okres_id=okres_id_z_napisu(okres_id),
+            od=obowiazuje_od,
         )
 
     return uruchom(
