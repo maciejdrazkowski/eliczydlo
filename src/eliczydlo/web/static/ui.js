@@ -112,9 +112,17 @@
   // Pole z data-przy-statusie="<wartość>" jest aktywne tylko przy tym statusie VAT w tym samym formularzu.
   // Nieaktywne pole nie idzie w żadaniu, więc usługa dostaje brak odpowiedzi. Bez skryptu pole zostaje aktywne.
   function odswiezPrzyStatusie(formularz) {
+    var pola = formularz.querySelectorAll("[data-przy-statusie]");
+    // Na stronie zaplanuj i popraw status VAT wybiera lista select, gdzie pusta wartość znaczy „bez zmian”.
+    var lista = formularz.querySelector('select[name="status_vat"]');
+    if (lista) {
+      for (var j = 0; j < pola.length; j++) {
+        pola[j].disabled = lista.value !== "" && pola[j].getAttribute("data-przy-statusie") !== lista.value;
+      }
+      return;
+    }
     var wybrany = formularz.querySelector('input[name="status_vat"]:checked');
     var status = wybrany ? wybrany.value : "";
-    var pola = formularz.querySelectorAll("[data-przy-statusie]");
     for (var i = 0; i < pola.length; i++) {
       pola[i].disabled = pola[i].getAttribute("data-przy-statusie") !== status;
     }
