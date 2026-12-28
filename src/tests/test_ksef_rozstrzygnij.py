@@ -746,7 +746,7 @@ def test_rozstrzygnieta_dosylka_offline_wraca_do_kolejki(cfg, conn, monkeypatch)
         "SELECT status FROM faktura_sprzedazy WHERE id = ?", (wynik.faktura_id,)
     ).fetchone()["status"]
     assert status == "offline"
-    assert ksef_dosylka._faktury_offline(conn)
+    assert ksef_dosylka.faktury_offline(conn)
 
 def test_wiele_dopasowan_w_ksef_daje_nierozstrzygniete(cfg, conn, monkeypatch):
     """Dwa wpisy w metadanych KSeF o tym samym numerze własnym i naszym

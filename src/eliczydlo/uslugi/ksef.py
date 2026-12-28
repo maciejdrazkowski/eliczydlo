@@ -401,6 +401,7 @@ def dosylka_i_eksportuj(
     kontekst: Kontekst,
     srodowisko: str | None = None,
     http: httpx.Client | None = None,
+    faktury: tuple[int, ...] | None = None,
 ) -> list[WynikDosylkiPozycji]:
     with operacja(conn, kontekst):
         conn.row_factory = sqlite3.Row
@@ -457,6 +458,7 @@ def dosylka_i_eksportuj(
                 po_fakturze=po_fakturze,
                 storno_przy_odrzuceniu=lambda faktura_id: _storno_przy_odrzuceniu(cfg, conn, faktura_id),
                 po_otwarciu_proby=po_otwarciu_proby,
+                faktury=faktury,
             )
         except Exception as blad:
             # Odmowa przed pierwszą wysyłką (otwarta próba, numer już nadany, uwierzytelnienie, config) idzie

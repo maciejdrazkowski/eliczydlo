@@ -135,7 +135,7 @@ RODZAJE_BEZ_DEKODERA: dict[str, str] = {
 PARAMETRY: dict[str, dict[str, str]] = {
     "ksef_pull": {"srodowisko": "str", "od_daty": "data?"},
     "ksef_zbiorcze": {"srodowisko": "str?"},
-    "ksef_dosylka": {"srodowisko": "str?"},
+    "ksef_dosylka": {"srodowisko": "str?", "faktury": "lista_int?"},
     # Forma zapłaty idzie tylko dla ZAL w księgach spółki; zadanie bez niej nie dostaje klucza.
     "ksef_ponow_wysylke": {"faktura_id": "int", "forma_zaplaty": "str?"},
     # Zamknięcie szkicu po próbie: wszystkie trzy argumenty adaptera bez wartości domyślnej, więc wymagane.

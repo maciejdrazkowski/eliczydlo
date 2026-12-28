@@ -2741,12 +2741,20 @@ def wykonaj_ksef_dosylke(
     kontekst: Kontekst,
     srodowisko: str | None = None,
     http: httpx.Client | None = None,
+    faktury: list[int] | None = None,
 ) -> list[uslugi_ksef.WynikDosylkiPozycji]:
     """Dosłanie do KSeF wszystkich faktur offline czekających na dosyłkę:
     ta sama funkcja co `ksef dosylka` w wierszu poleceń. Środowisko podaje
     wołający; okno i strona biorą je z ustawień, tak jak pobranie i wystawienie.
     `None` znaczy środowisko domyślne z configu."""
-    return uslugi_ksef.dosylka_i_eksportuj(cfg, conn, kontekst=kontekst, srodowisko=srodowisko, http=http)
+    return uslugi_ksef.dosylka_i_eksportuj(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        srodowisko=srodowisko,
+        http=http,
+        faktury=None if faktury is None else tuple(faktury),
+    )
 
 
 def zaksieguj_fakture_zakupu(

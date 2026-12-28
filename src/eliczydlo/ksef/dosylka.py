@@ -139,7 +139,7 @@ class FakturaObsluzonaPrzezInny(KsefError):
     """Faktura nie jest już offline bez numeru KSeF. Rzucany przed POST-em faktury, więc nic nie wyszło."""
 
 
-def _faktury_offline(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+def faktury_offline(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     conn.row_factory = sqlite3.Row
     # Przypadek 'komunikat' (awaria ogłoszona w środkach społecznego
     # przekazu, bo Biuletyn Informacji Publicznej był niedostępny,
@@ -254,6 +254,18 @@ def _storno_odrzuconej(
         )
 
 
+def zawez_wybor(wiersze: list[sqlite3.Row], faktury: tuple[int, ...]) -> list[sqlite3.Row]:
+    """Zawęa dosyłkę do wskazanych faktur. Pusty wybór i id spoza listy dosyłki odmawiają przed
+    uwierzytelnieniem i przed pierwszą wysyłką; wynik zachowuje kolejność listy dosyłki."""
+    if not faktury:
+        raise KsefError("Zaznacz co najmniej jedną fakturę.", kod="ksef.dosylka_pusta")
+    znane = {w["id"] for w in wiersze}
+    for faktura_id in faktury:
+        if faktura_id not in znane:
+            raise KsefError(f"Faktura {faktura_id} nie czeka na dosłanie.", kod="ksef.dosylka_nieznana")
+    return [w for w in wiersze if w["id"] in faktury]
+
+
 def dosylka(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -265,10 +277,12 @@ def dosylka(
     # w całości albo wcale, a jego porażka nie cofa odrzucenia, bo KSeF już odmówił przyjęcia.
     storno_przy_odrzuceniu: Callable[[int], None] | None = None,
     po_otwarciu_proby: Callable[[int, int, str], None] | None = None,
+    # Wybrane faktury offline; `None` to wszystkie czekające, jak dotąd. Zawężenie idzie przed uwierzytelnieniem.
+    faktury: tuple[int, ...] | None = None,
 ) -> list[WynikDosylkiFaktury]:
     """Wysyła do KSeF wszystkie faktury sprzedaży ze statusem
     'offline' POZA przypadkiem 'komunikat' (wyłączenie w
-    `_faktury_offline`, z przepisem w komentarzu tamtego zapytania).
+    `faktury_offline`, z przepisem w komentarzu tamtego zapytania).
     Pusta lista wejściowa (brak faktur offline) zwraca pustą listę
     wyników — nie jest błędem.
 
@@ -308,7 +322,9 @@ def dosylka(
     `po_otwarciu_proby(proba_id, faktura_id, numer)` wołane jest zaraz po otwarciu próby wysyłki, PRZED
     żądaniem do KSeF. Wyjątek po tym punkcie zostawia próbę otwartą: wysyłka mogła dojść, więc wołający
     musi odróżnić „nic nie wysłano” od „wysyłka w toku”."""
-    wiersze = _faktury_offline(conn)
+    wiersze = faktury_offline(conn)
+    if faktury is not None:
+        wiersze = zawez_wybor(wiersze, faktury)
     if not wiersze:
         return []
 
