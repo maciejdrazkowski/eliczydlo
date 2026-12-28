@@ -390,6 +390,17 @@ _FP_POZA_SUMA_SQL = (
 )
 
 
+@dataclass
+class _GrupaBezFaktury:
+    """Jedna grupa przychodu bez faktury: wpisy KPiR z tym samym dowodem albo jeden wpis ryczałtu. `dzien` to tekst
+    `RRRR-MM-DD` z bazy, a `min` na takim tekście daje ten sam wynik co na datach."""
+
+    id: int
+    dzien: str
+    numer: str
+    netto: Decimal
+
+
 def _przychody_bez_faktury(
     conn: sqlite3.Connection, *, rok: int | None = None, okresy: tuple[str, ...] = ()
 ) -> tuple[_Wiersz, ...]:
@@ -431,20 +442,30 @@ def _przychody_bez_faktury(
         "SELECT korygowany_id, kwota FROM ryczalt_przychod WHERE korygowany_id IS NOT NULL"
     ).fetchall():
         korekty[int(korygowany)] = korekty.get(int(korygowany), _ZERO) + Decimal(str(kwota))
-    grupy: dict[str, list] = {}
+    grupy: dict[str, _GrupaBezFaktury] = {}
     for kid, dzien, dowod, kwota in kpir:
         klucz = f"d:{dowod}" if dowod else f"k:{kid}"
-        grupa = grupy.setdefault(klucz, [_ID_KPIR_BEZ_FAKTURY - int(kid), dzien, dowod or "KPiR bez faktury", _ZERO])
-        grupa[0] = max(grupa[0], _ID_KPIR_BEZ_FAKTURY - int(kid))
-        grupa[1] = min(grupa[1], dzien)
-        grupa[3] += Decimal(str(kwota))
+        grupa = grupy.get(klucz)
+        if grupa is None:
+            grupa = _GrupaBezFaktury(
+                id=_ID_KPIR_BEZ_FAKTURY - int(kid),
+                dzien=dzien,
+                numer=dowod or "KPiR bez faktury",
+                netto=_ZERO,
+            )
+            grupy[klucz] = grupa
+        grupa.id = max(grupa.id, _ID_KPIR_BEZ_FAKTURY - int(kid))
+        grupa.dzien = min(grupa.dzien, dzien)
+        grupa.netto += Decimal(str(kwota))
     for rid, dzien, numer, kwota in ryczalt:
         netto = Decimal(str(kwota)) + korekty.get(int(rid), _ZERO)
-        grupy[f"r:{rid}"] = [_ID_RYCZALT_BEZ_FAKTURY - int(rid), dzien, str(numer), netto]
+        grupy[f"r:{rid}"] = _GrupaBezFaktury(
+            id=_ID_RYCZALT_BEZ_FAKTURY - int(rid), dzien=dzien, numer=str(numer), netto=netto
+        )
     wyniki = [
-        _Wiersz(id=id_, numer=str(numer), dzien=date.fromisoformat(dzien), netto=netto, bez_faktury=True)
-        for id_, dzien, numer, netto in grupy.values()
-        if netto != _ZERO
+        _Wiersz(id=g.id, numer=g.numer, dzien=date.fromisoformat(g.dzien), netto=g.netto, bez_faktury=True)
+        for g in grupy.values()
+        if g.netto != _ZERO
     ]
     return tuple(sorted(wyniki, key=lambda w: (w.dzien, w.id)))
 
@@ -956,9 +977,10 @@ def poziom_tekstem(poziom: str) -> str:
 def _ro_zywy_w_miesiacu(conn: sqlite3.Connection, dzien: date) -> bool:
     """Czy w miesiącu `dzien` jest żywy raport kasy (`_RO_ZYWE_SQL`). Tak samo jak przy liczeniu sumy."""
     okres = f"{dzien.year:04d}-{dzien.month:02d}"
-    return conn.execute(
+    wiersz: tuple[int] | None = conn.execute(
         f"SELECT EXISTS (SELECT 1 FROM rejestr_vat_raport_kasy rk WHERE rk.okres = ? AND {_RO_ZYWE_SQL})", (okres,)
-    ).fetchone()[0] == 1
+    ).fetchone()
+    return wiersz is not None and int(wiersz[0]) == 1
 
 
 def _netto_do_limitu(conn: sqlite3.Connection, dane: DaneFaktury) -> Decimal:

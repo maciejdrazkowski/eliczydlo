@@ -5073,7 +5073,7 @@ _WARUNEK_REJESTRU = (
 )
 
 
-def _zdanie_zuzycia(licznik) -> str:
+def _zdanie_zuzycia(licznik: uslugi_zwolnienie_vat.LicznikZwolnienia) -> str:
     """Zdanie o zużyciu limitu: naruszenie, a potem część bez faktury jako osobne zdanie. Jedna kropka na końcu."""
     bez = licznik.zdanie_bez_faktury().strip()
     return licznik.zdanie_naruszenia() + "." + (f" {bez}" if bez else "")
@@ -5580,7 +5580,9 @@ def _pozycje_call_off(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaS
     )
 
 
-def _pozycja_fp_poza_suma(rok: int, licznik) -> tuple[PozycjaSkrzynki, ...]:
+def _pozycja_fp_poza_suma(
+    rok: int, licznik: uslugi_zwolnienie_vat.LicznikZwolnienia
+) -> tuple[PozycjaSkrzynki, ...]:
     """Pozycja przy poziomie „cisza”, gdy faktury do paragonu poza sumą (art. 109 ust. 3d ustawy o VAT) przesuwają
     sprzedaż ponad próg ostrzeżenia. Sama suma jest pod progiem, więc zwykła pozycja limitu nie powstaje. Ta mówi, ile
     z sumy z faktur do paragonu, a ile bez nich. Bez takiej kwoty poza sumą nie ma nic do pokazania: `()`."""
