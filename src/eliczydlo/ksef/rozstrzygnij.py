@@ -566,6 +566,18 @@ def rozstrzygnij(
             ostrzezenia_bezpieczenstwa=ostrzezenia_bezpieczenstwa,
         )
 
+    if ksef_proba.dostala_duplikat(proba):
+        # KSeF odpowiedział na tę próbę duplikatem (440): numer jest zajęty przez inny dokument, więc brak faktury
+        # w metadanych nie dowodzi, że wysyłka nie doszła. Próba zostaje otwarta do decyzji człowieka.
+        return replace(
+            _nierozstrzygniete(
+                proba,
+                f"KSeF odpowiedział na próbę wysyłki faktury {proba['numer']} duplikatem (kod 440): numer jest "
+                "zajęty przez inny dokument, więc próby nie wolno uznać za niedoszłą. Rozstrzygnij ją "
+                "`ksef rozstrzygnij-recznie` albo zamknij numer `ksef odrzuc-numer-zajety`. Próba zostaje otwarta.",
+            ),
+            ostrzezenia_bezpieczenstwa=ostrzezenia_bezpieczenstwa,
+        )
     if teraz - rozpoczeto < KARENCJA_ROZSTRZYGANIA:
         minuty = int(KARENCJA_ROZSTRZYGANIA.total_seconds() // 60)
         return replace(
@@ -717,7 +729,7 @@ def _proby_szkicu(conn: sqlite3.Connection, faktura_id: int) -> list[sqlite3.Row
     conn.row_factory = sqlite3.Row
     return conn.execute(
         """
-        SELECT p.id, p.faktura_id, p.srodowisko, p.rozpoczeto_ts, p.zakonczono_ts, p.wynik,
+        SELECT p.id, p.faktura_id, p.srodowisko, p.rozpoczeto_ts, p.zakonczono_ts, p.wynik, p.szczegoly,
                f.numer, f.status AS status_faktury, f.sprzedawca_nip AS sprzedawca_nip
         FROM proba_wysylki_ksef p
         JOIN faktura_sprzedazy f ON f.id = p.faktura_id
@@ -861,6 +873,15 @@ def zamknij_szkic_nie_do_ponowienia(
     # Karencja i okno liczą się od najwcześniejszej próby: wtedy każda próba mieści się w jednym oknie zapytania.
     rozpoczeto_pierwsza = _czas_proby(proby[0]["rozpoczeto_ts"])
     teraz = teraz or datetime.now(timezone.utc)
+
+    if any(ksef_proba.dostala_duplikat(p) for p in proby):
+        # Duplikat (440) znaczy, że numer jest zajęty przez inny dokument. Brak faktury w metadanych tego nie zmienia,
+        # więc szkic nie zamyka się jako odrzucony bez pytania KSeF.
+        raise KsefError(
+            f"Próba wysyłki szkicu {numer} dostała od KSeF duplikat (kod 440): numer jest zajęty przez inny dokument, "
+            "więc szkicu nie wolno zamknąć jako odrzuconego. Rozstrzygnij próbę `ksef rozstrzygnij-recznie` albo "
+            "zamknij numer `ksef odrzuc-numer-zajety`. Nic nie zapisano.",
+            kod="ksef.zamknij_szkic")
 
     # Pytanie do KSeF tą samą drogą co `rozstrzygnij`: błąd albo brak odpowiedzi to odmowa, nigdy „nie doszła”.
     # Gdy szkic ma kilka prób, okno obejmuje każdą z nich, bo każda mogła dojść.
