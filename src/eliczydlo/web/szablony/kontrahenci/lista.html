@@ -1,6 +1,6 @@
 {% extends "baza.html" %}
 {% from "wspolne/makra.html" import tabela, komunikat, plakietka with context %}
-{% from "kontrahenci/_listy_zaplat.html" import do_zaplaty_tabela, blok_zaplat, do_cofniecia_blok %}
+{% from "kontrahenci/_listy_zaplat.html" import do_zaplaty_tabela, blok_zaplat, do_cofniecia_blok, zawiadomienia_zaw_nr_blok %}
 {% block tytul %}Kontrahenci{% endblock %}
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
 {% block podtytul %}<p class="podtytul">Biała lista VAT ({{ okres_liczniki }}, faktury od progu ustawowego).</p>{% endblock %}
@@ -107,6 +107,8 @@
   <p class="przytlumiony">ZAW-NR i zapłata gotówką dotyczą faktury z listy „Do zapłaty”. Komunikat kosztu liczy program; strona pokazuje jego wynik.</p>
   {{ blok_zaplat(do_zaplaty, csrf, token_zaw_nr, token_zaplata, token_identyfikator, fraza_identyfikator, false) }}
   <div id="zadanie-zaw-nr" aria-live="polite"></div>
+  {{ zawiadomienia_zaw_nr_blok(zawiadomienia_zaw_nr, csrf, false) }}
+  <div id="zadanie-zaw-nr-usun" aria-live="polite"></div>
   <div id="zadanie-zaplata" aria-live="polite"></div>
   <div id="komunikat-kosztu" aria-live="polite"></div>
   <div id="zadanie-identyfikator" aria-live="polite"></div>

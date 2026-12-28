@@ -135,7 +135,7 @@
 
   <section aria-labelledby="naglowek-nadwyzka">
     <div class="karta-naglowek"><h2 id="naglowek-nadwyzka">Nadwyżka z poprzedniej deklaracji (P_39)</h2></div>
-    <p>Program bierze P_39 z deklaracji za poprzedni miesiąc, gdy jest w programie. Gdy jej tam nie ma (nowy podatnik albo miesiąc nie wygenerowany w programie), wpisz nadwyżkę z deklaracji złożonej poza programem za {{ okres }}, także 0. Bez wpisu JPK za {{ okres }} nie powstanie.</p>
+    <p>Program bierze P_39 z pliku, który urząd przyjął za poprzedni okres. Przed przyjęciem pierwszeństwo ma wpis ręczny, a nie szkic z programu, bo bez tego nie byłoby drogi wpisania kwoty złożonej poza programem. Gdy nic nie przyjęto i nie ma szkicu (nowy podatnik albo miesiąc nie wygenerowany w programie), wpisz nadwyżkę z deklaracji złożonej poza programem za {{ okres }}, także 0. Bez wpisu JPK za {{ okres }} nie powstanie. Gdy za poprzedni okres urząd przyjął czytelny plik, wpis nie zostanie zapisany, chyba że po tej wysyłce zarejestrowano przyjętą korektę złożoną poza programem. Wtedy wpis przechodzi i ma pierwszeństwo.</p>
     <form method="post" action="/vat-jpk/nadwyzka-otwarcia?okres={{ okres_naglowka }}">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_nadwyzka }}">

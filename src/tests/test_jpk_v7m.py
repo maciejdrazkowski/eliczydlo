@@ -299,7 +299,6 @@ def test_narastajaca_nadwyzka_przechodzi_do_kolejnego_okresu_jako_p39(conn, cfg,
         conn, numer="FV/2026/2", data="2026-11-05", pozycje=(("23", "1000.00", "230.00"),)
     )
     rv.zasilanie_sprzedaz(conn, f_sprzedaz)
-    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-11", Decimal("0"))
     wynik_listopad = v7m.generuj(
         conn, cfg, "2026-11", data_wytworzenia=datetime(2026, 12, 20, 8, 0, 0)
     )
@@ -323,7 +322,6 @@ def test_p39_po_przejsciu_z_kwartalnej_na_miesieczna_czyta_p62_z_deklaracji_kwar
     )
     rv.zasilanie_sprzedaz(conn, f_sprzedaz)
 
-    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-07", Decimal("0"))
     wynik = v7m.generuj(conn, cfg, "2026-07", data_wytworzenia=datetime(2026, 8, 20, 8, 0, 0))
 
     assert walidator.waliduj(wynik.xml_bytes).ok is True

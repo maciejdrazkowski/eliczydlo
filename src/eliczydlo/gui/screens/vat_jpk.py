@@ -518,8 +518,9 @@ class EkranVatJpk(QWidget):
         self._przycisk_dopytaj_status.clicked.connect(self._dopytaj_status)
         self._watek.router_bledow.zarejestruj(_POL_DOPYTAJ_STATUS, self._blad_dopytania_status)
 
-        # Nadwyżka z poprzedniej deklaracji (P_39) z deklaracji złożonej poza programem. Bez niej JPK za miesiąc,
-        # którego poprzedni miesiąc nie jest w programie, nie powstaje (`ustaw_nadwyzke_otwarcia_jpk`).
+        # Nadwyżka z poprzedniej deklaracji (P_39). Przyjęty przez urząd plik za poprzedni okres ma pierwszeństwo
+        # przed wpisem, a wpis przed szkicem z programu. Bez wpisu i bez przyjętego pliku JPK za miesiąc, którego
+        # poprzedni miesiąc nie jest w programie, nie powstaje (`ustaw_nadwyzke_otwarcia_jpk`).
         self._pole_nadwyzki = QLineEdit()
         self._pole_nadwyzki.setPlaceholderText("kwota w zł, także 0")
         self._pole_nadwyzki.setObjectName("vat_jpk_nadwyzka_pole")

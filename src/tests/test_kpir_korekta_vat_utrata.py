@@ -173,7 +173,7 @@ def test_zakup_zwolnionego_domyslnie_idzie_brutto_do_kosztu_i_po_decyzji_wraca_d
     `_scenariusz_utraty` oraz Z0 115,00 = 805,00 zł."""
     cfg, conn = scenariusz
     # Brak deklaracji za lipiec w programie: P_39 sierpnia wpisuje człowiek, tu zero (program nie zgaduje).
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst_testowy("nadwyżka P_39 sierpnia"))
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-08", "0", kontekst=kontekst_testowy("nadwyżka P_39 sierpnia"))
     z0 = _zaksieguj_zakup_zwolniony(cfg, conn, numer="F/Z0", wplyw="2026-03-10", netto="500.00", vat="115.00")
 
     prawo = conn.execute(
@@ -208,7 +208,7 @@ def test_zakup_zwolnionego_z_jawnym_pelne_zostaje_poza_kosztem_i_korekty_nie_ma(
     zero i odmawia, a P_48 sierpnia bierze VAT: 460,00 + 230,00 + 115,00 = 805,00 zł."""
     cfg, conn = scenariusz
     # Brak deklaracji za lipiec w programie: P_39 sierpnia wpisuje człowiek, tu zero (program nie zgaduje).
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst_testowy("nadwyżka P_39 sierpnia"))
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-08", "0", kontekst=kontekst_testowy("nadwyżka P_39 sierpnia"))
     z0 = _zaksieguj_zakup_zwolniony(
         cfg, conn, numer="F/Z0", wplyw="2026-03-10", netto="500.00", vat="115.00", odliczenie="pelne"
     )
@@ -266,7 +266,7 @@ def test_zakup_z_miesiaca_utraty_ksiegowany_bez_wyboru_wchodzi_do_p48_i_korekty(
     assert Decimal(kol15) == Decimal("4920.00")
 
     # Brak deklaracji za lipiec w programie: P_39 sierpnia wpisuje człowiek, tu zero (program nie zgaduje).
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst_testowy("nadwyżka P_39 sierpnia"))
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-08", "0", kontekst=kontekst_testowy("nadwyżka P_39 sierpnia"))
     uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, z1, kontekst=kontekst_testowy("zakup z sierpnia"))
     korekty = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, "2026-08")
     assert jpk_dane.zbierz(conn, "2026-08", korekty=korekty).p_48_podatek_naliczony == Decimal("1610")
@@ -296,7 +296,7 @@ def test_zakup_z_miesiaca_utraty_z_wyborem_pelne_nie_wchodzi_do_p48_po_decyzji(c
     _zakup(conn, numer="F/Z3", wplyw="2026-08-10", netto="1000.00", vat="230.00")
 
     # Brak deklaracji za lipiec w programie: P_39 sierpnia wpisuje człowiek, tu zero (program nie zgaduje).
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst_testowy("nadwyżka P_39 sierpnia"))
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-08", "0", kontekst=kontekst_testowy("nadwyżka P_39 sierpnia"))
     uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, z1, kontekst=kontekst_testowy("zakup z sierpnia"))
     korekty = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, "2026-08")
     assert korekty.dopisane == frozenset()

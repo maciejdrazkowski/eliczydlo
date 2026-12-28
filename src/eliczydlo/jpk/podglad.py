@@ -34,7 +34,7 @@ from lxml import etree
 
 from eliczydlo.bledy import VatJpkError
 from eliczydlo.core.kwoty import formatuj_kwote
-from eliczydlo.jpk.dane import pole_deklaracji
+from eliczydlo.jpk.dane import POLA_TEKSTOWE_DEKLARACJI, pole_deklaracji
 
 
 #: Nazwy pól deklaracji według objaśnień MF do wzoru: adnotacje
@@ -176,8 +176,6 @@ _POLA_WYBORU = frozenset(
     {"P_540", "P_55", "P_56", "P_560", "P_58", "P_59", "P_63", "P_64", "P_65",
      "P_66", "P_660", "P_67"}
 )
-#: Pola tekstowe.
-_POLA_TEKSTOWE = frozenset({"P_61", "P_ORDZU"})
 #: Pola UPO, bez których plik nie jest UPO: to one są dowodem złożenia.
 _WYMAGANE_UPO = frozenset({"Numer referencyjny", "Data i czas wpływu", "Skrót złożonego dokumentu"})
 _ZERO = Decimal("0")
@@ -473,7 +471,7 @@ def _pola_deklaracji(
         if tekst is None:
             continue
         surowe[kod] = tekst
-        if kod.startswith("P_") and kod not in _POLA_WYBORU and kod not in _POLA_TEKSTOWE:
+        if kod.startswith("P_") and kod not in _POLA_WYBORU and kod not in POLA_TEKSTOWE_DEKLARACJI:
             wartosci[kod] = _kwota(kod, tekst)
 
     pola: list[PoleDeklaracji] = []
@@ -482,7 +480,7 @@ def _pola_deklaracji(
         # Nazwa pola wyboru kończy się w schemie „: 1 - tak”; wartość „1”
         # pokazuje osobna kolumna, więc przyrostek zostaje w schemie.
         nazwa = NAZWY_POL[kod].removesuffix(": 1 - tak")
-        if kod in _POLA_WYBORU or kod in _POLA_TEKSTOWE:
+        if kod in _POLA_WYBORU or kod in POLA_TEKSTOWE_DEKLARACJI:
             if surowe.get(kod):
                 pola.append(PoleDeklaracji(kod, nazwa, surowe[kod], "", None))
             continue
@@ -700,7 +698,7 @@ def przejrz_jpk(bajty: bytes, *, nazwa_pliku: str = "JPK_V7M") -> PodgladJPK:
         nie_objete=tuple(
             f"{p.kod} {p.nazwa}: {p.wartosc} zł"
             for p in pola
-            if p.zgodne is None and p.wartosc and p.kod not in _POLA_WYBORU and p.kod not in _POLA_TEKSTOWE
+            if p.zgodne is None and p.wartosc and p.kod not in _POLA_WYBORU and p.kod not in POLA_TEKSTOWE_DEKLARACJI
         ),
     )
 

@@ -95,6 +95,7 @@ def _listy_zaplat(kon: KontekstEkranu, dzisiaj: date) -> dict[str, Any]:
             "wystawiona": p.faktura.data_wystawienia,
             "tytul": p.tekst_tytulu,
             "mpp": p.komunikat_mpp or "",
+            "ostrzezenia": p.ostrzezenia,
             "art108g": p.obowiazek_108g.zdanie,
             "token": operacje.nowy_token(),
         }
@@ -114,6 +115,18 @@ def _listy_zaplat(kon: KontekstEkranu, dzisiaj: date) -> dict[str, Any]:
             kon.cfg, kon.conn, kontekst=kon.kontekst("kontrahenci: zapłaty bez rachunku do cofnięcia")
         )
     ]
+    widok_zawiadomien = [
+        {
+            "id": str(z.id),
+            "nip": z.nip,
+            "rachunek": z.rachunek,
+            "data": z.data_zlozenia.isoformat(),
+            "token": operacje.nowy_token(),
+        }
+        for z in polecenia.pobierz_zawiadomienia_zaw_nr(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("kontrahenci: zapisane zawiadomienia ZAW-NR")
+        )
+    ]
     widok_zbiorcze: list[dict[str, str]] = []
     for p in do_zaplaty:
         zbiorczy = p.przelew_zbiorczy
@@ -123,6 +136,7 @@ def _listy_zaplat(kon: KontekstEkranu, dzisiaj: date) -> dict[str, Any]:
         "do_zaplaty": widok_do_zaplaty,
         "zbiorcze_do_zaplaty": widok_zbiorcze,
         "do_cofniecia": widok_do_cofniecia,
+        "zawiadomienia_zaw_nr": widok_zawiadomien,
     }
 
 
@@ -331,25 +345,18 @@ def sprawdz_rachunek(
     return fragment_zadania(request, zadanie)
 
 
-def _faktury_do_zaplaty(kon: KontekstEkranu) -> dict[int, FakturaDoSprawdzenia]:
-    """Faktury z tej samej listy „Do zapłaty”, którą pokazuje strona (`pobierz_do_zaplaty`), po id.
-    Lista nie ma progu: faktura poniżej 15 000 zł też jest na stronie, więc też dostaje akcje."""
-    return {
-        p.faktura.faktura_zakupu_id: p.faktura
-        for p in polecenia.pobierz_do_zaplaty(
-            kon.cfg,
-            kon.conn,
-            data_platnosci=kon.teraz.date(),
-            kontekst=kon.kontekst("kontrahenci: faktury do zapłaty"),
-        )
-    }
-
-
 def _faktura_z_listy(kon: KontekstEkranu, faktura_id: int) -> FakturaDoSprawdzenia | None:
     """Faktura z listy „Do zapłaty” albo `None`. ZAW-NR, zapłata gotówką, cofnięcie i komunikat
     kosztu idą tylko z tej listy, tak samo jak w oknie: numer i NIP sprzedawcy biorą się
     z danych faktury, nie z formularza."""
-    return _faktury_do_zaplaty(kon).get(faktura_id)
+    pozycja = polecenia.pobierz_faktura_do_zaplaty(
+        kon.cfg,
+        kon.conn,
+        faktura_id,
+        data_platnosci=kon.teraz.date(),
+        kontekst=kon.kontekst("kontrahenci: faktura do zapłaty"),
+    )
+    return None if pozycja is None else pozycja.faktura
 
 
 def _zaplata_z_listy(kon: KontekstEkranu, wpis_id: int) -> FakturaZZaplataBezRachunku | None:
@@ -439,7 +446,57 @@ def zapisz_zaw_nr(
             odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return odpowiedz_operacji(request, "Zawiadomienie ZAW-NR", wynik, stan)
+        # Po zapisie odpowiedź podmienia blok zapisanych ZAW-NR, żeby nowy wpis był widoczny bez odświeżania strony.
+        kontekst = None if "blad" in wynik else _kontekst_listy(kon)
+    return odpowiedz_operacji(
+        request,
+        "Zawiadomienie ZAW-NR",
+        wynik,
+        stan,
+        szablon="kontrahenci/_wynik_zaplat.html",
+        kontekst=kontekst,
+    )
+
+
+@router.post("/kontrahenci/zaw-nr/usun")
+def usun_zaw_nr(
+    request: Request,
+    token_operacji: str = Form(""),
+    zawiadomienie_id: str = Form(""),
+    powod: str = Form(""),
+) -> Response:
+    """Usuwa błędnie wpisane ZAW-NR: ta sama usługa co okno i `kontrahenci zaw-nr-usun`. Powód jest obowiązkowy."""
+    token = sprawdz_token(token_operacji)
+    numer = liczba_calkowita(zawiadomienie_id, "zawiadomienie ZAW-NR")
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.usun_zawiadomienie_zaw_nr(
+                kon.cfg,
+                kon.conn,
+                numer,
+                powod,
+                kontekst=kon.kontekst(f"strona: usunięcie zawiadomienia ZAW-NR nr {numer}"),
+            )
+            return {"wynik": f"Usunięto zawiadomienie ZAW-NR nr {numer}. Koszt wraca do oceny bez niego."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            f"kontrahenci_zaw_nr_usun:{numer}",
+            token,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
+        kontekst = None if "blad" in wynik else _kontekst_listy(kon)
+    return odpowiedz_operacji(
+        request,
+        "Usunięcie ZAW-NR",
+        wynik,
+        stan,
+        szablon="kontrahenci/_wynik_zaplat.html",
+        kontekst=kontekst,
+    )
 
 
 @router.post("/kontrahenci/zaplata-bez-rachunku")
@@ -534,8 +591,10 @@ def cofnij_zaplate_bez_rachunku(
                     f"strona: cofnięcie zapłaty bez rachunku za fakturę {pozycja.numer_faktury}"
                 ),
             )
+            # Uwaga o korekcie kosztu w KPiR idzie w tym samym wyniku, bo cofnięcie samo jej nie wycofuje.
+            uwaga = f"\n{cofnieta.uwaga}" if cofnieta.uwaga else ""
             return {
-                "wynik": f"Cofnięto zapłatę bez rachunku {kwota(cofnieta)} za fakturę {pozycja.numer_faktury}."
+                "wynik": f"Cofnięto zapłatę bez rachunku {kwota(cofnieta.kwota)} za fakturę {pozycja.numer_faktury}.{uwaga}"
             }
 
         # Odmowa usługi (brak zapisu, pusty powód) zwalnia token, bo nic nie zostało zmienione. Po udanym cofnięciu

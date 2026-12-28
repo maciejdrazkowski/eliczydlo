@@ -26,7 +26,7 @@
           <td data-label="Brutto" class="liczba">{{ f.brutto }}</td>
           <td data-label="Wystawiona">{{ f.wystawiona }}</td>
           <td data-label="Tytuł przelewu">{{ f.tytul }}</td>
-          <td data-label="Komunikat MPP">{{ f.mpp }}</td>
+          <td data-label="Komunikat MPP">{{ f.mpp }}{% for o in f.ostrzezenia %}<p class="ostrzezenie">{{ o }}</p>{% endfor %}</td>
           <td data-label="Art. 108g">{{ f.art108g }}</td>
           <td data-label="Próg i sprawdzenie">{{ f.oznaczenie }}</td>
           <td data-label="Sprawdź rachunek">
@@ -61,6 +61,36 @@
 <fieldset id="identyfikator-faktury"{{ _oob(oob) }}><legend>Faktury jednego dostawcy, co najmniej dwie (identyfikator zbiorczy KSeF)</legend>
 {% for f in do_zaplaty %}<label><input type="checkbox" name="faktury" value="{{ f.id }}"> {{ f.faktura }}, {{ f.dostawca }}, {{ f.brutto_opis }}</label><br>{% endfor %}
 </fieldset>
+{%- endmacro %}
+
+{% macro zawiadomienia_zaw_nr_blok(zawiadomienia, csrf, oob) -%}
+<div id="zawiadomienia-zaw-nr"{{ _oob(oob) }}>
+  {% if zawiadomienia %}
+  <table>
+    <caption>Zapisane zawiadomienia ZAW-NR</caption>
+    <thead><tr><th>Nr wpisu</th><th>NIP dostawcy</th><th>Rachunek</th><th>Złożono</th><th>Usuń wpis</th></tr></thead>
+    <tbody>
+    {% for z in zawiadomienia %}
+    <tr>
+      <td>{{ z.id }}</td><td>{{ z.nip }}</td><td>{{ z.rachunek }}</td><td>{{ z.data }}</td>
+      <td>
+        <form method="post" action="/kontrahenci/zaw-nr/usun" hx-post="/kontrahenci/zaw-nr/usun" hx-target="#zadanie-zaw-nr-usun" class="w-wierszu">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="token_operacji" value="{{ z.token }}">
+          <input type="hidden" name="zawiadomienie_id" value="{{ z.id }}">
+          <div class="pole"><label for="zaw-nr-powod-{{ z.id }}">Powód usunięcia</label>
+          <input type="text" id="zaw-nr-powod-{{ z.id }}" name="powod" autocomplete="off" required></div>
+          <button type="submit">Usuń wpis {{ z.id }}</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="przytlumiony">Nie ma zapisanych zawiadomień ZAW-NR.</p>
+  {% endif %}
+</div>
 {%- endmacro %}
 
 {% macro blok_zaplat(do_zaplaty, csrf, token_zaw_nr, token_zaplata, token_identyfikator, fraza_identyfikator, oob) -%}

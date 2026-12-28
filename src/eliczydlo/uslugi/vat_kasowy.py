@@ -342,45 +342,44 @@ def lista_zaplat(conn: sqlite3.Connection) -> tuple[ZaplataReczna, ...]:
 
 
 def _sprawdz_mozna_cofnac_zaplate_bez_rachunku(
-    cfg: Konfiguracja, conn: sqlite3.Connection, zaplata: ZaplataReczna
+    cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int, numer_faktury: str, data_zaplaty: str
 ) -> None:
     """Zapłata gotówką już zasiliła zapisy: miesiąc zamknięty ma pieczęć, a zakup z dekretem w księgach ma zapis,
     którego program nie przepisuje. Wpis KPiR zakupu nie blokuje cofnięcia: zwykły koszt wchodzi w dniu wystawienia
     (art. 22 ust. 6b PIT), a program nie zapisuje w KPiR żadnej zapłaty. Korektę z art. 22p ust. 2 człowiek zapisał
     sam, więc po cofnięciu sprawdza ją w KPiR. Metoda kasowa PIT (art. 22 ust. 4a) przesuwa koszt na zapłatę; program
     tej metody dla działalności nie zna, więc tej odmowy nie ma."""
-    if uslugi_zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, zaplata.data_zaplaty[:7]):
+    if uslugi_zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, data_zaplaty[:7]):
         raise NieprawidloweDaneError(
-            f"Zapłata z {zaplata.data_zaplaty} przypada w zamkniętym miesiącu. Zamkniętego miesiąca nie zmienia się "
+            f"Zapłata z {data_zaplaty} przypada w zamkniętym miesiącu. Zamkniętego miesiąca nie zmienia się "
             "wstecz: cofnięcie zapłaty gotówką wymagałoby zmiany zamkniętych ksiąg.",
             kod="podatki.vat_kasowy_miesiac_zamkniety",
         )
     # Odmowa z tej samej funkcji co w cofnięciu gotówki w `kontrahenci`: wskazuje `rr cofnij-zaplate`, a zapis RR
     # obejmuje też wystawienie i rozliczenie korekty, nie tylko zapłatę faktury.
-    odmowa_rr = uslugi_kontrahenci.komunikat_cofniecia_zaplaty_rr(conn, zaplata.faktura_id)
+    odmowa_rr = uslugi_kontrahenci.komunikat_cofniecia_zaplaty_rr(conn, faktura_id)
     if odmowa_rr is not None:
         raise NieprawidloweDaneError(odmowa_rr, kod="podatki.vat_kasowy_zaplata_rr")
-    if ksiegi_dekretacja.faktura_zakupu_ma_dekret(conn, zaplata.faktura_id):
+    if ksiegi_dekretacja.faktura_zakupu_ma_dekret(conn, faktura_id):
         raise NieprawidloweDaneError(
-            f"Zakup {zaplata.numer_faktury} ma czynny dekret w księgach. Program nie przepisuje dekretu, więc zapłaty "
-            f"z {zaplata.data_zaplaty} nie cofa; najpierw wystornuj dekret.",
+            f"Zakup {numer_faktury} ma czynny dekret w księgach. Program nie przepisuje dekretu, więc zapłaty "
+            f"z {data_zaplaty} nie cofa; najpierw wystornuj dekret.",
             kod="podatki.vat_kasowy_zaplata_w_ksiegach",
         )
 
 
-def _uwaga_o_korekcie_kosztu(conn: sqlite3.Connection, zaplata: ZaplataReczna) -> str:
+def uwaga_o_korekcie_kosztu(conn: sqlite3.Connection, faktura_id: int, data_zaplaty: str) -> str:
     """Zapłata gotówką za transakcję ponad próg zmniejsza koszt w miesiącu zapłaty (art. 22p ust. 2 ustawy o PIT).
     Tę korektę człowiek wpisuje w KPiR sam, więc po cofnięciu zapłaty sam ją też wycofuje. Zakup bez wpisu KPiR
-    nie ma czego korygować. Bez kursu nie wiadomo, czy próg przekroczono, więc uwaga zostaje."""
+    nie ma czego korygujeć. Bez kursu nie wiadomo, czy próg przekroczono, więc uwaga zostaje. Wspólna dla cofnięcia z
+    `podatki vat-kasowy cofnij` i z `kontrahenci zaplata-bez-rachunku-cofnij`."""
     if not conn.execute(
-        "SELECT 1 FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ? LIMIT 1", (zaplata.faktura_id,)
+        "SELECT 1 FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ? LIMIT 1", (faktura_id,)
     ).fetchone():
         return ""
-    (wystawiona,) = conn.execute(
-        "SELECT data_wystawienia FROM faktura_zakupu WHERE id = ?", (zaplata.faktura_id,)
-    ).fetchone()
+    (wystawiona,) = conn.execute("SELECT data_wystawienia FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()
     try:
-        _, brutto_pln = kwoty_pln_zakupu(conn, zaplata.faktura_id)
+        _, brutto_pln = kwoty_pln_zakupu(conn, faktura_id)
     except BankError:
         pass
     else:
@@ -388,7 +387,7 @@ def _uwaga_o_korekcie_kosztu(conn: sqlite3.Connection, zaplata: ZaplataReczna) -
         if brutto_pln <= prog:
             return ""
     return (
-        f"Jeśli w KPiR za {zaplata.data_zaplaty[:7]} jest wpisana korekta kosztu od tej zapłaty (art. 22p ust. 2 ustawy "
+        f"Jeśli w KPiR za {data_zaplaty[:7]} jest wpisana korekta kosztu od tej zapłaty (art. 22p ust. 2 ustawy "
         "o PIT), wycofaj ją: program nie zmienia jej sam."
     )
 
@@ -406,8 +405,10 @@ def cofnij_zaplate(
                 kod="podatki.vat_kasowy_nieznana_zaplata",
             )
         if rodzaj == "bez_rachunku":
-            _sprawdz_mozna_cofnac_zaplate_bez_rachunku(cfg, conn, zaplata)
-            zaplata = replace(zaplata, uwaga=_uwaga_o_korekcie_kosztu(conn, zaplata))
+            _sprawdz_mozna_cofnac_zaplate_bez_rachunku(
+                cfg, conn, zaplata.faktura_id, zaplata.numer_faktury, zaplata.data_zaplaty
+            )
+            zaplata = replace(zaplata, uwaga=uwaga_o_korekcie_kosztu(conn, zaplata.faktura_id, zaplata.data_zaplaty))
         conn.execute(f"DELETE FROM {_TABELE[rodzaj][0]} WHERE id = ?", (zaplata_id,))
         dziennik.zapisz(
             conn,

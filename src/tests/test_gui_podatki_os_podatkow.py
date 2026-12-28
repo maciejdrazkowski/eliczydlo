@@ -31,6 +31,7 @@ from PySide6.QtWidgets import QMessageBox
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.gui import styl
 from eliczydlo.gui.screens import podatki as ekran_modul
 from eliczydlo.gui.screens.podatki import EkranPodatki
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
@@ -267,14 +268,21 @@ def test_blad_osi_pokazuje_okno_i_odblokowuje_przycisk(
         watek.wait()
 
 
+def _wysokosc_tabeli_z_wierszy(wiersze: int) -> int:
+    """Nagłówek i `wiersze` wierszy danych wprost z tokenów, którymi `zastosuj_wyglad_tabeli` ustawia tabelę."""
+    return styl.WYSOKOSC_NAGLOWKA_TABELI + wiersze * styl.WYSOKOSC_WIERSZA_TABELI
+
+
 def test_tabela_platnosci_i_wyliczenia_skladki_mieszcza_pelne_wiersze(qtbot, tmp_path, pomost_zadan):
-    """Płatności: trzy pozycje (PIT-36L, zdrowotna, VAT) i pasek przewijania, czyli 40 + 3 × 44 + 12 = 184 px.
-    Wyliczenie składki: najwyżej sześć rubryk, czyli 40 + 6 × 44 = 304 px. Dawne 128 i 172 px ucinały wiersze."""
+    """Płatności: trzy pozycje (PIT-36L, zdrowotna, VAT) i pasek przewijania. Wyliczenie składki: najwyżej sześć rubryk.
+    Dawne 128 i 172 px ucinały wiersze."""
     cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, _przygotuj_rok_2026)
     try:
         ekran = _ekran(qtbot, cfg, watek)
-        assert ekran._tabela_platnosci.maximumHeight() >= 184
-        assert ekran._tabela_wyliczenie_skladki.maximumHeight() >= 304
+        assert ekran._tabela_platnosci.maximumHeight() >= (
+            _wysokosc_tabeli_z_wierszy(3) + styl.SZEROKOSC_PASKA_PRZEWIJANIA
+        )
+        assert ekran._tabela_wyliczenie_skladki.maximumHeight() >= _wysokosc_tabeli_z_wierszy(6)
     finally:
         watek.zatrzymaj()
         watek.wait()

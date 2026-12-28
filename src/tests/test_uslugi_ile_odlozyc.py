@@ -120,7 +120,7 @@ def test_rezerwa_miesiaca_z_wplata_vat_pit_liniowy_i_zdrowotna(tmp_path, conn):
     modułu."""
     cfg = _cfg(tmp_path)
     zapisz_profil(conn)
-    zaksieguj_marzec(conn)
+    zaksieguj_marzec(conn, cfg)
     wplata_klienta(conn, faktura_id=1)
 
     dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
@@ -142,7 +142,7 @@ def test_rezerwa_miesiaca_skala_zaliczka_zero_z_kwota_zmniejszajaca(tmp_path, co
     3600 zł odjmowana w całości → zaliczka 0,00; razem 662,54 zł."""
     cfg = _cfg(tmp_path)
     zapisz_profil(conn, forma="skala")
-    zaksieguj_marzec(conn)
+    zaksieguj_marzec(conn, cfg)
     wplata_klienta(conn, faktura_id=1)
 
     dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
@@ -157,7 +157,7 @@ def test_rezerwa_wplata_bez_faktury_ma_vat_nieznana_i_zatiera_razem(tmp_path, co
     NIE jest sumą z zerem w miejscu niewiadomej."""
     cfg = _cfg(tmp_path)
     zapisz_profil(conn)
-    zaksieguj_marzec(conn)
+    zaksieguj_marzec(conn, cfg)
     wplata_klienta(conn, faktura_id=None, kwota="500.00", data="2026-03-21")
 
     dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
@@ -173,7 +173,7 @@ def test_rezerwa_brak_profilu_to_nieznana_nie_gadanie_liniowego(tmp_path, conn):
     podnosi `podatki.brak_profilu`), więc rezerwa ma odpowiadać „nieznana" z powodem.
     VAT z faktury nadal jest policzony."""
     cfg = _cfg(tmp_path)
-    zaksieguj_marzec(conn)
+    zaksieguj_marzec(conn, cfg)
     wplata_klienta(conn, faktura_id=1)
 
     dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
@@ -193,7 +193,7 @@ def test_rezerwa_pit_liniowy_odlicza_zaplacona_skladke(tmp_path, conn):
     230,00 + 108,00 + 432,54 = 770,54 zł."""
     cfg = _cfg(tmp_path)
     zapisz_profil(conn)
-    zaksieguj_marzec(conn)
+    zaksieguj_marzec(conn, cfg)
     wplata_klienta(conn, faktura_id=1)
     wplaty.zapisz(
         conn,
@@ -240,7 +240,7 @@ def test_rezerwa_przy_odmowie_zaliczek_kwartalnych_pokazuje_powod(
         nazwa_urzedu="Pierwszy Urząd Skarbowy Warszawa-Śródmieście",
         adres_urzedu="ul. Jagiellońska 15, 03-719 Warszawa",
     )
-    zaksieguj_marzec(conn)
+    zaksieguj_marzec(conn, cfg)
     wplata_klienta(conn, faktura_id=1)
     if przychod_2025 is not None:
         podatki_maly.zapisz_kurs(
@@ -303,7 +303,7 @@ def test_rezerwa_ryczalt_to_nieznana_z_powodem(tmp_path, conn):
     są „nieznana” z nazwą formy w powodzie, a VAT z faktury zostaje policzony."""
     cfg = _cfg(tmp_path)
     zapisz_profil(conn, forma="ryczalt")
-    zaksieguj_marzec(conn)
+    zaksieguj_marzec(conn, cfg)
     wplata_klienta(conn, faktura_id=1)
 
     dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
@@ -321,7 +321,7 @@ def test_zmiana_formy_w_roku_to_nieznana_z_miesiacem(tmp_path, conn):
     cfg = _cfg(tmp_path)
     zapisz_profil(conn, forma="liniowy", do=date(2026, 2, 28))
     zapisz_profil(conn, forma="skala", od=date(2026, 3, 1))
-    zaksieguj_marzec(conn)
+    zaksieguj_marzec(conn, cfg)
 
     dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
 
@@ -337,7 +337,7 @@ def test_odmowa_spoza_zbioru_wychodzi_w_gore(tmp_path, conn, monkeypatch):
     staje się „nieznana”: wyjątek leci dalej, bo to błąd, nie stan."""
     cfg = _cfg(tmp_path)
     zapisz_profil(conn)
-    zaksieguj_marzec(conn)
+    zaksieguj_marzec(conn, cfg)
 
     def _odmowa(*_args, **_kwargs):
         raise PodatkiError("odmowa testowa", kod="podatki.nieprzewidziana_testowa")
@@ -355,7 +355,7 @@ def test_odmowa_spoza_zbioru_wychodzi_w_gore(tmp_path, conn, monkeypatch):
 def test_zestawienie_2026_do_marca_liczby_recznie(tmp_path, conn):
     cfg = _cfg(tmp_path)
     zapisz_profil(conn)
-    zaksieguj_marzec(conn)
+    zaksieguj_marzec(conn, cfg)
 
     dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
 
@@ -392,7 +392,7 @@ def test_zestawienie_bez_profilu_pit_i_skladka_nieznana_z_miesiacem(tmp_path, co
     (ten kod nie należy do `_KODY_NIEZNANEJ`), tylko odpowiedzieć „nieznana" z powodem. Pierwszy
     miesiąc liczenia to 2026-01 (działalność od 1.01.2026), więc powód mówi, który miesiąc odmówił."""
     cfg = _cfg(tmp_path)
-    zaksieguj_marzec(conn)
+    zaksieguj_marzec(conn, cfg)
 
     dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
 
@@ -411,7 +411,7 @@ def test_zestawienie_sumuje_vat_od_stycznia_do_biezacego_miesiaca(tmp_path, conn
     na 25.03. Kwietniowa faktura 230,00 zł jest po dacie zestawienia i nie wchodzi do sumy."""
     cfg = _cfg(tmp_path)
     zapisz_profil(conn)
-    zaksieguj_marzec(conn)  # faktura FV/2026/1 z 10.03, VAT 230,00 zł
+    zaksieguj_marzec(conn, cfg)  # faktura FV/2026/1 z 10.03, VAT 230,00 zł
     rv.zasilanie_sprzedaz(
         conn, faktura_z_vatem(conn, numer="FV/2026/2", data="2026-02-10", nr_w_roku=2)
     )
@@ -440,7 +440,7 @@ def test_zestawienie_jdg_od_srodka_roku_liczy_vat_od_miesiaca_startu(tmp_path, c
     # P_39 sierpnia i września to nadwyżka z deklaracji złożonej poza programem. Program jej nie
     # zgaduje, więc wpisuje ją człowiek; tu zero, bo w lipcu i sierpniu nie było nadwyżki.
     for okres in ("2026-08", "2026-09"):
-        uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, okres, "0", kontekst=kontekst_testowy("nadwyżka P_39"))
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, okres, "0", kontekst=kontekst_testowy("nadwyżka P_39"))
 
     dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=date(2026, 9, 25))
 
@@ -453,7 +453,7 @@ def test_zestawienie_wplacone_odejmuje_od_naleznych(tmp_path, conn):
     różnice do zera; składka zostaje niedopłacona (1180,04 − 432,54)."""
     cfg = _cfg(tmp_path)
     zapisz_profil(conn)
-    zaksieguj_marzec(conn)
+    zaksieguj_marzec(conn, cfg)
     wplaty.zapisz(
         conn,
         rodzaj=wplaty.RODZAJ_VAT,
@@ -491,7 +491,7 @@ def test_zestawienie_bez_wpisu_p39_za_luty_daje_nieznany_wiersz_vat(tmp_path, co
     nie wywraca się w całości. Wiersze pozostałe (PIT, składka, CIT) zostają w odpowiedzi."""
     cfg = _cfg(tmp_path)
     zapisz_profil(conn)
-    zaksieguj_marzec(conn)
+    zaksieguj_marzec(conn, cfg)
     conn.execute("DELETE FROM jpk_nadwyzka_otwarcia WHERE okres = '2026-02'")
     conn.commit()
 
@@ -510,7 +510,7 @@ def test_zestawienie_obnizenie_nieaktualne_daje_nieznany_wiersz_vat_a_reszta_zos
     a PIT zostaje policzony: zestawienie nie pada w całości."""
     cfg = _cfg(tmp_path)
     zapisz_profil(conn)
-    zaksieguj_marzec(conn)
+    zaksieguj_marzec(conn, cfg)
     wplaty.zapisz(
         conn,
         rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
@@ -541,7 +541,7 @@ def test_zestawienie_po_zakonczeniu_nie_liczy_pit_i_skladki_za_miesiace_po_koncu
     Wcześniej odmowa za marzec psuła całe zestawienie."""
     cfg = _cfg(tmp_path, koniec=date(2026, 2, 28))
     zapisz_profil(conn)
-    zaksieguj_marzec(conn)
+    zaksieguj_marzec(conn, cfg)
 
     dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
 
@@ -556,7 +556,7 @@ def test_ile_odlozyc_po_zakonczeniu_pit_i_zdrowotna_nie_dotycza(tmp_path, conn):
     zero, a nie „—”. Zdanie z powodem jest to samo co na Płatnościach."""
     cfg = _cfg(tmp_path, koniec=date(2026, 2, 28))
     zapisz_profil(conn)
-    zaksieguj_marzec(conn)
+    zaksieguj_marzec(conn, cfg)
 
     dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
 
@@ -572,8 +572,8 @@ def test_zestawienie_miesiace_przyszle_nie_sa_wliczane(tmp_path, conn):
     zapisz_profil(conn)
     # Deklaracji za styczeń i luty w programie nie ma, więc P_39 lutego i marca wpisuje człowiek (zero), jak w
     # `zaksieguj_marzec`. Bez tego zestawienie odmawia kwoty należnej.
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-02", "0", kontekst=kontekst_testowy("nadwyżka lutego"))
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-03", "0", kontekst=kontekst_testowy("nadwyżka marca"))
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-02", "0", kontekst=kontekst_testowy("nadwyżka lutego"))
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-03", "0", kontekst=kontekst_testowy("nadwyżka marca"))
 
     dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
 
@@ -599,7 +599,7 @@ def test_vat_nalezny_zgadza_sie_z_p51_rejestru(tmp_path, conn):
     z `jpk.dane.zbierz`, czyli ta sama liczba co na Płatnościach."""
     cfg = _cfg(tmp_path)
     zapisz_profil(conn)
-    zaksieguj_marzec(conn)
+    zaksieguj_marzec(conn, cfg)
 
     dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
 
@@ -632,7 +632,7 @@ def test_rezerwa_spolki_cywilnej_nie_liczy_pit_wspolnikow(tmp_path, conn):
     Ręcznie: VAT 230,00 zł z wpłaty 1230 zł; PIT i składka nie dotyczą, razem 230,00 zł."""
     cfg = _cfg_spolki_cywilnej(tmp_path)
     zapisz_profil(conn)
-    zaksieguj_marzec(conn)
+    zaksieguj_marzec(conn, cfg)
     wplata_klienta(conn, faktura_id=1)
 
     dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
@@ -647,7 +647,7 @@ def test_rezerwa_spolki_cywilnej_bez_profilu_nie_zada_profilu_pit(tmp_path, conn
     """Bez profilu JDG brakuje PIT-u z profilu, a spółka cywilna PIT-u nie ma wcale: prawda
     to „nie dotyczy”, a nie „nieznana” z prośbą o założenie profilu podatkowego."""
     cfg = _cfg_spolki_cywilnej(tmp_path)
-    zaksieguj_marzec(conn)
+    zaksieguj_marzec(conn, cfg)
     wplata_klienta(conn, faktura_id=1)
 
     dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
@@ -662,7 +662,7 @@ def test_zestawienie_spolki_cywilnej_nie_liczy_pit_i_zdrowotnej(tmp_path, conn):
     „nie dotyczą” zamiast odmowy silnika zaliczki."""
     cfg = _cfg_spolki_cywilnej(tmp_path)
     zapisz_profil(conn)
-    zaksieguj_marzec(conn)
+    zaksieguj_marzec(conn, cfg)
 
     dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
 
@@ -701,7 +701,7 @@ def test_zestawienie_kwartalnika_liczy_vat_z_deklaracji_kwartalnej(tmp_path, con
     („wyrównane”). Liczenie miesięczne dawało 0 + 230 = 230,00 zł, bo nadwyżka stycznia przepadała."""
     cfg = _cfg(tmp_path)
     zapisz_profil(conn, czestotliwosc_jpk="kwartalna")
-    zaksieguj_marzec(conn)
+    zaksieguj_marzec(conn, cfg)
     _zakup_styczniowy_vat_230(conn)
 
     dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
@@ -789,7 +789,7 @@ def test_dwie_wplaty_jednej_faktury_daja_vat_raz(tmp_path, conn):
     460,00 zł. Wiersz to faktura z sumą wpłat, nie dwie pozycje z tym samym VAT-em."""
     cfg = _cfg(tmp_path)
     zapisz_profil(conn)
-    zaksieguj_marzec(conn)
+    zaksieguj_marzec(conn, cfg)
     wplata_klienta(conn, faktura_id=1, kwota="600.00", data="2026-03-20")
     wplata_klienta(conn, faktura_id=1, kwota="630.00", data="2026-03-21")
 
@@ -809,7 +809,7 @@ def test_wplata_rozdzielona_na_fakture_wchodzi_jako_jej_przydzial(tmp_path, conn
     wpłacie bezpośrednio za tę samą kwotę (`test_rezerwa_miesiaca_z_wplata_vat_pit_liniowy_i_zdrowotna`)."""
     cfg = _cfg(tmp_path)
     zapisz_profil(conn)
-    zaksieguj_marzec(conn)
+    zaksieguj_marzec(conn, cfg)
     pozycja = wplata_klienta(conn, faktura_id=None, kwota="1230.00", data="2026-03-20")
     conn.execute(
         "INSERT INTO wyciag_pozycja_przypisanie (pozycja_id, faktura_sprzedazy_id, kwota_grosze) VALUES (?, 1, 123000)",
@@ -832,7 +832,7 @@ def test_wplata_czesciowa_faktury_to_vat_nieznana_z_kwota_brutto(tmp_path, conn)
     z niewiadomą."""
     cfg = _cfg(tmp_path)
     zapisz_profil(conn)
-    zaksieguj_marzec(conn)
+    zaksieguj_marzec(conn, cfg)
     wplata_klienta(conn, faktura_id=1, kwota="600.00")
 
     dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
@@ -849,7 +849,7 @@ def test_wyplyw_oznaczony_brak_dopasowania_nie_wchodzi_do_rezerwy(tmp_path, conn
     wymieniony w uwagach."""
     cfg = _cfg(tmp_path)
     zapisz_profil(conn)
-    zaksieguj_marzec(conn)
+    zaksieguj_marzec(conn, cfg)
     wplata_klienta(conn, faktura_id=1)
     zwrot = wplata_klienta(conn, faktura_id=None, kwota="500.00", data="2026-03-21")
     conn.execute("INSERT INTO wyciag_pozycja_bez_dopasowania (pozycja_id) VALUES (?)", (zwrot,))
@@ -870,7 +870,7 @@ def test_faktura_w_walucie_obcej_nie_daje_pewnego_vat(tmp_path, conn):
     „nieznana” z powodem, a nie 230,00 zł."""
     cfg = _cfg(tmp_path)
     zapisz_profil(conn)
-    zaksieguj_marzec(conn)
+    zaksieguj_marzec(conn, cfg)
     conn.execute("UPDATE faktura_sprzedazy SET waluta = 'EUR' WHERE id = 1")
     wplata_klienta(conn, faktura_id=1)
     conn.commit()
@@ -887,7 +887,7 @@ def test_miesiac_bez_wplat_klientow_ma_uwage_o_imporcie_wyciagu(tmp_path, conn):
     z wyciągów nie jest wtedy faktem, więc uwaga każe sprawdzić import."""
     cfg = _cfg(tmp_path)
     zapisz_profil(conn)
-    zaksieguj_marzec(conn)
+    zaksieguj_marzec(conn, cfg)
     conn.commit()
 
     dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
@@ -902,7 +902,7 @@ def test_wplyw_dopasowany_do_faktury_zakupu_nie_zgasza_razem(tmp_path, conn):
     i 852,54 zł, a uwaga podaje liczbę wpływów zakupowych."""
     cfg = _cfg(tmp_path)
     zapisz_profil(conn)
-    zaksieguj_marzec(conn)
+    zaksieguj_marzec(conn, cfg)
     wplata_klienta(conn, faktura_id=1)
     conn.execute(
         """
@@ -934,7 +934,7 @@ def test_wydatek_z_wyciagu_nie_wchodzi_do_wplat_ani_do_vat(tmp_path, conn):
     zapłacił 1230 zł."""
     cfg = _cfg(tmp_path)
     zapisz_profil(conn)
-    zaksieguj_marzec(conn)
+    zaksieguj_marzec(conn, cfg)
     wplata_klienta(conn, faktura_id=1)
     wplata_klienta(conn, faktura_id=None, kwota="-250.00", data="2026-03-22")
 
@@ -975,7 +975,7 @@ def test_brak_okresu_ubezpieczenia_to_nieznana_pit_i_zdrowotna(tmp_path, conn):
     (`podatki.brak_okresu_ubezpieczenia`): PIT i składka są „nieznana”."""
     cfg = _cfg(tmp_path)
     zapisz_profil(conn)
-    zaksieguj_marzec(conn)
+    zaksieguj_marzec(conn, cfg)
     # Zakres składek i ulgi wiszą na okresie kluczem obcym: najpierw one.
     conn.execute("DELETE FROM zakres_skladek_okresu")
     conn.execute("DELETE FROM ulga_skladkowa")
@@ -993,7 +993,7 @@ def test_zakres_skladek_inny_kod_tytulu_to_nieznana(tmp_path, conn):
     (`podatki.zakres_skladek_nieobslugiwany`): program nie policzy tych składek."""
     cfg = _cfg(tmp_path)
     zapisz_profil(conn)
-    zaksieguj_marzec(conn)
+    zaksieguj_marzec(conn, cfg)
     conn.execute("UPDATE okres_ubezpieczenia SET kod_tytulu = '011000'")
     conn.commit()
 
@@ -1019,7 +1019,7 @@ def test_kazdy_kod_odmowy_silnika_jest_nieznana_nie_wyjatkiem(tmp_path, conn, mo
     Usunięcie kodu z listy przepuści wyjątek i ten test czerwienieje."""
     cfg = _cfg(tmp_path)
     zapisz_profil(conn)
-    zaksieguj_marzec(conn)
+    zaksieguj_marzec(conn, cfg)
 
     def _odmowa(*_args, **_kwargs):
         raise PodatkiError("odmowa testowa", kod=kod)
@@ -1458,7 +1458,7 @@ def test_wplyw_z_rachunku_w_euro_ma_kod_waluty_a_nie_zl(tmp_path, conn):
     wszystkie kwoty miały „zł” i uwaga podawała „500,00 zł”."""
     cfg = _cfg(tmp_path)
     zapisz_profil(conn)
-    zaksieguj_marzec(conn)
+    zaksieguj_marzec(conn, cfg)
     wplata_klienta(conn, faktura_id=1)
     wplata_klienta(
         conn, faktura_id=None, kwota="1000.00", data="2026-03-21", rachunek=RACHUNEK_EUR, waluta_rachunku="EUR"
@@ -1502,7 +1502,7 @@ def test_zestawienie_po_zakonczeniu_nie_liczy_miesiecy_po_nim(tmp_path, conn):
     za Jan–Mar. Przed poprawką wiersz składki dolicza sumy za kwiecień–grudzień."""
     cfg = _cfg_jdg_zakonczona(tmp_path)
     zapisz_profil(conn)
-    zaksieguj_marzec(conn)
+    zaksieguj_marzec(conn, cfg)
     cfg_bez_konca = _cfg(tmp_path)
 
     na_koniec = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=date(2026, 12, 21))
@@ -1521,7 +1521,7 @@ def test_zestawienie_roku_po_zakonczeniu_to_zero_nie_brakuje(tmp_path, conn):
     są zerem (fakt z zakresu), a nie „nieznana” ani „brakuje”. Ręcznie: 0 miesięcy × kwota = 0,00 zł."""
     cfg = _cfg_jdg_zakonczona(tmp_path)
     zapisz_profil(conn)
-    zaksieguj_marzec(conn)
+    zaksieguj_marzec(conn, cfg)
 
     dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2027, dzisiaj=date(2027, 3, 25))
 
@@ -1579,7 +1579,7 @@ def test_vat_kwartalny_z_koncem_28_02_liczy_caly_kwartal(tmp_path, conn):
     zapisz_profil(conn, czestotliwosc_jpk="kwartalna")
     # Deklaracji za poprzedni kwartał w programie nie ma, więc P_39 kwartału (okres `2026-03`)
     # wpisuje człowiek jako zero, jak w `test_vat_kwartalny_z_koncem_31_05_liczy_kwartal_kwietniowy`.
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-03", "0", kontekst=kontekst_testowy("nadwyżka P_39"))
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-03", "0", kontekst=kontekst_testowy("nadwyżka P_39"))
     rv.zasilanie_sprzedaz(
         conn, faktura_z_vatem(conn, numer="FV/2026/1", data="2026-01-10", nr_w_roku=1)
     )
@@ -1600,7 +1600,7 @@ def test_vat_kwartalny_z_koncem_31_05_liczy_kwartal_kwietniowy(tmp_path, conn):
         conn, faktura_z_vatem(conn, numer="FV/2026/1", data="2026-04-10", nr_w_roku=1)
     )
     uslugi_jpk.ustaw_nadwyzke_otwarcia(
-        conn, "2026-06", "0", kontekst=kontekst_testowy("nadwyżka P_39")
+        cfg, conn, "2026-06", "0", kontekst=kontekst_testowy("nadwyżka P_39")
     )
 
     dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=date(2026, 6, 25))
@@ -1695,7 +1695,7 @@ def test_utrata_zwolnienia_liczy_vat_miesiaca_utraty_miesiecznie(cfg_conn):
         conn, numer="FV/2026/1", data="2026-08-01", stawka="zw", netto="200000.00", vat="0.00", tryb_zwolniony=True
     )
     _sprzedaz(conn, numer="FV/2026/2", data="2026-08-05", stawka="23", netto="50000.00", vat="11500.00")
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst_testowy("nadwyżka P_39"))
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-08", "0", kontekst=kontekst_testowy("nadwyżka P_39"))
 
     # Sam należny VAT (`_vat_nalezny`, wiersz zestawienia): scenariusz nie ma KPiR, więc PIT bym nie policzył.
     vat = uslugi_ile_odlozyc._vat_nalezny(cfg, conn, 2026, 8)

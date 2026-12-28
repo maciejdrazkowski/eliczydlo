@@ -515,12 +515,15 @@ def ostrzezenie_zmiany_po_deklaracji(
     okres: str,
     dane: DaneKwartaluV7K,
     korekty: Mapping[str, jpk_dane.KorektyZakupu] | None,
+    cfg: Konfiguracja,
 ) -> str:
     """Plik za miesiąc 1 lub 2 nie niesie deklaracji, więc kwoty kwartału mogą się zmienić po złożeniu
     deklaracji, a urząd o tym nie wie. Gdy za ostatni miesiąc kwartału jest przyjęte złożenie, a przeliczone kwoty
     różnią się od zapisanych, zwraca ostrzeżenie o korekcie pliku za ten ostatni miesiąc, bo tylko tam jest deklaracja.
     Przeliczenie idzie za ostatni miesiąc z zapisanym terminem zwrotu i tymi samymi korektami, bo plik za miesiąc 1 albo 2
-    nie ma P_39 z poprzedniej deklaracji ani zwrotu, więc porównanie z nim dałoby fałszywe wezwanie."""
+    nie ma P_39 z poprzedniej deklaracji ani zwrotu, więc porównanie z nim dałoby fałszywe wezwanie.
+    Gdy P_39 kwartału nie da się ustalić (np. przyjęty plik poprzedniego kwartału nie jest czytelny pod zapisaną
+    ścieżką), zwraca ten powód jako ostrzeżenie zamiast wyjątku."""
     if dane.z_deklaracja:
         return ""
     _, ostatni = podatki_postepowania.okres_kwartalu(okres)
@@ -540,8 +543,10 @@ def ostrzezenie_zmiany_po_deklaracji(
     if any(v is None for v in zapisana):
         return ""
     przeliczona = jpk_dane.zbierz_kwartal(
-        conn, ostatni, korekty=korekty, zwrot_termin=zwrot_zapisany
+        conn, ostatni, korekty=korekty, zwrot_termin=zwrot_zapisany, cfg=cfg
     ).kwartal_dane
+    if przeliczona.p_39_powod:
+        return f"UWAGA: deklaracji kwartalnej za {ostatni} nie da się teraz przeliczyć. {przeliczona.p_39_powod}"
     przeliczone = (
         przeliczona.p_37_suma_podstaw,
         przeliczona.p_38_podatek_nalezny,
@@ -781,7 +786,7 @@ def generuj(
             ),
         )
 
-    ostrzezenie_po_deklaracji = ostrzezenie_zmiany_po_deklaracji(conn, okres, dane, korekty)
+    ostrzezenie_po_deklaracji = ostrzezenie_zmiany_po_deklaracji(conn, okres, dane, korekty, cfg)
     ostrzezenie_kasowe = ostrzezenie_kasowe_bez_zaplaty(conn, okres)
     return WynikGeneracjiV7K(
         okres=okres,
