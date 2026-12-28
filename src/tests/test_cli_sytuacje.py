@@ -4,7 +4,7 @@ Testy jadą przez `main(argv)`, czyli tą samą drogą, którą uruchamia właś
 (`uslugi.sytuacje.silnik`), a wiersz poleceń tylko go drukuje. Liczby policzono ręcznie, niezależnie od kodu:
 - VAT 8 000 zł za 2026-10 (faktura sprzedaży za październik, bez wpłaty), termin 25.11.2026.
   Dzień 23.12.2026 to 28 dni po terminie: odsetki 8 000 × 10,50 % × 28 / 365 = 64,44 zł, do złotych 64 zł.
-  Razem do zapłaty: 8 000 + 64 = 8 064 zł. Silnik pisze kwoty bez spacji tysięcy (`formatuj_kwote`, jak w D04).
+  Razem do zapłaty: 8 000 + 64 = 8 064 zł. Kwoty w napisach silnika mają niełamliwy odstęp tysięcy (`formatuj_kwote_z_odstepem`).
 - Karta B01 ma `sprawdzono = 28.12.2026`, więc zastrzeżenie na końcu wydruku nosi tę datę.
 """
 
@@ -65,14 +65,14 @@ def test_b01_lista_i_pokaz_pokazuja_kwote_wyjscia_i_zastrzezenie(tmp_path: Path,
     assert main(["--config", str(plik), "sytuacje", "lista", "--na-dzien", DZIS]) == 0
     lista = capsys.readouterr().out
     assert "JPK_V7 nie poszedł w terminie" in lista
-    assert "8000,00 zł za 2026-10" in lista
+    assert "8 000,00 zł za 2026-10" in lista
     assert NIE_WIDAC_SPRAW not in lista
 
     assert main(["--config", str(plik), "sytuacje", "pokaz", "--karta", "B01", "--klucz", KLUCZ, "--na-dzien", DZIS]) == 0
     pokaz = capsys.readouterr().out
     # Karta B01 ma sześć wyjść (w1–w6) i żadnego wstrzymanego na 23.12.2026: wszystkie idą na wydruk.
     assert pokaz.count("Wyjście ") == 6
-    assert "Razem do zapłaty: 8064,00 zł" in pokaz
+    assert "Razem do zapłaty: 8 064,00 zł" in pokaz
     assert "Odsetki na dziś: 64,00 zł" in pokaz
     assert "na dzień 28.12.2026" in pokaz
     assert pokaz.rstrip().splitlines()[-1].endswith(ZASTRZEZENIE_KONIEC)

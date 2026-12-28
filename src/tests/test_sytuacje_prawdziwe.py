@@ -110,11 +110,11 @@ def test_prawdziwe_zaleglosci_daja_b01_z_kwota_i_odsetkami(jdg):
 
     assert [w.klucz for w in wynik.wiersze] == [KLUCZ]
     wiersz = wynik.wiersze[0]
-    assert wiersz.kwota_tekst == "8000,00 zł za 2026-10"
+    assert wiersz.kwota_tekst == "8 000,00 zł za 2026-10"
     liczby = dict(silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS).liczby)
     assert liczby["Odsetki na dziś"] == "64,00 zł"
     assert liczby["Odsetki przy ujawnieniu przez urząd"] == "97,00 zł"
-    assert liczby["Razem do zapłaty"] == "8064,00 zł"
+    assert liczby["Razem do zapłaty"] == "8 064,00 zł"
 
 
 def test_wykryj_i_otworz_nie_zapisuja_nic(jdg):
@@ -452,7 +452,7 @@ def test_spolka_cywilna_z_profilem_dostaje_b01(tmp_path):
         wynik = silnik.wykryj(cfg, conn, dzisiaj=DZIS)
 
         assert [w.klucz for w in wynik.wiersze] == [KLUCZ]
-        assert wynik.wiersze[0].kwota_tekst == "8000,00 zł za 2026-10"
+        assert wynik.wiersze[0].kwota_tekst == "8 000,00 zł za 2026-10"
     finally:
         conn.close()
 

@@ -97,6 +97,24 @@ def formatuj_kwote(kwota: Decimal) -> str:
     return str(zaokraglona).replace(".", ",")
 
 
+_ODSTEP_TYSIECY = "\u00a0"
+
+
+def formatuj_kwote_z_odstepem(kwota: Decimal) -> str:
+    """Jak `formatuj_kwote`, z niełamliwym odstępem między tysiącami: `8 064,00`. Dla napisów dla człowieka,
+    w których kwota stoi w zdaniu. Dane do pliku i porównania zostają przy `formatuj_kwote`."""
+    tekst = formatuj_kwote(kwota)
+    calosc, przecinek, grosze = tekst.partition(",")
+    znak = "-" if calosc.startswith("-") else ""
+    cyfry = calosc.lstrip("-")
+    grupy = []
+    while len(cyfry) > 3:
+        grupy.insert(0, cyfry[-3:])
+        cyfry = cyfry[:-3]
+    grupy.insert(0, cyfry)
+    return znak + _ODSTEP_TYSIECY.join(grupy) + przecinek + grosze
+
+
 def _liczba_procentowa(tekst: str) -> Decimal:
     """Liczba procentów z napisu (`"20"`, `"20%"`, `"20,5"`) jako `Decimal` bez zmiany jednostki."""
     if not isinstance(tekst, str):

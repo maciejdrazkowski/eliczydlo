@@ -133,10 +133,10 @@ def test_vat_bez_jpk_daje_jeden_wiersz_b01_z_odsetkami_i_razem(cfg, conn, zalegl
     assert wynik.wiersze[0].karta == "B01"
     widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
     liczby = dict(widok.liczby)
-    assert liczby["Zaległy VAT za okres"] == "8000,00 zł"
+    assert liczby["Zaległy VAT za okres"] == "8 000,00 zł"
     assert liczby["Odsetki na dziś"] == "64,00 zł"
     assert liczby["Odsetki przy ujawnieniu przez urząd"] == "97,00 zł"
-    assert liczby["Razem do zapłaty"] == "8064,00 zł"
+    assert liczby["Razem do zapłaty"] == "8 064,00 zł"
     assert liczby["Liczba kolejnych okresów bez JPK"] == "1"
 
 
@@ -199,7 +199,7 @@ def test_v7k_za_wrzesien_z_niedoplata_8000_daje_8000_z_vat_kwartalnego(cfg, conn
 
     widok = silnik.otworz(cfg, conn, kod="B01", klucz="JPK_V7K:2026-09", dzisiaj=DZIS)
 
-    assert dict(widok.liczby)["Zaległy VAT za okres"] == "8000,00 zł"
+    assert dict(widok.liczby)["Zaległy VAT za okres"] == "8 000,00 zł"
     assert widok.najpierw == "JPK za 2026-09 nie jest złożony, a VAT nie jest zapłacony w całości."
 
 
@@ -387,7 +387,7 @@ def test_brak_stawki_odsetek_daje_kwoty_nie_zna_i_karta_zostaje_do_wazna_do(cfg,
     assert widok.wazna
     assert liczby["Odsetki na dziś"].startswith("kwoty program nie zna")
     assert "Brak stawki" in liczby["Odsetki na dziś"]
-    assert liczby["Zaległy VAT za okres"] == "8000,00 zł"
+    assert liczby["Zaległy VAT za okres"] == "8 000,00 zł"
 
     po_waznosci = ks.karta("B01").wazna_do + timedelta(days=1)
     nieaktualna = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=po_waznosci)
@@ -419,7 +419,7 @@ def test_prawdziwe_zaleglosci_bez_podmiany_daja_b01_z_kwotami_i_znikaja_po_zloze
         assert [w.klucz for w in wynik.wiersze] == [KLUCZ]
         liczby = dict(silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS).liczby)
         assert liczby["Odsetki na dziś"] == "64,00 zł"
-        assert liczby["Razem do zapłaty"] == "8064,00 zł"
+        assert liczby["Razem do zapłaty"] == "8 064,00 zł"
 
         conn.execute(
             "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
