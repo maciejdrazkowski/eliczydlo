@@ -36,6 +36,7 @@ def _zasiej_podmiot(
     status_vat: str = "czynny",
     od: date = date(2026, 7, 1),
     status_vat_w_configu: str | None = None,
+    srodowisko_domyslne: str = "test",
     forma: str = "liniowy",
     data_rozpoczecia: date = date(2026, 7, 14),
 ):
@@ -52,7 +53,7 @@ def _zasiej_podmiot(
         '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
         'biezace = "biezace"\n'
         # BEZ "xsd": Konfiguracja.sciezka("xsd") ma domyślną wartość (spakowany katalog schem), a ten test jej nie nadpisuje.
-        '[jpk]\nkod_urzedu_skarbowego = "0202"\nsrodowisko_domyslne = "test"\n',
+        f'[jpk]\nkod_urzedu_skarbowego = "0202"\nsrodowisko_domyslne = "{srodowisko_domyslne}"\n',
         encoding="utf-8",
     )
     cfg = core_config.wczytaj(sciezka_config=str(tmp_path / "config.toml"))
@@ -957,6 +958,36 @@ def test_reczne_zlozenie_korekty_w_dniu_jej_wygenerowania_nie_czeka(cfg_conn):
 
     assert krok_5.status == "Zakończone"
     assert "Korekta" not in krok_5.powod_blokady
+
+
+def test_otwarta_proba_testowa_nie_blokuje_wysylki_na_bramke_domyslna_prod(tmp_path):
+    """Bramka domyślna to `prod`. Wisząca próba na bramce testowej nie blokuje wysyłki produkcyjnej, bo na
+    `test` poszłaby inna wysyłka. Próba `prod` blokuje zawsze (`test_wysylki_jpk_otwarta_proba_prod_blokuje_wysylke`).
+    Ręcznie: JPK za 2026-08 wygenerowany, bez wysyłki, próba na `test` bez zakończenia. Oczekiwane: `mozna_wyslac=True`.
+    Przed poprawką `_otwarta_proba` pyta o `prod`, potem o `test`, więc próba testowa blokuje: `mozna_wyslac=False`,
+    asercja pada."""
+    cfg, conn = _zasiej_podmiot(tmp_path, "miesieczna", srodowisko_domyslne="prod")
+    try:
+        sciezka = tmp_path / "v7m.xml"
+        sciezka.write_bytes(b"<JPK_V7M/>")
+        conn.execute(
+            "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, "
+            "p_38_podatek_nalezny, p_48_podatek_naliczony, p_51_do_zaplaty, "
+            "p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+            "VALUES ('2026-08', ?, '0', '0', '0', '0', '0', '0')",
+            (str(sciezka),),
+        )
+        conn.execute(
+            "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji) "
+            "VALUES ('2026-08', 'test', 'token_eus')"
+        )
+        conn.commit()
+        jpk = uslugi_rozliczenie.wysylki_miesiaca(cfg, conn, "2026-08").pozycje[0]
+    finally:
+        conn.close()
+
+    assert jpk.mozna_wyslac is True
+    assert jpk.powod_odmowy == ""
 
 
 # --- Bramka miesiąca: problemy i statusy bez liczenia kwot ---
