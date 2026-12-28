@@ -1239,7 +1239,12 @@ def sprawdz_niezajeta(conn: sqlite3.Connection, pozycja_id: int) -> None:
             f"`bank cofnij-przypisanie --pozycja {pozycja_id}`, a potem rozstrzygnij pozycję od nowa.",
             kod="bank.pozycja_juz_rozstrzygnieta",
         )
-    if pozycja_id in _zajete_rozliczeniem(conn, pozycja_id):
+    # Pozycja z częściowym rozliczeniem w księgach ma część zajętą: przypisanie reszty do innej faktury zdjęłoby dług
+    # drugi raz, bo rozliczenie już zdjęło jej część z tej samej wpłaty.
+    czesciowo = conn.execute(
+        "SELECT 1 FROM rozliczenie_rozrachunku WHERE wyciag_pozycja_id = ? LIMIT 1", (pozycja_id,)
+    ).fetchone() is not None
+    if czesciowo or pozycja_id in _zajete_rozliczeniem(conn, pozycja_id):
         rozliczenie = conn.execute(
             "SELECT id FROM rozliczenie_rozrachunku WHERE wyciag_pozycja_id = ? ORDER BY id LIMIT 1", (pozycja_id,)
         ).fetchone()
