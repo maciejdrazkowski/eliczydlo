@@ -25,6 +25,7 @@ from datetime import date
 from typing import Any, Callable
 
 from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 
 from eliczydlo.bledy import KolejkaError, NieprawidloweDaneError
@@ -1629,31 +1630,40 @@ async def podglad_plik(
     `LIMIT_PODGLAD_JPK`, tylko `.xml`). Treść czyta ta sama funkcja usługi
     co okno i CLI; nic się nie zapisuje."""
     operacje.sprawdz_token(token_operacji)
-    with otworz(request, EKRAN) as kon:
-        try:
-            nazwa, tresc = await wczytaj_plik(
-                plik, limit=ekrany.LIMIT_PODGLAD_JPK, rozszerzenia=(".xml",)
-            )
-        except HTTPException as odrzuta:
-            return _strona_podgladu(request, kon, blad=str(odrzuta.detail))
-        kontekst = kon.kontekst(f"strona: podgląd wgranego pliku {nazwa}")
-        try:
-            if typ == "upo":
-                upo = polecenia.podglad_upo_z_bajtow(
+    # Wczytanie pliku jest async, a odmowa wraca na stronie razem z resztą odpowiedzi, więc ją zapamiętujemy.
+    try:
+        nazwa, tresc = await wczytaj_plik(
+            plik, limit=ekrany.LIMIT_PODGLAD_JPK, rozszerzenia=(".xml",)
+        )
+        odmowa_pliku = None
+    except HTTPException as odrzuta:
+        nazwa, tresc, odmowa_pliku = "", b"", str(odrzuta.detail)
+
+    def wykonaj_podglad() -> Response:
+        # Praca na bazie (SQLite) idzie w wątku, a nie w pętli zdarzeń, która obsługuje wszystkie karty.
+        with otworz(request, EKRAN) as kon:
+            if odmowa_pliku is not None:
+                return _strona_podgladu(request, kon, blad=odmowa_pliku)
+            kontekst = kon.kontekst(f"strona: podgląd wgranego pliku {nazwa}")
+            try:
+                if typ == "upo":
+                    upo = polecenia.podglad_upo_z_bajtow(
+                        kon.cfg, kon.conn, nazwa, tresc, kontekst=kontekst
+                    )
+                    return _strona_podgladu(
+                        request, kon, tytul=f"Podgląd UPO ({nazwa})", tekst=upo.tekst()
+                    )
+                jpk_wynik = polecenia.podglad_jpk_z_bajtow(
                     kon.cfg, kon.conn, nazwa, tresc, kontekst=kontekst
                 )
-                return _strona_podgladu(
-                    request, kon, tytul=f"Podgląd UPO ({nazwa})", tekst=upo.tekst()
-                )
-            jpk_wynik = polecenia.podglad_jpk_z_bajtow(
-                kon.cfg, kon.conn, nazwa, tresc, kontekst=kontekst
+            except Exception as blad:  # noqa: BLE001 — plik obcego pochodzenia, odmowa to wynik
+                return _strona_podgladu(request, kon, blad=opis_odmowy(blad))
+            return _strona_podgladu(
+                request,
+                kon,
+                tytul=f"Podgląd JPK_V7M ({nazwa})",
+                tekst=jpk_wynik.tekst(),
+                zgodne=jpk_wynik.zgodne,
             )
-        except Exception as blad:  # noqa: BLE001 — plik obcego pochodzenia, odmowa to wynik
-            return _strona_podgladu(request, kon, blad=opis_odmowy(blad))
-        return _strona_podgladu(
-            request,
-            kon,
-            tytul=f"Podgląd JPK_V7M ({nazwa})",
-            tekst=jpk_wynik.tekst(),
-            zgodne=jpk_wynik.zgodne,
-        )
+
+    return await run_in_threadpool(wykonaj_podglad)
