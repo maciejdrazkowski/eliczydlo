@@ -472,6 +472,56 @@ def ustal_profil(
     return profil_id
 
 
+def usun_ostatni_profil(conn: sqlite3.Connection) -> None:
+    """Usuwa otwartą kartotekę CIT (`obowiazuje_do IS NULL`), bo została wpisana błędnie, i otwiera poprzednią,
+    jeśli była. Odmawia, gdy nie ma kartoteki, gdy jej rok należy do zamkniętego okresu obrotowego, albo gdy
+    zapisano ZAW-RD z tym samym początkiem (wybór ryczałtu jest związany z zawiadomieniem).
+
+    Kolejność ma znaczenie: najpierw DELETE, potem UPDATE poprzedniej kartoteki. Trigger nakładania działa
+    też przy UPDATE, więc gdyby poprzednia była otwarta jednocześnie z usuwaną, wpis by nie przeszedł."""
+    with transakcja(conn):
+        conn.row_factory = sqlite3.Row
+        otwarty = conn.execute("SELECT * FROM profil_cit WHERE obowiazuje_do IS NULL").fetchone()
+        if otwarty is None:
+            raise PodatkiError("Nie ma kartoteki CIT do usunięcia.", kod="podatki.cit_profil_brak")
+        od = date.fromisoformat(str(otwarty["obowiazuje_od"]))
+        if conn.execute(
+            "SELECT 1 FROM okres_obrotowy WHERE status = 'zamkniety' AND data_do >= ?", (od.isoformat(),)
+        ).fetchone() is not None:
+            raise PodatkiError(
+                f"Kartoteka od {od.isoformat()} należy do zamkniętego okresu obrotowego, więc jej nie usuwam.",
+                kod="podatki.cit_profil_okres_zamkniety",
+            )
+        if conn.execute(
+            "SELECT 1 FROM estonski_zawiadomienie WHERE okres_od = ?", (od.isoformat(),)
+        ).fetchone() is not None:
+            raise PodatkiError(
+                f"Wybór ryczałtu od {od.isoformat()} jest związany z zapisanym ZAW-RD, więc kartoteki nie usuwam. "
+                "Najpierw cofnij zawiadomienie.",
+                kod="podatki.cit_profil_zaw_rd",
+            )
+        profil_id = int(otwarty["id"])
+        conn.execute("DELETE FROM profil_cit WHERE id = ?", (profil_id,))
+        poprzedni_koniec = date.fromordinal(od.toordinal() - 1).isoformat()
+        poprzedni = conn.execute(
+            "SELECT id FROM profil_cit WHERE obowiazuje_do = ?", (poprzedni_koniec,)
+        ).fetchone()
+        if poprzedni is not None:
+            conn.execute("UPDATE profil_cit SET obowiazuje_do = NULL WHERE id = ?", (int(poprzedni["id"]),))
+        core_dziennik.zapisz(
+            conn,
+            operacja="usuniecie_profilu_cit",
+            encja="profil_cit",
+            encja_id=profil_id,
+            dane_przed={
+                "obowiazuje_od": od.isoformat(),
+                "status_podatnika": otwarty["status_podatnika"],
+                "czestotliwosc_zaliczek": otwarty["czestotliwosc_zaliczek"],
+                "podstawa": otwarty["podstawa"],
+            },
+        )
+
+
 # ---------------------------------------------------------------------
 # Ewidencja różnic
 # ---------------------------------------------------------------------
