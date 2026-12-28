@@ -977,6 +977,27 @@ def _nowo_objete_dni(
     return czesci
 
 
+def _sprawdz_nazwisko_osoby(cfg: Konfiguracja, osoba: tuple[int, str, str, str], imie: str, nazwisko: str) -> None:
+    """Umowa dopisana do osoby o tym PESEL-u nie zmienia jej imienia ani nazwiska (`kartoteka.znajdz_osobe`), więc różnica
+    to odmowa przed zapisem, a nie ciche zapisanie pod starym nazwiskiem. Porównanie po strip i casefold. Poprawkę robi
+    `popraw_osobe` (`podatki osoba-popraw`), nie umowa."""
+    _id, zapisane_imie, zapisane_nazwisko, _rola = osoba
+    podane = (imie.strip().casefold(), nazwisko.strip().casefold())
+    zapisane = (zapisane_imie.strip().casefold(), zapisane_nazwisko.strip().casefold())
+    if podane == zapisane:
+        return
+    droga = (
+        "popraw dane osoby w Profilach ubezpieczeniowych albo poleceniem `podatki osoba-popraw`"
+        if cfg.forma_prawna == "jdg"
+        else "poleceniem `podatki osoba-popraw`"
+    )
+    raise NieprawidloweDaneError(
+        f"Ten PESEL jest już w kartotece jako {zapisane_imie} {zapisane_nazwisko}, a umowa podaje "
+        f"{imie.strip()} {nazwisko.strip()}. Najpierw {droga}, potem zapisz umowę. PESEL i okresy zostają bez zmian.",
+        kod="place.osoba_nazwisko",
+    )
+
+
 def zapisz_umowe_placowa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1045,6 +1066,7 @@ def zapisz_umowe_placowa(
                 "można wpisać tylko dla osoby z rolą „pracownik”.",
                 kod="place.osoba",
             )
+        _sprawdz_nazwisko_osoby(cfg, osoba, imie, nazwisko)
         _sprawdz_nakladanie(conn, osoba[0], rodzaj, pola.od, pola.do, pomin_id=None)
     _sprawdz_pit2_i_31c(pit2=pit2, pit2_platnikow=pit2_platnikow)
     _sprawdz_dra(conn, [(pola.od, pola.do)])

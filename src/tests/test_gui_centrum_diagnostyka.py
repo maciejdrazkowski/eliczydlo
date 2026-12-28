@@ -84,13 +84,13 @@ def test_pelny_test_wypelnia_piec_pozycji_i_stan_pusty_dziennika(
     with pomost_zadan.czekaj_na(qtbot, diagnostyka_modul._POL_STAN, timeout=20000):
         ekran._przycisk_test.click()
 
-    # Piątka obszarów z kontraktu: Migracje, Automat KSeF, Certyfikat,
-    # Reguły, Dysk.
-    assert ekran._tabela_wyniki.rowCount() == 5
+    # Szóstka obszarów z kontraktu: Migracje, Automat KSeF, Certyfikat,
+    # Reguły, Dysk, Zaległe pliki.
+    assert ekran._tabela_wyniki.rowCount() == 6
     obszary = {
         ekran._tabela_wyniki.item(w, 0).text() for w in range(ekran._tabela_wyniki.rowCount())
     }
-    assert obszary == {"Migracje", "Automat KSeF", "Certyfikat", "Reguły", "Dysk"}
+    assert obszary == {"Migracje", "Automat KSeF", "Certyfikat", "Reguły", "Dysk", "Zaległe pliki"}
 
     # Świeża baza testowa: żadnych zdarzeń nieudanych — stan pusty jako
     # dosłowne zdanie, nie pusta lista.
@@ -266,7 +266,7 @@ def test_awaria_jednego_obszaru_nie_gasi_pozostalych(
     with pomost_zadan.czekaj_na(qtbot, diagnostyka_modul._POL_STAN, timeout=20000):
         ekran._przycisk_test.click()
 
-    assert ekran._tabela_wyniki.rowCount() == 5
+    assert ekran._tabela_wyniki.rowCount() == 6
     wiersze = {
         ekran._tabela_wyniki.item(w, 0).text(): ekran._tabela_wyniki.item(w, 2).text()
         for w in range(5)
@@ -287,7 +287,7 @@ def test_awaria_zdarzen_24h_nie_gasi_calego_ekranu(
     zdanie wywalało cały `_POL_STAN` (wyjątek propagował mimo pięciu już
     policzonych `pozycje`) i ekran lądował na ogólnym oknie błędu z
     wszystkimi kaflami na „—". Dowód od strony właściciela: klika „▷
-    Uruchom pełny test" i WCIĄŻ widzi tabelę pięciu obszarów oraz listę
+    Uruchom pełny test" i WCIĄŻ widzi tabelę sześciu obszarów oraz listę
     incydentów — tylko kafel „Zdarzenia (24h)" milczy."""
     cfg, watek = watek_gotowy
 
@@ -307,12 +307,12 @@ def test_awaria_zdarzen_24h_nie_gasi_calego_ekranu(
     # Zmyślone "brak zdarzeń" NIE MOŻE się przecisnąć na miejsce awarii.
     assert "brak zdarzeń" not in tekst_audyt
 
-    # Właściciel wciąż widzi resztę ekranu — pięć obszarów i incydenty.
-    assert ekran._tabela_wyniki.rowCount() == 5
+    # Właściciel wciąż widzi resztę ekranu — sześć obszarów i incydenty.
+    assert ekran._tabela_wyniki.rowCount() == 6
     obszary = {
         ekran._tabela_wyniki.item(w, 0).text() for w in range(ekran._tabela_wyniki.rowCount())
     }
-    assert obszary == {"Migracje", "Automat KSeF", "Certyfikat", "Reguły", "Dysk"}
+    assert obszary == {"Migracje", "Automat KSeF", "Certyfikat", "Reguły", "Dysk", "Zaległe pliki"}
     assert ekran._lista_incydentow.count() == 1
     assert ekran._lista_incydentow.item(0).text() == "Brak zdarzeń w dzienniku."
 
@@ -342,7 +342,7 @@ def test_awaria_nieudanych_operacji_nie_gasi_calego_ekranu(
     assert "wiersz dziennika nieczytelny" in tekst_incydent
     assert "brak zdarzeń" not in tekst_incydent
 
-    assert ekran._tabela_wyniki.rowCount() == 5
+    assert ekran._tabela_wyniki.rowCount() == 6
     tekst_audyt = ekran._kafel_audyt.text().lower()
     assert "nie udało się sprawdzić" not in tekst_audyt
     assert "brak zdarzeń w ostatnich 24 godzinach" in tekst_audyt
@@ -401,7 +401,7 @@ def test_zdanie_stanu_3_znika_po_biegu_i_wraca_po_zmianie_podmiotu(
     with pomost_zadan.czekaj_na(qtbot, diagnostyka_modul._POL_STAN, timeout=20000):
         ekran._przycisk_test.click()
 
-    assert ekran._tabela_wyniki.rowCount() == 5
+    assert ekran._tabela_wyniki.rowCount() == 6
     assert ekran._stos_wyniki.currentWidget() is ekran._tabela_wyniki
     assert ekran._etykieta_wyniki_puste.text() == "", "zdanie stanu 3 zostało nad pełną tabelą"
     assert ekran._lista_incydentow.count() == 1
