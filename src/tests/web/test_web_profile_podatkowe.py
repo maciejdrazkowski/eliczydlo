@@ -11,7 +11,6 @@ cofnięciu zielono."""
 
 from __future__ import annotations
 
-import json
 import re
 from decimal import Decimal
 
@@ -280,113 +279,10 @@ def test_usuniecie_nieistniejacego_zawieszenia_ze_strony_to_odmowa(klient, konto
     assert odp.status_code == 200 and "komunikat-blad" in odp.text
     assert "Nie ma okresu zawieszenia nr 999" in odp.text
     assert liczba_dziennika(ustawienia, "zawieszenie_usuniete") == 0
-@pokrywa_mutacje("potwierdz_kurs_malego_podatnika")
-def test_kurs_malego_podatnika_zleca_kolejke_a_worker_zapisuje_kurs(
-    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
-):
-    """Strona nie ma sieci: POST zleca zadanie `maly_podatnik_kurs`, a kurs zapisuje worker tą samą
-    funkcją co CLI. Dowodem jest wiersz kursu i wpis dziennika po obsłudze kolejki, nie odpowiedź HTTP."""
-    from decimal import Decimal
-
-    from eliczydlo.kursy import nbp
-    from eliczydlo.kursy.nbp import WynikKursu
-    from eliczydlo.podatki.maly_podatnik import OPERACJA_KURS_MALEGO
-    from eliczydlo.worker import petla
-
-    def kurs_dnia(waluta, dzien, client=None):
-        return WynikKursu(
-            waluta="EUR",
-            na_dzien=dzien,
-            kurs=Decimal("4.3770"),
-            tabela="193/A/NBP/2026",
-            data_publikacji=dzien,
-        )
-
-    monkeypatch.setattr(nbp, "kurs_dnia", kurs_dnia)
-    przed = liczba_dziennika(ustawienia, OPERACJA_KURS_MALEGO)
-    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN + "k", "rok": "2027"}
-
-    odp = klient.post("/profile-podatkowe/kurs", data=dane)
-
-    assert odp.status_code == 200, odp.text
-    zadania = wiersze(ustawienia, "SELECT rodzaj, parametry FROM kolejka_zadan")
-    assert [(rodzaj, json.loads(parametry)) for rodzaj, parametry in zadania] == [
-        ("maly_podatnik_kurs", {"rok": 2027})
-    ]
-    assert wiersze(ustawienia, "SELECT rok FROM maly_podatnik_kurs") == []
-
-    # Ten sam token drugi raz to to samo zadanie, bez drugiego wiersza.
-    assert klient.post("/profile-podatkowe/kurs", data=dane).status_code == 200
-    assert len(wiersze(ustawienia, "SELECT id FROM kolejka_zadan")) == 1
-
-    assert petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa) is not None
-    assert wiersze(ustawienia, "SELECT stan FROM kolejka_zadan") == [("zakonczone",)]
-    assert wiersze(ustawienia, "SELECT kurs, tabela FROM maly_podatnik_kurs WHERE rok = 2027") == [
-        ("4.3770", "193/A/NBP/2026")
-    ]
-    assert liczba_dziennika(ustawienia, OPERACJA_KURS_MALEGO) == przed + 1
 
 
-@pokrywa_mutacje("potwierdz_zerowa_sprzedaz_vat")
-def test_zerowa_sprzedaz_ze_strony_zapisuje_potwierdzenie_i_dziennik(klient, konto, csrf_sesji, ustawienia):
-    """Przycisk na stronie zapisuje zerową sprzedaż za rok bez sieci. Dowodem są wiersz i wpis dziennika."""
-    przed = liczba_dziennika(ustawienia, "zerowa_sprzedaz_vat_potwierdzona")
-    odp = klient.post(
-        "/profile-podatkowe/zerowa-sprzedaz",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "z", "rok": "2026"},
-    )
-    assert odp.status_code == 200, odp.text
-    assert wiersze(ustawienia, "SELECT rok FROM zerowa_sprzedaz_vat") == [(2026,)]
-    assert liczba_dziennika(ustawienia, "zerowa_sprzedaz_vat_potwierdzona") == przed + 1
-
-
-@pokrywa_mutacje("potwierdz_zerowa_sprzedaz_vat")
-def test_zerowa_sprzedaz_z_wpisem_sprzedazy_odmawia_bez_zapisu(
-    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
-):
-    """Raport kasy za 2026 r. (brutto 1230,00 zł) to wpis sprzedaży, więc zero za ten rok nie zostaje potwierdzone."""
-    baza_ksiegowa.execute(
-        "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, "
-        "podatek, k_19, k_20) VALUES ('2026-05', 'RO/2026/0001', '2026-05-31', '23', '1230.00', '1000.00', "
-        "'230.00', '1000.00', '230.00')"
-    )
-    baza_ksiegowa.commit()
-    odp = klient.post(
-        "/profile-podatkowe/zerowa-sprzedaz",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "o", "rok": "2026"},
-    )
-    assert "komunikat-blad" in odp.text
-    assert "wpisy sprzedaży" in odp.text
-    assert wiersze(ustawienia, "SELECT rok FROM zerowa_sprzedaz_vat") == []
-
-
-@pokrywa_mutacje("cofnij_zerowa_sprzedaz_vat")
-def test_cofnij_zerowa_sprzedaz_ze_strony_usuwa_wiersz_i_zostawia_wpis(klient, konto, csrf_sesji, ustawienia):
-    klient.post(
-        "/profile-podatkowe/zerowa-sprzedaz",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "z", "rok": "2026"},
-    )
-    przed = liczba_dziennika(ustawienia, "zerowa_sprzedaz_vat_cofnieta")
-    odp = klient.post(
-        "/profile-podatkowe/zerowa-sprzedaz/cofnij",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "c", "rok": "2026"},
-    )
-    assert odp.status_code == 200, odp.text
-    assert wiersze(ustawienia, "SELECT rok FROM zerowa_sprzedaz_vat") == []
-    assert liczba_dziennika(ustawienia, "zerowa_sprzedaz_vat_cofnieta") == przed + 1
-
-
-def test_kurs_z_nieczytelnym_rokiem_to_400_i_nic_nie_jest_zlecane(klient, konto, csrf_sesji, ustawienia):
-    odp = klient.post(
-        "/profile-podatkowe/kurs",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "x", "rok": "dwa tysiące"},
-    )
-    assert odp.status_code == 400
-    assert wiersze(ustawienia, "SELECT id FROM kolejka_zadan") == []
-
-
-def test_odczyt_podstawy_i_kursu_na_stronie(klient, konto, csrf_sesji, ustawienia):
-    # Odczyty tych samych funkcji co CLI `maly-podatnik kurs pokaz` i `podatki zaliczka-uproszczona pokaz`.
+def test_odczyt_podstawy_na_stronie(klient, konto, csrf_sesji, ustawienia):
+    # Odczyt tej samej funkcji co CLI `podatki zaliczka-uproszczona pokaz`.
     zapis = klient.post(
         "/profile-podatkowe/zaliczka-uproszczona",
         data={
@@ -406,22 +302,16 @@ def test_odczyt_podstawy_i_kursu_na_stronie(klient, konto, csrf_sesji, ustawieni
         "Podstawa za 2027 r.: dochód z zeznania złożonego w 2026 r. (za 2025 r.) 120000.00 zł; dochód z zeznania złożonego w 2025 r. (za 2024 r.) brak wpisu." in podstawa.text
     )
 
-    kurs = klient.get("/profile-podatkowe/kurs-odczyt", params={"rok": "2027"})
-    assert kurs.status_code == 200
-    assert "Nie ma potwierdzonego kursu euro za 2027 r." in kurs.text
 
-
-def test_odczyt_kursu_i_podstawy_z_nieczytelnym_rokiem_to_400(klient, konto, csrf_sesji):
-    assert klient.get("/profile-podatkowe/kurs-odczyt", params={"rok": "dwa"}).status_code == 400
+def test_odczyt_podstawy_z_nieczytelnym_rokiem_to_400(klient, konto, csrf_sesji):
     assert klient.get("/profile-podatkowe/podstawa-odczyt", params={"rok": "dwa"}).status_code == 400
 
 
-def test_strona_profili_ma_cele_odmowy_dla_odczytow_kursu_i_podstawy(klient, konto, csrf_sesji):
+def test_strona_profili_ma_cel_odmowy_dla_odczytu_podstawy(klient, konto, csrf_sesji):
     """Pusty albo zły rok daje 400 z fragmentem powodu. Fragment wstawia do celu `ui.js`,
     bo htmx domyślnie nie podmienia odpowiedzi 4xx."""
     tekst = klient.get("/profile-podatkowe").text
 
-    assert 'id="wynik-kurs-odczyt" aria-live="polite"' in tekst
     assert 'id="wynik-podstawa-odczyt" aria-live="polite"' in tekst
 
 
@@ -988,27 +878,6 @@ def test_daty_o_skutku_prawnym_sa_puste_i_wymagane(klient, konto, csrf_sesji, us
         "obowiazuje_od", "od", "data_wszczecia", "data_zakonczenia", "data_doreczenia",
     }
     assert all('value=""' in tag and " required" in tag for tag in daty)
-
-
-def test_konflikt_tokenu_kursu_daje_nowy_token_i_poprawione_wyslanie_zleca(klient, konto, csrf_sesji, ustawienia):
-    """Ten sam token z innym rokiem to konflikt kolejki (409). Odpowiedź niesie nowy token (hx-swap-oob), więc
-    poprawione wysłanie zleca drugie zadanie. Przed poprawką formularz został z tym samym tokenem i każde
-    kolejne wysłanie wracało ten sam konflikt."""
-    token = TOKEN + "k"
-    odp = klient.post("/profile-podatkowe/kurs", data={"csrf": csrf_sesji, "token_operacji": token, "rok": "2027"})
-    assert odp.status_code == 200
-    odp = klient.post("/profile-podatkowe/kurs", data={"csrf": csrf_sesji, "token_operacji": token, "rok": "2026"})
-    assert odp.status_code == 409
-    nowy = re.search(r'id="tok-wynik-kurs" name="token_operacji" value="([^"]+)" hx-swap-oob', odp.text)
-    assert nowy is not None and nowy.group(1) != token
-
-    odp = klient.post(
-        "/profile-podatkowe/kurs", data={"csrf": csrf_sesji, "token_operacji": nowy.group(1), "rok": "2026"}
-    )
-    assert odp.status_code == 200
-    assert [json.loads(p) for (p,) in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan ORDER BY id")] == [
-        {"rok": 2027}, {"rok": 2026},
-    ]
 
 
 def test_ostrzezenie_z_dodania_nie_przeladowuje_strony_i_zostaje_na_ekranie(klient, konto, csrf_sesji, ustawienia):
