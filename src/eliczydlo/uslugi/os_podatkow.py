@@ -60,6 +60,7 @@ from eliczydlo.podatki import danina_solidarnosciowa
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import obliczenia
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import wspolnicy as podatki_wspolnicy
 from eliczydlo.podatki import rejestr_regul
 
 from eliczydlo.podatki import stawki
@@ -1321,8 +1322,21 @@ class DochodRoku:
 def dochod_roku(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, dzisiaj: date) -> DochodRoku:
     """Dochód roku `rok` z zamkniętych miesięcy księgi, z liczbą tych miesięcy, albo powód, czemu go nie ma.
 
-    Ta sama funkcja co w osi podatków (`_dochod_z_ksiegi`), więc karta sytuacji i oś liczą jedną kwotę. To dolne
-    oszacowanie roku: wpisy miesięcy otwartych się w nim nie liczą. Forma spoza skali i liniowego nie ma dochodu z księgi."""
+    Dla JDG ta sama funkcja co w osi podatków (`_dochod_z_ksiegi`), więc karta sytuacji i oś liczą jedną kwotę. To dolne
+    oszacowanie roku: wpisy miesięcy otwartych się w nim nie liczą. Forma spoza skali i liniowego nie ma dochodu z księgi.
+
+    Dla spółki cywilnej to dochód spółki z KPiR od stycznia do ostatniego zamkniętego miesiąca, przed podziałem na
+    wspólników (`podatki.wspolnicy.dochod_spolki_narastajaco`). Udział wspólnika nakłada na nią wołający."""
+    if cfg.forma_prawna == "sp_cywilna":
+        zamkniete = _miesiace_zamkniete(conn, rok, dzisiaj)
+        if not zamkniete:
+            return DochodRoku(
+                kwota=None,
+                zamkniete_miesiace=0,
+                powod=f"Nie ma zamkniętego miesiąca księgi spółki w {rok} roku, więc program nie zna jej dochodu.",
+            )
+        kwota = podatki_wspolnicy.dochod_spolki_narastajaco(conn, zamkniete[-1])
+        return DochodRoku(kwota=kwota, zamkniete_miesiace=len(zamkniete), powod=None)
     uslugi_kpir.wymagaj_kpir(cfg)
     forma = _forma_na_1_grudnia(conn, rok)
     zamkniete = _miesiace_zamkniete(conn, rok, dzisiaj)

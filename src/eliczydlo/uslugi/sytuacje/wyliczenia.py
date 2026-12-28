@@ -695,19 +695,42 @@ def _udzial_i_forma_wspolnika(parametry: Mapping[str, str], odpowiedzi: Mapping[
     return forma_tekst, _ulamek(udzial_tekst)
 
 
-def _okres_roku(stan: Stan, rok: int) -> OkresObrotowy:
-    """Jedyny okres obrotowy, który obejmuje `rok`. Brak albo kilka okresów to odmowa: CIT nie ma wtedy jednego rachunku."""
-    obejmujace = [
-        okres
-        for okres in uslugi_ksiegi.okresy(stan.conn)
-        if okres.data_od <= date(rok, 12, 31) and okres.data_do >= date(rok, 1, 1)
-    ]
+_NAZWY_FORM_SKUTKU: Mapping[str, str] = {
+    "skala": "skala podatkowa",
+    "liniowy": "podatek liniowy",
+    "ryczalt": "ryczałt",
+    "cit": "CIT",
+}
+
+
+def _okres_roku(stan: Stan, rok: int, miesiac: str | None) -> OkresObrotowy:
+    """Okres obrotowy spółki dla sprawy: ten, który obejmuje miesiąc sprawy, a bez miesiąca ten, który kończy się w `rok`.
+
+    Rok obrotowy nie musi być kalendarzowy, więc w jednym roku kalendarzowym mogą się zaczynać i kończyć dwa okresy.
+    Brak okresu albo więcej niż jeden pasujący to odmowa: CIT nie ma wtedy jednego rachunku."""
+    okresy = uslugi_ksiegi.okresy(stan.conn)
+    if miesiac is not None:
+        rok_m, miesiac_m = int(miesiac[:4]), int(miesiac[5:7])
+        pierwszy = date(rok_m, miesiac_m, 1)
+        nastepny = date(rok_m + 1, 1, 1) if miesiac_m == 12 else date(rok_m, miesiac_m + 1, 1)
+        obejmujace = [okres for okres in okresy if okres.data_od < nastepny and okres.data_do >= pierwszy]
+    else:
+        obejmujace = [okres for okres in okresy if okres.data_do.year == rok]
     if len(obejmujace) != 1:
         raise BladProgramuError(
             f"Nie wiadomo, który okres obrotowy obejmuje rok {rok}. Sprawdź okresy obrotowe w księgach.",
             kod="sytuacje.okres_roku",
         )
     return obejmujace[0]
+
+
+def _miesiecy(liczba: int) -> str:
+    """Liczba zamkniętych miesięcy w zdaniu, z poprawną odmianą."""
+    if liczba == 1:
+        return "1 zamknięty miesiąc"
+    if 2 <= liczba <= 4:
+        return f"{liczba} zamknięte miesiące"
+    return f"{liczba} zamkniętych miesięcy"
 
 
 def _dochod(
@@ -721,7 +744,7 @@ def _dochod(
 
     Odpowiedź z kwotą (`dochod_z`) to dochód tego, kogo dotyczy karta, więc nie dzieli się przez udział. Dochód z księgi
     to dochód spółki: przy udziale wspólnika mnoży się go przez udział. Brak dochodu z księgi to odmowa z jej powodem,
-    nigdy zero."""
+    nigdy zero. Zdanie o części roku pojawia się tylko przy mniej niż 12 zamkniętych miesiącach."""
     klucz = parametry.get("dochod_z", "")
     if klucz and odpowiedzi.get(klucz, ""):
         return parsuj_kwote(odpowiedzi[klucz]), "dochód podany przez Ciebie"
@@ -737,14 +760,23 @@ def _dochod(
             f"dochód z księgi spółki {formatuj_kwote_z_odstepem(dochod.kwota)} zł, "
             f"z udziałem wspólnika {formatuj_kwote_z_odstepem(kwota)} zł"
         )
-    zdanie = f"{opis} za {dochod.zamkniete_miesiace} zamkniętych miesięcy; to nie cały rok, wpisz dochód roczny, jeśli go znasz"
+    zdanie = f"{opis} za {_miesiecy(dochod.zamkniete_miesiace)}"
+    if dochod.zamkniete_miesiace < 12:
+        zdanie += "; to nie cały rok"
+        if klucz:
+            zdanie += ", wpisz dochód roczny, jeśli go znasz"
     return kwota, zdanie
 
 
-def _wynik_skutku(wynik: podatki_skutek.SkutekKwoty, rok: int, zdanie: str) -> Wynik:
+def _wynik_skutku(
+    wynik: podatki_skutek.SkutekKwoty, rok: int, forma: str, zdanie: str, *, ze_skladka: bool
+) -> Wynik:
+    """Dopisek skutku: rok, forma, kwoty, zdanie o źródle dochodu. Składki nie ma przy CIT i ryczałcie."""
+    kwoty = [f"podatek {formatuj_kwote_z_odstepem(wynik.podatek)} zł"]
+    if ze_skladka:
+        kwoty.append(f"składka zdrowotna {formatuj_kwote_z_odstepem(wynik.skladka_zdrowotna)} zł")
     czesci = [
-        f"Szacunek za rok {rok}: podatek {formatuj_kwote_z_odstepem(wynik.podatek)} zł, "
-        f"składka zdrowotna {formatuj_kwote_z_odstepem(wynik.skladka_zdrowotna)} zł",
+        f"Szacunek za rok {rok} ({_NAZWY_FORM_SKUTKU[forma]}): " + ", ".join(kwoty),
         "dodatnia kwota to mniej do zapłaty",
     ]
     if zdanie:
@@ -752,19 +784,40 @@ def _wynik_skutku(wynik: podatki_skutek.SkutekKwoty, rok: int, zdanie: str) -> W
     return Wynik(wynik.razem, None, None, "", dopisek="; ".join(czesci))
 
 
-def _skutek_cit(stan: Stan, rok: int, rodzaj: str, kwota: Decimal) -> Wynik:
-    """CIT spółki z o.o.: podstawa i stawka z ewidencji roku, ta sama usługa co zestawienie CIT-8."""
-    okres = _okres_roku(stan, rok)
+def _skutek_cit(
+    stan: Stan,
+    rok: int,
+    miesiac: str | None,
+    rodzaj: str,
+    kwota: Decimal,
+    odpowiedzi: Mapping[str, str],
+    parametry: Mapping[str, str],
+) -> Wynik:
+    """CIT spółki z o.o.: podstawa z ewidencji okresu obrotowego po odliczeniu straty, albo dochód podany przez człowieka.
+
+    Ewidencja to zapisy w księdze, a nie cały rok, więc dopisek podaje podstawę, okres i to, że to stan zapisów.
+    Podstawa może być ujemna: obcięcie do zera robi dopiero `podatki.cit.podstawa_opodatkowania` po dodaniu kwoty."""
+    okres = _okres_roku(stan, rok, miesiac)
     ewidencja = uslugi_cit.ewidencja_roczna(stan.cfg, stan.conn, okres_id=okres.id)
+    klucz = parametry.get("dochod_z", "")
+    if klucz and odpowiedzi.get(klucz, ""):
+        podstawa = parsuj_kwote(odpowiedzi[klucz]) - ewidencja.odliczenie_straty
+        zdanie = "dochód podany przez Ciebie przed odliczeniem straty z lat ubiegłych"
+    else:
+        podstawa = ewidencja.dochod.dochod - ewidencja.odliczenie_straty
+        zdanie = (
+            f"podstawa z zapisów w księdze okresu „{okres.nazwa}” wynosi "
+            f"{formatuj_kwote_z_odstepem(max(podstawa, Decimal('0')))} zł; to stan zapisów, nie cały rok"
+        )
     wynik = podatki_skutek.skutek_kwoty(
         "cit",
-        dochod=ewidencja.podstawa_opodatkowania,
+        dochod=podstawa,
         kwota=kwota,
         rok=rok,
         rodzaj=cast(podatki_skutek.Rodzaj, rodzaj),
         stawka=ewidencja.stawka,
     )
-    return _wynik_skutku(wynik, rok, "CIT liczy się od podstawy z ewidencji, a strata z lat ubiegłych zostaje bez zmiany")
+    return _wynik_skutku(wynik, rok, "cit", zdanie, ze_skladka=False)
 
 
 def skutek_kwoty(
@@ -785,6 +838,7 @@ def skutek_kwoty(
     if rodzaj not in _RODZAJE_KWOTY:
         raise BladProgramuError(f"Nieznany rodzaj kwoty: „{rodzaj}”.", kod="sytuacje.rodzaj_kwoty")
     rok = _rok_sprawy(stan, trafienie)
+    miesiac = trafienie.okres if trafienie.okres and len(trafienie.okres) == 7 else None
     udzial: Decimal | None = None
     if stan.cfg.forma_prawna == "sp_cywilna":
         wspolnik = _udzial_i_forma_wspolnika(parametry, odpowiedzi)
@@ -795,7 +849,7 @@ def skutek_kwoty(
         forma = _forma_podmiotu(stan, rok, parametry)
     kwota = trafienie.kwota if udzial is None else trafienie.kwota * udzial
     if forma == "cit":
-        return _skutek_cit(stan, rok, rodzaj, kwota)
+        return _skutek_cit(stan, rok, miesiac, rodzaj, kwota, odpowiedzi, parametry)
     if forma not in _FORMY_WSPOLNIKA:
         raise BladProgramuError(f"Nie ma skutku kwoty dla formy „{forma}”.", kod="sytuacje.forma_nieobslugiwana")
     if forma == "ryczalt":
@@ -807,7 +861,7 @@ def skutek_kwoty(
             rodzaj=cast(podatki_skutek.Rodzaj, rodzaj),
             stawka=_stawka(odpowiedzi, parametry),
         )
-        return _wynik_skutku(wynik, rok, "")
+        return _wynik_skutku(wynik, rok, "ryczalt", "", ze_skladka=False)
     dochod, zdanie = _dochod(stan, odpowiedzi, parametry, rok, udzial)
     wynik = podatki_skutek.skutek_kwoty(
         cast(podatki_skutek.Forma, forma),
@@ -816,7 +870,7 @@ def skutek_kwoty(
         rok=rok,
         rodzaj=cast(podatki_skutek.Rodzaj, rodzaj),
     )
-    return _wynik_skutku(wynik, rok, zdanie)
+    return _wynik_skutku(wynik, rok, forma, zdanie, ze_skladka=True)
 
 
 def wspolne_rozliczenie(

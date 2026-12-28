@@ -140,9 +140,9 @@ def skutek_kwoty(
 ) -> SkutekKwoty:
     """Skutek kwoty w podatku i składce za `rok`: rok bez kwoty minus rok z kwotą.
 
-    `rodzaj` `koszt` odejmuje kwotę od dochodu, `przychod` dodaje ją. Dla CIT `dochod` to podstawa z ewidencji
-    przed kwotą, a strata z lat ubiegłych zostaje jak była. Ryczałt nie zna dochodu, więc `dochod` może być `None`:
-    koszt nie zmienia podatku, przychód daje `stawka` razy kwota, bez składki. Dla skali, liniowego i CIT `dochod`
+    `rodzaj` `koszt` odejmuje kwotę od dochodu, `przychod` dodaje ją. Dla CIT `dochod` to podstawa po odliczeniu
+    straty, może być ujemna: obcięcie do zera następuje dopiero po dodaniu kwoty. Ryczałt nie zna dochodu, więc `dochod`
+    może być `None`: koszt nie zmienia podatku, przychód podnosi go o `stawka` razy kwota, skutek jest ujemny, bez składki. Dla skali, liniowego i CIT `dochod`
     jest wymagany. Brak stawki ryczałtu albo CIT to odmowa, nie zero."""
     if rodzaj == "koszt":
         zmiana = -kwota
@@ -158,7 +158,8 @@ def skutek_kwoty(
             return SkutekKwoty(_ZERO, _ZERO, _ZERO)
         podstawa = kwota.quantize(_ZLOTY, rounding=ROUND_HALF_UP)
         podatek = (podstawa * stawka).quantize(_ZLOTY, rounding=ROUND_HALF_UP)
-        return SkutekKwoty(podatek, _ZERO, podatek)
+        # Przychód podnosi podatek, więc skutek jest ujemny, tak jak przy skali i liniowym.
+        return SkutekKwoty(-podatek, _ZERO, -podatek)
 
     if dochod is None:
         raise PodatkiError("Brak dochodu roku, więc nie ma czego liczyć.", kod="sytuacje.brak_dochodu")
