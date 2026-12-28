@@ -1311,7 +1311,11 @@ def odliczenie_zaplacone_do_miesiaca(
 
 
 def zapisz_skladke_reczna(
-    conn: sqlite3.Connection, *, miesiac: str, kwota: Decimal
+    conn: sqlite3.Connection,
+    *,
+    miesiac: str,
+    kwota: Decimal,
+    data_zakonczenia: date | None = None,
 ) -> tuple[int, Decimal | None]:
     """Zapisuje kwotę składek społecznych za `miesiac` wpisaną przez
     właściciela. Zwraca id wpisu i kwotę poprzednią (None przy pierwszym
@@ -1333,7 +1337,7 @@ def zapisz_skladke_reczna(
         )
     wlasciciel = _id_wlasciciela(conn)
     try:
-        tryb_skladek_w_miesiacu(conn, miesiac)
+        tryb_skladek_w_miesiacu(conn, miesiac, data_zakonczenia=data_zakonczenia)
     except OdmowaMiesiacaRecznego:
         pass
     else:
