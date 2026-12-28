@@ -257,7 +257,6 @@ class KreatorFakturyDialog(QDialog):
         cfg: Konfiguracja,
         watek: WatekBazy,
         stan: StanAplikacji,
-        rok: int,
         parent: QWidget | None = None,
         *,
         http_klient_testowy: object | None = None,
@@ -278,7 +277,6 @@ class KreatorFakturyDialog(QDialog):
         #: dostanie `deleteLater`, dokładałoby połączenie do sprzątania.
         self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip)
         self._stan = stan
-        self._rok = rok
         self._numer_wznawiany: str | None = None
         # NIP, dla którego poszło ostatnie sprawdzenie, oraz nazwa i adres wstawione z jego wyniku.
         self._nip_sprawdzany: str | None = None

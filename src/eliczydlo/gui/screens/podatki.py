@@ -1088,6 +1088,8 @@ class EkranPodatki(QWidget):
         self._odswiez_wplaty()
         self.panel_xml_pit36l.odswiez()
         self.panel_xml_pit36.odswiez()
+        # Nieobecności DRA czytają się za miesiąc nagłówka; po zmianie miesiąca tabela musi wrócić.
+        self.panel_dra_rca.odswiez()
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         """Przełączenie podmiotu czyści ekran NATYCHMIAST, do stanu

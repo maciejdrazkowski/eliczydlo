@@ -118,7 +118,6 @@ from tests.udawane_lacze_zdalne import UdawaneLacze, config_laptopa  # noqa: E40
 import _zrzuty_dane  # noqa: E402
 
 OKRES = _zrzuty_dane.OKRES_PRZYKLADOWY
-ROK = int(OKRES[:4])
 #: Pozycja wpisywana w kreatorze faktury, ta sama co na zrzutach okna lokalnego.
 POZYCJA_KREATORA = "Audyt dostępności aplikacji mobilnej"
 CENA_KREATORA = "5200,00"
@@ -355,7 +354,7 @@ def _galeria_i_stany(cfg_laptopa, lacze, cfg_serwera, sciezka_bazy) -> None:
     _mieli(20)
 
     stan = okno._stan
-    kreator = KreatorFakturyDialog(watek.cfg_okna, watek, stan, ROK, okno)
+    kreator = KreatorFakturyDialog(watek.cfg_okna, watek, stan, okno)
     # Wysokość startowa; do treści dopasowuje ją `_zrzut_kreatora_od_pozycji`.
     kreator.resize(940, 1240)
     kreator.show()

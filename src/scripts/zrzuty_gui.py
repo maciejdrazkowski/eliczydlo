@@ -639,7 +639,7 @@ def _dialogi() -> None:
     nip_klienta, nazwa_klienta, adres_klienta = _zrzuty_dane.KLIENT_FUNDACJA
     opis_pozycji = "Audyt dostępności aplikacji mobilnej"
 
-    kreator = KreatorFakturyDialog(cfg, watek, stan, 2026, okno)
+    kreator = KreatorFakturyDialog(cfg, watek, stan, okno)
     kreator.resize(920, 900)
     kreator.show()
     _mieli(40)

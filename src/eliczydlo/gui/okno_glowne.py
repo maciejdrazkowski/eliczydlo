@@ -1506,7 +1506,7 @@ class OknoGlowne(QMainWindow):
         kolejny komunikat „gotowe” (np. z księgi) nie ją kasuje."""
         if self._chwila_pulpitu is None:
             return
-        self._naglowek.status.setToolTip(f"Dane z {self._chwila_pulpitu:%d.%m.%Y, %H:%M}")
+        self._naglowek.status.ustaw_podpowiedz_spoczynku(f"Dane z {self._chwila_pulpitu:%d.%m.%Y, %H:%M}")
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
         # Zapadka na zaległe odpowiedzi: wynik zlecony PRZED przełączeniem

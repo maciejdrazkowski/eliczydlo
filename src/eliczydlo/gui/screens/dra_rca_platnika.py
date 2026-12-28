@@ -28,5 +28,9 @@ class EkranDraRcaPlatnika(QWidget):
         uklad_tresci.addStretch()
 
     def ustaw_okres(self, okres: str) -> None:
-        """Miesiąc z nagłówka okna wchodzi do panelu. Nic nie czyta."""
+        """Miesiąc z nagłówka okna wchodzi do panelu. Sam zapis nie czyta; odczyt zleca `odswiez`."""
         self.panel.ustaw_okres(okres)
+
+    def odswiez(self) -> None:
+        """Nieobecności za miesiąc z nagłówka: okno woła to na widocznym ekranie albo przy wejściu."""
+        self.panel.odswiez()

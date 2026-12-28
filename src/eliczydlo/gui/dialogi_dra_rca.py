@@ -374,6 +374,8 @@ class PanelDraRcaPlatnika(QGroupBox):
 
         # --- nieobecności, które DRA za miesiąc niesie: wpis listy (331) albo zasiłek (313) ---
         self._nieobecnosci: tuple[WpisNieobecnosci, ...] = ()
+        #: Miesiąc, za który poszło czytanie nieobecności. Odpowiedź za inny miesiąc nie wchodzi do tabeli.
+        self._okres_nieobecnosci = ""
         self._usuwany: WpisNieobecnosci | None = None
         #: Miesiąc choroby zasiłku, który właśnie się dopisuje: pole mogło się zmienić, zanim przyszedł wynik.
         self._miesiac_dopisywanego = ""
@@ -537,6 +539,7 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._wynik_nieobecnosci.clear()
         self._tabela_nieobecnosci.setRowCount(0)
         self._nieobecnosci = ()
+        self._okres_nieobecnosci = ""
         self._usuwany = None
         self._dopisany_zasilek = None
         self._przycisk_usun_nieobecnosc.setEnabled(False)
@@ -608,10 +611,17 @@ class PanelDraRcaPlatnika(QGroupBox):
         )
         self._odswiez_nieobecnosci()
 
+    def odswiez(self) -> None:
+        """Tabela nieobecności za miesiąc z nagłówka. Okno i ekrany wołają ją po zmianie miesiąca."""
+        self._odswiez_nieobecnosci()
+
     def _odswiez_nieobecnosci(self) -> None:
         """Lista nieobecności, które DRA za miesiąc niesie (czytanie na wątku bazy). Odświeża się
         przy pokazaniu panelu, po dopisaniu zasiłku i po usunięciu wpisu; bez „Sprawdź wymóg”."""
         okres = self._okres()
+        if not okres:
+            return
+        self._okres_nieobecnosci = okres
         self._kontekst.wyslij(
             self._watek,
             self._id(_POL_NIEOBECNOSCI),
@@ -865,6 +875,9 @@ class PanelDraRcaPlatnika(QGroupBox):
         pole = self._pole(id_polecenia)
         if pole is None or not self._kontekst.przyjmij(id_polecenia):
             return
+        if pole == _POL_NIEOBECNOSCI and self._okres_nieobecnosci != self._okres():
+            # Lista za poprzedni miesiąc (strzałka w nagłówku przed odpowiedzią): nie wpisujemy jej pod nowy.
+            return
         if pole == _POL_WYMOG:
             assert isinstance(wynik, WymogDraRca)
             self._przycisk_wymogu.setEnabled(True)
@@ -974,6 +987,8 @@ class PanelDraRcaPlatnika(QGroupBox):
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         pole = self._pole(id_polecenia)
         if pole is None or not self._kontekst.przyjmij(id_polecenia):
+            return
+        if pole == _POL_NIEOBECNOSCI and self._okres_nieobecnosci != self._okres():
             return
         notatki = "".join(f" {n}" for n in getattr(wyjatek, "__notes__", ()))
         tekst = f"{wyjatek}{notatki}"
