@@ -652,3 +652,13 @@ def test_usuniecie_nieistniejacego_zwrotu_odmawia(klient, csrf_sesji, baza_ksieg
     assert odp.status_code == 200
     assert "Nie ma zwrotu nadpłaty nr 999" in odp.text
     assert liczba_dziennika(baza_ksiegowa, "nadplata_zwrot_usuniety") == 0
+
+
+def test_naglowek_zwrotow_nadplat_bez_roku(klient, csrf_sesji):
+    """Lista zwrotów nie filtruje po roku, więc nagłówek nie podaje roku. Przed poprawką nagłówek to
+    „Zwroty nadpłat VAT 2026”, a asercja `„Zwroty nadpłat VAT</h2>”` nie znajduje go."""
+    strona = klient.get("/podatki?rok=2026")
+
+    assert strona.status_code == 200
+    assert "Zwroty nadpłat VAT</h2>" in strona.text
+    assert "Zwroty nadpłat VAT 2026" not in strona.text

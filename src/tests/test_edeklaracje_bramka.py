@@ -998,6 +998,17 @@ def test_status_nie_nadpisuje_istniejacej_sciezki_potwierdzenia(
     assert conn.execute("SELECT sciezka_potwierdzenia FROM zlozenie").fetchone()[0] == "/dane/stare-UPO.xml"
 
 
+def test_status_odrzucony_nie_wraca_na_przyjete(tmp_path, conn, plik_xml, produkcja_wlaczona_w_tescie):
+    """Wiersz ustawiony ręcznie na `odrzucone` (korekta pomyłkowego wpisu) nie wraca na `przyjete` z UPO
+    sprawdzenia. Status zmienia się tylko z `wyslane`. Przed poprawką status zmienia się na `przyjete`,
+    więc asercja `== "odrzucone"` pada."""
+    _wiersz_zlozenia_bez_potwierdzenia(conn, status="odrzucone")
+
+    _sprawdz_status_prod(tmp_path, conn, plik_xml)
+
+    assert conn.execute("SELECT status FROM zlozenie").fetchall() == [("odrzucone",)]
+
+
 def test_niepelna_wysylka_w_dzienniku_odmawia_przed_zapisem_upo(
     tmp_path, conn, plik_xml, produkcja_wlaczona_w_tescie
 ):
@@ -1019,9 +1030,12 @@ def test_niepelna_wysylka_w_dzienniku_odmawia_przed_zapisem_upo(
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'edeklaracje_wynik'"
     ).fetchone()[0]
 
-    with pytest.raises(DeklaracjeError, match="pola: zlozono"):
+    with pytest.raises(DeklaracjeError, match="pola: zlozono") as blad:
         _sprawdz_status_prod(tmp_path, conn, plik_xml)
 
+    # Przed poprawką komunikat każe „uzupełnić dziennik”, a takiego polecenia nie ma. Po poprawce podaje
+    # polecenie, które dopisuje wiersz rejestru; wtedy kolejne sprawdzenie przechodzi.
+    assert f"zlozenia dodaj --kanal edeklaracje --identyfikator {_REF}" in str(blad.value)
     assert not upo.exists()
     assert conn.execute(
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'edeklaracje_wynik'"

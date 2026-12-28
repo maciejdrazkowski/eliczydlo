@@ -427,3 +427,17 @@ def test_lista_zwrotow_pokazuje_kwote_z_uslugi(ekran):
 
     assert ekran._tabela_zwrotow.item(0, 3).text() == "500,00"
     assert ekran._tabela_zwrotow.item(0, 0).data(Qt.ItemDataRole.UserRole) == 3
+
+
+def test_usuniecie_zwrotu_potwierdza_zdaniem_z_uslugi(ekran, okna, monkeypatch):
+    """Po usunięciu zwrotu okno pokazuje zdanie z usługi, to samo co CLI i strona („Usunięto zwrot nadpłaty nr 3.”).
+    Przed poprawką okno tylko odświeża tabelę i nie ma żadnego komunikatu, więc asercja na `okna` pada."""
+    monkeypatch.setattr(
+        QMessageBox, "question", staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes)
+    )
+    _przygotuj_wybrany_zwrot(ekran)
+    ekran._przycisk_usun_zwrot.click()
+
+    ekran._wynik_gotowy(_POL_ZWROT_NADPLATY_USUN, "Usunięto zwrot nadpłaty nr 3.")
+
+    assert ("information", "Usunięcie zwrotu: Usunięto zwrot nadpłaty nr 3.") in okna
