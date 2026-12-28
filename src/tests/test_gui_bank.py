@@ -40,7 +40,14 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.gui import polecenia
-from eliczydlo.gui.screens.bank import _POL_ROZNICA_POPRAW, EkranBank, _DialogRozstrzygniecia, _ImportCsvDialog
+from eliczydlo.gui.screens.bank import (
+    _POL_DATA_ZLECENIA,
+    _POL_ROZNICA_POPRAW,
+    _POL_ZNACZNIK_MPP,
+    EkranBank,
+    _DialogRozstrzygniecia,
+    _ImportCsvDialog,
+)
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir.roznice_kursowe import WierszDoPoprawy
@@ -48,6 +55,7 @@ from eliczydlo.uslugi.bank import (
     DecyzjaPropozycji,
     WplataZatwierdzenia,
     WynikPoprawyRoznicy,
+    WynikRozstrzygniecia,
     WynikZatwierdzeniaPropozycji,
 )
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
@@ -2378,6 +2386,61 @@ def test_etykiety_banku_odmieniaja_liczbe_po_polsku(
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+@pytest.mark.parametrize("identyfikator", [_POL_DATA_ZLECENIA, _POL_ZNACZNIK_MPP])
+def test_ostrzezenie_eksportu_po_dacie_zlecenia_i_znaczniku_mpp_ma_tytul_dopasowanie(
+    qtbot, watek_gotowy, monkeypatch, identyfikator
+):
+    # Zapis w bazie jest, a plik wyciągów nie powstał: okno ma to pokazać, nie przełknąć.
+    cfg, watek, _ = watek_gotowy
+    tytuly: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda parent, tytul, tekst, *a, **kw: tytuly.append(tytul))
+
+    ekran = EkranBank(cfg, watek)
+    qtbot.addWidget(ekran)
+    monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
+    monkeypatch.setattr(ekran, "_ustaw_zajety", lambda *_: None)
+    monkeypatch.setattr(ekran, "_pokaz", lambda: None)
+
+    ekran._wynik_gotowy(
+        identyfikator,
+        WynikRozstrzygniecia(
+            eksport=[],
+            uwagi="",
+            ostrzezenia=["Zapis jest w bazie, ale plik wyciągów nie powstał (zablokowany). Uruchom bank eksportuj."],
+        ),
+    )
+
+    assert tytuly == ["Dopasowanie: do sprawdzenia"]
+
+
+def test_ostrzezenie_eksportu_po_poprawie_roznicy_ma_tytul_dopasowanie_a_kwota_zostaje_przy_roznicy(
+    qtbot, watek_gotowy, monkeypatch
+):
+    cfg, watek, _ = watek_gotowy
+    tytuly: list[str] = []
+    monkeypatch.setattr(QMessageBox, "information", lambda parent, tytul, tekst, *a, **kw: tytuly.append(tytul))
+
+    ekran = EkranBank(cfg, watek)
+    qtbot.addWidget(ekran)
+    monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
+    monkeypatch.setattr(ekran, "_ustaw_zajety", lambda *_: None)
+    monkeypatch.setattr(ekran, "_pokaz", lambda: None)
+
+    ekran._wynik_gotowy(
+        _POL_ROZNICA_POPRAW,
+        WynikPoprawyRoznicy(
+            zmieniono=True,
+            eksport=[],
+            ostrzezenia=(
+                "Zapłata z 2026-12-30 jest przed fakturą",
+                "Zapis jest w bazie, ale plik KPiR za 2027 nie powstał (zablokowany).",
+            ),
+        ),
+    )
+
+    assert tytuly == ["Różnica kursowa", "Dopasowanie: do sprawdzenia"]
 
 
 def test_ostrzezenie_po_poprawie_roznicy_ma_tytul_roznica_kursowa(qtbot, watek_gotowy, monkeypatch):
