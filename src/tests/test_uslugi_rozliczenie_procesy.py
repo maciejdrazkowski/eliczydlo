@@ -118,6 +118,11 @@ def test_ryczaltowiec_widzi_kwoty_w_kroku_4_i_na_wyliczeniach(tmp_path):
             data_wpisu=date(2026, 3, 10),
             dzisiaj=date(2026, 3, 10),
         )
+        # Program nie zgaduje nadwyżki do przeniesienia (P_39) za marzec, skoro nie ma deklaracji za luty. Właściciel
+        # podaje ją z deklaracji poza programem; tu zero, jak w pozostałych testach wyliczeń.
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(
+            cfg, conn, "2026-03", "0", kontekst=kontekst_testowy("P_39 marca: zero z deklaracji poza programem")
+        )
         stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, "2026-03")
         wyliczenia = uslugi_rozliczenie.wyliczenia_miesiaca(cfg, conn, "2026-03")
     finally:
