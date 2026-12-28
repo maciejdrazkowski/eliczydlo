@@ -453,7 +453,7 @@ class EkranKsiega(QWidget):
         self._etykieta_stan.setText(
             f"NIE WIADOMO — nie udało się wczytać księgi ({nazwa_bledu(wyjatek)}). "
             "To NIE znaczy, że rok jest bez wpisów. Treść błędu: patrz okno "
-            "komunikatu. Odśwież ekran, aby spróbować ponownie."
+            "komunikatu. Przejdź na inny ekran i wróć, aby spróbować ponownie."
         )
         self._etykieta_stan.setVisible(True)
         # gdyby błąd nadszedł zaraz PO roku bez wpisów, karta

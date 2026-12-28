@@ -510,3 +510,21 @@ def test_check_jest_jednokierunkowy_zeby_kopia_zatrzymala_plik_usuniety_lokalnie
     assert sprawdzenia and all(a[2] == "--one-way" for a in sprawdzenia)
     kopie = [a for a in wywolania if a[1] == "copy"]
     assert all("--one-way" not in a for a in kopie)
+
+
+def test_copy_i_cryptcheck_maja_limit_transferu_a_listremotes_krotki(cfg, tmp_path, monkeypatch):
+    """Duża kopia do chmury nie przerywa się po 300 s: `copy` i `cryptcheck` mają 3 h, `listremotes` zostaje przy 300 s.
+
+    Na starym kodzie wszystkie trzy polecenia dostają 300 s, więc test pada na asercji limitu `copy`."""
+    limity: dict[str, int] = {}
+
+    def atrapa(argumenty, **kwargs):
+        limity[argumenty[1]] = kwargs["timeout"]
+        return subprocess.CompletedProcess(argumenty, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", atrapa)
+
+    backup._rclone_remotes(cfg)
+    backup._rclone_wyslij_i_zweryfikuj(cfg, tmp_path, "gdrive:eliczydlo")
+
+    assert limity == {"listremotes": 300, "copy": 3 * 3600, "cryptcheck": 3 * 3600}

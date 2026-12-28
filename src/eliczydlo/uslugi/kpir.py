@@ -275,6 +275,26 @@ class WynikZaksiegowaniaZakupu:
     informacja: str | None = None
 
 
+@dataclass(frozen=True)
+class ZapisZakupu:
+    """Wynik zapisu zakupu bez plików (`zaksieguj_zakup`): co weszło do KPiR i rejestru VAT i jak to opisać."""
+
+    faktura_zakupu_id: int
+    #: `None`, gdy nie ma wpisu KPiR: korekta tylko VAT albo sprzedawca testowy.
+    wpis_id: int | None
+    #: `None`, gdy nie ma wiersza rejestru VAT.
+    rejestr_vat_id: int | None
+    #: Korekta zmieniła tylko VAT, bo jej oryginał nie był kosztem w KPiR (albo był środkiem trwałym).
+    tylko_vat: bool
+    #: Sprzedawca testowy (api-test): faktura nie wchodzi do KPiR ani do rejestru.
+    pominieta_testowa: bool
+    #: VAT nieodliczony, który przy środku powyżej progu idzie do wartości początkowej; zero w gałęziach bez KPiR.
+    vat_nieodliczony: Decimal
+    ksiegowanie: kpir_model.WynikKsiegowaniaFaktury | None
+    #: Zdanie o koszcie korekty bez wpisu KPiR; `None` w pozostałych gałęziach.
+    opis_bez_wpisu: str | None
+
+
 def opis_kosztu_zakupu(wynik: kpir_model.WynikKsiegowaniaFaktury, *, zeznanie_zlozone: bool = False) -> str:
     """Zdanie o koszcie zakupu dla CLI, okna i strony (reguła 4: jeden
     tekst, nie trzy). Ponad próg mówi, co zrobić, i nie obiecuje
@@ -1418,14 +1438,14 @@ def _zasil_rejestr_vat(
         raise NieprawidloweDaneError(str(e), kod="kpir.blad_rejestru_vat") from e
 
 
-def zaksieguj_zakup_i_eksportuj(
+def zaksieguj_zakup(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     faktura_zakupu_id: int,
     *,
     kontekst: Kontekst,
     miesiac: str,
-    kolumna_kosztu: str = "15",
+    kolumna_kosztu: str,
     # Zawężone do `Literal` z `rejestr_vat.model`, bo wartość leci wprost
     # do `zasilanie_zakup(prawo_do_odliczenia=...)`. `str` tylko udawał, że
     # ta funkcja przyjmuje dowolny tekst — nie przyjmuje.
@@ -1443,7 +1463,9 @@ def zaksieguj_zakup_i_eksportuj(
     # Oryginał korekty spoza programu (NrKSeFN albo ujęty przed programem): użytkownik potwierdza, że koszt był
     # ujęty w KPiR.
     oryginal_spoza_programu: bool = False,
-) -> WynikZaksiegowaniaZakupu:
+) -> ZapisZakupu:
+    """Sam zapis zakupu do KPiR i rejestru VAT, bez plików. Eksport i komunikaty dokłada
+    `zaksieguj_zakup_i_eksportuj`, więc ten zapis daje te same wiersze co tamta droga."""
     # Koszt w księdze i podatek naliczony w rejestrze VAT muszą powstać
     # razem albo wcale. Osobno: koszt w KPIR bez wpisu w rejestrze daje
     # deklarację niezgodną z księgą, a program nie ma czym takiej
@@ -1539,92 +1561,162 @@ def zaksieguj_zakup_i_eksportuj(
                         "powod": powod,
                     },
                 )
-            else:
-                # Korekta z kosztem bierze prawo oryginału, gdy każdy oryginał ma czynny wiersz rejestru. Korekta obniża
-                # VAT naliczony oryginału, więc inny wybór przy korekcie to odmowa w `_prawo_korekty_tylko_vat`.
-                numery_oryginalow = (
-                    _numery_korygowanych_bez_odmowy(conn, faktura_zakupu_id) if przyczyna_korekty is not None else []
+                return ZapisZakupu(
+                    faktura_zakupu_id=faktura_zakupu_id,
+                    wpis_id=None,
+                    rejestr_vat_id=rv_id,
+                    tylko_vat=True,
+                    pominieta_testowa=False,
+                    vat_nieodliczony=Decimal("0"),
+                    ksiegowanie=None,
+                    opis_bez_wpisu=OPIS_KOREKTY_SRODKA_TRWALEGO if srodkiem else OPIS_KOREKTY_TYLKO_VAT,
                 )
-                if _kazdy_oryginal_ma_czynny_wiersz_rejestru(conn, numery_oryginalow):
-                    odliczenie, proporcja, podstawa_czesciowego = _prawo_korekty_tylko_vat(
-                        conn,
-                        faktura_zakupu_id,
-                        odliczenie=odliczenie,
-                        proporcja=proporcja,
-                        podstawa_czesciowego=podstawa_czesciowego,
-                    )
-                else:
-                    odliczenie, proporcja, podstawa_czesciowego = _prawo_zakupu(
-                        cfg, conn, faktura_zakupu_id, odliczenie, proporcja, podstawa_czesciowego,
-                        samochod_podany=samochod is not None,
-                    )
-                korekta_bledu, miesiac_zamkniety = decyzja
-                vat_nieodliczony = _vat_nieodliczony_z_faktury(
+            # Korekta z kosztem bierze prawo oryginału, gdy każdy oryginał ma czynny wiersz rejestru. Korekta obniża
+            # VAT naliczony oryginału, więc inny wybór przy korekcie to odmowa w `_prawo_korekty_tylko_vat`.
+            numery_oryginalow = (
+                _numery_korygowanych_bez_odmowy(conn, faktura_zakupu_id) if przyczyna_korekty is not None else []
+            )
+            if _kazdy_oryginal_ma_czynny_wiersz_rejestru(conn, numery_oryginalow):
+                odliczenie, proporcja, podstawa_czesciowego = _prawo_korekty_tylko_vat(
                     conn,
                     faktura_zakupu_id,
-                    srodek_trwaly=srodek_trwaly,
                     odliczenie=odliczenie,
                     proporcja=proporcja,
-                )
-                ograniczenie, rodzaj_limitu, wartosc_limitu = _limit_kosztu_zakupu(
-                    conn,
-                    faktura_zakupu_id,
-                    miesiac=miesiac,
-                    leasing=leasing_samochodu,
-                    samochod=samochod,
                     podstawa_czesciowego=podstawa_czesciowego,
-                    przyczyna_korekty=przyczyna_korekty,
                 )
-                ksiegowanie = kpir_model.zaksieguj_fakture_zakupu(
-                    conn,
-                    faktura_zakupu_id,
-                    miesiac=miesiac,
-                    kolumna_kosztu=kolumna_kosztu,
-                    srodek_trwaly=srodek_trwaly,
-                    vat_nieodliczony=vat_nieodliczony,
-                    ograniczenie_kosztu=ograniczenie,
-                    korekta_bledu=korekta_bledu,
-                    miesiac_pierwotny_zamkniety=miesiac_zamkniety,
-                    samochod_rodzaj=rodzaj_limitu,
-                    samochod_wartosc_ubezpieczenia=wartosc_limitu,
+            else:
+                odliczenie, proporcja, podstawa_czesciowego = _prawo_zakupu(
+                    cfg, conn, faktura_zakupu_id, odliczenie, proporcja, podstawa_czesciowego,
+                    samochod_podany=samochod is not None,
                 )
-                if ksiegowanie is None:
-                    return WynikZaksiegowaniaZakupu(
-                        wpis_id=None,
-                        faktura_zakupu_id=faktura_zakupu_id,
-                        rejestr_vat_id=None,
-                        eksport=[],
-                        koszt_w_kpir=None,
-                        wartosc_poczatkowa=None,
-                        wartosc_powyzej_progu=False,
-                        opis_kosztu=None,
-                    )
+            korekta_bledu, miesiac_zamkniety = decyzja
+            vat_nieodliczony = _vat_nieodliczony_z_faktury(
+                conn,
+                faktura_zakupu_id,
+                srodek_trwaly=srodek_trwaly,
+                odliczenie=odliczenie,
+                proporcja=proporcja,
+            )
+            ograniczenie, rodzaj_limitu, wartosc_limitu = _limit_kosztu_zakupu(
+                conn,
+                faktura_zakupu_id,
+                miesiac=miesiac,
+                leasing=leasing_samochodu,
+                samochod=samochod,
+                podstawa_czesciowego=podstawa_czesciowego,
+                przyczyna_korekty=przyczyna_korekty,
+            )
+            ksiegowanie = kpir_model.zaksieguj_fakture_zakupu(
+                conn,
+                faktura_zakupu_id,
+                miesiac=miesiac,
+                kolumna_kosztu=kolumna_kosztu,
+                srodek_trwaly=srodek_trwaly,
+                vat_nieodliczony=vat_nieodliczony,
+                ograniczenie_kosztu=ograniczenie,
+                korekta_bledu=korekta_bledu,
+                miesiac_pierwotny_zamkniety=miesiac_zamkniety,
+                samochod_rodzaj=rodzaj_limitu,
+                samochod_wartosc_ubezpieczenia=wartosc_limitu,
+            )
+            if ksiegowanie is None:
+                return ZapisZakupu(
+                    faktura_zakupu_id=faktura_zakupu_id,
+                    wpis_id=None,
+                    rejestr_vat_id=None,
+                    tylko_vat=False,
+                    pominieta_testowa=True,
+                    vat_nieodliczony=Decimal("0"),
+                    ksiegowanie=None,
+                    opis_bez_wpisu=None,
+                )
+            rv_id = _zasil_rejestr_vat(
+                conn, faktura_zakupu_id, odliczenie, proporcja, srodek_trwaly, podstawa_czesciowego
+            )
+    return ZapisZakupu(
+        faktura_zakupu_id=faktura_zakupu_id,
+        wpis_id=ksiegowanie.wpis_id,
+        rejestr_vat_id=rv_id,
+        tylko_vat=False,
+        pominieta_testowa=False,
+        vat_nieodliczony=vat_nieodliczony,
+        ksiegowanie=ksiegowanie,
+        opis_bez_wpisu=None,
+    )
 
-                rv_id = _zasil_rejestr_vat(
-                    conn, faktura_zakupu_id, odliczenie, proporcja, srodek_trwaly, podstawa_czesciowego
-                )
 
-        if decyzja is None:
-            # Wpisu KPiR nie ma, ale rejestr VAT się zmienił: eksport idzie za rokiem okresu nowego wiersza.
-            # Bez wiersza (`rv_id` puste) rejestr się nie zmienił, więc nie ma czego odświeżać.
-            wiersz_vat = conn.execute("SELECT okres FROM rejestr_vat_zakup WHERE id = ?", (rv_id,)).fetchone()
+def zaksieguj_zakup_i_eksportuj(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    *,
+    kontekst: Kontekst,
+    miesiac: str,
+    kolumna_kosztu: str,
+    # Patrz `zaksieguj_zakup`: te same odmowy i te same znaczenia pól.
+    odliczenie: PrawoDoOdliczenia | None = None,
+    proporcja: Decimal | None = None,
+    podstawa_czesciowego: rv_model.PodstawaCzesciowego | None = None,
+    srodek_trwaly: bool = False,
+    leasing_samochodu: kpir_srodki_trwale.LeasingSamochodu | None = None,
+    samochod: kpir_srodki_trwale.SamochodZakupu | None = None,
+    przyczyna_korekty: str | None = None,
+    oryginal_spoza_programu: bool = False,
+) -> WynikZaksiegowaniaZakupu:
+    zapis = zaksieguj_zakup(
+        cfg,
+        conn,
+        faktura_zakupu_id,
+        kontekst=kontekst,
+        miesiac=miesiac,
+        kolumna_kosztu=kolumna_kosztu,
+        odliczenie=odliczenie,
+        proporcja=proporcja,
+        podstawa_czesciowego=podstawa_czesciowego,
+        srodek_trwaly=srodek_trwaly,
+        leasing_samochodu=leasing_samochodu,
+        samochod=samochod,
+        przyczyna_korekty=przyczyna_korekty,
+        oryginal_spoza_programu=oryginal_spoza_programu,
+    )
+    with operacja(conn, kontekst):
+        if zapis.pominieta_testowa:
             return WynikZaksiegowaniaZakupu(
                 wpis_id=None,
                 faktura_zakupu_id=faktura_zakupu_id,
-                rejestr_vat_id=rv_id,
+                rejestr_vat_id=None,
+                eksport=[],
+                koszt_w_kpir=None,
+                wartosc_poczatkowa=None,
+                wartosc_powyzej_progu=False,
+                opis_kosztu=None,
+            )
+        if zapis.tylko_vat:
+            # Wpisu KPiR nie ma, ale rejestr VAT się zmienił: eksport idzie za rokiem okresu nowego wiersza.
+            # Bez wiersza (`rejestr_vat_id` puste) rejestr się nie zmienił, więc nie ma czego odświeżać.
+            wiersz_vat = conn.execute(
+                "SELECT okres FROM rejestr_vat_zakup WHERE id = ?", (zapis.rejestr_vat_id,)
+            ).fetchone()
+            return WynikZaksiegowaniaZakupu(
+                wpis_id=None,
+                faktura_zakupu_id=faktura_zakupu_id,
+                rejestr_vat_id=zapis.rejestr_vat_id,
                 eksport=[] if wiersz_vat is None else eksportuj_po_zmianie(cfg, conn, int(str(wiersz_vat[0])[:4])),
                 koszt_w_kpir=None,
                 wartosc_poczatkowa=None,
                 wartosc_powyzej_progu=False,
-                opis_kosztu=OPIS_KOREKTY_SRODKA_TRWALEGO if srodkiem else OPIS_KOREKTY_TYLKO_VAT,
+                opis_kosztu=zapis.opis_bez_wpisu,
                 # Korekta tylko VAT zmienia okres odliczenia jak zwykły zakup, więc zdanie o JPK idzie tą samą drogą.
                 # Bez wiersza rejestru nie ma okresu, którego zdanie dotyczy.
-                informacja=None if rv_id is None else rv_model.ostrzezenie_okresu_zakupu(
+                informacja=None if zapis.rejestr_vat_id is None else rv_model.ostrzezenie_okresu_zakupu(
                     conn, faktura_zakupu_id, wysylka_z_programu=placi_pit_osoby_fizycznej(cfg)
                 ),
             )
-        # Gałąź z decyzją zwraca odmowę wyżej, gdy wpisu KPiR nie ma, więc tutaj wynik księgowania jest.
+        ksiegowanie = zapis.ksiegowanie
+        # Zapis bez wpisu KPiR i bez korekty tylko VAT już wyszedł wyżej, więc tutaj wynik księgowania jest.
         assert ksiegowanie is not None
+        rv_id = zapis.rejestr_vat_id
+        vat_nieodliczony = zapis.vat_nieodliczony
         eksport = eksportuj_po_zmianie(cfg, conn, int(miesiac[:4]))
         # Korekta wchodzi do rejestru VAT w roku otrzymania, a do KPiR w roku miesiąca. Przy błędzie z poprzedniego
         # roku to dwa różne lata, więc eksport obu się odświeża: plik roku otrzymania nie zostaje stary.
@@ -2229,13 +2321,9 @@ def _pierwszy_dzien(miesiac: str) -> date:
 def _wymagaj_nie_przyszlego_odpisu(miesiac: str) -> None:
     """Odpis księguje się za miesiąc miniony albo bieżący. Odpis za przyszły miesiąc wchodzi do KPiR przed
     czasem, a zbycie składnika przed tym miesiącem odmawia go potem na zawsze (art. 22h ust. 1 pkt 1)."""
-    biezacy = zegar.teraz().strftime("%Y-%m")
-    if miesiac > biezacy:
-        raise KpirError(
-            f"Odpis za {miesiac} to miesiąc przyszły (bieżący: {biezacy}). Odpis księguje się za miesiąc "
-            "miniony albo bieżący.",
-            kod="kpir.odpis_przyszly_miesiac",
-        )
+    zdanie = kpir_srodki_trwale.komunikat_odpisu_przyszlego_miesiaca(miesiac, zegar.teraz().strftime("%Y-%m"))
+    if zdanie is not None:
+        raise KpirError(zdanie, kod="kpir.odpis_przyszly_miesiac")
 
 
 def stornuj_odpis_i_eksportuj(
