@@ -310,3 +310,14 @@ def test_remanenty_wybor_roku_idzie_za_rokiem_okresu_nie_zegara(zegar_10_styczni
     assert odpowiedz.status_code == 200
     assert "rok=2026" in odpowiedz.text
     assert "rok=2027" not in odpowiedz.text
+
+
+def test_vat_jpk_odmowa_po_post_zostaje_w_roku_okresu(zegar_10_stycznia, klient, csrf_sesji):
+    """10.01.2027, nagłówek 2026-12. POST generowania, który generator odmawia, renderuje stronę z rokiem okresu.
+    Bez poprawki strona po odmowie miała w polach rok zegara 2027."""
+    odpowiedz = klient.post(
+        "/vat-jpk/generuj-st?okres=2026-12",
+        data={"csrf": csrf_sesji, "token_operacji": "vat-jpk-okres-test", "rok": ""},
+    )
+    assert odpowiedz.status_code < 500
+    assert 'id="rok-st" name="rok" value="2027"' not in odpowiedz.text
