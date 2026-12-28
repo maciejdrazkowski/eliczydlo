@@ -1086,32 +1086,86 @@ def przyjmij_nr_ksef_z_sesji(
             klient.close()
     if nr_ksef is None:
         return None
+    zapisz_nr_ksef_wyslanej(
+        conn, faktura_id, nr_ksef,
+        operacja="faktura_nr_ksef_z_sesji",
+        dane_po={"faktura_id": faktura_id, "nr_ksef": nr_ksef, "session_ref": session_ref},
+    )
+    return nr_ksef
+
+
+def zapisz_nr_ksef_wyslanej(
+    conn: sqlite3.Connection, faktura_id: int, nr_ksef: str, *, operacja: str, dane_po: dict[str, object]
+) -> None:
+    """Zapis numeru KSeF faktury `wyslana` bez numeru: status `przyjeta`, numer w fakturze i w dokumentach oraz wpis
+    w dzienniku. Wspólny dla pobrania z sesji i ręcznego wpisu, żeby oba zostawiały ten sam stan. Warunek
+    `nr_ksef IS NULL` chroni przed nadpisaniem numeru, który wpisał ktoś inny po odczycie."""
     with transakcja(conn):
         cur = conn.execute(
             """
             UPDATE faktura_sprzedazy SET
                 status = 'przyjeta', nr_ksef = ?,
                 zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-            WHERE id = ? AND status = 'wyslana'
+            WHERE id = ? AND status = 'wyslana' AND nr_ksef IS NULL
             """,
             (nr_ksef, faktura_id),
         )
         if not cur.rowcount:
             raise KsefError(
-                f"Faktura id={faktura_id} nie jest w stanie `wyslana`, więc numer "
+                f"Faktura id={faktura_id} nie jest w stanie `wyslana` bez numeru KSeF, więc numer "
                 "KSeF nie został zapisany.",
                 kod="ksef.rozstrzygnij",
             )
         dokumenty_model.ustaw_nr_ksef(
             conn, encja_typ="faktura_sprzedazy", encja_id=faktura_id, nr_ksef=nr_ksef
         )
-        dziennik.zapisz(
-            conn,
-            operacja="faktura_nr_ksef_z_sesji",
-            encja="faktura_sprzedazy",
-            dane_po={"faktura_id": faktura_id, "nr_ksef": nr_ksef, "session_ref": session_ref},
+        dziennik.zapisz(conn, operacja=operacja, encja="faktura_sprzedazy", dane_po=dane_po)
+
+
+def wpisz_nr_ksef_reczny(conn: sqlite3.Connection, faktura_id: int, nr_ksef: str) -> str:
+    """Ręczny wpis numeru KSeF, który człowiek przepisał z aplikacji KSeF albo z UPO, dla faktury `wyslana` bez numeru.
+
+    Odmawia przed jakimkolwiek zapisem: gdy faktury nie ma, nie jest `wyslana`, już ma numer, numer nie przechodzi
+    kontroli formatu i sumy dla NIP sprzedawcy albo numer należy do innej faktury. Program nie zgaduje numeru i nie
+    poprawia przepisanego znaku. Zwraca numer po zapisie."""
+    nr = nr_ksef.strip()
+    wiersz = conn.execute(
+        "SELECT numer, status, nr_ksef, sprzedawca_nip FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()
+    if wiersz is None:
+        raise KsefError(f"Nie ma faktury sprzedaży id={faktura_id}.", kod="ksef.wpisz_nr_brak_faktury")
+    numer, status, obecny_nr, nip = wiersz[0], wiersz[1], wiersz[2], wiersz[3]
+    if status != "wyslana":
+        raise KsefError(
+            f"Faktura {numer} ma status „{status}”. Ręcznie wpisuje się numer tylko dla faktury wysłanej bez numeru "
+            "KSeF; numer z sesji daje `ksef pull`.",
+            kod="ksef.wpisz_nr_stan",
         )
-    return nr_ksef
+    if obecny_nr:
+        raise KsefError(
+            f"Faktura {numer} ma już numer KSeF {obecny_nr}. Ręczny wpis go nie zmienia.",
+            kod="ksef.wpisz_nr_juz_jest",
+        )
+    powod = blad_numeru_ksef(nr, nip)
+    if powod is not None:
+        raise KsefError(
+            f"„{nr}” nie jest numerem KSeF tej faktury: {powod}. Przepisz numer dokładnie z aplikacji KSeF albo z UPO.",
+            kod="ksef.wpisz_nr_bledny",
+        )
+    inna = conn.execute(
+        "SELECT id, numer FROM faktura_sprzedazy WHERE nr_ksef = ? AND id <> ?", (nr, faktura_id)
+    ).fetchone()
+    if inna is not None:
+        raise KsefError(
+            f"Numer {nr} ma już faktura {inna[1]} (id={inna[0]}). Jeden numer KSeF należy do jednej faktury.",
+            kod="ksef.wpisz_nr_zajety",
+        )
+    zapisz_nr_ksef_wyslanej(
+        conn, faktura_id, nr,
+        operacja="faktura_nr_ksef_reczny",
+        dane_po={"faktura_id": faktura_id, "nr_ksef": nr, "zrodlo": "reczny_wpis"},
+    )
+    return nr
 
 
 def rozstrzygnij_recznie(

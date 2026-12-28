@@ -517,7 +517,9 @@ def uzgodnij(conn: sqlite3.Connection, okres: str) -> RaportUzgodnienia:
         _niewyjasniona(wyjasnienia, niewyjasnione, f"poza JPK za {okres}: {odmowa}")
     for w in wiersze:
         netto = _netto_jpk(w)
-        if w.faktura_sprzedazy_id is not None:
+        # Wiersz ulgi (art. 89a) niesie id faktury tylko dla bramy numeru KSeF; nie wchodzi do sumy per faktura,
+        # więc uzgodnienie z KPiR zostaje takie samo jak przed tą zmianą.
+        if w.faktura_sprzedazy_id is not None and w.termin_platnosci is None and w.data_zaplaty is None:
             jpk_na_fakture[w.faktura_sprzedazy_id] = jpk_na_fakture.get(w.faktura_sprzedazy_id, Decimal("0")) + netto
         elif w.typ_dokumentu == "RO":
             # Raporty dobowe z kasy idą do puli: KPiR ich nie widzi bez wpisu ręcznego przychodu.

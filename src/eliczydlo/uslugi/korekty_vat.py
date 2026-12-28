@@ -2589,6 +2589,7 @@ def _wiersz_sprzedazy(
         ),
         termin_platnosci=termin_platnosci,
         data_zaplaty=data_zaplaty,
+        faktura_sprzedazy_id=faktura_sprzedazy_id,
     )
 
 

@@ -576,6 +576,32 @@ def domknij_ksiegi_po_numerze(
         return kpir
 
 
+@dataclass(frozen=True)
+class WynikWpisuNumeruKsef:
+    numer: str
+    nr_ksef: str
+    kpir: UzupelnienieKolumny3
+    wizualizacja: OdswiezenieWizualizacji
+
+
+def wpisz_nr_ksef_reczny(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    nr_ksef: str,
+    *,
+    kontekst: Kontekst,
+) -> WynikWpisuNumeruKsef:
+    """Ręczny wpis numeru KSeF dla faktury `wyslana` bez numeru: `ksef wpisz-numer`, okno i strona korzystają z tej
+    samej usługi. Odmowa przed zapisem jest w `ksef_rozstrzygnij.wpisz_nr_ksef_reczny`. Po zapisie idą te same kroki
+    co po pobraniu: domknięcie kolumny 3 i odświeżenie PDF-u. Zapis zostaje w dzienniku jako `faktura_nr_ksef_reczny`."""
+    with operacja(conn, kontekst):
+        nr = ksef_rozstrzygnij.wpisz_nr_ksef_reczny(conn, faktura_id, nr_ksef)
+        numer = conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
+        kpir, wizualizacja = _domknij_po_numerze_ksef(cfg, conn, faktura_id=faktura_id, nr_ksef=nr)
+    return WynikWpisuNumeruKsef(numer=numer, nr_ksef=nr, kpir=kpir, wizualizacja=wizualizacja)
+
+
 def zamknij_szkic_nie_do_ponowienia(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1250,22 +1276,26 @@ def _uzupelnij_numery_z_sesji(
             nr_ksef = uzupelnij_nr_ksef_z_sesji(cfg, conn, faktura_id, kontekst=kontekst, http=http)
         except (KsefError, httpx.HTTPError, SekretyError, OSError) as blad:
             # Błąd jednej faktury (sekret, odczyt XML, sieć) nie przerywa pobrania reszty.
-            wynik.numery_bledy.append(f"{numer}: {blad}")
+            wynik.numery_bledy.append(f"{numer}: numer nie został wpisany: {blad}")
             continue
         if nr_ksef is None:
             wynik.numery_bledy.append(
                 f"{numer}: KSeF nie potwierdził jednoznacznie numeru tej faktury w jej sesji (brak pozycji ze skrótem "
                 "tej faktury albo więcej dopasowań). Numer nie został wpisany, faktura zostaje wysłana bez numeru. "
-                "CO ZROBIĆ: ponów `ksef pull` później; gdy KSeF nadal nie zwraca skrótu, rozstrzygnij próbę wysyłki "
-                "ręcznie (`ksef rozstrzygnij-recznie`)."
+                "CO ZROBIĆ: ponów `ksef pull` później; gdy KSeF nadal nie zwraca skrótu, wpisz numer z aplikacji KSeF "
+                f"poleceniem `ksef wpisz-numer --faktura-id {faktura_id} --nr-ksef NUMER`."
             )
             continue
         wynik.numery_uzupelnione.append(f"{numer}: {nr_ksef}")
         # Numer jest już zapisany, więc błąd księgi go nie cofa: komunikat mówi tylko o księgach.
         ksiega = domknij_ksiegi_po_numerze(cfg, conn, faktura_id, kontekst=kontekst)
-        blad_ksiegi = ksiega.blad_eksportu or ksiega.blad
-        if blad_ksiegi is not None:
-            wynik.numery_bledy.append(f"{numer}: numer KSeF wpisany, ale księgi nie domknięte: {blad_ksiegi}")
+        if ksiega.blad_eksportu is not None:
+            # Kolumna 3 jest wpisana; nie wyszedł tylko eksport KPiR, więc księgi nie są nie domknięte.
+            wynik.numery_bledy.append(
+                f"{numer}: numer KSeF wpisany, eksport KPiR nie wyszedł: {ksiega.blad_eksportu}"
+            )
+        elif ksiega.blad is not None:
+            wynik.numery_bledy.append(f"{numer}: numer KSeF wpisany, ale księgi nie domknięte: {ksiega.blad}")
         elif ksiega.brak_wpisu_kpir or ksiega.brak_dekretu:
             # Flagi nie są błędem wywołania, tylko stanem księgi: bez tego zdania faktura wyglądałaby na załatwioną.
             wynik.numery_bledy.append(f"{numer}: numer KSeF wpisany. {opis_ksiegi_po_doszlej(ksiega)}")

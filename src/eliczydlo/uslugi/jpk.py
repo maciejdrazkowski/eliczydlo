@@ -697,7 +697,7 @@ def _wymagaj_numerow_ksef(conn: sqlite3.Connection, sprzedaz: Sequence[jpk_dane.
         return
     marki = ",".join("?" * len(numery_wiersza))
     rzedy = conn.execute(
-        f"SELECT numer, tryb_wystawienia FROM faktura_sprzedazy WHERE id IN ({marki}) "
+        f"SELECT id, numer, tryb_wystawienia FROM faktura_sprzedazy WHERE id IN ({marki}) "
         "AND status = 'wyslana' AND nr_ksef IS NULL ORDER BY id",
         tuple(sorted(numery_wiersza)),
     ).fetchall()
@@ -705,13 +705,13 @@ def _wymagaj_numerow_ksef(conn: sqlite3.Connection, sprzedaz: Sequence[jpk_dane.
         return
     # Bez numeru KSeF wiersz idzie znacznikiem zależnym od trybu (OFF, BFK albo DI), więc zdanie o BFK nie jest
     # prawdą dla każdej faktury. Program nie zgaduje znacznika: mówi tylko, że numer trzeba ustalić.
-    lista = ", ".join(numer for numer, _ in rzedy)
+    lista = ", ".join(f"{numer} (id {id_faktury})" for id_faktury, numer, _ in rzedy)
     raise NieprawidloweDaneError(
         f"W pliku jest faktura sprzedaży wysłana do KSeF bez numeru KSeF: {lista}. "
         "Plik nie powstaje, dopóki numer nie jest znany: program nie wpisze go za KSeF ani nie zgaduje znacznika dowodu. "
         "CO ZROBIĆ: uruchom `ksef pull`, który pobierze numer z sesji, a potem wygeneruj JPK ponownie. "
-        "Jeśli pobranie numeru nie pomoże, zostaje ręczne rozstrzygnięcie próby wysyłki "
-        "(`ksef rozstrzygnij-recznie`), a dla numeru zajętego przez inny dokument `ksef odrzuc-numer-zajety`.",
+        "Jeśli pobranie numeru nie pomoże, wpisz numer przepisany z aplikacji KSeF dla każdej faktury z listy: "
+        "`ksef wpisz-numer --faktura-id ID --nr-ksef NUMER`, a potem wygeneruj JPK ponownie.",
         kod="jpk.brak_numeru_ksef",
     )
 
