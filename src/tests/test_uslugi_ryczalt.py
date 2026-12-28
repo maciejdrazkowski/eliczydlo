@@ -1591,3 +1591,41 @@ def test_ta_sama_faktura_w_dwoch_punktach_to_dwa_wpisy(tmp_path):
         assert _wiersze_dowodu(conn, "FV/12/2026") == 2
     finally:
         conn.close()
+
+
+def _zawieszenie_ceidg(conn, od: date, do: date) -> None:
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa, rejestr) VALUES (?, ?, ?, 'ceidg')",
+        (od.isoformat(), do.isoformat(), "test"),
+    )
+
+
+def test_zawieszenie_calego_miesiaca_zeruje_skladke_zdrowotna(tmp_path):
+    # Przychód 10 000 zł w marcu daje składkę za maj powyżej zera. Zawieszenie od 1 do 31 maja zeruje ją, bo za taki
+    # miesiąc nie ma składki do zapłaty, a powód idzie na wydruk.
+    cfg, conn = _zbuduj_baze(tmp_path)
+    try:
+        _dodaj(cfg, conn, kwota="10000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        bez_zawieszenia = uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac="2026-05")
+        assert bez_zawieszenia.skladka > 0
+        _zawieszenie_ceidg(conn, date(2026, 5, 1), date(2026, 5, 31))
+        wynik = uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac="2026-05")
+    finally:
+        conn.close()
+    assert wynik.skladka == Decimal("0")
+    assert wynik.powod == "działalność zawieszona cały miesiąc"
+
+
+def test_zawieszenie_od_15_maja_zostawia_skladke_pelna(tmp_path):
+    # Zawieszenie od 15 do 31 maja nie obejmuje całego miesiąca, więc składka za maj jest taka sama jak bez niego.
+    cfg, conn = _zbuduj_baze(tmp_path)
+    try:
+        _dodaj(cfg, conn, kwota="10000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        bez_zawieszenia = uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac="2026-05")
+        assert bez_zawieszenia.skladka > 0
+        _zawieszenie_ceidg(conn, date(2026, 5, 15), date(2026, 5, 31))
+        wynik = uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac="2026-05")
+    finally:
+        conn.close()
+    assert wynik.skladka == bez_zawieszenia.skladka
+    assert wynik.powod is None
