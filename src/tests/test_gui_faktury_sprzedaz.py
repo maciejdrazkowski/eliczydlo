@@ -537,6 +537,9 @@ def test_wystawienie_z_kontrahentem_poza_biala_lista_pokazuje_ostrzezenie_a_fakt
             request_datetime="2026-08-25T09:00:00",
         ),
     )
+    # Zegar programu i data faktury muszą stać w tym samym dniu, jak w teście bez ostrzeżenia: ostrzeżenie o terminie
+    # zapisu w KPiR zależy od zegara, a domyślna data od zegara Qt.
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2026, 8, 25, 10, 0, tzinfo=timezone.utc))
 
     # `_POL_SZKIC` z nazwy, nie „pierwszy sygnał z brzegu" — powód w
     # `pomost_zadan.czekaj_na`. Tu oczekiwanie jest po to, żeby `_pokaz_wznowienie`
@@ -559,6 +562,8 @@ def test_wystawienie_z_kontrahentem_poza_biala_lista_pokazuje_ostrzezenie_a_fakt
     dialog._combo_jst.setCurrentText("nie")
     dialog._combo_gv.setCurrentText("nie")
     dialog._checkbox_usluga_budowlana.setChecked(True)
+    dialog._data_wystawienia.setDate(QDate(2026, 8, 25))
+    dialog._data_sprzedazy.setDate(QDate(2026, 8, 25))
 
     with qtbot.waitSignal(dialog.faktura_wystawiona, timeout=10000):
         dialog._przycisk_wystaw.click()
@@ -596,6 +601,9 @@ def test_wystawienie_z_kontrahentem_na_biala_liscie_bez_ostrzezenia(
     samego rozróżnienia przy urzędzie skarbowym."""
     cfg, watek = watek_gotowy
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    # Zegar programu i data faktury muszą stać w tym samym dniu. Ostrzeżenie o terminie zapisu w KPiR liczy się z zegara
+    # programu, a data domyślna z zegara Qt, więc bez przypięcia wynik zależy od dnia biegu.
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2026, 8, 25, 10, 0, tzinfo=timezone.utc))
 
     monkeypatch.setattr(
         kreator_modul.PotwierdzenieWysylkiDialog, "exec", lambda self: QDialog.DialogCode.Accepted
@@ -630,6 +638,8 @@ def test_wystawienie_z_kontrahentem_na_biala_liscie_bez_ostrzezenia(
     dialog._combo_jst.setCurrentText("nie")
     dialog._combo_gv.setCurrentText("nie")
     dialog._checkbox_usluga_budowlana.setChecked(True)
+    dialog._data_wystawienia.setDate(QDate(2026, 8, 25))
+    dialog._data_sprzedazy.setDate(QDate(2026, 8, 25))
 
     with qtbot.waitSignal(dialog.faktura_wystawiona, timeout=10000):
         dialog._przycisk_wystaw.click()
