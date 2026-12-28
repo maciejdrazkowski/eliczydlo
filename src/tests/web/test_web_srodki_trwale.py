@@ -1255,3 +1255,37 @@ def test_strona_pokazuje_naped_dla_745_bez_odpowiedzi(klient, konto, zegar, usta
     odp = klient.get(f"/srodki-trwale?id={sid}")
     assert odp.status_code == 200, odp.text[:200]
     assert "Rodzaj napędu" in odp.text
+
+
+@pokrywa_mutacje("zlikwiduj_wyposazenie")
+def test_wyposazenie_likwidacja_zapisuje_date_i_przyczyne_na_stronie(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Likwidacja pozycji ze strony: wiersz zostaje z datą i przyczyną, tak jak w usłudze.
+    Ręcznie: pozycja przyjęta 2027-03-03, likwidacja 2027-06-30, przyczyna „zużycie”.
+    Oczekiwane: status 200, wiersz z `data_likwidacji` 2027-06-30 i przyczyną „zużycie”, pozycja nadal w tabeli.
+    Na kodzie sprzed poprawki trasy `/srodki-trwale/wyposazenie/likwiduj` nie ma, więc odpowiedź nie jest 200."""
+    dodaj = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN + "d",
+        "nazwa": "Monitor 27 cali",
+        "data_nabycia": "2027-03-01",
+        "data_przyjecia": "2027-03-03",
+        "dowod": "FV/2027/11",
+        "cena": "899.00",
+        "uwagi": "",
+    }
+    assert klient.post("/srodki-trwale/wyposazenie", data=dodaj).status_code == 200
+    id_pozycji = wiersz(ustawienia, "SELECT id FROM wyposazenie")[0]
+    odp = klient.post(
+        "/srodki-trwale/wyposazenie/likwiduj",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "l",
+            "id_pozycji": str(id_pozycji),
+            "data_likwidacji": "2027-06-30",
+            "przyczyna": "zużycie",
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    assert wiersze(ustawienia, "SELECT nazwa, data_likwidacji, przyczyna_likwidacji FROM wyposazenie") == [
+        ("Monitor 27 cali", "2027-06-30", "zużycie"),
+    ]
