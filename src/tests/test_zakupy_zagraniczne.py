@@ -1595,9 +1595,9 @@ def test_wycofanie_importu_uslug_i_ponowny_wpis_pod_tym_samym_numerem(cfg, conn)
     )
     _import_niemiec(cfg, conn, kwota_netto="100.00")
 
-    assert conn.execute(
+    assert [tuple(w) for w in conn.execute(
         "SELECT k_27, k_28, anulowany_powod IS NOT NULL FROM rejestr_vat_import_uslug ORDER BY id"
-    ).fetchall() == [("1000.00", "230.00", 1), ("100.00", "23.00", 0)]
+    ).fetchall()] == [("1000.00", "230.00", 1), ("100.00", "23.00", 0)]
     wynik = _jpk(conn, cfg, "2026-09")
     assert [(w["K_27"], w["K_28"]) for w in _wiersze_xml(wynik.xml_bytes, "SprzedazWiersz")
             if w["DowodSprzedazy"] == "DE-BRAK-1"] == [("100.00", "23.00")]
@@ -1622,7 +1622,7 @@ def test_wycofanie_importu_bez_daty_obowiazku_bierze_miesiac_z_wiersza_rejestru(
 
     assert "za 2026-09" in komunikat
     assert "import usług" in komunikat
-    assert conn.execute(
+    assert tuple(conn.execute(
         "SELECT anulowany_powod IS NOT NULL FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ?",
         (wynik.faktura_zakupu_id,),
-    ).fetchone() == (1,)
+    ).fetchone()) == (1,)
