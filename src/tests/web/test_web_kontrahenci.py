@@ -542,6 +542,8 @@ def test_zaw_nr_z_listy_odswieza_tabele_zapisanych_zawiadomien(
     assert 'hx-swap-oob="true"' in odp.text
     assert "1112223344" in odp.text
     assert "2026-10-05" in odp.text
+    # Skutek w bazie: jeden zapisany wpis na tym dostawcy i dniu, który widać w bloku.
+    assert wiersze(ustawienia, "SELECT nip, data_zlozenia FROM zawiadomienie_zaw_nr") == [("1112223344", "2026-10-05")]
 
 
 @pokrywa_mutacje("zapisz_zaplate_bez_rachunku")
