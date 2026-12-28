@@ -14,7 +14,7 @@ Kontrakt dodawania ekranów:
   pozycja innego toru znika z menu (`menu_dla`), a trasa odpowiada 404
   (`otworz(request, EKRAN)`).
 
-Moduły `logowanie` i `zadania` to infrastruktura strony (nie ekrany) i są
+Moduły `logowanie`, `zadania` i `sesja` to infrastruktura strony (nie ekrany) i są
 włączane w `aplikacja.py` jawnie.
 """
 
@@ -49,7 +49,7 @@ from eliczydlo.web.zaleznosci import baza_podmiotu, sesja_zalogowana, ustawienia
 if TYPE_CHECKING:
     import sqlite3
 
-MODULY_INFRASTRUKTURY = frozenset({"logowanie", "zadania"})
+MODULY_INFRASTRUKTURY = frozenset({"logowanie", "zadania", "sesja"})
 
 # Domyślny limit treści żądania.
 LIMIT_FORMULARZA = 1024 * 1024

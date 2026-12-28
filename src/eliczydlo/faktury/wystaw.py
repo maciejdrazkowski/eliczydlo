@@ -542,6 +542,15 @@ def sprawdz_zaliczki_do_rozliczenia(
                 f"Zaliczka {numer} jest już rozliczona fakturą {juz[0]}. Druga faktura "
                 "rozliczająca taką zaliczkę zliczałaby VAT dwa razy.",
                 kod="faktury.wystaw_faktury")
+        # Korekta zaliczki z otwartą próbą bez wyniku: KSeF mógł ją przyjąć, więc stan zaliczki, który ROZ
+        # by odliczyła, nie jest znany. `zaliczka_do_rozliczenia` bierze tylko korekty w statusach wysłanych,
+        # a korekta z nierozstrzygniętą próbą może wciąż być w statusie roboczym. Odmowa stoi tutaj,
+        # przed rezerwacją numeru.
+        korekty = conn.execute(
+            "SELECT id, numer FROM faktura_sprzedazy WHERE koryguje_fakture_id = ?", (zaliczka_id,)
+        ).fetchall()
+        for korekta_id, korekta_numer in korekty:
+            odmow_gdy_otwarta(conn, korekta_id, korekta_numer)
         # Przychód z zaliczki ujęty przy wykonaniu (`zaksieguj_wykonanie_zaliczki`) już jest w KPiR
         # netto zaliczki. ROZ wniosłaby pełne netto zamówienia drugi raz, więc odmowa przed numerem.
         wpis_kpir = conn.execute(

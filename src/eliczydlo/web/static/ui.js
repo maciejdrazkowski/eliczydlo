@@ -251,6 +251,44 @@
       + "zanim ją powtórzysz.");
   });
 
+  // Pisanie podtrzymuje sesję: zdarzenie input w formularzu z polem csrf zgłasza aktywność najwyżej co 5 minut.
+  // Na stronach logowania nic się nie zgłasza: sesji tam jeszcze nie ma. Otwarcie strony niczego nie wysyła,
+  // pierwsze zgłoszenie przychodzi po 5 minutach pisania. Nagłówek HX-Request sprawia, że wygasła sesja daje 401
+  // z powodem, a nie przekierowanie na logowanie. Pól formularza nie ruszamy, więc wpisany tekst zostaje.
+  // Pod formularzem pokazujemy odmowę tylko przy 401 i 403. Przy 5xx nie pokazujemy nic, a po błędzie sieci
+  // nie ponawiamy wcześniej niż po 30 sekundach, żeby zerwane połączenie nie wysyłało żądania przy każdym znaku.
+  var ODSTEP_ZGLOSZENIA_SESJI = 5 * 60 * 1000;
+  var PONOWIENIE_PO_BLEDZIE_SIECI = 30 * 1000;
+  var dopuszczalneZgloszenieSesji = Date.now() + ODSTEP_ZGLOSZENIA_SESJI;
+  function naStronieLogowania() {
+    return location.pathname.indexOf("/logowanie") === 0;
+  }
+  document.addEventListener("input", function (e) {
+    if (naStronieLogowania()) return;
+    var formularz = e.target && e.target.form;
+    if (!formularz || !formularz.querySelector) return;
+    var csrf = formularz.querySelector('input[name="csrf"]');
+    if (!csrf) return;
+    var teraz = Date.now();
+    if (teraz < dopuszczalneZgloszenieSesji) return;
+    dopuszczalneZgloszenieSesji = teraz + ODSTEP_ZGLOSZENIA_SESJI;
+    fetch("/sesja/aktywna", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "HX-Request": "true", "Content-Type": "application/x-www-form-urlencoded" },
+      body: "csrf=" + encodeURIComponent(csrf.value)
+    }).then(function (odpowiedz) {
+      if (odpowiedz.status !== 401 && odpowiedz.status !== 403) return;
+      return odpowiedz.json().catch(function () { return {}; }).then(function (dane) {
+        var powod = dane && typeof dane.detail === "string" && dane.detail
+          ? dane.detail : "Serwer odrzucił formularz (" + odpowiedz.status + "). Odśwież stronę.";
+        pokazOdmowe({ requestConfig: { elt: formularz } }, powod);
+      });
+    }).catch(function () {
+      dopuszczalneZgloszenieSesji = Date.now() + PONOWIENIE_PO_BLEDZIE_SIECI;
+    });
+  });
+
   // Wejście z adresem #menu (np. po odświeżeniu) — ten sam stan co kliknięcie.
   if (location.hash === "#menu" && !window.matchMedia("(min-width: 768px)").matches) {
     history.replaceState(null, "", location.pathname + location.search);
