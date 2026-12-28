@@ -3072,7 +3072,7 @@ def _umowa_zlecenia(conn, *, do: str, kod: str = "05 10 00", od: str = "2026-06-
     """Umowa zlecenia zleceniobiorcy (grupa inna niż 01) z tytułem `kod` do `do`. Zwraca id osoby."""
     if ubezpieczony_id is None:
         ubezpieczony_id = podatki_ubezpieczenie.zapisz_ubezpieczonego(
-            conn, imie="Piotr", nazwisko="Zlecony", pesel="90010100019", rola="zleceniobiorca"
+            conn, imie="Piotr", nazwisko="Zlecony", pesel="90010100019", rola="pracownik"
         )
     conn.execute(
         "INSERT INTO umowa_placowa (ubezpieczony_id, rodzaj, obowiazuje_od, obowiazuje_do, kod_tytulu, kup, pit2, ppk) "
