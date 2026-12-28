@@ -1617,13 +1617,14 @@ def test_zawieszenie_calego_miesiaca_zeruje_skladke_zdrowotna(tmp_path):
 
 
 def test_zawieszenie_od_15_maja_zostawia_skladke_pelna(tmp_path):
-    # Zawieszenie od 15 do 31 maja nie obejmuje całego miesiąca, więc składka za maj jest taka sama jak bez niego.
+    # Zawieszenie od 15 maja do 13 czerwca (30 dni, najmniej jak wymaga schemat `okres_zawieszenia`) nie obejmuje całego
+    # maja, więc składka za maj jest taka sama jak bez niego.
     cfg, conn = _zbuduj_baze(tmp_path)
     try:
         _dodaj(cfg, conn, kwota="10000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
         bez_zawieszenia = uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac="2026-05")
         assert bez_zawieszenia.skladka > 0
-        _zawieszenie_ceidg(conn, date(2026, 5, 15), date(2026, 5, 31))
+        _zawieszenie_ceidg(conn, date(2026, 5, 15), date(2026, 6, 13))
         wynik = uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac="2026-05")
     finally:
         conn.close()
