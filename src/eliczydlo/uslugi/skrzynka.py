@@ -4848,6 +4848,16 @@ _KLUCZE_WSPOLNE = frozenset(
         rejestr_regul.ZFSS_PROCENT_ODPISU,
         rejestr_regul.ZFSS_PROCENT_PIERWSZEJ_RATY,
         rejestr_regul.ZFSS_PRZECIETNE_ROK,
+        # Sankcje VAT z art. 112b (czynni podatnicy VAT, JDG i spółka tak samo) i koszty egzekucji administracyjnej
+        # z art. 64 u.p.e.a. (każdy dłużnik, bez względu na formę): braki widać w obu formach.
+        rejestr_regul.SANKCJA_VAT_PELNA,
+        rejestr_regul.SANKCJA_VAT_PO_KONTROLI,
+        rejestr_regul.SANKCJA_VAT_CELNO_SKARBOWA,
+        rejestr_regul.EGZEKUCJA_OPLATA_MANIPULACYJNA,
+        rejestr_regul.EGZEKUCJA_OPLATA_DOBROWOLNA,
+        rejestr_regul.EGZEKUCJA_OPLATA_DOBROWOLNA_MAKS,
+        rejestr_regul.EGZEKUCJA_OPLATA_PRZYMUSOWA,
+        rejestr_regul.EGZEKUCJA_OPLATA_PRZYMUSOWA_MAKS,
         rejestr_regul.ZFSS_PRZECIETNE_II_POLROCZE,
         # Wiek ucznia albo studenta z art. 6 ust. 4 ustawy systemowej dotyczy płatnika obu form (kartoteka płacowa).
         rejestr_regul.ZUS_STUDENT_WIEK_DO_LAT,
