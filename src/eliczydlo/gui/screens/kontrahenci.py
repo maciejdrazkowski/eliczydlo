@@ -285,6 +285,8 @@ class EkranKontrahenci(QWidget):
 
         self._pole_nip = QLineEdit()
         self._pole_nip.setPlaceholderText("NIP do sprawdzenia")
+        # Wykaz odpowiada na konkretny dzień (art. 108g, dzień płatności); puste pole to dziś.
+        self._data_sprawdzenia = PoleDatyBezWartosciPoczatkowej()
         self._przycisk_dodaj = QPushButton("Dodaj kontrahenta…")
         self._przycisk_dodaj.clicked.connect(self._dodaj_kontrahenta)
         self._przycisk_sprawdz = QPushButton("Sprawdź NIP")
@@ -293,6 +295,8 @@ class EkranKontrahenci(QWidget):
 
         pasek = QHBoxLayout()
         pasek.addWidget(self._pole_nip)
+        pasek.addWidget(QLabel("Na dzień:"))
+        pasek.addWidget(self._data_sprawdzenia)
         pasek.addWidget(self._przycisk_sprawdz)
         pasek.addWidget(self._przycisk_dodaj)
         pasek.addStretch()
@@ -792,14 +796,22 @@ class EkranKontrahenci(QWidget):
         if not nip:
             QMessageBox.warning(self, "Brak danych", "Podaj NIP przed sprawdzeniem.")
             return
+        na_dzien = self._data_sprawdzenia.wartosc() or date.today()
+        if na_dzien > date.today():
+            QMessageBox.warning(
+                self,
+                "Data w przyszłości",
+                f"Wykaz nie podaje stanu na {na_dzien.isoformat()}, bo to dzień przyszły. NIP sprawdź w dniu dostawy.",
+            )
+            return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_SPRAWDZ,
             polecenia.sprawdz_kontrahenta,
             nip,
-            date.today(),
-            opis=f"Sprawdzenie kontrahenta {nip} na białej liście VAT",
+            na_dzien,
+            opis=f"Sprawdzenie kontrahenta {nip} na białej liście VAT na {na_dzien.isoformat()}",
         )
 
     def _pokaz_wynik_sprawdzenia(self, wynik: WynikWeryfikacji) -> None:

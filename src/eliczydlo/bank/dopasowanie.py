@@ -416,7 +416,7 @@ def obowiazek_108g(
         return Obowiazek108g(
             _STAN_108G_NIEUSTALONY,
             f"wykaz nie ma sprawdzenia statusu dostawcy NIP {nip} na {dzien}, więc nie wiadomo, "
-            f"czy jest czynnym podatnikiem VAT (sprawdź: kontrahenci sprawdz {nip} --data {dzien})",
+            f"czy jest czynnym podatnikiem VAT (sprawdź na ekranie Kontrahenci z polem Na dzień {dzien} albo kontrahenci sprawdz {nip} --data {dzien})",
         )
     if status_dostawcy.casefold() != "czynny":
         return Obowiazek108g(

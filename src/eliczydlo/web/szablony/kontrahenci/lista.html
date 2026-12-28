@@ -28,6 +28,8 @@
     <input type="hidden" name="token_operacji" value="{{ token_nip }}">
     <div class="pole"><label for="nip">NIP</label>
     <input type="text" id="nip" name="nip" inputmode="numeric" placeholder="10 cyfr" required></div>
+    <div class="pole"><label for="sprawdz-data">Na dzień (puste: dziś)</label>
+    <input name="data_sprzedazy" type="date" id="sprawdz-data"></div>
     <button type="submit">Sprawdź NIP</button>
   </form>
   <div id="zadanie-nip" aria-live="polite"></div>

@@ -278,7 +278,7 @@ def sprawdz_nip(
             try:
                 na_dzien = date.fromisoformat(data_sprzedazy.strip())
             except ValueError:
-                return fragment_zadania(request, None, blad="Data sprzedaży ma format RRRR-MM-DD.", status=400)
+                return fragment_zadania(request, None, blad="Data ma format RRRR-MM-DD.", status=400)
             if na_dzien > dzis:
                 return fragment_zadania(
                     request,
