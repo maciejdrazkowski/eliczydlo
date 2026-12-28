@@ -72,6 +72,13 @@ SRODOWISKA = ("test", "prod")
 
 _HTTP_TIMEOUT_S = 60.0
 
+#: Pytanie o Status jest małe, więc ma krótszy limit odpowiedzi niż wysyłka pliku.
+_TIMEOUT_STATUS_S = 15.0
+
+#: Łączny czas oczekiwania na wynik liczony zegarem, niezależnie od liczby prób: zerwane
+#: pytania o Status nie mogą przeciągnąć czekania ponad ten limit.
+_BUDZET_CZEKANIA_S = 120.0
+
 #: Budżet oczekiwania na wynik: 40 prób co 3 s = 2 min. JPK_V7M za
 #: pojedynczy miesiąc wraca z UPO zwykle w kilkadziesiąt sekund;
 #: wyczerpanie budżetu NIE jest odmową urzędu — próba zostaje
@@ -457,6 +464,7 @@ def _status(
             kod_proxy=KOD_PROXY_NIEROZSTRZYGNIETE,
             numer=numer_referencyjny,
             headers={"Accept": "application/json"},
+            timeout=_TIMEOUT_STATUS_S,
         )
     except httpx.TransportError:
         # Zerwanie po stronie klienta nie mówi, co bramka zdecydowała o dokumencie.
@@ -574,15 +582,21 @@ def _czekaj_na_status(
     Wyczerpany budżet to `TimeoutError`: wynik
     pozostaje NIEZNANY (deklaracja może być wciąż przetwarzana albo
     przyjęta), więc próba po stronie programu zostaje nierozstrzygnięta
-    zamiast udawać odmowę — numer referencyjny pozwala dopytać ponownie."""
+    zamiast udawać odmowę — numer referencyjny pozwala dopytać ponownie. Budżet to liczba
+    prób albo łączny czas `_BUDZET_CZEKANIA_S`, zależnie od tego, co pierwsze."""
     ostatni: tuple[int, str] | None = None
+    start = time.monotonic()
+    wykonane = 0
     for próba in range(max(1, proby)):
         wynik = _status(http, base_url, numer_referencyjny)
+        wykonane += 1
         if wynik is not None:
             kod, opis, details, _upo = wynik
             if _ocen_status(kod, opis, details):
                 return wynik
             ostatni = (kod, opis)
+        if time.monotonic() - start >= _BUDZET_CZEKANIA_S:
+            break
         if próba < proby - 1 and odstep_s > 0:
             time.sleep(odstep_s)
     if ostatni is not None:
@@ -591,11 +605,11 @@ def _czekaj_na_status(
             numer_referencyjny,
             kod,
             opis,
-            budzet=f" po {proby} odpytaniach co {odstep_s:g} s, budżet oczekiwania wyczerpany",
+            budzet=f" po {wykonane} odpytaniach co {odstep_s:g} s, budżet oczekiwania wyczerpany",
         )
     raise TimeoutError(
         f"Bramka nie zwróciła czytelnego statusu deklaracji "
-        f"({numer_referencyjny}) po {proby} próbach — wynik pozostaje "
+        f"({numer_referencyjny}) po {wykonane} próbach — wynik pozostaje "
         "nierozstrzygnięty."
     )
 
