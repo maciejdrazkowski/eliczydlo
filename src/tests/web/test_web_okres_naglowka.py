@@ -2,17 +2,23 @@
 
 Zegar strony ustawiony na 14.12.2026: bez `?okres=` nagłówek pokazuje listopad 2026,
 czyli ostatni zakończony miesiąc. Nagłówek czytany jest z elementu `okres-naglowka`,
-a odsyłacze menu niosą ten sam miesiąc w `?okres=`.
+a odsyłacze menu niosą ten sam miesiąc w `?okres=`. Formularze POST niosą miesiąc
+w adresie akcji (`action` i `hx-post`), nie w ukrytym polu.
 """
 
 from __future__ import annotations
 
 import re
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 
+import eliczydlo
+from eliczydlo.uslugi.pulpit import NAPIS_KOMPLETNOSCI_NIE_LICZONEJ
 from tests.web.dane_faktur import TOKEN, wstaw_fakture_zakupu
+
+_STYL = Path(eliczydlo.__file__).parent / "web" / "static" / "styl.css"
 
 
 def _naglowek(odpowiedz) -> str:
@@ -33,6 +39,20 @@ def zegar_10_stycznia(zegar):
     return zegar
 
 
+def _menu(tekst: str) -> str:
+    poczatek = tekst.index('<nav id="menu"')
+    return tekst[poczatek : tekst.index("</nav>", poczatek)]
+
+
+def _formularze_post(tekst: str) -> list[str]:
+    """Znaczniki `<form>` z `method="post"`, bez formularza wylogowania."""
+    return [
+        znacznik
+        for znacznik in re.findall(r"<form\b[^>]*>", tekst)
+        if re.search(r'method="post"', znacznik, re.I) and 'action="/wyloguj"' not in znacznik
+    ]
+
+
 def test_bez_okresu_naglowek_pokazuje_ostatni_zakonczony_miesiac(zegar_14_grudnia, klient, csrf_sesji):
     odpowiedz = klient.get("/bank")
     assert odpowiedz.status_code == 200
@@ -47,10 +67,10 @@ def test_okres_z_zapytania_zmienia_naglowek_i_odsylacze(zegar_14_grudnia, klient
     assert klient.get("/bank?okres=2026-13").status_code == 400
 
 
-def test_odmowa_zapisu_na_ekranie_banku_zostawia_miesiac_z_formularza(zegar_14_grudnia, klient, csrf_sesji):
+def test_odmowa_zapisu_na_ekranie_banku_zostawia_miesiac_z_adresu(zegar_14_grudnia, klient, csrf_sesji):
     odpowiedz = klient.post(
-        "/bank/mt940",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "okres": "2026-09"},
+        "/bank/mt940?okres=2026-09",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN},
         files={"plik": ("wyciag.sta", b"to nie jest wyciag", "application/octet-stream")},
     )
     assert _naglowek(odpowiedz) == "wrzesień 2026"
@@ -63,11 +83,6 @@ def test_lista_zakupow_bez_parametrow_bierze_rok_z_naglowka(zegar_10_stycznia, k
     assert odpowiedz.status_code == 200
     assert _naglowek(odpowiedz) == "grudzień 2026"
     assert "FV/ZAKUP/GRUDZIEN" in odpowiedz.text
-
-
-def _menu(tekst: str) -> str:
-    poczatek = tekst.index('<nav id="menu"')
-    return tekst[poczatek : tekst.index("</nav>", poczatek)]
 
 
 @pytest.mark.parametrize(
@@ -89,38 +104,117 @@ def test_kazdy_odsylacz_menu_niesie_okres(zegar_14_grudnia, klient, csrf_sesji, 
     ]
 
 
-# Ekrany miesięczne z formularzami POST. Wyliczenia i płatności miesiąca nie mają formularzy w szablonach.
-MIESIECZNE_EKRANY = ("/bank", "/wysylki", "/podsumowanie", "/podatki", "/vat-jpk", "/vat-ue", "/zamkniecie", "/dra-rca-platnika")
+# Ekrany miesięczne z formularzami POST.
+MIESIECZNE_EKRANY = (
+    "/bank",
+    "/wysylki",
+    "/podsumowanie",
+    "/podatki",
+    "/vat-jpk",
+    "/vat-ue",
+    "/zamkniecie",
+    "/zamkniecia",
+    "/dra-rca-platnika",
+)
 
 
 @pytest.mark.parametrize("sciezka", MIESIECZNE_EKRANY)
-def test_formularze_miesieczne_niosa_ukryty_okres_naglowka(zegar_14_grudnia, klient, csrf_sesji, sciezka):
+def test_formularze_post_niosa_miesiac_w_adresie_akcji(zegar_14_grudnia, klient, csrf_sesji, sciezka):
+    """Każdy formularz POST na ekranie miesięcznym wysyła do adresu z `?okres=` tej strony, także przez HTMX.
+    Ukrytego pola z miesiącem już nie ma: jedna droga przenoszenia miesiąca."""
     odpowiedz = klient.get(f"{sciezka}?okres=2026-10")
     assert odpowiedz.status_code == 200
-    formularze = [
-        trafienie.group(1)
-        for trafienie in re.finditer(r'<form\b[^>]*method="post"[^>]*>(.*?)</form>', odpowiedz.text, re.S)
-        if 'action="/wyloguj"' not in trafienie.group(0)
-    ]
+    formularze = _formularze_post(odpowiedz.text)
     assert formularze, "strona miesięczna bez formularzy POST"
-    for tresc in formularze:
-        znaczniki = re.findall(r'<input\b[^>]*name="okres(?:_ekranu)?"[^>]*>', tresc)
-        if any('type="hidden"' not in znacznik for znacznik in znaczniki):
-            continue  # pole okresu wpisywane przez człowieka (np. okres wpłaty), nie nagłówek
-        wartosci = [re.search(r'value="([^"]*)"', znacznik).group(1) for znacznik in znaczniki]
-        assert wartosci == ["2026-10"], tresc[:200]
+    for znacznik in formularze:
+        adresy = re.findall(r'(?:action|hx-post)="([^"]*)"', znacznik)
+        assert adresy, znacznik
+        assert all("okres=2026-10" in adres for adres in adresy), znacznik
 
 
-def test_post_bierze_rok_z_formularza_a_pusty_rok_z_zegara(zegar_14_grudnia, klient, csrf_sesji):
-    """Trasy POST nie biorą roku z nagłówka: pusty `rok` to rok zegara (2026), a nie rok miesiąca 2025-12."""
+def test_nowa_faktura_bez_jawnego_roku_bierze_rok_zegara(zegar_10_stycznia, klient, csrf_sesji):
+    """Lista faktur pokazuje rok miesiąca z nagłówka, ale „Nowa faktura” niesie rok tylko, gdy wybrano go jawnie."""
+    lista = klient.get("/faktury-sprzedaz")
+    assert lista.status_code == 200
+    assert 'href="/faktury-sprzedaz/nowa"' in lista.text
+    formularz = klient.get("/faktury-sprzedaz/nowa")
+    assert formularz.status_code == 200
+    assert "Faktura za rok 2027" in formularz.text
 
-    def wyslij(rok: str, token: str, zapytanie: str = ""):
-        return klient.post(
-            f"/zamkniecia/rok{zapytanie}",
-            data={"csrf": csrf_sesji, "token_operacji": token, "rok": rok, "potwierdzenie": "ZAMKNIJ ROK 2026"},
-        )
 
-    pusty = wyslij("", "token-rok-pusty-0123456789abcdef", "?okres=2025-12")
-    jawny = wyslij("2026", "token-rok-jawny-0123456789abcdef")
-    assert pusty.status_code == jawny.status_code
-    assert pusty.status_code != 400
+def test_nowa_faktura_z_jawnym_rokiem_niesie_rok_listy(zegar_10_stycznia, klient, csrf_sesji):
+    lista = klient.get("/faktury-sprzedaz?rok=2026")
+    assert lista.status_code == 200
+    assert 'href="/faktury-sprzedaz/nowa?rok=2026"' in lista.text
+
+
+@pytest.mark.parametrize("sciezka", ["/kontrahenci", "/skrzynka", "/dokumenty"])
+def test_ekrany_z_okresem_biora_miesiac_z_adresu(zegar_14_grudnia, klient, csrf_sesji, sciezka):
+    odpowiedz = klient.get(f"{sciezka}?okres=2026-09")
+    assert odpowiedz.status_code == 200
+    assert _naglowek(odpowiedz) == "wrzesień 2026"
+
+
+def test_dokumenty_bez_okresu_pokazuja_ostatni_zakonczony_miesiac(zegar_14_grudnia, klient, csrf_sesji):
+    odpowiedz = klient.get("/dokumenty")
+    assert odpowiedz.status_code == 200
+    assert _naglowek(odpowiedz) == "listopad 2026"
+
+
+def test_krok_procesu_niesie_miesiac_do_dokumentow(zegar_14_grudnia, klient, csrf_sesji):
+    odpowiedz = klient.get("/bank?okres=2026-09")
+    assert odpowiedz.status_code == 200
+    assert 'href="/dokumenty?okres=2026-09"' in odpowiedz.text
+
+
+def test_wybor_roku_niesie_miesiac_z_naglowka(zegar_14_grudnia, klient, csrf_sesji):
+    odpowiedz = klient.get("/ksiega?okres=2026-10")
+    assert odpowiedz.status_code == 200
+    odsylacze = re.findall(r'href="\?rok=[^"]*"', odpowiedz.text)
+    assert odsylacze, "wybór roku bez odsyłaczy"
+    assert all("okres=2026-10" in odsylacz for odsylacz in odsylacze), odsylacze
+
+
+@pytest.mark.parametrize("sciezka", ["/zamkniecie", "/zamkniecia", "/dokumenty", "/vat-ue"])
+def test_okres_bez_regul_nie_daje_500(zegar_14_grudnia, klient, csrf_sesji, sciezka):
+    """Rok bez wartości w rejestrze reguł nie kończy się błędem serwera: strona się pokazuje albo odmawia czytelnie."""
+    odpowiedz = klient.get(f"{sciezka}?okres=2025-12")
+    assert odpowiedz.status_code < 500, odpowiedz.status_code
+    assert _naglowek(odpowiedz) == "grudzień 2025"
+
+
+@pytest.mark.parametrize(
+    ("sciezka", "oczekiwany"),
+    [
+        ("/sme", 'value="2026" selected'),
+        ("/estonski", 'id="rok-estonski" name="rok" value="2026"'),
+        ("/podatki-lokalne", "Wpisane za 2026 r."),
+    ],
+)
+def test_ekrany_roczne_biora_rok_z_naglowka(zegar_10_stycznia, klient, csrf_sesji, sciezka, oczekiwany):
+    """Styczeń 2027: nagłówek pokazuje grudzień 2026, więc ekrany roczne pokazują 2026, nie rok zegara."""
+    odpowiedz = klient.get(sciezka)
+    assert odpowiedz.status_code == 200
+    assert oczekiwany in odpowiedz.text
+
+
+def test_pulpit_liczy_luki_dla_roku_zakonczonego(zegar_10_stycznia, klient, csrf_sesji):
+    odpowiedz = klient.get("/")
+    assert odpowiedz.status_code == 200
+    assert NAPIS_KOMPLETNOSCI_NIE_LICZONEJ not in odpowiedz.text
+
+
+def test_gorny_wiersz_ma_firme_strzalki_i_miesiac(zegar_14_grudnia, klient, csrf_sesji):
+    odpowiedz = klient.get("/bank?okres=2026-10")
+    assert odpowiedz.status_code == 200
+    wiersz = re.search(r'<div class="gorny-wiersz">(.*?)</div>\s*<div class="naglowek-strony">', odpowiedz.text, re.S)
+    assert wiersz is not None, "brak górnego wiersza z firmą i miesiącem"
+    assert 'id="okres-naglowka"' in wiersz.group(1)
+    assert "‹" in wiersz.group(1) and "›" in wiersz.group(1)
+
+
+def test_style_gornego_wiersza_i_dotyk_44_px():
+    css = _STYL.read_text(encoding="utf-8")
+    assert re.search(r"\.gorny-wiersz\s*\{[^}]*height:\s*48px", css), "brak wysokości 48 px"
+    assert re.search(r"\.okres-naglowka a\s*\{[^}]*min-height:\s*44px", css), "strzałki poniżej 44 px"
+    assert re.search(r"\.okres-naglowka a\s*\{[^}]*min-width:\s*44px", css), "strzałki węższe niż 44 px"

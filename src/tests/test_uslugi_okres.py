@@ -108,3 +108,13 @@ def test_rok_rozliczany_spolki_okres_trwajacy_oddaje_poprzedni_po_nazwie(conn, c
     assert rok == uslugi_okres.RokRozliczany(
         od=date(2026, 4, 1), do=date(2027, 3, 31), etykieta="2026/2027", okres_id=biezacy
     )
+
+
+def test_rok_rozliczany_spolki_miesiac_poza_okresami_oddaje_ostatni_zakonczony(conn, cfg_spolki):
+    """Styczeń 2027, zanim otwarto okres 2027: ostatni zakończony okres (2026) jest rozliczany, nie None."""
+    zakonczony = ksiegi_model.otworz_okres(conn, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31))
+
+    rok = uslugi_okres.rok_rozliczany(cfg_spolki, conn, okres="2027-01", dzisiaj=date(2027, 1, 10))
+    assert rok == uslugi_okres.RokRozliczany(
+        od=date(2026, 1, 1), do=date(2026, 12, 31), etykieta="2026", okres_id=zakonczony
+    )
