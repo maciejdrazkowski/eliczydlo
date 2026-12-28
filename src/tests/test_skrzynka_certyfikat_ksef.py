@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from eliczydlo.core import db
+from eliczydlo.core import db, dziennik
 from eliczydlo.core.config import Konfiguracja
 
 from eliczydlo.uslugi import skrzynka
@@ -22,10 +22,13 @@ def _cfg() -> SimpleNamespace:
     return SimpleNamespace(ksef_srodowisko_domyslne="test")
 
 
-def _podstaw_stan(monkeypatch, wygasa: str) -> None:
+def _podstaw_stan(monkeypatch, wygasa: str, *, niesprawdzono: bool = False) -> None:
     # `offline_wygasa_tekst` czyta `_pozycje_certyfikatu_ksef` zawsze, więc atrapa ma je mieć (pusta = brak certyfikatu offline).
     stan = SimpleNamespace(
-        certyfikat_srodowisko="test", certyfikat_wygasa_tekst=wygasa, offline_wygasa_tekst=""
+        certyfikat_srodowisko="test",
+        certyfikat_wygasa_tekst=wygasa,
+        offline_wygasa_tekst="",
+        niesprawdzono_w_procesie=niesprawdzono,
     )
     monkeypatch.setattr(skrzynka.uslugi_diagnostyka, "stan_sekretow", lambda cfg, srodowisko: stan)
 
@@ -73,7 +76,7 @@ def _pozycje_skrzynki(cfg: Konfiguracja, conn, dzisiaj: date) -> dict:
 def test_certyfikat_ksef_30_dni_przed_koncem_daje_pozycje(monkeypatch):
     _podstaw_stan(monkeypatch, "2027-05-01")
 
-    pozycje = skrzynka._pozycje_certyfikatu_ksef(_cfg(), date(2027, 4, 1))
+    pozycje = skrzynka._pozycje_certyfikatu_ksef(_cfg(), None, date(2027, 4, 1))
 
     assert len(pozycje) == 1
     assert pozycje[0].termin == date(2027, 5, 1)
@@ -85,13 +88,13 @@ def test_certyfikat_ksef_30_dni_przed_koncem_daje_pozycje(monkeypatch):
 def test_certyfikat_ksef_31_dni_przed_koncem_nie_daje_pozycji(monkeypatch):
     _podstaw_stan(monkeypatch, "2027-05-01")
 
-    assert skrzynka._pozycje_certyfikatu_ksef(_cfg(), date(2027, 3, 31)) == ()
+    assert skrzynka._pozycje_certyfikatu_ksef(_cfg(), None, date(2027, 3, 31)) == ()
 
 
 def test_brak_certyfikatu_w_sekretach_nie_daje_pozycji(monkeypatch):
     _podstaw_stan(monkeypatch, "")
 
-    assert skrzynka._pozycje_certyfikatu_ksef(_cfg(), date(2027, 4, 1)) == ()
+    assert skrzynka._pozycje_certyfikatu_ksef(_cfg(), None, date(2027, 4, 1)) == ()
 
 
 def test_certyfikat_ksef_trafia_do_skrzynki_pracy(monkeypatch, tmp_path, conn):
@@ -117,12 +120,17 @@ def test_certyfikat_ksef_po_wygasnieciu_zostaje_w_skrzynce(monkeypatch, tmp_path
     assert pozycja.termin == date(2027, 3, 31)
     assert pozycja.termin_tekst == "Po terminie od wczoraj"
     assert pozycja.waga == "Wysoki"
-    assert "wygasa 2027-03-31" in pozycja.zdanie
+    assert pozycja.tytul == "Certyfikat KSeF (test) wygasł"
+    assert "wygasł 2027-03-31" in pozycja.zdanie
+    assert "wygasa" not in pozycja.zdanie
 
 
 def _podstaw_stan_prod(monkeypatch, wygasa: str, offline_wygasa: str = "") -> None:
     stan = SimpleNamespace(
-        certyfikat_srodowisko="prod", certyfikat_wygasa_tekst=wygasa, offline_wygasa_tekst=offline_wygasa
+        certyfikat_srodowisko="prod",
+        certyfikat_wygasa_tekst=wygasa,
+        offline_wygasa_tekst=offline_wygasa,
+        niesprawdzono_w_procesie=False,
     )
     monkeypatch.setattr(skrzynka.uslugi_diagnostyka, "stan_sekretow", lambda cfg, srodowisko: stan)
 
@@ -136,7 +144,7 @@ def test_certyfikat_prod_przed_terminem_nie_wskazuje_polecenia_ktore_odmawia(mon
     a naprawa mówi o aplikacji KSeF i pliku ksef-prod.p12, bo polecenie wniosku dla prod odmawia."""
     _podstaw_stan_prod(monkeypatch, "2027-05-01")
 
-    (pozycja,) = skrzynka._pozycje_certyfikatu_ksef(_cfg_prod(), date(2027, 4, 1))
+    (pozycja,) = skrzynka._pozycje_certyfikatu_ksef(_cfg_prod(), None, date(2027, 4, 1))
 
     assert pozycja.identyfikator == "certyfikat-ksef:prod"
     assert "certyfikat-wniosek" not in pozycja.naprawa
@@ -149,9 +157,67 @@ def test_certyfikat_offline_prod_nie_wskazuje_polecenia_ktore_odmawia(monkeypatc
     """Offline dla prod też nie składa się programem: naprawa wskazuje plik ksef-offline-prod.p12."""
     _podstaw_stan_prod(monkeypatch, "", offline_wygasa="2027-05-01")
 
-    (pozycja,) = skrzynka._pozycje_certyfikatu_ksef(_cfg_prod(), date(2027, 4, 1))
+    (pozycja,) = skrzynka._pozycje_certyfikatu_ksef(_cfg_prod(), None, date(2027, 4, 1))
 
     assert pozycja.identyfikator == "certyfikat-ksef-offline:prod"
     assert "certyfikat-wniosek" not in pozycja.naprawa
     assert "ksef-offline-prod.p12" in pozycja.naprawa
     assert "bez hasła" in pozycja.naprawa
+
+
+def _podstaw_stan_niesprawdzony(monkeypatch) -> None:
+    """Proces web: certyfikat leży na workerze, więc tu go nie ma i nie da się go sprawdzić."""
+    _podstaw_stan(monkeypatch, "", niesprawdzono=True)
+
+
+def test_niesprawdzony_certyfikat_bez_wpisu_dziennika_trafia_do_bledow(monkeypatch, tmp_path, conn):
+    """Proces web bez pliku .p12 i bez wpisu w dzienniku: nie wiadomo, kiedy certyfikat wygasa. Źródło nie daje
+    pozycji i zgłasza się w `bledy_zrodel` jako „Certyfikat KSeF”. Bez poprawki stan bez daty daje ciszę:
+    puste `bledy_zrodel` i brak karty."""
+    _podstaw_stan_niesprawdzony(monkeypatch)
+
+    wynik = skrzynka.skrzynka_pracy(_cfg_ksef(tmp_path), conn, dzisiaj=date(2027, 4, 1))
+
+    assert "Certyfikat KSeF" in [nazwa for nazwa, _ in wynik.bledy_zrodel]
+    assert not any(p.identyfikator.startswith("certyfikat-ksef") for p in wynik.pozycje)
+
+
+def test_niesprawdzony_certyfikat_bierze_date_z_ostatniego_wpisu_dla_srodowiska(monkeypatch, tmp_path, conn):
+    """Wpisy w dzienniku: test 2027-03-01, test 2027-04-20, prod 2027-06-01. Dla testu ma wejść 2027-04-20:
+    ostatni wpis tego środowiska, a nie pierwszy i nie cudzy prod. Dziś 1.04.2027 daje 19 dni, waga „Średni”.
+    Bez poprawki wpisy nie są czytane i pozycji nie ma."""
+    _podstaw_stan_niesprawdzony(monkeypatch)
+    for srodowisko, wygasa in (("test", "2027-03-01"), ("test", "2027-04-20"), ("prod", "2027-06-01")):
+        dziennik.zapisz(
+            conn,
+            operacja="ksef_certyfikat_wazny",
+            encja="ksef_certyfikat",
+            dane_po={"srodowisko": srodowisko, "wygasa": wygasa, "offline_wygasa": ""},
+        )
+    conn.commit()
+
+    pozycja = _pozycje_skrzynki(_cfg_ksef(tmp_path), conn, date(2027, 4, 1))["certyfikat-ksef:test"]
+
+    assert pozycja.termin == date(2027, 4, 20)
+    assert pozycja.kategoria == "Terminy"
+    assert pozycja.waga == "Średni"
+
+
+def test_zapis_stanu_certyfikatu_do_dziennika_czyta_ostatni_wpis(monkeypatch, conn):
+    """Pobranie na workerze zapisuje datę ważności z pliku .p12 do dziennika; skrzynka web czyta ją stamtąd.
+    Bez poprawki żadnego wpisu nie ma, więc odczyt zwraca None."""
+    stan = SimpleNamespace(
+        certyfikat_srodowisko="test",
+        certyfikat_wygasa_tekst="2027-04-20",
+        offline_wygasa_tekst="2027-05-01",
+        niesprawdzono_w_procesie=False,
+    )
+    monkeypatch.setattr(skrzynka.uslugi_diagnostyka, "stan_sekretow", lambda cfg, srodowisko: stan)
+
+    skrzynka.uslugi_diagnostyka.zapisz_certyfikat_do_dziennika(conn, _cfg(), "test")
+    conn.commit()
+
+    zapis = skrzynka.uslugi_diagnostyka.ostatni_zapis_certyfikatu(conn, "test")
+    assert zapis is not None
+    assert (zapis.wygasa, zapis.offline_wygasa) == ("2027-04-20", "2027-05-01")
+    assert skrzynka.uslugi_diagnostyka.ostatni_zapis_certyfikatu(conn, "prod") is None
