@@ -13094,7 +13094,7 @@ def _polecenie_rejestr_vat_import_uslug_korekta(args: argparse.Namespace) -> int
         )
         print(
             f"Nota korygująca zapisana: faktura zakupu id={wynik.faktura_zakupu_id} do id={wynik.pierwotna_faktura_zakupu_id}, "
-            f"KPiR {wynik.miesiac_kpir} (wpis id={wynik.kpir_wpis_id}), VAT za {wynik.okres_vat}.{wynik.uwaga_jpk}"
+            f"KPiR {wynik.miesiac_kpir} (wpis id={wynik.kpir_wpis_id}), VAT za {wynik.okres_vat}.{wynik.uwaga_jpk} {wynik.koszt_opis}".rstrip()
         )
     finally:
         conn.close()
