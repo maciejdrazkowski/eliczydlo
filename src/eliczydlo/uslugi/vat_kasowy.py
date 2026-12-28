@@ -68,7 +68,7 @@ def zaplac_fakture(
     faktura_id: int,
     data_zaplaty: date,
     kwota: str,
-) -> None:
+) -> Decimal:
     """Zapisuje zapłatę brutto `kwota` (tekst z formularza) za fakturę sprzedaży `faktura_id` z dnia `data_zaplaty`.
 
     Odmowa, gdy faktura nie jest na metodzie kasowej, gdy zapłata przekroczy brutto faktury
@@ -124,6 +124,7 @@ def zaplac_fakture(
             encja_id=faktura_id,
             dane_po={"data_zaplaty": data_zaplaty.isoformat(), "kwota_brutto": str(kwota_zl)},
         )
+    return kwota_zl
 
 
 def zaplac_zakup(

@@ -101,6 +101,7 @@ from eliczydlo.web.formularz_faktury import (
     FormularzFaktury,
     formularz_faktury,
 )
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.web.formaty import ODMOWY_DOMENOWE, WALUTA, kwota, opis_odmowy, oznaczenie_waluty, tekst
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
 from eliczydlo.web.srodowisko_ksef import srodowisko_ksef
@@ -151,16 +152,22 @@ def widok_wiersza(w: Any, rok: str) -> dict[str, Any]:
     }
 
 
-def _wiersz_faktury(kon: Any, faktura_id: int, rok: int | None = None) -> Any:
-    """Wiersz faktury z adaptera (lista roku); 404, gdy jej nie ma."""
+def _znajdz_wiersz_faktury(kon: Any, faktura_id: int, rok: int | None = None) -> tuple[int, Any]:
+    """Rok i wiersz faktury z adaptera. Bez roku szuka w pięciu latach od bieżącego; 404, gdy jej nie ma.
+    Zwracany rok to rok, w którym fakturę znaleziono, czyli jej rok, a nie bieżący."""
     lata = [rok] if rok is not None else [kon.rok_biezacy - i for i in range(5)]
     for r in lata:
         for w in polecenia.pobierz_faktury_sprzedazy(
             kon.cfg, kon.conn, r, kontekst=kon.kontekst(f"faktura sprzedaży {faktura_id}")
         ):
             if w.id == faktura_id:
-                return w
+                return r, w
     raise HTTPException(status_code=404, detail="Nie ma takiej faktury sprzedaży.")
+
+
+def _wiersz_faktury(kon: Any, faktura_id: int, rok: int | None = None) -> Any:
+    """Wiersz faktury z adaptera (lista roku); 404, gdy jej nie ma."""
+    return _znajdz_wiersz_faktury(kon, faktura_id, rok)[1]
 
 
 def _rok_z_zapytania(request: Request, domyslny: int) -> int | None:
@@ -367,7 +374,7 @@ def zaplata_kasowa(
 
         def wykonaj() -> dict[str, Any]:
             dzien = dzien_z_formularza(data_zaplaty, "Dzień zapłaty")
-            polecenia.zaplac_fakture_kasowo(
+            zaplacono = polecenia.zaplac_fakture_kasowo(
                 kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst(f"strona: zapłata na metodzie kasowej, id {faktura_id}"),
@@ -376,7 +383,7 @@ def zaplata_kasowa(
                 kwota=kwota,
             )
             return {
-                "wynik": f"Zapisano zapłatę {kwota.strip()} zł z dnia {dzien.isoformat()} za fakturę {w.numer} "
+                "wynik": f"Zapisano zapłatę {formatuj_kwote(zaplacono)} zł z dnia {dzien.isoformat()} za fakturę {w.numer} "
                 f"({w.nabywca_nazwa})."
             }
 
@@ -1605,8 +1612,7 @@ def _strona_szczegolow(
 ) -> Response:
     """Karta faktury sprzedaży. `wynik` to odpowiedź na POST (przypadek trybu offline), a
     `status` jej kod HTTP, bo odmowa domeny wraca z 409 jak każda odmowa pełnej strony."""
-    rok = _rok_z_zapytania(request, kon.rok_biezacy)
-    w = _wiersz_faktury(kon, faktura_id, rok)
+    rok, w = _znajdz_wiersz_faktury(kon, faktura_id, _rok_z_zapytania(request, kon.rok_biezacy))
     widok = {
         "id": str(w.id),
         "numer": w.numer,
@@ -1629,7 +1635,7 @@ def _strona_szczegolow(
         "srodowisko_proby": w.srodowisko_proby,
     }
     tor_ksiegi = dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg)
-    rok_widoku = str(rok) if rok is not None else str(kon.rok_biezacy)
+    rok_widoku = str(rok)
     # Sekcja rodzaju zał. 15 dotyczy tylko faktury, która weszła do obrotu: szkic nie ma rodzaju do oznaczenia.
     zal15_pozycje = (
         [

@@ -4330,7 +4330,7 @@ def zaplac_fakture_kasowo(
     faktura_id: int,
     data_zaplaty: date,
     kwota: str,
-) -> None:
+) -> Decimal:
     """Zapłata spoza wyciągu za fakturę na metodzie kasowej (art. 21 ust. 1 ustawy o VAT). Okno,
     strona i CLI `podatki vat-kasowy zaplata` wołają tę samą funkcję; walidacja w uslugi.vat_kasowy."""
     return uslugi_vat_kasowy.zaplac_fakture(
