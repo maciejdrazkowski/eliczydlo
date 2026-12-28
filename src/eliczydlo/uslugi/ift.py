@@ -263,13 +263,22 @@ def linie_zestawienia(zestawienie: ZestawienieIft) -> tuple[str, ...]:
             f"pkt 2 i ust. 3a CIT), termin ustawowy {grupa.termin:%d.%m.%Y}; kwoty do przepisania:"
         )
         linie.extend(_wiersz_nierezydenta(w) for w in grupa.wyplaty)
-    if zestawienie.rozbiezne:
+    ryczalt = [w for w in zestawienie.rozbiezne if w.podstawa_zaliczki == lista_plac.PODSTAWA_RYCZALT_NIEREZYDENTA]
+    rezydent = [w for w in zestawienie.rozbiezne if w.podstawa_zaliczki != lista_plac.PODSTAWA_RYCZALT_NIEREZYDENTA]
+    if ryczalt:
         linie.append(
-            f"Zaliczki z list płac za {rok} r., których podstawa nie zgadza się z rezydencją osoby w kartotece. "
-            "Program ich nie przelicza, więc nie wchodzą do IFT ani do ryczałtu; sprawdź rezydencję "
-            "(`place rezydencja lista`) i pozycje listy:"
+            f"Ryczałt 20 % z list płac za {rok} r. przy osobie, która w kartotece jest rezydentem: jest w wierszu 1 "
+            "PIT-8AR, a brakuje go w IFT-1R. Na czas przygotowania IFT wpisz osobie kraj z dnia wypłaty "
+            "(`place rezydencja ustaw`), a zestawienie sprawdź ponownie:"
         )
-        linie.extend(_wiersz_rozbiezny(w) for w in zestawienie.rozbiezne)
+        linie.extend(_wiersz_rozbiezny(w) for w in ryczalt)
+    if rezydent:
+        linie.append(
+            f"Zaliczka jak dla rezydenta z list płac za {rok} r. przy osobie, która w kartotece jest nierezydentem: jest w PIT-4R "
+            "i PIT-11 (niska umowa zlecenia w PIT-8AR), a nie w IFT. Sprawdź rezydencję z dnia wypłaty "
+            "(`place rezydencja lista`):"
+        )
+        linie.extend(_wiersz_rozbiezny(w) for w in rezydent)
     wspolnicy = [w for w in zestawienie.bez_rezydencji if w.rodzaj not in RODZAJE_CYWILNE]
     z_umow = [w for w in zestawienie.bez_rezydencji if w.rodzaj in RODZAJE_CYWILNE]
     if wspolnicy:
