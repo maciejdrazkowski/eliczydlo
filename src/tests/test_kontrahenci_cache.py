@@ -150,13 +150,17 @@ def test_wszyscy_nowsze_sprawdzenie_wygrywa_nad_starym_zapytaniem_wstecz(conn: s
     assert wiersz.data_statusu == "2026-08-20"
 
 
-def test_wszyscy_bez_historii_status_i_data_sa_puste(conn: sqlite3.Connection):
-    """Wpis cache bez żadnego sprawdzenia statusu nie dostaje statusu z ręcznej karty ani daty zapisu."""
+def test_wszyscy_bez_historii_status_z_karty_bez_daty(conn: sqlite3.Connection):
+    """Wpis cache bez sprawdzenia w historii: lista pokazuje ostatni znany status z karty (zachowany przy ręcznej
+    edycji), a data sprawdzenia zostaje pusta, bo program jej nie zna. Ręczny zapis nie dostaje daty zapisu.
+
+    MUTACJA-DOWOD: zwracanie `h.status_vat` bez `COALESCE` — status jest `None`, a ekran gubi znany status z karty.
+    """
     kontrahenci_cache.zapisz(
         conn, nip="3333333333", nazwa="Ręczny", adres="ul. Ręczna 2", na_dzien=date(2026, 8, 1), status_vat="Czynny"
     )
 
     (wiersz,) = kontrahenci_cache.wszyscy(conn)
 
-    assert wiersz.status_vat is None
+    assert wiersz.status_vat == "Czynny"
     assert wiersz.data_statusu is None
