@@ -2001,3 +2001,75 @@ def test_dwie_umowy_jednej_osoby_ponizej_progu_zatwierdzaja_sie(tmp_path, conn, 
         )
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id, dzisiaj=date(2026, 12, 10))
     assert conn.execute("SELECT status FROM lista_plac WHERE id = ?", (lista_id,)).fetchone()[0] == "zatwierdzona"
+
+
+def test_usuniecie_nieobecnosci_nie_przepusci_pozycji_dopisanej_rownolegle(tmp_path, monkeypatch, conn, kontekst):
+    """Powód odmowy czytany jest przed blokadą zapisu, więc drugie połączenie może dopisać pozycję tej umowy między
+    odczytem a usunięciem nieobecności. Po poprawce usunięcie trzyma blokadę pisarza od odczytu i drugi zapis dostaje
+    `database is locked`: pozycji nie ma, więc lista nie zostaje z pozycją bez nieobecności.
+    Ręcznie: lista robocza bez pozycji tej umowy, odczyt daje pusty powód, usunięcie idzie; pozycja z drugiego połączenia
+    (6000,00) nie wchodzi."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista_z_nieobecnosciami(cfg, conn, kontekst)
+    nieobecnosc_id = _gotowa_choroba(cfg, conn, kontekst, lista_id, umowa_id).id
+    drugie = db.polacz(tmp_path / "test.db", busy_timeout_ms=100)
+    bledy: list[str] = []
+    oryginal = uslugi_place._powod_usuniecia_nieobecnosci_listy
+
+    def z_rownoleglym_zapisem(polaczenie, nieobecnosc):
+        powod = oryginal(polaczenie, nieobecnosc)
+        try:
+            uslugi_place.dodaj_pozycje_listy_plac(
+                cfg, drugie, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="6000,00",
+            )
+        except Exception as blad:  # noqa: BLE001 — błąd drugiego zapisu jest wynikiem tego testu
+            bledy.append(str(blad))
+        return powod
+
+    monkeypatch.setattr(uslugi_place, "_powod_usuniecia_nieobecnosci_listy", z_rownoleglym_zapisem)
+    try:
+        uslugi_place.usun_nieobecnosc_listy_plac(cfg, conn, kontekst=kontekst, nieobecnosc_id=nieobecnosc_id)
+    finally:
+        drugie.close()
+    assert any("database is locked" in blad for blad in bledy)
+    assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 0
+
+
+def test_zatwierdzenie_nie_przepusci_pozycji_dopisanej_rownolegle(tmp_path, monkeypatch, conn, kontekst):
+    """Pozycje i sprawdzenia zatwierdzenia czytane są przed zapisem statusu, więc drugie połączenie może dopisać pozycję
+    między sprawdzeniem a zmianą statusu. Taka pozycja weszłaby do zatwierdzonej listy bez kontroli i bez kodu tytułu.
+    Po poprawce zatwierdzenie trzyma blokadę pisarza od pierwszego odczytu, więc zapis drugiego połączenia dostaje
+    `database is locked` i na zatwierdzonej liście zostaje tylko pozycja sprawdzona.
+    Ręcznie: dwie umowy tej samej osoby, A do 15.11 i B od 16.11, każda z 15 dniami i 6000,00 zł; suma 12000 zł, poniżej progu."""
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa_a = _umowa(cfg, conn, kontekst, do="2026-11-15")
+    umowa_b = _umowa(cfg, conn, kontekst, od="2026-11-16")
+    lista_id = _lista(cfg, conn, kontekst)
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_a, brutto_tekst="6000,00",
+        dni_przepracowane_tekst="15",
+    )
+    drugie = db.polacz(tmp_path / "test.db", busy_timeout_ms=100)
+    bledy: list[str] = []
+    oryginal = uslugi_place._sprawdz_inna_robocza_tej_osoby
+
+    def z_rownoleglym_zapisem(polaczenie, lista):
+        oryginal(polaczenie, lista)
+        try:
+            uslugi_place.dodaj_pozycje_listy_plac(
+                cfg, drugie, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_b, brutto_tekst="6000,00",
+                dni_przepracowane_tekst="15",
+            )
+        except Exception as blad:  # noqa: BLE001 — błąd drugiego zapisu jest wynikiem tego testu
+            bledy.append(str(blad))
+
+    monkeypatch.setattr(uslugi_place, "_sprawdz_inna_robocza_tej_osoby", z_rownoleglym_zapisem)
+    try:
+        uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id, dzisiaj=date(2026, 12, 10))
+    finally:
+        drugie.close()
+    assert any("database is locked" in blad for blad in bledy)
+    assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 1
