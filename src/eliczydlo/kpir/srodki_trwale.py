@@ -2339,6 +2339,15 @@ def _rozklad_po_odpisach_przed_programem(
         for miesiac, kwota in rozklad
         if miesiac > do
     ]
+    # Zaksięgowany odpis za miesiąc, którego rozkład już nie ma (skrócił się po zmianie stawki), niesie kwotę z księgi
+    # i wchodzi do planu jako zaksięgowany, bo suma planu ma być równa reszcie.
+    znane = {str(w[0]) for w in wiersze}
+    wiersze += [
+        [miesiac, kwota, True]
+        for miesiac, kwota in sorted(zaksiegowane.items())
+        if miesiac > do and miesiac not in znane
+    ]
+    wiersze.sort(key=lambda w: str(w[0]))
     nadwyzka = sum((Decimal(str(w[1])) for w in wiersze), Decimal("0")) - reszta
     for w in reversed(wiersze):
         if nadwyzka <= 0:
