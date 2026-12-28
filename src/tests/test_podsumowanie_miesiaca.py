@@ -44,6 +44,7 @@ from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import podsumowanie
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi.podsumowanie import (
     DanePodsumowania,
@@ -1920,3 +1921,41 @@ def test_awaria_wyliczen_poprzedniego_miesiaca_zostawia_porownanie_ksiegi(cfg_co
         for uwaga in dane.uwagi
     )
     assert "awaria wyliczeń testowa" in dane.tekst
+
+
+def test_ryczalt_podsumowanie_podaje_przychod_z_ewidencji(cfg_conn):
+    """Ryczałtowiec bez KPiR: jeden przychód 40 000 zł z ewidencji, data uzyskania 10.08.2026 r. Przychód miesiąca
+    i narastająco to 40 000,00 zł (ręcznie: jedna pozycja, bez korekt), a tekst nie mówi, że księga nie ma wpisu.
+    Kod sprzed poprawki czytał tylko KPiR, więc przychód był `None` i tekst pisał „Księga nie ma żadnego wpisu”
+    oraz „Od początku roku księga nie ma żadnych kwot”."""
+    cfg, conn = cfg_conn
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 7, 14),
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+    )
+    uslugi_ryczalt.dodaj_przychod(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("przychód ryczałtu sierpnia"),
+        data_uzyskania=date(2026, 8, 10),
+        kwota=Decimal("40000"),
+        punkt="1",
+        numer_dowodu="FV/8/1",
+        data_wpisu=date(2026, 8, 10),
+        dzisiaj=date(2026, 8, 10),
+    )
+
+    dane = podsumowanie.dane_podsumowania(cfg, conn, "2026-08", dzisiaj=date(2026, 9, 2))
+
+    assert dane.ksiega.przychod == Decimal("40000")
+    assert dane.ksiega.przychod_narastajaco == Decimal("40000")
+    assert formatuj_kwote(Decimal("40000")) in dane.tekst
+    assert "Księga nie ma" not in dane.tekst
+    assert "księga nie ma żadnych kwot" not in dane.tekst
