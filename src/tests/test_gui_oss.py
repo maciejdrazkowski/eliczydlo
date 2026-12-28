@@ -383,6 +383,8 @@ def test_zestawienie_ioss_bez_wybranej_waluty_odmawia_i_przycisk_wraca(
     """Pierwsza pozycja listy walut to „wybierz” bez danych, więc bez wyboru okno odmawia przed zapisem: komunikat
     o walucie, brak wiersza w `ioss_zestawienie` i przycisk „Dodaj wpis” znowu aktywny. Przed poprawką lista zaczyna
     od EUR, więc wpis powstaje i przycisk nie ma odmowy do wyświetlenia."""
+    from eliczydlo.gui.screens.oss import _POL_IOSS_ZESTAWIENIE_DODAJ
+
     cfg, watek, sciezka_bazy = watek_oss
     _zgloszenie_ioss_w_bazie(sciezka_bazy)
     ekran = EkranOss(cfg, watek)
