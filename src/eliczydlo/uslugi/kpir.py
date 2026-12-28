@@ -271,7 +271,12 @@ class WynikZaksiegowaniaZakupu:
     informacja: str | None = None
 
 
-def opis_kosztu_zakupu(wynik: kpir_model.WynikKsiegowaniaFaktury, *, zeznanie_zlozone: bool = False) -> str:
+def opis_kosztu_zakupu(
+    wynik: kpir_model.WynikKsiegowaniaFaktury,
+    *,
+    zeznanie_zlozone: bool = False,
+    zeznanie_zlozone_za: str | None = None,
+) -> str:
     """Zdanie o koszcie zakupu dla CLI, okna i strony (reguła 4: jeden
     tekst, nie trzy). Ponad próg mówi, co zrobić, i nie obiecuje
     cofnięcia księgowania, bo program takiej operacji nie ma."""
@@ -299,6 +304,11 @@ def opis_kosztu_zakupu(wynik: kpir_model.WynikKsiegowaniaFaktury, *, zeznanie_zl
         koszt += (
             f" Korekta z błędu rachunkowego {skutek}. Miesiąc {miesiac_kosztu} jest zamknięty, więc program "
             f"go nie zmienia. {dalej}"
+        )
+    elif zeznanie_zlozone_za is not None and wynik.poprawa_pierwotnego is None:
+        koszt += (
+            f" Zeznanie PIT za {zeznanie_zlozone_za} jest złożone, potrzebna korekta zeznania "
+            "(art. 81 § 1 Ordynacji podatkowej)."
         )
     if not wynik.wartosc_powyzej_progu:
         return koszt
@@ -1197,16 +1207,20 @@ def _limit_kosztu_zakupu(
     return None, kpir_srodki_trwale.RODZAJ_BEZ_LIMITU, None
 
 
-def _zeznanie_za_poprawe_zlozone(conn: sqlite3.Connection, poprawa: tuple[str, Decimal] | None) -> bool:
-    """Czy zeznanie roczne za rok miesiąca kosztu pierwotnego (PIT-36 albo PIT-36L) jest już złożone. Wtedy poprawa
-    wymaga korekty zeznania, a nie tylko poprawy w rozliczeniu."""
-    if poprawa is None:
-        return False
-    rok = poprawa[0][:4]
+def _zeznanie_za_rok_zlozone(conn: sqlite3.Connection, rok: str) -> bool:
+    """Czy zeznanie roczne za `rok` (PIT-36 albo PIT-36L) jest już złożone. Wtedy korekta kosztu wymaga korekty
+    zeznania, a nie tylko poprawy w rozliczeniu."""
     return any(
         zlozenia_model.zlozono_warunkiem(conn, warunek, rok)
         for warunek in (zlozenia_model.WARUNEK_PIT36, zlozenia_model.WARUNEK_PIT36L)
     )
+
+
+def _zeznanie_za_poprawe_zlozone(conn: sqlite3.Connection, poprawa: tuple[str, Decimal] | None) -> bool:
+    """Czy zeznanie roczne za rok miesiąca kosztu pierwotnego jest już złożone (`_zeznanie_za_rok_zlozone`)."""
+    if poprawa is None:
+        return False
+    return _zeznanie_za_rok_zlozone(conn, poprawa[0][:4])
 
 
 def _ograniczenie_leasingu(
@@ -1557,6 +1571,14 @@ def zaksieguj_zakup_i_eksportuj(
         )
         if blad_progu is not None:
             informacja = blad_progu if informacja is None else f"{informacja} {blad_progu}"
+        # Korekta błędu bez poprawy (miesiąc pierwotny otwarty) zmienia koszt w roku miesiąca, więc zdanie
+        # o korekcie zeznania idzie za ten rok, gdy zeznanie za niego jest złożone.
+        zeznanie_za_rok = (
+            miesiac[:4]
+            if decyzja is not None and decyzja[0] and ksiegowanie.poprawa_pierwotnego is None
+            and _zeznanie_za_rok_zlozone(conn, miesiac[:4])
+            else None
+        )
         return WynikZaksiegowaniaZakupu(
             wpis_id=ksiegowanie.wpis_id,
             faktura_zakupu_id=faktura_zakupu_id,
@@ -1570,6 +1592,7 @@ def zaksieguj_zakup_i_eksportuj(
             opis_kosztu=opis_kosztu_zakupu(
                 ksiegowanie,
                 zeznanie_zlozone=_zeznanie_za_poprawe_zlozone(conn, ksiegowanie.poprawa_pierwotnego),
+                zeznanie_zlozone_za=zeznanie_za_rok,
             ),
         )
 
