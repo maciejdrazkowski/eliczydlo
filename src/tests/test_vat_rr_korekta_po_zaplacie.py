@@ -449,3 +449,58 @@ def test_faktura_sprzed_migracji_0244_nie_konczy_korekty_typeerrorem(cfg, conn):
         "SELECT faktura_zakupu_wystawienia_id FROM faktura_rr WHERE id = ?", (faktura_id,)
     ).fetchone()[0]
     assert wiazanie is not None
+
+
+def _zloz_jpk_za(conn: sqlite3.Connection, okres: str) -> None:
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('jpk_v7m', 'JPK_V7M', ?, '2027-11-25', 'przyjete', 'program')",
+        (okres,),
+    )
+
+
+def test_zwrot_w_okresie_ze_zlozonym_jpk_mowi_o_korekcie_ewidencji(cfg, conn):
+    # Ręcznie: 1 szt. po 7000 zł netto, zwrot 490 zł, zapłata 20.04.2027 z odliczeniem. Korekta 5.05.2027 do 700 zł:
+    # zwrot −441 zł. Przepływ 15.10.2027 pisze wiersz rejestru w październiku, a JPK za październik jest już złożony,
+    # więc odpowiedź mówi o korekcie ewidencji (art. 109 ust. 3e ustawy o VAT).
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id, ilosc="1", cena="7000")
+    _zaplac(cfg, conn, wynik.id)
+    korekta = _korekta(cfg, conn, wynik.id, ilosc="1", cena="700", data=date(2027, 5, 5))
+    _zloz_jpk_za(conn, "2027-10")
+
+    rozliczenie = _rozlicz(cfg, conn, korekta.id, data_przeplywu=date(2027, 10, 15), dzisiaj=date(2027, 10, 15))
+
+    assert rozliczenie.okres_vat == "2027-10"
+    assert rozliczenie.rejestr_zakup_id is not None
+    assert rozliczenie.korekta_jpk is not None
+    assert "korekt" in rozliczenie.korekta_jpk
+
+
+def test_zwrot_w_okresie_bez_zlozonego_jpk_nie_ma_zdania_o_korekcie(cfg, conn):
+    # Ten sam przebieg co wyżej, bez złożonego JPK za październik: wiersz powstaje, zdania o korekcie nie ma.
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id, ilosc="1", cena="7000")
+    _zaplac(cfg, conn, wynik.id)
+    korekta = _korekta(cfg, conn, wynik.id, ilosc="1", cena="700", data=date(2027, 5, 5))
+
+    rozliczenie = _rozlicz(cfg, conn, korekta.id, data_przeplywu=date(2027, 10, 15), dzisiaj=date(2027, 10, 15))
+
+    assert rozliczenie.rejestr_zakup_id is not None
+    assert rozliczenie.korekta_jpk is None
+
+
+def test_doplata_bez_odliczenia_w_okresie_ze_zlozonym_jpk_nie_ma_zdania_o_korekcie(cfg, conn):
+    # Ręcznie: 1 szt. po 700 zł netto, zwrot 49 zł, zapłata 20.04.2027 z odliczeniem. Korekta 5.05.2027 do 7000 zł:
+    # dopłata 441 zł. Dopłata bez tytułu z numerem korekty nie daje odliczenia, więc wiersz ma prawo „brak” i nie wchodzi
+    # do JPK. Złożony JPK za październik nie ma wtedy czego korygować, więc zdania nie ma.
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id, ilosc="1", cena="700")
+    _zaplac(cfg, conn, wynik.id)
+    korekta = _korekta(cfg, conn, wynik.id, ilosc="1", cena="7000", data=date(2027, 5, 5))
+    _zloz_jpk_za(conn, "2027-10")
+
+    rozliczenie = _rozlicz(cfg, conn, korekta.id, data_przeplywu=date(2027, 10, 15), dzisiaj=date(2027, 10, 15))
+
+    assert rozliczenie.ma_prawo_odliczenia is False
+    assert rozliczenie.korekta_jpk is None
