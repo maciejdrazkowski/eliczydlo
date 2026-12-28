@@ -1080,7 +1080,7 @@ def test_faktura_bez_nip_sprzedawcy_ma_pusta_komorke_i_bez_sprawdzenia_rachunku(
     assert odp.status_code == 200, odp.text
     assert "FV/ZAKUP/BEZ-NIP" in odp.text
     assert '<td data-label="NIP"></td>' in odp.text
-    assert 'action="/kontrahenci/sprawdz-rachunek"' not in odp.text
+    assert not re.search(r'action="/kontrahenci/sprawdz-rachunek[?"]', odp.text)
 
     zlecenie = klient.post(
         "/kontrahenci/sprawdz-rachunek",

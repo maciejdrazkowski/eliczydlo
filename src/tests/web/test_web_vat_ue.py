@@ -62,11 +62,11 @@ def test_strona_vat_ue_pokazuje_okres_i_wszystkie_formularze(klient, konto, zega
     odp = klient.get("/vat-ue?okres=2026-09")
     assert odp.status_code == 200
     assert "Informacje za 2026-09" in odp.text
-    assert 'action="/vat-ue/generuj"' in odp.text
-    assert 'action="/vat-ue/odnotuj"' in odp.text
-    assert 'action="/vat-ue/nabycie-wnt"' in odp.text
-    assert 'action="/vat-ue/nabycie-import"' in odp.text
-    assert 'action="/vat-ue/dowod-wdt"' in odp.text
+    assert re.search(r'action="/vat-ue/generuj[?"]', odp.text)
+    assert re.search(r'action="/vat-ue/odnotuj[?"]', odp.text)
+    assert re.search(r'action="/vat-ue/nabycie-wnt[?"]', odp.text)
+    assert re.search(r'action="/vat-ue/nabycie-import[?"]', odp.text)
+    assert re.search(r'action="/vat-ue/dowod-wdt[?"]', odp.text)
 
 
 def test_strona_pokazuje_pozycje_wywozu_faktury_do_wpisu_stawki(klient, konto, zegar, ustawienia, baza_ksiegowa):

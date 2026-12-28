@@ -17,6 +17,7 @@ mutacja (jedna gałąź): usunięty warunek toru w `domknij_rozrachunki`
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from decimal import Decimal
 from html.parser import HTMLParser
@@ -829,7 +830,7 @@ def test_widok_pokazuje_propozycje_rozjazdy_i_puste_reguly(klient, csrf_sesji, u
     assert "Salda wyciągów" in tekst and "1 rozjazdów" in tekst
     assert "4,00" in tekst
     # Pozycja z propozycją nadal jest pozycją bez dopasowania — obie sekcje ją pokazują.
-    assert 'action="/bank/propozycja-zatwierdz"' in odp.text
+    assert re.search(r'action="/bank/propozycja-zatwierdz[?"]', odp.text)
     assert f'value="{pozycja_id}"' in odp.text
 
 
@@ -2091,11 +2092,11 @@ def test_strona_banku_ma_formularze_rozdzialu_i_rozrachunkow(klient, csrf_sesji,
     """
     tekst = klient.get(f"/bank?okres={OKRES}").text
 
-    assert 'action="/bank/rozdziel"' in tekst
+    assert re.search(r'action="/bank/rozdziel[?"]', tekst)
     assert 'name="przydzialy"' in tekst
-    assert 'action="/bank/cofnij-przypisanie"' in tekst
-    assert 'action="/bank/rozlicz-rozrachunek"' in tekst
-    assert 'action="/bank/cofnij-rozliczenie"' in tekst
+    assert re.search(r'action="/bank/cofnij-przypisanie[?"]', tekst)
+    assert re.search(r'action="/bank/rozlicz-rozrachunek[?"]', tekst)
+    assert re.search(r'action="/bank/cofnij-rozliczenie[?"]', tekst)
     assert 'name="rozliczenie_id"' in tekst
 
 
