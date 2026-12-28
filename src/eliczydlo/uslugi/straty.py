@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 
 from eliczydlo.bledy import BladProgramuError, NieprawidloweDaneError
@@ -108,6 +109,11 @@ def dodaj_strate(
     program zna przepisy; brak tej kwoty to odmowa, nie zero."""
     uslugi_kpir.wymagaj_kpir(cfg)
     rok = _rok(rok_powstania, "rok powstania")
+    if rok >= date.today().year:
+        raise NieprawidloweDaneError(
+            f"„rok powstania”: stratę przepisuje się z zeznania za rok zakończony, a {rok} nie jest zakończony.",
+            kod=_KOD,
+        )
     kwota = _kwota(kwota_tekst, "strata", dodatnia=True)
     odliczono = _kwota(odliczono_przed_tekst, "odliczono przed programem", dodatnia=False)
     if odliczono > kwota:

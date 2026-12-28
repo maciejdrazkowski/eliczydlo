@@ -21,6 +21,7 @@ from eliczydlo.bledy import BazaError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.klienci import polecenia
 from eliczydlo.kpir import model as kpir_model
@@ -229,6 +230,19 @@ def test_bez_danych_adresowych_odmawia_i_nie_zapisuje_pliku(jdg):
         uslugi_podatki.zeznanie_pit36_xml(cfg, conn, ROK, dzis=date(2027, 2, 10))
 
     assert blad.value.kod == "podatki.pit36_brak_danych"
+    assert not (cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36.xml").exists()
+
+
+def test_wycofany_zapis_nie_zostawia_pliku_pit36(jdg):
+    # Plik powstaje dopiero po commicie: przerwany blok transakcji nie zostawia XML na dysku.
+    cfg, conn = jdg
+    uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
+
+    with pytest.raises(RuntimeError):
+        with transakcja(conn):
+            uslugi_podatki.zeznanie_pit36_xml(cfg, conn, ROK, dzis=date(2027, 2, 10))
+            raise RuntimeError("przerwanie po zapisie")
+
     assert not (cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36.xml").exists()
 
 
