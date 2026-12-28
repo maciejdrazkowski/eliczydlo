@@ -1049,6 +1049,16 @@ def zapisz_dowod(
             f"Data otrzymania dowodu {data_otrzymania:%d.%m.%Y} jest z przyszłości (dziś {dzis:%d.%m.%Y}). "
             "Dowód wpisuje się w dniu, w którym przyszedł; literówkę w dacie trzeba poprawić."
         )
+    data_wywozu = date.fromisoformat(
+        conn.execute(
+            "SELECT data_przemieszczenia FROM rejestr_vat_przemieszczenie WHERE id = ?", (id_przemieszczenia,)
+        ).fetchone()[0]
+    )
+    if data_otrzymania < data_wywozu:
+        raise _odmowa(
+            f"Data otrzymania dowodu {data_otrzymania:%d.%m.%Y} jest przed datą przemieszczenia {data_wywozu:%d.%m.%Y}. "
+            "Dowód przychodzi po wywozie; literówkę w dacie trzeba poprawić."
+        )
     if conn.execute(
         "SELECT 1 FROM dowod_wywozu_przemieszczenia WHERE przemieszczenie_id = ?", (id_przemieszczenia,)
     ).fetchone() is not None:
