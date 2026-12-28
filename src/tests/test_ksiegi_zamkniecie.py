@@ -29,7 +29,7 @@ Cztery rzeczy, których pilnują testy tego pliku:
 from __future__ import annotations
 
 import sqlite3
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -200,6 +200,42 @@ def test_zamkniecie_przeksieguje_wynik_z_kont_wynikowych_na_860(spolka) -> None:
     # źródłem finansowania, jak każdy kapitał.
     assert _saldo(zestawienie, "860") == -_WYNIK
     zestawienie.sprawdz()
+
+
+def test_zamkniecie_roku_z_saldem_zapasow_po_stronie_ma_odmawia_przed_pieczecia(spolka, monkeypatch) -> None:
+    """Saldo konta 330 (zapasy, pozycja B.I sprawozdania) po stronie Ma na koniec roku 2027: pozycja bierze je tylko po
+    stronie Wn, więc sprawozdania z tego roku nie da się potem sporządzić. Zamknięcie jest nieodwracalne, więc program
+    odmawia przed pieczęcią: KsiegiError z `ksiegi.sprawozdanie_niepelne`, brak wiersza zamkniecie_okresu, okres otwarty.
+
+    Dekret 330 Ma 330,00 zł / 130 Wn 330,00 zł daje saldo 330 Ma 330,00 zł (kapitał i sprzedaż z fixtury nie dotykają
+    konta 330). Zegar 05.01.2028, bo zamknięcie roku wymaga dnia po końcu okresu (`ksiegi.okres_trwa`).
+
+    Przed poprawką zamknięcie przechodzi: wiersz zamkniecie_okresu powstaje, a status to `zamkniety`."""
+    from eliczydlo.core import zegar
+
+    monkeypatch.setattr(zegar, "teraz", lambda: datetime(2028, 1, 5, 10, 0).astimezone())
+    conn, okres_1, _ = spolka
+    uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst_testowy("zapasy po stronie Ma"),
+        data_operacji=date(2027, 11, 20),
+        data_zaksiegowania=date(2027, 11, 20),
+        opis="Rozchód zapasów",
+        pozycje=[
+            PozycjaDekretu(konto_numer="130", strona="Wn", kwota=Decimal("330.00")),
+            PozycjaDekretu(konto_numer="330", strona="Ma", kwota=Decimal("330.00")),
+        ],
+    )
+
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.zamknij_okres(
+            conn, kontekst=kontekst_testowy("zamknięcie 2027"), okres_id=okres_1
+        )
+
+    assert blad.value.kod == "ksiegi.sprawozdanie_niepelne"
+    assert "330" in str(blad.value) and "po stronie Ma" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM zamkniecie_okresu WHERE okres_id = ?", (okres_1,)).fetchone()[0] == 0
+    assert conn.execute("SELECT status FROM okres_obrotowy WHERE id = ?", (okres_1,)).fetchone()[0] == "otwarty"
 
 
 def test_bilans_otwarcia_okresu_drugiego_rowna_sie_saldom_zamkniecia(spolka) -> None:
