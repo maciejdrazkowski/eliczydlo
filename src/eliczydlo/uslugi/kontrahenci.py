@@ -1743,6 +1743,9 @@ def _ocena_zaplat(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Komunikat
     rachunek z wykazu tylko wtedy, gdy wykaz potwierdził ten rachunek
     na dzień zlecenia przelewu (`wyciag_pozycja.data_zlecenia`, dowód z `weryfikacja_rachunku`). Bez daty zlecenia
     zapłata nie jest oceniana: wpada do `bez_daty`, bo program nie zgaduje daty z waluty (art. 22p ust. 1 pkt 2 i ust. 4 pkt 1 PIT).
+    Odpowiedź wykazu na dzień zlecenia ma trzy stany: wiersz z `przypisany` 1 to True, wiersz z 0 (odmowa) to False,
+    brak wiersza z przypisaniem to None. None to nie zgoda i nie odmowa: taka zapłata idzie do `niesprawdzone` w
+    `komunikat_kosztu`. Wpis z awarii (`przypisany` NULL) nie liczy się jako odpowiedź.
     Zawiadomienie ZAW-NR liczy się tylko przy PIERWSZEJ zapłacie na dany rachunek (`_pierwsza_zaplata_do_zaw_nr`):
     pierwsze złożenie od dnia jej zlecenia, a `komunikat_kosztu` sprawdza termin 7 dni od tego zlecenia, przesunięty
     na dzień roboczy, i obejmuje nim też późniejsze zapłaty na ten rachunek. Gdy inna zapłata, która mogła być
@@ -1846,19 +1849,17 @@ def _ocena_zaplat(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Komunikat
                 if rozlicza_nabywca
                 else None if data_zlecenia is None else _dostawca_czynny(conn, nip, data_zlecenia)
             )
-            w_wykazie = False
+            w_wykazie: bool | None = False
             zaw_nr = None
             pierwsza = None
             if rachunek and data_zlecenia is not None:
-                w_wykazie = (
-                    conn.execute(
-                        "SELECT 1 FROM weryfikacja_rachunku "
-                        "WHERE nip = ? AND rachunek_znormalizowany = ? "
-                        "AND przypisany = 1 AND data_sprawdzenia = ? LIMIT 1",
-                        (nip, rachunek, w["data_zlecenia"]),
-                    ).fetchone()
-                    is not None
-                )
+                wynik_wykazu = conn.execute(
+                    "SELECT MAX(przypisany) FROM weryfikacja_rachunku "
+                    "WHERE nip = ? AND rachunek_znormalizowany = ? "
+                    "AND data_sprawdzenia = ? AND przypisany IS NOT NULL",
+                    (nip, rachunek, w["data_zlecenia"]),
+                ).fetchone()[0]
+                w_wykazie = None if wynik_wykazu is None else bool(wynik_wykazu)
                 pierwsza, bez_daty_wczesniej = _pierwsza_zaplata_do_zaw_nr(conn, nip, rachunek)
                 zlozenia = [
                     date.fromisoformat(z["data_zlozenia"])
@@ -1876,6 +1877,8 @@ def _ocena_zaplat(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Komunikat
                 Platnosc(
                     data=date.fromisoformat(w["data_waluty"]),
                     kwota=kwota_pln,
+                    nip=nip or "",
+                    rachunek=rachunek,
                     w_wykazie=w_wykazie,
                     zaplata_mpp=bool(w["zaplata_mpp"]),
                     zaw_nr=zaw_nr,

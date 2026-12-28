@@ -277,10 +277,11 @@ class Platnosc:
     kwota: Decimal | None
     #: `True`: zapłata bez pośrednictwa rachunku płatniczego (gotówka).
     bez_rachunku: bool = False
-    #: `True`: rachunek odbiorcy był w wykazie MF na dzień zlecenia
-    #: przelewu (pozytywne sprawdzenie tego dnia). Bez takiego sprawdzenia
-    #: rachunek traktujemy jak spoza wykazu: brak wiedzy nie jest zgodą.
-    w_wykazie: bool = False
+    #: `True`: rachunek odbiorcy był w wykazie MF na dzień zlecenia przelewu (pozytywne sprawdzenie tego dnia).
+    #: `False`: wykaz na ten dzień odmówił przypisania rachunku. `None`: na dzień zlecenia nikt rachunku nie sprawdził.
+    #: Brak sprawdzenia to ani zgoda, ani odmowa, więc zapłata z `None` idzie do `niesprawdzone`, a nie do wyłączenia
+    #: czy ostrzeżenia.
+    w_wykazie: bool | None = False
     #: Data ZAW-NR dla rachunku tej zapłaty: pierwsze złożenie od dnia zlecenia pierwszej zapłaty na ten rachunek,
     #: `None` gdy nie ma zawiadomienia. Czy jest w terminie, ocenia `komunikat_kosztu`.
     zaw_nr: date | None = None
@@ -300,6 +301,9 @@ class Platnosc:
     #: § 3 pkt 2 OP) i na nią ocenia się rachunek oraz status VAT dostawcy (art. 22p ust. 1 pkt 2 i ust. 4 pkt 1 PIT).
     #: `None`: nieznana, więc zapłata trafia do `bez_daty`; program nie zgaduje tej daty z daty waluty.
     zlecenie: date | None = None
+    #: NIP sprzedawcy i znormalizowany rachunek odbiorcy; potrzebne do komendy sprawdzenia w komunikacie.
+    nip: str = ""
+    rachunek: str = ""
     powod_nieustalenia: str = ""
 
 
@@ -317,6 +321,9 @@ class KomunikatKosztu:
     #: Zapłaty na rachunek spoza wykazu bez daty zlecenia przelewu: nie wiadomo, czy są wyłączeniem, czy
     #: ostrzeżeniem. (rok, miesiąc, kwota).
     bez_daty: tuple[tuple[int, int, Decimal], ...] = ()
+    #: Zapłaty na rachunek bez odpowiedzi wykazu na dzień zlecenia, bez ZAW-NR w terminie: (rok, miesiąc zlecenia,
+    #: kwota). Nie wchodzą do wyłączeń ani ostrzeżeń; linia w `tekst` mówi, co sprawdzić.
+    niesprawdzone: tuple[tuple[int, int, Decimal], ...] = ()
 
 
 def koniec_terminu_zaw(zlecenie: date) -> date:
@@ -332,6 +339,33 @@ def _udzial_kosztu(kwota: Decimal, koszt: Decimal, brutto: Decimal) -> Decimal:
     spoza wykazu wyłącza koszt tylko w tej części (art. 22p ust. 1 PIT), a VAT nieodliczony wchodzi do kosztu,
     odliczony nie."""
     return (kwota * koszt / brutto).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _zdanie_niesprawdzonej(
+    p: Platnosc, dzien: date, kwota: Decimal, *, koszt: Decimal | None, brutto_kosztu: Decimal, przed_zmiana: bool
+) -> str:
+    """Linia o zapłacie, której rachunek nie był sprawdzony na dzień zlecenia: polecenie sprawdzenia i skutki, gdyby
+    rachunku wtedy nie było w wykazie. Kwota możliwego wyłączenia tylko dla faktury sprzed 1.01.2027 i znanego, niezerowego
+    kosztu (art. 22p ust. 1 pkt 2 PIT w brzmieniu do 31.12.2026)."""
+    nip = p.nip or "NIP_DOSTAWCY"
+    warunek = (
+        ""
+        if p.dostawca_czynny
+        else "Jeżeli dostawca był czynnym podatnikiem VAT w dniu zlecenia przelewu (sprawdź go w wykazie na ten dzień): "
+    )
+    termin = koniec_terminu_zaw(p.zlecenie_pierwszej or dzien)
+    tekst = (
+        f"{warunek}Nie sprawdzono rachunku na dzień {dzien.isoformat()}, sprawdź: "
+        f"kontrahenci sprawdz-rachunek --nip {nip} --rachunek {p.rachunek} --data {dzien.isoformat()}. "
+        f"Gdyby rachunku w tym dniu nie było w wykazie, termin ZAW-NR upływa {termin.isoformat()}, "
+        "a dostawca odpowiada solidarnie za podatek (art. 117ba § 1 Ordynacji podatkowej)."
+    )
+    if przed_zmiana and koszt:
+        tekst += (
+            f" Gdyby tak było, wyłączenie z kosztów wyniosłoby {formatuj_kwote(_udzial_kosztu(kwota, koszt, brutto_kosztu))} zł "
+            f"w miesiącu {dzien.month:02d}.{dzien.year} (art. 22p ust. 1 pkt 2 ustawy o PIT)."
+        )
+    return tekst
 
 
 def komunikat_kosztu(
@@ -363,6 +397,10 @@ def komunikat_kosztu(
     od zlecenia przelewu, i tylko gdy dostawca był czynnym podatnikiem VAT. Od 1.01.2027 taka zapłata jedynie rodzi
     odpowiedzialność solidarną (art. 117ba OP), więc dostaje ostrzeżenie.
 
+    Zapłata na rachunek, którego wykaz nie potwierdził ani nie odrzucił na dzień zlecenia (`Platnosc.w_wykazie` None),
+    bez ZAW-NR w terminie, nie jest ani wyłączeniem, ani ostrzeżeniem: trafia do `niesprawdzone`, a tekst wskazuje
+    sprawdzenie rachunku na ten dzień i skutki, gdyby rachunku wtedy nie było w wykazie.
+
     Wyłączenie liczy się w miesiącu zlecenia przelewu (art. 22p ust. 2 PIT, art. 15d ust. 2 CIT), a dla zapłaty bez
     rachunku w miesiącu zapłaty. Komunikat nie ocenia
     rachunku spoza wykazu z płatnością MPP (`Platnosc.zaplata_mpp`): ustawa tych przepisów wtedy nie stosuje
@@ -391,6 +429,8 @@ def komunikat_kosztu(
     wylaczone: dict[tuple[int, int], Decimal] = {}
     nieustalone: dict[tuple[int, int], Decimal] = {}
     bez_daty_zlecenia: dict[tuple[int, int], Decimal] = {}
+    niesprawdzone_w_miesiacu: dict[tuple[int, int], Decimal] = {}
+    niesprawdzone_platnosci: list[tuple[Platnosc, date, Decimal]] = []
     bez_skutku = Decimal(0)
     ostrzezenia: list[str] = []
     nieustalone_kwoty: list[Platnosc] = []
@@ -404,7 +444,7 @@ def komunikat_kosztu(
                     _udzial_kosztu(p.kwota, koszt, brutto_kosztu)
                 )
             continue
-        if p.w_wykazie or p.zaplata_mpp:
+        if p.w_wykazie is True or p.zaplata_mpp:
             continue
         # Dostawca nieczynny i MPP nie mają skutku niezależnie od rachunku, więc rozstrzyga się je przed brakiem dnia
         # zlecenia: wtedy nie ma czego pytać o wykaz.
@@ -418,6 +458,12 @@ def komunikat_kosztu(
             continue
         start = p.zlecenie_pierwszej or p.zlecenie
         zaw_nr_w_terminie = p.zaw_nr is not None and start <= p.zaw_nr <= koniec_terminu_zaw(start)
+        if not zaw_nr_w_terminie and p.w_wykazie is None:
+            niesprawdzone_platnosci.append((p, p.zlecenie, p.kwota))
+            niesprawdzone_w_miesiacu[(p.zlecenie.year, p.zlecenie.month)] = niesprawdzone_w_miesiacu.get(
+                (p.zlecenie.year, p.zlecenie.month), Decimal(0)
+            ) + p.kwota
+            continue
         if not zaw_nr_w_terminie:
             warunek = (
                 ""
@@ -445,6 +491,9 @@ def komunikat_kosztu(
     )
     bez_daty = tuple(
         (rok, miesiac, kwota) for (rok, miesiac), kwota in sorted(bez_daty_zlecenia.items())
+    )
+    do_sprawdzenia = tuple(
+        (rok, miesiac, kwota) for (rok, miesiac), kwota in sorted(niesprawdzone_w_miesiacu.items())
     )
 
     if przed_zmiana:
@@ -494,6 +543,12 @@ def komunikat_kosztu(
             "która mogła być pierwsza), a od niej zależą wykaz, status VAT dostawcy i termin ZAW-NR. "
             "Podaj ją poleceniem `bank zlecenie --pozycja N --data RRRR-MM-DD` (okno i strona robią to samo)."
         )
+    for p_niesprawdzona, dzien, kwota in niesprawdzone_platnosci:
+        linie.append(
+            _zdanie_niesprawdzonej(
+                p_niesprawdzona, dzien, kwota, koszt=koszt, brutto_kosztu=brutto_kosztu, przed_zmiana=przed_zmiana
+            )
+        )
     for p in nieustalone_kwoty:
         linie.append(f"Nie ustalono kosztu zapłaty z {p.data.isoformat()}: {p.powod_nieustalenia}")
     if bez_skutku:
@@ -503,7 +558,14 @@ def komunikat_kosztu(
         )
     if koszt == 0:
         linie.append("Faktura nie weszła do kosztów (koszt 0,00 zł), więc zapłata ich nie zmienia.")
-    elif koszt is not None and not wylaczenia and not do_ustalenia and not bez_daty and not nieustalone_kwoty:
+    elif (
+        koszt is not None
+        and not wylaczenia
+        and not do_ustalenia
+        and not bez_daty
+        and not nieustalone_kwoty
+        and not do_sprawdzenia
+    ):
         linie.append("Koszt nie wymaga korekty z tych zapłat.")
     linie.extend(ostrzezenia)
     return KomunikatKosztu(
@@ -512,4 +574,5 @@ def komunikat_kosztu(
         ostrzezenia=tuple(ostrzezenia),
         tekst="\n".join(linie),
         bez_daty=bez_daty,
+        niesprawdzone=do_sprawdzenia,
     )
