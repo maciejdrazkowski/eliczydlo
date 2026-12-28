@@ -58,16 +58,14 @@ SRODOWISKO_TEST = "test"
 SRODOWISKO_PROD = "prod"
 
 #: Zielony (bezpieczne) i czerwony (produkcja, wysyłka nieodwracalna) —
-#: tokeny `styl.SUKCES`/`styl.BLAD`, przyjęte dopiero PO sprawdzeniu, że
-#: biały tekst na obu ma kontrast ≥4,5:1. Przeliczone dla
-#: obecnej palety: **5,58:1** na `SUKCES` i **6,47:1** na `BLAD` (poprzednia
-#: paleta dawała 5,24:1 i 5,27:1 — obecna jest więc lepsza na obu).
+#: tokeny `styl.SUKCES`/`styl.BLAD`. Biały tekst na obu ma kontrast powyżej
+#: progu AA (4,5:1): 16,56:1 na `SUKCES` i 6,57:1 na `BLAD`, liczone dla palety
+#: z `styl.py`.
 #:
-#: Świadomie NIE są to warianty `*_WYPELNIENIE`, mimo że nazwa
-#: podpowiadałaby je przy pasku: `SUKCES_WYPELNIENIE` ma z białym napisem
-#: 3,96:1, czyli POD progiem AA. Czytelność tego paska jest ważniejsza od
-#: jednolitości odcieni. Same wartości wstawia arkusz `styl.qss`;
-#: te dwie stałe zostają jako udokumentowany ślad, że wybór był mierzony.
+#: `SUKCES_WYPELNIENIE` ma z białym napisem 6,84:1, też powyżej progu, ale
+#: pasek bierze ciemniejszy odcień dla większego zapasu. `BLAD_WYPELNIENIE`
+#: ma tę samą barwę co `BLAD`. Same wartości wstawia arkusz `styl.qss`;
+#: te dwie stałe zostają jako ślad, że wybór był mierzony.
 _KOLOR_TEST = styl.SUKCES
 _KOLOR_PROD = styl.BLAD
 

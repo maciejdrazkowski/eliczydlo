@@ -22,27 +22,19 @@ nie musiał żyć jako f-string pełen podwojonych nawiasów klamrowych.
 
 Paleta okna ma jedno źródło: stałe niżej.
 
-Podział na dwie rodziny per kolor semantyczny jest konsekwentny:
-odcień `-600` bywa WYPEŁNIENIEM
-(przycisk, pasek postępu, kropka kroku), odcień `-700` jest TEKSTEM na
-jasnym tle. Dlatego niżej stoją obok siebie np. `BLAD`
-i `BLAD_WYPELNIENIE` (#DC2626, przycisk nieodwracalnej operacji) — to nie
-jest duplikat, to dwie różne role tego samego czerwonego.
+Paleta ma jeden zestaw barw dla okna i strony (`web/static/styl.css`,
+pierwszy blok `:root`). Pilnuje tego `src/tests/test_wyglad_wspolny.py`.
+Wartości bywają takie same dla dwóch ról (`BLAD` i `BLAD_WYPELNIENIE`
+to ta sama czerwień), ale nazwy zostają osobne, bo rola jest inna: tekst
+na jasnym tle przeciwko wypełnieniu, na którym stoi biały napis.
 
 ## Korekta pod kontrast WCAG
 
 `POWIERZCHNIA` jest wypełnieniem neutralnym, na którym tekst SIADA
 (pigułka, przycisk drugorzędny), a zapadka `test_gui_styl.py` liczy
-kontrast każdego tokenu tekstowego wobec `TLO` i `POWIERZCHNIA`. Dwie
-wartości bazowe tego progu nie przechodziły i zostały PRZYCIEMNIONE:
-
-    TEKST_DRUGORZEDNY:  #60708A -> #5F6F89  (4,47:1 -> 4,53:1 na POWIERZCHNIA)
-    OSTRZEZENIE:        #A95D00 -> #A65B00  (4,39:1 -> 4,54:1 na POWIERZCHNIA)
-
-Korekta jest w obu przypadkach MINIMALNA i zachowuje odcień: obniżana
-jest wyłącznie jasność (HSV `V`), krok po kroku, aż kontrast przekroczy
-próg — nie dobierano nowego koloru. Różnica wobec wartości bazowej
-wynosi odpowiednio jeden i trzy kroki na kanale `V`, czyli mniej niż widać.
+kontrast każdego tokenu tekstowego wobec `TLO` i `POWIERZCHNIA`. Obie
+powierzchnie są w palecie jasne, więc każdy token tekstowy przechodzi próg
+4,5:1 na obu (najniższy to `BLAD` na `POWIERZCHNIA`, 5,97:1).
 Próg liczony wobec CIEMNIEJSZEGO z dwóch teł (`POWIERZCHNIA`), bo ten sam
 tekst siada raz na płótnie, raz na wypełnieniu neutralnym; liczenie tylko
 wobec `TLO` przepuściłoby kolor nieczytelny na pigułce.
@@ -69,10 +61,11 @@ from pathlib import Path
 # Jeden token `TLO` nie potrafi opisać trzech różnych rzeczy naraz.
 # ---------------------------------------------------------------------------
 
-#: Płótno pod treścią ekranu (`surface_warm`) — jedyne tło, które NIE
-#: jest białe. Pełni też rolę koloru napisu NA wypełnieniu akcentowym
-#: (przycisk główny, zaznaczona pozycja nawigacji, pasek środowiska).
-TLO = "#FDFDFC"
+#: Płótno pod treścią ekranu. Jest białe jak karta: strukturę niesie
+#: obramowanie, nie różnica odcienia tła. Pełni też rolę koloru napisu
+#: NA wypełnieniu akcentowym (przycisk główny, zaznaczona pozycja nawigacji,
+#: pasek środowiska).
+TLO = "#FFFFFF"
 #: Karta, pasek górny, pasek boczny, stopka, modal (`surface`). Biel
 #: czysta — na płótnie `TLO` odcina się o tyle, o ile ma się odcinać:
 #: prawie wcale, bo strukturę i tak niesie obramowanie.
@@ -81,23 +74,21 @@ POWIERZCHNIA_BIALA = "#FFFFFF"
 #: (`surface_subtle`). Chłodniejszy od płótna, jaśniejszy od
 #: `POWIERZCHNIA` — powierzchnia, na której tekst SIADA, ale która nie
 #: udaje kontrolki.
-POWIERZCHNIA_SUBTELNA = "#F7F9FC"
+POWIERZCHNIA_SUBTELNA = "#F3F4F6"
 #: Wypełnienie neutralne: przycisk drugorzędny, pigułka bez znaczenia
 #: semantycznego, awatar, licznik przy pozycji nawigacji.
-POWIERZCHNIA = "#EEF2F7"
-OBRAMOWANIE = "#DDE3EC"
-OBRAMOWANIE_MOCNE = "#CBD3DF"
-TEKST = "#0B1F45"
-#: Treść wiersza tabeli i etykieta pozycji nawigacji — o pół stopnia
-#: lżejszy od `TEKST`. Rozróżnienie jest konsekwentne i
-#: ma powód: tabela na 44-pikselowych wierszach czyta się spokojniej,
-#: gdy dwadzieścia wierszy nie krzyczy tak samo mocno jak nagłówek nad
-#: nimi. Kontrast 11,27:1 na `POWIERZCHNIA`, czyli daleko nad progiem.
-TEKST_TRESCI = "#17325F"
-#: Podpisy, etykiety, tekst drugorzędny. Wartość bazowa #60708A
-#: przyciemniona o jeden krok `V`, bo #60708A ma na `POWIERZCHNIA`
-#: 4,47:1 — patrz "Korekta pod kontrast WCAG" w docstringu modułu.
-TEKST_DRUGORZEDNY = "#5F6F89"
+POWIERZCHNIA = "#F3F4F6"
+OBRAMOWANIE = "#D9DCE1"
+#: Ramka pola formularza i kontrolki — ciemniejsza od `OBRAMOWANIE`, żeby pole
+#: było widoczne bez fokusu.
+OBRAMOWANIE_MOCNE = "#7A8290"
+TEKST = "#1B1F24"
+#: Treść wiersza tabeli i etykieta pozycji nawigacji. Ta sama barwa co
+#: `TEKST`; osobna nazwa zostaje, bo rola jest inna i może się jeszcze
+#: rozejść. Kontrast 15,05:1 na `POWIERZCHNIA`.
+TEKST_TRESCI = "#1B1F24"
+#: Podpisy, etykiety, tekst drugorzędny. Kontrast 6,21:1 na `POWIERZCHNIA`.
+TEKST_DRUGORZEDNY = "#555B65"
 #: Wyłącznie dla wyłączonych kontrolek (`:disabled`), nigdy dla treści —
 #: 2,9:1 na `POWIERZCHNIA`, nie spełnia WCAG AA i spełniać nie musi
 #: (kontrolka wyłączona nie musi być równie czytelna co aktywna treść).
@@ -112,37 +103,35 @@ TEKST_WYGASZONY = "#8190A8"
 # roli pierwszej). Ról nie wolno mieszać.
 # ---------------------------------------------------------------------------
 
-AKCENT = "#0D5DE7"
+AKCENT = "#1F4FA3"
 #: Stan wciśnięty/najechany akcentu — CIEMNIEJSZY od `AKCENT`, nie
 #: jaśniejszy (hover idzie w drugą stronę niż „jasny
 #: akcent”; nazwa kłamiąca o kierunku jest gorsza niż jej brak).
-AKCENT_MOCNY = "#064FC9"
-AKCENT_TLO = "#EAF2FF"
+AKCENT_MOCNY = "#173D80"
+AKCENT_TLO = "#E4EBF7"
 #: Obramowanie zaznaczonego wiersza tabeli i tło wciśniętego przycisku —
 #: jedyny błękit między `AKCENT_TLO` a `AKCENT`.
-AKCENT_TLO_MOCNE = "#C9DDFF"
+AKCENT_TLO_MOCNE = "#C9D6EE"
 
-SUKCES = "#08783C"
+SUKCES = "#1B1F24"
 #: Wypełnienie: pasek środowiska TEST, pasek postępu kroku zakończonego.
-#: Biały napis ma na nim 5,58:1.
-SUKCES_WYPELNIENIE = "#0D934D"
-SUKCES_TLO = "#E8F7EE"
+#: Biały napis ma na nim 6,84:1.
+SUKCES_WYPELNIENIE = "#555B65"
+SUKCES_TLO = "#F3F4F6"
 
-#: Tekst ostrzeżenia — wartość bazowa #A95D00 przyciemniona o trzy kroki `V`
-#: do progu AA (4,54:1 na `POWIERZCHNIA`, 5,01:1 na `TLO`); patrz
-#: "Korekta pod kontrast WCAG" w docstringu modułu.
-OSTRZEZENIE = "#A65B00"
-#: Wypełnienie (pasek postępu, kropka kroku wymagającego uwagi), nigdy
-#: tekst — sam ten bursztyn ma 3,19:1 i tekstem być nie może.
-OSTRZEZENIE_WYPELNIENIE = "#D97706"
-OSTRZEZENIE_TLO = "#FFF4DF"
+#: Tekst ostrzeżenia. Kontrast 6,22:1 na `POWIERZCHNIA`, 6,84:1 na `TLO`.
+OSTRZEZENIE = "#8F4700"
+#: Wypełnienie (pasek postępu, kropka kroku wymagającego uwagi). Ta sama
+#: barwa co `OSTRZEZENIE`, bo bursztynowe wypełnienie nie dawało kontrastu
+#: wystarczającego dla tekstu obok niego.
+OSTRZEZENIE_WYPELNIENIE = "#8F4700"
+OSTRZEZENIE_TLO = "#FFF3DC"
 
-BLAD = "#B91C1C"
+BLAD = "#B42318"
 #: Wypełnienie przycisku operacji NIEODWRACALNEJ i paska środowiska
-#: PRODUKCJA — jedyne dwa miejsca w programie, w których wolno postawić
-#: pełną czerwień. Biały napis ma na nim 4,83:1.
-BLAD_WYPELNIENIE = "#DC2626"
-BLAD_TLO = "#FFEBEB"
+#: PRODUKCJA. Biały napis ma na nim 6,57:1.
+BLAD_WYPELNIENIE = "#B42318"
+BLAD_TLO = "#FDECEA"
 
 # ---------------------------------------------------------------------------
 # Skala odstępów.
@@ -168,44 +157,39 @@ ODSTEP_XL = 24
 # Skala typografii — DECYZJA.
 #
 # Kryterium wyboru:
-# `ROZMIAR_BAZOWY` ustawiony blisko domyślnego rozmiaru Segoe UI (9 pt przy
-# 96 DPI, czyli ok. 12-13 px) — świadomie, żeby wprowadzenie jawnego
-# `font-size` nie przeskalowało nagle układu dziewięciu już istniejących
-# ekranów GUI, które dziś polegają na domyślnym rozmiarze systemowym.
-# Pozostałe trzy stopnie to skromna skala geometryczna, ok. 1,25 w górę i w
-# dół od bazy — na tyle, żeby nagłówek i tytuł ekranu dawały się odróżnić
-# od treści, a drobny tekst (etykiety drugorzędne, status) zostawał wciąż
-# czytelny, bez skoku, który krzyczy.
+# `ROZMIAR_BAZOWY` to rozmiar treści w oknie, czytelny przy kroju IBM Plex Sans
+# z repo (`faktury/czcionki`). Stopnie idą w górę od treści: sekcja (16), tytuł
+# ekranu (20); kwota na kafelku (28) jest poza tą skalą, bo ma być widziana
+# z odległości. Drobny tekst (etykiety, status) jest o jeden stopień mniejszy
+# od bazy i nadal czytelny.
 # ---------------------------------------------------------------------------
 
-#: Krój: „Segoe UI Variable" jest wariantem Windows 11 i
-#: na starszym systemie po prostu nie istnieje, dlatego stoi PRZED
-#: „Segoe UI", a nie zamiast niego. Qt schodzi po tej liście sam.
-KROJ = '"Segoe UI Variable", "Segoe UI", Arial, sans-serif'
+#: Krój: IBM Plex Sans z repo. Plik `.ttf` ładuje `gui.aplikacja.wczytaj_czcionki`;
+#: gdy Qt go nie przyjmie, program schodzi na Segoe UI i zapisuje ostrzeżenie w logu.
+KROJ = '"IBM Plex Sans", "Segoe UI", Arial, sans-serif'
 #: Etykieta pola, podpis pod kwotą, tekst
-#: pigułki. 12, bo 11 px w Segoe UI zaczyna gubić polskie znaki diakrytyczne
-#: przy typowym skalowaniu 100%.
-ROZMIAR_DROBNY = 12
-ROZMIAR_BAZOWY = 13
-ROZMIAR_NAGLOWEK = 16
-#: Tytuł EKRANU. 27, bo hierarchię strony buduje właśnie ten skok, a
-#: przy 20 px tytuł ekranu ledwie odróżniałby się od nagłówka karty (16 px).
-ROZMIAR_TYTUL = 27
-#: Nazwa firmy w pasku górnym. Osobny stopień od `ROZMIAR_TYTUL`, bo to
+#: pigułki. 13, żeby polskie znaki diakrytyczne zostały czytelne przy skalowaniu 100%.
+ROZMIAR_DROBNY = 13
+ROZMIAR_BAZOWY = 14
+#: Nagłówek sekcji i karty.
+ROZMIAR_SEKCJI = 16
+#: Tytuł EKRANU. Jeden stopień wyżej od sekcji, bez skoku, który krzyczy.
+ROZMIAR_TYTULU_EKRANU = 20
+#: Nazwa firmy w pasku górnym. Osobny stopień od `ROZMIAR_TYTULU_EKRANU`, bo to
 #: dwie różne rzeczy w dwóch różnych powierzchniach — marka stoi w pasku
 #: wysokim na 70 px i tytuł ekranu nie ma prawa jej przekrzykiwać.
 ROZMIAR_MARKI = 21
 #: Kwota na kafelku KPI. Uzasadnienie jest treściowe, nie estetyczne:
 #: kafelek istnieje po to, żeby liczbę dało się odczytać z odległości,
 #: jednym spojrzeniem, bez czytania etykiety nad nią.
-ROZMIAR_KWOTA = 23
+ROZMIAR_KWOTY = 28
 
 # ---------------------------------------------------------------------------
 # Skala struktury.
 #
 # Płótno (`TLO`) i karta, pasek górny, boczny oraz stopka
-# (`POWIERZCHNIA_BIALA`) mają jawnie różne wypełnienia, plus cień pod
-# kartą. Obramowanie zostaje przy każdej z tych powierzchni, ale nie jest
+# (`POWIERZCHNIA_BIALA`) są białe. Struktura bez cieni: odróżnia je
+# obramowanie. Obramowanie zostaje przy każdej z tych powierzchni, ale nie jest
 # jedynym nośnikiem struktury. Wartości wybrane, a nie wynikające z
 # siatki, są oznaczone przy stałej słowem DECYZJA.
 # ---------------------------------------------------------------------------
@@ -256,11 +240,11 @@ WYSOKOSC_STOPKI = 34
 #: zapisów. 44 px to nie ozdoba: przy 19 kolumnach KPiR wiersz niższy
 #: zaczyna się zlewać z sąsiednim, a to jest tabela, w której pomyłka o
 #: jeden wiersz oznacza pomyłkę w kwocie.
-WYSOKOSC_WIERSZA_TABELI = 44
-#: Nagłówek tabeli jest NIŻSZY od wiersza danych (40 px wobec
-#: 44 px). Odwrotnie, niż podpowiada odruch — i celowo: nagłówek
+WYSOKOSC_WIERSZA_TABELI = 36
+#: Nagłówek tabeli jest NIŻSZY od wiersza danych (32 px wobec
+#: 36 px). Odwrotnie, niż podpowiada odruch — i celowo: nagłówek
 #: niesie krótką etykietę, dane niosą liczbę do przeczytania.
-WYSOKOSC_NAGLOWKA_TABELI = 40
+WYSOKOSC_NAGLOWKA_TABELI = 32
 #: Górna granica szerokości kolumny w każdej tabeli (`powloka.zastosuj_wyglad_tabeli`).
 #: Dłuższa treść ucina się w komórce, a pełny tekst pokazuje podpowiedź komórki.
 #: Granica nie dotyczy kolumny rozciąganej (`Stretch`): Qt jej nie stosuje.
@@ -268,29 +252,31 @@ SZEROKOSC_KOLUMNY_TABELI_MAKS = 360
 
 # --- wysokości kontrolek ----------------------------------------------------
 
-#: Minimalna wysokość przycisku.
-WYSOKOSC_PRZYCISKU = 40
-#: Minimalna wysokość pola — o 2 px niższe od przycisku.
-#: Ta różnica jest konsekwentna i idzie w parze z różnicą
-#: promieni (`PROMIEN_KONTROLKI` 8 vs `PROMIEN_PRZYCISKU` 9).
-WYSOKOSC_KONTROLKI = 38
+#: Całkowita wysokość przycisku w oknie, z ramką. Arkusz podaje `min-height`
+#: bez ramki, dlatego dostaje `WYSOKOSC_TRESCI_PRZYCISKU`. Strona w wąskim widoku ma
+#: własną wartość (`web/static/styl.css`).
+WYSOKOSC_PRZYCISKU = 32
+#: Wysokość treści przycisku dla `min-height` w arkuszu: ramka 1 px z góry i z dołu.
+WYSOKOSC_TRESCI_PRZYCISKU = WYSOKOSC_PRZYCISKU - 2
+#: Całkowita wysokość pola w oknie, z ramką. Taka sama jak przycisku, żeby pola
+#: i przyciski stały w jednym rzędzie.
+WYSOKOSC_KONTROLKI = 32
+#: Wysokość treści pola dla `min-height` w arkuszu: ramka 1 px z góry i z dołu.
+WYSOKOSC_TRESCI_KONTROLKI = WYSOKOSC_KONTROLKI - 2
 
 # --- promienie --------------------------------------------------------------
 #
 # Cztery stopnie, nie jeden: im większa powierzchnia, tym większy promień.
 
-#: Pole tekstowe, lista rozwijana, selektor,
-#: obramowanie tabeli, pozycja nawigacji.
-PROMIEN_KONTROLKI = 8
-#: Przycisk — o 1 px więcej od kontrolki. Różnica jest
-#: konsekwentna i celowa: przycisk ma wyglądać na coś, co się
-#: naciska, a pole na coś, co się wypełnia.
-PROMIEN_PRZYCISKU = 9
-#: Karta.
-PROMIEN_KARTY = 12
-#: Modal — największy promień w programie. Modal jest jedyną
-#: powierzchnią, która leży NAD wszystkim innym, i to jest ta różnica.
-PROMIEN_MODALA = 16
+#: Pole tekstowe, lista rozwijana, selektor, obramowanie pozycji nawigacji.
+PROMIEN_KONTROLKI = 4
+#: Przycisk. Ten sam promień co pole: jedna wartość na cały program.
+PROMIEN_PRZYCISKU = 4
+#: Karta i sekcja: promień 0, prostokąt bez zaokrągleń.
+PROMIEN_KARTY = 0
+#: Modal. Ma ten sam promień co kontrolka; leży nad resztą okna, ale nie
+#: ma większego zaokrąglenia.
+PROMIEN_MODALA = 4
 #: Pigułka (plakietka środowiska, status kroku) ma kształt „stadionu"
 #: (w CSS `border-radius: 999px`). QSS nie zna
 #: takiego skrótu, więc promień musi być POŁOWĄ wysokości pigułki i

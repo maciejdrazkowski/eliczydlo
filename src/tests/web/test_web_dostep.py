@@ -53,7 +53,8 @@ PUBLICZNE = {
     ("POST", "/logowanie/rejestracja/koniec"),
     ("GET", "/zdrowie"),
 }
-MONTOWANIA_PUBLICZNE = {"/static"}
+# Podmontowane aplikacje bez sesji i plik, który pod każdym z nich musi się pobrać.
+MONTOWANIA_PUBLICZNE = {"/static": "htmx.min.js", "/czcionki": "IBMPlexSans-Regular.ttf"}
 
 
 def _trasy() -> list[tuple[str, str]]:
@@ -98,7 +99,7 @@ def test_ac1_trasa_bez_sesji_przekierowuje_na_logowanie(klient):
         if metoda == "MOUNT":
             if sciezka not in MONTOWANIA_PUBLICZNE:
                 zle.append((metoda, sciezka, "podmontowana aplikacja omija straże sesji"))
-            elif klient.get(f"{sciezka}/htmx.min.js").status_code != 200:
+            elif klient.get(f"{sciezka}/{MONTOWANIA_PUBLICZNE[sciezka]}").status_code != 200:
                 zle.append((metoda, sciezka, "brak pliku statycznego"))
             continue
         if metoda not in {"GET", "POST"}:
