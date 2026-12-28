@@ -60,7 +60,7 @@ def okno_jdg(qtbot, tmp_path, pomost_zadan):
     with qtbot.waitSignal(watek.gotowy, timeout=5000):
         watek.start()
 
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     with pomost_zadan.czekaj_na(qtbot, _POL_PULPIT):
         okno = OknoGlowne(cfg, watek, stan)
         qtbot.addWidget(okno)
