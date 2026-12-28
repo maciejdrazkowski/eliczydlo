@@ -54,6 +54,7 @@ from decimal import ROUND_HALF_UP, Decimal
 import httpx
 
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.terminarz.swieta import swieta_ustawowe
 
 _BASE_URL = "https://api.nbp.pl/api/exchangerates/tables/A"
 _HTTP_TIMEOUT_S = 15.0
@@ -175,6 +176,22 @@ def pobierz(
                                 "nie szuka kursu z innego dnia."
                             ),
                         )
+                    # Dzisiejsza tabela dnia roboczego może jeszcze nie wyjść: wtedy
+                    # kurs z wczoraj byłby po cichu podstawiony pod dzisiejszy dzień.
+                    if (
+                        nie_pozniej_niz_dzien
+                        and dzien == _dzis()
+                        and dzien.weekday() < 5
+                        and dzien not in swieta_ustawowe(dzien.year)
+                    ):
+                        return WynikKursu(
+                            waluta=kod,
+                            na_dzien=na_dzien,
+                            blad=(
+                                "tabela na dziś nie jest jeszcze ogłoszona. Program nie "
+                                "bierze kursu z wcześniejszego dnia zamiast dzisiejszego."
+                            ),
+                        )
                     # Brak publikacji w tym dniu (weekend, święta) —
                     # schodzimy do dnia wcześniejszego, w granicy limitu.
                     dzien -= timedelta(days=1)
@@ -282,7 +299,8 @@ def kurs_obowiazujacy(
 
     Różni się od `pobierz` tym, że zaczyna od `dzien` (a nie od dnia wcześniejszego), i od
     `kurs_dnia` tym, że schodzi wstecz w granicy `MAX_DNI_WSTECZ`. Brak kursu to `blad`, a nie
-    kurs z innego dnia."""
+    kurs z innego dnia. Dzień roboczy bez tabeli, gdy to dzisiaj, też jest `blad`: tabela może
+    wyjść dopiero w ciągu dnia."""
     return pobierz(waluta, dzien, client, nie_pozniej_niz_dzien=True)
 
 
