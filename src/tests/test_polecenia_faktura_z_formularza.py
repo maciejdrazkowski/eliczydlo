@@ -9,7 +9,7 @@ w `faktura_sprzedazy`, plik XML zgodny z XSD FA(3), wpis w
 tylko na białą listę, każde inne żądanie wywala test); wysyłka online na
 KSeF-test to osobny test `ksef_test` (`tests/web/test_web_ksef_test.py`).
 
-MUTACJA-DOWOD: w `_przygotuj_dane_z_formularza` zamiana
+MUTACJA-DOWOD: w `formularze_faktury.przygotuj_dane_z_formularza` zamiana
 `pomijaj_puste=True` na `False` → czerwony
 `test_pusty_wiersz_formularza_jest_pomijany_a_wiersz_z_cena_bez_nazwy_to_odmowa`;
 usunięcie sprawdzenia `nieznane` → czerwony
