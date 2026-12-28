@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
+from eliczydlo.bledy import BazaError, KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
@@ -1138,6 +1138,10 @@ class EkranFakturyZakupu(QWidget):
             )
             return
         pokaz_blad_domenowy(self, wyjatek)
+        if isinstance(wyjatek, BazaError) and wyjatek.kod == "eksport.po_zapisie":
+            # Zapis jest już w bazie, a odmówił tylko eksport po nim. Lista ma pokazać stan po zapisie, bo inaczej
+            # ponowne wystawienie dałoby drugi numer tej samej faktury.
+            self.odswiez()
 
     def _ustaw_siec_niedostepna(self, powod: str) -> None:
         self._siec_niedostepna = True
