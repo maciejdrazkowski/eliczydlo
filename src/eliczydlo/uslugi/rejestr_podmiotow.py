@@ -149,7 +149,7 @@ def wczytaj(sciezka: Path | None = None) -> tuple[WpisRejestru, ...]:
     try:
         with plik.open("rb") as f:
             dane: dict[str, Any] = tomllib.load(f)
-    except (tomllib.TOMLDecodeError, OSError) as e:
+    except (tomllib.TOMLDecodeError, OSError, UnicodeDecodeError) as e:
         raise RejestrError(
             f"Nie udało się odczytać rejestru podmiotów {plik}: {e}\n"
             "Rejestr jest zwykłym plikiem TOML — popraw go w edytorze albo "

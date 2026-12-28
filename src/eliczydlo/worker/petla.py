@@ -11,7 +11,9 @@ Kolejność pracy procesu:
    przebiegu obsługuje też firmy z `uslugi.rejestr_podmiotow`: każda ma własny
    config i własną bazę, więc zadanie jednej firmy nigdy nie idzie z configiem
    ani bazą drugiej. Porzuca zadania `w_toku` starsze niż limit, a potem
-   obsługuje zadania jedno po drugim.
+   obsługuje zadania jedno po drugim. Sygnał zakończenia (`zatrzymaj`) sprawdza przed każdą firmą,
+   więc żadna nowa operacja nie zaczyna się po SIGTERM. Nieudane otwarcie bazy firmy ponawia się dopiero po
+   zmianie configu albo po `limit_porzucenia_s`, bo migracja, która padła, robiłaby zrzut przy każdej próbie.
 
 Wyjątek adaptera (odmowa domenowa, błąd sieci) kończy JEDNO zadanie
 stanem `blad`; worker pracuje dalej. Przerwanie procesu zostawia zadanie
@@ -23,6 +25,7 @@ from __future__ import annotations
 import dataclasses
 import sys
 import time
+import traceback
 from datetime import date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
@@ -128,6 +131,11 @@ def obsluz_jedno(cfg: Konfiguracja, conn: sqlite3.Connection) -> kolejka.Zadanie
     zadanie = kolejka.pobierz_nastepne(conn, kontekst=kontekst)
     if zadanie is None:
         return None
+    return _wykonaj_i_zakoncz(cfg, conn, zadanie)
+
+
+def _wykonaj_i_zakoncz(cfg: Konfiguracja, conn: sqlite3.Connection, zadanie: kolejka.Zadanie) -> kolejka.Zadanie:
+    """Wykonuje zadanie i zapisuje wynik albo błąd adaptera. Błąd zapisu wyniku wychodzi na zewnątrz."""
     try:
         wynik = wykonaj(cfg, conn, zadanie)
     except Exception as blad:  # noqa: BLE001 — każdy błąd kończy JEDNO zadanie
@@ -162,6 +170,10 @@ def swiezy_config(cfg: Konfiguracja) -> Konfiguracja | None:
     return nowy
 
 
+#: Zegar odstępu między nieudanymi otwarciami bazy firmy (testy go podmieniają).
+_zegar: Callable[[], float] = time.monotonic
+
+
 @dataclasses.dataclass(frozen=True)
 class _Polaczenie:
     """Otwarta baza firmy i ścieżka, z którą ją otwarto. Zmiana ścieżki w configu oznacza inną bazę."""
@@ -170,47 +182,88 @@ class _Polaczenie:
     conn: sqlite3.Connection
 
 
-def _zamknij(polaczenia: dict[str, _Polaczenie], nip: str) -> None:
-    wpis = polaczenia.pop(nip, None)
+@dataclasses.dataclass(frozen=True)
+class _Nieudane:
+    """Nieudane otwarcie bazy firmy. Ponowienie dopiero po zmianie configu albo po `limit_porzucenia_s`:
+    migracja, która padła, robi zrzut przed każdą próbą, więc co przebieg dałby nowy plik w katalogu zrzutów."""
+
+    sciezka: Path
+    config: bytes | None
+    chwila: float
+
+
+@dataclasses.dataclass
+class _Firmy:
+    """Stan między przebiegami `pracuj`: otwarte bazy po `firma_nip`, nieudane otwarcia i firmy z rejestru,
+    których zaległe zadania już porzucono w tym procesie."""
+
+    polaczenia: dict[str, _Polaczenie] = dataclasses.field(default_factory=dict)
+    nieudane: dict[str, _Nieudane] = dataclasses.field(default_factory=dict)
+    przejrzane: set[str] = dataclasses.field(default_factory=set)
+
+
+def _podpis_configu(cfg: Konfiguracja) -> bytes | None:
+    try:
+        return cfg.plik_config.read_bytes()
+    except OSError:
+        return None
+
+
+def _zamknij(firmy: _Firmy, nip: str) -> None:
+    wpis = firmy.polaczenia.pop(nip, None)
     if wpis is not None:
         wpis.conn.close()
 
 
 def _polaczenie_firmy(
-    cfg: Konfiguracja,
-    polaczenia: dict[str, _Polaczenie],
-    ust: UstawieniaWorkera,
-    *,
-    zalegle: bool,
-) -> sqlite3.Connection:
-    """Połączenie z bazą firmy `cfg`, trzymane po `firma_nip`. Przy zmianie ścieżki bazy stare połączenie
-    się zamyka, a nowe otwiera.
+    cfg: Konfiguracja, firmy: _Firmy, ust: UstawieniaWorkera, *, z_rejestru: bool
+) -> sqlite3.Connection | None:
+    """Połączenie z bazą firmy `cfg`. `None`, gdy poprzednie otwarcie tej bazy się nie udało, a config
+    od tamtej pory się nie zmienił i nie minął `limit_porzucenia_s`.
 
-    `zalegle=True` dla firm z rejestru: pierwsze otwarcie bazy w tym procesie porzuca zadania `oczekuje`
-    zlecone dawno, zanim worker weźmie z niej jakiekolwiek zadanie. Firmy głównej to nie dotyczy."""
+    `z_rejestru=True` porzuca zaległe `oczekuje` przy pierwszym otwarciu firmy w procesie. Ponowne otwarcie
+    (zmiana ścieżki bazy, ponowne dopisanie do rejestru) nie porzuca, dopóki NIP nie został wykreślony z rejestru:
+    zadania tej firmy od tamtej pory przechodziły przez worker."""
     nip = cfg.firma_nip
     sciezka = cfg.sciezka("baza_danych")
-    wczesniej = polaczenia.get(nip)
+    wczesniej = firmy.polaczenia.get(nip)
     if wczesniej is not None and wczesniej.sciezka == sciezka:
         return wczesniej.conn
-    _zamknij(polaczenia, nip)
-    conn = sesja.otworz_baze(cfg, zrodlo="worker", tryb_migracji="wedlug_configu")
+    _zamknij(firmy, nip)
+    podpis = _podpis_configu(cfg)
+    nieudane = firmy.nieudane.get(nip)
+    if (
+        nieudane is not None
+        and nieudane.sciezka == sciezka
+        and nieudane.config == podpis
+        and _zegar() - nieudane.chwila < ust.limit_porzucenia_s
+    ):
+        return None
     try:
-        if zalegle:
-            kolejka.porzuc_zalegle_oczekujace(
-                conn,
-                limit_sekund=ust.limit_porzucenia_s,
-                kontekst=sesja.nowy_kontekst(nip, zrodlo="worker", powod="kolejka: zaległe oczekujące"),
-            )
+        conn = sesja.otworz_baze(cfg, zrodlo="worker", tryb_migracji="wedlug_configu")
+        try:
+            if z_rejestru and nip not in firmy.przejrzane:
+                kolejka.porzuc_zalegle_oczekujace(
+                    conn,
+                    limit_sekund=ust.limit_porzucenia_s,
+                    kontekst=sesja.nowy_kontekst(nip, zrodlo="worker", powod="kolejka: zaległe oczekujące"),
+                )
+        except BaseException:
+            conn.close()
+            raise
     except BaseException:
-        conn.close()
+        firmy.nieudane[nip] = _Nieudane(sciezka=sciezka, config=podpis, chwila=_zegar())
         raise
-    polaczenia[nip] = _Polaczenie(sciezka=sciezka, conn=conn)
+    firmy.nieudane.pop(nip, None)
+    if z_rejestru:
+        firmy.przejrzane.add(nip)
+    firmy.polaczenia[nip] = _Polaczenie(sciezka=sciezka, conn=conn)
     return conn
 
 
 def _obsluz_firme(cfg: Konfiguracja, conn: sqlite3.Connection, ust: UstawieniaWorkera) -> bool:
-    """Porzuca przeterminowane zadania tej bazy i obsługuje jedno zadanie. `True`, gdy zadanie było."""
+    """Porzuca przeterminowane zadania tej bazy i obsługuje jedno zadanie. `True`, gdy zadanie było.
+    Błąd tutaj idzie w górę: dla firmy głównej kończy worker, jak dotąd."""
     kolejka.porzuc_przeterminowane(
         conn,
         limit_sekund=ust.limit_porzucenia_s,
@@ -219,36 +272,79 @@ def _obsluz_firme(cfg: Konfiguracja, conn: sqlite3.Connection, ust: UstawieniaWo
     return obsluz_jedno(cfg, conn) is not None
 
 
-def _obsluz_firme_glowna(cfg: Konfiguracja, polaczenia: dict[str, _Polaczenie], ust: UstawieniaWorkera) -> int:
-    """Firma główna z configu sprzed zadania. Błąd bazy po zmianie ścieżki wstrzymuje tylko ją, aż do naprawy."""
+def _obsluz_firme_glowna(cfg: Konfiguracja, firmy: _Firmy, ust: UstawieniaWorkera) -> int:
+    """Firma główna z configu sprzed zadania. Błąd bazy po zmianie ścieżki wstrzymuje tylko ją."""
     try:
-        conn = _polaczenie_firmy(cfg, polaczenia, ust, zalegle=False)
+        conn = _polaczenie_firmy(cfg, firmy, ust, z_rejestru=False)
     except (BazaError, KonfiguracjaError) as blad:
         print(
-            f"BŁĄD: firma {cfg.firma_nip}: {blad} Zadania tej firmy wstrzymane do naprawy.",
+            f"BŁĄD: firma {cfg.firma_nip}: {blad} Zadania tej firmy wstrzymane do naprawy; "
+            f"otwarcie ponowi się po zmianie configu albo po {ust.limit_porzucenia_s} s.",
             file=sys.stderr,
             flush=True,
         )
         return 0
+    if conn is None:
+        return 0
     return 1 if _obsluz_firme(cfg, conn, ust) else 0
 
 
+def _jedno_zadanie_firmy(cfg: Konfiguracja, conn: sqlite3.Connection, ust: UstawieniaWorkera) -> int:
+    """Porzuca przeterminowane zadania tej bazy i wykonuje jedno. Błąd zapisu wyniku nie zatrzymuje workera:
+    zadanie mogło już wyjść na zewnątrz (KSeF, JPK), więc zostaje w toku z ostrzeżeniem."""
+    kolejka.porzuc_przeterminowane(
+        conn,
+        limit_sekund=ust.limit_porzucenia_s,
+        kontekst=sesja.nowy_kontekst(cfg.firma_nip, zrodlo="worker", powod="kolejka: porzucone"),
+    )
+    zadanie = kolejka.pobierz_nastepne(
+        conn, kontekst=sesja.nowy_kontekst(cfg.firma_nip, zrodlo="worker", powod="kolejka: pobranie")
+    )
+    if zadanie is None:
+        return 0
+    try:
+        _wykonaj_i_zakoncz(cfg, conn, zadanie)
+    except Exception as blad:  # noqa: BLE001 — błąd jednego zadania nie zatrzymuje pozostałych firm
+        print(
+            f"BŁĄD: firma {cfg.firma_nip}, zadanie nr {zadanie.id} ({zadanie.rodzaj}): "
+            f"{nazwa_bledu(blad)}: {blad}. Zadanie mogło zostać wykonane, zanim wynik trafił do kolejki. "
+            "Zostaje w toku i worker porzuci je po limicie; sprawdź stan operacji przed ponownym zleceniem.",
+            file=sys.stderr,
+            flush=True,
+        )
+        traceback.print_exception(blad, file=sys.stderr)
+        return 0
+    return 1
+
+
 def _obsluz_firme_z_rejestru(
-    wpis: rejestr_podmiotow.WpisRejestru, polaczenia: dict[str, _Polaczenie], ust: UstawieniaWorkera
+    wpis: rejestr_podmiotow.WpisRejestru, firmy: _Firmy, ust: UstawieniaWorkera
 ) -> int:
-    """Jedna firma z rejestru. Każdy błąd kończy się wpisem na stderr z NIP-em i nie zatrzymuje pozostałych."""
+    """Jedna firma z rejestru. Błąd otwarcia albo wykonania kończy się wpisem na stderr z NIP-em i nie
+    zatrzymuje pozostałych firm. `0`, gdy baza czeka na zmianę configu (wtedy stderr milczy)."""
+    nip = wpis.entity_id
     try:
         cfg = core_config.wczytaj(sciezka_config=wpis.plik_config)
-        if cfg.firma_nip != wpis.entity_id:
+        if cfg.firma_nip != nip:
             raise KonfiguracjaError(
-                f"Rejestr podaje firmę {wpis.entity_id}, a {wpis.plik_config} opisuje {cfg.firma_nip}.",
+                f"Rejestr podaje firmę {nip}, a {wpis.plik_config} opisuje {cfg.firma_nip}.",
                 kod="konfiguracja.workera",
             )
-        conn = _polaczenie_firmy(cfg, polaczenia, ust, zalegle=True)
-        return 1 if _obsluz_firme(cfg, conn, ust) else 0
+        conn = _polaczenie_firmy(cfg, firmy, ust, z_rejestru=True)
     except Exception as blad:  # noqa: BLE001 — błąd jednej firmy nie zatrzymuje pozostałych
         print(
-            f"BŁĄD: firma {wpis.entity_id}: {blad} Jej zadania w tym przebiegu nie są pobierane.",
+            f"BŁĄD: firma {nip}: {nazwa_bledu(blad)}: {blad} Jej zadania w tym przebiegu nie są pobierane.",
+            file=sys.stderr,
+            flush=True,
+        )
+        return 0
+    if conn is None:
+        return 0
+    try:
+        return _jedno_zadanie_firmy(cfg, conn, ust)
+    except Exception as blad:  # noqa: BLE001 — błąd przebiegu jednej firmy nie zatrzymuje pozostałych
+        print(
+            f"BŁĄD: firma {nip}: przebieg kolejki nie powiódł się ({nazwa_bledu(blad)}): {blad}",
             file=sys.stderr,
             flush=True,
         )
@@ -256,27 +352,29 @@ def _obsluz_firme_z_rejestru(
 
 
 def _obsluz_firmy_z_rejestru(
-    cfg: Konfiguracja, polaczenia: dict[str, _Polaczenie], ust: UstawieniaWorkera
+    cfg: Konfiguracja, firmy: _Firmy, ust: UstawieniaWorkera, zatrzymaj: Callable[[], bool]
 ) -> int:
     """Wszystkie firmy z rejestru poza firmą główną. Rejestru, którego nie da się odczytać, nie rusza:
-    w tym przebiegu obsługiwana jest tylko firma główna, a połączeń nie zamyka."""
+    w tym przebiegu obsługiwana jest tylko firma główna. Przed każdą firmą sprawdza `zatrzymaj`."""
     try:
         wpisy = rejestr_podmiotow.wczytaj()
     except RejestrError as blad:
-        print(
-            f"BŁĄD: {blad} W tym przebiegu obsługiwana jest tylko firma główna.",
-            file=sys.stderr,
-            flush=True,
-        )
+        print(f"BŁĄD: {blad} W tym przebiegu obsługiwana jest tylko firma główna.", file=sys.stderr, flush=True)
         return 0
     obecne = {wpis.entity_id for wpis in wpisy}
-    for nip in [nip for nip in polaczenia if nip != cfg.firma_nip and nip not in obecne]:
-        _zamknij(polaczenia, nip)
-    return sum(
-        _obsluz_firme_z_rejestru(wpis, polaczenia, ust)
-        for wpis in wpisy
-        if wpis.entity_id != cfg.firma_nip
-    )
+    wykreslone = (set(firmy.polaczenia) | set(firmy.nieudane) | firmy.przejrzane) - obecne - {cfg.firma_nip}
+    for nip in sorted(wykreslone):
+        _zamknij(firmy, nip)
+        firmy.nieudane.pop(nip, None)
+        firmy.przejrzane.discard(nip)
+    obsluzone = 0
+    for wpis in wpisy:
+        if wpis.entity_id == cfg.firma_nip:
+            continue
+        if zatrzymaj():
+            break
+        obsluzone += _obsluz_firme_z_rejestru(wpis, firmy, ust)
+    return obsluzone
 
 
 def pracuj(
@@ -284,25 +382,27 @@ def pracuj(
     *,
     dalej: Callable[[], bool],
     spij: Callable[[float], None] = time.sleep,
+    zatrzymaj: Callable[[], bool] = lambda: False,
 ) -> int:
     """Pętla do chwili, gdy `dalej` zwróci `False`. Zwraca łączną liczbę obsłużonych zadań wszystkich firm:
-    głównej i tych z rejestru. Przed każdym zadaniem czyta config firmy, więc zmiana zapisana w międzyczasie
-    trafia do następnego zadania bez restartu. Porzucone zadania sprawdza przed każdą firmą; po pustym
+    głównej i tych z rejestru. Przed każdą firmą sprawdza `zatrzymaj`, więc sygnał zakończenia nie zaczyna
+    nowego zadania. Przed każdym zadaniem czyta config firmy (`swiezy_config` dla firmy głównej). Po pustym
     przebiegu czeka `odstep_s`. Na końcu zamyka wszystkie połączenia."""
     ust = ustawienia(cfg)
-    polaczenia: dict[str, _Polaczenie] = {}
+    firmy = _Firmy()
     obsluzone = 0
     try:
-        _polaczenie_firmy(cfg, polaczenia, ust, zalegle=False)
+        _polaczenie_firmy(cfg, firmy, ust, z_rejestru=False)
         while dalej():
             przed = obsluzone
-            biezacy = swiezy_config(cfg)
-            if biezacy is not None:
-                obsluzone += _obsluz_firme_glowna(biezacy, polaczenia, ust)
-            obsluzone += _obsluz_firmy_z_rejestru(cfg, polaczenia, ust)
+            if not zatrzymaj():
+                biezacy = swiezy_config(cfg)
+                if biezacy is not None:
+                    obsluzone += _obsluz_firme_glowna(biezacy, firmy, ust)
+            obsluzone += _obsluz_firmy_z_rejestru(cfg, firmy, ust, zatrzymaj)
             if obsluzone == przed:
                 spij(ust.odstep_s)
     finally:
-        for nip in list(polaczenia):
-            _zamknij(polaczenia, nip)
+        for nip in list(firmy.polaczenia):
+            _zamknij(firmy, nip)
     return obsluzone
