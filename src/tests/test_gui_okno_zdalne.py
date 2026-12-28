@@ -214,9 +214,9 @@ def test_okno_zdalne_pokazuje_w_stopce_pulpitu_kopie_z_serwera_jak_pasek(serwer:
 
 
 def test_stopka_okna_zdalnego_datuje_dane_chwila_kopii_a_nie_odczytu(serwer: Serwer):
-    """Pulpit w oknie zdalnym czyta kopię ksiąg (`odczyt_lokalny`), więc stopka „Dane na dzień”
-    ma mówić o chwili pobrania kopii. Kopia z 10.12.2026 12:00 czasu lokalnego daje stopkę
-    „Dane na dzień 10.12.2026, 12:00”. Bez poprawki pokazałaby dzisiejszą datę (C090#5).
+    """Pulpit w oknie zdalnym czyta kopię ksiąg (`odczyt_lokalny`), więc podpowiedź statusu
+    „Dane z …” ma mówić o chwili pobrania kopii. Kopia z 10.12.2026 12:00 czasu lokalnego daje
+    „Dane z 10.12.2026, 12:00” (data i godzina). Bez poprawki pokazałaby dzisiejszą datę.
     Kopia to 11:00 UTC, czyli 12:00 czasu polskiego (zima, +1 h), więc wynik nie zależy od strefy maszyny.
     """
     watek = serwer.uruchom()
@@ -224,7 +224,7 @@ def test_stopka_okna_zdalnego_datuje_dane_chwila_kopii_a_nie_odczytu(serwer: Ser
     okno = serwer.okno(watek)
     etykieta = okno._ekran_pulpit._etykieta_zrodla
     serwer.qtbot.waitUntil(lambda: "rok 2026" in etykieta.text(), timeout=60000)
-    assert "Dane z 12:00" in okno._naglowek.status.toolTip()
+    assert okno._naglowek.status.toolTip() == "Dane z 10.12.2026, 12:00"
 
 
 def test_odswiezenie_zdalnego_okna_zeruje_date_danych(serwer: Serwer):
