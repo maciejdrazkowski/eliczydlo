@@ -216,12 +216,6 @@ SZEROKOSC_PASKA_PRZEWIJANIA = 12
 PROMIEN_UCHWYTU_PRZEWIJANIA = 4
 #: Wysokość paska górnego.
 WYSOKOSC_NAGLOWKA = 70
-#: Wysokość paska środowiska. Bez niej `PasekSrodowiska` brałby
-#: `sizeHint` z tekstu i paddingu, więc jego wysokość zależałaby od
-#: kroju czcionki systemu.
-#: Element, który jest GWARANCJĄ (patrz docstring `pasek_srodowiska.py`),
-#: nie ma prawa mieć wysokości zależnej od ustawień pulpitu.
-WYSOKOSC_PASKA_SRODOWISKA = 30
 #: Wysokość pozycji grupy w nawigacji.
 WYSOKOSC_POZYCJI_NAWIGACJI = 48
 #: DECYZJA. Pozycja PODRZĘDNA (ekran wewnątrz grupy) jest niższa od
@@ -321,20 +315,11 @@ ROZMIAR_IKONY_MALEJ = 14
 #: rytmu odstępów zmieniłaby wtedy wielkość ikon, co jest skutkiem, na
 #: który nikt się nie umawiał.
 ROZMIAR_IKONY_KAFLA = 24
-#: Selektor roku w pasku górnym — MINIMUM, nie rozmiar docelowy.
-#:
-#: Przy minimum 170 px `QSpinBox` wnosi do paska **264 px** (170 +
-#: padding na strzałki + ramka), za dużo przy celu 1180 px dla całego
-#: paska. „Rok 2031" pogrubione przy `ROZMIAR_BAZOWY`
-#: mierzy ok. 64 px, więc 96 + miejsce na strzałki mieści rok z zapasem
-#: i nie ucina niczego. Szerokość DOCELOWĄ dokłada układ, gdy okno jest
-#: szerokie — minimum ma tylko nie kłamać, że potrzeba więcej.
-SZEROKOSC_SELEKTORA_OKRESU = 96
 #: Lista podmiotów — również MINIMUM. Pełna pozycja „NIP 1122003017 —
 #: kowalski.example Jan Kowalski" potrzebuje 343 px; stała szerokość
 #: tyle wynosząca nie zmieściłaby paska w 1180 px, a mniejsza ucinałaby
 #: NIP. Dlatego combo dostaje w układzie WSPÓŁCZYNNIK ROZCIĄGANIA
-#: (`NaglowekAplikacji`), więc przy szerokim oknie rozpycha się do pełnej
+#: (`NaglowekProgramu`), więc przy szerokim oknie rozpycha się do pełnej
 #: pozycji, a przy 1180 px chudnie do tego minimum i skraca się SAMO.
 #:
 #: Skrócenie jest tu bezpieczne wyłącznie dlatego, że NIP stoi na

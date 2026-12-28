@@ -1,6 +1,6 @@
 """Powłoka okna: `KontekstPowloki` (rewizja i unieważnianie
 zaległych odpowiedzi wątku bazy), `StatusSynchronizacji`/`WyborPodmiotu`/
-`NaglowekAplikacji` (`gui/powloka.py`) i umowa tych komponentów z
+`NaglowekProgramu` (`gui/szkielet.py`) i umowa tych komponentów z
 `styl.qss`.
 
 Cztery rodziny zapadek:
@@ -12,7 +12,7 @@ A. `KontekstPowloki` na atrapie zleceniodawcy — bez Qt-owego okna, bez
 B. `StatusSynchronizacji` — cztery stany, wygasanie `gotowe`, brak
    wygasania `blad`, i regresja opisana w `powloka.py` (timer na
    skasowanym widżecie).
-C. `WyborPodmiotu`/`NaglowekAplikacji` — identyfikator w danych pozycji
+C. `WyborPodmiotu`/`NaglowekProgramu` — identyfikator w danych pozycji
    listy, nie w etykiecie; polityka rozmiaru nagłówka.
 D. Umowa `powloka.STANY` <-> `styl.qss` — każdy stan ma selektor w
    arkuszu (poza `bezczynny`, który jest regułą bazową).
@@ -29,14 +29,13 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
-from datetime import UTC, datetime
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Callable
 
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QSizePolicy
 
 from eliczydlo import __version__
 from eliczydlo.core.config import Konfiguracja
@@ -44,6 +43,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.gui import okno_glowne, powloka
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.gui.szkielet import NaglowekProgramu
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir.widok import WierszKpir
 
@@ -353,7 +353,7 @@ def test_widget_usuniety_przed_wygasnieciem_nie_wywraca_procesu(qtbot, capfd):
 
 
 # --------------------------------------------------------------------
-# Część C — WyborPodmiotu i NaglowekAplikacji
+# Część C — WyborPodmiotu i nagłówek programu
 # --------------------------------------------------------------------
 
 
@@ -400,21 +400,15 @@ def test_ustaw_podmiot_nieznany_entity_id_nie_rzuca_i_nie_zmienia_wyboru(qtbot):
     assert widget.entity_id() == "222"
 
 
-def test_naglowek_przekazuje_podmiot_wybrany_i_ma_stala_polityke_pionowa(qtbot):
-    """Polityka `QSizePolicy.Policy.Fixed` w pionie jest zapadką na wadę,
-    przez którą `PasekSrodowiska` puchł do ~270px na krótkich ekranach —
-    patrz `tests/test_gui_pasek_srodowiska.py` i komentarz w klasie
-    `NaglowekAplikacji`."""
-    naglowek = powloka.NaglowekAplikacji(
-        "Firma testowa", [("111", "Firma A"), ("222", "Firma B")]
-    )
+def test_naglowek_przekazuje_wybor_firmy(qtbot):
+    """Wybór firmy w nagłówku programu idzie sygnałem `firma_wybrana`."""
+    naglowek = NaglowekProgramu("Firma testowa", [("111", "Firma A"), ("222", "Firma B")], "test")
     qtbot.addWidget(naglowek)
 
-    with qtbot.waitSignal(naglowek.podmiot_wybrany, timeout=1000) as blocker:
+    with qtbot.waitSignal(naglowek.firma_wybrana, timeout=1000) as blocker:
         naglowek.wybor_podmiotu._lista.setCurrentIndex(1)
 
     assert blocker.args == ["222"]
-    assert naglowek.sizePolicy().verticalPolicy() == QSizePolicy.Policy.Fixed
 
 
 # --------------------------------------------------------------------
@@ -944,34 +938,7 @@ def test_awatar_pokazuje_inicjaly_a_pelna_nazwe_w_podpowiedzi(qtbot):
     assert menu.accessibleName() == "Marek Nowak"
 
 
-def test_stopka_rozroznia_trzy_stany_i_formatuje_chwile(qtbot):
-    """Trzy stany, nie dwa: „jeszcze nie wiadomo" i „odczyt się nie
-    powiódł" muszą być odróżnialne od siebie NAWZAJEM i od daty. Gdyby
-    stopka po błędzie zostawała na dacie ostatniego udanego odczytu,
-    twierdziłaby, że pokazane dane są z tamtej chwili — a nie są."""
-    stopka = powloka.StopkaOkna()
-    qtbot.addWidget(stopka)
-
-    # Stan startowy: nic jeszcze nie wróciło z wątku bazy.
-    assert stopka.stan() == powloka.STAN_NIEZNANY
-    assert stopka.tekst() == powloka.STOPKA_WCZYTYWANIE
-
-    # 07:45 UTC w sierpniowym lecie to 09:45 czasu polskiego (+2 h).
-    stopka.wczytano(datetime(2026, 9, 8, 7, 45, tzinfo=UTC))
-    assert stopka.stan() == powloka.STAN_ZAKONCZONO
-    assert stopka.tekst() == "Dane na dzień 08.09.2026, 09:45"
-    assert stopka._tekst.property("stan") == powloka.STAN_ZAKONCZONO
-
-    stopka.nie_udalo_sie()
-    assert stopka.stan() == powloka.STAN_ZABLOKOWANE
-    assert stopka.tekst() == powloka.STOPKA_BLAD
-    assert stopka._tekst.property("stan") == powloka.STAN_ZABLOKOWANE
-
-    stopka.wczytywanie()
-    assert stopka.stan() == powloka.STAN_NIEZNANY
-
-
-def test_role_awatara_i_stopki_istnieja_w_arkuszu():
+def test_role_awatara_istnieja_w_arkuszu():
     """MUTACJA, która by to złapała: usuń z `styl.qss` regułę
     `QToolButton[rola="awatar"]` — awatar przestaje być kółkiem i staje
     się zwykłym przyciskiem z ramką, czego żaden test funkcjonalny nie
@@ -979,12 +946,6 @@ def test_role_awatara_i_stopki_istnieja_w_arkuszu():
     tresc = _SCIEZKA_QSS.read_text(encoding="utf-8")
 
     assert 'QToolButton[rola="awatar"]' in tresc
-    assert 'QWidget[rola="stopka"]' in tresc
-    assert 'QLabel[rola="stopka-pole"]' in tresc
-    # Stan błędu jest JEDYNYM stanem stopki z własnym kolorem —
-    # `nieznany` i `zakonczono` biorą regułę bazową, i tak ma zostać
-    # (patrz komentarz przy tej sekcji w arkuszu).
-    assert f'[rola="stopka-pole"][stan="{powloka.STAN_ZABLOKOWANE}"]' in tresc
 
 
 def _okno_po_pierwszym_odczycie(qtbot, pomost_zadan, watek_gotowy):
@@ -1000,62 +961,18 @@ def _okno_po_pierwszym_odczycie(qtbot, pomost_zadan, watek_gotowy):
     return okno
 
 
-def test_stopka_datuje_czasem_polskim_jak_historia(qtbot):
-    """Historia pokazuje czas polski (`czas_w_polsce`), więc stopka też. Chwila ze strefą UTC:
-    w zimie 11:00 UTC to 12:00 (+1 h), a w lecie 07:45 UTC to 09:45 (+2 h). Stara stopka
-    pokazywała godzinę strefy systemu, więc na serwerze z UTC była o godzinę za wczesna."""
-    stopka = powloka.StopkaOkna()
-    qtbot.addWidget(stopka)
-
-    stopka.wczytano(datetime(2026, 1, 15, 11, 0, tzinfo=UTC))
-    assert stopka.tekst() == "Dane na dzień 15.01.2026, 12:00"
-
-    stopka.wczytano(datetime(2026, 9, 8, 7, 45, tzinfo=UTC))
-    assert stopka.tekst() == "Dane na dzień 08.09.2026, 09:45"
-
-
-def test_stopka_bez_chwili_datuje_teraz_w_czasie_polskim(qtbot, monkeypatch):
-    """Okno lokalne woła `wczytano()` bez chwili, czyli „teraz”. Zegar UTC 15.01.2026 11:00
-    to 12:00 czasu polskiego, niezależnie od strefy maszyny. Zegar podstawiony w `powloka`."""
-    chwila_utc = datetime(2026, 1, 15, 11, 0, tzinfo=UTC)
-
-    class _StalyZegar(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            # Jak prawdziwe `datetime.now`: bez strefy chwila naiwna, ze strefą chwila w tej strefie.
-            if tz is None:
-                return chwila_utc.replace(tzinfo=None)
-            return chwila_utc.astimezone(tz)
-
-    monkeypatch.setattr(powloka, "datetime", _StalyZegar)
-    stopka = powloka.StopkaOkna()
-    qtbot.addWidget(stopka)
-
-    stopka.wczytano()
-    assert stopka.tekst() == "Dane na dzień 15.01.2026, 12:00"
-
-
-def test_udany_odczyt_pulpitu_datuje_stopke(qtbot, watek_gotowy, pomost_zadan):
-    """Zapadka na WPIĘCIE, nie na sam komponent: `StopkaOkna` może mieć
-    komplet zielonych testów jednostkowych i mimo to nigdy nie dostać
-    daty, jeżeli `OknoGlowne._wynik_gotowy` jej nie zawoła. Bez tego
-    testu pasek na dole okna pokazywałby „Dane: wczytywanie…" przez cały
-    czas działania programu."""
+def test_udany_odczyt_pulpitu_nie_zostawia_bledu_w_pasie_stanu(qtbot, watek_gotowy, pomost_zadan):
+    """Udany odczyt czyści komunikat o błędzie w pasie stanu."""
     okno = _okno_po_pierwszym_odczycie(qtbot, pomost_zadan, watek_gotowy)
-
-    assert okno._stopka.stan() == powloka.STAN_ZAKONCZONO
-    assert okno._stopka.tekst().startswith("Dane na dzień ")
+    assert okno._tekst_bledu == ""
 
 
-def test_nieudany_odczyt_pulpitu_oznacza_stopke_jako_nieaktualna(
+def test_nieudany_odczyt_pulpitu_pokazuje_blad_w_pasie_stanu(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch
 ):
-    """Druga połowa tej samej umowy: po błędzie stopka NIE MA prawa
-    zostać na dacie z udanego odczytu sprzed błędu, bo ta data mówiłaby o
-    danych, których okno już nie pokazuje."""
+    """Po błędzie pas stanu mówi, że dane się nie wczytały, zamiast zostawiać
+    datę sprzed błędu, która opisywałaby dane, których okno już nie pokazuje."""
     okno = _okno_po_pierwszym_odczycie(qtbot, pomost_zadan, watek_gotowy)
-    assert okno._stopka.stan() == powloka.STAN_ZAKONCZONO, "kontrola pozytywna"
-
     monkeypatch.setattr(
         "eliczydlo.gui.okno_glowne.pokaz_blad_domenowy",
         lambda *args, **kwargs: None,
@@ -1065,27 +982,20 @@ def test_nieudany_odczyt_pulpitu_oznacza_stopke_jako_nieaktualna(
     okno.kontekst_powloki.wyslij(atrapa, _POL_PULPIT, lambda: None)
     okno._blad(_POL_PULPIT, ValueError("błąd testowy pulpitu"))
 
-    assert okno._stopka.stan() == powloka.STAN_ZABLOKOWANE
-    assert okno._stopka.tekst() == powloka.STOPKA_BLAD
+    assert okno._tekst_bledu == "Nie udało się wczytać danych."
+    assert okno._pas_stanu.property("rodzaj") == "blad"
 
 
-def test_odswiezenie_cofa_stopke_do_wczytywania(qtbot, watek_gotowy, pomost_zadan):
-    """Przy zmianie roku i przy przełączeniu podmiotu data zostawiona na
-    ekranie opisywałaby ZESTAW DANYCH, którego okno już nie pokazuje —
-    dlatego `_odswiez_dane` cofa stopkę, zamiast zostawić ją do czasu
-    powrotu nowego odczytu."""
+def test_odswiezenie_czysci_podpowiedz_z_data_danych(qtbot, watek_gotowy, pomost_zadan):
+    """Przy odświeżeniu podpowiedź z datą danych znika, zanim wróci nowy odczyt
+    Pulpitu, bo data zostawiona na ekranie opisywałaby zestaw danych, którego
+    okno już nie pokazuje."""
     okno = _okno_po_pierwszym_odczycie(qtbot, pomost_zadan, watek_gotowy)
-    assert okno._stopka.stan() == powloka.STAN_ZAKONCZONO, "kontrola pozytywna"
+    okno._naglowek.status.setToolTip("Dane z 09:45")
 
     with pomost_zadan.czekaj_na(qtbot, _POL_PULPIT, _POL_KSIEGA):
         okno._odswiez_dane()
-        # Zmierzone NATYCHMIAST po zleceniu, jeszcze przed powrotem
-        # wątku: to jest jedyna chwila, w której ta reguła w ogóle jest
-        # widoczna.
-        assert okno._stopka.stan() == powloka.STAN_NIEZNANY
-        assert okno._stopka.tekst() == powloka.STOPKA_WCZYTYWANIE
-
-    assert okno._stopka.stan() == powloka.STAN_ZAKONCZONO
+        assert okno._naglowek.status.toolTip() == ""
 
 
 def test_kazda_pozycja_menu_pod_awatarem_przelacza_na_istniejacy_ekran(

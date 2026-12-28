@@ -32,7 +32,7 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import pokaz_blad_domenowy
 from eliczydlo.gui.logowanie import znajdz_katalog_logow
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
-from eliczydlo.gui.pasek_srodowiska import tytul_okna
+from eliczydlo.gui.pasek_srodowiska import OPIS_SRODOWISKA, SRODOWISKO_TEST, tytul_okna
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.powloka import NawigacjaBoczna, pokaz_o_programie
 from eliczydlo.gui.screens.bank import EkranBank
@@ -640,10 +640,8 @@ def _osoba_z_konfiguracji(cfg: Konfiguracja, zapasowo: str) -> str:
     return osoba or zapasowo
 
 
-#: Opis środowiska testowego na pasie stanu (dawniej pasek środowiska, zlecenie E02).
-_TEKST_PROBNY = (
-    "ŚRODOWISKO: TEST (ksef-test.mf.gov.pl) — żadna wysyłka stąd nie trafia do prawdziwego KSeF"
-)
+#: Opis środowiska testowego na pasie stanu.
+_TEKST_PROBNY = OPIS_SRODOWISKA[SRODOWISKO_TEST]
 
 
 class OknoGlowne(QMainWindow):
@@ -702,7 +700,7 @@ class OknoGlowne(QMainWindow):
         self.kontekst_powloki.podmiot_zmieniony.connect(self._podmiot_zmieniony)
 
         self._pas_stanu = PasStanu()
-        self._tekst_srodowiska = _TEKST_PROBNY if stan.ksef_srodowisko != "prod" else ""
+        self._tekst_srodowiska = _TEKST_PROBNY if stan.ksef_srodowisko == "test" else ""
         self._odswiez_pas_stanu()
         self._pasek_powrotu = PasekPowrotu()
         self._pasek_powrotu.powrot.connect(self._zmien_okres)
@@ -1695,7 +1693,7 @@ class OknoGlowne(QMainWindow):
         self._pas_stanu.ustaw("  ·  ".join(czesci), "uwaga")
 
     def _srodowisko_zmienione(self, srodowisko: str) -> None:
-        self._tekst_srodowiska = _TEKST_PROBNY if srodowisko != "prod" else ""
+        self._tekst_srodowiska = _TEKST_PROBNY if srodowisko == "test" else ""
         self._odswiez_pas_stanu()
         # Plakietka w pasku górnym i pasek na całą szerokość pokazują to
         # samo dwa razy — celowo (patrz docstring `pasek_srodowiska.py`).

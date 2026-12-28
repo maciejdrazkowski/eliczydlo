@@ -105,7 +105,7 @@ def _etykieta(nazwa: str, entity_id: str, *, sam_jeden: bool) -> str:
     długie, a szerokość okna zmienia użytkownik. Zamyka to kolejność —
     gdy NIP stoi pierwszy, ucina się nazwa, czyli ta część, która na
     pasku i tak jest widoczna drugi raz (marka po lewej,
-    `powloka.NaglowekAplikacji._nazwa`). Ucięta nazwa to powtórzenie,
+    `szkielet.NaglowekProgramu._nazwa`). Ucięta nazwa to powtórzenie,
     które przepadło; ucięty NIP to jedyny identyfikator, po którym da się
     rozstrzygnąć, czyją księgę program otworzył.
 

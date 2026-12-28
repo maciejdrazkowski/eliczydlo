@@ -1,124 +1,27 @@
-"""Pasek środowiska KSeF — widoczny STALE pod menu.
+"""Środowisko KSeF: nazwy środowisk, opis dla człowieka i tytuł okna.
 
-Środowisko jest widoczne stale w pasku tytułu okna i na kolorowym
-pasku pod menu, produkcja w odmiennym kolorze. Nie ma stanu aplikacji,
-w którym nie widać, gdzie się jest.
+Środowisko pokazuje nagłówek programu (plakietka KSeF) i pas stanu (opis
+środowiska testowego). Ten moduł nie decyduje, jakie jest środowisko: dostaje
+nazwę (`"test"`/`"prod"`) z `gui.stan_aplikacji.StanAplikacji`.
 
-Ten widget nie decyduje, jakie jest środowisko — dostaje nazwę
-(`"test"`/`"prod"`) z `gui.stan_aplikacji.StanAplikacji` i tylko ją
-pokazuje. Kolor produkcji jest czerwony (ryzykowne — wysyłka
-nieodwracalna), test zielony — dobór kolorów jest decyzją UI, nie regułą
-księgową.
-
-## Dlaczego obok plakietki w nagłówku jest jeszcze ten pasek
-
-Nagłówek okna ma małą plakietkę „KSeF TEST" w prawym górnym rogu
-(`powloka.NaglowekAplikacji.pigulka_srodowiska`). Pasek jej nie
-zastępuje i nie jest przez nią zastąpiony. Dwa powody, w kolejności wagi:
-
-1. **Plakietka mówi mniej niż pasek.** Napis „KSeF TEST" nazywa
-   środowisko. Pasek nazywa SKUTEK: „żadna wysyłka stąd nie trafia do
-   prawdziwego KSeF". To zdanie jest całym powodem, dla którego
-   środowisko ma być widoczne — użytkownik ma wiedzieć nie tyle
-   „gdzie jestem", ile „co się stanie, jak kliknę Wyślij". Skrócenie do
-   dziewięciu znaków kasuje właśnie tę część.
-2. **Plakietka konkuruje, pasek nie.** W pasku górnym stoi obok
-   siebie sześć elementów; plakietka jest jednym z nich i przegrywa z
-   nimi o uwagę. Pasek na całą szerokość nie konkuruje z niczym. Wymóg
-   brzmi „nie ma stanu aplikacji, w którym nie widać, gdzie się jest", a
-   nie „gdzieś na ekranie jest o tym napisane".
-
-Plakietka i pasek pokazują więc to samo dwa razy. Ta redundancja jest
-celowa i idzie w stronę BEZPIECZNĄ: dla środowiska produkcyjnego oba
-elementy robią się czerwone naraz. Gdyby kiedyś zapadła decyzja, że
-pasek ma zniknąć, musi jej towarzyszyć inne miejsce na zdanie o skutku —
-sama plakietka go nie zastąpi.
-
-## Dlaczego kolory idą przez arkusz, a nie przez `setStyleSheet`
-
-Poprzednia wersja składała `setStyleSheet(f"background-color: {kolor};
-color: white; ...")` w tym module. Działało, ale `white` było kolorem
-zapisanym poza `styl.py` — dokładnie tym, czego zakazuje zapadka
-`test_zero_hex_poza_styl_py`, tylko zapisanym słowem zamiast hexem, więc
-przez nią przechodziło. Teraz moduł ustawia wyłącznie WŁAŚCIWOŚĆ
-`srodowisko`, a kolory dokłada `styl.qss`."""
+Pomyłka w nazwie środowiska nie może wyglądać jak test: wszystko poza `"test"`
+traktuje się jak produkcję.
+"""
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLabel, QSizePolicy
-
-from eliczydlo.gui import styl
-
-#: Nazwy środowisk używane jako wartość właściwości Qt `srodowisko` — te
-#: same, które `styl.qss` ma w selektorach `[srodowisko="..."]`. Zmiana
-#: po jednej stronie bez drugiej gasi kolor paska po cichu; pilnuje tego
-#: test w `test_gui_pasek_srodowiska.py`.
+#: Nazwy środowisk, tak jak są w `config.toml` i w `StanAplikacji`.
 SRODOWISKO_TEST = "test"
 SRODOWISKO_PROD = "prod"
 
-#: Zielony (bezpieczne) i czerwony (produkcja, wysyłka nieodwracalna) —
-#: tokeny `styl.SUKCES`/`styl.BLAD`. Biały tekst na obu ma kontrast powyżej
-#: progu AA (4,5:1): 16,56:1 na `SUKCES` i 6,57:1 na `BLAD`, liczone dla palety
-#: z `styl.py`.
-#:
-#: `SUKCES_WYPELNIENIE` ma z białym napisem 6,84:1, też powyżej progu, ale
-#: pasek bierze ciemniejszy odcień dla większego zapasu. `BLAD_WYPELNIENIE`
-#: ma tę samą barwę co `BLAD`. Same wartości wstawia arkusz `styl.qss`;
-#: te dwie stałe zostają jako ślad, że wybór był mierzony.
-_KOLOR_TEST = styl.SUKCES
-_KOLOR_PROD = styl.BLAD
-
-_OPIS = {
-    "test": "ŚRODOWISKO: TEST (ksef-test.mf.gov.pl) — żadna wysyłka stąd nie trafia do prawdziwego KSeF",
-    "prod": "ŚRODOWISKO: PRODUKCJA — wysyłki są NIEODWRACALNE",
+#: Opis środowiska dla człowieka, pokazywany na pasie stanu.
+OPIS_SRODOWISKA = {
+    SRODOWISKO_TEST: "ŚRODOWISKO: TEST (ksef-test.mf.gov.pl) — żadna wysyłka stąd nie trafia do prawdziwego KSeF",
+    SRODOWISKO_PROD: "ŚRODOWISKO: PRODUKCJA — wysyłki są NIEODWRACALNE",
 }
-
-
-class PasekSrodowiska(QLabel):
-    def __init__(self, srodowisko: str, parent=None) -> None:
-        super().__init__(parent)
-        self.setProperty("rola", "pasek-srodowiska")
-        self.setAlignment(self._wyrownanie())
-        # Wysokość zawsze niska i stała, niezależnie od tego, ile miejsca
-        # zajmuje ekran POD paskiem (na ekranach
-        # o krótkiej treści — np. `screens/niegotowy.py` — pasek bez tej
-        # polityki rozciągał się do ~270px, bo `QVBoxLayout` w
-        # `okno_glowne.py` oddawał mu wolne miejsce, którego krótki ekran
-        # nie chciał). `Fixed` w pionie wymusza użycie `sizeHint`
-        # (tekst + padding), więc pasek nigdy nie rośnie ponad potrzebę.
-        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-        # Wysokość PODANA, nie wyliczona z tekstu
-        # (`styl.WYSOKOSC_PASKA_SRODOWISKA`). `Fixed` wyżej broniło już
-        # przed puchnięciem paska na krótkich ekranach, ale zostawiało go
-        # przy wysokości wyliczonej z `sizeHint`, czyli zależnej od kroju i
-        # skalowania czcionki SYSTEMU. Element, który jest gwarancją
-        # (patrz docstring modułu), nie ma prawa mieć wysokości zależnej od
-        # ustawień pulpitu — na maszynie ze skalowaniem 150% pasek rósłby
-        # kosztem treści ekranu pod nim.
-        self.setFixedHeight(styl.WYSOKOSC_PASKA_SRODOWISKA)
-        self.ustaw_srodowisko(srodowisko)
-
-    @staticmethod
-    def _wyrownanie():
-        return Qt.AlignmentFlag.AlignCenter
-
-    def ustaw_srodowisko(self, srodowisko: str) -> None:
-        """Nieznana nazwa środowiska jest malowana jak PRODUKCJA, nie jak
-        test. Kierunek tej domyślności jest celowy: pomyłka „produkcja
-        wygląda na test" kończy się nieodwracalną wysyłką, pomyłka
-        odwrotna kończy się niepotrzebnym niepokojem."""
-        znane = srodowisko if srodowisko in _OPIS else SRODOWISKO_PROD
-        self.setText(_OPIS.get(srodowisko, f"ŚRODOWISKO: {srodowisko.upper()}"))
-        self.setProperty("srodowisko", znane)
-        # Selektor po właściwości nie przeliczy się sam — patrz
-        # `powloka._przemaluj` i docstring tamtego modułu.
-        styl_widgetu = self.style()
-        styl_widgetu.unpolish(self)
-        styl_widgetu.polish(self)
 
 
 def tytul_okna(nazwa_firmy: str, srodowisko: str) -> str:
     """Tytuł głównego okna — wymaga środowiska widocznego
-    RÓWNIEŻ w pasku tytułu, nie tylko na pasku pod menu."""
+    RÓWNIEŻ w pasku tytułu, nie tylko w nagłówku."""
     return f"{nazwa_firmy} — księgowość [{srodowisko.upper()}]"

@@ -38,7 +38,7 @@ from eliczydlo.gui.powloka import (
     separator,
 )
 
-#: Wysokość górnego wiersza z firmą i miesiącem (zlecenie E02).
+#: Wysokość górnego wiersza z firmą i miesiącem.
 WYSOKOSC_NAGLOWKA_PROGRAMU = 48
 
 #: Wysokość pasa stanu i pasa powrotu, w pikselach.
@@ -130,7 +130,7 @@ class NaglowekProgramu(QWidget):
         self.przycisk_dalej.setObjectName("okres_dalej")
         self.przycisk_dalej.clicked.connect(lambda: self._przesun(1))
 
-        # Miejsce na pole zdarzenia; wstawia je ekran, który je obsługuje (E14).
+        # Miejsce na pole zdarzenia; wstawia je ekran, który je obsługuje.
         self._miejsce_zdarzenia = QWidget()
         self._miejsce_zdarzenia.setObjectName("miejsce_zdarzenia")
 
@@ -195,10 +195,12 @@ class NaglowekProgramu(QWidget):
         self.menu_uzytkownika.ustaw_osobe(nazwa)
 
     def ustaw_srodowisko(self, srodowisko: str) -> None:
-        if srodowisko == "prod":
-            self.pigulka_srodowiska.ustaw(STAN_ZABLOKOWANE, _KSEF_PRODUKCJA, "blad")
-        else:
+        """Tylko „test” to próbny KSeF. Wszystko inne wygląda jak produkcja:
+        pomyłka w nazwie środowiska nie może wyglądać jak bezpieczne testy."""
+        if srodowisko == "test":
             self.pigulka_srodowiska.ustaw(STAN_ZAKONCZONO, _KSEF_PROBNY, "sukces")
+        else:
+            self.pigulka_srodowiska.ustaw(STAN_ZABLOKOWANE, _KSEF_PRODUKCJA, "blad")
 
     # --- zdarzenia ---
 

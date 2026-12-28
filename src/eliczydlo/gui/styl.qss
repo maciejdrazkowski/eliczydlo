@@ -351,11 +351,6 @@ QLabel[rola="znak"] {
     border: none;
 }
 
-QSpinBox[rola="okres"] {
-    min-width: {SZEROKOSC_SELEKTORA_OKRESU}px;
-    font-weight: bold;
-}
-
 QLabel[rola="tytul-ekranu"] {
     font-size: {ROZMIAR_TYTULU_EKRANU}px;
     font-weight: bold;
@@ -451,42 +446,6 @@ QToolButton[rola="awatar"]::menu-indicator {
 QToolButton[rola="awatar"]:hover {
     background-color: {AKCENT_TLO};
     border-color: {AKCENT};
-}
-
-/* Pasek stanu na dole okna (`powloka.StopkaOkna`) i jego jedyne pole.
-
-   Rozróżnienie stanów niesie tu przede wszystkim IKONA (`WYGLAD_KROKU`),
-   a kolorem odznacza się wyłącznie stan błędu. Powód: na makiecie
-   `01-pulpit.png` stopka jest jednolicie szara, a jedyne, co ma w niej
-   krzyczeć, to informacja, że pokazane dane są nieaktualne. `nieznany`
-   i `zakonczono` biorą regułę bazową i to jest zamierzone — nie brak
-   reguły. */
-
-QWidget[rola="stopka"] {
-    background-color: {POWIERZCHNIA_BIALA};
-    border-top: 1px solid {OBRAMOWANIE};
-}
-
-QLabel[rola="stopka-pole"] {
-    font-size: {ROZMIAR_DROBNY}px;
-    color: {TEKST_DRUGORZEDNY};
-}
-
-QLabel[rola="stopka-pole"][stan="zablokowane"] {
-    color: {BLAD};
-}
-
-/* Sam `QStatusBar` jest wyłącznie oprawą dla `StopkaOkna` — bez tej
-   reguły Qt rysuje pod nim własną kreskę i własne tło, czyli drugą
-   stopkę pod pierwszą. */
-
-QStatusBar {
-    background-color: {POWIERZCHNIA_BIALA};
-    border: none;
-}
-
-QStatusBar::item {
-    border: none;
 }
 
 /* =====================================================================
@@ -924,43 +883,6 @@ QProgressBar[rola="postep"][stan="zakonczono"]::chunk { background-color: {SUKCE
 QProgressBar[rola="postep"][stan="wymaga-uwagi"]::chunk { background-color: {OSTRZEZENIE_WYPELNIENIE}; }
 QProgressBar[rola="postep"][stan="zablokowane"]::chunk { background-color: {BLAD}; }
 
-/* --- pasek środowiska KSeF ------------------------------------------ */
-
-/* Kolory tego paska są gwarancją, nie ozdobą (patrz docstring
-   `gui/pasek_srodowiska.py`). Wartość właściwości `srodowisko` pochodzi
-   wprost ze stałych `SRODOWISKO_TEST`/`SRODOWISKO_PROD` tamtego modułu. */
-
-QLabel[rola="pasek-srodowiska"] {
-    color: {TLO};
-    font-size: {ROZMIAR_BAZOWY}px;
-    font-weight: bold;
-    min-height: {WYSOKOSC_PASKA_SRODOWISKA}px;
-    max-height: {WYSOKOSC_PASKA_SRODOWISKA}px;
-    padding: 0 {ODSTEP_S}px;
-    background-color: {BLAD};
-}
-
-/* Pasek bierze odcienie CIEMNIEJSZE z każdej pary (`SUKCES`, `BLAD`), a
-   nie ich warianty wypełnieniowe — i to jest wybór policzony, nie
-   estetyczny. Na tym pasku stoi biały napis, więc mierzy się kontrast
-   BIELI na wypełnieniu, a nie wypełnienia na bieli:
-
-       SUKCES              16,56:1
-       SUKCES_WYPELNIENIE   6,84:1
-       BLAD                 6,57:1
-       BLAD_WYPELNIENIE     6,57:1
-
-   (Same wartości hex stoją w `styl.py` i tylko tam — zapadka
-   `test_qss_nie_zawiera_literalu_hex` zabrania ich w tym pliku nawet w
-   komentarzu i ma rację: komentarz z hexem to pierwszy krok do reguły
-   z hexem.)
-
-   Pasek jest gwarancją, nie ozdobą (patrz docstring `pasek_srodowiska.py`).
-   Reguła bazowa maluje na czerwono, bo nieznane środowisko ma wyglądać
-   jak produkcja, nie jak test. */
-
-QLabel[rola="pasek-srodowiska"][srodowisko="test"] { background-color: {SUKCES}; }
-QLabel[rola="pasek-srodowiska"][srodowisko="prod"] { background-color: {BLAD}; }
 
 /* --- paski przewijania ---------------------------------------------- */
 

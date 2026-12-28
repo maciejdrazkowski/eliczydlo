@@ -63,7 +63,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from functools import partial
 
 from PySide6.QtCore import QEvent, QModelIndex, QObject, QPersistentModelIndex, QRect, QSize, Qt, QTimer, Signal
@@ -83,7 +83,6 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
-    QSpinBox,
     QStyle,
     QStyledItemDelegate,
     QStyleOptionComboBox,
@@ -99,9 +98,6 @@ from PySide6.QtWidgets import (
 )
 
 from eliczydlo.gui import ikony, styl, zasoby
-from eliczydlo.gui.stan_aplikacji import dolna_granica_roku
-from eliczydlo.gui.stan_kopii import StanKopii, napis_pigulki
-from eliczydlo.podatki.momenty import czas_w_polsce
 
 #: Cztery stany `StatusSynchronizacji`. Nazwy są jednocześnie wartościami
 #: właściwości `stan` w arkuszu (`QLabel[rola="status"][stan="..."]`), więc
@@ -216,19 +212,6 @@ def _przemaluj(widget: QWidget) -> None:
     styl_widgetu = widget.style()
     styl_widgetu.unpolish(widget)
     styl_widgetu.polish(widget)
-
-
-def _para(ikona: QWidget, kontrolka: QWidget) -> QHBoxLayout:
-    """Ikona przyklejona do swojej kontrolki — jeden element paska, nie
-    dwa. Odstęp wewnątrz pary jest `ODSTEP_XS`, a nie odstęp paska: te
-    dwa widżety opisują JEDNĄ rzecz, więc nie mają prawa stać w tym samym
-    rytmie, co granice między różnymi rzeczami."""
-    para = QHBoxLayout()
-    para.setContentsMargins(0, 0, 0, 0)
-    para.setSpacing(styl.ODSTEP_XS)
-    para.addWidget(ikona)
-    para.addWidget(kontrolka)
-    return para
 
 
 def separator(poziomy: bool = True) -> QFrame:
@@ -1794,10 +1777,8 @@ class StatusSynchronizacji(EtykietaElidowana):
 
     Ikona obok napisu w plakietce wymagałaby drugiego widżetu: `QLabel`
     umie pokazać ALBO tekst, ALBO piksmapę — nie oba naraz — więc ikona
-    musiałaby być osobnym widżetem obok. Wcześniej tak właśnie było
-    (`NaglowekAplikacji._ikona_statusu` sklejona przez `_para`) i przy
-    barwionym napisie to działało: ikona i tekst leżały na tym samym,
-    białym tle paska.
+    musiałaby być osobnym widżetem obok. Wcześniej ikona leżała obok napisu na tym samym
+    białym tle, co działało, dopóki napis nie miał własnego koloru.
 
     Z chwilą, gdy napis dostał WŁASNE tło, ta sama konstrukcja zaczyna
     kłamać kształtem — ikona zostaje poza plakietką, na bieli paska, i
@@ -1907,73 +1888,6 @@ _STAN_PIGULKI_KOPII = {
 }
 
 
-class PasekKopii(QWidget):
-    """Pasek pod nagłówkiem okna pracującego na kopii ksiąg z serwera: pigułka
-    z wiekiem kopii („Kopia z 14:05 (5 min temu)”, „Bez połączenia, tylko do
-    odczytu: …”) i przycisk „Odśwież kopię”.
-
-    Osobny pasek, a nie dopisek w nagłówku: nagłówek ma budżet szerokości
-    liczony do piksela (patrz `NaglowekAplikacji`), a napis z wiekiem kopii
-    jest długi. Okno z lokalną bazą ukrywa pasek, więc jego układ się nie
-    zmienia. Wiek przelicza własny zegar (dziecko widżetu, jak w
-    `StatusSynchronizacji`), bo „5 min temu” starzeje się bez zdarzeń z
-    wątku. Przycisk emituje `odswiez_zadano`; decyzję o pobraniu podejmuje
-    wątek okna, a pasek tylko blokuje przycisk na czas odświeżania."""
-
-    odswiez_zadano = Signal()
-
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self._stan = StanKopii(pobrano=None)
-        self._pigulka = PigulkaStanu(STAN_OCZEKUJE, "")
-        self.przycisk_odswiez = QPushButton("Odśwież kopię")
-        self.przycisk_odswiez.clicked.connect(self._klik)
-
-        uklad = QHBoxLayout(self)
-        uklad.setContentsMargins(styl.ODSTEP_L, styl.ODSTEP_XS, styl.ODSTEP_L, styl.ODSTEP_XS)
-        uklad.setSpacing(styl.ODSTEP_S)
-        uklad.addWidget(self._pigulka)
-        uklad.addStretch(1)
-        uklad.addWidget(self.przycisk_odswiez)
-
-        self._zegar = QTimer(self)
-        self._zegar.setInterval(ODSWIEZENIE_WIEKU_KOPII_MS)
-        self._zegar.timeout.connect(self.przelicz_wiek)
-        self._zegar.start()
-        self.ustaw_stan(self._stan)
-
-    def stan(self) -> StanKopii:
-        return self._stan
-
-    def tekst(self) -> str:
-        return self._pigulka.tekst()
-
-    def ustaw_stan(self, stan: StanKopii) -> None:
-        self._stan = stan
-        self.przelicz_wiek()
-
-    def przelicz_wiek(self, teraz: datetime | None = None) -> None:
-        """Przelicza napis z wiekiem kopii na chwilę `teraz` (domyślnie
-        zegar systemowy)."""
-        rodzaj, tekst = napis_pigulki(self._stan, teraz or datetime.now(UTC))
-        self._pigulka.ustaw(_STAN_PIGULKI_KOPII[rodzaj], tekst)
-        self._pigulka.setToolTip(self._stan.przyczyna)
-        self.przycisk_odswiez.setEnabled(not self._stan.odswiezanie)
-
-    def _klik(self) -> None:
-        # Blokada do pierwszego stanu z wątku: drugi klik w trakcie pobierania
-        # nie ma po co kolejkować kolejnego pobrania.
-        self.przycisk_odswiez.setEnabled(False)
-        self.odswiez_zadano.emit()
-
-
-#: Napis awatara, gdy z podanej nazwy nie da się wyjąć ANI JEDNEJ litery.
-#: Znak zapytania jest świadomy: awatar ma wtedy powiedzieć „nie wiem,
-#: czyj to program", a nie pokazać wymyśloną literę. To ta sama reguła, co
-#: „NIE WIADOMO" w `WYGLAD_KROKU` — brak danej nie ma prawa wyglądać jak
-#: dana.
-INICJALY_NIEZNANE = "?"
-
 
 def inicjaly(nazwa: str, maks: int = 2) -> str:
     """Pierwsze litery pierwszych `maks` członów nazwy, wielkimi literami.
@@ -2051,7 +1965,7 @@ class MenuUzytkownika(QToolButton):
         Osobno od konstruktora, bo pozycje zna dopiero `OknoGlowne` (to
         ono wie, jakie ekrany istnieją), a nagłówek buduje się wcześniej.
         Pozycje idą przez tę metodę, a nie przez argument konstruktora
-        `NaglowekAplikacji`, również po to, żeby wpięcie z `okno_glowne`
+        nagłówkiem programu, również po to, żeby wpięcie z `okno_glowne`
         było jedną osobną linią."""
         menu = self.menu()
         menu.clear()
@@ -2103,380 +2017,3 @@ def pokaz_o_programie(
     """
     tresc = "\n".join(f"{etykieta}: {wartosc}" for etykieta, wartosc in wiersze)
     QMessageBox.about(rodzic, "O programie", tresc)
-
-
-#: Trzy zdania paska stanu. Rozdzielone, bo mówią trzy RÓŻNE rzeczy i
-#: mylenie ich jest dokładnie tym błędem, przed którym broni się reszta
-#: programu: „nie wiem" nie ma prawa wyglądać jak „sprawdzone".
-STOPKA_WCZYTYWANIE = "Dane: wczytywanie…"
-STOPKA_BLAD = "Dane nieaktualne — ostatni odczyt się nie powiódł"
-#: `strftime` paska stanu („Dane na dzień 08.03.2026, 09:45"), z dnia i
-#: miesiąca dwucyfrowego,
-#: bo mieszanie „8.09" z „18.09" w jednym pasku czyta się gorzej niż
-#: konsekwentne „08.09".
-STOPKA_FORMAT_CHWILI = "%d.%m.%Y, %H:%M"
-
-
-class StopkaOkna(QWidget):
-    """Pasek stanu na dole okna — jedno pole: kiedy dane były wczytane.
-
-    ## Czego w stopce NIE MA i dlaczego
-
-    Stopka nie ma pól „Źródło" ani „KSeF: połączono":
-
-    - **„Źródło"** — program ma jedno źródło danych ekranów (lokalna baza
-      przez `WatekBazy`) i nie ma drugiego, z którym miałoby się
-      synchronizować. Pole, które zawsze pokazuje tę samą wartość, nie
-      jest polem, tylko napisem.
-    - **„KSeF TEST: połączono"** — program NIE WIE, czy jest połączony,
-      dopóki czegoś do KSeF nie wyśle; zna wyłącznie ŚRODOWISKO z
-      konfiguracji, a to pokazuje już dwa razy (plakietka w nagłówku i
-      `PasekSrodowiska`). Dopisanie tu słowa „połączono" byłoby
-      twierdzeniem o stanie łącza wyprowadzonym z pliku konfiguracyjnego.
-
-    ## Dlaczego trzy stany, a nie sam napis z datą
-
-    Program nie zna daty danych przed powrotem wątku roboczego, a po nieudanym odczycie
-    nie zna jej wcale — i wtedy data sprzed błędu jest gorsza niż jej
-    brak, bo twierdzi, że pokazane dane są z tamtej chwili. Stąd
-    `wczytywanie` / `wczytano` / `nie_udalo_sie`, malowane
-    ikoną i kolorem z `WYGLAD_KROKU`, czyli z tego samego słownika, co
-    pigułki stanu — żeby „nie wiadomo" w stopce wyglądało tak samo jak
-    „nie wiadomo" na ekranie.
-    """
-
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.setProperty("rola", "stopka")
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-        self.setFixedHeight(styl.WYSOKOSC_STOPKI)
-
-        self._ikona = QLabel()
-        self._tekst = QLabel()
-        self._tekst.setProperty("rola", "stopka-pole")
-
-        uklad = QHBoxLayout(self)
-        uklad.setContentsMargins(styl.ODSTEP_S, 0, styl.ODSTEP_S, 0)
-        uklad.setSpacing(styl.ODSTEP_XS)
-        uklad.addWidget(self._ikona)
-        uklad.addWidget(self._tekst)
-        uklad.addStretch(1)
-
-        self._stan = STAN_NIEZNANY
-        self.wczytywanie()
-
-    # --- odczyt (dla testów i dla `zrzuty_gui.py`) ---
-
-    def stan(self) -> str:
-        return self._stan
-
-    def tekst(self) -> str:
-        return self._tekst.text()
-
-    # --- przejścia ---
-
-    def wczytywanie(self) -> None:
-        self._ustaw(STAN_NIEZNANY, STOPKA_WCZYTYWANIE)
-
-    def wczytano(self, chwila: datetime | None = None) -> None:
-        """`chwila` ze strefą (np. `datetime(..., tzinfo=UTC)`); `None` znaczy „teraz".
-        Datę pokazuje w czasie polskim, tą samą funkcją co Historia (`czas_w_polsce`),
-        a nie w strefie systemu: na serwerze z UTC stopka pokazywałaby godzinę o jedną
-        albo dwie za wczesną. Zegar jest argumentem, a nie wywołaniem w środku, żeby
-        test mierzył FORMAT i STAN, a nie to, która jest godzina."""
-        kiedy = chwila if chwila is not None else datetime.now(UTC)
-        polski = czas_w_polsce(kiedy.isoformat())
-        self._ustaw(
-            STAN_ZAKONCZONO, f"Dane na dzień {polski.strftime(STOPKA_FORMAT_CHWILI)}"
-        )
-
-    def nie_udalo_sie(self) -> None:
-        self._ustaw(STAN_ZABLOKOWANE, STOPKA_BLAD)
-
-    # --- środek ---
-
-    def _ustaw(self, stan: str, tekst: str) -> None:
-        assert stan in STANY_KROKU, f"nieznany stan stopki: {stan!r}"
-        nazwa_ikony, kolor, _ = WYGLAD_KROKU[stan]
-        self._stan = stan
-        self._tekst.setProperty("stan", stan)
-        self._tekst.setText(tekst)
-        self._ikona.setPixmap(
-            ikony.piktogram(nazwa_ikony, kolor, styl.ROZMIAR_IKONY_MALEJ)
-        )
-        _przemaluj(self._tekst)
-
-
-class NaglowekAplikacji(QWidget):
-    """Pasek nad całą treścią okna: nazwa firmy, wybór podmiotu, wybór
-    roku, plakietka środowiska KSeF, status synchronizacji, menu pod
-    awatarem.
-
-    Wysokość STAŁA (`QSizePolicy.Fixed` w pionie) — z tego samego powodu,
-    dla którego ma ją `PasekSrodowiska`: układ pionowy okna oddawał wolne
-    miejsce paskowi, gdy ekran pod nim miał krótką treść, i pasek puchł
-    do kilkuset pikseli.
-
-    ## Czego w pasku NIE MA i dlaczego
-
-    Dwóch rzeczy, których program nie zna:
-
-    - **Selektora MIESIĄCA.** Aplikacja nie ma
-      ogólnego pojęcia „bieżący miesiąc": `StanAplikacji` trzyma ROK
-      (`rok_podatkowy`), a miesiąc jest polem POSZCZEGÓLNYCH ekranów
-      rozliczenia, każdego z osobna. Kontrolka miesiąca w pasku byłaby
-      kontrolką, której nikt nie czyta — czyli obietnicą, że przełączenie
-      coś zmieni, gdy nie zmienia nic. Zamiast niej stoi tu selektor
-      roku, wpięty w `StanAplikacji.rok_podatkowy`, czyli w stan, który
-      `OknoGlowne._odswiez_dane` naprawdę czyta.
-    - **Dzwonka z licznikiem powiadomień.** Program nie ma kolejki
-      powiadomień; liczba w kółku musiałaby być albo zmyślona, albo
-      policzona z danych Pulpitu, których pasek nie widzi. Te same
-      pozycje pokazuje uczciwie kolumna „Wymaga uwagi" na Pulpicie —
-      tam, gdzie da się przy nich napisać, czego dotyczą. Pełne
-      uzasadnienie stoi w docstringu MODUŁU.
-
-    Awatar natomiast JEST — `MenuUzytkownika`, na prawo od statusu. Co
-    oznacza i czego w jego menu celowo nie ma, mówi docstring tamtej klasy.
-
-    ## Szerokość paska: cel 1180 px
-
-    Pasek ma się zmieścić w oknie szerokim na 1180 px bez ucinania NIP-u.
-    Gdy pasek wymusza większą minimalną szerokość okna, Qt przy 1180 px
-    musi coś poświęcić i poświęca koniec pozycji listy podmiotów, czyli
-    NIP. Pomiar `minimumSizeHint` trzeba robić Z NAŁOŻONYM ARKUSZEM, bo
-    ograniczenia szerokości żyją w `styl.qss`. Zasady, które trzymają
-    pasek w celu:
-
-    1. **Marka** nie dyktuje minimum — `EtykietaElidowana` trzyma je na
-       `SZEROKOSC_MARKI_MIN` (56 px), a pełną nazwę oddaje w podpowiedzi.
-       Nazwa i tak stoi w tytule okna oraz na liście podmiotów obok;
-       ustępuje ten, kto powtarza.
-    2. **Lista podmiotów** ma minimum `SZEROKOSC_SELEKTORA_PODMIOTU`
-       (220) i WSPÓŁCZYNNIK ROZCIĄGANIA. Przy szerokim oknie pokazuje
-       pełną pozycję, przy wąskim skraca się sama — a że NIP stoi na
-       początku etykiety (formatu pilnuje `test_gui_przelacznik_podmiotu`),
-       ucina się ogon nazwy, nigdy identyfikator. Pełny napis
-       „NIP 1122003017 — " zajmuje 221 px.
-    3. **Selektor roku** ma minimum `SZEROKOSC_SELEKTORA_OKRESU` (96), tyle,
-       ile potrzebuje napis „Rok 2031".
-    4. **Odstęp między grupami** to `ODSTEP_S`. Przy dziesięciu
-       elementach `ODSTEP_L` kosztowałby 144 px; grupy rozdzielają
-       kreski i sklejenia `_para`, nie odstęp.
-    5. **Status synchronizacji** ma własne minimum
-       (`styl.SZEROKOSC_STATUSU_MIN`) i skracanie, bo jego treść
-       przychodzi z BIEGU programu i bez tego minimalna szerokość okna
-       zmieniałaby się w trakcie pracy.
-    6. **Pigułka formy prawnej** nie ma ikony i używa skrótu: „sp. z
-       o.o." zamiast „spółka z o.o.".
-
-    Wynik: **1152 px** dla paska, **1165 px** dla całego okna na
-    wszystkich 28 ekranach. Pilnują tego
-    `test_pasek_gorny_miesci_sie_w_1180`,
-    `test_dluzsza_nazwa_firmy_nie_rozpycha_paska`,
-    `test_dlugi_komunikat_statusu_nie_rozpycha_paska`.
-
-    WYSOKOŚĆ to osobna sprawa: przy oknie 820 px stos ekranów
-    dostaje 681 px, a najwyższy ekran (`EkranRozliczenieRoczne`)
-    potrzebuje 830. To jest dług ekranów, nie powłoki — wysokości
-    powłoki (70 / 30 / 34) nie ma z czego uciąć."""
-
-    #: Przekazane 1:1 z `WyborPodmiotu` — okno podpina się pod nagłówek,
-    #: nie musi wiedzieć, że wewnątrz jest osobny komponent.
-    podmiot_wybrany = Signal(str)
-    #: (rok) — użytkownik zmienił rok podatkowy w pasku. Ten sam ładunek,
-    #: co `screens.ustawienia.EkranUstawienia.rok_zmieniony`; oba
-    #: prowadzą do tego samego `StanAplikacji.rok_podatkowy`, więc
-    #: `OknoGlowne` musi trzymać je zsynchronizowane.
-    rok_zmieniony = Signal(int)
-
-    def __init__(
-        self,
-        nazwa_firmy: str,
-        podmioty: Sequence[tuple[str, str]],
-        srodowisko: str = "test",
-        rok: int | None = None,
-        rok_rozpoczecia: int | None = None,
-        parent: QWidget | None = None,
-    ) -> None:
-        super().__init__(parent)
-        self.setProperty("rola", "naglowek")
-        # Patrz docstring modułu, sekcja o `WA_StyledBackground`.
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-        self.setFixedHeight(styl.WYSOKOSC_NAGLOWKA)
-
-        # Kafelek ze znakiem aplikacji — rysowany kodem, nie skalowany z
-        # bitmapy; uzasadnienie w `zasoby.znak_aplikacji`.
-        self._znak = QLabel()
-        self._znak.setProperty("rola", "znak")
-        self._znak.setPixmap(zasoby.znak_aplikacji())
-        self._znak.setFixedSize(styl.SREDNICA_ZNAKU, styl.SREDNICA_ZNAKU)
-
-        self._nazwa = EtykietaElidowana(nazwa_firmy, styl.SZEROKOSC_MARKI_MIN)
-        self._nazwa.setProperty("rola", "marka")
-
-        # Pigułka formy prawnej — puste dopóki `ustaw_forme_prawna` nie
-        # poda wartości. JDG i spółka pokazują właściwą nawigację i FORMĘ
-        # PRAWNĄ — bez pigułki forma prawna nie byłaby widoczna nigdzie,
-        # mimo że nawigacja się po niej rozgałęzia.
-        #
-        # Świadomie NIE idzie to do etykiety pozycji na liście podmiotów:
-        # jej format („NIP … — nazwa") jest przybity testem
-        # `test_gui_przelacznik_podmiotu`, a dokładanie tam trzeciego
-        # członu zabrałoby miejsce właśnie temu, co lista ma nieść.
-        self.pigulka_formy = PigulkaStanu(STAN_OCZEKUJE)
-        self.pigulka_formy.setVisible(False)
-
-        self.wybor_podmiotu = WyborPodmiotu(podmioty)
-        self.wybor_podmiotu.podmiot_wybrany.connect(self.podmiot_wybrany)
-
-        self.wybor_roku = QSpinBox()
-        self.wybor_roku.setProperty("rola", "okres")
-        # Bez strzałek krokowych: rok zmienia się klawiaturą (strzałki,
-        # Page Up/Down, wpisanie wprost) i kółkiem myszy, a `QSpinBox`
-        # obsługuje to bez przycisków. Znika tylko cel do klikania.
-        self.wybor_roku.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
-        # Dolna granica zależy od roku, który pasek ma pokazać, i od roku rozpoczęcia działalności: firma
-        # zaczęta przed 2020 musi móc wybrać swój rok (C090#1). Ten sam zakres ma
-        # `EkranUstawienia._selektor_roku`, bo dwa selektory tej samej wartości z różnymi zakresami
-        # to pierwszy krok do roku, który da się ustawić w jednym miejscu, a w drugim już nie.
-        rok_poczatkowy = rok if rok is not None else 2026
-        self.wybor_roku.setRange(dolna_granica_roku(rok_poczatkowy, rok_rozpoczecia), 2100)
-        # Przedrostek „Rok " ZDJĘTY — mierzony koszt 52 px, a
-        # niesiona informacja zerowa: tuż obok, sklejona z tym polem przez
-        # `_para`, stoi ikona kalendarza, która mówi dokładnie to samo.
-        # Słowo i piktogram powtarzały jeden komunikat w pasku, w którym
-        # brakowało miejsca na NIP.
-        #
-        # Dla czytnika ekranu piktogram nie mówi nic, więc znaczenie
-        # przechodzi tam, gdzie czytnik je znajdzie — do nazwy
-        # dostępnościowej i podpowiedzi. Ubywa napisu, nie znaczenia.
-        self.wybor_roku.setAccessibleName("Rok obrachunkowy")
-        self.wybor_roku.setToolTip("Rok obrachunkowy")
-        self.wybor_roku.setValue(rok_poczatkowy)
-        self.wybor_roku.valueChanged.connect(self.rok_zmieniony)
-
-        self._ikona_okresu = QLabel()
-        self._ikona_okresu.setPixmap(
-            ikony.piktogram("kalendarz", styl.TEKST_DRUGORZEDNY)
-        )
-
-        self.pigulka_srodowiska = PigulkaStanu()
-        self.ustaw_srodowisko(srodowisko)
-
-        # Bez osobnej ikony przy statusie — status jest
-        # plakietką z własnym tłem i ikona sklejona z zewnątrz leżałaby
-        # poza nią. Pełne uzasadnienie w docstringu `StatusSynchronizacji`.
-        self.status = StatusSynchronizacji()
-
-        # Awatar startuje z nazwą FIRMY i pustym menu; kto naprawdę jest
-        # właścicielem i co ma być w menu, wie dopiero `OknoGlowne`
-        # (`ustaw_osobe`, `menu_uzytkownika.ustaw_pozycje`). Ten pasek nie
-        # dostaje konfiguracji i nie ma jej dostać — patrz komentarz przy
-        # budowie `NaglowekAplikacji` w `okno_glowne.py`.
-        self.menu_uzytkownika = MenuUzytkownika(nazwa_firmy)
-
-        uklad = QHBoxLayout(self)
-        uklad.setContentsMargins(
-            styl.ODSTEP_L, styl.ODSTEP_S, styl.ODSTEP_L, styl.ODSTEP_S
-        )
-        # Odstęp MIĘDZY grupami paska: `ODSTEP_S`, nie `ODSTEP_L`.
-        #
-        # Pasek ma dziesięć elementów, więc każdy piksel odstępu kosztuje
-        # go dziewięć. Przy `ODSTEP_L` samo powietrze zjadało 144 px z
-        # 1222 px minimum — a właśnie ta nadwyżka trzymała okno powyżej
-        # celu 1180 px i to ona kończyła się ucinaniem NIP-u na liście
-        # podmiotów. Po zejściu do `ODSTEP_S` minimum spada o 72 px.
-        #
-        # Grupy pozostają czytelne, bo rozdzielają je RZECZY, nie air:
-        # dwie kreski (`separator`) i sklejone `_para` o odstępie
-        # wewnętrznym `ODSTEP_XS` — 8 px między grupami wobec 4 px
-        # wewnątrz grupy dalej daje dwukrotność, czyli tę samą hierarchię
-        # co 16 wobec 4, tylko taniej. Rytm 8 px zachowany.
-        uklad.setSpacing(styl.ODSTEP_S)
-        uklad.addLayout(_para(self._znak, self._nazwa))
-        uklad.addWidget(self.pigulka_formy)
-        # Współczynnik rozciągania na liście podmiotów, nie na
-        # rozpychaczu: to ona ma zjadać całe wolne miejsce paska, bo to
-        # ona ma najdłuższą treść (NIP + nazwa). Przy oknie 1672 px
-        # rozpycha się do pełnej pozycji, przy 1180 chudnie do
-        # `SZEROKOSC_SELEKTORA_PODMIOTU` i skraca etykietę sama — NIP
-        # stoi na jej początku, więc znika ogon nazwy, nie identyfikator.
-        uklad.addWidget(self.wybor_podmiotu, 1)
-        uklad.addWidget(separator(poziomy=False))
-        # Ikona sklejona ze swoją kontrolką, nie postawiona obok jak
-        # osobny element paska. Dwa powody:
-        #
-        # 1. Ikona należy do kontrolki — kalendarz dotyka ramki selektora
-        #    okresu, chmurka dotyka napisu o synchronizacji; nie stoją w
-        #    tym samym rytmie co odstępy MIĘDZY grupami.
-        # 2. Odstęp `ODSTEP_L` po obu stronach każdej z dwóch ikon
-        #    kosztowałby pasek 24 px, a pasek jest ciasny: to z niego
-        #    ucinana byłaby końcówka NIP-u na liście podmiotów (patrz
-        #    docstring klasy, „Szerokość paska").
-        uklad.addLayout(_para(self._ikona_okresu, self.wybor_roku))
-        uklad.addWidget(self.pigulka_srodowiska)
-        # Rozpychacza nie ma. Wolne miejsce paska
-        # bierze lista podmiotów (współczynnik wyżej), bo ona ma co
-        # z nim zrobić — rozpychacz oddawał je pustce między plakietką
-        # środowiska a statusem.
-        uklad.addWidget(self.status)
-        # Kreska przed awatarem — tak jak na makiecie `10`, gdzie oddziela
-        # blok statusu od bloku osoby.
-        uklad.addWidget(separator(poziomy=False))
-        uklad.addWidget(self.menu_uzytkownika)
-
-    def ustaw_nazwe_firmy(self, nazwa: str) -> None:
-        self._nazwa.ustaw_tekst(nazwa)
-
-    def ustaw_forme_prawna(self, forma: str) -> None:
-        """Pokazuje formę prawną bieżącego podmiotu (brama 6).
-
-        `forma` to wartość `Konfiguracja.forma_prawna` (`"jdg"` albo
-        `"sp_zoo"`), a nie gotowa etykieta — przekład na napis dla
-        człowieka należy do `ETYKIETY_FORM_PRAWNYCH`, żeby był jeden.
-        Nieznana wartość pokazuje się SUROWA zamiast chować pigułkę: jeśli
-        w `config.toml` stoi forma, której program nie zna, to jest to
-        rzecz do zobaczenia, a nie do przemilczenia."""
-        if not forma:
-            self.pigulka_formy.setVisible(False)
-            return
-        # `STAN_OCZEKUJE` wybiera tu wyłącznie KOLOR — neutralną
-        # powierzchnię z szarym napisem. Forma prawna nie jest stanem i
-        # nie ma prawa wziąć barwy znaczącej: zielona czy bursztynowa
-        # plakietka mówiłaby o kondycji podmiotu, a mówi o jego formie.
-        # `nazwa_ikony=None` — uzasadnienie w `PigulkaStanu.ustaw`.
-        self.pigulka_formy.ustaw(
-            STAN_OCZEKUJE, ETYKIETY_FORM_PRAWNYCH.get(forma, forma), None
-        )
-        self.pigulka_formy.setVisible(True)
-
-    def ustaw_osobe(self, nazwa: str) -> None:
-        """Kogo pokazuje awatar. Osobno od `ustaw_nazwe_firmy`, bo to dwie
-        różne rzeczy: marka jest firmą, awatar jest człowiekiem (patrz
-        `MenuUzytkownika`) — i dopiero brak imienia w konfiguracji każe im
-        pokazywać to samo."""
-        self.menu_uzytkownika.ustaw_osobe(nazwa)
-
-    def ustaw_rok(self, rok: int) -> None:
-        """Ustawia rok BEZ emitowania `rok_zmieniony` — dla synchronizacji
-        z drugim selektorem (`EkranUstawienia`). Bez blokady sygnału oba
-        selektory odbijałyby zmianę w kółko."""
-        poprzednio = self.wybor_roku.blockSignals(True)
-        try:
-            self.wybor_roku.setValue(rok)
-        finally:
-            self.wybor_roku.blockSignals(poprzednio)
-
-    def ustaw_srodowisko(self, srodowisko: str) -> None:
-        """Plakietka środowiska KSeF. NIE zastępuje `PasekSrodowiska` —
-        patrz docstring `pasek_srodowiska.py`, sekcja o tym, dlaczego
-        pasek zostaje."""
-        if srodowisko == "prod":
-            self.pigulka_srodowiska.ustaw(STAN_ZABLOKOWANE, "KSeF PRODUKCJA", "blad")
-        else:
-            self.pigulka_srodowiska.ustaw(
-                STAN_ZAKONCZONO, f"KSeF {srodowisko.upper()}", "sukces"
-            )

@@ -775,7 +775,7 @@ class EkranPulpit(QWidget):
 
     def ustaw_stan_kopii(self, stan: StanKopii) -> None:
         """Okno zdalne: dane pulpitu są z kopii ksiąg pobranej z serwera, a
-        nie z lokalnej bazy. Wołane z tym samym stanem co `PasekKopii`, więc
+        nie z lokalnej bazy. Wołane z tym samym stanem co pas stanu okna, więc
         stopka i pasek nie mówią o kopii dwóch różnych rzeczy."""
         self._stan_kopii = stan
         if not self._blad_stopki:

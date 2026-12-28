@@ -69,15 +69,20 @@ def test_opis_zrodla_mowi_o_kopii_z_serwera_i_jej_godzinie(stan, opis):
     assert opis_zrodla(stan, TERAZ) == opis
 
 
-def test_pasek_kopii_pokazuje_stan_i_zglasza_klik_odswiez(qtbot):
-    from eliczydlo.gui.powloka import PasekKopii
+def test_pas_stanu_pokazuje_wiek_kopii_i_zglasza_klik_odswiez(qtbot):
+    from PySide6.QtWidgets import QPushButton
 
-    pasek = PasekKopii()
-    qtbot.addWidget(pasek)
-    pasek.ustaw_stan(StanKopii(pobrano=datetime.now(UTC) - timedelta(minutes=7), bez_polaczenia=True))
-    assert "Bez połączenia" in pasek.tekst() and "7 min temu" in pasek.tekst()
-    with qtbot.waitSignal(pasek.odswiez_zadano, timeout=1000):
-        pasek.przycisk_odswiez.click()
+    from eliczydlo.gui.szkielet import PasStanu
+
+    pas = PasStanu()
+    qtbot.addWidget(pas)
+    stan = StanKopii(pobrano=datetime.now(UTC) - timedelta(minutes=7), bez_polaczenia=True)
+    _, tekst = napis_pigulki(stan, datetime.now(UTC))
+    pas.ustaw(tekst, "uwaga")
+    pas.pokaz_odswiez(True)
+    assert "Bez połączenia" in tekst and "7 min temu" in tekst
+    with qtbot.waitSignal(pas.odswiez_zadano, timeout=1000):
+        pas.findChild(QPushButton, "pas_stanu_odswiez").click()
 
 
 def test_historia_opisuje_wpisy_zdalne_po_ludzku_a_inne_zostawia():

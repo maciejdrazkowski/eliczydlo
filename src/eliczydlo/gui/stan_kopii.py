@@ -4,7 +4,7 @@ Okno na laptopie czyta lokalną kopię bazy z serwera. Ten moduł opisuje, co o
 tej kopii wie wątek okna (`gui.watek_zdalny`) i jak to pokazać człowiekowi:
 skąd i z kiedy jest kopia, czy okno ma połączenie z serwerem, czy kopia mogła
 się zestarzeć. Napis pigułki z wiekiem kopii składa `napis_pigulki`; sam
-widżet (`gui.powloka.PasekKopii`) tylko go wyświetla.
+widżet (`gui.szkielet.PasStanu`) tylko go wyświetla.
 """
 
 from __future__ import annotations

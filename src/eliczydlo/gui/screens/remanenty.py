@@ -488,8 +488,8 @@ class EkranRemanenty(QWidget):
     # --- pobieranie danych ---
 
     def ustaw_rok(self, rok: int) -> None:
-        """Rok z nagłówka (`StanAplikacji.rok_podatkowy`). Pole go tylko pokazuje, więc ekran nie może mieć
-        innego roku niż reszta okna (`OknoGlowne._rok_zmieniony` sam mówi, że dwa lata naraz są błędem)."""
+        """Rok z miesiąca nagłówka (`OknoGlowne._okres`). Pole go tylko pokazuje, więc ekran nie może mieć
+        innego roku niż reszta okna (okno samo mówi, że dwa lata naraz są błędem)."""
         self._pole_rok.setValue(rok)
 
     def _rok(self) -> int:

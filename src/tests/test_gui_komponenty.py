@@ -37,6 +37,7 @@ from PySide6.QtWidgets import QPushButton, QTableView, QWidget
 
 from eliczydlo.gui import dialogi, powloka, styl, zasoby
 from eliczydlo.gui.stan_aplikacji import dolna_granica_roku
+from eliczydlo.gui.szkielet import NaglowekProgramu
 
 
 @pytest.fixture
@@ -437,22 +438,6 @@ def test_zaslona_blokuje_przycisk_pod_soba_i_zdejmuje_blokade(qtbot):
 _MAKS_SZEROKOSC_OKNA = 1180
 
 
-def test_selektor_roku_w_pasku_pokazuje_rok_startu_sprzed_2020(qtbot):
-    """Firma od 2015 r.: pasek ma pokazać 2015, a nie przyciąć wartości do 2020.
-
-    Wcześniej `setRange(2020, 2100)` przed `setValue(2015)` przycinało rok, więc
-    pasek pokazywał 2020, a program liczył za 2015 (C090#1)."""
-    naglowek = powloka.NaglowekAplikacji(
-        "kowalski.example Jan Kowalski",
-        (("1122003017", "NIP 1122003017 — kowalski.example Jan Kowalski"),),
-        "test",
-        2015,
-    )
-    qtbot.addWidget(naglowek)
-    assert naglowek.wybor_roku.minimum() == 2015
-    assert naglowek.wybor_roku.value() == 2015
-
-
 def test_dolna_granica_roku_obejmuje_rok_startu_i_nie_schodzi_pod_2020():
     """2015 zostaje 2015 (firma sprzed 2020), a 2026 daje dolną granicę 2020."""
     assert dolna_granica_roku(2015) == 2015
@@ -467,26 +452,11 @@ def test_dolna_granica_roku_bierze_rok_rozpoczecia_firmy():
     assert dolna_granica_roku(2026, 2022) == 2020
 
 
-def test_pasek_roku_pozwala_wybrac_rok_rozpoczecia_firmy(qtbot):
-    naglowek = powloka.NaglowekAplikacji(
-        "Firma testowa",
-        (("1122003017", "NIP 1122003017 — Firma testowa"),),
-        "test",
-        2026,
-        rok_rozpoczecia=2018,
-    )
-    qtbot.addWidget(naglowek)
-    assert naglowek.wybor_roku.minimum() == 2018
-    naglowek.wybor_roku.setValue(2018)
-    assert naglowek.wybor_roku.value() == 2018
-
-
 def _naglowek_testowy(nazwa: str = "kowalski.example Jan Kowalski"):
-    return powloka.NaglowekAplikacji(
+    return NaglowekProgramu(
         nazwa,
         (("1122003017", f"NIP 1122003017 — {nazwa}"),),
         "test",
-        2031,
     )
 
 
@@ -528,7 +498,7 @@ def test_dluzsza_nazwa_firmy_nie_rozpycha_paska(qtbot, arkusz):
     nie tylko tę, którą akurat naprawiano.
 
     MUTACJA: zamień `EtykietaElidowana` na zwykły `QLabel` w
-    `NaglowekAplikacji` — test spada, bo minimum urośnie z nazwą.
+    `NaglowekProgramu` — test spada, bo minimum urośnie z nazwą.
     """
     krotka = _naglowek_testowy("AB")
     qtbot.addWidget(krotka)
