@@ -44,7 +44,8 @@ class PlikWynikuError(BazaError):
         super().__init__(
             f"Wpis w dzienniku zdarzeń (id {wpis_id}) jest zapisany, ale plik "
             f"{sciezka} NIE został zapisany: {przyczyna}. Plik czeka w bazie. "
-            "Zamknij program, który może go blokować, i uruchom `eliczydlo plik ponow`."
+            "Zamknij program, który może go blokować, i w Centrum systemu > Diagnostyka naciśnij „Zapisz zaległe pliki” "
+            "(albo uruchom `eliczydlo plik ponow`)."
         )
 
 
@@ -123,24 +124,41 @@ def ponow_oczekujace(conn: sqlite3.Connection) -> tuple[list[Path], list[PlikWyn
     """Ponawia zapis wszystkich plików czekających w `plik_oczekujacy`.
 
     Zwraca ścieżki zapisanych plików i błędy tych, które znów padły. Pliki
-    przechodzą w kolejności id, a każdy błąd jest zbierany, nie przerywa reszty."""
+    przechodzą w kolejności id, a każdy błąd jest zbierany, nie przerywa reszty.
+    Bajty każdego wiersza czyta się dopiero w jego własnej transakcji, więc
+    nowszy zapis tej samej ścieżki, który zdążył się w międzyczasie, nie zostaje
+    nadpisany starą treścią."""
     conn.row_factory = sqlite3.Row
-    wiersze = conn.execute(
-        "SELECT id, wpis_id, sciezka, bajty FROM plik_oczekujacy ORDER BY id"
-    ).fetchall()
+    ids = [wiersz["id"] for wiersz in conn.execute("SELECT id FROM plik_oczekujacy ORDER BY id").fetchall()]
     zapisane: list[Path] = []
     bledy: list[PlikWynikuError] = []
-    for wiersz in wiersze:
-        sciezka = Path(wiersz["sciezka"])
+    for oczekujacy_id in ids:
         try:
-            _zapisz_i_zwolnij(
-                conn, wiersz["id"], wiersz["wpis_id"], sciezka, bytes(wiersz["bajty"])
-            )
+            sciezka = _ponow_jeden(conn, oczekujacy_id)
         except PlikWynikuError as blad:
             bledy.append(blad)
             continue
-        zapisane.append(sciezka)
+        if sciezka is not None:
+            zapisane.append(sciezka)
     return zapisane, bledy
+
+
+def _ponow_jeden(conn: sqlite3.Connection, oczekujacy_id: int) -> Path | None:
+    """Zapisuje jeden zaległy plik w blokadzie pisarza.
+
+    Wiersz czyta się ponownie w tej samej transakcji, w której zapisuje się plik.
+    Gdy zniknął (nowszy zapis tej ścieżki go zastąpił albo już został zapisany),
+    nic się nie robi i zwraca `None`."""
+    with transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT id, wpis_id, sciezka, bajty FROM plik_oczekujacy WHERE id = ?",
+            (oczekujacy_id,),
+        ).fetchone()
+        if wiersz is None:
+            return None
+        sciezka = Path(wiersz["sciezka"])
+        _zapisz_i_zwolnij(conn, wiersz["id"], wiersz["wpis_id"], sciezka, bytes(wiersz["bajty"]))
+    return sciezka
 
 
 def zalegly_zapis(conn: sqlite3.Connection, sciezka: Path) -> bool:

@@ -211,7 +211,7 @@ class _DodajPozycjeDialog(QDialog):
             )
             self._umowa.addItem(etykieta, umowa.id)
         self._brutto = QLineEdit()
-        self._brutto.setPlaceholderText("np. 6000,00")
+        self._brutto.setPlaceholderText("np. 6000,00; brutto obejmuje wynagrodzenie chorobowe wpisane na tej liście")
         self._rachunek = QLineEdit()
         self._rachunek.setPlaceholderText("RRRR-MM-DD, tylko zlecenie i zarząd (nieobowiązkowa)")
         self._godziny = QLineEdit()
@@ -311,7 +311,10 @@ class _DodajNieobecnoscDialog(QDialog):
         self._podstawa_przejeta = QLineEdit()
         self._podstawa_przejeta.setPlaceholderText("tylko przy kontynuacji bez zapisanej podstawy: podstawa od płatnika, np. 5500,00")
         self._dni_u_innych = QLineEdit()
-        self._dni_u_innych.setPlaceholderText("ile dni choroby u innych płatników w tym roku, 0 gdy żadnych")
+        self._dni_u_innych.setPlaceholderText(
+            "dni wynagrodzenia chorobowego w tym roku u innych płatników oraz u Ciebie "
+            "przed rozpoczęciem pracy w programie, 0 gdy żadnych"
+        )
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Umowa:", self._umowa)
@@ -320,6 +323,9 @@ class _DodajNieobecnoscDialog(QDialog):
         uklad_formularza.addRow("Przyczyna:", self._przyczyna)
         uklad_formularza.addRow("Odpowiedzi o czas pracy:", self._czas_pracy)
         uklad_formularza.addRow("Dni u innych płatników w roku:", self._dni_u_innych)
+        self._zdanie_dni_u_innych = QLabel("Wlicz też dni chorobowego u Ciebie przed rozpoczęciem pracy w programie.")
+        self._zdanie_dni_u_innych.setWordWrap(True)
+        uklad_formularza.addRow(self._zdanie_dni_u_innych)
         uklad_formularza.addRow("Podstawa przejęta od płatnika:", self._podstawa_przejeta)
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -527,7 +533,8 @@ def _pokaz_wynik_nieobecnosci(parent: QWidget, wynik: WynikNieobecnosci) -> None
     """Komunikat usługi po zapisie nieobecności: ile dni płaci płatnik i ile idzie na zasiłek ZUS (art. 92 § 4)."""
     tekst = (
         f"Dopisano na listę: {wynik.dni_platnika} dni płaci płatnik, "
-        f"wynagrodzenie {formatuj_kwote(wynik.kwota)} zł."
+        f"wynagrodzenie {formatuj_kwote(wynik.kwota)} zł. "
+        "Brutto obejmuje wynagrodzenie chorobowe wpisane na tej liście."
     )
     if wynik.dni_zasilku:
         tekst += (
@@ -827,10 +834,11 @@ class EkranListaPlac(QWidget):
                 if uwagi:
                     QMessageBox.information(self, "Pozycja listy płac", "\n".join(uwagi))
             if id_polecenia in (_POL_ZATWIERDZ, _POL_USUN_LISTE, _POL_USUN_POZYCJE):
-                # Zapis jest zrobiony. Plik DRA, którego nazwy nie udało się zmienić, to ostrzeżenie w wyniku, a nie odmowa.
+                # Zapis jest zrobiony. Uwagi w wyniku (plik DRA, korekta PIT-11) to ostrzeżenia, a nie odmowa.
                 assert isinstance(wynik, WynikZmiany)
                 if wynik.uwagi:
-                    QMessageBox.warning(self, "Plik DRA", "\n".join(wynik.uwagi))
+                    tytul = "Zatwierdzenie listy płac" if id_polecenia == _POL_ZATWIERDZ else "Plik DRA"
+                    QMessageBox.warning(self, tytul, "\n".join(wynik.uwagi))
             if id_polecenia == _POL_DODAJ_NIEOBECNOSC:
                 _pokaz_wynik_nieobecnosci(self, wynik)  # type: ignore[arg-type]
             if id_polecenia == _POL_DODAJ_EKWIWALENT:
