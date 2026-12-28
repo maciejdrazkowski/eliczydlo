@@ -259,8 +259,8 @@ def ma_probe(conn: sqlite3.Connection, faktura_id: int) -> bool:
     )
 
 
-def _zapisana_tresc(conn: sqlite3.Connection, faktura_id: int) -> tuple[str, Path]:
-    """SHA-256 (hex) i ścieżka XML treści, która poszła w próbie tej faktury.
+def _zapisana_tresc(conn: sqlite3.Connection, faktura_id: int) -> str:
+    """SHA-256 (hex) treści, która poszła w próbie tej faktury. Ścieżkę XML bierze się z wiersza faktury, nie z dziennika.
 
     Źródłem jest wpis `faktura_zbudowana` z dziennika zdarzeń z plikiem wynikowym. Wpis powstaje w tej samej
     transakcji co każdy zapis treści i nigdy nie jest nadpisywany. Szkic bez takiego wpisu (starszy niż wpis)
@@ -296,11 +296,11 @@ def _zapisana_tresc(conn: sqlite3.Connection, faktura_id: int) -> tuple[str, Pat
     opis = json.loads(wiersz[0]).get("plik_wynikowy")
     if not opis:
         return _zapisana_tresc_z_dokumentu(conn, faktura_id)
-    return str(opis["sha256"]), Path(str(opis["sciezka"]))
+    return str(opis["sha256"])
 
 
-def _zapisana_tresc_z_dokumentu(conn: sqlite3.Connection, faktura_id: int) -> tuple[str, Path]:
-    """Skrót i ścieżka XML dla szkicu, którego dziennik nie niesie (zapis sprzed wpisu `faktura_zbudowana`).
+def _zapisana_tresc_z_dokumentu(conn: sqlite3.Connection, faktura_id: int) -> str:
+    """Skrót XML dla szkicu, którego dziennik nie niesie (zapis sprzed wpisu `faktura_zbudowana`).
 
     Skrót bierze się z NAJNOWSZEGO wiersza `dokument` tej faktury i tylko wtedy, gdy plik pod `sciezka_xml`
     ma ten sam skrót i nie czeka na nim zaległy zapis w `plik_oczekujacy`. Sam wiersz nie dowodzi, co poszło do KSeF:
@@ -323,7 +323,7 @@ def _zapisana_tresc_z_dokumentu(conn: sqlite3.Connection, faktura_id: int) -> tu
         skrot_dokumentu = dokumenty[-1].hash_sha256
         bajty = sciezka.read_bytes()
         if skrot_dokumentu is not None and dokumenty_model.skrot(bajty) == skrot_dokumentu:
-            return hashlib.sha256(bajty).hexdigest(), sciezka
+            return hashlib.sha256(bajty).hexdigest()
     raise KsefError(
         f"Nie ma w dzienniku zapisu treści faktury id={faktura_id}, a plik {sciezka_tekst} nie zgadza się ze "
         "skrótem wiersza dokumentu (albo pliku, albo wiersza brakuje), więc nie wiadomo, która treść poszła "
@@ -334,12 +334,24 @@ def _zapisana_tresc_z_dokumentu(conn: sqlite3.Connection, faktura_id: int) -> tu
     )
 
 
+def _sciezka_xml_faktury(conn: sqlite3.Connection, faktura_id: int) -> Path:
+    """Ścieżka XML faktury z jej wiersza. Przenoszenie plików przepisuje tę kolumnę, dziennik zostaje jak był."""
+    wiersz = conn.execute("SELECT sciezka_xml FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
+    if wiersz is None or not wiersz[0]:
+        raise KsefError(
+            f"Faktura id={faktura_id} nie ma zapisanej ścieżki XML, więc nie da się sprawdzić, co poszło do KSeF.",
+            kod=KOD_BRAK_SKROTU_PROBY,
+        )
+    return Path(str(wiersz[0]))
+
+
 def zapisany_xml(conn: sqlite3.Connection, faktura_id: int) -> bytes:
     """Bajty XML, które wysłano w próbie tej faktury, sprawdzone skrótem z dziennika.
 
     Plik, który czeka w `plik_oczekujacy`, jest starszy od wpisu dziennika, więc go nie czytamy. Plik, którego
     skrót nie zgadza się z dziennikiem, też nie. W obu przypadkach odmowa."""
-    sha, sciezka = _zapisana_tresc(conn, faktura_id)
+    sha = _zapisana_tresc(conn, faktura_id)
+    sciezka = _sciezka_xml_faktury(conn, faktura_id)
     if zalegly_zapis(conn, sciezka):
         raise KsefError(
             f"Plik XML faktury id={faktura_id} ({sciezka}) ma zapis czekający w `plik_oczekujacy`, więc "
@@ -410,6 +422,6 @@ def odmow_gdy_inna_tresc(
     Szkic bez żadnej próby nie ma tu nic do pilnowania i przyjmuje każdą zmianę, jak dotąd."""
     if not ma_probe(conn, faktura_id):
         return
-    sha_wyslany, _ = _zapisana_tresc(conn, faktura_id)
+    sha_wyslany = _zapisana_tresc(conn, faktura_id)
     if hashlib.sha256(xml_bytes).hexdigest() != sha_wyslany:
         raise KsefError(komunikat_innej_tresci(numer, faktura_id, polecenie_zastepcze), kod=KOD_INNA_TRESC)

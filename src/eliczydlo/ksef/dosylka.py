@@ -63,6 +63,7 @@ from eliczydlo.ksef.proba import (
     odmow_gdy_otwarta,
     otwarta_proba,
     otworz_probe,
+    zapisany_xml,
 )
 from eliczydlo.terminarz.swieta import dzien_roboczy_numer
 
@@ -128,6 +129,14 @@ class WynikDosylkiFaktury:
     #: mają tu pustą krotkę, żeby odbiorca wypisał ostrzeżenie RAZ, nie
     #: raz na fakturę.
     ostrzezenia_bezpieczenstwa: tuple[str, ...] = ()
+
+
+#: Kod wyjątku, gdy faktura zmieniła stan między odczytem partii a wysyłką (inny proces ją przyjął albo zamknął).
+KOD_OBSLUZONA_PRZEZ_INNY = "ksef.dosylka_obsluzona"
+
+
+class FakturaObsluzonaPrzezInny(KsefError):
+    """Faktura nie jest już offline bez numeru KSeF. Rzucany przed POST-em faktury, więc nic nie wyszło."""
 
 
 def _faktury_offline(conn: sqlite3.Connection) -> list[sqlite3.Row]:
@@ -333,12 +342,16 @@ def dosylka(
     wyniki: list[WynikDosylkiFaktury] = []
     for wiersz in do_wyslania:
         sciezka_xml = Path(wiersz["sciezka_xml"])
-        if not sciezka_xml.is_file():
-            raise KsefError(
-                f"Faktura {wiersz['numer']} (id={wiersz['id']}) ma status "
-                f"'offline', ale plik XML {sciezka_xml} nie istnieje — nie "
-                "da się dosłać bez zmiany treści faktury.", kod="ksef.dosylka")
-        xml_bytes = sciezka_xml.read_bytes()
+        try:
+            xml_bytes = zapisany_xml(conn, wiersz["id"])
+        except KsefError as blad_pliku:
+            # Treści nie da się ustalić (brak pliku albo inny skrót niż w dzienniku): ta faktura zostaje offline,
+            # a partia idzie dalej.
+            wyniki.append(WynikDosylkiFaktury(
+                faktura_id=wiersz["id"], numer=wiersz["numer"], nr_ksef=None, status="pominieta",
+                powod_pominiecia=f"Faktura {wiersz['numer']} (id={wiersz['id']}) nie idzie w dosyłce: {blad_pliku}",
+            ))
+            continue
 
         # Straż na początku funkcji sprawdziła CAŁĄ partię, ale między nią
         # a tym zapisem leży uwierzytelnienie w KSeF (i wysyłki wcześniej
@@ -351,6 +364,14 @@ def dosylka(
             # Próba i numer sesji zapisują się tuż przed POST-em faktury, po otwarciu sesji w KSeF.
             nonlocal proba_id
             with transakcja(conn):
+                stan = conn.execute(
+                    "SELECT status, nr_ksef FROM faktura_sprzedazy WHERE id = ?", (wiersz["id"],)
+                ).fetchone()
+                if stan[0] != "offline" or stan[1] is not None:
+                    raise FakturaObsluzonaPrzezInny(
+                        f"status {stan[0]!r}, numer KSeF {stan[1]!r}. Nic nie wysłano.",
+                        kod=KOD_OBSLUZONA_PRZEZ_INNY,
+                    )
                 proba_id = otworz_probe(conn, wiersz["id"], wiersz["numer"], srodowisko)
                 conn.execute(
                     "UPDATE faktura_sprzedazy SET ksef_session_ref = ? WHERE id = ?",
@@ -363,6 +384,14 @@ def dosylka(
             wynik_wysylki = ksef_wyslij.wyslij_fakture(
                 base_url, sesja, xml_bytes, client=http, conn=conn, przed_wyslaniem=przed_wyslaniem
             )
+        except FakturaObsluzonaPrzezInny as blad_stanu:
+            wyniki.append(WynikDosylkiFaktury(
+                faktura_id=wiersz["id"], numer=wiersz["numer"], nr_ksef=None, status="pominieta",
+                powod_pominiecia=(
+                    f"Faktura {wiersz['numer']} (id={wiersz['id']}) obsłużona przez inny proces: {blad_stanu}"
+                ),
+            ))
+            continue
         except Exception as blad_wysylki:
             if proba_id is None:
                 # Przed POST-em faktury nie otwarto próby: nic nie zapisujemy, wyjątek idzie dalej.
