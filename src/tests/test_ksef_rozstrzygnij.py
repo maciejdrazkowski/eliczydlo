@@ -37,6 +37,7 @@ from eliczydlo.ksef import ponawianie
 from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import pull as ksef_pull
 from eliczydlo.uslugi import ksef as uslugi_ksef
+from tests.atrapy_ksef import atrapa_wysylki
 from tests.conftest import oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 
 _NASZ_NIP = "1122003017"
@@ -169,7 +170,7 @@ def _przerwij_wysylke_online(cfg, conn, monkeypatch) -> int:
     monkeypatch.setattr(
         faktury_wystaw.ksef_auth, "uwierzytelnij", lambda *a, **k: _SesjaMock()
     )
-    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", padnij)
+    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(padnij))
 
     with pytest.raises(httpx.ReadTimeout):
         with httpx.Client(transport=httpx.MockTransport(_mock_biala_lista_handler)) as klient_bl:
@@ -339,7 +340,7 @@ def test_nie_doszla_odblokowuje_fakture(cfg, conn, monkeypatch):
     monkeypatch.setattr(
         faktury_wystaw.ksef_wyslij,
         "wyslij_fakture",
-        lambda base, sesja, xml, client=None, conn=None: (wyslano.append(xml), _Wynik())[1],
+        atrapa_wysylki(lambda base, sesja, xml, client=None, conn=None: (wyslano.append(xml), _Wynik())[1]),
     )
     with httpx.Client(transport=httpx.MockTransport(_mock_biala_lista_handler)) as klient_bl:
         ponowne = faktury_wystaw.wystaw(
@@ -355,6 +356,30 @@ def test_nie_doszla_odblokowuje_fakture(cfg, conn, monkeypatch):
     assert len(wyslano) == 1
     assert ponowne.numer == "FV/2026/1"
     assert ponowne.nr_ksef == "PO-ODBLOKOWANIU-1"
+
+def test_proba_z_duplikatem_440_zostaje_otwarta_po_karencji(cfg, conn, monkeypatch):
+    """Próba, na którą KSeF odpowiedział duplikatem (440), nie zamyka się jako „nie doszła”, nawet gdy karencja
+    minęła i metadane są puste: numer jest zajęty przez inny dokument, więc werdykt zostaje dla człowieka."""
+    proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
+    _cofnij_probe(conn, proba_id, godzin=2)
+    szczegoly = "ksef.duplikat_w_ksef: KSeF uznał fakturę za duplikat"
+    conn.execute("UPDATE proba_wysylki_ksef SET szczegoly = ? WHERE id = ?", (szczegoly, proba_id))
+
+    with _klient_metadanych([]) as klient:
+        wynik = ksef_rozstrzygnij.rozstrzygnij(cfg, conn, proba_id, http=klient)
+
+    assert wynik.wynik == "nierozstrzygniete"
+    assert wynik.zamknieta is False
+    assert "ksef rozstrzygnij-recznie" in wynik.powod
+    assert "ksef odrzuc-numer-zajety" in wynik.powod
+    conn.row_factory = sqlite3.Row
+    proba = conn.execute(
+        "SELECT zakonczono_ts, wynik, szczegoly FROM proba_wysylki_ksef WHERE id = ?", (proba_id,)
+    ).fetchone()
+    assert proba["zakonczono_ts"] is None
+    assert proba["wynik"] is None
+    assert proba["szczegoly"] == szczegoly
+
 
 def test_ksef_niedostepny_nie_zamyka_proby(cfg, conn, monkeypatch):
     proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
@@ -656,7 +681,7 @@ def test_przerwana_dosylka_nie_wysyla_faktury_drugi_raz(cfg, conn, monkeypatch):
     monkeypatch.setattr(
         ksef_dosylka.ksef_auth, "uwierzytelnij", lambda *a, **k: _SesjaMock()
     )
-    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", padnij)
+    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(padnij))
     with pytest.raises(httpx.ReadTimeout):
         ksef_dosylka.dosylka(cfg, conn, srodowisko="test")
 
@@ -674,7 +699,7 @@ def test_przerwana_dosylka_nie_wysyla_faktury_drugi_raz(cfg, conn, monkeypatch):
     monkeypatch.setattr(
         ksef_dosylka.ksef_wyslij,
         "wyslij_fakture",
-        lambda *a, **k: pytest.fail("dosyłka nie miała prawa wysłać faktury drugi raz"),
+        atrapa_wysylki(lambda *a, **k: pytest.fail("dosyłka nie miała prawa wysłać faktury drugi raz")),
     )
     with pytest.raises(ksef_proba.KsefError) as e:
         ksef_dosylka.dosylka(cfg, conn, srodowisko="test")
@@ -703,7 +728,7 @@ def test_rozstrzygnieta_dosylka_offline_wraca_do_kolejki(cfg, conn, monkeypatch)
     monkeypatch.setattr(
         ksef_dosylka.ksef_wyslij,
         "wyslij_fakture",
-        lambda *a, **k: (_ for _ in ()).throw(httpx.ReadTimeout("zerwane")),
+        atrapa_wysylki(lambda *a, **k: (_ for _ in ()).throw(httpx.ReadTimeout("zerwane"))),
     )
     with pytest.raises(httpx.ReadTimeout):
         ksef_dosylka.dosylka(cfg, conn, srodowisko="test")

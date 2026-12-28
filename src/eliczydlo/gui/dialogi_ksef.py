@@ -255,12 +255,6 @@ class RaportPullDialog(QDialog):
             etykieta.setWordWrap(True)
             uklad.addWidget(etykieta)
 
-        # Błędy sprawdzania identyfikatorów zbiorczych nie przerywają pobrania, ale bez tego raportu
-        # nikt nie wie, że krok się nie wykonał.
-        for blad in wynik.zbiorcze_bledy:
-            etykieta_zbiorcze = QLabel(f"OSTRZEŻENIE (identyfikatory zbiorcze): {blad}")
-            etykieta_zbiorcze.setWordWrap(True)
-            uklad.addWidget(etykieta_zbiorcze)
         # Numery z sesji dla faktur wysłanych: ten sam raport, bo bez niego nie widać, którą fakturę KSeF nie potwierdził.
         for opis in wynik.numery_uzupelnione:
             etykieta_numer = QLabel(f"Numer KSeF z sesji (faktura wysłana): {opis}")

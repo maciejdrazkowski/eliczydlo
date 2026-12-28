@@ -12,6 +12,7 @@ import base64
 import os
 import sqlite3
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import sha256
 from typing import Any
@@ -239,6 +240,8 @@ def wyslij_fakture(
     faktura_xml: bytes,
     client: httpx.Client | None = None,
     conn: sqlite3.Connection | None = None,
+    *,
+    przed_wyslaniem: Callable[[str], None],
 ) -> WynikWysylki:
     """Pełny łańcuch: klucz MF -> szyfrowanie AES -> otwarcie sesji
     online -> wysyłka faktury -> zamknięcie sesji -> polling statusu ->
@@ -305,6 +308,10 @@ def wyslij_fakture(
 
         invoice_hash = base64.b64encode(sha256(faktura_xml).digest()).decode()
         encrypted_hash = base64.b64encode(sha256(faktura_zaszyfrowana).digest()).decode()
+
+        # Od tej chwili żądanie z treścią może dojść do KSeF. Wołający zapisuje to w bazie PRZED POST-em faktury,
+        # bo wyjątek po sesji otwartej w KSeF nie może zostawić próby, o której baza nie wie.
+        przed_wyslaniem(session_ref)
 
         # Jedyny POST idący do KSeF wprost, nie przez
         # `ponawianie.wywolaj_z_ponowieniem`: wysłanie faktury nie jest

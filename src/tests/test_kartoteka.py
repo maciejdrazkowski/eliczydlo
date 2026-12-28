@@ -38,6 +38,7 @@ from eliczydlo.core.sekrety import CertyfikatOffline
 from eliczydlo.faktury import kartoteka as fak_kartoteka
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PodmiotTrzeci, PozycjaFaktury
 from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
+from tests.atrapy_ksef import atrapa_wysylki
 from tests.conftest import (
     NIP_TESTOWY,
     kontekst_testowy,
@@ -1638,7 +1639,7 @@ def _przerwana_wysylka_planu(
     assert _uruchom(repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01", "--jst", "nie", "--gv", "nie") == 0
     capsys.readouterr()
     monkeypatch.setattr(ksef_auth, "uwierzytelnij", lambda *_a, **_k: object())
-    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", zerwanie)
+    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", atrapa_wysylki(zerwanie))
     with pytest.raises(RuntimeError, match="zerwanie"):
         _uruchom(
             repo, "faktury", "wystaw-z-planu", "--plan", "1",
@@ -1708,7 +1709,7 @@ def test_wznow_offline_domyka_ksiegi_bez_wysylki(repo, capsys, monkeypatch):
     )
 
     wyslano: list[object] = []
-    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", lambda *a, **k: wyslano.append(a))
+    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", atrapa_wysylki(lambda *a, **k: wyslano.append(a)))
     assert _wznow(repo) == 0
     assert wyslano == []
     assert "Plan nr 1 (stan: wystawiona)" in capsys.readouterr().out
@@ -1755,7 +1756,7 @@ def test_wznow_robocza_bez_proby_wraca_do_czeka_z_tym_samym_numerem(repo, capsys
     _postarz_plan(repo)
 
     wyslano: list[object] = []
-    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", lambda *a, **k: wyslano.append(a))
+    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", atrapa_wysylki(lambda *a, **k: wyslano.append(a)))
     assert _wznow(repo) == 0
     assert wyslano == []
     assert "nie dotarła do KSeF" in capsys.readouterr().out
@@ -1777,7 +1778,7 @@ def test_wznow_nie_doszla_zostaje_wystawiana_ze_szkicem_bez_wysylki(repo, capsys
     _przerwana_wysylka_planu(repo, capsys, monkeypatch)
     _mock_metadanych(monkeypatch, [])
     wyslano: list[object] = []
-    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", lambda *a, **k: wyslano.append(a))
+    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", atrapa_wysylki(lambda *a, **k: wyslano.append(a)))
     assert _wznow(repo) == 0
     assert wyslano == []
     faktura = _zapytaj(repo, "SELECT id, status, nr_ksef FROM faktura_sprzedazy WHERE numer = ?", "FV/2026/2")[0]
@@ -1796,7 +1797,7 @@ def test_wznow_doszla_domyka_ksiegi_bez_wysylki(repo, capsys, monkeypatch):
     _przerwana_wysylka_planu(repo, capsys, monkeypatch)
     _mock_metadanych(monkeypatch, _metadane_naszej_faktury(repo))
     wyslano: list[object] = []
-    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", lambda *a, **k: wyslano.append(a))
+    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", atrapa_wysylki(lambda *a, **k: wyslano.append(a)))
     assert _wznow(repo) == 0
     assert wyslano == []
     plan = _zapytaj(repo, "SELECT status, numer FROM plan_faktury")[0]
@@ -1824,7 +1825,7 @@ def test_wznow_domyka_przychod_w_miesiacu_sprzedazy_nie_wystawienia(repo, capsys
     )
     _mock_metadanych(monkeypatch, _metadane_naszej_faktury(repo))
     wyslano: list[object] = []
-    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", lambda *a, **k: wyslano.append(a))
+    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", atrapa_wysylki(lambda *a, **k: wyslano.append(a)))
     assert _wznow(repo) == 0
     assert wyslano == []
     faktura = _zapytaj(repo, "SELECT id FROM faktura_sprzedazy WHERE numer = ?", "FV/2026/2")[0]
@@ -1857,7 +1858,7 @@ def test_wznow_odmowa_ksiegowania_po_ksef_wraca_wynikiem_bez_wysylki(repo, capsy
     _postarz_plan(repo)
     wpisy_przed = len(_zapytaj(repo, "SELECT id FROM kpir_wpis"))
     wyslano: list[object] = []
-    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", lambda *a, **k: wyslano.append(a))
+    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", atrapa_wysylki(lambda *a, **k: wyslano.append(a)))
     assert _wznow(repo) == 0
     assert wyslano == []
     # Odmowa niesie dzień przychodu w nawiasie, więc sprawdzam część stałą zdania, a nie cały ciąg.
@@ -1886,7 +1887,7 @@ def test_wznow_nierozstrzygniete_zostawia_plan_i_nie_wysyla(repo, capsys, monkey
     finally:
         polaczenie.close()
     wyslano: list[object] = []
-    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", lambda *a, **k: wyslano.append(a))
+    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", atrapa_wysylki(lambda *a, **k: wyslano.append(a)))
     assert _wznow(repo) == 1
     assert wyslano == []
     assert "zostaje `wystawiana`" in capsys.readouterr().out
@@ -1915,7 +1916,7 @@ def test_wznow_wyslana_bez_numeru_w_sesji_zostawia_plan_i_nie_wysyla(repo, capsy
     # sąsiednich testach, żeby sprawdzana gałąź `nr_ksef is None` faktycznie się wykonała.
     _postarz_plan(repo)
     wyslano: list[object] = []
-    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", lambda *a, **k: wyslano.append(a))
+    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", atrapa_wysylki(lambda *a, **k: wyslano.append(a)))
     assert _wznow(repo) == 1
     assert zapytano_sesje, "wznowienie nie zapytało sesji KSeF o numer"
     assert wyslano == []
@@ -1944,7 +1945,7 @@ def test_wznow_wyslana_z_numerem_z_sesji_domyka_bez_wysylki(repo, capsys, monkey
     monkeypatch.setattr(ksef_wyslij, "nr_ksef_z_sesji", lambda *a, **k: _KSEF_NUMBER)
     _postarz_plan(repo)
     wyslano: list[object] = []
-    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", lambda *a, **k: wyslano.append(a))
+    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", atrapa_wysylki(lambda *a, **k: wyslano.append(a)))
     assert _wznow(repo) == 0
     assert wyslano == []
     plan = _zapytaj(repo, "SELECT status, numer FROM plan_faktury")[0]
@@ -1976,7 +1977,7 @@ def test_wznow_bez_sieci_przy_wyslana_daje_odmowe_a_nie_slad_stosu(repo, capsys,
     _mock_metadanych(monkeypatch, [])
     monkeypatch.setattr(ksef_wyslij, "nr_ksef_z_sesji", brak_sieci)
     wyslano: list[object] = []
-    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", lambda *a, **k: wyslano.append(a))
+    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", atrapa_wysylki(lambda *a, **k: wyslano.append(a)))
     # Świeży plan odmówiłby wcześniej (karencja), zanim dojdzie do pytania sesji; postarzamy go jak w sąsiednich testach.
     _postarz_plan(repo)
     capsys.readouterr()
@@ -2006,7 +2007,7 @@ def test_wznow_odrzucona_przez_ksef_zostawia_plan_odrzucona_bez_wysylki(repo, ca
         polaczenie.close()
     _postarz_plan(repo)
     wyslano: list[object] = []
-    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", lambda *a, **k: wyslano.append(a))
+    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", atrapa_wysylki(lambda *a, **k: wyslano.append(a)))
     assert _wznow(repo) == 0
     assert wyslano == []
     assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "odrzucona"
@@ -2026,7 +2027,7 @@ def test_wznow_swieza_wystawiana_bez_proby_odmawia_zanim_wystawienie_przerwie_si
     finally:
         polaczenie.close()
     wyslano: list[object] = []
-    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", lambda *a, **k: wyslano.append(a))
+    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", atrapa_wysylki(lambda *a, **k: wyslano.append(a)))
     assert _wznow(repo) == 1
     assert wyslano == []
     assert "wystawienie może wciąż trwać" in capsys.readouterr().out

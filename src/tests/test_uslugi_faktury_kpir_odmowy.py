@@ -31,6 +31,7 @@ from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi.faktury import WynikWystawieniaIZaksiegowania
+from tests.atrapy_ksef import atrapa_wysylki
 from tests.conftest import kontekst_testowy
 from tests.test_integracja_faktury_kpir import (
     _KSEF_NUMBER,
@@ -933,7 +934,7 @@ def test_wykonanie_zaliczki_odmawia_gdy_korekta_zaliczki_ma_otwarta_probe(conn, 
     odmową „nie pokryła całości”; to rozróżnia obie przyczyny. Liczba wpisów KPiR zostaje."""
     zal = _wystaw_zaliczke_przez_usluge(conn, cfg, kontekst)
     zal_id = zal.wystawienie.faktura_id
-    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", _utrata_odpowiedzi_ksef)
+    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(_utrata_odpowiedzi_ksef))
     with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
         with pytest.raises(httpx.ReadTimeout):
             uslugi_faktury.koryguj_i_zaksieguj(
@@ -967,7 +968,7 @@ def test_wykonanie_zaliczki_odmawia_gdy_roz_ma_otwarta_probe(conn, cfg, kontekst
     zal = _wystaw_zaliczke_przez_usluge(conn, cfg, kontekst)
     zal_id = zal.wystawienie.faktura_id
     zaliczki = uslugi_faktury.zaliczki_do_rozliczenia(conn, (zal_id,))
-    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", _utrata_odpowiedzi_ksef)
+    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(_utrata_odpowiedzi_ksef))
     with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
         with pytest.raises(httpx.ReadTimeout):
             uslugi_faktury.wystaw_i_zaksieguj(
