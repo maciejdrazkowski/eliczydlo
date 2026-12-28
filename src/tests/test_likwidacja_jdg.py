@@ -246,9 +246,8 @@ def _profil_liniowy(conn: sqlite3.Connection) -> None:
 
 def test_zakonczenie_bez_vat_nie_wymienia_p33_ani_vat_z(tmp_path, conn: sqlite3.Connection):
     """Podmiot ze statusem VAT „niezarejestrowany” nie ma deklaracji VAT: zdania nie wymieniają P_33, a zdanie o VAT-Z
-    też nie pada, bo nie ma czego wykreślać. Dla zwolnionego (zwolnienie podmiotowe) P_33 też odpada."""
+    też nie pada, bo nie ma czego wykreślać."""
     cfg = _cfg(tmp_path, zakonczenie=KONIEC)
-    _profil_liniowy(conn)
     podatki_profil.zapisz(
         conn,
         obowiazuje_od=date(2026, 7, 14),
