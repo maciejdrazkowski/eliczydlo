@@ -237,3 +237,18 @@ def test_menu_przechodzi_przez_kodek_zdalny_bez_zmiany(trzy_formy, conn):
     menu = nawigacja.widoczne(trzy_formy["jdg"], conn, okres=OKRES)
     wiadomosc = zdalne_kodek.do_json(zdalne_kodek.zakoduj(menu))
     assert zdalne_kodek.odkoduj(zdalne_kodek.z_json(wiadomosc)) == menu
+
+
+def test_usunieta_zakladka_wychodzi_w_zbiorze_ekranow(monkeypatch):
+    """Ekran z tabeli, którego zakładki brakuje w menu, wypada ze zbioru `wszystkie_ekrany()`."""
+    bez_zamkniec = tuple(
+        nawigacja.PozycjaMenu(
+            p.klucz,
+            p.etykieta,
+            tuple(z for z in p.zakladki if z.ekran != "zamkniecia"),
+            p.warunek,
+        )
+        for p in nawigacja.MENU
+    )
+    monkeypatch.setattr(nawigacja, "MENU", bez_zamkniec)
+    assert {e.klucz for e in ekrany_gui.EKRANY} - nawigacja.wszystkie_ekrany() == {"zamkniecia"}

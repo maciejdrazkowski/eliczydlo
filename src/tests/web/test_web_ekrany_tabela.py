@@ -4,14 +4,6 @@ drugiego toru księgowego, a etap zamknięty ma komplet odpowiedników.
 
 Zgodność tabeli z oknem czyta `gui/okno_glowne.py` i `gui/screens/` jako
 TEKST (AST, bez importu Qt) — test działa też w venv bez PySide6.
-
-MUTACJA-DOWOD: (1) w `ekrany.dostepny` zwrot `handlowe if
-tor == TOR_KSIEGI_HANDLOWE else not handlowe` zamieniony na `True` →
-czerwony `test_menu_ukrywa_pozycje_drugiego_toru[...]` (oba toru);
-(2) zmiana etykiety w `ekrany_gui.EKRANY` („KPiR” → „Księga”) → czerwony
-`test_tabela_zgadza_sie_z_nawigacja_okna`; (3) skopiowanie modułu ekranu
-bez `EKRAN` do `web/trasy/` → czerwony `test_rejestr_odmawia_modulu_bez_deklaracji`
-i start aplikacji. Po cofnięciu zielono.
 """
 
 from __future__ import annotations
@@ -35,61 +27,14 @@ from tests.conftest import (
     uzupelnij_braki_konfiguracji,
 )
 from tests.test_architektura import PACKAGE_ROOT, _parsuj
+import sqlite3
+from eliczydlo.uslugi import nawigacja
 
 GUI = PACKAGE_ROOT / "gui"
 EKRANY_PLIKI = {
     p.stem for p in (GUI / "screens").glob("*.py") if p.stem not in {"__init__", "niegotowy"}
 }
-TORY_Z_NAZW = {
-    "TYLKO_KPIR": ekrany_gui.TOR_KPIR,
-    "TYLKO_KSIEGI_HANDLOWE": ekrany_gui.TOR_KSIEGI_HANDLOWE,
-}
 # Druga oś nawigacji: pole `formy=` pozycji (JDG i spółka cywilna) mapuje na tor strony.
-TORY_Z_FORM = {
-    "TYLKO_JDG": ekrany_gui.TOR_JDG,
-    "TYLKO_SPOLKA_CYWILNA": ekrany_gui.TOR_SPOLKA_CYWILNA,
-}
-
-
-def _nawigacja_okna() -> dict[str, tuple[str, str, str]]:
-    """klucz nawigacji → (etykieta, grupa, tor) z `_GRUPY` i `_GRUPY_DOLNE`
-    w `gui/okno_glowne.py` (AST)."""
-    drzewo = _parsuj(GUI / "okno_glowne.py")
-    wynik: dict[str, tuple[str, str, str]] = {}
-
-    def tekst(wezel: ast.AST) -> str:
-        assert isinstance(wezel, ast.Constant) and isinstance(wezel.value, str)
-        return wezel.value
-
-    def pozycja(wezel: ast.Call, grupa: str) -> None:
-        tor = ekrany_gui.TOR_OBA
-        if len(wezel.args) > 3:
-            nazwa = wezel.args[3]
-            assert isinstance(nazwa, ast.Name), ast.dump(nazwa)
-            tor = TORY_Z_NAZW[nazwa.id]
-        for slowo in wezel.keywords:
-            if slowo.arg == "formy":
-                assert isinstance(slowo.value, ast.Name), ast.dump(slowo.value)
-                tor = TORY_Z_FORM[slowo.value.id]
-        wynik[tekst(wezel.args[2])] = (tekst(wezel.args[0]), grupa, tor)
-
-    for przypisanie in drzewo.body:
-        if not isinstance(przypisanie, (ast.Assign, ast.AnnAssign)):
-            continue
-        cel = przypisanie.targets[0] if isinstance(przypisanie, ast.Assign) else przypisanie.target
-        if not (isinstance(cel, ast.Name) and cel.id in {"_GRUPY", "_GRUPY_DOLNE"}):
-            continue
-        assert przypisanie.value is not None
-        for grupa in przypisanie.value.elts:  # type: ignore[attr-defined]
-            assert isinstance(grupa, ast.Call) and grupa.func.id == "Grupa"  # type: ignore[attr-defined]
-            etykieta_grupy = tekst(grupa.args[0])
-            klucz_grupy = tekst(grupa.args[2])
-            if klucz_grupy:
-                wynik[klucz_grupy] = (etykieta_grupy, "", ekrany_gui.TOR_OBA)
-            if len(grupa.args) > 3:
-                for dziecko in grupa.args[3].elts:  # type: ignore[attr-defined]
-                    pozycja(dziecko, etykieta_grupy)
-    return wynik
 
 
 # --- tabela -------------------------------------------------------------
@@ -112,18 +57,6 @@ def test_tabela_elementow_wskazuje_istniejace_pliki_i_unikalne_klucze():
     pliki_dialogow = {p.stem for p in GUI.glob("dialogi*.py")}
     assert pliki_dialogow == {e.klucz for e in ekrany_gui.ELEMENTY if e.rodzaj == "dialogi"}
     assert (GUI / "kreator_faktury.py").is_file()
-
-
-def test_tabela_zgadza_sie_z_nawigacja_okna():
-    okno = _nawigacja_okna()
-    assert len(okno) == len(EKRANY_PLIKI)
-    tabela = {e.klucz_nawigacji: (e.etykieta, e.grupa, e.tor) for e in ekrany_gui.EKRANY}
-    assert tabela == okno
-    kolejnosc_okna = list(okno)
-    kolejnosc_tabeli = [e.klucz_nawigacji for e in ekrany_gui.EKRANY]
-    # Okno wymienia grupę dolną (Centrum systemu) po wszystkich górnych; tabela
-    # trzyma Historię przed Centrum tak samo, więc kolejności są identyczne.
-    assert kolejnosc_tabeli == kolejnosc_okna
 
 
 def test_etapy_tabeli_sa_znane():
@@ -240,33 +173,41 @@ def trzy_formy(tmp_path, _rejestr_podmiotow_pod_tmp) -> dict[str, core_config.Ko
     return wynik
 
 
+OKRES = "2026-11"
+
+
+def _etykiety_menu(menu) -> set[str]:
+    return {z.etykieta for p in menu for z in p.zakladki}
+
+
 def _widoczny_w_formie(tor: str, forma: str) -> bool:
-    """Oczekiwany predykat toru strony dla formy prawnej (lustro `ekrany.dostepny`)."""
+    """Oczekiwany predykat toru zakładki dla formy prawnej (lustro `uslugi.nawigacja.dostepny`)."""
     return {
-        ekrany_gui.TOR_OBA: True,
-        ekrany_gui.TOR_JDG: forma == "jdg",
-        ekrany_gui.TOR_SPOLKA_CYWILNA: forma == "sp_cywilna",
-        ekrany_gui.TOR_KPIR: forma in ("jdg", "sp_cywilna"),
-        ekrany_gui.TOR_KSIEGI_HANDLOWE: forma == "sp_zoo",
+        nawigacja.TOR_OBA: True,
+        nawigacja.TOR_JDG: forma == "jdg",
+        nawigacja.TOR_SPOLKA_CYWILNA: forma == "sp_cywilna",
+        nawigacja.TOR_KPIR: forma in ("jdg", "sp_cywilna"),
+        nawigacja.TOR_KSIEGI_HANDLOWE: forma == "sp_zoo",
     }[tor]
 
 
 @pytest.mark.parametrize("forma", ["jdg", "sp_cywilna", "sp_zoo"])
 def test_menu_pokazuje_dokladnie_ekrany_toru_formy(trzy_formy, forma):
     cfg = trzy_formy[forma]
-    menu = ekrany.menu_dla(cfg, "/ksiegi_dziennik", _rejestr_wszystkich())
-    widoczne = {p.etykieta for g in menu for p in g.pozycje}
-    oczekiwane = {e.etykieta for e in ekrany_gui.EKRANY if _widoczny_w_formie(e.tor, forma)}
-    assert widoczne == oczekiwane
-    aktywne = [p.etykieta for g in menu for p in g.pozycje if p.aktywna]
+    menu = ekrany.menu_dla(cfg, sqlite3.connect(":memory:"), "/ksiegi_dziennik", _rejestr_wszystkich(), okres=OKRES)
+    oczekiwane = {z.etykieta for p in nawigacja.MENU for z in p.zakladki if _widoczny_w_formie(z.tor, forma)}
+    assert _etykiety_menu(menu) == oczekiwane
+    aktywne = [z.etykieta for p in menu for z in p.zakladki if z.aktywna]
     assert aktywne == (["Dziennik"] if forma == "sp_zoo" else [])
 
 
 def test_menu_rozdziela_pit_jdg_od_wspolnikow_spolki_cywilnej(trzy_formy):
     """PIT osoby fizycznej jest tylko w menu JDG, a wspólnicy tylko w menu spółki cywilnej.
     Spółka cywilna prowadzi KPiR jak JDG, więc `KPiR` i `Remanenty` zostają jej obu."""
-    menu = {forma: {p.etykieta for g in ekrany.menu_dla(trzy_formy[forma], "/", _rejestr_wszystkich()) for p in g.pozycje}
-            for forma in ("jdg", "sp_cywilna", "sp_zoo")}
+    menu = {
+        forma: _etykiety_menu(ekrany.menu_dla(trzy_formy[forma], sqlite3.connect(":memory:"), "/", _rejestr_wszystkich(), okres=OKRES))
+        for forma in ("jdg", "sp_cywilna", "sp_zoo")
+    }
     for etykieta in ("Podatki", "Ryczałt", "Podsumowanie", "Rozliczenie roczne", "PIT-11 i danina"):
         assert etykieta in menu["jdg"], etykieta
         assert etykieta not in menu["sp_cywilna"], etykieta
@@ -285,16 +226,16 @@ def test_menu_rozdziela_pit_jdg_od_wspolnikow_spolki_cywilnej(trzy_formy):
     assert {"Dziennik", "Plan kont"}.isdisjoint(menu["sp_cywilna"])
 
 
-def test_menu_pokazuje_tylko_zarejestrowane_ekrany_w_kolejnosci_okna(dwa_podmioty_jdg_i_spolka):
+def test_menu_pokazuje_tylko_zarejestrowane_ekrany_w_kolejnosci_menu(dwa_podmioty_jdg_i_spolka):
     cfg = core_config.wczytaj(sciezka_config=dwa_podmioty_jdg_i_spolka.jdg.plik_config)
     rejestr = tuple(w for w in _rejestr_wszystkich() if w.ekran.klucz in {"historia", "pulpit", "faktury_zakup"})
-    menu = ekrany.menu_dla(cfg, "/", rejestr)
-    assert [(g.etykieta, [p.etykieta for p in g.pozycje]) for g in menu] == [
-        ("", ["Pulpit"]),
-        ("Dokumenty", ["Faktury zakupu"]),
-        ("", ["Historia"]),
+    menu = ekrany.menu_dla(cfg, sqlite3.connect(":memory:"), "/", rejestr, okres=OKRES)
+    assert [(p.etykieta, [z.etykieta for z in p.zakladki]) for p in menu] == [
+        ("Miesiąc", ["Pulpit"]),
+        ("Zakupy", ["Faktury zakupu"]),
+        ("Firma", ["Historia"]),
     ]
-    assert [p.aktywna for g in menu for p in g.pozycje] == [True, False, False]
+    assert [p.aktywna for p in menu] == [True, False, False]
 
 
 def test_sprawdz_tor_daje_404_dla_ekranu_drugiego_toru(dwa_podmioty_jdg_i_spolka):

@@ -86,8 +86,8 @@ def test_okno_glowne_startuje_i_pokazuje_wszystkie_ekrany(qtbot, watek_gotowy):
     okno = OknoGlowne(cfg, watek, stan)
     qtbot.addWidget(okno)
 
-    # Pozycje nawigacji dla KPIR (JDG), policzone ręcznie z `_GRUPY` i
-    # `_GRUPY_DOLNE` w `okno_glowne.py`: Pulpit 1, Skrzynka pracy 1, Dokumenty 5 (z fakturą zaliczkową i korektą),
+    # Pozycje nawigacji dla KPIR (JDG), policzone ręcznie z `uslugi.nawigacja.MENU` i
+    # `uslugi.nawigacja.MENU` w `okno_glowne.py`: Pulpit 1, Skrzynka pracy 1, Dokumenty 5 (z fakturą zaliczkową i korektą),
     # Bank 1, Prognoza gotówki 1, Rozliczenie miesiąca 6 (z Podsumowaniem i Zamknięciem),
     # Księgowość 4 (KPiR, Środki trwałe, Remanenty, Zamknięcia), Podatki i deklaracje 11 (z Ryczałtem, Podatkami lokalnymi,
     # PCC, VAT i JPK, Ile odłożyć, VAT-UE, Zwolnieniem SME, OSS, Rozliczeniem rocznym oraz PIT-11 i daniną), Kartoteki 8 (Kontrahenci, Korespondencja
@@ -95,7 +95,8 @@ def test_okno_glowne_startuje_i_pokazuje_wszystkie_ekrany(qtbot, watek_gotowy):
     # Płace 3 (Lista płac, DRA i RCA płatnika, PIT-4R i PIT-11; oba tory),
     # Historia 1, razem 42, plus Centrum systemu 5, razem 47. Postępowania podatkowe są na obu formach
     # prawnych, więc JDG też je widzi.
-    assert okno._nawigacja.count() == 47
+    # Zakładki menu dla JDG (KPiR): 47 z 56 w tabeli `uslugi.nawigacja`.
+    assert sum(len(p.zakladki) for p in okno._menu) == 47
     assert "TEST" in okno.windowTitle()
     assert "Testowa Firma" in okno.windowTitle()
 
@@ -121,7 +122,7 @@ Przedtem
     (przywrócenie klucza `"zamkniecia"` zamiast `"zamkniecie_krok7"` —
     przechodzi przez tamten test bez śladu, tutaj czerwienieje) oraz
     liść `("Zamknięcie", "zamkniecie", "zamkniecie_krok7")` w grupie
-    „Rozliczenie miesiąca" w `okno_glowne._GRUPY` (jego usunięcie zrywa
+    „Rozliczenie miesiąca" w `uslugi.nawigacja.MENU` (jego usunięcie zrywa
     `_numer_ekranu[klucz]`)."""
     from eliczydlo.gui.screens.pulpit import KROKI
     from eliczydlo.gui.screens.zamkniecie_krok7 import EkranZamkniecieKrok7
@@ -151,14 +152,7 @@ def test_skrzynka_i_historia_sa_wpiete_w_nawigacje_pod_swoimi_kluczami(
     `EkranSkrzynka`, pod `historia` — `EkranHistoria`, i że obie stoją
     tam, gdzie powinny (Skrzynka zaraz po Pulpicie, Historia
     na końcu listy górnej, przed przypiętym na dole `Centrum systemu`).
-
-    MUTACJA-DOWOD: podmiana klucza liścia w
-    `okno_glowne._GRUPY` (`("Skrzynka pracy", "skrzynka", "pulpit", )`
-    — literówka, która wygląda niewinnie) zostawia liczbę pozycji bez
-    zmian, więc test liczący liście przechodzi; tutaj czerwienieje
-    `isinstance`. Druga mutacja: przeniesienie krotki `Historia` z końca
-    `_GRUPY` do `_GRUPY_DOLNE` — liczba pozycji ta sama, kolejność inna,
-    czerwienieje asercja o sąsiedztwie."""
+"""
     from eliczydlo.gui.screens.historia import EkranHistoria
     from eliczydlo.gui.screens.skrzynka import EkranSkrzynka
 
@@ -170,29 +164,24 @@ def test_skrzynka_i_historia_sa_wpiete_w_nawigacje_pod_swoimi_kluczami(
     for klucz, klasa in (("skrzynka", EkranSkrzynka), ("historia", EkranHistoria)):
         assert klucz in okno._numer_ekranu, (
             f"ekran {klucz!r} nie jest wpięty w nawigację — patrz "
-            "`okno_glowne._GRUPY`"
+            "`uslugi.nawigacja.MENU`"
         )
         okno._stos_ekranow.setCurrentIndex(okno._numer_ekranu[klucz])
         assert isinstance(okno._stos_ekranow.currentWidget(), klasa)
 
-    # Miejsce w pasku bocznym, nie samo istnienie: Skrzynka jest DRUGĄ
-    # pozycją (zaraz pod Pulpitem), Historia ostatnią przed `Centrum
-    # systemu`, które `_GRUPY_DOLNE` przypina na dole za separatorem.
-    assert okno._numer_ekranu["pulpit"] == 0
-    assert okno._numer_ekranu["skrzynka"] == 1
-    assert (
-        okno._numer_ekranu["historia"] + 1 == okno._numer_ekranu["centrum_podmioty"]
-    )
-    assert okno._nawigacja.item(okno._numer_ekranu["skrzynka"]).text() == (
-        "Skrzynka pracy"
-    )
-    assert okno._nawigacja.item(okno._numer_ekranu["historia"]).text() == "Historia"
+    # Miejsce w menu, nie samo istnienie: Pulpit jest pierwszą zakładką Miesiąca,
+    # Sprawy i terminy drugą, a Historia i Ustawienia są w Firmie.
+    assert okno._menu[0].klucz == "miesiac"
+    assert okno._menu[0].zakladki[0].ekran == "pulpit"
+    assert okno._menu[0].zakladki[1].etykieta == "Sprawy i terminy"
+    firma = next(p for p in okno._menu if p.klucz == "firma")
+    assert [z.ekran for z in firma.zakladki if z.ekran in ("historia", "ustawienia")] == ["historia", "ustawienia"]
 
 
 def test_cele_nawigacji_skrzynki_prowadza_do_istniejacych_ekranow(
     qtbot, watek_gotowy
 ):
-    """Każda etykieta z `okno_glowne._CELE_SKRZYNKI` ma prowadzić do
+    """Każda etykieta z `uslugi.nawigacja.CELE` ma prowadzić do
     ekranu, który istnieje, a kliknięcie „Przejdź do ekranu: …" ma
     naprawdę przełączyć stronę.
 
@@ -200,13 +189,13 @@ def test_cele_nawigacji_skrzynki_prowadza_do_istniejacych_ekranow(
     test wywróciłby się już na `OknoGlowne`, gdyby ją złamać).
     Poniżej mierzony jest SKUTEK: sygnał ze Skrzynki przełącza stos.
 
-    MUTACJA-DOWOD: podmiana wartości w `_CELE_SKRZYNKI`
+    MUTACJA-DOWOD: podmiana wartości w `uslugi.nawigacja.CELE`
     (np. `"Zamknięcia": "zamkniecie_krok7"` — klucz ISTNIEJE, więc
     asercja przy budowie okna milczy) czerwieni asercję o klasie
     widżetu. Druga mutacja: rozłączenie sygnału `zadano_ekran` w
     `OknoGlowne.__init__` — stos zostaje na Pulpicie."""
-    from eliczydlo.gui.okno_glowne import _CELE_SKRZYNKI
     from eliczydlo.gui.screens.zamkniecia import EkranZamkniecia
+    from eliczydlo.uslugi import nawigacja
 
     cfg, watek = watek_gotowy
     stan = StanAplikacji(srodowisko_domyslne="test")
@@ -214,7 +203,7 @@ def test_cele_nawigacji_skrzynki_prowadza_do_istniejacych_ekranow(
     qtbot.addWidget(okno)
 
     nieznane = sorted(
-        klucz for klucz in _CELE_SKRZYNKI.values() if klucz not in okno._numer_ekranu
+        klucz for klucz in nawigacja.CELE.values() if klucz not in okno._numer_ekranu
     )
     assert nieznane == []
 
@@ -239,14 +228,7 @@ def test_okno_odswieza_skrzynke_i_historie_przy_starcie(
     `harmonogram.ostrzezenie_dla_pulpitu` (odczyt dziennika), a nie
     `zapytaj_schtasks` z limitem 20 s, przez który z tej listy wyłączona
     jest Diagnostyka.
-
-    MUTACJA-DOWOD: usunięcie `self._ekran_skrzynka
-    .odswiez` albo `self._ekran_historia.odswiez` z `_odswiez_dane`
-    zostawia oba ekrany na „Ładowanie…" aż do ręcznego kliknięcia — a
-    Skrzynka jest ekranem, na który właściciel wchodzi po to, żeby
-    zobaczyć, czy jest praca. Zliczanie wywołań adaptera mierzy
-    mechanizm wprost; sama treść na ekranie mogłaby pochodzić z
-    kliknięcia."""
+"""
     from eliczydlo.gui import polecenia
     from eliczydlo.uslugi.historia import ROZMIAR_STRONY, StronaHistorii
     from eliczydlo.uslugi.skrzynka import KATEGORIE, Skrzynka
@@ -317,18 +299,17 @@ def test_etykiety_celow_z_uslug_maja_klucz():
     Formy: księgi handlowe, JDG na KPiR i spółka cywilna. Etykieta z wpisem w jednej
     formie jest poprawna, bo problem, który ją niesie, nie powstaje dla pozostałych
     (np. `_problemy_ksiag` działa tylko dla ksiąg handlowych)."""
-    from eliczydlo.gui.okno_glowne import KPIR, KSIEGI_HANDLOWE, cele_skrzynki
-    from eliczydlo.uslugi.spolka_cywilna import FORMA_SPOLKI_CYWILNEJ
+    from eliczydlo.uslugi import nawigacja
 
-    handlowe = cele_skrzynki(KSIEGI_HANDLOWE, "sp_zoo")
-    assert handlowe["Dziennik"] == "dziennik"
-    assert handlowe["Księgi"] == "obroty_salda"
-    assert handlowe["Księgi rachunkowe"] == "zamkniecia"
-    assert handlowe["Rozliczenie miesiąca"] == "zamkniecie_krok7"
+    handlowe = nawigacja.CELE_KSIEGI_HANDLOWE
+    assert handlowe["Dziennik"] == "ksiegi_dziennik"
+    assert handlowe["Księgi"] == "ksiegi_obroty_salda"
+    assert nawigacja.CELE["Księgi rachunkowe"] == "zamkniecia"
+    assert nawigacja.CELE["Rozliczenie miesiąca"] == "zamkniecie_krok7"
     assert handlowe["Podatek CIT"] == "cit"
 
-    formy = (handlowe, cele_skrzynki(KPIR, "jdg"), cele_skrzynki(KPIR, FORMA_SPOLKI_CYWILNEJ))
     emitowane = _etykiety_celow_z_uslug()
     assert {"Dziennik", "Księgi", "Księgi rachunkowe", "Rozliczenie miesiąca", "Podatek CIT"} <= emitowane
-    nieznane = sorted(e for e in emitowane if not any(e in cele for cele in formy))
+    znane = set(nawigacja.CELE) | set(handlowe) | set(nawigacja.CELE_SPOLKA_CYWILNA)
+    nieznane = sorted(e for e in emitowane if e not in znane)
     assert nieznane == []

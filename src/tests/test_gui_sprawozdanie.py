@@ -273,7 +273,7 @@ def _wynik_zlecenia(id_polecenia: str):
 
 
 def _etykiety(okno: OknoGlowne) -> list[str]:
-    return [okno._nawigacja.item(i).text() for i in range(okno._nawigacja.count())]
+    return [z.etykieta for p in okno._menu for z in p.zakladki]
 
 
 def _wiersz_tabeli(tabela, pozycja: str) -> tuple[str, str]:

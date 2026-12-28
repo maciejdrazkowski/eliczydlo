@@ -25,6 +25,7 @@ from tests.conftest import kontekst_testowy
 from tests.test_architektura import PACKAGE_ROOT, _parsuj
 from tests.web import dane_testowe
 from tests.web.narzedzia_html import tabele, tekst_widoczny
+from eliczydlo.uslugi import nawigacja
 
 TORY = pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
 
@@ -252,7 +253,7 @@ def test_pulpit_kroki_procesu_to_nawigacja_do_ekranow_ktore_juz_sa(klient, csrf_
     tekst = tekst_widoczny(html)
     zarejestrowane = {wpis.ekran.klucz: wpis.ekran.sciezka for wpis in klient.app.state.rejestr}
     for etykieta, klucz in pulpit.KROKI:
-        if klucz in zarejestrowane and ekrany.dostepny(ekrany_gui.ekran(klucz).tor, ustawienia.cfg):
+        if klucz in zarejestrowane and nawigacja.dostepny(nawigacja.tor_ekranu(klucz), ustawienia.cfg):
             assert re.search(rf'href="{re.escape(zarejestrowane[klucz])}\?okres=[0-9]{{4}}-[0-9]{{2}}"', html)
             assert f"{etykieta} (wkrótce na stronie)" not in tekst
         else:
@@ -269,9 +270,9 @@ def test_kroki_pulpitu_zgadzaja_sie_z_oknem():
         for w in drzewo.body
         if isinstance(w, ast.AnnAssign) and isinstance(w.target, ast.Name) and w.target.id == "KROKI"
     )
-    nawigacja_na_klucz = {e.klucz_nawigacji: e.klucz for e in ekrany_gui.EKRANY}
-    oczekiwane = tuple((etykieta, nawigacja_na_klucz[klucz_nawigacji]) for _, klucz_nawigacji, etykieta, _ in kroki_okna)
+    oczekiwane = tuple((etykieta, klucz) for _, klucz, etykieta, _ in kroki_okna)
     assert pulpit.KROKI == oczekiwane
+    assert {klucz for _, klucz in pulpit.KROKI} <= nawigacja.wszystkie_ekrany()
 
 
 # --- diagnostyka --------------------------------------------------------------

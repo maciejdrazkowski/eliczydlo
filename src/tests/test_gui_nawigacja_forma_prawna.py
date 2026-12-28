@@ -7,36 +7,6 @@ szablonie `config.toml` i `forma_prawna` czytana przez okno mają być tą
 samą wartością z tego samego pliku. Fikstura zbudowana ręcznie
 sprawdzałaby, czy kod zgadza się z fiksturą — to jest ten sam powód, dla
 którego tak samo robi `test_gui_przelacznik_podmiotu.py`.
-
-MUTACJA-DOWOD — pięć celów, każdy zmierzony (mutacja zastosowana,
-bieg czerwony, mutacja cofnięta, bieg zielony). Wyniki są ZMIERZONE, nie
-przewidziane; przy dwóch z nich przewidywanie było zresztą błędne, bo
-mutacja czerwieniła nie ten test, którego się spodziewałem, tylko asercję
-przy budowie okna — czyli zapadkę:
-  1. `gui/okno_glowne.grupy_nawigacji` — usunięcie filtra liści
-     (`dzieci = grupa.dzieci`). Nawigacja spółki dostaje z powrotem
-     KPiR, Remanenty, Podatki, Rozliczenie roczne i oba Profile, a że
-     tych ekranów okno nie zbudowało — asercja „nawigacja prowadzi do
-     ekranów, których to okno nie zbudowało" wywraca budowę okna.
-     7 czerwonych w tym pliku.
-  2. `gui/okno_glowne._GRUPY` — zdjęcie `TYLKO_KPIR` z liścia `Podatki`.
-     Ta sama asercja przy budowie okna spółki, 6 czerwonych. (Spodziewałem
-     się jednego czerwonego testu etykiet — zapadka złapała mutację
-     wcześniej.)
-  3. `gui/okno_glowne.cele_skrzynki` — zwrócenie `dict(_CELE_SKRZYNKI)`
-     dla obu form. Cel „Rozliczenie roczne" wskazuje ekran, którego
-     spółka nie ma: czerwieni się `test_cele_skrzynki_...[ksiegi_
-     handlowe]` ORAZ asercja Skrzynki przy budowie okna. 6 czerwonych.
-  4. `gui/okno_glowne.OknoGlowne.__init__` — `EkranPlanKont(cfg, watek)`
-     budowany bezwarunkowo. Ekran ksiąg powstaje też na KPiR, gdzie nie
-     ma po nim pozycji w nawigacji: „okno zbudowało ekrany spoza
-     nawigacji podmiotu na księgach 'kpir': ['plan_kont']". 2 czerwone
-     tutaj i 5 w `test_gui_smoke.py`.
-  5. `gui/screens/centrum_ustawienia_firmy._ZAKRES_POL` — wpisanie
-     zdania JDG pod kluczem `sp_zoo`; czerwieni się parametr `sp_zoo`
-     testu `test_zdanie_o_zakresie_pol_zalezy_od_formy_prawnej`, a
-     parametr `jdg` zostaje zielony (czyli mutacja trafiła w JEDNĄ
-     gałąź, nie w obie).
 """
 
 from __future__ import annotations
@@ -61,12 +31,7 @@ from eliczydlo.jpk.dane import DaneOkresuJPK
 from eliczydlo.gui.okno_glowne import (
     KPIR,
     KSIEGI_HANDLOWE,
-    _MENU_UZYTKOWNIKA,
     OknoGlowne,
-    cele_skrzynki,
-    grupy_nawigacji,
-    klucze_ekranow,
-    _GRUPY_DOLNE,
     _KLUCZ_AKTUALIZACJA,
     _KLUCZ_O_PROGRAMIE,
 )
@@ -82,6 +47,7 @@ from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from eliczydlo.uslugi import nawigacja
 
 NIP_JDG = NIP_TESTOWY
 NIP_SPOLKA = "1132986010"
@@ -203,7 +169,7 @@ def _okno(qtbot, pomost_zadan, wynik) -> tuple[OknoGlowne, WatekBazy]:
 
 
 def _etykiety(okno: OknoGlowne) -> list[str]:
-    return [okno._nawigacja.item(i).text() for i in range(okno._nawigacja.count())]
+    return [z.etykieta for p in okno._menu for z in p.zakladki]
 
 
 # --- nawigacja spółki -----------------------------------
@@ -214,7 +180,7 @@ def test_nawigacja_spolki_nie_ma_pozycji_kpir(qtbot, dwie_formy, pomost_zadan):
     KPiR-owych ani nie udaje ich obsługi.
 
     Mierzone na ETYKIETACH paska bocznego, czyli na tym, co widzi
-    właściciel — a nie na samej strukturze `_GRUPY`, którą osobno
+    właściciel — a nie na samej strukturze `uslugi.nawigacja.MENU`, którą osobno
     sprawdza `test_grupy_nawigacji_filtruja_po_rodzaju_ksiegi`."""
     _jdg, spolka, _rejestr = dwie_formy
     okno, watek = _okno(qtbot, pomost_zadan, spolka)
@@ -530,93 +496,30 @@ def test_lista_podmiotow_przelacznika_jest_ta_sama_co_adapter_serwera_dla_tego_r
 _FORMY_I_KSIEGI = [("jdg", KPIR), ("sp_cywilna", KPIR), ("sp_zoo", KSIEGI_HANDLOWE)]
 
 
-@pytest.mark.parametrize("forma, rodzaj", _FORMY_I_KSIEGI)
-def test_kroki_pulpitu_prowadza_do_istniejacych_ekranow_dla_obu_form(forma, rodzaj):
-    """Asercja zupełności z `OknoGlowne.__init__`, sprawdzona dla obu
-    rodzajów ksiąg naraz — okno buduje tylko jedną z nich, więc sama
-    asercja nigdy nie zobaczy tej drugiej."""
-    klucze = set(
-        klucze_ekranow(grupy_nawigacji(rodzaj, forma) + grupy_nawigacji(rodzaj, forma, _GRUPY_DOLNE))
-    )
-    brakujace = [k for _n, k, _e, _i in KROKI if k not in klucze]
-    assert brakujace == [], (
-        f"kroki procesu na Pulpicie prowadzą do nieistniejących ekranów przy "
-        f"księgach {rodzaj!r}: {brakujace}"
-    )
+def test_kroki_pulpitu_prowadza_do_ekranow_z_menu():
+    """Siedem kroków procesu na Pulpicie wskazuje ekrany, które są w tabeli menu."""
+    assert {k for _, k, _, _ in KROKI} <= nawigacja.wszystkie_ekrany()
 
 
-@pytest.mark.parametrize("forma, rodzaj", _FORMY_I_KSIEGI)
-def test_cele_skrzynki_prowadza_do_istniejacych_ekranow_dla_obu_form(forma, rodzaj):
-    klucze = set(
-        klucze_ekranow(grupy_nawigacji(rodzaj, forma) + grupy_nawigacji(rodzaj, forma, _GRUPY_DOLNE))
-    )
-    bez_ekranu = sorted(k for k in cele_skrzynki(rodzaj, forma).values() if k not in klucze)
-    assert bez_ekranu == [], (
-        f"Skrzynka pracy odsyła do nieistniejących ekranów przy księgach "
-        f"{rodzaj!r}: {bez_ekranu}"
-    )
+def test_cele_skrzynki_prowadza_do_ekranow_z_menu():
+    """Każdy cel Skrzynki, także nadpisania formy, wskazuje ekran z tabeli menu."""
+    cele = set(nawigacja.CELE.values())
+    cele |= {k for k in nawigacja.CELE_KSIEGI_HANDLOWE.values() if k is not None}
+    cele |= {k for k in nawigacja.CELE_SPOLKA_CYWILNA.values() if k is not None}
+    assert sorted(cele - nawigacja.wszystkie_ekrany()) == []
 
 
-@pytest.mark.parametrize("forma, rodzaj", _FORMY_I_KSIEGI)
-def test_terminy_zus_wiedza_do_osoby_i_umowy_dla_obu_form(forma, rodzaj):
-    """ZUA z umowy i ZWUA właściciela idą na ekran „Osoby i umowy” (tor OBA): przycisk działa w JDG i w spółce."""
-    assert cele_skrzynki(rodzaj, forma)["Osoby i umowy"] == "kartoteka_placowa"
+def test_terminy_zus_wiedza_do_osoby_i_umowy():
+    assert nawigacja.CELE["Osoby i umowy"] == "kartoteka_placowa"
 
 
-@pytest.mark.parametrize("forma, rodzaj", _FORMY_I_KSIEGI)
-def test_rachunki_bankowe_maja_cel_dla_obu_form(forma, rodzaj):
-    """Pozycja o braku rachunku rozliczeniowego (art. 108e) ma prowadzić na kartotekę rachunków, a nie na
-    ustawienia firmy. Ekran Rachunki bankowe jest w oknie obu form, więc cel działa w JDG i w spółce."""
-    assert cele_skrzynki(rodzaj, forma)["Rachunki bankowe"] == "rachunki_bankowe"
+def test_rachunki_bankowe_maja_cel():
+    assert nawigacja.CELE["Rachunki bankowe"] == "rachunki_bankowe"
 
 
-@pytest.mark.parametrize("forma, rodzaj", _FORMY_I_KSIEGI)
-def test_menu_pod_awatarem_prowadzi_do_istniejacych_ekranow_dla_obu_form(forma, rodzaj):
-    klucze = set(
-        klucze_ekranow(grupy_nawigacji(rodzaj, forma) + grupy_nawigacji(rodzaj, forma, _GRUPY_DOLNE))
-    )
-    bez_ekranu = [
-        pozycja[0]
-        for pozycja in _MENU_UZYTKOWNIKA
-        if pozycja is not None
-        and pozycja[0] not in (_KLUCZ_O_PROGRAMIE, _KLUCZ_AKTUALIZACJA)
-        and pozycja[0] not in klucze
-    ]
-    assert bez_ekranu == [], (
-        f"menu pod awatarem prowadzi do nieistniejących ekranów przy księgach "
-        f"{rodzaj!r}: {bez_ekranu}"
-    )
-
-
-def test_grupy_nawigacji_filtruja_po_rodzaju_ksiegi():
-    """Funkcja, nie stała — i wynik ma się RÓŻNIĆ. Bez tej asercji
-    `grupy_nawigacji` mogłaby zwracać `_GRUPY` bez zmian i wszystkie
-    testy zupełności wyżej dalej byłyby zielone."""
-    kpir = set(klucze_ekranow(grupy_nawigacji(KPIR, "jdg")))
-    ksiegi = set(klucze_ekranow(grupy_nawigacji(KSIEGI_HANDLOWE, "sp_zoo")))
-    assert kpir != ksiegi
-    assert {"ksiega", "remanenty", "podatki"} <= kpir
-    assert {"ksiega", "remanenty", "podatki"}.isdisjoint(ksiegi)
-    assert {"plan_kont", "dziennik", "obroty_salda"} <= ksiegi
-    assert {"plan_kont", "dziennik", "obroty_salda"}.isdisjoint(kpir)
-    # Wspólne zostaje wspólne — nawigacja nie rozpadła się na dwie listy.
-    assert {"pulpit", "skrzynka", "bank", "vat_jpk", "kontrahenci", "kartoteka_placowa"} <= kpir & ksiegi
-    # `Centrum systemu` przechodzi w całości dla obu form.
-    assert klucze_ekranow(grupy_nawigacji(KPIR, "jdg", _GRUPY_DOLNE)) == klucze_ekranow(
-        grupy_nawigacji(KSIEGI_HANDLOWE, "sp_zoo", _GRUPY_DOLNE)
-    )
-
-
-def test_grupa_bez_ani_jednego_lisca_znika_z_nawigacji():
-    """Nagłówek grupy bez ekranu pod spodem byłby pozycją prowadzącą
-    donikąd. Mierzone na `Kartoteki` i `Podatki i deklaracje`, którym
-    liście ubywają, ale nie wszystkie."""
-    for forma, rodzaj in _FORMY_I_KSIEGI:
-        for grupa in grupy_nawigacji(rodzaj, forma):
-            assert grupa.klucz or grupa.dzieci, (
-                f"grupa {grupa.etykieta!r} przy księgach {rodzaj!r} nie ma ani "
-                "własnego ekranu, ani ani jednego liścia"
-            )
+def test_pozycje_programu_pod_nazwa_firmy_nie_sa_ekranami():
+    """O programie i sprawdzenie wersji nie prowadzą do ekranu, więc nie ma ich w tabeli menu."""
+    assert {_KLUCZ_O_PROGRAMIE, _KLUCZ_AKTUALIZACJA}.isdisjoint(nawigacja.wszystkie_ekrany())
 
 
 # --- zdanie na ekranie Ustawienia firmy -------------------------------

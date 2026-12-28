@@ -114,6 +114,11 @@ import _zrzuty_kontrola  # noqa: E402
 import _zrzuty_sprzatanie  # noqa: E402
 
 
+def _ekrany_menu(okno) -> list[tuple[str, str]]:
+    """Pary (etykieta, klucz ekranu) z menu okna: każda zakładka, w kolejności menu."""
+    return [(z.etykieta, z.ekran) for p in okno._menu for z in p.zakladki]
+
+
 def _przygotuj_piaskownice() -> None:
     """Config fikcyjnej JDG w katalogu tymczasowym i rejestr podmiotów;
     bazę zakłada `_zrzuty_dane.zasiej`."""
@@ -353,8 +358,8 @@ def _zrzut_stanu(okno, klucz: str, przyrostek: str) -> None:
     swojego kadru bazowego, pod tą samą nazwą plus `--{przyrostek}`
     ."""
     numer = okno._numer_ekranu[klucz]
-    nazwa = okno._nawigacja.item(numer).text()
-    okno._nawigacja.setCurrentRow(numer)
+    nazwa = dict((k, e) for e, k in _ekrany_menu(okno)).get(klucz, klucz)
+    okno._pokaz_ekran(klucz)
     _mieli(20)
     bezpieczna = nazwa.lower().replace(" ", "-").translate(_BEZ_OGONKOW)
     _zrzut(okno, f"ekran-{numer:02d}-{bezpieczna}--{przyrostek}")
@@ -405,9 +410,9 @@ def _znajdz(okno, nazwa_klasy: str):
 
 
 def _wybierz_ekran(okno, nazwa: str) -> None:
-    for i in range(okno._nawigacja.count()):
-        if okno._nawigacja.item(i).text() == nazwa:
-            okno._nawigacja.setCurrentRow(i)
+    for etykieta, klucz in _ekrany_menu(okno):
+        if etykieta == nazwa:
+            okno._pokaz_ekran(klucz)
             _mieli()
             return
     raise AssertionError(f"Brak ekranu {nazwa}")
@@ -526,9 +531,8 @@ def _ekrany() -> None:
     okno = trzymaj["okno"]
     _mieli(60)
 
-    for numer in range(okno._nawigacja.count()):
-        nazwa = okno._nawigacja.item(numer).text()
-        okno._nawigacja.setCurrentRow(numer)
+    for numer, (nazwa, klucz) in enumerate(_ekrany_menu(okno)):
+        okno._pokaz_ekran(klucz)
         _mieli(40)
         if nazwa == "Faktury zakupu":
             # Nad tabelą faktur stoi dziesięć rzędów przycisków, więc bez przewinięcia kadr pokazywałby same przyciski.
@@ -841,9 +845,8 @@ def _zrzuty_stan3() -> None:
     watek_pusty = trzymaj["watek_pusty"]
     _mieli(60)
 
-    for numer in range(okno_pusty._nawigacja.count()):
-        nazwa = okno_pusty._nawigacja.item(numer).text()
-        okno_pusty._nawigacja.setCurrentRow(numer)
+    for numer, (nazwa, klucz) in enumerate(_ekrany_menu(okno_pusty)):
+        okno_pusty._pokaz_ekran(klucz)
         _mieli(40)
         bezpieczna = nazwa.lower().replace(" ", "-").translate(_BEZ_OGONKOW)
         _zrzut(okno_pusty, f"ekran-{numer:02d}-{bezpieczna}--stan-3-pusty")

@@ -4,7 +4,7 @@ Błąd wyglądał tak: `eliczydlo --config <spółka> kpir
 remanent --spis-pusty` kończyło się kodem 0 i pisało pozycję 1 KPiR do
 bazy spółki z o.o. Program pisał do księgi, której ten podmiot nie
 prowadzi, i meldował sukces — a okno takiej pozycji w
-nawigacji spółce w ogóle nie pokazuje (`gui.okno_glowne.grupy_nawigacji`,
+nawigacji spółce w ogóle nie pokazuje (`gui.uslugi.nawigacja.widoczne`,
 tabela).
 
 Testy jadą przez `main(argv)`, czyli tą samą drogą, którą uruchamia

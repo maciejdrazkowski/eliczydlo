@@ -254,10 +254,12 @@ def _wewnetrzne_adresy(tekst: str) -> list[str]:
 def test_kazdy_wewnetrzny_adres_na_ekranie_miesiecznym_niesie_okres(klient, csrf_sesji, ustawienia):
     """Odsyłacze, formularze i fragmenty HTMX wiodą do tego samego miesiąca co nagłówek. Idzie po ekranach
     menu podmiotu, a adres bez `okres=` to błąd: po kliknięciu nagłówek wracałby do miesiąca startowego."""
+    import sqlite3
+
     from eliczydlo.web import ekrany
 
-    menu = ekrany.menu_dla(ustawienia.cfg, "/", klient.app.state.rejestr)
-    sciezki = sorted({p.sciezka for grupa in menu for p in grupa.pozycje})
+    menu = ekrany.menu_dla(ustawienia.cfg, sqlite3.connect(":memory:"), "/", klient.app.state.rejestr, okres=_OKRES_TESTOWY)
+    sciezki = sorted({z.sciezka for p in menu for z in p.zakladki})
     assert sciezki, "menu podmiotu jest puste"
     gubiace: dict[str, list[str]] = {}
     for sciezka in sciezki:

@@ -135,25 +135,6 @@ def test_skrzynka_link_do_ekranu_tylko_gdy_ekran_jest_na_stronie(klient, csrf_se
         assert "Przejdź do ekranu: Zamknięcia" not in html
 
 
-def test_cele_skrzynki_zgadzaja_sie_z_oknem():
-    """Słownik celów strony jest lustrem `okno_glowne._CELE_SKRZYNKI` i
-    jego nadpisania dla ksiąg handlowych."""
-    drzewo = _parsuj(PACKAGE_ROOT / "gui" / "okno_glowne.py")
-    slowniki: dict[str, dict[str, str | None]] = {}
-    for wezel in drzewo.body:
-        if isinstance(wezel, ast.AnnAssign) and isinstance(wezel.target, ast.Name):
-            if wezel.target.id in {"_CELE_SKRZYNKI", "_CELE_SKRZYNKI_KSIEGI_HANDLOWE", "_CELE_SKRZYNKI_SPOLKA_CYWILNA"}:
-                slowniki[wezel.target.id] = ast.literal_eval(wezel.value)  # type: ignore[arg-type]
-    nawigacja_na_klucz = {e.klucz_nawigacji: e.klucz for e in ekrany_gui.EKRANY}
-
-    def przetlumacz(slownik: dict[str, str | None]) -> dict[str, str | None]:
-        return {k: (None if v is None else nawigacja_na_klucz[v]) for k, v in slownik.items()}
-
-    assert przetlumacz(slowniki["_CELE_SKRZYNKI"]) == trasa_skrzynki.CELE_SKRZYNKI
-    assert przetlumacz(slowniki["_CELE_SKRZYNKI_KSIEGI_HANDLOWE"]) == trasa_skrzynki.CELE_SKRZYNKI_KSIEGI_HANDLOWE
-    assert przetlumacz(slowniki["_CELE_SKRZYNKI_SPOLKA_CYWILNA"]) == trasa_skrzynki.CELE_SKRZYNKI_SPOLKA_CYWILNA
-
-
 def test_odczyt_skrzynki_i_historii_nie_zostawia_wpisu_w_dzienniku(klient, csrf_sesji, baza_ksiegowa):
     przed = _liczba_wpisow(baza_ksiegowa)
     for adres in ("/skrzynka", "/historia", "/", "/faktury-sprzedaz", "/faktury-zakup", "/centrum/diagnostyka?uruchom=1"):

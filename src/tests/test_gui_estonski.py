@@ -67,7 +67,7 @@ def _okno(qtbot, pomost_zadan, wynik) -> tuple[OknoGlowne, WatekBazy]:
 
 
 def _etykiety(okno: OknoGlowne) -> list[str]:
-    return [okno._nawigacja.item(i).text() for i in range(okno._nawigacja.count())]
+    return [z.etykieta for p in okno._menu for z in p.zakladki]
 
 
 def test_pozycja_i_ekran_tylko_dla_spolki(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):

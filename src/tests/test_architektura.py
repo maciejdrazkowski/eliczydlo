@@ -993,7 +993,6 @@ def test_regula_3_skan_rachunku_w_kodeku_pomija_adnotacje():
 #: Tu wpisane są te, które liczą WIERSZE (osoby, ekrany, kafelki), nie kwoty: plik -> ile wywołań.
 #: Zmiana liczby wymaga zmiany tej listy, więc nie rośnie po cichu.
 _SUMY_LICZACE_WIERSZE: dict[str, int] = {
-    "gui/okno_glowne.py": 1,
     "gui/screens/deklaracje_place.py": 2,
     "gui/screens/kartoteka_placowa.py": 1,
     "gui/screens/lista_plac.py": 2,
@@ -2869,13 +2868,6 @@ def test_regula_9_kazde_podpolecenie_cli_ma_galaz_w_dyspozytorze():
 #: z powodem. Lista imienna: wyjątek bez powodu jest tym samym, co brak
 #: testu (ten sam wzorzec, co `_CLI_BEZ_GALEZI` wyżej).
 _GUI_WOLNO_PYTAC_O_RODZAJ_KSIEGI: dict[str, str] = {
-    "gui/okno_glowne.py": (
-        "Nawigacja. `rodzaj_ksiegi` jest tu cechą KSIĘGI, nie toru "
-        "księgowania: `grupy_nawigacji`/`cele_skrzynki` decydują, które "
-        "ekrany w ogóle istnieją dla tego podmiotu. Odczyt jest JEDEN "
-        "(`self._rodzaj_ksiegi = cfg.rodzaj_ksiegi` w `__init__`) i to on "
-        "ma zostać jedynym miejscem tej odmowy."
-    ),
     "gui/screens/pulpit.py": (
         "Etykieta karty luk (Miesiace bez dekretow kontra bez wpisow) "
         "z `DanePulpitu.rodzaj_ksiegi`, czyli z ODPOWIEDZI warstwy usług, "
@@ -2889,7 +2881,7 @@ def _porownania_rodzaju_ksiegi(drzewo: ast.Module) -> list[int]:
     """Numery linii porównań, których jednym z operandów jest atrybut
     `rodzaj_ksiegi` albo `_rodzaj_ksiegi`.
 
-    Atrybut, nie goła nazwa: `grupy_nawigacji(rodzaj_ksiegi)` porównuje
+    Atrybut, nie goła nazwa: `nawigacja.widoczne(cfg)` porównuje
     swój PARAMETR i jest legalnym odczytem nawigacji, a nie pytaniem
     okna o tor. Alias pod prywatną nazwą (`self._rodzaj_ksiegi`) jest
     łapany razem z jawnym `cfg.rodzaj_ksiegi`, żeby reguły nie dało się
@@ -4630,11 +4622,11 @@ def _moduly_osadzajace_panel_vat_spolki(korzen: Path) -> set[str]:
 
 
 def test_regula_8_panel_vat_spolki_osadzony_tylko_w_ekranach_z_listy():
-    from eliczydlo.web import ekrany_gui
+    from eliczydlo.uslugi import nawigacja
 
     assert _moduly_osadzajace_panel_vat_spolki(PACKAGE_ROOT) == set(_R8_EKRANY_Z_PANELEM_VAT_SPOLKI)
     for klucz, tor in _R8_EKRANY_Z_PANELEM_VAT_SPOLKI.items():
-        assert ekrany_gui.ekran(klucz).tor == tor, klucz
+        assert nawigacja.tor_ekranu(klucz) == tor, klucz
 
 
 # ---------------------------------------------------------------------
@@ -4677,11 +4669,11 @@ def test_regula_22_panel_dra_rca_osadza_tylko_ekrany_z_listy():
 
 
 def test_regula_22_ekran_z_panelem_w_torze_obu_ksiag():
-    from eliczydlo.web import ekrany_gui
+    from eliczydlo.uslugi import nawigacja
 
     for klucz, tor in _R22_EKRANY_Z_PANELEM.items():
-        assert ekrany_gui.ekran(klucz).tor == tor, klucz
-    assert ekrany_gui.TOR_OBA in _R22_EKRANY_Z_PANELEM.values(), (
+        assert nawigacja.tor_ekranu(klucz) == tor, klucz
+    assert nawigacja.TOR_OBA in _R22_EKRANY_Z_PANELEM.values(), (
         "Żaden ekran z panelem nie jest w torze obu ksiąg: spółka nie złoży DRA i RCA płatnika."
     )
 

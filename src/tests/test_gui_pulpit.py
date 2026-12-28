@@ -546,19 +546,12 @@ def test_kazdy_krok_procesu_prowadzi_do_istniejacego_ekranu(qtbot, tmp_path):
     nie robi — i nikt się o tym nie dowie, bo brak reakcji wygląda jak
     brak reakcji.
 
-    MUTACJA: zmień w `KROKI` klucz `"kontrola"` na `"kontrolla"` — test
-    spada."""
-    from eliczydlo.gui.okno_glowne import _GRUPY, _GRUPY_DOLNE
+    Ekrany bierze z tabeli menu (`uslugi.nawigacja`), tej samej, z której
+    okno buduje pozycje."""
     from eliczydlo.gui.screens.pulpit import KROKI
+    from eliczydlo.uslugi import nawigacja
 
-    klucze_ekranow = set()
-    for grupa in _GRUPY + _GRUPY_DOLNE:
-        if grupa.klucz:
-            klucze_ekranow.add(grupa.klucz)
-        for pozycja in grupa.dzieci:
-            klucze_ekranow.add(pozycja.klucz)
-
-    brakujace = [k for _n, k, _e, _i in KROKI if k not in klucze_ekranow]
+    brakujace = [k for _n, k, _e, _i in KROKI if k not in nawigacja.wszystkie_ekrany()]
     assert not brakujace, (
         f"kroki procesu prowadzą do nieistniejących ekranów: {brakujace}"
     )

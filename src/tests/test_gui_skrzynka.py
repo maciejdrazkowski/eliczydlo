@@ -46,6 +46,7 @@ from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
 from eliczydlo.uslugi.skrzynka import KATEGORIE, PozycjaSkrzynki, Skrzynka
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from eliczydlo.uslugi import nawigacja
 
 ROK = 2026
 #: Okres, o który ekran pyta — PODANY jawnie, nie wzięty z zegara.
@@ -210,7 +211,7 @@ def _ekran(qtbot, cfg, watek) -> EkranSkrzynka:
     qtbot.addWidget(ekran)
     ekran._pole_okres.setText(OKRES)
     # Okno przekazuje mapę celów; tu wszystkie etykiety słownika są otwieralne.
-    ekran.ustaw_cele_otwieralne(frozenset(okno_glowne._CELE_SKRZYNKI))
+    ekran.ustaw_cele_otwieralne(frozenset(nawigacja.CELE))
     return ekran
 
 
@@ -851,7 +852,7 @@ def test_wiersz_prowadzi_do_ekranu_naprawy(
 ):
     """`PozycjaSkrzynki.cel_nawigacji` wychodzi z ekranu sygnałem —
     ETYKIETĄ, nie kluczem strony. Tłumaczenie na klucz należy do
-    `okno_glowne._CELE_SKRZYNKI` i ma własny test w
+    `uslugi.nawigacja.CELE` i ma własny test w
     `test_gui_smoke.py`.
 
     MUTACJA-DOWOD: zamiana ładunku sygnału na
@@ -1409,16 +1410,16 @@ def test_mapa_celow_okna_obejmuje_wszystkie_etykiety_uslug():
 
     assert {"Księgi rachunkowe", "Podatki lokalne", "Rozliczenie miesiąca"} <= emitowane
     mapowane = (
-        set(okno_glowne._CELE_SKRZYNKI)
-        | set(okno_glowne._CELE_SKRZYNKI_KSIEGI_HANDLOWE)
-        | set(okno_glowne._CELE_SKRZYNKI_SPOLKA_CYWILNA)
+        set(nawigacja.CELE)
+        | set(nawigacja.CELE_KSIEGI_HANDLOWE)
+        | set(nawigacja.CELE_SPOLKA_CYWILNA)
     )
     assert sorted(emitowane - mapowane) == []
 
 
 def test_korespondencja_prowadzi_do_ekranu_korespondencji():
-    """Ta sama etykieta celu co w `web.trasy.skrzynka.CELE_SKRZYNKI`, którą sprawdza `test_uslugi_skrzynka_korespondencja.py`."""
-    assert okno_glowne._CELE_SKRZYNKI["Korespondencja z urzędem"] == "korespondencja_urzedu"
+    """Ta sama etykieta celu co w `uslugi.nawigacja.CELE`, którą sprawdza `test_uslugi_skrzynka_korespondencja.py`."""
+    assert nawigacja.CELE["Korespondencja z urzędem"] == "korespondencja_urzedu"
 
 
 def test_ogloszenie_likwidacji_wola_usluge(qtbot, monkeypatch, watek_gotowy):

@@ -49,15 +49,14 @@ def test_pliki_tekstowe_strony_bez_crlf():
 
 
 def test_kazdy_ekran_ma_ikone_z_arkusza():
-    """ wyglądu: ikona przy każdej pozycji menu i w dolnym pasku
-    pochodzi z lokalnego arkusza `static/ikony.svg` (CSP: bez CDN)."""
-    from eliczydlo.web import ekrany_gui, uklad
+    """ wyglądu: ikony dolnego paska telefonu i przyciski szablonu pochodzą
+    z lokalnego arkusza `static/ikony.svg` (CSP: bez CDN). Menu boczne ikon nie ma."""
+    from eliczydlo.web import uklad
 
     arkusz = (KATALOG_STATYKOW / "ikony.svg").read_bytes().decode("utf-8")
     symbole = set(re.findall(r'<symbol id="([a-z0-9-]+)"', arkusz))
     assert "License" in arkusz
-    assert {e.klucz for e in ekrany_gui.EKRANY} <= set(uklad.IKONY_EKRANOW)
-    uzyte = set(uklad.IKONY_EKRANOW.values()) | {uklad.IKONA_DOMYSLNA}
+    uzyte = {ikona for _klucz, _etykieta, ikona in uklad.SKROTY}
     for szablon in sorted(KATALOG_SZABLONOW.rglob("*.html")):
         uzyte |= set(re.findall(r"statyka\('ikony\.svg'\) \}\}#([a-z0-9-]+)\"", szablon.read_bytes().decode("utf-8")))
     assert uzyte <= symbole, uzyte - symbole

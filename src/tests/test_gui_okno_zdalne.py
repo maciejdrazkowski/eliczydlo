@@ -302,10 +302,7 @@ def test_okno_z_przelacznika_ma_1180_na_820_z_wpisami_w_dzienniku(serwer: Serwer
         okno.show()
         historia = okno.findChild(EkranHistoria)
         assert historia is not None
-        for numer in range(okno._nawigacja.count()):
-            pozycja = okno._nawigacja.item(numer)
-            if pozycja is not None and pozycja.text() == "Historia":
-                okno._nawigacja.setCurrentRow(numer)
+        okno._pokaz_ekran("historia")
         serwer.qtbot.waitUntil(
             lambda: historia._filtr_operacja.findData("zdalne.rezerwacja") >= 0, timeout=60000
         )

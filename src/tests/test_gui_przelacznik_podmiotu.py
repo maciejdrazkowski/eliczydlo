@@ -553,7 +553,7 @@ def test_okno_zglasza_powloke_watkowi_zanim_zlecy_pierwsze_pobranie(
     do wątku na czas, bo `dialogi.PowlokaEkranu` wiąże ją leniwie, a kilka
     ekranów zleca pobranie już we własnym konstruktorze — czyli przed
     `_odswiez_dane`. Gwarancja istniała więc PRZYPADKIEM, zależna od
-    kolejności ekranów na liście `_GRUPY` i od tego, czy pierwszy z nich
+    kolejności ekranów na liście `uslugi.nawigacja.MENU` i od tego, czy pierwszy z nich
     akurat pyta bazę. Asercja na `watek._powloka` po konstruktorze
     przechodziła i przy usuniętej linijce (sprawdzone mutacją), więc
     niczego nie dowodziła.

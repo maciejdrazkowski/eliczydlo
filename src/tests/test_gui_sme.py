@@ -165,7 +165,7 @@ def test_okno_odswieza_zwolnienie_sme_przy_wejsciu_i_po_odswiezeniu_danych(qtbot
     monkeypatch.setattr(EkranSme, "odswiez", lambda self: wywolania.append("sme"))
     monkeypatch.setattr(EkranKorespondencjiUrzedu, "odswiez", lambda self: wywolania.append("korespondencja"))
 
-    okno._przelacz_ekran_nawigacji(okno._numer_ekranu["sme"])
+    okno._pokaz_ekran("sme")
     assert wywolania == ["sme"]
 
     okno._odswiez_dane()

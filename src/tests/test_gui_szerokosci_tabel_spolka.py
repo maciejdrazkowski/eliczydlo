@@ -172,13 +172,13 @@ def _okno_ostylowane(qtbot, pomost_zadan, wynik, arkusz) -> tuple[OknoGlowne, Wa
 
 
 def _wybierz_ekran(okno: OknoGlowne, qtbot, etykieta: str):
-    for numer in range(okno._nawigacja.count()):
-        if okno._nawigacja.item(numer).text() == etykieta:
-            okno._nawigacja.setCurrentRow(numer)
-            for _ in range(20):
-                qtbot.wait(10)
-            return okno._stos_ekranow.currentWidget()
-    raise AssertionError(f"nawigacja nie ma pozycji {etykieta!r}")
+    klucz = next((z.ekran for p in okno._menu for z in p.zakladki if z.etykieta == etykieta), None)
+    if klucz is None:
+        raise AssertionError(f"menu nie ma zakładki {etykieta!r}")
+    okno._pokaz_ekran(klucz)
+    for _ in range(20):
+        qtbot.wait(10)
+    return okno._stos_ekranow.currentWidget()
 
 
 def test_szerokosci_kolumn_ksiag_spolki_na_realnym_oknie(

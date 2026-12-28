@@ -100,6 +100,11 @@ NAZWA_SPOLKA = _zrzuty_dane.NAZWA_SPOLKI
 OSOBA_ODPOWIEDZIALNA = "Ewa Przykładowa"
 
 
+def _ekrany_menu(okno) -> list[tuple[str, str]]:
+    """Pary (etykieta, klucz ekranu) z menu okna: każda zakładka, w kolejności menu."""
+    return [(z.etykieta, z.ekran) for p in okno._menu for z in p.zakladki]
+
+
 def _kontekst(reason: str) -> core_kontekst.Kontekst:
     # `source="gui"` — tak samo jak `zrzuty_gui.py` (linia z Kontektem dla
     # dialogów środków trwałych): `ZrodloPolecenia` dopuszcza wyłącznie
@@ -315,10 +320,9 @@ def _czekaj_na_sprawozdanie(okno, odmowy_zlecenia: Callable[[], str]) -> None:
 
 def _ekrany(okno) -> None:
     global _SUKCES
-    for numer in range(okno._nawigacja.count()):
-        nazwa = okno._nawigacja.item(numer).text()
+    for numer, (nazwa, klucz) in enumerate(_ekrany_menu(okno)):
         odmowy = _odmowy_od_teraz()
-        okno._nawigacja.setCurrentRow(numer)
+        okno._pokaz_ekran(klucz)
         _mieli(40)
         if nazwa == "Sprawozdanie finansowe":
             try:

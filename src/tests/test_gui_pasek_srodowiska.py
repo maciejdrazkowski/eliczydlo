@@ -66,13 +66,13 @@ def test_naglowek_ma_ta_sama_wysokosc_na_krotkim_i_dlugim_ekranie(qtbot, watek_g
     okno.resize(1100, 700)
     okno.show()
 
-    # Indeks 1 = Księga (długa tabela), indeks 2 = Faktury sprzedaży
+    # Księga (długa tabela), potem Faktury sprzedaży
     # (EkranNiegotowy — krótka treść: nagłówek + jeden opis).
-    okno._nawigacja.setCurrentRow(1)
+    okno._pokaz_ekran("ksiega")
     qtbot.wait(50)
     wysokosc_dlugi_ekran = okno._naglowek.height()
 
-    okno._nawigacja.setCurrentRow(2)
+    okno._pokaz_ekran("faktury_sprzedaz")
     qtbot.wait(50)
     wysokosc_krotki_ekran = okno._naglowek.height()
 

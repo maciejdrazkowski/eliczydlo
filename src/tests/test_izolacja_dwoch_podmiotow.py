@@ -729,7 +729,7 @@ def test_f_przelaczenie_w_oknie_zamyka_baze_jdg_i_otwiera_spolke_bez_przeciekow(
       przełącznika wskazuje jej `config.toml`;
     * **czy coś przeciekło** — JDG ma wiersz w księdze, spółka nie ma
       żadnego. Pod nagłówkiem spółki nie ma nawet EKRANU KPiR (nawigacja
-      filtrowana `grupy_nawigacji(rodzaj_ksiegi)` go nie buduje), a ekran
+      filtrowana `nawigacja.widoczne(cfg)` go nie buduje), a ekran
       ksiąg handlowych, który spółka MA, jest pusty i zgodny z
       jej bazą; po powrocie ekran KPiR i wiersz JDG są z powrotem.
       Sprawdzane też na dysku: pusty ekran mógłby być pusty również

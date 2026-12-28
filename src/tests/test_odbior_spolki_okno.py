@@ -54,7 +54,7 @@ import pytest
 from eliczydlo.core import config as core_config
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
-from eliczydlo.gui.okno_glowne import KPIR, KSIEGI_HANDLOWE, OknoGlowne, cele_skrzynki
+from eliczydlo.gui.okno_glowne import KPIR, KSIEGI_HANDLOWE, OknoGlowne
 from eliczydlo.gui.screens.pulpit import EkranPulpit
 from eliczydlo.gui.screens.wyliczenia_miesiaca import EkranWyliczeniaMiesiaca
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
@@ -67,6 +67,7 @@ from tests.test_odbior_spolki_end_to_end import (
     terminy_skrzynki_do_pulpitu,
     zbuduj_spolke_przez_wiersz_polecen,
 )
+from eliczydlo.uslugi import nawigacja
 
 
 @pytest.fixture(scope="module")
@@ -299,8 +300,7 @@ def test_pulpit_spolki_niesie_te_same_terminy_co_skrzynka_z_wiersza_polecen(
 def test_wynagrodzenie_platnika_prowadzi_do_panelu_dra_rca_osobno_dla_jdg_i_spolki() -> None:
     """Pozycja „Wynagrodzenie płatnika” w Skrzynce ma przycisk „Przejdź do ekranu”, który prowadzi do panelu
     DRA i RCA, tam gdzie jest przycisk „Oznacz wynagrodzenie jako ujête ręcznie”. JDG ma panel na Podatkach, spółka
-    na Płacach (`dra_rca_platnika`). Okno czyta tę mapę z `cele_skrzynki`; stronę pilnuje lustro w
-    `web/trasy/skrzynka.py` (test AST w `test_web_skrzynka_historia.py`)."""
+    na Płacach (`dra_rca_platnika`). Okno i strona czytają tę mapę z `uslugi.nawigacja`."""
 
     class _Wynik:
         def fetchall(self) -> list[tuple[str, str, str]]:
@@ -313,6 +313,6 @@ def test_wynagrodzenie_platnika_prowadzi_do_panelu_dra_rca_osobno_dla_jdg_i_spol
     (pozycja,) = uslugi_skrzynka._pozycje_wynagrodzenia_platnika_nieujetego(_Polaczenie())
     cel = pozycja.cel_nawigacji
 
-    assert cele_skrzynki(KPIR, "jdg")[cel] == "podatki"
-    assert cele_skrzynki(KPIR, FORMA_SPOLKI_CYWILNEJ)[cel] == "dra_rca_platnika"
-    assert cele_skrzynki(KSIEGI_HANDLOWE, "sp_zoo")[cel] == "dra_rca_platnika"
+    assert nawigacja.CELE[cel] == "podatki"
+    assert nawigacja.CELE_SPOLKA_CYWILNA[cel] == "dra_rca_platnika"
+    assert nawigacja.CELE_KSIEGI_HANDLOWE[cel] == "dra_rca_platnika"

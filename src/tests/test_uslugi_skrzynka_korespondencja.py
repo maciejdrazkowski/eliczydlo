@@ -171,9 +171,9 @@ def test_cel_nawigacji_korespondencji_ma_ekran_na_stronie(cfg, conn):
     assert pozycje
     assert {p.cel_nawigacji for p in pozycje} == {"Korespondencja z urzędem"}
 
-    from eliczydlo.web.trasy.skrzynka import CELE_SKRZYNKI
+    from eliczydlo.uslugi import nawigacja
 
-    assert CELE_SKRZYNKI["Korespondencja z urzędem"] == "korespondencja_urzedu"
+    assert nawigacja.CELE["Korespondencja z urzędem"] == "korespondencja_urzedu"
 
 
 def test_odpowiedz_elektroniczna_bez_dowodu_nie_zdejmuje_terminu(cfg, conn):

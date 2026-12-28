@@ -740,85 +740,6 @@ def test_kazdy_wyglad_kroku_wskazuje_istniejaca_ikone_i_token_koloru():
         assert napis.strip(), f"stan {stan!r} ma pusty napis"
 
 
-def test_kazda_ikona_nawigacji_i_kroku_istnieje():
-    """Nazwy ikon w `okno_glowne._GRUPY` i `screens.pulpit.KROKI` też są
-    stringami — ta sama cicha usterka co wyżej, tylko w innym pliku."""
-    from eliczydlo.gui import ikony
-    from eliczydlo.gui.okno_glowne import _GRUPY, _GRUPY_DOLNE
-    from eliczydlo.gui.screens.pulpit import KROKI
-
-    znane = set(ikony.nazwy())
-    nieznane = []
-    for grupa in _GRUPY + _GRUPY_DOLNE:
-        if grupa.ikona not in znane:
-            nieznane.append(f"{grupa.etykieta}: {grupa.ikona}")
-        for pozycja in grupa.dzieci:
-            if pozycja.ikona not in znane:
-                nieznane.append(f"{pozycja.etykieta}: {pozycja.ikona}")
-    for _numer, _klucz, etykieta, nazwa_ikony in KROKI:
-        if nazwa_ikony not in znane:
-            nieznane.append(f"krok {etykieta}: {nazwa_ikony}")
-
-    assert not nieznane, f"nawigacja/kroki wskazują nieistniejące ikony: {nieznane}"
-
-
-def test_nawigacja_boczna_zachowuje_kontrakt_qlistwidget(qtbot):
-    """`NawigacjaBoczna` zastąpiła `QListWidget`, ale `scripts/zrzuty_gui.py`
-    i `tests/test_gui_pasek_srodowiska.py` nadal wołają `count`,
-    `item(i).text` i `setCurrentRow(i)`. To jest zapadka na ten
-    kontrakt — bez niej przebudowa nawigacji psuje skrypt zrzutów, o czym
-    dowiedzielibyśmy się dopiero przy następnym zrzucie."""
-    nawigacja = powloka.NawigacjaBoczna(
-        [("Pulpit", "pulpit", []), ("Grupa", "bank", [("A", "bank"), ("B", "bank")])],
-        [("Dół", "centrum", [("C", "centrum")])],
-    )
-    qtbot.addWidget(nawigacja)
-
-    # Liczone są LIŚCIE (ekrany), nie wiersze widoczne w drzewie: „Grupa"
-    # i „Dół" są gałęziami i ekranami nie są.
-    assert nawigacja.count() == 4
-    # `item` zwraca `PozycjaNawigacji | None` — i to jest częścią jego
-    # kontraktu, bo tuż niżej ten sam test sprawdza, że numer spoza
-    # zakresu oddaje `None`. Pętla z asercją zamiast wyrażenia listowego
-    # rozróżnia więc dwie porażki, które inaczej wyglądałyby tak samo:
-    # „nie ma pozycji o tym numerze" i „pozycja ma inną etykietę".
-    etykiety = []
-    for numer in range(4):
-        pozycja = nawigacja.item(numer)
-        assert pozycja is not None, f"brak pozycji nawigacji o numerze {numer}"
-        etykiety.append(pozycja.text())
-    assert etykiety == ["Pulpit", "A", "B", "C"]
-    assert nawigacja.item(99) is None
-
-    with qtbot.waitSignal(nawigacja.currentRowChanged, timeout=1000) as blocker:
-        nawigacja.setCurrentRow(2)
-    assert blocker.args == [2]
-    assert nawigacja.currentRow() == 2
-
-    # Przejście do drzewa dolnego kasuje zaznaczenie w górnym — inaczej
-    # świeciłyby dwie pozycje naraz, a widoczny jest tylko jeden ekran.
-    nawigacja.setCurrentRow(3)
-    assert nawigacja.currentRow() == 3
-    assert not nawigacja._gorne.selectedItems()
-    assert nawigacja._dolne.selectedItems()
-
-
-def test_galaz_grupy_nie_da_sie_zaznaczyc(qtbot):
-    """Gałąź z dziećmi nie jest ekranem. Gdyby dała się zaznaczyć,
-    `currentRowChanged` nie miałby co wyemitować i okno zostałoby z
-    podświetloną pozycją, która niczego nie pokazuje."""
-    nawigacja = powloka.NawigacjaBoczna(
-        [("Grupa", "bank", [("A", "bank")])],
-    )
-    qtbot.addWidget(nawigacja)
-
-    galaz = nawigacja._gorne.topLevelItem(0)
-    assert galaz is not None, "drzewo nawigacji nie ma gałęzi najwyższego poziomu"
-    assert not (galaz.flags() & Qt.ItemFlag.ItemIsSelectable), (
-        "gałąź grupy da się zaznaczyć — kliknięcie zostawi okno bez ekranu"
-    )
-
-
 def test_pigulka_stanu_niesie_stan_do_arkusza_i_do_tekstu(qtbot):
     """Pigułka obiecuje kolor właściwością `stan`; sprawdzamy, że
     właściwość faktycznie ląduje na OBU widżetach (tle i napisie), bo
@@ -850,92 +771,12 @@ def test_pigulka_stanu_niesie_stan_do_arkusza_i_do_tekstu(qtbot):
 # --------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "nazwa, oczekiwane",
-    [
-        ("Marek Nowak", "MN"),
-        # Jeden człon daje JEDNĄ literę — i to jest poprawna odpowiedź, nie
-        # połowa odpowiedzi. Podział po kropce dałby tu „KE", czyli
-        # inicjały z końcówki domeny (patrz docstring `inicjaly`).
-        ("Kowalski.example", "K"),
-        # Trzeci człon jest odcinany: awatar ma 36 px, nie zmieści trzech
-        # liter przy `ROZMIAR_DROBNY`.
-        ("Jan Maria Kowalski", "JM"),
-        ("  Anna   Nowak  ", "AN"),
-        # Nazwa bez ani jednej litery — awatar mówi „nie wiem", zamiast
-        # pokazać cyfrę albo znak interpunkcyjny jako inicjał.
-        ("", powloka.INICJALY_NIEZNANE),
-        ("   ", powloka.INICJALY_NIEZNANE),
-        ("2026 /", powloka.INICJALY_NIEZNANE),
-    ],
-)
-def test_inicjaly_z_nazwy(nazwa, oczekiwane):
-    assert powloka.inicjaly(nazwa) == oczekiwane
-
-
 _POZYCJE_TESTOWE: tuple[tuple[str, str] | None, ...] = (
     ("pierwszy", "Pierwszy"),
     ("drugi", "Drugi"),
     None,
     ("trzeci", "Trzeci"),
 )
-
-
-def test_menu_uzytkownika_zna_swoje_klucze_i_pomija_separator(qtbot):
-    menu = powloka.MenuUzytkownika("Jan Kowalski", _POZYCJE_TESTOWE)
-    qtbot.addWidget(menu)
-
-    assert menu.klucze() == ("pierwszy", "drugi", "trzeci")
-    # Separator jest w menu, ale nie jest pozycją — gdyby wpadł do
-    # `klucze`, asercja w `okno_glowne` szukałaby dla niego ekranu.
-    assert sum(1 for a in menu.menu().actions() if a.isSeparator()) == 1
-
-
-def test_kazda_pozycja_menu_emituje_SWOJ_klucz(qtbot):
-    """MUTACJA, która by to złapała: zamiana `partial(self._wybrano,
-    klucz)` na `lambda *_: self._wybrano(klucz)` — pętla domyka się po
-    zmiennej, więc WSZYSTKIE trzy akcje zaczynają emitować `"trzeci"`.
-    Test wywołujący tylko jedną akcję (przypadkiem ostatnią) przechodzi
-    mimo tego błędu; dlatego wywoływane są wszystkie."""
-    menu = powloka.MenuUzytkownika("Jan Kowalski", _POZYCJE_TESTOWE)
-    qtbot.addWidget(menu)
-
-    zebrane: list[str] = []
-    menu.pozycja_wybrana.connect(zebrane.append)
-
-    for akcja in menu.menu().actions():
-        if not akcja.isSeparator():
-            akcja.trigger()
-
-    assert zebrane == ["pierwszy", "drugi", "trzeci"]
-
-
-def test_ustaw_pozycje_wymienia_menu_zamiast_dokladac(qtbot):
-    """`OknoGlowne` woła `ustaw_pozycje` po zbudowaniu nagłówka, więc
-    metoda musi być idempotentna — inaczej drugie wywołanie (np. po
-    przebudowie nawigacji) dałoby menu z podwojonymi pozycjami i dwiema
-    akcjami emitującymi ten sam klucz."""
-    menu = powloka.MenuUzytkownika("Jan Kowalski", _POZYCJE_TESTOWE)
-    qtbot.addWidget(menu)
-
-    menu.ustaw_pozycje((("jedyny", "Jedyny"),))
-
-    assert menu.klucze() == ("jedyny",)
-    assert [a.text() for a in menu.menu().actions()] == ["Jedyny"]
-
-
-def test_awatar_pokazuje_inicjaly_a_pelna_nazwe_w_podpowiedzi(qtbot):
-    menu = powloka.MenuUzytkownika("", _POZYCJE_TESTOWE)
-    qtbot.addWidget(menu)
-
-    menu.ustaw_osobe("Marek Nowak")
-
-    assert menu.text() == "MN"
-    # Pełna nazwa MUSI być gdzieś dostępna — inicjały same w sobie nie
-    # mówią, czyj to program, a to jest jedyne miejsce w pasku, gdzie
-    # nazwisko właściciela w ogóle pada.
-    assert menu.toolTip() == "Marek Nowak"
-    assert menu.accessibleName() == "Marek Nowak"
 
 
 def test_role_awatara_istnieja_w_arkuszu():
@@ -1000,24 +841,6 @@ def test_nieudany_odczyt_pulpitu_pokazuje_blad_w_pasie_stanu(
     assert okno._pas_stanu.property("rodzaj") == "blad"
 
 
-def test_kazda_pozycja_menu_pod_awatarem_przelacza_na_istniejacy_ekran(
-    qtbot, watek_gotowy, pomost_zadan
-):
-    """Umowa `_MENU_UZYTKOWNIKA` <-> `_GRUPY`. Asercja w konstruktorze
-    `OknoGlowne` sprawdza samo ISTNIENIE klucza; ten test idzie dalej i
-    mierzy, że kliknięcie faktycznie przestawia stos ekranów — czyli że
-    sygnał jest podpięty, a nie tylko menu zbudowane."""
-    okno = _okno_po_pierwszym_odczycie(qtbot, pomost_zadan, watek_gotowy)
-
-    for klucz in okno._naglowek.menu_uzytkownika.klucze():
-        if klucz in (okno_glowne._KLUCZ_O_PROGRAMIE, okno_glowne._KLUCZ_AKTUALIZACJA):
-            continue
-        okno._naglowek.menu_uzytkownika.pozycja_wybrana.emit(klucz)
-        assert okno._stos_ekranow.currentIndex() == okno._numer_ekranu[klucz], (
-            f"pozycja menu {klucz!r} nie przełączyła stosu ekranów"
-        )
-
-
 def test_o_programie_otwiera_jedno_okno_z_faktami(
     qtbot, watek_gotowy, pomost_zadan, zapadka_okien_bledu
 ):
@@ -1030,7 +853,7 @@ def test_o_programie_otwiera_jedno_okno_z_faktami(
     okno = _okno_po_pierwszym_odczycie(qtbot, pomost_zadan, watek_gotowy)
     przed = len(zapadka_okien_bledu.statyczne)
 
-    okno._naglowek.menu_uzytkownika.pozycja_wybrana.emit(
+    okno._naglowek.menu_firmy.pozycja_wybrana.emit(
         okno_glowne._KLUCZ_O_PROGRAMIE
     )
 
@@ -1042,29 +865,6 @@ def test_o_programie_otwiera_jedno_okno_z_faktami(
     # Zdanie o braku kont jest jedynym miejscem, w którym program prostuje
     # to, co obiecuje kształt awatara.
     assert "jednostanowiskowy" in nowe[0].tekst
-
-
-def test_awatar_bierze_osobe_z_konfiguracji_a_nie_nazwe_firmy(
-    qtbot, watek_gotowy, pomost_zadan
-):
-    """Konfiguracja testowa ma firmę „Testowa Firma" i podatnika „Jan
-    Testowy". Inicjały MUSZĄ być z podatnika — inaczej awatar
-    powtarzałby markę, która stoi w tym samym pasku pięć centymetrów
-    obok."""
-    okno = _okno_po_pierwszym_odczycie(qtbot, pomost_zadan, watek_gotowy)
-
-    assert okno._naglowek.menu_uzytkownika.text() == "JT"
-    assert okno._naglowek.menu_uzytkownika.toolTip() == "Jan Testowy"
-
-
-def test_osoba_z_konfiguracji_bez_sekcji_podatnik_spada_na_nazwe_firmy(tmp_path):
-    """Brak sekcji `podatnik` nie ma prawa zostawić pustego kółka —
-    przy jednoosobowej działalności inicjały z nazwy firmy są
-    przybliżeniem, nie zmyśleniem."""
-    cfg = _cfg(tmp_path)
-    cfg.dane_surowe.pop("podatnik")
-
-    assert okno_glowne._osoba_z_konfiguracji(cfg, "Testowa Firma") == "Testowa Firma"
 
 
 def test_cta_pustej_ksiegi_przelacza_okno_na_dokumenty(
@@ -1095,12 +895,12 @@ def test_cta_pustej_ksiegi_przelacza_okno_na_dokumenty(
         "ekran, więc przełączenie byłoby nierozróżnialne od jego braku"
     )
 
-    okno._nawigacja.setCurrentRow(numer_ksiegi)
-    assert okno._nawigacja.currentRow() == numer_ksiegi
+    okno._pokaz_ekran("ksiega")
+    assert okno._stos_ekranow.currentIndex() == numer_ksiegi
 
     okno._ekran_ksiega._przycisk_pierwszy_krok.click()
 
-    assert okno._nawigacja.currentRow() == numer_dokumentow, (
+    assert okno._stos_ekranow.currentIndex() == numer_dokumentow, (
         "kliknięcie „Przejdź do pierwszego kroku” nie przełączyło okna — "
         "sygnał `krok_wybrany` nie ma odbiorcy w `okno_glowne.py`"
     )
@@ -1143,14 +943,14 @@ def test_kroki_i_przycisk_pustego_stanu_pulpitu_przelaczaja_okno(
         "test przestał cokolwiek mierzyć — kroki prowadzą na ten sam ekran co Pulpit"
     )
 
-    okno._nawigacja.setCurrentRow(numer_pulpitu)
+    okno._pokaz_ekran("pulpit")
     qtbot.mouseClick(ekran._kroki["bank"], Qt.MouseButton.LeftButton)
-    assert okno._nawigacja.currentRow() == numer_banku, (
+    assert okno._stos_ekranow.currentIndex() == numer_banku, (
         "klik w krok „Bank” nie przełączył okna — `KrokProcesu.klikniety` nie ma odbiorcy"
     )
 
-    okno._nawigacja.setCurrentRow(numer_pulpitu)
+    okno._pokaz_ekran("pulpit")
     ekran._przycisk_pierwszy_krok.click()
-    assert okno._nawigacja.currentRow() == numer_dokumentow, (
+    assert okno._stos_ekranow.currentIndex() == numer_dokumentow, (
         "przycisk pierwszego kroku na Pulpicie nie przełączył okna"
     )

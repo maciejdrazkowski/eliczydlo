@@ -135,6 +135,11 @@ app.setStyleSheet(styl.arkusz())
 zapisane: list[str] = []
 
 
+def _ekrany_menu(okno) -> list[tuple[str, str]]:
+    """Pary (etykieta, klucz ekranu) z menu okna: każda zakładka, w kolejności menu."""
+    return [(z.etykieta, z.ekran) for p in okno._menu for z in p.zakladki]
+
+
 def _mieli(razy: int = 30) -> None:
     for _ in range(razy):
         app.processEvents()
@@ -232,10 +237,9 @@ def _wylacz_modale() -> None:
 
 
 def _wybierz_ekran(okno: OknoGlowne, nazwa: str) -> None:
-    for i in range(okno._nawigacja.count()):
-        pozycja = okno._nawigacja.item(i)
-        if pozycja is not None and pozycja.text() == nazwa:
-            okno._nawigacja.setCurrentRow(i)
+    for etykieta, klucz in _ekrany_menu(okno):
+        if etykieta == nazwa:
+            okno._pokaz_ekran(klucz)
             _mieli(40)
             return
     raise RuntimeError(f"Brak ekranu {nazwa}")

@@ -141,7 +141,7 @@ def _pliki_z_literalowymi_etykietami() -> tuple[str, ...]:
 
 #: Pozycje nawigacji, które przy `SZEROKOSC_NAWIGACJI` nie mieszczą się w całości.
 #: Pasek ma stałą szerokość (budżet okna), więc te nazwy kończą się wielokropkiem,
-#: a pełną nazwę daje podpowiedź (`NawigacjaBoczna._podpowiedzi_ucietych`). Ta lista
+#: a pełną nazwę daje podpowiedź (`MenuGlowne._podpowiedzi_ucietych`). Ta lista
 #: to decyzja, nie przeoczenie: poszerzenie paska zabrało kolumnie „Nazwa” w księgach
 #: 11 px poniżej minimum (`test_gui_szerokosci_tabel_spolka`). Wszystko poza tą listą
 #: musi się mieścić w całości.
@@ -154,45 +154,6 @@ _ZNANE_SKRACANE_W_NAWIGACJI = frozenset(
 )
 
 # --- nawigacja: pozycje bocznego paska, wszystkie rodzaje ksiąg i formy ---
-
-
-def _opis(grupy) -> list[tuple[str, str, list[tuple[str, str]]]]:
-    """Ten sam kształt, który `OknoGlowne.__init__` podaje do `NawigacjaBoczna`."""
-    return [
-        (grupa.etykieta, grupa.ikona, [(p.etykieta, p.ikona) for p in grupa.dzieci])
-        for grupa in grupy
-    ]
-
-
-@pytest.mark.parametrize("forma", FORMY_PRAWNE)
-@pytest.mark.parametrize("rodzaj", okno_glowne.OBIE_KSIEGI)
-def test_etykiety_nawigacji_mieszcza_sie_w_pasku(qtbot, arkusz_realny, rodzaj, forma):
-    """Każda pozycja i każda grupa pasku bocznego (górnego i dolnego drzewa) mieści
-    się w szerokości, którą daje `NawigacjaBoczna._szerokosc_tekstu`. Zestawy pozycji
-    idą przez `okno_glowne.grupy_nawigacji`, tak jak przy budowie okna."""
-    gorne = okno_glowne.grupy_nawigacji(rodzaj, forma)
-    dolne = okno_glowne.grupy_nawigacji(rodzaj, forma, okno_glowne._GRUPY_DOLNE)
-    nawigacja = powloka.NawigacjaBoczna(_opis(gorne), _opis(dolne))
-    qtbot.addWidget(nawigacja)
-    nawigacja.resize(styl.SZEROKOSC_NAWIGACJI, 820)
-    nawigacja.show()
-    qtbot.waitExposed(nawigacja)
-
-    nieznane = []
-    for element in nawigacja._elementy:
-        tekst = element.text(0)
-        potrzebne = QFontMetrics(element.treeWidget().font()).horizontalAdvance(tekst)
-        dostepne = nawigacja._szerokosc_tekstu(element)
-        if potrzebne <= dostepne:
-            continue
-        if tekst not in _ZNANE_SKRACANE_W_NAWIGACJI:
-            nieznane.append(f"{tekst!r}: {potrzebne} px, dostępne {dostepne} px")
-        elif element.toolTip(0) != tekst:
-            nieznane.append(f"{tekst!r}: skrócona bez podpowiedzi z pełną nazwą")
-    assert not nieznane, (
-        f"nawigacja {rodzaj}/{forma} przy SZEROKOSC_NAWIGACJI={styl.SZEROKOSC_NAWIGACJI} px: "
-        + "; ".join(nieznane)
-    )
 
 
 # --- panel szczegółów: kolumna etykiet ma stałą szerokość ---

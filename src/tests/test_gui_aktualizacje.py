@@ -123,7 +123,7 @@ def _okno(
 
 def test_menu_ma_pozycje_sprawdz_nowa_wersje(qtbot, watek_gotowy, pomost_zadan):
     okno = _okno(qtbot, pomost_zadan, watek_gotowy)
-    assert _KLUCZ_AKTUALIZACJA in okno._naglowek.menu_uzytkownika.klucze()
+    assert _KLUCZ_AKTUALIZACJA in okno._naglowek.menu_firmy.klucze()
     # Klucz pozostaje rozłączny z ekranami: pozycja nie przełącza stosu.
     assert _KLUCZ_AKTUALIZACJA not in okno._numer_ekranu
 
@@ -144,7 +144,7 @@ def test_pozycja_menu_zleca_sprawdzenie_i_pokazuje_aktualne(
     przed = len(zapadka_okien_bledu.statyczne)
 
     with pomost_zadan.czekaj_na(qtbot, _POL_AKTUALIZACJA):
-        okno._naglowek.menu_uzytkownika.pozycja_wybrana.emit(_KLUCZ_AKTUALIZACJA)
+        okno._naglowek.menu_firmy.pozycja_wybrana.emit(_KLUCZ_AKTUALIZACJA)
     qtbot.waitUntil(
         lambda: "Program jest aktualny" in okno._naglowek.status.text(), timeout=3000
     )
@@ -170,7 +170,7 @@ def test_pozycja_menu_awaria_sieci_pokazuje_komunikat_bez_wersji(
     przed_exec = len(zapadka_okien_bledu)
 
     with pomost_zadan.czekaj_na(qtbot, _POL_AKTUALIZACJA):
-        okno._naglowek.menu_uzytkownika.pozycja_wybrana.emit(_KLUCZ_AKTUALIZACJA)
+        okno._naglowek.menu_firmy.pozycja_wybrana.emit(_KLUCZ_AKTUALIZACJA)
     qtbot.waitUntil(
         lambda: len(zapadka_okien_bledu.statyczne) > przed, timeout=3000
     )

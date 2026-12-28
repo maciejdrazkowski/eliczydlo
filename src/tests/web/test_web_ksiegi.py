@@ -2,15 +2,6 @@
 sprawozdanie (odczyt zgodny z adapterem, wydruk jako pobranie pliku).
 Ekrany tylko dla podmiotu na księgach handlowych (KPiR: 404, pozycji nie
 ma w menu).
-
-MUTACJA-DOWOD: w `ekrany.dostepny` zwrot `handlowe if tor ==
-TOR_KSIEGI_HANDLOWE else not handlowe` zamieniony na `True` → czerwone
-`test_jdg_nie_ma_ekranow_ksiag_handlowych` (4 adresy),
-`test_jdg_wydruk_sprawozdania_to_404` i `test_menu_toru`; w
-`trasy/sprawozdanie.py::eksport` wywołanie `eksportuj_sprawozdanie`
-zastąpione zwrotem `Path("brak.csv")` → czerwone
-`test_wydruk_sprawozdania_zapisuje_plik_i_wpis_dziennika` i
-`test_wydruk_bez_okresu_to_odmowa_bez_pliku`. Po cofnięciu zielono.
 """
 
 from __future__ import annotations
