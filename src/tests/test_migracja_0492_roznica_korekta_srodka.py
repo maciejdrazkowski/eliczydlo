@@ -37,6 +37,10 @@ def _roznice_bez_nowych_kolumn(conn: sqlite3.Connection) -> list[tuple]:
     ]
 
 
+def _korekty(conn: sqlite3.Connection) -> list[tuple]:
+    return [tuple(w) for w in conn.execute("SELECT korekta_srodka, korekta_srodka_id FROM roznica_kursowa ORDER BY id")]
+
+
 def test_migracja_0492_dodaje_korekte_srodka_i_zostawia_stare_wiersze(tmp_path):
     """Zapłata sprzed 0492 z różnicą zostaje bit w bit taka sama, a jej korekta środka jest pusta. Nowy wiersz przyjmuje
     kwotę korekty i id środka."""
@@ -61,7 +65,7 @@ def test_migracja_0492_dodaje_korekte_srodka_i_zostawia_stare_wiersze(tmp_path):
         db.migruj(conn, katalog=_migracje_do(tmp_path, "0492"))
 
         assert _roznice_bez_nowych_kolumn(conn) == przed
-        assert conn.execute("SELECT korekta_srodka, korekta_srodka_id FROM roznica_kursowa").fetchall() == [(None, None)]
+        assert _korekty(conn) == [(None, None)]
 
         srodek_id = _srodek_przyjety(conn, faktura_id, "2026-10-12")
         conn.execute(
@@ -69,8 +73,6 @@ def test_migracja_0492_dodaje_korekte_srodka_i_zostawia_stare_wiersze(tmp_path):
             (srodek_id, pozycja_id),
         )
         conn.commit()
-        assert conn.execute("SELECT korekta_srodka, korekta_srodka_id FROM roznica_kursowa").fetchall() == [
-            ("7.20", srodek_id)
-        ]
+        assert _korekty(conn) == [("7.20", srodek_id)]
     finally:
         conn.close()

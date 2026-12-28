@@ -1774,9 +1774,19 @@ def test_srodek_z_odpisami_nie_zmienia_sie_przy_poprawce_ani_cofnieciu(conn, tmp
     dop.zatwierdz_dopasowanie(
         conn, pozycja_id, faktura_id=faktura_id, typ="zakup", kwota_waluty=Decimal("180.00"), potwierdz_srodek_trwaly=True
     )
+    wpis_odpisu = kpir_model.zaksieguj_roznice_kursowa(
+        conn,
+        rok=2026,
+        miesiac="2026-11",
+        data_zdarzenia=date(2026, 11, 2),
+        numer_dowodu="ODPIS-TEST",
+        opis="Odpis testowy",
+        kol10=Decimal("0"),
+        kol15=Decimal("10.00"),
+    )
     conn.execute(
-        "INSERT INTO odpis_amortyzacyjny (srodek_trwaly_id, miesiac, kwota) VALUES (?, '2026-11', '10.00')",
-        (srodek_id,),
+        "INSERT INTO odpis_amortyzacyjny (srodek_trwaly_id, miesiac, kwota, kpir_wpis_id) VALUES (?, '2026-11', '10.00', ?)",
+        (srodek_id, wpis_odpisu),
     )
     conn.commit()
     stan = (_roznice(conn), _korekty(conn), _wartosc_srodka(conn, srodek_id))
