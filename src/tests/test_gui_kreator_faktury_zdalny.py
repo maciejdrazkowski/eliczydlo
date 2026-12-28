@@ -114,11 +114,14 @@ def test_data_sprzedazy_wysylana_jest_ta_widoczna_w_polu(qtbot, kreator_dowolny_
 
     assert dialog._pola_naglowka()["data_sprzedazy"] == widoczna
 
-def test_zamkniecie_przy_nieznanym_losie_faktury_pyta_z_domyslnym_nie(qtbot, kreator, pomost_zadan, monkeypatch):
+def _nierozstrzygniety() -> WynikNierozstrzygniety:
+    return WynikNierozstrzygniety("odpowiedź nie dotarła", command_id="test-polecenie", podmiot="test", nazwa="test")
+
+def test_zamkniecie_przy_nieznanym_losie_faktury_pyta_z_domyslnym_nie(qtbot, kreator_dowolny_watek, monkeypatch):
     """Po `WynikNierozstrzygniety` Esc nie zamyka kreatora bez pytania: bez tego kreatora nie ma jak sprawdzić stanu
-    polecenia, więc domyślną odpowiedzią jest Nie."""
-    dialog, watek = kreator
-    _po_nierozstrzygnietym_wystawieniu(qtbot, dialog, watek, pomost_zadan)
+    polecenia, więc domyślną odpowiedzią jest Nie. Stan ustawiamy wprost, bo zapis zdalny nie jest tu potrzebny."""
+    dialog, _watek = kreator_dowolny_watek
+    dialog._ustaw_nierozstrzygniete(_nierozstrzygniety())
     pytania: list[dict[str, object]] = []
 
     def _pytanie(parent, tytul, tekst, **kwargs):
@@ -136,10 +139,10 @@ def test_zamkniecie_przy_nieznanym_losie_faktury_pyta_z_domyslnym_nie(qtbot, kre
     assert dialog._przycisk_sprawdz_stan.isHidden() is False
 
 def test_potwierdzone_zamkniecie_przy_nieznanym_losie_faktury_zamyka_kreator(
-    qtbot, kreator, pomost_zadan, monkeypatch
+    qtbot, kreator_dowolny_watek, monkeypatch
 ):
-    dialog, watek = kreator
-    _po_nierozstrzygnietym_wystawieniu(qtbot, dialog, watek, pomost_zadan)
+    dialog, _watek = kreator_dowolny_watek
+    dialog._ustaw_nierozstrzygniete(_nierozstrzygniety())
     monkeypatch.setattr(
         kreator_modul.QMessageBox,
         "question",
