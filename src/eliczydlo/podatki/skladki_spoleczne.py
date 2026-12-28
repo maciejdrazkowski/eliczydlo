@@ -1853,12 +1853,27 @@ def _skladki_wspolnika(
     Małego ZUS Plus: art. 18a i 18c odnoszą się do osób z art. 8 ust. 6 pkt 1, a wspólnik to pkt 4.
     Chorobowa jest dobrowolna (art. 11 ust. 2 u.s.u.s.): odpowiedź właściciela w okresie decyduje o 2,45%.
     Brak odpowiedzi to odmowa, bo program nie zgaduje. Okres, który nie obejmuje całego miesiąca,
-    daje odmowę z `okres_obejmujacy_miesiac`. Przy etacie co najmniej minimalnym składki społeczne są dobrowolne
-    (art. 9 ust. 1 u.s.u.s.): zero z kodem 05 43 00 i bez pytania o chorobową, bo dobrowolna chorobowa wymaga
-    obowiązkowych emerytalnego i rentowych (art. 11 ust. 2)."""
-    podatki_wspolnik.okres_obejmujacy_miesiac(conn, poczatek)
+    daje odmowę za miesiąc (`OdmowaMiesiacaRecznego`), którą zastępuje kwota ręczna. Przy etacie co najmniej
+    minimalnym składki społeczne są dobrowolne (art. 9 ust. 1 u.s.u.s.): zero z kodem 05 43 00 i bez pytania o
+    chorobową, bo dobrowolna chorobowa wymaga obowiązkowych emerytalnego i rentowych (art. 11 ust. 2). Dobrowolność
+    sprawdza się przed kartoteką okresu, więc niepełny miesiąc z etatem nie daje odmowy."""
     if dobrowolne_skladki_wspolnika(conn, poczatek) is not None:
         return _zlote_bez_skladki(podatki_wspolnik.KOD_TYTULU)
+    miesiac = poczatek.strftime("%Y-%m")
+    try:
+        podatki_wspolnik.okres_obejmujacy_miesiac(conn, poczatek)
+    except PodatkiError as blad:
+        if blad.kod != podatki_wspolnik.KOD_MIESIAC_NIEPELNY:
+            raise
+        raise OdmowaMiesiacaRecznego(
+            f"Okres wspólnika zaczyna się albo kończy w trakcie miesiąca {miesiac}. Składki społeczne wspólnika "
+            "liczą się za pełny miesiąc, a program nie ma reguły proporcji dla nich. CO ZROBIĆ: złóż DRA za ten "
+            "miesiąc w PUE ZUS albo Płatniku i wpisz kwotę ręczną składek za ten miesiąc (CLI "
+            "`podatki skladka-reczna`, okno, strona). Zdrowotna wspólnika liczy się osobno.",
+            kod=podatki_wspolnik.KOD_MIESIAC_NIEPELNY,
+            miesiac=miesiac,
+            kod_tytulu=podatki_wspolnik.KOD_TYTULU,
+        ) from blad
     chorobowa = podatki_wspolnik.chorobowa_w_miesiacu(conn, okres, poczatek)
     if chorobowa is None:
         raise PodatkiError(
