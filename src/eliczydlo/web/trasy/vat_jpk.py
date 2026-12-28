@@ -364,7 +364,11 @@ def _widok(
             # Formularz wysyłki niesie skrót pliku, który właściciel zobaczy; wysyłka odmówi, gdy plik się zmieni.
             skrot, widok["odmowa_skrotu"] = odczyt_lub_odmowa(
                 lambda: polecenia.skrot_jpk_wygenerowanego(
-                    kon.conn, okres, rodzaj="JPK_V7K" if widok["kwartalna"] else "JPK_V7M"
+                    kon.cfg,
+                    kon.conn,
+                    okres,
+                    rodzaj="JPK_V7K" if widok["kwartalna"] else "JPK_V7M",
+                    kontekst=kontekst,
                 )
             )
             widok["skrot_pliku"] = skrot or ""

@@ -345,6 +345,7 @@ def test_odczyty_serwera_to_znany_zbior():
         "podglad_jpk_kr_pd",
         "podglad_jpk_wygenerowanego",
         "podglad_jpk_v7k_wygenerowanego",
+        "skrot_jpk_wygenerowanego",
         "podglad_upo_wysylki",
         # PIT-11 czyta plik XML z `biezace/<rok>/pit11` na serwerze; okno zdalne bez tego odczytu odmawia.
         "plik_pit11",
