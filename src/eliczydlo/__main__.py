@@ -4090,9 +4090,19 @@ def _polecenie_podatki_wplata_lista(args: argparse.Namespace) -> int:
     pozycje = wplaty.lista(conn, rodzaj=args.rodzaj, rok=args.rok)
 
     if not pozycje:
-        # Pusty rejestr to informacja, nie awaria — ale musi być powiedziany
-        # wprost, bo znaczy „program liczy odliczenie od zera".
-        print("Ewidencja wpłat jest pusta — program przyjmuje, że nic nie zapłacono.")
+        # Pusty wynik filtra nie znaczy, że nic nie zapłacono w ogóle: nazywa filtr, a zdanie o zapłacie zostaje
+        # tylko dla pełnej, pustej ewidencji.
+        filtry = []
+        if args.rodzaj is not None:
+            filtry.append(f"rodzaj={args.rodzaj}")
+        if args.rok is not None:
+            filtry.append(f"rok przelewu={args.rok}")
+        if filtry:
+            print(f"Brak wpłat dla filtra: {', '.join(filtry)}.")
+        else:
+            # Pusty rejestr to informacja, nie awaria — ale musi być powiedziany
+            # wprost, bo znaczy „program liczy odliczenie od zera”.
+            print("Ewidencja wpłat jest pusta — program przyjmuje, że nic nie zapłacono.")
         conn.close()
         return 0
 
