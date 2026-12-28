@@ -19867,11 +19867,15 @@ def main(argv: list[str] | None = None) -> int:
     Każda odmowa programu dziedziczy po `BladProgramuError`. Polecenia, które łapią
     swoje odmowy same, kończą się przed tą klauzulą, a jedna tutaj obejmuje resztę
     bez dublowania `try` przy każdym poleceniu.
-    Zwykły wyjątek (usterka programu) nie jest odmową i zostaje z tracebackiem."""
+    Błędy plików i systemu (OSError, np. literówka w ścieżce) też są zdaniem dla człowieka,
+    bo nie świadczą o usterce programu. Zwykły wyjątek (usterka programu) zostaje z tracebackiem."""
 
     try:
         return _uruchom(argv)
     except BladProgramuError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    except OSError as e:
         print(f"BŁĄD: {e}")
         return 1
 
