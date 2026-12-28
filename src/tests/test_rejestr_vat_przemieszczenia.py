@@ -40,6 +40,7 @@ from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
@@ -2502,3 +2503,127 @@ def test_wysylka_jpk_bez_stawki_krajowej_odmawia_przed_porownaniem_pliku(cfg_i_b
 
     assert blad.value.kod == "jpk.brak_stawki_krajowej"
     assert "Nic nie wysłano" in str(blad.value)
+
+
+def test_zalegla_wysylka_call_off_blokuje_zamkniecie_miesiaca_za_termin_wdt(cfg_i_baza):
+    # Wysyłka z 10.01.2027, termin 10.01.2028, bez przejęcia i rozliczenia. WDT z art. 13 ust. 3 wypadłby 11.01.2028,
+    # a obowiązek jego rozliczenia to 15.02.2028. Za luty 2028 zaległość odmawia zamknięcia miesiąca, a nie blokuje wysyłki.
+    cfg, conn = cfg_i_baza
+    id_wysylki = _wysylka(cfg, conn)
+
+    stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, "2028-02")
+
+    zalegle = [p for p in stan.problemy if p.kod == "call_off_zalegly"]
+    assert len(zalegle) == 1
+    assert zalegle[0].numer_dokumentu == f"wysyłka {id_wysylki}"
+    assert zalegle[0].blokuje_zamkniecie is True
+    assert zalegle[0].blokuje_wysylke is False
+    assert zalegle[0].obchodzalna is False
+    assert "rejestr-vat call-off rozlicz --id" in zalegle[0].rozwiazanie
+
+
+def test_rozliczenie_call_off_w_zamknietym_miesiacu_przechodzi_i_zaleglosc_znika(cfg_i_baza):
+    # Rozliczenie 11.01.2028 wpisuje WDT w styczniu 2028, a ten miesiąc jest zamknięty w KPiR. Program go nie odmawia,
+    # bez złożonego JPK nie ma uwagi, a zaległość za luty 2028 znika.
+    cfg, conn = cfg_i_baza
+    id_wysylki = _wysylka(cfg, conn)
+    conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2028-01')")
+    assert [w.id for w in rv_przemieszczenia.zaleglosci(conn, "2028-02")] == [id_wysylki]
+
+    id_przem, numer, uwaga = uslugi_rejestr_vat.rozlicz_call_off(
+        cfg, conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-11"
+    )
+
+    assert uwaga is None
+    assert numer.startswith("WEW/2028/")
+    assert conn.execute("SELECT okres FROM rejestr_vat_przemieszczenie WHERE id = ?", (id_przem,)).fetchone()[0] == "2028-01"
+    assert rv_przemieszczenia.zaleglosci(conn, "2028-02") == ()
+
+
+def test_rozliczenie_call_off_w_miesiacu_ze_zlozonym_jpk_niesie_uwage_o_korekcie(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    id_wysylki = _wysylka(cfg, conn)
+    _zloz_recznie(conn, "JPK_V7M", "2028-01")
+
+    _id_przem, _numer, uwaga = uslugi_rejestr_vat.rozlicz_call_off(
+        cfg, conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-11"
+    )
+
+    assert uwaga is not None
+    assert "art. 109 ust. 3e" in uwaga
+
+
+def test_ustanie_call_off_w_zamknietym_miesiacu_przechodzi_bez_odmowy(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    id_wysylki = _wysylka(cfg, conn)
+    conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2027-09')")
+
+    id_przem, numer, uwaga = uslugi_rejestr_vat.ustanie_call_off(
+        cfg, conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2027-09-01", powod="utrata"
+    )
+
+    assert uwaga is None
+    assert numer.startswith("WEW/2027/")
+    assert conn.execute("SELECT okres FROM rejestr_vat_przemieszczenie WHERE id = ?", (id_przem,)).fetchone()[0] == "2027-09"
+
+
+def test_ustanie_wylaczenia_za_miesiac_ze_zlozonym_jpk_i_vat_ue_mowi_o_korekcie(cfg_i_baza, monkeypatch):
+    cfg, conn = cfg_i_baza
+    _wylaczenie(cfg, conn, data="2027-03-01")
+    _zloz_recznie(conn, "JPK_V7M", "2027-03")
+    monkeypatch.setattr(uslugi_vat_ue, "zlozona", lambda _conn, okres: okres == "2027-03")
+
+    komunikat = uslugi_rejestr_vat.ustanie_wylaczenia(
+        cfg, conn, kontekst=_kontekst(), dowod="WEW/2027/0001", na_dzien="2027-03-10", nr_vat_ue="DE123456789"
+    )
+
+    assert komunikat.startswith("Ustanie wyłączenia WEW/2027/0001: WDT WEW/2027/0002 z dnia 2027-03-10, okres 2027-03.")
+    assert "art. 109 ust. 3e" in komunikat
+    assert "art. 101" in komunikat
+
+
+def test_zapis_call_off_za_miesiac_ze_zlozonym_vat_ue_niesie_uwage_o_grupie_4(cfg_i_baza, monkeypatch):
+    cfg, conn = cfg_i_baza
+    monkeypatch.setattr(uslugi_vat_ue, "zlozona", lambda _conn, okres: okres == "2027-03")
+
+    id_wysylki, uwaga = uslugi_rejestr_vat.zapisz_call_off(
+        cfg,
+        conn,
+        kontekst=_kontekst(),
+        nazwa_nabywcy="Muster GmbH",
+        nr_vat_nabywcy="DE987654321",
+        nr_vat_wlasny="DE123456789",
+        data_wysylki="2027-03-10",
+        data_wprowadzenia="2027-03-10",
+        wartosc="15000,00",
+        adres_magazynu="Lagerstrasse 1, 10115 Berlin",
+        opis="pompy hydrauliczne",
+        ilosc="120 sztuk",
+    )
+
+    assert id_wysylki > 0
+    assert uwaga is not None
+    assert "art. 101" in uwaga
+    assert "grupy 4" in uwaga
+
+
+def test_zapis_call_off_za_miesiac_bez_zlozonego_vat_ue_nie_ma_uwagi(cfg_i_baza, monkeypatch):
+    cfg, conn = cfg_i_baza
+    monkeypatch.setattr(uslugi_vat_ue, "zlozona", lambda _conn, _okres: False)
+
+    _id, uwaga = uslugi_rejestr_vat.zapisz_call_off(
+        cfg,
+        conn,
+        kontekst=_kontekst(),
+        nazwa_nabywcy="Muster GmbH",
+        nr_vat_nabywcy="DE987654321",
+        nr_vat_wlasny="DE123456789",
+        data_wysylki="2027-03-10",
+        data_wprowadzenia="2027-03-10",
+        wartosc="15000,00",
+        adres_magazynu="Lagerstrasse 1, 10115 Berlin",
+        opis="pompy hydrauliczne",
+        ilosc="120 sztuk",
+    )
+
+    assert uwaga is None
