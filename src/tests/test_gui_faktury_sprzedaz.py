@@ -2152,6 +2152,8 @@ def test_potwierdzenie_wysylki_pokazuje_numer_zastepowanej_faktury(qtbot):
         netto=Decimal("1000.00"),
         vat=Decimal("0.00"),
         brutto=Decimal("1000.00"),
+        mpp_obowiazkowy=False,
+        mpp_obowiazkowy_opis="mechanizm podzielonej płatności nieobowiązkowy",
     )
     dialog = PotwierdzenieWysylkiDialog(
         "Gmina Testowa", _NABYWCA_NIP, sumy, "test", tryb="online", zastepuje_numer="FV/2026/5"
