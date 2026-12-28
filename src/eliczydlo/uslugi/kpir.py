@@ -2799,13 +2799,15 @@ def rada_o_odpisach_w_pelnej_kwocie(conn: sqlite3.Connection, srodek_trwaly_id: 
     czesci = [wstep]
     if otwarte:
         czesci.append(
-            f"Za {', '.join(otwarte)} miesiąc jest otwarty: stornuj odpis (`srodki-trwale odpis-storno`) "
-            "i zaksięguj go ponownie, żeby koszt liczył się z limitem."
+            f"Za {', '.join(otwarte)} miesiąc jest otwarty: stornuj odpis (`srodki-trwale odpis-storno`; w oknie "
+            "przycisk „Storno odpisu…”, na stronie formularz „Storno odpisu KPiR”) i zaksięguj go ponownie, "
+            "żeby koszt liczył się z limitem."
         )
     if zamkniete:
         czesci.append(
             f"Za {', '.join(zamkniete)} miesiąc jest zamknięty: najpierw go otwórz (`kpir otworz-miesiac --okres RRRR-MM "
-            "--powod …`), potem stornuj odpis i zaksięguj go ponownie."
+            "--powod …`; w oknie przycisk „Otwórz miesiąc…”, na stronie „Otwórz miesiąc”), potem stornuj odpis "
+            "(`srodki-trwale odpis-storno`; w oknie „Storno odpisu…”) i zaksięguj go ponownie."
         )
     if rok_zamkniety:
         czesci.append(
