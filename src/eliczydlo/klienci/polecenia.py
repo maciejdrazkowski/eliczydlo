@@ -3687,7 +3687,7 @@ def zaksieguj_odpis(
     skutkach księgowych: w KPiR wpis w kolumnie 15
     (`uslugi.kpir.zaksieguj_odpis_i_eksportuj`), w księgach rachunkowych
     dekret Wn 400 / Ma 070 albo 075
-    (`uslugi.ksiegi.zaksieguj_odpis_amortyzacyjny`). Wcześniej
+    (`uslugi.ksiegi.zaksieguj_odpis_amortyzacyjny_i_eksportuj`). Wcześniej
     adapter wołał BEZWARUNKOWO gałąź KPiR-ową, więc przycisk „Zaksięguj
     odpis" na ekranie spółki dopisywał jej wiersz do `kpir_wpis` — to
     jest cała i cały powód tego rozgałęzienia.
@@ -3698,7 +3698,8 @@ def zaksieguj_odpis(
     `forma_prawna` ma zachować się tak, jak zachowywała się wcześniej,
     a nie odmówić."""
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
-        return uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        return uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny_i_eksportuj(
+            cfg,
             conn,
             kontekst=kontekst,
             srodek_trwaly_id=srodek_trwaly_id,
@@ -11318,7 +11319,8 @@ def wprowadz_bilans_otwarcia(
 
     Pusty opis to opis z usługi („Bilans otwarcia”), a nie wartość wpisana za jednostkę.
     Okres musi być pierwszym okresem spółki; inny odmawia usługa."""
-    return uslugi_ksiegi.wprowadz_bilans_otwarcia(
+    return uslugi_ksiegi.wprowadz_bilans_otwarcia_i_eksportuj(
+        cfg,
         conn,
         kontekst=kontekst,
         okres_id=_liczba_ksiegi(okres_id_tekst, "okres"),
