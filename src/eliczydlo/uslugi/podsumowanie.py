@@ -466,8 +466,16 @@ def dane_podsumowania(
                 "Porównania z poprzednim miesiącem nie ma — to pierwszy miesiąc "
                 "działalności."
             )
-        else:
+        # Poprzedni miesiąc bierze przychód z tej formy, która w nim obowiązywała: z ewidencji ryczałtu, a gdy
+        # była skala albo liniowy, z KPiR.
+        elif uslugi_rozliczenie.forma_ryczalt_okresu(cfg, conn, poprzedni):
             porownania_ksiegi.append(_porownanie("Przychód", przychod_teraz, _przychod_ryczaltu(conn, poprzedni)))
+        elif wpisy_poprzednie is not None:
+            porownania_ksiegi.append(_porownanie("Przychód", przychod_teraz, wpisy_poprzednie[0]))
+        else:
+            uwagi.append(
+                f"Porównania z poprzednim miesiącem nie ma, bo księga nie ma wpisów w {poprzedni}."
+            )
     elif przychod_teraz is None or wpisy_poprzednie is None:
         if pierwszy_miesiac:
             uwagi.append(
