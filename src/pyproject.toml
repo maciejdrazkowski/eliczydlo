@@ -18,6 +18,8 @@ dependencies = [
     "reportlab>=4.2",
     "segno>=1.6",
     "mt-940>=4.30",
+    # Zapis `config.toml` z okna, strony i CLI: komentarze i układ pliku zostają (tomlkit, nie `tomllib`).
+    "tomlkit>=0.15",
 ]
 
 [project.scripts]
