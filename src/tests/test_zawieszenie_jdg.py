@@ -1377,3 +1377,33 @@ def test_ustaw_wpis_kasowy_dla_zwyklej_faktury_fv_to_odmowa(miesieczny):
     with pytest.raises(NieprawidloweDaneError, match="nie jest sprzedażą"):
         uslugi_zawieszenie.ustaw_wpis_kasowy(cfg, conn, kontekst_testowy(), kpir_wpis_id=wpis, kasowy=False)
     assert conn.execute("SELECT COUNT(*) FROM zawieszenie_wpis_kasowy").fetchone()[0] == 0
+
+
+def test_zaplacona_korekta_kasowa_w_zawieszonym_miesiacu_zdejmuje_zwolnienie_jpk(miesieczny, monkeypatch, tmp_path):
+    """Zakup kasowy 1230,00 zł brutto (1000,00 netto + 230,00 VAT) zapłacony w całości 25.08.2026, a w zawieszonym
+    sierpniu jego korekta -100,00 zł netto i -23,00 zł VAT z 20.08.2026. Ręcznie: zapłata pokrywa cały zakup, więc
+    korekta wchodzi w sierpniu ze zmniejszeniem VAT -23,00 zł. Ujemna kwota w `zakupy_okresu` rozstrzyga JPK na
+    „dotyczy” (art. 99 ust. 7b pkt 5), więc za sierpień zwolnienie zostaje zdjęte. Test pilnuje tej gałęzi, którą
+    dodał pakiet Y07-16; nie zależy od zmian tego pakietu w odmowie."""
+    cfg, conn = miesieczny
+    _wpisz(conn, "2026-08-01", "2026-09-30")
+    _termin_zakupu_stub(monkeypatch)
+    pierwotna = _faktura_kasowa(
+        conn, nr="ZAW-KAS-2-FV", data="2026-08-12", netto="1000.00", vat="230.00",
+        data_nadania="2026-08-12T10:00:05+00:00",
+    )
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata_zakup (faktura_zakupu_id, data_zaplaty, kwota_brutto) "
+        "VALUES (?, '2026-08-25', '1230.00')",
+        (pierwotna,),
+    )
+    conn.commit()
+    _zakup_kasowy(conn, pierwotna)
+    korekta = _faktura_kasowa(
+        conn, nr="ZAW-KAS-2", data="2026-08-20", netto="-100.00", vat="-23.00",
+        data_nadania="2026-08-20T10:00:05+00:00",
+        sciezka_xml=_xml_korekty(tmp_path, "ZAW-KAS-2.xml", "KSEF-ZAW-KAS-2-FV"),
+    )
+    _zakup_kasowy(conn, korekta)
+
+    assert podatki_profil.jpk_dotyczy_okresu(cfg, conn, "2026-08", OD_DZIALALNOSCI) is True

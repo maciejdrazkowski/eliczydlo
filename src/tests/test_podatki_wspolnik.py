@@ -957,3 +957,43 @@ def test_odmowa_od_poczatku_za_dra_nazywa_pole_w_oknie_i_na_stronie(conn):
 
     assert "Popraw tytuł od początku okresu" in str(odmowa.value)
     assert "--od-poczatku" in str(odmowa.value)
+
+
+def test_poprawa_od_poczatku_oznacza_niezlozona_dra_za_zmieniony_miesiac(tmp_path, conn, kontekst):
+    """Okres od 1.03.2026, tytuł `jdg` ustawiony 10.07.2026, potem zwykła zmiana na `wspolnik` od 1.08.2026.
+    Za sierpień wpłata składek i przygotowany, niezłożony plik DRA. Poprawka od początku na `jdg` z potwierdzeniem
+    zmienia tylko sierpień (tam był `wspolnik`), więc plik DRA za sierpień dostaje nazwę `.nieaktualny`, a zdanie
+    wymienia 2026-08 z prośbą o korektę. Za marzec, którego tytuł się nie zmienia, plik zostaje nietknięty.
+    Przed poprawką oznaczenie w ogóle nie następowało przy zmianie od początku, więc asercja na nazwę pliku padała."""
+    _wlasciciel(conn)
+    okres_id = podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2026, 3, 1), obowiazuje_do=None)
+    podatki_wspolnik.ustaw_tytul_skladek(conn, tytul_skladek="jdg", dzis=date(2026, 7, 10))
+    podatki_wspolnik.ustaw_tytul_skladek(conn, tytul_skladek="wspolnik", dzis=date(2026, 8, 5))
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 9, 10),
+        okres="2026-08",
+        kwota=Decimal("100.00"),
+    )
+    conn.commit()
+    cfg = _cfg(tmp_path, forma="jdg")
+    plik_sierpnia = cfg.sciezka("biezace") / "2026" / "zus" / "2026-08-dra-01-kedu.xml"
+    plik_marca = cfg.sciezka("biezace") / "2026" / "zus" / "2026-03-dra-01-kedu.xml"
+    for plik in (plik_sierpnia, plik_marca):
+        plik.parent.mkdir(parents=True, exist_ok=True)
+        plik.write_bytes(b"<dra/>")
+
+    zdanie = uslugi_podatki.ustaw_tytul_skladek_wspolnika(
+        cfg, conn, kontekst=kontekst, tytul_skladek_tekst="jdg", od_poczatku=True,
+        potwierdzam_korekte_dra=True, dzis=date(2026, 9, 1),
+    )
+    conn.commit()
+
+    assert zdanie == (
+        f"Zapisano tytuł składek w okresie wspólnika nr {okres_id} od początku okresu (2026-03). "
+        "Za miesiące 2026-08 trzeba złożyć korektę DRA; program jej nie składa."
+    )
+    assert not plik_sierpnia.exists()
+    assert plik_sierpnia.with_name(plik_sierpnia.name + ".nieaktualny").read_bytes() == b"<dra/>"
+    assert plik_marca.is_file()
