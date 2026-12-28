@@ -95,9 +95,21 @@ def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...
     """Wszystkie faktury sprzedaży `rok`, najnowsza (najwyższy nr_w_roku)
     pierwsza — kolejność naturalna dla listy w GUI (świeże wystawienia na
     górze, w tym ewentualny przerwany szkic, który wymaga uwagi)."""
+    return _wiersze(conn, "f.rok = ?", (rok,))
+
+
+def faktura_po_id(conn: sqlite3.Connection, faktura_id: int) -> WierszFaktury | None:
+    """Ta sama faktura, którą zwraca `faktury_roku`, po id. `None`, gdy takiej faktury nie ma."""
+    wiersze = _wiersze(conn, "f.id = ?", (faktura_id,))
+    return wiersze[0] if wiersze else None
+
+
+def _wiersze(conn: sqlite3.Connection, where: str, parametry: tuple[object, ...]) -> tuple[WierszFaktury, ...]:
+    """Wiersze faktur sprzedaży wg warunku `where`, najnowsza pierwsza. `where` to stały napis z kodu,
+    a wartości zawsze idą przez `parametry`."""
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
-        """
+        f"""
         SELECT f.*, (
             f.status = 'robocza'
             AND (
@@ -126,10 +138,10 @@ def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...
             WHERE p.faktura_id = f.id ORDER BY p.id DESC LIMIT 1
         ) AS srodowisko_proby
         FROM faktura_sprzedazy AS f
-        WHERE f.rok = ?
+        WHERE {where}
         ORDER BY f.nr_w_roku DESC
         """,
-        (ksef_proba.WYNIK_NIE_DOSZLA, ksef_proba.WYNIK_NIE_DOSZLA, rok),
+        (ksef_proba.WYNIK_NIE_DOSZLA, ksef_proba.WYNIK_NIE_DOSZLA, *parametry),
     ).fetchall()
     return tuple(
         WierszFaktury(
