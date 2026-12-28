@@ -932,6 +932,7 @@ def zbierz(
     zwrot_termin: str | None = None,
     cfg: Konfiguracja | None = None,
     z_nadwyzka: bool = True,
+    mpp: ParaMpp | None = None,
 ) -> DaneOkresuJPK:
     """Zbiera wszystkie wiersze `rejestr_vat_sprzedaz`/`rejestr_vat_zakup`
     danego okresu ('YYYY-MM') i P_39 (nadwyżka z poprzedniej deklaracji —
@@ -948,7 +949,9 @@ def zbierz(
     poprzednie = conn.row_factory
     conn.row_factory = sqlite3.Row
     try:
-        return _zbierz(conn, okres, korekty=korekty, zwrot_termin=zwrot_termin, cfg=cfg, z_nadwyzka=z_nadwyzka)
+        return _zbierz(
+            conn, okres, korekty=korekty, zwrot_termin=zwrot_termin, cfg=cfg, z_nadwyzka=z_nadwyzka, mpp=mpp
+        )
     finally:
         conn.row_factory = poprzednie
 
@@ -961,7 +964,9 @@ def _zbierz(
     zwrot_termin: str | None,
     cfg: Konfiguracja | None,
     z_nadwyzka: bool,
+    mpp: ParaMpp | None,
 ) -> DaneOkresuJPK:
+    zaplacone_mpp, zakupy_bez_znacznika_mpp = mpp if mpp is not None else _mpp_faktur(conn)
     # Przemieszczenie bez rozliczonego call-off po terminie nie ma WDT w okresie, więc JPK
     # za ten okres nie powstaje, dopóki wysyłka nie zostanie rozliczona.
     rv_przemieszczenia.sprawdz_zaleglosci(conn, okres)
@@ -1427,8 +1432,8 @@ def _zbierz(
         zwrot_termin=zwrot_termin,
         odmowy_pozycji=odmowy_pozycji,
         uwagi_pozycji=(*uwagi_pozycji, *uwagi_mk),
-        zaplacone_mpp=_zaplaty_mpp(conn),
-        zakupy_bez_znacznika_mpp=_zakupy_bez_znacznika_mpp(conn),
+        zaplacone_mpp=zaplacone_mpp,
+        zakupy_bez_znacznika_mpp=zakupy_bez_znacznika_mpp,
         obnizenie_108d=_ma_obnizenie(conn, okres),
         korekty_vat_zakupu=tuple((int(w["faktura_zakupu_id"]), _vat_zakupu_ujety(conn, w)) for w in wiersze_dopisane),
     )
@@ -1559,13 +1564,33 @@ def _przydzialy_mpp(
     return przypisany, vat_faktur, bez
 
 
-def _zaplaty_mpp(conn: sqlite3.Connection) -> tuple[ZaplataMpp, ...]:
+#: Para (zapłaty MPP, zakupy bez rozstrzygnięcia progu) liczona raz na okres albo raz na kwartał.
+ParaMpp = tuple[tuple[ZaplataMpp, ...], tuple[int, ...]]
+
+
+def _mpp_faktur(conn: sqlite3.Connection) -> ParaMpp:
+    """Para (zaplacone_mpp, zakupy_bez_znacznika_mpp) z jednego przejścia po historii zapłat: `_vat_faktury_mpp`
+    i `_przydzialy_mpp` idą raz, a nie osobno dla każdego wołającego. Nie zawęża do faktur okresu, bo zmieniłoby to
+    podział `/VAT/` między miesiące kwartału."""
+    vat_faktury = _vat_faktury_mpp(conn)
+    przypisany, vat_przydzialow, przydzialy_bez = _przydzialy_mpp(conn)
+    return (
+        _zaplaty_mpp(conn, vat_faktury, przypisany, vat_przydzialow),
+        _zakupy_bez_znacznika_mpp(conn, vat_faktury, przydzialy_bez),
+    )
+
+
+def _zaplaty_mpp(
+    conn: sqlite3.Connection,
+    vat_faktury: dict[int, Decimal | None],
+    przypisany: dict[int, Decimal],
+    vat_przydzialow: dict[int, Decimal | None],
+) -> tuple[ZaplataMpp, ...]:
     """Faktury zakupu zapłacone w MPP z VAT przelanym w MPP, z zapłat bezpośrednich (`wyciag_pozycja.faktura_zakupu_id`,
     `zaplata_mpp = 1`) i z przydziałów rozdziału (`_przydzialy_mpp`). Suma podpól `/VAT/` opisów porównana z VAT
     faktury w złotych. Kwota przelewu nie jest VAT-em (przelew MPP idzie brutto), więc się jej nie bierze. Linia bez
     `/VAT/` nie wchodzi tu: jej faktura jest w `_zakupy_bez_znacznika_mpp`. Faktura w walucie obcej bez VAT w złotych
     też nie wchodzi tu: nie ma z czym porównać kwoty z `/VAT/`."""
-    vat_faktury = _vat_faktury_mpp(conn)
     vat_mpp: dict[int, Decimal] = {}
     for fid, opis in conn.execute(
         "SELECT faktura_zakupu_id, opis FROM wyciag_pozycja WHERE zaplata_mpp = 1 AND faktura_zakupu_id IS NOT NULL"
@@ -1573,19 +1598,22 @@ def _zaplaty_mpp(conn: sqlite3.Connection) -> tuple[ZaplataMpp, ...]:
         kwota_vat = kwota_vat_w_opisie(opis or "")
         if kwota_vat is not None:
             vat_mpp[fid] = vat_mpp.get(fid, _ZERO) + kwota_vat
-    przypisany, vat_przydzialow, _ = _przydzialy_mpp(conn)
     for fid, czesc in przypisany.items():
         vat_mpp[fid] = vat_mpp.get(fid, _ZERO) + czesc
-        vat_faktury[fid] = vat_przydzialow[fid]
     wynik: list[ZaplataMpp] = []
     for fid in sorted(vat_mpp):
-        vat_fakt = vat_faktury.get(fid)
+        # Przydział ma pierwszeństwo przed zapłatą bezpośrednią: jego VAT faktury jest ten z `_przydzialy_mpp`.
+        vat_fakt = vat_przydzialow[fid] if fid in przypisany else vat_faktury.get(fid)
         if vat_fakt is not None:
             wynik.append(ZaplataMpp(fid, vat_mpp[fid], vat_fakt))
     return tuple(wynik)
 
 
-def _zakupy_bez_znacznika_mpp(conn: sqlite3.Connection) -> tuple[int, ...]:
+def _zakupy_bez_znacznika_mpp(
+    conn: sqlite3.Connection,
+    vat_faktury: dict[int, Decimal | None],
+    przydzialy_bez: set[int],
+) -> tuple[int, ...]:
     """Faktury zakupu, których zapłata nie rozstrzyga progu: bez znacznika (`zaplata_mpp IS NULL`) albo oznaczona
     MPP bez podpola `/VAT/` w opisie wyciągu albo faktura w walucie obcej bez VAT w złotych. Dotyczy to zapłat
     bezpośrednich i przydziałów rozdziału (`_przydzialy_mpp`)."""
@@ -1601,8 +1629,8 @@ def _zakupy_bez_znacznika_mpp(conn: sqlite3.Connection) -> tuple[int, ...]:
     ).fetchall():
         if kwota_vat_w_opisie(opis or "") is None:
             bez.add(fid)
-    bez.update(fid for fid, vat in _vat_faktury_mpp(conn).items() if vat is None)
-    bez.update(_przydzialy_mpp(conn)[2])
+    bez.update(fid for fid, vat in vat_faktury.items() if vat is None)
+    bez.update(przydzialy_bez)
     return tuple(sorted(bez))
 
 
@@ -1737,8 +1765,10 @@ def zbierz_kwartal(
     # albo 2 niesie tylko własną ewidencję (`DaneKwartaluV7K.odmowy_pliku`), więc odmowa miesiąca, którego ten plik nie
     # niesie (np. dostawa wchodząca w miesiącu 3), nie może go odmówić.
     miesiace_pliku: tuple[str, ...] = miesiace if z_deklaracja else (okres,)
+    mpp = _mpp_faktur(conn)
     dane_miesiecy = [
-        zbierz(conn, m, korekty=korekty_miesiecy.get(m, BRAK_KOREKT), z_nadwyzka=False) for m in miesiace_pliku
+        zbierz(conn, m, korekty=korekty_miesiecy.get(m, BRAK_KOREKT), z_nadwyzka=False, mpp=mpp)
+        for m in miesiace_pliku
     ]
     miesiac_dane = dane_miesiecy[miesiace_pliku.index(okres)]
 
@@ -1780,8 +1810,8 @@ def zbierz_kwartal(
         # Zakup dopisany po decyzji (art. 91 ust. 7d) trafia do kwartału jako wiersz zbiorczy bez faktury, więc jego
         # udział MPP idzie z tej listy, tak jak w miesięcznym pliku.
         korekty_vat_zakupu=tuple(p for d in dane_miesiecy for p in d.korekty_vat_zakupu),
-        zaplacone_mpp=_zaplaty_mpp(conn),
-        zakupy_bez_znacznika_mpp=_zakupy_bez_znacznika_mpp(conn),
+        zaplacone_mpp=mpp[0],
+        zakupy_bez_znacznika_mpp=mpp[1],
         # Deklaracja kwartalna niesie jeden wpis obniżenia, klucz to ostatni miesiąc kwartału.
         obnizenie_108d=_ma_obnizenie(conn, miesiace[2]),
     )
