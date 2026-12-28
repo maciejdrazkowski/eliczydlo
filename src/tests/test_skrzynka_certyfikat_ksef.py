@@ -5,17 +5,21 @@ tylko że prywatna funkcja źródła ją zwraca."""
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from eliczydlo.core import db, dziennik
+from eliczydlo.bledy import SekretyError
 from eliczydlo.core.config import Konfiguracja
 
+from eliczydlo.ksef import pull as ksef_pull
+from eliczydlo.ksef.pull import WynikPull
+from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import skrzynka
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 
 
 def _cfg() -> SimpleNamespace:
@@ -221,3 +225,54 @@ def test_zapis_stanu_certyfikatu_do_dziennika_czyta_ostatni_wpis(monkeypatch, co
     assert zapis is not None
     assert (zapis.wygasa, zapis.offline_wygasa) == ("2027-04-20", "2027-05-01")
     assert skrzynka.uslugi_diagnostyka.ostatni_zapis_certyfikatu(conn, "prod") is None
+
+
+def _stan_test(wygasa: str, offline: str = "") -> SimpleNamespace:
+    return SimpleNamespace(
+        certyfikat_srodowisko="test",
+        certyfikat_wygasa_tekst=wygasa,
+        offline_wygasa_tekst=offline,
+        niesprawdzono_w_procesie=False,
+    )
+
+
+def test_zapis_certyfikatu_pisze_do_dziennika_tylko_gdy_data_sie_zmienila(monkeypatch, conn):
+    """Pierwszy zapis pisze wpis, powtórka z tą samą datą nie pisze nowego, zmiana daty pisze kolejny. Bez poprawki
+    każde pobranie dopisuje wpis, więc po dwóch pobraniach z tą samą datą są dwa wpisy zamiast jednego."""
+    stan = _stan_test("2027-04-20")
+    monkeypatch.setattr(skrzynka.uslugi_diagnostyka, "stan_sekretow", lambda cfg, srodowisko: stan)
+    cfg = SimpleNamespace()
+
+    skrzynka.uslugi_diagnostyka.zapisz_certyfikat_do_dziennika(conn, cfg, "test")
+    skrzynka.uslugi_diagnostyka.zapisz_certyfikat_do_dziennika(conn, cfg, "test")
+    assert len(dziennik.wpisy(conn, encja="ksef_certyfikat")) == 1
+
+    stan = _stan_test("2027-05-01")
+    skrzynka.uslugi_diagnostyka.zapisz_certyfikat_do_dziennika(conn, cfg, "test")
+    assert len(dziennik.wpisy(conn, encja="ksef_certyfikat")) == 2
+    assert skrzynka.uslugi_diagnostyka.ostatni_zapis_certyfikatu(conn, "test").wygasa == "2027-05-01"
+
+
+def test_nieczytelny_certyfikat_nie_przerywa_pobrania_i_zostawia_ostrzezenie(monkeypatch, conn):
+    """Plik .p12 nie daje się odczytać. Pobranie faktur idzie dalej, wynik niesie ostrzeżenie z przyczyną
+    i nie ma wpisu daty w dzienniku. Bez poprawki wyjątek z `stan_sekretow` przerywa `pull_i_zapisz`, a `pull`
+    w ogóle nie rusza."""
+    def uszkodzony(_cfg, _srodowisko):
+        raise SekretyError("plik ksef-test.p12 jest uszkodzony")
+
+    monkeypatch.setattr(skrzynka.uslugi_diagnostyka, "stan_sekretow", uszkodzony)
+    wywolania: list[str] = []
+
+    def fals_pull(_cfg, _conn, **kwargs):
+        wywolania.append(kwargs["srodowisko"])
+        return WynikPull(srodowisko="test", okno_od=datetime(2027, 3, 1, tzinfo=UTC),
+                         okno_do=datetime(2027, 4, 1, tzinfo=UTC))
+
+    monkeypatch.setattr(ksef_pull, "pull", fals_pull)
+
+    wynik = uslugi_ksef.pull_i_zapisz(SimpleNamespace(), conn, kontekst=kontekst_testowy(), srodowisko="test")
+
+    assert wywolania == ["test"]
+    assert any("Nie udało się odczytać daty certyfikatu KSeF (środowisko test)" in ostrzezenie
+               and "uszkodzony" in ostrzezenie for ostrzezenie in wynik.ostrzezenia_bezpieczenstwa)
+    assert dziennik.wpisy(conn, encja="ksef_certyfikat") == []
