@@ -312,6 +312,29 @@ def test_wysylka_online_w_cudzej_transakcji_odmawia_przed_zamiarem(conn, cfg):
     assert blad.value.kod == "ksef.wysylka_w_transakcji"
     assert posty == []
 
+def test_ostrzezenie_waluty_rachunku_przy_fakturze_obcej_i_rachunku_pln(conn):
+    """Domyślny rachunek w PLN, faktura w EUR: wydruk pokazałby rachunek w innej walucie, więc ostrzeżenie
+    nazywa obie waluty. Stary kod nie miał tej funkcji, więc padałby na `AttributeError`."""
+    conn.execute("UPDATE rachunek_bankowy SET waluta = 'PLN' WHERE domyslny = 1")
+    ostrzezenie = wystaw.ostrzezenie_waluty_rachunku(conn, "EUR")
+    assert ostrzezenie is not None
+    assert "PLN" in ostrzezenie
+    assert "EUR" in ostrzezenie
+
+def test_ostrzezenie_waluty_rachunku_brak_przy_fakturze_w_zlotych(conn):
+    """Ten sam rachunek w PLN i faktura w PLN: zgodne waluty, ostrzeżenia nie ma."""
+    conn.execute("UPDATE rachunek_bankowy SET waluta = 'PLN' WHERE domyslny = 1")
+    assert wystaw.ostrzezenie_waluty_rachunku(conn, "PLN") is None
+
+def test_ostrzezenie_waluty_rachunku_bez_waluty_w_kartotece_przy_fakturze_obcej(conn):
+    """Waluta rachunku NULL przy fakturze w EUR: program nie wie, w jakiej walucie jest rachunek, i mówi to wprost.
+    Przy fakturze w PLN ten sam NULL nie daje ostrzeżenia, bo nic nie wskazuje na rozjazd."""
+    conn.execute("UPDATE rachunek_bankowy SET waluta = NULL WHERE domyslny = 1")
+    ostrzezenie = wystaw.ostrzezenie_waluty_rachunku(conn, "EUR")
+    assert ostrzezenie is not None
+    assert "EUR" in ostrzezenie
+    assert wystaw.ostrzezenie_waluty_rachunku(conn, "PLN") is None
+
 def test_wystaw_zapisuje_znacznik_zalacznik_15_per_pozycja(conn, cfg, mock_ksef_client):
     """Migracja 0011: `zalacznik_15` musi przetrwać zapis do
     `pozycja_faktury_sprzedazy` — bez tego wznowienie przerwanego szkicu
