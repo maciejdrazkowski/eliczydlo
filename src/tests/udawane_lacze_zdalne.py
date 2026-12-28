@@ -54,6 +54,7 @@ from eliczydlo.klienci.wykonawca_zdalny import (
     _wewnatrz_korzeni,
     _wyjatek_dla_okna,
     _zakoncz,
+    _zapis_niepewny,
     _zarezerwuj,
     _zwiaz_argumenty,
     stan_polecenia,
@@ -270,6 +271,7 @@ class UdawaneLacze:
                     except BaseException as blad_adaptera:
                         if rodzaj == "zapis":
                             _zakoncz(conn, kontekst, nazwa, blad_adaptera)
+                            _zapis_niepewny(blad_adaptera)
                         raise
                     if rodzaj == "zapis":
                         _zakoncz(conn, kontekst, nazwa, None)
