@@ -471,11 +471,35 @@ def naleznosc_skladek_wlasciciela(cfg: Konfiguracja, conn: sqlite3.Connection, o
 
 
 def _skroty_zlozone(conn: sqlite3.Connection, okres: str) -> set[str]:
+    # Odrzucone złożenie nie jest złożone: jego plik nie blokuje poprawionego.
     return {
         z.sha256_pliku
         for z in uslugi_zlozenia.lista(conn, kanal="zus_dra", okres=okres)
-        if z.sha256_pliku
+        if z.sha256_pliku and z.status != "odrzucone"
     }
+
+
+def _skroty_odrzucone(conn: sqlite3.Connection, okres: str) -> set[str]:
+    return {
+        z.sha256_pliku
+        for z in uslugi_zlozenia.lista(conn, kanal="zus_dra", okres=okres)
+        if z.sha256_pliku and z.status == "odrzucone"
+    }
+
+
+def _odloz_odrzucony(conn: sqlite3.Connection, okres: str, sciezka: Path) -> None:
+    """Plik, którego skrót stoi we wpisie odrzuconym, schodzi na `….odrzucony` przed nadpisaniem: to dowód, co poszło
+    do ZUS. Kolejny odrzucony plik dostaje wolną nazwę z numerem, więc żaden nie zostaje nadpisany."""
+    if not sciezka.is_file():
+        return
+    if hashlib.sha256(sciezka.read_bytes()).hexdigest() not in _skroty_odrzucone(conn, okres):
+        return
+    cel = sciezka.with_name(sciezka.name + ".odrzucony")
+    numer = 2
+    while cel.exists():
+        cel = sciezka.with_name(f"{sciezka.name}.odrzucony.{numer}")
+        numer += 1
+    os.replace(sciezka, cel)
 
 
 def _plik_jest_zlozony(conn: sqlite3.Connection, okres: str, sciezka: Path) -> bool:
@@ -925,6 +949,7 @@ def _dra_kedu_zapisz(
             kod=KOD_PODGLAD_NIEAKTUALNY,
         )
     if zapisz:
+        _odloz_odrzucony(conn, okres, sciezka)
         _zapisz_atomowo(sciezka, wynik.xml)
     return wynik
 
@@ -2870,6 +2895,7 @@ def dra_rca_kedu_platnika(
                 kod=KOD_PODGLAD_NIEAKTUALNY,
             )
         if zapisz:
+            _odloz_odrzucony(conn, okres, sciezka)
             _zapisz_atomowo(sciezka, xml)
     except BaseException as e:
         if zapisz and not _zmieniono_od_podgladu(e):
