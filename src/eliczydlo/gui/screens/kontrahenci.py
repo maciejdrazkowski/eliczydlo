@@ -94,7 +94,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia, styl
-from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy, potwierdz_nieodwracalne
 from eliczydlo.gui.model_kontrahenci import ModelKontrahenci
 from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
 from eliczydlo.gui.powloka import (
@@ -1203,14 +1203,14 @@ class EkranKontrahenci(QWidget):
             )
             return
         srodowisko = self._stan.ksef_srodowisko
-        odpowiedz = QMessageBox.question(
+        if not potwierdz_nieodwracalne(
             self,
             "Identyfikator zbiorczy KSeF",
-            f"Wygenerować identyfikator zbiorczy dla {len(pozycje)} faktur dostawcy "
-            f"{pozycje[0].sprzedawca_nazwa} w KSeF ({srodowisko})?\n"
-            "Wysyłka do KSeF jest nieodwracalna.",
-        )
-        if odpowiedz != QMessageBox.StandardButton.Yes:
+            f"Środowisko KSeF: {srodowisko}.",
+            f"Zostanie wygenerowany identyfikator zbiorczy dla {len(pozycje)} faktur dostawcy "
+            f"{pozycje[0].sprzedawca_nazwa}. Wysyłka do KSeF jest nieodwracalna.",
+            napis_potwierdzenia="Wygeneruj w KSeF",
+        ):
             return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
