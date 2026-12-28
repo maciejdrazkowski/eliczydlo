@@ -129,7 +129,7 @@ Faktura podatnika na ryczałcie (FV, ROZ, korekta) idzie do KSeF i do rejestru V
   wartości i wymagania trybu offline biegnie PRZED rezerwacją numeru.
 - **`wizualizacja.py`**: PDF z kodem QR KOD I (`segno`, URL z `ksef/kody_qr.py`, opis w
   `ksef/README.md`) i z KOD II dla faktury offline, gdy jest certyfikat offline (`core.sekrety`,
-  `ksef-offline-{środowisko}.p12`). Etykieta pod KOD I to numer KSeF albo `"OFFLINE"`, pod KOD II
+  `ksef-offline-{środowisko}.p12`). Etykieta pod KOD I to numer KSeF, a gdy go nie ma: `"OFFLINE"` dla faktury offline i `"BEZ NUMERU"` dla faktury wysłanej online, pod KOD II
   `"CERTYFIKAT"`. Szata graficzna należy do podmiotu: sekcja `[faktura]` w config.toml (`logo`,
   `znak_wodny`, `kolory`, `kontakt`; REGON w stopce z `[firma] regon`), czytana przez
   `marka_z_konfiguracji()` PRZED wysyłką do KSeF. Bez sekcji — ten sam układ bez logo, w czerni.
