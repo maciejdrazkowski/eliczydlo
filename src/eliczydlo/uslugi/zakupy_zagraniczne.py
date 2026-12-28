@@ -1367,14 +1367,18 @@ def dodaj_korekte_importu_uslug(
                 )
             zakup = _jeden(conn, "SELECT * FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,))
             import_wiersz = _jeden(
-                conn, "SELECT 1 FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+                conn,
+                "SELECT anulowany_powod FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ?",
+                (faktura_zakupu_id,),
             )
+            # Wycofany import ma znacznik `anulowany_powod` na wierszu rejestru. Storno KPiR sprawdzamy jako drugi sygnał.
+            wycofany_import = import_wiersz is not None and import_wiersz["anulowany_powod"] is not None
             storno = _jeden(
                 conn, "SELECT id FROM kpir_wpis WHERE storno_faktury_zakupu_id = ?", (faktura_zakupu_id,)
             )
-            if storno is not None:
+            if wycofany_import or storno is not None:
                 raise NieprawidloweDaneError(
-                    f"Import usług id={faktura_zakupu_id} jest wycofany (storno w KPiR): nie ma czego korygować notą.",
+                    f"Import usług id={faktura_zakupu_id} jest wycofany: nie ma czego korygować notą.",
                     kod="rejestr_vat.korekta_importu_wycofana",
                 )
             if pierwotna["zrodlo"] != "poza_ksef" or import_wiersz is None or zakup is None:
