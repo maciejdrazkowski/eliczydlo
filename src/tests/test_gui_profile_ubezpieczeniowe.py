@@ -693,12 +693,13 @@ def test_adapter_zapisz_skladke_reczna_mutuje(watek_gotowy):
         kwota_tekst="2465,76",
         potwierdzam_korekte_dra=False,
     )
-    id_wpisu = polecenia.zapisz_skladke_reczna(
+    komunikat = polecenia.zapisz_skladke_reczna(
         cfg, conn, kontekst=kontekst_testowy(), miesiac="2026-07", kwota_tekst="1234,56",
     )
     wiersze = conn.execute("SELECT miesiac, kwota FROM skladka_reczna_miesiaca").fetchall()
     conn.close()
-    assert id_wpisu > 0
+    # Adapter zwraca komunikat z usługi (okno pokazuje go w `QMessageBox`), nie identyfikator wiersza.
+    assert komunikat.startswith("Zapisano składki za 2026-07: 1234.56 zł (wpis nr ")
     assert [tuple(w) for w in wiersze] == [("2026-07", "1234.56")]
 
 
