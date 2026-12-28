@@ -9,6 +9,8 @@ przy wystawieniu, więc test nie łączy się z siecią.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
@@ -70,6 +72,8 @@ def test_wystaw_przekazuje_wybrany_tryb_do_adaptera(
         check_params_cb=lambda id_p, _w: id_p == kreator_modul._POL_WYSTAW,
     ):
         dialog._przycisk_wystaw.click()
+        # Odczyt rachunku wraca bez ostrzeżenia, więc pytanie się zgadza i zapis rusza.
+        dialog._wynik_gotowy(kreator_modul._POL_OSTRZEZENIE_RACHUNKU, SimpleNamespace(ostrzezenie_rachunku=None))
 
     if watek.tryb_zdalny:
         trybu_adaptera = [

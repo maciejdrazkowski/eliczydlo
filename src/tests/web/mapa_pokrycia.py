@@ -123,6 +123,7 @@ MAPA: dict[str, Wpis] = {
     "zmien_stan_pozycji_kartoteki": Wpis("faktury_sprzedaz", "2"),
     # Ewidencja wyposażenia na stronie środków trwałych (ta sama usługa co CLI `wyposazenie dodaj`).
     "dodaj_wyposazenie": Wpis("srodki_trwale", "2"),
+    "zlikwiduj_wyposazenie": Wpis("srodki_trwale", "2"),
     "wykonaj_ksef_pull": Wpis("faktury_zakup", "2"),
     "wykonaj_ksef_zbiorcze": Wpis("faktury_zakup", "2"),
     "zaksieguj_fakture_zakupu": Wpis("faktury_zakup", "2"),
@@ -159,6 +160,7 @@ MAPA: dict[str, Wpis] = {
     "cofnij_zaplate_kasowa": Wpis("faktury_sprzedaz", "2"),
     "pobierz_kurs_nbp": Wpis("faktury_zakup", "2"),
     "uzupelnij_kurs_zakupu": Wpis("faktury_zakup", "2"),
+    "zapisz_kurs_oryginalu_korekty": Wpis("faktury_zakup", "2"),
     # Faktury VAT RR (art. 116 ustawy o VAT): rolnik, wystawienie i zapłata na ekranie zakupów.
     "dodaj_rolnika_rr": Wpis("faktury_zakup", "2"),
     "zmien_rolnika_rr": Wpis("faktury_zakup", "2"),

@@ -89,3 +89,17 @@ def test_offline24_z_piatku_ma_dosylke_w_poniedzialek(jdg, capsys):
     assert wiersz["status"] == "offline"
     assert wiersz["tryb_wystawienia"] == "offline"
     assert wiersz["offline_przypadek"] is None
+
+
+def test_ostrzezenie_o_walucie_rachunku_pojawia_sie_takze_na_torze_jdg(jdg, capsys):
+    """Ten sam przypadek co na spółce, na torze KPiR: rachunek domyślny w EUR przy fakturze w PLN daje ostrzeżenie
+    w wyjściu CLI przed wystawieniem. Na starym kodzie ostrzeżenie w CLI też już jest, więc test pilnuje tego torze,
+    który dotąd działał, zanim gałąź ksiąg dostała tę samą drogę."""
+    assert main(["--config", str(jdg), "bank", "rachunek", "dodaj", "--waluta", "EUR",
+                 "--nazwa", "Konto walutowe", "--iban", "PL27114020040000300201355387", "--domyslny"]) == 0
+    capsys.readouterr()
+
+    _wystaw_offline24(jdg, "2027-03-05")
+
+    wydruk = capsys.readouterr().out
+    assert "OSTRZEŻENIE (rachunek): Domyślny rachunek firmy jest w walucie EUR, a faktura w walucie PLN." in wydruk

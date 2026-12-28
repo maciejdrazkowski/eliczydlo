@@ -186,6 +186,47 @@ _SPRZEDAWCA = Podmiot(
     adres_l2="00-001 Warszawa",
 )
 
+def test_lista_ryczaltu_czyta_profil_i_zamkniecie_raz_na_dzien_i_miesiac(monkeypatch):
+    """Ryczałt, 30 faktur z jednym dniem przychodu (25.08.2026). Forma po dniu i zamknięcie po miesiącu są czytane
+    raz, a nie na każdy wiersz, i wynik nie zmienia się od tego: faktury ryczzałtowe nie mają braku KPiR."""
+    from eliczydlo.podatki import profil as podatki_profil
+    from eliczydlo.uslugi import zamkniecie_okresu
+
+    wywolania = {"forma": 0, "zamkniecie": 0}
+
+    def forma(_conn, _dzien):
+        wywolania["forma"] += 1
+        return True
+
+    def zamkniety(_cfg, _conn, _miesiac):
+        wywolania["zamkniecie"] += 1
+        return False
+
+    monkeypatch.setattr(podatki_profil, "forma_ryczalt_dnia", forma)
+    monkeypatch.setattr(zamkniecie_okresu, "czy_miesiac_zamkniety", zamkniety)
+
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.execute(
+        "CREATE TABLE w (faktura_id INTEGER, numer TEXT, rok INTEGER, data_wystawienia TEXT, data_sprzedazy TEXT, "
+        "usluga_okresowa INTEGER, koryguje_fakture_id INTEGER, typ_korekty INTEGER, status TEXT, nr_ksef TEXT, "
+        "netto TEXT, nabywca_nip TEXT, nabywca_nazwa TEXT, nabywca_kod_kraju TEXT, potwierdzono_9a INTEGER, "
+        "brak_kpir INTEGER, brak_rejestru_vat INTEGER)"
+    )
+    conn.executemany(
+        "INSERT INTO w VALUES (?, ?, 2026, '2026-08-25', '2026-08-25', 0, NULL, NULL, 'przyjeta', NULL, '100.00', "
+        "'1111111111', 'Odbiorca', 'PL', 0, 1, 0)",
+        [(numer, f"FV/2026/{numer}") for numer in range(1, 31)],
+    )
+    wiersze = conn.execute("SELECT * FROM w ORDER BY faktura_id").fetchall()
+
+    wynik = uslugi_faktury._faktury_z_wierszy(None, conn, wiersze)
+
+    assert len(wynik) == 30
+    assert wywolania == {"forma": 1, "zamkniecie": 1}
+    assert all(not f.brak_kpir and not f.miesiac_zamkniety for f in wynik)
+
+
 def _zbuduj_dane(numer: str) -> DaneFaktury:
     return DaneFaktury(
         jst=False, gv=False,

@@ -98,15 +98,51 @@ def test_osoba_nie_zmienia_dekretow_wczesniejszych(conn: sqlite3.Connection, okr
     assert dziennik.dekret(conn, dekret_marcowy)["osoba_odpowiedzialna"] == "Anna Testowa"
 
 
-def test_wpis_osoby_bez_nazwy_i_drugi_wpis_tego_samego_dnia_sa_odmowa(conn: sqlite3.Connection):
+def test_wpis_osoby_bez_nazwy_jest_odmowa(conn: sqlite3.Connection):
     with pytest.raises(KsiegiError) as pusta:
         osoba.ustal(conn, nazwa="   ", od=_START)
     assert pusta.value.kod == "ksiegi.osoba_pusta"
 
-    _ustal_osobe(conn)
-    with pytest.raises(KsiegiError) as drugi:
-        osoba.ustal(conn, nazwa="Jan Próbny", od=_START)
-    assert drugi.value.kod == "ksiegi.osoba_juz_wskazana"
+
+def test_drugi_wpis_tego_samego_dnia_poprawia_nazwe_przed_dekretem_a_po_nim_odmawia(
+    conn: sqlite3.Connection, okres: model.OkresObrotowy
+):
+    """Literówka w nazwisku (Kowlaski) poprawiona zaraz po wpisaniu: drugi wpis na 1 stycznia nadpisuje nazwę i
+    w historii zostaje jeden wpis. Po dekrecie z 1 marca 2027 ta sama poprawka odmawia kodem
+    `ksiegi.osoba_juz_wskazana`, bo dekret nosi nazwę na stałe, a historia zostaje bez zmian."""
+    osoba.ustal(conn, nazwa="Jan Kowlaski", od=_START)
+    osoba.ustal(conn, nazwa="Jan Kowalski", od=_START)
+    assert [o.nazwa for o in osoba.historia(conn)] == ["Jan Kowalski"]
+
+    dziennik.zaksieguj(
+        conn, data_operacji=_OPERACJA, data_zaksiegowania=_OPERACJA, opis="marzec", pozycje=_sprzedaz()
+    )
+    with pytest.raises(KsiegiError) as odmowa:
+        osoba.ustal(conn, nazwa="Jan Nowak", od=_START)
+    assert odmowa.value.kod == "ksiegi.osoba_juz_wskazana"
+    assert [o.nazwa for o in osoba.historia(conn)] == ["Jan Kowalski"]
+
+
+def test_dekret_po_nastepnym_wpisie_nie_blokuje_poprawki_wczesniejszej_osoby(
+    conn: sqlite3.Connection, okres: model.OkresObrotowy
+):
+    """Okres zakresu wpisu z 1 stycznia kończy się przed 1 lipca, bo od tego dnia obowiązuje następna osoba. Dekret
+    z 1 sierpnia należy do następnej osoby, więc nie blokuje poprawki pierwszego wpisu."""
+    osoba.ustal(conn, nazwa="Jan Kowlaski", od=_START)
+    osoba.ustal(conn, nazwa="Jan Próbny", od=date(2027, 7, 1))
+    dziennik.zaksieguj(
+        conn,
+        data_operacji=date(2027, 8, 1),
+        data_zaksiegowania=date(2027, 8, 1),
+        opis="sierpień",
+        pozycje=_sprzedaz(),
+    )
+
+    osoba.ustal(conn, nazwa="Jan Kowalski", od=_START)
+    assert [(o.nazwa, o.od) for o in osoba.historia(conn)] == [
+        ("Jan Kowalski", _START),
+        ("Jan Próbny", date(2027, 7, 1)),
+    ]
 
 
 def test_baza_odmawia_dekretu_bez_osoby_nawet_poza_kodem(conn: sqlite3.Connection, okres: model.OkresObrotowy):

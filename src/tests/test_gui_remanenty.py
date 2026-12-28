@@ -1003,3 +1003,74 @@ def test_okno_zapisuje_i_wycofuje_remanent_miesieczny_przez_usluge(
         ).fetchone()[0] == 1
     finally:
         conn.close()
+
+
+def test_remanent_koncowy_przed_31_12_ma_w_ekranie_powod_blokady(tmp_path, monkeypatch) -> None:
+    """Dziś 23.12.2026: remanent końcowy na 31.12.2026 jeszcze nie da się zapisać. Ekran dostaje powód z tej samej
+    funkcji co domena (`uslugi.kpir.blokada_remanentu_koncowego`), więc przycisk gaśnie przed kliknięciem. Dziś
+    blokada jest pusta: gałąź „brak końcowego” liczy odmowę z przepisu i nie sprawdza daty."""
+    from datetime import date
+
+    from eliczydlo.core import config as core_config
+    from eliczydlo.core import db
+    from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi import kpir as uslugi_kpir
+    from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+
+    monkeypatch.setattr(uslugi_kpir, "_dzis", lambda: date(2026, 12, 23))
+    cfg = core_config.Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2020, 1, 1), "status_vat": "niezarejestrowany"},
+            "sciezki": {"eksport": "dane/eksport"},
+        },
+    )
+    conn = db.polacz(tmp_path / "test.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    try:
+        remanenty = polecenia.pobierz_remanenty_roku(cfg, conn, 2026, kontekst=kontekst_testowy("test"))
+    finally:
+        conn.close()
+    assert "dopiero po tym dniu" in remanenty.blokada_koncowy
+
+
+def test_zakonczona_dzialalnosc_daje_odmowe_zakonczenia_a_nie_obietnice_po_dniu(tmp_path, monkeypatch) -> None:
+    """Działalność zakończyła się 30.06.2026, dziś 23.12.2026. Remanent końcowy na 31.12.2026 nigdy się nie zapisze,
+    więc blokada mówi o zakończeniu i wskazuje spis z natury, a nie że zapisze się „dopiero po tym dniu”. Najpierw
+    liczy się odmowa zakończenia, potem warunek daty. Na starym kodzie blokada wygląda na czekanie do 31.12 i pada asercja."""
+    from datetime import date
+
+    from eliczydlo.core import config as core_config
+    from eliczydlo.core import db
+    from eliczydlo.uslugi import kpir as uslugi_kpir
+    from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+
+    monkeypatch.setattr(uslugi_kpir, "_dzis", lambda: date(2026, 12, 23))
+    cfg = core_config.Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "dzialalnosc": {
+                "data_rozpoczecia": date(2020, 1, 1),
+                "data_zakonczenia": date(2026, 6, 30),
+                "status_vat": "niezarejestrowany",
+            },
+            "sciezki": {"eksport": "dane/eksport"},
+        },
+    )
+    conn = db.polacz(tmp_path / "test.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    try:
+        blokada = uslugi_kpir.blokada_remanentu_koncowego(cfg, conn, 2026)
+    finally:
+        conn.close()
+
+    assert "dzialalnosc spis" in blokada
+    assert "dopiero po tym dniu" not in blokada
