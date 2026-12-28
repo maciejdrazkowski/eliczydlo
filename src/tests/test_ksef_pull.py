@@ -1516,5 +1516,21 @@ def test_wynik_pull_z_samym_nieznanym_rodzajem_nie_jest_bez_zmian():
     """Faktura o nieznanym rodzaju nie wstawiona do bazy to zmiana, którą trzeba pokazać: `bez_zmian` jest fałsz."""
     wynik = ksef_pull.WynikPull(srodowisko="test", okno_od=datetime.now(), okno_do=datetime.now())
     assert wynik.bez_zmian
+
+
+def test_wynik_pull_z_numerem_z_sesji_albo_bledem_nie_jest_bez_zmian():
+    """Uzupełniony numer KSeF faktury sprzedaży albo błąd uzupełnienia to zmiana albo stan do pokazania, więc `bez_zmian`
+    jest fałsz. Pola są puste domyślnie, więc zwykły pull bez sprzedaży dalej jest bez zmian."""
+    czysty = ksef_pull.WynikPull(srodowisko="test", okno_od=datetime.now(), okno_do=datetime.now())
+    assert czysty.numery_uzupelnione == [] and czysty.numery_bledy == []
+    assert czysty.bez_zmian
+
+    uzupelniony = ksef_pull.WynikPull(srodowisko="test", okno_od=datetime.now(), okno_do=datetime.now())
+    uzupelniony.numery_uzupelnione.append("FV/2026/1: 1122003017-20260825-967E7C800000-E0")
+    assert not uzupelniony.bez_zmian
+
+    z_bledem = ksef_pull.WynikPull(srodowisko="test", okno_od=datetime.now(), okno_do=datetime.now())
+    z_bledem.numery_bledy.append("FV/2026/1: brak numeru")
+    assert not z_bledem.bez_zmian
     wynik.nieznany_rodzaj.append(f"{KSEF_NOWY_RODZAJ}: KSeF podał nieznany rodzaj faktury 'Nowy'")
     assert not wynik.bez_zmian

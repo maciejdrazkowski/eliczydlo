@@ -34,6 +34,9 @@ from eliczydlo.ksef import dosylka as ksef_dosylka
 from eliczydlo.ksef import proba as ksef_proba
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.ksef import ponawianie
+from eliczydlo.ksef import auth as ksef_auth
+from eliczydlo.ksef import pull as ksef_pull
+from eliczydlo.uslugi import ksef as uslugi_ksef
 from tests.conftest import oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 
 _NASZ_NIP = "1122003017"
@@ -1058,6 +1061,133 @@ def test_zapytanie_o_status_idzie_na_srodowisko_z_proby_nie_z_konfiguracji(
         "cfg.ksef.srodowisko_domyslne."
     )
     assert "prod" in wynik.powod
+
+_NR_Z_SESJI = "1122003017-20260825-967E7C800000-E0"
+_SESJA_WYSLANEJ = "SESJA-WYSLANA-1"
+
+
+def _wyslana_bez_numeru(cfg, conn, monkeypatch) -> None:
+    """Faktura FV/2026/1 po wysyłce, której KSeF nie potwierdził numerem: status `wyslana` i zapisana sesja.
+    Stan ustawiony wprost po przerwanej wysyłce (próba zostaje otwarta), bo sprawdzamy tylko uzupełnienie z sesji."""
+    proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET status = 'wyslana', ksef_session_ref = ? "
+        "WHERE id = (SELECT faktura_id FROM proba_wysylki_ksef WHERE id = ?)",
+        (_SESJA_WYSLANEJ, proba_id),
+    )
+
+
+def _klient_sesji(faktury_w_sesji: list[dict]) -> httpx.Client:
+    """Mock KSeF tylko dla listy faktur sesji wysyłkowej; każde inne żądanie wywala test."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith(f"/sessions/{_SESJA_WYSLANEJ}/invoices"):
+            return httpx.Response(200, json={"invoices": faktury_w_sesji})
+        raise AssertionError(f"Uzupełnienie z sesji nie miało prawa wysłać {request.method} {request.url.path}")
+
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def _pull_bez_nowych_faktur(monkeypatch) -> None:
+    """Pobieranie zakupów zastąpione pustym wynikiem: tu testujemy tylko uzupełnienie numerów sprzedaży."""
+    monkeypatch.setattr(
+        ksef_pull,
+        "pull",
+        lambda *a, **k: ksef_pull.WynikPull(
+            srodowisko="test",
+            okno_od=datetime(2026, 8, 1, tzinfo=timezone.utc),
+            okno_do=datetime(2026, 8, 26, tzinfo=timezone.utc),
+        ),
+    )
+
+
+def test_pobranie_uzupelnia_numer_ksef_faktury_wyslanej_z_sesji(cfg, conn, monkeypatch, kontekst):
+    """Pobranie z KSeF domyka fakturę `wyslana`: sesja ma jedną fakturę o skrócie naszego XML, więc KSeF potwierdził
+    numer `_NR_Z_SESJI`. Wynik: status `przyjeta`, numer w fakturze i w wyniku pobrania. Przed poprawką pobranie nie
+    dotykało faktur sprzedaży, więc status zostawał `wyslana`."""
+    _wyslana_bez_numeru(cfg, conn, monkeypatch)
+    monkeypatch.setattr(ksef_auth, "uwierzytelnij", lambda *a, **k: _SesjaMock())
+    _pull_bez_nowych_faktur(monkeypatch)
+
+    with _klient_sesji([{"ksefNumber": _NR_Z_SESJI, "invoiceHash": _skrot_faktury(conn)}]) as klient:
+        wynik = uslugi_ksef.pull_i_zapisz(cfg, conn, kontekst=kontekst, http=klient)
+
+    assert wynik.numery_bledy == []
+    assert wynik.numery_uzupelnione == [f"FV/2026/1: {_NR_Z_SESJI}"]
+    status, nr_ksef = conn.execute(
+        "SELECT status, nr_ksef FROM faktura_sprzedazy WHERE numer = 'FV/2026/1'"
+    ).fetchone()
+    assert (status, nr_ksef) == ("przyjeta", _NR_Z_SESJI)
+
+
+def test_pobranie_nie_wybiera_numeru_gdy_sesja_ma_dwa_dopasowania(cfg, conn, monkeypatch, kontekst):
+    """Dwie pozycje sesji o skrócie naszego XML i dwóch różnych numerach: dopasowanie nie jest jednoznaczne, więc
+    program nie wybiera żadnego. Faktura zostaje `wyslana` bez numeru, a wynik pokazuje, czego nie rozstrzygnął."""
+    _wyslana_bez_numeru(cfg, conn, monkeypatch)
+    monkeypatch.setattr(ksef_auth, "uwierzytelnij", lambda *a, **k: _SesjaMock())
+    _pull_bez_nowych_faktur(monkeypatch)
+    skrot = _skrot_faktury(conn)
+
+    with _klient_sesji(
+        [
+            {"ksefNumber": "1122003017-20260825-967E7C800000-E0", "invoiceHash": skrot},
+            {"ksefNumber": "1122003017-20260825-967E7C800000-F1", "invoiceHash": skrot},
+        ]
+    ) as klient:
+        wynik = uslugi_ksef.pull_i_zapisz(cfg, conn, kontekst=kontekst, http=klient)
+
+    assert wynik.numery_uzupelnione == []
+    assert len(wynik.numery_bledy) == 1
+    assert "FV/2026/1" in wynik.numery_bledy[0]
+    assert "jednoznacznie" in wynik.numery_bledy[0]
+    status, nr_ksef = conn.execute(
+        "SELECT status, nr_ksef FROM faktura_sprzedazy WHERE numer = 'FV/2026/1'"
+    ).fetchone()
+    assert (status, nr_ksef) == ("wyslana", None)
+
+
+def test_pobranie_nie_zgaduje_numeru_z_cudzej_pozycji_sesji(cfg, conn, monkeypatch, kontekst):
+    """Sesja ma jedną pozycję, ale o innym skrócie (cudza faktura). Dawny wybór pierwszej pozycji wpisałby jej numer
+    naszej faktury. Teraz numer nie pasuje do skrótu XML, więc faktura zostaje `wyslana` bez numeru."""
+    _wyslana_bez_numeru(cfg, conn, monkeypatch)
+    monkeypatch.setattr(ksef_auth, "uwierzytelnij", lambda *a, **k: _SesjaMock())
+    _pull_bez_nowych_faktur(monkeypatch)
+
+    with _klient_sesji(
+        [{"ksefNumber": "1111111111-20260825-000000000000-C3", "invoiceHash": "SKROT-CUDZEJ-FAKTURY"}]
+    ) as klient:
+        wynik = uslugi_ksef.pull_i_zapisz(cfg, conn, kontekst=kontekst, http=klient)
+
+    assert wynik.numery_uzupelnione == []
+    assert len(wynik.numery_bledy) == 1
+    status, nr_ksef = conn.execute(
+        "SELECT status, nr_ksef FROM faktura_sprzedazy WHERE numer = 'FV/2026/1'"
+    ).fetchone()
+    assert (status, nr_ksef) == ("wyslana", None)
+
+
+def test_blad_uwierzytelnienia_przy_uzupelnieniu_nie_przerywa_pobrania(cfg, conn, monkeypatch, kontekst):
+    """Logowanie do KSeF pada przy uzupełnianiu numeru: błąd trafia do `numery_bledy` z numerem faktury, a pobranie
+    nie rzuca wyjątkiem. Faktura zostaje `wyslana` i da się ją uzupełnić przy następnym pobraniu."""
+    _wyslana_bez_numeru(cfg, conn, monkeypatch)
+
+    def logowanie_pada(*a, **k):
+        raise KsefError("KSeF nie odpowiada na logowanie", kod="ksef.auth")
+
+    monkeypatch.setattr(ksef_auth, "uwierzytelnij", logowanie_pada)
+    _pull_bez_nowych_faktur(monkeypatch)
+
+    with _klient_sesji([]) as klient:
+        wynik = uslugi_ksef.pull_i_zapisz(cfg, conn, kontekst=kontekst, http=klient)
+
+    assert wynik.numery_uzupelnione == []
+    assert len(wynik.numery_bledy) == 1
+    assert wynik.numery_bledy[0].startswith("FV/2026/1: ")
+    status, nr_ksef = conn.execute(
+        "SELECT status, nr_ksef FROM faktura_sprzedazy WHERE numer = 'FV/2026/1'"
+    ).fetchone()
+    assert (status, nr_ksef) == ("wyslana", None)
+
 
 def test_brama_uslug_domyka_ksiege_tak_samo_jak_dosylka(cfg, conn, monkeypatch, kontekst):
     """Rozstrzygnięcie „doszła" ma dla księgi ten sam skutek co udana

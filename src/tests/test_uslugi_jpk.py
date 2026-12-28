@@ -20,7 +20,7 @@ import httpx
 import pytest
 from lxml import etree
 
-from eliczydlo.bledy import KonfiguracjaError, VatJpkError
+from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, VatJpkError
 from eliczydlo.core import db
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import JPK_BRAMKA_ADRESY, Konfiguracja
@@ -540,6 +540,31 @@ def test_v7m_przechodzi_przy_odrzuconej_online_bez_zastapienia(tmp_path, conn, k
     uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
 
     assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 1
+
+
+def test_v7m_odmawia_gdy_faktura_wyslana_nie_ma_numeru_ksef(tmp_path, conn, kontekst):
+    """Faktura sierpnia wysłana do KSeF, której KSeF jeszcze nie podał numeru, ma wiersz rejestru VAT w sierpniu.
+    Bez numeru JPK zapisałby ją jako BFK bez żadnego ostrzeżenia, więc brama odmawia, podaje numer faktury
+    i polecenie `ksef pull`. Przed poprawką JPK za sierpień powstawał z tą fakturą bez odmowy."""
+    cfg = _cfg(tmp_path)
+    _przygotuj_kpir(conn)
+    faktura = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/51", data="2026-08-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    _ksieguj_sprzedaz(conn, faktura, data=date(2026, 8, 5), netto="1000.00")
+    rv.zasilanie_sprzedaz(conn, faktura)
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET status = 'wyslana', ksef_session_ref = 'SESJA-JPK-1' WHERE id = ?", (faktura,)
+    )
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-08", Decimal("0"))
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
+
+    assert blad.value.kod == "jpk.brak_numeru_ksef"
+    assert "FV/2026/51" in str(blad.value)
+    assert "ksef pull" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 0
 
 
 def test_v7m_odmawia_gdy_zastepcza_tez_odrzucona_w_innym_miesiacu(tmp_path, conn, kontekst):

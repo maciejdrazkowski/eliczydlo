@@ -51,8 +51,14 @@ _UPOREF = "INTEGRACJA-UPO-1"
 _KSEF_NUMBER = "1122003017-20260825-A1B2C3D4E5F6-AB"
 _BL_REQUEST_ID = "INTEGRACJA-BL-REQUEST-1"
 
+#: Skrót XML wysłanej faktury z treści POST-u. KSeF odsyła go w liście faktur sesji, więc numer z sesji
+#: dopasowuje się po skrócie, a nie po kolejności.
+_SKROT_WYSLANEJ: dict[str, str] = {}
+
+
 def _mock_handler(request: httpx.Request) -> httpx.Response:
     import base64
+    import json
     from datetime import datetime, timedelta, timezone
 
     from cryptography import x509
@@ -106,11 +112,14 @@ def _mock_handler(request: httpx.Request) -> httpx.Response:
     if path.endswith("/sessions/online"):
         return httpx.Response(200, json={"referenceNumber": _SESSREF})
     if path.endswith(f"/sessions/online/{_SESSREF}/invoices"):
+        _SKROT_WYSLANEJ["skrot"] = json.loads(request.content)["invoiceHash"]
         return httpx.Response(200, json={})
     if path.endswith(f"/sessions/online/{_SESSREF}/close"):
         return httpx.Response(200, json={})
     if path.endswith(f"/sessions/{_SESSREF}/invoices"):
-        return httpx.Response(200, json={"invoices": [{"ksefNumber": _KSEF_NUMBER}]})
+        return httpx.Response(
+            200, json={"invoices": [{"ksefNumber": _KSEF_NUMBER, "invoiceHash": _SKROT_WYSLANEJ["skrot"]}]}
+        )
     if path.endswith(f"/sessions/{_SESSREF}"):
         return httpx.Response(
             200,
