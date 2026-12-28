@@ -716,13 +716,13 @@ def _wymagaj_numerow_ksef(conn: sqlite3.Connection, sprzedaz: Sequence[jpk_dane.
     )
 
 
-def _sprzedaz_pliku_v7m(conn: sqlite3.Connection, cfg: Konfiguracja, okres: str, zwrot_termin: str | None):
+def _sprzedaz_pliku_v7m(conn: sqlite3.Connection, cfg: Konfiguracja, okres: str, zwrot_termin: str | None) -> tuple[jpk_dane.WierszSprzedazy, ...]:
     """Wiersze sprzedaży, które wejdą do pliku JPK_V7M za `okres`: ten sam odczyt co `jpk.dane.zbierz`."""
     korekty = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
     return jpk_dane.zbierz(conn, okres, cfg=cfg, korekty=korekty, zwrot_termin=zwrot_termin).sprzedaz
 
 
-def _sprzedaz_pliku_v7k(conn: sqlite3.Connection, cfg: Konfiguracja, okres: str, zwrot_termin: str | None):
+def _sprzedaz_pliku_v7k(conn: sqlite3.Connection, cfg: Konfiguracja, okres: str, zwrot_termin: str | None) -> tuple[jpk_dane.WierszSprzedazy, ...]:
     """Wiersze sprzedaży, które wejdą do pliku JPK_V7K za `okres`: ten sam odczyt co `jpk.dane.zbierz_kwartal`.
     Plik niesie ewidencję swojego miesiąca (`miesiac`), a deklaracja za ostatni miesiąc kwartału także wiersze
     całego kwartału (`kwartal_dane`), z których liczy P_xx. Faktura wchodzi do pliku, gdy jest w którymkolwiek z nich."""
