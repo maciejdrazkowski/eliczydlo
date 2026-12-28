@@ -1905,6 +1905,39 @@ def test_cofniecie_rozstrzygniecia_mpp_na_stronie_zdejmuje_wpis(klient, csrf_ses
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM mpp_rozstrzygniecie").fetchone()[0] == 0
 
 
+def test_strona_bank_ma_formularz_cofniecia_rozstrzygniecia_mpp(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Formularz cofnięcia na stronie: po zapisanym rozstrzygnięciu GET `/bank` ma formularz z akcją `/bank/mpp-cofnij`,
+    z tym samym rodzajem i id zapłaty oraz faktury, które zapisało rozstrzygnięcie. Bez formularza jedyną drogą jest
+    CLI albo okno, a karta ukryta przez pomyłkowe rozstrzygnięcie nie wraca na stronie. Na starym kodzie formularza
+    nie ma: asercja na `action="/bank/mpp-cofnij"` pada."""
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
+    faktura = _zakup(baza_ksiegowa, nr_ksef="KSEF-MPP-F", numer="FZ/MPP-F", nip=NIP_A, brutto="24600.00", vat="4600.00")
+    pozycja = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("-24600.00"), opis="Przelew za fakturę")
+    baza_ksiegowa.execute(
+        "UPDATE wyciag_pozycja SET faktura_zakupu_id = ?, pewnosc_dopasowania = 'pewne', zaplata_mpp = 0 WHERE id = ?",
+        (faktura, pozycja),
+    )
+    baza_ksiegowa.commit()
+    klient.post(
+        "/bank/mpp-rozstrzygnij",
+        data={
+            "csrf": csrf_sesji,
+            "pozycja_id": str(pozycja),
+            "faktura_id": str(faktura),
+            "rodzaj": "dostawca_rozliczyl_vat",
+            "data": "2027-01-10",
+            "token_operacji": TOKEN + "f",
+        },
+    )
+
+    tekst = klient.get("/bank").text
+
+    assert 'action="/bank/mpp-cofnij"' in tekst
+    assert f'name="pozycja_id" value="{pozycja}"' in tekst
+    assert f'name="faktura_id" value="{faktura}"' in tekst
+    assert 'value="dostawca_rozliczyl_vat"' in tekst
+
+
 @pokrywa_mutacje("cofnij_brak_dopasowania")
 def test_cofniecie_brak_dopasowania_na_stronie_zdejmuje_wpis_i_pisze_dziennik(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Strona: wpłata 1 230,00 zł płacąca FV/2026/1 oznaczona „brak dopasowania” (omyłkowo), potem cofnięcie z sekcji
