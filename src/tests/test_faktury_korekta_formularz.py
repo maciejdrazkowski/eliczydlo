@@ -14,6 +14,7 @@ from eliczydlo.bledy import BladFormularzaFakturyError, FakturyError
 from eliczydlo.faktury import numeracja
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.klienci import polecenia
+from tests.atrapy_ksef import atrapa_wysylki
 from tests.conftest import kontekst_testowy
 from tests.test_faktury_korekta import conn, cfg, fv2, ksef  # noqa: F401  (fixtury: FV/2026/2 z 10.10.2026, 600,00 zł netto)
 
@@ -63,7 +64,7 @@ def test_data_przyczyny_dociera_do_uslugi_i_odmawia_przed_numerem_i_wysylka(cfg,
     def nie_wysylaj(*_a, **_k):
         raise AssertionError("wysyłka korekty mimo odmowy z przyczyną podwyżki")
 
-    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", nie_wysylaj)
+    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(nie_wysylaj))
     monkeypatch.setattr(polecenia, "date", _Zegar)
     przed = _liczba_faktur(conn)
 
