@@ -3135,3 +3135,26 @@ def test_zwua_pracownika_grupy_01_nie_podaje_pliku_z_programu(tmp_path, conn):
     assert zwua.termin == date(2027, 3, 8)
     assert "zus wyrejestrowanie" not in zwua.naprawa
     assert "zlozenia dodaj --kanal inny --rodzaj ZWUA" in zwua.naprawa
+
+
+def test_zwua_pracownika_grupy_01_nie_podpowiada_polecenia_generatora(tmp_path, conn):
+    # Pracownik (grupa 01, kod 011000) z umową do 01.03.2027, dziś 12.03.2027. Generator ZWUA odmawia dla grupy 01
+    # (`kedu.buduj_wyrejestrowanie_xml`), więc naprawa to tylko zgłoszenie poza programem i odnotowanie. Polecenie
+    # `zus wyrejestrowanie --umowa` nie jest podpowiadane, bo się nie uda. Zleceniobiorca (05 10 00) dostaje je jak dotąd.
+    cfg = _cfg(tmp_path)
+    pracownik = _umowa_zlecenia(conn, do="2027-03-01", kod="011000")
+    zleceniobiorca = _umowa_zlecenia(conn, do="2027-03-01", kod="05 10 00")
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 3, 12))
+    zwua = {z.obowiazek: z for z in wynik.pozycje if z.obowiazek.startswith("ZUS ZWUA umowy nr")}
+    opis_pracownika = next(z for k, z in zwua.items() if f"nr {_id_umowy(conn, pracownik)}" in k)
+    opis_zleceniobiorcy = next(z for k, z in zwua.items() if f"nr {_id_umowy(conn, zleceniobiorca)}" in k)
+
+    assert "zus wyrejestrowanie" not in opis_pracownika.naprawa
+    assert "poza programem" in opis_pracownika.naprawa
+    assert "zus wyrejestrowanie" in opis_zleceniobiorcy.naprawa
+
+
+def _id_umowy(conn, osoba_id: int) -> int:
+    """Id ostatniej umowy osoby: w tym teście każda osoba ma jedną umowę."""
+    return conn.execute("SELECT id FROM umowa_placowa WHERE ubezpieczony_id = ? ORDER BY id DESC", (osoba_id,)).fetchone()[0]
