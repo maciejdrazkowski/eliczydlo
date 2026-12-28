@@ -31,7 +31,7 @@ import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -142,6 +142,10 @@ PROG_MILCZENIA_DNI = 3
 #: ani jednym wyłączonym komputerem.
 PROG_MILCZENIA_BACKUPU_DNI = 3
 
+#: Otwarty start młodszy niż to znaczy, że pobieranie właśnie trwa. Starszy to ślad
+#: procesu, który padł w trakcie rozmowy z KSeF.
+PULL_TRWA_DO = timedelta(minutes=30)
+
 #: Domyślna pora nocnego backupu — dwie godziny przed `ksef pull` o 07:00,
 #: żeby kopia była sprzed pobrania nowych faktur, a nie w jego trakcie.
 GODZINA_BACKUPU_DOMYSLNA = "03:00"
@@ -152,6 +156,22 @@ GODZINA_BACKUPU_DOMYSLNA = "03:00"
 #: ten, który robi zadanie nocne. Bez tamtej przebudowy to pole
 #: milczałoby przy działającym backupie.
 OPERACJA_ZRZUTU = "backup_zrzut"
+
+
+#: Kody „Last Result”, przy których zadanie nie zawiodło: czeka na pierwszy bieg albo właśnie trwa.
+_KODY_NIE_BLAD = (267009, 267011)
+
+
+def _opis_wyniku(kod: int) -> str:
+    """Opis kodu z pola „Last Result" Harmonogramu. 267009 i 267011 znaczą, że
+    zadanie dopiero czeka albo właśnie trwa, a nie że się nie udało."""
+    if kod == 0:
+        return "(sukces)"
+    if kod == 267009:
+        return "(zadanie właśnie trwa)"
+    if kod == 267011:
+        return "(jeszcze nie było uruchomione)"
+    return "(BŁĄD)"
 
 
 @dataclass(frozen=True)
@@ -174,6 +194,8 @@ class StanAutomatu:
     #: Pull, który się zaczął i nigdy nie skończył — proces padł w
     #: trakcie rozmowy z KSeF albo komputer został uśpiony.
     przerwany: bool
+    #: Pobranie zaczęło się przed chwilą i jeszcze nie minęło `PULL_TRWA_DO`.
+    trwa: bool = False
 
     # --- drugie zadanie: nocna kopia zapasowa -------------------------
     #
@@ -286,8 +308,7 @@ class StanAutomatu:
         if self.ostatni_wynik_backupu is not None:
             linie.append(
                 f"Ostatni wynik zadania wg Harmonogramu: "
-                f"{self.ostatni_wynik_backupu}"
-                + (" (sukces)." if self.ostatni_wynik_backupu == 0 else " (BŁĄD).")
+                f"{self.ostatni_wynik_backupu} {_opis_wyniku(self.ostatni_wynik_backupu)}."
             )
 
         if self.ostatni_udany_backup is None:
@@ -318,7 +339,7 @@ class StanAutomatu:
                 "Zarejestruj zadanie backupu poleceniem z `harmonogram pokaz`, "
                 "a potem uruchom je raz ręcznie."
             )
-        elif self.zadanie_backupu_wlaczone is not False:
+        elif self.zadanie_backupu_wlaczone is not False and self.ostatni_wynik_backupu not in _KODY_NIE_BLAD:
             linie.append(
                 "Zadanie backupu istnieje, ale kopia się nie robi. To NIE jest "
                 "to samo — zadanie może codziennie kończyć się błędem (np. "
@@ -347,8 +368,7 @@ class StanAutomatu:
         if self.ostatni_wynik_pulla is not None:
             linie.append(
                 f"Ostatni wynik zadania wg Harmonogramu: "
-                f"{self.ostatni_wynik_pulla}"
-                + (" (sukces)." if self.ostatni_wynik_pulla == 0 else " (BŁĄD).")
+                f"{self.ostatni_wynik_pulla} {_opis_wyniku(self.ostatni_wynik_pulla)}."
             )
 
         if self.ostatni_udany_pull is None:
@@ -360,6 +380,8 @@ class StanAutomatu:
                 f"({self.dni_bez_pobrania} dni temu)."
             )
 
+        if self.trwa:
+            linie.append(f"Pobieranie trwa od {self.ostatni_start_pulla:%H:%M} UTC.")
         if self.przerwany:
             linie.append(
                 "OSTATNI PULL SIĘ NIE DOKOŃCZYŁ — zaczął się "
@@ -375,7 +397,12 @@ class StanAutomatu:
                 "Zarejestruj zadanie poleceniem z `harmonogram pokaz`, "
                 "a potem uruchom je raz ręcznie."
             )
-        elif not self.przerwany and self.zadanie_wlaczone is not False:
+        elif (
+            not self.przerwany
+            and self.zadanie_wlaczone is not False
+            and not self.trwa
+            and self.ostatni_wynik_pulla not in _KODY_NIE_BLAD
+        ):
             linie.append(
                 "Zadanie istnieje, ale faktury się nie pobierają. To NIE "
                 "jest to samo — zadanie może codziennie kończyć się "
@@ -733,10 +760,13 @@ def stan_automatu(
     )
     dni = None if ostatni_koniec is None else (teraz - ostatni_koniec).days
     dni_backupu = None if ostatni_backup is None else (teraz - ostatni_backup).days
-    przerwany = (
-        ostatni_start is not None
-        and (ostatni_koniec is None or ostatni_start > ostatni_koniec)
-    )
+    trwa = False
+    przerwany = False
+    if ostatni_start is not None and (ostatni_koniec is None or ostatni_start > ostatni_koniec):
+        if teraz - ostatni_start < PULL_TRWA_DO:
+            trwa = True
+        else:
+            przerwany = True
 
     return StanAutomatu(
         nazwa_zadania=nazwa_zadania_podmiotu,
@@ -745,6 +775,7 @@ def stan_automatu(
         ostatni_start_pulla=ostatni_start,
         dni_bez_pobrania=dni,
         przerwany=przerwany,
+        trwa=trwa,
         nazwa_zadania_backupu=nazwa_zadania_backupu_podmiotu,
         zadanie_backupu_w_systemie=szczegoly_backupu.istnieje,
         ostatni_udany_backup=ostatni_backup,
@@ -781,6 +812,8 @@ def ostrzezenie_dla_pulpitu(
             "Pobieranie faktur z KSeF przerwało się w trakcie — uruchom "
             "`ksef pull` i sprawdź, na czym staje."
         )
+    if stan.trwa and stan.ostatni_udany_pull is None:
+        return f"Pobieranie trwa od {stan.ostatni_start_pulla:%H:%M} UTC."
     if stan.ostatni_udany_pull is None:
         return (
             "Faktury kosztowe NIGDY nie były pobrane z KSeF. Niepobrana "
