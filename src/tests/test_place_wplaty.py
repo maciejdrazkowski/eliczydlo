@@ -1783,7 +1783,7 @@ def test_jdg_wplata_po_zakonczeniu_zostaje_bez_wpisu_zamiast_odmowy(jdg_z_pracow
 
     wynik = _zaplac(cfg, conn, data_tekst="2027-01-12", kwota_tekst="4876,67")
 
-    assert conn.execute("SELECT kpir_wpis_id FROM wplata").fetchall() == [(None,)]
+    assert [wiersz[0] for wiersz in conn.execute("SELECT kpir_wpis_id FROM wplata").fetchall()] == [None]
     assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis") == kpir_przed
     assert wynik.kpir_wpis_id is None
     assert "zakończenia działalności" in wynik.komunikat
