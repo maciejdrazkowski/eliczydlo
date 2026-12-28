@@ -696,6 +696,108 @@ def _problemy_dokumenty(
     )
 
 
+def _problem_dokumentu_niepowiazanego(dokument: Dokument) -> Problem:
+    """Dokument z datą, nigdzie niezaksięgowany: blokuje miesiąc swojej daty aż do powiązania."""
+    return Problem(
+        kod="dokument_niepowiazany",
+        krok=1,
+        priorytet="Wysoki",
+        numer_dokumentu=dokument.numer_dokumentu or f"dokument #{dokument.id}",
+        opis="Dokument zarejestrowany, nigdzie niezaksięgowany",
+        etykieta_akcji="Zaksięguj",
+        cel_nawigacji="Dokumenty",
+        blokuje_zamkniecie=True,
+        blokuje_wysylke=True,
+        obchodzalna=False,
+        rozwiazanie=(
+            f"powiąż dokument #{dokument.id} z wpisem w księdze, na który "
+            "został zaksięgowany:\n"
+            f"        python -m eliczydlo dokumenty powiaz --id {dokument.id} "
+            "--encja-typ faktura_zakupu --encja-id N\n"
+            "    (--encja-typ: faktura_sprzedazy / faktura_zakupu / "
+            "wyciag_bankowy / srodek_trwaly — czym ten dokument faktycznie "
+            "jest w księdze; --encja-id: id tej encji w jej własnej tabeli); "
+            "wszystkie leżące wypisuje `python -m eliczydlo dokumenty lezace`"
+        ),
+    )
+
+
+def _problem_zakupu_niezaksiegowanego(
+    conn: sqlite3.Connection,
+    faktura: ksef_widok.WierszFakturyZakupu,
+    *,
+    ksiegi_handlowe: bool,
+    bez_wykonania: bool,
+    miesiac_naprawy: str,
+    dopisek: str,
+) -> Problem:
+    """Zakup z KSeF, który nie wszedł do ksiąg. `miesiac_naprawy` to miesiąc, w którym program wskazuje wpis w KPiR;
+    `dopisek` tłumaczy, czemu nie jest to miesiąc zakupu (zamknięty), i idzie za poleceniem."""
+    return Problem(
+        kod="zakup_niezaksiegowany",
+        krok=1,
+        priorytet="Wysoki",
+        numer_dokumentu=faktura.numer_faktury,
+        # Zdanie JEDNOLINIJKOWE. Cztery ekrany wkładają `opis`
+        # wprost do `QTableWidgetItem` (`kontrola_miesiaca.py`,
+        # `dokumenty.py`, `wysylki_miesiaca.py`, `bank.py`), a ten
+        # pokazuje wyłącznie pierwszą linię — polecenie z drugiej
+        # nie dochodziło do nikogo, kto patrzy na ekran, a wcięcie
+        # ośmiu spacji robiło dziurę w komórce. Polecenie mieszka
+        # w `rozwiazanie` (`QLabel`, `wysylki_miesiaca.py:585`),
+        # tak samo jak w `_pominiete_faktury_zakupu` niżej — to
+        # jest konwencja tego modułu.
+        opis=_opis_bez_wykonania(faktura)
+        if bez_wykonania
+        else (
+            f"Faktura zakupu {faktura.numer_faktury!r} pobrana z KSeF, "
+            f"jeszcze niezaksięgowana — sprzedawca: "
+            f"{faktura.sprzedawca_nazwa or '(brak)'} "
+            f"(NIP {faktura.sprzedawca_nip or '(brak)'}), brutto "
+            f"{formatuj_kwote(faktura.brutto)} zł, wystawiona "
+            f"{faktura.data_wystawienia}."
+        ),
+        etykieta_akcji="Zaksięguj",
+        cel_nawigacji="Faktury zakupu",
+        blokuje_zamkniecie=True,
+        blokuje_wysylke=True,
+        obchodzalna=False,
+        rozwiazanie=uslugi_ksiegi.wyjscie_bez_xml_zakupu(conn, faktura)
+        if bez_wykonania
+        else (
+            uslugi_ksiegi_dokumenty.droga_korekty_zaliczki(conn, faktura.id)
+            if ksiegi_handlowe and faktura.rodzaj_faktury == "KOR_ZAL"
+            else _ZALICZKA_W_WALUCIE_OBCEJ_BEZ_DEKRETU
+            if ksiegi_handlowe and faktura.rodzaj_faktury == "ZAL" and faktura.waluta != "PLN"
+            else (
+            (
+                "zadekretuj tę fakturę w dzienniku — dopóki nie wejdzie "
+                "do ksiąg, blokuje domknięcie miesiąca i wysyłkę:\n"
+                "        python -m eliczydlo ksiegi dekret zakup "
+                f"--faktura-id {faktura.id} "
+                f"{'--konto-zaliczek' if faktura.rodzaj_faktury == 'ZAL' else '--konto-kosztu'} KONTO "
+                "--termin RRRR-MM-DD --odliczenie pelne|brak|czesciowe "
+                "(czesciowe tylko z --proporcja P --podstawa-czesciowego "
+                "art90|szacunek_ust8|pojazd_86a|prewspolczynnik_86_2a) "
+                "--srodek-trwaly tak|nie\n"
+                "    (--odliczenie i --srodek-trwaly są OBOWIĄZKOWE i "
+                "nie mają wartości domyślnej: faktura nie mówi, czy "
+                "prawo do odliczenia jest pełne ani czy zakup dotyczy "
+                "środka trwałego, a to drugie rozstrzyga o kolumnach "
+                "K_40/K_41 zamiast K_42/K_43 w JPK_V7M)"
+            )
+            if ksiegi_handlowe
+            else (
+                "zaksięguj tę fakturę w KPiR — dopóki nie wejdzie do "
+                "księgi, blokuje zamknięcie miesiąca i wysyłkę:\n"
+                "        python -m eliczydlo kpir zaksieguj zakup "
+                f"--faktura-id {faktura.id} --miesiac {miesiac_naprawy}{dopisek}"
+            )
+            )
+        ),
+    )
+
+
 def _problemy_dokumenty_z_bazy(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, rok: int
 ) -> list[Problem]:
@@ -777,30 +879,8 @@ def _problemy_dokumenty_z_bazy(
                 )
             )
         else:
-            problemy.append(
-                Problem(
-                    kod="dokument_niepowiazany",
-                    krok=1,
-                    priorytet="Wysoki",
-                    numer_dokumentu=dokument.numer_dokumentu or f"dokument #{dokument.id}",
-                    opis="Dokument zarejestrowany, nigdzie niezaksięgowany",
-                    etykieta_akcji="Zaksięguj",
-                    cel_nawigacji="Dokumenty",
-                    blokuje_zamkniecie=True,
-                    blokuje_wysylke=True,
-                    obchodzalna=False,
-                    rozwiazanie=(
-                        f"powiąż dokument #{dokument.id} z wpisem w księdze, na który "
-                        "został zaksięgowany:\n"
-                        f"        python -m eliczydlo dokumenty powiaz --id {dokument.id} "
-                        "--encja-typ faktura_zakupu --encja-id N\n"
-                        "    (--encja-typ: faktura_sprzedazy / faktura_zakupu / "
-                        "wyciag_bankowy / srodek_trwaly — czym ten dokument faktycznie "
-                        "jest w księdze; --encja-id: id tej encji w jej własnej tabeli); "
-                        "wszystkie leżące wypisuje `python -m eliczydlo dokumenty lezace`"
-                    ),
-                )
-            )
+            problemy.append(_problem_dokumentu_niepowiazanego(dokument))
+
 
     # Spółka liczy zakup dniem, którym dekret go datuje (`data_ksiegowa_zakupu`: dzień operacji, a gdy ten leży
     # w zamkniętym okresie, dzień wystawienia), więc przegląda rok następny. JDG (KPiR) zostaje przy dniu
@@ -829,68 +909,13 @@ def _problemy_dokumenty_z_bazy(
         if not faktura.mozna_zaksiegowac:
             continue
         problemy.append(
-            Problem(
-                kod="zakup_niezaksiegowany",
-                krok=1,
-                priorytet="Wysoki",
-                numer_dokumentu=faktura.numer_faktury,
-                # Zdanie JEDNOLINIJKOWE. Cztery ekrany wkładają `opis`
-                # wprost do `QTableWidgetItem` (`kontrola_miesiaca.py`,
-                # `dokumenty.py`, `wysylki_miesiaca.py`, `bank.py`), a ten
-                # pokazuje wyłącznie pierwszą linię — polecenie z drugiej
-                # nie dochodziło do nikogo, kto patrzy na ekran, a wcięcie
-                # ośmiu spacji robiło dziurę w komórce. Polecenie mieszka
-                # w `rozwiazanie` (`QLabel`, `wysylki_miesiaca.py:585`),
-                # tak samo jak w `_pominiete_faktury_zakupu` niżej — to
-                # jest konwencja tego modułu.
-                opis=_opis_bez_wykonania(faktura)
-                if bez_wykonania
-                else (
-                    f"Faktura zakupu {faktura.numer_faktury!r} pobrana z KSeF, "
-                    f"jeszcze niezaksięgowana — sprzedawca: "
-                    f"{faktura.sprzedawca_nazwa or '(brak)'} "
-                    f"(NIP {faktura.sprzedawca_nip or '(brak)'}), brutto "
-                    f"{formatuj_kwote(faktura.brutto)} zł, wystawiona "
-                    f"{faktura.data_wystawienia}."
-                ),
-                etykieta_akcji="Zaksięguj",
-                cel_nawigacji="Faktury zakupu",
-                blokuje_zamkniecie=True,
-                blokuje_wysylke=True,
-                obchodzalna=False,
-                rozwiazanie=uslugi_ksiegi.wyjscie_bez_xml_zakupu(conn, faktura)
-                if bez_wykonania
-                else (
-                    uslugi_ksiegi_dokumenty.droga_korekty_zaliczki(conn, faktura.id)
-                    if ksiegi_handlowe and faktura.rodzaj_faktury == "KOR_ZAL"
-                    else _ZALICZKA_W_WALUCIE_OBCEJ_BEZ_DEKRETU
-                    if ksiegi_handlowe and faktura.rodzaj_faktury == "ZAL" and faktura.waluta != "PLN"
-                    else (
-                    (
-                        "zadekretuj tę fakturę w dzienniku — dopóki nie wejdzie "
-                        "do ksiąg, blokuje domknięcie miesiąca i wysyłkę:\n"
-                        "        python -m eliczydlo ksiegi dekret zakup "
-                        f"--faktura-id {faktura.id} "
-                        f"{'--konto-zaliczek' if faktura.rodzaj_faktury == 'ZAL' else '--konto-kosztu'} KONTO "
-                        "--termin RRRR-MM-DD --odliczenie pelne|brak|czesciowe "
-                        "(czesciowe tylko z --proporcja P --podstawa-czesciowego "
-                        "art90|szacunek_ust8|pojazd_86a|prewspolczynnik_86_2a) "
-                        "--srodek-trwaly tak|nie\n"
-                        "    (--odliczenie i --srodek-trwaly są OBOWIĄZKOWE i "
-                        "nie mają wartości domyślnej: faktura nie mówi, czy "
-                        "prawo do odliczenia jest pełne ani czy zakup dotyczy "
-                        "środka trwałego, a to drugie rozstrzyga o kolumnach "
-                        "K_40/K_41 zamiast K_42/K_43 w JPK_V7M)"
-                    )
-                    if ksiegi_handlowe
-                    else (
-                        "zaksięguj tę fakturę w KPiR — dopóki nie wejdzie do "
-                        "księgi, blokuje zamknięcie miesiąca i wysyłkę:\n"
-                        "        python -m eliczydlo kpir zaksieguj zakup "
-                        f"--faktura-id {faktura.id} --miesiac {okres}"
-                    )
-                    )
-                ),
+            _problem_zakupu_niezaksiegowanego(
+                conn,
+                faktura,
+                ksiegi_handlowe=ksiegi_handlowe,
+                bez_wykonania=bez_wykonania,
+                miesiac_naprawy=okres,
+                dopisek="",
             )
         )
 
@@ -898,6 +923,81 @@ def _problemy_dokumenty_z_bazy(
     problemy.extend(_problemy_duplikatow(conn, okres))
     problemy.extend(_problemy_rodzaju_ksef(conn, okres))
     return problemy
+
+
+def _pierwszy_otwarty_miesiac_roku(cfg: Konfiguracja, conn: sqlite3.Connection, zamkniety: str) -> str | None:
+    """Pierwszy miesiąc po `zamkniety` w tym samym roku, który nie jest zamknięty, albo `None`, gdy takiego nie ma."""
+    rok = int(zamkniety[:4])
+    for numer in range(int(zamkniety[5:7]) + 1, 13):
+        kandydat = f"{rok:04d}-{numer:02d}"
+        if not czy_miesiac_zamkniety(cfg, conn, kandydat):
+            return kandydat
+    return None
+
+
+def dowody_po_zamknieciu(cfg: Konfiguracja, conn: sqlite3.Connection, miesiace: list[str]) -> list[tuple[str, Problem]]:
+    """Dowody z zamkniętych miesięcy, które nadal czekają na wpis: dokument z datą tego miesiąca bez powiązania
+    i zakup z KSeF, który nie wszedł do ksiąg. Zwraca pary (miesiąc, Problem), w kolejności `miesiace`.
+
+    Zamknięty miesiąc nie przyjmuje wpisu, więc naprawa zakupu KPiR wskazuje pierwszy otwarty miesiąc roku wystawienia.
+    Filtry są te same co w `_problemy_dokumenty_z_bazy`. Dokument bez daty pomija, bo pokazuje go miesiąc bieżący.
+    Zakup bez dnia wykonania nie wchodzi, bo do zamkniętego miesiąca już nie wejdzie. Zakupy każdego roku i lista
+    dokumentów leżących czytają się raz na wywołanie, niezależnie od liczby miesięcy."""
+    if not miesiace:
+        return []
+    ksiegi_handlowe = _prowadzi_ksiegi(cfg)
+    lata = {int(m[:4]) for m in miesiace}
+    if ksiegi_handlowe:
+        # Spółka datuje zakup dniem, którym dekret go zapisuje, a ten może leżeć w roku następnym.
+        lata |= {rok + 1 for rok in lata}
+    zakupy = [f for rok in sorted(lata) for f in _zakupy_roku(conn, rok)]
+    if ksiegi_handlowe:
+        zakupy = [f for f in zakupy if not ksef_widok.wykonanie_nieustalone(f)]
+    dokumenty = [
+        d
+        for d in uslugi_dokumenty.lezace_bez_ksiegowania(conn)
+        if d.rodzaj in uslugi_dokumenty.RODZAJE_WYMAGAJACE_KSIEGOWANIA
+        and d.data_dokumentu
+        and not uslugi_dokumenty.kopia_zaksiegowanego_duplikatu(conn, d.id)
+    ]
+    pary: list[tuple[str, Problem]] = []
+    for miesiac in miesiace:
+        for dokument in dokumenty:
+            if _nalezy_do_okresu(dokument.data_dokumentu, miesiac):
+                pary.append((miesiac, _problem_dokumentu_niepowiazanego(dokument)))
+        for faktura in zakupy:
+            if not faktura.mozna_zaksiegowac:
+                continue
+            miesiac_zakupu = (
+                ksef_widok.data_ksiegowa_zakupu(conn, faktura).strftime("%Y-%m")
+                if ksiegi_handlowe
+                else faktura.data_wystawienia[:7]
+            )
+            if miesiac_zakupu != miesiac:
+                continue
+            if ksiegi_handlowe:
+                problem = _problem_zakupu_niezaksiegowanego(
+                    conn, faktura, ksiegi_handlowe=True, bez_wykonania=False, miesiac_naprawy=miesiac, dopisek=""
+                )
+            else:
+                otwarty = _pierwszy_otwarty_miesiac_roku(cfg, conn, miesiac)
+                if otwarty is None:
+                    naprawa = "RRRR-MM"
+                    dopisek = (
+                        f"\n    (miesiąc {miesiac} jest zamknięty, a w roku wystawienia nie ma otwartego miesiąca: "
+                        "wybierz otwarty miesiąc ręcznie)"
+                    )
+                else:
+                    naprawa = otwarty
+                    dopisek = (
+                        f"\n    (miesiąc {miesiac} jest zamknięty: wpis idzie w otwartym miesiącu {otwarty} "
+                        "roku wystawienia faktury)"
+                    )
+                problem = _problem_zakupu_niezaksiegowanego(
+                    conn, faktura, ksiegi_handlowe=False, bez_wykonania=False, miesiac_naprawy=naprawa, dopisek=dopisek
+                )
+            pary.append((miesiac, problem))
+    return pary
 
 
 #: Niezaksięgowana zaliczka w walucie obcej: program jej nie zadekretuje na konto zaliczek, więc nie podaje polecenia

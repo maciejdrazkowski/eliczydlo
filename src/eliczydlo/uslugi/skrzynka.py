@@ -373,6 +373,29 @@ def _okresy_do_konca(
 _KODY_POKRYTE_INDZIEJ = frozenset({"ksef_otwarta_proba", "call_off_zalegly"})
 
 
+def _pozycja_problemu(okres: str, problem: uslugi_rozliczenie.Problem) -> PozycjaSkrzynki | None:
+    """Karta skrzynki dla problemu miesiąca `okres` albo `None`, gdy kod jest pokryty w innym źródle."""
+    if problem.kod in _KODY_POKRYTE_INDZIEJ:
+        return None
+    blokuje = problem.blokuje_zamkniecie or problem.blokuje_wysylke
+    return PozycjaSkrzynki(
+        identyfikator=f"problem:{okres}:{problem.kod}:{_skrot(problem.numer_dokumentu)}",
+        kategoria="Zablokowane" if blokuje else "Do decyzji",
+        waga=problem.priorytet,
+        tytul=(
+            f"{problem.etykieta_akcji}: {problem.numer_dokumentu}"
+            if problem.numer_dokumentu
+            else problem.etykieta_akcji
+        ),
+        zdanie=problem.opis,
+        termin=None,
+        termin_tekst="",
+        zrodlo=problem.cel_nawigacji or "Rozliczenie miesiąca",
+        cel_nawigacji=problem.cel_nawigacji,
+        naprawa=problem.rozwiazanie,
+    )
+
+
 def _pozycje_rozliczenia(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, z_brakami_konfiguracji: bool = True
 ) -> tuple[PozycjaSkrzynki, ...]:
@@ -391,29 +414,9 @@ def _pozycje_rozliczenia(
 
     pozycje: list[PozycjaSkrzynki] = []
     for problem in bramka.problemy:
-        if problem.kod in _KODY_POKRYTE_INDZIEJ:
-            continue
-        blokuje = problem.blokuje_zamkniecie or problem.blokuje_wysylke
-        pozycje.append(
-            PozycjaSkrzynki(
-                identyfikator=(
-                    f"problem:{okres}:{problem.kod}:{_skrot(problem.numer_dokumentu)}"
-                ),
-                kategoria="Zablokowane" if blokuje else "Do decyzji",
-                waga=problem.priorytet,
-                tytul=(
-                    f"{problem.etykieta_akcji}: {problem.numer_dokumentu}"
-                    if problem.numer_dokumentu
-                    else problem.etykieta_akcji
-                ),
-                zdanie=problem.opis,
-                termin=None,
-                termin_tekst="",
-                zrodlo=problem.cel_nawigacji or "Rozliczenie miesiąca",
-                cel_nawigacji=problem.cel_nawigacji,
-                naprawa=problem.rozwiazanie,
-            )
-        )
+        karta = _pozycja_problemu(okres, problem)
+        if karta is not None:
+            pozycje.append(karta)
 
     if z_brakami_konfiguracji:
         for brak in bramka.braki_konfiguracji:
@@ -443,7 +446,8 @@ def _pozycje_rozliczenia_wstecz(
     """Problemy blokujące okresu i, gdy okres nie jest jawnie wybrany, także wcześniejszych
     niezamkniętych miesięcy (do `_MIESIECY_WSTECZ_ROZLICZENIA` wstecz). Bez tego zablokowany
     grudzień znika od 1 stycznia, a termin JPK (25.01) dalej obowiązuje i nikt tego nie widzi.
-    Miesiąc zamknięty pomija się: jego problemy nic już nie blokują. Wiersz wcześniejszego
+    Zamknięty miesiąc nie wraca z problemami blokującymi (nic już nie blokują), ale dowody, które w nim
+    czekają na wpis (`rozliczenie.dowody_po_zamknieciu`), wracają jako karty. Wiersz wcześniejszego
     miesiąca dostaje miesiąc w tytule, bo sam tego nie mówi. Braki konfiguracji nie zależą od miesiąca,
     więc wcześniejsze miesiące dokładają tylko swoje problemy; braki z bieżącego miesiąca już są w pozycjach."""
     pozycje = list(_pozycje_rozliczenia(cfg, conn, okres))
@@ -455,17 +459,27 @@ def _pozycje_rozliczenia_wstecz(
     except KonfiguracjaError:
         # Brak daty startu to braki konfiguracji, już wypisane w pozycjach; wtedy cofanie idzie jak dotąd.
         miesiac_startowy = None
+    koniec = uslugi_zaleglosci.koniec_podmiotu(cfg, conn)
+    zamkniete: list[str] = []
     for _ in range(_MIESIECY_WSTECZ_ROZLICZENIA):
         miesiac = _poprzedni_okres(miesiac)
         if miesiac_startowy is not None and miesiac < miesiac_startowy:
             # Przed startem działalności nie ma zobowiązań ani profilu do sprawdzenia, więc nie ma czego blokować.
             break
         if uslugi_zamkniecie.czy_miesiac_zamkniety(cfg, conn, miesiac):
+            # Zamknięty miesiąc nie przyjmuje problemów blokujących, ale dowód, który w nim czeka na wpis, dalej
+            # leży w ewidencji i idzie na skrzynkę przez `dowody_po_zamknieciu` (raz, po pętli).
+            if not uslugi_zaleglosci.okres_po_koncu(miesiac, koniec):
+                zamkniete.append(miesiac)
             continue
         pozycje.extend(
             replace(p, tytul=f"{p.tytul} ({miesiac})")
             for p in _pozycje_rozliczenia(cfg, conn, miesiac, z_brakami_konfiguracji=False)
         )
+    for miesiac_zamkniety, problem in uslugi_rozliczenie.dowody_po_zamknieciu(cfg, conn, zamkniete):
+        karta = _pozycja_problemu(miesiac_zamkniety, problem)
+        if karta is not None:
+            pozycje.append(replace(karta, tytul=f"{karta.tytul} ({miesiac_zamkniety})"))
     return tuple(pozycje)
 
 
