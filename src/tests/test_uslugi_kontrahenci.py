@@ -223,3 +223,29 @@ def test_sprawdz_rachunek_normalizuje_nip_i_zapisuje_pod_czystym_numerem(conn, c
     wynik = uslugi_kontrahenci.historia_weryfikacji_rachunku(conn, nip="1122003017", rachunek=rachunek)
     assert [w.request_id for w in wynik] == ["MF-NIP"]
     assert uslugi_kontrahenci.historia_weryfikacji_rachunku(conn, nip="112-200-30-17", rachunek=rachunek) == ()
+
+
+def test_sprawdzenie_bez_adresu_zostaje_na_liscie_kontrahentow(conn, cfg, kontekst):
+    """Wykaz zwraca status bez adresu: `sprawdz_i_zapisz_cache` zapisuje historię, a wiersza cache nie zapisuje.
+    Lista kontrahentów ma pokazać ten wynik, a nie go zgubić.
+
+    MUTACJA-DOWOD: lista oparta tylko o `kontrahenci_cache` — `wszyscy` zwraca pustą krotkę.
+    """
+
+    def _bez_adresu(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={"result": {"subject": {"name": "Firma bez adresu", "statusVat": "Czynny", "accountNumbers": []}}},
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(_bez_adresu)) as client:
+        uslugi_kontrahenci.sprawdz_i_zapisz_cache(
+            cfg, conn, "4444444444", date(2026, 8, 26), client=client, kontekst=kontekst
+        )
+
+    assert kontrahenci_cache.pobierz(conn, "4444444444") is None
+    (wiersz,) = kontrahenci_cache.wszyscy(conn)
+    assert wiersz.nip == "4444444444"
+    assert wiersz.status_vat == "Czynny"
+    assert wiersz.data_statusu == "2026-08-26"
+    assert wiersz.adres is None
