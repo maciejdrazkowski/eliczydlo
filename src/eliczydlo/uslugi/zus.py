@@ -1401,7 +1401,7 @@ def _zbierz_osoby(
         _dodaj_pozycje(zbior, pozycja, umowa.zakres, podstawa_chorobowa)
         if pozycja.skladki_fp_fgsp_nieznane:
             raise NieprawidloweDaneError(
-                f"Lista płac nr {pozycja.lista_plac_id} ma pozycję bez składek FP, FS i FGŚP, bo ustawa budżetowa nie "
+                f"Lista płac nr {lista.numer or lista.id} ma pozycję bez składek FP, FS i FGŚP, bo ustawa budżetowa nie "
                 "podaje na ten rok stawek. Przed DRA wykonaj `place lista przelicz-fp-fgsp --lista "
                 f"{pozycja.lista_plac_id}`.",
                 kod="place.brak_stawki_budzetowej",

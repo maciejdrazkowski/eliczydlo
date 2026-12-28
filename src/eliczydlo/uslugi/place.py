@@ -2870,11 +2870,12 @@ def _licz_pozycje(
         )
 
     if suma_miesiaca.skladki_nieznane_lista is not None:
+        id_z_flaga, numer_z_flaga = suma_miesiaca.skladki_nieznane_lista
         raise NieprawidloweDaneError(
-            f"Osoba ma w {data_wyplaty:%Y-%m} pozycję na liście płac nr {suma_miesiaca.skladki_nieznane_lista} bez "
+            f"Osoba ma w {data_wyplaty:%Y-%m} pozycję na liście płac nr {numer_z_flaga} bez "
             "składek FP, FS i FGŚP, bo ustawa budżetowa nie podaje na ten rok stawek. Nowa pozycja tej osoby liczyłaby "
             "FP od sumy, w której ta składka jest zerem. Po ustanowieniu stawek wykonaj "
-            f"`place lista przelicz-fp-fgsp --lista {suma_miesiaca.skladki_nieznane_lista}`.",
+            f"`place lista przelicz-fp-fgsp --lista {id_z_flaga}`.",
             kod="place.brak_stawki_budzetowej",
         )
 
@@ -5789,7 +5790,7 @@ def przelicz_fp_fgsp_listy(
         # Wiersze całego miesiąca wypłaty z zatwierdzonych list i tej listy, w kolejności dodania (jak sumy przy dodaniu).
         wiersze = conn.execute(
             "SELECT p.id, p.lista_plac_id, p.umowa_placowa_id, u.ubezpieczony_id, p.podstawa_spoeczna, p.fp_fs, p.fgsp, "
-            "p.koszt_pracodawcy, p.zwolniona_fp, p.skladki_fp_fgsp_nieznane, p.dni_przepracowane, l.id "
+            "p.koszt_pracodawcy, p.zwolniona_fp, p.skladki_fp_fgsp_nieznane, p.dni_przepracowane, l.id, l.numer "
             "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
             "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
             "WHERE substr(l.data_wyplaty, 1, 7) = ? AND (l.status = 'zatwierdzona' OR l.id = ?) ORDER BY p.id",
@@ -5798,7 +5799,7 @@ def przelicz_fp_fgsp_listy(
         for w in wiersze:
             if w[11] < lista_id and w[9] == 1 and w[3] in osoby:
                 raise NieprawidloweDaneError(
-                    f"Osoba ma w {miesiac} wcześniejszą pozycję na liście płac nr {w[11]} bez składek FP, FS i FGŚP. "
+                    f"Osoba ma w {miesiac} wcześniejszą pozycję na liście płac nr {w[12] or w[11]} bez składek FP, FS i FGŚP. "
                     f"Przelicz najpierw tę listę: `place lista przelicz-fp-fgsp --lista {w[11]}`.",
                     kod="place.brak_stawki_budzetowej",
                 )

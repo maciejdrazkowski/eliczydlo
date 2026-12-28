@@ -573,8 +573,8 @@ class SumyMiesiacaOsoby:
     #: Podstawa dobrowolnego chorobowego z tych pozycji (zlecenie z chorobowym w zakresie). Limit art. 20 ust. 3
     #: u.s.u.s. jest na osobę i miesiąc, więc od niego odejmuje się właśnie tę sumę.
     podstawa_chorobowa_dobrowolna: Decimal
-    #: Id pierwszej listy tego miesiąca z pozycją tej osoby bez składek FP, FS i FGŚP; None, gdy takiej nie ma.
-    skladki_nieznane_lista: int | None = None
+    #: (id, numer listy albo jej id tekstem, gdy numeru nie ma) pierwszej listy tego miesiąca z flagą tej osoby.
+    skladki_nieznane_lista: tuple[int, str] | None = None
 
 
 def _kup_staly_pozycji(
@@ -613,7 +613,7 @@ def sumy_miesiaca_osoby(
         "p.rodzaj_umowy, u.kup, u.pit2, "
         "EXISTS (SELECT 1 FROM zakres_skladek_umowy AS z "
         "WHERE z.umowa_placowa_id = u.id AND z.skladka = 'chorobowe'), p.zwolniona_fp, "
-        "p.skladki_fp_fgsp_nieznane, l.id "
+        "p.skladki_fp_fgsp_nieznane, l.numer, l.id "
         "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
         "WHERE substr(l.data_wyplaty, 1, 7) = ? AND u.ubezpieczony_id = ? "
@@ -625,15 +625,15 @@ def sumy_miesiaca_osoby(
     nieznane = False
     podstawa_chorobowa = Decimal(0)
     podstawa_fp = Decimal(0)
-    skladki_nieznane: int | None = None
+    skladki_nieznane: tuple[int, str] | None = None
     for (
         podstawa_w, _fp, kup_staly_w, pomniejszenie_w, kup, kup_autorski, rodzaj_w, kup_umowy, pit2, chorobowe_w,
-        zwolniona_w, nieznane_w, lista_w,
+        zwolniona_w, nieznane_w, numer_w, lista_w,
     ) in wiersze:
         # Podstawa pozycji zwolnionej z FP nie wchodzi do podstawy, od której następna pozycja liczy FP. NULL to
         # pozycja sprzed migracji 0482: jej podstawa liczy się jak dotychczas.
         if nieznane_w == 1 and skladki_nieznane is None:
-            skladki_nieznane = int(lista_w)
+            skladki_nieznane = (int(lista_w), str(numer_w) if numer_w else str(lista_w))
         if zwolniona_w != 1:
             podstawa_fp += Decimal(podstawa_w)
         if rodzaj_w == "umowa_zlecenia" and chorobowe_w:
