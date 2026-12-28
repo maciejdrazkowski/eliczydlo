@@ -540,6 +540,7 @@ def ustaw_adres_pit11(
         odswiez=EKRAN.sciezka,
         odswiez_sam=True,
         skrot_danych=True,
+        ustawia_stan=True,
     )
 
 

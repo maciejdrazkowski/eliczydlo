@@ -375,6 +375,28 @@ def test_post_usuwa_pomylkowego_wspolnika_i_zapisuje_dziennik(klient, csrf_sesji
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+def test_skladki_ponowny_zapis_po_innej_kwocie_zostawia_pierwsza_kwote(klient, csrf_sesji, ustawienia):
+    """A, B, A z jednym tokenem. Składki za miesiąc w bazie zostają z kwotą A, a wiersz jest jeden."""
+    assert _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/2").status_code == 200
+    for spoleczne in ("1000,00", "1100,00", "1000,00"):
+        odp = klient.post(
+            "/wspolnicy-spolki/skladki",
+            data={
+                "csrf": csrf_sesji,
+                "token_operacji": "token-skladki-ponownie-0123456789abcdef",
+                "wspolnik_id": "1",
+                "miesiac": "2027-01",
+                "spoleczne": spoleczne,
+                "zdrowotna": "400,00",
+            },
+        )
+        assert "Zapisano składki wspólnika za 2027-01" in odp.text, odp.text
+    assert wiersze(
+        ustawienia, "SELECT spoleczne_grosze, zdrowotna_grosze FROM skladki_wspolnika_spolki"
+    ) == [(100000, 40000)]
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
 def test_dwa_zapisy_skladek_z_tego_samego_formularza_daja_dwa_miesiace(klient, csrf_sesji, ustawienia):
     """Formularz składek zostaje z tym samym tokenem po pierwszym zapisie. Drugi zapis z innym miesiącem i kwotą
     to nowy wiersz: skrót danych odróżnia go od powtórki. Bez skrótu dostawał wynik pierwszego zapisu i nic nie zapisywał."""

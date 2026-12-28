@@ -70,6 +70,7 @@ import xmlschema
 import xmlschema.resources.xml_resource as xmlschema_xml_resource
 
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE
+from eliczydlo.core import xsd as xsd_modul
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.faktury.fa3 import buduj_fa3
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
@@ -85,6 +86,8 @@ def zablokuj_siec(monkeypatch):
     uzasadnienie w docstringu modułu. Każde `http(s)://` rzuca
     `URLError`; `file://` (lokalna rezolucja przez `uri_mapper`) przechodzi
     bez zmian."""
+    # Schemat zbudowany wcześniej w tym samym procesie nie dotyka już sieci, więc dowód offline by był pusty.
+    xsd_modul._schema.cache_clear()
     prawdziwy_urlopen = xmlschema_xml_resource.urlopen
 
     def zablokowany(url, *args, **kwargs):

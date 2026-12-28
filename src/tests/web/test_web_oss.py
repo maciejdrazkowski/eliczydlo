@@ -58,6 +58,8 @@ _FORMULARZE_ZAPISU = (
     ("/oss/korekta", "wynik-oss-korekta"),
     ("/oss/przelicz-wiersze", "wynik-oss-przelicz"),
     ("/oss/kurs-ebc", "wynik-oss-kurs"),
+    ("/oss/kwota-spoza-faktur", "wynik-oss-kwota-spoza"),
+    ("/oss/kwota-spoza-faktur-usun", "wynik-oss-kwota-usun"),
     ("/oss/zloz", "wynik-oss-zloz"),
     ("/oss/ioss-zgloszenie", "wynik-oss-ioss-zgloszenie"),
     ("/oss/ioss-zestawienie-dodaj", "wynik-oss-ioss-zestawienie-dodaj"),
@@ -236,6 +238,46 @@ def test_kurs_ebc_zapisuje_kurs_dnia(klient, konto, zegar, ustawienia, baza_ksie
     assert "Kurs EBC z 2027-03-31 zapisany." in odp.text
     wiersz = baza_ksiegowa.execute("SELECT dzien, kurs_pln, zrodlo FROM oss_kurs_ebc").fetchone()
     assert tuple(wiersz) == ("2027-03-31", "4.25", "EBC, kurs referencyjny")
+
+
+@pokrywa_mutacje("zapisz_kwote_spoza_faktur_oss")
+def test_kwota_spoza_faktur_zapisuje_kwote_do_dnia(klient, konto, zegar, ustawienia, baza_ksiegowa, monkeypatch):
+    # Dzień z zegara programu 31.03.2027: do_dnia 28.02.2027 już minął.
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 3, 31, 10, 0, tzinfo=UTC))
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/oss/kwota-spoza-faktur",
+        data={"csrf": csrf, "token_operacji": TOKEN, "rok": "2027", "kwota": "41000,00", "do_dnia": "2027-02-28"},
+    )
+    assert "Kwota spoza faktur za 2027 zapisana, obejmuje sprzedaż do 2027-02-28." in odp.text
+    rok, kwota, do_dnia = baza_ksiegowa.execute("SELECT rok, kwota, do_dnia FROM oss_kwota_spoza_faktur").fetchone()
+    assert (rok, Decimal(kwota), do_dnia) == (2027, Decimal("41000"), "2027-02-28")
+
+
+@pokrywa_mutacje("usun_kwote_spoza_faktur_oss")
+def test_kwota_spoza_faktur_usun_cofa_wpis_za_dzien(klient, konto, zegar, ustawienia, baza_ksiegowa, monkeypatch):
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 3, 31, 10, 0, tzinfo=UTC))
+    csrf = zaloguj(klient, zegar)
+    baza_ksiegowa.execute("INSERT INTO oss_kwota_spoza_faktur (rok, do_dnia, kwota) VALUES (2027, '2027-02-28', '41000.00')")
+    baza_ksiegowa.commit()
+    odp = klient.post(
+        "/oss/kwota-spoza-faktur-usun",
+        data={"csrf": csrf, "token_operacji": TOKEN, "rok": "2027", "do_dnia": "2027-02-28"},
+    )
+    assert "Wpis kwoty spoza faktur za 2027-02-28 cofnięty." in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM oss_kwota_spoza_faktur").fetchone()[0] == 0
+
+
+@pokrywa_mutacje("zapisz_kwote_spoza_faktur_oss")
+def test_kwota_spoza_faktur_zla_data_odmawia_i_nic_nie_zapisuje(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/oss/kwota-spoza-faktur",
+        data={"csrf": csrf, "token_operacji": "token-oss-kwota-zla-data", "rok": "2027", "kwota": "41000,00",
+              "do_dnia": "2026-12-31"},
+    )
+    assert "nie leży w roku 2027" in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM oss_kwota_spoza_faktur").fetchone()[0] == 0
 
 
 @pokrywa_mutacje("ustaw_kurs_ebc_oss")
