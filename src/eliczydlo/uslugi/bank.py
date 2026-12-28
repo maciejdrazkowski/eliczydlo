@@ -355,13 +355,23 @@ def zatwierdz_dopasowanie(
 
 
 def _lata_roznicy_kursowej(conn: sqlite3.Connection, pozycja_id: int) -> list[int]:
-    """Lata wpisów KPiR różnicy kursowej tej pozycji wyciągu (rok daty płatności)."""
+    """Lata wpisów KPiR różnicy kursowej tej pozycji wyciągu (`_rok_roznicy`)."""
     return sorted(
         {
-            int(r[0][:4])
-            for r in conn.execute("SELECT data_platnosci FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,))
+            _rok_roznicy(conn, data_platnosci, wpis_id)
+            for data_platnosci, wpis_id in conn.execute(
+                "SELECT data_platnosci, kpir_wpis_id FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)
+            ).fetchall()
         }
     )
+
+
+def _rok_roznicy(conn: sqlite3.Connection, data_platnosci: str, wpis_id: int | None) -> int:
+    """Rok eksportu KPiR dla wiersza różnicy kursowej: rok jego wpisu, a bez wpisu rok zapłaty. Wpis zapłaty przed
+    fakturą idzie w roku faktury (`kpir.roznice_kursowe._data_wpisu`), więc sam rok zapłaty bywa inny."""
+    if wpis_id is None:
+        return int(data_platnosci[:4])
+    return int(conn.execute("SELECT rok FROM kpir_wpis WHERE id = ?", (wpis_id,)).fetchone()[0])
 
 
 def cofnij_przypisanie(cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst) -> list[Path]:
@@ -596,9 +606,10 @@ def popraw_kwote_roznicy(
         )
         if ostrzezenia is None:
             return WynikPoprawyRoznicy(zmieniono=False, eksport=[])
-        rok = int(
-            conn.execute("SELECT data_platnosci FROM roznica_kursowa WHERE id = ?", (roznica_id,)).fetchone()[0][:4]
-        )
+        data_platnosci, wpis_id = conn.execute(
+            "SELECT data_platnosci, kpir_wpis_id FROM roznica_kursowa WHERE id = ?", (roznica_id,)
+        ).fetchone()
+        rok = _rok_roznicy(conn, data_platnosci, wpis_id)
         return WynikPoprawyRoznicy(zmieniono=True, eksport=eksportuj_po_zmianie(cfg, conn, rok), ostrzezenia=ostrzezenia)
 
 
