@@ -24,6 +24,7 @@ from eliczydlo.bledy import FakturyError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
+from eliczydlo.faktury.widok import WierszFaktury
 from eliczydlo.gui import dialogi_ksef
 from eliczydlo.gui.screens import faktury_sprzedaz as ekran_modul
 from eliczydlo.gui.screens.faktury_sprzedaz import EkranFakturySprzedazy
@@ -248,8 +249,20 @@ def test_srodowisko_offline_okno_nie_zaznacza_testu(qtbot, watek_offline, pomost
     ekran = EkranFakturySprzedazy(cfg, watek, stan)
     qtbot.addWidget(ekran)
     _odswiez(qtbot, pomost_zadan, ekran)
-    monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: SimpleNamespace(
-        id=faktura_id, numer="FV/2026/1", status="offline", srodowisko_offline=None))
+    wiersz = WierszFaktury(
+        id=faktura_id,
+        numer="FV/2026/1",
+        data_wystawienia="2026-12-01",
+        nabywca_nazwa=None,
+        nabywca_nip=None,
+        brutto=None,
+        status="offline",
+        status_opis="offline",
+        nr_ksef=None,
+        sciezka_pdf=None,
+        srodowisko_offline=None,
+    )
+    monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: wiersz)
     _wycisz_okna(monkeypatch)
 
     zlecenia: list[tuple[tuple, dict]] = []
