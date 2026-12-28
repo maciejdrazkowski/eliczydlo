@@ -311,7 +311,7 @@ _OPIS_PESEL_Z_WEJSCIA = "PESEL czyta się z wejścia standardowego (jedna linia)
 _PODATKI_POZA_BRAMA: frozenset[str] = frozenset(
     {
         "reguly", "gotowosc", "wplata", "urzady", "ile-odlozyc", "qr-przelew", "zawieszenie",
-        "podstawa-etatu", "podstawa-etatu-zamknij", "postepowanie", "decyzja", "zwiazek-zakupu",
+        "podstawa-etatu", "podstawa-etatu-zamknij", "osoba-popraw", "postepowanie", "decyzja", "zwiazek-zakupu",
         "rachunek-vat",
     }
 )
@@ -14702,6 +14702,30 @@ def _polecenie_podatki_osoba_przywroc(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_podatki_osoba_popraw(args: argparse.Namespace) -> int:
+    """`podatki osoba-popraw` — poprawka imienia i nazwiska osoby (literówka w kartotece). PESEL i okresy zostają;
+    okno i strona wołają tę samą usługę."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        komunikat = uslugi_podatki.popraw_osobe_ubezpieczenia(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"podatki osoba-popraw nr {args.ubezpieczony}"),
+            ubezpieczony_id=args.ubezpieczony,
+            imie=args.imie,
+            nazwisko=args.nazwisko,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(komunikat)
+    return 0
+
+
 def _polecenie_podatki_okres_podstawa(args: argparse.Namespace) -> int:
     """`podatki okres-podstawa` — poprawa zadeklarowanej podstawy okresu. Bez `--kwota` to brak
     deklaracji, a tryb składek wtedy odmawia."""
@@ -27056,6 +27080,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="przywróć dezaktywowaną osobę ubezpieczoną: odmawia, gdy osoba jest aktywna albo drugi właściciel byłby aktywny",
     )
     osoba_przywroc_parser.add_argument("--ubezpieczony", type=int, required=True, metavar="ID")
+    osoba_popraw_parser = podatki_sub.add_parser(
+        "osoba-popraw", help="popraw imię i nazwisko osoby ubezpieczonej (PESEL i okresy zostają)"
+    )
+    osoba_popraw_parser.add_argument("--ubezpieczony", type=int, required=True, metavar="ID")
+    osoba_popraw_parser.add_argument("--imie", required=True)
+    osoba_popraw_parser.add_argument("--nazwisko", required=True)
     okres_podstawa_parser = podatki_sub.add_parser(
         "okres-podstawa", help="popraw zadeklarowaną podstawę okresu (nie Małego ZUS Plus, tam jest mzp-zapisz)"
     )
@@ -30041,6 +30071,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_podatki_osoba_dezaktywuj(args)
         if args.podatki_polecenie == "osoba-przywroc":
             return _polecenie_podatki_osoba_przywroc(args)
+        if args.podatki_polecenie == "osoba-popraw":
+            return _polecenie_podatki_osoba_popraw(args)
         if args.podatki_polecenie == "okres-podstawa":
             return _polecenie_podatki_okres_podstawa(args)
         if args.podatki_polecenie == "okres-usun":

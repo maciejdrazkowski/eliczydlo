@@ -4689,6 +4689,26 @@ def dezaktywuj_osobe_ubezpieczenia(
     )
 
 
+def popraw_osobe_ubezpieczenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    ubezpieczony_id: int,
+    imie: str,
+    nazwisko: str,
+) -> str:
+    """Poprawka imienia i nazwiska osoby (CLI `podatki osoba-popraw`, okno, strona). Zwraca komunikat."""
+    return uslugi_podatki.popraw_osobe_ubezpieczenia(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        ubezpieczony_id=ubezpieczony_id,
+        imie=imie,
+        nazwisko=nazwisko,
+    )
+
+
 def przywroc_osobe_ubezpieczenia(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

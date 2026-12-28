@@ -140,6 +140,7 @@ ZAPISY_OKNA = frozenset(
         "dezaktywuj_osobe_ubezpieczenia",
         "zamknij_podstawe_etatu",
         "przywroc_osobe_ubezpieczenia",
+        "popraw_osobe_ubezpieczenia",
         "popraw_podstawe_okresu",
         "zapisz_podstawe_mzp",
         "zapisz_profil_podatkowy",

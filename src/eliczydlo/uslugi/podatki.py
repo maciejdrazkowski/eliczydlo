@@ -3746,6 +3746,33 @@ def dezaktywuj_osobe_ubezpieczenia(
     )
 
 
+def popraw_osobe_ubezpieczenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    ubezpieczony_id: int,
+    imie: str,
+    nazwisko: str,
+) -> str:
+    """Poprawia imię i nazwisko osoby w kartotece (CLI `podatki osoba-popraw`, okno, strona). PESEL i okresy zostają,
+    więc żadna składka ani DRA się nie zmienia. Dziennik ma dane sprzed i po. Zwraca komunikat dla użytkownika."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    with operacja(conn, kontekst), transakcja(conn):
+        przed = podatki_ubezpieczenie.popraw_osobe(
+            conn, ubezpieczony_id=ubezpieczony_id, imie=imie, nazwisko=nazwisko
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="ubezpieczony_poprawiony",
+            encja="ubezpieczony",
+            encja_id=ubezpieczony_id,
+            dane_przed={"imie": przed.imie, "nazwisko": przed.nazwisko},
+            dane_po={"imie": imie.strip(), "nazwisko": nazwisko.strip()},
+        )
+    return f"Poprawiono dane osoby nr {ubezpieczony_id}: {imie.strip()} {nazwisko.strip()}. PESEL i okresy zostają bez zmian."
+
+
 def przywroc_osobe_ubezpieczenia(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

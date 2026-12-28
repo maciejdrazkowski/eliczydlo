@@ -465,6 +465,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "szablon_cykliczny_znaczniki": "Zapisano znaczniki szablonu cyklicznego",
     "teka_ksiegowa": "Przygotowano tekę dla księgowej",
     "ubezpieczony_dezaktywowany": "Dezaktywowano ubezpieczonego",
+    "ubezpieczony_poprawiony": "Poprawiono dane osoby ubezpieczonej",
     "ubezpieczony_przywrocony": "Przywrócono ubezpieczonego",
     "ubezpieczony_zapisany": "Zapisano ubezpieczonego",
     "ulga_pit36_dodana": "Dodano ulgę PIT-36",
