@@ -422,6 +422,8 @@ def test_brakujace_kontrahenci_w_jednym_bledzie_a_sprzedaz_z_faktury(conn: sqlit
     tekst = str(wyjatek.value)
     for nip in _NIPY_ZAKUPOW_BEZ_CACHE:
         assert nip in tekst
+        # Gdy wykaz MF nie zwraca adresu, `sprawdz` niczego nie zapisuje: użytkownik musi wiedzieć o ręcznym dodaniu.
+        assert f"kontrahenci dodaj --nip {nip}" in tekst
     assert _NIP_GMINY not in tekst
     assert tekst.count("kontrahenci sprawdz ") == len(_NIPY_ZAKUPOW_BEZ_CACHE)
 
@@ -434,6 +436,61 @@ def test_brakujace_kontrahenci_w_jednym_bledzie_a_sprzedaz_z_faktury(conn: sqlit
     sprzedaz = [w for w in dane.wiersze if w.kol6_nazwa == "Gmina Testowa"]
     assert len(sprzedaz) == 1
     assert sprzedaz[0].kol7_adres == _ADRES_GMINY
+
+
+def test_odmowy_adresu_i_bez_faktury_zbieraja_sie_z_brakami_nip(conn: sqlite3.Connection, cfg):
+    """Trzy wiersze bez danych kontrahenta naraz. lp=1: przychód z kodem kraju DE bez faktury sprzedaży jako źródła.
+    lp=2: zakup spoza KSeF od dostawcy DE bez adresu. lp=3: wiersz z NIP-em, którego nie ma w cache. Jeden błąd musi
+    wymieniać wszystkie trzy. Przed poprawką odmowy z lp=1 i lp=2 przerywały generowanie od razu, więc lp=3 wychodził
+    dopiero w kolejnej próbie."""
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, status_walidacji_xsd,
+            zrodlo, kraj_dostawcy, dostawca_nr_vat, sprzedawca_adres
+        ) VALUES (NULL, 'INV-DE-1', '', 'Zagraniczny Dostawca GmbH', '1122003017',
+                  '2026-03-05', '2026-03-05', '2026-03-05', '2026-03-05',
+                  '200.00', '0', '200.00', 'PLN', 'x.xml', 'ok',
+                  'poza_ksef', 'DE', '123456789', NULL)
+        """
+    )
+    conn.commit()
+    faktura_id = db.wymagany_lastrowid(cur)
+    wiersze = (
+        (1, "DE123456789", "dowod_wewnetrzny", None),
+        (2, None, "faktura_zakupu", faktura_id),
+        (3, "PL1112223344", "dowod_wewnetrzny", None),
+    )
+    for lp, kol5, zrodlo_typ, zrodlo_id in wiersze:
+        conn.execute(
+            """
+            INSERT INTO kpir_wpis (
+                rok, lp, miesiac, data_zdarzenia, kol5_id_podatkowy_kraj, kol8_opis,
+                kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody, kol11_razem_przychod,
+                kol12_zakup_towarow, kol13_koszty_uboczne_zakupu, kol14_wynagrodzenia,
+                kol15_pozostale_wydatki, kol16_razem_wydatki, kol18_koszty_br, zrodlo_typ, zrodlo_id
+            ) VALUES (2026, ?, '2026-03', '2026-03-10', ?, 'Wpis do poprawy', '0', '0', '0',
+                      '0', '0', '0', '0', '0', '0', ?, ?)
+            """,
+            (lp, kol5, zrodlo_typ, zrodlo_id),
+        )
+    conn.commit()
+    for miesiac_nr in range(1, 13):
+        zamkniecie.zamknij_miesiac(conn, f"2026-{miesiac_nr:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(conn, rok=2026, data_spisu=date(2026, 12, 31), wartosc=Decimal("0"))
+
+    with pytest.raises(VatJpkError) as wyjatek:
+        pkpir.zbierz(conn, cfg, 2026)
+
+    tekst = str(wyjatek.value)
+    assert "lp=1" in tekst
+    assert "lp=2" in tekst
+    assert "lp=3" in tekst
+    assert "1112223344" in tekst
+    assert f"kpir zaksieguj adres-dostawcy --faktura {faktura_id} --adres ADRES" in tekst
 
 
 def test_brak_adresu_firmy_w_konfiguracji_blokuje(conn: sqlite3.Connection, cfg_bez_adresu_firmy):
