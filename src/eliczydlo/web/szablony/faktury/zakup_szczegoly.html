@@ -188,8 +188,8 @@
 </section>
 
 <section>
-  <h3>Podział korekty zbiorczej</h3>
-  <p class="przytlumiony">Gdy ta korekta koryguje kilka faktur pierwotnych, a XML nie dzieli jej kwoty, wpisz część przypadającą na każdą fakturę w formacie ID=KWOTA;ID=KWOTA. Suma części ma równać się kwocie korekty, a nowy podział zastępuje poprzedni. Dla korekty jednej faktury podział nie jest potrzebny.</p>
+  <h3>Podział korekty</h3>
+  <p class="przytlumiony">Gdy ta korekta koryguje kilka faktur pierwotnych, a XML nie dzieli jej kwoty, wpisz część przypadającą na każdą fakturę w formacie ID=KWOTA;ID=KWOTA. Suma części ma równać się kwocie korekty, a nowy podział zastępuje poprzedni. Podział wpisuje się też dla korekty jednej faktury spoza KSeF: wtedy podaj jedną część w formacie ID=KWOTA, z ID faktury pierwotnej tego samego sprzedawcy.</p>
   <form method="post" action="/faktury-zakup/{{ f.id }}/podzial-korekty" hx-post="/faktury-zakup/{{ f.id }}/podzial-korekty" hx-target="#wynik-podzial-korekty">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_podziel_korekte }}">

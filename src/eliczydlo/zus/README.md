@@ -128,7 +128,7 @@ Plik nosi klucz `wspolnik` (`ZUA-wspolnik-RRRR-MM-DD-KOD.xml`, identyfikator `ws
 ZUA i ZZA przy zbiegu z JDG wymagają tytułu składek w miesiącu wpisu (ta sama reguła co DRA): `wspolnik` zgłasza emerytalne, rentowe, wypadkowe i zdrowotną (VI p2, p3, p5 i VII) oraz chorobową wnioskiem w VIII, gdy odpowiedź w okresie to „tak”; `jdg` zgłasza się ZZA, tylko
 zdrowotną, bo składki społeczne płaci JDG. Przed końcem JDG bez tytułu zgłoszenie odmawia z `podatki.wspolnik_tytul_nieustalony`; po jej końcu tytułu nie ma. ZWUA nie zależy od tytułu.
 
-Zgłoszenia ZUA, ZZA i ZWUA wspólnika zapisują się w `wspolnik_zgloszenie`. Poprawka dat okresu i jego usunięcie odmawiają, gdy taki wiersz jest. Zgłoszenia przygotowane przed tą tabelą migracja 0360 odtwarza z dziennika po dacie w nazwie pliku (z kodem tytułu albo bez niego). Okres, którego daty zmieniono przed migracją, takiego wiersza nie dostaje.
+Zgłoszenia ZUA, ZZA i ZWUA wspólnika zapisują się w `wspolnik_zgloszenie`. Poprawka dat okresu i jego usunięcie odmawiają, gdy taki wiersz jest; poprawka z `--zgloszenie-nieaktualne` (okno i strona: pole zaznaczenia) zdejmuje zgłoszenia z bazy i oznacza ich pliki jako nieaktualne, a usunięcie okresu dalej odmawia. Zgłoszenia przygotowane przed tą tabelą migracja 0360 odtwarza z dziennika po dacie w nazwie pliku (z kodem tytułu albo bez niego). Okres, którego daty zmieniono przed migracją, takiego wiersza nie dostaje.
 
 ## Wspólnik w DRA właściciela
 

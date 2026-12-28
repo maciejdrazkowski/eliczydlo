@@ -351,7 +351,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_podzial_korekty.setEnabled(False)
         self._przycisk_podzial_korekty.setToolTip(
             "Wpisuje, jaka część kwoty zbiorczej korekty przypada na każdą fakturę pierwotną (metoda kasowa). "
-            "Dla faktury, która nie jest zbiorczą korektą, program odmawia."
+            "Dla korekty spoza KSeF, także jednej faktury, podział wpisuje się tak samo; dla innej faktury program odmawia."
         )
         self._przycisk_rr_rolnik = QPushButton("Rolnik VAT RR")
         self._przycisk_rr_zmien_rolnika = QPushButton("Zmień rolnika VAT RR")
