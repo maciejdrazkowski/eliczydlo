@@ -2358,6 +2358,34 @@ def test_korekta_z_zaleglym_zapisem_nie_daje_pobrania_zlozenia(spolka_jpk, monke
     assert odmowa.value.kod == "jpk.plik_zalegly_zapis"
 
 
+def test_korekta_przy_zaleglym_zlozeniu_odmawia_i_nie_dopisuje_wpisu(spolka_jpk, monkeypatch):
+    """Złożenie zapisało się w dzienniku, ale plik nie trafił na dysk. Korekta do takiego złożenia nie może powstać:
+    urząd nie dostał złożenia, na które korekta by się powoływała. Odmowa `jpk.plik_zalegly_zapis` przychodzi przed
+    zapisem, więc wpis `jpk.kr_pd.korekta` nie powstaje. Warunek chroni tań odmowa, nie kolejka: bez niego korekta
+    zapisałaby się przed złożeniem na dysku."""
+    cfg, conn, okres_id = spolka_jpk
+    _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    _odmowa_zapisu_pliku(monkeypatch)
+    with pytest.raises(PlikWynikuError):
+        uslugi_jpk_kr_pd.generuj(
+            cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU), data_wytworzenia=DATA_WYTWORZENIA,
+        )
+    monkeypatch.undo()
+    przed = conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'jpk.kr_pd.korekta'").fetchone()[0]
+
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_jpk_kr_pd.generuj(
+            cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+            data_wytworzenia=DATA_WYTWORZENIA, korekta=True,
+        )
+
+    assert blad.value.kod == "jpk.plik_zalegly_zapis"
+    assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'jpk.kr_pd.korekta'").fetchone()[0] == przed
+    assert conn.execute("SELECT COUNT(*) FROM plik_oczekujacy").fetchone()[0] == 1
+
+
 def test_dwie_korekty_w_jednej_transakcji_dostaja_rozne_nazwy(spolka_jpk):
     """Pierwsza korekta czeka w `plik_oczekujacy`, a jej plik jeszcze nie powstał na dysku. Druga korekta w tej samej
     transakcji musi zająć `_korekta2`. Przed poprawką obie dostawały `_korekta`, więc druga nadpisałaby pierwszą."""
