@@ -135,7 +135,8 @@ def test_pomoc_pelnoletniego_rozroznia_pkt2_i_pkt3(repo, capsys):
     życia, z warunkiem z ust. 4e). Przed poprawką pomoc tego nie mówiła."""
     with pytest.raises(SystemExit):
         _uruchom(repo, "podatki", "pit36-ulgi", "dodaj", "--help")
-    pomoc = capsys.readouterr().out
+    # argparse zawija długi tekst pomocy, więc spacje są normalizowane, zanim szukamy fraz.
+    pomoc = " ".join(capsys.readouterr().out.split())
     assert "zasiłek" in pomoc and "renta socjalna" in pomoc
     assert "ust. 4e" in pomoc
 
