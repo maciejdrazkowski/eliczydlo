@@ -18,11 +18,16 @@ import pytest
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.ksiegi import osoba
 from eliczydlo.podatki import cit_straty
+from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import cit8 as uslugi_cit8
 from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from eliczydlo.uslugi.ksiegi import PozycjaBilansuOtwarcia, PozycjaDekretu
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, potwierdz_stawke_cit_testowo
 
 
 @pytest.fixture
@@ -37,6 +42,60 @@ def spolka(tmp_path: Path):
     )
     conn = db.polacz(wynik.sciezka_bazy)
     yield conn, core_config.wczytaj(tmp_path / "spolka")
+    conn.close()
+
+
+@pytest.fixture
+def spolka_z_ksiegami(tmp_path: Path):
+    """Spółka z okresem 2026, planem kont, bilansem otwarcia i profilem CIT: dochód liczy się z ksiąg."""
+    start = date(2026, 1, 1)
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie spółki"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=start,
+        forma_prawna="sp_zoo",
+    )
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    conn = db.polacz(wynik.sciezka_bazy)
+    kontekst = kontekst_testowy("przygotowanie ksiąg")
+    osoba.ustal(conn, nazwa="Anna Testowa", od=start)
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=start)
+    okres_id = ksiegi_model.otworz_okres(conn, nazwa="2026", data_od=start, data_do=date(2026, 12, 31))
+    uslugi_ksiegi.ustal_polityke_rachunkowosci(
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=start,
+        uchwala_data=date(2025, 12, 15),
+        uchwala_oznaczenie="Uchwała nr 1/2026 Zgromadzenia Wspólników",
+        zalacznik_sprawozdania="5",
+        wariant_rzis="porownawczy",
+        odroczony_podatek="pominiety",
+        amortyzacja_bilansowa="wlasna",
+        prog_istotnosci_rmk=Decimal("500.00"),
+        leasing="podatkowy",
+        rachunek_przeplywow="pominiety",
+    )
+    uslugi_ksiegi.wprowadz_bilans_otwarcia(
+        conn,
+        kontekst=kontekst,
+        okres_id=okres_id,
+        pozycje=[
+            PozycjaBilansuOtwarcia(konto_numer="130", strona="Wn", kwota=Decimal("20000.00")),
+            PozycjaBilansuOtwarcia(konto_numer="800", strona="Ma", kwota=Decimal("20000.00")),
+        ],
+    )
+    uslugi_cit.ustal_profil(
+        conn,
+        kontekst=kontekst_testowy("kartoteka CIT"),
+        obowiazuje_od=start,
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód poniżej limitu — protokół ZW nr 3/2026",
+    )
+    potwierdz_stawke_cit_testowo(conn)
+    yield conn, cfg
     conn.close()
 
 
@@ -272,9 +331,10 @@ def test_zysk_po_roku_usuwa_zamkniety_wiersz_straty(spolka):
     assert _straty(conn) == []
 
 
-def test_zmiana_wyniku_po_odliczeniu_odmawia_bez_zmiany_wiersza(spolka):
-    conn, cfg = spolka
-    _uzgodnij(conn, na_dzien=date(2027, 4, 1), dochod="-30000")
+def test_zmiana_wyniku_po_odliczeniu_odmawia_bez_zmiany_wiersza(spolka_z_ksiegami):
+    conn, cfg = spolka_z_ksiegami
+    _koszt(conn, date(2026, 6, 30), Decimal("30000.00"))
+    _eksport_straty(conn, cfg, na_dzien=date(2027, 4, 1))
     _odlicz(conn, cfg, rok_powstania=2026, rok=2027, kwota="10000,00")
     with pytest.raises(PodatkiError) as blad:
         _uzgodnij(conn, na_dzien=date(2027, 4, 2), dochod="-20000")
@@ -291,10 +351,11 @@ def test_wpis_czlowieka_rozny_od_ksiag_odmawia(spolka):
     assert _straty(conn) == [(2026, 10000000, "wpis_czlowieka")]
 
 
-def test_poprawka_ksiag_po_odliczeniu_wskazuje_usuniecie_i_po_nim_przechodzi(spolka):
+def test_poprawka_ksiag_po_odliczeniu_wskazuje_usuniecie_i_po_nim_przechodzi(spolka_z_ksiegami):
     """Zysk po poprawce ksiąg, a odliczenie już wpisane: odmowa podaje polecenie usunięcia, po usunięciu eksport przechodzi."""
-    conn, cfg = spolka
-    _uzgodnij(conn, na_dzien=date(2027, 4, 1), dochod="-30000")
+    conn, cfg = spolka_z_ksiegami
+    _koszt(conn, date(2026, 6, 30), Decimal("30000.00"))
+    _eksport_straty(conn, cfg, na_dzien=date(2027, 4, 1))
     _odlicz(conn, cfg, rok_powstania=2026, rok=2027, kwota="10000,00")
     with pytest.raises(PodatkiError) as blad:
         _uzgodnij(conn, na_dzien=date(2027, 4, 2), dochod="5000")
@@ -392,6 +453,66 @@ def test_reczny_zapis_straty_z_zamknietego_roku_odmawia_bez_zmiany(spolka):
     assert blad.value.kod == "podatki.cit_strata_zamknieta"
     assert _straty(conn) == [(2026, 3000000, "zamkniety_rok")]
     assert _dziennik(conn, "cit_strata_zapisana") == 0
+
+
+def _koszt(conn, data: date, kwota: Decimal) -> None:
+    """Koszt usługi obcej: 402 (Wn) i zobowiązanie 210 (Ma)."""
+    uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst_testowy("koszt CIT"),
+        data_operacji=data,
+        data_zaksiegowania=data,
+        opis="Koszt testowy",
+        pozycje=[
+            PozycjaDekretu(konto_numer="402", strona="Wn", kwota=kwota),
+            PozycjaDekretu(konto_numer="210", strona="Ma", kwota=kwota),
+        ],
+    )
+
+
+def _przychod(conn, data: date, kwota: Decimal) -> None:
+    """Sprzedaż: należność 200 (Wn) i przychód 700 (Ma)."""
+    uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst_testowy("sprzedaż CIT"),
+        data_operacji=data,
+        data_zaksiegowania=data,
+        opis="Sprzedaż testowa",
+        pozycje=[
+            PozycjaDekretu(konto_numer="200", strona="Wn", kwota=kwota),
+            PozycjaDekretu(konto_numer="700", strona="Ma", kwota=kwota),
+        ],
+    )
+
+
+def _eksport_straty(conn, cfg, *, na_dzien: date) -> None:
+    """Uzgodnienie straty zamkniętego roku z dochodem policzonym z ksiąg, tak jak w eksporcie CIT-8."""
+    okres = uslugi_cit8._okres_roku(conn, 2026)
+    dochod = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres.id).dochod.dochod
+    uslugi_cit8._uzgodnij_strate_zamknietego_roku(conn, okres=okres, rok=2026, dochod=dochod, na_dzien=na_dzien)
+
+
+def test_odliczenie_straty_z_zamknietego_roku_przy_zgodnych_ksiegach_przechodzi(spolka_z_ksiegami):
+    # Liczby ręcznie: koszt 60 000 zł, strata 2026 = 60 000 zł; odliczenie 10 000 zł za 2027 mieści się w 50%.
+    conn, cfg = spolka_z_ksiegami
+    _koszt(conn, date(2026, 6, 30), Decimal("60000.00"))
+    _eksport_straty(conn, cfg, na_dzien=date(2027, 4, 1))
+    _odlicz(conn, cfg, rok_powstania=2026, rok=2027, kwota="10000,00")
+    assert _liczba_odliczen(conn) == 1
+
+
+def test_odliczenie_straty_z_zamknietego_roku_po_zmianie_ksiag_odmawia(spolka_z_ksiegami):
+    # Liczby ręcznie: koszt 60 000 zł, eksport zapisuje stratę 60 000 zł. Potem przychód 10 000 zł w 2026 r.
+    # daje dochod -50 000 zł, a strata w tabeli nadal 60 000 zł: odliczenie nie może się zapisać.
+    conn, cfg = spolka_z_ksiegami
+    _koszt(conn, date(2026, 6, 30), Decimal("60000.00"))
+    _eksport_straty(conn, cfg, na_dzien=date(2027, 4, 1))
+    assert _straty(conn) == [(2026, 6000000, "zamkniety_rok")]
+    _przychod(conn, date(2026, 9, 30), Decimal("10000.00"))
+    with pytest.raises(PodatkiError) as blad:
+        _odlicz(conn, cfg, rok_powstania=2026, rok=2027, kwota="10000,00")
+    assert blad.value.kod == "podatki.cit_strata_niezgodna"
+    assert _liczba_odliczen(conn) == 0
 
 
 def test_usuniecie_nieistniejacej_straty_odmawia(spolka):
