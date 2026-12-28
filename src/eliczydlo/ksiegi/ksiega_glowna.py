@@ -46,7 +46,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from eliczydlo.bledy import KsiegiError
+from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
 from eliczydlo.ksiegi import plan_kont
 from eliczydlo.ksiegi.model import (
     STATUSY_W_KSIEGACH,
@@ -251,12 +251,13 @@ def ksiega_konta(
     poprawnej odpowiedzi, więc program nie ma jej wybierać."""
     koniec = okres.data_do if na_dzien is None else na_dzien
     if koniec < okres.data_od or koniec > okres.data_do:
-        raise ValueError(
+        raise NieprawidloweDaneError(
             f"Dzień {koniec.isoformat()} leży poza okresem obrotowym "
             f"„{okres.nazwa}” ({okres.data_od.isoformat()}–"
             f"{okres.data_do.isoformat()}). Wskaż dzień z tego okresu albo "
             "okres obejmujący ten dzień — księga konta liczona jest zawsze "
-            "wewnątrz jednego okresu."
+            "wewnątrz jednego okresu.",
+            kod="ksiegi.data_poza_okresem",
         )
 
     konto = plan_kont.konto(conn, konto_numer)

@@ -44,6 +44,7 @@ from eliczydlo.web.ekrany import (
     strona_ekranu,
 )
 from eliczydlo.web.okres_miesiaca import nawigacja_okresu
+from eliczydlo.web.wynik_strony import widok_wyniku
 
 router = APIRouter()
 EKRAN = Ekran(klucz="skrzynka", sciezka="/skrzynka")
@@ -259,68 +260,82 @@ def skrzynka(request: Request) -> Response:
     if kategoria not in (WSZYSTKIE, *KATEGORIE):
         raise HTTPException(status_code=400, detail=f"Nieznana kategoria: {kategoria!r}.")
     with otworz(request, EKRAN) as kon:
-        try:
-            dane = polecenia.pobierz_skrzynke_pracy(kon.cfg, kon.conn, okres, kontekst=kon.kontekst("skrzynka"))
-        except ValueError as blad:
-            raise HTTPException(status_code=400, detail=str(blad)) from blad
-        decyzje = polecenia.lista_decyzji_organu(
-            kon.cfg, kon.conn, kontekst=kon.kontekst("skrzynka: decyzje organu o ratach")
-        )
-        wnioski = polecenia.lista_wnioskow_rachunek_vat(
-            kon.cfg, kon.conn, kontekst=kon.kontekst("skrzynka: wnioski o środki z rachunku VAT")
-        )
-        obnizenia = polecenia.lista_obnizen_zobowiazania_vat(
-            kon.cfg, kon.conn, kontekst=kon.kontekst("skrzynka: zapłaty z rachunku VAT")
-        )
-        handlowe = prowadzi_ksiegi_handlowe(kon.cfg)
-        spolka_cywilna = uslugi_spolka.jest_spolka_cywilna(kon.cfg)
-        przeksztalcenie = _widok_przeksztalcenia(kon) if handlowe else None
-        zawieszenia = [
+        return _strona_skrzynki(request, kon, okres, kategoria)
+
+
+def _strona_skrzynki(
+    request: Request,
+    kon: KontekstEkranu,
+    okres: str,
+    kategoria: str,
+    *,
+    wynik: dict[str, str] | None = None,
+    status: int = 200,
+) -> Response:
+    """Strona skrzynki dla okresu i kategorii. `wynik` to wynik operacji z POST (`web.wynik_strony`), który zostaje
+    na stronie zamiast przekierowania."""
+    try:
+        dane = polecenia.pobierz_skrzynke_pracy(kon.cfg, kon.conn, okres, kontekst=kon.kontekst("skrzynka"))
+    except ValueError as blad:
+        raise HTTPException(status_code=400, detail=str(blad)) from blad
+    decyzje = polecenia.lista_decyzji_organu(
+        kon.cfg, kon.conn, kontekst=kon.kontekst("skrzynka: decyzje organu o ratach")
+    )
+    wnioski = polecenia.lista_wnioskow_rachunek_vat(
+        kon.cfg, kon.conn, kontekst=kon.kontekst("skrzynka: wnioski o środki z rachunku VAT")
+    )
+    obnizenia = polecenia.lista_obnizen_zobowiazania_vat(
+        kon.cfg, kon.conn, kontekst=kon.kontekst("skrzynka: zapłaty z rachunku VAT")
+    )
+    handlowe = prowadzi_ksiegi_handlowe(kon.cfg)
+    spolka_cywilna = uslugi_spolka.jest_spolka_cywilna(kon.cfg)
+    przeksztalcenie = _widok_przeksztalcenia(kon) if handlowe else None
+    zawieszenia = [
+        {
+            "nr": str(z.id),
+            "od": z.od.isoformat(),
+            "do": z.do.isoformat() if z.do else "odwołania",
+            "podstawa": z.podstawa,
+        }
+        for z in polecenia.lista_zawieszen(kon.cfg, kon.conn, kontekst=kon.kontekst("skrzynka: zawieszenia"))
+    ]
+    pozycje = [p for p in dane.pozycje if kategoria == WSZYSTKIE or p.kategoria == kategoria]
+    widoki = []
+    for p in pozycje:
+        klucz = klucz_celu(p.cel_nawigacji, handlowe, spolka_cywilna) if p.cel_nawigacji else None
+        widoki.append(
             {
-                "nr": str(z.id),
-                "od": z.od.isoformat(),
-                "do": z.do.isoformat() if z.do else "odwołania",
-                "podstawa": z.podstawa,
+                "termin": p.termin_tekst or BRAK,
+                "tytul": p.tytul,
+                "zdanie": p.zdanie,
+                "zrodlo": p.zrodlo,
+                "kategoria": p.kategoria,
+                "waga_napis": p.waga_napis,
+                "waga_rodzaj": RODZAJE_WAGI.get(p.waga, "neutralny"),
+                "naprawa": p.naprawa,
+                "cel": p.cel_nawigacji,
+                "cel_adres": sciezka_ekranu(request, klucz, kon.cfg) if klucz else None,
+                "potwierdz_id": (
+                    p.identyfikator if p.identyfikator.startswith(uslugi_monitoring.PREFIKS_POZYCJI) else None
+                ),
+                "potwierdz_pkd": p.identyfikator == uslugi_skrzynka.IDENTYFIKATOR_PKD,
             }
-            for z in polecenia.lista_zawieszen(kon.cfg, kon.conn, kontekst=kon.kontekst("skrzynka: zawieszenia"))
-        ]
-        pozycje = [p for p in dane.pozycje if kategoria == WSZYSTKIE or p.kategoria == kategoria]
-        widoki = []
-        for p in pozycje:
-            klucz = klucz_celu(p.cel_nawigacji, handlowe, spolka_cywilna) if p.cel_nawigacji else None
-            widoki.append(
-                {
-                    "termin": p.termin_tekst or BRAK,
-                    "tytul": p.tytul,
-                    "zdanie": p.zdanie,
-                    "zrodlo": p.zrodlo,
-                    "kategoria": p.kategoria,
-                    "waga_napis": p.waga_napis,
-                    "waga_rodzaj": RODZAJE_WAGI.get(p.waga, "neutralny"),
-                    "naprawa": p.naprawa,
-                    "cel": p.cel_nawigacji,
-                    "cel_adres": sciezka_ekranu(request, klucz, kon.cfg) if klucz else None,
-                    "potwierdz_id": (
-                        p.identyfikator if p.identyfikator.startswith(uslugi_monitoring.PREFIKS_POZYCJI) else None
-                    ),
-                    "potwierdz_pkd": p.identyfikator == uslugi_skrzynka.IDENTYFIKATOR_PKD,
-                }
-            )
-        # Zdarzenia czyta się przy otwartym połączeniu: `strona_ekranu` poniżej działa już po zamknięciu `with`.
-        zdarzenia_do_wycofania = [
-            {"id": str(wpis_id), "tekst": f"{zdarzenie.rodzaj} z {zdarzenie.data.isoformat()}"}
-            for wpis_id, zdarzenie in polecenia.zdarzenia_podmiotu_z_id(
-                kon.cfg, kon.conn, kontekst=kon.kontekst("strona: skrzynka, daty zdarzeń do wycofania")
-            )
-        ]
+        )
+    zdarzenia_do_wycofania = [
+        {"id": str(wpis_id), "tekst": f"{zdarzenie.rodzaj} z {zdarzenie.data.isoformat()}"}
+        for wpis_id, zdarzenie in polecenia.zdarzenia_podmiotu_z_id(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("strona: skrzynka, daty zdarzeń do wycofania")
+        )
+    ]
     return strona_ekranu(
         request,
         kon,
         "skrzynka/lista.html",
         {
+            "wynik": wynik,
             "okres": dane.okres,
             "okres_pole": okres,
-            "nawigacja_miesiaca": nawigacja_okresu(dane.okres, {"kategoria": kategoria}),
+            "nawigacja_miesiaca": nawigacja_okresu(dane.okres, {"kategoria": kategoria}, sciezka=EKRAN.sciezka),
             "kategoria": kategoria,
             "liczniki": [{"nazwa": nazwa, "ile": str(ile), "wybrana": nazwa == kategoria} for nazwa, ile in dane.liczniki],
             "ostrzezenie": ostrzezenie_zrodel(dane),
@@ -362,6 +377,7 @@ def skrzynka(request: Request) -> Response:
                 rejestr_regul.ZAWIESZENIE_KRS_MAKS_MIESIECY, kon.teraz.date()
             ),
         },
+        status=status,
     )
 
 
@@ -393,6 +409,22 @@ def kalendarz(
         wykonaj=wykonaj,
         wroc=EKRAN.sciezka,
     )
+
+
+def _odpowiedz_obnizenia(
+    request: Request, kon: KontekstEkranu, wynik: dict[str, Any], stan: operacje.StanOperacji, *, tytul: str, zawsze: bool
+) -> Response:
+    """Wynik zapisu albo usunięcia obniżenia z art. 108d. 303 na skrzynkę gubi tekst, więc program zostawia go na stronie,
+    gdy ma coś do powiedzenia ponad potwierdzenie: zdanie o korekcie deklaracji po przyjętym JPK (`uwaga`) albo, przy
+    `zawsze`, przypomnienie o ponownym wygenerowaniu JPK z P_67, które idzie przy każdym usunięciu. Bez tego 303."""
+    if "blad" in wynik:
+        raise HTTPException(status_code=409, detail=str(wynik["blad"]))
+    uwaga = str(wynik.get("uwaga", ""))
+    if not uwaga and not zawsze:
+        return RedirectResponse(EKRAN.sciezka, status_code=303)
+    tekst = " ".join(czesc for czesc in (str(wynik["tekst"]), uwaga) if czesc)
+    opis, kod = widok_wyniku({"tekst": tekst}, stan, tytul)
+    return _strona_skrzynki(request, kon, "", WSZYSTKIE, wynik=opis, status=kod)
 
 
 def _przekierowanie_albo_409(wynik: dict[str, Any]) -> Response:
@@ -518,13 +550,15 @@ def rachunek_obnizenie_dodaj(
                 w_calosci_z_rachunku_vat=w_calosci_z_rachunku_vat == "tak",
                 kontekst=kon.kontekst("strona: zapłata z rachunku VAT przed terminem"),
             )
-            return {"tekst": f"Zapisano zapłatę z rachunku VAT nr {nowy} (okres {okres_vat})."}
+            return {"tekst": f"Zapisano zapłatę z rachunku VAT nr {nowy.id} (okres {okres_vat}).", "uwaga": nowy.uwaga}
 
-        odpowiedz, _stan = operacje.jednorazowo(
+        wynik, stan = operacje.jednorazowo(
             kon.ust, "skrzynka_rachunek_obnizenie", token_operacji, wykonaj, odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return _przekierowanie_albo_409(odpowiedz)
+        return _odpowiedz_obnizenia(
+            request, kon, wynik, stan, tytul="Zapłata z rachunku VAT", zawsze=False
+        )
 
 
 @router.post(f"{EKRAN.sciezka}/rachunek/obnizenie/usun")
@@ -542,19 +576,22 @@ def rachunek_obnizenie_usun(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            polecenia.usun_obnizenie_zobowiazania_vat(
+            uwaga = polecenia.usun_obnizenie_zobowiazania_vat(
                 kon.cfg,
                 kon.conn,
                 obnizenie_id=identyfikator,
                 kontekst=kon.kontekst("strona: usunięcie wpisu obniżenia z rachunku VAT"),
             )
-            return {"tekst": f"Usunięto wpis obniżenia nr {identyfikator}. Plik JPK z P_67 za ten okres trzeba wygenerować ponownie."}
+            return {
+                "tekst": f"Usunięto wpis obniżenia nr {identyfikator}. Plik JPK z P_67 za ten okres trzeba wygenerować ponownie.",
+                "uwaga": uwaga,
+            }
 
-        odpowiedz, _stan = operacje.jednorazowo(
+        wynik, stan = operacje.jednorazowo(
             kon.ust, "skrzynka_rachunek_obnizenie_usun", token_operacji, wykonaj, odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return _przekierowanie_albo_409(odpowiedz)
+        return _odpowiedz_obnizenia(request, kon, wynik, stan, tytul="Usunięcie wpisu obniżenia", zawsze=True)
 
 
 @router.post(f"{EKRAN.sciezka}/zdarzenie")
