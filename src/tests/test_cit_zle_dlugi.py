@@ -26,6 +26,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
+from eliczydlo.ksiegi.bilans_otwarcia import PozycjaBilansuOtwarcia
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
@@ -1380,3 +1381,183 @@ def test_kwartalne_zaliczki_odwracaja_zmniejszenie_do_konca_kwartalu(spolka) -> 
         ("nkup", "2027-07-29", 100000),
         ("koszt_podatkowy_spoza_ksiag", "2027-07-29", 100000),
     ]
+
+
+# --- Rozrachunek z bilansu otwarcia: bez faktury z dekretem, kwotę i datę faktury podaje człowiek ---
+
+_NIP_BILANSU = "1111111111"
+_TERMIN_BILANSU = date(2027, 1, 10)  # 90. dzień: 21 + 28 + 31 + 10 = 90 dni od terminu, czyli 10.04.2027
+_DZIEN_90_BILANSU = "2027-04-10"
+
+
+def _rozrachunek_z_bilansu(conn: sqlite3.Connection, okres_id: int, *, rodzaj: str) -> int:
+    """Rozrachunek bez faktury: saldo 1230,00 zł z bilansu otwarcia, termin 10.01.2027.
+
+    Zobowiązanie: Wn 130 (bank), Ma 210.<NIP>. Należność: Wn 200.<NIP>, Ma 800. Zapis nie ma dokumentu faktury,
+    więc program nie zna ani daty faktury, ani części kosztowej."""
+    konto = ksiegi_rozrachunki.zapewnij_konto_rozrachunkowe(
+        conn,
+        nip=_NIP_BILANSU,
+        obowiazuje_od=_START,
+        konto_syntetyczne="210" if rodzaj == "zobowiazanie" else "200",
+    )
+    kwota = Decimal("1230.00")
+    if rodzaj == "zobowiazanie":
+        pozycje = [PozycjaBilansuOtwarcia("130", "Wn", kwota), PozycjaBilansuOtwarcia(konto, "Ma", kwota)]
+    else:
+        pozycje = [PozycjaBilansuOtwarcia(konto, "Wn", kwota), PozycjaBilansuOtwarcia("800", "Ma", kwota)]
+    uslugi_ksiegi.wprowadz_bilans_otwarcia(
+        conn, kontekst=kontekst_testowy("bilans otwarcia"), okres_id=okres_id, pozycje=pozycje
+    )
+    zapis_id = int(
+        conn.execute(
+            "SELECT z.id FROM zapis AS z JOIN dekret AS d ON d.id = z.dekret_id "
+            "WHERE d.rodzaj = 'bilans_otwarcia' AND z.konto_numer = ?",
+            (konto,),
+        ).fetchone()[0]
+    )
+    return uslugi_ksiegi.otworz_rozrachunek(
+        conn, kontekst=kontekst_testowy("rozrachunek z bilansu"), zapis_id=zapis_id, termin=_TERMIN_BILANSU
+    )
+
+
+def test_zobowiazanie_z_bilansu_ujmuje_ulge_z_podana_data_faktury(spolka) -> None:
+    """Zobowiązanie 1230,00 zł z bilansu otwarcia, 90. dzień 10.04.2027. Bez dekretu program nie zna daty
+    faktury ani kosztu, więc podaje je człowiek: koszt 1000,00 zł, faktura z 27.12.2026 (limit do 31.12.2028).
+    Ręcznie: zwiększenie podstawy o 1000,00 zł w dniu 90. (10.04.2027), saldo w chwili wpisu 1230,00 zł (123 000 gr).
+    Stary kod: odmowa `cit.zly_dlug_koszt_brak`, bo nie ma faktury z dekretem."""
+    cfg, conn, okres_id = spolka
+    rozrachunek_id = _rozrachunek_z_bilansu(conn, okres_id, rodzaj="zobowiazanie")
+
+    uslugi_cit.ujmij_zly_dlug(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("ulga z bilansu"),
+        rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
+        na_dzien=date(2027, 5, 1),
+        potwierdzam_warunki=True,
+        koszt_tekst="1000,00",
+        data_faktury=date(2026, 12, 27),
+    )
+
+    assert [(k[0], k[1], k[2]) for k in _roznice(conn)] == [("nkup", _DZIEN_90_BILANSU, 100000)]
+    assert conn.execute(
+        "SELECT etap, podstawa_grosze FROM zly_dlug_cit WHERE rozrachunek_id = ?", (rozrachunek_id,)
+    ).fetchone() == ("dzien_90", 123000)
+    kandydaci = uslugi_cit.kandydaci_zlych_dlugow(conn, na_dzien=date(2027, 5, 1))
+    assert rozrachunek_id not in [k.rozrachunek_id for k in kandydaci]
+
+
+def test_zobowiazanie_z_bilansu_bez_daty_faktury_odmowa_bez_zapisu(spolka) -> None:
+    """Bez daty faktury nie da się sprawdzić limitu dwóch lat (art. 18f ust. 10 pkt 2), więc program odmawia
+    przed zapisem i prosi o datę. Stary kod: odmowa `cit.zly_dlug_koszt_brak`, a kod daty nie istnieje."""
+    cfg, conn, okres_id = spolka
+    rozrachunek_id = _rozrachunek_z_bilansu(conn, okres_id, rodzaj="zobowiazanie")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_cit.ujmij_zly_dlug(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("ulga bez daty faktury"),
+            rozrachunek_id=rozrachunek_id,
+            dzisiaj=_DZISIAJ,
+            na_dzien=date(2027, 5, 1),
+            potwierdzam_warunki=True,
+            koszt_tekst="1000,00",
+        )
+    assert blad.value.kod == "cit.zly_dlug_data_faktury"
+    assert _roznice(conn) == []
+    assert conn.execute("SELECT COUNT(*) FROM zly_dlug_cit").fetchone()[0] == 0
+
+
+def test_zobowiazanie_z_bilansu_faktura_sprzed_dwoch_lat_odmowa(spolka) -> None:
+    """Faktura z 01.06.2024: limit dwóch lat licząc od końca roku wystawienia to 31.12.2026, a wpis jest 01.05.2027.
+    Stary kod liczył limit od daty bilansu (01.01.2027), przepuszczał i odmawiał dopiero przy kosztie."""
+    cfg, conn, okres_id = spolka
+    rozrachunek_id = _rozrachunek_z_bilansu(conn, okres_id, rodzaj="zobowiazanie")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_cit.ujmij_zly_dlug(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("ulga po dwóch latach"),
+            rozrachunek_id=rozrachunek_id,
+            dzisiaj=_DZISIAJ,
+            na_dzien=date(2027, 5, 1),
+            potwierdzam_warunki=True,
+            koszt_tekst="1000,00",
+            data_faktury=date(2024, 6, 1),
+        )
+    assert blad.value.kod == "cit.zly_dlug_2_lata"
+    assert _roznice(conn) == []
+
+
+def test_naleznosc_z_bilansu_ujmuje_przychod_netto_podany_recznie(spolka) -> None:
+    """Należność 1230,00 zł z bilansu otwarcia bez faktury. Człowiek podaje przychód netto 1000,00 zł i datę
+    faktury; proporcji do brutto nie ma. Ręcznie: 1000,00 zł na 10.04.2027 jako przychód niepodatkowy
+    (art. 18f ust. 1 pkt 1). Stary kod: odmowa `cit.zly_dlug_przychod_brak`."""
+    cfg, conn, okres_id = spolka
+    rozrachunek_id = _rozrachunek_z_bilansu(conn, okres_id, rodzaj="naleznosc")
+
+    uslugi_cit.ujmij_zly_dlug(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("ulga wierzyciela z bilansu"),
+        rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
+        na_dzien=date(2027, 5, 1),
+        potwierdzam_warunki=True,
+        koszt_tekst="1000,00",
+        data_faktury=date(2026, 12, 27),
+    )
+
+    assert [(k[0], k[1], k[2]) for k in _roznice(conn)] == [
+        ("przychod_niepodatkowy", _DZIEN_90_BILANSU, 100000)
+    ]
+
+
+def test_bez_faktury_kwota_brak_i_zakres_odmowa_bez_zapisu(spolka) -> None:
+    """Zobowiązanie bez faktury z 1230,00 zł salda: brak kwoty to `cit.zly_dlug_koszt_nie_podano`, a kwota
+    poza zakresem od 0,01 do salda (`0`, `1230,01`) to `cit.zly_dlug_koszt_zakres`. Komunikat nie każe
+    dekretować faktury. Stary kod: `cit.zly_dlug_koszt_brak` we wszystkich tych przypadkach."""
+    cfg, conn, okres_id = spolka
+    rozrachunek_id = _rozrachunek_z_bilansu(conn, okres_id, rodzaj="zobowiazanie")
+    przypadki = ((None, "cit.zly_dlug_koszt_nie_podano"), ("0", "cit.zly_dlug_koszt_zakres"),
+                 ("1230,01", "cit.zly_dlug_koszt_zakres"))
+    for koszt, kod in przypadki:
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_cit.ujmij_zly_dlug(
+                cfg,
+                conn,
+                kontekst=kontekst_testowy("ulga bez kwoty"),
+                rozrachunek_id=rozrachunek_id,
+                dzisiaj=_DZISIAJ,
+                na_dzien=date(2027, 5, 1),
+                potwierdzam_warunki=True,
+                koszt_tekst=koszt,
+                data_faktury=date(2026, 12, 27),
+            )
+        assert blad.value.kod == kod
+    assert _roznice(conn) == []
+
+
+def test_naleznosc_z_bilansu_bez_kwoty_odmowa_nie_dotyczy(spolka) -> None:
+    """Należność bez faktury bez kwoty to `cit.zly_dlug_koszt_nie_podano`, nie `cit.zly_dlug_koszt_nie_dotyczy`:
+    pole kwoty dotyczy tu przychodu netto. Stary kod: `cit.zly_dlug_przychod_brak`."""
+    cfg, conn, okres_id = spolka
+    rozrachunek_id = _rozrachunek_z_bilansu(conn, okres_id, rodzaj="naleznosc")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_cit.ujmij_zly_dlug(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("ulga wierzyciela bez kwoty"),
+            rozrachunek_id=rozrachunek_id,
+            dzisiaj=_DZISIAJ,
+            na_dzien=date(2027, 5, 1),
+            potwierdzam_warunki=True,
+            data_faktury=date(2026, 12, 27),
+        )
+    assert blad.value.kod == "cit.zly_dlug_koszt_nie_podano"
+    assert _roznice(conn) == []
