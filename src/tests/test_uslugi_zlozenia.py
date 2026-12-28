@@ -9,6 +9,8 @@ nie doszło.
 
 from __future__ import annotations
 
+from datetime import date
+
 from eliczydlo.bledy import NieprawidloweDaneError
 import sqlite3
 
@@ -86,3 +88,56 @@ def test_odczyt_widzi_wpis_zapisany_przez_usluge(conn: sqlite3.Connection) -> No
         conn, kanal="zus_dra", rodzaj="ZUS DRA", okres="2026-07"
     )
     assert len(uslugi_zlozenia.zestawienie(conn, okres="2026-07")) == 1
+
+
+def _zamroz_dzisiaj(monkeypatch: pytest.MonkeyPatch, dzien: date) -> None:
+    monkeypatch.setattr(uslugi_zlozenia, "dzisiaj", lambda: dzien)
+
+
+def test_odmawia_zlozenia_z_data_z_przyszlosci(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Złożenie z datą po dniu dzisiejszym nie zamyka obowiązku, więc odmowa przed zapisem.
+
+    Dzisiaj zamrożone na 2027-04-20. PIT-36L z datą 2028-04-20 daje odmowę zlozenia.zle_dane
+    i zero wierszy w rejestrze oraz w dzienniku.
+    """
+    _zamroz_dzisiaj(monkeypatch, date(2027, 4, 20))
+    with pytest.raises(NieprawidloweDaneError, match="z przyszłości") as blad:
+        uslugi_zlozenia.odnotuj(
+            conn,
+            kontekst=kontekst_testowy("test złożeń"),
+            kanal="inny",
+            rodzaj="PIT-36L",
+            okres="2027",
+            zlozono="2028-04-20",
+            status="przyjete",
+        )
+    assert blad.value.kod == "zlozenia.zle_dane"
+    assert conn.execute("SELECT COUNT(*) FROM zlozenie").fetchone()[0] == 0
+    assert (
+        conn.execute(
+            "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'zlozenie_odnotowane'"
+        ).fetchone()[0]
+        == 0
+    )
+
+
+def test_przyjmuje_zlozenie_z_dzisiejsza_data(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Dzień dzisiejszy nie jest przyszłością: złożenie z dzisiejszą datą wchodzi do rejestru."""
+    _zamroz_dzisiaj(monkeypatch, date(2027, 4, 20))
+    id_wpisu = uslugi_zlozenia.odnotuj(
+        conn,
+        kontekst=kontekst_testowy("test złożeń"),
+        kanal="inny",
+        rodzaj="PIT-36L",
+        okres="2026",
+        zlozono="2027-04-20 09:00",
+        status="przyjete",
+    )
+    assert id_wpisu > 0
+    assert conn.execute("SELECT zlozono FROM zlozenie WHERE id = ?", (id_wpisu,)).fetchone() == (
+        "2027-04-20 09:00",
+    )
