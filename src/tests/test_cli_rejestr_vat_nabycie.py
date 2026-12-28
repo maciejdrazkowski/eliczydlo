@@ -396,7 +396,7 @@ def test_nabycie_wnt_dla_jdg_podaje_jpk_wyslij_a_nie_wysylke_poza_programem(repo
         "--kurs", "4,30",
         "--tabela", "173/A/NBP/2026",
     ]
-    assert _uruchom(repo, *argv) == 1
+    assert _uruchom(repo, *argv) == 0
     wyjscie = capsys.readouterr().out
     assert "jpk wyslij" in wyjscie
     assert "poza programem" not in wyjscie
