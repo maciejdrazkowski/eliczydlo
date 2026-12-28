@@ -40,6 +40,7 @@ from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from tests import test_integracja_faktury_kpir as integracja
+from tests.atrapy_ksef import atrapa_wysylki
 from tests.conftest import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 from tests.test_faktury_wizualizacja import _przechwyc_teksty
 from tests.test_cli_faktury_offline24 import jdg  # noqa: F401  (fixture JDG na KPiR z remanentem i rachunkiem)
@@ -1386,7 +1387,7 @@ def test_korekta_bez_odpowiedzi_ksef_nie_idzie_drugi_raz_po_zmianie_roku(cfg, co
                    termin=date(2026, 10, 14), tp=False)
         _wystaw_fv(cfg, conn, client, nabywca=_POWIAZANY, netto="600.00", dzien=date(2026, 10, 10),
                    termin=date(2026, 10, 17), tp=True)
-        monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", utrata_odpowiedzi)
+        monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(utrata_odpowiedzi))
         with pytest.raises(httpx.ReadTimeout):
             _koryguj(cfg, conn, client, typ_korekty=2, nowe_netto={1: Decimal("900.00")},
                      data_wystawienia=date(2026, 12, 31), termin_platnosci=date(2026, 12, 31),
@@ -1429,7 +1430,7 @@ def test_korekta_po_zakonczeniu_dzialalnosci_odmawia_przed_numerem_i_wysylka(cfg
     def nie_wysylaj(*_a, **_k):
         raise AssertionError("wysyłka do KSeF przed odmową po zakończeniu działalności")
 
-    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", nie_wysylaj)
+    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(nie_wysylaj))
     przed = _liczba_faktur(conn)
     with pytest.raises(KpirError) as blad:
         _koryguj(zakonczona, conn, ksef, typ_korekty=2, nowe_netto={1: Decimal("450.00")},
@@ -1640,7 +1641,7 @@ def test_korekta_online_z_data_innej_niz_dzis_odmawia_przed_numerem_i_wysylka(cf
     def nie_wysylaj(*_a, **_k):
         raise AssertionError("wysyłka korekty z datą innej niż dzisiejsza")
 
-    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", nie_wysylaj)
+    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(nie_wysylaj))
     przed = _liczba_faktur(conn)
     with pytest.raises(FakturyError, match="dzisiejsza") as blad:
         _koryguj(cfg, conn, ksef, typ_korekty=2, data_wystawienia=data_korekty, termin_platnosci=None,

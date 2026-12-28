@@ -471,9 +471,6 @@ def _polecenie_ksef_pull(args: argparse.Namespace) -> int:
     print(f"naprawa skrótu nieudana (wiersz bez zmian, pobranie nie przerwane): {len(wynik.naprawa_bledy)}")
     for ostrzezenie in wynik.ostrzezenia_bezpieczenstwa:
         print(f"OSTRZEŻENIE (sekrety): {ostrzezenie}")
-    for blad in wynik.zbiorcze_bledy:
-        print(f"OSTRZEŻENIE (identyfikatory zbiorcze): {blad}")
-
     if args.raport:
         for nr in wynik.nowe:
             print(f"  NOWA        {nr}")
@@ -487,6 +484,18 @@ def _polecenie_ksef_pull(args: argparse.Namespace) -> int:
             print(f"  SKRÓT       {opis}")
         for opis in wynik.naprawa_bledy:
             print(f"  NAPRAWA BŁĄD {opis}")
+
+    # Identyfikatory zbiorcze po wydrukowaniu wyniku pobrania: osobne zadanie, jak w oknie i na stronie.
+    # Połączenie pobrania jest już zamknięte, więc sprawdzenie otwiera bazę tak jak każde wejście.
+    conn = sesja.otworz_baze(cfg, zrodlo="cli", tryb_migracji="wedlug_configu")
+    try:
+        zbiorcze = uslugi_ksef.uzupelnij_zbiorcze(
+            cfg, conn, kontekst=_kontekst(cfg, "ksef identyfikatory zbiorcze po pobraniu"), srodowisko=srodowisko
+        )
+    finally:
+        conn.close()
+    for blad in zbiorcze.bledy:
+        print(f"OSTRZEŻENIE (identyfikatory zbiorcze): {blad}")
 
     return 0
 
