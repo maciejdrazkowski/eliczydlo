@@ -755,12 +755,20 @@ class KreatorFakturyDialog(QDialog):
         self._combo_zastepuje.addItem("Nie zastępuje żadnej", None)
         for o in odrzucone:
             if o.seria == "FV" and o.do_zalatwienia:
-                self._combo_zastepuje.addItem(f"{o.numer} ({o.nabywca_nazwa or 'bez nazwy'}, {o.brutto or '-'} zł)", o.faktura_id)
+                self._combo_zastepuje.addItem(
+                    f"{o.numer} ({o.nabywca_nazwa or 'bez nazwy'}, {o.brutto or '-'} zł)",
+                    (o.faktura_id, o.numer),
+                )
+
+    def _numer_zastepowanej(self) -> str | None:
+        """Numer odrzuconej faktury z wybranej pozycji listy, do potwierdzenia wysyłki; brak wyboru to `None`."""
+        wybrane = self._combo_zastepuje.currentData()
+        return None if wybrane is None else str(wybrane[1])
 
     def _zastepuje_fakture_id(self) -> int | None:
         """Id odrzuconej faktury z listy; brak wyboru to `None`, nie wartość domyślna."""
         wybrane = self._combo_zastepuje.currentData()
-        return None if wybrane is None else int(wybrane)
+        return None if wybrane is None else int(wybrane[0])
 
     def _odswiez_panstwo_oss(self) -> None:
         kod = self._pole_kraj_nabywcy.text().strip() or "nie podano"
@@ -1208,6 +1216,7 @@ class KreatorFakturyDialog(QDialog):
             tryb_vat=self._combo_tryb_vat.currentText(),
             tryb=self._tryb_wystawienia(),
             rownowartosc_zl=rownowartosc,
+            zastepuje_numer=self._numer_zastepowanej(),
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
