@@ -171,6 +171,68 @@ def zapisz(
     return id_wiersza
 
 
+def zlikwiduj(
+    conn: sqlite3.Connection,
+    *,
+    wyposazenie_id: int | None,
+    data_likwidacji: str | None,
+    przyczyna: str | None,
+) -> None:
+    """Zapisuje likwidację pozycji. Wiersz zostaje (numery `lp` się nie zmieniają); wykaz składników przestaje
+    brać pozycję od dnia likwidacji. Odmowa idzie PRZED zapisem. Wołający zapewnia transakcję."""
+    if wyposazenie_id is None:
+        raise NieprawidloweDaneError(
+            "Brak numeru pozycji wyposażenia do likwidacji.\n"
+            "CO ZROBIĆ: podaj --id pozycji ewidencji wyposażenia.",
+            kod="wyposazenie.zle_dane",
+        )
+    wiersz = conn.execute(
+        "SELECT data_przyjecia, data_likwidacji FROM wyposazenie WHERE id = ?", (wyposazenie_id,)
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(
+            f"Nie ma pozycji wyposażenia o numerze {wyposazenie_id}.\n"
+            "CO ZROBIĆ: sprawdź numer id pozycji ewidencji wyposażenia.",
+            kod="wyposazenie.zle_dane",
+        )
+    if wiersz[1] is not None:
+        raise NieprawidloweDaneError(
+            f"Pozycja {wyposazenie_id} jest już zlikwidowana od {wiersz[1]}.\n"
+            "CO ZROBIĆ: nie likwiduj jej drugi raz.",
+            kod="wyposazenie.zle_dane",
+        )
+    dzien = _data(
+        data_likwidacji,
+        "data likwidacji",
+        "--data",
+        "dzień, w którym wyposażenie przestało być używane",
+    )
+    przyjecie = date.fromisoformat(wiersz[0])
+    if dzien < przyjecie:
+        raise NieprawidloweDaneError(
+            f"Data likwidacji {dzien.isoformat()} jest wcześniejsza niż data przyjęcia {przyjecie.isoformat()}.\n"
+            "CO ZROBIĆ: sprawdź obie daty w protokole przyjęcia i w dokumencie likwidacji.",
+            kod="wyposazenie.zle_dane",
+        )
+    powod = _tekst(
+        przyczyna,
+        "przyczyna likwidacji",
+        "--przyczyna",
+        "powód, np. 'zużycie' albo 'sprzedaż'",
+    )
+    kursor = conn.execute(
+        "UPDATE wyposazenie SET data_likwidacji = ?, przyczyna_likwidacji = ? "
+        "WHERE id = ? AND data_likwidacji IS NULL",
+        (dzien.isoformat(), powod, wyposazenie_id),
+    )
+    if kursor.rowcount != 1:
+        raise NieprawidloweDaneError(
+            f"Pozycji {wyposazenie_id} nie udało się zlikwidować.\n"
+            "CO ZROBIĆ: sprawdź, czy nie została zlikwidowana wcześniej.",
+            kod="wyposazenie.zle_dane",
+        )
+
+
 def lista(conn: sqlite3.Connection) -> tuple[Wyposazenie, ...]:
     """Pozycje ewidencji w kolejności liczby porządkowej."""
     wiersze = conn.execute(

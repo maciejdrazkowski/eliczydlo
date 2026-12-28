@@ -258,6 +258,18 @@
     {{ pole("uwagi", "Uwagi", wymagane=False) }}
     <button type="submit">Dodaj wyposażenie</button>
   </form>
+  <form method="post" action="/srodki-trwale/wyposazenie/zlikwiduj">
+    <h3>Likwidacja wyposażenia</h3>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_likwidacji_wyposazenia }}">
+    <label for="wyposazenie-likwidacja">Pozycja</label>
+    <select id="wyposazenie-likwidacja" name="pozycja_id" required>
+      {% for w in wyposazenie if not w.zlikwidowane %}<option value="{{ w.id }}">{{ w.lp }}. {{ w.nazwa }}</option>{% endfor %}
+    </select>
+    {{ pole("data_likwidacji", "Data likwidacji (RRRR-MM-DD)", podpowiedz="RRRR-MM-DD") }}
+    {{ pole("przyczyna", "Przyczyna (np. zużycie, sprzedaż)") }}
+    <button type="submit">Zlikwiduj wyposażenie</button>
+  </form>
 </section>
 {% endif %}
 {% endblock %}

@@ -173,13 +173,21 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
         "token_stawki": operacje.nowy_token(),
         "token_jpk": operacje.nowy_token(),
         "token_wyposazenie": operacje.nowy_token(),
+        "token_likwidacji_wyposazenia": operacje.nowy_token(),
         # Ewidencja wyposażenia towarzyszy KPiR, więc spółka na księgach handlowych jej nie widzi.
         "pokaz_wyposazenie": not prowadzi_ksiegi_handlowe(kon.cfg),
         # Storno odpisu to tor KPiR. Na księgach handlowych usługa zawsze odmawia, więc formularza nie ma.
         "pokaz_storno": not prowadzi_ksiegi_handlowe(kon.cfg),
         "podstawa_limitu_samochodu": podstawa_limitu_samochodu(prowadzi_ksiegi_handlowe(kon.cfg)),
         "wyposazenie": [
-            {"id": str(w.id), "nazwa": w.nazwa, "data_przyjecia": w.data_przyjecia or "", "cena": str(w.cena_nabycia)}
+            {
+                "id": str(w.id),
+                "lp": str(w.lp),
+                "nazwa": w.nazwa,
+                "data_przyjecia": w.data_przyjecia or "",
+                "cena": str(w.cena_nabycia),
+                "zlikwidowane": w.data_likwidacji is not None,
+            }
             for w in polecenia.lista_wyposazenia(kon.cfg, kon.conn, kontekst=kontekst)
         ],
         "przyczyny": [{"kod": k, "opis": o} for k, o in PRZYCZYNY_ZBYCIA.items()],
@@ -801,6 +809,41 @@ def uzupelnij_dane_jpk_st(
         )
         opis, kod = widok_wyniku(wynik, stan, "Metadane JPK_ST")
         return _strona(request, kon, srodek, wynik=opis, status=kod)
+
+
+@router.post("/srodki-trwale/wyposazenie/zlikwiduj")
+def zlikwiduj_wyposazenie(
+    request: Request,
+    token_operacji: str = Form(""),
+    pozycja_id: str = Form(""),
+    data_likwidacji: str = Form(""),
+    przyczyna: str = Form(""),
+) -> Response:
+    """Likwidacja pozycji ewidencji wyposazenia: ta sama usluga co `wyposazenie zlikwiduj` i okno.
+    Brak pola to odmowa z nazwa pola, a odmowa zwalnia token."""
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            pozycja = polecenia.zlikwiduj_wyposazenie(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: likwidacja wyposazenia {pozycja_id.strip()}"),
+                wyposazenie_id=int(pozycja_id) if pozycja_id.strip().isdigit() else None,
+                data_likwidacji=data_likwidacji.strip() or None,
+                przyczyna=przyczyna.strip() or None,
+            )
+            return {"tekst": f"Zlikwidowano wyposazenie nr {pozycja.lp}: {pozycja.nazwa} od {pozycja.data_likwidacji}."}
+
+        wynik, stan_operacji = operacje.jednorazowo(
+            kon.ust,
+            "wyposazenie_zlikwiduj",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
+        opis, _ = widok_wyniku(wynik, stan_operacji, "Wyposazenie")
+        return _strona(request, kon, None, wynik=opis, status=200 if "tekst" in wynik else 400)
 
 
 @router.post("/srodki-trwale/wyposazenie")

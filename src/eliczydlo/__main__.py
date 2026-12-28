@@ -7996,6 +7996,35 @@ def _polecenie_wyposazenie_dodaj(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_wyposazenie_zlikwiduj(args: argparse.Namespace) -> int:
+    """`wyposazenie zlikwiduj --id N --data RRRR-MM-DD --przyczyna TEKST` — likwidacja pozycji ewidencji.
+
+    Ta sama usługa co okno i strona. Brak pola to odmowa z nazwą pola, bez wartości domyślnej."""
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        pozycja = klienci_polecenia.zlikwiduj_wyposazenie(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"wyposazenie zlikwiduj {args.id or ''}".strip()),
+            wyposazenie_id=args.id,
+            data_likwidacji=args.data_likwidacji,
+            przyczyna=args.przyczyna,
+        )
+    except NieprawidloweDaneError as blad:
+        print(str(blad), file=sys.stderr)
+        return 1
+    finally:
+        conn.close()
+
+    print(
+        f"Zlikwidowano wyposażenie {pozycja.lp}: {pozycja.nazwa} od {pozycja.data_likwidacji} "
+        f"({pozycja.przyczyna_likwidacji})."
+    )
+    return 0
+
+
 def _polecenie_wyposazenie_lista(args: argparse.Namespace) -> int:
     """`wyposazenie lista` — ewidencja wyposażenia wg liczby porządkowej."""
     from eliczydlo.uslugi import wyposazenie as uslugi_wyposazenie
@@ -27157,6 +27186,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "lista", help="ewidencja wyposażenia wg liczby porządkowej"
     )
 
+    wyposazenie_zlikwiduj_parser = wyposazenie_sub.add_parser(
+        "zlikwiduj",
+        help="zapisz likwidację pozycji; wiersz zostaje, a od dnia likwidacji znika z wykazu składników",
+    )
+    wyposazenie_zlikwiduj_parser.add_argument("--id", type=int, default=None, help="numer id pozycji ewidencji")
+    wyposazenie_zlikwiduj_parser.add_argument(
+        "--data", dest="data_likwidacji", default=None, help="dzień likwidacji, RRRR-MM-DD"
+    )
+    wyposazenie_zlikwiduj_parser.add_argument(
+        "--przyczyna", default=None, help="powód likwidacji, np. 'zużycie' albo 'sprzedaż'"
+    )
+
     podmiot_parser = subparsers.add_parser(
         "podmiot",
         help="rejestr podmiotów i procedura startu nowego podmiotu",
@@ -29974,6 +30015,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_wyposazenie_dodaj(args)
         if getattr(args, "wyposazenie_polecenie", None) == "lista":
             return _polecenie_wyposazenie_lista(args)
+        if getattr(args, "wyposazenie_polecenie", None) == "zlikwiduj":
+            return _polecenie_wyposazenie_zlikwiduj(args)
 
     if args.polecenie == "podmiot":
         if getattr(args, "podmiot_polecenie", None) == "zaloz":
