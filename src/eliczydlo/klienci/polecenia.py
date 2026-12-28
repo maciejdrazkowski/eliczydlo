@@ -13983,9 +13983,9 @@ def zapisz_call_off(
     adres_magazynu: str,
     opis: str,
     ilosc: str,
-) -> int:
+) -> tuple[int, str | None]:
     """Wysyłka do magazynu call-off z Polski: ta sama funkcja co `rejestr-vat call-off dodaj`
-    i strona."""
+    i strona. Zwraca (id wysyłki, zdanie o korekcie VAT-UE albo None)."""
     return uslugi_rejestr_vat.zapisz_call_off(
         cfg,
         conn,
@@ -14026,9 +14026,9 @@ def powrot_call_off(
     call_off_id: int,
     data: str,
     wartosc: str = "",
-) -> int:
+) -> tuple[int, str | None]:
     """Towar z magazynu wrócił do Polski, cały albo częściowo: ta sama funkcja co `rejestr-vat call-off powrot`
-    i strona. Zwraca numer zdarzenia, po którym idzie anulowanie."""
+    i strona. Zwraca (numer zdarzenia, po którym idzie anulowanie, zdanie o korekcie albo None)."""
     return uslugi_rejestr_vat.powrot_call_off(
         conn, kontekst=kontekst, call_off_id=call_off_id, data=data, wartosc=wartosc
     )
@@ -14044,9 +14044,9 @@ def ustanie_call_off(
     powod: str,
     wartosc: str = "",
     nr_vat_wlasny: str = "",
-) -> tuple[int, str]:
+) -> tuple[int, str, str | None]:
     """Warunki call-off ustły przed terminem dla całego albo części towaru (art. 13k): ta sama funkcja co
-    `rejestr-vat call-off ustanie`."""
+    `rejestr-vat call-off ustanie`. Zwraca (id przemieszczenia, numer WEW, zdanie o korekcie albo None)."""
     return uslugi_rejestr_vat.ustanie_call_off(
         cfg,
         conn,
@@ -14093,9 +14093,10 @@ def wycofaj_dostawe_art17(
     faktura_zakupu_id: int,
     data_storna: str,
     powod: str,
+    potwierdzam_inny_rok: bool = False,
 ) -> str:
     """Wycofanie dostawy z art. 17 po id faktury zakupu: ta sama funkcja co `rejestr-vat dostawa-art17-anuluj`,
-    okno i strona."""
+    okno i strona. `potwierdzam_inny_rok` to odpowiedź na pytanie usługi, gdy storno wpada w inny rok niż zakup."""
     return uslugi_rejestr_vat.wycofaj_dostawe_art17(
         cfg,
         conn,
@@ -14103,6 +14104,7 @@ def wycofaj_dostawe_art17(
         faktura_zakupu_id=faktura_zakupu_id,
         data_storna=data_storna,
         powod=powod,
+        potwierdzam_inny_rok=potwierdzam_inny_rok,
     )
 
 
@@ -14177,9 +14179,9 @@ def rozlicz_call_off(
     call_off_id: int,
     na_dzien: str,
     nr_vat_wlasny: str = "",
-) -> tuple[int, str]:
+) -> tuple[int, str, str | None]:
     """Rozliczenie wysyłki po terminie (WDT z art. 13 ust. 3 dnia następnego po terminie): ta sama
-    funkcja co `rejestr-vat call-off rozlicz` i strona."""
+    funkcja co `rejestr-vat call-off rozlicz` i strona. Zwraca (id przemieszczenia, numer WEW, zdanie o korekcie albo None)."""
     return uslugi_rejestr_vat.rozlicz_call_off(
         cfg,
         conn,

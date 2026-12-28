@@ -33,6 +33,7 @@ from eliczydlo.kursy import nbp
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.ksiegi import osoba
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksef.pull import WynikPull
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.worker import petla
@@ -3405,3 +3406,36 @@ def test_podwojne_wyslanie_tych_samych_danych_zapisuje_raz(klient, csrf_sesji, b
     assert drugi.status_code == 200, drugi.text
     assert "nic nie zapisano drugi raz" in drugi.text
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'") == 1
+
+
+@pokrywa_mutacje("wycofaj_dostawe_art17")
+@JDG
+def test_wycofanie_dostawy_w_innym_roku_wymaga_zaznaczenia_na_stronie(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Storno w 2027 r. dostawy z zakupu w 2026 r. odmawia bez zaznaczonego pola `potwierdzam_inny_rok`, a odmowa niczego
+    nie zapisuje. Z zaznaczeniem wycofanie idzie."""
+    _zapisz_dostawe_art17_zagraniczna(klient, csrf_sesji, ustawienia, baza_ksiegowa)
+    kpir_model.zapisz_remanent_poczatkowy(baza_ksiegowa, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0"))
+    dane = {
+        "faktura_id": "1",
+        "data_storna": "2027-01-05",
+        "powod": "pomyłka",
+        "potwierdzenie": "ANULUJ DOSTAWĘ ART17 1",
+    }
+
+    odmowa = klient.post(
+        "/faktury-zakup/dostawa-art17/wycofaj", data={**dane, **_podstawa(csrf_sesji, "token-inny-rok-bez-pola")}
+    )
+
+    assert odmowa.status_code == 400, odmowa.text
+    assert "inny rok" in odmowa.text
+    assert wiersz(ustawienia, "SELECT anulowany_powod FROM rejestr_vat_dostawa_art17") == (None,)
+
+    zgoda = klient.post(
+        "/faktury-zakup/dostawa-art17/wycofaj",
+        data={**dane, **_podstawa(csrf_sesji, "token-inny-rok-z-polem"), "potwierdzam_inny_rok": "tak"},
+    )
+
+    assert zgoda.status_code == 200, zgoda.text
+    assert wiersz(ustawienia, "SELECT anulowany_powod FROM rejestr_vat_dostawa_art17") != (None,)

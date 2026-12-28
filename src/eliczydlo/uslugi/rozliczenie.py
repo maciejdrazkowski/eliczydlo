@@ -124,6 +124,7 @@ from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul, stawki, wplaty, zaliczki_sposob
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
+from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import bank as uslugi_bank
 from eliczydlo.uslugi import cit as uslugi_cit
@@ -1552,6 +1553,31 @@ def _problemy_kontrola(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) 
         )
     else:
         problemy.extend(_problemy_odpisow(cfg, conn, okres))
+
+    # Zaległa wysyłka call-off nie pozwala złożyć JPK ani VAT-UE za jej okres i kolejne (`sprawdz_zaleglosci`), więc
+    # zamknięcie miesiąca też odmawia. Blokuje zamknięcie, nie wysyłkę deklaracji: zaległość dotyczy wysyłki call-off, a nie pliku.
+    for wysylka in rv_przemieszczenia.zaleglosci(conn, okres):
+        problemy.append(
+            Problem(
+                kod="call_off_zalegly",
+                krok=3,
+                priorytet="Wysoki",
+                numer_dokumentu=f"wysyłka {wysylka.id}",
+                opis=(
+                    f"Wysyłka call-off do {wysylka.nr_vat_nabywcy} bez przejęcia i rozliczenia: WDT z art. 13 ust. 3 "
+                    f"z dnia {wysylka.konwersja.isoformat()} nie jest wpisany, a JPK i VAT-UE za kolejne okresy nie powstają"
+                ),
+                etykieta_akcji="Rozlicz call-off",
+                cel_nawigacji="Faktury zakupu",
+                blokuje_zamkniecie=True,
+                blokuje_wysylke=False,
+                obchodzalna=False,
+                rozwiazanie=(
+                    "`rejestr-vat call-off powrot`, `rejestr-vat call-off ustanie` albo "
+                    f"`rejestr-vat call-off rozlicz --id {wysylka.id}` (po terminie)"
+                ),
+            )
+        )
 
     return problemy
 

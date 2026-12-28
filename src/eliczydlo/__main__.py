@@ -12153,9 +12153,12 @@ def _polecenie_rejestr_vat_dostawa_art17_anuluj(args: argparse.Namespace) -> int
             faktura_zakupu_id=args.id,
             data_storna=args.data,
             powod=args.powod,
+            potwierdzam_inny_rok=args.potwierdzam_inny_rok,
         )
     except (NieprawidloweDaneError, PodatkiError, KpirError) as e:
         print(f"BŁĄD: {e}")
+        if isinstance(e, NieprawidloweDaneError) and e.kod == "rejestr_vat.dostawa_art17_inny_rok":
+            print("Jeśli to właściwe, powtórz polecenie z flagą --potwierdzam-inny-rok.")
         conn.close()
         return 1
 
@@ -12270,7 +12273,7 @@ def _polecenie_rejestr_vat_call_off_dodaj(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        id_wysylki = uslugi_rejestr_vat.zapisz_call_off(
+        id_wysylki, uwaga = uslugi_rejestr_vat.zapisz_call_off(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat call-off dodaj"),
@@ -12295,6 +12298,8 @@ def _polecenie_rejestr_vat_call_off_dodaj(args: argparse.Namespace) -> int:
         f"{wysylka.termin.isoformat()} (art. 13i); po terminie WDT z art. 13 ust. 3 "
         f"powstaje dnia {wysylka.konwersja.isoformat()} (art. 13l), jeśli nie ma przejęcia."
     )
+    if uwaga is not None:
+        print(uwaga)
     conn.close()
     return 0
 
@@ -12336,7 +12341,7 @@ def _polecenie_rejestr_vat_call_off_rozlicz(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        id_przem, dowod = uslugi_rejestr_vat.rozlicz_call_off(
+        id_przem, dowod, uwaga = uslugi_rejestr_vat.rozlicz_call_off(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat call-off rozlicz"),
@@ -12354,6 +12359,8 @@ def _polecenie_rejestr_vat_call_off_rozlicz(args: argparse.Namespace) -> int:
         f"Rozliczono wysyłkę call-off id={args.id}: WDT z art. 13 ust. 3 dnia {dzien} jako {dowod} "
         f"(rejestr_vat_przemieszczenie id={id_przem})."
     )
+    if uwaga is not None:
+        print(uwaga)
     conn.close()
     return 0
 
@@ -12365,7 +12372,7 @@ def _polecenie_rejestr_vat_call_off_powrot(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        zdarzenie = uslugi_rejestr_vat.powrot_call_off(
+        zdarzenie, uwaga = uslugi_rejestr_vat.powrot_call_off(
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat call-off powrot"),
             call_off_id=args.id,
@@ -12381,6 +12388,8 @@ def _polecenie_rejestr_vat_call_off_powrot(args: argparse.Namespace) -> int:
         f"Zapisano powrót towaru z wysyłki call-off id={args.id} z dnia {args.data}: bez WDT (art. 13l ust. 2). "
         f"Numer zdarzenia {zdarzenie} (do anulowania: `call-off anuluj-zdarzenie --id {zdarzenie}`)."
     )
+    if uwaga is not None:
+        print(uwaga)
     conn.close()
     return 0
 
@@ -12392,7 +12401,7 @@ def _polecenie_rejestr_vat_call_off_ustanie(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        _id_przem, dowod = uslugi_rejestr_vat.ustanie_call_off(
+        _id_przem, dowod, uwaga = uslugi_rejestr_vat.ustanie_call_off(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat call-off ustanie"),
@@ -12408,6 +12417,8 @@ def _polecenie_rejestr_vat_call_off_ustanie(args: argparse.Namespace) -> int:
         return 1
 
     print(f"Zapisano ustanie warunków wysyłki call-off id={args.id} z dnia {args.data}: WDT z art. 13 ust. 3 jako {dowod}.")
+    if uwaga is not None:
+        print(uwaga)
     conn.close()
     return 0
 
@@ -25954,6 +25965,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="dzień wycofania; storno wchodzi do KPiR w miesiącu tej daty (musi być otwarty) i zmniejsza koszty tego miesiąca najwyżej do ich wysokości, a nadwyżka idzie do przychodu w kol. 10 (art. 22 ust. 7c i 7d PIT). Program odmawia, gdy miesiąc obowiązku VAT dostawy albo miesiąc storna jest zamknięty, i go nie otwiera. Zapłaty z wyciągu tej dostawy są rozpinane i wracają do nierozliczonych, a ich różnica kursowa stornuje się w miesiącu późniejszej z dat: wycofania albo zapłaty",
     )
     dostawa_art17_anuluj_parser.add_argument("--powod", required=True, help="dlaczego dostawa jest błędna")
+    dostawa_art17_anuluj_parser.add_argument(
+        "--potwierdzam-inny-rok",
+        action="store_true",
+        help="storno wpada w inny rok niż zakup: świadoma decyzja; bez niej program odmawia",
+    )
     przemieszczenie_parser = rejestr_vat_sub.add_parser(
         "przemieszczenie",
         help="własny towar przemieszczony do/z UE bez faktury: WDT (art. 13 ust. 3), WNT (art. 11 ust. 1) "
