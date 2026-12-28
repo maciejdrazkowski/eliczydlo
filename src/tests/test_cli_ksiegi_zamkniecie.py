@@ -142,7 +142,7 @@ def test_polityka_pokaz_bez_polityki_konczy_sie_jedynka(
 
 
 def test_zamknij_bez_zatwierdzono_odmawia_w_cli(spolka: Path, capsys) -> None:
-    """Y14-21: data zatwierdzenia sprawozdania jest wymagana. Bez `--zatwierdzono` polecenie kończy się błędem
+    """Data zatwierdzenia sprawozdania jest wymagana. Bez `--zatwierdzono` polecenie kończy się błędem
     składni, zanim dotknie bazy, więc okres dalej jest otwarty."""
     with pytest.raises(SystemExit) as blad:
         main(["--config", str(spolka), "ksiegi", "zamknij", "--okres", "1"])

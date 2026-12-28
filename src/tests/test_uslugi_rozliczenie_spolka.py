@@ -1165,7 +1165,7 @@ def test_dekret_roboczy_blokuje_wysylke_jpk_v7m(spolka) -> None:
 
 
 def test_stan_i_pulpit_nie_licza_numerow_dziennika(spolka) -> None:
-    """Y12-05: `stan_miesiaca` i pulpit nie wykonują zapytania z podzapytaniem `nr_k` (numer z dziennika liczony
+    """`stan_miesiaca` i pulpit nie wykonują zapytania z podzapytaniem `nr_k` (numer z dziennika liczony
     po całym okresie dla każdego wiersza). Miesiąc z dwoma dekretami, jednym roboczym: dokładnie jeden problem
     `dekret_roboczy`, z numerem i opisem jak dziś. Dziś oba odczyty wykonują SELECT z tym podzapytaniem."""
     from eliczydlo.uslugi import pulpit as uslugi_pulpit
@@ -1568,7 +1568,7 @@ def test_vat_nie_dotyczy_spolki_wskazuje_kartoteke_a_nie_profil(spolka, monkeypa
 
 
 def test_rok_spolki_czyta_zakupy_i_niezaksiegowane_raz(spolka, monkeypatch) -> None:
-    """Y12-04: bramka roku spółki przechodzi dwanaście miesięcy okresu obrotowego, a listy zakupów i niezaksięgowanych
+    """Bramka roku spółki przechodzi dwanaście miesięcy okresu obrotowego, a listy zakupów i niezaksięgowanych
     czyta raz na przejście: zakupy roku 2026 i 2027 (rok następny dla daty księgowej zakupu), niezaksięgowane jeden raz.
     Treść odmowy zostaje ta sama co bez pamięci. Dziś: 36 odczytów zakupów i 12 niezaksięgowanych."""
     from eliczydlo.core import odczyt
