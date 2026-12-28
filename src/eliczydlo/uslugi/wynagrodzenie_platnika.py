@@ -25,7 +25,7 @@ from decimal import Decimal
 
 from lxml import etree
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import BazaError, NieprawidloweDaneError
 from eliczydlo.core import db, dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -233,17 +233,27 @@ def odnotuj_zlozenie_dra_rca(
     # Import leniwy: eksport potrzebny dopiero wtedy, gdy coś ujęto w księgach.
     from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 
+    rok = date.fromisoformat(zlozono[:10]).year
+    zdanie_eksportu = ""
     if conn.execute(
         "SELECT 1 FROM wynagrodzenie_platnika_dra "
         "WHERE okres = ? AND (kpir_wpis_id IS NOT NULL OR dekret_id IS NOT NULL)",
         (okres,),
     ).fetchone() is not None:
-        eksportuj_po_zmianie(cfg, conn, date.fromisoformat(zlozono[:10]).year)
+        # Złożenie i ujęcie są już zatwierdzone, więc błąd eksportu nie cofa wpisu: mówi o nim zdanie.
+        try:
+            eksportuj_po_zmianie(cfg, conn, rok)
+        except (OSError, BazaError) as blad:
+            zdanie_eksportu = (
+                f" Plik eksportu za {rok} NIE powstał: {blad}. Wpis w rejestrze złożeń i w księdze jest "
+                f"zapisany. Eksport da się ponowić, dla KPiR poleceniem `kpir eksportuj ksiega --rok {rok}`."
+            )
     return WynikZlozeniaDra(
         zlozenie_id=zlozenie_id,
         zdanie=(
             f"Odnotowano złożenie ZUS DRA płatnika za {okres} (wpis #{zlozenie_id} w rejestrze złożeń). "
             + _zdanie_ujecia(conn, okres)
+            + zdanie_eksportu
         ),
     )
 

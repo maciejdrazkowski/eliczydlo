@@ -13518,7 +13518,7 @@ def odnotuj_zlozenie_dra_kedu(
     zlozono: str,
     identyfikator: str | None,
     oczekiwany_sha256: str,
-) -> int:
+) -> str:
     """Wpis w rejestrze złożeń dla pliku DRA za `okres` zaimportowanego do
     ePłatnika: odpowiednik CLI `zlozenia dodaj --kanal zus_dra --rodzaj
     "ZUS DRA" --okres … --plik-zlozony <plik z zus dra-kedu>`. Program sam
@@ -13542,7 +13542,7 @@ def odnotuj_zlozenie_dra_kedu(
             identyfikator=identyfikator,
             oczekiwany_sha256=oczekiwany_sha256,
         )
-        return wynik.zlozenie_id
+        return wynik.zdanie
     uslugi_zus.sprawdz_reczne_zlozenie(
         cfg,
         conn,
@@ -13550,7 +13550,7 @@ def odnotuj_zlozenie_dra_kedu(
         rodzaj=uslugi_zus.RODZAJ_ZLOZENIA,
         okres=okres,
     )
-    return uslugi_zlozenia.odnotuj(
+    zlozenie_id = uslugi_zlozenia.odnotuj(
         conn,
         kontekst=kontekst,
         kanal=uslugi_zus.KANAL_ZLOZENIA,
@@ -13565,6 +13565,7 @@ def odnotuj_zlozenie_dra_kedu(
         ),
         oczekiwany_sha256=oczekiwany_sha256,
     )
+    return f"Odnotowano złożenie ZUS DRA za {okres} (wpis #{zlozenie_id} w rejestrze złożeń)."
 
 
 # --- Zgłoszenia ZUS w KEDU 5.7: ZUA, ZZA, ZWUA ---
