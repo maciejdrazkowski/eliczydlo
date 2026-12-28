@@ -51,11 +51,14 @@ def nr_ksef_z_sesji(
     conn: sqlite3.Connection | None,
     *,
     skrot_xml: str,
+    przy_bledzie_http: bool = False,
 ) -> str | None:
     """Numer KSeF faktury z listy faktur sesji, dopasowany po skrócie XML (`invoiceHash`).
 
-    `None`, gdy KSeF jeszcze go nie podał, gdy nie odpowiada albo gdy pasuje więcej niż jeden
-    numer. Program nie wybiera wtedy numeru z listy: kolejność pozycji nic nie dowodzi.
+    `None`, gdy KSeF jeszcze go nie podał albo gdy pasuje więcej niż jeden numer. Program nie wybiera wtedy
+    numeru z listy: kolejność pozycji nic nie dowodzi. Odpowiedź błędna (≥ 400) to nie brak numeru: przy
+    `przy_bledzie_http` rzuca `KsefError` z kodem HTTP, a bez tego zwraca `None`, bo wysyłka jest już po stronie
+    KSeF i wyjątek zostawiłby próbę bez śladu w bazie.
     Odczyt bez zapisu: wysyłka po zamknięciu sesji i wznowienie planu pytają KSeF tą samą drogą."""
     r = ponawianie.wywolaj_z_ponowieniem(
         lambda: http.get(
@@ -67,6 +70,12 @@ def nr_ksef_z_sesji(
         conn=conn,
     )
     if r.status_code >= 400:
+        if przy_bledzie_http:
+            raise KsefError(
+                f"KSeF nie zwrócił listy faktur sesji ({r.status_code}), więc numeru nie da się ustalić. "
+                "Faktura zostaje wysłana bez numeru.",
+                kod="ksef.lista_sesji",
+            )
         return None
     faktury = r.json()
     lista = faktury.get("invoices") if isinstance(faktury, dict) else faktury

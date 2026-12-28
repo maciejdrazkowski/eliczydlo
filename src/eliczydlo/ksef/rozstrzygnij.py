@@ -1070,14 +1070,15 @@ def przyjmij_nr_ksef_z_sesji(
     try:
         sesja = auth.uwierzytelnij(cfg, srodowisko=srodowisko, client=klient, conn=conn)
         nr_ksef = ksef_wyslij.nr_ksef_z_sesji(
-            klient, cfg.ksef_base_url(srodowisko), sesja, session_ref, conn, skrot_xml=skrot_xml
+            klient, cfg.ksef_base_url(srodowisko), sesja, session_ref, conn, skrot_xml=skrot_xml,
+            przy_bledzie_http=True,
         )
     except httpx.TransportError as blad:
         # Brak sieci nie dowodzi niczego: numer nie jest znany, więc faktura nie jest
         # ani zaksięgowana, ani odrzucona. Wyjątek domenowy, który CLI pokazuje jako ODMOWA.
         raise KsefError(
             f"Nie udało się zapytać KSeF o numer faktury id={faktura_id} w sesji: {blad}. "
-            "Stan faktury nietknięty; ponów wznowienie, gdy połączenie wróci.",
+            "Stan faktury nietknięty; ponów pobranie, gdy połączenie wróci.",
             kod="ksef.niedostepny_w_sesji",
         ) from blad
     finally:
