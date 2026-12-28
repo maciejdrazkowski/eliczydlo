@@ -1,0 +1,130 @@
+# Nakładka karty B01: JPK_V7 nie poszedł w terminie. Dopisuje to, czego nie ma w wyniku badania:
+# formy, pierwszy ekran, fakty pytań, warunki i liczenia. Cytaty z wyniku badania sprawdza
+# zamien_karty w tekście aktu z ELI.
+
+formy = ["jdg_kpir", "jdg_ryczalt", "sp_cywilna", "sp_zoo"]
+vat = "czynny"
+rodzaj = "po_terminie"
+przykrywa = ["A02"]
+slowa = ["JPK", "JPK_V7", "VAT", "czynny żal", "wykreślenie z VAT", "termin"]
+skrot_listy = "JPK za {okres} nie jest złożony, termin minął {termin}."
+
+[najpierw]
+tekst = "JPK za {okres} nie jest złożony, a VAT nie jest zapłacony w całości."
+do_kiedy = "Termin minął {termin}. Odsetki rosną co dzień."
+ile = "{zalegly_vat} VAT i {odsetki} odsetek, razem {razem} na {dzis}."
+tekst_bez_kwoty = "JPK za {okres} nie jest złożony."
+ile_bez_kwoty = "Program nie widzi zaległej wpłaty VAT za ten okres."
+
+[[najpierw.podstawa]]
+akt = "ustawa o VAT"
+jednostka = "art. 99 ust. 1"
+cytat = "Podatnicy, o których mowa w art. 15, są obowiązani składać w urzędzie skarbowym deklaracje podatkowe za okresy miesięczne w terminie do 25. dnia miesiąca następującego po każdym kolejnym miesiącu"
+
+[[pytanie]]
+fakt = "urzad_pisal"
+tresc = "Czy urząd już pisał w sprawie tego miesiąca?"
+typ = "wybor"
+odpowiedzi = [["tak", "Tak"], ["nie", "Nie"]]
+po_co = "Od tego zależy, czy czynny żal jeszcze zadziała."
+
+[[pytanie]]
+fakt = "moze_zaplacic"
+tresc = "Możesz dziś zapłacić całość?"
+typ = "wybor"
+odpowiedzi = [["calosc", "Całość"], ["czesc", "Część"], ["nie", "Nie"]]
+po_co = "Wybór między zapłatą od razu a wnioskiem o raty."
+
+[[pytanie]]
+fakt = "wyslano_poza_programem"
+tresc = "Czy ten JPK poszedł poza programem i masz UPO?"
+typ = "wybor"
+odpowiedzi = [["tak", "Tak"], ["nie", "Nie"]]
+po_co = "Sygnał programu oznacza tylko brak wpisu w rejestrze złożeń."
+
+[[pytanie]]
+fakt = "data_wykreslenia"
+tresc = "Kiedy urząd wykreślił Cię z rejestru VAT?"
+typ = "data"
+odpowiedzi = []
+po_co = "Od tej daty liczy się 2 miesiące na wniosek o przywrócenie."
+
+[[warunek]]
+wyjscie = 1
+numer = 1
+fakt = "urzad_pisal"
+rowne = ["nie"]
+ocenia = "urzad"
+
+[[warunek_dodatkowy]]
+wyjscie = 1
+tekst = "Urząd jeszcze nie pisał w tej sprawie."
+fakt = "urzad_pisal"
+rowne = ["nie"]
+ocenia = "czlowiek"
+
+[[warunek]]
+wyjscie = 1
+numer = 2
+fakt = "moze_zaplacic"
+rowne = ["calosc"]
+ocenia = "czlowiek"
+
+[[warunek_dodatkowy]]
+wyjscie = 2
+tekst = "Nie możesz dziś zapłacić całości."
+fakt = "moze_zaplacic"
+rowne = ["czesc", "nie"]
+ocenia = "czlowiek"
+
+[[warunek]]
+wyjscie = 3
+numer = 1
+fakt = "zawieszenie_w_okresie"
+rowne = ["tak"]
+ocenia = "program"
+
+# Warunki 1.3, 2.3 i 4.1 zostają pytaniami o zdanie: rejestr faktów programu nie ma faktu o roli osoby składającej
+# czynny żal, o zapłacie w terminie wyznaczonym przez urząd ani o okresach bez JPK.
+[[warunek]]
+wyjscie = 6
+numer = 3
+fakt = "forma_firmy"
+rowne = ["sp_cywilna", "sp_zoo"]
+ocenia = "program"
+
+[[licz]]
+numer = 1
+nazwa = "zalegly_vat"
+rodzaj = "kwota_sprawy"
+
+[[licz]]
+numer = 2
+nazwa = "odsetki"
+rodzaj = "odsetki"
+
+[[licz]]
+etykieta = "Razem do zapłaty"
+nazwa = "razem"
+rodzaj = "suma"
+parametry = { skladniki = "zalegly_vat,odsetki" }
+wzor = "zaległy VAT plus odsetki za zwłokę"
+dane = "wyniki liczeń zalegly_vat i odsetki"
+
+[[licz]]
+numer = 3
+nazwa = "odsetki_urzad"
+rodzaj = "odsetki"
+parametry = { mnoznik = "odsetki_podwyzszone_ulamek" }
+wzor = "zaległość × stawka × 150% × dni / 365"
+
+[[licz]]
+numer = 5
+nazwa = "okresy_bez_jpk"
+rodzaj = "licznik_jpk"
+
+[[licz]]
+numer = 6
+nazwa = "przywrocenie"
+rodzaj = "termin"
+parametry = { od = "data_wykreslenia", miesiace = "2" }

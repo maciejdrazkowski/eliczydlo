@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -13,13 +14,14 @@ from pathlib import Path
 import httpx
 import pytest
 
-from eliczydlo.bledy import KsefError
+from eliczydlo.bledy import KsefError, NieprawidloweDaneError
 from eliczydlo.core import config, db
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.ksef import pull as ksef_pull
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import harmonogram
+from eliczydlo.uslugi.zakup_kwarantanna import wymagaj_xsd_zakupu
 from tests.conftest import oznacz_podmiot
 
 
@@ -1396,3 +1398,123 @@ def test_pull_nie_wstawia_faktury_gdy_plik_powiazany_z_inna_encja(cfg, kontekst)
     finally:
         conn.close()
     assert punkt == "2026-08-02T00:00:00+00:00"
+
+
+KSEF_NOWY_RODZAJ = "1111111111-20260802-010080615750-N1"
+KSEF_VAT_PO_NOWYM = "3333333333-20260803-010080615751-V2"
+
+
+@pytest.mark.parametrize(
+    "typ_ksef, rodzaj_w_bazie",
+    [
+        ("Vat", "VAT"),
+        ("Kor", "KOR"),
+        ("Zal", "ZAL"),
+        ("Roz", "ROZ"),
+        ("Upr", "UPR"),
+        ("KorZal", "KOR_ZAL"),
+        ("KorRoz", "KOR_ROZ"),
+    ],
+)
+def test_pull_zapisuje_rodzaj_faktury_w_pisowni_programu(cfg, typ_ksef, rodzaj_w_bazie):
+    """KSeF podaje rodzaj jako `Kor` albo `KorZal`, a program porównuje z `KOR` i `KOR_ZAL`. Pull zapisuje rodzaj
+    w pisowni programu, więc korekta i zaliczka z KSeF są rozpoznawane w KPiR i w księgach."""
+    xml_bytes = _fa3_xml("1111111111", "FV/1/08/2026")
+    meta = _meta(KSEF_ZAKUPU, "FV/1/08/2026", "1111111111", "2026-08-02T00:00:00+00:00")
+    meta["invoiceType"] = typ_ksef
+    client = _klient_faktur(
+        [meta], "2026-08-02T00:00:00+00:00", {KSEF_ZAKUPU: (xml_bytes, _skrot_naglowka(xml_bytes))}, []
+    )
+
+    wynik = _pull(cfg, srodowisko="test", client=client)
+
+    assert wynik.nowe == [KSEF_ZAKUPU]
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        rodzaj = conn.execute(
+            "SELECT rodzaj_faktury FROM faktura_zakupu WHERE nr_ksef = ?", (KSEF_ZAKUPU,)
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert rodzaj == rodzaj_w_bazie
+
+
+def test_pull_korpef_z_bledna_struktura_zostaje_w_kwarantannie_jak_pef(cfg):
+    """PEF ma inny schemat niż FA(3): rodzaj `KorPef` wchodzi do bazy w swojej pisowni, a XML z błędną strukturą
+    idzie do kwarantanny. Księgowanie odmawia kodem `faktury.faktura_zakupu_xsd`."""
+    meta = _meta(KSEF_ZAKUPU, "PEF/08/2026", "1111111111", "2026-08-02T00:00:00+00:00")
+    meta["invoiceType"] = "KorPef"
+    client = _klient_faktur(
+        [meta], "2026-08-02T00:00:00+00:00", {KSEF_ZAKUPU: (XML_ZLAMANY, _skrot_naglowka(XML_ZLAMANY))}, []
+    )
+
+    wynik = _pull(cfg, srodowisko="test", client=client)
+
+    assert wynik.kwarantanna == [KSEF_ZAKUPU]
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        wiersz = conn.execute(
+            "SELECT id, rodzaj_faktury, status_walidacji_xsd FROM faktura_zakupu WHERE nr_ksef = ?", (KSEF_ZAKUPU,)
+        ).fetchone()
+        assert (wiersz[1], wiersz[2]) == ("KorPef", "blad")
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            wymagaj_xsd_zakupu(conn, wiersz[0])
+    finally:
+        conn.close()
+    assert blad.value.kod == "faktury.faktura_zakupu_xsd"
+
+
+@pytest.mark.parametrize("typ_ksef", ["Nowy", None])
+def test_pull_nieznany_rodzaj_nie_wstawia_faktury_i_stoi_punkt(cfg, typ_ksef):
+    """Rodzaju spoza słownika (albo braku pola) nie da się zapisać w pisowni programu, więc faktura nie wchodzi
+    do bazy i nie idzie do kwarantanny. Jej XML nie jest pobierany, a punkt ciągłości stoi przed jej datą
+    utrwalenia. Następne faktury z tego pobrania wchodzą normalnie."""
+    xml_nowy = _fa3_xml("1111111111", "FV/N/08/2026")
+    meta_nowy = _meta(KSEF_NOWY_RODZAJ, "FV/N/08/2026", "1111111111", "2026-08-02T00:00:00+00:00")
+    if typ_ksef is None:
+        del meta_nowy["invoiceType"]
+    else:
+        meta_nowy["invoiceType"] = typ_ksef
+    xml_vat = _fa3_xml("2222222222", "FV/V/08/2026")
+    meta_vat = _meta(KSEF_VAT_PO_NOWYM, "FV/V/08/2026", "2222222222", "2026-08-03T00:00:00+00:00")
+    pobrane: list[str] = []
+    client = _klient_faktur(
+        [meta_nowy, meta_vat],
+        "2026-08-10T00:00:00+00:00",
+        {
+            KSEF_NOWY_RODZAJ: (xml_nowy, _skrot_naglowka(xml_nowy)),
+            KSEF_VAT_PO_NOWYM: (xml_vat, _skrot_naglowka(xml_vat)),
+        },
+        pobrane,
+    )
+
+    wynik = _pull(cfg, srodowisko="test", client=client)
+
+    assert wynik.nowe == [KSEF_VAT_PO_NOWYM]
+    assert pobrane == [KSEF_VAT_PO_NOWYM]
+    assert wynik.konflikty_rejestru == []
+    assert len(wynik.nieznany_rodzaj) == 1
+    assert KSEF_NOWY_RODZAJ in wynik.nieznany_rodzaj[0]
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        assert conn.execute(
+            "SELECT count(*) FROM faktura_zakupu WHERE nr_ksef = ?", (KSEF_NOWY_RODZAJ,)
+        ).fetchone()[0] == 0
+        assert conn.execute(
+            "SELECT count(*) FROM faktura_zakupu WHERE nr_ksef = ?", (KSEF_VAT_PO_NOWYM,)
+        ).fetchone()[0] == 1
+        assert ksef_pull._pobierz_stan(conn, "test") == datetime(2026, 8, 2, tzinfo=timezone.utc)
+        dane = conn.execute(
+            "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'ksef_pull_koniec' ORDER BY id DESC LIMIT 1"
+        ).fetchone()[0]
+        assert json.loads(dane)["nieznany_rodzaj"] == 1
+    finally:
+        conn.close()
+
+
+def test_wynik_pull_z_samym_nieznanym_rodzajem_nie_jest_bez_zmian():
+    """Faktura o nieznanym rodzaju nie wstawiona do bazy to zmiana, którą trzeba pokazać: `bez_zmian` jest fałsz."""
+    wynik = ksef_pull.WynikPull(srodowisko="test", okno_od=datetime.now(), okno_do=datetime.now())
+    assert wynik.bez_zmian
+    wynik.nieznany_rodzaj.append(f"{KSEF_NOWY_RODZAJ}: KSeF podał nieznany rodzaj faktury 'Nowy'")
+    assert not wynik.bez_zmian

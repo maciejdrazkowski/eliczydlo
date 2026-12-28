@@ -255,8 +255,8 @@ def test_kolumna_zadanie_ma_priorytet_szerokosci_w_realnym_oknie(
     pomiar wychodził 130 px (font zapasowy Qt, KAŻDY znak = `pixelSize`)
     zamiast realnych ~60 px — dlatego `conftest.py` ustawia
     `QT_QPA_FONTDIR` + `tests.conftest.KROJ_TESTOW_GUI`/
-    `STOPIEN_TESTOW_GUI` („Segoe UI”, 9pt → 13px po kaskadzie
-    `styl.arkusz`), więc progi niżej są PONOWNIE skalibrowane na
+    `STOPIEN_TESTOW_GUI` („Segoe UI”, 9pt, po kaskadzie `styl.arkusz`
+    z `ROZMIAR_BAZOWY`), więc progi niżej są PONOWNIE skalibrowane na
     realnym foncie, nie na foncie zapasowym.
 
     — trzy poprawki testu strażniczego po review:

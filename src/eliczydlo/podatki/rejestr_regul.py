@@ -590,6 +590,10 @@ ODSETEKI_HANDLOWE_STOPA = "odsetki_handlowe_stopa"
 #: lombardowej NBP, więc między taką zmianą a obwieszczeniem program liczy starą
 #: stawkę; czujka przepisów pilnuje obwieszczeń, a nie kursu NBP.
 ODSETKI_ZA_ZWLOKE_STAWKA = "odsetki_za_zwloke_stawka"
+#: Obniżona stawka odsetek za zwłokę (art. 56a § 1 OP): 50 % stawki. Opłatę prolongacyjną przy odroczeniu i ratach liczy się tą stawką (art. 57 § 2 OP), a jej wysokość stawką z dnia decyzji (art. 57 § 3 OP).
+ODSETKI_OBNIZONE_ULAMEK = "odsetki_obnizone_ulamek"
+#: Ułamek stawki odsetek za zwłokę w przypadkach z art. 56b OP: 1,5.
+ODSETKI_PODWYZSZONE_ULAMEK = "odsetki_podwyzszone_ulamek"
 #: Opłata operatora wyznaczonego za traktowanie przesyłki listowej jako poleconej
 #: (art. 54 § 1 pkt 5 OP): odsetek nie nalicza się, jeżeli nie przekraczają jej
 #: trzykrotności. Wartość z cennika usług powszechnych, nie z ustawy.
@@ -5000,6 +5004,39 @@ REGULY: tuple[Regula, ...] = (
         ),
     ),
     Regula(
+        klucz=ODSETKI_OBNIZONE_ULAMEK,
+        wartosc=Decimal("0.5"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 56a § 1 ustawy Ordynacja podatkowa (tekst jednolity DU/2026/622): obniżona stawka 50 % "
+            "stawki odsetek za zwłokę, gdy łącznie złożono skuteczną korektę deklaracji w ciągu 6 miesięcy "
+            "od upływu terminu i zapłacono zaległość w ciągu 7 dni od korekty. Art. 57 § 2 OP: stawka opłaty "
+            "prolongacyjnej jest równa obniżonej stawce odsetek za zwłokę. Art. 57 § 3 OP: wysokość opłaty oblicza "
+            "się stawką obowiązującą w dniu wydania decyzji (program bierze dzień wniosku, patrz koszt_planu). "
+            "W programie od 1.01.2026."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(
+            Podstawa("DU/1997/926", "art. 56a § 1"),
+            Podstawa("DU/1997/926", "art. 57 § 2"),
+        ),
+    ),
+    Regula(
+        klucz=ODSETKI_PODWYZSZONE_ULAMEK,
+        wartosc=Decimal("1.5"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 56b ustawy Ordynacja podatkowa (tekst jednolity DU/2026/622): podwyższona stawka 150 % stawki "
+            "odsetek za zwłokę tylko dla zaległości w VAT i akcyzie, w przypadkach z pkt 1 i 3 oraz z pkt 2 (korekta "
+            "po zawiadomieniu o kontroli, w czynnościach sprawdzających albo po upoważnieniu kontroli celno-skarbowej, "
+            "gdy zaniżenie przekracza 25 % kwoty należnej i pięciokrotność minimalnego wynagrodzenia). W programie od 1.01.2026."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1997/926", "art. 56b"),),
+    ),
+    Regula(
         klucz=OPLATA_ZA_POLECENIE,
         wartosc=Decimal("2.90"),
         obowiazuje_od=date(2025, 3, 1),
@@ -6412,6 +6449,12 @@ GDZIE_SZUKAC: dict[str, str] = {
         "obwieszczenie MF obowiązujące do 7.05.2025 (wydane przed M.P. 2025 poz. 457, którego nie ma "
         "w rejestrze) oraz stopa lombardowa NBP sprzed 8.05.2025 (art. 56c OP). Pierwsze okno programu "
         "zaczyna się 8.05.2025 (M.P. 2025 poz. 457), więc dni wcześniej to odmowa, a nie zero"
+    ),
+    ODSETKI_OBNIZONE_ULAMEK: (
+        "ustawa Ordynacja podatkowa, art. 56a § 1 (DU/1997/926): obniżona stawka 50 % przy korekcie w 6 miesięcy i zapłacie w 7 dni; opłata prolongacyjna według art. 57 § 2 i 3"
+    ),
+    ODSETKI_PODWYZSZONE_ULAMEK: (
+        "ustawa Ordynacja podatkowa, art. 56b (DU/1997/926): podwyższona stawka 150 % dla VAT i akcyzy w przypadkach z tego artykułu"
     ),
     OPLATA_ZA_POLECENIE: (
         "cennik usług powszechnych operatora wyznaczonego (Poczta Polska), przypis do "

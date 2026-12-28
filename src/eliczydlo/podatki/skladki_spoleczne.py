@@ -1462,6 +1462,26 @@ def tryb_skladek_w_miesiacu(
     return _przytnij_er_do_limitu(wynik, pozostalo, date(rok, mies, 1))
 
 
+def _wymagaj_koniec_zgodny_z_okresem(conn: sqlite3.Connection, wlasciciel: int, data_zakonczenia: date) -> None:
+    """Najnowszy okres właściciela obowiązujący na `data_zakonczenia` nie może kończyć się później niż
+    działalność. Inaczej tytuł do ubezpieczenia trwa dłużej niż działalność, a program nie wybiera między dwiema datami końca."""
+    obowiazujace = [
+        o for o in podatki_ubezpieczenie.okresy_osoby(conn, wlasciciel) if o.obowiazuje_od <= data_zakonczenia
+    ]
+    if not obowiazujace:
+        return
+    najnowszy = max(obowiazujace, key=lambda o: o.obowiazuje_od)
+    if najnowszy.obowiazuje_do is not None and najnowszy.obowiazuje_do > data_zakonczenia:
+        raise PodatkiError(
+            f"Koniec okresu ubezpieczenia i data zakończenia działalności są różne: okres nr {najnowszy.id} "
+            f"kończy się {najnowszy.obowiazuje_do.strftime('%d.%m.%Y')}, a działalność kończy się "
+            f"{data_zakonczenia.strftime('%d.%m.%Y')}. Popraw jedną z nich: koniec okresu poleceniem "
+            f"`podatki okres-zamknij --okres {najnowszy.id} --do {data_zakonczenia.isoformat()}`, "
+            "a datę zakończenia działalności w config.toml w [dzialalnosc] data_zakonczenia.",
+            kod="podatki.koniec_tytulu_rozjazd",
+        )
+
+
 def _skladki_miesiaca_bez_limitu(
     conn: sqlite3.Connection, miesiac: str, *, data_zakonczenia: date | None = None
 ) -> SkladkiSpoleczne:
@@ -1525,14 +1545,8 @@ def _skladki_miesiaca_bez_limitu(
     # Okres zamknięty w dniu zakończenia działalności obejmuje cały czas tytułu: dni po nim nie są dziurą w
     # kartotece, tylko częścią miesiąca bez ubezpieczenia (art. 18 ust. 9 i 10 u.s.u.s.).
     koniec_tytulu = koniec
-    if (
-        data_zakonczenia is not None
-        and poczatek <= data_zakonczenia < koniec
-        and any(
-            o.obowiazuje_do == data_zakonczenia
-            for o in podatki_ubezpieczenie.okresy_osoby(conn, wlasciciel)
-        )
-    ):
+    if data_zakonczenia is not None and poczatek <= data_zakonczenia < koniec:
+        _wymagaj_koniec_zgodny_z_okresem(conn, wlasciciel, data_zakonczenia)
         koniec_tytulu = data_zakonczenia
     okresy = _okresy_w_miesiacu(conn, wlasciciel, poczatek, koniec_tytulu)
 

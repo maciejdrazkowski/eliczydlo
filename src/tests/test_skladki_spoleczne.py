@@ -2550,3 +2550,53 @@ def test_mzp_wspolnik_dwa_lata_wczesniej_nie_odmawia(tmp_path: Path):
     conn.close()
     assert wynik.podstawa == Decimal("5652.00")
     assert wynik.emerytalne == Decimal("1103.27")
+
+
+def test_koniec_w_marcu_przy_otwartym_okresie_skraca_podstawe_do_dni_podlegania(tmp_path: Path):
+    """Okres 05 10 00 bez daty końca, a koniec działalności 15.03.2026: tytuł trwa 15 z 31 dni marca (art. 18 ust. 9 i 10
+    u.s.u.s.). Najniższa podstawa 5 652,00 zł × 15 / 31 = 2 734,84 zł, a nie pełny miesiąc jak przy otwartym okresie."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), podstawa="5652.00")
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-03", data_zakonczenia=date(2026, 3, 15))
+    conn.close()
+    assert wynik.podstawa == Decimal("2734.84")
+
+
+def test_okres_do_konca_roku_przy_koncu_w_listopadzie_odmawia_rozjazdu(tmp_path: Path):
+    """Okres ubezpieczenia do 31.12.2026, a koniec działalności 15.11.2026 w configu. Program nie wybiera między dwiema
+    datami końca tytułu, więc listopad odmawia z kodem rozjazdu."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), do=date(2026, 12, 31), podstawa="5652.00")
+    with pytest.raises(PodatkiError) as blad:
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-11", data_zakonczenia=date(2026, 11, 15))
+    conn.close()
+    assert blad.value.kod == "podatki.koniec_tytulu_rozjazd"
+    komunikat = str(blad.value)
+    assert f"okres nr {okres} " in komunikat
+    assert "31.12.2026" in komunikat
+    assert "15.11.2026" in komunikat
+    assert f"`podatki okres-zamknij --okres {okres} --do 2026-11-15`" in komunikat
+    assert "config.toml" in komunikat
+
+
+def test_okres_zamkniety_w_dniu_konca_liczy_listopad_za_15_z_30_dni(tmp_path: Path):
+    """Okres 05 10 00 zamknięty 15.11.2026 w dniu zakończenia działalności. Podstawa 5 652,00 zł × 15 / 30 = 2 826,00 zł.
+    Ręcznie składki: emerytalne 19,52 % = 551,64, rentowe 8 % = 226,08, wypadkowe 1,67 % = 47,19, chorobowe 2,45 % = 69,24,
+    FP i FS 2,45 % = 69,24, razem 963,39 zł."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), do=date(2026, 11, 15), podstawa="5652.00")
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-11", data_zakonczenia=date(2026, 11, 15))
+    conn.close()
+    assert wynik.podstawa == Decimal("2826.00")
+    assert wynik.emerytalne == Decimal("551.64")
+
+
+def test_okres_otwarty_koniec_15_11_liczy_listopad_za_15_z_30_dni(tmp_path: Path):
+    """Ten sam listopad co wyżej, ale okres 05 10 00 bez daty końca: program liczy go z dni podlegania tak samo.
+    Suma składek z podstawy 2 826,00 zł: 551,64 + 226,08 + 47,19 + 69,24 + 69,24 = 963,39 zł."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), podstawa="5652.00")
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-11", data_zakonczenia=date(2026, 11, 15))
+    conn.close()
+    assert wynik.podstawa == Decimal("2826.00")
+    assert wynik.emerytalne + wynik.rentowe + wynik.wypadkowe + wynik.chorobowe + wynik.fp_fs == Decimal("963.39")

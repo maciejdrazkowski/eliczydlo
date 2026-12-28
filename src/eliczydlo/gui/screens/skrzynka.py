@@ -188,18 +188,21 @@ _KOLUMNY = ("Termin", "Zadanie", "Źródło", "Kategoria", "Waga")
 #: i arkuszu (`styl.arkusz` naniesiony PRZED pomiarem, jak w
 #: produkcji) plus padding komórki `2×styl.ODSTEP_M`
 #: (`QTableView::item` w `styl.qss`) — krojem „Segoe UI” 9pt, po
-#: kaskadzie stylu 13px (`styl.KROJ`/`styl.ROZMIAR_BAZOWY`):
+#: kaskadzie stylu (`styl.KROJ`/`styl.ROZMIAR_BAZOWY`, 14 px):
 #:
-#: - Termin: „21.03.2026”=60 px, „30.04.2027”=62 px treści, +24 px
-#:   padding = 84-86 px potrzebne → 110 px, zapas na inny krój
-#:   zastępczy na maszynie bez Segoe UI (fixture w `conftest.py` NIE
-#:   wywraca wtedy bramki, tylko cicho zostawia krój systemu — może być
-#:   szerszy niż Segoe UI).
-#: - Waga: „Średnia” (najszersza z trzech napisów wagi, `PozycjaSkrzynki.waga_napis`),
-#:   +24 px padding → 85 px, ten sam zapas; pilnuje tego asercja w `tests/test_gui_skrzynka.py`.
-#: - Kategoria: „Do zatwierdzenia” = 100 px treści, +24 px padding =
-#:   124 px potrzebne → 140 px, z marginesem; pilnuje tego asercja w
-#:   `tests/test_gui_skrzynka.py`.
+#: - Termin: „21.03.2026” i „30.04.2027” w całości, z rokiem; pilnuje
+#:   tego asercja w `tests/test_gui_skrzynka.py`.
+#: - Waga: „Średnia” (najszersza z trzech napisów wagi, `PozycjaSkrzynki.waga_napis`);
+#:   pilnuje `tests/test_gui_szerokosci_tekstu.py`.
+#: - Kategoria: „Do zatwierdzenia” ma 121 px treści, +24 px padding = 145 px
+#:   potrzebne; pilnuje tego asercja w `tests/test_gui_skrzynka.py`.
+#: - Źródło: „Rozliczenie miesiąca” (najdłuższa wartość, `uslugi.skrzynka`)
+#:   ma 144 px treści, +24 px = 168 px potrzebne; pilnuje
+#:   `tests/test_gui_szerokosci_tekstu.py`.
+#:
+#: Zapas na inny krój zastępczy (maszyna bez Segoe UI: fixture w `conftest.py`
+#: nie wywraca bramki, tylko zostawia krój systemu, który może być szerszy)
+#: jest w każdej wartości poniżej.
 #:
 #: Poziomy suwak (patrz akapit o priorytecie wyżej) jest zaakceptowanym
 #: kompromisem właśnie po to, żeby dało się dać każdej kolumnie zapas,
@@ -207,14 +210,9 @@ _KOLUMNY = ("Termin", "Zadanie", "Źródło", "Kategoria", "Waga")
 _SZEROKOSC_KOLUMNY: dict[int, int] = {
     0: 110,  # Termin — „21.03.2026”/„30.04.2027” w całości, z zapasem
     1: 280,  # Zadanie — priorytet szerokości
-    2: 95,  # Źródło — „Terminarz”/„Zamknięcia”/„Dziennik”/„KSeF”/„JPK”;
-    # „Rozliczenie miesiąca”/„Rozliczenie roczne” (najdłuższe realne
-    # wartości, `uslugi.skrzynka`) elidują się do „Rozliczenie…” — z
-    # rozmysłem, patrz akapit o priorytecie wyżej.
-    3: 140,  # Kategoria — mieści „Do zatwierdzenia" (najdłuższa wartość,
-    # zmierzone i sprawdzane testem, patrz akapit wyżej)
-    4: 85,  # Waga — „Średnia” (najdłuższa) w całości, zmierzone
-    # krojem testów GUI (patrz akapit „Kalibracja na realnym foncie” wyżej)
+    2: 176,  # Źródło — „Rozliczenie miesiąca” (najdłuższa wartość) w całości
+    3: 150,  # Kategoria — „Do zatwierdzenia” w całości (145 px potrzebne)
+    4: 85,  # Waga — „Średnia” (najdłuższa) w całości
 }
 
 #: Kategoria -> stan pigułki (`powloka.STANY_KROKU`).

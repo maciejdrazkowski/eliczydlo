@@ -648,6 +648,38 @@ def test_zmiana_prawa_z_formularza_dopisuje_date_zaplaty(klient, konto, zegar, u
     assert tuple(wiersz) == ("pelne", "2026-09-30")
 
 
+@pokrywa_mutacje("ustaw_odliczenie_nabycia_ue")
+def test_ponowne_wyslanie_zmiany_prawa_z_tym_samym_tokenem_zapisuje_nowy_stan(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Trzy wysłania z tym samym tokenem: pełne, brak, pełne. Ostatnie to nowy zapis, a nie powtórka wyniku
+    pierwszego wysłania, więc w bazie zostaje „pełne”, a dziennik ma trzy zmiany prawa."""
+    csrf = zaloguj(klient, zegar)
+    klient.post("/vat-ue/nabycie-wnt", data={"csrf": csrf, "token_operacji": TOKEN, **_pola_wnt()})
+    baza_ksiegowa.execute(
+        "UPDATE rejestr_vat_nabycie_towarow SET prawo_do_odliczenia = NULL, vat_do_odliczenia_pln = NULL"
+    )
+    baza_ksiegowa.commit()
+
+    for odliczenie in ("pelne", "brak", "pelne"):
+        klient.post(
+            "/vat-ue/nabycie-odliczenie",
+            data={
+                "csrf": csrf,
+                "token_operacji": "token-odliczenie-0123456789abcdef",
+                "nabycie_id": "1",
+                "odliczenie": odliczenie,
+                "srodek_trwaly": "nie",
+                "data_zaplaty": "2026-09-30",
+            },
+        )
+    wiersz = baza_ksiegowa.execute("SELECT prawo_do_odliczenia FROM rejestr_vat_nabycie_towarow").fetchone()
+    assert tuple(wiersz) == ("pelne",)
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat_nabycie_odliczenie'"
+    ).fetchone()[0] == 3
+
+
 @pokrywa_mutacje("zapisz_korekte_nabycia_ue")
 def test_korekta_nabycia_z_formularza_zapisuje_wiersz_ujemny_w_okresie_nabycia(
     klient, konto, zegar, ustawienia, baza_ksiegowa

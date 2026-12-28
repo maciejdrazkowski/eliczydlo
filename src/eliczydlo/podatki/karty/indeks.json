@@ -1,0 +1,26 @@
+[
+ {
+  "kod": "B01",
+  "tytul": "JPK_V7 nie poszedł w terminie",
+  "skrot_listy": "JPK za {okres} nie jest złożony, termin minął {termin}.",
+  "slowa": [
+   "JPK",
+   "JPK_V7",
+   "VAT",
+   "czynny żal",
+   "wykreślenie z VAT",
+   "termin"
+  ],
+  "formy": [
+   "jdg_kpir",
+   "jdg_ryczalt",
+   "sp_cywilna",
+   "sp_zoo"
+  ],
+  "vat": "czynny",
+  "rodzaj": "po_terminie",
+  "przykrywa": [
+   "A02"
+  ]
+ }
+]

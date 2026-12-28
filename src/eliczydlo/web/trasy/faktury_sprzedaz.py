@@ -2347,7 +2347,7 @@ def ustaw_znaczniki_szablonu_cyklicznego(
 
         wynik, stan_operacji = operacje.jednorazowo(
             kon.ust, f"szablon_znaczniki:{identyfikator}", token_operacji, wykonaj, odmowa_zwalnia_token=True,
-            skrot_danych=request.state.skrot_danych,
+            skrot_danych=request.state.skrot_danych, ustawia_stan=True,
         )
     return odpowiedz_operacji(request, "Znaczniki szablonu", wynik, stan_operacji)
 
@@ -2442,7 +2442,7 @@ def ustaw_cene_pozycji_kartoteki(
 
         wynik, stan_operacji = operacje.jednorazowo(
             kon.ust, f"pozycja_cena:{identyfikator}", token_operacji, wykonaj, odmowa_zwalnia_token=True,
-            skrot_danych=request.state.skrot_danych,
+            skrot_danych=request.state.skrot_danych, ustawia_stan=True,
         )
     return odpowiedz_operacji(
         request, "Cena pozycji kartoteki", wynik, stan_operacji

@@ -82,6 +82,8 @@ class OpisZapisu:
 ODCZYTY_LOKALNE: frozenset[str] = frozenset(
     {
         "dzien_dokumentacji_polityki",
+        # Podgląd DRA czyta i liczy bez zapisu pliku (ta sama usługa co zapis, z `zapisz=False`).
+        "podglad_dra_kedu",
         # Okno „Rozrachunki…” czyta obie listy jednym odczytem: zdalnie wołany jest adapter, nie funkcja ekranu.
         # Pojedynczych odczytów rozrachunków (lista, rozliczenia, wiekowanie) okno nie woła, więc nie stoją na liście.
         "rozrachunki_i_zapisy",
@@ -92,6 +94,11 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         # Pulpit bez połączenia: ten sam ekran z kopii laptopa. Zaległości VAT bez XML zakupu są zgłoszone z powodem.
         "pobierz_dane_pulpitu_z_kopii",
         "pobierz_zalegle_terminy",
+        # Urząd i sprawy: czyste odczyty z bazy i podglądy bez zapisu (pisma, raty, lista spraw).
+        "pobierz_sprawy_urzedu",
+        "podglad_pisma",
+        "organy_z_pism",
+        "podglad_rat",
         "liczba_miesiecy_okresu",
         "podsumuj_zaliczkowa_z_formularza",
         "lista_stop_wypadkowych",
@@ -228,6 +235,9 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "przychody_pit8ar",
         "pobierz_plan_faktury",
         "pobierz_plany_faktur",
+        # Stan formularza i lista stałych klientów czytają tylko bazę kopii, bez XML.
+        "pobierz_stalych_klientow",
+        "pobierz_stan_formularza_faktury",
         "pobierz_polityke_rachunkowosci",
         "pobierz_podpowiedz_reguly_zakupu",
         "pobierz_podsumowanie",
@@ -241,6 +251,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_reguly_bankowe",
         "pobierz_regule_obowiazujaca",
         "pobierz_reguly_zakupu",
+        "pobierz_reguly_konta",
         "pobierz_remanenty_roku",
         "pobierz_roznice_cit",
         "zaliczki_cit_bez_okresu",
@@ -273,7 +284,6 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "uzgodnij_kpir_jpk",
         "wydruk_kontrolny_dra_kedu",
         "wydruk_kontrolny_zgloszenia_zus",
-        "wydruk_kontrolny_dra_rca_kedu",
         "wydruk_kod_qr_przelewu",
         "wymog_dra_rca_platnika",
         "wydruk_kontrolny_xml_pit36l",
@@ -307,12 +317,16 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         "pobierz_diagnostyke",
         "pobierz_opis_srodowiska",
         "pobierz_podmioty_rejestru",
+        # Propozycja czyta XML ostatniej faktury nabywcy, a ten plik leży na serwerze.
+        "pobierz_propozycje_faktury",
         "pobierz_stan_kopii",
         # Podglądy plików JPK czytają pliki zapisane na serwerze, nie na laptopie: JPK_KR_PD
         # generuje serwer do `biezace/<rok>/jpk`, a kopia laptopa tego katalogu nie ma.
         "podglad_jpk_kr_pd",
         "podglad_jpk_wygenerowanego",
         "podglad_jpk_v7k_wygenerowanego",
+        # Skrót pliku wygenerowanego na serwerze: potwierdzenie wysyłki pokazuje ten sam skrót, który wysyłka sprawdzi.
+        "skrot_jpk_wygenerowanego",
         "podglad_upo_wysylki",
         # PIT-11 leży w `biezace/<rok>/pit11` na serwerze; kopia laptopa tego katalogu nie ma.
         "plik_pit11",
@@ -418,6 +432,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "dodaj_rachunek",
     "dodaj_regule_bankowa",
     "dodaj_regule_zakupu",
+    "dodaj_regule_konta",
     "dodaj_strate",
     "dodaj_ulge_pit36",
     "usun_ulge_pit36",
@@ -559,6 +574,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "usun_liste_plac",
     "usun_nieobecnosc_zus_rsa",
     "usun_regule_zakupu",
+    "usun_regule_konta",
     "usun_wplate",
     "przeklasyfikuj_zaliczke_na_ryczalt",
     "ustal_okres_wplaty_cit",
@@ -605,6 +621,9 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_zgloszenie_zus",
     "zapisz_dra_kedu",
     "zapisz_dra_rca_kedu",
+    # Podgląd płatnika woła `dra_rca_kedu_platnika(zapisz=False)`, a klasyfikator widzi tam zapis (`_zapisz_atomowo`
+    # pod warunkiem), więc idzie na serwer jak zapis.
+    "podglad_dra_rca_kedu",
     "zapisz_informacje_pit11",
     "zapisz_jpk_ewp",
     "zapisz_ekwiwalent_urlopu_listy",
@@ -646,6 +665,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_zmiane_interpretacji",
     "zmien_dni_wylaczone",
     "zapisz_wydanie_interpretacji",
+    "zapisz_daty_interpretacji",
     "zamknij_wniosek",
     "zapisz_pismo_organu",
     "zapisz_odbior_pisma",
@@ -712,6 +732,8 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "korekta_rejestracji_oss",
     "przelicz_wiersze_oss",
     "ustaw_kurs_ebc_oss",
+    "zapisz_kwote_spoza_faktur_oss",
+    "usun_kwote_spoza_faktur_oss",
     "zloz_viu_do",
     "zarejestruj_ioss",
     "zloz_ioss",

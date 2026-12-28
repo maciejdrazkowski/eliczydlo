@@ -265,7 +265,7 @@ ELEMENTY: tuple[ElementGui, ...] = (
     ElementGui("menu_diagnostyka", "akcja_menu", "gui/okno_glowne.py", "Menu pod awatarem: Diagnostyka", "1e"),
     ElementGui("menu_ustawienia", "akcja_menu", "gui/okno_glowne.py", "Menu pod awatarem: Ustawienia", "5"),
     ElementGui("menu_o_programie", "akcja_menu", "gui/okno_glowne.py", "Menu pod awatarem: O programie…", "5"),
-    ElementGui("wybor_roku", "powloka", "gui/powloka.py", "Wybór roku podatkowego w nagłówku", "1e"),
+    ElementGui("wybor_roku", "powloka", "gui/szkielet.py", "Wybór miesiąca w nagłówku okna (‹ › i menu roku)", "1e"),
     ElementGui("pasek_srodowiska", "powloka", "gui/pasek_srodowiska.py", "Pasek środowiska KSeF (test/produkcja)", "5"),
     ElementGui("ekran_awaryjny", "powloka", "gui/ekran_awaryjny.py", "Ekran awaryjny (baza niedostępna)", "1e"),
 )

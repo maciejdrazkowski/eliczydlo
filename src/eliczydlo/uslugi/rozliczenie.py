@@ -96,9 +96,10 @@ from eliczydlo.bledy import (
     NieprawidloweDaneError,
     PodatkiError,
     RozliczenieError,
+    VatJpkError,
 )
 from eliczydlo.core import dziennik
-from eliczydlo.core import zegar
+from eliczydlo.core import odczyt, zegar
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote
@@ -798,13 +799,18 @@ def _problemy_dokumenty(
                 else (
                     uslugi_ksiegi_dokumenty.droga_korekty_zaliczki(conn, faktura.id)
                     if ksiegi_handlowe and faktura.rodzaj_faktury == "KOR_ZAL"
+                    else _ZALICZKA_W_WALUCIE_OBCEJ_BEZ_DEKRETU
+                    if ksiegi_handlowe and faktura.rodzaj_faktury == "ZAL" and faktura.waluta != "PLN"
                     else (
                     (
                         "zadekretuj tę fakturę w dzienniku — dopóki nie wejdzie "
                         "do ksiąg, blokuje domknięcie miesiąca i wysyłkę:\n"
                         "        python -m eliczydlo ksiegi dekret zakup "
-                        f"--faktura-id {faktura.id} --konto-kosztu KONTO "
-                        "--termin RRRR-MM-DD --odliczenie pelne|czesciowe|brak "
+                        f"--faktura-id {faktura.id} "
+                        f"{'--konto-zaliczek' if faktura.rodzaj_faktury == 'ZAL' else '--konto-kosztu'} KONTO "
+                        "--termin RRRR-MM-DD --odliczenie pelne|brak|czesciowe "
+                        "(czesciowe tylko z --proporcja P --podstawa-czesciowego "
+                        "art90|szacunek_ust8|pojazd_86a|prewspolczynnik_86_2a) "
                         "--srodek-trwaly tak|nie\n"
                         "    (--odliczenie i --srodek-trwaly są OBOWIĄZKOWE i "
                         "nie mają wartości domyślnej: faktura nie mówi, czy "
@@ -826,6 +832,133 @@ def _problemy_dokumenty(
 
     problemy.extend(_pominiete_faktury_zakupu(conn, okres))
     problemy.extend(_problemy_duplikatow(conn, okres))
+    problemy.extend(_problemy_rodzaju_ksef(conn, okres))
+    return problemy
+
+
+#: Niezaksięgowana zaliczka w walucie obcej: program jej nie zadekretuje na konto zaliczek, więc nie podaje polecenia
+#: z `--konto-zaliczek`, którego by odmówił. Blokada miesiąca zostaje do chwili, gdy zapis trafi do ksiąg.
+_ZALICZKA_W_WALUCIE_OBCEJ_BEZ_DEKRETU = (
+    "Zaliczka w walucie obcej: program nie zadekretuje jej na konto zaliczek "
+    "(`ksiegi.zaliczka_waluta_obca_nieobslugiwana`). Zaksięguj ją poza programem; "
+    "dopóki nie wejdzie do ksiąg, blokuje domknięcie miesiąca i wysyłkę."
+)
+
+
+def _rozwiazanie_zaliczki_w_koszcie(
+    conn: sqlite3.Connection, *, faktura_id: int, rodzaj: str, waluta: str, dekret_id: int
+) -> str:
+    """Rozwiązanie problemu `zakup_zaliczka_w_koszcie`.
+
+    Zaliczka w PLN dostaje storno i ponowny dekret na konto zaliczek. Korekta zaliczki (KOR_ZAL) nie ma dekretu
+    zaliczkowego, więc dostaje storno i drogę ręczną. Wiersz rejestru VAT zostaje po stornie, więc VAT nie wchodzi drugi
+    raz. Zaliczka w walucie obcej nie ma ścieżki w programie: jej ponowne zadekretowanie odmawia
+    (`ksiegi.zaliczka_waluta_obca_nieobslugiwana`), więc tekst nie każe stornować."""
+    if waluta != "PLN":
+        return (
+            "Zaliczka w walucie obcej: program nie zadekretuje jej ponownie na konto zaliczek "
+            "(`ksiegi.zaliczka_waluta_obca_nieobslugiwana`), więc storno dekretu "
+            f"{dekret_id} nie ma tu ścieżki w programie. Poprawę przygotowuje człowiek poza programem."
+        )
+    storno = (
+        f"Stornuj dekret: `ksiegi dekret storno --dekret {dekret_id} --data-ksiegowania RRRR-MM-DD "
+        "--opis \"zaliczka w koszcie\"`. "
+    )
+    if rodzaj == "KOR_ZAL":
+        return (
+            storno
+            + "Wiersz rejestru VAT zostaje po stornie, więc VAT korekty nie wolno liczyć drugi raz. "
+            + uslugi_ksiegi_dokumenty.droga_korekty_zaliczki(conn, faktura_id)
+        )
+    return (
+        storno
+        + f"Potem zadekretuj fakturę ponownie na konto zaliczek: `ksiegi dekret zakup --faktura-id {faktura_id} "
+        "--konto-zaliczek KONTO --termin RRRR-MM-DD --odliczenie pelne|brak` albo `--odliczenie czesciowe "
+        "--proporcja P --podstawa-czesciowego art90|szacunek_ust8|pojazd_86a|prewspolczynnik_86_2a` "
+        "(z tym samym odliczeniem VAT co przy stornowanym dekrecie), i `--srodek-trwaly tak|nie`. "
+        "Zapłaconą fakturę odblokuje wcześniejsze storno dekretu zapłaty. Jeśli faktura końcowa jest już w księgach, "
+        f"stornuj ją przed zaliczką, a po zaliczce zadekretuj ją z `--zaliczka {faktura_id}`."
+    )
+
+
+def _problemy_rodzaju_ksef(conn: sqlite3.Connection, okres: str) -> list[Problem]:
+    """Korekty i zaliczki zakupu z KSeF zaksięgowane, zanim program poznał ich rodzaj (migracja 0488).
+
+    Wiersz dziennika `ksef_rodzaj_poprawiony` wskazuje, gdzie zapis poszedł: wpis KPiR albo dekret. Korekta w KPiR
+    wchodzi jak zwykły zakup w miesiącu swojego wpisu. Zaliczka w kosztach to dekret na koszt. Problem zostaje, dopóki
+    zapis jest w księgach: znika po stornie dekretu. Wpisu KPiR program nie cofa, więc jego poprawa idzie poza programem.
+    Czysty odczyt."""
+    problemy: list[Problem] = []
+    korekty_kpir = conn.execute(
+        """
+        SELECT f.numer_faktury
+          FROM dziennik_zdarzen AS z
+          JOIN faktura_zakupu AS f ON f.id = z.encja_id
+          JOIN kpir_wpis AS w ON w.id = json_extract(z.dane_po, '$.kpir_wpis_id')
+         WHERE z.operacja = 'ksef_rodzaj_poprawiony' AND z.encja = 'faktura_zakupu'
+           AND w.zrodlo_typ = 'faktura_zakupu' AND w.zrodlo_id = f.id AND w.miesiac = ?
+           AND f.rodzaj_faktury IN ('KOR', 'KOR_ZAL', 'KOR_ROZ')
+         ORDER BY z.id
+        """,
+        (okres,),
+    ).fetchall()
+    for (numer,) in korekty_kpir:
+        problemy.append(
+            Problem(
+                kod="zakup_korekta_zly_rodzaj",
+                krok=1,
+                priorytet="Wysoki",
+                numer_dokumentu=numer,
+                opis=(
+                    f"Korekta zakupu {numer} została zaksięgowana jak zwykła faktura, bo program źle odczytał "
+                    "jej rodzaj z KSeF."
+                ),
+                etykieta_akcji="Sprawdź",
+                cel_nawigacji="Faktury zakupu",
+                blokuje_zamkniecie=False,
+                blokuje_wysylke=False,
+                obchodzalna=False,
+                rozwiazanie=(
+                    f"Wpis jest w miesiącu {okres}. Przy przyczynie `pozostale` koszt korekty należy do miesiąca "
+                    "otrzymania (art. 22 ust. 7c ustawy o PIT), a nadwyżka ponad koszty tego miesiąca jest przychodem "
+                    "(art. 22 ust. 7d). Przy przyczynie `blad_rachunkowy` koszt należy do miesiąca faktury pierwotnej. "
+                    "Wpis w innym miesiącu trzeba poprawić poza programem: program tego wpisu dziś nie cofnie. "
+                    "Sprawdź przyczynę korekty. VAT jest poprawny."
+                ),
+            )
+        )
+
+    zaliczki_w_koszcie = conn.execute(
+        """
+        SELECT f.id, f.numer_faktury, f.rodzaj_faktury, f.waluta, d.id
+          FROM dziennik_zdarzen AS z
+          JOIN faktura_zakupu AS f ON f.id = z.encja_id
+          JOIN dekret AS d ON d.id = json_extract(z.dane_po, '$.dekret_id')
+         WHERE z.operacja = 'ksef_rodzaj_poprawiony' AND z.encja = 'faktura_zakupu'
+           AND d.status = 'zatwierdzony' AND substr(d.data_operacji, 1, 7) = ?
+           AND f.rodzaj_faktury IN ('ZAL', 'KOR_ZAL')
+         ORDER BY z.id
+        """,
+        (okres,),
+    ).fetchall()
+    for faktura_id, numer, rodzaj, waluta, dekret_id in zaliczki_w_koszcie:
+        problemy.append(
+            Problem(
+                kod="zakup_zaliczka_w_koszcie",
+                krok=1,
+                priorytet="Wysoki",
+                numer_dokumentu=numer,
+                opis=f"Faktura {numer} dotyczy zaliczki, a stoi w kosztach (dekret {dekret_id}).",
+                etykieta_akcji="Popraw",
+                cel_nawigacji="Faktury zakupu",
+                blokuje_zamkniecie=True,
+                blokuje_wysylke=False,
+                obchodzalna=True,
+                rozwiazanie=_rozwiazanie_zaliczki_w_koszcie(
+                    conn, faktura_id=faktura_id, rodzaj=rodzaj, waluta=waluta, dekret_id=dekret_id
+                ),
+            )
+        )
     return problemy
 
 
@@ -1696,6 +1829,14 @@ def stan_miesiaca(
     Kroki 1, 3 i 5 rozgałęziają się u siebie (`_problemy_dokumenty`,
     `_problemy_kontrola`, `_problemy_wysylki` — ten ostatni wcale, bo
     próby wysyłki KSeF nie zależą od rodzaju księgi)."""
+    return odczyt.raz(
+        ("stan_miesiaca", id(conn), id(cfg), okres),
+        lambda: _stan_miesiaca_z_bazy(cfg, conn, okres),
+    )
+
+
+def _stan_miesiaca_z_bazy(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> StanRozliczenia:
+    """Liczy stan kroków z odczytów bazy. Wołane tylko przez `stan_miesiaca`, które pamięta wynik na czas bloku `odczyt`."""
     _sprawdz_okres(okres)
     rok = int(okres[:4])
     ksiegi_handlowe = _prowadzi_ksiegi(cfg)
@@ -2842,6 +2983,9 @@ class PozycjaWysylki:
     etapy: tuple[EtapWysylki, ...]
     mozna_wyslac: bool
     powod_odmowy: str
+    #: SHA-256 pliku JPK na dysku w chwili liczenia widoku. Wysyłka wiąże się z tym skrótem, a nie z plikiem,
+    #: który powstanie później; `None` dla pozycji bez pliku (KSeF, brak wygenerowanego JPK).
+    skrot: str | None = None
 
 
 @dataclass(frozen=True)
@@ -2857,6 +3001,14 @@ class WysylkiMiesiaca:
     zablokowane: bool
     powod_blokady: str
     cele_nawigacji: tuple[str, ...]
+
+
+def _skrot_do_wysylki(conn: sqlite3.Connection, okres: str, rodzaj: str) -> tuple[str | None, str]:
+    """SHA-256 pliku za okres. Gdy plik nie daje się wczytać, zwraca powód zamiast skrótu: pozycja wtedy nie wysyła."""
+    try:
+        return uslugi_jpk.skrot_wygenerowanego(conn, okres, rodzaj=rodzaj), ""
+    except VatJpkError as blad:
+        return None, str(blad)
 
 
 def _otwarta_proba(conn: sqlite3.Connection, okres: str, tabela_proby: uslugi_jpk.TabelaProby) -> sqlite3.Row | None:
@@ -2900,6 +3052,7 @@ def _pozycja_jpk_vat(
         f"SELECT sciezka_xml, wygenerowano_ts FROM {tabela_deklaracji} WHERE okres = ?", (okres,)
     ).fetchone()
     wygenerowany = deklaracja is not None and deklaracja["sciezka_xml"]
+    skrot, blad_skrotu = _skrot_do_wysylki(conn, okres, rodzaj) if wygenerowany else (None, "")
 
     wiersz = conn.execute(
         f"SELECT status, sciezka_upo, komunikat_bledu, wyslano_ts "
@@ -2993,12 +3146,17 @@ def _pozycja_jpk_vat(
         )
     else:
         podpis = "Deklaracja podatkowa"
+    if mozna_wyslac and skrot is None:
+        # Wysyłka porównuje plik ze skrótem z tej pozycji. Bez skrótu nie ma czego potwierdzić.
+        mozna_wyslac = False
+        powod_odmowy = blad_skrotu or f"Nie da się odczytać pliku {rodzaj} za {okres}. Wygeneruj go ponownie."
     return PozycjaWysylki(
         nazwa=rodzaj,
         podpis=podpis,
         etapy=etapy,
         mozna_wyslac=mozna_wyslac,
         powod_odmowy=powod_odmowy,
+        skrot=skrot,
     )
 
 

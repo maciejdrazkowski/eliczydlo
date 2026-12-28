@@ -98,6 +98,7 @@ from eliczydlo.bank.salda import RozjazdSalda
 from eliczydlo.bank.przelew_mpp import kwoty_pln_zakupu, obowiazek_mpp
 from eliczydlo.bledy import BankError, KonfiguracjaError, KpirError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.faktury.odtworz import ZakupXmlError
+from eliczydlo.core import odczyt
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.kontrahenci.bialalista import ZDANIE_SKUTKU_SPOZA_WYKAZU
@@ -4632,6 +4633,8 @@ _KLUCZE_WSPOLNE = frozenset(
         rejestr_regul.ZAPLATA_DNI_OD_DORECZENIA,
         rejestr_regul.ODSETEKI_HANDLOWE_STOPA,
         rejestr_regul.ODSETKI_ZA_ZWLOKE_STAWKA,
+        rejestr_regul.ODSETKI_OBNIZONE_ULAMEK,
+        rejestr_regul.ODSETKI_PODWYZSZONE_ULAMEK,
         # Zryczałtowany podatek 19% od odsetek i dywidend (art. 30a ust. 1 pkt 1–4 u.p.d.o.f.): płatnik
         # PIT-8AR jest zarówno JDG, jak i spółką, więc braki widać tak samo w obu formach.
         rejestr_regul.PIT_ZRYCZALT_30A_STAWKA,
@@ -7459,11 +7462,12 @@ def skrzynka_pracy(
         ("Przekształcenie", lambda: _pozycje_przeksztalcenia(cfg, conn, dzisiaj)),
     )
 
-    for nazwa, policz in zrodla:
-        try:
-            pozycje.extend(policz())
-        except Exception as blad:  # noqa: BLE001 — izolacja awarii per źródło
-            bledy.append((nazwa, str(blad)))
+    with odczyt.jeden_odczyt(conn):
+        for nazwa, policz in zrodla:
+            try:
+                pozycje.extend(policz())
+            except Exception as blad:  # noqa: BLE001 — izolacja awarii per źródło
+                bledy.append((nazwa, str(blad)))
 
     pozycje.sort(key=_klucz_sortowania)
     posortowane = tuple(pozycje)

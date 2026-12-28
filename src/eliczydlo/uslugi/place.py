@@ -13,7 +13,6 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import hashlib
-import json
 import os
 import re
 import sqlite3
@@ -67,6 +66,7 @@ from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 from eliczydlo.uslugi import ksiegi_dokumenty
+from eliczydlo.uslugi import plan_zmiany
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 from eliczydlo.uslugi import zamkniecie_okresu
@@ -3783,7 +3783,7 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
     if kod_swiadczenia == "311":
         _sprawdz_wniosek_przy_311(conn, umowa_id, porod, okres_od, pola_macierzynskiego.wyrownanie_do_100)
     place_zasilki.sprawdz_pola_macierzynskiego(kod_swiadczenia, wariant_wniosku, dni_zasilku, pola_macierzynskiego)
-    wyrownanie_kandydaci: list[tuple[int, Decimal, int]] = []
+    wyrownanie_kandydaci: list[tuple[int, Decimal, int, Decimal]] = []
     if kod_swiadczenia == "311" and pola_macierzynskiego.wyrownanie_do_100:
         wyrownanie_kandydaci = _sprawdz_wyrownanie_macierzynskiego(conn, umowa_id, porod, okres_od)
     if kod_swiadczenia == "312" and rodzaj_opieki is not None:
@@ -4043,7 +4043,7 @@ def zloz_wniosek_wyrownania_macierzynskiego(
                 "miesiac_naleznosci": miesiac_naleznosci,
                 "data_porodu": porod.isoformat(),
                 "zasilek_id": None,
-                "wyrownane_zasilki": [id_zasilku for id_zasilku, _, _ in kandydaci],
+                "wyrownane_zasilki": [id_zasilku for id_zasilku, _, _, _ in kandydaci],
             },
         )
     ostrzezenia: list[str] = []
@@ -4349,12 +4349,13 @@ def _zapisz_wyrownanie(
     umowa_id: int,
     data_porodu: date,
     miesiac_naleznosci: str,
-    kandydaci: list[tuple[int, Decimal, int]],
+    kandydaci: list[tuple[int, Decimal, int, Decimal]],
     zasilek_id: int | None,
     na_dzien: date,
 ) -> int:
     """Zapisuje wniosek i wyrównanie na zasiłkach 311 pierwszego roku, które wniosek obejmuje. Kwota każdego wiersza
-    to 18,5 % jego podstawy za jego dni; cały wniosek idzie na listę `miesiac_naleznosci`. Wołający ma transakcję."""
+    to 100 % jego podstawy za jego dni minus kwota pobrana za te dni; cały wniosek idzie na listę `miesiac_naleznosci`.
+    Wołający ma transakcję."""
     id_wniosku = place_zasilek_zus.wstaw_wniosek(
         conn,
         umowa_id=umowa_id,
@@ -4362,8 +4363,8 @@ def _zapisz_wyrownanie(
         miesiac_naleznosci=miesiac_naleznosci,
         zasilek_id=zasilek_id,
     )
-    for id_wyrownywanego, podstawa, dni in kandydaci:
-        kwota = place_zasilki.kwota_wyrownania_macierzynskiego(podstawa, dni, na_dzien=na_dzien)
+    for id_wyrownywanego, podstawa, dni, pobrana in kandydaci:
+        kwota = place_zasilki.kwota_wyrownania_macierzynskiego(podstawa, dni, pobrana, na_dzien=na_dzien)
         conn.execute(
             "UPDATE nieobecnosc_zus_rsa SET wyrownanie_macierzynskiego = ?, "
             "wyrownanie_miesiac_naleznosci = ? WHERE id = ?",
@@ -4414,11 +4415,12 @@ def _sprawdz_wniosek_przy_311(
 
 def _sprawdz_wyrownanie_macierzynskiego(
     conn: sqlite3.Connection, umowa_id: int, data_porodu: date | None, okres_od: date
-) -> list[tuple[int, Decimal, int]]:
+) -> list[tuple[int, Decimal, int, Decimal]]:
     """Art. 31 ust. 4: wyrównanie do 100 % płaci się na wniosek po pierwszym roku życia dziecka, gdy w tym roku nie
     wykorzystano ani jednego dnia zasiłku za urlop rodzicielski (319). Wcześniej program odmawia, nie wypłaca z góry.
     Wniosek wpisany z zasiłkiem `okres_od` wyrównuje zasiłki 311 w wariancie 81,5 % z pierwszego roku tej umowy, które
-    nie mają jeszcze wyrównania. Zwraca je jako (id, podstawa, dni): kwotę liczy wołający po zapisie wpisu."""
+    nie mają jeszcze wyrównania. Zwraca je jako (id, podstawa, dni, pobrana); zasiłki bez nadpłaty (pobrana kwota nie
+    niższa niż 100 % podstawy za te dni) odpadają, bo zerowy wiersz blokowałby DRA."""
     if data_porodu is None:
         raise NieprawidloweDaneError("Wyrównanie do 100 % wymaga daty porodu.", kod="place.nieobecnosci")
     koniec_roku = place_zasilki.koniec_pierwszego_roku_zycia(data_porodu)
@@ -4446,7 +4448,7 @@ def _sprawdz_wyrownanie_macierzynskiego(
             kod="place.nieobecnosci",
         )
     wiersze = conn.execute(
-        "SELECT id, podstawa_wymiaru, liczba_dni FROM nieobecnosc_zus_rsa "
+        "SELECT id, podstawa_wymiaru, liczba_dni, kwota FROM nieobecnosc_zus_rsa "
         "WHERE umowa_placowa_id = ? AND kod_swiadczenia = '311' AND wariant_wniosku = 'art_30a' "
         "AND data_porodu = ? AND okres_od >= ? AND okres_od < ? AND wyrownanie_macierzynskiego IS NULL ORDER BY id",
         (umowa_id, data_porodu.isoformat(), data_porodu.isoformat(), koniec_roku.isoformat()),
@@ -4457,13 +4459,31 @@ def _sprawdz_wyrownanie_macierzynskiego(
             "zasiłku macierzyńskiego 311 w wariancie 81,5 % tej umowy, który nie był wyrównany.",
             kod="place.nieobecnosci",
         )
-    for _, podstawa, dni in wiersze:
-        if podstawa is None or dni is None:
+    stopa_100 = rejestr_regul.wartosc(rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_100, okres_od)
+    kandydaci: list[tuple[int, Decimal, int, Decimal]] = []
+    suma_pobrana = Decimal("0")
+    suma_stu_procent = Decimal("0")
+    for id_wiersza, podstawa, dni, pobrana in wiersze:
+        if podstawa is None or dni is None or pobrana is None:
             raise NieprawidloweDaneError(
-                "Zasiłek 311 z pierwszego roku nie ma zapisanej podstawy albo liczby dni, więc wyrównania nie da się policzyć.",
+                "Zasiłek 311 z pierwszego roku nie ma zapisanej podstawy, liczby dni ani kwoty, więc wyrównania nie da się policzyć.",
                 kod="place.nieobecnosci",
             )
-    return [(int(w[0]), Decimal(w[1]), int(w[2])) for w in wiersze]
+        podstawa_d = Decimal(podstawa)
+        dni_i = int(dni)
+        kwota_pobrana = Decimal(pobrana)
+        suma_pobrana += kwota_pobrana
+        suma_stu_procent += place_zasilki.kwota_zasilku(podstawa_d, dni_i, stopa_100, na_dzien=okres_od)
+        if place_zasilki.kwota_wyrownania_macierzynskiego(podstawa_d, dni_i, kwota_pobrana, na_dzien=okres_od) > 0:
+            kandydaci.append((int(id_wiersza), podstawa_d, dni_i, kwota_pobrana))
+    if not kandydaci:
+        raise NieprawidloweDaneError(
+            "Nie ma czego wyrównywać: za zasiłki 311 tej umowy z pierwszego roku pobrano "
+            f"{_kwota_tekst(suma_pobrana)} zł, a 100 % podstawy za te dni to {_kwota_tekst(suma_stu_procent)} zł "
+            "(podwyższenie do świadczenia rodzicielskiego, art. 31 ust. 3a).",
+            kod="place.nieobecnosci",
+        )
+    return kandydaci
 
 
 def _sprawdz_wniosek_30a(
@@ -5000,14 +5020,6 @@ class _WycofajSymulacje(Exception):
         self.wynik = wynik
 
 
-class _WycofajPodglad(Exception):
-    """Koniec podglądu: plan jest policzony, a blok `transakcja` ma się wycofać."""
-
-    def __init__(self, plan: _Plan) -> None:
-        super().__init__("podgląd przeliczenia")
-        self.plan = plan
-
-
 class _BladPozycji(Exception):
     """Odmowa dodania jednej pozycji w symulacji. Niesie jej id, żeby podgląd ją nazwał."""
 
@@ -5463,11 +5475,6 @@ def _kanoniczny_plan(
     }
 
 
-def _kod_planu(kanoniczny: dict[str, object]) -> str:
-    kanon = json.dumps(kanoniczny, sort_keys=True, ensure_ascii=False)
-    return hashlib.sha256(kanon.encode("utf-8")).hexdigest()[:12]
-
-
 def _droga_reczna(conn: sqlite3.Connection, lista: ListaPlac, lancuch: list[PozycjaListy]) -> str:
     """Ręczna droga dla całej osoby, gdy zapisu nie da się odtworzyć: usunąć jej pozycje od ostatniej, potem dodać je
     od nowa w kolejności zapisu. Gotówka do wpisania to brutto bez natury i bez ekwiwalentu, bo zapisane brutto zawiera
@@ -5643,7 +5650,7 @@ def _plan_listy(
         zmiany=zmiany_posortowane,
         bez_zmian=bez_zmian_posortowane,
         nie_wchodza=nie_wchodza_posortowane,
-        kod=_kod_planu(kanoniczny),
+        kod=plan_zmiany.kod_planu(kanoniczny),
         tekst=_tekst_planu(lista.id, zmiany_posortowane, bez_zmian_posortowane, nie_wchodza_posortowane),
     )
     return _Plan(publiczny=publiczny, do_przeliczenia=tuple(do_przeliczenia))
@@ -5654,13 +5661,13 @@ def przelicz_liste_plac(
 ) -> PlanPrzeliczeniaListy:
     """Podgląd przeliczenia roboczej listy: każdą pozycję liczy od nowa tym samym kodem co dodanie, a nic nie zapisuje.
     Cały przebieg idzie w bloku, który się wycofuje, więc dziennik i wiersze wracają do stanu sprzed wywołania."""
-    try:
-        with transakcja(conn):
-            lista = _robocza_lista(conn, lista_id)
-            plan = _plan_listy(cfg, conn, kontekst=kontekst, lista=lista)
-            raise _WycofajPodglad(plan)
-    except _WycofajPodglad as koniec:
-        return koniec.plan.publiczny
+
+    def _podglad() -> _Plan:
+        lista = _robocza_lista(conn, lista_id)
+        return _plan_listy(cfg, conn, kontekst=kontekst, lista=lista)
+
+    plan = plan_zmiany.proba(conn, _podglad)
+    return plan.publiczny
 
 
 def zatwierdz_przeliczenie_listy_plac(

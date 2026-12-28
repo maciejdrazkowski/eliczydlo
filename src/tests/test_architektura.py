@@ -2611,6 +2611,10 @@ def _liczba_add_parser(drzewo: ast.Module) -> int:
 #: przeniesiony do funkcji spoza niej czerwieni się jako komplet
 #: osieroconych podpoleceń tej grupy, nie jako cichy brak.
 _DYSPOZYTORY_GRUP: dict[str, str] = {
+    "_polecenie_sprawy": (
+        "grupa `sprawy` (lista): `_uruchom` oddaje jej rozgałęzienie całej tej funkcji: porównanie "
+        "`args.sprawy_polecenie` stoi w niej, dokładnie jak w `_polecenie_ordynacja`."
+    ),
     "_polecenie_ordynacja": (
         "grupa `ordynacja` (pelnomocnictwo, interpretacja, pismo, mdr): `_uruchom` oddaje jej "
         "rozgałęzienie całej tej funkcji: porównania `args.<grupa>_polecenie` stoją w niej, "
@@ -4594,7 +4598,7 @@ def test_regula_22_ekran_z_panelem_w_torze_obu_ksiag():
 
 
 # ---------------------------------------------------------------------
-# Reguła 23: moduły rejestru reguł, ryczałtu i błędów, które czyta czujka
+# Reguła 23: moduły rejestru reguł, ryczałtu, kart sytuacji i błędów, które czyta czujka
 # przepisów bez instalacji pakietu, importują tylko bibliotekę standardową
 # i siebie nawzajem; blok `if TYPE_CHECKING` nie liczy się
 # ---------------------------------------------------------------------
@@ -4602,12 +4606,18 @@ def test_regula_22_ekran_z_panelem_w_torze_obu_ksiag():
 _R23_PLIKI = (
     "podatki/rejestr_regul.py",
     "podatki/ryczalt.py",
+    "podatki/karty_sytuacji.py",
     "bledy.py",
     "__init__.py",
     "podatki/__init__.py",
 )
 #: Liście, z których wolno importować nazwy (`from eliczydlo.bledy import PodatkiError`).
-_R23_LISCIE = ("eliczydlo.bledy", "eliczydlo.podatki.rejestr_regul", "eliczydlo.podatki.ryczalt")
+_R23_LISCIE = (
+    "eliczydlo.bledy",
+    "eliczydlo.podatki.rejestr_regul",
+    "eliczydlo.podatki.ryczalt",
+    "eliczydlo.podatki.karty_sytuacji",
+)
 _R23_PAKIETY = ("eliczydlo", "eliczydlo.podatki")
 
 

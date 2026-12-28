@@ -232,11 +232,16 @@ def _blokuje(wiersz: tuple[str, str, str | None]) -> bool:
     return wiersz[2] is not None and bool(json.loads(wiersz[2]).get("niepewny"))
 
 
-def zarezerwuj_token(conn: sqlite3.Connection, klucz: str, rodzina: str) -> StanTokenu:
+def zarezerwuj_token(conn: sqlite3.Connection, klucz: str, rodzina: str, *, zastepuje: bool = False) -> StanTokenu:
     """Rezerwuje `klucz`: `operacja:token`, a przy niepustych danych formularza `operacja:token:skrót`.
     `rodzina` to `operacja:token` bez skrótu. Ten sam klucz to powtórka wyniku. Inny klucz z tej
     rodziny to nowy zapis, chyba że któraś próba z rodziny trwa albo skończyła się niepewnie: wtedy
-    `zablokowany`, bez wstawiania wiersza."""
+    `zablokowany`, bez wstawiania wiersza.
+
+    `zastepuje` (trasa ustawiająca stan, np. prawo do odliczenia „pełne”, potem „brak”, potem znów „pełne”):
+    nowy zapis z rodziny usuwa najpierw zakończone wyniki tej rodziny. Dzięki temu ponowne wysłanie starszego
+    klucza po nowszym zapisie to nowy zapis, a nie powtórka starego wyniku. Próby w toku albo niepewne nadal
+    blokują, bo wtedy nie ma wstawiania."""
     if len(klucz) < 16:
         raise KontoError("Token operacji jest za krótki (co najmniej 16 znaków).", kod="konto.magazyn")
     conn.execute("BEGIN IMMEDIATE")
@@ -256,6 +261,13 @@ def zarezerwuj_token(conn: sqlite3.Connection, klucz: str, rodzina: str) -> Stan
         elif any(_blokuje(w) for w in wiersze):
             wynik = StanTokenu("zablokowany")
         else:
+            if zastepuje:
+                # Ten sam przedział kluczy co w SELECT powyżej. Tu żaden wiersz rodziny nie blokuje, więc
+                # usunięcie zakończonych wyników nie kasuje czekającej próby.
+                conn.execute(
+                    "DELETE FROM token_operacji WHERE stan = 'zakonczony' AND (token = ? OR (token >= ? AND token < ?))",
+                    (rodzina, rodzina + ":", rodzina + ";"),
+                )
             conn.execute("INSERT INTO token_operacji (token, stan) VALUES (?, 'w_toku')", (klucz,))
             wynik = StanTokenu("nowy")
     except BaseException:

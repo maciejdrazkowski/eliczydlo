@@ -112,6 +112,7 @@ def uruchom(
     skrot_danych: bool = True,
     pobierz: str = "",
     id_tokenu: str = "",
+    ustawia_stan: bool = False,
 ) -> Response:
     """Operacja lokalna najwyżej raz na `token` (powtórka dostaje wynik
     pierwszego wykonania). Odmowa operacji jest wynikiem (klasa `blad`),
@@ -133,7 +134,9 @@ def uruchom(
     pusty znaczy brak linku.
     `id_tokenu` (id pola `token_operacji` formularza) dostaje nowy token przez `hx-swap-oob` dopiero po wykonaniu zapisu
     (`wykonano`, bez `blad`): kolejne wysłanie tego formularza to nowa operacja. Po odmowie, powtórce i błędzie,
-    także niepewnym, token zostaje, bo zapis może już istnieć i nowy token oddałby drugi taki sam."""
+    także niepewnym, token zostaje, bo zapis może już istnieć i nowy token oddałby drugi taki sam.
+    `ustawia_stan` przekazuje się do `operacje.jednorazowo`: nowszy zapis z innymi danymi zastępuje wynik poprzedniego
+    zapisu z tym tokenem. Tak działają operacje, które ustawiają stan (np. prawo do odliczenia), a nie tworzą wpisu."""
     with otworz(request, ekran) as kon:
 
         def zrob() -> dict[str, object]:
@@ -146,6 +149,7 @@ def uruchom(
             zrob,
             odmowa_zwalnia_token=odmowa_zwalnia_token,
             skrot_danych=request.state.skrot_danych if skrot_danych else "",
+            ustawia_stan=ustawia_stan,
         )
     odpowiedz = SZABLONY.TemplateResponse(
         request,

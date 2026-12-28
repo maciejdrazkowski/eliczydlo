@@ -55,7 +55,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh label create przepisy --color D93F0B --description "Czujka zmian przepisów (ELI, GUS, ZUS, KSeF)" --force
+        run: |
+          gh label create przepisy --color D93F0B --description "Czujka zmian przepisów (ELI, GUS, ZUS, KSeF)" --force
+          gh label create nowa-mozliwosc --color 0E8A16 --description "Nowy przepis, z którego może wynikać sposób" --force || echo "::warning::Nie utworzono etykiety nowa-mozliwosc"
 
       - name: Sprawdzenie przepisów
         env:
