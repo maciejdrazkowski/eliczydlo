@@ -13867,10 +13867,10 @@ def zakoncz_znacznik_fep(
     kontekst: Kontekst,
     umowa_id: int,
     do_dnia_tekst: str,
-) -> None:
-    """Zakończenie znacznika FEP w kartotece osoby z umowy: ta sama funkcja co CLI `place fep zakoncz`. Okno i strona
-    przekazują napis z formularza. Bez znacznika, przed jego początkiem albo bez umowy o pracy odmowa bez zapisu."""
-    uslugi_place.zakoncz_znacznik_fep(
+) -> uslugi_place.WynikZmiany:
+    """Zakończenie znacznika FEP w kartotece osoby z umowy: ta sama funkcja co CLI `place fep zakoncz`. Okno i strona przekazują napis z formularza. Bez znacznika, przed jego początkiem albo bez umowy o pracy odmowa bez zapisu.
+    `uwagi` wymieniają zatwierdzone listy, których składka FEP zostaje po tym dniu, z miesiącem wypłaty do korekty DRA."""
+    return uslugi_place.zakoncz_znacznik_fep(
         cfg,
         conn,
         kontekst=kontekst,
