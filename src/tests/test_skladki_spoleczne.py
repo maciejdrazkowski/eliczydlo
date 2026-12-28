@@ -2566,11 +2566,17 @@ def test_okres_do_konca_roku_przy_koncu_w_listopadzie_odmawia_rozjazdu(tmp_path:
     """Okres ubezpieczenia do 31.12.2026, a koniec działalności 15.11.2026 w configu. Program nie wybiera między dwiema
     datami końca tytułu, więc listopad odmawia z kodem rozjazdu."""
     conn, uid = _baza(tmp_path)
-    _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), do=date(2026, 12, 31), podstawa="5652.00")
+    okres = _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), do=date(2026, 12, 31), podstawa="5652.00")
     with pytest.raises(PodatkiError) as blad:
         skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-11", data_zakonczenia=date(2026, 11, 15))
     conn.close()
     assert blad.value.kod == "podatki.koniec_tytulu_rozjazd"
+    komunikat = str(blad.value)
+    assert f"okres nr {okres} " in komunikat
+    assert "31.12.2026" in komunikat
+    assert "15.11.2026" in komunikat
+    assert f"`podatki okres-zamknij --okres {okres} --do 2026-11-15`" in komunikat
+    assert "config.toml" in komunikat
 
 
 def test_okres_zamkniety_w_dniu_konca_liczy_listopad_za_15_z_30_dni(tmp_path: Path):

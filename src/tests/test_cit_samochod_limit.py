@@ -35,10 +35,12 @@ from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import jpk_kr_pd as uslugi_jpk_kr_pd
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi.wejscie import operacja
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.test_ksiegi_zamkniecie import spolka as spolka_zamkniecia  # noqa: F401  (fixture)
 
 _START = date(2027, 1, 1)
 _KONIEC = date(2027, 12, 31)
@@ -2580,11 +2582,17 @@ def test_ewidencja_odmawia_przy_nieaktualnym_nkup_i_po_naprawie_liczy(tmp_path, 
     assert blad.value.kod == "podatki.cit_nkup_limitu_nieaktualny"
     assert "2027-02" in str(blad.value)
     assert f"ksiegi amortyzacja limit-samochodu --srodek {srodek_id}" in str(blad.value)
+    assert "Nkup z limitu na dekretach odpisów nie zgadza się z wyliczeniem" in str(blad.value)
+    assert "cit roznica lista --okres" in str(blad.value)
+    assert "Napraw limit samochodu" in str(blad.value)
+    assert "--zatwierdz" in str(blad.value)
 
     podglad = _podglad_naprawy(conn, srodek_id)
     _zatwierdz_naprawe(conn, srodek_id, podglad.kod)
     assert [n.kwota for n in _nkupy(conn, okres_id)] == [Decimal("1166.67")]
-    uslugi_cit.dochod_podatkowy(conn, okres_id=okres_id, na_dzien=_KONIEC)
+    # Kośt miesiąca po naprawie: rata podatkowa 2 000,00 − koszt 833,33 = nkup 1 166,67, a bilansowa 4 000,00 z odpisu
+    # daje dochod −4 000,00 + (4 000,00 − 833,33) = −833,33 zł.
+    assert uslugi_cit.dochod_podatkowy(conn, okres_id=okres_id, na_dzien=_KONIEC).dochod == Decimal("-833.33")
 
 
 def test_dochod_i_zaliczka_odmawiaja_przy_nieaktualnym_nkup_i_po_naprawie_licza(tmp_path, spolka) -> None:
@@ -2628,10 +2636,134 @@ def test_zmiana_stawki_odmawia_gdy_odpis_samochodu_jest_w_zamknietym_okresie(tmp
             dzis=_DZIEN,
         )
     assert blad.value.kod == "podatki.zmiana_stawki_okres_zamkniety"
+    assert "Stawka za ten rok zostaje bez zmiany" in str(blad.value)
+    assert "Zmianę stawki można zapisać na kolejny rok" in str(blad.value)
     zapisane = conn.execute(
         "SELECT COUNT(*) FROM srodek_stawka_roku WHERE srodek_trwaly_id = ? AND rok = 2027", (srodek_id,)
     ).fetchone()[0]
     assert zapisane == 0
+
+
+_KOD_NKUP_NIEAKTUALNY = "podatki.cit_nkup_limitu_nieaktualny"
+
+
+def _odpisy_calego_roku(conn: sqlite3.Connection, srodek_id: int) -> None:
+    # Każdy niezaksięgowany odpis planu 2027, żeby okres nie miał dziur: zamknięcie odmawia przy brakującej racie.
+    for rata in ksiegi_amortyzacja.plan_amortyzacji(conn, srodek_id):
+        if rata.miesiac.startswith("2027-") and not rata.zaksiegowany:
+            _odpis_miesiaca(conn, srodek_id, rata.miesiac)
+
+
+def _samochod_nieaktualny_przed_zamknieciem(conn: sqlite3.Connection, cfg: core_config.Konfiguracja) -> int:
+    # Samochód 240 000 zł z odpisami całego 2027 roku, potem obniżka stawki do 10 % bez naprawy nkup.
+    srodek_id = _samochod(conn, wartosc="240000", stawka="0.20", naped="spalinowy", co2=120)
+    _odpisy_calego_roku(conn, srodek_id)
+    uslugi_kpir.zmien_stawke_roku(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("obniżka stawki przed zamknięciem"),
+        srodek_trwaly_id=srodek_id,
+        rok=2027,
+        stawka=Decimal("0.10"),
+        dzis=_DZIEN,
+    )
+    return srodek_id
+
+
+def test_zamkniecie_z_nieaktualnym_nkup_odmawia_i_okres_zostaje_otwarty(tmp_path, spolka_zamkniecia) -> None:
+    conn, okres_id, _ = spolka_zamkniecia
+    cfg = _cfg_spolki_samochodu(tmp_path)
+    srodek_id = _samochod_nieaktualny_przed_zamknieciem(conn, cfg)
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy("zamknięcie 2027"), okres_id=okres_id)
+    assert blad.value.kod == _KOD_NKUP_NIEAKTUALNY
+    assert f"`ksiegi amortyzacja limit-samochodu --srodek {srodek_id}`" in str(blad.value)
+    assert uslugi_ksiegi.pieczec_okresu(conn, okres_id) is None
+
+
+def test_zamkniecie_po_naprawie_nkup_zamyka_okres(tmp_path, spolka_zamkniecia) -> None:
+    conn, okres_id, _ = spolka_zamkniecia
+    cfg = _cfg_spolki_samochodu(tmp_path)
+    srodek_id = _samochod_nieaktualny_przed_zamknieciem(conn, cfg)
+    _zatwierdz_naprawe(conn, srodek_id, _podglad_naprawy(conn, srodek_id).kod)
+
+    uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy("zamknięcie 2027"), okres_id=okres_id)
+    assert uslugi_ksiegi.pieczec_okresu(conn, okres_id) is not None
+
+
+def test_okres_bez_samochodu_zamyka_sie_jak_dotad(spolka_zamkniecia) -> None:
+    conn, okres_id, _ = spolka_zamkniecia
+    uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy("zamknięcie 2027"), okres_id=okres_id)
+    assert uslugi_ksiegi.pieczec_okresu(conn, okres_id) is not None
+
+
+def test_zamkniecie_przez_klienta_i_cli_odmawia_przy_nieaktualnym_nkup(tmp_path, spolka_zamkniecia, capsys) -> None:
+    # Okno i strona zamykają okres przez `klienci.polecenia.zamknij_okres`, CLI przez `ksiegi zamknij`. Obie drogi
+    # odmawiają tą samą odmową i nie zostawiają pieczęci.
+    conn, okres_id, _ = spolka_zamkniecia
+    cfg = _cfg_spolki_samochodu(tmp_path)
+    srodek_id = _samochod_nieaktualny_przed_zamknieciem(conn, cfg)
+    conn.commit()
+
+    with pytest.raises(PodatkiError) as blad:
+        polecenia.zamknij_okres(cfg, conn, okres_id, kontekst=kontekst_testowy("okno: zamknięcie okresu"))
+    assert blad.value.kod == _KOD_NKUP_NIEAKTUALNY
+    assert uslugi_ksiegi.pieczec_okresu(conn, okres_id) is None
+
+    capsys.readouterr()
+    polecenie = ["--config", str(tmp_path / "spolka" / "config.toml"), "ksiegi", "zamknij", "--okres", str(okres_id)]
+    assert main(polecenie) == 1
+    wyjscie = capsys.readouterr().out
+    assert wyjscie.startswith("BŁĄD: ")
+    assert f"`ksiegi amortyzacja limit-samochodu --srodek {srodek_id}`" in wyjscie
+
+
+def test_dwa_samochody_wymagaja_naprawy_obu_i_polecenia_sa_polaczone_oraz(tmp_path, spolka) -> None:
+    # Dwa samochody z odpisem lutego sprzed napędu: po wpisaniu napędu oba mają nkup do naprawy. Naprawa jednego
+    # zostawia drugi, więc odmowa wymienia tylko go. Dopiero po obu ewidencja przechodzi.
+    conn, okres_id = spolka
+    cfg = _cfg_spolki_samochodu(tmp_path)
+    pierwszy = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="240000", stawka="0.20")
+    drugi = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20")
+    _odpis_przed_napedem(conn, pierwszy, _MIESIAC)
+    _odpis_przed_napedem(conn, drugi, _MIESIAC)
+    _ustaw_naped(conn, pierwszy, naped="spalinowy", co2=120)
+    _ustaw_naped(conn, drugi, naped="spalinowy", co2=120)
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id)
+    assert blad.value.kod == _KOD_NKUP_NIEAKTUALNY
+    komunikat = str(blad.value)
+    assert f"składnik {pierwszy} za {_MIESIAC}" in komunikat
+    assert f"składnik {drugi} za {_MIESIAC}" in komunikat
+    assert f"`ksiegi amortyzacja limit-samochodu --srodek {pierwszy}`" in komunikat
+    assert f"`ksiegi amortyzacja limit-samochodu --srodek {drugi}`" in komunikat
+    assert " oraz " in komunikat
+    assert " albo " not in komunikat
+
+    _zatwierdz_naprawe(conn, pierwszy, _podglad_naprawy(conn, pierwszy).kod)
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit.wymagaj_aktualnego_nkup_limitu(conn, okres_id=okres_id, do_miesiaca=None)
+    assert f"`ksiegi amortyzacja limit-samochodu --srodek {drugi}`" in str(blad.value)
+    assert f"`ksiegi amortyzacja limit-samochodu --srodek {pierwszy}`" not in str(blad.value)
+
+    _zatwierdz_naprawe(conn, drugi, _podglad_naprawy(conn, drugi).kod)
+    uslugi_cit.wymagaj_aktualnego_nkup_limitu(conn, okres_id=okres_id, do_miesiaca=None)
+
+
+def test_jpk_kr_pd_i_stan_zer_odmawiaja_bez_pliku_przy_nieaktualnym_nkup(tmp_path, spolka) -> None:
+    conn, okres_id = spolka
+    cfg = _cfg_spolki_samochodu(tmp_path)
+    _samochod_po_podwyzszeniu_na_28(conn, cfg)
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_jpk_kr_pd.stan_zer(cfg, conn, okres_id)
+    assert blad.value.kod == _KOD_NKUP_NIEAKTUALNY
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_jpk_kr_pd.generuj(cfg, conn, okres_id, kontekst=kontekst_testowy("JPK_KR_PD"))
+    assert blad.value.kod == _KOD_NKUP_NIEAKTUALNY
+    assert not list(tmp_path.rglob("*.xml"))
 
 
 def test_cli_srodki_trwale_odpis_wypisuje_ostrzezenie_dla_spolki(spolka, tmp_path, capsys) -> None:
