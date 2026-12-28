@@ -204,9 +204,10 @@ def _wiersze_planu_z_pozycji(pozycje: tuple[PozycjaFaktury, ...]) -> list[dict[s
     return [
         {
             "nazwa": p.nazwa,
-            "ilosc": str(p.ilosc),
+            # Przecinek, jak w formularzu: zapis z kropką (6.459) czyta `parsuj_kwote` jako tysiące.
+            "ilosc": str(p.ilosc).replace(".", ","),
             "jm": p.jm,
-            "cena_netto": str(p.cena_netto),
+            "cena_netto": str(p.cena_netto).replace(".", ","),
             "stawka_vat": p.stawka_vat,
             "zalacznik_15": p.zalacznik_15,
             "towar_zal15": None if p.towar_zal15 is None else ("towar" if p.towar_zal15 else "usluga"),
