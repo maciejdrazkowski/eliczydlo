@@ -1798,7 +1798,10 @@ def test_zapisz_odnosniki_z_nieprzyjetym_starym_zapisuje_tylko_wpis_nowego_aktu(
 
     nowy = plik.read_text(encoding="utf-8")
     stan = sprawdz_przepisy.wczytaj_odnosniki(plik)
-    assert stan[ELI_PIT] == stan_pit
+    # Stary wpis nie ma dat (`z_dnia`, `w_zyciu_od`), więc porównujemy tylko odnośniki, które w nim są.
+    assert stan[ELI_PIT].odnosniki == stan_pit.odnosniki
+    assert stan[ELI_PIT].z_dnia is None
+    assert stan[ELI_PIT].w_zyciu_od is None
     assert stan[eli_vat] == stan_vat
     assert stan[eli_nowy] == sprawdz_przepisy.StanAktu("1966-06-17", "1966-07-01", frozenset({"DU/2026/1902"}))
     # Wpisy starych aktów to ciąg bajtów między nawiasami pliku; po dopisaniu nowego wpisu ten ciąg zostaje w pliku.
