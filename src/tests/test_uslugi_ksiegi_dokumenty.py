@@ -635,6 +635,82 @@ def test_faktura_koncowa_bez_decyzji_o_zaliczkach_odmawia_przed_dekretem(
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
 
 
+def test_faktura_koncowa_zerowa_rozlicza_zaliczke_a_storno_przywraca_koszt(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Zaliczka 1000,00 zł netto i 230,00 zł VAT, zadekretowana i zapłacona (1230,00 zł brutto). Faktura końcowa
+    na 0,00 zł wskazuje tę zaliczkę, bo zamówienie jest już w całości opłacone zaliczką.
+
+    Dekret zakupu bez kwot jest pusty i dziennik go odrzuca, więc program zamiast niego zakłada pierwszy dekret
+    rozliczenia, z dokumentem tej faktury. Ręcznie: Wn 402 1000,00 / Ma 240 1000,00. Oczekiwane po rozliczeniu: saldo
+    240 = 0,00, koszt 402 = 1000,00, zaliczka wskazuje dekret wyniku jako dekret faktury końcowej. Storno tego dekretu
+    cofa rozliczenie: 240 = 1000,00, koszt 402 = 0,00, zaliczka wraca do otwartych.
+    Bez poprawki zerowa faktura odmawia kodem `ksiegi.dekret_pusty` przed zapisem, więc test jest czerwony.
+    """
+    cfg, conn = spolka
+    zal_id, wynik_zal = _zaliczka_zakupu(cfg, conn)
+    zaplata = ksiegi_dekretacja.zadekretuj(
+        conn,
+        wzor=ksiegi_dekretacja.schemat("zaplata_dostawcy"),
+        kwoty=ksiegi_dekretacja.KwotyDokumentu(
+            netto=Decimal("1000.00"), vat=Decimal("230.00"), brutto=Decimal("1230.00"), vat_panstwa=Decimal("0.00")
+        ),
+        data_operacji=_ZAPLATA,
+        data_zaksiegowania=_ZAPLATA,
+        opis="Zapłata zaliczki ZAL",
+        nip=_NIP_ODBIORCY,
+    )
+    zapis_zaplaty = conn.execute(
+        "SELECT id FROM zapis WHERE dekret_id = ? AND konto_numer = ?",
+        (zaplata.dekret_id, _KONTO_DOSTAWCY_ZAKUP),
+    ).fetchone()[0]
+    ksiegi_rozrachunki.rozlicz(conn, rozrachunek_id=wynik_zal.rozrachunek_id, zapis_id=zapis_zaplaty, kwota=None)
+    roz_id = _wstaw_fakture_zakupu(
+        conn, nr_ksef="KSEF-2", numer="FZ 8/2027", netto="0.00", vat="0.00", brutto="0.00"
+    )
+    conn.execute("UPDATE faktura_zakupu SET rodzaj_faktury = 'ROZ' WHERE id = ?", (roz_id,))
+    conn.commit()
+
+    wynik = ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("zerowa faktura końcowa"),
+        faktura_id=roz_id,
+        konto_kosztu="402",
+        konto_zaliczek=None,
+        zaliczki=(zal_id,),
+        termin=_TERMIN,
+        odliczenie="pelne",
+        proporcja=None,
+        srodek_trwaly=False,
+    )
+
+    assert wynik.rozrachunek_id is None
+    assert conn.execute(
+        "SELECT dokument_id FROM dekret WHERE id = ?", (wynik.dekret_id,)
+    ).fetchone()[0] == wynik.dokument_id
+    assert conn.execute(
+        "SELECT rozliczona_przez_faktura_id, dekret_faktury_koncowej_id, dekret_rozliczenia_id "
+        "FROM zaliczka_zakupu WHERE faktura_zakupu_id = ?",
+        (zal_id,),
+    ).fetchone() == (roz_id, wynik.dekret_id, wynik.dekret_id)
+    assert _saldo_konta(conn, _KONTO_ZALICZEK) == 0
+    assert _saldo_konta(conn, "402") == 100000
+
+    uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("storno zerowej faktury końcowej"),
+        dekret_id=wynik.dekret_id,
+        data_zaksiegowania=date(2027, 4, 13),
+        opis="Storno zerowej faktury końcowej",
+    )
+    assert _saldo_konta(conn, _KONTO_ZALICZEK) == 100000
+    assert _saldo_konta(conn, "402") == 0
+    assert conn.execute(
+        "SELECT rozliczona_przez_faktura_id FROM zaliczka_zakupu WHERE faktura_zakupu_id = ?", (zal_id,)
+    ).fetchone()[0] is None
+
+
 def _storno_zakupu(cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int) -> None:
     """Storno żywą drogą (`uslugi.ksiegi.stornuj_dekret`, tą samą co CLI i strona) czynnego dekretu faktury."""
     ksiegi_dokumenty.wymagaj_ksiegi_handlowe(cfg)
