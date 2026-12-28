@@ -472,7 +472,7 @@ def uwagi_zakupu_przy_rozstrzygnieciu(conn: sqlite3.Connection, pozycja_id: int,
     if pozycja is None or faktura is None:
         return ""
     uwagi = _uwagi_zakupu(
-        conn, faktura, pozycja["opis"] or "", date.fromisoformat(pozycja["data_waluty"])
+        conn, faktura, _opis_do_szukania(pozycja["opis"]), date.fromisoformat(pozycja["data_waluty"])
     )
     return uwagi.removeprefix("; ")
 
@@ -903,6 +903,16 @@ def powod_braku_waluty(conn: sqlite3.Connection, rachunek_wlasny: str) -> str:
     return ""
 
 
+def _opis_do_szukania(opis: str | None) -> str:
+    """Tytuł przelewu bez znaczników podpól MT940 (`~20` … `~25`), które przyklejałyby się do numeru.
+
+    `~20` to zwykle odstęp między słowami, więc zamienia się go na spację, żeby cyfra przed numerem nie blokowała
+    granicy. `~21` … `~25` znika razem z cyfrą po nim, bo przecinał numer (np. KSeF). Zapisany opis zostaje bez zmian,
+    bo wchodzi do klucza idempotencji wyciągu."""
+    tekst = opis or ""
+    return re.sub(r"~2[1-5]", "", re.sub(r"~20", " ", tekst))
+
+
 def dopasuj_pozycje(conn: sqlite3.Connection, pozycja_id: int) -> Kandydat | None:
     """Zwraca propozycję dopasowania dla jednej pozycji wyciągu — albo
     `None`, gdy program nie ma żadnego kandydata. NIE zapisuje niczego do
@@ -923,7 +933,7 @@ def dopasuj_pozycje(conn: sqlite3.Connection, pozycja_id: int) -> Kandydat | Non
     waluta = waluta_wyciagu(conn, pozycja["rachunek_wlasny"])
     if waluta is None:
         return None
-    opis = pozycja["opis"] or ""
+    opis = _opis_do_szukania(pozycja["opis"])
     data_waluty = date.fromisoformat(pozycja["data_waluty"])
     if kwota > 0:
         return _dopasuj_sprzedaz(conn, kwota, opis, waluta)
