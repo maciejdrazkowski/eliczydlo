@@ -1226,9 +1226,12 @@ def pull_i_zapisz(
     with ustaw(kontekst):
         # Pobranie ma pliki .p12, a proces web nie ma: daty ważności idą do dziennika przed pobraniem.
         with transakcja(conn):
-            uslugi_diagnostyka.zapisz_certyfikat_do_dziennika(
+            ostrzezenie = uslugi_diagnostyka.zapisz_certyfikat_do_dziennika(
                 conn, cfg, srodowisko or cfg.ksef_srodowisko_domyslne
             )
-        return ksef_pull.pull(
+        wynik = ksef_pull.pull(
             cfg, conn, srodowisko=srodowisko, od_daty=od_daty, client=http
         )
+        if ostrzezenie is not None:
+            wynik.ostrzezenia_bezpieczenstwa.insert(0, ostrzezenie)
+        return wynik

@@ -32,6 +32,7 @@ from datetime import UTC, date, datetime, timedelta
 
 from cryptography import x509
 
+from eliczydlo.bledy import SekretyError
 from eliczydlo.core import db, dziennik
 from eliczydlo.core import sekrety as core_sekrety
 from eliczydlo.core.config import Konfiguracja
@@ -223,22 +224,34 @@ class ZapisCertyfikatu:
     offline_wygasa: str
 
 
-def zapisz_certyfikat_do_dziennika(conn: sqlite3.Connection, cfg: Konfiguracja, srodowisko: str) -> None:
-    """Dopisuje do dziennika daty ważności certyfikatów środowiska. Wołający trzyma transakcję.
+def zapisz_certyfikat_do_dziennika(conn: sqlite3.Connection, cfg: Konfiguracja, srodowisko: str) -> str | None:
+    """Dopisuje do dziennika daty ważności certyfikatów środowiska, gdy zmieniły się względem ostatniego wpisu.
+    Wołający trzyma transakcję. Zwraca ostrzeżenie z przyczyną, gdy pliku nie da się odczytać, inaczej `None`.
 
-    Proces web nie ma plików .p12, więc skrzynka nie może sama sprawdzić, kiedy certyfikat wygasa. Ten wpis
-    jest jedynym śladem tej daty, jaki widzi web."""
-    stan = stan_sekretow(cfg, srodowisko)
+    Nieczytelny plik nie przerywa pobrania: skrzynka pokaże stary wpis albo brak daty, a wynik pobrania niesie
+    ostrzeżenie. Proces web nie ma plików .p12, więc wpis w dzienniku jest jedynym śladem daty, jaki widzi web.
+    """
+    try:
+        stan = stan_sekretow(cfg, srodowisko)
+    except SekretyError as blad:
+        return (
+            f"Nie udało się odczytać daty certyfikatu KSeF (środowisko {srodowisko}): {blad}. "
+            "Pobranie poszło dalej; data wróci po następnym poprawnym odczycie."
+        )
+    nowy = ZapisCertyfikatu(wygasa=stan.certyfikat_wygasa_tekst, offline_wygasa=stan.offline_wygasa_tekst)
+    if ostatni_zapis_certyfikatu(conn, srodowisko) == nowy:
+        return None
     dziennik.zapisz(
         conn,
         operacja=OPERACJA_CERTYFIKAT_WAZNY,
         encja=ENCJA_CERTYFIKAT_KSEF,
         dane_po={
             "srodowisko": srodowisko,
-            "wygasa": stan.certyfikat_wygasa_tekst,
-            "offline_wygasa": stan.offline_wygasa_tekst,
+            "wygasa": nowy.wygasa,
+            "offline_wygasa": nowy.offline_wygasa,
         },
     )
+    return None
 
 
 def ostatni_zapis_certyfikatu(conn: sqlite3.Connection, srodowisko: str) -> ZapisCertyfikatu | None:
