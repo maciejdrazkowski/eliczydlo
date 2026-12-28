@@ -1027,7 +1027,7 @@ def test_odnotowanie_wyrownuje_co_w_wczesniejszej_zlozonej_a_odrzucona_vat_uek_n
         "SELECT p.kraj, p.nr_vat FROM vat_ue_informacja_pozycja AS p "
         "JOIN vat_ue_informacja AS i ON i.id = p.informacja_id WHERE i.rodzaj = 'VAT-UE' AND p.grupa = 'CO'"
     ).fetchall()
-    assert co_w_vat_ue == [("DE", "987654321")]
+    assert [tuple(w) for w in co_w_vat_ue] == [("DE", "987654321")]
 
     uslugi_zlozenia.zmien_status(conn, kontekst=kontekst_testowy(), id_wpisu=zlozenie_uek, status="odrzucone")
     assert uslugi_vat_ue.lista_call_off(conn, _OKRES).pozycje == ()
