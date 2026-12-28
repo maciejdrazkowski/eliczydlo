@@ -210,7 +210,7 @@ def test_progi_jednostki_zapisuja_zatrudnienie_z_oswiadczenia(spolka, tmp_path: 
 
 def test_zmiana_zatrudnienia_zostawia_w_dzienniku_poprzedni_stan(spolka) -> None:
     """Zmiana oświadczenia o zatrudnieniu z 3 na 4 etaty zapisuje w dzienniku stan sprzed zmiany: `dane_przed`
-    ma zatrudnienie "3", a `dane_po` "4". Bez wpisu nie da się odtworzyć, co było w sprawozdaniu przed poprawką."""
+    ma zatrudnienie "3", a `dane_po` "4". Bez tego wpisu nie da się odtworzyć, jaki stan był zapisany przed zmianą."""
     conn, okres_2026, _okres_2027 = spolka
     kontekst = kontekst_testowy("zatrudnienie")
     uslugi_ksiegi.zapisz_zatrudnienie(
