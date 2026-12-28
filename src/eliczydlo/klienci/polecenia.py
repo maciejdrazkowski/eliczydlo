@@ -11690,6 +11690,13 @@ def ustal_osobe_odpowiedzialna(
             "Okres zakłada polecenie `ksiegi okres otworz`."
         )
     dzien = _data_z_napisu(od, "obowiązuje od") if od.strip() else okres.data_od
+    if not okres.data_od <= dzien <= okres.data_do:
+        # Osoba wpisana przed początkiem okresu albo po jego końcu nie obowiązuje w żadnym dekrecie tego okresu.
+        raise KsiegiError(
+            f"Data „obowiązuje od” {dzien.isoformat()} jest poza okresem {okres.nazwa} "
+            f"({okres.data_od.isoformat()}–{okres.data_do.isoformat()}). Wybierz dzień z okresu.",
+            kod="ksiegi.osoba_poza_okresem",
+        )
     uslugi_ksiegi.ustal_osobe_ksiag(conn, kontekst=kontekst, nazwa=nazwa, od=dzien)
     return f"Osoba odpowiedzialna za zapisy od {dzien.isoformat()}: {nazwa.strip()}."
 
