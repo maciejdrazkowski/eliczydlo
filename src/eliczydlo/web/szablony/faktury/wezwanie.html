@@ -1,7 +1,7 @@
 {% extends "baza.html" %}
 {% from "wspolne/makra.html" import dane with context %}
 {% block tytul %}Wezwanie do zapłaty — {{ f.numer }}{% endblock %}
-{% block akcje %}<a class="przycisk" href="/faktury-sprzedaz/{{ f.id }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-lewo"/></svg>Faktura {{ f.numer }}</a>{% endblock %}
+{% block akcje %}<a class="przycisk" href="{{ okres_w('/faktury-sprzedaz/' ~ (f.id)) }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-lewo"/></svg>Faktura {{ f.numer }}</a>{% endblock %}
 {% block tresc %}
 <section>
   <h3>Wezwanie do zapłaty</h3>

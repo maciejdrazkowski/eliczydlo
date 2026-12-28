@@ -16,6 +16,7 @@ from fastapi import Request
 from fastapi.responses import RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
+from eliczydlo.web.adres_okresu import okres_w
 from eliczydlo.web.auth import sesje
 from eliczydlo.web.ustawienia import UstawieniaWeb
 
@@ -40,6 +41,7 @@ def statyka(sciezka: str, *, katalog: Path = KATALOG_STATYKOW) -> str:
 
 SZABLONY = Jinja2Templates(directory=str(KATALOG_SZABLONOW))
 SZABLONY.env.globals["statyka"] = statyka
+SZABLONY.env.globals["okres_w"] = okres_w
 
 
 def ustaw_ciastko(odpowiedz: Response, nazwa: str, wartosc: str, *, max_age: int | None) -> None:

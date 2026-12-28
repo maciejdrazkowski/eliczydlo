@@ -7,7 +7,7 @@
 {% block akcje %}{{ wybor_okresu(miesiac, nawigacja_miesiaca) }}{% endblock %}
 {% block tresc %}
 <nav class="zakladki" aria-label="Sekcje podatków">
-  {% for z in zakladki %}<a href="{{ z.adres }}"{% if z.aktywna %} aria-current="page" class="aktywna"{% endif %}>{{ z.etykieta }}</a>{% endfor %}
+  {% for z in zakladki %}<a href="{{ okres_w(z.adres) }}"{% if z.aktywna %} aria-current="page" class="aktywna"{% endif %}>{{ z.etykieta }}</a>{% endfor %}
 </nav>
 
 <div class="panel-karty" id="karta-zaliczki"{% if karta != "zaliczki" %} hidden{% endif %}>
@@ -149,7 +149,7 @@
 
 <div class="panel-karty" id="karta-roczne"{% if karta != "roczne" %} hidden{% endif %}>
   <nav class="segmenty wybor-roku wybor-roku-podatki" aria-label="Rok podatkowy">
-    {% for l in lata %}<a href="{{ l.adres }}"{% if l.aktywna %} aria-current="page" class="aktywna"{% endif %}>{{ l.rok }}</a>{% endfor %}
+    {% for l in lata %}<a href="{{ okres_w(l.adres) }}"{% if l.aktywna %} aria-current="page" class="aktywna"{% endif %}>{{ l.rok }}</a>{% endfor %}
   </nav>
 
   <section id="wplaty" aria-labelledby="naglowek-wplat">
@@ -253,7 +253,7 @@
     {% elif dane_pit36 %}
       <pre id="dane-pit36">{{ dane_pit36 }}</pre>
     {% endif %}
-    <p><a href="/podatki/pit36-xml?rok={{ rok }}">Ulgi i plik XML PIT-36 za {{ rok }}</a></p>
+    <p><a href="{{ okres_w('/podatki/pit36-xml?rok=' ~ (rok)) }}">Ulgi i plik XML PIT-36 za {{ rok }}</a></p>
     {% include "podatki/_pit36_akcje.html" %}
   </section>
 

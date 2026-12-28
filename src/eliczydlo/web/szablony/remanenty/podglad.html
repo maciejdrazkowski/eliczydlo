@@ -3,7 +3,7 @@
 {% block tytul %}Potwierdź remanent{% endblock %}
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
 {% block naglowek_tytul %}Remanent {{ rodzaj_opis }} {{ rok }} — sprawdź przed zapisem{% endblock %}
-{% block akcje %}<a class="przycisk" href="/remanenty?rok={{ rok }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-lewo"/></svg>Wróć bez zapisu</a>{% endblock %}
+{% block akcje %}<a class="przycisk" href="{{ okres_w('/remanenty?rok=' ~ (rok)) }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-lewo"/></svg>Wróć bez zapisu</a>{% endblock %}
 {% block tresc %}
 <section aria-labelledby="naglowek-spis">
   <div class="karta-naglowek"><h2 id="naglowek-spis"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#spis"/></svg>Spis z natury</h2></div>

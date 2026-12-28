@@ -5,7 +5,7 @@
 {% block podtytul %}{% if okres %}<p class="podtytul">Okres obrotowy: {{ okres }}{% if liczba_kont %} · kont w zestawieniu: {{ liczba_kont }}{% endif %}</p>{% endif %}{% endblock %}
 {% block tresc %}
 {% if okresy|length > 1 %}
-<form method="get" action="/ksiegi/obroty-salda" class="w-wierszu"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
+<form method="get" action="{{ okres_w('/ksiegi/obroty-salda') }}" class="w-wierszu"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
   <div class="pole"><label for="obroty-okres">Okres obrotowy</label>
   <select id="obroty-okres" name="okres_id">{% for o in okresy %}<option value="{{ o.id }}"{% if o.id == okres_wybrany %} selected{% endif %}>{{ o.etykieta }}</option>{% endfor %}</select></div>
   <button type="submit">Pokaż okres</button>

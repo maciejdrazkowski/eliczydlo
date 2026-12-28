@@ -1,5 +1,5 @@
 {% if z %}
-<div class="zadanie"{% if not z.zakonczone %} hx-get="/zadania/{{ z.token }}{{ z.odpytuj }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+<div class="zadanie"{% if not z.zakonczone %} hx-get="{{ okres_w('/zadania/' ~ (z.token) ~ (z.odpytuj)) }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
   <p>Zadanie <code>{{ z.rodzaj }}</code> zlecone {{ z.zlecono }}: <strong>{{ z.stan }}</strong></p>
   {% if z.blad_zadania %}<p class="blad">{{ z.blad_zadania }}</p>{% endif %}
   {% for linia in z.podsumowanie %}<p>{{ linia }}</p>{% endfor %}

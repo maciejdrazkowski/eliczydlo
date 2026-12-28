@@ -23,7 +23,7 @@
 </header>
 <nav id="menu" class="menu-boczne" aria-label="Ekrany">
   <div class="menu-glowa">
-    <a class="marka" href="/centrum/podmioty" title="Zmień podmiot">
+    <a class="marka" href="{{ okres_w('/centrum/podmioty') }}" title="Zmień podmiot">
       <span class="marka-znak" aria-hidden="true"><svg class="ikona"><use href="{{ statyka('ikony.svg') }}#ksiega"/></svg></span>
       <span class="marka-tekst">
         <strong>{% if pasek_srodowiska and pasek_srodowiska.nazwa %}{{ pasek_srodowiska.nazwa }}{% else %}Księgowość{% endif %}</strong>
@@ -89,8 +89,8 @@
       {% block akcje %}{% endblock %}
       {% if pasek_srodowiska %}
       <div class="kontekst-podmiotu">
-        <a class="chip chip-podmiot" href="/centrum/podmioty" title="Zmień podmiot"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#budynek"/></svg><span>Podmiot NIP {{ pasek_srodowiska.nip }}</span><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#przelacz"/></svg></a>
-        <a class="chip chip-ksef chip-ksef-{% if pasek_srodowiska.ksef %}{{ pasek_srodowiska.ksef }}{% else %}brak{% endif %}" href="/ustawienia" title="Środowisko KSeF tej sesji (zmiana w Ustawieniach)"><span class="kropka" aria-hidden="true"></span>KSeF: {% if pasek_srodowiska.ksef %}<strong class="srodowisko-{{ pasek_srodowiska.ksef }}">{{ pasek_srodowiska.ksef|upper }}</strong>{% else %}<strong class="srodowisko-brak">nieustawione</strong>{% endif %}</a>
+        <a class="chip chip-podmiot" href="{{ okres_w('/centrum/podmioty') }}" title="Zmień podmiot"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#budynek"/></svg><span>Podmiot NIP {{ pasek_srodowiska.nip }}</span><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#przelacz"/></svg></a>
+        <a class="chip chip-ksef chip-ksef-{% if pasek_srodowiska.ksef %}{{ pasek_srodowiska.ksef }}{% else %}brak{% endif %}" href="{{ okres_w('/ustawienia') }}" title="Środowisko KSeF tej sesji (zmiana w Ustawieniach)"><span class="kropka" aria-hidden="true"></span>KSeF: {% if pasek_srodowiska.ksef %}<strong class="srodowisko-{{ pasek_srodowiska.ksef }}">{{ pasek_srodowiska.ksef|upper }}</strong>{% else %}<strong class="srodowisko-brak">nieustawione</strong>{% endif %}</a>
       </div>
       {% endif %}
     </div>

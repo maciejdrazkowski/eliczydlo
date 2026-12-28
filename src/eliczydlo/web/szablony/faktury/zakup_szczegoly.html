@@ -1,12 +1,12 @@
 {% extends "baza.html" %}
 {% from "wspolne/makra.html" import dane, komunikat, wybor_segmentow with context %}
 {% block tytul %}Faktura zakupu {{ f.numer }}{% endblock %}
-{% block akcje %}<a class="przycisk" href="/faktury-zakup?rok={{ rok }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-lewo"/></svg>Faktury zakupu {{ rok }}</a>{% endblock %}
+{% block akcje %}<a class="przycisk" href="{{ okres_w('/faktury-zakup?rok=' ~ (rok)) }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-lewo"/></svg>Faktury zakupu {{ rok }}</a>{% endblock %}
 {% block tresc %}
 <section>
   {{ dane([("Nr KSeF", f.nr_ksef), ("Sprzedawca", f.sprzedawca), ("NIP sprzedawcy", f.nip), ("Data wystawienia", f.data), ("Netto", f.netto), ("VAT", f.vat), ("Brutto", f.brutto), ("Status", f.status)]) }}
   {% if f.ma_xml %}
-  <form method="get" action="/faktury-zakup/{{ f.id }}/xml"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
+  <form method="get" action="{{ okres_w('/faktury-zakup/' ~ (f.id) ~ '/xml') }}"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
     <button type="submit" class="drugorzedny">Pobierz XML</button>
   </form>
   {% endif %}

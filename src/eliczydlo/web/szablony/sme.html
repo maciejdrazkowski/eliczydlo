@@ -5,7 +5,7 @@
 {% block podtytul %}<p class="podtytul">Zwolnienie z VAT w innym państwie UE (procedura SME, art. 113b ustawy o VAT): numer EX, kurs euro EBC roku, obrót UE wobec limitu 100 000 euro i informacja kwartalna.</p>{% endblock %}
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
 {% block tresc %}
-<form method="get" action="/sme" class="pasek-filtru"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
+<form method="get" action="{{ okres_w('/sme') }}" class="pasek-filtru"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
   <label for="rok">Rok</label>
   <select id="rok" name="rok">
     {% for wartosc, napis in lata %}<option value="{{ wartosc }}"{% if wartosc == rok %} selected{% endif %}>{{ napis }}</option>{% endfor %}

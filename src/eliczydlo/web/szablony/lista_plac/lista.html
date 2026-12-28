@@ -16,7 +16,7 @@
   {% else %}
   {{ tabela(kolumny_list, wiersze_list, "Brak list płac.") }}
   <p class="przytlumiony">Pokaż listę:
-    {% for l in wiersze_list %}<a href="/lista-plac?lista={{ l.id }}">{{ l.numer }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
+    {% for l in wiersze_list %}<a href="{{ okres_w('/lista-plac?lista=' ~ (l.id)) }}">{{ l.numer }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
   </p>
   {% endif %}
 </section>

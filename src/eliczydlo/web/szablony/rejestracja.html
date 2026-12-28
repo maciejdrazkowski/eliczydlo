@@ -26,7 +26,7 @@
   <h2 id="naglowek-totp">Aplikacja z kodami (TOTP)</h2>
   {% if blad %}<p class="komunikat komunikat-blad" role="alert">{{ blad }}</p>{% endif %}
   <p>Zeskanuj kod QR w aplikacji uwierzytelniającej albo na telefonie otwórz
-     <a href="{{ uri }}">ten link</a>. Klucz do wpisania ręcznie: <code>{{ sekret }}</code></p>
+     <a href="{{ okres_w(uri) }}">ten link</a>. Klucz do wpisania ręcznie: <code>{{ sekret }}</code></p>
   {{ qr }}
   <form method="post" action="/logowanie/rejestracja/totp?okres={{ okres_naglowka }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">

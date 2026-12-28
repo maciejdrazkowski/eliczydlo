@@ -7,7 +7,7 @@
   <h2 id="naglowek-cit8">Zeznanie CIT-8{% if rok %} za {{ rok }}{% endif %}</h2>
   {% include "operacje/_wynik_strony.html" %}
 
-  <form method="get" action="/cit/cit8"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
+  <form method="get" action="{{ okres_w('/cit/cit8') }}"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
     <label>Rok zeznania <input name="rok" value="{{ rok or '' }}" inputmode="numeric" required></label>
     <button type="submit">Pokaż</button>
   </form>

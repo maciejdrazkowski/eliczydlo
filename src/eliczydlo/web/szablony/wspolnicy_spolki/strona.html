@@ -39,7 +39,7 @@
 <section aria-labelledby="naglowek-poprawka">
   <div class="karta-naglowek"><h2 id="naglowek-poprawka">Popraw albo zakończ wspólnika</h2></div>
   {% if wspolnicy %}
-  <form method="get" action="/wspolnicy-spolki"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
+  <form method="get" action="{{ okres_w('/wspolnicy-spolki') }}"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
     <input type="hidden" name="miesiac" value="{{ miesiac }}">
     <p class="pole"><label for="wybrany-wspolnik">Wspólnik do poprawy</label>
     <select id="wybrany-wspolnik" name="wybrany">
@@ -118,7 +118,7 @@
 </section>
 <section aria-labelledby="naglowek-zaliczki">
   <div class="karta-naglowek"><h2 id="naglowek-zaliczki">Zaliczki wspólników za miesiąc</h2></div>
-  <form method="get" action="/wspolnicy-spolki"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
+  <form method="get" action="{{ okres_w('/wspolnicy-spolki') }}"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
     {{ pole("miesiac", "Miesiąc, RRRR-MM", miesiac, typ="text") }}
     <p><button type="submit">Pokaż zaliczki</button></p>
   </form>

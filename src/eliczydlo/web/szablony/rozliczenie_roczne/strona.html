@@ -37,7 +37,7 @@
   <section aria-labelledby="naglowek-brakujace">
     <div class="karta-naglowek"><h2 id="naglowek-brakujace"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#uwaga"/></svg>Brakujące elementy</h2></div>
     {{ tabela(kolumny_brakujacych, brakujace, "", "brakujace") }}
-    <p>Remanent końcowy wpisuje się na ekranie <a href="/remanenty?rok={{ rok }}">Remanenty</a>.</p>
+    <p>Remanent końcowy wpisuje się na ekranie <a href="{{ okres_w('/remanenty?rok=' ~ (rok)) }}">Remanenty</a>.</p>
   </section>
   {% endif %}
 </div>

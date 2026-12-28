@@ -20,6 +20,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import Response
 
 from eliczydlo.web import operacje
+from eliczydlo.web.adres_okresu import dopisz_okres
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, sprawdz_potwierdzenie, strona_ekranu
 from eliczydlo.web.formaty import BLAD_PROGRAMU, ODMOWY_DOMENOWE, opis_odmowy
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
@@ -165,7 +166,7 @@ def uruchom(
             "blok": wynik.get("blok", ""),
             "blad": wynik.get("blad", ""),
             "powtorka": stan == "powtorka",
-            "odswiez": odswiez if "blad" not in wynik else "",
+            "odswiez": dopisz_okres(odswiez, kon.okres) if "blad" not in wynik else "",
             "pobierz": pobierz,
             "odnow": {"id": id_tokenu, "token": operacje.nowy_token()}
             if id_tokenu and stan == "wykonano" and "blad" not in wynik
@@ -208,7 +209,7 @@ def odczyt(
             "blok": wynik.get("blok", ""),
             "blad": wynik.get("blad", ""),
             "powtorka": False,
-            "odswiez": odswiez if "blad" not in wynik else "",
+            "odswiez": dopisz_okres(odswiez, kon.okres) if "blad" not in wynik else "",
             "odnow": None,
         },
     )
@@ -263,5 +264,5 @@ def plik_po_operacji(
             korzenie = dozwolone_korzenie(kon.cfg)
             return odpowiedz_plikiem(sciezka, korzenie=korzenie)
     return strona_ekranu(
-        request, kon, "kartoteki/_blad_strony.html", {"tytul": tytul, "blad": blad_strony, "wroc": wroc}, status=409
+        request, kon, "kartoteki/_blad_strony.html", {"tytul": tytul, "blad": blad_strony, "wroc": dopisz_okres(wroc, kon.okres)}, status=409
     )

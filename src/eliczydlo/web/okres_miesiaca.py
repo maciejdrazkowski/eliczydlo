@@ -22,6 +22,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import Response
 
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.web.adres_okresu import dopisz_okres
 from eliczydlo.uslugi import okres as uslugi_okres
 from eliczydlo.web.formaty import ODMOWY_DOMENOWE, opis_odmowy
 from eliczydlo.web.strony import SZABLONY
@@ -110,21 +111,6 @@ _EKRANY_CELOW = {
     "Zamknięcia": "zamkniecia",
 }
 #: Ekrany, które biorą okres z `?okres=` — odsyłacz niesie wybrany miesiąc.
-_EKRANY_Z_OKRESEM = frozenset(
-    {
-        "bank",
-        "dokumenty",
-        "kontrola_miesiaca",
-        "wyliczenia_miesiaca",
-        "wysylki_miesiaca",
-        "platnosci_miesiaca",
-        "podsumowanie_miesiaca",
-        "podatki",
-        "zamkniecia",
-        "zamkniecie_krok7",
-    }
-)
-
 _RODZAJ_PRIORYTETU = {"Wysoki": "blad", "Średni": "uwaga", "Niski": "neutralny"}
 _RODZAJ_KROKU = {
     "Zakończone": "ok",
@@ -156,7 +142,7 @@ class Odsylacze:
         sciezka = sciezka_ekranu(self._request, klucz, self._cfg)
         if not sciezka:
             return ""
-        return f"{sciezka}?{urlencode({'okres': self._okres})}" if klucz in _EKRANY_Z_OKRESEM else sciezka
+        return dopisz_okres(sciezka, self._okres)
 
     def krok(self, numer: int) -> str:
         return self._adres(_EKRANY_KROKOW[numer])

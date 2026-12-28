@@ -1,6 +1,6 @@
 {% extends "baza.html" %}
 {% block tytul %}Przerwane wysyłki do KSeF{% endblock %}
-{% block akcje %}<a class="przycisk" href="/faktury-sprzedaz"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-lewo"/></svg>Faktury sprzedaży</a>{% endblock %}
+{% block akcje %}<a class="przycisk" href="{{ okres_w('/faktury-sprzedaz') }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-lewo"/></svg>Faktury sprzedaży</a>{% endblock %}
 {% block tresc %}
 <section>
   <p>Każda z tych prób blokuje wysyłkę swojej faktury — program nie wie, czy tamta wysyłka doszła.</p>

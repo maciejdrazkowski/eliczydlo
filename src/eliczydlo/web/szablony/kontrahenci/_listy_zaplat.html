@@ -74,7 +74,7 @@
     <tr>
       <td>{{ z.id }}</td><td>{{ z.nip }}</td><td>{{ z.rachunek }}</td><td>{{ z.data }}</td>
       <td>
-        <form method="post" action="/kontrahenci/zaw-nr/usun" hx-post="/kontrahenci/zaw-nr/usun" hx-target="#zadanie-zaw-nr-usun" class="w-wierszu">
+        <form method="post" action="{{ okres_w('/kontrahenci/zaw-nr/usun') }}" hx-post="{{ okres_w('/kontrahenci/zaw-nr/usun') }}" hx-target="#zadanie-zaw-nr-usun" class="w-wierszu">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <input type="hidden" name="token_operacji" value="{{ z.token }}">
           <input type="hidden" name="zawiadomienie_id" value="{{ z.id }}">
@@ -118,7 +118,7 @@
     <input type="text" id="zaplata-kwota" name="kwota" inputmode="decimal" autocomplete="off" placeholder="np. 1234,56" required></div>
     <button type="submit">Zapisz zapłatę bez rachunku</button>
   </form>
-  <form method="get" action="/kontrahenci/komunikat-kosztu" hx-get="/kontrahenci/komunikat-kosztu" hx-target="#komunikat-kosztu" class="w-wierszu"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
+  <form method="get" action="{{ okres_w('/kontrahenci/komunikat-kosztu') }}" hx-get="{{ okres_w('/kontrahenci/komunikat-kosztu') }}" hx-target="#komunikat-kosztu" class="w-wierszu"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
     <div class="pole"><label for="komunikat-faktura">Faktura</label>
     {{ wybor_faktury("komunikat-faktura", "faktura_zakupu_id", do_zaplaty, false) }}</div>
     <button type="submit">Pokaż komunikat kosztu</button>

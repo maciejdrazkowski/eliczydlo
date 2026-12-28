@@ -19,6 +19,6 @@
     <pre class="wydruk-kontrolny">{{ wydruk }}</pre>
     {{ przycisk_pobrania("/kartoteka-placowa/zgloszenie-zus/pobierz", token_pobrania, "Pobierz plik KEDU", pola_pobrania) }}
   {% endif %}
-  <p><a href="{{ powrot }}">Wróć do ekranu Osoby i umowy</a></p>
+  <p><a href="{{ okres_w(powrot) }}">Wróć do ekranu Osoby i umowy</a></p>
 </section>
 {% endblock %}

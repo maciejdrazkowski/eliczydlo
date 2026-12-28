@@ -60,7 +60,7 @@
   {% else %}
   <div class="karta-naglowek"><h2 id="naglowek-wpisow">Wpisy księgi</h2></div>
   <nav class="segmenty filtr-miesiaca" aria-label="Miesiąc">
-    {% for m in zakladki_miesiecy %}<a href="{{ m.adres }}"{% if m.nazwa %} title="{{ m.nazwa }}"{% endif %}{% if m.aktywna %} aria-current="page" class="aktywna"{% endif %}>{{ m.etykieta }}</a>{% endfor %}
+    {% for m in zakladki_miesiecy %}<a href="{{ okres_w(m.adres) }}"{% if m.nazwa %} title="{{ m.nazwa }}"{% endif %}{% if m.aktywna %} aria-current="page" class="aktywna"{% endif %}>{{ m.etykieta }}</a>{% endfor %}
   </nav>
   <div class="tabela-przewijana">
     <table class="tabela tabela-rozwijana" id="ksiega">

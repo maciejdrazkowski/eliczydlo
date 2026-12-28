@@ -15,7 +15,7 @@
   {{ tabela(kolumny, wiersze, "Brak remanentów dla tego roku.", "remanenty") }}
   {% if szczegoly %}
   <p class="karta-stopka">Pozycje spisu:
-    {% for s in szczegoly %}<a href="{{ s.adres }}">{{ s.etykieta }}</a>{% if not loop.last %} · {% endif %}{% endfor %}
+    {% for s in szczegoly %}<a href="{{ okres_w(s.adres) }}">{{ s.etykieta }}</a>{% if not loop.last %} · {% endif %}{% endfor %}
   </p>
   {% endif %}
   {% if wybrany %}
@@ -66,7 +66,7 @@
   <h3>Wykaz składników majątku (art. 24 ust. 3a ustawy o PIT)</h3>
   {% if zakonczenie.blad %}{{ komunikat("blad", zakonczenie.blad) }}{% endif %}
   {% if zakonczenie.wymaga_kwoty_wspolnikom %}
-  <form method="get" action="/remanenty"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
+  <form method="get" action="{{ okres_w('/remanenty') }}"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
     <p class="pole"><label for="wyplacone-wspolnikom">Środki pieniężne wypłacone wspólnikom na dzień zakończenia, w zł (program ich nie zna)</label>
     <input type="text" id="wyplacone-wspolnikom" name="wyplacone" value="{{ zakonczenie.wyplacone_wspolnikom_pole }}" required></p>
     <button type="submit">Pokaż wykaz</button>

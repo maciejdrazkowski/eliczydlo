@@ -3,7 +3,7 @@
 {% block tytul %}Historia weryfikacji rachunku{% endblock %}
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
 {% block podtytul %}<p class="podtytul">NIP {{ nip }}, rachunek {{ rachunek }}.</p>{% endblock %}
-{% block akcje %}<a class="przycisk" href="/kontrahenci"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-lewo"/></svg>Wróć do kontrahentów</a>{% endblock %}
+{% block akcje %}<a class="przycisk" href="{{ okres_w('/kontrahenci') }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-lewo"/></svg>Wróć do kontrahentów</a>{% endblock %}
 {% block tresc %}
 <section aria-labelledby="naglowek-historia">
   <div class="karta-naglowek"><h2 id="naglowek-historia"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#historia"/></svg>Wyniki sprawdzeń</h2></div>

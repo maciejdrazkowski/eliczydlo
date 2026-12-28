@@ -62,5 +62,5 @@
       </div>
     </div>
   </fieldset>
-  <button type="submit" name="usun" value="{{ w.id }}" class="duch usun-pozycje" formaction="/faktury-sprzedaz/nowa/usun-pozycje" formnovalidate hx-get="/faktury-sprzedaz/nowa/pozycja/usun" hx-target="#pozycja-{{ w.id }}" hx-swap="outerHTML" aria-label="Usuń pozycję {{ w.numer }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#usun"/></svg>Usuń</button>
+  <button type="submit" name="usun" value="{{ w.id }}" class="duch usun-pozycje" formaction="{{ okres_w('/faktury-sprzedaz/nowa/usun-pozycje') }}" formnovalidate hx-get="{{ okres_w('/faktury-sprzedaz/nowa/pozycja/usun') }}" hx-target="#pozycja-{{ w.id }}" hx-swap="outerHTML" aria-label="Usuń pozycję {{ w.numer }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#usun"/></svg>Usuń</button>
 </div>

@@ -5,7 +5,7 @@
 {% for linia in linie %}{{ komunikat("ok", linia) }}{% endfor %}
 {% for uwaga in ostrzezenia %}{{ komunikat("uwaga", uwaga) }}{% endfor %}
 {% if powtorka %}{{ nota_powtorki() }}{% endif %}
-{% if odswiez %}<p><a class="przycisk" href="{{ odswiez }}">Odśwież widok</a></p>{% endif %}
+{% if odswiez %}<p><a class="przycisk" href="{{ okres_w(odswiez) }}">Odśwież widok</a></p>{% endif %}
 {% if podglad %}
 <pre>{{ podglad.tekst }}</pre>
 <form method="post" action="/lista-plac/przelicz/zatwierdz?okres={{ okres_naglowka }}" hx-post="/lista-plac/przelicz/zatwierdz?okres={{ okres_naglowka }}" hx-target="#wynik-przelicz">

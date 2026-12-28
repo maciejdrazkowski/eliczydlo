@@ -36,7 +36,7 @@
 {% if osoby_do_wyboru %}
 <section aria-labelledby="naglowek-historia">
   <div class="karta-naglowek"><h2 id="naglowek-historia"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#historia"/></svg>Historia osoby</h2></div>
-  <form hx-get="/profile-ubezpieczeniowe/historia" hx-target="#historia-osoby" method="get" action="/profile-ubezpieczeniowe/historia"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
+  <form hx-get="{{ okres_w('/profile-ubezpieczeniowe/historia') }}" hx-target="#historia-osoby" method="get" action="{{ okres_w('/profile-ubezpieczeniowe/historia') }}"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
     {{ wybor("ubezpieczony_id", "Osoba", osoby_do_wyboru, pusta="wybierz") }}
     <button type="submit" class="drugorzedny">Pokaż pełną historię</button>
   </form>

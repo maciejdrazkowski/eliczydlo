@@ -1,17 +1,17 @@
 {% extends "baza.html" %}
 {% from "wspolne/makra.html" import dane with context %}
 {% block tytul %}Faktura sprzedaży {{ f.numer }}{% endblock %}
-{% block akcje %}<a class="przycisk" href="/faktury-sprzedaz?rok={{ rok }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-lewo"/></svg>Faktury sprzedaży {{ rok }}</a>{% endblock %}
+{% block akcje %}<a class="przycisk" href="{{ okres_w('/faktury-sprzedaz?rok=' ~ (rok)) }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-lewo"/></svg>Faktury sprzedaży {{ rok }}</a>{% endblock %}
 {% block tresc %}
 {% include "operacje/_wynik_strony.html" %}
 <section>
   {{ dane([("Data wystawienia", f.data), ("Kontrahent", f.kontrahent), ("NIP", f.nip), ("Brutto", f.brutto), ("Status", f.status), ("Nr KSeF", f.nr_ksef), ("Księgi", f.ksiegi)]) }}
   {% if f.ma_pdf %}
-  <form method="get" action="/faktury-sprzedaz/{{ f.id }}/pdf"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
+  <form method="get" action="{{ okres_w('/faktury-sprzedaz/' ~ (f.id) ~ '/pdf') }}"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
     <button type="submit" class="drugorzedny">Pobierz PDF</button>
   </form>
   {% endif %}
-  <form method="get" action="/faktury-sprzedaz/{{ f.id }}/wezwanie"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
+  <form method="get" action="{{ okres_w('/faktury-sprzedaz/' ~ (f.id) ~ '/wezwanie') }}"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
     <button type="submit" class="drugorzedny">Wezwanie do zapłaty</button>
   </form>
 </section>

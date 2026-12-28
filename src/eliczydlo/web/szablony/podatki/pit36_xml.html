@@ -126,6 +126,6 @@
     <pre class="wydruk-kontrolny">{{ wydruk }}</pre>
     {{ przycisk_pobrania("/podatki/pit36-xml/pobierz", token_pobrania, "Pobierz plik XML", [("rok", rok), ("sha256", sha256), ("korekta", korekta), ("uzasadnienie", uzasadnienie)]) }}
   {% endif %}
-  <p><a href="{{ powrot }}">Wróć do ekranu Podatki</a></p>
+  <p><a href="{{ okres_w(powrot) }}">Wróć do ekranu Podatki</a></p>
 </section>
 {% endblock %}

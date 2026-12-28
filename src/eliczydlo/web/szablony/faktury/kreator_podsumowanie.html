@@ -41,6 +41,6 @@
     <button type="submit" class="nieodwracalny">Wystaw fakturę i wyślij do KSeF</button>
   </form>
   <div id="zadanie-wystawienia" aria-live="polite"></div>
-  <p><a href="/faktury-sprzedaz?rok={{ rok }}">Anuluj</a></p>
+  <p><a href="{{ okres_w('/faktury-sprzedaz?rok=' ~ (rok)) }}">Anuluj</a></p>
 </section>
 {% endblock %}

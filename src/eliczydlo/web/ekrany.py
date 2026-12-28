@@ -287,6 +287,14 @@ def sciezka_ekranu(request: Request, klucz: str, cfg: Konfiguracja) -> str | Non
     return None
 
 
+def _strzalka_miesiaca(request: Request, kon: KontekstEkranu, nowy: str) -> str:
+    """Strzałka ‹ albo › wraca na tę samą podstronę (GET, z jej zapytaniem i nowym `okres`), a po zapisie (POST) na ekran."""
+    if request.method == "GET":
+        parametry = [(klucz, wartosc) for klucz, wartosc in request.query_params.multi_items() if klucz != "okres"]
+        return f"{request.url.path}?{urlencode([*parametry, ('okres', nowy)])}"
+    return f"{kon.sciezka}?{urlencode({'okres': nowy})}"
+
+
 def strona_ekranu(
     request: Request, kon: KontekstEkranu, szablon: str, kontekst: dict[str, Any], *, status: int = 200
 ) -> Response:
@@ -323,8 +331,8 @@ def strona_ekranu(
             # Klucze nagłówka idą po kontekście ekranu: nagłówek i odsyłacze mają jeden miesiąc, nawet gdy ekran nazywa swój okres tak samo.
             "okres_naglowka": okres,
             "okres_nazwa": nazwa_miesiaca(okres),
-            "okres_wstecz": f"{kon.sciezka}?{urlencode({'okres': uslugi_okres.sasiedni(okres, -1)})}",
-            "okres_dalej": f"{kon.sciezka}?{urlencode({'okres': uslugi_okres.sasiedni(okres, 1)})}",
+            "okres_wstecz": _strzalka_miesiaca(request, kon, uslugi_okres.sasiedni(okres, -1)),
+            "okres_dalej": _strzalka_miesiaca(request, kon, uslugi_okres.sasiedni(okres, 1)),
         },
         status_code=status,
     )

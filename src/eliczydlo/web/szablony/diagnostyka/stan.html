@@ -4,7 +4,7 @@
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
 {% block podtytul %}<p class="podtytul">Centrum systemu: środowisko, sekrety, testy diagnostyczne i incydenty.</p>{% endblock %}
 {% block akcje %}
-<form method="get" action="/centrum/diagnostyka"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
+<form method="get" action="{{ okres_w('/centrum/diagnostyka') }}"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
   <input type="hidden" name="uruchom" value="1">
   <button type="submit"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#puls"/></svg>▷ Uruchom pełny test</button>
 </form>

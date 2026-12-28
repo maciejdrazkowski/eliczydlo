@@ -7,7 +7,7 @@
 {% block podtytul %}{% if okres %}<p class="podtytul">Okres obrotowy: {{ okres }}</p>{% endif %}{% endblock %}
 {% block tresc %}
 {% if okresy|length > 1 %}
-<form method="get" action="/ksiegi/dziennik" class="w-wierszu"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
+<form method="get" action="{{ okres_w('/ksiegi/dziennik') }}" class="w-wierszu"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
   <div class="pole"><label for="dziennik-okres">Okres obrotowy</label>
   <select id="dziennik-okres" name="okres_id">{% for o in okresy %}<option value="{{ o.id }}"{% if o.id == okres_id %} selected{% endif %}>{{ o.etykieta }}</option>{% endfor %}</select></div>
   <button type="submit">Pokaż okres</button>
@@ -53,7 +53,7 @@
       {% with z_opisem=True %}{% include "ksiegi/_pozycja.html" %}{% endwith %}
       {% endfor %}
       </div>
-      <button type="button" class="drugorzedny" hx-get="/ksiegi/dziennik/pozycja?z_opisem=1" hx-include="#pozycje-dekretu [name='numer_pozycji']" hx-target="#pozycje-dekretu" hx-swap="beforeend">Dodaj pozycję</button>
+      <button type="button" class="drugorzedny" hx-get="{{ okres_w('/ksiegi/dziennik/pozycja?z_opisem=1') }}" hx-include="#pozycje-dekretu [name='numer_pozycji']" hx-target="#pozycje-dekretu" hx-swap="beforeend">Dodaj pozycję</button>
     {% endcall %}
   </details>
 
@@ -98,7 +98,7 @@
       {% with z_opisem=False %}{% include "ksiegi/_pozycja.html" %}{% endwith %}
       {% endfor %}
       </div>
-      <button type="button" class="drugorzedny" hx-get="/ksiegi/dziennik/pozycja" hx-include="#pozycje-bilans [name='numer_pozycji']" hx-target="#pozycje-bilans" hx-swap="beforeend">Dodaj pozycję</button>
+      <button type="button" class="drugorzedny" hx-get="{{ okres_w('/ksiegi/dziennik/pozycja') }}" hx-include="#pozycje-bilans [name='numer_pozycji']" hx-target="#pozycje-bilans" hx-swap="beforeend">Dodaj pozycję</button>
     {% endcall %}
   </details>
   {% else %}

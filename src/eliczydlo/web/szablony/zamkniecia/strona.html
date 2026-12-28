@@ -126,7 +126,7 @@
   </form>
   <div id="wynik-wycena" aria-live="polite"></div>
 
-  <form method="get" action="/zamkniecia" class="formularz"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
+  <form method="get" action="{{ okres_w('/zamkniecia') }}" class="formularz"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
     <h3>Wyceny okresu</h3>
     <label for="okres-wycen-lista">Okres obrotowy</label>
     <select id="okres-wycen-lista" name="okres_wycen" required>
@@ -194,7 +194,7 @@
   </div>
   {% if miesiace %}
   <nav class="segmenty wybor-roku" aria-label="Miesiąc">
-    {% for m in miesiace_wybor %}<a href="{{ m.adres }}" title="{{ m.nazwa }}" aria-label="{{ m.nazwa }}"{% if m.aktywna %} aria-current="page" class="aktywna"{% endif %}>{{ m.etykieta }}</a>{% endfor %}
+    {% for m in miesiace_wybor %}<a href="{{ okres_w(m.adres) }}" title="{{ m.nazwa }}" aria-label="{{ m.nazwa }}"{% if m.aktywna %} aria-current="page" class="aktywna"{% endif %}>{{ m.etykieta }}</a>{% endfor %}
   </nav>
   {{ tabela(kolumny_krokow, kroki, "Brak kroków.", "kroki-miesiaca") }}
   {{ komunikat("ok" if mozna_zamknac_miesiac else "uwaga", werdykt) }}
@@ -232,7 +232,7 @@
   </div>
   {{ tabela(kolumny_roku, warunki_roku, "Brak danych.", "warunki-roku") }}
   {{ komunikat("ok" if mozna_zamknac_rok else "uwaga", werdykt_roku) }}
-  <p>Remanent początkowy i końcowy wpisuje się na ekranie <a href="/remanenty?rok={{ rok }}">Remanenty</a>.</p>
+  <p>Remanent początkowy i końcowy wpisuje się na ekranie <a href="{{ okres_w('/remanenty?rok=' ~ (rok)) }}">Remanenty</a>.</p>
   {% if mozna_zamknac_rok %}
   {{ potwierdzenie_nieodwracalne(
       "/zamkniecia/rok", token_rok, "Zamknij rok " ~ rok,

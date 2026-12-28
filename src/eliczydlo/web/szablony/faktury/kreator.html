@@ -1,7 +1,7 @@
 {% extends "baza.html" %}
 {% block tytul %}Nowa faktura sprzedaży{% endblock %}
 {% block podtytul %}<p class="podtytul">Faktura za rok {{ rok }}. Wysyłka do KSeF dopiero po podsumowaniu i pisemnym potwierdzeniu.</p>{% endblock %}
-{% block akcje %}<a class="przycisk" href="/faktury-sprzedaz?rok={{ rok }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-lewo"/></svg>Faktury sprzedaży {{ rok }}</a>{% endblock %}
+{% block akcje %}<a class="przycisk" href="{{ okres_w('/faktury-sprzedaz?rok=' ~ (rok)) }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-lewo"/></svg>Faktury sprzedaży {{ rok }}</a>{% endblock %}
 {% block tresc %}
 {% if baner_wznowienia %}<p class="komunikat komunikat-uwaga" role="status" id="baner-wznowienia">{{ baner_wznowienia }}</p>{% endif %}
 {% if odepnij_od %}
@@ -164,7 +164,7 @@
         <input type="text" id="tabela_vat" name="tabela_vat" value="{{ p.tabela_vat }}" placeholder="np. 172/A/NBP/2026">
         <label for="data_publikacji_vat">Data publikacji tabeli, kurs VAT</label>
         <input type="date" id="data_publikacji_vat" name="data_publikacji_vat" value="{{ p.data_publikacji_vat }}">
-        <button type="button" hx-post="/faktury-sprzedaz/kurs-nbp" hx-target="#wynik-kurs-nbp" hx-include="closest form" hx-vals='{"rodzaj": "vat"}' data-nowy-token-kurs>Pobierz kurs VAT z NBP</button>
+        <button type="button" hx-post="{{ okres_w('/faktury-sprzedaz/kurs-nbp') }}" hx-target="#wynik-kurs-nbp" hx-include="closest form" hx-vals='{"rodzaj": "vat"}' data-nowy-token-kurs>Pobierz kurs VAT z NBP</button>
       </div>
       <div class="pole">
         <label for="kurs_pit">Kurs KPiR, art. 11a PIT (kurs)</label>
@@ -173,7 +173,7 @@
         <input type="text" id="tabela_pit" name="tabela_pit" value="{{ p.tabela_pit }}" placeholder="np. 172/A/NBP/2026">
         <label for="data_publikacji_pit">Data publikacji tabeli, kurs KPiR</label>
         <input type="date" id="data_publikacji_pit" name="data_publikacji_pit" value="{{ p.data_publikacji_pit }}">
-        <button type="button" hx-post="/faktury-sprzedaz/kurs-nbp" hx-target="#wynik-kurs-nbp" hx-include="closest form" hx-vals='{"rodzaj": "pit"}' data-nowy-token-kurs>Pobierz kurs KPiR z NBP</button>
+        <button type="button" hx-post="{{ okres_w('/faktury-sprzedaz/kurs-nbp') }}" hx-target="#wynik-kurs-nbp" hx-include="closest form" hx-vals='{"rodzaj": "pit"}' data-nowy-token-kurs>Pobierz kurs KPiR z NBP</button>
         <p class="przytlumiony">Pobranie wykonuje się w tle, bo strona nie ma łączności z NBP. Wynik pojawi się pod formularzem i tylko Ty przepisujesz kurs, tabelę i datę publikacji do pól. Dzień szukania kursu liczy program z dat sprzedaży i wystawienia.</p>
         <div id="wynik-kurs-nbp" aria-live="polite"></div>
       </div>
@@ -275,7 +275,7 @@
     <div class="kreator-wiersze" id="pozycje-lista">
       {% for w in wiersze %}{% include "faktury/_pozycja.html" %}{% endfor %}
     </div>
-    <button type="submit" class="drugorzedny dodaj-pozycje" formaction="/faktury-sprzedaz/nowa/dodaj-pozycje" formnovalidate hx-get="/faktury-sprzedaz/nowa/pozycja" hx-include="#pozycje-lista [name='poz_id']" hx-target="#pozycje-lista" hx-swap="beforeend"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plus"/></svg>Dodaj pozycję</button>
+    <button type="submit" class="drugorzedny dodaj-pozycje" formaction="{{ okres_w('/faktury-sprzedaz/nowa/dodaj-pozycje') }}" formnovalidate hx-get="{{ okres_w('/faktury-sprzedaz/nowa/pozycja') }}" hx-include="#pozycje-lista [name='poz_id']" hx-target="#pozycje-lista" hx-swap="beforeend"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plus"/></svg>Dodaj pozycję</button>
   </section>
 
   <button type="submit">Dalej: podsumowanie</button>

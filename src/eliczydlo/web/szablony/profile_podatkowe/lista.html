@@ -87,7 +87,7 @@
 {% if profile_do_historii %}
 <section aria-labelledby="naglowek-historia">
   <div class="karta-naglowek"><h2 id="naglowek-historia"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#historia"/></svg>Historia zmian profilu</h2></div>
-  <form hx-get="/profile-podatkowe/historia" hx-target="#historia-profilu" method="get" action="/profile-podatkowe/historia"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
+  <form hx-get="{{ okres_w('/profile-podatkowe/historia') }}" hx-target="#historia-profilu" method="get" action="{{ okres_w('/profile-podatkowe/historia') }}"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
     {{ wybor("profil_id", "Profil", profile_do_historii, pusta="— wybierz profil —") }}
     <button type="submit" class="drugorzedny">Pokaż pełną historię zmian</button>
   </form>
@@ -139,7 +139,7 @@
     {% call formularz("/profile-podatkowe/kurs", "wynik-kurs", token_kurs, "Potwierdź kurs z NBP") %}
       {{ pole("rok", "Rok podatkowy", na_dzien[:4], typ="number", prefiks="kurs-") }}
     {% endcall %}
-    <form method="get" action="/profile-podatkowe/kurs-odczyt" hx-get="/profile-podatkowe/kurs-odczyt" hx-target="#wynik-kurs-odczyt"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
+    <form method="get" action="{{ okres_w('/profile-podatkowe/kurs-odczyt') }}" hx-get="{{ okres_w('/profile-podatkowe/kurs-odczyt') }}" hx-target="#wynik-kurs-odczyt"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
       {{ pole("rok", "Rok podatkowy (odczyt zapisanego kursu)", na_dzien[:4], typ="number", prefiks="kurs-odczyt-") }}
       <button type="submit">Pokaż zapisany kurs</button>
     </form>
@@ -153,7 +153,7 @@
       {{ pole("dochod_r1", "Dochód z zeznania złożonego w roku poprzedzającym rok zaliczek (za rok o dwa lata wcześniej) (zł)", wymagane=False, podpowiedz="np. 120000,00", prefiks="podstawa-") }}
       {{ pole("dochod_r2", "Dochód z zeznania złożonego dwa lata przed rokiem zaliczek (za rok o trzy lata wcześniej) (zł)", wymagane=False, podpowiedz="tylko gdy poprzedni nie przekracza progu", prefiks="podstawa-") }}
     {% endcall %}
-    <form method="get" action="/profile-podatkowe/podstawa-odczyt" hx-get="/profile-podatkowe/podstawa-odczyt" hx-target="#wynik-podstawa-odczyt"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
+    <form method="get" action="{{ okres_w('/profile-podatkowe/podstawa-odczyt') }}" hx-get="{{ okres_w('/profile-podatkowe/podstawa-odczyt') }}" hx-target="#wynik-podstawa-odczyt"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
       {{ pole("rok", "Rok podatkowy (odczyt wpisanej podstawy)", na_dzien[:4], typ="number", prefiks="podstawa-odczyt-") }}
       <button type="submit">Pokaż wpisaną podstawę</button>
     </form>
@@ -166,7 +166,7 @@
       {{ pole("rok", "Rok przychodu (rok przed rokiem zaliczek)", rok_przychodu_domyslny, typ="number", prefiks="przychod-") }}
       {{ pole("kwota", "Przychód wraz z należnym VAT (zł)", wymagane=True, podpowiedz="np. 120000,00", prefiks="przychod-") }}
     {% endcall %}
-    <form method="get" action="/profile-podatkowe/przychod-odczyt" hx-get="/profile-podatkowe/przychod-odczyt" hx-target="#wynik-przychod-odczyt"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
+    <form method="get" action="{{ okres_w('/profile-podatkowe/przychod-odczyt') }}" hx-get="{{ okres_w('/profile-podatkowe/przychod-odczyt') }}" hx-target="#wynik-przychod-odczyt"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
       {{ pole("rok", "Rok przychodu (odczyt do limitu)", rok_przychodu_domyslny, typ="number", prefiks="przychod-odczyt-") }}
       <button type="submit">Pokaż przychód</button>
     </form>

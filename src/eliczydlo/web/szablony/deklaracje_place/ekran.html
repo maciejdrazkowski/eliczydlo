@@ -7,7 +7,7 @@
 {% block tresc %}
 <section aria-labelledby="naglowek-rok">
   <div class="karta-naglowek"><h2 id="naglowek-rok">Rok podatkowy</h2></div>
-  <form method="get" action="/deklaracje-place"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
+  <form method="get" action="{{ okres_w('/deklaracje-place') }}"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
     {{ pole("rok", "Rok podatkowy", wartosc=rok, podpowiedz="RRRR, np. 2026", tryb="numeric", prefiks="ekran-") }}
     <button type="submit">Pokaż</button>
   </form>

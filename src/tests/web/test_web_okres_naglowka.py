@@ -224,3 +224,37 @@ def test_style_gornego_wiersza_i_dotyk_44_px():
     assert re.search(r"\.gorny-wiersz\s*\{[^}]*height:\s*48px", css), "brak wysokości 48 px"
     assert re.search(r"\.okres-naglowka a\s*\{[^}]*min-height:\s*44px", css), "strzałki poniżej 44 px"
     assert re.search(r"\.okres-naglowka a\s*\{[^}]*min-width:\s*44px", css), "strzałki węższe niż 44 px"
+
+
+_OKRES_TESTOWY = "2026-10"
+
+
+def _wewnetrzne_adresy(tekst: str) -> list[str]:
+    """Wartości `href`, `action`, `hx-post` i `hx-get` wskazujące na ścieżki podmiotu (bez statyki i wylogowania)."""
+    adresy = re.findall(r'(?:href|action|hx-post|hx-get)="([^"]*)"', tekst)
+    return [
+        adres
+        for adres in adresy
+        if adres.startswith("/")
+        and not adres.startswith("//")
+        and not adres.startswith("/static")
+        and adres != "/wyloguj"
+    ]
+
+
+def test_kazdy_wewnetrzny_adres_na_ekranie_miesiecznym_niesie_okres(klient, csrf_sesji, ustawienia):
+    """Odsyłacze, formularze i fragmenty HTMX wiodą do tego samego miesiąca co nagłówek. Idzie po ekranach
+    menu podmiotu, a adres bez `okres=` to błąd: po kliknięciu nagłówek wracałby do miesiąca startowego."""
+    from eliczydlo.web import ekrany
+
+    menu = ekrany.menu_dla(ustawienia.cfg, "/", klient.app.state.rejestr)
+    sciezki = sorted({p.sciezka for grupa in menu for p in grupa.pozycje})
+    assert sciezki, "menu podmiotu jest puste"
+    gubiace: dict[str, list[str]] = {}
+    for sciezka in sciezki:
+        odpowiedz = klient.get(f"{sciezka}?okres={_OKRES_TESTOWY}")
+        assert odpowiedz.status_code == 200, (sciezka, odpowiedz.status_code)
+        brak = [adres for adres in _wewnetrzne_adresy(odpowiedz.text) if f"okres={_OKRES_TESTOWY}" not in adres]
+        if brak:
+            gubiace[sciezka] = sorted(set(brak))
+    assert not gubiace, gubiace
