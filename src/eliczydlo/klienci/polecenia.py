@@ -12194,6 +12194,22 @@ def usun_profil_cit(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Ko
     uslugi_cit.usun_ostatni_profil(conn, kontekst=kontekst)
 
 
+def otwarta_kartoteka_cit(conn: sqlite3.Connection) -> DaneProfiluCit | None:
+    """Kartoteka, którą usuwa `usun_profil_cit`, albo `None`. Strona pokazuje w frazie potwierdzenia jej datę,
+    a odmowa usługi liczy się z tej samej kartoteki, więc frazy nie da się złożyć z innego dnia."""
+    profil = uslugi_cit.otwarta_kartoteka(conn)
+    if profil is None:
+        return None
+    return DaneProfiluCit(
+        id=profil.id,
+        obowiazuje_od=profil.obowiazuje_od.isoformat(),
+        status_podatnika=WYBORY_STATUSU_CIT[profil.status_podatnika],
+        czestotliwosc_zaliczek=WYBORY_ZALICZEK_CIT[profil.czestotliwosc_zaliczek],
+        podstawa=profil.podstawa,
+        dzialalnosc_38ae=_ETYKIETY_DZIALALNOSCI_38AE[profil.dzialalnosc_38ae],
+    )
+
+
 def pobierz_profil_cit(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> DaneProfiluCit | None:

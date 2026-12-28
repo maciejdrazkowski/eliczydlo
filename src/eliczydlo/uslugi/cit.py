@@ -192,6 +192,11 @@ def profil_lub_brak(conn: sqlite3.Connection, *, na_dzien: date) -> ProfilCit | 
     return podatki_cit.profil_lub_brak(conn, na_dzien)
 
 
+def otwarta_kartoteka(conn: sqlite3.Connection) -> ProfilCit | None:
+    """Kartoteka, którą usuwa `usun_ostatni_profil` (otwarta, bez względu na dzień), albo `None`. Czysty odczyt."""
+    return podatki_cit.otwarta_kartoteka(conn)
+
+
 def profil(conn: sqlite3.Connection, *, na_dzien: date) -> ProfilCit:
     """Kartoteka obowiązująca danego dnia — albo odmowa."""
     return podatki_cit.profil(conn, na_dzien)

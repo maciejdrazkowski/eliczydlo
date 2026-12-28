@@ -472,6 +472,14 @@ def ustal_profil(
     return profil_id
 
 
+def otwarta_kartoteka(conn: sqlite3.Connection) -> ProfilCit | None:
+    """Kartoteka otwarta (`obowiazuje_do IS NULL`), którą usuwa `usun_ostatni_profil`, albo `None`. Nie zależy
+    od dnia: kartoteka wpisana z datą w przyszłości też jest otwarta i też się usuwa. Czysty odczyt."""
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT * FROM profil_cit WHERE obowiazuje_do IS NULL").fetchone()
+    return None if wiersz is None else _profil_z_wiersza(wiersz)
+
+
 def usun_ostatni_profil(conn: sqlite3.Connection) -> None:
     """Usuwa otwartą kartotekę CIT (`obowiazuje_do IS NULL`), bo została wpisana błędnie, i otwiera poprzednią,
     jeśli była. Odmawia, gdy nie ma kartoteki, gdy jej rok należy do zamkniętego okresu obrotowego, albo gdy

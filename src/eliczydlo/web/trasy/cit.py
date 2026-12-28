@@ -14,6 +14,7 @@ straty) to osobna strona `/cit/cit8` poniżej.
 from __future__ import annotations
 
 import re
+import sqlite3
 from datetime import date
 from typing import Any
 
@@ -76,6 +77,15 @@ _ROZNICE_PUSTE = (
     "Ewidencja różnic tego okresu jest pusta — dochód podatkowy równa się wynikowi rachunkowemu "
     "(poza różnicą amortyzacyjną, liczoną z kartotek środków trwałych)."
 )
+
+
+def _fraza_usuniecia(conn: sqlite3.Connection) -> str:
+    """Fraza „USUŃ KARTOTEKĘ RRRR-MM-DD” z otwartej kartoteki, którą usuwa `usun_profil_cit`, albo pusty napis, gdy
+    jej nie ma. Widok i trasa czytają ją tym samym odczytem, więc frazy nie da się złożyć z innej kartoteki."""
+    kartoteka = polecenia.otwarta_kartoteka_cit(conn)
+    if kartoteka is None or not kartoteka.obowiazuje_od:
+        return ""
+    return f"USUŃ KARTOTEKĘ {kartoteka.obowiazuje_od}"
 
 
 def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tuple[dict[str, Any], int]:
@@ -141,9 +151,7 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
         "okres_id": "" if okres_id is None else str(okres_id),
         "token_profil_ustal": operacje.nowy_token(),
         "token_profil_usun": operacje.nowy_token(),
-        "fraza_usun_profil": (
-            f"USUŃ KARTOTEKĘ {profil.obowiazuje_od}" if profil is not None and profil.obowiazuje_od else ""
-        ),
+        "fraza_usun_profil": _fraza_usuniecia(kon.conn),
         "token_roznica": operacje.nowy_token(),
         "token_roznica_usun": operacje.nowy_token(),
         "zaliczki_bez_okresu": [
@@ -346,13 +354,10 @@ def usun_profil(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            profil = polecenia.pobierz_profil_cit(
-                kon.cfg, kon.conn, kontekst=kon.kontekst("strona: kartoteka CIT przed usunięciem")
-            )
-            oczekiwana = f"USUŃ KARTOTEKĘ {profil.obowiazuje_od}" if profil is not None and profil.obowiazuje_od else None
+            oczekiwana = _fraza_usuniecia(kon.conn)
             if oczekiwana is None or potwierdzenie.strip() != oczekiwana:
                 raise NieprawidloweDaneError(
-                    "Usunięcie kartoteki wymaga wpisania frazy z datą obowiązującej kartoteki.",
+                    "Usunięcie kartoteki wymaga wpisania frazy z datą otwartej kartoteki.",
                     kod="podatki.cit_profil_fraza",
                 )
             polecenia.usun_profil_cit(kon.cfg, kon.conn, kontekst=kon.kontekst("strona: usunięcie kartoteki CIT"))
