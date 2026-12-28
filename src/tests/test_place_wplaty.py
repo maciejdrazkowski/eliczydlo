@@ -1275,6 +1275,18 @@ def test_jdg_v02_daje_kol10_w_miesiacu_zlozenia(jdg_z_pracownica):
     assert _liczba(conn, "SELECT COUNT(*) FROM dekret") == 0
 
 
+def test_ujecie_v02_w_kpir_od_razu_trafia_do_eksportu(jdg_z_pracownica):
+    """Wpis KPiR z V.02 od razu jest w pliku eksportu `kpir-2027.csv` pod numerem dowodu `DRA 2026-12`, bez
+    ręcznego eksportu. Ręcznie: V.02 0,35 zł, wiersz kol. 10 w miesiącu 2027-01. Przed poprawką odnotowanie
+    nie woła eksportu, więc plik nie powstaje."""
+    cfg, conn = jdg_z_pracownica
+    _remanent_2027(conn)
+
+    _zloz_dra(cfg, conn)
+
+    assert b"DRA 2026-12" in (cfg.sciezka("eksport") / "kpir-2027.csv").read_bytes()
+
+
 def test_zlozenie_z_godzina_ujmuje_v02_w_dniu_z_daty(jdg_z_pracownica):
     """Rejestr przyjmuje `zlozono` z godziną. Ujęcie bierze z niego dzień (RRRR-MM-DD): 2027-01-10 11:03
     to 10.01.2027, więc V.02 0,35 zł trafia do KPiR 2027-01 z datą 2027-01-10 i zdaniem o kol. 10.
