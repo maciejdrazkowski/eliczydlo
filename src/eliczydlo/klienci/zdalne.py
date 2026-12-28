@@ -269,7 +269,6 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_status_vat_biezacy",
         "pobierz_kartoteke_vat_spolki",
         "pobierz_strone_historii",
-        "pobierz_szkic_do_wznowienia",
         "pobierz_wiersze_kontrahentow",
         "pobierz_encje_dla_dokumentu",
         "pobierz_encje_do_powiazania",
@@ -313,6 +312,8 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
     {
         # Czyta P_16 z XML zakupów, których plików może nie być na laptopie, więc idzie przez serwer.
         "zdania_zakupow_bez_mk_vat",
+        # Adres nabywcy szkicu czyta się z XML na serwerze (`sciezka_xml` to ścieżka serwera), laptop tego pliku nie ma.
+        "pobierz_szkic_do_wznowienia",
         "stan_metody_jpk",
         "pobierz_dane_firmy",
         # Stan i wykaz przekształcenia oraz zestawienie ryczałtu od dochodów spółek czytają stan z serwera, nie z kopii okna, tak jak dane firmy.

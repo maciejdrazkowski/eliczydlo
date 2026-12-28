@@ -1121,6 +1121,16 @@ class KreatorFakturyDialog(QDialog):
         if not self._pole_miejsce.text().strip():
             QMessageBox.warning(self, "Brak danych", "Podaj miejsce wystawienia.")
             return
+        # Linia 2 idzie do XML jako AdresL2 (minLength 1). Pusta po wznowieniu szkicu z adresem bez przecinka
+        # odmawia tu, a nie technicznym błędem XSD po wysyłce.
+        if not self._pole_adres_l2.text().strip():
+            QMessageBox.warning(
+                self,
+                "Brak danych",
+                "Adres nabywcy ma pustą linię 2. Wpisz kod pocztowy i miejscowość w polu „Adres, linia 2”, "
+                "a linię 1 skróć do ulicy i numeru.",
+            )
+            return
         if self._ksiegi_handlowe and self._termin_wybrany() is None:
             # Blokada wysyłki, nie podstawienie daty: kompozycja toru
             # ksiąg (`wystaw_zadekretuj_i_zasil_rejestr`) zakłada
