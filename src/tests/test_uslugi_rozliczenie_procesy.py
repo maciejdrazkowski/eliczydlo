@@ -205,12 +205,20 @@ def test_wysylki_jpk_bez_wygenerowanej_deklaracji_odmawia(cfg_conn):
     assert jpk.mozna_wyslac is False
     assert "wygeneruj" in jpk.powod_odmowy.lower()
 
-def _wstaw_wysylke_jpk(conn, *, srodowisko: str, status: str = "przetworzone") -> None:
+def _zapisz_xml_deklaracji(tmp_path) -> str:
+    """Prawdziwy plik deklaracji za 2026-08: wysyłka liczy jego skrót. Bez pliku nie ma skrótu, więc nie ma czego wysłać."""
+    plik = tmp_path / "JPK_V7M_2026-08.xml"
+    plik.write_bytes(b"<JPK_V7M>deklaracja testowa</JPK_V7M>")
+    return str(plik)
+
+
+def _wstaw_wysylke_jpk(conn, *, srodowisko: str, status: str = "przetworzone", sciezka_xml: str = "v7m.xml") -> None:
     conn.execute(
         "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, "
         "p_38_podatek_nalezny, p_48_podatek_naliczony, p_51_do_zaplaty, "
         "p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
-        "VALUES ('2026-08', 'v7m.xml', '0', '0', '0', '0', '0', '0')"
+        "VALUES ('2026-08', ?, '0', '0', '0', '0', '0', '0')",
+        (sciezka_xml,),
     )
     conn.execute(
         "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status) "
@@ -220,11 +228,11 @@ def _wstaw_wysylke_jpk(conn, *, srodowisko: str, status: str = "przetworzone") -
     conn.commit()
 
 @pytest.mark.parametrize("status", ["przetworzone", "wyslane", "odrzucone"])
-def test_wysylki_jpk_wysylka_na_bramke_testowa_nie_jest_zlozeniem(cfg_conn, status):
+def test_wysylki_jpk_wysylka_na_bramke_testowa_nie_jest_zlozeniem(cfg_conn, status, tmp_path):
     """Wysyłka testowa nie jest złożeniem (jak w `v_zlozenie`, migracja
     0042): pozycja JPK nie mówi „już wysłana” ani „odrzucona”."""
     cfg, conn = cfg_conn
-    _wstaw_wysylke_jpk(conn, srodowisko="test", status=status)
+    _wstaw_wysylke_jpk(conn, srodowisko="test", status=status, sciezka_xml=_zapisz_xml_deklaracji(tmp_path))
 
     jpk = uslugi_rozliczenie.wysylki_miesiaca(cfg, conn, "2026-08").pozycje[0]
 
@@ -991,11 +999,11 @@ def test_bramka_i_stan_daja_te_same_problemy_i_kroki(cfg_conn):
     assert platnosci.powod_blokady == stan.kroki[4].powod_blokady
 
 
-def test_wysylki_jpk_po_odrzuceniu_prod_nowszy_xml_pozwala_wyslac(cfg_conn):
+def test_wysylki_jpk_po_odrzuceniu_prod_nowszy_xml_pozwala_wyslac(cfg_conn, tmp_path):
     """R170#4: po odrzuceniu 20.08 właściciel wygenerował JPK 21.08. Panel pokazuje ponowną wysyłkę
     (`mozna_wyslac=True`)."""
     cfg, conn = cfg_conn
-    _wstaw_wysylke_jpk(conn, srodowisko="prod", status="odrzucone")
+    _wstaw_wysylke_jpk(conn, srodowisko="prod", status="odrzucone", sciezka_xml=_zapisz_xml_deklaracji(tmp_path))
     _ustaw_czasy_jpk(conn, wygenerowano="2026-08-21T10:00:00.000Z", wyslano="2026-08-20T10:00:00.000Z")
 
     jpk = uslugi_rozliczenie.wysylki_miesiaca(cfg, conn, "2026-08").pozycje[0]
