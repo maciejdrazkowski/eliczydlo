@@ -243,7 +243,12 @@ def test_roznica_za_srodek_zlotowa_bez_zgody_odmawia_a_po_zgodzie_zostawia_ostrz
         "/bank/roznica-uzupelnij", data={**dane, "token_operacji": TOKEN + "b", "potwierdz_srodek": "tak"}
     )
     assert po_zgodzie.status_code == 200
-    assert "OSTRZEŻENIE" in po_zgodzie.text and "7,20" in po_zgodzie.text
+    # Od korekty wartości środka (plan61, f675b44d1) różnica idzie w wartość początkową środka, a nie w ostrzeżenie.
+    assert "OSTRZEŻENIE" not in po_zgodzie.text
+    korekta = baza_ksiegowa.execute(
+        "SELECT korekta_srodka, korekta_srodka_id FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchone()
+    assert Decimal(str(korekta[0])) == Decimal("7.20") and korekta[1] is not None
     assert "HX-Refresh" not in po_zgodzie.headers
     wiersz = baza_ksiegowa.execute(
         "SELECT wartosc_nbp_pln, wartosc_platnosci_pln, kpir_wpis_id FROM roznica_kursowa WHERE pozycja_id = ?",
