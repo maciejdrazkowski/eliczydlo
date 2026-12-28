@@ -1081,8 +1081,9 @@ _PRZYKLAD_NIP = 'nip = "1122003017"'
 
 def sprawdz_wymagane_sekcje(dane: dict[str, Any], sciezka: Path) -> None:
     """Odmowa, gdy w treści brakuje sekcji albo klucza, bez których program nie wystartuje. `sciezka` to
-    nazwa pliku w komunikacie. Zapis configu sprawdza tą funkcją nową treść PRZED podmianą pliku."""
-    """Klucze, bez których każdy start padał dotąd na `KeyError` albo na złym typie w środku
+    nazwa pliku w komunikacie. Zapis configu sprawdza tą funkcją nową treść PRZED podmianą pliku.
+
+    Klucze, bez których każdy start padał dotąd na `KeyError` albo na złym typie w środku
     otwierania bazy, a ekran pokazywał to jako awarię bazy. Odmowa tutaj nazywa klucz i plik.
     Wszystkie odmowy są przed resztką startu, a wzór `uslugi.inicjacja.SZABLON_CONFIG` ma
     każdy z tych kluczy, więc zakładany podmiot nie zostaje odrzucony.

@@ -10,7 +10,6 @@ from __future__ import annotations
 import sqlite3
 from datetime import date
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -320,13 +319,13 @@ def test_zmiana_krs_liczy_termin_od_dnia_zmiany_a_opis_to_mowi(spolka):
     assert any(d == date(2027, 3, 19) and opis.startswith("Aktualizacja CRBR po zmianie w KRS z 2027-03-01") for d, opis in terminy)
 
 
-def test_zmiana_kodu_pkd_po_potwierdzeniu_wraca_na_liste(spolka, monkeypatch):
+def test_zmiana_kodu_pkd_po_potwierdzeniu_wraca_na_liste(spolka):
     """Potwierdzenie dotyczy kodu z chwili potwierdzenia (docstring modułu). Po zmianie kodu w konfiguracji
     z 62.01.Z na 62.02.Z pozycja PKD wraca na listę od 1.01.2027, a potwierdzenie starego kodu nie wystarcza."""
     cfg, conn = spolka
     spolka[0].dane_surowe["firma"]["pkd"] = "62.01.Z"
     uslugi_zdarzenia.potwierdz_pkd(cfg, conn, kontekst=_kontekst())
-    monkeypatch.setattr(uslugi_ustawienia, "dane_firmy", lambda _cfg: SimpleNamespace(pkd="62.02.Z"))
+    cfg.dane_surowe["firma"]["pkd"] = "62.02.Z"
     pozycje = {p.identyfikator for p in uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 1)).pozycje}
     assert _ID_PKD in pozycje
 
