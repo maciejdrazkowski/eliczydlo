@@ -746,6 +746,11 @@ class EkranPulpit(QWidget):
             z_wpisami = dane.miesiace_z_dekretami
             wszystkie = dane.miesiace_w_zakresie
             brak, gotowy = "bez dekretu", "Każdy miesiąc do dziś ma dekret."
+        elif dane.ryczalt:
+            # Ryczałt nie ma KPiR: kompletność liczy usługa z ewidencji przychodów, nie z pustego stanu księgi.
+            z_wpisami = dane.miesiace_z_dekretami
+            wszystkie = dane.miesiace_w_zakresie
+            brak, gotowy = "bez przychodu w ewidencji", "Każdy miesiąc do dziś ma przychód w ewidencji."
         else:
             z_wpisami = len(dane.stan.miesiace)
             wszystkie = z_wpisami + bez_wpisow
