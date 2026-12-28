@@ -179,11 +179,15 @@ def _wiersz_z_polami(pola: Sequence[str], wiersz: sqlite3.Row) -> dict[str, obje
 
 
 def _sprzedaz_z_faktur(conn: sqlite3.Connection, warunek_okresu: str, parametr: str) -> list[dict[str, object]]:
+    """Wiersze sprzedaży z rejestru, bez faktur odrzuconych w KSeF (jak `jpk.dane.zbierz`)."""
     conn.row_factory = sqlite3.Row
     return [
         _wiersz_z_polami(_POLA_SPRZEDAZ, w)
         for w in conn.execute(
-            f"SELECT * FROM rejestr_vat_sprzedaz WHERE okres {warunek_okresu} ORDER BY okres, faktura_sprzedazy_id",
+            "SELECT r.* FROM rejestr_vat_sprzedaz r "
+            "LEFT JOIN faktura_sprzedazy f ON f.id = r.faktura_sprzedazy_id "
+            f"WHERE r.okres {warunek_okresu} AND (f.status IS NULL OR f.status <> 'odrzucona') "
+            "ORDER BY r.okres, r.faktura_sprzedazy_id",
             (parametr,),
         ).fetchall()
     ]
