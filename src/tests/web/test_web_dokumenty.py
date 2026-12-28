@@ -744,5 +744,7 @@ def test_uzupelnij_numer_zapisuje_pusty_numer_przez_te_sama_usluge(klient, csrf_
         "/dokumenty/uzupelnij-numer",
         data={**dane, "token_operacji": TOKEN + "p2", "numer_dokumentu": "FZ/15"},
     )
-    assert drugi.status_code == 200, drugi.text
+    # Dokument ma już numer, więc usługa odmawia (400 z treścią odmowy), a wpisany numer zostaje.
+    assert drugi.status_code == 400, drugi.text
+    assert "ma już numer" in drugi.text
     assert _wiersz(ustawienia, "SELECT numer_dokumentu FROM dokument WHERE id = ?", (dokument,)) == ("FZ/14",)
