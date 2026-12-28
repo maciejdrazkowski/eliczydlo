@@ -2237,7 +2237,6 @@ def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywoz
         kwartalny = okres_kwartalny(conn, okres)
         okres_terminu = _okres_pierwszy(okres, kwartalny=kwartalny)
         dowod = lancuch.dowody.get(rodzaj)
-        chwila = None if dowod is None else _chwila_wpisu_dowodu_lancucha(conn, lancuch, rodzaj)
         wykazania_pozycji = wykazania(rodzaj, okres, kwartalny=kwartalny, dowod=dowod)
         if dowod is None:
             okres_wykazania = wykazania_pozycji[0].okres
@@ -2256,6 +2255,7 @@ def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywoz
                     )
                 )
         elif dowod > termin_deklaracji(okres) and dowod <= termin_deklaracji(okres_terminu):
+            chwila = _chwila_wpisu_dowodu_lancucha(conn, lancuch, rodzaj)
             # Ewidencja za miesiąc powstania obowiązku idzie przed końcem kwartału (art. 109 ust. 3c), więc
             # dowód po jej terminie wymaga korekty tego pliku, także gdy deklaracja kwartalna jeszcze trwa.
             # Dotyczy WDT i eksportu: oba wykazuje się w ewidencji za miesiąc powstania obowiązku.
@@ -2279,6 +2279,7 @@ def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywoz
                 )
             )
         elif rodzaj == "WDT" and dowod > termin_deklaracji(okres_terminu):
+            chwila = _chwila_wpisu_dowodu_lancucha(conn, lancuch, rodzaj)
             pozycje.append(
                 BrakWywozu(
                     fid,
@@ -2309,6 +2310,7 @@ def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywoz
                     )
                 )
         elif rodzaj == "EKS" and not wykazania_pozycji[0].zerowa:
+            chwila = _chwila_wpisu_dowodu_lancucha(conn, lancuch, rodzaj)
             korekta = okres_korekty(rodzaj, okres, kwartalny=kwartalny, dowod=dowod)
             pozycje.append(
                 BrakWywozu(
@@ -2331,6 +2333,7 @@ def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywoz
             for okres_korekty_faktury, zerowa in _umiejscowienia(conn, lancuch, ogniwo, dowod):
                 # Okres korzenia ma własny wpis wyżej, więc tu idzie tylko plik za inny miesiąc.
                 if zerowa and okres_korekty_faktury != okres and dowod > termin_deklaracji(okres_korekty_faktury):
+                    chwila = _chwila_wpisu_dowodu_lancucha(conn, lancuch, rodzaj)
                     pozycje.append(
                         BrakWywozu(
                             ogniwo_id,
@@ -2463,7 +2466,6 @@ def brakujace_wywozu_przemieszczen(conn: sqlite3.Connection, dzisiaj: date) -> t
         kwartalny = okres_kwartalny(conn, okres)
         okres_terminu = _okres_pierwszy(okres, kwartalny=kwartalny)
         dowod = _dowod_przemieszczenia(w)
-        chwila = None if dowod is None else chwila_wpisu_dowodu_przemieszczenia(conn, numer)
         wykazania_pozycji = _wykazania_przemieszczenia(w, kwartalny=kwartalny)
         naprawa_dowodu = f"rejestr-vat przemieszczenie-dowod --numer {numer} --data-otrzymania RRRR-MM-DD --dokument NUMER"
         if dowod is None:
@@ -2498,6 +2500,7 @@ def brakujace_wywozu_przemieszczen(conn: sqlite3.Connection, dzisiaj: date) -> t
         # Dowód po terminie ewidencji miesiąca, a przed terminem deklaracji kwartału, to `korekty_ewidencji_wdt`:
         # ta pozycja skrzynki znika po złożeniu JPK_V7K za ten miesiąc.
         elif dowod > termin_deklaracji(okres_terminu):
+            chwila = chwila_wpisu_dowodu_przemieszczenia(conn, numer)
             pozycje.append(
                 BrakWywozu(
                     None,
