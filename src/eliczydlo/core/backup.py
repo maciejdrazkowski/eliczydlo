@@ -475,6 +475,9 @@ class WynikProbnegoOdtworzenia:
     #: odtworzeniu, tyle że ZANIM ktokolwiek zdążył `copy` na żywą bazę,
     #: nie po.
     migracje_nieznane_tej_instalacji: tuple[str, ...] = ()
+    #: Błąd odczytu bazy źródłowej (żywej). Niepusty = porównania z nią nie było, a kopia i tak
+    #: przeszła swoje sprawdzenia; nie wlicza się do `udane`, bo wadliwa jest baza, nie kopia.
+    zrodlo_nieczytelne: str = ""
 
     @property
     def udane(self) -> bool:
@@ -517,6 +520,7 @@ class WynikProbnegoOdtworzenia:
                     for tabela, ile in sorted(self.liczby_wierszy.items())
                 )
                 + "Backup jest odtwarzalny — sprawdzone, nie założone."
+                + self._uwaga_o_zrodle()
                 + ostrzezenie_wersji
             )
         return (
@@ -526,7 +530,16 @@ class WynikProbnegoOdtworzenia:
             + "Ten zrzut NIE nadaje się do odtworzenia księgi. Zrób nowy "
             "(`backup zrzut`) i powtórz sprawdzenie; jeżeli powtórzy się na "
             "nowym zrzucie, problem jest w bazie źródłowej, nie w kopii."
+            + self._uwaga_o_zrodle()
             + ostrzezenie_wersji
+        )
+
+    def _uwaga_o_zrodle(self) -> str:
+        if not self.zrodlo_nieczytelne:
+            return ""
+        return (
+            "\nUWAGA — bazy źródłowej nie dało się odczytać, więc porównania liczby wierszy z bazą nie było: "
+            f"{self.zrodlo_nieczytelne}\n"
         )
 
 
@@ -692,10 +705,15 @@ def probne_odtworzenie(
             f"opisuje podmiot {moj_podmiot} — to kopia CUDZEJ księgi"
         )
 
+    zrodlo_nieczytelne = ""
     if Path(zrodlo).exists():
         polaczenie_zrodla = sqlite3.connect(zrodlo)
         try:
             liczby_zrodla = _policz_wiersze(polaczenie_zrodla)
+        except sqlite3.DatabaseError as blad:
+            # Uszkodzona ŻYWA baza nie może wywrócić sprawdzenia kopii: porównania nie ma, ale kopia jest oceniona.
+            zrodlo_nieczytelne = str(blad)
+            liczby_zrodla = {}
         finally:
             polaczenie_zrodla.close()
         for tabela, ile_zrodlo in liczby_zrodla.items():
@@ -714,4 +732,5 @@ def probne_odtworzenie(
         liczby_wierszy=liczby,
         rozbieznosci=tuple(rozbieznosci),
         migracje_nieznane_tej_instalacji=migracje_nieznane_tej_instalacji,
+        zrodlo_nieczytelne=zrodlo_nieczytelne,
     )

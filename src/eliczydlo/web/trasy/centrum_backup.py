@@ -153,6 +153,8 @@ def testuj_odtworzenie(request: Request, token_operacji: str = Form(""), potwier
         ]
         if wynik.rozbieznosci:
             linie.append("Rozbieżności: " + "; ".join(wynik.rozbieznosci))
+        if wynik.zrodlo_nieczytelne:
+            linie.append("Bazy źródłowej nie dało się odczytać, więc porównania z nią nie było: " + wynik.zrodlo_nieczytelne)
         if wynik.migracje_nieznane_tej_instalacji:
             linie.append("Zrzut jest NOWSZY niż ten program (migracje: " + ", ".join(wynik.migracje_nieznane_tej_instalacji) + ").")
         return linie
