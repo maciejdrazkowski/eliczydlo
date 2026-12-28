@@ -789,3 +789,34 @@ def test_roz_okresowa_na_stronie_niesie_flage_do_zadania(klient, csrf_sesji, ust
     assert parametry["pola"]["usluga_okresowa"] is True
     assert parametry["pola"]["usluga_art19a_ust3_4"] is True
     assert parametry["pola"]["data_sprzedazy"] == "2026-09-30"
+
+
+@pokrywa_mutacje("wystaw_zaliczke_z_formularza")
+@DWA_TORY
+def test_zastepowana_z_listy_innej_serii_nie_idzie_do_kolejki(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    """ZAL z wybraną odrzuconą ROZ w liście ROZ: 400 z treścią, zadania nie ma, token zostaje. Odrzucona ROZ/2026/1
+    dopisana do bazy. Bez tej kontroli dokument poszedłby do KSeF bez wskazania zastępowanej faktury, a wybór
+    z listy ROZ zniknąłby po cichu."""
+    baza_ksiegowa.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, status, data_wystawienia, data_sprzedazy,
+            sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
+            tryb_vat, netto, vat, brutto, nr_ksef, seria, tryb_wystawienia
+        ) VALUES (
+            'ROZ/2026/1', 2026, 1, 'odrzucona', '2026-05-20', '2026-05-20',
+            '1122003017', '1111111111', 'Nabywca Testowy', 'ul. Testowa 2, Kraków',
+            'vat', '1000.00', '230.00', '1230.00', NULL, 'ROZ', 'online'
+        )
+        """
+    )
+    baza_ksiegowa.commit()
+    zastepowana = baza_ksiegowa.execute("SELECT id FROM faktura_sprzedazy WHERE numer = 'ROZ/2026/1'").fetchone()[0]
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
+    dane = _formularz_zal(csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}", zastepuje_roz=str(zastepowana))
+
+    odp = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
+
+    assert odp.status_code == 400, odp.text
+    assert "z listy ROZ" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0

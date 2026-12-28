@@ -1299,6 +1299,11 @@ def rozliczenia_rozrachunku(
     return ksiegi_rozrachunki.rozliczenia(conn, rozrachunek_id)
 
 
+def rozliczenia_wszystkich(conn: sqlite3.Connection) -> dict[int, list[Rozliczenie]]:
+    """Czysty odczyt — bez koperty. Rozliczenia wszystkich rozrachunków jednym zapytaniem."""
+    return ksiegi_rozrachunki.rozliczenia_wszystkich(conn)
+
+
 def zapisy_do_rozliczenia(
     conn: sqlite3.Connection,
 ) -> list[ksiegi_rozrachunki.ZapisDoRozliczenia]:

@@ -162,6 +162,9 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "termin": "data?",
         "gtu": "str?",
         "tp": "bool?",
+        # Faktura zastępująca odrzuconą: id wybrane z listy odrzuconych, pusty wybór to brak klucza.
+        "zastepuje_fakture_id": "int?",
+        "potwierdzono_zmiane_daty": "bool?",
     },
     "faktura_wystaw_z_planu": {
         "plan_id": "int",
@@ -196,6 +199,8 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "potwierdzono_9a": "bool?",
         "potwierdzono_przesuniecie_progu_oss": "bool?",
         "tryb": "str?",
+        "zastepuje_fakture_id": "int?",
+        "potwierdzono_zmiane_daty": "bool?",
     },
     # Korekta FV, ZAL i ROZ (`koryguj_fakture_z_formularza`): pozycje jako `LP:NETTO`, kwota
     # zapłaty ZAL jako napis, daty jako tekst ISO (adapter je zamienia przed rezerwacją numeru).

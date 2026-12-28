@@ -1012,24 +1012,39 @@ def cofnij_rozliczenie(conn: sqlite3.Connection, *, rozliczenie_id: int) -> None
         )
 
 
+def _rozliczenie_z_wiersza(w: sqlite3.Row) -> Rozliczenie:
+    return Rozliczenie(
+        id=int(w["id"]),
+        rozrachunek_id=int(w["rozrachunek_id"]),
+        zapis_id=int(w["zapis_id"]),
+        kwota=z_groszy(int(w["kwota_grosze"])),
+        wyciag_pozycja_id=(
+            None if w["wyciag_pozycja_id"] is None else int(w["wyciag_pozycja_id"])
+        ),
+    )
+
+
 def rozliczenia(conn: sqlite3.Connection, rozrachunek_id: int) -> list[Rozliczenie]:
     """Rozliczenia jednego rozrachunku, w kolejności powstania."""
     _ustaw_row_factory(conn)
     return [
-        Rozliczenie(
-            id=int(w["id"]),
-            rozrachunek_id=int(w["rozrachunek_id"]),
-            zapis_id=int(w["zapis_id"]),
-            kwota=z_groszy(int(w["kwota_grosze"])),
-            wyciag_pozycja_id=(
-                None if w["wyciag_pozycja_id"] is None else int(w["wyciag_pozycja_id"])
-            ),
-        )
+        _rozliczenie_z_wiersza(w)
         for w in conn.execute(
             "SELECT * FROM rozliczenie_rozrachunku WHERE rozrachunek_id = ? ORDER BY id",
             (rozrachunek_id,),
         ).fetchall()
     ]
+
+
+def rozliczenia_wszystkich(conn: sqlite3.Connection) -> dict[int, list[Rozliczenie]]:
+    """Rozliczenia wszystkich rozrachunków jednym odczytem, pogrupowane po `rozrachunek_id`,
+    w kolejności powstania. Rozrachunek bez rozliczeń nie ma klucza w słowniku."""
+    _ustaw_row_factory(conn)
+    wynik: dict[int, list[Rozliczenie]] = {}
+    for w in conn.execute("SELECT * FROM rozliczenie_rozrachunku ORDER BY rozrachunek_id, id").fetchall():
+        rozliczenie = _rozliczenie_z_wiersza(w)
+        wynik.setdefault(rozliczenie.rozrachunek_id, []).append(rozliczenie)
+    return wynik
 
 
 # ---------------------------------------------------------------------

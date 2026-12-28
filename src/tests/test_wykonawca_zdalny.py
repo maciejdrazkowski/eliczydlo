@@ -29,6 +29,7 @@ import httpx
 import pytest
 
 from eliczydlo import __version__
+from eliczydlo.bledy import BazaError
 from eliczydlo.core import db
 from eliczydlo.klienci import polecenia, wykonawca_zdalny, zdalne_kodek as kodek
 from eliczydlo.klienci.wykonawca_zdalny import (
@@ -1376,7 +1377,7 @@ def test_rownolegle_zadanie_z_tym_samym_command_id_nie_wykonuje_adaptera_drugi_r
     assert len(wywolania) == 1
 
 
-def test_wyjatek_systemowy_oddaje_na_laptop_sam_typ_a_tresc_idzie_do_logu(
+def test_wyjatek_systemowy_po_rezerwacji_zapisu_idzie_bez_typu_i_sciezki(
     repo: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     import logging
@@ -1388,8 +1389,10 @@ def test_wyjatek_systemowy_oddaje_na_laptop_sam_typ_a_tresc_idzie_do_logu(
     with caplog.at_level(logging.INFO):
         _, naglowek = _wykonaj(repo, "sprawdz_integralnosc_bazy")
     assert naglowek["ok"] is False and naglowek["kod"] == KOD_WYJATEK
+    assert isinstance(naglowek["wyjatek"], BazaError)
+    assert naglowek["wyjatek"].kod == "zdalne.zapis_niepewny"
     tekst = str(naglowek["wyjatek"])
-    assert "NotADirectoryError" in tekst
+    assert "NotADirectoryError" not in tekst
     assert "TAJNA-SCIEZKA" not in tekst and "TAJNA-SCIEZKA" not in kodek.do_json(naglowek)
     assert "TAJNA-SCIEZKA" in caplog.text
 

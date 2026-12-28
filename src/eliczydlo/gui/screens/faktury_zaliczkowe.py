@@ -11,6 +11,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QComboBox,
     QFormLayout,
     QGroupBox,
@@ -45,6 +46,7 @@ from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 _POL_PODGLAD = "faktury_zaliczkowe_podglad"
 _POL_WYSTAW = "faktury_zaliczkowe_wystaw"
 _POL_LISTA = "faktury_zaliczkowe_bez_przychodu"
+_POL_ODRZUCONE = "faktury_zaliczkowe_odrzucone"
 _POL_WYKONANIE = "faktury_zaliczkowe_wykonanie"
 #: Odmiana rodzaju w tytule potwierdzenia, np. „Potwierdź wysyłkę faktury zaliczkowej do KSeF”.
 _RODZAJ_DOKUMENTU = {"ZAL": "faktury zaliczkowej", "ROZ": "faktury rozliczeniowej"}
@@ -52,7 +54,7 @@ _ILOSC_Z_GORY = "1"
 _JM_Z_GORY = "szt"
 #: Identyfikatory, które ten ekran zleca. Sygnał `wynik_gotowy` idzie do wszystkich ekranów, więc cudzy wynik
 #: nie wolno mu zdejmować z kolejki ani pokazywać jako swojego.
-_POLECENIA_EKRANU = (_POL_PODGLAD, _POL_WYSTAW, _POL_LISTA, _POL_WYKONANIE)
+_POLECENIA_EKRANU = (_POL_PODGLAD, _POL_WYSTAW, _POL_LISTA, _POL_WYKONANIE, _POL_ODRZUCONE)
 
 
 class EkranFakturyZaliczkowej(QWidget):
@@ -100,6 +102,10 @@ class EkranFakturyZaliczkowej(QWidget):
         self._stawka_zaliczki = QLineEdit()
         self._forma_zaplaty = QComboBox()
         self._forma_zaplaty.addItems(["", "rachunek", "kasa", "mpp"])
+        # Odrzucone faktury ZAL i ROZ do zastąpienia: lista jest per rodzaj, a wybór idzie do zlecenia jako id.
+        self._zastepuje_zal = QComboBox()
+        self._zastepuje_roz = QComboBox()
+        self._potwierdzam_zmiane_daty = QCheckBox("Potwierdzam inną datę sprzedaży niż na odrzuconej")
         self._data_otrzymania = QLineEdit()
         self._data_otrzymania.setPlaceholderText("RRRR-MM-DD")
         self._zalacznik_15 = PoleWyboruZawijane("Towar albo usługa z załącznika nr 15")
@@ -158,6 +164,14 @@ class EkranFakturyZaliczkowej(QWidget):
         formularz.addRow("Kwota otrzymanej zapłaty brutto (ZAL)", self._kwota_zaplaty)
         formularz.addRow("Stawka VAT zaliczki (ZAL)", self._stawka_zaliczki)
         formularz.addRow("Forma zapłaty zaliczki (ZAL w spółce)", self._forma_zaplaty)
+        # Widoczna jest tylko lista zgodna z rodzajem dokumentu; etykiety są osobnymi widżetami, żeby schować je razem.
+        self._etykieta_zal = QLabel("Zastępuje odrzuconą fakturę zaliczkową (ZAL)")
+        self._etykieta_roz = QLabel("Zastępuje odrzuconą fakturę rozliczeniową (ROZ)")
+        formularz.addRow(self._etykieta_zal, self._zastepuje_zal)
+        formularz.addRow(self._etykieta_roz, self._zastepuje_roz)
+        formularz.addRow("", self._potwierdzam_zmiane_daty)
+        self._rodzaj.currentIndexChanged.connect(lambda _indeks: self._pokaz_wlasciwa_liste())
+        self._pokaz_wlasciwa_liste()
         formularz.addRow("Data otrzymania zapłaty (wymagana dla ZAL)", self._data_otrzymania)
         formularz.addRow("Zaliczki do rozliczenia (ROZ)", self._zaliczki)
         formularz.addRow(napis_zawijany("Termin płatności (ROZ; przy art. 19a ust. 5 pkt 4 wymagany też w JDG)"), self._termin)
@@ -185,6 +199,7 @@ class EkranFakturyZaliczkowej(QWidget):
         router.zarejestruj(_POL_PODGLAD, self._blad)
         router.zarejestruj(_POL_WYSTAW, self._blad)
         router.zarejestruj(_POL_LISTA, self._blad)
+        router.zarejestruj(_POL_ODRZUCONE, self._blad)
         router.zarejestruj(_POL_WYKONANIE, self._blad)
 
     def _sekcja_wykonania(self) -> QGroupBox:
@@ -217,6 +232,20 @@ class EkranFakturyZaliczkowej(QWidget):
     def _odswiez_zaliczki(self) -> None:
         if not self._ksiegi_handlowe:
             self._kontekst.wyslij(self._watek, _POL_LISTA, polecenia.lista_zaliczek_bez_przychodu)
+        self._kontekst.wyslij(self._watek, _POL_ODRZUCONE, polecenia.pobierz_odrzucone_faktury)
+
+    def _pokaz_odrzucone(self, odrzucone) -> None:
+        """Wypełnia listy wyboru zastępowanej faktury: ZAL i ROZ osobno, pierwsza pozycja to brak zastępowania.
+        Odświeżenie zachowuje wybór, o ile faktura wciąż jest do zastąpienia; inaczej wraca „Nie zastępuje żadnej”."""
+        for combo, seria in ((self._zastepuje_zal, "ZAL"), (self._zastepuje_roz, "ROZ")):
+            wybrana = combo.currentData()
+            combo.clear()
+            combo.addItem("Nie zastępuje żadnej", None)
+            for o in odrzucone:
+                if o.seria == seria and o.do_zalatwienia:
+                    combo.addItem(f"{o.numer} ({o.nabywca_nazwa or 'bez nazwy'}, {o.brutto or '-'} zł)", o.faktura_id)
+            indeks = combo.findData(wybrana) if wybrana is not None else -1
+            combo.setCurrentIndex(indeks if indeks >= 0 else 0)
 
     def _pokaz_zaliczki(self, zaliczki) -> None:
         self._wykonanie_zaliczka.clear()
@@ -261,8 +290,34 @@ class EkranFakturyZaliczkowej(QWidget):
         self._komunikat.setText("")
         self._komunikat_wykonania.setText("")
 
+    def _zastepuje_id(self, rodzaj: str) -> int | None:
+        """Id odrzuconej faktury z listy właściwej dla rodzaju; brak wyboru to `None`, nie wartość domyślna."""
+        combo = self._zastepuje_zal if rodzaj == "ZAL" else self._zastepuje_roz
+        wybrane = combo.currentData()
+        return None if wybrane is None else int(wybrane)
+
+    def _pokaz_wlasciwa_liste(self) -> None:
+        """Lista zastępowanej faktury pasuje do rodzaju dokumentu: lista drugiego rodzaju jest ukryta, a jej wybór
+        zatrzymuje wysyłkę (patrz `_wystaw`), zamiast zniknąć po cichu."""
+        zal = self._rodzaj.currentData() == "ZAL"
+        self._etykieta_zal.setVisible(zal)
+        self._zastepuje_zal.setVisible(zal)
+        self._etykieta_roz.setVisible(not zal)
+        self._zastepuje_roz.setVisible(not zal)
+
     def _wystaw(self) -> None:
         rodzaj = self._rodzaj.currentData()
+        # Wybór z ukrytej listy drugiego rodzaju to odmowa przed zleceniem, a nie cicho pominięta zastępowana faktura.
+        z_innej_listy = self._zastepuje_roz if rodzaj == "ZAL" else self._zastepuje_zal
+        if z_innej_listy.currentData() is not None:
+            inna = "ROZ" if rodzaj == "ZAL" else "ZAL"
+            QMessageBox.warning(
+                self,
+                "Zastępowana faktura",
+                f"Zastępowana faktura jest z listy {inna}, a dokument to {rodzaj}. "
+                f"Wybierz fakturę z listy {rodzaj} albo zmień rodzaj dokumentu.",
+            )
+            return
         pozycje = [
             {
                 "nazwa": self._pozycja_nazwa.text(),
@@ -317,6 +372,8 @@ class EkranFakturyZaliczkowej(QWidget):
             "gtu": self._gtu.text().strip(),
             "tp": self._tp.isChecked(),
             "forma_zaplaty": self._forma_zaplaty.currentText(),
+            "zastepuje_fakture_id": self._zastepuje_id(rodzaj),
+            "potwierdzono_zmiane_daty": self._potwierdzam_zmiane_daty.isChecked(),
         }
         # Najpierw kwoty z usługi, potem dialog. Zapis idzie dopiero po zgodzie (C136#1).
         self._przycisk_wystaw.setEnabled(False)
@@ -353,6 +410,9 @@ class EkranFakturyZaliczkowej(QWidget):
             return
         if id_polecenia == _POL_LISTA:
             self._pokaz_zaliczki(wynik)
+            return
+        if id_polecenia == _POL_ODRZUCONE:
+            self._pokaz_odrzucone(wynik)
             return
         if id_polecenia == _POL_WYKONANIE:
             self._przycisk_wykonanie.setEnabled(True)
@@ -430,6 +490,9 @@ class EkranFakturyZaliczkowej(QWidget):
         self._tryb_vat.setCurrentIndex(0)
         self._combo_jst.setCurrentIndex(0)
         self._pole_jst_nip.clear()
+        self._zastepuje_zal.setCurrentIndex(0)
+        self._zastepuje_roz.setCurrentIndex(0)
+        self._potwierdzam_zmiane_daty.setChecked(False)
         self._pole_jst_nazwa.clear()
         self._combo_gv.setCurrentIndex(0)
         self._pole_gv_nip.clear()

@@ -30,6 +30,22 @@ _START = date(2027, 1, 1)
 _KONIEC = date(2027, 12, 31)
 
 
+def _atrapa_pytan(monkeypatch: pytest.MonkeyPatch, odpowiedzi: list[tuple[str, bool]]) -> list[str]:
+    """`QInputDialog.getText` odpowiada kolejno: najpierw na pytanie o nazwisko, potem o datę „obowiązuje od”.
+    Zwraca listę treści pytań, w kolejności zadania."""
+    kolejka = list(odpowiedzi)
+    pytania: list[str] = []
+
+    class _OknoNazwy:
+        @staticmethod
+        def getText(_rodzic: object, _tytul: str, tekst: str, *_a: object, **_k: object) -> tuple[str, bool]:
+            pytania.append(tekst)
+            return kolejka.pop(0)
+
+    monkeypatch.setattr(dziennik_modul, "QInputDialog", _OknoNazwy)
+    return pytania
+
+
 @pytest.fixture
 def spolka(tmp_path: Path):
     """Spółka z o.o. z okresem obrotowym i planem kont, BEZ osoby odpowiedzialnej:
@@ -105,15 +121,8 @@ def test_osoba_idzie_do_okresu_wybranego_na_liscie(qtbot, spolka, pomost_zadan, 
     finally:
         conn.close()
 
-    pytania: list[str] = []
-
-    class _OknoNazwy:
-        @staticmethod
-        def getText(_rodzic: object, _tytul: str, tekst: str, *_a: object, **_k: object) -> tuple[str, bool]:
-            pytania.append(tekst)
-            return ("Jan Próbny", True)
-
-    monkeypatch.setattr(dziennik_modul, "QInputDialog", _OknoNazwy)
+    # Pusta data znaczy początek okresu, więc osoba obowiązuje od 2027-01-01.
+    pytania = _atrapa_pytan(monkeypatch, [("Jan Próbny", True), ("", True)])
     ekran, watek = _ekran(qtbot, pomost_zadan, spolka)
     try:
         ekran.odswiez()
@@ -143,12 +152,7 @@ def test_osoba_idzie_do_okresu_wybranego_na_liscie(qtbot, spolka, pomost_zadan, 
 def test_przycisk_osoba_zapisuje_wskazanie_od_poczatku_okresu(
     qtbot, spolka, pomost_zadan, monkeypatch
 ):
-    class _OknoNazwy:
-        @staticmethod
-        def getText(*_a: object, **_k: object) -> tuple[str, bool]:
-            return ("Jan Próbny", True)
-
-    monkeypatch.setattr(dziennik_modul, "QInputDialog", _OknoNazwy)
+    _atrapa_pytan(monkeypatch, [("Jan Próbny", True), ("", True)])
     ekran, watek = _ekran(qtbot, pomost_zadan, spolka)
     try:
         # Osoba idzie do okresu wybranego na liście. Bez wczytanej listy nie ma wybranego okresu, a ekran
@@ -171,6 +175,43 @@ def test_przycisk_osoba_zapisuje_wskazanie_od_poczatku_okresu(
         finally:
             conn.close()
         assert [(w.nazwa, w.od) for w in wskazania] == [("Jan Próbny", _START)]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_przycisk_osoba_zmienia_osobe_od_daty_w_srodku_roku(qtbot, spolka, pomost_zadan, monkeypatch):
+    """Dwie osoby w jednym okresie 2027. Ręcznie: Anna Testowa obowiązuje od 2027-01-01 (pusta data, początek
+    okresu), Bogdan Testowy od 2027-07-01 (data z okna). Przed poprawką druga odpowiedź trafiała w pole nazwiska,
+    a pytanie o datę dostawało nazwisko, więc zapis odmawiał."""
+    _atrapa_pytan(
+        monkeypatch,
+        [("Anna Testowa", True), ("", True), ("Bogdan Testowy", True), ("2027-07-01", True)],
+    )
+    ekran, watek = _ekran(qtbot, pomost_zadan, spolka)
+    try:
+        ekran.odswiez()
+        qtbot.waitUntil(
+            lambda: ekran._lista_okresow.count() == 1 and ekran._zaslona.isHidden(), timeout=10000
+        )
+        for _ in range(2):
+            with qtbot.waitSignal(
+                pomost_zadan.wynik_gotowy,
+                timeout=10000,
+                check_params_cb=_wynik_zlecenia(dziennik_modul._POL_OSOBA),
+            ):
+                ekran._przycisk_osoba.click()
+            qtbot.waitUntil(lambda: ekran._zaslona.isHidden(), timeout=10000)
+
+        conn = db.polacz(spolka.sciezka("baza_danych"))
+        try:
+            wskazania = uslugi_ksiegi.osoby_ksiag(conn)
+        finally:
+            conn.close()
+        assert sorted((w.od, w.nazwa) for w in wskazania) == [
+            (_START, "Anna Testowa"),
+            (date(2027, 7, 1), "Bogdan Testowy"),
+        ]
     finally:
         watek.zatrzymaj()
         watek.wait()

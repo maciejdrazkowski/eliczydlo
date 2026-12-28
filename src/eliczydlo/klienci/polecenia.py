@@ -820,6 +820,8 @@ def wystaw_fakture(
     gtu: frozenset[str] = frozenset(),
     tp: bool = False,
     zbycie_srodka_trwalego: bool = False,
+    zastepuje_fakture_id: int | None = None,
+    potwierdzono_zmiane_daty: bool = False,
     http: httpx.Client | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
     """WYJĄTEK 3 z pięciu od zasady „zero decyzji" tego pliku (lista
@@ -861,6 +863,8 @@ def wystaw_fakture(
             gtu=gtu,
             tp=tp,
             zbycie_srodka_trwalego=zbycie_srodka_trwalego,
+            zastepuje_fakture_id=zastepuje_fakture_id,
+            potwierdzono_zmiane_daty=potwierdzono_zmiane_daty,
             http=http,
         )
         return _dopisz_ostrzezenia_limitu(wynik_zaksiegowany, ostrzezenia)
@@ -882,6 +886,8 @@ def wystaw_fakture(
         gtu=gtu,
         tp=tp,
         zbycie_srodka_trwalego=zbycie_srodka_trwalego,
+        zastepuje_fakture_id=zastepuje_fakture_id,
+        potwierdzono_zmiane_daty=potwierdzono_zmiane_daty,
         http=http,
     )
     return _dopisz_ostrzezenia_limitu(wynik_zadekretowany, ostrzezenia)
@@ -931,6 +937,22 @@ def _sprawdz_zestaw_zaliczkowy(
                 "Faktura ROZ wymaga listy zaliczek do rozliczenia i nie przyjmuje kwoty zaliczki.",
                 kod="faktury.rozliczenie_zly_zestaw",
             )
+
+
+def _sprawdz_zastepowana_seria(conn: sqlite3.Connection, rodzaj: str, zastepuje_fakture_id: int | None) -> None:
+    """ZAL i ROZ zastępują tylko fakturę własnego rodzaju. Odmowa przed kolejką i przed numerem, a nie dopiero
+    w workerze: po przyjęciu zlecenia wybór z innej listy byłby już wysłany do KSeF bez skutku."""
+    if zastepuje_fakture_id is None or rodzaj not in ("ZAL", "ROZ"):
+        return
+    wiersz = conn.execute(
+        "SELECT seria, numer FROM faktura_sprzedazy WHERE id = ?", (zastepuje_fakture_id,)
+    ).fetchone()
+    if wiersz is not None and wiersz[0] != rodzaj:
+        raise FakturyError(
+            f"Faktura {wiersz[1]} jest serii {wiersz[0]}, a wystawiasz dokument {rodzaj}. "
+            f"Wybierz fakturę z listy {rodzaj} albo zmień rodzaj dokumentu.",
+            kod="faktury.zastepcza_innej_serii",
+        )
 
 
 def _odmow_9a_w_spolce(cfg: Konfiguracja, potwierdzono_9a: bool) -> None:
@@ -1010,6 +1032,7 @@ def wystaw_zaliczke_lub_rozliczenie(
     if rodzaj == "ZAL" and uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         konta, schemat_wplaty = uslugi_ksiegi_dokumenty.konta_i_schemat_wplaty_zaliczki(forma)
     _sprawdz_zestaw_zaliczkowy(rodzaj, termin, zaliczka, zaliczki_ids)
+    _sprawdz_zastepowana_seria(conn, rodzaj, zastepuje_fakture_id)
     zbuduj = _dolacz_zaliczke_lub_rozliczenie(conn, rodzaj, zaliczka, zaliczki_ids, zbuduj_dane)
 
     _odmow_9a_w_spolce(cfg, potwierdzono_9a)
@@ -1218,6 +1241,7 @@ def sprawdz_zaliczke_z_formularza(
     termin: str = "",
     gtu: str = "",
     potwierdzono_9a: bool = False,
+    zastepuje_fakture_id: int | None = None,
 ) -> None:
     """Odmowy ZAL i ROZ przed kolejką: to, co `wystaw_zaliczke_lub_rozliczenie` sprawdza PRZED numerem, bez
     zapisu i bez sieci (dane, art. 9a, zaliczki, termin ROZ w spółce). Strona woła to
@@ -1240,6 +1264,7 @@ def sprawdz_zaliczke_z_formularza(
     _sprawdz_zestaw_zaliczkowy(
         przygotowana.rodzaj, przygotowana.termin, przygotowana.zaliczka, przygotowana.zaliczki_ids
     )
+    _sprawdz_zastepowana_seria(conn, przygotowana.rodzaj, zastepuje_fakture_id)
     zbuduj = _dolacz_zaliczke_lub_rozliczenie(
         conn, przygotowana.rodzaj, przygotowana.zaliczka, przygotowana.zaliczki_ids, przygotowana.zbuduj_dane
     )
@@ -1258,6 +1283,14 @@ def sprawdz_zaliczke_z_formularza(
         probe=probe,
         rok=rok,
     )
+
+
+def pobierz_odrzucone_faktury(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> list[uslugi_faktury.FakturaOdrzucona]:
+    """Faktury odrzucone przez KSeF, z tym, czy ktoraś już je zastąpiła. Formularze okna i strony biorą z tej listy
+    wybór `zastepuje_fakture_id`. Czysty odczyt."""
+    return uslugi_faktury.odrzucone(conn)
 
 
 def wystaw_zaliczke_z_formularza(
@@ -1282,6 +1315,8 @@ def wystaw_zaliczke_z_formularza(
     potwierdzono_9a: bool = False,
     potwierdzono_przesuniecie_progu_oss: bool = False,
     tryb: TrybWystawienia = "online",
+    zastepuje_fakture_id: int | None = None,
+    potwierdzono_zmiane_daty: bool = False,
     http: httpx.Client | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
     """ZAL albo ROZ z NAPISÓW formularza: droga strony i kolejki (`faktura_zaliczkowa`), tak jak
@@ -1320,6 +1355,8 @@ def wystaw_zaliczke_z_formularza(
         potwierdzono_9a=potwierdzono_9a,
         potwierdzono_przesuniecie_progu_oss=potwierdzono_przesuniecie_progu_oss,
         tryb=tryb,
+        zastepuje_fakture_id=zastepuje_fakture_id,
+        potwierdzono_zmiane_daty=potwierdzono_zmiane_daty,
         http=http,
     )
 
@@ -1549,6 +1586,8 @@ def wystaw_fakture_z_formularza(
     gtu: str | None = None,
     tp: bool = False,
     zbycie_srodka_trwalego: bool = False,
+    zastepuje_fakture_id: int | None = None,
+    potwierdzono_zmiane_daty: bool = False,
     http: httpx.Client | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
     """Wystawienie faktury z NAPISÓW formularza — droga strony i kolejki
@@ -1585,6 +1624,8 @@ def wystaw_fakture_z_formularza(
         gtu=kody_gtu,
         tp=tp,
         zbycie_srodka_trwalego=zbycie_srodka_trwalego,
+        zastepuje_fakture_id=zastepuje_fakture_id,
+        potwierdzono_zmiane_daty=potwierdzono_zmiane_daty,
         http=http,
     )
 
@@ -11393,7 +11434,9 @@ def lista_rozrachunkow(
 ) -> tuple[WierszRozrachunku, ...]:
     """Rozrachunki ksiąg handlowych z ich rozliczeniami jako wiersze napisowe dla dziennika ksiąg (okno i strona).
     Te same dane co `rozrachunki_lista` i `rozliczenia_rozrachunku`, które woła CLI. Każde rozliczenie ma
-    identyfikator, którym cofa się je przez `cofnij_rozliczenie`. Czysty odczyt."""
+    identyfikator, którym cofa się je przez `cofnij_rozliczenie`. Rozliczenia wszystkich rozrachunków
+    czyta jedno zapytanie, a nie jedno na rozrachunek. Czysty odczyt."""
+    slownik = uslugi_ksiegi.rozliczenia_wszystkich(conn)
     return tuple(
         WierszRozrachunku(
             id=r.id,
@@ -11414,7 +11457,7 @@ def lista_rozrachunkow(
                     kwota=str(z.kwota),
                     wyciag_pozycja_id="" if z.wyciag_pozycja_id is None else str(z.wyciag_pozycja_id),
                 )
-                for z in rozliczenia_rozrachunku(cfg, conn, r.id, kontekst=kontekst)
+                for z in slownik.get(r.id, [])
             ),
         )
         for r in rozrachunki_lista(cfg, conn, kontekst=kontekst)
@@ -11766,22 +11809,33 @@ def eksportuj_sprawozdanie(
 
 
 def ustal_osobe_odpowiedzialna(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, nazwa: str, okres_id: int | None = None
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    nazwa: str,
+    okres_id: int | None = None,
+    od: str = "",
 ) -> str:
-    """Osoba odpowiedzialna za zapisy od początku okresu obrotowego wskazanego na ekranie albo na stronie
-    (UoR art. 14 ust. 4). Bez wskazania okresu bierze ostatni. To ten sam skutek co `ksiegi osoba ustal`
-    z datą początku okresu.
-
-    Ekran nie wybiera dnia sam: zmiana osoby w tym samym okresie to decyzja
-    z innym dniem obowiązywania, a ta wymaga polecenia CLI."""
+    """Osoba odpowiedzialna za zapisy na ekranie, na stronie i w CLI (UoR art. 14 ust. 4). Bez wskazania okresu
+    bierze ostatni. `od` to dzień obowiązywania w formacie RRRR-MM-DD; pusty napis znaczy początek okresu,
+    a zmiana osoby w trakcie okresu podaje dzień zmiany. Tak samo działa `ksiegi osoba ustal --od`."""
     okres = _okres_wybrany(conn, okres_id)
     if okres is None:
         raise RuntimeError(
             "Nie ma żadnego okresu obrotowego, więc nie ma komu przypisać zapisów. "
             "Okres zakłada polecenie `ksiegi okres otworz`."
         )
-    uslugi_ksiegi.ustal_osobe_ksiag(conn, kontekst=kontekst, nazwa=nazwa, od=okres.data_od)
-    return f"Osoba odpowiedzialna za zapisy od {okres.data_od.isoformat()}: {nazwa.strip()}."
+    dzien = _data_z_napisu(od, "obowiązuje od") if od.strip() else okres.data_od
+    if not okres.data_od <= dzien <= okres.data_do:
+        # Osoba wpisana przed początkiem okresu albo po jego końcu nie obowiązuje w żadnym dekrecie tego okresu.
+        raise KsiegiError(
+            f"Data „obowiązuje od” {dzien.isoformat()} jest poza okresem {okres.nazwa} "
+            f"({okres.data_od.isoformat()}–{okres.data_do.isoformat()}). Wybierz dzień z okresu.",
+            kod="ksiegi.osoba_poza_okresem",
+        )
+    uslugi_ksiegi.ustal_osobe_ksiag(conn, kontekst=kontekst, nazwa=nazwa, od=dzien)
+    return f"Osoba odpowiedzialna za zapisy od {dzien.isoformat()}: {nazwa.strip()}."
 
 
 def wydruk_dziennika(

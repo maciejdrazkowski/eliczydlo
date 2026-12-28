@@ -677,3 +677,65 @@ def test_odrzucenie_ksef_po_sprawdzeniu_stanu_zeruje_command_id(qtbot, kreator, 
     )
 
     assert dialog._ponow_command_id is None
+
+
+def test_lista_zastepowanych_fv_czyta_odrzucona_przez_prawdziwy_watek(
+    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch, mock_ksef_client, zapadka_okien_bledu
+):
+    """Kreator FV pokazuje odrzuconą FV w liście „zastępuje”. Wątek lokalny czyta bazę, którą dostał, więc wiersz
+    dopisany przed otwarciem kreatora jest widoczny. Ręcznie: jedna odrzucona FV, lista ma dwie pozycje."""
+    cfg, watek = watek_gotowy
+    if watek.tryb_zdalny:
+        pytest.skip("okno zdalne czyta kopię zrobioną przy starcie wątku, a nie bazę po zapisie testu")
+    polaczenie = sqlite3.connect(tmp_path / "test.db")
+    try:
+        polaczenie.execute(
+            """
+            INSERT INTO faktura_sprzedazy (
+                numer, rok, nr_w_roku, status, data_wystawienia, data_sprzedazy,
+                sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
+                tryb_vat, netto, vat, brutto, nr_ksef, seria, tryb_wystawienia
+            ) VALUES (
+                'FV/2026/5', 2026, 5, 'odrzucona', '2026-05-20', '2026-05-20',
+                '1122003017', '1111111111', 'Nabywca Testowy', 'ul. Testowa 2, Kraków',
+                'vat', '1000.00', '230.00', '1230.00', NULL, 'FV', 'online'
+            )
+            """
+        )
+        polaczenie.commit()
+    finally:
+        polaczenie.close()
+    dialog, _ = _zbuduj_kreator(qtbot, watek_gotowy, pomost_zadan, monkeypatch, mock_ksef_client)
+    qtbot.waitUntil(lambda: dialog._combo_zastepuje.count() == 2, timeout=5000)
+    assert not zapadka_okien_bledu and not zapadka_okien_bledu.statyczne
+
+
+def test_odczyt_listy_zastepowanych_idzie_dopiero_po_podlaczeniu_wyniku_i_routera(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, mock_ksef_client
+):
+    """Odczyt listy odrzuconych jest zlecany po podłączeniu sygnału wyniku i rejestracji routera błędów. Gdyby
+    wątek odpowiedział wcześniej, wynik trafiłby w pustkę, a lista zostałaby pusta bez komunikatu. Ręcznie: kolejność
+    zapisana przez atrapę `wyslij` musi być: podłączenie wyniku, rejestracja `_POL_ODRZUCONE`, potem odczyt.
+    Przed poprawką odczyt szedł w `__init__` przed podłączeniem, więc pierwszy wpis to odczyt."""
+    cfg, watek = watek_gotowy
+    kolejnosc: list[str] = []
+    oryginalny_wyslij = kreator_modul.PowlokaEkranu.wyslij
+
+    def zapisz_wyslij(self, watek_arg, id_polecenia, polecenie, *args, **kwargs):
+        if id_polecenia == kreator_modul._POL_ODRZUCONE:
+            kolejnosc.append("odczyt_odrzuconych")
+        return oryginalny_wyslij(self, watek_arg, id_polecenia, polecenie, *args, **kwargs)
+
+    monkeypatch.setattr(kreator_modul.PowlokaEkranu, "wyslij", zapisz_wyslij)
+    oryginalny_zarejestruj = type(watek.router_bledow).zarejestruj
+
+    def zapisz_zarejestruj(self, id_polecenia, obsluga):
+        if id_polecenia == kreator_modul._POL_ODRZUCONE:
+            kolejnosc.append("rejestracja_routera")
+        return oryginalny_zarejestruj(self, id_polecenia, obsluga)
+
+    monkeypatch.setattr(type(watek.router_bledow), "zarejestruj", zapisz_zarejestruj)
+
+    _zbuduj_kreator(qtbot, watek_gotowy, pomost_zadan, monkeypatch, mock_ksef_client)
+
+    assert kolejnosc == ["rejestracja_routera", "odczyt_odrzuconych"], kolejnosc

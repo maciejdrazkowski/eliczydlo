@@ -29,6 +29,7 @@ from typing import Any
 
 from fastapi import Form, HTTPException, Request
 
+from eliczydlo.klienci import polecenia
 from eliczydlo.faktury.model import KLUCZE_STAWEK_VAT, STAWKI_RAPORTU_KASY, etykieta_stawki_raportu_kasy
 from eliczydlo.kpir.srodki_trwale import KATEGORIE_SAMOCHODU
 from eliczydlo.podatki import rejestr_regul
@@ -156,6 +157,10 @@ class FormularzFaktury:
     gtu: tuple[str, ...] = ()
     #: `online` albo `offline` (offline24 bez przypadku, art. 106nda ust. 1 ustawy o VAT).
     tryb: str = "online"
+    #: Id odrzuconej faktury, którą zastępuje ta (napis z listy wyboru; pusty napis to brak zastępowania).
+    zastepuje_fakture_id: str = ""
+    #: Potwierdzenie innej daty sprzedaży niż na odrzuconej; niezaznaczone pole to `nie`.
+    potwierdzono_zmiane_daty: bool = False
 
     @property
     def znaczniki_widoku(self) -> dict[str, Any]:
@@ -164,6 +169,8 @@ class FormularzFaktury:
             "zbycie_srodka_trwalego": "tak" if self.zbycie_srodka_trwalego else "nie",
             "gtu": self.gtu,
             "tryb": self.tryb,
+            "zastepuje": self.zastepuje_fakture_id,
+            "zmiana_daty": "tak" if self.potwierdzono_zmiane_daty else "nie",
         }
 
     @property
@@ -198,6 +205,15 @@ class FormularzFaktury:
 
 
 TRYBY_WYSTAWIENIA = ("online", "offline")
+
+
+def zastepowane_do_wyboru(cfg: Any, conn: Any, seria: str, *, kontekst: Any) -> list[dict[str, str]]:
+    """Odrzucone faktury serii `seria`, których nic jeszcze nie zastąpiło: lista wyboru „zastępuje odrzuconą”."""
+    return [
+        {"id": str(o.faktura_id), "etykieta": f"{o.numer} ({o.nabywca_nazwa or 'bez nazwy'}, {o.brutto or '-'} zł)"}
+        for o in polecenia.pobierz_odrzucone_faktury(cfg, conn, kontekst=kontekst)
+        if o.seria == seria and o.do_zalatwienia
+    ]
 
 
 def _tryb_wystawienia(napis: str) -> str:
@@ -243,6 +259,8 @@ async def formularz_faktury(
     dostawa_srodka_trwalego: str = Form(""),
     gtu: list[str] = Form([]),
     tryb: str = Form(""),
+    zastepuje_fakture_id: str = Form(""),
+    potwierdzono_zmiane_daty: str = Form("nie"),
     sprzedawca_adres_l1: str = Form(""),
     sprzedawca_adres_l2: str = Form(""),
     waluta: str = Form(""),
@@ -378,4 +396,6 @@ async def formularz_faktury(
         zbycie_srodka_trwalego=_tak_nie(zbycie_srodka_trwalego, "zbycie własnego środka trwałego w zawieszeniu"),
         gtu=_kody_gtu(gtu),
         tryb=_tryb_wystawienia(tryb),
+        zastepuje_fakture_id=zastepuje_fakture_id.strip(),
+        potwierdzono_zmiane_daty=_tak_nie(potwierdzono_zmiane_daty, "potwierdzam inną datę sprzedaży"),
     )

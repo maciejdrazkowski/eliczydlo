@@ -21,11 +21,12 @@ from typing import Any
 
 from PySide6.QtCore import QObject, Qt, Slot
 
-from eliczydlo.bledy import KpirError, OknoError, WynikNierozstrzygniety
+from eliczydlo.bledy import BazaError, KpirError, OknoError, WynikNierozstrzygniety
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
+from eliczydlo.gui.screens import ksiegi_dziennik
 from eliczydlo.gui import watek_zdalny as modul_watku_zdalnego
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.stan_kopii import StanKopii
@@ -38,7 +39,6 @@ from eliczydlo.klienci.wykonawca_zdalny import (
     KOD_PODMIOT,
     znacznik_swiezosci,
 )
-from eliczydlo.klienci.zdalne_kodek import OdmowaZdalnaError
 from eliczydlo.klienci.zdalny_klient import OdmowaSerweraError
 from tests.udawane_lacze_zdalne import UdawaneLacze, config_laptopa
 from tests.conftest import kontekst_testowy
@@ -631,7 +631,7 @@ def test_wiek_kopii_z_pliku_jest_w_strefie_utc(stanowisko: Stanowisko):
 # --- udawane łącze bez wątku: wyjątki, stan, podmiot, powtórzony command_id ---
 
 _NAZWA_ZAPISU = "zapisz_zmiane_danych_podmiotu"
-_OGOLNA_ODMOWA = "operacja nie powiodła się na serwerze, szczegóły w dzienniku serwera"
+_ZAPIS_NIEPEWNY_TRESC = "Nie wiadomo, czy zapis przeszedł. Sprawdź w odświeżonej kopii, zanim powtórzysz."
 
 
 @pytest.fixture
@@ -668,12 +668,16 @@ def _awaria_zapisu(cfg: Any, conn: Any, data_zmiany: Any, *, kontekst: Any) -> N
 
 
 def test_wyjatek_zapisu_na_serwerze_nie_niesie_sciezki_do_okna(lacze_bez_watku, monkeypatch):
-    """Błąd systemu na serwerze dochodzi do okna jak na serwerze: typ i ogólne zdanie, bez ścieżki z dysku."""
+    """Błąd systemu po rezerwacji zapisu dochodzi do okna jako zapis niepewny: bez typu i bez ścieżki z dysku.
+    Formularz dekretu się nie otwiera, bo `BazaError` jest na liście odmów po zapisie okna."""
     monkeypatch.setattr(klienci_polecenia, _NAZWA_ZAPISU, _awaria_zapisu)
     lacze = lacze_bez_watku
-    with pytest.raises(OdmowaZdalnaError) as blad:
+    with pytest.raises(BazaError) as blad:
         _zapis_zmiany(lacze, _wersja_kopii(lacze), podmiot=lacze.cfg.firma_nip, command_id=str(uuid.uuid4()))
-    assert str(blad.value) == f"OSError: {_OGOLNA_ODMOWA}"
+    assert blad.value.kod == "zdalne.zapis_niepewny"
+    assert str(blad.value) == _ZAPIS_NIEPEWNY_TRESC
+    assert "tajny-eksport" not in str(blad.value)
+    assert isinstance(blad.value, ksiegi_dziennik._ODMOWY_PO_ZAPISIE)
 
 
 def test_stan_po_nieudanym_zapisie_jest_zakonczone_jak_na_serwerze(lacze_bez_watku, monkeypatch):
@@ -681,8 +685,9 @@ def test_stan_po_nieudanym_zapisie_jest_zakonczone_jak_na_serwerze(lacze_bez_wat
     monkeypatch.setattr(klienci_polecenia, _NAZWA_ZAPISU, _awaria_zapisu)
     lacze = lacze_bez_watku
     cid = str(uuid.uuid4())
-    with pytest.raises(OdmowaZdalnaError):
+    with pytest.raises(BazaError) as blad:
         _zapis_zmiany(lacze, _wersja_kopii(lacze), podmiot=lacze.cfg.firma_nip, command_id=cid)
+    assert blad.value.kod == "zdalne.zapis_niepewny"
     stan = lacze.stan(lacze.cfg.firma_nip, cid)
     assert stan["stan"] == "zakonczone"
     assert [w["operacja"] for w in stan["wpisy"]] == ["zdalne.rezerwacja", "zdalne.zakonczenie"]

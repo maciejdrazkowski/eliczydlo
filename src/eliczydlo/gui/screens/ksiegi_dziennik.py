@@ -477,8 +477,9 @@ class EkranDziennik(QWidget):
         self._wczytaj_dziennik()
 
     def ustal_osobe(self) -> None:
-        """Pyta o nazwę osoby odpowiedzialnej od początku okresu wybranego na liście. Zapis idzie
-        przez to samo polecenie, co CLI `ksiegi osoba ustal` i strona."""
+        """Pyta o nazwę osoby odpowiedzialnej i dzień, od którego obowiązuje, w okresie wybranym na liście.
+        Pusta data znaczy początek okresu. Zapis idzie przez to samo polecenie, co CLI `ksiegi osoba ustal`
+        i strona."""
         okres_id = self._wybrany_okres_id()
         if okres_id is None:
             QMessageBox.warning(self, "Brak okresu", "Wybierz okres obrotowy, za który wskazujesz osobę.")
@@ -488,9 +489,16 @@ class EkranDziennik(QWidget):
         nazwa, ok = QInputDialog.getText(
             self,
             "Osoba odpowiedzialna",
-            f"Imię i nazwisko osoby odpowiedzialnej za zapisy od początku okresu {okres}:",
+            f"Imię i nazwisko osoby odpowiedzialnej za zapisy w okresie {okres}:",
         )
         if not ok or not nazwa.strip():
+            return
+        od, ok_od = QInputDialog.getText(
+            self,
+            "Osoba odpowiedzialna",
+            "Obowiązuje od (RRRR-MM-DD). Pusta odpowiedź znaczy początek okresu:",
+        )
+        if not ok_od:
             return
         self._przycisk_osoba.setEnabled(False)
         self._zaslona.pokaz("Zapisywanie osoby odpowiedzialnej…")
@@ -500,6 +508,7 @@ class EkranDziennik(QWidget):
             polecenia.ustal_osobe_odpowiedzialna,
             okres_id=okres_id,
             nazwa=nazwa,
+            od=od,
         )
 
     def wydruk(self) -> None:

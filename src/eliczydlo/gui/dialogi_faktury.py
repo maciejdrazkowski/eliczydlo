@@ -72,6 +72,7 @@ class PotwierdzenieWysylkiDialog(OknoPotwierdzenia):
         *,
         tryb: str,
         rownowartosc_zl: tuple[Decimal, Decimal, Decimal] | None = None,
+        zastepuje_numer: str | None = None,
     ) -> None:
         # `tryb` bez wartości domyślnej: online wysyła od razu, offline24 tylko wystawia i dosyła później.
         # Potwierdzenie miało zawsze mówić o natychmiastowej wysyłce, więc tryb musi być podany.
@@ -86,6 +87,7 @@ class PotwierdzenieWysylkiDialog(OknoPotwierdzenia):
         podatek_panstwa = None if isinstance(sumy, PodgladZaliczki) else sumy.vat_panstwa
         skutki = (
             f"Kontrahent: {nabywca_nazwa} (NIP {nabywca_nip})\n"
+            + (f"Ta faktura zastępuje fakturę {zastepuje_numer} odrzuconą przez KSeF\n" if zastepuje_numer else "")
             + (f"Status VAT sprzedawcy: {tryb_vat}\n" if tryb_vat else "")
             + f"Kwota brutto: {formatuj_kwote(sumy.brutto)} {'zł' if waluta == 'PLN' else waluta}\n"
             + (f"W tym podatek państwa konsumenta: {formatuj_kwote(podatek_panstwa)}\n" if podatek_panstwa else "")

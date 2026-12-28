@@ -653,12 +653,14 @@ def _wymagaj_zastapienia_odrzuconych(conn: sqlite3.Connection, okres_od: str, ok
         zastapione.update(faktury_wystaw.lancuch_odrzuconych(conn, zastepuje_id))
 
     kandydaci = conn.execute(
-        "SELECT id, numer, data_wystawienia FROM faktura_sprzedazy "
+        "SELECT id, numer, data_wystawienia, seria FROM faktura_sprzedazy "
         "WHERE status = 'odrzucona' AND tryb_wystawienia = 'offline' "
         f"AND NOT {warunek_zamkniety_bez_proby('faktura_sprzedazy.id')} ORDER BY id"
     ).fetchall()
     rzedy: list[str] = []
-    for id_faktury, numer, data_wystawienia in kandydaci:
+    zastepcze: list[str] = []
+    korekty: list[str] = []
+    for id_faktury, numer, data_wystawienia, seria in kandydaci:
         if id_faktury in zastapione:
             continue
         if data_wystawienia is None:
@@ -669,15 +671,30 @@ def _wymagaj_zastapienia_odrzuconych(conn: sqlite3.Connection, okres_od: str, ok
             )
         if okres_od <= rv_model.okres_sprzedazy(conn, id_faktury) <= okres_do:
             rzedy.append(numer)
+            if seria == "FK":
+                # Korekty nie ma na żadnej liście formularzy: poprawia się ją ponowną korektą tej samej faktury.
+                korekty.append(numer)
+            else:
+                zastepcze.append(faktury_wystaw.POLECENIE_ZASTEPCZEJ[seria].format(numer=numer))
     if not rzedy:
         return
     opis = okres_od if okres_od == okres_do else f"{okres_od}–{okres_do}"
+    wskazowki: list[str] = []
+    if zastepcze:
+        wskazowki.append(
+            "dla każdej z nich wystaw zastępczą w formularzu nowej faktury, zaliczki albo rozliczenia, "
+            "wybierając pole „zastępuje odrzuconą”, albo poleceniem: "
+            f"{'; '.join(f'`python -m eliczydlo {polecenie}`' for polecenie in zastepcze)}"
+        )
+    if korekty:
+        wskazowki.append(
+            f"korekty {', '.join(korekty)} wystaw ponowną korektą tej samej faktury poleceniem `faktury koryguj ...`"
+        )
     raise VatJpkError(
         f"Za {opis} jest odrzucona przez KSeF faktura bez zastępstwa (offline, odrzucone przy dosyłce, "
         f"była w obiegu): {', '.join(rzedy)}. JPK za ten okres nie powstaje, bo sprzedaż zniknęłaby z deklaracji "
         "bez wyjaśnienia.\n"
-        "CO ZROBIĆ: wystaw poprawioną fakturę z `eliczydlo faktury wystaw --zastepuje NUMER` dla każdej z nich, "
-        "potem wygeneruj JPK ponownie.",
+        f"CO ZROBIĆ: {'; oraz '.join(wskazowki)}. Potem wygeneruj JPK ponownie.",
         kod="jpk.odrzucona_bez_zastepstwa",
     )
 

@@ -25,17 +25,22 @@ import re
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury.model import podsumuj_pozycje
+from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.klienci import formularze_faktury, polecenia
+from eliczydlo.ksef import auth as ksef_auth
+from eliczydlo.ksef import wyslij as ksef_wyslij
 from eliczydlo.oss.model import OssPozycja
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.web.formaty import kwota
 from eliczydlo.worker import petla
-from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
+from tests.atrapy_ksef import atrapa_wysylki
+from tests.conftest import kontekst_testowy, oznacz_profil_vat, wstaw_rachunek_wlasny_domyslny
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 from tests.web import dane_testowe
 from tests.web.dane_faktur import TOKEN, liczba, wiersze
@@ -560,6 +565,37 @@ def test_wystawienie_zleca_zadanie_z_napisami_formularza_jeden_raz_na_token(
     }
     # strona niczego nie wystawiła: numer rezerwuje dopiero worker
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
+
+
+@pokrywa_mutacje("wystaw_fakture_z_formularza")
+@JDG
+def test_zastepowanie_odrzuconej_niesie_jej_id_i_potwierdzenie_daty_do_zadania(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Faktura FV/2026/5 wystawiona offline i odrzucona przez KSeF: 1000,00 zł netto, VAT 230,00 zł, brutto
+    1230,00 zł, data 2026-05-20. Lista „zastępuje odrzuconą” na stronie pokazuje ją, a wybrana w formularzu
+    trafia do zadania jako `zastepuje_fakture_id` z jej id, razem z potwierdzeniem innej daty sprzedaży."""
+    odrzucona_id = _dodaj_fakture_sprzedazy(
+        baza_ksiegowa, numer="FV/2026/5", data="2026-05-20", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    baza_ksiegowa.execute(
+        "UPDATE faktura_sprzedazy SET status = 'odrzucona', tryb_wystawienia = 'offline', "
+        "powod_odrzucenia = 'test' WHERE id = ?",
+        (odrzucona_id,),
+    )
+    baza_ksiegowa.commit()
+    assert "FV/2026/5" in klient.get("/faktury-sprzedaz/nowa").text
+
+    html = _podsumowanie(klient, csrf_sesji)
+    dane = _dane_wystawienia(
+        csrf_sesji, html, zastepuje_fakture_id=str(odrzucona_id), potwierdzono_zmiane_daty="tak"
+    )
+    odp = klient.post("/faktury-sprzedaz/nowa/wystaw", data=dane)
+    assert odp.status_code == 200, odp.text
+
+    (parametry,) = [json.loads(w[0]) for w in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")]
+    assert parametry["zastepuje_fakture_id"] == odrzucona_id
+    assert parametry["potwierdzono_zmiane_daty"] is True
 
 
 @DWA_TORY
@@ -1238,3 +1274,109 @@ def test_tak_o_dostawie_srodka_przechodzi_przez_podsumowanie_do_zadania(
     assert odp.status_code == 200, odp.text
     (parametry,) = [json.loads(w[0]) for w in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")]
     assert parametry["pola"]["dostawa_srodka_trwalego"] == "tak"
+
+
+@pokrywa_mutacje("wystaw_fakture_z_formularza")
+@JDG
+def test_zastepcza_z_formularza_przechodzi_przez_kolejke_worker_i_v7m_za_maj(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
+):
+    """Pełna droga zastępowania: odrzucona FV/2026/5 za maj w rejestrze, zastępcza z listy strony idzie do kolejki,
+    worker ją wykonuje, zastępcza zostaje przyjęta, a V7M za maj przechodzi. Ręcznie: odrzucona FV/2026/5 z 2026-05-20
+    netto 1000,00 zł, VAT 230,00 zł; zastępcza wystawiona przez worker na tę samą kwotę. Przed poprawką brama
+    odmawia JPK za maj, bo odrzucona nie ma zastępstwa, a formularz nie zna pola `zastepuje_fakture_id`."""
+    from eliczydlo.uslugi import jpk as uslugi_jpk
+
+    oznacz_profil_vat(baza_ksiegowa)
+    # Bez deklaracji za kwiecień program nie zna nadwyżki do przeniesienia (P_39) za maj. Zero to kwota podana
+    # wprost, tak samo jak w pozostałych testach V7M.
+    jpk_dane.zapisz_nadwyzke_otwarcia(baza_ksiegowa, "2026-04", Decimal("0.00"))
+    polecenia.zapisz_remanent_poczatkowy(
+        ustawienia.cfg, baza_ksiegowa, 2026, date(2026, 1, 1), Decimal("0.00"),
+        pozycje=[], kontekst=kontekst_testowy(),
+    )
+    wstaw_rachunek_wlasny_domyslny(baza_ksiegowa)
+    odrzucona_id = _dodaj_fakture_sprzedazy(
+        baza_ksiegowa, numer="FV/2026/5", data="2026-05-20", pozycje=(("23", "1000.00", "230.00"),),
+    )
+    # Wysyłka online idzie do KSeF, a w testach sieć jest zablokowana. KSeF zastępuje atrapa, tak jak w
+    # `test_web_faktury_sprzedaz_ponow.py`. Bez niej worker kończył zadanie błędem połączenia (`KsefError`), zanim
+    # doszło do wystawienia zastępczej.
+    monkeypatch.setattr(
+        ksef_auth, "uwierzytelnij", lambda *_a, **_k: SimpleNamespace(ostrzezenia_bezpieczenstwa=())
+    )
+
+    def _wyslij(_base_url, _sesja, xml_bytes, client=None, conn=None):
+        return ksef_wyslij.WynikWysylki(
+            session_ref="ZAST-SESJA", nr_ksef="ZAST-KSEF-0001", upo_ref=None, upo_xml=None,
+            status_kod=200, status_opis="OK",
+        )
+
+    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", atrapa_wysylki(_wyslij))
+    # Faktura najpierw wystawiona offline i wpisana do rejestru, dopiero potem odrzucona przez KSeF. Rejestr VAT
+    # nie przyjmuje faktur w stanie odrzuconym, więc odwrotna kolejność zgłasza VatJpkError.
+    baza_ksiegowa.execute(
+        "UPDATE faktura_sprzedazy SET status = 'offline', tryb_wystawienia = 'offline', "
+        "offline_przypadek = 'awaria' WHERE id = ?",
+        (odrzucona_id,),
+    )
+    rv.zasilanie_sprzedaz(baza_ksiegowa, odrzucona_id)
+    baza_ksiegowa.execute(
+        "UPDATE faktura_sprzedazy SET status = 'odrzucona', powod_odrzucenia = 'test' WHERE id = ?",
+        (odrzucona_id,),
+    )
+    baza_ksiegowa.commit()
+
+    html = _podsumowanie(klient, csrf_sesji)
+    # Zastępcza ma datę sprzedaży odrzuconej (2026-05-20). Inna data przenosi sprzedaż między okresami i bez
+    # potwierdzenia odmawia przed numerem (`faktury.zastepcza_inna_data_sprzedazy`), a ten test sprawdza przepływ
+    # do V7M za maj, nie zmianę okresu.
+    dane = _dane_wystawienia(
+        csrf_sesji, html, zastepuje_fakture_id=str(odrzucona_id), data_sprzedazy="2026-05-20"
+    )
+    assert klient.post("/faktury-sprzedaz/nowa/wystaw", data=dane).status_code == 200
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    # Kolejka kończy zadanie stanem `zakonczone` albo `blad`; przy sukcesie zastępcza ma wiersz z id odrzuconej.
+    assert zadanie is not None and zadanie.stan == "zakonczone", zadanie
+    zastepcza = baza_ksiegowa.execute(
+        "SELECT id FROM faktura_sprzedazy WHERE zastepuje_fakture_id = ?", (odrzucona_id,)
+    ).fetchone()
+    assert zastepcza is not None, "zastępcza nie powstała w kolejce"
+    baza_ksiegowa.execute(
+        "UPDATE faktura_sprzedazy SET status = 'przyjeta' WHERE zastepuje_fakture_id = ?", (odrzucona_id,)
+    )
+    baza_ksiegowa.commit()
+
+    # Brama przepuszcza maj: zastępcza przyjęta, więc odrzucona nie blokuje, a plik powstaje na dysku.
+    wynik = uslugi_jpk.generuj_v7m(ustawienia.cfg, baza_ksiegowa, "2026-05", kontekst=kontekst_testowy())
+    assert wynik.sciezka_xml.is_file()
+    assert wynik.okres == "2026-05"
+
+
+@pokrywa_mutacje("wystaw_fakture_z_formularza")
+@JDG
+def test_podsumowanie_pokazuje_numer_zastepowanej_faktury(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    """Podsumowanie przed wysyłką mówi, którą odrzuconą fakturę zastępuje ta faktura. Ręcznie: odrzucona FV/2026/5,
+    wybrana w formularzu, więc numer ma być w wierszu „Zastępuje odrzuconą fakturę”. Bez wyboru tego wiersza nie ma.
+    Przed poprawką podsumowanie nie zna wybranej faktury i wiersza nie pokazuje."""
+    odrzucona_id = _dodaj_fakture_sprzedazy(
+        baza_ksiegowa, numer="FV/2026/5", data="2026-05-20", pozycje=(("23", "1000.00", "230.00"),),
+    )
+    baza_ksiegowa.execute(
+        "UPDATE faktura_sprzedazy SET status = 'odrzucona', tryb_wystawienia = 'offline', "
+        "powod_odrzucenia = 'test' WHERE id = ?",
+        (odrzucona_id,),
+    )
+    baza_ksiegowa.commit()
+
+    z_wyborem = klient.post(
+        "/faktury-sprzedaz/nowa/podsumowanie",
+        data=_formularz(csrf_sesji, zastepuje_fakture_id=str(odrzucona_id)),
+    )
+    assert z_wyborem.status_code == 200, z_wyborem.text
+    assert "Zastępuje odrzuconą fakturę" in z_wyborem.text
+    assert "FV/2026/5" in z_wyborem.text
+
+    bez_wyboru = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=_formularz(csrf_sesji))
+    assert bez_wyboru.status_code == 200, bez_wyboru.text
+    assert "Zastępuje odrzuconą fakturę" not in bez_wyboru.text

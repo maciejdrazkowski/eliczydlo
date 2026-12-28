@@ -2141,3 +2141,23 @@ def test_blad_logowania_do_ksef_nie_zostawia_otwartej_proby(
 
     assert dialog._siec_niedostepna is False
     assert _z_dysku(tmp_path / "test.db", lambda c: c.execute("SELECT count(*) FROM proba_wysylki_ksef").fetchone()[0]) == 0
+
+
+def test_potwierdzenie_wysylki_pokazuje_numer_zastepowanej_faktury(qtbot):
+    """Potwierdzenie wysyłki mówi, którą odrzuconą fakturę zastępuje ta wysyłka, zanim człowiek kliknie. Ręcznie:
+    brutto 1000,00 zł w stawce zw, zastępuje FV/2026/5, więc w treści ma być „zastępuje fakturę FV/2026/5”.
+    Przed poprawką dialog nie przyjmuje tej informacji i nic o zastępowaniu nie mówi."""
+    sumy = Sumy(
+        per_stawka={"zw": (Decimal("1000.00"), Decimal("0.00"), Decimal("1000.00"))},
+        netto=Decimal("1000.00"),
+        vat=Decimal("0.00"),
+        brutto=Decimal("1000.00"),
+        mpp_obowiazkowy=False,
+        mpp_obowiazkowy_opis="mechanizm podzielonej płatności nieobowiązkowy",
+    )
+    dialog = PotwierdzenieWysylkiDialog(
+        "Gmina Testowa", _NABYWCA_NIP, sumy, "test", tryb="online", zastepuje_numer="FV/2026/5"
+    )
+    qtbot.addWidget(dialog)
+    polaczone = "\n".join(w.text() for w in dialog.findChildren(QLabel))
+    assert "zastępuje fakturę FV/2026/5" in polaczone

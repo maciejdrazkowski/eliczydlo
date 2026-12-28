@@ -3882,3 +3882,66 @@ def test_wysylka_v7k_odmawia_innego_pliku_bez_proby(tmp_path, conn, kontekst):
     assert blad.value.kod == "jpk.inny_plik_niz_potwierdzony"
     assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_jpk_v7k").fetchone()[0] == 0
     assert zadania == []
+
+
+def _wstaw_odrzucona_serii(conn, *, seria: str, numer: str, koryguje: int | None = None, typ: int | None = None) -> int:
+    """Faktura odrzucona przez KSeF, offline, bez zastępstwa, serii `seria`. Ręcznie: netto 1000,00 zł, VAT 230,00 zł,
+    brutto 1230,00 zł, data wystawienia 2026-08-03 (sierpień). Dla FK wymagane są `koryguje` i `typ` (CHECK)."""
+    kursor = conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, status, data_wystawienia, data_sprzedazy,
+            sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
+            tryb_vat, netto, vat, brutto, nr_ksef, seria, tryb_wystawienia,
+            offline_przypadek, koryguje_fakture_id, typ_korekty
+        ) VALUES (
+            ?, 2026, 900, 'odrzucona', '2026-08-03', '2026-08-03',
+            '1122003017', '1111111111', 'Nabywca', 'ul. Testowa 2, Kraków',
+            'vat', '1000.00', '230.00', '1230.00', NULL, ?, 'offline',
+            'awaria', ?, ?
+        )
+        """,
+        (numer, seria, koryguje, typ),
+    )
+    conn.commit()
+    return int(kursor.lastrowid)
+
+
+def test_komunikat_jpk_mowi_wybierając_poprawnie_i_podaje_pole_dla_serii_zal(tmp_path, conn, kontekst):
+    """Odrzucona ZAL za sierpień blokuje JPK. Komunikat ma poprawną formę „wybierając” (przed poprawką w kodzie była
+    literówka „wybierząc”) i wskazuje polecenie zaliczki z numerem, nie polecenie faktury. Ręcznie: zastępowana
+    ZAL/2026/9, polecenie `faktury zaliczka ... --zastepuje ZAL/2026/9`, a w tekście nie ma `faktury wystaw`."""
+    cfg = _cfg(tmp_path)
+    _wstaw_odrzucona_serii(conn, seria="ZAL", numer="ZAL/2026/9")
+
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk._wymagaj_zastapienia_odrzuconych(conn, "2026-08", "2026-08")
+
+    tekst = str(info.value)
+    assert "wybierając" in tekst and "wybierząc" not in tekst
+    assert "faktury zaliczka ... --zastepuje ZAL/2026/9" in tekst
+    assert "faktury wystaw" not in tekst
+    assert info.value.kod == "jpk.odrzucona_bez_zastepstwa"
+
+
+def test_komunikat_jpk_dla_fk_nie_wysyla_do_formularza(tmp_path, conn, kontekst):
+    """Odrzucona korekta FK za sierpień: nie ma jej na żadnej liście formularzy, więc komunikat nie każe jej wybierać
+    w formularzu i nie podaje pustego polecenia. Ręcznie: korygowana FV/2026/1, FK/2026/2 odrzucona, sierpień.
+    Przed poprawką komunikat każe wybrać ją w formularzu, którego nie ma."""
+    _przygotuj_kpir(conn)
+    # Korygowana idzie do rejestru VAT jak przy wystawieniu: korekta czyta z niego okres i oznaczenia. Bez wiersza
+    # rejestru program odmawia innym wyjątkiem (bez komunikatu z „CO ZROBIĆ”), a to nie jest sprawdzana tu sytuacja.
+    korygowana = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-08-03", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    _ksieguj_sprzedaz(conn, korygowana, data=date(2026, 8, 3), netto="1000.00")
+    rv.zasilanie_sprzedaz(conn, korygowana)
+    _wstaw_odrzucona_serii(conn, seria="FK", numer="FK/2026/2", koryguje=korygowana, typ=1)
+
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk._wymagaj_zastapienia_odrzuconych(conn, "2026-08", "2026-08")
+
+    tekst = str(info.value)
+    assert "FK/2026/2" in tekst
+    assert "w formularzu" not in tekst.split("CO ZROBIĆ:")[1].split("albo poleceniem")[0]
+    assert "faktury koryguj" in tekst

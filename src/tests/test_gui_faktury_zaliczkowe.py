@@ -9,6 +9,7 @@ atrapą: prawdziwe wystawienie ZAL poszłoby do KSeF.
 
 from __future__ import annotations
 
+import sqlite3
 from types import SimpleNamespace
 
 import httpx
@@ -787,3 +788,115 @@ def test_wystaw_w_trybie_zdalnym_wysyla_potwierdzone_z_ekranu(qtbot, watek_gotow
     assert id_polecenia == ekran_modul._POL_WYSTAW
     assert isinstance(polecenie, Potwierdzone)
     assert polecenie.polecenie is polecenia.wystaw_zaliczke_z_formularza
+
+
+def _odrzucona_w_bazie(sciezka_bazy, *, seria: str, numer: str) -> int:
+    """Faktura odrzucona przez KSeF, bez zastępstwa, serii `seria`. Ręcznie: netto 1000,00 zł, VAT 230,00 zł,
+    brutto 1230,00 zł, data 2026-05-20."""
+    polaczenie = sqlite3.connect(sciezka_bazy)
+    try:
+        kursor = polaczenie.execute(
+            """
+            INSERT INTO faktura_sprzedazy (
+                numer, rok, nr_w_roku, status, data_wystawienia, data_sprzedazy,
+                sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
+                tryb_vat, netto, vat, brutto, nr_ksef, seria, tryb_wystawienia
+            ) VALUES (
+                ?, 2026, 1, 'odrzucona', '2026-05-20', '2026-05-20',
+                '1122003017', '1111111111', 'Nabywca Testowy', 'ul. Testowa 2, Kraków',
+                'vat', '1000.00', '230.00', '1230.00', NULL, ?, 'online'
+            )
+            """,
+            (numer, seria),
+        )
+        polaczenie.commit()
+        return int(kursor.lastrowid)
+    finally:
+        polaczenie.close()
+
+
+def test_lista_zastepowanych_zal_czyta_odrzucona_przez_prawdziwy_watek(qtbot, watek_gotowy, zapadka_okien_bledu, tmp_path):
+    """Okno zaliczek pokazuje odrzuconą ZAL w liście „zastępuje”. Lista idzie przez wątek bazy, bez atrapy.
+    Ręcznie: jedna odrzucona ZAL, więc lista ma dwie pozycje: „Nie zastępuje żadnej” i ta faktura. Przed poprawką
+    wątek odpowiada TypeError i lista zostaje z jedną pozycją, a okno błędu się otwiera."""
+    cfg, watek = watek_gotowy
+    _odrzucona_w_bazie(tmp_path / "test.db", seria="ZAL", numer="ZAL/2026/1")
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran.show()
+    qtbot.waitUntil(lambda: ekran._zastepuje_zal.count() == 2, timeout=5000)
+    assert not zapadka_okien_bledu and not zapadka_okien_bledu.statyczne
+
+
+def test_lista_zastepowanych_pokazuje_tylko_serie_zgodna_z_rodzajem(qtbot, watek_gotowy, zapadka_okien_bledu):
+    """Przy ZAL widać tylko listę ZAL, przy ROZ tylko listę ROZ. Lista drugiego rodzaju jest ukryta.
+    Ręcznie: rodzaj domyślny to ZAL, więc ukryta jest lista ROZ; po przełączeniu na ROZ ukryta jest lista ZAL."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    assert ekran._rodzaj.currentData() == "ZAL"
+    assert ekran._zastepuje_roz.isHidden() and not ekran._zastepuje_zal.isHidden()
+    ekran._rodzaj.setCurrentIndex(ekran._rodzaj.findData("ROZ"))
+    assert ekran._zastepuje_zal.isHidden() and not ekran._zastepuje_roz.isHidden()
+
+
+def test_wybor_z_listy_innego_rodzaju_blokuje_wysylke_w_oknie(qtbot, watek_gotowy, zapadka_okien_bledu):
+    """Zaznaczona odrzucona ROZ przy rodzaju ZAL: wysyłka nie rusza, okno mówi, dlaczego. Ręcznie: jedna
+    odrzucona ROZ (id 7), rodzaj ZAL, więc zlecenie nie powstaje i żaden zapis nie idzie do KSeF."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran._pokaz_odrzucone(
+        [
+            SimpleNamespace(
+                faktura_id=7, numer="ROZ/2026/1", nabywca_nazwa="Nabywca", brutto="1230.00",
+                seria="ROZ", do_zalatwienia=True,
+            )
+        ]
+    )
+    ekran._zastepuje_roz.setCurrentIndex(ekran._zastepuje_roz.findData(7))
+    ekran._wystaw()
+    assert len(zapadka_okien_bledu.statyczne) == 1
+    assert ekran._zlecenie is None
+
+
+def test_wybor_zastepowanej_przezywa_odswiezenie_listy(qtbot, watek_gotowy, zapadka_okien_bledu, tmp_path):
+    """Odświeżenie listy (po powrocie na ekran albo po innym zleceniu) nie zeruje wyboru. Ręcznie: wybrana odrzucona
+    ZAL, po odświeżeniu nadal wybrana. Przed poprawką `_pokaz_odrzucone` czyścił obie listy, więc wybór wracał do
+    „Nie zastępuje żadnej”."""
+    cfg, watek = watek_gotowy
+    id_zal = _odrzucona_w_bazie(tmp_path / "test.db", seria="ZAL", numer="ZAL/2026/1")
+    ekran = _ekran(qtbot, cfg, watek)
+    odpowiedzi: list[bool] = []
+    oryginal = ekran._pokaz_odrzucone
+
+    def zapamietaj(odrzucone) -> None:
+        oryginal(odrzucone)
+        odpowiedzi.append(True)
+
+    ekran._pokaz_odrzucone = zapamietaj
+    ekran.show()
+    qtbot.waitUntil(lambda: len(odpowiedzi) == 1, timeout=5000)
+    ekran._zastepuje_zal.setCurrentIndex(ekran._zastepuje_zal.findData(id_zal))
+
+    ekran._odswiez_zaliczki()
+    qtbot.waitUntil(lambda: len(odpowiedzi) == 2, timeout=5000)
+
+    assert ekran._zastepuje_zal.currentData() == id_zal
+    assert not zapadka_okien_bledu
+
+
+def test_po_wystawieniu_wybor_i_potwierdzenie_daty_sie_czyszcza(qtbot, watek_gotowy, zapadka_okien_bledu):
+    """Po wystawieniu formularz jest pusty: zastępowana i potwierdzenie innej daty wracają do stanu domyślnego,
+    żeby nie przeszły na następny dokument. Ręcznie: wybór i zaznaczone potwierdzenie przed czyszczeniem,
+    po czyszczeniu „Nie zastępuje żadnej” i pole odznaczone."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran._pokaz_odrzucone(
+        [SimpleNamespace(faktura_id=9, numer="ZAL/2026/2", nabywca_nazwa="N", brutto="123.00", seria="ZAL", do_zalatwienia=True)]
+    )
+    ekran._zastepuje_zal.setCurrentIndex(ekran._zastepuje_zal.findData(9))
+    ekran._potwierdzam_zmiane_daty.setChecked(True)
+
+    ekran._wyczysc_dane()
+
+    assert ekran._zastepuje_zal.currentData() is None
+    assert not ekran._potwierdzam_zmiane_daty.isChecked()
+    assert not zapadka_okien_bledu

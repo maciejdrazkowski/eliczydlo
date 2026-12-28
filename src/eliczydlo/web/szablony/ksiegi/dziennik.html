@@ -23,7 +23,8 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token }}">
     <input type="hidden" name="okres_id" value="{{ okres_id }}">
-    <label>Osoba odpowiedzialna za zapisy od początku okresu {{ okres }} <input type="text" name="nazwa" required></label>
+    <label>Osoba odpowiedzialna za zapisy w okresie {{ okres }} <input type="text" name="nazwa" required></label>
+    <label>Obowiązuje od <input type="date" name="obowiazuje_od"> (puste: początek okresu)</label>
     <button type="submit">Wskaż osobę odpowiedzialną</button>
   </form>
   <div id="dziennik-osoba" aria-live="polite"></div>

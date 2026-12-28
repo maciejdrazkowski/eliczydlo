@@ -92,6 +92,7 @@ from eliczydlo.web.komponenty import (
 )
 from eliczydlo.web.formularz_faktury import (
     ETYKIETY_RODZAJOW_ID,
+    zastepowane_do_wyboru,
     ETYKIETY_RODZAJOW_OSS,
     etykieta_stawki,
     stawki_raportu_kasy_do_wyboru,
@@ -1165,6 +1166,9 @@ def _ctx_kreatora(
         "blad": blad,
         "token_nip": operacje.nowy_token(),
         "token_kurs_nbp": operacje.nowy_token(),
+        "zastepowane": zastepowane_do_wyboru(
+            kon.cfg, kon.conn, "FV", kontekst=kon.kontekst("strona: kreator faktury, lista zastępowanych")
+        ),
     }
 
 
@@ -1443,6 +1447,16 @@ def _argumenty_podsumowania(kon: Any, f: FormularzFaktury) -> tuple[dict[str, An
     }, termin
 
 
+def _numer_zastepowanej(kon: Any, napis_id: str) -> str | None:
+    """Numer odrzuconej faktury, którą wybrano w formularzu, do podsumowania i potwierdzenia. Brak wyboru to `None`."""
+    if not napis_id:
+        return None
+    for o in polecenia.pobierz_odrzucone_faktury(kon.cfg, kon.conn, kontekst=kon.kontekst("strona: numer zastępowanej")):
+        if str(o.faktura_id) == napis_id:
+            return o.numer
+    raise HTTPException(status_code=400, detail="Wybrana odrzucona faktura nie jest już do zastąpienia.")
+
+
 @router.post("/faktury-sprzedaz/nowa/podsumowanie")
 def kreator_podsumowanie(request: Request, f: FormularzFaktury = Depends(formularz_faktury)) -> Response:
     with otworz(request, EKRAN) as kon:
@@ -1501,6 +1515,10 @@ def kreator_podsumowanie(request: Request, f: FormularzFaktury = Depends(formula
         # Odpowiedź o dostawie środka idzie dalej jak była: pusta (brak odpowiedzi) zostaje pusta, a nie staje się „nie”.
         ukryte += [("dostawa_srodka_trwalego", str(f.pola.get("dostawa_srodka_trwalego", "")))]
         ukryte += [("gtu", k) for k in f.gtu]
+        ukryte += [
+            ("zastepuje_fakture_id", f.zastepuje_fakture_id),
+            ("potwierdzono_zmiane_daty", "tak" if f.potwierdzono_zmiane_daty else "nie"),
+        ]
         for w in f.wiersze_widoku:
             ukryte += [
                 ("poz_nazwa", w["nazwa"]),
@@ -1514,9 +1532,33 @@ def kreator_podsumowanie(request: Request, f: FormularzFaktury = Depends(formula
                 ("poz_oss_stawka_panstwa", w["oss_stawka_panstwa"]),
                 ("poz_oss_zrodlo_stawki", w["oss_zrodlo_stawki"]),
             ]
+        zastepowana = _numer_zastepowanej(kon, f.zastepuje_fakture_id)
+        # Wiersze potwierdzenia składa trasa, a nie szablon: szablon nie liczy ani nie łączy list.
+        # Brak klucza w widoku daje pusty tekst, tak jak `s.klucz` w Jinja.
+        wiersze = [("Kontrahent", f"{f.pola['nabywca_nazwa'].strip()} (NIP {f.nabywca_nip})")]
+        if zastepowana:
+            wiersze.append(("Zastępuje odrzuconą fakturę", zastepowana))
+        wiersze += [
+            ("Status VAT sprzedawcy", widok.get("status_vat", "")),
+            ("Waluta faktury", widok.get("waluta", "")),
+            ("Kurs VAT", widok.get("kurs", "")),
+            ("Data wystawienia", widok.get("data_wystawienia", "")),
+            ("Data sprzedaży", widok.get("data_sprzedazy", "")),
+            ("Kwota netto", widok.get("netto", "")),
+            ("VAT", widok.get("vat", "")),
+            ("Podatek państwa konsumenta (w kwocie brutto)", widok.get("vat_panstwa") or "brak"),
+            ("Kwota brutto", widok.get("brutto", "")),
+            ("P_18A", widok.get("p18a", "")),
+            ("TP (podmiot powiązany)", widok.get("tp", "")),
+            ("GTU", widok.get("gtu", "")),
+            ("Tryb wysyłki", widok.get("tryb", "")),
+            ("Środowisko", srodowisko.upper()),
+        ]
         kontekst = {
             "s": widok,
+            "wiersze": wiersze,
             "nabywca": f"{f.pola['nabywca_nazwa'].strip()} (NIP {f.nabywca_nip})",
+            "zastepuje": zastepowana,
             "srodowisko": srodowisko.upper(),
             "ukryte": ukryte,
             "fraza": fraza_wysylki(srodowisko, f.nabywca_nip),
@@ -1577,6 +1619,14 @@ def kreator_wystaw(
             parametry["termin"] = termin.isoformat()
         if f.gtu:
             parametry["gtu"] = ",".join(f.gtu)
+        parametry["potwierdzono_zmiane_daty"] = f.potwierdzono_zmiane_daty
+        if f.zastepuje_fakture_id:
+            try:
+                parametry["zastepuje_fakture_id"] = int(f.zastepuje_fakture_id)
+            except ValueError as blad:
+                raise HTTPException(
+                    status_code=400, detail="Pole „zastępuje odrzuconą”: wybierz fakturę z listy."
+                ) from blad
         # Skutek w KSeF: bez skrótu danych. Token idzie do kolejki (UNIQUE token_operacji), więc ten sam token
         # z innymi danymi to konflikt, a nie drugie zlecenie wystawienia.
         try:

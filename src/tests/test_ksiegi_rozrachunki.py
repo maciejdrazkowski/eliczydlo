@@ -29,12 +29,15 @@ import pytest
 
 from eliczydlo.bledy import KsiegiError
 from eliczydlo.bank import model as bank_model
+from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.klienci import polecenia
 from eliczydlo.ksiegi import dekretacja, dziennik, model, plan_kont, rozrachunki as rozr, osoba
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import kontekst_testowy, oznacz_podmiot
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy
+from tests.test_ksiegi_polityka import _zaloz_spolke
 
 _START = date(2027, 1, 1)
 _KONIEC = date(2027, 12, 31)
@@ -1764,3 +1767,46 @@ def test_storno_wplaty_z_klienta_cofa_rozliczenie_faktury(conn: sqlite3.Connecti
 
     assert rozr.rozliczenia(conn, rid) == []
     assert rozr.rozrachunek(conn, rid).pozostalo == Decimal("1230.00")
+
+
+@pytest.fixture
+def cfg_podmiotu(tmp_path: Path):
+    """Konfiguracja, którą bierze `polecenia.lista_rozrachunkow`. Sama lista z niej nie czyta,
+    więc dane testu leżą w `conn`, a nie w bazie tego podmiotu."""
+    wynik = _zaloz_spolke(tmp_path / "podmiot")
+    return core_config.wczytaj(sciezka_config=wynik.plik_config)
+
+
+def test_lista_rozrachunkow_czyta_rozliczenia_jednym_zapytaniem(conn: sqlite3.Connection, cfg_podmiotu):
+    """Trzy rozrachunki. Ręcznie: A to faktura 1230,00 zł rozliczona wpłatą 1230,00 zł (rozliczono 1230,00,
+    pozostało 0,00); B to faktura 600,00 zł rozliczona wpłatą 100,00 zł (rozliczono 100,00, pozostało 500,00);
+    C to faktura 300,00 zł bez wpłaty. Rozliczeń jest dwa: po jednym na A i na B, żadnego na C.
+    Zapytań o rozliczenia dziś jest 3 (jedno na każdy rozrachunek), po zmianie 1."""
+    ra = _sprzedaz(conn, brutto="1230.00", netto="1000.00", vat="230.00", opis="Faktura A")
+    rb = _sprzedaz(conn, brutto="600.00", netto="500.00", vat="100.00", opis="Faktura B")
+    rc = _sprzedaz(conn, brutto="300.00", netto="250.00", vat="50.00", opis="Faktura C")
+    id_a = rozr.otworz_rozrachunek(conn, zapis_id=ra, termin=_TERMIN)
+    id_b = rozr.otworz_rozrachunek(conn, zapis_id=rb, termin=_TERMIN)
+    id_c = rozr.otworz_rozrachunek(conn, zapis_id=rc, termin=_TERMIN)
+    wplata_a = _wplata(conn, kwota="1230.00")
+    wplata_b = _wplata(conn, kwota="100.00")
+    rozr.rozlicz(conn, rozrachunek_id=id_a, zapis_id=wplata_a)
+    rozr.rozlicz(conn, rozrachunek_id=id_b, zapis_id=wplata_b)
+
+    zapytania: list[str] = []
+    conn.set_trace_callback(
+        lambda sql: zapytania.append(sql) if "SELECT * FROM rozliczenie_rozrachunku" in sql else None
+    )
+    try:
+        wiersze = polecenia.lista_rozrachunkow(cfg_podmiotu, conn, kontekst=kontekst_testowy("lista rozrachunków"))
+    finally:
+        conn.set_trace_callback(None)
+
+    assert len(zapytania) == 1
+    assert len(wiersze) == 3
+    po_id = {w.id: w for w in wiersze}
+    assert [Decimal(z.kwota) for z in po_id[id_a].rozliczenia] == [Decimal("1230.00")]
+    assert po_id[id_a].rozliczenia[0].zapis_id == wplata_a
+    assert [Decimal(z.kwota) for z in po_id[id_b].rozliczenia] == [Decimal("100.00")]
+    assert po_id[id_b].rozliczenia[0].zapis_id == wplata_b
+    assert po_id[id_c].rozliczenia == ()

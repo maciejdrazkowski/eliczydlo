@@ -93,7 +93,7 @@ from collections.abc import Iterator
 from pathlib import Path, PurePath
 from typing import Any, BinaryIO, Final
 
-from eliczydlo.bledy import KodekZdalnyError, OknoError, nazwa_bledu
+from eliczydlo.bledy import BazaError, KodekZdalnyError, OknoError, nazwa_bledu
 from eliczydlo import __version__
 from eliczydlo.core import backup as core_backup
 from eliczydlo.core import config as core_config
@@ -163,6 +163,8 @@ KOD_BRAK_POTWIERDZENIA: Final = "brak_potwierdzenia"
 KOD_KOPIA_USZKODZONA: Final = "kopia_uszkodzona"
 KOD_WYNIK_NIEPRZESYLALNY: Final = "wynik_nieprzesylalny"
 KOD_WYJATEK: Final = "wyjatek"
+#: Kod `BazaError` po zarezerwowanym zapisie, którego wynik nie jest znany (`_zapis_niepewny`).
+KOD_ZAPIS_NIEPEWNY: Final = "zdalne.zapis_niepewny"
 
 #: Dozwolone klucze żądania wedle operacji; wszystkie wymagane.
 _KLUCZE: Final[dict[str, frozenset[str]]] = {
@@ -773,6 +775,7 @@ def _op_wykonaj(wyjscie: _Wyjscie, zadanie: dict[str, Any], cfg_glowny: Konfigur
         except BaseException as blad:
             if zarezerwowano and conn is not None:
                 _zakoncz(conn, kontekst, nazwa, blad)
+                _zapis_niepewny(blad)
             raise
         if zarezerwowano and conn is not None:
             _zakoncz(conn, kontekst, nazwa, None)
@@ -819,6 +822,24 @@ def _zakoncz(conn: sqlite3.Connection, kontekst: Kontekst, nazwa: str, blad: Bas
             )
     except Exception:  # noqa: BLE001 - zapis pomocniczy, wynik adaptera ważniejszy
         log.exception("zdalnie: nie dopisano zakończenia polecenia %s", kontekst.command_id)
+
+
+def _zapis_niepewny(blad: BaseException) -> None:
+    """Po zarezerwowanym zapisie błąd systemu lub bazy, a także wyjątek spoza
+    rejestru kodeka i spoza pakietu programu, nie mówi, czy zapis doszedł do
+    bazy. Okno dostaje wtedy jedno zdanie bez typu i treści błędu (ścieżek z
+    dysku, danych), a pełny ślad idzie do logu serwera. Odmowy wykonawcy oraz
+    klasy z rejestru kodeka wracają bez zmian."""
+    if not isinstance(blad, Exception) or isinstance(blad, OdmowaWykonawcyError):
+        return
+    obca = type(blad) not in kodek.klasy_wyjatkow() and type(blad).__module__.split(".")[0] != "eliczydlo"
+    if not (obca or isinstance(blad, (OSError, sqlite3.Error))):
+        return
+    log.error("zdalnie: wyjątek %s: %s", kodek.nazwa_typu(type(blad)), blad, exc_info=blad)
+    raise BazaError(
+        "Nie wiadomo, czy zapis przeszedł. Sprawdź w odświeżonej kopii, zanim powtórzysz.",
+        kod=KOD_ZAPIS_NIEPEWNY,
+    ) from blad
 
 
 def _sprawdz_swiezosc(cfg: Konfiguracja, command_id: str, wersja_kopii: str) -> None:

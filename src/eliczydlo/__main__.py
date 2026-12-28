@@ -1830,6 +1830,7 @@ def _polecenie_ksiegi_rozrachunki_lista(args: argparse.Namespace) -> int:
     """`ksiegi rozrachunki lista`: rozrachunki ksiąg handlowych z filtrami, pod każdym jego rozliczenia
     (ich id podaje `cofnij`), a na końcu zapisy, którymi można zapłacić (ich id podaje `otworz` i `rozlicz`)."""
     from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 
     na_dzien = date.fromisoformat(args.na_dzien) if args.na_dzien else None
     cfg, conn = _otworz_baze(args)
@@ -1845,9 +1846,8 @@ def _polecenie_ksiegi_rozrachunki_lista(args: argparse.Namespace) -> int:
             konto_syntetyczne=args.konto,
             tylko_otwarte=args.otwarte,
         )
-        rozliczenia = {
-            r.id: polecenia.rozliczenia_rozrachunku(cfg, conn, r.id, kontekst=kontekst) for r in wiersze
-        }
+        # Jeden odczyt na wszystkie rozrachunki, tak jak w oknie: nie jedno zapytanie na każdy rozrachunek.
+        rozliczenia = uslugi_ksiegi.rozliczenia_wszystkich(conn)
         zapisy = polecenia.lista_zapisow_do_rozliczenia(cfg, conn, kontekst=kontekst)
     finally:
         conn.close()
@@ -1870,7 +1870,7 @@ def _polecenie_ksiegi_rozrachunki_lista(args: argparse.Namespace) -> int:
             f"konto {r.konto_numer}, NIP {r.kontrahent_nip}, {r.rodzaj}, termin {r.termin.isoformat()}, "
             f"kwota {r.kwota} zł, rozliczono {r.rozliczono} zł, pozostało {r.pozostalo} zł"
         )
-        for z in rozliczenia[r.id]:
+        for z in rozliczenia.get(r.id, []):
             wyciag = "" if z.wyciag_pozycja_id is None else f", pozycja wyciągu {z.wyciag_pozycja_id}"
             print(f"  rozliczenie {z.id}: zapis {z.zapis_id}, kwota {z.kwota} zł{wyciag}")
     print("Zapisy do rozliczenia (wpłata, kompensata, gotówka):" if zapisy else "Brak zapisów do rozliczenia.")
