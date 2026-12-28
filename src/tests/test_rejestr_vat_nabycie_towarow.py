@@ -2617,7 +2617,7 @@ def test_bledne_nabycie_po_zlozeniu_wycofuje_sie_i_wpisuje_sie_poprawnie(cfg_i_b
     komunikat = uslugi_towary_ue.wycofaj_nabycie(
         conn, kontekst=kontekst_testowy(), nabycie_id=bledne.id, uzasadnienie="zła kwota"
     )
-    assert "Złożone albo wysłane bez wyniku: JPK za 2026-09. Wpis zniknie" in komunikat
+    assert "Za 2026-09 złożono JPK albo wysłano go bez wyniku: wpis zniknie z pliku dopiero korektą" in komunikat
     with pytest.raises(NieprawidloweDaneError) as blad:
         _wnt(conn, kwota="1100")
     assert blad.value.kod == "rejestr_vat.nabycie_okres_zlozony"
