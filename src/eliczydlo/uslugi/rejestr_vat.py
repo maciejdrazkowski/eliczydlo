@@ -929,6 +929,7 @@ def _wymagaj_otwartego_miesiaca(
     jpk: bool,
     vat_ue: bool,
     wycofanie: bool = False,
+    vat_9m: bool = False,
 ) -> None:
     """Zapis albo anulowanie wpisu WEW lub przemieszczenia w zamkniętym miesiącu zmieniłoby rozliczony rejestr VAT,
     więc program odmawia tak jak przy raporcie kasy i podaje drogę wyjścia. `sprawa` to opis po polsku. Odmowa
@@ -956,9 +957,24 @@ def _wymagaj_otwartego_miesiaca(
             "Za ten okres VAT-UE jest złożony: korektę informacji podsumowującej wyślij niezwłocznie poza programem "
             "(art. 101 ustawy o VAT)."
         )
+    if not (jpk or vat_ue or vat_9m):
+        droga.append(
+            "Import usługi zwolnionej u usługodawcy nie ma ani wiersza rejestru, ani podatku do wykazania, więc tę sprawę "
+            "wyjaśnia się poza programem: program nie otwiera zamkniętego miesiąca."
+        )
+    if vat_9m:
+        droga.append(
+            f"Podatek z importu wykazuje się w VAT-9M za {okres}: jeśli ta deklaracja jest złożona, jej korektę "
+            "składa się poza programem (art. 99 ust. 9 ustawy o VAT)."
+        )
+    if vat_9m:
+        skutek = "zmiana zmieniłaby rozliczoną deklarację VAT-9M"
+    elif jpk or vat_ue:
+        skutek = "zmiana zmieniłaby rozliczony rejestr VAT"
+    else:
+        skutek = "zmiana zmieniłaby rozliczony miesiąc"
     raise NieprawidloweDaneError(
-        f"{sprawa} wpisuje się w miesiąc {okres}, a ten jest zamknięty. Nic nie zmieniono: zmiana zmieniłaby "
-        "rozliczony rejestr VAT.\nCO ZROBIĆ: "
+        f"{sprawa} wpisuje się w miesiąc {okres}, a ten jest zamknięty. Nic nie zmieniono: {skutek}.\nCO ZROBIĆ: "
         + (" ".join(droga) if droga else "wpisz tę sprawę w korekcie ewidencji poza programem."),
         kod="rejestr_vat.zamkniety_miesiac",
     )
@@ -1022,8 +1038,26 @@ def zapisz_stawke_przemieszczenia(
     return f"Zapisano stawkę krajową {stawka_vat} % dla przemieszczenia {numer.strip()}."
 
 
+#: Rodzaj zakupu spoza KSeF, który wycofuje polecenie. CLI, okno i strona podają swój rodzaj, a usługa odmawia,
+#: gdy faktura jest innego rodzaju, zanim cokolwiek zapisze.
+RODZAJ_DOSTAWA_ART17 = "dostawa-art17"
+RODZAJ_IMPORT_USLUG = "import-uslug"
+
+#: Zdanie o korekcie podatku wykazanego w VAT-9M: importu podatnika nieczynnego nie ma w rejestrze ani w JPK.
+_ZDANIE_VAT_9M = (
+    "Podatek z tego importu wykazuje się w VAT-9M za {okres} (art. 99 ust. 9 ustawy o VAT). Program nie zapisuje "
+    "wiersza rejestru VAT dla tego importu, więc jeśli deklaracja jest już złożona, jej korektę składa się poza programem."
+)
+
+
 def _rozepnij_zaplaty(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, faktura_zakupu_id: int, numer: str, dzien: date
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    faktura_zakupu_id: int,
+    numer: str,
+    dzien: date,
+    opis_wycofania: str,
 ) -> tuple[tuple[tuple[int, str, str], ...], tuple[date, ...]]:
     """Rozpina zapłaty wycofywanej dostawy. Program nie ma innej drogi do rozpięcia przypisania faktury zakupu z pozycją
     wyciągu: `bank propozycje cofnij` odpina tylko wpłaty podatkowe, a przypisanie z `bank dopasuj` zostaje. Pozycje
@@ -1065,7 +1099,7 @@ def _rozepnij_zaplaty(
         zdanie_innych = f" Ten sam przelew rozdzielono też na: {', '.join(r[0] for r in inne)}." if inne else ""
         ids_pozycji = ", ".join(str(p) for p in rozdzielone)
         raise NieprawidloweDaneError(
-            f"Dostawa jest opłacona rozdzielonym przelewem (pozycje wyciągu id {ids_pozycji}).{zdanie_innych} "
+            f"Faktura {numer} jest opłacona rozdzielonym przelewem (pozycje wyciągu id {ids_pozycji}).{zdanie_innych} "
             "Nic nie wycofano: przydział zostałby przy wycofanej fakturze. Cofnięcie rozdziału "
             "`bank cofnij-rozdzial-zakupu --pozycja ID` zdejmuje przydziały wszystkich faktur z tego przelewu, więc po nim "
             "trzeba rozdzielić przelew ponownie na pozostałe faktury (`bank rozdziel-zakupu --pozycja ID`).",
@@ -1104,7 +1138,7 @@ def _rozepnij_zaplaty(
                 miesiac=dzien_storna.strftime("%Y-%m"),
                 data_zdarzenia=dzien_storna,
                 numer_dowodu=numer,
-                opis=f"Storno różnicy kursowej wpisu Lp. {lp_wpisu} z {rok_wpisu}: dostawa wycofana",
+                opis=f"Storno różnicy kursowej wpisu Lp. {lp_wpisu} z {rok_wpisu}: {opis_wycofania}",
                 kol10=zero - Decimal(kol10),
                 koszt=Decimal(kol15),
             )
@@ -1169,7 +1203,7 @@ def _opis_rozpietych_zaplat(
     return "".join(f" {zdanie}" for zdanie in zdania)
 
 
-def wycofaj_dostawe_art17(
+def wycofaj_zakup_poza_ksef(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
@@ -1177,28 +1211,35 @@ def wycofaj_dostawe_art17(
     faktura_zakupu_id: int,
     data_storna: str,
     powod: str,
+    rodzaj: str,
     potwierdzam_inny_rok: bool = False,
 ) -> str:
-    """Wycofuje dostawę towaru z art. 17 ust. 1 pkt 5 po zapisie, po id faktury zakupu. Dwa skutki w jednej
-    transakcji: oba wiersze rejestru VAT i faktura dostają znacznik anulowania (z powodem i datą), a KPiR
-    dostaje storno kosztu w miesiącu `data_storna`. Przypisane pozycje wyciągu wracają do nierozliczonych
+    """Wycofuje zakup spoza KSeF po zapisie, po id faktury zakupu: dostawę towaru z art. 17 ust. 1 pkt 5 albo import
+    usług (także od podatnika nieczynnego, który nie ma wierszy rejestru). Dwa skutki w jednej transakcji: wiersze
+    rejestru VAT (jeśli są) i faktura dostają znacznik anulowania z powodem i datą, a KPiR dostaje storno kosztu
+    w miesiącu `data_storna`. Korekty kosztu VAT z dziennika tej faktury (`ustaw_odliczenie`) stornują się
+    w tym samym miesiącu z przeciwną kwotą. Przypisane pozycje wyciągu wracają do nierozliczonych
     (`_rozepnij_zaplaty`), a różnice kursowe z nich stornują się w KPiR w miesiącu późniejszej z dat: wycofania
-    albo zapłaty. Po zapisie
-    eksport zakupu za rok dostawy i za rok storna jest zapisany od nowa. Ta sama funkcja co
-    `rejestr-vat dostawa-art17-anuluj`, okno i strona.
+    albo zapłaty. Po zapisie eksport zakupu za rok dostawy i za rok storna jest zapisany od nowa. Ta sama funkcja co
+    `rejestr-vat dostawa-art17-anuluj`, `rejestr-vat import-uslug-anuluj`, okno i strona.
 
-    Odmowy, bez zapisu: pusty powód, zła data, faktura, która nie jest dostawą z art. 17, dostawa już wycofana,
-    data przed wystawieniem faktury, zamknięty miesiąc storna albo storna różnicy kursowej, zamknięty miesiąc
-    obowiązku VAT dostawy, faktura w ewidencji środków trwałych.
-    Złożony JPK za okres dostawy nie blokuje wycofania: tak jak przy anulowaniu przemieszczenia komunikat mówi,
-    że trzeba wysłać korektę ewidencji (art. 109 ust. 3e ustawy o VAT)."""
+    `rodzaj` to polecenie, z którego przyszło wycofanie (`RODZAJ_DOSTAWA_ART17` albo `RODZAJ_IMPORT_USLUG`). Rodzaj
+    niezgodny z fakturą odmawia przed zapisem i wskazuje właściwe polecenie.
+
+    Odmowy, bez zapisu: pusty powód, zła data, faktura spoza KSeF, która nie jest dostawą z art. 17 ani importem
+    usług (faktura VAT RR, faktura z KSeF), rodzaj niezgodny z fakturą, zakup już wycofany, data przed wystawieniem
+    faktury, zamknięty miesiąc storna lub storna różnicy kursowej, zamknięty miesiąc obowiązku VAT, faktura w
+    ewidencji środków trwałych, brak daty obowiązku bez wiersza rejestru VAT (nie ma miesiąca do wycofania).
+    Złożony JPK za okres zakupu nie blokuje wycofania: tak jak przy anulowaniu przemieszczenia komunikat mówi,
+    że trzeba wysłać korektę ewidencji (art. 109 ust. 3e ustawy o VAT). Import bez wiersza rejestru (podatnik
+    nieczynny) zamiast JPK wskazuje korektę VAT-9M."""
     from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
     from eliczydlo.ksef import pull as ksef_pull
 
     powod_tekst = (powod or "").strip()
     if not powod_tekst:
         raise NieprawidloweDaneError(
-            "Podaj powód wycofania dostawy: wpis trafi do rejestru VAT i do dziennika zdarzeń.",
+            "Podaj powód wycofania zakupu: wpis trafi do rejestru VAT i do dziennika zdarzeń.",
             kod="rejestr_vat.dostawa_art17_anulowanie",
         )
     try:
@@ -1212,25 +1253,66 @@ def wycofaj_dostawe_art17(
     with operacja(conn, kontekst):
         with transakcja(conn):
             wiersz = conn.execute(
-                "SELECT numer_faktury, data_wystawienia, data_obowiazku, art17_dostawa, anulowano_data "
-                "FROM faktura_zakupu WHERE id = ?",
+                "SELECT numer_faktury, data_wystawienia, data_obowiazku, art17_dostawa, anulowano_data, "
+                "zrodlo, kraj_dostawcy, podatek_import_pln FROM faktura_zakupu WHERE id = ?",
                 (faktura_zakupu_id,),
             ).fetchone()
-            if wiersz is None or wiersz[3] != 1:
+            if wiersz is None or wiersz[5] != "poza_ksef" or not (wiersz[3] == 1 or (wiersz[6] or "PL") != "PL"):
                 raise NieprawidloweDaneError(
-                    f"Faktura zakupu id={faktura_zakupu_id} nie jest dostawą z art. 17 ust. 1 pkt 5. Nic nie wycofano.",
+                    f"Faktura zakupu id={faktura_zakupu_id} nie jest dostawą z art. 17 ust. 1 pkt 5 ani importem usług "
+                    "spoza KSeF. Nic nie wycofano.",
                     kod="rejestr_vat.dostawa_art17_anulowanie",
                 )
-            numer, wystawiona, obowiazek, _, anulowano = wiersz
-            if anulowano is not None:
+            numer, wystawiona, obowiazek, art17, anulowano, _, _, podatek = wiersz
+            opis = "dostawa" if art17 == 1 else "import usług"
+            opis_wycofania = "dostawa wycofana" if art17 == 1 else "import usług wycofany"
+            rodzaj_faktury = RODZAJ_DOSTAWA_ART17 if art17 == 1 else RODZAJ_IMPORT_USLUG
+            if rodzaj != rodzaj_faktury:
+                wlasciwe, jest, przycisk, sekcja = (
+                    (
+                        "dostawa-art17-anuluj",
+                        "dostawą z art. 17 ust. 1 pkt 5",
+                        "Wycofaj dostawę art. 17…",
+                        "Wycofanie dostawy z art. 17",
+                    )
+                    if art17 == 1
+                    else (
+                        "import-uslug-anuluj",
+                        "importem usług",
+                        "Wycofaj import usług…",
+                        "Wycofanie importu usług",
+                    )
+                )
                 raise NieprawidloweDaneError(
-                    f"Dostawa z faktury {numer} jest już wycofana (od {anulowano}). Nic nie wycofano.",
+                    f"Faktura {numer} jest {jest}, więc wycofuje się ją poleceniem `rejestr-vat {wlasciwe}`, "
+                    f"w oknie przyciskiem „{przycisk}”, a na stronie w sekcji „{sekcja}”. Nic nie wycofano.",
+                    kod="rejestr_vat.rodzaj_wycofania",
+                )
+            if anulowano is not None:
+                kto, koncowka = ("Dostawa", "a") if art17 == 1 else ("Import usług", "y")
+                raise NieprawidloweDaneError(
+                    f"{kto} z faktury {numer} jest już wycofan{koncowka} (od {anulowano}). Nic nie wycofano.",
                     kod="rejestr_vat.dostawa_art17_anulowanie",
                 )
             if dzien < date.fromisoformat(wystawiona):
                 raise NieprawidloweDaneError(
                     f"Data wycofania {dzien.isoformat()} jest przed wystawieniem faktury {numer} ({wystawiona}). "
                     "Nic nie wycofano.",
+                    kod="rejestr_vat.dostawa_art17_anulowanie",
+                )
+            # Miesiąc VAT bierze się z daty obowiązku faktury, a gdy jej nie ma (pusta po zapisie), z okresu wiersza
+            # `rejestr_vat_import_uslug`, jak w `ustaw_odliczenie`. Bez obu nie ma miesiąca do wycofania.
+            okres_wiersza_importu = conn.execute(
+                "SELECT okres FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+            ).fetchone()
+            if obowiazek is not None:
+                okres_vat = obowiazek[:7]
+            elif okres_wiersza_importu is not None:
+                okres_vat = okres_wiersza_importu[0]
+            else:
+                raise NieprawidloweDaneError(
+                    f"Faktura {numer} nie ma daty obowiązku VAT i nie ma wiersza rejestru importu usług, "
+                    "więc nie wiadomo, w którym miesiącu wycofać. Nic nie wycofano.",
                     kod="rejestr_vat.dostawa_art17_anulowanie",
                 )
             if czy_miesiac_zamkniety(cfg, conn, okres_storna):
@@ -1266,9 +1348,23 @@ def wycofaj_dostawe_art17(
                     )
             # Wycofanie to omyłka w ewidencji, a omyłkę koryguje się w jej miesiącu: wiersze rejestru leżą w miesiącu
             # obowiązku VAT, więc zamknięty miesiąc odmawia tak jak przy dokumencie WEW.
-            _wymagaj_otwartego_miesiaca(
-                cfg, conn, obowiazek[:7], "Wycofanie dostawy z art. 17", jpk=True, vat_ue=False, wycofanie=True
-            )
+            # Wiersz rejestru VAT wchodzi do JPK. Import podatnika nieczynnego nie ma wiersza, a jego podatek idzie do VAT-9M,
+            # więc odmowa w zamkniętym miesiącu wskazuje tę deklarację, nie JPK. Usługa zwolniona u usługodawcy nie ma ani
+            # wiersza, ani podatku: odmowa też obowiązuje, bez wskazania VAT-9M.
+            ma_wiersz = art17 == 1 or okres_wiersza_importu is not None
+            if ma_wiersz:
+                _wymagaj_otwartego_miesiaca(
+                    cfg, conn, okres_vat, f"Wycofanie zakupu ({opis})", jpk=True, vat_ue=False, wycofanie=True
+                )
+            elif podatek is not None:
+                _wymagaj_otwartego_miesiaca(
+                    cfg, conn, okres_vat, f"Wycofanie zakupu ({opis})", jpk=False, vat_ue=False, vat_9m=True,
+                    wycofanie=True,
+                )
+            else:
+                _wymagaj_otwartego_miesiaca(
+                    cfg, conn, okres_vat, f"Wycofanie zakupu ({opis})", jpk=False, vat_ue=False, wycofanie=True
+                )
             if conn.execute(
                 "SELECT 1 FROM srodek_trwaly WHERE faktura_zakupu_id = ? LIMIT 1", (faktura_zakupu_id,)
             ).fetchone():
@@ -1278,7 +1374,7 @@ def wycofaj_dostawe_art17(
                     kod="rejestr_vat.dostawa_art17_anulowanie",
                 )
             pozycje, daty_storn = _rozepnij_zaplaty(
-                cfg, conn, faktura_zakupu_id=faktura_zakupu_id, numer=numer, dzien=dzien
+                cfg, conn, faktura_zakupu_id=faktura_zakupu_id, numer=numer, dzien=dzien, opis_wycofania=opis_wycofania
             )
             gotowka = tuple(
                 (r[0], r[1], r[2])
@@ -1287,7 +1383,30 @@ def wycofaj_dostawe_art17(
                     (faktura_zakupu_id,),
                 ).fetchall()
             )
-            kpir_model.zaksieguj_storno_zakupu(conn, faktura_zakupu_id=faktura_zakupu_id, data_zdarzenia=dzien)
+            # Korekty kosztu VAT z tej faktury (`ustaw_odliczenie`) stornują się z przeciwnym znakiem, bo zakup znika
+            # z KPiR razem z VAT, który w nim był. Idą przed storno zakupu: storno zdejmuje koszt zapisany przy zakupie,
+            # a najpierw wraca VAT, który korekta zdjęła z kosztu. Inaczej storno zdjąłby za mało i zostałby fikcyjny
+            # przychód. Suma zero to brak korekt i brak wpisu.
+            korekty_vat = conn.execute(
+                "SELECT json_extract(dane_po, '$.kwota_vat') FROM dziennik_zdarzen "
+                "WHERE operacja = 'korekta_kosztu_vat_po_utracie' AND encja = 'kpir_wpis' "
+                "AND json_extract(dane_po, '$.faktura_zakupu_id') = ?",
+                (faktura_zakupu_id,),
+            ).fetchall()
+            suma_korekt_vat = sum((Decimal(k[0]) for k in korekty_vat), Decimal("0"))
+            if suma_korekt_vat != Decimal("0"):
+                kpir_model.zaksieguj_korekte_kosztu_vat(
+                    conn,
+                    rok=dzien.year,
+                    miesiac=okres_storna,
+                    data_zdarzenia=dzien,
+                    kwota_vat=-suma_korekt_vat,
+                    opis=f"Storno korekty kosztu VAT z faktury {numer}",
+                    faktura_zakupu_id=faktura_zakupu_id,
+                )
+            kpir_model.zaksieguj_storno_zakupu(
+                conn, faktura_zakupu_id=faktura_zakupu_id, data_zdarzenia=dzien, opis_wycofania=opis_wycofania
+            )
             towar_art17.anuluj_dostawe(conn, faktura_zakupu_id=faktura_zakupu_id, powod=powod_tekst, data=dzien)
             # Indeks faktur zakupu pokazuje wycofaną fakturę w polu stanu, więc idzie w tej samej transakcji.
             zapisz_wpis_z_plikiem(
@@ -1299,8 +1418,12 @@ def wycofaj_dostawe_art17(
                 bajty=ksef_pull.csv_faktur_zakupu(cfg, conn),
                 dane_po={"anulowany_powod": powod_tekst, "anulowano_data": dzien.isoformat()},
             )
-            okres_vat = obowiazek[:7]
-            uwaga = _uwaga_korekt(conn, okres_vat, jpk=True, vat_ue=False)
+            if ma_wiersz:
+                uwaga = _uwaga_korekt(conn, okres_vat, jpk=True, vat_ue=False)
+            elif podatek is not None:
+                uwaga = _ZDANIE_VAT_9M.format(okres=okres_vat)
+            else:
+                uwaga = None
         # Wycofany wiersz znika z eksportu zakupu (`anulowany_powod IS NULL`), więc plik za rok dostawy i za rok
         # storna trzeba zapisać od nowa, zanim wołający dostanie komunikat.
         # Rozpięta pozycja wyciągu ma wyzerowane `faktura_zakupu_id` i `pewnosc_dopasowania`, a obie kolumny są w
@@ -1308,7 +1431,7 @@ def wycofaj_dostawe_art17(
         _pliki, ostrzezenie = uslugi_bank.eksportuj_po_zapisie(
             cfg,
             conn,
-            tuple(sorted({int(obowiazek[:4]), dzien.year, *(d.year for d in daty_storn)})),
+            tuple(sorted({int(okres_vat[:4]), dzien.year, *(d.year for d in daty_storn)})),
             wyciagi=bool(pozycje),
         )
         zdanie_eksportu = f" {ostrzezenie}" if ostrzezenie else ""
@@ -1316,8 +1439,10 @@ def wycofaj_dostawe_art17(
     if daty_storn:
         zaplaty += f" Różnica kursowa z zapłaty stornowana w KPiR: {len(daty_storn)} wpis(y)."
     zaplaty += zdanie_miesiaca
+    # Import bez wiersza rejestru (podatnik nieczynny) nie ma czego oznaczać, więc komunikat o wierszach go pomija.
+    wiersze = f" Wiersze rejestru VAT za {okres_vat} oznaczone," if art17 == 1 or okres_wiersza_importu else ""
     return _dopisz_uwage(
-        f"Wycofano dostawę z faktury {numer}: wiersze rejestru VAT za {okres_vat} oznaczone, "
+        f"Wycofano {'dostawę' if art17 == 1 else 'import usług'} z faktury {numer}:{wiersze} "
         f"storno kosztu w KPiR w {okres_storna}.{zaplaty}{zdanie_eksportu}",
         uwaga,
     )

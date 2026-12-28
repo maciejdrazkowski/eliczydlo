@@ -12,6 +12,7 @@ from lxml import etree
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.podatki import pit28_xml
 from eliczydlo.podatki import pit36_ulgi
@@ -93,6 +94,22 @@ def test_zeznanie_zapisuje_plik_przechodzacy_xsd_wzoru_14369(tmp_path):
     assert wynik.ryczalt_nalezny == Decimal("9425")
     assert Decimal(pozycje["P_232"]) == Decimal("9425")
     assert not (cfg.sciezka("eksport") / f"{ROK}-pit28.xml.tmp").exists()
+
+
+def test_wycofany_zapis_nie_zostawia_pliku_pit28(tmp_path):
+    # Plik powstaje dopiero po commicie: przerwany blok transakcji nie zostawia XML w `eksport`.
+    cfg, conn = _baza(tmp_path)
+    try:
+        _dodaj(cfg, conn, kwota="100000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
+        with pytest.raises(RuntimeError):
+            with transakcja(conn):
+                uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
+                raise RuntimeError("przerwanie po zapisie")
+    finally:
+        conn.close()
+
+    assert not _plik(cfg).exists()
 
 
 def test_bez_adresu_odmawia_i_nie_zapisuje_pliku(tmp_path):

@@ -77,7 +77,7 @@ class StanInformacji:
     pozycje: dict[Klucz, int]
     ostrzezenia: tuple[str, ...] = field(default=())
     #: Dostawy WDT z numerem VAT UE nabywcy, które wypadły z okresu (brak dowodu wywozu), i ich korekty.
-    #: Nie są pozycjami: `generuj` podaje je w ostrzeżeniach, a `informacja_wymagana` je liczy.
+    #: Nie są pozycjami: `generuj` podaje je w ostrzeżeniach i nie tworzy z nich informacji.
     wykluczone: tuple[str, ...] = field(default=())
 
 

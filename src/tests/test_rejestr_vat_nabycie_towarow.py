@@ -3495,3 +3495,31 @@ def test_korekta_wdt_znika_dopiero_po_jpk_i_vat_ue_zlozonych_po_wpisie_dowodu(cf
     _zloz_vat_ue_recznie(conn, "2027-03", "2099-06-10")
 
     assert _korekty_wdt_w_skrzynce(conn, faktura, dzisiaj) == []
+
+
+def test_zapis_progu_nabycia_nie_liczy_noty_z_pozniejszego_roku(cfg_i_baza):
+    """WNT 100 000 zł netto i 23 000 zł VAT z 2026, proporcja 50 %, środek trwały. Nota z 15.03.2028 zbija netto do
+    10 000 zł i podatek do 2 300 zł. Zapis oddania za 2026 liczy próg z notami do końca 2026: wartość 100 000 + 23 000
+    zł = 123 000 zł, więc środek jest duży i rodzaj `nieruchomosc=False` jest dozwolony. Przed poprawką próg liczył notę
+    z 2028 (10 000 + 2 300 = 12 300 zł ≤ 15 000 zł), środek był mały i zapis odmawiał `korekty.nieruchomosc_zbedna`."""
+    _cfg, conn = cfg_i_baza
+    wynik = _wnt_pln(conn, odliczenie="czesciowe", proporcja=Decimal("0.5"), srodek_trwaly=True)
+    nabycie.zapisz_korekte(
+        conn,
+        nabycie_id=wynik.id,
+        dowod="DE-KOR/2028/PROG",
+        data_wystawienia=date(2028, 3, 15),
+        kwota=Decimal("90000"),
+        przyczyna_od_wystawienia=False,
+        data_przyczyny=date(2028, 3, 15),
+        dzisiaj=date(2028, 3, 15),
+    )
+
+    korekty_vat.zapisz_dane_srodka_nabycia(
+        conn, nabycie_id=wynik.id, rok_oddania=2026, miesiac_oddania=None, nieruchomosc=False, kontekst=kontekst_testowy()
+    )
+
+    rodzaj = conn.execute(
+        "SELECT rok_oddania, nieruchomosc FROM rejestr_vat_srodek_nabycia WHERE nabycie_id = ?", (wynik.id,)
+    ).fetchone()
+    assert (rodzaj[0], rodzaj[1]) == (2026, 0)
