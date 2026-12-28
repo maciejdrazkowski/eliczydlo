@@ -157,7 +157,7 @@ Kontrole i postępowania podatkowe wpisuje człowiek (`podatki postepowanie doda
 - Informacja VAT-UE (`vat-ue`, także w oknie i na stronie VAT-UE):
   - Skrzynka żąda informacji za miesiąc tylko wtedy, gdy są w nim pozycje do pliku. Sama WDT bez dowodu wywozu nie daje żądania, bo `generuj` dla takich dostaw odmawia; brak dowodu przed terminem pokazuje skrzynka jako brak dowodu wywozu.
   - Złożenie odnotowuje się dopiero po końcu miesiąca. Data złożenia w tym miesiącu albo wcześniej to odmowa `vat_ue.zlozenie_przed_koncem_okresu`, bez wpisu w rejestrze złożeń. Pierwszy dzień po okresie przechodzi.
-  - Informacja, którą urząd odrzucił (złożenie oznaczone jako `odrzucone`), jest w `vat-ue lista` i w oknie oznaczona jako „odrzucone”, nie jako złożona. Nie wchodzi do stanu BYŁO korekty.
+  - Informacja, którą urząd odrzucił (złożenie oznaczone jako `odrzucone`), jest w `vat-ue lista`, w oknie i na stronie VAT-UE oznaczona jako „odrzucone”, nie jako złożona. Nie wchodzi do stanu BYŁO korekty.
 - Pojazd bez sprzedaży w roku poprzednim i w roku odliczenia: program pyta, czy firma wykonuje czynności zwolnione. Bez odpowiedzi odmawia z kodem `korekty.proporcja_brak`. Szacunek 100 % to proporcja z danych (art. 90), a nie szacunek z ust. 8.
 - JPK_KR_PD:
   - Po korekcie program nie nadpisuje złożenia pierwotnego, także przy `nadpisz`: odmowa `ksiegi.jpk_kr_pd_jest_korekta`. Korekta da się zrobić, nawet gdy plik złożenia z dysku zniknął, jeśli dziennik zna złożenie.
