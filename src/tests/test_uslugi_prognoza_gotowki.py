@@ -1774,6 +1774,26 @@ def test_zakup_oplacony_pozycja_wyciagu_zdejmuje_fakture_z_zakupow_i_wydatkow(tm
     assert po.okno_90.wydatki == przed.okno_90.wydatki - Decimal("123.00")
 
 
+@pytest.mark.parametrize("brutto_korekty, wplata", [("200.00", "1200.00"), ("-200.00", "800.00")])
+def test_zaplata_zerujaca_grupe_pln_zdejmuje_korekte_z_prognozy(tmp_path, conn, brutto_korekty, wplata):
+    """Faktura zakupu 1 000,00 zł z korektą +200,00 zł albo -200,00 zł. Należność po korekcie to 1 000 + 200 = 1 200 zł
+    albo 1 000 - 200 = 800 zł, a wpłata przypisana do faktury to dokładnie ta kwota: saldo zero. Dla faktury PLN zero zawsze
+    zdejmuje fakturę razem z korektami, więc w prognozie nie ma ani faktury, ani korekty."""
+    _rachunek_kartoteki(conn, "PL61109010140000071219812874", "PLN")
+    _faktura_zakupu(conn, numer="FZ/2026/P1", data="2026-11-20", brutto="1000.00")
+    _dopisz_xml_zakupu(conn, tmp_path, "FZ/2026/P1", "2026-12-20")
+    _faktura_zakupu(conn, numer="FZ/2026/P1-K", data="2026-12-01", brutto=brutto_korekty)
+    _dopisz_xml_korekty_zakupu(conn, tmp_path, "FZ/2026/P1-K", "KSEF-FZ/2026/P1")
+    bank_model.importuj(conn, [_operacja("PL61109010140000071219812874", "2026-12-03", f"-{wplata}", "0.00")])
+    conn.execute(
+        "UPDATE wyciag_pozycja SET faktura_zakupu_id = "
+        "(SELECT id FROM faktura_zakupu WHERE numer_faktury = 'FZ/2026/P1') WHERE id = (SELECT MAX(id) FROM wyciag_pozycja)"
+    )
+    conn.commit()
+
+    assert not uslugi_prognoza._zakupy_prognozy(conn, _NA_DZIEN)
+
+
 def test_zakup_walutowy_czesciowo_oplacony_z_rachunku_eur_zostaje_z_reszta_w_walucie(tmp_path, conn):
     """Zakup 1000,00 EUR, pozycja -400,00 EUR z rachunku w EUR przypisana do faktury. Reszta w walucie faktury:
     1000,00 - 400,00 = 600,00 EUR, faktura zostaje w zakupach. Przed poprawką każda zapłata walutowa dawała

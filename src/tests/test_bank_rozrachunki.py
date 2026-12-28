@@ -376,6 +376,28 @@ def test_termin_z_kolumny_faktury_nie_czyta_xml(conn, monkeypatch):
     assert {f.numer: f.termin_platnosci for f in raport.nieoplacone_faktury}["FV/2026/91"] == date(2026, 12, 1)
 
 
+def test_korekta_z_reczna_zaplata_nie_wchodzi_do_naleznosci_faktury(conn):
+    """Faktura kasowa FV 1230,00 zł (1000,00 netto + 230,00 VAT) i jej korekta +123,00 zł (100,00 + 23,00), obie
+    opłacone ręcznie w ewidencji VAT kasowego: 1230,00 zł i 123,00 zł. Korekta ma własną zapłatę, więc nie wchodzi do
+    należności faktury pierwotnej: 1230,00 - 1230,00 = 0,00 zł, a korekta 123,00 - 123,00 = 0,00 zł. Raport nie pokazuje
+    żadnej z nich. Przed poprawką należność pierwotnej wynosiła 1230,00 + 123,00 = 1353,00 zł, więc zostawało 123,00 zł."""
+    fv_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/31", data="2026-09-01", pozycje=(("23", "1000.00", "230.00"),))
+    fk_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FK/2026/31", data="2026-09-05", pozycje=(("23", "100.00", "23.00"),), koryguje=fv_id
+    )
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata (faktura_sprzedazy_id, data_zaplaty, kwota_brutto) VALUES (?, '2026-09-10', '1230.00')",
+        (fv_id,),
+    )
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata (faktura_sprzedazy_id, data_zaplaty, kwota_brutto) VALUES (?, '2026-09-12', '123.00')",
+        (fk_id,),
+    )
+    conn.commit()
+
+    assert rozrachunki.zbuduj_raport(conn, date(2026, 9, 30)).nieoplacone_faktury == ()
+
+
 def test_reczna_zaplata_kasowa_pomniejsza_naleznosc_raz(conn):
     """Faktura sprzedaży 1230,00 zł (1000,00 netto + 230,00 VAT) na metodzie kasowej. Ręczna zapłata 300,00 zł z
     ewidencji VAT kasowego zostawia 1230,00 - 300,00 = 930,00 zł do zapłaty, a `_reszta_przed_platnoscia` też 930,00 zł,

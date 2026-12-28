@@ -2092,13 +2092,21 @@ def test_pozycja_przypisana_i_rozliczona_liczy_sie_w_saldzie_raz(
     assert (wynik.saldo, wynik.uwaga, wynik.zamkniete_w_ksiegach) == (Decimal("0"), None, False)
 
 
+@pytest.mark.parametrize(
+    "kwota, waluta, iban",
+    [
+        ("-1000.00", "EUR", "DE89370400440532013000"),
+        ("-100000.00", "CZK", "CZ6508000000192000145399"),
+    ],
+)
 def test_rozliczona_pozycja_w_walucie_obcej_jest_zajeta_bez_porownania_kwot(
-    spolka: tuple[Konfiguracja, sqlite3.Connection],
+    spolka: tuple[Konfiguracja, sqlite3.Connection], kwota: str, waluta: str, iban: str
 ) -> None:
-    """Rachunek w CZK, pozycja -100 000,00 CZK (10 000 000 gr). Rozliczenie rozrachunku 500,00 zł (50 000 gr) tą pozycją.
-    Rozliczenie jest w złotych, a pozycja w koronach, więc kwot nie porównuje się i pozycja jest zajęta: nie wraca na listę
-    nierozliczonych, a `sprawdz_niezajeta` odmawia kodem `bank.pozycja_juz_rozstrzygnieta`. Przed poprawką porównanie
-    50 000 >= 10 000 000 było fałszywe, więc pozycja została na liście."""
+    """Rachunek w EUR (pozycja -1000,00 EUR, 100 000 gr) albo w CZK (pozycja -100 000,00 CZK, 10 000 000 gr).
+    Rozliczenie rozrachunku 500,00 zł (50 000 gr) tą pozycją. Rozliczenie jest w złotych, a pozycja w walucie
+    rachunku, więc kwot nie porównuje się i pozycja jest zajęta: nie wraca na listę nierozliczonych, a `sprawdz_niezajeta`
+    odmawia kodem `bank.pozycja_juz_rozstrzygnieta`. Przed poprawką porównanie 50 000 >= 100 000 (EUR) i 50 000 >= 10 000 000
+    (CZK) było fałszywe, więc pozycja została na liście."""
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
     from eliczydlo.bledy import BankError
 
@@ -2108,15 +2116,15 @@ def test_rozliczona_pozycja_w_walucie_obcej_jest_zajeta_bez_porownania_kwot(
     rozrachunek_id = _rozrachunek_zakupu(conn, faktura_id)
     konto = ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id).konto_numer
     pozycja_id = _pozycja_wyciagu(
-        conn, kwota="-100000.00", opis="Przelew CZK", hash_pozycji="hash-czk-zajeta",
-        iban="CZ6508000000192000145399", waluta="CZK",
+        conn, kwota=kwota, opis="Przelew w walucie obcej", hash_pozycji=f"hash-zajeta-{waluta}",
+        iban=iban, waluta=waluta,
     )
     ksiegi_rozrachunki.rozlicz(
         conn,
         rozrachunek_id=rozrachunek_id,
         zapis_id=_wplata_na_konto_dostawcy(conn, konto, "500.00"),
         wyciag_pozycja_id=pozycja_id,
-        waluta_pozycji="CZK",
+        waluta_pozycji=waluta,
     )
 
     assert pozycja_id not in {w.pozycja_id for w in bank_dopasowanie.pozycje_nierozliczone(conn)}
