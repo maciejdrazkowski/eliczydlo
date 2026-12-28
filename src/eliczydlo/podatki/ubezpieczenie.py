@@ -455,6 +455,33 @@ def zamknij_okres(
     return przed, okres_o_id(conn, okres_id)
 
 
+def usun_okres(
+    conn: sqlite3.Connection, *, okres_id: int, potwierdzam_korekte_dra: bool = False
+) -> OkresUbezpieczenia:
+    """Usuwa okres wpisany przez pomyłkę i zwraca go sprzed usunięcia. Zamknięcie nie wystarcza, gdy zła jest sama
+    data początku: wyzwalacz zakresów nie dopuszcza poprawnego okresu na te same dni, dopóki błędny stoi.
+
+    Okres z ulgami odmawia, bo ulga bez okresu zostałaby osierocona: najpierw usuwa się ją osobno. Miesiąc rozliczony
+    (wpłata albo złożona DRA), który okres obejmuje, zmienia się tylko z `potwierdzam_korekte_dra`. Zakres składek
+    znika z okresem w tej samej transakcji."""
+    przed = okres_o_id(conn, okres_id)
+    ulgi = ulgi_okresu(conn, okres_id)
+    if ulgi:
+        raise NieprawidloweDaneError(
+            f"Okres ubezpieczenia nr {okres_id} ma ulgi składkowe ({len(ulgi)}), więc usunięcie okresu zostawiłoby je "
+            "bez okresu. Najpierw usuń ulgi poleceniem `podatki ulga-usun --ulga ID` (ID na ekranie Profile "
+            "ubezpieczeniowe).",
+            kod="podatki.okres_ma_ulgi",
+        )
+    rozliczone = miesiace_rozliczone(conn, okres=przed)
+    if rozliczone and not potwierdzam_korekte_dra:
+        raise _odmowa_bez_potwierdzenia_korekty(rozliczone, "Usunięcie okresu zmienia")
+    with transakcja(conn):
+        conn.execute("DELETE FROM zakres_skladek_okresu WHERE okres_ubezpieczenia_id = ?", (okres_id,))
+        conn.execute("DELETE FROM okres_ubezpieczenia WHERE id = ?", (okres_id,))
+    return przed
+
+
 def dezaktywuj_osobe(conn: sqlite3.Connection, *, ubezpieczony_id: int, dzis: date) -> Ubezpieczony:
     """Ustawia `aktywny = 0` i zwraca osobę sprzed zmiany. Zmienia wskazanie „aktywny”; dla właściciela znaczy
     też, że zaliczka PIT, DRA, składki i wspólnik nie wybierają jej (`lista_ubezpieczonych(tylko_aktywni=True)`).
