@@ -353,6 +353,23 @@ class ZakupSrodkaDoPrzyjecia:
     wartosc: Decimal
 
 
+def wartosc_zakupu_srodka(
+    conn: sqlite3.Connection, faktura_zakupu_id: int, prawo: str, proporcja: str | None
+) -> Decimal:
+    """Wartość zakupu, z którą program liczy środek trwały: netto i VAT w złotych razem z korektami środka
+    (`rv_model.korekty_srodka_w_zlotych`), plus VAT nieodliczony wg prawa do odliczenia. Lista zakupów do przyjęcia
+    i zdanie po decyzji „to towar” czytają tę samą kwotę."""
+    netto, vat = rv_model.netto_i_vat_zakupu_pln(conn, faktura_zakupu_id)
+    netto_korekt, vat_korekt = rv_model.korekty_srodka_w_zlotych(conn, faktura_zakupu_id)
+    netto += netto_korekt
+    vat += vat_korekt
+    return netto + rv_model.vat_nieodliczony(
+        vat,
+        prawo,
+        Decimal(proporcja) if proporcja is not None else None,
+    )
+
+
 def zakupy_bez_przyjetego_srodka(conn: sqlite3.Connection) -> tuple[ZakupSrodkaDoPrzyjecia, ...]:
     """Zakupy oznaczone jako środek trwały, których wartość przekracza próg,
     a które nie mają powiązanego środka i nie zostały oznaczone jako towar.
@@ -387,15 +404,7 @@ def zakupy_bez_przyjetego_srodka(conn: sqlite3.Connection) -> tuple[ZakupSrodkaD
     ).fetchall()
     otwarte: list[ZakupSrodkaDoPrzyjecia] = []
     for faktura_id, numer, sprzedawca, data_wystawienia, prawo, proporcja in wiersze:
-        netto, vat = rv_model.netto_i_vat_zakupu_pln(conn, faktura_id)
-        netto_korekt, vat_korekt = rv_model.korekty_srodka_w_zlotych(conn, faktura_id)
-        netto += netto_korekt
-        vat += vat_korekt
-        wartosc = netto + rv_model.vat_nieodliczony(
-            vat,
-            prawo,
-            Decimal(proporcja) if proporcja is not None else None,
-        )
+        wartosc = wartosc_zakupu_srodka(conn, faktura_id, prawo, proporcja)
         otwarte.append(
             ZakupSrodkaDoPrzyjecia(
                 faktura_zakupu_id=faktura_id,
@@ -480,9 +489,7 @@ def oznacz_zakup_jako_nie_srodek(
         (faktura_zakupu_id, faktura_zakupu_id),
     ).fetchone()[0]
     if zerowy_koszt:
-        netto, vat = rv_model.netto_i_vat_zakupu_pln(conn, faktura_zakupu_id)
-        proporcja = None if wiersz[2] is None else Decimal(wiersz[2])
-        koszt = netto + rv_model.vat_nieodliczony(vat, wiersz[1], proporcja)
+        koszt = wartosc_zakupu_srodka(conn, faktura_zakupu_id, wiersz[1], wiersz[2])
         zdanie = f"koszt tego zakupu ({formatuj_kwote(koszt)} zł) w KPiR wynosi 0 zł i program go nie dopisze"
     else:
         zdanie = "koszt w KPiR bez zmian"
@@ -1216,7 +1223,9 @@ def _limit_kosztu_zakupu(
                     "Korekta zakupu, którego dotyczy limit leasingu (pkt 47a), wymaga danych leasingu z tej korekty: "
                     "wartości samochodu, kategorii a, b albo c i części opłaty objętej limitem. Program nie zgaduje ich "
                     "z pierwotnej. Podaj je flagami `--leasing-wartosc-samochodu`, `--leasing-kategoria` i "
-                    "`--leasing-czesc-objeta-limitem`.",
+                    "`--leasing-czesc-objeta-limitem`. Część objętą limitem wpisz bez minusa, także przy korekcie "
+                    "(przy korekcie -200 zł wpisz 200). W oknie i na stronie wpisujesz ją w polu opłaty za samochód "
+                    "osobowy (pkt 47a).",
                     kod="kpir.korekta_leasing_bez_danych",
                 )
             return _ograniczenie_leasingu(leasing, miesiac_pierwotny), rodzaj, None
@@ -1243,7 +1252,10 @@ def _limit_kosztu_zakupu(
             f"Faktura pierwotna korygowana tą korektą ma wpis KPiR z {pierwotna[0]} bez zapisanego rodzaju "
             "samochodu (wpis sprzed migracji 0473). Program nie wie, czy limit ją dotyczył. Podaj rodzaj poleceniem "
             "`--samochod`: ubezpieczenie, uzywanie_mieszane, poza_majatkiem albo bez_limitu (zakup, którego limit nie "
-            "dotyczy). Program nie księguje korekty ani w pełnej kwocie, ani z domyślnym limitem.",
+            "dotyczy). Gdy pierwotna to rata leasingu, najmu albo dzierżawy, podaj zamiast tego "
+            "`--leasing-wartosc-samochodu`, `--leasing-kategoria` i `--leasing-czesc-objeta-limitem` "
+            "(w oknie i na stronie: opłata za samochód osobowy, pkt 47a). "
+            "Program nie księguje korekty ani w pełnej kwocie, ani z domyślnym limitem.",
             kod="kpir.samochod_pierwotnej_nie_zapisany",
         )
     if podstawa_czesciowego == "pojazd_86a":
@@ -2136,8 +2148,9 @@ def zaksieguj_korekte_vat_po_utracie_i_eksportuj(
     if istniejacy is not None:
         lp, miesiac_wpisu = istniejacy
         raise NieprawidloweDaneError(
-            f"Korekta kosztu o VAT za {korekta.miesiac_utraty} jest już w KPiR za {miesiac_wpisu} (Lp. {lp}). "
-            "Drugi wpis podwoiłby korektę.",
+            f"Korekta kosztu o VAT za rok {rok} jest już w KPiR za {miesiac_wpisu} (Lp. {lp}). "
+            f"Utrata wypada teraz w {korekta.miesiac_utraty}, a wyliczenie daje {formatuj_kwote(korekta.kwota)} zł. "
+            "Program nie wylicza różnicy i drugiego wpisu nie doda: porównaj wpis z wyliczeniem.",
             kod="kpir.korekta_vat_juz_zaksiegowana",
         )
     rok_wpisu = int(miesiac[:4])
