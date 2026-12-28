@@ -1212,7 +1212,7 @@ def test_panel_szczegolow_pokazuje_dane_z_zewnatrz_jako_zwykly_tekst(qtbot):
 
 
 def test_podsumowanie_i_kontrahenci_czytaja_stan_przy_wejsciu(
-    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
 ):
     """Wejście na Podsumowanie miesiąca czyta podsumowanie od nowa, gdy coś jest pokazane, a wejście na Kontrahentów
     odświeża listę. Bez tego zapis zrobiony na innym ekranie zostaje niewidoczny do czasu ręcznego odświeżenia.
