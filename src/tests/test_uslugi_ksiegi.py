@@ -30,6 +30,7 @@ from eliczydlo.core import db
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_place_wplaty import _SKLADKI_IX_02, _zaplac, spolka  # noqa: F401 (fixture spółki)
 
@@ -725,8 +726,10 @@ def test_storno_dekretu_wynagrodzenia_dra_zostawia_pozycje_w_skrzynce(spolka):
         ).lastrowid
         or 0
     )
+    # Kwota i data zdarzenia są NOT NULL (migracja 0097); wartości jak w wierszu z przyjęcia V.02.
     conn.execute(
-        "INSERT INTO wynagrodzenie_platnika_dra (okres, zlozenie_id, dekret_id) VALUES ('2026-12', ?, ?)",
+        "INSERT INTO wynagrodzenie_platnika_dra (okres, zlozenie_id, dekret_id, kwota, data_zdarzenia) "
+        "VALUES ('2026-12', ?, ?, '500.00', '2027-01-10')",
         (zlozenie_id, dekret_id),
     )
 
@@ -743,3 +746,7 @@ def test_storno_dekretu_wynagrodzenia_dra_zostawia_pozycje_w_skrzynce(spolka):
     ).fetchone()
     assert wiersz[0] is None
     assert wiersz[1] == f"dekret {dekret_id} stornowany"
+    # Skrzynka pokazuje pozycję wynagrodzenia płatnika za 2026-12 z kwotą i przyczyną braku.
+    (pozycja,) = uslugi_skrzynka._pozycje_wynagrodzenia_platnika_nieujetego(conn)
+    assert pozycja.identyfikator == "kontrola:wynagrodzenie-platnika:2026-12"
+    assert pozycja.tytul == "Wynagrodzenie płatnika 500.00 zł nie jest w księgach"
