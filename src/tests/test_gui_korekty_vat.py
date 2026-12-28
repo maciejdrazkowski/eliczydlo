@@ -7,7 +7,7 @@ Prawdziwy `WatekBazy` i prawdziwe usługi. Przycisk pojazdu zakłada ten sam wie
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -17,7 +17,7 @@ pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
 from eliczydlo.core import config as core_config
-from eliczydlo.core import db
+from eliczydlo.core import db, zegar
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.gui.dialogi_korekty_vat import PanelKorektVat
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -500,7 +500,9 @@ def test_terminy_vat26_bez_pojazdow_mowi_brak_terminow(qtbot, tmp_path, pomost_z
     assert panel._przycisk_terminy.isEnabled()
 
 
-def test_terminy_vat26_pokazuje_termin_wpisanego_pojazdu(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+def test_terminy_vat26_pokazuje_termin_wpisanego_pojazdu(qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch):
+    # Zegar stoi przed terminem 25.02.2027 (wiersz z „po terminie” zależy od dnia), więc wynik nie zależy od daty uruchomienia.
+    monkeypatch.setattr(zegar, "teraz", lambda: datetime(2027, 1, 20, 10, 0).astimezone())
     # Pojazd wpisany usługą przed otwarciem panelu: wiersz terminu VAT-26 z datą i numerem faktury.
     # Termin ma tylko pojazd wyłącznie do działalności z ewidencją (art. 86a ust. 12), stąd 100 % z ewidencją.
     cfg, sciezka_bazy = _podmiot(tmp_path)

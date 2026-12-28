@@ -14,12 +14,13 @@ czerwieni `test_pojazd_z_formularza_z_podstawami_zapisuje_kolumny_i_srodek` (for
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
+from eliczydlo.core import zegar
 from eliczydlo.uslugi import korekty_vat
 from tests.conftest import kontekst_testowy, oznacz_profil_vat
 from tests.test_rejestr_vat_model import (
@@ -721,7 +722,9 @@ def test_terminy_vat26_na_stronie_bez_pojazdow_mowia_brak_terminow(klient, csrf_
     assert "Brak wpisanych pojazdów" not in odp.text
 
 
-def test_terminy_vat26_na_stronie_pokazuja_termin_wpisanego_pojazdu(klient, csrf_sesji, baza_ksiegowa):
+def test_terminy_vat26_na_stronie_pokazuja_termin_wpisanego_pojazdu(klient, csrf_sesji, baza_ksiegowa, monkeypatch):
+    # Zegar przed terminem 25.02.2027, więc wiersz nie ma znacznika po terminie, niezależnie od dnia uruchomienia.
+    monkeypatch.setattr(zegar, "teraz", lambda: datetime(2027, 1, 20, 10, 0).astimezone())
     zasiej_obrot_roku_poprzedniego(baza_ksiegowa, 2027)
     # Ta sama usługa co CLI `korekty-vat vat26` i okno: termin z tej samej treści wiersza.
     faktura = _dodaj_fakture_zakupu(
