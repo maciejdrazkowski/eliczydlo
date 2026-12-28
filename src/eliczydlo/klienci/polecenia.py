@@ -7038,12 +7038,12 @@ def rozdziel_zaplate_zakupu(
     kontekst: Kontekst,
     zaplata_mpp: bool | None = None,
     zgoda_na_nadplate: bool = False,
-) -> None:
+) -> WynikRozstrzygniecia:
     """Rozdział wydatku z wyciągu na kilka faktur zakupu w złotych (`bank rozdziel-zakupu`, okno i strona). Kwoty idą
     jako tekst, jak w `zatwierdz_dopasowanie`. `zaplata_mpp` to odpowiedź na przelew (`None` = brak odpowiedzi, bez
-    wartości domyślnej). Cienki wrapper na `uslugi.bank.rozdziel_zaplate_zakupu`; `cfg` nieużywane
-    (sygnatura jednolita z resztą wątku roboczego)."""
-    uslugi_bank.rozdziel_zaplate_zakupu(
+    wartości domyślnej). Cienki wrapper na `uslugi.bank.rozdziel_zaplate_zakupu`: zwraca pliki eksportu i ostrzeżenia."""
+    return uslugi_bank.rozdziel_zaplate_zakupu(
+        cfg,
         conn,
         pozycja_id,
         przydzialy=[(faktura_id, parsuj_kwote(kwota)) for faktura_id, kwota in przydzialy],
@@ -7055,10 +7055,10 @@ def rozdziel_zaplate_zakupu(
 
 def cofnij_rozdzial_zakupu(
     cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst
-) -> None:
+) -> WynikRozstrzygniecia:
     """Cofnięcie rozdziału wydatku na faktury zakupu (`bank cofnij-rozdzial-zakupu`, okno i strona). Cienki wrapper
-    na `uslugi.bank.cofnij_rozdzial_zakupu`; `cfg` nieużywane, jak wyżej."""
-    uslugi_bank.cofnij_rozdzial_zakupu(conn, pozycja_id, kontekst=kontekst)
+    na `uslugi.bank.cofnij_rozdzial_zakupu`."""
+    return uslugi_bank.cofnij_rozdzial_zakupu(cfg, conn, pozycja_id, kontekst=kontekst)
 
 
 def oznacz_bez_dopasowania(
@@ -7090,9 +7090,9 @@ def cofnij_brak_dopasowania(
 
 def cofnij_przypisanie(
     cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst
-) -> list[Path]:
+) -> WynikRozstrzygniecia:
     """Cofnięcie przypisania pozycji wyciągu do faktury (`bank cofnij-przypisanie`, okno i strona). Cienki wrapper
-    na `uslugi.bank.cofnij_przypisanie`; zwraca pliki wyciągów zregenerowane po cofnięciu."""
+    na `uslugi.bank.cofnij_przypisanie`; zwraca pliki eksportu po cofnięciu i ostrzeżenia, gdy plik się nie zapisał."""
     return uslugi_bank.cofnij_przypisanie(cfg, conn, pozycja_id, kontekst=kontekst)
 
 
@@ -7104,11 +7104,11 @@ def rozdziel_wplate(
     przydzialy: list[tuple[int, str]],
     kontekst: Kontekst,
     zgoda_na_nadplate: bool = False,
-) -> None:
+) -> WynikRozstrzygniecia:
     """Rozdział wpłaty z wyciągu na kilka faktur sprzedaży w złotych (`bank rozdziel`, okno i strona). Kwoty idą
-    jako tekst, jak w `zatwierdz_dopasowanie`. Cienki wrapper na `uslugi.bank.rozdziel_wplate`; `cfg` nieużywane
-    (sygnatura jednolita z resztą wątku roboczego)."""
-    uslugi_bank.rozdziel_wplate(
+    jako tekst, jak w `zatwierdz_dopasowanie`. Cienki wrapper na `uslugi.bank.rozdziel_wplate`."""
+    return uslugi_bank.rozdziel_wplate(
+        cfg,
         conn,
         pozycja_id,
         przydzialy=[(faktura_id, parsuj_kwote(kwota)) for faktura_id, kwota in przydzialy],
@@ -7276,11 +7276,7 @@ def importuj_mt940_z_bajtow(
     uda (parser odmawia, błąd bazy), kopia jest usuwana: na dysku nie
     zostaje wyciąg, którego nie ma w bazie."""
     sciezka = _zapisz_kopie_wyciagu(cfg, nazwa_pliku, tresc)
-    try:
-        return importuj_mt940_wyciagu(cfg, conn, sciezka, kontekst=kontekst)
-    except BaseException:
-        sciezka.unlink(missing_ok=True)
-        raise
+    return uslugi_bank.importuj_mt940_i_eksportuj(cfg, conn, sciezka, kontekst=kontekst, kopia=True)
 
 
 def _zapisz_kopie_wyciagu(cfg: Konfiguracja, nazwa_pliku: str, tresc: bytes) -> Path:
@@ -7337,11 +7333,9 @@ def importuj_csv_wyciagu_z_bajtow(
     odmówi, kopia jest usuwana, żeby na dysku nie został wyciąg, którego nie ma w bazie.
     Zwraca ten sam wynik co `importuj_csv_wyciagu`, bo okno zdalne dostaje wynik zastępcy."""
     sciezka = _zapisz_kopie_wyciagu(cfg, nazwa, zawartosc)
-    try:
-        return importuj_csv_wyciagu(cfg, conn, sciezka, kontekst=kontekst, rachunek_wlasny=rachunek_wlasny)
-    except BaseException:
-        sciezka.unlink(missing_ok=True)
-        raise
+    return uslugi_bank.importuj_csv_i_eksportuj(
+        cfg, conn, sciezka, kontekst=kontekst, rachunek_wlasny=rachunek_wlasny, kopia=True
+    )
 
 
 def ustaw_walute_rachunku(
@@ -10239,6 +10233,14 @@ def pobierz_podsumowanie_zamkniecia(
     return uslugi_rozliczenie.podsumowanie_zamkniecia(cfg, conn, okres)
 
 
+def pobierz_artefakty_miesiaca(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+) -> tuple[uslugi_rozliczenie.Artefakt, ...]:
+    """Czysty odczyt — pliki, które proces miesiąca zostawia, dla pobrania z listy artefaktów. Bez reszty
+    podsumowania, żeby pobranie nie liczyło kroków, których nie potrzebuje."""
+    return uslugi_rozliczenie.artefakty_miesiaca(cfg, conn, okres)
+
+
 # ---: Podatki > Rozliczenie roczne -----------------
 
 
@@ -12419,15 +12421,29 @@ def usun_okres_obrotowy(
 
 
 def zamknij_okres(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int, *, kontekst: Kontekst
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres_id: int,
+    *,
+    data_zatwierdzenia: date | None,
+    kontekst: Kontekst,
+    bez_zatwierdzenia: bool = False,
 ) -> WynikZamknieciaOkresu:
     """„Zamknij okres” (okno, strona, CLI): ta sama funkcja co `ksiegi zamknij`.
     NIEODWRACALNE: wynik idzie na 860, okres dostaje pieczęć i przestaje przyjmować dekrety.
-    Wynik niesie pieczęć, żeby ekran mógł ją pokazać.
+    Wynik niesie pieczęć, żeby ekran mogł ją pokazać. `data_zatwierdzenia` to dzień zatwierdzenia
+    sprawozdania, wymagany przed każdą bramką.
 
     Bramkę i pieczęć składa `uslugi.rozliczenie.zamknij_okres_obrotowy`, więc odmowa jest ta sama
     z każdego klienta. Ten adapter tylko przekazuje wynik dalej."""
-    return uslugi_rozliczenie.zamknij_okres_obrotowy(cfg, conn, okres_id, kontekst=kontekst)
+    return uslugi_rozliczenie.zamknij_okres_obrotowy(
+        cfg,
+        conn,
+        okres_id,
+        data_zatwierdzenia=data_zatwierdzenia,
+        kontekst=kontekst,
+        bez_zatwierdzenia=bez_zatwierdzenia,
+    )
 
 
 def wycen_zobowiazania_walutowe(

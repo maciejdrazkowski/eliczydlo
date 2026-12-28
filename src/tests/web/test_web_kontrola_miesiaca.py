@@ -55,9 +55,9 @@ def test_zakonczenie_kontroli_odmowa_zwalnia_token_do_poprawki(klient, csrf_sesj
     """Krok 3 z problemem to odmowa przed zapisem: nic nie idzie do dziennika, więc ten sam token wykonuje
     zakończenie po usunięciu problemu."""
     przed = liczba_dziennika(baza_ksiegowa, "kontrola_miesiaca.zakonczona")
-    oryginalny = uslugi_rozliczenie.stan_miesiaca
-    stan_z_problemem = SimpleNamespace(kroki=(None, None, SimpleNamespace(problemy=("problem testowy",))))
-    monkeypatch.setattr(uslugi_rozliczenie, "stan_miesiaca", lambda *_a, **_k: stan_z_problemem)
+    oryginalny = uslugi_rozliczenie.bramka_miesiaca
+    bramka_z_problemem = SimpleNamespace(problemy_kroku3=("problem testowy",))
+    monkeypatch.setattr(uslugi_rozliczenie, "bramka_miesiaca", lambda *_a, **_k: bramka_z_problemem)
     monkeypatch.setattr(
         uslugi_rozliczenie, "_komunikat_kontrola_niegotowa", lambda _okres, _problemy: "Kontrola niegotowa (test)."
     )
@@ -66,7 +66,7 @@ def test_zakonczenie_kontroli_odmowa_zwalnia_token_do_poprawki(klient, csrf_sesj
     klient.post("/kontrola/zakoncz", data=dane)
     assert liczba_dziennika(baza_ksiegowa, "kontrola_miesiaca.zakonczona") == przed
 
-    monkeypatch.setattr(uslugi_rozliczenie, "stan_miesiaca", oryginalny)
+    monkeypatch.setattr(uslugi_rozliczenie, "bramka_miesiaca", oryginalny)
     poprawna = klient.post("/kontrola/zakoncz", data=dane)
     assert poprawna.status_code == 200, poprawna.text
     assert liczba_dziennika(baza_ksiegowa, "kontrola_miesiaca.zakonczona") == przed + 1

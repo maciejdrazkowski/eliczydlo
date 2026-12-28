@@ -346,6 +346,8 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         # Podsumowanie zamknięcia niesie artefakty (JPK, eksport KPiR), a `gotowy` sprawdza dysk serwera,
         # gdzie te pliki leżą; kopia laptopa ich nie ma, więc odczyt idzie na serwer.
         "pobierz_podsumowanie_zamkniecia",
+        # Pobranie artefaktu z tej listy wysyła plik z dysku serwera, więc lista artefaktów też idzie na serwer.
+        "pobierz_artefakty_miesiaca",
         # Lista dat zdarzeń z numerami wpisów do wycofania: numer ma być ten sam, który widzi serwer.
         "zdarzenia_podmiotu_z_id",
         # Sytuacje liczą zaległości (XML zakupów i faktur leżą na serwerze) i skrzynkę pracy

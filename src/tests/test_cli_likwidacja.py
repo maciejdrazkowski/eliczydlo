@@ -79,6 +79,7 @@ def test_cli_otwiera_likwidacje_i_skraca_okres_dniem_przed(spolka, capsys: pytes
     assert kod == 0
     assert "Likwidacja otwarta 2026-09-30" in wydruk
     assert "Okres „2026” kończy się 2026-09-29 i jest nadal otwarty: zamknij go poleceniem `ksiegi zamknij --okres " in wydruk
+    assert "--zatwierdzono <data zatwierdzenia>` albo, bez daty, `--bez-zatwierdzenia`" in wydruk
     assert _zapytaj(spolka.sciezka_bazy, "SELECT data_do, status FROM okres_obrotowy WHERE nazwa = '2026'") == [
         ("2026-09-29", "otwarty")
     ]

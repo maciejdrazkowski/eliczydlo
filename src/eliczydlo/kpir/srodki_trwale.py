@@ -179,6 +179,11 @@ def _komunikat_brak_potwierdzenia_placowki(srodek_trwaly_id: int, kst: str) -> s
     )
 
 
+def brak_potwierdzenia_placowki(kst: str, rodzaj_skladnika: str | None, potwierdzenie_placowki: int | None) -> bool:
+    """Czy odpis jest wstrzymany, bo KST 110 nie ma potwierdzenia placówki. Ta sama reguła co przy odpisie."""
+    return _wymaga_potwierdzenia_placowki(kst, rodzaj_skladnika) and potwierdzenie_placowki is None
+
+
 def kst_nieamortyzowany(kst: str) -> bool:
     """Budynki i lokale mieszkalne (KST 11x poza 110, 122) nie podlegają amortyzacji (art. 22c pkt 2
     ustawy o PIT). Program nie przyjmuje ich do ewidencji i nie liczy dla nich odpisu, nawet
@@ -1202,7 +1207,7 @@ def zaksieguj_odpis(conn: sqlite3.Connection, srodek_trwaly_id: int, miesiac: st
             raise ValueError(f"Brak środka trwałego id={srodek_trwaly_id}")
         if kst_nieamortyzowany(srodek["kst"]):
             raise KpirError(_komunikat_nieamortyzowany(srodek["kst"]), kod="kpir.kst_nieamortyzowany")
-        if _wymaga_potwierdzenia_placowki(srodek["kst"], srodek["rodzaj_skladnika"]) and srodek["potwierdzenie_placowki"] is None:
+        if brak_potwierdzenia_placowki(srodek["kst"], srodek["rodzaj_skladnika"], srodek["potwierdzenie_placowki"]):
             raise KpirError(
                 _komunikat_brak_potwierdzenia_placowki(srodek_trwaly_id, srodek["kst"]),
                 kod="kpir.placowka_bez_potwierdzenia",

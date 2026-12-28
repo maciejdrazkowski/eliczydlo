@@ -534,6 +534,13 @@ def _wypisz_eksport(pliki) -> None:
         print(f"  eksport: {p}")
 
 
+def _wypisz_rozstrzygniecie(wynik) -> None:
+    """Ostrzeżenia i pliki eksportu wyniku rozstrzygnięcia bankowego (`uslugi.bank.WynikRozstrzygniecia`)."""
+    for ostrzezenie in wynik.ostrzezenia:
+        print(f"OSTRZEŻENIE: {ostrzezenie}")
+    _wypisz_eksport(wynik.eksport)
+
+
 def _wypisz_wizualizacje(w) -> None:
     """Co się stało z PDF-em faktury po tym, jak numer KSeF dojechał
     później niż sam dokument (`uslugi.faktury.OdswiezenieWizualizacji`).
@@ -1323,7 +1330,8 @@ def _polecenie_ksiegi_likwidacja_otworz(args: argparse.Namespace) -> int:
         stan_przed = "był już zamknięty"
     else:
         stan_przed = (
-            f"jest nadal otwarty: zamknij go poleceniem `ksiegi zamknij --okres {wynik.okres_przed_id}`"
+            f"jest nadal otwarty: zamknij go poleceniem `ksiegi zamknij --okres {wynik.okres_przed_id} "
+            "--zatwierdzono <data zatwierdzenia>` albo, bez daty, `--bez-zatwierdzenia`"
         )
     print(
         f"Likwidacja otwarta {wynik.data_otwarcia.isoformat()} (zdarzenie nr {wynik.likwidacja_id}).\n"
@@ -2348,6 +2356,8 @@ def _polecenie_ksiegi_zamknij(args: argparse.Namespace) -> int:
         cfg,
         conn,
         args.okres,
+        data_zatwierdzenia=args.zatwierdzono,
+        bez_zatwierdzenia=args.bez_zatwierdzenia,
         kontekst=_kontekst(cfg, f"ksiegi zamknij okres {args.okres}"),
     )
     conn.close()
@@ -11435,7 +11445,7 @@ def _polecenie_rozliczenie_domknij(args: argparse.Namespace) -> int:
     """Miękkie domknięcie miesiąca ksiąg rachunkowych.
 
     Kod wyjścia 0 znaczy „ślad powstał", a nie „miesiąc zapieczętowany":
-    pieczęć stawia dopiero `ksiegi zamknij --okres N` i obejmuje CAŁY
+    pieczęć stawia dopiero `ksiegi zamknij --okres N --zatwierdzono RRRR-MM-DD` i obejmuje CAŁY
     okres obrotowy. Wydruk mówi to wprost, żeby kod 0 nie został wzięty
     za coś, czym nie jest."""
     from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
@@ -11464,7 +11474,7 @@ def _polecenie_rozliczenie_domknij(args: argparse.Namespace) -> int:
     )
     print(
         "To NIE jest pieczęć: dopisanie dekretu do tego miesiąca nadal jest "
-        "możliwe, a księgi za okres obrotowy zamyka `ksiegi zamknij --okres N`."
+        "możliwe, a księgi za okres obrotowy zamyka `ksiegi zamknij --okres N --zatwierdzono RRRR-MM-DD`."
     )
     if obchodzone:
         print(f"Domknięto WBREW {len(obchodzone)} blokadom obchodzalnym:")
@@ -11678,6 +11688,7 @@ def _polecenie_bank_import(args: argparse.Namespace) -> int:
     from pathlib import Path
 
     from eliczydlo.klienci import polecenia as klienci_polecenia
+    from eliczydlo.uslugi import bank as uslugi_bank
 
     sciezka_pliku = Path(args.plik)
     if not sciezka_pliku.is_file():
@@ -11714,6 +11725,8 @@ def _polecenie_bank_import(args: argparse.Namespace) -> int:
     print(f"Wyciąg {sciezka_pliku.name}: {wynik.liczba_pozycji} pozycji w pliku.")
     print(f"  zaimportowane:        {len(wynik.zaimportowane)}")
     print(f"  pominięte duplikaty:  {wynik.pominiete_duplikaty}")
+    if wynik.mozliwe_duplikaty:
+        print(f"UWAGA: {uslugi_bank.zdanie_o_mozliwych_duplikatach(wynik.mozliwe_duplikaty)}")
     if wynik.ostrzezenie_eksportu:
         print(f"OSTRZEŻENIE: {wynik.ostrzezenie_eksportu}")
     _wypisz_eksport(wynik.eksport)
@@ -11755,7 +11768,7 @@ def _polecenie_bank_cofnij_przypisanie(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        pliki = uslugi_bank.cofnij_przypisanie(
+        wynik = uslugi_bank.cofnij_przypisanie(
             cfg, conn, args.pozycja, kontekst=_kontekst(cfg, f"bank cofnij-przypisanie --pozycja {args.pozycja}")
         )
     except (BankError, KpirError, NieprawidloweDaneError) as e:
@@ -11763,7 +11776,7 @@ def _polecenie_bank_cofnij_przypisanie(args: argparse.Namespace) -> int:
         conn.close()
         return 1
     print(f"Pozycja {args.pozycja}: przypisanie cofnięte, pozycja wróciła do nierozliczonych.")
-    _wypisz_eksport(pliki)
+    _wypisz_rozstrzygniecie(wynik)
     conn.close()
     return 0
 
@@ -11810,7 +11823,8 @@ def _polecenie_bank_rozdziel(args: argparse.Namespace) -> int:
         przydzialy = [
             (id_faktury, parsuj_kwote(kwota)) for id_faktury, kwota in (_przydzial_z_napisu(n) for n in args.faktury)
         ]
-        uslugi_bank.rozdziel_wplate(
+        wynik = uslugi_bank.rozdziel_wplate(
+            cfg,
             conn,
             args.pozycja,
             przydzialy=przydzialy,
@@ -11822,6 +11836,7 @@ def _polecenie_bank_rozdziel(args: argparse.Namespace) -> int:
         conn.close()
         return 1
     print(f"Pozycja {args.pozycja}: wpłata rozdzielona na {len(przydzialy)} faktur sprzedaży.")
+    _wypisz_rozstrzygniecie(wynik)
     conn.close()
     return 0
 
@@ -11895,7 +11910,8 @@ def _polecenie_bank_rozdziel_zakupu(args: argparse.Namespace) -> int:
         przydzialy.append((int(faktura), parsuj_kwote(kwota.strip())))
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_bank.rozdziel_zaplate_zakupu(
+        wynik = uslugi_bank.rozdziel_zaplate_zakupu(
+            cfg,
             conn,
             args.pozycja,
             przydzialy=przydzialy,
@@ -11909,6 +11925,7 @@ def _polecenie_bank_rozdziel_zakupu(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(f"Pozycja {args.pozycja}: zapisano rozdział na {len(przydzialy)} faktur zakupu.")
+    _wypisz_rozstrzygniecie(wynik)
     return 0
 
 
@@ -11919,8 +11936,8 @@ def _polecenie_bank_cofnij_rozdzial_zakupu(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_bank.cofnij_rozdzial_zakupu(
-            conn, args.pozycja, kontekst=_kontekst(cfg, f"bank cofnij-rozdzial-zakupu --pozycja {args.pozycja}")
+        wynik = uslugi_bank.cofnij_rozdzial_zakupu(
+            cfg, conn, args.pozycja, kontekst=_kontekst(cfg, f"bank cofnij-rozdzial-zakupu --pozycja {args.pozycja}")
         )
     except BankError as e:
         print(f"ODMOWA: {e}")
@@ -11928,6 +11945,7 @@ def _polecenie_bank_cofnij_rozdzial_zakupu(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(f"Pozycja {args.pozycja}: cofnięto rozdział zapłaty zakupu.")
+    _wypisz_rozstrzygniecie(wynik)
     return 0
 
 
@@ -12000,7 +12018,7 @@ def _polecenie_bank_mpp(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        klienci_polecenia.ustaw_znacznik_mpp(
+        wynik = klienci_polecenia.ustaw_znacznik_mpp(
             cfg,
             conn,
             args.pozycja,
@@ -12014,6 +12032,7 @@ def _polecenie_bank_mpp(args: argparse.Namespace) -> int:
         return 1
 
     print(f"Pozycja {args.pozycja}: znacznik MPP {'tak' if args.mpp else 'nie'}.")
+    _wypisz_rozstrzygniecie(wynik)
     conn.close()
     return 0
 
@@ -13320,7 +13339,7 @@ def _polecenie_bank_zlecenie(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        klienci_polecenia.ustaw_date_zlecenia(
+        wynik = klienci_polecenia.ustaw_date_zlecenia(
             cfg,
             conn,
             args.pozycja,
@@ -13333,6 +13352,7 @@ def _polecenie_bank_zlecenie(args: argparse.Namespace) -> int:
         return 1
 
     print(f"Pozycja wyciągu {args.pozycja}: data zlecenia {args.data}.")
+    _wypisz_rozstrzygniecie(wynik)
     conn.close()
     return 0
 
@@ -21541,6 +21561,20 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ksiegi_zamknij.add_argument(
         "--okres", type=int, required=True,
         help="identyfikator okresu obrotowego (pokazuje go `ksiegi okres lista`)",
+    )
+    grupa_zatwierdzenia = ksiegi_zamknij.add_mutually_exclusive_group(required=True)
+    grupa_zatwierdzenia.add_argument(
+        "--zatwierdzono", type=date.fromisoformat, metavar="RRRR-MM-DD",
+        help=(
+            "dzień zatwierdzenia sprawozdania (uchwała); po dniu bilansowym okresu i nie później niż dziś"
+        ),
+    )
+    grupa_zatwierdzenia.add_argument(
+        "--bez-zatwierdzenia", action="store_true",
+        help=(
+            "zamknij okres przed likwidacją albo przed ogłoszeniem upadłości bez daty zatwierdzenia; "
+            "program nie zapisze uchwały ani nie liczy terminu KRS"
+        ),
     )
 
     ksiegi_wycena_parser = ksiegi_sub.add_parser(

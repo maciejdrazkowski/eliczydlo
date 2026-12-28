@@ -441,6 +441,9 @@ _TYLKO_OKNO: dict[Klucz, str] = {
     ("eliczydlo.uslugi.rozliczenie", "podsumowanie_zamkniecia"): (
         "podsumowanie przed domknięciem; CLI daje `rozliczenie status`"
     ),
+    ("eliczydlo.uslugi.rozliczenie", "artefakty_miesiaca"): (
+        "lista artefaktów kroku 7 do pobrania z okna; tylko odczyt, bez zapisu pliku w tej funkcji"
+    ),
     ("eliczydlo.uslugi.rozliczenie", "waliduj_gotowosc_roku"): (
         "podgląd gotowości roku; `kpir zamknij-rok` woła tę samą funkcję w "
         "`uslugi.kpir` i odmawia z jej komunikatem"
