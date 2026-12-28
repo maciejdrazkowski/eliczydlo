@@ -1251,7 +1251,7 @@ def test_zastepcza_z_formularza_przechodzi_przez_kolejke_worker_i_v7m_za_maj(
 
     def _wyslij(_base_url, _sesja, xml_bytes, client=None, conn=None):
         return ksef_wyslij.WynikWysylki(
-            session_ref="ZAST-SESJA", nr_ksef="ZAST-KSEF-0001", upo_ref=None, upo_xml=None,
+            session_ref="ZAST-SESJA", nr_ksef="1122003017-260825-ABCDEF123456-01", upo_ref=None, upo_xml=None,
             status_kod=200, status_opis="OK",
         )
 
