@@ -1621,6 +1621,9 @@ def _polecenie_ksiegi_dekret_storno(args: argparse.Namespace) -> int:
         f"{args.dekret} (kwoty ujemne po tych samych stronach, obroty kont "
         "nie rosną)."
     )
+    zdanie = uslugi_ksiegi.zdanie_o_wplacie_po_stornie(conn, args.dekret)
+    if zdanie is not None:
+        print(zdanie)
     _wypisz_eksport(eksport)
     conn.close()
     return 0

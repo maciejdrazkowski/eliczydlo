@@ -165,6 +165,7 @@ __all__ = [
     "saldo_konta",
     "sprawozdanie",
     "stornuj_dekret",
+    "zdanie_o_wplacie_po_stornie",
     "stornuj_dekret_i_eksportuj",
     "uzupelnij_dowod_dekretu",
     "uzupelnij_dowod_dekretu_i_eksportuj",
@@ -799,6 +800,19 @@ def _odmow_gdy_wplata_do_usuniecia(conn: sqlite3.Connection, dekret_id: int) -> 
         "razem z usunięciem. Dekret NIE został stornowany.",
         kod="ksiegi.dekret_wplaty",
     )
+
+
+def zdanie_o_wplacie_po_stornie(conn: sqlite3.Connection, dekret_id: int) -> str | None:
+    """Zdanie dla wpłaty, której dekret stornowano, a która dalej wskazuje ten dekret.
+
+    Wpłata zostaje w rejestrze, gdy jej nie dało się usunąć, więc zapłatę trzeba zaksięgować ponownie. CLI, okno i strona
+    dopisują to zdanie do komunikatu storna. `None`, gdy takiej wpłaty nie ma albo dekret nie jest stornowany."""
+    wiersz = conn.execute(
+        "SELECT w.id FROM wplata AS w JOIN dekret AS d ON d.id = w.dekret_id "
+        "WHERE w.dekret_id = ? AND d.status = 'stornowany'",
+        (dekret_id,),
+    ).fetchone()
+    return None if wiersz is None else _zdanie_wplata_zostaje(int(wiersz[0]))
 
 
 def _zdanie_wplata_zostaje(wplata_id: int) -> str:
