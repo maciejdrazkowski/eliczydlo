@@ -230,6 +230,15 @@ def odnotuj_zlozenie_dra_rca(
             zlozono=date.fromisoformat(zlozono[:10]),
             plik_dra=sciezka.read_bytes(),
         )
+    # Import leniwy: eksport potrzebny dopiero wtedy, gdy coś ujęto w księgach.
+    from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
+
+    if conn.execute(
+        "SELECT 1 FROM wynagrodzenie_platnika_dra "
+        "WHERE okres = ? AND (kpir_wpis_id IS NOT NULL OR dekret_id IS NOT NULL)",
+        (okres,),
+    ).fetchone() is not None:
+        eksportuj_po_zmianie(cfg, conn, date.fromisoformat(zlozono[:10]).year)
     return WynikZlozeniaDra(
         zlozenie_id=zlozenie_id,
         zdanie=(
