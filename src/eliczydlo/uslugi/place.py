@@ -3106,7 +3106,7 @@ def _dodaj_pozycje_bez_plikow(
 ) -> WynikPozycjiListy:
     """Liczy pozycję dla umowy i dopisuje ją do roboczej listy. Wynik niesie `id` pozycji i uwagi bez odmowy
     (np. zero wpłat PPK z wieku 55+ bez wniosku). `brutto_tekst` to wynagrodzenie
-    w gotówce (0 tylko przy zasiłku płatnika w tym miesiącu); `natura_tekst` to świadczenie w naturze bez samochodu, `samochod` to silnik
+    w gotówce (0 tylko przy zasiłku płatnika w tym miesiącu albo gdy pozycja niesie ekwiwalent za urlop); `natura_tekst` to świadczenie w naturze bez samochodu, `samochod` to silnik
     samochodu służbowego (`SILNIKI_SAMOCHODU`), `samochod_dni_tekst` to dni prywatnego użycia
     w części miesiąca (pusto = cały miesiąc), `autorskie_tekst` to część gotówki z praw autorskich.
     `godziny_tekst` (zlecenie) jest wejściem pozycji, wymaganym tylko tam, gdzie przepis je wymaga.
@@ -3153,10 +3153,12 @@ def _dodaj_pozycje_bez_plikow(
             # wpłaty wchodzi do jednej listy, więc ta pozycja liczy się z przychodem PPK równym 0.
             ppk_przychod = Decimal(0)
     ma_przychod_ppk = ppk_przychod is not None and ppk_przychod > 0
-    # Zasiłek płatnika albo przychód PPK bez wynagrodzenia w miesiącu to pozycja z brutto 0.
+    ekwiwalent = lista_plac.ekwiwalent_listy(conn, lista_id, umowa_id)
+    # Zasiłek płatnika, przychód PPK bez wynagrodzenia i ekwiwalent za urlop to pozycje, w których brutto
+    # z wejścia może być zero. Ekwiwalent wchodzi do brutto niżej.
     brutto = (
         _nieujemna_kwota(brutto_tekst, "Brutto")
-        if zasilek_platnika or ma_przychod_ppk
+        if zasilek_platnika or ma_przychod_ppk or ekwiwalent is not None
         else _kwota(brutto_tekst, "Brutto")
     )
     data_rachunku: date | None = None
@@ -3179,7 +3181,6 @@ def _dodaj_pozycje_bez_plikow(
                 "Dni przepracowane to liczba całkowita od 1 do 31.", kod="place.dni"
             )
         dni_przepracowane = int(dni_przepracowane_tekst)
-    ekwiwalent = lista_plac.ekwiwalent_listy(conn, lista_id, umowa_id)
     if ekwiwalent is not None:
         if ekwiwalent.podstawa_miesieczna is None:
             raise NieprawidloweDaneError(
