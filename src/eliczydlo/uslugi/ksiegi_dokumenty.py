@@ -1009,19 +1009,6 @@ def dokoncz_dekretacje(
                     },
                     encja_id=faktura.faktura_id,
                 )
-        if nie_dokonczono is None:
-            with transakcja(conn):
-                core_dziennik.zapisz(
-                    conn,
-                    operacja="faktura_dokonczenie_dekretacji",
-                    encja="faktura_sprzedazy",
-                    dane_przed={"faktura_id": faktura.faktura_id},
-                    dane_po={
-                        "dekret_id": dekret_id,
-                        "rejestr_vat_id": rejestr_vat_id,
-                    },
-                    encja_id=faktura.faktura_id,
-                )
 
     return WynikDokonczeniaDekretacji(
         faktura=faktura,
