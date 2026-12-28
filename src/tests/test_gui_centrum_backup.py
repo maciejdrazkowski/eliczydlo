@@ -735,3 +735,35 @@ def test_sprawdz_integralnosc_przycisk_woła_usluge_i_pokazuje_wynik(
     assert len(wolania) == 1
     assert informacje[0][1] == "Sprawdzenie integralności"
     assert informacje[0][2] == "Wynik PRAGMA integrity_check: ok-testowy"
+
+
+def test_potwierdzenia_wysylki_do_chmury_wymieniaja_eksporty_i_zalaczniki(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Kopia i pliki wychodzą z eksportami z dane/eksport i załącznikami z dane/zalaczniki, więc każde
+    potwierdzenie wysyłki do chmury mówi o nich obok bazy albo plików bieżących. Odmowa w obu przypadkach nic
+    nie zleca. Na starym kodzie żaden z tekstów nie wspominał o załącznikach, więc asercja pada."""
+    cfg, watek = watek_gotowy
+    _cel_gotowy_do_wysylki(cfg, monkeypatch)
+    ekran = EkranCentrumBackup(cfg, watek)
+    qtbot.addWidget(ekran)
+    _zaznacz_pierwszy_zrzut(qtbot, ekran, pomost_zadan)
+
+    skutki: list[str] = []
+
+    def _potwierdz_anuluj(*args, **kwargs):
+        skutki.append(kwargs["skutki"])
+        return False
+
+    wolania: list[str] = []
+    monkeypatch.setattr(ekran_modul, "potwierdz_nieodwracalne", _potwierdz_anuluj)
+    monkeypatch.setattr(ekran_modul.polecenia, "wyslij_kopie_do_celow", lambda *a, **k: wolania.append("kopia"))
+    monkeypatch.setattr(ekran_modul.polecenia, "wyslij_pliki_do_celow", lambda *a, **k: wolania.append("pliki"))
+
+    ekran._przycisk_wyslij.click()
+    ekran._wyslij_pliki()
+
+    assert len(skutki) == 2
+    for tekst in skutki:
+        assert "załączniki" in tekst and "eksport" in tekst
+    assert wolania == []
