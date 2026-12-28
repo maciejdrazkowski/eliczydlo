@@ -654,6 +654,34 @@ def _opis_bez_wykonania(faktura: ksef_widok.WierszFakturyZakupu) -> str:
     )
 
 
+def _zakupy_roku(conn: sqlite3.Connection, rok: int) -> tuple[ksef_widok.WierszFakturyZakupu, ...]:
+    """Lista zakupów roku raz na blok `jeden_odczyt`: każdy miesiąc roku czyta ją osobno bez pamięci."""
+    return odczyt.raz(
+        ("_zakupy_roku", id(conn), rok),
+        lambda: ksef_widok.faktury_zakupu_roku(conn, rok),
+    )
+
+
+def _zakupy_miesiaca(conn: sqlite3.Connection, okres: str) -> tuple[ksef_widok.WierszFakturyZakupu, ...]:
+    """Zakupy miesiąca raz na blok `jeden_odczyt` (kolejność bez zmian)."""
+    return odczyt.raz(
+        ("_zakupy_miesiaca", id(conn), okres),
+        lambda: ksef_widok.faktury_zakupu_miesiaca(conn, okres),
+    )
+
+
+def _niezaksiegowane(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[ksef_widok.WierszFakturyZakupu, ...]:
+    """Faktury bez wpisu raz na blok `jeden_odczyt`. Tor ksiąg pyta o dekret, KPiR o wpis w KPiR."""
+    return odczyt.raz(
+        ("_niezaksiegowane", id(conn), id(cfg)),
+        lambda: tuple(
+            uslugi_ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn)
+            if _prowadzi_ksiegi(cfg)
+            else uslugi_faktury.niezaksiegowane(cfg, conn)
+        ),
+    )
+
+
 def _problemy_dokumenty(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, rok: int
 ) -> list[Problem]:
@@ -763,14 +791,17 @@ def _problemy_dokumenty(
     # Spółka liczy zakup dniem, którym dekret go datuje (`data_ksiegowa_zakupu`: dzień operacji, a gdy ten leży
     # w zamkniętym okresie, dzień wystawienia), więc przegląda rok następny. JDG (KPiR) zostaje przy dniu
     # wystawienia, jak dotąd.
-    zakupy = [f for r in (rok, rok + 1) for f in ksef_widok.faktury_zakupu_roku(conn, r)]
     if ksiegi_handlowe:
+        zakupy = [f for r in (rok, rok + 1) for f in _zakupy_roku(conn, r)]
         zakupy = [f for f in zakupy if not ksef_widok.wykonanie_nieustalone(f)]
         # Zakup bez dnia wykonania może leżeć w każdym miesiącu od początku do wystawienia, więc zgłasza go każdy
         # taki miesiąc, tak jak faktura bez daty blokuje każdy miesiąc. Nie datuje go wystawieniem.
         # W zamkniętym okresie zakup bez XML do tego miesiąca już nie wejdzie, więc go nie zgłasza.
         if not czy_miesiac_zamkniety(cfg, conn, okres):
             zakupy += ksef_widok.zakupy_bez_wykonania_od(conn, _granice_miesiaca(okres)[0])
+    else:
+        # JDG datuje zakup dniem wystawienia, więc lista miesiąca to cały zbiór do sprawdzenia.
+        zakupy = list(_zakupy_miesiaca(conn, okres))
     for faktura in zakupy:
         bez_wykonania = ksiegi_handlowe and ksef_widok.wykonanie_nieustalone(faktura)
         if not bez_wykonania:
@@ -1275,9 +1306,7 @@ def _problemy_ksiag(
     return problemy
 
 
-def _problemy_kontrola(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, rok: int
-) -> list[Problem]:
+def _problemy_kontrola(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> list[Problem]:
     """Krok 3 — jakość tego, co JUŻ jest w księdze.
 
     Rozdział z krokiem 1 idzie za ekranami: kafel „Kompletność
@@ -1309,12 +1338,7 @@ def _problemy_kontrola(
     ksiegi_handlowe = _prowadzi_ksiegi(cfg)
     problemy: list[Problem] = []
 
-    faktury_bez_wpisu = (
-        uslugi_ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn)
-        if ksiegi_handlowe
-        else uslugi_faktury.niezaksiegowane(cfg, conn)
-    )
-    for faktura in faktury_bez_wpisu:
+    for faktura in _niezaksiegowane(cfg, conn):
         # `miesiac is None` znaczy „faktura bez daty wystawienia" — kolumna
         # jest NULLowalna (migracja 0004), a `uslugi.faktury.niezaksiegowane`
         # celowo takiej faktury nie wyrzuca z listy. Traktujemy ja tak samo
@@ -1363,8 +1387,8 @@ def _problemy_kontrola(
             )
         )
 
-    for zakup in ksef_widok.faktury_zakupu_roku(conn, rok):
-        if zakup.data_wystawienia[:7] != okres or zakup.status_walidacji_xsd != "blad":
+    for zakup in _zakupy_miesiaca(conn, okres):
+        if zakup.status_walidacji_xsd != "blad":
             continue
         problemy.append(
             Problem(
@@ -1800,7 +1824,7 @@ def _bramka_miesiaca_z_bazy(cfg: Konfiguracja, conn: sqlite3.Connection, okres: 
     problemy_2 = _problemy_bank(conn, okres)
     if ksiegi_handlowe:
         problemy_2 = problemy_2 + _problemy_rozrachunkow(conn, okres)
-    problemy_3 = _problemy_kontrola(cfg, conn, okres, rok) + _problemy_profilu(cfg, conn, okres)
+    problemy_3 = _problemy_kontrola(cfg, conn, okres) + _problemy_profilu(cfg, conn, okres)
     problemy_5 = _problemy_wysylki(conn, okres)
 
     # Krok 5 — ekran Wysyłki pokazuje go jako „Zablokowane", gdy problemy
@@ -2104,12 +2128,13 @@ def waliduj_gotowosc_wysylki(
     księgi, braki konfiguracji). Dwie różne sygnatury na jedną parę
     bliźniaczych bram byłyby pułapką przy czytaniu; wołający
     (`wyslij_v7m_i_zapisz`) i tak `cfg` ma."""
-    blokujace = tuple(
-        p
-        for miesiac in _miesiace_bramki_wysylki(cfg, conn, okres)
-        for p in bramka_miesiaca(cfg, conn, miesiac).problemy
-        if p.blokuje_wysylke
-    )
+    with odczyt.jeden_odczyt(conn):
+        blokujace = tuple(
+            p
+            for miesiac in _miesiace_bramki_wysylki(cfg, conn, okres)
+            for p in bramka_miesiaca(cfg, conn, miesiac).problemy
+            if p.blokuje_wysylke
+        )
     if blokujace:
         raise RozliczenieError(
             _komunikat_wysylka_zablokowana(okres, blokujace), kod="rozliczenie.wysylka_zablokowana"
@@ -2235,15 +2260,17 @@ def _odmow_gdy_miesiace_niegotowe(
     cfg: Konfiguracja, conn: sqlite3.Connection, miesiace: list[str], etykieta: str
 ) -> None:
     wg_miesiaca: dict[str, tuple[Problem, ...]] = {}
-    for okres in miesiace:
-        bramka = bramka_miesiaca(cfg, conn, okres)
-        if bramka.poza_zakresem_ksiegi:
-            continue
-        blokujace = tuple(
-            p for p in bramka.problemy if p.blokuje_zamkniecie and not p.obchodzalna
-        )
-        if blokujace:
-            wg_miesiaca[okres] = blokujace
+    # Jeden blok na całą pętlę: lista zakupów roku i lista bez wpisu są czytane raz, a nie raz na miesiąc.
+    with odczyt.jeden_odczyt(conn):
+        for okres in miesiace:
+            bramka = bramka_miesiaca(cfg, conn, okres)
+            if bramka.poza_zakresem_ksiegi:
+                continue
+            blokujace = tuple(
+                p for p in bramka.problemy if p.blokuje_zamkniecie and not p.obchodzalna
+            )
+            if blokujace:
+                wg_miesiaca[okres] = blokujace
 
     if wg_miesiaca:
         raise RozliczenieError(

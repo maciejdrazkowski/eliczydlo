@@ -285,6 +285,11 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
     return _wiersze_zakupu(conn, "substr(f.data_wystawienia, 1, 4) = ?", (str(rok),))
 
 
+def faktury_zakupu_miesiaca(conn: sqlite3.Connection, okres: str) -> tuple[WierszFakturyZakupu, ...]:
+    """Faktury zakupu wystawione w miesiącu `okres` (RRRR-MM), ta sama kolejność co `faktury_zakupu_roku`."""
+    return _wiersze_zakupu(conn, "substr(f.data_wystawienia, 1, 7) = ?", (okres,))
+
+
 def _wiersze_zakupu(
     conn: sqlite3.Connection, warunek: str, parametry: tuple[object, ...]
 ) -> tuple[WierszFakturyZakupu, ...]:
