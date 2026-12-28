@@ -58,6 +58,7 @@ from eliczydlo.ksiegi import wycena_zobowiazan as ksiegi_wycena
 from eliczydlo.ksiegi import sprawozdanie as ksiegi_sprawozdanie
 from eliczydlo.ksiegi import sprawozdanie_xml as ksiegi_sprawozdanie_xml
 from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
+from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.ksiegi.amortyzacja import RataAmortyzacji, WynikOdpisu
 from eliczydlo.ksiegi.bilans_otwarcia import PozycjaBilansuOtwarcia
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
@@ -1740,7 +1741,8 @@ class _OdpisPonadLimit:
     okres_id: int
     okres_nazwa: str
     okres_do: date
-    zamkniety: bool
+    #: Złożony CIT-8 za rok początku okresu: tylko on zamyka odpis dla programu, pieczęć okresu nie.
+    cit8_zlozony: bool
     dzien: date
     nkup: Decimal
     wpisane: tuple[tuple[int, Decimal], ...] = ()
@@ -1888,7 +1890,7 @@ def _przeglad_odpisow(
                 okres_id=okres.id,
                 okres_nazwa=okres.nazwa,
                 okres_do=okres.data_do,
-                zamkniety=ksiegi_zamkniecie.czy_zamkniety(conn, okres.id),
+                cit8_zlozony=_cit8_zlozony(conn, okres),
                 dzien=dzien,
                 nkup=nadwyzka.nkup,
                 wpisane=wpisane,
@@ -1986,14 +1988,19 @@ def _zdanie_otwarty_z_innym_tytulem(srodek_trwaly_id: int, o: _OdpisPonadLimit) 
     return f"{wstep} {ten_sam} {inny_koszt}"
 
 
-def _zdanie_zamkniety_z_innym_tytulem(o: _OdpisPonadLimit) -> str:
-    """Odpis w okresie zamkniętym, na dekrecie którego jest nkup z innym tytułem. Program nic tu nie zmienia, więc
+def _cit8_zlozony(conn: sqlite3.Connection, okres: OkresObrotowy) -> bool:
+    """Czy za rok początku okresu złożono CIT-8. Tylko to zamyka ewidencję różnic, a pieczęć okresu nie."""
+    return zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8, str(okres.data_od.year))
+
+
+def _zdanie_cit8_z_innym_tytulem(o: _OdpisPonadLimit) -> str:
+    """Odpis za rok ze złożonym CIT-8, na dekrecie którego jest nkup z innym tytułem. Program nic tu nie zmienia, więc
     podaje, ile brakuje albo ile za dużo, osobno dla obu odczytań wpisu: ten sam limit albo inny koszt."""
     z_limitu = sum((kwota for _, kwota in o.wpisane), Decimal("0"))
     z_innego = sum((kwota for _, kwota in o.inne), Decimal("0"))
     suma = z_limitu + z_innego
     wstep = (
-        f"Za {o.miesiac} okres obrotowy „{o.okres_nazwa}” jest zamknięty, więc program nie zmienia w nim wpisów. "
+        f"Za {o.miesiac} złożono CIT-8 za okres obrotowy „{o.okres_nazwa}”, więc program nie zmienia wpisów na tym dekrecie. "
         f"Według napędu z limitu powinno być {formatuj_kwote(o.nkup)} zł. Na dekrecie odpisu są: {_opis_dekretu(o)}. "
         f"Sprawdź {_wiersz([i for i, _ in o.inne])}. "
     )
@@ -2004,7 +2011,7 @@ def _zdanie_zamkniety_z_innym_tytulem(o: _OdpisPonadLimit) -> str:
     inny_koszt = f"Jeżeli to inny koszt, z limitu jest {formatuj_kwote(z_limitu)} zł: {_ile(o.nkup - z_limitu)}."
     zamkniecie = ""
     if o.nkup != suma or o.nkup != z_limitu:
-        zamkniecie = " Różnicę poprawia się poza programem; gdy CIT-8 za ten rok jest złożony, złóż jego korektę."
+        zamkniecie = " Różnicę poprawia się poza programem: złóż korektę CIT-8 za ten rok."
     return f"{wstep}{ten_sam}{inny_koszt}{zamkniecie}"
 
 
@@ -2013,9 +2020,9 @@ def _podzial_odpisow(
 ) -> tuple[tuple[_OdpisPonadLimit, ...], tuple[_OdpisPonadLimit, ...], tuple[_OdpisPonadLimit, ...]]:
     """Odpisy z różnicą na trzy grupy: do naprawy programem (okres otwarty, na dekrecie tylko nkup z limitu), do decyzji
     człowieka (okres otwarty, na dekrecie inny tytuł) i poza programem (okres zamknięty)."""
-    naprawy = tuple(o for o in przeglad.ponad_limit if not o.zamkniety and not o.inne)
-    decyzje = tuple(o for o in przeglad.ponad_limit if not o.zamkniety and o.inne)
-    zamkniete = tuple(o for o in przeglad.ponad_limit if o.zamkniety)
+    naprawy = tuple(o for o in przeglad.ponad_limit if not o.cit8_zlozony and not o.inne)
+    decyzje = tuple(o for o in przeglad.ponad_limit if not o.cit8_zlozony and o.inne)
+    zamkniete = tuple(o for o in przeglad.ponad_limit if o.cit8_zlozony)
     return naprawy, decyzje, zamkniete
 
 
@@ -2094,14 +2101,14 @@ def _zdanie_zamkniete_poza(
         if not o.wszystkie:
             continue
         if o.inne:
-            czesci.append(_zdanie_zamkniety_z_innym_tytulem(o))
+            czesci.append(_zdanie_cit8_z_innym_tytulem(o))
             continue
         z_limitu = sum((kwota for _, kwota in o.wpisane), Decimal("0"))
         czesci.append(
-            f"Za {o.miesiac} okres obrotowy „{o.okres_nazwa}” jest zamknięty, więc program nie zmienia w nim wpisów. "
+            f"Za {o.miesiac} złożono CIT-8 za okres obrotowy „{o.okres_nazwa}”, więc program nie zmienia wpisów na tym dekrecie. "
             f"Według napędu z limitu powinno być {formatuj_kwote(o.nkup)} zł, a w ewidencji z limitu jest "
             f"{formatuj_kwote(z_limitu)} zł: {_ile(o.nkup - z_limitu)}. "
-            "Różnicę poprawia się poza programem; gdy CIT-8 za ten rok jest złożony, złóż jego korektę."
+            "Różnicę poprawia się poza programem: złóż korektę CIT-8 za ten rok."
         )
     if bez_reguly:
         czesci.append(
@@ -2273,7 +2280,7 @@ def _kanoniczny_odpis(o: _OdpisPonadLimit) -> dict[str, object]:
         "okres_id": o.okres_id,
         "dekret_id": o.dekret_id,
         "dzien": o.dzien.isoformat(),
-        "zamkniety": o.zamkniety,
+        "cit8_zlozony": o.cit8_zlozony,
         "nkup": _kwota_tekst(o.nkup),
         "wpisane": [[id_roznicy, _kwota_tekst(kwota)] for id_roznicy, kwota in o.wpisane],
         "inne": [[id_roznicy, _kwota_tekst(kwota)] for id_roznicy, kwota in o.inne],
