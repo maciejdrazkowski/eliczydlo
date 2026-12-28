@@ -1918,6 +1918,67 @@ def test_dwie_probe_za_okres_pytaja_o_rodzaj_i_przekazuja_go_do_zamkniecia(qtbot
     assert wolania == [{"okres": "2026-08", "numer_referencyjny": "", "rodzaj": "JPK_V7K"}]
 
 
+def test_anuluj_podglad_nie_zapisuje_i_nie_rusza_przycisku_wyslij(
+    qtbot, watek_z_profilem, pomost_zadan, monkeypatch
+):
+    """„Anuluj” w oknie podglądu nic nie zapisuje (ani pliku, ani wiersza) i zostawia „Wyślij” tak, jak był przed
+    podglądem. Przed poprawką podgląd wyłączał „Wyślij”, a po anulowaniu nic go nie włączało."""
+    cfg, watek = watek_z_profilem
+    _zapisz_nadwyzke_otwarcia_testu(watek.conn, "2026-10", Decimal("0"))
+    f_zakup = _dodaj_fakture_zakupu(watek.conn, netto="1000.00", vat="230.00", data="2026-10-10")
+    rv.zasilanie_zakup(watek.conn, f_zakup, prawo_do_odliczenia="pelne")
+
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(
+        lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(),
+        timeout=5000,
+    )
+    _pokaz_okres(qtbot, ekran, "2026-10")
+    ekran._przycisk_wyslij.setEnabled(True)
+    monkeypatch.setattr(OknoPodgladuJpk, "exec", lambda self: QDialog.DialogCode.Rejected)
+
+    with pomost_zadan.czekaj_na(qtbot, "vat_jpk_podglad_zapisu"):
+        ekran._przycisk_generuj_v7m.click()
+
+    qtbot.waitUntil(lambda: ekran._przycisk_generuj_v7m.isEnabled(), timeout=5000)
+    assert ekran._przycisk_wyslij.isEnabled()
+    assert watek.conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 0
+    assert list(cfg.sciezka("biezace").rglob("*.xml")) == []
+
+
+def test_okno_podgladu_pokazuje_cel_zwrot_i_kwoty_z_zl_raz(qtbot):
+    """Okno podglądu pokazuje cel złożenia (korekta), termin zwrotu z listy usługi i kwoty z jedną jednostką „zł”.
+    Te same wartości co strona i CLI."""
+    from PySide6.QtWidgets import QLabel
+
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi.korekty_vat import OPCJE_ZWROTU
+
+    podglad = PodgladV7(
+        okres="2026-10",
+        rodzaj="JPK_V7M",
+        data_wytworzenia="2026-11-05T10:00:00+01:00",
+        sha256="ab" * 32,
+        cel_zlozenia=2,
+        p_38=Decimal("230"),
+        p_48=Decimal("0"),
+        p_51=Decimal("230"),
+        p_53=Decimal("0"),
+        zwrot_termin="vat-25",
+        uzasadnienie="Zawyżony podatek naliczony",
+        uwagi=(),
+    )
+    okno = OknoPodgladuJpk(None, podglad)
+    qtbot.addWidget(okno)
+
+    teksty = [etykieta.text() for etykieta in okno.findChildren(QLabel)]
+    assert any("korekta" in tekst for tekst in teksty)
+    assert dict(OPCJE_ZWROTU)["vat-25"] in teksty
+    assert f"{formatuj_kwote(Decimal('230'))} zł" in teksty
+    assert not any("zł zł" in tekst for tekst in teksty)
+
+
 def test_odrzucenie_przy_dopytaniu_odswieza_stan_z_bazy(qtbot, watek_gotowy, monkeypatch):
     """Dopytanie zwraca odrzucenie: bramka zamyka próbę w bazie. Okno dalej pokazywało „nie ma rozstrzygnięcia”
     i blokowało wysyłkę. Po błędzie okno czyta stan z bazy, tak jak po błędzie wysyłki, a wyjątek idzie na ekran."""

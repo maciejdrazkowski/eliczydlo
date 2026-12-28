@@ -847,6 +847,119 @@ def test_kwartalnik_widzi_naliczony_miesiaca_bez_p39_i_bez_kwot_kwartalu(
     assert p_38 is not None and "690,00" in p_38.group(1)
 
 
+def _pola_ukryte(html_strony: str) -> dict[str, str]:
+    """Ukryte pola formularza z wyrenderowanej strony: nazwa -> wartość."""
+    return dict(re.findall(r'<input type="hidden" name="(\w+)" value="([^"]*)">', html_strony))
+
+
+def test_podglad_v7m_pokazuje_kwoty_raz_zl_cel_i_pola_zapisu(klient, zegar, ustawienia, baza_ksiegowa):
+    """Podgląd JPK_V7M na stronie: kwoty z jedną jednostką „zł”, cel złożenia po nazwie i ukryte pola zapisu
+    (data wytworzenia, oczekiwany_sha256). Nic nie zapisuje."""
+    csrf = zaloguj(klient, zegar)
+    _nadwyzka_zero(baza_ksiegowa, ustawienia)
+    _zasiej_sprzedaz_23(baza_ksiegowa, 1, f"{OKRES}-05", "1000.00", "230.00")
+
+    odp = klient.post("/vat-jpk/podglad-v7m", data=_dane(csrf, okres=OKRES))
+
+    assert odp.status_code == 200, odp.text[:300]
+    assert "230,00" in odp.text
+    assert not re.search(r"zł\s+zł", odp.text)
+    assert "pierwsze złożenie" in odp.text
+    pola = _pola_ukryte(odp.text)
+    assert len(pola["oczekiwany_sha256"]) == 64
+    assert pola["data_wytworzenia"]
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 0
+
+
+def test_zapis_z_podgladu_pokazuje_sciezke_i_pobranie(klient, zegar, ustawienia, baza_ksiegowa):
+    """Zapis z podglądu nie oddaje załącznika, tylko stronę z ścieżką zapisu i odnośnikiem do pobrania,
+    także gdy zapis nie ma żadnych uwag."""
+    csrf = zaloguj(klient, zegar)
+    _nadwyzka_zero(baza_ksiegowa, ustawienia)
+    _zasiej_sprzedaz_23(baza_ksiegowa, 1, f"{OKRES}-05", "1000.00", "230.00")
+    pola = _pola_ukryte(klient.post("/vat-jpk/podglad-v7m", data=_dane(csrf, okres=OKRES)).text)
+
+    zapis = klient.post(
+        "/vat-jpk/generuj-v7m",
+        data=_dane(
+            csrf,
+            okres=OKRES,
+            data_wytworzenia=pola["data_wytworzenia"],
+            oczekiwany_sha256=pola["oczekiwany_sha256"],
+        ),
+    )
+
+    assert zapis.status_code == 200, zapis.text[:300]
+    assert not zapis.headers.get("content-disposition", "").startswith("attachment")
+    assert "Plik JPK zapisano" in zapis.text
+    assert f"/vat-jpk/pobierz?okres={OKRES}&amp;rodzaj=JPK_V7M" in zapis.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 1
+
+
+def test_zapis_z_podgladu_po_zmianie_danych_odmawia_409(klient, zegar, ustawienia, baza_ksiegowa):
+    """Dane zmienione po podglądzie: zapis ze starym skrótem odmawia komunikatem (409), bez pliku i wiersza."""
+    csrf = zaloguj(klient, zegar)
+    _nadwyzka_zero(baza_ksiegowa, ustawienia)
+    _zasiej_sprzedaz_23(baza_ksiegowa, 1, f"{OKRES}-05", "1000.00", "230.00")
+    pola = _pola_ukryte(klient.post("/vat-jpk/podglad-v7m", data=_dane(csrf, okres=OKRES)).text)
+    _zasiej_sprzedaz_23(baza_ksiegowa, 2, f"{OKRES}-06", "100.00", "23.00")
+
+    zapis = klient.post(
+        "/vat-jpk/generuj-v7m",
+        data=_dane(
+            csrf,
+            okres=OKRES,
+            data_wytworzenia=pola["data_wytworzenia"],
+            oczekiwany_sha256=pola["oczekiwany_sha256"],
+        ),
+    )
+
+    assert zapis.status_code == 409, zapis.text[:300]
+    assert "zmieniły się od podglądu" in zapis.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 0
+
+
+def test_data_wytworzenia_bez_skrotu_odmawia_409(klient, zegar, ustawienia, baza_ksiegowa):
+    """Data wytworzenia wysłana bez skrótu z podglądu jest odmową (409), a nie zapisem z dowolnej daty."""
+    csrf = zaloguj(klient, zegar)
+    _nadwyzka_zero(baza_ksiegowa, ustawienia)
+
+    zapis = klient.post(
+        "/vat-jpk/generuj-v7m",
+        data=_dane(csrf, okres=OKRES, data_wytworzenia="2026-10-01T12:00:00+02:00"),
+    )
+
+    assert zapis.status_code == 409, zapis.text[:300]
+    assert "razem z SHA-256 z podglądu" in zapis.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 0
+
+
+def test_podglad_v7k_z_strony_pokazuje_kwoty_kwartalu(klient, zegar, ustawienia, baza_ksiegowa):
+    """Podgląd JPK_V7K na stronie: kwoty kwartału z pliku za ostatni miesiąc i pola zapisu. Nic nie zapisuje."""
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    _zasiej_sprzedaz_23(baza_ksiegowa, 1, "2026-09-10", "3000.00", "690.00")
+    csrf = zaloguj(klient, zegar)
+    _nadwyzka_zero(baza_ksiegowa, ustawienia)
+
+    odp = klient.post("/vat-jpk/podglad-v7k", data=_dane(csrf, okres=OKRES))
+
+    assert odp.status_code == 200, odp.text[:300]
+    assert "JPK_V7K" in odp.text
+    assert "690,00" in odp.text
+    assert len(_pola_ukryte(odp.text)["oczekiwany_sha256"]) == 64
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM jpk_v7k_deklaracja").fetchone()[0] == 0
+
+
 def test_formularz_podgladu_wysyla_plik_pod_nazwa_z_trasy(
     klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna
 ):

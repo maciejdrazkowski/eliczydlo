@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -3518,3 +3518,159 @@ def test_zapis_odmawia_po_zmianie_danych(tmp_path, conn, kontekst):
     assert blad.value.kod == "jpk.podglad_nieaktualny"
     assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 0
     assert list(tmp_path.rglob("*.xml")) == []
+
+
+_WYTWORZENIE_V7K = datetime(2027, 1, 10, 10, 0, 0)
+
+
+def _p_38_z_pliku(sciezka: Path) -> Decimal:
+    from lxml import etree
+
+    return Decimal(etree.fromstring(sciezka.read_bytes()).find(".//{*}P_38").text)
+
+
+def _profil_v7k_z_rejestrem(tmp_path, conn, kontekst):
+    """Kwartalnik z jedną sprzedażą w grudniu (za ostatni miesiąc kwartału, więc plik niesie deklarację)."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _przygotuj_kpir(conn)
+    _sprzedaz_w_rejestrze(conn, "FV/2026/1", "2026-12-05", "1000.00", "230.00")
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-12", "0", kontekst=kontekst)
+    return cfg
+
+
+def test_podglad_v7k_nic_nie_zapisuje(tmp_path, conn, kontekst):
+    """Podgląd JPK_V7K za grudzień pokazuje kwoty deklaracji kwartalnej i nie zapisuje nic: ani wiersza, ani pliku."""
+    cfg = _profil_v7k_z_rejestrem(tmp_path, conn, kontekst)
+    przed = list(conn.iterdump())
+
+    podglad = uslugi_jpk.przygotuj_v7k(cfg, conn, "2026-12", data_wytworzenia=_WYTWORZENIE_V7K)
+
+    assert podglad.rodzaj == "JPK_V7K"
+    assert (podglad.p_38, podglad.p_51) == (Decimal("230"), Decimal("230"))
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7k_deklaracja").fetchone()[0] == 0
+    assert list(conn.iterdump()) == przed
+    assert list(tmp_path.rglob("*.xml")) == []
+
+
+def test_zapis_z_podgladu_v7k_daje_te_same_bajty_i_kwoty(tmp_path, conn, kontekst):
+    """Zapis JPK_V7K z podglądu (ta sama data wytworzenia i skrót) daje plik o skrócie z podglądu, a kwota P_38 w pliku
+    to kwota, którą podgląd pokazał."""
+    cfg = _profil_v7k_z_rejestrem(tmp_path, conn, kontekst)
+    podglad = uslugi_jpk.przygotuj_v7k(cfg, conn, "2026-12", data_wytworzenia=_WYTWORZENIE_V7K)
+
+    uslugi_jpk.generuj_v7k(
+        cfg,
+        conn,
+        "2026-12",
+        kontekst=kontekst,
+        data_wytworzenia=datetime.fromisoformat(podglad.data_wytworzenia),
+        oczekiwany_sha256=podglad.sha256,
+    )
+
+    sciezka = Path(
+        conn.execute("SELECT sciezka_xml FROM jpk_v7k_deklaracja WHERE okres = ?", ("2026-12",)).fetchone()[0]
+    )
+    assert hashlib.sha256(sciezka.read_bytes()).hexdigest() == podglad.sha256
+    assert _p_38_z_pliku(sciezka) == podglad.p_38
+
+
+def test_zapis_v7k_odmawia_po_zmianie_danych(tmp_path, conn, kontekst):
+    """Po podglądzie JPK_V7K dopisana sprzedaż w listopadzie zmienia kwartał. Zapis ze starym skrótem odmawia
+    przed plikiem i wierszem."""
+    cfg = _profil_v7k_z_rejestrem(tmp_path, conn, kontekst)
+    podglad = uslugi_jpk.przygotuj_v7k(cfg, conn, "2026-12", data_wytworzenia=_WYTWORZENIE_V7K)
+    _sprzedaz_w_rejestrze(conn, "FV/2026/2", "2026-11-06", "100.00", "23.00")
+
+    with pytest.raises(VatJpkError) as blad:
+        uslugi_jpk.generuj_v7k(
+            cfg,
+            conn,
+            "2026-12",
+            kontekst=kontekst,
+            data_wytworzenia=datetime.fromisoformat(podglad.data_wytworzenia),
+            oczekiwany_sha256=podglad.sha256,
+        )
+
+    assert blad.value.kod == "jpk.podglad_nieaktualny"
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7k_deklaracja").fetchone()[0] == 0
+    assert list(tmp_path.rglob("*.xml")) == []
+
+
+def test_podglad_v7k_pokazuje_ostrzezenia_jak_zapis(tmp_path, conn, kontekst, monkeypatch):
+    """Ostrzeżenie kasowe, które składa `generuj_v7k`, pokazuje też podgląd: człowiek widzi je przed zapisem."""
+    cfg = _profil_v7k_z_rejestrem(tmp_path, conn, kontekst)
+    monkeypatch.setattr(jpk_v7k, "ostrzezenie_kasowe_bez_zaplaty", lambda conn, okres: "UWAGA: test kasowa")
+
+    podglad = uslugi_jpk.przygotuj_v7k(cfg, conn, "2026-12", data_wytworzenia=_WYTWORZENIE_V7K)
+
+    assert "UWAGA: test kasowa" in podglad.uwagi
+
+
+def test_zapis_z_podgladu_bez_daty_odmawia_przed_plikiem(tmp_path, conn, kontekst):
+    """Skrót bez daty wytworzenia nie odtworzy bajtów, więc usługa odmawia przed zapisem."""
+    cfg = _cfg(tmp_path)
+    _sprzedaz_w_rejestrze(conn, "FV/2026/1", "2026-08-05", "1000.00", "230.00")
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst)
+
+    with pytest.raises(VatJpkError) as blad:
+        uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst, oczekiwany_sha256="0" * 64)
+
+    assert blad.value.kod == "jpk.podglad_bez_daty"
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 0
+    assert list(tmp_path.rglob("*.xml")) == []
+
+
+def test_zapis_z_podgladu_przyjmuje_skrot_wielkimi_literami(tmp_path, conn, kontekst):
+    """Skrót wklejony wielkimi literami to ten sam skrót: zapis go przyjmuje, a nie odmawia jako zmiany danych."""
+    cfg = _cfg(tmp_path)
+    _sprzedaz_w_rejestrze(conn, "FV/2026/1", "2026-08-05", "1000.00", "230.00")
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst)
+    podglad = uslugi_jpk.przygotuj_v7m(cfg, conn, "2026-08", data_wytworzenia=_WYTWORZENIE_PODGLADU)
+
+    uslugi_jpk.generuj_v7m(
+        cfg,
+        conn,
+        "2026-08",
+        kontekst=kontekst,
+        data_wytworzenia=datetime.fromisoformat(podglad.data_wytworzenia),
+        oczekiwany_sha256=podglad.sha256.upper(),
+    )
+
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 1
+
+
+def test_kwoty_podgladu_v7m_sa_z_pliku_ktory_zapis_zapisze(tmp_path, conn, kontekst):
+    """Kwota P_38 pokazana w podglądzie jest kwotą w pliku, który zapis zapisze (ta sama data i ten sam obiekt danych)."""
+    cfg = _cfg(tmp_path)
+    _sprzedaz_w_rejestrze(conn, "FV/2026/1", "2026-08-05", "1000.00", "230.00")
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst)
+    podglad = uslugi_jpk.przygotuj_v7m(cfg, conn, "2026-08", data_wytworzenia=_WYTWORZENIE_PODGLADU)
+
+    wynik = uslugi_jpk.generuj_v7m(
+        cfg,
+        conn,
+        "2026-08",
+        kontekst=kontekst,
+        data_wytworzenia=datetime.fromisoformat(podglad.data_wytworzenia),
+        oczekiwany_sha256=podglad.sha256,
+    )
+
+    assert _p_38_z_pliku(wynik.sciezka_xml) == podglad.p_38
+
+
+def test_zapis_z_podgladu_parsuje_date_i_skrot_w_jednym_miejscu():
+    """Adaptery i CLI biorą datę i skrót z podglądu przez jedną funkcję. Zła data to odmowa z kodem, nie ślad stosu."""
+    assert uslugi_jpk.zapis_z_podgladu(None, None) == (None, None)
+    data, skrot = uslugi_jpk.zapis_z_podgladu("2026-09-05T10:00:00+02:00", " ABCDEF ")
+    assert data == datetime(2026, 9, 5, 10, 0, 0, tzinfo=timezone(timedelta(hours=2)))
+    assert skrot == "abcdef"
+    with pytest.raises(VatJpkError) as zla:
+        uslugi_jpk.zapis_z_podgladu("2026-13-45T99:00", "a" * 64)
+    assert zla.value.kod == "jpk.data_wytworzenia_zla"
+    with pytest.raises(VatJpkError) as bez_skrotu:
+        uslugi_jpk.zapis_z_podgladu("2026-09-05T10:00:00", None)
+    assert bez_skrotu.value.kod == "jpk.data_bez_podgladu"
+    with pytest.raises(VatJpkError) as bez_daty:
+        uslugi_jpk.zapis_z_podgladu(None, "a" * 64)
+    assert bez_daty.value.kod == "jpk.podglad_bez_daty"
