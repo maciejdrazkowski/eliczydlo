@@ -223,6 +223,7 @@ def zakoncz(
     token_operacji: str = Form(""),
     wspolnik_id: int = Form(...),
     obowiazuje_do: str = Form(""),
+    bez_konca: bool = Form(False),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> Wynik:
         wspolnik = polecenia.zakoncz_wspolnika_spolki(
@@ -231,7 +232,10 @@ def zakoncz(
             kontekst=kon.kontekst(f"strona: zakończenie udziału wspólnika nr {wspolnik_id}"),
             wspolnik_id=wspolnik_id,
             obowiazuje_do=obowiazuje_do.strip(),
+            bez_konca=bez_konca,
         )
+        if bez_konca:
+            return Wynik((f"Usunięto koniec udziału wspólnika {wspolnik.nazwa}.",))
         return Wynik((f"Zakończono udział wspólnika {wspolnik.nazwa} z dniem {obowiazuje_do.strip()}.",))
 
     return uruchom(
