@@ -78,6 +78,9 @@ tekstowych w dane/eksport/. Kroki odtworzenia:
 """
 
 
+_KROK_NIE_PRZYWRACAJ_KOPII = "Wykonaj to, co mówi opis wyżej. Nie przywracaj kopii."
+
+
 _KROKI_PIERWSZEGO_STARTU = """Bez config.toml program nie wie, która firma i która baza mają być otwarte.
 Zacznij od jednej z dróg powyżej:
 
@@ -151,6 +154,14 @@ def _naglowek_startu(wyjatek: BaseException) -> str:
     return "Aplikacja nie może wystartować — baza danych jest niedostępna."
 
 
+def _nie_przywracaj_kopii(wyjatek: BaseException) -> bool:
+    """Baza nowsza, zajęta albo nieudana migracja nie jest uszkodzona: kopia nadpisałaby
+    zdrowe dane. Brak pliku bazy (`baza.zniknieta`) to inna sytuacja: tam kopia ma sens."""
+    if isinstance(wyjatek, BazaError):
+        return wyjatek.kod != "baza.zniknieta"
+    return isinstance(wyjatek, sqlite3.OperationalError)
+
+
 def _kroki_startu(wyjatek: BaseException) -> tuple[str, str]:
     """Etykieta i treść kroków pod opisem. Brak configu, błędny config i niedostępna
     baza to różne sytuacje, więc różne procedury."""
@@ -160,6 +171,8 @@ def _kroki_startu(wyjatek: BaseException) -> tuple[str, str]:
         return "Jak zacząć:", _KROKI_PIERWSZEGO_STARTU
     if isinstance(wyjatek, KonfiguracjaError):
         return "Co poprawić:", _KROKI_BLEDNEGO_CONFIGU
+    if _nie_przywracaj_kopii(wyjatek):
+        return "Co zrobić:", _KROK_NIE_PRZYWRACAJ_KOPII
     return "Kroki odtworzenia:", _KROKI_ODTWORZENIA
 
 
