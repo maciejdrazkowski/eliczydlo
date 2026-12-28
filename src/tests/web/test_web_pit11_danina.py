@@ -124,6 +124,22 @@ def test_strona_pokazuje_informacje_i_pusty_rok_z_wyjasnieniem(klient, konto, cs
     assert "Firma Testowa Sp. z o.o." in pelny and "nie ma informacji od płatnika" not in pelny
 
 
+def test_domyslny_rok_to_poprzedni_bo_informacje_dotycza_roku_minionego(
+    klient, konto, csrf_sesji, ustawienia, monkeypatch
+):
+    """Płatnik wystawia informację za rok miniony, więc w lutym 2027 strona otwiera rok 2026 i mówi to przy formularzu
+    dodania. Przed poprawką domyślny rok to bieżący (2027), a przy formularzu nie ma zdania o roku."""
+    from datetime import UTC, datetime
+
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 2, 10, 10, 0, tzinfo=UTC))
+
+    odp = klient.get(URL)
+
+    assert odp.status_code == 200, odp.text
+    assert 'name="rok" value="2026"' in odp.text
+    assert "Informacja za rok 2026" in odp.text
+
+
 def test_strona_pokazuje_wynik_daniny_i_zastrzezenia_z_jednej_funkcji(
     klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
 ):
