@@ -383,6 +383,10 @@ def test_odczyty_serwera_to_znany_zbior():
         "lista_obnizen_zobowiazania_vat",
         # Potwierdzenie ponowienia czyta numer, środowisko próby i datę P_1 z bazy serwera.
         "podsumowanie_ponowienia",
+        # Sytuacje czytają zaległości, skrzynkę i profile z bazy serwera; kopia laptopa ich nie niesie w całości.
+        "pobierz_sytuacje",
+        "pobierz_karte_sytuacji",
+        "katalog_sytuacji",
     }
 
 
