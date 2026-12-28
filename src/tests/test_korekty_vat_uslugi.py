@@ -791,7 +791,8 @@ def test_odnotowanie_vat26_przed_terminem_zdejmuje_pozycje_skrzynki(conn, monkey
     assert zdanie == ""
     assert korekty_vat.terminy_vat26(conn) == ()
     assert _pozycje_vat26_skrzynki(conn, cfg, date(2026, 4, 28)) == []
-    assert conn.execute("SELECT numer_pojazdu, data_zlozenia FROM rejestr_vat_pojazd_vat26").fetchall() == [
+    wpisy = conn.execute("SELECT numer_pojazdu, data_zlozenia FROM rejestr_vat_pojazd_vat26").fetchall()
+    assert [tuple(w) for w in wpisy] == [
         ("WA00001", "2026-04-20")
     ]
     assert conn.execute(

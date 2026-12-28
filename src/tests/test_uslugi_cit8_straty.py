@@ -117,6 +117,11 @@ def _odlicz(conn, cfg, *, rok_powstania: int, rok: int, kwota: str, jednorazowe:
     )
 
 
+def _krotki(conn, zapytanie: str, *parametry) -> list[tuple]:
+    # Krotki, nie `sqlite3.Row`: usługi ustawiają `conn.row_factory`, a Row nie równa się krotce.
+    return [tuple(w) for w in conn.execute(zapytanie, parametry).fetchall()]
+
+
 def _liczba_odliczen(conn) -> int:
     return conn.execute("SELECT COUNT(*) FROM cit_odliczenie_straty").fetchone()[0]
 
@@ -124,7 +129,7 @@ def _liczba_odliczen(conn) -> int:
 def test_strata_zapisana_w_bazie_z_kwota_w_groszach(spolka):
     conn, cfg = spolka
     _zapisz(conn, cfg, 2026, "100000,00")
-    assert conn.execute("SELECT rok_powstania, kwota_grosze, zrodlo FROM cit_strata").fetchall() == [
+    assert _krotki(conn, "SELECT rok_powstania, kwota_grosze, zrodlo FROM cit_strata") == [
         (2026, 10000000, "wpis_czlowieka")
     ]
 
@@ -134,7 +139,7 @@ def test_odliczenie_do_polowy_straty_przechodzi(spolka):
     conn, cfg = spolka
     _zapisz(conn, cfg, 2026, "100000,00")
     _odlicz(conn, cfg, rok_powstania=2026, rok=2027, kwota="50000,00")
-    assert conn.execute("SELECT rok, kwota_grosze, jednorazowe FROM cit_odliczenie_straty").fetchall() == [
+    assert _krotki(conn, "SELECT rok, kwota_grosze, jednorazowe FROM cit_odliczenie_straty") == [
         (2027, 5000000, 0)
     ]
 
@@ -158,7 +163,7 @@ def test_drugie_odliczenie_tej_straty_za_ten_sam_rok_odmowa_przed_zapisem(spolka
     with pytest.raises(PodatkiError) as blad:
         _odlicz(conn, cfg, rok_powstania=2026, rok=2027, kwota="20000,00")
     assert blad.value.kod == "podatki.cit_strata_duplikat"
-    assert conn.execute("SELECT rok, kwota_grosze FROM cit_odliczenie_straty").fetchall() == [(2027, 3000000)]
+    assert _krotki(conn, "SELECT rok, kwota_grosze FROM cit_odliczenie_straty") == [(2027, 3000000)]
 
 
 def test_jednorazowe_do_5_mln_zl_przechodzi(spolka):
@@ -166,7 +171,7 @@ def test_jednorazowe_do_5_mln_zl_przechodzi(spolka):
     conn, cfg = spolka
     _zapisz(conn, cfg, 2026, "6000000,00")
     _odlicz(conn, cfg, rok_powstania=2026, rok=2027, kwota="5000000,00", jednorazowe=True)
-    assert conn.execute("SELECT rok, kwota_grosze, jednorazowe FROM cit_odliczenie_straty").fetchall() == [
+    assert _krotki(conn, "SELECT rok, kwota_grosze, jednorazowe FROM cit_odliczenie_straty") == [
         (2027, 500000000, 1)
     ]
 
@@ -194,9 +199,7 @@ def test_po_jednorazowym_reszta_w_kolejnych_latach(spolka):
         _odlicz(conn, cfg, rok_powstania=2026, rok=2029, kwota="1000000,01")
     assert blad.value.kod == "podatki.cit_strata_limit"
     _odlicz(conn, cfg, rok_powstania=2026, rok=2029, kwota="1000000,00")
-    assert conn.execute(
-        "SELECT rok, kwota_grosze, jednorazowe FROM cit_odliczenie_straty ORDER BY rok"
-    ).fetchall() == [(2027, 500000000, 1), (2028, 600000000, 0), (2029, 100000000, 0)]
+    assert _krotki(conn, "SELECT rok, kwota_grosze, jednorazowe FROM cit_odliczenie_straty ORDER BY rok") == [(2027, 500000000, 1), (2028, 600000000, 0), (2029, 100000000, 0)]
 
 
 def test_jednorazowe_po_rocznym_przechodzi(spolka):
@@ -205,9 +208,7 @@ def test_jednorazowe_po_rocznym_przechodzi(spolka):
     _zapisz(conn, cfg, 2026, "12000000,00")
     _odlicz(conn, cfg, rok_powstania=2026, rok=2027, kwota="1000,00")
     _odlicz(conn, cfg, rok_powstania=2026, rok=2028, kwota="5000000,00", jednorazowe=True)
-    assert conn.execute(
-        "SELECT rok, kwota_grosze, jednorazowe FROM cit_odliczenie_straty ORDER BY rok"
-    ).fetchall() == [(2027, 100000, 0), (2028, 500000000, 1)]
+    assert _krotki(conn, "SELECT rok, kwota_grosze, jednorazowe FROM cit_odliczenie_straty ORDER BY rok") == [(2027, 100000, 0), (2028, 500000000, 1)]
 
 
 def test_drugie_jednorazowe_odmowa_bez_zapisu(spolka):
@@ -227,9 +228,7 @@ def test_roczne_za_wczesniejszy_rok_po_jednorazowym_przechodzi(spolka):
     _zapisz(conn, cfg, 2025, "8000000,00")
     _odlicz(conn, cfg, rok_powstania=2025, rok=2028, kwota="3000000,00", jednorazowe=True)
     _odlicz(conn, cfg, rok_powstania=2025, rok=2026, kwota="1000000,00")
-    assert conn.execute(
-        "SELECT rok, kwota_grosze, jednorazowe FROM cit_odliczenie_straty ORDER BY rok"
-    ).fetchall() == [(2026, 100000000, 0), (2028, 300000000, 1)]
+    assert _krotki(conn, "SELECT rok, kwota_grosze, jednorazowe FROM cit_odliczenie_straty ORDER BY rok") == [(2026, 100000000, 0), (2028, 300000000, 1)]
 
 
 def test_reszta_po_jednorazowym_w_pozniejszym_roku_przechodzi(spolka):
@@ -238,9 +237,7 @@ def test_reszta_po_jednorazowym_w_pozniejszym_roku_przechodzi(spolka):
     _zapisz(conn, cfg, 2025, "8000000,00")
     _odlicz(conn, cfg, rok_powstania=2025, rok=2028, kwota="3000000,00", jednorazowe=True)
     _odlicz(conn, cfg, rok_powstania=2025, rok=2029, kwota="4000000,00")
-    assert conn.execute(
-        "SELECT rok, kwota_grosze, jednorazowe FROM cit_odliczenie_straty ORDER BY rok"
-    ).fetchall() == [(2028, 300000000, 1), (2029, 400000000, 0)]
+    assert _krotki(conn, "SELECT rok, kwota_grosze, jednorazowe FROM cit_odliczenie_straty ORDER BY rok") == [(2028, 300000000, 1), (2029, 400000000, 0)]
 
 
 def test_piaty_rok_po_powstaniu_przechodzi_szosty_odmowa(spolka):
@@ -307,7 +304,7 @@ def _uzgodnij(conn, *, na_dzien: date, dochod: str) -> None:
 
 
 def _straty(conn) -> list[tuple[int, int, str]]:
-    return conn.execute("SELECT rok_powstania, kwota_grosze, zrodlo FROM cit_strata ORDER BY rok_powstania").fetchall()
+    return _krotki(conn, "SELECT rok_powstania, kwota_grosze, zrodlo FROM cit_strata ORDER BY rok_powstania")
 
 
 def test_eksport_przed_koncem_roku_nie_zapisuje_straty(spolka):
