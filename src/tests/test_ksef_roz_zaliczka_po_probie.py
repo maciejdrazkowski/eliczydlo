@@ -14,9 +14,10 @@ from decimal import Decimal
 
 import pytest
 
-from eliczydlo.bledy import BladProgramuError
+from eliczydlo.bledy import BladProgramuError, KsefError
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury.model import DaneFaktury, PozycjaFaktury
+from eliczydlo.faktury.numeracja import zarezerwuj_numer
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from tests.conftest import kontekst_testowy
@@ -95,3 +96,71 @@ def test_zaliczka_zaksiegowana_po_probie_roz_blokuje_ponowienie_przed_wysylka(cf
     assert conn.execute(
         "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?", (roz_id,)
     ).fetchone()[0] == 0
+
+
+def test_roz_z_zaliczka_po_korekcie_z_otwarta_proba_odmawia_przed_wysylka(cfg, conn, kontekst, wysylki, monkeypatch):
+    """Zaliczka 369,00 zł brutto ma korektę KOR_ZAL na 123,00 zł, której wysyłka nie ma wyniku. KSeF mógł ją przyjąć,
+    więc ROZ z tą zaliczką odliczyłaby stan, którego program nie zna. Odmowa ma paść przed numerem i przed wysyłką."""
+    _ustaw_zegar(monkeypatch, godzina=10)
+    zal_id = _zaliczka_na_zamowienie(conn, cfg, kontekst, nazwa="Strona", kwota="369.00")
+    kor = zarezerwuj_numer(conn, 2026, "FK", koryguje_fakture_id=zal_id, typ_korekty=2)
+    conn.execute("INSERT INTO proba_wysylki_ksef (faktura_id, srodowisko) VALUES (?, 'test')", (kor.id,))
+    faktury_przed = conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0]
+
+    with pytest.raises(KsefError) as blad:
+        faktury_wystaw.wystaw(
+            cfg,
+            conn,
+            _roz_dane(conn, (zal_id,)),
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            seria="ROZ",
+            zaliczki_ids=(zal_id,),
+        )
+    assert blad.value.kod == "ksef.nierozstrzygnieta_wysylka"
+    assert kor.numer in str(blad.value)
+    assert wysylki == [], "odmowa stoi przed wysyłką: żadne żądanie do KSeF"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == faktury_przed
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy WHERE seria = 'ROZ'").fetchone()[0] == 0
+
+
+def test_wznowienie_szkicu_roz_bez_korekty_zaliczki_przechodzi(cfg, conn, kontekst, wysylki, monkeypatch):
+    """Odmowa z korektą zaliczki nie dotyczy własnego szkicu ROZ: po zamknięciu próby „nie doszła” ten sam szkic
+    wysyła się ponownie i wyniku nie blokuje."""
+    _ustaw_zegar(monkeypatch, godzina=10)
+    zal_id = _zaliczka_na_zamowienie(conn, cfg, kontekst, nazwa="Strona", kwota="369.00")
+    with pytest.raises(_ProcesZabityWTrakcieZadania):
+        faktury_wystaw.wystaw(
+            cfg,
+            conn,
+            _roz_dane(conn, (zal_id,)),
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            seria="ROZ",
+            zaliczki_ids=(zal_id,),
+        )
+    proba_id = conn.execute("SELECT id FROM proba_wysylki_ksef ORDER BY id DESC LIMIT 1").fetchone()[0]
+    ksef_rozstrzygnij.rozstrzygnij_recznie(
+        conn, proba_id, doszla=False, uzasadnienie="sprawdzono w aplikacji KSeF", potwierdzono=True
+    )
+    roz_id = int(conn.execute("SELECT faktura_id FROM proba_wysylki_ksef WHERE id = ?", (proba_id,)).fetchone()[0])
+
+    faktury_wystaw.wystaw(
+        cfg,
+        conn,
+        _roz_dane(conn, (zal_id,)),
+        rok=2026,
+        nabywca_nip="1111111111",
+        tryb="online",
+        srodowisko="test",
+        seria="ROZ",
+        zaliczki_ids=(zal_id,),
+    )
+
+    assert len(wysylki) == 2, "szkic ROZ z tą samą treścią wysyła się drugi raz"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy WHERE seria = 'ROZ'").fetchone()[0] == 1
+    assert conn.execute("SELECT status FROM faktura_sprzedazy WHERE id = ?", (roz_id,)).fetchone()[0] != "robocza"
