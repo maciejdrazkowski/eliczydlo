@@ -81,6 +81,10 @@
     {{ pole("identyfikator", "Kontrahent: kod kraju i NIP tak jak w KPiR, np. PL1234567890") }}
     {{ wybor("podmiot_powiazany", "Czy kontrahent jest podmiotem powiązanym (art. 23m ust. 1 pkt 4 PIT)? Tak: jego przychody nie są z metody kasowej.", powiazanie_kontrahenta, pusta="— wybierz —", radio_do=0) }}
   {% endcall %}
+  {% call formularz("/profile-podatkowe/wpis-kasowy", "wynik-wpis-kasowy", token_wpis_kasowy, "Zapisz metodę kasową wpisu KPiR") %}
+    {{ pole("kpir_wpis_id", "Numer wpisu KPiR z komunikatu o odmowie (korekta albo faktura zaliczkowa w zawieszeniu)", typ="number") }}
+    {{ wybor("kasowy", "Czy przychód z tego wpisu jest z metody kasowej (art. 14c PIT)? Tak: zostaje w podstawie składki. Nie: wychodzi z podstawy.", tak_nie, pusta="— wybierz —", radio_do=0) }}
+  {% endcall %}
 </section>
 
 

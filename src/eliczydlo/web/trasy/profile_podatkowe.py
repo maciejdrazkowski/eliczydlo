@@ -196,6 +196,7 @@ def profile_podatkowe(request: Request) -> Response:
             "token_kasowe_zawieszenie": operacje.nowy_token(),
             "powiazanie_kontrahenta": POWIAZANIE_KONTRAHENTA,
             "token_kontrahent_powiazany": operacje.nowy_token(),
+            "token_wpis_kasowy": operacje.nowy_token(),
         },
     )
 
@@ -743,6 +744,38 @@ def kontrahent_powiazany(
         EKRAN,
         operacja="kontrahent_powiazany",
         tytul="Podmiot powiązany kontrahenta",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/wpis-kasowy")
+def wpis_kasowy(
+    request: Request,
+    token_operacji: str = Form(""),
+    kpir_wpis_id: str = Form(""),
+    kasowy: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"wpis KPiR": kpir_wpis_id, "metoda kasowa (art. 14c)": kasowy})
+        if not kpir_wpis_id.strip().isdigit():
+            raise ValueError("Podaj numer wpisu KPiR z komunikatu o odmowie.")
+        if kasowy not in ("tak", "nie"):
+            raise ValueError("Odpowiedz tak albo nie: czy przychód z tego wpisu jest z metody kasowej.")
+        return polecenia.ustaw_wpis_kasowy_zawieszenia(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: metoda kasowa wpisu KPiR nr {kpir_wpis_id.strip()}"),
+            kpir_wpis_id=int(kpir_wpis_id),
+            kasowy=kasowy == "tak",
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="wpis_kasowy_zawieszenia",
+        tytul="Metoda kasowa wpisu KPiR",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,

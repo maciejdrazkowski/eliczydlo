@@ -4654,7 +4654,7 @@ def _polecenie_podatki_postepowanie(args: argparse.Namespace) -> int:
 
 
 def _polecenie_podatki_zawieszenie(args: argparse.Namespace) -> int:
-    """`podatki zawieszenie dodaj|lista|usun|ustaw-kasowe|kontrahent-powiazany`: okresy zawieszenia z CEIDG
+    """`podatki zawieszenie dodaj|lista|usun|ustaw-kasowe|kontrahent-powiazany|wpis-kasowy`: okresy zawieszenia z CEIDG
     (`uslugi.zawieszenie`). Odmowy (krótszy niż minimum z rejestru, nakładanie, pracownik w
     umowie) wychodzą jako `BŁĄD:` przed jakimkolwiek zapisem."""
     from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
@@ -4712,6 +4712,16 @@ def _polecenie_podatki_zawieszenie(args: argparse.Namespace) -> int:
             print(
                 f"Zapisano odpowiedź o powiązaniu kontrahenta {args.identyfikator.strip().upper()}: "
                 f"{args.podmiot_powiazany}."
+            )
+        elif args.zawieszenie_polecenie == "wpis-kasowy":
+            print(
+                uslugi_zawieszenie.ustaw_wpis_kasowy(
+                    cfg,
+                    conn,
+                    _kontekst(cfg, f"podatki zawieszenie wpis-kasowy {args.kpir}"),
+                    kpir_wpis_id=args.kpir,
+                    kasowy=args.kasowy == "tak",
+                )
             )
         else:
             for z in uslugi_zawieszenie.lista(conn):
@@ -23188,6 +23198,26 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
 
+    zawieszenie_wpis = zawieszenie_sub.add_parser(
+        "wpis-kasowy",
+        help="odpowiedz, czy przychód z wpisu KPiR w zawieszeniu (korekta albo faktura zaliczkowa) jest z metody kasowej (art. 14c PIT)",
+    )
+    zawieszenie_wpis.add_argument(
+        "--kpir",
+        required=True,
+        type=int,
+        metavar="NR",
+        help="numer wpisu KPiR, który podaje komunikat o odmowie",
+    )
+    zawieszenie_wpis.add_argument(
+        "--kasowy",
+        required=True,
+        choices=["tak", "nie"],
+        help=(
+            "tak: przychód z wpisu jest z metody kasowej, zostaje w podstawie składki; nie: wychodzi z podstawy"
+        ),
+    )
+
     profil_parser = podatki_sub.add_parser(
         "profil",
         help=(
@@ -29767,6 +29797,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             if args.zawieszenie_polecenie == "ustaw-kasowe":
                 return _polecenie_podatki_zawieszenie(args)
             if args.zawieszenie_polecenie == "kontrahent-powiazany":
+                return _polecenie_podatki_zawieszenie(args)
+            if args.zawieszenie_polecenie == "wpis-kasowy":
                 return _polecenie_podatki_zawieszenie(args)
         if args.podatki_polecenie == "vat-kasowy":
             if args.vat_kasowy_polecenie == "lista":

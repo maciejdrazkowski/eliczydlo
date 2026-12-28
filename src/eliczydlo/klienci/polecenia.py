@@ -4564,6 +4564,22 @@ def ustaw_podmiot_powiazany_kontrahenta(
     )
 
 
+def ustaw_wpis_kasowy_zawieszenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    kpir_wpis_id: int,
+    kasowy: bool,
+) -> str:
+    """„Metoda kasowa wpisu KPiR” w zawieszeniu (ekran profili podatkowych, strona): ta sama funkcja co CLI
+    `podatki zawieszenie wpis-kasowy`, `uslugi.zawieszenie.ustaw_wpis_kasowy`. Zwraca zdanie o zapisie,
+    które pokazują wszystkie trzy wejścia."""
+    return uslugi_zawieszenie.ustaw_wpis_kasowy(
+        cfg, conn, kontekst, kpir_wpis_id=kpir_wpis_id, kasowy=kasowy
+    )
+
+
 def zapisz_postepowanie_podatkowe(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

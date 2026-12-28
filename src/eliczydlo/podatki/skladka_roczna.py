@@ -387,7 +387,8 @@ def _ocena_sprzedazy_kasowej(
     Zwraca `(ocena, powód)`. `zostaje`: przychód zostaje w podstawie przy „tak”. `wychodzi`:
     jest poza art. 14c, więc wychodzi z podstawy jak przy „nie”. `brak_faktury`,
     `brak_daty`, `brak_powiazania`, `inna_faktura`: program nie ma danej, od której zależy
-    wynik, i odmawia.
+    wynik, i odmawia. `inna_faktura` (korekta albo faktura zaliczkowa) rozstrzyga odpowiedź o wpisie
+    (`zawieszenie_wpis_kasowy`), którą `_przychod_i_koszt_zawieszony` przyjmuje zamiast oceny.
 
     Kolejność ma znaczenie. Faktura spóźniona wyłącza przychód bez względu na powiązanie,
     więc odpowiedź o powiązaniu trzeba mieć dopiero wtedy, gdy termin jest dobry.
@@ -464,18 +465,19 @@ def _przychod_i_koszt_zawieszony(conn: sqlite3.Connection, rok: int) -> tuple[De
         "WHERE w.data_zdarzenia BETWEEN z.od AND COALESCE(z.do, '9999-12-31') "
         "AND z.przychody_kasowe IS NULL) AS bez_odpowiedzi, "
         "f.seria, f.data_wystawienia, f.data_sprzedazy, f.usluga_budowlana, f.nabywca_rodzaj_id, "
-        "kp.podmiot_powiazany "
+        "kp.podmiot_powiazany, zk.kasowy AS odpowiedz_wpisu "
         "FROM kpir_wpis AS w "
         "LEFT JOIN faktura_sprzedazy AS f ON w.zrodlo_typ = 'faktura_sprzedazy' AND f.id = w.zrodlo_id "
         "LEFT JOIN kontrahent_powiazany AS kp ON kp.identyfikator = w.kol5_id_podatkowy_kraj "
         "LEFT JOIN wynagrodzenie_natura AS n ON n.kpir_wpis_id = w.id "
+        "LEFT JOIN zawieszenie_wpis_kasowy AS zk ON zk.kpir_wpis_id = w.id "
         "WHERE w.rok = ? AND EXISTS (SELECT 1 FROM okres_zawieszenia AS z "
         "WHERE w.data_zdarzenia BETWEEN z.od AND COALESCE(z.do, '9999-12-31'))",
         (rok,),
     ).fetchall()
     wykluczony_przychod = Decimal("0")
     wykluczony_koszt = Decimal("0")
-    nieustalone: list[tuple[str, str, Decimal, str, str]] = []
+    nieustalone: list[tuple[str, str, Decimal, str, str, int]] = []
     for (
         wpis_id,
         lp,
@@ -495,6 +497,7 @@ def _przychod_i_koszt_zawieszony(conn: sqlite3.Connection, rok: int) -> tuple[De
         usluga_budowlana,
         nabywca_rodzaj_id,
         podmiot_powiazany,
+        odpowiedz_wpisu,
     ) in wiersze:
         przychod_wpisu = Decimal(kol11) - przychod_wyl.get(wpis_id, Decimal("0"))
         koszt_wpisu = (
@@ -544,17 +547,25 @@ def _przychod_i_koszt_zawieszony(conn: sqlite3.Connection, rok: int) -> tuple[De
                 nabywca_rodzaj_id=nabywca_rodzaj_id,
                 podmiot_powiazany=podmiot_powiazany,
             )
+            if ocena == "inna_faktura" and odpowiedz_wpisu is not None:
+                # Seria korekty albo faktury zaliczkowej nie mówi o metodzie, więc odpowiedź o wpisie ją zastępuje.
+                ocena = "zostaje" if odpowiedz_wpisu else "wychodzi"
             if ocena == "wychodzi":
                 wykluczony_przychod += przychod_wpisu
             elif ocena != "zostaje":
-                nieustalone.append((str(data_zdarzenia), kol5 or "", przychod_wpisu, powod, ocena))
+                nieustalone.append(
+                    (str(data_zdarzenia), kol5 or "", przychod_wpisu, powod, ocena, wpis_id)
+                )
         else:
             wykluczony_przychod += przychod_wpisu
     if nieustalone:
         zaw_ids: set[int] = set()
         opisy: list[str] = []
         bez_powiazania: set[str] = set()
-        for data, kontrahent, kwota, powod, ocena in nieustalone:
+        wpisy_bez_odpowiedzi: set[int] = set()
+        for data, kontrahent, kwota, powod, ocena, wpis_id in nieustalone:
+            if ocena == "inna_faktura":
+                wpisy_bez_odpowiedzi.add(wpis_id)
             zawieszenie = conn.execute(
                 "SELECT id FROM okres_zawieszenia WHERE ? BETWEEN od AND COALESCE(do, '9999-12-31')",
                 (data,),
@@ -575,6 +586,15 @@ def _przychod_i_koszt_zawieszony(conn: sqlite3.Connection, rok: int) -> tuple[De
                 for kontrahent in sorted(bez_powiazania)
             )
             powiazania = f"Powiązanie kontrahenta ustawia się poleceniem: {polecenia_powiazan}. "
+        rozstrzygniecia = ""
+        if wpisy_bez_odpowiedzi:
+            polecenia_wpisow = " albo ".join(
+                f"podatki zawieszenie wpis-kasowy --kpir {wpis} --kasowy tak|nie"
+                for wpis in sorted(wpisy_bez_odpowiedzi)
+            )
+            rozstrzygniecia = (
+                f"Korektę albo fakturę zaliczkową rozstrzyga odpowiedź o wpisie: {polecenia_wpisow}. "
+            )
         raise PodatkiError(
             "Okres zawieszenia ma przychody od przedsiębiorców z NIP. Metoda kasowa "
             "obejmuje je tylko wtedy, gdy spełniają art. 14c ust. 4–5 PIT, a program nie "
@@ -584,6 +604,7 @@ def _przychod_i_koszt_zawieszony(conn: sqlite3.Connection, rok: int) -> tuple[De
             + "; ".join(opisy)
             + ". "
             + powiazania
+            + rozstrzygniecia
             + "Przy odpowiedzi „tak” roczna podstawa nie zostanie policzona, dopóki to nie "
             f"będzie ustalone. Odpowiedź „nie” wyłącza te przychody z podstawy: {polecenia}.",
             kod="podatki.zawieszenie_kasowe_nieustalone",

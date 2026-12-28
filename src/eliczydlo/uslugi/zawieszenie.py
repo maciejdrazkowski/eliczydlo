@@ -453,6 +453,54 @@ def ustaw_przychody_kasowe(
         )
 
 
+def ustaw_wpis_kasowy(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    kontekst: Kontekst,
+    *,
+    kpir_wpis_id: int,
+    kasowy: bool,
+) -> str:
+    """Odpowiedź o metodzie kasowej (art. 14c PIT) dla jednego wpisu KPiR w okresie zawieszenia. Dotyczy
+    korekty albo faktury zaliczkowej, której seria nie mówi o metodzie, więc odpowiedź rozstrzyga, czy
+    przychód zostaje w podstawie składki. Wpis musi mieć datę w okresie zawieszenia: poza nim odpowiedź
+    nie ma znaczenia dla podstawy. Zmiana trafia do dziennika z wartością poprzednią.
+
+    Zwraca zdanie o zapisie. CLI, okno i strona pokazują je tak samo."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    with operacja(conn, kontekst), transakcja(conn):
+        wpis = conn.execute(
+            "SELECT data_zdarzenia FROM kpir_wpis WHERE id = ?", (kpir_wpis_id,)
+        ).fetchone()
+        if wpis is None:
+            raise NieprawidloweDaneError(f"Nie ma wpisu KPiR nr {kpir_wpis_id}.")
+        if conn.execute(
+            "SELECT 1 FROM okres_zawieszenia WHERE ? BETWEEN od AND COALESCE(do, '9999-12-31')",
+            (wpis[0],),
+        ).fetchone() is None:
+            raise NieprawidloweDaneError(
+                f"Wpis KPiR nr {kpir_wpis_id} z dnia {wpis[0]} nie jest w żadnym okresie zawieszenia. "
+                "Odpowiedź o metodzie kasowej wpisu dotyczy tylko wpisów z datą w zawieszeniu."
+            )
+        poprzednio = conn.execute(
+            "SELECT kasowy FROM zawieszenie_wpis_kasowy WHERE kpir_wpis_id = ?", (kpir_wpis_id,)
+        ).fetchone()
+        conn.execute(
+            "INSERT INTO zawieszenie_wpis_kasowy (kpir_wpis_id, kasowy) VALUES (?, ?) "
+            "ON CONFLICT(kpir_wpis_id) DO UPDATE SET kasowy = excluded.kasowy",
+            (kpir_wpis_id, int(kasowy)),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="zawieszenie_wpis_kasowy",
+            encja="zawieszenie_wpis_kasowy",
+            encja_id=kpir_wpis_id,
+            dane_przed={"kasowy": None if poprzednio is None else poprzednio[0]},
+            dane_po={"kasowy": int(kasowy)},
+        )
+    return f"Zapisano metodę kasową wpisu KPiR nr {kpir_wpis_id}: {'tak' if kasowy else 'nie'}."
+
+
 def ustaw_podmiot_powiazany(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

@@ -132,6 +132,7 @@ _POL_ZEROWA = "profile_podatkowe_zerowa_sprzedaz"
 _POL_ZEROWA_COFNIJ = "profile_podatkowe_zerowa_sprzedaz_cofnij"
 _POL_KASOWE_ZAWIESZENIA = "profile_podatkowe_kasowe_zawieszenia"
 _POL_PODMIOT_POWIAZANY = "profile_podatkowe_podmiot_powiazany"
+_POL_WPIS_KASOWY = "profile_podatkowe_wpis_kasowy"
 
 _KOLUMNY = ("Bieżący", "Obowiązuje od", "Obowiązuje do", "Forma", "VAT", "JPK", "Urząd")
 _KOLUMNY_ZAWIESZEN = ("Nr", "Od", "Do", "Podstawa", "Metoda kasowa (art. 14c)")
@@ -705,6 +706,8 @@ class EkranProfilePodatkowe(QWidget):
         self._przycisk_kasowe_zawieszenia.clicked.connect(self._ustaw_kasowe_zawieszenia)
         self._przycisk_podmiot_powiazany = QPushButton("Podmiot powiązany kontrahenta…")
         self._przycisk_podmiot_powiazany.clicked.connect(self._ustaw_podmiot_powiazany)
+        self._przycisk_wpis_kasowy = QPushButton("Metoda kasowa wpisu KPiR…")
+        self._przycisk_wpis_kasowy.clicked.connect(self._ustaw_wpis_kasowy)
         self._przycisk_zerowa = QPushButton("Zerowa sprzedaż VAT za rok…")
         self._przycisk_zerowa.clicked.connect(self._potwierdz_zerowa_sprzedaz)
         self._przycisk_zerowa_cofnij = QPushButton("Cofnij zerową sprzedaż VAT…")
@@ -725,6 +728,7 @@ class EkranProfilePodatkowe(QWidget):
         pasek_akcji.addWidget(self._przycisk_przychod)
         pasek_akcji.addWidget(self._przycisk_przychod_odczyt)
         pasek_akcji.addWidget(self._przycisk_podmiot_powiazany)
+        pasek_akcji.addWidget(self._przycisk_wpis_kasowy)
         pasek_akcji.addWidget(self._przycisk_zerowa)
         pasek_akcji.addWidget(self._przycisk_zerowa_cofnij)
         pasek_akcji.addStretch()
@@ -808,6 +812,7 @@ class EkranProfilePodatkowe(QWidget):
             _POL_PRZYCHOD,
             _POL_PRZYCHOD_ODCZYT,
             _POL_PODMIOT_POWIAZANY,
+            _POL_WPIS_KASOWY,
             _POL_ZEROWA,
             _POL_ZEROWA_COFNIJ,
         ):
@@ -893,6 +898,7 @@ class EkranProfilePodatkowe(QWidget):
             _POL_WZNOW_ZAWIESZENIE,
             _POL_KASOWE_ZAWIESZENIA,
             _POL_PODMIOT_POWIAZANY,
+            _POL_WPIS_KASOWY,
         ):
             self._ustaw_zajety(False)
             self._pokaz()
@@ -1113,6 +1119,7 @@ class EkranProfilePodatkowe(QWidget):
         self._przycisk_metoda.setEnabled(not zajety)
         self._przycisk_zawieszenie.setEnabled(not zajety)
         self._przycisk_podmiot_powiazany.setEnabled(not zajety)
+        self._przycisk_wpis_kasowy.setEnabled(not zajety)
         self._przycisk_usun_zawieszenie.setEnabled(
             not zajety and self._zaznaczone_zawieszenie() is not None
         )
@@ -1309,6 +1316,46 @@ class EkranProfilePodatkowe(QWidget):
             opis=f"Podmiot powiązany kontrahenta {kontrahent}: {'tak' if wartosc else 'nie'}.",
             identyfikator=kontrahent,
             podmiot_powiazany=wartosc,
+        )
+
+    def _ustaw_wpis_kasowy(self) -> None:
+        # Odpowiedź o metodzie kasowej dla jednego wpisu KPiR w zawieszeniu (korekta albo faktura zaliczkowa,
+        # której seria nie mówi o metodzie). Ta sama funkcja co CLI `podatki zawieszenie wpis-kasowy` i strona.
+        numer, ok = QInputDialog.getText(
+            self,
+            "Metoda kasowa wpisu KPiR",
+            "Numer wpisu KPiR z komunikatu o odmowie, np. 12",
+        )
+        if not ok or not numer.strip():
+            return
+        if not numer.strip().isdigit():
+            QMessageBox.warning(self, "Metoda kasowa wpisu KPiR", "Numer wpisu KPiR to liczba, np. 12.")
+            return
+        wpis = int(numer.strip())
+        pytanie = QMessageBox(self)
+        pytanie.setWindowTitle("Metoda kasowa wpisu KPiR")
+        pytanie.setText(
+            f"Czy wpis KPiR nr {wpis} (korekta albo faktura zaliczkowa w okresie zawieszenia) jest z metody "
+            "kasowej (art. 14c PIT)? Tak: zostaje w podstawie składki. Nie: wychodzi z podstawy."
+        )
+        przycisk_tak = pytanie.addButton("Tak", QMessageBox.ButtonRole.YesRole)
+        przycisk_nie = pytanie.addButton("Nie", QMessageBox.ButtonRole.NoRole)
+        pytanie.addButton("Anuluj", QMessageBox.ButtonRole.RejectRole)
+        pytanie.exec()
+        if pytanie.clickedButton() is przycisk_tak:
+            wartosc = True
+        elif pytanie.clickedButton() is przycisk_nie:
+            wartosc = False
+        else:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WPIS_KASOWY,
+            polecenia.ustaw_wpis_kasowy_zawieszenia,
+            opis=f"Metoda kasowa wpisu KPiR nr {wpis}: {'tak' if wartosc else 'nie'}.",
+            kpir_wpis_id=wpis,
+            kasowy=wartosc,
         )
 
     def _zaplanuj_zmiane(self) -> None:
