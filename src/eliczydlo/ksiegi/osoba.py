@@ -76,7 +76,7 @@ def _popraw_nazwe(
     ).fetchone()
     if dekret_w_okresie is not None:
         raise KsiegiError(
-            f"Osoba odpowiedzialna od {od.isoformat()} już jest wskazana, a dekrety z tego okresu nosza ją na stałe. "
+            f"Osoba odpowiedzialna już jest wskazana od {od.isoformat()}, a dekrety z tego okresu noszą ją na stałe. "
             "Poprawić nazwę można tylko przed pierwszym dekretem. Zmiana osoby od innego dnia wymaga nowego wpisu "
             "z późniejszą datą; poprzedniego wpisu program nie przepisuje.",
             kod="ksiegi.osoba_juz_wskazana",

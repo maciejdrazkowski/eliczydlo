@@ -37,7 +37,7 @@ def test_osoba_bez_okresu_to_odmowa_bez_wpisu(
 
 @pokrywa_mutacje("ustal_osobe_odpowiedzialna")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
-def test_osoba_zapisuje_sie_od_poczatku_okresu_i_druga_poprawia_nazwe(
+def test_osoba_zapisuje_sie_od_poczatku_okresu_i_druga_odmawia(
     klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
 ):
     zasiej_ksiegi(baza_ksiegowa, ustawienia.cfg.firma_nip)
@@ -52,16 +52,14 @@ def test_osoba_zapisuje_sie_od_poczatku_okresu_i_druga_poprawia_nazwe(
     assert "Osoba odpowiedzialna za zapisy od 2026-01-01: Jan Próbny." in odp.text
     assert wiersze(ustawienia, "SELECT nazwa, od FROM osoba_odpowiedzialna_ksiag") == [("Jan Próbny", "2026-01-01")]
 
-    # Druga próba tego samego dnia bez żadnego dekretu poprawia nazwę (wcześniej odmawiała). Po pierwszym dekrecie
-    # ta sama próba odmawia kodem `ksiegi.osoba_juz_wskazana`, bo dekret nosi nazwę na stałe.
     # Druga próba to nowy formularz, więc nowy token: ten sam token oddałby wynik pierwszej.
     token_nowy = "token-operacji-fedcba9876543210"
     powtorka = klient.post(
         "/ksiegi/dziennik/osoba",
         data={"csrf": csrf_sesji, "token_operacji": token_nowy, "nazwa": "Anna Testowa"},
     )
-    assert "Osoba odpowiedzialna za zapisy od 2026-01-01: Anna Testowa." in powtorka.text
-    assert wiersze(ustawienia, "SELECT nazwa FROM osoba_odpowiedzialna_ksiag") == [("Anna Testowa",)]
+    assert "już jest wskazana od 2026-01-01" in powtorka.text
+    assert wiersze(ustawienia, "SELECT nazwa FROM osoba_odpowiedzialna_ksiag") == [("Jan Próbny",)]
 
 
 @pokrywa_mutacje("ustal_osobe_odpowiedzialna")
