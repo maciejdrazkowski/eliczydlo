@@ -1993,7 +1993,7 @@ def test_poprawka_okresu_i_rodzaju_wygrywa_z_tytulu(cfg, conn):
     assert wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT) == []
 
 
-def test_zaliczka_cit_na_granicy_okresow_zapisuje_okres_wskazany_przy_zatwierdzeniu(cfg, conn):
+def test_zaliczka_cit_na_granicy_okresow_zapisuje_okres_wskazany_przy_zatwierdzeniu(cfg_spolki, conn):
     """Luty 2027 dzieli granicę okresów: 2026/2027 kończy się 14.02.2027, likwidacja zaczyna się 15.02.2027.
     Zaliczka CIT z tytułu `CIT 27M02` bez wskazanego okresu jest odmawiana, a z okresem `przed` zapisuje
     wpłatę 300,00 zł z tym okresem. Ręcznie: okres 2026/2027 ma nr `przed`, wpłata 300,00 zł.
@@ -2010,11 +2010,11 @@ def test_zaliczka_cit_na_granicy_okresow_zapisuje_okres_wskazany_przy_zatwierdze
         conn, kwota=Decimal("-300.00"), opis="CIT 27M02 / NIP 1122003017", rachunek=MIKRO, data_waluty="2027-02-20"
     )
     with pytest.raises(NieprawidloweDaneError) as bez_okresu:
-        uslugi_bank.zatwierdz_propozycje(cfg, conn, pozycja_id, kontekst=_kontekst("zaliczka CIT bez okresu"))
+        uslugi_bank.zatwierdz_propozycje(cfg_spolki, conn, pozycja_id, kontekst=_kontekst("zaliczka CIT bez okresu"))
     assert bez_okresu.value.kod == wplaty.KOD_WPLATA_NA_GRANICY
     assert wplaty.lista(conn) == []
     wynik = uslugi_bank.zatwierdz_propozycje(
-        cfg,
+        cfg_spolki,
         conn,
         pozycja_id,
         kontekst=_kontekst("zaliczka CIT z okresem"),
