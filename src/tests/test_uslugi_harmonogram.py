@@ -435,6 +435,28 @@ def test_ostatni_wynik_zadania_dociera_do_stanu(conn):
     assert "0 (sukces)" in stan.komunikat
 
 
+def test_kody_trwania_i_braku_uruchomienia_nie_sa_bledem(conn):
+    """267009 (0x41301) to „zadanie właśnie trwa”, 267011 (0x41303) to „jeszcze nie
+    było uruchomione”. Oba znaczą oczekiwanie, nie porażkę, więc komunikaty nie mogą
+    zawierać „BŁĄD”. Kod 1 nadal jest błędem (test wyżej)."""
+    stan = _stan_obu(
+        conn,
+        szczegoly={
+            _ZADANIE_TESTOWE: harmonogram.WynikZadaniaSystemu(
+                istnieje=True, ostatni_wynik=267011
+            ),
+            _ZADANIE_BACKUPU_TESTOWE: harmonogram.WynikZadaniaSystemu(
+                istnieje=True, ostatni_wynik=267009
+            ),
+        },
+    )
+
+    assert "267011 (jeszcze nie było uruchomione)." in stan.komunikat
+    assert "267009 (zadanie właśnie trwa)." in stan.komunikat_backupu
+    assert "BŁĄD" not in stan.komunikat
+    assert "BŁĄD" not in stan.komunikat_backupu
+
+
 def test_bez_pytania_o_backup_pola_backupu_sa_puste(conn, monkeypatch):
     """Wołający, którzy pytają wyłącznie o KSeF (pulpit, Diagnostyka), nie
     mają zacząć uruchamiać drugiego `schtasks` na każdym odświeżeniu.
