@@ -25,10 +25,12 @@ from PySide6.QtWidgets import QDialog, QFileDialog, QLabel, QMessageBox, QPushBu
 
 from eliczydlo.bledy import VatJpkError
 from eliczydlo.core import config as core_config
+from PySide6.QtWidgets import QDialog
+
 from eliczydlo.core import db
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi_jpk import PodgladJPKDialog, PotwierdzenieWysylkiJPKDialog
-from eliczydlo.gui.screens.vat_jpk import EkranVatJpk
+from eliczydlo.gui.screens.vat_jpk import EkranVatJpk, OknoPodgladuJpk
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
@@ -150,6 +152,13 @@ def _nadwyzka_zero(watek, cfg, *okresy: str) -> None:
         uslugi_jpk.ustaw_nadwyzke_otwarcia(
             watek.conn, okres, "0", kontekst=sesja_bazy.nowy_kontekst(cfg.firma_nip, zrodlo="test", powod="test")
         )
+
+
+@pytest.fixture(autouse=True)
+def _potwierdz_podglad_jpk(monkeypatch):
+    """Generowanie JPK otwiera najpierw okno podglądu (modalne). Testy ścieżki zapisu akceptują je od razu,
+    a okno zostaje do własnego testu."""
+    monkeypatch.setattr(OknoPodgladuJpk, "exec", lambda self: QDialog.DialogCode.Accepted)
 
 
 @pytest.fixture

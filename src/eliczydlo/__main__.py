@@ -6170,12 +6170,13 @@ def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     if args.podglad:
+        from eliczydlo.uslugi import jpk as uslugi_jpk
+
         try:
-            podglad = polecenia.podglad_przed_jpk_v7m(
+            podglad = uslugi_jpk.przygotuj_v7m(
                 cfg,
                 conn,
                 args.okres,
-                kontekst=_kontekst(cfg, "jpk v7m podglad"),
                 zwrot_termin=args.zwrot,
                 uzasadnienie=args.uzasadnienie,
             )
@@ -6503,17 +6504,18 @@ def _jpk_kr_pd_potwierdz_zera(args: argparse.Namespace) -> int:
 
 
 def _polecenie_jpk_v7k(args: argparse.Namespace) -> int:
+    from datetime import datetime
+
     from eliczydlo.bledy import BladProgramuError
-    from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi import jpk as uslugi_jpk
 
     cfg, conn = _otworz_baze(args)
     if args.podglad:
         try:
-            podglad = polecenia.podglad_przed_jpk_v7k(
+            podglad = uslugi_jpk.przygotuj_v7k(
                 cfg,
                 conn,
                 args.okres,
-                kontekst=_kontekst(cfg, "jpk v7k podglad"),
                 zwrot_termin=args.zwrot,
                 uzasadnienie=args.uzasadnienie,
             )
@@ -6530,14 +6532,14 @@ def _polecenie_jpk_v7k(args: argparse.Namespace) -> int:
         conn.close()
         return 0
     try:
-        wynik = polecenia.generuj_jpk_v7k(
+        wynik = uslugi_jpk.generuj_v7k(
             cfg,
             conn,
             args.okres,
             kontekst=_kontekst(cfg, "jpk v7k generuj"),
             zwrot_termin=args.zwrot,
             uzasadnienie=args.uzasadnienie,
-            data_wytworzenia=args.data_wytworzenia,
+            data_wytworzenia=datetime.fromisoformat(args.data_wytworzenia) if args.data_wytworzenia else None,
             oczekiwany_sha256=args.oczekiwany_sha256,
         )
     except KonfiguracjaError as e:

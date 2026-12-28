@@ -1369,7 +1369,7 @@ def test_jpk_v7m_ma_jeden_formularz_generowania_z_wyborem_zwrotu(
 
     strona = klient.get(f"/vat-jpk?okres={OKRES}")
 
-    formularze = _formularze_generowania(strona.text, "/vat-jpk/generuj-v7m")
+    formularze = _formularze_generowania(strona.text, "/vat-jpk/podglad-v7m")
     assert len(formularze) == 1, len(formularze)
     assert 'name="zwrot_termin"' in formularze[0]
     assert 'name="uzasadnienie"' in formularze[0]
@@ -1396,7 +1396,7 @@ def test_jpk_v7k_zwrot_tylko_w_ostatnim_miesiacu_kwartalu_i_jeden_formularz(
 
     strona = klient.get(f"/vat-jpk?okres={okres}")
 
-    formularze = _formularze_generowania(strona.text, "/vat-jpk/generuj-v7k")
+    formularze = _formularze_generowania(strona.text, "/vat-jpk/podglad-v7k")
     assert len(formularze) == 1, len(formularze)
     assert ('name="zwrot_termin"' in formularze[0]) is z_wyborem
 
