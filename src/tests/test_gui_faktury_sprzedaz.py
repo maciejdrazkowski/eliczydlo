@@ -2182,3 +2182,50 @@ def test_wystawienie_z_pusta_linia_2_adresu_odmawia_przed_numerem(
         "SELECT COUNT(*) FROM faktura_sprzedazy WHERE nabywca_nip = ?", (_NABYWCA_NIP,)
     ).fetchone()[0]
     assert ile == 0
+
+
+@pytest.mark.parametrize("polecenie", [ekran_modul._POL_PONOW, ekran_modul._POL_DOSYLKA])
+def test_zerwana_wysylka_z_ponowienia_mowi_nie_wiadomo_i_czyta_liste_od_nowa(
+    qtbot, watek_gotowy, monkeypatch, polecenie
+):
+    """Zerwane połączenie przy ponowieniu albo dosłaniu wysyłki: okno mówi NIE WIADOMO, odsyła do „Przerwane
+    wysyłki”, surowy wyjątek transportu nie idzie do `pokaz_blad_domenowy`, a lista czyta stan od nowa dokładnie raz."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturySprzedazy(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda _rodzic, _tytul, tekst, *_a, **_k: ostrzezenia.append(tekst))
+    bledy_domenowe: list[BaseException] = []
+    monkeypatch.setattr(ekran_modul, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: bledy_domenowe.append(wyjatek))
+    odswiezenia: list[int] = []
+    monkeypatch.setattr(ekran, "odswiez", lambda: odswiezenia.append(1))
+
+    ekran._blad(polecenie, httpx.ReadTimeout("x"))
+
+    assert bledy_domenowe == []
+    assert len(ostrzezenia) == 1
+    assert "NIE WIADOMO" in ostrzezenia[0]
+    assert "Przerwane wysyłki" in ostrzezenia[0]
+    assert odswiezenia == [1]
+
+
+@pytest.mark.parametrize("polecenie", [ekran_modul._POL_DOKONCZ, ekran_modul._POL_ZAMKNIJ_SZKIC])
+def test_blad_zakonczenia_i_zamkniecia_szkicu_czyta_liste_od_nowa(qtbot, watek_gotowy, monkeypatch, polecenie):
+    """Po odmowie dokończenia księgowania albo zamknięcia szkicu okno pokazuje treść błędu i czyta listę od nowa."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturySprzedazy(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
+    bledy_domenowe: list[BaseException] = []
+    monkeypatch.setattr(ekran_modul, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: bledy_domenowe.append(wyjatek))
+    odswiezenia: list[int] = []
+    monkeypatch.setattr(ekran, "odswiez", lambda: odswiezenia.append(1))
+    odmowa = RuntimeError("odmowa")
+
+    ekran._blad(polecenie, odmowa)
+
+    assert bledy_domenowe == [odmowa]
+    assert odswiezenia == [1]

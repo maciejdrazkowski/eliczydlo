@@ -16,12 +16,15 @@ from datetime import date
 import pytest
 from PySide6.QtWidgets import QLabel, QTextEdit
 
-from eliczydlo.bledy import KonfiguracjaError
+from eliczydlo.bledy import BackupError, BazaError, KonfiguracjaError
 from eliczydlo.core import config as core_config
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.db import ZMIENNA_ZALOZ_NOWA_BAZE_MIMO_SLADOW
 from eliczydlo.gui.ekran_awaryjny import _KROKI_ODTWORZENIA, EkranAwaryjny, _rozpoznaj_przyczyne
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.klienci import sesja
+from tests.test_klienci_sesja import _baza_sprzed_aktualizacji
+from tests.test_klienci_sesja import _cfg as _cfg_sesji
 
 
 def _cfg(tmp_path) -> Konfiguracja:
@@ -148,6 +151,148 @@ def test_zablokowana_baza_nie_jest_opisana_jako_uszkodzona():
     opis = _rozpoznaj_przyczyne(sqlite3.OperationalError("database is locked"))
     assert "uszkodzon" not in opis
     assert "zablokowany" in opis
+
+
+def test_baza_nowsza_niz_program_nie_dostaje_rady_o_przywracaniu_kopii(qtbot, tmp_path):
+    """Baza nowsza niż program albo zajęta nie jest uszkodzona: rada o przywróceniu kopii
+    nadpisałaby zdrową bazę. Kroki mówią, żeby nie przywracać kopii."""
+    ekran = EkranAwaryjny(
+        BazaError("Baza jest nowsza niż program.", kod="baza.nowsza_niz_program"),
+        tmp_path / "gui.log",
+    )
+    qtbot.addWidget(ekran)
+
+    tekst = _tekst_krokow(ekran)
+    assert "przywróć go jako" not in tekst
+    assert "Nie przywracaj kopii." in tekst
+
+
+def _zrzut_nieudany(wyjatek: BaseException) -> BazaError:
+    """Odmowa zrzutu tak, jak ją składa `klienci.sesja`: BazaError <- wyjątek zrzutu <- przyczyna.
+
+    `wyjatek` to `BackupError` (z przyczyną SQLite albo bez niej) albo wyjątek systemu plików. Przyczynę
+    ustawia wołający przez `__cause__`, czyli to samo, co robi `raise ... from` w `core.backup`."""
+    try:
+        try:
+            raise wyjatek
+        except (BackupError, OSError, sqlite3.Error) as exc:
+            raise BazaError(
+                "Zrzut bazy przed migracją się nie udał, więc migracja nie została uruchomiona.",
+                kod="baza.zrzut_przed_migracja",
+            ) from exc
+    except BazaError as blad:
+        return blad
+
+
+def _zrzut_z_przyczyna(przyczyna: BaseException | None) -> BackupError:
+    wyjatek = BackupError("Zrzut bazy nie powiódł się.", kod="backup.zrzut_nieudany")
+    wyjatek.__cause__ = przyczyna
+    return wyjatek
+
+
+def test_zajeta_baza_przy_zrzucie_nie_dostaje_rady_o_przywracaniu_kopii(qtbot, tmp_path):
+    """Zajęta baza nie jest uszkodzona. Łańcuch to BazaError <- BackupError <- OperationalError, więc sama
+    przyczyna bezpośrednia nie wystarcza do rozstrzygnięcia: tu trzeba przejść całość."""
+    ekran = EkranAwaryjny(
+        _zrzut_nieudany(_zrzut_z_przyczyna(sqlite3.OperationalError("database is locked"))),
+        tmp_path / "gui.log",
+    )
+    qtbot.addWidget(ekran)
+
+    tekst = _tekst_krokow(ekran)
+    assert "Nie przywracaj kopii." in tekst
+    assert "Jeśli masz świeży backup" not in tekst
+
+
+def test_pelny_dysk_przy_zrzucie_nie_dostaje_rady_o_przywracaniu_kopii(qtbot, tmp_path):
+    """`VACUUM INTO` na pełnym dysku to OperationalError: baza jest zdrowa, kopia nadpisałaby ją starszą."""
+    ekran = EkranAwaryjny(
+        _zrzut_nieudany(_zrzut_z_przyczyna(sqlite3.OperationalError("database or disk is full"))),
+        tmp_path / "gui.log",
+    )
+    qtbot.addWidget(ekran)
+
+    assert "Nie przywracaj kopii." in _tekst_krokow(ekran)
+
+
+def test_zrzut_bez_przyczyny_sqlite_nie_dostaje_rady_o_przywracaniu_kopii(qtbot, tmp_path):
+    """Brak sekcji `[backup]` odmawia zanim dotknie bazy: w łańcuchu nie ma żadnego sqlite3."""
+    ekran = EkranAwaryjny(
+        _zrzut_nieudany(_zrzut_z_przyczyna(None)),
+        tmp_path / "gui.log",
+    )
+    qtbot.addWidget(ekran)
+
+    assert "Nie przywracaj kopii." in _tekst_krokow(ekran)
+
+
+def test_blad_systemu_plikow_przy_zrzucie_nie_dostaje_rady_o_przywracaniu_kopii(qtbot, tmp_path):
+    """Błąd zapisu na dysk (OSError) nie oznacza uszkodzonej bazy."""
+    ekran = EkranAwaryjny(
+        _zrzut_nieudany(OSError(28, "Brak miejsca na urządzeniu")),
+        tmp_path / "gui.log",
+    )
+    qtbot.addWidget(ekran)
+
+    assert "Nie przywracaj kopii." in _tekst_krokow(ekran)
+
+
+def test_zrzut_z_uszkodzeniem_bazy_zostawia_kroki_odtworzenia(qtbot, tmp_path):
+    """Uszkodzona baza z oczekującą migracją pada dopiero na zrzucie. Przyczyna to `DatabaseError` inny niż
+    `OperationalError`, więc właściciel dostaje kroki odtworzenia, a nie zakaz."""
+    ekran = EkranAwaryjny(
+        _zrzut_nieudany(_zrzut_z_przyczyna(sqlite3.DatabaseError("database disk image is malformed"))),
+        tmp_path / "gui.log",
+    )
+    qtbot.addWidget(ekran)
+
+    tekst = _tekst_krokow(ekran)
+    assert "Nie przywracaj kopii." not in tekst
+    assert "Jeśli masz świeży backup" in tekst
+
+
+def test_uszkodzenie_glebiej_w_lancuchu_zrzutu_zostawia_kroki_odtworzenia(qtbot, tmp_path):
+    """Przyczyna uszkodzenia jest dwa ogniwa dalej, za opakowaniem bez sqlite3. Ekran ma przejść cały łańcuch."""
+    opakowanie = RuntimeError("opakowanie zrzutu")
+    opakowanie.__cause__ = sqlite3.DatabaseError("database disk image is malformed")
+    ekran = EkranAwaryjny(
+        _zrzut_nieudany(_zrzut_z_przyczyna(opakowanie)),
+        tmp_path / "gui.log",
+    )
+    qtbot.addWidget(ekran)
+
+    tekst = _tekst_krokow(ekran)
+    assert "Nie przywracaj kopii." not in tekst
+    assert "Jeśli masz świeży backup" in tekst
+
+
+def test_prawdziwy_brak_sekcji_backup_w_sesji_nie_dostaje_rady_o_kopii(qtbot, tmp_path):
+    """Ten sam przypadek co w `test_klienci_sesja`, ale wyjątek idzie z prawdziwego `sesja.otworz_baze`,
+    a nie z ręcznie złożonego łańcucha. Brak `[backup]` odmawia przed dotknięciem dysku."""
+    _baza_sprzed_aktualizacji(tmp_path)
+    cfg = _cfg_sesji(tmp_path, baza={"migracja_przy_starcie": True})
+
+    with pytest.raises(BazaError) as info:
+        sesja.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+
+    assert info.value.kod == "baza.zrzut_przed_migracja"
+    ekran = EkranAwaryjny(info.value, tmp_path / "gui.log")
+    qtbot.addWidget(ekran)
+    assert "Nie przywracaj kopii." in _tekst_krokow(ekran)
+
+
+def test_migracja_czesciowa_zostawia_kroki_odtworzenia(qtbot, tmp_path):
+    """Część migracji już się zapisała, więc powrót do poprzedniej wersji wymaga zrzutu sprzed pierwszej próby.
+    Zakaz przywracania kopii byłby tu błędną radą."""
+    ekran = EkranAwaryjny(
+        BazaError("Migracja 0002 nie przeszła.", kod="baza.migracja_czesciowa"),
+        tmp_path / "gui.log",
+    )
+    qtbot.addWidget(ekran)
+
+    tekst = _tekst_krokow(ekran)
+    assert "Nie przywracaj kopii." not in tekst
+    assert "Jeśli masz świeży backup" in tekst
 
 
 def _napisy_roli(ekran: EkranAwaryjny, rola: str) -> list[str]:
