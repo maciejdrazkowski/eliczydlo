@@ -26,7 +26,7 @@ from pathlib import Path
 
 import httpx
 
-from eliczydlo.bledy import PodatkiError, VatJpkError, nazwa_bledu
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError, VatJpkError, nazwa_bledu
 from eliczydlo.core import dziennik, zegar
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.core.db import wymagany_lastrowid
@@ -355,15 +355,25 @@ def zamknij_probe(
 
 
 def ustaw_nadwyzke_otwarcia(
-    conn: sqlite3.Connection, okres: str, kwota: str, *, kontekst: Kontekst
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, kwota: str, *, kontekst: Kontekst
 ) -> Decimal | None:
     """Serwis: zapisuje P_39 za `okres` wpisane przez człowieka z deklaracji złożonej poza programem (także zero).
-    Ta sama funkcja co okno, strona i `jpk nadwyzka-otwarcia`. `jpk.dane` czyta wpis tylko wtedy, gdy w programie
-    nie ma deklaracji za miesiąc przed `okres`; wtedy program nie zgaduje nadwyżki. Zwraca poprzednio wpisaną kwotę
-    albo None."""
+    Ta sama funkcja co okno, strona i `jpk nadwyzka-otwarcia`. Wpis nie zmienia kwoty, którą urząd już przyjął:
+    gdy za okres poprzedni przyjęty plik jest czytelny i nie ma po nim złożenia poza programem, odmawia przed zapisem
+    (`jpk.nadwyzka_z_pliku`). Okres poprzedni liczy ta sama reguła co generator (`jpk.dane.okres_poprzedni_deklaracji`).
+    Zwraca poprzednio wpisaną kwotę albo None."""
     wartosc = parsuj_kwote(kwota)
+    poprzedni = jpk_dane.okres_poprzedni_deklaracji(conn, okres, cfg.data_rozpoczecia)
     with operacja(conn, kontekst):
         with transakcja(conn):
+            przyjety = jpk_dane.przyjety_plik_poprzedniego(conn, cfg, poprzedni)
+            if przyjety is not None and przyjety.liczy_sie and przyjety.pola is not None:
+                p_62 = przyjety.pola.get("P_62", Decimal("0"))
+                raise NieprawidloweDaneError(
+                    f"Za {poprzedni} urząd przyjął plik z P_62 = {formatuj_kwote(p_62)} zł. Nadwyżka za {okres} "
+                    "idzie z tego pliku, nie z wpisu. Wpis możliwy dopiero po przyjętej korekcie złożonej poza programem.",
+                    kod="jpk.nadwyzka_z_pliku",
+                )
             poprzednia = jpk_dane.nadwyzka_otwarcia(conn, okres)
             jpk_dane.zapisz_nadwyzke_otwarcia(conn, okres, wartosc)
             dziennik.zapisz(
@@ -1980,7 +1990,7 @@ def przygotuj_v7k(
         uwaga
         for uwaga in (
             jpk_v7k.ostrzezenie_kwartalne(cfg, conn, okres, cfg.data_rozpoczecia),
-            jpk_v7k.ostrzezenie_zmiany_po_deklaracji(conn, okres, dane, korekty),
+            jpk_v7k.ostrzezenie_zmiany_po_deklaracji(conn, okres, dane, korekty, cfg),
             jpk_v7k.ostrzezenie_kasowe_bez_zaplaty(conn, okres),
         )
         if uwaga

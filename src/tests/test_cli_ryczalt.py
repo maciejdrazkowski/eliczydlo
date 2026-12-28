@@ -336,6 +336,23 @@ def test_zdrowotna_miesieczna_z_cli_liczy_od_przychodu_narastajaco(repo, capsys)
     assert "Składka zdrowotna za 2026-07: 830,58 zł" in wyjscie
 
 
+def test_zdrowotna_z_cli_za_miesiac_zawieszony_w_calosci_pokazuje_powod(repo, capsys):
+    assert _uruchom(repo, "ryczalt", "przychod", "dodaj", "--data", "2026-07-01", "--kwota", "80000", "--punkt", "2b", "--dowod", "FV/7") == 0
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        conn.execute(
+            "INSERT INTO okres_zawieszenia (od, do, podstawa, rejestr) VALUES ('2026-07-01', '2026-07-31', 'test', 'ceidg')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    capsys.readouterr()
+    assert _uruchom(repo, "ryczalt", "zdrowotna", "--miesiac", "2026-07") == 0
+    wyjscie = capsys.readouterr().out
+    assert "Składka zdrowotna za 2026-07: 0,00 zł" in wyjscie
+    assert "działalność zawieszona cały miesiąc" in wyjscie
+
+
 def test_zdrowotna_roczna_z_cli_odmawia_2027_zdaniem(repo, capsys):
     assert _uruchom(repo, "ryczalt", "zdrowotna-roczna", "--rok", "2027", "--miesiace", "12") == 1
     wyjscie = capsys.readouterr().out

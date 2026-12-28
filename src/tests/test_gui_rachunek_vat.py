@@ -249,7 +249,7 @@ def test_obnizenie_z_okna_zapisuje_wiersz_z_policzonym_s(qtbot, tmp_path, pomost
     # P_51 z ewidencji liczy się tylko przy znanym P_39: jawne zero za 2027-01 (brak nadwyżki).
     conn = db.polacz(cfg.sciezka("baza_danych"))
     try:
-        uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2027-01", "0", kontekst=kontekst_testowy())
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2027-01", "0", kontekst=kontekst_testowy())
     finally:
         conn.close()
     okno = DialogRachunekVat(cfg, watek)

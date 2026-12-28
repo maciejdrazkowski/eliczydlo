@@ -5667,7 +5667,7 @@ def ustaw_nadwyzke_otwarcia_jpk(
 ) -> Decimal | None:
     """Nadwyżka z deklaracji złożonej poza programem (P_39) za `okres`: ta sama funkcja usługi co CLI
     `jpk nadwyzka-otwarcia`, okno i strona. Zwraca poprzednio wpisaną kwotę albo None."""
-    return uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, okres, kwota, kontekst=kontekst)
+    return uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, okres, kwota, kontekst=kontekst)
 
 
 def zamknij_probe_jpk(
@@ -13875,6 +13875,27 @@ def odnotuj_zlozenie_vat_ue(
     )
 
 
+def pobierz_lista_call_off_vat_ue(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+) -> uslugi_vat_ue.ListaCallOff:
+    """Pozycje call-off do odnotowania za okres (BYŁO i JEST). Tylko odczyt: okno, strona i CLI pokazują tę samą listę."""
+    return uslugi_vat_ue.lista_call_off(conn, okres)
+
+
+def odnotuj_korekte_call_off_vat_ue(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kod: str,
+    kontekst: Kontekst,
+) -> tuple[str, ...]:
+    """Odnotowanie korekty pozycji call-off (grupa 4) złożonej poza programem. `kod` to kod listy, którą pokazano
+    człowiekowi: rejestr zmieniony od tej listy odmawia. Zwraca opisy odnotowanych pozycji. Okno i strona wołają
+    ten adapter."""
+    return uslugi_vat_ue.odnotuj_korekte_call_off(conn, okres=okres, kod=kod, kontekst=kontekst).opisy()
+
+
 def pobierz_informacje_vat_ue(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
 ) -> tuple[uslugi_vat_ue.WpisInformacji, ...]:
@@ -14797,11 +14818,13 @@ def dodaj_przychod_ryczalt(
     data_wpisu: date | None = None,
     podmiot_powiazany: bool = False,
     najem_prywatny: bool | None = None,
+    mimo_powtorzenia: bool = False,
     kontekst: Kontekst,
 ) -> uslugi_ryczalt.PrzychodRyczaltu:
     """Wpis przychodu do ewidencji. `kwota` to tekst z formularza (przecinek
     albo kropka). Bez `data_wpisu` wpis dostaje dzisiejszą datę. Punkt 4 wymaga
-    `najem_prywatny` (tak albo nie), pozostałe punkty go nie przyjmują."""
+    `najem_prywatny` (tak albo nie), pozostałe punkty go nie przyjmują. `mimo_powtorzenia` potwierdza drugi wpis tej
+    samej faktury (numer, punkt i data uzyskania); bez niego taki wpis odmawia."""
     dzisiaj = date.today()
     return uslugi_ryczalt.dodaj_przychod(
         cfg,
@@ -14815,8 +14838,21 @@ def dodaj_przychod_ryczalt(
         dzisiaj=dzisiaj,
         podmiot_powiazany=podmiot_powiazany,
         najem_prywatny=najem_prywatny,
+        mimo_powtorzenia=mimo_powtorzenia,
     )
 
+
+
+def potwierdz_przychod_roku_ryczalt(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    kontekst: Kontekst,
+) -> None:
+    """Potwierdzenie, że ewidencja ryczałtu za `rok` ma cały przychód, mimo pierwszego wpisu po stycznii. Okno, strona
+    i CLI `ryczalt przychod-roku potwierdz` wołają tę samą usługę."""
+    uslugi_ryczalt.potwierdz_przychod_roku(conn, rok=rok, kontekst=kontekst)
 
 
 def skoryguj_przychod_ryczalt(

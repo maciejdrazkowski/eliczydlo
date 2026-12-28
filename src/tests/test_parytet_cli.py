@@ -760,6 +760,8 @@ _MODUL_ADAPTERA = "eliczydlo.klienci.polecenia"
 _ADAPTERY_Z_DROGA_CLI = frozenset(
     {
         (_MODUL_ADAPTERA, "zaloz_podmiot"),
+        # `ryczalt przychod-roku potwierdz`: CLI woła adapter wprost, a potwierdzenie idzie jedną usługą.
+        (_MODUL_ADAPTERA, "potwierdz_przychod_roku_ryczalt"),
         # `faktury propozycja`: CLI woła adapter wprost, a odczyt XML idzie przez usługę propozycji.
         (_MODUL_ADAPTERA, "pobierz_propozycje_faktury"),
         # `ksiegi rozrachunki`: CLI woła te adaptery wprost, a same idą jedną usługą.

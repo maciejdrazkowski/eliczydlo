@@ -6093,7 +6093,8 @@ def _pozycja_vat_ue(za: str, rodzaj: str, dzisiaj: date) -> PozycjaSkrzynki:
         tytul = f"VAT-UEK za {za}: złożona informacja nie zgadza się z rejestrem"
         zdanie = (
             f"Za {za} rejestr VAT ma inne kwoty niż złożona informacja VAT-UE, więc trzeba złożyć korektę "
-            "VAT-UEK (art. 101 ustawy o VAT). Najpierw sprawdź, czy złożenie nie zostało odrzucone przez urząd."
+            "VAT-UEK (art. 101 ustawy o VAT). Zmianę samej pozycji call-off (grupa 4) składa się poza programem "
+            "i odnotowuje na ekranie VAT-UE. Najpierw sprawdź, czy złożenie nie zostało odrzucone przez urząd."
         )
     return PozycjaSkrzynki(
         identyfikator=f"vat-ue:{za}",

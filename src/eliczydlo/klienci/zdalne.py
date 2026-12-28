@@ -141,6 +141,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "zdania_proporcji_vat",
         "zdania_zakupow_bez_zrodla_vat",
         "pobierz_informacje_vat_ue",
+        "pobierz_lista_call_off_vat_ue",
         "wydruk_kontrolny_vat_ue",
         # Czysta funkcja: zamienia pole GTU z formularza faktury na kody, bez bazy i bez zapisu.
         "kody_gtu_z_formularza",
@@ -429,6 +430,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zloz_wniosek_wyrownania_macierzynskiego",
     "usun_wniosek_wyrownania",
     "dodaj_przychod_ryczalt",
+    "potwierdz_przychod_roku_ryczalt",
     "zaksieguj_przychod",
     "drukuj_ksiege",
     "eksportuj_srodki_trwale",
@@ -507,6 +509,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "odnotuj_zlozenie_dra_rca_kedu",
     "potwierdz_brak_wyplat_zus",
     "odnotuj_zlozenie_vat_ue",
+    "odnotuj_korekte_call_off_vat_ue",
     "zmien_status_zlozenia",
     "odrzuc_propozycje_bankowa",
     "odrzuc_propozycje_reguly",
@@ -990,6 +993,9 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         # Wycofanie dostawy z art. 17 zostawia wiersze rejestru VAT ze znacznikiem, wypada z JPK i stornuje koszt w KPiR,
         # a cofnięcia nie ma, więc potwierdza się je przed zapisem.
         "wycofaj_dostawe_art17",
+        # Odnotowanie korekty call-off zmienia stan BYŁO, z którego liczy się korekta VAT-UEK, a cofnięcia nie ma,
+        # więc potwierdza się je przed zapisem.
+        "odnotuj_korekte_call_off_vat_ue",
     }
 )
 
