@@ -69,7 +69,7 @@ def _zasil_limit(repo: Path, netto: str = "239000.00") -> None:
         conn.close()
 
 
-def _wystaw_fakture_offline(repo: Path) -> int:
+def _wystaw_fakture_offline(repo: Path, netto: str = "2000.00", *dodatkowe: str) -> int:
     return _uruchom(
         repo,
         "faktury",
@@ -93,11 +93,12 @@ def _wystaw_fakture_offline(repo: Path) -> int:
         "--adres-l2",
         "00-002 Warszawa",
         "--pozycja",
-        "Usługa testowa:1:szt:2000.00:zw",
+        f"Usługa testowa:1:szt:{netto}:zw",
         "--jst", "nie", "--gv", "nie", "--tryb-vat",
         "zwolniony_113",
         "--tryb",
         "offline",
+        *dodatkowe,
     )
 
 
@@ -128,3 +129,27 @@ def test_odmowa_limitu_vat_trafia_na_terminal_i_nie_rezerwuje_numeru(repo, capsy
         assert conn.execute("SELECT count(*) FROM faktura_sprzedazy").fetchone()[0] == 1
     finally:
         conn.close()
+
+
+def test_zbycie_wlasnego_srodka_z_flaga_nie_wlicza_sie_do_limitu(repo, capsys):
+    """Ręcznie: zwolniony, sprzedaż 230 000,00 zł (FV/2026/1). Zbycie własnego auta 30 000,00 zł z flagą dostawy
+    środka (jedna pozycja) wchodzi bez wpływu na limit: 230 000,00 zł zostaje. Potem zwykła sprzedaż 5 000,00 zł
+    (235 000,00 zł, mieści się) i zwykła 30 000,00 zł: 265 000,00 zł > 240 000,00 zł, więc odmowa.
+    Bez flagi zbycie 30 000,00 zł samo dałoby 260 000,00 zł i padłoby już przy pierwszej fakturze."""
+    _uruchom(
+        repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "Firma Testowa",
+        "--iban", _IBAN_WLASNY, "--domyslny",
+    )
+    _uruchom(
+        repo, "kpir", "remanent", "--rok", "2026", "--data", "2026-01-01",
+        "--wartosc", "0", "--spis-pusty",
+    )
+    _zasil_limit(repo, netto="230000.00")
+    capsys.readouterr()
+
+    assert _wystaw_fakture_offline(repo, "30000.00", "--dostawa-srodka-trwalego", "tak") == 0
+    assert _wystaw_fakture_offline(repo, "5000.00") == 0
+    capsys.readouterr()
+    assert _wystaw_fakture_offline(repo, "30000.00") == 1
+    wydruk = capsys.readouterr().out
+    assert "265000,00 z 240000,00 zł" in wydruk

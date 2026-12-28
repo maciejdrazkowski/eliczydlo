@@ -381,6 +381,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0492_roznica_korekta_srodka",
         "0493_faktura_zakupu_indeks_brutto",
         "0494_raport_kasy_zw_i_zero",
+        "0500_dostawa_srodka_trwalego",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 
@@ -1535,6 +1536,33 @@ def test_migracja_0488_zapisuje_rodzaj_zakupu_z_ksef_w_pisowni_programu(tmp_path
     assert [json.loads(w[2])["rodzaj_faktury"] for w in slad] == ["Kor", "Zal", "KorZal", "KorRoz"]
     assert [json.loads(w[3])["rodzaj_faktury"] for w in slad] == ["KOR", "ZAL", "KOR_ZAL", "KOR_ROZ"]
     assert [json.loads(w[3])["nr_ksef"] for w in slad] == ["KSEF-2", "KSEF-3", "KSEF-4", "KSEF-5"]
+
+
+def test_migracja_0500_dostawa_srodka_bez_odpowiedzi_zostaje_null(tmp_path):
+    """0500 dodaje do faktury sprzedaży flagę dostawy własnego środka trwałego (art. 113 ust. 2 pkt 3) bez wartości
+    domyślnej. Faktury sprzed migracji dostają NULL, czyli brak odpowiedzi, a nie „nie”: program nie zgaduje, że
+    sprzedaż była zwykła. Flaga przyjmuje tylko 0 albo 1."""
+    katalog = tmp_path / "przed0500"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem < "0500":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0500.db")
+    db.migruj(conn, katalog=katalog)
+    conn.execute(
+        "INSERT INTO faktura_sprzedazy (numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy, sprzedawca_nip, "
+        "nabywca_nip, nabywca_nazwa, nabywca_adres, tryb_vat, netto, vat, brutto, status, seria) "
+        "VALUES ('FV/2026/1', 2026, 1, '2026-08-05', '2026-08-05', '1111111111', '2222222222', 'Nabywca', 'ul. X', "
+        "'zwolniony_113', '1000.00', '0.00', '1000.00', 'przyjeta', 'FV')"
+    )
+    conn.commit()
+
+    db.migruj(conn)
+
+    assert conn.execute("SELECT dostawa_srodka_trwalego FROM faktura_sprzedazy").fetchall() == [(None,)]
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("UPDATE faktura_sprzedazy SET dostawa_srodka_trwalego = 2")
+    conn.close()
 
 
 def test_migracja_0344_nie_oddaje_id_usunietej_informacji_pit(tmp_path):
