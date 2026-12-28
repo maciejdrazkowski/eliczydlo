@@ -14,7 +14,10 @@ Zasady, których pilnują testy:
 * zgłoszenie o tej samej zmianie ma ten sam tytuł, więc otwarte zgłoszenie o
   tym tytule blokuje duplikat;
 * zgłoszenia mają etykietę podaną przez czujkę (`wzory-mf` albo `przepisy`),
-  żeby dało się je odfiltrować;
+  żeby dało się je odfiltrować; zmiana może dołożyć własne etykiety, a gdy
+  GitHub odrzuci ich brak, zgłoszenie powstaje z samą główną i ostrzeżeniem;
+* treść zgłoszenia nie przekracza `GRANICA_TRESCI` znaków: dłuższą obcina się
+  na pełnym wierszu, a pełną treść zostawia w logu biegu;
 * kod wyjścia 0 także przy zmianach: zgłoszenie jest sygnałem, czerwony bieg
   oznaczałby usterkę samej czujki;
 * kod wyjścia 1 przy ostrzeżeniach: bieg, w którym część źródeł się nie
@@ -45,6 +48,8 @@ Wykonaj = Callable[..., subprocess.CompletedProcess[str]]
 
 #: Maksymalna długość fragmentu komunikatu błędu w ostrzeżeniu.
 GRANICA_KOMUNIKATU = 300
+#: Najdłuższa treść zgłoszenia; limit GitHuba jest wyższy, zapas zostawia miejsce na dopisek.
+GRANICA_TRESCI = 60_000
 #: Domyślna etykieta zgłoszeń czujek; czy się powtarza, rozstrzyga tytuł,
 #: nie etykieta. Czujki podają własną przez `zglos(..., etykieta=...)`
 #: (wzory MF i ZUS zostają przy `wzory-mf`, czujka przepisów używa `przepisy`).
@@ -94,11 +99,15 @@ def linki(strona: str) -> list[tuple[str, str]]:
 
 @dataclass(frozen=True)
 class Zmiana:
-    """Jedna zmiana u źródła: jedno zgłoszenie o stałym tytule."""
+    """Jedna zmiana u źródła: jedno zgłoszenie o stałym tytule.
+
+    `etykiety` to dodatkowe etykiety zgłoszenia, obok etykiety czujki.
+    """
 
     zrodlo: str
     tytul: str
     tresc: str
+    etykiety: tuple[str, ...] = ()
 
 
 @dataclass
@@ -140,6 +149,36 @@ def skroc(komunikat: str) -> str:
     return komunikat if len(komunikat) <= GRANICA_KOMUNIKATU else komunikat[:GRANICA_KOMUNIKATU] + "…"
 
 
+def skroc_tresc(tresc: str) -> str:
+    """Treść najwyżej `GRANICA_TRESCI` znaków: dłuższa obcięta na końcu pełnego wiersza z dopiskiem o pominiętych.
+
+    Zostaje najdłuższy początek, którego razem z dopiskiem mieści się w granicy. Wiersz nigdy nie jest ucinany w połowie.
+    """
+    if len(tresc) <= GRANICA_TRESCI:
+        return tresc
+    linie = tresc.splitlines(keepends=True)
+    dlugosci = [0]
+    for linia in linie:
+        dlugosci.append(dlugosci[-1] + len(linia))
+    zachowane = len(linie) - 1
+    while dlugosci[zachowane] + len(_dopisek_skroconej(len(linie) - zachowane)) > GRANICA_TRESCI:
+        zachowane -= 1
+    return "".join(linie[:zachowane]) + _dopisek_skroconej(len(linie) - zachowane)
+
+
+def odmien(n: int, jeden: str, dwa: str, piec: str) -> str:
+    """Forma rzeczownika zgodna z liczbą: 1 → `jeden`, 2-4 (bez 12-14) → `dwa`, reszta → `piec`."""
+    if n == 1:
+        return jeden
+    if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14):
+        return dwa
+    return piec
+
+
+def _dopisek_skroconej(pominiete: int) -> str:
+    return f"Treść skrócona, pominięto {pominiete} {odmien(pominiete, 'wiersz', 'wiersze', 'wierszy')}. Pełna jest w logu biegu."
+
+
 def _gh(*argumenty: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["gh", *argumenty], capture_output=True, text=True)
 
@@ -156,10 +195,15 @@ def otwarte_tytuly(wykonaj: Wykonaj) -> list[str]:
         raise BladZrodla(f"gh issue list: niezrozumiała odpowiedź: {blad}") from blad
 
 
-def zglos(raport: Raport, wykonaj: Wykonaj = _gh, etykieta: str = ETYKIETA) -> list[str]:
-    """Tworzy zgłoszenia z etykietą `etykieta`, bez otwartego zgłoszenia o tym tytule.
+def _argumenty_etykiet(*etykiety: str) -> list[str]:
+    return [argument for etykieta in etykiety for argument in ("--label", etykieta)]
 
-    Zwraca tytuły utworzonych zgłoszeń. Błąd listy albo tworzenia trafia do
+
+def zglos(raport: Raport, wykonaj: Wykonaj = _gh, etykieta: str = ETYKIETA) -> list[str]:
+    """Tworzy zgłoszenia z etykietą `etykieta` i etykietami zmiany, bez otwartego zgłoszenia o tym tytule.
+
+    Gdy GitHub odrzuci zgłoszenie z dodatkowymi etykietami, próbuje raz z samą `etykieta` i zapisuje
+    to w ostrzeżeniach. Zwraca tytuły utworzonych zgłoszeń. Błąd listy albo tworzenia trafia do
     ostrzeżeń raportu i nie przerywa pozostałych zmian.
     """
     try:
@@ -172,7 +216,17 @@ def zglos(raport: Raport, wykonaj: Wykonaj = _gh, etykieta: str = ETYKIETA) -> l
         if zmiana.tytul in otwarte:
             raport.sprawdzone.append(f"zgłoszenie już otwarte: {zmiana.tytul}")
             continue
-        wynik = wykonaj("issue", "create", "--label", etykieta, "--title", zmiana.tytul, "--body", zmiana.tresc)
+        tresc = skroc_tresc(zmiana.tresc)
+        if tresc != zmiana.tresc:
+            print(f"Pełna treść skróconego zgłoszenia {zmiana.tytul!r}:\n{zmiana.tresc}")
+        wynik = wykonaj("issue", "create", *_argumenty_etykiet(etykieta, *zmiana.etykiety), "--title", zmiana.tytul, "--body", tresc)
+        if wynik.returncode != 0 and zmiana.etykiety:
+            przyczyna = skroc(wynik.stderr or wynik.stdout)
+            wynik = wykonaj("issue", "create", *_argumenty_etykiet(etykieta), "--title", zmiana.tytul, "--body", tresc)
+            if wynik.returncode == 0:
+                raport.ostrzezenia.append(
+                    f"zgłoszenie bez etykiety {', '.join(zmiana.etykiety)}: {zmiana.tytul}, bo pierwsza próba: {przyczyna}"
+                )
         if wynik.returncode != 0:
             raport.ostrzezenia.append(f"nie utworzono zgłoszenia {zmiana.tytul!r}: {skroc(wynik.stderr or wynik.stdout)}")
             continue
