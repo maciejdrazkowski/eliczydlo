@@ -958,7 +958,8 @@ def _wymagaj_wyniku_poprzedniego_zamknietego(
         f"Wynik okresu „{poprzedni.nazwa}” ({wynik} zł) nie jest jeszcze przeniesiony "
         "na konto 860, bo ten okres nie jest zamknięty. Bilans okresu następnego bez tego wyniku "
         "nie domyka się o tę kwotę, więc sprawozdania nie wydaję. Zamknij poprzedni okres "
-        f"(`ksiegi zamknij --okres {poprzedni.id}`), a potem sporządź sprawozdanie.",
+        f"(`ksiegi zamknij --okres {poprzedni.id} --zatwierdzono <data zatwierdzenia>` albo, bez daty, "
+        "`--bez-zatwierdzenia` przy okresie przed likwidacją lub upadłością), a potem sporządź sprawozdanie.",
         kod="ksiegi.poprzedni_okres_niezamkniety",
     )
 

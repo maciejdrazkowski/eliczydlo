@@ -57,6 +57,8 @@ from dataclasses import dataclass, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
+from pathlib import Path
+
 from eliczydlo.bank.przelew_mpp import (
     czy_mpp_z_dokumentu,
     kwota_vat_w_opisie,
@@ -64,6 +66,7 @@ from eliczydlo.bank.przelew_mpp import (
     numer_ksef_w_komunikacie,
     obowiazek_mpp,
     vat_pln_zakupu_lub_none,
+    xml_nieczytelny,
 )
 from eliczydlo.bledy import BankError
 from eliczydlo.core import dziennik
@@ -472,7 +475,7 @@ def uwagi_zakupu_przy_rozstrzygnieciu(conn: sqlite3.Connection, pozycja_id: int,
     if pozycja is None or faktura is None:
         return ""
     uwagi = _uwagi_zakupu(
-        conn, faktura, pozycja["opis"] or "", date.fromisoformat(pozycja["data_waluty"])
+        conn, faktura, _opis_do_szukania(pozycja["opis"]), date.fromisoformat(pozycja["data_waluty"])
     )
     return uwagi.removeprefix("; ")
 
@@ -493,7 +496,7 @@ def _uwagi_zakupu(
 def identyfikatory_zbiorcze_w_opisie(conn: sqlite3.Connection, opis: str) -> dict[str, frozenset[str]]:
     """Identyfikatory zbiorcze KSeF z bazy (`ksef_identyfikator_zbiorczy`, migracja 0234), które stoją w opisie
     przelewu, z numerami KSeF ich faktur. Identyfikator ma 35 znaków, więc wystarczy, że występuje w opisie."""
-    opis_fold = opis.casefold()
+    opis_fold = _bez_odstepow(opis.casefold())
     wynik: dict[str, set[str]] = {}
     for identyfikator, nr_ksef in conn.execute("SELECT identyfikator, nr_ksef FROM ksef_identyfikator_zbiorczy"):
         if identyfikator.casefold() in opis_fold:
@@ -550,19 +553,17 @@ def _wiele_faktur_ksef_w_przelewie(
     Podpowiedź jest `niepewne`, bo żadna z faktur nie została stwierdzona."""
     if not numer_ksef_w_komunikacie(data_waluty):
         return None
-    opis_fold = opis.casefold()
-    nazwane = [
-        w
-        for w in conn.execute(
-            "SELECT id, numer_faktury, sprzedawca_nip, brutto, nr_ksef, sciezka_xml "
-            "FROM faktura_zakupu WHERE zrodlo = 'ksef' AND nr_ksef IS NOT NULL AND nr_ksef <> '' "
-            "AND anulowany_powod IS NULL "
-            "AND id NOT IN (SELECT faktura_zakupu_id FROM wyciag_pozycja "
-            "WHERE faktura_zakupu_id IS NOT NULL) "
-            "AND id NOT IN (SELECT faktura_zakupu_id FROM wyciag_pozycja_przypisanie_zakup) ORDER BY id"
-        ).fetchall()
-        if w["nr_ksef"].casefold() in opis_fold
-    ]
+    opis_fold = _bez_odstepow(opis.casefold())
+    nazwane = conn.execute(
+        "SELECT id, numer_faktury, sprzedawca_nip, brutto, nr_ksef, sciezka_xml "
+        "FROM faktura_zakupu WHERE zrodlo = 'ksef' AND nr_ksef IS NOT NULL AND nr_ksef <> '' "
+        "AND anulowany_powod IS NULL "
+        "AND id NOT IN (SELECT faktura_zakupu_id FROM wyciag_pozycja "
+        "WHERE faktura_zakupu_id IS NOT NULL) "
+        "AND id NOT IN (SELECT faktura_zakupu_id FROM wyciag_pozycja_przypisanie_zakup) "
+        "AND instr(?, lower(nr_ksef)) > 0 ORDER BY id",
+        (opis_fold,),
+    ).fetchall()
     obowiazkowe = [
         w
         for w in nazwane
@@ -635,7 +636,7 @@ def _zakup_z_przypisanym_numerem(
     for w in przypisane:
         numer = w["numer_faktury"].casefold().strip()
         # Ten sam próg co przy `numer_ok` w `_dopasuj_zakup`: krótki numer trafia w datę albo inny numer.
-        if len(numer) > 3 and _caly_numer(numer, opis_fold) and not _caly_numer(numer, wyjasniony):
+        if len(numer) > 3 and numer in opis_fold and _caly_numer(numer, opis_fold) and not _caly_numer(numer, wyjasniony):
             return Kandydat(
                 faktura_id=w["id"],
                 typ="zakup",
@@ -693,7 +694,7 @@ def _zakupy_z_kwota(
     surowi = conn.execute(
         "SELECT id, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, brutto, data_wystawienia, "
         "CASE WHEN zrodlo = 'ksef' THEN nr_ksef END AS nr_ksef, sciezka_xml "
-        "FROM faktura_zakupu WHERE (ABS(CAST(brutto AS REAL) - ?) < 0.005 "
+        "FROM faktura_zakupu WHERE (CAST(brutto AS REAL) BETWEEN ? - 0.005 AND ? + 0.005 "
         "OR id IN (SELECT faktura_zakupu_wystawienia_id FROM faktura_rr WHERE faktura_zakupu_wystawienia_id IS NOT NULL)) "
         "AND waluta = ? "
         "AND anulowany_powod IS NULL "
@@ -701,7 +702,7 @@ def _zakupy_z_kwota(
         "AND id NOT IN (SELECT faktura_zakupu_id FROM wyciag_pozycja_przypisanie_zakup) "
         "AND (id IN (SELECT faktura_zakupu_id FROM zaplata_bez_rachunku)) = ? "
         "AND id NOT IN (SELECT faktura_zakupu_id FROM pominiecie_faktury_zakupu)",
-        (float(kwota_abs), waluta, int(zaplacone_bez_rachunku)),
+        (float(kwota_abs), float(kwota_abs), waluta, int(zaplacone_bez_rachunku)),
     ).fetchall()
     return [
         w for w in surowi
@@ -712,17 +713,17 @@ def _zakupy_z_kwota(
 def _potwierdzenia_w_opisie(w: sqlite3.Row, opis: str) -> tuple[bool, bool, bool]:
     """Co z faktury zakupu stoi w opisie przelewu: `(numer faktury, NIP dostawcy, numer KSeF)`."""
     opis_fold = opis.casefold()
-    nip_ok = bool(w["sprzedawca_nip"]) and _caly_numer(w["sprzedawca_nip"], opis)
+    # Najpierw zwykłe „czy tekst w opisie”, dopiero potem dokładne sprawdzenie granic: przy wielu kandydatach
+    # o tej samej kwocie większość numerów nie występuje w opisie i nie kosztuje to kolejnych wyrażeń regularnych.
+    nip = w["sprzedawca_nip"] or ""
+    nip_ok = bool(nip) and nip in opis and _caly_numer(nip, opis)
+    numer = (w["numer_faktury"] or "").casefold().strip()
     # Krótki numer („5”, „12”) trafia w datę albo inny numer, więc sam niczego nie potwierdza.
-    numer_ok = (
-        bool(w["numer_faktury"])
-        and (nip_ok or len(w["numer_faktury"].strip()) > 3)
-        and _caly_numer(w["numer_faktury"].casefold().strip(), opis_fold)
-    )
+    numer_ok = bool(numer) and (nip_ok or len(numer) > 3) and numer in opis_fold and _caly_numer(numer, opis_fold)
     # Numer KSeF w opisie to najsilniejsze potwierdzenie treści:
     # od 2027 r. właśnie on musi być w tytule przelewu za fakturę
     # ustrukturyzowaną (art. 108g ustawy o VAT).
-    ksef_ok = bool(w["nr_ksef"]) and w["nr_ksef"].casefold() in opis_fold
+    ksef_ok = bool(w["nr_ksef"]) and w["nr_ksef"].casefold() in _bez_odstepow(opis_fold)
     return numer_ok, nip_ok, ksef_ok
 
 
@@ -903,6 +904,23 @@ def powod_braku_waluty(conn: sqlite3.Connection, rachunek_wlasny: str) -> str:
     return ""
 
 
+def _opis_do_szukania(opis: str | None) -> str:
+    """Tytuł przelewu bez znaczników podpól MT940 (`~20` … `~25`), które przyklejałyby się do numeru.
+
+    `~20` i `~21` … `~25` stojące między cyfrą a literą są granicą słów (`…2026~21dziekujemy`), więc zamieniają się
+    na spację, a numer faktury zostaje oddzielony. W każdym innym miejscu znacznik znika, bo przecinałby numer
+    (`FV/2026/1~212` to `FV/2026/12`). Numer KSeF szuka się w tekście bez odstępów, patrz `_bez_odstepow`.
+    Zapisany opis zostaje bez zmian, bo wchodzi do klucza idempotencji wyciągu."""
+    tekst = re.sub(r"~20", " ", opis or "")
+    tekst = re.sub(r"(?<=\d)~2[1-5](?=[^\W\d_])", " ", tekst)
+    return re.sub(r"~2[1-5]", "", tekst)
+
+
+def _bez_odstepow(tekst: str) -> str:
+    """Tekst bez odstępów. Numer KSeF jest jednym ciągiem znaków, a znacznik podpola mógł wstawić spację w jego środek."""
+    return re.sub(r"\s+", "", tekst)
+
+
 def dopasuj_pozycje(conn: sqlite3.Connection, pozycja_id: int) -> Kandydat | None:
     """Zwraca propozycję dopasowania dla jednej pozycji wyciągu — albo
     `None`, gdy program nie ma żadnego kandydata. NIE zapisuje niczego do
@@ -923,7 +941,7 @@ def dopasuj_pozycje(conn: sqlite3.Connection, pozycja_id: int) -> Kandydat | Non
     waluta = waluta_wyciagu(conn, pozycja["rachunek_wlasny"])
     if waluta is None:
         return None
-    opis = pozycja["opis"] or ""
+    opis = _opis_do_szukania(pozycja["opis"])
     data_waluty = date.fromisoformat(pozycja["data_waluty"])
     if kwota > 0:
         return _dopasuj_sprzedaz(conn, kwota, opis, waluta)
@@ -1116,6 +1134,10 @@ def dopasuj_wszystkie(conn: sqlite3.Connection, *, roznica_w_kpir: bool = True) 
                 ostrzezenie = _ostrzezenie_wyplaty_walutowej(conn, p["rachunek_wlasny"], kwota, roznica_w_kpir)
                 if ostrzezenie is not None:
                     ostrzezenia.append(ostrzezenie)
+                if kandydat.typ == "zakup":
+                    ostrzezenie_rr = _ostrzezenie_faktury_rr(conn, kandydat.faktura_id)
+                    if ostrzezenie_rr is not None:
+                        ostrzezenia.append(ostrzezenie_rr)
             else:
                 if kandydat is not None:
                     conn.execute(
@@ -1224,6 +1246,17 @@ def _przyczyna_braku_kwoty_pln(blad: BankError) -> str:
     return "brakuje kursu"
 
 
+def _ponad_progiem_mpp_lub_bez_kursu(conn: sqlite3.Connection, faktura_id: int, data_platnosci: date) -> bool:
+    """Brutto faktury w złotych ponad prógem MPP. Brak kursu traktuje się jak ponad próg: program nie zgaduje."""
+    try:
+        _, brutto_pln = kwoty_pln_zakupu(conn, faktura_id)
+    except BankError as blad:
+        if blad.kod != "bank.mpp_brak_kursu":
+            raise
+        return True
+    return brutto_pln > rejestr_regul.wartosc(rejestr_regul.VAT_PROG_MPP_BRUTTO, data_platnosci)
+
+
 def _ustal_zaplate_mpp(
     conn: sqlite3.Connection, pozycja: sqlite3.Row, faktura_id: int, odpowiedz: bool | None
 ) -> int | None:
@@ -1232,7 +1265,7 @@ def _ustal_zaplate_mpp(
     przyjmuje odpowiedzi domyślnej: gdy faktura podlega MPP, brak i odpowiedzi, i opisu to odmowa.
     Opis z kwotą innej faktury nie świadczy o tej, więc się go nie bierze."""
     faktura = conn.execute(
-        "SELECT numer_faktury FROM faktura_zakupu WHERE id = ?",
+        "SELECT numer_faktury, sciezka_xml FROM faktura_zakupu WHERE id = ?",
         (faktura_id,),
     ).fetchone()
     if faktura is None:
@@ -1260,6 +1293,14 @@ def _ustal_zaplate_mpp(
                 "Bez tego wskaż: `--mpp tak` albo `--mpp nie`.",
                 kod="bank.mpp_brak_odpowiedzi",
             ) from blad
+        if podlega is None and xml_nieczytelny(faktura["sciezka_xml"]):
+            if _ponad_progiem_mpp_lub_bez_kursu(conn, faktura_id, data_platnosci):
+                raise BankError(
+                    f"Nie da się odczytać pliku {Path(faktura['sciezka_xml']).name} faktury "
+                    f"{faktura['numer_faktury'] or faktura_id}, więc nie wiadomo, czy P_18A wymaga MPP. "
+                    "Brutto przekracza próg MPP albo nie ma kwoty w złotych. Wskaż: `--mpp tak` albo `--mpp nie`.",
+                    kod="bank.mpp_brak_odpowiedzi",
+                )
         if podlega:
             raise BankError(
                 f"Faktura {faktura['numer_faktury'] or faktura_id} podlega MPP (P_18A = 1, kwota "
@@ -1526,6 +1567,22 @@ def _ostrzezenie_wyplaty_walutowej(
     )
 
 
+def _ostrzezenie_faktury_rr(conn: sqlite3.Connection, faktura_zakupu_id: int) -> str | None:
+    """Przelew opłaca wiersz kosztu faktury VAT RR, a zapłaty RR nie ma: samo przypisanie jej nie zapisuje.
+
+    Program nie zapisuje zapłaty RR sam, bo nie zna rachunku ani tytułu rolnika. Mówi więc, co zrobić."""
+    wiersz = conn.execute(
+        "SELECT numer, id FROM faktura_rr WHERE faktura_zakupu_wystawienia_id = ? AND faktura_zakupu_id IS NULL",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if wiersz is None:
+        return None
+    return (
+        f"Faktura VAT RR {wiersz[0]}: przypisanie przelewu nie zapisuje zapłaty RR. "
+        f"Zapisz ją (rr zaplac, id {wiersz[1]}), inaczej nie ma wpisu w rejestrze VAT ani zwrotu."
+    )
+
+
 def zatwierdz_dopasowanie(
     conn: sqlite3.Connection,
     pozycja_id: int,
@@ -1601,6 +1658,10 @@ def zatwierdz_dopasowanie(
         )
         if ostrzezenie is not None:
             ostrzezenia.append(ostrzezenie)
+        if typ == "zakup":
+            ostrzezenie_rr = _ostrzezenie_faktury_rr(conn, faktura_id)
+            if ostrzezenie_rr is not None:
+                ostrzezenia.append(ostrzezenie_rr)
         _sprawdz_fakture_dopasowania(
             conn,
             typ,
@@ -2397,7 +2458,7 @@ def rozdziel_zaplate_zakupu(
     przydzialy: list[tuple[int, Decimal]],
     zaplata_mpp: bool | None = None,
     zgoda_na_nadplate: bool = False,
-) -> None:
+) -> tuple[str, ...]:
     """Rozdziela JEDEN wydatek z wyciągu na kilka faktur zakupu w złotych, każdą z własną kwotą (C001#9).
 
     Suma przydziałów musi być równa kwocie wydatku: resztę program nie przypisuje sam, bo nie wie, do której
@@ -2456,6 +2517,7 @@ def rozdziel_zaplate_zakupu(
         # Przelew, którego /VAT/ to suma VAT faktur rozdziału, jest w MPP: „nie” odmawia tu, przed zapisem.
         mpp_calego = _przelew_mpp_rozdzialu(conn, pozycja, identyfikatory, zaplata_mpp)
         zapisane: list[dict[str, object]] = []
+        ostrzezenia_rr: list[str] = []
         for faktura_id, kwota_przydzialu in przydzialy:
             faktura = conn.execute("SELECT brutto, waluta FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()
             if faktura is not None and _dec(faktura[0]) <= 0:
@@ -2489,6 +2551,9 @@ def rozdziel_zaplate_zakupu(
                 (pozycja_id, faktura_id, int(kwota_przydzialu.scaleb(2)), znacznik_mpp),
             )
             zapisane.append({"faktura_id": faktura_id, "kwota": str(kwota_przydzialu), "zaplata_mpp": znacznik_mpp})
+            ostrzezenie_rr = _ostrzezenie_faktury_rr(conn, faktura_id)
+            if ostrzezenie_rr is not None:
+                ostrzezenia_rr.append(ostrzezenie_rr)
         dziennik.zapisz(
             conn,
             operacja="zaplata_rozdzielona",
@@ -2496,6 +2561,7 @@ def rozdziel_zaplate_zakupu(
             encja_id=pozycja_id,
             dane_po={"id": pozycja_id, "przydzialy": zapisane},
         )
+    return tuple(ostrzezenia_rr)
 
 
 def cofnij_rozdzial_zakupu(conn: sqlite3.Connection, pozycja_id: int) -> None:
