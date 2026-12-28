@@ -1195,7 +1195,10 @@ def wylicz_miesiac_zaliczki(
         skladki_reczne=False,
         skladki_wakacje=False,
         naleznosci_przed=wynik.naleznosci_przed + ((miesiac_konca, wynik.skladka_zdrowotna, zero),),
-        zaliczka_biezaca=max(wynik.zaliczka_narastajaco - wynik.zaliczki_nalezne_wczesniej, zero),
+        # Zawieszony cały kwartał nie niesie zaliczki (art. 44 ust. 10), tak jak w `wylicz_narastajaco`.
+        zaliczka_biezaca=zero
+        if kwartal_zawieszony(conn, miesiac_docelowy)
+        else max(wynik.zaliczka_narastajaco - wynik.zaliczki_nalezne_wczesniej, zero),
         zaliczki_zaplacone_narastajaco=wplaty.suma_zaplacona_za_okresy_do(
             conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok, do_miesiaca=miesiac_docelowy
         ),

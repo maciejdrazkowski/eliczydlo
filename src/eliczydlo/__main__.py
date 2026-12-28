@@ -3029,10 +3029,18 @@ def _polecenie_cit_profil_usun(args: argparse.Namespace) -> int:
         if kartoteka is None:
             print("ODMOWA: nie ma kartoteki CIT do usunięcia.")
             return 1
-        stawka = rejestr_regul.obowiazujaca(kartoteka.klucz_stawki, kartoteka.obowiazuje_od).wartosc
+        # Stawka tylko się wypisuje: brak reguły na dzień nie blokuje usunięcia, a ryczałt nie ma stawki CIT.
+        if kartoteka.status_podatnika == "ryczalt":
+            opis_stawki = "ryczałt od dochodów spółek (estoński CIT), bez stawki CIT"
+        else:
+            try:
+                stawka = rejestr_regul.obowiazujaca(kartoteka.klucz_stawki, kartoteka.obowiazuje_od).wartosc
+                opis_stawki = f"stawka {stawka} ({kartoteka.klucz_stawki})"
+            except PodatkiError:
+                opis_stawki = "stawka: brak reguły na ten dzień, usunięcie jej nie wymaga"
         print(
             f"Otwarta kartoteka CIT od {kartoteka.obowiazuje_od.isoformat()}: "
-            f"status {kartoteka.status_podatnika}, stawka {stawka} ({kartoteka.klucz_stawki})."
+            f"status {kartoteka.status_podatnika}, {opis_stawki}."
         )
         if not args.potwierdzam_usuniecie:
             print("ODMOWA: podaj --potwierdzam-usuniecie, żeby usunąć tę kartotekę (bez cofnięcia).")
@@ -10709,13 +10717,23 @@ def _polecenie_podatki_pit36_ulgi(args: argparse.Namespace) -> int:
     return 0
 
 
+_ODPOWIEDZI_PELNOLETNIE_CLI: dict[int, str] = {0: "nie", 2: "pkt 2", 3: "pkt 3"}
+
+
+def _opis_pelnoletnie_cli(d) -> str:
+    """`, pełnoletnie: …` przy dziecku z odpowiedzią o pełnoletnim uczącym się; bez odpowiedzi nic nie dopisuje."""
+    if d.pelnoletnie_ust6 is None:
+        return ""
+    return f", pełnoletnie: {_ODPOWIEDZI_PELNOLETNIE_CLI[d.pelnoletnie_ust6]}"
+
+
 def _wypisz_ulgi_pit36(ulgi) -> None:
     print(f"Wpisy dzieci do ulgi na dzieci (art. 27f): {len(ulgi.dzieci)}")
     for d in ulgi.dzieci:
         pesel = d.pesel or "bez PESEL"
         print(
             f"  id={d.id} {d.imie} {d.nazwisko}, ur. {d.data_urodzenia.isoformat()}, {pesel}, "
-            f"miesięcy {d.miesiace}, odlicza: {d.odlicza}"
+            f"miesięcy {d.miesiace}, odlicza: {d.odlicza}{_opis_pelnoletnie_cli(d)}"
         )
     print(f"Wpłaty na IKZE (art. 26 ust. 1 pkt 2b): {len(ulgi.ikze)}")
     for w in ulgi.ikze:
@@ -23948,7 +23966,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     pit36_ulgi_parser.add_argument(
         "--pelnoletnie-ust6", choices=["nie", "pkt2", "pkt3"], default=None,
-        help="dziecko pełnoletnie uczące się: nie, pkt2 albo pkt3 (art. 6 ust. 4c pkt 2 albo 3, art. 27f ust. 6); bez wpisu program nie zgaduje",
+        help="dziecko pełnoletnie: nie; pkt2 — zasiłek pielęgnacyjny albo renta socjalna; pkt3 — uczy się do 25. roku "
+        "życia, a dochody i przychody dziecka nie przekraczają 12-krotności renty socjalnej (art. 6 ust. 4e); "
+        "bez wpisu program nie zgaduje (art. 27f ust. 6)",
     )
     pit36_ulgi_parser.add_argument("--data", default=None, help="wpłaty na IKZE, RRRR-MM-DD")
     pit36_ulgi_parser.add_argument("--kwota", default=None, help="kwota w zł z groszami")

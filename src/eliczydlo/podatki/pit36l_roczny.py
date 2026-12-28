@@ -114,25 +114,26 @@ class DaneRoczneP36L:
 
 
 def wymagaj_bez_ulg(conn: sqlite3.Connection, rok: int) -> None:
-    """PIT-36L nie odlicza wpłat na IKZE (art. 26 ust. 1 pkt 2b ustawy o PIT) ani darowizny na kształcenie zawodowe
-    (art. 26 ust. 1 pkt 9 lit. d). Wpis takiej ulgi za `rok` to odmowa, a nie cichy pominięty odliczenie, bo zeznanie
+    """PIT-36L jeszcze nie odlicza wpłat na IKZE ani darowizny na kształcenie zawodowe, choć ustawa na to pozwala
+    (art. 30c ust. 2 ustawy o PIT). Wpis takiej ulgi za `rok` to odmowa, a nie cichy pominięty odliczenie, bo zeznanie
     wyszłoby z zawyżonym podatkiem. Wołający sprawdza to przed `wylicz`, tak samo w oknie, na stronie i w CLI."""
     ulgi = pit36_ulgi.wczytaj(conn, rok)
     if ulgi.ikze:
         raise PodatkiError(
-            f"Za {rok} wpisano wpłaty na IKZE, a PIT-36L tej ulgi nie odlicza (art. 26 ust. 1 pkt 2b ustawy o PIT). "
-            "Rozlicz ją poza programem albo usuń wpis poleceniem `podatki pit36-ulgi usun --rok "
-            f"{rok} --rodzaj ikze --id N` (N z `pokaz`).",
+            f"Za {rok} wpisano wpłaty na IKZE. Program ich jeszcze nie odlicza w PIT-36L, choć ustawa na to pozwala "
+            "(art. 30c ust. 2 ustawy o PIT). Złóż PIT-36L z tym odliczeniem poza programem. Usunięcie wpisu "
+            f"(`podatki pit36-ulgi usun --rok {rok} --rodzaj ikze --id N`, N z `pokaz`) da zeznanie bez tej ulgi, "
+            "czyli wyższy podatek.",
             kod="podatki.pit36l_ulgi",
         )
     if any(d.rodzaj == "ksztalcenia" for d in ulgi.darowizny):
         raise PodatkiError(
-            f"Za {rok} wpisano darowiznę na kształcenie zawodowe, a PIT-36L jej nie odlicza (art. 26 ust. 1 pkt 9 lit. d "
-            "ustawy o PIT). Rozlicz ją poza programem albo usuń wpis poleceniem `podatki pit36-ulgi usun --rok "
-            f"{rok} --rodzaj darowizna --id N` (N z `pokaz`).",
+            f"Za {rok} wpisano darowiznę na kształcenie zawodowe. Program jej jeszcze nie odlicza w PIT-36L, choć ustawa "
+            "na to pozwala (art. 30c ust. 2 ustawy o PIT). Złóż PIT-36L z tym odliczeniem poza programem. Usunięcie "
+            f"wpisu (`podatki pit36-ulgi usun --rok {rok} --rodzaj darowizna --id N`, N z `pokaz`) da zeznanie bez tej "
+            "ulgi, czyli wyższy podatek.",
             kod="podatki.pit36l_ulgi",
         )
-
 
 def wylicz(
     conn: sqlite3.Connection,

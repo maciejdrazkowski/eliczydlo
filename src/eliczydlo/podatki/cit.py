@@ -506,9 +506,21 @@ def usun_ostatni_profil(conn: sqlite3.Connection) -> None:
         ).fetchone() is not None:
             raise PodatkiError(
                 f"Wybór ryczałtu od {od.isoformat()} jest związany z zapisanym ZAW-RD, więc kartoteki nie usuwam. "
-                "Najpierw cofnij zawiadomienie.",
+                "Program nie cofa zawiadomienia ZAW-RD, więc kartoteka z tym zawiadomieniem zostaje.",
                 kod="podatki.cit_profil_zaw_rd",
             )
+        # Rok, za który złożono CIT-8, ma już zeznanie: kartoteka obejmująca jego okres nie znika (zmieniłoby to stawkę).
+        for okres in conn.execute(
+            "SELECT data_od FROM okres_obrotowy WHERE data_do >= ?", (od.isoformat(),)
+        ).fetchall():
+            rok = int(str(okres["data_od"])[:4])
+            if zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8, str(rok)):
+                raise PodatkiError(
+                    f"Za {rok} rok złożono CIT-8, a kartoteka od {od.isoformat()} obejmuje ten okres. Usunięcie "
+                    "zmieniłoby stawkę roku, który ma już zeznanie. Program tego nie robi; korektę CIT-8 składa się "
+                    "poza programem.",
+                    kod="podatki.cit_profil_cit8",
+                )
         profil_id = int(otwarty["id"])
         conn.execute("DELETE FROM profil_cit WHERE id = ?", (profil_id,))
         poprzedni_koniec = date.fromordinal(od.toordinal() - 1).isoformat()

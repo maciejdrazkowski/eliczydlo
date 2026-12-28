@@ -48,7 +48,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 if TYPE_CHECKING:
     from decimal import Decimal
 
-    from eliczydlo.podatki.pit36_ulgi import UlgiZeznania
+    from eliczydlo.podatki.pit36_ulgi import Dziecko, UlgiZeznania
     from eliczydlo.uslugi.podatki import ZeznaniePit36Xml
 
 _POL_XML_PIT36 = "podatki_pit36_xml"
@@ -93,7 +93,10 @@ _ETYKIETY_POL_ULGI: dict[str, str] = {
     "odlicza": "Ulgę odlicza",
     "samotnie_wychowuje": "Podatnik samotnie wychowuje dziecko (art. 6 ust. 4c)",
     "ma_orzeczenie": "Dziecko ma orzeczenie (art. 26 ust. 7d)",
-    "pelnoletnie_ust6": "Dziecko pełnoletnie uczące się (art. 6 ust. 4c pkt 2 albo 3)",
+    "pelnoletnie_ust6": (
+        "Dziecko pełnoletnie (art. 27f ust. 6): pkt 2 – zasiłek pielęgnacyjny albo renta socjalna; pkt 3 – uczy się "
+        "do 25. roku życia, a dochody i przychody dziecka nie przekraczają 12-krotności renty socjalnej (art. 6 ust. 4e)"
+    ),
     "data_wplaty": "Data wpłaty na IKZE (RRRR-MM-DD)",
     "kwota": "Kwota (zł, z groszami)",
     "rodzaj_darowizny": "Rodzaj darowizny",
@@ -108,7 +111,11 @@ _WYBORY_ULGI: dict[str, tuple[tuple[str, str], ...]] = {
     "odlicza": (("podatnik", "podatnik"), ("malzonek", "małżonek")),
     "samotnie_wychowuje": (("tak", "tak"), ("nie", "nie")),
     "ma_orzeczenie": (("tak", "tak"), ("nie", "nie")),
-    "pelnoletnie_ust6": (("nie", "nie"), ("pkt2", "pkt 2"), ("pkt3", "pkt 3")),
+    "pelnoletnie_ust6": (
+        ("nie", "nie"),
+        ("pkt2", "pkt 2: zasiłek pielęgnacyjny albo renta socjalna"),
+        ("pkt3", "pkt 3: uczy się do 25. roku życia, dochód do progu z ust. 4e"),
+    ),
     "rodzaj_darowizny": (
         ("pozytku", "pozytku"),
         ("kultu", "kultu"),
@@ -248,6 +255,16 @@ def _tekst_pola(pole: QWidget) -> str:
     return pole.text().strip() if isinstance(pole, QLineEdit) else ""
 
 
+_ODPOWIEDZI_PELNOLETNIE_OKNO: dict[int, str] = {0: "nie", 2: "pkt 2", 3: "pkt 3"}
+
+
+def _opis_pelnoletnie_okno(d: Dziecko) -> str:
+    """`, pełnoletnie: …` przy dziecku z odpowiedzią o pełnoletnim uczącym się; bez odpowiedzi nic nie dopisuje."""
+    if d.pelnoletnie_ust6 is None:
+        return ""
+    return f", pełnoletnie: {_ODPOWIEDZI_PELNOLETNIE_OKNO[d.pelnoletnie_ust6]}"
+
+
 def _wiersze_ulg(ulgi: UlgiZeznania) -> list[tuple[str, int | None, str]]:
     """Wiersze karty ulg: rodzaj, numer wpisu (internet go nie ma) i opis z danych usługi."""
     wiersze: list[tuple[str, int | None, str]] = [
@@ -255,7 +272,7 @@ def _wiersze_ulg(ulgi: UlgiZeznania) -> list[tuple[str, int | None, str]]:
             "dziecko",
             d.id,
             f"{d.imie} {d.nazwisko}, ur. {d.data_urodzenia.isoformat()}, miesięcy {d.miesiace}, "
-            f"odlicza: {d.odlicza}",
+            f"odlicza: {d.odlicza}{_opis_pelnoletnie_okno(d)}",
         )
         for d in ulgi.dzieci
     ]

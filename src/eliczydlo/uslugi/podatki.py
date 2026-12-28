@@ -5837,6 +5837,7 @@ def pokaz_ulgi_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> p
 # Dane osób nie idą do dziennika zdarzeń: imiona, nazwiska, PESEL i dane obdarowanego zostają
 # w tabelach ulg. Dziennik ma rodzaj, rok i kwoty, czyli to, co trzeba do odtworzenia zapisu.
 # Flagi `samotnie_wychowuje` i `ma_orzeczenie` to dane o rodzinie i niepełnosprawności dziecka, więc też nie idą do dziennika.
+# Odpowiedź o pełnoletnim (pkt 2 to zasiłek albo renta socjalna) też jest daną o niepełnosprawności: zostaje w tabeli.
 _DANE_OSOB_W_ULGACH = frozenset(
     {
         "imie",
@@ -5847,6 +5848,7 @@ _DANE_OSOB_W_ULGACH = frozenset(
         "identyfikator",
         "samotnie_wychowuje",
         "ma_orzeczenie",
+        "pelnoletnie_ust6",
     }
 )
 

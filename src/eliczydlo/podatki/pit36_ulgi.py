@@ -621,8 +621,9 @@ def _komunikat_miesiecy(lp: int, rok: int, miesiace: int, max_miesiecy: int, odp
         return (
             f"{opis}{max_miesiecy} miesiącach (dziecko było małoletnie, od miesiąca urodzenia do 18 lat). "
             "Ulga na pełnoletnie dziecko (art. 27f ust. 6) wymaga odpowiedzi, czy dziecko spełnia art. 6 ust. 4c pkt 2 "
-            "albo 3 ustawy o PIT: wpisz ją jako `--pelnoletnie-ust6 nie|pkt2|pkt3`; dla dziecka małoletniego popraw "
-            "liczbę miesięcy."
+            f"albo 3 ustawy o PIT. Aby to poprawić, usuń wpis (`podatki pit36-ulgi usun --rok {rok} --rodzaj dziecko "
+            "--id N`, N z `pokaz`) i dodaj go ponownie z `--pelnoletnie-ust6 nie|pkt2|pkt3`; dla dziecka małoletniego "
+            "popraw liczbę miesięcy."
         )
     if odpowiedz == 0:
         return f"{opis}{max_miesiecy} miesiącach (od miesiąca urodzenia do 18 lat). Popraw liczbę miesięcy."

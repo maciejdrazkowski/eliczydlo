@@ -106,6 +106,7 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi.podatki import ZaliczkaCitBezOkresu
 
 _POL_PROFIL = "cit_profil"
+_POL_OTWARTA = "cit_profil_otwarta"
 _POL_HISTORIA = "cit_historia"
 _POL_ROZNICE = "cit_roznice"
 _POL_ZALICZKA = "cit_zaliczka"
@@ -333,6 +334,7 @@ class EkranCit(QWidget):
         for polecenie in (
             _POL_PROFIL,
             _POL_HISTORIA,
+            _POL_OTWARTA,
             _POL_ROZNICE,
             _POL_ZALICZKA,
             _POL_ROCZNE,
@@ -425,14 +427,19 @@ class EkranCit(QWidget):
     def odswiez_profil(self) -> None:
         self._przycisk_odswiez_profil.setEnabled(False)
         self._zaslona.pokaz("Wczytywanie kartoteki podatkowej…")
-        self._oczekujace_profil = {_POL_PROFIL, _POL_HISTORIA}
+        self._oczekujace_profil = {_POL_PROFIL, _POL_HISTORIA, _POL_OTWARTA}
         self._kontekst.wyslij(self._watek, _POL_PROFIL, polecenia.pobierz_profil_cit)
+        self._kontekst.wyslij(self._watek, _POL_OTWARTA, polecenia.otwarta_kartoteka_cit)
         self._kontekst.wyslij(self._watek, _POL_HISTORIA, polecenia.pobierz_historie_cit)
+
+    def _pokaz_otwarta(self, dane: DaneProfiluCit | None) -> None:
+        """Kartoteka, którą usuwa usługa (otwarta, bez względu na dzień). Przycisk i dialog biorą datę stąd, a nie z
+        kartoteki obowiązującej dziś, bo to mogą być dwie różne kartoteki."""
+        self._profil_dane = dane if dane is not None and dane.obowiazuje_od else None
+        self._przycisk_usun_profil.setEnabled(self._profil_dane is not None)
 
     def _pokaz_profil(self, dane: DaneProfiluCit | None) -> None:
         self._profil_obecny = dane is not None
-        self._profil_dane = dane if dane is not None and dane.obowiazuje_od else None
-        self._przycisk_usun_profil.setEnabled(self._profil_dane is not None)
         self._ustaw_stan_przyciskow_zaliczki()
         if dane is None:
             self._profil_id = None
@@ -1588,6 +1595,12 @@ class EkranCit(QWidget):
             if not self._oczekujace_profil:
                 self._przycisk_odswiez_profil.setEnabled(True)
                 self._zaslona.ukryj()
+        elif id_polecenia == _POL_OTWARTA:
+            self._oczekujace_profil.discard(_POL_OTWARTA)
+            self._pokaz_otwarta(wynik)  # type: ignore[arg-type]
+            if not self._oczekujace_profil:
+                self._przycisk_odswiez_profil.setEnabled(True)
+                self._zaslona.ukryj()
         elif id_polecenia == _POL_HISTORIA:
             self._oczekujace_profil.discard(_POL_HISTORIA)
             self._pokaz_historie(wynik)  # type: ignore[arg-type]
@@ -1710,7 +1723,7 @@ class EkranCit(QWidget):
         if id_polecenia in (_POL_ZLE_DLUGI, _POL_ZLE_DLUGI_LISTA):
             self._przycisk_odswiez_zle_dlugi.setEnabled(True)
         self._zaslona.ukryj()
-        if id_polecenia in (_POL_PROFIL, _POL_HISTORIA):
+        if id_polecenia in (_POL_PROFIL, _POL_OTWARTA, _POL_HISTORIA):
             self._oczekujace_profil.discard(id_polecenia)
             self._przycisk_odswiez_profil.setEnabled(True)
         elif id_polecenia == _POL_ROZNICE:

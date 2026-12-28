@@ -19,10 +19,10 @@
   <h4>Dzieci do ulgi na dzieci (art. 27f)</h4>
   {% if ulgi.dzieci %}
   <table class="tabela">
-    <thead><tr><th>id</th><th>Imię i nazwisko</th><th>Data urodzenia</th><th>Miesiące</th><th>Odlicza</th></tr></thead>
+    <thead><tr><th>id</th><th>Imię i nazwisko</th><th>Data urodzenia</th><th>Miesiące</th><th>Odlicza</th><th>Pełnoletnie (art. 27f ust. 6)</th></tr></thead>
     <tbody>
     {% for d in ulgi.dzieci %}
-      <tr><td>{{ d.id }}</td><td>{{ d.imie }} {{ d.nazwisko }}</td><td>{{ d.data_urodzenia.isoformat() }}</td><td>{{ d.miesiace }}</td><td>{{ d.odlicza }}</td></tr>
+      <tr><td>{{ d.id }}</td><td>{{ d.imie }} {{ d.nazwisko }}</td><td>{{ d.data_urodzenia.isoformat() }}</td><td>{{ d.miesiace }}</td><td>{{ d.odlicza }}</td><td>{% if d.pelnoletnie_ust6 == 0 %}nie{% elif d.pelnoletnie_ust6 == 2 %}pkt 2{% elif d.pelnoletnie_ust6 == 3 %}pkt 3{% else %}brak odpowiedzi{% endif %}</td></tr>
     {% endfor %}
     </tbody>
   </table>
@@ -70,7 +70,9 @@
       </label>
       <label>Dziecko ma orzeczenie (art. 26 ust. 7d)
         <select name="ma_orzeczenie"><option value="">nie wpisano</option><option value="tak">tak</option><option value="nie">nie</option></select>
-        <select name="pelnoletnie_ust6"><option value="">nie wpisano</option><option value="nie">nie</option><option value="pkt2">pełnoletnie, pkt 2</option><option value="pkt3">pełnoletnie uczące się, pkt 3</option></select>
+      </label>
+      <label>Dziecko pełnoletnie (art. 27f ust. 6)
+        <select name="pelnoletnie_ust6"><option value="">nie wpisano</option><option value="nie">nie</option><option value="pkt2">pkt 2: zasiłek pielęgnacyjny albo renta socjalna</option><option value="pkt3">pkt 3: uczy się do 25. roku życia, dochód do progu z ust. 4e</option></select>
       </label>
     </fieldset>
     <fieldset><legend>IKZE i darowizna</legend>
