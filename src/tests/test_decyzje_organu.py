@@ -886,3 +886,22 @@ def test_naprawa_grupy_z_samym_rokiem_wskazuje_oba_zlozenia_z_okresem_miesieczny
     ]
     assert "--okres <RRRR-MM> --zlozono 2027-04-10;" in pozycja.naprawa
     assert "--okres <RRRR-MM> --zlozono 2027-04-20 --kwota <P_51>." in pozycja.naprawa
+
+
+def test_decyzja_zaliczka_pit_dopasowuje_zaliczke_ryczaltu_tylko_za_swoj_okres():
+    # Ryczałtowiec: zaległa zaliczka ryczałtu za 2026-03 (1000 zł) i za 2026-04 (500 zł). Decyzja zaliczka-pit za 2026-03
+    # na 1000 zł dopasowuje się do pozycji ryczałtu za marzec i tylko do niej. Nazwa pozycji ryczałtu nie zaczyna się od
+    # „Zaliczka PIT”, więc dopasowanie zna ją osobno. Ryczałt nie jest narastający, więc porównanie idzie po pełnym okresie,
+    # nie po roku. Bez poprawki pozycja ryczałtu nie pasuje wcale (nazwa), a kwiecień pasowałby po roku.
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from eliczydlo.terminarz import model as terminarz_model  # noqa: PLC0415
+
+    ryczalt = terminarz_model.opis_formy("ryczalt").zaliczka
+    marzec = SimpleNamespace(obowiazek=ryczalt, czego_brak="wpłata", okres="2026-03", zaliczkowa=Decimal("0"))
+    kwiecien = SimpleNamespace(obowiazek=ryczalt, czego_brak="wpłata", okres="2026-04", zaliczkowa=Decimal("0"))
+    decyzja = SimpleNamespace(zobowiazanie="zaliczka-pit", okres="2026-03")
+
+    assert uslugi_zaleglosci._pasuje_do_decyzji("zaliczka-pit", marzec)
+    assert uslugi_zaleglosci._okres_pasuje_do_decyzji(decyzja, marzec)
+    assert not uslugi_zaleglosci._okres_pasuje_do_decyzji(decyzja, kwiecien)
