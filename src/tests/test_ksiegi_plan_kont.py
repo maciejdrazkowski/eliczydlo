@@ -24,6 +24,7 @@ import pytest
 from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.ksiegi import dziennik, model, plan_kont, osoba
+from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 
 _START = date(2027, 1, 1)
 
