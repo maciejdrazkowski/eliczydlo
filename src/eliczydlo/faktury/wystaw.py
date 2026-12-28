@@ -172,6 +172,41 @@ POLECENIE_ZASTEPCZEJ: dict[str, str] = {
     "FK": "faktury koryguj ... (ponowna korekta tej samej faktury)",
 }
 
+#: Polecenie nowej faktury bez zastępowania (szkic, który nikogo nie zastępował, nie był w obiegu).
+POLECENIE_NOWEJ: dict[str, str] = {
+    "FV": "faktury wystaw ...",
+    "ZAL": "faktury zaliczka ...",
+    "ROZ": "faktury rozliczenie ...",
+    "FK": "faktury koryguj ...",
+}
+
+
+def polecenie_zamiast_zamknietego_szkicu(conn: sqlite3.Connection, faktura_id: int, *, po_probie: bool) -> str:
+    """Jedno zdanie o tym, czym zastąpić szkic zamknięty poleceniem `zamknij-szkic`. Okno, strona, CLI i wznowienie
+    planu biorą je stąd, więc mówią to samo.
+
+    Po próbie szkic mógł wyjść do KSeF, więc zastępuje go zastępcza z `--zastepuje` za jego numer. Bez próby szkic nie
+    wyszedł: gdy zastępował inną fakturę, zastępcza idzie za nią; w pozostałych przypadkach wystawia się nową fakturę
+    bez zastępowania, bo `--zastepuje` za numer szkicu zablokowałoby numer, którego nikt nie zastępuje."""
+    seria, numer = conn.execute("SELECT seria, numer FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
+    if po_probie:
+        return f"Zastępczą wystaw poleceniem `python -m eliczydlo {POLECENIE_ZASTEPCZEJ[seria].format(numer=numer)}`."
+    zastepowana = conn.execute(
+        "SELECT z.numer FROM faktura_sprzedazy AS s JOIN faktura_sprzedazy AS z ON z.id = s.zastepuje_fakture_id "
+        "WHERE s.id = ?",
+        (faktura_id,),
+    ).fetchone()
+    if zastepowana is not None:
+        return (
+            f"Szkic zastępował fakturę {zastepowana[0]}: zastępczą wystaw poleceniem "
+            f"`python -m eliczydlo {POLECENIE_ZASTEPCZEJ[seria].format(numer=zastepowana[0])}`."
+        )
+    rodzaj = "korektę" if seria == "FK" else "fakturę"
+    return (
+        "Szkic nie był wysłany do KSeF, więc nic nie zastępuje: wystaw nową "
+        f"{rodzaj} poleceniem `python -m eliczydlo {POLECENIE_NOWEJ[seria]}`."
+    )
+
 
 def _sprawdz_zastepowana(
     conn: sqlite3.Connection, faktura_id: int, seria: numeracja.Seria, *, wznawiany_id: int | None
@@ -391,7 +426,7 @@ def sprawdz_date_zastepczej(
         )
 
 
-def _rachunek_wlasny_domyslny(conn: sqlite3.Connection) -> tuple[str, str | None]:
+def _rachunek_wlasny_domyslny(conn: sqlite3.Connection) -> tuple[str, str | None, str | None]:
     """Odczytuje JEDYNY dopuszczalny rachunek do wydrukowania na nowej
     fakturze: wiersz kartoteki `rachunek_bankowy`
     (migracja 0026) z `wlasciciel_typ = 'wlasny'`, `aktywny = 1` i
@@ -406,7 +441,7 @@ def _rachunek_wlasny_domyslny(conn: sqlite3.Connection) -> tuple[str, str | None
     czymś innym niż wystawianie faktur), ani nie miesza pól z kilku
     wierszy."""
     wiersz = conn.execute(
-        "SELECT iban, nazwa_banku FROM rachunek_bankowy "
+        "SELECT iban, nazwa_banku, waluta FROM rachunek_bankowy "
         "WHERE wlasciciel_typ = 'wlasny' AND aktywny = 1 AND domyslny = 1"
     ).fetchone()
     if wiersz is None:
@@ -419,7 +454,7 @@ def _rachunek_wlasny_domyslny(conn: sqlite3.Connection) -> tuple[str, str | None
             "domyślny, przełącz go poleceniem `bank rachunek ustaw-domyslny --id N` "
             "albo tym samym ekranem. Domyślny rachunek jest dokładnie jeden, własny i aktywny.",
             kod="faktury.brak_domyslnego_rachunku")
-    return wiersz[0], wiersz[1]
+    return wiersz[0], wiersz[1], wiersz[2]
 
 
 def _odmow_przy_ukladzie_plaskim_certyfikatu(cfg: Konfiguracja, srodowisko: str) -> None:
@@ -780,6 +815,49 @@ def _sprawdz_wejscie_wobec_szkicu_po_probie(
     )
 
 
+def _sprawdz_szkic_innego_nabywcy(
+    conn: sqlite3.Connection,
+    szkic: numeracja.SzkicFaktury | None,
+    *,
+    nabywca: Podmiot,
+    koryguje_fakture_id: int | None,
+) -> None:
+    """Szkic bez próby wysyłki, z zapisaną sprzedażą, nie przyjmuje po cichu innego nabywcy ani innej korygowanej faktury.
+    Wystawienie wzięłoby ten wiersz i nadpisało jego nabywcę, kwoty i XML danymi drugiej sprzedaży, a poprzednia
+    sprzedaż przepadłaby bez śladu. Odmowa stoi przed rezerwacją numeru i przed wysyłką. Ten sam nabywca, który
+    poprawia kwoty, przechodzi jak dotąd. Szkic po próbie wysyłki ma osobną kontrolę (`_sprawdz_wejscie_wobec_szkicu_po_probie`)."""
+    if szkic is None or ma_probe(conn, szkic.id):
+        return
+    zapisane = conn.execute(
+        "SELECT nabywca_nazwa, brutto, waluta, koryguje_fakture_id FROM faktura_sprzedazy WHERE id = ?", (szkic.id,)
+    ).fetchone()
+    if zapisane is None or zapisane[0] is None:
+        return
+    _, nazwa, klucz_zapisanego = _nabywca_zapisanej(conn, szkic.id)
+    klucz_nowego = klucz_nabywcy(nabywca.kod_kraju, nabywca.rodzaj_id, nabywca.nip, nabywca.nazwa)
+    if klucz_zapisanego == klucz_nowego and zapisane[3] == koryguje_fakture_id:
+        return
+    if klucz_zapisanego == klucz_nowego and zapisane[3] is not None:
+        korygowana = conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (zapisane[3],)).fetchone()[0]
+        raise FakturyError(
+            f"Szkic {szkic.numer} (id={szkic.id}) jest korektą faktury {korygowana}, a nowe wystawienie koryguje inną "
+            "fakturę. Nic nie zapisano. "
+            f"CO ZROBIĆ: dokończ tamtą korektę poleceniem `python -m eliczydlo faktury koryguj --faktura {korygowana} ...` "
+            "z tymi samymi danymi, albo zamknij szkic: "
+            f"`python -m eliczydlo faktury zamknij-szkic --id {szkic.id} --uzasadnienie \"...\" --potwierdzam`, "
+            "a potem wystaw nową korektę.",
+            kod="faktury.szkic_innego_nabywcy",
+        )
+    raise FakturyError(
+        f"Szkic {szkic.numer} (id={szkic.id}) ma zapisaną sprzedaż dla nabywcy {nazwa} na {zapisane[1]} {zapisane[2]}, "
+        "a nowe wystawienie dotyczy innej sprzedaży. Nic nie zapisano. "
+        "CO ZROBIĆ: dokończ tamtą sprzedaż, czyli wystaw ją jeszcze raz dla tego samego nabywcy, albo zamknij szkic: "
+        f"`python -m eliczydlo faktury zamknij-szkic --id {szkic.id} --uzasadnienie \"...\" --potwierdzam`, "
+        "a potem wystaw nową fakturę.",
+        kod="faktury.szkic_innego_nabywcy",
+    )
+
+
 def _sprawdz_szkic_nie_nalezy_do_planu(conn: sqlite3.Connection, rok: int, seria: numeracja.Seria) -> None:
     """Szkic przypisany do planu w `wystawiana` należy do tego planu. Inne wystawienie podjęłoby go
     z nową treścią (`wystaw` wznawia pierwszy niedokończony szkic roku i serii), a KSeF dostałby tę
@@ -1080,7 +1158,7 @@ def wystaw(
         tryb=tryb,
         srodowisko=srodowisko,
     )
-    rachunek_iban, rachunek_bank = _rachunek_wlasny_domyslny(conn)
+    rachunek_iban, rachunek_bank, rachunek_waluta = _rachunek_wlasny_domyslny(conn)
 
     # Walidacja przypadku PRZED rezerwacją numeru (reguła twarda 8):
     # oba warunki są znane bez numeru i bez budowy XML, więc złe użycie
@@ -1111,6 +1189,16 @@ def wystaw(
     probe = zbuduj_dane(f"{seria}/{rok}/0")
     # Art. 106i ust. 7 przy wystawianiu, przed rezerwacją numeru (nie przy odtwarzaniu z XML).
     probe.sprawdz_wyprzedzenie_wystawienia()
+    # Konto w innej walucie niż faktura (np. EUR przy fakturze PLN) wypisałoby obcy IBAN. Konto bez waluty i konto PLN
+    # nie blokują: konto PLN przy fakturze walutowej to dawne zachowanie, a brak waluty to dane, których program nie zgaduje.
+    if rachunek_waluta is not None and rachunek_waluta != "PLN" and rachunek_waluta != probe.waluta:
+        raise FakturyError(
+            f"Domyślny rachunek firmy jest w walucie {rachunek_waluta}, a faktura w {probe.waluta}. Nic nie zapisano. "
+            "CO ZROBIĆ: ustaw jako domyślny rachunek w walucie "
+            f"{probe.waluta} poleceniem `bank rachunek ustaw-domyslny --id N` albo na ekranie „Kartoteki — Rachunki "
+            "bankowe”, potem wystaw fakturę ponownie.",
+            kod="faktury.rachunek_w_innej_walucie",
+        )
     # Wznowienie przerwanego szkicu bez flagi bierze jego zapisane wskazanie (`zastepowana_wystawienia`).
     # Musi biec po `probe`, bo porównuje nabywcę nowej treści z nabywcą odrzuconej faktury.
     szkic_przed_numerem = numeracja.niedokonczony_szkic(conn, rok, seria)
@@ -1120,6 +1208,9 @@ def wystaw(
             conn, zastepuje_fakture_id, seria,
             wznawiany_id=None if szkic_przed_numerem is None else szkic_przed_numerem.id,
         )
+    _sprawdz_szkic_innego_nabywcy(
+        conn, szkic_przed_numerem, nabywca=probe.nabywca, koryguje_fakture_id=koryguje_fakture_id
+    )
     if seria == "ROZ":
         sprawdz_tozsamosc_zaliczek(
             conn, zaliczki_ids,

@@ -181,7 +181,6 @@ def profile_ubezpieczeniowe(request: Request) -> Response:
             "ulgi_do_usuniecia": ulgi_do_usuniecia,
             "kafelki": kafelki,
             "na_dzien": na_dzien.isoformat(),
-            "dzisiaj": dzisiaj.isoformat(),
             "kolumny_okresow": KOLUMNY_OKRESOW,
             "kolumny_ulg": KOLUMNY_ULG,
             "kolumny_podstaw": KOLUMNY_PODSTAW,

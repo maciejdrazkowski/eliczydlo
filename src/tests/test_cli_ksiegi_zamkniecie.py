@@ -141,10 +141,26 @@ def test_polityka_pokaz_bez_polityki_konczy_sie_jedynka(
     assert "nie ma ustalonej polityki" in capsys.readouterr().out
 
 
+def test_zamknij_bez_zatwierdzono_odmawia_w_cli(spolka: Path, capsys) -> None:
+    """Data zatwierdzenia sprawozdania jest wymagana. Bez `--zatwierdzono` polecenie kończy się błędem
+    składni, zanim dotknie bazy, więc okres dalej jest otwarty."""
+    with pytest.raises(SystemExit) as blad:
+        main(["--config", str(spolka), "ksiegi", "zamknij", "--okres", "1"])
+    assert blad.value.code == 2
+    assert "--zatwierdzono" in capsys.readouterr().err
+
+
+def test_zamknij_bez_zatwierdzenia_na_zwyklym_okresie_odmawia_w_cli(spolka: Path, capsys) -> None:
+    """Zamknięcie bez daty (`--bez-zatwierdzenia`) dotyczy tylko okresu przed likwidacją albo upadłością.
+    Zwykły okres odmawia kodem 1 z komunikatem i zostaje otwarty."""
+    assert main(["--config", str(spolka), "ksiegi", "zamknij", "--okres", "1", "--bez-zatwierdzenia"]) == 1
+    assert "zatwierdzenia" in capsys.readouterr().out
+
+
 def test_zamkniecie_roku_z_cli_wypisuje_pieczec(spolka: Path, capsys) -> None:
     """Pieczęć drukuje się zawsze. Suma kontrolna schowana w bazie jest
     pieczęcią, o której właściciel dowiaduje się dopiero przy kontroli."""
-    assert main(["--config", str(spolka), "ksiegi", "zamknij", "--okres", "1"]) == 0
+    assert main(["--config", str(spolka), "ksiegi", "zamknij", "--okres", "1", "--zatwierdzono", "2028-02-01"]) == 0
     wyjscie = capsys.readouterr().out
     assert "zamknięty" in wyjscie
     assert "Wynik finansowy: 600,00 (zysk)" in wyjscie
@@ -176,7 +192,7 @@ def test_sprawozdanie_z_cli_drukuje_kontrole_i_wydruk(
 def test_rozliczenie_wyniku_z_cli_w_roku_nastepnym(spolka: Path, capsys) -> None:
     """Podział wyniku dzieje się pod datą uchwały, w okresie wtedy
     otwartym — więc najpierw musi powstać rok następny."""
-    assert main(["--config", str(spolka), "ksiegi", "zamknij", "--okres", "1"]) == 0
+    assert main(["--config", str(spolka), "ksiegi", "zamknij", "--okres", "1", "--zatwierdzono", "2028-02-01"]) == 0
     capsys.readouterr()
     assert main(["--config", str(spolka), "ksiegi", "okres", "otworz",
                  "--nazwa", "2028", "--od", "2028-01-01",

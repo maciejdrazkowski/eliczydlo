@@ -31,9 +31,11 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.kontrahenci.gus import WynikGus
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_kontrahenci_gus import _SID_ATRAPA, _koperta, _mtom, _raport_podmiotu
 from tests.test_kontrahenci_vies import _odpowiedz_wazna
+from tests.test_uslugi_kontrahenci_koszt import _zasiej_wpis_kpir_zakupu
 
 
 def _stan() -> StanAplikacji:
@@ -1118,6 +1120,31 @@ def test_podmiot_zmieniony_czysci_widok(qtbot, watek_gotowy, pomost_zadan):
     assert ekran._etykieta_liczniki.text() == ""
 
 
+def test_zawiadomienia_zaw_nr_czyszcza_sie_przy_zmianie_podmiotu_i_blokuja_sie_z_reszta(qtbot, watek_gotowy, pomost_zadan):
+    # Lista zapisanych ZAW-NR jest z podmiotu: po zmianie firmy znika od razu, a przycisk usuwania blokuje się razem z resztą
+    # formularzy, gdy trwa zadanie. Przed poprawką lista zostawała i przycisk nie blokował się.
+    cfg, watek = watek_gotowy
+    uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
+        watek.conn,
+        nip=_NIP_DOSTAWCY,
+        rachunek=_RACHUNEK,
+        data_zlozenia=date(2026, 10, 5),
+        kontekst=kontekst_testowy("zaw-nr w widoku"),
+    )
+    ekran = EkranKontrahenci(cfg, watek, _stan())
+    qtbot.addWidget(ekran)
+    _odswiez_wiersze_i_poczekaj(qtbot, pomost_zadan, ekran)
+    qtbot.waitUntil(lambda: ekran._tabela_zaw_nr.rowCount() == 1, timeout=5000)
+
+    ekran._ustaw_zajety(True)
+    assert not ekran._przycisk_usun_zaw_nr.isEnabled()
+    ekran._ustaw_zajety(False)
+    assert ekran._przycisk_usun_zaw_nr.isEnabled()
+
+    ekran._podmiot_zmieniony(NIP_TESTOWY)
+    assert ekran._tabela_zaw_nr.rowCount() == 0
+
+
 def test_model_nie_oznacza_wpis_zweryfikowany_niedawno(qtbot):
     from eliczydlo.kontrahenci.cache import KontrahentCache
 
@@ -1454,6 +1481,8 @@ def test_zapis_zaw_nr_zapisuje_wiersz_i_pokazuje_komunikat_kosztu(
     # Po zapisie ekran pokazuje koszt tej faktury: liczy go usługa, okno tylko wyświetla tekst.
     qtbot.waitUntil(lambda: ekran._werdykt_kosztu.text() != "", timeout=5000)
     assert "Faktura wystawiona" in ekran._werdykt_kosztu.text()
+    # Po zapisie tabela zapisanych ZAW-NR pokazuje nowy wpis bez odświeżania całego okna.
+    qtbot.waitUntil(lambda: ekran._tabela_zaw_nr.rowCount() == 1, timeout=5000)
 
     def _odczyt(c):
         c.row_factory = None
@@ -1688,3 +1717,41 @@ def test_pomylkowa_zaplata_ponizej_progu_cofa_sie_z_listy_do_cofniecia(
     assert _z_dysku(
         sciezka_bazy, lambda c: c.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0]
     ) == 0
+
+
+def test_cofniecie_gotowki_ponad_prog_z_wpisem_kpir_pokazuje_uwage_o_korekcie_kosztu(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Gotówka 20 000 zł ponad próg za zakup z wpisem w KPiR: po cofnięciu okno pokazuje w oknie informacji uwagę
+    o korekcie kosztu (art. 22p ust. 2 PIT), bo program jej w KPiR nie cofa. Bez wpisu w KPiR uwagi by nie było."""
+    cfg, watek = watek_gotowy
+    faktura = _zasiej_fakture_zakupu(watek.conn, brutto="20000.00", numer="FZ/KOSZT-OKNO")
+    uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+        watek.conn,
+        faktura_zakupu_id=faktura,
+        data=date(2026, 12, 10),
+        kwota_tekst="20000,00",
+        kontekst=kontekst_testowy("okno: gotowka ponad prog"),
+    )
+    _zasiej_wpis_kpir_zakupu(watek.conn, faktura)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
+    qtbot.addWidget(ekran)
+    _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
+    qtbot.waitUntil(lambda: ekran._combo_cofniecia.count() == 1, timeout=5000)
+
+    komunikaty: list[tuple] = []
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.kontrahenci.QMessageBox.information", lambda *a, **k: komunikaty.append(a)
+    )
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.kontrahenci.QInputDialog.getText", lambda *a, **k: ("pomyłka", True)
+    )
+    ekran._combo_cofniecia.setCurrentIndex(0)
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_COFNIJ_ZAPLATE_BEZ_RACHUNKU, timeout=5000):
+        ekran._przycisk_cofnij_zaplate.click()
+
+    qtbot.waitUntil(lambda: len(komunikaty) == 1, timeout=5000)
+    tytul, tresc = komunikaty[0][1], komunikaty[0][2]
+    assert tytul == "Cofnięcie zapłaty bez rachunku"
+    assert "Cofnięto zapłatę bez rachunku" in tresc
+    assert "art. 22p ust. 2" in tresc

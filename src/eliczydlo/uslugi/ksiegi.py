@@ -137,6 +137,7 @@ __all__ = [
     "dodaj_konto",
     "dodaj_regule_konta",
     "dekrety_okresu",
+    "daty_dekretow",
     "pobierz_reguly_konta",
     "usun_regule_konta",
     "eksportuj_ksiege_glowna",
@@ -951,6 +952,13 @@ def _eksport_po_dekrecie(cfg: Konfiguracja, conn: sqlite3.Connection, dekret_id:
 def dekrety_okresu(conn: sqlite3.Connection, okres_id: int) -> list[sqlite3.Row]:
     """Czysty odczyt — bez koperty."""
     return ksiegi_dziennik.dekrety_okresu(conn, okres_id)
+
+
+def daty_dekretow(
+    conn: sqlite3.Connection, okres_id: int, data_od: date, data_do: date
+) -> list[sqlite3.Row]:
+    """Czysty odczyt dekretów o dacie operacji w przedziale, bez `nr_w_dzienniku` — bez koperty."""
+    return ksiegi_dziennik.daty_dekretow(conn, okres_id, data_od, data_do)
 
 
 # ---------------------------------------------------------------------

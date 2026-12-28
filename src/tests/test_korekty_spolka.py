@@ -172,8 +172,79 @@ def test_korekta_typ_1_w_spolce_zostaje_w_okresie_faktury_pierwotnej(spolka, kse
         termin_platnosci=_TERMIN,
         dzisiaj=date(2027, 4, 10),
         http=ksef,
+        przyczyna_od_wystawienia=True,
     )
     assert korekta.wystawienie.nr_ksef == _KSEF_NUMERY[1]
+    assert _wiersz_rejestru_vat(conn, korekta.wystawienie.faktura_id) == ("2027-03", Decimal("100.00"), Decimal("23.00"))
+    _sprawdz_bilans(conn)
+
+
+def _korekta_typ_1_podwyzka(cfg, conn, ksef, *, przyczyna_od_wystawienia, data_przyczyny=None):
+    """FV 1000,00 zł netto z 10.03.2027, korekta TypKorekty=1 z 10.04.2027 na 1100,00 zł netto (podwyżka +100,00)."""
+    fv = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        _fv_spolki,
+        kontekst=kontekst_testowy("wystawienie FV"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=_TERMIN,
+        tryb="online",
+        seria="FV",
+        http=ksef,
+    )
+    return ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta FV"),
+        numer_korygowanej=fv.wystawienie.numer,
+        nowe_netto={1: Decimal("1100.00")},
+        przyczyna="zwiększenie zamówienia",
+        typ_korekty=1,
+        data_wystawienia=date(2027, 4, 10),
+        termin_platnosci=_TERMIN,
+        dzisiaj=date(2027, 4, 10),
+        http=ksef,
+        przyczyna_od_wystawienia=przyczyna_od_wystawienia,
+        data_przyczyny=data_przyczyny,
+    )
+
+
+@pytest.mark.parametrize(
+    ("przyczyna_od_wystawienia", "data_przyczyny", "fragment"),
+    [
+        (None, None, "Program nie zgaduje, kiedy powstała przyczyna"),
+        (False, None, "Podaj datę, w której przyczyna"),
+        (False, date(2027, 4, 5), "TypKorekty=1 ujmuje podwyższenie tylko w okresie obowiązku, a ta przyczyna powstała później. Użyj TypKorekty=2 (podwyższenie w miesiącu korekty)."),
+    ],
+)
+def test_typ_1_w_innym_miesiacu_pyta_o_przyczyne_i_odmawia(
+    spolka, ksef, przyczyna_od_wystawienia, data_przyczyny, fragment
+) -> None:
+    """Podwyżka TypKorekty=1 w miesiącu innym niż obowiązek pyta o przyczynę, tak jak TypKorekty=2. Każda
+    odmowa zapada przed numerem: w bazie nie ma żadnej faktury FK."""
+    cfg, conn = spolka
+    with pytest.raises(FakturyError) as blad:
+        _korekta_typ_1_podwyzka(
+            cfg, conn, ksef, przyczyna_od_wystawienia=przyczyna_od_wystawienia, data_przyczyny=data_przyczyny
+        )
+    assert blad.value.kod == "faktury.korekta_niedozwolona"
+    assert fragment in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy WHERE seria = 'FK'").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize(
+    ("przyczyna_od_wystawienia", "data_przyczyny"),
+    [(True, None), (False, date(2027, 3, 20))],
+)
+def test_typ_1_z_przyczyna_w_miesiacu_obowiazku_przechodzi_do_okresu_faktury(
+    spolka, ksef, przyczyna_od_wystawienia, data_przyczyny
+) -> None:
+    """Przyczyna od wystawienia albo powstała w miesiącu obowiązku przechodzi: wiersz rejestru korekty ma okres 2027-03."""
+    cfg, conn = spolka
+    korekta = _korekta_typ_1_podwyzka(
+        cfg, conn, ksef, przyczyna_od_wystawienia=przyczyna_od_wystawienia, data_przyczyny=data_przyczyny
+    )
     assert _wiersz_rejestru_vat(conn, korekta.wystawienie.faktura_id) == ("2027-03", Decimal("100.00"), Decimal("23.00"))
     _sprawdz_bilans(conn)
 
@@ -1130,6 +1201,83 @@ def test_korekta_roz_do_zera_odmawia_przed_numerem(spolka, ksef) -> None:
     assert blad.value.kod == "faktury.korekta_niedozwolona"
     assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == faktury_przed
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+
+
+def _roz_z_zaliczka_1107(cfg, conn, ksef):
+    """ZAL 1107,00 zł brutto (900,00 zł netto) z zamówienia 1230,00 zł brutto, a ROZ na pozostałe 123,00 zł."""
+    zal = _wystaw_zal(cfg, conn, ksef, "1107.00")
+    zal_id = zal.wystawienie.faktura_id
+    return ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        lambda numer: _roz(numer, uslugi_faktury.zaliczki_do_rozliczenia(conn, (zal_id,))),
+        kontekst=kontekst_testowy("wystawienie ROZ"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=_TERMIN,
+        tryb="online",
+        seria="ROZ",
+        zaliczki_ids=(zal_id,),
+        http=ksef,
+    )
+
+
+def test_korekta_roz_z_rabatem_wiekszym_niz_reszta_mowi_co_zrobic(spolka, ksef) -> None:
+    """ROZ 123,00 zł przy zaliczce 1107,00 zł brutto. Korekta na 800,00 zł netto daje 984,00 zł brutto, więc
+    zaliczka jest o 123,00 zł większa od zamówienia po korekcie. Odmowa ma wskazać korektę w KSeF poza programem
+    i zwrot 123,00 zł. Nic nie zostaje zapisane, numer FK się nie zużywa."""
+    cfg, conn = spolka
+    roz = _roz_z_zaliczka_1107(cfg, conn, ksef)
+    faktury_przed = conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0]
+
+    with pytest.raises(FakturyError) as blad:
+        ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("korekta ROZ z rabatem"),
+            numer_korygowanej=roz.wystawienie.numer,
+            nowe_netto={1: Decimal("800.00")},
+            przyczyna="rabat po ustaleniu ceny",
+            typ_korekty=2,
+            data_wystawienia=_DATA_KOREKTY,
+            termin_platnosci=_TERMIN,
+            dzisiaj=_DATA_KOREKTY,
+            http=ksef,
+        )
+
+    komunikat = str(blad.value)
+    assert blad.value.kod == "faktury.korekta_niedozwolona"
+    assert "w KSeF poza programem" in komunikat
+    assert "123,00 zł brutto" in komunikat
+    assert "zwróć nabywcy" in komunikat
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == faktury_przed
+
+
+def test_korekta_roz_do_zera_bez_nadplaty_mowi_droge_bez_zwrotu(spolka, ksef) -> None:
+    """ROZ 123,00 zł przy zaliczce 1107,00 zł brutto. Korekta na 900,00 zł netto daje 1107,00 zł brutto, reszta 0,00.
+    Odmowa ma drogę przez KSeF, ale nie mówi o zwrocie zaliczki, bo zaliczka równa się zamówieniu po korekcie."""
+    cfg, conn = spolka
+    roz = _roz_z_zaliczka_1107(cfg, conn, ksef)
+
+    with pytest.raises(FakturyError) as blad:
+        ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("korekta ROZ do zera bez nadpłaty"),
+            numer_korygowanej=roz.wystawienie.numer,
+            nowe_netto={1: Decimal("900.00")},
+            przyczyna="rabat po ustaleniu ceny",
+            typ_korekty=2,
+            data_wystawienia=_DATA_KOREKTY,
+            termin_platnosci=_TERMIN,
+            dzisiaj=_DATA_KOREKTY,
+            http=ksef,
+        )
+
+    komunikat = str(blad.value)
+    assert blad.value.kod == "faktury.korekta_niedozwolona"
+    assert "w KSeF poza programem" in komunikat
+    assert "zwróć nabywcy" not in komunikat
 
 
 def test_zwrot_nadplaty_zaliczki_mpp_liczy_cala_wplate(spolka, ksef) -> None:

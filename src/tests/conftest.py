@@ -1,10 +1,11 @@
 import dataclasses
 import sys
+from collections.abc import Callable
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 from types import ModuleType
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 # src/ na sys.path, żeby `import eliczydlo` działało bez instalacji —
 # w praktyce pakiet jest zainstalowany editable (`pip install -e .`),
@@ -481,6 +482,34 @@ def _zablokuj_siec_httpx(request: pytest.FixtureRequest, monkeypatch: pytest.Mon
 
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", zablokowany_sync)
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", zablokowany_async)
+
+def exec_bez_petli(przygotuj: Callable[[Any], None] | None = None) -> Callable[[Any], Any]:
+    """Zamiennik `exec` dla dialogu potwierdzenia: wypełnia pola, woła `accept` (zapisuje odpowiedzi) i zwraca `Accepted`.
+
+    Bez pętli zdarzeń Qt, bo prawdziwy `exec` w tym środowisku testowym zwraca Rejected, zanim ruszy pętla (zmierzone
+    biegiem 52240955450). Testy sprawdzają więc to, co robi `accept`. Nie ma testu, który pokrywałby usuwanie okna przez
+    prawdziwy `exec`; ta ścieżka jest w raporcie jako niepokryta."""
+    from PySide6.QtWidgets import QDialog
+
+    def _exec(self: Any) -> Any:
+        if przygotuj is not None:
+            przygotuj(self)
+        self.accept()
+        return QDialog.DialogCode.Accepted
+
+    return _exec
+
+
+@pytest.fixture(autouse=True)
+def _zatwierdzenie_sprawozdania_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Data zatwierdzenia sprawozdania nie może być późniejsza niż dziś. Testy zamknięcia okresu podają daty 2027 r.,
+    więc zegar CI nie może tego odmawiać. Podmieniana jest tylko górna granica zatwierdzenia (`_dzis_do_zatwierdzenia`),
+    nie zegar miesiąca (`_dzis`): ten steruje `_miesiac_trwa` i rokiem przychodu. Odmowę przyszłości sprawdzają testy,
+    które podmieniają zegar same."""
+    from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+
+    monkeypatch.setattr(uslugi_rozliczenie, "_dzis_do_zatwierdzenia", lambda: date.max)
+
 
 @pytest.fixture(autouse=True)
 def _zamkniecie_okresu_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> None:
