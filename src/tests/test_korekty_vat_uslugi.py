@@ -4266,6 +4266,12 @@ def _srodek_art90_z_korekta(conn, tmp_path, *, nr_ksef: str, nr_korekty: str, da
         conn, "Serwer", "340", date(2026, 6, 4), Decimal("22300.00"), faktura_zakupu_id=zakup,
         sposob_nabycia="D", dokument_przyjecia="FV/1",
     )
+    # Rok i miesiąc oddania oraz rodzaj środka zapisuje się przez tę samą usługę co okno i CLI. Bez nich K_44 idzie do
+    # wyjaśnień, a kwoty w teście by nie wyszły.
+    korekty_vat.zapisz_dane_srodka(
+        conn, faktura_zakupu_id=zakup, rok_oddania=None, miesiac_oddania=None, nieruchomosc=False,
+        kontekst=kontekst_testowy("dane środka"),
+    )
     korekta = _dodaj_fakture_zakupu(
         conn, nr_ksef=nr_korekty, netto="-5000.00", vat="-1150.00", data=data_korekty, przyjecie_ksef=data_korekty
     )
@@ -4313,8 +4319,11 @@ def test_k44_kandydaci_pomijaja_korekte_srodka_z_oryginalem_w_programie(conn, tm
     _, zakupy = korekty_vat.wiersze_okresu(conn, "2027-01")
     k44 = [w.faktura_zakupu_id for w in zakupy if "k_44" in w.kwoty]
     assert korekta not in k44
-    assert osierocona in k44
-    assert zakup in k44
+    # Zakup bez danych środka i korekta bez oryginału w programie idą do wyjaśnień, a korekta z oryginałem nie.
+    wyjasnienia = {w.faktura_id for w in korekty_vat.wyjasnienia_okresu(conn, "2027-01")}
+    assert korekta not in wyjasnienia
+    assert zakup in wyjasnienia
+    assert osierocona in wyjasnienia
 
 
 def test_korekta_srodka_z_prawem_czesciowym_daje_jedna_pozycje_k44_69_zl(conn, tmp_path):
@@ -4349,11 +4358,57 @@ def test_k44_za_rok_nie_liczy_korekty_z_pozniejszego_roku(conn, tmp_path):
 def test_k44_z_korekta_srodka_bez_xml_odmawia(conn, tmp_path):
     """Korekta środka bez pliku XML nie wie, do którego oryginału należy. Liczenie K_44 po cichu wracałoby do
     wartości sprzed korekty, więc okres z K_44 odmawia (brak XML z KSeF, `faktury.zakup_bez_xml`)."""
-    _srodek_art90_z_korekta(conn, tmp_path, nr_ksef="ZAK-N7X", nr_korekty="KOR-N7X", data_korekty="2026-12-28")
+    _, korekta = _srodek_art90_z_korekta(conn, tmp_path, nr_ksef="ZAK-N7X", nr_korekty="KOR-N7X", data_korekty="2026-12-28")
     conn.execute(
-        "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE nr_ksef = ?", (str(tmp_path / "brak.xml"), "KOR-N7X")
+        "UPDATE faktura_zakupu SET sciezka_xml = ?, numer_faktury = 'FK/N7X' WHERE id = ?",
+        (str(tmp_path / "brak.xml"), korekta),
     )
     conn.commit()
 
-    with pytest.raises(faktury_odtworz.ZakupXmlError):
+    # Komunikat podaje id i numer korekty, żeby było wiadomo, którą poprawić.
+    with pytest.raises(faktury_odtworz.ZakupXmlError) as blad:
         korekty_vat.wiersze_okresu(conn, "2027-01")
+    assert f"id={korekta}" in str(blad.value)
+    assert "FK/N7X" in str(blad.value)
+
+
+def _korekta_srodka_r5(conn, tmp_path, *, nazwa: str, netto: str, vat: str, data: str) -> int:
+    """Korekta KOR do środka `ZAK-R5` z XML wskazującym oryginał, zaksięgowana z datą `data`."""
+    korekta = _dodaj_fakture_zakupu(conn, nr_ksef=nazwa, netto=netto, vat=vat, data=data, przyjecie_ksef=data)
+    conn.execute(
+        "UPDATE faktura_zakupu SET rodzaj_faktury = 'KOR', sciezka_xml = ? WHERE id = ?",
+        (_xml_korekty_srodka(tmp_path, nazwa.lower(), "ZAK-R5"), korekta),
+    )
+    conn.commit()
+    rv.zasilanie_zakup(conn, korekta, prawo_do_odliczenia="pelne", srodek_trwaly=True)
+    return korekta
+
+
+def test_przyjecie_miedzy_korektami_nie_blokuje_zmiany_przeznaczenia(conn, tmp_path):
+    """Środek 20 000 zł netto i VAT 4 600 zł z prawem pełnym. Korekta KOR -1 000 zł netto i -230 zł VAT zaksięgowana
+    w marcu 2026, przed przyjęciem. Składnik przyjęty 10.03.2026 za 19 000 zł, czyli 20 000 - 1 000 z korektą do dnia
+    przyjęcia (VAT nieodliczony 0). Druga korekta KOR -2 000 zł netto i -460 zł VAT z 20.06.2026, już po przyjęciu.
+    Składnik zgadza się z wartością z korektami do dnia przyjęcia, więc zmiana przeznaczenia się zapisuje.
+    Przed poprawką dopuszczalne są tylko 20 000 zł (bez korekt) i 17 000 zł (wszystkie korekty), więc 19 000 zł
+    daje `korekty.wartosc_skladnika_nie_faktury`."""
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(
+        conn, nr_ksef="ZAK-R5", netto="20000.00", vat="4600.00", data="2026-03-05", przyjecie_ksef="2026-03-05"
+    )
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne", srodek_trwaly=True)
+    _korekta_srodka_r5(conn, tmp_path, nazwa="KOR-R5-PRZED", netto="-1000.00", vat="-230.00", data="2026-03-06")
+    srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Maszyna",
+        kst="491",
+        data_przyjecia=date(2026, 3, 10),
+        wartosc_poczatkowa=Decimal("19000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+        faktura_zakupu_id=faktura,
+    )
+    _korekta_srodka_r5(conn, tmp_path, nazwa="KOR-R5-PO", netto="-2000.00", vat="-460.00", data="2026-06-20")
+
+    zmiana = _zmien(conn, faktura, data_zmiany=date(2026, 6, 15), prawo="brak", rok_oddania=2026)
+
+    assert isinstance(zmiana, int)
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 1
