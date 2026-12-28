@@ -814,3 +814,29 @@ def test_kwota_powyzej_tysiaca_ma_odstep_w_dopisku_planu_rat():
 
     assert wynik.kwota is not None
     assert "Odsetki do wniosku: 1\u00a0476,00 zł." in wynik.dopisek
+
+
+def test_podwyzszona_stawka_korekta_bez_kwoty_sprawy_to_nie_wiadomo_z_powodem():
+    """Wykrywacz nie zna kwoty sprawy i podaje powód. Przy korekcie z podaną należnością wynik ma być nieznany z tym
+    powodem: bez zera, bez progów i bez odsetek. Parametry jak w `policz` dla karty z przypadkiem `korekta`."""
+    trafienie = sy_wykrywacze.Trafienie(
+        karta="A02",
+        klucz="X",
+        okres=None,
+        termin=date(2026, 11, 25),
+        kwota=None,
+        pozycja_skrzynki=None,
+        powod_kwoty="Kwoty tej sytuacji program jeszcze nie zna.",
+    )
+
+    wynik = sl.LICZYDLA["podwyzszona_stawka"](
+        _stan_firmy("jdg_kpir"),
+        trafienie,
+        {"naleznosc": "90000"},
+        {"naleznosc_z": "naleznosc", "przypadek": "korekta"},
+        {},
+    )
+
+    assert wynik.kwota is None
+    assert wynik.powod == "Kwoty tej sytuacji program jeszcze nie zna."
+
