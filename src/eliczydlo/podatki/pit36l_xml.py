@@ -184,7 +184,20 @@ def zaliczki_miesieczne(
     for miesiac in miesiace:
         # Po zakończeniu działalności nic nie przybywa do należnych: przebieg kończy się miesiącem remanentu.
         if miesiac > koniec:
-            nalezna = _ZERO
+            # Po końcu jedyną należną jest zaliczka za kwartał, którego miesiąc 3 wypada po końcu (art. 44 ust. 3g).
+            nalezna = (
+                deklaracja.wylicz_miesiac_zaliczki(
+                    conn,
+                    start,
+                    miesiac,
+                    od_dzialalnosci=od_dzialalnosci,
+                    koniec_dzialalnosci=koniec_dzialalnosci,
+                ).zaliczka_biezaca
+                if deklaracja.kwartal_platny_po_koncu(
+                    conn, miesiac, koniec_dzialalnosci, od_dzialalnosci=od_dzialalnosci
+                )
+                else _ZERO
+            ) if koniec_dzialalnosci is not None else _ZERO
         else:
             nalezna = deklaracja.wylicz_narastajaco(
                 conn,
