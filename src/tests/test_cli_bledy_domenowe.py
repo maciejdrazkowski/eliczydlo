@@ -44,69 +44,35 @@ def test_blad_programu_nie_bedacy_odmowa_zostaje_wyjatkiem(spolka, capsys, monke
     assert "BŁĄD" not in capsys.readouterr().out
 
 
-_ZMIANY = [
-    (['kpir', 'remanent-miesieczny-wycofaj'], '--miesiac', '2026-13'),
-    (['kpir', 'remanent'], '--data', '2026-9-1'),
-    (['kpir', 'remanent-koncowy'], '--data', '2026-9-1'),
-    (['ksiegi', 'konto', 'zasiej'], '--od', '2026-9-1'),
-    (['ksiegi', 'konto', 'lista'], '--na-dzien', '2026-9-1'),
-    (['ksiegi', 'konto', 'dodaj'], '--od', '2026-9-1'),
-    (['ksiegi', 'konto', 'zamknij'], '--do', '2026-9-1'),
-    (['ksiegi', 'dekret', 'ksieguj'], '--data-operacji', '2026-9-1'),
-    (['ksiegi', 'dekret', 'ksieguj'], '--data-ksiegowania', '2026-9-1'),
-    (['ksiegi', 'dekret', 'sprzedaz'], '--termin', '2026-9-1'),
-    (['ksiegi', 'dekret', 'zakup'], '--termin', '2026-9-1'),
-    (['ksiegi', 'dekret', 'storno'], '--data-ksiegowania', '2026-9-1'),
-    (['ksiegi', 'rozrachunki', 'domknij'], '--od', '2026-9-1'),
-    (['ksiegi', 'rozrachunki', 'domknij'], '--do', '2026-9-1'),
-    (['ksiegi', 'rozrachunki', 'lista'], '--na-dzien', '2026-9-1'),
-    (['ksiegi', 'rozrachunki', 'wiekowanie'], '--na-dzien', '2026-9-1'),
-    (['ksiegi', 'polityka', 'ustal'], '--od', '2026-9-1'),
-    (['ksiegi', 'polityka', 'ustal'], '--uchwala-data', '2026-9-1'),
-    (['ksiegi', 'polityka', 'dokumentacja'], '--na-dzien', '2026-9-1'),
-    (['ksiegi', 'polityka', 'pokaz'], '--na-dzien', '2026-9-1'),
-    (['ksiegi', 'wynik-rozlicz'], '--data', '2026-9-1'),
-    (['ksiegi', 'zatrudnienie'], '--dzien', '2026-9-1'),
-    (['ksiegi', 'status-roku'], '--dzien', '2026-9-1'),
-    (['ksiegi', 'podpis'], '--dzien', '2026-9-1'),
-    (['ksiegi', 'obroty'], '--na-dzien', '2026-9-1'),
-    (['ksiegi', 'ksiega'], '--na-dzien', '2026-9-1'),
-    (['ksiegi', 'osoba', 'ustal'], '--od', '2026-9-1'),
-    (['ksiegi', 'wydruk-dziennika'], '--data-sporzadzenia', '2026-9-1'),
-    (['cit', 'profil', 'pokaz'], '--na-dzien', '2026-9-1'),
-    (['cit', 'zle-dlugi', 'kandydaci'], '--na-dzien', '2026-9-1'),
-    (['cit', 'zle-dlugi', 'ujmij'], '--na-dzien', '2026-9-1'),
-    (['monitoring', 'stan'], '--na-dzien', '2026-9-1'),
-    (['podatki', 'skladka-roczna'], '--na-dzien', '2026-9-1'),
-    (['dokumenty', 'ustaw-date'], '--data', '2026-9-1'),
-    (['kontrahenci', 'zaw-nr'], '--data', '2026-9-1'),
-    (['kontrahenci', 'zaplata-bez-rachunku'], '--data', '2026-9-1'),
-    (['bank', 'propozycje', 'decyzje'], '--okres', '2026-13'),
+_ZLE_WARTOSCI = [
+    (["ksef", "pull", "--od-daty", "2026-9-1"], "2026-9-1"),
+    (["zdarzenia", "dodaj", "--data", "1.03.2027"], "1.03.2027"),
+    (["podatki", "reguly", "--na-dzien", "01.07.2026"], "01.07.2026"),
+    (["bank", "rozrachunki", "--dzien", "31.12.2026"], "31.12.2026"),
+    (["kontrahenci", "sprawdz", "5260250274", "--data", "15.01.2027"], "15.01.2027"),
+    (["ksiegi", "sprawozdanie", "--na-dzien", "2026-13-01"], "2026-13-01"),
+    (["sprawy", "lista", "--na-dzien", "2026-13-01"], "2026-13-01"),
+    (["faktury", "rozliczenie", "skrzynka", "--na-dzien", "2026-13-01"], "2026-13-01"),
+    (["podatki", "wydruk-skladki", "--miesiac", "2026-13"], "2026-13"),
+    (["cit", "zaliczka", "--okres", "2026", "--miesiac", "2026-13"], "2026-13"),
+    (["jpk", "v7m", "--okres", "2026-13"], "2026-13"),
+    (["jpk", "v7k", "--okres", "2026-13"], "2026-13"),
+    (["jpk", "wyslij", "--okres", "2026-13"], "2026-13"),
+    (["jpk", "wyslij-v7k", "--okres", "2026-13"], "2026-13"),
+    (["bank", "propozycje", "decyzje", "--okres", "2026-13"], "2026-13"),
+    (
+        ["ksiegi", "okres", "otworz", "--nazwa", "Test", "--od", "2027-05-01", "--do", "2027-01-01"],
+        "kończy się",
+    ),
 ]
 
 
-@pytest.mark.parametrize("polecenie, opcja, zla", _ZMIANY)
-def test_zla_wartosc_argumentu_daje_kod_2_z_nazwa_argumentu(capsys, polecenie, opcja, zla):
-    """Zły zapis daty albo miesiąca w argumencie kończy się kodem 2 i zdaniem z nazwą argumentu, bez śladu wyjątku.
-    Odmowę wydaje argparse przy składni, zanim polecenie dotknie bazy. Przed zmianą argument nie miał typu:
-    data szła do handlera, który rzucał `ValueError` (ślad stosu), a `2026-13` w miesiącu przechodziło dalej."""
-    with pytest.raises(SystemExit) as koniec:
-        main([*polecenie, opcja, zla])
-    assert koniec.value.code == 2
-    blad = capsys.readouterr().err
-    assert opcja in blad
-    assert zla in blad
-    assert "Traceback" not in blad
-
-
-def test_okres_z_koncem_przed_poczatkiem_odmawia_bez_sladu_stosu(spolka, capsys):
-    """Koniec okresu przed jego początkiem to odmowa z komunikatem i kodem 1, a nie wyjątek z `main()`.
-    Przed poprawką `otworz_okres` rzucał gołe `ValueError`, które wychodziło ze śladem stosu."""
-    kod = main([
-        "--config", str(spolka), "ksiegi", "okres", "otworz",
-        "--nazwa", "Test", "--od", "2027-05-01", "--do", "2027-01-01",
-    ])
+@pytest.mark.parametrize("argv, fragment", _ZLE_WARTOSCI)
+def test_zla_wartosc_argumentu_konczy_sie_bledem_i_kodem_1(spolka, capsys, argv, fragment):
+    """Zła data albo miesiąc w argumencie oraz okres z końcem przed początkiem odmawiają zdaniem `BŁĄD:` z kodem 1.
+    Odmowa idzie z `main`, więc jej treść nie ginie w argparse. Przed poprawką argparse kończył się kodem 2
+    (wyjątek z typu argumentu), a wartość bez typu szła do handlera, który rzucał `ValueError` ze śladem stosu."""
+    assert main(["--config", str(spolka), *argv]) == 1
     wyjscie = capsys.readouterr().out
-    assert kod == 1
     assert "BŁĄD:" in wyjscie
-    assert "kończy się" in wyjscie
+    assert fragment in wyjscie
