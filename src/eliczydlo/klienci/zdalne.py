@@ -217,6 +217,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_faktury_z_zaplata_bez_rachunku",
         "pobierz_zawiadomienia_zaw_nr",
         "pobierz_faktury_sprzedazy",
+        "pobierz_fakture_sprzedazy",
         "pobierz_faktury_zakupu",
         "pobierz_historie_cit",
         "pobierz_historie_profilu_podatkowego",

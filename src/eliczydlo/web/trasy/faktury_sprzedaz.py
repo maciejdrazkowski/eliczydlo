@@ -152,21 +152,14 @@ def widok_wiersza(w: Any, rok: str) -> dict[str, Any]:
     }
 
 
-def _wiersz_faktury(kon: Any, faktura_id: int, rok: int | None = None) -> Any:
-    """Wiersz faktury z adaptera (lista roku); 404, gdy jej nie ma."""
-    lata = [rok] if rok is not None else [kon.rok_biezacy - i for i in range(5)]
-    for r in lata:
-        for w in polecenia.pobierz_faktury_sprzedazy(
-            kon.cfg, kon.conn, r, kontekst=kon.kontekst(f"faktura sprzedaży {faktura_id}")
-        ):
-            if w.id == faktura_id:
-                return w
-    raise HTTPException(status_code=404, detail="Nie ma takiej faktury sprzedaży.")
-
-
-def _rok_z_zapytania(request: Request, domyslny: int) -> int | None:
-    napis = request.query_params.get("rok")
-    return rok_z_napisu(napis, domyslny) if napis else None
+def _wiersz_faktury(kon: Any, faktura_id: int) -> Any:
+    """Wiersz faktury z adaptera po id; 404, gdy jej nie ma."""
+    w = polecenia.pobierz_fakture_sprzedazy(
+        kon.cfg, kon.conn, faktura_id, kontekst=kon.kontekst(f"faktura sprzedaży {faktura_id}")
+    )
+    if w is None:
+        raise HTTPException(status_code=404, detail="Nie ma takiej faktury sprzedaży.")
+    return w
 
 
 @router.get(EKRAN.sciezka)
@@ -1647,8 +1640,7 @@ def _strona_szczegolow(
 ) -> Response:
     """Karta faktury sprzedaży. `wynik` to odpowiedź na POST (przypadek trybu offline), a
     `status` jej kod HTTP, bo odmowa domeny wraca z 409 jak każda odmowa pełnej strony."""
-    rok = _rok_z_zapytania(request, kon.rok_biezacy)
-    w = _wiersz_faktury(kon, faktura_id, rok)
+    w = _wiersz_faktury(kon, faktura_id)
     widok = {
         "id": str(w.id),
         "numer": w.numer,

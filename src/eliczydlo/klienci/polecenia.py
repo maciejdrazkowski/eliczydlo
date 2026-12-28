@@ -531,6 +531,16 @@ def pobierz_faktury_sprzedazy(
     return uslugi_faktury.wiersze_roku_z_brakami(cfg, conn, rok)
 
 
+def pobierz_fakture_sprzedazy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int, *, kontekst: Kontekst
+) -> WierszFaktury | None:
+    """Jedna faktura sprzedaży po id z tym samym rozgałęzieniem na KPiR i księgi co `pobierz_faktury_sprzedazy`.
+    `None`, gdy faktury nie ma. Czyta tylko tę fakturę, więc karta faktury nie liczy braków całego roku."""
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return uslugi_ksiegi_dokumenty.wiersz_z_brakami_w_ksiegach(cfg, conn, faktura_id)
+    return uslugi_faktury.wiersz_z_brakami(cfg, conn, faktura_id)
+
+
 def podsumowanie_ponowienia(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
