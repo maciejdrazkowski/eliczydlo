@@ -200,6 +200,8 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_dane_zaliczki",
         "pobierz_decyzje_propozycji_bankowe",
         "pobierz_faktura_do_zaplaty",
+        # Pytanie o wysyłkę pokazuje sumy i ostrzeżenie o walucie rachunku; odczyt idzie z kopii laptopa.
+        "podsumuj_fakture_z_formularza",
         "pobierz_dokumenty_lezace",
         "pobierz_dokumenty_powiazane",
         "pobierz_dziennik",

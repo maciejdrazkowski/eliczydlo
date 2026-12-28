@@ -128,6 +128,7 @@ _POL_ODEPNIJ = "kreator_odepnij_zastepowana"
 _POL_KURS_VAT = "kreator_kurs_vat"
 _POL_KURS_PIT = "kreator_kurs_pit"
 _POL_STAN_POLECENIA = "kreator_stan_polecenia"
+_POL_OSTRZEZENIE_RACHUNKU = "kreator_ostrzezenie_rachunku"
 _ZDANIE_NIESPRAWDZONY = "Kontrahent jeszcze niesprawdzony w tej sesji."
 _POL_WPIS_WYSTAWIENIA = "kreator_wpis_wystawienia"
 _POL_WPIS_ODRZUCENIA = "kreator_wpis_odrzucenia"
@@ -304,6 +305,8 @@ class KreatorFakturyDialog(QDialog):
         #: kreatora i „Przerwane wysyłki", a nie przycisk tutaj.
         self._siec_niedostepna = False
         self._wysylka_w_toku = False
+        #: Pytanie o wysyłkę czeka na odczyt ostrzeżenia o rachunku z wątku; `None`, gdy nic nie czeka.
+        self._po_odczycie_rachunku: Callable[[str | None, str | None], None] | None = None
         self._ostatnia_wysylka: _Zlecenie | None = None
 
         self.setWindowTitle(f"Nowa faktura sprzedaży — rok {rok}")
@@ -674,6 +677,7 @@ class KreatorFakturyDialog(QDialog):
         router.zarejestruj(_POL_ODEPNIJ, self._blad)
         router.zarejestruj(_POL_SPRAWDZ_NIP, self._blad)
         router.zarejestruj(_POL_WYSTAW, self._blad)
+        router.zarejestruj(_POL_OSTRZEZENIE_RACHUNKU, self._blad_odczytu_rachunku)
         router.zarejestruj(_POL_WPIS_WYSTAWIENIA, self._blad_odczytu_wystawienia)
         router.zarejestruj(_POL_WPIS_ODRZUCENIA, self._blad_odczytu_odrzucenia)
         # Kreator to dialog o życiu krótszym niż aplikacja — otwierany i
@@ -1170,21 +1174,52 @@ class KreatorFakturyDialog(QDialog):
             return
 
         srodowisko = self._stan.ksef_srodowisko
-        dialog = PotwierdzenieWysylkiDialog(
-            self._pole_nazwa.text().strip(),
-            nip,
-            sumy,
-            srodowisko,
-            parent=self,
-            waluta=waluta,
-            tryb_vat=self._combo_tryb_vat.currentText(),
-            tryb=self._tryb_wystawienia(),
-            rownowartosc_zl=rownowartosc,
-        )
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
 
-        self._wyslij(nip, pozycje, potwierdzono_9a=False)
+        def pokaz_potwierdzenie(ostrzezenie_rachunku: str | None, brak_odczytu_rachunku: str | None) -> None:
+            self._ustaw_zajety(False)
+            dialog = PotwierdzenieWysylkiDialog(
+                self._pole_nazwa.text().strip(),
+                nip,
+                sumy,
+                srodowisko,
+                parent=self,
+                waluta=waluta,
+                tryb_vat=self._combo_tryb_vat.currentText(),
+                tryb=self._tryb_wystawienia(),
+                rownowartosc_zl=rownowartosc,
+                ostrzezenie_rachunku=ostrzezenie_rachunku,
+                brak_odczytu_rachunku=brak_odczytu_rachunku,
+            )
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return
+
+            self._wyslij(nip, pozycje, potwierdzono_9a=False)
+
+        # Ostrzeżenie o walucie rachunku czyta wątek roboczy, bo połączenie z bazą jest tylko tam. Pytanie o wysyłkę
+        # pokazuje się dopiero po odpowiedzi, z ostrzeżeniem albo z informacją, że go nie sprawdzono.
+        self._po_odczycie_rachunku = pokaz_potwierdzenie
+        self._ustaw_zajety(True, "Sprawdzam rachunek firmy przed wysyłką…")
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_OSTRZEZENIE_RACHUNKU,
+            polecenia.podsumuj_fakture_z_formularza,
+            nabywca_nip=nip,
+            pola=self._pola_naglowka(),
+            pozycje=[dataclasses.asdict(wiersz) for wiersz in self._zbierz_wiersze()],
+            opis="Sprawdzenie waluty rachunku firmy przed wysyłką faktury",
+        )
+
+    def _pokaz_ostrzezenie_rachunku(self, wynik) -> None:
+        """Odczyt rachunku wrócił: pytanie o wysyłkę niesie ostrzeżenie z tej odpowiedzi."""
+        dokoncz, self._po_odczycie_rachunku = self._po_odczycie_rachunku, None
+        if dokoncz is not None:
+            dokoncz(wynik.ostrzezenie_rachunku, None)
+
+    def _blad_odczytu_rachunku(self, _id_polecenia: object, wyjatek: BaseException) -> None:
+        """Odczyt rachunku nie wyszedł: pytanie o wysyłkę pokazuje się i mówi wprost, że waluty nie sprawdzono."""
+        dokoncz, self._po_odczycie_rachunku = self._po_odczycie_rachunku, None
+        if dokoncz is not None:
+            dokoncz(None, str(wyjatek))
 
     def _wyslij(self, nip: str, pozycje: tuple[PozycjaFaktury, ...], *, potwierdzono_9a: bool) -> None:
         termin_platnosci = self._termin_wybrany()
@@ -1628,6 +1663,14 @@ class KreatorFakturyDialog(QDialog):
                 "numer i ostrzeżenia pokażą się po niej.",
             )
             return
+        # Odczyt rachunku jeszcze trwa: pytanie o wysyłkę ma się pokazać w tym oknie, więc zamknięcie czeka.
+        if self._po_odczycie_rachunku is not None:
+            QMessageBox.warning(
+                self,
+                "Sprawdzanie rachunku",
+                "Trwa sprawdzenie rachunku przed wysyłką. Poczekaj chwilę, a potem zdecyduj, czy wysłać fakturę.",
+            )
+            return
         # Wynik nierozstrzygnięty: bez zamknięcia kreatora nie da się zapytać o stan polecenia, więc zamknięcie
         # wymaga potwierdzenia, a domyślna odpowiedź to Nie.
         if self._nierozstrzygniete is not None:
@@ -1671,6 +1714,8 @@ class KreatorFakturyDialog(QDialog):
             self._pokaz_wznowienie(wynik)
         elif id_polecenia in (_POL_KURS_VAT, _POL_KURS_PIT):
             self._pokaz_kurs(id_polecenia, wynik)
+        elif id_polecenia == _POL_OSTRZEZENIE_RACHUNKU:
+            self._pokaz_ostrzezenie_rachunku(wynik)
         elif id_polecenia == _POL_ODEPNIJ:
             self._pokaz_odpiecie(wynik)
         elif id_polecenia == _POL_SPRAWDZ_NIP:
