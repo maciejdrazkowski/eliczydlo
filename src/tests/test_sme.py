@@ -1596,6 +1596,37 @@ def test_stary_profil_bez_daty_uprzedniego_prosi_o_date(cfg, conn):
     assert uslugi_sme.informacja_kwartalna(conn, rok=2026, kwartal=2).przed_nadaniem is True
 
 
+def test_uprzednie_dla_dezaktywowanego_numeru_zdejmuje_jego_karte(cfg, conn):
+    """Stary numer PL123456EX dezaktywowany 1.05.2026, nowy PL999999EX od 1.06.2026. Oba bez daty uprzedniego
+    powiadomienia, więc Skrzynka ma dwie karty. Data dla starego numeru (`numer_ex`) zdejmuje jego kartę, a karta
+    nowego zostaje. Ręcznie: data 15.12.2025 jest przed nadaniem starego numeru (1.01.2026).
+    Kod sprzed poprawki: funkcja nie zna numeru, więc data trafia do bieżącego PL999999EX i karta starego zostaje."""
+    _nadaj_numer(cfg, conn, od="2026-01-01")
+    uslugi_sme.dezaktywuj_numer_ex(
+        conn, dzien=date(2026, 5, 1), podstawa="art. 113b ust. 12 pkt 1", kontekst=kontekst_testowy("test")
+    )
+    polecenia.zapisz_zwolnienie_sme(
+        cfg, conn, numer_ex="PL999999EX", panstwa_tekst="DE", od_tekst="2026-06-01", kontekst=kontekst_testowy("test")
+    )
+
+    def karty() -> list[str]:
+        return [p.identyfikator for p in uslugi_skrzynka._pozycje_sme(conn, 2026, date(2026, 6, 10))]
+
+    assert "sme-uprzednie-brak:PL123456EX" in karty()
+    assert "sme-uprzednie-brak:PL999999EX" in karty()
+
+    uslugi_sme.ustaw_uprzednie_powiadomienie(
+        conn, data=date(2025, 12, 15), numer_ex="PL123456EX", kontekst=kontekst_testowy("test")
+    )
+
+    assert "sme-uprzednie-brak:PL123456EX" not in karty()
+    assert "sme-uprzednie-brak:PL999999EX" in karty()
+    assert {n.numer_ex: n.uprzednie_powiadomienie for n in uslugi_sme.numery(conn)} == {
+        "PL123456EX": date(2025, 12, 15),
+        "PL999999EX": None,
+    }
+
+
 def test_uprzednie_po_nadaniu_numeru_odmawia(cfg, conn):
     with pytest.raises(NieprawidloweDaneError, match="po dacie numeru EX") as blad:
         _nadaj_numer(cfg, conn, od="2026-08-03", uprzednie="2026-09-01")
