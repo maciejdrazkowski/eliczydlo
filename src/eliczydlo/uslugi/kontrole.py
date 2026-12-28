@@ -277,22 +277,6 @@ def stan_progu_skali(dochod_narastajaco: Decimal, prog: Decimal) -> StanProguSka
     return "brak"
 
 
-def _zakres_miesiecy(od: str, do: str) -> list[str]:
-    """Miesiące ('RRRR-MM') od `od` do `do` włącznie. Własna, bo w
-    `podatki.deklaracja` ta sama arytmetyka jest prywatna, a pozycja
-    progów skali musi znać miesiące, żeby znaleźć miesiąc przekroczenia."""
-    wynik: list[str] = []
-    rok, miesiac = int(od[:4]), int(od[5:7])
-    while True:
-        wynik.append(f"{rok:04d}-{miesiac:02d}")
-        if f"{rok:04d}-{miesiac:02d}" == do:
-            return wynik
-        if miesiac == 12:
-            rok, miesiac = rok + 1, 1
-        else:
-            miesiac += 1
-
-
 def prog_skali(
     conn: sqlite3.Connection,
     *,
@@ -310,10 +294,9 @@ def prog_skali(
     nie milczeniem o czymś, co istnieje. Brak profilu na dzień podnosi
     `podatki.brak_profilu`: skrzynka zamienia go w pozycję „Zablokowane”.
 
-    Miesiąc przekroczenia liczy się przeglądem miesięcy od
-    `miesiac_startowy` do docelowego silnikiem `podatki.deklaracja` —
-    ta sama funkcja liczy zaliczkę na ekranie, więc pozycja nie może się
-    z nią rozjechać."""
+    Miesiąc przekroczenia wynika z dochodu każdego miesiąca od `miesiac_startowy` do docelowego, który
+    jeden przebieg silnika `podatki.deklaracja` już liczy — ta sama funkcja liczy zaliczkę na ekranie, więc
+    pozycja nie może się z nią rozjechać."""
     if miesiac_docelowy is None:
         miesiac_docelowy = f"{dzisiaj.year:04d}-{dzisiaj.month:02d}"
     if podatki_deklaracja.forma_w_okresie(conn, miesiac_docelowy) != "skala":
@@ -337,21 +320,12 @@ def prog_skali(
     prog = rejestr_regul.wartosc(rejestr_regul.PIT_SKALA_PROG, dzisiaj)
     miesiac_przekroczenia: str | None = None
     if wynik.dochod_po_stracie_narastajaco > prog:
-        # Próg jest roczny, więc przegląd zaczyna się od stycznia roku docelowego. Start z
-        # rozpoczęcia działalności sprzed lat dawałby miesiące bez kartoteki z tamtego roku.
+        # Próg jest roczny, więc szukamy od stycznia roku docelowego. Start z rozpoczęcia działalności sprzed lat
+        # dawałby miesiące bez kartoteki z tamtego roku. Dochód każdego miesiąca wynik już niesie z jednego przebiegu.
         start = podatki_deklaracja.start_w_roku_docelowym(miesiac_startowy, miesiac_docelowy)
-        for m in _zakres_miesiecy(start, miesiac_docelowy):
-            czesciowy = podatki_deklaracja.wylicz_narastajaco(
-                conn,
-                start,
-                m,
-                rok=dzisiaj.year,
-                od_dzialalnosci=od_dzialalnosci,
-                data_zakonczenia=data_zakonczenia,
-            )
-            if czesciowy.dochod_po_stracie_narastajaco > prog:
-                miesiac_przekroczenia = m
-                break
+        miesiac_przekroczenia = next(
+            (m for m, dochod in wynik.dochody_po_stracie if m >= start and dochod > prog), None
+        )
     return ProgSkali(
         miesiac=miesiac_docelowy,
         dochod_po_stracie_narastajaco=wynik.dochod_po_stracie_narastajaco,
