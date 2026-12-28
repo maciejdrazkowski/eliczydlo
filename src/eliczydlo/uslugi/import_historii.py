@@ -13,8 +13,8 @@ i dacie wystawienia, już obecny w bazie albo w tej samej partii: przy
 zatwierdzeniu go POMIJAMY, wypisując go w wyniku. Ten sam numer i nabywca z INNĄ
 datą to osobna faktura (numeracja zaczyna się co roku od nowa), więc wchodzi.
 Ten sam numer, nabywca i data z INNĄ treścią odmawiają: nie wiadomo, która
-wersja jest prawdziwa. Numer obecny w bazie z innym NIP-em nabywcy podglądu nie
-odmawia (różne firmy mają prawo mieć równy numer faktury), ale go oznacza, a
+wersja jest prawdziwa. Numer obecny w bazie w tym samym roku z innym NIP-em nabywcy
+podglądu nie odmawia (różne firmy mają prawo mieć równy numer faktury), ale go oznacza, a
 zatwierdzenie odmawia całej partii.
 """
 
@@ -173,6 +173,17 @@ def _stan_rejestru(conn: sqlite3.Connection) -> dict[str, dict[tuple[str, str], 
     return stan
 
 
+def _inni_nabywcy_numeru(
+    znane: dict[tuple[str, str], str], klucz: str, data: date
+) -> list[str]:
+    """Nabywcy z INNYM kluczem, u których ten numer jest w tym samym roku co `data`.
+
+    Numeracja zaczyna się co rok od nowa, więc ten sam numer u innego nabywcy w innym roku to
+    inna faktura, a nie konflikt."""
+    rok = data.isoformat()[:4]
+    return sorted({k for k, d in znane if d[:4] == rok} - {klucz})
+
+
 def _przygotuj(
     cfg: Konfiguracja, conn: sqlite3.Connection, pliki: Sequence[tuple[str, bytes]]
 ) -> tuple[PodgladImportu, dict[str, FakturaZImportu]]:
@@ -230,7 +241,7 @@ def _przygotuj(
             stan_wiersza, uwaga = STAN_DUPLIKAT, None
         else:
             stan_wiersza = STAN_NOWA
-            inne = sorted({k for k, _ in znane} - {klucz})
+            inne = _inni_nabywcy_numeru(znane, klucz, faktura.data_wystawienia)
             uwagi: list[str] = [f"numer już w rejestrze dla nabywcy {', '.join(inne)}"] if inne else []
             if faktura.liczba_terminow_platnosci > 1:
                 # Raty: FA(3) nie podaje kwoty każdej raty, więc program nie ma terminu do wpisania.
@@ -296,7 +307,7 @@ def zatwierdz_faktury_fa3(
             kod="import_historii.inna_partia",
         )
     # Konflikt numeru (podgląd pokazuje go jako uwagę przy „nowa"): numer
-    # obecny w rejestrze z INNYM NIP-em nabywcy to odmowa CAŁEGO
+    # obecny w rejestrze w tym samym roku z INNYM NIP-em nabywcy to odmowa CAŁEGO
     # zatwierdzenia — plik opisuje inną fakturę niż ten sam numer w
     # rejestrze, więc ślepe wstawienie drugiego wiersza (na które pozwala
     # unikalność (numer, nabywca, data)) zaciążyłoby historię. Sprawdzenie idzie
@@ -309,7 +320,7 @@ def zatwierdz_faktury_fa3(
         faktura = sparsowane[wiersz.nazwa_pliku]
         klucz = _klucz(faktura.nabywca_nip, faktura.nabywca_identyfikator, faktura.nabywca_nazwa)
         znane = w_rejestrze.setdefault(faktura.numer, {})
-        inne = sorted({k for k, _ in znane} - {klucz})
+        inne = _inni_nabywcy_numeru(znane, klucz, faktura.data_wystawienia)
         if inne:
             konflikty.append(f"{faktura.numer}: rejestr ma ten numer dla nabywcy {', '.join(inne)}")
         znane[(klucz, faktura.data_wystawienia.isoformat())] = faktura.plik_sha256
