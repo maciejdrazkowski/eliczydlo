@@ -1030,8 +1030,15 @@ def _granica_okresow_2027(ustawienia, conn) -> tuple[int, int]:
     kontekst = _kontekst(ustawienia)
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=date(2026, 7, 1))
     osoba.ustal(conn, nazwa="Anna Testowa", od=date(2026, 7, 1))
+    # Koniec w połowie miesiąca wymaga przyczyny zamknięcia z listy `PODSTAWY_ZAMKNIECIA`: zmiana działalności w
+    # likwidację od 15.02.2027 to zakończenie działalności (art. 12 ust. 2 pkt 2 UoR).
     przed = uslugi_ksiegi.otworz_okres_obrotowy(
-        conn, kontekst=kontekst, nazwa="2026/2027", data_od=date(2026, 7, 1), data_do=date(2027, 2, 14)
+        conn,
+        kontekst=kontekst,
+        nazwa="2026/2027",
+        data_od=date(2026, 7, 1),
+        data_do=date(2027, 2, 14),
+        podstawa_zamkniecia="zakonczenie_dzialalnosci",
     )
     likwidacja = uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa="likwidacja", data_od=date(2027, 2, 15), data_do=date(2027, 6, 30)
