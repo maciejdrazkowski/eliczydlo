@@ -35,6 +35,7 @@ from eliczydlo.faktury.model import PodgladZaliczki
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import ZDANIE_WYSYLKA_NIEZNANA, PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_faktury import ModalProguOssDialog, PotwierdzenieWysylkiDialog
+from eliczydlo.gui.kreator_faktury import tresc_wystawienia
 from eliczydlo.gui.powloka import naglowek_ekranu
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.uklady import PoleWyboruZawijane, napis_zawijany, uklad_przewijany
@@ -379,10 +380,7 @@ class EkranFakturyZaliczkowej(QWidget):
     def _pokaz_wystawienie(self, wynik: Any) -> None:
         """Numer, status, numer KSeF i ostrzeżenia jak w kreatorze FV (`kreator_faktury._pokaz_sukces`)."""
         wystawienie = wynik.wystawienie
-        self._komunikat.setText(
-            f"Wystawiono dokument {wystawienie.numer} — status: {wystawienie.status}.\n"
-            f"Numer KSeF: {wystawienie.nr_ksef or '(brak — tryb offline)'}"
-        )
+        self._komunikat.setText(tresc_wystawienia(wystawienie.numer, wystawienie.status, wystawienie.nr_ksef))
         ostrzezenia = [
             *wystawienie.ostrzezenia_bialej_listy,
             *wystawienie.ostrzezenia_vat_ue,
