@@ -81,6 +81,7 @@ _POL_PRZYPADEK = "faktury_sprzedazy_przypadek_offline"
 _POL_SRODOWISKO = "faktury_sprzedazy_srodowisko_offline"
 _POL_RODZAJ_ZAL15 = "faktury_sprzedazy_rodzaj_zal15"
 _POL_ZAMKNIJ_SZKIC = "faktury_sprzedazy_zamknij_szkic"
+_POL_WPISZ_NR = "faktury_sprzedazy_wpisz_nr_ksef"
 _POL_ZAPLATA_KASOWA = "faktury_sprzedazy_zaplata_kasowa"
 _POL_LISTA_ZAPLAT = "faktury_sprzedazy_lista_zaplat_kasowych"
 _POL_COFNIJ_ZAPLATE = "faktury_sprzedazy_cofnij_zaplate_kasowa"
@@ -161,6 +162,12 @@ class EkranFakturySprzedazy(QWidget):
             "Wysyła fakturę (PDF i XML) e-mailem do kontrahenta przez SMTP. "
             "List idzie wyłącznie po potwierdzeniu w tym oknie; wpis w "
             "dzienniku zdarzeń jest dowodem wysyłki."
+        )
+        self._przycisk_wpisz_nr = QPushButton("Wpisz numer KSeF…")
+        self._przycisk_wpisz_nr.setEnabled(False)
+        self._przycisk_wpisz_nr.setToolTip(
+            "Dla faktury wysłanej bez numeru KSeF: przepisz numer z aplikacji KSeF albo z UPO. "
+            "Program sprawdzi format, sumę kontrolną i to, czy numer nie należy do innej faktury."
         )
         self._przycisk_dokoncz = QPushButton("Dokończ księgowanie")
         self._przycisk_dokoncz.setEnabled(False)
@@ -299,6 +306,7 @@ class EkranFakturySprzedazy(QWidget):
         pasek.addWidget(self._przycisk_wezwanie)
         pasek.addWidget(self._przycisk_kurs)
         pasek.addWidget(self._przycisk_dokoncz)
+        pasek.addWidget(self._przycisk_wpisz_nr)
         pasek.addWidget(self._przycisk_zadekretuj)
         pasek.addWidget(self._przycisk_przerwane_wysylki)
         pasek.addWidget(self._przycisk_plany)
@@ -361,6 +369,7 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_email.clicked.connect(self._wyslij_email)
         self._przycisk_wezwanie.clicked.connect(self._wyslij_wezwanie)
         self._przycisk_dokoncz.clicked.connect(self._dokoncz_ksiegowanie)
+        self._przycisk_wpisz_nr.clicked.connect(self._wpisz_nr_ksef)
         self._przycisk_kurs.clicked.connect(self._uzupelnij_kurs)
         self._przycisk_zadekretuj.clicked.connect(self._zadekretuj)
         self._przycisk_odswiez.clicked.connect(self.odswiez)
@@ -389,6 +398,7 @@ class EkranFakturySprzedazy(QWidget):
         # jawnego właściciela dla KAŻDEGO id, stąd rejestracja tutaj.
         self._watek.router_bledow.zarejestruj(_POL_LISTA, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_DOKONCZ, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_WPISZ_NR, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_KURS, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_PROBY_KSEF, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_EMAIL, self._blad)
@@ -1028,7 +1038,7 @@ class EkranFakturySprzedazy(QWidget):
         else:
             pokaz_blad_domenowy(self, wyjatek)
         # Po błędzie zapisu lista czyta stan od nowa, żeby pokazać, co zdążyło dojść do bazy.
-        if id_polecenia in (_POL_PONOW, _POL_DOSYLKA, _POL_DOKONCZ, _POL_ZAMKNIJ_SZKIC):
+        if id_polecenia in (_POL_PONOW, _POL_DOSYLKA, _POL_DOKONCZ, _POL_ZAMKNIJ_SZKIC, _POL_WPISZ_NR):
             self.odswiez()
 
     def _zlecenie_wrocilo(self) -> None:
@@ -1071,6 +1081,9 @@ class EkranFakturySprzedazy(QWidget):
         )
         self._przycisk_dokoncz.setEnabled(
             not self._zajety and wiersz is not None and bool(wiersz.braki_ksiegowania)
+        )
+        self._przycisk_wpisz_nr.setEnabled(
+            not self._zajety and wiersz is not None and wiersz.status == "wyslana" and wiersz.nr_ksef is None
         )
         self._przycisk_ponow.setEnabled(
             not self._zajety and wiersz is not None and wiersz.ponowienie_mozliwe
@@ -1237,6 +1250,30 @@ class EkranFakturySprzedazy(QWidget):
             f"(z NBP, tabela {wynik.tabela} z dnia {wynik.data_publikacji.isoformat()}).\n"
             f"Netto w złotych dla KPiR: {wynik.netto_pln_kpir} zł.\n"
             "Wpis do KPiR dopisuje „Dokończ księgowanie”.",
+        )
+
+    def _wpisz_nr_ksef(self) -> None:
+        """Ręczny wpis numeru KSeF dla faktury wysłanej bez numeru: ta sama usługa co `ksef wpisz-numer` i strona
+        (`polecenia.wpisz_nr_ksef_reczny`). Numer przepisuje człowiek z aplikacji KSeF albo z UPO; usługa go sprawdza."""
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None or wiersz.status != "wyslana" or wiersz.nr_ksef is not None:
+            return
+        tekst, zatwierdzono = QInputDialog.getText(
+            self,
+            "Wpisz numer KSeF",
+            f"Numer KSeF faktury {wiersz.numer} z aplikacji KSeF albo z UPO (35 znaków):",
+        )
+        if not zatwierdzono or not tekst.strip():
+            return
+        self._zlecenia_w_locie += 1
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WPISZ_NR,
+            polecenia.wpisz_nr_ksef_reczny,
+            wiersz.id,
+            tekst.strip(),
+            opis=f"Ręczny wpis numeru KSeF faktury sprzedaży {wiersz.numer}",
         )
 
     def _dokoncz_ksiegowanie(self) -> None:

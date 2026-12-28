@@ -163,6 +163,20 @@
   <div id="wynik-kurs" aria-live="polite"></div>
 </section>
 {% endif %}
+{% if f.status == 'wyslana' and not f.nr_ksef %}
+<section>
+  <h3>Wpisz numer KSeF</h3>
+  <p class="przytlumiony">Faktura jest wysłana, ale KSeF nie zwrócił jej numeru. Gdy „ksef pull” go nie daje, przepisz numer
+  z aplikacji KSeF albo z UPO. Program sprawdzi format, sumę kontrolną dla NIP sprzedawcy i to, czy numer nie należy do innej faktury.</p>
+  <form method="post" action="/faktury-sprzedaz/{{ f.id }}/nr-ksef" hx-post="/faktury-sprzedaz/{{ f.id }}/nr-ksef" hx-target="#wynik-nr-ksef">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_nr_ksef }}">
+    <label>Numer KSeF <input type="text" name="nr_ksef" required maxlength="35"></label>
+    <button type="submit">Zapisz numer KSeF</button>
+  </form>
+  <div id="wynik-nr-ksef" aria-live="polite"></div>
+</section>
+{% endif %}
 {% if f.braki %}
 <section>
   <h3>Dokończ księgowanie</h3>

@@ -16249,3 +16249,15 @@ def zapisz_decyzje_sytuacji(
         dzisiaj=dzisiaj or date.today(),
         pokazane=pokazane,
     )
+
+
+def wpisz_nr_ksef_reczny(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    nr_ksef: str,
+    *,
+    kontekst: Kontekst,
+) -> uslugi_ksef.WynikWpisuNumeruKsef:
+    """Ręczny wpis numeru KSeF dla faktury wysłanej bez numeru: ta sama usługa co `ksef wpisz-numer`, okno i strona."""
+    return uslugi_ksef.wpisz_nr_ksef_reczny(cfg, conn, faktura_id, nr_ksef, kontekst=kontekst)

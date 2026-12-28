@@ -1642,6 +1642,7 @@ def _strona_szczegolow(
             "zal15_pozycje": zal15_pozycje,
             "wynik": wynik,
             "token_dokoncz": operacje.nowy_token(),
+            "token_nr_ksef": operacje.nowy_token(),
             "token_kurs": operacje.nowy_token(),
             "token_zadekretuj": operacje.nowy_token(),
             "token_email": operacje.nowy_token(),
@@ -2154,6 +2155,37 @@ def uzupelnij_kurs(request: Request, faktura_id: int, token_operacji: str = Form
             status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
             return fragment_zadania(request, None, blad=str(blad), status=status)
     return fragment_zadania(request, zadanie)
+
+
+@router.post("/faktury-sprzedaz/{faktura_id}/nr-ksef")
+def wpisz_nr_ksef(
+    request: Request,
+    faktura_id: int,
+    token_operacji: str = Form(""),
+    nr_ksef: str = Form(""),
+) -> Response:
+    """Ręczny wpis numeru KSeF dla faktury wysłanej bez numeru: ta sama usługa co `ksef wpisz-numer`."""
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            wynik = polecenia.wpisz_nr_ksef_reczny(
+                kon.cfg,
+                kon.conn,
+                faktura_id,
+                nr_ksef,
+                kontekst=kon.kontekst(f"strona: ręczny wpis numeru KSeF faktury sprzedaży id {faktura_id}"),
+            )
+            zdanie = f"Zapisano numer KSeF {wynik.nr_ksef} w fakturze {wynik.numer}."
+            opis_ksiegi = opis_ksiegi_po_doszlej(wynik.kpir)
+            if opis_ksiegi:
+                zdanie += " " + opis_ksiegi
+            return {"wynik": zdanie}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "sprzedaz_wpisz_nr_ksef", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
+    return odpowiedz_operacji(request, "Wpis numeru KSeF", wynik, stan)
 
 
 @router.post("/faktury-sprzedaz/{faktura_id}/dokoncz")

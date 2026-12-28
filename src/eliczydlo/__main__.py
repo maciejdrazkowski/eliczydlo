@@ -10052,6 +10052,33 @@ def _polecenie_ksef_odrzuc_numer_zajety(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_ksef_wpisz_numer(args: argparse.Namespace) -> int:
+    """`ksef wpisz-numer` — ręczny wpis numeru KSeF przepisanego z aplikacji KSeF albo z UPO dla faktury wysłanej
+    bez numeru. Pobranie z sesji tego nie dało, więc to decyzja człowieka; zapis idzie w dzienniku jako ręczny."""
+    from eliczydlo.uslugi import ksef as uslugi_ksef
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_ksef.wpisz_nr_ksef_reczny(
+            cfg,
+            conn,
+            args.faktura_id,
+            args.nr_ksef,
+            kontekst=_kontekst(cfg, "ksef wpisz-numer"),
+        )
+    except KsefError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    conn.close()
+
+    print(f"Zapisano numer KSeF {wynik.nr_ksef} w fakturze {wynik.numer} (status: przyjęta).")
+    print("  W dzienniku zdarzeń zapisane jako faktura_nr_ksef_reczny — odróżnialne od numeru pobranego z sesji.")
+    _wypisz_kolumne3(wynik.kpir, wynik.nr_ksef)
+    _wypisz_wizualizacje(wynik.wizualizacja)
+    return 0
+
+
 def _polecenie_ksef_rozstrzygnij_recznie(args: argparse.Namespace) -> int:
     """`ksef rozstrzygnij-recznie` — zapis stanu, który człowiek zastał w
     aplikacji KSeF. To jego decyzja, nie ustalenie programu, i tak trafia
@@ -20433,6 +20460,24 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="id próby wysyłki (lista: `ksef proby`)",
     )
 
+    wpisz_numer_parser = ksef_sub.add_parser(
+        "wpisz-numer",
+        help="wpisz numer KSeF przepisany z aplikacji KSeF albo z UPO dla faktury wysłanej bez numeru",
+    )
+    wpisz_numer_parser.add_argument(
+        "--faktura-id",
+        type=int,
+        required=True,
+        metavar="ID",
+        help="id faktury sprzedaży, której brakuje numeru KSeF (podawany w komunikacie JPK i pobrania)",
+    )
+    wpisz_numer_parser.add_argument(
+        "--nr-ksef",
+        required=True,
+        metavar="NUMER",
+        help="numer KSeF z aplikacji KSeF albo z UPO, 35 znaków",
+    )
+
     recznie_parser = ksef_sub.add_parser(
         "rozstrzygnij-recznie",
         help=(
@@ -29732,6 +29777,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
         and getattr(args, "ksef_polecenie", None) == "odrzuc-numer-zajety"
     ):
         return _polecenie_ksef_odrzuc_numer_zajety(args)
+
+    if args.polecenie == "ksef" and getattr(args, "ksef_polecenie", None) == "wpisz-numer":
+        return _polecenie_ksef_wpisz_numer(args)
 
     if args.polecenie == "ksef" and getattr(args, "ksef_polecenie", None) == "pomin":
         return _polecenie_ksef_pomin(args)
