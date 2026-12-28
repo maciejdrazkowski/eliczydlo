@@ -2706,7 +2706,7 @@ def zaksieguj_fakture_zakupu(
     *,
     kontekst: Kontekst,
     miesiac: str,
-    kolumna_kosztu: str = "15",
+    kolumna_kosztu: str,
     odliczenie: PrawoDoOdliczenia | None = None,
     # `Decimal` gotowy z wyniku usługi (ekran go nie liczy); typ tylko
     # w adnotacji — patrz blok `TYPE_CHECKING` na górze modułu.
