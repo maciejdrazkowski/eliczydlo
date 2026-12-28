@@ -1339,9 +1339,8 @@ def test_rownolegle_zadanie_z_tym_samym_command_id_nie_wykonuje_adaptera_drugi_r
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Dwa równoległe żądania z tym samym `command_id` dochodzą do założenia blokady polecenia, zanim którekolwiek
-    ją założy: bariera trzyma je przed blokadą, a potem każde idzie po nią naraz. Rezerwacja w transakcji z blokadą zapisu musi
-    odrzucić drugie, więc adapter wykonuje się raz. Gdyby sprawdzenie przenieśić przed transakcję, oba
-    żądania wstawią rezerwację i adapter pójdzie dwa razy."""
+    ją założy: bariera trzyma je przed blokadą, a potem każde idzie po nią naraz. Odrzuca drugie blokada polecenia,
+    więc adapter wykonuje się raz. Warstwę transakcyjną sprawdza osobny test (`..._rezerwacja_w_transakcji`)."""
     command_id = str(uuid.uuid4())
     znacznik = _znacznik(repo)
     wywolania: list[int] = []
@@ -1745,3 +1744,41 @@ def test_stan_orzeka_przerwane_dopiero_z_odczytu_po_sprawdzeniu_blokady(repo: Pa
 
     monkeypatch.setattr(wykonawca_zdalny, "_blokada_wolna", wolna_po_rezerwacji)
     assert _stan(repo, command_id)["stan"] == "przerwane"
+
+
+def test_rezerwacja_w_transakcji_odrzuca_drugie_zadanie_nawet_bez_blokady(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Blokada polecenia jest wyłączona atrapą, więc drugie równoległe żądanie dochodzi do rezerwacji. Tylko transakcja
+    zapisu (`BEGIN IMMEDIATE` i sprawdzenie `command_id` w dzienniku) może je odrzucić: adapter wykonuje się raz.
+    Bariera stoi tuż przed `_zarezerwuj`. Bez sprawdzenia w tej transakcji oba żądania zarezerwują polecenie i adapter
+    pójdzie dwa razy, więc test pada."""
+    command_id = str(uuid.uuid4())
+    znacznik = _znacznik(repo)
+    wywolania: list[int] = []
+    wyniki: list[dict[str, Any]] = []
+    bariera = threading.Barrier(2, timeout=10)
+    prawdziwa_rezerwacja = wykonawca_zdalny._zarezerwuj
+
+    def czekaj_i_zarezerwuj(conn, kontekst, nazwa, *reszta):  # noqa: ANN001
+        bariera.wait()
+        prawdziwa_rezerwacja(conn, kontekst, nazwa, *reszta)
+
+    def adapter(cfg, conn, *, kontekst):  # noqa: ANN001
+        wywolania.append(1)
+        return "ok"
+
+    def zadanie() -> None:
+        _, odpowiedz = _wykonaj(repo, "sprawdz_integralnosc_bazy", command_id=command_id, wersja_kopii=znacznik)
+        wyniki.append(odpowiedz)
+
+    monkeypatch.setattr(wykonawca_zdalny, "_zajmij_blokade", lambda cfg, cid: (-1, Path("/nieistniejacy")))
+    monkeypatch.setattr(wykonawca_zdalny, "_zwolnij_blokade", lambda blokada: None)
+    monkeypatch.setattr(wykonawca_zdalny, "_zarezerwuj", czekaj_i_zarezerwuj)
+    monkeypatch.setattr(polecenia, "sprawdz_integralnosc_bazy", adapter)
+    watki = [threading.Thread(target=zadanie) for _ in range(2)]
+    for watek in watki:
+        watek.start()
+    for watek in watki:
+        watek.join(timeout=60)
+    assert len(wyniki) == 2, wyniki
+    assert len([w for w in wyniki if w["ok"] is True]) == 1, wyniki
+    assert len(wywolania) == 1
