@@ -506,6 +506,8 @@ class EkranFakturyZakupu(QWidget):
         # i zasłona zostaje do restartu.
         for id_polecenia in _POLECENIA_ZAJMUJACE:
             router.zarejestruj(id_polecenia, self._blad)
+        # Identyfikatory zbiorcze nie zajmują ekranu, ale ich wyjątek ma wrócić tutaj, a nie do `OknoGlowne`.
+        router.zarejestruj(_POL_ZBIORCZE, self._blad)
 
     def _buduj_panel_rr(self) -> QWidget:
         """Faktury VAT RR z ewidencji: tabela i wydruk PDF zaznaczonej faktury.
