@@ -1919,13 +1919,15 @@ def faktura_pierwotna_sql(alias: str) -> str:
 
 
 def _zbycie_srodka_sql(alias: str) -> str:
-    """Faktura (albo faktura pierwotna korekty) ma wpis KPiR z wyłączeniem ze składki (`wylaczenie_ze_skladki`).
-    Wyłączenie zapisuje zbycie składnika, więc to ono, a nie sam przychód, wskazuje dostawę środka."""
+    """Dostawę środka wskazuje wyłączenie ze składki na wpisie KPiR faktury (`wylaczenie_ze_skladki`) albo
+    flaga `dostawa_srodka_trwalego` na fakturze pierwotnej. Sam przychód tego nie wskazuje."""
     return (
-        "EXISTS (SELECT 1 FROM wylaczenie_ze_skladki w "
+        "(EXISTS (SELECT 1 FROM wylaczenie_ze_skladki w "
         "JOIN kpir_wpis k ON k.id = w.kpir_wpis_id "
         "WHERE w.srodek_trwaly_id IS NOT NULL AND k.zrodlo_typ = 'faktura_sprzedazy' "
-        f"AND k.zrodlo_id = {faktura_pierwotna_sql(alias)})"
+        f"AND k.zrodlo_id = {faktura_pierwotna_sql(alias)}) "
+        "OR COALESCE((SELECT f1.dostawa_srodka_trwalego FROM faktura_sprzedazy f1 "
+        f"WHERE f1.id = {faktura_pierwotna_sql(alias)}), 0) = 1)"
     )
 
 

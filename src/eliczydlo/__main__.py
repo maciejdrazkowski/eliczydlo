@@ -5763,6 +5763,7 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
                 usluga_art19a_5pkt4=bool(getattr(args, "usluga_art19a_5pkt4", False)),
                 usluga_art19a_ust3_4=bool(getattr(args, "usluga_art19a_ust3_4", False)),
                 usluga_okresowa=bool(getattr(args, "usluga_okresowa", False)),
+                dostawa_srodka_trwalego=_tak_nie(getattr(args, "dostawa_srodka_trwalego", None)),
                 potwierdzenie_wywozu=bool(getattr(args, "potwierdzenie_wywozu", False)),
                 okres_od=args.okres_od,
                 okres_do=args.okres_do,
@@ -23986,6 +23987,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     wystaw_parser.add_argument("--data", default=None, metavar="YYYY-MM-DD", help="data wystawienia, domyślnie dziś")
     wystaw_parser.add_argument("--data-sprzedazy", default=None, metavar="YYYY-MM-DD", help="domyślnie = data wystawienia")
     wystaw_parser.add_argument("--miejsce", required=True, help="miejsce wystawienia (P_1M)")
+    wystaw_parser.add_argument(
+        "--dostawa-srodka-trwalego", choices=["tak", "nie"], default=None,
+        help="dostawa własnego środka trwałego (art. 113 ust. 2 pkt 3): tak wyłącza jednopozycyjną sprzedaż z limitu; "
+        "brak wartości to brak odpowiedzi, który program pokaże, a nie zgaduje",
+    )
     wystaw_parser.add_argument("--sprzedawca-adres-l1", required=True)
     wystaw_parser.add_argument("--sprzedawca-adres-l2", required=True)
     wystaw_parser.add_argument(

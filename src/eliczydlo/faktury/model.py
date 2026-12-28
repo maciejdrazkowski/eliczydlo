@@ -916,6 +916,8 @@ class DaneFaktury:
     #: Usługa rozliczana w okresach rozliczeniowych (art. 14 ust. 1e PIT): przychód powstaje na koniec okresu,
     #: czyli w dniu sprzedaży na fakturze, a nie z wystawienia.
     usluga_okresowa: bool = False
+    #: Dostawa własnego środka trwałego (art. 113 ust. 2 pkt 3). None to brak odpowiedzi, a nie „nie”.
+    dostawa_srodka_trwalego: bool | None = None
     #: Metoda kasowa (art. 21 ust. 1 ustawy o VAT): `P_16` = 1 w FA(3). Ustala ją
     #: `faktury.wystaw` z profilu, a nie wpisuje wołający.
     metoda_kasowa: bool = False

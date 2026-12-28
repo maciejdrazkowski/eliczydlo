@@ -776,6 +776,14 @@ def poziom_tekstem(poziom: str) -> str:
     }[poziom]
 
 
+def _netto_do_limitu(dane: DaneFaktury) -> Decimal:
+    """Netto faktury liczone do limitu zwolnienia. Dostawa własnego środka z jedną pozycją (art. 113 ust. 2 pkt 3)
+    nie wchodzi do limitu. Z kilkoma pozycjami wchodzi w całości, bo program nie zna kwoty samego składnika."""
+    if dane.dostawa_srodka_trwalego is True and len(dane.pozycje) == 1:
+        return Decimal("0")
+    return dane.netto
+
+
 def _dzien_obowiazku_faktury(dane: DaneFaktury) -> date:
     """Dzień obowiązku podatkowego faktury (art. 19a), ten sam co okres w rejestrze."""
     wykonanie = dane.data_sprzedazy or dane.data_wystawienia
@@ -935,7 +943,7 @@ def odmowa_zw_po_przekroczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, dane
             f"{dzien.isoformat()} podlega VAT, więc nie wystawia się jej jako zwolnionej."
         )
     if status in ("zwolniony", "niezarejestrowany"):
-        suma_po = _suma(tuple(w for w in rok.wiersze if w.dzien <= dzien)) + dane.netto
+        suma_po = _suma(tuple(w for w in rok.wiersze if w.dzien <= dzien)) + _netto_do_limitu(dane)
         if suma_po > rok.limit:
             return (
                 "Ta sprzedaż przekroczyłaby limit zwolnienia z VAT: suma narastająco po niej "
