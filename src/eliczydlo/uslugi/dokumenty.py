@@ -56,7 +56,7 @@ from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote
-from eliczydlo.core.transakcja import po_wycofaniu, transakcja
+from eliczydlo.core.transakcja import sprzataj_po_wycofaniu, transakcja
 from eliczydlo.dokumenty import model
 from eliczydlo.dokumenty.model import Dokument
 from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
@@ -289,11 +289,11 @@ def zarejestruj_kopie(
             # Sprzątanie zarejestrowane PRZED zapisem: błąd `write_bytes`
             # albo `replace` (pełny dysk, plik zablokowany przez inny
             # program) nie zostawia `.tmp` w `dane/zalaczniki/` (pkt 9).
-            def _posprzataj(_blad: BaseException) -> None:
+            def _posprzataj() -> None:
                 tymczasowy.unlink(missing_ok=True)
                 cel.unlink(missing_ok=True)
 
-            po_wycofaniu(conn, _posprzataj)
+            sprzataj_po_wycofaniu(conn, _posprzataj)
             tymczasowy.write_bytes(bajty)
             tymczasowy.replace(cel)
         return zarejestruj_plik(

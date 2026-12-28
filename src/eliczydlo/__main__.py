@@ -459,6 +459,10 @@ def _polecenie_ksef_pull(args: argparse.Namespace) -> int:
     print(f"kwarantanna (błąd XSD): {len(wynik.kwarantanna)}")
     print(f"pominięte (już znane): {wynik.juz_znane_pominiete}")
     print(f"konflikt z rejestrem dokumentów (nie wstawiono): {len(wynik.konflikty_rejestru)}")
+    print(f"nieznany rodzaj faktury (nie wstawiono): {len(wynik.nieznany_rodzaj)}")
+    # Zdanie o fakturze, której program nie wstawił, idzie na wyjście zawsze, nie tylko z `--raport`.
+    for opis in wynik.nieznany_rodzaj:
+        print(f"NIEZNANY RODZAJ {opis}")
     print(f"skrót nie zgadza się z KSeF (bez zmian w bazie, osobno od XSD): {len(wynik.skrot_niezgodny)}")
     print(f"naprawione (zgodny skrót z KSeF): {len(wynik.naprawione)}")
     print(f"naprawa skrótu nieudana (wiersz bez zmian, pobranie nie przerwane): {len(wynik.naprawa_bledy)}")
@@ -10370,9 +10374,22 @@ def _polecenie_zus_dra_kedu(args: argparse.Namespace) -> int:
     .dra_kedu`); import do ePłatnika i wysyłkę robi właściciel."""
     from eliczydlo.uslugi import zus as uslugi_zus
 
+    if args.podglad and args.oczekiwany_sha256 is not None:
+        print("BŁĄD: --oczekiwany-sha256 idzie z zapisem, nie z --podglad.")
+        return 1
     cfg, conn = _otworz_baze(args)
     try:
-        wynik = uslugi_zus.dra_kedu(cfg, conn, args.okres, dzis=date.today(), korekta=args.korekta)
+        if args.podglad:
+            wynik = uslugi_zus.podglad_dra(
+                cfg, conn, args.okres, dzis=date.today(), korekta=args.korekta,
+                stanowiska_fep_tekst=args.stanowiska_fep or "",
+            )
+        else:
+            wynik = uslugi_zus.zapisz_dra(
+                cfg, conn, args.okres, dzis=date.today(), korekta=args.korekta,
+                stanowiska_fep_tekst=args.stanowiska_fep or "",
+                oczekiwany_sha256=args.oczekiwany_sha256,
+            )
     except (ValueError, RuntimeError) as e:
         print(f"BŁĄD: {e}")
         for notatka in getattr(e, "__notes__", ()):
@@ -10381,7 +10398,7 @@ def _polecenie_zus_dra_kedu(args: argparse.Namespace) -> int:
         return 1
     finally:
         conn.close()
-    print(uslugi_zus.opis_wyniku(wynik))
+    print(uslugi_zus.opis_wyniku(wynik, zapisano=not args.podglad))
     return 0
 
 
@@ -10510,10 +10527,19 @@ def _polecenie_zus_dra_rca_kedu(args: argparse.Namespace) -> int:
     ePłatnika i wysyłkę robi właściciel."""
     from eliczydlo.uslugi import zus as uslugi_zus
 
+    if args.podglad and args.oczekiwany_sha256 is not None:
+        print("BŁĄD: --oczekiwany-sha256 idzie z zapisem, nie z --podglad.")
+        return 1
     cfg, conn = _otworz_baze(args)
     try:
         wynik = uslugi_zus.dra_rca_kedu_platnika(
-            cfg, conn, args.okres, dzis=date.today(), stanowiska_fep_tekst=args.stanowiska_fep or ""
+            cfg,
+            conn,
+            args.okres,
+            dzis=date.today(),
+            stanowiska_fep_tekst=args.stanowiska_fep or "",
+            zapisz=not args.podglad,
+            oczekiwany_sha256=args.oczekiwany_sha256,
         )
     except (ValueError, RuntimeError) as e:
         print(f"BŁĄD: {e}")
@@ -10523,7 +10549,7 @@ def _polecenie_zus_dra_rca_kedu(args: argparse.Namespace) -> int:
         return 1
     finally:
         conn.close()
-    print(uslugi_zus.opis_wyniku_platnika(wynik))
+    print(uslugi_zus.opis_wyniku_platnika(wynik, zapisano=not args.podglad))
     return 0
 
 
@@ -26405,6 +26431,22 @@ def _uruchom(argv: list[str] | None = None) -> int:
         action="store_true",
         help="korekta złożonej DRA: plik z numerem o jeden wyższym (02, 03, ...); bez złożonej deklaracji odmowa",
     )
+    zus_dra_kedu_parser.add_argument(
+        "--podglad",
+        action="store_true",
+        help="pokazuje kwoty i odmowy bez zapisu pliku; import do ePłatnika idzie po zapisie",
+    )
+    zus_dra_kedu_parser.add_argument(
+        "--stanowiska-fep",
+        metavar="N",
+        help="VIII.02: liczba stanowisk w szczególnych warunkach; wymagana, gdy są pracownicy z FEP (droga płatnika)",
+    )
+    zus_dra_kedu_parser.add_argument(
+        "--oczekiwany-sha256",
+        default=None,
+        metavar="SHA256",
+        help="zapisuje plik tylko wtedy, gdy wychodzi z takim skrótem (skrót z podglądu); inaczej odmowa",
+    )
     zus_zgloszenie_parser = zus_sub.add_parser(
         "zgloszenie",
         help="zgłoszenie do ubezpieczeń ZUA albo ZZA z kartoteki jako plik KEDU 5.7; program nie wysyła",
@@ -26467,6 +26509,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--stanowiska-fep",
         metavar="N",
         help="VIII.02: liczba stanowisk w szczególnych warunkach; wymagana, gdy są pracownicy z FEP",
+    )
+    zus_dra_rca_kedu_parser.add_argument(
+        "--podglad",
+        action="store_true",
+        help="pokazuje sumy i odmowy bez zapisu pliku; import do ePłatnika idzie po zapisie",
+    )
+    zus_dra_rca_kedu_parser.add_argument(
+        "--oczekiwany-sha256",
+        default=None,
+        metavar="SHA256",
+        help="zapisuje plik tylko wtedy, gdy wychodzi z takim skrótem (skrót z podglądu); inaczej odmowa",
     )
     zus_dra_rca_zlozenie_parser = zus_sub.add_parser(
         "dra-rca-kedu-zlozenie",

@@ -264,9 +264,10 @@ eliczydlo = [
     # `VatJpkError` o braku certyfikatu, a nie wysyłką.
     "jpk/certyfikaty/*.pem",
     # Indeks i brzmienia kart sytuacji podatkowych czyta `podatki/karty_sytuacji.py`
-    # z katalogu ZAINSTALOWANEGO pakietu. Wzorzec z kartami `*.toml` dochodzi dopiero
-    # z pierwszą kartą: wzorzec bez pliku przerywa składanie pakietu Windows.
+    # z katalogu ZAINSTALOWANEGO pakietu. Wzorzec `*.toml` działa, bo katalog ma już kartę;
+    # wzorzec bez pliku przerywa składanie pakietu Windows.
     "podatki/karty/*.json",
+    "podatki/karty/*.toml",
     # Strona: szablony Jinja i pliki statyczne czyta
     # `web/strony.py` z katalogu ZAINSTALOWANEGO pakietu — bez tych wpisów
     # serwer (instalacja z koła, nie edytowalna) startowałby bez szablonów
