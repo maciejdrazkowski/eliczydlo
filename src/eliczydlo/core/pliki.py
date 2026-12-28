@@ -51,11 +51,12 @@ def zapisz_atomowo(sciezka: Path, bajty: bytes, *, tryb: int | None = None) -> N
     tymczasowy = sciezka.with_name(f".{sciezka.name}.{uuid.uuid4().hex}.tmp")
     try:
         with tymczasowy.open("xb") as f:
+            if tryb is not None:
+                # Tryb przed zapisem treści: plik z sekretem nie bywa chwilę czytelny z umask.
+                os.chmod(tymczasowy, tryb)
             f.write(bajty)
             f.flush()
             os.fsync(f.fileno())
-        if tryb is not None:
-            os.chmod(tymczasowy, tryb)
         os.replace(tymczasowy, sciezka)
     except BaseException:
         with contextlib.suppress(OSError):
