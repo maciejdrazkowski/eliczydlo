@@ -152,7 +152,7 @@ def test_stawka_bilansowa_inne_dane_tym_samym_tokenem_to_drugi_zapis_a_powtorka_
 ):
     zasiej_ksiegi(baza_ksiegowa, ustawienia.cfg.firma_nip)
     srodek = _srodek(baza_ksiegowa)
-    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "srodek": str(srodek)}
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "srodek": str(srodek), "umorzenie_poczatkowe_tekst": "0"}
 
     pierwsza = klient.post("/ksiegi/dziennik/stawka", data={**dane, "stawka": "0,20"})
     assert pierwsza.status_code == 200, pierwsza.text
@@ -186,7 +186,10 @@ def test_stawka_bez_umorzenia_w_formularzu_zostawia_zapisane_umorzenie(
 
     odp = klient.post(
         "/ksiegi/dziennik/stawka",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "srodek": str(srodek), "stawka": "0,25"},
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN, "srodek": str(srodek), "stawka": "0,25",
+            "umorzenie_poczatkowe_tekst": "0",
+        },
     )
 
     assert odp.status_code == 200, odp.text

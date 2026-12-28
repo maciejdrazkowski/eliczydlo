@@ -269,7 +269,10 @@ def test_stawka_bilansowa_zapisuje_sie_w_skladniku(
 
     odp = klient.post(
         f"{ADRES}/stawka",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "srodek": str(srodek_id), "stawka": "0,30"},
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN, "srodek": str(srodek_id), "stawka": "0,30",
+            "umorzenie_poczatkowe_tekst": "0",
+        },
     )
 
     assert odp.status_code == 200
@@ -335,14 +338,20 @@ def test_stawka_po_odmowie_zapisuje_sie_tym_samym_tokenem(
 
     odmowa = klient.post(
         f"{ADRES}/stawka",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN_PONOWIONY, "srodek": str(srodek_id), "stawka": "1,30"},
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN_PONOWIONY, "srodek": str(srodek_id), "stawka": "1,30",
+            "umorzenie_poczatkowe_tekst": "0",
+        },
     )
     assert "poza przedziałem" in odmowa.text
     assert wiersze(ustawienia, "SELECT stawka_amortyzacji_bilansowa FROM srodek_trwaly WHERE id = ?", (srodek_id,)) == stawka_przed
 
     poprawka = klient.post(
         f"{ADRES}/stawka",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN_PONOWIONY, "srodek": str(srodek_id), "stawka": "0,30"},
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN_PONOWIONY, "srodek": str(srodek_id), "stawka": "0,30",
+            "umorzenie_poczatkowe_tekst": "0",
+        },
     )
     assert "zapisana" in poprawka.text
     assert wiersze(ustawienia, "SELECT stawka_amortyzacji_bilansowa FROM srodek_trwaly WHERE id = ?", (srodek_id,)) == [
