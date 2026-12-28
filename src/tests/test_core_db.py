@@ -1572,7 +1572,7 @@ def test_migracja_0499_import_uslug_bez_znacznika_zostaje_aktywny(tmp_path):
 
 
 def test_migracja_0344_nie_oddaje_id_usunietej_informacji_pit(tmp_path):
-    """Uwaga 3 (recenzja W44): przebudowa `informacja_pit` w 0344 gubiła licznik AUTOINCREMENT, bo `DROP TABLE`
+    """Przebudowa `informacja_pit` w 0344 gubiła licznik AUTOINCREMENT, bo `DROP TABLE`
     kasuje wiersz `sqlite_sequence`. Id usuniętej informacji wracało do obiegu, a jak w 0047 licznik ma przejść
     na nową tabelę przed `DROP`. Test: migracje do 0343, dwie informacje (id 1 i 2), usunięcie id 2, potem 0344.
     Następne id musi być 3, nie 2."""
