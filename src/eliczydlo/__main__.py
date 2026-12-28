@@ -10329,6 +10329,14 @@ def _polecenie_kpir_wydruk(args: argparse.Namespace) -> int:
         print(f"BŁĄD: księga KPiR za rok {args.rok} nie ma wpisów — nie ma czego wydrukować.")
         return 1
     print(f"Wydruk KPiR {args.rok}: {plik}")
+    from eliczydlo.klienci import polecenia as _polecenia_ostrzezen
+    cfg_ost, conn_ost = _otworz_baze(args)
+    try:
+        ostrzezenie = _polecenia_ostrzezen.ostrzezenie_listy_bez_natury(conn_ost)
+    finally:
+        conn_ost.close()
+    if ostrzezenie:
+        print(f"UWAGA: {ostrzezenie}")
     return 0
 
 

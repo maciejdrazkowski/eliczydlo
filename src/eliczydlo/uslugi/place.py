@@ -7436,6 +7436,20 @@ def wpisy_kpir_listy_bez_natury(conn: sqlite3.Connection) -> tuple[int, ...]:
     return tuple(wynik)
 
 
+def ostrzezenie_listy_bez_natury(conn: sqlite3.Connection) -> str | None:
+    """Tekst ostrzeżenia dla ekranu księgi i strony KPiR: wpisy listy płac JDG zaksięgowane przed poprawką natury, bez
+    wiersza wynagrodzenia w naturze (`wpisy_kpir_listy_bez_natury`). `None`, gdy takich wpisów nie ma. Tekst nie zmienia
+    danych; naprawa to ręczne `kpir natura --wpis ID --kwota KWOTA`."""
+    wpisy = wpisy_kpir_listy_bez_natury(conn)
+    if not wpisy:
+        return None
+    numery = ", ".join(f"#{wpis}" for wpis in wpisy)
+    return (
+        f"Wpisy KPiR listy płac nr {numery} są zaksięgowane przed poprawką natury: wynagrodzenie w naturze liczy się "
+        "w nich dwa razy. Program ich nie zmienia. Ustaw naturę ręcznie: kpir natura --wpis ID --kwota KWOTA."
+    )
+
+
 def _zaksieguj_wpis_kpir(
     conn: sqlite3.Connection, lista: ListaPlac, numer: str, czesc: str, wpis: _WpisKpir
 ) -> int:
@@ -7731,6 +7745,84 @@ def _zaplacono_do_terminu(
     return sum((kwota for kwota, data, _ in wplaty if data <= termin), Decimal("0"))
 
 
+@dataclass(frozen=True)
+class _Kol15Wpisy:
+    """Ujęcie składek płatnika DRA w KPiR: wpis kol. 15 za każdy miesiąc (miesiąc -> kwota), z datą dnia domknięcia
+    i opisem. `domykajaca` to indeks wpłaty w liście wpłat, po której suma osiąga należne."""
+
+    wpisy: dict[str, Decimal]
+    dzien: date
+    opis: str
+    domykajaca: int
+
+
+def _decyzja_kol15_dra(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    okres: str,
+    listy: list[ListaPlac],
+    wplaty: list[tuple[Decimal, date, int | None]],
+    nalezne: Decimal,
+) -> _Kol15Wpisy | str:
+    """Reguła ujęcia składek płatnika DRA `okres` w KPiR. Wspólna dla wpłaty i dla zatwierdzenia listy: obie ścieżki
+    przekazują wszystkie wpłaty za ten okres (z bieżącą, gdy wpłata się zapisuje) jako (kwota, data, id wpisu KPiR albo
+    None) i należne DRA. Zwraca wpisy, gdy składki się domknęły, albo przyczynę, dla której nic nie wchodzi do KPiR.
+
+    Dzień zdarzenia to dzień domknięcia (`_dzien_domkniecia` z tą samą kolejnością co w `_kol15_po_zatwierdzeniu`), a nie
+    dzień wpisania wpłaty. Wpłaty do terminu muszą pokryć całość (art. 22 ust. 6bb zdanie pierwsze ustawy o PIT). Po
+    terminie kol. 15 idzie przy domknięciu i tylko wtedy, gdy wcześniej nic nie wpłacono do terminu (zdanie drugie
+    w zw. z art. 23 ust. 1 pkt 55a)."""
+    termin = uslugi_zus.termin_dra(cfg, okres)
+    do_terminu = _zaplacono_do_terminu(wplaty, termin)
+    zaplacono = sum((kwota for kwota, _, _ in wplaty), Decimal("0"))
+    domykajaca: int | None = None
+    suma = Decimal("0")
+    for indeks in sorted(range(len(wplaty)), key=lambda i: wplaty[i][1]):
+        suma += wplaty[indeks][0]
+        if suma >= nalezne:
+            domykajaca = indeks
+            break
+    if domykajaca is None:
+        if any(data > termin for _, data, _ in wplaty):
+            return (
+                f"wpłaty po terminie {termin:%d.%m.%Y} pokrywają {formatuj_kwote(zaplacono)} zł z należnych "
+                f"{formatuj_kwote(nalezne)} zł, a kol. 15 powstaje dopiero, gdy pokryją całość (art. 22 ust. 6bb "
+                "zdanie drugie w zw. z art. 23 ust. 1 pkt 55a ustawy o PIT)"
+            )
+        return (
+            f"wpłaty do terminu {termin:%d.%m.%Y} pokrywają {formatuj_kwote(do_terminu)} zł z należnych "
+            f"{formatuj_kwote(nalezne)} zł (art. 22 ust. 6bb zdanie pierwsze ustawy o PIT: składki muszą być "
+            "opłacone w terminie). Ujęcie w KPiR to decyzja właściciela"
+        )
+    dzien = wplaty[domykajaca][1]
+    w_terminie = dzien <= termin
+    if not w_terminie and do_terminu > 0:
+        return (
+            f"do terminu {termin:%d.%m.%Y} wpłacono {formatuj_kwote(do_terminu)} zł z należnych "
+            f"{formatuj_kwote(nalezne)} zł, a program nie wie, która część składek jest opłacona po terminie "
+            "(art. 22 ust. 6bb zdanie drugie ustawy o PIT). Ujęcie w KPiR to decyzja właściciela"
+        )
+    powod = powod_po_zakonczeniu(cfg, conn, dzien)
+    if powod is not None:
+        return powod
+    wpisy = _skladki_do_kpir(conn, listy, dzien.strftime("%Y-%m"), w_terminie=w_terminie)
+    if not wpisy:
+        return "nie mają składek płatnika do ujmowania w KPiR"
+    zamkniete = [m for m in wpisy if zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, m)]
+    if zamkniete:
+        kwoty = ", ".join(f"{m}: {formatuj_kwote(k)} zł" for m, k in wpisy.items())
+        return (
+            f"miesiąc {', '.join(zamkniete)} jest zamknięty, wpis trzeba ująć ręcznie (kol. 15 za {kwoty})"
+        )
+    opis = (
+        f"Składki płatnika (DRA {okres}, wpłata {dzien:%d.%m.%Y})"
+        if w_terminie
+        else f"Składki płatnika (DRA {okres}, wpłata po terminie {dzien:%d.%m.%Y})"
+    )
+    return _Kol15Wpisy(wpisy=wpisy, dzien=dzien, opis=opis, domykajaca=domykajaca)
+
+
 def _kol15_po_zatwierdzeniu(cfg: Konfiguracja, conn: sqlite3.Connection, *, okres: str) -> str | None:
     """Wpłata składek DRA `okres` zapisana przed zatwierdzeniem listy dostaje kol. 15 w tym zatwierdzeniu. Wcześniej
     zatwierdzenie nie czytało wpłat i koszt ginął po cichu. Wywołanie jest w transakcji zatwierdzenia, po jego zapisie,
@@ -7763,65 +7855,30 @@ def _kol15_po_zatwierdzeniu(cfg: Konfiguracja, conn: sqlite3.Connection, *, okre
     listy = _listy_dra(conn, okres)
     if not listy:
         return None
-    zaplacono = sum((Decimal(kwota) for _, kwota, _, _ in wiersze), Decimal("0"))
     # Należność zależy od dnia liczenia, a dzień domknięcia od należnych: liczy się na dzień ostatniej wpłaty.
     dzien_liczenia = max(date.fromisoformat(data) for _, _, data, _ in wiersze)
     try:
         nalezne = uslugi_zus.naleznosc_dra(cfg, conn, okres, dzien_liczenia).kwota
     except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
         return f"Wpłaty DRA {okres} nie ujmuję w KPiR przy zatwierdzeniu: należności nie da się policzyć ({blad})."
-    domykajaca: tuple[int, date] | None = None
-    suma = Decimal("0")
-    for wplata_id, kwota, data, _ in wiersze:
-        suma += Decimal(kwota)
-        if suma >= nalezne:
-            domykajaca = (wplata_id, date.fromisoformat(data))
-            break
-    if domykajaca is None:
-        return (
-            f"Wpłaty DRA {okres} ({formatuj_kwote(zaplacono)} zł) nie pokrywają należnych "
-            f"{formatuj_kwote(nalezne)} zł: kol. 15 nie powstaje."
-        )
-    wplata_id, dzien = domykajaca
-    termin = uslugi_zus.termin_dra(cfg, okres)
-    w_terminie = dzien <= termin
     wplaty = [(Decimal(kwota), date.fromisoformat(data), kpir) for _, kwota, data, kpir in wiersze]
-    if not w_terminie and _zaplacono_do_terminu(wplaty, termin) > 0:
-        return (
-            f"Wpłaty DRA {okres} są w części do terminu {termin:%d.%m.%Y}, a program nie wie, która część składek "
-            "jest opłacona po terminie (art. 22 ust. 6bb zdanie drugie ustawy o PIT). Ujmowanie w KPiR to decyzja właściciela."
-        )
-    powod = powod_po_zakonczeniu(cfg, conn, dzien)
-    if powod is not None:
-        return f"Wpłaty DRA {okres} nie są ujmowane w KPiR: {powod}."
-    wpisy = _skladki_do_kpir(conn, listy, dzien.strftime("%Y-%m"), w_terminie=w_terminie)
-    if not wpisy:
-        return f"Wpłaty DRA {okres} nie mają składek płatnika do ujmowania w KPiR."
-    zamkniete = [m for m in wpisy if zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, m)]
-    if zamkniete:
-        return (
-            f"Wpłaty DRA {okres} nie są ujmowane w KPiR: miesiąc {', '.join(zamkniete)} jest zamknięty, "
-            "wpis trzeba ująć ręcznie."
-        )
-    opis = (
-        f"Składki płatnika (DRA {okres}, wpłata {dzien:%d.%m.%Y})"
-        if w_terminie
-        else f"Składki płatnika (DRA {okres}, wpłata po terminie {dzien:%d.%m.%Y})"
-    )
+    decyzja = _decyzja_kol15_dra(cfg, conn, okres=okres, listy=listy, wplaty=wplaty, nalezne=nalezne)
+    if isinstance(decyzja, str):
+        return f"Wpłaty DRA {okres} nie są ujmowane w KPiR przy zatwierdzeniu: {decyzja}."
     kpir_id: int | None = None
-    for miesiac, kol15 in wpisy.items():
+    for miesiac, kol15 in decyzja.wpisy.items():
         kpir_id = kpir_model.zaksieguj_skladki_platnika_listy(
             conn,
             rok=int(miesiac[:4]),
             miesiac=miesiac,
-            data_zdarzenia=dzien,
+            data_zdarzenia=decyzja.dzien,
             numer_dowodu=f"DRA {okres}",
-            opis=opis,
+            opis=decyzja.opis,
             kol15=kol15,
             zrodlo_id=listy[0].id,
         )
-    conn.execute("UPDATE wplata SET kpir_wpis_id = ? WHERE id = ?", (kpir_id, wplata_id))
-    kwoty = ", ".join(f"{m}: {formatuj_kwote(k)} zł" for m, k in wpisy.items())
+    conn.execute("UPDATE wplata SET kpir_wpis_id = ? WHERE id = ?", (kpir_id, wiersze[decyzja.domykajaca][0]))
+    kwoty = ", ".join(f"{m}: {formatuj_kwote(k)} zł" for m, k in decyzja.wpisy.items())
     return f"Wpłata DRA {okres} sprzed zatwierdzenia ujmowana w KPiR przy zatwierdzeniu (kol. 15 za {kwoty})."
 
 
@@ -8393,97 +8450,18 @@ def _zaplac_skladki_jdg_z_listami(
 ) -> WynikWplatyPlatnika:
     """Zapis wpłaty płatnika-JDG przy zatwierdzonych listach bez wpisu kol. 15. `nalezne` to należność miesięczna
     z `naleznosc_dra`, `wplaty` to wcześniejsze wpłaty za ten okres."""
-    termin = uslugi_zus.termin_dra(cfg, okres)
-    do_terminu = _zaplacono_do_terminu(wplaty, termin) + (
-        kwota if data <= termin else Decimal("0")
+    decyzja = _decyzja_kol15_dra(
+        cfg, conn, okres=okres, listy=listy, wplaty=[*wplaty, (kwota, data, None)], nalezne=nalezne
     )
-    zaplacono = sum((w for w, _, _ in wplaty), Decimal("0")) + kwota
-    if data <= termin:
-        if do_terminu < nalezne:
-            return _zapisz_wplate_bez_wpisu(
-                cfg,
-                conn,
-                kontekst,
-                uwagi=uwagi,
-                plik=plik,
-                okres=okres,
-                data=data,
-                kwota=kwota,
-                przyczyna=(
-                    f"wpłaty do terminu {termin:%d.%m.%Y} pokrywają "
-                    f"{formatuj_kwote(do_terminu)} zł z należnych {formatuj_kwote(nalezne)} zł "
-                    "(art. 22 ust. 6bb zdanie pierwsze ustawy o PIT: składki muszą być "
-                    "opłacone w terminie). Ujęcie w KPiR to decyzja właściciela"
-                ),
-            )
-        data_zdarzenia = data
-        wpisy = _skladki_do_kpir(conn, listy, data.strftime("%Y-%m"), w_terminie=True)
-        opis = f"Składki płatnika (DRA {okres}, wpłata {data:%d.%m.%Y})"
-    else:
-        if do_terminu > 0:
-            return _zapisz_wplate_bez_wpisu(
-                cfg,
-                conn,
-                kontekst,
-                uwagi=uwagi,
-                plik=plik,
-                okres=okres,
-                data=data,
-                kwota=kwota,
-                przyczyna=(
-                    f"do terminu {termin:%d.%m.%Y} wpłacono {formatuj_kwote(do_terminu)} zł "
-                    f"z należnych {formatuj_kwote(nalezne)} zł, a program nie wie, która część "
-                    "składek jest opłacona po terminie (art. 22 ust. 6bb zdanie drugie ustawy "
-                    "o PIT). Ujęcie w KPiR to decyzja właściciela"
-                ),
-            )
-        # Kol. 15 idzie w miesiącu i z datą dnia domknięcia, nie dnia tej wpłaty: wpłaty mogą być wpisane w innej kolejności.
-        dzien = _dzien_domkniecia(wplaty + [(kwota, data, None)], nalezne)
-        if dzien is None:
-            return _zapisz_wplate_bez_wpisu(
-                cfg,
-                conn,
-                kontekst,
-                uwagi=uwagi,
-                plik=plik,
-                okres=okres,
-                data=data,
-                kwota=kwota,
-                przyczyna=(
-                    f"wpłaty po terminie {termin:%d.%m.%Y} pokrywają "
-                    f"{formatuj_kwote(zaplacono)} zł z należnych {formatuj_kwote(nalezne)} zł, "
-                    "a kol. 15 powstaje dopiero, gdy pokryją całość (art. 22 ust. 6bb zdanie "
-                    "drugie w zw. z art. 23 ust. 1 pkt 55a ustawy o PIT)"
-                ),
-            )
-        data_zdarzenia = dzien
-        wpisy = _skladki_do_kpir(conn, listy, dzien.strftime("%Y-%m"), w_terminie=False)
-        opis = f"Składki płatnika (DRA {okres}, wpłata po terminie {dzien:%d.%m.%Y})"
-
-    zamkniete = [m for m in wpisy if zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, m)]
+    if isinstance(decyzja, str):
+        return _zapisz_wplate_bez_wpisu(
+            cfg, conn, kontekst, uwagi=uwagi, plik=plik, okres=okres, data=data, kwota=kwota, przyczyna=decyzja
+        )
+    wpisy = decyzja.wpisy
+    data_zdarzenia = decyzja.dzien
+    opis = decyzja.opis
+    termin = uslugi_zus.termin_dra(cfg, okres)
     kwoty_wpisow = ", ".join(f"{m}: {formatuj_kwote(k)} zł" for m, k in wpisy.items())
-    if zamkniete:
-        return _zapisz_wplate_bez_wpisu(
-            cfg,
-            conn,
-            kontekst,
-            uwagi=uwagi,
-            plik=plik,
-            okres=okres,
-            data=data,
-            kwota=kwota,
-            przyczyna=(
-                f"miesiąc {', '.join(zamkniete)} jest zamknięty, wpis trzeba ująć ręcznie (kol. 15 za {kwoty_wpisow})"
-            ),
-        )
-
-    # Po zakończeniu działalności wpis KPiR nie wejdzie do księgi. Wpłata ZUS to fakt z banku, więc zapisuje się w rejestrze
-    # bez wpisu, a przyczyna idzie do komunikatu (zamiast odmowy, która cofałaby wpłatę razem z kol. 15).
-    powod = powod_po_zakonczeniu(cfg, conn, data_zdarzenia)
-    if powod is not None:
-        return _zapisz_wplate_bez_wpisu(
-            cfg, conn, kontekst, uwagi=uwagi, plik=plik, okres=okres, data=data, kwota=kwota, przyczyna=powod
-        )
     kpir_id: int | None = None
     with operacja(conn, kontekst), transakcja(conn):
         # Wpłata wskazuje ostatni z wpisów: wpłaty z kol. 15 się nie usuwa, więc jedno wiązanie wystarcza.

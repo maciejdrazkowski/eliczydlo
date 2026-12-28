@@ -3796,6 +3796,12 @@ def ustaw_wynagrodzenie_natura(
     uslugi_kpir.ustaw_wynagrodzenie_natura(cfg, conn, wpis_id=wpis_id, kwota=kwota, kontekst=kontekst)
 
 
+def ostrzezenie_listy_bez_natury(conn: sqlite3.Connection) -> str | None:
+    """Ostrzeżenie dla okna, strony i CLI: wpisy KPiR listy JDG zaksięgowane przed poprawką natury.
+    Tylko odczyt; zwraca `None`, gdy takich wpisów nie ma."""
+    return uslugi_place.ostrzezenie_listy_bez_natury(conn)
+
+
 def uzupelnij_dane_jpk_st(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
