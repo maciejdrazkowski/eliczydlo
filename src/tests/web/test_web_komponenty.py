@@ -24,8 +24,10 @@ def test_plakietka_zachowuje_tekst_opisu_i_escapuje_go():
 
 
 def test_plakietka_ksiegowania_ma_ten_sam_tekst_co_okno():
-    assert tekst_widoczny(str(plakietka_ksiegowania(""))) == "komplet"
-    assert tekst_widoczny(str(plakietka_ksiegowania("rejestr VAT"))) == "BRAK: rejestr VAT"
+    assert tekst_widoczny(str(plakietka_ksiegowania("", "wyslana"))) == "komplet"
+    assert tekst_widoczny(str(plakietka_ksiegowania("rejestr VAT", "wyslana"))) == "BRAK: rejestr VAT"
+    assert tekst_widoczny(str(plakietka_ksiegowania("", "robocza"))) == "—"
+    assert tekst_widoczny(str(plakietka_ksiegowania("", "odrzucona"))) == "—"
 
 
 def test_miesiac_z_zapytania_przyjmuje_tylko_01_do_12():

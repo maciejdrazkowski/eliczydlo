@@ -6,6 +6,7 @@ wyglądała jak złotówkowa.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from decimal import Decimal
 
 import pytest
@@ -51,3 +52,23 @@ def test_brutto_faktury_w_zlotych_nie_dostaje_kodu_waluty():
 
     assert wartosc == formatuj_kwote(Decimal("1000.00"))
     assert "PLN" not in wartosc
+
+
+_KOLUMNA_KSIEGI = 7
+
+
+@pytest.mark.parametrize("status", ["robocza", "odrzucona"])
+def test_faktura_nie_wyslana_nie_ma_w_ksiegach_slowa_komplet(status):
+    """Faktura przerwana albo odrzucona nie weszła do ksiąg, więc kolumna Księgi pokazuje myślnik.
+    Na starym kodzie każda faktura bez braków dostawała „komplet”, więc ta asercja padała."""
+    wiersz = replace(_wiersz("PLN", "1000.00"), status=status, status_opis="przerwana")
+    model = ModelFaktur((wiersz,))
+
+    assert model.data(model.index(0, _KOLUMNA_KSIEGI)) == "—"
+
+
+def test_faktura_wyslana_bez_brakow_ma_w_ksiegach_komplet():
+    wiersz = replace(_wiersz("PLN", "1000.00"), status="wyslana", status_opis="wysłana")
+    model = ModelFaktur((wiersz,))
+
+    assert model.data(model.index(0, _KOLUMNA_KSIEGI)) == "komplet"
