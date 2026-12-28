@@ -888,6 +888,61 @@ def test_data_publikacji_kursu_musi_byc_dniem_z_art_10_ust_1a(conn, cfg, tmp_pat
     assert not wezwania.sciezka_pliku(cfg, "FV/2026/7/1", date.today()).exists()
 
 
+def _waluta_obca(conn: sqlite3.Connection, faktura_id: int) -> None:
+    conn.execute("UPDATE faktura_sprzedazy SET waluta = 'EUR' WHERE id = ?", (faktura_id,))
+    conn.commit()
+
+
+def test_przygotuj_i_wystaw_odmawiaja_wezwania_w_walucie_obcej(conn, cfg, tmp_path):
+    """Faktura 1000,00 EUR po terminie, bez wpłat. Wezwanie żądałoby 1000,00 zł za kwotę w euro, a program nie
+    przelicza kwoty w walucie obcej w wezwaniu. Ręcznie: bez kursu nie ma kwoty w złotych, więc odmowa przed PDF
+    i przed wpisem w dzienniku zdarzeń. Dotyczy wezwania od każdej firmy, JDG i spółki z o.o., bo to faktura sprzedaży."""
+    faktura_id = _zasiej_fakture(conn, tmp_path, brutto="1000.00")
+    _waluta_obca(conn, faktura_id)
+    wpisow_przed = int(conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0])
+
+    with pytest.raises(FakturyError) as przygotowanie:
+        wezwania.przygotuj(cfg, conn, faktura_id, NA_DZIEN, kontekst=kontekst_testowy())
+    assert przygotowanie.value.kod == "wezwanie.waluta"
+
+    with pytest.raises(FakturyError) as wystawienie:
+        _wystaw(cfg, conn, faktura_id, na_dzien=NA_DZIEN, dzien_wystawienia=NA_DZIEN, kontekst=kontekst_testowy())
+    assert wystawienie.value.kod == "wezwanie.waluta"
+
+    assert not wezwania.sciezka_pliku(cfg, "FV/2026/7/1", NA_DZIEN).exists()
+    assert int(conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0]) == wpisow_przed
+
+
+def test_wezwanie_w_walucie_2000_eur_po_terminie_odmawia_zamiast_pdf_na_zlote(conn, cfg, tmp_path):
+    """2000,00 EUR, termin 16.11.2026, naliczenie 26.12.2026. Dziś powstaje PDF na 2 200,14 zł, czyli kwota w euro
+    traktowana jak złotówki z odsetkami. Oczekiwane: odmowa `wezwanie.waluta` przed PDF i wpisem."""
+    faktura_id = _zasiej_fakture(conn, tmp_path, brutto="2000.00", termin=date(2026, 11, 16))
+    _waluta_obca(conn, faktura_id)
+    dzien = date(2026, 12, 26)
+    wpisow_przed = int(conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0])
+
+    with pytest.raises(FakturyError) as blad:
+        wezwania.przygotuj(cfg, conn, faktura_id, dzien, kontekst=kontekst_testowy())
+    assert blad.value.kod == "wezwanie.waluta"
+    assert not wezwania.sciezka_pliku(cfg, "FV/2026/7/1", dzien).exists()
+    assert int(conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0]) == wpisow_przed
+
+
+@pytest.mark.parametrize("brutto", ["10000.00", "1000.00"])
+def test_wezwanie_w_walucie_po_terminie_odmawia_dla_kwot_eur(conn, cfg, tmp_path, brutto):
+    """Faktura w EUR po terminie, bez wpłat: 10000 EUR i 1000 EUR. Dziś obie dają PDF z żądaniem w złotych
+    (kwota w euro jako złotówki). Oczekiwane: odmowa `wezwanie.waluta`, bez PDF i bez wpisu w dzienniku."""
+    faktura_id = _zasiej_fakture(conn, tmp_path, brutto=brutto)
+    _waluta_obca(conn, faktura_id)
+    wpisow_przed = int(conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0])
+
+    with pytest.raises(FakturyError) as blad:
+        _wystaw(cfg, conn, faktura_id, na_dzien=NA_DZIEN, dzien_wystawienia=NA_DZIEN, kontekst=kontekst_testowy())
+    assert blad.value.kod == "wezwanie.waluta"
+    assert not wezwania.sciezka_pliku(cfg, "FV/2026/7/1", NA_DZIEN).exists()
+    assert int(conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0]) == wpisow_przed
+
+
 def test_wystaw_bez_potwierdzenia_zalozen_odmawia_przed_zapisem(conn, cfg, tmp_path):
     """Założenia (przedsiębiorca, nie podmiot publiczny,
     świadczenie spełnione) potwierdza człowiek przy każdym wystawieniu."""
