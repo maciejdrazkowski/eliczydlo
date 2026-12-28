@@ -40,6 +40,7 @@ from eliczydlo.bledy import KsiegiError
 from eliczydlo.core import db, dziennik as core_dziennik
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import model, osoba, plan_kont
+from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.ksiegi.model import (
     PODSTAWA_NKUP_LIMIT_ODPISU,
     PODSTAWA_POZNEJ_WYPLATY,
@@ -474,7 +475,8 @@ def _zwolnij_nkup_z_limitu(conn: sqlite3.Connection, dekret_id: int) -> None:
     znika w tej samej transakcji, ślad zostaje w dzienniku zdarzeń. Nkup wpisany RĘCZNIE
     na ten sam dekret (`cit roznica dodaj --dekret`) ma własną podstawę i zostaje: storno
     nie zna jego podstawy, więc go nie rusza. Zamknięty okres nie dojdzie tu do DELETE:
-    wyzwalacz migracji 0037 i wyzwalacz dekretu odmawiają wcześniej.
+    wyzwalacz dekretu odmawia wcześniej, a wyzwalacz ewidencji różnic (migracja 0507) odmawia tylko przy złożonym CIT-8,
+    co sprawdza `_odmow_gdy_roznica_po_cit8` przed pierwszym zapisem.
     """
     wiersze = conn.execute(
         "SELECT id, okres_id, data_ujecia, kwota_grosze, opis, podstawa_prawna "
@@ -514,6 +516,25 @@ def _jest_stornem_odpisu(conn: sqlite3.Connection, dekret_id: int) -> bool:
         ).fetchone()
         is not None
     )
+
+
+def _odmow_gdy_roznica_po_cit8(conn: sqlite3.Connection, dekret_id: int) -> None:
+    """Storno dekretu odmawia, gdy zdjęłoby różnicę podatkową z okresu, za którego rok złożono CIT-8.
+
+    Wyzwalacz ewidencji różnic (migracja 0507) przerwałby DELETE surowym błędem bazy. Odmowa idzie przed
+    pierwszym zapisem storna, więc nic nie zostaje pół zrobione."""
+    okresy = sorted({int(r[0]) for r in conn.execute(
+        "SELECT DISTINCT okres_id FROM roznica_podatkowa WHERE dekret_id = ?", (dekret_id,)
+    ).fetchall()})
+    for okres_id in okresy:
+        okres = model.okres_po_id(conn, okres_id)
+        if zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8, str(okres.data_od.year)):
+            raise KsiegiError(
+                f"Dekret {dekret_id} niesie różnicę podatkową w okresie „{okres.nazwa}”, za którego rok złożono "
+                "CIT-8. Ewidencji różnic nie zmienia się już w tym okresie, więc storno nie zdejmie jej z zeznania. "
+                "Dekret NIE został stornowany i nic nie zapisano. Droga: korekta CIT-8 za ten rok poza programem.",
+                kod="ksiegi.roznica_po_cit8",
+            )
 
 
 def _odmow_gdy_roznica_poznej_wyplaty_zamknieta(conn: sqlite3.Connection, dekret_id: int) -> None:
@@ -774,6 +795,7 @@ def stornuj_czerwonym(
 
         _odmow_gdy_roznica_kursowa_zaplaty(conn, dekret_id)
         _odmow_gdy_roznica_poznej_wyplaty_zamknieta(conn, dekret_id)
+        _odmow_gdy_roznica_po_cit8(conn, dekret_id)
 
         pierwotne = pozycje_dekretu(conn, dekret_id)
         odwrotne = [

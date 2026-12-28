@@ -2022,8 +2022,8 @@ def _podzial_odpisow(
     człowieka (okres otwarty, na dekrecie inny tytuł) i poza programem (okres zamknięty)."""
     naprawy = tuple(o for o in przeglad.ponad_limit if not o.cit8_zlozony and not o.inne)
     decyzje = tuple(o for o in przeglad.ponad_limit if not o.cit8_zlozony and o.inne)
-    zamkniete = tuple(o for o in przeglad.ponad_limit if o.cit8_zlozony)
-    return naprawy, decyzje, zamkniete
+    zlozony_cit8 = tuple(o for o in przeglad.ponad_limit if o.cit8_zlozony)
+    return naprawy, decyzje, zlozony_cit8
 
 
 def _reczna_droga_naprawy(o: _OdpisPonadLimit, srodek_trwaly_id: int) -> str:
@@ -2082,22 +2082,21 @@ def _wskazowka_cit8(odpisy: tuple[_OdpisPonadLimit, ...]) -> str | None:
     )
 
 
-def _zdanie_zamkniete_poza(
-    zamkniete: tuple[_OdpisPonadLimit, ...], bez_reguly: tuple[str, ...]
+def _zdanie_zlozony_cit8_poza(
+    zlozony_cit8: tuple[_OdpisPonadLimit, ...], bez_reguly: tuple[str, ...]
 ) -> list[str]:
-    """Co program zostawia poza ewidencją: okres zamknięty (ewidencji się w nim nie zmienia) i miesiąc bez reguły limitu."""
+    """Co program zostawia poza ewidencją: odpisy za rok ze złożonym CIT-8 (ewidencji się w nim nie zmienia) i miesiąc bez reguły limitu."""
     czesci: list[str] = []
-    nowe = [o for o in zamkniete if not o.wszystkie]
+    nowe = [o for o in zlozony_cit8 if not o.wszystkie]
     if nowe:
         miesiace = ", ".join(f"{o.miesiac} ({formatuj_kwote(o.nkup)} zł)" for o in nowe)
         razem = sum((o.nkup for o in nowe), Decimal("0"))
         czesci.append(
             f"Odpisy za {miesiace} weszły do kosztów ponad limit samochodu osobowego, łącznie {formatuj_kwote(razem)} zł. "
-            "Ich okres obrotowy jest zamknięty, więc ewidencji różnic w nim już się nie zmienia i program tej różnicy "
-            "nie dopisze. Jeżeli CIT-8 nie jest jeszcze złożony, dolicz tę kwotę w zeznaniu poza programem, bo wyliczenie "
-            "programu jej nie zawiera. Gdy CIT-8 za ten rok jest złożony, złóż jego korektę poza programem."
+            "Za ich rok złożono CIT-8, więc ewidencji różnic w tym okresie już się nie zmienia i program tej "
+            "różnicy nie dopisze. Złóż korektę CIT-8 za ten rok poza programem."
         )
-    for o in zamkniete:
+    for o in zlozony_cit8:
         if not o.wszystkie:
             continue
         if o.inne:
@@ -2124,7 +2123,7 @@ def _zdanie_odpisow(conn: sqlite3.Connection, srodek_trwaly_id: int, przeglad: _
     polecenie `ksiegi amortyzacja limit-samochodu`. Okres otwarty z innym tytułem na dekrecie zostaje decyzją człowieka,
     okres zamknięty i miesiąc bez reguły limitu leżą poza programem; każde ma swoje zdanie. Gdy koniec okresu już minął,
     dochodzi wskazówka o korekcie CIT-8. `None`, gdy nie ma czego wymieniać."""
-    naprawy, decyzje, zamkniete = _podzial_odpisow(przeglad)
+    naprawy, decyzje, zlozony_cit8 = _podzial_odpisow(przeglad)
     czesci: list[str] = []
     if naprawy:
         czesci.append(_zdanie_naprawy(srodek_trwaly_id, naprawy))
@@ -2137,7 +2136,7 @@ def _zdanie_odpisow(conn: sqlite3.Connection, srodek_trwaly_id: int, przeglad: _
     cit8 = _wskazowka_cit8(naprawy + decyzje)
     if cit8 is not None:
         czesci.append(cit8)
-    czesci.extend(_zdanie_zamkniete_poza(zamkniete, przeglad.bez_reguly))
+    czesci.extend(_zdanie_zlozony_cit8_poza(zlozony_cit8, przeglad.bez_reguly))
     return " ".join(czesci) or None
 
 
@@ -2219,13 +2218,13 @@ def ustaw_dane_samochodu(
 
 @dataclass(frozen=True)
 class PlanNaprawyLimitu:
-    """Podgląd naprawy nkup z limitu odpisów samochodu. `naprawy` zatwierdza się jednym poleceniem, `decyzje` i `zamkniete`
+    """Podgląd naprawy nkup z limitu odpisów samochodu. `naprawy` zatwierdza się jednym poleceniem, `decyzje` i `zlozony_cit8`
     program zostawia i wymienia z powodem. `kod` to skrót planu; zatwierdzenie odmawia, gdy stan się zmienił."""
 
     srodek_trwaly_id: int
     naprawy: tuple[_OdpisPonadLimit, ...]
     decyzje: tuple[_OdpisPonadLimit, ...]
-    zamkniete: tuple[_OdpisPonadLimit, ...]
+    zlozony_cit8: tuple[_OdpisPonadLimit, ...]
     bez_reguly: tuple[str, ...]
     reczne: tuple[RecznyNkup, ...]
     kod: str
@@ -2262,9 +2261,9 @@ def _krok_naprawy(o: _OdpisPonadLimit) -> str:
 
 
 def _powod_braku_naprawy(
-    decyzje: tuple[_OdpisPonadLimit, ...], zamkniete: tuple[_OdpisPonadLimit, ...], bez_reguly: tuple[str, ...]
+    decyzje: tuple[_OdpisPonadLimit, ...], zlozony_cit8: tuple[_OdpisPonadLimit, ...], bez_reguly: tuple[str, ...]
 ) -> str:
-    if decyzje or zamkniete or bez_reguly:
+    if decyzje or zlozony_cit8 or bez_reguly:
         return "Pozostałe pozycje wymagają decyzji człowieka albo leżą poza programem; podgląd wymienia je z powodem."
     return "Ewidencja odpisów samochodu zgadza się z napędem albo nie ma odpisów z różnicą."
 
@@ -2297,7 +2296,7 @@ def _dane_planu(
     emisja_co2: int | None,
     naprawy: tuple[_OdpisPonadLimit, ...],
     decyzje: tuple[_OdpisPonadLimit, ...],
-    zamkniete: tuple[_OdpisPonadLimit, ...],
+    zlozony_cit8: tuple[_OdpisPonadLimit, ...],
     bez_reguly: tuple[str, ...],
     reczne: tuple[RecznyNkup, ...],
 ) -> dict[str, object]:
@@ -2308,7 +2307,7 @@ def _dane_planu(
         "emisja_co2": emisja_co2,
         "naprawy": [_kanoniczny_odpis(o) for o in naprawy],
         "decyzje": [_kanoniczny_odpis(o) for o in decyzje],
-        "zamkniete": [_kanoniczny_odpis(o) for o in zamkniete],
+        "zlozony_cit8": [_kanoniczny_odpis(o) for o in zlozony_cit8],
         "bez_reguly": list(bez_reguly),
         "reczne": [_kanoniczny_reczny(r) for r in reczne],
     }
@@ -2320,7 +2319,7 @@ def _tekst_podgladu(
     emisja_co2: int | None,
     naprawy: tuple[_OdpisPonadLimit, ...],
     decyzje: tuple[_OdpisPonadLimit, ...],
-    zamkniete: tuple[_OdpisPonadLimit, ...],
+    zlozony_cit8: tuple[_OdpisPonadLimit, ...],
     bez_reguly: tuple[str, ...],
     reczne: tuple[RecznyNkup, ...],
     kod: str,
@@ -2342,13 +2341,13 @@ def _tekst_podgladu(
         linie.append("Zatwierdzenie zapisze te kroki naraz, albo nic:")
         linie.append(f"  `ksiegi amortyzacja limit-samochodu --srodek {srodek_trwaly_id} --zatwierdz {kod}`")
     else:
-        linie.append(f"Do naprawy programem nic. {_powod_braku_naprawy(decyzje, zamkniete, bez_reguly)}")
+        linie.append(f"Do naprawy programem nic. {_powod_braku_naprawy(decyzje, zlozony_cit8, bez_reguly)}")
     if decyzje:
         linie.append("Do decyzji człowieka, program ich nie rusza:")
         linie.extend(f"  {_zdanie_otwarty_z_innym_tytulem(srodek_trwaly_id, o)}" for o in decyzje)
         if przy_decyzji:
             linie.append(f"  {_zdanie_recznych_w_decyzji(przy_decyzji)}")
-    poza = _zdanie_zamkniete_poza(zamkniete, bez_reguly)
+    poza = _zdanie_zlozony_cit8_poza(zlozony_cit8, bez_reguly)
     if poza:
         linie.append("Poza programem:")
         linie.extend(f"  {zdanie}" for zdanie in poza)
@@ -2414,18 +2413,18 @@ def _plan_naprawy_limitu(conn: sqlite3.Connection, *, srodek_trwaly_id: int) -> 
         )
     emisja_co2: int | None = wiersz["emisja_co2"]
     przeglad = _przeglad_odpisow(conn, srodek_trwaly_id=srodek_trwaly_id, naped=naped, emisja_co2=emisja_co2)
-    naprawy, decyzje, zamkniete = _podzial_odpisow(przeglad)
+    naprawy, decyzje, zlozony_cit8 = _podzial_odpisow(przeglad)
     reczne = _reczne_w_planie(conn, naprawy, decyzje)
-    dane = _dane_planu(srodek_trwaly_id, naped, emisja_co2, naprawy, decyzje, zamkniete, przeglad.bez_reguly, reczne)
+    dane = _dane_planu(srodek_trwaly_id, naped, emisja_co2, naprawy, decyzje, zlozony_cit8, przeglad.bez_reguly, reczne)
     kod = plan_zmiany.kod_planu(dane)
     tekst = _tekst_podgladu(
-        srodek_trwaly_id, naped, emisja_co2, naprawy, decyzje, zamkniete, przeglad.bez_reguly, reczne, kod
+        srodek_trwaly_id, naped, emisja_co2, naprawy, decyzje, zlozony_cit8, przeglad.bez_reguly, reczne, kod
     )
     return PlanNaprawyLimitu(
         srodek_trwaly_id=srodek_trwaly_id,
         naprawy=naprawy,
         decyzje=decyzje,
-        zamkniete=zamkniete,
+        zlozony_cit8=zlozony_cit8,
         bez_reguly=przeglad.bez_reguly,
         reczne=reczne,
         kod=kod,
@@ -2477,13 +2476,13 @@ def zatwierdz_naprawe_limitu_samochodu(
         if not plan.naprawy:
             raise NieprawidloweDaneError(
                 "Nie ma nkup do naprawy, więc nie ma czego zatwierdzić. "
-                f"{_powod_braku_naprawy(plan.decyzje, plan.zamkniete, plan.bez_reguly)} Nic nie zapisano. "
+                f"{_powod_braku_naprawy(plan.decyzje, plan.zlozony_cit8, plan.bez_reguly)} Nic nie zapisano. "
                 f"Podgląd: `ksiegi amortyzacja limit-samochodu --srodek {srodek_trwaly_id}`.",
                 kod="ksiegi.naprawa_pusta",
             )
         if kod.strip() != plan.kod:
             raise NieprawidloweDaneError(
-                "Stan zmienił się od podglądu, pokaż podgląd jeszcze raz "
+                "Stan zmienił się od podglądu, więc plan jest nieaktualny: zrób plan od nowa, pokaż podgląd jeszcze raz "
                 f"(`ksiegi amortyzacja limit-samochodu --srodek {srodek_trwaly_id}`). Nic nie zapisano.",
                 kod="ksiegi.naprawa_kod",
             )
