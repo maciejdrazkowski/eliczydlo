@@ -4051,7 +4051,11 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
                     cel_nawigacji="Bank",
                     naprawa=(
                         "Sprawdź u dostawcy, czy rozliczył podatek z tej faktury, i zapisz to w dokumentacji. "
-                        "Program tego nie wie."
+                        "Program tego nie wie. Rozstrzygnięcie: "
+                        f"`bank mpp-rozstrzygnij --pozycja {wiersz['pozycja_id']} --faktura {wiersz['faktura_id']} "
+                        "--rodzaj dostawca_rozliczyl_vat --data RRRR-MM-DD`; cofnięcie: "
+                        f"`bank mpp-cofnij --pozycja {wiersz['pozycja_id']} --faktura {wiersz['faktura_id']} "
+                        "--rodzaj dostawca_rozliczyl_vat`."
                     ),
                 )
             )
