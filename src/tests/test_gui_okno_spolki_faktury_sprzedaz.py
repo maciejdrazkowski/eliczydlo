@@ -292,6 +292,8 @@ def _okno(qtbot, pomost_zadan, plik: Path) -> tuple[OknoGlowne, WatekBazy]:
     stan = StanAplikacji(srodowisko_domyslne="test")
     okno = OknoGlowne(cfg, watek, stan)
     qtbot.addWidget(okno)
+    # Miesiąc wybrany w nagłówku, jak przy pracy w oknie: ROK faktur testu.
+    okno._zmien_okres(f"{ROK}-03")
     return okno, watek
 
 

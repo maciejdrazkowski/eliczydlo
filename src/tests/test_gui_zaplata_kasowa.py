@@ -182,6 +182,7 @@ def watek_podmiotu(qtbot, podmiot, pomost_zadan):
 def _ekran_sprzedazy(qtbot, podmiot, watek, pomost_zadan) -> ekran_sprzedaz.EkranFakturySprzedazy:
     stan = StanAplikacji(srodowisko_domyslne="test", entity_id=NIP_TESTOWY)
     ekran = ekran_sprzedaz.EkranFakturySprzedazy(podmiot.cfg, watek, stan)
+    ekran.ustaw_okres("2027-03")
     qtbot.addWidget(ekran)
     with pomost_zadan.czekaj_na(qtbot, ekran_sprzedaz._POL_LISTA, ekran_sprzedaz._POL_PROBY_KSEF):
         ekran.odswiez()
@@ -191,6 +192,7 @@ def _ekran_sprzedazy(qtbot, podmiot, watek, pomost_zadan) -> ekran_sprzedaz.Ekra
 def _ekran_zakupu(qtbot, podmiot, watek, pomost_zadan) -> ekran_zakup.EkranFakturyZakupu:
     stan = StanAplikacji(srodowisko_domyslne="test", entity_id=NIP_TESTOWY)
     ekran = ekran_zakup.EkranFakturyZakupu(podmiot.cfg, watek, stan)
+    ekran.ustaw_okres("2027-03")
     qtbot.addWidget(ekran)
     with pomost_zadan.czekaj_na(qtbot, ekran_zakup._POL_LISTA):
         ekran.odswiez()
