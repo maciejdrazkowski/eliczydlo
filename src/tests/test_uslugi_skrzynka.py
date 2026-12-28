@@ -31,7 +31,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from eliczydlo.bledy import PodatkiError
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.podatki import profil as podatki_profil
@@ -1588,3 +1588,69 @@ def test_zaksiegowana_jedyna_niezaksiegowana_faktura_znika_ze_skrzynki(cfg, conn
 
     po = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj)
     assert not any(p.identyfikator.startswith(prefiks) for p in po.pozycje)
+
+
+def _licznik_wywolan(monkeypatch, modul, nazwa: str, okres_z_argumentow) -> list:
+    """Podmienia funkcję modułu na licznik, który dalej woła oryginał. Zwraca listę okresów z kolejnych wywołań."""
+    oryginal = getattr(modul, nazwa)
+    wywolania: list = []
+
+    def licznik(*args, **kwargs):
+        wywolania.append(okres_z_argumentow(args, kwargs))
+        return oryginal(*args, **kwargs)
+
+    monkeypatch.setattr(modul, nazwa, licznik)
+    return wywolania
+
+
+def test_skrzynka_liczy_zaleglosci_i_korekty_raz_na_otwarcie(cfg: Konfiguracja, conn: sqlite3.Connection, monkeypatch):
+    """JDG od 2026-01, dwa niezamknięte miesiące z wpisami, dziś 15.03.2026. Zaległości liczą się raz na otwarcie
+    (`_zalegle_zgloszenia_zus`), a korekty art. 89b raz na każdy okres (`_zakup_zle_dlugi`). Bez pamięci zaległości
+    liczą się dwa razy (`_pozycje_zaleglosci` i `_okresy_vat_z_zaleglascia`), a korekty bieżącego okresu co najmniej
+    dwa razy. Test pada na starym kodzie na asercji o długości listy."""
+    from eliczydlo.uslugi import korekty_vat as uslugi_korekty  # noqa: PLC0415
+
+    _dodaj_wpis_kpir(conn, miesiac="2026-01")
+    _dodaj_wpis_kpir(conn, miesiac="2026-02", lp=2)
+    zus = _licznik_wywolan(monkeypatch, skrzynka.uslugi_zaleglosci, "_zalegle_zgloszenia_zus", lambda a, k: 1)
+    zakup = _licznik_wywolan(monkeypatch, uslugi_korekty, "_zakup_zle_dlugi", lambda a, k: a[1])
+
+    skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 3, 15))
+
+    assert len(zus) == 1
+    assert sorted(zakup) == sorted(set(zakup)), f"okres liczony więcej niż raz: {zakup}"
+
+
+def test_skrzynka_problemy_dokumentow_liczone_raz_i_blad_w_obu_zrodlach(cfg: Konfiguracja, conn: sqlite3.Connection, monkeypatch):
+    """Obliczenie problemów miesiąca rzuca dla jednego okresu. Błąd ma trafić do `bledy_zrodel` źródła, a obliczenie
+    wykonuje się raz, także gdy dwa źródła go czytają. Bez `raz()` na `_problemy_dokumenty` obliczenie idzie dwa razy."""
+    _dodaj_wpis_kpir(conn, miesiac="2026-01")
+    wywolania: list[str] = []
+    oryginal = skrzynka.uslugi_rozliczenie._problemy_dokumenty_z_bazy
+
+    def pada(cfg_, conn_, okres, rok):
+        wywolania.append(okres)
+        if okres == "2026-01":
+            raise NieprawidloweDaneError("celowy błąd odczytu okresu", kod="test.celowy")
+        return oryginal(cfg_, conn_, okres, rok)
+
+    monkeypatch.setattr(skrzynka.uslugi_rozliczenie, "_problemy_dokumenty_z_bazy", pada)
+
+    wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 3, 15))
+
+    assert wywolania.count("2026-01") == 1
+    assert "Rozliczenie miesiąca" in [nazwa for nazwa, _ in wynik.bledy_zrodel]
+
+
+def test_skrzynka_z_pamiecia_rowna_sie_zwyklemu_wywolaniu(cfg: Konfiguracja, conn: sqlite3.Connection, monkeypatch):
+    """Pozycje i `bledy_zrodel` przy pamięci odczytu są te same co przy zwykłym wywołaniu każdej funkcji."""
+    from eliczydlo.core import odczyt  # noqa: PLC0415 (test podmienia odczyt.raz)
+
+    _dodaj_wpis_kpir(conn, miesiac="2026-01")
+    _dodaj_wpis_kpir(conn, miesiac="2026-02", lp=2)
+    z_pamiecia = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 3, 15))
+    monkeypatch.setattr(odczyt, "raz", lambda _klucz, licz: licz())
+    bez_pamieci = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 3, 15))
+
+    assert z_pamiecia.pozycje == bez_pamieci.pozycje
+    assert z_pamiecia.bledy_zrodel == bez_pamieci.bledy_zrodel
