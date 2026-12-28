@@ -73,6 +73,7 @@ def _wnt(
     nr_vat: str = "DE123456789",
     kwota: str = "1000",
     potwierdzono_korekte_jpk: bool = False,
+    wysylka_z_programu: bool = False,
     kurs: Decimal = Decimal("4.30"),
     stawka: str = "23",
     data_zaplaty: date | None = None,
@@ -94,6 +95,7 @@ def _wnt(
         tabela_nbp="173/A/NBP/2026",
         srodek_trwaly=False,
         potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
+        wysylka_z_programu=wysylka_z_programu,
         data_zaplaty=data_zaplaty,
     )
 
@@ -2685,6 +2687,33 @@ def test_korekta_do_zlozonego_okresu_wymaga_potwierdzenia(cfg_i_baza):
     )
     assert korekta.okres == _OKRES
     assert korekta.zlozony_okres is True
+
+
+def test_korekta_jpk_z_programem_niesie_polecenie_jpk_wyslij(cfg_i_baza):
+    # JPK_V7M za wrzesień złożony, a program wysyła korektę sam. Odmowa i uwaga po potwierdzeniu podają `jpk wyslij`
+    # za wrzesień i nie mają zdania „program jej nie wysyła”. Liczb tu nie ma: sprawdzamy tylko treść polecenia.
+    _cfg, conn = cfg_i_baza
+    _zloz_jpk_v7m(conn, _OKRES)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _wnt(conn, wysylka_z_programu=True)
+    assert "`jpk wyslij --okres 2026-09`" in str(blad.value)
+    assert "program jej nie wysyła" not in str(blad.value)
+    wynik = _wnt(conn, potwierdzono_korekte_jpk=True, wysylka_z_programu=True)
+    assert "`jpk wyslij --okres 2026-09`" in wynik.uwaga_jpk
+    assert "program jej nie wysyła" not in wynik.uwaga_jpk
+
+
+def test_korekta_jpk_bez_programu_konczy_sie_zdaniem_o_podpisie_i_wysylce(cfg_i_baza):
+    # Bez wysyłki z programu zdanie nie podaje `jpk wyslij` i kończy się: plik podpisuje się i wysyła poza programem.
+    _cfg, conn = cfg_i_baza
+    _zloz_jpk_v7m(conn, _OKRES)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _wnt(conn)
+    assert "jpk wyslij" not in str(blad.value)
+    assert str(blad.value).endswith("Plik korekty podpisuje się i wysyła poza programem.")
+    wynik = _wnt(conn, potwierdzono_korekte_jpk=True)
+    assert "jpk wyslij" not in wynik.uwaga_jpk
+    assert wynik.uwaga_jpk.endswith("Plik korekty podpisuje się i wysyła poza programem.")
 
 
 def test_grupa_zakupu_bierze_vat_z_wierszy_a_brak_odpada_przed_grupowaniem(cfg_i_baza):
