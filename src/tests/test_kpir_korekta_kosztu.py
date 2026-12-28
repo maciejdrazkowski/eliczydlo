@@ -111,7 +111,7 @@ def _wstaw_fakture(
             data_wystawienia,
             netto,
             netto,
-            sciezka_xml,
+            sciezka_xml or "",
             rodzaj_faktury,
         ),
     )

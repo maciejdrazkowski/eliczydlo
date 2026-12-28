@@ -334,7 +334,7 @@ def test_ustalony_zakup_z_wczesniejszego_okresu_przechodzi_do_p48_miesiaca_utrat
     korekty_zakupu = [w for w in dane_okresu.zakup if "k_45" in w.kwoty]
     assert len(korekty_zakupu) == 1
     assert korekty_zakupu[0].dokument_zakupu == "WEW"
-    assert korekty_zakupu[0].faktura_zakupu_id is None
+    assert korekty_zakupu[0].faktura_zakupu_id == z0
     assert len(dane_okresu.zakup) == 3
     # Udział MPP (art. 108c ust. 2): VAT Z0 zapłacony w MPP w całości liczy się jak zakup, z którego pochodzi
     # (115 z 115), a nie znika razem z wierszem zakupu.

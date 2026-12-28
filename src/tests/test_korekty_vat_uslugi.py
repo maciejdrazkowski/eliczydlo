@@ -4583,3 +4583,40 @@ def test_zbycie_w_okresie_korekty_bierze_vat_po_korekcie_roku_zbycia(conn, tmp_p
     assert [(p.rodzaj, p.faktura_id, p.kwota) for p in pozycje] == [
         ("zbycie_w_okresie_korekty", faktura, Decimal("3450.00")),
     ]
+
+
+def test_wiersz_k44_z_zmiany_jednorazowej_niesie_id_faktury_zakupu(conn, tmp_path):
+    """Ta sama konstrukcja co `test_jednorazowa_korekta_do_15000_zl_liczy_vat_do_okresu_zmiany`: VAT 2 300 zł, zmiana
+    10.09.2026, korekta -115 zł VAT w 11.2026 nie wchodzi. Wiersz K_44 w okresie 2026-09 ma kwotę 2 300,00 zł i id zakupu
+    (`faktura_zakupu_id`), bo wiersz wskazuje fakturę źródłową. Przed poprawką `_wiersz_zakupu` nie przekazywał id, więc
+    pole było `None` mimo że wiersz pochodzi z zakupu."""
+    zakup = _zakup_srodka_bez_odliczenia(
+        conn, nr_ksef="ZAK-ID-K44", netto="10000.00", vat="2300.00", data="2026-06-10", wartosc="12300.00"
+    )
+    _zmien(conn, zakup, data_zmiany=date(2026, 9, 10), prawo="pelne")
+    _korekta_srodka_w_rejestrze(
+        conn, tmp_path, nr_ksef="KOR-ID-K44", oryginal="ZAK-ID-K44", netto="-500.00", vat="-115.00", data="2026-11-05"
+    )
+
+    _, zakupy = korekty_vat.wiersze_okresu(conn, "2026-09")
+
+    k44 = [w for w in zakupy if "k_44" in w.kwoty]
+    assert [(w.faktura_zakupu_id, w.kwoty["k_44"]) for w in k44] == [(zakup, Decimal("2300.00"))]
+
+
+def test_wiersz_k44_z_raty_niesie_id_faktury_zakupu(conn, tmp_path):
+    """Środek 20 000 zł netto i VAT 4 600 zł, zmiana 10.03.2027 na pełne, korekta -5 000 zł netto i -1 150 zł VAT z 2029.
+    Rata 2028-01 wynosi 920,00 zł z VAT do 2027 (4 600 / 5). Wiersz K_44 dla okresu 2028-01 niesie id zakupu.
+    Przed poprawką `_wiersz_zakupu` zwracał `None` w `faktura_zakupu_id`."""
+    zakup = _zakup_srodka_bez_odliczenia(
+        conn, nr_ksef="ZAK-ID-RATA", netto="20000.00", vat="4600.00", data="2026-06-04", wartosc="24600.00"
+    )
+    _zmien(conn, zakup, data_zmiany=date(2027, 3, 10), prawo="pelne")
+    _korekta_srodka_w_rejestrze(
+        conn, tmp_path, nr_ksef="KOR-ID-RATA", oryginal="ZAK-ID-RATA", netto="-5000.00", vat="-1150.00", data="2029-06-10"
+    )
+
+    _, zakupy = korekty_vat.wiersze_okresu(conn, "2028-01")
+
+    k44 = [w for w in zakupy if "k_44" in w.kwoty]
+    assert [(w.faktura_zakupu_id, w.kwoty["k_44"]) for w in k44] == [(zakup, Decimal("920.00"))]

@@ -1002,8 +1002,8 @@ def _wstaw_oryginal_eur(conn, nr_ksef: str) -> int:
     cur = conn.execute(
         "INSERT INTO faktura_zakupu (nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip, "
         "data_wystawienia, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu, netto, vat, brutto, waluta, "
-        "status_walidacji_xsd) VALUES (?, 'FZ/R3', '1112223344', 'Dostawca', '1122003017', '2027-03-10', "
-        "'2027-03-10T10:00:00+00:00', '2027-03-10', '2027-03-10', '100.00', '23.00', '123.00', 'EUR', 'ok')",
+        "sciezka_xml, status_walidacji_xsd) VALUES (?, 'FZ/R3', '1112223344', 'Dostawca', '1122003017', '2027-03-10', "
+        "'2027-03-10T10:00:00+00:00', '2027-03-10', '2027-03-10', '100.00', '23.00', '123.00', 'EUR', '', 'ok')",
         (nr_ksef,),
     )
     conn.commit()

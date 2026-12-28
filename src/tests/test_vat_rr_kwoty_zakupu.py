@@ -76,7 +76,7 @@ def _zakup(conn: sqlite3.Connection, *, numer: str, wplyw: str, netto: str, vat:
 
 def test_zakup_dopisany_do_p48_wchodzi_zbiorczo_w_k45_bez_bledu(conn):
     """Przed poprawką `_vat_zakupu_ujety` wołało `_kwoty_zakupu` bez połączenia i JPK padał TypeError.
-    Po poprawce VAT 115,00 zł z marca jest w podatku naliczonym okresu sierpnia i w K_45 jako dowód WEW, bez wiersza faktury. P_48 tu nie służy do asercji: liczy się z P_39, a bez nadwyżki P_39 jest nieznane."""
+    Po poprawce VAT 115,00 zł z marca jest w podatku naliczonym okresu sierpnia i w K_45 jako dowód WEW. Wiersz niesie id zakupu z marca (`faktura_zakupu_id`), bo dowód WEW to tylko numer zbiorczy, a VAT pochodzi z tej faktury. P_48 tu nie służy do asercji: liczy się z P_39, a bez nadwyżki P_39 jest nieznane."""
     z0 = _zakup(conn, numer="F/Z0", wplyw="2026-03-10", netto="500.00", vat="115.00")
 
     dane = jpk_dane.zbierz(
@@ -89,7 +89,7 @@ def test_zakup_dopisany_do_p48_wchodzi_zbiorczo_w_k45_bez_bledu(conn):
     assert len(korekty) == 1
     assert korekty[0].kwoty["k_45"] == Decimal("115")
     assert korekty[0].dokument_zakupu == "WEW"
-    assert korekty[0].faktura_zakupu_id is None
+    assert korekty[0].faktura_zakupu_id == z0
 
 
 def _rr_zaplacona(cfg, conn) -> int:
