@@ -128,6 +128,7 @@ _POL_ODEPNIJ = "kreator_odepnij_zastepowana"
 _POL_KURS_VAT = "kreator_kurs_vat"
 _POL_KURS_PIT = "kreator_kurs_pit"
 _POL_STAN_POLECENIA = "kreator_stan_polecenia"
+_ZDANIE_NIESPRAWDZONY = "Kontrahent jeszcze niesprawdzony w tej sesji."
 _POL_WPIS_WYSTAWIENIA = "kreator_wpis_wystawienia"
 _POL_WPIS_ODRZUCENIA = "kreator_wpis_odrzucenia"
 
@@ -279,6 +280,10 @@ class KreatorFakturyDialog(QDialog):
         self._stan = stan
         self._rok = rok
         self._numer_wznawiany: str | None = None
+        # NIP, dla którego poszło ostatnie sprawdzenie, oraz nazwa i adres wstawione z jego wyniku.
+        self._nip_sprawdzany: str | None = None
+        self._nazwa_z_wykazu: str | None = None
+        self._adres_z_wykazu: str | None = None
         # Punkt wstrzyknięcia klienta HTTP dla testów (`httpx.Client` z
         # mockiem) — ten sam wzorzec co `faktury.wystaw.wystaw(..., http=None)`
         # i `kontrahenci.bialalista.sprawdz(..., client=None)`: `None`
@@ -312,7 +317,7 @@ class KreatorFakturyDialog(QDialog):
             "Sprawdza kontrahenta na białej liście VAT na datę sprzedaży "
             "i zapisuje wynik do cache."
         )
-        self._etykieta_weryfikacji = QLabel("Kontrahent jeszcze niesprawdzony w tej sesji.")
+        self._etykieta_weryfikacji = QLabel(_ZDANIE_NIESPRAWDZONY)
         self._etykieta_weryfikacji.setWordWrap(True)
         self._etykieta_weryfikacji.setObjectName("kreator_wynik_weryfikacji")
         self._pole_nazwa = QLineEdit()
@@ -649,6 +654,7 @@ class KreatorFakturyDialog(QDialog):
         uklad.addLayout(pasek_akcji)
 
         self._przycisk_sprawdz_nip.clicked.connect(self._sprawdz_nip)
+        self._pole_nip.textChanged.connect(self._nip_zmieniony)
         self._przycisk_dodaj_pozycje.clicked.connect(self._dodaj_pozycje)
         self._przycisk_usun_pozycje.clicked.connect(self._usun_pozycje)
         self._przycisk_wystaw.clicked.connect(self._wystaw)
@@ -1035,6 +1041,7 @@ class KreatorFakturyDialog(QDialog):
                 "więc NIP sprawdź w dniu dostawy."
             )
             return
+        self._nip_sprawdzany = nip
         self._ustaw_zajety(True, "Sprawdzanie kontrahenta na białej liście VAT…")
         self._kontekst.wyslij(
             self._watek,
@@ -1047,6 +1054,17 @@ class KreatorFakturyDialog(QDialog):
         )
 
     # --- wystawienie ---
+
+    def _nip_zmieniony(self, _tekst: str) -> None:
+        # Nazwa i adres z wykazu dotyczą poprzedniego NIP-u. Zdejmujemy je tylko wtedy, gdy nadal są takie, jakie
+        # wstawił wykaz, więc dane wpisane przez człowieka zostają.
+        if self._nazwa_z_wykazu is not None and self._pole_nazwa.text() == self._nazwa_z_wykazu:
+            self._pole_nazwa.clear()
+        if self._adres_z_wykazu is not None and self._pole_adres_l1.text() == self._adres_z_wykazu:
+            self._pole_adres_l1.clear()
+        self._nazwa_z_wykazu = None
+        self._adres_z_wykazu = None
+        self._etykieta_weryfikacji.setText(_ZDANIE_NIESPRAWDZONY)
 
     def _data_sprzedazy_zmieniona(self, _nowa: QDate) -> None:
         self._data_sprzedazy_ustawiona = True
@@ -1607,6 +1625,10 @@ class KreatorFakturyDialog(QDialog):
             self._pokaz_odrzucenie_z_dziennika(wynik)
 
     def _pokaz_wynik_weryfikacji(self, wynik) -> None:
+        # Odpowiedź na sprawdzenie innego NIP-u (pole zmieniono, zanim wykaz odpowiedział): nie wolno jej wpisać
+        # ani do etykiety, ani do pól.
+        if self._pole_nip.text().strip() != self._nip_sprawdzany:
+            return
         # Stan 6 ścieżki pomocniczej. MUSI stać przed gałęzią
         # `znaleziony`, bo przy awarii zapytania `znaleziony` jest
         # `False` — a to jest wtedy brak odpowiedzi, nie odpowiedź
@@ -1635,8 +1657,10 @@ class KreatorFakturyDialog(QDialog):
             )
             if wynik.nazwa and not self._pole_nazwa.text().strip():
                 self._pole_nazwa.setText(wynik.nazwa)
+                self._nazwa_z_wykazu = wynik.nazwa
             if wynik.adres and not self._pole_adres_l1.text().strip():
                 self._pole_adres_l1.setText(wynik.adres)
+                self._adres_z_wykazu = wynik.adres
         else:
             self._etykieta_weryfikacji.setText("Kontrahent NIEZNALEZIONY na białej liście VAT.")
 
