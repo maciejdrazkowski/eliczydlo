@@ -6611,6 +6611,23 @@ def _polecenie_podatki_lokalne_zapisz(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_podatki_lokalne_usun(args: argparse.Namespace) -> int:
+    """Usuwa wpis podatku lokalnego razem z ratami; stan przed usunięciem idzie do dziennika."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.uslugi import podatki_lokalne as uslugi_podatki_lokalne
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_podatki_lokalne.usun(cfg, conn, args.id, kontekst=_kontekst(cfg, "podatki-lokalne usun"))
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        conn.close()
+        return 1
+    print(f"Usunięto wpis podatku lokalnego nr {args.id}.")
+    conn.close()
+    return 0
+
+
 def _polecenie_podatki_lokalne_stan(args: argparse.Namespace) -> int:
     """Wypisuje decyzje i deklaracje podatków lokalnych za rok z ratami."""
     from eliczydlo.core.kwoty import formatuj_kwote
@@ -25452,6 +25469,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     pl_stan = podatki_lokalne_sub.add_parser("stan", help="pokaż decyzje i raty za rok")
     pl_stan.add_argument("--rok", type=int, required=True)
+    pl_usun = podatki_lokalne_sub.add_parser("usun", help="usuń wpis razem z ratami; stan idzie do dziennika")
+    pl_usun.add_argument("--id", type=int, required=True, help="numer wpisu z `podatki-lokalne stan`")
 
     # --- czynności cywilnoprawne JDG i spółki cywilnej (PCC z zakupu i pożyczki, wpisuje człowiek) ---
     from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
@@ -30708,6 +30727,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         return _polecenie_podatki_lokalne_zapisz(args)
     if args.polecenie == "podatki-lokalne" and args.podatki_lokalne_polecenie == "stan":
         return _polecenie_podatki_lokalne_stan(args)
+    if args.polecenie == "podatki-lokalne" and args.podatki_lokalne_polecenie == "usun":
+        return _polecenie_podatki_lokalne_usun(args)
     if args.polecenie == "czynnosci-cywilnoprawne" and args.czynnosci_polecenie == "zapisz":
         return _polecenie_czynnosci_cywilnoprawne_zapisz(args)
     if args.polecenie == "czynnosci-cywilnoprawne" and args.czynnosci_polecenie == "lista":

@@ -330,6 +330,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "plan_faktury_wystawianie": "Rozpoczęto wystawianie z planu faktury",
     "plan_faktury_wystawiony": "Wystawiono fakturę z planu",
     "podatek_lokalny.zapisz_decyzje": "Zapisano decyzję w podatku lokalnym",
+    "podatek_lokalny.usun_decyzje": "Usunięto decyzję w podatku lokalnym",
     "podmiot.pkd.potwierdz": "Potwierdzono PKD podmiotu",
     "podmiot.zalozony": "Założono podmiot",
     "podmiot.zdarzenie.uchwala_zatwierdzenia": "Zapisano uchwałę zatwierdzającą sprawozdanie",

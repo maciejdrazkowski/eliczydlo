@@ -6140,6 +6140,13 @@ def zapisz_decyzje_podatku_lokalnego(
     )
 
 
+def usun_decyzje_podatku_lokalnego(
+    cfg: Konfiguracja, conn: sqlite3.Connection, decyzja_id: int, *, kontekst: Kontekst
+) -> None:
+    """Usuwa wpis podatku lokalnego z ratami (okno, strona i `podatki-lokalne usun`): stan przed usunięciem idzie do dziennika."""
+    uslugi_podatki_lokalne.usun(cfg, conn, decyzja_id, kontekst=kontekst)
+
+
 def stan_podatkow_lokalnych(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
 ) -> tuple[uslugi_podatki_lokalne.Decyzja, ...]:

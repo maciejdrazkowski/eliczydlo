@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QLabel,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QSpinBox,
@@ -26,10 +27,12 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.powloka import NakladkaZajetosci, naglowek_ekranu
 from eliczydlo.gui.uklady import RzadZawijany
+from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.uslugi import podatki_lokalne as uslugi_podatki_lokalne
 
 _POL_STAN = "podatki_lokalne.stan"
 _POL_ZAPIS = "podatki_lokalne.zapis"
+_POL_USUNIECIE = "podatki_lokalne.usuniecie"
 
 
 class EkranPodatkiLokalne(QWidget):
@@ -65,6 +68,10 @@ class EkranPodatkiLokalne(QWidget):
         self._przycisk_zapisz.setProperty("rola", "glowny")
         self._przycisk_odswiez = QPushButton("Odśwież")
 
+        self._numer_wpisu = QSpinBox()
+        self._numer_wpisu.setRange(1, 2_000_000_000)
+        self._przycisk_usun = QPushButton("Usuń wpis o numerze")
+
         self._wynik = QPlainTextEdit()
         self._wynik.setReadOnly(True)
 
@@ -85,10 +92,14 @@ class EkranPodatkiLokalne(QWidget):
         uklad.addWidget(QLabel("Raty, jedna na wiersz (termin;kwota):"))
         uklad.addWidget(self._raty)
         uklad.addWidget(self._przycisk_zapisz)
+        uklad.addWidget(QLabel("Usuń błędnie wpisany wpis (usuwa też raty z terminów, ślad zostaje w dzienniku). Numer z listy poniżej:"))
+        uklad.addWidget(self._numer_wpisu)
+        uklad.addWidget(self._przycisk_usun)
         uklad.addWidget(QLabel("Wpisane za wybrany rok:"))
         uklad.addWidget(self._wynik)
 
         self._przycisk_zapisz.clicked.connect(self._zapisz)
+        self._przycisk_usun.clicked.connect(self._usun)
         self._przycisk_odswiez.clicked.connect(self.odswiez_stan)
         self._rok.valueChanged.connect(self._decyzja_zmieniona)
         self._podatek.currentIndexChanged.connect(self._decyzja_zmieniona)
@@ -98,6 +109,7 @@ class EkranPodatkiLokalne(QWidget):
         router = self._watek.router_bledow
         router.zarejestruj(_POL_STAN, self._blad)
         router.zarejestruj(_POL_ZAPIS, self._blad)
+        router.zarejestruj(_POL_USUNIECIE, self._blad)
 
     # --- zlecenia ---
 
@@ -129,6 +141,25 @@ class EkranPodatkiLokalne(QWidget):
             opis=f"Podatek lokalny za {self._rok.value()} r.",
         )
 
+    def _usun(self) -> None:
+        numer = self._numer_wpisu.value()
+        odpowiedz = QMessageBox.question(
+            self,
+            "Usunięcie wpisu",
+            f"Usunąć wpis podatku lokalnego nr {numer} razem z ratami? Terminy rat znikają, a ślad zostaje w dzienniku.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._zaslona.pokaz("Usuwanie wpisu…")
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_USUNIECIE,
+            potwierdzone_w_dialogu(self._watek, polecenia.usun_decyzje_podatku_lokalnego),
+            numer,
+            opis=f"Usunięcie wpisu podatku lokalnego nr {numer}",
+        )
+
     # --- odpowiedzi ---
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
@@ -141,6 +172,8 @@ class EkranPodatkiLokalne(QWidget):
             self._raty.clear()
             self._korekta.setChecked(False)
             self.odswiez_stan()
+        elif id_polecenia == _POL_USUNIECIE:
+            self.odswiez_stan()
 
     def _pokaz_stan(self, decyzje: tuple[uslugi_podatki_lokalne.Decyzja, ...]) -> None:
         if not decyzje:
@@ -149,7 +182,7 @@ class EkranPodatkiLokalne(QWidget):
         linie: list[str] = []
         for decyzja in decyzje:
             linie.append(
-                f"{uslugi_podatki_lokalne.PODATKI[decyzja.podatek]}: "
+                f"nr {decyzja.id}: {uslugi_podatki_lokalne.PODATKI[decyzja.podatek]}: "
                 f"{uslugi_podatki_lokalne.DOKUMENTY[decyzja.dokument]}, rok {decyzja.rok}"
             )
             for rata in decyzja.raty:

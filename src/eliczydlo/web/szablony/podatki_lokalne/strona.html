@@ -9,7 +9,7 @@
   <div class="karta-naglowek"><h2 id="naglowek-decyzje">Wpisane za {{ rok }} r.</h2></div>
   {{ komunikat("uwaga", "Program nie liczy stawek i nie sprawdza górnych granic z obwieszczenia. Kwoty i terminy rat są takie, jak w decyzji gminy albo deklaracji, którą wpisałeś. Rata przypadająca w sobotę albo w dzień wolny przesuwa się na dzień roboczy.") }}
   {% for decyzja in decyzje %}
-  <h3>{{ decyzja.podatek }}: {{ decyzja.dokument }}</h3>
+  <h3>{{ decyzja.podatek }}: {{ decyzja.dokument }} (nr {{ decyzja.id }})</h3>
   <table>
     <thead><tr><th>Termin raty</th><th>Kwota</th></tr></thead>
     <tbody>
@@ -41,6 +41,13 @@
     <p class="pole"><label><input type="checkbox" name="korekta" value="1"> Korekta: zastępuje wszystkie raty tego podatku za rok (bez zaznaczenia istniejący wpis zostaje)</label></p>
     <p class="pole"><label for="raty">Raty, jedna na wiersz: termin;kwota</label>
     <textarea id="raty" name="raty" rows="5" required placeholder="15.05.2027;1234,56"></textarea></p>
+  {% endcall %}
+</section>
+<section aria-labelledby="naglowek-usun">
+  <div class="karta-naglowek"><h2 id="naglowek-usun">Usuń wpis</h2></div>
+  {% call formularz("/podatki-lokalne/usun", "wynik-podatki-lokalne-usun", token_usuniecia, "Usuń wpis") %}
+    {{ pole("decyzja_id", "Numer wpisu (nr z nagłówka tabeli)", "", typ="number") }}
+    {{ pole("potwierdzenie", "Potwierdzenie (USUN PODATEK LOKALNY i numer)", "") }}
   {% endcall %}
 </section>
 {% endblock %}
