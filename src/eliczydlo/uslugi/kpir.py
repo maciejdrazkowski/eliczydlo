@@ -353,8 +353,8 @@ class ZakupSrodkaDoPrzyjecia:
     wartosc: Decimal
 
 
-def wartosc_zakupu_srodka(
-    conn: sqlite3.Connection, faktura_zakupu_id: int, prawo: str, proporcja: str | None
+def _wartosc_zakupu_srodka(
+    conn: sqlite3.Connection, faktura_zakupu_id: int, prawo: PrawoDoOdliczenia, proporcja: str | None
 ) -> Decimal:
     """Wartość zakupu, z którą program liczy środek trwały: netto i VAT w złotych razem z korektami środka
     (`rv_model.korekty_srodka_w_zlotych`), plus VAT nieodliczony wg prawa do odliczenia. Lista zakupów do przyjęcia
@@ -404,7 +404,7 @@ def zakupy_bez_przyjetego_srodka(conn: sqlite3.Connection) -> tuple[ZakupSrodkaD
     ).fetchall()
     otwarte: list[ZakupSrodkaDoPrzyjecia] = []
     for faktura_id, numer, sprzedawca, data_wystawienia, prawo, proporcja in wiersze:
-        wartosc = wartosc_zakupu_srodka(conn, faktura_id, prawo, proporcja)
+        wartosc = _wartosc_zakupu_srodka(conn, faktura_id, prawo, proporcja)
         otwarte.append(
             ZakupSrodkaDoPrzyjecia(
                 faktura_zakupu_id=faktura_id,
@@ -489,7 +489,7 @@ def oznacz_zakup_jako_nie_srodek(
         (faktura_zakupu_id, faktura_zakupu_id),
     ).fetchone()[0]
     if zerowy_koszt:
-        koszt = wartosc_zakupu_srodka(conn, faktura_zakupu_id, wiersz[1], wiersz[2])
+        koszt = _wartosc_zakupu_srodka(conn, faktura_zakupu_id, wiersz[1], wiersz[2])
         zdanie = f"koszt tego zakupu ({formatuj_kwote(koszt)} zł) w KPiR wynosi 0 zł i program go nie dopisze"
     else:
         zdanie = "koszt w KPiR bez zmian"
