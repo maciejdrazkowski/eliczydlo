@@ -946,7 +946,7 @@ def test_wykaz_odmawia_samochodu_z_odpisami_sprzed_programu(conn: sqlite3.Connec
 
     assert blad.value.kod == "kpir.wykaz_samochod_przed_programem"
     assert "Samochód służbowy" in str(blad.value)
-    assert "kwotę odpisów zaliczoną do kosztów" in str(blad.value)
+    assert "kwoty odpisów zaliczonej do kosztów" in str(blad.value)
 
 
 def test_spolka_nie_przyjmuje_odpisow_sprzed_programu_w_uslugach(tmp_path):
