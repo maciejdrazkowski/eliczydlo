@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+import eliczydlo
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
@@ -149,6 +150,54 @@ def zaksiegowana_faktura_zakupu(
         kpir_model.zapisz_remanent_poczatkowy(conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0"))
     kpir_model.zaksieguj_fakture_zakupu(conn, faktura_id, miesiac=data[:7], kolumna_kosztu="15")
     return faktura_id
+
+
+_MIGRACJA_0488 = Path(eliczydlo.__file__).resolve().parent / "core" / "migrations" / "0488_rodzaj_faktury_zakupu_z_ksef.sql"
+
+
+def _korekta_zaksiegowana_jak_zwykly_zakup(
+    conn: sqlite3.Connection, *, nr_ksef: str, numer: str, data: str, netto: str, vat: str
+) -> int:
+    """Korekta z KSeF zaksięgowana w KPiR, zanim migracja 0488 zamieniła rodzaj `Kor` na `KOR`. KPiR bierze ją
+    jak zwykły zakup, więc wpis idzie w miesiąc otrzymania z kwotą ujemną."""
+    from decimal import Decimal
+
+    from eliczydlo.kpir import model as kpir_model
+
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu,
+            netto, vat, brutto, waluta, sciezka_xml, rodzaj_faktury, status_walidacji_xsd, zrodlo
+        ) VALUES (?, ?, '1112223344', 'Dostawca', '1122003017', ?, ?, ?, ?, ?, ?, ?, 'PLN', 'x.xml', 'Kor', 'ok', 'ksef')
+        """,
+        (nr_ksef, numer, data, data, data, data, netto, vat, str(Decimal(netto) + Decimal(vat))),
+    )
+    conn.commit()
+    faktura_id = db.wymagany_lastrowid(cur)
+    rok = int(data[:4])
+    if not kpir_model.czy_remanent_istnieje(conn, rok, "poczatkowy"):
+        kpir_model.zapisz_remanent_poczatkowy(conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0"))
+    kpir_model.zaksieguj_fakture_zakupu(conn, faktura_id, miesiac=data[:7], kolumna_kosztu="15")
+    return faktura_id
+
+
+def test_korekta_zakupu_zaksiegowana_jak_zwykly_zakup_daje_problem_w_swoim_miesiacu(conn):
+    """Korekta -1000,00 zł netto (VAT -230,00 zł) z 1.12.2026, zaksięgowana w 2026-12 pod rodzajem `Kor` z KSeF.
+    Migracja 0488 nadaje rodzaj KOR i zapisuje ślad. Problem `zakup_korekta_zly_rodzaj` pokazuje się w 2026-12 bez
+    blokad zamknięcia i wysyłki, a w 2026-10 go nie ma. Liczby policzone ręcznie: koszt -1000,00, VAT -230,00."""
+    _korekta_zaksiegowana_jak_zwykly_zakup(
+        conn, nr_ksef="KSEF-KOR-2026-12", numer="FK/2026/12", data="2026-12-01", netto="-1000.00", vat="-230.00"
+    )
+    conn.executescript(_MIGRACJA_0488.read_text(encoding="utf-8"))
+
+    problemy = rozliczenie._problemy_rodzaju_ksef(conn, "2026-12")
+
+    assert [(p.kod, p.numer_dokumentu, p.blokuje_zamkniecie, p.blokuje_wysylke, p.obchodzalna) for p in problemy] == [
+        ("zakup_korekta_zly_rodzaj", "FK/2026/12", False, False, False)
+    ]
+    assert rozliczenie._problemy_rodzaju_ksef(conn, "2026-10") == []
 
 
 def _dwa_zaksiegowane_dokumenty(

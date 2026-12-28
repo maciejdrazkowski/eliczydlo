@@ -45,6 +45,10 @@ zostawiłby na dysku pliki z danymi, których w bazie już nie ma. Dlatego
 rejestruje się je przez `po_zatwierdzeniu` i wykonują się dopiero po
 udanym commicie.
 
+Kopia pliku zapisana w bloku, który się wycofa, ma zniknąć z dysku. Robi to
+`sprzataj_po_wycofaniu`, osobna kolejka: `bez_sladow` ucina ślady, ale nie
+sprzątanie.
+
 ## Czego ten moduł NIE robi
 
 Nie obejmuje operacji nieodwracalnych po stronie świata zewnętrznego —
@@ -69,6 +73,8 @@ class _StanPolaczenia:
     glebokosc: int = 0
     po_zatwierdzeniu: list[Callable[[], Any]] = field(default_factory=list)
     po_wycofaniu: list[Callable[[BaseException], Any]] = field(default_factory=list)
+    # Sprzątanie plików zapisanych w bloku. Nie jest śladem, więc `bez_sladow` go nie rusza.
+    sprzatanie: list[Callable[[], Any]] = field(default_factory=list)
 
 
 #: Stan bloków transakcyjnych, per połączenie.
@@ -84,6 +90,14 @@ class _StanPolaczenia:
 #: z niego — słownik trzyma więc wyłącznie połączenia z otwartą transakcją
 #: i nie rośnie w nieskończoność.
 _STAN: dict[sqlite3.Connection, _StanPolaczenia] = {}
+
+
+def _uruchom_sprzatanie(zadania: list[Callable[[], Any]]) -> None:
+    for zadanie in zadania:
+        try:
+            zadanie()
+        except Exception:  # noqa: BLE001 — sprzątanie nie przesłania awarii, która je wywołała
+            pass
 
 
 def glebokosc(conn: sqlite3.Connection) -> int:
@@ -149,6 +163,39 @@ def po_wycofaniu(
     _STAN[conn].po_wycofaniu.append(akcja)
 
 
+def sprzataj_po_wycofaniu(conn: sqlite3.Connection, akcja: Callable[[], Any]) -> None:
+    """Rejestruje sprzątanie pliku zapisanego poza bazą w tym bloku.
+
+    Akcja wykonuje się, gdy wycofa się blok, w którym ją zarejestrowano: także blok wewnętrzny (savepoint), nie tylko
+    zewnętrzny. Po udanym bloku wewnętrznym zostaje dla zewnętrznego i przepada razem z jego zatwierdzeniem, bo wtedy
+    wiersz wskazujący plik zostaje w bazie. Wyjątek z akcji nie przesłania awarii, która ją wywołała.
+
+    Różnica od `po_wycofaniu`: to nie jest ślad o próbie. `bez_sladow` ucina ślady, a sprzątania nie: plik zapisany w
+    podglądzie też musi zniknąć. Wywołanie poza blokiem nie robi nic.
+    """
+    if not aktywna(conn):
+        return
+    _STAN[conn].sprzatanie.append(akcja)
+
+
+@contextmanager
+def bez_sladow(conn: sqlite3.Connection) -> Generator[None]:
+    """Wyciszenie śladów po wycofaniu na czas bloku.
+
+    Akcje `po_wycofaniu` zarejestrowane wewnątrz tego bloku nie wykonają się, gdy zewnętrzny blok pójdzie
+    w wycofanie. Przeznaczenie: podgląd, który ma policzyć wynik bez zostawiania śladu po swojej próbie.
+    Sprzątanie plików (`sprzataj_po_wycofaniu`) zostaje nietknięte: plik zapisany w podglądzie też znika.
+    Wymaga otwartego bloku `transakcja`, bo bez niego nie ma czego wycofywać.
+    """
+    wymagaj_aktywnej(conn, "bez_sladow")
+    stan = _STAN[conn]
+    ile_sladow = len(stan.po_wycofaniu)
+    try:
+        yield
+    finally:
+        del stan.po_wycofaniu[ile_sladow:]
+
+
 @contextmanager
 def transakcja(conn: sqlite3.Connection) -> Generator[sqlite3.Connection]:
     """Jedna transakcja na jedną operację biznesową.
@@ -172,6 +219,9 @@ def transakcja(conn: sqlite3.Connection) -> Generator[sqlite3.Connection]:
     poziom = stan.glebokosc
     zewnetrzny = poziom == 0
     nazwa_savepointu = None if zewnetrzny else f"eliczydlo_sp_{poziom}"
+    # Akcje zarejestrowane przed tym blokiem zostają; wszystko dopisane od tego miejsca należy do bloku.
+    ile_plikow = len(stan.po_zatwierdzeniu)
+    ile_sprzatan = len(stan.sprzatanie)
 
     if zewnetrzny:
         conn.execute("BEGIN IMMEDIATE")
@@ -181,16 +231,19 @@ def transakcja(conn: sqlite3.Connection) -> Generator[sqlite3.Connection]:
     stan.glebokosc = poziom + 1
 
     def _zdejmij_kolejki() -> tuple[
-        list[Callable[[], Any]], list[Callable[[BaseException], Any]]
+        list[Callable[[], Any]],
+        list[Callable[[BaseException], Any]],
+        list[Callable[[], Any]],
     ]:
-        """Zabiera obie kolejki i kasuje wpis połączenia ze stanu.
+        """Zabiera wszystkie kolejki i kasuje wpis połączenia ze stanu.
 
         Wołane raz, przy wyjściu z bloku ZEWNĘTRZNEGO, niezależnie od tego
         czy skończył się commitem czy wycofaniem."""
         zatwierdzenia = stan.po_zatwierdzeniu
         wycofania = stan.po_wycofaniu
+        sprzatania = stan.sprzatanie
         del _STAN[conn]
-        return zatwierdzenia, wycofania
+        return zatwierdzenia, wycofania, sprzatania
 
     def _wycofaj(awaria: BaseException) -> None:
         """Wycofuje ten poziom i — jeśli to poziom zewnętrzny — odpala
@@ -198,7 +251,8 @@ def transakcja(conn: sqlite3.Connection) -> Generator[sqlite3.Connection]:
         stan.glebokosc = poziom
         if zewnetrzny:
             conn.rollback()
-            _, wycofania = _zdejmij_kolejki()
+            _, wycofania, sprzatania = _zdejmij_kolejki()
+            _uruchom_sprzatanie(sprzatania)
             # Blokada pisarza jest już zwolniona przez `rollback` wyżej,
             # więc te zapisy przechodzą. Wyjątek w śladzie nie może
             # przesłonić pierwotnej przyczyny awarii, która leci wyżej.
@@ -223,6 +277,12 @@ def transakcja(conn: sqlite3.Connection) -> Generator[sqlite3.Connection]:
                 "CO ZROBIĆ: usuń `conn.commit()` z warstwy domenowej — "
                 "commituje wyłącznie `core.transakcja`.", kod="baza.savepoint_zniszczony"
             ) from blad_wycofania
+        # Zapis z wycofanego bloku nie powstał, więc jego plik nie może powstać po commicie zewnętrznym.
+        del stan.po_zatwierdzeniu[ile_plikow:]
+        # Sprzątanie tego bloku wykonuje się teraz, bo jego zapis właśnie wycofano. Reszta zostaje dla zewnętrznego.
+        zadania = stan.sprzatanie[ile_sprzatan:]
+        del stan.sprzatanie[ile_sprzatan:]
+        _uruchom_sprzatanie(zadania)
 
     try:
         yield conn
@@ -247,6 +307,7 @@ def transakcja(conn: sqlite3.Connection) -> Generator[sqlite3.Connection]:
         return
 
     stan.glebokosc = poziom
-    zatwierdzenia, _ = _zdejmij_kolejki()
+    # Sprzątanie zatwierdzonego bloku nie idzie: jego pliki mają zostać, bo ich wiersze są w bazie.
+    zatwierdzenia, _, _ = _zdejmij_kolejki()
     for akcja in zatwierdzenia:
         akcja()
