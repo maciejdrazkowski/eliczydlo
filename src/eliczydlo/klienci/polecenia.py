@@ -3218,6 +3218,18 @@ def pobierz_do_zaplaty(
     return uslugi_kontrahenci.do_zaplaty(conn, data_platnosci)
 
 
+def pobierz_faktura_do_zaplaty(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    *,
+    data_platnosci: date,
+    kontekst: Kontekst,
+) -> uslugi_kontrahenci.PlatnoscDoZaplaty | None:
+    """Pozycja jednej faktury z listy „Do zapłaty”: ta sama funkcja co `do_zaplaty`, ale bez budowania całej listy."""
+    return uslugi_kontrahenci.faktura_do_zaplaty(conn, faktura_zakupu_id, data_platnosci)
+
+
 def pobierz_faktury_do_sprawdzenia_rachunku(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> list[FakturaDoSprawdzenia]:
@@ -3282,7 +3294,7 @@ def zapisz_zawiadomienie_zaw_nr(
     )
 
 
-def lista_zawiadomien_zaw_nr(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[uslugi_kontrahenci.ZawiadomienieZawNr, ...]:
+def pobierz_zawiadomienia_zaw_nr(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[uslugi_kontrahenci.ZawiadomienieZawNr, ...]:
     """Ta sama funkcja usługowa co `kontrahenci zaw-nr-lista` w wierszu poleceń."""
     return uslugi_kontrahenci.lista_zawiadomien_zaw_nr(conn)
 

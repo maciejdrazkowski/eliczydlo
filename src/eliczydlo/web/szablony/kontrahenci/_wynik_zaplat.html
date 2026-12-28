@@ -1,7 +1,8 @@
-{% from "kontrahenci/_listy_zaplat.html" import do_zaplaty_tabela, blok_zaplat, do_cofniecia_blok %}
+{% from "kontrahenci/_listy_zaplat.html" import do_zaplaty_tabela, blok_zaplat, do_cofniecia_blok, zawiadomienia_zaw_nr_blok %}
 {% include "_wynik.html" %}
 {% if odswiez_listy %}
 {{ do_zaplaty_tabela(do_zaplaty, zbiorcze_do_zaplaty, csrf, true) }}
 {{ blok_zaplat(do_zaplaty, csrf, token_zaw_nr, token_zaplata, token_identyfikator, fraza_identyfikator, true) }}
 {{ do_cofniecia_blok(do_cofniecia, token_cofnij_zaplate, csrf, true) }}
+{{ zawiadomienia_zaw_nr_blok(zawiadomienia_zaw_nr, csrf, true) }}
 {% endif %}

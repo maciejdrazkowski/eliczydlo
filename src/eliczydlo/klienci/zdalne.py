@@ -736,6 +736,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_zaplate_bez_rachunku",
     "cofnij_zaplate_bez_rachunku",
     "zapisz_zawiadomienie_zaw_nr",
+    "usun_zawiadomienie_zaw_nr",
     "zapisz_wnt_ue",
     "zapisz_import_ue",
     "zapisz_dowod_wdt_ue",
