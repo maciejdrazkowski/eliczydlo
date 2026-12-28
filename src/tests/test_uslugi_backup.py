@@ -12,7 +12,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
+import os
+import shutil
 import sqlite3
+import time
 from datetime import date
 from pathlib import Path
 
@@ -23,6 +27,7 @@ from eliczydlo.core import backup as core_backup
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.uslugi import aktualizacje as uslugi_aktualizacje
 from eliczydlo.uslugi import backup as uslugi_backup
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
@@ -186,6 +191,50 @@ def test_lista_zrzutow_najnowszy_pierwszy(cfg: Konfiguracja):
     ]
 
 
+def test_lista_zrzutow_nie_liczy_skrotu_od_nowa(
+    cfg: Konfiguracja, monkeypatch: pytest.MonkeyPatch
+):
+    """SHA-256 zrzutu (dziesiątki MB) nie jest liczony przy każdym listowaniu, a zmiana pliku go odwieża.
+
+    Stary kod liczył skrót wszystkich zrzutów przy każdym `lista_zrzutow`, więc dwa listowania trzech zrzutów to 6
+    wywołań `_sha256_pliku`. Oczekiwane: 3 po dwóch listowaniach, 4 po dopisaniu bajtu do jednego pliku i trzecim
+    listowaniu, a skrót tego pliku jest inny niż przed zmianą.
+    """
+    katalog = cfg.katalog_glowny / "dane" / "backup"
+    katalog.mkdir(parents=True)
+    nazwy = (
+        "eliczydlo-20260101T000000Z.db",
+        "eliczydlo-20260102T000000Z.db",
+        "eliczydlo-20260103T000000Z.db",
+    )
+    for nazwa in nazwy:
+        (katalog / nazwa).write_bytes(b"tresc-" + nazwa.encode())
+
+    wywolania: list[Path] = []
+    prawdziwy_skrot = uslugi_backup._sha256_pliku
+
+    def _licznik(sciezka: Path) -> str:
+        wywolania.append(sciezka)
+        return prawdziwy_skrot(sciezka)
+
+    monkeypatch.setattr(uslugi_backup, "_sha256_pliku", _licznik)
+
+    pierwsze = uslugi_backup.lista_zrzutow(cfg)
+    uslugi_backup.lista_zrzutow(cfg)
+    assert len(wywolania) == 3
+
+    zmieniony = katalog / nazwy[1]
+    with zmieniony.open("ab") as plik:
+        plik.write(b"x")
+    trzecie = uslugi_backup.lista_zrzutow(cfg)
+
+    assert len(wywolania) == 4
+    sha_przed = next(z.sha256 for z in pierwsze if z.nazwa_pliku == zmieniony.name)
+    sha_po = next(z.sha256 for z in trzecie if z.nazwa_pliku == zmieniony.name)
+    assert sha_po != sha_przed
+    assert sha_po == hashlib.sha256(zmieniony.read_bytes()).hexdigest()
+
+
 def test_stan_kopii_bez_celow_wymagajacych_szyfrowania_nie_pyta_o_crypt(
     cfg_bez_celow: Konfiguracja, conn: sqlite3.Connection
 ):
@@ -287,6 +336,32 @@ def test_zrob_kopie_odmawia_bez_zgodnego_podmiotu(
         uslugi_backup.zrob_kopie(cfg, conn, kontekst=inny)
 
 
+def test_kopia_przed_aktualizacja_zapisuje_wersje_mimo_bledu_retencji(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    kontekst: Kontekst,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Kopia przed aktualizacją ma wpis `aktualizacja_kopia` także wtedy, gdy retencja rzuca `BackupError`.
+
+    Stary kod zapisywał wpis dopiero po `zrob_kopie`, a ta kończyła się retencją, więc wyjątek omijał wpis i po
+    aktualizacji nie widać, która kopia zabezpieczała którą wersję. Oczekiwane: `BackupError` i jeden wpis
+    z `wersja_docelowa` "v0.3.0". Dziś: wpisu nie ma.
+    """
+
+    def _retencja_rzuca(*_args, **_kwargs):
+        raise BackupError("Nie udało się usunąć zrzutu", kod="backup.odmowa_kasowania")
+
+    monkeypatch.setattr(uslugi_backup, "zastosuj_retencje", _retencja_rzuca)
+
+    with pytest.raises(BackupError):
+        uslugi_aktualizacje.kopia_przed_aktualizacja(cfg, conn, kontekst=kontekst, wersja_docelowa="v0.3.0")
+
+    wpisy = _wpisy_dziennika(conn, "aktualizacja_kopia")
+    assert len(wpisy) == 1
+    assert json.loads(wpisy[0]["dane_po"])["wersja_docelowa"] == "v0.3.0"
+
+
 # --- sprawdz_integralnosc (mutacja: dziennik) -------------------------------
 
 
@@ -302,6 +377,120 @@ def test_sprawdz_integralnosc_zdrowej_bazy_daje_ok_i_zapisuje_dziennik(
 
 
 # --- testuj_odtworzenie (mutacja: katalog + dziennik) -----------------------
+
+
+def test_sprawdz_integralnosc_zwraca_wszystkie_usterki(
+    cfg: Konfiguracja, conn: sqlite3.Connection, kontekst: Kontekst
+):
+    """Każda usterka idzie do wyniku, a nie tylko pierwszy wiersz `PRAGMA integrity_check`.
+
+    Tabela z CHECK i dwiema wstawionymi złamanymi wierszami (przy wyłączonych ograniczeniach) daje dwie linie o CHECK.
+    Stary kod brał `fetchone()`, więc wynik miał jedną linię. Oczekiwane: dokładnie dwie linie, obie o CHECK constraint.
+    """
+    conn.execute("CREATE TABLE t(x INTEGER CHECK(x > 0))")
+    conn.execute("PRAGMA ignore_check_constraints = 1")
+    conn.execute("INSERT INTO t(x) VALUES (-1)")
+    conn.execute("INSERT INTO t(x) VALUES (-2)")
+    conn.execute("PRAGMA ignore_check_constraints = 0")
+
+    wynik = uslugi_backup.sprawdz_integralnosc(cfg, conn, kontekst=kontekst)
+
+    linie = wynik.splitlines()
+    assert len(linie) == 2
+    assert all("CHECK constraint" in linia for linia in linie)
+
+
+class _PolaczenieZBlednaKontrola(sqlite3.Connection):
+    """Połączenie, w którym kontrola integralności rzuca błąd SQLite zamiast zwrócić listę usterek."""
+
+    def execute(self, sql, *args, **kwargs):
+        if sql.startswith("PRAGMA integrity_check"):
+            raise sqlite3.DatabaseError("database disk image is malformed")
+        return super().execute(sql, *args, **kwargs)
+
+
+def test_sprawdz_integralnosc_blad_sqlite_idzie_do_opisu_i_dziennika(
+    cfg: Konfiguracja, conn: sqlite3.Connection, kontekst: Kontekst
+):
+    """SQLite może nie zwrócić listy usterek, tylko rzucić `DatabaseError` (np. przy uszkodzonym schemacie). Wtedy
+    treść błędu idzie do wyniku jako usterka, z instrukcją odtworzenia, i zostaje w dzienniku.
+
+    Stary kod nie łapał `DatabaseError`: wyjątek wychodził z usługi bez opisu i bez wpisu w dzienniku. Oczekiwane:
+    `sprawdz_integralnosc` zwraca tekst błędu, `opis_integralnosci` mówi „Nie zapisuj dalej”, a dziennik ma wpis
+    z `dane_po.wynik` = `blad`. Dziś: wyjątek bez wpisu.
+    """
+    sciezka = conn.execute("PRAGMA database_list").fetchone()[2]
+    conn.close()
+    polaczenie = sqlite3.connect(sciezka, factory=_PolaczenieZBlednaKontrola)
+    try:
+        wynik = uslugi_backup.sprawdz_integralnosc(cfg, polaczenie, kontekst=kontekst)
+        wpisy = polaczenie.execute(
+            "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'backup_sprawdz_integralnosc'"
+        ).fetchall()
+    finally:
+        polaczenie.close()
+
+    assert "malformed" in wynik
+    assert "Nie zapisuj dalej" in uslugi_backup.opis_integralnosci(wynik)
+    assert len(wpisy) == 1
+    assert json.loads(wpisy[0][0])["wynik"] == "blad"
+
+
+def test_sprawdz_integralnosc_zwraca_pelna_liste_ponad_1000_usterek(
+    cfg: Konfiguracja, conn: sqlite3.Connection, kontekst: Kontekst
+):
+    """Lista usterek idzie cała, także gdy jest więcej niż 1000 wierszy. Domyślny limit SQLite to 100, a poprzedni
+    kod ograniczał listę do 1000 i tylko to sygnalizował.
+
+    Wstawiam 1100 wierszy łamiących CHECK. Oczekiwane: dokładnie 1100 linii usterek i brak informacji o obcięciu.
+    Stary kod (limit 1000) dawał 1000 linii i linię „ucięta”, więc ten test na nim pada.
+    """
+    conn.execute("CREATE TABLE t(x INTEGER CHECK(x > 0))")
+    conn.execute("PRAGMA ignore_check_constraints = 1")
+    conn.executemany("INSERT INTO t(x) VALUES (?)", [(-1,)] * 1100)
+    conn.execute("PRAGMA ignore_check_constraints = 0")
+
+    wynik = uslugi_backup.sprawdz_integralnosc(cfg, conn, kontekst=kontekst)
+
+    linie = wynik.splitlines()
+    assert sum("CHECK constraint" in linia for linia in linie) == 1100
+    assert not any("ucięta" in linia for linia in linie)
+
+
+def test_sprawdz_integralnosc_atrapa_ponad_limit_mowi_o_obcieciu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, kontekst: Kontekst, monkeypatch
+):
+    """Gdy usterek jest więcej niż limit, opis mówi, że lista jest ucięta, zamiast udawać, że to wszystko.
+
+    Atrapa: limit podstawiony na 3, a w tabeli 5 wierszy łamiących CHECK. Oczekiwane: 3 linie usterek i linia
+    z informacją o obcięciu. Ten test sprawdza samą gałąź komunikatu, więc przechodzi i na starym kodzie.
+    """
+    monkeypatch.setattr(uslugi_backup, "_LIMIT_USTEREK", 3)
+    conn.execute("CREATE TABLE t(x INTEGER CHECK(x > 0))")
+    conn.execute("PRAGMA ignore_check_constraints = 1")
+    conn.executemany("INSERT INTO t(x) VALUES (?)", [(-1,)] * 5)
+    conn.execute("PRAGMA ignore_check_constraints = 0")
+
+    wynik = uslugi_backup.sprawdz_integralnosc(cfg, conn, kontekst=kontekst)
+
+    linie = wynik.splitlines()
+    assert sum("CHECK constraint" in linia for linia in linie) == 3
+    assert any("ucięta" in linia for linia in linie)
+
+
+def test_opis_integralnosci_rozroznia_zdrowa_i_uszkodzona_baze():
+    """Zdrowa baza dostaje zdanie o zdrowiu, uszkodzona listę usterek i instrukcję odtworzenia.
+
+    Stary kod nie znał opisu, więc o uszkodzeniu komunikat był surowym tekstem SQLite bez instrukcji. Oczekiwane:
+    w opisie wszystkie usterki i zdanie "nie zapisuj dalej, odtwórz z kopii sprzed uszkodzenia".
+    """
+    assert "zdrow" in uslugi_backup.opis_integralnosci("ok").lower()
+
+    opis = uslugi_backup.opis_integralnosci("row 12 missing from index\nCHECK constraint failed in t")
+
+    assert "row 12 missing from index" in opis
+    assert "CHECK constraint failed in t" in opis
+    assert "Nie zapisuj dalej, odtwórz z kopii sprzed uszkodzenia." in opis
 
 
 def test_testuj_odtworzenie_sukces_zapisuje_dziennik_i_widoczny_w_stan_kopii(
@@ -533,6 +722,124 @@ def test_stan_kopii_pokazuje_cele_wyslanego_zrzutu(
 
 
 # --- testuj_odtworzenie bez katalogu (C159#5): kopia z danymi firmy nie zostaje na dysku ---
+
+
+def _baza_probnych(cfg: Konfiguracja) -> Path:
+    baza = cfg.katalog_glowny / "dane" / "probne-odtworzenie"
+    baza.mkdir(parents=True, exist_ok=True)
+    return baza
+
+
+def test_testuj_odtworzenie_sprzata_stare_katalogi_probne(
+    cfg: Konfiguracja, conn: sqlite3.Connection, kontekst: Kontekst
+):
+    """Katalog `sprawdzenie-*` starszy niż godzina to pozostałość po przerwanej próbie, której nikt nie skasuje.
+
+    Stary kod nie sprzątał nic, więc `sprawdzenie-stare` zostawał na dysku z kopią firmy. Oczekiwane: stary katalog
+    znika, świeży (trwająca próba) zostaje. Dziś: stary katalog zostaje.
+    """
+    baza = _baza_probnych(cfg)
+    stary = baza / "sprawdzenie-stare"
+    stary.mkdir()
+    (stary / "kopia.db").write_bytes(b"dane")
+    teraz = time.time()
+    os.utime(stary, (teraz - 7200, teraz - 7200))
+    swieze = baza / "sprawdzenie-swieze"
+    swieze.mkdir()
+
+    uslugi_backup.testuj_odtworzenie(cfg, conn, kontekst=kontekst)
+
+    assert not stary.exists()
+    assert swieze.exists()
+
+
+def test_stary_katalog_bez_uprawnien_nie_przerywa_proby(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    kontekst: Kontekst,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    """Błąd usuwania starego katalogu zostaje ostrzeżeniem ze ścieżką, a próba idzie dalej.
+
+    Stary kod nie znał tego katalogu, więc nie było też ostrzeżenia. Oczekiwane: próba udana, katalog zostaje,
+    w logu ścieżka do ręcznego usunięcia. Dziś: brak ostrzeżenia.
+    """
+    baza = _baza_probnych(cfg)
+    stary = baza / "sprawdzenie-stare"
+    stary.mkdir()
+    teraz = time.time()
+    os.utime(stary, (teraz - 7200, teraz - 7200))
+    prawdziwy_rmtree = shutil.rmtree
+
+    def _rmtree_odmawia(sciezka, *args, **kwargs):
+        if Path(sciezka) == stary:
+            raise PermissionError(13, "Odmowa dostępu")
+        prawdziwy_rmtree(sciezka, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "rmtree", _rmtree_odmawia)
+
+    with caplog.at_level(logging.WARNING):
+        wynik = uslugi_backup.testuj_odtworzenie(cfg, conn, kontekst=kontekst)
+
+    assert wynik.udane is True
+    assert stary.exists()
+    assert str(stary) in caplog.text
+
+
+def test_odtworzenie_pelny_dysk_zapisuje_nieudana_i_rzuca_backup_error(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    kontekst: Kontekst,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Pełny dysk przy kopiowaniu kopii próbnej ma dać `BackupError` z kodem i wpis `.nieudana`.
+
+    Stary kod łapał wyłącznie `BackupError`, więc goły `OSError` omijał dziennik. Oczekiwane: `BackupError` z kodem
+    `backup.odtworzenie_kopiowanie` i jeden wpis `backup_testuj_odtworzenie.nieudana`. Dziś: leci `OSError`, wpisu nie ma.
+    """
+    zrzut = tmp_path / "eliczydlo-20260101T000000Z.db"
+    zrzut.write_bytes(b"atrapa")
+
+    def _brak_miejsca(*_args, **_kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(core_backup, "probne_odtworzenie", _brak_miejsca)
+
+    with pytest.raises(BackupError) as blad:
+        uslugi_backup.testuj_odtworzenie(
+            cfg, conn, tmp_path / "probny", kontekst=kontekst, zrzut=zrzut
+        )
+
+    assert blad.value.kod == "backup.odtworzenie_kopiowanie"
+    assert len(_wpisy_dziennika(conn, "backup_testuj_odtworzenie.nieudana")) == 1
+
+
+def test_pelny_dysk_przy_zrzucie_probnym_zapisuje_nieudana(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    kontekst: Kontekst,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Pełny dysk już przy zrzucie próbnym też zostawia ślad porażki, bez `sciezka_zrzutu` (zrzutu nie ma).
+
+    Oczekiwane: `BackupError` i jeden wpis `backup_testuj_odtworzenie.nieudana` z `blad` i `komunikat`. Stary kod:
+    `OSError` szedł mimo dziennika, wpisu nie było.
+    """
+
+    def _brak_miejsca(*_args, **_kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(core_backup, "zrob_snapshot", _brak_miejsca)
+
+    with pytest.raises(BackupError):
+        uslugi_backup.testuj_odtworzenie(cfg, conn, kontekst=kontekst)
+
+    wpisy = _wpisy_dziennika(conn, "backup_testuj_odtworzenie.nieudana")
+    assert len(wpisy) == 1
+    dane = json.loads(wpisy[0]["dane_po"])
+    assert set(dane) == {"blad", "komunikat"}
 
 
 def test_testuj_odtworzenie_bez_katalogu_kasuje_kopie_po_sukcesie(

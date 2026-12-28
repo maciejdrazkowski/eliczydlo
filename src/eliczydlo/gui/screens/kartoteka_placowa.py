@@ -66,6 +66,7 @@ from eliczydlo.uslugi.place import (
     UmowaPlacowa,
     WplataPfron,
     WynikKorektyUmowy,
+    WynikZmiany,
     ZestawienieZfss,
     ZnacznikNiepelnosprawnosci,
     inne_zrodla_umowy,
@@ -1433,6 +1434,8 @@ class EkranKartotekaPlacowa(QWidget):
         ):
             # Zapis przeładowuje oba odczyty; zasłona zdejmie się po nich.
             self._pokaz()
+            if id_polecenia == _POL_ZWOLNIENIE and isinstance(wynik, WynikZmiany) and wynik.uwagi:
+                QMessageBox.warning(self, "Zwolnienie z art. 21", "\n".join(wynik.uwagi))
             if id_polecenia == _POL_SKORYGUJ_UMOWE and isinstance(wynik, WynikKorektyUmowy) and wynik.uwagi:
                 # Zmiana zwolnienia z FP i FGŚP wymienia miesiące z DRA albo zatwierdzoną listą, które zostają bez zmian.
                 QMessageBox.information(self, "Zapisano", "\n".join(wynik.uwagi))
