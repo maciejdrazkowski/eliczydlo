@@ -1,8 +1,8 @@
 """Zapis sytuacji z wiersza poleceń i wydruk, z którego da się zapisać: `sytuacje odpowiedz|wybierz|odloz|nie-dotyczy`,
 `sytuacje pokaz` (fakt, typ i dozwolone wartości, decyzja) oraz `sytuacje lista` ze wszystkimi schowanymi sprawami.
 
-Testy jadą przez `main(argv)`. Dzisiaj to 23.12.2026: zegar programu zastępuje atrapa, bo kod stanu zależy od dnia.
-Liczby z `test_cli_sytuacje.py`: VAT 8 000 zł za 2026-10 i 2 300 zł za 2026-11, oba JPK zaległe.
+Testy jadą przez `main(argv)`. Dzień programu zastępuje atrapa, bo kod stanu zależy od dnia (domyślnie 23.12.2026).
+Terminy JPK: październik 25.11.2026, listopad 28.12.2026 (25 i 26.12 to święta, 27.12 niedziela). Dzień 29.12.2026 jest po obu.
 """
 
 from __future__ import annotations
@@ -21,9 +21,11 @@ KLUCZ_LISTOPADA = "JPK_V7M:2026-11"
 
 
 class _DzienTestowy(date):
+    dzien: date = date(2026, 12, 23)
+
     @classmethod
     def today(cls) -> date:
-        return date(2026, 12, 23)
+        return cls.dzien
 
 
 @pytest.fixture(autouse=True)
@@ -117,8 +119,10 @@ def test_odloz_odrzuca_dzisiaj_i_chowa_sprawe_do_powrotu(tmp_path: Path, capsys)
     assert f"[B01 {KLUCZ}]" in wyjscie
 
 
-def test_lista_pokazuje_wszystkie_schowane_sprawy_z_ich_kluczami(tmp_path: Path, capsys) -> None:
-    """Październik i listopad to jeden wiersz B01. Obie sprawy schowane, obie z kluczem na wydruku."""
+def test_lista_pokazuje_wszystkie_schowane_sprawy_z_ich_kluczami(tmp_path: Path, capsys, monkeypatch) -> None:
+    """Październik i listopad to jeden wiersz B01. Obie sprawy schowane, obie z kluczem na wydruku. Dzień to 29.12.2026,
+    czyli po terminach obu JPK."""
+    monkeypatch.setattr(_DzienTestowy, "dzien", date(2026, 12, 29))
     plik = _zaloz_jdg(tmp_path / "schowane", profil=True)
     _dodaj_vat_pazdziernik(plik)
     _dodaj_vat_listopad(plik)
@@ -128,7 +132,7 @@ def test_lista_pokazuje_wszystkie_schowane_sprawy_z_ich_kluczami(tmp_path: Path,
                                   "--kod", kod_stanu)
         assert kod == 0, wyjscie
 
-    kod, wyjscie = _polecenie(plik, capsys, "lista", "--na-dzien", "2026-12-23")
+    kod, wyjscie = _polecenie(plik, capsys, "lista", "--na-dzien", "2026-12-29")
 
     assert kod == 0
     assert "Schowane (2)" in wyjscie
@@ -144,3 +148,41 @@ def test_odpowiedz_bez_sprawy_przez_main_jest_odmowa(tmp_path: Path, capsys) -> 
 
     assert kod == 1
     assert "Tej sytuacji nie ma na dzień 23.12.2026." in wyjscie
+
+
+def test_wydruk_rozdziela_sprawe_zgloszona_i_okres_bez_sygnalu() -> None:
+    """Sprawa zgłoszona ręcznie i okres bez sygnału w „Ten sam rodzaj za” mają osobne zdania. Pusty okres nie trafia
+    już do wiersza z datą, a okres bez sygnału mówi, że program dziś go nie widzi."""
+    from io import StringIO
+    from contextlib import redirect_stdout
+
+    from eliczydlo.__main__ import _drukuj_liste_sytuacji
+    from eliczydlo.uslugi.sytuacje.silnik import InnyOkres, WierszSytuacji, Wykryte
+
+    wiersz = WierszSytuacji(
+        karta="B01",
+        klucz="JPK_V7M:2026-10",
+        tytul="Brak JPK",
+        najpierw="Zapłać VAT.",
+        termin=None,
+        kwota_tekst="8 000,00 zł za 2026-10",
+        pilnosc=1,
+        inne=(
+            InnyOkres("2026-11", "JPK_V7M:2026-11", None, bez_sygnalu=True),
+            InnyOkres("", "zgloszona:2026-12-29", None, bez_sygnalu=True),
+        ),
+        pozycja_skrzynki=None,
+        podejrzenie=False,
+    )
+    wykryte = Wykryte(
+        na_dzien=date(2026, 12, 29), wiersze=(wiersz,), na_miesiac=(), pozostalo=0, nie_sprawdzono=(), zastrzezenie="Z."
+    )
+
+    bufor = StringIO()
+    with redirect_stdout(bufor):
+        _drukuj_liste_sytuacji(wykryte)
+    wyjscie = bufor.getvalue()
+
+    assert "Ten sam rodzaj za : " not in wyjscie
+    assert "Sprawa zgłoszona ręcznie na 29.12.2026" in wyjscie
+    assert "Ten sam rodzaj za 2026-11, ale dziś program tego okresu nie widzi w danych" in wyjscie

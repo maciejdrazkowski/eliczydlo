@@ -332,10 +332,16 @@ def test_odlozona_sprawa_bez_sygnalu_wraca_w_dniu_powrotu(cfg, conn, zaleglosci_
     assert [w.klucz for w in wykryte.wiersze] == [KLUCZ]
 
 
+def _tylko_zlozenie_jpk(zaleglosci_podmiotu) -> None:
+    """Sama pozycja JPK za 2026-10 bez wpłaty VAT: kwota 0, więc `moze_zaplacic` to „calosc” z sygnałem, a bez sygnału
+    kwota jest nieznana i fakt to „brak”. Na takich danych fakty z sygnałem i bez sygnału się różnią."""
+    zaleglosci_podmiotu["wynik"] = _zaleglosci(_pozycja("JPK_V7M", "złożenie", "2026-10", TERMIN_VAT))
+
+
 def test_nie_dotyczy_bez_sygnalu_nie_wraca(cfg, conn, zaleglosci_podmiotu):
-    """Sprawa z odpowiedzią i decyzją „nie dotyczy”, potem złożony JPK: sygnału brak, więc sprawa zostaje schowana."""
-    _tylko_pazdziernik(zaleglosci_podmiotu)
-    _odpowiedz(cfg, conn, KLUCZ, "urzad_pisal", "nie")
+    """Decyzja „nie dotyczy” zapadła z sygnałem. Potem sygnał zniknàł (JPK złożony): sprawa zostaje schowana, choć
+    fakty bez sygnału są inne niż w obrazie. Stary kod porównywał fakty i odsłaniał sprawę."""
+    _tylko_zlozenie_jpk(zaleglosci_podmiotu)
     widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
     _decyduj(cfg, conn, widok, rodzaj="nie_dotyczy")
     zaleglosci_podmiotu["wynik"] = _zaleglosci()
@@ -344,6 +350,57 @@ def test_nie_dotyczy_bez_sygnalu_nie_wraca(cfg, conn, zaleglosci_podmiotu):
 
     assert wykryte.wiersze == ()
     assert [(w.karta, w.klucz) for w in wykryte.schowane] == [("B01", KLUCZ)]
+
+
+def test_zaleglosc_wraca_gdy_sygnal_wroci_po_nie_dotyczy_bez_sygnalu(cfg, conn, zaleglosci_podmiotu):
+    """Odpowiedź i „nie dotyczy” zapadają, gdy sygnału już nie ma (JPK złożony). Obraz decyzji zapisuje, że zapadła bez
+    sygnału. Gdy sygnał wraca, sprawa wraca na listę, mimo „nie dotyczy”."""
+    _tylko_zlozenie_jpk(zaleglosci_podmiotu)
+    _odpowiedz(cfg, conn, KLUCZ, "urzad_pisal", "nie")
+    zaleglosci_podmiotu["wynik"] = _zaleglosci()
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
+    decyzja_id = _decyduj(cfg, conn, widok, rodzaj="nie_dotyczy")
+
+    obraz = json.loads(conn.execute("SELECT obraz FROM sytuacja_decyzja WHERE id = ?", (decyzja_id,)).fetchone()[0])
+    assert obraz["bez_sygnalu"] is True
+    assert silnik.wykryj(cfg, conn, dzisiaj=DZIS).wiersze == ()
+
+    _tylko_zlozenie_jpk(zaleglosci_podmiotu)
+
+    wykryte = silnik.wykryj(cfg, conn, dzisiaj=DZIS)
+    assert [w.klucz for w in wykryte.wiersze] == [KLUCZ]
+    assert wykryte.schowane == ()
+
+
+def test_odlozenie_sprawy_z_terminem_dzisiaj_jest_odmowa_z_osobnym_tekstem(cfg, conn, zaleglosci_podmiotu):
+    """Sprawa zgłoszona dziś ma termin dziś. Odłożenie na późniejszy dzień to odmowa z tekstem o terminie dziś.
+    Tekst „wybierz wcześniejszy dzień” byłby ślepą uliczką, bo wcześniejszy dzień odrzuca warunek „później niż dziś”."""
+    zaleglosci_podmiotu["wynik"] = _zaleglosci()
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz="zgloszona:2026-12-23", dzisiaj=DZIS)
+
+    with pytest.raises(BladProgramuError) as blad:
+        _decyduj(cfg, conn, widok, rodzaj="odlozone", przypomnij_od="2026-12-30")
+
+    assert blad.value.kod == "sytuacje.termin_dzis"
+    assert str(blad.value) == "Termin mija dziś, tej sprawy nie można odłożyć."
+    assert _liczba_decyzji(conn) == 0
+
+
+def test_odlozenie_sprawy_bez_terminu_najwyzej_o_siedem_dni(cfg, conn, zaleglosci_podmiotu):
+    """Sprawa bez sygnału okresowego nie ma terminu w danych. Odłożenie na 28.06.2027 (ważność karty) to odmowa z osobnym
+    zdaniem o nieznanym terminie. Na 30.12.2026 (7 dni od dziś) przechodzi."""
+    _tylko_zlozenie_jpk(zaleglosci_podmiotu)
+    _odpowiedz(cfg, conn, KLUCZ, "urzad_pisal", "nie")
+    zaleglosci_podmiotu["wynik"] = _zaleglosci()
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
+
+    with pytest.raises(BladProgramuError) as blad:
+        _decyduj(cfg, conn, widok, rodzaj="odlozone", przypomnij_od="2027-06-28")
+
+    assert blad.value.kod == "sytuacje.odlozenie_bez_terminu"
+    assert str(blad.value) == "Nie znamy terminu tej sprawy, więc odłożyć można najwyżej o 7 dni."
+    assert _liczba_decyzji(conn) == 0
+    assert _decyduj(cfg, conn, widok, rodzaj="odlozone", przypomnij_od="2026-12-30") > 0
 
 
 def test_zmiana_faktu_po_nie_dotyczy_wraca_na_liste(cfg, conn, zaleglosci_podmiotu):
@@ -491,3 +548,4 @@ def test_obraz_decyzji_niesie_podstawy_pewnosc_i_zastrzezenie(jdg):
     assert wyjscie["pewnosc"] == "PRZEPIS_WPROST"
     assert wyjscie["podstawy"]
     assert obraz["zastrzezenie"] == widok.zastrzezenie
+    assert obraz["bez_sygnalu"] is False
