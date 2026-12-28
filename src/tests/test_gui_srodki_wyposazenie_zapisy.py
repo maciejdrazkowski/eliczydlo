@@ -261,3 +261,27 @@ def test_likwidacja_po_odmowie_pozostaje_dostepna_i_nie_rzuca_przy_ponownym_otwa
     ponowne = dialogi_modul.WyposazenieDialog(cfg, watek)
     qtbot.addWidget(ponowne)
     qtbot.waitUntil(lambda: ponowne._tabela.rowCount() == 0, timeout=5000)
+
+
+def test_okno_listy_podaje_id_pozycji_i_oznacza_likwidacje(qtbot, przygotuj, monkeypatch):
+    """Okno pokazuje w pierwszej kolumnie numer pozycji, po którym usługa ją likwiduje (`id`), a nie liczbę
+    porządkową `lp`. Pozycja zlikwidowana ma w nazwie dopisek „(zlikwidowana)”, żeby była widoczna w liście.
+    Ręcznie: wiersz z `lp` 7 i `id` 1 (pierwszy wstawiony w bazie) pokazuje „1”, a nie „7”.
+    Na starym kodzie okno pokazuje `lp`, więc asercja na „1” pada."""
+    cfg, watek, sciezka_bazy = przygotuj()
+    conn = db.polacz(sciezka_bazy)
+    try:
+        conn.execute(
+            "INSERT INTO wyposazenie (lp, data_nabycia, data_przyjecia, numer_dowodu_zakupu, nazwa, cena_nabycia, "
+            "data_likwidacji, przyczyna_likwidacji) VALUES (7, '2026-03-02', '2026-03-05', 'FV 12/03/2026', "
+            "'Monitor 27 cali', '1200.00', '2026-09-30', 'zużycie')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    dialog = dialogi_modul.WyposazenieDialog(cfg, watek)
+    qtbot.addWidget(dialog)
+    qtbot.waitUntil(lambda: dialog._tabela.rowCount() == 1, timeout=5000)
+
+    assert dialog._tabela.item(0, 0).text() == "1"
+    assert "zlikwidowana" in dialog._tabela.item(0, 1).text()
