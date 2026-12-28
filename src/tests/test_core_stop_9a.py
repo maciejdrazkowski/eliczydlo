@@ -53,3 +53,16 @@ def test_komunikat_bledu_wymienia_nip_i_przepis():
     komunikat = str(exc_info.value)
     assert NIP_PRACODAWCY in komunikat
     assert "9a" in komunikat
+
+
+def test_komunikat_wymienia_liniowy_i_ryczalt():
+    """Komunikat mówi o obu formach opodatkowania: liniowym (za cały rok wstecz) i ryczałcie (od dnia przychodu).
+
+    Na starym kodzie komunikat mówi tylko o podatku liniowym, więc asercja na „ryczałt” pada."""
+    with pytest.raises(stop_9a.PodatkiError) as exc_info:
+        stop_9a.sprawdz(NIP_PRACODAWCY, [NIP_PRACODAWCY], potwierdzono=False)
+    komunikat = str(exc_info.value)
+    assert "ryczałt" in komunikat
+    assert "art. 8 ust. 2" in komunikat
+    assert "roku poprzed" in komunikat
+    assert NIP_PRACODAWCY in komunikat
