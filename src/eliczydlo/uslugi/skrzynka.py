@@ -7458,7 +7458,7 @@ def _pozycje_zalegle_pliki(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, .
             kategoria="Do decyzji",
             waga="Wysoki",
             tytul="Plik nie został zapisany na dysku",
-            zdanie=f"Zapis {len(sciezki)} plików nie wyszedł na dysk: {lista}.",
+            zdanie=f"Pliki niezapisane na dysku ({len(sciezki)}): {lista}.",
             termin=None,
             termin_tekst="",
             zrodlo="Dziennik",

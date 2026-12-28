@@ -479,7 +479,7 @@ def _policz_pozycja_zalegle(conn: sqlite3.Connection, *, sprawdzono_tekst: str) 
         obszar="Zaległe pliki",
         status="uwaga",
         szczegoly=(
-            f"Zapis {len(sciezki)} plików nie wyszedł na dysk: {lista}. Centrum systemu > Diagnostyka, "
+            f"Pliki niezapisane na dysku ({len(sciezki)}): {lista}. Centrum systemu > Diagnostyka, "
             "przycisk „Zapisz zaległe pliki”."
         ),
         sprawdzono_tekst=sprawdzono_tekst,
