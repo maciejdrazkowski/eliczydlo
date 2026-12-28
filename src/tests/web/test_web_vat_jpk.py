@@ -2443,6 +2443,42 @@ def test_kurs_z_nieczytelnym_rokiem_to_400_i_nic_nie_jest_zlecane(klient, konto,
     assert wiersze(ustawienia, "SELECT id FROM kolejka_zadan") == []
 
 
+@pokrywa_mutacje("potwierdz_kurs_malego_podatnika")
+def test_zakonczony_kurs_na_stronie_vat_odnawia_token_formularza(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    """Kurs 2027 zlecony z formularza, worker zapisuje 4,3770. Odpytanie `/zadania/{token}?odnow=tok-wynik-kurs` po
+    zakończeniu niesie nowy token w polu `tok-wynik-kurs` (hx-swap-oob), więc kolejne pobranie to nowe zadanie.
+    Przed poprawką odpowiedź nie niosła tego tokenu: formularz został z tym samym i wracał na 409."""
+    from decimal import Decimal
+
+    from eliczydlo.kursy import nbp
+    from eliczydlo.kursy.nbp import WynikKursu
+    from eliczydlo.worker import petla
+
+    def kurs_dnia(waluta, dzien, client=None):
+        return WynikKursu(
+            waluta="EUR",
+            na_dzien=dzien,
+            kurs=Decimal("4.3770"),
+            tabela="193/A/NBP/2026",
+            data_publikacji=dzien,
+        )
+
+    monkeypatch.setattr(nbp, "kurs_dnia", kurs_dnia)
+    token = TOKEN_EKRANU + "k-odnow"
+    odp = klient.post("/vat-jpk/kurs", data={"csrf": csrf_sesji, "token_operacji": token, "rok": "2027"})
+    assert odp.status_code == 200, odp.text
+    assert f"/zadania/{token}?odnow=tok-wynik-kurs" in odp.text
+    assert petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa) is not None
+
+    stan = klient.get(f"/zadania/{token}", params={"odnow": "tok-wynik-kurs"})
+
+    assert stan.status_code == 200, stan.text
+    nowy = re.search(r'id="tok-wynik-kurs" name="token_operacji" value="([^"]+)" hx-swap-oob', stan.text)
+    assert nowy is not None and nowy.group(1) != token
+
+
 def test_konflikt_tokenu_kursu_daje_nowy_token_i_poprawione_wyslanie_zleca(klient, konto, csrf_sesji, ustawienia):
     """Ten sam token z innym rokiem to konflikt kolejki (409). Odpowiedź niesie nowy token (hx-swap-oob), więc
     poprawione wysłanie zleca drugie zadanie. Przed poprawką formularz został z tym samym tokenem i każde
