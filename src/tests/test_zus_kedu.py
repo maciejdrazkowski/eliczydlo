@@ -2060,3 +2060,16 @@ def test_kwiecien_jdg_niezaplacona_skladka_jest_w_wydruku_dra(tmp_path, monkeypa
     assert "UWAGA: Składka społeczna właściciela nie jest zapłacona w całości za: 2025-12." in uslugi_zus.opis_wyniku(
         wynik
     )
+
+
+def test_uwaga_o_niezaplaconej_skladce_mowi_o_roku_zaplaty_wplaty(tmp_path, monkeypatch):
+    """Zdanie przy niezapłaconej składce mówi, że wpłata wchodzi w odliczenie roku, w którym została zapłacona.
+    Ręcznie: grudzień 2025 zapłacony w 2027 nie zmienia DRA za kwiecień 2027, bo odliczenie jest kasowe.
+    Przed poprawką zdanie kazało tylko „przelicz DRA za kwiecień”, co sugerowało, że kwota się zmieni."""
+    from eliczydlo.uslugi import zus as uslugi_zus_mod
+
+    zdanie = uslugi_zus_mod._uwaga_niezaplaconych(("2025-12",))
+
+    assert "dopisz brakującą wpłatę" in zdanie
+    assert "wpłata z dniem w roku dochodu" in zdanie
+    assert "wpłata późniejsza wejdzie do odliczenia w roku zapłaty" in zdanie

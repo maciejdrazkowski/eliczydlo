@@ -290,3 +290,21 @@ def test_potwierdzenie_korekty_dra_czysci_sie_po_udanym_zapisie(qtbot, tmp_path,
     panel._przycisk_wpis.click()
     qtbot.waitUntil(lambda: "Zapisano wpis wspólnika" in panel._komunikat.text(), timeout=10000)
     assert panel._potwierdzenie_okresu.isChecked() is False
+
+
+def test_wyczysc_odznacza_wszystkie_trzy_potwierdzenia_poprawki(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    """Zaznaczone „popraw tytuł od początku”, potwierdzenie korekty DRA i „zgłoszenie nieaktualne” nie mogą
+    przejść do innej firmy po `wyczysc()`. Przed poprawką `wyczysc` czyścił pola daty, a trzy pola zaznaczeń
+    zostawały zaznaczone, więc poprawka w drugiej firmie szła z cudzą zgodą."""
+    cfg, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_wspolnik
+    panel._tytul_od_poczatku.setChecked(True)
+    panel._potwierdzenie_tytulu.setChecked(True)
+    panel._zgloszenie_nieaktualne.setChecked(True)
+
+    panel.wyczysc()
+
+    assert panel._tytul_od_poczatku.isChecked() is False
+    assert panel._potwierdzenie_tytulu.isChecked() is False
+    assert panel._zgloszenie_nieaktualne.isChecked() is False

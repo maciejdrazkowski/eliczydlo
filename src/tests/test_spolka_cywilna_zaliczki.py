@@ -692,3 +692,70 @@ def test_udzial_bez_konca_odmawia_bo_konca_nie_ma(conn, cfg):
         )
     assert blad.value.kod == "spolka.okres_zly"
     assert conn.execute("SELECT obowiazuje_do FROM wspolnik_spolki WHERE id = 1").fetchone()[0] is None
+
+
+def _dwoch_wspolnikow_od_10_lutego(cfg: Konfiguracja, conn: sqlite3.Connection) -> None:
+    """Dwa udziały po 1/2, każdy od 10.02.2027 (w środku miesiąca), składki zero za wszystkie miesiące od stycznia."""
+    for nazwa in ("Wspólnik A", "Wspólnik B"):
+        uslugi_spolka.dodaj_wspolnika(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("test spółki"),
+            nazwa=nazwa,
+            udzial=Fraction(1, 2),
+            forma_opodatkowania="liniowy",
+            obowiazuje_od=date(2027, 2, 10),
+        )
+    _skladki_zero(cfg, conn, ("2027-01", "2027-02", "2027-03"))
+
+
+def test_wspolnik_od_polowy_miesiaca_nie_przesuwa_zaliczki_na_nastepny_miesiac(conn, cfg):
+    """Wspólnicy po 1/2 od 10.02.2027, przychód luty 10 000,00 zł i marzec 20 000,00 zł, składki zero.
+    Ręcznie: luty to udział 5 000 zł, zaliczka 19 % = 950 zł. Marzec narastająco 30 000 zł, udział 15 000 zł,
+    zaliczka narastająco 2 850 zł, minus 950 zł zapisane za luty = 1 900 zł. Luty nie jest wpisany, więc
+    marzec odmawia z kodem `spolka.zaliczki_luka` i wymienia 2027-02. Przed poprawką luty nie był luką:
+    obowiązywanie sprawdzano na 1. dzień miesiąca (1.02, gdy wspólnik wchodzi 10.02), więc zaliczka
+    za marzec zapisałaby 2 850 zł i zjadłaby luty."""
+    _przychod(conn, "2027-02", "10000.00")
+    _przychod(conn, "2027-03", "20000.00")
+    _dwoch_wspolnikow_od_10_lutego(cfg, conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-03")
+
+    assert blad.value.kod == "spolka.zaliczki_luka"
+    assert "2027-02" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM zaliczka_wspolnika").fetchone()[0] == 0
+
+
+def test_zaliczka_za_luty_od_polowy_miesiaca_wchodzi_do_marca_bez_zmiany(conn, cfg):
+    """Ta sama scena, ale luty policzony pierwszy: zaliczka za luty 950,00 zł na każdego wspólnika, potem marzec
+    po odjęciu 950,00 zł, czyli 1 900,00 zł każdemu. Sprawdzam kwoty, nie tylko brak odmowy."""
+    _przychod(conn, "2027-02", "10000.00")
+    _przychod(conn, "2027-03", "20000.00")
+    _dwoch_wspolnikow_od_10_lutego(cfg, conn)
+
+    luty = uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-02")
+    marzec = uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-03")
+
+    assert [z.zaliczka for z in luty] == [Decimal("950"), Decimal("950")]
+    assert [z.zaliczka for z in marzec] == [Decimal("1900"), Decimal("1900")]
+
+
+def test_spozniony_przychod_styczniowy_wymienia_tylko_miesiace_z_luka(conn, cfg):
+    """Dwa wspólnicy po 1/2 od 1.01.2027, składki zero. Styczeń: koszt 1 000 zł, spóźniony przychód 3 000 zł,
+    dochód 2 000 zł. Luty: przychód 500 zł, dochód narastający 2 500 zł. Marzec: przychód 20 000 zł, dochód
+    narastający 22 500 zł. Zaliczki za styczeń i luty nie są zapisane, a dochód narastający w obu miesiącach jest
+    dodatni, więc zaliczka za marzec odmawia i wymienia oba miesiące: 2027-01 i 2027-02."""
+    _koszt_zakupu(conn, nr="K-sty", netto=1000.0, kolumna="15", miesiac="2027-01")
+    _przychod(conn, "2027-01", "3000.00")
+    _przychod(conn, "2027-02", "500.00")
+    _przychod(conn, "2027-03", "20000.00")
+    _dwoch_wspolnikow(cfg, conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-03")
+
+    assert blad.value.kod == "spolka.zaliczki_luka"
+    assert "2027-01" in str(blad.value)
+    assert "2027-02" in str(blad.value)

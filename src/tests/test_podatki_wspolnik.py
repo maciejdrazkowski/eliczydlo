@@ -32,7 +32,7 @@ from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus.kedu import PRZESTRZEN_NAZW
-from tests.conftest import oznacz_podmiot
+from tests.conftest import kontekst_testowy, oznacz_podmiot
 from tests.dane_zgloszenia import SQL_DANE_OSOBY
 from tests.test_zus_kedu_platnika import _cfg
 
@@ -854,3 +854,106 @@ def test_zdjecie_zgloszenia_mowi_co_zdjeto_i_ze_trzeba_przygotowac_nowe(tmp_path
     )
 
     assert uwagi[0] == "Zdjęto ZUA za ten okres; plik ZUA.xml.nieaktualny. Przygotuj zgłoszenie ponownie."
+
+
+def test_poprawa_od_poczatku_w_korekcie_dra_wymienia_tylko_miesiace_z_inna_odpowiedzia(tmp_path, conn, kontekst):
+    """Okres od 1.03.2026, tytuł `jdg` wybrany 10.07.2026 (obowiązuje od marca), potem zwykła zmiana na `wspolnik`
+    od 1.08.2026. Wpłaty składek za marzec i sierpień. Poprawka od początku na `jdg` zmienia tylko sierpień,
+    bo marzec już ma `jdg`. Komunikat ma wymienić wyłącznie 2026-08. Przed poprawką lista brała wszystkie
+    rozliczone miesiące okresu, czyli 2026-03 i 2026-08, więc asercja na samo 2026-08 padała."""
+    _wlasciciel(conn)
+    okres_id = podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2026, 3, 1), obowiazuje_do=None)
+    podatki_wspolnik.ustaw_tytul_skladek(conn, tytul_skladek="jdg", dzis=date(2026, 7, 10))
+    podatki_wspolnik.ustaw_tytul_skladek(conn, tytul_skladek="wspolnik", dzis=date(2026, 8, 5))
+    for okres in ("2026-03", "2026-08"):
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+            data_wplaty=date(2026, 9, 10),
+            okres=okres,
+            kwota=Decimal("100.00"),
+        )
+    conn.commit()
+    okres = podatki_wspolnik.okres_do_zgloszenia(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as odmowa:
+        uslugi_podatki.ustaw_tytul_skladek_wspolnika(
+            _cfg(tmp_path, forma="jdg"), conn, kontekst=kontekst, tytul_skladek_tekst="jdg", dzis=date(2026, 9, 1), od_poczatku=True
+        )
+    assert odmowa.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
+    assert "2026-08" in str(odmowa.value)
+    assert "2026-03" not in str(odmowa.value)
+    assert okres.id == okres_id
+
+
+def test_poprawa_od_poczatku_bez_zmiany_miesiaca_nie_wymaga_korekty(tmp_path, conn, kontekst):
+    """Okres od 1.03.2026, tytuł `jdg` ustawiony 10.07.2026 i wpłata za marzec. Poprawka od początku na `jdg`
+    nie zmienia niczego (wszystkie miesiące już mają `jdg`), więc lista do korekty jest pusta i zdanie nie ma
+    dopisku o korekcie DRA. Przed poprawką dopisek pojawiał się dla każdej wpłaty w okresie."""
+    _wlasciciel(conn)
+    okres_id = podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2026, 3, 1), obowiazuje_do=None)
+    podatki_wspolnik.ustaw_tytul_skladek(conn, tytul_skladek="jdg", dzis=date(2026, 7, 10))
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 8, 10),
+        okres="2026-03",
+        kwota=Decimal("100.00"),
+    )
+    conn.commit()
+
+    zdanie = uslugi_podatki.ustaw_tytul_skladek_wspolnika(
+        _cfg(tmp_path, forma="jdg"), conn, kontekst=kontekst, tytul_skladek_tekst="jdg", od_poczatku=True,
+        potwierdzam_korekte_dra=False, dzis=date(2026, 9, 1),
+    )
+
+    assert "korektę DRA" not in zdanie
+    assert zdanie == (
+        f"Zapisano tytuł składek w okresie wspólnika nr {okres_id} od 2026-03, wcześniejsze miesiące zostają przy poprzednim."
+    )
+
+
+def test_zdjecie_zgloszenia_nie_zostawia_nieaktualnego_pliku_bez_komunikatu(tmp_path, conn, kontekst):
+    """Komunikat o zdjęciu zgłoszenia mówi o każdym pliku osobno. Przy dwóch zgłoszeniach (ZUA i ZZA) za jeden okres
+    zdanie wymienia oba pliki, każdy z dopiskiem `.nieaktualny`, i prosi o przygotowanie obu ponownie."""
+    _wlasciciel(conn)
+    okres_id = podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2026, 3, 1), obowiazuje_do=None)
+    zua = tmp_path / "ZUA.xml"
+    zza = tmp_path / "ZZA.xml"
+    zua.write_text("<zgloszenie/>", encoding="utf-8")
+    zza.write_text("<zgloszenie/>", encoding="utf-8")
+    conn.execute(
+        "INSERT INTO wspolnik_zgloszenie (okres_id, rodzaj, sciezka) VALUES (?, 'ZUA', ?), (?, 'ZZA', ?)",
+        (okres_id, str(zua), okres_id, str(zza)),
+    )
+    conn.commit()
+    cfg = _cfg(tmp_path, forma="jdg")
+
+    _, uwagi = uslugi_podatki.popraw_okres_wspolnika(
+        cfg, conn, kontekst=kontekst, okres_id=okres_id,
+        obowiazuje_od_tekst="2026-03-15", obowiazuje_do_tekst="",
+        zgloszenie_niewyslane_albo_skorygowane=True,
+    )
+
+    assert uwagi[0] == "Zdjęto ZUA za ten okres; plik ZUA.xml.nieaktualny. Przygotuj zgłoszenie ponownie."
+    assert uwagi[1] == "Zdjęto ZZA za ten okres; plik ZZA.xml.nieaktualny. Przygotuj zgłoszenie ponownie."
+    assert len(uwagi) == 2
+
+
+def test_odmowa_od_poczatku_za_dra_nazywa_pole_w_oknie_i_na_stronie(conn):
+    """Odmowa zmiany tytułu od początku za złożoną DRA mówi, którego zaznaczenia użyć w oknie i na stronie
+    (`Popraw tytuł od początku okresu`), a nie tylko flagę CLI. Przed poprawką komunikat pisał wyłącznie
+    o `--od-poczatku`, więc użytkownik ze strony nie wiedział, co odznaczyć."""
+    _wlasciciel(conn)
+    podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2026, 3, 1), obowiazuje_do=None)
+    podatki_wspolnik.ustaw_tytul_skladek(conn, tytul_skladek="jdg", dzis=date(2026, 7, 10))
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst_testowy("t"), kanal="zus_dra", rodzaj="ZUS DRA", okres="2026-05", zlozono="2026-06-10 10:00"
+    )
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as odmowa:
+        podatki_wspolnik.sprawdz_dra_przed_zmiana_tytulu_od_poczatku(conn, podatki_wspolnik.okres_do_zgloszenia(conn))
+
+    assert "Popraw tytuł od początku okresu" in str(odmowa.value)
+    assert "--od-poczatku" in str(odmowa.value)

@@ -1345,3 +1345,35 @@ def test_cli_wpis_kasowy_pokazuje_zdanie_z_uslugi(tmp_path, capsys):
         f"Zapisano metodę kasową wpisu KPiR nr {wpis} (Lp. 1, 2027-02-10, kontrahent PL1234567890, "
         "przychód -500 zł): tak."
     ) in capsys.readouterr().out
+
+
+def test_ustaw_wpis_kasowy_dla_kosztu_w_zawieszeniu_to_odmowa(miesieczny):
+    """Odpowiedź o metodzie kasowej dotyczy tylko sprzedaży (korekta albo faktura zaliczkowa). Wpis kosztowy
+    z datą w zawieszeniu nie ma czego rozstrzygać: odmowa bez zapisu, zanim „tak” z pomyłki wyda się potwierdzeniem.
+    Przed poprawką usługa potwierdzała zapis, a roczne rozliczenie dalej odmawiało o właściwy wpis."""
+    cfg, conn = miesieczny
+    _wpisz(conn, "2027-02-01", "2027-03-31")
+    wpis = _wpis_kpir(conn, "2027-02-10", "-500")
+    conn.execute("UPDATE kpir_wpis SET zrodlo_typ = 'faktura_zakupu' WHERE id = ?", (wpis,))
+
+    with pytest.raises(NieprawidloweDaneError, match="nie jest sprzedażą"):
+        uslugi_zawieszenie.ustaw_wpis_kasowy(cfg, conn, kontekst_testowy(), kpir_wpis_id=wpis, kasowy=True)
+    assert conn.execute("SELECT COUNT(*) FROM zawieszenie_wpis_kasowy").fetchone()[0] == 0
+
+
+def test_ustaw_wpis_kasowy_dla_zwyklej_faktury_fv_to_odmowa(miesieczny):
+    """Zwykła faktura FV nie wymaga odpowiedzi o metodzie: seria FV ma własną regułę terminu i metody. Wpis
+    sprzedaży z tą serią też dostaje odmowę, bo odpowiedź dotyczy tylko korekty albo faktury zaliczkowej."""
+    cfg, conn = miesieczny
+    _wpisz(conn, "2027-02-01", "2027-03-31")
+    wpis = _wpis_kpir(conn, "2027-02-10", "1000")
+    conn.execute("UPDATE kpir_wpis SET zrodlo_typ = 'faktura_sprzedazy' WHERE id = ?", (wpis,))
+    conn.execute(
+        "INSERT INTO faktura_sprzedazy (id, numer, rok, nr_w_roku, seria, data_wystawienia, data_sprzedazy, "
+        "usluga_budowlana) VALUES (1, 'FV/2027/1', 2027, 1, 'FV', '2027-02-10', '2027-02-10', 0)"
+    )
+    conn.execute("UPDATE kpir_wpis SET zrodlo_id = 1 WHERE id = ?", (wpis,))
+
+    with pytest.raises(NieprawidloweDaneError, match="nie jest sprzedażą"):
+        uslugi_zawieszenie.ustaw_wpis_kasowy(cfg, conn, kontekst_testowy(), kpir_wpis_id=wpis, kasowy=False)
+    assert conn.execute("SELECT COUNT(*) FROM zawieszenie_wpis_kasowy").fetchone()[0] == 0
