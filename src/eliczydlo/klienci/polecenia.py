@@ -5924,6 +5924,7 @@ def zakoncz_wspolnika_spolki(
     kontekst: Kontekst,
     wspolnik_id: int,
     obowiazuje_do: str,
+    bez_konca: bool = False,
 ) -> uslugi_spolka.Wspolnik:
     """Zakończenie udziału wspólnika: ta sama usługa co `spolka wspolnik zakoncz`."""
     return uslugi_spolka.zakoncz_wspolnika_z_napisu(
@@ -5932,6 +5933,7 @@ def zakoncz_wspolnika_spolki(
         kontekst=kontekst,
         wspolnik_id=wspolnik_id,
         obowiazuje_do=obowiazuje_do,
+        bez_konca=bez_konca,
     )
 
 

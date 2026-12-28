@@ -22548,8 +22548,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "zakoncz", help="zakończ udział wspólnika: ostatni dzień, w którym udział obowiązuje"
     )
     spolka_wspolnik_zakoncz_parser.add_argument("--id", type=int, required=True, help="numer wspólnika z `spolka wspolnik lista`")
-    spolka_wspolnik_zakoncz_parser.add_argument(
-        "--do-dnia", required=True, metavar="RRRR-MM-DD", help="ostatni dzień, w którym udział obowiązuje"
+    grupa_koniec = spolka_wspolnik_zakoncz_parser.add_mutually_exclusive_group(required=True)
+    grupa_koniec.add_argument(
+        "--do-dnia", metavar="RRRR-MM-DD", help="ostatni dzień, w którym udział obowiązuje"
+    )
+    grupa_koniec.add_argument(
+        "--bez-konca", action="store_true", help="usuwa koniec udziału wpisany omyłkowo (udział bez końca)"
     )
     spolka_wspolnik_usun_parser = spolka_wspolnik_sub.add_parser(
         "usun", help="usuń wpis wspólnika dopisany przez pomyłkę (odmawia, gdy są zapisane zaliczki tego roku)"
@@ -30826,13 +30830,17 @@ def _polecenie_spolka_wspolnik_zakoncz(args: argparse.Namespace) -> int:
             conn,
             kontekst=_kontekst(cfg, "spolka wspolnik zakoncz"),
             wspolnik_id=args.id,
-            obowiazuje_do=args.do_dnia,
+            obowiazuje_do=args.do_dnia or "",
+            bez_konca=args.bez_konca,
         )
     except (ValueError, NieprawidloweDaneError, KonfiguracjaError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
-    print(f"Zakończono udział wspólnika id={wspolnik.id} {wspolnik.nazwa} z dniem {args.do_dnia}.")
+    if args.bez_konca:
+        print(f"Usunięto koniec udziału wspólnika {wspolnik.nazwa}.")
+    else:
+        print(f"Zakończono udział wspólnika id={wspolnik.id} {wspolnik.nazwa} z dniem {args.do_dnia}.")
     conn.close()
     return 0
 

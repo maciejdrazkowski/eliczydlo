@@ -364,11 +364,12 @@ def zakoncz_wspolnika(
     conn: sqlite3.Connection,
     *,
     wspolnik_id: int,
-    obowiazuje_do: date,
+    obowiazuje_do: date | None,
     kontekst: Kontekst,
 ) -> Wspolnik:
-    """Ostatni dzień udziału wspólnika (wyjście ze spółki albo koniec udziału). Odmawia, gdy wiersz nie ma
-    początku okresu, gdy koniec wypada przed początkiem albo gdy zmieniłby dzień w roku z zapisanymi zaliczkami."""
+    """Ostatni dzień udziału wspólnika (wyjście ze spółki albo koniec udziału). `None` zdejmuje koniec i zostawia
+    udział bez końca, np. po omyłkowym wpisie daty. Odmawia, gdy wiersz nie ma początku okresu, gdy koniec wypada
+    przed początkiem albo gdy zmieniłby dzień w roku z zapisanymi zaliczkami."""
     stary = _wspolnik_po_id(conn, wspolnik_id)
     if stary.obowiazuje_od is None:
         raise NieprawidloweDaneError(
@@ -376,7 +377,7 @@ def zakoncz_wspolnika(
             "go: `spolka wspolnik popraw --od-dnia`.",
             kod="spolka.wspolnik_bez_okresu",
         )
-    if obowiazuje_do < stary.obowiazuje_od:
+    if obowiazuje_do is not None and obowiazuje_do < stary.obowiazuje_od:
         raise NieprawidloweDaneError(
             f"Koniec okresu {obowiazuje_do.isoformat()} wypada przed początkiem {stary.obowiazuje_od.isoformat()}.",
             kod="spolka.okres_zly",
@@ -393,7 +394,7 @@ def zakoncz_wspolnika(
     with transakcja(conn):
         conn.execute(
             "UPDATE wspolnik_spolki SET obowiazuje_do = ? WHERE id = ?",
-            (obowiazuje_do.isoformat(), wspolnik_id),
+            (None if obowiazuje_do is None else obowiazuje_do.isoformat(), wspolnik_id),
         )
         dziennik.zapisz(
             conn,

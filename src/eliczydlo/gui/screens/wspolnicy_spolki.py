@@ -8,6 +8,7 @@ Niczego nie liczy: wpis, odmowy i zaliczki idą z adapterów `gui.polecenia`, te
 from __future__ import annotations
 
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QHBoxLayout,
     QLabel,
@@ -102,6 +103,9 @@ class EkranWspolnicySpolki(QWidget):
         self._do = QLineEdit()
         self._do.setObjectName("wspolnik_do")
         self._do.setPlaceholderText("do, RRRR-MM-DD (puste przy zakończeniu odmawia)")
+        self._bez_konca = QCheckBox("udział bez końca")
+        self._bez_konca.setObjectName("wspolnik_bez_konca")
+        self._komunikat = QLabel("")
         self._przycisk_popraw = QPushButton("Popraw wybranego")
         self._przycisk_zakoncz = QPushButton("Zakończ wybranego")
         self._przycisk_usun = QPushButton("Usuń wybranego (pomyłka)")
@@ -145,8 +149,10 @@ class EkranWspolnicySpolki(QWidget):
         poprawka.addWidget(self._popraw_od)
         poprawka.addWidget(QLabel("Do:"))
         poprawka.addWidget(self._do)
+        poprawka.addWidget(self._bez_konca)
         poprawka.addWidget(self._przycisk_popraw)
         poprawka.addWidget(self._przycisk_zakoncz)
+        poprawka.addWidget(self._komunikat)
         poprawka.addWidget(self._przycisk_usun)
 
         miesiac = QHBoxLayout()
@@ -255,6 +261,7 @@ class EkranWspolnicySpolki(QWidget):
             polecenia.zakoncz_wspolnika_spolki,
             wspolnik_id=wspolnik_id,
             obowiazuje_do=self._do.text().strip(),
+            bez_konca=self._bez_konca.isChecked(),
             opis="Zakończenie udziału wspólnika spółki cywilnej",
         )
 
@@ -349,7 +356,14 @@ class EkranWspolnicySpolki(QWidget):
             self._forma.setCurrentIndex(0)
             self.odswiez_liste()
         elif id_polecenia in (_POL_POPRAW, _POL_ZAKONCZ, _POL_USUN):
+            if id_polecenia == _POL_ZAKONCZ:
+                # Bez końca wspólnik wraca z `obowiazuje_do` puste: inny komunikat niż przy zakończeniu datą.
+                if wynik.obowiazuje_do is None:  # type: ignore[attr-defined]
+                    self._komunikat.setText(f"Usunięto koniec udziału wspólnika {wynik.nazwa}.")  # type: ignore[attr-defined]
+                else:
+                    self._komunikat.setText(f"Zakończono udział wspólnika {wynik.nazwa}.")  # type: ignore[attr-defined]
             self._do.clear()
+            self._bez_konca.setChecked(False)
             self.odswiez_liste()
         elif id_polecenia == _POL_ZALICZKI:
             self._pokaz_zaliczki(wynik)  # type: ignore[arg-type]
@@ -391,6 +405,7 @@ class EkranWspolnicySpolki(QWidget):
         if self._wybor.currentData() != poprzedni:
             # Kwoty składek i data „Do” należały do poprzedniego wspólnika, więc nie idą za nowym wyborem.
             self._do.clear()
+            self._bez_konca.setChecked(False)
             self._skladki_spoleczne.clear()
             self._skladki_zdrowotna.clear()
             self._wybrano_wspolnika(indeks)
@@ -438,6 +453,7 @@ class EkranWspolnicySpolki(QWidget):
         self._udzial.clear()
         self._od.clear()
         self._do.clear()
+        self._bez_konca.setChecked(False)
         self._wybor.clear()
         self._popraw_udzial.clear()
         self._popraw_od.clear()
