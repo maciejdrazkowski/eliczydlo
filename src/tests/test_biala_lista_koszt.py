@@ -193,6 +193,33 @@ def test_transakcja_rowno_15000_nie_podlega_ocenie():
     assert wynik.ostrzezenia == ()
 
 
+def test_suma_wylaczen_nie_przekracza_kosztu_faktury():
+    """Faktura 15.12.2026 na 24 600 zł brutto, koszt 20 000 zł (netto, bez odliczonego VAT). Dwie zapłaty po 24 600 zł
+    na rachunek spoza wykazu, dostawca czynny, bez ZAW-NR. Każda dawałaby udział 24 600 × 20 000 / 24 600 = 20 000 zł,
+    ale koszt jest jeden: wyłączenia razem to 20 000 zł, a druga zapłata nie ma już czego zmniejszyć.
+    Dziś suma wychodzi 40 000 zł."""
+    wynik = komunikat_kosztu(
+        brutto=Decimal("24600"),
+        koszt=Decimal("20000"),
+        data_wystawienia=_PRZED,
+        platnosci=[_plat(date(2026, 12, 15), "24600"), _plat(date(2026, 12, 20), "24600")],
+    )
+    assert wynik.wylaczenia == ((2026, 12, Decimal("20000")),)
+
+
+def test_przydzial_kosztu_idzie_od_wczesniejszej_zaplaty():
+    """Te same 20 000 zł kosztu i dwie zapłaty po 24 600 zł, ale podane w odwrotnej kolejności. Koszt dostaje
+    wcześniejsza zapłata (listopad, 20 000 zł), a późniejsza w grudniu nie wyłącza nic i nie pojawia się
+    dla niej wiersz z zerem. Dziś kolejność listy decyduje o miesiącu i wychodzą dwa wyłączenia po 20 000 zł."""
+    wynik = komunikat_kosztu(
+        brutto=Decimal("24600"),
+        koszt=Decimal("20000"),
+        data_wystawienia=_PRZED,
+        platnosci=[_plat(date(2026, 12, 20), "24600"), _plat(date(2026, 11, 10), "24600")],
+    )
+    assert wynik.wylaczenia == ((2026, 11, Decimal("20000")),)
+
+
 def test_platnosc_nieznanego_rachunku_jest_traktowana_jak_spoza_wykazu():
     """Brak pozytywnego sprawdzenia w dniu zlecenia to brak wiedzy, nie zgoda:
     przed 1.01.2027 bez ZAW-NR koszt wypada."""
