@@ -399,9 +399,8 @@ def test_kazdy_plik_katalogu_kart_jest_na_liscie_pakietu_okna() -> None:
 
 
 def _karta_z_liczeniami(tmp_path: Path, liczenia: str) -> ks.Karta:
-    """Baza T01 z inną listą liczeń. Bloki `[[liczenia]]` zastępują ten z bazy."""
-    tekst = BAZA.split("[[liczenia]]")[0] + liczenia + "\n[[wyjscia]]" + BAZA.split("[[wyjscia]]", 1)[1]
-    return _karta(tmp_path, tekst)
+    """Baza T01 z dopisanymi liczeniami; `kwota_sprawy` z bazy zostaje, żeby `{kwota_sprawy}` w wyjściu miał liczenie."""
+    return _karta(tmp_path, BAZA + liczenia)
 
 
 def test_suma_nie_moze_laczyc_sankcji_vat_z_podwyzszona_stawka(tmp_path: Path) -> None:

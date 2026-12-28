@@ -11,6 +11,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 from eliczydlo.podatki import rejestr_regul as rr
+from eliczydlo.uslugi import zaleglosci as uz
 from eliczydlo.uslugi.sytuacje import wykrywacze as sy_wykrywacze
 from eliczydlo.uslugi.sytuacje import wyliczenia as sl
 
@@ -190,7 +191,7 @@ def test_podwyzszona_stawka_30000_tak_24000_nie():
     wynik_mniej = sl.LICZYDLA["podwyzszona_stawka"](_stan_firmy("jdg_kpir"), mniej, {"naleznosc": "90000"}, {"naleznosc_z": "naleznosc"}, {})
 
     assert wynik_mniej.kwota is None
-    assert wynik_mniej.powod == "Warunki podwyższonej stawki nie są spełnione."
+    assert "25 %" in wynik_mniej.powod and "pięciokrotn" in wynik_mniej.powod
 
 
 def test_podwyzszona_stawka_spolka_ma_dopisek_o_dodatkowym_zobowiazaniu():
@@ -261,47 +262,31 @@ def test_zaleglosc_z_kilkoma_terminami_daje_nie_wiadomo_w_trzech_liczydlach():
         assert wynik.powod == NIE_LICZYMY_JEDNA_DATA, rodzaj
 
 
-def test_dni_robocze_pomijaja_weekendy_i_swieta():
-    # 11.01.2027 to poniedziałek. Trzy dni robocze po nim: 12 (wt), 13 (śr), 14 (czw), więc 14.01.2027.
-    # Po 14.01.2027: 15 (pt), 18 (pon), 19 (wt), więc 19.01.2027. Dzień wolny 6.01 nie wchodzi w okno.
-    parametry = {"od_z": "od", "dni": "3"}
-    wynik = sl.LICZYDLA["dni_robocze"](_stan_firmy("jdg_kpir"), _sprawa(None), {"od": "2027-01-11"}, parametry, {})
-    wynik_2 = sl.LICZYDLA["dni_robocze"](_stan_firmy("jdg_kpir"), _sprawa(None), {"od": "2027-01-14"}, parametry, {})
-
-    assert wynik.dzien == date(2027, 1, 14)
-    assert wynik_2.dzien == date(2027, 1, 19)
-
-
-def test_kara_z_widelca_minimalnego_wynagrodzenia():
-    # Czyn 25.11.2026, minimalne wynagrodzenie 4 806 zł: 1/10 = 480,60 zł.
-    wynik = sl.LICZYDLA["kara"](
-        _stan_firmy("jdg_kpir"), _sprawa(None), {"dzien": "2026-11-25"}, {"dzien_z": "dzien", "pole": "grzywna_od"}, {}
-    )
-
-    assert wynik.kwota == Decimal("480.60")
-
-
-def test_udzial_to_kwota_razy_ulamek_z_rejestru():
-    # Zaniżenie 8 000 zł × 30 % (sankcja pełna, art. 112b ust. 1) = 2 400 zł.
-    wynik = sl.LICZYDLA["udzial"](
-        _stan_firmy("sp_zoo"), _sprawa(Decimal("8000")), {}, {"klucz": rr.SANKCJA_VAT_PELNA}, {}
-    )
-
-    assert wynik.kwota == Decimal("2400.00")
-
-
-def _zaleglosc_z_transza(termin: date, transze: tuple[tuple[date, Decimal], ...] | None = None, **pola):
-    """Zaległość bez bazy: jedna transza na dzień `termin`, chyba że podano `transze`. Pola to odsetki i obowiązek."""
-    return SimpleNamespace(
-        obowiazek=pola.get("obowiazek", "VAT"),
-        transze=transze if transze is not None else ((termin, Decimal("3000")),),
-        odsetki=pola.get("odsetki"),
-        odsetki_odmowa="",
-        powod_odsetek="",
+def _zaleglosc_z_transza(
+    termin: date,
+    *,
+    kwota: Decimal = Decimal("3000"),
+    transze: tuple[tuple[date, Decimal], ...] | None = None,
+    obowiazek: str = "VAT",
+    odsetki_do: date | None = None,
+) -> uz.Zaleglosc:
+    """Prawdziwa `Zaleglosc` bez bazy: jedna transza na `termin` o kwocie `kwota`, chyba że podano `transze`."""
+    return uz.Zaleglosc(
+        obowiazek=obowiazek,
+        czego_brak="wpłata",
+        okres="2026-11",
+        termin=termin,
+        termin_ustawowy=termin,
+        dni_po_terminie=0,
+        brakuje=kwota,
+        zdanie="Zaległość testowa.",
+        naprawa="",
+        transze=transze if transze is not None else ((termin, kwota),),
+        odsetki_do=odsetki_do,
     )
 
 
-def _sprawa_z_zaleglosci(zaleglosc, *, kwota: Decimal, termin: date, powod_odsetek: str = "", okres: str = "2026-11"):
+def _sprawa_z_zaleglosci(zaleglosc, *, kwota, termin, powod_odsetek: str = "", okres: str = "2026-11"):
     return sy_wykrywacze.Trafienie(
         karta="B01",
         klucz=f"VAT:{okres}",
@@ -323,21 +308,21 @@ def test_podwyzszona_stawka_liczy_prog_z_dnia_po_terminie_w_roku_terminu():
     # Termin 28.12.2026, dzień po terminie 29.12.2026, rok 2026: minimalne 4 806 zł, próg 5 × = 24 030 zł.
     # Dziś jest 5.01.2027, więc gdyby program brał dziś, próg byłby z 2027 r. (24 750 zł) i zaniżenie 24 500 zł
     # by go nie spełniało. Zaniżenie 24 500 zł przekracza 24 030 zł, więc warunki są spełnione.
-    zaleglosc = _zaleglosc_z_transza(date(2026, 12, 28))
+    zaleglosc = _zaleglosc_z_transza(date(2026, 12, 28), kwota=Decimal("24500"))
     trafienie = _sprawa_z_zaleglosci(zaleglosc, kwota=Decimal("24500"), termin=date(2026, 12, 28))
 
     wynik = sl.LICZYDLA["podwyzszona_stawka"](
         _stan_na(date(2027, 1, 5)), trafienie, {"naleznosc": "90000"}, {"naleznosc_z": "naleznosc"}, {}
     )
 
-    assert wynik.powod != "Warunki podwyższonej stawki nie są spełnione."
     assert wynik.kwota is not None
+    assert wynik.powod == ""
 
 
-def test_podwyzszona_stawka_nie_bierze_wynagrodzenia_z_dzisiaj_gdy_termin_jest_w_poprzednim_roku():
-    # Termin 16.12.2025 (dzień po terminie: 17.12.2025, wynagrodzenie 2025: 4 666 zł, 5 × = 23 330 zł).
-    # Zaniżenie 23 500 zł: próg z 2025 r. spełniony. Dziś (2026-12-28) próg z 2026 r. wynosi 24 030 zł i nie jest spełniony.
-    zaleglosc = _zaleglosc_z_transza(date(2025, 12, 16))
+def test_podwyzszona_stawka_prog_z_roku_terminu_nie_z_dzisiaj_gdy_termin_w_poprzednim_roku():
+    # Termin 16.12.2025, dzień po terminie 17.12.2025, rok 2025: minimalne 4 666 zł, próg 23 330 zł.
+    # Zaniżenie 23 500 zł przekracza próg z 2025 r. Dziś (28.12.2026) próg z 2026 r. wynosi 24 030 zł.
+    zaleglosc = _zaleglosc_z_transza(date(2025, 12, 16), kwota=Decimal("23500"), obowiazek="VAT")
     trafienie = _sprawa_z_zaleglosci(zaleglosc, kwota=Decimal("23500"), termin=date(2025, 12, 16), okres="2025-11")
 
     wynik = sl.LICZYDLA["podwyzszona_stawka"](
@@ -345,11 +330,27 @@ def test_podwyzszona_stawka_nie_bierze_wynagrodzenia_z_dzisiaj_gdy_termin_jest_w
     )
 
     assert wynik.kwota is not None
-    assert wynik.powod != "Warunki podwyższonej stawki nie są spełnione."
+    assert wynik.powod == ""
+
+
+def test_podwyzszona_stawka_odmowa_nazywa_sprawdzone_warunki():
+    # Zaniżenie 23 500 zł przy termin 28.12.2026: próg z dnia 29.12.2026 (rok 2026) to 24 030 zł, więc nie spełniony.
+    # 25 % z 90 000 zł to 22 500 zł, więc ten warunek spełniony. Odmowa mówi o obu warunkach.
+    zaleglosc = _zaleglosc_z_transza(date(2026, 12, 28), kwota=Decimal("23500"))
+    trafienie = _sprawa_z_zaleglosci(zaleglosc, kwota=Decimal("23500"), termin=date(2026, 12, 28))
+
+    wynik = sl.LICZYDLA["podwyzszona_stawka"](
+        _stan_na(date(2026, 12, 28)), trafienie, {"naleznosc": "90000"}, {"naleznosc_z": "naleznosc"}, {}
+    )
+
+    assert wynik.kwota is None
+    assert "25 %" in wynik.powod
+    assert "pięciokrotn" in wynik.powod
+    assert "29.12.2026" in wynik.powod
+    assert "niezłożona deklaracja" in wynik.powod
 
 
 def test_podwyzszona_stawka_bez_terminu_to_nie_wiadomo():
-    zaleglosc = SimpleNamespace(obowiazek="VAT", transze=(), odsetki=None, odsetki_odmowa="", powod_odsetek="")
     trafienie = sy_wykrywacze.Trafienie(
         karta="A02", klucz="X", okres=None, termin=None, kwota=Decimal("24500"), pozycja_skrzynki=None
     )
@@ -365,7 +366,7 @@ def test_podwyzszona_stawka_bez_terminu_to_nie_wiadomo():
 def test_podwyzszona_stawka_zaleglosc_z_powodem_odsetek_daje_nie_wiadomo_z_powodem():
     # Raty z decyzji: VAT za okres to suma rat, każda z innym terminem. Program nie liczy 150 % z jednej daty.
     trafienie = _sprawa_z_zaleglosci(
-        _zaleglosc_z_transza(date(2026, 11, 25)),
+        _zaleglosc_z_transza(date(2026, 11, 25), kwota=Decimal("30000")),
         kwota=Decimal("30000"),
         termin=date(2026, 11, 25),
         powod_odsetek="VAT za 2026-11 składa się z rat z decyzji.",
@@ -380,55 +381,29 @@ def test_podwyzszona_stawka_zaleglosc_z_powodem_odsetek_daje_nie_wiadomo_z_powod
     assert wynik.dopisek == sl.NIE_WIADOMO
 
 
-def test_plan_rat_z_ratami_z_decyzji_nie_liczy_od_terminu_jpk():
-    # Pozycja z ratami z decyzji: powod_odsetek ustawiony, zaleglosc None, kwota 3 000 zł, termin JPK 2026-11-25.
-    trafienie = _sprawa_z_zaleglosci(
-        None,
-        kwota=Decimal("3000"),
-        termin=date(2026, 11, 25),
-        powod_odsetek="VAT za 2026-11 składa się z rat z decyzji, każda ma swój termin i odsetki.",
+def test_podwyzszona_stawka_tylko_dla_czynnego_vat_z_okresu_zaleglosci():
+    # Czynny w 2026, zwolniony od 2027. Zaległość za 2026-11, pytanie w styczniu 2027: liczy się status z 2026-11.
+    stan = SimpleNamespace(
+        dzisiaj=date(2027, 1, 10),
+        forma_na=lambda dzien: "jdg_kpir",
+        vat_na=lambda dzien: "czynny" if dzien.year == 2026 else "zwolniony",
     )
-    odpowiedzi = {"pierwsza_rata": "2027-01-21", "liczba_rat": "3"}
-
-    wynik = sl.LICZYDLA["plan_rat"](_stan_na(date(2026, 12, 21)), trafienie, odpowiedzi, {}, {})
-
-    assert wynik.kwota is None
-    assert wynik.powod == "VAT za 2026-11 składa się z rat z decyzji, każda ma swój termin i odsetki."
-    assert wynik.dopisek == sl.NIE_WIADOMO
-
-
-def test_bez_odsetek_do_z_powodem_odsetek_nie_liczy_od_terminu_jpk():
     trafienie = _sprawa_z_zaleglosci(
-        None,
-        kwota=Decimal("3000"),
+        _zaleglosc_z_transza(date(2026, 11, 25), kwota=Decimal("30000")),
+        kwota=Decimal("30000"),
         termin=date(2026, 11, 25),
-        powod_odsetek="VAT wpłacono po terminie (05.12.2026).",
+        okres="2026-11",
     )
 
-    wynik = sl.LICZYDLA["bez_odsetek_do"](_stan_na(date(2026, 12, 21)), trafienie, {}, {}, {})
+    wynik = sl.LICZYDLA["podwyzszona_stawka"](stan, trafienie, {"naleznosc": "90000"}, {"naleznosc_z": "naleznosc"}, {})
 
-    assert wynik.dzien is None
-    assert wynik.powod == "VAT wpłacono po terminie (05.12.2026)."
-    assert wynik.dopisek == sl.NIE_WIADOMO
-
-
-def test_dzienny_koszt_z_powodem_odsetek_nie_daje_zera():
-    trafienie = _sprawa_z_zaleglosci(
-        None,
-        kwota=Decimal("0"),
-        termin=date(2026, 11, 25),
-        powod_odsetek="VAT wpłacono po terminie (05.12.2026).",
-    )
-
-    wynik = sl.LICZYDLA["dzienny_koszt"](_stan_na(date(2026, 12, 21)), trafienie, {}, {}, {})
-
-    assert wynik.kwota is None
-    assert wynik.powod == "VAT wpłacono po terminie (05.12.2026)."
-    assert wynik.dopisek == sl.NIE_WIADOMO
+    assert wynik.kwota is not None
 
 
 def test_podwyzszona_stawka_naleznosc_zerowa_albo_ujemna_to_nie_wiadomo():
-    trafienie = _sprawa_z_zaleglosci(_zaleglosc_z_transza(date(2026, 11, 25)), kwota=Decimal("30000"), termin=date(2026, 11, 25))
+    trafienie = _sprawa_z_zaleglosci(
+        _zaleglosc_z_transza(date(2026, 11, 25), kwota=Decimal("30000")), kwota=Decimal("30000"), termin=date(2026, 11, 25)
+    )
     for naleznosc in ("0", "-90000"):
         wynik = sl.LICZYDLA["podwyzszona_stawka"](
             _stan_na(date(2026, 12, 28)), trafienie, {"naleznosc": naleznosc}, {"naleznosc_z": "naleznosc"}, {}
@@ -438,8 +413,10 @@ def test_podwyzszona_stawka_naleznosc_zerowa_albo_ujemna_to_nie_wiadomo():
 
 
 def test_podwyzszona_stawka_naleznosc_mniejsza_niz_zanizenie_to_nie_wiadomo():
-    # Zaniżenie 30 000 zł przy należnej 20 000 zł nie jest możliwe: zaniżenie nie przekracza należnej.
-    trafienie = _sprawa_z_zaleglosci(_zaleglosc_z_transza(date(2026, 11, 25)), kwota=Decimal("30000"), termin=date(2026, 11, 25))
+    # Zaniżenie 30 000 zł nie może być większe niż należność 20 000 zł.
+    trafienie = _sprawa_z_zaleglosci(
+        _zaleglosc_z_transza(date(2026, 11, 25), kwota=Decimal("30000")), kwota=Decimal("30000"), termin=date(2026, 11, 25)
+    )
 
     wynik = sl.LICZYDLA["podwyzszona_stawka"](
         _stan_na(date(2026, 12, 28)), trafienie, {"naleznosc": "20000"}, {"naleznosc_z": "naleznosc"}, {}
@@ -463,7 +440,9 @@ def test_naliczanie_z_transzy_a_nie_z_terminu_pozycji():
 
 
 def test_plan_rat_data_pierwszej_raty_w_przeszlosci_to_odmowa():
-    trafienie = _sprawa_z_zaleglosci(_zaleglosc_z_transza(date(2026, 12, 21)), kwota=Decimal("3000"), termin=date(2026, 12, 21))
+    trafienie = _sprawa_z_zaleglosci(
+        _zaleglosc_z_transza(date(2026, 12, 21)), kwota=Decimal("3000"), termin=date(2026, 12, 21)
+    )
     odpowiedzi = {"pierwsza_rata": "2026-01-21", "liczba_rat": "3"}
 
     wynik = sl.LICZYDLA["plan_rat"](_stan_na(date(2026, 12, 28)), trafienie, odpowiedzi, {}, {})
@@ -473,18 +452,22 @@ def test_plan_rat_data_pierwszej_raty_w_przeszlosci_to_odmowa():
 
 
 def test_plan_rat_data_pierwszej_raty_powyzej_dziesieciu_lat_to_odmowa():
-    trafienie = _sprawa_z_zaleglosci(_zaleglosc_z_transza(date(2026, 12, 21)), kwota=Decimal("3000"), termin=date(2026, 12, 21))
+    trafienie = _sprawa_z_zaleglosci(
+        _zaleglosc_z_transza(date(2026, 12, 21)), kwota=Decimal("3000"), termin=date(2026, 12, 21)
+    )
     odpowiedzi = {"pierwsza_rata": "2927-01-21", "liczba_rat": "3"}
 
     wynik = sl.LICZYDLA["plan_rat"](_stan_na(date(2026, 12, 28)), trafienie, odpowiedzi, {}, {})
 
     assert wynik.kwota is None
-    assert wynik.powod
     assert "10 lat" in wynik.powod
+    assert "28.12.2036" in wynik.powod
 
 
 def test_plan_rat_data_skrajna_nie_rzuca_wyjatku():
-    trafienie = _sprawa_z_zaleglosci(_zaleglosc_z_transza(date(2026, 12, 21)), kwota=Decimal("3000"), termin=date(2026, 12, 21))
+    trafienie = _sprawa_z_zaleglosci(
+        _zaleglosc_z_transza(date(2026, 12, 21)), kwota=Decimal("3000"), termin=date(2026, 12, 21)
+    )
     for pierwsza in ("9999-12-31", "9999-12-01"):
         wynik = sl.LICZYDLA["plan_rat"](
             _stan_na(date(2026, 12, 28)), trafienie, {"pierwsza_rata": pierwsza, "liczba_rat": "12"}, {}, {}
@@ -493,8 +476,41 @@ def test_plan_rat_data_skrajna_nie_rzuca_wyjatku():
         assert wynik.powod, pierwsza
 
 
+def test_plan_rat_i_dzienny_koszt_po_odsetki_do_nie_licza_od_dzisiaj():
+    # Zeznanie złożone, odsetki liczą się do 01.12.2026. Od 02.12.2026 program nie podaje dziennego kosztu ani planu.
+    trafienie = _sprawa_z_zaleglosci(
+        _zaleglosc_z_transza(date(2026, 11, 25), odsetki_do=date(2026, 12, 1)),
+        kwota=Decimal("3000"),
+        termin=date(2026, 11, 25),
+    )
+    stan = _stan_na(date(2026, 12, 21))
+
+    plan = sl.LICZYDLA["plan_rat"](stan, trafienie, {"pierwsza_rata": "2027-01-21", "liczba_rat": "3"}, {}, {})
+    dzienny = sl.LICZYDLA["dzienny_koszt"](stan, trafienie, {}, {}, {})
+
+    assert plan.kwota is None
+    assert "01.12.2026" in plan.powod
+    assert dzienny.kwota is None
+    assert "01.12.2026" in dzienny.powod
+
+
+def test_dzienny_koszt_przed_odsetki_do_liczy_zwykla_stawke():
+    # 3 000 zł × 10,5 % / 365 = 0,8630 zł, do grosza 0,86 zł. Dzień 28.11.2026 jest przed 01.12.2026.
+    trafienie = _sprawa_z_zaleglosci(
+        _zaleglosc_z_transza(date(2026, 11, 25), odsetki_do=date(2026, 12, 1)),
+        kwota=Decimal("3000"),
+        termin=date(2026, 11, 25),
+    )
+
+    dzienny = sl.LICZYDLA["dzienny_koszt"](_stan_na(date(2026, 11, 28)), trafienie, {}, {}, {})
+
+    assert dzienny.kwota == Decimal("0.86")
+
+
 def test_koszty_egzekucji_zero_zaplaconego_podatku_daje_zero():
-    trafienie = _sprawa_z_zaleglosci(_zaleglosc_z_transza(date(2026, 11, 25)), kwota=Decimal("0"), termin=date(2026, 11, 25))
+    trafienie = _sprawa_z_zaleglosci(
+        _zaleglosc_z_transza(date(2026, 11, 25), kwota=Decimal("0")), kwota=Decimal("0"), termin=date(2026, 11, 25)
+    )
     wczesniej = {"odsetki": sl.Wynik(Decimal("0"), None, None, "")}
 
     wynik = sl.LICZYDLA["koszty_egzekucji"](
@@ -510,7 +526,9 @@ def test_koszty_egzekucji_zero_zaplaconego_podatku_daje_zero():
 
 def test_koszty_egzekucji_z_odsetkami_i_upomnieniem_dla_8000():
     # 8 000 zł + odsetki 64 zł + upomnienie 16 zł = 8 080 zł. Dobrowolnie: 100 + 5 % × 8 080 = 100 + 404 = 504 zł.
-    trafienie = _sprawa_z_zaleglosci(_zaleglosc_z_transza(date(2026, 11, 25)), kwota=Decimal("8000"), termin=date(2026, 11, 25))
+    trafienie = _sprawa_z_zaleglosci(
+        _zaleglosc_z_transza(date(2026, 11, 25), kwota=Decimal("8000")), kwota=Decimal("8000"), termin=date(2026, 11, 25)
+    )
     wczesniej = {"odsetki": sl.Wynik(Decimal("64"), None, None, "")}
 
     wynik = sl.LICZYDLA["koszty_egzekucji"](
@@ -525,7 +543,9 @@ def test_koszty_egzekucji_z_odsetkami_i_upomnieniem_dla_8000():
 
 
 def test_koszty_egzekucji_bez_odpowiedzi_o_dobrowolnosc_to_nie_wiadomo():
-    trafienie = _sprawa_z_zaleglosci(_zaleglosc_z_transza(date(2026, 11, 25)), kwota=Decimal("8000"), termin=date(2026, 11, 25))
+    trafienie = _sprawa_z_zaleglosci(
+        _zaleglosc_z_transza(date(2026, 11, 25), kwota=Decimal("8000")), kwota=Decimal("8000"), termin=date(2026, 11, 25)
+    )
     wczesniej = {"odsetki": sl.Wynik(Decimal("64"), None, None, "")}
 
     wynik = sl.LICZYDLA["koszty_egzekucji"](
@@ -540,15 +560,15 @@ def test_koszty_egzekucji_bez_odpowiedzi_o_dobrowolnosc_to_nie_wiadomo():
 
 
 def test_odsetki_stale_zlicza_dni_i_odmawia_zlej_stopy():
-    trafienie = _sprawa_z_zaleglosci(_zaleglosc_z_transza(date(2026, 11, 25)), kwota=Decimal("100000"), termin=date(2026, 11, 25))
+    trafienie = _sprawa_z_zaleglosci(
+        _zaleglosc_z_transza(date(2026, 11, 25), kwota=Decimal("100000")),
+        kwota=Decimal("100000"),
+        termin=date(2026, 11, 25),
+    )
     odpowiedzi = {"od": "2027-01-01", "do": "2027-04-01"}
 
     wynik = sl.LICZYDLA["odsetki_stale"](
-        _stan_na(date(2026, 12, 28)),
-        trafienie,
-        odpowiedzi,
-        {"stopa": "0.08", "od_z": "od", "do_z": "do"},
-        {},
+        _stan_na(date(2026, 12, 28)), trafienie, odpowiedzi, {"stopa": "0.08", "od_z": "od", "do_z": "do"}, {}
     )
     assert wynik.kwota == Decimal("1972.60")
 
@@ -560,7 +580,11 @@ def test_odsetki_stale_zlicza_dni_i_odmawia_zlej_stopy():
 
 
 def test_odsetki_stale_stopa_z_pochodzi_z_odpowiedzi_czlowieka():
-    trafienie = _sprawa_z_zaleglosci(_zaleglosc_z_transza(date(2026, 11, 25)), kwota=Decimal("100000"), termin=date(2026, 11, 25))
+    trafienie = _sprawa_z_zaleglosci(
+        _zaleglosc_z_transza(date(2026, 11, 25), kwota=Decimal("100000")),
+        kwota=Decimal("100000"),
+        termin=date(2026, 11, 25),
+    )
     odpowiedzi = {"stopa": "0.08", "od": "2027-01-01", "do": "2027-04-01"}
 
     wynik = sl.LICZYDLA["odsetki_stale"](
@@ -575,9 +599,13 @@ def test_odsetki_stale_stopa_z_pochodzi_z_odpowiedzi_czlowieka():
 
 
 def test_odsetki_stale_stopa_z_pusta_ujemna_i_nieliczbowa_to_nie_wiadomo():
-    trafienie = _sprawa_z_zaleglosci(_zaleglosc_z_transza(date(2026, 11, 25)), kwota=Decimal("100000"), termin=date(2026, 11, 25))
+    trafienie = _sprawa_z_zaleglosci(
+        _zaleglosc_z_transza(date(2026, 11, 25), kwota=Decimal("100000")),
+        kwota=Decimal("100000"),
+        termin=date(2026, 11, 25),
+    )
     parametry = {"stopa_z": "stopa", "od_z": "od", "do_z": "do"}
-    for stopa in ("", "-0.08", "osiem procent"):
+    for stopa in ("", "-0.08", "osiem procent", "8"):
         odpowiedzi = {"stopa": stopa, "od": "2027-01-01", "do": "2027-04-01"}
         wynik = sl.LICZYDLA["odsetki_stale"](_stan_na(date(2026, 12, 28)), trafienie, odpowiedzi, parametry, {})
         assert wynik.kwota is None, stopa
@@ -588,7 +616,9 @@ def test_bez_odsetek_do_dla_podatku_z_progiem_trzech_oplat():
     # Podatek 3 000 zł, termin 25.11.2026, stawka 10,5 %. Próg podatku: 3 × 2,90 zł = 8,70 zł.
     # Odsetki zaokrąglone do złotego. n = 9 (4.12.2026): 7,77 zł → 8 zł, nie przekracza progu.
     # n = 10 (5.12.2026): 8,63 zł → 9 zł, przekracza. Ostatni dzień bez odsetek: 4.12.2026.
-    trafienie = _sprawa_z_zaleglosci(_zaleglosc_z_transza(date(2026, 11, 25)), kwota=Decimal("3000"), termin=date(2026, 11, 25))
+    trafienie = _sprawa_z_zaleglosci(
+        _zaleglosc_z_transza(date(2026, 11, 25)), kwota=Decimal("3000"), termin=date(2026, 11, 25)
+    )
 
     wynik = sl.LICZYDLA["bez_odsetek_do"](_stan_na(date(2026, 12, 21)), trafienie, {}, {}, {})
 
@@ -596,30 +626,35 @@ def test_bez_odsetek_do_dla_podatku_z_progiem_trzech_oplat():
 
 
 def test_bez_odsetek_do_dla_skladki_ma_prog_1_proc_minimalnego():
-    # Składka zdrowotna: próg 1 % minimalnego wynagrodzenia (2026): 1 % × 4 806 zł = 48,06 zł.
-    # Składka 2 000 zł, termin 25.11.2026, stawka 10,5 %: odsetki zaokrąglone do zł > 48,06 zł od 49 zł.
-    # Odsetki = 2 000 × 10,5 % × n / 365; najpierw ≥ 49 zł przy n = 84 (2 000 × 0,105 × 84 / 365 = 48,33 → 48 zł, nie),
-    # przy n = 85: 2 000 × 0,105 × 85 / 365 = 48,90 → 49 zł. Pierwszy dzień z odsetkami to n = 85, ostatni bez to n = 84.
-    # 25.11.2026 + 84 dni = 17.02.2027. Ostatni dzień bez odsetek: 17.02.2027.
-    from eliczydlo.uslugi import zaleglosci as uz
-
-    zaleglosc = SimpleNamespace(
-        obowiazek=uz.OBOWIAZEK_SKLADKA_ZDROWOTNA,
-        transze=((date(2026, 11, 25), Decimal("2000")),),
-        odsetki=None,
-        odsetki_odmowa="",
-        powod_odsetek="",
+    # Składka zdrowotna, próg 1 % minimalnego wynagrodzenia (2026): 1 % × 4 806 zł = 48,06 zł.
+    # Składka 2 000 zł, termin 25.11.2026, stawka 10,5 %. Odsetki zaokrąglone do złotego.
+    # n = 84 (17.02.2027): 2 000 × 10,5 % × 84 / 365 = 48,33 zł → 48 zł, nie przekracza progu.
+    # n = 85 (18.02.2027): 48,90 zł → 49 zł, przekracza. Ostatni dzień bez odsetek: 17.02.2027.
+    trafienie = _sprawa_z_zaleglosci(
+        _zaleglosc_z_transza(date(2026, 11, 25), kwota=Decimal("2000"), obowiazek=uz.OBOWIAZEK_SKLADKA_ZDROWOTNA),
+        kwota=Decimal("2000"),
+        termin=date(2026, 11, 25),
     )
-    trafienie = _sprawa_z_zaleglosci(zaleglosc, kwota=Decimal("2000"), termin=date(2026, 11, 25))
 
     wynik = sl.LICZYDLA["bez_odsetek_do"](_stan_na(date(2026, 12, 21)), trafienie, {}, {}, {})
 
     assert wynik.dzien == date(2027, 2, 17)
 
 
-def test_dni_robocze_od_daty_przed_swietem_pomija_swieto():
-    # Od 31.12.2026 (czwartek). Dni robocze: 1.01.2027 (piątek) to święto, 4.01 (poniedziałek) jest pierwszym
-    # dniem roboczym, 5.01 drugim, 6.01 to święto (Trzech Króli), 7.01 (czwartek) trzecim. Wynik 7.01.2027.
+def test_dni_robocze_pomijaja_weekendy():
+    # 11.01.2027 to poniedziałek. Trzy dni robocze po nim: 12 (wt), 13 (śr), 14 (czw), więc 14.01.2027.
+    # Po 14.01.2027: 15 (pt), 18 (pon), 19 (wt), więc 19.01.2027. Dzień wolny 6.01 nie wchodzi w okno.
+    parametry = {"od_z": "od", "dni": "3"}
+    wynik = sl.LICZYDLA["dni_robocze"](_stan_na(date(2026, 12, 28)), _sprawa_z_zaleglosci(None, kwota=None, termin=None), {"od": "2027-01-11"}, parametry, {})
+    wynik_2 = sl.LICZYDLA["dni_robocze"](_stan_na(date(2026, 12, 28)), _sprawa_z_zaleglosci(None, kwota=None, termin=None), {"od": "2027-01-14"}, parametry, {})
+
+    assert wynik.dzien == date(2027, 1, 14)
+    assert wynik_2.dzien == date(2027, 1, 19)
+
+
+def test_dni_robocze_od_daty_przed_swietem_pomija_swieta():
+    # Od 31.12.2026 (czwartek). 1.01 (pt) to Nowy Rok, 2–3.01 weekend, 4–5.01 (pon, wt) to dni 1 i 2,
+    # 6.01 (śr) to Trzech Króli, 7.01 (czw) to dzień 3. Wynik 7.01.2027.
     wynik = sl.LICZYDLA["dni_robocze"](
         _stan_na(date(2026, 12, 28)), _sprawa_z_zaleglosci(None, kwota=None, termin=None), {"od": "2026-12-31"}, {"od_z": "od", "dni": "3"}, {}
     )
@@ -627,13 +662,35 @@ def test_dni_robocze_od_daty_przed_swietem_pomija_swieto():
     assert wynik.dzien == date(2027, 1, 7)
 
 
+def test_kara_z_widelca_minimalnego_wynagrodzenia():
+    # Czyn 25.11.2026, minimalne wynagrodzenie 4 806 zł: 1/10 = 480,60 zł.
+    wynik = sl.LICZYDLA["kara"](
+        _stan_na(date(2026, 12, 28)), _sprawa_z_zaleglosci(None, kwota=None, termin=None), {"dzien": "2026-11-25"}, {"dzien_z": "dzien", "pole": "grzywna_od"}, {}
+    )
+
+    assert wynik.kwota == Decimal("480.60")
+
+
+def test_udzial_to_kwota_razy_ulamek_z_rejestru():
+    # Zaniżenie 8 000 zł × 30 % (sankcja pełna, art. 112b ust. 1) = 2 400 zł.
+    wynik = sl.LICZYDLA["udzial"](
+        _stan_na(date(2026, 12, 28)), _sprawa_z_zaleglosci(None, kwota=Decimal("8000"), termin=None), {}, {"klucz": rr.SANKCJA_VAT_PELNA}, {}
+    )
+
+    assert wynik.kwota == Decimal("2400.00")
+
+
 def test_tekst_karty_pokazuje_najwyzej_przed_kwota_sankcji():
     # Dopisek „najwyżej” musi trafić na kartę przed kwotą: 2 400,00 zł to najwyższa sankcja spółki.
-    wyniki = {"sankcja": sl.LICZYDLA["sankcja_vat"](
-        _stan_na(date(2026, 12, 28), forma="sp_zoo"),
-        _sprawa_z_zaleglosci(None, kwota=Decimal("8000"), termin=None),
-        {}, {}, {},
-    )}
+    wyniki = {
+        "sankcja": sl.LICZYDLA["sankcja_vat"](
+            _stan_na(date(2026, 12, 28), forma="sp_zoo"),
+            _sprawa_z_zaleglosci(None, kwota=Decimal("8000"), termin=None),
+            {},
+            {},
+            {},
+        )
+    }
 
     tekst = sl.wstaw("Dodatkowe zobowiązanie VAT: {sankcja}.", wyniki, {})
 
