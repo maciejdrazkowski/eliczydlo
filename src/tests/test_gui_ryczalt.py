@@ -20,10 +20,12 @@ from PySide6.QtWidgets import QDialog, QMessageBox, QPushButton
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.gui.screens import ryczalt as ekran_ryczalt
 from eliczydlo.gui.screens.ryczalt import (
     _POL_DODAJ,
     _POL_JPK,
     _POL_KORYGUJ,
+    _POL_LISTA,
     _POL_PIT28_XML,
     _POL_ZALICZKA,
     _POL_ZDROWOTNA,
@@ -403,10 +405,30 @@ def test_dopisz_przychod_bez_daty_odmawia_bez_wpisu(ekran_z_baza, tmp_path, monk
     assert _wiersze_roku(tmp_path) == ()
 
 
+def _zaladuj_ewidencje(qtbot, pomost_zadan, ekran: EkranRyczalt) -> None:
+    """Lista wpisów okna powstaje z odpowiedzi na `odswiez`: korekta ufa tylko numerom z tej listy."""
+    with pomost_zadan.czekaj_na(qtbot, _POL_LISTA, timeout=10000):
+        ekran.odswiez()
+
+
+def _zgoda_na_potwierdzenie(monkeypatch: pytest.MonkeyPatch, odpowiedz: bool) -> list[tuple[str, str, str]]:
+    """Podmienia pytanie nieodwracalne okna i zbiera (tytuł, podtytuł, skutki); `odpowiedz` to decyzja użytkownika."""
+    pytania: list[tuple[str, str, str]] = []
+
+    def _pytaj(_rodzic, tytul, podtytul="", skutki="", *_a, **_k) -> bool:
+        pytania.append((tytul, podtytul, skutki))
+        return odpowiedz
+
+    monkeypatch.setattr(ekran_ryczalt, "potwierdz_nieodwracalne", _pytaj)
+    return pytania
+
+
 def test_skoryguj_z_okna_zapisuje_korekte_ze_znakiem_minus(ekran_z_baza, tmp_path, qtbot, pomost_zadan, monkeypatch):
     _cfg, _watek, ekran = ekran_z_baza
     informacje, _ostrzezenia = _komunikaty(monkeypatch)
     id_wpisu = _dopisz_wpis(tmp_path, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+    _zaladuj_ewidencje(qtbot, pomost_zadan, ekran)
+    pytania = _zgoda_na_potwierdzenie(monkeypatch, odpowiedz=True)
 
     def wypelnij(self) -> QDialog.DialogCode:
         self._nr.setText(str(id_wpisu))
@@ -428,6 +450,69 @@ def test_skoryguj_z_okna_zapisuje_korekte_ze_znakiem_minus(ekran_z_baza, tmp_pat
     assert informacje[0][0] == "Zapisano korektę"
     # Komunikat pokazuje kwotę korekty jako dodatnią wielkość (`-korekta.kwota`), jak we wpisie.
     assert "na kwotę 250,50." in informacje[0][1]
+    assert len(pytania) == 1
+
+
+def test_korekta_pokazuje_wpis_przed_zapisem_i_bez_zgody_nic_nie_zapisuje(
+    ekran_z_baza, tmp_path, qtbot, pomost_zadan, monkeypatch
+):
+    """Korekta jest nieodwracalna, więc przed zapisem pytanie mówi, którego wpisu dotyczy: datę uzyskania, dowód,
+    kwotę i stawkę. Ręcznie: wpis 1000,00 zł z dowodem FV/1 w punkcie 2b, czyli stawka 12 %. Odpowiedź Nie
+    zostawia ewidencję bez nowego wiersza i nie wysyła korekty do usługi.
+    MUTACJA: usuń `potwierdz_nieodwracalne` z `_skoryguj` — test czerwienieje."""
+    _cfg, _watek, ekran = ekran_z_baza
+    _informacje, ostrzezenia = _komunikaty(monkeypatch)
+    id_wpisu = _dopisz_wpis(tmp_path, kwota="1000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+    _zaladuj_ewidencje(qtbot, pomost_zadan, ekran)
+    pytania = _zgoda_na_potwierdzenie(monkeypatch, odpowiedz=False)
+    zlecone: list[tuple] = []
+    monkeypatch.setattr(polecenia, "skoryguj_przychod_ryczalt", lambda *a, **k: zlecone.append(a))
+
+    def wypelnij(self) -> QDialog.DialogCode:
+        self._nr.setText(str(id_wpisu))
+        self._kwota.setText("250")
+        self._dowod.setText("KFV/1")
+        self._data.setText("2026-03-02")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(_KorektaDialog, "exec", wypelnij)
+    ekran._przycisk_korekta.click()
+
+    assert len(pytania) == 1
+    _tytul, _podtytul, skutki = pytania[0]
+    assert _podtytul == "Korekta to nowy wiersz z kwotą ujemną. Wpis pierwotny zostaje bez zmian, a korekty nie da się cofnąć."
+    assert "FV/1" in skutki and "1000,00" in skutki and "12 %" in skutki and "2026-03-01" in skutki
+    # Odmowa ustawia stan synchronicznie: po „Nie” przycisk zostaje aktywny, a zlecenie nie wychodzi.
+    assert ekran._przycisk_korekta.isEnabled()
+    assert zlecone == []
+    assert ostrzezenia == []
+    assert len(_wiersze_roku(tmp_path)) == 1
+
+
+def test_korekta_numeru_spoza_ewidencji_to_ostrzezenie_bez_pytania(
+    ekran_z_baza, tmp_path, qtbot, pomost_zadan, monkeypatch
+):
+    """Numer, którego nie ma na liście okna (inny rok albo zły numer), odmawia przed pytaniem: nic nie zostaje zlecone.
+    MUTACJA: usuń sprawdzenie `self._wpisy.get(nr)` w `_skoryguj` — pytanie pada, test czerwienieje."""
+    _cfg, _watek, ekran = ekran_z_baza
+    _informacje, ostrzezenia = _komunikaty(monkeypatch)
+    _dopisz_wpis(tmp_path, kwota="1000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+    _zaladuj_ewidencje(qtbot, pomost_zadan, ekran)
+    pytania = _zgoda_na_potwierdzenie(monkeypatch, odpowiedz=True)
+
+    def wypelnij(self) -> QDialog.DialogCode:
+        self._nr.setText("999")
+        self._kwota.setText("250")
+        self._dowod.setText("KFV/1")
+        self._data.setText("2026-03-02")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(_KorektaDialog, "exec", wypelnij)
+    ekran._przycisk_korekta.click()
+
+    assert pytania == []
+    assert len(ostrzezenia) == 1 and "999" in ostrzezenia[0][1]
+    assert len(_wiersze_roku(tmp_path)) == 1
 
 
 def test_jpk_ewp_z_okna_zapisuje_plik_i_dziennik(ekran_z_baza, tmp_path, qtbot, pomost_zadan, monkeypatch):

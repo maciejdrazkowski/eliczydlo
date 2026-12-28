@@ -3252,6 +3252,14 @@ _WEB_POST_BEZ_POLECENIA: dict[str, str] = {
     "web/trasy/remanenty.py:/remanenty/podglad": (
         "podgląd spisu z natury (krok 1 wpisu remanentu): `formularze_remanentu.zbierz_spis`, bez zapisu i bez bazy"
     ),
+    # podgląd spisu z natury przed zapisem (wartość i VAT z `uslugi.zakonczenie.sumy_spisu`); zapis idzie przez
+    # istniejące trasy spisu, które potwierdzają frazą.
+    "web/trasy/remanenty.py:/remanenty/zakonczenie/spis/podglad": (
+        "podgląd spisu z natury na dzień zakończenia: sumy usługi, bez zapisu i bez bazy"
+    ),
+    "web/trasy/remanenty.py:/remanenty/przeksztalcenie/spis/podglad": (
+        "podgląd spisu z natury na dzień wpisu przekształcenia: sumy usługi, bez zapisu i bez bazy"
+    ),
 }
 
 

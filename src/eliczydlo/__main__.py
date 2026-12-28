@@ -11146,8 +11146,13 @@ def _polecenie_oss(args: argparse.Namespace) -> int:
                 )
             )
         elif args.oss_polecenie == "ioss-zestawienie-usun":
+            kontekst_usuniecia = _kontekst(cfg, f"oss ioss-zestawienie-usun {args.id}")
+            # CLI bierze numer, więc opis czyta tuż przed usunięciem i przekazuje go tej samej kontroli co okno i strona.
+            pokazany_opis = polecenia.opis_wpisu_zestawienia_ioss(
+                cfg, conn, id_wpisu=args.id, kontekst=kontekst_usuniecia
+            )
             polecenia.usun_zestawienie_ioss(
-                cfg, conn, id_wpisu=args.id, kontekst=_kontekst(cfg, f"oss ioss-zestawienie-usun {args.id}")
+                cfg, conn, id_wpisu=args.id, pokazany_opis=pokazany_opis, kontekst=kontekst_usuniecia
             )
             print(
                 f"Zestawienie IOSS: wpis nr {args.id} usunięty. Jeśli sprzedaż już była zgłoszona, korektę "
