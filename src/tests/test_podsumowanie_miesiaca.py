@@ -1959,3 +1959,49 @@ def test_ryczalt_podsumowanie_podaje_przychod_z_ewidencji(cfg_conn):
     assert formatuj_kwote(Decimal("40000")) in dane.tekst
     assert "Księga nie ma" not in dane.tekst
     assert "księga nie ma żadnych kwot" not in dane.tekst
+
+
+def test_ryczalt_porownanie_z_grudniem_na_skali_bierze_kpir(cfg_conn):
+    """Styczeń 2027 na ryczałcie (przychód 40 000 zł z ewidencji), grudzień 2026 na skali (30 000 zł w KPiR).
+    Porównanie przychodu bierze poprzedni miesiąc z tej formy, która w nim obowiązywała: 30 000,00 zł, czyli
+    o 10 000,00 zł więcej, o 33,33% (ręcznie: 10 000 / 30 000). Kod sprzed poprawki bierze poprzedni miesiąc z ewidencji
+    ryczałtu, gdzie grudnia nie ma, więc wychodzi 0,00 zł -> 40 000,00 zł."""
+    cfg, conn = cfg_conn
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 7, 14),
+        forma_opodatkowania="skala",
+        status_vat="niezarejestrowany",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+    )
+    _wpis(conn, okres="2026-12", przychod="30000.00")
+    podatki_profil.zaplanuj_zmiane(
+        conn,
+        obowiazuje_od=date(2027, 1, 1),
+        forma_opodatkowania="ryczalt",
+        status_vat="niezarejestrowany",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+    )
+    uslugi_ryczalt.dodaj_przychod(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("przychód ryczałtu stycznia"),
+        data_uzyskania=date(2027, 1, 10),
+        kwota=Decimal("40000"),
+        punkt="1",
+        numer_dowodu="FV/2027/1/1",
+        data_wpisu=date(2027, 1, 10),
+        dzisiaj=date(2027, 1, 31),
+    )
+
+    dane = podsumowanie.dane_podsumowania(cfg, conn, "2027-01", dzisiaj=date(2027, 1, 31))
+
+    assert dane.porownania == (Porownanie("Przychód", Decimal("40000"), Decimal("30000")),)
+    assert "Przychód: o 10 000,00 zł więcej niż w poprzednim miesiącu (30 000,00 zł -> 40 000,00 zł) (o 33,33%)." in dane.tekst
