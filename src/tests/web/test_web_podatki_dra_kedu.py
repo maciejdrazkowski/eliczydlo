@@ -309,8 +309,8 @@ def test_przycisk_jest_na_ekranie_podatki_w_karcie_skladki(klient, csrf_sesji, k
     odp = klient.get(f"/podatki?okres={OKRES}&rok=2026&karta={karta}")
 
     assert odp.status_code == 200
-    assert 'action="/podatki/dra-kedu"' in odp.text
-    assert f"Plik DRA (KEDU) za {OKRES}" in tekst_strony(odp)
+    assert 'action="/podatki/dra-kedu/podglad"' in odp.text
+    assert f"Pokaż DRA za {OKRES}" in tekst_strony(odp)
     assert polecenia.ZDANIE_IMPORT_DRA_KEDU in tekst_strony(odp)
 
 

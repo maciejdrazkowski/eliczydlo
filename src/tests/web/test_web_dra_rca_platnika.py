@@ -96,8 +96,8 @@ def test_strona_pokazuje_wymog_i_przyciski_gdy_sa_osoby(klient, csrf_sesji, usta
     assert odp.status_code == 200
     tekst = tekst_strony(odp)
     assert "DRA i RCA płatnika za 2026-12 jest wymagana" in tekst
-    assert f"Plik DRA i RCA płatnika za {OKRES}" in tekst
-    assert 'action="/dra-rca-platnika/plik"' in odp.text
+    assert f"Pokaż DRA i RCA płatnika za {OKRES}" in tekst
+    assert 'action="/dra-rca-platnika/podglad"' in odp.text
     assert 'action="/dra-rca-platnika/wplata"' in odp.text
     assert PESEL_WLASCICIEL not in odp.text
 

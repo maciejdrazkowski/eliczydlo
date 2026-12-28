@@ -113,6 +113,8 @@ def _wymog_i_plik(qtbot, panel, okres: str = OKRES) -> None:
     panel._przycisk_wymogu.click()
     qtbot.waitUntil(lambda: panel._przycisk.isEnabled(), timeout=10000)
     panel._przycisk.click()
+    qtbot.waitUntil(lambda: panel._przycisk_zapisu.isEnabled(), timeout=10000)
+    panel._przycisk_zapisu.click()
     qtbot.waitUntil(lambda: panel.ostatni_plik is not None, timeout=10000)
 
 
