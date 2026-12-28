@@ -20,6 +20,7 @@ User=eliczydlo
 Group=eliczydlo
 WorkingDirectory=/var/lib/eliczydlo
 Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+Environment=TZ=Europe/Warsaw
 Environment=ELICZYDLO_CONFIG=/var/lib/eliczydlo/config.toml ELICZYDLO_REJESTR=/var/lib/eliczydlo/rejestr.toml
 Environment=RCLONE_CONFIG=/tmp/rclone.conf
 LoadCredentialEncrypted=proxy_haslo:/etc/eliczydlo/creds/proxy_haslo.cred
