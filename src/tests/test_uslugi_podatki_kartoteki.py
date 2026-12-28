@@ -423,7 +423,10 @@ def test_zapisz_profil_kod_w_wykazie_nazwa_zgodna_bez_wzgledu_na_wielkosc_liter_
         adres_urzedu="ul. Testowa 1",
     )
 
-    assert wynik.ostrzezenia == ()
+    # Start 1.01.2026, pierwszy profil od 1.09.2026: sierpień i wcześniej bez profilu. Nazwa urzędu zgodna z wykazem,
+    # więc jedynym ostrzeżeniem jest luka (Y08-24), a nie niezgodność nazwy.
+    assert len(wynik.ostrzezenia) == 1
+    assert "2026-09-01" in wynik.ostrzezenia[0] and "2026-01-01" in wynik.ostrzezenia[0]
 
 
 def test_zapisz_profil_kod_spoza_wykazu_brak_ostrzezenia_bo_nie_bylo_czego_sprawdzic(
@@ -447,7 +450,9 @@ def test_zapisz_profil_kod_spoza_wykazu_brak_ostrzezenia_bo_nie_bylo_czego_spraw
         adres_urzedu="ul. Testowa 1",
     )
 
-    assert wynik.ostrzezenia == ()
+    # Kod spoza wykazu nie daje ostrzeżenia o nazwie. Jedynym ostrzeżeniem jest luka przed pierwszym profilem (Y08-24).
+    assert len(wynik.ostrzezenia) == 1
+    assert "2026-09-01" in wynik.ostrzezenia[0]
 
 
 def test_zaplanuj_zmiane_profilu_kod_w_wykazie_nazwa_niezgodna_ma_ostrzezenie(tmp_path, conn, kontekst):
