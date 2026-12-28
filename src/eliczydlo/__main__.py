@@ -6722,7 +6722,7 @@ def _polecenie_podatki_lokalne_zapisz(args: argparse.Namespace) -> int:
         conn.close()
         return 1
     print(
-        f"Wpisano: {uslugi_podatki_lokalne.DOKUMENTY[decyzja.dokument]}, "
+        f"Wpisano nr {decyzja.id}: {uslugi_podatki_lokalne.DOKUMENTY[decyzja.dokument]}, "
         f"{uslugi_podatki_lokalne.PODATKI[decyzja.podatek]}, rok {decyzja.rok}."
     )
     for rata in decyzja.raty:
@@ -6763,7 +6763,7 @@ def _polecenie_podatki_lokalne_stan(args: argparse.Namespace) -> int:
         print(f"Za {args.rok} r. nie ma wpisanej decyzji ani deklaracji podatków lokalnych.")
     for decyzja in decyzje:
         print(
-            f"{uslugi_podatki_lokalne.PODATKI[decyzja.podatek]}: "
+            f"nr {decyzja.id}: {uslugi_podatki_lokalne.PODATKI[decyzja.podatek]}: "
             f"{uslugi_podatki_lokalne.DOKUMENTY[decyzja.dokument]}, rok {decyzja.rok}"
         )
         for rata in decyzja.raty:
@@ -6779,6 +6779,7 @@ def _polecenie_czynnosci_cywilnoprawne_zapisz(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
 
     cfg, conn = _otworz_baze(args)
+    dzisiaj = uslugi_czynnosci.dzisiaj()
     try:
         czynnosc = uslugi_czynnosci.zapisz(
             cfg,
@@ -6787,14 +6788,17 @@ def _polecenie_czynnosci_cywilnoprawne_zapisz(args: argparse.Namespace) -> int:
             data=args.data,
             wartosc=args.wartosc,
             pozyczkodawca=args.pozyczkodawca,
-            dzisiaj=uslugi_czynnosci.dzisiaj(),
+            dzisiaj=dzisiaj,
             kontekst=_kontekst(cfg, "czynnosci-cywilnoprawne zapisz"),
         )
     except BladProgramuError as blad:
         print(f"BŁĄD: {blad}")
         conn.close()
         return 1
-    print(f"Wpisano: {args.rodzaj}, {czynnosc.data:%d.%m.%Y}, wartość {formatuj_kwote(czynnosc.wartosc)} zł.")
+    print(
+        f"Wpisano nr {czynnosc.id}: {args.rodzaj}, {czynnosc.data:%d.%m.%Y}, "
+        f"wartość {formatuj_kwote(czynnosc.wartosc)} zł."
+    )
     if czynnosc.termin is not None:
         print(
             f"PCC: {czynnosc.podatek_zl} zł, zapłata do {czynnosc.termin:%d.%m.%Y} "
@@ -6802,6 +6806,9 @@ def _polecenie_czynnosci_cywilnoprawne_zapisz(args: argparse.Namespace) -> int:
         )
     else:
         print("PCC: brak do zapłaty (zwolnienie albo brak obowiązku), pozycji w skrzynce nie ma.")
+    ostrzezenie = uslugi_czynnosci.ostrzezenie_po_terminie(czynnosc, dzisiaj)
+    if ostrzezenie is not None:
+        print(ostrzezenie)
     conn.close()
     return 0
 
@@ -6816,9 +6823,10 @@ def _polecenie_czynnosci_cywilnoprawne_lista(args: argparse.Namespace) -> int:
     if not czynnosci:
         print("Nie ma wpisanych czynności cywilnoprawnych.")
     for czynnosc in czynnosci:
+        zaplata = f", zapłacono {czynnosc.zaplacono:%d.%m.%Y}" if czynnosc.zaplacono is not None else ""
         print(
-            f"{czynnosc.data:%d.%m.%Y} {uslugi_czynnosci.nazwa_czynnosci(czynnosc)}: "
-            f"wartość {formatuj_kwote(czynnosc.wartosc)} zł, PCC {czynnosc.podatek_zl} zł"
+            f"nr {czynnosc.id}: {czynnosc.data:%d.%m.%Y} {uslugi_czynnosci.nazwa_czynnosci(czynnosc)}: "
+            f"wartość {formatuj_kwote(czynnosc.wartosc)} zł, PCC {czynnosc.podatek_zl} zł{zaplata}"
         )
     conn.close()
     return 0
@@ -6831,13 +6839,18 @@ def _polecenie_czynnosci_cywilnoprawne_zaplacone(args: argparse.Namespace) -> in
     from eliczydlo.bledy import BladProgramuError
     from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
 
+    try:
+        data_zaplaty = data_kalendarzowa.fromisoformat(args.data)
+    except ValueError:
+        print(f"BŁĄD: --data {args.data} nie jest datą w zapisie RRRR-MM-DD.")
+        return 1
     cfg, conn = _otworz_baze(args)
     try:
         czynnosc = uslugi_czynnosci.oznacz_zaplacone(
             cfg,
             conn,
             czynnosc_id=args.id,
-            data=data_kalendarzowa.fromisoformat(args.data),
+            data=data_zaplaty,
             kontekst=_kontekst(cfg, "czynnosci-cywilnoprawne zaplacone"),
             dzisiaj=uslugi_czynnosci.dzisiaj(),
         )
