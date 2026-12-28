@@ -1040,7 +1040,12 @@ def test_wakacje_maly_zus_plus_podstawa_z_art_18c(tmp_path: Path):
 def test_wakacje_zbieg_bez_skladek_odmowa(tmp_path: Path):
     conn, uid = _baza(tmp_path)
     okres = _okres(conn, uid, "05 10 00", od=date(2025, 1, 1), zakres=("zdrowotne",))
-    _ulga(conn, okres, "wakacje_skladkowe", od=date(2026, 12, 1), do=date(2026, 12, 31))
+    # Wiersz wprost: zapis ulgi odmawia przy okresie bez pełnych składek, a ten test sprawdza odmowę liczenia.
+    conn.execute(
+        "INSERT INTO ulga_skladkowa (okres_ubezpieczenia_id, rodzaj, obowiazuje_od, obowiazuje_do, "
+        "podstawa_prawna) VALUES (?, 'wakacje_skladkowe', '2026-12-01', '2026-12-31', 'art. 17a')",
+        (okres,),
+    )
     with pytest.raises(PodatkiError, match="pełnymi składkami"):
         skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-12")
     conn.close()

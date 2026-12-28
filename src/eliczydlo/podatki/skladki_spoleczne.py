@@ -576,7 +576,8 @@ def _zbieg_bez_skladek_spolecznych(
         raise PodatkiError(
             f"W miesiącu {miesiac} zakres okresu ma tylko zdrowotną, czyli zbieg z etatem (art. 9 ust. 1 i 1a "
             "u.s.u.s.), a zwolnienie z art. 17a (wakacje składkowe) wymaga pełnych składek z działalności "
-            "(art. 18d). Program nie liczy wakacji przy zbiegu.",
+            "(art. 18d). Program nie liczy wakacji przy zbiegu. Błędny wpis usuwa się w Profilach ubezpieczeniowych "
+            "(ulga-usun).",
             kod="podatki.zakres_skladek_nieobslugiwany",
         )
     _wymagaj_zbiegu_w_miesiacu(conn, wlasciciel, miesiac)
@@ -1794,7 +1795,7 @@ def _skladki_miesiaca_bez_limitu_policz(
         # Art. 9 ust. 1-1a i art. 11 ust. 2 nie zależą od ulgi: preferencyjna podstawa nie zwalnia z tej odmowy.
         if "chorobowe" in okres.zakres_skladek:
             _odmow_chorobowej_przy_etacie(conn, wlasciciel, miesiac)
-        if "emerytalne" not in okres.zakres_skladek:
+        if not podatki_ubezpieczenie.okres_ma_pelne_skladki(okres):
             return _zbieg_bez_skladek_spolecznych(
                 conn, wlasciciel, miesiac, kod_tytulu=okres.kod_tytulu, wakacje=wakacje
             )
@@ -1849,7 +1850,7 @@ def _skladki_miesiaca_bez_limitu_policz(
         _zakres_jeden_w_miesiacu(okresy, miesiac)
         if "chorobowe" in okres.zakres_skladek:
             _odmow_chorobowej_przy_etacie(conn, wlasciciel, miesiac)
-        if "emerytalne" not in okres.zakres_skladek:
+        if not podatki_ubezpieczenie.okres_ma_pelne_skladki(okres):
             return _zbieg_bez_skladek_spolecznych(
                 conn, wlasciciel, miesiac, kod_tytulu=okres.kod_tytulu, wakacje=wakacje
             )
@@ -2002,12 +2003,13 @@ def _wakacje_pelny(
     obowiązująca podstawa wymiaru (art. 18d u.s.u.s.), czyli 60% prognozowanego
     przeciętnego wynagrodzenia z art. 18 ust. 8, a nie zadeklarowana w kartotece.
     Zbieg bez składek społecznych nie ma czego zwalniać, więc odmowa."""
-    pelny = okres.podstawa_deklarowana is not None or "emerytalne" in okres.zakres_skladek
+    pelny = podatki_ubezpieczenie.okres_ma_pelne_skladki(okres)
     if not pelny:
         raise PodatkiError(
             f"Wakacje składkowe w {miesiac} wymagają okresu z pełnymi składkami "
             "społecznymi (zakres z emerytalnym), a ten okres ma tylko zdrowotną. "
-            "Zwolnienie z art. 17a nie ma tu czego zwalniać.", kod="podatki.zakres_skladek_nieobslugiwany"
+            "Zwolnienie z art. 17a nie ma tu czego zwalniać. Błędny wpis usuwa się w Profilach ubezpieczeniowych "
+            "(ulga-usun).", kod="podatki.zakres_skladek_nieobslugiwany"
         )
     _zakres_jeden_w_miesiacu(okresy, miesiac)
     kwoty = _kwoty_od_zadeklarowanej(

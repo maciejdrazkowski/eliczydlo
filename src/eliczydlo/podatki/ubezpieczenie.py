@@ -926,6 +926,15 @@ def _z_wiersza_ulgi(r: sqlite3.Row) -> UlgaSkladkowa:
     )
 
 
+def okres_ma_pelne_skladki(okres: OkresUbezpieczenia) -> bool:
+    """Czy okres niesie pełne składki społeczne, więc wakacje składkowe (art. 17a) mają czego zwalniać.
+    Kody preferencyjne i Małego ZUS Plus liczą się po zakresie z emerytalną, także przy zapisanej podstawie.
+    Pozostałe kody wystarczy zapisana podstawa albo emerytalna w zakresie."""
+    if okres.kod_tytulu[:4] in KODY_PREFERENCYJNE or okres.kod_tytulu[:4] in KODY_MZP:
+        return "emerytalne" in okres.zakres_skladek
+    return okres.podstawa_deklarowana is not None or "emerytalne" in okres.zakres_skladek
+
+
 def zapisz_ulge(
     conn: sqlite3.Connection,
     *,
@@ -1016,6 +1025,14 @@ def zapisz_ulge(
         if ubezpieczony is None:
             raise NieprawidloweDaneError(
                 f"Okres ubezpieczenia nr {okres_ubezpieczenia_id} nie istnieje.", kod="podatki.ulga"
+            )
+        okres = okres_o_id(conn, okres_ubezpieczenia_id)
+        if not okres_ma_pelne_skladki(okres):
+            raise NieprawidloweDaneError(
+                "Wakacje składkowe (art. 17a ustawy o systemie ubezpieczeń społecznych) wymagają okresu z pełnymi "
+                "składkami społecznymi: zakresu z emerytalną albo zapisanej podstawy dla kodu 05 10. Okres z samą "
+                "zdrowotną nie ma czego zwalniać. Błędny wpis usuwa się w Profilach ubezpieczeniowych (ulga-usun).",
+                kod="podatki.ulga",
             )
         inny = conn.execute(
             "SELECT u.obowiazuje_od FROM ulga_skladkowa u "
