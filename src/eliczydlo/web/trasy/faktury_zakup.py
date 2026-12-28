@@ -470,10 +470,11 @@ def uzupelnij_kurs(
             if wynik.zrodlo == "zapisany":
                 tekst = f"Kurs PIT był już zapisany ({wynik.kurs}, tabela {wynik.tabela})."
             else:
-                tekst = f"Uzupełniono kurs faktury {wynik.numer_faktury}: {wynik.kurs} (tabela {wynik.tabela})."
+                slowo = "Poprawiono" if wynik.poprawiono_pit else "Uzupełniono"
+                tekst = f"{slowo} kurs faktury {wynik.numer_faktury}: {wynik.kurs} (tabela {wynik.tabela})."
             tekst += f" Netto w złotych dla KPiR: {wynik.netto_pln} zł."
             if wynik.kurs_vat is not None:
-                tekst += f" Kurs VAT (art. 31a ustawy o VAT): {wynik.kurs_vat} (tabela {wynik.tabela_vat})."
+                tekst += f" {'Poprawiono kurs' if wynik.poprawiono_vat else 'Kurs'} VAT (art. 31a ustawy o VAT): {wynik.kurs_vat} (tabela {wynik.tabela_vat})."
             return {"wynik": tekst}
 
         wynik, stan = operacje.jednorazowo(
@@ -1300,6 +1301,8 @@ def szczegoly(request: Request, faktura_id: int) -> Response:
             "waluta": w.waluta,
             # Kurs potrzebny w walucie obcej, gdy brakuje kursu PIT albo kursu VAT (ta sama reguła co okno).
             "bez_kursu": w.potrzebuje_kursu,
+            # Zapisany kurs w walucie, który wolno jeszcze poprawić ręcznie (ta sama reguła co usługa).
+            "kurs_do_poprawy": w.kurs_do_poprawy,
             # Ręczny wpis zapisuje kurs PIT; gdy ten jest, zostaje tylko pobranie z NBP.
             "tylko_nbp": w.kurs_nbp is not None,
             "kurs_nbp": w.kurs_nbp or "",

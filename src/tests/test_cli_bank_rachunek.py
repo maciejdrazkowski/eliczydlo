@@ -172,6 +172,29 @@ def test_lista_wypisuje_dodany_rachunek_jako_aktywny(repo, capsys):
     assert "NIEAKTYWNY" not in wydruk
 
 
+def test_lista_niesprawdzonego_rachunku_z_data_podaje_blad_zapytania(repo, capsys):
+    """Awaria zapytania do białej listy zostawia wiersz weryfikacji z pustym `przypisany` i datą 20.08.2026. Lista podaje
+    „niesprawdzony (błąd zapytania, 2026-08-20)”, tak jak okno i strona. Bez dopisku wyszłoby zwykłe „niesprawdzony” z datą,
+    czyli jak przy odmowie wykazu, a to inny stan."""
+    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "Firma Testowa", "--iban", _IBAN_OK_1) == 0
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        conn.execute(
+            "INSERT INTO weryfikacja_rachunku (nip, rachunek, rachunek_znormalizowany, data_sprawdzenia, przypisany) "
+            "VALUES (?, ?, ?, ?, NULL)",
+            (NIP_TESTOWY, _IBAN_OK_1, "".join(z for z in _IBAN_OK_1 if z.isdigit()), "2026-08-20"),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    capsys.readouterr()
+
+    kod = _uruchom(repo, "bank", "rachunek", "lista")
+
+    assert kod == 0
+    assert "biała lista: niesprawdzony (błąd zapytania, 2026-08-20)" in capsys.readouterr().out
+
+
 def test_dezaktywuj_rachunek_niedomyslny_znika_z_listy_aktywnych(repo, capsys):
     """Twierdzenie 1 (dowód od strony odbiorcy): po `bank rachunek
     dezaktywuj` rachunek nie znika z kartoteki (nadal ma wiersz w

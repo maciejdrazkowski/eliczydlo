@@ -1317,6 +1317,9 @@ def _termin_pit11_po_zaprzestaniu(data: date, koniec: date) -> bool:
 
 #: Fragment opisu PIT-11 do urzędu skarbowego (art. 42g ust. 1 pkt 1 ustawy o PIT). Termin do podatnika ma osobne złożenie.
 _PIT11_URZAD = "do urzędu skarbowego"
+#: Zdanie w opisie PIT-11: złożenie odnotowuje się dopiero po wysłaniu informacji wszystkim osobom, bo rejestr ma jedno
+#: „PIT-11 za rok” bez osoby, a wpis zdejmuje termin i zaległość za wszystkich.
+_ZDANIE_PIT11_ODNOTOWANIE = "Odnotuj złożenie dopiero po wysłaniu PIT-11 wszystkim osobom."
 
 
 def _terminy_pit11(conn: sqlite3.Connection, koniec: date | None = None) -> list[tuple[date, str]]:
@@ -1333,7 +1336,7 @@ def _terminy_pit11(conn: sqlite3.Connection, koniec: date | None = None) -> list
                 continue
             if koniec is not None and _termin_pit11_po_zaprzestaniu(data, koniec):
                 continue
-            wynik.append((data, opis))
+            wynik.append((data, f"{opis}\n{_ZDANIE_PIT11_ODNOTOWANIE}"))
     return wynik
 
 
@@ -1430,6 +1433,8 @@ def _zalegly_roczny(
     if data >= dzisiaj:
         return []
     polecenie = _polecenie_zlozenia(rodzaj, str(rok))
+    if rodzaj == "PIT-11":
+        opis = f"{opis}\n{_ZDANIE_PIT11_ODNOTOWANIE}"
     return [_zalegly_termin(ustawowa, data, f"{opis}\nZłożone poza programem odnotuj: `{polecenie}`.", polecenie)]
 
 
@@ -1440,12 +1445,17 @@ def _terminy_roczne_po_terminie(
     Rok, w którym zaprzestanie wypada w oknie tego terminu, ma własną pozycję z `_terminy_zaprzestania_po_terminie`,
     więc tu nie wchodzi."""
     wynik: list[terminarz_model.Termin] = []
+    # Zaległy PIT-4R i PIT-11 dotyczy tylko lat z pozycjami, które wchodzą do tego formularza. Rok z samym ryczałtem
+    # 12 % (PIT-8AR) nie ma ani jednego, ani drugiego, więc bez tego filtru dostawałby zaległość na stałe.
+    lata_pit4r = place_lista.lata_pozycji_zaliczki_skali(conn)
     for rok in sorted(_lata_wyplat_zatwierdzonych(conn)):
         zaprzestanie_pit4r = koniec is not None and _zaprzestanie_w_roku_pit4r(rok, koniec)
-        if not zaprzestanie_pit4r and not _zlozono_roczny(conn, zlozenia_model.WARUNEK_PIT4R, rok):
+        if rok in lata_pit4r and not zaprzestanie_pit4r and not _zlozono_roczny(conn, zlozenia_model.WARUNEK_PIT4R, rok):
             ustawowa, opis = terminarz_model.pit4r_roczny([rok])[0]
             wynik.extend(_zalegly_roczny(ustawowa, opis, "PIT-4R", rok, dzisiaj))
-        if not _zlozono_roczny(conn, zlozenia_model.WARUNEK_PIT11, rok):
+        if not _zlozono_roczny(conn, zlozenia_model.WARUNEK_PIT11, rok) and place_pit11.pozycje_zatwierdzone_roku(
+            conn, rok
+        ):
             for ustawowa, opis in terminarz_model.pit11_roczny([rok]):
                 if _PIT11_URZAD not in opis:
                     continue
@@ -1666,7 +1676,7 @@ def _terminy_spolki(
     # „Po terminie”, bo `najblizsze` odrzuca daty przed dzisiaj (a skrócony okres nie zasłania poprzedniego).
     for zamkniety in [o for o in okresy if o.data_do < dzisiaj]:
         # Złożenie nieodrzucone za okres zdejmuje termin; naprawa podaje rodzaj i rok wprost.
-        # CIT-8 społki na ryczałcie nie istnieje: rozlicza go CIT-8E za rok (art. 28r ust. 1 ustawy o CIT), niżej.
+        # CIT-8 spółki na ryczałcie nie istnieje: rozlicza go CIT-8E za rok (art. 28r ust. 1 ustawy o CIT), niżej.
         rok = str(zamkniety.data_od.year)
         if not _spolka_ryczalt(conn, zamkniety.data_do) and zamkniety.id not in zlozone_cit8:
             termin_cit8 = terminarz_model.termin_cit8(zamkniety.data_do)

@@ -311,7 +311,11 @@ def _opis_incydentu(wiersz: sqlite3.Row) -> str:
 #: operacja. Dokończenie księgowania i dekretacji zapisują sukces pod własną nazwą, a nie pod nazwą porażki.
 _ZAMYKAJACE_SUKCES: dict[str, tuple[str, ...]] = {
     "faktura_zaksiegowanie": ("faktura_zaksiegowanie", "faktura_dokonczenie_ksiegowania"),
-    "faktura_korygujaca_zaksiegowanie": ("faktura_korygujaca_zaksiegowana", "faktura_dokonczenie_ksiegowania"),
+    "faktura_korygujaca_zaksiegowanie": (
+        "faktura_korygujaca_zaksiegowana",
+        "faktura_dokonczenie_ksiegowania",
+        "faktura_dokonczenie_dekretacji",
+    ),
     "faktura_dekretacja": ("faktura_dekretacja", "faktura_dokonczenie_dekretacji"),
 }
 
