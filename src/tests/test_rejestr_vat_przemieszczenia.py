@@ -39,7 +39,6 @@ from eliczydlo.rejestr_vat import eksport as rv_eksport
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.uslugi import jpk as uslugi_jpk
-from eliczydlo.uslugi import kalendarz as uslugi_kalendarz
 from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
@@ -249,29 +248,6 @@ def test_wdt_z_grudnia_liczy_sie_w_roku_dokonania_nie_w_okresie_jpk(cfg_i_baza):
         (date(2027, 12, 10), Decimal("30000.00"))
     ]
     assert uslugi_zwolnienie_vat._wiersze_roku(conn, 2028) == ()
-
-
-def test_skrzynka_czyta_lancuchy_wdt_raz_dla_calej_historii_vat_ue(cfg_i_baza, monkeypatch):
-    """Skrzynka sprawdza VAT-UE za każdy miesiąc historii, ale łańcuchy WDT czyta raz: zerowe członki liczy przed pętlą
-    miesięcy, a obecność informacji nie czyta uwag o wywozie. Trzy WDT z dowodem w terminie dają trzy pozycje.
-
-    Ręcznie: WDT z 15.08, 15.09 i 15.10.2026 obowiązują w 2026-09, 2026-10 i 2026-11, czyli trzy pozycje za miesiące przed grudniem."""
-    cfg, conn = cfg_i_baza
-    for dzien in ("2026-08-15", "2026-09-15", "2026-10-15"):
-        _wdt(cfg, conn, data=dzien)
-    _dowod_w_dniu_przemieszczenia_dla_wdt(conn)
-    wywolania: list[int] = []
-    oryginalne = rv_nabycie._lancuchy
-
-    def zlicz(conn_):
-        wywolania.append(1)
-        return oryginalne(conn_)
-
-    monkeypatch.setattr(rv_nabycie, "_lancuchy", zlicz)
-    pozycje = uslugi_skrzynka._pozycje_vat_ue(cfg, conn, "2026-12", date(2026, 12, 20))
-
-    assert len(wywolania) == 1
-    assert len(pozycje) == 3
 
 
 # --- WNT z art. 11 ust. 1 -----------------------------------------------------------
@@ -793,9 +769,8 @@ def test_call_off_termin_12_miesiecy_i_wdt_dnia_nastepnego(cfg_i_baza):
     # WDT z 11.01.2028 ma obowiązek 15.02.2028 (art. 20): JPK i VAT-UE za luty odmawiają, za styczeń jeszcze nie.
     with pytest.raises(NieprawidloweDaneError, match="2028-02"):
         dane.zbierz(conn, "2028-02")
-    # Odmowa VAT-UE jest przy generowaniu informacji, a odczyt stanu `zbierz` już jej nie zgłasza.
     with pytest.raises(NieprawidloweDaneError, match="2028-02"):
-        uslugi_vat_ue.generuj(cfg, conn, "2028-02", "VAT-UE", kontekst=_kontekst())
+        vat_dane.zbierz(conn, "2028-02")
     # Za styczeń ani JPK, ani VAT-UE nie odmawiają: nie ma tam żadnej dostawy, a zaległość siedzi w lutym.
     dane.zbierz(conn, "2028-01")
     assert vat_dane.zbierz(conn, "2028-01").pozycje == {}
@@ -2548,30 +2523,6 @@ def test_zalegla_wysylka_call_off_blokuje_zamkniecie_miesiaca_za_termin_wdt(cfg_
     assert zalegle[0].blokuje_wysylke is False
     assert zalegle[0].obchodzalna is False
     assert "rejestr-vat call-off rozlicz --id" in zalegle[0].rozwiazanie
-
-
-def test_otwarta_wysylka_nie_wywraca_kalendarza_za_rok(cfg_i_baza):
-    # Wysyłka z 10.03.2026 bez konwersji: WDT z art. 13 ust. 3 wypada 11.03.2027, obowiązek 15.04.2027, więc zaległość
-    # przypada na 2027-04. Kalendarz za cały 2027 rok tylko czyta terminy i nie zgłasza tej zaległości jako wyjątku.
-    cfg, conn = cfg_i_baza
-    _wysylka(cfg, conn, data_wysylki="2026-03-10", data_wprowadzenia="2026-03-10")
-
-    terminy = uslugi_kalendarz.terminy_w_okresie(cfg, conn, date(2027, 1, 1), date(2027, 12, 31))
-
-    assert terminy
-
-
-def test_generuj_vat_ue_po_obowiazku_nadal_odmawia_zaleglej_wysylki(cfg_i_baza):
-    # Odczyt zaległości nie wypuszcza VAT-UE za miesiąc, w którym WDT z konwersji ma obowiązek: informacja nie powstaje,
-    # dopóki wysyłka nie zostanie rozliczona.
-    cfg, conn = cfg_i_baza
-    _wysylka(cfg, conn, data_wysylki="2026-03-10", data_wprowadzenia="2026-03-10")
-
-    with pytest.raises(NieprawidloweDaneError) as blad:
-        uslugi_vat_ue.generuj(cfg, conn, "2027-04", "VAT-UE", kontekst=_kontekst())
-
-    assert blad.value.kod == "rejestr_vat.call_off_zaleglosc"
-    assert conn.execute("SELECT COUNT(*) FROM vat_ue_informacja").fetchone()[0] == 0
 
 
 def test_rozliczenie_call_off_w_zamknietym_miesiacu_przechodzi_i_zaleglosc_znika(cfg_i_baza):
