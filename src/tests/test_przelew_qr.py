@@ -763,3 +763,21 @@ def test_cli_qr_przelew_odmowa_bez_rachunku_zus(tmp_path, capsys):
     assert "rachunek_skladkowy" in wyjscie
     assert "PUE/eZUS" in wyjscie
     assert "Plik NIE powstał." in wyjscie
+
+
+def test_ostrzezenie_dra_platnika_o_rachunku_bez_nip_firmy():
+    """Rachunek składkowy płatnika (DRA) idzie na ten sam rachunek co składka zdrowotna, więc ostrzeżenie o NIP
+    dotyczy także `skladki_zus_platnika`. NRB z poprawną sumą kontrolną kończy się cyframi 9876543210, a NIP firmy to
+    1122003017, więc różnica jest. Przed poprawką funkcja zwracała pusty napis dla każdej składki poza zdrowotną.
+    Drugi przypadek: NRB kończący się NIP-em firmy nie dostaje uwagi."""
+    korpus_obcy = "10100071222222" + "9876543210"
+    nrb_obcy = mikrorachunek.suma_kontrolna(korpus_obcy) + korpus_obcy
+    korpus_firmy = "10100071222222" + NIP_TESTOWY
+    nrb_firmy = mikrorachunek.suma_kontrolna(korpus_firmy) + korpus_firmy
+
+    ostrzezenie = uslugi_przelew_qr._ostrzezenie_rachunku(
+        nrb_obcy, NIP_TESTOWY, wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA
+    )
+
+    assert "różni się od NIP 1122003017" in ostrzezenie
+    assert uslugi_przelew_qr._ostrzezenie_rachunku(nrb_firmy, NIP_TESTOWY, wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA) == ""
