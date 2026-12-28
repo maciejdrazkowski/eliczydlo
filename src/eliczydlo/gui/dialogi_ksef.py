@@ -693,7 +693,7 @@ class PotwierdzeniePonowieniaDialog(OknoPotwierdzenia):
 
     def accept(self) -> None:
         """Bez formy zapłaty przy ZAL w spółce okno nie zleca wysyłki: odmowa zostaje w oknie, nic nie idzie do KSeF."""
-        if self._forma_zaplaty is not None and not self.forma_zaplaty():
+        if self._forma_zaplaty is not None and not self._forma_zaplaty.currentText():
             QMessageBox.warning(
                 self,
                 "Brak formy zapłaty",
