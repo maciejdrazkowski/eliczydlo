@@ -564,6 +564,12 @@ def zapisz_dokument_wewnetrzny(
 
     with operacja(conn, kontekst):
         with transakcja(conn):
+            rok = f"{dzien.year:04d}"
+            zamkniete = frozenset(
+                okres
+                for okres in (f"{rok}-{miesiac:02d}" for miesiac in range(1, 13))
+                if czy_miesiac_zamkniety(cfg, conn, okres)
+            )
             dokument = wewnetrzny.przygotuj(
                 conn,
                 rodzaj=rodzaj,
@@ -574,10 +580,12 @@ def zapisz_dokument_wewnetrzny(
                 ilosc=liczba_sztuk,
                 prawo_do_odliczenia=wybor_odliczenia,
                 ewidencja=wybor_ewidencji,
+                zamkniete_okresy=zamkniete,
             )
             _wymagaj_otwartego_miesiaca(cfg, conn, dokument.okres, "Zapis dokumentu WEW", jpk=True, vat_ue=False)
             rejestr_id, dowod = wewnetrzny.zapisz(conn, dokument)
-            uwaga = _uwaga_korekt(conn, dokument.okres, jpk=True, vat_ue=False)
+            uwagi = (dokument.uwaga_zamknietych, _uwaga_korekt(conn, dokument.okres, jpk=True, vat_ue=False))
+            uwaga = " ".join(u for u in uwagi if u) or None
 
     return WynikDokumentuWewnetrznego(
         rejestr_id=rejestr_id,
