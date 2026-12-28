@@ -25,7 +25,7 @@ from pathlib import Path
 
 import httpx
 
-from eliczydlo.bledy import KsefError, NieprawidloweDaneError, nazwa_bledu
+from eliczydlo.bledy import KsefError, NieprawidloweDaneError, SekretyError, nazwa_bledu
 
 from eliczydlo.core import dziennik, podmiot
 from eliczydlo.core.config import Konfiguracja
@@ -1248,7 +1248,8 @@ def _uzupelnij_numery_z_sesji(
     for faktura_id, numer in wyslane:
         try:
             nr_ksef = uzupelnij_nr_ksef_z_sesji(cfg, conn, faktura_id, kontekst=kontekst, http=http)
-        except (KsefError, httpx.HTTPError) as blad:
+        except (KsefError, httpx.HTTPError, SekretyError, OSError) as blad:
+            # Błąd jednej faktury (sekret, odczyt XML, sieć) nie przerywa pobrania reszty.
             wynik.numery_bledy.append(f"{numer}: {blad}")
             continue
         if nr_ksef is None:
