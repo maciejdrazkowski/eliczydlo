@@ -3002,6 +3002,24 @@ def _polecenie_cit_profil_ustal(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_cit_profil_usun(args: argparse.Namespace) -> int:
+    """`cit profil usun` — usuwa ostatnią, błędnie wpisaną kartotekę i otwiera poprzednią, jeśli była.
+    Okno i strona wołają tę samą funkcję; odmowy (brak kartoteki, zamknięty rok obrotowy, ZAW-RD) są w usłudze."""
+    from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        polecenia.usun_profil_cit(cfg, conn, kontekst=_kontekst(cfg, "cit profil usun"))
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print("Usunięto ostatnią kartotekę CIT. Poprzednia, jeśli była, znów obowiązuje bez końca.")
+    return 0
+
+
 def _polecenie_cit_profil_pokaz(args: argparse.Namespace) -> int:
     """Kartoteka obowiązująca danego dnia razem ze stawką, którą z niej
     wynika. Brak kartoteki kończy się kodem 1 — bo bez niej nie da się
@@ -21949,6 +21967,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
 
+    cit_profil_usun = cit_profil_sub.add_parser(
+        "usun", help="usuń ostatnią, błędnie wpisaną kartotekę i otwórz poprzednią"
+    )
     cit_profil_pokaz = cit_profil_sub.add_parser(
         "pokaz", help="kartoteka obowiązująca danego dnia razem ze stawką"
     )
@@ -29592,6 +29613,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.cit_polecenie == "profil":
             if args.cit_profil_polecenie == "ustal":
                 return _polecenie_cit_profil_ustal(args)
+            if args.cit_profil_polecenie == "usun":
+                return _polecenie_cit_profil_usun(args)
             if args.cit_profil_polecenie == "pokaz":
                 return _polecenie_cit_profil_pokaz(args)
         if args.cit_polecenie == "roznica":
