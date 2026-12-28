@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -27,8 +28,10 @@ from eliczydlo.__main__ import main
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.core import zegar
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.jpk import dane, v7m
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
@@ -36,6 +39,13 @@ from tests.test_jpk_v7m import _zapisz_config
 
 _OKRES = "2026-12"
 _DATA = "2026-12-10"
+
+
+@pytest.fixture(autouse=True)
+def _zegar_po_datach_testow(monkeypatch):
+    """Daty dokumentów w tych testach są z 2026 i 2027 r., a odmowa daty z przyszłości zależy od zegaru maszyny,
+    więc zegar programu stoi po nich. Test odmowy podmienia go sam."""
+    monkeypatch.setattr(zegar, "teraz", lambda: datetime(2027, 12, 31, 10, 0).astimezone())
 
 
 @pytest.fixture
@@ -749,3 +759,52 @@ def test_prezent_bez_prawa_do_odliczenia_nie_liczy_sie_do_limitu(cfg, conn):
 
     assert drugi.kwoty == {}
     assert "art. 7 ust. 4 pkt 1" in drugi.powod_braku_vat
+
+
+def test_raport_kasy_i_wewnetrzny_z_data_z_przyszlosci_sa_odrzucane(cfg, conn, monkeypatch):
+    # Zegar programu 10.12.2026: raport RO i dokument WEW z 5.01.2027 są z przyszłości. Odmowa przed transakcją,
+    # więc ani numer RO, ani numer WEW nie powstaje.
+    monkeypatch.setattr(zegar, "teraz", lambda: datetime(2026, 12, 10, 10, 0).astimezone())
+
+    with pytest.raises(NieprawidloweDaneError, match="z przyszłości"):
+        uslugi_rejestr_vat.zapisz_raport_kasy(
+            cfg, conn, kontekst=_kontekst(), data_raportu="2027-01-05", brutto="1230,00", stawka="23"
+        )
+    with pytest.raises(NieprawidloweDaneError, match="z przyszłości"):
+        _zapisz(cfg, conn, data_zdarzenia="2027-01-05", rodzaj="przekazanie", wartosc="500,00", stawka="23", odliczenie="tak")
+
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_raport_kasy").fetchone()[0] == 0
+    assert _liczba_wierszy(conn) == 0
+
+
+def _przychod_kpir_z_raportu(conn, numer: str) -> None:
+    # Przychód netto raportu 1000,00 zł w grudniu 2026, zaksięgowany pod numerem dowodu raportu.
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac="2026-12",
+        data_zdarzenia=date(2026, 12, 10),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Sklep",
+        opis="Sprzedaż z kasy",
+        kwota_netto=Decimal("1000.00"),
+        nip_pracodawcow=[],
+        nr_dowodu=numer,
+    )
+
+
+def test_usuniecie_raportu_zaksiegowanego_w_kpir_podaje_lp_wpisu(cfg, conn):
+    wynik = uslugi_rejestr_vat.zapisz_raport_kasy(
+        cfg, conn, kontekst=_kontekst(), data_raportu="2026-12-10", brutto="1230,00", stawka="23"
+    )
+    assert wynik.dowod == "RO/2026/0001"
+    _przychod_kpir_z_raportu(conn, "RO/2026/0001")
+    lp = conn.execute("SELECT lp FROM kpir_wpis WHERE kol4_nr_dowodu = ?", ("RO/2026/0001",)).fetchone()[0]
+
+    komunikat = uslugi_rejestr_vat.usun_raport_kasy(cfg, conn, kontekst=_kontekst(), dowod="RO/2026/0001")
+
+    assert komunikat.startswith("Usunięto raport RO/2026/0001. Ślad zostaje w dzienniku zdarzeń.")
+    assert f"Lp {lp}" in komunikat
+    assert "Storno raportu kasy RO/2026/0001" in komunikat

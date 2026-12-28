@@ -13,7 +13,7 @@ from datetime import date
 from decimal import Decimal
 
 from eliczydlo.bledy import BladProgramuError
-from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
+from eliczydlo.core.kwoty import formatuj_kwote_z_odstepem, parsuj_kwote
 from eliczydlo.podatki import karty_sytuacji as ks
 from eliczydlo.podatki import odsetki as podatki_odsetki
 from eliczydlo.podatki import ordynacja_terminy
@@ -204,7 +204,7 @@ def napis(wynik: Wynik, *, z_powodem: bool = False) -> str:
     """Wynik jako napis dla człowieka: kwota z „zł”, dzień dd.mm.rrrr, liczba. Nieznane to „kwoty program nie zna”,
     z powodem, gdy `z_powodem`."""
     if wynik.kwota is not None:
-        return f"{formatuj_kwote(wynik.kwota)} zł"
+        return f"{formatuj_kwote_z_odstepem(wynik.kwota)} zł"
     if wynik.dzien is not None:
         return wynik.dzien.strftime("%d.%m.%Y")
     if wynik.liczba is not None:

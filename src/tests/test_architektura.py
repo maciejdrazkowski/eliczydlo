@@ -2614,6 +2614,10 @@ def _liczba_add_parser(drzewo: ast.Module) -> int:
 #: przeniesiony do funkcji spoza niej czerwieni się jako komplet
 #: osieroconych podpoleceń tej grupy, nie jako cichy brak.
 _DYSPOZYTORY_GRUP: dict[str, str] = {
+    "_polecenie_sytuacje": (
+        "grupa `sytuacje` (lista, pokaz): `_uruchom` oddaje jej rozgałęzienie całej tej funkcji: porównania "
+        "`args.sytuacje_polecenie` stoją w niej, dokładnie jak w `_polecenie_sprawy`."
+    ),
     "_polecenie_sprawy": (
         "grupa `sprawy` (lista): `_uruchom` oddaje jej rozgałęzienie całej tej funkcji: porównanie "
         "`args.sprawy_polecenie` stoi w niej, dokładnie jak w `_polecenie_ordynacja`."
@@ -3250,6 +3254,14 @@ _WEB_POST_BEZ_POLECENIA: dict[str, str] = {
     # która woła `polecenia.zapisz_remanent_*`.
     "web/trasy/remanenty.py:/remanenty/podglad": (
         "podgląd spisu z natury (krok 1 wpisu remanentu): `formularze_remanentu.zbierz_spis`, bez zapisu i bez bazy"
+    ),
+    # podgląd spisu z natury przed zapisem (wartość i VAT z `uslugi.zakonczenie.sumy_spisu`); zapis idzie przez
+    # istniejące trasy spisu, które potwierdzają frazą.
+    "web/trasy/remanenty.py:/remanenty/zakonczenie/spis/podglad": (
+        "podgląd spisu z natury na dzień zakończenia: sumy usługi, bez zapisu i bez bazy"
+    ),
+    "web/trasy/remanenty.py:/remanenty/przeksztalcenie/spis/podglad": (
+        "podgląd spisu z natury na dzień wpisu przekształcenia: sumy usługi, bez zapisu i bez bazy"
     ),
 }
 

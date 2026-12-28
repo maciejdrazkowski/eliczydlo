@@ -33,6 +33,7 @@ from typing import Any
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import dziennik as core_dziennik
+from eliczydlo.core import pamiec_odczytu
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.transakcja import transakcja
 
@@ -107,7 +108,12 @@ def okresy(conn: sqlite3.Connection) -> tuple[OkresVat, ...]:
     """Wszystkie okresy statusu VAT podmiotu, od najstarszego: z profilu
     podatkowego (JDG) albo z kartoteki spółki. Pusta krotka: brak obu.
 
-    Wiersze w obu tabelach naraz odmawiają — to dwie odpowiedzi na to samo
+    W bloku `pamiec_odczytu.na_wywolanie()` (np. w `zaleglosci`) czytane raz, a nie na każdy dzień."""
+    return pamiec_odczytu.raz(conn, "okresy", lambda: _okresy_z_bazy(conn))
+
+
+def _okresy_z_bazy(conn: sqlite3.Connection) -> tuple[OkresVat, ...]:
+    """Wiersze w obu tabelach naraz odmawiają — to dwie odpowiedzi na to samo
     pytanie o VAT, a program nie zgaduje, która obowiązuje."""
     z_profilu = _czytaj(conn, _TABELA_PROFILU)
     z_spolki = _czytaj(conn, _TABELA_SPOLKI)
