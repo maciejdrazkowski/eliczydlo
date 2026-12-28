@@ -975,3 +975,79 @@ def test_odpis_spolki_zapisuje_dekret_w_dzienniku_eksportu(ksiegi_spolki, kontek
     wiersze = _wiersze_dziennika(cfg)
     assert ("zatwierdzony", "400", "Wn", "1000.00") in wiersze
     assert ("zatwierdzony", "070", "Ma", "1000.00") in wiersze
+
+
+def test_zaksiegowanie_w_cudzej_transakcji_nie_zostawia_wpisu_w_pliku(cfg, conn, tmp_path, kontekst):
+    """Zewnętrzna transakcja księguje przychód i się wycofuje. Eksport idzie dopiero po commicie, więc plik KPiR zostaje
+    taki sam jak przed i nie niesie wpisu, którego nie ma w bazie. Przed poprawką plik powstawał w środku transakcji
+    i po wycofaniu zawierał cofnięty wpis: asercja na bajty pliku pada."""
+    from eliczydlo.core.transakcja import transakcja
+
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg, conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"), kontekst=kontekst
+    )
+    plik = tmp_path / "eksport" / "kpir-2026.csv"
+    tresc_przed = plik.read_bytes()
+    wpisy_przed = conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0]
+
+    with pytest.raises(RuntimeError, match="awaria po księgowaniu"):
+        with transakcja(conn):
+            uslugi_kpir.zaksieguj_przychod_i_eksportuj(
+                cfg,
+                conn,
+                rok=2026,
+                miesiac="2026-08",
+                data_zdarzenia=date(2026, 8, 20),
+                nip_kontrahenta="1111111111",
+                nazwa_kontrahenta="Gmina Testowa",
+                opis="Test przychodu",
+                kwota_netto=Decimal("1000.00"),
+                nip_pracodawcow=[],
+                nr_dowodu="FV 1/TEST",
+                kontekst=kontekst,
+            )
+            raise RuntimeError("awaria po księgowaniu")
+
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0] == wpisy_przed
+    assert plik.read_bytes() == tresc_przed
+
+
+def test_blad_zapisu_rejestru_po_zaksiegowaniu_zostaje_w_bazie_i_idzie_jako_bazaerror(
+    cfg, conn, tmp_path, kontekst, monkeypatch
+):
+    """Zapis rejestru VAT rzuca PermissionError po zatwierdzeniu księgowania. Wpis zostaje w bazie, wołający dostaje
+    `BazaError` z kodem `eksport.po_zapisie`, a stary plik rejestru zostaje nietknięty. Przed poprawką eksport szedł
+    w środku transakcji: ten sam błąd cofał wpis, więc liczba wpisów nie rosła i wyjątek nie mówił, że zapis się udał."""
+    from eliczydlo.bledy import BazaError
+    from eliczydlo.rejestr_vat import eksport as rv_eksport
+
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg, conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"), kontekst=kontekst
+    )
+    rejestr = tmp_path / "eksport" / "rejestr-vat-sprzedaz-2026.csv"
+    rejestr.write_bytes(b"stary rejestr\n")
+    wpisy_przed = conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0]
+
+    def _zablokowany(*_args, **_kwargs):
+        raise PermissionError("plik rejestru otwarty w arkuszu")
+
+    monkeypatch.setattr(rv_eksport, "eksportuj_wszystko", _zablokowany)
+    with pytest.raises(BazaError) as blad:
+        uslugi_kpir.zaksieguj_przychod_i_eksportuj(
+            cfg,
+            conn,
+            rok=2026,
+            miesiac="2026-08",
+            data_zdarzenia=date(2026, 8, 20),
+            nip_kontrahenta="1111111111",
+            nazwa_kontrahenta="Gmina Testowa",
+            opis="Test przychodu",
+            kwota_netto=Decimal("1000.00"),
+            nip_pracodawcow=[],
+            nr_dowodu="FV 1/TEST",
+            kontekst=kontekst,
+        )
+
+    assert blad.value.kod == "eksport.po_zapisie"
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0] == wpisy_przed + 1
+    assert rejestr.read_bytes() == b"stary rejestr\n"
