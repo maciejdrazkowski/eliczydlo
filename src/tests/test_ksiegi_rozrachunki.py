@@ -1792,3 +1792,19 @@ def test_nadwyzka_wplaty_w_odmowie_rozlicz_podaje_droge_do_nadplaty(conn: sqlite
     assert exc.value.kod == "ksiegi.rozliczenie_nadmiarowe"
     assert "stornuj" in str(exc.value)
     assert rozr.rozliczenia(conn, rid) == []
+
+
+def test_cofniecie_rozliczenia_z_storna_odmawia(conn: sqlite3.Connection):
+    """Faktura 1230,00 zł ma rozrachunek. Storno tej faktury domyka go rozliczeniem na zapisie storna. Samo cofnięcie
+    tego rozliczenia zostawiłoby dzług, którego księgi już nie pokrywają (storno jest w dzienniku), więc odmowa
+    kodem `ksiegi.rozliczenie_storna`. Ręcznie: po stornie pozostało 0,00 zł i rozliczenie zostaje."""
+    zapis_faktury = _sprzedaz(conn)
+    rid = rozr.otworz_rozrachunek(conn, zapis_id=zapis_faktury, termin=_TERMIN)
+    _storno_z_klienta(conn, _dekret_zapisu(conn, zapis_faktury))
+    (rozliczenie,) = rozr.rozliczenia(conn, rid)
+
+    with pytest.raises(KsiegiError) as exc:
+        rozr.cofnij_rozliczenie(conn, rozliczenie_id=rozliczenie.id)
+    assert exc.value.kod == "ksiegi.rozliczenie_storna"
+    assert rozr.rozrachunek(conn, rid).pozostalo == Decimal("0")
+    assert len(rozr.rozliczenia(conn, rid)) == 1
