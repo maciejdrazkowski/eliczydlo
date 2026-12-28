@@ -1227,19 +1227,7 @@ def test_kwartalna_zaliczka_za_marzec_po_koncu_lutego_wchodzi_do_naleznych_i_zap
     nadpłata 0 zł. Zawyżenie o marcową zaliczkę dałoby nadpłatę 3 800 zł, więc różnica zaliczek należnych i zapłaconych
     rozstrzyga o błędzie."""
     kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
-    podatki_profil.zapisz(
-        conn,
-        obowiazuje_od=date(2026, 1, 1),
-        obowiazuje_do=None,
-        forma_opodatkowania="liniowy",
-        status_vat="niezarejestrowany",
-        czestotliwosc_jpk="miesieczna",
-        zaliczki_sposob="kwartalne",
-        wczesniejsza_dzialalnosc=False,
-        kod_urzedu_skarbowego="1435",
-        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
-        adres_urzedu="ul. Marszałkowska 100/102",
-    )
+    _profil_sposob(conn, "kwartalne", False)
     kpir_model.zaksieguj_przychod(
         conn,
         rok=2026,
@@ -1285,19 +1273,7 @@ def test_zeznanie_pit36l_xml_niesie_kwartalna_zaliczke_za_marzec_po_koncu_lutego
     XML są w `_zeznanie_z_bazy`; porównanie dotyczy sumy zaliczek w zeznaniu, a nie pojedynczego pola XML, bo
     numery pozycji zależą od wzoru roku."""
     kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
-    podatki_profil.zapisz(
-        conn,
-        obowiazuje_od=date(2026, 1, 1),
-        obowiazuje_do=None,
-        forma_opodatkowania="liniowy",
-        status_vat="niezarejestrowany",
-        czestotliwosc_jpk="miesieczna",
-        zaliczki_sposob="kwartalne",
-        wczesniejsza_dzialalnosc=False,
-        kod_urzedu_skarbowego="1435",
-        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
-        adres_urzedu="ul. Marszałkowska 100/102",
-    )
+    _profil_sposob(conn, "kwartalne", False)
     kpir_model.zaksieguj_przychod(
         conn,
         rok=2026,
