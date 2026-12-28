@@ -2394,3 +2394,22 @@ def test_nota_odswieza_eksport_sprzedazy_i_zakupu(cfg, conn):
         k42 = [w["k_42"] for w in csv.DictReader(f) if w["k_42"]]
     assert k29 == ["800.00"]
     assert k42 == ["800.00"]
+
+
+def test_zakup_z_obowiazkiem_w_zamknietym_miesiacu_mowi_ze_wpisu_nie_da_sie_wycofac(cfg, conn):
+    """Usługa wykonana 28.04.2026 (obowiązek VAT w kwietniu), faktura z 5.05.2026, kwiecień zamknięty, maj otwarty.
+    Ręcznie: 1000,00 zł netto, VAT 230,00 zł (23 %). Zakup się zapisuje (VAT za kwiecień, KPiR za maj), ale wynik
+    musi mówić, że wpisu nie da się wycofać w zamkniętym miesiącu obowiązku, a plik JPK trzeba sprawdzić albo skorygować.
+    Bez tego zdania program zapisuje po cichu, a wycofanie potem odmawia bez wyjaśnienia."""
+    oznacz_profil_vat(conn, status_vat="czynny")
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+    kpir_zamkniecie.zamknij_miesiac(conn, "2026-04")
+
+    wynik = _dodaj(
+        cfg, conn,
+        ("2026-05-05", "DA-KWIECIEN-1", _DOSTAWCA_A, "PLN", "1000.00", None, None, "1000.00", "230.00"),
+        data_wykonania="2026-04-28",
+    )
+
+    assert wynik.faktura_zakupu_id is not None
+    assert "nie da się wycofać" in wynik.opis_vat or "nie da sie wycofac" in wynik.opis_vat.lower()
