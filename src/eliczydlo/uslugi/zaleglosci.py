@@ -969,11 +969,15 @@ def _przez_decyzje_organu(
     `nie_sprawdzono`, bo lista zaległości nie może przez nią się wywrócić."""
     aktywne = [d for d in uslugi_decyzje.lista(conn) if d.data_decyzji <= dzisiaj]
     zgloszenia = nie_sprawdzono if nie_sprawdzono is not None else []
-    powody = {d.id: _powod_braku_cit(conn, d) for d in aktywne}
+    # Powód sprawdza się raz, w tym samym przebiegu, w którym trafia na listę. Drugi przebieg czyta tylko zbiór
+    # identyfikatorów, bez ponownego odczytu słownika powodów, więc nie ma miejsca, w którym powód mógłby być pusty.
+    nie_stosowane: set[int] = set()
     for decyzja in aktywne:
-        if powody[decyzja.id] is not None:
-            zgloszenia.append(Nieustalone(decyzja.okres, "zaliczka CIT", powody[decyzja.id]))
-    aktywne = [d for d in aktywne if powody[d.id] is None]
+        powod = _powod_braku_cit(conn, decyzja)
+        if powod is not None:
+            zgloszenia.append(Nieustalone(decyzja.okres, "zaliczka CIT", powod))
+            nie_stosowane.add(decyzja.id)
+    aktywne = [d for d in aktywne if d.id not in nie_stosowane]
     okresy = ksiegi_model.okresy(conn)
     zostaw: list[Zaleglosc] = []
     # Decyzja odejmuje swoją kwotę tylko raz. Miesiąc dzielący dwa okresy obrotowe pasuje do pozycji obu okresów,

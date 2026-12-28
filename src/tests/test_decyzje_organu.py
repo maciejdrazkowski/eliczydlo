@@ -1260,6 +1260,39 @@ def test_decyzja_cit_za_miesiac_bez_okresu_obrotowego_jest_odmowa(conn, kontekst
     assert decyzje_organu.lista(conn) == ()
 
 
+def test_decyzja_cit_z_kartoteka_nie_trafia_do_nie_sprawdzono(conn, kontekst):
+    """Przy kartotece CIT i okresie obrotowym powód braku jest `None`, więc decyzja się stosuje i nic nie idzie
+    na listę `nie_sprawdzono`. Pozycja 20 000 zł minus decyzja 5 000 zł daje 15 000 zł, rata 5 000 zł.
+
+    Stary kod zapisywał wpis do `nie_sprawdzono` przez słownik powodów czytany ponownie w pętli, co mypy uznało za
+    możliwe `None`. Oczekiwane: `nie_sprawdzono` puste, pozycja 15 000 zł i rata 5 000 zł.
+    """
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31)
+    )
+    _kartoteka_cit(conn, kontekst)
+    decyzje_organu.dodaj(
+        _CFG,
+        conn,
+        kontekst=kontekst,
+        zobowiazanie="zaliczka-cit",
+        okres="2027-03",
+        rodzaj="podatek",
+        data_decyzji="2027-04-21",
+        doreczono=None,
+        kwota="5000",
+        raty=[("2027-05-20", "5000")],
+    )
+    nie_sprawdzono: list[uslugi_zaleglosci.Nieustalone] = []
+
+    pozycje = uslugi_zaleglosci._przez_decyzje_organu(
+        conn, [_zaliczka_cit_2027_01(termin=date(2027, 2, 22))], date(2027, 6, 1), nie_sprawdzono
+    )
+
+    assert nie_sprawdzono == []
+    assert sorted(p.brakuje for p in pozycje) == [Decimal("5000"), Decimal("15000")]
+
+
 def test_decyzja_cit_bez_kartoteki_nie_wywraca_zaleglosci(conn, kontekst):
     """Decyzja zapisana, gdy spółka miała kartotekę CIT, a potem kartoteki zabrakło, nie wywraca listy zaległości.
 
