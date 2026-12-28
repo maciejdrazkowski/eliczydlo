@@ -248,6 +248,26 @@ def test_ten_sam_rachunek_i_dodatnie_sprawdzenie_nie_daja_karty(conn, cfg, tmp_p
     assert not [p for p in wynik.pozycje if p.identyfikator.startswith("kontrola:zaplata-")]
 
 
+def test_pozytywne_sprawdzenie_nowego_rachunku_zdejmuje_karte_inny_rachunek(conn, cfg, tmp_path):
+    """Poprzednia płatność szła na RACHUNEK_STARY, nowa faktura wskazuje RACHUNEK_NOWY, który wykaz
+    potwierdził (przypisany = 1). Najświeższe sprawdzenie jest dodatnie, więc porównanie z poprzednimi
+    rachunkami nie tworzy karty. Przed poprawką kod porównywał dalej i zwracał jeden `inny_rachunek`."""
+    poprzednia = _dodaj_fakture_zakupu(
+        conn, tmp_path, numer="FZ/1", nip="7250001018", rachunek=RACHUNEK_STARY
+    )
+    _dopasuj_do_wyciagu(conn, poprzednia, "2026-10-05")
+    _dodaj_sprawdzenie(
+        conn, nip="7250001018", rachunek_znormalizowany=RACHUNEK_NOWY, przypisany=1
+    )
+    _dodaj_fakture_zakupu(
+        conn, tmp_path, numer="FZ/2", nip="7250001018", rachunek=RACHUNEK_NOWY
+    )
+
+    assert uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn, date(2026, 12, 7)) == ()
+    wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 12, 7))
+    assert not [p for p in wynik.pozycje if p.identyfikator.startswith("kontrola:zaplata-inny-rachunek")]
+
+
 def test_faktura_oplacona_nie_daje_karty_nawet_ze_zmiana_rachunku(conn, cfg, tmp_path):
     """Ostrzeżenie służy PRZED zapłatą: faktura, którą już zapłacono
     (pozycja wyciągu), nie wraca do skrzynki."""

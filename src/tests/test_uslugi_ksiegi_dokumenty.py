@@ -5311,6 +5311,23 @@ def test_dekret_zakupu_w_zlozonym_okresie_vat_niesie_zdanie_i_przechodzi(
     assert "jpk v7m --okres 2027-03" in wynik.informacja
 
 
+def test_niezaksiegowane_w_ksiegach_ida_po_indeksie_dokumentu(spolka):
+    """Lista faktur bez dekretu w księgach czyta `dekret` po `dokument_id` przez `idx_dekret_dokument`:
+    bez skanu tabeli i bez indeksu zakładanego przez planistę w trakcie zapytania.
+
+    Na starym kodzie indeksu nie ma, więc plan zawiera `SCAN` albo `AUTOMATIC` i asercje padają."""
+    _cfg, conn = spolka
+    plan = " | ".join(
+        w[3]
+        for w in conn.execute(
+            "EXPLAIN QUERY PLAN " + ksiegi_dokumenty._ZAPYTANIE_NIEZAKSIEGOWANE_W_KSIEGACH
+        ).fetchall()
+    )
+
+    assert "idx_dekret_dokument" in plan
+    assert "AUTOMATIC" not in plan
+
+
 # ---------------------------------------------------------------------
 # Korekta zakupu w walucie obcej: kurs faktury pierwotnej (art. 31b ust. 1 ustawy o VAT)
 # ---------------------------------------------------------------------

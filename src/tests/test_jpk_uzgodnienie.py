@@ -896,3 +896,36 @@ def test_korekta_pln_netto_zero_przenoszaca_kwote_z_oss_zgadza_sie(conn):
     assert raport.roznica_niewyjasniona == Decimal("0")
     assert raport.zgodne is True
     assert any("korekta z netto zero" in linia for linia in raport.wyjasnienia)
+
+
+def test_wywoz_w_uzgodnieniu_czytany_najwyzej_raz_na_miesiac(conn, monkeypatch):
+    """Ręcznie: 10 dostaw WDT po 1000,00 zł netto z 15.09.2026, każda w KPiR, bez dowodu wywozu i bez stawki
+    krajowej, więc żadna nie wchodzi do JPK. Każda dostawa szuka swojego wywozu w pięciu miesiącach naprzód
+    (październik–luty). Odczyt wywozu ma iść raz na miesiąc okresu i raz na każdy z pięciu miesięcy naprzód,
+    czyli najwyżej 6 wywołań, a nie 51. Różnica 10 000,00 zł zostaje niewyjaśniona."""
+    for numer in range(1, 11):
+        faktura_id = _dodaj_fakture_sprzedazy(
+            conn, numer=f"FV/2026/{numer}", data="2026-09-15", pozycje=(("0 WDT", "1000.00", "0.00"),)
+        )
+        conn.execute(
+            "UPDATE faktura_sprzedazy SET nabywca_kod_kraju = 'DE', nabywca_rodzaj_id = 'vat_ue' WHERE id = ?",
+            (faktura_id,),
+        )
+        conn.commit()
+        rv.zasilanie_sprzedaz(conn, faktura_id)
+        _zaksieguj_przychod_z_faktury(conn, faktura_id, "1000.00", miesiac="2026-09")
+
+    wywolania: list[str] = []
+    oryginalny = nabycie.wywoz_do_okresu
+
+    def licznik(polaczenie, miesiac):
+        wywolania.append(miesiac)
+        return oryginalny(polaczenie, miesiac)
+
+    monkeypatch.setattr(nabycie, "wywoz_do_okresu", licznik)
+
+    wrzesien = uzgodnienie.uzgodnij(conn, "2026-09")
+
+    assert len(wywolania) <= 6
+    assert wrzesien.roznica_niewyjasniona == Decimal("10000.00")
+    assert len(wrzesien.niewyjasnione) == 10

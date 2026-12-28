@@ -123,7 +123,8 @@ def kopia_przed_aktualizacja(
         )
         return [
             f"Kopia przed aktualizacją do {wersja.strip()}: {zrzut.nazwa_pliku} (SHA-256 {zrzut.sha256}).",
-            "Możesz uruchomić instalator nowej wersji.",
+            # Strona działa z serwera, więc mowa o wdrożeniu na serwerze, a nie o instalatorze okna.
+            "Najpierw wdróż tę wersję na serwerze, a nowe okno zainstaluj obok starego (docs/INSTALACJA-SERWERA.md).",
         ]
 
     return uruchom(
