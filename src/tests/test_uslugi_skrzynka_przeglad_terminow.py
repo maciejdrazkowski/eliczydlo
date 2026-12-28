@@ -271,6 +271,34 @@ def test_zlozenie_za_rok_zalicza_sie_do_jednego_okresu(spolka_dwa_okresy_2026):
     assert not [p for p in pozycje if p.tytul.startswith("CIT-8 za okres obrotowy „2026-a”")]
 
 
+def test_odnotowane_pit4r_i_pit11_do_urzedu_znikaja_z_terminow(spolka_maly_2026, monkeypatch):
+    """Lista płac z wypłatą za 2026 r.: PIT-4R do 31.01.2027 (art. 38 ust. 1a ustawy o PIT) i PIT-11 do urzędu
+    (art. 42g ust. 1 pkt 1). Dziś 10.01.2027, więc oba terminy są przed nami i w zestawie. Odnotowane złożenie
+    zdejmuje oba wpisy. PIT-11 do podatnika (art. 42g ust. 1 pkt 2) zostaje: rejestr złożeń nie ma jego złożenia.
+
+    Stary kod nie patrzył w rejestr złożeń dla PIT-4R i PIT-11, więc po odnotowaniu oba wpisy zostawały i pierwsza
+    asercja `not [...]` padała."""
+    monkeypatch.setattr(skrzynka, "_lata_wyplat_zatwierdzonych", lambda _conn: {2026})
+    podmiot = spolka_maly_2026
+    dzisiaj = date(2027, 1, 10)
+
+    def opisy() -> list[str]:
+        return [t.opis for t in skrzynka.terminy_podmiotu(podmiot.cfg, podmiot.conn, dzisiaj)]
+
+    przed = opisy()
+    assert [o for o in przed if o.startswith("PIT-4R za 2026 r.")]
+    assert [o for o in przed if o.startswith("PIT-11 za 2026 r.") and "do urzędu skarbowego" in o]
+    assert [o for o in przed if o.startswith("PIT-11 za 2026 r.") and "do podatnika" in o]
+
+    zlozenia_model.zapisz(podmiot.conn, kanal="inny", rodzaj="PIT-4R", zlozono="2027-01-08", okres="2026")
+    zlozenia_model.zapisz(podmiot.conn, kanal="inny", rodzaj="PIT-11", zlozono="2027-01-08", okres="2026")
+
+    po = opisy()
+    assert not [o for o in po if o.startswith("PIT-4R za 2026 r.")]
+    assert not [o for o in po if o.startswith("PIT-11 za 2026 r.") and "do urzędu skarbowego" in o]
+    assert [o for o in po if o.startswith("PIT-11 za 2026 r.") and "do podatnika" in o]
+
+
 def _wyplata_odsetek_2026(conn: sqlite3.Connection) -> None:
     """Odsetki wspólnika z wypłatą 10.06.2026 i pobranym PIT 19 % (190 zł od 1000 zł): rok 2026 ma podatek zryczałtowany."""
     conn.execute(
