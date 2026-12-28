@@ -960,3 +960,20 @@ def test_wycofanie_dostawy_w_oknie_po_tak_zleca_polecenie(qtbot, tmp_path, watek
 
     assert len(pytania) == 1
     assert wyslane == [ekran_modul._POL_WYCOFAJ_DOSTAWE_ART17]
+
+
+def test_pytanie_o_wycofanie_importu_nie_mowi_o_dostawie_ani_o_wierszach_ktorych_nie_ma():
+    """Import usług nie jest dostawą z art. 17, a przy podatniku nieczynnym wiersza rejestru nie ma, więc pytanie
+    obiecuje oznaczenie wierszy tylko warunkowo. Przed poprawką funkcja nie istniała, a treść była ta sama dla obu."""
+    tresc = ekran_modul.tresc_pytania_wycofania(import_uslug=True, numer="DE-0001", data="2026-11-03")
+
+    assert "Wycofać import usług z faktury DE-0001" in tresc
+    assert "dostaw" not in tresc and "art. 17" not in tresc
+    assert "Oba wiersze" not in tresc
+    assert "Wiersze rejestru VAT, jeśli są, dostają znacznik anulowania" in tresc
+
+
+def test_pytanie_o_wycofanie_dostawy_nazywa_dostawe_z_art_17():
+    tresc = ekran_modul.tresc_pytania_wycofania(import_uslug=False, numer="DE-0002", data="2026-11-03")
+
+    assert "Wycofać dostawę z art. 17 z faktury DE-0002" in tresc

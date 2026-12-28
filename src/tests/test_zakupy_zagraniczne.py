@@ -40,6 +40,7 @@ from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import korekty_vat
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
+from eliczydlo.uslugi import teka as uslugi_teka
 from eliczydlo.uslugi import zakupy_zagraniczne
 from eliczydlo.uslugi import zlozenia
 from tests.conftest import NIP_TESTOWY, REPO_ROOT, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
@@ -1592,6 +1593,7 @@ def test_wycofanie_importu_uslug_i_ponowny_wpis_pod_tym_samym_numerem(cfg, conn)
         faktura_zakupu_id=pierwszy.faktura_zakupu_id,
         data_storna="2026-09-08",
         powod="Pomyłka w kwocie netto",
+        rodzaj=uslugi_rejestr_vat.RODZAJ_IMPORT_USLUG,
     )
     _import_niemiec(cfg, conn, kwota_netto="100.00")
 
@@ -1618,6 +1620,7 @@ def test_wycofanie_importu_bez_daty_obowiazku_bierze_miesiac_z_wiersza_rejestru(
         faktura_zakupu_id=wynik.faktura_zakupu_id,
         data_storna="2026-09-08",
         powod="Pomyłka w dacie",
+        rodzaj=uslugi_rejestr_vat.RODZAJ_IMPORT_USLUG,
     )
 
     assert "za 2026-09" in komunikat
@@ -1626,3 +1629,223 @@ def test_wycofanie_importu_bez_daty_obowiazku_bierze_miesiac_z_wiersza_rejestru(
         "SELECT anulowany_powod IS NOT NULL FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ?",
         (wynik.faktura_zakupu_id,),
     ).fetchone()) == (1,)
+
+
+@pytest.fixture
+def _zegar_grudzien_2026(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Dziś 20.12.2026: zmiana prawa po miesiącu importu i jej korekta KPiR nie zależą od dnia uruchomienia testu."""
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2026, 12, 20, 10, 0, tzinfo=UTC))
+
+
+def _przychody_kpir(conn: sqlite3.Connection, miesiac: str) -> Decimal:
+    return sum(
+        (Decimal(w[0]) for w in conn.execute(
+            "SELECT kol10_pozostale_przychody FROM kpir_wpis WHERE miesiac = ?", (miesiac,)
+        ).fetchall()),
+        Decimal("0"),
+    )
+
+
+def _krotki(conn: sqlite3.Connection, sql: str) -> list[tuple]:
+    """Wiersze jako krotki: usługa ustawia `sqlite3.Row` na wspólnym połączeniu."""
+    return [tuple(w) for w in conn.execute(sql).fetchall()]
+
+
+def _wycofaj_import(cfg, conn, faktura_id, *, data="2026-09-08", powod="Pomyłka w odliczeniu"):
+    return uslugi_rejestr_vat.wycofaj_zakup_poza_ksef(
+        cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=faktura_id, data_storna=data, powod=powod,
+        rodzaj=uslugi_rejestr_vat.RODZAJ_IMPORT_USLUG,
+    )
+
+
+def _zmien_na_pelne(cfg, conn, faktura_id):
+    zakupy_zagraniczne.ustaw_odliczenie(
+        cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=faktura_id,
+        odliczenie="pelne", rodzaj_zmiany="poprawa_bledu",
+    )
+
+
+@pytest.mark.usefixtures("_zegar_grudzien_2026")
+def test_wycofanie_po_zmianie_brak_na_pelne_w_tym_samym_miesiacu_zostawia_zero(cfg, conn):
+    """Import usług netto 1000,00 zł z odliczeniem „brak” (VAT 230,00 zł wchodzi do kosztu: koszt 1230,00 zł), zmieniony
+    na „pełne” (korekta -230,00 zł w tym samym miesiącu, koszty 1000,00 zł) i wycofany w tym miesiącu. Ręcznie:
+    korekta wraca do kosztu +230,00 zł, potem storno zdejmuje 1230,00 zł, więc przychód 0,00 zł i koszty 0,00 zł.
+    Przed poprawką storno szedło pierwsze: zdejmowało 1000,00 zł (koszty miesiąca), zostawało 230,00 zł przychodu
+    i 230,00 zł kosztu, bo korekta dodawała VAT z powrotem."""
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _import_niemiec(cfg, conn, numer_faktury="DE-ODL-A", kwota_netto="1000.00", odliczenie="brak")
+    assert _koszty_kpir(conn, "2026-09") == Decimal("1230.00")
+    _zmien_na_pelne(cfg, conn, wynik.faktura_zakupu_id)
+    assert _koszty_kpir(conn, "2026-09") == Decimal("1000.00")
+
+    _wycofaj_import(cfg, conn, wynik.faktura_zakupu_id, data="2026-09-20")
+
+    assert _przychody_kpir(conn, "2026-09") == Decimal("0")
+    assert _koszty_kpir(conn, "2026-09") == Decimal("0")
+
+
+@pytest.mark.usefixtures("_zegar_grudzien_2026")
+def test_wycofanie_po_zmianie_pelne_na_brak_w_tym_samym_miesiacu_zostawia_zero(cfg, conn):
+    """Odwrotność: „pełne” (koszt 1000,00 zł) zmienione na „brak” (korekta +230,00 zł, koszt 1230,00 zł) i wycofane
+    w tym miesiącu. Ręcznie: 0,00 zł przychodu i 0,00 zł kosztów. Ten przypadek przechodzi też przed poprawką (storno
+    1000,00 zł mieści się w kosztach miesiąca 1230,00 zł), więc pilnuje, że poprawka go nie psuje."""
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _import_niemiec(cfg, conn, numer_faktury="DE-ODL-B", kwota_netto="1000.00", odliczenie="pelne")
+    assert _koszty_kpir(conn, "2026-09") == Decimal("1000.00")
+    zakupy_zagraniczne.ustaw_odliczenie(
+        cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id,
+        odliczenie="brak", rodzaj_zmiany="poprawa_bledu",
+    )
+    assert _koszty_kpir(conn, "2026-09") == Decimal("1230.00")
+
+    _wycofaj_import(cfg, conn, wynik.faktura_zakupu_id, data="2026-09-20")
+
+    assert _przychody_kpir(conn, "2026-09") == Decimal("0")
+    assert _koszty_kpir(conn, "2026-09") == Decimal("0")
+
+
+@pytest.mark.usefixtures("_zegar_grudzien_2026")
+def test_wycofanie_w_innym_miesiacu_po_zmianie_nie_zostawia_kosztu_w_miesiacu_storna(cfg, conn):
+    """Import 1000,00 zł „brak” w 2026-09 (koszt 1230,00 zł), zmieniony na „pełne” w tym samym miesiącu (koszty 1000,00 zł),
+    wycofany 5.10.2026, gdy październik nie ma żadnych kosztów. Ręcznie: storno zdejmuje 1000,00 zł do przychodu
+    października, więc kol. 10 października to 1000,00 zł, a koszty 0,00 zł. Przed poprawką storno szedło przed korektą:
+    przychód 1230,00 zł i koszt 230,00 zł w październiku."""
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _import_niemiec(cfg, conn, numer_faktury="DE-ODL-C", kwota_netto="1000.00", odliczenie="brak")
+    _zmien_na_pelne(cfg, conn, wynik.faktura_zakupu_id)
+
+    _wycofaj_import(cfg, conn, wynik.faktura_zakupu_id, data="2026-10-05")
+
+    assert _przychody_kpir(conn, "2026-10") == Decimal("1000.00")
+    assert _koszty_kpir(conn, "2026-10") == Decimal("0")
+
+
+def test_storno_importu_uslug_w_kpir_nie_nazywa_go_dostawa(cfg, conn):
+    """Kol. 8 storna importu usług mówi „import usług wycofany”, a nie „dostawa” ani „art. 17”."""
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _import_niemiec(cfg, conn, numer_faktury="DE-NAZ-1", kwota_netto="1000.00")
+    _wycofaj_import(cfg, conn, wynik.faktura_zakupu_id)
+
+    opis = conn.execute("SELECT kol8_opis FROM kpir_wpis WHERE storno_faktury_zakupu_id IS NOT NULL").fetchone()[0]
+    assert opis.endswith(": import usług wycofany")
+    assert "dostaw" not in opis and "art. 17" not in opis
+
+
+def test_odmowa_wycofania_importu_nie_nazywa_go_dostawa(cfg, conn):
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _import_niemiec(cfg, conn, numer_faktury="DE-NAZ-2", kwota_netto="1000.00")
+
+    with pytest.raises(NieprawidloweDaneError, match="Podaj powód wycofania zakupu") as blad:
+        _wycofaj_import(cfg, conn, wynik.faktura_zakupu_id, powod="   ")
+
+    assert "dostaw" not in str(blad.value)
+    assert _krotki(conn, "SELECT anulowany_powod FROM faktura_zakupu") == [(None,)]
+
+
+def test_wycofanie_importu_z_rodzajem_dostawy_odmawia_przed_zapisem(cfg, conn):
+    """Pomyłka rodzaju: import usług podany jako dostawa z art. 17. Odmowa przed zapisem wskazuje polecenie importu,
+    a wiersz rejestru, faktura i KPiR zostają bez zmian. Przed poprawką usługa nie przyjmowała rodzaju (TypeError)."""
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _import_niemiec(cfg, conn, numer_faktury="DE-ROD-1", kwota_netto="1000.00")
+
+    with pytest.raises(NieprawidloweDaneError, match="import-uslug-anuluj") as blad:
+        uslugi_rejestr_vat.wycofaj_zakup_poza_ksef(
+            cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id,
+            data_storna="2026-09-08", powod="pomyłka", rodzaj=uslugi_rejestr_vat.RODZAJ_DOSTAWA_ART17,
+        )
+
+    assert blad.value.kod == "rejestr_vat.rodzaj_wycofania"
+    assert _krotki(conn, "SELECT anulowany_powod FROM rejestr_vat_import_uslug") == [(None,)]
+    assert _krotki(conn, "SELECT anulowany_powod FROM faktura_zakupu") == [(None,)]
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE storno_faktury_zakupu_id IS NOT NULL").fetchone()[0] == 0
+
+
+def test_wycofanie_faktury_z_ksef_odmawia_bez_zapisu(cfg, conn):
+    """Faktura z KSeF nie jest zakupem spoza KSeF: wycofanie odmawia, a wiersz rejestru zostaje bez znacznika."""
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _import_niemiec(cfg, conn, numer_faktury="DE-KSEF-1", kwota_netto="1000.00")
+    conn.execute("UPDATE faktura_zakupu SET zrodlo = 'ksef' WHERE id = ?", (wynik.faktura_zakupu_id,))
+
+    with pytest.raises(NieprawidloweDaneError, match="nie jest dostawą z art. 17") as blad:
+        _wycofaj_import(cfg, conn, wynik.faktura_zakupu_id)
+
+    assert blad.value.kod == "rejestr_vat.dostawa_art17_anulowanie"
+    assert _krotki(conn, "SELECT anulowany_powod FROM rejestr_vat_import_uslug") == [(None,)]
+
+
+@pytest.mark.usefixtures("_zegar_grudzien_2026")
+def test_wycofanie_importu_nieczynnego_w_zamknietym_miesiacu_mowi_o_vat_9m(cfg, conn):
+    """Podatnik nieczynny nie ma wiersza rejestru ani JPK, więc zamknięty miesiąc odmawia ze wskazaniem VAT-9M, a nie
+    korekty JPK, którego nie składa. Ręcznie: import 1000,00 zł netto, VAT 230,00 zł (VAT-9M za wrzesień)."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    wynik = _import_niemiec(cfg, conn, numer_faktury="DE-NIE-1", kwota_netto="1000.00", odliczenie="brak")
+    conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2026-09')")
+
+    with pytest.raises(NieprawidloweDaneError, match="VAT-9M") as blad:
+        _wycofaj_import(cfg, conn, wynik.faktura_zakupu_id, data="2026-10-05")
+
+    assert "JPK" not in str(blad.value)
+    assert blad.value.kod == "rejestr_vat.zamkniety_miesiac"
+    assert _krotki(conn, "SELECT anulowany_powod FROM faktura_zakupu") == [(None,)]
+
+
+@pytest.mark.usefixtures("_zegar_grudzien_2026")
+def test_wycofanie_importu_nieczynnego_mowi_o_vat_9m_bez_wiersza_i_jpk(cfg, conn):
+    """Import nieczynnego bez wiersza rejestru: komunikat wskazuje korektę VAT-9M za miesiąc obowiązku, nie JPK, i nie
+    obiecuje oznaczenia wierszy, których nie ma."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    wynik = _import_niemiec(cfg, conn, numer_faktury="DE-NIE-2", kwota_netto="1000.00", odliczenie="brak")
+
+    komunikat = _wycofaj_import(cfg, conn, wynik.faktura_zakupu_id, data="2026-09-08")
+
+    assert "VAT-9M" in komunikat
+    assert "JPK" not in komunikat
+    assert "oznaczone" not in komunikat
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_import_uslug").fetchone()[0] == 0
+
+
+def test_teka_nie_liczy_wycofanego_importu_w_brakach_rejestru(cfg, conn):
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _import_niemiec(cfg, conn, numer_faktury="DE-TEK-1", kwota_netto="1000.00")
+    assert any("import usług" in b for b in uslugi_teka._braki_rejestru(conn, "2026-09"))
+
+    _wycofaj_import(cfg, conn, wynik.faktura_zakupu_id)
+
+    assert not any("import usług" in b for b in uslugi_teka._braki_rejestru(conn, "2026-09"))
+
+
+def test_korekty_vat_nie_licza_wycofanego_importu(cfg, conn):
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _import_niemiec(cfg, conn, numer_faktury="DE-KOR-1", kwota_netto="1000.00")
+    assert korekty_vat._jest_importem_uslug(conn, wynik.faktura_zakupu_id) is True
+
+    _wycofaj_import(cfg, conn, wynik.faktura_zakupu_id)
+
+    assert korekty_vat._jest_importem_uslug(conn, wynik.faktura_zakupu_id) is False
+
+
+def test_zawieszenie_nie_liczy_wycofanego_importu_jako_zdarzenia_vat(cfg, conn):
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _import_niemiec(cfg, conn, numer_faktury="DE-ZAW-1", kwota_netto="1000.00")
+    assert podatki_profil._zdarzenie_vat_w_zawieszeniu(conn, "2026-09", date(2026, 1, 1))[0] is True
+
+    _wycofaj_import(cfg, conn, wynik.faktura_zakupu_id)
+
+    assert podatki_profil._zdarzenie_vat_w_zawieszeniu(conn, "2026-09", date(2026, 1, 1))[0] is False
+
+
+def test_ustaw_odliczenie_importu_odmawia_dla_wycofanego_wiersza(cfg, conn):
+    """Niskopoziomowe `import_uslug.ustaw_odliczenie`: wycofany wiersz nie jest już wierszem do zmiany, więc odmowa bez zapisu.
+    Strażnik filtra `anulowany_powod` w tym odczycie: bez niego funkcja zmieniłaby prawo na wycofanym wierszu."""
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _import_niemiec(cfg, conn, numer_faktury="DE-USTAW-1", kwota_netto="1000.00")
+    _wycofaj_import(cfg, conn, wynik.faktura_zakupu_id)
+
+    with pytest.raises(NieprawidloweDaneError, match="nie ma wiersza importu usług") as blad:
+        import_uslug.ustaw_odliczenie(
+            conn, faktura_zakupu_id=wynik.faktura_zakupu_id, prawo_do_odliczenia="brak",
+            proporcja=None, podstawa_czesciowego=None,
+        )
+
+    assert blad.value.kod == "rejestr_vat.import_uslug_odliczenie"
+    assert _krotki(conn, "SELECT prawo_do_odliczenia, k_43 FROM rejestr_vat_zakup") == [("pelne", "230.00")]
