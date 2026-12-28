@@ -6120,7 +6120,7 @@ def oznacz_zaplacone_czynnosc_cywilnoprawna(
 ) -> uslugi_czynnosci.Czynnosc:
     """Zapis dnia zapłaty PCC od czynności z okna, strony i CLI: ta sama usługa co `czynnosci-cywilnoprawne zaplacone`."""
     return uslugi_czynnosci.oznacz_zaplacone(
-        cfg, conn, czynnosc_id=czynnosc_id, data=data, kontekst=kontekst, dzisiaj=date.today()
+        cfg, conn, czynnosc_id=czynnosc_id, data=data, kontekst=kontekst, dzisiaj=uslugi_czynnosci.dzisiaj()
     )
 
 

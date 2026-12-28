@@ -6717,7 +6717,7 @@ def _polecenie_czynnosci_cywilnoprawne_zaplacone(args: argparse.Namespace) -> in
             czynnosc_id=args.id,
             data=data_kalendarzowa.fromisoformat(args.data),
             kontekst=_kontekst(cfg, "czynnosci-cywilnoprawne zaplacone"),
-            dzisiaj=data_kalendarzowa.today(),
+            dzisiaj=uslugi_czynnosci.dzisiaj(),
         )
     except BladProgramuError as blad:
         print(f"BŁĄD: {blad}")
