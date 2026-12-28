@@ -51,6 +51,7 @@ def _cfg(
     *,
     forma_prawna: str | None = "jdg",
     status_vat: str | None = None,
+    data_rozpoczecia: date = date(2026, 7, 14),
 ) -> Konfiguracja:
     """`forma_prawna="jdg"` domyślnie, bo nowy kontrakt bramki pyta o formę
     przy KAŻDEJ wysyłce (`sprawdz_tryb_autoryzacji`); `None` buduje config
@@ -77,7 +78,7 @@ def _cfg(
             # `waliduj_gotowosc_wysylki` (V-9) czyta `cfg.data_rozpoczecia`
             # przez `stan_miesiaca` — bez tego klucza KAŻDA wysyłka w tym
             # pliku kończyłaby się `KeyError`, nie tylko testy V-9.
-            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14), "status_vat": status_vat or "niezarejestrowany"},
+            "dzialalnosc": {"data_rozpoczecia": data_rozpoczecia, "status_vat": status_vat or "niezarejestrowany"},
             "jpk": {
                 "kwota_przychodu_2024": "50000.00",
                 "srodowisko_domyslne": "test",
@@ -3544,7 +3545,8 @@ def test_podglad_v7k_za_miesiac_1_kwartalu_czyta_przeniesiony_plik_poprzedniego(
     """Podgląd JPK_V7K za kwiecień (miesiąc 1 kwartału) przy przyjętym pliku za marzec, który po przeniesieniu leży
     w 20_BIEZACE. Ostrzeżenie o złożonym czerwcu liczy P_39 z tego pliku: podgląd nie rzuca wyjątku i nie zgłasza
     braku nadwyżki."""
-    cfg = _cfg(tmp_path)
+    # Działalność od 2027, więc nie trzeba ewidencji sprzedaży za 2026 (status VAT ustala poprzedni rok).
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2027, 1, 1))
     _profil_v7k(conn, czestotliwosc="kwartalna")
     katalog = cfg.sciezka("biezace") / "2027" / "jpk"
     katalog.mkdir(parents=True)
