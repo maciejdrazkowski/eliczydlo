@@ -261,6 +261,15 @@ class RaportPullDialog(QDialog):
             etykieta_zbiorcze = QLabel(f"OSTRZEŻENIE (identyfikatory zbiorcze): {blad}")
             etykieta_zbiorcze.setWordWrap(True)
             uklad.addWidget(etykieta_zbiorcze)
+        # Numery z sesji dla faktur wysłanych: ten sam raport, bo bez niego nie widać, którą fakturę KSeF nie potwierdził.
+        for opis in wynik.numery_uzupelnione:
+            etykieta_numer = QLabel(f"Numer KSeF z sesji (faktura wysłana): {opis}")
+            etykieta_numer.setWordWrap(True)
+            uklad.addWidget(etykieta_numer)
+        for opis in wynik.numery_bledy:
+            etykieta_numer_bledu = QLabel(f"OSTRZEŻENIE (numer KSeF z sesji, faktura zostaje bez numeru): {opis}")
+            etykieta_numer_bledu.setWordWrap(True)
+            uklad.addWidget(etykieta_numer_bledu)
 
         if (
             wynik.nowe or wynik.kwarantanna or wynik.konflikty_rejestru or wynik.nieznany_rodzaj or wynik.skrot_niezgodny

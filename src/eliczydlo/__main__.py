@@ -473,6 +473,10 @@ def _polecenie_ksef_pull(args: argparse.Namespace) -> int:
         print(f"OSTRZEŻENIE (sekrety): {ostrzezenie}")
     for blad in wynik.zbiorcze_bledy:
         print(f"OSTRZEŻENIE (identyfikatory zbiorcze): {blad}")
+    for opis in wynik.numery_uzupelnione:
+        print(f"NUMER KSeF z sesji (faktura wysłana): {opis}")
+    for opis in wynik.numery_bledy:
+        print(f"OSTRZEŻENIE (numer KSeF z sesji, faktura zostaje bez numeru): {opis}")
 
     if args.raport:
         for nr in wynik.nowe:

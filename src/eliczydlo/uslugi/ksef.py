@@ -1177,6 +1177,42 @@ def pull_i_zapisz(
     podmiot.wymagaj_zgodny(conn, kontekst.entity_id)
 
     with ustaw(kontekst):
-        return ksef_pull.pull(
-            cfg, conn, srodowisko=srodowisko, od_daty=od_daty, client=http
-        )
+        wynik = ksef_pull.pull(cfg, conn, srodowisko=srodowisko, od_daty=od_daty, client=http)
+        _uzupelnij_numery_z_sesji(cfg, conn, kontekst=kontekst, http=http, wynik=wynik)
+    return wynik
+
+
+def _uzupelnij_numery_z_sesji(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    http: httpx.Client | None,
+    wynik: ksef_pull.WynikPull,
+) -> None:
+    """Faktury sprzedaży `wyslana` bez numeru KSeF dostają numer z sesji, gdy KSeF potwierdzi go jednoznacznie.
+
+    Każda faktura idzie osobno: błąd sesji albo księgi zapisuje się w `numery_bledy` przy jej numerze i nie przerywa
+    reszty. Nieudane dopasowanie zostaje w stanie `wyslana`, bez zgadywania numeru z listy. Po uzupełnieniu księga
+    domykana jest tak samo jak po dosyłce."""
+    wyslane = conn.execute(
+        "SELECT id, numer FROM faktura_sprzedazy "
+        "WHERE status = 'wyslana' AND nr_ksef IS NULL AND ksef_session_ref IS NOT NULL ORDER BY id"
+    ).fetchall()
+    for faktura_id, numer in wyslane:
+        try:
+            nr_ksef = uzupelnij_nr_ksef_z_sesji(cfg, conn, faktura_id, kontekst=kontekst, http=http)
+        except (KsefError, httpx.HTTPError) as blad:
+            wynik.numery_bledy.append(f"{numer}: {blad}")
+            continue
+        if nr_ksef is None:
+            wynik.numery_bledy.append(
+                f"{numer}: KSeF nie potwierdził jednoznacznie numeru tej faktury w jej sesji (brak numeru albo "
+                "więcej dopasowań). Numer nie został wpisany, faktura zostaje wysłana bez numeru."
+            )
+            continue
+        wynik.numery_uzupelnione.append(f"{numer}: {nr_ksef}")
+        ksiega = domknij_ksiegi_po_numerze(cfg, conn, faktura_id, kontekst=kontekst)
+        blad_ksiegi = ksiega.blad_eksportu or ksiega.blad
+        if blad_ksiegi is not None:
+            wynik.numery_bledy.append(f"{numer}: {blad_ksiegi}")

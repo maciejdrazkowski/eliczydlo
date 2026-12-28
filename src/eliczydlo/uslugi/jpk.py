@@ -682,6 +682,33 @@ def _wymagaj_zastapienia_odrzuconych(conn: sqlite3.Connection, okres_od: str, ok
     )
 
 
+def _wymagaj_numerow_ksef(conn: sqlite3.Connection, miesiace: tuple[str, ...]) -> None:
+    """Brama JPK_V7M/V7K: faktura sprzedaży wysłana do KSeF bez numeru KSeF, z wierszem rejestru VAT w okresie pliku.
+
+    Numer taka faktura dostaje dopiero po pobraniu z sesji. Plik zapisałby ją jako BFK, czyli bez numeru i bez
+    ostrzeżenia, więc program odmawia i podaje numery faktur oraz `ksef pull`. `miesiace` to miesiące, które niesie
+    plik: jeden dla V7M, a dla V7K `_miesiace_pliku_v7k`."""
+    marki = ",".join("?" * len(miesiace))
+    rzedy = [
+        numer
+        for (numer,) in conn.execute(
+            "SELECT f.numer FROM faktura_sprzedazy AS f "
+            "JOIN rejestr_vat_sprzedaz AS r ON r.faktura_sprzedazy_id = f.id "
+            f"WHERE f.status = 'wyslana' AND f.nr_ksef IS NULL AND r.okres IN ({marki}) ORDER BY f.id",
+            miesiace,
+        ).fetchall()
+    ]
+    if not rzedy:
+        return
+    opis = miesiace[0] if len(miesiace) == 1 else f"{miesiace[0]}–{miesiace[-1]}"
+    raise NieprawidloweDaneError(
+        f"Za {opis} jest faktura sprzedaży wysłana do KSeF bez numeru KSeF: {', '.join(rzedy)}. "
+        "Bez numeru JPK zapisałby ją jako BFK, więc za ten okres plik nie powstaje. "
+        "CO ZROBIĆ: uruchom `ksef pull`, który pobierze numer z sesji, a potem wygeneruj JPK ponownie.",
+        kod="jpk.brak_numeru_ksef",
+    )
+
+
 def _wymagaj_przeliczonych_wierszy_oss(conn: sqlite3.Connection, okres: str, miesiace: tuple[str, ...]) -> None:
     """Odmowa budowy i wysyłki JPK, gdy wiersze OSS za `miesiace` czekają na `oss przelicz-wiersze`
     (sprzed migracji 0343 albo po zmianie dat bez przeliczenia). Taki wiersz niesie w K_11 sprzedaż z procedury
@@ -1146,6 +1173,7 @@ def wyslij_v7m_i_zapisz(
             # a stan jest z okresu, nie z bieżącego statusu VAT.
             _wymagaj_metody_miesiecznej(conn, cfg, okres)
             _wymagaj_zastapienia_odrzuconych(conn, okres, okres)
+            _wymagaj_numerow_ksef(conn, (okres,))
             conn.row_factory = sqlite3.Row
             wiersz = conn.execute(
                 "SELECT sciezka_xml, p_51_do_zaplaty FROM jpk_v7m_deklaracja WHERE okres = ?", (okres,)
@@ -1368,6 +1396,7 @@ def wyslij_v7k_i_zapisz(
             # pierwszym, co użytkownik musi poprawić.
             _wymagaj_metody_kwartalnej(conn, cfg, okres)
             _wymagaj_zastapienia_odrzuconych(conn, *podatki_postepowania.okres_kwartalu(okres))
+            _wymagaj_numerow_ksef(conn, _miesiace_pliku_v7k(okres))
             conn.row_factory = sqlite3.Row
             wiersz = conn.execute(
                 "SELECT sciezka_xml, p_51_do_zaplaty FROM jpk_v7k_deklaracja WHERE okres = ?", (okres,)
@@ -1835,6 +1864,7 @@ def _zbuduj_v7m(
     pliku idą z tego samego obiektu danych. Bramy, kontrole i budowniczy jak w `jpk.v7m.generuj`."""
     _wymagaj_metody_miesiecznej(conn, cfg, okres)
     _wymagaj_zastapienia_odrzuconych(conn, okres, okres)
+    _wymagaj_numerow_ksef(conn, (okres,))
     _wymagaj_przeliczonych_wierszy_oss(conn, okres, (okres,))
     korekty = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
     dane = jpk_dane.zbierz(conn, okres, cfg=cfg, korekty=korekty, zwrot_termin=zwrot_termin)
@@ -1878,6 +1908,7 @@ def _zbuduj_v7k(
     Bramy i kontrole jak w `jpk.v7k.generuj`."""
     _wymagaj_metody_kwartalnej(conn, cfg, okres)
     _wymagaj_zastapienia_odrzuconych(conn, *podatki_postepowania.okres_kwartalu(okres))
+    _wymagaj_numerow_ksef(conn, _miesiace_pliku_v7k(okres))
     _wymagaj_przeliczonych_wierszy_oss(conn, okres, _miesiace_pliku_v7k(okres))
     korekty = uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
     dane = jpk_dane.zbierz_kwartal(conn, okres, cfg=cfg, korekty=korekty, zwrot_termin=zwrot_termin)
@@ -2050,6 +2081,7 @@ def generuj_v7m(
     with operacja(conn, kontekst), transakcja(conn):
         _wymagaj_metody_miesiecznej(conn, cfg, okres)
         _wymagaj_zastapienia_odrzuconych(conn, okres, okres)
+        _wymagaj_numerow_ksef(conn, (okres,))
         _wymagaj_przeliczonych_wierszy_oss(conn, okres, (okres,))
         korekty = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
         # Przed generacją, bo ona zapisuje plik i wiersz deklaracji.
@@ -2110,6 +2142,7 @@ def generuj_v7k(
     with operacja(conn, kontekst), transakcja(conn):
         _wymagaj_metody_kwartalnej(conn, cfg, okres)
         _wymagaj_zastapienia_odrzuconych(conn, *podatki_postepowania.okres_kwartalu(okres))
+        _wymagaj_numerow_ksef(conn, _miesiace_pliku_v7k(okres))
         _wymagaj_przeliczonych_wierszy_oss(conn, okres, _miesiace_pliku_v7k(okres))
         korekty = uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
         # Przed generacją, bo ona zapisuje plik i wiersz deklaracji.

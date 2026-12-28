@@ -48,10 +48,14 @@ def nr_ksef_z_sesji(
     sesja: SesjaKSeF,
     session_ref: str,
     conn: sqlite3.Connection | None,
+    *,
+    skrot_xml: str,
 ) -> str | None:
-    """Numer KSeF faktury z listy faktur sesji, albo `None`, gdy KSeF jeszcze go
-    nie podał. Odczyt bez zapisu: wysyłka po zamknięciu sesji i wznowienie planu
-    po przerwanej wysyłce pytają KSeF tą samą drogą."""
+    """Numer KSeF faktury z listy faktur sesji, dopasowany po skrócie XML (`invoiceHash`).
+
+    `None`, gdy KSeF jeszcze go nie podał, gdy nie odpowiada albo gdy pasuje więcej niż jeden
+    numer. Program nie wybiera wtedy numeru z listy: kolejność pozycji nic nie dowodzi.
+    Odczyt bez zapisu: wysyłka po zamknięciu sesji i wznowienie planu pytają KSeF tą samą drogą."""
     r = ponawianie.wywolaj_z_ponowieniem(
         lambda: http.get(
             f"{base_url}/sessions/{session_ref}/invoices", headers=sesja.naglowek_autoryzacji
@@ -65,9 +69,14 @@ def nr_ksef_z_sesji(
         return None
     faktury = r.json()
     lista = faktury.get("invoices") if isinstance(faktury, dict) else faktury
-    if not lista:
-        return None
-    return lista[0].get("ksefNumber")
+    numery = list(
+        dict.fromkeys(
+            str(pozycja["ksefNumber"])
+            for pozycja in (lista or [])
+            if pozycja.get("invoiceHash") == skrot_xml and pozycja.get("ksefNumber")
+        )
+    )
+    return numery[0] if len(numery) == 1 else None
 
 
 def _blad_wyslij(_odpowiedz: httpx.Response, komunikat: str) -> KsefError:
@@ -397,7 +406,7 @@ def wyslij_fakture(
                 f"Przekroczono limit czasu pollingu statusu sesji ({_POLL_PROBY} prób "
                 f"co {_POLL_ODSTEP_S}s)", kod="ksef.wyslij")
 
-        nr_ksef = nr_ksef_z_sesji(http, base_url, sesja, session_ref, conn)
+        nr_ksef = nr_ksef_z_sesji(http, base_url, sesja, session_ref, conn, skrot_xml=invoice_hash)
 
         upo_ref: str | None = None
         upo_xml: bytes | None = None

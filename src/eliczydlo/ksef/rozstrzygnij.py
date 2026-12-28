@@ -1021,9 +1021,16 @@ def przyjmij_nr_ksef_z_sesji(
 
     Gdy KSeF numer zna, zapisuje go tak samo jak rozstrzygnięcie „doszła”
     (status `przyjeta`, numer KSeF w fakturze i w dokumentach) i zwraca go.
-    Gdy nie zna, zwraca `None` i nic nie zapisuje: brak numeru nie dowodzi,
-    że faktura nie doszła, więc wznowienie planu go nie cofa. Awaria
-    rozmowy idzie wyjątkiem, a stan zostaje nietknięty."""
+    Gdy nie zna albo pasuje więcej niż jeden numer, zwraca `None` i nic nie zapisuje:
+    brak numeru nie dowodzi, że faktura nie doszła, więc wznowienie planu go nie cofa.
+    Numer bierze się tylko z pozycji o skrócie naszego XML, nigdy z kolejności listy.
+    Awaria rozmowy idzie wyjątkiem, a stan zostaje nietknięty."""
+    skrot_xml = _skrot_xml_faktury(conn, faktura_id)
+    if skrot_xml is None:
+        raise KsefError(
+            f"Faktura id={faktura_id} nie ma pliku XML, więc nie da się sprawdzić jej skrótu w sesji.",
+            kod="ksef.brak_xml",
+        )
     wiersz = conn.execute(
         "SELECT f.ksef_session_ref, p.srodowisko FROM faktura_sprzedazy AS f "
         "LEFT JOIN proba_wysylki_ksef AS p ON p.faktura_id = f.id "
@@ -1042,7 +1049,7 @@ def przyjmij_nr_ksef_z_sesji(
     try:
         sesja = auth.uwierzytelnij(cfg, srodowisko=srodowisko, client=klient, conn=conn)
         nr_ksef = ksef_wyslij.nr_ksef_z_sesji(
-            klient, cfg.ksef_base_url(srodowisko), sesja, session_ref, conn
+            klient, cfg.ksef_base_url(srodowisko), sesja, session_ref, conn, skrot_xml=skrot_xml
         )
     except httpx.TransportError as blad:
         # Brak sieci nie dowodzi niczego: numer nie jest znany, więc faktura nie jest

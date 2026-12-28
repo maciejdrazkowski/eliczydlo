@@ -129,6 +129,11 @@ class WynikPull:
     #: ich XML, a punkt ciągłości stoi przed ich datą utrwalenia, więc następne pobranie zgłosi je znowu. Osobno od
     #: konfliktów, bo to nie kolizja w rejestrze dokumentów.
     nieznany_rodzaj: list[str] = field(default_factory=list)
+    #: Faktury sprzedaży wysłane bez numeru KSeF, którym KSeF potwierdził numer z sesji w tym pobraniu (`numer: numer KSeF`).
+    numery_uzupelnione: list[str] = field(default_factory=list)
+    #: Faktury sprzedaży, których numeru nie udało się uzupełnić (brak jednoznacznego dopasowania, błąd sesji albo księgi).
+    #: Nie przerywają pobierania; faktura zostaje `wyslana` do następnego pobrania.
+    numery_bledy: list[str] = field(default_factory=list)
     #: Błędy sprawdzania identyfikatorów zbiorczych po pobraniu faktur. Nie przerywają
     #: pobierania: faktury są już w bazie, a identyfikator można sprawdzić przy następnym pull.
     zbiorcze_bledy: list[str] = field(default_factory=list)
@@ -143,6 +148,7 @@ class WynikPull:
         return (
             not self.nowe and not self.kwarantanna and not self.konflikty_rejestru and not self.nieznany_rodzaj
             and not self.skrot_niezgodny and not self.naprawione and not self.naprawa_bledy
+            and not self.numery_uzupelnione and not self.numery_bledy
         )
 
 
