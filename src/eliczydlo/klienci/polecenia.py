@@ -128,6 +128,7 @@ from eliczydlo.core.kwoty import (
     parsuj_proporcje_procent,
     parsuj_proporcje_ulamek,
 )
+from eliczydlo.core.transakcja import sprzataj_po_wycofaniu, transakcja
 from eliczydlo.bledy import BankError, BladFormularzaFakturyError, FakturyError, OssError, PodatkiError, RozliczenieError
 from eliczydlo.core.stop_9a import sprawdz as stop_9a_sprawdz
 from eliczydlo.dokumenty.model import Dokument
