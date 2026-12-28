@@ -30,7 +30,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.kwoty import kwota_slownie
+from eliczydlo.core.kwoty import kwota_slownie, parsuj_kwote
 from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
 from eliczydlo.faktury import rr_pdf
 from eliczydlo.kpir import model as kpir_model
@@ -134,6 +134,15 @@ def _dziesietna(tekst: str, pole: str, *, zero_dozwolone: bool = False) -> Decim
     if wartosc == 0 and not zero_dozwolone:
         raise NieprawidloweDaneError(f"{pole} musi być dodatnie.", kod="rr.liczba_zle_dane")
     return wartosc
+
+
+def _cena_jednostkowa(tekst: str) -> Decimal:
+    """Cena przez `core.kwoty.parsuj_kwote`, jak kwoty w całym programie: „1.000” to odmowa (tysiące czy ułamek),
+    „1000,00” i „1 000” to tysiąc. Zero i wartość ujemna odmawiają jak dotąd."""
+    cena = parsuj_kwote(tekst)
+    if cena <= 0:
+        raise NieprawidloweDaneError("cena jednostkowa musi być dodatnie.", kod="rr.liczba_zle_dane")
+    return cena
 
 
 def _wymagany_tekst(tekst: str, pole: str) -> str:
@@ -348,7 +357,7 @@ def wystaw_fakture(
         )
     stawka = rejestr_regul.wartosc(klucz, data_nabycia)
     ilosc_dec = _dziesietna(ilosc, "ilość")
-    cena_dec = _dziesietna(cena, "cena jednostkowa")
+    cena_dec = _cena_jednostkowa(cena)
     produkt_czysty = _wymagany_tekst(produkt, "produkt")
     klasa_czysta = _wymagany_tekst(klasa_jakosc, "klasa lub jakość produktu")
     jednostka_czysta = _wymagany_tekst(jednostka, "jednostka miary")
@@ -977,7 +986,7 @@ def skoryguj_fakture(
             kod="rr.korekta_data",
         )
     ilosc_dec = _dziesietna(ilosc, "ilość", zero_dozwolone=True)
-    cena_dec = _dziesietna(cena, "cena jednostkowa")
+    cena_dec = _cena_jednostkowa(cena)
     stan = rv_model.stan_biezacy_rr(conn, faktura_rr_id)
     netto_przed = stan.netto
     zwrot_przed = stan.zwrot
