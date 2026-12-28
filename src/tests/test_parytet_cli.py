@@ -84,6 +84,10 @@ _ZAPIS_WEJSCIA_Z_BAJTOW: dict[Klucz, str] = {
     ),
 }
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.nawigacja", "widoczne"): (
+        "menu podmiotu w miesiącu: tylko odczyt tabeli `uslugi.nawigacja` dla menu okna i strony; CLI nie ma menu, "
+        "a każde polecenie wybiera ekran sam"
+    ),
     ("eliczydlo.uslugi.sytuacje.silnik", "katalog"): (
         "katalog kart pasujących do formy i VAT: adapter `katalog_sytuacji` dla okna i strony; CLI ma "
         "`sytuacje lista` i `sytuacje pokaz`, które czytają wykrycia i kartę, a nie katalog"
