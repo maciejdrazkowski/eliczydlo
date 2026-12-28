@@ -491,7 +491,7 @@ def zapisz_kurs_oryginalu(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, Any]:
-            wpis = polecenia.zapisz_kurs_oryginalu_korekty(
+            wynik_kursu = polecenia.zapisz_kurs_oryginalu_korekty(
                 kon.cfg,
                 kon.conn,
                 faktura_id,
@@ -502,9 +502,12 @@ def zapisz_kurs_oryginalu(
                 tabela_vat=tabela_vat,
                 data_kursu=data_kursu,
             )
+            wpis = wynik_kursu.wpis
+            zdanie = polecenia.zdanie_o_zastapieniu_kursu(wynik_kursu)
             return {
                 "wynik": f"Zapisano kurs faktury pierwotnej: PIT {wpis.kurs_pit}, VAT {wpis.kurs_vat} "
                 f"(tabela {wpis.tabela_vat}), dzień {wpis.data_kursu}."
+                + (f" {zdanie}" if zdanie is not None else ""),
             }
 
         wynik, stan = operacje.jednorazowo(
@@ -1332,7 +1335,8 @@ def szczegoly(request: Request, faktura_id: int) -> Response:
             "tylko_nbp": w.kurs_nbp is not None,
             "kurs_nbp": w.kurs_nbp or "",
             # Korekta w walucie bez faktury pierwotnej w programie: kurs wpisuje człowiek (`kurs oryginal-korekty`).
-            "kurs_oryginalu_potrzebny": polecenia.kurs_oryginalu_potrzebny(kon.conn, faktura_id),
+            "kurs_oryginalu_dla_formularza": polecenia.kurs_oryginalu_dla_formularza(kon.conn, faktura_id),
+            "biezacy_kurs_oryginalu": polecenia.biezacy_kurs_oryginalu(kon.conn, faktura_id),
         }
         ksiegi_handlowe = dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg)
         kpir = dostepny(TOR_KPIR, kon.cfg)

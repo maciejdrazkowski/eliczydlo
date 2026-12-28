@@ -1395,13 +1395,11 @@ def _okres_oryginalu_korekty(conn: sqlite3.Connection, numer: str, numery: list[
     return okresy.pop()
 
 
-def _dolacz_zdanie_o_wpisie(conn: sqlite3.Connection, faktura_zakupu_id: int, informacja: str | None) -> str | None:
-    """Dokleja do informacji wyniku zdanie o wpisie człowieka różniącym się od kursu z programu. Dziennik zapisuje je
-    model; tutaj tylko trafia do wyniku, tak jak ostrzeżenie o okresie."""
-    rozbieznosc = rv_model.rozbieznosc_wpisu_z_programem(conn, faktura_zakupu_id)
-    if rozbieznosc is None:
+def _dolacz_zdanie(zdanie: str | None, informacja: str | None) -> str | None:
+    """Dokleja zdanie o wpisie człowieka różniącym się od kursu z programu do informacji wyniku, tak jak ostrzeżenie
+    o okresie. Zdanie i wpis w dzienniku powstają raz, w `zapisz_rozbieznosc_wpisu_z_programem`."""
+    if zdanie is None:
         return informacja
-    zdanie = rozbieznosc[0]
     return zdanie if informacja is None else f"{informacja} {zdanie}"
 
 
@@ -1493,6 +1491,9 @@ def zaksieguj_zakup_i_eksportuj(
         wymagaj_przed_zakonczeniem(cfg, conn, date.fromisoformat(f"{miesiac}-01"))
     with operacja(conn, kontekst):
         with transakcja(conn):
+            # Rozbieżność wpisu człowieka z kursem oryginału liczy się przed jakimkolwiek zapisem, bo po księgowaniu
+            # kolumny oryginału niosą już kurs z programu i porównanie byłoby program z programem.
+            zdanie_rozbieznosci = rv_model.zapisz_rozbieznosc_wpisu_z_programem(conn, faktura_zakupu_id)
             # Data wykonania starego zakupu z KSeF idzie z XML przed pierwszym zapisem, w tej samej transakcji: odmowa
             # poniżej cofa też datę, więc nie zostaje utrwalona bez wpisu. Po wpisie zakup byłby zapisany i kurs VAT
             # z rejestru czytałby już datę wystawienia. Zakup z prawem `brak` nie potrzebuje pliku XML. Prawo niepodane
@@ -1622,9 +1623,8 @@ def zaksieguj_zakup_i_eksportuj(
                 opis_kosztu=OPIS_KOREKTY_SRODKA_TRWALEGO if srodkiem else OPIS_KOREKTY_TYLKO_VAT,
                 # Korekta tylko VAT zmienia okres odliczenia jak zwykły zakup, więc zdanie o JPK idzie tą samą drogą.
                 # Bez wiersza rejestru nie ma okresu, którego zdanie dotyczy.
-                informacja=_dolacz_zdanie_o_wpisie(
-                    conn,
-                    faktura_zakupu_id,
+                informacja=_dolacz_zdanie(
+                    zdanie_rozbieznosci,
                     None if rv_id is None else rv_model.ostrzezenie_okresu_zakupu(
                         conn, faktura_zakupu_id, wysylka_z_programu=placi_pit_osoby_fizycznej(cfg)
                     ),
@@ -1674,7 +1674,7 @@ def zaksieguj_zakup_i_eksportuj(
         )
         if blad_progu is not None:
             informacja = blad_progu if informacja is None else f"{informacja} {blad_progu}"
-        informacja = _dolacz_zdanie_o_wpisie(conn, faktura_zakupu_id, informacja)
+        informacja = _dolacz_zdanie(zdanie_rozbieznosci, informacja)
         return WynikZaksiegowaniaZakupu(
             wpis_id=ksiegowanie.wpis_id,
             faktura_zakupu_id=faktura_zakupu_id,

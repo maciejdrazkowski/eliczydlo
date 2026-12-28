@@ -949,8 +949,7 @@ def zaksieguj_fakture_zakupu(
         # Korekta w walucie z fakturą pierwotną w programie: koszt idzie po kursie tej faktury, więc wiersz korekty niesie
         # ten sam kurs (netto w złotych, kurs i tabela NBP) i kursy oryginału do VAT i różnic kursowych.
         if kurs_oryginalu is not None:
-            # Oryginał z programu wygrywa; wpis człowieka zostaje tylko wtedy, gdy oryginału nie ma. Rozbieżność idzie do dziennika.
-            rv_model.zapisz_rozbieznosc_wpisu_z_programem(conn, faktura_zakupu_id)
+            # Oryginał z programu wygrywa; wpis człowieka zostaje tylko wtedy, gdy oryginału nie ma.
             kurs_korekty = rv_model.kurs_korekty_z_oryginalu(conn, faktura_zakupu_id)
             if kurs_korekty is None:
                 wpisany = rv_model.wpisany_kurs_oryginalu(conn, faktura_zakupu_id)

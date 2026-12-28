@@ -304,8 +304,9 @@ def wejscie_pojazdu(
     konstrukcja_wyklucza_prywatne: bool = False,
     odprzedaz_najem_bez_ewidencji: bool = False,
     proporcja_szacunkowa: Decimal | None = None,
-) -> None:
-    """Zapisuje pojazd z zakupu i jego odliczenie do rejestru VAT. `rodzaj_wiersza` mówi, czy wiersz to nabycie
+) -> str | None:
+    """Zapisuje pojazd z zakupu i jego odliczenie do rejestru VAT. Zwraca zdanie o wpisie człowieka różniącym się od kursu
+    z programu (`None`, gdy takiego nie ma); to samo zdanie zapisuje dziennik. `rodzaj_wiersza` mówi, czy wiersz to nabycie
     pojazdu (korekta z art. 90b przy zmianie) czy wydatek na pojazd, np. paliwo (bez tej korekty). Program nie
     zgaduje: bez jednego z dwóch rodzajów odmawia.
 
@@ -414,6 +415,9 @@ def wejscie_pojazdu(
         prawo, proporcja, podstawa = odliczenie_pojazdu(
             conn, rok=rok, udzial=udzial, kod="korekty.proporcja_brak", szacunek=proporcja_szacunkowa
         )
+        # Rozbieżność wpisu człowieka z kursem oryginału liczy się przed zapisem rejestru, bo zasilenie zapisuje już
+        # kurs z programu. Zdanie idzie do dziennika i do wyniku wejścia pojazdu.
+        zdanie = rv.zapisz_rozbieznosc_wpisu_z_programem(conn, faktura_zakupu_id)
         rv.zasilanie_zakup(
             conn,
             faktura_zakupu_id,
@@ -422,6 +426,7 @@ def wejscie_pojazdu(
             srodek_trwaly=srodek_trwaly,
             podstawa_czesciowego=podstawa if prawo == "czesciowe" else None,
         )
+        return zdanie
 
 
 def zdanie_terminu_vat26(termin: TerminVat26) -> str:

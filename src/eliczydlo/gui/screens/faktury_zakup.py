@@ -1411,13 +1411,17 @@ class EkranFakturyZakupu(QWidget):
         )
 
     def _pokaz_wynik_kursu_oryginalu(self, wynik) -> None:
-        """Wynik tej samej usługi co CLI: zapisane pięć wartości z tabelami i dniem publikacji."""
-        QMessageBox.information(
-            self,
-            "Kurs faktury pierwotnej zapisany",
-            f"Zapisano kurs faktury pierwotnej korekty: PIT {wynik.kurs_pit} ({wynik.tabela_pit}), "
-            f"VAT {wynik.kurs_vat} ({wynik.tabela_vat}), dzień {wynik.data_kursu}.",
+        """Wynik tej samej usługi co CLI: zapisane pięć wartości z tabelami i dniem publikacji, a przy zastąpieniu zdanie
+        o poprzednim wpisie z tej samej funkcji adaptera."""
+        wpis = wynik.wpis
+        tekst = (
+            f"Zapisano kurs faktury pierwotnej korekty: PIT {wpis.kurs_pit} ({wpis.tabela_pit}), "
+            f"VAT {wpis.kurs_vat} ({wpis.tabela_vat}), dzień {wpis.data_kursu}."
         )
+        zastapienie = polecenia.zdanie_o_zastapieniu_kursu(wynik)
+        if zastapienie is not None:
+            tekst = f"{tekst} {zastapienie}"
+        QMessageBox.information(self, "Kurs faktury pierwotnej zapisany", tekst)
 
     def _pokaz_wynik_kursu(self, wynik) -> None:
         """Wynik tej samej usługi co CLI: kurs PIT z źródła `zrodlo` (`zapisany` gdy był już w fakturze) i kurs VAT,

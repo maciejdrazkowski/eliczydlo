@@ -1108,9 +1108,15 @@ def _zapisz_kurs_korekty_przed_rejestrem(conn: sqlite3.Connection, faktura_zakup
     zapisany = conn.execute(
         "SELECT oryginal_kurs_vat FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
     ).fetchone()[0]
-    if zapisany is not None and conn.execute(
-        "SELECT 1 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
-    ).fetchone() is not None:
+    # Wiersz rejestru albo żywy dekret (społka) znaczy, że kurs korekty już zapisano i nie wolno go przeliczyć.
+    zapisany_w_ksiegach = conn.execute(
+        "SELECT 1 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ? "
+        "UNION ALL SELECT 1 FROM dekret AS d JOIN dokument AS k ON k.id = d.dokument_id "
+        "WHERE k.encja_typ = 'faktura_zakupu' AND k.encja_id = ? AND d.storno_do_dekretu_id IS NULL "
+        "AND d.status IN ('roboczy', 'zatwierdzony') LIMIT 1",
+        (faktura_zakupu_id, faktura_zakupu_id),
+    ).fetchone() is not None
+    if zapisany is not None and zapisany_w_ksiegach:
         return
     kurs = kurs_korekty_z_oryginalu(conn, faktura_zakupu_id)
     if kurs is not None:
