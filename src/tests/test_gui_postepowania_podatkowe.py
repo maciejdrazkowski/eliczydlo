@@ -30,7 +30,7 @@ def test_ok_wlacza_sie_dopiero_po_wyborze_rodzaju_i_podatku(qtbot):
     """Bez rodzaju albo bez podatku OK jest wyłączony. Po wyborze obu pól OK się włącza i wartości trafiają do zapisu."""
     dialog = _PostepowanieDialog()
     qtbot.addWidget(dialog)
-    przycisk_ok = dialog._przyciski.button(QDialogButtonBox.StandardButton.Ok)
+    przycisk_ok = dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Ok)
     assert not przycisk_ok.isEnabled()
     dialog._rodzaj.setCurrentIndex(0)
     assert not przycisk_ok.isEnabled()
