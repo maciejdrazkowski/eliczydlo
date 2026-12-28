@@ -14,6 +14,9 @@ from eliczydlo.core import db
 from eliczydlo.rejestr_vat import eksport as rv_eksport
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.rejestr_vat import raport_kasy, wewnetrzny
+from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
+from tests.conftest import kontekst_testowy
+from tests.test_raport_kasy_usuwanie import spolka  # noqa: F401 — fikstura spółki z okresem 2026 i planem kont
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 
 
@@ -118,6 +121,27 @@ def test_eksport_zakup_wiersz(conn, tmp_path):
     wiersz = wiersze[0]
     assert (wiersz["k_42"], wiersz["k_43"]) == ("1000.00", "230.00")
     assert (wiersz["k_40"], wiersz["k_41"]) == ("", "")
+
+
+def test_zapis_i_usuniecie_raportu_kasy_odswiezaja_csv_sprzedazy(spolka):
+    """Raport RO na 1230,00 zł brutto (23 %) zapisany w 2026 trafia do `rejestr-vat-sprzedaz-2026.csv` od razu, a jego
+    usunięcie zdejmuje numer z pliku. Eksport idzie po zatwierdzeniu zapisu, więc plik pokazuje stan bazy po każdej z tych
+    operacji, bez ręcznego eksportu."""
+    cfg, conn = spolka
+    wynik = uslugi_rejestr_vat.zapisz_raport_kasy(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("raport kasy"),
+        data_raportu="2026-12-10",
+        brutto="1230,00",
+        stawka="23",
+    )
+    csv_sprzedazy = cfg.sciezka("eksport") / "rejestr-vat-sprzedaz-2026.csv"
+    assert wynik.dowod in csv_sprzedazy.read_text(encoding="utf-8")
+
+    uslugi_rejestr_vat.usun_raport_kasy(cfg, conn, kontekst=kontekst_testowy("usuniecie"), dowod=wynik.dowod)
+
+    assert wynik.dowod not in csv_sprzedazy.read_text(encoding="utf-8")
 
 
 def test_eksportuj_wszystko_zwraca_obie_sciezki(conn, tmp_path):
