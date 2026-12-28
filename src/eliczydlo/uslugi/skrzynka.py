@@ -97,6 +97,7 @@ from eliczydlo.bank.dopasowanie import waluta_wyciagu
 from eliczydlo.bank.salda import RozjazdSalda
 from eliczydlo.bank.przelew_mpp import kwoty_pln_zakupu, obowiazek_mpp
 from eliczydlo.bledy import (
+    POLECENIE_ZASTEPCZEJ,
     BankError,
     KonfiguracjaError,
     KpirError,
@@ -7478,6 +7479,9 @@ def _pozycje_odrzuconych_w_ksiegach(conn: sqlite3.Connection) -> tuple[PozycjaSk
     (suma kolumn 9 i 10 niezerowa), wiersz rejestru VAT albo czynny dekret główny lub pomocniczy. Stan liczy się
     z bazy, bez osobnej tabeli, więc pozycja znika, gdy ujęcia już nie ma. Waga wysoka, bo przychód i VAT
     odrzuconej faktury są w księgach mimo odrzucenia."""
+    def zastepcza(numer: str) -> str:
+        return POLECENIE_ZASTEPCZEJ[numer.split("/", 1)[0]].format(numer=numer)
+
     return tuple(
         PozycjaSkrzynki(
             identyfikator=f"odrzucona-w-ksiegach:{faktura.faktura_id}",
@@ -7498,11 +7502,12 @@ def _pozycje_odrzuconych_w_ksiegach(conn: sqlite3.Connection) -> tuple[PozycjaSk
             zrodlo="KSeF",
             cel_nawigacji="Faktury sprzedaży",
             naprawa=(
-                f"Wystaw fakturę zastępczą z `--zastepuje {faktura.numer}`: zdejmuje ujęcie tej faktury i wpisuje "
-                "sprzedaż ponownie, bo sprzedaż się odbyła. Samo zdjęcie ujęcia (`ksef zdejmij-ujecie --faktura ID`) "
-                "zostawia sprzedaż bez ujęcia, więc po nim też trzeba wystawić zastępczą. Jeśli storno odmówiło, "
-                "usuń przeszkodę z komunikatu (zamknięty miesiąc KPiR, rozliczony rozrachunek, wysłany JPK) "
-                "i ponów zdjęcie ujęcia."
+                f"Wystaw fakturę zastępczą poleceniem `{zastepcza(faktura.numer)}`: zdejmuje ujęcie tej faktury "
+                "i wpisuje sprzedaż ponownie, bo sprzedaż się odbyła. Samo zdjęcie ujęcia "
+                f"(`ksef zdejmij-ujecie --faktura {faktura.faktura_id}`) zostawia sprzedaż bez ujęcia, więc po nim też "
+                "trzeba wystawić zastępczą. Jeśli storno odmówiło, usuń przeszkodę z komunikatu (zamknięty "
+                "miesiąc KPiR, rozliczony rozrachunek, wysłany JPK) i ponów zdjęcie ujęcia. Gdy program odmówi "
+                "zastępczej, bo wysłano JPK za miesiąc ujęcia, uzgodnij korektę JPK z biurem."
             ),
         )
         for faktura in uslugi_faktury.odrzucone_z_zywym_ujeciem(conn)

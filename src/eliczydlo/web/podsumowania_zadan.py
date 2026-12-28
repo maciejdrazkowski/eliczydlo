@@ -464,7 +464,11 @@ def _ksef_dosylka(wynik: Any) -> list[str]:
             if d.get("storno_nieudane"):
                 linie.append(f"Faktura {numer}: NIE UDAŁO SIĘ zdjąć ujęcia: {tekst(d.get('storno_nieudane'))}")
             elif pozycja.get("nadrobienie"):
-                linie.append(f"Faktura {numer}: ujęcie zdjęte, bo poprzednie storno przerwano.")
+                linie.append(f"Faktura {numer}: zdjęto zaległe ujęcie.")
+            if pozycja.get("polecenie_zastepcze"):
+                linie.append(
+                    f"Faktura {numer}: wystaw fakturę zastępczą poleceniem: {tekst(pozycja.get('polecenie_zastepcze'))}."
+                )
         else:
             linie.append(
                 f"Faktura {numer}: status {tekst(d.get('status'))}, "

@@ -86,7 +86,7 @@
 {% if ujecie_stoi %}
 <section>
   <h3>Ujęcie odrzuconej faktury</h3>
-  <p class="przytlumiony">KSeF odrzucił tę fakturę, a jej ujęcie w księgach nadal stoi, bo storno się nie udało. Zdjęcie ujęcia wycofuje wpisy w księgach. Sprzedaż się odbyła, więc po zdjęciu wystaw fakturę zastępczą.</p>
+  <p class="przytlumiony">KSeF odrzucił tę fakturę, a jej ujęcie w księgach nadal stoi. Zdjęcie ujęcia wycofuje wpisy w księgach. Faktura odrzucona wymaga zastępczej: wystaw ją po zdjęciu ujęcia.</p>
   <form method="post" action="/faktury-sprzedaz/{{ f.id }}/zdejmij-ujecie">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zdejmij }}">

@@ -706,7 +706,9 @@ class EkranFakturySprzedazy(QWidget):
                 zdanie += f"; NIE UDAŁO SIĘ zdjąć ujęcia: {wynik.storno_nieudane}"
             linie.append(zdanie)
             if pozycja.nadrobienie and wynik.status == "odrzucona" and not wynik.storno_nieudane:
-                linie.append("  Ujęcie zdjęte, bo poprzednie storno przerwano.")
+                linie.append("  Zdjęto zaległe ujęcie.")
+            if wynik.status == "odrzucona" and pozycja.polecenie_zastepcze:
+                linie.append(f"  Wystaw fakturę zastępczą poleceniem: {pozycja.polecenie_zastepcze}.")
             if pozycja.blad_domkniecia:
                 linie.append(
                     f"  BŁĄD: kolumna 3 KPiR NIE uzupełniona: {pozycja.blad_domkniecia}. Ponów dosyłkę, nadrobi ją."
@@ -790,7 +792,7 @@ class EkranFakturySprzedazy(QWidget):
         zdania = [f"Ujęcie odrzuconej faktury {wynik.numer} zdjęte: wpisy w księgach wycofane."]
         if wynik.blad_eksportu:
             zdania.append(f"Eksport nie przeszedł: {wynik.blad_eksportu}")
-        zdania.append("Sprzedaż się odbyła: wystaw fakturę zastępczą.")
+        zdania.append(f"Wystaw fakturę zastępczą poleceniem: {wynik.polecenie_zastepcze}.")
         QMessageBox.information(self, "Zdjęcie ujęcia", "\n".join(zdania))
 
     def _srodowisko_offline(self) -> None:

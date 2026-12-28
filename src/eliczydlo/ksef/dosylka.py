@@ -249,8 +249,9 @@ def storno_odrzuconej(
         return (
             f"Ujęcia tej faktury nie udało się zdjąć ({szczegol}). Faktura jest odrzucona przez KSeF i nadal "
             "stoi w księgach, a Skrzynka pokazuje ją, dopóki ujęcie zostaje. CO ZROBIĆ: usuń przeszkodę z "
-            "komunikatu (np. zamknięty miesiąc KPiR, rozliczony rozrachunek, wysłany JPK) i uzgodnij z biurem "
-            "zdjęcie ujęcia."
+            "komunikatu (np. zamknięty miesiąc KPiR, rozliczony rozrachunek, wysłany JPK), potem zdejmij ujęcie "
+            f"poleceniem `ksef zdejmij-ujecie --faktura {faktura_id}` albo przyciskiem „Zdejmij ujęcie…”, a na koniec "
+            "wystaw fakturę zastępczą."
         )
 
 

@@ -72,7 +72,7 @@ bezpośrednio na SQL `faktura_sprzedazy`, tak jak `pull.py` operuje na `faktura_
 importu modułu `faktury`.
 
 Zmiana przypadku po wystawieniu i data zakończenia przyczyny:
-`python -m eliczydlo ksef przypadek --faktura ID [--awaria awaria|niedostepnosc|komunikat]
+`python -m eliczydlo ksef przypadek --faktura ID [--awaria awaria|niedostepnosc|komunikat|offline24]
 [--zakonczono RRRR-MM-DD] [--poczatek RRRR-MM-DD]` — jedna funkcja `uslugi.ksef.zadeklaruj_przypadek_offline` (reguła 4),
 kolumny `offline_przypadek`/`offline_przypadek_zakonczono` (migracja 0052/0053) i dziennik zdarzeń
 zmieniają się razem. Data zakończenia pochodzi z komunikatu MF (art. 106ne ust. 1 i 4) i jest
