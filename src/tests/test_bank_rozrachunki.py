@@ -303,6 +303,32 @@ def test_wplata_za_korekte_numerem_fk_zdejmuje_tylko_korekte(conn, tmp_path):
     assert raport.wplaty_bez_faktury == ()
 
 
+def test_termin_z_kolumny_faktury_nie_czyta_xml(conn, monkeypatch):
+    """Dwie nieopłacone faktury sprzedaży. Pierwsza ma `termin_platnosci` 2026-12-01 w kolumnie, druga NULL, więc XML
+    czytany jest tylko dla drugiej: jedno wywołanie `termin_platnosci_z_xml`. Przed poprawką czytano oba (dwa wywołania)."""
+    from eliczydlo.faktury import odtworz as faktury_odtworz
+
+    z_kolumna = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/T1", data="2026-09-01", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    conn.execute("UPDATE faktura_sprzedazy SET termin_platnosci = '2026-12-01' WHERE id = ?", (z_kolumna,))
+    _dodaj_fakture_sprzedazy(conn, numer="FV/2026/T2", data="2026-09-02", pozycje=(("23", "500.00", "115.00"),))
+    conn.commit()
+
+    wywolania: list[int] = []
+    prawdziwa = faktury_odtworz.termin_platnosci_z_xml
+
+    def liczona(conn_, faktura_id):
+        wywolania.append(faktura_id)
+        return prawdziwa(conn_, faktura_id)
+
+    monkeypatch.setattr(faktury_odtworz, "termin_platnosci_z_xml", liczona)
+    raport = rozrachunki.zbuduj_raport(conn, date(2026, 9, 30))
+
+    assert len(wywolania) == 1
+    assert {f.numer: f.termin_platnosci for f in raport.nieoplacone_faktury}["FV/2026/T1"] == date(2026, 12, 1)
+
+
 def test_reczna_zaplata_kasowa_pomniejsza_naleznosc_raz(conn):
     """Faktura sprzedaży 1230,00 zł (1000,00 netto + 230,00 VAT) na metodzie kasowej. Ręczna zapłata 300,00 zł z
     ewidencji VAT kasowego zostawia 1230,00 - 300,00 = 930,00 zł do zapłaty, a `_reszta_przed_platnoscia` też 930,00 zł,
