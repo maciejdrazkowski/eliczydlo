@@ -39,7 +39,7 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.uklady import PoleWyboruZawijane, napis_zawijany, uklad_przewijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
-from eliczydlo.uslugi.faktury import ZaliczkaZPrzychodem, zastrzezenie_po_wysylce
+from eliczydlo.uslugi.faktury import WynikCofnieciaWykonania, ZaliczkaZPrzychodem, zastrzezenie_po_wysylce
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 
 _POL_PODGLAD = "faktury_zaliczkowe_podglad"
@@ -433,6 +433,8 @@ class EkranFakturyZaliczkowej(QWidget):
             return
         if id_polecenia == _POL_COFNIJ:
             self._przycisk_cofnij.setEnabled(True)
+            # Wynik tego polecenia to zawsze `WynikCofnieciaWykonania` z usługi; zawężenie typu, nie rzutowanie.
+            assert isinstance(wynik, WynikCofnieciaWykonania)
             self._komunikat_cofniecia.setText(
                 f"Cofnięto wykonanie zaliczki {wynik.numer}: storno {wynik.netto} zł netto w KPiR, miesiąc {wynik.miesiac}."
             )
