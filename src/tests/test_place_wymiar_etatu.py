@@ -405,11 +405,14 @@ def test_korekta_bez_wymiaru_na_pelny_etat_bez_pliku_dra_odmawia(tmp_path, conn,
 
 
 def test_korekta_bez_wymiaru_z_inna_zmiana_przy_zlozonej_dra_odmawia(tmp_path, conn, kontekst):
-    # Wymiar 1/1 jak wyżej, ale z inną zmianą pola (PIT-2): to już zmiana złożonej deklaracji, więc DRA blokuje.
+    # Wymiar NULL -> 1/1 razem z PIT-2 w jednym zapisie. Sam wpis wymiaru przechodzi (reguła wpisu 1/1), ale gdy zapis
+    # zmienia też inne pole, wraca pod regułę DRA: zmiana wymiaru rusza okres złożonej deklaracji. Odmowa
+    # podpowiada, żeby najpierw zapisać sam wymiar, a PIT-2 osobno.
     cfg = _cfg(tmp_path)
     umowa_id = _umowa_bez_wymiaru_z_zlozona_dra(cfg, conn, kontekst, wymiar_w_dra="1/1")
-    with pytest.raises(NieprawidloweDaneError, match="rozliczony w DRA"):
+    with pytest.raises(NieprawidloweDaneError, match="rozliczony w DRA") as blad:
         _skoryguj(cfg, conn, kontekst, umowa_id, pit2=True)
+    assert "Najpierw zapisz sam wymiar 1/1" in str(blad.value)
     assert conn.execute("SELECT wymiar_etatu, pit2 FROM umowa_placowa").fetchone() == (None, 0)
 
 
