@@ -945,6 +945,28 @@ def test_korekta_wygenerowana_po_przyjetej_wysylce_jest_do_wyslania(cfg_conn):
     assert "Korekta" in krok_5.powod_blokady
 
 
+def test_korekta_odrzucona_przez_bramke_nie_konczy_kroku_5(cfg_conn):
+    """Przyjęta wysyłka prod za 2026-08 (10.09), korekta wysłana 16.09 i odrzucona, a nowy XML korekty wygenerowany
+    17.09. Ostatnia wysyłka za okres to odrzucona, ale nieodrzucona przyjęta nadal jest przed korektą, więc pozycja
+    JPK ma być do wysłania, a krok 5 czeka. Ręcznie: `mozna_wyslac=True`, krok 5 „Oczekuje” z „Korekta”.
+    Przed poprawką `_korekta_czeka` bierze odrzuconą wysyłkę jako ostatnią, zwraca fałsz, krok 5 jest
+    „Zakończone”, więc asercja o statusie pada."""
+    cfg, conn = cfg_conn
+    _wstaw_korekte_po_przyjetej_wysylce(conn, cfg.katalog_glowny, wygenerowano="2026-09-17T10:00:00.000Z")
+    conn.execute(
+        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, wyslano_ts, komunikat_bledu) "
+        "VALUES ('2026-08', 'dane_autoryzujace', 'prod', 'odrzucone', '2026-09-16T10:00:00.000Z', 'Bramka odrzuciła')"
+    )
+    conn.commit()
+
+    jpk = uslugi_rozliczenie.wysylki_miesiaca(cfg, conn, "2026-08").pozycje[0]
+    krok_5 = uslugi_rozliczenie.bramka_miesiaca(cfg, conn, "2026-08").krok5
+
+    assert jpk.mozna_wyslac is True
+    assert krok_5.status == "Oczekuje"
+    assert "Korekta" in krok_5.powod_blokady
+
+
 def test_reczne_zlozenie_korekty_w_dniu_jej_wygenerowania_nie_czeka(cfg_conn):
     """Ten sam plik korekty, ale złożenie odnotowane ręcznie 15.09, czyli tego samego dnia co wygenerowanie.
     Korekta jest już złożona poza programem, więc krok 5 nie czeka z powodu korekty. Test chroni przed
