@@ -2677,6 +2677,16 @@ def zapisz_rozstrzygniecie_mpp(
                 f"Rozstrzygnięcie dotyczy zapłaty poza MPP (znacznik 0). Zapłata id={pozycja_id} ma inny znacznik.",
                 kod="bank.mpp_rozstrzygniecie_nie_poza_mpp",
             )
+        if rodzaj == "dostawca_rozliczyl_vat" and conn.execute(
+            "SELECT 1 FROM mpp_rozstrzygniecie WHERE faktura_zakupu_id = ? AND rodzaj = 'dostawca_rozliczyl_vat'",
+            (faktura_id,),
+        ).fetchone() is not None:
+            # Sankcja jest na fakturę: drugi wiersz przy innej zapłacie cofnięcia jednego nie zdejmie.
+            raise BankError(
+                f"Sankcja faktury id={faktura_id} jest już zdjęta rozstrzygnięciem „dostawca rozliczył VAT” przy innej "
+                "zapłacie. Cofnij je najpierw, potem zapisz ponownie.",
+                kod="bank.mpp_rozstrzygniecie_jest_dla_faktury",
+            )
         try:
             conn.execute(
                 "INSERT INTO mpp_rozstrzygniecie (wyciag_pozycja_id, faktura_zakupu_id, rodzaj, data) VALUES (?, ?, ?, ?)",
