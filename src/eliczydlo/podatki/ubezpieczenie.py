@@ -1483,7 +1483,7 @@ def _miesiac_z_tekstu(tekst: str, nazwa: str) -> str:
     return f"{dopasowanie.group(1)}-{dopasowanie.group(2)}"
 
 
-def _miesiac_poprzedni(miesiac: str) -> str:
+def miesiac_poprzedni(miesiac: str) -> str:
     rok, mies = int(miesiac[:4]), int(miesiac[5:7])
     rok, mies = (rok, mies - 1) if mies > 1 else (rok - 1, 12)
     return f"{rok:04d}-{mies:02d}"
@@ -1589,7 +1589,7 @@ def zapisz_podstawe_etatu(
         if do_zamkniecia is not None:
             conn.execute(
                 "UPDATE podstawa_etatu SET miesiac_do = ? WHERE id = ?",
-                (_miesiac_poprzedni(od), do_zamkniecia.id),
+                (miesiac_poprzedni(od), do_zamkniecia.id),
             )
         kursor = conn.execute(
             "INSERT INTO podstawa_etatu (ubezpieczony_id, miesiac_od, miesiac_do, kwota) "
@@ -1618,28 +1618,61 @@ def popraw_podstawe_etatu(
     conn: sqlite3.Connection,
     *,
     okno_id: int,
+    miesiac_od: str,
+    miesiac_do: str | None,
     kwota: Decimal,
     potwierdzam_korekte_dra: bool = False,
-) -> PodstawaEtatu:
-    """Poprawia kwotę okna podstawy z etatu i zwraca okno sprzed poprawki. Miesiące okna zostają. Rozliczone
-    miesiące (wpłata albo złożona DRA), które okno obejmuje, zmieniają się tylko z `potwierdzam_korekte_dra`.
-    Sprawdza się przed zapisem, bo nowa kwota przelicza te same miesiące."""
+) -> ZapisPodstawyEtatu:
+    """Poprawia okno podstawy z etatu: miesiące od–do i kwotę. Zwraca stan przed i po oraz miesiące do korekty DRA.
+
+    Nowy zakres nie może nachodzić na inne okna tej osoby; poprawiane okno się nie liczy, więc można je przesunąć
+    o miesiąc bez kolizji z samym sobą. Zamknięte poprzednie okno nie otwiera się samo przy zmianie początku,
+    o czym mówi usługa. Rozliczone miesiące, które przelicza stary albo nowy zakres, idą tylko z potwierdzeniem.
+    Gdy nic się nie zmienia, nie ma potwierdzenia ani korekty."""
+    od = _miesiac_z_tekstu(miesiac_od, "Miesiąc od")
+    do = None if miesiac_do is None else _miesiac_z_tekstu(miesiac_do, "Miesiąc do")
+    if do is not None and do < od:
+        raise NieprawidloweDaneError(
+            f"Miesiąc końca {do} jest wcześniejszy niż miesiąc początku {od}.",
+            kod="podatki.podstawa_etatu",
+        )
     if kwota <= 0 or kwota != kwota.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP):
         raise NieprawidloweDaneError(
             f"Podstawa z etatu {kwota} zł musi być kwotą dodatnią do grosza.",
             kod="podatki.podstawa_etatu",
         )
-    przed = _okno_podstawy_o_id(conn, okno_id)
-    do_korekty = _rozliczone_osoby(
-        conn, ubezpieczony_id=przed.ubezpieczony_id, od=przed.miesiac_od, do=przed.miesiac_do
+    okno = _okno_podstawy_o_id(conn, okno_id)
+    przed = lista_podstaw_etatu(conn, okno.ubezpieczony_id)
+    for w in przed:
+        if w.id != okno_id and _okna_nachodza(w.miesiac_od, w.miesiac_do, od, do):
+            raise PodatkiError(
+                f"Podstawa z etatu od {od}{'' if do is None else ' do ' + do} nachodzi na okno od "
+                f"{w.miesiac_od} do {w.miesiac_do or 'nadal'} tej osoby. Okna nie mogą się nakładać: "
+                "popraw zakres tak, żeby nie zachodził na inne okno.",
+                kod="podatki.nakladanie_podstaw_etatu",
+            )
+    zmiana = (od, do, kwota) != (okno.miesiac_od, okno.miesiac_do, okno.kwota)
+    do_korekty: tuple[str, ...] = ()
+    if zmiana:
+        rozliczone: set[str] = set()
+        for z_od, z_do in ((okno.miesiac_od, okno.miesiac_do), (od, do)):
+            rozliczone |= set(
+                _rozliczone_osoby(conn, ubezpieczony_id=okno.ubezpieczony_id, od=z_od, do=z_do)
+            )
+        do_korekty = tuple(sorted(rozliczone))
+        if do_korekty and not potwierdzam_korekte_dra:
+            raise _odmowa_bez_potwierdzenia_korekty(
+                do_korekty,
+                f"Zmiana podstawy z etatu nr {okno_id} na od {od} do {do or 'nadal'}, {kwota:.2f} zł, zmienia",
+            )
+        with transakcja(conn):
+            conn.execute(
+                "UPDATE podstawa_etatu SET miesiac_od = ?, miesiac_do = ?, kwota = ? WHERE id = ?",
+                (od, do, f"{kwota:.2f}", okno_id),
+            )
+    return ZapisPodstawyEtatu(
+        id=okno_id, przed=przed, po=lista_podstaw_etatu(conn, okno.ubezpieczony_id), do_korekty=do_korekty
     )
-    if do_korekty and not potwierdzam_korekte_dra:
-        raise _odmowa_bez_potwierdzenia_korekty(
-            do_korekty, f"Zmiana kwoty okna podstawy z etatu od {przed.miesiac_od} na {kwota:.2f} zł zmienia"
-        )
-    with transakcja(conn):
-        conn.execute("UPDATE podstawa_etatu SET kwota = ? WHERE id = ?", (f"{kwota:.2f}", okno_id))
-    return przed
 
 
 def miesiace_do_korekty_okna_etatu(

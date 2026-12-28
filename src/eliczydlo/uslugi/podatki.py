@@ -3989,28 +3989,59 @@ def popraw_podstawe_etatu(
     *,
     kontekst: Kontekst,
     okno_id: int,
+    miesiac_od: str,
+    miesiac_do: str | None,
     kwota_tekst: str,
     potwierdzam_korekte_dra: bool,
 ) -> str:
-    """Poprawia kwotę okna podstawy z etatu (CLI `podatki podstawa-etatu-popraw`, okno, strona). Rozliczone miesiące,
-    które okno obejmuje, zmienia tylko z `potwierdzam_korekte_dra`. Dziennik ma kwotę przed i po oraz miesiące do korekty."""
+    """Poprawia okno podstawy z etatu: miesiące od–do i kwotę (CLI `podatki podstawa-etatu-popraw`, okno, strona).
+    Rozliczone miesiące, które przelicza stary albo nowy zakres, idą tylko z `potwierdzam_korekte_dra`. Gdy nic się
+    nie zmienia, nie zapisuje nic i nie żąda potwierdzenia. Dziennik ma stan przed i po oraz miesiące do korekty DRA."""
     kwota = parsuj_kwote(kwota_tekst)
     with operacja(conn, kontekst), transakcja(conn):
-        przed = podatki_ubezpieczenie.popraw_podstawe_etatu(
-            conn, okno_id=okno_id, kwota=kwota, potwierdzam_korekte_dra=potwierdzam_korekte_dra
+        zapis = podatki_ubezpieczenie.popraw_podstawe_etatu(
+            conn,
+            okno_id=okno_id,
+            miesiac_od=miesiac_od,
+            miesiac_do=miesiac_do,
+            kwota=kwota,
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
         )
-        do_korekty = podatki_ubezpieczenie.miesiace_do_korekty_okna_etatu(
-            conn, okno_id=okno_id, okno=przed
+        if zapis.przed == zapis.po:
+            return f"Bez zmiany: podstawa z etatu nr {okno_id} ma już te wartości."
+        przed = _widok_podstawy_etatu(next(p for p in zapis.przed if p.id == okno_id))
+        po = _widok_podstawy_etatu(next(p for p in zapis.po if p.id == okno_id))
+        tekst = (
+            f"Poprawiono podstawę z etatu nr {okno_id}: od {po.miesiac_od} do {po.miesiac_do or 'nadal'}, "
+            f"{po.kwota_tekst} zł."
         )
+        if po.miesiac_od != przed.miesiac_od:
+            zamkniete = next(
+                (
+                    w
+                    for w in map(_widok_podstawy_etatu, zapis.po)
+                    if w.id != okno_id and w.miesiac_do == podatki_ubezpieczenie.miesiac_poprzedni(przed.miesiac_od)
+                ),
+                None,
+            )
+            if zamkniete is not None:
+                tekst += (
+                    f" Okno od {zamkniete.miesiac_od} nadal kończy się na {zamkniete.miesiac_do}: "
+                    "zmiana początku go nie otwiera."
+                )
         dziennik.zapisz(
             conn,
             operacja="podstawa_etatu_poprawiona",
             encja="podstawa_etatu",
             encja_id=okno_id,
-            dane_przed={"kwota": str(przed.kwota), "miesiac_od": przed.miesiac_od, "miesiac_do": przed.miesiac_do},
-            dane_po={"kwota": f"{kwota:.2f}", "miesiace_do_korekty_dra": list(do_korekty)},
+            dane_przed={"ubezpieczony_id": przed.ubezpieczony_id, **_okno_do_dziennika(przed)},
+            dane_po={
+                "ubezpieczony_id": po.ubezpieczony_id,
+                **_okno_do_dziennika(po),
+                "miesiace_do_korekty_dra": list(zapis.do_korekty),
+            },
         )
-    return _komunikat_korekty(f"Poprawiono podstawę z etatu nr {okno_id} na {kwota:.2f} zł.", do_korekty)
+    return _komunikat_korekty(tekst, zapis.do_korekty)
 
 
 def usun_podstawe_etatu(
@@ -4022,7 +4053,8 @@ def usun_podstawe_etatu(
     potwierdzam_korekte_dra: bool,
 ) -> str:
     """Usuwa okno podstawy z etatu wpisane przez pomyłkę (CLI `podatki podstawa-etatu-usun`, okno, strona).
-    Rozliczone miesiące, które okno obejmuje, zmienia tylko z `potwierdzam_korekte_dra`. Dziennik ma stan sprzed."""
+    Rozliczone miesiące, które okno obejmuje, zmienia tylko z `potwierdzam_korekte_dra`. Komunikat mówi, które
+    poprzednie okno przez to zostaje zamknięte i od którego miesiąca nie ma podstawy z etatu. Dziennik ma stan sprzed."""
     with operacja(conn, kontekst), transakcja(conn):
         przed = podatki_ubezpieczenie.usun_podstawe_etatu(
             conn, okno_id=okno_id, potwierdzam_korekte_dra=potwierdzam_korekte_dra
@@ -4030,20 +4062,42 @@ def usun_podstawe_etatu(
         do_korekty = podatki_ubezpieczenie.miesiace_do_korekty_okna_etatu(
             conn, okno_id=okno_id, okno=przed
         )
+        okna_po = podatki_ubezpieczenie.lista_podstaw_etatu(conn, przed.ubezpieczony_id)
+        tekst = (
+            f"Usunięto podstawę z etatu nr {okno_id} (od {przed.miesiac_od} do {przed.miesiac_do or 'nadal'})."
+        )
+        zamkniete = next(
+            (
+                w
+                for w in okna_po
+                if w.miesiac_do == podatki_ubezpieczenie.miesiac_poprzedni(przed.miesiac_od)
+            ),
+            None,
+        )
+        if zamkniete is not None:
+            tekst += f" Okno od {zamkniete.miesiac_od} zostaje zamknięte na {zamkniete.miesiac_do}."
+        pokryty = any(
+            w.miesiac_od <= przed.miesiac_od and (w.miesiac_do is None or w.miesiac_do >= przed.miesiac_od)
+            for w in okna_po
+        )
+        if not pokryty:
+            nastepne = min((w.miesiac_od for w in okna_po if w.miesiac_od > przed.miesiac_od), default=None)
+            if nastepne is None:
+                tekst += f" Od {przed.miesiac_od} nie ma podstawy z etatu."
+            else:
+                tekst += (
+                    f" Od {przed.miesiac_od} do {podatki_ubezpieczenie.miesiac_poprzedni(nastepne)} "
+                    "nie ma podstawy z etatu."
+                )
         dziennik.zapisz(
             conn,
             operacja="podstawa_etatu_usunieta",
             encja="podstawa_etatu",
             encja_id=okno_id,
-            dane_przed={
-                "ubezpieczony_id": przed.ubezpieczony_id,
-                "kwota": str(przed.kwota),
-                "miesiac_od": przed.miesiac_od,
-                "miesiac_do": przed.miesiac_do,
-            },
+            dane_przed={"ubezpieczony_id": przed.ubezpieczony_id, **_okno_do_dziennika(przed)},
             dane_po={"miesiace_do_korekty_dra": list(do_korekty)},
         )
-    return _komunikat_korekty(f"Usunięto podstawę z etatu nr {okno_id}.", do_korekty)
+    return _komunikat_korekty(tekst, do_korekty)
 
 
 def zamknij_podstawe_etatu(
