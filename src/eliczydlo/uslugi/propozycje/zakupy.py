@@ -10,7 +10,6 @@ import sqlite3
 from collections.abc import Mapping
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
-from typing import cast
 
 from eliczydlo.bledy import KpirError, NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
@@ -31,6 +30,15 @@ from eliczydlo.uslugi.propozycje import model
 RODZAJ = "zakup"
 OPERACJA = "kpir zaksieguj zakup"
 OPERACJA_POMIN = "ksef pomin"
+
+#: Wartości z argumentów paczki wracają do typów `Literal`. Nieznany napis to odmowa, nie domyślne prawo.
+_ODLICZENIA: dict[str, PrawoDoOdliczenia] = {"pelne": "pelne", "czesciowe": "czesciowe", "brak": "brak"}
+_PODSTAWY: dict[str, PodstawaCzesciowego] = {
+    "art90": "art90",
+    "szacunek_ust8": "szacunek_ust8",
+    "pojazd_86a": "pojazd_86a",
+    "prewspolczynnik_86_2a": "prewspolczynnik_86_2a",
+}
 
 _OKNO = model.Wariant(
     kod="okno",
@@ -110,10 +118,25 @@ def wykonaj(
     kolumna = argumenty.get("kolumna")
     if not kolumna:
         raise NieprawidloweDaneError("Wybierz kolumnę kosztu.", kod="paczka.brak_kolumny")
+    odliczenie: PrawoDoOdliczenia | None
     odliczenie_arg = argumenty.get("odliczenie", "przepis")
-    odliczenie = None if odliczenie_arg == "przepis" else cast(PrawoDoOdliczenia, odliczenie_arg)
+    if odliczenie_arg == "przepis":
+        odliczenie = None
+    else:
+        odliczenie = _ODLICZENIA.get(odliczenie_arg)
+        if odliczenie is None:
+            raise NieprawidloweDaneError(
+                f"Nieznane prawo do odliczenia: {odliczenie_arg}.", kod="paczka.odliczenie_nieznane"
+            )
     proporcja = Decimal(argumenty["proporcja"]) if "proporcja" in argumenty else None
-    podstawa = cast(PodstawaCzesciowego | None, argumenty.get("podstawa_czesciowego"))
+    podstawa: PodstawaCzesciowego | None = None
+    podstawa_arg = argumenty.get("podstawa_czesciowego")
+    if podstawa_arg is not None:
+        podstawa = _PODSTAWY.get(podstawa_arg)
+        if podstawa is None:
+            raise NieprawidloweDaneError(
+                f"Nieznane źródło proporcji: {podstawa_arg}.", kod="paczka.podstawa_nieznana"
+            )
     miesiac = argumenty["miesiac"]
     faktura_id = int(argumenty["faktura_id"])
     if argumenty.get("reprezentacja") == "tak":

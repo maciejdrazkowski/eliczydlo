@@ -197,6 +197,54 @@ def test_po_stornie_w_zamknietym_miesiacu_przechodzi_tylko_poprawny_raport_z_teg
     assert _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_raport_kasy") == 3
 
 
+def test_po_jednym_stornie_zamkniety_miesiac_przyjmuje_jeden_raport_z_tego_dnia(spolka) -> None:
+    """Jeden raport z 10.12.2026 stornowany w zamkniętym roku. Pierwszy raport zastępujący przechodzi, drugi z tego
+    samego dnia dostaje odmowę: storno zwalnia jedno miejsce, a każdy raport je zajmuje. Kod sprzed poprawki przepuszcza
+    oba, bo wystarczy jedno storno z dnia."""
+    cfg, conn = spolka
+    _zapisz(cfg, conn)
+    _zamknij_rok_2026(cfg, conn)
+    uslugi_rejestr_vat.storno_raportu_kasy(
+        cfg, conn, kontekst=_kontekst(), dowod="RO/2026/0001", data_storna="2026-12-20"
+    )
+
+    _zapisz(cfg, conn, brutto="1000,00")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(cfg, conn, brutto="500,00")
+
+    assert blad.value.kod == "rejestr_vat.raport_kasy_zamkniety"
+    # Drugi raport z dnia, także na inną stawkę, nie wejdzie w programie: idzie do korekty JPK poza programem.
+    assert "Jedno storno przyjmuje jeden raport zastępujący z tego dnia" in str(blad.value)
+    assert "także na inną stawkę, dopisz w korekcie JPK poza programem" in str(blad.value)
+    # Oryginał, storno i pierwszy raport zastępujący, bez drugiego.
+    assert _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_raport_kasy WHERE data_raportu = ?", _DATA) == 3
+
+
+def test_druga_kasa_po_zastepstwie_nie_blokuje_kolejnego_zastepstwa(spolka) -> None:
+    """Otwarty miesiąc: raport RO/2026/0001 z 10.12.2026, storno (RO/2026/0002), raport zastępujący (RO/2026/0003) i raport
+    drugiej kasy z tego dnia (RO/2026/0004, inna kwota). Po zamknięciu roku storno drugiego raportu (RO/2026/0005)
+    zostawia jedno miejsce: jeden nowy raport przechodzi, następny dostaje odmowę. Druga kasa nie zjada zastępstwa,
+    bo liczy się miejsca zwolnione stornem, a nie same liczby storn i raportów."""
+    cfg, conn = spolka
+    _zapisz(cfg, conn)
+    uslugi_rejestr_vat.storno_raportu_kasy(
+        cfg, conn, kontekst=_kontekst(), dowod="RO/2026/0001", data_storna="2026-12-20"
+    )
+    _zapisz(cfg, conn, brutto="1000,00")
+    _zapisz(cfg, conn, brutto="500,00")
+    _zamknij_rok_2026(cfg, conn)
+    uslugi_rejestr_vat.storno_raportu_kasy(
+        cfg, conn, kontekst=_kontekst(), dowod="RO/2026/0004", data_storna="2026-12-21"
+    )
+
+    _zapisz(cfg, conn, brutto="700,00")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(cfg, conn, brutto="300,00")
+
+    assert blad.value.kod == "rejestr_vat.raport_kasy_zamkniety"
+    assert _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_raport_kasy WHERE data_raportu = ?", _DATA) == 6
+
+
 @pytest.mark.usefixtures("zegar_po_raportach")
 def test_storno_w_nastepnym_roku_nie_zmniejsza_sprzedazy_konsumentow_nowego_roku(spolka) -> None:
     """Storno z 2027 r. raportu z 2026 r. wpisuje się w okresie 2026-12, więc zmniejsza sprzedaż konsumentów 2026 r.

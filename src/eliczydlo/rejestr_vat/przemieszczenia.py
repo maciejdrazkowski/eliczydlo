@@ -216,6 +216,8 @@ def przygotuj(
     if wartosc <= 0:
         raise _odmowa("Wartość (cena nabycia albo koszt wytworzenia) musi być większa od zera.")
     wartosc = _zaokr(wartosc)
+    if data > _dzisiaj():
+        raise _odmowa("Data przemieszczenia nie może być w przyszłości: przemieszczenie to zdarzenie, które już nastąpiło.")
     if data_powrotu is not None and data_powrotu < data:
         raise _odmowa("Data powrotu nie może być wcześniejsza niż data przemieszczenia.")
     if data_powrotu is not None and data_powrotu > _dzisiaj():

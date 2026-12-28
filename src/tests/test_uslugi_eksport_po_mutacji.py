@@ -30,6 +30,7 @@ from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
+from eliczydlo.klienci import polecenia
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import osoba as ksiegi_osoba
 from eliczydlo.ksiegi import plan_kont as ksiegi_plan_kont
@@ -936,3 +937,59 @@ def test_zatwierdzenie_z_zablokowanym_wyciagiem_zostawia_zapis_i_jedno_ostrzezen
 
     assert conn_bank.execute("SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (pozycja,)).fetchone()[0] == faktura
     assert len([z for z in wynik.ostrzezenia if "bank eksportuj" in z]) == 1
+
+
+# --- księgi spółki: bilans otwarcia i odpis amortyzacji idą do dane/eksport jak pozostałe zapisy ---
+
+
+def _zestawienie_spolki(cfg) -> list[list[str]]:
+    """Wiersze zestawienia obrotów i sald okresu 2027 z `dane/eksport`, łącznie z nagłówkiem."""
+    (plik,) = cfg.sciezka("eksport").glob("obroty-salda-*.csv")
+    with plik.open(encoding="utf-8", newline="") as f:
+        return list(csv.reader(f))
+
+
+def test_bilans_otwarcia_spolki_zapisuje_zestawienie_eksportu(ksiegi_spolki, kontekst):
+    """Ręcznie: bilans otwarcia 130 Wn 5000,00 i 800 Ma 5000,00, więc bilans otwarcia konta 130 w zestawieniu to
+    5000,00 po stronie Wn, a konta 800 to 5000,00 po stronie Ma. Zanim bilans trafił do eksportu, plik nie istniał."""
+    cfg, conn = ksiegi_spolki
+    okres = ksiegi_model.okres_dla_daty(conn, date(2027, 1, 1))
+
+    polecenia.wprowadz_bilans_otwarcia(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        okres_id_tekst=str(okres.id),
+        pozycje=[
+            {"konto": "130", "strona": "Wn", "kwota": "5000,00"},
+            {"konto": "800", "strona": "Ma", "kwota": "5000,00"},
+        ],
+    )
+
+    wiersze = {w[0]: w for w in _zestawienie_spolki(cfg) if w and w[0] in ("130", "800")}
+    assert wiersze["130"][2] == "5000.00"
+    assert wiersze["800"][3] == "5000.00"
+
+
+def test_odpis_spolki_zapisuje_dekret_w_dzienniku_eksportu(ksiegi_spolki, kontekst):
+    """Ręcznie: środek 60 000,00 przy stawce bilansowej 20 % rocznie to 60 000,00 × 20 % / 12 = 1 000,00 zł
+    miesięcznie. Dekret Wn 400 / Ma 070 o tej kwocie ma stać w dzienniku okresu w `dane/eksport`."""
+    cfg, conn = ksiegi_spolki
+    srodek_id = conn.execute(
+        """
+        INSERT INTO srodek_trwaly (
+            nazwa, kst, data_przyjecia, wartosc_poczatkowa,
+            stawka_amortyzacji_roczna, rodzaj_skladnika, metoda_amortyzacji
+        ) VALUES ('Samochód dostawczy', '491', '2027-01-15', '60000.00', '0.20', 'srodek_trwaly', 'liniowa')
+        """
+    ).lastrowid
+    conn.commit()
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn, kontekst=kontekst, srodek_trwaly_id=srodek_id, stawka=Decimal("0.20")
+    )
+
+    polecenia.zaksieguj_odpis(cfg, conn, srodek_id, "2027-02", kontekst=kontekst)
+
+    wiersze = _wiersze_dziennika(cfg)
+    assert ("zatwierdzony", "400", "Wn", "1000.00") in wiersze
+    assert ("zatwierdzony", "070", "Ma", "1000.00") in wiersze
