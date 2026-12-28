@@ -212,7 +212,10 @@ def proporcja_roku_albo_szacunek(
     Gdy program proporcji nie zna, a `szacunek` jest pusty, odmawia z kodem `kod`: nie zgaduje. Szacunek przy znanej
     proporcji to odmowa, a nie ciche zastąpienie: art. 90 ust. 9 (obrót niereprezentatywny) program nie obsługuje.
     Sprzedaż roku poprzedniego z „np I” obok zwolnionej (`korekty.np_bez_wskazania`) też nie daje proporcji. Wtedy
-    szacunek podatnika jest proporcją, a bez niego odmowa mówi, co podać."""
+    szacunek podatnika jest proporcją, a bez niego odmowa mówi, co podać.
+
+    Bez sprzedaży w roku poprzednim i w `rok` odmowa pyta wprost o czynności zwolnione. Szacunek 100 % w takim roku
+    to proporcja z danych (`art90`), a nie szacunek z ust. 8."""
     try:
         proporcja = proporcja_roku(conn, rok).proporcja
     except NieprawidloweDaneError as blad:
@@ -234,6 +237,16 @@ def proporcja_roku_albo_szacunek(
                 kod="korekty.szacunek_zbedny",
             )
         return proporcja, "art90"
+    if _brak_sprzedazy_w_latach(conn, rok):
+        if szacunek is None:
+            raise NieprawidloweDaneError(
+                f"Za {rok} nie ma sprzedaży ani w {rok - 1}, ani w {rok}. Czy firma wykonuje czynności zwolnione od VAT? "
+                "Jeśli nie, podaj proporcję 100% (ze znakiem %). Jeśli tak, podaj proporcję szacunkową (art. 90 ust. 8). "
+                "Program tej odpowiedzi nie zgaduje.",
+                kod=kod,
+            )
+        if szacunek == _JEDEN:
+            return _JEDEN, "art90"
     if szacunek is None:
         raise NieprawidloweDaneError(
             f"Za {rok} program nie ma proporcji z art. 90: obrót roku {rok - 1} jest poniżej 30 000 zł albo go "
@@ -604,6 +617,17 @@ def _sprzedaz_bez_zwolnien(conn: sqlite3.Connection, rok: int) -> bool:
             raise
         return False
     return calkowity > _ZERO and calkowity == z_prawem
+
+
+def _brak_sprzedazy_w_latach(conn: sqlite3.Connection, rok: int) -> bool:
+    """Brak jakiejkolwiek sprzedaży w `rok - 1` i w `rok`. Wtedy nie ma działalności mieszanej, a czy są czynności
+    zwolnione, wie tylko podatnik. Rok z „np I” bez wskazania nie jest pusty, więc nie wchodzi tutaj."""
+    try:
+        return _obroty_roku(conn, rok - 1)[1] == _ZERO and _obroty_roku(conn, rok)[1] == _ZERO
+    except NieprawidloweDaneError as blad:
+        if blad.kod != _KOD_NP_BEZ_WSKAZANIA:
+            raise
+        return False
 
 
 def proporcja_roku(conn: sqlite3.Connection, rok: int) -> ProporcjaRoku:
