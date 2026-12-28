@@ -289,7 +289,7 @@ def _zlozono(conn: sqlite3.Connection, okres: str) -> bool:
     nabycia, a to rozstrzyga prowadzący."""
     return (
         uslugi_vat_ue.zlozona(conn, okres)
-        or rv_model.jpk_zlozony_za_okres(conn, okres)
+        or rv_model.jpk_wysylany_za_okres(conn, okres)
         or rv_model.wysylka_bez_wyniku_za_okres(conn, okres)
     )
 
@@ -407,7 +407,11 @@ def zapisz_dowod(
         )
     typ: rv_nabycie.RodzajDowodu = "WDT" if rodzaj == "WDT" else "EKS"
     with operacja(conn, kontekst):
-        przed = rv_nabycie.wykazanie_dowodu(conn, faktura_sprzedazy_id=faktura_sprzedazy_id)
+        # Przed pierwszym dowodem wykazanie jest bez dowodu (stawka krajowa), a nie puste: inaczej okres wysyłki z
+        # tą stawką wyglądałby jak zmieniony.
+        przed = rv_nabycie.wykazanie_dowodu(conn, faktura_sprzedazy_id=faktura_sprzedazy_id) or (
+            rv_nabycie.wykazanie_bez_dowodu(conn, faktura_sprzedazy_id=faktura_sprzedazy_id)
+        )
         id_dowodu = rv_nabycie.zapisz_dowod(
             conn,
             faktura_sprzedazy_id=faktura_sprzedazy_id,

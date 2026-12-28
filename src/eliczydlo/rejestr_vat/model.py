@@ -571,9 +571,20 @@ def jpk_zlozony_za_okres(conn: sqlite3.Connection, miesiac: str) -> bool:
     wysłany przez program niesie ewidencję tylko swojego miesiąca, a plik za ostatni miesiąc kwartału niesie też
     deklarację kwartalną, więc obejmuje cały kwartał. Wpis ręczny (kanał inny) nie mówi, za który miesiąc jest,
     więc obejmuje cały kwartał."""
+    return _jpk_obejmuje_okres(conn, miesiac, "status = 'przyjete'")
+
+
+def jpk_wysylany_za_okres(conn: sqlite3.Connection, miesiac: str) -> bool:
+    """Jak `jpk_zlozony_za_okres`, ale liczy także plik wysłany bez wyniku (status `wyslane`): po zamknięciu próby z
+    numerem referencyjnym, bez UPO, urząd może go mieć. Odrzucony plik nie liczy się wcale."""
+    return _jpk_obejmuje_okres(conn, miesiac, "status <> 'odrzucone'")
+
+
+def _jpk_obejmuje_okres(conn: sqlite3.Connection, miesiac: str, warunek_statusu: str) -> bool:
+    """Zakres okresów pliku JPK, który niesie `miesiac`, dla złożeń spełniających `warunek_statusu`."""
     pierwszy, ostatni = podatki_postepowania.okres_kwartalu(miesiac)
     wiersz = conn.execute(
-        "SELECT 1 FROM v_zlozenie WHERE status = 'przyjete' AND ("
+        f"SELECT 1 FROM v_zlozenie WHERE {warunek_statusu} AND ("
         "((kanal = 'jpk_v7m' OR rodzaj = 'JPK_V7M') AND okres = :miesiac) "
         "OR (kanal = 'jpk_v7k' AND okres IN (:miesiac, :ostatni)) "
         "OR (kanal <> 'jpk_v7k' AND rodzaj = 'JPK_V7K' AND okres BETWEEN :pierwszy AND :ostatni)) LIMIT 1",

@@ -990,6 +990,20 @@ def wykazanie_dowodu(conn: sqlite3.Connection, *, faktura_sprzedazy_id: int) -> 
     return ()
 
 
+def wykazanie_bez_dowodu(conn: sqlite3.Connection, *, faktura_sprzedazy_id: int) -> tuple[tuple[str, bool], ...]:
+    """Wykazanie łańcucha, gdy żaden dowód nie jest aktywny: każde ogniwo idzie ze stawką krajową (dowód `None`).
+    `wykazanie_dowodu` pomija ogniwa bez dowodu, więc przed pierwszym dowodem zwraca pusto i eksport złożony ze stawką
+    krajową (np. za październik) wypada z porównania przed i po zapisie."""
+    for lancuch in _lancuchy(conn):
+        if faktura_sprzedazy_id not in lancuch.czlonkowie:
+            continue
+        wykazanie: list[tuple[str, bool]] = []
+        for ogniwo in lancuch.ogniwa:
+            wykazanie.extend(_umiejscowienia(conn, lancuch, ogniwo, None))
+        return tuple(dict.fromkeys(wykazanie))
+    return ()
+
+
 def faktura_z_dowodem_lancucha(conn: sqlite3.Connection, *, faktura_sprzedazy_id: int, rodzaj: str) -> int | None:
     """Id faktury z łańcucha tej dostawy, która ma aktywny dowód wywozu `rodzaj`, albo None."""
     for lancuch in _lancuchy(conn):
