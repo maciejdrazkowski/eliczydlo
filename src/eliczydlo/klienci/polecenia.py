@@ -3808,7 +3808,7 @@ def uzupelnij_dane_jpk_st(
     wydatki_nabycia: Decimal | None = None,
     kategoria_samochodu: str | None = None,
     potwierdzam_placowke: bool = False,
-) -> list[Path]:
+) -> tuple[list[Path], tuple[str, ...]]:
     return uslugi_kpir.uzupelnij_dane_jpk_st_i_eksportuj(
         cfg,
         conn,

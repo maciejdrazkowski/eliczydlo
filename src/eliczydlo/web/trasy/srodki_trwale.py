@@ -775,7 +775,7 @@ def uzupelnij_dane_jpk_st(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, Any]:
-            pliki = polecenia.uzupelnij_dane_jpk_st(
+            pliki, odpisy_w_pelnej_kwocie = polecenia.uzupelnij_dane_jpk_st(
                 kon.cfg,
                 kon.conn,
                 srodek,
@@ -789,7 +789,13 @@ def uzupelnij_dane_jpk_st(
                 kategoria_samochodu=kategoria,
                 potwierdzam_placowke=placowka,
             )
-            return {"tekst": f"Metadane JPK_ST uzupełnione. Eksporty: {', '.join(p.name for p in pliki)}."}
+            tekst = f"Metadane JPK_ST uzupełnione. Eksporty: {', '.join(p.name for p in pliki)}."
+            if odpisy_w_pelnej_kwocie:
+                tekst += (
+                    f" Odpisy za {', '.join(odpisy_w_pelnej_kwocie)} zaksięgowano w pełnej kwocie: stornuj je i "
+                    "zaksięguj ponownie, żeby koszt liczył się z limitem."
+                )
+            return {"tekst": tekst}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,

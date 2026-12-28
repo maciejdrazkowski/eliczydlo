@@ -1007,7 +1007,7 @@ def uzupelnij_dane_jpk_st(
     wydatki_nabycia: Decimal | None = None,
     kategoria_samochodu: str | None = None,
     potwierdzam_placowke: bool = False,
-) -> None:
+) -> tuple[str, ...]:
     """Uzupełnia dane kartoteki dla środka już przyjętego: dane wymagane przez
     `JPK_ST(1)` (środki przyjęte przed migracją 0022 mają je puste, bo ewidencja ich
     wtedy nie zbierała) i wydatki na nabycie (migracja 0309), których wykaz wymaga.
@@ -1125,9 +1125,11 @@ def uzupelnij_dane_jpk_st(
         # Odpowiedź z NULL przechodzi w 0 albo 1: odpisy zaksięgowane przed nią poszły w pełnej kwocie. Program ich nie
         # przelicza, więc ich miesiące idą do dziennika jako lista do sprawdzenia. Lista powstaje tylko przy odpowiedzi
         # „osobowy”: przy „nieosobowy” pełna kwota jest poprawna, a przy wartości w limicie też.
+        # Warunek patrzy na kategorię, nie na `samochod_osobowy`: KŚT 741 z wersji 0.1.0 ma `samochod_osobowy = 1` z migracji
+        # 0485, a odpisy poszły w pełnej kwocie, bo kategorii nie było.
         odpisy_w_pelnej_kwocie = (
             _miesiace_odpisow_ponad_limit(conn, srodek_trwaly_id, przed, kategoria_samochodu)
-            if kategoria_samochodu is not None and przed["samochod_osobowy"] is None and zmiany.get("samochod_osobowy") == 1
+            if kategoria_samochodu is not None and przed["kategoria_samochodu"] is None and zmiany.get("samochod_osobowy") == 1
             else ()
         )
         ustawienia = ", ".join(f"{kolumna} = ?" for kolumna in zmiany)
@@ -1150,6 +1152,7 @@ def uzupelnij_dane_jpk_st(
                 **({"odpisy_w_pelnej_kwocie": list(odpisy_w_pelnej_kwocie)} if odpisy_w_pelnej_kwocie else {}),
             },
         )
+    return odpisy_w_pelnej_kwocie
 
 
 def odpis_miesieczny(

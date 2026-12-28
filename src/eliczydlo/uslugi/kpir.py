@@ -2771,7 +2771,7 @@ def uzupelnij_dane_jpk_st_i_eksportuj(
     wydatki_nabycia: Decimal | None = None,
     kategoria_samochodu: str | None = None,
     potwierdzam_placowke: bool = False,
-) -> list[Path]:
+) -> tuple[list[Path], tuple[str, ...]]:
     """Uzupełnia dane kartoteki dla środka już przyjętego: dane wymagane przez JPK_ST(1)
     (migracja 0022), wydatki na nabycie (migracja 0309), od których zależy wykaz, i potwierdzenie placówki
     dla KST 110 (migracja 0351), a dla samochodu osobowego bez kategorii jej dopisanie (art. 23 ust. 1 pkt 4).
@@ -2784,7 +2784,10 @@ def uzupelnij_dane_jpk_st_i_eksportuj(
 
     BEZ bramy `wymagaj_ksiege_podatkowej` z tego samego powodu co
     `przyjmij_srodek_trwaly_i_eksportuj` wyżej — uzupełnienie kartoteki
-    nie jest księgowaniem."""
+    nie jest księgowaniem.
+
+    Zwraca eksport oraz miesiące odpisów zaksięgowanych w pełnej kwocie, bo odpowiedź o samochodzie dopiero
+    teraz ustaliła limit. Ekrany pokazują te miesiące z radą: storno odpisu i ponowny odpis."""
     if kategoria_samochodu is not None and kategoria_samochodu != kpir_srodki_trwale.SAMOCHOD_NIEOSOBOWY:
         # Spółka z o.o. limit odpisu liczy z napędu i emisji CO2, a kategorii nie podaje. Tor wybiera ten sam
         # predykat co okno i strona, bez porównywania formy prawnej. Odpowiedź „nie_osobowy” spółka podaje, bo
@@ -2798,7 +2801,7 @@ def uzupelnij_dane_jpk_st_i_eksportuj(
                 kod="kpir.kategoria_nie_dla_spolki",
             )
     with operacja(conn, kontekst):
-        kpir_srodki_trwale.uzupelnij_dane_jpk_st(
+        odpisy_w_pelnej_kwocie = kpir_srodki_trwale.uzupelnij_dane_jpk_st(
             conn,
             srodek_trwaly_id,
             rodzaj_skladnika=rodzaj_skladnika,
@@ -2809,7 +2812,8 @@ def uzupelnij_dane_jpk_st_i_eksportuj(
             kategoria_samochodu=kategoria_samochodu,
             potwierdzam_placowke=potwierdzam_placowke,
         )
-        return eksportuj_po_zmianie(cfg, conn, rok_eksportu)
+        eksport = eksportuj_po_zmianie(cfg, conn, rok_eksportu)
+    return eksport, odpisy_w_pelnej_kwocie
 
 
 def ustaw_wynagrodzenie_natura(

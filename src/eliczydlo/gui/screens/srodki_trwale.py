@@ -511,13 +511,18 @@ class EkranSrodkiTrwale(QWidget):
             opis_zapisu_zbycia(wynik.zbycie) + " Wyeksportowano: " + self._opis_plikow(wynik.eksport),
         )
 
-    def _pokaz_wynik_jpk_st(self, eksport: list[Path]) -> None:
+    def _pokaz_wynik_jpk_st(self, wynik: tuple[list[Path], tuple[str, ...]]) -> None:
+        eksport, odpisy_w_pelnej_kwocie = wynik
         self._panel_eksportu.ustaw_pliki(eksport)
-        QMessageBox.information(
-            self,
-            "Metadane zapisane",
-            "Metadane JPK_ST uzupełnione. Wyeksportowano: " + self._opis_plikow(eksport),
-        )
+        tekst = "Metadane JPK_ST uzupełnione. Wyeksportowano: " + self._opis_plikow(eksport)
+        if odpisy_w_pelnej_kwocie:
+            # Odpowiedź o samochodzie doszła po odpisach, więc te poszły w pełnej kwocie: właściciel stornuje je i
+            # zaksięguje ponownie, żeby koszt liczył się z limitem.
+            tekst += (
+                "\n\nOdpisy za " + ", ".join(odpisy_w_pelnej_kwocie) + " zaksięgowano w pełnej kwocie, zanim znana była "
+                "kategoria samochodu. Stornuj je (przycisk Storno odpisu) i zaksięguj ponownie, żeby koszt liczył się z limitem."
+            )
+        QMessageBox.information(self, "Metadane zapisane", tekst)
 
     def _opis_plikow(self, sciezki: list[Path]) -> str:
         return ", ".join(opis_pliku(p, tryb_zdalny=self._watek.tryb_zdalny) for p in sciezki)
