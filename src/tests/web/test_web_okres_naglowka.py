@@ -186,7 +186,6 @@ def test_okres_bez_regul_nie_daje_500(zegar_14_grudnia, klient, csrf_sesji, scie
     ("sciezka", "oczekiwany"),
     [
         ("/sme", 'value="2026" selected'),
-        ("/estonski", 'name="rok" value="2026"'),
         ("/podatki-lokalne", "Wpisane za 2026 r."),
     ],
 )
@@ -195,6 +194,14 @@ def test_ekrany_roczne_biora_rok_z_naglowka(zegar_10_stycznia, klient, csrf_sesj
     odpowiedz = klient.get(sciezka)
     assert odpowiedz.status_code == 200
     assert oczekiwany in odpowiedz.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_estonski_bierze_rok_z_naglowka_na_spolce(zegar_10_stycznia, klient, csrf_sesji, forma_prawna):
+    """Estoński CIT jest ekranem ksiąg handlowych, więc test idzie na spółce; rok z nagłówka to 2026."""
+    odpowiedz = klient.get("/estonski")
+    assert odpowiedz.status_code == 200
+    assert 'name="rok" value="2026"' in odpowiedz.text
 
 
 def test_pulpit_liczy_luki_dla_roku_zakonczonego(zegar_10_stycznia, klient, csrf_sesji):
