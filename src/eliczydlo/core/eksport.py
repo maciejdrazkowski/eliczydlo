@@ -33,7 +33,8 @@ from eliczydlo.core.pliki import zapisz_atomowo
 def eksportuj_dziennik_zdarzen(conn: sqlite3.Connection, sciezka: Path) -> Path:
     conn.row_factory = sqlite3.Row
     wpisy = conn.execute(
-        "SELECT id, ts, operacja, encja, dane_przed, dane_po FROM dziennik_zdarzen ORDER BY id"
+        "SELECT id, ts, operacja, encja, encja_id, command_id, source, reason, entity_id, dane_przed, dane_po "
+        "FROM dziennik_zdarzen ORDER BY id"
     ).fetchall()
 
     bufor = io.StringIO(newline="")
@@ -43,6 +44,11 @@ def eksportuj_dziennik_zdarzen(conn: sqlite3.Connection, sciezka: Path) -> Path:
             "ts": w["ts"],
             "operacja": w["operacja"],
             "encja": w["encja"],
+            "encja_id": w["encja_id"],
+            "command_id": w["command_id"],
+            "source": w["source"],
+            "reason": w["reason"],
+            "entity_id": w["entity_id"],
             "dane_przed": json.loads(w["dane_przed"]) if w["dane_przed"] else None,
             "dane_po": json.loads(w["dane_po"]) if w["dane_po"] else None,
         }
