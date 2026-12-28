@@ -1295,7 +1295,29 @@ def test_wplata_ryczaltu_za_inny_miesiac_nie_wchodzi_do_platnosci(baza_od_styczn
     assert dane.zobowiazania[0].wplacono_dec == Decimal("0")
 
 
-def test_platnosci_ryczalt_z_czynnym_vat_odmowa_pit_nie_wywraca_vat(baza):
+def test_platnosci_ryczaltu_kwartalnego_pokazuja_kwote_tylko_w_miesiacu_3(tmp_path):
+    """Ryczałt z wpłatami kwartalnymi (art. 21 ust. 1a), pkt 1 = 17 %, po 1 000 zł przychodu w każdym miesiącu
+    I kwartału: 3 × 170 zł = 510 zł, ta sama kwota co w teście kroku 6. W miesiącu 1 zobowiązania nie ma, a zdanie
+    informacyjne mówi, że kwotę pokazuje miesiąc 3. W miesiącu 3 kwota 510 zł, termin 20.04.2026."""
+    cfg, conn = _zbuduj_baze(tmp_path, wplaty_ryczaltu="kwartalna", data_rozpoczecia=date(2026, 1, 1))
+    try:
+        for m in (1, 2, 3):
+            _dodaj(cfg, conn, kwota="1000", punkt="1", dowod=f"FV/{m}", data_uzyskania=date(2026, m, 10))
+
+        styczen = uslugi_podatki.dane_platnosci(cfg, conn, "2026-01", dzisiaj=date(2026, 2, 1))
+        assert styczen.zobowiazania[0].kwota_dec == Decimal("0")
+        assert any("miesiąca 3" in zdanie for zdanie in styczen.informacje)
+
+        marzec = uslugi_podatki.dane_platnosci(cfg, conn, "2026-03", dzisiaj=date(2026, 4, 10))
+        pit = marzec.zobowiazania[0]
+        assert pit.kwota_dec == Decimal("510")
+        assert pit.termin_platnosci == "2026-04-20"
+        assert pit.nazwa == "Zaliczka ryczałtu za kwartał (PIT-28)"
+    finally:
+        conn.close()
+
+
+def test_platnosci_ryczalt_z_czynnym_vat_zaliczka_zero_nie_wywraca_vat(baza):
     # Ryczałt, VAT miesięczny czynny. Jedna faktura sierpniowa 1000,00 zł netto i 230,00 zł VAT, więc
     # P_51 za 2026-08 to 230,00 zł. Bez przychodu w sierpniu zaliczka ryczałtu to znane zero (Nie dotyczy),
     # składka idzie z ewidencji ryczałtu, a VAT dostaje swoją kwotę.
