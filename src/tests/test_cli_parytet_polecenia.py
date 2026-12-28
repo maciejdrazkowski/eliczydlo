@@ -13,12 +13,15 @@ import sqlite3
 import subprocess
 import sys
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
 import eliczydlo
 from eliczydlo.__main__ import main
+from eliczydlo.core import db
+from eliczydlo.kpir import model as kpir_model
 from tests.conftest import NIP_TESTOWY, zasiej_zbieg_tytulow_w_pliku
 
 
@@ -262,9 +265,32 @@ def test_diagnostyka_stan_wypisuje_obszary(repo, capsys):
     assert "Zdarzenia z ostatniej doby" in wyjscie
 
 
+def _remanent_poczatkowy_2026(repo: Path) -> None:
+    """Pierwszy wpis księgi 2026 (pozycja 1 z remanentu początkowego), bez którego eksport roku jest pusty."""
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        db.migruj(conn)
+        kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def test_kpir_eksportuj_ksiega_pisze_ten_sam_plik_co_okno(repo):
+    _remanent_poczatkowy_2026(repo)
     assert _uruchom(repo, "kpir", "eksportuj", "ksiega", "--rok", "2026") == 0
     assert (repo / "dane" / "eksport" / "kpir-2026.csv").is_file()
+
+
+def test_kpir_eksportuj_ksiega_pustego_roku_mowi_i_nie_tworzy_pliku(repo, capsys):
+    """Rok bez wpisów: komunikat, kod 0 i brak pliku z samym nagłówkiem."""
+    _remanent_poczatkowy_2026(repo)
+    capsys.readouterr()
+
+    assert _uruchom(repo, "kpir", "eksportuj", "ksiega", "--rok", "2025") == 0
+
+    assert "Brak wpisów w księdze za rok 2025, plik nie powstał" in capsys.readouterr().out
+    assert not (repo / "dane" / "eksport" / "kpir-2025.csv").exists()
 
 
 def test_backup_integralnosc_zapisuje_dziennik(repo):

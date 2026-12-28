@@ -429,7 +429,7 @@ def pobierz_zrodla_wyliczen(
 
 def eksportuj_ksiege(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
-) -> Path:
+) -> Path | None:
     return uslugi_kpir.eksportuj_ksiege(cfg, conn, rok)
 
 
@@ -13629,7 +13629,7 @@ def odnotuj_zlozenie_dra_kedu(
     zlozono: str,
     identyfikator: str | None,
     oczekiwany_sha256: str,
-) -> int:
+) -> str:
     """Wpis w rejestrze złożeń dla pliku DRA za `okres` zaimportowanego do
     ePłatnika: odpowiednik CLI `zlozenia dodaj --kanal zus_dra --rodzaj
     "ZUS DRA" --okres … --plik-zlozony <plik z zus dra-kedu>`. Program sam
@@ -13653,7 +13653,7 @@ def odnotuj_zlozenie_dra_kedu(
             identyfikator=identyfikator,
             oczekiwany_sha256=oczekiwany_sha256,
         )
-        return wynik.zlozenie_id
+        return wynik.zdanie
     uslugi_zus.sprawdz_reczne_zlozenie(
         cfg,
         conn,
@@ -13661,7 +13661,7 @@ def odnotuj_zlozenie_dra_kedu(
         rodzaj=uslugi_zus.RODZAJ_ZLOZENIA,
         okres=okres,
     )
-    return uslugi_zlozenia.odnotuj(
+    zlozenie_id = uslugi_zlozenia.odnotuj(
         conn,
         kontekst=kontekst,
         kanal=uslugi_zus.KANAL_ZLOZENIA,
@@ -13676,6 +13676,7 @@ def odnotuj_zlozenie_dra_kedu(
         ),
         oczekiwany_sha256=oczekiwany_sha256,
     )
+    return f"Odnotowano złożenie ZUS DRA za {okres} (wpis #{zlozenie_id} w rejestrze złożeń)."
 
 
 # --- Zgłoszenia ZUS w KEDU 5.7: ZUA, ZZA, ZWUA ---
@@ -14259,7 +14260,12 @@ def zapisz_stawke_przemieszczenia(
     )
 
 
-def wycofaj_dostawe_art17(
+#: Rodzaje wycofania zakupu spoza KSeF; każde wejście podaje swój, a usługa odmawia przy niezgodności z fakturą.
+RODZAJ_DOSTAWA_ART17 = uslugi_rejestr_vat.RODZAJ_DOSTAWA_ART17
+RODZAJ_IMPORT_USLUG = uslugi_rejestr_vat.RODZAJ_IMPORT_USLUG
+
+
+def wycofaj_zakup_poza_ksef(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
@@ -14267,17 +14273,20 @@ def wycofaj_dostawe_art17(
     faktura_zakupu_id: int,
     data_storna: str,
     powod: str,
+    rodzaj: str,
     potwierdzam_inny_rok: bool = False,
 ) -> str:
-    """Wycofanie dostawy z art. 17 po id faktury zakupu: ta sama funkcja co `rejestr-vat dostawa-art17-anuluj`,
-    okno i strona. `potwierdzam_inny_rok` to odpowiedź na pytanie usługi, gdy storno wpada w inny rok niż zakup."""
-    return uslugi_rejestr_vat.wycofaj_dostawe_art17(
+    """Wycofanie zakupu spoza KSeF (dostawy z art. 17 albo importu usług) po id faktury zakupu: ta sama funkcja co
+    `rejestr-vat dostawa-art17-anuluj` i `rejestr-vat import-uslug-anuluj`, okno i strona. `rodzaj` to polecenie, z którego
+    przyszło wycofanie. `potwierdzam_inny_rok` to odpowiedź na pytanie usługi, gdy storno wpada w inny rok niż zakup."""
+    return uslugi_rejestr_vat.wycofaj_zakup_poza_ksef(
         cfg,
         conn,
         kontekst=kontekst,
         faktura_zakupu_id=faktura_zakupu_id,
         data_storna=data_storna,
         powod=powod,
+        rodzaj=rodzaj,
         potwierdzam_inny_rok=potwierdzam_inny_rok,
     )
 
