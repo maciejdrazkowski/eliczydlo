@@ -450,6 +450,7 @@ _GRUPY: tuple[Grupa, ...] = (
 #: broni asercja niżej.
 _CELE_SKRZYNKI: dict[str, str] = {
     "Bank": "bank",
+    "OSS": "oss",
     "Centrum systemu": "centrum_diagnostyka",
     "Dokumenty": "dokumenty",
     "DRA i RCA płatnika": "podatki",

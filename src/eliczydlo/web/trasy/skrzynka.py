@@ -72,6 +72,7 @@ KOLUMNY_ZAWIESZEN = (
 #: pilnuje test AST), bo klucze ekranów zna tylko klient.
 CELE_SKRZYNKI: dict[str, str] = {
     "Bank": "bank",
+    "OSS": "oss",
     "Centrum systemu": "centrum_diagnostyka",
     "Dokumenty": "dokumenty",
     "DRA i RCA płatnika": "podatki",
