@@ -30,6 +30,7 @@ from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.ksef import wyslij as ksef_wyslij
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksiegi_dokumenty
+from tests.atrapy_ksef import atrapa_wysylki
 from tests.conftest import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny, zegar_fa3
 from tests.test_uslugi_ksiegi_dokumenty import _TERMIN, spolka
 
@@ -113,7 +114,7 @@ def wysylki(monkeypatch: pytest.MonkeyPatch) -> list[bytes]:
             session_ref="SESJA-1", nr_ksef=_NR_KSEF, upo_ref=None, upo_xml=None, status_kod=200, status_opis="OK"
         )
 
-    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", _wyslij)
+    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", atrapa_wysylki(_wyslij))
     return zapisane
 
 
