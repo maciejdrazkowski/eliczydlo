@@ -244,6 +244,8 @@ def test_cli_koryguj_odrzucona_korekta_mowi_o_odrzuceniu(spolka_pliki, monkeypat
     assert kod == 1
     assert "KSeF ODRZUCIŁ fakturę korygującą FK/2027/1." in wyjscie
     assert "ODMOWA" not in wyjscie
+    # Następny krok po odrzuceniu: popraw dane i powtórz korektę tej samej faktury (także dla CLI, nie tylko okna).
+    assert "faktury koryguj ..." in wyjscie
 
 
 def test_cli_koryguj_blad_ksiegowania_po_wysylce_wskazuje_domkniecie(spolka_pliki, monkeypatch, capsys):
