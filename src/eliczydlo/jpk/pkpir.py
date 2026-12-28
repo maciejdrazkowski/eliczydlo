@@ -196,7 +196,7 @@ class DaneRokuPKPIR:
     spisy_miesieczne: tuple[tuple[date, Decimal], ...] = ()
 
 
-class _BrakWpisuKontrahenta(VatJpkError):
+class BrakDanychKontrahenta(VatJpkError):
     """Wiersz KPiR bez danych kontrahenta, których program nie zgaduje. `wskazowka` to czynność, która usuwa brak,
     a `klucz` grupuje wiersze z tym samym brakiem (ten sam NIP albo ta sama faktura). `zbierz` zgłasza wszystkie
     braki jednym błędem, zamiast przerywać na pierwszym wierszu."""
@@ -217,8 +217,8 @@ def _wskazowka_nip(nip: str) -> str:
     )
 
 
-def _komunikat_brakow_kontrahentow(braki: list[_BrakWpisuKontrahenta]) -> str:
-    grupy: dict[str, list[_BrakWpisuKontrahenta]] = {}
+def _komunikat_brakow_kontrahentow(braki: list[BrakDanychKontrahenta]) -> str:
+    grupy: dict[str, list[BrakDanychKontrahenta]] = {}
     for brak in braki:
         grupy.setdefault(brak.klucz, []).append(brak)
     punkty = [
@@ -263,7 +263,7 @@ def _ustal_adres(
     assert nip is not None
     rekord = kontrahenci_cache.pobierz(conn, nip)
     if rekord is None:
-        raise _BrakWpisuKontrahenta(
+        raise BrakDanychKontrahenta(
             lp=lp,
             rok=rok,
             opis=f"NIP {nip} nie ma adresu w cache kontrahentów (K_5B, schema wymaga tego pola dla każdego wiersza)",
@@ -291,7 +291,7 @@ def _ustal_nazwe_kontrahenta(
     assert nip is not None
     rekord = kontrahenci_cache.pobierz(conn, nip)
     if rekord is None or not rekord.nazwa:
-        raise _BrakWpisuKontrahenta(
+        raise BrakDanychKontrahenta(
             lp=lp,
             rok=rok,
             opis=f"NIP {nip} nie ma nazwy w cache kontrahentów (K_5A)",
@@ -319,7 +319,7 @@ def _kontrahent_z_faktury(
     Wiersz bez faktury źródłowej nie ma skąd wziąć adresu: program odmawia,
     zamiast wstawić cokolwiek zastępczego."""
     if zrodlo_typ != "faktura_sprzedazy" or zrodlo_id is None:
-        raise _BrakWpisuKontrahenta(
+        raise BrakDanychKontrahenta(
             lp=lp,
             rok=rok,
             opis="kontrahent bez numeru identyfikacyjnego albo zagraniczny, a wiersz nie ma faktury sprzedaży jako źródła",
@@ -332,7 +332,7 @@ def _kontrahent_z_faktury(
         (zrodlo_id,),
     ).fetchone()
     if rekord is None:
-        raise _BrakWpisuKontrahenta(
+        raise BrakDanychKontrahenta(
             lp=lp,
             rok=rok,
             opis=f"faktura źródłowa id={zrodlo_id} nie istnieje w bazie",
@@ -397,7 +397,7 @@ def _zakup_poza_ksef(
         dostawca = klasyfikuj_dostawce(rekord[1], rekord[2])
         kol5 = dostawca.kraj + dostawca.nr_bez_kodu
     if not rekord[4]:
-        raise _BrakWpisuKontrahenta(
+        raise BrakDanychKontrahenta(
             lp=lp,
             rok=rok,
             opis=f"faktura spoza KSeF id={zrodlo_id} nie ma adresu dostawcy (K_5B)",
@@ -531,11 +531,11 @@ def zbierz(conn: sqlite3.Connection, cfg: Konfiguracja, rok: int) -> DaneRokuPKP
         "SELECT * FROM kpir_wpis WHERE rok = ? ORDER BY lp", (rok,)
     ).fetchall()
     wiersze_lista: list[WierszPKPIR] = []
-    braki: list[_BrakWpisuKontrahenta] = []
+    braki: list[BrakDanychKontrahenta] = []
     for w in rows:
         try:
             wiersze_lista.append(_wiersz_pkpir(conn, cfg, w))
-        except _BrakWpisuKontrahenta as blad:
+        except BrakDanychKontrahenta as blad:
             braki.append(blad)
     if braki:
         raise VatJpkError(_komunikat_brakow_kontrahentow(braki), kod=braki[0].kod)
