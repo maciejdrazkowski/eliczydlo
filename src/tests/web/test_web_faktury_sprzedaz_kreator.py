@@ -758,7 +758,7 @@ def test_nieznany_kod_gtu_albo_tp_bez_tak_nie_to_400_bez_zlecenia(klient, csrf_s
 
 
 @pokrywa_mutacje("wystaw_fakture", "wystaw_fakture_z_formularza")
-@DWA_TORY
+@JDG
 def test_faktura_w_walucie_idzie_do_zlecenia_z_dziewiecioma_polami_walutowymi(
     klient, csrf_sesji, ustawienia, forma_prawna
 ):
@@ -806,7 +806,7 @@ def test_brak_waluty_albo_rodzaju_identyfikatora_to_400_bez_zlecenia(klient, csr
     assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
 
 
-@DWA_TORY
+@JDG
 def test_podsumowanie_faktury_walutowej_pokazuje_walute_kurs_i_daty(klient, csrf_sesji, ustawienia, forma_prawna):
     """Faktura WDT w EUR: 2 × 500,00 EUR netto, VAT 0,00 EUR, brutto 1 000,00 EUR (liczone ręcznie). Przed
     poprawką kwoty dostały napis zł, a ekran nie pokazywał waluty, kursu VAT ani dat."""
@@ -836,6 +836,41 @@ def test_podsumowanie_faktury_walutowej_pokazuje_walute_kurs_i_daty(klient, csrf
     assert "4,2500, tabela 172/A/NBP/2026, publikacja 2026-09-30" in tekst
     assert "1\u202f000,00 EUR" in tekst
     assert "1\u202f000,00 zł" not in tekst
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
+@SPOLKA
+def test_podsumowanie_faktury_walutowej_w_spolce_odmawia_bez_potwierdzenia_i_kolejki(
+    klient, csrf_sesji, ustawienia, forma_prawna
+):
+    """Spółka księguje handlowo, a dekret nie przelicza waluty na złote, więc podsumowanie odmawia przed sumami.
+    Ta sama faktura WDT co w teście wyżej: 2 × 500,00 EUR netto, VAT 0,00 EUR, brutto 1 000,00 EUR (liczone ręcznie).
+    Oczekiwane: 400, odmowa o walucie, bez formularza potwierdzenia i bez zadania w kolejce. Przed poprawką podsumowanie
+    pokazywało sumy i formularz wysyłki, więc asercja na status 400 pada."""
+    odp = klient.post(
+        "/faktury-sprzedaz/nowa/podsumowanie",
+        data=_formularz(
+            csrf_sesji,
+            waluta="EUR",
+            tryb_vat="vat",
+            poz_stawka_vat=["0 WDT", "zw"],
+            nabywca_kod_kraju="DE",
+            nabywca_rodzaj_id="vat_ue",
+            vat_ue_posrednik="nie",
+            nabywca_nip="123456789",
+            kurs_vat="4,2500",
+            tabela_vat="172/A/NBP/2026",
+            data_publikacji_vat="2026-09-30",
+            kurs_pit="4,2600",
+            tabela_pit="172/A/NBP/2026",
+            data_publikacji_pit="2026-09-30",
+        ),
+    )
+
+    assert odp.status_code == 400, odp.text
+    tekst = tekst_widoczny(odp.text)
+    assert "faktura w walucie obcej nie jest jeszcze obsługiwana" in tekst
+    assert 'action="/faktury-sprzedaz/nowa/wystaw"' not in odp.text
     assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
 
 
@@ -1143,7 +1178,7 @@ def test_sprawdzenie_nip_na_kreatorze_odswieza_token_po_odpowiedzi(klient, csrf_
     assert 'addEventListener("htmx:afterRequest"' in ui_js
 
 
-@DWA_TORY
+@JDG
 def test_podsumowanie_waluty_pokazuje_rownowartosc_w_zlotych_po_kursie_vat(klient, csrf_sesji, forma_prawna):
     """C259#3: podsumowanie faktury w EUR podaje równowartość w zł po kursie VAT z formularza. Ręcznie: 2 szt. po
     500,00 EUR to 1000,00 EUR netto przy stawce 0 % WDT, czyli VAT 0,00; kurs 4,2500 daje 4250,00 zł netto."""
