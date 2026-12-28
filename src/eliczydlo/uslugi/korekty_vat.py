@@ -150,15 +150,26 @@ def _zakup_z_rejestru(conn: sqlite3.Connection, faktura_zakupu_id: int) -> sqlit
     return wiersz
 
 
-def _vat_zakupu_pln(conn: sqlite3.Connection, zakup: sqlite3.Row) -> Decimal:
+def _vat_faktury_pln(conn: sqlite3.Connection, faktura_id: int, do_roku: int | None = None) -> Decimal:
     """VAT zakupu w złotych (kurs VAT dla faktury w walucie) razem z VAT zaksięgowanych korekt tego środka.
-    Kwoty w walucie obcej nie są złotymi."""
-    faktura_id = zakup["faktura_zakupu_id"]
-    return rv.netto_i_vat_zakupu_pln(conn, faktura_id)[1] + rv.korekty_srodka_w_zlotych(conn, faktura_id)[1]
+    Kwoty w walucie obcej nie są złotymi. `do_roku` ogranicza korekty do roku (K_44 za rok, R2)."""
+    return rv.netto_i_vat_zakupu_pln(conn, faktura_id)[1] + rv.korekty_srodka_w_zlotych(
+        conn, faktura_id, do_roku=do_roku
+    )[1]
+
+
+def _vat_zakupu_pln(conn: sqlite3.Connection, zakup: sqlite3.Row, do_roku: int | None = None) -> Decimal:
+    """VAT zakupu w złotych dla wiersza zakupu (patrz `_vat_faktury_pln`)."""
+    return _vat_faktury_pln(conn, zakup["faktura_zakupu_id"], do_roku)
 
 
 def _wartosc_poczatkowa(
-    conn: sqlite3.Connection, zakup: sqlite3.Row, *, z_korektami: bool = True, do_roku: int | None = None
+    conn: sqlite3.Connection,
+    zakup: sqlite3.Row,
+    *,
+    z_korektami: bool = True,
+    do_roku: int | None = None,
+    do_dnia: date | None = None,
 ) -> Decimal:
     """Wartość początkowa środka trwałego: netto plus VAT nieodliczony (art. 22g ust. 3 PIT), oba w złotych.
     To ją porównuje art. 91 ust. 7a z progiem 15 000 zł, a nie samo netto. Domyślnie wlicza zaksięgowane korekty
@@ -167,7 +178,7 @@ def _wartosc_poczatkowa(
     faktura_id = zakup["faktura_zakupu_id"]
     netto, vat = rv.netto_i_vat_zakupu_pln(conn, faktura_id)
     if z_korektami:
-        netto_korekt, vat_korekt = rv.korekty_srodka_w_zlotych(conn, faktura_id, do_roku=do_roku)
+        netto_korekt, vat_korekt = rv.korekty_srodka_w_zlotych(conn, faktura_id, do_roku=do_roku, do_dnia=do_dnia)
         netto += netto_korekt
         vat += vat_korekt
     nieodliczony = rv.vat_nieodliczony(
@@ -957,15 +968,23 @@ def _odmowa_innej_wartosci_skladnika(conn: sqlite3.Connection, zakup: sqlite3.Ro
     laptopów na jednej fakturze). Wtedy próg 15 000 zł i K_44 liczyłyby się od całej faktury, a program nie dzieli
     kwoty faktury między składniki, więc odmawia (art. 91 ust. 2 i 7a ustawy o VAT)."""
     wiersz = conn.execute(
-        "SELECT wartosc_poczatkowa FROM srodek_trwaly WHERE faktura_zakupu_id = ?", (zakup["faktura_zakupu_id"],)
+        "SELECT wartosc_poczatkowa, data_przyjecia FROM srodek_trwaly WHERE faktura_zakupu_id = ?",
+        (zakup["faktura_zakupu_id"],),
     ).fetchone()
     if wiersz is None:
         return
     wartosc_skladnika = _zaokr(Decimal(str(wiersz[0])))
-    # Składnik przyjęty przed korektą niesie wartość faktury sprzed korekty, a przyjęty po niej wartość z korektami.
-    # Obie to ta sama faktura i jeden składnik, więc zmiana przeznaczenia po korekcie nie jest odmową.
+    # Składnik przyjęty przed korektą niesie wartość faktury sprzed korekty, a przyjęty po niej wartość z korektami
+    # zaksięgowanymi do dnia przyjęcia albo ze wszystkimi. Obie to ta sama faktura i jeden składnik, więc zmiana
+    # przeznaczenia po korekcie nie jest odmową.
+    dopuszczalne = {
+        _zaokr(_wartosc_poczatkowa(conn, zakup, z_korektami=False)),
+        _zaokr(_wartosc_poczatkowa(conn, zakup)),
+    }
+    if wiersz[1]:
+        przyjecie = date.fromisoformat(str(wiersz[1])[:10])
+        dopuszczalne.add(_zaokr(_wartosc_poczatkowa(conn, zakup, do_dnia=przyjecie)))
     wartosc_faktury = _zaokr(_wartosc_poczatkowa(conn, zakup))
-    dopuszczalne = {_zaokr(_wartosc_poczatkowa(conn, zakup, z_korektami=False)), wartosc_faktury}
     if wartosc_skladnika not in dopuszczalne:
         raise NieprawidloweDaneError(
             f"Wartość początkowa składnika w ewidencji ({wartosc_skladnika} zł) różni się od wartości całej faktury "
@@ -1950,7 +1969,6 @@ def _korekty_pojazdu(conn: sqlite3.Connection, zakup: sqlite3.Row) -> dict[str, 
     okres_ust6 = rejestr_regul.wartosc(rejestr_regul.VAT_MIESIECY_POJAZDU_UST6, m0)
     maly = _wartosc_poczatkowa(conn, zakup) <= prog
     okres_korekty = okres_ust6 if maly else okres_60
-    vat = _zaokr(_vat_zakupu_pln(conn, zakup))
     udzial = _udzial_prawa(zakup["prawo_do_odliczenia"], zakup["proporcja_odliczenia"])
     zmiany = conn.execute(
         "SELECT data_zmiany, prawo_do_odliczenia, proporcja_odliczenia, data_zlozenia_vat26 "
@@ -1966,6 +1984,8 @@ def _korekty_pojazdu(conn: sqlite3.Connection, zakup: sqlite3.Row) -> dict[str, 
         miesiace = (dzien.year - m0.year) * 12 + (dzien.month - m0.month)
         pozostalo = int(okres_korekty) - miesiace
         w_oknie = not maly or miesiace < int(okres_ust6)
+        # VAT z korektami do roku skutku zmiany: korekta z późniejszego roku nie zmienia K_44 tego roku.
+        vat = _zaokr(_vat_zakupu_pln(conn, zakup, do_roku=dzien.year))
         if pozostalo > 0 and w_oknie and nowy != udzial:
             kwota = _zaokr(vat * (nowy - udzial) * Decimal(pozostalo) / Decimal(int(okres_korekty)))
             if kwota != _ZERO:
@@ -2046,7 +2066,6 @@ def korekty_zmiany_przeznaczenia(
         return _kwoty_dla_okresu(
             {okres: kwota for okres, kwota in kwoty.items() if okres not in odmowy_przed}, odmowy_przed, okres_jpk
         )
-    vat = _vat_zakupu_pln(conn, zakup)
     lata = _lata_korekty(dane)
     udzial = _udzial_prawa(zakup["prawo_do_odliczenia"], zakup["proporcja_odliczenia"])
     wynik: dict[str, Decimal] = {}
@@ -2058,9 +2077,9 @@ def korekty_zmiany_przeznaczenia(
     )
     for zmiana in zmiany:
         nowy = _udzial_prawa(zmiana["prawo_do_odliczenia"], zmiana["proporcja_odliczenia"])
-        roznica = _zaokr(vat * (nowy - udzial))
-        udzial = nowy
         rok = int(zmiana["data_zmiany"][:4])
+        roznica = _zaokr(_vat_zakupu_pln(conn, zakup, do_roku=rok) * (nowy - udzial))
+        udzial = nowy
         if rok < dane.rok_oddania:
             odmowy.setdefault(
                 str(zmiana["data_zmiany"])[:7],
@@ -2126,13 +2145,13 @@ def _korekty_do_15000(
     okres zmiany, jeśli zaszła w terminie 12 miesięcy od końca okresu oddania. Po terminie zmiana
     nie daje kwoty, ale zmienia stan, od którego liczy się następna."""
     ostatni = _ostatni_okres_7c(conn, rok_oddania, miesiac_oddania)
-    vat = _vat_zakupu_pln(conn, zakup)
     udzial = _udzial_prawa(zakup["prawo_do_odliczenia"], zakup["proporcja_odliczenia"])
     wynik: dict[str, Decimal] = {}
     for zmiana in zmiany:
         nowy = _udzial_prawa(zmiana["prawo_do_odliczenia"], zmiana["proporcja_odliczenia"])
         okres = _okres_rozliczeniowy(conn, date.fromisoformat(str(zmiana["data_zmiany"])[:10]))
         if okres <= ostatni:
+            vat = _vat_zakupu_pln(conn, zakup, do_roku=int(okres[:4]))
             wynik[okres] = wynik.get(okres, _ZERO) + _zaokr(vat * (nowy - udzial))
         udzial = nowy
     return {okres: kwota for okres, kwota in wynik.items() if kwota != _ZERO}
@@ -3438,7 +3457,7 @@ def _roznica_proporcji_za_rok(
     if calkowity <= _ZERO:
         return None
     proporcja = rv_korekty.proporcja_art90(z_prawem, calkowity)
-    vat = _vat_zakupu_pln(conn, zakup)
+    vat = _vat_zakupu_pln(conn, zakup, do_roku=rok)
     return _roznica_roczna(
         vat, _udzial_prawa(zakup["prawo_do_odliczenia"], zakup["proporcja_odliczenia"]), udzial, proporcja
     )
@@ -3735,8 +3754,10 @@ def _korekta_w_srodku_oryginalu(conn: sqlite3.Connection, faktura_zakupu_id: int
             "SELECT sciezka_xml FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
         ).fetchone()[0]
         if not sciezka or not Path(sciezka).is_file():
+            numer = conn.execute("SELECT numer_faktury FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)).fetchone()[0]
             raise faktury_odtworz.ZakupXmlError(
-                "Korekta środka nie ma pliku XML, więc nie wiadomo, który środek koryguje. Pobierz XML tej korekty z KSeF.",
+                f"Korekta środka id={faktura_zakupu_id} (numer {numer}) nie ma pliku XML, więc nie wiadomo, który środek "
+                "koryguje. Pobierz XML tej korekty z KSeF.",
                 kod="faktury.zakup_bez_xml",
             )
         return False
@@ -3799,7 +3820,7 @@ def _korekty_proporcji_srodkow(
                     strona="zakup",
                     faktura_id=korekta.faktura_id,
                     dowod=_dowod(conn, "zakup", korekta.faktura_id),
-                    kwota=rv.netto_i_vat_zakupu_pln(conn, korekta.faktura_id)[1],
+                    kwota=_vat_faktury_pln(conn, korekta.faktura_id, do_roku=rok - 1),
                     powod=korekta.powod,
                 )
             )
