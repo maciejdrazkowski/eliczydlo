@@ -2276,3 +2276,32 @@ def test_opisy_pol_rpd_sa_zgodne_z_xsd():
     for pole in kr_pd.POLA_RPD:
         opis_xsd = dokumentacja[pole].split(" (")[0]
         assert kr_pd.OPIS_POL_RPD[pole] == opis_xsd[0].lower() + opis_xsd[1:], pole
+
+
+def test_d_1_to_numer_z_dziennika_i_nie_liczy_go_podzapytanie_po_okresie(spolka_jpk):
+    """D_1 bierze numer z tego samego porządku co dziennik okresu. Ręcznie: zakup 10.03 dostaje nr 1, sprzedaż
+    05.04 nr 2, przeksięgowanie wyniku z zamknięcia (31.12) nr 3. Bilans otwarcia do dziennika nie wchodzi, więc do
+    pliku D_1 nie dostaje. Dowodem jest także ślad SQL: żaden wykonany przez generator zapytanie nie liczy numeru
+    po całym okresie."""
+    cfg, conn, okres_id = spolka_jpk
+    kontekst = kontekst_testowy(_KONTEKST_TESTU)
+    _dodaj_dekrety_testowe(conn, kontekst)
+    _dodaj_bilans_otwarcia_testowy(conn, kontekst, okres_id)
+    ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+
+    slad: list[str] = []
+    conn.set_trace_callback(slad.append)
+    try:
+        wynik = uslugi_jpk_kr_pd.generuj(
+            cfg, conn, okres_id, kontekst=kontekst, data_wytworzenia=DATA_WYTWORZENIA,
+        )
+    finally:
+        conn.set_trace_callback(None)
+
+    assert not [z for z in slad if "SELECT COUNT(*) FROM dekret AS nr_k" in z]
+    z_dziennika = sorted(
+        w["nr_w_dzienniku"] for w in ksiegi_dziennik.dekrety_okresu(conn, okres_id) if w["nr_w_dzienniku"] is not None
+    )
+    d_1 = sorted(d.nr_w_dzienniku for d in wynik.dane.dzienniki)
+    assert d_1 == z_dziennika == [1, 2, 3]

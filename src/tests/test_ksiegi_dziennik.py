@@ -508,3 +508,100 @@ def test_storno_czarne_nie_istnieje_jako_sciezka():
     publiczne = {n for n in dir(dziennik) if not n.startswith("_")}
     assert "stornuj_czerwonym" in publiczne
     assert not [n for n in publiczne if "czarn" in n.lower() or "odwrotn" in n.lower()]
+
+
+# =====================================================================
+# 5. Numer w dzienniku: liczony w jednym przebiegu, nie po całym okresie na każdy wiersz
+# =====================================================================
+
+
+def _licznik_krokow(conn: sqlite3.Connection, wywolanie) -> int:
+    """Ile razy SQLite wywołał postęp w czasie `wywolanie`. Postęp idzie co 1000 instrukcji maszyny, więc liczba
+    rośnie z pracą zapytania, a nie z czasem zegara."""
+    kroki = 0
+
+    def licznik() -> int:
+        nonlocal kroki
+        kroki += 1
+        return 0
+
+    conn.set_progress_handler(licznik, 1000)
+    try:
+        wywolanie()
+    finally:
+        conn.set_progress_handler(None, 0)
+    return kroki
+
+
+def _zaksieguj_n_dekretow(conn: sqlite3.Connection, n: int, dzien: date) -> None:
+    for i in range(n):
+        dziennik.zaksieguj(
+            conn,
+            data_operacji=dzien,
+            data_zaksiegowania=dzien,
+            opis=f"zapis {i + 1}",
+            pozycje=[
+                PozycjaDekretu("200", "Wn", Decimal("1.00")),
+                PozycjaDekretu("700", "Ma", Decimal("1.00")),
+            ],
+        )
+
+
+def test_numer_w_dzienniku_nie_rosnie_kwadratowo_z_liczba_dekretow(conn: sqlite3.Connection):
+    """Liczenie numeru przez skorelowany COUNT po całym okresie daje koszt rzędu n^2: dla 2000 dekretów około
+    czterokrotność kosztu dla 1000. Numeracja w jednym przebiegu (ROW_NUMBER) daje koszt zbliżony do liniowego,
+    więc stosunek musi zostać poniżej 3.
+
+    Dane: wszystkie dekrety tej samej daty zaksięgowania, więc porządek dziennika to numer dekretu i dekret k-ty
+    ma nr k. Okres ma 1000 dekretów, potem jeszcze 1000 (łącznie 2000). Każdy pomiar to jedno wywołanie
+    `dekrety_okresu`."""
+    dzien = date(2027, 3, 1)
+    okres_id = int(conn.execute("SELECT id FROM okres_obrotowy").fetchone()[0])
+    _zaksieguj_n_dekretow(conn, 1000, dzien)
+    kroki_1000 = _licznik_krokow(conn, lambda: dziennik.dekrety_okresu(conn, okres_id))
+    _zaksieguj_n_dekretow(conn, 1000, dzien)
+    kroki_2000 = _licznik_krokow(conn, lambda: dziennik.dekrety_okresu(conn, okres_id))
+
+    assert kroki_2000 < 3 * kroki_1000, (kroki_1000, kroki_2000)
+    numery = [w["nr_w_dzienniku"] for w in dziennik.dekrety_okresu(conn, okres_id)]
+    assert numery == list(range(1, 2001))
+
+
+def test_numer_w_dzienniku_idzie_po_dacie_zaksiegowania_a_nie_po_numerze(conn: sqlite3.Connection):
+    """Numer z dziennika to kolejność chronologiczna: data zaksięgowania, potem numer dekretu. Ręcznie:
+    dekret 1 (numer 1) zaksięgowany 10.01, dekret 2 (numer 2) zaksięgowany 05.01, dekret 3 roboczy (numer 3),
+    dekret 4 bilans otwarcia (numer 4), dekret 5 zaksięgowany 10.01 (numer 5).
+    Wejście do dziennika: 05.01 to dekret 2, potem 10.01 z numerem 1 i z numerem 5. Stąd nr: 2 -> 1, 1 -> 2,
+    5 -> 3. Dekret roboczy i bilans otwarcia nie wchodzą, więc dostają None."""
+    okres_id = int(conn.execute("SELECT id FROM okres_obrotowy").fetchone()[0])
+    pozycje = [
+        PozycjaDekretu("200", "Wn", Decimal("10.00")),
+        PozycjaDekretu("700", "Ma", Decimal("10.00")),
+    ]
+    d1 = dziennik.zaksieguj(
+        conn, data_operacji=date(2027, 1, 10), data_zaksiegowania=date(2027, 1, 10), opis="d1", pozycje=pozycje
+    )
+    d2 = dziennik.zaksieguj(
+        conn, data_operacji=date(2027, 1, 5), data_zaksiegowania=date(2027, 1, 5), opis="d2", pozycje=pozycje
+    )
+    d3 = dziennik.utworz_dekret_roboczy(
+        conn, data_operacji=date(2027, 1, 20), data_zaksiegowania=date(2027, 1, 20), opis="d3", pozycje=pozycje
+    )
+    d4 = dziennik.zaksieguj(
+        conn,
+        data_operacji=_START,
+        data_zaksiegowania=_START,
+        opis="bilans",
+        pozycje=pozycje,
+        rodzaj="bilans_otwarcia",
+    )
+    d5 = dziennik.zaksieguj(
+        conn, data_operacji=date(2027, 1, 10), data_zaksiegowania=date(2027, 1, 10), opis="d5", pozycje=pozycje
+    )
+
+    nr = {w["id"]: w["nr_w_dzienniku"] for w in dziennik.dekrety_okresu(conn, okres_id)}
+    assert nr[d2] == 1
+    assert nr[d1] == 2
+    assert nr[d5] == 3
+    assert nr[d3] is None
+    assert nr[d4] is None
