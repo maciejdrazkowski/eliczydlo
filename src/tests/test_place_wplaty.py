@@ -2381,7 +2381,7 @@ def test_usuniecie_roboczej_listy_odblokowuje_kol15_i_mowi_o_tym(jdg_bez_zatwier
         cfg, conn, kontekst=kontekst, miesiac_tekst="2026-12", data_wyplaty_tekst="2026-12-28", numer_tekst="12/2026"
     )
     uslugi_place.dodaj_pozycje_listy_plac(
-        cfg, conn, kontekst=kontekst, lista_id=lista_b, umowa_id=umowa_zlecenia, brutto_tekst="3000.00", godziny_tekst=None
+        cfg, conn, kontekst=kontekst, lista_id=lista_b, umowa_id=umowa_zlecenia, brutto_tekst="3000.00", godziny_tekst="95"
     )
     _zaplac(cfg, conn, data_tekst="2027-01-15", kwota_tekst="5000,00")
 
@@ -2438,7 +2438,9 @@ def test_nkup_miesiac_bez_skladek_platnika_nie_blokuje_reszty_dra(spolka, monkey
     kontekst = kontekst_testowy("lista płac")
     _stopa(cfg, conn, kontekst)
     _naleznosc_stala(monkeypatch, "2517.37")
-    pracownica = _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa")
+    pracownica = _umowa(
+        cfg, conn, kontekst, imie="Anna", nazwisko="Testowa", obowiazuje_do_tekst="2026-11-30"
+    )
     zarzad = _umowa(
         cfg, conn, kontekst, imie="Piotr", nazwisko="Zarzad", pesel=PESEL_ZARZAD, rodzaj="powolanie",
         zarzad_inny_platnik=False, kod_tytulu="225000", naleznosc_nieokreslona=True,

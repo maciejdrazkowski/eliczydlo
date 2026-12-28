@@ -2115,6 +2115,7 @@ def test_wniosek_za_osobe_odmawia_gdy_319_bylo_na_innej_umowie(tmp_path, conn, k
             okres_do_tekst="2026-10-31",
             data_porodu_tekst="2025-11-20",
             wniosek_30a_data_tekst="2025-11-25",
+            podstawa_przejeta_tekst="5500,00",
         ),
     )
     with pytest.raises(NieprawidloweDaneError, match=r"\(319, art\. 31 ust\. 4\)") as blad:
