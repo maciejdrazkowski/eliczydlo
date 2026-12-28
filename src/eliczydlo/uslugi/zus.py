@@ -2780,12 +2780,39 @@ def kwota_dra_do_zaplaty(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
 
 def naleznosc_dra(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date) -> Naleznosc:
     """Kwota DRA płatnika do wpłaty za `okres`: IX.02 z tych samych danych co plik KEDU, bez składki
-    zdrowotnej właściciela JDG. Ta składka ma własną pozycję w płatnościach i własną wpłatę, więc
-    w sumie należności stoi raz. Plik KEDU niesie pełne IX.02 (`dra_rca_kedu_platnika`). Odmowa, gdy
-    list nie da się zestawić (`NieprawidloweDaneError`): zaległość wtedy nie jest policzona, a nie zero.
-    Roczne rozliczenie na ryczałcie bez wyliczenia nie wchodzi do kwoty: `uwaga` to zdanie o tym, czego brakuje."""
+    zdrowotnej właściciela JDG i bez jego składek społecznych (`skladki_spoleczne_wlasciciela_w_dra`). Te
+    składki mają własne pozycje w płatnościach i własne wpłaty, więc w sumie należności stoją raz. Plik KEDU niesie pełne
+    IX.02 (`dra_rca_kedu_platnika`). Odmowa, gdy list nie da się zestawić (`NieprawidloweDaneError`): zależność
+    wtedy nie jest policzona, a nie zero. Roczne rozliczenie na ryczałcie bez wyliczenia nie wchodzi do kwoty: `uwaga`
+    to zdanie o tym, czego brakuje."""
     dane, uwaga = _dane_platnika(cfg, conn, okres, dzis, do_pliku=False)
-    return Naleznosc(kwota=kedu_platnika.kwota_do_zaplaty(dane) - _zdrowotna_wlasciciela_w_dra(dane), uwaga=uwaga)
+    kwota = (
+        kedu_platnika.kwota_do_zaplaty(dane)
+        - _zdrowotna_wlasciciela_w_dra(dane)
+        - _skladki_spoleczne_wlasciciela_w_dra(cfg, conn, okres, dane)
+    )
+    return Naleznosc(kwota=kwota, uwaga=uwaga)
+
+
+def skladki_spoleczne_wlasciciela_w_dra(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date) -> Decimal:
+    """Składki społeczne właściciela JDG odjęte od przelewu DRA płatnika (`naleznosc_dra`) i płacone osobno: ta sama
+    kwota co pozycja płatności. Zero, gdy ich nie odejmuje."""
+    return _skladki_spoleczne_wlasciciela_w_dra(cfg, conn, okres, _dane_platnika(cfg, conn, okres, dzis, do_pliku=False)[0])
+
+
+def _skladki_spoleczne_wlasciciela_w_dra(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dane: kedu_platnika.DaneDraRca
+) -> Decimal:
+    """Zero, gdy DRA nie ma osoby-właściciela (spółka), gdy składek społecznych właściciela nie ma poza DRA, albo gdy
+    miesiąc nie ma bloku właściciela w DRA (zawieszenie, koniec działalności)."""
+    # Import w ciele: `uslugi.rozliczenie` przez `uslugi.kpir` importuje ten moduł.
+    from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+
+    if dane.platnik_osoba is None or not uslugi_rozliczenie.skladki_spoleczne_jdg_poza_dra(cfg, conn, okres):
+        return Decimal("0")
+    if _jdg_bez_skladek_wlasciciela(cfg, conn, okres):
+        return Decimal("0")
+    return skladki_spoleczne_jdg_do_zaplaty(cfg, conn, okres)
 
 
 def skladka_zdrowotna_wlasciciela_w_dra(

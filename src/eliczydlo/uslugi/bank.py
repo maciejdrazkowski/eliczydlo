@@ -1266,6 +1266,12 @@ def _podpowiedz_podzial_zus(cfg: Konfiguracja, conn: sqlite3.Connection, *, okre
             zdrowotna = Decimal("0")
         if zdrowotna > 0:
             podpowiedz["skladka_zdrowotna"] = f"{zdrowotna:.2f}".replace(".", ",")
+        try:
+            spoleczne = uslugi_zus.skladki_spoleczne_wlasciciela_w_dra(cfg, conn, okres, dzis)
+        except BladProgramuError:
+            spoleczne = Decimal("0")
+        if spoleczne > 0:
+            podpowiedz["skladki_spoleczne_wlasciciela"] = f"{spoleczne:.2f}".replace(".", ",")
     return podpowiedz
 
 

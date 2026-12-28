@@ -4670,16 +4670,13 @@ NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA = "Składki społeczne właściciela"
 
 
 def skladki_spoleczne_jdg_poza_dra(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> bool:
-    """Czy właściciel JDG płaci za `okres` składki społeczne poza DRA. Tak, gdy działalność jest w formie JDG (nie
-    księgi spółki i nie spółka cywilna), za ten miesiąc nie ma DRA płatnika (`uslugi.zus.dra_za_okres`: JDG z osobami
-    ma ją także bez wypłaty, z blokiem właściciela) i nie ma okresu wspólnika. Spółka i wspólnik mają te składki
-    w DRA, więc tu ich nie ma."""
-    # Import leniwy: `uslugi.zus` przez `uslugi.kpir` importuje ten moduł.
-    from eliczydlo.uslugi import zus as uslugi_zus
-
+    """Czy właściciel JDG płaci za `okres` składki społeczne osobnym przelewem, poza kwotą DRA płatnika. Tak, gdy
+    działalność jest w formie JDG (nie księgi spółki i nie spółka cywilna) i nie ma okresu wspólnika. Składki są też
+    w IX.02 DRA płatnika z osobami, ale ich kwotę `uslugi.zus.naleznosc_dra` odlicza i płatnik płaci je tą pozycją.
+    Spółka i wspólnik mają te składki w DRA, więc tu ich nie ma."""
     if uslugi_spolka.jest_spolka_cywilna(cfg) or _prowadzi_ksiegi(cfg):
         return False
-    return not okres_wspolnika_w_miesiacu(conn, okres) and not uslugi_zus.dra_za_okres(cfg, conn, okres)
+    return not okres_wspolnika_w_miesiacu(conn, okres)
 
 
 def _zobowiazanie_skladek_spolecznych_jdg(
