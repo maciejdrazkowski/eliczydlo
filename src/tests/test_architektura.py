@@ -3236,6 +3236,8 @@ _WEB_POST_BEZ_POLECENIA: dict[str, str] = {
     "web/trasy/logowanie.py:/logowanie/rejestracja/passkey": f"rejestracja passkey — {_POWOD_LOGOWANIE}",
     "web/trasy/logowanie.py:/logowanie/rejestracja/koniec": f"koniec sesji rejestracji — {_POWOD_LOGOWANIE}",
     "web/trasy/logowanie.py:/wyloguj": f"wylogowanie (usunięcie sesji) — {_POWOD_LOGOWANIE}",
+    # podtrzymanie sesji przy pisaniu: trasa nic nie zapisuje, straż sesji odnotowuje aktywność tego żądania
+    "web/trasy/sesja.py:/sesja/aktywna": "podtrzymanie sesji przy pisaniu, bez zapisu (straż sesji odnotowuje aktywność)",
     # podgląd spisu z natury przed zapisem remanentu (nieodwracalnego). Składa spis TĄ SAMĄ funkcją co okno
     # (`klienci.formularze_remanentu.zbierz_spis`) i niczego nie zapisuje; zapis idzie przez `/remanenty/zapisz`,
     # która woła `polecenia.zapisz_remanent_*`.

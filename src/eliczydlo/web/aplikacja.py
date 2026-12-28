@@ -25,7 +25,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request
-from fastapi.responses import PlainTextResponse, Response
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 import eliczydlo.faktury
@@ -34,7 +34,7 @@ from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.web import ekrany
 from eliczydlo.web.limity import LimitTresci
 from eliczydlo.web.strony import KATALOG_STATYKOW, SZABLONY, przekieruj
-from eliczydlo.web.trasy import logowanie, zadania
+from eliczydlo.web.trasy import logowanie, sesja, zadania
 from eliczydlo.web.ustawienia import UstawieniaWeb
 from eliczydlo.web.zaleznosci import (
 
@@ -59,6 +59,14 @@ NAGLOWKI_BEZPIECZENSTWA = {
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "same-origin",
 }
+
+#: Odmowa dla zapisu (POST) z wygasłą sesją. `ui.js` pokazuje ją pod formularzem, więc zdanie mówi, że nic nie zapisano.
+SESJA_WYGASLA_ZAPIS = (
+    "Sesja wygasła. Nic nie zapisano. Zaloguj się w nowej karcie, skopiuj wpisane dane, odśwież tę stronę "
+    "i wyślij formularz."
+)
+#: Odmowa dla odpytania stanu zadania (GET). Nic tu nie zapisuje się samo, więc zdanie kieruje do sprawdzenia zadania.
+SESJA_WYGASLA_ODPYTANIE = "Sesja wygasła. Zaloguj się w nowej karcie i sprawdź stan zadania, zanim zlecisz je ponownie."
 
 
 def utworz_aplikacje(ustawienia: UstawieniaWeb | None = None) -> FastAPI:
@@ -89,7 +97,12 @@ def zloz_aplikacje(ust: UstawieniaWeb) -> FastAPI:
     rejestr = ekrany.zaladuj()
     app.state.rejestr = rejestr
 
-    async def wymagane_logowanie(_request: Request, _blad: Exception) -> Response:
+    async def wymagane_logowanie(request: Request, _blad: Exception) -> Response:
+        # Żądanie htmx dostaje 401 z powodem, a nie przekierowanie: htmx wstawiłby wtedy w miejsce wyniku całą stronę
+        # logowania. Straż sesji działa przed trasą, więc nic nie zostało zapisane.
+        if request.headers.get("HX-Request") == "true":
+            tresc = SESJA_WYGASLA_ODPYTANIE if request.method == "GET" else SESJA_WYGASLA_ZAPIS
+            return JSONResponse(status_code=401, content={"detail": tresc})
         # Ciasteczka nie kasujemy: sesja w trakcie logowania (po haśle albo
         # po linku rejestracji) ma przetrwać zajrzenie na stronę chronioną.
         # Nieważna sesja i tak nie istnieje już po stronie serwera.
@@ -132,6 +145,7 @@ def zloz_aplikacje(ust: UstawieniaWeb) -> FastAPI:
     )
     app.include_router(logowanie.router)
     app.include_router(zadania.router)
+    app.include_router(sesja.router)
     for wpis in rejestr:
         app.include_router(wpis.router)
 

@@ -187,5 +187,8 @@ async def straz_csrf(request: Request) -> None:
         sesja = sesja_zalogowana(request)
         poprawny = sesje.csrf_formularza_zgodny(podany, sesja.csrf, sesja.entity_id)
     if not poprawny:
-        raise HTTPException(status_code=403, detail="Zły token CSRF.")
+        raise HTTPException(
+            status_code=403,
+            detail="Formularz jest z poprzedniej sesji. Nic nie zapisano. Skopiuj wpisane dane i odśwież stronę.",
+        )
     request.state.skrot_danych = await _skrot_danych(request, formularz)
