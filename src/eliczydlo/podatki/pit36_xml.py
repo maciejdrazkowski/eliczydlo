@@ -193,6 +193,8 @@ class Obliczenie:
     nadplata: Decimal
     dodatkowy_zwrot: Decimal
     pit_o: ZalacznikPitO | None = field(default=None)
+    #: Uwagi do wydruku z ulgi na dzieci (np. próg zeruje ulgę); puste, gdy nie ma czego wyjaśniać.
+    uwagi: tuple[str, ...] = ()
 
 
 def _whole(kwota: Decimal) -> Decimal:
@@ -551,6 +553,7 @@ def wylicz(
         nadplata=max(-roznica, _ZERO),
         dodatkowy_zwrot=dodatkowy_zwrot,
         pit_o=pit_o,
+        uwagi=(dzieci.uwaga,) if dzieci.uwaga else (),
     )
 
 

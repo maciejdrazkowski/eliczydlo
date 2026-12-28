@@ -5216,6 +5216,8 @@ class ZeznaniePit36Xml:
     #: Uzasadnienie korekty (art. 81 § 2b OP); schemat PIT-36(32) nie ma załącznika ORD-ZU,
     #: więc trafia do bazy i na wydruk, do dołączenia na piśmie.
     uzasadnienie: str | None = None
+    #: Uwagi z ulgi na dzieci, wypisywane na wydruku (np. pełnoletnie uczące się dziecko przy progu dochodu).
+    uwagi: tuple[str, ...] = ()
 
 
 def zeznanie_pit36_xml(
@@ -5416,6 +5418,7 @@ def _zeznanie_pit36_xml_zapisz(
         dodatkowy_zwrot=obl.dodatkowy_zwrot,
         zalacznik_pit_o=obl.pit_o is not None,
         sha256=hashlib.sha256(xml).hexdigest(),
+        uwagi=obl.uwagi,
     )
 
 
@@ -5992,6 +5995,8 @@ def wydruk_zeznania_pit36(wynik: ZeznaniePit36Xml) -> str:
         linie.append(f"Do zapłaty (poz. 433, 434 po zwrocie): {wynik.podatek_do_zaplaty} zł")
     if wynik.nadplata:
         linie.append(f"Nadpłata (poz. 435): {wynik.nadplata} zł")
+    for uwaga in wynik.uwagi:
+        linie.append(f"Uwaga: {uwaga}")
     if wynik.uzasadnienie is not None:
         linie.append(
             "Uzasadnienie korekty (art. 81 § 2b OP). Schemat PIT-36 nie ma załącznika ORD-ZU, "
