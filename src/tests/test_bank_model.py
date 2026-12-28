@@ -435,3 +435,22 @@ def test_ponowny_zapis_tego_samego_wyciagu_nie_dodaje_wiersza(conn):
     bank_model.zapisz_wyciagi(conn, [_wyciag_z_pliku(RACHUNEK_WYCIAGU_PO_NORMALIZACJI)])
 
     assert conn.execute("SELECT COUNT(*) FROM bank_wyciag").fetchone()[0] == 1
+
+
+def test_trzy_pozycje_z_saldem_w_jednym_pliku_z_ta_sama_trescia_daja_trzy_wiersze(conn):
+    # Pierwsza i trzecia pozycja mają ten sam klucz bazowy. Trzecia dostaje numer wystąpienia 2, więc jest
+    # osobną operacją, a nie duplikatem pierwszej. Ponowny import tego pliku nic nie dopisuje.
+    pozycje = [
+        _przykladowa_pozycja(kwota=Decimal("-500.00"), saldo_po=Decimal("500.00"), opis="Oplata", nr_referencyjny_banku="NONREF"),
+        _przykladowa_pozycja(kwota=Decimal("500.00"), saldo_po=Decimal("1000.00"), opis="Wplata", nr_referencyjny_banku="NONREF"),
+        _przykladowa_pozycja(kwota=Decimal("-500.00"), saldo_po=Decimal("500.00"), opis="Oplata", nr_referencyjny_banku="NONREF"),
+    ]
+
+    pierwszy = bank_model.importuj(conn, pozycje)
+    drugi = bank_model.importuj(conn, pozycje)
+
+    assert len(pierwszy.zaimportowane) == 3
+    assert pierwszy.pominiete_duplikaty == 0
+    assert drugi.zaimportowane == ()
+    assert drugi.pominiete_duplikaty == 3
+    assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja").fetchone()[0] == 3
