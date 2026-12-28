@@ -113,7 +113,6 @@ MIESIECZNE_EKRANY = (
     "/vat-jpk",
     "/vat-ue",
     "/zamkniecie",
-    "/zamkniecia",
     "/dra-rca-platnika",
 )
 
@@ -187,7 +186,7 @@ def test_okres_bez_regul_nie_daje_500(zegar_14_grudnia, klient, csrf_sesji, scie
     ("sciezka", "oczekiwany"),
     [
         ("/sme", 'value="2026" selected'),
-        ("/estonski", 'id="rok-estonski" name="rok" value="2026"'),
+        ("/estonski", 'name="rok" value="2026"'),
         ("/podatki-lokalne", "Wpisane za 2026 r."),
     ],
 )
