@@ -35,6 +35,7 @@ from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.faktury.model import podsumuj_pozycje
 from eliczydlo.klienci import formularze_faktury, polecenia
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.rejestr_vat import model as rv
 from tests.conftest import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
@@ -321,3 +322,32 @@ def test_nabywca_vat_ue_z_prefiksem_kraju_to_odmowa_a_numer_nie_jest_rezerwowany
     with pytest.raises(formularze_faktury.BladFormularzaFakturyError, match="bez prefiksu"):
         _wystaw(cfg, conn, kontekst_testowy(), pola=POLA_WDT, pozycje=POZYCJE_WDT, nabywca_nip="DE123456789")
     assert _liczba(conn, "SELECT count(*) FROM faktura_sprzedazy") == 0
+
+
+def test_zastepcza_z_formularza_niesie_id_odrzuconej_a_brama_jpk_przepuszcza_okres(cfg, conn):
+    """Faktura offline wystawiona z napisów, potem odrzucona przez KSeF (status ustawiony tak, jak robi to dosyłka).
+    Zastępcza z formularza zapisuje id odrzuconej w `zastepuje_fakture_id`. Po jej przyjęciu brama JPK za sierpień
+    przepuszcza: ręcznie 2 x 500,00 zł netto, stawka zw, brutto 1000,00 zł, data wystawienia 2026-08-25, więc okres
+    VAT to 2026-08 i odrzucona nie blokuje."""
+    pierwsza = _wystaw(cfg, conn, kontekst_testowy("odrzucona offline"), termin=date(2026, 9, 8))
+    odrzucona_id = pierwsza.wystawienie.faktura_id
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET status = 'odrzucona', powod_odrzucenia = 'test' WHERE id = ?", (odrzucona_id,)
+    )
+    conn.commit()
+
+    zastepcza = _wystaw(
+        cfg,
+        conn,
+        kontekst_testowy("zastepcza z formularza"),
+        termin=date(2026, 9, 8),
+        zastepuje_fakture_id=odrzucona_id,
+    )
+
+    zastepcza_id = zastepcza.wystawienie.faktura_id
+    assert conn.execute(
+        "SELECT zastepuje_fakture_id FROM faktura_sprzedazy WHERE id = ?", (zastepcza_id,)
+    ).fetchone()[0] == odrzucona_id
+    conn.execute("UPDATE faktura_sprzedazy SET status = 'przyjeta' WHERE id = ?", (zastepcza_id,))
+    conn.commit()
+    uslugi_jpk._wymagaj_zastapienia_odrzuconych(conn, "2026-08", "2026-08")

@@ -622,3 +622,22 @@ def test_zal_z_ust3_4_odmawia_przed_numeracja(cfg, conn):
     with pytest.raises(BladFormularzaFakturyError, match="nie przyjmuje usługi z art. 19a ust. 3 i 4"):
         _wystaw_zal(cfg, conn, {**POLA, "usluga_art19a_ust3_4": True})
     assert conn.execute("SELECT count(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+
+
+def test_zastepcza_zaliczka_z_formularza_niesie_id_odrzuconej(cfg, conn):
+    """Zaliczka ZAL wystawiona offline, potem odrzucona przez KSeF. Zaliczka zastępcza z formularza zapisuje id
+    odrzuconej w `zastepuje_fakture_id` i zostaje w serii ZAL. Ręcznie: kwota zaliczki 123,00 zł, stawka 23 %,
+    więc brutto 123,00 zł; odrzucona i zastępcza mają ten sam rodzaj ZAL."""
+    pierwsza = _wystaw_zal(cfg, conn, dict(POLA))
+    odrzucona_id = pierwsza.wystawienie.faktura_id
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET status = 'odrzucona', powod_odrzucenia = 'test' WHERE id = ?", (odrzucona_id,)
+    )
+    conn.commit()
+
+    zastepcza = _wystaw_zal(cfg, conn, dict(POLA), zastepuje_fakture_id=odrzucona_id)
+
+    wiersz = conn.execute(
+        "SELECT seria, zastepuje_fakture_id FROM faktura_sprzedazy WHERE id = ?", (zastepcza.wystawienie.faktura_id,)
+    ).fetchone()
+    assert tuple(wiersz) == ("ZAL", odrzucona_id)
