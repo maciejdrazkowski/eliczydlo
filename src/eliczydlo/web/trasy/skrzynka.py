@@ -321,7 +321,6 @@ def _strona_skrzynki(
                 "potwierdz_pkd": p.identyfikator == uslugi_skrzynka.IDENTYFIKATOR_PKD,
             }
         )
-    # Zdarzenia czyta się przy otwartym połączeniu: `strona_ekranu` poniżej działa już po zamknięciu `with`.
     zdarzenia_do_wycofania = [
         {"id": str(wpis_id), "tekst": f"{zdarzenie.rodzaj} z {zdarzenie.data.isoformat()}"}
         for wpis_id, zdarzenie in polecenia.zdarzenia_podmiotu_z_id(
@@ -336,7 +335,7 @@ def _strona_skrzynki(
             "wynik": wynik,
             "okres": dane.okres,
             "okres_pole": okres,
-            "nawigacja_miesiaca": nawigacja_okresu(dane.okres, {"kategoria": kategoria}),
+            "nawigacja_miesiaca": nawigacja_okresu(dane.okres, {"kategoria": kategoria}, sciezka=EKRAN.sciezka),
             "kategoria": kategoria,
             "liczniki": [{"nazwa": nazwa, "ile": str(ile), "wybrana": nazwa == kategoria} for nazwa, ile in dane.liczniki],
             "ostrzezenie": ostrzezenie_zrodel(dane),
