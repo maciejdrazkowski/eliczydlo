@@ -779,13 +779,36 @@ def zapisz_wplate_i_tytul(
         plik=plik,
         okres_obrotowy_id=okres_obrotowy_id,
     )
-    return _wynik_zapisu_wplaty(
+    wynik = _wynik_zapisu_wplaty(
         cfg,
         conn,
         id_wplaty,
         rodzaj=rodzaj,
         okres=okres.strip(),
         data_wplaty=wplaty.parsuj_date_wplaty(data_tekst),
+    )
+    ostrzezenie = ostrzezenie_powtorki_wplaty(
+        conn, id_wplaty=id_wplaty, rodzaj=rodzaj, okres=okres.strip(), kwota=parsuj_kwote(kwota_tekst)
+    )
+    if ostrzezenie is None:
+        return wynik
+    return WynikZapisuWplaty(id=wynik.id, tytul_przelewu=wynik.tytul_przelewu, zdanie=f"{wynik.zdanie} {ostrzezenie}")
+
+
+def ostrzezenie_powtorki_wplaty(
+    conn: sqlite3.Connection, *, id_wplaty: int, rodzaj: str, okres: str, kwota: Decimal
+) -> str | None:
+    """Zdanie po zapisie, gdy ta sama wpłata (rodzaj, okres i kwota) jest już w ewidencji, np. z wyciągu. Wskazuje
+    najwcześniejszy wpis i jego datę. Zapisu nie cofa: dwie równe raty są możliwe. `None`, gdy takiej wpłaty nie ma."""
+    powtorki = [
+        w for w in wplaty.lista(conn, rodzaj=rodzaj) if w.id != id_wplaty and w.okres == okres and w.kwota == kwota
+    ]
+    if not powtorki:
+        return None
+    pierwsza = min(powtorki, key=lambda w: w.id)
+    return (
+        f"Taka sama wpłata jest już wpisana: wpis #{pierwsza.id} z datą {pierwsza.data_wplaty.isoformat()}. "
+        "Jeśli to ten sam przelew, usuń jedną z dwóch wpłat; dwie równe raty są możliwe, więc program zapisał obie."
     )
 
 
