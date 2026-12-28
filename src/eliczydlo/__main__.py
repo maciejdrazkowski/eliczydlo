@@ -5845,6 +5845,13 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
             ostrzezenia_limitu=ostrzezenia_limitu,
         )
 
+    # Ostrzeżenie o walucie rachunku domyślnego idzie przed wysyłką, ale niczego nie blokuje.
+    ostrzezenie_rachunku = faktury_wystaw.ostrzezenie_waluty_rachunku(
+        conn, str(args.waluta or "PLN").strip().upper()
+    )
+    if ostrzezenie_rachunku:
+        print(f"OSTRZEŻENIE (rachunek): {ostrzezenie_rachunku}")
+
     try:
         wynik = uslugi_faktury.wystaw_i_zaksieguj(
             cfg,

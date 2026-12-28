@@ -457,6 +457,32 @@ def _rachunek_wlasny_domyslny(conn: sqlite3.Connection) -> tuple[str, str | None
     return wiersz[0], wiersz[1], wiersz[2]
 
 
+def ostrzezenie_waluty_rachunku(conn: sqlite3.Connection, waluta: str) -> str | None:
+    """Ostrzeżenie przed wysyłką, gdy domyślny rachunek firmy ma inną walutę niż faktura. Wydruk pokaże rachunek
+    w jego walucie, więc właściciel musi to wiedzieć przed wysłaniem. Rachunek bez zapisanej waluty (NULL to waluta
+    nieznana, nie PLN) przy fakturze obcej też dostaje ostrzeżenie. Brak domyślnego rachunku nie jest tu błędem:
+    odmowę wystawienia robi `_rachunek_wlasny_domyslny`. Czysty odczyt."""
+    wiersz = conn.execute(
+        "SELECT waluta FROM rachunek_bankowy WHERE wlasciciel_typ = 'wlasny' AND aktywny = 1 AND domyslny = 1"
+    ).fetchone()
+    if wiersz is None:
+        return None
+    waluta_rachunku = wiersz[0]
+    if waluta_rachunku is None:
+        if waluta == "PLN":
+            return None
+        return (
+            f"Program nie zna waluty domyślnego rachunku firmy, a faktura jest w walucie {waluta}. "
+            "Nie wiadomo, w jakiej walucie wydrukowany będzie rachunek do zapłaty."
+        )
+    if waluta_rachunku == waluta:
+        return None
+    return (
+        f"Domyślny rachunek firmy jest w walucie {waluta_rachunku}, a faktura w walucie {waluta}. "
+        f"Na wydruku pojawi się rachunek w walucie {waluta_rachunku}."
+    )
+
+
 def _odmow_przy_ukladzie_plaskim_certyfikatu(cfg: Konfiguracja, srodowisko: str) -> None:
     """Certyfikat KSeF w starym, płaskim układzie katalogu sekretów odmawia przed rezerwacją
     numeru (reguła twarda 8). Ta sama reguła co `ksef.auth`, która bez tego odmawiałaby dopiero
