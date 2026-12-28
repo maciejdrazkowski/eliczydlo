@@ -837,7 +837,7 @@ KODY_PRZYCZYN_WYREJESTROWANIA: dict[str, str] = {
     "600": "inna przyczyna",
     "700": "zawieszenie działalności",
     "750": "zawieszenie statusu marynarza",
-    "800": "przejście do zakładu pracy",
+    "800": "przejście zakładu pracy lub jego części na innego pracodawcę",
 }
 #: Tytuły z grupy 01 to pracownicy (załącznik nr 24, pkt I.1, 01 10 pracownik). Przy wyrejestrowaniu
 #: pracownika ZUS wymaga bloku V (rozwiązanie stosunku pracy), którego program nie wypełnia.
