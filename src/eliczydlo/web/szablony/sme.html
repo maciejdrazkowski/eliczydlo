@@ -35,6 +35,7 @@
     <p class="przytlumiony">Dzień, w którym złożono uprzednie powiadomienie. Od jego kwartału informacja kwartalna jest dopuszczona i trafia do Skrzynki. Dzień musi być przed nadaniem numeru EX.</p>
     {% call formularz("/sme/uprzednie", "wynik-uprzednie", token_uprzednie, "Zapisz datę") %}
       {{ pole("data", "Dzień uprzedniego powiadomienia", typ="date", prefiks="upr-") }}
+      {{ pole("numer_ex", "Numer EX, którego dotyczy data (dla dezaktywowanego numeru, można pominąć)", podpowiedz="PLxxxxxxEX", wymagane=False, prefiks="upr-") }}
     {% endcall %}
   </details>
   <details class="sekcja">

@@ -15171,7 +15171,7 @@ def _polecenie_sme(args: argparse.Namespace) -> int:
                 cfg,
                 conn,
                 data_tekst=args.data,
-                numer_ex=args.numer_ex,
+                numer_ex_tekst=args.numer_ex or "",
                 kontekst=_kontekst(cfg, f"sme uprzednie {args.data}"),
             )
             print(

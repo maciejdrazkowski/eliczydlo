@@ -71,6 +71,7 @@ _POLA_ZLOZENIA = (
 )
 _POLA_UPRZEDNIE = (
     ("data_tekst", "dzień uprzedniego powiadomienia", "RRRR-MM-DD, przed nadaniem numeru EX"),
+    ("numer_ex_tekst", "numer EX, którego dotyczy data", "PLxxxxxxEX, dla dezaktywowanego; można pominąć"),
 )
 _POLA_DEZAKTYWACJI = (
     ("dzien_tekst", "dzień postanowienia", "RRRR-MM-DD, pierwszy dzień bez zwolnienia"),
@@ -99,10 +100,18 @@ _KWARTALY = ((1, "I kwartał"), (2, "II kwartał"), (3, "III kwartał"), (4, "IV
 class _FormularzDialog(QDialog):
     """Pola tekstowe bez wartości startowych: program nie wpisuje numeru, państw ani kursu."""
 
-    def __init__(self, tytul: str, pola: tuple[tuple[str, str, str], ...], parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        tytul: str,
+        pola: tuple[tuple[str, str, str], ...],
+        parent: QWidget | None = None,
+        *,
+        nieobowiazkowe: frozenset[str] = frozenset(),
+    ) -> None:
         super().__init__(parent)
         self.setWindowTitle(tytul)
         self._pola: dict[str, tuple[str, QLineEdit]] = {}
+        self._nieobowiazkowe = nieobowiazkowe
         formularz = QFormLayout()
         for klucz, etykieta, podpowiedz in pola:
             edycja = QLineEdit()
@@ -122,7 +131,11 @@ class _FormularzDialog(QDialog):
         return {klucz: edycja.text().strip() for klucz, (_, edycja) in self._pola.items()}
 
     def _sprobuj_zaakceptowac(self) -> None:
-        brakujace = [etykieta for etykieta, edycja in self._pola.values() if not edycja.text().strip()]
+        brakujace = [
+            etykieta
+            for klucz, (etykieta, edycja) in self._pola.items()
+            if klucz not in self._nieobowiazkowe and not edycja.text().strip()
+        ]
         if brakujace:
             QMessageBox.warning(self, "Brak danych", "Uzupełnij: " + ", ".join(brakujace) + ".")
             return
@@ -395,7 +408,12 @@ class EkranSme(QWidget):
         )
 
     def _wpisz_uprzednie(self) -> None:
-        dialog = _FormularzDialog("Data uprzedniego powiadomienia", _POLA_UPRZEDNIE, self)
+        dialog = _FormularzDialog(
+            "Data uprzedniego powiadomienia",
+            _POLA_UPRZEDNIE,
+            self,
+            nieobowiazkowe=frozenset({"numer_ex_tekst"}),
+        )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         self._ustaw_zajety(True)

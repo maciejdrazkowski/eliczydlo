@@ -15268,13 +15268,16 @@ def ustaw_uprzednie_powiadomienie_sme(
     conn: sqlite3.Connection,
     *,
     data_tekst: str,
-    numer_ex: str | None = None,
+    numer_ex_tekst: str = "",
     kontekst: Kontekst,
 ) -> uslugi_sme.Zwolnienie:
-    """Zapisuje dzień uprzedniego powiadomienia (art. 113b ust. 16) w numerze EX `numer_ex`, a bez niego w bieżącym.
-    Dla starego profilu bez daty."""
+    """Zapisuje dzień uprzedniego powiadomienia (art. 113b ust. 16) w numerze EX `numer_ex_tekst`, a bez niego w bieżącym.
+    Dla starego profilu bez daty. Okno, strona i CLI przekazują napisy; pusty napis to bieżący numer."""
     return uslugi_sme.ustaw_uprzednie_powiadomienie(
-        conn, data=_data_sme(data_tekst, "uprzednie powiadomienie"), numer_ex=numer_ex, kontekst=kontekst
+        conn,
+        data=_data_sme(data_tekst, "uprzednie powiadomienie"),
+        numer_ex=numer_ex_tekst.strip() or None,
+        kontekst=kontekst,
     )
 
 

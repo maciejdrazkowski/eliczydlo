@@ -156,6 +156,7 @@ def zapisz_uprzednie(
     request: Request,
     token_operacji: str = Form(""),
     data: str = Form(""),
+    numer_ex: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"data powiadomienia": data})
@@ -163,6 +164,7 @@ def zapisz_uprzednie(
             kon.cfg,
             kon.conn,
             data_tekst=data,
+            numer_ex_tekst=numer_ex,
             kontekst=kon.kontekst("strona: data uprzedniego powiadomienia SME"),
         )
         return f"Zapisano datę uprzedniego powiadomienia {zw.uprzednie_powiadomienie} dla numeru EX {zw.numer_ex}."
