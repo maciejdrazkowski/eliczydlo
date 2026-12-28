@@ -334,7 +334,10 @@ def test_vat_jpk_odmowa_po_post_zostaje_w_roku_okresu(zegar_10_stycznia, klient,
     assert 'id="rok-st" name="rok" value="2027"' not in odpowiedz.text
 
 
-def test_cit_udany_zapis_przekierowuje_z_miesiacem_naglowka(zegar_14_grudnia, klient, csrf_sesji, ustawienia, baza_ksiegowa):
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_cit_udany_zapis_przekierowuje_z_miesiacem_naglowka(
+    zegar_14_grudnia, klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
     """Udany zapis na CIT z `?okres=2026-10` w adresie zostawia ten miesiąc w `HX-Redirect`.
     Bez poprawki przekierowanie szło na `/cit?okres_id=…` bez miesiąca i nagłówek wracał do miesiąca startowego."""
     from tests.web.test_web_cit import _dane_roznicy, _okres_i_kartoteka
