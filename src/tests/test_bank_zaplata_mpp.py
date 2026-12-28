@@ -971,3 +971,27 @@ def _wstaw_korekte_eur_bez_oryginalu(conn, tmp_path, *, nr_ksef_oryginalu: str) 
     )
     conn.commit()
     return cur.lastrowid
+
+
+@pytest.mark.parametrize(
+    ("kod", "opis"),
+    [
+        ("ksiegi.korekta_waluta_bez_xml", "brakuje pliku XML tej korekty"),
+        ("ksiegi.korekta_waluta_inna_waluta", "faktura pierwotna jest w innej walucie niż korekta"),
+        ("ksiegi.korekta_waluta_bez_oryginalu", "brakuje faktury pierwotnej tej korekty"),
+    ],
+)
+def test_dopasowanie_nazywa_przyczyne_korekty_z_kodu(kod, opis):
+    """Dopasowanie w banku przy braku kwoty w złotych nazywa przyczynę z kodu `KsiegiError`: brak XML korekty, inną
+    walutę oryginału albo brak oryginału. Przed poprawką wszystkie trzy dawały „brakuje faktury pierwotnej tej korekty”,
+    więc asercje na pozostałe dwa opisy padały."""
+    z_ksiegi = BankError("brak kwoty w złotych", kod="bank.mpp_brak_kursu")
+    z_ksiegi.__cause__ = KsiegiError("przyczyna", kod=kod)
+
+    assert dop._przyczyna_braku_kwoty_pln(z_ksiegi) == opis
+
+
+def test_dopasowanie_bez_ksiegi_i_bez_xml_zostaje_przy_kursie():
+    """Brak kursu VAT bez przyczyny z korekty to nadal kurs: przyczyna z kodu nie zmienia zwykłej faktury."""
+    z_kursem = BankError("brak kursu", kod="bank.mpp_brak_kursu")
+    assert dop._przyczyna_braku_kwoty_pln(z_kursem) == "brakuje kursu"
