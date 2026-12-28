@@ -1780,6 +1780,11 @@ def zaksieguj_zakup_i_eksportuj(
             informacja = blad_progu if informacja is None else f"{informacja} {blad_progu}"
         # Korekta błędu bez poprawy (miesiąc pierwotny otwarty) zmienia koszt w roku miesiąca, więc zdanie
         # o korekcie zeznania idzie za ten rok, gdy zeznanie za niego jest złożone.
+        # Odczyt bez zapisu (jak w `zaksieguj_zakup`), więc decyzję o miesiącu korekty liczy się tu drugi raz.
+        decyzja = _wymagaj_miesiaca_korekty(
+            cfg, conn, faktura_zakupu_id, miesiac, przyczyna_korekty,
+            oryginal_spoza_programu=oryginal_spoza_programu,
+        )
         zeznanie_za_rok = (
             miesiac[:4]
             if decyzja is not None and decyzja[0] and ksiegowanie.poprawa_pierwotnego is None
