@@ -59,6 +59,7 @@ def jednorazowo(
     *,
     skrot_danych: str,
     odmowa_zwalnia_token: bool = False,
+    ustawia_stan: bool = False,
 ) -> tuple[dict[str, Any], StanOperacji]:
     """Wykonuje operację lokalną najwyżej raz na token.
 
@@ -75,11 +76,15 @@ def jednorazowo(
     `odmowa_zwalnia_token` (tylko trasa, której serwis jest atomowy i idempotentny domenowo, np. zatwierdzenie
     propozycji banku): odmowa domeny zwalnia token zamiast go zamykać, bo nic nie zostało zapisane i poprawione
     wysłanie ma się wykonać. Odmowa `BazaError` (może oznaczać częściowy zapis) i błąd programu zostają jako
-    wynik z `niepewny`, więc inne dane z tym tokenem czekają na odświeżenie strony."""
+    wynik z `niepewny`, więc inne dane z tym tokenem czekają na odświeżenie strony.
+
+    `ustawia_stan` (operacja, której zapis ustawia stan, np. prawo do odliczenia): nowszy zapis z innymi danymi
+    zastępuje wynik poprzedniego zapisu z tego tokenu, zamiast go powtarzać (`magazyn.zarezerwuj_token`, `zastepuje`).
+    Ponowne wysłanie starego formularza po nowszym zapisie ustawi stan jeszcze raz, tak jak kliknął człowiek."""
     rodzina = f"{operacja}:{sprawdz_token(token)}"
     klucz = f"{rodzina}:{skrot_danych}" if skrot_danych else rodzina
     with baza_kont(ust) as web:
-        stan = magazyn.zarezerwuj_token(web, klucz, rodzina)
+        stan = magazyn.zarezerwuj_token(web, klucz, rodzina, zastepuje=ustawia_stan)
     if stan.stan == "zakonczony":
         assert stan.wynik is not None
         return stan.wynik, "powtorka"

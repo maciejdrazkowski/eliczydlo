@@ -1,0 +1,16 @@
+# Nazwy aktów, jakich używają karty sytuacji podatkowych, i identyfikatory ELI tekstu jednolitego.
+# Napis z pozycją („KKS, Dz.U. 2025 poz. 633”) nie wymaga wpisu: zamien_karty bierze akt z ELI.
+"Ordynacja podatkowa" = "DU/1997/926"
+"KKS" = "DU/1999/930"
+"Kodeks karny skarbowy" = "DU/1999/930"
+"ustawa o VAT" = "DU/2004/535"
+"ustawa o PIT" = "DU/1991/350"
+"ustawa o CIT" = "DU/1992/86"
+"ustawa o ryczałcie" = "DU/1998/930"
+"ustawa o systemie ubezpieczeń społecznych" = "DU/1998/887"
+"ustawa o świadczeniach zdrowotnych" = "DU/2004/2135"
+"ustawa o rachunkowości" = "DU/1994/591"
+"KSH" = "DU/2000/1037"
+"Kodeks pracy" = "DU/1974/141"
+"ustawa o PCC" = "DU/2000/959"
+"ustawa zasiłkowa" = "DU/1999/636"
