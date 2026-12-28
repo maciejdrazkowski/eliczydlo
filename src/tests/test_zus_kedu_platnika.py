@@ -4246,6 +4246,37 @@ def test_odrzucona_dra_platnika_nie_blokuje_poprawionego_pliku(tmp_path, conn, k
     assert odrzucony.read_bytes() == pierwszy.xml
 
 
+def test_korekta_umowy_nie_zdejmuje_chorobowego_z_pozycji_zatwierdzonej_listy(tmp_path, conn, kontekst):
+    # Zlecenie 3000,00 z dobrowolnym chorobowym, lista zatwierdzona, potem korekta umowy zdejmuje chorobowe. Pozycja niesie
+    # zakres z chwili liczenia, więc RCA dalej ma podstawę chorobową 3000,00 i składkę 73,50 (2,45 %).
+    # Ręcznie: 3000,00 × 2,45 % = 73,50. Przed poprawką DRA brała zakres z karty (bez chorobowego), więc podstawa
+    # chorobowa znikała z III.B p5 i asercja na p5 padała.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista(cfg, conn, kontekst)
+    umowa_id = _umowa(
+        cfg, conn, kontekst, imie="Jan", nazwisko="Zlecenie", pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
+        kod_tytulu="041100", kup="procent20", naleznosc_umowy_tekst="3000,00", dobrowolne_chorobowe=True,
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        brutto_tekst="3000.00", godziny_tekst=_godziny_zlecenia(conn, umowa_id, "3000.00"),
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+    uslugi_place.skoryguj_umowe_placowa(
+        cfg, conn, kontekst=kontekst, umowa_id=umowa_id, rodzaj="umowa_zlecenia", obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None, wynagradzany=True, kod_tytulu="041100", kup="procent20", pit2=False,
+        ppk="nie_uczestniczy", dobrowolne_chorobowe=False, pit2_platnikow=1, wniosek_31c=False,
+        naleznosc_umowy_tekst="3000,00",
+    )
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    blok = _blok_rca(etree.fromstring(wynik.xml), PESEL_ZLECENIUSZ)
+    assert _pole(blok, "k:B/k:p5") == "3000.00"
+    assert _pole(blok, "k:B/k:p9") == "73.50"
+
+
 def _ustaw_tryb_wakacji(monkeypatch, tryb: skladki_spoleczne.SkladkiSpoleczne) -> None:
     monkeypatch.setattr(skladki_spoleczne, "tryb_skladek_w_miesiacu", lambda conn_, miesiac, **_: tryb)
 
