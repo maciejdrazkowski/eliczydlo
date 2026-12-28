@@ -1353,7 +1353,7 @@ class EkranProfilePodatkowe(QWidget):
             self._watek,
             _POL_WPIS_KASOWY,
             polecenia.ustaw_wpis_kasowy_zawieszenia,
-            opis=f"Metoda kasowa wpisu KPiR nr {wpis}: {'tak' if wartosc else 'nie'}.",
+            opis=f"Zapisano metodę kasową wpisu KPiR nr {wpis}: {'tak' if wartosc else 'nie'}.",
             kpir_wpis_id=wpis,
             kasowy=wartosc,
         )
