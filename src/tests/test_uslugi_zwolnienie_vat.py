@@ -677,7 +677,7 @@ def test_skrzynka_przekroczony_zaczyna_od_warunku_rejestru(
         "Suma to sprzedaż z rejestru VAT, raportów kasy oraz przychodu bez faktury z KPiR albo z ewidencji ryczałtu"
     )
     assert "art. 43 ust. 1" in pozycja.zdanie
-    assert "środki trwałe" in pozycja.zdanie
+    assert "ani środków trwałych z art. 113 ust. 2" in pozycja.zdanie
     assert pozycja.naprawa.startswith("Jeżeli po wyłączeniach z art. 113 ust. 2")
     assert "Skutek sięga roku następnego" in pozycja.zdanie
 
@@ -697,7 +697,7 @@ def test_skrzynka_utrata_zaczyna_od_warunku_rejestru(conn, tmp_path: Path):
         "Suma to sprzedaż z rejestru VAT, raportów kasy oraz przychodu bez faktury z KPiR albo z ewidencji ryczałtu"
     )
     assert "art. 43 ust. 1" in pozycja.zdanie
-    assert "środki trwałe" in pozycja.zdanie
+    assert "ani środków trwałych z art. 113 ust. 2" in pozycja.zdanie
     assert pozycja.naprawa.startswith("Jeżeli po wyłączeniach z art. 113 ust. 2")
     assert "czynny podatnik" in pozycja.naprawa
 
