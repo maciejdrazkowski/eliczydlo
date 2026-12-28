@@ -179,6 +179,29 @@ def test_zwua_po_zamknieciu_przez_cli(repo, monkeypatch, capsys):
     assert "termin zgłoszenia: 2027-07-07" in capsys.readouterr().out
 
 
+def test_wspolnik_popraw_bez_do_odmawia_a_trwa_zapisuje_brak_wykreslenia(repo, monkeypatch, capsys):
+    """Poprawka okresu bez `--do` to błąd argumentu, pusty `--do` to odmowa, a `--do trwa` zapisuje okres bez
+    wykreślenia. Wcześniej brak `--do` zapisywał NULL po cichu."""
+    _wlasciciel_z_jdg(repo, monkeypatch)
+    assert _uruchom(repo, "podatki", "wspolnik-okres", "--od", "2027-03-01") == 0
+    assert _uruchom(repo, "podatki", "wspolnik-zamknij", "--do", "2027-06-30") == 0
+    numer = _zapytaj(repo, "SELECT id FROM okres_wspolnika")[0]["id"]
+    capsys.readouterr()
+    sql = "SELECT obowiazuje_do FROM okres_wspolnika"
+
+    with pytest.raises(SystemExit) as blad:
+        _uruchom(repo, "podatki", "wspolnik-popraw", "--id", str(numer), "--od", "2027-03-01")
+    assert blad.value.code == 2
+    assert _zapytaj(repo, sql)[0]["obowiazuje_do"] == "2027-06-30"
+
+    assert _uruchom(repo, "podatki", "wspolnik-popraw", "--id", str(numer), "--od", "2027-03-01", "--do", "") == 1
+    assert "BŁĄD: Podaj datę końca (RRRR-MM-DD) albo słowo trwa, gdy nie ma końca." in capsys.readouterr().out
+    assert _zapytaj(repo, sql)[0]["obowiazuje_do"] == "2027-06-30"
+
+    assert _uruchom(repo, "podatki", "wspolnik-popraw", "--id", str(numer), "--od", "2027-03-01", "--do", "trwa") == 0
+    assert _zapytaj(repo, sql)[0]["obowiazuje_do"] is None
+
+
 def test_wspolnik_bez_jdg_odmawia_przez_cli(repo, monkeypatch, capsys):
     """Kartoteka bez okresu działalności: odmowa z komunikatem i kodem wyjścia 1, bez wiersza w bazie."""
     monkeypatch.setattr("sys.stdin", io.StringIO(f"{PESEL_WLASCICIELA}\n"))

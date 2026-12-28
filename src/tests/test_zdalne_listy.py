@@ -166,6 +166,7 @@ ZAPISY_OKNA = frozenset(
         "dodaj_przychod_ryczalt",
         "skoryguj_przychod_ryczalt",
         "zapisz_jpk_ewp",
+        "potwierdz_przychod_roku_ryczalt",
         "zmien_srodowisko_ksef",
         "zrob_kopie_zapasowa",
         "usun_odliczenie_straty",
@@ -346,6 +347,8 @@ def test_odczyty_serwera_to_znany_zbior():
         "podglad_jpk_kr_pd",
         "podglad_jpk_wygenerowanego",
         "podglad_jpk_v7k_wygenerowanego",
+        "podglad_przed_jpk_v7m",
+        "podglad_przed_jpk_v7k",
         "skrot_jpk_wygenerowanego",
         "podglad_upo_wysylki",
         # PIT-11 czyta plik XML z `biezace/<rok>/pit11` na serwerze; okno zdalne bez tego odczytu odmawia.
@@ -459,7 +462,7 @@ def test_zapisy_nie_obejmuja_funkcji_niemutujacych():
 
 def test_zapisy_okna_z_inwentarza_sa_zapisami_albo_maja_zastepce():
     # Zapisy z inwentarza okna i dopisane później; wszystkie są zapisami okna i trafiają na listę `ZAPISY`.
-    assert len(ZAPISY_OKNA) == 135
+    assert len(ZAPISY_OKNA) == 136
     assert ZAPISY_OKNA <= MUTUJACE
     assert ZAPISY_OKNA <= set(UZYCIA)
     assert not sorted(ZAPISY_OKNA - set(ZAPISY) - set(ZASTEPOWANE_ZDALNIE))

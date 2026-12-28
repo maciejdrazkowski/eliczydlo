@@ -972,9 +972,12 @@ def test_potwierdzenie_v7k_idzie_kwartalnym_adapterem_z_kwotami_kwartalu(
 
         monkeypatch.setattr(polecenia, "wyslij_jpk_v7k", _zaslepka_v7k)
 
+        # Skrót zapamiętany przed wysyłką: po wyniku wysyłki ekran czyści `_wysylki` i czyta stan od nowa (`_pokaz`),
+        # więc czytanie go po `waitUntil` ścigałoby się z tym odświeżeniem.
+        skrot_pokazany = ekran._wysylki.pozycje[0].skrot
         ekran._wyslij()
         qtbot.waitUntil(lambda: len(wolania) == 1, timeout=5000)
-        assert wolania[0] == (OKRES_KWARTALU, "test", "dane_autoryzujace", ekran._wysylki.pozycje[0].skrot)
+        assert wolania[0] == (OKRES_KWARTALU, "test", "dane_autoryzujace", skrot_pokazany)
         assert wolania[0][3] is not None
         assert v7m == []
     finally:

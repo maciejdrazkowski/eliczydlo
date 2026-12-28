@@ -24,6 +24,7 @@ from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import place as uslugi_place
+from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_pit8ar_xml import _pola
 from tests.test_place_lista import PESEL_ZLECENIUSZ, _lista, _stopa, _umowa
@@ -269,6 +270,60 @@ def test_cli_pit8_nie_przyjmuje_pit8ar(tmp_path: Path) -> None:
         main(["--config", str(plik), "place", "pit8", "--rodzaj", "8AR", "--rok", "2025"])
 
     assert blad.value.code == 2
+
+
+def test_cli_pit8ar_po_odnotowaniu_zlozenia_zmieniona_kwota_odmawia(tmp_path: Path, capsys, monkeypatch) -> None:
+    # Złożenie PIT-8AR za 2025 odnotowane ze skrótem pierwszego pliku. Druga kwota w tym roku zmienia wydruk, więc
+    # program nie zapisuje drugiego zeznania pierwotnego i nie rusza złożonego pliku.
+    plik = _config_spolka(tmp_path)
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        uslugi_place.wpisz_przychod_pit8ar(
+            conn,
+            kontekst=kontekst_testowy(reason="zasiew CLI PIT-8AR"),
+            rok=2025,
+            wiersz=17,
+            miesiac=3,
+            kwota=Decimal("126.32"),
+        )
+    finally:
+        conn.close()
+    monkeypatch.setattr(cli_modul, "date", _DzisiajPoKoncuRoku2025)
+    argumenty = ["--config", str(plik), "place", "pit8ar", "zapisz", "--rok", "2025", "--terminowo", "03:tak"]
+    assert main(argumenty) == 0
+    capsys.readouterr()
+    pierwszy = sorted((tmp_path / "biezace" / "2025" / "pit8ar").glob("*-PIT-8AR_2025.xml"))
+    assert len(pierwszy) == 1
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        uslugi_zlozenia.odnotuj(
+            conn,
+            kontekst=kontekst_testowy(reason="odnotowanie złożenia PIT-8AR"),
+            kanal="inny",
+            rodzaj="PIT-8AR",
+            zlozono="2026-01-15 10:00",
+            zrodlo="recznie",
+            okres="2025",
+            plik_zlozony=pierwszy[0],
+        )
+        uslugi_place.wpisz_przychod_pit8ar(
+            conn,
+            kontekst=kontekst_testowy(reason="zmiana po złożeniu PIT-8AR"),
+            rok=2025,
+            wiersz=17,
+            miesiac=4,
+            kwota=Decimal("50"),
+        )
+    finally:
+        conn.close()
+
+    # Za kwiecień nie ma zapisanej wpłaty, więc drugi zapis podaje też jego terminowość.
+    drugi = [*argumenty[:-1], "03:tak,04:tak"]
+    assert main(drugi) == 1
+    assert "ma odnotowane złożenie" in capsys.readouterr().out
+    assert [p.name for p in sorted((tmp_path / "biezace" / "2025" / "pit8ar").glob("*-PIT-8AR_2025.xml"))] == [
+        pierwszy[0].name
+    ]
 
 
 def test_cli_zapisz_po_koncu_roku_zapisuje_plik_z_wierszem_17(tmp_path: Path, capsys, monkeypatch) -> None:

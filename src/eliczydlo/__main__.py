@@ -6219,6 +6219,25 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
     return 1 if zastrzezenie is not None else 0
 
 
+def _wypisz_podglad_jpk(podglad, *, zapis_polecenie: str) -> None:
+    """Podgląd JPK_V7M albo JPK_V7K przed zapisem: kwoty, uwagi, data wytworzenia i SHA-256. Nic nie zapisuje.
+    Ostatni wiersz to polecenie zapisu z tą samą datą i skrótem; zmienione dane odmówią zapisu."""
+    print(f"Podgląd {podglad.rodzaj} za {podglad.okres} (nic nie zapisano)")
+    print(f"  cel złożenia: {podglad.cel_zlozenia}")
+    if podglad.p_38 is None:
+        print("  kwoty deklaracji: brak, plik za ten miesiąc nie niesie deklaracji kwartalnej")
+    else:
+        print(f"  P_38 (podatek należny): {podglad.p_38}")
+        print(f"  P_48 (podatek naliczony): {podglad.p_48}")
+        print(f"  P_51 (do zapłaty): {podglad.p_51}")
+        print(f"  P_53 (nadwyżka naliczonego): {podglad.p_53}")
+    for uwaga in podglad.uwagi:
+        print(f"Uwaga: {uwaga}")
+    print(f"  data wytworzenia: {podglad.data_wytworzenia}")
+    print(f"  SHA-256: {podglad.sha256}")
+    print(f"Zapis tego pliku: {zapis_polecenie} --data-wytworzenia {podglad.data_wytworzenia} --oczekiwany-sha256 {podglad.sha256}")
+
+
 def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
     from eliczydlo.bledy import BladProgramuError
     from eliczydlo.core import config as core_config
@@ -6227,6 +6246,29 @@ def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import jpk as uslugi_jpk
 
     cfg, conn = _otworz_baze(args)
+    if args.podglad:
+        from eliczydlo.uslugi import jpk as uslugi_jpk
+
+        try:
+            podglad = uslugi_jpk.przygotuj_v7m(
+                cfg,
+                conn,
+                args.okres,
+                zwrot_termin=args.zwrot,
+                uzasadnienie=args.uzasadnienie,
+            )
+        except (KonfiguracjaError, BladProgramuError) as blad:
+            print(f"BŁĄD: {blad}")
+            conn.close()
+            return 1
+        _wypisz_podglad_jpk(
+            podglad,
+            zapis_polecenie=f"jpk v7m --okres {args.okres}"
+            + (f" --zwrot {args.zwrot}" if args.zwrot else "")
+            + (f" --uzasadnienie {shlex.quote(args.uzasadnienie)}" if args.uzasadnienie else ""),
+        )
+        conn.close()
+        return 0
     try:
         wynik = polecenia.generuj_jpk_v7m(
             cfg,
@@ -6235,6 +6277,8 @@ def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, "jpk v7m generuj"),
             zwrot_termin=args.zwrot,
             uzasadnienie=args.uzasadnienie,
+            data_wytworzenia=args.data_wytworzenia,
+            oczekiwany_sha256=args.oczekiwany_sha256,
         )
     except KonfiguracjaError as e:
         print(f"BŁĄD KONFIGURACJI: {e}")
@@ -6542,7 +6586,29 @@ def _polecenie_jpk_v7k(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import jpk as uslugi_jpk
 
     cfg, conn = _otworz_baze(args)
+    if args.podglad:
+        try:
+            podglad = uslugi_jpk.przygotuj_v7k(
+                cfg,
+                conn,
+                args.okres,
+                zwrot_termin=args.zwrot,
+                uzasadnienie=args.uzasadnienie,
+            )
+        except (KonfiguracjaError, BladProgramuError) as blad:
+            print(f"BŁĄD: {blad}")
+            conn.close()
+            return 1
+        _wypisz_podglad_jpk(
+            podglad,
+            zapis_polecenie=f"jpk v7k --okres {args.okres}"
+            + (f" --zwrot {args.zwrot}" if args.zwrot else "")
+            + (f" --uzasadnienie {shlex.quote(args.uzasadnienie)}" if args.uzasadnienie else ""),
+        )
+        conn.close()
+        return 0
     try:
+        data_wytworzenia, skrot = uslugi_jpk.zapis_z_podgladu(args.data_wytworzenia, args.oczekiwany_sha256)
         wynik = uslugi_jpk.generuj_v7k(
             cfg,
             conn,
@@ -6550,6 +6616,8 @@ def _polecenie_jpk_v7k(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, "jpk v7k generuj"),
             zwrot_termin=args.zwrot,
             uzasadnienie=args.uzasadnienie,
+            data_wytworzenia=data_wytworzenia,
+            oczekiwany_sha256=skrot,
         )
     except KonfiguracjaError as e:
         print(f"BŁĄD KONFIGURACJI: {e}")
@@ -10304,6 +10372,36 @@ def _wypisz_ulgi_pit36(ulgi) -> None:
         )
 
 
+#: Pola `zapisz_dane_pit36_z_napisow` pod nazwami parametrów. Ta sama nazwa jest flagą w `args` i kluczem
+#: w `pola_danych_pit36`, więc pole bez flagi bierze wartość zapisaną za rok i ponowny zapis nic nie kasuje.
+_POLA_DANYCH_PIT36 = (
+    "wojewodztwo", "powiat", "gmina", "miejscowosc", "kod_pocztowy", "nr_domu", "ulica", "nr_lokalu",
+    "malzonek_nip", "malzonek_imie", "malzonek_nazwisko", "malzonek_data_urodzenia", "malzonek_przychod",
+    "malzonek_koszty", "malzonek_zaliczka", "malzonek_skladki_spoleczne", "malzonek_sposob_zaliczek",
+    "stan_cywilny", "malzonek_osobno_dochod", "malzonek_osobno_skladki_spoleczne",
+)
+#: Pola małżonka, które czyści `--usun-malzonka`: wszystkie oprócz rozliczenia osobno.
+_POLA_MALZONKA_PIT36 = tuple(
+    nazwa for nazwa in _POLA_DANYCH_PIT36 if nazwa.startswith("malzonek_") and not nazwa.startswith("malzonek_osobno_")
+)
+
+
+def _wartosc_pit36(nazwa: str, args: argparse.Namespace, zapisane: dict[str, str]) -> str:
+    """Wartość pola zeznania PIT-36 przy zapisie: podana flaga (także pusta, czyli świadome wyczyszczenie), a bez
+    flagi wartość zapisana za rok. `--usun-malzonka` czyści tylko pola małżonka, a rozliczenie osobno zmienia
+    dopiero `--usun-malzonka-osobno`."""
+    flaga = getattr(args, nazwa)
+    if flaga is not None:
+        return flaga
+    if nazwa.startswith("malzonek_osobno_"):
+        usuwany = args.usun_malzonka_osobno
+    elif nazwa.startswith("malzonek_"):
+        usuwany = args.usun_malzonka
+    else:
+        usuwany = False
+    return "" if usuwany else zapisane.get(nazwa, "")
+
+
 def _polecenie_podatki_pit36_dane(args: argparse.Namespace) -> int:
     """`podatki pit36-dane ustaw|pokaz --rok RRRR`: adres zamieszkania i małżonek
     przy wspólnym rozliczeniu, których program nie zna z księgi (migracja 0120).
@@ -10315,31 +10413,16 @@ def _polecenie_podatki_pit36_dane(args: argparse.Namespace) -> int:
         if args.akcja == "pokaz":
             print(uslugi_podatki.opis_dane_pit36(cfg, conn, args.rok))
             return 0
+        if args.usun_malzonka and any(getattr(args, nazwa) is not None for nazwa in _POLA_MALZONKA_PIT36):
+            print("BŁĄD: --usun-malzonka nie łączy się z danymi małżonka (--malzonek-*). Podaj jedno z nich.")
+            return 1
+        zapisane = uslugi_podatki.pola_danych_pit36(cfg, conn, args.rok)
         uslugi_podatki.zapisz_dane_pit36_z_napisow(
             cfg,
             conn,
             args.rok,
             kontekst=_kontekst(cfg, "podatki pit36-dane ustaw"),
-            wojewodztwo=args.wojewodztwo or "",
-            powiat=args.powiat or "",
-            gmina=args.gmina or "",
-            miejscowosc=args.miejscowosc or "",
-            kod_pocztowy=args.kod_pocztowy or "",
-            nr_domu=args.nr_domu or "",
-            ulica=args.ulica or "",
-            nr_lokalu=args.nr_lokalu or "",
-            malzonek_nip=args.malzonek_nip or "",
-            malzonek_imie=args.malzonek_imie or "",
-            malzonek_nazwisko=args.malzonek_nazwisko or "",
-            malzonek_data_urodzenia=args.malzonek_data_urodzenia or "",
-            malzonek_przychod=args.malzonek_przychod or "",
-            malzonek_koszty=args.malzonek_koszty or "",
-            malzonek_zaliczka=args.malzonek_zaliczka or "",
-            malzonek_skladki_spoleczne=args.malzonek_skladki_spoleczne or "",
-            malzonek_sposob_zaliczek=args.malzonek_sposob_zaliczek or "",
-            stan_cywilny=args.stan_cywilny or "",
-            malzonek_osobno_dochod=args.malzonek_osobno_dochod or "",
-            malzonek_osobno_skladki_spoleczne=args.malzonek_osobno_skladki_spoleczne or "",
+            **{nazwa: _wartosc_pit36(nazwa, args, zapisane) for nazwa in _POLA_DANYCH_PIT36},
             usun_malzonka_osobno="tak" if args.usun_malzonka_osobno else "",
         )
     except (ValueError, RuntimeError, ArithmeticError) as e:
@@ -14420,8 +14503,21 @@ def _polecenie_podatki_wspolnik_okresy(args: argparse.Namespace) -> int:
     return 0
 
 
+def _okres_do_z_argumentu(napis: str) -> str | None:
+    """`--do` korekty okresu: data RRRR-MM-DD albo słowo `trwa`, czyli okres bez końca (None). Pusty napis to odmowa,
+    bo skrypt z pustą zmienną nie może po cichu otworzyć okresu."""
+    if napis == "trwa":
+        return None
+    if not napis.strip():
+        raise NieprawidloweDaneError(
+            "Podaj datę końca (RRRR-MM-DD) albo słowo trwa, gdy nie ma końca.",
+            kod="podatki.okres_do",
+        )
+    return napis
+
+
 def _polecenie_podatki_wspolnik_popraw(args: argparse.Namespace) -> int:
-    """`podatki wspolnik-popraw --id N --od RRRR-MM-DD [--do RRRR-MM-DD]`: poprawa dat okresu wspólnika po błędnym wpisie."""
+    """`podatki wspolnik-popraw --id N --od RRRR-MM-DD --do RRRR-MM-DD|trwa`: poprawa dat okresu wspólnika po błędnym wpisie."""
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
     cfg, conn = _otworz_baze(args)
@@ -14432,14 +14528,15 @@ def _polecenie_podatki_wspolnik_popraw(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, f"podatki wspolnik-popraw {args.id}"),
             okres_id=args.id,
             obowiazuje_od_tekst=args.od,
-            obowiazuje_do_tekst=args.do or "",
+            obowiazuje_do_tekst=_okres_do_z_argumentu(args.do) or "",
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
         conn.close()
-    print(f"Poprawiono okres wspólnika nr {id_okresu}: od {args.od}, wykreślenie {args.do or 'brak'}.")
+    koniec = "okres trwa" if args.do == "trwa" else f"wykreślenie {args.do}"
+    print(f"Poprawiono okres wspólnika nr {id_okresu}: od {args.od}, {koniec}.")
     return 0
 
 
@@ -14688,20 +14785,16 @@ def _polecenie_podatki_mzp_podstawa(args: argparse.Namespace) -> int:
     Kwota WYŁĄCZNIE do zatwierdzenia: zapis robi właściciel przez
     `podatki mzp-zapisz`."""
     from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
-    from decimal import Decimal, InvalidOperation
+    from decimal import Decimal
 
+    from eliczydlo.core.kwoty import parsuj_kwote
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
     def _kwota(napis: str | None) -> Decimal | None:
+        # Ta sama reguła kwot co w oknie i na stronie: zapis niejednoznaczny (200.000) to odmowa, nie 200 zł.
         if napis is None:
             return None
-        try:
-            return Decimal(napis.replace(" ", "").replace("zł", ""))
-        except InvalidOperation:
-            raise SystemExit(
-                f"BŁĄD: kwota „{napis}” nie jest liczbą — zapisz dziesiętnie, "
-                "np. 60000 albo 60000.00."
-            ) from None
+        return parsuj_kwote(napis.replace("zł", ""))
 
     cfg, conn = _otworz_baze(args)
     try:
@@ -15168,7 +15261,6 @@ def _polecenie_podsumowanie_email(args: argparse.Namespace) -> int:
 #: `tests/test_parytet_cli.py`.
 _POLA_USTAWIEN_FIRMY: dict[str, str] = {
     "firma.nazwa": "nazwa",
-    "firma.nip": "nip",
     "firma.regon": "regon",
     "firma.adres": "adres",
     "dzialalnosc.status_vat": "status_vat",
@@ -15183,10 +15275,11 @@ def _polecenie_ustawienia_firma(args: argparse.Namespace) -> int:
     """`ustawienia firma` — żądanie zmiany danych firmy (ekran
     Ustawienia firmy, „Zapisz zmiany”).
 
-    Tak jak w oknie, program NIE zapisuje `config.toml`: zmiana zostaje w
-    `dziennik_zdarzen`, a polecenie wypisuje fragment do ręcznego
-    wklejenia. Wartość „z” czyta `uslugi.ustawienia.dane_firmy`, ta sama
-    funkcja, z której okno wypełnia formularz."""
+    Zapisuje pola z białej listy w `config.toml` i wpis w `dziennik_zdarzen` w jednej
+    transakcji. Wartość „z” czyta `uslugi.ustawienia.dane_firmy`, ta sama funkcja, z której
+    funkcja, z której okno wypełnia formularz. Skrót pliku z tego odczytu ide do zapisu: gdy plik zmienił się w
+    międzyczasie, polecenie odmawia."""
+    from eliczydlo.bledy import KonfiguracjaError
     from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
 
     nowe: dict[str, str] = {}
@@ -15227,19 +15320,16 @@ def _polecenie_ustawienia_firma(args: argparse.Namespace) -> int:
             zmiany,
             kontekst=_kontekst(cfg, f"ustawienia firma od {args.od}"),
             obowiazuje_od_tekst=args.od,
+            oczekiwany_skrot=dane.skrot_configu,
         )
-    except UstawieniaError as e:
+    except (UstawieniaError, KonfiguracjaError) as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
         conn.close()
     for zmiana in wynik.zastosowane:
         print(f"  {zmiana.klucz}: {zmiana.z_wartosci!r} -> {zmiana.na_wartosc!r}")
-    print(
-        f"Zmiana zapisana w dzienniku zdarzeń. Program nie zmienia {wynik.sciezka_pliku} "
-        "sam — wklej do niego ręcznie:"
-    )
-    print(wynik.do_recznego_wklejenia)
+    print(f"Zapisano w {wynik.sciezka_pliku}. Poprzednia wersja: {wynik.sciezka_pliku}.poprzedni")
     return 0
 
 
@@ -16151,6 +16241,7 @@ def _polecenie_ryczalt_dodaj(args: argparse.Namespace) -> int:
             dzisiaj=dzisiaj,
             podmiot_powiazany=args.podmiot_powiazany,
             najem_prywatny=None if args.najem_prywatny is None else args.najem_prywatny == "tak",
+            mimo_powtorzenia=args.wpisz_mimo_to,
         )
     except BladProgramuError as blad:
         print(f"BŁĄD: {blad}")
@@ -16185,6 +16276,27 @@ def _polecenie_ryczalt_najem_ustaw(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(f"Ustalono cechę najmu wpisu {args.id}: {args.najem}.")
+    return 0
+
+
+def _polecenie_ryczalt_przychod_roku_potwierdz(args: argparse.Namespace) -> int:
+    """`ryczalt przychod-roku potwierdz --rok RRRR`: człowiek potwierdza, że ewidencja roku ma cały przychód z działalności,
+    choć pierwszy wpis jest po stycznii. Ta sama usługa co okno i strona (adapter
+    `klienci.polecenia.potwierdz_przychod_roku_ryczalt`)."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        polecenia.potwierdz_przychod_roku_ryczalt(
+            cfg, conn, rok=args.rok, kontekst=_kontekst(cfg, f"ryczalt: potwierdzenie przychodu roku {args.rok}")
+        )
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Potwierdzono kompletność ewidencji ryczałtu za {args.rok} r.")
     return 0
 
 
@@ -16371,6 +16483,8 @@ def _polecenie_ryczalt_zdrowotna(args: argparse.Namespace) -> int:
         conn.close()
     print(f"Przychód ewidencji narastająco do {wynik.miesiac}: {formatuj_kwote(wynik.przychod_narastajaco)} zł")
     print(f"Składka zdrowotna za {wynik.miesiac}: {formatuj_kwote(wynik.skladka)} zł")
+    if wynik.powod:
+        print(f"Powód: {wynik.powod}")
     return 0
 
 
@@ -18311,7 +18425,7 @@ def _polecenie_place_stopa_skoryguj(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, "place stopa-wypadkowa skoryguj"),
             stopa_id=args.id,
             obowiazuje_od_tekst=args.od,
-            obowiazuje_do_tekst=args.do,
+            obowiazuje_do_tekst=_okres_do_z_argumentu(args.do),
             stopa_tekst=args.stopa,
             podstawa=args.podstawa,
         )
@@ -23137,7 +23251,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "pit36-dane",
         help=(
             "dane zeznania PIT-36 za rok, których program nie zna: adres zamieszkania i małżonek "
-            "przy wspólnym rozliczeniu (`ustaw` zastępuje wpis za rok, `pokaz` wypisuje go)"
+            "przy wspólnym rozliczeniu (`ustaw` zmienia podane pola, pominięte zostają z zapisanego zeznania; `pokaz` wypisuje wpis)"
         ),
     )
     pit36_dane_parser.add_argument("akcja", choices=["ustaw", "pokaz"])
@@ -23188,6 +23302,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pit36_dane_parser.add_argument(
         "--usun-malzonka-osobno", action="store_true",
         help="usuwa zapisany dochód małżonka rozliczającego się osobno",
+    )
+    pit36_dane_parser.add_argument(
+        "--usun-malzonka", action="store_true",
+        help="usuwa dane małżonka przy wspólnym rozliczeniu (wraca rozliczenie indywidualne) razem ze sposobem "
+        "zaliczek; nie łączy się z --malzonek-*. Bez flagi zostaje wartość zapisana wcześniej",
     )
 
     # --- ulgi zeznania PIT-36 za rok (handler: _polecenie_podatki_pit36_ulgi, migracja 0218) ---
@@ -24748,6 +24867,23 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         help="pisemne uzasadnienie korekty (tylko gdy JPK za okres jest już złożony); wymagane przy nadpłacie ponad próg z art. 81 § 2b OP",
     )
+    jpk_v7m_parser.add_argument(
+        "--podglad",
+        action="store_true",
+        help="pokaż kwoty, datę wytworzenia i SHA-256 pliku, niczego nie zapisując; zapis: --data-wytworzenia i --oczekiwany-sha256",
+    )
+    jpk_v7m_parser.add_argument(
+        "--data-wytworzenia",
+        default=None,
+        metavar="ISO",
+        help="data wytworzenia z podglądu (zapis z podglądu)",
+    )
+    jpk_v7m_parser.add_argument(
+        "--oczekiwany-sha256",
+        default=None,
+        metavar="SHA256",
+        help="skrót pliku z podglądu; zapis odmawia, gdy dane zmieniły się od podglądu",
+    )
 
     jpk_wyslij_parser = jpk_sub.add_parser("wyslij", help="wyślij wygenerowany JPK_V7M do e-bramki JPK_VAT")
     jpk_wyslij_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
@@ -24807,6 +24943,23 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--uzasadnienie",
         default=None,
         help="pisemne uzasadnienie korekty (tylko gdy JPK za okres jest już złożony); wymagane przy nadpłacie ponad próg z art. 81 § 2b OP",
+    )
+    jpk_v7k_parser.add_argument(
+        "--podglad",
+        action="store_true",
+        help="pokaż kwoty kwartału, datę wytworzenia i SHA-256 pliku, niczego nie zapisując; zapis: --data-wytworzenia i --oczekiwany-sha256",
+    )
+    jpk_v7k_parser.add_argument(
+        "--data-wytworzenia",
+        default=None,
+        metavar="ISO",
+        help="data wytworzenia z podglądu (zapis z podglądu)",
+    )
+    jpk_v7k_parser.add_argument(
+        "--oczekiwany-sha256",
+        default=None,
+        metavar="SHA256",
+        help="skrót pliku z podglądu; zapis odmawia, gdy dane zmieniły się od podglądu",
     )
 
     jpk_wyslij_v7k_parser = jpk_sub.add_parser(
@@ -26924,7 +27077,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     wspolnik_popraw_parser.add_argument("--id", required=True, type=int, metavar="N", help="id okresu z `wspolnik-okresy`")
     wspolnik_popraw_parser.add_argument("--od", required=True, metavar="RRRR-MM-DD", help="dzień wpisu do KRS, włącznie")
-    wspolnik_popraw_parser.add_argument("--do", default=None, metavar="RRRR-MM-DD", help="dzień wykreślenia z KRS, włącznie; brak to okres trwający")
+    wspolnik_popraw_parser.add_argument(
+        "--do", required=True, metavar="RRRR-MM-DD|trwa",
+        help="dzień wykreślenia z KRS, włącznie; słowo trwa, gdy okres nie jest zakończony",
+    )
     wspolnik_usun_parser = podatki_sub.add_parser(
         "wspolnik-usun",
         help="usunięcie okresu wspólnika wpisanego przez pomyłkę; odmowa, gdy ZUA/ZZA/ZWUA przygotowano albo DRA złożono",
@@ -27097,7 +27253,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     ustawienia_sub = ustawienia_parser.add_subparsers(dest="ustawienia_polecenie")
     ustawienia_firma_parser = ustawienia_sub.add_parser(
-        "firma", help="zapisz żądanie zmiany danych firmy (config.toml wklejasz ręcznie)"
+        "firma", help="zapisz zmianę danych firmy w config.toml (NIP zmienia się tylko ręcznie)"
     )
     ustawienia_firma_parser.add_argument(
         "--zmien", action="append", required=True, metavar="KLUCZ=WARTOŚĆ",
@@ -27429,7 +27585,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_stopa_skoryguj.add_argument("--id", type=int, required=True, help="numer z `place stopa-wypadkowa lista`")
     place_stopa_skoryguj.add_argument("--od", required=True, metavar="RRRR-MM-DD")
-    place_stopa_skoryguj.add_argument("--do", default=None, metavar="RRRR-MM-DD", help="brak = trwa")
+    place_stopa_skoryguj.add_argument(
+        "--do", required=True, metavar="RRRR-MM-DD|trwa",
+        help="koniec stopy, włącznie; słowo trwa, gdy stopa nie ma końca",
+    )
     place_stopa_skoryguj.add_argument("--stopa", required=True, metavar="PROCENT")
     place_stopa_skoryguj.add_argument("--podstawa", required=True)
     place_stopa_sub.add_parser("lista", help="stopy płatnika, od najnowszej")
@@ -28583,6 +28742,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ryczalt_sub = ryczalt_parser.add_subparsers(dest="ryczalt_polecenie")
     ryczalt_przychod_parser = ryczalt_sub.add_parser("przychod", help="przychody w ewidencji")
     ryczalt_przychod_sub = ryczalt_przychod_parser.add_subparsers(dest="ryczalt_przychod_polecenie")
+    ryczalt_przychod_roku_parser = ryczalt_sub.add_parser(
+        "przychod-roku", help="kompletność przychodu roku przy wpłatach kwartalnych (art. 21 ust. 1b)"
+    )
+    ryczalt_przychod_roku_sub = ryczalt_przychod_roku_parser.add_subparsers(dest="ryczalt_przychod_roku_polecenie")
+    ryczalt_przychod_roku_potwierdz = ryczalt_przychod_roku_sub.add_parser(
+        "potwierdz", help="potwierdź, że ewidencja roku ma cały przychód, choć pierwszy wpis jest po stycznii"
+    )
+    ryczalt_przychod_roku_potwierdz.add_argument("--rok", type=int, required=True)
     ryczalt_dodaj = ryczalt_przychod_sub.add_parser(
         "dodaj", help="zapisz przychód z punktem art. 12 ust. 1 ustawy o zryczałtowanym podatku dochodowym"
     )
@@ -28605,6 +28772,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     ryczalt_dodaj.add_argument(
         "--data-wpisu", default=None, metavar="YYYY-MM-DD", help="data wpisu (domyślnie dziś)"
+    )
+    ryczalt_dodaj.add_argument(
+        "--wpisz-mimo-to",
+        action="store_true",
+        help="potwierdza drugi wpis tej samej faktury (ten sam numer, punkt i data uzyskania)",
     )
     ryczalt_kontrahent = ryczalt_przychod_sub.add_parser(
         "kontrahent",
@@ -30120,6 +30292,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_ryczalt_kontrahent(args)
         if args.ryczalt_polecenie == "przychod" and args.ryczalt_przychod_polecenie == "najem-ustaw":
             return _polecenie_ryczalt_najem_ustaw(args)
+        if args.ryczalt_polecenie == "przychod-roku" and args.ryczalt_przychod_roku_polecenie == "potwierdz":
+            return _polecenie_ryczalt_przychod_roku_potwierdz(args)
         if args.ryczalt_polecenie == "ewidencja":
             return _polecenie_ryczalt_ewidencja(args)
         if args.ryczalt_polecenie == "jpk-ewp":
