@@ -3870,6 +3870,7 @@ def zapisz_wplate(
     *,
     kontekst: Kontekst,
     okres_obrotowy_id: int | None = None,
+    zlozone_bez_tej_wplaty: bool = False,
 ) -> uslugi_podatki.WynikZapisuWplaty:
     """Napisy wpisane w oknie idą PROSTO do warstwy usług — parsowanie
     kwoty i daty siedzi tam, po stronie domeny (`uslugi.podatki
@@ -3886,6 +3887,7 @@ def zapisz_wplate(
         kwota_tekst=kwota_tekst,
         uwagi=uwagi,
         okres_obrotowy_id=okres_obrotowy_id,
+        zlozone_bez_tej_wplaty=zlozone_bez_tej_wplaty,
     )
 
 
@@ -3946,6 +3948,7 @@ def zapisz_wydruk_zaliczki(
         od_dzialalnosci=cfg.data_rozpoczecia,
         nip_firmy=cfg.firma_nip,
         koniec_dzialalnosci=kpir_zamkniecie_roku.koniec_dzialalnosci(conn, cfg.data_zakonczenia),
+        dzisiaj=date.today(),
     )
     rok = int(miesiac[:4])
     katalog = cfg.sciezka("biezace") / str(rok) / "deklaracje"
@@ -4931,9 +4934,10 @@ def zapisz_okres_wspolnika(
     obowiazuje_od_tekst: str,
     obowiazuje_do_tekst: str | None = None,
     tytul_skladek_tekst: str = "",
-) -> int:
+    potwierdzam_korekte_dra: bool = False,
+) -> tuple[int, tuple[str, ...]]:
     """Okno i strona: wpis do KRS jedynego wspólnika (`uslugi.podatki.zapisz_okres_wspolnika`), ta sama
-    usługa co CLI `podatki wspolnik-okres`."""
+    usługa co CLI `podatki wspolnik-okres`. Zwraca id okresu i zdania o korekcie DRA do pokazania przy zapisie."""
     return uslugi_podatki.zapisz_okres_wspolnika(
         cfg,
         conn,
@@ -4941,6 +4945,7 @@ def zapisz_okres_wspolnika(
         obowiazuje_od_tekst=obowiazuje_od_tekst,
         obowiazuje_do_tekst=obowiazuje_do_tekst or None,
         tytul_skladek_tekst=tytul_skladek_tekst,
+        potwierdzam_korekte_dra=potwierdzam_korekte_dra,
     )
 
 
@@ -4955,11 +4960,20 @@ def ustaw_tytul_skladek_wspolnika(
 
 
 def zamknij_okres_wspolnika(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, obowiazuje_do_tekst: str
-) -> int:
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    obowiazuje_do_tekst: str,
+    potwierdzam_korekte_dra: bool = False,
+) -> tuple[int, tuple[str, ...]]:
     """Okno i strona: wykreślenie z KRS w otwartym okresie wspólnika (`uslugi.podatki.zamknij_okres_wspolnika`)."""
     return uslugi_podatki.zamknij_okres_wspolnika(
-        cfg, conn, kontekst=kontekst, obowiazuje_do_tekst=obowiazuje_do_tekst
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_do_tekst=obowiazuje_do_tekst,
+        potwierdzam_korekte_dra=potwierdzam_korekte_dra,
     )
 
 
@@ -4971,8 +4985,9 @@ def popraw_okres_wspolnika(
     okres_id: int,
     obowiazuje_od_tekst: str,
     obowiazuje_do_tekst: str,
-) -> int:
-    """Okno i strona: poprawa dat okresu wspólnika (`uslugi.podatki.popraw_okres_wspolnika`), ta sama usługa co CLI
+    potwierdzam_korekte_dra: bool = False,
+) -> tuple[int, tuple[str, ...]]:
+    """Okno i strona: poprawa dat okresu wspólnika (`uslugi.podatki.popraw_okres_wspolnika`), ta sama usluga co CLI
     `podatki wspolnik-popraw`."""
     return uslugi_podatki.popraw_okres_wspolnika(
         cfg,
@@ -4981,13 +4996,23 @@ def popraw_okres_wspolnika(
         okres_id=okres_id,
         obowiazuje_od_tekst=obowiazuje_od_tekst,
         obowiazuje_do_tekst=obowiazuje_do_tekst,
+        potwierdzam_korekte_dra=potwierdzam_korekte_dra,
     )
 
 
-def usun_okres_wspolnika(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int) -> int:
+def usun_okres_wspolnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int,
+    potwierdzam_korekte_dra: bool = False,
+) -> tuple[int, tuple[str, ...]]:
     """Okno i strona: usunięcie okresu wspólnika wpisanego przez pomyłkę (`uslugi.podatki.usun_okres_wspolnika`),
     ta sama usługa co CLI `podatki wspolnik-usun`."""
-    return uslugi_podatki.usun_okres_wspolnika(cfg, conn, kontekst=kontekst, okres_id=okres_id)
+    return uslugi_podatki.usun_okres_wspolnika(
+        cfg, conn, kontekst=kontekst, okres_id=okres_id, potwierdzam_korekte_dra=potwierdzam_korekte_dra
+    )
 
 
 def lista_okresow_wspolnika(
@@ -5940,6 +5965,7 @@ def zakoncz_wspolnika_spolki(
     kontekst: Kontekst,
     wspolnik_id: int,
     obowiazuje_do: str,
+    bez_konca: bool = False,
 ) -> uslugi_spolka.Wspolnik:
     """Zakończenie udziału wspólnika: ta sama usługa co `spolka wspolnik zakoncz`."""
     return uslugi_spolka.zakoncz_wspolnika_z_napisu(
@@ -5948,6 +5974,7 @@ def zakoncz_wspolnika_spolki(
         kontekst=kontekst,
         wspolnik_id=wspolnik_id,
         obowiazuje_do=obowiazuje_do,
+        bez_konca=bez_konca,
     )
 
 

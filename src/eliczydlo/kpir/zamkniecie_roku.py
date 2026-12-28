@@ -293,7 +293,7 @@ def koniec_dzialalnosci(conn: sqlite3.Connection, data_zakonczenia: date | None)
             f"Data zakończenia działalności w configu to {data_zakonczenia.isoformat()}, a wpis przekształcenia "
             f"{wpis.isoformat()} daje koniec {koniec.isoformat()} (dzień przed wpisem). "
             "CO ZROBIĆ: popraw `data_zakonczenia` w config.toml na tę datę, albo popraw wpis poleceniem "
-            "`przeksztalcenie zapisz --data RRRR-MM-DD`.",
+            "`przeksztalcenie korekta --data RRRR-MM-DD --potwierdz \"KORYGUJ WPIS PRZEKSZTAŁCENIA\"`.",
             kod="kpir.rozjazd_konca_dzialalnosci",
         )
     return koniec
@@ -314,7 +314,7 @@ def ostatni_dzien_jdg(conn: sqlite3.Connection, rok: int) -> date:
         raise KpirError(
             f"Remanent końcowy za {rok} jest na {remanent.isoformat()}, a wpis przekształcenia na "
             f"{wpis.isoformat()}. Spis zamykający JDG idzie na dzień wpisu. CO ZROBIĆ: zrób spis na dzień "
-            "wpisu (`przeksztalcenie spis`) albo popraw wpis (`przeksztalcenie zapisz --data`).",
+            "wpisu (`przeksztalcenie spis`) albo popraw wpis (`przeksztalcenie korekta --data RRRR-MM-DD --potwierdz \"KORYGUJ WPIS PRZEKSZTAŁCENIA\"`).",
             kod="kpir.rozjazd_konca_dzialalnosci",
         )
     koniec = wpis - timedelta(days=1)
