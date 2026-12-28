@@ -1383,7 +1383,7 @@ def test_zamkniety_miesiac_zaplaty_odmawia_i_nic_nie_zapisuje(cfg, conn):
 
     assert blad.value.kod == "kpir.miesiac_zamkniety"
     assert "Nic nie zapisano" in str(blad.value)
-    assert "rozlicz poza programem" in str(blad.value)
+    assert "--koszt-poza-programem" in str(blad.value)
     assert _wiersz(conn, "SELECT prawo_do_odliczenia_importu, data_zaplaty FROM faktura_zakupu") == ("brak", None)
     assert _liczniki(conn) == przed
 
