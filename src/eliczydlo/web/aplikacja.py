@@ -14,7 +14,7 @@ Start sprawdza od razu `web.db` i bazę księgową (otwarcie przez
 `klienci.sesja.otworz_baze`), żeby brak migracji albo pliku bazy było
 widać w `journalctl` przy starcie, a nie przy pierwszym logowaniu.
 
-Każda trasa poza `/logowanie…`, `/static/…` i `/zdrowie` jest chroniona
+Każda trasa poza `/logowanie…`, `/static/…`, `/czcionki/…` i `/zdrowie` jest chroniona
 zależnościami całej aplikacji. Strona wysyła też
 sama CSP bez `unsafe-inline` (Caddy dokłada swoje nagłówki).
 """
@@ -22,11 +22,13 @@ sama CSP bez `unsafe-inline` (Caddy dokłada swoje nagłówki).
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+import eliczydlo.faktury
 from eliczydlo.bledy import BazaError, KonfiguracjaError
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.web import ekrany
@@ -118,11 +120,16 @@ def zloz_aplikacje(ust: UstawieniaWeb) -> FastAPI:
         odpowiedz = await dalej(request)
         for nazwa, wartosc in NAGLOWKI_BEZPIECZENSTWA.items():
             odpowiedz.headers[nazwa] = wartosc
-        if not request.url.path.startswith("/static/"):
+        if not request.url.path.startswith(("/static/", "/czcionki/")):
             odpowiedz.headers["Cache-Control"] = "no-store"
         return odpowiedz
 
     app.mount("/static", StaticFiles(directory=KATALOG_STATYKOW), name="static")
+    app.mount(
+        "/czcionki",
+        StaticFiles(directory=Path(eliczydlo.faktury.__file__).parent / "czcionki"),
+        name="czcionki",
+    )
     app.include_router(logowanie.router)
     app.include_router(zadania.router)
     for wpis in rejestr:

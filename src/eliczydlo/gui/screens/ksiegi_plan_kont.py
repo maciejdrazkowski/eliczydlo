@@ -207,9 +207,8 @@ class EkranPlanKont(QWidget):
 
         # Naprawa : `naglowek_ekranu`/`podtytul_ekranu` zamiast
         # `QLabel("<h2>…")` i roli „podpis" — patrz docstring obu funkcji w
-        # `gui/powloka.py`. `<h2>` bierze stopień pisma z mnożnika kroju
-        # APLIKACJI, nie z `ROZMIAR_TYTUL`, więc przełączenie JDG→spółka
-        # (inna czcionka bazowa) zmieniało wielkość samego tytułu.
+        # `gui/powloka.py`. Tytuł nie jest `<h2>`: taki tekst bierze stopień
+        # z mnożnika kroju APLIKACJI, a nie z `ROZMIAR_TYTULU_EKRANU`.
         self._naglowek = naglowek_ekranu("Plan kont")
         self._podtytul = podtytul_ekranu(_ZAKRES)
 
