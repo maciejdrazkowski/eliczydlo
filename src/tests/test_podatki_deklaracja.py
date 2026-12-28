@@ -16,7 +16,7 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import deklaracja, profil as podatki_profil, stawki, wplaty
-from tests.conftest import zasiej_zbieg_tytulow
+from tests.conftest import zasiej_koszt_kpir, zasiej_zbieg_tytulow
 
 
 @pytest.fixture
@@ -713,3 +713,40 @@ def test_zaleglosc_pokazuje_sie_w_sekcji_dopiero_po_terminie(conn: sqlite3.Conne
     assert "| Składka zdrowotna za okresy wymagalne | **432.54 zł** |" in po
     assert "| Zaliczki PIT-36L za okresy wymagalne | **868 zł** |" in po
     assert "wymagalne przed" not in po
+
+
+def test_zdanie_o_skladce_podaje_podstawe_skladki_a_nie_dochod_miesiaca(conn: sqlite3.Connection):
+    """Wydruk za luty 2026 mówi, ile dochodu wejdzie do składki marca. To jest podstawa składki
+    liczona narastająco po stratach, a nie dochód samego lutego.
+
+    Ręcznie: styczeń ma koszt 5000 zł i dochód −5000 zł, więc do składki wchodzi 0 zł. Luty ma
+    przychód 8000 zł. Dochód narastająco to −5000 + 8000 = 3000 zł, a podstawa składki za luty
+    to 3000,00 zł (pkt 4 odejmuje dochód stycznia, który wyszedł ujemny, czyli 0).
+
+    Stary kod wstawiał dochód lutego (8000 zł) do zdania, więc asercja na „3000,00 zł” pada."""
+    _profil_liniowy(conn)
+    zasiej_koszt_kpir(conn, "2026-01", 5000)
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac="2026-02",
+        data_zdarzenia=date(2026, 2, 15),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Kontrahent Testowy",
+        opis="Usługa programistyczna",
+        kwota_netto=Decimal("8000"),
+        nip_pracodawcow=[],
+    )
+
+    tresc = deklaracja.generuj_wydruk(
+        conn,
+        miesiac_startowy="2026-01",
+        miesiac_docelowy="2026-02",
+        nip_firmy="1122003017",
+        koniec_dzialalnosci=None,
+        dzisiaj=date(2026, 2, 28),
+    )
+
+    assert "Dochód za 2026-02 (3000,00 zł) wejdzie do" in tresc
+    assert "(8000 zł)" not in tresc
