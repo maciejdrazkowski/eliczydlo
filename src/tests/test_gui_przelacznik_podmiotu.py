@@ -726,6 +726,61 @@ def test_przelaczenie_w_locie_odmawia_zamiast_gubic_wynik_zapisu(qtbot, przelacz
 
 
 
+def test_przeladuj_config_czeka_na_zadanie_w_tle_i_pokazuje_komunikat(
+    qtbot, przelacznik_na_a, pomost_zadan, monkeypatch
+):
+    """Zapis danych firmy: okno czeka, aż zadanie w tle wróci do ekranu, potem wczytuje config z pliku
+    i pokazuje ekran danych firmy z komunikatem. Bez czekania wynik zapisu trafiłby w zamknięte okno."""
+    from PySide6.QtWidgets import QMessageBox
+
+    from eliczydlo.core import config_zapis
+
+    przelacznik = przelacznik_na_a
+    stary_watek = przelacznik.watek
+    okno_przed = przelacznik.okno
+    komunikaty: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        QMessageBox, "information", lambda rodzic, tytul, tekst, *a, **kw: komunikaty.append((tytul, tekst))
+    )
+    zwolnij = threading.Event()
+
+    qtbot.waitUntil(lambda: stary_watek.zadan_w_toku() == 0, timeout=10000)
+    stary_watek.wykonaj("zapis-w-locie", lambda cfg, conn, kontekst: zwolnij.wait(2), opis="test zapisu")
+    assert stary_watek.zadan_w_toku() == 1
+
+    plik = przelacznik.cfg.plik_config
+    config_zapis.zapisz_pola(
+        plik,
+        {"firma.adres": "ul. Nowa 2, 00-002 Warszawa"},
+        oczekiwany_skrot=config_zapis.skrot_configu(plik),
+    )
+
+    przelacznik.przeladuj_config("centrum_ustawienia_firmy", "Zapisano: adres siedziby.")
+
+    assert przelacznik.okno is okno_przed
+    assert okno_przed.isEnabled() is False
+
+    zwolnij.set()
+    qtbot.waitUntil(lambda: przelacznik.okno is not okno_przed, timeout=10000)
+    assert przelacznik.cfg.firma_adres == "ul. Nowa 2, 00-002 Warszawa"
+    assert komunikaty == [("Dane firmy", "Zapisano: adres siedziby.")]
+
+
+def test_przeladuj_config_przy_zlym_pliku_odmawia_i_zostawia_okno(qtbot, przelacznik_na_a):
+    przelacznik = przelacznik_na_a
+    okno_przed = przelacznik.okno
+    odmowy: list[BaseException] = []
+    przelacznik.przelaczenie_nieudane.connect(odmowy.append)
+    przelacznik.cfg.plik_config.write_text("[firma\n", encoding="utf-8")
+
+    przelacznik.przeladuj_config("centrum_ustawienia_firmy", "Zapisano: adres siedziby.")
+
+    assert przelacznik.okno is okno_przed
+    assert okno_przed.isEnabled()
+    assert len(odmowy) == 1
+    assert "Nie udało się ponownie wczytać" in str(odmowy[0])
+
+
 # --- ostrzeżenia i awarie widoczne w oknie, nie tylko zwracane z funkcji ---
 
 

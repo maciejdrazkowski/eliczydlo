@@ -24,6 +24,8 @@ czytającemu dziennik zgadywać, czy program dalej stoi na `prod`."""
 from __future__ import annotations
 
 import hashlib
+import os
+import stat
 import tomllib
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
@@ -110,7 +112,11 @@ def test_dane_firmy_czyta_pola_ustawione(cfg):
 def test_dane_firmy_zamienia_regon_liczbowy_z_toml_na_tekst(cfg):
     # `regon = 112200301` bez cudzysłowu daje w TOML liczbę. Ekran wpisuje pola przez setText, a ten
     # rzucał TypeError po nazwie i NIP, więc cały formularz zostawał pusty.
-    cfg.dane_surowe["firma"]["regon"] = 112200301
+    cfg.plik_config.write_text(
+        cfg.plik_config.read_text(encoding="utf-8").replace('regon = "123456789"', "regon = 112200301"),
+        encoding="utf-8",
+        newline="\n",
+    )
     dane = uslugi_ustawienia.dane_firmy(cfg)
     assert dane.regon == "112200301"
     assert isinstance(dane.regon, str)
@@ -459,6 +465,67 @@ def test_data_rozpoczecia_z_napisu_i_z_daty_daje_ten_sam_tekst(tmp_path, wartosc
     cfg = _konfiguracja(tmp_path, tresc)
 
     assert uslugi_ustawienia.dane_firmy(cfg).data_rozpoczecia_tekst == oczekiwany
+
+
+def test_dane_firmy_czyta_plik_a_nie_konfiguracje_w_pamieci(cfg):
+    """Formularz ma wartości i skrót z tej samej treści pliku: zmiana zrobiona poza programem widać po odczycie."""
+    cfg.plik_config.write_text(
+        cfg.plik_config.read_text(encoding="utf-8").replace('nazwa = "Kowalski.example"', 'nazwa = "Zmieniona"'),
+        encoding="utf-8",
+        newline="\n",
+    )
+    dane = uslugi_ustawienia.dane_firmy(cfg)
+    assert dane.nazwa == "Zmieniona"
+    assert dane.skrot_configu == _skrot(cfg)
+
+
+def test_wycofany_zapis_zachowuje_tryb_pliku(conn, cfg, monkeypatch):
+    """Przywrócona treść dostaje prawa oryginału, a nie umask procesu: w pliku są dane autoryzujące."""
+    os.chmod(cfg.plik_config, 0o600)
+    prawdziwa = core_transakcja.transakcja
+
+    @contextmanager
+    def z_bledem_zatwierdzenia(polaczenie):
+        with prawdziwa(polaczenie):
+            yield polaczenie
+            raise RuntimeError("zatwierdzenie nie doszlo")
+
+    monkeypatch.setattr(core_transakcja, "transakcja", z_bledem_zatwierdzenia)
+    with pytest.raises(RuntimeError):
+        uslugi_ustawienia.zapisz_dane_firmy(
+            cfg,
+            conn,
+            _zmiana(),
+            kontekst=kontekst_testowy("zapisz ustawienia"),
+            obowiazuje_od_tekst="2026-09-01",
+            oczekiwany_skrot=_skrot(cfg),
+        )
+    assert stat.S_IMODE(cfg.plik_config.stat().st_mode) == 0o600
+
+
+def test_wycofanie_nie_nadpisuje_zmiany_z_zewnatrz(conn, cfg, monkeypatch):
+    """Zatwierdzenie pada, a w międzyczasie ktoś zmienił plik: wycofanie nie cofa cudzej zmiany."""
+    obca = cfg.plik_config.read_text(encoding="utf-8").replace('nazwa = "Kowalski.example"', 'nazwa = "Obca zmiana"')
+    prawdziwa = core_transakcja.transakcja
+
+    @contextmanager
+    def z_obca_zmiana(polaczenie):
+        with prawdziwa(polaczenie):
+            yield polaczenie
+            cfg.plik_config.write_text(obca, encoding="utf-8", newline="\n")
+            raise RuntimeError("zatwierdzenie nie doszlo")
+
+    monkeypatch.setattr(core_transakcja, "transakcja", z_obca_zmiana)
+    with pytest.raises(RuntimeError):
+        uslugi_ustawienia.zapisz_dane_firmy(
+            cfg,
+            conn,
+            _zmiana(),
+            kontekst=kontekst_testowy("zapisz ustawienia"),
+            obowiazuje_od_tekst="2026-09-01",
+            oczekiwany_skrot=_skrot(cfg),
+        )
+    assert cfg.plik_config.read_text(encoding="utf-8") == obca
 
 
 def test_zwykle_wartosci_z_polskimi_znakami_i_przecinkami_przechodza(conn, cfg):

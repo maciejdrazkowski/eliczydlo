@@ -22,7 +22,6 @@ from eliczydlo.podatki import pcc as podatki_pcc
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
-from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
 from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
 from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy
 
@@ -325,7 +324,7 @@ def test_zmiana_kodu_pkd_po_potwierdzeniu_wraca_na_liste(spolka, monkeypatch):
     """Potwierdzenie dotyczy kodu z chwili potwierdzenia (docstring modułu). Po zmianie kodu w konfiguracji
     z 62.01.Z na 62.02.Z pozycja PKD wraca na listę od 1.01.2027, a potwierdzenie starego kodu nie wystarcza."""
     cfg, conn = spolka
-    monkeypatch.setattr(uslugi_ustawienia, "dane_firmy", lambda _cfg: SimpleNamespace(pkd="62.01.Z"))
+    spolka[0].dane_surowe["firma"]["pkd"] = "62.01.Z"
     uslugi_zdarzenia.potwierdz_pkd(cfg, conn, kontekst=_kontekst())
     monkeypatch.setattr(uslugi_ustawienia, "dane_firmy", lambda _cfg: SimpleNamespace(pkd="62.02.Z"))
     pozycje = {p.identyfikator for p in uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 1)).pozycje}
@@ -384,7 +383,7 @@ def test_pkd_pozycja_od_1_stycznia_2027_i_potwierdzenie(spolka, monkeypatch):
     """Przed 1.01.2027 brak pozycji. Od tego dnia pozycja, aż do potwierdzenia
     kodu z konfiguracji. Potwierdzony kod znika z listy."""
     cfg, conn = spolka
-    monkeypatch.setattr(uslugi_ustawienia, "dane_firmy", lambda _cfg: SimpleNamespace(pkd="62.01.Z"))
+    spolka[0].dane_surowe["firma"]["pkd"] = "62.01.Z"
 
     def pozycje(dzien: date) -> set[str]:
         return {p.identyfikator for p in uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzien).pozycje}
@@ -398,7 +397,7 @@ def test_pkd_pozycja_od_1_stycznia_2027_i_potwierdzenie(spolka, monkeypatch):
 
 def test_pkd_pusty_w_konfiguracji_odmawia(spolka, monkeypatch):
     cfg, conn = spolka
-    monkeypatch.setattr(uslugi_ustawienia, "dane_firmy", lambda _cfg: SimpleNamespace(pkd="  "))
+    spolka[0].dane_surowe["firma"]["pkd"] = "  "
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_zdarzenia.potwierdz_pkd(cfg, conn, kontekst=_kontekst())
     assert blad.value.kod == "podmiot.pkd_brak"
@@ -440,11 +439,21 @@ def test_zapis_zdarzenia_niesie_koperte_polecenia_w_dzienniku(spolka):
 def test_potwierdzenie_pkd_niesie_koperte_polecenia_w_dzienniku(spolka, monkeypatch):
     """Potwierdzenie PKD dostaje command_id i reason z koperty polecenia (przed poprawką puste)."""
     cfg, conn = spolka
-    monkeypatch.setattr(uslugi_ustawienia, "dane_firmy", lambda _cfg: SimpleNamespace(pkd="62.01.Z"))
+    spolka[0].dane_surowe["firma"]["pkd"] = "62.01.Z"
     kontekst = _kontekst()
     uslugi_zdarzenia.potwierdz_pkd(cfg, conn, kontekst=kontekst)
     wpis = dziennik.wpisy(conn, uslugi_zdarzenia.ENCJA_PKD)[-1]
     assert (wpis["command_id"], wpis["reason"]) == (kontekst.command_id, "zdarzenie podmiotu")
+
+
+def test_pkd_z_konfiguracji_w_pamieci_bez_pliku(spolka):
+    """Potwierdzenie PKD czyta kod z konfiguracji w pamięci: brak pliku na dysku nie jest błędem odczytu."""
+    cfg_spolka, conn = spolka
+    cfg = Konfiguracja(
+        katalog_glowny=cfg_spolka.katalog_glowny,
+        dane_surowe={"firma": {"nip": cfg_spolka.firma_nip, "pkd": "62.01.Z"}},
+    )
+    assert uslugi_zdarzenia.potwierdz_pkd(cfg, conn, kontekst=_kontekst()).pkd == "62.01.Z"
 
 
 def test_zapis_zdarzenia_odmawia_bazy_innego_podmiotu(spolka):

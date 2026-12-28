@@ -12,7 +12,9 @@ cofnięciu zielono."""
 
 from __future__ import annotations
 
+import hashlib
 import html
+import re
 
 import pytest
 
@@ -110,11 +112,8 @@ def test_zapis_adresu_i_emaila_widoczny_w_danych_i_w_dokumencie(klient, konto, c
     assert odp.status_code == 200, odp.text
     strona = klient.get(FIRMA)
     assert 'value="test@example.com"' in strona.text
-    from eliczydlo.core import config as core_config
-
-    po = core_config.wczytaj(sciezka_config=ustawienia.cfg.plik_config)
-    assert po.firma_adres == "ul. Nowa 2, 00-002 Warszawa"
-    assert po.dane_surowe["podatnik"]["email"] == "test@example.com"
+    # Adres czytamy przez stronę, tą samą drogą co ekran: plik wprost nie sprawdziłby, czy aplikacja go widzi.
+    assert 'value="ul. Nowa 2, 00-002 Warszawa"' in strona.text
 
 
 @pokrywa_mutacje("zapisz_ustawienia_firmy")
@@ -141,6 +140,37 @@ def test_zapis_firmy_nie_przeladowuje_widoku_i_nie_wystawia_nowego_tokenu(
     assert "Zapisano: nazwa firmy." in html.unescape(odp.text)
     assert "do wklejenia" not in odp.text
     bez_nowego_tokenu(odp.text)
+
+
+@pokrywa_mutacje("zapisz_ustawienia_firmy")
+def test_po_zapisie_formularz_dostaje_nowy_skrot_i_kolejny_zapis_przechodzi(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    plik = ustawienia.cfg.plik_config
+    skrot_przed = _aktualne(ustawienia, baza_ksiegowa)["skrot_configu"]
+    odp = _zapisz(
+        klient, csrf_sesji, ustawienia, baza_ksiegowa, {"firma_nazwa": "Pierwsza zmiana"}, skrot_configu=skrot_przed
+    )
+    assert "Zapisano: nazwa firmy." in html.unescape(odp.text)
+    # Odpowiedź odnawia ukryte pole skrótu (jak token), więc formularz nie zostaje z pustym, starym skrótem.
+    nowy = re.search(
+        r'<input type="hidden" id="skrot_configu" name="skrot_configu" value="([0-9a-f]{64})" hx-swap-oob="true">',
+        odp.text,
+    )
+    assert nowy and nowy.group(1) == hashlib.sha256(plik.read_bytes()).hexdigest()
+
+    odp2 = _zapisz(
+        klient,
+        csrf_sesji,
+        ustawienia,
+        baza_ksiegowa,
+        {"firma_nazwa": "Druga zmiana"},
+        token=TOKEN + "2",
+        skrot_configu=nowy.group(1),
+    )
+    assert "Zapisano: nazwa firmy." in html.unescape(odp2.text)
+    assert "zmienił się" not in odp2.text
+    assert 'nazwa = "Druga zmiana"' in plik.read_text(encoding="utf-8")
 
 
 def test_obce_pola_formularza_nie_zmieniaja_niczego(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):

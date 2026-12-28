@@ -148,6 +148,70 @@ def test_data_zapisuje_sie_jako_data_toml(tmp_path):
     assert tomllib.loads(nowe_bajty.decode("utf-8"))["dzialalnosc"]["data_zakonczenia"] == date(2026, 12, 31)
 
 
+@pytest.mark.parametrize(
+    ("klucz", "wartosc", "dozwolone"),
+    [
+        ("firma.regon", "12-34", "9 albo 14 cyfr"),
+        ("dzialalnosc.status_vat", "zwolniony", "czynny, niezarejestrowany"),
+    ],
+)
+def test_zla_wartosc_pola_odmowa_przed_zapisem_z_nazwa_i_dozwolonymi(tmp_path, klucz, wartosc, dozwolone):
+    stare = PLIK_LF.encode("utf-8")
+    plik = _plik(tmp_path, stare)
+
+    with pytest.raises(KonfiguracjaError) as blad:
+        config_zapis.zapisz_pola(plik, {klucz: wartosc}, oczekiwany_skrot=_skrot(stare))
+
+    assert klucz in str(blad.value) and dozwolone in str(blad.value)
+    assert ".config.sprawdzenie" not in str(blad.value)
+    assert plik.read_bytes() == stare
+    # Odmowa nie zostawia żadnego pliku obok configu, ani kopii, ani pliku roboczego.
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["config.toml"]
+
+
+def test_zapis_zachowuje_tryb_pliku_i_kopii(tmp_path):
+    stare = PLIK_LF.encode("utf-8")
+    plik = _plik(tmp_path, stare)
+    os.chmod(plik, 0o600)
+
+    config_zapis.zapisz_pola(plik, {"firma.adres": "ul. Nowa 2"}, oczekiwany_skrot=_skrot(stare))
+
+    poprzedni = plik.with_name(plik.name + ".poprzedni")
+    assert stat.S_IMODE(plik.stat().st_mode) == 0o600
+    # Kopia z danymi autoryzującymi JPK nie może dostać praw z umask procesu.
+    assert stat.S_IMODE(poprzedni.stat().st_mode) == 0o600
+
+
+def test_bledy_chmod_przed_podmiana_nie_zostawia_zmiany(tmp_path, monkeypatch):
+    stare = PLIK_LF.encode("utf-8")
+    plik = _plik(tmp_path, stare)
+
+    def chmod_pada(*_args, **_kwargs):
+        raise PermissionError("brak prawa")
+
+    monkeypatch.setattr(os, "chmod", chmod_pada)
+    with pytest.raises(KonfiguracjaError, match="Nic nie zostało zmienione"):
+        config_zapis.zapisz_pola(plik, {"firma.adres": "ul. Nowa 2"}, oczekiwany_skrot=_skrot(stare))
+
+    assert plik.read_bytes() == stare
+    assert not plik.with_name(plik.name + ".poprzedni").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="dowiązanie symboliczne w Windows wymaga uprawnień")
+def test_dowiazanie_symboliczne_zostaje_a_zmienia_sie_cel(tmp_path):
+    stare = PLIK_LF.encode("utf-8")
+    cel = tmp_path / "cel" / "config.toml"
+    cel.parent.mkdir()
+    cel.write_bytes(stare)
+    plik = tmp_path / "config.toml"
+    plik.symlink_to(cel)
+
+    config_zapis.zapisz_pola(plik, {"firma.adres": "ul. Nowa 2"}, oczekiwany_skrot=_skrot(stare))
+
+    assert plik.is_symlink()
+    assert b"ul. Nowa 2" in cel.read_bytes()
+
+
 def test_pliku_nie_wolno_zostawic_z_plikiem_roboczym(tmp_path):
     stare = PLIK_LF.encode("utf-8")
     plik = _plik(tmp_path, stare)

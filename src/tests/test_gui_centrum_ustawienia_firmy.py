@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import hashlib
+
 import pytest
 
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
@@ -111,6 +113,24 @@ def test_zapis_bez_zmian_nie_wysyla_polecenia(
     )
 
 
+def test_odswiez_pokazuje_plik_zmieniony_poza_programem(qtbot, watek_gotowy, pomost_zadan):
+    """Ekran otwarty, plik zmieniony w edytorze: Odśwież pokazuje nową wartość i skrót z tej samej treści,
+    więc zapis z odświeżonego formularza przechodzi zamiast kasować cudzą zmianę."""
+    cfg, watek = watek_gotowy
+    ekran = EkranCentrumUstawieniaFirmy(cfg, watek)
+    qtbot.addWidget(ekran)
+    _odswiez(qtbot, pomost_zadan, ekran)
+
+    tresc = cfg.plik_config.read_text(encoding="utf-8").replace(
+        'nazwa = "Testowa Firma"', 'nazwa = "Zmieniona z zewnątrz"'
+    )
+    cfg.plik_config.write_text(tresc, encoding="utf-8", newline="\n")
+
+    _odswiez(qtbot, pomost_zadan, ekran)
+    assert ekran._pola["firma.nazwa"].text() == "Zmieniona z zewnątrz"
+    assert ekran._dane_biezace.skrot_configu == hashlib.sha256(cfg.plik_config.read_bytes()).hexdigest()
+
+
 def test_zapis_adresu_zapisuje_plik_i_prosi_o_przeladowanie_z_komunikatem(
     qtbot, watek_gotowy, pomost_zadan
 ):
@@ -137,7 +157,7 @@ def test_zapis_adresu_zapisuje_plik_i_prosi_o_przeladowanie_z_komunikatem(
 def test_wynik_nierozstrzygniety_przy_zapisie_nie_pisze_zapisano(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch
 ):
-    """Y19-08: zapis danych firmy przez łącze kończy się `WynikNierozstrzygniety` (zapis wysłany, odpowiedzi brak).
+    """Zapis danych firmy przez łącze kończy się `WynikNierozstrzygniety` (zapis wysłany, odpowiedzi brak).
     Ekran nie może napisać „Zapisano”, tylko mówi, że wynik jest nieznany, i prosi okno o świeżą kopię."""
     cfg, watek = watek_gotowy
     ekran = EkranCentrumUstawieniaFirmy(cfg, watek)
