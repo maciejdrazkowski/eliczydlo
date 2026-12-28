@@ -25,7 +25,7 @@ from decimal import Decimal
 import pytest
 
 from eliczydlo.ksiegi import osoba
-from eliczydlo.core.kwoty import formatuj_procent, parsuj_kwote, parsuj_procent
+from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_kwote, parsuj_procent
 from eliczydlo.klienci import polecenia
 from eliczydlo.worker import petla
 from eliczydlo.klienci import sesja as sesja_bazy
@@ -85,6 +85,24 @@ def test_widok_zgadza_sie_z_adapterem(klient, konto, zegar, ustawienia, baza_ksi
     assert "zaplanowany" in szczegoly.text
     assert klient.get("/srodki-trwale?id=999").status_code == 404
     assert klient.get("/srodki-trwale?id=x").status_code == 400
+
+
+def test_umorzenie_sprzed_ksiag_widoczne_na_stronie_i_w_wartosci_netto(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Umorzenie sprzed ksiąg pokazuje się w osobnej kolumnie, a netto je odejmuje, więc różnica ma wyjaśnienie.
+    Ręcznie: wartość 6000,00 zł, umorzenie sprzed ksiąg 1200,00 zł, bez odpisów z programu: netto 4800,00 zł."""
+    srodek = _przyjmij(ustawienia, baza_ksiegowa)
+    baza_ksiegowa.execute("UPDATE srodek_trwaly SET umorzenie_bilansowe_poczatkowe = '1200.00' WHERE id = ?", (srodek,))
+    baza_ksiegowa.commit()
+    zaloguj(klient, zegar)
+
+    odp = klient.get("/srodki-trwale")
+
+    assert odp.status_code == 200
+    assert "Umorzenie sprzed ksiąg" in odp.text
+    (wiersz,) = polecenia.pobierz_srodki_trwale(ustawienia.cfg, baza_ksiegowa, kontekst=_kontekst(ustawienia))
+    assert formatuj_kwote(wiersz.umorzenie_sprzed_ksiag) == "1200,00"
+    assert formatuj_kwote(wiersz.wartosc_netto) == "4800,00"
+    assert "1 200,00 zł" in odp.text and "4 800,00 zł" in odp.text
 
 
 @pokrywa_mutacje("przyjmij_srodek_trwaly")

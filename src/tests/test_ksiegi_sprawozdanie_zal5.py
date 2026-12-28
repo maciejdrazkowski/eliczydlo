@@ -302,6 +302,9 @@ def test_kwota_na_samym_405_przy_polityce_jest_odmowa(tmp_path: Path) -> None:
         uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2027)
     assert blad.value.kod == "ksiegi.sprawozdanie_niepelne"
     assert "405.EMER" in str(blad.value)
+    # Kwota 500,00 zł leży na samym 405; z listy płac nic nie pochodzi, więc komunikat nie mówi „spoza listy płac”.
+    assert "500,00 zł" in str(blad.value)
+    assert "spoza listy" not in str(blad.value)
     conn.close()
 
 

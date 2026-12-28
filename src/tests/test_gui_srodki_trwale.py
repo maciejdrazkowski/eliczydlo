@@ -215,6 +215,22 @@ def test_model_pokazuje_wartosc_netto_i_stawke_procentowa(qtbot):
     assert model.data(model.index(0, 5), Qt.ItemDataRole.DisplayRole) == "20,00%"
     assert model.data(model.index(0, 8), Qt.ItemDataRole.DisplayRole) == "11800,00"
 
+def test_podpowiedz_netto_wyjasnia_umorzenie_sprzed_ksiag(qtbot):
+    """Netto 9 500,00 zł = 12 000,00 zł minus umorzenie sprzed ksiąg 2 400,00 zł minus odpisy z programu 100,00 zł.
+    Podpowiedź podaje wszystkie trzy kwoty, żeby różnica nie wyglądała na zgubioną."""
+    wiersz = WierszSrodkaTrwalego(
+        id=1, nazwa="Laptop", kst="491", data_przyjecia="2026-07-15",
+        wartosc_poczatkowa=Decimal("12000.00"), metoda_amortyzacji="liniowa",
+        stawka_amortyzacji_roczna=Decimal("0.20"), odpis_miesieczny=Decimal("100.00"),
+        dotychczasowe_odpisy=Decimal("100.00"), wartosc_netto=Decimal("9500.00"),
+        umorzenie_sprzed_ksiag=Decimal("2400.00"),
+    )
+    model = ModelSrodkiTrwale((wiersz,))
+    podpowiedz = model.data(model.index(0, 8), Qt.ItemDataRole.ToolTipRole)
+    assert podpowiedz == (
+        "Wartość początkowa 12000,00 zł, umorzenie sprzed ksiąg 2400,00 zł, odpisy z programu 100,00 zł."
+    )
+
 def test_przyjecie_srodka_trwalego_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
     # `tmp_path` jest tym samym obiektem, którego `watek_gotowy` użył do
     # zbudowania `sciezka_bazy` (fixture funkcyjny — jeden `tmp_path` na

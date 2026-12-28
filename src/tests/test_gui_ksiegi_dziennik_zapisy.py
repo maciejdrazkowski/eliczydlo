@@ -728,3 +728,34 @@ def test_storno_wplaty_zostajacej_w_rejestrze_pokazuje_zdanie_w_komunikacie(
         "Storno zapisane jako osobny dekret; kwoty dekretu zostały zdjęte z kont. "
         "Wpłata 7 zostaje w rejestrze i zapłatę trzeba zaksięgować ponownie."
     ]
+
+
+def test_blad_odczytu_zdania_po_stornie_zdejmuje_zaslone_i_mowi_ze_storno_zapisane(
+    qtbot, przygotuj, pomost_zadan, monkeypatch
+):
+    """Storno się zapisało, a odczyt zdania o wpłacie padł (np. zerwane łącze). Zasłona „Zapisywanie…” ma zejść,
+    przyciski mają wrócić do stanu aktywnego, a komunikat mówi, że storno jest w dzienniku i że nie wiadomo, czy wpłata
+    zostaje. Bez obsługi błędu zasłona zostawała, a błąd szedł do domyślnego odbiorcy bez komunikatu o stornie.
+    Ręcznie: dekret stornowany w bazie (1 dekret), komunikat zawiera jedno zdanie o stornie i jedno o sprawdzeniu."""
+    cfg, watek, sciezka_bazy = przygotuj(z_ksiegami=True)
+    ekran = EkranDziennik(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, pomost_zadan, ekran)
+    ekran._tabela.selectRow(2)
+    stornowane_przed = _zapytaj(sciezka_bazy, "SELECT count(*) FROM dekret WHERE status = 'stornowany'")[0][0]
+
+    def zdanie_pada(*_args, **_kwargs):
+        raise RuntimeError("łącze zerwane w teście")
+
+    monkeypatch.setattr(polecenia_modul, "zdanie_o_wplacie_po_stornie", zdanie_pada)
+    _formularz_zaakceptowany(monkeypatch, {"data_zaksiegowania_tekst": f"{ROK}-06-30", "opis_storna": "Storno wpłaty"})
+    komunikaty = _przechwyc(monkeypatch, ekran_modul, "information")
+
+    ekran.storno()
+
+    qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
+    qtbot.waitUntil(lambda: ekran._przycisk_odswiez.isEnabled() and not ekran._zaslona.isVisibleTo(ekran), timeout=5000)
+    assert _zapytaj(sciezka_bazy, "SELECT count(*) FROM dekret WHERE status = 'stornowany'")[0][0] == stornowane_przed + 1
+    assert len(komunikaty) == 1
+    assert komunikaty[0].startswith("Storno zapisane jako osobny dekret")
+    assert "Nie udało się sprawdzić, czy wpłata zostaje w rejestrze" in komunikaty[0]

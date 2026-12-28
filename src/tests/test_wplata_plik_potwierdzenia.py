@@ -185,7 +185,9 @@ def test_plik_innej_wplaty_to_odmowa_z_jej_numerem(repo, capsys):
 # --- Poprawki, ciąg dalszy ------------------------------------------------
 
 
-def test_usuniecie_wplaty_z_potwierdzeniem_odmawia_i_zostawia_wiersz_i_plik(repo, capsys):
+def test_usuniecie_wplaty_z_potwierdzeniem_usuwa_wiersz_a_plik_zostaje_w_rejestrze(repo, capsys):
+    """Potwierdzenie przelewu nie blokuje usunięcia wpłaty bez zeznania i bez wpisu KPiR: wiersz znika, a plik zostaje
+    w rejestrze dokumentów (jak w oknie i na stronie). Ręcznie: wpłata 100,50 zł, bez zeznania i bez wpisu KPiR."""
     potwierdzenie = repo / "potwierdzenie.pdf"
     potwierdzenie.write_bytes(b"%PDF przelew")
     assert _dodaj(repo, "--plik", str(potwierdzenie)) == 0
@@ -197,21 +199,17 @@ def test_usuniecie_wplaty_z_potwierdzeniem_odmawia_i_zostawia_wiersz_i_plik(repo
         conn.close()
     capsys.readouterr()
 
-    assert _uruchom(repo, "podatki", "wplata", "usun", "--id", str(wpl.id)) == 1
-    assert "CO ZROBIĆ" in capsys.readouterr().out
+    assert _uruchom(repo, "podatki", "wplata", "usun", "--id", str(wpl.id)) == 0
+    assert f"Usunięto wpłatę nr {wpl.id}." in capsys.readouterr().out
 
     _cfg, conn = _baza(repo)
     try:
-        (zostala,) = wplaty.lista(conn)
-        assert zostala.dokument_id == wpl.dokument_id
+        assert len(wplaty.lista(conn)) == 0
         dokument = dokumenty_model.po_id(conn, wpl.dokument_id)
         assert dokument is not None and dokument.sciezka == dokument_przed.sciezka
         assert conn.execute(
-            "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'dokument_odwiazany'"
-        ).fetchone()[0] == 0
-        assert conn.execute(
             "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'wplata_usunieta'"
-        ).fetchone()[0] == 0
+        ).fetchone()[0] == 1
     finally:
         conn.close()
 

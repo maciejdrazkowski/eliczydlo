@@ -638,7 +638,7 @@ def test_storno_dekretu_wplaty_skladek_bez_pliku_odmawia_przed_zapisem(spolka):
     assert saldo_po == saldo_przed
 
 
-def test_storno_dekretu_wplaty_z_potwierdzeniem_przechodzi_i_zostawia_wplate(spolka, monkeypatch):
+def test_storno_dekretu_wplaty_z_wpisem_kpir_przechodzi_i_zostawia_wplate(spolka, monkeypatch):
     """Gdy wpłaty nie da się usunąć (tu: odmowa z `_sprawdz_usuniecie_wplaty`), storno przechodzi, a wpłata zostaje
     w rejestrze z dekretem stornowanym. Opis storna i dziennik zdarzeń mówią, że zapłatę trzeba zaksięgować ponownie."""
     cfg, conn = spolka
@@ -648,16 +648,18 @@ def test_storno_dekretu_wplaty_z_potwierdzeniem_przechodzi_i_zostawia_wplate(spo
 
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
-    def _potwierdzenie(conn_, wplata):
-        raise NieprawidloweDaneError("Wpłata ma potwierdzenie przelewu.", kod="podatki.wplata_z_potwierdzeniem")
+    def _wpis_kpir(conn_, wplata):
+        raise NieprawidloweDaneError(
+            "Wpłata ma wpis KPiR kol. 15. Program nie usuwa ani nie cofa tej wpłaty.", kod="podatki.wplata_wpis_kpir"
+        )
 
-    monkeypatch.setattr(uslugi_podatki, "_sprawdz_usuniecie_wplaty", _potwierdzenie)
+    monkeypatch.setattr(uslugi_podatki, "_sprawdz_usuniecie_wplaty", _wpis_kpir)
     storno_id = uslugi_ksiegi.stornuj_dekret(
         conn,
-        kontekst=kontekst_testowy("storno wpłaty z potwierdzeniem"),
+        kontekst=kontekst_testowy("storno wpłaty z wpisem KPiR"),
         dekret_id=dekret_id,
         data_zaksiegowania=date(2026, 12, 16),
-        opis="storno wpłaty z potwierdzeniem",
+        opis="storno wpłaty z wpisem KPiR",
     )
 
     assert ksiegi_dziennik.dekret(conn, dekret_id)["status"] == "stornowany"
@@ -673,8 +675,8 @@ def test_storno_dekretu_wplaty_z_potwierdzeniem_przechodzi_i_zostawia_wplate(spo
 
 
 def test_zdanie_o_wplacie_po_stornie_podaje_wplate_ktora_zostaje(spolka, monkeypatch):
-    """Wpłata składek 3815,67 zł zaksięgowana dekretem, potwierdzenie przelewu uniemożliwia jej usunięcie (odmowa
-    `_sprawdz_usuniecie_wplaty` podmieniona). Storno przechodzi, a wpłata dalej wskazuje stornowany dekret, więc odczyt
+    """Wpłata składek 3815,67 zł zaksięgowana dekretem, a jej usunięcie odmawia z powodu wpisu KPiR (odmowa
+    `_sprawdz_usuniecie_wplaty` podmieniona; potwierdzenie przelewu nie blokuje usunięcia). Storno przechodzi, a wpłata dalej wskazuje stornowany dekret, więc odczyt
     po stornie zwraca zdanie z jej numerem: „Wpłata N zostaje w rejestrze i zapłatę trzeba zaksięgować ponownie.”
     Dla dekretu bez wpłaty, a także dla dekretu niestornowanego, odczyt zwraca None."""
     cfg, conn = spolka
@@ -684,17 +686,19 @@ def test_zdanie_o_wplacie_po_stornie_podaje_wplate_ktora_zostaje(spolka, monkeyp
 
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
-    def _potwierdzenie(conn_, wplata):
-        raise NieprawidloweDaneError("Wpłata ma potwierdzenie przelewu.", kod="podatki.wplata_z_potwierdzeniem")
+    def _wpis_kpir(conn_, wplata):
+        raise NieprawidloweDaneError(
+            "Wpłata ma wpis KPiR kol. 15. Program nie usuwa ani nie cofa tej wpłaty.", kod="podatki.wplata_wpis_kpir"
+        )
 
-    monkeypatch.setattr(uslugi_podatki, "_sprawdz_usuniecie_wplaty", _potwierdzenie)
+    monkeypatch.setattr(uslugi_podatki, "_sprawdz_usuniecie_wplaty", _wpis_kpir)
     assert uslugi_ksiegi.zdanie_o_wplacie_po_stornie(conn, dekret_id) is None
     uslugi_ksiegi.stornuj_dekret(
         conn,
-        kontekst=kontekst_testowy("storno wpłaty z potwierdzeniem"),
+        kontekst=kontekst_testowy("storno wpłaty z wpisem KPiR"),
         dekret_id=dekret_id,
         data_zaksiegowania=date(2026, 12, 16),
-        opis="storno wpłaty z potwierdzeniem",
+        opis="storno wpłaty z wpisem KPiR",
     )
 
     assert uslugi_ksiegi.zdanie_o_wplacie_po_stornie(conn, dekret_id) == (
