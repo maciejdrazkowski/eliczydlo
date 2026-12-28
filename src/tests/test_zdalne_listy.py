@@ -103,6 +103,7 @@ ZAPISY_OKNA = frozenset(
         "ustaw_date_dokumentu",
         "ustaw_podstawe_chorobowej_pozycji",
         "ustaw_rachunek_domyslny",
+        "ustaw_rachunek_vat",
         "ustaw_rodzaj_zal15_faktury",
         "ustaw_znacznik_fep",
         "zakoncz_znacznik_fep",
