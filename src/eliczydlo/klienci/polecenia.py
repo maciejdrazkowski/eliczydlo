@@ -4759,6 +4759,26 @@ def dezaktywuj_osobe_ubezpieczenia(
     )
 
 
+def popraw_osobe_ubezpieczenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    ubezpieczony_id: int,
+    imie: str,
+    nazwisko: str,
+) -> str:
+    """Poprawka imienia i nazwiska osoby (CLI `podatki osoba-popraw`, okno, strona). Zwraca komunikat."""
+    return uslugi_podatki.popraw_osobe_ubezpieczenia(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        ubezpieczony_id=ubezpieczony_id,
+        imie=imie,
+        nazwisko=nazwisko,
+    )
+
+
 def przywroc_osobe_ubezpieczenia(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -4815,6 +4835,24 @@ def popraw_podstawe_okresu(
     )
 
 
+def usun_okres_ubezpieczenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int,
+    potwierdzam_korekte_dra: bool,
+) -> str:
+    """Usunięcie okresu ubezpieczenia wpisanego przez pomyłkę (CLI `podatki okres-usun`, okno, strona). Zwraca komunikat."""
+    return uslugi_podatki.usun_okres_ubezpieczenia(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        okres_id=okres_id,
+        potwierdzam_korekte_dra=potwierdzam_korekte_dra,
+    )
+
+
 def usun_ulge_skladkowa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -4864,10 +4902,12 @@ def zapisz_podstawe_etatu(
     miesiac_od: str,
     miesiac_do: str | None,
     kwota_tekst: str,
-) -> int:
+    potwierdzam_korekte_dra: bool = False,
+) -> str:
     """Podstawa emerytalna i rentowa z etatu za miesiące: okno profilu, strona i
     CLI `podatki podstawa-etatu` przechodzą przez ten adapter. Kartoteka podstaw
-    jest niezależna od okresów ubezpieczenia, bo kwota zmienia się co rok."""
+    jest niezależna od okresów ubezpieczenia, bo kwota zmienia się co rok. Zwraca
+    komunikat z miesiącami do korekty DRA."""
     return uslugi_podatki.zapisz_podstawe_etatu(
         cfg,
         conn,
@@ -4876,6 +4916,50 @@ def zapisz_podstawe_etatu(
         miesiac_od=miesiac_od,
         miesiac_do=miesiac_do,
         kwota_tekst=kwota_tekst,
+        potwierdzam_korekte_dra=potwierdzam_korekte_dra,
+    )
+
+
+def popraw_podstawe_etatu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okno_id: int,
+    miesiac_od: str,
+    miesiac_do: str | None,
+    kwota_tekst: str,
+    potwierdzam_korekte_dra: bool = False,
+) -> str:
+    """Poprawka okna podstawy z etatu: miesiące i kwota (CLI `podatki podstawa-etatu-popraw`, okno, strona). Zwraca komunikat."""
+    return uslugi_podatki.popraw_podstawe_etatu(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        okno_id=okno_id,
+        miesiac_od=miesiac_od,
+        miesiac_do=miesiac_do,
+        kwota_tekst=kwota_tekst,
+        potwierdzam_korekte_dra=potwierdzam_korekte_dra,
+    )
+
+
+def usun_podstawe_etatu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okno_id: int,
+    potwierdzam_korekte_dra: bool = False,
+) -> str:
+    """Usunięcie okna podstawy z etatu wpisanego przez pomyłkę (CLI `podatki podstawa-etatu-usun`, okno, strona).
+    Zwraca komunikat."""
+    return uslugi_podatki.usun_podstawe_etatu(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        okno_id=okno_id,
+        potwierdzam_korekte_dra=potwierdzam_korekte_dra,
     )
 
 
@@ -4915,15 +4999,17 @@ def zapisz_skladke_reczna(
     kontekst: Kontekst,
     miesiac: str,
     kwota_tekst: str,
-) -> int:
+    potwierdzam_korekte_dra: bool = False,
+) -> str:
     """Składka za pierwszy niepełny miesiąc wpisana ręcznie: okno, strona i
-    CLI `podatki skladka-reczna` przechodzą przez ten adapter."""
+    CLI `podatki skladka-reczna` przechodzą przez ten adapter. Zwraca komunikat z korektą DRA."""
     return uslugi_podatki.zapisz_skladke_reczna(
         cfg,
         conn,
         kontekst=kontekst,
         miesiac=miesiac,
         kwota_tekst=kwota_tekst,
+        potwierdzam_korekte_dra=potwierdzam_korekte_dra,
     )
 
 
@@ -5077,13 +5163,14 @@ def zapisz_ulge_skladkowa(
     obowiazuje_do_tekst: str | None,
     podstawa_prawna: str,
     byly_pracodawca: bool | None,
-) -> int:
+    potwierdzam_korekte_dra: bool = False,
+) -> str:
     """„+ Dodaj ulgę" — TRZECIA i ostatnia z osobnych
     czynności właściciela w tej kartotece: osoba -> okres -> ulga, każda
     swoim przyciskiem, nigdy jedna pod etykietą innej (ten sam test
     uczciwości, którym rozstrzygnęło „Dodaj profil" vs „Zaplanuj
     zmianę"). `podatki.ulga`/`podatki.ulga_przekracza_limit`/
-    `podatki.brak_reguly` przechodzą bez zmian."""
+    `podatki.brak_reguly` przechodzą bez zmian. Zwraca komunikat z miesiącami do korekty DRA."""
     return uslugi_podatki.zapisz_ulge_skladkowa(
         cfg,
         conn,
@@ -5094,6 +5181,7 @@ def zapisz_ulge_skladkowa(
         obowiazuje_do_tekst=obowiazuje_do_tekst,
         podstawa_prawna=podstawa_prawna,
         byly_pracodawca=byly_pracodawca,
+        potwierdzam_korekte_dra=potwierdzam_korekte_dra,
     )
 
 
@@ -12329,6 +12417,7 @@ def policz_zaliczke_cit(
             "okres zakłada polecenie `ksiegi okres otworz`."
         )
     wynik = uslugi_cit.zaliczka(cfg, conn, okres_id=okres.id, miesiac=miesiac)
+    miesiace = uslugi_cit.miesiace_do_zaksiegowania(conn, okres_id=okres.id, miesiac=miesiac)
     return DaneZaliczkiCit(
         miesiac=wynik.miesiac,
         status_podatnika=WYBORY_STATUSU_CIT[wynik.status_podatnika],
@@ -12340,7 +12429,7 @@ def policz_zaliczke_cit(
         podatek_narastajaco=formatuj_kwote(wynik.podatek_narastajaco),
         zaplacono=formatuj_kwote(wynik.zaplacono),
         do_zaplaty=formatuj_kwote(wynik.do_zaplaty),
-        miesiace_do_zaksiegowania=", ".join(wynik.miesiace_do_zaksiegowania) or "brak",
+        miesiace_do_zaksiegowania=", ".join(miesiace) or "brak",
         wersja_regul=wynik.wersja_regul,
     )
 
