@@ -1400,6 +1400,21 @@ def dodaj_korekte_importu_uslug(
                     "zwolniona u usługodawcy), więc nie ma czego korygować notą.",
                     kod="rejestr_vat.korekta_importu_nie_import",
                 )
+            # Literówka w dacie noty ustawia ją w innym miesiącu niż import (np. rok 2025 zamiast 2026): nota trafiłaby
+            # do rejestru przed powstaniem importu albo otrzymana przed wystawieniem. Odmowa przed zapisem.
+            obowiazek_pierwotnej = pierwotna["data_obowiazku"]
+            if obowiazek_pierwotnej and data_przyczyny < date.fromisoformat(obowiazek_pierwotnej):
+                raise NieprawidloweDaneError(
+                    f"Data przyczyny {data_przyczyny.isoformat()} jest przed obowiązkiem podatkowym importu "
+                    f"({obowiazek_pierwotnej}). Popraw datę przyczyny; nic nie zapisano.",
+                    kod="rejestr_vat.korekta_importu_data",
+                )
+            if data_otrzymania < data_wystawienia:
+                raise NieprawidloweDaneError(
+                    f"Data otrzymania {data_otrzymania.isoformat()} jest przed datą wystawienia noty "
+                    f"({data_wystawienia.isoformat()}). Popraw daty; nic nie zapisano.",
+                    kod="rejestr_vat.korekta_importu_data",
+                )
             if pierwotna["koryguje_faktura_zakupu_id"] is not None:
                 raise NieprawidloweDaneError(
                     "Notę wystawia się do faktury pierwotnej, nie do innej noty.", kod="rejestr_vat.korekta_importu_nota"
