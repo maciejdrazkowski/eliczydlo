@@ -379,8 +379,8 @@ def komunikat_kosztu(
     Wyłączenie liczy się w miesiącu zlecenia przelewu (art. 22p ust. 2 PIT, art. 15d ust. 2 CIT), a dla zapłaty bez
     rachunku w miesiącu zapłaty. Komunikat nie ocenia
     rachunku spoza wykazu z płatnością MPP (`Platnosc.zaplata_mpp`): ustawa tych przepisów wtedy nie stosuje
-    (art. 22p ust. 4 pkt 3 PIT). Sam warunek MPP jako odrębny koszt (art. 22p ust. 1 pkt 3 w brzmieniu
-    do 31.12.2026) nie jest tu oceniany; to osobna kontrola przelewu."""
+    (art. 22p ust. 4 pkt 3 PIT). Obowiązek MPP zapłacony zwykłym przelewem (art. 22p ust. 1 pkt 3 w brzmieniu
+    do 31.12.2026) jest oceniany osobno: zdanie o nim wynika z flagi `poza_obowiazkowym_mpp`, kwoty nie dolicza."""
     prog = rejestr_regul.wartosc(rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI, data_wystawienia)
     if brutto <= prog:
         return KomunikatKosztu(
@@ -476,7 +476,7 @@ def komunikat_kosztu(
     if przed_zmiana:
         zasada = (
             "Faktura wystawiona przed 1.01.2027: stosuje się art. 22p ust. 1 "
-            "pkt 1 i 2 ustawy o PIT w brzmieniu do 31.12.2026 (art. 3 ust. 2 "
+            "pkt 1–3 ustawy o PIT w brzmieniu do 31.12.2026 (art. 3 ust. 2 "
             "DU/2026/1371)."
         )
     else:
