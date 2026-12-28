@@ -1802,7 +1802,9 @@ def test_zapisz_odnosniki_z_nieprzyjetym_starym_zapisuje_tylko_wpis_nowego_aktu(
     assert stan[ELI_PIT].odnosniki == stan_pit.odnosniki
     assert stan[ELI_PIT].z_dnia is None
     assert stan[ELI_PIT].w_zyciu_od is None
-    assert stan[eli_vat] == stan_vat
+    assert stan[eli_vat].odnosniki == stan_vat.odnosniki
+    assert stan[eli_vat].z_dnia is None
+    assert stan[eli_vat].w_zyciu_od is None
     assert stan[eli_nowy] == sprawdz_przepisy.StanAktu("1966-06-17", "1966-07-01", frozenset({"DU/2026/1902"}))
     # Wpisy starych aktów to ciąg bajtów między nawiasami pliku; po dopisaniu nowego wpisu ten ciąg zostaje w pliku.
     assert przed[len("{\n") : -len("}\n")] in nowy
