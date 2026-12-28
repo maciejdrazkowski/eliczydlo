@@ -28,7 +28,8 @@ from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
-from eliczydlo.core.transakcja import transakcja
+from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
+from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi import model as ksiegi_model
@@ -74,6 +75,7 @@ from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.terminarz.swieta import swieta_ustawowe
+from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi.kpir import wymagaj_przed_zakonczeniem
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.zlozenia import model as zlozenia_model
@@ -1944,7 +1946,12 @@ def ustaw_zwolnienie_art21(
 
 
 def potwierdz_ciaglosc_zgloszenia_iwa(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok_tekst: str
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok_tekst: str,
+    dzisiaj: date | None = None,
 ) -> None:
     """Człowiek potwierdza, że płatnik był zgłoszony w ZUS nieprzerwanie od 1 stycznia do 31 grudnia
     roku i przez co najmniej 1 dzień w styczniu (art. 31 ust. 7 ustawy o ubezpieczeniach wypadkowych).
@@ -1954,6 +1961,12 @@ def potwierdz_ciaglosc_zgloszenia_iwa(
     if len(tekst) != 4 or not tekst.isdigit() or not 2000 <= int(tekst) <= 2999:
         raise NieprawidloweDaneError("Rok to cztery cyfry, np. 2027.", kod="place.rok")
     rok = int(tekst)
+    dzis = dzisiaj if dzisiaj is not None else date.today()
+    if rok >= dzis.year:
+        raise NieprawidloweDaneError(
+            f"Rok {rok} się jeszcze nie skończył (dziś {dzis:%d.%m.%Y}). Ciągłość potwierdza się po 31.12.{rok}, czyli po zakończeniu roku.",
+            kod="place.iwa",
+        )
     with operacja(conn, kontekst), transakcja(conn):
         if rok in kartoteka.lata_z_potwierdzona_ciagloscia(conn):
             raise NieprawidloweDaneError(
@@ -4303,7 +4316,7 @@ def zakoncz_znacznik_fep(
     kontekst: Kontekst,
     umowa_id: int,
     do_dnia_tekst: str,
-) -> None:
+) -> WynikZmiany:
     """Ostatni dzień obowiązku FEP (art. 35 ust. 2 ustawy o emeryturach pomostowych: ustaje z dniem zaprzestania
     pracy w szczególnych warunkach). Ta sama funkcja w CLI, oknie i na stronie. Odmawia bez zapisu, gdy osoba
     nie ma znacznika, gdy umowa nie jest umową o pracę albo gdy dzień końca wypada przed dniem początku."""
@@ -4327,6 +4340,7 @@ def zakoncz_znacznik_fep(
             f"Do dnia {do_dnia.isoformat()} wypada przed dniem początku znacznika ({znacznik.od_dnia.isoformat()}).",
             kod="place.fep",
         )
+    naleznosci = _naleznosci_fep_po_zakonczeniu(conn, umowa.ubezpieczony_id, do_dnia)
     with operacja(conn, kontekst), transakcja(conn):
         place_fep.zakoncz(conn, ubezpieczony_id=umowa.ubezpieczony_id, do_dnia=do_dnia)
         dziennik.zapisz(
@@ -4344,6 +4358,58 @@ def zakoncz_znacznik_fep(
                 "do_dnia": do_dnia.isoformat(),
             },
         )
+    return WynikZmiany(uwagi=tuple(_uwaga_fep_po_zakonczeniu(*n, do_dnia=do_dnia) for n in naleznosci))
+
+
+def _naleznosci_fep_po_zakonczeniu(
+    conn: sqlite3.Connection, ubezpieczony_id: int, do_dnia: date
+) -> list[tuple[str, str, bool]]:
+    """Zatwierdzone należności osoby ze składką FEP, które zostają po zakończeniu znacznika `do_dnia`: (miesiąc
+    należności, miesiąc wypłaty, czy to miesiąc `do_dnia`). Składka za miesiąc po `do_dnia` jest nadpłacona. Miesiąc
+    `do_dnia` wchodzi tylko wtedy, gdy którakolwiek umowa o pracę tej osoby trwa w nim po `do_dnia`, bo wtedy jego składka
+    była objęta FEP tylko częściowo. Liczy się każda umowa osoby, nie tylko ta z zakończenia."""
+    do_miesiac = do_dnia.strftime("%Y-%m")
+    _, koniec_miesiaca = kartoteka.granice_miesiaca(do_miesiac)
+    trwa_po_dniu = do_dnia < koniec_miesiaca and _umowa_o_prace_trwa_po(
+        conn, ubezpieczony_id, do_dnia, koniec_miesiaca
+    )
+    wynik: list[tuple[str, str, bool]] = []
+    for miesiac, wyplata in lista_plac.zatwierdzone_naleznosci_fep_osoby(conn, ubezpieczony_id):
+        if miesiac < do_miesiac:
+            continue
+        w_miesiacu_zakonczenia = miesiac == do_miesiac
+        if w_miesiacu_zakonczenia and not trwa_po_dniu:
+            continue
+        wynik.append((miesiac, wyplata, w_miesiacu_zakonczenia))
+    return wynik
+
+
+def _umowa_o_prace_trwa_po(
+    conn: sqlite3.Connection, ubezpieczony_id: int, do_dnia: date, koniec_miesiaca: date
+) -> bool:
+    """Czy osoba ma umowę o pracę, która obowiązuje w dniach po `do_dnia` do końca miesiąca `koniec_miesiaca`."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM umowa_placowa WHERE ubezpieczony_id = ? AND rodzaj = 'umowa_o_prace' "
+            "AND obowiazuje_od <= ? AND (obowiazuje_do IS NULL OR obowiazuje_do > ?) LIMIT 1",
+            (ubezpieczony_id, koniec_miesiaca.isoformat(), do_dnia.isoformat()),
+        ).fetchone()
+        is not None
+    )
+
+
+def _uwaga_fep_po_zakonczeniu(miesiac: str, wyplata: str, w_miesiacu_zakonczenia: bool, *, do_dnia: date) -> str:
+    """Tekst uwagi dla jednej należności. Podaje miesiąc wypłaty, bo za niego koryguje się DRA w ePłatniku."""
+    if w_miesiacu_zakonczenia:
+        return (
+            f"Składkę FEP za {miesiac} trzeba sprawdzić: znacznik kończy się {do_dnia:%d.%m.%Y}, przed końcem miesiąca, "
+            f"a lista za {miesiac} (wypłata w {wyplata}) ma składkę FEP. Jeśli jest za duża, skoryguj DRA za {wyplata} "
+            "w ePłatniku."
+        )
+    return (
+        f"Lista za {miesiac} (wypłata w {wyplata}) ma składkę FEP, a znacznik kończy się {do_dnia:%d.%m.%Y}: "
+        f"składka nadpłacona, potrzebna korekta DRA za {wyplata} w ePłatniku."
+    )
 
 
 def _fep_za_miesiac(
@@ -7709,6 +7775,7 @@ def zaksieguj_liste_plac(
             _ujmij_pozna_wyplate(
                 conn, kontekst=kontekst, lista=lista, pozycje=pozycje, opis=opis, dekret_id=dekret_id
             )
+            po_zatwierdzeniu(conn, lambda: eksportuj_po_zmianie(cfg, conn, ostatni.year))
         return
 
     wpis_pracownikow, wpis_zlecen = _wpisy_kpir_listy(conn, lista, pozycje)
@@ -7732,6 +7799,8 @@ def zaksieguj_liste_plac(
         lista_plac.ustaw_wpisy_kpir(
             conn, lista_id, pracownikow_id=id_pracownikow, zlecenia_id=id_zlecen
         )
+        lata = sorted({wpis.dzien.year for wpis in (wpis_pracownikow, wpis_zlecen) if wpis is not None})
+        po_zatwierdzeniu(conn, lambda: eksportuj_po_zmianie(cfg, conn, *lata))
 
 
 @dataclass(frozen=True)
@@ -9600,11 +9669,8 @@ def zapisz_pit4r(
     uslugi_zlozenia.sprawdz_ponowne_zlozenie(
         conn, warunek=zlozenia_model.WARUNEK_PIT4R, dokument="PIT-4R", rok=rok, xml=xml, wydruk=wydruk
     )
-    katalog = cfg.sciezka("biezace") / str(rok) / "pit4r"
-    sciezka = katalog / f"{skrot[:12]}-PIT-4R_{rok}.xml"
-    _zapisz_deklaracje(
-        cfg, conn, kontekst=kontekst, rodzaj="pit4r", rok=rok, katalog=katalog, sciezka=sciezka, xml=xml, skrot=skrot
-    )
+    sciezka = cfg.sciezka("biezace") / str(rok) / "pit4r" / f"{skrot[:12]}-PIT-4R_{rok}.xml"
+    _zapisz_deklaracje(cfg, conn, kontekst=kontekst, rodzaj="pit4r", rok=rok, sciezka=sciezka, xml=xml, skrot=skrot)
     return PlikPit4R(rok=rok, sciezka=sciezka, sha256=skrot, wydruk=wydruk)
 
 
@@ -9615,37 +9681,26 @@ def _zapisz_deklaracje(
     kontekst: Kontekst,
     rodzaj: str,
     rok: int,
-    katalog: Path,
     sciezka: Path,
     xml: bytes,
     skrot: str,
 ) -> None:
-    """Plik deklaracji na dysk, a po nim wpis `<rodzaj>_zapisany` w dzienniku.
-
-    Wpis idzie PO zapisie pliku, więc opisuje bajty, które są na dysku. Gdy wpis się nie zapisze,
-    plik utworzony przez to wywołanie znika: bajt bez śladu w dzienniku jest tym, czego program
-    nie zostawia. Plik, który już stał pod tą nazwą, zostaje; nazwa niesie skrót treści."""
-    utworzony = not sciezka.exists()
-    if utworzony:
-        katalog.mkdir(parents=True, exist_ok=True)
-        _zapisz_plik(sciezka, xml)
-    try:
-        with operacja(conn, kontekst), transakcja(conn):
-            dziennik.zapisz(
-                conn,
-                operacja=f"{rodzaj}_zapisany",
-                encja=rodzaj,
-                dane_po={
-                    "rok": rok,
-                    "sciezka": _sciezka_wzgledem_katalogu_glownego(cfg, sciezka),
-                    "sha256": skrot,
-                },
-            )
-    except BaseException:
-        if utworzony:
-            with contextlib.suppress(OSError):
-                sciezka.unlink(missing_ok=True)
-        raise
+    """Wpis `<rodzaj>_zapisany` i plik deklaracji w jednej transakcji. Plik idzie na dysk po commicie
+    (`zapisz_wpis_z_plikiem`), więc wycofany blok nie zostawia ani pliku, ani wpisu. Nazwa niesie skrót treści,
+    więc ten sam XML zawsze trafia w ten sam plik."""
+    with operacja(conn, kontekst), transakcja(conn):
+        zapisz_wpis_z_plikiem(
+            conn,
+            operacja=f"{rodzaj}_zapisany",
+            encja=rodzaj,
+            sciezka=sciezka,
+            bajty=xml,
+            dane_po={
+                "rok": rok,
+                "sciezka": _sciezka_wzgledem_katalogu_glownego(cfg, sciezka),
+                "sha256": skrot,
+            },
+        )
 
 
 def _sciezka_wzgledem_katalogu_glownego(cfg: Konfiguracja, sciezka: Path) -> str:
@@ -10067,11 +10122,8 @@ def zapisz_pit8ar(
     uslugi_zlozenia.sprawdz_ponowne_zlozenie(
         conn, warunek=zlozenia_model.WARUNEK_PIT8AR, dokument="PIT-8AR", rok=rok, xml=xml, wydruk=wydruk
     )
-    katalog = cfg.sciezka("biezace") / str(rok) / "pit8ar"
-    sciezka = katalog / f"{skrot[:12]}-PIT-8AR_{rok}.xml"
-    _zapisz_deklaracje(
-        cfg, conn, kontekst=kontekst, rodzaj="pit8ar", rok=rok, katalog=katalog, sciezka=sciezka, xml=xml, skrot=skrot
-    )
+    sciezka = cfg.sciezka("biezace") / str(rok) / "pit8ar" / f"{skrot[:12]}-PIT-8AR_{rok}.xml"
+    _zapisz_deklaracje(cfg, conn, kontekst=kontekst, rodzaj="pit8ar", rok=rok, sciezka=sciezka, xml=xml, skrot=skrot)
     return PlikPit8ar(rok=rok, sciezka=sciezka, sha256=skrot, wydruk=wydruk)
 
 
