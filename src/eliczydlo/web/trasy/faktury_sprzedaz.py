@@ -182,7 +182,8 @@ def faktury_sprzedaz(request: Request) -> Response:
         zaplaty = polecenia.lista_zaplat_kasowych(kon.cfg, kon.conn, kontekst=kon.kontekst("zapłaty kasowe"))
         widok = [widok_wiersza(w, str(rok)) for w in wiersze if w_miesiacu(w.data_wystawienia, miesiac)]
         zakladki = zakladki_miesiecy(
-            [w.data_wystawienia for w in wiersze], EKRAN.sciezka, str(rok), miesiac, kon.okres
+            [w.data_wystawienia for w in wiersze], EKRAN.sciezka, str(rok), miesiac, kon.okres,
+            rok_jawny=request.query_params.get("rok", ""),
         )
         srodowisko = srodowisko_ksef(kon.sesja, kon.cfg)
     return strona_ekranu(

@@ -116,11 +116,13 @@ def miesiac_z_zapytania(napis: str | None) -> str | None:
 
 
 def zakladki_miesiecy(
-    daty: Iterable[str | None], adres: str, rok: str, wybrany: str | None, okres: str
+    daty: Iterable[str | None], adres: str, rok: str, wybrany: str | None, okres: str, *, rok_jawny: str = ""
 ) -> list[dict[str, Any]]:
     """Zakładki „Wszystkie” + miesiące, w których są dokumenty (po `RRRR-MM-DD`
     daty), z licznikami jako napisami. `adres` to ścieżka ekranu; wybrany
     miesiąc bez dokumentów też dostaje zakładkę (żeby dało się z niej wrócić)."""
+    # `rok=` tylko gdy wybrano go w zapytaniu; bez tego zakładka nie zmienia roku zegara na rok z listy.
+    rok_zapytanie = f"?rok={rok}&" if rok_jawny else "?"
     liczniki: dict[str, int] = {}
     wszystkie = 0
     for d in daty:
@@ -130,14 +132,14 @@ def zakladki_miesiecy(
     if wybrany is not None:
         liczniki.setdefault(wybrany, 0)
     zakladki: list[dict[str, Any]] = [
-        {"etykieta": "Wszystkie", "licznik": str(wszystkie), "adres": f"{adres}?rok={rok}&okres={okres}", "aktywna": wybrany is None}
+        {"etykieta": "Wszystkie", "licznik": str(wszystkie), "adres": f"{adres}{rok_zapytanie}okres={okres}", "aktywna": wybrany is None}
     ]
     for mm in sorted(liczniki):
         zakladki.append(
             {
                 "etykieta": _MIESIACE[int(mm) - 1],
                 "licznik": str(liczniki[mm]),
-                "adres": f"{adres}?rok={rok}&miesiac={mm}&okres={okres}",
+                "adres": f"{adres}{rok_zapytanie}miesiac={mm}&okres={okres}",
                 "aktywna": mm == wybrany,
             }
         )

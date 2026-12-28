@@ -225,7 +225,8 @@ def faktury_zakup(request: Request) -> Response:
         )
         widok = [widok_wiersza(w, str(rok)) for w in wiersze if w_miesiacu(w.data_wystawienia, miesiac)]
         zakladki = zakladki_miesiecy(
-            [w.data_wystawienia for w in wiersze], EKRAN.sciezka, str(rok), miesiac, kon.okres
+            [w.data_wystawienia for w in wiersze], EKRAN.sciezka, str(rok), miesiac, kon.okres,
+            rok_jawny=request.query_params.get("rok", ""),
         )
         srodowisko = srodowisko_ksef(kon.sesja, kon.cfg)
         # Reguły i propozycje to odczyty toru KPiR (reguła kluczem jest NIP
