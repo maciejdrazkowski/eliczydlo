@@ -12,7 +12,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
+import os
+import shutil
 import sqlite3
+import time
 from datetime import date
 from pathlib import Path
 
@@ -533,6 +537,124 @@ def test_stan_kopii_pokazuje_cele_wyslanego_zrzutu(
 
 
 # --- testuj_odtworzenie bez katalogu (C159#5): kopia z danymi firmy nie zostaje na dysku ---
+
+
+def _baza_probnych(cfg: Konfiguracja) -> Path:
+    baza = cfg.katalog_glowny / "dane" / "probne-odtworzenie"
+    baza.mkdir(parents=True, exist_ok=True)
+    return baza
+
+
+def test_testuj_odtworzenie_sprzata_stare_katalogi_probne(
+    cfg: Konfiguracja, conn: sqlite3.Connection, kontekst: Kontekst
+):
+    """Katalog `sprawdzenie-*` starszy niż godzina to pozostałość po przerwanej próbie, której nikt nie skasuje.
+
+    Stary kod nie sprzątał nic, więc `sprawdzenie-stare` zostawał na dysku z kopią firmy. Oczekiwane: stary katalog
+    znika, świeży (trwająca próba) zostaje. Dziś: stary katalog zostaje.
+    """
+    baza = _baza_probnych(cfg)
+    stary = baza / "sprawdzenie-stare"
+    stary.mkdir()
+    (stary / "kopia.db").write_bytes(b"dane")
+    teraz = time.time()
+    os.utime(stary, (teraz - 7200, teraz - 7200))
+    swieze = baza / "sprawdzenie-swieze"
+    swieze.mkdir()
+
+    uslugi_backup.testuj_odtworzenie(cfg, conn, kontekst=kontekst)
+
+    assert not stary.exists()
+    assert swieze.exists()
+
+
+def test_stary_katalog_bez_uprawnien_nie_przerywa_proby(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    kontekst: Kontekst,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    """Błąd usuwania starego katalogu zostaje ostrzeżeniem ze ścieżką, a próba idzie dalej.
+
+    Stary kod nie znał tego katalogu, więc nie było też ostrzeżenia. Oczekiwane: próba udana, katalog zostaje,
+    w logu ścieżka do ręcznego usunięcia. Dziś: brak ostrzeżenia.
+    """
+    baza = _baza_probnych(cfg)
+    stary = baza / "sprawdzenie-stare"
+    stary.mkdir()
+    teraz = time.time()
+    os.utime(stary, (teraz - 7200, teraz - 7200))
+    prawdziwy_rmtree = shutil.rmtree
+
+    def _rmtree_odmawia(sciezka, *args, **kwargs):
+        if Path(sciezka) == stary:
+            raise PermissionError(13, "Odmowa dostępu")
+        prawdziwy_rmtree(sciezka, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "rmtree", _rmtree_odmawia)
+
+    with caplog.at_level(logging.WARNING):
+        wynik = uslugi_backup.testuj_odtworzenie(cfg, conn, kontekst=kontekst)
+
+    assert wynik.udane is True
+    assert stary.exists()
+    assert str(stary) in caplog.text
+
+
+def test_odtworzenie_pelny_dysk_zapisuje_nieudana_i_rzuca_backup_error(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    kontekst: Kontekst,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Pełny dysk przy kopiowaniu kopii próbnej ma dać `BackupError` z kodem i wpis `.nieudana`.
+
+    Stary kod łapał wyłącznie `BackupError`, więc goły `OSError` omijał dziennik. Oczekiwane: `BackupError` z kodem
+    `backup.odtworzenie_kopiowanie` i jeden wpis `backup_testuj_odtworzenie.nieudana`. Dziś: leci `OSError`, wpisu nie ma.
+    """
+    zrzut = tmp_path / "eliczydlo-20260101T000000Z.db"
+    zrzut.write_bytes(b"atrapa")
+
+    def _brak_miejsca(*_args, **_kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(core_backup, "probne_odtworzenie", _brak_miejsca)
+
+    with pytest.raises(BackupError) as blad:
+        uslugi_backup.testuj_odtworzenie(
+            cfg, conn, tmp_path / "probny", kontekst=kontekst, zrzut=zrzut
+        )
+
+    assert blad.value.kod == "backup.odtworzenie_kopiowanie"
+    assert len(_wpisy_dziennika(conn, "backup_testuj_odtworzenie.nieudana")) == 1
+
+
+def test_pelny_dysk_przy_zrzucie_probnym_zapisuje_nieudana(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    kontekst: Kontekst,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Pełny dysk już przy zrzucie próbnym też zostawia ślad porażki, bez `sciezka_zrzutu` (zrzutu nie ma).
+
+    Oczekiwane: `BackupError` i jeden wpis `backup_testuj_odtworzenie.nieudana` z `blad` i `komunikat`. Stary kod:
+    `OSError` szedł mimo dziennika, wpisu nie było.
+    """
+
+    def _brak_miejsca(*_args, **_kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(core_backup, "zrob_snapshot", _brak_miejsca)
+
+    with pytest.raises(BackupError):
+        uslugi_backup.testuj_odtworzenie(cfg, conn, kontekst=kontekst)
+
+    wpisy = _wpisy_dziennika(conn, "backup_testuj_odtworzenie.nieudana")
+    assert len(wpisy) == 1
+    dane = json.loads(wpisy[0]["dane_po"])
+    assert set(dane) == {"blad", "komunikat"}
 
 
 def test_testuj_odtworzenie_bez_katalogu_kasuje_kopie_po_sukcesie(
