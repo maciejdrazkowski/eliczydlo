@@ -48,6 +48,7 @@ from eliczydlo.klienci.korzenie_plikow import dozwolone_korzenie
 from eliczydlo.klienci.wykonawca_zdalny import (
     KOD_BRAK_POTWIERDZENIA,
     KOD_PODMIOT,
+    KOD_ZLE_ZADANIE,
     OdmowaWykonawcyError,
     _wewnatrz_korzeni,
     _wyjatek_dla_okna,
@@ -198,6 +199,11 @@ class UdawaneLacze:
         rodzaj = zdalne.rodzaj_wywolania(nazwa)
         if rodzaj == "odczyt_lokalny":
             raise OknoError(f"Adapter „{nazwa}” okno liczy lokalnie.")
+        # Prawdziwy wykonawca odrzuca zapis bez znacznika kopii, zanim cokolwiek zarezerwuje. Tu ta sama odmowa,
+        # a dalej znacznik ma typ str, bez rzutowania.
+        if rodzaj == "zapis" and wersja_kopii is None:
+            raise OdmowaSerweraError(KOD_ZLE_ZADANIE, "Zapis wymaga pola „wersja_kopii” (znacznik kopii okna).")
+        znacznik_zapisu = wersja_kopii or ""
         self._wymagaj_sieci()
         self._wymagaj_podmiotu(podmiot)
         # Argumenty przechodzą przez kodek jak przez prawdziwe łącze: coś, czego
@@ -251,7 +257,7 @@ class UdawaneLacze:
                     # Wykonawca rezerwuje command_id przed adapterem i zamyka po nim, też po błędzie
                     # (`klienci/wykonawca_zdalny.py`), więc dziennik serwera rośnie nawet przy odmowie.
                     if rodzaj == "zapis":
-                        _zarezerwuj(conn, kontekst, nazwa, self.sciezka_bazy, wersja_kopii)
+                        _zarezerwuj(conn, kontekst, nazwa, self.sciezka_bazy, znacznik_zapisu)
                     try:
                         wynik = adapter(*wiazanie.args, **wywolanie)
                     except BaseException as blad_adaptera:
