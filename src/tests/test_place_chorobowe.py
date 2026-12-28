@@ -427,6 +427,28 @@ def test_pozycja_z_samym_ekwiwalentem_przyjmuje_brutto_zero(tmp_path, conn, kont
     assert lista_plac.odczytaj_liste(conn, lista_id).status == "zatwierdzona"
 
 
+def test_brutto_obejmujace_chorobowe_z_listy_mowi_ile_z_niego_to_chorobowe(tmp_path, conn, kontekst):
+    # Nieobecność z wynagrodzeniem za czas choroby 500,00 na tej liście i pozycja brutto 6000,00. Brutto obejmuje
+    # chorobowe, więc uwaga podaje, ile z niego to chorobowe (500,00) i ile za pracę (5500,00). Brutto nie zmienia się.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+    _ewidencja(cfg, conn, kontekst, lista_id, umowa_id)
+    lista_plac.wstaw_nieobecnosc(
+        conn, lista_plac_id=lista_id, umowa_id=umowa_id, kod_swiadczenia="331",
+        okres_od=date(2026, 11, 2), okres_do=date(2026, 11, 3), liczba_dni=2,
+        kwota=D("500.00"), podstawa_wymiaru=D("6000.00"),
+    )
+
+    wynik = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="6000,00",
+    )
+
+    assert any("500,00" in uwaga and "5500,00" in uwaga for uwaga in wynik.uwagi)
+    assert conn.execute("SELECT brutto FROM pozycja_listy_plac").fetchone()[0] == "6000.00"
+
+
 def test_zatwierdzenie_listy_ze_starym_ekwiwalentem_odmawia(tmp_path, conn, kontekst):
     # Ekwiwalent sprzed poprawki (bez podstawy, liczony od sumy 12 miesięcy) z pozycją już na liście: zatwierdzenie
     # odmawia, zanim kwota pójdzie do DRA i PIT. Lista zostaje robocza.
