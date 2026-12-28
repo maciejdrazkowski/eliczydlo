@@ -130,7 +130,7 @@ _TABELA_WYSYLKI_PO_RODZAJU: dict[str, str] = {
 }
 
 
-def _sufiks_korekty(sciezka_xml: Path) -> str:
+def sufiks_korekty(sciezka_xml: Path) -> str:
     """Sufiks `_korekta`, `_korekta2`, ... z nazwy pliku XML korekty (generatory V7M i V7K),
     pusty dla złożenia pierwotnego. Plik korekty niesie numer, więc jej UPO dostaje własną
     nazwę także przy kolejnej korekcie tego samego okresu."""
@@ -1081,7 +1081,7 @@ def _wymagaj_nieprzyjetej_wysylki(
     if srodowisko != "prod":
         return skrot
     przyjete = [wiersz["skrot_pliku"] for wiersz in jpk_dane.przyjete_proby_programu(conn, okres, tabela)]
-    if przyjete and _sufiks_korekty(sciezka_xml) == "":
+    if przyjete and sufiks_korekty(sciezka_xml) == "":
         raise VatJpkError(
             f"Deklaracja za {okres} na bramkę prod została już przyjęta. Wysłanie złożenia "
             "pierwotnego drugi raz to druga deklaracja w urzędzie. Poprawioną deklarację wysyła się "
@@ -1169,7 +1169,7 @@ def wyslij_v7m_i_zapisz(
             base_url = cfg.jpk_bramka_base_url(srodowisko)
             jpk_bramka.sprawdz_srodowisko(srodowisko)
             nazwa_upo_wysylki = _straz_pliku_upo(
-                conn, cfg, okres, srodowisko, sufiks=_sufiks_korekty(sciezka_xml), rodzaj="JPK_V7M"
+                conn, cfg, okres, srodowisko, sufiks=sufiks_korekty(sciezka_xml), rodzaj="JPK_V7M"
             )
 
             # Odmowa trybu autoryzacji niedostępnego dla tej formy prawnej
@@ -1269,7 +1269,7 @@ def wyslij_v7m_i_zapisz(
                 "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji, "
                 "skrot_pliku, p_51_do_zaplaty, sufiks_korekty, sciezka_xml_wysylki, p51_wysylki) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (okres, srodowisko, tryb_autoryzacji, skrot, p_51, _sufiks_korekty(sciezka_xml), str(sciezka_xml), p_51),
+                (okres, srodowisko, tryb_autoryzacji, skrot, p_51, sufiks_korekty(sciezka_xml), str(sciezka_xml), p_51),
             )
             proba_id = wymagany_lastrowid(kursor_proby)
 
@@ -1390,7 +1390,7 @@ def wyslij_v7k_i_zapisz(
             jpk_szyfrowanie.certyfikat_mf(srodowisko)
 
             nazwa_upo_wysylki = _straz_pliku_upo(
-                conn, cfg, okres, srodowisko, sufiks=_sufiks_korekty(sciezka_xml), rodzaj="JPK_V7K"
+                conn, cfg, okres, srodowisko, sufiks=sufiks_korekty(sciezka_xml), rodzaj="JPK_V7K"
             )
 
             wiszaca = nierozstrzygnieta_proba(
@@ -1459,7 +1459,7 @@ def wyslij_v7k_i_zapisz(
                 "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji, "
                 "skrot_pliku, p_51_do_zaplaty, sufiks_korekty, sciezka_xml_wysylki, p51_wysylki) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (okres, srodowisko, tryb_autoryzacji, skrot, p_51, _sufiks_korekty(sciezka_xml), str(sciezka_xml), p_51),
+                (okres, srodowisko, tryb_autoryzacji, skrot, p_51, sufiks_korekty(sciezka_xml), str(sciezka_xml), p_51),
             )
             proba_id = wymagany_lastrowid(kursor_proby)
 

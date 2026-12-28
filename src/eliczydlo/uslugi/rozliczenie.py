@@ -2042,9 +2042,13 @@ def _bramka_miesiaca_z_bazy(cfg: Konfiguracja, conn: sqlite3.Connection, okres: 
     else:
         status_5 = _status_z_problemow(problemy_5)
         powod_5 = ""
+        kwartalna = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
         if status_5 == "Zakończone" and not _jpk_zlozony(cfg, conn, okres):
             status_5 = "Oczekuje"
             powod_5 = f"Plik JPK za {okres} nie został jeszcze złożony."
+        elif status_5 == "Zakończone" and kwartalna is not None and _korekta_czeka(conn, okres, kwartalna=kwartalna):
+            status_5 = "Oczekuje"
+            powod_5 = f"Korekta JPK za {okres} jest wygenerowana i niewysłana."
 
     problemy = tuple(problemy_1 + problemy_2 + problemy_3 + problemy_5)
     blokujace_zamkniecie = tuple(p for p in problemy if p.blokuje_zamkniecie)
@@ -3461,6 +3465,39 @@ def _otwarta_proba(conn: sqlite3.Connection, okres: str, tabela_proby: uslugi_jp
     return None
 
 
+def _korekta_czeka(conn: sqlite3.Connection, okres: str, *, kwartalna: bool) -> bool:
+    """Czy za `okres` jest wygenerowana korekta JPK, która jeszcze nie poszła do urzędu.
+
+    Czeka, gdy ostatnia wysyłka prod za okres nie jest odrzucona, XML powstał po jej wysłaniu i nosi sufiks
+    `_korekta`. Ręczne złożenie tego samego rodzaju, nieodrzucone i zrobione w dniu wygenerowania korekty albo
+    później, oznacza, że korekta jest już złożona poza programem, więc nie czeka. Tabele i rodzaj wg metody podatnika."""
+    tabela_deklaracji = "jpk_v7k_deklaracja" if kwartalna else "jpk_v7m_deklaracja"
+    tabela_wysylki = "jpk_v7k_wysylka" if kwartalna else "jpk_v7m_wysylka"
+    warunek = zlozenia_model.WARUNEK_JPK_V7K if kwartalna else zlozenia_model.WARUNEK_JPK
+    wysylka = conn.execute(
+        f"SELECT status, wyslano_ts FROM {tabela_wysylki} WHERE okres = ? AND srodowisko = 'prod' "
+        "ORDER BY id DESC LIMIT 1",
+        (okres,),
+    ).fetchone()
+    if wysylka is None or wysylka[0] == "odrzucone" or not wysylka[1]:
+        return False
+    deklaracja = conn.execute(
+        f"SELECT sciezka_xml, wygenerowano_ts FROM {tabela_deklaracji} WHERE okres = ?", (okres,)
+    ).fetchone()
+    if deklaracja is None or not deklaracja[0] or not deklaracja[1]:
+        return False
+    if deklaracja[1] <= wysylka[1]:
+        return False
+    if not uslugi_jpk.sufiks_korekty(Path(deklaracja[0])):
+        return False
+    zlozone_recznie = conn.execute(
+        f"SELECT 1 FROM v_zlozenie WHERE ({warunek}) AND okres = ? AND zrodlo = 'recznie' "
+        "AND status <> 'odrzucone' AND date(zlozono) >= date(?, 'localtime') LIMIT 1",
+        (okres, deklaracja[1]),
+    ).fetchone()
+    return zlozone_recznie is None
+
+
 def _pozycja_jpk_vat(
     conn: sqlite3.Connection, okres: str, *, kwartalna: bool
 ) -> PozycjaWysylki:
@@ -3506,7 +3543,8 @@ def _pozycja_jpk_vat(
     )
 
     proba = _otwarta_proba(conn, okres, tabela_proby)
-    if wiersz is not None and wiersz["status"] != "odrzucone":
+    korekta = _korekta_czeka(conn, okres, kwartalna=kwartalna)
+    if wiersz is not None and wiersz["status"] != "odrzucone" and not korekta:
         ma_upo = bool(wiersz["sciezka_upo"])
         etapy: tuple[EtapWysylki, ...] = (
             etap_walidacji,
@@ -3537,6 +3575,16 @@ def _pozycja_jpk_vat(
             "jest zarejestrowana; dopóki ten wiersz nie ma `zakonczono_ts`, program nie "
             "wyśle deklaracji drugi raz."
         )
+    elif korekta:
+        # Przyjęta wysyłka za okres nie zamyka już sprawy: nowszy XML korekty czeka na własną wysyłkę.
+        etapy = (
+            etap_walidacji,
+            EtapWysylki("Zatwierdzenie", "oczekuje", ""),
+            EtapWysylki("Wysyłanie", "oczekuje", f"Korekta {rodzaj} wygenerowana, niewysłana."),
+            EtapWysylki("UPO / poświadczenie", "oczekuje", ""),
+        )
+        mozna_wyslac = True
+        powod_odmowy = ""
     elif wiersz is not None and wygenerowany and deklaracja["wygenerowano_ts"] > wiersz["wyslano_ts"]:
         # Odrzucenie zostaje w rejestrze, ale XML wygenerowany PO nim można wysłać ponownie: serwis blokuje
         # tylko otwartą próbę (`uslugi.jpk.wyslij_v7m_i_zapisz`), a nie odrzuconą wysyłkę.
