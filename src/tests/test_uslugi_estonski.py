@@ -1584,3 +1584,70 @@ def test_podzial_w_niekalendarzowym_roku_ksiag_odmawia_przed_zapisem(conn):
 
     assert blad.value.kod == "podatki.estonski_rok_niekalendarzowy"
     assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 0
+
+
+_OSTRZEZENIE_CIT8E = "CIT-8E za 2027 powstał przed tą zmianą, wygeneruj go ponownie z --nadpisz."
+
+
+def _cit8e_2027(cfg, conn):
+    return uslugi_estonski.cit8e(cfg, conn, kontekst=kontekst_testowy("cit8e"), rok=2027, imie="Jan",
+                                 nazwisko="Kowalski", data_wypelnienia=date(2028, 1, 10))
+
+
+def test_usuniecie_pozycji_po_cit8e_daje_ostrzezenie(conn, cfg):
+    # Po CIT-8E za rok usunięcie pozycji zmienia dane, z których plik powstał: program ma to powiedzieć wprost.
+    _ryczalt(conn)
+    poz = uslugi_estonski.dodaj_podstawe(
+        conn, kontekst=kontekst_testowy("ukryte"), rodzaj="ukryte_zyski", data=date(2027, 3, 15),
+        kwota=Decimal("5000"), rok_zysku=None, opis="x",
+    ).podstawa
+    _cit8e_2027(cfg, conn)
+
+    wynik = uslugi_estonski.usun_podstawe(conn, kontekst=kontekst_testowy("usunięcie"), podstawa_id=poz.id)
+
+    assert wynik.podstawa.id == poz.id
+    assert wynik.ostrzezenia == (_OSTRZEZENIE_CIT8E,)
+
+
+def test_dodanie_pozycji_po_cit8e_daje_ostrzezenie(conn, cfg):
+    _ryczalt(conn)
+    uslugi_estonski.dodaj_podstawe(
+        conn, kontekst=kontekst_testowy("ukryte"), rodzaj="ukryte_zyski", data=date(2027, 3, 15),
+        kwota=Decimal("5000"), rok_zysku=None, opis="x",
+    )
+    _cit8e_2027(cfg, conn)
+
+    wynik = uslugi_estonski.dodaj_podstawe(
+        conn, kontekst=kontekst_testowy("ukryte"), rodzaj="ukryte_zyski", data=date(2027, 6, 15),
+        kwota=Decimal("5000"), rok_zysku=None, opis="y",
+    )
+
+    assert wynik.ostrzezenia == (_OSTRZEZENIE_CIT8E,)
+
+
+def test_wplata_po_cit8e_daje_ostrzezenie_i_zwraca_pozycje(conn, cfg):
+    _ryczalt(conn)
+    poz = uslugi_estonski.dodaj_podstawe(
+        conn, kontekst=kontekst_testowy("ukryte"), rodzaj="ukryte_zyski", data=date(2027, 3, 15),
+        kwota=Decimal("5000"), rok_zysku=None, opis="x",
+    ).podstawa
+    _cit8e_2027(cfg, conn)
+
+    wynik = uslugi_estonski.zaplac(conn, kontekst=kontekst_testowy("wpłata"), podstawa_id=poz.id, kwota_zl=100)
+
+    assert wynik.podstawa.zaplacono_grosze == 10000
+    assert wynik.ostrzezenia == (_OSTRZEZENIE_CIT8E,)
+
+
+def test_bez_cit8e_zapis_pozycji_nie_daje_ostrzezenia(conn, cfg):
+    _ryczalt(conn)
+    dodana = uslugi_estonski.dodaj_podstawe(
+        conn, kontekst=kontekst_testowy("ukryte"), rodzaj="ukryte_zyski", data=date(2027, 3, 15),
+        kwota=Decimal("5000"), rok_zysku=None, opis="x",
+    )
+    usuniecie = uslugi_estonski.usun_podstawe(
+        conn, kontekst=kontekst_testowy("usunięcie"), podstawa_id=dodana.podstawa.id
+    )
+
+    assert dodana.ostrzezenia == ()
+    assert usuniecie.ostrzezenia == ()
