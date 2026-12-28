@@ -634,7 +634,7 @@ def generuj_v7m(
             request,
             kon,
             napis,
-            kon.rok_biezacy,
+            kon.rok_okresu,
             lambda: polecenia.generuj_jpk_v7m(
                 kon.cfg,
                 kon.conn,
@@ -1147,8 +1147,8 @@ def zwiazek_zakupu(
             else:
                 raise ValueError("Nieznana czynność wobec zakupu.")
         except Exception as blad:  # noqa: BLE001 — odmowa decyzji jest wynikiem strony, nie awarią
-            return _strona(request, kon, napis, kon.rok_biezacy, blad=opis_odmowy(blad), status=409)
-        return _strona(request, kon, napis, kon.rok_biezacy)
+            return _strona(request, kon, napis, kon.rok_okresu, blad=opis_odmowy(blad), status=409)
+        return _strona(request, kon, napis, kon.rok_okresu)
 
 
 @router.post("/vat-jpk/generuj-pkpir")
@@ -1208,7 +1208,7 @@ def generuj_v7k(
             request,
             kon,
             napis,
-            kon.rok_biezacy,
+            kon.rok_okresu,
             lambda: polecenia.generuj_jpk_v7k(
                 kon.cfg,
                 kon.conn,
@@ -1296,7 +1296,7 @@ def _podglad_przed_zapisem(
                     kon.cfg, kon.conn, napis, kontekst=kontekst, zwrot_termin=zwrot, uzasadnienie=tekst_uzasadnienia
                 )
         except Exception as blad:  # noqa: BLE001, odmowa generatora jest wynikiem, nie awarią strony
-            return _strona(request, kon, napis, kon.rok_biezacy, blad=opis_odmowy(blad), status=409)
+            return _strona(request, kon, napis, kon.rok_okresu, blad=opis_odmowy(blad), status=409)
         return strona_ekranu(
             request,
             kon,
@@ -1403,8 +1403,8 @@ def zamknij_probe(
                 rodzaj=rodzaj or None,
             )
         except Exception as blad:  # noqa: BLE001 — odmowa domeny wraca na stronę, nie jest awarią
-            return _strona(request, kon, napis, kon.rok_biezacy, blad=opis_odmowy(blad), status=409)
-        return _strona(request, kon, napis, kon.rok_biezacy)
+            return _strona(request, kon, napis, kon.rok_okresu, blad=opis_odmowy(blad), status=409)
+        return _strona(request, kon, napis, kon.rok_okresu)
 
 
 @router.post("/vat-jpk/dopytaj-status")
@@ -1456,8 +1456,8 @@ def ustaw_nadwyzke_otwarcia(
                 kwota=kwota,
             )
         except Exception as blad:  # noqa: BLE001 — odmowa domeny wraca na stronę, nie jest awarią
-            return _strona(request, kon, napis, kon.rok_biezacy, blad=opis_odmowy(blad), status=409)
-        return _strona(request, kon, napis, kon.rok_biezacy)
+            return _strona(request, kon, napis, kon.rok_okresu, blad=opis_odmowy(blad), status=409)
+        return _strona(request, kon, napis, kon.rok_okresu)
 
 
 @router.post("/vat-jpk/wyslij-v7k")
