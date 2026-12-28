@@ -89,7 +89,10 @@ def _zakup(cfg, conn: sqlite3.Connection, faktura_id: int):
 
 
 def _ustaw_status_vat(cfg, conn: sqlite3.Connection, status: str) -> None:
-    """Status VAT spółki od 1 stycznia 2027, zapisany przez kartotekę statusu, jak w programie."""
+    """Status VAT spółki od 1 stycznia 2027, zapisany przez kartotekę statusu, jak w programie.
+
+    Przy statusie czynnym kartoteka wymaga częstotliwości JPK i odpowiedzi o metodę kasową; przy innym obie pola zostają puste."""
+    czynny = status == "czynny"
     uslugi_vat_spolki.ustal(
         cfg,
         conn,
@@ -97,6 +100,8 @@ def _ustaw_status_vat(cfg, conn: sqlite3.Connection, status: str) -> None:
         obowiazuje_od=_START,
         status_vat=status,
         podstawa="reguła konta kosztu zakupu: test",
+        czestotliwosc_jpk="miesieczna" if czynny else None,
+        metoda_kasowa=False if czynny else None,
     )
 
 
