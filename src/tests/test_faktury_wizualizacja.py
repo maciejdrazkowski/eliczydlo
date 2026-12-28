@@ -140,6 +140,35 @@ def test_pdf_z_numerem_vat_ue_nabywcy_drukuje_prefiks_kraju(tmp_path, monkeypatc
     assert "DE123456789" in teksty
 
 
+def test_pdf_online_bez_numeru_nie_mowi_offline(tmp_path, monkeypatch):
+    """Faktura wysłana online, której KSeF jeszcze nie nadał numeru, nie jest offline: pod kodem stoi BEZ NUMERU,
+    a w polu, że jest wysłana i numer czeka. Napis OFFLINE i „tryb offline” zostają dla faktury offline.
+    Dziś oba napisy są rysowane zawsze, więc asercja na ścieżce wychwytuje błąd."""
+    teksty = _przechwyc_teksty(monkeypatch)
+
+    generuj_pdf(_dane(), b"<Faktura/>", srodowisko="test", offline=False, nr_ksef=None,
+                sciezka_wyjsciowa=tmp_path / "online.pdf")
+
+    assert "OFFLINE" not in teksty
+    assert not any("tryb offline" in t for t in teksty)
+    assert "BEZ NUMERU" in teksty
+    assert "wysłana, numer KSeF jeszcze nienadany" in teksty
+
+
+def test_pdf_dla_nabywcy_bez_identyfikatora_nie_pokazuje_nr_id(tmp_path, monkeypatch):
+    """Nabywca bez NIP i bez innego identyfikatora (brak_id) nie ma numeru do wydrukowania, więc wiersz NR ID
+    nie jest rysowany. Dziś etykieta NR ID stoi zawsze, z pustą wartością."""
+    teksty = _przechwyc_teksty(monkeypatch)
+    nabywca = Podmiot(nip="", nazwa="Jan Nowak", adres_l1="ul. Sosnowa 2", adres_l2="00-003 Warszawa",
+                      rodzaj_id="brak_id")
+
+    generuj_pdf(replace(_dane(), nabywca=nabywca), b"<Faktura/>", srodowisko="test", nr_ksef=None,
+                sciezka_wyjsciowa=tmp_path / "brak-id.pdf")
+
+    assert "NR ID" not in teksty
+    assert "Jan Nowak" in teksty
+
+
 def _przechwyc_teksty(monkeypatch) -> list[str]:
     """Teksty z `drawString`/`drawRightString` w kolejności rysowania —
     to, co faktycznie trafia na stronę, bez parsowania PDF-a."""
