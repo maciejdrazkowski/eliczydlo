@@ -701,7 +701,8 @@ def test_po_zapisie_formularz_zostaje_przy_tokenie_a_druga_osoba_sie_zapisuje(kl
     inny PESEL) to nowy zapis, a nie wynik pierwszego (skrót danych w kluczu operacji)."""
     odpowiedz = _osoba(klient, csrf_sesji)
     assert _token_oob(odpowiedz.text, "tok-wynik-osoba") is None
-    druga = _osoba(klient, csrf_sesji, imie="Ewa", nazwisko="Druga", pesel="87010112349")
+    # Druga osoba nie jest właścicielem: drugi aktywny właściciel odmawia już przy dodaniu (C214, Y07-27).
+    druga = _osoba(klient, csrf_sesji, imie="Ewa", nazwisko="Druga", pesel="87010112349", rola="pracownik")
     assert "Zapisano profil ubezpieczonego" in druga.text, druga.text
     assert len(wiersze(ustawienia, "SELECT id FROM ubezpieczony")) == 2
 
@@ -746,7 +747,7 @@ def test_historia_osoby_pokazuje_okresy_ulgi_i_podstawy(klient, konto, csrf_sesj
         f"{URL}/mzp",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN + "m", "ubezpieczony_id": str(osoba), "rok": "2027", "kwota": "4000.00"},
     )
-    _osoba(klient, csrf_sesji, token=TOKEN + "o3", imie="Ewa", nazwisko="Druga", pesel="87010112349")
+    _osoba(klient, csrf_sesji, token=TOKEN + "o3", imie="Ewa", nazwisko="Druga", pesel="87010112349", rola="pracownik")
     druga = wiersze(ustawienia, "SELECT id FROM ubezpieczony WHERE imie = 'Ewa'")[0][0]
     _okres(klient, csrf_sesji, druga, token=TOKEN + "o4")
 
@@ -940,15 +941,16 @@ def test_odmowa_bez_imienia_zwalnia_token_i_poprawiony_profil_sie_zapisuje(klien
     assert len(wiersze(ustawienia, "SELECT id FROM ubezpieczony")) == 1
 
 
-@pytest.mark.parametrize(("imie", "pesel", "zapisow", "komunikat"), [
-    ("Ewa", "87010112349", 2, "Zapisano profil ubezpieczonego"),
-    ("Jan", PESEL, 1, "nic nie zapisano drugi raz"),
+@pytest.mark.parametrize(("imie", "pesel", "rola", "zapisow", "komunikat"), [
+    # Druga osoba jako pracownik: drugi właściciel odmawia już przy dodaniu (C214, Y07-27).
+    ("Ewa", "87010112349", "pracownik", 2, "Zapisano profil ubezpieczonego"),
+    ("Jan", PESEL, "wlasciciel", 1, "nic nie zapisano drugi raz"),
 ])
 def test_skrot_danych_profilu_inne_dane_to_zapis_a_te_same_to_powtorka(
-    klient, konto, csrf_sesji, ustawienia, imie, pesel, zapisow, komunikat
+    klient, konto, csrf_sesji, ustawienia, imie, pesel, rola, zapisow, komunikat
 ):
     _osoba(klient, csrf_sesji, token=TOKEN + "sk")
-    drugi = _osoba(klient, csrf_sesji, token=TOKEN + "sk", imie=imie, pesel=pesel)
+    drugi = _osoba(klient, csrf_sesji, token=TOKEN + "sk", imie=imie, pesel=pesel, rola=rola)
     assert komunikat in drugi.text, drugi.text
     assert len(wiersze(ustawienia, "SELECT id FROM ubezpieczony")) == zapisow
 

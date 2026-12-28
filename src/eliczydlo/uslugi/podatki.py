@@ -3974,7 +3974,13 @@ def zapisz_podstawe_etatu(
                 "miesiace_do_korekty_dra": list(zapis.do_korekty),
             },
         )
-        return _komunikat_korekty(f"Zapisano podstawę z etatu nr {zapis.id}.", zapis.do_korekty)
+        # Komunikat podaje zapisany zakres, a nie tylko numer: użytkownik widzi, czy okno trwa.
+        okno = next(_widok_podstawy_etatu(p) for p in zapis.po if p.id == zapis.id)
+        koniec = okno.miesiac_do or "bez końca"
+        return _komunikat_korekty(
+            f"Zapisano podstawę z etatu od {okno.miesiac_od} do {koniec} (okno nr {zapis.id}).",
+            zapis.do_korekty,
+        )
 
 
 def popraw_podstawe_etatu(

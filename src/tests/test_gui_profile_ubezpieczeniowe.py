@@ -1334,9 +1334,11 @@ def test_przycisk_zamknij_podstawe_etatu_zapisuje_po_potwierdzeniu_korekty(qtbot
     osoba = _wiersze_bazy(sciezka_bazy, "SELECT id FROM ubezpieczony")[0][0]
     conn = db.polacz(sciezka_bazy)
     try:
+        # Okno od 2026-01 obejmuje już wpłacony czerwiec, więc zapis idzie z potwierdzeniem korekty DRA (Y19-03).
         polecenia.zapisz_podstawe_etatu(
             cfg, conn, kontekst=kontekst_testowy(), ubezpieczony_id=osoba,
             miesiac_od="2026-01", miesiac_do=None, kwota_tekst="4806,00",
+            potwierdzam_korekte_dra=True,
         )
         with pytest.raises(NieprawidloweDaneError, match="potwierdzenia korekty DRA"):
             polecenia.zamknij_podstawe_etatu(
