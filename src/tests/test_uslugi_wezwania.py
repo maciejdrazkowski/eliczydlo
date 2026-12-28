@@ -889,7 +889,13 @@ def test_data_publikacji_kursu_musi_byc_dniem_z_art_10_ust_1a(conn, cfg, tmp_pat
 
 
 def _waluta_obca(conn: sqlite3.Connection, faktura_id: int) -> None:
-    conn.execute("UPDATE faktura_sprzedazy SET waluta = 'EUR' WHERE id = ?", (faktura_id,))
+    """Faktura w EUR z kursem NBP zapisanym przy wystawieniu, jak w bazie po zapisie. Bez kursu odtworzenie faktury
+    samo odmawia i test nie sprawdzałby odmowy wezwania."""
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET waluta = 'EUR', kurs_nbp = '4.3100', tabela_nbp = '173/A/NBP/2026', "
+        "data_publikacji_kursu = '2026-06-09' WHERE id = ?",
+        (faktura_id,),
+    )
     conn.commit()
 
 
