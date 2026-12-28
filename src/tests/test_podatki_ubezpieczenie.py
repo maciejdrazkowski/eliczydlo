@@ -1488,3 +1488,65 @@ def test_nieaktywny_wlasciciel_nie_blokuje_nowego_wlasciciela(tmp_path, conn):
     conn.execute("UPDATE ubezpieczony SET aktywny = 0 WHERE id = ?", (uid,))
     _osoba(conn, pesel="87010112349", imie="Anna", nazwisko="Testowa")
     assert [u.rola for u in ub.lista_ubezpieczonych(conn, tylko_aktywni=True)] == ["wlasciciel"]
+
+
+def test_usun_okres_pozwala_wpisac_poprawny_okres_na_te_same_dni(tmp_path, conn):
+    """Okres 05 10 od 1.03.2026 wpisany z błędnym kodem. Wyzwalacz zakresów nie dopuszcza drugiego okresu na te same
+    dni, więc usunięcie pierwszego musi go zwolnić. Po usunięciu okres 05 70 od 1.03.2026 przechodzi i w kartotece
+    zostaje jeden okres. Ręcznie: okres od 1.03.2026 bez końca nakłada się z każdym innym od tej daty."""
+    uid = _osoba(conn)
+    oid = _okres(conn, uid, kod_tytulu="05 10 00", obowiazuje_od=date(2026, 3, 1), obowiazuje_do=None)
+
+    przed = ub.usun_okres(conn, okres_id=oid)
+    assert przed.kod_tytulu == "051000"
+    _okres(conn, uid, kod_tytulu="05 70 00", obowiazuje_od=date(2026, 3, 1), obowiazuje_do=None)
+    assert [o.kod_tytulu for o in ub.okresy_osoby(conn, uid)] == ["057000"]
+    assert conn.execute("SELECT COUNT(*) FROM zakres_skladek_okresu WHERE okres_ubezpieczenia_id = ?", (oid,)).fetchone()[0] == 0
+
+
+def test_usun_okres_z_ulga_odmawia_bez_zmian(tmp_path, conn):
+    """Okres 05 10 z pełnymi składkami od 1.03.2026 i wakacje za marzec 2026. Usunięcie okresu zostawiłoby ulgę bez
+    okresu, więc odmowa `podatki.okres_ma_ulgi`. Okres i ulga zostają. Ręcznie: 1.03.2026 do 31.03.2026 to pełny marzec."""
+    uid = _osoba(conn)
+    oid = _okres(
+        conn, uid, kod_tytulu="05 10 00", obowiazuje_od=date(2026, 3, 1), obowiazuje_do=None,
+        zakres_skladek=("zdrowotne", "emerytalne", "rentowe"),
+    )
+    ulga_id = ub.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=oid,
+        rodzaj="wakacje_skladkowe",
+        obowiazuje_od=date(2026, 3, 1),
+        obowiazuje_do=date(2026, 3, 31),
+        podstawa_prawna="art. 17a ustawy o systemie ubezpieczeń społecznych",
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.usun_okres(conn, okres_id=oid)
+    assert blad.value.kod == "podatki.okres_ma_ulgi"
+    assert [u.id for u in ub.ulgi_okresu(conn, oid)] == [ulga_id]
+    assert [o.id for o in ub.okresy_osoby(conn, uid)] == [oid]
+
+
+def test_usun_okres_z_rozliczonym_miesiacem_wymaga_potwierdzenia(tmp_path, conn):
+    """Okres 05 10 od 1.03.2026 z wpłatą składek za marzec 2026. Usunięcie zmienia rozliczony miesiąc, więc bez
+    potwierdzenia odmawia i okres zostaje. Z potwierdzeniem okres i jego zakres składek znikają w jednej transakcji."""
+    uid = _osoba(conn)
+    oid = _okres(conn, uid, kod_tytulu="05 10 00", obowiazuje_od=date(2026, 3, 1), obowiazuje_do=None)
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 4, 10),
+        okres="2026-03",
+        kwota=Decimal("1000.00"),
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.usun_okres(conn, okres_id=oid)
+    assert blad.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
+    assert "2026-03" in str(blad.value)
+    assert [o.id for o in ub.okresy_osoby(conn, uid)] == [oid]
+
+    ub.usun_okres(conn, okres_id=oid, potwierdzam_korekte_dra=True)
+    assert ub.okresy_osoby(conn, uid) == ()
+    assert conn.execute("SELECT COUNT(*) FROM zakres_skladek_okresu").fetchone()[0] == 0
