@@ -381,6 +381,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0492_roznica_korekta_srodka",
         "0493_faktura_zakupu_indeks_brutto",
         "0494_raport_kasy_zw_i_zero",
+        "0503_podstawa_proporcji_nabycia",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 
@@ -1723,3 +1724,45 @@ def test_migracja_0356_strata_bez_odliczenia_przed_programem_dostaje_zero(tmp_pa
     wynik = dict(conn.execute("SELECT rok_powstania, jednorazowe_przed_programem FROM strata_z_lat").fetchall())
     assert wynik == {2024: 0, 2023: 0, 2022: None}
     assert straty.wczytaj_strate(conn, 1).jednorazowe_przed_programem is False
+
+
+def test_migracja_0503_podstawa_proporcji_zostaje_pusta_w_wierszach_sprzed_migracji(tmp_path):
+    """0503 dokłada `podstawa_proporcji` do nabyć. Wiersz zapisany przed nią dostaje NULL: program nie zgaduje źródła
+    proporcji z samego prawa `pelne`, bo takie prawo może pochodzić z art. 90 albo z wyboru bez proporcji. CHECK
+    przyjmuje tylko `art90` i `szacunek_ust8`, a NULL."""
+    katalog = tmp_path / "przed0503"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem[:4] < "0503":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0503.db")
+    db.migruj(conn, katalog=katalog)
+    conn.execute(
+        "INSERT INTO rejestr_vat_nabycie_towarow (okres, rodzaj, nr_kontrahenta, nazwa_kontrahenta, dowod, "
+        "data_wystawienia, data_obowiazku, waluta, kwota_waluty, netto_pln, stawka_vat, podatek_pln, "
+        "prawo_do_odliczenia) "
+        "VALUES ('2026-03', 'IMP', 'DE111', 'Testowy', 'IMP/1', '2026-03-02', '2026-03-02', 'PLN', "
+        "'10000.00', '10000.00', '23', '2300.00', 'pelne')"
+    )
+    conn.commit()
+
+    db.migruj(conn)
+
+    assert conn.execute(
+        "SELECT dowod, prawo_do_odliczenia, podstawa_proporcji FROM rejestr_vat_nabycie_towarow"
+    ).fetchall() == [("IMP/1", "pelne", None)]
+    conn.execute(
+        "INSERT INTO rejestr_vat_nabycie_towarow (okres, rodzaj, nr_kontrahenta, nazwa_kontrahenta, dowod, "
+        "data_wystawienia, data_obowiazku, waluta, kwota_waluty, netto_pln, stawka_vat, podatek_pln, "
+        "prawo_do_odliczenia, podstawa_proporcji) "
+        "VALUES ('2026-03', 'IMP', 'DE111', 'Testowy', 'IMP/2', '2026-03-02', '2026-03-02', 'PLN', "
+        "'10000.00', '10000.00', '23', '2300.00', 'pelne', 'art90')"
+    )
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO rejestr_vat_nabycie_towarow (okres, rodzaj, nr_kontrahenta, nazwa_kontrahenta, dowod, "
+            "data_wystawienia, data_obowiazku, waluta, kwota_waluty, netto_pln, stawka_vat, podatek_pln, "
+            "prawo_do_odliczenia, podstawa_proporcji) "
+            "VALUES ('2026-03', 'IMP', 'DE111', 'Testowy', 'IMP/3', '2026-03-02', '2026-03-02', 'PLN', "
+            "'10000.00', '10000.00', '23', '2300.00', 'pelne', 'pojazd_86a')"
+        )

@@ -369,9 +369,10 @@ def test_zasilanie_zakup_czesciowe_bez_podstawy_odrzucone_przed_zapisem(conn):
 
 
 def test_zasilanie_zakup_podstawa_przy_pelnym_prawie_odrzucona(conn):
+    # Przy `pelne` dopuszczalne źródła to art. 90 i szacunek; `pojazd_86a` to źródło pojazdu i nadal odrzucone.
     faktura_id = _dodaj_fakture_zakupu(conn)
     with pytest.raises(VatJpkError) as blad:
-        rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne", podstawa_czesciowego="art90")
+        rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne", podstawa_czesciowego="pojazd_86a")
     assert blad.value.kod == "rejestr_vat.podstawa_zla"
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
 

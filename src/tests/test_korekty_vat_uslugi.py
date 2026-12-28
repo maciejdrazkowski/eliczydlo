@@ -2385,6 +2385,32 @@ def test_paliwo_pojazd_80_na_50_daje_minus_3450(conn):
     assert korekty_vat.korekty_roczne(conn, 2026).zakup == {faktura: Decimal("-3450.00")}
 
 
+def test_wnt_proporcja_art90_100_na_80_daje_minus_460(conn):
+    # Rok poprzedni (2025) w całości z prawem, więc proporcja wstępna 100 %: WNT z VAT 2 300 zł odlicza się w całości.
+    # Rok 2026: 8 000 zł z prawem z 10 000 zł obrotu, proporcja 80 %, odliczenie 0,8 × 2 300 = 1 840 zł.
+    # Korekta roczna: 1 840 − 2 300 = −460 zł. Bez zapisu podstawy proporcji korekta nie widzi tego wiersza i daje pusto.
+    _sprzedaz_roku(conn, 2025, netto="10000.00", vat="2300.00")
+    _sprzedaz_roku(conn, 2026, netto="8000.00", vat="1840.00", zwolnione="2000.00")
+    prawo, proporcja, podstawa, udzial = prawo_odliczenia.prawo_do_odliczenia(conn, "proporcja-art90", 2026)
+    wynik = nabycie.zapisz_wnt(
+        conn,
+        dowod="DE-ZAKUP/2026/1",
+        nazwa_dostawcy="Muster GmbH",
+        kraj_dostawcy="DE",
+        nr_vat_dostawcy="DE123456789",
+        data_dostawy=date(2026, 3, 10),
+        data_wystawienia=date(2026, 3, 10),
+        waluta="PLN",
+        kwota=Decimal("10000"),
+        stawka_vat="23",
+        prawo_do_odliczenia=prawo,
+        proporcja=proporcja,
+        podstawa_proporcji=podstawa,
+    )
+
+    assert korekty_vat.korekty_roczne(conn, 2026).nabycie == {wynik.id: Decimal("-460")}
+
+
 def test_wiersz_bez_zapisanego_udzialu_nie_dostaje_kwoty_tylko_wyjasnienie(conn, monkeypatch):
     # Wiersz z częściowym prawem zapisany przed udziałem pojazdu: nie wiadomo, czy to pojazd-50, więc korekty nie liczy.
     # Pozycja trafia do wyjaśnień przy korekcie stycznia, a nie do kwoty K_45.

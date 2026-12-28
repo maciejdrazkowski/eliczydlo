@@ -60,7 +60,14 @@ def test_proporcja_art90_bez_sprzedazy_zwolnionej_to_pelne_takze_ponizej_progu(m
     monkeypatch.setattr(korekty_vat, "_obroty_roku", lambda conn, rok: (Decimal("20000"), Decimal("20000")))
     monkeypatch.setattr(korekty_vat, "_vat_nieodliczony_roku", lambda conn, rok: Decimal("0"))
 
-    assert prawo_odliczenia.prawo_do_odliczenia(None, "proporcja-art90", 2026) == ("pelne", None, None, None)
+    assert prawo_odliczenia.prawo_do_odliczenia(None, "proporcja-art90", 2026) == ("pelne", None, "art90", None)
+
+
+def test_proporcja_art90_zero_daje_brak_ze_zrodlem_art90(monkeypatch):
+    # Liczby: obrót roku poprzedniego bez prawa do odliczenia, czyli proporcja 0 %. Źródło `art90` zostaje jak przy 100 %.
+    _proporcja(monkeypatch, Decimal("0"))
+
+    assert prawo_odliczenia.prawo_do_odliczenia(None, "proporcja-art90", 2026) == ("brak", None, "art90", None)
 
 
 # Proporcja szacunkowa (art. 90 ust. 8): podatnik bez obrotu roku poprzedniego podaje ją sam.
