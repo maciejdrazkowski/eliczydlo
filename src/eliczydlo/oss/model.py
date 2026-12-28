@@ -176,3 +176,9 @@ def koniec_miesiaca(rok: int, miesiac: int) -> date:
     if not 1 <= miesiac <= 12:
         raise ValueError(f"Miesiąc to 1-12, nie {miesiac}.")
     return date(rok, miesiac, calendar.monthrange(rok, miesiac)[1])
+
+
+def miesiac_po_zakonczeniu(rok: int, miesiac: int, data_zakonczenia: date) -> bool:
+    """Czy `rok`-`miesiac` jest miesiącem PO miesiącu, w którym identyfikacja IOSS się kończy. Porownanie po
+    miesiącach: koniec w środku miesiąca zostawia ten miesiąc (identyfikacja w nim trwa), a odpada dopiero następny."""
+    return (rok, miesiac) > (data_zakonczenia.year, data_zakonczenia.month)

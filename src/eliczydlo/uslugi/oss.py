@@ -25,7 +25,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.model import KRAJE_UE
 from eliczydlo.oss import sprzedaz
-from eliczydlo.oss.model import czy_numer_im, koniec_kwartalu, koniec_miesiaca, zaokr
+from eliczydlo.oss.model import czy_numer_im, koniec_kwartalu, koniec_miesiaca, miesiac_po_zakonczeniu, zaokr
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
@@ -753,10 +753,10 @@ def zapisz_date_zakonczenia_ioss(
                 kod="ioss.koniec_przed_zgloszeniem",
             )
         ostatni = _ostatni_miesiac_sprzedazy_ioss(conn)
-        if ostatni is not None and koniec_miesiaca(*ostatni) > data_zakonczenia:
+        if ostatni is not None and miesiac_po_zakonczeniu(*ostatni, data_zakonczenia):
             raise OssError(
-                f"Są wpisy sprzedaży IOSS do {ostatni[1]:02d}.{ostatni[0]}, a koniec identyfikacji wypada "
-                f"{data_zakonczenia.isoformat()}: wpisy po tym dniu nie mogą zostać w deklaracji.",
+                f"Są wpisy sprzedaży IOSS za {ostatni[1]:02d}.{ostatni[0]}, a koniec identyfikacji wypada "
+                f"{data_zakonczenia.isoformat()}: miesiąc po zakończeniu nie może mieć wpisów w deklaracji.",
                 kod="ioss.koniec_po_sprzedazy",
             )
         poprzednio = zgloszenie.data_zakonczenia
@@ -959,7 +959,7 @@ def _sprawdz_okres_zapisu(conn: sqlite3.Connection, rok: int, miesiac: int) -> N
             "(art. 138e ustawy o VAT). Zgłoś IOSS poleceniem `oss ioss-zgloszenie`.",
             kod="ioss.brak_zgloszenia",
         )
-    if zgloszenie.data_zakonczenia is not None and koniec_miesiaca(rok, miesiac) > zgloszenie.data_zakonczenia:
+    if zgloszenie.data_zakonczenia is not None and miesiac_po_zakonczeniu(rok, miesiac, zgloszenie.data_zakonczenia):
         raise OssError(
             f"Miesiąc {miesiac:02d}.{rok} jest po zakończeniu identyfikacji IOSS ({zgloszenie.data_zakonczenia.isoformat()}): "
             "deklaracji za ten miesiąc nie ma.",
