@@ -39,6 +39,7 @@ from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.podatki import amortyzacja_stawki
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.terminarz import model as terminarz_model
+from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.kpir import stan as kpir_stan
 from eliczydlo.kpir import wydruk as kpir_wydruk
@@ -2218,7 +2219,6 @@ def zmien_stawke_roku(
         if w_ksiegach:
             koniec_okresu = _koniec_okresu_obrotowego(conn, rok)
             termin = _termin_cit8(koniec_okresu)
-            warunki_zlozenia: tuple[str, ...] = (zlozenia_model.WARUNEK_CIT8,)
         else:
             termin = terminarz_model.przesun_na_dzien_roboczy(date(rok + 1, 4, 30))
             warunki_zlozenia = (zlozenia_model.WARUNEK_PIT36L, zlozenia_model.WARUNEK_PIT36)
@@ -2230,13 +2230,16 @@ def zmien_stawke_roku(
                 "nie jest możliwa.",
                 kod="podatki.zmiana_stawki_po_terminie",
             )
-        for warunek in warunki_zlozenia:
-            if zlozenia_model.zlozono_warunkiem(conn, warunek, str(rok)):
-                raise PodatkiError(
-                    f"Zeznanie za {rok} rok jest już złożone. Zmiana stawki zmieniłaby złożone "
-                    "liczby, więc potrzebna jest korekta zeznania, a nie zmiana stawki.",
-                    kod="podatki.zmiana_stawki_zlozone_zeznanie",
-                )
+        if w_ksiegach:
+            zlozone = _cit8_zlozony_za_okres_konczacy_sie_w(conn, rok)
+        else:
+            zlozone = any(zlozenia_model.zlozono_warunkiem(conn, w, str(rok)) for w in warunki_zlozenia)
+        if zlozone:
+            raise PodatkiError(
+                f"Zeznanie za {rok} rok jest już złożone. Zmiana stawki zmieniłaby złożone "
+                "liczby, więc potrzebna jest korekta zeznania, a nie zmiana stawki.",
+                kod="podatki.zmiana_stawki_zlozone_zeznanie",
+            )
 
         kst = srodek["kst"]
         stawka_skladnika = Decimal(srodek["stawka_amortyzacji_roczna"])
@@ -2283,6 +2286,18 @@ def zmien_stawke_roku(
                 stawka=stawka,
                 podstawa=podstawa,
             )
+
+
+def _cit8_zlozony_za_okres_konczacy_sie_w(conn: sqlite3.Connection, rok: int) -> bool:
+    """Czy złożono CIT-8 za okres obrotowy kończący się w `rok`.
+
+    Złożenie liczy się przypisane do okresu (`okresy_zlozone`), a nie po roku zapisu w rejestrze. Rok zapisu to rok
+    początku okresu: okres 1.07.2025–30.06.2026 ma CIT-8 zapisany pod „2025”, więc szukanie po `str(2026)` go nie widzi.
+    Import w ciele: `skrzynka` sama importuje ten moduł."""
+    from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+
+    okres = next(o for o in ksiegi_model.okresy(conn) if o.data_do.year == rok)
+    return okres.id in uslugi_skrzynka.okresy_zlozone(conn, zlozenia_model.WARUNEK_CIT8)
 
 
 def _koniec_okresu_obrotowego(conn: sqlite3.Connection, rok: int) -> date:
