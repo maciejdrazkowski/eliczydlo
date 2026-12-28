@@ -1625,7 +1625,11 @@ def _zamknij_etat_r8(cfg: Konfiguracja, conn: sqlite3.Connection) -> str:
 def _wynik_miesiaca_zerowy() -> WynikMiesiaca:
     """Wynik miesiąca z zerami tam, gdzie pole jest kwotą, i napisami tam, gdzie pole jest tekstem.
     Funkcja jawnie wspólna czyta tylko kwoty narastająco, więc zera wystarczą."""
-    napisy = {"miesiac": _R8_OKRES, "miesiac_podstawy_skladki": _R8_OKRES, "kod_tytulu_skladek": "051000"}
+    napisy = {
+        "miesiac": _R8_OKRES,
+        "miesiac_podstawy_skladki": _R8_OKRES,
+        "kod_tytulu_skladek": "051000",
+    }
     return WynikMiesiaca(
         **{
             pole.name: napisy.get(pole.name, Decimal("0"))
@@ -2611,6 +2615,10 @@ def _liczba_add_parser(drzewo: ast.Module) -> int:
 #: przeniesiony do funkcji spoza niej czerwieni się jako komplet
 #: osieroconych podpoleceń tej grupy, nie jako cichy brak.
 _DYSPOZYTORY_GRUP: dict[str, str] = {
+    "_polecenie_sytuacje": (
+        "grupa `sytuacje` (lista, pokaz): `_uruchom` oddaje jej rozgałęzienie całej tej funkcji: porównania "
+        "`args.sytuacje_polecenie` stoją w niej, dokładnie jak w `_polecenie_sprawy`."
+    ),
     "_polecenie_sprawy": (
         "grupa `sprawy` (lista): `_uruchom` oddaje jej rozgałęzienie całej tej funkcji: porównanie "
         "`args.sprawy_polecenie` stoi w niej, dokładnie jak w `_polecenie_ordynacja`."

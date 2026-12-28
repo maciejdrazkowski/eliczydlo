@@ -49,7 +49,7 @@ from typing import Any
 
 from eliczydlo.bledy import KpirError
 
-from eliczydlo.core import db, dziennik
+from eliczydlo.core import db, dziennik, pamiec_odczytu
 from eliczydlo.core.pliki import pisarz_csv
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import kolumny
@@ -259,7 +259,12 @@ def miesiace_roku(conn: sqlite3.Connection, rok: int) -> list[str]:
 
 def _wpis_przeksztalcenia(conn: sqlite3.Connection) -> date | None:
     """Data wpisu przekształcenia JDG do KRS (migracja 0199). To ten sam odczyt co
-    `podatki.cit.wpis_przeksztalcenia`; tu powtórzony, bo `podatki.cit` importuje `kpir`."""
+    `podatki.cit.wpis_przeksztalcenia`; tu powtórzony, bo `podatki.cit` importuje `kpir`.
+    W bloku `pamiec_odczytu.na_wywolanie()` czytany raz."""
+    return pamiec_odczytu.raz(conn, "przeksztalcenie", lambda: _wpis_przeksztalcenia_z_bazy(conn))
+
+
+def _wpis_przeksztalcenia_z_bazy(conn: sqlite3.Connection) -> date | None:
     wiersz = conn.execute("SELECT data_wpisu_krs FROM przeksztalcenie WHERE id = 1").fetchone()
     return None if wiersz is None else date.fromisoformat(str(wiersz[0]))
 
@@ -288,7 +293,7 @@ def koniec_dzialalnosci(conn: sqlite3.Connection, data_zakonczenia: date | None)
             f"Data zakończenia działalności w configu to {data_zakonczenia.isoformat()}, a wpis przekształcenia "
             f"{wpis.isoformat()} daje koniec {koniec.isoformat()} (dzień przed wpisem). "
             "CO ZROBIĆ: popraw `data_zakonczenia` w config.toml na tę datę, albo popraw wpis poleceniem "
-            "`przeksztalcenie zapisz --data RRRR-MM-DD`.",
+            "`przeksztalcenie korekta --data RRRR-MM-DD --potwierdz \"KORYGUJ WPIS PRZEKSZTAŁCENIA\"`.",
             kod="kpir.rozjazd_konca_dzialalnosci",
         )
     return koniec
@@ -309,7 +314,7 @@ def ostatni_dzien_jdg(conn: sqlite3.Connection, rok: int) -> date:
         raise KpirError(
             f"Remanent końcowy za {rok} jest na {remanent.isoformat()}, a wpis przekształcenia na "
             f"{wpis.isoformat()}. Spis zamykający JDG idzie na dzień wpisu. CO ZROBIĆ: zrób spis na dzień "
-            "wpisu (`przeksztalcenie spis`) albo popraw wpis (`przeksztalcenie zapisz --data`).",
+            "wpisu (`przeksztalcenie spis`) albo popraw wpis (`przeksztalcenie korekta --data RRRR-MM-DD --potwierdz \"KORYGUJ WPIS PRZEKSZTAŁCENIA\"`).",
             kod="kpir.rozjazd_konca_dzialalnosci",
         )
     koniec = wpis - timedelta(days=1)

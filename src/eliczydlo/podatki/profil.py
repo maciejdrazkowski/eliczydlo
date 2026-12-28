@@ -62,6 +62,7 @@ import sqlite3
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
+from eliczydlo.core import pamiec_odczytu
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.transakcja import transakcja
@@ -674,15 +675,17 @@ def _nieryczaltowe_w_latach(
 ) -> tuple[ProfilPodatkowy, ...]:
     """Profile nieryczałtowe, których lata obejmują lata od `od` do `do` (całe lata: od 1 stycznia do 31 grudnia),
     bez `wykluczony_id`. Ryczałt zaliczek tego rodzaju nie ma, więc go pomija. Posortowane po początku."""
-    rok_od = date(od.year, 1, 1).isoformat()
-    koniec_lat = "9999-12-31" if do is None else date(do.year, 12, 31).isoformat()
-    conn.row_factory = sqlite3.Row
-    wiersze = conn.execute(
-        "SELECT * FROM profil_podatkowy WHERE id != ? AND forma_opodatkowania != 'ryczalt' "
-        "AND obowiazuje_od <= ? AND COALESCE(obowiazuje_do, '9999-12-31') >= ? ORDER BY obowiazuje_od",
-        (wykluczony_id, koniec_lat, rok_od),
-    ).fetchall()
-    return tuple(_z_wiersza(w) for w in wiersze)
+    rok_od = date(od.year, 1, 1)
+    koniec_lat = date.max if do is None else date(do.year, 12, 31)
+    wynik = [
+        p
+        for p in lista(conn)
+        if p.id != wykluczony_id
+        and p.forma_opodatkowania != "ryczalt"
+        and p.obowiazuje_od <= koniec_lat
+        and (p.obowiazuje_do is None or p.obowiazuje_do >= rok_od)
+    ]
+    return tuple(sorted(wynik, key=lambda p: p.obowiazuje_od))
 
 
 def _sprzeczny_sposob(sposob: str, sposob_sasiada: str) -> bool:
@@ -838,6 +841,15 @@ def zaplanuj_zmiane_z_wynikiem(
         kod_urzedu_skarbowego = _bez_zmian(
             kod_urzedu_skarbowego, zastepowany, "kod_urzedu_skarbowego", "kod urzędu skarbowego"
         )
+        if (
+            zastepowany is not None
+            and kod_urzedu_skarbowego != zastepowany.kod_urzedu_skarbowego
+            and (not nazwa_urzedu or not adres_urzedu)
+        ):
+            # Nowy urząd nie dziedziczy nazwy i adresu starego: bez nich profil wskazywałby zły urząd.
+            raise NieprawidloweDaneError(
+                "Zmieniasz kod urzędu skarbowego. Podaj nazwę i adres nowego urzędu.", kod="podatki.profil"
+            )
         nazwa_urzedu = _bez_zmian(nazwa_urzedu, zastepowany, "nazwa_urzedu", "nazwę urzędu")
         adres_urzedu = _bez_zmian(adres_urzedu, zastepowany, "adres_urzedu", "adres urzędu")
         powrot = (
@@ -1298,6 +1310,11 @@ def _popraw_wiersz(
         kod_urzedu_skarbowego = _bez_zmian(
             kod_urzedu_skarbowego, przed, "kod_urzedu_skarbowego", "kod urzędu skarbowego"
         )
+        if kod_urzedu_skarbowego != przed.kod_urzedu_skarbowego and (not nazwa_urzedu or not adres_urzedu):
+            # Ten sam warunek co przy zmianie planowanej: nowy urząd nie dziedziczy nazwy i adresu starego.
+            raise NieprawidloweDaneError(
+                "Zmieniasz kod urzędu skarbowego. Podaj nazwę i adres nowego urzędu.", kod="podatki.profil"
+            )
         nazwa_urzedu = _bez_zmian(nazwa_urzedu, przed, "nazwa_urzedu", "nazwę urzędu")
         adres_urzedu = _bez_zmian(adres_urzedu, przed, "adres_urzedu", "adres urzędu")
         nip = (nip_urzedu or "").strip() or None
@@ -1839,7 +1856,11 @@ def ustaw_metode_kasowa(
 def lista(conn: sqlite3.Connection) -> tuple[ProfilPodatkowy, ...]:
     """Wszystkie profile, malejąco po dacie początku — najnowszy (zwykle
     bieżący, otwarty) pierwszy, zgodnie z kolejnością kafelków na
-    makiecie `21`."""
+    makiecie `21`. W bloku `pamiec_odczytu.na_wywolanie()` czytane raz."""
+    return pamiec_odczytu.raz(conn, "profile", lambda: _lista_z_bazy(conn))
+
+
+def _lista_z_bazy(conn: sqlite3.Connection) -> tuple[ProfilPodatkowy, ...]:
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
         "SELECT * FROM profil_podatkowy ORDER BY obowiazuje_od DESC"
@@ -1866,15 +1887,8 @@ def obowiazujacy(conn: sqlite3.Connection, na_dzien: date) -> ProfilPodatkowy:
     Podnosi `podatki.brak_profilu` zamiast zwrócić `None` albo profil
     domyślny — warunku niepotwierdzonego (istnienie profilu na ten dzień)
     nie wolno policzyć jako spełniony."""
-    conn.row_factory = sqlite3.Row
-    dzien = na_dzien.isoformat()
-    wiersz = conn.execute(
-        "SELECT * FROM profil_podatkowy "
-        "WHERE obowiazuje_od <= ? AND COALESCE(obowiazuje_do, '9999-12-31') >= ? "
-        "ORDER BY obowiazuje_od DESC LIMIT 1",
-        (dzien, dzien),
-    ).fetchone()
-    if wiersz is None:
+    profil = na_dzien_z_listy(lista(conn), na_dzien)
+    if profil is None:
         raise PodatkiError(
             f"Żaden profil podatkowy nie obejmuje dnia {na_dzien.isoformat()}: "
             "program nie zna formy opodatkowania ani statusu VAT na ten dzień. "
@@ -1884,7 +1898,7 @@ def obowiazujacy(conn: sqlite3.Connection, na_dzien: date) -> ProfilPodatkowy:
             "--czestotliwosc-jpk CZESTOTLIWOSC --kod-urzedu-skarbowego KOD "
             "--nazwa-urzedu NAZWA --adres-urzedu ADRES`.", kod="podatki.brak_profilu"
         )
-    return _z_wiersza(wiersz)
+    return profil
 
 
 def obowiazujacy_na_koniec_roku(conn: sqlite3.Connection, rok: int) -> ProfilPodatkowy:
@@ -2037,21 +2051,32 @@ def zawieszony_caly_okres(conn: sqlite3.Connection, pierwszy: date, ostatni: dat
     Pusty przedział (`pierwszy > ostatni`) nie jest zawieszony."""
     if pierwszy > ostatni:
         return False
-    wiersze = conn.execute(
-        "SELECT od, COALESCE(do, '9999-12-31') FROM okres_zawieszenia "
-        "WHERE od <= ? AND COALESCE(do, '9999-12-31') >= ? ORDER BY od",
-        (ostatni.isoformat(), pierwszy.isoformat()),
-    ).fetchall()
+    wiersze = [
+        (poczatek, koniec)
+        for poczatek, koniec in _okresy_zawieszenia(conn)
+        if poczatek <= ostatni and koniec >= pierwszy
+    ]
     biezacy = pierwszy
-    for od_tekst, koniec_tekst in wiersze:
-        poczatek = date.fromisoformat(od_tekst)
-        koniec = date.fromisoformat(koniec_tekst)
+    for poczatek, koniec in wiersze:
         if poczatek > biezacy:
             return False
         if koniec >= ostatni:
             return True
         biezacy = max(biezacy, koniec + timedelta(days=1))
     return False
+
+
+def _okresy_zawieszenia(conn: sqlite3.Connection) -> tuple[tuple[date, date], ...]:
+    """Wszystkie okresy zawieszenia (od, do włącznie), od najwcześniejszego. W bloku `pamiec_odczytu.na_wywolanie()`
+    czytane raz; przecięcie z przedziałem liczy `zawieszony_caly_okres` w pamięci."""
+    return pamiec_odczytu.raz(conn, "okresy_zawieszenia", lambda: _okresy_zawieszenia_z_bazy(conn))
+
+
+def _okresy_zawieszenia_z_bazy(conn: sqlite3.Connection) -> tuple[tuple[date, date], ...]:
+    wiersze = conn.execute(
+        "SELECT od, COALESCE(do, '9999-12-31') FROM okres_zawieszenia ORDER BY od, rowid"
+    ).fetchall()
+    return tuple((date.fromisoformat(od), date.fromisoformat(koniec)) for od, koniec in wiersze)
 
 
 def _zawieszony_caly_okres_jpk(

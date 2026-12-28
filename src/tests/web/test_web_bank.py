@@ -621,7 +621,7 @@ def _wgraj_csv(klient, csrf, tresc, rachunek="", token=TOKEN):
     )
 
 
-@pokrywa_mutacje("importuj_csv_wyciagu_z_bajtow", "importuj_csv_wyciagu")
+@pokrywa_mutacje("importuj_csv_wyciagu_z_bajtow")
 def test_upload_csv_importuje_pozycje_i_zapisuje_kopie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Wyciąg CSV ze strony: pozycja trafia do `wyciag_pozycja` z typem `csv`, a oryginał zostaje
     w `bank/wyciagi`. Numer rachunku własnego idzie z formularza, bo eksport go nie ma."""
@@ -670,7 +670,7 @@ def test_upload_csv_ten_sam_token_i_ten_sam_plik_to_powtorka(klient, csrf_sesji,
     assert [k.name for k in _wyciagi(ustawienia)] == ["wyciag.csv"]
 
 
-@pokrywa_mutacje("importuj_mt940_z_bajtow", "importuj_mt940_wyciagu")
+@pokrywa_mutacje("importuj_mt940_z_bajtow")
 def test_upload_mt940_importuje_pozycje_zapisuje_kopie_i_eksport(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     tresc = FIXTURE_20.read_bytes()
     odp = _wgraj(klient, csrf_sesji, "wyciag wrzesien.sta", tresc)

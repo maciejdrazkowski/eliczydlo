@@ -90,6 +90,7 @@ from eliczydlo.uslugi.vat_rr import (
 
 _POL_LISTA = "faktury_zakupu_lista"
 _POL_PULL = "faktury_zakupu_pull"
+_POL_ZBIORCZE = "faktury_zakupu_zbiorcze"
 _POL_ZAKSIEGUJ = "faktury_zakupu_zaksieguj"
 _POL_KURS = "faktury_zakupu_kurs"
 _POL_ZADEKRETUJ = "faktury_zakupu_zadekretuj"
@@ -511,6 +512,8 @@ class EkranFakturyZakupu(QWidget):
         # i zasłona zostaje do restartu.
         for id_polecenia in _POLECENIA_ZAJMUJACE:
             router.zarejestruj(id_polecenia, self._blad)
+        # Identyfikatory zbiorcze nie zajmują ekranu, ale ich wyjątek ma wrócić tutaj, a nie do `OknoGlowne`.
+        router.zarejestruj(_POL_ZBIORCZE, self._blad)
 
     def _buduj_panel_rr(self) -> QWidget:
         """Faktury VAT RR z ewidencji: tabela i wydruk PDF zaznaczonej faktury.
@@ -891,6 +894,23 @@ class EkranFakturyZakupu(QWidget):
             dialog = RaportPullDialog(wynik, parent=self)  # type: ignore[arg-type]
             dialog.exec()
             self.odswiez()
+            # Identyfikatory zbiorcze zlecamy po raporcie i po odświeżeniu listy: wątek ma jedną kolejkę,
+            # a odczyt listy nie może czekać za zapytaniami o identyfikatory. Nie blokują przycisków i nie zmieniają listy.
+            self._kontekst.wyslij(
+                self._watek,
+                _POL_ZBIORCZE,
+                polecenia.wykonaj_ksef_zbiorcze,
+                opis="Sprawdzenie identyfikatorów zbiorczych po pobraniu",
+                srodowisko=self._stan.ksef_srodowisko,
+            )
+        elif id_polecenia == _POL_ZBIORCZE:
+            bledy = wynik.bledy  # type: ignore[attr-defined]
+            if bledy:
+                QMessageBox.warning(
+                    self,
+                    "Identyfikatory zbiorcze",
+                    "\n".join(f"OSTRZEŻENIE (identyfikatory zbiorcze): {blad}" for blad in bledy),
+                )
         elif id_polecenia == _POL_ZAKSIEGUJ:
             self._ustaw_zajety(False)
             self._pokaz_wynik_zaksiegowania(wynik)
@@ -1483,6 +1503,7 @@ class EkranFakturyZakupu(QWidget):
                 vat_zaksiegowany=dialog.vat_zaksiegowany(),
                 proporcja_szacunkowa=dialog.proporcja_szacunkowa(),
                 data_zaplaty=dialog.data_zaplaty(),
+                koszt_poza_programem=dialog.koszt_poza_programem(),
             ),
             opis=f"Prawo do odliczenia importu, faktura {wiersz.numer_faktury}",
         )
