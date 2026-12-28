@@ -97,12 +97,12 @@ def test_zla_data_poprawy_okresu_zwalnia_token_i_poprawka_zapisuje_okres(klient,
     numer = baza_ksiegowa.execute("SELECT id FROM okres_wspolnika").fetchone()[0]
     odmowa = _post(
         klient, csrf_sesji, "/podatki/wspolnik/popraw", token=TOKEN_2,
-        okres_id=str(numer), obowiazuje_od="2027-13-45", obowiazuje_do="",
+        okres_id=str(numer), obowiazuje_od="2027-13-45", obowiazuje_do="", okres_trwa="1",
     )
     assert "Poprawiono okres wspólnika" not in tekst_strony(odmowa)
     odp = _post(
         klient, csrf_sesji, "/podatki/wspolnik/popraw", token=TOKEN_2,
-        okres_id=str(numer), obowiazuje_od="2027-04-01", obowiazuje_do="",
+        okres_id=str(numer), obowiazuje_od="2027-04-01", obowiazuje_do="", okres_trwa="1",
     )
     assert "Poprawiono okres wspólnika nr" in tekst_strony(odp)
     assert baza_ksiegowa.execute("SELECT obowiazuje_od FROM okres_wspolnika").fetchone()[0] == "2027-04-01"
@@ -316,7 +316,7 @@ def test_poprawka_okresu_na_stronie_bierze_numer_z_listy_i_zmienia_date(klient, 
 
     odp = _post(
         klient, csrf_sesji, "/podatki/wspolnik/popraw", token="d" * 32,
-        okres_id=str(numer), obowiazuje_od="2027-04-01", obowiazuje_do="",
+        okres_id=str(numer), obowiazuje_od="2027-04-01", obowiazuje_do="", okres_trwa="1",
     )
 
     assert odp.status_code == 200
@@ -347,7 +347,7 @@ def test_poprawka_okresu_po_zus_na_stronie_nie_zmienia_daty(klient, csrf_sesji, 
 
     odp = _post(
         klient, csrf_sesji, "/podatki/wspolnik/popraw", token="f" * 32,
-        okres_id=str(numer), obowiazuje_od="2027-04-01", obowiazuje_do="",
+        okres_id=str(numer), obowiazuje_od="2027-04-01", obowiazuje_do="", okres_trwa="1",
     )
 
     assert odp.status_code == 200
