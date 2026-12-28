@@ -668,6 +668,8 @@ class ZgloszenieIoss:
     numer_im: str
     data_zgloszenia: date
     posrednik_numer_im: str | None
+    #: Ostatni dzień identyfikacji IOSS. `None`: identyfikacja trwa.
+    data_zakonczenia: date | None = None
 
 
 @dataclass(frozen=True)
@@ -745,7 +747,7 @@ def brak_sprzedazy_ioss(conn: sqlite3.Connection, rok: int, miesiac: int) -> dat
 
 def zgloszenie_ioss(conn: sqlite3.Connection) -> ZgloszenieIoss | None:
     wiersz = conn.execute(
-        "SELECT numer_im, data_zgloszenia, posrednik_numer_im FROM ioss_rejestracja WHERE id = 1"
+        "SELECT numer_im, data_zgloszenia, posrednik_numer_im, data_zakonczenia FROM ioss_rejestracja WHERE id = 1"
     ).fetchone()
     if wiersz is None:
         return None
@@ -753,6 +755,7 @@ def zgloszenie_ioss(conn: sqlite3.Connection) -> ZgloszenieIoss | None:
         numer_im=wiersz[0],
         data_zgloszenia=date.fromisoformat(wiersz[1]),
         posrednik_numer_im=wiersz[2],
+        data_zakonczenia=date.fromisoformat(wiersz[3]) if wiersz[3] is not None else None,
     )
 
 
