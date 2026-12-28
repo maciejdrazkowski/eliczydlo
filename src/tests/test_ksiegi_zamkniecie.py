@@ -404,6 +404,33 @@ def test_zamkniecie_bez_polityki_rachunkowosci_odmawia(tmp_path: Path) -> None:
         conn.close()
 
 
+def test_konto_z_saldem_odmawia_zamkniecia_a_rok_zamyka_je_na_koniec_okresu(spolka) -> None:
+    """Konto 700 ma 1000,00 zł Ma z 10 marca 2027 (sprzedaż netto), więc saldo na 30 czerwca 2027 wynosi
+    -1000,00 zł. Zamknięcie 30 czerwca odmawia kodem `ksiegi.konto_ma_saldo` i konto zostaje otwarte. Zamknięcie
+    na 31 grudnia 2027, ostatni dzień okresu, przechodzi, bo przeksięgowanie roku wyzeruje konto wynikowe, a okres
+    zamyka się bez odmowy `ksiegi.konto_zamkniete`. Zamknięcie datą sprzed zapisu odmawia kodem
+    `ksiegi.konto_ma_zapisy_po_dacie`, bo zapis z 10 marca 2027 by wypadł z otwartego konta."""
+    conn, okres_1, _ = spolka
+    with pytest.raises(KsiegiError) as zapisy:
+        uslugi_ksiegi.zamknij_konto(
+            conn, kontekst=kontekst_testowy("zamknięcie konta"), numer="700", obowiazuje_do=date(2027, 2, 28)
+        )
+    assert zapisy.value.kod == "ksiegi.konto_ma_zapisy_po_dacie"
+
+    with pytest.raises(KsiegiError) as saldo:
+        uslugi_ksiegi.zamknij_konto(
+            conn, kontekst=kontekst_testowy("zamknięcie konta"), numer="700", obowiazuje_do=date(2027, 6, 30)
+        )
+    assert saldo.value.kod == "ksiegi.konto_ma_saldo"
+    assert conn.execute("SELECT obowiazuje_do FROM konto WHERE numer = '700'").fetchone()[0] is None
+
+    uslugi_ksiegi.zamknij_konto(
+        conn, kontekst=kontekst_testowy("zamknięcie konta"), numer="700", obowiazuje_do=_KONIEC
+    )
+    uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy("zamknięcie 2027"), okres_id=okres_1)
+    assert ksiegi_zamkniecie.czy_zamkniety(conn, okres_1)
+
+
 def test_zamkniecie_odmawia_przy_dekretach_roboczych(spolka) -> None:
     """Dekret roboczy w zamkniętym okresie byłby wierszem, którego nie da
     się już ani zatwierdzić, ani usunąć."""
