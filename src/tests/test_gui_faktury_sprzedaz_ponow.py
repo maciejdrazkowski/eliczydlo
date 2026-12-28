@@ -33,7 +33,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.ksef import wyslij as ksef_wyslij
-from tests.conftest import exec_z_potwierdzeniem, wstaw_rachunek_wlasny_domyslny
+from tests.conftest import exec_bez_petli, wstaw_rachunek_wlasny_domyslny
 
 _FIRMA_NIP = "1122003017"
 _NABYWCA_NIP = "1111111111"
@@ -394,7 +394,7 @@ def test_okno_przekazuje_wybrana_forme_zaplaty_do_ponowienia(qtbot, watek_ponow,
     monkeypatch.setattr(
         dialogi_ksef.PotwierdzeniePonowieniaDialog,
         "exec",
-        exec_z_potwierdzeniem(lambda okno: okno._forma_zaplaty.setCurrentText("kasa")),
+        exec_bez_petli(lambda okno: okno._forma_zaplaty.setCurrentText("kasa")),
     )
     ekran._pokaz_potwierdzenie_ponowienia(z_forma)
 

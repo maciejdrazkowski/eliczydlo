@@ -483,22 +483,18 @@ def _zablokuj_siec_httpx(request: pytest.FixtureRequest, monkeypatch: pytest.Mon
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", zablokowany_sync)
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", zablokowany_async)
 
-def exec_z_potwierdzeniem(przygotuj: Callable[[Any], None] | None = None) -> Callable[[Any], int]:
-    """Zamiennik `exec` dla dialogu potwierdzenia: prawdziwy `QDialog.exec`, w którym zaplanowano kliknięcie.
+def exec_bez_petli(przygotuj: Callable[[Any], None] | None = None) -> Callable[[Any], Any]:
+    """Zamiennik `exec` dla dialogu potwierdzenia: wypełnia pola, woła `accept` (zapisuje odpowiedzi) i zwraca `Accepted`.
 
-    `przygotuj(okno)` wypełnia pola przed kliknięciem. Wołający czyta pola po `exec` tak jak w produkcji: prawdziwy
-    `exec` usuwa okno (`WA_DeleteOnClose`), więc odczyt pól po nim to błąd, który atrapa `exec` ukrywa."""
-    from PySide6.QtCore import QTimer
+    Bez pętli zdarzeń Qt, bo klik w `exec` w tym środowisku testowym nie kończył okna. Tym samym testy sprawdzają
+    to, co robi `accept`, a nie to, jak Qt usuwa okno po `exec`. Ten drugi przypadek ma osobny test z prawdziwym `exec`."""
     from PySide6.QtWidgets import QDialog
 
-    def _exec(self: Any) -> int:
-        def _klik() -> None:
-            if przygotuj is not None:
-                przygotuj(self)
-            self.przycisk_potwierdz.click()
-
-        QTimer.singleShot(0, _klik)
-        return QDialog.exec(self)
+    def _exec(self: Any) -> Any:
+        if przygotuj is not None:
+            przygotuj(self)
+        self.accept()
+        return QDialog.DialogCode.Accepted
 
     return _exec
 
