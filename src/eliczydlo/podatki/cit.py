@@ -2074,10 +2074,12 @@ class Zaliczka:
     #: Podatek narastająco do końca poprzedniej zaliczki tego okresu (miesiąca przy zaliczkach miesięcznych,
     #: końca kwartału przy kwartalnych), `0` przed pierwszą zaliczką okresu. Potrzebny tylko do `naleznosc_za_miesiac`.
     podatek_narastajaco_poprzedni: Decimal = Decimal("0")
+    #: Strata z lat ubiegłych odliczona w roku okresu (`_odliczenie_straty`), już odjęta od `podatek_narastajaco`.
+    odliczenie_straty: Decimal = Decimal("0")
 
     @property
     def podstawa(self) -> Decimal:
-        return podstawa_opodatkowania(self.dochod.dochod)
+        return podstawa_opodatkowania(self.dochod.dochod - self.odliczenie_straty)
 
     @property
     def naleznosc_za_miesiac(self) -> Decimal:
@@ -2153,18 +2155,27 @@ def _wymagaj_okresu_wplat_na_granicy(
         )
 
 
+def _odliczenie_straty(conn: sqlite3.Connection, rok: int) -> Decimal:
+    """Suma straty z lat ubiegłych odliczonej w `rok` (tabela strat CIT)."""
+    return sum(
+        (kwota for _strata, kwota, _wczesniej in cit_straty.odliczenia_roku(conn, rok)),
+        Decimal("0"),
+    )
+
+
 def _podatek_narastajaco_do_miesiaca(
-    conn: sqlite3.Connection, *, okres: OkresObrotowy, miesiac: str | None, stawka: Decimal
+    conn: sqlite3.Connection, *, okres: OkresObrotowy, miesiac: str | None, stawka: Decimal, odliczenie: Decimal
 ) -> Decimal:
-    """Podatek narastająco do końca `miesiac` w tym samym okresie. `None`, gdy przed bieżącą zaliczką nie ma
-    wcześniejszego miesiąca zaliczkowego: narastanie zaczyna się od początku okresu, więc zero."""
+    """Podatek narastająco do końca `miesiac` w tym samym okresie, po odliczeniu straty `odliczenie`. `None`, gdy
+    przed bieżącą zaliczką nie ma wcześniejszego miesiąca zaliczkowego: narastanie zaczyna się od początku okresu,
+    więc zero."""
     if miesiac is None:
         return Decimal("0")
     rok, mies = int(miesiac[:4]), int(miesiac[5:7])
     koniec = _ostatni_dzien_miesiaca(rok, mies)
     dochod = dochod_podatkowy(conn, okres=okres, na_dzien=koniec)
     dochod.sprawdz()
-    return podatek(podstawa_opodatkowania(dochod.dochod), stawka=stawka)
+    return podatek(podstawa_opodatkowania(dochod.dochod - odliczenie), stawka=stawka)
 
 
 def zaliczka(
@@ -2206,6 +2217,7 @@ def zaliczka(
     )
     dochod = dochod_podatkowy(conn, okres=okres, na_dzien=na_dzien)
     dochod.sprawdz()
+    odliczenie = _odliczenie_straty(conn, okres.data_do.year)
 
     return Zaliczka(
         miesiac=miesiac,
@@ -2213,11 +2225,12 @@ def zaliczka(
         stawka=stawka,
         status_podatnika=karta.status_podatnika,
         podatek_narastajaco=podatek(
-            podstawa_opodatkowania(dochod.dochod), stawka=stawka
+            podstawa_opodatkowania(dochod.dochod - odliczenie), stawka=stawka
         ),
         podatek_narastajaco_poprzedni=_podatek_narastajaco_do_miesiaca(
-            conn, okres=okres, miesiac=poprzedni_miesiac, stawka=stawka
+            conn, okres=okres, miesiac=poprzedni_miesiac, stawka=stawka, odliczenie=odliczenie
         ),
+        odliczenie_straty=odliczenie,
         zaplacono=wplaty.suma_zaplacona_za_okresy_do(
             conn,
             rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
@@ -2347,10 +2360,7 @@ def ewidencja_roczna(
         # Odmowa kotwicy to błąd programu z komunikatem, a nie ślad stosu: wołający pokazuje go pod odbiorcę.
         raise PodatkiError(str(blad), kod="podatki.cit_kotwica_niezgodna") from blad
     ostatni = f"{okres.data_do.year:04d}-{okres.data_do.month:02d}"
-    odliczenie = sum(
-        (kwota for _strata, kwota, _wczesniej in cit_straty.odliczenia_roku(conn, okres.data_do.year)),
-        Decimal("0"),
-    )
+    odliczenie = _odliczenie_straty(conn, okres.data_do.year)
     return EwidencjaRoczna(
         okres=okres,
         status_podatnika=karta.status_podatnika,

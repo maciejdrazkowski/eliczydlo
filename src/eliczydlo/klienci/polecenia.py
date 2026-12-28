@@ -11986,6 +11986,8 @@ class DaneZaliczkiCit:
     wynik_rachunkowy: str
     suma_korekt: str
     dochod: str
+    #: Strata z lat ubiegłych odliczona w roku okresu, przed podstawą.
+    odliczona_strata: str
     podstawa: str
     podatek_narastajaco: str
     zaplacono: str
@@ -12290,6 +12292,7 @@ def policz_zaliczke_cit(
         wynik_rachunkowy=formatuj_kwote(wynik.dochod.wynik_rachunkowy),
         suma_korekt=formatuj_kwote(wynik.dochod.suma_korekt),
         dochod=formatuj_kwote(wynik.dochod.dochod),
+        odliczona_strata=formatuj_kwote(wynik.odliczenie_straty),
         podstawa=formatuj_kwote(wynik.podstawa),
         podatek_narastajaco=formatuj_kwote(wynik.podatek_narastajaco),
         zaplacono=formatuj_kwote(wynik.zaplacono),
