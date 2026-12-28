@@ -193,6 +193,46 @@ def test_ustaw_okres_wpisuje_miesiac_bez_odczytu_a_odswiez_czyta(qtbot, tmp_path
         watek.wait()
 
 
+def test_pierwsze_wejscie_czyta_podsumowanie_z_pola_okresu(qtbot, tmp_path, pomost_zadan):
+    """Pierwsze pokazanie ekranu: miesiąc z nagłówka jest w polu, danych jeszcze nie ma. Odczyt idzie bez klikania
+    „Pokaż”. Przycisk PDF jest wyłączony, dopóki nie ma danych, więc zajętość sprawdza się przez „Pokaż”."""
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = EkranPodsumowanieMiesiaca(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        ekran.ustaw_okres(OKRES)
+        assert ekran._przycisk_pdf.isEnabled() is False
+        assert ekran._przycisk_pokaz.isEnabled() is True
+
+        with pomost_zadan.czekaj_na(qtbot, _POL_DANE):
+            ekran.odswiez()
+        assert ekran._dane is not None
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_po_bledzie_odczytu_ponowne_wejscie_czyta_ponownie(qtbot, tmp_path, pomost_zadan):
+    """Błąd pierwszego odczytu nie blokuje ekranu: ponowne odświeżenie z tym samym miesiącem w polu znów czyta,
+    a przycisk „Pokaż” wraca do aktywnego."""
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = EkranPodsumowanieMiesiaca(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        ekran.ustaw_okres(OKRES)
+        ekran._blad(_POL_DANE, KonfiguracjaError("awaria odczytu"))
+        assert ekran._przycisk_pokaz.isEnabled() is True
+
+        with pomost_zadan.czekaj_na(qtbot, _POL_DANE):
+            ekran.odswiez()
+        assert ekran._dane is not None
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_dialog_odbiorcow_nie_wysyla_bez_adresata(qtbot):
     dialog = PodsumowanieMailaDialog(OKRES)
     qtbot.addWidget(dialog)
