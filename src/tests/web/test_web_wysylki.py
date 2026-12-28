@@ -193,7 +193,7 @@ def test_odnotowanie_bez_poprawnej_frazy_albo_pol_to_400_i_nie_zuzywa_tokenu(kli
 
 
 def test_odmowa_domeny_wraca_jako_komunikat_bez_wiersza(klient, csrf_sesji, baza_ksiegowa):
-    odp = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji, zlozono="wczoraj", okres="nie-okres"))
+    odp = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji, okres="nie-okres"))
     assert odp.status_code == 200 and "nie jest ani" in odp.text and "NieprawidloweDaneError" not in odp.text
     assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zlozenie") == [(0,)]
 
@@ -302,7 +302,7 @@ def _token_formularza(html: str, akcja: str) -> str | None:
 def test_po_odmowie_domeny_odnotowanie_wysyla_sie_tym_samym_tokenem(klient, csrf_sesji, baza_ksiegowa):
     """Odmowa domeny niczego nie zapisała, więc zwalnia token: poprawione wysłanie tym samym tokenem (ta sama
     fraza, poprawna data) odnotowuje złożenie, a nie zwraca blokady ani starej odmowy. Ręcznie: jeden wiersz."""
-    odmowa = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji, zlozono="wczoraj", okres="nie-okres"))
+    odmowa = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji, okres="nie-okres"))
     assert "nie jest ani" in odmowa.text
     assert 'name="token_operacji"' not in odmowa.text
     poprawne = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji))

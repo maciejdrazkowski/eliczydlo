@@ -1949,7 +1949,7 @@ def test_st_luka_w_zamknietym_miesiacu_pokazuje_ostrzezenie_i_sciezke_zamiast_po
     assert "2026-08" in odp.text
     sciezka = ustawienia.cfg.sciezka("biezace") / str(ROK) / "jpk" / f"JPK_ST_{ROK}.xml"
     assert str(sciezka) in odp.text
-    assert f'href="/vat-jpk/pobierz-st?rok={ROK}"' in odp.text
+    assert re.search(rf'href="/vat-jpk/pobierz-st\?rok={ROK}(?:&amp;okres=[0-9]{{4}}-[0-9]{{2}})?"', odp.text)
     assert sciezka.is_file()
 
 
