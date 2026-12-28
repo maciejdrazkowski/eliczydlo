@@ -3066,3 +3066,56 @@ def test_kolejne_okresy_bez_jpk_podaje_co_najmniej_przy_nieznanym_sasiedzie():
     zal = uslugi_zaleglosci.Zaleglosci(na_dzien=date(2026, 12, 23), pozycje=tuple(pozycje), nie_sprawdzono=nieznane)
 
     assert uslugi_zaleglosci.kolejne_okresy_bez_jpk(zal, "JPK_V7M", "2026-12") == (1, True)
+
+
+def _umowa_zlecenia(conn, *, do: str, kod: str = "05 10 00", od: str = "2026-06-01", ubezpieczony_id: int | None = None) -> int:
+    """Umowa zlecenia zleceniobiorcy (grupa inna niż 01) z tytułem `kod` do `do`. Zwraca id osoby."""
+    if ubezpieczony_id is None:
+        ubezpieczony_id = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+            conn, imie="Piotr", nazwisko="Zlecony", pesel="90010100019", rola="zleceniobiorca"
+        )
+    conn.execute(
+        "INSERT INTO umowa_placowa (ubezpieczony_id, rodzaj, obowiazuje_od, obowiazuje_do, kod_tytulu, kup, pit2, ppk) "
+        "VALUES (?, 'umowa_zlecenie', ?, ?, ?, 'podstawowe', 0, 'nie_uczestniczy')",
+        (ubezpieczony_id, od, do, kod),
+    )
+    conn.commit()
+    return ubezpieczony_id
+
+
+def test_zwua_umowy_zleceniobiorcy_po_terminie_jest_zaleglosc_i_znika_po_odnotowaniu(tmp_path, conn):
+    # Umowa zlecenia do 01.03.2027 bez ZWUA. Ostatni dzień tytułu to 01.03.2027, więc termin ZWUA to 7 dni od następnego
+    # dnia (08.03.2027, poniedziałek, po przesunięciu na dzień roboczy). Dziś 12.03.2027: pozycja „ZUS ZWUA umowy nr N”
+    # z okresem 2027-03 i terminem 08.03.2027. Po odnotowaniu złożenia ZWUA pozycji nie ma. Bez poprawki ZWUA nie jest
+    # znany dla umów innych niż właściciel, więc pozycji nie ma.
+    cfg = _cfg(tmp_path)
+    osoba = _umowa_zlecenia(conn, do="2027-03-01")
+    umowa = conn.execute("SELECT id FROM umowa_placowa WHERE ubezpieczony_id = ?", (osoba,)).fetchone()[0]
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 3, 12))
+    zwua = [z for z in wynik.pozycje if z.obowiazek.startswith("ZUS ZWUA umowy nr")]
+    assert [(z.okres, z.termin) for z in zwua] == [("2027-03", date(2027, 3, 8))]
+    assert zwua[0].obowiazek == f"ZUS ZWUA umowy nr {umowa}"
+
+    zlozenia_model.zapisz(
+        conn, kanal="inny", rodzaj="ZWUA", zlozono="2027-03-05", okres="2027-03", identyfikator=f"umowa-{umowa}"
+    )
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 3, 12))
+    assert not [z for z in wynik.pozycje if z.obowiazek.startswith("ZUS ZWUA umowy nr")]
+
+
+def test_zwua_nie_powstaje_gdy_ta_sama_osoba_ma_nastepna_umowe_z_tym_samym_kodem(tmp_path, conn):
+    # Dwie umowy tej samej osoby z kodem 05 10 00: pierwsza do 01.03.2027, druga od 02.03.2027 bez końca. Druga obejmuje
+    # dzień po końcu pierwszej, więc ZWUA dla pierwszej nie powstaje. Bez poprawki pozycja pojawia się mimo ciągłości.
+    cfg = _cfg(tmp_path)
+    osoba = _umowa_zlecenia(conn, do="2027-03-01")
+    conn.execute(
+        "INSERT INTO umowa_placowa (ubezpieczony_id, rodzaj, obowiazuje_od, obowiazuje_do, kod_tytulu, kup, pit2, ppk) "
+        "VALUES (?, 'umowa_zlecenie', '2027-03-02', NULL, '05 10 00', 'podstawowe', 0, 'nie_uczestniczy')",
+        (osoba,),
+    )
+    conn.commit()
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 3, 12))
+
+    assert not [z for z in wynik.pozycje if z.obowiazek.startswith("ZUS ZWUA umowy nr")]
