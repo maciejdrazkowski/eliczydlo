@@ -27,6 +27,33 @@
   </div>
 </section>
 
+<section aria-labelledby="naglowek-kursu">
+  <div class="karta-naglowek"><h2 id="naglowek-kursu"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plus"/></svg>Kurs euro i zerowa sprzedaż VAT</h2></div>
+  <p class="przytlumiony">Kurs euro małego podatnika i zerowa sprzedaż VAT dotyczą każdej firmy. Przy niezerowej sprzedaży JPK_V7K wymaga potwierdzonego kursu na dany rok (kurs NBP z października roku poprzedniego).</p>
+  <details class="sekcja" open>
+    <summary>Kurs euro dla limitu małego podatnika</summary>
+    <p class="przytlumiony">Kurs NBP z pierwszego dnia roboczego października roku poprzedzającego rok podatkowy (art. 5a pkt 20 ustawy o PIT, art. 2 pkt 25 ustawy o VAT). Sieć jest używana tylko na to polecenie.</p>
+    {% call formularz("/vat-jpk/kurs", "wynik-kurs", token_kurs, "Potwierdź kurs z NBP") %}
+      {{ pole("rok", "Rok podatkowy", rok, typ="number", prefiks="kurs-") }}
+    {% endcall %}
+    <form method="get" action="/vat-jpk/kurs-odczyt" hx-get="/vat-jpk/kurs-odczyt" hx-target="#wynik-kurs-odczyt">
+      {{ pole("rok", "Rok podatkowy (odczyt zapisanego kursu)", rok, typ="number", prefiks="kurs-odczyt-") }}
+      <button type="submit">Pokaż zapisany kurs</button>
+    </form>
+    <div id="wynik-kurs-odczyt" aria-live="polite"></div>
+  </details>
+  <details class="sekcja">
+    <summary>Zerowa sprzedaż VAT za rok</summary>
+    <p class="przytlumiony">Potwierdzasz, że sprzedaż VAT za rok była zerowa. Program przyjmie zero jako pewne tylko wtedy, gdy za ten rok nie ma żadnego wpisu sprzedaży w rejestrze ani w raportach kasy. Gdy wpis się pojawi, liczy się ewidencja, a potwierdzenie przestaje działać.</p>
+    {% call formularz("/vat-jpk/zerowa-sprzedaz", "wynik-zerowa", token_zerowa, "Potwierdź zerową sprzedaż") %}
+      {{ pole("rok", "Rok, za który sprzedaż była zerowa", rok_zerowej, typ="number", prefiks="zerowa-") }}
+    {% endcall %}
+    {% call formularz("/vat-jpk/zerowa-sprzedaz/cofnij", "wynik-zerowa-cofnij", token_zerowa_cofnij, "Cofnij potwierdzenie") %}
+      {{ pole("rok", "Rok, którego potwierdzenie cofasz", rok_zerowej, typ="number", prefiks="zerowa-cofnij-") }}
+    {% endcall %}
+  </details>
+</section>
+
 {% if okres %}
 <section aria-labelledby="naglowek-sprzedazy">
   <div class="karta-naglowek"><h2 id="naglowek-sprzedazy"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#faktura-sprzedaz"/></svg>Rejestr sprzedaży {{ okres }}</h2></div>

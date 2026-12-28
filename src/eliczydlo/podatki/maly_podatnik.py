@@ -290,7 +290,7 @@ def limit_zl(conn: sqlite3.Connection, *, klucz: str, rok: int) -> Decimal:
         raise PodatkiError(
             f"Brak potwierdzonego kursu euro na rok {rok}: limit małego podatnika liczy się "
             f"kursem NBP z dnia {dzien_kursu(rok).isoformat()}. Wpisz go poleceniem "
-            "`maly-podatnik kurs zapisz`.",
+            "`maly-podatnik kurs zapisz` albo na ekranie „VAT i JPK”.",
             kod="podatki.maly_podatnik_brak_kursu",
         )
     limit_euro = rejestr_regul.wartosc(klucz, date(rok, 1, 1))
@@ -421,7 +421,7 @@ def obrot_roku_poprzedniego_pewny(
         f"{rok - 1} r. Zerowy obrót nie jest tu pewny, więc nie wiadomo, czy limit małego podatnika "
         f"jest dotrzymany. Wpisz sprzedaż za {rok - 1} r. w rejestrze sprzedaży VAT albo w raportach "
         f"kasy, albo potwierdź zerową sprzedaż za {rok - 1} r. poleceniem `maly-podatnik zerowa-sprzedaz "
-        "potwierdz`, a potem ponów polecenie.",
+        "potwierdz` albo na ekranie „VAT i JPK”, a potem ponów polecenie.",
         kod="podatki.maly_podatnik_brak_ewidencji",
     )
 

@@ -61,7 +61,9 @@ def _wstaw_fakture_zakupu(
     nr_ksef: str,
     sprzedawca_nip: str = NIP_DOSTAWCY,
     sprzedawca_nazwa: str = "Dostawca Testowy",
+    netto: str = "1000.00",
 ) -> int:
+    vat = (Decimal(netto) * Decimal("0.23")).quantize(Decimal("0.01"))
     cur = conn.execute(
         """
         INSERT INTO faktura_zakupu (
@@ -69,10 +71,10 @@ def _wstaw_fakture_zakupu(
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, status_walidacji_xsd
         ) VALUES (?, ?, ?, ?, '1122003017', '2026-08-05', '2026-08-05',
-                  '2026-08-05', '2026-08-05', '1000.00', '230.00', '1230.00',
+                  '2026-08-05', '2026-08-05', ?, ?, ?,
                   'PLN', 'zakup.xml', 'ok')
         """,
-        (nr_ksef, f"FV/{nr_ksef}", sprzedawca_nip, sprzedawca_nazwa),
+        (nr_ksef, f"FV/{nr_ksef}", sprzedawca_nip, sprzedawca_nazwa, netto, str(vat), str(Decimal(netto) + vat)),
     )
     # Zakup z KSeF dostaje realny plik XML: bez niego zasilanie odmawia odliczenia.
     faktura_id = db.wymagany_lastrowid(cur)
@@ -94,15 +96,16 @@ def _zaksieguj(
     proporcja: Decimal | None = None,
     podstawa: str | None = None,
     srodek_trwaly: bool = False,
+    netto: str = "1000.00",
 ) -> int:
     """Jedna decyzja księgowania: ta sama para funkcji co w
     `uslugi.kpir.zaksieguj_zakup_i_eksportuj`, bez eksportu (testy
-    licznika nie czytają plików)."""
-    faktura_id = _wstaw_fakture_zakupu(conn, nr_ksef=nr_ksef, sprzedawca_nip=nip)
+    licznika nie czytają plików). Zwraca id faktury zakupu, a nie wynik księgowania."""
+    faktura_id = _wstaw_fakture_zakupu(conn, nr_ksef=nr_ksef, sprzedawca_nip=nip, netto=netto)
     with transakcja(conn):
         wpis_id = kpir_model.zaksieguj_fakture_zakupu(
             conn, faktura_id, miesiac="2026-08", kolumna_kosztu=kolumna
-        )
+        ).wpis_id
         rv_model.zasilanie_zakup(
             conn,
             faktura_id,
@@ -112,7 +115,7 @@ def _zaksieguj(
             srodek_trwaly=srodek_trwaly,
         )
     assert wpis_id is not None
-    return wpis_id
+    return faktura_id
 
 
 def _kod(blad: KpirError) -> str:
@@ -586,6 +589,60 @@ def test_remis_dwoch_decyzji_nie_daje_propozycji(conn):
         _zaksieguj(conn, nr_ksef=f"A{numer}")
         _zaksieguj(conn, nr_ksef=f"B{numer}", kolumna="12")
     assert kpir_reguly.propozycje(conn, 3) == ()
+
+
+# Ręcznie: trzy zakupy jednego NIP, netto 100,00, 120,00 i 80,00, kolumna 15 i pełne odliczenie.
+# Liczba decyzji 3, największa kwota netto w złotych 120,00, a wszystkie trzy to jedna decyzja.
+def test_historia_sprzedawcow_liczy_decyzje_i_najwyzsza_kwote(conn):
+    for numer, netto in (("H1", "100.00"), ("H2", "120.00"), ("H3", "80.00")):
+        _zaksieguj(conn, nr_ksef=numer, netto=netto)
+    historia = kpir_reguly.historia_sprzedawcow(conn)
+    wpis = historia[NIP_DOSTAWCY]
+    assert wpis.liczba == 3
+    assert wpis.najwyzsza_kwota == Decimal("120.00")
+    assert len(wpis.decyzje) == 1
+    assert wpis.ostatnia in wpis.decyzje
+
+
+def _drugi_wiersz_kpir(conn: sqlite3.Connection, faktura_id: int) -> None:
+    """Drugi wiersz KPiR tej samej faktury, jaki dopisuje zwrot albo korekta RR: kopia wiersza z nowym `lp`."""
+    kolumny = [r[1] for r in conn.execute("PRAGMA table_info(kpir_wpis)") if r[1] not in ("id", "lp")]
+    lista = ", ".join(kolumny)
+    conn.execute(
+        f"INSERT INTO kpir_wpis (lp, {lista}) SELECT (SELECT MAX(lp) + 1 FROM kpir_wpis), {lista} "
+        "FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?",
+        (faktura_id,),
+    )
+    conn.commit()
+
+
+def test_historia_pomija_korekte_w_ostatniej_i_najwyzszej_kwocie(conn):
+    """Korekta KOR zaksięgowana po zwykłych zakupach, z inną kolumną i większą kwotą, nie zmienia ostatniej decyzji
+    ani najwyższej kwoty, bo korekta nie jest osobną decyzją (jak w `ksiegi.reguly_konta`). Ręcznie: zakupy 100,00
+    i 120,00 zł w kolumnie 15; korekta 500,00 zł w kolumnie 12, dopisana później i oznaczona jako KOR."""
+    _zaksieguj(conn, nr_ksef="H1", netto="100.00")
+    _zaksieguj(conn, nr_ksef="H2", netto="120.00")
+    korekta = _zaksieguj(conn, nr_ksef="K1", netto="500.00", kolumna="12")
+    conn.execute("UPDATE faktura_zakupu SET rodzaj_faktury = 'KOR' WHERE id = ?", (korekta,))
+    conn.commit()
+
+    wpis = kpir_reguly.historia_sprzedawcow(conn)[NIP_DOSTAWCY]
+
+    assert wpis.liczba == 2
+    assert wpis.najwyzsza_kwota == Decimal("120.00")
+    assert wpis.decyzje == frozenset({("15", "pelne", None, False, None)})
+    assert wpis.ostatnia == ("15", "pelne", None, False, None)
+
+
+def test_historia_liczy_fakture_raz_przy_dwoch_wierszach_kpir(conn):
+    """Faktura z dwoma wierszami KPiR to jedna faktura: liczba i najwyższa kwota nie rosną."""
+    faktura = _zaksieguj(conn, nr_ksef="D1", netto="100.00")
+    _drugi_wiersz_kpir(conn, faktura)
+
+    wpis = kpir_reguly.historia_sprzedawcow(conn)[NIP_DOSTAWCY]
+
+    assert wpis.liczba == 1
+    assert wpis.najwyzsza_kwota == Decimal("100.00")
 
 
 # --- źródło proporcji w regule i w decyzjach --------------------------------

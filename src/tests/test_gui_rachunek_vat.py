@@ -31,6 +31,7 @@ from eliczydlo.gui.dialogi_rachunek_vat import (
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import jpk as uslugi_jpk
+from eliczydlo.uslugi import rachunek_vat as uslugi_rachunek_vat
 from tests.conftest import kontekst_testowy, oznacz_podmiot
 
 _RACHUNEK_VAT = "PL61109010140000071219812874"
@@ -64,6 +65,12 @@ def _watek(qtbot, tmp_path: Path, pomost_zadan) -> tuple[Konfiguracja, WatekBazy
     with qtbot.waitSignal(watek.gotowy, timeout=5000):
         watek.start()
     return cfg, watek
+
+
+@pytest.fixture(autouse=True)
+def dzis_marzec_2027(monkeypatch):
+    """Wnioski i postanowienia z 2027 roku nie mogą mieć daty z przyszłości: testy ustawiają dzień zamiast zegara."""
+    monkeypatch.setattr(uslugi_rachunek_vat, "_dzis", lambda: date(2027, 3, 1))
 
 
 @pytest.fixture
@@ -109,6 +116,44 @@ def test_dialog_zaplaty_oddaje_pola_pod_nazwami_adaptera(qtbot):
     qtbot.addWidget(dialog)
 
     assert set(dialog.wartosci()) == parametry
+
+
+class _KontekstSpy:
+    """Zamiast wątku bazy: zapamiętuje, które odczyty okno zleca, i przyjmuje każdy wynik."""
+
+    def __init__(self) -> None:
+        self.zlecone: list[str] = []
+
+    def przyjmij(self, _id_polecenia: object) -> bool:
+        return True
+
+    def wyslij(self, _watek, id_polecenia: str, _funkcja, *, opis: str) -> None:
+        self.zlecone.append(id_polecenia)
+
+
+def test_po_zapisie_wniosku_i_postanowienia_okno_czyta_tylko_liste_wnioskow(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek
+):
+    """Zapis wniosku i postanowienia zmienia tylko listę wniosków, więc okno nie czyta listy obniżeń, która przy każdym
+    wpisie zbiera pełne JPK. Po dodaniu i usunięciu obniżenia czyta obie listy. Liczby: dwa zapisy wniosku i postanowienia
+    to dwa odczyty wniosków; dwa zapisy obniżenia to po dwa odczyty każdej listy.
+
+    MUTACJA-DOWÓD: przed poprawką po każdym zapisie zlecono obie listy, więc asercja na `zlecone` pada."""
+    cfg, watek = _watek(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    okno = DialogRachunekVat(cfg, watek)
+    qtbot.addWidget(okno)
+    spy = _KontekstSpy()
+    okno._kontekst = spy
+
+    okno._wynik_gotowy("rachunek_vat_wniosek_dodaj", 1)
+    okno._wynik_gotowy("rachunek_vat_postanowienie", None)
+    assert spy.zlecone == ["rachunek_vat_wnioski_lista", "rachunek_vat_wnioski_lista"]
+
+    spy.zlecone.clear()
+    okno._wynik_gotowy("rachunek_vat_obnizenie_dodaj", uslugi_rachunek_vat.WynikObnizenia(id=1, uwaga=""))
+    okno._wynik_gotowy("rachunek_vat_obnizenie_usun", "")
+    assert spy.zlecone == ["rachunek_vat_wnioski_lista", "rachunek_vat_obnizenia_lista"] * 2
 
 
 def test_wniosek_z_okna_zapisuje_wiersz_i_pokazuje_termin_postanowienia(
