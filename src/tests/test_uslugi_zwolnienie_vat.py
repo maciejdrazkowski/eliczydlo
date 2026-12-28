@@ -430,7 +430,7 @@ def test_skrzynka_ostrzezenie_ma_wage_srednia(conn, tmp_path: Path):
     wynik = uslugi_skrzynka.skrzynka_pracy(_cfg(tmp_path), conn, dzisiaj=DZISIAJ)
     pozycja = next(p for p in wynik.pozycje if p.identyfikator == "vat-limit:2026")
     assert pozycja.waga == "Średni"
-    assert "próg ostrzeżenia 80%" in pozycja.zdanie
+    assert "Próg ostrzeżenia 80%." in pozycja.zdanie
 
 
 def test_brak_stawek_roku_to_blad_zrodla_nie_awaria_skrzynki(
@@ -938,7 +938,7 @@ def test_skrzynka_ostrzezenie_dokladnie_na_progu_80(conn, tmp_path: Path):
     wynik = uslugi_skrzynka.skrzynka_pracy(_cfg(tmp_path), conn, dzisiaj=DZISIAJ)
     pozycja = next(p for p in wynik.pozycje if p.identyfikator == "vat-limit:2026")
     assert pozycja.waga == "Średni"
-    assert "próg ostrzeżenia 80%" in pozycja.zdanie
+    assert "Próg ostrzeżenia 80%." in pozycja.zdanie
     assert "(192000,00 z 240000,00 zł)" in pozycja.zdanie
 
 
@@ -951,7 +951,7 @@ def test_skrzynka_alarm_dokladnie_na_progu_95(conn, tmp_path: Path):
     wynik = uslugi_skrzynka.skrzynka_pracy(_cfg(tmp_path), conn, dzisiaj=DZISIAJ)
     pozycja = next(p for p in wynik.pozycje if p.identyfikator == "vat-limit:2026")
     assert pozycja.waga == "Wysoki"
-    assert "próg alarmu 95%" in pozycja.zdanie
+    assert "Próg alarmu 95%." in pozycja.zdanie
     assert "Skutek sięga roku następnego" not in pozycja.zdanie
 
 
@@ -2065,7 +2065,7 @@ def test_fp_poza_suma_przesuwa_cisze_ponad_prog_ostrzezenia_i_daje_pozycje(conn,
     assert len(pozycje) == 1
     assert f"Faktury do paragonu na {formatuj_kwote(Decimal('50000.00'))} zł" in pozycje[0].zdanie
     assert f"{formatuj_kwote(Decimal('201000.00'))} zł" in pozycje[0].zdanie
-    assert "próg ostrzeżenia 80%" in pozycje[0].zdanie
+    assert "Próg ostrzeżenia 80%." in pozycje[0].zdanie
 
 
 def test_fp_poza_suma_pod_progiem_nie_daje_pozycji(conn, tmp_path: Path):
