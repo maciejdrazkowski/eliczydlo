@@ -1346,7 +1346,7 @@ def test_wyrownanie_bez_nadplaty_nie_zapisuje_zerowego_wiersza(tmp_path, conn, k
     _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(umowy[0], "1200.00")])
     with pytest.raises(
         NieprawidloweDaneError,
-        match="Nie ma czego wyrównywać: za zasiłki 311 tej umowy z pierwszego roku pobrano 1000,00 zł, "
+        match="Nie ma czego wyrównywać: za zasiłki 311 tej osoby z pierwszego roku, na wszystkich jej umowach, pobrano 1000,00 zł, "
         "a 100 % podstawy za te dni to 862,90 zł",
     ):
         uslugi_place.zloz_wniosek_wyrownania_macierzynskiego(

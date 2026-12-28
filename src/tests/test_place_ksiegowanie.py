@@ -1018,7 +1018,7 @@ def test_jdg_lista_z_dowodem_po_zakonczeniu_dzialalnosci_to_odmowa_bez_wpisu(jdg
 
 def test_spolka_natura_nie_wchodzi_do_wn_404_i_dekret_sie_bilansuje(spolka):
     """Pracownik: gotówka 6000,00 i natura 300,00, czyli brutto pozycji 6300,00. Koszt natury jest już w fakturach,
-    więc Wn 404 to brutto bez natury: 6300,00 − 300,00 = 6000,00 (60000 gr). Przed poprawką Wn 404 bierze 6300,00,
+    więc Wn 404 to brutto bez natury: 6300,00 − 300,00 = 6000,00 (600000 gr). Przed poprawką Wn 404 bierze 6300,00,
     a netto nie zawiera natury, więc dekret nie bilansuje się o 300,00 i zaksięgowanie odmawia."""
     cfg, conn = spolka
     pracownik = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",

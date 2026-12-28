@@ -3994,7 +3994,7 @@ def zloz_wniosek_wyrownania_macierzynskiego(
 ) -> WynikWnioskuWyrownania:
     """Wniosek o jednorazowe wyrównanie do 100 % (art. 31 ust. 4) w miesiącu bez nowego zasiłku 311: ta sama funkcja
     co CLI `place zasilek-zus wniosek-wyrownania`, okno, strona i tryb zdalny. Wyrównuje zasiłki 311 pierwszego roku
-    życia dziecka tej umowy, które go jeszcze nie mają, a kwota idzie na listę za `miesiac_naleznosci`. Odmowa bez
+    życia dziecka tej osoby na wszystkich jej umowach, które go jeszcze nie mają, a kwota idzie na listę umowy wniosku za `miesiac_naleznosci`. Odmowa bez
     zapisu, gdy nie ma czego wyrównać, wniosek za ten poród już jest, umowa ma pozycję w tym miesiącu, DRA za ten
     miesiąc jest złożona albo wypłaca ZUS. Zwraca numer wniosku i komunikat, którego DRA za ten miesiąc nie zbuduje."""
     umowa = kartoteka.pobierz_umowe(conn, umowa_id)
@@ -4477,7 +4477,7 @@ def _sprawdz_wyrownanie_macierzynskiego(
     if not wiersze:
         raise NieprawidloweDaneError(
             "Wyrównanie do 100 % (art. 31 ust. 4) nie ma czego wyrównywać: w pierwszym roku życia dziecka nie ma "
-            "zasiłku macierzyńskiego 311 w wariancie 81,5 % tej umowy, który nie był wyrównany.",
+            "zasiłku macierzyńskiego 311 w wariancie 81,5 % tej osoby, na dowolnej jej umowie, który nie był wyrównany.",
             kod="place.nieobecnosci",
         )
     stopa_100 = rejestr_regul.wartosc(rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_100, okres_od)
@@ -4499,7 +4499,7 @@ def _sprawdz_wyrownanie_macierzynskiego(
             kandydaci.append((int(id_wiersza), podstawa_d, dni_i, kwota_pobrana))
     if not kandydaci:
         raise NieprawidloweDaneError(
-            "Nie ma czego wyrównywać: za zasiłki 311 tej umowy z pierwszego roku pobrano "
+            "Nie ma czego wyrównywać: za zasiłki 311 tej osoby z pierwszego roku, na wszystkich jej umowach, pobrano "
             f"{_kwota_tekst(suma_pobrana)} zł, a 100 % podstawy za te dni to {_kwota_tekst(suma_stu_procent)} zł "
             "(podwyższenie do świadczenia rodzicielskiego, art. 31 ust. 3a).",
             kod="place.nieobecnosci",
@@ -6022,6 +6022,7 @@ def usun_liste_plac(
     usuwa się poleceniem `nieobecnosc-usun`. Zatwierdzona lista to odmowa bez zmiany w bazie."""
     # Odczyt i sprawdzenia są w transakcji z DELETE (jak w `usun_pozycje_listy_plac`). DELETE ma warunek na status,
     # więc zero usuniętych wierszy znaczy zmianę statusu w trakcie i wyjątek wycofuje całość.
+    uwagi_kol15: str | None = None
     with operacja(conn, kontekst), transakcja(conn):
         lista = lista_plac.odczytaj_liste(conn, lista_id)
         if lista is None:
@@ -6054,9 +6055,14 @@ def usun_liste_plac(
                 "data_wyplaty": lista.data_wyplaty.isoformat(),
             },
         )
+        # Gdy ta robocza lista blokowała ujęcie wpłaty DRA z miesiąca wypłaty, jej usunięcie je odblokowuje.
+        uwagi_kol15 = _kol15_po_zatwierdzeniu(cfg, conn, okres=_okres_wyplaty(lista.data_wyplaty))
     return WynikZmiany(
-        uwagi=uslugi_zus.oznacz_pliki_bez_zasilku_platnika(
-            cfg, conn, lista.miesiac_naleznosci, _okres_wyplaty(lista.data_wyplaty)
+        uwagi=(
+            *uslugi_zus.oznacz_pliki_bez_zasilku_platnika(
+                cfg, conn, lista.miesiac_naleznosci, _okres_wyplaty(lista.data_wyplaty)
+            ),
+            *([uwagi_kol15] if uwagi_kol15 else []),
         )
     )
 
@@ -7708,20 +7714,29 @@ def _kol15_po_zatwierdzeniu(cfg: Konfiguracja, conn: sqlite3.Connection, *, okre
     więc `naleznosc_dra` widzi już zatwierdzoną listę. Zwraca zdanie do uwag wyniku albo `None`, gdy nie ma wpłat do ujmowania.
     Brak wpisu i odmowa to zdanie, a nie odmowa zatwierdzenia: lista zostaje zatwierdzona.
     Domykająca wpłata to ta, po której suma wpłat posortowanych po dacie (a przy równych datach po id) osiąga należne."""
-    if cfg.forma_prawna != "jdg":
+    # Ten sam predykat co przy wpłacie: spółka cywilna i JDG idą do KPiR, spółka z ksiegami handlowymi do dekretu.
+    if ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return None
     wiersze = conn.execute(
         "SELECT id, kwota, data_wplaty, kpir_wpis_id FROM wplata WHERE rodzaj = ? AND okres = ? "
         "ORDER BY data_wplaty, id",
         (podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA, okres),
     ).fetchall()
-    if not wiersze or any(kpir is not None for _, _, _, kpir in wiersze):
+    if not wiersze:
         return None
-    if any(
-        lista.data_wyplaty.strftime("%Y-%m") == okres and lista.status == STATUS_ROBOCZY
+    ujete = [kpir for _, _, _, kpir in wiersze if kpir is not None]
+    if ujete:
+        return f"Wpłaty DRA {okres} są już ujęte w KPiR (wpis nr {ujete[0]}): nie ujmuję ich drugi raz."
+    robocze = [
+        lista.numer
         for lista in lista_plac.lista_list(conn)
-    ):
-        return None
+        if lista.data_wyplaty.strftime("%Y-%m") == okres and lista.status == STATUS_ROBOCZY
+    ]
+    if robocze:
+        return (
+            f"Wpłaty DRA {okres} nie są jeszcze ujęte w KPiR: w miesiącu wypłaty jest lista robocza nr "
+            f"{', '.join(robocze)}. Ujęcie nastąpi przy jej zatwierdzeniu albo przy jej usunięciu."
+        )
     listy = _listy_dra(conn, okres)
     if not listy:
         return None
@@ -7730,7 +7745,7 @@ def _kol15_po_zatwierdzeniu(cfg: Konfiguracja, conn: sqlite3.Connection, *, okre
     dzien_liczenia = max(date.fromisoformat(data) for _, _, data, _ in wiersze)
     try:
         nalezne = uslugi_zus.naleznosc_dra(cfg, conn, okres, dzien_liczenia).kwota
-    except NieprawidloweDaneError as blad:
+    except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
         return f"Wpłaty DRA {okres} nie ujmuję w KPiR przy zatwierdzeniu: należności nie da się policzyć ({blad})."
     domykajaca: tuple[int, date] | None = None
     suma = Decimal("0")
@@ -7763,7 +7778,7 @@ def _kol15_po_zatwierdzeniu(cfg: Konfiguracja, conn: sqlite3.Connection, *, okre
     if zamkniete:
         return (
             f"Wpłaty DRA {okres} nie są ujmowane w KPiR: miesiąc {', '.join(zamkniete)} jest zamknięty, "
-            "wpis trzeba jąć ręcznie."
+            "wpis trzeba ująć ręcznie."
         )
     opis = (
         f"Składki płatnika (DRA {okres}, wpłata {dzien:%d.%m.%Y})"
@@ -8590,7 +8605,14 @@ def ujmij_nkup_skladek_spolki(
     należności, w kolejności miesięcy."""
     listy, termin, nalezne = _sprawdz_warunki_nkup_dra(cfg, conn, okres=okres, dzisiaj=dzisiaj)
     return _ujmij_nkup_skladek(
-        cfg, conn, kontekst=kontekst, okres=okres, listy=listy, termin=termin, nalezne=nalezne
+        cfg,
+        conn,
+        kontekst=kontekst,
+        okres=okres,
+        plan=_plan_nkupu_dra(conn, listy),
+        termin=termin,
+        nalezne=nalezne,
+        tylko_brakujace=False,
     )
 
 
@@ -8619,17 +8641,33 @@ def _ujmij_nkup_skladek(
     *,
     kontekst: Kontekst,
     okres: str,
-    listy: list[ListaPlac],
+    plan: list[_NkupMiesiaca],
     termin: date,
     nalezne: Decimal,
+    tylko_brakujace: bool,
 ) -> tuple[int, ...]:
-    """Różnice nkup i wiązanie `nkup_dra` w JEDNEJ transakcji: po jednej różnicy na miesiąc należności listy DRA. Wspólne
-    dla automatu i przywrócenia po usunięciu wpłaty w terminie. Warunki sprawdza wołający (`_sprawdz_warunki_nkup_dra`).
-    Zamknięty okres odmawia przed pierwszym zapisem (`_plan_nkupu_dra`). Zwraca id różnic w kolejności miesięcy."""
-    plan = _plan_nkupu_dra(conn, listy)
+    """Różnice nkup i wiązanie `nkup_dra` w JEDNEJ transakcji: po jednej różnicy na miesiąc należności z planu.
+    Wspólne dla automatu i przywrócenia po usunięciu wpłaty w terminie. Warunki sprawdza wołający
+    (`_sprawdz_warunki_nkup_dra`). `tylko_brakujace` to przywrócenie: ponowne ujmowanie miesięcy, które już mają nkup,
+    to odmowa. Bez tej flagi (automat) odmawia każdy nkup za tę DRA. Zwraca id różnic w kolejności miesięcy."""
+    if not plan:
+        raise NieprawidloweDaneError(
+            f"Listy DRA za {okres} nie mają składek płatnika do ujmowania: same powołania z samą składką "
+            "zdrowotną nie tworzą nkup. Nkup nie ma czego ujmować.",
+            kod="place.nkup",
+        )
     ids: list[int] = []
     with transakcja(conn):
-        _sprawdz_nkup_nieujety(conn, okres)
+        if tylko_brakujace:
+            ujete = _miesiace_ujetych_nkup(conn, okres)
+            for nkup in plan:
+                if nkup.miesiac in ujete:
+                    raise NieprawidloweDaneError(
+                        f"nkup za {nkup.miesiac} (DRA {okres}) jest już ujęty. Ponowne ujęcie to odmowa, nie duplikat.",
+                        kod="place.nkup",
+                    )
+        else:
+            _sprawdz_nkup_nieujety(conn, okres)
         for nkup in plan:
             opis = f"nkup: składki płatnika za {nkup.miesiac} (DRA {okres}) nieopłacone w terminie {termin:%d.%m.%Y}"
             roznica_id = uslugi_cit.zapisz_roznice(
@@ -8658,18 +8696,37 @@ class _NkupMiesiaca:
     kwota: Decimal
 
 
-def _plan_nkupu_dra(conn: sqlite3.Connection, listy: list[ListaPlac]) -> list[_NkupMiesiaca]:
-    """Nkup DRA rozbity na miesiące należności, rosnąco. Okres zamknięty albo bez okresu to odmowa, zanim cokolwiek
-    się zapisze."""
+def _plan_nkupu_dra(
+    conn: sqlite3.Connection, listy: list[ListaPlac], *, pomijane: frozenset[str] = frozenset()
+) -> list[_NkupMiesiaca]:
+    """Nkup DRA rozbity na miesiące należności, rosnąco. Miesiąc bez składek płatnika (same powołania
+    z samą składką zdrowotną) nie ma nkup: jego składki są zerem, a zerowej różnicy nie zapisuje się. `pomijane`
+    to miesiące, które już mają nkup; ich okres nie jest sprawdzany. Okres zamknięty albo bez okresu przy
+    miesiącu wchodzącym do planu to odmowa, zanim cokolwiek się zapisze."""
     grupy: dict[str, list[ListaPlac]] = {}
     for lista in listy:
-        grupy.setdefault(lista.miesiac_naleznosci, []).append(lista)
+        if lista.miesiac_naleznosci not in pomijane:
+            grupy.setdefault(lista.miesiac_naleznosci, []).append(lista)
     plan: list[_NkupMiesiaca] = []
     for miesiac in sorted(grupy):
         grupa = grupy[miesiac]
+        kwota = _skladki_platnika_listy(conn, grupa)
+        if kwota == 0:
+            continue
         okres_obrotowy, dzien = _okres_nkup_listy(conn, grupa)
-        plan.append(_NkupMiesiaca(miesiac, okres_obrotowy, dzien, _skladki_platnika_listy(conn, grupa)))
+        plan.append(_NkupMiesiaca(miesiac, okres_obrotowy, dzien, kwota))
     return plan
+
+
+def _miesiace_ujetych_nkup(conn: sqlite3.Connection, okres: str) -> frozenset[str]:
+    """Miesiące należności, za które nkup DRA `okres` już jest ujęty. Dzień ujmowania to ostatni dzień miesiąca
+    należności, więc `substr(data_ujecia, 1, 7)` to ten sam miesiąc."""
+    wiersze = conn.execute(
+        "SELECT DISTINCT substr(r.data_ujecia, 1, 7) FROM nkup_dra AS n "
+        "JOIN roznica_podatkowa AS r ON r.id = n.roznica_id WHERE n.dra_okres = ?",
+        (okres,),
+    ).fetchall()
+    return frozenset(str(miesiac) for (miesiac,) in wiersze)
 
 
 def _sprawdz_nkup_nieujety(conn: sqlite3.Connection, okres: str) -> None:
@@ -8706,8 +8763,6 @@ def przywroc_nkup_po_usunieciu_wplaty(
     listy = _listy_dra(conn, okres)
     if not listy:
         return None
-    if conn.execute("SELECT COUNT(*) FROM nkup_dra WHERE dra_okres = ?", (okres,)).fetchone()[0]:
-        return None
     try:
         nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, dzisiaj)
     except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
@@ -8716,19 +8771,32 @@ def przywroc_nkup_po_usunieciu_wplaty(
         return None
     try:
         listy, termin, nalezne = _sprawdz_warunki_nkup_dra(cfg, conn, okres=okres, dzisiaj=dzisiaj)
-        plan = _plan_nkupu_dra(conn, listy)
+        # Miesiące z nkup zostają jak są; dopisuje się tylko brakujące (np. po usunięciu wpłaty, która zdjęła
+        # nkup tylko z części miesięcy).
+        plan = _plan_nkupu_dra(conn, listy, pomijane=_miesiace_ujetych_nkup(conn, okres))
     except NieprawidloweDaneError as blad:
         return f"Nkup za DRA {okres} nie został ujęty: {blad}"
+    if not plan:
+        return None
     kwota = sum((nkup.kwota for nkup in plan), Decimal("0"))
-    cit8_lata = [
-        nkup.okres.data_od.year
-        for nkup in plan
-        if zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8, str(nkup.okres.data_od.year))
-    ]
+    cit8_lata = sorted(
+        {
+            nkup.okres.data_od.year
+            for nkup in plan
+            if zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8, str(nkup.okres.data_od.year))
+        }
+    )
     try:
         with transakcja(conn):
             roznice_ids = _ujmij_nkup_skladek(
-                cfg, conn, kontekst=kontekst, okres=okres, listy=listy, termin=termin, nalezne=nalezne
+                cfg,
+                conn,
+                kontekst=kontekst,
+                okres=okres,
+                plan=plan,
+                termin=termin,
+                nalezne=nalezne,
+                tylko_brakujace=True,
             )
     except NieprawidloweDaneError as blad:
         return f"Nkup za DRA {okres} nie został ujęty: {blad}"

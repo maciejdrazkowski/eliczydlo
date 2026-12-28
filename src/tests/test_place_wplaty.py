@@ -2217,7 +2217,14 @@ def test_wplata_przed_zatwierdzeniem_listy_dostaje_kol15_przy_zatwierdzeniu(jdg_
     wynik = uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
 
     assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE kol4_nr_dowodu = 'DRA 2026-12'") == 1, wynik.uwagi
-    assert conn.execute("SELECT kpir_wpis_id FROM wplata WHERE id = ?", (wplata.wplata_id,)).fetchone()[0] is not None
+    # Ręcznie: kol. 15 pracownicy za 2026-11, bo wpłata 15.01.2027 jest w terminie (art. 22 ust. 6bb), 1228,80 zł.
+    wpis = conn.execute(
+        "SELECT id, rok, miesiac, data_zdarzenia, kol15_pozostale_wydatki FROM kpir_wpis "
+        "WHERE kol4_nr_dowodu = 'DRA 2026-12'"
+    ).fetchone()
+    assert (wpis[1], wpis[2], wpis[3]) == (2026, "2026-11", "2027-01-15")
+    assert Decimal(wpis[4]) == Decimal("1228.80")
+    assert conn.execute("SELECT kpir_wpis_id FROM wplata WHERE id = ?", (wplata.wplata_id,)).fetchone()[0] == wpis[0]
 
 
 def _lista_jednej_osoby(cfg, conn, umowa_id: int, *, miesiac: str, wyplata: str, numer: str) -> None:
