@@ -614,6 +614,31 @@ def test_zlozenie_cit8_z_rokiem_poczatku_okresu_przypisuje_sie_do_okresu(spolka_
     assert not (cfg.sciezka("eksport") / "2026-cit8.xml").exists()
 
 
+def test_cel_zlozenia_przed_walidacja_xsd_zalezy_od_odnotowanego_cit8(spolka_2026, monkeypatch):
+    """Kod celu pochodzi z `okresy_zlozone`, a nie z roku zapisu. Test przechwytuje `DaneCit8` tuż przed `buduj_xml`,
+    czyli przed walidacją XSD: wtedy widać wartość, którą program wpisałby do XML, także gdyby schemat ją odrzucił.
+
+    Okres 2026 (1.01–31.12.2026) ma wzór CIT-8(35), więc eksport idzie normalnie. Przed złożeniem cel „1”, po
+    złożeniu z okresem „2026” cel „2”. Stary kod (kod celu „1” na stałe) dałby „1” w obu przypadkach.
+    """
+    conn, katalog = spolka_2026
+    cfg = _cfg(katalog)
+    monkeypatch.setattr(uslugi_cit8, "date", _DzisPoKoncuRoku)
+    przechwycone: list[str] = []
+    prawdziwy = uslugi_cit8.cit8_xml.buduj_xml
+
+    def przechwytuj(dane, *, katalog_xsd):
+        przechwycone.append(dane.cel_zlozenia)
+        return prawdziwy(dane, katalog_xsd=katalog_xsd)
+
+    monkeypatch.setattr(uslugi_cit8.cit8_xml, "buduj_xml", przechwytuj)
+    uslugi_cit8.eksport(cfg, conn, kontekst=kontekst_testowy("eksport CIT-8"), rok=2026)
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2027-03-02", okres="2026")
+    uslugi_cit8.eksport(cfg, conn, kontekst=kontekst_testowy("eksport CIT-8"), rok=2026, nadpisz=True)
+
+    assert przechwycone == ["1", "2"]
+
+
 def test_odliczenie_straty_wieksze_od_dochodu_odmawia_bez_pliku(spolka_2026):
     # Liczby ręcznie: dochód 2026 r. 40 000 zł. Strata z 2025 r. 100 000 zł wpisana ręcznie; 50% straty to
     # 50 000 zł, więc odliczenie za 2026 r. mieści się w limicie z art. 7 ust. 5 pkt 1, ale 50 000 zł > 40 000 zł.

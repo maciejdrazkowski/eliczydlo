@@ -794,6 +794,13 @@ def test_zaliczka_odejmuje_odliczona_strate_jak_zeznanie(spolka) -> None:
     assert zaliczka_grudzien.podstawa == Decimal("6900")
     assert zaliczka_grudzien.podatek_narastajaco == Decimal("621.00")
     assert zaliczka_grudzien.podatek_narastajaco == ewidencja.podatek_nalezny
+    # Podatek poprzedniej zaliczki (narastająco do listopada) równa się podatkowi narastająco za listopad.
+    # Zaliczka za grudzień odejmuje dokładnie ten podatek, więc usunięcie straty z tej funkcji zmieniłoby wynik.
+    listopad = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-11")
+    poprzedni = uslugi_cit.podatek_do_poprzedniej_zaliczki(
+        cfg, conn, okres_id=okres_id, miesiac="2027-11", stawka=Decimal("0.19")
+    )
+    assert poprzedni == listopad.podatek_narastajaco
 
 
 def test_zaliczka_narastajaco_widzi_tylko_korekty_do_tego_miesiaca(spolka) -> None:
