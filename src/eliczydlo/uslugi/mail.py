@@ -24,6 +24,7 @@ sieci, dokładnie jak bramki KSeF i e-Deklaracji na `httpx.MockTransport`.
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import re
 import smtplib
@@ -31,6 +32,7 @@ import socket
 import sqlite3
 import ssl
 from base64 import b64encode
+from datetime import date
 from pathlib import Path
 from dataclasses import dataclass
 from email.message import EmailMessage
@@ -666,3 +668,60 @@ def wyslij_wiadomosc(
         return WynikWysylkiWiadomosci(
             temat=temat, odbiorcy=czyste, zalaczniki=(zalacznik_nazwa,)
         )
+
+
+@dataclass(frozen=True)
+class WysylkaBezWyniku:
+    """Próba wysyłki, po której w dzienniku nie ma ani wyniku, ani porażki: list mógł dojść."""
+
+    wpis_id: int
+    ts: str
+    rodzaj: str
+    numer: str | None
+    temat: str | None
+    odbiorcy: tuple[str, ...]
+
+
+def _rodzaj_listu(operacja: str) -> str:
+    for sufiks in (".proba", ".nieudana"):
+        if operacja.endswith(sufiks):
+            return operacja[: -len(sufiks)]
+    return operacja
+
+
+def wysylki_bez_wyniku(conn: sqlite3.Connection, od: date) -> tuple[WysylkaBezWyniku, ...]:
+    """Próby wysyłki od dnia `od` (UTC), po których nie ma wyniku ani `.nieudana`.
+
+    Liczy się ostatni wpis listy: faktura grupuje się po `encja_id` (trójka `faktura_email_wyslana`), listy
+    `encja='mail'` po rodzaju, czyli nazwie wpisu bez `.proba`. Gdy ostatnim wpisem jest `.proba`, program nie wie,
+    czy serwer przyjął list. Wpis `.nieudana` albo sukces zamyka próbę, więc takiej pozycji nie ma."""
+    wiersze = conn.execute(
+        "SELECT id, ts, operacja, encja, encja_id, dane_po FROM dziennik_zdarzen "
+        "WHERE substr(ts, 1, 10) >= ? AND ((encja = 'faktura_sprzedazy' AND operacja IN "
+        "('faktura_email_wyslana', 'faktura_email_wyslana.proba', 'faktura_email_wyslana.nieudana')) "
+        "OR encja = 'mail') ORDER BY id",
+        (od.isoformat(),),
+    ).fetchall()
+    ostatni: dict[tuple[str, object], sqlite3.Row] = {}
+    for wiersz in wiersze:
+        if wiersz["encja"] == "faktura_sprzedazy":
+            klucz: tuple[str, object] = ("faktura", wiersz["encja_id"])
+        else:
+            klucz = ("mail", _rodzaj_listu(wiersz["operacja"]))
+        ostatni[klucz] = wiersz
+    wynik: list[WysylkaBezWyniku] = []
+    for wiersz in ostatni.values():
+        if not wiersz["operacja"].endswith(".proba"):
+            continue
+        dane = json.loads(wiersz["dane_po"] or "{}")
+        wynik.append(
+            WysylkaBezWyniku(
+                wpis_id=int(wiersz["id"]),
+                ts=str(wiersz["ts"]),
+                rodzaj=_rodzaj_listu(wiersz["operacja"]),
+                numer=dane.get("numer"),
+                temat=dane.get("temat"),
+                odbiorcy=tuple(dane.get("odbiorcy", [])),
+            )
+        )
+    return tuple(sorted(wynik, key=lambda proba: proba.wpis_id))

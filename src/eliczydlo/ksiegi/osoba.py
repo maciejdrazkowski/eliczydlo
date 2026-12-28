@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from eliczydlo.bledy import KsiegiError
+from eliczydlo.core import dziennik as core_dziennik
 from eliczydlo.core.transakcja import transakcja
 
 
@@ -33,8 +34,8 @@ def _z_wiersza(wiersz: sqlite3.Row) -> OsobaKsiag:
 def ustal(conn: sqlite3.Connection, *, nazwa: str, od: date) -> None:
     """Wskazuje osobę odpowiedzialną od dnia `od`.
 
-    Jeden wpis na dzień `od`: dwie osoby tego samego dnia to pytanie, kto
-    odpowiada, na które program nie odpowie, więc odmawia drugiego wpisu."""
+    Jeden wpis na dzień `od`. Drugi wpis na ten dzień poprawia nazwę, dopóki żaden dekret z jej okresu
+    nie nosi starej; potem odmawia, bo dekret ma nazwę na stałe."""
     nazwa = nazwa.strip()
     if not nazwa:
         raise KsiegiError(
@@ -43,20 +44,52 @@ def ustal(conn: sqlite3.Connection, *, nazwa: str, od: date) -> None:
             kod="ksiegi.osoba_pusta",
         )
     with transakcja(conn):
-        istnieje = conn.execute(
-            "SELECT 1 FROM osoba_odpowiedzialna_ksiag WHERE od = ?", (od.isoformat(),)
+        wpis = conn.execute(
+            "SELECT id, nazwa FROM osoba_odpowiedzialna_ksiag WHERE od = ?", (od.isoformat(),)
         ).fetchone()
-        if istnieje is not None:
-            raise KsiegiError(
-                f"Osoba odpowiedzialna już jest wskazana od {od.isoformat()}. "
-                "Zmiana osoby wymaga wpisu z innym dniem obowiązywania; "
-                "poprzedniego wpisu program nie przepisuje.",
-                kod="ksiegi.osoba_juz_wskazana",
+        if wpis is not None:
+            _popraw_nazwe(
+                conn, wpis_id=int(wpis[0]), dotychczasowa=str(wpis[1]), nazwa=nazwa, od=od
             )
+            return
         conn.execute(
             "INSERT INTO osoba_odpowiedzialna_ksiag (nazwa, od) VALUES (?, ?)",
             (nazwa, od.isoformat()),
         )
+
+
+def _popraw_nazwe(
+    conn: sqlite3.Connection, *, wpis_id: int, dotychczasowa: str, nazwa: str, od: date
+) -> None:
+    """Zmienia nazwę wpisu na dzień `od`, o ile żaden dekret z jego okresu nie nosi dotychczasowej nazwy.
+
+    Okres wpisu kończy się dniem przed następnym `od`. Dekret ma nazwę zapisaną na stałe, więc poprawka po nim
+    rozjechałaby się z dekretami, a ich nie da się przepisać."""
+    if dotychczasowa == nazwa:
+        return
+    nastepne = conn.execute(
+        "SELECT MIN(od) FROM osoba_odpowiedzialna_ksiag WHERE od > ?", (od.isoformat(),)
+    ).fetchone()[0]
+    dekret_w_okresie = conn.execute(
+        "SELECT 1 FROM dekret WHERE data_zaksiegowania >= ? AND (? IS NULL OR data_zaksiegowania < ?) LIMIT 1",
+        (od.isoformat(), nastepne, nastepne),
+    ).fetchone()
+    if dekret_w_okresie is not None:
+        raise KsiegiError(
+            f"Osoba odpowiedzialna już jest wskazana od {od.isoformat()}, a dekrety z tego okresu noszą ją na stałe. "
+            "Poprawić nazwę można tylko przed pierwszym dekretem. Zmiana osoby od innego dnia wymaga nowego wpisu "
+            "z późniejszą datą; poprzedniego wpisu program nie przepisuje.",
+            kod="ksiegi.osoba_juz_wskazana",
+        )
+    conn.execute("UPDATE osoba_odpowiedzialna_ksiag SET nazwa = ? WHERE id = ?", (nazwa, wpis_id))
+    core_dziennik.zapisz(
+        conn,
+        operacja="poprawka_osoby_odpowiedzialnej",
+        encja="osoba_odpowiedzialna_ksiag",
+        encja_id=wpis_id,
+        dane_przed={"nazwa": dotychczasowa, "od": od.isoformat()},
+        dane_po={"nazwa": nazwa, "od": od.isoformat()},
+    )
 
 
 def historia(conn: sqlite3.Connection) -> list[OsobaKsiag]:

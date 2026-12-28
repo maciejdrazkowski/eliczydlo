@@ -735,6 +735,7 @@ class UzupelnijDaneJpkStDialog(QDialog):
 
 _POL_WYPOSAZENIE_LISTA = "wyposazenie_lista"
 _POL_WYPOSAZENIE_DODAJ = "wyposazenie_dodaj"
+_POL_WYPOSAZENIE_ZLIKWIDUJ = "wyposazenie_zlikwiduj"
 _POLA_WYPOSAZENIA = (
     Pole("data_nabycia", "Data nabycia", "RRRR-MM-DD"),
     Pole("data_przyjecia", "Data przyjęcia", "RRRR-MM-DD"),
@@ -743,7 +744,20 @@ _POLA_WYPOSAZENIA = (
     Pole("cena_nabycia", "Cena nabycia", "np. 1 200,00"),
     Pole("uwagi", "Uwagi", opcjonalne=True),
 )
+_POLA_LIKWIDACJI_WYPOSAZENIA = (
+    Pole("id_pozycji", "Numer pozycji (Lp)", "liczba z listy"),
+    Pole("data_likwidacji", "Data likwidacji", "RRRR-MM-DD"),
+    Pole("przyczyna", "Przyczyna likwidacji", "np. zużycie"),
+)
 _NAGLOWKI_WYPOSAZENIA = ("Lp", "Nazwa", "Data nabycia", "Data przyjęcia", "Nr dowodu zakupu", "Cena nabycia")
+
+
+def _liczba_z_pola(tekst: str) -> int | None:
+    """Numer pozycji z pola formularza. Zły zapis daje `None`, a usługa odmawia z nazwą pola, bez zgadywania."""
+    try:
+        return int(tekst.strip())
+    except ValueError:
+        return None
 
 
 class WyposazenieDialog(QDialog):
@@ -765,6 +779,8 @@ class WyposazenieDialog(QDialog):
         powloka.zastosuj_wyglad_tabeli(self._tabela)
         self._przycisk_dodaj = QPushButton("Dodaj pozycję…")
         self._przycisk_dodaj.clicked.connect(self._dodaj)
+        self._przycisk_zlikwiduj = QPushButton("Zlikwiduj…")
+        self._przycisk_zlikwiduj.clicked.connect(self._zlikwiduj)
         self._przycisk_odswiez = QPushButton("Odśwież")
         self._przycisk_odswiez.clicked.connect(self.odswiez)
         przycisk_zamknij = QPushButton("Zamknij")
@@ -774,6 +790,7 @@ class WyposazenieDialog(QDialog):
 
         pasek = QHBoxLayout()
         pasek.addWidget(self._przycisk_dodaj)
+        pasek.addWidget(self._przycisk_zlikwiduj)
         pasek.addStretch()
         pasek.addWidget(self._przycisk_odswiez)
         pasek.addWidget(przycisk_zamknij)
@@ -785,7 +802,7 @@ class WyposazenieDialog(QDialog):
 
         self._zaslona = powloka.NakladkaZajetosci(self)
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
-        for id_polecenia in (_POL_WYPOSAZENIE_LISTA, _POL_WYPOSAZENIE_DODAJ):
+        for id_polecenia in (_POL_WYPOSAZENIE_LISTA, _POL_WYPOSAZENIE_DODAJ, _POL_WYPOSAZENIE_ZLIKWIDUJ):
             self._watek.router_bledow.zarejestruj(id_polecenia, self._blad)
         # Dialog otwiera się na każde kliknięcie nową instancją z tymi samymi id: bez wyrejestrowania
         # drugie otwarcie rzuciłoby ValueError w RouterBledow.zarejestruj.
@@ -796,6 +813,7 @@ class WyposazenieDialog(QDialog):
         router = self._watek.router_bledow
         router.wyrejestruj(_POL_WYPOSAZENIE_LISTA)
         router.wyrejestruj(_POL_WYPOSAZENIE_DODAJ)
+        router.wyrejestruj(_POL_WYPOSAZENIE_ZLIKWIDUJ)
 
     def odswiez(self) -> None:
         self._kontekst.wyslij(self._watek, _POL_WYPOSAZENIE_LISTA, polecenia.lista_wyposazenia)
@@ -804,9 +822,11 @@ class WyposazenieDialog(QDialog):
         self._pozycje = tuple(pozycje)
         self._tabela.setRowCount(len(self._pozycje))
         for wiersz, pozycja in enumerate(self._pozycje):
+            # Pierwsza kolumna to `id`, po którym usługa likwiduje pozycję. Zlikwidowana pozycja ma dopisek w nazwie.
+            nazwa = f"{pozycja.nazwa} (zlikwidowana)" if pozycja.data_likwidacji else pozycja.nazwa
             wartosci = (
-                str(pozycja.lp),
-                pozycja.nazwa,
+                str(pozycja.id),
+                nazwa,
                 pozycja.data_nabycia,
                 pozycja.data_przyjecia,
                 pozycja.numer_dowodu_zakupu,
@@ -822,6 +842,7 @@ class WyposazenieDialog(QDialog):
     def _ustaw_zajety(self, zajety: bool) -> None:
         self._zajety = zajety
         self._przycisk_dodaj.setEnabled(not zajety)
+        self._przycisk_zlikwiduj.setEnabled(not zajety)
         self._przycisk_odswiez.setEnabled(not zajety)
         if zajety:
             self._zaslona.pokaz("Zapisywanie…")
@@ -847,6 +868,22 @@ class WyposazenieDialog(QDialog):
             uwagi=w["uwagi"] or None,
         )
 
+    def _zlikwiduj(self) -> None:
+        dialog = FormularzZapisu("Zlikwiduj pozycję ewidencji wyposażenia", _POLA_LIKWIDACJI_WYPOSAZENIA, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        w = dialog.wartosci()
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WYPOSAZENIE_ZLIKWIDUJ,
+            polecenia.zlikwiduj_wyposazenie,
+            opis=f"Likwidacja pozycji wyposażenia nr {w['id_pozycji']}.",
+            id_pozycji=_liczba_z_pola(w["id_pozycji"]),
+            data_likwidacji=w["data_likwidacji"],
+            przyczyna_likwidacji=w["przyczyna"],
+        )
+
     def _wynik_gotowy(self, id_polecenia: object, wynik: Any) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
@@ -854,9 +891,12 @@ class WyposazenieDialog(QDialog):
             self._pokaz(wynik)
             return
         self._ustaw_zajety(False)
-        QMessageBox.information(
-            self, "Ewidencja wyposażenia", f"Dodano pozycję nr {wynik.lp}: {wynik.nazwa}."
-        )
+        if id_polecenia == _POL_WYPOSAZENIE_ZLIKWIDUJ:
+            QMessageBox.information(self, "Ewidencja wyposażenia", "Zlikwidowano pozycję wyposażenia.")
+        else:
+            QMessageBox.information(
+                self, "Ewidencja wyposażenia", f"Dodano pozycję nr {wynik.lp}: {wynik.nazwa}."
+            )
         self.odswiez()
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:

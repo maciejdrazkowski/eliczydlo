@@ -176,9 +176,11 @@ def test_gus_prod_zapisuje_wiersz_cache(repo, capsys, monkeypatch):
 
 
 def test_gus_awaria_sieci_konczy_sie_ostrzezeniem(repo, capsys, monkeypatch):
+    """Nieudane sprawdzenie w GUS to nie sukces polecenia: wydruk ma ostrzeżenie i kod 1, tak jak
+    `sprawdz-vies` przy awarii. Przed poprawką funkcja kończyła się kodem 0 po ostrzeżeniu."""
     _bez_sieci(monkeypatch, _awaria_sieci())
 
-    assert _uruchom(repo, "kontrahenci", "sprawdz-gus", _NIP_KONTRAHENTA) == 0
+    assert _uruchom(repo, "kontrahenci", "sprawdz-gus", _NIP_KONTRAHENTA) == 1
 
     wyjscie = capsys.readouterr().out
     assert "OSTRZEŻENIE" in wyjscie

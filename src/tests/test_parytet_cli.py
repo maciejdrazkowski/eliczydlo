@@ -84,6 +84,10 @@ _ZAPIS_WEJSCIA_Z_BAJTOW: dict[Klucz, str] = {
     ),
 }
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.kursy", "formularz_kursu_oryginalu"): (
+        "odczyt, czy szczegóły korekty w walucie pokazują formularz kursu faktury pierwotnej: tylko odczyt bez zapisu, "
+        "pokazywany na stronie; CLI wpisuje kurs poleceniem `kurs oryginal-korekty`"
+    ),
     ("eliczydlo.uslugi.sytuacje.silnik", "katalog"): (
         "katalog kart pasujących do formy i VAT: adapter `katalog_sytuacji` dla okna i strony; CLI ma "
         "`sytuacje lista` i `sytuacje pokaz`, które czytają wykrycia i kartę, a nie katalog"
@@ -211,15 +215,6 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "brama tylko do odczytu: `pobierz_wiersze_ksiegi` odmawia spółce, zamiast dać pustą listę, "
         "dla MCP `kpir_wiersze` i okna księgi. CLI odmawia tą samą bramą w podpoleceniach KPiR "
         "(`_brama_ksiege_kpir`), a nie przez ten adapter."
-    ),
-    ("eliczydlo.uslugi.kpir", "dni_spisow_zakonczenia"): (
-        "odczyt dni spisu zakończenia (koniec działalności z configu i wpis przekształcenia), tylko do blokady "
-        "przycisku remanentu na 31.12 w oknie i na stronie. CLI `kpir remanent-koncowy` odmawia tego samego dnia "
-        "przed zapisem: `zapisz_remanent_koncowy` dostaje te same dni i odmawia z ich powodem"
-    ),
-    ("eliczydlo.kpir.zamkniecie_roku", "odmowa_remanentu_koncowego_na_31_12"): (
-        "czysta funkcja: zdanie odmowy remanentu końcowego na 31.12 dla blokady przycisku; nic nie czyta ani nie zapisuje. "
-        "CLI `kpir remanent-koncowy` dostaje tę samą odmowę z `zapisz_remanent_koncowy` (ValueError przed zapisem)"
     ),
     ("eliczydlo.uslugi.jpk_kr_pd", "sciezka_zapisanego"): (
         "ścieżka pliku JPK_KR_PD zapisanego za okres: tylko odczyt, bez dziennika. CLI `jpk kr-pd podglad` czyta "
@@ -909,6 +904,9 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "uzupelnij_kurs_zakupu"),
         # `kurs uzupelnij --sprzedaz`: odmowy (waluta, status, brak tabeli) są w usłudze.
         (_MODUL_ADAPTERA, "uzupelnij_kurs_sprzedazy"),
+        # `kurs oryginal-korekty`: CLI woła adapter wprost; odmowy (kurs, tabela, waluta, zaksięgowana korekta) są w usłudze
+        # przed zapisem, a adapter tylko parsuje datę i liczby.
+        (_MODUL_ADAPTERA, "zapisz_kurs_oryginalu_korekty"),
         (_MODUL_ADAPTERA, "potwierdz_pkd"),
         (_MODUL_ADAPTERA, "zapisz_zdarzenie_podmiotu"),
         (_MODUL_ADAPTERA, "wycofaj_zdarzenie"),
@@ -950,6 +948,7 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "dodaj_szablon_cykliczny"),
         (_MODUL_ADAPTERA, "ustaw_znaczniki_szablonu_cyklicznego"),
         (_MODUL_ADAPTERA, "dodaj_wyposazenie"),
+        (_MODUL_ADAPTERA, "zlikwiduj_wyposazenie"),
         (_MODUL_ADAPTERA, "ustal_profil_cit"),
         (_MODUL_ADAPTERA, "dodaj_roznice_cit"),
         (_MODUL_ADAPTERA, "usun_roznice_cit"),

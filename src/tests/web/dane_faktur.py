@@ -8,8 +8,10 @@ funkcji `polecenia.*`, nie z liczbą wpisaną w teście.
 from __future__ import annotations
 
 import sqlite3
+from pathlib import Path
 from typing import Any
 
+from eliczydlo.faktury.fa3 import _NS_MAIN
 from eliczydlo.klienci import sesja as sesja_bazy
 
 TOKEN = "token-fala2-0123456789abcdef"
@@ -47,6 +49,24 @@ def wstaw_fakture_zakupu(
     )
     conn.commit()
     return faktura_id
+
+
+def zapisz_xml_korekty(katalog: Path, nazwa: str, nr_ksef_oryginalu: str | None) -> str:
+    """XML korekty KOR z `DaneFaKorygowanej`. Z numerem KSeF to `NrKSeFFaKorygowanej`; `None` to faktura pierwotna spoza
+    KSeF, którą opisuje `NrKSeFN` (bez numeru KSeF, więc program nie zna oryginału). Zwraca ścieżkę zapisanego pliku."""
+    wskazanie = (
+        f"<NrKSeFFaKorygowanej>{nr_ksef_oryginalu}</NrKSeFFaKorygowanej>"
+        if nr_ksef_oryginalu is not None
+        else "<NrKSeFN>1</NrKSeFN>"
+    )
+    sciezka = katalog / f"{nazwa}.xml"
+    sciezka.write_text(
+        f'<?xml version="1.0" encoding="UTF-8"?>\n<Faktura xmlns="{_NS_MAIN}"><Fa><RodzajFaktury>KOR</RodzajFaktury>'
+        f"<DaneFaKorygowanej>{wskazanie}</DaneFaKorygowanej>"
+        "<Adnotacje><P_16>2</P_16></Adnotacje></Fa></Faktura>",
+        encoding="utf-8",
+    )
+    return str(sciezka)
 
 
 def wiersz(ustawienia: Any, sql: str, parametry: tuple[Any, ...] = ()) -> tuple[Any, ...]:

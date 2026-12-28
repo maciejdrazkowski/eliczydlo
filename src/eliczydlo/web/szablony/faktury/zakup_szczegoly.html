@@ -46,6 +46,31 @@
   <div id="wynik-kurs" aria-live="polite"></div>
 </section>
 {% endif %}
+{% if f.formularz_kursu %}
+<section>
+<h3>Kurs faktury pierwotnej</h3>
+{% if f.formularz_kursu.biezacy %}
+<p>Zapisany teraz: PIT {{ f.formularz_kursu.biezacy.kurs_pit }} ({{ f.formularz_kursu.biezacy.tabela_pit }}), VAT {{ f.formularz_kursu.biezacy.kurs_vat }} ({{ f.formularz_kursu.biezacy.tabela_vat }}), dzień tabeli VAT {{ f.formularz_kursu.biezacy.data_kursu }}. Nowy wpis zastąpi ten.</p>
+{% endif %}
+<p class="przytlumiony">Korekta przelicza się po kursie faktury pierwotnej, której nie ma w programie. Kurs PIT: tabela z ostatniego dnia roboczego przed wystawieniem faktury pierwotnej. Kurs VAT: tabela z ostatniego dnia roboczego przed powstaniem obowiązku podatkowego (albo przed wystawieniem, gdy było wcześniejsze). Program nie zgaduje kursu i nie pobiera go z sieci. Pole nie ma wartości domyślnej.</p>
+<form method="post" action="/faktury-zakup/{{ f.id }}/kurs-oryginalu" hx-post="/faktury-zakup/{{ f.id }}/kurs-oryginalu" hx-target="#wynik-kurs-oryginalu">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_kurs_oryginalu }}">
+    <label for="oryg_kurs_pit">Kurs PIT (koszt w KPiR, np. 4,3000)</label>
+    <input type="text" id="oryg_kurs_pit" name="kurs_pit" inputmode="decimal" required>
+    <label for="oryg_tabela_pit">Tabela NBP kursu PIT (np. 173/A/NBP/2026)</label>
+    <input type="text" id="oryg_tabela_pit" name="tabela_pit" required>
+    <label for="oryg_kurs_vat">Kurs VAT (rejestr VAT, np. 4,3100)</label>
+    <input type="text" id="oryg_kurs_vat" name="kurs_vat" inputmode="decimal" required>
+    <label for="oryg_tabela_vat">Tabela NBP kursu VAT (np. 173/B/NBP/2026)</label>
+    <input type="text" id="oryg_tabela_vat" name="tabela_vat" required>
+    <label for="oryg_data_kursu">Data tabeli kursu VAT (RRRR-MM-DD)</label>
+    <input type="text" id="oryg_data_kursu" name="data_kursu" required>
+    <button type="submit">Zapisz kurs faktury pierwotnej</button>
+</form>
+<div id="wynik-kurs-oryginalu" aria-live="polite"></div>
+</section>
+{% endif %}
 
 {% if f.mozna_zaksiegowac %}
 {% if tor_kpir %}

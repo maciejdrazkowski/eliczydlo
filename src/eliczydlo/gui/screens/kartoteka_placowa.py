@@ -66,6 +66,7 @@ from eliczydlo.uslugi.place import (
     UmowaPlacowa,
     WplataPfron,
     WynikKorektyUmowy,
+    WynikZmiany,
     ZestawienieZfss,
     ZnacznikNiepelnosprawnosci,
     inne_zrodla_umowy,
@@ -1433,8 +1434,13 @@ class EkranKartotekaPlacowa(QWidget):
         ):
             # Zapis przeładowuje oba odczyty; zasłona zdejmie się po nich.
             self._pokaz()
+            if id_polecenia == _POL_ZWOLNIENIE and isinstance(wynik, WynikZmiany) and wynik.uwagi:
+                QMessageBox.warning(self, "Zwolnienie z art. 21", "\n".join(wynik.uwagi))
             if id_polecenia == _POL_SKORYGUJ_UMOWE and isinstance(wynik, WynikKorektyUmowy) and wynik.uwagi:
                 # Zmiana zwolnienia z FP i FGŚP wymienia miesiące z DRA albo zatwierdzoną listą, które zostają bez zmian.
+                QMessageBox.information(self, "Zapisano", "\n".join(wynik.uwagi))
+            if id_polecenia == _POL_FEP_ZAKONCZ and isinstance(wynik, WynikZmiany) and wynik.uwagi:
+                # Zakończenie FEP wymienia zatwierdzone listy, których składka zostaje po tym dniu: korekta DRA.
                 QMessageBox.information(self, "Zapisano", "\n".join(wynik.uwagi))
             if id_polecenia in (_POL_ZNACZNIK, _POL_ZNACZNIK_ZAMKNIJ, _POL_ZNACZNIK_USUN, _POL_ZFSS_DOBROWOLNY):
                 QMessageBox.information(
@@ -1669,8 +1675,8 @@ class EkranKartotekaPlacowa(QWidget):
         rok, ok = QInputDialog.getText(
             self,
             "Potwierdź ciągłość ZUS-IWA",
-            "Rok, za który płatnik był zgłoszony w ZUS nieprzerwanie od 1 stycznia do 31 grudnia "
-            "i przez co najmniej 1 dzień w styczniu następnego roku (RRRR):",
+            "Rok zakończony (RRRR), za który płatnik był zgłoszony w ZUS nieprzerwanie od 1 stycznia do 31 grudnia "
+            "i przez co najmniej 1 dzień w styczniu następnego roku. Potwierdzenie przyjmuje się dopiero po 31 grudnia tego roku:",
         )
         if not ok:
             return
