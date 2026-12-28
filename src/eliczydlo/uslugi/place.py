@@ -3970,15 +3970,16 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
                 "czas_pracy_podstawy": czas_pracy_tekst if platnik_wyplaca else None,
             },
         )
-    # Plik DRA z tym miesiącem na dysku nie zawiera już pełnych sum: oznaczamy go tak jak przy usunięciu zasiłku.
-    if not platnik_wyplaca:
-        nowy = place_zasilek_zus.odczytaj(conn, id_nowy)
-        assert nowy is not None
-        return WynikZasilkuZus(id=id_nowy, uwagi=uslugi_zus.oznacz_pliki_z_zasilkiem(cfg, conn, nowy))
-    ostrzezenia = uslugi_zus.oznacz_niezlozone_pliki(
-        cfg, conn, uslugi_zus.okresy_dra_za_naleznosci(conn, miesiac_naleznosci)
-    )
-    return WynikZasilkuZus(id=id_nowy, uwagi=ostrzezenia)
+        # Zmiana nazwy pliku DRA idzie w tej samej transakcji co zapis: przerwanie cofa oba, więc plik zostaje zgodny z bazą.
+        if platnik_wyplaca:
+            uwagi = uslugi_zus.oznacz_niezlozone_pliki(
+                cfg, conn, uslugi_zus.okresy_dra_za_naleznosci(conn, miesiac_naleznosci)
+            )
+        else:
+            nowy = place_zasilek_zus.odczytaj(conn, id_nowy)
+            assert nowy is not None
+            uwagi = uslugi_zus.oznacz_pliki_z_zasilkiem(cfg, conn, nowy)
+    return WynikZasilkuZus(id=id_nowy, uwagi=uwagi)
 
 
 def zloz_wniosek_wyrownania_macierzynskiego(
@@ -4048,9 +4049,9 @@ def zloz_wniosek_wyrownania_macierzynskiego(
                 "wyrownane_zasilki": [id_zasilku for id_zasilku, _, _, _ in kandydaci],
             },
         )
-    ostrzezenia: list[str] = []
-    for okres in sorted(uslugi_zus.okresy_dra_za_naleznosci(conn, miesiac_naleznosci)):
-        ostrzezenia.extend(uslugi_zus.oznacz_plik_dra_nieaktualny(uslugi_zus.sciezka_pliku_platnika(cfg, okres)))
+        ostrzezenia: list[str] = []
+        for okres in sorted(uslugi_zus.okresy_dra_za_naleznosci(conn, miesiac_naleznosci)):
+            ostrzezenia.extend(uslugi_zus.oznacz_plik_dra_nieaktualny(uslugi_zus.sciezka_pliku_platnika(cfg, okres)))
     return WynikWnioskuWyrownania(
         id=id_wniosku,
         komunikat=_komunikat_wniosku(id_wniosku, miesiac_naleznosci),
@@ -6082,18 +6083,18 @@ def usun_nieobecnosc_zus_rsa(
                 "okres_do": zasilek.okres_do.isoformat(),
                 "wniosek_wyrownania_cofniety": None if wniosek is None else wniosek.id,
             },
-        )
-    miesiace_dra = {zasilek.miesiac_naleznosci}
-    uwagi: list[str] = []
-    if zasilek.kwota is None:
-        uwagi.extend(uslugi_zus.oznacz_pliki_z_zasilkiem(cfg, conn, zasilek))
-        miesiace_dra = set()
-    if wniosek is not None:
-        miesiace_dra.add(wniosek.miesiac_naleznosci)
-    okresy_dra: set[str] = set()
-    for miesiac in miesiace_dra:
-        okresy_dra |= uslugi_zus.okresy_dra_za_naleznosci(conn, miesiac)
-    uwagi.extend(uslugi_zus.oznacz_niezlozone_pliki(cfg, conn, okresy_dra))
+            )
+        miesiace_dra = {zasilek.miesiac_naleznosci}
+        uwagi: list[str] = []
+        if zasilek.kwota is None:
+            uwagi.extend(uslugi_zus.oznacz_pliki_z_zasilkiem(cfg, conn, zasilek))
+            miesiace_dra = set()
+        if wniosek is not None:
+            miesiace_dra.add(wniosek.miesiac_naleznosci)
+        okresy_dra: set[str] = set()
+        for miesiac in miesiace_dra:
+            okresy_dra |= uslugi_zus.okresy_dra_za_naleznosci(conn, miesiac)
+        uwagi.extend(uslugi_zus.oznacz_niezlozone_pliki(cfg, conn, okresy_dra))
     return WynikZmiany(uwagi=tuple(dict.fromkeys(uwagi)))
 
 
@@ -6134,9 +6135,9 @@ def usun_wniosek_wyrownania(
                 "zasilek_id": None,
             },
         )
-    ostrzezenia: list[str] = []
-    for okres in sorted(uslugi_zus.okresy_dra_za_naleznosci(conn, wniosek.miesiac_naleznosci)):
-        ostrzezenia.extend(uslugi_zus.oznacz_plik_dra_nieaktualny(uslugi_zus.sciezka_pliku_platnika(cfg, okres)))
+        ostrzezenia: list[str] = []
+        for okres in sorted(uslugi_zus.okresy_dra_za_naleznosci(conn, wniosek.miesiac_naleznosci)):
+            ostrzezenia.extend(uslugi_zus.oznacz_plik_dra_nieaktualny(uslugi_zus.sciezka_pliku_platnika(cfg, okres)))
     return WynikZmiany(uwagi=tuple(ostrzezenia))
 
 
