@@ -23,6 +23,7 @@ import pytest
 from lxml import etree
 
 from eliczydlo.bank import dopasowanie as bank_dopasowanie
+from eliczydlo.bank import reguly as bank_reguly
 from eliczydlo.bledy import BankError, FakturyError, KsiegiError
 from eliczydlo.faktury import numeracja, wizualizacja
 from eliczydlo.faktury import wystaw as faktury_wystaw
@@ -1689,6 +1690,44 @@ def test_ruch_zaliczki_blokuje_przypisanie_do_faktury_do_storna(spolka, ksef) ->
     )
     assert conn.execute("SELECT COUNT(*) FROM zaliczka_ruch_wyciagu").fetchone()[0] == 0
     assert bank_dopasowanie.sprawdz_niezajeta(conn, pozycja_id) is None
+
+
+@pytest.mark.parametrize("decyzja", ["zatwierdzona", "odrzucona"])
+def test_zwrot_zaliczki_z_decyzja_banku_podatku_rozstrzyga_pozycje_i_odmawia_tylko_zatwierdzonej(
+    spolka, ksef, decyzja
+) -> None:
+    """Przelew -615,00 zł zatwierdzony w banku jako podatek to wpłata podatku, a nie zwrot zaliczki: zwrot odmawia
+    `ksiegi.pozycja_uzyta` przed dekretem. Decyzja odrzucona nie zajmuje pozycji, więc zwrot się księguje.
+    Ręcznie: 130 = +615, 201 = -500 po zwrocie, nadpłata ZAL = 0."""
+    cfg, conn = spolka
+    zal = _wystaw_zal(cfg, conn, ksef, "1230.00")
+    _korekta_do_615(cfg, conn, ksef, zal)
+    faktura_id = zal.wystawienie.faktura_id
+    pozycja_id = _wstaw_pozycje_wyciagu(conn, kwota="-615.00", data=date(2027, 4, 12), hash_pozycji=f"zwrot-decyzja-{decyzja}")
+    bank_reguly.zapisz_decyzje(
+        conn,
+        pozycja_id,
+        decyzja=decyzja,
+        rodzaj="podatek",
+        okres=None,
+        data_wplaty=None,
+    )
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+
+    if decyzja == "zatwierdzona":
+        with pytest.raises(KsiegiError) as blad:
+            ksiegi_dokumenty.ksieguj_ruch_zaliczki_z_wyciagu(
+                cfg, conn, kontekst=kontekst_testowy("zwrot zaliczki po decyzji"), pozycja_id=pozycja_id, faktura_id=faktura_id
+            )
+        assert blad.value.kod == "ksiegi.pozycja_uzyta"
+        assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+        assert conn.execute("SELECT COUNT(*) FROM zaliczka_ruch_wyciagu").fetchone()[0] == 0
+    else:
+        zwrot = ksiegi_dokumenty.ksieguj_ruch_zaliczki_z_wyciagu(
+            cfg, conn, kontekst=kontekst_testowy("zwrot zaliczki po odrzuconej decyzji"), pozycja_id=pozycja_id, faktura_id=faktura_id
+        )
+        assert zwrot.rodzaj == "zwrot"
+        assert ksiegi_dokumenty.nadplata_zaliczki(conn, faktura_id) == Decimal("0")
 
 
 def test_zwrot_z_zaliczki_odrzuconej_w_ksef_odmawia(spolka, ksef) -> None:
