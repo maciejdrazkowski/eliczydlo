@@ -1725,11 +1725,11 @@ def test_druga_korekta_tego_samego_okresu_idzie_z_wlasnym_plikiem_i_upo(tmp_path
     ]
 
 
-def test_sciezka_korekty_bierze_pierwszy_wolny_numer_i_nie_nadpisuje(tmp_path):
+def test_sciezka_korekty_bierze_pierwszy_wolny_numer_i_nie_nadpisuje(tmp_path, conn):
     (tmp_path / "JPK_V7M_2026-08_korekta.xml").write_bytes(b"<stara/>")
-    assert jpk_v7m.sciezka_korekty(tmp_path, "JPK_V7M", "2026-08") == tmp_path / "JPK_V7M_2026-08_korekta2.xml"
+    assert jpk_v7m.sciezka_korekty(conn, tmp_path, "JPK_V7M", "2026-08") == tmp_path / "JPK_V7M_2026-08_korekta2.xml"
     (tmp_path / "JPK_V7M_2026-08_korekta2.xml").write_bytes(b"<druga/>")
-    assert jpk_v7m.sciezka_korekty(tmp_path, "JPK_V7M", "2026-08") == tmp_path / "JPK_V7M_2026-08_korekta3.xml"
+    assert jpk_v7m.sciezka_korekty(conn, tmp_path, "JPK_V7M", "2026-08") == tmp_path / "JPK_V7M_2026-08_korekta3.xml"
     assert (tmp_path / "JPK_V7M_2026-08_korekta.xml").read_bytes() == b"<stara/>"
     assert (tmp_path / "JPK_V7M_2026-08_korekta2.xml").read_bytes() == b"<druga/>"
 

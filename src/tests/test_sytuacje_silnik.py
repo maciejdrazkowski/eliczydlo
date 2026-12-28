@@ -32,10 +32,10 @@ from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import plan_zmiany
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
-from eliczydlo.uslugi.sytuacje import silnik
+from eliczydlo.uslugi.sytuacje import silnik, zapis
 from eliczydlo.uslugi.sytuacje import wykrywacze as sy_wykrywacze
 from eliczydlo.uslugi.sytuacje.stan import Stan
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy
 
 DZIS = date(2026, 12, 23)
@@ -469,29 +469,49 @@ def test_karta_z_tabela_porownania_form_zmienia_wiersze_i_zostawia_pytanie_z_odp
                 dane="",
             ),
         ),
-        pytania=(ks.Pytanie(fakt="przychod", tresc="Ile wyniósł przychód w roku?", typ="kwota", odpowiedzi=(), po_co="test"),),
+        pytania=tuple(
+            ks.Pytanie(fakt=fakt, tresc=tresc, typ="kwota", odpowiedzi=(), po_co="test")
+            for fakt, tresc in (
+                ("przychod", "Ile wyniósł przychód w roku?"),
+                ("koszty", "Ile wyniosły koszty w roku?"),
+                ("spoleczne", "Ile wyniosły składki społeczne w roku?"),
+                ("fundusz", "Ile wyniosły składki na Fundusz Pracy w roku? Wpisz 0, jeśli ich nie płacisz."),
+            )
+        ),
     )
     monkeypatch.setattr(ks, "karta", lambda kod: karta if kod == "B01" else ks.karta(kod))
     monkeypatch.setattr(podatki_ryczalt, "skladka_zdrowotna_ryczalt_miesieczna", lambda rok, przychody: Decimal("1000"))
     zaleglosci_podmiotu["wynik"] = _vat_8000_bez_jpk()
 
-    def odpowiedzi(przychod: str) -> dict[str, str]:
-        return {"przychod": przychod, "koszty": "40000", "spoleczne": "0", "fundusz": "0"}
+    def odpowiedz_tabeli(przychod: str) -> None:
+        """Odpowiedzi człowieka idą tą samą drogą co w oknie: `zapis.odpowiedz`, a nie parametr `otworz`."""
+        for fakt, wartosc in (("przychod", przychod), ("koszty", "40000"), ("spoleczne", "0"), ("fundusz", "0")):
+            zapis.odpowiedz(
+                cfg, conn, kontekst=kontekst_testowy("sytuacje: tabela"), karta="B01", klucz=KLUCZ,
+                fakt=fakt, wartosc=wartosc, dzisiaj=DZIS,
+            )
 
-    widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS, odpowiedzi=odpowiedzi("200000"))
+    odpowiedz_tabeli("200000")
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
     assert [w.nazwa for w in widok.tabela] == ["Ryczałt", "Podatek liniowy", "Skala podatkowa"]
     assert [w.na_reke for w in widok.tabela] == ["124720,00 zł", "123250,00 zł", "122000,00 zł"]
     assert "Nie obejmuje spółki z o.o." in widok.zalozenia_tabeli
-    assert [(p.fakt, odp) for p, odp in widok.pytania_tabeli] == [("przychod", "200000")]
+    # Zapisane wartości kwot idą w postaci `formatuj_kwote`, czyli z groszami.
+    assert [(p.fakt, odp) for p, odp in widok.pytania_tabeli] == [
+        ("przychod", "200000,00"), ("koszty", "40000,00"), ("spoleczne", "0,00"), ("fundusz", "0,00"),
+    ]
     assert "przychod" not in [p.fakt for p in widok.do_policzenia]
     # Udana tabela nie trafia do Liczb: tam zostają tylko kwoty i odmowy z powodem.
     assert widok.liczby == ()
     with monkeypatch.context() as kontekst:
         kontekst.setattr(silnik, "MAKS_WIERSZY_TABELI", 2)
-        ograniczony = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS, odpowiedzi=odpowiedzi("200000"))
+        ograniczony = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
     assert [w.nazwa for w in ograniczony.tabela] == ["Ryczałt", "Podatek liniowy"]
 
-    zmieniony = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS, odpowiedzi=odpowiedzi("150000"))
+    odpowiedz_tabeli("150000")
+    zmieniony = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
     assert [w.na_reke for w in zmieniony.tabela] == ["90500,00 zł", "84734,00 zł", "80720,00 zł"]
-    assert [(p.fakt, odp) for p, odp in zmieniony.pytania_tabeli] == [("przychod", "150000")]
+    assert [(p.fakt, odp) for p, odp in zmieniony.pytania_tabeli] == [
+        ("przychod", "150000,00"), ("koszty", "40000,00"), ("spoleczne", "0,00"), ("fundusz", "0,00"),
+    ]
     assert zmieniony.stan_kodu != widok.stan_kodu
