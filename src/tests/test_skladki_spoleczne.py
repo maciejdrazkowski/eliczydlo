@@ -1069,9 +1069,9 @@ def test_wakacje_drugi_miesiac_tego_samego_roku_odmawia(tmp_path: Path):
     _ulga(conn, okres, "wakacje_skladkowe", od=date(2027, 3, 1), do=date(2027, 3, 31))
     with pytest.raises(NieprawidloweDaneError, match="2027-03"):
         _ulga(conn, okres, "wakacje_skladkowe", od=date(2027, 7, 1), do=date(2027, 7, 31))
-    assert conn.execute("SELECT COUNT(*) FROM ulga_skladkowa WHERE rodzaj = 'wakacje_skladkowe'").fetchone() == (1,)
+    assert conn.execute("SELECT COUNT(*) FROM ulga_skladkowa WHERE rodzaj = 'wakacje_skladkowe'").fetchone()[0] == 1
     _ulga(conn, okres, "wakacje_skladkowe", od=date(2028, 7, 1), do=date(2028, 7, 31))
-    assert conn.execute("SELECT COUNT(*) FROM ulga_skladkowa WHERE rodzaj = 'wakacje_skladkowe'").fetchone() == (2,)
+    assert conn.execute("SELECT COUNT(*) FROM ulga_skladkowa WHERE rodzaj = 'wakacje_skladkowe'").fetchone()[0] == 2
     conn.close()
 
 
