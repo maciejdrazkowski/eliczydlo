@@ -78,9 +78,9 @@ def test_zwrot_i_uzasadnienie_z_cli_ida_do_generacji_v7m(jdg, monkeypatch, capsy
     assert wolanie["uzasadnienie"] == "Zawyżony podatek naliczony"
 
 
-def _podglad(rodzaj: str, uzasadnienie: str | None) -> PodgladV7:
+def _podglad(rodzaj: str, uzasadnienie: str | None, okres: str = "2026-10") -> PodgladV7:
     return PodgladV7(
-        okres="2026-10",
+        okres=okres,
         rodzaj=rodzaj,
         data_wytworzenia="2026-11-05T10:00:00+01:00",
         sha256="ab" * 32,
@@ -117,12 +117,12 @@ def test_podglad_v7m_z_cli_nic_nie_zapisuje_i_podaje_polecenie_zapisu(jdg, monke
 
 
 def test_podglad_v7k_z_cli_nic_nie_zapisuje_i_podaje_polecenie_zapisu(jdg, monkeypatch, capsys):
-    monkeypatch.setattr(uslugi_jpk, "przygotuj_v7k", lambda *a, **k: _podglad("JPK_V7K", None))
+    monkeypatch.setattr(uslugi_jpk, "przygotuj_v7k", lambda *a, **k: _podglad("JPK_V7K", None, "2026-12"))
 
     assert main(["--config", str(jdg), "jpk", "v7k", "--okres", "2026-12", "--podglad"]) == 0
 
     wyjscie = capsys.readouterr().out
-    assert "Podgląd JPK_V7K za 2026-10" in wyjscie
+    assert "Podgląd JPK_V7K za 2026-12" in wyjscie
     linia = next(w for w in wyjscie.splitlines() if w.startswith("Zapis tego pliku: "))
     assert linia.startswith("Zapis tego pliku: jpk v7k --okres 2026-12")
 
