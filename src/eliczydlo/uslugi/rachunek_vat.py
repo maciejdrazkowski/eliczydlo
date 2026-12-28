@@ -157,6 +157,23 @@ def dodaj_wniosek(
         raise NieprawidloweDaneError(
             "Wniosek wymaga rachunku VAT i rachunku, na który wracają środki.", kod="rachunek_vat.rachunek"
         )
+    numer_vat = znormalizuj_rachunek_wlasny(rachunek_vat)
+    if numer_vat == znormalizuj_rachunek_wlasny(rachunek_docelowy):
+        raise NieprawidloweDaneError(
+            "Rachunek VAT i rachunek, na który wracają środki, to ten sam numer. Wpisz rachunek VAT z kartoteki "
+            "i osobno rachunek docelowy.",
+            kod="rachunek_vat.rachunek",
+        )
+    # Domyślny rachunek własny to ten, którym firma płaci i na który przyjmuje; rachunek VAT jest osobnym kontem.
+    domyslny = conn.execute(
+        "SELECT iban FROM rachunek_bankowy WHERE wlasciciel_typ = 'wlasny' AND aktywny = 1 AND domyslny = 1"
+    ).fetchone()
+    if domyslny is not None and znormalizuj_rachunek_wlasny(str(domyslny[0])) == numer_vat:
+        raise NieprawidloweDaneError(
+            "Ten rachunek jest domyślnym rachunkiem firmy, którym płacisz i na który przyjmujesz. Rachunek VAT "
+            "to osobne konto z kartoteki: wpisz jego numer.",
+            kod="rachunek_vat.rachunek",
+        )
     kwota_dec = _kwota_dodatnia(kwota, "kwota środków")
     data_dec = _data(data_zlozenia, "data złożenia wniosku")
     if data_dec < podatki_rachunek_vat.POCZATEK_ART_108B:
