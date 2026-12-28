@@ -166,7 +166,9 @@ def _z_kopii(conn: sqlite3.Connection, kopia: Path, importuj: Callable[[], Wynik
     po_wycofaniu(conn, lambda _awaria: kopia.unlink(missing_ok=True))
     try:
         return importuj()
-    except BaseException:
+    except Exception:
+        # Przerwanie (np. Ctrl+C) nie kasuje kopii: może przyjść po zatwierdzonym imporcie, a kopia to jedyny oryginał
+        # wyciągu. Kopia zostawiona przed zapisem nie ma wpisu w bazie, więc nie szkodzi.
         kopia.unlink(missing_ok=True)
         raise
 

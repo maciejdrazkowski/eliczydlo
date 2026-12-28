@@ -7307,7 +7307,8 @@ def importuj_mt940_z_bajtow(
     `_3`, … i istniejący plik nigdy nie jest nadpisany (`open("xb")`).
     `zrodlo_pliku` w bazie to ta sama, końcowa nazwa. Gdy import się nie
     uda (parser odmawia, błąd bazy), kopia jest usuwana: na dysku nie
-    zostaje wyciąg, którego nie ma w bazie."""
+    zostaje wyciąg, którego nie ma w bazie. Przerwanie (np. Ctrl+C) kopii
+    nie usuwa, bo może przyjść po zatwierdzonym imporcie."""
     sciezka = _zapisz_kopie_wyciagu(cfg, nazwa_pliku, tresc)
     return uslugi_bank.importuj_mt940_i_eksportuj(cfg, conn, sciezka, kontekst=kontekst, kopia=True)
 
@@ -7364,7 +7365,8 @@ def importuj_csv_wyciagu_z_bajtow(
     """Wyciąg CSV przysłany przez stronę albo okno zdalne: bajty, nie ścieżka na dysku
     użytkownika. Oryginał zostaje w `20_BIEZACE/bank/wyciagi/` (jak MT940); gdy import
     odmówi, kopia jest usuwana, żeby na dysku nie został wyciąg, którego nie ma w bazie.
-    Zwraca ten sam wynik co `importuj_csv_wyciagu`, bo okno zdalne dostaje wynik zastępcy."""
+    Zwraca ten sam wynik co `importuj_csv_wyciagu`, bo okno zdalne dostaje wynik zastępcy.
+    Przerwanie (np. Ctrl+C) kopii nie usuwa, bo może przyjść po zatwierdzonym imporcie."""
     sciezka = _zapisz_kopie_wyciagu(cfg, nazwa, zawartosc)
     return uslugi_bank.importuj_csv_i_eksportuj(
         cfg, conn, sciezka, kontekst=kontekst, rachunek_wlasny=rachunek_wlasny, kopia=True
@@ -10717,15 +10719,18 @@ def zarejestruj_zalacznik_roczny_z_bajtow(
     if utworzono or sciezka.read_bytes() != zawartosc:
         uslugi_eksport.zapisz_wejscie_atomowo(sciezka, zawartosc)
     try:
-        # `rodzaj='inny'`: migracja `0019` dopuszcza pięć wartości i żadna z pozostałych nie opisuje zestawienia rocznego.
-        return uslugi_dokumenty.zarejestruj_plik(
-            conn,
-            sciezka,
-            rodzaj="inny",
-            kontekst=kontekst,
-            zrodlo="recznie",
-            data_dokumentu=data,
-        )
+        with transakcja(conn):
+            if utworzono:
+                sprzataj_po_wycofaniu(conn, lambda: sciezka.unlink(missing_ok=True))
+            # `rodzaj='inny'`: migracja `0019` dopuszcza pięć wartości i żadna z pozostałych nie opisuje zestawienia rocznego.
+            return uslugi_dokumenty.zarejestruj_plik(
+                conn,
+                sciezka,
+                rodzaj="inny",
+                kontekst=kontekst,
+                zrodlo="recznie",
+                data_dokumentu=data,
+            )
     except Exception:
         if utworzono:
             sciezka.unlink(missing_ok=True)
