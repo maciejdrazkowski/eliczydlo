@@ -448,7 +448,7 @@ _TABELE_PODMIOTU_FAKTURY: dict[str, tuple[str, str]] = {
 
 def korzen_sprzedazy_sql(kolumna: str) -> str:
     """Wyrażenie SQL: korzeń faktury sprzedaży z kolumny `kolumna`. Korekta (FK) należy do faktury, którą koryguje,
-    więc rozrachunek i wpłaty jednej należności stoją na jednym korzeniu (Y02-18). Korekt korekt program odmawia,
+    więc rozrachunek i wpłaty jednej należności stoją na jednym korzeniu. Korekt korekt program odmawia,
     więc jeden poziom wystarcza."""
     return (
         f"COALESCE((SELECT f.koryguje_fakture_id FROM faktura_sprzedazy AS f WHERE f.id = {kolumna}), {kolumna})"
@@ -471,7 +471,7 @@ def korzen_faktury_sprzedazy(conn: sqlite3.Connection, faktura_id: int) -> int:
 
 def _faktura_zapisu(conn: sqlite3.Connection, zapis_id: int) -> tuple[str, int] | None:
     """(rodzaj, id) faktury, której dekret stoi za tym zapisem, albo `None`, gdy dekret faktury nie ma. Dla sprzedaży
-    id to korzeń: korekta i jej faktura pierwotna to jedna należność (Y02-18)."""
+    id to korzeń: korekta i jej faktura pierwotna to jedna należność."""
     wiersz = conn.execute(
         """
         SELECT dok.encja_typ, dok.encja_id
@@ -1371,7 +1371,7 @@ def rozliczone_z_pozycji(
 ) -> int:
     """Grosze, które rozliczenia rozrachunków tej faktury zdjęły z pozycji wyciągu: ręcznie z `wyciag_pozycja_id`
     albo wcześniejszym domknięciem. Domknięcie księguje tylko resztę przydziału, więc tę kwotę od przydziału odejmuje.
-    Dla sprzedaży liczy się po korzeniu: rozliczenie korekty zdejmuje z pozycji także kwotę faktury pierwotnej (Y02-18).
+    Dla sprzedaży liczy się po korzeniu: rozliczenie korekty zdejmuje z pozycji także kwotę faktury pierwotnej.
     `pomin_zapis_id` wyłącza rozliczenia własnego zapisu wpłaty, która jest już przypisana do tej faktury węzłem domknięcia."""
     korzen = korzen_faktury_sprzedazy(conn, faktura_id) if encja_typ == "faktura_sprzedazy" else faktura_id
     wiersz = conn.execute(

@@ -3265,7 +3265,7 @@ def _rozrachunek_faktury(
 ) -> tuple[int, str] | None:
     """(identyfikator rozrachunku, numer konta) dla czynnego dekretu tej
     faktury — albo `None`, gdy faktury nikt jeszcze nie zadekretował. Dla sprzedaży szuka po korzeniu, więc
-    rozrachunek korekty (FK) znajduje się przez fakturę pierwotną (Y02-18)."""
+    rozrachunek korekty (FK) znajduje się przez fakturę pierwotną."""
     conn.row_factory = sqlite3.Row
     korzen = (
         ksiegi_rozrachunki.korzen_faktury_sprzedazy(conn, faktura_id) if encja_typ == "faktura_sprzedazy" else faktura_id
@@ -3349,7 +3349,7 @@ def _dekret_wplaty_obcy(
 
 def _kwota_przydzialu(conn: sqlite3.Connection, *, pozycja_id: int, faktura_id: int) -> int | None:
     """Suma przydziałów rozdzielonej wpłaty na fakturę o korzeniu `faktura_id`, w groszach (korekta i jej faktura
-    pierwotna to jedna należność, Y02-18), albo `None`, gdy pozycja nie ma takiego przydziału."""
+    pierwotna to jedna należność), albo `None`, gdy pozycja nie ma takiego przydziału."""
     wiersz = conn.execute(
         f"SELECT COUNT(*), COALESCE(SUM(p.kwota_grosze), 0) FROM wyciag_pozycja_przypisanie AS p "
         f"WHERE p.pozycja_id = ? AND {ksiegi_rozrachunki.korzen_sprzedazy_sql('p.faktura_sprzedazy_id')} = ?",  # noqa: S608 — stały fragment SQL
