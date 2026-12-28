@@ -5802,7 +5802,7 @@ def przelicz_fp_fgsp_listy(
                     f"Przelicz najpierw tę listę: `place lista przelicz-fp-fgsp --lista {w[11]}`.",
                     kod="place.brak_stawki_budzetowej",
                 )
-        zmiany: list[tuple[int, str, str, str]] = []
+        zmiany: list[tuple[int, Decimal, Decimal, Decimal]] = []
         for osoba in sorted(osoby):
             podstawa_calosc = Decimal("0")
             fp_podstawa = Decimal("0")
@@ -5837,18 +5837,18 @@ def przelicz_fp_fgsp_listy(
                         )
                     fp_nowe, fgsp_nowe = skladki.fp_fs, skladki.fgsp
                     koszt = Decimal(w[7]) - fp_stare - fgsp_stare + fp_nowe + fgsp_nowe
-                    zmiany.append((w[0], str(fp_nowe), str(fgsp_nowe), str(koszt)))
+                    zmiany.append((w[0], fp_nowe, fgsp_nowe, koszt))
                 else:
                     fp_nowe, fgsp_nowe = fp_stare, fgsp_stare
                 podstawa_calosc += podstawa
                 if not zwolniona:
                     fp_podstawa += podstawa
                 fp_suma += fp_nowe
-        for pozycja_id, fp, fgsp, koszt in zmiany:
+        for pozycja_id, fp_nowe_zapis, fgsp_nowe_zapis, koszt_nowy in zmiany:
             conn.execute(
                 "UPDATE pozycja_listy_plac SET fp_fs = ?, fgsp = ?, koszt_pracodawcy = ?, "
                 "skladki_fp_fgsp_nieznane = 0 WHERE id = ?",
-                (fp, fgsp, koszt, pozycja_id),
+                (str(fp_nowe_zapis), str(fgsp_nowe_zapis), str(koszt_nowy), pozycja_id),
             )
         dziennik.zapisz(
             conn,
@@ -6655,6 +6655,7 @@ def zapisz_ekwiwalent_urlopu_listy(
         podstawa, wspolczynnik_zapis, godziny, place_ekwiwalent.norma_dobowa(stopien)
     )
     istniejacy = lista_plac.ekwiwalent_listy(conn, lista_id, umowa_id)
+    przed: dict[str, str | int] | None = None
     with operacja(conn, kontekst), transakcja(conn):
         if istniejacy is None:
             id_nowy = lista_plac.wstaw_ekwiwalent(
