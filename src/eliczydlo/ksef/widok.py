@@ -187,7 +187,7 @@ def _status_ksiegowania(w: sqlite3.Row) -> str:
     return "zaksiegowana" if w["w_ksiegach"] else w["status_ksiegowania"]
 
 
-def _potrzebuje_kursu(conn: sqlite3.Connection, w: sqlite3.Row) -> bool:
+def potrzebuje_kursu(conn: sqlite3.Connection, w: sqlite3.Row) -> bool:
     """Faktura w walucie obcej bez kursu PIT albo z brakującym kursem VAT (dzień tabeli VAT inny niż PIT).
 
     Brak albo zły XML, z którego zależy dzień kursu VAT, to „potrzebuje”: listy i zamknięcie miesiąca czytają
@@ -379,7 +379,7 @@ def _wiersze_zakupu(
             zrodlo=w["zrodlo"],
             waluta=w["waluta"],
             kurs_nbp=w["kurs_nbp"],
-            potrzebuje_kursu=_potrzebuje_kursu(conn, w),
+            potrzebuje_kursu=potrzebuje_kursu(conn, w),
             ujeta_w_ksiegach=w["id"] in ujete,
             adres_dostawcy_brak=w["zrodlo"] == "poza_ksef" and not (w["sprzedawca_adres"] or "").strip(),
             data_wykonania=wykonania[w["id"]],

@@ -103,6 +103,8 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.kontrahenci.bialalista import ZDANIE_SKUTKU_SPOZA_WYKAZU
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
+from eliczydlo.rejestr_vat import model as rv_model
+from eliczydlo.ksef import widok as ksef_widok
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.kpir.stan import stan_ksiegi
@@ -5829,41 +5831,82 @@ def _pozycje_zaplat_zakupow(
     return tuple(pozycje)
 
 
-def _pozycje_kursow_zakupu(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
-    """Faktura zakupu w walucie obcej bez kursu NBP. Odbiór z KSeF zapisuje kurs, a gdy NBP
-    nie odpowiedział, faktura zostaje bez niego. KPiR odmawia jej księgowania, dopóki kurs nie
-    wejdzie do faktury, więc pozycja blokuje księgę. Zdejmuje ją `kurs uzupelnij`: kurs z NBP
-    albo wpis człowieka z tabelą."""
+def _pozycje_kursow_zakupu(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
+    """Faktura zakupu w walucie obcej, której brakuje kursu NBP (PIT) albo kursu VAT. Odbiór z KSeF zapisuje kurs,
+    a gdy NBP nie odpowiedział, faktura zostaje bez niego. KPiR odmawia jej księgowania, dopóki kurs nie wejdzie do
+    faktury, więc pozycja blokuje księgę. Zdejmuje ją `kurs uzupelnij`: kurs z NBP albo wpis człowieka z tabelą.
+
+    Kurs VAT brakuje, gdy dzień tabeli VAT różni się od dnia tabeli PIT. Kandydatami są też faktury z zapisanym kursem PIT,
+    ale ich karta zależy od `_kurs_zakupu_do_karty`. Kandydatów filtruje publiczne `ksef_widok.potrzebuje_kursu`."""
     poprzednie = conn.row_factory
     conn.row_factory = sqlite3.Row
     try:
         wiersze = conn.execute(
-            "SELECT id, numer_faktury, sprzedawca_nazwa, waluta, brutto FROM faktura_zakupu "
-            "WHERE waluta <> 'PLN' AND kurs_nbp IS NULL ORDER BY data_wystawienia, id"
+            "SELECT f.*, EXISTS (SELECT 1 FROM pominiecie_faktury_zakupu AS m WHERE m.faktura_zakupu_id = f.id) AS pominieta "
+            "FROM faktura_zakupu AS f "
+            "WHERE f.waluta <> 'PLN' AND (f.kurs_nbp IS NULL OR NOT EXISTS ("
+            "SELECT 1 FROM rejestr_vat_zakup AS r WHERE r.faktura_zakupu_id = f.id AND r.anulowany_powod IS NULL)) "
+            "ORDER BY f.data_wystawienia, f.id"
         ).fetchall()
     finally:
         conn.row_factory = poprzednie
     return tuple(
-        PozycjaSkrzynki(
-            identyfikator=f"kurs:zakup-bez-kursu:{w['id']}",
-            kategoria="Zablokowane",
-            waga="Wysoki",
-            tytul="Faktura w walucie bez kursu NBP",
-            zdanie=(
-                f"Faktura zakupu {w['numer_faktury']} ({w['sprzedawca_nazwa'] or 'bez nazwy'}, "
-                f"{w['brutto']} {w['waluta']}) nie ma kursu NBP: przy odbiorze z KSeF NBP nie "
-                "odpowiedział. KPiR nie zaksięguje tej faktury, dopóki kurs nie wejdzie do faktury."
-            ),
-            termin=None,
-            termin_tekst="",
-            zrodlo="KSeF",
-            cel_nawigacji="Faktury zakupu",
-            naprawa=(
-                f"python -m eliczydlo kurs uzupelnij --faktura {w['id']} --z-nbp "
-                "(albo --kurs K --tabela T z tab NBP)"
-            ),
-        )
+        _pozycja_kursu_zakupu(w)
         for w in wiersze
+        if _kurs_zakupu_do_karty(cfg, conn, w) and ksef_widok.potrzebuje_kursu(conn, w)
+    )
+
+
+def _kurs_zakupu_do_karty(cfg: Konfiguracja, conn: sqlite3.Connection, w: sqlite3.Row) -> bool:
+    """Brak kursu PIT daje kartę zawsze. Zapisany kurs PIT daje ją tylko fakturze, która nie jest pominięta ani wycofana,
+    i gdy podatnik był czynny w dniu obowiązku albo faktura ma VAT z importu usług. Brak XML, z którego nie wiadomo dnia
+    wykonania, zostaje kartą: źródło się nie wywraca."""
+    if w["kurs_nbp"] is None:
+        return True
+    if w["pominieta"] or w["anulowano_data"] is not None:
+        return False
+    if w["podatek_import_pln"] is not None:
+        return True
+    try:
+        wykonanie = rv_model.data_wykonania_zakupu(conn, int(w["id"]))
+    except ZakupXmlError:
+        return True
+    zaplata = date.fromisoformat(w["data_zaplaty"]) if w["data_zaplaty"] else None
+    dni = rv_model.dni_kursu_vat_zakupu(date.fromisoformat(w["data_wystawienia"]), wykonanie, zaplata)
+    return podatki_profil.status_vat_biezacy(cfg, conn, dni.obowiazek) == "czynny"
+
+
+def _pozycja_kursu_zakupu(w: sqlite3.Row) -> PozycjaSkrzynki:
+    """Karta faktury zakupu bez kursu PIT albo bez kursu VAT. Zdanie i naprawa mówią, którego kursu brakuje."""
+    opis = f"Faktura zakupu {w['numer_faktury']} ({w['sprzedawca_nazwa'] or 'bez nazwy'}, {w['brutto']} {w['waluta']})"
+    if w["kurs_nbp"] is None:
+        tytul = "Faktura w walucie bez kursu NBP"
+        zdanie = (
+            f"{opis} nie ma kursu NBP: przy odbiorze z KSeF NBP nie odpowiedział. "
+            "KPiR nie zaksięguje tej faktury, dopóki kurs nie wejdzie do faktury."
+        )
+        naprawa = f"python -m eliczydlo kurs uzupelnij --faktura {w['id']} --z-nbp (albo --kurs K --tabela T z tab NBP)"
+    else:
+        tytul = "Faktura w walucie bez kursu VAT"
+        zdanie = (
+            f"{opis} ma kurs NBP (PIT), ale nie ma kursu VAT: dzień tabeli VAT różni się od dnia tabeli PIT. "
+            "Bez kursu VAT program nie policzy VAT naliczonego w złotych."
+        )
+        naprawa = (
+            f"python -m eliczydlo kurs uzupelnij --faktura {w['id']} --kurs-vat K --tabela-vat T "
+            "(kurs z tabeli NBP z dnia obowiązku)"
+        )
+    return PozycjaSkrzynki(
+        identyfikator=f"kurs:zakup-bez-kursu:{w['id']}",
+        kategoria="Zablokowane",
+        waga="Wysoki",
+        tytul=tytul,
+        zdanie=zdanie,
+        termin=None,
+        termin_tekst="",
+        zrodlo="KSeF",
+        cel_nawigacji="Faktury zakupu",
+        naprawa=naprawa,
     )
 
 
@@ -7471,7 +7514,7 @@ def skrzynka_pracy(
         ("KSeF od 2027", lambda: _pozycje_zmian_ksef(conn, dzisiaj)),
         ("Biała lista", lambda: _pozycje_bialej_listy(conn)),
         ("Zapłaty zakupów", lambda: _pozycje_zaplat_zakupow(conn, dzisiaj)),
-        ("Kursy zakupu", lambda: _pozycje_kursow_zakupu(conn)),
+        ("Kursy zakupu", lambda: _pozycje_kursow_zakupu(cfg, conn)),
         ("Kursy sprzedaży", lambda: _pozycje_kursow_sprzedazy(conn)),
         ("Środki trwałe", lambda: _pozycje_srodkow_do_przyjecia(conn)),
         ("Wynagrodzenie płatnika", lambda: _pozycje_wynagrodzenia_platnika_nieujetego(conn)),
