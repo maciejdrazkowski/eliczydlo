@@ -163,6 +163,7 @@ def ustaw_domyslny(request: Request, token_operacji: str = Form(""), rachunek_id
         wykonaj=wykonaj,
         odmowa_zwalnia_token=True,
         odswiez=EKRAN.sciezka,
+        ustawia_stan=True,
     )
 
 
@@ -193,6 +194,7 @@ def ustaw_walute(
         wykonaj=wykonaj,
         odmowa_zwalnia_token=True,
         odswiez=EKRAN.sciezka,
+        ustawia_stan=True,
     )
 
 

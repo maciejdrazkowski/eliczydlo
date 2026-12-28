@@ -5716,6 +5716,7 @@ def wyslij_jpk_v7k(
     srodowisko: str,
     tryb_autoryzacji: TrybAutoryzacji = "dane_autoryzujace",
     client: httpx.Client | None = None,
+    oczekiwany_sha256: str | None = None,
 ) -> WynikWysylkiIZapisu:
     return uslugi_jpk.wyslij_v7k_i_zapisz(
         cfg,
@@ -5725,6 +5726,7 @@ def wyslij_jpk_v7k(
         srodowisko=srodowisko,
         tryb_autoryzacji=tryb_autoryzacji,
         client=client,
+        oczekiwany_sha256=oczekiwany_sha256,
     )
 
 
@@ -6122,6 +6124,7 @@ def wyslij_jpk_v7m(
     srodowisko: str,
     tryb_autoryzacji: TrybAutoryzacji = "dane_autoryzujace",
     client: httpx.Client | None = None,
+    oczekiwany_sha256: str | None = None,
 ) -> WynikWysylkiIZapisu:
     return uslugi_jpk.wyslij_v7m_i_zapisz(
         cfg,
@@ -6131,7 +6134,16 @@ def wyslij_jpk_v7m(
         srodowisko=srodowisko,
         tryb_autoryzacji=tryb_autoryzacji,
         client=client,
+        oczekiwany_sha256=oczekiwany_sha256,
     )
+
+
+def skrot_jpk_wygenerowanego(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, rodzaj: str, kontekst: Kontekst
+) -> str:
+    """Skrót pliku JPK za `okres`, który wysyłka sprawdzi przed wysłaniem. Okno i strona biorą go stąd,
+    a nie z własnego odczytu pliku."""
+    return uslugi_jpk.skrot_wygenerowanego(conn, okres, rodzaj=rodzaj)
 
 
 # --- e-Deklaracje: bramka TESTOWA ---

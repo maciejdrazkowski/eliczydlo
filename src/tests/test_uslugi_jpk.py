@@ -3484,3 +3484,51 @@ def test_v7k_za_pierwszy_miesiac_kwartalu_nie_odmawia_przez_wiersz_oss_z_pozniej
         uslugi_jpk.generuj_v7k(cfg, conn, "2026-12", kontekst=kontekst)
     assert blad.value.kod == "jpk.wiersze_oss_do_przeliczenia"
     assert conn.execute("SELECT COUNT(*) FROM jpk_v7k_deklaracja WHERE okres = ?", ("2026-12",)).fetchone()[0] == 0
+
+
+def test_wysylka_odmawia_innego_pliku_bez_proby(tmp_path, conn, kontekst):
+    """Plik za 2026-08 jest wygenerowany, ale wysyłka dostaje skrót 64 zer, czyli skrót pliku, którego człowiek nie
+    potwierdził. Odmowa stoi przed wierszem próby i przed bramką: nie ma wiersza w `proba_wysylki_jpk` ani żądania.
+    Ręcznie: skrót prawdziwego pliku nie jest zerowym skrótem SHA-256, więc porównanie musi odmówić."""
+    cfg = _cfg(tmp_path)
+    _przygotuj_kpir(conn)
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    zadania: list[httpx.Request] = []
+
+    def _liczy_zadania(request: httpx.Request) -> httpx.Response:
+        zadania.append(request)
+        raise AssertionError(f"żądanie nie powinno dojść do bramki: {request.url}")
+
+    with httpx.Client(transport=httpx.MockTransport(_liczy_zadania)) as client:
+        with pytest.raises(VatJpkError) as blad:
+            uslugi_jpk.wyslij_v7m_i_zapisz(
+                cfg, conn, "2026-08", srodowisko="test", client=client, kontekst=kontekst,
+                oczekiwany_sha256="0" * 64,
+            )
+
+    assert blad.value.kod == "jpk.inny_plik_niz_potwierdzony"
+    assert _proby(conn) == []
+    assert zadania == []
+
+
+def test_wysylka_v7k_odmawia_innego_pliku_bez_proby(tmp_path, conn, kontekst):
+    """Ta sama odmowa co dla V7M: skrót zer nie jest skrótem wygenerowanego pliku za 2026-10, więc wysyłka
+    kwartalna stoi przed wierszem `proba_wysylki_jpk_v7k` i przed bramką. Ręcznie: SHA-256 nie daje zer dla żadnego
+    pliku, który program zapisuje."""
+    cfg = _przygotuj_droge("v7k", tmp_path, conn, kontekst)
+    zadania: list[httpx.Request] = []
+
+    def _liczy_zadania(request: httpx.Request) -> httpx.Response:
+        zadania.append(request)
+        raise AssertionError(f"żądanie nie powinno dojść do bramki: {request.url}")
+
+    with httpx.Client(transport=httpx.MockTransport(_liczy_zadania)) as client:
+        with pytest.raises(VatJpkError) as blad:
+            uslugi_jpk.wyslij_v7k_i_zapisz(
+                cfg, conn, "2026-10", srodowisko="test", client=client, kontekst=kontekst,
+                oczekiwany_sha256="0" * 64,
+            )
+
+    assert blad.value.kod == "jpk.inny_plik_niz_potwierdzony"
+    assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_jpk_v7k").fetchone()[0] == 0
+    assert zadania == []
