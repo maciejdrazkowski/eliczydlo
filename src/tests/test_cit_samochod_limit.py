@@ -2725,7 +2725,11 @@ def test_zamkniecie_przez_klienta_i_cli_odmawia_przy_nieaktualnym_nkup(
 
     with pytest.raises(PodatkiError) as blad:
         polecenia.zamknij_okres(
-            cfg, conn, okres_id, data_zatwierdzenia=None, kontekst=kontekst_testowy("okno: zamknięcie okresu")
+            cfg,
+            conn,
+            okres_id,
+            data_zatwierdzenia=date(2028, 3, 31),
+            kontekst=kontekst_testowy("okno: zamknięcie okresu"),
         )
     assert blad.value.kod == _KOD_NKUP_NIEAKTUALNY
     assert uslugi_ksiegi.pieczec_okresu(conn, okres_id) is None
