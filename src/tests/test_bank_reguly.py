@@ -14,6 +14,7 @@ import sqlite3
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -28,6 +29,9 @@ from eliczydlo.bledy import BankError
 from eliczydlo.ksiegi import osoba
 from eliczydlo.podatki import mikrorachunek, wplaty
 from eliczydlo.uslugi import bank as uslugi_bank
+from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
+from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_bank_mt940 import PRZYKLAD_PROSTY
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje, _rachunek_wlasny
@@ -2039,3 +2043,44 @@ def test_rachunek_bez_waluty_nie_daje_propozycji_zgadywanego_pln(cfg, conn):
         uslugi_bank.odrzuc_propozycje(cfg, conn, pozycja_id, kontekst=_kontekst("odrzucenie bez waluty"))
     assert wyjatek.value.kod == "bank.propozycja_waluta"
     assert conn.execute("SELECT COUNT(*) FROM bank_propozycja_decyzja").fetchone()[0] == 0
+
+
+def test_doplata_cit8_z_propozycji_bankowej_zdejmuje_wplacona_kwote(cfg_spolki, conn, monkeypatch):
+    """Spółka za 2025, CIT-8 odnotowany 20.03.2026 (przed terminem 31.03.2026, wtorek). Podatek z zeznania 9 000 zł;
+    atrapa `ewidencja_roczna` daje sam podatek, bez ksiąg, i zaliczki 0. Dziś 10.05.2026, termin minął, więc dopłata
+    9 000 zł na okres 2025-12. Wpłata 4 000 zł z wyciągu, zatwierdzona jako `doplata_cit8` na 2025-12, zdejmuje 4 000 zł:
+    po niej dopłata 5 000 zł.
+
+    MUTACJA-DOWOD: zatwierdzenie bez przekazanego rodzaju albo wpłata na inny okres nie zmniejsza dopłaty i pierwsza
+    asercja po zatwierdzeniu jest czerwona."""
+    zlozenia_model.zapisz(conn, kanal="edeklaracje", rodzaj="CIT-8", zlozono="2026-03-20", okres="2025")
+    monkeypatch.setattr(
+        uslugi_cit,
+        "ewidencja_roczna",
+        lambda _cfg, _conn, *, okres_id: SimpleNamespace(podatek_nalezny=Decimal("9000"), zaliczki_zaplacone=Decimal("0")),
+    )
+    okres = SimpleNamespace(id=1, data_do=date(2025, 12, 31))
+    przed = uslugi_zaleglosci._doplata_cit8(cfg_spolki, conn, okres, date(2026, 5, 10))
+    assert (przed.obowiazek, przed.okres, przed.termin, przed.brakuje) == (
+        "Dopłata CIT-8",
+        "2025-12",
+        date(2026, 3, 31),
+        Decimal("9000"),
+    )
+
+    pozycja_id = _pozycja(
+        conn, kwota=Decimal("-4000.00"), opis="CIT-8 2025 / NIP 1122003017", rachunek=MIKRO, data_waluty="2026-05-05"
+    )
+    wynik = uslugi_bank.zatwierdz_propozycje(
+        cfg_spolki,
+        conn,
+        pozycja_id,
+        kontekst=kontekst_testowy("dopłata CIT-8 z wyciągu"),
+        rodzaj_wplaty=wplaty.RODZAJ_DOPLATA_CIT8,
+        okres="2025-12",
+    )
+    assert [(w.rodzaj, w.okres) for w in wynik.wplaty] == [(wplaty.RODZAJ_DOPLATA_CIT8, "2025-12")]
+
+    po = uslugi_zaleglosci._doplata_cit8(cfg_spolki, conn, okres, date(2026, 5, 10))
+    assert po.brakuje == Decimal("5000")
+    assert przed.brakuje - po.brakuje == Decimal("4000.00")
