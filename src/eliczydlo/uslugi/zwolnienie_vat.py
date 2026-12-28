@@ -1365,12 +1365,13 @@ def _zakup_przed_utrata(
 
 def ustaw_zwiazek_zakupu(
     cfg: Konfiguracja, conn: sqlite3.Connection, faktura_zakupu_id: int, *, kontekst: Kontekst
-) -> None:
+) -> str | None:
     """Właściciel oznacza zakup sprzed utraty jako związany ze sprzedażą opodatkowaną
     (art. 91 ust. 7d ustawy o VAT). Od tej chwili jego VAT wchodzi do P_48 miesiąca
     utraty. Program nie sprawdza, czy towar był zużyty do dnia utraty: to oświadczenie
     właściciela, bo art. 91 ust. 7d wymaga, by towar był niewykorzystany zgodnie z
-    zamiarem do dnia zmiany. Zostawia wpis w dzienniku."""
+    zamiarem do dnia zmiany. Zostawia wpis w dzienniku. Zwraca zdanie o korekcie JPK, gdy JPK za
+    miesiąc utraty jest już złożony, inaczej `None`."""
     with operacja(conn, kontekst):
         with transakcja(conn):
             wiersz = _zakup_przed_utrata(cfg, conn, faktura_zakupu_id, ustawienie=True)
@@ -1397,14 +1398,16 @@ def ustaw_zwiazek_zakupu(
                     "data_decyzji": dzis.isoformat(),
                 },
             )
+            return _zdanie_korekty_jpk(conn, wiersz.dzien_utraty)
 
 
 def cofnij_zwiazek_zakupu(
     cfg: Konfiguracja, conn: sqlite3.Connection, faktura_zakupu_id: int, *, kontekst: Kontekst
-) -> None:
+) -> str | None:
     """Cofa decyzję z `ustaw_zwiazek_zakupu`: VAT zakupu wraca poza P_48 miesiąca utraty.
     Wpis w dzienniku niesie treść decyzji sprzed cofnięcia, bo po usunięciu wiersza
-    nie ma jej już nigdzie indziej."""
+    nie ma jej już nigdzie indziej. Zwraca zdanie o korekcie JPK, gdy JPK za miesiąc utraty
+    jest już złożony, inaczej `None`."""
     with operacja(conn, kontekst):
         with transakcja(conn):
             wiersz = _zakup_przed_utrata(cfg, conn, faktura_zakupu_id, ustawienie=False)
@@ -1429,6 +1432,19 @@ def cofnij_zwiazek_zakupu(
                     "data_decyzji": wiersz.data_decyzji.isoformat(),
                 },
             )
+            return _zdanie_korekty_jpk(conn, wiersz.dzien_utraty)
+
+
+def _zdanie_korekty_jpk(conn: sqlite3.Connection, dzien_utraty: date) -> str | None:
+    """Zdanie o korekcie ewidencji, gdy JPK za miesiąc utraty jest już złożony. Decyzja zmienia P_48 tego
+    miesiąca, a przyjęty plik już tego nie uwzględnia, więc korekta idzie w ciągu 14 dni (art. 109 ust. 3e)."""
+    miesiac = dzien_utraty.isoformat()[:7]
+    if not rv_model.jpk_blokuje_wiersz(conn, miesiac):
+        return None
+    return (
+        f"JPK za {miesiac} jest już złożony, więc zmianę P_48 tego miesiąca trzeba wpisać korektą ewidencji "
+        "w ciągu 14 dni (art. 109 ust. 3e ustawy o VAT)."
+    )
 
 
 def zw_po_utracie(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> tuple[ZwPoUtracie, ...]:

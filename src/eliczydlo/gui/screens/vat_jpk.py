@@ -1347,6 +1347,8 @@ class EkranVatJpk(QWidget):
                 self._kontekst.wyslij(
                     self._watek, _POL_REJESTRY, polecenia.pobierz_dane_okresu_jpk, self._okres_metody
                 )
+            if isinstance(wynik, str):
+                QMessageBox.information(self, "Zakup sprzed utraty", wynik)
         elif id_polecenia == _POL_METODA:
             if wynik is not None and not isinstance(wynik, str):
                 return
