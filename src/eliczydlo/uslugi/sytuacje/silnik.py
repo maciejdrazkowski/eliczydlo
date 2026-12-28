@@ -267,13 +267,13 @@ def wykryj(
             wyjatki.append((kod, str(blad)))
             continue
         for trafienie in znalezione:
-            wpis = wpisy.get(trafienie.karta)
-            if wpis is None:
+            wpis_karty = wpisy.get(trafienie.karta)
+            if wpis_karty is None:
                 zglos(trafienie.karta, "Tej karty nie ma w tej wersji programu.")
                 continue
-            pasuje, powod = pasuje_do_firmy(wpis, stan, _dzien_trafienia(trafienie, dzisiaj))
+            pasuje, powod = pasuje_do_firmy(wpis_karty, stan, _dzien_trafienia(trafienie, dzisiaj))
             if powod is not None:
-                zglos(wpis.kod, powod[1])
+                zglos(wpis_karty.kod, powod[1])
             if pasuje:
                 trafienia.append(trafienie)
 
