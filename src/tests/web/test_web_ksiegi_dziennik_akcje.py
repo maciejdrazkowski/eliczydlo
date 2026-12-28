@@ -215,3 +215,37 @@ def test_stawka_bilansowa_inne_dane_tym_samym_tokenem_to_drugi_zapis_a_powtorka_
     assert "nic nie zapisano drugi raz" in powtorka.text
     assert wiersze(ustawienia, "SELECT stawka_amortyzacji_bilansowa FROM srodek_trwaly WHERE id = ?", (srodek,)) == [("0.25",)]
     assert liczba_dziennika(ustawienia, "ustalenie_stawki_amortyzacji_bilansowej") == 2
+
+
+@pokrywa_mutacje("ustal_osobe_odpowiedzialna")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_data_obowiazywania_spoza_okresu_jest_odmowa_i_nie_zapisuje_wiersza(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Okres 2027. Data „obowiązuje od” z literówką w roku (2026-07-01) wypada przed okresem, więc odmowa bez wiersza.
+    Ręcznie: okres 2027-01-01 do 2027-12-31, data 2026-07-01 jest poza nim. Przed poprawką adapter przyjmował
+    dowolną datę i zapisywał osobę obowiązującą sprzed okresu, którego program nie przepisuje."""
+    zasiej_ksiegi(baza_ksiegowa, ustawienia.cfg.firma_nip)
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        baza_ksiegowa,
+        kontekst=kontekst_testowy(reason="okres 2027 na stronie", nip=ustawienia.cfg.firma_nip),
+        nazwa="2027",
+        data_od=date(2027, 1, 1),
+        data_do=date(2027, 12, 31),
+    )
+    baza_ksiegowa.execute("DELETE FROM osoba_odpowiedzialna_ksiag")
+    baza_ksiegowa.commit()
+
+    odp = klient.post(
+        "/ksiegi/dziennik/osoba",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "nazwa": "Anna Testowa",
+            "obowiazuje_od": "2026-07-01",
+        },
+    )
+
+    assert odp.status_code == 400, odp.text
+    assert "poza okresem" in odp.text
+    assert wiersze(ustawienia, "SELECT count(*) FROM osoba_odpowiedzialna_ksiag") == [(0,)]
