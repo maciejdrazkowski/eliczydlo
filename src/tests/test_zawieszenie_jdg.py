@@ -1384,7 +1384,7 @@ def test_zaplacona_korekta_kasowa_w_zawieszonym_miesiacu_zdejmuje_zwolnienie_jpk
     sierpniu jego korekta -100,00 zł netto i -23,00 zł VAT z 20.08.2026. Ręcznie: zapłata pokrywa cały zakup, więc
     korekta wchodzi w sierpniu ze zmniejszeniem VAT -23,00 zł. Ujemna kwota w `zakupy_okresu` rozstrzyga JPK na
     „dotyczy” (art. 99 ust. 7b pkt 5), więc za sierpień zwolnienie zostaje zdjęte. Test pilnuje tej gałęzi, którą
-    dodał pakiet Y07-16; nie zależy od zmian tego pakietu w odmowie."""
+    zależy od reguły zakupu kasowego, nie od odmowy wpisu."""
     cfg, conn = miesieczny
     _wpisz(conn, "2026-08-01", "2026-09-30")
     _termin_zakupu_stub(monkeypatch)
