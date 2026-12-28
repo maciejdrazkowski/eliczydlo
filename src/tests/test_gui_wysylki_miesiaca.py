@@ -250,7 +250,7 @@ def test_blokada_pokazuje_problem_i_pelny_tekst_rozwiazania_z_faktura_id(
         qtbot,
         pomost_zadan,
         tmp_path,
-        przygotuj=lambda conn: _dodaj_niezaksiegowana_fakture_sprzedazy(
+        przygotuj=lambda conn, _cfg: _dodaj_niezaksiegowana_fakture_sprzedazy(
             conn, numer=f"FS/{ROK}/1", data_wystawienia=f"{OKRES}-15"
         ),
     )
@@ -1119,7 +1119,7 @@ def _pokaz_okres_kwartalny(qtbot, ekran, okres: str) -> None:
     )
 
 
-def _przygotuj_sprzedaz_pazdziernik(conn: sqlite3.Connection) -> None:
+def _przygotuj_sprzedaz_pazdziernik(conn: sqlite3.Connection, _cfg) -> None:
     rv.zasilanie_sprzedaz(
         conn,
         _dodaj_fakture_sprzedazy(
@@ -1133,7 +1133,7 @@ def _przygotuj_ewidencje_v7k_pazdziernik(cfg):
     tego pliku, więc bez zapisanego pliku scena nie dochodzi do potwierdzenia."""
 
     def przygotuj(conn: sqlite3.Connection, _cfg) -> None:
-        _przygotuj_sprzedaz_pazdziernik(conn)
+        _przygotuj_sprzedaz_pazdziernik(conn, _cfg)
         # Limit małego podatnika w 2026 liczy się potwierdzonym kursem euro (reguła 5: program nie zgaduje).
         podatki_maly.zapisz_kurs(
             conn, rok=2026, kurs=Decimal("4.2500"), tabela="193/A/NBP/2025", data_publikacji=date(2025, 10, 1)
