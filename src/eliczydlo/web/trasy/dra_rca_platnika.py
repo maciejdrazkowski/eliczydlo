@@ -131,7 +131,7 @@ def stan_panelu(kon: KontekstEkranu, miesiac: str) -> dict[str, Any]:
 @router.get(EKRAN.sciezka)
 def dra_rca_platnika(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
-        miesiac = okres_ekranu(request, kon.teraz)
+        miesiac = okres_ekranu(request, kon.teraz, kon.cfg)
         dra_rca = stan_panelu(kon, miesiac)
     return strona_ekranu(
         request,

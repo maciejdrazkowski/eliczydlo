@@ -5,7 +5,7 @@ napisy i odpowiedź z wynikiem operacji.
 Nic tu nie liczy i nie rozstrzyga o księgach (reguły 12, 13, 16): okres
 jest tylko sprawdzany co do kształtu (miesiąc 01–12), a dane stanu
 przychodzą z `klienci.polecenia` i są zamieniane na słowniki napisów.
-Wartość domyślna okresu (poprzedni miesiąc kalendarzowy) służy wyłącznie
+Wartość domyślna okresu (miesiąc startowy z `uslugi.okres`) służy wyłącznie
 do wyświetlenia — do urzędu nic z niej nie idzie, bo operacje mutujące
 dostają okres z formularza, który go jawnie niesie.
 """
@@ -22,7 +22,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import Response
 
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.web.ekrany import sciezka_ekranu
+from eliczydlo.uslugi import okres as uslugi_okres
 from eliczydlo.web.formaty import ODMOWY_DOMENOWE, opis_odmowy
 from eliczydlo.web.strony import SZABLONY
 
@@ -54,17 +54,11 @@ def okres_id_z_napisu(tekst: str) -> int | None:
     return int(tekst)
 
 
-def poprzedni_miesiac(teraz: datetime) -> str:
-    """Poprzedni miesiąc kalendarzowy względem `teraz` jako `RRRR-MM`
-    (domyślny okres do wyświetlenia na ekranach miesiąca)."""
-    rok, miesiac = teraz.year, teraz.month - 1
-    if miesiac == 0:
-        rok, miesiac = rok - 1, 12
-    return f"{rok:04d}-{miesiac:02d}"
-
-
-def okres_ekranu(request: Request, teraz: datetime) -> str:
-    return okres_z_napisu(request.query_params.get("okres"), poprzedni_miesiac(teraz))
+def okres_ekranu(request: Request, teraz: datetime, cfg: Konfiguracja) -> str:
+    """Okres z `?okres=`; bez niego miesiąc startowy (ostatni zakończony, nie przed startem firmy)."""
+    return okres_z_napisu(
+        request.query_params.get("okres"), uslugi_okres.miesiac_startowy(cfg, teraz.date())
+    )
 
 
 def odczyt_lub_odmowa(odczyt: Callable[[], _T]) -> tuple[_T | None, str]:
@@ -142,6 +136,9 @@ class Odsylacze:
         self._biezacy = biezacy
 
     def _adres(self, klucz: str) -> str:
+        # Import w środku: `web.ekrany` importuje ten moduł przy starcie (wybór okresu w `otworz`).
+        from eliczydlo.web.ekrany import sciezka_ekranu
+
         if klucz == self._biezacy:
             return ""
         sciezka = sciezka_ekranu(self._request, klucz, self._cfg)

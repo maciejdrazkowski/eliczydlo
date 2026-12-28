@@ -217,7 +217,7 @@ def _zdanie_progu_regul(cfg: Konfiguracja) -> str:
 @router.get(EKRAN.sciezka)
 def faktury_zakup(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
-        rok = rok_z_napisu(request.query_params.get("rok"), kon.rok_biezacy)
+        rok = rok_z_napisu(request.query_params.get("rok"), kon.rok_okresu)
         miesiac = miesiac_z_zapytania(request.query_params.get("miesiac"))
         wiersze = polecenia.pobierz_faktury_zakupu(
             kon.cfg, kon.conn, rok, kontekst=kon.kontekst("faktury zakupu")
@@ -1249,7 +1249,7 @@ def _id_zdarzenia_call_off(tekst: str) -> int:
 @router.get("/faktury-zakup/{faktura_id}")
 def szczegoly(request: Request, faktura_id: int) -> Response:
     with otworz(request, EKRAN) as kon:
-        rok = rok_z_napisu(request.query_params.get("rok"), kon.rok_biezacy) if request.query_params.get("rok") else None
+        rok = rok_z_napisu(request.query_params.get("rok"), kon.rok_okresu) if request.query_params.get("rok") else None
         w = _wiersz_faktury(kon, faktura_id, rok)
         widok = {
             "id": str(w.id),

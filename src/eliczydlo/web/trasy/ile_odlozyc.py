@@ -82,7 +82,7 @@ def _widok_zestawienia(dane: DaneZestawieniaRocznego) -> dict[str, Any]:
 @router.get(EKRAN.sciezka)
 def ile_odlozyc(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
-        okres = okres_ekranu(request, kon.teraz)
+        okres = okres_ekranu(request, kon.teraz, kon.cfg)
         dane, odmowa = odczyt_lub_odmowa(
             lambda: polecenia.pobierz_ile_odlozyc(
                 kon.cfg,

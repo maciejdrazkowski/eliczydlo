@@ -147,7 +147,7 @@ def widok_pulpitu(dane: Any, *, handlowe: bool, dzisiaj: date) -> dict[str, Any]
 @router.get(EKRAN.sciezka)
 def pulpit(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
-        rok = rok_z_napisu(request.query_params.get("rok"), kon.rok_biezacy)
+        rok = rok_z_napisu(request.query_params.get("rok"), kon.rok_okresu)
         dane = polecenia.pobierz_dane_pulpitu(
             kon.cfg, kon.conn, rok, kontekst=kon.kontekst("pulpit"), dzisiaj=kon.teraz.date()
         )

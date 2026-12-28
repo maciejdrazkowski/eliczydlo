@@ -143,7 +143,7 @@ def _strona(
 @router.get(EKRAN.sciezka)
 def zamkniecie(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
-        return _strona(request, kon, okres_ekranu(request, kon.teraz))
+        return _strona(request, kon, okres_ekranu(request, kon.teraz, kon.cfg))
 
 
 def _odpowiedz_po_domknieciu(

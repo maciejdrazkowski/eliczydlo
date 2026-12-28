@@ -436,7 +436,7 @@ def _strona(
 
 
 def _parametry(request: Request, kon: KontekstEkranu) -> tuple[str, int]:
-    miesiac = okres_ekranu(request, kon.teraz)
+    miesiac = okres_ekranu(request, kon.teraz, kon.cfg)
     # `miesiac` ma kształt RRRR-MM (sprawdzony wyżej), więc rok to pierwsze cztery znaki.
     rok = rok_z_napisu(request.query_params.get("rok"), int(miesiac[:4]))
     return miesiac, rok

@@ -160,7 +160,7 @@ def _strona(
 @router.get(EKRAN.sciezka)
 def rozliczenie_roczne(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
-        return _strona(request, kon, rok_z_napisu(request.query_params.get("rok"), kon.rok_biezacy))
+        return _strona(request, kon, rok_z_napisu(request.query_params.get("rok"), kon.rok_okresu))
 
 
 @router.post("/rozliczenie-roczne/zamknij")
@@ -171,7 +171,7 @@ def przygotuj_rozliczenie(
     potwierdzenie: str = Form(""),
 ) -> Response:
     with otworz(request, EKRAN) as kon:
-        rok_i = rok_z_napisu(rok, kon.rok_biezacy)
+        rok_i = rok_z_napisu(rok, kon.rok_okresu)
         sprawdz_potwierdzenie(potwierdzenie, f"ZAMKNIJ ROK {rok_i}")
 
         def wykonaj() -> dict[str, Any]:
@@ -212,7 +212,7 @@ async def dodaj_zalacznik(
 
     def rejestruj() -> Response:
         with otworz(request, EKRAN) as kon:
-            rok_i = rok_z_napisu(rok, kon.rok_biezacy)
+            rok_i = rok_z_napisu(rok, kon.rok_okresu)
 
             def wykonaj() -> dict[str, Any]:
                 # Duplikat (DuplikatDokumentuError) jest odmową domeny: `operacje.jednorazowo`
@@ -260,7 +260,7 @@ def dodaj_strate(
     uwagi: str = Form(""),
 ) -> Response:
     with otworz(request, EKRAN) as kon:
-        rok_i = rok_z_napisu(rok, kon.rok_biezacy)
+        rok_i = rok_z_napisu(rok, kon.rok_okresu)
 
         def wykonaj() -> dict[str, Any]:
             id_nowy = polecenia.dodaj_strate(
@@ -297,7 +297,7 @@ def wylicz_strate(
     jednorazowe_przed_programem: str = Form(""),
 ) -> Response:
     with otworz(request, EKRAN) as kon:
-        rok_i = rok_z_napisu(rok, kon.rok_biezacy)
+        rok_i = rok_z_napisu(rok, kon.rok_okresu)
 
         def wykonaj() -> dict[str, Any]:
             id_nowy = polecenia.wylicz_strate_z_ksiag(
@@ -332,7 +332,7 @@ def odlicz_strate(
     jednorazowe: str = Form(""),
 ) -> Response:
     with otworz(request, EKRAN) as kon:
-        rok_i = rok_z_napisu(rok, kon.rok_biezacy)
+        rok_i = rok_z_napisu(rok, kon.rok_okresu)
 
         def wykonaj() -> dict[str, Any]:
             id_nowy = polecenia.odlicz_strate(
@@ -367,7 +367,7 @@ def usun_odliczenie_straty(
     potwierdzenie: str = Form(""),
 ) -> Response:
     with otworz(request, EKRAN) as kon:
-        rok_i = rok_z_napisu(rok, kon.rok_biezacy)
+        rok_i = rok_z_napisu(rok, kon.rok_okresu)
         sprawdz_potwierdzenie(potwierdzenie, f"USUŃ ODLICZENIE {odliczenie_id.strip()}")
 
         def wykonaj() -> dict[str, Any]:
@@ -400,7 +400,7 @@ def usun_strate(
     potwierdzenie: str = Form(""),
 ) -> Response:
     with otworz(request, EKRAN) as kon:
-        rok_i = rok_z_napisu(rok, kon.rok_biezacy)
+        rok_i = rok_z_napisu(rok, kon.rok_okresu)
         sprawdz_potwierdzenie(potwierdzenie, f"USUŃ STRATĘ {strata_id.strip()}")
 
         def wykonaj() -> dict[str, Any]:

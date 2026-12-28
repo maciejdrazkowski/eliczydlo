@@ -55,7 +55,6 @@ from eliczydlo.web.okres_miesiaca import (
     nawigacja_okresu,
     nazwa_miesiaca,
     odczyt_lub_odmowa,
-    poprzedni_miesiac,
     wykonaj_lub_409,
 )
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
@@ -234,10 +233,10 @@ def _widok(
         "okres": okres or "",
         "okres_nazwa": nazwa_miesiaca(okres) if okres else "",
         # Zakładki miesięcy: bez wybranego okresu pokazują rok poprzedniego miesiąca, bez zaznaczenia.
-        "okres_nawigacji": okres or poprzedni_miesiac(kon.teraz),
+        "okres_nawigacji": okres or kon.okres,
         # Strona wraca też pod adresem POST-a, więc odsyłacze idą od adresu ekranu, nie względnego `?okres=`.
         "nawigacja_miesiaca": nawigacja_okresu(
-            okres or poprzedni_miesiac(kon.teraz), zaznacz=bool(okres), sciezka=EKRAN.sciezka
+            okres or kon.okres, zaznacz=bool(okres), sciezka=EKRAN.sciezka
         ),
         "blad": blad,
         "uwagi_pozycji": uwagi,
@@ -515,7 +514,7 @@ def vat_jpk(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
         napis = request.query_params.get("okres")
         okres = okres_z_napisu(napis) if napis and napis.strip() else None
-        rok = rok_z_napisu(request.query_params.get("rok"), kon.rok_biezacy)
+        rok = rok_z_napisu(request.query_params.get("rok"), kon.rok_okresu)
         return _strona(request, kon, okres, rok, uzgodnienie=request.query_params.get("uzgodnij") == "1")
 
 
@@ -1137,7 +1136,7 @@ def generuj_pkpir(request: Request, token_operacji: str = Form(""), rok: str = F
     with otworz(request, EKRAN) as kon:
         if not dostepny(ekrany_gui.TOR_KPIR, kon.cfg):
             raise HTTPException(status_code=404, detail="JPK_PKPiR dotyczy toru KPiR.")
-        rok_i = rok_z_napisu(rok, kon.rok_biezacy)
+        rok_i = rok_z_napisu(rok, kon.rok_okresu)
         return _plik_albo_blad(
             request,
             kon,
@@ -1153,7 +1152,7 @@ def generuj_pkpir(request: Request, token_operacji: str = Form(""), rok: str = F
 def generuj_st(request: Request, token_operacji: str = Form(""), rok: str = Form("")) -> Response:
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
-        rok_i = rok_z_napisu(rok, kon.rok_biezacy)
+        rok_i = rok_z_napisu(rok, kon.rok_okresu)
         return _wynik_albo_blad(
             request,
             kon,
@@ -1419,7 +1418,7 @@ def pobierz_zapisany_st(request: Request, rok: str = "") -> Response:
     """Zapisany przez program JPK_ST za rok jako załącznik. JPK_ST nie ma okresu, więc `/vat-jpk/pobierz` go nie
     obsługuje; strona pokazuje ten link przy ostrzeżeniu. Ścieżkę ustala usługa z roku, nie wołający."""
     with otworz(request, EKRAN) as kon:
-        rok_i = rok_z_napisu(rok, kon.rok_biezacy)
+        rok_i = rok_z_napisu(rok, kon.rok_okresu)
         sciezka = wykonaj_lub_409(
             lambda: polecenia.sciezka_zapisanego_jpk_st(
                 kon.cfg,

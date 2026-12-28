@@ -22,11 +22,13 @@ from __future__ import annotations
 
 import importlib
 import pkgutil
+import re
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
@@ -37,10 +39,12 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.konta import magazyn
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import okres as uslugi_okres
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.web import ekrany_gui, trasy, uklad
 from eliczydlo.web.auth import sesje
+from eliczydlo.web.okres_miesiaca import nazwa_miesiaca, okres_ekranu
 from eliczydlo.web.srodowisko_ksef import srodowisko_ksef
 from eliczydlo.web.strony import SZABLONY
 from eliczydlo.web.ustawienia import UstawieniaWeb
@@ -62,6 +66,7 @@ LIMIT_ZALACZNIK_ROCZNY = 10 * 1024 * 1024
 
 _ROK_MIN = 2000
 _ROK_MAX = 2100
+_OKRES_NAGLOWKA = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 
 
 @dataclass(frozen=True)
@@ -211,6 +216,10 @@ class KontekstEkranu:
     sesja: magazyn.Sesja
     ust: UstawieniaWeb
     teraz: datetime
+    #: Miesiąc RRRR-MM z `?okres=` albo miesiąc startowy: ten sam dla nagłówka i każdego ekranu miesięcznego.
+    okres: str
+    #: Adres ekranu (`/bank`), pod którym strona się wyświetla; odsyłacze miesiąca idą pod nim.
+    sciezka: str
 
     @property
     def csrf(self) -> str:
@@ -219,6 +228,11 @@ class KontekstEkranu:
     @property
     def rok_biezacy(self) -> int:
         return self.teraz.year
+
+    @property
+    def rok_okresu(self) -> int:
+        """Rok miesiąca z nagłówka: domyślny rok list i formularzy, nie rok zegara."""
+        return int(self.okres[:4])
 
     def kontekst(self, powod: str) -> Kontekst:
         """Koperta polecenia do adaptera (`klienci.polecenia.*`)."""
@@ -240,7 +254,16 @@ def otworz(request: Request, ekran: Ekran | None = None) -> Iterator[KontekstEkr
     with baza_podmiotu(ust, sesja.entity_id) as (cfg, conn):
         if ekran is not None:
             sprawdz_tor(ekran, cfg)
-        yield KontekstEkranu(cfg=cfg, conn=conn, sesja=sesja, ust=ust, teraz=ust.zegar().astimezone())
+        teraz = ust.zegar().astimezone()
+        yield KontekstEkranu(
+            cfg=cfg,
+            conn=conn,
+            sesja=sesja,
+            ust=ust,
+            teraz=teraz,
+            okres=okres_ekranu(request, teraz, cfg),
+            sciezka=ekran.sciezka if ekran is not None else request.url.path,
+        )
 
 
 def sciezka_ekranu(request: Request, klucz: str, cfg: Konfiguracja) -> str | None:
@@ -271,6 +294,10 @@ def strona_ekranu(
         srodowisko = ""
     menu = menu_dla(kon.cfg, request.url.path, request.app.state.rejestr)
     skroty, wiecej_aktywne = uklad.dolny_pasek(menu)
+    # Miesiąc nagłówka: wskazany przez ekran (np. `okres` formularza po błędzie), a inaczej z `otworz`.
+    okres = kontekst.get("okres")
+    if not (isinstance(okres, str) and _OKRES_NAGLOWKA.fullmatch(okres)):
+        okres = kon.okres
     return SZABLONY.TemplateResponse(
         request,
         szablon,
@@ -287,6 +314,11 @@ def strona_ekranu(
                 "ksef": srodowisko,
             },
             **kontekst,
+            # Klucze nagłówka idą po kontekście ekranu: nagłówek i odsyłacze mają jeden miesiąc, nawet gdy ekran nazywa swój okres tak samo.
+            "okres_naglowka": okres,
+            "okres_nazwa": nazwa_miesiaca(okres),
+            "okres_wstecz": f"{kon.sciezka}?{urlencode({'okres': uslugi_okres.sasiedni(okres, -1)})}",
+            "okres_dalej": f"{kon.sciezka}?{urlencode({'okres': uslugi_okres.sasiedni(okres, 1)})}",
         },
         status_code=status,
     )

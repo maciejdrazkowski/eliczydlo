@@ -43,7 +43,7 @@ _KROK = 4
 @router.get(EKRAN.sciezka)
 def wyliczenia(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
-        okres = okres_ekranu(request, kon.teraz)
+        okres = okres_ekranu(request, kon.teraz, kon.cfg)
         kontekst_polecenia = kon.kontekst("wyliczenia miesiąca")
         stan, odmowa = odczyt_lub_odmowa(
             lambda: polecenia.pobierz_stan_rozliczenia_miesiaca(

@@ -384,7 +384,7 @@ def _strona(
 @router.get(EKRAN.sciezka)
 def bank(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
-        return _strona(request, kon, okres_ekranu(request, kon.teraz))
+        return _strona(request, kon, okres_ekranu(request, kon.teraz, kon.cfg))
 
 
 @router.post("/bank/eksport")
@@ -1033,7 +1033,7 @@ async def wgraj_mt940(
     operacje.sprawdz_token(token_operacji)
     nazwa, tresc = await wczytaj_plik(plik, limit=LIMIT_MT940, rozszerzenia=ROZSZERZENIA_MT940)
     with otworz(request, EKRAN) as kon:
-        okres_widoku = okres_z_napisu(okres or None, okres_ekranu(request, kon.teraz))
+        okres_widoku = okres_z_napisu(okres or None, okres_ekranu(request, kon.teraz, kon.cfg))
 
         def wykonaj() -> dict[str, Any]:
             wynik = polecenia.importuj_mt940_z_bajtow(
@@ -1077,7 +1077,7 @@ async def wgraj_csv(
     operacje.sprawdz_token(token_operacji)
     nazwa, tresc = await wczytaj_plik(plik, limit=LIMIT_MT940, rozszerzenia=ROZSZERZENIA_CSV)
     with otworz(request, EKRAN) as kon:
-        okres_widoku = okres_z_napisu(okres or None, okres_ekranu(request, kon.teraz))
+        okres_widoku = okres_z_napisu(okres or None, okres_ekranu(request, kon.teraz, kon.cfg))
 
         def wykonaj() -> dict[str, Any]:
             wynik = polecenia.importuj_csv_wyciagu_z_bajtow(

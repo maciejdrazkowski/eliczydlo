@@ -160,7 +160,7 @@ def wystaw(
     if rodzaj not in _RODZAJE:
         raise HTTPException(status_code=400, detail="Rodzaj: ZAL (zaliczka) albo ROZ (rozliczenie).")
     with otworz(request, EKRAN) as kon:
-        rok_wartosc = rok_z_napisu(rok, kon.rok_biezacy)
+        rok_wartosc = rok_z_napisu(rok, kon.rok_okresu)
         srodowisko = srodowisko_ksef(kon.sesja, kon.cfg)
         sprawdz_potwierdzenie(potwierdzenie, _fraza(srodowisko, nabywca_nip))
         # Sprzedawca (NIP, nazwa) idzie z konfiguracji w adapterze; tu tylko nagłówek formularza,

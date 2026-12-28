@@ -90,7 +90,7 @@ def _albo_nic(wartosc: str) -> str | None:
 @router.get(EKRAN.sciezka)
 def wysylki(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
-        okres = okres_ekranu(request, kon.teraz)
+        okres = okres_ekranu(request, kon.teraz, kon.cfg)
         kontekst_polecenia = kon.kontekst("wysyłki miesiąca")
         stan, odmowa = odczyt_lub_odmowa(
             lambda: polecenia.pobierz_stan_rozliczenia_miesiaca(

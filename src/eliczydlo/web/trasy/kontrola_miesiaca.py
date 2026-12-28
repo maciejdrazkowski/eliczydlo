@@ -36,7 +36,7 @@ _KROK = 3
 @router.get(EKRAN.sciezka)
 def kontrola(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
-        okres = okres_ekranu(request, kon.teraz)
+        okres = okres_ekranu(request, kon.teraz, kon.cfg)
         stan, odmowa = odczyt_lub_odmowa(
             lambda: polecenia.pobierz_stan_rozliczenia_miesiaca(
                 kon.cfg, kon.conn, okres, kontekst=kon.kontekst("kontrola miesiąca")

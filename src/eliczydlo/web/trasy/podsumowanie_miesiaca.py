@@ -48,7 +48,7 @@ _ROZDZIELACZE_ODBIORCOW = re.compile(r"[,;\s]+")
 @router.get(EKRAN.sciezka)
 def podsumowanie(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
-        okres = okres_ekranu(request, kon.teraz)
+        okres = okres_ekranu(request, kon.teraz, kon.cfg)
         dane, odmowa = odczyt_lub_odmowa(
             lambda: polecenia.pobierz_podsumowanie(
                 kon.cfg,

@@ -30,13 +30,6 @@ EKRAN = Ekran(klucz="vat_ue", sciezka="/vat-ue")
 RODZAJE = ("VAT-UE", "VAT-UEK")
 
 
-def _poprzedni_miesiac(dzis: date) -> str:
-    """Okres domyślny ekranu: miesiąc poprzedzający bieżący (informacja składana za niego)."""
-    if dzis.month == 1:
-        return f"{dzis.year - 1:04d}-12"
-    return f"{dzis.year:04d}-{dzis.month - 1:02d}"
-
-
 def _widok_wpisow(kon: KontekstEkranu, okres: str) -> list[dict[str, str]]:
     wpisy = polecenia.pobierz_informacje_vat_ue(kon.cfg, kon.conn, okres, kontekst=kon.kontekst("vat-ue: stan"))
     return [
@@ -63,7 +56,7 @@ def _pozycje_wywozu(kon: KontekstEkranu, faktura: str) -> list[str]:
 @router.get(EKRAN.sciezka)
 def vat_ue(request: Request, okres: str = "", faktura: str = "") -> Response:
     with otworz(request, EKRAN) as kon:
-        napis = okres_z_napisu(okres, _poprzedni_miesiac(kon.teraz.date()))
+        napis = okres_z_napisu(okres, kon.okres)
         faktura_pozycje = faktura.strip()
         kontekst = {
             "okres": napis,

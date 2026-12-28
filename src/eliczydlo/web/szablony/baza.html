@@ -76,6 +76,13 @@
       {% block podtytul %}{% endblock %}
     </div>
     <div class="naglowek-akcje">
+      {% if okres_naglowka %}
+      <nav class="okres-naglowka" aria-label="Miesiąc">
+        <a href="{{ okres_wstecz }}" aria-label="Poprzedni miesiąc">‹</a>
+        <span id="okres-naglowka">{{ okres_nazwa }}</span>
+        <a href="{{ okres_dalej }}" aria-label="Następny miesiąc">›</a>
+      </nav>
+      {% endif %}
       {% block akcje %}{% endblock %}
       {% if pasek_srodowiska %}
       <div class="kontekst-podmiotu">
@@ -91,7 +98,7 @@
 {% if nawigacja %}
 </div>
 <nav class="dolny-pasek" aria-label="Skróty">
-  {% for s in dolny_pasek %}<a href="{{ s.sciezka }}"{% if s.aktywna %} aria-current="page" class="aktywna"{% endif %}><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#{{ s.ikona }}"/></svg><span>{{ s.etykieta }}</span></a>{% endfor %}
+  {% for s in dolny_pasek %}<a href="{{ s.sciezka }}?okres={{ okres_naglowka }}"{% if s.aktywna %} aria-current="page" class="aktywna"{% endif %}><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#{{ s.ikona }}"/></svg><span>{{ s.etykieta }}</span></a>{% endfor %}
   <a href="#menu" aria-controls="menu" data-menu-otworz{% if wiecej_aktywne %} class="aktywna"{% endif %}><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#wiecej"/></svg><span>Więcej</span></a>
 </nav>
 {% endif %}
