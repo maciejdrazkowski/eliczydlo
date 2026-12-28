@@ -13,10 +13,11 @@ import pytest
 
 from eliczydlo.bank import dopasowanie as dop
 from eliczydlo.bank import model as bank_model
-from eliczydlo.bledy import BankError
+from eliczydlo.bledy import BankError, NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import bank as uslugi_bank
+from eliczydlo.uslugi import vat_kasowy as vat_kasowy_uslugi
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
 from tests.test_vat_rr_uslugi import cfg as cfg_rr
@@ -1164,6 +1165,33 @@ def test_dwie_takie_same_operacje_bez_salda_wchodza_obie_a_ponowny_import_nic_ni
     assert len(bank_model.importuj(conn, [pozycja, pozycja]).zaimportowane) == 2
     ponowny = bank_model.importuj(conn, [pozycja, pozycja])
     assert (ponowny.zaimportowane, ponowny.pominiete_duplikaty) == ((), 2)
+
+
+def test_reczna_zaplata_odmawia_gdy_wplata_z_wyciagu_juz_jest_przypisana_do_tej_faktury(conn, cfg):
+    """Pozycja wyciągu 500,00 zł z 5.09.2026 jest już przypisana do faktury kasowej 1230,00 zł brutto. Ta sama kwota i dzień
+    zapisana ręcznie jako zapłata policzyłaby ją drugi raz. Przed poprawką odmowa patrzyła tylko na niedopasowane pozycje
+    i ręczna zapłata przechodziła. Ręcznie: 500 zł z wyciągu + 500 zł ręcznie = 1000 zł, czyli poniżej brutto 1230 zł, więc odmowa
+    idzie przez duplikat, a nie przez przekroczenie."""
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    conn.execute(
+        "INSERT INTO rejestr_vat_sprzedaz (okres, faktura_sprzedazy_id, nr_kontrahenta, nazwa_kontrahenta, "
+        "dowod_sprzedazy, data_wystawienia, data_sprzedazy, k_19, k_20, kasowa, nabywca_czynny) "
+        "VALUES ('2026-09', ?, '1111111111', 'Gmina Testowa', 'FV/2026/1', '2026-09-05', '2026-09-05', "
+        "'1000.00', '230.00', 1, 1)",
+        (faktura_id,),
+    )
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("500.00"), opis="przelew za FV/2026/1")
+    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz")
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        vat_kasowy_uslugi.zaplac_fakture(
+            cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_id,
+            data_zaplaty=date(2026, 9, 5), kwota="500,00",
+        )
+
+    assert blad.value.kod == "podatki.vat_kasowy_wplata_na_wyciagu"
+    assert conn.execute("SELECT COUNT(*) FROM vat_kasowy_zaplata").fetchone()[0] == 0
 
 
 def test_zatwierdz_odmawia_wplaty_z_wyciagu_ktora_jest_juz_reczna_zaplata_tego_dnia(conn):
