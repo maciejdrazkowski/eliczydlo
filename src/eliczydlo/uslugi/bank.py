@@ -33,7 +33,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 from datetime import date
@@ -77,17 +77,32 @@ def _lata_w_wyciagach(conn: sqlite3.Connection) -> list[int]:
     return sorted(int(r[0]) for r in rows if r[0])
 
 
-def eksportuj_wyciagi(cfg: Konfiguracja, conn: sqlite3.Connection) -> list[Path]:
+def eksportuj_wyciagi(
+    cfg: Konfiguracja, conn: sqlite3.Connection, lata: set[int] | None = None
+) -> list[Path]:
     """Regeneruje `dane/eksport/wyciagi-{rok}.csv` dla każdego roku
-    obecnego w bazie. Nic nie drukuje — wołający decyduje, jak pokazać
-    listę plików."""
+    obecnego w bazie, a gdy podano `lata`, tylko dla tych ze zbioru. Pusty zbiór nie pisze nic.
+    Nic nie drukuje — wołający decyduje, jak pokazać listę plików."""
     from eliczydlo.bank import eksport as bank_eksport
 
     eksport_dir = cfg.sciezka("eksport")
     return [
         bank_eksport.eksportuj_wyciagi(conn, rok, eksport_dir / f"wyciagi-{rok}.csv")
         for rok in _lata_w_wyciagach(conn)
+        if lata is None or rok in lata
     ]
+
+
+def _lata_pozycji(conn: sqlite3.Connection, pozycje: Iterable[int]) -> set[int]:
+    """Lata `data_waluty` podanych pozycji wyciągu: po zmianie pozycji przepisuje się tylko ich plik wyciągu."""
+    ids = tuple(pozycje)
+    if not ids:
+        return set()
+    znaki = ",".join("?" * len(ids))
+    wiersze = conn.execute(
+        f"SELECT DISTINCT substr(data_waluty, 1, 4) FROM wyciag_pozycja WHERE id IN ({znaki})", ids
+    ).fetchall()
+    return {int(r[0]) for r in wiersze if r[0]}
 
 
 @dataclass(frozen=True)
@@ -111,7 +126,12 @@ def czy_blad_eksportu(zdanie: str) -> bool:
 
 
 def _eksport_po_zapisie_plikow(
-    cfg: Konfiguracja, conn: sqlite3.Connection, lata_kpir: tuple[int, ...], *, wyciagi: bool
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    lata_kpir: tuple[int, ...],
+    *,
+    wyciagi: bool,
+    lata_wyciagow: set[int] | None,
 ) -> tuple[list[Path], list[str]]:
     """Każdy plik eksportu ma własną próbę: zablokowany `wyciagi-RRRR.csv` w arkuszu nie zatrzymuje `kpir-RRRR.csv`
     i odwrotnie. Zwraca pliki, które powstały, i zdania o tych, które nie powstały."""
@@ -121,7 +141,7 @@ def _eksport_po_zapisie_plikow(
     ostrzezenia: list[str] = []
     if wyciagi:
         try:
-            pliki += eksportuj_wyciagi(cfg, conn)
+            pliki += eksportuj_wyciagi(cfg, conn, lata=lata_wyciagow)
         except Exception as blad:  # noqa: BLE001 — zapis jest w bazie, błąd pliku idzie do ostrzeżenia
             ostrzezenia.append(
                 f"{PREFIKS_BLEDU_EKSPORTU}plik wyciągów nie powstał: {blad}. Uruchom `bank eksportuj`, gdy problem zniknie."
@@ -138,7 +158,12 @@ def _eksport_po_zapisie_plikow(
 
 
 def eksportuj_po_zapisie(
-    cfg: Konfiguracja, conn: sqlite3.Connection, lata_kpir: tuple[int, ...] = (), *, wyciagi: bool = True
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    lata_kpir: tuple[int, ...] = (),
+    *,
+    wyciagi: bool = True,
+    lata_wyciagow: set[int] | None = None,
 ) -> tuple[list[Path], str | None]:
     """Regeneruje pliki eksportu po zapisie: wyciągi (gdy zapis je zmienia) i lata KPiR, których dotyczy zapis.
 
@@ -149,13 +174,17 @@ def eksportuj_po_zapisie(
     if transakcja_aktywna(conn):
 
         def _po_commicie() -> None:
-            _pliki, ostrzezenia = _eksport_po_zapisie_plikow(cfg, conn, lata_kpir, wyciagi=wyciagi)
+            _pliki, ostrzezenia = _eksport_po_zapisie_plikow(
+                cfg, conn, lata_kpir, wyciagi=wyciagi, lata_wyciagow=lata_wyciagow
+            )
             for zdanie in ostrzezenia:
                 _LOG.warning("%s", zdanie)
 
         po_zatwierdzeniu(conn, _po_commicie)
         return [], None
-    pliki, ostrzezenia = _eksport_po_zapisie_plikow(cfg, conn, lata_kpir, wyciagi=wyciagi)
+    pliki, ostrzezenia = _eksport_po_zapisie_plikow(
+        cfg, conn, lata_kpir, wyciagi=wyciagi, lata_wyciagow=lata_wyciagow
+    )
     return pliki, " ".join(ostrzezenia) or None
 
 
@@ -180,7 +209,7 @@ def _wynik_po_imporcie(
     liczba_pozycji: int,
     mozliwe_duplikaty: int,
 ) -> WynikImportu:
-    eksport, ostrzezenie = eksportuj_po_zapisie(cfg, conn)
+    eksport, ostrzezenie = eksportuj_po_zapisie(cfg, conn, lata_wyciagow=_lata_pozycji(conn, zaimportowane))
     return WynikImportu(
         zaimportowane=zaimportowane,
         pominiete_duplikaty=pominiete_duplikaty,
@@ -367,7 +396,8 @@ def dopasuj_i_eksportuj(
 
     with operacja(conn, kontekst):
         raport = bank_dopasowanie.dopasuj_wszystkie(conn, roznica_w_kpir=cfg.rodzaj_ksiegi == "kpir")
-        eksport, ostrzezenie = eksportuj_po_zapisie(cfg, conn)
+        wyciagi_pozycji = (*raport.dopasowane_automatycznie, *(w.pozycja_id for w in raport.do_przejrzenia))
+        eksport, ostrzezenie = eksportuj_po_zapisie(cfg, conn, lata_wyciagow=_lata_pozycji(conn, wyciagi_pozycji))
         return WynikDopasowania(
             dopasowane_automatycznie=raport.dopasowane_automatycznie,
             do_przejrzenia=list(raport.do_przejrzenia),
@@ -394,7 +424,12 @@ def _eksport_po_zmianie_pozycji(
 ) -> tuple[list[Path], str | None]:
     """Eksport po zapisie przypisania pozycji: wyciągi, a przy różnicy kursowej (art. 24c) też rok wpisu KPiR,
     żeby `kpir-RRRR.csv` pokazywał to, co jest w bazie. Wspólne dla rozstrzygnięcia i uzupełnienia różnicy."""
-    return eksportuj_po_zapisie(cfg, conn, tuple(_lata_roznicy_kursowej(conn, pozycja_id)))
+    return eksportuj_po_zapisie(
+        cfg,
+        conn,
+        tuple(_lata_roznicy_kursowej(conn, pozycja_id)),
+        lata_wyciagow=_lata_pozycji(conn, (pozycja_id,)),
+    )
 
 
 @dataclass(frozen=True)
@@ -500,7 +535,9 @@ def cofnij_przypisanie(
         # Wiersz różnicy znika przy cofnięciu, więc jego rok czyta się przed nim.
         lata = _lata_roznicy_kursowej(conn, pozycja_id)
         bank_dopasowanie.cofnij_przypisanie(conn, pozycja_id)
-        eksport, ostrzezenie = eksportuj_po_zapisie(cfg, conn, tuple(lata))
+        eksport, ostrzezenie = eksportuj_po_zapisie(
+            cfg, conn, tuple(lata), lata_wyciagow=_lata_pozycji(conn, (pozycja_id,))
+        )
         return WynikRozstrzygniecia(eksport=eksport, uwagi="", ostrzezenia=[*_dopisz(ostrzezenie)])
 
 
@@ -519,7 +556,7 @@ def rozdziel_wplate(
 
     with operacja(conn, kontekst):
         bank_dopasowanie.rozdziel_wplate(conn, pozycja_id, przydzialy=przydzialy, zgoda_na_nadplate=zgoda_na_nadplate)
-        eksport, ostrzezenie = eksportuj_po_zapisie(cfg, conn)
+        eksport, ostrzezenie = eksportuj_po_zapisie(cfg, conn, lata_wyciagow=_lata_pozycji(conn, (pozycja_id,)))
         return WynikRozstrzygniecia(eksport=eksport, uwagi="", ostrzezenia=[*_dopisz(ostrzezenie)])
 
 
@@ -533,7 +570,7 @@ def ustaw_date_zlecenia(
 
     with operacja(conn, kontekst):
         bank_dopasowanie.ustaw_date_zlecenia(conn, pozycja_id, data_zlecenia=data_zlecenia)
-        eksport, ostrzezenie = eksportuj_po_zapisie(cfg, conn)
+        eksport, ostrzezenie = eksportuj_po_zapisie(cfg, conn, lata_wyciagow=_lata_pozycji(conn, (pozycja_id,)))
         return WynikRozstrzygniecia(eksport=eksport, uwagi="", ostrzezenia=[*_dopisz(ostrzezenie)])
 
 
@@ -554,7 +591,7 @@ def ustaw_znacznik_mpp(
 
     with operacja(conn, kontekst):
         bank_dopasowanie.ustaw_znacznik_mpp(conn, pozycja_id, zaplata_mpp=zaplata_mpp, faktura_id=faktura_id)
-        eksport, ostrzezenie = eksportuj_po_zapisie(cfg, conn)
+        eksport, ostrzezenie = eksportuj_po_zapisie(cfg, conn, lata_wyciagow=_lata_pozycji(conn, (pozycja_id,)))
         return WynikRozstrzygniecia(eksport=eksport, uwagi="", ostrzezenia=[*_dopisz(ostrzezenie)])
 
 
@@ -654,7 +691,7 @@ def rozdziel_zaplate_zakupu(
         ostrzezenia = bank_dopasowanie.rozdziel_zaplate_zakupu(
             conn, pozycja_id, przydzialy=przydzialy, zaplata_mpp=zaplata_mpp, zgoda_na_nadplate=zgoda_na_nadplate
         )
-        eksport, ostrzezenie = eksportuj_po_zapisie(cfg, conn)
+        eksport, ostrzezenie = eksportuj_po_zapisie(cfg, conn, lata_wyciagow=_lata_pozycji(conn, (pozycja_id,)))
         return WynikRozstrzygniecia(eksport=eksport, uwagi="", ostrzezenia=[*ostrzezenia, *_dopisz(ostrzezenie)])
 
 
@@ -667,7 +704,7 @@ def cofnij_rozdzial_zakupu(
 
     with operacja(conn, kontekst):
         bank_dopasowanie.cofnij_rozdzial_zakupu(conn, pozycja_id)
-        eksport, ostrzezenie = eksportuj_po_zapisie(cfg, conn)
+        eksport, ostrzezenie = eksportuj_po_zapisie(cfg, conn, lata_wyciagow=_lata_pozycji(conn, (pozycja_id,)))
         return WynikRozstrzygniecia(eksport=eksport, uwagi="", ostrzezenia=[*_dopisz(ostrzezenie)])
 
 
