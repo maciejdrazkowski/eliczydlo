@@ -11,8 +11,8 @@ z kodu (AST), nie przepisywanych ręcznie:
 - sygnatury adapterów: opis argumentów dokładanych na serwerze i plikowych
   zgadza się z parametrami (`httpx.Client`, `Path`, `Callable`).
 
-Golden `ZAPISY_OKNA` to zapisy okna z inwentarza wiersz po wierszu (87 adapterów
-w oknie z `gui/**`), przepisane jako dane niezależne od klasyfikatora.
+Golden `ZAPISY_OKNA` to zapisy okna z `gui/**` przepisane jako dane niezależne od klasyfikatora;
+asercja `len(ZAPISY_OKNA) == 138` pilnuje ich liczby.
 """
 
 from __future__ import annotations
@@ -44,8 +44,8 @@ from tests.test_architektura import PACKAGE_ROOT, _parsuj
 MODULY_POLECEN = {"eliczydlo.gui.polecenia", "eliczydlo.klienci.polecenia"}
 BAJTOWE = {BAJTY_PRZEZ_ZAPIS, BAJTY_ZASTEPUJA_WYWOLANIE}
 
-#: Zapisy okna z inwentarza (tabela wywołań okna, 87 wierszy; pięć z nich to zapisy
-#: ewidencji strat z lat ubiegłych, art. 9 ust. 3, a trzy — PIT-11 i daniny).
+#: Zapisy okna (wywołania z `gui/**`; pięć z nich to zapisy ewidencji strat z lat ubiegłych,
+#: art. 9 ust. 3, a trzy — PIT-11 i daniny).
 #: Odnotowanie
 #: złożenia DRA w KEDU (`odnotuj_zlozenie_dra_kedu`) ma w wierszu poleceń tylko
 #: przybliżenie `zlozenia dodaj`, patrz `test_odnotowanie_dra_kedu_ma_swoje_wywolanie_w_cli`.
