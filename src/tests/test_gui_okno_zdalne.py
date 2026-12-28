@@ -199,11 +199,11 @@ def test_okno_zdalne_pokazuje_w_stopce_pulpitu_kopie_z_serwera_jak_pasek(serwer:
     pobrano = watek.aktualny_stan_kopii.pobrano
     assert pobrano is not None
     assert re.match(rf"Źródło: kopia ksiąg z serwera z {_czas_kopii(pobrano)}, rok 2026\.", etykieta.text())
-    assert re.search(rf"Kopia z {_czas_kopii(pobrano)}", okno._pasek_kopii.tekst())
+    assert re.search(rf"Kopia z {_czas_kopii(pobrano)}", okno.tekst_kopii())
     # Zerwane połączenie przy „Odśwież kopię”: pasek i stopka mówią to samo.
     watek.lacze.rozlaczone = True
-    okno._pasek_kopii.przycisk_odswiez.click()
-    serwer.qtbot.waitUntil(lambda: "Bez połączenia" in okno._pasek_kopii.tekst(), timeout=60000)
+    okno.odswiez_kopie_z_pasa()
+    serwer.qtbot.waitUntil(lambda: "Bez połączenia" in okno.tekst_kopii(), timeout=60000)
     assert ", bez połączenia, tylko do odczytu, rok 2026." in etykieta.text()
 
 
@@ -228,7 +228,7 @@ def test_okno_zdalne_bez_sieci_mowi_w_stopce_o_trybie_tylko_do_odczytu(serwer: S
     etykieta = okno._ekran_pulpit._etykieta_zrodla
     serwer.qtbot.waitUntil(lambda: "rok 2026" in etykieta.text(), timeout=60000)
     assert ", bez połączenia, tylko do odczytu, rok 2026." in etykieta.text()
-    assert "Bez połączenia, tylko do odczytu" in okno._pasek_kopii.tekst()
+    assert "Bez połączenia, tylko do odczytu" in okno.tekst_kopii()
 
 
 def test_okno_bez_sieci_nie_rosnie_ponad_ekran(serwer: Serwer, qapp):
@@ -346,7 +346,7 @@ def test_start_bez_sieci_nie_pokazuje_okien_bledu_a_ekrany_serwera_mowia_ze_wyma
     serwer.qtbot.waitUntil(lambda: "rok 2026" in okno._ekran_pulpit._etykieta_zrodla.text(), timeout=60000)
     # Jeden komunikat o braku połączenia: pasek kopii; żadnego okna błędu.
     assert list(zapadka_okien_bledu) == [] and zapadka_okien_bledu.statyczne == []
-    assert "Bez połączenia, tylko do odczytu" in okno._pasek_kopii.tekst()
+    assert "Bez połączenia, tylko do odczytu" in okno.tekst_kopii()
     for ekran in _ekrany_serwera(okno):
         assert ekran._banner_polaczenia._tytul.text() == "Wymaga połączenia z serwerem"
         assert "Odśwież kopię" in ekran._banner_polaczenia.tresc()
@@ -398,7 +398,7 @@ def test_po_odzyskaniu_polaczenia_odswiez_kopie_zdejmuje_stan_bez_polaczenia(ser
         lambda: all(not e._banner_polaczenia.isHidden() for e in _ekrany_serwera(okno)), timeout=60000
     )
     watek.lacze.rozlaczone = False
-    okno._pasek_kopii.przycisk_odswiez.click()
+    okno.odswiez_kopie_z_pasa()
     serwer.qtbot.waitUntil(
         lambda: all(e._banner_polaczenia.isHidden() for e in _ekrany_serwera(okno)), timeout=60000
     )
@@ -419,7 +419,7 @@ def test_zerwanie_polaczenia_w_trakcie_pracy_daje_stan_ekranu_a_nie_okno_bledu(s
     serwer.qtbot.waitUntil(lambda: not podmioty._banner_polaczenia.isHidden(), timeout=60000)
     # Pierwszy odczyt po zerwaniu próbuje połączenia; od niego okno wie, że serwera nie ma.
     assert proby == ["pobierz_opis_srodowiska"]
-    serwer.qtbot.waitUntil(lambda: "Bez połączenia" in okno._pasek_kopii.tekst(), timeout=60000)
+    serwer.qtbot.waitUntil(lambda: "Bez połączenia" in okno.tekst_kopii(), timeout=60000)
     assert list(zapadka_okien_bledu) == []
 
 
@@ -490,7 +490,7 @@ def test_skrzynka_bez_sieci_liczy_sie_z_kopii_i_mowi_ze_certyfikat_niesprawdzony
     assert list(zapadka_okien_bledu) == []
 
     watek.lacze.rozlaczone = False
-    okno._pasek_kopii.przycisk_odswiez.click()
+    okno.odswiez_kopie_z_pasa()
     serwer.qtbot.waitUntil(
         lambda: any(w[1] == "pobierz_skrzynke_pracy" for w in watek.lacze.wywolania) and not skrzynka._zajety,
         timeout=60000,

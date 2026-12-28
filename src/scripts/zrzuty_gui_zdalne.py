@@ -101,6 +101,7 @@ from eliczydlo.core import config as core_config  # noqa: E402
 from eliczydlo.core import db  # noqa: E402
 from eliczydlo.core.kontekst import Kontekst  # noqa: E402
 from eliczydlo.gui import dialogi as gui_dialogi  # noqa: E402
+from eliczydlo.gui.stan_kopii import napis_pigulki  # noqa: E402
 from eliczydlo.gui import kreator_faktury as modul_kreatora  # noqa: E402
 from eliczydlo.gui import styl  # noqa: E402
 from eliczydlo.gui.aplikacja import wczytaj_czcionki  # noqa: E402
@@ -277,7 +278,9 @@ def _pasek_z_wiekiem(okno: OknoGlowne, watek: WatekZdalny, minuty: int) -> None:
     co 30 s. Stan kopii pochodzi z wątku, nie jest tu ustawiany."""
     pobrano = watek.aktualny_stan_kopii.pobrano
     assert pobrano is not None
-    okno._pasek_kopii.przelicz_wiek(pobrano + timedelta(minutes=minuty))
+    _, tekst = napis_pigulki(watek.aktualny_stan_kopii, pobrano + timedelta(minutes=minuty))
+    okno._tekst_kopii = tekst
+    okno._odswiez_pas_stanu()
     _mieli(10)
 
 

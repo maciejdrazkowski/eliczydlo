@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QMainWindow,
     QMessageBox,
+    QPushButton,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -697,6 +698,7 @@ class OknoGlowne(QMainWindow):
         )
         self._naglowek.firma_wybrana.connect(self._podmiot_wybrany_w_naglowku)
         self._naglowek.okres_zmieniony.connect(self._zmien_okres)
+        self._naglowek.ustaw_okres(self._okres)
         self.kontekst_powloki.podmiot_zmieniony.connect(self._podmiot_zmieniony)
 
         self._pas_stanu = PasStanu()
@@ -1679,6 +1681,14 @@ class OknoGlowne(QMainWindow):
             odswiez = getattr(ekran, "odswiez", None)
             if odswiez is not None:
                 odswiez()
+
+    def tekst_kopii(self) -> str:
+        """Napis o wieku kopii z serwera, tak jak stoi w pasie stanu (dla testów i zrzutów)."""
+        return self._tekst_kopii
+
+    def odswiez_kopie_z_pasa(self) -> None:
+        """Klik w „Odśwież kopię” na pasie stanu (dla testów)."""
+        self._pas_stanu.findChild(QPushButton, "pas_stanu_odswiez").click()
 
     def _pokaz_stan_kopii(self, stan: StanKopii) -> None:
         """Wiek kopii z serwera w pasie stanu."""
