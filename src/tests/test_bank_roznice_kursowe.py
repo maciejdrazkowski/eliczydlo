@@ -2107,9 +2107,10 @@ def test_popraw_raty_po_zmianie_podstawy_liczy_czesc_nbp_z_proporcji(conn, tmp_p
     ]
 
 
-def test_ksef_z_vat_bez_wpisu_w_rejestrze_vat_odmawia_do_zaksiegowania(conn):
+def test_ksef_z_vat_bez_wpisu_w_rejestrze_vat_odmawia_do_zaksiegowania(conn, kurs_nbp):
     """Faktura KSeF w euro z VAT 190,00 EUR, której nie ma jeszcze w rejestrze VAT zakupu: nie wiadomo, ile VAT wchodzi
     do kosztu, więc zapłata z konta w euro odmawia z poleceniem zaksięgowania faktury. Nic się nie zapisuje."""
+    kurs_nbp["kurs"] = Decimal("4.4000")
     faktura_id = _faktura_zakupu_zagraniczna(conn, netto="1000.00", brutto="1190.00", netto_pln="4300.00", kurs="4.3000")
     conn.execute("UPDATE faktura_zakupu SET vat = '190.00', zrodlo = 'ksef' WHERE id = ?", (faktura_id,))
     conn.commit()
