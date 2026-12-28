@@ -2715,6 +2715,7 @@ def zamknij_okres(
 
         uslugi_cit.wymagaj_aktualnego_nkup_limitu(conn, okres_id=okres_id, do_miesiaca=None)
         _wymagaj_kompletnych_ksiag(conn, okres)
+        ksiegi_sprawozdanie.sprawdz_przed_zamknieciem(conn, okres=okres)
         return ksiegi_zamkniecie.zamknij_okres(conn, okres_id=okres_id)
 
 

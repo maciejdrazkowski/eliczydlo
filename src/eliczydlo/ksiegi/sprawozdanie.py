@@ -964,6 +964,29 @@ def _wymagaj_wyniku_poprzedniego_zamknietego(
     )
 
 
+def sprawdz_przed_zamknieciem(
+    conn: sqlite3.Connection,
+    *,
+    okres: OkresObrotowy,
+    sciezka_mapowania: Path = MAPOWANIE_ZAL5,
+) -> None:
+    """Czy sprawozdanie z tego okresu da się sporządzić, zanim okres zostanie zamknięty.
+
+    Zamknięcie jest nieodwracalne, a potem sprawozdania z tego roku nie da się już poprawić. Dlatego tę samą
+    polityką, mapowaniem i kolumną co `sporzadz` sprawdza się tylko bieżący okres, bez kolumny roku poprzedniego
+    (tej już się nie poprawi). Odmowa jest taka sama jak przy sporządzaniu: każda reguła, która ją daje tam, daje ją
+    tu. Nic nie zapisuje."""
+    polityka_okresu = _polityka_sprawozdania(conn, okres.data_do)
+    reguly = _z_kontami_jednostki(conn, wczytaj_mapowanie(sciezka_mapowania))
+    _kolumna(
+        conn,
+        okres=okres,
+        koniec=okres.data_do,
+        reguly=reguly,
+        polityka_okresu=polityka_okresu,
+    )
+
+
 def sporzadz(
     conn: sqlite3.Connection,
     *,
