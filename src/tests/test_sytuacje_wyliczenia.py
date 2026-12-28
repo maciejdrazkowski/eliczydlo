@@ -16,7 +16,7 @@ from eliczydlo.uslugi.sytuacje import wyliczenia as sl
 def _stan(*brakujace: tuple[str, str]):
     """Stan z pozycjami „złożenie” bez złożenia: (obowiązek, okres)."""
     pozycje = tuple(SimpleNamespace(obowiazek=o, czego_brak="złożenie", okres=okres) for o, okres in brakujace)
-    return SimpleNamespace(zaleglosci=SimpleNamespace(pozycje=pozycje))
+    return SimpleNamespace(zaleglosci=SimpleNamespace(pozycje=pozycje, nie_sprawdzono=()))
 
 
 def _trafienie(klucz: str, okres: str | None) -> sy_wykrywacze.Trafienie:

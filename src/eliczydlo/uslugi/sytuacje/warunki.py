@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 from typing import Literal
 
@@ -71,6 +72,8 @@ def zakres_zawieszenia(trafienie: Trafienie) -> tuple[date, date]:
 def _zawieszenie_w_okresie(stan: Stan, trafienie: Trafienie) -> Fakt:
     """Czy zawieszenie obejmuje cały okres rozliczeniowy. Częściowe pokrycie to „nie”: przy zawieszeniu od połowy miesiąca
     okres ma dni działalności, więc obowiązek trwa. Sprawdza to `zawieszony_caly_okres` (jedna reguła, nie kopia)."""
+    if trafienie.okres is None:
+        return Fakt(None, "zawieszenie działalności", "Sprawa nie ma okresu rozliczeniowego, więc nie wiemy, czy zawieszenie go obejmuje.")
     pierwszy, ostatni = zakres_zawieszenia(trafienie)
     calkowity = podatki_profil.zawieszony_caly_okres(stan.conn, pierwszy, ostatni)
     return Fakt(
