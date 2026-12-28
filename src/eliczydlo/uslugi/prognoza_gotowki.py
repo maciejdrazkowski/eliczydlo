@@ -878,7 +878,7 @@ def _wplaty_prognozy(
                     )
                 )
                 continue
-            if wyliczona is not None and wyliczona >= wzor.kwota:
+            if wyliczona is not None and wyliczona > wzor.kwota:
                 wplaty.append(pozycja)
                 continue
             zaplacono = pozycja.zaplacono or Decimal("0")
