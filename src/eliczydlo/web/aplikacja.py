@@ -14,7 +14,7 @@ Start sprawdza od razu `web.db` i bazę księgową (otwarcie przez
 `klienci.sesja.otworz_baze`), żeby brak migracji albo pliku bazy było
 widać w `journalctl` przy starcie, a nie przy pierwszym logowaniu.
 
-Każda trasa poza `/logowanie…`, `/static/…` i `/zdrowie` jest chroniona
+Każda trasa poza `/logowanie…`, `/static/…`, `/czcionki/…` i `/zdrowie` jest chroniona
 zależnościami całej aplikacji. Strona wysyła też
 sama CSP bez `unsafe-inline` (Caddy dokłada swoje nagłówki).
 """
@@ -22,17 +22,19 @@ sama CSP bez `unsafe-inline` (Caddy dokłada swoje nagłówki).
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request
-from fastapi.responses import PlainTextResponse, Response
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+import eliczydlo.faktury
 from eliczydlo.bledy import BazaError, KonfiguracjaError
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.web import ekrany
 from eliczydlo.web.limity import LimitTresci
 from eliczydlo.web.strony import KATALOG_STATYKOW, SZABLONY, przekieruj
-from eliczydlo.web.trasy import logowanie, zadania
+from eliczydlo.web.trasy import logowanie, sesja, zadania
 from eliczydlo.web.ustawienia import UstawieniaWeb
 from eliczydlo.web.zaleznosci import (
 
@@ -57,6 +59,14 @@ NAGLOWKI_BEZPIECZENSTWA = {
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "same-origin",
 }
+
+#: Odmowa dla zapisu (POST) z wygasłą sesją. `ui.js` pokazuje ją pod formularzem, więc zdanie mówi, że nic nie zapisano.
+SESJA_WYGASLA_ZAPIS = (
+    "Sesja wygasła. Nic nie zapisano. Zaloguj się w nowej karcie, skopiuj wpisane dane, odśwież tę stronę "
+    "i wyślij formularz."
+)
+#: Odmowa dla odpytania stanu zadania (GET). Nic tu nie zapisuje się samo, więc zdanie kieruje do sprawdzenia zadania.
+SESJA_WYGASLA_ODPYTANIE = "Sesja wygasła. Zaloguj się w nowej karcie i sprawdź stan zadania, zanim zlecisz je ponownie."
 
 
 def utworz_aplikacje(ustawienia: UstawieniaWeb | None = None) -> FastAPI:
@@ -87,7 +97,12 @@ def zloz_aplikacje(ust: UstawieniaWeb) -> FastAPI:
     rejestr = ekrany.zaladuj()
     app.state.rejestr = rejestr
 
-    async def wymagane_logowanie(_request: Request, _blad: Exception) -> Response:
+    async def wymagane_logowanie(request: Request, _blad: Exception) -> Response:
+        # Żądanie htmx dostaje 401 z powodem, a nie przekierowanie: htmx wstawiłby wtedy w miejsce wyniku całą stronę
+        # logowania. Straż sesji działa przed trasą, więc nic nie zostało zapisane.
+        if request.headers.get("HX-Request") == "true":
+            tresc = SESJA_WYGASLA_ODPYTANIE if request.method == "GET" else SESJA_WYGASLA_ZAPIS
+            return JSONResponse(status_code=401, content={"detail": tresc})
         # Ciasteczka nie kasujemy: sesja w trakcie logowania (po haśle albo
         # po linku rejestracji) ma przetrwać zajrzenie na stronę chronioną.
         # Nieważna sesja i tak nie istnieje już po stronie serwera.
@@ -118,13 +133,19 @@ def zloz_aplikacje(ust: UstawieniaWeb) -> FastAPI:
         odpowiedz = await dalej(request)
         for nazwa, wartosc in NAGLOWKI_BEZPIECZENSTWA.items():
             odpowiedz.headers[nazwa] = wartosc
-        if not request.url.path.startswith("/static/"):
+        if not request.url.path.startswith(("/static/", "/czcionki/")):
             odpowiedz.headers["Cache-Control"] = "no-store"
         return odpowiedz
 
     app.mount("/static", StaticFiles(directory=KATALOG_STATYKOW), name="static")
+    app.mount(
+        "/czcionki",
+        StaticFiles(directory=Path(eliczydlo.faktury.__file__).parent / "czcionki"),
+        name="czcionki",
+    )
     app.include_router(logowanie.router)
     app.include_router(zadania.router)
+    app.include_router(sesja.router)
     for wpis in rejestr:
         app.include_router(wpis.router)
 
