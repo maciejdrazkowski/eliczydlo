@@ -3,7 +3,7 @@
 `straz_sesji` i `straz_csrf` są zależnościami CAŁEJ aplikacji
 (`FastAPI(dependencies=…)`), więc każda nowa trasa jest chroniona bez
 pamiętania o tym w trasie. Publiczne są wyłącznie `/logowanie`,
-`/logowanie/…` i `/zdrowie`; `/static/…` to podmontowane pliki,
+`/logowanie/…` i `/zdrowie`; `/static/…` i `/czcionki/…` to podmontowane pliki,
 których zależności nie dotyczą. Test przechodzi po wszystkich
 trasach `app.routes`, więc wyjątek dopisany tutaj albo trasa
 podmontowana z pominięciem straży czerwieni bramkę.

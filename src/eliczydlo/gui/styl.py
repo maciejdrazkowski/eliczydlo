@@ -164,7 +164,7 @@ ODSTEP_XL = 24
 # od bazy i nadal czytelny.
 # ---------------------------------------------------------------------------
 
-#: Krój: IBM Plex Sans z repo. Plik `.ttf` ładuje `gui.aplikacja._wczytaj_czcionki`;
+#: Krój: IBM Plex Sans z repo. Plik `.ttf` ładuje `gui.aplikacja.wczytaj_czcionki`;
 #: gdy Qt go nie przyjmie, program schodzi na Segoe UI i zapisuje ostrzeżenie w logu.
 KROJ = '"IBM Plex Sans", "Segoe UI", Arial, sans-serif'
 #: Etykieta pola, podpis pod kwotą, tekst
@@ -174,8 +174,8 @@ ROZMIAR_BAZOWY = 14
 #: Nagłówek sekcji i karty.
 ROZMIAR_SEKCJI = 16
 #: Tytuł EKRANU. Jeden stopień wyżej od sekcji, bez skoku, który krzyczy.
-ROZMIAR_TYTUL_EKRANU = 20
-#: Nazwa firmy w pasku górnym. Osobny stopień od `ROZMIAR_TYTUL_EKRANU`, bo to
+ROZMIAR_TYTULU_EKRANU = 20
+#: Nazwa firmy w pasku górnym. Osobny stopień od `ROZMIAR_TYTULU_EKRANU`, bo to
 #: dwie różne rzeczy w dwóch różnych powierzchniach — marka stoi w pasku
 #: wysokim na 70 px i tytuł ekranu nie ma prawa jej przekrzykiwać.
 ROZMIAR_MARKI = 21
@@ -252,12 +252,17 @@ SZEROKOSC_KOLUMNY_TABELI_MAKS = 360
 
 # --- wysokości kontrolek ----------------------------------------------------
 
-#: Minimalna wysokość przycisku w oknie. Strona w wąskim widoku ma w
-#: swoim arkuszu własną wartość (`web/static/styl.css`).
+#: Całkowita wysokość przycisku w oknie, z ramką. Arkusz podaje `min-height`
+#: bez ramki, dlatego dostaje `WYSOKOSC_TRESCI_PRZYCISKU`. Strona w wąskim widoku ma
+#: własną wartość (`web/static/styl.css`).
 WYSOKOSC_PRZYCISKU = 32
-#: Minimalna wysokość pola. Taka sama jak przycisku, żeby pola i przyciski
-#: stoją w jednym rzędzie bez różnicy.
+#: Wysokość treści przycisku dla `min-height` w arkuszu: ramka 1 px z góry i z dołu.
+WYSOKOSC_TRESCI_PRZYCISKU = WYSOKOSC_PRZYCISKU - 2
+#: Całkowita wysokość pola w oknie, z ramką. Taka sama jak przycisku, żeby pola
+#: i przyciski stały w jednym rzędzie.
 WYSOKOSC_KONTROLKI = 32
+#: Wysokość treści pola dla `min-height` w arkuszu: ramka 1 px z góry i z dołu.
+WYSOKOSC_TRESCI_KONTROLKI = WYSOKOSC_KONTROLKI - 2
 
 # --- promienie --------------------------------------------------------------
 #

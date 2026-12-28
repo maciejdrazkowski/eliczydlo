@@ -10,13 +10,13 @@ form.w-wierszu > button, form.w-wierszu > a.przycisk { margin-top: 0; flex: none
 td form.w-wierszu { margin: 0; flex-wrap: nowrap; }
 td form.w-wierszu .pole { flex: 1 1 180px; min-width: 150px; }
 td form.w-wierszu input[type="text"] { min-height: 36px; padding: 5px var(--o3); }
-td form.w-wierszu button { min-height: 36px; padding: 5px var(--o3); }
+td form.w-wierszu button { padding: 5px var(--o3); }
 @media (max-width: 767.98px) { td form.w-wierszu { flex-wrap: wrap; width: 100%; } }
 
 /* Formularz filtra w nagłówku strony (data, okres): pola nie rozciągają się na całą szerokość */
 .naglowek-akcje form.w-wierszu { flex-wrap: nowrap; margin: 0; align-items: center; }
 .naglowek-akcje form.w-wierszu input { width: auto; }
-.naglowek-akcje form.w-wierszu button { margin-top: 0; min-height: 40px; }
+.naglowek-akcje form.w-wierszu button { margin-top: 0; }
 
 /* Kafle KPI z ikoną w kolorze stanu (korzystają z .kafelek-ikona ze styl.css) */
 .kafelki-wiersz { margin: 0 0 var(--o4); }

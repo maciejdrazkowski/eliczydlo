@@ -35,7 +35,7 @@ _APLIKACJA = "eliczydlo-gui"
 _CZCIONKI = ("IBMPlexSans-Regular.ttf", "IBMPlexSans-SemiBold.ttf")
 
 
-def _wczytaj_czcionki() -> None:
+def wczytaj_czcionki() -> None:
     """Rejestruje IBM Plex Sans z katalogu `faktury/czcionki`, żeby okno wyglądało
     tak samo na każdym systemie. Plik, którego Qt nie przyjmie, nie zatrzymuje
     startu: program zostaje przy systemowym kroju, a ostrzeżenie idzie do logu."""
@@ -251,7 +251,7 @@ def uruchom(argv: list[str] | None = None) -> int:
     # Czcionka i arkusz stylów PRZED zbudowaniem jakiegokolwiek okna (sekcja "Co
     # zbudować" pkt 2 zadania stylu) — inaczej pierwsze widżety
     # narysowałyby się domyślnym, bezstylowym wyglądem Qt.
-    _wczytaj_czcionki()
+    wczytaj_czcionki()
     app.setStyleSheet(styl.arkusz())
 
     logowanie.zainstaluj_excepthook(

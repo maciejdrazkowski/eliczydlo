@@ -1,5 +1,5 @@
 /* Styl strony księgowości (: szkielet panelu).
-   CSP default-src 'self': zero stylów inline, wszystko tutaj. Font systemowy.
+   CSP default-src 'self': zero stylów inline, wszystko tutaj. Krój IBM Plex Sans z repo (`/czcionki/`).
    Kolejność: 1 tokeny · 2 podstawy · 3 układ aplikacji · 4 komponenty · 5 zgodność klas ekranów · 6 pulpit. */
 
 /* ---------- 1. Tokeny ---------------------------------------------------------------------- */
@@ -313,7 +313,7 @@ section section { box-shadow: none; background: var(--powierzchnia-2); }
 .karta-naglowek { display: flex; align-items: center; justify-content: space-between; gap: var(--o3); margin-bottom: var(--o3); flex-wrap: wrap; }
 .karta-naglowek h2 { margin: 0; display: flex; align-items: center; gap: var(--o2); }
 .karta-naglowek h2 .ikona { color: var(--tekst-3); }
-@media (max-width: 767.98px) { section, .karta { padding: var(--o4); border-radius: var(--r2); } }
+@media (max-width: 767.98px) { section, .karta { padding: var(--o4); } }
 
 /* Siatki */
 .siatka-2 { display: grid; gap: var(--o4); grid-template-columns: minmax(0, 1fr); margin-bottom: var(--o4); }
@@ -323,7 +323,7 @@ section section { box-shadow: none; background: var(--powierzchnia-2); }
 /* Przyciski: główny (domyślny <button>), drugorzędny, niebezpieczny, duch */
 button, a.przycisk, a.przycisk-glowny {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--o2);
-  min-height: 32px; margin-top: var(--o3); padding: 8px var(--o4);
+  min-height: 32px; margin-top: var(--o3); padding: 6px var(--o4);
   border: 1px solid transparent; border-radius: var(--r2);
   font: 600 var(--t-m)/1.2 var(--font); text-decoration: none; cursor: pointer;
   transition: background-color 120ms, border-color 120ms, box-shadow 120ms;
@@ -344,7 +344,11 @@ button.nieodwracalny:hover, button.niebezpieczny:hover { filter: brightness(0.92
 @media (prefers-color-scheme: dark) { button.nieodwracalny, button.niebezpieczny { background: #d92d20; } }
 button.duch { background: transparent; color: var(--akcent-tekst); box-shadow: none; }
 button.duch:hover { background: var(--akcent-tlo); }
-@media (max-width: 640px) { button, a.przycisk, a.przycisk-glowny { min-height: 44px; } }
+/* Na wąskim ekranie przyciski rosną do 44 px, żeby dało się je trafić palcem. */
+@media (max-width: 640px) {
+  button, a.przycisk, a.przycisk-glowny, .kategorie a.przycisk, .usun-pozycje,
+  td form.w-wierszu button, .naglowek-akcje form.w-wierszu button { min-height: 44px; }
+}
 
 /* Pola formularzy */
 label { display: block; margin: var(--o3) 0 6px; font-size: var(--t-m); font-weight: 600; color: var(--tekst); }
@@ -547,7 +551,7 @@ svg.segno { background: #fff; display: block; margin: var(--o2) 0; max-width: 10
 .kafelki-wiersz { margin-bottom: var(--o3); }
 .pasek-stronicowania { display: flex; gap: var(--o3); align-items: center; flex-wrap: wrap; margin-top: var(--o3); }
 .kategorie { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: var(--o3); }
-.kategorie a.przycisk { min-height: 32px; padding: 4px 10px; font-size: var(--t-s); }
+.kategorie a.przycisk { padding: 4px 10px; font-size: var(--t-s); }
 ul.zadania { list-style: none; padding: 0; margin: 0; }
 li.zadanie-pozycja { border: 1px solid var(--ramka); border-radius: var(--r2); padding: 10px var(--o3); margin-bottom: 10px; background: var(--powierzchnia-2); }
 li.zadanie-pozycja p { margin: 6px 0; }
@@ -696,5 +700,5 @@ table.tabela .plakietka::before { margin-top: 7px; flex: none; }
 @media (min-width: 1024px) { .formularz-kolumny { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .formularz-kolumny .pole { margin: 0 0 var(--o2); }
 .formularz-kolumny > fieldset { grid-column: 1 / -1; }
-.usun-pozycje { grid-column: 1 / -1; justify-self: end; margin-top: 0; min-height: 32px; color: var(--tekst-2); }
+.usun-pozycje { grid-column: 1 / -1; justify-self: end; margin-top: 0; color: var(--tekst-2); }
 .usun-pozycje:hover { color: var(--blad); background: var(--blad-tlo); }

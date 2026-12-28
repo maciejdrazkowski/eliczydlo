@@ -35,8 +35,8 @@ QPushButton {
     color: {TEKST};
     border: 1px solid {OBRAMOWANIE_MOCNE};
     border-radius: {PROMIEN_PRZYCISKU}px;
-    min-height: {WYSOKOSC_PRZYCISKU}px;
-    padding: {ODSTEP_XS}px {ODSTEP_L}px;
+    min-height: {WYSOKOSC_TRESCI_PRZYCISKU}px;
+    padding: 0 {ODSTEP_L}px;
     font-weight: bold;
 }
 
@@ -81,8 +81,8 @@ QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit {
     color: {TEKST};
     border: 1px solid {OBRAMOWANIE_MOCNE};
     border-radius: {PROMIEN_KONTROLKI}px;
-    min-height: {WYSOKOSC_KONTROLKI}px;
-    padding: {ODSTEP_XS}px {ODSTEP_M}px;
+    min-height: {WYSOKOSC_TRESCI_KONTROLKI}px;
+    padding: 0 {ODSTEP_M}px;
 }
 
 /* Miejsce po prawej na szewron `QComboBox` i pola daty oraz na strzałki
@@ -109,7 +109,8 @@ QSpinBox, QDoubleSpinBox {
     padding-right: {ODSTEP_L}px;
 }
 
-QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QDateEdit:focus {
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QDateEdit:focus,
+QPlainTextEdit:focus, QCheckBox:focus, QRadioButton:focus, QToolButton:focus, QTabBar:focus {
     border: 2px solid {AKCENT};
 }
 
@@ -356,7 +357,7 @@ QSpinBox[rola="okres"] {
 }
 
 QLabel[rola="tytul-ekranu"] {
-    font-size: {ROZMIAR_TYTUL_EKRANU}px;
+    font-size: {ROZMIAR_TYTULU_EKRANU}px;
     font-weight: bold;
     color: {TEKST};
 }
@@ -704,7 +705,7 @@ QLabel[rola="szczegol-wartosc"] {
 /* --- pusty stan ----------------------------------------------------- */
 
 QLabel[rola="pusty-stan-naglowek"] {
-    font-size: {ROZMIAR_TYTUL_EKRANU}px;
+    font-size: {ROZMIAR_TYTULU_EKRANU}px;
     font-weight: bold;
     color: {TEKST};
 }
@@ -814,6 +815,12 @@ QPushButton[rola="nieodwracalny"]:disabled {
     background-color: {POWIERZCHNIA};
     color: {TEKST_WYGASZONY};
     border-color: {OBRAMOWANIE};
+}
+
+/* Fokus na niebieskim i czerwonym przycisku: obrys w kolorze wypełnienia nie byłby widoczny,
+   więc ramka jest w kolorze tła napisu. */
+QPushButton[rola="glowny"]:focus, QPushButton[rola="nieodwracalny"]:focus {
+    border: 2px solid {TLO};
 }
 
 /* --- pasek procesu rozliczenia (siedem kroków) ---------------------- */
