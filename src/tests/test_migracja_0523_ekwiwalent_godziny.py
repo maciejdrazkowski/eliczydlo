@@ -190,3 +190,20 @@ def test_godziny_granice_i_dni_999_po_migracji(tmp_path):
             "wspolczynnik, kwota) VALUES (?, ?, 0, '6000.00', '20.9200000000', '1434.03')",
             (lista, umowa),
         )
+
+
+def test_przebudowa_nie_oddaje_numeru_usunietego_wiersza(tmp_path):
+    # Usunięty wiersz o najwyższym id nie może oddać swojego numeru: licznik AUTOINCREMENT przechodzi na nową
+    # tabelę przed DROP, jak w migracji 0494. Bez tego nowy ekwiwalent dostałby id 3, a nie 4.
+    conn = _baza_przed_0523(tmp_path)
+    umowa = _umowa(conn, _osoba(conn, PESEL_PRACOWNIK, "0"))
+    for miesiac in ("2026-03", "2026-04", "2026-05"):
+        _ekwiwalent(conn, _lista(conn, miesiac), umowa, 5)
+    assert conn.execute("SELECT MAX(id) FROM ekwiwalent_urlopu_listy").fetchone()[0] == 3
+    conn.execute("DELETE FROM ekwiwalent_urlopu_listy WHERE id = 3")
+    conn.commit()
+
+    db.migruj(conn)
+
+    _ekwiwalent_godziny(conn, _lista(conn, "2026-07"), umowa, 16)
+    assert conn.execute("SELECT MAX(id) FROM ekwiwalent_urlopu_listy").fetchone()[0] == 4

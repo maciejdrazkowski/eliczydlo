@@ -17,7 +17,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 import pytest
 
-from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.place import lista as place_lista
@@ -1158,21 +1158,27 @@ def test_do_9_ubezpieczonych_stopa_z_rozporzadzenia_bez_wpisu(tmp_path, conn, ko
     assert _kwoty(conn, pozycja_id)["wypadkowe_platnika"] == "100.20"
 
 
-def test_odmowa_brak_reguly_na_rok_2027(tmp_path, conn, kontekst):
-    # Na 2027 r. nie ma ustawy budżetowej (FP/FS/FGŚP) — pozycja za miesiąc
-    # 2027-01 odmawia `podatki.brak_reguly` zamiast liczyć starą stawką.
+def test_brak_reguly_na_rok_2027_zostawia_pozycje_z_flaga(tmp_path, conn, kontekst):
+    # Na 2027 r. nie ma ustawy budżetowej (FP/FS/FGŚP). Pozycja za 2027-01 nie odmawia: FP, FS i FGŚP wychodzą zerem,
+    # pozycja dostaje flagę `skladki_fp_fgsp_nieznane` i uwagę o przeliczeniu. Stary kod rzucał `podatki.brak_reguly`
+    # i nie zapisywał nic, więc asercje na pozycję i flagę padałyby na nim.
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst, od="2027-01-01")
     _stopa(cfg, conn, kontekst)
     lista_id = _lista(cfg, conn, kontekst, miesiac="2027-01", data_wyplaty="2027-02-10",
                       numer="01/2027")
-    with pytest.raises(PodatkiError) as blad:
-        uslugi_place.dodaj_pozycje_listy_plac(
-            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
-            brutto_tekst="6000",
-        )
-    assert blad.value.kod == "podatki.brak_reguly"
-    assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 0
+    wynik = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        brutto_tekst="6000",
+    )
+    assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 1
+    fp_fs, fgsp, flaga = conn.execute(
+        "SELECT fp_fs, fgsp, skladki_fp_fgsp_nieznane FROM pozycja_listy_plac"
+    ).fetchone()
+    assert Decimal(fp_fs) == 0
+    assert Decimal(fgsp) == 0
+    assert flaga == 1
+    assert any("przelicz-fp-fgsp" in uwaga for uwaga in wynik.uwagi)
 
 
 def test_zaliczka_nad_progiem_skali_liczy_32_proc_od_nadwyzki(tmp_path, conn, kontekst):

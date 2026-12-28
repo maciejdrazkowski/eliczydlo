@@ -59,6 +59,7 @@ from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import skrzynka
+from eliczydlo.uslugi import zus as uslugi_zus
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, potwierdz_stawke_cit_testowo
 
 PESEL_PRACOWNIK = "90010100009"  # 1990-01-01, mężczyzna
@@ -1053,6 +1054,7 @@ def test_brak_stawki_fp_oznacza_pozycje_i_zaksieguj_odmawia_do_przeliczenia(jdg,
         _zaksieguj(cfg, conn, lista)
     assert blad.value.kod == "place.brak_stawki_budzetowej"
     assert "przelicz-fp-fgsp" in str(blad.value)
+    assert "11/2026" in str(blad.value)
 
     assert uslugi_place.przelicz_fp_fgsp_listy(
         cfg, conn, kontekst=kontekst_testowy("przeliczenie FP"), lista_id=lista
@@ -1115,3 +1117,143 @@ def test_przelicz_fp_fgsp_odmawia_dla_zaksiegowanej_listy(jdg, monkeypatch):
             cfg, conn, kontekst=kontekst_testowy("przeliczenie FP"), lista_id=lista
         )
     assert blad.value.kod == "place.ksiegowanie"
+    assert "11/2026" in str(blad.value)
+
+
+def _stawki_2026(monkeypatch) -> None:
+    """Rejestr zwraca stawki FP+FS 2,45 % i FGŚP 0,10 % na każdy dzień. Dla ścieżki, w której stawki już są znane."""
+    prawdziwe = obliczenia.Stawki.z_rejestru
+    monkeypatch.setattr(
+        obliczenia.Stawki,
+        "z_rejestru",
+        staticmethod(
+            lambda na_dzien: replace(prawdziwe(na_dzien), stawka_fp_fs=Decimal("0.0245"), stawka_fgsp=Decimal("0.001"))
+        ),
+    )
+
+
+def _lista_2027_etat_i_zlecenie(cfg, conn, *, numer: str = "01/2027") -> tuple[int, int, int]:
+    """Jedna osoba z etatem i zleceniem na jednej roboczej liście za 2027-01, bez stawek na 2027 r."""
+    etat = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace", kod="011000", kup="podstawowe", pit2=True)
+    zlecenie = _umowa(
+        cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_zlecenia", kod="041100", kup="procent20", pit2=False,
+        naleznosc_umowy_tekst="2000,00",
+    )
+    _stopa(cfg, conn)
+    lista = uslugi_place.utworz_liste_plac(
+        cfg, conn, kontekst=kontekst_testowy("lista"), miesiac_tekst="2027-01",
+        data_wyplaty_tekst="2027-02-10", numer_tekst=numer,
+    )
+    return lista, etat, zlecenie
+
+
+def test_druga_pozycja_tej_osoby_z_flaga_z_tej_listy_przechodzi_bez_stawek(jdg):
+    # Osoba z etatem 6000,00 i zleceniem 2000,00 na jednej liście za 2027-01, bez stawek FP, FS i FGŚP na ten rok.
+    # Pierwsza pozycja dostaje flagę. Druga przechodzi z zerem i flagą, bo flaga pochodzi z tej samej listy, a stawek
+    # nadal nie ma; przelicz dopisze składki. Stary kod odmawiał i tu, bo nie rozróżniał listy z flagą.
+    cfg, conn = jdg
+    lista, etat, zlecenie = _lista_2027_etat_i_zlecenie(cfg, conn)
+    pierwsza = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst_testowy("pozycja"), lista_id=lista, umowa_id=etat, brutto_tekst="6000,00",
+    )
+    assert any("przelicz-fp-fgsp" in uwaga for uwaga in pierwsza.uwagi)
+
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst_testowy("pozycja"), lista_id=lista, umowa_id=zlecenie, brutto_tekst="2000,00",
+        godziny_tekst=_godziny_zlecenia(conn, zlecenie, "2000,00"),
+    )
+
+    assert [flaga for flaga, *_ in _flagi_pozycji(conn, lista)] == [1, 1]
+
+
+def test_druga_pozycja_z_flaga_odmawia_gdy_stawki_na_rok_sa_juz_znane(jdg, monkeypatch):
+    # Ta sama lista, ale stawki na 2027 r. są już ustanowione. Dopisanie drugiej pozycji liczyłoby FP od sumy z zerem,
+    # więc odmowa zostaje i wskazuje przeliczenie tej listy.
+    cfg, conn = jdg
+    lista, etat, zlecenie = _lista_2027_etat_i_zlecenie(cfg, conn)
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst_testowy("pozycja"), lista_id=lista, umowa_id=etat, brutto_tekst="6000,00",
+    )
+    _stawki_2026(monkeypatch)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst_testowy("pozycja"), lista_id=lista, umowa_id=zlecenie,
+            brutto_tekst="2000,00", godziny_tekst=_godziny_zlecenia(conn, zlecenie, "2000,00"),
+        )
+    assert blad.value.kod == "place.brak_stawki_budzetowej"
+    assert "przelicz-fp-fgsp" in str(blad.value)
+    assert len(_flagi_pozycji(conn, lista)) == 1
+
+
+def test_przelicz_dwoch_pozycji_tej_osoby_daje_skladki_z_narastajaca_podstawa(jdg, monkeypatch):
+    # Ręcznie, stawki 2026 (FP+FS 2,45 %, FGŚP 0,10 %) podstawione na czas przeliczenia.
+    # Etat 6000,00: FP 6000 × 0,0245 = 147,00, FGŚP 6000 × 0,001 = 6,00.
+    # Zlecenie 2000,00 (drugie na liście): FP (6000 + 2000) × 0,0245 − 147,00 = 49,00, FGŚP 2000 × 0,001 = 2,00.
+    # Netto zostaje, koszt pracodawcy rośnie o składki.
+    cfg, conn = jdg
+    lista, etat, zlecenie = _lista_2027_etat_i_zlecenie(cfg, conn)
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst_testowy("pozycja"), lista_id=lista, umowa_id=etat, brutto_tekst="6000,00",
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst_testowy("pozycja"), lista_id=lista, umowa_id=zlecenie, brutto_tekst="2000,00",
+        godziny_tekst=_godziny_zlecenia(conn, zlecenie, "2000,00"),
+    )
+    netto_przed = [Decimal(n) for (n,) in conn.execute("SELECT netto FROM pozycja_listy_plac ORDER BY id")]
+    _stawki_2026(monkeypatch)
+
+    assert uslugi_place.przelicz_fp_fgsp_listy(
+        cfg, conn, kontekst=kontekst_testowy("przeliczenie FP"), lista_id=lista
+    ) == 2
+
+    wiersze = conn.execute(
+        "SELECT fp_fs, fgsp, skladki_fp_fgsp_nieznane, netto FROM pozycja_listy_plac ORDER BY id"
+    ).fetchall()
+    assert [(Decimal(fp), Decimal(fgsp), flaga) for fp, fgsp, flaga, _ in wiersze] == [
+        (Decimal("147.00"), Decimal("6.00"), 0),
+        (Decimal("49.00"), Decimal("2.00"), 0),
+    ]
+    assert [Decimal(netto) for *_, netto in wiersze] == netto_przed
+
+
+def test_dra_odmawia_zatwierdzonej_listy_z_pozycja_bez_skladek(jdg):
+    # Zatwierdzona lista z pozycją bez składek nie wchodzi do bloku VII DRA z zerem: odmowa wskazuje przeliczenie.
+    cfg, conn = jdg
+    umowa = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace", kod="011000", kup="podstawowe", pit2=True)
+    _stopa(cfg, conn)
+    lista = _lista_zatwierdzona(cfg, conn, [(umowa, "6000,00")], data_wyplaty="2027-02-10", miesiac="2027-01")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus._zbierz_osoby(conn, [place_lista.odczytaj_liste(conn, lista)])
+    assert blad.value.kod == "place.brak_stawki_budzetowej"
+    assert "przelicz-fp-fgsp" in str(blad.value)
+
+
+def test_komunikat_wplaty_przy_kol15_nie_odmawia_po_zapisie(jdg, monkeypatch):
+    # Wpłata jest już zapisana, kiedy komunikat porównuje ją z kol. 15. Brak składek na liście ma wtedy dać zdanie
+    # o zapisie i o przeliczeniu, a nie odmowę, po której użytkownik uzna, że nic się nie zapisało.
+    cfg, conn = jdg
+    umowa = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace", kod="011000", kup="podstawowe", pit2=True)
+    _stopa(cfg, conn)
+    lista = _lista_zatwierdzona(cfg, conn, [(umowa, "6000,00")], data_wyplaty="2027-02-10", miesiac="2027-01")
+    monkeypatch.setattr(uslugi_place, "_zaksiegowana_kol15_dra", lambda _conn, _okres: Decimal("0"))
+
+    tekst = uslugi_place._komunikat_wplaty_przy_zaksiegowanej_kol15(
+        conn, [place_lista.odczytaj_liste(conn, lista)], "2027-01", Decimal("100")
+    )
+
+    assert "zapisana" in tekst
+    assert "przelicz-fp-fgsp" in tekst
+
+
+def test_wydruk_listy_z_pozycja_bez_skladek_mowi_o_tym(jdg):
+    cfg, conn = jdg
+    umowa = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace", kod="011000", kup="podstawowe", pit2=True)
+    _stopa(cfg, conn)
+    lista = _lista_zatwierdzona(cfg, conn, [(umowa, "6000,00")], data_wyplaty="2027-02-10", miesiac="2027-01")
+
+    tekst = uslugi_place.wydruk_listy_plac(cfg, conn, lista)
+
+    assert "nie są policzone" in tekst
+    assert "przelicz-fp-fgsp" in tekst
