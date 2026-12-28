@@ -1171,7 +1171,7 @@ def zapisz_dane_srodka_nabycia(
     ewidencji, więc rok i miesiąc podaje człowiek. Ta sama reguła co dla zakupu: brak roku to odmowa, a rodzaj i
     miesiąc według progu 15 000 zł (art. 91 ust. 2 i 7c). Zmiana zapisanych danych to poprawka, z śladem w dzienniku."""
     with operacja(conn, kontekst), transakcja(conn):
-        wiersz = _nabycie_srodka(conn, nabycie_id)
+        wiersz = _nabycie_srodka(conn, nabycie_id, do_okresu=f"{rok_oddania}-12" if rok_oddania is not None else None)
         if rok_oddania is not None:
             _wymagaj_roku_oddania(rok_oddania)
         if miesiac_oddania is not None and not 1 <= miesiac_oddania <= 12:
