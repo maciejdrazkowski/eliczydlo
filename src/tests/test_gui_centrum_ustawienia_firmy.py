@@ -126,7 +126,7 @@ def test_zapis_adresu_zapisuje_plik_i_prosi_o_przeladowanie_z_komunikatem(
     ekran._potwierdzenie.setChecked(True)
 
     with qtbot.waitSignal(ekran.przeladowanie_zadane, timeout=5000) as sygnal:
-        with pomost_zadan.czekaj_na(qtbot, "centrum_ustawienia_firmy_zapisz", "centrum_ustawienia_firmy_dane", timeout=5000):
+        with pomost_zadan.czekaj_na(qtbot, "centrum_ustawienia_firmy_zapisz", timeout=5000):
             ekran._przycisk_zapisz.click()
 
     assert sygnal.args == ["centrum_ustawienia_firmy", "Zapisano: adres siedziby."]
@@ -154,7 +154,7 @@ def test_wynik_nierozstrzygniety_przy_zapisie_nie_pisze_zapisano(
     ekran._potwierdzenie.setChecked(True)
 
     with qtbot.waitSignal(ekran.przeladowanie_zadane, timeout=5000) as sygnal:
-        with pomost_zadan.czekaj_na(qtbot, "centrum_ustawienia_firmy_zapisz", "centrum_ustawienia_firmy_dane", timeout=5000):
+        with pomost_zadan.czekaj_na_blad(qtbot, "centrum_ustawienia_firmy_zapisz"):
             ekran._przycisk_zapisz.click()
 
     cel, komunikat = sygnal.args
@@ -234,9 +234,7 @@ def test_kod_urzedu_spoza_wykazu_pokazany_z_adnotacja_a_zapis_przechodzi(
 
         ekran._potwierdzenie.setChecked(True)
         with qtbot.waitSignal(ekran.przeladowanie_zadane, timeout=5000):
-            with pomost_zadan.czekaj_na(
-                qtbot, "centrum_ustawienia_firmy_zapisz", "centrum_ustawienia_firmy_dane", timeout=5000
-            ):
+            with pomost_zadan.czekaj_na(qtbot, "centrum_ustawienia_firmy_zapisz", timeout=5000):
                 ekran._przycisk_zapisz.click()
         assert 'kod_urzedu_skarbowego = "0202"' in _cfg_pom.plik_config.read_text(encoding="utf-8")
     finally:

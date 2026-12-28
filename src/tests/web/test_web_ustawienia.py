@@ -84,6 +84,7 @@ def test_widok_firmy_zgodny_z_adapterem_i_zakres_zalezy_od_toru(klient, konto, c
 def test_zmiana_firmy_zapisuje_plik_zostawia_poprzednia_wersje_i_slad(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
     plik = ustawienia.cfg.plik_config
     przed = plik.read_bytes()
+    skrot_przed = _aktualne(ustawienia, baza_ksiegowa)["skrot_configu"]
     odp = _zapisz(klient, csrf_sesji, ustawienia, baza_ksiegowa, {"firma_nazwa": "Nowa Nazwa Sp. z o.o."})
     assert odp.status_code == 200 and "Zapisano: nazwa firmy." in html.unescape(odp.text)
     assert 'nazwa = "Nowa Nazwa Sp. z o.o."' in plik.read_text(encoding="utf-8")
@@ -91,8 +92,10 @@ def test_zmiana_firmy_zapisuje_plik_zostawia_poprzednia_wersje_i_slad(klient, ko
     assert liczba_dziennika(ustawienia, "ustawienia_zapisz_dane_firmy") == 1
     dane_po = wiersze(ustawienia, "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'ustawienia_zapisz_dane_firmy'")[0][0]
     assert "firma.nazwa" in dane_po and "Nowa Nazwa" in dane_po
-    #
-    powtorka = _zapisz(klient, csrf_sesji, ustawienia, baza_ksiegowa, {"firma_nazwa": "Nowa Nazwa Sp. z o.o."})
+    # Powtórka to ten sam formularz (ze skrótem sprzed zapisu), więc ten sam klucz operacji.
+    powtorka = _zapisz(
+        klient, csrf_sesji, ustawienia, baza_ksiegowa, {"firma_nazwa": "Nowa Nazwa Sp. z o.o."}, skrot_configu=skrot_przed
+    )
     assert "nic nie zapisano drugi raz" in powtorka.text
     assert liczba_dziennika(ustawienia, "ustawienia_zapisz_dane_firmy") == 1
 
@@ -128,15 +131,16 @@ def test_zapis_firmy_pokazuje_zapisano_i_nie_przeladowuje_bez_nowego_skrotu(
 
 
 @pokrywa_mutacje("zapisz_ustawienia_firmy")
-def test_zapis_firmy_bez_przeladowania_daje_tekst_do_wklejenia_bez_nowego_tokenu(
+def test_zapis_firmy_nie_przeladowuje_widoku_i_nie_wystawia_nowego_tokenu(
     klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
 ):
-    # Tekst do config.toml jest tylko w tej odpowiedzi, więc widok się nie przeładuje.
+    # Potwierdzenie „Zapisano: …” ma zostać na ekranie, więc odpowiedź nie niesie HX-Refresh.
     odp = _zapisz(klient, csrf_sesji, ustawienia, baza_ksiegowa, {"firma_nazwa": "Nowa Nazwa Sp. z o.o."}, token=TOKEN + "f")
 
     assert odp.status_code == 200, odp.text
     assert "HX-Refresh" not in odp.headers
-    assert 'nazwa = "Nowa Nazwa Sp. z o.o."' in html.unescape(odp.text)
+    assert "Zapisano: nazwa firmy." in html.unescape(odp.text)
+    assert "do wklejenia" not in odp.text
     bez_nowego_tokenu(odp.text)
 
 
@@ -154,9 +158,14 @@ def test_obce_pola_formularza_nie_zmieniaja_niczego(klient, konto, csrf_sesji, u
         "sekrety_katalog": "/tmp/sekrety",
         "xsd": "/tmp/xsd",
     }
+    przed = plik.read_text(encoding="utf-8").splitlines()
     odp = _zapisz(klient, csrf_sesji, ustawienia, baza_ksiegowa, {"firma_nazwa": "Zmieniona"}, **obce)
     assert odp.status_code == 200 and 'nazwa = "Zmieniona"' in plik.read_text(encoding="utf-8")
-    for obca in ("rclone", "/tmp/zly", "/etc/passwd", "sekrety", "[backup]", "[sciezki]"):
+    # Plik ma własne sekcje (`[backup]`, `[sciezki]`), więc liczy się różnica: tylko wiersz nazwy się zmienia.
+    po = plik.read_text(encoding="utf-8").splitlines()
+    assert [w for w in po if w not in przed] == ['nazwa = "Zmieniona"']
+    assert [w for w in przed if w not in po] == [w for w in przed if w.startswith("nazwa = ")]
+    for obca in ("/tmp/zly", "/etc/passwd", "/tmp/sekrety", "/tmp/xsd", "powershell_exe"):
         assert obca not in plik.read_text(encoding="utf-8")
         assert obca not in odp.text
     dane_po = wiersze(ustawienia, "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'ustawienia_zapisz_dane_firmy'")[0][0]

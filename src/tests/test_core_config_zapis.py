@@ -25,12 +25,27 @@ PLIK_LF = (
     "[firma]\n"
     f'nip = "{NIP}"\n'
     'nazwa = "Testowa"\n'
+    'forma_prawna = "jdg"\n'
     'adres = "ul. Testowa 1, 00-001 Warszawa"\n'
+    "[podatnik]\n"
+    'email = "test@example.com"\n'
     "[dzialalnosc]\n"
+    "data_rozpoczecia = 2026-01-01\n"
     'status_vat = "czynny"\n'
     "[jpk]\n"
     '# kod urzędu bez komentarza\n'
     'kod_urzedu_skarbowego = "0202"\n'
+    "[sciezki]\n"
+    'baza_danych = "dane/k.db"\n'
+    'eksport = "dane/eksport"\n'
+    'biezace = "biezace"\n'
+    "[ksef]\n"
+    'srodowisko_domyslne = "test"\n'
+    "[baza]\n"
+    "migracja_przy_starcie = true\n"
+    "[kolejka]\n"
+    "limit_porzucenia_s = 600\n"
+    "odstep_s = 0.01\n"
 )
 
 
@@ -111,11 +126,11 @@ def test_brakujaca_sekcja_dodana_na_koncu_w_stylu_pliku(tmp_path):
     stare = PLIK_LF.replace("\n", "\r\n").encode("utf-8")
     plik = _plik(tmp_path, stare)
 
-    config_zapis.zapisz_pola(plik, {"podatnik.email": "jan@example.test"}, oczekiwany_skrot=_skrot(stare))
+    config_zapis.zapisz_pola(plik, {"spolka.email": "jan@example.test"}, oczekiwany_skrot=_skrot(stare))
 
     nowe_bajty = plik.read_bytes()
     dane = tomllib.loads(nowe_bajty.decode("utf-8"))
-    assert dane["podatnik"] == {"email": "jan@example.test"}
+    assert dane["spolka"] == {"email": "jan@example.test"}
     assert nowe_bajty.startswith(stare)
     assert nowe_bajty.count(b"\n") == nowe_bajty.count(b"\r\n")
 

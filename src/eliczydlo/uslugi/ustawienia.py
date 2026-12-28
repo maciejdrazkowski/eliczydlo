@@ -23,7 +23,6 @@ from datetime import date
 from eliczydlo.bledy import UstawieniaError
 from eliczydlo.core import config_zapis, dziennik, zegar
 from eliczydlo.core import transakcja as tx
-from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.pliki import zapisz_atomowo
@@ -300,7 +299,7 @@ def zapisz_dane_firmy(
         )
 
     with operacja(conn, kontekst):
-        with transakcja(conn):
+        with tx.transakcja(conn):
             dziennik.zapisz(
                 conn,
                 "ustawienia_zapisz_dane_firmy",
@@ -396,7 +395,7 @@ def zmien_srodowisko_ksef(
                 f"Środowisko KSeF: dozwolone {', '.join(_SRODOWISKA_KSEF)}, a jest {wartosc!r}.", kod="ustawienia.srodowisko_ksef"
             )
     with operacja(conn, kontekst):
-        with transakcja(conn):
+        with tx.transakcja(conn):
             return dziennik.zapisz(
                 conn,
                 "ksef_zmiana_srodowiska",
@@ -436,7 +435,7 @@ def zapisz_srodowisko_jednorazowe(
     `nazwa_operacji` to `jpk_srodowisko_jednorazowe` dla wysyłki JPK: bramka e-Dokumenty
     MF ma własny ślad, a `domyslne` jest wtedy `[jpk].srodowisko_domyslne`."""
     with operacja(conn, kontekst):
-        with transakcja(conn):
+        with tx.transakcja(conn):
             return dziennik.zapisz(
                 conn,
                 nazwa_operacji,

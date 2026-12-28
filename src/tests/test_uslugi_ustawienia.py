@@ -213,6 +213,7 @@ def test_zapisz_dane_firmy_odmawia_daty_w_zamknietym_miesiacu(conn, cfg):
             cfg, conn, _zmiana(),
             kontekst=kontekst_testowy("zapisz ustawienia"),
             obowiazuje_od_tekst="2026-07-15",
+            oczekiwany_skrot=_skrot(cfg),
         )
 
     # Odmowa nie zostawia śladu w dzienniku — nic się nie wydarzyło.
@@ -228,6 +229,7 @@ def test_zapisz_dane_firmy_odmawia_niepoprawnej_daty(conn, cfg):
             cfg, conn, _zmiana(),
             kontekst=kontekst_testowy("zapisz ustawienia"),
             obowiazuje_od_tekst="nie-data",
+            oczekiwany_skrot=_skrot(cfg),
         )
 
 
@@ -447,11 +449,14 @@ def test_data_rozpoczecia_z_napisu_i_z_daty_daje_ten_sam_tekst(tmp_path, wartosc
     """`Konfiguracja.data_rozpoczecia` przyjmuje datę i napis RRRR-MM-DD, więc ekran ustawień też ma je przyjąć.
     Przed poprawką napis w cudzysłowie w TOML dawał puste pole, mimo że program liczył z tej samej daty.
     Liczby: dwa poprawne zapisy dają „2026-01-01”, zła data i brak klucza dają pusty tekst (odczyt, nie odmowa)."""
-    dzialalnosc = {} if wartosc is None else {"data_rozpoczecia": wartosc}
-    cfg = Konfiguracja(
-        katalog_glowny=tmp_path,
-        dane_surowe={"firma": {"forma_prawna": "jdg"}, "dzialalnosc": dzialalnosc},
-    )
+    if wartosc is None:
+        linia = ""
+    elif isinstance(wartosc, date):
+        linia = f"data_rozpoczecia = {wartosc.isoformat()}\n"
+    else:
+        linia = f'data_rozpoczecia = "{wartosc}"\n'
+    tresc = '[firma]\nforma_prawna = "jdg"\n[dzialalnosc]\n' + linia
+    cfg = _konfiguracja(tmp_path, tresc)
 
     assert uslugi_ustawienia.dane_firmy(cfg).data_rozpoczecia_tekst == oczekiwany
 

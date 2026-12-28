@@ -154,8 +154,6 @@ def zapisz(
         odmowa_zwalnia_token=True,
         skrot_danych=True,
         token=token_operacji,
-        odswiez=EKRAN.sciezka,
-        odswiez_sam=True,
         wykonaj=wykonaj,
     )
 
