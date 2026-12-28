@@ -345,8 +345,11 @@ class EkranOss(QWidget):
         self._stawka_ioss.setPlaceholderText("np. 19")
         self._netto_ioss = QLineEdit()
         self._netto_ioss.setPlaceholderText("np. 120,50")
+        # Bez domyślnej waluty: pozycja „wybierz” odmawia przed zapisem (usluga `zapisz_zestawienie_ioss`).
         self._waluta_ioss = QComboBox()
-        self._waluta_ioss.addItems(["EUR", "PLN"])
+        self._waluta_ioss.addItem("wybierz", "")
+        self._waluta_ioss.addItem("EUR", "EUR")
+        self._waluta_ioss.addItem("PLN", "PLN")
         self._kurs_ioss = QLineEdit()
         self._kurs_ioss.setPlaceholderText("tylko PLN: zł za euro, np. 4,25")
         self._przycisk_ioss_dodaj = QPushButton("Dodaj wpis")
@@ -728,7 +731,7 @@ class EkranOss(QWidget):
             kraj=self._kraj_ioss.text().strip(),
             stawka_panstwa=self._stawka_ioss.text().strip(),
             netto=self._netto_ioss.text().strip(),
-            waluta=self._waluta_ioss.currentText(),
+            waluta=self._waluta_ioss.currentData() or "",
             kurs_pln=self._kurs_ioss.text().strip() or None,
             opis="Wpis zestawienia IOSS",
         )

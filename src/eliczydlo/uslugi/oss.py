@@ -904,6 +904,9 @@ def zapisz_zestawienie_ioss(
             "Netto to kwota większa od zera, z co najwyżej dwoma miejscami po przecinku.",
             kod="ioss.netto",
         )
+    # Brak wyboru waluty to odmowa, nie domyślne EUR: kwota w złotych wpisana jako euro zmieniłaby zestawienie.
+    if not waluta.strip():
+        raise NieprawidloweDaneError("Wybierz walutę: EUR albo PLN.", kod="oss.ioss_waluta")
     waluta_nr = waluta.strip().upper()
     if waluta_nr not in ("EUR", "PLN"):
         raise OssError(f"Zestawienie IOSS przyjmuje euro albo złote, nie {waluta_nr!r}.", kod="ioss.waluta")

@@ -490,7 +490,7 @@ def ioss_zestawienie_dodaj(
     kraj: str = Form(""),
     stawka: str = Form(""),
     netto: str = Form(""),
-    waluta: str = Form("EUR"),
+    waluta: str = Form(""),
     kurs: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
