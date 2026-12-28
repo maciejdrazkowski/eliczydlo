@@ -286,6 +286,27 @@ def test_podglad_spisu_z_zla_pozycja_odmawia_bez_zapisu(klient, konto, zegar, us
     assert _remanent_koncowy(baza_ksiegowa) is None
 
 
+@pytest.mark.parametrize(
+    "dane",
+    [{"pozycje": ""}, {"pozycje": "Towar:1:szt:4000:23:oba", "spis_pusty": "on"}],
+    ids=["brak_pozycji_bez_zgody", "pozycje_razem_z_zgoda"],
+)
+def test_podglad_spisu_bez_zgodnosci_pozycji_i_pustego_spisu_odmawia_400(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, dane
+):
+    """Podgląd ma tę samą regułę co zapis: brak pozycji bez zgody i pozycje razem z zgodą to odmowa (400).
+    Formularz zapisu nie wraca, a remanent nie powstaje.
+    MUTACJA: usuń sprawdzenie `bool(wiersze) == spis_pusty` z `sumy_spisu` — test czerwienieje."""
+    _zasiej_poczatkowy(baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post("/remanenty/zakonczenie/spis/podglad", data={"csrf": csrf, **dane})
+
+    assert odp.status_code == 400, odp.text
+    assert 'action="/remanenty/zakonczenie/spis"' not in odp.text
+    assert _remanent_koncowy(baza_ksiegowa) is None
+
+
 def test_spis_zakonczenia_przyjmuje_przecinek_i_po_odmowie_oddaje_wiersze(
     klient, konto, zegar, ustawienia, baza_ksiegowa
 ):

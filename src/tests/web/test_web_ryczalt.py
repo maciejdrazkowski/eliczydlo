@@ -133,6 +133,31 @@ def test_korekta_na_stronie_wybiera_wpis_z_ewidencji_z_opisem(klient, csrf_sesji
     assert opcja in odp.text
 
 
+def test_formularz_korekty_niesie_rok_strony(klient, csrf_sesji, baza_ksiegowa):
+    """Adres formularza korekty ma `?rok=` strony, więc odpowiedź po odmowie wraca na ten sam rok, a nie na bieżący.
+    Ręcznie: strona 2026 z wpisem 1000,00 zł z 1.03.2026; korekta 1000,01 przekracza wpis o grosz."""
+    _przychod(klient, csrf_sesji, kwota="1000,00")
+    nr = _liczba(baza_ksiegowa, "SELECT id FROM ryczalt_przychod")
+
+    strona = klient.get("/ryczalt?rok=2026")
+
+    assert 'action="/ryczalt/korekta?rok=2026"' in strona.text
+    odmowa = klient.post(
+        "/ryczalt/korekta?rok=2026",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN_KOREKTY,
+            "nr": str(nr),
+            "data": "2026-03-05",
+            "dowod": "KFV/2026/1",
+            "kwota": "1000,01",
+        },
+    )
+    assert "przekracza to, co zostało z wpisu" in odmowa.text
+    assert "Ewidencja — 2026" in odmowa.text
+    assert f'<option value="{nr}">' in odmowa.text
+
+
 def test_odmowa_korekty_zwalnia_token_i_poprawiona_korekta_sie_zapisuje(klient, csrf_sesji, baza_ksiegowa):
     _przychod(klient, csrf_sesji, kwota="1000,00")
     nr = _liczba(baza_ksiegowa, "SELECT id FROM ryczalt_przychod")

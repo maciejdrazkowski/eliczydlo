@@ -480,7 +480,10 @@ def test_korekta_pokazuje_wpis_przed_zapisem_i_bez_zgody_nic_nie_zapisuje(
 
     assert len(pytania) == 1
     _tytul, _podtytul, skutki = pytania[0]
+    assert _podtytul == "Korekta to nowy wiersz z kwotą ujemną. Wpis pierwotny zostaje bez zmian, a korekty nie da się cofnąć."
     assert "FV/1" in skutki and "1000,00" in skutki and "12 %" in skutki and "2026-03-01" in skutki
+    # Odmowa ustawia stan synchronicznie: po „Nie” przycisk zostaje aktywny, a zlecenie nie wychodzi.
+    assert ekran._przycisk_korekta.isEnabled()
     assert zlecone == []
     assert ostrzezenia == []
     assert len(_wiersze_roku(tmp_path)) == 1

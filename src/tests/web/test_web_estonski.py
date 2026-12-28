@@ -53,8 +53,8 @@ def _status_2027(ustawienia, conn) -> None:
     )
 
 
-def _zapisz_warunki(klient, csrf: str, *, odpowiedzi: dict[str, str] | None = None):
-    dane = {"csrf": csrf, "token_operacji": TOKEN, "od": "2026-01-01", **(odpowiedzi or WARUNKI)}
+def _zapisz_warunki(klient, csrf: str, *, odpowiedzi: dict[str, str] | None = None, od: str = "2026-01-01"):
+    dane = {"csrf": csrf, "token_operacji": TOKEN, "od": od, **(odpowiedzi or WARUNKI)}
     return klient.post("/estonski/oswiadczenia", data=dane)
 
 
@@ -138,6 +138,22 @@ def test_strona_zaznacza_zapisane_odpowiedzi_za_rok(klient, csrf_sesji, ustawien
         "brak_wylaczen_art_28k",
     ]
     assert re.findall(r'name="(\w+)" value="tak" checked>', za_2027) == []
+
+
+@SPOLKA
+def test_strona_wczytuje_odpowiedzi_za_ostatni_zapisany_okres_w_roku(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Odpowiedzi zapisane za 2026-03-01 wracają na stronę: pole „od” pokazuje 2026-03-01, a zaznaczenie jest za ten okres.
+    Strona czytała tylko za 1 stycznia, więc pola były puste, a ponowny zapis zamieniłby zapisane „tak” na „nie”.
+    MUTACJA: w `estonski()` zamień `okres_od` na `date(rok_wybrany, 1, 1)` — test czerwienieje."""
+    _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
+    _zapisz_warunki(klient, csrf_sesji, odpowiedzi={"brak_sprawozdan_msr": "tak"}, od="2026-03-01")
+
+    strona = klient.get("/estonski?rok=2026").text
+
+    assert 'value="2026-03-01"' in strona
+    assert re.findall(r'name="(\w+)" value="tak" checked>', strona) == ["brak_sprawozdan_msr"]
 
 
 def test_jdg_nie_ma_ekranu_estonski(klient, konto, zegar, ustawienia, baza_ksiegowa):

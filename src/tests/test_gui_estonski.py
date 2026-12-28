@@ -221,6 +221,98 @@ def test_ekran_wczytuje_zapisane_odpowiedzi_i_przesuwa_daty_z_rokiem(qtbot, dwa_
         watek.wait()
 
 
+def test_odczyt_po_zmianie_daty_nie_kasuje_zaznaczen_klikniętych_przed_nim(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
+    """Zaznaczenie kliknięte na ekranie zostaje, gdy odczyt za nową datę „od” przychodzi po kliknięciu.
+    Za 2027-03-01 nic nie zapisano, więc odczyt zwróciłby same „nie” i bez flagi skasowałby zaznaczenie.
+    MUTACJA: usuń warunek `if self._klikniete_od_wczytania: return` z `_pokaz_odpowiedzi` — test czerwienieje."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_estonski
+        assert ekran is not None
+        ekran._od_warunki.setText("2027-01-01")
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_STAN, estonski_modul._POL_OSW, timeout=10000):
+            ekran.odswiez_stan()
+        ekran._warunki["zatrudnienie_lub_wydatki"].click()
+        ekran._od_warunki.setText("2027-03-01")
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_OSW, timeout=10000):
+            ekran._od_warunki.editingFinished.emit()
+        assert ekran._warunki["zatrudnienie_lub_wydatki"].isChecked()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_zmiana_roku_zdejmuje_zaznaczenia_klikniete_na_poprzednim_roku(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
+    """Zmiana roku wczytuje odpowiedzi nowego roku, więc zaznaczenie kliknięte za poprzedni rok znika.
+    MUTACJA: usuń zerowanie flagi z `_zmieniono_rok` — test czerwienieje."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_estonski
+        assert ekran is not None
+        ekran._od_warunki.setText("2027-01-01")
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_STAN, estonski_modul._POL_OSW, timeout=10000):
+            ekran.odswiez_stan()
+        ekran._warunki["zatrudnienie_lub_wydatki"].click()
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_STAN, estonski_modul._POL_OSW, timeout=10000):
+            ekran._rok.setValue(2026)
+        assert not ekran._warunki["zatrudnienie_lub_wydatki"].isChecked()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_zapis_odpowiedzi_zdejmuje_flage_i_nastepny_odczyt_wraca_z_bazy(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan
+):
+    """Po udanym zapisie pola zgadzają się z bazą, więc flaga schodzi: odczyt za inną datę pokazuje to, co jest w bazie.
+    Za 2027-03-01 nic nie zapisano, więc po zapisie zaznaczenie za 2027-01-01 nie może przetrwać odczytu.
+    MUTACJA: usuń zerowanie flagi z `_wynik_gotowy` dla `_POL_WARUNKI` — test czerwienieje."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_estonski
+        assert ekran is not None
+        ekran._od_warunki.setText("2027-01-01")
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_STAN, estonski_modul._POL_OSW, timeout=10000):
+            ekran.odswiez_stan()
+        ekran._warunki["zatrudnienie_lub_wydatki"].click()
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_WARUNKI, timeout=10000):
+            ekran._przycisk_warunki.click()
+        ekran._od_warunki.setText("2027-03-01")
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_OSW, timeout=10000):
+            ekran._od_warunki.editingFinished.emit()
+        assert not ekran._warunki["zatrudnienie_lub_wydatki"].isChecked()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_zmiana_firmy_zdejmuje_flage_i_odczyt_pokazuje_odpowiedzi_tej_firmy(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
+    """Zmiana firmy czyści pola i wczytuje odpowiedzi tej firmy. Flaga z poprzedniej firmy nie może zablokować odczytu:
+    zapisane „tak” za 2026-01-01 ma wrócić na ekran po zmianie podmiotu.
+    MUTACJA: usuń zerowanie flagi z `_podmiot_zmieniony` — test czerwienieje."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _zapisz_dwa_tak(dwa.spolka)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_estonski
+        assert ekran is not None
+        ekran._rok.setValue(2026)
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_STAN, estonski_modul._POL_OSW, timeout=10000):
+            ekran.odswiez_stan()
+        assert ekran._warunki["brak_sprawozdan_msr"].isChecked()
+        ekran._warunki["zatrudnienie_lub_wydatki"].click()
+        ekran._podmiot_zmieniony(dwa.spolka.entity_id)
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_OSW, timeout=10000):
+            ekran._od_warunki.editingFinished.emit()
+        assert ekran._warunki["brak_sprawozdan_msr"].isChecked()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_zawiadomienie_bez_potwierdzenia_nie_zapisuje_zaw(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch):
     """Przycisk „Zapisz złożone ZAW-RD” pyta najpierw, czy właściciel wie, że program niczego nie wysyła, a wpis
     jest nieodwracalny. Odpowiedź Nie zostawia tabelę bez wiersza. Skutki w pytaniu: okres, data i stawka.
@@ -240,8 +332,12 @@ def test_zawiadomienie_bez_potwierdzenia_nie_zapisuje_zaw(qtbot, dwa_podmioty_jd
         ekran._od_zaw.setText("2026-01-01")
         ekran._data_zlozenia.setText("2026-01-20")
         ekran._stawka.setCurrentIndex(ekran._stawka.findData("maly"))
+        # Zaslona pokazywana przed wysyłką to stan ustawiany synchronicznie: po „Nie” nie ma jej wcale.
+        zaslony: list[str] = []
+        monkeypatch.setattr(ekran._zaslona, "pokaz", zaslony.append)
         ekran._przycisk_zaw.click()
 
+        assert zaslony == []
         assert len(skutki) == 1
         assert "2026-01-01" in skutki[0] and "2026-01-20" in skutki[0]
         assert podatki_estonski.ETYKIETY_STATUSU["maly"] in skutki[0]
