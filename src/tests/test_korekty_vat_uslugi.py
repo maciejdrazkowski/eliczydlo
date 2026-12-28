@@ -58,7 +58,7 @@ def _wejscie_pojazdu(conn, **kwargs):
     if conn.execute("SELECT 1 FROM faktura_zakupu WHERE id = ?", (faktura,)).fetchone() is not None:
         rok = int(rv.okres_odliczenia_zakupu(conn, faktura)[:4])
         zasiej_obrot_roku_poprzedniego(conn, rok)
-    korekty_vat.wejscie_pojazdu(conn, **kwargs)
+    return korekty_vat.wejscie_pojazdu(conn, **kwargs)
 
 
 def _zmien(
