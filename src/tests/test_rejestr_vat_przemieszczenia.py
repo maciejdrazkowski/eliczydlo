@@ -39,6 +39,7 @@ from eliczydlo.rejestr_vat import eksport as rv_eksport
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.uslugi import jpk as uslugi_jpk
+from eliczydlo.uslugi import maly_podatnik as uslugi_maly
 from eliczydlo.uslugi import kalendarz as uslugi_kalendarz
 from eliczydlo.uslugi import os_podatkow as uslugi_os_podatkow
 from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
@@ -551,9 +552,9 @@ def test_numeracja_wew_przemieszczenie_przed_dokumentem_wewnetrznym_dostaje_0002
         odliczenie="tak",
     )
     # Oba dokumenty z jednej numeracji: drugi dostaje 0002, a nie powtórzony 0001.
-    assert conn.execute(
+    assert tuple(conn.execute(
         "SELECT dowod_sprzedazy FROM rejestr_vat_wewnetrzny"
-    ).fetchone() == ("WEW/2027/0002",)
+    ).fetchone()) == ("WEW/2027/0002",)
 
 
 def test_lp_zakupu_jest_ciagly_po_wnt_przemieszczenia(cfg_i_baza):
@@ -2509,6 +2510,9 @@ def test_jpk_bez_stawki_krajowej_nie_zapisuje_pliku_ani_wiersza(tmp_path, czesto
     cfg, conn = _baza_z_profilem_vat(tmp_path, "czynny", czestotliwosc_jpk=czestotliwosc)
     try:
         _wdt(cfg, conn, wartosc="10000,00")
+        # Działalność zaczęła się przed rokiem sprzedaży bez ewidencji za 2026: zero bierze się z potwierdzenia podatnika,
+        # inaczej kontrola małego podatnika odmawia przed kontrolą stawki, którą ten test sprawdza.
+        uslugi_maly.potwierdz_zerowa_sprzedaz(conn, kontekst=_kontekst(), rok=2026)
         uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, okres, "0", kontekst=_kontekst())
 
         with pytest.raises(VatJpkError) as blad:
