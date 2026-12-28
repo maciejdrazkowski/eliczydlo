@@ -1256,3 +1256,32 @@ def test_zastepcza_z_formularza_przechodzi_przez_kolejke_worker_i_v7m_za_maj(
     wynik = uslugi_jpk.generuj_v7m(ustawienia.cfg, baza_ksiegowa, "2026-05", kontekst=kontekst_testowy())
     assert wynik.sciezka_xml.is_file()
     assert wynik.okres == "2026-05"
+
+
+@pokrywa_mutacje("wystaw_fakture_z_formularza")
+@JDG
+def test_podsumowanie_pokazuje_numer_zastepowanej_faktury(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    """Podsumowanie przed wysyłką mówi, którą odrzuconą fakturę zastępuje ta faktura. Ręcznie: odrzucona FV/2026/5,
+    wybrana w formularzu, więc numer ma być w wierszu „Zastępuje odrzuconą fakturę”. Bez wyboru tego wiersza nie ma.
+    Przed poprawką podsumowanie nie zna wybranej faktury i wiersza nie pokazuje."""
+    odrzucona_id = _dodaj_fakture_sprzedazy(
+        baza_ksiegowa, numer="FV/2026/5", data="2026-05-20", pozycje=(("23", "1000.00", "230.00"),),
+    )
+    baza_ksiegowa.execute(
+        "UPDATE faktura_sprzedazy SET status = 'odrzucona', tryb_wystawienia = 'offline', "
+        "powod_odrzucenia = 'test' WHERE id = ?",
+        (odrzucona_id,),
+    )
+    baza_ksiegowa.commit()
+
+    z_wyborem = klient.post(
+        "/faktury-sprzedaz/nowa/podsumowanie",
+        data=_formularz(csrf_sesji, zastepuje_fakture_id=str(odrzucona_id)),
+    )
+    assert z_wyborem.status_code == 200, z_wyborem.text
+    assert "Zastępuje odrzuconą fakturę" in z_wyborem.text
+    assert "FV/2026/5" in z_wyborem.text
+
+    bez_wyboru = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=_formularz(csrf_sesji))
+    assert bez_wyboru.status_code == 200, bez_wyboru.text
+    assert "Zastępuje odrzuconą fakturę" not in bez_wyboru.text

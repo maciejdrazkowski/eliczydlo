@@ -1445,6 +1445,16 @@ def _argumenty_podsumowania(kon: Any, f: FormularzFaktury) -> tuple[dict[str, An
 
 
 @router.post("/faktury-sprzedaz/nowa/podsumowanie")
+def _numer_zastepowanej(kon: Any, napis_id: str) -> str | None:
+    """Numer odrzuconej faktury, którą wybrano w formularzu, do podsumowania i potwierdzenia. Brak wyboru to `None`."""
+    if not napis_id:
+        return None
+    for o in polecenia.pobierz_odrzucone_faktury(kon.cfg, kon.conn, kontekst=kon.kontekst("strona: numer zastępowanej")):
+        if str(o.faktura_id) == napis_id:
+            return o.numer
+    raise HTTPException(status_code=400, detail="Wybrana odrzucona faktura nie jest już do zastąpienia.")
+
+
 def kreator_podsumowanie(request: Request, f: FormularzFaktury = Depends(formularz_faktury)) -> Response:
     with otworz(request, EKRAN) as kon:
         rok = rok_z_napisu(f.rok, kon.rok_biezacy)
@@ -1517,9 +1527,11 @@ def kreator_podsumowanie(request: Request, f: FormularzFaktury = Depends(formula
                 ("poz_oss_stawka_panstwa", w["oss_stawka_panstwa"]),
                 ("poz_oss_zrodlo_stawki", w["oss_zrodlo_stawki"]),
             ]
+        zastepowana = _numer_zastepowanej(kon, f.zastepuje_fakture_id)
         kontekst = {
             "s": widok,
             "nabywca": f"{f.pola['nabywca_nazwa'].strip()} (NIP {f.nabywca_nip})",
+            "zastepuje": zastepowana,
             "srodowisko": srodowisko.upper(),
             "ukryte": ukryte,
             "fraza": fraza_wysylki(srodowisko, f.nabywca_nip),
