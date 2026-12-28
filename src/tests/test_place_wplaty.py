@@ -2302,6 +2302,7 @@ def test_wplata_jdg_dzien_domkniecia_datuje_kol15_nie_dniem_wpisu(jdg_bez_zatwie
     Kol. 15 to składki płatnika listy, 1228,80 zł, w miesiącu wpłaty 2027-02 z datą 01.02.2027. Przed poprawką
     datą był dzień ostatnio wpisanej wpłaty (25.01.2027), czyli miesiąc 2027-01."""
     cfg, conn = jdg_bez_zatwierdzonej_listy
+    _remanent_2027(conn)
     _naleznosc_stala(monkeypatch, "2517.37")
     umowa_id = _umowa(cfg, conn, kontekst_testowy("lista płac"), imie="Anna", nazwisko="Testowa")
     _lista_jednej_osoby(cfg, conn, umowa_id, miesiac="2026-11", wyplata="2026-12-10", numer="11/2026")
@@ -2590,7 +2591,7 @@ def test_nkup_dwoch_lat_kazda_lista_do_swojego_okresu(spolka_od_2025, monkeypatc
     """Spółka od 1.01.2025, pracownica 6000,00 (umowa o pracę od 1.01.2025). Lista za 2025-12 (wypłata 08.01.2026) idzie
     do DRA 2026-01 (termin 15.02.2026), lista za 2026-01 (wypłata 09.02.2026) do DRA 2026-02 (termin 15.03.2026).
     Składki płatnika każdej listy 1228,80 zł (ręcznie, jak w `test_nkup_dwoch_list_dra_ujmuje_kazdy_miesiac_osobno`).
-    Nkup ujmuje się po terminie każdej DRA: 16.02.2026 i 16.03.2026. Różnica za 2025-12 ma datę 31.12.2025 i okres
+    Termin 15.02.2026 wypada w niedzielę, przesuwa się na 16.02.2026; nkup ujmuje się 17.02.2026 i 17.03.2026, po terminie. Różnica za 2025-12 ma datę 31.12.2025 i okres
     obrotowy „2025”, za 2026-01 datę 31.01.2026 i okres „2026”. Przed poprawką każdy nkup dostawał okres wybrany dla
     całej DRA, więc różnica za 2025-12 trafiałaby do okresu 2026."""
     cfg, conn = spolka_od_2025
@@ -2604,10 +2605,10 @@ def test_nkup_dwoch_lat_kazda_lista_do_swojego_okresu(spolka_od_2025, monkeypatc
     _lista_jednej_osoby(cfg, conn, umowa_id, miesiac="2026-01", wyplata="2026-02-09", numer="01/2026")
 
     uslugi_place.ujmij_nkup_skladek_spolki(
-        cfg, conn, kontekst=kontekst_testowy("nkup"), okres="2026-01", dzisiaj=date(2026, 2, 16)
+        cfg, conn, kontekst=kontekst_testowy("nkup"), okres="2026-01", dzisiaj=date(2026, 2, 17)
     )
     uslugi_place.ujmij_nkup_skladek_spolki(
-        cfg, conn, kontekst=kontekst_testowy("nkup"), okres="2026-02", dzisiaj=date(2026, 3, 16)
+        cfg, conn, kontekst=kontekst_testowy("nkup"), okres="2026-02", dzisiaj=date(2026, 3, 17)
     )
 
     wiersze = conn.execute(
@@ -2618,10 +2619,10 @@ def test_nkup_dwoch_lat_kazda_lista_do_swojego_okresu(spolka_od_2025, monkeypatc
 
 def test_decyzja_kol15_dla_wplaty_i_zatwierdzenia_dzieli_ta_sama_regule(jdg_bez_zatwierdzonej_listy, monkeypatch):
     """Jedna reguła ujęcia (`_decyzja_kol15_dra`) dla wpłaty i zatwierdzenia: ta sama lista i te same wpłaty
-    dają ten sam dzień, miesiąc i kwotę. Pracownica 6000,00 za 2026-11 (wypłata 10.12.2026), zatwierdzona. Wpłata
-    5034,74 zł z 16.01.2027 (po terminie 15.01.2027, domyka należne 2517,37 zł przypięte). Dzień domknięcia to 16.01.2027.
-    Wpłata po terminie, więc pracownica idzie do miesiąca wpłaty (`_skladki_do_kpir`, w_terminie=False): kol. 15 za
-    2027-01 = 1228,80 zł z datą 16.01.2027.
+    dają ten sam dzień, miesiąc i kwotę. JDG (forma `jdg`, dzień DRA 20.) ma termin DRA za 2026-12 na 20.01.2027.
+    Pracownica 6000,00 za 2026-11 (wypłata 10.12.2026), zatwierdzona. Wpłata 2517,37 zł z 16.01.2027 jest w terminie
+    i domyka należne przypięte na 2517,37 zł. Pracownik w terminie idzie do miesiąca należności
+    (`_skladki_do_kpir`, w_terminie=True): kol. 15 za 2026-11 = 1228,80 zł z datą 16.01.2027.
     Przed poprawką wpłata i zatwierdzenie miały dwie osobne kopie reguły i mogły się rozjechać w dacie albo miesiącu."""
     cfg, conn = jdg_bez_zatwierdzonej_listy
     _naleznosc_stala(monkeypatch, "2517.37")
@@ -2633,21 +2634,21 @@ def test_decyzja_kol15_dla_wplaty_i_zatwierdzenia_dzieli_ta_sama_regule(jdg_bez_
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="6000.00", godziny_tekst=None
     )
-    _zaplac(cfg, conn, data_tekst="2027-01-16", kwota_tekst="5034,74")
+    _zaplac(cfg, conn, data_tekst="2027-01-16", kwota_tekst="2517,37")
 
     wynik = uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
 
     wpisy = conn.execute(
         "SELECT rok, miesiac, data_zdarzenia, kol15_pozostale_wydatki FROM kpir_wpis WHERE kol4_nr_dowodu = 'DRA 2026-12'"
     ).fetchall()
-    assert [(w[0], w[1], w[2]) for w in wpisy] == [(2027, "2027-01", "2027-01-16")], wynik.uwagi
+    assert [(w[0], w[1], w[2]) for w in wpisy] == [(2026, "2026-11", "2027-01-16")], wynik.uwagi
     assert Decimal(wpisy[0][3]) == Decimal("1228.80")
 
 
 def test_przywrocenie_nkup_za_zamkniety_okres_odmawia_bez_zapisu(spolka_od_2025, monkeypatch):
     """Spółka od 1.01.2025, DRA 2026-02 z dwiema listami: 2025-12 (wypłata 09.02.2026, nkup za 31.12.2025, okres 2025)
     i 2026-01 (wypłata 09.02.2026, nkup za 31.01.2026, okres 2026). Należne 2 × 2517,37 = 5034,74 zł (przypięte, rachunek
-    w `test_nkup_dwoch_lat_kazda_lista_do_swojego_okresu`). Nkup ujęty 16.03.2026: dwie różnice po 122880 gr.
+    w `test_nkup_dwoch_lat_kazda_lista_do_swojego_okresu`). Nkup ujęty 17.03.2026 (po terminie 16.03.2026): dwie różnice po 122880 gr.
     Wpłata 5034,74 zł z 10.03.2026 (w terminie 15.03.2026) zdejmuje oba nkup. Okres 2025 zamknięty. Usunięcie tej
     wpłaty wywołuje przywrócenie: brakujący nkup za 2025-12 trafia do zamkniętego okresu, więc przywrócenie odmawia
     zdaniem „nie został ujęty” i nie zapisuje żadnego nkup (0 różnic nkup, 0 wierszy nkup_dra). Wpłata sama się usuwa,
@@ -2660,7 +2661,7 @@ def test_przywrocenie_nkup_za_zamkniety_okres_odmawia_bez_zapisu(spolka_od_2025,
     _lista_jednej_osoby(cfg, conn, umowa_id, miesiac="2025-12", wyplata="2026-02-09", numer="12/2025")
     _lista_jednej_osoby(cfg, conn, umowa_id, miesiac="2026-01", wyplata="2026-02-09", numer="01/2026")
     uslugi_place.ujmij_nkup_skladek_spolki(
-        cfg, conn, kontekst=kontekst_testowy("nkup"), okres="2026-02", dzisiaj=date(2026, 3, 16)
+        cfg, conn, kontekst=kontekst_testowy("nkup"), okres="2026-02", dzisiaj=date(2026, 3, 17)
     )
     assert _roznice_nkup(conn) == 2
 
@@ -2672,7 +2673,7 @@ def test_przywrocenie_nkup_za_zamkniety_okres_odmawia_bez_zapisu(spolka_od_2025,
     uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy("zamknięcie okresu"), okres_id=okres_2025.id)
 
     zdanie = uslugi_podatki.usun_wplate(
-        cfg, conn, wynik.wplata_id, kontekst=kontekst_testowy("usunięcie wpłaty"), dzisiaj=date(2026, 3, 16)
+        cfg, conn, wynik.wplata_id, kontekst=kontekst_testowy("usunięcie wpłaty"), dzisiaj=date(2026, 3, 17)
     )
 
     assert zdanie is not None and "nie został ujęty" in zdanie and "„2025” jest zamknięty" in zdanie, zdanie
