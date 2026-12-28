@@ -1725,6 +1725,15 @@ def zadekretuj_fakture_zakupu(
         )
     if not zaliczki and not nie_rozlicza_zaliczek:
         _wymagaj_braku_otwartych_zaliczek(conn, faktura=faktura)
+        # Faktura końcowa bez zaliczki i bez decyzji o nierozliczaniu zostawia koszt niepełny, bo zaliczki tego dostawcy
+        # jeszcze nie są zadekretowane i ochrona powyżej ich nie widzi. Program nie zgaduje, więc pyta wprost.
+        if rodzaj == "ROZ":
+            raise KsiegiError(
+                f"Faktura końcowa {faktura['numer_faktury']} nie wskazuje zaliczki i nie ma decyzji o nierozliczaniu zaliczek. "
+                "CO ZROBIĆ: zadekretuj najpierw fakturę zaliczkową tego dostawcy i wskaż ją `--zaliczka ID`, albo, gdy ta "
+                "faktura nie dotyczy zaliczek, podaj `--nie-rozlicza-zaliczek`. Dekret NIE POWSTAŁ.",
+                kod="ksiegi.roz_bez_decyzji_o_zaliczkach",
+            )
     zal_rozliczane = [
         _zaliczka_do_rozliczenia(
             conn,
