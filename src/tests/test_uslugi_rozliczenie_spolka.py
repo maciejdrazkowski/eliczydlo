@@ -1942,3 +1942,30 @@ def test_podglad_miesiaca_nie_kieruje_pozycji_w_walucie_obcej_do_domkniecia(spol
     pln = nierozliczone[f"pozycja wyciągu #{ids['PL61109010140000071219812874']}"]
     assert pln.etykieta_akcji == "Domknij rozrachunki"
     assert len(nierozliczone) == 2
+
+
+def test_korekta_bez_dekretu_blokada_podaje_dokonczenie_a_nie_reczny_dekret(spolka) -> None:
+    """Korekta FK bez dekretu blokuje miesiąc i wysyłkę. Podpowiedź ma być poleceniem dokończenia z `--termin`:
+    ręczny `ksiegi dekret sprzedaz` dla FK odmawia (`ksiegi.korekta_bez_storna_w_torze`), więc odesłanie tam
+    zapętliłoby użytkownika. Stary kod podawał `ksiegi dekret sprzedaz` dla każdej faktury w spółce, więc asercje
+    o poleceniu dokończenia i o braku ręcznego dekretu padają."""
+    pierwotna_id = _wstaw_fakture_sprzedazy(spolka.conn)
+    korekta_id = _wstaw_fakture_sprzedazy(spolka.conn, numer="FV/2026/2")
+    spolka.conn.execute(
+        "UPDATE faktura_sprzedazy SET seria = 'FK', numer = 'FK/2026/1', nr_w_roku = 1, "
+        "koryguje_fakture_id = ?, typ_korekty = 1 WHERE id = ?",
+        (pierwotna_id, korekta_id),
+    )
+    spolka.conn.commit()
+
+    problemy = [
+        p
+        for p in uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, _OKRES).problemy
+        if p.kod == "faktura_sprzedazy_niekompletna" and p.numer_dokumentu == "FK/2026/1"
+    ]
+
+    [problem] = problemy
+    assert problem.blokuje_zamkniecie
+    assert problem.blokuje_wysylke
+    assert f"faktury dokoncz-ksiegowanie --faktura {korekta_id} --termin RRRR-MM-DD" in problem.rozwiazanie
+    assert "ksiegi dekret sprzedaz" not in problem.rozwiazanie
