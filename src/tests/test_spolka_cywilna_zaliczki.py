@@ -656,3 +656,19 @@ def test_pusty_koniec_bez_wyboru_bez_konca_odmawia_i_data_zostaje(conn, cfg):
     assert blad.value.kod == "spolka.okres_zly"
 
     assert conn.execute("SELECT obowiazuje_do FROM wspolnik_spolki WHERE id = 1").fetchone()[0] == "2027-06-30"
+
+
+def test_udzial_bez_konca_odmawia_bo_konca_nie_ma(conn, cfg):
+    """Wybór „bez końca” przy udziale, który końca nie ma, odmawia zamiast potwierdzić zmianę, której nie było.
+
+    Ręcznie: wspólnik 1 zaczyna się 1.01.2027 i nie ma końca. Odmowa `spolka.okres_zly` zostawia wiersz bez zmian
+    (`obowiazuje_do` NULL). Stary kod zapisuje ten sam NULL i zwraca wynik „Usunięto koniec”, więc asercja na
+    `NieprawidloweDaneError` pada na nim."""
+    _dwoch_wspolnikow(cfg, conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_spolka.zakoncz_wspolnika_z_napisu(
+            cfg, conn, kontekst=kontekst_testowy("bez konca"), wspolnik_id=1, obowiazuje_do="", bez_konca=True
+        )
+    assert blad.value.kod == "spolka.okres_zly"
+    assert conn.execute("SELECT obowiazuje_do FROM wspolnik_spolki WHERE id = 1").fetchone()[0] is None
