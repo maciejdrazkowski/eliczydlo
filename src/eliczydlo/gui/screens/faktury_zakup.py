@@ -990,7 +990,7 @@ class EkranFakturyZakupu(QWidget):
                 (
                     f"Nota korygująca zapisana: faktura zakupu id={wynik.faktura_zakupu_id} do id="
                     f"{wynik.pierwotna_faktura_zakupu_id}, KPiR {wynik.miesiac_kpir}, VAT za {wynik.okres_vat}."
-                    f"{wynik.uwaga_jpk}"
+                    f"{wynik.uwaga_jpk} {wynik.koszt_opis}".rstrip()
                 ),
             )
             self.odswiez()
