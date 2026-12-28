@@ -475,6 +475,43 @@ def przeksieguj_wynik(
     return dekret_id, wynik
 
 
+def _wymagaj_analityki_tego_samego_rodzaju(conn: sqlite3.Connection, okres: model.OkresObrotowy) -> None:
+    """Odmowa, gdy analityka ma rodzaj inny niż konto nadrzędne i stoi na niej saldo na koniec okresu.
+
+    Przeksięgowanie wyniku zeruje tylko konta wynikowe, a analityka o innym rodzaju niż konto, na którym stoi, zostałaby
+    z saldem poza wynikiem i zestawienie przestałoby się domykać po zamknięciu. Odmowa idzie przed przeksięgowaniem, więc
+    niczego nie zapisuje; wskazuje konto, na które trzeba przeksięgować."""
+    wiersze = conn.execute(
+        """
+        SELECT a.numer AS analityka, a.rodzaj AS rodzaj_analityki,
+               n.numer AS nadrzedne, n.rodzaj AS rodzaj_nadrzednego,
+               COALESCE((
+                   SELECT SUM(CASE z.strona WHEN 'Wn' THEN z.kwota_grosze ELSE -z.kwota_grosze END)
+                     FROM zapis AS z
+                     JOIN dekret AS d ON d.id = z.dekret_id
+                    WHERE z.konto_numer = a.numer
+                      AND d.status IN (""" + _STATUSY_SQL + """)
+                      AND d.data_operacji <= ?
+               ), 0) AS saldo_g
+          FROM konto AS a
+          JOIN konto AS n ON n.numer = a.numer_nadrzedny
+         WHERE a.rodzaj <> n.rodzaj
+         ORDER BY a.numer
+        """,
+        (*STATUSY_W_KSIEGACH, okres.data_do.isoformat()),
+    ).fetchall()
+    for w in wiersze:
+        if int(w["saldo_g"]) == 0:
+            continue
+        raise KsiegiError(
+            f"Konto analityczne „{w['analityka']}” ma rodzaj „{w['rodzaj_analityki']}”, a konto nadrzędne "
+            f"„{w['nadrzedne']}” ma rodzaj „{w['rodzaj_nadrzednego']}”. Na analityce stoi saldo "
+            f"{z_groszy(int(w['saldo_g']))}, a przeksięgowanie wyniku go nie obejmie. Przeksięguj je na właściwe "
+            "konto przed zamknięciem okresu.",
+            kod="ksiegi.rodzaj_analityki",
+        )
+
+
 def zamknij_okres(
     conn: sqlite3.Connection, *, okres_id: int
 ) -> WynikZamknieciaOkresu:
@@ -506,6 +543,7 @@ def zamknij_okres(
         _wymagaj_brak_dekretow_roboczych(conn, okres)
         _wymagaj_brak_zobowiazan_walutowych(conn, okres)
         polityka_okresu = polityka.obowiazujaca(conn, okres.data_do)
+        _wymagaj_analityki_tego_samego_rodzaju(conn, okres)
 
         obroty_salda.zestawienie(conn, okres=okres).sprawdz()
         dekret_wyniku_id, wynik = przeksieguj_wynik(conn, okres=okres)
