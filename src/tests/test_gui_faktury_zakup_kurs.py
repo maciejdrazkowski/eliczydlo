@@ -105,6 +105,8 @@ def test_okno_pokazuje_zrodlo_kursu_i_kurs_vat_z_tabela(qtbot, watek_gotowy, mon
             kurs_vat=Decimal("4.30"),
             tabela_vat="173/B/NBP/2026",
             data_publikacji_vat=None,
+            poprawiono_pit=False,
+            poprawiono_vat=False,
         )
     )
 
