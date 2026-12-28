@@ -1498,6 +1498,25 @@ def popraw(
             podstawa_przejscia=podstawa_przejscia,
         )
         if przed.forma_opodatkowania != po.forma_opodatkowania:
+            poprzedni = _profil_obejmujacy(conn, po.obowiazuje_od - timedelta(days=1), po.id)
+            if poprzedni is not None:
+                _sprawdz_przejscie_na_ryczalt(
+                    poprzednia=poprzedni.forma_opodatkowania,
+                    nowa=po.forma_opodatkowania,
+                    obowiazuje_od=po.obowiazuje_od,
+                    poczatek_otwartego=poprzedni.obowiazuje_od,
+                    od_dzialalnosci=od_dzialalnosci,
+                )
+            if po.obowiazuje_do is not None:
+                nastepny = _profil_obejmujacy(conn, po.obowiazuje_do + timedelta(days=1), po.id)
+                if nastepny is not None:
+                    _sprawdz_przejscie_na_ryczalt(
+                        poprzednia=po.forma_opodatkowania,
+                        nowa=nastepny.forma_opodatkowania,
+                        obowiazuje_od=nastepny.obowiazuje_od,
+                        poczatek_otwartego=po.obowiazuje_od,
+                        od_dzialalnosci=od_dzialalnosci,
+                    )
             _ustaw_forme_roku_rozpoczecia(conn, po=po, od_dzialalnosci=od_dzialalnosci)
             _sprawdz_jedna_forma_roku(
                 conn,
