@@ -96,6 +96,26 @@ def ostatni_dzien_bez_odsetek(kwota: Decimal, termin: date, *, skladki: bool = F
     )
 
 
+def odsetki_stale(kwota: Decimal, stopa: Decimal, od: date, do: date) -> Decimal:
+    """Odsetki od kwoty po stałej stopie podanej wprost: kwota × stopa × dni / 365, do grosza, bez progu.
+
+    Dni liczą się od dnia po `od` do `do` włącznie, jak w rachunku zaległości. To nie jest rachunek zaległości:
+    tu nie ma okien stawki z rejestru, progu opłaty za polecenie ani zaokrąglenia do złotego. Używa go karta,
+    której stopa jest w jej własnym przepisie. Koniec przed początkiem to błąd danych, a nie zero dni."""
+    if do < od:
+        raise NieprawidloweDaneError("Koniec liczenia odsetek jest przed ich początkiem.", kod="odsetki.zakres_dat")
+    if kwota <= 0:
+        return Decimal("0")
+    return _do_grosza(kwota * stopa * Decimal((do - od).days) / Decimal(365))
+
+
+def dzienny_koszt(kwota: Decimal, na_dzien: date) -> Decimal:
+    """Koszt jednego dnia zwłoki od kwoty po stawce odsetek za zwłokę z rejestru obowiązującej na `na_dzien`,
+    do grosza. Stawka ta sama co w rachunku zaległości, bez progu, bo to tylko koszt jednego dnia."""
+    stawka = rejestr_regul.wartosc(rejestr_regul.ODSETKI_ZA_ZWLOKE_STAWKA, na_dzien)
+    return _do_grosza(kwota * stawka / Decimal(365))
+
+
 def koszt_planu(
     kwota: Decimal,
     termin: date,
@@ -162,6 +182,10 @@ def _prog(skladki: bool, do_dnia: date) -> Decimal:
     if skladki:
         return rejestr_regul.prog_odsetek_zus(do_dnia)
     return Decimal("3") * rejestr_regul.wartosc(rejestr_regul.OPLATA_ZA_POLECENIE, do_dnia)
+
+
+def _do_grosza(kwota: Decimal) -> Decimal:
+    return kwota.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
 def _zaokraglij(kwota: Decimal) -> Decimal:

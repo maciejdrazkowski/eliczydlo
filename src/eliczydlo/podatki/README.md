@@ -10,6 +10,8 @@ leżą w `podatki/rejestr_regul.py` z podstawą prawną przy każdej.
 i dzień bez odsetek (`ostatni_dzien_bez_odsetek`). Wszystkie wołają te same funkcje. Próg bierze się z rejestru:
 dla podatków trzy opłaty za polecenie, dla składek 1% minimalnego wynagrodzenia. Opłata prolongacyjna w `koszt_planu`
 liczy się jedną stawką z dnia wniosku: to szacunek, bo art. 57 § 3 OP każe brać stawkę z dnia decyzji, a ten dzień funkcja nie zna.
+`odsetki_stale` (stała stopa podana wprost, bez progu, do grosza) i `dzienny_koszt` (stawka dnia z rejestru) to osobne funkcje w tym module; nie zastępują rachunku zaległości.
+`kary_skarbowe.py` (widełki kar z minimalnego wynagrodzenia, sankcje VAT z art. 112b ustawy o VAT) i `egzekucja.py` (koszty egzekucji z art. 64 ustawy o postępowaniu egzekucyjnym w administracji) liczą z reguł w rejestrze, bez wartości wpisanych w kod.
 
 ## Koszt samochodu osobowego (KŚT 741)
 
