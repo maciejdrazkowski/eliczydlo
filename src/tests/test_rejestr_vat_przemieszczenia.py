@@ -2631,3 +2631,81 @@ def test_zapis_call_off_za_miesiac_bez_zlozonego_vat_ue_nie_ma_uwagi(cfg_i_baza,
     )
 
     assert uwaga is None
+
+
+@pytest.fixture
+def vat_ue_zlozony(monkeypatch):
+    """Informacja VAT-UE za 2027-10 złożona i z pozycjami call-off do odnotowania. Podmienia odczyt listy, bo jej prawdziwy
+    odczyt wymaga zapisanej informacji z rejestrem VAT-UE, a ta droga nie jest przedmiotem testu."""
+
+    def ustaw(pozycje: tuple[object, ...]) -> None:
+        monkeypatch.setattr(uslugi_vat_ue, "zlozona", lambda _conn, okres: okres == "2027-10")
+        monkeypatch.setattr(
+            uslugi_vat_ue,
+            "lista_call_off",
+            lambda _conn, okres: uslugi_vat_ue.ListaCallOff(okres=okres, pozycje=pozycje, kod="a1b2c3d4e5f6"),
+        )
+
+    return ustaw
+
+
+def test_anulowanie_wdt_z_call_off_w_zamknietym_miesiacu_przechodzi_i_niesie_korekte(cfg_i_baza):
+    """WDT z rozliczenia call-off wpisuje się w swój okres. Gdy ten okres jest zamknięty i JPK za niego złożony,
+    anulowanie przechodzi, wysyłka wraca do otwartych, a komunikat mówi o korekcie JPK za ten okres."""
+    cfg, conn = cfg_i_baza
+    id_wysylki = _wysylka(cfg, conn)
+    id_przem, numer, _uwaga = uslugi_rejestr_vat.rozlicz_call_off(
+        cfg, conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-11"
+    )
+    okres = conn.execute("SELECT okres FROM rejestr_vat_przemieszczenie WHERE id = ?", (id_przem,)).fetchone()[0]
+    conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES (?)", (okres,))
+    _zloz_recznie(conn, "JPK_V7M", okres)
+
+    komunikat = uslugi_rejestr_vat.anuluj_przemieszczenie(
+        cfg, conn, kontekst=_kontekst(), dowod=numer, powod="pomyłka w dacie"
+    )
+
+    assert komunikat.startswith(f"Anulowano przemieszczenie {numer}.")
+    assert "art. 109 ust. 3e" in komunikat
+    assert [w.id for w in rv_przemieszczenia.zaleglosci(conn, okres)] == [id_wysylki]
+
+
+def test_anulowanie_wdt_z_call_off_bez_zlozonego_jpk_nie_ma_korekty(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    id_wysylki = _wysylka(cfg, conn)
+    _id_przem, numer, _uwaga = uslugi_rejestr_vat.rozlicz_call_off(
+        cfg, conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-11"
+    )
+
+    komunikat = uslugi_rejestr_vat.anuluj_przemieszczenie(
+        cfg, conn, kontekst=_kontekst(), dowod=numer, powod="pomyłka w dacie"
+    )
+
+    assert komunikat == f"Anulowano przemieszczenie {numer}."
+
+
+def test_powrot_call_off_z_pozycjami_do_odnotowania_podaje_polecenie_z_kodem(cfg_i_baza, vat_ue_zlozony):
+    """Powrót towaru zmienia pozycję grupy 4 w miesiącu powrotu. Gdy za ten miesiąc złożono VAT-UE i są pozycje do
+    odnotowania, uwaga podaje polecenie z kodem listy, a nie ogólne wezwanie do korekty."""
+    cfg, conn = cfg_i_baza
+    id_wysylki = _wysylka(cfg, conn)
+    vat_ue_zlozony(("pozycja",))
+
+    _zdarzenie, uwaga = uslugi_rejestr_vat.powrot_call_off(
+        conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2027-10-05"
+    )
+
+    assert uwaga is not None
+    assert "vat-ue odnotuj-call-off --okres 2027-10 --potwierdzam a1b2c3d4e5f6" in uwaga
+
+
+def test_powrot_call_off_bez_pozycji_do_odnotowania_nie_ma_uwagi(cfg_i_baza, vat_ue_zlozony):
+    cfg, conn = cfg_i_baza
+    id_wysylki = _wysylka(cfg, conn)
+    vat_ue_zlozony(())
+
+    _zdarzenie, uwaga = uslugi_rejestr_vat.powrot_call_off(
+        conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2027-10-05"
+    )
+
+    assert uwaga is None

@@ -637,8 +637,10 @@ def test_wycofanie_w_innym_roku_bez_potwierdzenia_odmawia_bez_zapisu(cfg, conn, 
     wynik = _dodaj(cfg, conn, data_wystawienia="2026-12-05", data_wykonania="2026-12-05", data_zaplaty="2026-12-05")
     kpir_model.zapisz_remanent_poczatkowy(conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0"))
 
-    with pytest.raises(NieprawidloweDaneError, match="inny rok"):
+    with pytest.raises(NieprawidloweDaneError, match="inny rok") as blad:
         _wycofaj(cfg, conn, wynik.faktura_zakupu_id, data="2027-01-05")
+    assert "--potwierdzam" not in str(blad.value)
+    assert "potwierdź to świadomie" in str(blad.value)
 
     assert conn.execute(
         "SELECT anulowany_powod FROM faktura_zakupu WHERE id = ?", (wynik.faktura_zakupu_id,)
@@ -1230,3 +1232,61 @@ def test_towar_art17_pojazd_50_bez_rodzaju_samochodu_odmawia_bez_wiersza(cfg, co
         samochod=kpir_srodki_trwale.SamochodZakupu(rodzaj="bez_limitu"),
     )
     assert wynik.koszt_pln == Decimal("11150.00")
+
+
+def test_wycofanie_dostawy_z_przelewem_na_dwie_faktury_wymienia_druga(cfg, conn):
+    """Jeden przelew rozdzielony na dwie dostawy. Cofnięcie rozdziału zdejmuje przydziały obu faktur, więc odmowa
+    wymienia drugą fakturę i mówi, że przelew trzeba rozdzielić ponownie. Nic nie zostaje zmienione."""
+    pierwsza = _dodaj(cfg, conn)
+    druga = _dodaj(cfg, conn, numer_faktury="DE-0002")
+    pozycja = _pozycja_wyciagu_bez_faktury(conn)
+    for faktura_id, grosze in ((pierwsza.faktura_zakupu_id, 600000), (druga.faktura_zakupu_id, 630000)):
+        conn.execute(
+            "INSERT INTO wyciag_pozycja_przypisanie_zakup (pozycja_id, faktura_zakupu_id, kwota_grosze) VALUES (?, ?, ?)",
+            (pozycja, faktura_id, grosze),
+        )
+
+    with pytest.raises(NieprawidloweDaneError, match="DE-0002") as blad:
+        _wycofaj(cfg, conn, pierwsza.faktura_zakupu_id)
+
+    assert "bank rozdziel-zakupu" in str(blad.value)
+    assert conn.execute(
+        "SELECT COUNT(*) FROM wyciag_pozycja_przypisanie_zakup WHERE faktura_zakupu_id IN (?, ?)",
+        (pierwsza.faktura_zakupu_id, druga.faktura_zakupu_id),
+    ).fetchone()[0] == 2
+
+
+def test_cli_dostawa_art17_w_innym_roku_bez_flagi_podpowiada_flage(cfg, tmp_path, capsys):
+    """Storno w 2027 r. dostawy z zakupu w 2026 r. odmawia bez `--potwierdzam-inny-rok`, a wydruk mówi, jak to
+    potwierdzić. Z flagą to samo polecenie zapisuje storno."""
+    sciezka_bazy = cfg.sciezka("baza_danych")
+    sciezka_bazy.parent.mkdir(parents=True, exist_ok=True)
+    baza = db.polacz(sciezka_bazy)
+    db.migruj(baza)
+    zasiej_zbieg_tytulow(baza)
+    oznacz_podmiot(baza)
+    kpir_model.zapisz_remanent_poczatkowy(baza, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    kpir_model.zapisz_remanent_poczatkowy(baza, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0"))
+    oznacz_profil_vat(baza)
+    baza.close()
+    konfig = ["--config", str(tmp_path / "config.toml")]
+    assert main(konfig + [
+        "kpir", "zaksieguj", "zakup-zagraniczny",
+        "--numer", "DE-0001", "--dostawca", _DOSTAWCA_DE[0], "--kraj", "DE", "--nr-vat", _DOSTAWCA_DE[2], "--adres-dostawcy", "Testowa 1, Berlin",
+        "--data-wystawienia", "2026-10-05", "--data-wykonania", "2026-10-05", "--data-zaplaty", "2026-10-20",
+        "--waluta", "PLN", "--netto", "10000,00", "--odliczenie", "pelne",
+        "--towar-art17", "--stawka", "23", "--oswiadczenie-art17",
+    ]) == 0
+    capsys.readouterr()
+    wycofanie = ["rejestr-vat", "dostawa-art17-anuluj", "--id", "1", "--data", "2027-01-05", "--powod", "błędna kwota"]
+
+    kod = main(konfig + wycofanie)
+
+    wydruk = capsys.readouterr().out
+    assert kod == 1
+    assert "inny rok" in wydruk
+    assert "--potwierdzam-inny-rok" in wydruk
+
+    kod = main(konfig + wycofanie + ["--potwierdzam-inny-rok"])
+
+    assert kod == 0, capsys.readouterr().out
