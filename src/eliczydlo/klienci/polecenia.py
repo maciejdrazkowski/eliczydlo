@@ -14799,6 +14799,8 @@ def stan_ioss(
         linia_zgloszenia = (
             f"Zgłoszenie IOSS: numer IM {zgloszenie.numer_im}, od {zgloszenie.data_zgloszenia.isoformat()}"
         )
+        if zgloszenie.data_zakonczenia is not None:
+            linia_zgloszenia += f", zakończona {zgloszenie.data_zakonczenia.isoformat()}"
         if zgloszenie.posrednik_numer_im is not None:
             linia_zgloszenia += f", pośrednik {zgloszenie.posrednik_numer_im}"
     if prog is None:
