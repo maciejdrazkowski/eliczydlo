@@ -1278,7 +1278,7 @@ def test_cofnij_ostatnia_zaplate_gotowka_zostawia_slad_w_dzienniku(conn, cfg):
         kontekst=kontekst_testowy("cofnij gotowke"),
     )
 
-    assert cofnieta == Decimal("7000.00")
+    assert cofnieta.kwota == Decimal("7000.00")
     kwoty = [
         w[0]
         for w in conn.execute(
@@ -1292,6 +1292,56 @@ def test_cofnij_ostatnia_zaplate_gotowka_zostawia_slad_w_dzienniku(conn, cfg):
     assert len(slad) == 1
     assert "7000.00" in slad[0][0]
     assert "druga zaplata to pomylka" in slad[0][1]
+
+
+def _zasiej_wpis_kpir_zakupu(conn, faktura_id: int) -> None:
+    """Wpis KPiR za zakup w grudniu 2026, jak zapisuje go ksiegowanie faktury zakupu (`zrodlo_typ` faktura_zakupu)."""
+    conn.execute(
+        """
+        INSERT INTO kpir_wpis (
+            rok, lp, miesiac, data_zdarzenia, kol4_nr_dowodu, kol6_nazwa,
+            kol7_adres, kol8_opis, kol9_wartosc_sprzedanych_towarow,
+            kol10_pozostale_przychody, kol11_razem_przychod,
+            kol12_zakup_towarow, kol13_koszty_uboczne_zakupu,
+            kol14_wynagrodzenia, kol15_pozostale_wydatki,
+            kol16_razem_wydatki, kol17_wolna, kol18_koszty_br, kol19_uwagi,
+            zrodlo_typ, zrodlo_id, miesiac_zamkniety
+        ) VALUES (2026, 1, 12, '2026-12-15', 'FZ/1', 'Dostawca', 'ul. X 1',
+                  'Zakup', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, '',
+                  'faktura_zakupu', ?, 0)
+        """,
+        (faktura_id,),
+    )
+    conn.commit()
+
+
+def test_cofniecie_gotowki_ponad_prog_z_wpisem_kpir_podaje_uwage(conn, cfg):
+    # Gotówka 20 000 zł za zakup ponad próg, a za ten zakup jest wpis w KPiR: program nie cofa korekty kosztu sam
+    # (art. 22p ust. 2 PIT), więc cofnięcie zwraca uwagę z numerem miesiąca. Bez wpisu w KPiR uwagi nie ma.
+    z_kpir = _zasiej_fakture(conn, "20000.00", "2026-12-01", "FZ/UWAGA-KPIR")
+    _zaplac_gotowke(conn, z_kpir, "20000.00", "2026-12-10")
+    _zasiej_wpis_kpir_zakupu(conn, z_kpir)
+    bez_kpir = _zasiej_fakture(conn, "20000.00", "2026-12-01", "FZ/UWAGA-BEZ")
+    _zaplac_gotowke(conn, bez_kpir, "20000.00", "2026-12-10")
+
+    wpis_z_kpir = conn.execute(
+        "SELECT MAX(id) FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = ?", (z_kpir,)
+    ).fetchone()[0]
+    wpis_bez_kpir = conn.execute(
+        "SELECT MAX(id) FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = ?", (bez_kpir,)
+    ).fetchone()[0]
+
+    cofniete = uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
+        cfg, conn, faktura_zakupu_id=z_kpir, wpis_id=wpis_z_kpir, powod="pomylka", kontekst=kontekst_testowy("cofnij")
+    )
+    assert cofniete.kwota == Decimal("20000.00")
+    assert "art. 22p ust. 2" in cofniete.uwaga
+    assert "2026-12" in cofniete.uwaga
+
+    bez = uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
+        cfg, conn, faktura_zakupu_id=bez_kpir, wpis_id=wpis_bez_kpir, powod="pomylka", kontekst=kontekst_testowy("cofnij")
+    )
+    assert bez.uwaga == ""
 
 
 def test_cofnij_bez_zapisu_i_bez_powodu_odmowa(conn, cfg):

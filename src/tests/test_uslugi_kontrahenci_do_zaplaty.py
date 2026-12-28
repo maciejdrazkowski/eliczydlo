@@ -9,15 +9,19 @@ from decimal import Decimal
 import pytest
 
 from eliczydlo.bank import dopasowanie as bank_dopasowanie
+from eliczydlo.bank import przelew_mpp as bank_przelew_mpp
+from eliczydlo.bank import rozrachunki as bank_rozrachunki
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury.fa3 import _NS_MAIN
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from tests.conftest import kontekst_testowy, oznacz_podmiot
 from tests.test_jpk_v7k import _zapisz_config
-from tests.test_ksef_zakup_kurs_okres import _faktura_zakupu
+from tests.test_ksef_zakup_kurs_okres import _faktura_zakupu, _zasiej_rachunek
+from tests.test_uslugi_kontrahenci_koszt import _RACHUNEK_WLASNY_PLN, _zasiej_zaplate_z_wyciagu
 
 
 @pytest.fixture
@@ -426,3 +430,169 @@ def test_zaplacone_ponizej_progu_daja_jedno_zapytanie_zbiorcze(conn):
     assert wynik == ()
     assert sum("SELECT id, data_zaplaty FROM faktura_zakupu" in s for s in sql) == 1
     assert sum("SELECT faktura_zakupu_id, MAX(data_sprawdzenia) FROM weryfikacja_rachunku" in s for s in sql) == 1
+
+
+def _para_z_korekta(conn, tmp_path, nr: str, netto_pierwotnej: str, netto_korekty: str) -> int:
+    """Faktura zakupu i jej korekta z XML wskazującym numer KSeF faktury. Zwraca id faktury pierwotnej."""
+    pierwotna = _faktura_zakupu(conn, nr=nr, netto=netto_pierwotnej, data_wystawienia="2026-12-01")
+    korekta = _faktura_zakupu(conn, nr=f"KOR-{nr}", netto=netto_korekty, data_wystawienia="2026-12-05")
+    conn.execute(
+        "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?",
+        (_xml_korekty_wskazuje(tmp_path, f"{nr}.xml", nr), korekta),
+    )
+    conn.commit()
+    return pierwotna
+
+
+def test_korekta_bez_xml_daje_ostrzezenie_dostawcy_zamiast_znikac(conn):
+    # Faktura 1230 zł i korekta -615 zł bez pliku XML: program nie wie, którą fakturę korekta koryguje, więc jej nie odejmuje.
+    # Lista pokazuje pełne 1230 zł, a przy pozycji tego dostawcy stoi ostrzeżenie o korekcie. Przed poprawką nic nie było.
+    pierwotna = _faktura_zakupu(conn, nr="KSEF-OSTRZ", netto="1230.00", data_wystawienia="2026-12-01")
+    _faktura_zakupu(conn, nr="KSEF-KOR-OSTRZ", netto="-615.00", data_wystawienia="2026-12-05")
+
+    (pozycja,) = uslugi_kontrahenci.do_zaplaty(conn, date(2026, 12, 20))
+    assert pozycja.faktura.faktura_zakupu_id == pierwotna
+    assert pozycja.faktura.brutto == Decimal("1230.00")
+    (ostrzezenie,) = pozycja.ostrzezenia
+    assert "FV/KSEF-KOR-OSTRZ" in ostrzezenie
+    assert "615,00" in ostrzezenie
+
+    jedna = uslugi_kontrahenci.faktura_do_zaplaty(conn, pierwotna, date(2026, 12, 20))
+    assert jedna is not None
+    assert jedna.ostrzezenia == pozycja.ostrzezenia
+
+
+def test_korekta_na_plus_wchodzi_z_numerem_ksef_do_tytulu_przelewu(conn, tmp_path):
+    # Faktura 1230 zł i korekta +123 zł (XML wskazuje fakturę): należność 1353 zł, a tytuł przelewu niesie numer KSeF
+    # faktury i korekty, bo korekta jest osobną fakturią do zapłaty (art. 108g ustawy o VAT).
+    _para_z_korekta(conn, tmp_path, "KSEF-PL-A", "1230.00", "123.00")
+
+    (pozycja,) = uslugi_kontrahenci.do_zaplaty(conn, date(2026, 12, 20))
+    assert pozycja.faktura.brutto == Decimal("1353.00")
+    assert "KSEF-PL-A" in pozycja.tytul_przelewu
+    assert "KOR-KSEF-PL-A" in pozycja.tytul_przelewu
+
+
+def test_korekta_na_plus_wchodzi_do_tytulu_zbiorczego_dostawcy(conn, tmp_path):
+    # Dwie faktury jednego dostawcy, pierwsza z korektą +123 zł. Przelew zbiorczy obejmuje też numer KSeF korekty.
+    _para_z_korekta(conn, tmp_path, "KSEF-ZB-A", "1230.00", "123.00")
+    _faktura_zakupu(conn, nr="KSEF-ZB-B", netto="500.00", data_wystawienia="2026-12-01")
+
+    pozycje = uslugi_kontrahenci.do_zaplaty(conn, date(2026, 12, 20))
+    assert [p.faktura.nr_ksef for p in pozycje] == ["KSEF-ZB-A", "KSEF-ZB-B"]
+    for pozycja in pozycje:
+        assert pozycja.przelew_zbiorczy is not None
+        assert "KOR-KSEF-ZB-A" in pozycja.przelew_zbiorczy.tytul
+
+
+def test_niezaplacona_korekta_na_plus_do_zaplaconej_faktury_zostaje_na_liscie(conn, tmp_path):
+    # Pierwotna z datą zapłaty sprzed dnia płatności, korekta +123 zł bez własnej zapłaty. Korekta nie może
+    # zniknąć: wchodzi na listę jako osobna pozycja, bo pierwotna jest już zapłacona.
+    pierwotna = _para_z_korekta(conn, tmp_path, "KSEF-ZAPL-PL", "1230.00", "123.00")
+    conn.execute("UPDATE faktura_zakupu SET data_zaplaty = '2026-12-10' WHERE id = ?", (pierwotna,))
+    conn.commit()
+
+    pozycje = uslugi_kontrahenci.do_zaplaty(conn, date(2026, 12, 20))
+    assert [p.faktura.nr_ksef for p in pozycje] == ["KOR-KSEF-ZAPL-PL"]
+    assert pozycje[0].faktura.brutto == Decimal("123.00")
+    assert pozycje[0].zaplacona is False
+
+
+def test_czesciowa_zaplata_z_korekta_mowi_o_naleznosci_po_korektach(conn, tmp_path):
+    # Faktura 1230 zł, korekta -615 zł (należność 615 zł), zapłacono 300 zł gotówką. Zostaje 315 zł: komunikat ma to podać
+    # po korektach, a nie z VAT ani kwotą z faktury pierwotnej.
+    pierwotna = _para_z_korekta(conn, tmp_path, "KSEF-CZ", "1230.00", "-615.00")
+    uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+        conn,
+        faktura_zakupu_id=pierwotna,
+        data=date(2026, 12, 10),
+        kwota_tekst="300,00",
+        kontekst=kontekst_testowy("czesciowa po korekcie"),
+    )
+
+    (pozycja,) = uslugi_kontrahenci.do_zaplaty(conn, date(2026, 12, 20))
+    assert pozycja.zaplacona is False
+    assert pozycja.komunikat_mpp is not None
+    assert "po korektach" in pozycja.komunikat_mpp
+    assert "315,00" in pozycja.komunikat_mpp
+    assert "rozbij przelew MPP" not in pozycja.komunikat_mpp
+
+
+def test_komunikat_po_korektach_mowi_w_ktora_strone_i_kiedy_jest_mpp(conn, tmp_path, monkeypatch):
+    # Korekta na minus: zdanie o nadpłacie. Korekta na plus: zdanie o niedopłacie. Bez obowiązku MPP zdania o MPP nie ma.
+    minus = _para_z_korekta(conn, tmp_path, "KSEF-M4", "1230.00", "-615.00")
+    plus = _para_z_korekta(conn, tmp_path, "KSEF-P4", "1230.00", "123.00")
+
+    komunikaty = {p.faktura.faktura_zakupu_id: p.komunikat_mpp for p in uslugi_kontrahenci.do_zaplaty(conn, date(2026, 12, 20))}
+    assert "by nadpłacił" in komunikaty[minus]
+    assert "Nie ustalono, czy faktura wymaga MPP." in komunikaty[minus]
+    assert "by niedopłacił" in komunikaty[plus]
+    assert "nadpłacił" not in komunikaty[plus]
+
+    monkeypatch.setattr(bank_przelew_mpp, "obowiazek_mpp", lambda *args, **kwargs: False)
+    bez_mpp = {p.faktura.faktura_zakupu_id: p.komunikat_mpp for p in uslugi_kontrahenci.do_zaplaty(conn, date(2026, 12, 20))}
+    assert "Komunikat MPP z faktury pierwotnej" not in bez_mpp[minus]
+    assert "nadpłacił" not in bez_mpp[minus]
+    assert "niedopłacił" not in bez_mpp[plus]
+    assert "Nie ustalono" not in bez_mpp[minus]
+
+
+def test_zaplaty_z_wyciagu_i_gotowki_w_pln_licza_sie_zbiorczo(conn):
+    # Faktury PLN poniżej progu, połowa zapłacona z wyciągu, połowa gotówką. Liczba zapytań listy nie rośnie z liczbą faktur.
+    _zasiej_rachunek(conn, _RACHUNEK_WLASNY_PLN, "PLN")
+
+    def _dodaj(od: int, do: int) -> None:
+        for i in range(od, do):
+            faktura = _faktura_zakupu(conn, nr=f"KSEF-PLN-{i}", netto="100.00", data_wystawienia="2026-12-01")
+            if i % 2:
+                _zasiej_zaplate_z_wyciagu(
+                    conn, faktura, "100.00", "2026-12-10", _RACHUNEK_WLASNY_PLN, f"h-pln-{i}"
+                )
+            else:
+                uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+                    conn,
+                    faktura_zakupu_id=faktura,
+                    data=date(2026, 12, 10),
+                    kwota_tekst="100,00",
+                    kontekst=kontekst_testowy("gotowka pln"),
+                )
+
+    _dodaj(0, 10)
+    wynik10, zapytan10 = _zapytania(conn, lambda: uslugi_kontrahenci.do_zaplaty(conn, date(2026, 12, 20)))
+    _dodaj(10, 200)
+    wynik200, zapytan200 = _zapytania(conn, lambda: uslugi_kontrahenci.do_zaplaty(conn, date(2026, 12, 20)))
+
+    assert wynik10 == () and wynik200 == ()
+    assert zapytan200 == zapytan10
+
+
+def test_xml_czyta_sie_tylko_dla_kandydatow_na_korekte(conn, tmp_path, monkeypatch):
+    # Faktury z rodzajem VAT nie są korektami, więc grupowanie korekt nie otwiera ich plików XML. Czytane są korekty
+    # (KOR) i wiersze bez zapisanego rodzaju (dane spoza KSeF).
+    xml = tmp_path / "kor.xml"
+    xml.write_text("<x/>", encoding="utf-8")
+    odczytane: list[str] = []
+    prawdziwy = faktury_odtworz.korygowane_z_zakupu
+
+    def sledzony(zakup):
+        odczytane.append(zakup.numer)
+        return prawdziwy(zakup)
+
+    monkeypatch.setattr(faktury_odtworz, "korygowane_z_zakupu", sledzony)
+    kandydaci = []
+    for i in range(30):
+        fid = _faktura_zakupu(conn, nr=f"KSEF-VAT-{i}", netto="100.00", data_wystawienia="2026-12-01")
+        conn.execute(
+            "UPDATE faktura_zakupu SET rodzaj_faktury = 'VAT', sciezka_xml = ? WHERE id = ?", (str(xml), fid)
+        )
+        kandydaci.append(bank_rozrachunki.KandydatZakupu(fid, f"KSEF-VAT-{i}", "PLN"))
+    kor = _faktura_zakupu(conn, nr="KSEF-KOR-SPY", netto="-100.00", data_wystawienia="2026-12-05")
+    conn.execute("UPDATE faktura_zakupu SET rodzaj_faktury = 'KOR', sciezka_xml = ? WHERE id = ?", (str(xml), kor))
+    nieznany = _faktura_zakupu(conn, nr="KSEF-NULL-SPY", netto="100.00", data_wystawienia="2026-12-01")
+    conn.commit()
+    kandydaci.append(bank_rozrachunki.KandydatZakupu(kor, "KSEF-KOR-SPY", "PLN"))
+    kandydaci.append(bank_rozrachunki.KandydatZakupu(nieznany, "KSEF-NULL-SPY", "PLN"))
+
+    bank_rozrachunki.korekty_zakupu(conn, kandydaci)
+
+    assert sorted(odczytane) == ["FV/KSEF-KOR-SPY", "FV/KSEF-NULL-SPY"]

@@ -517,6 +517,31 @@ def test_usun_zaw_nr_z_listy_kasuje_wpis_z_powodem_i_zostawia_slad(
     assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'zawiadomienie_zaw_nr_usuniete'") == 1
 
 
+@pokrywa_mutacje("zapisz_zawiadomienie_zaw_nr")
+@DWA_TORY
+def test_zaw_nr_z_listy_odswieza_tabele_zapisanych_zawiadomien(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    # Po zapisie ZAW-NR odpowiedź podmienia blok zapisanych zawiadomień, więc nowy wpis widać bez odświeżania strony.
+    _zasiej(baza_ksiegowa)
+    odp = klient.post(
+        "/kontrahenci/zaw-nr",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu_id": "7",
+            "rachunek": _RACHUNEK_FAKTURY,
+            "data_zlozenia": "2026-10-05",
+        },
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert 'id="zawiadomienia-zaw-nr"' in odp.text
+    assert 'hx-swap-oob="true"' in odp.text
+    assert "1112223344" in odp.text
+    assert "2026-10-05" in odp.text
+
+
 @pokrywa_mutacje("zapisz_zaplate_bez_rachunku")
 @DWA_TORY
 def test_zaplata_bez_rachunku_zapisuje_wiersz_i_pokazuje_komunikat_kosztu(
