@@ -1203,7 +1203,7 @@ def _dochod_z_ksiegi(
         return None, (
             f"Brak zakodowanych stawek podatkowych dla roku {rok} — bez modułu stawek "
             "program nie policzy dochodu do progu tego roku. "
-            f"Dopisz podatki/stawki_{rok}.py."
+            f"Zaktualizuj eLiczydło do wersji ze stawkami na {rok} r."
         )
     if not zamkniete:
         return None, (
