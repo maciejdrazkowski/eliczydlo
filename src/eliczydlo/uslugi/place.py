@@ -28,6 +28,7 @@ from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
+from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
@@ -9507,11 +9508,8 @@ def zapisz_pit4r(
     uslugi_zlozenia.sprawdz_ponowne_zlozenie(
         conn, warunek=zlozenia_model.WARUNEK_PIT4R, dokument="PIT-4R", rok=rok, xml=xml, wydruk=wydruk
     )
-    katalog = cfg.sciezka("biezace") / str(rok) / "pit4r"
-    sciezka = katalog / f"{skrot[:12]}-PIT-4R_{rok}.xml"
-    _zapisz_deklaracje(
-        cfg, conn, kontekst=kontekst, rodzaj="pit4r", rok=rok, katalog=katalog, sciezka=sciezka, xml=xml, skrot=skrot
-    )
+    sciezka = cfg.sciezka("biezace") / str(rok) / "pit4r" / f"{skrot[:12]}-PIT-4R_{rok}.xml"
+    _zapisz_deklaracje(cfg, conn, kontekst=kontekst, rodzaj="pit4r", rok=rok, sciezka=sciezka, xml=xml, skrot=skrot)
     return PlikPit4R(rok=rok, sciezka=sciezka, sha256=skrot, wydruk=wydruk)
 
 
@@ -9522,37 +9520,26 @@ def _zapisz_deklaracje(
     kontekst: Kontekst,
     rodzaj: str,
     rok: int,
-    katalog: Path,
     sciezka: Path,
     xml: bytes,
     skrot: str,
 ) -> None:
-    """Plik deklaracji na dysk, a po nim wpis `<rodzaj>_zapisany` w dzienniku.
-
-    Wpis idzie PO zapisie pliku, więc opisuje bajty, które są na dysku. Gdy wpis się nie zapisze,
-    plik utworzony przez to wywołanie znika: bajt bez śladu w dzienniku jest tym, czego program
-    nie zostawia. Plik, który już stał pod tą nazwą, zostaje; nazwa niesie skrót treści."""
-    utworzony = not sciezka.exists()
-    if utworzony:
-        katalog.mkdir(parents=True, exist_ok=True)
-        _zapisz_plik(sciezka, xml)
-    try:
-        with operacja(conn, kontekst), transakcja(conn):
-            dziennik.zapisz(
-                conn,
-                operacja=f"{rodzaj}_zapisany",
-                encja=rodzaj,
-                dane_po={
-                    "rok": rok,
-                    "sciezka": _sciezka_wzgledem_katalogu_glownego(cfg, sciezka),
-                    "sha256": skrot,
-                },
-            )
-    except BaseException:
-        if utworzony:
-            with contextlib.suppress(OSError):
-                sciezka.unlink(missing_ok=True)
-        raise
+    """Wpis `<rodzaj>_zapisany` i plik deklaracji w jednej transakcji. Plik idzie na dysk po commicie
+    (`zapisz_wpis_z_plikiem`), więc wycofany blok nie zostawia ani pliku, ani wpisu. Nazwa niesie skrót treści,
+    więc ten sam XML zawsze trafia w ten sam plik."""
+    with operacja(conn, kontekst), transakcja(conn):
+        zapisz_wpis_z_plikiem(
+            conn,
+            operacja=f"{rodzaj}_zapisany",
+            encja=rodzaj,
+            sciezka=sciezka,
+            bajty=xml,
+            dane_po={
+                "rok": rok,
+                "sciezka": _sciezka_wzgledem_katalogu_glownego(cfg, sciezka),
+                "sha256": skrot,
+            },
+        )
 
 
 def _sciezka_wzgledem_katalogu_glownego(cfg: Konfiguracja, sciezka: Path) -> str:
@@ -9974,11 +9961,8 @@ def zapisz_pit8ar(
     uslugi_zlozenia.sprawdz_ponowne_zlozenie(
         conn, warunek=zlozenia_model.WARUNEK_PIT8AR, dokument="PIT-8AR", rok=rok, xml=xml, wydruk=wydruk
     )
-    katalog = cfg.sciezka("biezace") / str(rok) / "pit8ar"
-    sciezka = katalog / f"{skrot[:12]}-PIT-8AR_{rok}.xml"
-    _zapisz_deklaracje(
-        cfg, conn, kontekst=kontekst, rodzaj="pit8ar", rok=rok, katalog=katalog, sciezka=sciezka, xml=xml, skrot=skrot
-    )
+    sciezka = cfg.sciezka("biezace") / str(rok) / "pit8ar" / f"{skrot[:12]}-PIT-8AR_{rok}.xml"
+    _zapisz_deklaracje(cfg, conn, kontekst=kontekst, rodzaj="pit8ar", rok=rok, sciezka=sciezka, xml=xml, skrot=skrot)
     return PlikPit8ar(rok=rok, sciezka=sciezka, sha256=skrot, wydruk=wydruk)
 
 
