@@ -2941,6 +2941,8 @@ class FakturaOdrzucona:
     powod: str | None
     zastapiona_przez: str | None
     seria: str
+    #: Numer szkicu zastępczej, która czeka (`robocza`) i nie została wysłana. Nie domyka faktury.
+    szkic: str | None
 
     @property
     def do_zalatwienia(self) -> bool:
@@ -2964,7 +2966,11 @@ def odrzucone(conn: sqlite3.Connection) -> list[FakturaOdrzucona]:
                    SELECT k.numer FROM faktura_sprzedazy AS k
                     WHERE f.seria = 'FK' AND k.seria = 'FK' AND k.koryguje_fakture_id = f.koryguje_fakture_id
                       AND k.id > f.id AND k.status IN ('przyjeta', 'wyslana', 'offline')
-               )), f.seria
+               )), f.seria, (
+                   SELECT s.numer FROM faktura_sprzedazy AS s
+                    WHERE s.zastepuje_fakture_id = f.id AND s.status = 'robocza'
+                    ORDER BY s.id LIMIT 1
+               )
           FROM faktura_sprzedazy AS f
           LEFT JOIN faktura_sprzedazy AS z ON z.zastepuje_fakture_id = f.id AND z.status <> 'robocza'
          WHERE f.status = 'odrzucona'
@@ -2984,6 +2990,7 @@ def odrzucone(conn: sqlite3.Connection) -> list[FakturaOdrzucona]:
             powod=w[7],
             zastapiona_przez=w[8],
             seria=w[9],
+            szkic=w[10],
         )
         for w in wiersze
     ]

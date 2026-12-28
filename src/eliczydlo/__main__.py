@@ -9174,6 +9174,8 @@ def _polecenie_faktury_odrzucone(args: argparse.Namespace) -> int:
         print(f"    powód odmowy KSeF: {f.powod or 'nie podano'}")
         if f.zastapiona_przez:
             print(f"    zastąpiona fakturą {f.zastapiona_przez}")
+        elif f.szkic:
+            print(f"    szkic {f.szkic} czeka: dokończ go albo odepnij")
         else:
             print(
                 "    BEZ FAKTURY ZASTĘPCZEJ — popraw dane i wystaw nową: "
