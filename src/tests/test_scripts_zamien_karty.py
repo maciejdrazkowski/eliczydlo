@@ -6,11 +6,13 @@ Liczby i napisy w asercjach policzone ręcznie z treści atrapy i karty.
 
 from __future__ import annotations
 
+import importlib
 import sys
 import tomllib
 from collections.abc import Mapping
 from datetime import date
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import pytest
@@ -18,7 +20,12 @@ import pytest
 SCIEZKA_SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 sys.path.insert(0, str(SCIEZKA_SCRIPTS))
 
-import zamien_karty as zk  # noqa: E402
+
+
+def _zk() -> ModuleType:
+    """Moduł ładowany w teście, a nie przy kolekcji: brak skryptu psuje tylko testy, nie cały bieg."""
+    return importlib.import_module("zamien_karty")
+
 
 DZIS = date(2026, 12, 28)
 ELI = "DU/2004/535"
@@ -33,12 +40,16 @@ def _pobierz_bez_sieci(adres: str, naglowki: Mapping[str, str] | None = None) ->
     raise AssertionError(f"test nie łączy się z siecią: {adres}")
 
 
-class FikcyjnyCzytnik(zk.CzytnikAktow):
+class FikcyjnyCzytnik:
     """Czytnik z gotowymi tekstami aktów zamiast ELI; nazwa „ustawa o VAT” wskazuje akt ELI z testu."""
 
     def __init__(self, teksty: Mapping[str, str]) -> None:
-        super().__init__(_pobierz_bez_sieci, znane={"ustawa o VAT": ELI})
         self._gotowe = dict(teksty)
+
+    def rozpoznaj(self, napis: str, kod: str, w_karcie: dict[str, str]) -> str:
+        if napis == "ustawa o VAT":
+            return ELI
+        raise AssertionError(f"test nie zna aktu {napis!r} z karty {kod}")
 
     def tekst(self, eli: str) -> tuple[str, tuple[str, ...]]:
         return self._gotowe[eli], ()
@@ -124,7 +135,7 @@ def _nakladka(**zmiany: Any) -> dict[str, Any]:
 
 
 def _zamien(warianty: list[dict[str, Any]], nakladka: dict[str, Any] | None = None, akt: str = AKT) -> tuple[dict, list[str]]:
-    return zk.zamien(_karta(warianty), nakladka or _nakladka(), FikcyjnyCzytnik({ELI: akt}), DZIS)
+    return _zk().zamien(_karta(warianty), nakladka or _nakladka(), FikcyjnyCzytnik({ELI: akt}), DZIS)
 
 
 def test_cytat_w_jednostce_daje_wycinana_stan_do_pokazania_i_zgodny_toml() -> None:
@@ -136,7 +147,7 @@ def test_cytat_w_jednostce_daje_wycinana_stan_do_pokazania_i_zgodny_toml() -> No
     assert podstawa["wycinana"] is True
     assert len(podstawa["skrot"]) == 12
     assert karta["wazna_do"] == date(2027, 12, 28)
-    assert tomllib.loads(zk.toml_tekst(zk.do_toml(karta))) == zk.do_toml(karta)
+    assert tomllib.loads(_zk().toml_tekst(_zk().do_toml(karta))) == _zk().do_toml(karta)
 
 
 def test_cytat_spoza_aktu_wstrzymuje_tylko_swoje_wyjscie() -> None:
@@ -187,26 +198,26 @@ def test_rozstrzygniecie_dzieli_po_kreskach_i_zamienia_baze_lokalna() -> None:
     ],
 )
 def test_zly_rozstrzygniecie_to_blad_z_kodem_i_numerem_wyjscia(rozstrzygniecie: str, oczekiwany: str) -> None:
-    with pytest.raises(zk.BladKarty, match=oczekiwany):
+    with pytest.raises(_zk().BladKarty, match=oczekiwany):
         _zamien([_wariant("niepóźniej niż w terminie", rozstrzygniecia=[rozstrzygniecie])])
 
 
 def test_nakladka_bez_skrotu_listy_to_blad() -> None:
     nakladka = _nakladka()
     del nakladka["skrot_listy"]
-    with pytest.raises(zk.BladKarty, match="T01: nakładka nie ma pola skrot_listy"):
+    with pytest.raises(_zk().BladKarty, match="T01: nakładka nie ma pola skrot_listy"):
         _zamien([_wariant("niepóźniej niż w terminie")], nakladka)
 
 
 def test_data_bez_roku_w_okno_czasu_to_blad_z_nazwa_pola() -> None:
     karta = _karta([_wariant("niepóźniej niż w terminie")])
     karta["okno_czasu"] = "termin 21.12"
-    with pytest.raises(zk.BladKarty, match="T01.*okno_czasu"):
-        zk.zamien(karta, _nakladka(), FikcyjnyCzytnik({ELI: AKT}), DZIS)
+    with pytest.raises(_zk().BladKarty, match="T01.*okno_czasu"):
+        _zk().zamien(karta, _nakladka(), FikcyjnyCzytnik({ELI: AKT}), DZIS)
 
 
 def test_nieznane_pole_nakladki_to_blad() -> None:
-    with pytest.raises(zk.BladKarty, match="T01: nakładka ma nieznane pole zagadka"):
+    with pytest.raises(_zk().BladKarty, match="T01: nakładka ma nieznane pole zagadka"):
         _zamien([_wariant("niepóźniej niż w terminie")], _nakladka(zagadka="x"))
 
 
