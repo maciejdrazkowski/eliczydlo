@@ -144,7 +144,7 @@ MAPA: dict[str, Wpis] = {
     "zapisz_stawke_przemieszczenia": Wpis("faktury_zakup", "2"),
     "anuluj_call_off": Wpis("faktury_zakup", "2"),
     "anuluj_zdarzenie_call_off": Wpis("faktury_zakup", "2"),
-    "wycofaj_dostawe_art17": Wpis("faktury_zakup", "2"),
+    "wycofaj_zakup_poza_ksef": Wpis("faktury_zakup", "2"),
     "zapisz_raport_kasy": Wpis("faktury_sprzedaz", "2"),
     # Usunięcie błędnego raportu kasy (RO): okno, strona i CLI wołają tę samą funkcję.
     "usun_raport_kasy": Wpis("faktury_sprzedaz", "2"),
@@ -418,10 +418,14 @@ MAPA: dict[str, Wpis] = {
     # Kartoteka płacowa (`/kartoteka-placowa/podstawa-etatu-zamknij`) woła tę samą funkcję; jej test HTTP też ma
     # `@pokrywa_mutacje`, a mapa trzyma jeden ekran na funkcję.
     "zamknij_podstawe_etatu": Wpis("profile_ubezpieczeniowe", "5"),
+    "popraw_podstawe_etatu": Wpis("profile_ubezpieczeniowe", "5"),
+    "usun_podstawe_etatu": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_skladke_reczna": Wpis("profile_ubezpieczeniowe", "5"),
     "zamknij_okres_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
+    "usun_okres_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
     "dezaktywuj_osobe_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
     "przywroc_osobe_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
+    "popraw_osobe_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
     "popraw_podstawe_okresu": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_podstawe_mzp": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_ulge_skladkowa": Wpis("profile_ubezpieczeniowe", "5"),
@@ -652,6 +656,8 @@ BEZ_STRONY: dict[str, str] = {
     "zapisz_daty_interpretacji": "trasa w F23",
     "zaloz_podmiot": "strona nie zakłada podmiotów; centrum pokazuje procedurę `podmiot zaloz`, okno startu zakłada przez adapter",
     "dodaj_regule_konta": "regułę zapisuje przyjęcie paczki, a listę obsługuje CLI",
+    "zapisz_odpowiedz_sytuacji": "strona nie ma jeszcze ekranu sytuacji; zapis idzie przez `sytuacje odpowiedz`",
+    "zapisz_decyzje_sytuacji": "strona nie ma jeszcze ekranu sytuacji; zapis idzie przez `sytuacje wybierz|odloz|nie-dotyczy|zakoncz`",
     "usun_regule_konta": "regułę zapisuje przyjęcie paczki, a listę obsługuje CLI",
 }
 

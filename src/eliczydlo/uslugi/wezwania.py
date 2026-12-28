@@ -131,7 +131,7 @@ class WynikWezwania:
 
 def _faktura_row(conn: sqlite3.Connection, faktura_id: int) -> sqlite3.Row:
     wiersz: sqlite3.Row | None = conn.execute(
-        "SELECT id, numer, status, brutto, nr_ksef FROM faktura_sprzedazy WHERE id = ?",
+        "SELECT id, numer, status, brutto, nr_ksef, waluta FROM faktura_sprzedazy WHERE id = ?",
         (faktura_id,),
     ).fetchone()
     if wiersz is None:
@@ -179,6 +179,14 @@ def _propozycja(
             f"Faktura {wiersz['numer']} nie ma zapisanej kwoty brutto — "
             "wezwanie bez kwoty zaległości nie powstanie.",
             kod="wezwanie.brak_kwoty",
+        )
+    if wiersz["waluta"] != "PLN":
+        # Wezwanie żąda złotych. Kwota w walucie obcej nie ma w programie przeliczenia na złote dla wezwania,
+        # więc odmowa przed PDF: zaległość w euro podana jako złotówki byłaby nieprawdziwa.
+        raise FakturyError(
+            f"Faktura {wiersz['numer']} jest w walucie {wiersz['waluta']}. Wezwanie żąda zapłaty w złotych, a program "
+            "nie przelicza kwoty w walucie obcej na złote w wezwaniu. Wezwanie w tej walucie trzeba napisać poza programem.",
+            kod="wezwanie.waluta",
         )
     if wiersz["status"] not in _STATUSY_WEZWANIA:
         raise FakturyError(
