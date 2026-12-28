@@ -210,6 +210,14 @@ def test_cel_podatki_i_deklaracje_prowadzi_inaczej_dla_ksiag_handlowych(trzy_for
     assert nawigacja.cel(trzy_formy["sp_cywilna"], conn, "Podatki i deklaracje").zakladka == "vat_jpk"
 
 
+def test_cel_ksiegi_prowadzi_do_ksiegi_podmiotu(trzy_formy, conn):
+    """Odsyłacz „Księgi” z miesiąca wskazuje księgę, którą podmiot prowadzi:
+    KPiR dla KPiR, obroty i salda dla ksiąg handlowych."""
+    assert nawigacja.cel(trzy_formy["jdg"], conn, "Księgi").zakladka == "ksiega"
+    assert nawigacja.cel(trzy_formy["sp_cywilna"], conn, "Księgi").zakladka == "ksiega"
+    assert nawigacja.cel(trzy_formy["sp_zoo"], conn, "Księgi").zakladka == "ksiegi_obroty_salda"
+
+
 def test_cel_przenosi_okres_i_encje(trzy_formy, conn):
     cel = nawigacja.cel(trzy_formy["sp_zoo"], conn, "Dziennik", okres="2026-03", encja_id=7)
     assert cel == nawigacja.Cel(pozycja="ksiega", zakladka="ksiegi_dziennik", okres="2026-03", encja_id=7)
