@@ -531,7 +531,7 @@ def ustaw_uprzednie_powiadomienie(
                 },
                 dane_po={"uprzednie_powiadomienie": data.isoformat(), "numer_ex": zw.numer_ex},
             )
-    wynik = zwolnienie(conn)
+    wynik = next((z for z in numery(conn) if z.numer_ex == zw.numer_ex), None)
     if wynik is None:
         raise NieprawidloweDaneError("Zapis daty uprzedniego powiadomienia nie zostawił wiersza zwolnienia.")
     return wynik
