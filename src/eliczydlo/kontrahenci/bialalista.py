@@ -28,6 +28,7 @@ import httpx
 
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.kontrahenci.gus import znormalizuj_nip
 from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
 
 _BASE_URL = "https://wykazpodatnikowvat.mf.gov.pl/api/search/nip"
@@ -82,6 +83,7 @@ def sprawdz(
     zadanie: weryfikacja "na dzień wystawienia"). Nigdy nie rzuca
     wyjątku z powodu błędu sieci/API — zwraca wynik z `blad` ustawionym,
     żeby wywołujący (CLI) mógł zdecydować, jak ostrzec i kontynuować."""
+    nip = znormalizuj_nip(nip)
     wlasny_klient = client is None
     http = client or httpx.Client(timeout=_HTTP_TIMEOUT_S)
     try:
@@ -229,6 +231,7 @@ def sprawdz_rachunek(
     Numer rachunku jest normalizowany do samych cyfr: wykaz przyjmuje
     NRB bez spacji i bez przedrostka `PL`, a człowiek przepisuje numer
     tak, jak go widzi na fakturze."""
+    nip = znormalizuj_nip(nip)
     numer = "".join(z for z in rachunek if z.isdigit())
     wlasny_klient = client is None
     http = client or httpx.Client(timeout=_HTTP_TIMEOUT_S)

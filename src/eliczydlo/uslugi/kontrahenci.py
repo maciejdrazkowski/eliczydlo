@@ -76,6 +76,7 @@ def sprawdz_i_zapisz_cache(
     Nigdy nie blokuje: błąd sieci
     albo kontrahent niezweryfikowany trafiają do `wynik.ostrzezenia`,
     nie do wyjątku."""
+    nip = gus.znormalizuj_nip(nip)
     with operacja(conn, kontekst):
         dzien = na_dzien or date.today()
         wynik = bialalista.sprawdz(nip, dzien, client=client)
@@ -194,6 +195,7 @@ def sprawdz_rachunek_i_zapisz(
     Zapisywana jest także odpowiedź ODMOWNA i nieudane zapytanie —
     historia sprawdzeń ma pokazywać, co program naprawdę wiedział w dniu
     przelewu, a nie tylko przypadki wygodne."""
+    nip = gus.znormalizuj_nip(nip)
     if faktura_zakupu_id is not None:
         # Potwierdzenie rachunku zdejmuje fakturę z listy do sprawdzenia, więc musi dotyczyć jej sprzedawcy.
         # Odmowa przed zapytaniem do wykazu: nie ma czego zapisywać ani czego sprawdzać. Jedyne miejsce tej
