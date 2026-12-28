@@ -349,7 +349,9 @@ def _widok(
         if stan == "miesieczna":
             # Formularz V7M pokazuje plik, który pójdzie do urzędu: datę powstania i kwoty z zapisanego pliku.
             podglad, widok["odmowa_zapisu"] = odczyt_lub_odmowa(
-                lambda: polecenia.podglad_jpk_wygenerowanego(kon.cfg, kon.conn, okres, kontekst=kontekst)
+                lambda: polecenia.podglad_jpk_wygenerowanego(
+                    kon.cfg, kon.conn, okres, kontekst=kontekst, z_udzialem_mpp=False
+                )
             )
             if podglad is not None:
                 widok["zapisany_plik"] = {

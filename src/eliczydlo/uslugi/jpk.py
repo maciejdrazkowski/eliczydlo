@@ -2279,9 +2279,12 @@ def _odmowa_braku_pliku(rodzaj: str, okres: str, sciezka: str) -> VatJpkError:
     )
 
 
-def podglad_v7m_wygenerowanego(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> jpk_podglad.PodgladJPK:
+def podglad_v7m_wygenerowanego(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, z_udzialem_mpp: bool = True
+) -> jpk_podglad.PodgladJPK:
     """Podgląd pliku wygenerowanego za `okres`: ścieżka pochodzi z wiersza
-    `jpk_v7m_deklaracja`, nie od wołającego."""
+    `jpk_v7m_deklaracja`, nie od wołającego. `z_udzialem_mpp=False` pomija udział z art. 108c, a z nim pełne
+    zebranie okresu. Strona pokazuje z pliku tylko nagłówek i sumy, więc nie potrzebuje tego odczytu."""
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute(
         "SELECT sciezka_xml FROM jpk_v7m_deklaracja WHERE okres = ?", (okres,)
@@ -2296,7 +2299,9 @@ def podglad_v7m_wygenerowanego(cfg: Konfiguracja, conn: sqlite3.Connection, okre
         podglad = podglad_v7m_z_pliku(Path(wiersz["sciezka_xml"]))
     except OSError as blad:
         raise _odmowa_braku_pliku("JPK_V7M", okres, wiersz["sciezka_xml"]) from blad
-    # Próg 95 % z art. 108c ust. 2 dotyczy każdej deklaracji, nie tylko zwrotu, więc udział idzie do podglądu zawsze.
+    if not z_udzialem_mpp:
+        return podglad
+    # Próg 95 % z art. 108c ust. 2 dotyczy każdej deklaracji, nie tylko zwrotu, więc pełny podgląd go liczy.
     udzial = uslugi_rachunek_vat.udzial_mpp_okresu(cfg, conn, okres)
     return replace(podglad, udzial_108c=uslugi_rachunek_vat.opis_udzialu_108c(udzial))
 

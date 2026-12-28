@@ -5846,12 +5846,12 @@ def uzgodnij_kpir_jpk(
 
 
 def podglad_jpk_wygenerowanego(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst, z_udzialem_mpp: bool = True
 ) -> PodgladJPK:
     """Podgląd i kontrola pliku JPK_V7M wygenerowanego za `okres` — z SAMEGO
     PLIKU, nie z bazy: widać, co naprawdę pójdzie do urzędu, łącznie z
     rozbieżnościami pól P_ wobec ewidencji."""
-    return uslugi_jpk.podglad_v7m_wygenerowanego(cfg, conn, okres)
+    return uslugi_jpk.podglad_v7m_wygenerowanego(cfg, conn, okres, z_udzialem_mpp=z_udzialem_mpp)
 
 
 def sciezka_zapisanego_jpk(
