@@ -153,3 +153,32 @@ def test_zbycie_wlasnego_srodka_z_flaga_nie_wlicza_sie_do_limitu(repo, capsys):
     assert _wystaw_fakture_offline(repo, "30000.00") == 1
     wydruk = capsys.readouterr().out
     assert "265000,00 z 240000,00 zł" in wydruk
+
+
+def test_cli_licznik_pokazuje_czesc_bez_faktury_osobno(repo, capsys):
+    """Ręcznie: zwolniony, 239 000,00 zł z faktury FV/2026/1 (z zasiewu) i 5 000,00 zł przychodu KPiR bez faktury
+    (remanent 1.01, zapis w KPiR w sierpniu). Suma 244 000,00 zł z limitu 240 000,00 zł, w tym 5 000,00 zł bez faktury.
+    Wydruk licznika musi pokazać obie wartości i zdanie o części bez faktury."""
+    _uruchom(
+        repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "Firma Testowa",
+        "--iban", _IBAN_WLASNY, "--domyslny",
+    )
+    _uruchom(
+        repo, "kpir", "remanent", "--rok", "2026", "--data", "2026-01-01",
+        "--wartosc", "0", "--spis-pusty",
+    )
+    _zasil_limit(repo)
+    _uruchom(
+        repo, "kpir", "przychod", "--rok", "2026", "--miesiac", "2026-08", "--data", "2026-08-20",
+        "--kontrahent-nip", "1111111111", "--kontrahent-nazwa", "Klient bez faktury",
+        "--kontrahent-kraj", "PL", "--opis", "Sprzedaż bez faktury", "--kwota-netto", "5000.00",
+    )
+    capsys.readouterr()
+
+    kod = _uruchom(repo, "podatki", "profil", "licznik", "--rok", "2026")
+
+    assert kod == 0
+    wydruk = capsys.readouterr().out
+    assert "244000,00" in wydruk
+    assert "5000,00" in wydruk
+    assert "bez faktury" in wydruk
