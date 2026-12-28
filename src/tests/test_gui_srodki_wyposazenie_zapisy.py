@@ -231,7 +231,7 @@ def test_likwidacja_z_okna_zapisuje_date_i_przyczyne(qtbot, przygotuj, monkeypat
     dialog._zlikwiduj()
     qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
 
-    assert komunikaty[0].startswith("Zlikwidowano pozycję nr 1")
+    assert komunikaty[0] == "Zlikwidowano pozycję wyposażenia."
     assert _zapytanie(sciezka_bazy, "SELECT data_likwidacji, przyczyna_likwidacji FROM wyposazenie") == [
         ("2026-06-30", "zużycie"),
     ]

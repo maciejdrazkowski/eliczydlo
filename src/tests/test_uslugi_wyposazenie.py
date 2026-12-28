@@ -214,14 +214,14 @@ def test_likwidacja_zostawia_slad_w_dzienniku(conn: sqlite3.Connection) -> None:
 
 
 @pytest.mark.parametrize(
-    ("data_likwidacji", "przyczyna", "kod"),
+    ("data_likwidacji", "przyczyna", "fragment"),
     [
-        ("2026-04-30", "zużycie", "wyposazenie.zle_dane"),  # przed datą przyjęcia 2026-05-10
-        ("2026-06-30", "   ", "wyposazenie.zle_dane"),  # przyczyna pusta
-        ("", "zużycie", "wyposazenie.zle_dane"),  # brak daty
+        ("2026-04-30", "zużycie", "przed datą przyjęcia"),  # przed datą przyjęcia 2026-05-10
+        ("2026-06-30", "   ", "przyczyna_likwidacji"),  # przyczyna pusta
+        ("", "zużycie", "data_likwidacji"),  # brak daty
     ],
 )
-def test_zla_likwidacja_to_odmowa_bez_sladu(conn: sqlite3.Connection, data_likwidacji, przyczyna, kod) -> None:
+def test_zla_likwidacja_to_odmowa_bez_sladu(conn: sqlite3.Connection, data_likwidacji, przyczyna, fragment) -> None:
     """Odmowa likwidacji zatrzymuje operację w całości: wiersz bez zmian i zero wpisów dziennika.
     Ręcznie: przyjęcie 2026-05-10, a likwidacja z datą wcześniejszą, pustą przyczyną albo brakiem daty.
     Na kodzie sprzed poprawki funkcji nie ma (AttributeError), więc test pada."""
@@ -235,7 +235,7 @@ def test_zla_likwidacja_to_odmowa_bez_sladu(conn: sqlite3.Connection, data_likwi
             data_likwidacji=data_likwidacji,
             przyczyna_likwidacji=przyczyna,
         )
-    assert blad.value.kod == kod
+    assert fragment in str(blad.value)
     assert uslugi_wyposazenie.lista(conn)[0].data_likwidacji is None
     assert conn.execute(
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'wyposazenie_zlikwidowane'"
