@@ -135,3 +135,14 @@ def test_zmien_podmiot_odmawia_sesji_niezalogowanej(web_db, ustawienia, zegar):
         csrf="c" * 16, teraz=zegar(), wygasa=zegar(),
     )
     assert magazyn.zmien_podmiot_sesji(web_db, "d" * 16, NIP_TESTOWY_SPOLKA, "e" * 16) is False
+
+
+def test_ustawienia_mowia_ze_bramke_jpk_ustawia_tylko_sekcja_jpk(klient, konto, csrf_sesji, ustawienia):
+    """Opis przełącznika środowiska KSeF mówi, że JPK idzie na bramkę z sekcji [jpk] w config.toml, a przełącznik jej nie
+    zmienia. Stary tekst wymieniał JPK wśród operacji, które biorą środowisko z przełącznika, więc asercja o „wysyłka faktur i JPK”
+    przed poprawką pada."""
+    strona = klient.get("/ustawienia")
+    assert strona.status_code == 200, strona.text[:300]
+    assert "[jpk]" in strona.text
+    assert "ten przełącznik jej nie zmienia" in strona.text
+    assert "wysyłka faktur i JPK" not in strona.text
