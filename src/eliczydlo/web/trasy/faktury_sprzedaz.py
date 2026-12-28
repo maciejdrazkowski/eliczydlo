@@ -92,6 +92,7 @@ from eliczydlo.web.komponenty import (
 )
 from eliczydlo.web.formularz_faktury import (
     ETYKIETY_RODZAJOW_ID,
+    zastepowane_do_wyboru,
     ETYKIETY_RODZAJOW_OSS,
     etykieta_stawki,
     stawki_raportu_kasy_do_wyboru,
@@ -1125,15 +1126,6 @@ def _wiersz_startowy() -> dict[str, str]:
     }
 
 
-def _zastepowane_fv(kon: Any) -> list[dict[str, str]]:
-    """Odrzucone faktury FV, których jeszcze nic nie zastąpiło: lista wyboru „zastępuje odrzuconą” w kreatorze."""
-    return [
-        {"id": str(o.faktura_id), "etykieta": f"{o.numer} ({o.nabywca_nazwa or 'bez nazwy'}, {o.brutto or '-'} zł)"}
-        for o in polecenia.pobierz_odrzucone_faktury(kon.cfg, kon.conn)
-        if o.seria == "FV" and o.do_zalatwienia
-    ]
-
-
 def _ctx_kreatora(
     kon: Any,
     *,
@@ -1174,7 +1166,7 @@ def _ctx_kreatora(
         "blad": blad,
         "token_nip": operacje.nowy_token(),
         "token_kurs_nbp": operacje.nowy_token(),
-        "zastepowane": _zastepowane_fv(kon),
+        "zastepowane": zastepowane_do_wyboru(kon.cfg, kon.conn, "FV"),
     }
 
 

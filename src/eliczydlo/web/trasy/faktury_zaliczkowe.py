@@ -19,6 +19,7 @@ from eliczydlo.bledy import KolejkaError
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
+from eliczydlo.web.formularz_faktury import zastepowane_do_wyboru
 from eliczydlo.web.ekrany import Ekran, dostepny, otworz, rok_z_napisu, sprawdz_potwierdzenie, strona_ekranu
 from eliczydlo.web.ekrany_gui import TOR_KPIR, TOR_KSIEGI_HANDLOWE
 from eliczydlo.web.formaty import ODMOWY_DOMENOWE, opis_odmowy
@@ -53,6 +54,8 @@ def strona(request: Request) -> Response:
             "token_wykonania": operacje.nowy_token(),
             "rok": kon.rok_biezacy,
             "token_wystawu": operacje.nowy_token(),
+            "zastepowane_zal": zastepowane_do_wyboru(kon.cfg, kon.conn, "ZAL"),
+            "zastepowane_roz": zastepowane_do_wyboru(kon.cfg, kon.conn, "ROZ"),
             "srodowisko": srodowisko_ksef(kon.sesja, kon.cfg),
         }
         return strona_ekranu(request, kon, "faktury_zaliczkowe/strona.html", widok)
@@ -151,6 +154,9 @@ def wystaw(
     gv_nazwa: str = Form(""),
     potwierdzam_9a: str = Form(""),
     potwierdzam_przesuniecie_oss: str = Form(""),
+    zastepuje_zal: str = Form(""),
+    zastepuje_roz: str = Form(""),
+    potwierdzam_zmiane_daty: str = Form(""),
 ) -> Response:
     """Krok 2 kreatora: zlecenie wystawienia ZAL albo ROZ workerowi. Odmowa rodzaju, potwierdzenia i danych
     formularza wychodzi PRZED kolejką, z kodem 400, i nie zużywa tokenu. Błąd, który pada dopiero po tym
@@ -212,6 +218,17 @@ def wystaw(
         # Bez zaznaczenia przesunięcie progu OSS odmawia z adaptera; pole nie trafia do zadania, dopóki nie jest "tak".
         if potwierdzam_przesuniecie_oss == "tak":
             parametry["potwierdzono_przesuniecie_progu_oss"] = True
+        # Lista zastępowanej faktury zależy od rodzaju: ZAL bierze wybór z listy ZAL, ROZ z listy ROZ.
+        zastepuje = (zastepuje_zal if rodzaj == "ZAL" else zastepuje_roz).strip()
+        if zastepuje:
+            try:
+                parametry["zastepuje_fakture_id"] = int(zastepuje)
+            except ValueError as blad:
+                raise HTTPException(
+                    status_code=400, detail="Pole „zastępuje odrzuconą”: wybierz fakturę z listy."
+                ) from blad
+        if potwierdzam_zmiane_daty == "tak":
+            parametry["potwierdzono_zmiane_daty"] = True
         if gtu.strip():
             parametry["gtu"] = gtu.strip()
         # Forma zapłaty wybiera konto wpłaty w księgach spółki; pusta idzie bez wartości, a adapter odmawia.

@@ -15,6 +15,11 @@
         <label><input type="radio" name="rodzaj" value="ROZ"><span>Faktura rozliczeniowa (ROZ)</span></label>
       </div>
     </fieldset>
+    <p class="pole"><label for="zastepuje_zal">Zastępuje odrzuconą fakturę zaliczkową (ZAL)</label>
+    <select id="zastepuje_zal" name="zastepuje_zal"><option value="">Nie zastępuje żadnej</option>{% for o in zastepowane_zal %}<option value="{{ o.id }}">{{ o.etykieta }}</option>{% endfor %}</select></p>
+    <p class="pole"><label for="zastepuje_roz">Zastępuje odrzuconą fakturę rozliczeniową (ROZ)</label>
+    <select id="zastepuje_roz" name="zastepuje_roz"><option value="">Nie zastępuje żadnej</option>{% for o in zastepowane_roz %}<option value="{{ o.id }}">{{ o.etykieta }}</option>{% endfor %}</select></p>
+    <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_zmiane_daty" value="tak"> Potwierdzam inną datę sprzedaży niż na odrzuconej</label></p>
     <p class="pole"><label for="rok">Rok</label>
     <input type="number" id="rok" name="rok" value="{{ rok }}" required></p>
     {{ pole("nabywca_nip", "NIP nabywcy") }}
