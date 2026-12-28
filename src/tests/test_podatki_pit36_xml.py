@@ -1521,6 +1521,49 @@ def test_dziecko_odliczane_przez_malzonka_osobno_nie_wchodzi_do_ulgi_podatnika(c
         assert korzen.findall(f".//{NS_PIT_O}{nazwa}") == [], nazwa
 
 
+def test_pesel_dziecka_wpisany_tylko_u_malzonka_wraca_do_pit_o(conn: sqlite3.Connection):
+    # Dziecko podzielone 6 + 6 miesięcy: u podatnika bez PESEL-u, u małżonka z PESEL-em 15250100101. Cyfrę kontrolną
+    # liczę ręcznie: 1·1 + 5·3 + 2·7 + 5·9 + 0·1 + 1·3 + 0·7 + 0·9 + 1·1 + 0·3 = 79, 79 mod 10 = 9, 10 − 9 = 1.
+    # Rozliczenie osobne, dochód podatnika 50 000 zł i małżonka 40 000 zł, łącznie 90 000 zł, poniżej progu 112 000 zł.
+    # Ulga 92,67 zł × 6 = 556,02 zł. Wiersz P_E niesie PESEL z wpisu małżonka, bo to ten sam człowiek w obu wpisach.
+    _rok_z_przychodem(conn, "50000.00")
+    u_podatnika = _dziecko(id=1, miesiace=6)
+    u_malzonka = dataclasses.replace(
+        _dziecko(id=1, miesiace=6, odlicza=pit36_ulgi.ODLICZA_MALZONEK), pesel="15250100101"
+    )
+
+    xml = _xml_z_rozliczeniem(
+        conn,
+        stan=pit36_xml.STAN_MALZENSTWO,
+        malzonek_osobno=_osobno("40000.00"),
+        ulgi=_ulgi(dzieci=(u_podatnika, u_malzonka)),
+    )
+
+    pe = etree.fromstring(xml).findall(f".//{NS_PIT_O}P_E")
+    assert len(pe) == 1
+    assert pe[0].findtext(f"{NS_PIT_O}P_E1") == "15250100101"
+    assert pe[0].findtext(f"{NS_PIT_O}P_E2") is None
+    assert pe[0].findtext(f"{NS_PIT_O}P_E5") == "6"
+    assert pe[0].findtext(f"{NS_PIT_O}P_E7") == "556.02"
+
+
+def test_dziecko_odliczane_tylko_przez_malzonka_osobno_nie_daje_pit_o(conn: sqlite3.Connection):
+    # Jedyne dziecko odlicza małżonek rozliczający się osobno, podatnik nie ma innych ulg ani darowizn. Załącznik PIT/O
+    # składa każdy z rodziców za siebie, więc w zeznaniu podatnika go nie ma: brak Zalacznik_PIT_O i pola P_525.
+    _rok_z_przychodem(conn, "50000.00")
+
+    xml = _xml_z_rozliczeniem(
+        conn,
+        stan=pit36_xml.STAN_MALZENSTWO,
+        malzonek_osobno=_osobno("40000.00"),
+        ulgi=_ulgi(dzieci=(_dziecko(odlicza=pit36_ulgi.ODLICZA_MALZONEK),)),
+    )
+
+    korzen = etree.fromstring(xml)
+    assert korzen.findall(f".//{NS_PIT_O}Zalacznik_PIT_O") == []
+    assert korzen.findall(f".//{NS_PIT36}P_525") == []
+
+
 def _xml_z_stanem(
     conn: sqlite3.Connection,
     *,
