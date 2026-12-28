@@ -13146,8 +13146,9 @@ def dodaj_obnizenie_zobowiazania_vat(
     zrodlo_stopy: str,
     w_calosci_z_rachunku_vat: bool,
     kontekst: Kontekst,
-) -> int:
-    """Zapisuje zapłatę podatku z rachunku VAT przed terminem i liczy obniżenie S (art. 108d ust. 1)."""
+) -> uslugi_rachunek_vat.WynikObnizenia:
+    """Zapisuje zapłatę podatku z rachunku VAT przed terminem i liczy obniżenie S (art. 108d ust. 1). Wynik niesie
+    numer wpisu i uwagę o korekcie, gdy JPK za okres jest już przyjęty."""
     return uslugi_rachunek_vat.dodaj_obnizenie(
         cfg,
         conn,
@@ -13167,10 +13168,10 @@ def usun_obnizenie_zobowiazania_vat(
     *,
     obnizenie_id: int,
     kontekst: Kontekst,
-) -> None:
+) -> str:
     """Usuwa wpis obniżenia z art. 108d (pomyłka w okresie, stopie albo kwocie). Ta sama usługa co
-    `podatki rachunek-vat obnizenie-usun`; dawna treść zostaje w dzienniku."""
-    uslugi_rachunek_vat.usun_obnizenie(cfg, conn, kontekst=kontekst, obnizenie_id=obnizenie_id)
+    `podatki rachunek-vat obnizenie-usun`; dawna treść zostaje w dzienniku. Zwraca uwagę o korekcie albo pusty napis."""
+    return uslugi_rachunek_vat.usun_obnizenie(cfg, conn, kontekst=kontekst, obnizenie_id=obnizenie_id)
 
 
 def _liczba_calkowita(tekst: str, nazwa: str) -> int:

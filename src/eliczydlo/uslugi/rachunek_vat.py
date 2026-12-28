@@ -26,12 +26,14 @@ from eliczydlo.terminarz.swieta import ostatni_dzien_roboczy_przed
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rachunek_vat as podatki_rachunek_vat
+from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.wejscie import operacja
 
 __all__ = [
     "ObnizenieVat",
     "WniosekRachunekVat",
+    "WynikObnizenia",
     "brak_wlasnego_rachunku",
     "wlasny_rachunek_bez_waluty",
     "dodaj_obnizenie",
@@ -94,6 +96,22 @@ class ObnizenieVat:
     @property
     def nieaktualne(self) -> bool:
         return self.p_51_niezgodny is not None
+
+
+@dataclass(frozen=True)
+class WynikObnizenia:
+    """Zapisane obniżenie: numer wpisu i uwaga. Uwaga jest pusta, dopóki JPK za okres nie jest przyjęty przez urząd;
+    potem każda zmiana obniżenia idzie do korekty deklaracji, a program to mówi."""
+
+    id: int
+    uwaga: str
+
+
+def _uwaga_o_przyjetym_jpk(conn: sqlite3.Connection, klucz: str, co: str) -> str:
+    """Zdanie o korekcie, gdy urząd przyjął JPK za `klucz`: `co` to zapisane obniżenie albo usunięcie."""
+    if not rv_model.jpk_zlozony_za_okres(conn, klucz):
+        return ""
+    return f"JPK za {klucz} jest już przyjęty przez urząd, więc {co} trzeba wpisać w korekcie deklaracji (P_67)."
 
 
 def _data(tekst: str, pole: str) -> date:
@@ -291,7 +309,7 @@ def dodaj_obnizenie(
     stopa_procent: str,
     zrodlo_stopy: str,
     w_calosci_z_rachunku_vat: bool,
-) -> int:
+) -> WynikObnizenia:
     """Zapisuje zapłatę podatku z rachunku VAT przed terminem (art. 108d ust. 1) i liczy S. Termin zapłaty to
     termin deklaracji za okres (art. 103 ust. 1 ustawy o VAT, art. 12 § 5 OP). Stopę r wpisuje człowiek razem
     z jej źródłem, bo program nie ma stopy NBP. Obniżenie w złotych zaokrąglone jak w art. 108d ust. 2.
@@ -394,7 +412,7 @@ def dodaj_obnizenie(
             encja_id=id_nowy,
             dane_po={"okres": klucz, "dni": dni, "obnizenie": str(kwota_s)},
         )
-    return id_nowy
+    return WynikObnizenia(id=id_nowy, uwaga=_uwaga_o_przyjetym_jpk(conn, klucz, "zapisane obniżenie"))
 
 
 def _okres_rozliczeniowy(okres: str) -> tuple[int, int]:
@@ -452,9 +470,10 @@ def _p51_deklaracji(conn: sqlite3.Connection, klucz: str, kwartalny: bool) -> De
     return Decimal(wiersz[0])
 
 
-def usun_obnizenie(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, obnizenie_id: int) -> None:
+def usun_obnizenie(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, obnizenie_id: int) -> str:
     """Usuwa wpis obniżenia z art. 108d, np. przy pomyłce w okresie, stopie albo kwocie. Dawna treść zostaje
-    w dzienniku (`dane_przed`). Plik JPK z P_67 za ten okres trzeba wygenerować ponownie: wysłanego pliku ten krok nie zmienia."""
+    w dzienniku (`dane_przed`). Plik JPK z P_67 za ten okres trzeba wygenerować ponownie: wysłanego pliku ten krok nie zmienia.
+    Zwraca uwagę o korekcie, gdy JPK za okres jest już przyjęty, a pusty napis w pozostałych przypadkach."""
     with operacja(conn, kontekst), transakcja(conn):
         wiersz = conn.execute(
             "SELECT okres, zobowiazanie, data_zaplaty, termin, dni, stopa_procent, zrodlo_stopy, obnizenie "
@@ -483,6 +502,7 @@ def usun_obnizenie(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kon
                 "obnizenie": wiersz[7],
             },
         )
+    return _uwaga_o_przyjetym_jpk(conn, wiersz[0], "usunięcie obniżenia")
 
 
 def _p51_z_danych(cfg: Konfiguracja, conn: sqlite3.Connection, klucz: str, kwartalny: bool) -> Decimal | None:

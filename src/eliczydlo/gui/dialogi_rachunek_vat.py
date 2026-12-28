@@ -34,7 +34,7 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.powloka import zastosuj_wyglad_tabeli
 from eliczydlo.gui.watek_bazy import WatekBazy
-from eliczydlo.uslugi.rachunek_vat import ObnizenieVat, WniosekRachunekVat
+from eliczydlo.uslugi.rachunek_vat import ObnizenieVat, WniosekRachunekVat, WynikObnizenia
 
 _POL_LISTA_WNIOSKOW = "rachunek_vat_wnioski_lista"
 _POL_LISTA_OBNIZEN = "rachunek_vat_obnizenia_lista"
@@ -435,12 +435,15 @@ class DialogRachunekVat(QDialog):
         if id_polecenia == _POL_LISTA_OBNIZEN:
             self._wypelnij_obnizenia(cast("tuple[ObnizenieVat, ...]", wynik))
             return
-        komunikat = {
-            _POL_WNIOSEK: f"Zapisano wniosek nr {wynik}.",
-            _POL_POSTANOWIENIE: "Zapisano postanowienie.",
-            _POL_OBNIZENIE: f"Zapisano zapłatę z rachunku VAT nr {wynik}.",
-            _POL_USUN_OBNIZENIE: "Usunięto wpis obniżenia.",
-        }[str(id_polecenia)]
+        if id_polecenia == _POL_OBNIZENIE:
+            obnizenie = cast("WynikObnizenia", wynik)
+            komunikat = f"Zapisano zapłatę z rachunku VAT nr {obnizenie.id}. {obnizenie.uwaga}".strip()
+        else:
+            komunikat = {
+                _POL_WNIOSEK: f"Zapisano wniosek nr {wynik}.",
+                _POL_POSTANOWIENIE: "Zapisano postanowienie.",
+                _POL_USUN_OBNIZENIE: f"Usunięto wpis obniżenia. {wynik}".strip(),
+            }[str(id_polecenia)]
         self._komunikat.setText(komunikat)
         self.odswiez()
 

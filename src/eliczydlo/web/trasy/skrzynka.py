@@ -518,7 +518,8 @@ def rachunek_obnizenie_dodaj(
                 w_calosci_z_rachunku_vat=w_calosci_z_rachunku_vat == "tak",
                 kontekst=kon.kontekst("strona: zapłata z rachunku VAT przed terminem"),
             )
-            return {"tekst": f"Zapisano zapłatę z rachunku VAT nr {nowy} (okres {okres_vat})."}
+            tekst = f"Zapisano zapłatę z rachunku VAT nr {nowy.id} (okres {okres_vat})."
+            return {"tekst": f"{tekst} {nowy.uwaga}".strip()}
 
         odpowiedz, _stan = operacje.jednorazowo(
             kon.ust, "skrzynka_rachunek_obnizenie", token_operacji, wykonaj, odmowa_zwalnia_token=True,
@@ -542,13 +543,14 @@ def rachunek_obnizenie_usun(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            polecenia.usun_obnizenie_zobowiazania_vat(
+            uwaga = polecenia.usun_obnizenie_zobowiazania_vat(
                 kon.cfg,
                 kon.conn,
                 obnizenie_id=identyfikator,
                 kontekst=kon.kontekst("strona: usunięcie wpisu obniżenia z rachunku VAT"),
             )
-            return {"tekst": f"Usunięto wpis obniżenia nr {identyfikator}. Plik JPK z P_67 za ten okres trzeba wygenerować ponownie."}
+            tekst = f"Usunięto wpis obniżenia nr {identyfikator}. Plik JPK z P_67 za ten okres trzeba wygenerować ponownie."
+            return {"tekst": f"{tekst} {uwaga}".strip()}
 
         odpowiedz, _stan = operacje.jednorazowo(
             kon.ust, "skrzynka_rachunek_obnizenie_usun", token_operacji, wykonaj, odmowa_zwalnia_token=True,
