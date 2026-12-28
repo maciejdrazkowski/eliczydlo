@@ -335,6 +335,7 @@ def test_odrzucona_oś_odblokowuje_przycisk(qtbot, tmp_path, pomost_zadan):
             ekran._przycisk_os.click()
             ekran._pole_rok_os.setText("2027")
 
+        assert ekran._tabela_os.rowCount() == 0
         assert ekran._przycisk_os.isEnabled()
     finally:
         watek.zatrzymaj()
