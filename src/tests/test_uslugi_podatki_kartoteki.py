@@ -410,10 +410,12 @@ def test_zapisz_profil_kod_w_wykazie_nazwa_niezgodna_ma_ostrzezenie(tmp_path, co
         adres_urzedu="ul. Testowa 1",
     )
 
-    assert len(wynik.ostrzezenia) == 1
+    # Dwa ostrzeżenia: nazwa urzędu niezgodna z wykazem (pierwsze) i luka przed profilem od 1.01.2026.
+    assert len(wynik.ostrzezenia) == 2
     assert "1435" in wynik.ostrzezenia[0]
     assert "PIERWSZY URZĄD SKARBOWY WARSZAWA-ŚRÓDMIEŚCIE" in wynik.ostrzezenia[0]
     assert "US w Bolesławcu" in wynik.ostrzezenia[0]
+    assert "2026-09-01" in wynik.ostrzezenia[1]
 
 
 def test_zapisz_profil_kod_w_wykazie_nazwa_zgodna_bez_wzgledu_na_wielkosc_liter_brak_ostrzezenia(
@@ -434,7 +436,10 @@ def test_zapisz_profil_kod_w_wykazie_nazwa_zgodna_bez_wzgledu_na_wielkosc_liter_
         adres_urzedu="ul. Testowa 1",
     )
 
-    assert wynik.ostrzezenia == ()
+    # Start 1.01.2026, pierwszy profil od 1.09.2026: sierpień i wcześniej bez profilu. Nazwa urzędu zgodna z wykazem,
+    # więc jedynym ostrzeżeniem jest luka, a nie niezgodność nazwy.
+    assert len(wynik.ostrzezenia) == 1
+    assert "2026-09-01" in wynik.ostrzezenia[0] and "2026-01-01" in wynik.ostrzezenia[0]
 
 
 def test_zapisz_profil_kod_spoza_wykazu_brak_ostrzezenia_bo_nie_bylo_czego_sprawdzic(
@@ -458,7 +463,9 @@ def test_zapisz_profil_kod_spoza_wykazu_brak_ostrzezenia_bo_nie_bylo_czego_spraw
         adres_urzedu="ul. Testowa 1",
     )
 
-    assert wynik.ostrzezenia == ()
+    # Kod spoza wykazu nie daje ostrzeżenia o nazwie. Jedynym ostrzeżeniem jest luka przed pierwszym profilem.
+    assert len(wynik.ostrzezenia) == 1
+    assert "2026-09-01" in wynik.ostrzezenia[0]
 
 
 def test_zaplanuj_zmiane_profilu_kod_w_wykazie_nazwa_niezgodna_ma_ostrzezenie(tmp_path, conn, kontekst):
@@ -634,3 +641,26 @@ def test_popraw_bez_zmiany_formy_nie_mowi_o_dra(tmp_path, conn, kontekst):
     )
 
     assert wynik.ostrzezenia == ()
+
+
+def test_usluga_profil_od_startu_dopisany_przed_pozniejszym_dostaje_koniec(tmp_path, conn, kontekst):
+    """Start 1.01.2026 z konfiguracji. Profil liniowy od 1.09.2026, potem profil liniowy od startu. Usługa zapisu zamyka
+    nowy profil 31.08.2026 zamiast odmawiać nakładania. Oba profile zostają w kartotece."""
+    cfg = _cfg(tmp_path)
+    argumenty = dict(
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Pierwszy Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Testowa 1",
+    )
+    uslugi_podatki.zapisz_profil_podatkowy(cfg, conn, kontekst=kontekst, obowiazuje_od_tekst="2026-09-01", **argumenty)
+    uslugi_podatki.zapisz_profil_podatkowy(cfg, conn, kontekst=kontekst, obowiazuje_od_tekst="2026-01-01", **argumenty)
+    conn.commit()
+
+    profile = sorted(podatki_profil.lista(conn), key=lambda p: p.obowiazuje_od)
+    assert [(p.obowiazuje_od, p.obowiazuje_do) for p in profile] == [
+        (date(2026, 1, 1), date(2026, 8, 31)),
+        (date(2026, 9, 1), None),
+    ]

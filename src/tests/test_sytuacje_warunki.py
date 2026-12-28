@@ -73,14 +73,14 @@ def _stan_z_postepowaniami(postepowania, dzisiaj: date):
 
 
 def test_kontrola_trwa_pusty_rejestr_to_pytanie_nie_nie():
-    """Uwaga 16: pusty rejestr postępowań to brak wiedzy, więc fakt bez wartości i pytanie do człowieka."""
+    """Pusty rejestr postępowań to brak wiedzy, więc fakt bez wartości i pytanie do człowieka."""
     fakt = sw._kontrola_trwa(_stan_z_postepowaniami([], date(2026, 12, 23)), SimpleNamespace())
 
     assert fakt.wartosc is None
 
 
 def test_kontrola_trwa_liczy_sie_na_dzisiaj_a_nie_na_koniec_okresu():
-    """Uwaga 16: kontrola wszczęta w listopadzie i trwająca dziś jest „tak”, choć za październik by jej nie było."""
+    """Kontrola wszczęta w listopadzie i trwająca dziś jest „tak”, choć za październik by jej nie było."""
     wpis = SimpleNamespace(data_wszczecia=date(2026, 11, 10), data_zakonczenia=None)
 
     fakt = sw._kontrola_trwa(_stan_z_postepowaniami([wpis], date(2026, 12, 23)), SimpleNamespace())

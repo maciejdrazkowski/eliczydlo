@@ -580,6 +580,7 @@ def zapisz_wiersz_wplaty(
     dekret_id: int | None = None,
     kpir_wpis_id: int | None = None,
     okres_obrotowy_id: int | None = None,
+    zlozone_bez_tej_wplaty: bool = False,
 ) -> int:
     """Jedyna droga zapisu wiersza wpłaty: wiersz `wplata`, wpis `wplata_zapisana`
     w `dziennik_zdarzen` i wiązanie kopii dokumentu. Każda wpłata (zwykła z
@@ -614,6 +615,7 @@ def zapisz_wiersz_wplaty(
             "dokument_id": dokument_id,
             "dokument_ponownie_uzyty": ponownie_uzyty,
             "okres_obrotowy_id": okres_obrotowy_id,
+            **({"zlozone_bez_tej_wplaty": True} if zlozone_bez_tej_wplaty else {}),
         },
     )
     # Kopia przypięta do wpłaty nie jest dokumentem leżącym bez księgowania.
@@ -679,6 +681,7 @@ def zapisz_wplate(
     uwagi: str | None = None,
     plik: Path | None = None,
     okres_obrotowy_id: int | None = None,
+    zlozone_bez_tej_wplaty: bool = False,
 ) -> int:
     """Zapisuje wpłatę z napisów wpisanych w oknie albo w wierszu polecenia
 
@@ -715,13 +718,13 @@ def zapisz_wplate(
             okres=okres_oczyszczony,
             okres_obrotowy_id=okres_obrotowy_id,
         )
-        if zeznanie is not None:
+        if zeznanie is not None and not zlozone_bez_tej_wplaty:
             nazwa, rok = zeznanie
             raise NieprawidloweDaneError(
-                f"Nie zapisano wpłaty z datą {data_wplaty:%d.%m.%Y}: jest przed złożeniem zeznania {nazwa} za {rok} "
-                "i zmieniłaby jego kwoty.\n"
-                "CO ZROBIĆ: wpisz datę wpłaty nie wcześniejszą niż dzień złożenia zeznania; zmiana kwot złożonego "
-                "zeznania wymaga korekty poza programem.",
+                f"Nie zapisano wpłaty z datą {data_wplaty:%d.%m.%Y}: tej wpłaty nie ma w złożonym zeznaniu "
+                f"{nazwa} za {rok}.\n"
+                "CO ZROBIĆ: wpisz ją z prawdziwą datą po potwierdzeniu (`--zlozone-bez-tej-wplaty` w CLI; pole "
+                "potwierdzenia w oknie i na stronie) i złóż korektę; daty nie zmieniaj.",
                 kod="podatki.wplata_zlozone_zeznanie",
             )
         dokument_id: int | None = None
@@ -747,6 +750,7 @@ def zapisz_wplate(
             dokument_id=dokument_id,
             ponownie_uzyty=ponownie_uzyty,
             okres_obrotowy_id=okres_obrotowy_id,
+            zlozone_bez_tej_wplaty=zeznanie is not None and zlozone_bez_tej_wplaty,
         )
 
 
@@ -762,6 +766,7 @@ def zapisz_wplate_i_tytul(
     uwagi: str | None = None,
     plik: Path | None = None,
     okres_obrotowy_id: int | None = None,
+    zlozone_bez_tej_wplaty: bool = False,
 ) -> WynikZapisuWplaty:
     """`zapisz_wplate` i zdanie o tytule przelewu dla klientów: okno, strona i CLI
     pokazują to samo po zapisie (`WynikZapisuWplaty.zdanie`). Wpłata zapisuje się tak
@@ -777,14 +782,57 @@ def zapisz_wplate_i_tytul(
         uwagi=uwagi,
         plik=plik,
         okres_obrotowy_id=okres_obrotowy_id,
+        zlozone_bez_tej_wplaty=zlozone_bez_tej_wplaty,
     )
-    return _wynik_zapisu_wplaty(
+    data_wplaty = wplaty.parsuj_date_wplaty(data_tekst)
+    wynik = _wynik_zapisu_wplaty(
         cfg,
         conn,
         id_wplaty,
         rodzaj=rodzaj,
         okres=okres.strip(),
-        data_wplaty=wplaty.parsuj_date_wplaty(data_tekst),
+        data_wplaty=data_wplaty,
+    )
+    dopiski: list[str] = []
+    zeznanie = (
+        _zeznanie_obejmujace_wplate(
+            conn, rodzaj=rodzaj, data_wplaty=data_wplaty, okres=okres.strip(), okres_obrotowy_id=okres_obrotowy_id
+        )
+        if zlozone_bez_tej_wplaty
+        else None
+    )
+    if zeznanie is not None:
+        nazwa, rok = zeznanie
+        dopiski.append(
+            f"Wpłata wchodzi do złożonego zeznania {nazwa} za {rok}, więc zmienia jego zaliczki: złóż korektę "
+            "zeznania poza programem. Tej wpłaty nie da się potem usunąć."
+        )
+    ostrzezenie = ostrzezenie_powtorki_wplaty(
+        conn, id_wplaty=id_wplaty, rodzaj=rodzaj, okres=okres.strip(), kwota=parsuj_kwote(kwota_tekst)
+    )
+    if ostrzezenie is not None:
+        dopiski.append(ostrzezenie)
+    if not dopiski:
+        return wynik
+    return WynikZapisuWplaty(
+        id=wynik.id, tytul_przelewu=wynik.tytul_przelewu, zdanie=" ".join((wynik.zdanie, *dopiski))
+    )
+
+
+def ostrzezenie_powtorki_wplaty(
+    conn: sqlite3.Connection, *, id_wplaty: int, rodzaj: str, okres: str, kwota: Decimal
+) -> str | None:
+    """Zdanie po zapisie, gdy ta sama wpłata (rodzaj, okres i kwota) jest już w ewidencji, np. z wyciągu. Wskazuje
+    najwcześniejszy wpis i jego datę. Zapisu nie cofa: dwie równe raty są możliwe. `None`, gdy takiej wpłaty nie ma."""
+    powtorki = [
+        w for w in wplaty.lista(conn, rodzaj=rodzaj) if w.id != id_wplaty and w.okres == okres and w.kwota == kwota
+    ]
+    if not powtorki:
+        return None
+    pierwsza = min(powtorki, key=lambda w: w.id)
+    return (
+        f"Taka sama wpłata jest już wpisana: wpis #{pierwsza.id} z datą {pierwsza.data_wplaty.isoformat()}. "
+        "Jeśli to ten sam przelew, usuń jedną z dwóch wpłat; dwie równe raty są możliwe, więc program zapisał obie."
     )
 
 
@@ -985,26 +1033,13 @@ def _zeznanie_obejmujace_wplate(
 
 
 def _sprawdz_usuniecie_wplaty(conn: sqlite3.Connection, wplata: wplaty.Wplata) -> None:
-    """Odmawia usunięcia wpłaty z dołączonym potwierdzeniem przelewu, wchodzącej do złożonego
-    zeznania rocznego, z wpisem KPiR albo będącej ratą okresu, którego inna rata ma wpis KPiR.
-    Wpłatę z dekretem zapłaty odmowa nie obejmuje: jej usunięcie idzie razem z storno dekretu
-    (`_stornuj_dekret_wplaty`).
+    """Odmawia usunięcia wpłaty wchodzącej do złożonego zeznania rocznego, z wpisem KPiR albo będącej
+    ratą okresu, którego inna rata ma wpis KPiR. Potwierdzenie przelewu nie blokuje usunięcia: potwierdzenie
+    zostaje w rejestrze dokumentów (`_odepnij_potwierdzenia_wplaty`). Wpłatę z dekretem zapłaty odmowa nie
+    obejmuje: jej usunięcie idzie razem z storno dekretu (`_stornuj_dekret_wplaty`).
 
-    Zamknięcie miesiąca KPiR tego nie zmienia: wpłata jest zdarzeniem kasowym, a nie zapisem
-    księgi. Potwierdzenie to dowód zapłaty. Wpłata z nim nie znika z rejestru, bo sprawdza się
-    zarówno `wplata.dokument_id` (plik przy zapisie), jak każde powiązanie dokumentu z wpłatą
-    (`dokument.encja_*`). Odmowa podaje, co zrobić: zmianę zeznania robi się korektą poza programem.
+    Zamknięcie miesiąca KPiR tego nie zmienia: wpłata jest zdarzeniem kasowym, a nie zapisem księgi.
     """
-    if wplata.dokument_id is not None or bool(
-        dokumenty_model.po_encji(conn, encja_typ="wplata", encja_id=wplata.id)
-    ):
-        raise NieprawidloweDaneError(
-            f"Wpłata {wplata.id} ma dołączone potwierdzenie przelewu (plik). Program nie usuwa ani "
-            "nie cofa wpłaty z potwierdzeniem, bo potwierdzenie jest dowodem zapłaty.\n"
-            "CO ZROBIĆ: wpłata zostaje w rejestrze; błędną kwotę albo okres poprawia się korektą "
-            "zeznania poza programem, jeśli wpłata weszła do złożonego zeznania.",
-            kod="podatki.wplata_z_potwierdzeniem",
-        )
     zeznanie = _zeznanie_obejmujace_wplate(
         conn,
         rodzaj=wplata.rodzaj,
@@ -1052,6 +1087,21 @@ def _sprawdz_usuniecie_wplaty(conn: sqlite3.Connection, wplata: wplaty.Wplata) -
             "CO ZROBIĆ: wpłata zostaje w rejestrze. Wpis KPiR okresu zostaje, więc raty nie usuwa się osobno.",
             kod="podatki.wplata_rata_okresu_z_wpisem",
         )
+
+
+_ZDANIE_PLIK_ZOSTAJE = (
+    "Potwierdzenie przelewu (plik) zostało w rejestrze dokumentów. Przypiąć je można, dołączając ten sam plik "
+    "przy wpisywaniu poprawnej wpłaty: `podatki wplata dodaj --plik`."
+)
+
+
+def _odepnij_potwierdzenia_wplaty(conn: sqlite3.Connection, wplata: wplaty.Wplata) -> bool:
+    """Zdejmuje powiązanie potwierdzenia przelewu z usuwaną wpłatą. Plik zostaje w rejestrze dokumentów, bo to
+    dowód zapłaty, który można przypiąć do poprawnej wpłaty. Zwraca `True`, gdy wpłata miała potwierdzenie."""
+    dokumenty = dokumenty_model.po_encji(conn, encja_typ="wplata", encja_id=wplata.id)
+    for dokument in dokumenty:
+        dokumenty_model.odwiaz(conn, dokument.id)
+    return wplata.dokument_id is not None or bool(dokumenty)
 
 
 def _stornuj_dekret_wplaty(cfg: Konfiguracja, conn: sqlite3.Connection, wplata: wplaty.Wplata) -> None:
@@ -1108,6 +1158,7 @@ def usun_wplate(
     w terminie. Zwraca zdanie o nkup (przywrócony albo co zrobić), a `None`, gdy nie ma czego przywracać. `dzisiaj`
     to dzień przywrócenia, domyślnie dziś."""
     zdanie: str | None = None
+    plik_zostaje = False
     with operacja(conn, kontekst), transakcja(conn):
         # Odczyt wewnątrz transakcji: stan, który trafia do `dane_przed`,
         # to stan z chwili usunięcia, nie sprzed `BEGIN IMMEDIATE`.
@@ -1136,6 +1187,7 @@ def usun_wplate(
                 # Cofnięcie w jednej transakcji: storno dekretu zapłaty, potem usunięcie wiersza
                 # wpłaty, czyli zdjęcie powiązania. Odmowa w zamkniętym okresie przerywa całość.
                 _stornuj_dekret_wplaty(cfg, conn, istniejaca)
+            plik_zostaje = _odepnij_potwierdzenia_wplaty(conn, istniejaca)
         wplaty.usun(conn, id_wplaty)
         dziennik.zapisz(
             conn,
@@ -1162,6 +1214,8 @@ def usun_wplate(
             zdanie = uslugi_place.przywroc_nkup_po_usunieciu_wplaty(
                 cfg, conn, kontekst=kontekst, wplata=istniejaca, dzisiaj=dzisiaj or date.today()
             )
+    if plik_zostaje:
+        zdanie = f"{zdanie} {_ZDANIE_PLIK_ZOSTAJE}" if zdanie else _ZDANIE_PLIK_ZOSTAJE
     return zdanie
 
 
@@ -2562,6 +2616,7 @@ def zapisz_profil_podatkowy(
         blad=NieprawidloweDaneError,
         nazwa_pola="Obowiązuje od",
     )
+    start = cfg.data_rozpoczecia
     with operacja(conn, kontekst), transakcja(conn):
         id_nowy = podatki_profil.zapisz(
             conn,
@@ -2579,6 +2634,7 @@ def zapisz_profil_podatkowy(
             zaliczki_sposob=zaliczki_sposob,
             posrednik_art2pkt25b=posrednik_art2pkt25b,
             wczesniejsza_dzialalnosc=wczesniejsza_dzialalnosc,
+            od_dzialalnosci=start,
         )
         dziennik.zapisz(
             conn,
@@ -2593,7 +2649,19 @@ def zapisz_profil_podatkowy(
             },
         )
     ostrzezenia = _ostrzezenia_urzedu_profilu(cfg, kod_urzedu_skarbowego, nazwa_urzedu)
+    najwczesniejszy = podatki_profil.lista(conn)[-1]
+    if najwczesniejszy.obowiazuje_od > start:
+        ostrzezenia = (*ostrzezenia, _ostrzezenie_luki_przed_pierwszym_profilem(start, najwczesniejszy.obowiazuje_od))
     return WynikZapisuProfilu(profil_id=id_nowy, ostrzezenia=ostrzezenia)
+
+
+def _ostrzezenie_luki_przed_pierwszym_profilem(start: date, pierwszy: date) -> str:
+    """Miesiące od dnia rozpoczęcia działalności do pierwszego profilu nie mają profilu. Program nie zakłada go sam:
+    mówi, od której daty profil jest, a brakujący okres trzeba uzupełnić profilem od startu."""
+    return (
+        f"Najwcześniejszy profil zaczyna się {pierwszy.isoformat()}, a działalność od {start.isoformat()}. "
+        "Dni między tymi datami nie są objęte profilem; program nie zakłada go sam."
+    )
 
 
 
@@ -3179,6 +3247,74 @@ def zapisz_okres_ubezpieczenia(
         return id_nowy
 
 
+def _pokrycie_miesiaca(miesiac: str, okres: tuple[date | None, date | None]) -> tuple[date, date] | None:
+    """Dni miesiąca `RRRR-MM` objęte okresem wspólnika `(od, do)` jako przedział `(pierwszy, ostatni)` albo `None`, gdy
+    okres miesiąca nie dotyka. `od` równe `None` to pusty zakres. Przedział zmienia się przy każdym przesunięciu
+    początku albo końca w obrębie miesiąca, także wtedy, gdy miesiąc pozostaje tylko częściowo objęty."""
+    od, do = okres
+    if od is None:
+        return None
+    pierwszy = date.fromisoformat(f"{miesiac}-01")
+    ostatni = pierwszy.replace(day=calendar.monthrange(pierwszy.year, pierwszy.month)[1])
+    if od > ostatni or (do is not None and do < pierwszy):
+        return None
+    return (max(od, pierwszy), ostatni if do is None else min(do, ostatni))
+
+
+def _miesiace_zmiany_pokrycia(
+    conn: sqlite3.Connection,
+    *,
+    stary: tuple[date | None, date | None],
+    nowy: tuple[date | None, date | None],
+) -> tuple[str, ...]:
+    """Rozliczone miesiące, których pokrycie okresem wspólnika się zmienia. Zapis ma pusty stary zakres, zamknięcie
+    stary zakres otwarty, usunięcie pusty nowy. Taki miesiąc z wpłatą albo złożoną DRA idzie do korekty."""
+    poczatki = [od for od, _ in (stary, nowy) if od is not None]
+    if not poczatki:
+        return ()
+    rozliczone = podatki_ubezpieczenie.miesiace_rozliczone_wspolnika(conn, od=min(poczatki), do=None)
+    return tuple(
+        miesiac
+        for miesiac in rozliczone
+        if _pokrycie_miesiaca(miesiac, stary) != _pokrycie_miesiaca(miesiac, nowy)
+    )
+
+
+def _odmowa_bez_korekty_wspolnika(miesiace: tuple[str, ...]) -> NieprawidloweDaneError:
+    """Zmiana okresu wspólnika, która przelicza rozliczone miesiące, idzie tylko z potwierdzeniem korekty DRA za nie.
+    Treść jak przy składkach właściciela, z zapisem o okresie wspólnika. Bez potwierdzenia nic w bazie się nie zmienia."""
+    return NieprawidloweDaneError(
+        f"Zmiana okresu wspólnika przelicza rozliczone miesiące {', '.join(miesiace)} (wpłacona składka albo złożona "
+        "DRA), więc wymaga potwierdzenia korekty DRA za te miesiące (`--potwierdzam-korekte-dra` w CLI; pole "
+        "potwierdzenia w oknie i na stronie). Bez potwierdzenia nic się nie zmienia.",
+        kod="podatki.korekta_dra_bez_potwierdzenia",
+    )
+
+
+def _uwagi_zmiany_okresu(cfg: Konfiguracja, conn: sqlite3.Connection, miesiace: tuple[str, ...]) -> tuple[str, ...]:
+    """Zdania do zapisu po zmianie okresu wspólnika, już po commicie: korekta DRA za przeliczone miesiące oraz
+    ostrzeżenia, gdy DRA niezłożonego miesiąca nie udało się oznaczyć jako nieaktualną. Program korekty nie składa."""
+    if not miesiace:
+        return ()
+    # Import leniwy: `uslugi.zus` przez `uslugi.kpir` i `rozliczenie` wraca do tego modułu.
+    from eliczydlo.uslugi import zus as uslugi_zus
+
+    uwagi = [f"Za miesiące {', '.join(miesiace)} trzeba złożyć korektę DRA; program jej nie składa."]
+    for miesiac in miesiace:
+        if zlozenia_model.czy_zlozono(
+            conn, kanal=uslugi_zus.KANAL_ZLOZENIA, rodzaj=uslugi_zus.RODZAJ_ZLOZENIA, okres=miesiac
+        ):
+            continue
+        for sciezka in uslugi_zus.pliki_dra_za_okres(cfg, miesiac):
+            if sciezka.is_file():
+                uwagi.extend(uslugi_zus.oznacz_plik_dra_nieaktualny(sciezka))
+    return tuple(uwagi)
+
+
+def _okres_wspolnika_o_id(conn: sqlite3.Connection, okres_id: int) -> podatki_wspolnik.OkresWspolnika | None:
+    return next((o for o in podatki_wspolnik.okresy(conn) if o.id == okres_id), None)
+
+
 def zapisz_okres_wspolnika(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3187,7 +3323,8 @@ def zapisz_okres_wspolnika(
     obowiazuje_od_tekst: str,
     obowiazuje_do_tekst: str | None,
     tytul_skladek_tekst: str = "",
-) -> int:
+    potwierdzam_korekte_dra: bool = False,
+) -> tuple[int, tuple[str, ...]]:
     """`podatki wspolnik-okres`, okno i strona: wpis spółki do KRS jedynego wspólnika w kartotece właściciela.
     Data wykreślenia jest pusta, dopóki spółka istnieje. Tytuł składek (`jdg`, `wspolnik`) jest pusty, dopóki
     nie wybrano go przy zbiegu. Odmowa bez JDG w kartotece (`podatki.wspolnik`)."""
@@ -3201,6 +3338,9 @@ def zapisz_okres_wspolnika(
         else None
     )
     tytul_skladek = tytul_skladek_tekst.strip() or None
+    do_korekty = _miesiace_zmiany_pokrycia(conn, stary=(None, None), nowy=(obowiazuje_od, obowiazuje_do))
+    if do_korekty and not potwierdzam_korekte_dra:
+        raise _odmowa_bez_korekty_wspolnika(do_korekty)
     with operacja(conn, kontekst), transakcja(conn):
         id_nowy = podatki_wspolnik.zapisz_okres(
             conn, obowiazuje_od=obowiazuje_od, obowiazuje_do=obowiazuje_do, tytul_skladek=tytul_skladek
@@ -3214,9 +3354,10 @@ def zapisz_okres_wspolnika(
                 "obowiazuje_od": obowiazuje_od.isoformat(),
                 "obowiazuje_do": obowiazuje_do.isoformat() if obowiazuje_do is not None else None,
                 "tytul_skladek": tytul_skladek,
+                "miesiace_do_korekty_dra": list(do_korekty),
             },
         )
-        return id_nowy
+    return id_nowy, _uwagi_zmiany_okresu(cfg, conn, do_korekty)
 
 
 def ustaw_tytul_skladek_wspolnika(
@@ -3422,12 +3563,21 @@ def zamknij_okres_wspolnika(
     *,
     kontekst: Kontekst,
     obowiazuje_do_tekst: str,
-) -> int:
+    potwierdzam_korekte_dra: bool = False,
+) -> tuple[int, tuple[str, ...]]:
     """`podatki wspolnik-zamknij`, okno i strona: wykreślenie z KRS w okresie wspólnika, który trwa."""
     uslugi_kpir.wymagaj_kpir(cfg)
     obowiazuje_do = _parsuj_date_pola(
         obowiazuje_do_tekst, blad=NieprawidloweDaneError, nazwa_pola="Wykreślenie z KRS"
     )
+    otwarty = next((o for o in podatki_wspolnik.okresy(conn) if o.obowiazuje_do is None), None)
+    do_korekty: tuple[str, ...] = ()
+    if otwarty is not None and obowiazuje_do >= otwarty.obowiazuje_od:
+        do_korekty = _miesiace_zmiany_pokrycia(
+            conn, stary=(otwarty.obowiazuje_od, None), nowy=(otwarty.obowiazuje_od, obowiazuje_do)
+        )
+    if do_korekty and not potwierdzam_korekte_dra:
+        raise _odmowa_bez_korekty_wspolnika(do_korekty)
     with operacja(conn, kontekst), transakcja(conn):
         id_okresu = podatki_wspolnik.zamknij_okres(conn, obowiazuje_do=obowiazuje_do)
         dziennik.zapisz(
@@ -3435,9 +3585,9 @@ def zamknij_okres_wspolnika(
             operacja="okres_wspolnika_zamkniety",
             encja="okres_wspolnika",
             encja_id=id_okresu,
-            dane_po={"obowiazuje_do": obowiazuje_do.isoformat()},
+            dane_po={"obowiazuje_do": obowiazuje_do.isoformat(), "miesiace_do_korekty_dra": list(do_korekty)},
         )
-        return id_okresu
+    return id_okresu, _uwagi_zmiany_okresu(cfg, conn, do_korekty)
 
 
 def popraw_okres_wspolnika(
@@ -3448,7 +3598,8 @@ def popraw_okres_wspolnika(
     okres_id: int,
     obowiazuje_od_tekst: str,
     obowiazuje_do_tekst: str,
-) -> int:
+    potwierdzam_korekte_dra: bool = False,
+) -> tuple[int, tuple[str, ...]]:
     """`podatki wspolnik-popraw`, okno i strona: poprawa dat okresu wspólnika po błędnym wpisie. Odmawia, gdy za ten
     okres przygotowano ZUA/ZZA/ZWUA albo złożono DRA (`podatki_wspolnik.popraw_okres`). Pusta data wykreślenia to okres trwający."""
     uslugi_kpir.wymagaj_kpir(cfg)
@@ -3460,6 +3611,14 @@ def popraw_okres_wspolnika(
         if obowiazuje_do_tekst.strip()
         else None
     )
+    przed = _okres_wspolnika_o_id(conn, okres_id)
+    do_korekty: tuple[str, ...] = ()
+    if przed is not None:
+        do_korekty = _miesiace_zmiany_pokrycia(
+            conn, stary=(przed.obowiazuje_od, przed.obowiazuje_do), nowy=(obowiazuje_od, obowiazuje_do)
+        )
+    if do_korekty and not potwierdzam_korekte_dra:
+        raise _odmowa_bez_korekty_wspolnika(do_korekty)
     with operacja(conn, kontekst), transakcja(conn):
         id_okresu = podatki_wspolnik.popraw_okres(
             conn, okres_id=okres_id, obowiazuje_od=obowiazuje_od, obowiazuje_do=obowiazuje_do
@@ -3472,16 +3631,31 @@ def popraw_okres_wspolnika(
             dane_po={
                 "obowiazuje_od": obowiazuje_od.isoformat(),
                 "obowiazuje_do": obowiazuje_do.isoformat() if obowiazuje_do is not None else None,
+                "miesiace_do_korekty_dra": list(do_korekty),
             },
         )
-        return id_okresu
+    return id_okresu, _uwagi_zmiany_okresu(cfg, conn, do_korekty)
 
 
 def usun_okres_wspolnika(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int
-) -> int:
-    """`podatki wspolnik-usun`, okno i strona: usunięcie okresu wpisanego przez pomyłkę. Te same odmowy co poprawka."""
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int,
+    potwierdzam_korekte_dra: bool = False,
+) -> tuple[int, tuple[str, ...]]:
+    """`podatki wspolnik-usun`, okno i strona: usunięcie okresu wpisanego przez pomyłkę. Te same odmowy co poprawka.
+    Usunięcie kasuje pokrycie rozliczonych miesięcy, więc idzie z tą samą bramką korekty DRA co zapis."""
     uslugi_kpir.wymagaj_kpir(cfg)
+    przed = _okres_wspolnika_o_id(conn, okres_id)
+    do_korekty: tuple[str, ...] = ()
+    if przed is not None:
+        do_korekty = _miesiace_zmiany_pokrycia(
+            conn, stary=(przed.obowiazuje_od, przed.obowiazuje_do), nowy=(None, None)
+        )
+    if do_korekty and not potwierdzam_korekte_dra:
+        raise _odmowa_bez_korekty_wspolnika(do_korekty)
     with operacja(conn, kontekst), transakcja(conn):
         id_okresu = podatki_wspolnik.usun_okres(conn, okres_id=okres_id)
         dziennik.zapisz(
@@ -3489,9 +3663,9 @@ def usun_okres_wspolnika(
             operacja="okres_wspolnika_usuniety",
             encja="okres_wspolnika",
             encja_id=id_okresu,
-            dane_po={"okres_id": id_okresu},
+            dane_po={"okres_id": id_okresu, "miesiace_do_korekty_dra": list(do_korekty)},
         )
-        return id_okresu
+    return id_okresu, _uwagi_zmiany_okresu(cfg, conn, do_korekty)
 
 
 def lista_okresow_wspolnika(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[podatki_wspolnik.OkresWspolnika, ...]:
