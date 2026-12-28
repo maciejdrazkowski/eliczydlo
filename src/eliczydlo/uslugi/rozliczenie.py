@@ -5671,6 +5671,8 @@ class PodsumowanieZamkniecia:
     #: ekran nie sprawdza obchodzalności sam. `problemy_obchodzalne` to te blokady; pusta, gdy furtki nie ma.
     furtka: bool = False
     problemy_obchodzalne: tuple[Problem, ...] = ()
+    #: Zdanie dla pustego miesiąca (stan 3): dla ryczałtu o ewidencji przychodów, dla ksiąg o wpisach KPiR.
+    powod_pustego: str = ""
 
 
 def _katalog_konfiguracji(cfg: Konfiguracja, klucz: str) -> Path | None:
@@ -6018,7 +6020,8 @@ def _podsumowanie_zamkniecia_z_bazy(
 
     ## Stan 3 („pusty pierwotny”) nie jest odmową
 
-    `pusty` mówi tylko, że `kpir.widok.miesiace_dostepne` nie zna tego
+    `pusty` mówi tylko, że dla ryczałtu ewidencja nie ma przychodu w miesiącu, a dla ksiąg
+    `kpir.widok.miesiace_dostepne` nie zna tego
     okresu. Zamknięcie miesiąca BEZ wpisów jest technicznie możliwe i
     bywa prawdziwą czynnością (miesiąc bez zdarzeń też trzeba
     zapieczętować), więc ta flaga NIE wchodzi do `mozna_zamknac` —
@@ -6076,8 +6079,10 @@ def _podsumowanie_zamkniecia_z_bazy(
                 for wiersz in uslugi_ryczalt.ewidencja(conn, rok).wiersze
             }
             pusty = okres not in miesiace_ewidencji
+            powod_pustego = f"Brak przychodów w ewidencji ryczałtu za {okres} — nie ma czego zamykać."
         else:
             pusty = okres not in kpir_widok.miesiace_dostepne(conn, rok)
+            powod_pustego = f"Brak wpisów KPiR w {okres} — nie ma czego zamykać."
         wersja_regul = rejestr_regul.wersja_regul(date(rok, miesiac, 1))
 
     blokujace = tuple(p for p in stan.problemy if p.blokuje_zamkniecie)
@@ -6106,6 +6111,7 @@ def _podsumowanie_zamkniecia_z_bazy(
         zamknieto_ts=zamknieto_ts,
         poza_zakresem_ksiegi=stan.poza_zakresem_ksiegi,
         pusty=pusty,
+        powod_pustego=powod_pustego,
         ostrzezenie_regul=ostrzezenie_regul,
         kwoty_dec=kwoty_dec,
         razem=razem,

@@ -640,9 +640,7 @@ class EkranZamkniecieKrok7(QWidget):
         elif podsumowanie.pusty:
             # Stan 3. Osobno od stanu 4, bo „nie ma czego zamykać" i „to
             # nie ten okres" wymagają od właściciela innych działań.
-            zdania.append(
-                f"Brak wpisów KPiR w {podsumowanie.okres} — nie ma czego zamykać."
-            )
+            zdania.append(podsumowanie.powod_pustego)
         self._zdanie_stanu.setText("\n".join(zdania))
 
         # Stan 9 — pas ostrzegawczy; NIE wyłącza przycisku.
