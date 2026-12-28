@@ -511,7 +511,7 @@ def test_korekta_z_przelomu_roku_eksportuje_oba_lata(spolka, ksef, monkeypatch) 
         przyczyna="zwiększenie zamówienia",
         typ_korekty=1,
         data_wystawienia=date(2028, 1, 15),
-        termin_platnosci=_TERMIN,
+        termin_platnosci=date(2028, 2, 14),
         dzisiaj=date(2028, 1, 15),
         http=ksef,
         przyczyna_od_wystawienia=True,
