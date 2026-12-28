@@ -182,7 +182,7 @@ def podglad_dra_rca(request: Request, okres: str = Form(""), stanowiska_fep: str
     okres_rca = okres_formularza(okres)
     with otworz(request, EKRAN) as kon:
         try:
-            wynik = polecenia.podglad_dra_kedu(
+            wynik = polecenia.podglad_dra_rca_kedu(
                 kon.cfg,
                 kon.conn,
                 okres_rca,
@@ -236,8 +236,8 @@ def pobierz_dra_rca(
     stanowiska_fep: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
-    """Oddaje plik DRA i RCA zapisany na nowo tą samą funkcją; inny SHA-256 niż
-    na wydruku to 409 z nowym wydrukiem zamiast pliku."""
+    """Oddaje plik DRA i RCA, który płatnik widział na wydruku. Zmiana danych od podglądu daje 409 przed zapisem:
+    plik na dysku zostaje nietknięty."""
     okres_rca = okres_formularza(okres)
     if not SKROT_SHA256.fullmatch(sha256):
         raise HTTPException(status_code=400, detail="Zły skrót SHA-256 pliku.")
@@ -250,23 +250,11 @@ def pobierz_dra_rca(
                 okres_rca,
                 kontekst=kon.kontekst(f"strona: pobranie pliku DRA i RCA za {okres_rca}"),
                 stanowiska_fep_tekst=stanowiska_fep,
+                oczekiwany_sha256=sha256,
             )
         except ODMOWY_DOMENOWE as blad:
             odmowa = odmowa_xml(blad, wstep=_ODMOWA, polecenie_cli="zus dra-rca-kedu")
             return _strona_pliku(request, kon, okres_rca, blad=odmowa, status=409, stanowiska_fep=stanowiska_fep)
-        if wynik.sha256 != sha256:
-            return _strona_pliku(
-                request,
-                kon,
-                okres_rca,
-                wynik=wynik,
-                blad=(
-                    "Dane zmieniły się od wygenerowania pliku (inny SHA-256) — plik zapisano na nowo. "
-                    "Sprawdź wydruk kontrolny poniżej i pobierz plik jeszcze raz."
-                ),
-                status=409,
-                stanowiska_fep=stanowiska_fep,
-            )
         return odpowiedz_plikiem(wynik.sciezka, korzenie=dozwolone_korzenie(kon.cfg))
 
 

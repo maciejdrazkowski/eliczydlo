@@ -606,6 +606,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "podglad_dra_kedu",
     "zapisz_dra_kedu",
     "zapisz_dra_rca_kedu",
+    "podglad_dra_rca_kedu",
     "zapisz_informacje_pit11",
     "zapisz_jpk_ewp",
     "zapisz_ekwiwalent_urlopu_listy",

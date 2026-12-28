@@ -13475,6 +13475,7 @@ def zapisz_dra_kedu(
     *,
     kontekst: Kontekst,
     korekta: bool = False,
+    stanowiska_fep_tekst: str = "",
     oczekiwany_sha256: str | None = None,
 ) -> uslugi_zus.PlikDraKedu | uslugi_zus.PlikDraRcaKedu:
     """Plik KEDU 5.7 z deklaracją ZUS DRA za `okres` ('RRRR-MM') dla okna i
@@ -13485,8 +13486,14 @@ def zapisz_dra_kedu(
     wychodzi wyjątkiem domenowym bez pliku. Operacja lokalna, bez kolejki. `korekta=True` zapisuje
     korektę z numerem o jeden wyższym niż ostatnia złożona deklaracja (okno i strona pokazują to pole).
     `oczekiwany_sha256` to skrót z podglądu: gdy dane się zmieniły, zapis odmawia bez pliku."""
-    return uslugi_zus.dra_kedu(
-        cfg, conn, okres, dzis=date.today(), korekta=korekta, oczekiwany_sha256=oczekiwany_sha256
+    return uslugi_zus.zapisz_dra(
+        cfg,
+        conn,
+        okres,
+        dzis=date.today(),
+        korekta=korekta,
+        stanowiska_fep_tekst=stanowiska_fep_tekst,
+        oczekiwany_sha256=oczekiwany_sha256,
     )
 
 
@@ -13830,6 +13837,22 @@ def zapisz_dra_rca_kedu(
         dzis=date.today(),
         stanowiska_fep_tekst=stanowiska_fep_tekst,
         oczekiwany_sha256=oczekiwany_sha256,
+    )
+
+
+def podglad_dra_rca_kedu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kontekst: Kontekst,
+    stanowiska_fep_tekst: str = "",
+) -> uslugi_zus.PlikDraRcaKedu:
+    """Pokazanie DRA płatnika z osobami zgłoszonymi bez zapisu pliku, dla panelu „DRA i RCA płatnika” (okno i strona).
+    Odmowa (brak osób, brak listy, VIII.02) jest ta sama co przy zapisie. Zapis z `oczekiwany_sha256` tego podglądu
+    idzie przez `zapisz_dra_rca_kedu`."""
+    return uslugi_zus.dra_rca_kedu_platnika(
+        cfg, conn, okres, dzis=date.today(), stanowiska_fep_tekst=stanowiska_fep_tekst, zapisz=False
     )
 
 

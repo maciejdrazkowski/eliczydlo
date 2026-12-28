@@ -69,7 +69,7 @@ class PanelDraKedu(QGroupBox):
         self._przycisk_zapisu = QPushButton("Zapisz plik KEDU")
         self._przycisk_zapisu.setObjectName("dra_kedu_zapisz")
         self._przycisk_zapisu.setEnabled(False)
-        self._podglad_okres = ""
+        self._wysylany: tuple[str, bool, str] = ("", False, "")
         self._podglad_sha256 = ""
         self._korekta = QCheckBox("korekta złożonej DRA (numer następny)")
         self._korekta.setObjectName("dra_kedu_korekta")
@@ -77,9 +77,17 @@ class PanelDraKedu(QGroupBox):
             "Zaznacz, gdy DRA za ten miesiąc jest już złożona, a dane się zmieniły: plik dostanie numer o jeden wyższy."
         )
 
+        self._pole_stanowisk = QLineEdit()
+        self._pole_stanowisk.setObjectName("dra_kedu_stanowiska_fep")
+        self._pole_stanowisk.setToolTip(
+            "VIII.02: liczba stanowisk w szczególnych warunkach. Wymagana, gdy są pracownicy z FEP; pusta, gdy nie ma."
+        )
+
         uklad_akcji = QHBoxLayout()
         uklad_akcji.addWidget(QLabel("Miesiąc (RRRR-MM):"))
         uklad_akcji.addWidget(self._pole_okres)
+        uklad_akcji.addWidget(QLabel("Stanowiska FEP (VIII.02):"))
+        uklad_akcji.addWidget(self._pole_stanowisk)
         uklad_akcji.addWidget(self._korekta)
         uklad_akcji.addWidget(self._przycisk)
         uklad_akcji.addWidget(self._przycisk_zapisu)
@@ -147,6 +155,9 @@ class PanelDraKedu(QGroupBox):
 
         self._przycisk.clicked.connect(self._pokaz_plik)
         self._przycisk_zapisu.clicked.connect(self._zapisz_plik)
+        self._pole_okres.textChanged.connect(self._pola_zmienione)
+        self._pole_stanowisk.textChanged.connect(self._pola_zmienione)
+        self._korekta.toggled.connect(self._pola_zmienione)
         self._przycisk_odnotuj.clicked.connect(self._odnotuj)
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         self._watek.router_bledow.zarejestruj(_POL_DRA_PODGLAD, self._blad)
@@ -167,7 +178,7 @@ class PanelDraKedu(QGroupBox):
         self._pokaz_wynik(False)
         self._przycisk.setEnabled(True)
         self._przycisk_zapisu.setEnabled(False)
-        self._podglad_okres = ""
+        self._wysylany = ("", False, "")
         self._podglad_sha256 = ""
 
     def _pokaz_wynik(self, widoczny: bool) -> None:
@@ -179,8 +190,21 @@ class PanelDraKedu(QGroupBox):
         if not widoczny:
             self._otworz_plik.ustaw_plik(None)
 
+    def _biezace(self) -> tuple[str, bool, str]:
+        """Miesiąc, korekta i VIII.02 z formularza w tej chwili."""
+        return self._pole_okres.text().strip(), self._korekta.isChecked(), self._pole_stanowisk.text().strip()
+
+    def _pola_zmienione(self) -> None:
+        """Zmiana miesiąca, korekty albo VIII.02 po podglądzie unieważnia go: zapis idzie tylko z tym, co pokazano."""
+        if not self._przycisk_zapisu.isEnabled():
+            return
+        self._przycisk_zapisu.setEnabled(False)
+        self._podglad_sha256 = ""
+        self._komunikat.setText("Zmieniono pola po podglądzie. Pokaż DRA jeszcze raz, żeby zapisać plik.")
+
     def _pokaz_plik(self) -> None:
-        okres = self._pole_okres.text().strip()
+        okres, korekta, stanowiska = self._biezace()
+        self._wysylany = (okres, korekta, stanowiska)
         self._przycisk.setEnabled(False)
         self._przycisk_zapisu.setEnabled(False)
         self._podglad_sha256 = ""
@@ -197,13 +221,15 @@ class PanelDraKedu(QGroupBox):
             polecenia.podglad_dra_kedu,
             okres,
             opis=f"Podgląd DRA KEDU za {okres}",
-            korekta=self._korekta.isChecked(),
+            korekta=korekta,
+            stanowiska_fep_tekst=stanowiska,
         )
 
     def _zapisz_plik(self) -> None:
         self._przycisk.setEnabled(False)
         self._przycisk_zapisu.setEnabled(False)
-        okres, sha256 = self._podglad_okres, self._podglad_sha256
+        okres, korekta, stanowiska = self._wysylany
+        sha256 = self._podglad_sha256
         self._podglad_sha256 = ""
         self.ostatni_plik = None
         self._otworz_plik.ustaw_plik(None)
@@ -218,7 +244,8 @@ class PanelDraKedu(QGroupBox):
             polecenia.zapisz_dra_kedu,
             okres,
             opis=f"Plik DRA KEDU za {okres}",
-            korekta=self._korekta.isChecked(),
+            korekta=korekta,
+            stanowiska_fep_tekst=stanowiska,
             oczekiwany_sha256=sha256,
         )
 
@@ -245,9 +272,8 @@ class PanelDraKedu(QGroupBox):
         if id_polecenia == _POL_DRA_PODGLAD:
             assert isinstance(wynik, (PlikDraKedu, PlikDraRcaKedu))
             self._przycisk.setEnabled(True)
-            self._przycisk_zapisu.setEnabled(True)
-            self._podglad_okres = wynik.okres
             self._podglad_sha256 = wynik.sha256
+            self._przycisk_zapisu.setEnabled(self._biezace() == self._wysylany)
             self._komunikat.setText(
                 "Podgląd nie zapisuje pliku. Sprawdź wydruk; „Zapisz plik” zapisze dokładnie to, co widać."
             )

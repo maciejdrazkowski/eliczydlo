@@ -391,13 +391,55 @@ def podglad_dra(
     Korekta idzie zawsze przez `dra_kedu`, bo `dra_rca_kedu_platnika` nie ma korekty: odmowy `zus.dra_kedu_osoby`
     i `zus.dra_wakacje_korekta` są wtedy właściwą odpowiedzią. Bez korekty DRA z osobami (`wymog_dra_rca`) idzie przez
     `dra_rca_kedu_platnika`, reszta przez `dra_kedu`."""
+    return _droga_dra(
+        cfg, conn, okres, dzis=dzis, korekta=korekta, stanowiska_fep_tekst=stanowiska_fep_tekst,
+        zapisz=False, oczekiwany_sha256=None,
+    )
+
+
+def _droga_dra(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    dzis: date,
+    korekta: bool,
+    stanowiska_fep_tekst: str,
+    zapisz: bool,
+    oczekiwany_sha256: str | None,
+) -> PlikDraKedu | PlikDraRcaKedu:
+    """Wybór drogi DRA: właściciel (`dra_kedu`) albo płatnik z osobami (`dra_rca_kedu_platnika`). Podgląd i zapis
+    z oczekiwanym skrótem idą tym samym warunkiem, więc zapisuje się dokładnie to, co pokazano."""
     if korekta:
-        return dra_kedu(cfg, conn, okres, dzis=dzis, korekta=True, zapisz=False)
+        return dra_kedu(
+            cfg, conn, okres, dzis=dzis, korekta=True, zapisz=zapisz, oczekiwany_sha256=oczekiwany_sha256
+        )
     if wymog_dra_rca(conn, okres, wakacje=wakacje_wlasciciela(cfg, conn, okres)).wymagana:
         return dra_rca_kedu_platnika(
-            cfg, conn, okres, dzis=dzis, stanowiska_fep_tekst=stanowiska_fep_tekst, zapisz=False
+            cfg, conn, okres, dzis=dzis, stanowiska_fep_tekst=stanowiska_fep_tekst,
+            zapisz=zapisz, oczekiwany_sha256=oczekiwany_sha256,
         )
-    return dra_kedu(cfg, conn, okres, dzis=dzis, zapisz=False)
+    return dra_kedu(cfg, conn, okres, dzis=dzis, zapisz=zapisz, oczekiwany_sha256=oczekiwany_sha256)
+
+
+def zapisz_dra(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    dzis: date,
+    korekta: bool = False,
+    stanowiska_fep_tekst: str = "",
+    oczekiwany_sha256: str | None = None,
+) -> PlikDraKedu | PlikDraRcaKedu:
+    """Zapis DRA dla okna, strony i CLI. Bez `oczekiwany_sha256` zostaje dzisiejsza odmowa `dra_kedu` (DRA z osobami
+    nie idzie bez podglądu). Z skrótem podglądu idzie ta sama droga co `podglad_dra`."""
+    if oczekiwany_sha256 is None:
+        return dra_kedu(cfg, conn, okres, dzis=dzis, korekta=korekta)
+    return _droga_dra(
+        cfg, conn, okres, dzis=dzis, korekta=korekta, stanowiska_fep_tekst=stanowiska_fep_tekst,
+        zapisz=True, oczekiwany_sha256=oczekiwany_sha256,
+    )
 
 
 def _wiersz_zapisu(sciezka: Path, zapisano: bool) -> str:

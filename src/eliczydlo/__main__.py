@@ -10273,10 +10273,14 @@ def _polecenie_zus_dra_kedu(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         if args.podglad:
-            wynik = uslugi_zus.podglad_dra(cfg, conn, args.okres, dzis=date.today(), korekta=args.korekta)
-        else:
-            wynik = uslugi_zus.dra_kedu(
+            wynik = uslugi_zus.podglad_dra(
                 cfg, conn, args.okres, dzis=date.today(), korekta=args.korekta,
+                stanowiska_fep_tekst=args.stanowiska_fep or "",
+            )
+        else:
+            wynik = uslugi_zus.zapisz_dra(
+                cfg, conn, args.okres, dzis=date.today(), korekta=args.korekta,
+                stanowiska_fep_tekst=args.stanowiska_fep or "",
                 oczekiwany_sha256=args.oczekiwany_sha256,
             )
     except (ValueError, RuntimeError) as e:
@@ -26247,6 +26251,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--podglad",
         action="store_true",
         help="pokazuje kwoty i odmowy bez zapisu pliku; import do ePłatnika idzie po zapisie",
+    )
+    zus_dra_kedu_parser.add_argument(
+        "--stanowiska-fep",
+        metavar="N",
+        help="VIII.02: liczba stanowisk w szczególnych warunkach; wymagana, gdy są pracownicy z FEP (droga płatnika)",
     )
     zus_dra_kedu_parser.add_argument(
         "--oczekiwany-sha256",

@@ -2,7 +2,7 @@
     zapis pliku jest w następnym kroku, na wydruku podglądu. -#}
 {% from "wspolne/makra.html" import przycisk_pobrania with context %}
 <div class="plik-dra-kedu">
-  {{ przycisk_pobrania("/podatki/dra-kedu/podglad", token_dra_kedu, "Pokaż DRA za " ~ miesiac, [("okres", miesiac)]) }}
+  {{ przycisk_pobrania("/podatki/dra-kedu/podglad", token_dra_kedu, "Pokaż DRA za " ~ miesiac, [("okres", miesiac)], [("stanowiska_fep", "Stanowiska FEP (VIII.02): liczba, wymagana, gdy są pracownicy z FEP; pusta, gdy nie ma")]) }}
   {{ przycisk_pobrania("/podatki/dra-kedu/podglad", token_dra_kedu_korekta, "Pokaż korektę DRA za " ~ miesiac, [("okres", miesiac), ("korekta", "1")]) }}
   <p class="przytlumiony">Najpierw pokazujesz DRA KEDU 5.7 bez zapisu pliku. Zapis wysyła skrót tego podglądu. {{ zdanie_importu_dra }}</p>
 </div>
