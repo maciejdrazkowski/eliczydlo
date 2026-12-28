@@ -48,7 +48,7 @@ def test_naglowek_i_wiersz(conn, tmp_path):
     assert naglowek == [
         "id", "rachunek_wlasny", "data_waluty", "data_ksiegowania", "kwota", "saldo_po", "opis",
         "kontrahent_nazwa", "kontrahent_rachunek", "nr_referencyjny_banku", "zrodlo_pliku", "typ_zrodla",
-        "faktura_sprzedazy_id", "faktura_zakupu_id", "pewnosc_dopasowania",
+        "faktura_sprzedazy_id", "faktura_zakupu_id", "pewnosc_dopasowania", "przydzialy",
     ]
     # Każda kolumna z własnej wartości: kwota nie jest saldem, a puste pola to "", nie None.
     assert wiersze == [
@@ -68,9 +68,34 @@ def test_naglowek_i_wiersz(conn, tmp_path):
             "faktura_sprzedazy_id": "",
             "faktura_zakupu_id": "",
             "pewnosc_dopasowania": "",
+            "przydzialy": "",
         }
     ]
     assert "\r" not in sciezka.read_text(encoding="utf-8")
+
+
+def test_wplata_rozdzielona_na_faktury_ma_przydzialy_w_wierszu(conn, tmp_path):
+    from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy
+
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("3000.00"))
+    faktura_1 = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-08-25", pozycje=(("23", "813.01", "186.99"),))
+    faktura_2 = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2", data="2026-08-26", pozycje=(("23", "1626.02", "373.98"),))
+    conn.execute(
+        "INSERT INTO wyciag_pozycja_przypisanie (pozycja_id, faktura_sprzedazy_id, kwota_grosze) VALUES (?, ?, ?)",
+        (pozycja_id, faktura_1, 100000),
+    )
+    conn.execute(
+        "INSERT INTO wyciag_pozycja_przypisanie (pozycja_id, faktura_sprzedazy_id, kwota_grosze) VALUES (?, ?, ?)",
+        (pozycja_id, faktura_2, 200000),
+    )
+    conn.commit()
+
+    sciezka = bank_eksport.eksportuj_wyciagi(conn, 2026, tmp_path / "wyciagi.csv")
+    with sciezka.open(encoding="utf-8", newline="") as f:
+        wiersze = list(csv.DictReader(f))
+
+    assert wiersze[0]["przydzialy"] == f"sprzedaz:{faktura_1}:1000.00;sprzedaz:{faktura_2}:2000.00"
+    assert wiersze[0]["faktura_sprzedazy_id"] == ""
 
 
 def test_filtruje_po_roku(conn, tmp_path):
