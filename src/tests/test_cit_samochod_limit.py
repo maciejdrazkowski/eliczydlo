@@ -789,12 +789,15 @@ def test_zamkniety_okres_przyjmuje_nkup_do_zlozenia_cit8(spolka_2025) -> None:
     podglad = _podglad_naprawy(conn, srodek_id)
     assert [o.miesiac for o in podglad.naprawy] == ["2026-01"]
     _zatwierdz_naprawe(conn, srodek_id, podglad.kod)
-    assert len(_nkupy(conn, okres_2026)) == 1
+    # Naprawa zapisuje nkup 833,33 zł, czyli tyle, ile wynosi różnica z limitu za styczeń (ta sama kwota w zdaniu).
+    assert [n.kwota for n in _nkupy(conn, okres_2026)] == [Decimal("833.33")]
 
     zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2027-03-02", okres="2026")
+    # Po złożeniu CIT-8 nkup zgadza się już z limitem, więc odpisu nie ma na liście naprawy ani na liście
+    # „zamknięte przez CIT-8”: podgląd jest pusty, a zatwierdzenie nie ma czego zapisać.
     po_zlozeniu = _podglad_naprawy(conn, srodek_id)
     assert po_zlozeniu.naprawy == ()
-    assert [o.miesiac for o in po_zlozeniu.zlozony_cit8] == ["2026-01"]
+    assert po_zlozeniu.zlozony_cit8 == ()
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_cit.zapisz_roznice(
             conn,
@@ -807,7 +810,7 @@ def test_zamkniety_okres_przyjmuje_nkup_do_zlozenia_cit8(spolka_2025) -> None:
             podstawa_prawna=PODSTAWA_NKUP_LIMIT_ODPISU,
         )
     assert blad.value.kod == "podatki.cit_roznica_po_cit8"
-    assert len(_nkupy(conn, okres_2026)) == 1
+    assert [n.kwota for n in _nkupy(conn, okres_2026)] == [Decimal("833.33")]
 
 
 def test_zdanie_po_koncu_okresu_dopisuje_wskazowke_o_korekcie_cit8(spolka_2025, monkeypatch) -> None:
@@ -2765,18 +2768,26 @@ def test_zamkniecie_przez_klienta_i_cli_odmawia_przy_nieaktualnym_nkup(
     # `uslugi.rozliczenie`. Fixtura zamknięcia księguje sprzedaż bez rozrachunków, więc bramka odmawia
     # z przyczyn danych testowych. Ten test ma pokazać tylko, że droga klienta dochodzi do odmowy nkup w usłudze.
     monkeypatch.setattr(uslugi_rozliczenie, "waliduj_gotowosc_okresu_obrotowego", lambda *_a, **_k: None)
+    # Data zatwierdzenia musi być późniejsza niż dzień bilansowy (31.12.2027) i nie późniejsza niż „dziś”, a zegar testu
+    # jest prawdziwy. Górną granicę podmieniamy tak jak w pozostałych testach zamknięcia.
+    monkeypatch.setattr(uslugi_rozliczenie, "_dzis_do_zatwierdzenia", lambda: date(2028, 1, 10))
     conn, okres_id, _ = spolka_zamkniecia
     cfg = _cfg_spolki_samochodu(tmp_path)
     srodek_id = _samochod_nieaktualny_przed_zamknieciem(conn, cfg)
     conn.commit()
 
     with pytest.raises(PodatkiError) as blad:
-        polecenia.zamknij_okres(cfg, conn, okres_id, kontekst=kontekst_testowy("okno: zamknięcie okresu"))
+        polecenia.zamknij_okres(
+            cfg, conn, okres_id, data_zatwierdzenia=date(2028, 1, 10), kontekst=kontekst_testowy("okno: zamknięcie okresu")
+        )
     assert blad.value.kod == _KOD_NKUP_NIEAKTUALNY
     assert uslugi_ksiegi.pieczec_okresu(conn, okres_id) is None
 
     capsys.readouterr()
-    polecenie = ["--config", str(tmp_path / "spolka" / "config.toml"), "ksiegi", "zamknij", "--okres", str(okres_id)]
+    polecenie = [
+        "--config", str(tmp_path / "spolka" / "config.toml"), "ksiegi", "zamknij", "--okres", str(okres_id),
+        "--zatwierdzono", "2028-01-10",
+    ]
     assert main(polecenie) == 1
     wyjscie = capsys.readouterr().out
     assert wyjscie.startswith("BŁĄD: ")

@@ -508,6 +508,8 @@ def test_lista_wymagajacych_potwierdzenia_to_zapisy_z_klientem_http_i_nieodwraca
         "sprawdz_kontrahenta",
         "pobierz_kurs_nbp",
         "rozstrzygnij_probe_ksef",
+        # Sprawdzenie identyfikatorów zbiorczych tylko odczytuje stan z KSeF, więc bez potwierdzenia jak pobranie.
+        "wykonaj_ksef_zbiorcze",
         # Dopytanie o status wysyłki JPK tylko odczytuje stan z bramki i nic nie składa, więc bez potwierdzenia jak rozstrzyganie próby KSeF.
         "dopytaj_status_jpk",
         # Wniosek o certyfikat KSeF nie wysyła dokumentu; czy ma wymagać potwierdzenia, decyduje właściciel.
@@ -1207,7 +1209,7 @@ _NIEODWRACALNE: dict[str, tuple[tuple[Any, ...], dict[str, Any]]] = {
     "wyslij_jpk_v7m": (("2026-06",), {"srodowisko": "test"}),
     "zamknij_miesiac": (("2026-06",), {}),
     "zamknij_rok": ((2026,), {}),
-    "zamknij_okres": ((1,), {}),
+    "zamknij_okres": ((1,), {"data_zatwierdzenia": date(2027, 12, 31)}),
     "rozstrzygnij_probe_ksef_recznie": ((1,), {"doszla": False, "uzasadnienie": "test"}),
     "odrzuc_numer_zajety": ((1,), {"uzasadnienie": "test"}),
 }

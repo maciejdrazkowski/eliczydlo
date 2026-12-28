@@ -427,6 +427,25 @@ def test_roznica_amortyzacyjna_bierze_sie_z_kartoteki_a_nie_z_wpisu(spolka) -> N
     assert str(srodek_id) in korekta.opis
 
 
+def test_wiersz_korekty_amortyzacji_nie_niesie_znacznika_wiedzy(spolka) -> None:
+    """Znacznik `[WIEDZA]` opisuje pochodzenie wiedzy w kodzie, a nie treść dla
+    księgowego. Wiersz zestawienia trafia na wydruk, więc podstawa prawna
+    korekty amortyzacji ma w nim stać bez tego znacznika.
+
+    Na kodzie sprzed poprawki wiersz korekty amortyzacji kończy się napisem
+    `nadwyżka odpisu bilansowego kosztem podatkowym nie jest [WIEDZA]`,
+    więc asercja `"WIEDZA" not in tekst` pada."""
+    cfg, conn, okres_id, _ = spolka
+    ewidencja = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id)
+    tekst = [
+        t for _, t, _ in uslugi_cit.wiersze_ewidencji(ewidencja) if "różnica amortyzacji" in t
+    ]
+
+    assert len(tekst) == 1
+    assert "WIEDZA" not in tekst[0]
+    assert "nadwyżka odpisu bilansowego kosztem podatkowym nie jest" in tekst[0]
+
+
 def test_rata_niezaksiegowana_nie_daje_korekty(spolka) -> None:
     """Odpis zaplanowany, lecz niezaksięgowany, nie obniżył wyniku
     rachunkowego o nic — więc nie ma czego prostować.
@@ -704,8 +723,13 @@ def test_zaliczka_odejmuje_odliczona_strate_jak_zeznanie(spolka) -> None:
     Podstawa: 7 400 − 500 = 6 900,00 zł. Podatek: 6 900 × 9% = 621,00 zł.
     Bez odliczenia zaliczka dawałaby podstawę 7 400 zł i podatek 666,00 zł (`_PODATEK_9`), czyli zaległość,
     której zeznanie nie potwierdza.
-    Zaliczka za grudzień ma ten sam podatek co zestawienie roczne."""
+    Zaliczka za grudzień ma ten sam podatek co zestawienie roczne.
+
+    Dochód 7 400,00 zł to wynik ksiąg 7 200,00 zł (przychód 10 000 − usługa 2 000 − NKUP 500 + przychód niepodatkowy
+    300 − odpisy 900, po korekcie odpisów +300 zrobionej przez program) plus korekty ewidencyjne z `_wpisz_roznice`:
+    NKUP +500 i przychód niepodatkowy −300. Bez tych korekt dochód byłby 7 200 zł, a podstawa 6 700 zł."""
     cfg, conn, okres_id, _ = spolka
+    _wpisz_roznice(conn, okres_id)
     kontekst = kontekst_testowy("strata z lat ubiegłych")
     uslugi_cit8.zapisz_strate(cfg, conn, kontekst=kontekst, rok_powstania=2025, kwota_tekst="1000.00")
     uslugi_cit8.odlicz_strate(
