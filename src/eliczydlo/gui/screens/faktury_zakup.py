@@ -136,7 +136,6 @@ _POL_PROPOZYCJA_ODRZUC = "faktury_zakupu_propozycja_odrzuc"
 #: dwie osobne listy rozjechały się i zostawiały ekran zablokowany po odmowie.
 _POLECENIA_ZAJMUJACE = (
     _POL_PULL,
-    _POL_ZBIORCZE,
     _POL_ZAKSIEGUJ,
     _POL_KURS,
     _POL_ZADEKRETUJ,
@@ -880,7 +879,7 @@ class EkranFakturyZakupu(QWidget):
             # stanu 6 z poprzedniej próby przestała być prawdą.
             self._wyczysc_siec_niedostepna()
             # Identyfikatory zbiorcze to osobne zlecenie na tym samym wątku, uruchamiane od razu po pobraniu.
-            self._ustaw_zajety(True)
+            # Nie blokują przycisków i nie zmieniają listy faktur, więc nie wymagają odczytu ponownego.
             self._kontekst.wyslij(
                 self._watek,
                 _POL_ZBIORCZE,
@@ -892,7 +891,6 @@ class EkranFakturyZakupu(QWidget):
             dialog.exec()
             self.odswiez()
         elif id_polecenia == _POL_ZBIORCZE:
-            self._ustaw_zajety(False)
             bledy = wynik.bledy  # type: ignore[attr-defined]
             if bledy:
                 QMessageBox.warning(
@@ -900,7 +898,6 @@ class EkranFakturyZakupu(QWidget):
                     "Identyfikatory zbiorcze",
                     "\n".join(f"OSTRZEŻENIE (identyfikatory zbiorcze): {blad}" for blad in bledy),
                 )
-            self.odswiez()
         elif id_polecenia == _POL_ZAKSIEGUJ:
             self._ustaw_zajety(False)
             self._pokaz_wynik_zaksiegowania(wynik)
