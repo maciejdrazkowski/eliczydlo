@@ -2057,7 +2057,10 @@ def korekty_zmiany_przeznaczenia(
         nowy = _udzial_prawa(zmiana["prawo_do_odliczenia"], zmiana["proporcja_odliczenia"])
         pozycje.append((zmiana, udzial, nowy))
         udzial = nowy
-    male = [pozycja for pozycja in pozycje if _czy_maly_do_roku(conn, zakup, int(pozycja[0]["data_zmiany"][:4]))]
+    # Droga (mały albo duży) to decyzja zapisana przy zmianie: `zmiana_przeznaczenia` wymusza, żeby brak rodzaju
+    # (`nieruchomosc is None`) oznaczał mały środek. Odczyt jej nie przelicza, więc korekta z roku zmiany, zaksięgowana
+    # po zmianie, nie przełącza drogi (W2'). Próg 15 000 zł przy zapisie został w `zmiana_przeznaczenia`.
+    male = [pozycja for pozycja in pozycje if dane.nieruchomosc is None]
     duze = [pozycja for pozycja in pozycje if not any(pozycja is m for m in male)]
     odmowy: dict[str, NieprawidloweDaneError] = {}
     wynik: dict[str, Decimal] = {}
