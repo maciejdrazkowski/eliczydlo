@@ -487,6 +487,7 @@ _CELE_SKRZYNKI_KSIEGI_HANDLOWE: dict[str, str | None] = {
     "Dziennik": "dziennik",
     "Księgi": "obroty_salda",
     "Podatek CIT": "cit",
+    "Estoński CIT": "estonski",
     "DRA i RCA płatnika": "dra_rca_platnika",
     "Podatki lokalne": None,
     "Profile podatkowe": None,

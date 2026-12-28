@@ -2708,8 +2708,11 @@ def _pozycje_ryczaltu_niezaplaconego(conn: sqlite3.Connection, dzisiaj: date) ->
                 termin=podstawa.termin_wplaty,
                 termin_tekst=_termin_tekst(podstawa.termin_wplaty, dzisiaj),
                 zrodlo="Podatki",
-                cel_nawigacji="Podatki i deklaracje",
-                naprawa=f"python -m eliczydlo estonski podstawa zaplac --id {podstawa.id} --kwota <zł>",
+                cel_nawigacji="Estoński CIT",
+                naprawa=(
+                    f"python -m eliczydlo estonski podstawa zaplac --id {podstawa.id} --kwota <zł> "
+                    "albo przycisk „Zapisz wpłatę” na ekranie Estoński CIT"
+                ),
             )
         )
     return tuple(pozycje)
