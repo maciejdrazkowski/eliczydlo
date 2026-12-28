@@ -888,6 +888,8 @@ def test_osierocony_ref_bez_klucza_nie_wraca_do_starego_numeru(cfg, monkeypatch)
     monkeypatch.setattr(certyfikaty.ponawianie, "_spij", lambda sekundy: None)
     klucz = certyfikaty.wygeneruj_klucz()
     cert_der = _cert_testowy(klucz, cn="Jan Testowy")
+    # Flow generuje klucz sam: ten sam klucz musi trafić do certyfikatu, inaczej pkcs12 nie złoży pary.
+    monkeypatch.setattr(certyfikaty, "wygeneruj_klucz", lambda: klucz)
     monkeypatch.setattr(certyfikaty, "czekaj_na_wystawienie", lambda *a, **k: _SERIAL)
     monkeypatch.setattr(
         certyfikaty, "pobierz_certyfikat", lambda *a, **k: SimpleNamespace(der=cert_der, nazwa_wlasna=None)
