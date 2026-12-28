@@ -556,6 +556,19 @@ def test_zaliczki_miesieczne_licza_dochod_raz_na_miesiac(spolka, monkeypatch) ->
     assert nie_sprawdzono == []
 
 
+def test_zaliczka_za_miesiac_po_okresie_odmawia_zamiast_kwoty_na_koniec_okresu(spolka) -> None:
+    """Okres 2026 kończy się 31.12.2026, a zaliczka za marzec 2027 do niego nie należy. Przed poprawką miesiąc był
+    przycinany do 31.12.2026 i zaliczka liczyła się na ten dzień, z wpłatami z 2027 w sumie. Teraz odmowa z kodem
+    `podatki.cit_miesiac_poza_okresem`, zanim program sięgnie do dochodu."""
+    _, conn, _, _ = spolka
+    okres = OkresObrotowy(
+        id=1, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31), status="otwarty"
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        podatki_cit.zaliczka(conn, okres=okres, miesiac="2027-03", poczatek_dzialalnosci=None)
+    assert blad.value.kod == "podatki.cit_miesiac_poza_okresem"
+
+
 # ---------------------------------------------------------------------
 # Zaokrąglenia i odmowy
 # ---------------------------------------------------------------------
