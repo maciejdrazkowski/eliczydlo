@@ -470,3 +470,50 @@ def test_lista_roznic_nazywa_brakujaca_odpowiedz(spolka: Path, capsys) -> None:
     assert linie[i_przychodu + 2].strip() == "brakuje: charakter"
     assert linie[i_kosztu + 2].strip() == "brakuje: rok"
     assert wyjscie.count("brakuje:") == 2, "wpis z odpowiedzią nie ma znacznika"
+
+
+def test_cit_profil_usun_bez_flagi_pokazuje_kartoteke_i_odmawia(spolka: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Bez `--potwierdzam-usuniecie` polecenie wypisuje otwartą kartotekę (rok, status, stawkę), odmawia kodem 1 i nic
+    nie kasuje. Stawka to wartość z `rejestr_regul.obowiazujaca` dla klucza kartoteki, czyli tej samej funkcji, której
+    użyje `cit profil pokaz`. Dziennik bez wpisu `usuniecie_profilu_cit`, kartoteka zostaje.
+    Przed zmianą CLI nie czytało kartoteki przed odmową, więc wypisu nie było (test pada na asercji o treści)."""
+    from eliczydlo.core import db as core_db
+    from eliczydlo.podatki import rejestr_regul as regul
+
+    assert main(["--config", str(spolka), "cit", "profil", "usun"]) == 1
+    wyjscie = capsys.readouterr().out
+    assert "ODMOWA" in wyjscie
+    assert "2027-01-01" in wyjscie
+    assert "maly" in wyjscie
+    baza = core_config.wczytaj(sciezka_config=spolka).sciezka("baza_danych")
+    conn = core_db.polacz(baza)
+    try:
+        kartoteka = podatki_cit.profil_lub_brak(conn, na_dzien=_START)
+        assert kartoteka is not None
+        stawka = regul.obowiazujaca(kartoteka.klucz_stawki, _START).wartosc
+        assert str(stawka) in wyjscie
+        assert conn.execute("SELECT COUNT(*) FROM profil_cit").fetchone()[0] == 1
+        assert conn.execute(
+            "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'usuniecie_profilu_cit'"
+        ).fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
+def test_cit_profil_usun_z_flaga_kasuje_kartoteke_i_zapisuje_dziennik(
+    spolka: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Z `--potwierdzam-usuniecie` kartoteka otwarta znika, jeden wpis `usuniecie_profilu_cit` w dzienniku, kod 0.
+    Ręcznie: przed usunięciem jedna kartoteka (2027-01-01), po usunięciu zero."""
+    from eliczydlo.core import db as core_db
+
+    assert main(["--config", str(spolka), "cit", "profil", "usun", "--potwierdzam-usuniecie"]) == 0
+    baza = core_config.wczytaj(sciezka_config=spolka).sciezka("baza_danych")
+    conn = core_db.polacz(baza)
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM profil_cit").fetchone()[0] == 0
+        assert conn.execute(
+            "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'usuniecie_profilu_cit'"
+        ).fetchone()[0] == 1
+    finally:
+        conn.close()
