@@ -850,17 +850,34 @@ def _wynik_marca_po_koncu_lutego(
     tmp_path, nazwa: str, *, data_wplaty_skladek: date | None, zdrowotna: Decimal | None = None
 ) -> "deklaracja.WynikMiesiaca":
     """Liniowy, zaliczki kwartalne, działalność kończy się 28.02.2026, więc marzec jest miesiącem 3 kwartału po końcu.
-    Przychód stycznia 20 000 zł, bez kosztów. Opcjonalnie składki społeczne właściciela za luty: 1 000 zł (okres 2026-02)."""
+    Przychód stycznia 20 000 zł, bez kosztów. Opcjonalnie składki społeczne właściciela za luty: 1 000 zł (okres 2026-02).
+    Właściciel ma pełny zakres składek (bez zbiegu z etatem), więc należna składka emerytalna za luty wynosi
+    19,52 % × 5 652 zł = 1 103,27 zł i pokrywa odliczane 1 000 zł. Okres z `zasiej_zbieg_tytulow` ma zakres tylko
+    zdrowotny, więc składka społeczna za luty byłaby należna 0 zł, a odliczenie (ograniczone do należnej za okres)
+    również 0 zł. Dlatego helper nie używa tego okresu."""
     from eliczydlo.core import db
     from eliczydlo.kpir import model as kpir_model
     from eliczydlo.podatki import deklaracja, wplaty
     from eliczydlo.podatki import profil as podatki_profil
-    from tests.conftest import zasiej_zbieg_tytulow
+    from eliczydlo.podatki import ubezpieczenie
+    from tests.conftest import PESEL_WLASCICIELA_TESTOWY
 
     conn = db.polacz(tmp_path / f"{nazwa}.db")
     try:
         db.migruj(conn)
-        zasiej_zbieg_tytulow(conn)
+        uid = ubezpieczenie.zapisz_ubezpieczonego(
+            conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_WLASCICIELA_TESTOWY, rola="wlasciciel"
+        )
+        ubezpieczenie.zapisz_okres(
+            conn,
+            ubezpieczony_id=uid,
+            kod_tytulu="05 10 00",
+            obowiazuje_od=date(2020, 1, 1),
+            obowiazuje_do=None,
+            podstawa_zdrowotnej="dochod",
+            zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
+            podstawa_deklarowana="5652.00",
+        )
         kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
         podatki_profil.zapisz(
             conn,
