@@ -1275,6 +1275,52 @@ def test_stan_odroznia_brak_polecenia_w_toku_i_zakonczone(repo: Path, monkeypatc
     ]
 
 
+def test_rezerwacja_bez_zakonczenia_i_bez_procesu_to_przerwane(repo: Path) -> None:
+    """Wpis rezerwacji zostaje w dzienniku, a żaden proces nie trzyma blokady polecenia, więc stan to
+    `przerwane`, a nie `w_toku`. Ręcznie: jeden wpis rezerwacji z tym `command_id`, zero wpisów zakończenia,
+    brak pliku blokady. Na kodzie sprzed poprawki `stan_polecenia` nie zna procesu i zwraca `w_toku`,
+    więc asercja na `przerwane` pada."""
+    command_id = str(uuid.uuid4())
+    conn = sqlite3.connect(repo / "dane" / "k.db")
+    try:
+        conn.execute(
+            "INSERT INTO dziennik_zdarzen (operacja, encja, command_id, source, reason) VALUES (?, ?, ?, ?, ?)",
+            (wykonawca_zdalny.OPERACJA_REZERWACJI, "polecenie_zdalne", command_id, "gui", "test"),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    assert _stan(repo, command_id)["stan"] == "przerwane"
+
+
+def test_zajeta_blokada_polecenia_odmawia_przed_adapterem_i_nie_rusza_pliku(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pierwsze żądanie trzyma blokadę pliku `.zdalne-<command_id>.lock`. Drugie z tym samym `command_id`
+    dostaje odmowę przed adapterem i nie usuwa cudzego pliku blokady.
+    Ręcznie: blokada założona przez test, jedno żądanie zapisu, oczekiwane `command_id_zrealizowany`,
+    zero wywołań adaptera, plik nadal istnieje. Na kodzie sprzed blokady adapter się wykonuje i asercja
+    na `ok is False` pada."""
+    import fcntl
+
+    command_id = str(uuid.uuid4())
+    sciezka_blokady = repo / "dane" / f".zdalne-{command_id}.lock"
+    wywolania: list[int] = []
+
+    def adapter(cfg, conn, *, kontekst):  # noqa: ANN001
+        wywolania.append(1)
+        return "ok"
+
+    monkeypatch.setattr(polecenia, "sprawdz_integralnosc_bazy", adapter)
+    with sciezka_blokady.open("w") as trzymajacy:
+        fcntl.flock(trzymajacy.fileno(), fcntl.LOCK_EX)
+        _, naglowek = _wykonaj(repo, "sprawdz_integralnosc_bazy", command_id=command_id)
+        _odmowa(naglowek, KOD_COMMAND_ID_ZREALIZOWANY)
+        assert sciezka_blokady.exists()
+    assert wywolania == []
+    assert _dziennik_command(repo, command_id) == 0
+
+
 @pytest.mark.skipif(not hasattr(socket, "AF_UNIX"), reason="dziennik syslog to gniazdo AF_UNIX")
 def test_wyjatek_zdalnie_trafia_do_dziennika_procesu_a_nie_do_stderr(repo: Path, tmp_path: Path) -> None:
     """Prawdziwy proces `zdalnie` z wyjątkiem spoza pakietu: stderr jest odrzucany, a `systemd-run --pipe` kieruje go do
@@ -1336,20 +1382,21 @@ def test_nieudany_adapter_zostawia_polecenie_zakonczone_a_command_id_zajety(
 def test_rownolegle_zadanie_z_tym_samym_command_id_nie_wykonuje_adaptera_drugi_raz(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Dwa równoległe żądania z tym samym `command_id` dochodzą do rezerwacji, zanim którekolwiek ją
-    zrobi: bariera trzyma je przed `_zarezerwuj`, a potem każde idzie do rezerwacji naraz. Rezerwacja w transakcji z blokadą zapisu musi
-    odrzucić drugie, więc adapter wykonuje się raz. Gdyby sprawdzenie przenieśić przed transakcję, oba
-    żądania wstawią rezerwację i adapter pójdzie dwa razy."""
+    """Dwa równoległe żądania z tym samym `command_id` stają razem przed zajęciem blokady pliku polecenia.
+    Bariera trzyma je przed `_zajmij_blokade`, a potem obie próbują zająć blokadę naraz. Jedno ją dostaje,
+    drugie odmawia (blokada albo rezerwacja w dzienniku), więc adapter wykonuje się raz.
+    Ręcznie: dwa żądania, jeden adapter, jedna odmowa `command_id_zrealizowany`.
+    Na kodzie sprzed blokady nie ma `_zajmij_blokade`, więc monkeypatch pada już na samym przygotowaniu testu."""
     command_id = str(uuid.uuid4())
     znacznik = _znacznik(repo)
     wywolania: list[int] = []
     wyniki: list[dict[str, Any]] = []
     bariera = threading.Barrier(2, timeout=10)
-    prawdziwe_zarezerwuj = wykonawca_zdalny._zarezerwuj
+    prawdziwa_blokada = wykonawca_zdalny._zajmij_blokade
 
-    def czekaj_i_zarezerwuj(conn, kontekst, nazwa, sciezka_bazy, wersja_kopii):  # noqa: ANN001
+    def czekaj_i_zajmij(cfg, command_id_zadania):  # noqa: ANN001
         bariera.wait()
-        prawdziwe_zarezerwuj(conn, kontekst, nazwa, sciezka_bazy, wersja_kopii)
+        return prawdziwa_blokada(cfg, command_id_zadania)
 
     def adapter(cfg, conn, *, kontekst):  # noqa: ANN001
         wywolania.append(1)
@@ -1359,7 +1406,7 @@ def test_rownolegle_zadanie_z_tym_samym_command_id_nie_wykonuje_adaptera_drugi_r
         _, odpowiedz = _wykonaj(repo, "sprawdz_integralnosc_bazy", command_id=command_id, wersja_kopii=znacznik)
         wyniki.append(odpowiedz)
 
-    monkeypatch.setattr(wykonawca_zdalny, "_zarezerwuj", czekaj_i_zarezerwuj)
+    monkeypatch.setattr(wykonawca_zdalny, "_zajmij_blokade", czekaj_i_zajmij)
     monkeypatch.setattr(polecenia, "sprawdz_integralnosc_bazy", adapter)
     watki = [threading.Thread(target=zadanie) for _ in range(2)]
     for watek in watki:
