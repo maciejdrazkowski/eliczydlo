@@ -19,12 +19,15 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksiegi import osoba
+from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.podatki import status_vat as podatki_status_vat
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.test_jpk_v7m import _zapisz_config
 
 _START = date(2026, 1, 1)
 _KONIEC = date(2026, 12, 31)
@@ -291,3 +294,161 @@ def test_usuniecie_za_miesiac_z_przyjetym_jpk_przypomina_o_korekcie(spolka) -> N
 
     assert komunikat == f"Usunięto raport RO/2026/0001. Ślad zostaje w dzienniku zdarzeń. {_KOREKTA}"
     assert _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_raport_kasy") == 0
+
+
+@pytest.fixture
+def jdg(tmp_path: Path):
+    """JDG na KPiR: raport RO zaksięgowany w KPiR trafia do księgi, a storno wskazuje ten wpis."""
+    cfg = core_config.wczytaj(sciezka_config=_zapisz_config(tmp_path))
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    yield cfg, conn
+    conn.close()
+
+
+def test_storno_raportu_zaksiegowanego_w_kpir_podaje_lp_wpisu_i_polecenie(jdg) -> None:
+    cfg, conn = jdg
+    wynik = uslugi_rejestr_vat.zapisz_raport_kasy(
+        cfg, conn, kontekst=_kontekst(), data_raportu=_DATA, brutto="1230,00", stawka="23"
+    )
+    assert wynik.dowod == "RO/2026/0001"
+    # Przychód netto 1000,00 zł zaksięgowany pod numerem raportu, w miesiącu raportu.
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+    kpir_model.zaksieguj_przychod(
+        conn, rok=2026, miesiac=_OKRES, data_zdarzenia=date(2026, 12, 10), kraj_kontrahenta="PL",
+        nip_kontrahenta="1111111111", nazwa_kontrahenta="Sklep", opis="Sprzedaż z kasy",
+        kwota_netto=Decimal("1000.00"), nip_pracodawcow=[], nr_dowodu="RO/2026/0001",
+    )
+    lp = conn.execute("SELECT lp FROM kpir_wpis WHERE kol4_nr_dowodu = ?", ("RO/2026/0001",)).fetchone()[0]
+
+    komunikat = uslugi_rejestr_vat.storno_raportu_kasy(
+        cfg, conn, kontekst=_kontekst(), dowod="RO/2026/0001", data_storna="2026-12-15"
+    )
+
+    assert f"Lp {lp}" in komunikat
+    assert "Storno raportu kasy RO/2026/0001" in komunikat
+    assert "kpir zaksieguj przychod" in komunikat
+
+
+def test_reczne_storno_kpir_przed_usunieciem_raportu_mowi_ze_przychod_wycofany(jdg) -> None:
+    # Przychód 1000,00 zł wpisany w KPiR, potem storno ręczne -1000,00 zł pod tym samym numerem. Suma miesiąca to zero,
+    # więc usunięcie raportu nie może podać drugiego storna.
+    cfg, conn = jdg
+    uslugi_rejestr_vat.zapisz_raport_kasy(
+        cfg, conn, kontekst=_kontekst(), data_raportu=_DATA, brutto="1230,00", stawka="23"
+    )
+    _przychod_kpir_z_raportu(conn, "RO/2026/0001")
+    kpir_model.zaksieguj_przychod(
+        conn, rok=2026, miesiac=_OKRES, data_zdarzenia=date(2026, 12, 10), kraj_kontrahenta="PL",
+        nip_kontrahenta="1111111111", nazwa_kontrahenta="Sklep", opis="Storno ręczne",
+        kwota_netto=Decimal("-1000.00"), nip_pracodawcow=[], nr_dowodu="RO/2026/0001",
+    )
+
+    komunikat = uslugi_rejestr_vat.usun_raport_kasy(cfg, conn, kontekst=_kontekst(), dowod="RO/2026/0001")
+
+    assert "jest już wycofany" in komunikat
+    assert "kpir zaksieguj przychod" not in komunikat
+
+
+def test_kpir_z_dwoma_wpisami_tego_raportu_daje_jedno_polecenie_na_sume(jdg) -> None:
+    cfg, conn = jdg
+    uslugi_rejestr_vat.zapisz_raport_kasy(
+        cfg, conn, kontekst=_kontekst(), data_raportu=_DATA, brutto="1230,00", stawka="23"
+    )
+    _przychod_kpir_z_raportu(conn, "RO/2026/0001")
+    kpir_model.zaksieguj_przychod(
+        conn, rok=2026, miesiac=_OKRES, data_zdarzenia=date(2026, 12, 11), kraj_kontrahenta="PL",
+        nip_kontrahenta="1111111111", nazwa_kontrahenta="Sklep", opis="Dopisek z kasy",
+        kwota_netto=Decimal("200.00"), nip_pracodawcow=[], nr_dowodu="RO/2026/0001",
+    )
+
+    komunikat = uslugi_rejestr_vat.usun_raport_kasy(cfg, conn, kontekst=_kontekst(), dowod="RO/2026/0001")
+
+    assert komunikat.count("kpir zaksieguj przychod") == 1
+    assert "--kwota=-1200.00" in komunikat
+
+
+@pytest.mark.parametrize(
+    ("korekta", "oczekiwane"),
+    [("-400.00", "--kwota 600.00"), ("-1000.00", None)],
+)
+def test_ryczalt_podaje_reszte_po_korektach_a_zerowa_reszta_jest_pomijana(jdg, korekta, oczekiwane) -> None:
+    # Wpis ryczałtu 1000,00 zł na raport RO. Korekta -400,00 zł zostawia 600,00 zł do wycofania; korekta -1000,00 zł
+    # zostawia zero i wtedy nie ma czego podawać.
+    cfg, conn = jdg
+    uslugi_rejestr_vat.zapisz_raport_kasy(
+        cfg, conn, kontekst=_kontekst(), data_raportu=_DATA, brutto="1230,00", stawka="23"
+    )
+    id_wpisu = conn.execute(
+        "INSERT INTO ryczalt_przychod (data_wpisu, data_uzyskania, numer_dowodu, kwota, punkt, stawka_procent, "
+        "korygowany_id, entity_id, podmiot_powiazany) VALUES ('2026-12-10', '2026-12-10', 'RO/2026/0001', '1000.00', "
+        "'1', '12', NULL, '', 0)"
+    ).lastrowid
+    conn.execute(
+        "INSERT INTO ryczalt_przychod (data_wpisu, data_uzyskania, numer_dowodu, kwota, punkt, stawka_procent, "
+        "korygowany_id, entity_id, podmiot_powiazany) VALUES ('2026-12-11', '2026-12-11', 'KOR/2026/0001', ?, "
+        "'1', '12', ?, '', 0)",
+        (korekta, id_wpisu),
+    )
+
+    komunikat = uslugi_rejestr_vat.usun_raport_kasy(cfg, conn, kontekst=_kontekst(), dowod="RO/2026/0001")
+
+    if oczekiwane is None:
+        assert "ryczalt przychod skoryguj" not in komunikat
+    else:
+        assert f"--id {id_wpisu} {oczekiwane} --data RRRR-MM-DD --dowod RO/2026/0001" in komunikat
+
+
+def _zaksieguj_dekret_raportu(conn) -> int:
+    """Dekret spółki na przychód raportu RO/2026/0001: 1230,00 zł brutto = 1000,00 zł netto + 230,00 zł VAT."""
+    return uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst_testowy("dekret raportu kasy"),
+        data_operacji=date(2026, 12, 10),
+        data_zaksiegowania=date(2026, 12, 10),
+        opis="Raport kasy RO/2026/0001",
+        pozycje=[
+            PozycjaDekretu("200", "Wn", Decimal("1230.00")),
+            PozycjaDekretu("700", "Ma", Decimal("1000.00")),
+            PozycjaDekretu("221", "Ma", Decimal("230.00")),
+        ],
+    )
+
+
+def test_dekret_spolki_z_raportem_podaje_storno(spolka) -> None:
+    cfg, conn = spolka
+    _zapisz(cfg, conn)
+    dekret = _zaksieguj_dekret_raportu(conn)
+
+    komunikat = uslugi_rejestr_vat.usun_raport_kasy(cfg, conn, kontekst=_kontekst(), dowod="RO/2026/0001")
+
+    assert f"dekret {dekret} ma przychód z tego raportu" in komunikat
+    assert f"ksiegi dekret storno --dekret {dekret} " in komunikat
+
+
+def test_dekret_spolki_ze_stornem_nie_jest_wskazywany(spolka) -> None:
+    cfg, conn = spolka
+    _zapisz(cfg, conn)
+    dekret = _zaksieguj_dekret_raportu(conn)
+    uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("storno dekretu raportu kasy"),
+        dekret_id=dekret,
+        data_zaksiegowania=date(2026, 12, 11),
+        opis="Storno dekretu raportu kasy",
+    )
+
+    komunikat = uslugi_rejestr_vat.usun_raport_kasy(cfg, conn, kontekst=_kontekst(), dowod="RO/2026/0001")
+
+    assert "ksiegi dekret storno" not in komunikat
+
+
+def _przychod_kpir_z_raportu(conn, numer: str) -> None:
+    """Przychód netto 1000,00 zł w grudniu 2026 r. zaksięgowany w KPiR pod numerem raportu. Zakłada remanent 2026 r."""
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+    kpir_model.zaksieguj_przychod(
+        conn, rok=2026, miesiac=_OKRES, data_zdarzenia=date(2026, 12, 10), kraj_kontrahenta="PL",
+        nip_kontrahenta="1111111111", nazwa_kontrahenta="Sklep", opis="Sprzedaż z kasy",
+        kwota_netto=Decimal("1000.00"), nip_pracodawcow=[], nr_dowodu=numer,
+    )
