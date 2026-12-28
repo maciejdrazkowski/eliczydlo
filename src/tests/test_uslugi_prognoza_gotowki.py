@@ -2034,7 +2034,7 @@ def test_zamknietosc_jdg_nie_liczy_bramki_miesiaca(tmp_path, conn, monkeypatch):
 
     Dla dwóch otwartych miesięcy (maj, czerwiec) i zamkniętego lipca wynik to False, False, True, a bramka
     miesiąca nie dostaje ani jednego wywołania. Dawniej każdy miesiąc szedł przez `stan_miesiaca`, czyli przez
-    bramkę: trzy wywołania, a ostatni miesiąc dawał False, bo pieczęci nie widział."""
+    bramkę: trzy wywołania. Wynik był ten sam, więc test pada właśnie na liczniku."""
     cfg = _cfg(tmp_path)
     zamkniete = {"2026-07"}
 
@@ -2062,15 +2062,22 @@ def test_zamknietosc_spolki_zgodna_z_krokiem_7(tmp_path, monkeypatch):
     """Spółka z o.o.: dla miesiąca otwartego i miękko domkniętego wynik równa się statusowi kroku 7 z
     `stan_miesiaca`. Otwarty czerwiec daje False, miękko domknięty lipiec True, w obu przypadkach tak samo jak krok 7.
 
-    Miesiąc zamknięty pieczęcią okresu obrotowego tu nie wchodzi: jego ślad wymaga zamkniętych ksiąg."""
+    Maj jest zamknięty pieczęcią okresu obrotowego (`czy_miesiac_zamkniety` podmienione w obu modułach), więc prognoza
+    daje True z pierwszej gałęzi, a krok 7 z bramki daje „Zakończone”. Czerwiec otwarty, lipiec z miękkim śladem."""
     cfg, conn = _zaloz_spolke(tmp_path)
     miekkie = {"2026-07"}
+    zamkniete = {"2026-05"}
 
     def domkniecie(conn_, okres):
         return "2026-12-01T10:00:00+00:00" if okres in miekkie else ""
 
-    monkeypatch.setattr(uslugi_rozliczenie, "_domkniecie_miekkie_ts", domkniecie)
+    def zamkniety(cfg_, conn_, okres):
+        return okres in zamkniete
 
-    for okres, oczekiwane in (("2026-06", False), ("2026-07", True)):
+    monkeypatch.setattr(uslugi_rozliczenie, "_domkniecie_miekkie_ts", domkniecie)
+    monkeypatch.setattr(uslugi_rozliczenie, "czy_miesiac_zamkniety", zamkniety)
+    monkeypatch.setattr(uslugi_zamkniecie, "czy_miesiac_zamkniety", zamkniety)
+
+    for okres, oczekiwane in (("2026-05", True), ("2026-06", False), ("2026-07", True)):
         krok7 = uslugi_rozliczenie.stan_miesiaca(cfg, conn, okres).kroki[6].status == "Zakończone"
         assert uslugi_prognoza._zamknietosc_okresu(cfg, conn, okres) == krok7 == oczekiwane
