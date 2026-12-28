@@ -28,10 +28,13 @@ from eliczydlo.core import db, stop_9a
 from eliczydlo.bledy import FakturyError, KonfiguracjaError, KsefError, SekretyError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import numeracja, wystaw
-from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
+from eliczydlo.faktury.model import DaneFaktury, KursNbp, Podmiot, PozycjaFaktury
+from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.ksef.auth import SesjaKSeF, TokenSesyjny
+from eliczydlo.uslugi import faktury as uslugi_faktury
+from eliczydlo.uslugi import ksef as uslugi_ksef
 
-from tests.conftest import oznacz_profil_vat, wstaw_rachunek_wlasny_domyslny
+from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat, wstaw_rachunek_wlasny_domyslny
 
 _SESSREF = "MOCK-SESSION-REF-1"
 _AUTHREF = "MOCK-AUTH-REF-1"
@@ -737,6 +740,257 @@ def test_wznowiony_szkic_nie_mnozy_wpisow_w_rejestrze(conn, cfg, mock_ksef_clien
     assert wiersze[0]["numer_dokumentu"] == wynik.numer == "FV/2026/1"
     assert wiersze[0]["hash_sha256"] == dokumenty_model.skrot(wynik.sciezka_xml.read_bytes())
     assert wiersze[0]["nr_ksef"] == _KSEF_NUMBER
+
+def test_szkic_bez_proby_nie_przyjmuje_innego_nabywcy(conn, cfg, mock_ksef_client, monkeypatch):
+    """Logowanie pada dla nabywcy A, więc szkic A zostaje bez próby wysyłki. Wystawienie dla nabywcy B tej serii ma
+    odmówić `faktury.szkic_innego_nabywcy` przed rezerwacją numeru: wiersz A i jego dane zostają takie same.
+    Ten sam nabywca A z inną kwotą przechodzi i dostaje ten sam numer, bo to poprawka tej samej sprzedaży."""
+    def nie_dziala(*a, **k):
+        raise httpx.ConnectError("KSeF nie odpowiada")
+
+    monkeypatch.setattr(wystaw.ksef_auth, "uwierzytelnij", nie_dziala)
+    with pytest.raises(KsefError):
+        wystaw.wystaw(
+            cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026, nabywca_nip="1111111111", tryb="online",
+            srodowisko="test", http=mock_ksef_client,
+        )
+    przed = conn.execute("SELECT id, numer, nabywca_nip, nabywca_nazwa, netto FROM faktura_sprzedazy").fetchall()
+    assert len(przed) == 1
+
+    with pytest.raises(FakturyError) as blad:
+        wystaw.wystaw(
+            cfg, conn, zbuduj_dane=lambda numer: _zbuduj_dane(numer, nabywca_nip="2222222222"),
+            rok=2026, nabywca_nip="2222222222", tryb="online", srodowisko="test", http=mock_ksef_client,
+        )
+    assert blad.value.kod == "faktury.szkic_innego_nabywcy"
+    assert "Nic nie zapisano" in str(blad.value)
+    assert "zamknij-szkic" in str(blad.value)
+    assert conn.execute("SELECT id, numer, nabywca_nip, nabywca_nazwa, netto FROM faktura_sprzedazy").fetchall() == przed
+    assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_ksef").fetchone()[0] == 0
+
+    monkeypatch.undo()
+    def inna_kwota(numer: str) -> DaneFaktury:
+        dane = _zbuduj_dane(numer)
+        return replace(dane, pozycje=(replace(dane.pozycje[0], cena_netto=Decimal("2000.00")),))
+
+    wynik = wystaw.wystaw(
+        cfg, conn, zbuduj_dane=inna_kwota, rok=2026, nabywca_nip="1111111111", tryb="online",
+        srodowisko="test", http=mock_ksef_client,
+    )
+    assert wynik.numer == "FV/2026/1"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 1
+
+
+def _szkic_bez_proby_nabywcy_a(cfg, conn, mock_ksef_client, monkeypatch) -> int:
+    """Logowanie pada przed próbą wysyłki, więc szkic dla nabywcy A zostaje `robocza` bez próby. Zwraca jego id."""
+    def nie_dziala(*a, **k):
+        raise httpx.ConnectError("KSeF nie odpowiada")
+
+    monkeypatch.setattr(wystaw.ksef_auth, "uwierzytelnij", nie_dziala)
+    with pytest.raises(KsefError):
+        wystaw.wystaw(
+            cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026, nabywca_nip="1111111111", tryb="online",
+            srodowisko="test", http=mock_ksef_client,
+        )
+    monkeypatch.undo()
+    return int(conn.execute("SELECT id FROM faktura_sprzedazy").fetchone()[0])
+
+
+def test_zamkniecie_szkicu_bez_proby_nie_pyta_ksef_i_zwalnia_numer_dla_nowego_nabywcy(
+    conn, cfg, mock_ksef_client, monkeypatch
+):
+    """Szkic A bez próby zamyka się bez logowania i bez pytania KSeF. Potem wystawienie dla B bierze kolejny numer,
+    a szkic A zostaje `odrzucona` bez numeru KSeF."""
+    szkic_id = _szkic_bez_proby_nabywcy_a(cfg, conn, mock_ksef_client, monkeypatch)
+
+    def bez_ksef(*a, **k):
+        raise AssertionError("zamknięcie szkicu bez próby nie pyta KSeF")
+
+    monkeypatch.setattr(wystaw.ksef_auth, "uwierzytelnij", bez_ksef)
+    ksef_rozstrzygnij.zamknij_szkic_nie_do_ponowienia(
+        cfg, conn, szkic_id, uzasadnienie="nabywca się pomylił", potwierdzono=True, http=mock_ksef_client,
+    )
+    assert tuple(conn.execute("SELECT status, nr_ksef FROM faktura_sprzedazy WHERE id = ?", (szkic_id,)).fetchone()) == (
+        "odrzucona", None,
+    )
+
+    monkeypatch.undo()
+    wynik = wystaw.wystaw(
+        cfg, conn, zbuduj_dane=lambda numer: _zbuduj_dane(numer, nabywca_nip="2222222222"), rok=2026,
+        nabywca_nip="2222222222", tryb="offline", srodowisko="test", http=mock_ksef_client,
+    )
+    assert wynik.numer == "FV/2026/2"
+
+
+def test_szkic_robocza_offline_bez_proby_zamyka_sie_bez_zapytania_http(conn, cfg, mock_ksef_client, monkeypatch):
+    """Szkic `robocza` z trybem offline i bez próby zamyka się bez logowania i bez żadnego zapytania HTTP."""
+    szkic_id = _szkic_bez_proby_nabywcy_a(cfg, conn, mock_ksef_client, monkeypatch)
+    conn.execute("UPDATE faktura_sprzedazy SET tryb_wystawienia = 'offline' WHERE id = ?", (szkic_id,))
+    conn.commit()
+
+    def zakaz_http(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"zamknięcie szkicu bez próby wysłało zapytanie: {request.url}")
+
+    def bez_ksef(*a, **k):
+        raise AssertionError("zamknięcie szkicu bez próby nie loguje się do KSeF")
+
+    monkeypatch.setattr(wystaw.ksef_auth, "uwierzytelnij", bez_ksef)
+    klient = httpx.Client(transport=httpx.MockTransport(zakaz_http))
+    ksef_rozstrzygnij.zamknij_szkic_nie_do_ponowienia(
+        cfg, conn, szkic_id, uzasadnienie="szkic offline", potwierdzono=True, http=klient,
+    )
+    assert tuple(conn.execute("SELECT status, nr_ksef FROM faktura_sprzedazy WHERE id = ?", (szkic_id,)).fetchone()) == (
+        "odrzucona", None,
+    )
+
+
+def _wstaw_odrzucona_zastepowana(conn) -> int:
+    """Faktura FV/2026/90 odrzucona przez KSeF i bez numeru KSeF: cel zastąpienia albo korygowana dla szkicu w testach."""
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, status, data_wystawienia, data_sprzedazy,
+            sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
+            tryb_vat, netto, vat, brutto, nr_ksef, seria, tryb_wystawienia
+        ) VALUES (
+            'FV/2026/90', 2026, 90, 'odrzucona', '2026-08-20', '2026-08-20',
+            '1122003017', '1111111111', 'Nabywca', 'ul. Testowa 2, Kraków',
+            'vat', '1000.00', '230.00', '1230.00', NULL, 'FV', 'online'
+        )
+        """
+    )
+    conn.commit()
+    return int(cur.lastrowid)
+
+
+def _zamknij_szkic_bez_proby_przez_usluge(cfg, conn, szkic_id, mock_ksef_client, monkeypatch):
+    """Zamknięcie jak `faktury zamknij-szkic`: usługa z kontekstem, bez logowania i bez zapytania KSeF. Usługa odmawia
+    pracy na bazie bez właściciela, więc test go zapisuje (jak każdy test mutujący przez usługę)."""
+    oznacz_podmiot(conn)
+
+    def bez_ksef(*a, **k):
+        raise AssertionError("zamknięcie szkicu bez próby nie loguje się do KSeF")
+
+    monkeypatch.setattr(wystaw.ksef_auth, "uwierzytelnij", bez_ksef)
+    return uslugi_ksef.zamknij_szkic_nie_do_ponowienia(
+        cfg, conn, szkic_id, kontekst=kontekst_testowy(), uzasadnienie="nabywca się pomylił", potwierdzono=True,
+        http=mock_ksef_client,
+    )
+
+
+def test_zamkniecie_szkicu_bez_proby_nie_wchodzi_na_liste_odrzuconych(conn, cfg, mock_ksef_client, monkeypatch):
+    """Szkic, który nie wyszedł do KSeF, nie ma czego dosyłać ani zastępować: po zamknięciu nie jest na liście
+    `faktury odrzucone`. Odrzucona faktura z KSeF na tej liście zostaje, więc lista działa."""
+    szkic_id = _szkic_bez_proby_nabywcy_a(cfg, conn, mock_ksef_client, monkeypatch)
+    odrzucona_id = _wstaw_odrzucona_zastepowana(conn)
+
+    _zamknij_szkic_bez_proby_przez_usluge(cfg, conn, szkic_id, mock_ksef_client, monkeypatch)
+
+    assert [f.faktura_id for f in uslugi_faktury.odrzucone(conn)] == [odrzucona_id]
+
+
+def test_zamkniecie_szkicu_bez_proby_bez_zastepowania_radzi_nowa_fakture(conn, cfg, mock_ksef_client, monkeypatch):
+    """Szkic bez próby, który nikogo nie zastępował: zamiast `--zastepuje` program każe wystawić nową fakturę."""
+    szkic_id = _szkic_bez_proby_nabywcy_a(cfg, conn, mock_ksef_client, monkeypatch)
+
+    wynik = _zamknij_szkic_bez_proby_przez_usluge(cfg, conn, szkic_id, mock_ksef_client, monkeypatch)
+
+    assert wynik.rozstrzygniecie.proba_id is None
+    assert "wystaw nową fakturę" in wynik.zamiast
+    assert "nic nie zastępuje" in wynik.zamiast
+    assert "--zastepuje" not in wynik.zamiast
+
+
+def test_zamkniecie_szkicu_bez_proby_zastepujacego_radzi_zastepowana_fakture(conn, cfg, mock_ksef_client, monkeypatch):
+    """Szkic bez próby, który zastępował FV/2026/90: zastępcza idzie za FV/2026/90, a nie za numerem szkicu."""
+    szkic_id = _szkic_bez_proby_nabywcy_a(cfg, conn, mock_ksef_client, monkeypatch)
+    zastepowana_id = _wstaw_odrzucona_zastepowana(conn)
+    conn.execute("UPDATE faktura_sprzedazy SET zastepuje_fakture_id = ? WHERE id = ?", (zastepowana_id, szkic_id))
+    conn.commit()
+
+    wynik = _zamknij_szkic_bez_proby_przez_usluge(cfg, conn, szkic_id, mock_ksef_client, monkeypatch)
+
+    assert "--zastepuje FV/2026/90" in wynik.zamiast
+    assert "FV/2026/1" not in wynik.zamiast
+
+
+def test_szkic_bez_proby_z_inna_korekta_nazywa_korygowana_fakture(conn, cfg, mock_ksef_client, monkeypatch):
+    """Szkic bez próby zapisany jako korekta FV/2026/90, a wystawienie koryguje inną fakturę: odmowa podaje numer
+    korygowanej faktury ze szkicu, żeby wiadomo było, którą korektę dokończyć. Nic nie zapisano."""
+    szkic_id = _szkic_bez_proby_nabywcy_a(cfg, conn, mock_ksef_client, monkeypatch)
+    korygowana_id = _wstaw_odrzucona_zastepowana(conn)
+    # Korekta (seria FK) wymaga pary koryguje_fakture_id i typ_korekty (CHECK w schemacie).
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET seria = 'FK', koryguje_fakture_id = ?, typ_korekty = 1 WHERE id = ?",
+        (korygowana_id, szkic_id),
+    )
+    conn.commit()
+    szkic = numeracja.niedokonczony_szkic(conn, rok=2026, seria="FK")
+
+    with pytest.raises(FakturyError) as blad:
+        wystaw._sprawdz_szkic_innego_nabywcy(
+            conn, szkic, nabywca=_zbuduj_dane("FV/2026/1").nabywca, koryguje_fakture_id=None,
+        )
+
+    assert blad.value.kod == "faktury.szkic_innego_nabywcy"
+    assert "FV/2026/90" in str(blad.value)
+    assert "faktury koryguj --faktura FV/2026/90" in str(blad.value)
+    assert conn.execute("SELECT status FROM faktura_sprzedazy WHERE id = ?", (szkic_id,)).fetchone()[0] == "robocza"
+
+
+def test_domyslny_rachunek_w_innej_walucie_odmawia_przed_numerem(conn, cfg, mock_ksef_client):
+    """Faktura w PLN z domyślnym rachunkiem EUR wychodzi z obcym IBAN-em. Odmowa idzie przed rezerwacją numeru:
+    żadnego wiersza faktury i żadnej numeracji. Konto PLN przy fakturze walutowej i konto bez waluty przy PLN przechodzą."""
+    conn.execute("UPDATE rachunek_bankowy SET waluta = 'EUR' WHERE domyslny = 1")
+    conn.commit()
+    with pytest.raises(FakturyError) as blad:
+        wystaw.wystaw(
+            cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026, nabywca_nip="1111111111", tryb="offline",
+            srodowisko="test", http=mock_ksef_client,
+        )
+    assert blad.value.kod == "faktury.rachunek_w_innej_walucie"
+    assert "PLN" in str(blad.value) and "EUR" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+    assert numeracja.niedokonczony_szkic(conn, rok=2026) is None
+
+    conn.execute("UPDATE rachunek_bankowy SET waluta = NULL WHERE domyslny = 1")
+    conn.commit()
+    wynik = wystaw.wystaw(
+        cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026, nabywca_nip="1111111111", tryb="offline",
+        srodowisko="test", http=mock_ksef_client,
+    )
+    assert wynik.numer == "FV/2026/1"
+
+
+_NIP_NABYWCY_SPOZA_UE = "987654321"
+
+
+def _zbuduj_eur(numer: str) -> DaneFaktury:
+    """Faktura w EUR: stawki walutowe (0 EX) wymagają nabywcy spoza kraju z NrID, a kursy NBP są dwa (VAT i KPiR)."""
+    dane = _zbuduj_dane(numer)
+    kurs = KursNbp(waluta="EUR", kurs=Decimal("4.2500"), tabela="171/A/NBP/2026", data_publikacji=date(2026, 8, 24))
+    kurs_pit = KursNbp(waluta="EUR", kurs=Decimal("4.2600"), tabela="172/A/NBP/2026", data_publikacji=date(2026, 8, 24))
+    nabywca = Podmiot(
+        nip=_NIP_NABYWCY_SPOZA_UE, nazwa="Sample Inc", adres_l1="5th Avenue 1", adres_l2="New York",
+        kod_kraju="US", rodzaj_id="nr_id",
+    )
+    return replace(
+        dane, waluta="EUR", kurs=kurs, kurs_pit=kurs_pit, tryb_vat="vat", nabywca=nabywca,
+        pozycje=(replace(dane.pozycje[0], stawka_vat="0 EX"),),
+    )
+
+
+def test_faktura_w_walucie_przy_koncie_pln_nie_jest_odmawiana_przez_ten_warunek(conn, cfg, mock_ksef_client):
+    """Konto PLN nie blokuje faktury walutowej: faktura EUR z kontem PLN powstaje."""
+    conn.execute("UPDATE rachunek_bankowy SET waluta = 'PLN' WHERE domyslny = 1")
+    conn.commit()
+    wynik = wystaw.wystaw(
+        cfg, conn,
+        zbuduj_dane=_zbuduj_eur,
+        rok=2026, nabywca_nip=_NIP_NABYWCY_SPOZA_UE, tryb="offline", srodowisko="test", http=mock_ksef_client,
+    )
+    assert wynik.numer == "FV/2026/1"
+
 
 def _mock_handler_bl_status_zwolniony(request: httpx.Request) -> httpx.Response:
     """Jak `_mock_handler`, ale biała lista odpowiada realnym statusem

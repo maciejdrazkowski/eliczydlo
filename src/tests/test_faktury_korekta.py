@@ -872,7 +872,10 @@ def test_dokonczenie_przerwanej_korekty_ksieguje_ja_jak_korekte(cfg, conn, ksef,
         ({"data_wystawienia": date(2026, 10, 9)}, "wcześniejsza"),
         ({"termin_platnosci": date(2026, 10, 18)}, "Termin płatności"),
         (
-            {"data_wystawienia": date(2026, 11, 2), "termin_platnosci": date(2026, 11, 20)},
+            {
+                "data_wystawienia": date(2026, 11, 2), "termin_platnosci": date(2026, 11, 20),
+                "przyczyna_od_wystawienia": True,
+            },
             "z innego miesiąca",
         ),
     ],
@@ -1113,6 +1116,47 @@ def test_odrzucone_zlozenie_jpk_nie_blokuje_korekty(cfg, conn, ksef, fv2):
         conn, kanal="inny", rodzaj="JPK_V7M", okres="2026-10", zlozono="2026-11-25", status="odrzucone"
     )
     _koryguj(cfg, conn, ksef)
+
+
+def _odmowa_zlozonego_jpk_z_droga(cfg, conn, ksef, *, komunikat: str = _ODMOWA_ZLOZONEGO_JPK, **zmiany) -> None:
+    """Odmowa przy złożonym JPK podaje drogę przez KSeF poza programem i numer spoza serii FK, a nic nie wystawia."""
+    przed = _liczba_faktur(conn)
+    with pytest.raises(FakturyError, match=komunikat) as blad:
+        _koryguj(cfg, conn, ksef, **zmiany)
+    assert blad.value.kod == "faktury.korekta_niedozwolona"
+    assert "w KSeF poza programem" in str(blad.value)
+    assert "spoza serii FK" in str(blad.value)
+    assert _liczba_faktur(conn) == przed
+
+
+def test_odmowa_zlozonego_jpk_typ_1_podaje_droge_przez_ksef(cfg, conn, ksef, fv2):
+    zlozenia_model.zapisz(
+        conn, kanal="inny", rodzaj="JPK_V7M", okres="2026-10", zlozono="2026-11-25", status="przyjete"
+    )
+    _odmowa_zlozonego_jpk_z_droga(
+        cfg, conn, ksef, typ_korekty=1, data_wystawienia=date(2026, 10, 19), termin_platnosci=date(2026, 10, 23),
+        przyczyna_od_wystawienia=True,
+    )
+
+
+def test_odmowa_zlozonego_jpk_typ_2_od_wystawienia_podaje_droge_przez_ksef(cfg, conn, ksef, fv2):
+    zlozenia_model.zapisz(
+        conn, kanal="inny", rodzaj="JPK_V7M", okres="2026-10", zlozono="2026-11-25", status="przyjete"
+    )
+    _odmowa_zlozonego_jpk_z_droga(
+        cfg, conn, ksef, komunikat="program nie ujmie", typ_korekty=2, data_wystawienia=date(2026, 11, 5),
+        termin_platnosci=date(2026, 11, 12), przyczyna_od_wystawienia=True,
+    )
+
+
+def test_odmowa_zlozonego_jpk_typ_2_przyczyna_w_miesiacu_obowiazku_podaje_droge_przez_ksef(cfg, conn, ksef, fv2):
+    zlozenia_model.zapisz(
+        conn, kanal="inny", rodzaj="JPK_V7M", okres="2026-10", zlozono="2026-11-25", status="przyjete"
+    )
+    _odmowa_zlozonego_jpk_z_droga(
+        cfg, conn, ksef, komunikat="program nie ujmie", typ_korekty=2, data_wystawienia=date(2026, 11, 5),
+        termin_platnosci=date(2026, 11, 12), przyczyna_od_wystawienia=False, data_przyczyny=date(2026, 10, 20),
+    )
 
 # --- Wiersz poleceń `faktury koryguj` ------------------------------------
 
@@ -1503,9 +1547,11 @@ def test_korekta_typ1_po_zmianie_na_ryczalt_nie_omija_odmowy_miesiaca_kpir(cfg, 
 
     with pytest.raises(FakturyError) as blad:
         _koryguj(
-            cfg, conn, ksef, typ_korekty=1, data_wystawienia=date(2026, 11, 5), termin_platnosci=date(2026, 11, 12)
+            cfg, conn, ksef, typ_korekty=1, data_wystawienia=date(2026, 11, 5), termin_platnosci=date(2026, 11, 12),
+            przyczyna_od_wystawienia=True,
         )
     assert blad.value.kod == "faktury.korekta_niedozwolona"
+    assert "KPiR" in str(blad.value)
     assert _liczba_faktur(conn) == przed
 
 

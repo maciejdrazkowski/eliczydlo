@@ -477,3 +477,38 @@ def test_zatwierdzone_zamkniecie_szkicu_zleca_uzasadnienie_i_potwierdzenie(qtbot
     assert k["uzasadnienie"] == "sprawdzono w aplikacji KSeF"
     assert k["potwierdzono"] is True
     assert len(zapisane) == 1, "zamknięcie szkicu nie wysyła faktury (zleca tylko zapytanie i zapis)"
+
+
+def test_zamknij_szkic_bez_proby_dialog_i_fraza_bez_srodowiska(qtbot):
+    """Szkic bez próby: fraza to `ZAMKNIJ SZKIC NUMER`, a dialog nie wspomina środowiska próby i zatwierdza się
+    dopiero z uzasadnieniem i tą frazą."""
+    fraza = polecenia.fraza_zamkniecia_szkicu(None, "FV/2026/1")
+    assert fraza == "ZAMKNIJ SZKIC FV/2026/1"
+    dialog = dialogi_ksef.ZamknijSzkicDialog("FV/2026/1", None, fraza)
+    qtbot.addWidget(dialog)
+
+    etykiety = [etykieta.text() for etykieta in dialog.findChildren(QLabel)]
+    assert any("nie była wysyłana do KSeF" in tekst for tekst in etykiety)
+    assert not any("Środowisko" in tekst for tekst in etykiety), etykiety
+
+    przycisk = dialog._przyciski.button(QDialogButtonBox.StandardButton.Ok)
+    dialog._pole_uzasadnienie.setText("nabywca się pomylił")
+    assert not przycisk.isEnabled(), "bez frazy nic nie zatwierdza"
+    dialog._pole_fraza.setText(fraza)
+    assert przycisk.isEnabled()
+
+
+def test_okno_po_zamknieciu_szkicu_pokazuje_zastepstwo_z_uslugi(monkeypatch):
+    """Okno po zamknięciu pokazuje zdanie o zastępstwie z usługi, tak jak CLI i strona."""
+    pokazane: list[str] = []
+    monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda _rodzic, _tytul, tekst: pokazane.append(tekst))
+    wynik = SimpleNamespace(
+        rozstrzygniecie=SimpleNamespace(numer="FV/2026/1", powod="Szkic FV/2026/1 zamknięto bez wysyłki"),
+        zamiast="Szkic nie był wysłany do KSeF: wystaw nową fakturę poleceniem `faktury wystaw ...`, nic nie zastępuje.",
+    )
+
+    EkranFakturySprzedazy._pokaz_wynik_zamkniecia_szkicu(SimpleNamespace(), wynik)
+
+    assert len(pokazane) == 1
+    assert "wystaw nową fakturę" in pokazane[0]
+    assert "zamknięty jako odrzucony" in pokazane[0]
