@@ -104,21 +104,24 @@ def koszt_planu(
     *,
     skladki: bool = False,
 ) -> KosztRat:
-    """Koszt planu rat: odsetki do wniosku o plan, opłata za raty (połowa stawki, bez progu) i odsetki,
-    gdyby nie było decyzji (cała należność od terminu, próg raz na dzień ostatniej raty).
+    """Koszt planu rat: odsetki do wniosku o plan, opłata prolongacyjna za raty i odsetki bez decyzji.
 
-    Raty muszą rosnąć w czasie i dawać kwotę należności."""
+    Opłata prolongacyjna (art. 57 OP) liczy się jedną stawką z dnia `max(termin, wniosek)`, czyli z dnia
+    wniosku, bo dnia decyzji funkcja nie zna. To szacunek: decyzja może wziąć stawkę z innego dnia (art. 57 § 3 OP).
+    Każda rata: kwota × stawka × dni od tego dnia do raty × ułamek / 365, zaokrąglona do złotego, bez progu.
+    Odsetki bez decyzji: cała należność od terminu, próg raz na dzień ostatniej raty.
+
+    Raty muszą mieć kwoty dodatnie, rosnące terminy i sumę równą należności."""
     _sprawdz_raty(kwota, raty)
     odsetki_do_wniosku = odsetki_od_kwoty(kwota, termin, wniosek, skladki=skladki)
 
-    poczatek_oplaty = max(termin, wniosek)
+    poczatek = max(termin, wniosek)
+    stawka = rejestr_regul.wartosc(rejestr_regul.ODSETKI_ZA_ZWLOKE_STAWKA, poczatek)
+    ulamek = rejestr_regul.wartosc(rejestr_regul.ODSETKI_OBNIZONE_ULAMEK, poczatek)
     oplata = sum(
         (
             _zaokraglij(
-                kwota_raty
-                * suma_stawek_za_dni(poczatek_oplaty, dzien)
-                * rejestr_regul.wartosc(rejestr_regul.ODSETKI_OBNIZONE_ULAMEK, dzien)
-                / Decimal(365)
+                kwota_raty * stawka * Decimal(max(0, (dzien - poczatek).days)) * ulamek / Decimal(365)
             )
             for dzien, kwota_raty in raty
         ),
@@ -139,6 +142,9 @@ def koszt_planu(
 def _sprawdz_raty(kwota: Decimal, raty: Sequence[tuple[date, Decimal]]) -> None:
     if not raty:
         raise NieprawidloweDaneError("Plan rat nie ma żadnej raty. Podaj raty.", kod="odsetki.brak_rat")
+    for _dzien, kwota_raty in raty:
+        if kwota_raty <= 0:
+            raise NieprawidloweDaneError("Każda rata musi być większa od zera. Popraw raty.", kod="odsetki.kwota_raty")
     for (poprzedni, _), (nastepny, _) in zip(raty, raty[1:]):
         if nastepny <= poprzedni:
             raise NieprawidloweDaneError("Terminy rat muszą rosnąć.", kod="odsetki.kolejnosc_rat")
