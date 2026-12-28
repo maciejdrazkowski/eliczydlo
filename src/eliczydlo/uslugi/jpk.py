@@ -986,16 +986,25 @@ _TABELE_V7K = _TabeleWysylki("proba_wysylki_jpk_v7k", "jpk_v7k_wysylka", "wysylk
 KOD_WYNIK_NIEZNANY = "jpk.wynik_nieznany"
 
 
+def _polecenia_dopytania(okres: str, srodowisko: str) -> str:
+    """Gotowe polecenia CLI: dopytanie bramki o wynik nierozstrzygniętej wysyłki albo zamknięcie próby.
+    Komunikat o wyniku nieznanym i odmowa drugiej wysyłki podają je tym samym zdaniem."""
+    return (
+        "Gdy próba ma numer referencyjny, dopytaj "
+        f"bramkę: `jpk dopytaj-status --okres {okres} --srodowisko {srodowisko}`. W przeciwnym razie sprawdź "
+        "w e-Urzędzie, czy jest złożona za ten okres. Gdy jest, domknij próbę przez "
+        f"`jpk zamknij-probe --okres {okres} --srodowisko {srodowisko} --przyjeta NUMER`; gdy nie ma, "
+        f"przez `jpk zamknij-probe --okres {okres} --srodowisko {srodowisko} --potwierdzam-odrzucenie`."
+    )
+
+
 def _komunikat_wynik_nieznany(okres: str, srodowisko: str, blad: Exception) -> str:
     """Treść dla człowieka po wysyłce bez rozstrzygnięcia: deklaracja mogła dojść do urzędu, więc
     wysyłki nie wolno powtórzyć. Próba zostaje otwarta i kolejna wysyłka za ten okres jest zablokowana."""
     return (
         f"Wynik wysyłki JPK za {okres} jest nieznany ({type(blad).__name__}: {blad}). "
-        "Deklaracja mogła dojść do urzędu. NIE wysyłaj jej ponownie. Gdy próba ma numer referencyjny, dopytaj "
-        f"bramkę: `jpk dopytaj-status --okres {okres} --srodowisko {srodowisko}`. W przeciwnym razie sprawdź "
-        "w e-Urzędzie, czy jest złożona za ten okres. Gdy jest, domknij próbę przez "
-        f"`jpk zamknij-probe --okres {okres} --srodowisko {srodowisko} --przyjeta NUMER`; gdy nie ma, "
-        f"przez `jpk zamknij-probe --okres {okres} --srodowisko {srodowisko} --potwierdzam-odrzucenie`."
+        "Deklaracja mogła dojść do urzędu. NIE wysyłaj jej ponownie. "
+        f"{_polecenia_dopytania(okres, srodowisko)}"
     )
 
 
@@ -1197,15 +1206,11 @@ def wyslij_v7m_i_zapisz(
             if wiszaca is not None:
                 raise VatJpkError(
                     f"Deklaracja JPK_V7M za {okres} była już wysyłana "
-                    f"({wiszaca['srodowisko']}, {wiszaca['rozpoczeto_ts']}) i program nie "
-                    "zna wyniku tej próby — proces przerwał się w trakcie żądania.\n"
+                    f"({wiszaca['srodowisko']}, {wiszaca['rozpoczeto_ts']}), a wynik tej próby nie jest "
+                    "rozstrzygnięty.\n"
                     "NIE WOLNO wysłać jej ponownie na ślepo: jeżeli tamta wysyłka doszła, "
                     "w urzędzie powstałaby druga deklaracja za ten sam okres.\n"
-                    "CO ZROBIĆ: sprawdź w e-Urzędzie Skarbowym, czy deklaracja za "
-                    f"{okres} jest zarejestrowana. Ślad próby (z treścią błędu, jeżeli "
-                    f"jakiś wrócił) to wiersz id={wiszaca['id']} w tabeli "
-                    "`proba_wysylki_jpk`; dopóki nie ma w nim `zakonczono_ts`, program "
-                    "nie wyśle deklaracji drugi raz.", kod="jpk.nierozstrzygnieta_wysylka"
+                    f"{_polecenia_dopytania(okres, srodowisko)}", kod="jpk.nierozstrzygnieta_wysylka"
                 )
 
             # Bramka na TREŚĆ księgi (V-9): deklaracja złożona z księgi, do
@@ -1399,15 +1404,11 @@ def wyslij_v7k_i_zapisz(
             if wiszaca is not None:
                 raise VatJpkError(
                     f"Deklaracja JPK_V7K za {okres} była już wysyłana "
-                    f"({wiszaca['srodowisko']}, {wiszaca['rozpoczeto_ts']}) i program nie "
-                    "zna wyniku tej próby — proces przerwał się w trakcie żądania.\n"
+                    f"({wiszaca['srodowisko']}, {wiszaca['rozpoczeto_ts']}), a wynik tej próby nie jest "
+                    "rozstrzygnięty.\n"
                     "NIE WOLNO wysłać jej ponownie na ślepo: jeżeli tamta wysyłka doszła, "
                     "w urzędzie powstałaby druga deklaracja za ten sam okres.\n"
-                    "CO ZROBIĆ: sprawdź w e-Urzędzie Skarbowym, czy plik JPK_V7K za "
-                    f"{okres} jest zarejestrowany. Ślad próby (z treścią błędu, jeżeli "
-                    f"jakiś wrócił) to wiersz id={wiszaca['id']} w tabeli "
-                    "`proba_wysylki_jpk_v7k`; dopóki nie ma w nim `zakonczono_ts`, program "
-                    "nie wyśle pliku drugi raz.", kod="jpk.nierozstrzygnieta_wysylka"
+                    f"{_polecenia_dopytania(okres, srodowisko)}", kod="jpk.nierozstrzygnieta_wysylka"
                 )
 
             # Bramka na TREŚĆ księgi (V-9) — miesiąc pliku, tak samo jak przy
