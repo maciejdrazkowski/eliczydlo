@@ -47,6 +47,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki.momenty import okres_miesieczny
 from eliczydlo.rejestr_vat import import_uslug
 from eliczydlo.rejestr_vat import model as rv_model
+from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.rejestr_vat import towar_art17
 from eliczydlo.rejestr_vat.model import PrawoDoOdliczenia
 from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
@@ -505,7 +506,11 @@ def _kwoty_zakupu_importu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> t
 
 
 def _zdanie_o_zlozonym_jpk(
-    conn: sqlite3.Connection, przed: tuple[object, ...] | None, po: tuple[object, ...] | None
+    conn: sqlite3.Connection,
+    przed: tuple[object, ...] | None,
+    po: tuple[object, ...] | None,
+    *,
+    wysylka_z_programu: bool,
 ) -> str:
     """Zmiana K_40..K_43 w okresie ze złożonym JPK nie dotrze do pliku bez korekty. Sama data zapłaty kwot nie zmienia,
     więc zdanie pada tylko przy zmianie kwot. Wiersz, który dopiero powstaje (`przed` None), też zmienia plik, więc zdanie
@@ -516,8 +521,9 @@ def _zdanie_o_zlozonym_jpk(
     if not rv_model.jpk_blokuje_wiersz(conn, okres):
         return ""
     return (
-        f" JPK za {okres} jest już złożony albo wysłany: zmiana dotrze do niego dopiero korektą, "
-        "którą składa się ręcznie."
+        f" JPK za {okres} jest już złożony albo wysłany: zmiana dotrze do niego dopiero korektą ewidencji "
+        "w ciągu 14 dni (art. 109 ust. 3e ustawy o VAT). "
+        + rv_nabycie.zdanie_o_korekcie_jpk(okres, wysylka_z_programu=wysylka_z_programu)
     )
 
 
@@ -663,7 +669,12 @@ def ustaw_odliczenie(
             data_zaplaty=nowa_zaplata,
             polecenie_zmiany=polecenie,
         )
-        uwaga = _zdanie_o_zlozonym_jpk(conn, przed_kwoty, _kwoty_zakupu_importu(conn, faktura_zakupu_id))
+        uwaga = _zdanie_o_zlozonym_jpk(
+            conn,
+            przed_kwoty,
+            _kwoty_zakupu_importu(conn, faktura_zakupu_id),
+            wysylka_z_programu=uslugi_kpir.placi_pit_osoby_fizycznej(cfg),
+        )
         if nowa_zaplata is not None and wiersz is not None and wiersz[0] is not None:
             uwaga += _zdanie_o_wyprzedzeniu(conn, date.fromisoformat(wiersz[0]), prawo, nowa_zaplata)
     if rok_korekty is not None:

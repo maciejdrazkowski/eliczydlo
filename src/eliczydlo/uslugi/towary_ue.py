@@ -113,6 +113,7 @@ def zapisz_wnt(
     srodek_trwaly: str | None = None,
     potwierdzono_korekte_jpk: bool = False,
     data_zaplaty: str | None = None,
+    wysylka_z_programu: bool = False,
 ) -> rv_nabycie.WynikNabycia:
     """WNT: faktura dostawcy z państwa UE trafia do rejestru VAT po obu stronach
     (K_23/K_24 i K_42/K_43 wg prawa do odliczenia) oraz do informacji VAT-UE (grupa 2).
@@ -145,6 +146,7 @@ def zapisz_wnt(
             srodek_trwaly=_wymagany_srodek(srodek_trwaly),
             potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
             data_zaplaty=_data_zaplaty(data_zaplaty),
+            wysylka_z_programu=wysylka_z_programu,
         )
 
 
@@ -162,6 +164,7 @@ def zapisz_import(
     srodek_trwaly: str | None = None,
     potwierdzono_korekte_jpk: bool = False,
     data_zaplaty: str | None = None,
+    wysylka_z_programu: bool = False,
 ) -> rv_nabycie.WynikNabycia:
     """Import towarów rozliczany w deklaracji, w złotych z dokumentu celnego: K_25/K_26 i K_42/K_43 wg prawa do odliczenia.
     `data_zaplaty` (RRRR-MM-DD, pusta to brak) decyduje przy metodzie kasowej, czy zakup z prawem do odliczenia wolno wpisać."""
@@ -186,6 +189,7 @@ def zapisz_import(
             srodek_trwaly=_wymagany_srodek(srodek_trwaly),
             potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
             data_zaplaty=_data_zaplaty(data_zaplaty),
+            wysylka_z_programu=wysylka_z_programu,
         )
 
 
@@ -198,6 +202,7 @@ def ustaw_odliczenie(
     proporcja_szacunkowa: str | None = None,
     srodek_trwaly: str | None = None,
     data_zaplaty: str | None = None,
+    wysylka_z_programu: bool = False,
 ) -> str:
     """Prawo do odliczenia dla nabycia zapisanego bez niego (sprzed wyboru przy zapisie) albo zmiana. `data_zaplaty`
     (pusta to brak) zapisuje się na dokumencie; bez niej zostaje zapisana. Odmowa przy metodzie kasowej pada tylko,
@@ -226,8 +231,9 @@ def ustaw_odliczenie(
     if not zlozone:
         return ""
     return (
-        f" JPK za {', '.join(zlozone)} jest już złożony albo wysłany: zmiana dotrze do niego dopiero korektą, którą składa "
-        "się ręcznie."
+        f" JPK za {', '.join(zlozone)} jest już złożony albo wysłany: zmiana dotrze do niego dopiero korektą ewidencji "
+        "w ciągu 14 dni (art. 109 ust. 3e ustawy o VAT). "
+        + " ".join(rv_nabycie.zdanie_o_korekcie_jpk(okres, wysylka_z_programu=wysylka_z_programu) for okres in zlozone)
     )
 
 
@@ -276,18 +282,28 @@ def _zlozono(conn: sqlite3.Connection, okres: str) -> bool:
     return uslugi_vat_ue.zlozona(conn, okres) or rv_model.jpk_zlozony_za_okres(conn, okres)
 
 
-def _zlozone_pliki(conn: sqlite3.Connection, *, okres: str, okres_informacji: str, wnt: bool) -> str:
-    """Pliki, w których wpis nabycia już jest: JPK za `okres`, który go niesie, i informacja VAT-UE za
-    `okres_informacji`, ale tylko dla WNT, bo import do informacji nie wchodzi. Korekta wchodzi do JPK za swój okres
-    i do VAT-UE za okres nabycia pierwotnego, więc każdy plik sprawdza się za własny okres. Pusty tekst, gdy żaden
-    nie jest złożony."""
-    czesci: list[str] = []
+def _zdania_o_zlozonych(
+    conn: sqlite3.Connection, *, okres: str, okres_informacji: str, wnt: bool, wysylka_z_programu: bool
+) -> list[str]:
+    """Zdania o plikach, w których wpis nabycia już jest: JPK za `okres`, który go niesie, i informacja VAT-UE za
+    `okres_informacji`, ale tylko dla WNT, bo import do informacji nie wchodzi. JPK dostaje zdanie o korekcie ewidencji
+    (z `jpk wyslij` tylko przy wysyłce z programu). VAT-UE zostaje przy zdaniu o wysyłce poza programem, bo jest prawdziwe.
+    Korekta wchodzi do JPK za swój okres i do VAT-UE za okres nabycia pierwotnego, więc każdy plik sprawdza się za własny
+    okres. Pusta lista, gdy żaden nie jest złożony."""
+    zdania: list[str] = []
     # Ta sama reguła co przy usunięciu i zapisie: wysyłka JPK bez wyniku zmienia plik równie mocno jak przyjęty.
     if rv_model.jpk_blokuje_wiersz(conn, okres):
-        czesci.append(f"JPK za {okres}")
+        zdania.append(
+            f"Za {okres} złożono JPK albo wysłano go bez wyniku: wpis zniknie z pliku dopiero korektą ewidencji "
+            "w ciągu 14 dni (art. 109 ust. 3e ustawy o VAT). "
+            + rv_nabycie.zdanie_o_korekcie_jpk(okres, wysylka_z_programu=wysylka_z_programu)
+        )
     if wnt and uslugi_vat_ue.zlozona(conn, okres_informacji):
-        czesci.append(f"informację VAT-UE za {okres_informacji}")
-    return " i ".join(czesci)
+        zdania.append(
+            f"Za {okres_informacji} złożono informację VAT-UE: wpis zniknie z niej dopiero korektą, którą składa się "
+            "ręcznie; program jej nie wysyła."
+        )
+    return zdania
 
 
 def wycofaj_nabycie(
@@ -296,22 +312,24 @@ def wycofaj_nabycie(
     kontekst: Kontekst,
     nabycie_id: int,
     uzasadnienie: str,
+    wysylka_z_programu: bool = False,
 ) -> str:
     """Wycofuje nabycie zapisane z błędem. Wpis zostaje w bazie z datą i uzasadnieniem, a z rejestru, VAT-UE i JPK
-    znika; ten sam numer dokumentu można wpisać od nowa. Działa też po złożeniu okresu: wtedy program mówi, że
-    korektę składa się ręcznie, bo nic nie wysyła. Ta sama funkcja dla CLI, okna i strony."""
+    znika; ten sam numer dokumentu można wpisać od nowa. Działa też po złożeniu okresu: wtedy komunikat mówi, jak skorygować plik:
+    `wysylka_z_programu` decyduje, czy korektę wysyła program. Ta sama funkcja dla CLI, okna i strony."""
     with operacja(conn, kontekst):
         okres = rv_nabycie.wycofaj_nabycie(conn, nabycie_id=nabycie_id, uzasadnienie=uzasadnienie)
         rodzaj = conn.execute("SELECT rodzaj FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,)).fetchone()[0]
-        zlozone = _zlozone_pliki(
-            conn, okres=okres, okres_informacji=rv_nabycie.okres_vat_ue(conn, nabycie_id), wnt=rodzaj == "WNT"
+        zdania = _zdania_o_zlozonych(
+            conn,
+            okres=okres,
+            okres_informacji=rv_nabycie.okres_vat_ue(conn, nabycie_id),
+            wnt=rodzaj == "WNT",
+            wysylka_z_programu=wysylka_z_programu,
         )
     tekst = f"Wycofano nabycie id={nabycie_id} za {okres}."
-    if zlozone:
-        tekst += (
-            f" Złożone albo wysłane bez wyniku: {zlozone}. Wpis zniknie z tych plików dopiero korektą, "
-            "którą składa się ręcznie; program jej nie wysyła."
-        )
+    if zdania:
+        tekst += " " + " ".join(zdania)
     return tekst
 
 
@@ -321,11 +339,12 @@ def wycofaj_dowod(
     kontekst: Kontekst,
     faktura_sprzedazy_id: int,
     uzasadnienie: str,
+    wysylka_z_programu: bool = False,
 ) -> str:
     """Wycofuje aktywny dowód wywozu faktury z uzasadnieniem i śladem w dzienniku. Faktura wraca do stanu bez
     dowodu: brak pokazuje się do terminu deklaracji, a nowy dowód wpisuje się poleceniem `dowod-wdt`. Złożony plik
-    za okres z dowodem albo za okres, do którego dostawa wraca ze stawką krajową, dostaje komunikat o korekcie,
-    bo program jej nie wysyła. Ta sama funkcja dla CLI, okna i strony."""
+    za okres z dowodem albo za okres, do którego dostawa wraca ze stawką krajową, dostaje komunikat o korekcie:
+    JPK według `wysylka_z_programu`, VAT-UE zawsze poza programem. Ta sama funkcja dla CLI, okna i strony."""
     with operacja(conn, kontekst):
         przed = rv_nabycie.wykazanie_dowodu(conn, faktura_sprzedazy_id=faktura_sprzedazy_id)
         rodzaj = rv_nabycie.wycofaj_dowod(
@@ -349,10 +368,17 @@ def wycofaj_dowod(
         "deklaracji, w której dowód jeszcze daje 0 %; potem już go nie wskazuje."
     )
     for okres in zlozone:
-        tekst += (
-            f" Za {okres} złożono już VAT-UE albo JPK: zmiana dotrze do pliku dopiero korektą, "
-            "którą składa się ręcznie; program jej nie wysyła."
-        )
+        if rv_model.jpk_zlozony_za_okres(conn, okres):
+            tekst += (
+                f" Za {okres} złożono JPK: zmiana dotrze do pliku dopiero korektą ewidencji w ciągu 14 dni "
+                "(art. 109 ust. 3e ustawy o VAT). "
+                + rv_nabycie.zdanie_o_korekcie_jpk(okres, wysylka_z_programu=wysylka_z_programu)
+            )
+        if uslugi_vat_ue.zlozona(conn, okres):
+            tekst += (
+                f" Za {okres} złożono VAT-UE: zmiana dotrze do niej korektą, którą składa się ręcznie; "
+                "program jej nie wysyła."
+            )
     return tekst
 
 
@@ -395,6 +421,7 @@ def zapisz_korekte(
     przyczyna_od_wystawienia: str | None,
     data_przyczyny: str | None,
     potwierdzono_korekte_jpk: bool = False,
+    wysylka_z_programu: bool = False,
     dzisiaj: date | None = None,
 ) -> rv_nabycie.WynikNabycia:
     """Korekta nabycia z UE (zmniejszenie podstawy). Okres korekty wyznacza dzień przyczyny: `tak` (przyczyna od
@@ -410,6 +437,7 @@ def zapisz_korekte(
             przyczyna_od_wystawienia=_przyczyna_od_wystawienia(przyczyna_od_wystawienia),
             data_przyczyny=_opcjonalna_data("Data przyczyny", data_przyczyny),
             potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
+            wysylka_z_programu=wysylka_z_programu,
             dzisiaj=dzisiaj,
         )
 

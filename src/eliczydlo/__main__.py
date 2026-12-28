@@ -12640,12 +12640,12 @@ def _polecenie_rejestr_vat_call_off_lista(args: argparse.Namespace) -> int:
 
 
 def _dodaj_potwierdzenie_korekty_jpk(parser: argparse.ArgumentParser) -> None:
-    """Potwierdzenie, że za okres ze złożonym JPK korektę ewidencji składa się poza programem. Bez niego zapis
+    """Potwierdzenie, że za okres ze złożonym JPK korektę ewidencji składa się w ciągu 14 dni. Bez niego zapis
     do takiego okresu odmawia (`rejestr_vat.nabycie_okres_zlozony`)."""
     parser.add_argument(
         "--potwierdzam-korekte-jpk",
         action="store_true",
-        help="za okres złożonym JPK potwierdź, że korektę ewidencji składasz poza programem (art. 109 ust. 3e ustawy o VAT)",
+        help="za okres złożonym JPK potwierdź korektę ewidencji (art. 109 ust. 3e ustawy o VAT)",
     )
 
 
@@ -12817,6 +12817,7 @@ def _polecenie_rejestr_vat_nabycie_wycofaj(args: argparse.Namespace) -> int:
 def _polecenie_rejestr_vat_dowod_wycofaj(args: argparse.Namespace) -> int:
     """`rejestr-vat dowod-wycofaj`: wycofuje aktywny dowód wywozu faktury z uzasadnieniem. Ta sama funkcja co okno
     i strona (`uslugi.towary_ue`)."""
+    from eliczydlo.uslugi import kpir as uslugi_kpir
     from eliczydlo.uslugi import towary_ue as uslugi_towary_ue
 
     cfg, conn = _otworz_baze(args)
@@ -12828,6 +12829,7 @@ def _polecenie_rejestr_vat_dowod_wycofaj(args: argparse.Namespace) -> int:
                 kontekst=_kontekst(cfg, f"rejestr-vat dowod-wycofaj faktura {args.faktura}"),
                 faktura_sprzedazy_id=args.faktura,
                 uzasadnienie=args.uzasadnienie,
+                wysylka_z_programu=uslugi_kpir.placi_pit_osoby_fizycznej(cfg),
             )
         )
     finally:

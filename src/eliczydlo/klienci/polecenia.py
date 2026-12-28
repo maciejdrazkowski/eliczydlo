@@ -14589,6 +14589,7 @@ def zapisz_wnt_ue(
     return uslugi_towary_ue.zapisz_wnt(
         conn,
         kontekst=kontekst,
+        wysylka_z_programu=uslugi_kpir.placi_pit_osoby_fizycznej(cfg),
         dowod=dowod,
         nazwa_dostawcy=nazwa_dostawcy,
         kraj_dostawcy=kraj_dostawcy,
@@ -14628,6 +14629,7 @@ def zapisz_import_ue(
     return uslugi_towary_ue.zapisz_import(
         conn,
         kontekst=kontekst,
+        wysylka_z_programu=uslugi_kpir.placi_pit_osoby_fizycznej(cfg),
         dowod=dowod,
         nazwa_dostawcy=nazwa_dostawcy,
         data_dopuszczenia=data_dopuszczenia,
@@ -14657,6 +14659,7 @@ def ustaw_odliczenie_nabycia_ue(
     return uslugi_towary_ue.ustaw_odliczenie(
         conn,
         kontekst=kontekst,
+        wysylka_z_programu=uslugi_kpir.placi_pit_osoby_fizycznej(cfg),
         nabycie_id=nabycie_id,
         odliczenie=odliczenie,
         srodek_trwaly=srodek_trwaly,
@@ -14686,7 +14689,11 @@ def wycofaj_nabycie_ue(
 ) -> str:
     """Wycofuje nabycie zapisane z błędem, z uzasadnieniem (CLI, okno i strona). Zwraca komunikat o wyniku."""
     return uslugi_towary_ue.wycofaj_nabycie(
-        conn, kontekst=kontekst, nabycie_id=nabycie_id, uzasadnienie=uzasadnienie
+        conn,
+        kontekst=kontekst,
+        nabycie_id=nabycie_id,
+        uzasadnienie=uzasadnienie,
+        wysylka_z_programu=uslugi_kpir.placi_pit_osoby_fizycznej(cfg),
     )
 
 
@@ -14700,7 +14707,11 @@ def wycofaj_dowod_ue(
 ) -> str:
     """Wycofuje dowód wywozu faktury, z uzasadnieniem (CLI, okno i strona). Zwraca komunikat o wyniku."""
     return uslugi_towary_ue.wycofaj_dowod(
-        conn, kontekst=kontekst, faktura_sprzedazy_id=faktura_id, uzasadnienie=uzasadnienie
+        conn,
+        kontekst=kontekst,
+        faktura_sprzedazy_id=faktura_id,
+        uzasadnienie=uzasadnienie,
+        wysylka_z_programu=uslugi_kpir.placi_pit_osoby_fizycznej(cfg),
     )
 
 
@@ -14764,6 +14775,7 @@ def zapisz_korekte_nabycia_ue(
     return uslugi_towary_ue.zapisz_korekte(
         conn,
         kontekst=kontekst,
+        wysylka_z_programu=uslugi_kpir.placi_pit_osoby_fizycznej(cfg),
         nabycie_id=nabycie_id,
         dowod=dowod,
         data_wystawienia=data_wystawienia,
