@@ -2806,6 +2806,10 @@ def wartosc_zakupu_jako_srodka(conn: sqlite3.Connection, faktura_zakupu_id: int)
 
     prawo, proporcja = wiersz
     netto, vat = rv_model.netto_i_vat_zakupu_pln(conn, faktura_zakupu_id)
+    # Zaksięgowane korekty tego środka wchodzą do jego wartości i VAT (nie są osobnym środkiem).
+    netto_korekt, vat_korekt = rv_model.korekty_srodka_w_zlotych(conn, faktura_zakupu_id)
+    netto += netto_korekt
+    vat += vat_korekt
     return netto + rv_model.vat_nieodliczony(vat, prawo, Decimal(proporcja) if proporcja is not None else None)
 
 

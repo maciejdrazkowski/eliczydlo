@@ -568,7 +568,7 @@ def test_lista_wymagajacych_potwierdzenia_to_zapisy_z_klientem_http_i_nieodwraca
         "korekta_przeksztalcenia",
         "usun_nabycie_ue",
         "wycofaj_dowod_ue",
-        "wycofaj_dostawe_art17",
+        "wycofaj_zakup_poza_ksef",
         # Odnotowanie korekty call-off zmienia pozycje CO w informacjach VAT-UE, od których liczy się kolejna korekta.
         "odnotuj_korekte_call_off_vat_ue",
     }

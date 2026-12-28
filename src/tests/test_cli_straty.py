@@ -153,6 +153,22 @@ def test_cli_z_ksiag_roku_dodatniego_dochodu_odmowa(repo, capsys):
     assert "nie ma straty" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("rok", [date.today().year, 2052])
+def test_cli_strata_z_biezacego_albo_przyszlego_roku_odmowa_bez_wpisu(repo, capsys, rok):
+    """Strata za rok bieżący albo przyszły nie trafia do listy: zeznanie za ten rok jeszcze nie jest
+    złożone, więc program odmawia kodem 1 i nie zapisuje wiersza."""
+    assert _uruchom(repo, "straty", "lista") == 0
+    przed = capsys.readouterr().out
+    kod = _uruchom(
+        repo, "straty", "dodaj", "--rok-powstania", str(rok), "--kwota", "100000", "--odliczono-przed", "0",
+        "--jednorazowe-przed-programem", "nie",
+    )
+    assert kod == 1
+    capsys.readouterr()
+    assert _uruchom(repo, "straty", "lista") == 0
+    assert capsys.readouterr().out == przed
+
+
 def _dodaj_strate(repo: Path, rok: int, kwota: str = "100000") -> None:
     assert _uruchom(
         repo, "straty", "dodaj", "--rok-powstania", str(rok), "--kwota", kwota, "--odliczono-przed", "0",
