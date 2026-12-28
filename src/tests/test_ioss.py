@@ -1247,6 +1247,26 @@ def test_po_zakonczeniu_ioss_karty_przestaja_dochodzic(cfg_i_baza):
 
     assert identyfikatory == ["ioss:2027-03", "ioss:2027-04", "ioss:2027-05"]
 
+def test_koniec_w_polowie_miesiaca_zostawia_jego_karte_i_wpis(cfg_i_baza):
+    """Zgłoszenie IOSS 1.03.2027, koniec identyfikacji 15.05.2027 (nie ostatni dzień miesiąca), dzisiaj 1.08.2027.
+    Maj jest miesiącem zakończenia, więc identyfikacja w nim trwała: karta za 05.2027 zostaje i wpis sprzedaży za
+    maj przechodzi. Odpada dopiero czerwiec. Ręcznie: zakończone miesiące od 03.2027 do 07.2027 to 03, 04, 05, 06, 07;
+    po miesiącu zakończenia (maj) zostają 06 i 07, więc wynik to 03, 04, 05 (bez 06 i 07).
+    Na starym kodzie 15.05 < 31.05 i ostatni dzień maja jest później niż koniec, więc maj wypada: karta za 05 znika,
+    a wpis za maj pada na `ioss.miesiac_po_zakonczeniu`."""
+    cfg, conn = cfg_i_baza
+    _zgloszenie(cfg, conn, data=date(2027, 3, 1))
+    uslugi_oss.zapisz_date_zakonczenia_ioss(conn, kontekst=_kontekst(), data_zakonczenia=date(2027, 5, 15))
+    _zestawienie(cfg, conn, rok=2027, miesiac=5, netto="120.00")
+
+    identyfikatory = [p.identyfikator for p in _pozycje_ioss_w_skrzynce(cfg, conn, date(2027, 8, 1))]
+
+    assert identyfikatory == ["ioss:2027-03", "ioss:2027-04", "ioss:2027-05"]
+    with pytest.raises(OssError) as blad:
+        _zestawienie(cfg, conn, rok=2027, miesiac=6, netto="10.00")
+    assert blad.value.kod == "ioss.miesiac_po_zakonczeniu"
+
+
 def test_zestawienie_po_zlozonym_viosdo_podaje_droge_przez_odrzucone(cfg_i_baza):
     """Po odnotowaniu VIOSS-DO wpis zestawienia za ten miesiąc to odmowa, a komunikat mówi, jak wycofać pomyłkowe
     odnotowanie: status „odrzucone”. Na starym kodzie komunikat tego słowa nie zawiera (pada na `match`)."""
