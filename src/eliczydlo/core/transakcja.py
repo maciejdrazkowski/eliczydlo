@@ -150,6 +150,23 @@ def po_wycofaniu(
 
 
 @contextmanager
+def bez_sladow(conn: sqlite3.Connection) -> Generator[None]:
+    """Wyciszenie śladów po wycofaniu na czas bloku.
+
+    Akcje `po_wycofaniu` zarejestrowane wewnątrz tego bloku nie wykonają się, gdy zewnętrzny blok pójdzie
+    w wycofanie. Przeznaczenie: podgląd, który ma policzyć wynik bez zostawiania śladu po swojej próbie.
+    Wymaga otwartego bloku `transakcja`, bo bez niego nie ma czego wycofywać.
+    """
+    wymagaj_aktywnej(conn, "bez_sladow")
+    stan = _STAN[conn]
+    ile_sladow = len(stan.po_wycofaniu)
+    try:
+        yield
+    finally:
+        del stan.po_wycofaniu[ile_sladow:]
+
+
+@contextmanager
 def transakcja(conn: sqlite3.Connection) -> Generator[sqlite3.Connection]:
     """Jedna transakcja na jedną operację biznesową.
 
@@ -172,6 +189,8 @@ def transakcja(conn: sqlite3.Connection) -> Generator[sqlite3.Connection]:
     poziom = stan.glebokosc
     zewnetrzny = poziom == 0
     nazwa_savepointu = None if zewnetrzny else f"eliczydlo_sp_{poziom}"
+    # Akcje zarejestrowane przed tym blokiem zostają; wszystko dopisane od tego miejsca należy do bloku.
+    ile_plikow = len(stan.po_zatwierdzeniu)
 
     if zewnetrzny:
         conn.execute("BEGIN IMMEDIATE")
@@ -223,6 +242,8 @@ def transakcja(conn: sqlite3.Connection) -> Generator[sqlite3.Connection]:
                 "CO ZROBIĆ: usuń `conn.commit()` z warstwy domenowej — "
                 "commituje wyłącznie `core.transakcja`.", kod="baza.savepoint_zniszczony"
             ) from blad_wycofania
+        # Zapis z wycofanego bloku nie powstał, więc jego plik nie może powstać po commicie zewnętrznym.
+        del stan.po_zatwierdzeniu[ile_plikow:]
 
     try:
         yield conn
