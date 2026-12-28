@@ -1162,6 +1162,56 @@ def test_dekret_roboczy_blokuje_wysylke_jpk_v7m(spolka) -> None:
     )
     uslugi_rozliczenie.waliduj_gotowosc_wysylki(spolka.cfg, spolka.conn, _OKRES)
 
+
+def test_stan_i_pulpit_nie_licza_numerow_dziennika(spolka) -> None:
+    """Y12-05: `stan_miesiaca` i pulpit nie wykonują zapytania z podzapytaniem `nr_k` (numer z dziennika liczony
+    po całym okresie dla każdego wiersza). Miesiąc z dwoma dekretami, jednym roboczym: dokładnie jeden problem
+    `dekret_roboczy`, z numerem i opisem jak dziś. Dziś oba odczyty wykonują SELECT z tym podzapytaniem."""
+    from eliczydlo.uslugi import pulpit as uslugi_pulpit
+
+    conn = spolka.conn
+    zatwierdzany = uslugi_ksiegi.zapisz_dekret_roboczy(
+        conn,
+        kontekst=kontekst_testowy("dekret zatwierdzony"),
+        data_operacji=_SPRZEDAZ,
+        data_zaksiegowania=_SPRZEDAZ,
+        opis="Zatwierdzony dekret sierpnia",
+        pozycje=[
+            PozycjaDekretu(konto_numer="130", strona="Wn", kwota=Decimal("100.00")),
+            PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("100.00")),
+        ],
+    )
+    uslugi_ksiegi.zatwierdz_dekret(
+        spolka.cfg, conn, kontekst=kontekst_testowy("zatwierdzenie dekretu"), dekret_id=zatwierdzany
+    )
+    roboczy_id = uslugi_ksiegi.zapisz_dekret_roboczy(
+        conn,
+        kontekst=kontekst_testowy("dekret roboczy sierpnia"),
+        data_operacji=_SPRZEDAZ,
+        data_zaksiegowania=_SPRZEDAZ,
+        opis="Polecenie księgowania — do sprawdzenia",
+        pozycje=[
+            PozycjaDekretu(konto_numer="130", strona="Wn", kwota=Decimal("500.00")),
+            PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("500.00")),
+        ],
+    )
+    numer_roboczego = conn.execute("SELECT numer FROM dekret WHERE id = ?", (roboczy_id,)).fetchone()[0]
+
+    zapytania: list[str] = []
+    conn.set_trace_callback(zapytania.append)
+    try:
+        stan = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, conn, _OKRES)
+        uslugi_pulpit.dane_pulpitu(conn=conn, cfg=spolka.cfg, rok=2026, dzisiaj=_SPRZEDAZ)
+    finally:
+        conn.set_trace_callback(None)
+
+    assert not [z for z in zapytania if "nr_k" in z]
+    roboczy = [p for p in stan.problemy if p.kod == "dekret_roboczy"]
+    assert len(roboczy) == 1
+    assert roboczy[0].numer_dokumentu == f"dekret {numer_roboczego}"
+    assert "Polecenie księgowania" in roboczy[0].opis
+
+
 def test_brak_okresu_obrotowego_jest_zdaniem_a_nie_pusta_lista(
     tmp_path: Path,
 ) -> None:
