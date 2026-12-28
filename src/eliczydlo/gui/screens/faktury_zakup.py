@@ -906,11 +906,14 @@ class EkranFakturyZakupu(QWidget):
         # przed jakimkolwiek wpisem na ekran (patrz `kontekst_powloki.py`).
         if not self._kontekst.przyjmij(id_polecenia):
             return
+        # Jedno miejsce na zdjęcie zajętości dla wszystkich poleceń z `_POLECENIA_ZAJMUJACE`. Gałąź, która
+        # łańcuchuje kolejne polecenie, zajmuje ekran ponownie.
+        if id_polecenia in _POLECENIA_ZAJMUJACE:
+            self._ustaw_zajety(False)
         if id_polecenia == _POL_LISTA:
             self._model.ustaw_wiersze(wynik)  # type: ignore[arg-type]
             self._pokaz_pusto_lub_nie(wynik)
         elif id_polecenia == _POL_PULL:
-            self._ustaw_zajety(False)
             # Wynik wrócił — KSeF odpowiedziało, więc ewentualna blokada
             # stanu 6 z poprzedniej próby przestała być prawdą.
             self._wyczysc_siec_niedostepna()
@@ -935,11 +938,9 @@ class EkranFakturyZakupu(QWidget):
                     "\n".join(f"OSTRZEŻENIE (identyfikatory zbiorcze): {blad}" for blad in bledy),
                 )
         elif id_polecenia == _POL_ZAKSIEGUJ:
-            self._ustaw_zajety(False)
             self._pokaz_wynik_zaksiegowania(wynik)
             self.odswiez()
         elif id_polecenia == _POL_KURS:
-            self._ustaw_zajety(False)
             self._pokaz_wynik_kursu(wynik)
             self.odswiez()
         elif id_polecenia == _POL_KURS_ORYGINALU:
@@ -947,7 +948,6 @@ class EkranFakturyZakupu(QWidget):
             self._pokaz_wynik_kursu_oryginalu(wynik)
             self.odswiez()
         elif id_polecenia == _POL_PODPOWIEDZ_REGULY:
-            self._ustaw_zajety(False)
             wiersz, self._wiersz_do_zaksiegowania = self._wiersz_do_zaksiegowania, None
             if wiersz is not None:
                 self._otworz_zaksieguj(wiersz, wynik)  # type: ignore[arg-type]
@@ -958,7 +958,6 @@ class EkranFakturyZakupu(QWidget):
             self._propozycje_regul = tuple(wynik)  # type: ignore[arg-type]
             self._wypelnij_tabele_propozycji()
         elif id_polecenia == _POL_REGULA_DODAJ:
-            self._ustaw_zajety(False)
             QMessageBox.information(
                 self,
                 "Reguła zapisana",
@@ -967,11 +966,9 @@ class EkranFakturyZakupu(QWidget):
             )
             self.odswiez()
         elif id_polecenia == _POL_REGULA_USUN:
-            self._ustaw_zajety(False)
             QMessageBox.information(self, "Reguła usunięta", "Reguła księgowania usunięta.")
             self.odswiez()
         elif id_polecenia == _POL_PROPOZYCJA_ODRZUC:
-            self._ustaw_zajety(False)
             QMessageBox.information(
                 self,
                 "Propozycja odrzucona",
@@ -980,24 +977,26 @@ class EkranFakturyZakupu(QWidget):
             )
             self.odswiez()
         elif id_polecenia == _POL_ZADEKRETUJ:
-            self._ustaw_zajety(False)
             self._pokaz_wynik_zadekretowania(wynik)
             self.odswiez()
         elif id_polecenia == _POL_ZAGRANICZNY:
-            self._ustaw_zajety(False)
             self._pokaz_wynik_zagraniczny(wynik)
             self.odswiez()
         elif id_polecenia == _POL_ODLICZENIE_IMPORTU:
-            self._ustaw_zajety(False)
             # Zdanie o złożonym JPK (wynik usługi) trzeba pokazać, bo sama zmiana nie dociera do pliku.
             if isinstance(wynik, str) and wynik.strip():
                 QMessageBox.information(self, "Prawo do odliczenia importu", wynik.strip())
             self.odswiez()
+        elif id_polecenia == _POL_PODZIAL_KORYGOWANIA:
+            QMessageBox.information(
+                self,
+                "Podział korekty zakupu",
+                "Zapisano podział korekty zakupu między faktury pierwotne.",
+            )
+            self.odswiez()
         elif id_polecenia == _POL_ADRES_DOSTAWCY:
-            self._ustaw_zajety(False)
             self.odswiez()
         elif id_polecenia == _POL_ZAPLATA_KASOWA:
-            self._ustaw_zajety(False)
             QMessageBox.information(
                 self,
                 "Zapłata na metodzie kasowej",
@@ -1010,7 +1009,6 @@ class EkranFakturyZakupu(QWidget):
         elif id_polecenia == _POL_RR_ROLNICY:
             self._rolnicy = tuple(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_RR_ROLNIK:
-            self._ustaw_zajety(False)
             QMessageBox.information(
                 self,
                 "Rolnik zapisany",
@@ -1018,7 +1016,6 @@ class EkranFakturyZakupu(QWidget):
             )
             self.odswiez()
         elif id_polecenia == _POL_RR_ZMIEN_ROLNIKA:
-            self._ustaw_zajety(False)
             QMessageBox.information(
                 self,
                 "Rolnik zmieniony",
@@ -1026,7 +1023,6 @@ class EkranFakturyZakupu(QWidget):
             )
             self.odswiez()
         elif id_polecenia == _POL_RR_WYSTAW:
-            self._ustaw_zajety(False)
             assert isinstance(wynik, WynikRR)
             QMessageBox.information(
                 self,
@@ -1035,7 +1031,6 @@ class EkranFakturyZakupu(QWidget):
             )
             self.odswiez()
         elif id_polecenia == _POL_RR_ZAPLAC:
-            self._ustaw_zajety(False)
             assert isinstance(wynik, WynikZaplatyRR)
             # Prawo do odliczenia i zwrot w KPiR zmieniają skutek zapłaty, więc okno podaje je wprost.
             prawo = (
@@ -1055,7 +1050,6 @@ class EkranFakturyZakupu(QWidget):
             )
             self.odswiez()
         elif id_polecenia == _POL_RR_KOREKTA:
-            self._ustaw_zajety(False)
             assert isinstance(wynik, WynikKorektyRR)
             linie = [
                 f"Wystawiono fakturę VAT RR KOREKTA {wynik.numer} do faktury pierwotnej.",
@@ -1070,12 +1064,10 @@ class EkranFakturyZakupu(QWidget):
             QMessageBox.information(self, "Faktura VAT RR KOREKTA", "\n".join(linie))
             self.odswiez()
         elif id_polecenia == _POL_RR_COFNIJ_ZAPLATE:
-            self._ustaw_zajety(False)
             assert isinstance(wynik, WynikCofnieciaZaplatyRR)
             QMessageBox.information(self, "Zapłata cofnięta", f"Cofnięto zapłatę faktury VAT RR {wynik.numer}.")
             self.odswiez()
         elif id_polecenia == _POL_RR_ROZLICZ_KOREKTE:
-            self._ustaw_zajety(False)
             assert isinstance(wynik, WynikRozliczeniaKorektyRR)
             komunikat = f"Rozliczono korektę VAT RR {wynik.numer}: {wynik.powod}."
             if wynik.korekta_jpk is not None:
@@ -1083,34 +1075,25 @@ class EkranFakturyZakupu(QWidget):
             QMessageBox.information(self, "Korekta rozliczona", komunikat)
             self.odswiez()
         elif id_polecenia == _POL_RR_PDF:
-            self._ustaw_zajety(False)
             self._otworz_plik_rr(str(wynik))
         elif id_polecenia == _POL_WEWNETRZNY:
-            self._ustaw_zajety(False)
             self._pokaz_wynik_wewnetrzny(wynik)
         elif id_polecenia == _POL_ANULUJ_WEWNETRZNY:
-            self._ustaw_zajety(False)
             QMessageBox.information(self, "Anulowano", str(wynik))
         elif id_polecenia in (_POL_DOWOD_PRZEMIESZCZENIA, _POL_STAWKA_PRZEMIESZCZENIA):
-            self._ustaw_zajety(False)
             tytul = "Dowód wywozu" if id_polecenia == _POL_DOWOD_PRZEMIESZCZENIA else "Stawka krajowa"
             QMessageBox.information(self, tytul, str(wynik))
         elif id_polecenia in (_POL_ANULUJ_PRZEMIESZCZENIE, _POL_ANULUJ_CALL_OFF, _POL_ANULUJ_ZDARZENIE_CALL_OFF):
-            self._ustaw_zajety(False)
             QMessageBox.information(self, "Anulowanie", str(wynik))
         elif id_polecenia in (_POL_WYCOFAJ_DOSTAWE_ART17, _POL_WYCOFAJ_IMPORT_USLUG):
-            self._ustaw_zajety(False)
             QMessageBox.information(self, _tytul_wycofania(id_polecenia), str(wynik))
             # Lista musi pokazać wiersz po wycofaniu, a nie stan sprzed niego.
             self.odswiez()
         elif id_polecenia in (_POL_ZAMKNIJ_WYLACZENIE, _POL_USTANIE_WYLACZENIA, _POL_OTWARTE_WYLACZENIA):
-            self._ustaw_zajety(False)
             QMessageBox.information(self, "Wyłączenia z art. 13 ust. 4", str(wynik))
         elif id_polecenia == _POL_PRZEMIESZCZENIE:
-            self._ustaw_zajety(False)
             self._pokaz_wynik_przemieszczenia(wynik)
         elif id_polecenia == _POL_CALL_OFF:
-            self._ustaw_zajety(False)
             assert isinstance(wynik, tuple)
             id_wysylki, uwaga_wysylki = wynik
             tekst = f"Zapisano wysyłkę call-off id={id_wysylki}."
@@ -1118,7 +1101,6 @@ class EkranFakturyZakupu(QWidget):
                 self, "Magazyn call-off", tekst if uwaga_wysylki is None else f"{tekst} {uwaga_wysylki}"
             )
         elif id_polecenia == _POL_CALL_OFF_ZDARZENIE:
-            self._ustaw_zajety(False)
             # Przejęcie zwraca numer zdarzenia (do anulowania), powrót (numer zdarzenia, uwaga), ustanie i rozliczenie
             # (id, numer WEW, uwaga). Zdanie o korekcie dopisuje się tylko wtedy, gdy nie jest None.
             uwaga: str | None = None
@@ -1134,16 +1116,12 @@ class EkranFakturyZakupu(QWidget):
                     uwaga = wynik[2]
             QMessageBox.information(self, "Magazyn call-off", tekst if uwaga is None else f"{tekst} {uwaga}")
         elif id_polecenia == _POL_CALL_OFF_LISTA:
-            self._ustaw_zajety(False)
             QMessageBox.information(self, "Otwarte wysyłki call-off", self._opis_otwartych(wynik))
         elif id_polecenia == _POL_CALL_OFF_ZDARZENIA_LISTA:
-            self._ustaw_zajety(False)
             QMessageBox.information(self, "Zdarzenia call-off", self._opis_zdarzen_call_off(wynik))
         elif id_polecenia == _POL_REPREZENTACJA:
-            self._ustaw_zajety(False)
             self.odswiez()
         elif id_polecenia == _POL_POMIN:
-            self._ustaw_zajety(False)
             # `odswiez` przeładowuje listę z bazy — dopiero wtedy
             # `wiersz.pominieta` i `status_opis` mówią prawdę, a przycisk
             # dostaje nową etykietę przez `_ustaw_stan_przyciskow`.

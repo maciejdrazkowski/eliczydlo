@@ -2049,7 +2049,8 @@ def _polecenie_ksiegi_bilans_otwarcia(args: argparse.Namespace) -> int:
         )
         for p in _parsuj_pozycje_dekretu(args.pozycja)
     ]
-    dekret_id = uslugi_ksiegi.wprowadz_bilans_otwarcia(
+    dekret_id = uslugi_ksiegi.wprowadz_bilans_otwarcia_i_eksportuj(
+        cfg,
         conn,
         kontekst=_kontekst(cfg, f"ksiegi bilans-otwarcia okres {args.okres}"),
         okres_id=args.okres,
@@ -2249,7 +2250,8 @@ def _polecenie_ksiegi_amortyzacja_ksieguj(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 
     cfg, conn = _otworz_baze(args)
-    wynik = uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+    wynik = uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny_i_eksportuj(
+        cfg,
         conn,
         kontekst=_kontekst(
             cfg, f"ksiegi amortyzacja ksieguj {args.srodek} {args.miesiac}"
@@ -3453,6 +3455,7 @@ def _polecenie_cit_zaliczka(args: argparse.Namespace) -> int:
         )
     print(f"  Razem korekty: {formatuj_kwote(wynik.dochod.suma_korekt)}")
     print(f"  Dochód podatkowy: {formatuj_kwote(wynik.dochod.dochod)}")
+    print(f"  odliczona strata z lat ubiegłych: {formatuj_kwote(wynik.odliczenie_straty)}")
     print(f"  Podstawa opodatkowania: {formatuj_kwote(wynik.podstawa)}")
     print(f"  Podatek narastająco: {formatuj_kwote(wynik.podatek_narastajaco)}")
     print(
@@ -3533,7 +3536,7 @@ def _polecenie_maly_podatnik_kurs_zapisz(args: argparse.Namespace) -> int:
 
 def _polecenie_maly_podatnik_zerowa_potwierdz(args: argparse.Namespace) -> int:
     """`maly-podatnik zerowa-sprzedaz potwierdz --rok R`: zapisuje, że sprzedaż VAT za R była zerowa. Ta sama
-    funkcja co przycisk na ekranie profilu i na stronie; odmowa, gdy za R są wpisy sprzedaży."""
+    funkcja co przycisk na ekranie „VAT i JPK” i na stronie; odmowa, gdy za R są wpisy sprzedaży."""
     from eliczydlo.uslugi import maly_podatnik as uslugi_maly
 
     cfg, conn = _otworz_baze(args)
@@ -14010,7 +14013,8 @@ def _odpis_w_ksiegach(cfg, conn, args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 
     try:
-        wynik = uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        wynik = uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny_i_eksportuj(
+            cfg,
             conn,
             kontekst=_kontekst(
                 cfg, f"srodki-trwale odpis {args.id} {args.miesiac}"

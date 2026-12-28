@@ -40,7 +40,7 @@ Napęd i emisję CO2 wpisujesz w karcie środka (okno: „Dane samochodu…”) 
 poleceniem `ksiegi amortyzacja samochod --srodek ID --naped ... --emisja-co2 ...`.
 Odpisy zaksięgowane przed takim wpisem albo po jego zmianie poprawia się poleceniem
 `ksiegi amortyzacja limit-samochodu --srodek ID`: bez `--zatwierdz` pokazuje podgląd, a z kodem z podglądu zapisuje wszystkie
-poprawki naraz. Okres z innym tytułem na dekrecie odpisu i okres zamknięty program zostawia człowiekowi.
+poprawki naraz. Okres z innym tytułem na dekrecie odpisu i odpis za rok ze złożonym CIT-8 program zostawia człowiekowi.
 Samochód spalinowy bez emisji dostaje odmowę: limit zależy od emisji, a program
 nie zgaduje jej z dokumentu. Leasing bez danych też jest odmawiany, bez wiersza.
 
@@ -85,7 +85,7 @@ kwota kosztowa poza zakresem albo zerowa (`cit.zly_dlug_koszt_zakres`); kwota ko
 podana dla należności albo etapu rozliczenia (`cit.zly_dlug_koszt_nie_dotyczy`); warunki niepotwierdzone (`cit.zly_dlug_warunki`); 90. dzień
 jeszcze nie minął (`cit.zly_dlug_przed_90`); od wystawienia minęły 2 lata
 licząc od końca roku (`cit.zly_dlug_2_lata`, ust. 10 pkt 2); rozrachunek już
-zapłacony w chwili pierwszego wpisu, także po 90. dniu (`cit.zly_dlug_zaplacony`); gdy zapłata przyszła po złożeniu zeznania, korektę zeznania zrób poza programem; okres zamknięty
+zapłacony w chwili pierwszego wpisu, także po 90. dniu (`cit.zly_dlug_zaplacony`); gdy zapłata przyszła po złożeniu zeznania, korektę zeznania zrób poza programem; za rok ze złożonym CIT-8
 (`cit.zly_dlug_okres_zamkniety`), bo korekta wchodzi do zeznania za ten rok.
 
 Każdy wpis to wiersz `roznica_podatkowa` plus wiersz w `zly_dlug_cit`
@@ -121,3 +121,7 @@ PIT z progiem i stawką na 1 grudnia roku. Brak reguły na rok to odmowa `podatk
 Forma idzie z karty (`forma`), a bez niej z konfiguracji i profilu na 1 grudnia: spółka z o.o. liczy CIT z ewidencji roku, spółka cywilna
 bierze formę i udział wspólnika z odpowiedzi. Udział dzieli kwotę spółki i dochód z księgi, ale nie odpowiedź `dochod_z`, która jest
 dochodem wspólnika. Dochód z księgi to dolne oszacowanie za zamknięte miesiące i tak jest opisany w wyniku.
+
+## Drogi wypłaty zysku (`drogi_wyplaty.py`)
+
+`drogi_wyplaty` liczy kwotę na rękę dla dywidendy, powołania, mieszanki (pensja do progu skali, reszta dywidendą), najmu od spółki i faktury z JDG na ryczałcie, malejąco po kwocie na rękę. Kwota to zysk przed wypłatą i przed CIT. `porownanie_spolki` zestawia spółkę z dwoma wspólnikami i z jedynym wspólnikiem. `pelny_zus_roczny` liczy pełny ZUS spółki z Funduszem Pracy. Stawki z rejestru na rok; brak reguły całej drogi to odmowa, brak reguły jednego wiersza (składka zdrowotna JDG, składka zdrowotna wspólnika) to pusty wiersz z powodem. Zaokrąglenie tylko wyniku na rękę, raz, na końcu. Zastrzeżenie „to nie jest porada” dołącza ekran przy wyświetlaniu.
