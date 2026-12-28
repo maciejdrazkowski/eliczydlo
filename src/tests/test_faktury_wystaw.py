@@ -29,10 +29,10 @@ from eliczydlo.bledy import FakturyError, KonfiguracjaError, KsefError, SekretyE
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import numeracja, wystaw
 from eliczydlo.faktury.model import DaneFaktury, KursNbp, Podmiot, PozycjaFaktury
+from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.ksef.auth import SesjaKSeF, TokenSesyjny
-from eliczydlo.uslugi import ksef as uslugi_ksef
 
-from tests.conftest import kontekst_testowy, oznacz_profil_vat, wstaw_rachunek_wlasny_domyslny
+from tests.conftest import oznacz_profil_vat, wstaw_rachunek_wlasny_domyslny
 
 _SESSREF = "MOCK-SESSION-REF-1"
 _AUTHREF = "MOCK-AUTH-REF-1"
@@ -805,9 +805,8 @@ def test_zamkniecie_szkicu_bez_proby_nie_pyta_ksef_i_zwalnia_numer_dla_nowego_na
         raise AssertionError("zamknięcie szkicu bez próby nie pyta KSeF")
 
     monkeypatch.setattr(wystaw.ksef_auth, "uwierzytelnij", bez_ksef)
-    uslugi_ksef.zamknij_szkic_nie_do_ponowienia(
-        cfg, conn, szkic_id, kontekst=kontekst_testowy(), uzasadnienie="nabywca się pomylił",
-        potwierdzono=True, http=mock_ksef_client,
+    ksef_rozstrzygnij.zamknij_szkic_nie_do_ponowienia(
+        cfg, conn, szkic_id, uzasadnienie="nabywca się pomylił", potwierdzono=True, http=mock_ksef_client,
     )
     assert tuple(conn.execute("SELECT status, nr_ksef FROM faktura_sprzedazy WHERE id = ?", (szkic_id,)).fetchone()) == (
         "odrzucona", None,
@@ -835,9 +834,8 @@ def test_szkic_robocza_offline_bez_proby_zamyka_sie_bez_zapytania_http(conn, cfg
 
     monkeypatch.setattr(wystaw.ksef_auth, "uwierzytelnij", bez_ksef)
     klient = httpx.Client(transport=httpx.MockTransport(zakaz_http))
-    uslugi_ksef.zamknij_szkic_nie_do_ponowienia(
-        cfg, conn, szkic_id, kontekst=kontekst_testowy(), uzasadnienie="szkic offline",
-        potwierdzono=True, http=klient,
+    ksef_rozstrzygnij.zamknij_szkic_nie_do_ponowienia(
+        cfg, conn, szkic_id, uzasadnienie="szkic offline", potwierdzono=True, http=klient,
     )
     assert tuple(conn.execute("SELECT status, nr_ksef FROM faktura_sprzedazy WHERE id = ?", (szkic_id,)).fetchone()) == (
         "odrzucona", None,
@@ -868,15 +866,24 @@ def test_domyslny_rachunek_w_innej_walucie_odmawia_przed_numerem(conn, cfg, mock
     assert wynik.numer == "FV/2026/1"
 
 
+def _zbuduj_eur(numer: str) -> DaneFaktury:
+    """Faktura w EUR z VAT 23 %: wymaga dwóch kursów NBP (VAT i KPiR), więc jest budowana z pełnymi kursami."""
+    dane = _zbuduj_dane(numer)
+    kurs = KursNbp(waluta="EUR", kurs=Decimal("4.2500"), tabela="171/A/NBP/2026", data_publikacji=date(2026, 8, 24))
+    kurs_pit = KursNbp(waluta="EUR", kurs=Decimal("4.2600"), tabela="172/A/NBP/2026", data_publikacji=date(2026, 8, 24))
+    return replace(
+        dane, waluta="EUR", kurs=kurs, kurs_pit=kurs_pit, tryb_vat="vat",
+        pozycje=(replace(dane.pozycje[0], stawka_vat="23"),),
+    )
+
+
 def test_faktura_w_walucie_przy_koncie_pln_nie_jest_odmawiana_przez_ten_warunek(conn, cfg, mock_ksef_client):
     """Konto PLN nie blokuje faktury walutowej: faktura EUR z kontem PLN powstaje."""
     conn.execute("UPDATE rachunek_bankowy SET waluta = 'PLN' WHERE domyslny = 1")
     conn.commit()
-    kurs = KursNbp(waluta="EUR", kurs=Decimal("4.2500"), tabela="171/A/NBP/2026", data_publikacji=date(2026, 8, 24))
-    kurs_pit = KursNbp(waluta="EUR", kurs=Decimal("4.2600"), tabela="172/A/NBP/2026", data_publikacji=date(2026, 8, 24))
     wynik = wystaw.wystaw(
         cfg, conn,
-        zbuduj_dane=lambda numer: replace(_zbuduj_dane(numer), waluta="EUR", kurs=kurs, kurs_pit=kurs_pit),
+        zbuduj_dane=_zbuduj_eur,
         rok=2026, nabywca_nip="1111111111", tryb="offline", srodowisko="test", http=mock_ksef_client,
     )
     assert wynik.numer == "FV/2026/1"
