@@ -195,9 +195,19 @@ def certyfikat_mf(srodowisko: str, *, dzisiaj: date | None = None) -> bytes:
     ważny do 07.07.2027); testowy jest identyczny bajt w bajt w dwóch
     niezależnych repozytoriach na licencji MIT. Brak pliku to odmowa:
     wysyłka bez szyfrowania klucza AES nie istnieje."""
+    certyfikat = _wczytaj_certyfikat_mf(srodowisko)
+    klucz_publiczny(certyfikat)
+    _sprawdz_waznosc_certyfikatu(
+        certyfikat, srodowisko, dzisiaj or dzien_w_polsce(datetime.now(UTC).isoformat())
+    )
+    return certyfikat
+
+
+def _wczytaj_certyfikat_mf(srodowisko: str) -> bytes:
+    """Bajty ``mf-{srodowisko}.pem`` z pakietu. Brak pliku to odmowa: bez certyfikatu nie ma szyfrowania klucza AES."""
     ścieżka = _KATALOG_CERTYFIKATOW / f"mf-{srodowisko}.pem"
     try:
-        certyfikat = ścieżka.read_bytes()
+        return ścieżka.read_bytes()
     except FileNotFoundError:
         raise VatJpkError(
             f"Brak certyfikatu klucza publicznego MF dla środowiska "
@@ -207,29 +217,33 @@ def certyfikat_mf(srodowisko: str, *, dzisiaj: date | None = None) -> bytes:
             "o aktualizacji certyfikatu.",
             kod="jpk.szyfrowanie.brak_certyfikatu",
         ) from None
-    klucz_publiczny(certyfikat)
-    _sprawdz_waznosc_certyfikatu(
-        certyfikat, srodowisko, dzisiaj or dzien_w_polsce(datetime.now(UTC).isoformat())
-    )
-    return certyfikat
 
 
-def _sprawdz_waznosc_certyfikatu(certyfikat: bytes, srodowisko: str, dzisiaj: date) -> None:
-    """Certyfikat po końcu ważności (`notAfter`) odmawia: bramka nie przyjmie klucza AES
-    zaszyfrowanego kluczem, którego MF już nie uznaje. Ostatni dzień ważności jest jeszcze dobry."""
+def data_wygasniecia_certyfikatu_mf(srodowisko: str) -> date:
+    """Ostatni dzień ważności certyfikatu MF (`notAfter`) dla środowiska. Skrzynka liczy od tej daty ostrzeżenie."""
+    return _data_wygasniecia(_wczytaj_certyfikat_mf(srodowisko), srodowisko)
+
+
+def _data_wygasniecia(certyfikat: bytes, srodowisko: str) -> date:
     try:
-        wygasa = x509.load_pem_x509_certificate(certyfikat).not_valid_after_utc.date()
+        return x509.load_pem_x509_certificate(certyfikat).not_valid_after_utc.date()
     except ValueError as blad:
         raise VatJpkError(
             f"Certyfikat klucza publicznego MF dla środowiska {srodowisko!r} nie jest "
             f"certyfikatem X.509 ({blad}), więc nie wiadomo, do kiedy jest ważny.",
             kod="jpk.szyfrowanie.certyfikat_bez_waznosci",
         ) from blad
+
+
+def _sprawdz_waznosc_certyfikatu(certyfikat: bytes, srodowisko: str, dzisiaj: date) -> None:
+    """Certyfikat po końcu ważności (`notAfter`) odmawia: bramka nie przyjmie klucza AES
+    zaszyfrowanego kluczem, którego MF już nie uznaje. Ostatni dzień ważności jest jeszcze dobry."""
+    wygasa = _data_wygasniecia(certyfikat, srodowisko)
     if dzisiaj > wygasa:
         raise VatJpkError(
             f"Certyfikat klucza publicznego MF dla środowiska {srodowisko!r} wygasł "
             f"{wygasa.isoformat()}. Wysyłka JPK bez nowego certyfikatu jest odmowiona; "
-            f"podmień plik mf-{srodowisko}.pem na świeży z podatki.gov.pl.",
+            "zaktualizuj program do wersji z nowym certyfikatem.",
             kod="jpk.szyfrowanie.certyfikat_wygasl",
         )
 

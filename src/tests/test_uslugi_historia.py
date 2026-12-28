@@ -449,6 +449,49 @@ def test_okres_z_listy_wyboru_zawsze_cos_zwraca(conn: sqlite3.Connection):
         assert wynik.liczba_wszystkich > 0, okres
 
 
+def _policz_okresy_lokalne(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Podmienia `_okres_lokalny` licznikiem i zwraca listę wołanych znaczników."""
+    wywolania: list[str] = []
+    oryginal = historia._okres_lokalny
+
+    def liczony(ts: str) -> str:
+        wywolania.append(ts)
+        return oryginal(ts)
+
+    monkeypatch.setattr(historia, "_okres_lokalny", liczony)
+    return wywolania
+
+
+def test_okres_liczy_konwersje_raz_na_pelna_godzine(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+):
+    """1000 wpisów w tej samej godzinie UTC (14:00) różni się tylko milisekundami,
+    więc to jeden klucz godziny. Wpis 2027-01-31T23:30:00.000Z to 2027-02-01 00:30
+    w Polsce (UTC+1), więc drugi klucz. Oczekiwane wywołania: 1 + 1 = 2.
+    Wynik: ('2027-02', '2026-08'), bo '2026-08' pochodzi z godziny 14:00 UTC."""
+    for i in range(1000):
+        _wstaw(conn, ts=f"2026-08-04T14:00:00.{i:03d}Z")
+    _wstaw(conn, ts="2027-01-31T23:30:00.000Z")
+    wywolania = _policz_okresy_lokalne(monkeypatch)
+
+    assert historia.dostepne_okresy(conn) == ("2027-02", "2026-08")
+    assert len(wywolania) == 2
+
+
+def test_okres_w_czasie_letnim_jeden_klucz_na_godzine(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+):
+    """100 wpisów z godziny 2026-03-31T22:00 UTC. Zmiana czasu w 2026 była 29.03,
+    więc od 31.03 Polska ma UTC+2: 22:00 UTC to 00:00 1 kwietnia, okres 2026-04.
+    Jeden klucz godziny, więc jedna konwersja."""
+    for i in range(100):
+        _wstaw(conn, ts=f"2026-03-31T22:00:00.{i:03d}Z")
+    wywolania = _policz_okresy_lokalne(monkeypatch)
+
+    assert historia.dostepne_okresy(conn) == ("2026-04",)
+    assert len(wywolania) == 1
+
+
 # --- zero mutacji -----------------------------------------------------------
 
 

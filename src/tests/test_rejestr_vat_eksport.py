@@ -80,6 +80,7 @@ def test_eksport_sprzedazy_wlicza_raport_kasy_i_wew_jak_jpk(conn, tmp_path):
         wartosc=Decimal("500.00"),
         stawka="23",
         prawo_do_odliczenia="pelne",
+        zamkniete_okresy=frozenset(),
     )
     wewnetrzny.zapisz(conn, dokument)
 

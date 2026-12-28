@@ -193,15 +193,19 @@ def test_prog_nie_ostrzega_gdy_sprzedaz_miesci_sie_w_progu(conn, tmp_path):
     assert wynik.uwaga is None
 
 
-def _faktura(conn, *, numer, nr, data, rodzaj, status, brutto, netto):
+def _faktura(
+    conn, *, numer, nr, data, rodzaj, status, brutto, netto, seria="FV", waluta="PLN", kurs_nbp=None, fp=0
+):
     """Faktura sprzedaży o podanym nabywcy i statusie. Próg liczy się z kolumny netto, VAT to różnica."""
     nabywca_nip = "" if rodzaj == "brak_id" else "1122003017"
     vat = str(Decimal(brutto) - Decimal(netto))
     conn.execute(
         "INSERT INTO faktura_sprzedazy (numer, rok, nr_w_roku, data_wystawienia, sprzedawca_nip, "
-        "nabywca_nip, nabywca_nazwa, netto, vat, brutto, status, nabywca_rodzaj_id, seria) "
-        "VALUES (?, ?, ?, ?, ?, ?, 'Nabywca', ?, ?, ?, ?, ?, 'FV')",
-        (numer, int(data[:4]), nr, data, NIP_TESTOWY, nabywca_nip, netto, vat, brutto, status, rodzaj),
+        "nabywca_nip, nabywca_nazwa, netto, vat, brutto, status, nabywca_rodzaj_id, seria, waluta, kurs_nbp, "
+        "faktura_do_paragonu) "
+        "VALUES (?, ?, ?, ?, ?, ?, 'Nabywca', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (numer, int(data[:4]), nr, data, NIP_TESTOWY, nabywca_nip, netto, vat, brutto, status, rodzaj, seria,
+         waluta, kurs_nbp, fp),
     )
     conn.commit()
 
@@ -230,6 +234,45 @@ def test_sprzedaz_konsumentow_liczy_netto_faktury_bez_nip_w_tym_roku(conn, tmp_p
     _zapisz(conn, tmp_path, data_raportu="2025-06-30", brutto="5000,00")
 
     assert raport_kasy.sprzedaz_konsumentom(conn, 2026) == Decimal("18073.17")
+
+
+def test_sprzedaz_konsumentow_pomija_fakture_w_walucie_obcej(conn):
+    # Faktura bez NIP w EUR, 1000 EUR netto, np I: sprzedaż poza krajem, do progu nie wchodzi (art. 2 pkt 22 ustawy o VAT).
+    # Kod sprzed poprawki dodaje 1000, bo bierze kwotę w walucie faktury.
+    _faktura(
+        conn, numer="FV/2026/1", nr=1, data="2026-03-02", rodzaj="brak_id", status="przyjeta",
+        brutto="1000", netto="1000", waluta="EUR", kurs_nbp="4.2500",
+    )
+
+    assert raport_kasy.sprzedaz_konsumentom(conn, 2026) == Decimal("0.00")
+
+
+def test_faktura_do_paragonu_nie_podwaja_sprzedazy_z_raportu_ro(conn):
+    # Raport RO z 2026 niesie 1000,00 zł netto (brutto 1 230 zł). Faktura do paragonu na tę samą sprzedaż jest już
+    # w tym raporcie, więc suma to 1000,00. Kod sprzed poprawki daje 2000,00.
+    _zapisz(conn)
+    _faktura(
+        conn, numer="FV/2026/1", nr=1, data="2026-03-02", rodzaj="brak_id", status="przyjeta",
+        brutto="1230", netto="1000", fp=1,
+    )
+
+    assert raport_kasy.sprzedaz_konsumentom(conn, 2026) == Decimal("1000.00")
+
+
+def test_zal_i_roz_do_nabywcy_bez_nip_daja_wartosc_zamowienia(conn):
+    # Zamówienie 3000,00 zł netto: zaliczka ZAL 1000,00 zł netto i rozliczenie ROZ 2000,00 zł netto. Razem 3000,00.
+    # Zaliczka nie jest liczona dwa razy, bo ROZ niesie tylko resztę. Ta asercja przechodzi także przed poprawką:
+    # sprawdza, że ZAL i ROZ nadal wchodzą do sumy po zmianie waluty i FP.
+    _faktura(
+        conn, numer="ZAL/2026/1", nr=1, data="2026-03-02", rodzaj="brak_id", status="przyjeta",
+        brutto="1230", netto="1000", seria="ZAL",
+    )
+    _faktura(
+        conn, numer="ROZ/2026/1", nr=1, data="2026-04-02", rodzaj="brak_id", status="przyjeta",
+        brutto="2460", netto="2000", seria="ROZ",
+    )
+
+    assert raport_kasy.sprzedaz_konsumentom(conn, 2026) == Decimal("3000.00")
 
 
 @pytest.mark.parametrize(

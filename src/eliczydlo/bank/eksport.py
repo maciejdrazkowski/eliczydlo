@@ -69,8 +69,8 @@ def eksportuj_wyciagi(conn: sqlite3.Connection, rok: int, sciezka: Path) -> Path
     nie zostawia urwanego pliku. Błąd zapisu idzie do wołającego, który pokazuje go jako ostrzeżenie."""
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
-        "SELECT * FROM wyciag_pozycja WHERE data_waluty LIKE ? ORDER BY data_waluty, id",
-        (f"{rok}-%",),
+        "SELECT * FROM wyciag_pozycja WHERE data_waluty >= ? AND data_waluty < ? ORDER BY data_waluty, id",
+        (f"{rok}-01-01", f"{rok + 1}-01-01"),
     ).fetchall()
     przydzialy = _przydzialy_roku(conn, rok)
 

@@ -98,11 +98,9 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import urzedy as podatki_urzedy
-from eliczydlo.podatki.maly_podatnik import KursMalego
 from eliczydlo.podatki.zaliczki_sposob import PYTANIE_WCZESNIEJSZA_DZIALALNOSC, PodstawaUproszczona
 from eliczydlo.podatki.profil import WYLACZENIA_ART113_UST13
 from eliczydlo.podatki.urzedy import WpisUrzedu
-from eliczydlo.uslugi.maly_podatnik import zdanie_kursu
 from eliczydlo.uslugi.podatki import (
     DaneProfiliPodatkowych,
     ProfilPodatkowy,
@@ -122,14 +120,10 @@ _POL_METODA = "profile_podatkowe_metoda_kasowa"
 _POL_ZAWIESZENIE = "profile_podatkowe_zawieszenie"
 _POL_USUN_ZAWIESZENIE = "profile_podatkowe_usun_zawieszenie"
 _POL_WZNOW_ZAWIESZENIE = "profile_podatkowe_wznow_zawieszenie"
-_POL_KURS = "profile_podatkowe_kurs_malego"
 _POL_PODSTAWA = "profile_podatkowe_podstawa_uproszczona"
-_POL_KURS_ODCZYT = "profile_podatkowe_kurs_odczyt"
 _POL_PODSTAWA_ODCZYT = "profile_podatkowe_podstawa_odczyt"
 _POL_PRZYCHOD = "profile_podatkowe_przychod_malego"
 _POL_PRZYCHOD_ODCZYT = "profile_podatkowe_przychod_odczyt"
-_POL_ZEROWA = "profile_podatkowe_zerowa_sprzedaz"
-_POL_ZEROWA_COFNIJ = "profile_podatkowe_zerowa_sprzedaz_cofnij"
 _POL_KASOWE_ZAWIESZENIA = "profile_podatkowe_kasowe_zawieszenia"
 _POL_PODMIOT_POWIAZANY = "profile_podatkowe_podmiot_powiazany"
 
@@ -583,8 +577,6 @@ class EkranProfilePodatkowe(QWidget):
         self._dane: DaneProfiliPodatkowych | None = None
         #: Rok ostatniego odczytu kursu albo podstawy: komunikat o braku wpisu musi podać, za który rok.
         self._rok_odczytu: int | None = None
-        #: Rok ostatniego zlecenia zerowej sprzedaży VAT: odpowiedź nie niesie roku, a komunikat ma go podać.
-        self._rok_zerowej: int = 0
 
         self._naglowek = naglowek_ekranu("Kartoteki — Profile podatkowe")
 
@@ -689,12 +681,8 @@ class EkranProfilePodatkowe(QWidget):
         self._przycisk_wznow_zawieszenie = QPushButton("Wznów zaznaczony okres…")
         self._przycisk_wznow_zawieszenie.setEnabled(False)
         self._przycisk_wznow_zawieszenie.clicked.connect(self._wznow_zawieszenie)
-        self._przycisk_kurs = QPushButton("Kurs euro małego podatnika…")
-        self._przycisk_kurs.clicked.connect(self._potwierdz_kurs)
         self._przycisk_podstawa = QPushButton("Podstawa zaliczek uproszczonych…")
         self._przycisk_podstawa.clicked.connect(self._zapisz_podstawe)
-        self._przycisk_kurs_odczyt = QPushButton("Pokaż kurs euro…")
-        self._przycisk_kurs_odczyt.clicked.connect(self._pokaz_kurs)
         self._przycisk_podstawa_odczyt = QPushButton("Pokaż podstawę zaliczek…")
         self._przycisk_podstawa_odczyt.clicked.connect(self._pokaz_podstawe)
         self._przycisk_przychod = QPushButton("Przychód małego podatnika…")
@@ -705,10 +693,6 @@ class EkranProfilePodatkowe(QWidget):
         self._przycisk_kasowe_zawieszenia.clicked.connect(self._ustaw_kasowe_zawieszenia)
         self._przycisk_podmiot_powiazany = QPushButton("Podmiot powiązany kontrahenta…")
         self._przycisk_podmiot_powiazany.clicked.connect(self._ustaw_podmiot_powiazany)
-        self._przycisk_zerowa = QPushButton("Zerowa sprzedaż VAT za rok…")
-        self._przycisk_zerowa.clicked.connect(self._potwierdz_zerowa_sprzedaz)
-        self._przycisk_zerowa_cofnij = QPushButton("Cofnij zerową sprzedaż VAT…")
-        self._przycisk_zerowa_cofnij.clicked.connect(self._cofnij_zerowa_sprzedaz)
 
         # Piętnaście przycisków z długimi napisami zawija się w kilka linii, zamiast żądać szerokości okna.
         pasek_akcji = RzadZawijany()
@@ -718,15 +702,11 @@ class EkranProfilePodatkowe(QWidget):
         pasek_akcji.addWidget(self._przycisk_historia)
         pasek_akcji.addWidget(self._przycisk_metoda)
         pasek_akcji.addWidget(self._przycisk_zawieszenie)
-        pasek_akcji.addWidget(self._przycisk_kurs)
         pasek_akcji.addWidget(self._przycisk_podstawa)
-        pasek_akcji.addWidget(self._przycisk_kurs_odczyt)
         pasek_akcji.addWidget(self._przycisk_podstawa_odczyt)
         pasek_akcji.addWidget(self._przycisk_przychod)
         pasek_akcji.addWidget(self._przycisk_przychod_odczyt)
         pasek_akcji.addWidget(self._przycisk_podmiot_powiazany)
-        pasek_akcji.addWidget(self._przycisk_zerowa)
-        pasek_akcji.addWidget(self._przycisk_zerowa_cofnij)
         pasek_akcji.addStretch()
 
         pasek_zawieszenia = QHBoxLayout()
@@ -801,15 +781,11 @@ class EkranProfilePodatkowe(QWidget):
             _POL_USUN_ZAWIESZENIE,
             _POL_WZNOW_ZAWIESZENIE,
             _POL_KASOWE_ZAWIESZENIA,
-            _POL_KURS_ODCZYT,
             _POL_PODSTAWA_ODCZYT,
-            _POL_KURS,
             _POL_PODSTAWA,
             _POL_PRZYCHOD,
             _POL_PRZYCHOD_ODCZYT,
             _POL_PODMIOT_POWIAZANY,
-            _POL_ZEROWA,
-            _POL_ZEROWA_COFNIJ,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
@@ -896,31 +872,6 @@ class EkranProfilePodatkowe(QWidget):
         ):
             self._ustaw_zajety(False)
             self._pokaz()
-        elif id_polecenia == _POL_ZEROWA:
-            self._ustaw_zajety(False)
-            self._pokaz()
-            QMessageBox.information(
-                self,
-                "Zerowa sprzedaż VAT",
-                f"Zerowa sprzedaż VAT za {self._rok_zerowej} r. zapisana. Rozliczenie kwartalne liczy ją jako zero.",
-            )
-        elif id_polecenia == _POL_ZEROWA_COFNIJ:
-            self._ustaw_zajety(False)
-            self._pokaz()
-            QMessageBox.information(
-                self,
-                "Zerowa sprzedaż VAT",
-                f"Potwierdzenie zerowej sprzedaży za {self._rok_zerowej} r. cofnięte.",
-            )
-        elif id_polecenia == _POL_KURS:
-            self._ustaw_zajety(False)
-            assert isinstance(wynik, KursMalego)
-            QMessageBox.information(
-                self,
-                "Kurs euro",
-                f"Potwierdzono kurs euro na {wynik.rok} r.: {wynik.kurs} zł "
-                f"(tabela {wynik.tabela}, dzień kursu {wynik.dzien_kursu.isoformat()}).",
-            )
         elif id_polecenia == _POL_PODSTAWA:
             self._ustaw_zajety(False)
             assert isinstance(wynik, PodstawaUproszczona)
@@ -944,10 +895,6 @@ class EkranProfilePodatkowe(QWidget):
             self._ustaw_zajety(False)
             assert isinstance(wynik, str)
             QMessageBox.information(self, "Przychód małego podatnika", wynik)
-        elif id_polecenia == _POL_KURS_ODCZYT:
-            self._ustaw_zajety(False)
-            assert self._rok_odczytu is not None and (wynik is None or isinstance(wynik, KursMalego))
-            QMessageBox.information(self, "Kurs euro", zdanie_kursu(wynik, self._rok_odczytu))
         elif id_polecenia == _POL_PODSTAWA_ODCZYT:
             self._ustaw_zajety(False)
             assert self._rok_odczytu is not None and (wynik is None or isinstance(wynik, PodstawaUproszczona))
@@ -1119,14 +1066,10 @@ class EkranProfilePodatkowe(QWidget):
         self._przycisk_wznow_zawieszenie.setEnabled(
             not zajety and self._zaznaczone_zawieszenie() is not None
         )
-        self._przycisk_kurs.setEnabled(not zajety)
         self._przycisk_podstawa.setEnabled(not zajety)
-        self._przycisk_kurs_odczyt.setEnabled(not zajety)
         self._przycisk_podstawa_odczyt.setEnabled(not zajety)
         self._przycisk_przychod.setEnabled(not zajety)
         self._przycisk_przychod_odczyt.setEnabled(not zajety)
-        self._przycisk_zerowa.setEnabled(not zajety)
-        self._przycisk_zerowa_cofnij.setEnabled(not zajety)
         self._przycisk_kasowe_zawieszenia.setEnabled(
             not zajety and self._zaznaczone_zawieszenie() is not None
         )
@@ -1396,32 +1339,6 @@ class EkranProfilePodatkowe(QWidget):
             podstawa_przejscia=dialog.podstawa_przejscia(),
         )
 
-    def _potwierdz_kurs(self) -> None:
-        # Kurs NBP wpisuje człowiek na żądanie; ta sama funkcja co `maly-podatnik kurs zapisz` i strona.
-        rok, zatwierdzono = QInputDialog.getInt(
-            self, "Kurs euro małego podatnika", "Rok podatkowy:", date.today().year, 2000, 2100
-        )
-        if not zatwierdzono:
-            return
-        self._ustaw_zajety(True)
-        self._kontekst.wyslij(
-            self._watek,
-            _POL_KURS,
-            polecenia.potwierdz_kurs_malego_podatnika,
-            opis=f"Kurs euro dla małego podatnika na {rok}.",
-            rok=rok,
-        )
-
-    def _pokaz_kurs(self) -> None:
-        # Odczyt zapisanego kursu: czysty odczyt bez sieci, ta sama funkcja co CLI `maly-podatnik` i strona.
-        rok, zatwierdzono = QInputDialog.getInt(
-            self, "Kurs euro małego podatnika", "Rok podatkowy:", date.today().year, 2000, 2100
-        )
-        if not zatwierdzono:
-            return
-        self._rok_odczytu = rok
-        self._ustaw_zajety(True)
-        self._kontekst.wyslij(self._watek, _POL_KURS_ODCZYT, polecenia.kurs_malego_podatnika, rok=rok)
 
     def _pokaz_podstawe(self) -> None:
         # Odczyt wpisanej podstawy zaliczek uproszczonych; ta sama funkcja co CLI i strona.
@@ -1511,39 +1428,6 @@ class EkranProfilePodatkowe(QWidget):
             kwota=kwota,
         )
 
-    def _potwierdz_zerowa_sprzedaz(self) -> None:
-        # Zerowa sprzedaż wpisuje człowiek; ta sama funkcja co `maly-podatnik zerowa-sprzedaz potwierdz` i strona.
-        rok, zatwierdzono = QInputDialog.getInt(
-            self, "Zerowa sprzedaż VAT", "Rok, za który sprzedaż była zerowa:", date.today().year - 1, 2000, 2100
-        )
-        if not zatwierdzono:
-            return
-        self._rok_zerowej = rok
-        self._ustaw_zajety(True)
-        self._kontekst.wyslij(
-            self._watek,
-            _POL_ZEROWA,
-            polecenia.potwierdz_zerowa_sprzedaz_vat,
-            opis=f"Zerowa sprzedaż VAT za {rok} r.",
-            rok=rok,
-        )
-
-    def _cofnij_zerowa_sprzedaz(self) -> None:
-        # Cofnięcie tej samej funkcją co `maly-podatnik zerowa-sprzedaz cofnij` i strona.
-        rok, zatwierdzono = QInputDialog.getInt(
-            self, "Zerowa sprzedaż VAT", "Rok, którego potwierdzenie cofasz:", date.today().year - 1, 2000, 2100
-        )
-        if not zatwierdzono:
-            return
-        self._rok_zerowej = rok
-        self._ustaw_zajety(True)
-        self._kontekst.wyslij(
-            self._watek,
-            _POL_ZEROWA_COFNIJ,
-            polecenia.cofnij_zerowa_sprzedaz_vat,
-            opis=f"Cofnięcie zerowej sprzedaży VAT za {rok} r.",
-            rok=rok,
-        )
 
     def _ustaw_metode_kasowa(self) -> None:
         # Odpowiedź tak/nie wpisuje człowiek, z potwierdzeniem; ta sama funkcja co CLI i strona.

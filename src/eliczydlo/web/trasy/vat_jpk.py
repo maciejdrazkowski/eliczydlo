@@ -34,6 +34,7 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import kolejka
 from eliczydlo.uslugi.korekty_vat import OPCJE_ZWROTU, ZDANIE_BRAKU_TERMINOW_VAT26, zdanie_terminu_vat26
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe, tekst_vat_nie_dotyczy
+from eliczydlo.uslugi.maly_podatnik import zdanie_kursu
 from eliczydlo.web.wgrywanie import wczytaj_plik
 from eliczydlo.web import ekrany, ekrany_gui, operacje
 from eliczydlo.web.ekrany import (
@@ -49,7 +50,7 @@ from eliczydlo.web.ekrany import (
 )
 from eliczydlo.web.formaty import kwota, opis_odmowy
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_wyniku_pliku
-from eliczydlo.web.akcje import uruchom
+from eliczydlo.web.akcje import rok_podatkowy_z_napisu, uruchom
 from eliczydlo.web.okres import okres_z_napisu
 from eliczydlo.web.okres_miesiaca import (
     nawigacja_okresu,
@@ -231,6 +232,8 @@ def _widok(
     rok_zakupow = int(okres[:4]) if okres else rok
     widok: dict[str, Any] = {
         "rok": str(rok),
+        # Zerowa sprzedaż dotyczy roku, za który JPK jest składany, czyli poprzedniego (jak w oknie).
+        "rok_zerowej": str(rok - 1),
         "okres": okres or "",
         "okres_nazwa": nazwa_miesiaca(okres) if okres else "",
         # Zakładki miesięcy: bez wybranego okresu pokazują rok poprzedniego miesiąca, bez zaznaczenia.
@@ -261,6 +264,9 @@ def _widok(
         "token_wysylki_v7k": operacje.nowy_token(),
         "token_pkpir": operacje.nowy_token(),
         "token_st": operacje.nowy_token(),
+        "token_kurs": operacje.nowy_token(),
+        "token_zerowa": operacje.nowy_token(),
+        "token_zerowa_cofnij": operacje.nowy_token(),
         "zakupy_przed_utrata": _zakupy_przed_utrata(kon, rok_zakupow),
         "prog_uzasadnienia_korekty": kwota(
             polecenia.pobierz_prog_uzasadnienia_korekty(kon.cfg, kon.conn, kontekst=kontekst)
@@ -1659,3 +1665,108 @@ async def podglad_plik(
             tekst=jpk_wynik.tekst(),
             zgodne=jpk_wynik.zgodne,
         )
+
+
+@router.get(f"{EKRAN.sciezka}/kurs-odczyt")
+def kurs_odczyt(request: Request, rok: str = "") -> Response:
+    """Zapisany kurs euro za rok: czysty odczyt, ta sama funkcja co okno. Bez wpisu to zdanie, nie zero."""
+    try:
+        rok_podatkowy = rok_podatkowy_z_napisu(rok)
+    except NieprawidloweDaneError as blad:
+        return fragment_zadania(request, None, blad=str(blad), status=400)
+    with otworz(request, EKRAN) as kon:
+        kurs_roku = polecenia.kurs_malego_podatnika(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: odczyt kursu euro za {rok_podatkowy}"),
+            rok=rok_podatkowy,
+        )
+    return _fragment_odczytu(
+        request, "Kurs euro dla małego podatnika", (zdanie_kursu(kurs_roku, rok_podatkowy),)
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/kurs")
+def kurs(request: Request, token_operacji: str = Form(""), rok: str = Form("")) -> Response:
+    """Kurs NBP małego podatnika idzie kolejką: strona nie ma sieci, a zapis robi worker tą samą
+    funkcją co `maly-podatnik kurs zapisz`. Ten sam token drugi raz to to samo zadanie."""
+    try:
+        rok_podatkowy = rok_podatkowy_z_napisu(rok)
+    except NieprawidloweDaneError as blad:
+        return fragment_zadania(request, None, blad=str(blad), status=400)
+    token = operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        try:
+            zadanie = kolejka.zlec(
+                kon.conn,
+                token,
+                "maly_podatnik_kurs",
+                {"rok": rok_podatkowy},
+                kontekst=kon.kontekst(f"strona: kurs euro dla małego podatnika na {rok_podatkowy}"),
+            )
+        except KolejkaError as blad:
+            if blad.kod == "kolejka.konflikt_tokenu":
+                # Ten sam token z innym rokiem nie zleca nic. Odpowiedź niesie nowy token (hx-swap-oob), więc
+                # poprawione wysłanie zleca nowe zadanie, a formularz nie zostaje na tym konflikcie.
+                return SZABLONY.TemplateResponse(
+                    request,
+                    "kartoteki/_wynik.html",
+                    {
+                        "tytul": "Kurs euro", "linie": [], "blok": "", "blad": str(blad), "powtorka": False,
+                        "odswiez": "", "odnow": {"id": "tok-wynik-kurs", "token": operacje.nowy_token()},
+                    },
+                    status_code=409,
+                )
+            return fragment_zadania(request, None, blad=str(blad), status=400)
+    return fragment_zadania(request, zadanie)
+
+
+@router.post(f"{EKRAN.sciezka}/zerowa-sprzedaz")
+def zerowa_sprzedaz(request: Request, token_operacji: str = Form(""), rok: str = Form("")) -> Response:
+    """Trwałe potwierdzenie zerowej sprzedaży VAT za rok, bez sieci: ta sama funkcja co
+    `maly-podatnik zerowa-sprzedaz potwierdz`. Odmawia, gdy za rok są wpisy sprzedaży."""
+
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        rok_podatkowy = rok_podatkowy_z_napisu(rok)
+        polecenia.potwierdz_zerowa_sprzedaz_vat(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: zerowa sprzedaż VAT za {rok_podatkowy}"),
+            rok=rok_podatkowy,
+        )
+        return [f"Zerowa sprzedaż VAT za {rok_podatkowy} r. zapisana."]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="zerowa_sprzedaz_vat_potwierdz",
+        tytul="Zerowa sprzedaż VAT",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/zerowa-sprzedaz/cofnij")
+def zerowa_sprzedaz_cofnij(request: Request, token_operacji: str = Form(""), rok: str = Form("")) -> Response:
+    """Cofnięcie potwierdzenia zerowej sprzedaży za rok: ta sama funkcja co `maly-podatnik zerowa-sprzedaz cofnij`."""
+
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        rok_podatkowy = rok_podatkowy_z_napisu(rok)
+        polecenia.cofnij_zerowa_sprzedaz_vat(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: cofnięcie zerowej sprzedaży VAT za {rok_podatkowy}"),
+            rok=rok_podatkowy,
+        )
+        return [f"Potwierdzenie zerowej sprzedaży VAT za {rok_podatkowy} r. cofnięte."]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="zerowa_sprzedaz_vat_cofnij",
+        tytul="Cofnięcie zerowej sprzedaży VAT",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
+    )

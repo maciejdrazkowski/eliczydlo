@@ -544,6 +544,8 @@ OPISY_OPERACJI: dict[str, str] = {
     "zamkniecie_miesiaca.mimo_ostrzezen": "Zamknięto miesiąc mimo ostrzeżeń",
     "zamkniecie_okresu_obrotowego": "Zamknięto okres obrotowy",
     "zamkniecie_roku": "Zamknięto rok",
+    "nadplata_zwrot_odnotowany": "Odnotowano zwrot nadpłaty VAT",
+    "nadplata_zwrot_usuniety": "Usunięto zwrot nadpłaty VAT",
     "zapis_raportu_kasy": "Zapisano raport kasy",
     "zapis_roznicy_podatkowej": "Zapisano różnicę podatkową",
     "zaplata_bez_rachunku": "Zapisano zapłatę bez rachunku",
@@ -571,6 +573,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "zgloszenie_zus_zapisane": "Zapisano zgłoszenie ZUS",
     "zlozenie_odnotowane": "Odnotowano złożenie",
     "zlozenie_status_zmieniony": "Zmieniono status złożenia",
+    "zlozenie_potwierdzenie_uzupelnione": "Uzupełniono potwierdzenie złożenia",
     "zmiana_rolnika_rr": "Zmieniono dane rolnika ryczałtowego",
     "zmiana_stawki_amortyzacji_na_rok": "Zmieniono stawkę amortyzacji na rok",
     "znacznik_fep_ustawiony": "Ustawiono znacznik FEP",
@@ -782,6 +785,7 @@ ETYKIETY_ENCJI: dict[str, str] = {
     "zdarzenie_podmiotu": "Zdarzenie spółki",
     "zerowa_sprzedaz_vat": "Zerowa sprzedaż VAT",
     "zeznanie": "Zeznanie roczne",
+    "nadplata_zwrot": "Zwrot nadpłaty VAT",
     "zeznanie_pit36_dane": "Dane zeznania PIT-36",
     "zeznanie_pit36_dziecko": "Dziecko w zeznaniu PIT-36",
     "zeznanie_pit36_ulga": "Ulga w zeznaniu PIT-36",
@@ -1246,7 +1250,17 @@ def dostepne_okresy(conn: sqlite3.Connection) -> tuple[str, ...]:
     """'RRRR-MM' każdego miesiąca czasu polskiego, w którym cokolwiek się zdarzyło —
     od najnowszego. Zawartość rozwijanej listy „Okres” bierze się ze STANU dziennika,
     nie z kalendarza: miesiąc bez zdarzeń nie ma czego pokazać i nie ma po co być do wyboru."""
-    okresy = {okres for ts in _kolumna(conn, "SELECT DISTINCT ts FROM dziennik_zdarzen") if (okres := _okres_lokalny(ts))}
+    # Przesunięcie Polski to pełne godziny, więc obcięcie znacznika do godziny
+    # (zachowując jego strefę) nie zmienia miesiąca w czasie polskim, a zwija
+    # tysiące wpisów z tej samej godziny do jednego klucza. Znacznik bez strefy
+    # daje klucz, którego `czas_w_polsce` nie przyjmuje, więc nadal odpada.
+    klucze = _kolumna(
+        conn,
+        "SELECT DISTINCT substr(ts,1,13) || ':00:00' || "
+        "CASE WHEN ts LIKE '%Z' THEN 'Z' ELSE substr(ts,-6) END "
+        "FROM dziennik_zdarzen",
+    )
+    okresy = {okres for klucz in klucze if (okres := _okres_lokalny(klucz))}
     return tuple(sorted(okresy, reverse=True))
 
 

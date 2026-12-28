@@ -808,3 +808,39 @@ def test_usuniecie_raportu_zaksiegowanego_w_kpir_podaje_lp_wpisu(cfg, conn):
     assert komunikat.startswith("Usunięto raport RO/2026/0001. Ślad zostaje w dzienniku zdarzeń.")
     assert f"Lp {lp}" in komunikat
     assert "Storno raportu kasy RO/2026/0001" in komunikat
+
+
+_PREZENT_EWIDENCJA = dict(rodzaj="prezent", stawka="23", ilosc="1", odliczenie="tak", ewidencja="tak")
+
+
+def test_prezent_po_zamknietym_miesiacu_ze_zwolnionym_wchodzi_z_vat_i_wskazuje_marcowy_dokument(cfg, conn):
+    """Marzec: prezent 60 zł w ewidencji, w granicy 100 zł rocznego limitu, więc zwolniony. Marzec zamykamy.
+    Czerwiec: kolejny prezent 60 zł tej osoby. Razem 120 zł ponad limit, ale marcowy jest w zamkniętym miesiącu,
+    więc program go nie koryguje i nie odmawia. Czerwcowy wchodzi z VAT: 60 × 23 % = 13,80 zł, a uwaga podaje
+    numer marcowego dokumentu do korekty JPK poza programem. Kod sprzed poprawki odmawia i każe anulować marzec."""
+    marzec = _zapisz(cfg, conn, data_zdarzenia="2026-03-10", wartosc="60,00", **_PREZENT_EWIDENCJA)
+    assert marzec.powod_braku_vat is not None
+    _zamknij_miesiac(conn, "2026-03")
+
+    czerwiec = _zapisz(cfg, conn, data_zdarzenia="2026-06-10", wartosc="60,00", **_PREZENT_EWIDENCJA)
+
+    assert czerwiec.powod_braku_vat is None
+    assert czerwiec.kwoty == {"k_19": Decimal("60.00"), "k_20": Decimal("13.80")}
+    assert f"{marzec.dowod} z 2026-03-10 (60.00 zł)" in czerwiec.uwaga
+    assert "Program ich nie koryguje" in czerwiec.uwaga
+
+
+def test_odmowa_limitu_wskazuje_tylko_zwolnione_z_otwartych_miesiecy(cfg, conn):
+    """Marzec (60 zł) zamknięty i kwiecień (40 zł) otwarty, oba zwolnione, razem 100 zł. Czerwcowy prezent 60 zł daje
+    160 zł: odmowa wskazuje tylko kwietniowy dokument, bo marcowego nie da się już anulować w programie."""
+    marzec = _zapisz(cfg, conn, data_zdarzenia="2026-03-10", wartosc="60,00", **_PREZENT_EWIDENCJA)
+    kwiecien = _zapisz(cfg, conn, data_zdarzenia="2026-04-10", wartosc="40,00", **_PREZENT_EWIDENCJA)
+    assert kwiecien.powod_braku_vat is not None
+    _zamknij_miesiac(conn, "2026-03")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(cfg, conn, data_zdarzenia="2026-06-10", wartosc="60,00", **_PREZENT_EWIDENCJA)
+
+    komunikat = str(blad.value)
+    assert f"{kwiecien.dowod} z 2026-04-10 (40.00 zł)" in komunikat
+    assert marzec.dowod not in komunikat
