@@ -15,9 +15,11 @@ import traceback
 from pathlib import Path
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
 from shiboken6 import isValid
 
+import eliczydlo.faktury
 from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.gui import logowanie, styl
 from eliczydlo.gui.dialogi import pokaz_blad_domenowy, pokaz_blad_krytyczny
@@ -27,6 +29,23 @@ from eliczydlo.gui.watek_zdalny import utworz_watek
 
 _ORGANIZACJA = "kowalski.example"
 _APLIKACJA = "eliczydlo-gui"
+
+#: Kroje z repo, których używa okno. Pogrubienie to osobny plik, nie syntetyczne
+#: podbicie Qt, więc `SemiBold` musi być zarejestrowany obok `Regular`.
+_CZCIONKI = ("IBMPlexSans-Regular.ttf", "IBMPlexSans-SemiBold.ttf")
+
+
+def wczytaj_czcionki() -> None:
+    """Rejestruje IBM Plex Sans z katalogu `faktury/czcionki`, żeby okno wyglądało
+    tak samo na każdym systemie. Plik, którego Qt nie przyjmie, nie zatrzymuje
+    startu: program zostaje przy systemowym kroju, a ostrzeżenie idzie do logu."""
+    katalog = Path(eliczydlo.faktury.__file__).parent / "czcionki"
+    for nazwa in _CZCIONKI:
+        sciezka = katalog / nazwa
+        if QFontDatabase.addApplicationFont(str(sciezka)) == -1:
+            logging.getLogger(logowanie.LOGGER_NAZWA).warning(
+                "Nie wczytano czcionki %s, okno użyje systemowego kroju.", sciezka
+            )
 
 
 def _zaloguj_i_zbuduj_ekran_awaryjny(
@@ -229,9 +248,10 @@ def uruchom(argv: list[str] | None = None) -> int:
     app = QApplication(argv_pelne)
     app.setOrganizationName(_ORGANIZACJA)
     app.setApplicationName(_APLIKACJA)
-    # Arkusz stylów PRZED zbudowaniem jakiegokolwiek okna (sekcja "Co
+    # Czcionka i arkusz stylów PRZED zbudowaniem jakiegokolwiek okna (sekcja "Co
     # zbudować" pkt 2 zadania stylu) — inaczej pierwsze widżety
     # narysowałyby się domyślnym, bezstylowym wyglądem Qt.
+    wczytaj_czcionki()
     app.setStyleSheet(styl.arkusz())
 
     logowanie.zainstaluj_excepthook(

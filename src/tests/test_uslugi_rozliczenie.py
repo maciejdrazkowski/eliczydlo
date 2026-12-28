@@ -152,13 +152,13 @@ def zaksiegowana_faktura_zakupu(
     return faktura_id
 
 
-_MIGRACJA_0487 = Path(eliczydlo.__file__).resolve().parent / "core" / "migrations" / "0487_rodzaj_faktury_zakupu_z_ksef.sql"
+_MIGRACJA_0488 = Path(eliczydlo.__file__).resolve().parent / "core" / "migrations" / "0488_rodzaj_faktury_zakupu_z_ksef.sql"
 
 
 def _korekta_zaksiegowana_jak_zwykly_zakup(
     conn: sqlite3.Connection, *, nr_ksef: str, numer: str, data: str, netto: str, vat: str
 ) -> int:
-    """Korekta z KSeF zaksięgowana w KPiR, zanim migracja 0487 zamieniła rodzaj `Kor` na `KOR`. KPiR bierze ją
+    """Korekta z KSeF zaksięgowana w KPiR, zanim migracja 0488 zamieniła rodzaj `Kor` na `KOR`. KPiR bierze ją
     jak zwykły zakup, więc wpis idzie w miesiąc otrzymania z kwotą ujemną."""
     from decimal import Decimal
 
@@ -185,12 +185,12 @@ def _korekta_zaksiegowana_jak_zwykly_zakup(
 
 def test_korekta_zakupu_zaksiegowana_jak_zwykly_zakup_daje_problem_w_swoim_miesiacu(conn):
     """Korekta -1000,00 zł netto (VAT -230,00 zł) z 1.12.2026, zaksięgowana w 2026-12 pod rodzajem `Kor` z KSeF.
-    Migracja 0487 nadaje rodzaj KOR i zapisuje ślad. Problem `zakup_korekta_zly_rodzaj` pokazuje się w 2026-12 bez
+    Migracja 0488 nadaje rodzaj KOR i zapisuje ślad. Problem `zakup_korekta_zly_rodzaj` pokazuje się w 2026-12 bez
     blokad zamknięcia i wysyłki, a w 2026-10 go nie ma. Liczby policzone ręcznie: koszt -1000,00, VAT -230,00."""
     _korekta_zaksiegowana_jak_zwykly_zakup(
         conn, nr_ksef="KSEF-KOR-2026-12", numer="FK/2026/12", data="2026-12-01", netto="-1000.00", vat="-230.00"
     )
-    conn.executescript(_MIGRACJA_0487.read_text(encoding="utf-8"))
+    conn.executescript(_MIGRACJA_0488.read_text(encoding="utf-8"))
 
     problemy = rozliczenie._problemy_rodzaju_ksef(conn, "2026-12")
 

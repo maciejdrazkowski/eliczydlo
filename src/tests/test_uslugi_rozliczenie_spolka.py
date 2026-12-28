@@ -1281,11 +1281,11 @@ def test_zamkniecie_okresu_dluzszego_niz_rok_odmawia_przed_pieczecia(spolka_13_m
     assert conn.execute("SELECT status FROM okres_obrotowy WHERE id = ?", (okres_id,)).fetchone()[0] == "otwarty"
 
 
-_MIGRACJA_0487 = Path(eliczydlo.__file__).resolve().parent / "core" / "migrations" / "0487_rodzaj_faktury_zakupu_z_ksef.sql"
+_MIGRACJA_0488 = Path(eliczydlo.__file__).resolve().parent / "core" / "migrations" / "0488_rodzaj_faktury_zakupu_z_ksef.sql"
 
 
 def test_zaliczka_w_koszcie_spolki_znika_po_stornie_dekretu(spolka):
-    """Zaliczka z KSeF zadekretowana na koszt 402, gdy wiersz jeszcze nosił rodzaj `Zal` (pisownia API). Migracja 0487
+    """Zaliczka z KSeF zadekretowana na koszt 402, gdy wiersz jeszcze nosił rodzaj `Zal` (pisownia API). Migracja 0488
     nadaje rodzaj ZAL i zapisuje w dzienniku dekret. Problem `zakup_zaliczka_w_koszcie` blokuje zamknięcie, nie
     wysyłkę, i znika po stornie dekretu. Liczby ręcznie: zaliczka 1000,00 zł netto, VAT 230,00 zł, brutto 1230,00 zł."""
     cfg, conn = spolka.cfg, spolka.conn
@@ -1318,7 +1318,7 @@ def test_zaliczka_w_koszcie_spolki_znika_po_stornie_dekretu(spolka):
         proporcja=None,
         srodek_trwaly=False,
     )
-    conn.executescript(_MIGRACJA_0487.read_text(encoding="utf-8"))
+    conn.executescript(_MIGRACJA_0488.read_text(encoding="utf-8"))
     dekret_id = conn.execute(
         "SELECT json_extract(dane_po, '$.dekret_id') FROM dziennik_zdarzen WHERE operacja = 'ksef_rodzaj_poprawiony'"
     ).fetchone()[0]

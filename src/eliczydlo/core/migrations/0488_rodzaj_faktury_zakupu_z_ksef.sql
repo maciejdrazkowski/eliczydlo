@@ -1,4 +1,4 @@
--- Migracja 0487: rodzaj faktury zakupu z KSeF w pisowni programu.
+-- Migracja 0488: rodzaj faktury zakupu z KSeF w pisowni programu.
 --
 -- KSeF podaje rodzaj faktury tak, jak schemat API (Vat, Kor, Zal, Roz, Upr, KorZal, KorRoz), a program porównuje
 -- z VAT, KOR, ZAL, KOR_ZAL, KOR_ROZ. Przez tę rozbieżność korekta zakupu trafiała do KPiR jak zwykły zakup, a zaliczka
@@ -18,7 +18,7 @@ SELECT 'ksef_rodzaj_poprawiony', 'faktura_zakupu', f.id,
                    'nr_ksef', f.nr_ksef,
                    'kpir_wpis_id', (SELECT MAX(w.id) FROM kpir_wpis AS w WHERE w.zrodlo_typ = 'faktura_zakupu' AND w.zrodlo_id = f.id),
                    'dekret_id', (SELECT MAX(d.id) FROM dekret AS d JOIN dokument AS k ON k.id = d.dokument_id WHERE k.encja_typ = 'faktura_zakupu' AND k.encja_id = f.id AND d.status = 'zatwierdzony' AND d.storno_do_dekretu_id IS NULL AND d.opis = 'Faktura zakupu ' || f.numer_faktury)),
-       'migracja-0487'
+       'migracja-0488'
   FROM faktura_zakupu AS f
  WHERE f.zrodlo = 'ksef' AND f.rodzaj_faktury IN ('Kor', 'Zal', 'Roz', 'Upr', 'KorZal', 'KorRoz');
 

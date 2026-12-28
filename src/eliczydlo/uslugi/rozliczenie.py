@@ -831,7 +831,7 @@ def _problemy_dokumenty(
 
 
 def _problemy_rodzaju_ksef(conn: sqlite3.Connection, okres: str) -> list[Problem]:
-    """Korekty i zaliczki zakupu z KSeF zaksięgowane, zanim program poznał ich rodzaj (migracja 0487).
+    """Korekty i zaliczki zakupu z KSeF zaksięgowane, zanim program poznał ich rodzaj (migracja 0488).
 
     Wiersz dziennika `ksef_rodzaj_poprawiony` wskazuje, gdzie zapis poszedł: wpis KPiR albo dekret. Korekta w KPiR
     wchodzi jak zwykły zakup, a zaliczka w koszcie to dekret na koszt. Problem zostaje, dopóki ten zapis jest w księdze,

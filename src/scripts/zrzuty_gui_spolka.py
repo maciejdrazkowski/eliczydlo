@@ -76,6 +76,7 @@ from eliczydlo.core import config as core_config  # noqa: E402
 from eliczydlo.core import db  # noqa: E402
 from eliczydlo.core import kontekst as core_kontekst  # noqa: E402
 from eliczydlo.gui import styl  # noqa: E402
+from eliczydlo.gui.aplikacja import wczytaj_czcionki  # noqa: E402
 import eliczydlo.gui.dialogi as gui_dialogi  # noqa: E402
 import eliczydlo.gui.screens.sprawozdanie as modul_ekranu_sprawozdanie  # noqa: E402
 from eliczydlo.gui.okno_glowne import OknoGlowne  # noqa: E402
@@ -194,6 +195,7 @@ app.setFont(QFont("Segoe UI", 9))
 # Format dat i liczb jak na polskim Windows, niezależnie od ustawień
 # regionalnych maszyny, na której powstaje zrzut.
 QLocale.setDefault(QLocale(QLocale.Language.Polish, QLocale.Country.Poland))
+wczytaj_czcionki()
 app.setStyleSheet(styl.arkusz())
 
 watek = WatekBazy(cfg, cfg.sciezka("baza_danych"))
