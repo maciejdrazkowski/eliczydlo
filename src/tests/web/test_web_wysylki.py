@@ -194,7 +194,7 @@ def test_odnotowanie_bez_poprawnej_frazy_albo_pol_to_400_i_nie_zuzywa_tokenu(kli
 
 def test_odmowa_domeny_wraca_jako_komunikat_bez_wiersza(klient, csrf_sesji, baza_ksiegowa):
     odp = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji, zlozono="wczoraj", okres="nie-okres"))
-    assert odp.status_code == 200 and "nie jest ani" in odp.text and "NieprawidloweDaneError" not in odp.text
+    assert odp.status_code == 200 and "Data złożenia &#39;wczoraj&#39; musi mieć postać &#39;RRRR-MM-DD&#39;" in odp.text and "NieprawidloweDaneError" not in odp.text
     assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zlozenie") == [(0,)]
 
 
@@ -303,7 +303,7 @@ def test_po_odmowie_domeny_odnotowanie_wysyla_sie_tym_samym_tokenem(klient, csrf
     """Odmowa domeny niczego nie zapisała, więc zwalnia token: poprawione wysłanie tym samym tokenem (ta sama
     fraza, poprawna data) odnotowuje złożenie, a nie zwraca blokady ani starej odmowy. Ręcznie: jeden wiersz."""
     odmowa = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji, zlozono="wczoraj", okres="nie-okres"))
-    assert "nie jest ani" in odmowa.text
+    assert "Data złożenia &#39;wczoraj&#39; musi mieć postać &#39;RRRR-MM-DD&#39;" in odmowa.text
     assert 'name="token_operacji"' not in odmowa.text
     poprawne = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji))
     assert "Odnotowano złożenie ZUS DRA" in poprawne.text, poprawne.text
