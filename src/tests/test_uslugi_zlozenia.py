@@ -86,3 +86,52 @@ def test_odczyt_widzi_wpis_zapisany_przez_usluge(conn: sqlite3.Connection) -> No
         conn, kanal="zus_dra", rodzaj="ZUS DRA", okres="2026-07"
     )
     assert len(uslugi_zlozenia.zestawienie(conn, okres="2026-07")) == 1
+
+
+def test_lista_miesiaca_pokazuje_zlozenia_roczne_i_bez_okresu(tmp_path, conn: sqlite3.Connection) -> None:
+    """Trzy złożenia: DRA za 2027-01, PIT-36L za rok 2026 i CEIDG-1 bez okresu. Lista sierpnia 2026 pokazuje PIT-36L
+    (rok 2026 obejmuje sierpień) i CEIDG-1 (bez okresu), a DRA za styczeń 2027 nie. Lista stycznia 2027 pokazuje DRA
+    i CEIDG-1, a PIT-36L za 2026 nie. Dziś lista sierpnia 2026 jest pusta, bo filtr to dokładne RRRR-MM."""
+    from eliczydlo.core import config as core_config
+    from eliczydlo.klienci import polecenia
+    from tests.conftest import NIP_TESTOWY
+
+    cfg = core_config.Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "firma": {"nazwa": "Testowa", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "sciezki": {"eksport": "dane/eksport"},
+        },
+    )
+    uslugi_zlozenia.odnotuj(
+        conn,
+        kontekst=kontekst_testowy("test złożeń"),
+        kanal="zus_dra",
+        rodzaj="ZUS DRA",
+        okres="2027-01",
+        zlozono="2027-02-10",
+        status="przyjete",
+    )
+    uslugi_zlozenia.odnotuj(
+        conn,
+        kontekst=kontekst_testowy("test złożeń"),
+        kanal="edeklaracje",
+        rodzaj="PIT-36L",
+        okres="2026",
+        zlozono="2027-04-28",
+        status="przyjete",
+    )
+    uslugi_zlozenia.odnotuj(
+        conn,
+        kontekst=kontekst_testowy("test złożeń"),
+        kanal="ceidg",
+        rodzaj="CEIDG-1",
+        okres=None,
+        zlozono="2026-08-31",
+        status="przyjete",
+    )
+
+    w_sierpniu = polecenia.pobierz_zlozenia_miesiaca(cfg, conn, "2026-08", kontekst=kontekst_testowy("test"))
+    assert sorted(z.rodzaj for z in w_sierpniu) == ["CEIDG-1", "PIT-36L"]
+    w_styczniu = polecenia.pobierz_zlozenia_miesiaca(cfg, conn, "2027-01", kontekst=kontekst_testowy("test"))
+    assert sorted(z.rodzaj for z in w_styczniu) == ["CEIDG-1", "ZUS DRA"]
