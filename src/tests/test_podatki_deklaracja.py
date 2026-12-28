@@ -644,3 +644,77 @@ def test_skladka_za_okres_na_ryczalcie_nie_wchodzi_do_odliczenia_liniowca(conn: 
     wynik = deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-08")
 
     assert wynik.skladka_zdrowotna_zaplacona_narastajaco == Decimal("432.54")
+
+
+def _zaliczka_marca_po_koncu_lutego(tmp_path, nazwa: str, *, data_wplaty_skladek: date | None) -> Decimal:
+    """Liniowy, zaliczki kwartalne, działalność kończy się 28.02.2026, więc marzec jest miesiącem 3 kwartału po końcu.
+    Przychód stycznia 20 000 zł, bez kosztów. Opcjonalnie składki społeczne właściciela za luty: 1 000 zł (okres 2026-02)."""
+    from eliczydlo.core import db
+    from eliczydlo.kpir import model as kpir_model
+    from eliczydlo.podatki import deklaracja, wplaty
+    from eliczydlo.podatki import profil as podatki_profil
+    from tests.conftest import zasiej_zbieg_tytulow
+
+    conn = db.polacz(tmp_path / f"{nazwa}.db")
+    try:
+        db.migruj(conn)
+        zasiej_zbieg_tytulow(conn)
+        kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+        podatki_profil.zapisz(
+            conn,
+            obowiazuje_od=date(2026, 1, 1),
+            obowiazuje_do=None,
+            forma_opodatkowania="liniowy",
+            status_vat="niezarejestrowany",
+            czestotliwosc_jpk="miesieczna",
+            zaliczki_sposob="kwartalne",
+            wczesniejsza_dzialalnosc=False,
+            kod_urzedu_skarbowego="1435",
+            nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+            adres_urzedu="ul. Marszałkowska 100/102",
+        )
+        kpir_model.zaksieguj_przychod(
+            conn,
+            rok=2026,
+            miesiac="2026-01",
+            data_zdarzenia=date(2026, 1, 10),
+            kraj_kontrahenta="PL",
+            nip_kontrahenta="9990001122",
+            nazwa_kontrahenta="Kontrahent",
+            opis="Faktura",
+            kwota_netto=Decimal("20000"),
+            nip_pracodawcow=[],
+        )
+        if data_wplaty_skladek is not None:
+            wplaty.zapisz(
+                conn,
+                rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+                data_wplaty=data_wplaty_skladek,
+                okres="2026-02",
+                kwota=Decimal("1000"),
+            )
+        wynik = deklaracja.wylicz_miesiac_zaliczki(
+            conn,
+            "2026-01",
+            "2026-03",
+            od_dzialalnosci=date(2026, 1, 1),
+            koniec_dzialalnosci=date(2026, 2, 28),
+        )
+        return wynik.zaliczka_biezaca
+    finally:
+        conn.close()
+
+
+def test_zaliczka_za_marzec_po_koncu_odlicza_skladke_zaplacona_w_marcu(tmp_path):
+    """Ręcznie: przychód 20 000 zł, bez kosztów i bez składek zdrowotnych wpłat, więc zaliczka za I kwartał to
+    19 % × 20 000 zł = 3 800 zł. Składki społeczne za luty 1 000 zł zapłacone 10.03 zmniejszają podstawę do 19 000 zł
+    i zaliczkę do 19 % × 19 000 zł = 3 610 zł, dokładnie tak jak wpłata datowana 28.02 (zapłacona w czasie okresu).
+    Przed poprawką wpłata z marca nie wchodziła do odliczenia, więc zaliczka z marcem wynosiła 3 800 zł i równość
+    z wariantem 28.02 padała."""
+    bez_wplaty = _zaliczka_marca_po_koncu_lutego(tmp_path, "bez", data_wplaty_skladek=None)
+    z_marca = _zaliczka_marca_po_koncu_lutego(tmp_path, "marzec", data_wplaty_skladek=date(2026, 3, 10))
+    z_lutego = _zaliczka_marca_po_koncu_lutego(tmp_path, "luty", data_wplaty_skladek=date(2026, 2, 28))
+
+    assert bez_wplaty == Decimal("3800")
+    assert z_marca == z_lutego
+    assert z_marca < bez_wplaty
