@@ -79,7 +79,7 @@ class RolnikRRDialog(QDialog):
         # Odpowiedzi rolnika program nie zgaduje: bez wyboru dialog nie zatwierdza się i mówi, czego brakuje.
         if self._wskazany_w_ksef.currentIndex() < 0:
             QMessageBox.warning(
-                self, "Rolnik ryczałtowy", "Wybierz, czy rolnik wskazał nabywcę w KSeF: tak albo nie."
+                self, "Rolnik ryczałtowy", "Pole „rolnik wskazał nabywcę w KSeF”: wybierz tak albo nie."
             )
             return
         super().accept()
