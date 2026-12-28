@@ -9052,7 +9052,7 @@ def zaplac_podstawe_estonski(
     kontekst: Kontekst,
     podstawa_id: int,
     kwota_zl: int,
-) -> uslugi_estonski.Podstawa:
+) -> uslugi_estonski.WynikPodstawy:
     """Wpłata ryczałtu od pozycji, w pełnych złotych."""
     uslugi_cit.wymagaj_cit(cfg)
     return uslugi_estonski.zaplac(conn, kontekst=kontekst, podstawa_id=podstawa_id, kwota_zl=kwota_zl)
@@ -9065,7 +9065,7 @@ def cofnij_wplate_estonski(
     kontekst: Kontekst,
     podstawa_id: int,
     kwota_zl: int,
-) -> uslugi_estonski.Podstawa:
+) -> uslugi_estonski.WynikPodstawy:
     """Cofnięcie błędnie wpisanej wpłaty ryczałtu, w pełnych złotych: okno i strona."""
     uslugi_cit.wymagaj_cit(cfg)
     return uslugi_estonski.cofnij_wplate(conn, kontekst=kontekst, podstawa_id=podstawa_id, kwota_zl=kwota_zl)
@@ -9073,7 +9073,7 @@ def cofnij_wplate_estonski(
 
 def usun_podstawe_estonski(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, podstawa_id: int
-) -> uslugi_estonski.Podstawa:
+) -> uslugi_estonski.WynikPodstawy:
     """Usunięcie błędnie wpisanej pozycji podstawy ryczałtu: CLI `estonski podstawa usun`, okno i strona."""
     uslugi_cit.wymagaj_cit(cfg)
     return uslugi_estonski.usun_podstawe(conn, kontekst=kontekst, podstawa_id=podstawa_id)

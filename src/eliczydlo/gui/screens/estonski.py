@@ -45,6 +45,8 @@ _POL_CIT8E = "estonski.cit8e"
 _POL_OSW = "estonski.oswiadczenia"
 _POL_OKRES = "estonski.okres"
 _ZAPISY = (_POL_STATUS, _POL_WARUNKI, _POL_ZAW, _POL_PODSTAWA, _POL_USUN, _POL_ZAPLATA, _POL_COFNIJ, _POL_CIT8E)
+# Zapisy pozycji niosą ostrzeżenia z usługi (CIT-8E za rok już wygenerowany); pozostałe zapisy ich nie mają.
+_ZAPISY_Z_OSTRZEZENIAMI = (_POL_PODSTAWA, _POL_USUN, _POL_ZAPLATA, _POL_COFNIJ)
 
 
 def _data(tekst: str, nazwa: str) -> date:
@@ -417,17 +419,16 @@ class EkranEstonski(QWidget):
         if id_polecenia == _POL_STAN:
             self._pokaz_stan(wynik)
             return
-        if id_polecenia == _POL_PODSTAWA:
-            self._ostrzezenia = tuple(wynik.ostrzezenia)  # type: ignore[attr-defined]
         if id_polecenia == _POL_CIT8E:
             plik = opis_pliku(wynik.sciezka, tryb_zdalny=self._watek.tryb_zdalny)  # type: ignore[attr-defined]
             self._etykieta_cit8e.setText(f"Zapisano {plik}. Plik przeszedł schemat MF, ale nie został wysłany.")
             self._otworz_plik.ustaw_plik(wynik.sciezka)  # type: ignore[attr-defined]
         if id_polecenia in _ZAPISY:
-            # Ostrzeżenia dotyczą pozycji dopisanej przed tym zapisem. Po kolejnym zapisie (usunięciu, wpłacie,
-            # cofnięciu, CIT-8E) już nie opisują listy, więc znikają. Dodanie nowej pozycji je zastępuje.
-            if id_polecenia != _POL_PODSTAWA:
-                self._ostrzezenia = ()
+            # Ostrzeżenia opisują ostatni zapis pozycji. Kolejny zapis pozycji je zastępuje, a zapis bez pozycji
+            # (status, warunki, ZAW-RD, CIT-8E) je zeruje.
+            self._ostrzezenia = (
+                tuple(wynik.ostrzezenia) if id_polecenia in _ZAPISY_Z_OSTRZEZENIAMI else ()  # type: ignore[attr-defined]
+            )
             self._wyczysc_po_zapisie(id_polecenia)
             self.odswiez_stan()
 

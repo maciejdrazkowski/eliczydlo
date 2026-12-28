@@ -228,11 +228,13 @@ def podstawa_usun(
     podstawa_id: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> Wynik:
-        pozycja = polecenia.usun_podstawe_estonski(
+        wynik = polecenia.usun_podstawe_estonski(
             kon.cfg, kon.conn, kontekst=kon.kontekst("strona: estoński, usunięcie pozycji podstawy"),
             podstawa_id=_liczba(podstawa_id, "pozycja"),
         )
-        return Wynik((f"Pozycja nr {pozycja.id} usunięta; została w dzienniku zdarzeń.",))
+        linie = [f"Pozycja nr {wynik.podstawa.id} usunięta; została w dzienniku zdarzeń."]
+        linie.extend(f"Uwaga: {o}" for o in wynik.ostrzezenia)
+        return Wynik(tuple(linie))
 
     return uruchom(
         request, EKRAN, operacja="estonski_podstawa_usun", odmowa_zwalnia_token=True, tytul=_TYTUL, token=token_operacji,
@@ -249,16 +251,19 @@ def zaplata(
     kwota: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> Wynik:
-        pozycja = polecenia.zaplac_podstawe_estonski(
+        wynik = polecenia.zaplac_podstawe_estonski(
             kon.cfg, kon.conn, kontekst=kon.kontekst("strona: estoński, wpłata ryczałtu"),
             podstawa_id=_liczba(podstawa_id, "pozycja"), kwota_zl=_liczba(kwota, "kwota"),
         )
-        return Wynik((
+        pozycja = wynik.podstawa
+        linie = [
             (
                 f"Wpłata zapisana: pozycja nr {pozycja.id}, zapłacono "
                 f"{formaty.kwota(kwota_groszy(pozycja.zaplacono_grosze))} z {formaty.kwota(kwota_groszy(pozycja.ryczalt_grosze))}."
             ),
-        ))
+        ]
+        linie.extend(f"Uwaga: {o}" for o in wynik.ostrzezenia)
+        return Wynik(tuple(linie))
 
     return uruchom(
         request, EKRAN, operacja="estonski_zaplata", odmowa_zwalnia_token=True, tytul=_TYTUL, token=token_operacji,
@@ -275,18 +280,21 @@ def wplata_cofnij(
     kwota: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> Wynik:
-        pozycja = polecenia.cofnij_wplate_estonski(
+        wynik = polecenia.cofnij_wplate_estonski(
             kon.cfg, kon.conn, kontekst=kon.kontekst("strona: estoński, cofnięcie wpłaty ryczałtu"),
             podstawa_id=_liczba(podstawa_id, "pozycja"), kwota_zl=_liczba(kwota, "kwota"),
         )
-        return Wynik((
+        pozycja = wynik.podstawa
+        linie = [
             (
                 f"Wpłata cofnięta: pozycja nr {pozycja.id}, zapłacono "
                 f"{formaty.kwota(kwota_groszy(pozycja.zaplacono_grosze))} z {formaty.kwota(kwota_groszy(pozycja.ryczalt_grosze))}."
             ),
-        ))
+        ]
+        linie.extend(f"Uwaga: {o}" for o in wynik.ostrzezenia)
+        return Wynik(tuple(linie))
 
-    # Cofnięcie nie niesie ostrzeżeń: wynik to potwierdzenie, więc widok przeładowuje się i pokazuje nowe kwoty.
+    # Odpowiedź niesie ostrzeżenia usługi, a widok przeładowuje się i pokazuje nowe kwoty.
     return uruchom(
         request, EKRAN, operacja="estonski_wplata_cofnij", odmowa_zwalnia_token=True, tytul=_TYTUL, token=token_operacji,
         wykonaj=wykonaj, odswiez=EKRAN.sciezka,

@@ -184,6 +184,23 @@ def wymagany_status_roku(conn: sqlite3.Connection, rok: int) -> str:
     return status
 
 
+def _cit8e_wygenerowany(conn: sqlite3.Connection, rok: int) -> bool:
+    """Czy w dzienniku jest CIT-8E za ten rok. Plik powstał z pozycji tego roku, więc każda zmiana pozycji
+    po nim wymaga ostrzeżenia."""
+    return bool(
+        conn.execute(
+            "SELECT COUNT(*) FROM dziennik_zdarzen WHERE encja = ? AND encja_id = ?", (ENCJA_CIT8E, rok)
+        ).fetchone()[0]
+    )
+
+
+def _ostrzezenia_cit8e(conn: sqlite3.Connection, rok: int) -> tuple[str, ...]:
+    """Zdanie dla zmiany pozycji roku `rok`, gdy CIT-8E za ten rok już został wygenerowany."""
+    if not _cit8e_wygenerowany(conn, rok):
+        return ()
+    return (f"CIT-8E za {rok} powstał przed tą zmianą, wygeneruj go ponownie z --nadpisz.",)
+
+
 def _wymagaj_nieuzytego_statusu(conn: sqlite3.Connection, rok: int) -> None:
     """Zapisany status za rok zmienia się tylko, dopóki nic z niego nie policzono. Pozycja ryczałtu za ten rok
     i CIT-8E za ten rok liczą się z tego statusu, więc zmiana po nich przepisałaby podatek, który już powstał."""
@@ -193,10 +210,7 @@ def _wymagaj_nieuzytego_statusu(conn: sqlite3.Connection, rok: int) -> None:
             "a zmiana przepisałaby podatek, który już powstał.",
             kod="podatki.estonski_status_uzyty",
         )
-    cit8e = conn.execute(
-        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE encja = ? AND encja_id = ?", (ENCJA_CIT8E, rok)
-    ).fetchone()[0]
-    if cit8e:
+    if _cit8e_wygenerowany(conn, rok):
         raise PodatkiError(
             f"Status stawki za {rok} rok nie zmieni się: CIT-8E za ten rok już został wygenerowany z tego statusu.",
             kod="podatki.estonski_status_uzyty",
@@ -725,10 +739,13 @@ def dodaj_podstawe(
         wiersz = conn.execute(
             f"SELECT {_KOLUMNY_PODSTAWY} FROM estonski_podstawa WHERE id = ?", (id_pozycji,)
         ).fetchone()
-    return WynikPodstawy(podstawa=_podstawa_z_wiersza(wiersz), ostrzezenia=ostrzezenia)
+    return WynikPodstawy(
+        podstawa=_podstawa_z_wiersza(wiersz),
+        ostrzezenia=ostrzezenia + _ostrzezenia_cit8e(conn, data.year),
+    )
 
 
-def zaplac(conn: sqlite3.Connection, *, kontekst: Kontekst, podstawa_id: int, kwota_zl: int) -> Podstawa:
+def zaplac(conn: sqlite3.Connection, *, kontekst: Kontekst, podstawa_id: int, kwota_zl: int) -> WynikPodstawy:
     """Zapisuje wpłatę ryczałtu od pozycji, w pełnych złotych (pola CIT-8E są w złotych).
 
     Nadpłata ponad należny ryczałt pozycji to odmowa: nadpłata wraca przez CIT-8E, nie przez zapis wpłaty."""
@@ -762,10 +779,12 @@ def zaplac(conn: sqlite3.Connection, *, kontekst: Kontekst, podstawa_id: int, kw
         wiersz = conn.execute(
             f"SELECT {_KOLUMNY_PODSTAWY} FROM estonski_podstawa WHERE id = ?", (podstawa_id,)
         ).fetchone()
-    return _podstawa_z_wiersza(wiersz)
+    return WynikPodstawy(
+        podstawa=_podstawa_z_wiersza(wiersz), ostrzezenia=_ostrzezenia_cit8e(conn, pozycja.data.year)
+    )
 
 
-def cofnij_wplate(conn: sqlite3.Connection, *, kontekst: Kontekst, podstawa_id: int, kwota_zl: int) -> Podstawa:
+def cofnij_wplate(conn: sqlite3.Connection, *, kontekst: Kontekst, podstawa_id: int, kwota_zl: int) -> WynikPodstawy:
     """Cofa błędnie zapisaną wpłatę ryczałtu od pozycji, w pełnych złotych.
 
     Wpłata wpisana na złą pozycję albo w złej kwocie blokuje usunięcie pozycji, a bez tej drogi zostaje
@@ -804,10 +823,12 @@ def cofnij_wplate(conn: sqlite3.Connection, *, kontekst: Kontekst, podstawa_id: 
         wiersz = conn.execute(
             f"SELECT {_KOLUMNY_PODSTAWY} FROM estonski_podstawa WHERE id = ?", (podstawa_id,)
         ).fetchone()
-    return _podstawa_z_wiersza(wiersz)
+    return WynikPodstawy(
+        podstawa=_podstawa_z_wiersza(wiersz), ostrzezenia=_ostrzezenia_cit8e(conn, pozycja.data.year)
+    )
 
 
-def usun_podstawe(conn: sqlite3.Connection, *, kontekst: Kontekst, podstawa_id: int) -> Podstawa:
+def usun_podstawe(conn: sqlite3.Connection, *, kontekst: Kontekst, podstawa_id: int) -> WynikPodstawy:
     """Usuwa pozycję podstawy wpisaną błędnie (literówka w kwocie, podwójny wpis).
 
     Odmowa, gdy od pozycji wpłacono ryczałt (najpierw cofnięcie wpłaty, `cofnij_wplate`) albo gdy pozycja
@@ -883,7 +904,7 @@ def usun_podstawe(conn: sqlite3.Connection, *, kontekst: Kontekst, podstawa_id: 
             },
             encja_id=podstawa_id,
         )
-    return pozycja
+    return WynikPodstawy(podstawa=pozycja, ostrzezenia=_ostrzezenia_cit8e(conn, pozycja.data.year))
 
 
 def pozycje(conn: sqlite3.Connection, *, rok: int) -> tuple[Podstawa, ...]:

@@ -334,7 +334,7 @@ def test_wplata_nadplaty_pozycji_odmawia_i_zapisuje_czesciowa(conn):
     assert blad.value.kod == "podatki.estonski_nadplata_pozycji"
 
     pozycja = uslugi_estonski.zaplac(conn, kontekst=kontekst_testowy("wpłata"), podstawa_id=poz.id, kwota_zl=300)
-    assert pozycja.zaplacono_grosze == 30000
+    assert pozycja.podstawa.zaplacono_grosze == 30000
 
 
 def test_cit8e_za_rok_przed_wzorem_odmawia(conn, cfg):
@@ -559,7 +559,7 @@ def test_cofniecie_wplaty_przywraca_stan_i_usuniecie_przechodzi(conn):
         conn, kontekst=kontekst_testowy("cofnięcie"), podstawa_id=poz.id, kwota_zl=10,
     )
 
-    assert cofnieta.zaplacono_grosze == 0
+    assert cofnieta.podstawa.zaplacono_grosze == 0
     assert _liczba(
         conn, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = ?", "estonski.wplata_cofnieta"
     ) == 1

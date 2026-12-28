@@ -16403,39 +16403,48 @@ def _polecenie_estonski(args: argparse.Namespace) -> int:
                     print(f"UWAGA: {ostrzezenie}")
                 return 0
             if args.estonski_podstawa_polecenie == "zaplac":
-                pozycja = uslugi_estonski.zaplac(
+                wynik = uslugi_estonski.zaplac(
                     conn,
                     kontekst=_kontekst(cfg, "estonski: wpłata ryczałtu"),
                     podstawa_id=args.id,
                     kwota_zl=args.kwota,
                 )
+                pozycja = wynik.podstawa
                 print(
                     f"Wpłata zapisana: pozycja nr {pozycja.id} ma zapłacone {pozycja.zaplacono_grosze / 100:.2f} zł "
                     f"z {pozycja.ryczalt_grosze / 100:.2f} zł ryczałtu."
                 )
+                for ostrzezenie in wynik.ostrzezenia:
+                    print(f"UWAGA: {ostrzezenie}")
                 return 0
             if args.estonski_podstawa_polecenie == "cofnij-wplate":
-                pozycja = uslugi_estonski.cofnij_wplate(
+                wynik = uslugi_estonski.cofnij_wplate(
                     conn,
                     kontekst=_kontekst(cfg, "estonski: cofnięcie wpłaty ryczałtu"),
                     podstawa_id=args.id,
                     kwota_zl=args.kwota,
                 )
+                pozycja = wynik.podstawa
                 print(
                     f"Wpłata cofnięta: pozycja nr {pozycja.id} ma zapłacone {pozycja.zaplacono_grosze / 100:.2f} zł "
                     f"z {pozycja.ryczalt_grosze / 100:.2f} zł ryczałtu."
                 )
+                for ostrzezenie in wynik.ostrzezenia:
+                    print(f"UWAGA: {ostrzezenie}")
                 return 0
             if args.estonski_podstawa_polecenie == "usun":
-                pozycja = uslugi_estonski.usun_podstawe(
+                wynik = uslugi_estonski.usun_podstawe(
                     conn,
                     kontekst=_kontekst(cfg, "estonski: usunięcie pozycji podstawy"),
                     podstawa_id=args.id,
                 )
+                pozycja = wynik.podstawa
                 print(
                     f"Pozycja podstawy nr {pozycja.id} ({pozycja.rodzaj}, {pozycja.data.isoformat()}) usunięta; "
                     "została w dzienniku zdarzeń."
                 )
+                for ostrzezenie in wynik.ostrzezenia:
+                    print(f"UWAGA: {ostrzezenie}")
                 return 0
             return 1
         if args.estonski_polecenie == "zestawienie":
