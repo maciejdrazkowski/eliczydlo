@@ -353,6 +353,30 @@ def test_nie_doszla_odblokowuje_fakture(cfg, conn, monkeypatch):
     assert ponowne.numer == "FV/2026/1"
     assert ponowne.nr_ksef == "PO-ODBLOKOWANIU-1"
 
+def test_proba_z_duplikatem_440_zostaje_otwarta_po_karencji(cfg, conn, monkeypatch):
+    """Próba, na którą KSeF odpowiedział duplikatem (440), nie zamyka się jako „nie doszła”, nawet gdy karencja
+    minęła i metadane są puste: numer jest zajęty przez inny dokument, więc werdykt zostaje dla człowieka."""
+    proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
+    _cofnij_probe(conn, proba_id, godzin=2)
+    szczegoly = "ksef.duplikat_w_ksef: KSeF uznał fakturę za duplikat"
+    conn.execute("UPDATE proba_wysylki_ksef SET szczegoly = ? WHERE id = ?", (szczegoly, proba_id))
+
+    with _klient_metadanych([]) as klient:
+        wynik = ksef_rozstrzygnij.rozstrzygnij(cfg, conn, proba_id, http=klient)
+
+    assert wynik.wynik == "nierozstrzygniete"
+    assert wynik.zamknieta is False
+    assert "ksef rozstrzygnij-recznie" in wynik.powod
+    assert "ksef odrzuc-numer-zajety" in wynik.powod
+    conn.row_factory = sqlite3.Row
+    proba = conn.execute(
+        "SELECT zakonczono_ts, wynik, szczegoly FROM proba_wysylki_ksef WHERE id = ?", (proba_id,)
+    ).fetchone()
+    assert proba["zakonczono_ts"] is None
+    assert proba["wynik"] is None
+    assert proba["szczegoly"] == szczegoly
+
+
 def test_ksef_niedostepny_nie_zamyka_proby(cfg, conn, monkeypatch):
     proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
     _cofnij_probe(conn, proba_id, godzin=2)
