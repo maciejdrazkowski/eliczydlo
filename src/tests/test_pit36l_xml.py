@@ -37,6 +37,7 @@ from eliczydlo.podatki.pit36l_roczny import DaneRoczneP36L
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.podatki.wzory_pit36l import wzor_dla_roku
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import podmiot as uslugi_podmiot
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from tests.conftest import REPO_ROOT, kontekst_testowy, oznacz_profil_vat, zasiej_koszt_kpir, zasiej_zbieg_tytulow
 from tests.test_podatki_pit36_roczny import _dzialalnosc_zakonczona_w_czerwcu
@@ -612,6 +613,8 @@ def test_zlozone_zeznanie_pit36l_po_odmowie_nie_zmienia_nazwy(jdg, monkeypatch):
     """Złożony plik zostaje pod swoją nazwą także po odmowie kolejnego wywołania (jak PIT-28). Przed poprawką
     odmowa zmieniała jego nazwę na `.nieaktualny`, a złożony plik nie jest już tym, który wyjdzie."""
     cfg, conn = jdg
+    # Podmiot zapisuje program przy inicjacji z config.toml, tak jak przy pierwszym otwarciu bazy.
+    uslugi_podmiot.zapewnij_podmiot(cfg, conn)
     _zbuduj_rok_2026(conn)
     wynik = uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
     uslugi_zlozenia.odnotuj(
