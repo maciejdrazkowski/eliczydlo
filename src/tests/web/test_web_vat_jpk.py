@@ -744,6 +744,45 @@ def test_podglad_pliku_nie_xml_to_odmowa(klient, konto, zegar, ustawienia, baza_
     assert "nie jest dozwolone" in odp.text
 
 
+def test_podglad_wgranego_pliku_liczy_w_watku_a_nie_w_petli_zdarzen(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, monkeypatch
+):
+    """Podgląd pliku z formularza czyta plik async, a liczy go w wątku (`run_in_threadpool`), bo praca na bazie
+    w pętli zdarzeń zatrzymuje cały serwer. Atrapa `podglad_jpk_z_bajtow` zapisuje, czy w jej wywołaniu działa
+    pętla. Ręcznie: jedno wywołanie, bez pętli (False). Odpowiedź jak dotychczas: 200 i rozbieżności w treści."""
+    import asyncio
+
+    csrf = zaloguj(klient, zegar)
+    zly_plik = _jpk_reczny(
+        pola={**_pola_rekeczne(), "P_38": "9999"},
+        sprzedaz=[_SPRZEDAZ_23, _SPRZEDAZ_ZW],
+        zakup=[_ZAKUP],
+        podatek_nalezny="2300.00",
+        podatek_naliczony="230.00",
+    )
+    oryginal = polecenia.podglad_jpk_z_bajtow
+    w_petli: list[bool] = []
+
+    def sprawdzajacy(*args, **kwargs):
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            w_petli.append(False)
+        else:
+            w_petli.append(True)
+        return oryginal(*args, **kwargs)
+
+    monkeypatch.setattr(polecenia, "podglad_jpk_z_bajtow", sprawdzajacy)
+    odp = klient.post(
+        "/vat-jpk/podglad-plik",
+        data=_dane(csrf, typ="jpk"),
+        files={"plik": ("cudzy.xml", zly_plik, "application/xml")},
+    )
+    assert odp.status_code == 200
+    assert "ROZBIEŻNOŚCI" in odp.text
+    assert w_petli == [False]
+
+
 def test_podglad_pliku_wymaga_csrf_i_tokenu(klient, konto, zegar, ustawienia, baza_ksiegowa):
     """Pusty token odmawia 400, zanim trasa przeczyta plik. Wgrany plik ma strukturę JPK, którą parser
     czyta (ten sam szablon co w `test_podglad_pliku_z_strony_pokazuje_rozbieznosc`). `<JPK/>` bez
