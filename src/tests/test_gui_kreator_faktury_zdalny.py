@@ -868,3 +868,24 @@ def test_formularz_wraca_do_aktywnosci_po_odczycie_rachunku(qtbot, kreator_dowol
     assert len(pokazano) == 1
     assert dialog._wnetrze.isEnabled() is True
     assert dialog._przycisk_kurs_vat.isEnabled() is True
+
+
+def test_odmowa_domenowa_w_podsumowaniu_nie_pyta_o_wysylke_z_niesprawdzona_waluta(qtbot, kreator_dowolny_watek, monkeypatch):
+    """Odmowa domenowa (tu: limit SME) przy podsumowaniu to nie awaria odczytu rachunku. Okno pokazuje ją jak każdą
+    odmowę domeny i nie otwiera pytania o wysyłkę, bo zapis i tak by odmówił. Komunikat o „niesprawdzonej walucie”
+    zostaje tylko dla błędów odczytu. Na starym kodzie odmowa wpada do pytania i pada asercja o pokazaniu."""
+    from eliczydlo.bledy import FakturyError
+
+    dialog, _watek = kreator_dowolny_watek
+    pokazano = _przechwyc_potwierdzenie(monkeypatch)
+    _podstaw_odczyt_rachunku(monkeypatch, FakturyError("Limit zwolnienia z VAT przekroczony."))
+    domenowe: list[str] = []
+    monkeypatch.setattr(kreator_modul, "pokaz_blad_domenowy", lambda rodzic, wyjatek: domenowe.append(str(wyjatek)))
+    monkeypatch.setattr(dialog._kontekst, "wyslij", lambda *a, **k: None)
+
+    dialog._przycisk_wystaw.click()
+    dialog._wynik_gotowy(kreator_modul._POL_OSTRZEZENIE_RACHUNKU, SimpleNamespace(ostrzezenie_rachunku=None))
+    dialog._blad(kreator_modul._POL_OSTRZEZENIE_RACHUNKU, FakturyError("Limit zwolnienia z VAT przekroczony."))
+
+    assert pokazano == []
+    assert domenowe == ["Limit zwolnienia z VAT przekroczony."]
