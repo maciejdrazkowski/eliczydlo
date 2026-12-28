@@ -826,7 +826,8 @@ class EkranVatUe(QWidget):
         for wiersz, w in enumerate(wpisy):
             self._tabela.setItem(wiersz, _INDEKS_RODZAJ, QTableWidgetItem(w.rodzaj))
             self._tabela.setItem(wiersz, _INDEKS_SHA, QTableWidgetItem(w.sha256))
-            self._tabela.setItem(wiersz, _INDEKS_ZLOZONO, QTableWidgetItem("tak" if w.zlozono else "NIE"))
+            napis = "odrzucone" if w.odrzucone else ("tak" if w.zlozono else "NIE")
+            self._tabela.setItem(wiersz, _INDEKS_ZLOZONO, QTableWidgetItem(napis))
         if not wpisy:
             self._wynik.setPlainText("Za ten miesiąc nie wygenerowano jeszcze informacji VAT-UE ani VAT-UEK.")
 
