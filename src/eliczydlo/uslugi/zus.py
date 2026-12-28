@@ -1229,7 +1229,7 @@ class PlikDraRcaKedu:
     #: Składka zdrowotna właściciela JDG, która jest w VI.07 i w IX.02, ale ma własną pozycję i wpłatę.
     zdrowotna_wlasciciela: Decimal
     #: Składki społeczne właściciela JDG, które są w IX.02, ale płacone osobnym przelewem (`skladki_spoleczne_wlasciciela_w_dra`).
-    skladki_spoleczne_wlasciciela: Decimal = _ZERO
+    skladki_spoleczne_wlasciciela: Decimal
     #: Kwota do wpłaty z DRA: IX.02 bez `zdrowotna_wlasciciela` i `skladki_spoleczne_wlasciciela` (`kwota_dra_do_zaplaty`),
     #: ta sama co pozycja DRA.
     do_zaplaty: Decimal

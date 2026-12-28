@@ -4750,7 +4750,7 @@ def nadplata_platnika_ponad_dra(cfg: Konfiguracja, conn: sqlite3.Connection, okr
 
 
 def _zobowiazanie_skladek_spolecznych_jdg(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzisiaj: date
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzisiaj: date | None
 ) -> ZobowiazanieDoZaplaty | None:
     """Składki społeczne właściciela JDG za `okres` osobnym przelewem (`skladki_spoleczne_jdg_poza_dra`): kwota z trybu składek
     (`uslugi.zus.skladki_spoleczne_jdg_do_zaplaty`), termin jak DRA (20. dnia miesiąca następującego) i wpłata rodzaju
@@ -4764,12 +4764,14 @@ def _zobowiazanie_skladek_spolecznych_jdg(
         return None
     if not skladki_spoleczne_jdg_poza_dra(cfg, conn, okres):
         return None
+    # Brak daty jak w reszcie modułu: dzień dzisiejszy. Nadwyżka liczy DRA za ten dzień.
+    dzien = dzisiaj if dzisiaj is not None else date.today()
     zaplacono = wplaty.sumy_po_okresach(
         conn, rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA, rok=int(okres[:4])
     ).get(okres, Decimal("0"))
     try:
         nalezne = uslugi_zus.skladki_spoleczne_jdg_do_zaplaty(cfg, conn, okres)
-        nadplata = nadplata_platnika_ponad_dra(cfg, conn, okres, dzisiaj)
+        nadplata = nadplata_platnika_ponad_dra(cfg, conn, okres, dzien)
     except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
         return _zobowiazanie_bez_kwoty(
             wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA, NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA, str(blad), zaplacono
