@@ -976,8 +976,8 @@ def _limit_mzp_36_z_60(
 
     Pierwszy okres zaczyna się od pierwszego miesiąca z podstawą (ust. 11b), a każdy
     następny od pierwszego miesiąca prowadzenia działalności po poprzednim okresie.
-    Miesiąc działalności to każdy miesiąc z co najmniej jednym dniem w kartotece,
-    miesiąc z podstawą to miesiąc zapisu ulgi „maly_zus_plus” (ust. 11c). Sprawdza
+    Miesiąc wlicza się jako pełny, gdy w nim co najmniej jeden dzień prowadzenia działalności albo podstawa z art. 18c
+    (ust. 11c); podstawę w programie wyznacza zapis ulgi „maly_zus_plus”. Sprawdza
     okresy do `poczatek` włącznie: miesiąc, który wychodzi poza 36 w swoim okresie,
     jest odmawiany."""
     granica = (poczatek.year, poczatek.month)
@@ -992,8 +992,8 @@ def _limit_mzp_36_z_60(
                 )
     dzialalnosc.add(granica)
     z_podstawa.add(granica)
-    # Miesiąc zawieszony w całości nie podlega ubezpieczeniu (art. 36a ust. 2), więc nie zjada limitu 36 z 60 ani nie
-    # wchodzi do okresu 60 miesięcy (art. 18c ust. 11c).
+    # Miesiąc zawieszony w całości nie podlega ubezpieczeniu (art. 36a ust. 2) i nie ma w nim dnia prowadzenia
+    # działalności, więc nie jest miesiącem wliczanym z art. 18c ust. 11c: nie zjada limitu 36 ani nie wchodzi do okresu 60.
     dzialalnosc = {m for m in dzialalnosc if not miesiac_zawieszony_caly(conn, f"{m[0]:04d}-{m[1]:02d}")}
     z_podstawa &= dzialalnosc
     if not z_podstawa:
