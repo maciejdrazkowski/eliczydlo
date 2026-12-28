@@ -132,7 +132,7 @@ def stan(cfg: Konfiguracja, conn: sqlite3.Connection) -> StanPrzeksztalcenia:
     wpis = podatki_cit.wpis_przeksztalcenia(conn)
     return StanPrzeksztalcenia(
         data_wpisu=wpis,
-        jdg=cfg.rodzaj_ksiegi == "kpir",
+        jdg=cfg.forma_prawna == "jdg",
         konsekwencje=(
             (
                 *_okres_niezgodny_z_wpisem(cfg, conn, wpis),
