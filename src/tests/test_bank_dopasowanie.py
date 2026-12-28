@@ -215,6 +215,20 @@ def test_pewne_gdy_numer_faktury_w_opisie_i_kwota_zgodna(conn):
     assert kandydat.faktura_id == faktura_id
 
 
+def test_pewne_gdy_brutto_zapisane_bez_groszy(conn):
+    """Faktura FV/2026/1: netto 1000,5 zł + VAT 230 zł = brutto 1230,5 zł, zapisane jako tekst '1230.5'
+    (tak zapisuje zaliczka). Wpłata 1230,50 zł z tytułem 'FV/2026/1' zgadza się co do grosza, więc to para pewna.
+    Przed poprawką porównanie tekstu '1230.5' z '1230.50' nie znajdowało faktury i wynik był 'niepewne'."""
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.5", "230"),))
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("1230.50"), opis="Zaplata za FV/2026/1")
+    assert conn.execute("SELECT brutto FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0] == "1230.5"
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+    assert kandydat is not None
+    assert kandydat.pewnosc == "pewne"
+    assert kandydat.faktura_id == faktura_id
+
+
 def test_niepewne_gdy_tylko_kwota_pasuje_bez_numeru_w_opisie(conn):
     _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
     pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="wplata bez tytulu")
