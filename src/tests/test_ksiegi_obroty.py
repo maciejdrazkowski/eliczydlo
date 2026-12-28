@@ -215,7 +215,7 @@ def test_zapisy_wchodza_w_ksiege_chronologicznie_a_nie_wedlug_numeru(
 ):
     """Zapisy na koncie idą w kolejności chronologicznej (UoR art. 15 ust. 2), nie w kolejności numerów
     dekretów. Dekret z kwietnia zaksięgowany pierwszy ma zapisany numer 1, ale w dzienniku stoi po dwóch
-    marcowych, więc jego numer w księdze to 3 (`nr_w_dzienniku_sql`: data zaksięgowania, potem numer). Ręcznie:
+    marcowych, więc jego numer w księdze to 3 (`nr_w_dzienniku_join`: data zaksięgowania, potem numer). Ręcznie:
     200 Wn 200,00 (5 marca, nr 1), 200 Ma 150,00 (20 marca, nr 2), 200 Wn 500,00 (10 kwietnia, nr 3).
     Salda narastające 200,00, 50,00 i 550,00. Wg zapisanych numerów byłoby 500,00, 700,00, 550,00."""
     _ksieguj(

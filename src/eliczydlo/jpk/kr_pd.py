@@ -107,7 +107,7 @@ from eliczydlo.ksiegi.model import (
     dodaj_miesiace,
     koniec_okresu_miesiecy,
     na_grosze,
-    nr_w_dzienniku_sql,
+    nr_w_dzienniku_join,
     poczatek_przyjetego_roku,
 )
 from eliczydlo.podatki import cit as podatki_cit
@@ -563,7 +563,7 @@ def _dzienniki(
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
         f"""
-        SELECT d.id AS dekret_id, d.numer, {nr_w_dzienniku_sql('d')} AS nr_w_dzienniku,
+        SELECT d.id AS dekret_id, d.numer, nr_d.nr AS nr_w_dzienniku,
                d.data_operacji, d.data_zaksiegowania,
                d.opis AS dekret_opis, d.osoba_odpowiedzialna, d.dokument_id, dd.typ_dowodu,
                dd.numer_dowodu, dd.data_dowodu,
@@ -583,6 +583,7 @@ def _dzienniki(
                  WHERE wp.id = (SELECT MIN(rr.wyciag_pozycja_id) FROM rozliczenie_rozrachunku AS rr
                                  WHERE rr.zapis_id = z.id)) AS wyciag_data
           FROM dekret AS d
+          {nr_w_dzienniku_join('d')}
           JOIN dekret_dowod AS dd ON dd.dekret_id = d.id
           JOIN zapis AS z ON z.dekret_id = d.id
           LEFT JOIN dokument AS doc ON doc.id = d.dokument_id
@@ -993,7 +994,7 @@ def buduj_xml(dane: DaneKrPd, *, kod_urzedu: str, data_wytworzenia: datetime, ko
         _el(wiersz, "S_11", _grosze_na_tekst(w.saldo_ma_grosze))
         _el(wiersz, "S_12_1", w.znacznik)
 
-    # D_1 to ciągły numer dziennika z `nr_w_dzienniku_sql`, ten sam co w dzienniku i eksporcie księgi.
+    # D_1 to ciągły numer dziennika z `nr_w_dzienniku_join`, ten sam co w dzienniku i eksporcie księgi.
     for d in dane.dzienniki:
         dziennik = etree.SubElement(root, "Dziennik")
         _el(dziennik, "D_1", str(d.nr_w_dzienniku))

@@ -222,22 +222,23 @@ def poczatek_przyjetego_roku(od: date, poczatek_roku: date | None) -> date:
     return poczatek if poczatek <= od else _rocznica(wzor, od.year - 1)
 
 
-def nr_w_dzienniku_sql(alias: str) -> str:
-    """Wyrażenie SQL: ciągła liczba porządkowa dekretu w dzienniku jego okresu, 1, 2, ...
+def nr_w_dzienniku_join(alias: str) -> str:
+    """Złączenie SQL z ciągłą liczbą porządkową dekretu w dzienniku jego okresu, 1, 2, ..., w kolumnie `nr_d.nr`.
 
-    Liczy się po kolejności chronologicznej dziennika: data zaksięgowania, potem numer dekretu. Ten sam porządek
+    Numer liczy się jednym przebiegiem po okresie (ROW_NUMBER), a nie podzapytaniem na każdy wiersz, więc koszt
+    nie rośnie z kwadratem liczby dekretów. Porządek to data zaksięgowania, potem numer dekretu. Ten sam porządek
     ma eksport JPK_KR_PD (D_1), więc dziennik, eksport księgi i plik JPK nie rozjadą się. Liczy tylko dekrety
     w księgach, bez bilansu otwarcia (JPK też go pomija). Po podziale okresu przez likwidację zapisany `numer`
     dekretu zostaje, a każdy okres ma numery od 1 bez luk (UoR art. 14 ust. 2). Dekret, który nie wchodzi do
-    dziennika (roboczy, bilans otwarcia), daje NULL."""
+    dziennika (roboczy, bilans otwarcia), daje NULL. `UNIQUE (okres_id, numer)` wyklucza remisy w porządku.
+
+    Złączenie dopisuje się w `FROM` przed `WHERE`. Statusy są literałami, a nie parametrami `?`, więc kolejność
+    parametrów zapytań wołających się nie zmienia."""
     statusy = ", ".join(f"'{status}'" for status in STATUSY_W_KSIEGACH)
     return (
-        f"CASE WHEN {alias}.status IN ({statusy}) AND {alias}.rodzaj <> 'bilans_otwarcia' THEN ("
-        f"SELECT COUNT(*) FROM dekret AS nr_k "
-        f"WHERE nr_k.okres_id = {alias}.okres_id "
-        f"AND nr_k.status IN ({statusy}) AND nr_k.rodzaj <> 'bilans_otwarcia' "
-        f"AND (nr_k.data_zaksiegowania < {alias}.data_zaksiegowania "
-        f"OR (nr_k.data_zaksiegowania = {alias}.data_zaksiegowania AND nr_k.numer <= {alias}.numer))) END"
+        "LEFT JOIN (SELECT id, ROW_NUMBER() OVER (PARTITION BY okres_id ORDER BY data_zaksiegowania, numer) AS nr "
+        f"FROM dekret WHERE status IN ({statusy}) AND rodzaj <> 'bilans_otwarcia') AS nr_d "
+        f"ON nr_d.id = {alias}.id"
     )
 
 

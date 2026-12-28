@@ -65,7 +65,7 @@ from eliczydlo.core import db, dziennik as core_dziennik
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import plan_kont
 from eliczydlo.ksiegi.ksiega_glowna import saldo_konta
-from eliczydlo.ksiegi.model import STATUSY_W_KSIEGACH, na_grosze, nr_w_dzienniku_sql, z_groszy
+from eliczydlo.ksiegi.model import STATUSY_W_KSIEGACH, na_grosze, nr_w_dzienniku_join, z_groszy
 
 # Konta rozrachunkowe seeda wzorcowego. Stałe są tu po to,
 #: żeby wołający nie wklejał numeru w każdym miejscu osobno — a NIE po
@@ -383,9 +383,9 @@ def _granica_rozliczen(na_dzien: date | None) -> str:
     return _BEZ_GRANICY_ROZLICZEN if na_dzien is None else na_dzien.isoformat()
 
 
-def _select_rozrachunkow(numer_dekretu: str) -> str:
-    """SELECT rozrachunku. `numer_dekretu` to wyrażenie na numer z dziennika: podzapytanie po całym okresie na
-    każdy wiersz, albo `NULL`, gdy wołający go nie czyta (suma salda)."""
+def _select_rozrachunkow(numer_dekretu: str, join_numeru: str) -> str:
+    """SELECT rozrachunku. `numer_dekretu` to wyrażenie na numer z dziennika, a `join_numeru` to złączenie, które
+    go niesie (pusty string, gdy wołający go nie czyta, np. suma salda, i wtedy numer to `NULL`)."""
     return f"""
     SELECT
         r.id                AS id,
@@ -410,13 +410,14 @@ def _select_rozrachunkow(numer_dekretu: str) -> str:
       FROM rozrachunek AS r
       JOIN zapis AS z  ON z.id = r.zapis_id
       JOIN dekret AS d ON d.id = z.dekret_id
+      {join_numeru}
      WHERE d.status IN ({_STATUSY_SQL})
 """
 
 
-_SQL_ROZRACHUNKI = _select_rozrachunkow(nr_w_dzienniku_sql("d"))
-#: Ten sam SELECT bez numeru z dziennika: suma otwartych rozrachunków go nie czyta, a podzapytanie liczy po całym okresie.
-_SQL_ROZRACHUNKI_BEZ_NUMERU = _select_rozrachunkow("NULL")
+_SQL_ROZRACHUNKI = _select_rozrachunkow("nr_d.nr", nr_w_dzienniku_join("d"))
+#: Ten sam SELECT bez numeru z dziennika: suma otwartych rozrachunków go nie czyta, więc bez złączenia.
+_SQL_ROZRACHUNKI_BEZ_NUMERU = _select_rozrachunkow("NULL", "")
 
 
 def _rozrachunek_z_wiersza(wiersz: sqlite3.Row) -> Rozrachunek:

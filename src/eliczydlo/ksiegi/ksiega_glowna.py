@@ -52,7 +52,7 @@ from eliczydlo.ksiegi.model import (
     STATUSY_W_KSIEGACH,
     OkresObrotowy,
     Strona,
-    nr_w_dzienniku_sql,
+    nr_w_dzienniku_join,
     z_groszy,
 )
 from eliczydlo.ksiegi.plan_kont import Konto
@@ -277,7 +277,7 @@ def ksiega_konta(
         f"""
         SELECT
             d.id                     AS dekret_id,
-            {nr_w_dzienniku_sql('d')} AS numer_dekretu,
+            nr_d.nr                  AS numer_dekretu,
             d.data_operacji          AS data_operacji,
             d.data_zaksiegowania     AS data_zaksiegowania,
             d.opis                   AS opis_dekretu,
@@ -291,6 +291,7 @@ def ksiega_konta(
             z.opis                   AS opis_zapisu
           FROM zapis AS z
           JOIN dekret AS d ON d.id = z.dekret_id
+          {nr_w_dzienniku_join('d')}
           JOIN dekret_dowod AS dd ON dd.dekret_id = d.id
           LEFT JOIN dokument AS dk ON dk.id = d.dokument_id
          WHERE d.status IN ({_STATUSY_SQL})

@@ -837,7 +837,7 @@ def dekrety_okresu(conn: sqlite3.Connection, okres_id: int) -> list[sqlite3.Row]
     i bilansu otwarcia), a `numer` zostaje zapisanym numerem dekretu."""
     _ustaw_row_factory(conn)
     return conn.execute(
-        f"SELECT d.*, {model.nr_w_dzienniku_sql('d')} AS nr_w_dzienniku FROM dekret AS d "
+        f"SELECT d.*, nr_d.nr AS nr_w_dzienniku FROM dekret AS d {model.nr_w_dzienniku_join('d')} "
         "WHERE d.okres_id = ? ORDER BY d.data_zaksiegowania, d.numer",
         (okres_id,),
     ).fetchall()
