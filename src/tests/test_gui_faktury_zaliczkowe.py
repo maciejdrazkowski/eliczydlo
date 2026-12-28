@@ -551,6 +551,21 @@ def test_wynik_nierozstrzygniety_wystawienia_zostawia_przycisk_wylaczony(qtbot, 
     assert ekran._przycisk_wystaw.isEnabled() is True
 
 
+def test_zerwana_wysylka_zaliczki_blokuje_przycisk_i_mowi_nie_wiadomo(qtbot, watek_gotowy, zapadka_okien_bledu):
+    """Zerwane połączenie przy wystawieniu ZAL: przycisk zostaje wyłączony, a komunikat mówi NIE WIADOMO
+    i odsyła do „Przerwane wysyłki”. Surowy wyjątek transportu nie idzie do okna błędu."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran._przycisk_wystaw.setEnabled(True)
+
+    ekran._blad(ekran_modul._POL_WYSTAW, httpx.ReadTimeout("x"))
+
+    assert ekran._przycisk_wystaw.isEnabled() is False
+    assert "NIE WIADOMO" in ekran._komunikat.text()
+    assert "Przerwane wysyłki" in ekran._komunikat.text()
+    assert zapadka_okien_bledu == []
+
+
 def test_zapis_zal_zawija_polecenie_w_potwierdzenie_z_dialogu(qtbot, watek_gotowy, zapadka_okien_bledu, monkeypatch):
     """Zapis ZAL idzie przez `potwierdzone_w_dialogu`. W oknie zdalnym wątek bez tego odmawia (`okno.brak_potwierdzenia`),
     więc ekran musi przekazać polecenie właśnie tą funkcją i dopiero po zgodzie w dialogu."""
