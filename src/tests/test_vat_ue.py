@@ -1093,6 +1093,27 @@ def test_odnotowanie_wyrownuje_co_w_wczesniejszej_zlozonej_a_odrzucona_vat_uek_n
     assert uslugi_vat_ue.lista_call_off(conn, _OKRES).pozycje == ()
 
 
+def test_odrzucona_przez_urzad_informacja_nie_jest_pokazywana_jako_zlozona(cfg_i_baza):
+    # VAT-UE za wrzesień odnotowana, potem urząd ją odrzucił. `stan` ma pokazać `odrzucone` i `zlozono` = False, a
+    # nie stare True z samego zlozenie_id. Przed poprawką pokazywał `zlozono` = True.
+    from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
+
+    cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn)
+    _faktura(conn, 1, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
+    wynik = uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+    id_wpisu = uslugi_vat_ue.odnotuj(
+        conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=wynik.sha256, zlozono="2026-10-10"
+    )
+    assert uslugi_vat_ue.stan(conn, _OKRES)[0].zlozono is True
+
+    uslugi_zlozenia.zmien_status(conn, kontekst=kontekst_testowy(), id_wpisu=id_wpisu, status="odrzucone")
+
+    wpis = uslugi_vat_ue.stan(conn, _OKRES)[0]
+    assert wpis.zlozono is False
+    assert wpis.odrzucone is True
+
+
 def test_zlozenie_przed_koncem_okresu_odmawia_i_nie_zapisuje_wpisu(cfg_i_baza):
     # VAT-UE za marzec 2026 nie może być złożona 20.03.2026: okres kończy się 31.03. Odmowa przed zapisem wpisu
     # w `zlozenie` i przed zmianą wiersza informacji. Przed poprawką odnotowanie przechodziło.
