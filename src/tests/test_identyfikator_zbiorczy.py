@@ -533,6 +533,60 @@ def test_blad_api_nie_zostawia_wiersza_ani_wpisu_w_dzienniku(conn, bez_logowania
     assert wpisy == 0
 
 
+def test_po_przerwaniu_generowania_drugie_przejmuje_identyfikator_z_ksef(conn, bez_logowania, monkeypatch):
+    """Pierwszy bieg: KSeF przyjmuje POST, ale zapis do bazy pada. Drugi bieg widzi w KSeF identyfikator obejmujący
+    dokładnie te faktury i zapisuje go bez kolejnego POST. Liczy się jeden POST na `/collective-identifiers`
+    na cały ciąg obu biegów i członkowie w bazie. Przed poprawką drugi bieg wysyła POST i tworzy nowy
+    identyfikator, więc asercja o braku POST pada."""
+    numery = _trzy_faktury(conn)
+    ids = _id_faktur(conn)
+    zapytania: list[str] = []
+    wyslany: list[bool] = [False]
+    zapis_oryginalny = zbiorcze.dziennik.zapisz
+
+    def zapis_pada(*_args, **_kwargs):
+        raise RuntimeError("przerwanie po wysłaniu do KSeF")
+
+    def ksef(request: httpx.Request) -> httpx.Response:
+        zapytania.append(f"{request.method} {request.url.path}")
+        if request.method == "POST" and request.url.path == "/collective-identifiers":
+            wyslany[0] = True
+            return httpx.Response(201, json={"collectiveIdentifierNumber": INNY_IDENTYFIKATOR})
+        if request.method == "GET":
+            # KSeF zna identyfikator dopiero po udanym POST-cie.
+            ids_ksef = [INNY_IDENTYFIKATOR] if wyslany[0] else []
+            return httpx.Response(
+                200, json={"collectiveIdentifiers": [{"collectiveIdentifierNumber": i} for i in ids_ksef]}
+            )
+        return httpx.Response(
+            200,
+            json={
+                "invoices": [
+                    {"collectiveIdentifierNumber": INNY_IDENTYFIKATOR, "ksefNumber": nr} for nr in numery
+                ]
+            },
+        )
+
+    monkeypatch.setattr(zbiorcze.dziennik, "zapisz", zapis_pada)
+    with pytest.raises(RuntimeError):
+        _generuj(conn, ids, ksef)
+    monkeypatch.setattr(zbiorcze.dziennik, "zapisz", zapis_oryginalny)
+    assert zapytania.count("POST /collective-identifiers") == 1
+    assert conn.execute("SELECT COUNT(*) FROM ksef_identyfikator_zbiorczy").fetchone()[0] == 0
+
+    zapytania.clear()
+    wynik = _generuj(conn, ids, ksef)
+
+    assert wynik.identyfikator == INNY_IDENTYFIKATOR
+    assert wynik.nr_ksef == tuple(numery)
+    assert "POST /collective-identifiers" not in zapytania
+    czlonkowie = conn.execute(
+        "SELECT nr_ksef FROM ksef_identyfikator_zbiorczy WHERE identyfikator = ? ORDER BY nr_ksef",
+        (INNY_IDENTYFIKATOR,),
+    ).fetchall()
+    assert [w[0] for w in czlonkowie] == sorted(numery)
+
+
 def _zasiej_spoza_ksef(conn, numer: str, data: str = "2027-03-01") -> str:
     """Faktura spoza KSeF (migracja 0050): sztuczny numer w `nr_ksef`, bez NIP, bez XML."""
     nr = f"POZA-KSEF/IE1234567FA/{numer}"
