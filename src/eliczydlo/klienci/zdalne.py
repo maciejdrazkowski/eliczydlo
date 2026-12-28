@@ -199,7 +199,6 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "lista_okresow_wspolnika",
         "pobierz_dane_zaliczki",
         "pobierz_decyzje_propozycji_bankowe",
-        "pobierz_do_zaplaty",
         "pobierz_faktura_do_zaplaty",
         "pobierz_dokumenty_lezace",
         "pobierz_dokumenty_powiazane",
@@ -313,6 +312,8 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
     {
         # Czyta P_16 z XML zakupów, których plików może nie być na laptopie, więc idzie przez serwer.
         "zdania_zakupow_bez_mk_vat",
+        # Komunikat MPP z P_18A jest w XML faktur, a okno ma kopię bez plików XML, więc lista idzie przez serwer.
+        "pobierz_do_zaplaty",
         "stan_metody_jpk",
         "pobierz_dane_firmy",
         # Stan i wykaz przekształcenia oraz zestawienie ryczałtu od dochodów spółek czytają stan z serwera, nie z kopii okna, tak jak dane firmy.
