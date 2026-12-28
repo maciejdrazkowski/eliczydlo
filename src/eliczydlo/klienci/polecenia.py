@@ -14558,11 +14558,13 @@ def dodaj_przychod_ryczalt(
     data_wpisu: date | None = None,
     podmiot_powiazany: bool = False,
     najem_prywatny: bool | None = None,
+    mimo_powtorzenia: bool = False,
     kontekst: Kontekst,
 ) -> uslugi_ryczalt.PrzychodRyczaltu:
     """Wpis przychodu do ewidencji. `kwota` to tekst z formularza (przecinek
     albo kropka). Bez `data_wpisu` wpis dostaje dzisiejszą datę. Punkt 4 wymaga
-    `najem_prywatny` (tak albo nie), pozostałe punkty go nie przyjmują."""
+    `najem_prywatny` (tak albo nie), pozostałe punkty go nie przyjmują. `mimo_powtorzenia` potwierdza drugi wpis tej
+    samej faktury (numer, punkt i data uzyskania); bez niego taki wpis odmawia."""
     dzisiaj = date.today()
     return uslugi_ryczalt.dodaj_przychod(
         cfg,
@@ -14576,6 +14578,7 @@ def dodaj_przychod_ryczalt(
         dzisiaj=dzisiaj,
         podmiot_powiazany=podmiot_powiazany,
         najem_prywatny=najem_prywatny,
+        mimo_powtorzenia=mimo_powtorzenia,
     )
 
 

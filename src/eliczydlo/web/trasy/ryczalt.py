@@ -187,6 +187,7 @@ def post_przychod(
     data_wpisu: str = Form(""),
     podmiot_powiazany: str = Form(""),
     najem_prywatny: str = Form(""),
+    mimo_powtorzenia: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
     """Dopisanie przychodu do ewidencji (ta sama usługa co CLI `ryczalt przychod dodaj`)."""
@@ -204,6 +205,7 @@ def post_przychod(
                 data_wpisu=_data_opcjonalna(data_wpisu),
                 podmiot_powiazany=podmiot_powiazany == "on",
                 najem_prywatny=_najem_z_formularza(najem_prywatny),
+                mimo_powtorzenia=mimo_powtorzenia == "on",
                 kontekst=kon.kontekst("strona: przychód ryczałtu"),
             )
             return {

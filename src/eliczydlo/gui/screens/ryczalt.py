@@ -121,6 +121,7 @@ class _PrzychodDialog(QDialog):
         self._najem.addItem("wybierz dla punktu 4", None)
         self._najem.addItem("nie, działalność (lit. b-g)", False)
         self._najem.addItem("tak, najem prywatny", True)
+        self._mimo = QCheckBox("Wpisz mimo to (drugi wpis tej samej faktury: ten sam numer, punkt i data)")
 
         formularz = QFormLayout()
         formularz.addRow("Data uzyskania przychodu", self._data)
@@ -130,6 +131,7 @@ class _PrzychodDialog(QDialog):
         formularz.addRow(self._wpis_inny, self._data_wpisu)
         formularz.addRow(self._podmiot)
         formularz.addRow("Najem prywatny (art. 6 ust. 1a): wymagane dla punktu 4", self._najem)
+        formularz.addRow(self._mimo)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -162,6 +164,9 @@ class _PrzychodDialog(QDialog):
     def najem_prywatny(self) -> bool | None:
         wartosc = self._najem.currentData()
         return None if wartosc is None else bool(wartosc)
+
+    def mimo_powtorzenia(self) -> bool:
+        return self._mimo.isChecked()
 
 
 class _MiesiacDialog(QDialog):
@@ -716,6 +721,7 @@ class EkranRyczalt(QWidget):
             data_wpisu=dialog.data_wpisu(),
             podmiot_powiazany=dialog.podmiot_powiazany(),
             najem_prywatny=dialog.najem_prywatny(),
+            mimo_powtorzenia=dialog.mimo_powtorzenia(),
         )
 
     def _zaliczka(self) -> None:

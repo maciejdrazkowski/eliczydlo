@@ -15989,6 +15989,7 @@ def _polecenie_ryczalt_dodaj(args: argparse.Namespace) -> int:
             dzisiaj=dzisiaj,
             podmiot_powiazany=args.podmiot_powiazany,
             najem_prywatny=None if args.najem_prywatny is None else args.najem_prywatny == "tak",
+            mimo_powtorzenia=args.wpisz_mimo_to,
         )
     except BladProgramuError as blad:
         print(f"BŁĄD: {blad}")
@@ -28324,6 +28325,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     ryczalt_dodaj.add_argument(
         "--data-wpisu", default=None, metavar="YYYY-MM-DD", help="data wpisu (domyślnie dziś)"
+    )
+    ryczalt_dodaj.add_argument(
+        "--wpisz-mimo-to",
+        action="store_true",
+        help="potwierdza drugi wpis tej samej faktury (ten sam numer, punkt i data uzyskania)",
     )
     ryczalt_kontrahent = ryczalt_przychod_sub.add_parser(
         "kontrahent",

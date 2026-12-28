@@ -380,11 +380,13 @@ def dodaj_przychod(
     dzisiaj: date,
     podmiot_powiazany: bool = False,
     najem_prywatny: bool | None = None,
+    mimo_powtorzenia: bool = False,
 ) -> PrzychodRyczaltu:
     """Dopisuje przychód do ewidencji. Odmawia przed zapisem, gdy punkt jest poza tą
     wersją (8), kwota lub numer dowodu są złe, data wpisu jest z przyszłości,
     data uzyskania jest po dacie wpisu, flaga podmiotu powiązanego nie pasuje do punktu,
-    wpis punktu 4 przekracza próg, data uzyskania jest po końcu księgi JDG albo profil nie ma formy ryczałtu."""
+    wpis punktu 4 przekracza próg, data uzyskania jest po końcu księgi JDG albo profil nie ma formy ryczałtu.
+    Ta sama faktura (numer, punkt, data uzyskania) drugi raz odmawia, chyba że `mimo_powtorzenia` potwierdza wpis."""
     punkt_znormalny = punkt.strip().lower()
     _sprawdz_cechy_najmu(punkt_znormalny, najem_prywatny)
     kwota, numer = _sprawdz_wpis(kwota, numer_dowodu, "przychodu")
@@ -392,6 +394,8 @@ def dodaj_przychod(
     _wymaga_przed_koncem_ksiegi(cfg, conn, data_uzyskania)
     with operacja(conn, kontekst):
         with transakcja(conn):
+            if not mimo_powtorzenia:
+                _sprawdz_powtorzenie(conn, numer=numer, punkt=punkt_znormalny, data_uzyskania=data_uzyskania)
             # Stawka czytana w tej samej transakcji co zapis: suma punktu 4 odczytana przed
             # BEGIN IMMEDIATE pozwalała dwóm równoległym wpisom dostać tę samą stawkę.
             stawka = _stawka_wpisu_z_bazy(
@@ -441,6 +445,24 @@ def dodaj_przychod(
         korygowany_id=None,
         podmiot_powiazany=podmiot_powiazany,
         najem_prywatny=najem_prywatny,
+    )
+
+
+def _sprawdz_powtorzenie(conn: sqlite3.Connection, *, numer: str, punkt: str, data_uzyskania: date) -> None:
+    """Ta sama faktura (numer, punkt i data uzyskania) jest już w ewidencji, więc kolejny wpis zdublowałby przychód.
+    Punkt jest w kluczu, bo faktura z dwiema stawkami to dwa wpisy. Kwota jest poza kluczem, bo przepisana z błędem też dublowałaby."""
+    row = conn.execute(
+        "SELECT kwota FROM ryczalt_przychod WHERE numer_dowodu = ? AND punkt = ? AND data_uzyskania = ? "
+        "AND korygowany_id IS NULL LIMIT 1",
+        (numer, punkt, data_uzyskania.isoformat()),
+    ).fetchone()
+    if row is None:
+        return
+    raise NieprawidloweDaneError(
+        f"Dowód {numer} (punkt {punkt}, uzyskanie {data_uzyskania.isoformat()}) jest już w ewidencji na kwotę "
+        f"{Decimal(str(row[0]))} zł. Drugi wpis zdublowałby przychód.\n"
+        "CO ZROBIĆ: jeśli to naprawdę inna sprzedaż o tym samym numerze, potwierdź wpis flagą „wpisz mimo to”.",
+        kod="ryczalt.przychod_powtorzony",
     )
 
 
