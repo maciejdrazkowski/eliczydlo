@@ -152,6 +152,7 @@ def _kontekst_listy(kon: KontekstEkranu) -> dict[str, Any]:
         "token_identyfikator": operacje.nowy_token(),
         "fraza_identyfikator": fraza_wysylki(srodowisko_ksef(kon.sesja, kon.cfg), kon.cfg.firma_nip),
         "odswiez_listy": True,
+        "okres_naglowka": kon.okres,
     }
 
 

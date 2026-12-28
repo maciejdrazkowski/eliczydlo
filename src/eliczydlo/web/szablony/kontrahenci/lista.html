@@ -1,6 +1,6 @@
 {% extends "baza.html" %}
 {% from "wspolne/makra.html" import tabela, komunikat, plakietka with context %}
-{% from "kontrahenci/_listy_zaplat.html" import do_zaplaty_tabela, blok_zaplat, do_cofniecia_blok, zawiadomienia_zaw_nr_blok %}
+{% from "kontrahenci/_listy_zaplat.html" import do_zaplaty_tabela, blok_zaplat, do_cofniecia_blok, zawiadomienia_zaw_nr_blok with context %}
 {% block tytul %}Kontrahenci{% endblock %}
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
 {% block podtytul %}<p class="podtytul">Biała lista VAT ({{ okres_liczniki }}, faktury od progu ustawowego).</p>{% endblock %}

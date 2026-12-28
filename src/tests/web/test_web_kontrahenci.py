@@ -618,6 +618,10 @@ def test_po_zaplacie_blok_formularzy_zaplat_podmienia_sie_w_calosci_z_pusta_opcj
     assert odp.status_code == 200, odp.text
     assert 'id="blok-zaplat" hx-swap-oob="true"' in odp.text
     assert '<option value="">— wybierz fakturę —</option>' in odp.text
+    # Formularze w fragmencie niosą miesiąc z nagłówka, a nie pusty `okres=` z braku kontekstu.
+    assert "/kontrahenci/zaw-nr?okres=" in odp.text, "w bloku zapłat nie ma formularza zaw-nr"
+    assert not re.search(r'okres=(?=["&])', odp.text)
+    assert re.search(r'action="/kontrahenci/zaw-nr\?okres=[0-9]{4}-[0-9]{2}"', odp.text)
 
 
 @pokrywa_mutacje("cofnij_zaplate_bez_rachunku")
