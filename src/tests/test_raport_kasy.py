@@ -73,7 +73,7 @@ def _kontekst() -> Kontekst:
     return Kontekst.nowy(entity_id=NIP_TESTOWY, source="cli", reason="test: raport kasy")
 
 
-#: JDG z firmą czynną VAT: tylko taki podmiot zapisuje RO ze stawką zw (`_wymagaj_czynnego_vat_raportu`).
+#: JDG z firmą czynną VAT: RO ze stawką zw przyjmuje (`_wymagaj_statusu_raportu_zw`), a tak samo zwolniona.
 _CFG_JDG_CZYNNY = Konfiguracja(
     katalog_glowny=Path("."),
     dane_surowe={"firma": {"forma_prawna": "jdg"}, "dzialalnosc": {"status_vat": "czynny"}},

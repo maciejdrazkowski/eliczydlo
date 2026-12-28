@@ -155,7 +155,7 @@ def test_raport_zw_w_dekrecie_spolki_nie_ma_pozycji_vat_z_kwota_zero(spolka) -> 
     """Zwolniona nie ma VAT należnego, więc dekret nie dostaje pozycji VAT (zapis z kwotą zero jest zabroniony).
     Ręcznie: 1000,00 zł zw, netto i brutto 1000,00 zł. Przy 23 % VAT należny 230,00 zł jest w dekrecie."""
     cfg, conn = spolka
-    # RO zw wymaga statusu czynnego VAT na dzień raportu (kartoteka statusu spółki).
+    # RO zw wymaga statusu czynnego albo zwolnionego VAT na dzień raportu (kartoteka statusu spółki).
     podatki_status_vat.ustal_spolki(
         conn, obowiazuje_od=_START, status_vat="czynny", podstawa="VAT-R przyjęty (test)"
     )
