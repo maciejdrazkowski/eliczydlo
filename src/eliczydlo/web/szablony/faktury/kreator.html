@@ -268,6 +268,18 @@
     </div>
   </section>
 
+  <section aria-labelledby="h-zastepowanie">
+    <div class="karta-naglowek"><h2 id="h-zastepowanie">Zastępstwo odrzuconej faktury</h2></div>
+    <div class="pole">
+      <label for="zastepuje_fakture_id">Zastępuje odrzuconą fakturę (tylko takie, których nikt jeszcze nie zastąpił)</label>
+      <select id="zastepuje_fakture_id" name="zastepuje_fakture_id">
+        <option value=""{% if not z.zastepuje %} selected{% endif %}>Nie zastępuje żadnej</option>
+        {% for o in zastepowane %}<option value="{{ o.id }}"{% if z.zastepuje == o.id %} selected{% endif %}>{{ o.etykieta }}</option>{% endfor %}
+      </select>
+    </div>
+    <label class="zaznacz"><input type="checkbox" name="potwierdzono_zmiane_daty" value="tak"{% if z.zmiana_daty == "tak" %} checked{% endif %}> Potwierdzam inną datę sprzedaży niż na odrzuconej</label>
+  </section>
+
   <section aria-labelledby="h-pozycje">
     <div class="karta-naglowek"><h2 id="h-pozycje">Pozycje faktury</h2></div>
     <details class="dlaczego"><summary>Dlaczego znacznik „Załącznik 15” jest przy każdej pozycji?</summary><p>Znacznik „Zał. 15” (podzielona płatność) jest Twoją decyzją przy każdej pozycji; program nigdy nie zaznacza go sam. Pozycja bez nazwy i ceny jest pomijana.</p></details>

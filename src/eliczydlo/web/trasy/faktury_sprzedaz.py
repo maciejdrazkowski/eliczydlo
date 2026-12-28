@@ -1125,6 +1125,15 @@ def _wiersz_startowy() -> dict[str, str]:
     }
 
 
+def _zastepowane_fv(kon: Any) -> list[dict[str, str]]:
+    """Odrzucone faktury FV, których jeszcze nic nie zastąpiło: lista wyboru „zastępuje odrzuconą” w kreatorze."""
+    return [
+        {"id": str(o.faktura_id), "etykieta": f"{o.numer} ({o.nabywca_nazwa or 'bez nazwy'}, {o.brutto or '-'} zł)"}
+        for o in polecenia.pobierz_odrzucone_faktury(kon.cfg, kon.conn)
+        if o.seria == "FV" and o.do_zalatwienia
+    ]
+
+
 def _ctx_kreatora(
     kon: Any,
     *,
@@ -1165,6 +1174,7 @@ def _ctx_kreatora(
         "blad": blad,
         "token_nip": operacje.nowy_token(),
         "token_kurs_nbp": operacje.nowy_token(),
+        "zastepowane": _zastepowane_fv(kon),
     }
 
 
@@ -1496,6 +1506,10 @@ def kreator_podsumowanie(request: Request, f: FormularzFaktury = Depends(formula
         ukryte += [(k, v) for k, v in f.pola_widoku.items()]
         ukryte += [("tp", "tak" if f.tp else "nie"), ("zbycie_srodka_trwalego", "tak" if f.zbycie_srodka_trwalego else "nie")]
         ukryte += [("gtu", k) for k in f.gtu]
+        ukryte += [
+            ("zastepuje_fakture_id", f.zastepuje_fakture_id),
+            ("potwierdzono_zmiane_daty", "tak" if f.potwierdzono_zmiane_daty else "nie"),
+        ]
         for w in f.wiersze_widoku:
             ukryte += [
                 ("poz_nazwa", w["nazwa"]),
@@ -1572,6 +1586,14 @@ def kreator_wystaw(
             parametry["termin"] = termin.isoformat()
         if f.gtu:
             parametry["gtu"] = ",".join(f.gtu)
+        parametry["potwierdzono_zmiane_daty"] = f.potwierdzono_zmiane_daty
+        if f.zastepuje_fakture_id:
+            try:
+                parametry["zastepuje_fakture_id"] = int(f.zastepuje_fakture_id)
+            except ValueError as blad:
+                raise HTTPException(
+                    status_code=400, detail="Pole „zastępuje odrzuconą”: wybierz fakturę z listy."
+                ) from blad
         # Skutek w KSeF: bez skrótu danych. Token idzie do kolejki (UNIQUE token_operacji), więc ten sam token
         # z innymi danymi to konflikt, a nie drugie zlecenie wystawienia.
         try:
