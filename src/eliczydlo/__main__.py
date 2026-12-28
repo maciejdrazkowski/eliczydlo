@@ -4090,6 +4090,66 @@ def _polecenie_podatki_wplata_przeklasyfikuj(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_podatki_wplata_zwrot(args: argparse.Namespace) -> int:
+    from eliczydlo.klienci import polecenia as klient_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        komunikat = klient_polecenia.zapisz_zwrot_nadplaty(
+            cfg,
+            conn,
+            rodzaj=args.rodzaj,
+            okres=args.okres,
+            data_tekst=args.data,
+            kwota_tekst=args.kwota,
+            sposob=args.sposob,
+            kontekst=_kontekst(cfg, "podatki wpłata zwrot"),
+        )
+    except NieprawidloweDaneError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Odnotowano {'zaliczenie' if args.sposob == 'zaliczenie' else 'zwrot'} nadpłaty {args.rodzaj} za {args.okres}.")
+    if komunikat is not None:
+        print(komunikat)
+    return 0
+
+
+def _polecenie_podatki_wplata_zwrot_lista(args: argparse.Namespace) -> int:
+    from eliczydlo.klienci import polecenia as klient_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        zwroty = klient_polecenia.lista_zwrotow_nadplat(cfg, conn, kontekst=_kontekst(cfg, "podatki wpłata zwrot-lista"))
+    finally:
+        conn.close()
+    if not zwroty:
+        print("Brak odnotowanych zwrotów nadpłat VAT.")
+        return 0
+    print(f"{'Nr':>4}  {'Rodzaj':<8}  {'Za okres':<8}  {'Data':<10}  {'Kwota':>12}  Sposób")
+    for z in zwroty:
+        print(f"{z.id:>4}  {z.rodzaj:<8}  {z.okres:<8}  {z.data.isoformat():<10}  {z.kwota:>12}  {z.sposob}")
+    return 0
+
+
+def _polecenie_podatki_wplata_zwrot_usun(args: argparse.Namespace) -> int:
+    from eliczydlo.klienci import polecenia as klient_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        klient_polecenia.usun_zwrot_nadplaty(
+            cfg, conn, id_zwrotu=args.id, kontekst=_kontekst(cfg, "podatki wpłata zwrot-usuń")
+        )
+    except NieprawidloweDaneError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Usunięto zwrot nadpłaty nr {args.id}.")
+    return 0
+
+
 def _polecenie_podatki_wplata_lista(args: argparse.Namespace) -> int:
     from decimal import Decimal
 
@@ -22941,6 +23001,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
     wplata_lista.add_argument(
         "--rok", type=int, default=None, help="filtr po ROKU PRZELEWU, nie po roku okresu"
     )
+    # Zwrot nadpłaty VAT odnotowany przez człowieka: urząd zwrócił albo zaliczył pieniądze (art. 77 § 1 OP).
+    wplata_zwrot = wplata_sub.add_parser("zwrot", help="odnotuj zwrot albo zaliczenie nadpłaty VAT")
+    wplata_zwrot.add_argument("--rodzaj", required=True, choices=["JPK_V7M", "JPK_V7K"])
+    wplata_zwrot.add_argument("--okres", required=True, metavar="RRRR-MM")
+    wplata_zwrot.add_argument("--data", required=True, metavar="RRRR-MM-DD", help="dzień zwrotu albo zaliczenia")
+    wplata_zwrot.add_argument("--kwota", required=True)
+    wplata_zwrot.add_argument("--sposob", required=True, choices=["zwrot", "zaliczenie"])
+    wplata_sub.add_parser("zwrot-lista", help="pokaż odnotowane zwroty nadpłat VAT")
+    wplata_zwrot_usun = wplata_sub.add_parser("zwrot-usun", help="usuń odnotowany zwrot nadpłaty VAT")
+    wplata_zwrot_usun.add_argument("--id", required=True, type=int)
 
     from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje_organu
 
@@ -29662,6 +29732,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_podatki_wplata_lista(args)
             if args.wplata_polecenie == "uzupelnij-okres":
                 return _polecenie_podatki_wplata_uzupelnij_okres(args)
+            if args.wplata_polecenie == "zwrot":
+                return _polecenie_podatki_wplata_zwrot(args)
+            if args.wplata_polecenie == "zwrot-lista":
+                return _polecenie_podatki_wplata_zwrot_lista(args)
+            if args.wplata_polecenie == "zwrot-usun":
+                return _polecenie_podatki_wplata_zwrot_usun(args)
         if args.podatki_polecenie == "decyzja":
             if args.decyzja_polecenie == "dodaj":
                 return _polecenie_podatki_decyzja(args)

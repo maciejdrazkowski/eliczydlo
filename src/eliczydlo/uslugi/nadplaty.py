@@ -36,10 +36,14 @@ from datetime import date
 from decimal import Decimal
 
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import dziennik
+from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.podatki import rejestr_regul, wplaty
 from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
+from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.zlozenia.model import WARUNEK_JPK, WARUNEK_JPK_V7K
 
 __all__ = ["Nadplata", "pozycje"]
@@ -146,6 +150,163 @@ def _kwota_zlozonej_korekty(
         return parsuj_kwote(kwota)
     except NieprawidloweDaneError:
         return None
+
+
+#: Sposoby zwrotu odnotowywane przez człowieka: urząd zwrócił pieniądze albo zaliczył je na inne zobowiązanie.
+SPOSOBY_ZWROTU = ("zwrot", "zaliczenie")
+#: Komunikat przy zaliczeniu: program nie tworzy wpłaty na inne zobowiązanie, więc mówi, co zrobić dalej.
+KOMUNIKAT_ZALICZENIA = "Wpłatę na zobowiązanie docelowe dopisz osobno w rejestrze wpłat."
+
+
+@dataclass(frozen=True)
+class ZwrotNadplaty:
+    id: int
+    rodzaj: str
+    okres: str
+    data: date
+    kwota: Decimal
+    sposob: str
+
+
+def _suma_zwrotow(conn: sqlite3.Connection, rodzaj: str, okres: str) -> Decimal:
+    """Suma odnotowanych zwrotów dla rodzaju i okresu (w złotych). Zwroty zdejmuje się z wpłat minus należność."""
+    (grosze,) = conn.execute(
+        "SELECT COALESCE(SUM(kwota_grosze), 0) FROM nadplata_zwrot WHERE rodzaj = ? AND okres = ?",
+        (rodzaj, okres),
+    ).fetchone()
+    return Decimal(grosze).scaleb(-2)
+
+
+def _biezaca_nadplata(conn: sqlite3.Connection, rodzaj: str, okres: str) -> Decimal | None:
+    """Kwota nadpłaty już po zwrotach, albo None, gdy pozycja nie istnieje albo nie ma kwoty."""
+    for nadplata in pozycje(conn):
+        if nadplata.rodzaj == rodzaj and nadplata.okres == okres:
+            return nadplata.kwota
+    return None
+
+
+def odnotuj_zwrot(
+    conn: sqlite3.Connection,
+    kontekst: Kontekst,
+    *,
+    rodzaj: str,
+    okres: str,
+    data: date,
+    kwota: Decimal,
+    sposob: str,
+) -> str | None:
+    """Zapisuje, że urząd zwrócił albo zaliczył nadpłatę. Zwrot zdejmuje kwotę z pozycji nadpłaty, a wpłat
+    i deklaracji nie rusza. Odmawia przed zapisem, gdy kwota przekracza bieżącą nadpłatę albo nadpłata nie ma kwoty.
+    Zwraca komunikat dla sposobu `zaliczenie` (wpłata na inne zobowiązanie idzie osobno), a dla `zwrot` `None`."""
+    if rodzaj not in ("JPK_V7M", "JPK_V7K"):
+        raise NieprawidloweDaneError(f"Nieznany rodzaj deklaracji „{rodzaj}”.", kod="nadplaty.zly_rodzaj")
+    if not _OKRES_MIESIECZNY.fullmatch(okres):
+        raise NieprawidloweDaneError(f"Okres „{okres}” ma być w formacie RRRR-MM.", kod="nadplaty.zly_okres")
+    if sposob not in SPOSOBY_ZWROTU:
+        raise NieprawidloweDaneError(
+            f"Sposób zwrotu „{sposob}”: dozwolone są {' albo '.join(SPOSOBY_ZWROTU)}.", kod="nadplaty.zly_sposob"
+        )
+    if kwota <= 0 or kwota != kwota.quantize(Decimal("0.01")):
+        raise NieprawidloweDaneError(
+            "Kwota zwrotu ma być dodatnia i mieć co najwyżej dwa miejsca po przecinku.",
+            kod="nadplaty.zla_kwota",
+        )
+    kwota_grosze = int(kwota.scaleb(2))
+    with operacja(conn, kontekst), transakcja(conn):
+        biezaca = _biezaca_nadplata(conn, rodzaj, okres)
+        if biezaca is None:
+            raise NieprawidloweDaneError(
+                f"Za {rodzaj} {okres} nie ma nadpłaty z kwotą, więc nie ma czego zwracać.",
+                kod="nadplaty.zwrot_brak_nadplaty",
+            )
+        if kwota > biezaca:
+            raise NieprawidloweDaneError(
+                f"Zwrot {formatuj_kwote(kwota)} zł przekracza bieżącą nadpłatę {formatuj_kwote(biezaca)} zł "
+                f"za {rodzaj} {okres}.",
+                kod="nadplaty.zwrot_ponad_nadplate",
+            )
+        kursor = conn.execute(
+            "INSERT INTO nadplata_zwrot (rodzaj, okres, data, kwota_grosze, sposob) VALUES (?, ?, ?, ?, ?)",
+            (rodzaj, okres, data.isoformat(), kwota_grosze, sposob),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="nadplata_zwrot_odnotowany",
+            encja="nadplata_zwrot",
+            encja_id=int(kursor.lastrowid or 0),
+            dane_po={
+                "rodzaj": rodzaj,
+                "okres": okres,
+                "data": data.isoformat(),
+                "kwota": formatuj_kwote(kwota),
+                "sposob": sposob,
+            },
+        )
+    return KOMUNIKAT_ZALICZENIA if sposob == "zaliczenie" else None
+
+
+def odnotuj_zwrot_z_napisow(
+    conn: sqlite3.Connection,
+    kontekst: Kontekst,
+    *,
+    rodzaj: str,
+    okres: str,
+    data_tekst: str,
+    kwota_tekst: str,
+    sposob: str,
+) -> str | None:
+    """Ta sama usługa co `odnotuj_zwrot`, z napisami z okna, strony i CLI. Parsowanie daty i kwoty jest tutaj,
+    bo `gui/**` i `web/**` nie importują `decimal` ani nie parsują dat po swojej stronie."""
+    try:
+        data = date.fromisoformat(data_tekst)
+    except ValueError:
+        raise NieprawidloweDaneError(
+            f"Data „{data_tekst}” ma być w formacie RRRR-MM-DD.", kod="nadplaty.zla_data"
+        ) from None
+    return odnotuj_zwrot(
+        conn, kontekst, rodzaj=rodzaj, okres=okres, data=data, kwota=parsuj_kwote(kwota_tekst), sposob=sposob
+    )
+
+
+def usun_zwrot(conn: sqlite3.Connection, kontekst: Kontekst, *, id_zwrotu: int) -> None:
+    """Usuwa odnotowany zwrot: nadpłata wraca o jego kwotę. Wpis zostaje w dzienniku z danymi usuniętego zwrotu."""
+    with operacja(conn, kontekst), transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT rodzaj, okres, data, kwota_grosze, sposob FROM nadplata_zwrot WHERE id = ?", (id_zwrotu,)
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(f"Nie ma zwrotu nadpłaty nr {id_zwrotu}.", kod="nadplaty.zwrot_brak")
+        conn.execute("DELETE FROM nadplata_zwrot WHERE id = ?", (id_zwrotu,))
+        dziennik.zapisz(
+            conn,
+            operacja="nadplata_zwrot_usuniety",
+            encja="nadplata_zwrot",
+            encja_id=id_zwrotu,
+            dane_przed={
+                "rodzaj": wiersz[0],
+                "okres": wiersz[1],
+                "data": wiersz[2],
+                "kwota": formatuj_kwote(Decimal(wiersz[3]).scaleb(-2)),
+                "sposob": wiersz[4],
+            },
+        )
+
+
+def lista_zwrotow(conn: sqlite3.Connection) -> list[ZwrotNadplaty]:
+    """Odnotowane zwroty nadpłat, po dacie i numerze."""
+    return [
+        ZwrotNadplaty(
+            id=int(w[0]),
+            rodzaj=w[1],
+            okres=w[2],
+            data=date.fromisoformat(w[3]),
+            kwota=Decimal(w[4]).scaleb(-2),
+            sposob=w[5],
+        )
+        for w in conn.execute(
+            "SELECT id, rodzaj, okres, data, kwota_grosze, sposob FROM nadplata_zwrot ORDER BY data, id"
+        ).fetchall()
+    ]
 
 
 def _dwie_wysylki_programu(zlozenia: list[tuple[str, str, str | None]]) -> bool:
@@ -323,7 +484,8 @@ def _pozycje_rodzaju(conn: sqlite3.Connection, rodzaj: str, warunek: str, tabela
         wplacono = wplaty.sumy_po_okresach(
             conn, rodzaj=wplaty.RODZAJ_VAT, rok=int(okres[:4])
         ).get(okres, Decimal("0"))
-        kwota = wplacono - nalezne
+        zwrocono = _suma_zwrotow(conn, rodzaj, okres)
+        kwota = wplacono - nalezne - zwrocono
         if kwota <= 0:
             continue
         termin = _termin_zwrotu(korekta, okres)
@@ -337,8 +499,9 @@ def _pozycje_rodzaju(conn: sqlite3.Connection, rodzaj: str, warunek: str, tabela
                 termin=termin,
                 opis=(
                     f"Nadpłata VAT za {okres_opis} z korekty złożonej {korekta:%d.%m.%Y}: wpłacono "
-                    f"{wplacono} zł, deklaracja po korekcie {nalezne} zł. Zwrot do {termin:%d.%m.%Y} "
-                    f"({_podstawa_zwrotu(korekta, okres)}). "
+                    f"{wplacono} zł, deklaracja po korekcie {nalezne} zł. "
+                    + (f"Odnotowano już zwrot {formatuj_kwote(zwrocono)} zł. " if zwrocono else "")
+                    + f"Zwrot do {termin:%d.%m.%Y} ({_podstawa_zwrotu(korekta, okres)}). "
                     "Nadpłata podlega oprocentowaniu w wysokości odsetek za zwłokę (art. 78 § 1 OP), "
                     "chyba że nie przekracza dwukrotności kosztów upomnienia (art. 78 § 2 OP)."
                 ),
