@@ -1990,7 +1990,7 @@ def przygotuj_v7k(
         uwaga
         for uwaga in (
             jpk_v7k.ostrzezenie_kwartalne(cfg, conn, okres, cfg.data_rozpoczecia),
-            jpk_v7k.ostrzezenie_zmiany_po_deklaracji(conn, okres, dane, korekty),
+            jpk_v7k.ostrzezenie_zmiany_po_deklaracji(conn, okres, dane, korekty, cfg),
             jpk_v7k.ostrzezenie_kasowe_bez_zaplaty(conn, okres),
         )
         if uwaga

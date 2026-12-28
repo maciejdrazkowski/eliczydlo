@@ -657,7 +657,7 @@ _WZOR_OKRESU = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
 
 
 def _sprawdz_okres_wpisu(okres: str) -> None:
-    """Okres wpisu nadwyżki to RRRR-MM. Zly okres odmawia, zanim cokolwiek się policzy."""
+    """Okres wpisu nadwyżki to RRRR-MM. Zły okres odmawia, zanim cokolwiek się policzy."""
     if _WZOR_OKRESU.fullmatch(okres) is None:
         raise NieprawidloweDaneError(f"Okres {okres!r} musi mieć postać RRRR-MM.", kod="jpk.nadwyzka_zly_okres")
 

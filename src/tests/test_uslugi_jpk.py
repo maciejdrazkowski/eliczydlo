@@ -3459,7 +3459,7 @@ def test_podglad_v7m_nic_nie_zapisuje(tmp_path, conn, kontekst):
     Ręcznie: sprzedaż 1000,00 zł netto i 230,00 zł VAT, bez zakupów, nadwyżka 0: P_38 = 230, P_48 = 0, P_51 = 230, P_53 = 0."""
     cfg = _cfg(tmp_path)
     _sprzedaz_w_rejestrze(conn, "FV/2026/1", "2026-08-05", "1000.00", "230.00")
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-08", "0", kontekst=kontekst)
     przed = list(conn.iterdump())
 
     podglad = uslugi_jpk.przygotuj_v7m(cfg, conn, "2026-08", data_wytworzenia=_WYTWORZENIE_PODGLADU)
@@ -3479,7 +3479,7 @@ def test_zapis_z_podgladu_daje_te_same_bajty(tmp_path, conn, kontekst):
     """Zapis z podglądu (ta sama data wytworzenia i skrót) zapisuje plik o tym samym SHA-256, co pokazany podgląd."""
     cfg = _cfg(tmp_path)
     _sprzedaz_w_rejestrze(conn, "FV/2026/1", "2026-08-05", "1000.00", "230.00")
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-08", "0", kontekst=kontekst)
     podglad = uslugi_jpk.przygotuj_v7m(cfg, conn, "2026-08", data_wytworzenia=_WYTWORZENIE_PODGLADU)
 
     uslugi_jpk.generuj_v7m(
@@ -3502,7 +3502,7 @@ def test_zapis_odmawia_po_zmianie_danych(tmp_path, conn, kontekst):
     odmawia, nic nie zapisuje i nie tworzy pliku."""
     cfg = _cfg(tmp_path)
     _sprzedaz_w_rejestrze(conn, "FV/2026/1", "2026-08-05", "1000.00", "230.00")
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-08", "0", kontekst=kontekst)
     podglad = uslugi_jpk.przygotuj_v7m(cfg, conn, "2026-08", data_wytworzenia=_WYTWORZENIE_PODGLADU)
     _sprzedaz_w_rejestrze(conn, "FV/2026/2", "2026-08-06", "100.00", "23.00")
 
@@ -3536,7 +3536,7 @@ def _profil_v7k_z_rejestrem(tmp_path, conn, kontekst):
     _profil_v7k(conn, czestotliwosc="kwartalna")
     _przygotuj_kpir(conn)
     _sprzedaz_w_rejestrze(conn, "FV/2026/1", "2026-12-05", "1000.00", "230.00")
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-12", "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-12", "0", kontekst=kontekst)
     return cfg
 
 
@@ -3678,7 +3678,7 @@ def test_zapis_z_podgladu_bez_daty_odmawia_przed_plikiem(tmp_path, conn, konteks
     """Skrót bez daty wytworzenia nie odtworzy bajtów, więc usługa odmawia przed zapisem."""
     cfg = _cfg(tmp_path)
     _sprzedaz_w_rejestrze(conn, "FV/2026/1", "2026-08-05", "1000.00", "230.00")
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-08", "0", kontekst=kontekst)
 
     with pytest.raises(VatJpkError) as blad:
         uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst, oczekiwany_sha256="0" * 64)
@@ -3692,7 +3692,7 @@ def test_zapis_z_podgladu_przyjmuje_skrot_wielkimi_literami(tmp_path, conn, kont
     """Skrót wklejony wielkimi literami to ten sam skrót: zapis go przyjmuje, a nie odmawia jako zmiany danych."""
     cfg = _cfg(tmp_path)
     _sprzedaz_w_rejestrze(conn, "FV/2026/1", "2026-08-05", "1000.00", "230.00")
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-08", "0", kontekst=kontekst)
     podglad = uslugi_jpk.przygotuj_v7m(cfg, conn, "2026-08", data_wytworzenia=_WYTWORZENIE_PODGLADU)
 
     uslugi_jpk.generuj_v7m(
@@ -3711,7 +3711,7 @@ def test_kwoty_podgladu_v7m_sa_z_pliku_ktory_zapis_zapisze(tmp_path, conn, konte
     """Kwota P_38 pokazana w podglądzie jest kwotą w pliku, który zapis zapisze (ta sama data i ten sam obiekt danych)."""
     cfg = _cfg(tmp_path)
     _sprzedaz_w_rejestrze(conn, "FV/2026/1", "2026-08-05", "1000.00", "230.00")
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-08", "0", kontekst=kontekst)
     podglad = uslugi_jpk.przygotuj_v7m(cfg, conn, "2026-08", data_wytworzenia=_WYTWORZENIE_PODGLADU)
 
     wynik = uslugi_jpk.generuj_v7m(
