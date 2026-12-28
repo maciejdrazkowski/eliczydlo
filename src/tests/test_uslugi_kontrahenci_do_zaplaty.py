@@ -20,8 +20,8 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from tests.conftest import kontekst_testowy, oznacz_podmiot
 from tests.test_jpk_v7k import _zapisz_config
-from tests.test_ksef_zakup_kurs_okres import _faktura_zakupu, _zasiej_rachunek
-from tests.test_uslugi_kontrahenci_koszt import _RACHUNEK_WLASNY_PLN, _zasiej_zaplate_z_wyciagu
+from tests.test_ksef_zakup_kurs_okres import _faktura_zakupu
+from tests.test_uslugi_kontrahenci_koszt import _RACHUNEK_WLASNY_PLN, _zasiej_rachunek, _zasiej_zaplate_z_wyciagu
 
 
 @pytest.fixture
