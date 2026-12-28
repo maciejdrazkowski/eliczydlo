@@ -219,6 +219,8 @@ def zapewnij_konto_rozrachunkowe(
     numer = numer_analityczny(nadrzedne.numer, nip)
     istniejace = plan_kont.konto(conn, numer)
     if istniejace is not None:
+        if istniejace.obowiazuje_od > obowiazuje_od:
+            _cofnij_poczatek_konta(conn, numer, nadrzedne.obowiazuje_od)
         return numer
 
     if nazwa is None:
@@ -236,9 +238,30 @@ def zapewnij_konto_rozrachunkowe(
         nazwa=etykieta,
         rodzaj=nadrzedne.rodzaj,
         typ_salda=nadrzedne.typ_salda,
-        obowiazuje_od=obowiazuje_od,
+        obowiazuje_od=nadrzedne.obowiazuje_od,
     )
     return numer
+
+
+def _cofnij_poczatek_konta(conn: sqlite3.Connection, numer: str, od: date) -> None:
+    """Konto analityczne obowiązuje od początku konta nadrzędnego, a nie od pierwszej faktury kontrahenta.
+    Konto założone później odmawiałoby wcześniejszemu dekretowi, więc jego początek wraca do `od`. Zmiana idzie
+    do dziennika zdarzeń z datą przed i po."""
+    with transakcja(conn):
+        przed = plan_kont.konto(conn, numer)
+        if przed is None:
+            raise KsiegiError(f"W planie kont nie ma konta „{numer}”.", kod="ksiegi.konto_nieznane")
+        cur = conn.execute("SELECT id FROM konto WHERE numer = ?", (numer,))
+        konto_id = int(cur.fetchone()[0])
+        conn.execute("UPDATE konto SET obowiazuje_od = ? WHERE numer = ?", (od.isoformat(), numer))
+        core_dziennik.zapisz(
+            conn,
+            operacja="zmiana_poczatku_konta",
+            encja="konto",
+            encja_id=konto_id,
+            dane_przed={"numer": numer, "obowiazuje_od": przed.obowiazuje_od.isoformat()},
+            dane_po={"numer": numer, "obowiazuje_od": od.isoformat()},
+        )
 
 
 # ---------------------------------------------------------------------
