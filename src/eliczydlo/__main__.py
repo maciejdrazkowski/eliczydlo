@@ -4007,6 +4007,7 @@ def _polecenie_podatki_wplata_dodaj(args: argparse.Namespace) -> int:
             uwagi=args.uwagi,
             plik=None if args.plik is None else Path(args.plik),
             okres_obrotowy_id=args.okres_obrotowy,
+            zlozone_bez_tej_wplaty=args.zlozone_bez_tej_wplaty,
         )
     except DuplikatDokumentuError as e:
         print(f"ODMOWA: {e}")
@@ -12895,6 +12896,7 @@ def _polecenie_rejestr_vat_import_uslug_odliczenie(args: argparse.Namespace) -> 
             vat_zaksiegowany=args.vat_zaksiegowany,
             proporcja_szacunkowa=args.proporcja_szacunkowa,
             data_zaplaty=args.data_zaplaty,
+            koszt_poza_programem=args.koszt_poza_programem,
         )
         print(f"Prawo do odliczenia importu usług zapisane dla faktury zakupu id={args.faktura}: {args.odliczenie}.{uwaga}")
     finally:
@@ -14719,31 +14721,27 @@ def _polecenie_podatki_wspolnik_okres(args: argparse.Namespace) -> int:
                 )
                 print(komunikat)
             return 0
-        if (
-            args.chorobowa is not None
-            or args.chorobowa_od is not None
-            or args.potwierdzam_korekte_dra
-            or args.potwierdzam_date_z_wniosku
-        ):
+        if args.chorobowa is not None or args.chorobowa_od is not None or args.potwierdzam_date_z_wniosku:
             print(
-                "BŁĄD: --chorobowa, --chorobowa-od, --potwierdzam-korekte-dra i --potwierdzam-date-z-wniosku "
+                "BŁĄD: --chorobowa, --chorobowa-od i --potwierdzam-date-z-wniosku "
                 "ustawiają odpowiedź w istniejącym okresie, więc podaj je bez --od."
             )
             return 1
-        nowy_id = uslugi_podatki.zapisz_okres_wspolnika(
+        nowy_id, uwagi = uslugi_podatki.zapisz_okres_wspolnika(
             cfg,
             conn,
             kontekst=_kontekst(cfg, f"podatki wspolnik-okres od {args.od}"),
             obowiazuje_od_tekst=args.od,
             obowiazuje_do_tekst=args.do,
             tytul_skladek_tekst=args.tytul_skladek or "",
+            potwierdzam_korekte_dra=args.potwierdzam_korekte_dra,
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
         conn.close()
-    print(f"Zapisano okres wspólnika nr {nowy_id} od {args.od}.")
+    print(" ".join((f"Zapisano okres wspólnika nr {nowy_id} od {args.od}.", *uwagi)))
     return 0
 
 
@@ -14753,18 +14751,19 @@ def _polecenie_podatki_wspolnik_zamknij(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        id_okresu = uslugi_podatki.zamknij_okres_wspolnika(
+        id_okresu, uwagi = uslugi_podatki.zamknij_okres_wspolnika(
             cfg,
             conn,
             kontekst=_kontekst(cfg, f"podatki wspolnik-zamknij do {args.do}"),
             obowiazuje_do_tekst=args.do,
+            potwierdzam_korekte_dra=args.potwierdzam_korekte_dra,
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
         conn.close()
-    print(f"Zamknięto okres wspólnika nr {id_okresu} wykreśleniem {args.do}.")
+    print(" ".join((f"Zamknięto okres wspólnika nr {id_okresu} wykreśleniem {args.do}.", *uwagi)))
     return 0
 
 
@@ -14808,13 +14807,14 @@ def _polecenie_podatki_wspolnik_popraw(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        id_okresu = uslugi_podatki.popraw_okres_wspolnika(
+        id_okresu, uwagi = uslugi_podatki.popraw_okres_wspolnika(
             cfg,
             conn,
             kontekst=_kontekst(cfg, f"podatki wspolnik-popraw {args.id}"),
             okres_id=args.id,
             obowiazuje_od_tekst=args.od,
             obowiazuje_do_tekst=_okres_do_z_argumentu(args.do) or "",
+            potwierdzam_korekte_dra=args.potwierdzam_korekte_dra,
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -14822,7 +14822,7 @@ def _polecenie_podatki_wspolnik_popraw(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     koniec = "okres trwa" if args.do == "trwa" else f"wykreślenie {args.do}"
-    print(f"Poprawiono okres wspólnika nr {id_okresu}: od {args.od}, {koniec}.")
+    print(" ".join((f"Poprawiono okres wspólnika nr {id_okresu}: od {args.od}, {koniec}.", *uwagi)))
     return 0
 
 
@@ -14832,18 +14832,19 @@ def _polecenie_podatki_wspolnik_usun(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        id_okresu = uslugi_podatki.usun_okres_wspolnika(
+        id_okresu, uwagi = uslugi_podatki.usun_okres_wspolnika(
             cfg,
             conn,
             kontekst=_kontekst(cfg, f"podatki wspolnik-usun {args.id}"),
             okres_id=args.id,
+            potwierdzam_korekte_dra=args.potwierdzam_korekte_dra,
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
         conn.close()
-    print(f"Usunięto okres wspólnika nr {id_okresu}.")
+    print(" ".join((f"Usunięto okres wspólnika nr {id_okresu}.", *uwagi)))
     return 0
 
 
@@ -15811,10 +15812,15 @@ def _polecenie_diagnostyka_stan(args: argparse.Namespace) -> int:
         conn.close()
     for pozycja in stan.pozycje:
         print(f"[{pozycja.status:5}] {pozycja.obszar}: {pozycja.szczegoly}")
-    print(f"Zdarzenia z ostatniej doby: {stan.zdarzenia_24h}")
-    if stan.nieudane_operacje:
+    if stan.zdarzenia_blad:
+        print(f"Zdarzenia z ostatniej doby: nie udało się sprawdzić ({stan.zdarzenia_blad}).")
+    else:
+        print(f"Zdarzenia z ostatniej doby: {stan.zdarzenia_24h}")
+    if stan.nieudane_operacje_blad:
+        print(f"Nieudane operacje: nie udało się sprawdzić ({stan.nieudane_operacje_blad}).")
+    elif stan.nieudane_operacje:
         print("Nieudane operacje: " + ", ".join(stan.nieudane_operacje))
-    return 0
+    return 1 if stan.zdarzenia_blad or stan.nieudane_operacje_blad else 0
 
 
 def _polecenie_kpir_eksportuj_ksiega(args: argparse.Namespace) -> int:
@@ -20652,7 +20658,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     _dodaj_proporcje_szacunkowa(zagraniczny_parser)
     zagraniczny_parser.add_argument(
-        "--kolumna", default="15", choices=["12", "13", "14", "15"], help="kolumna kosztu KPIR, domyślnie 15"
+        "--kolumna",
+        default=None,
+        choices=["12", "13", "14", "15"],
+        help="kolumna kosztu KPIR: wymagana przy --towar-art17 (program nie zgaduje), przy imporcie usług domyślnie 15"
     )
     zagraniczny_parser.add_argument(
         "--towar-art17",
@@ -22591,8 +22600,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "zakoncz", help="zakończ udział wspólnika: ostatni dzień, w którym udział obowiązuje"
     )
     spolka_wspolnik_zakoncz_parser.add_argument("--id", type=int, required=True, help="numer wspólnika z `spolka wspolnik lista`")
-    spolka_wspolnik_zakoncz_parser.add_argument(
-        "--do-dnia", required=True, metavar="RRRR-MM-DD", help="ostatni dzień, w którym udział obowiązuje"
+    grupa_koniec = spolka_wspolnik_zakoncz_parser.add_mutually_exclusive_group(required=True)
+    grupa_koniec.add_argument(
+        "--do-dnia", metavar="RRRR-MM-DD", help="ostatni dzień, w którym udział obowiązuje"
+    )
+    grupa_koniec.add_argument(
+        "--bez-konca", action="store_true", help="usuwa koniec udziału wpisany omyłkowo (udział bez końca)"
     )
     spolka_wspolnik_usun_parser = spolka_wspolnik_sub.add_parser(
         "usun", help="usuń wpis wspólnika dopisany przez pomyłkę (odmawia, gdy są zapisane zaliczki tego roku)"
@@ -22942,6 +22955,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         help="potwierdzenie przelewu (PDF, skan): kopia trafia do dane/zalaczniki/, nie do gita",
     )
+    wplata_dodaj.add_argument(
+        "--zlozone-bez-tej-wplaty",
+        action="store_true",
+        help="potwierdzam, że wpłaty nie ma w złożonym zeznaniu, a wpisuję ją z prawdziwą datą (potrzebne po złożeniu "
+        "zeznania); tej wpłaty nie da się potem usunąć",
+    )
 
     wplata_uzupelnij = wplata_sub.add_parser(
         "uzupelnij-okres",
@@ -23134,7 +23153,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zawieszenie_dodaj.add_argument(
         "--podstawa", required=True, help="skąd wiadomo o zawieszeniu, np. numer wniosku CEIDG"
     )
-    from eliczydlo.uslugi.zawieszenie import URLOPY_ART_22, WARUNEK_ART_22
+    from eliczydlo.place.zasilki import URLOPY_ART_22, WARUNEK_ART_22
 
     zawieszenie_dodaj.add_argument(
         "--urlopy",
@@ -23275,10 +23294,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="kod urzędu; brak wyboru zostawia urząd zastępowanego profilu",
     )
     profil_zaplanuj.add_argument(
-        "--nazwa-urzedu", default=None, help="nazwa urzędu; brak wyboru zostawia zastępowany profil bez zmian",
+        "--nazwa-urzedu", default=None, help="nazwa urzędu; brak wyboru zostawia zastępowany profil bez zmian; przy zmianie kodu urzędu wymagana",
     )
     profil_zaplanuj.add_argument(
-        "--adres-urzedu", default=None, help="adres urzędu; brak wyboru zostawia zastępowany profil bez zmian",
+        "--adres-urzedu", default=None, help="adres urzędu; brak wyboru zostawia zastępowany profil bez zmian; przy zmianie kodu urzędu wymagany",
     )
     profil_zaplanuj.add_argument(
         "--nip-urzedu", default=None, metavar="NIP", help="NIP urzędu — opcjonalny"
@@ -23354,10 +23373,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="kod urzędu; brak wyboru zostawia zapisany urząd",
     )
     profil_popraw.add_argument(
-        "--nazwa-urzedu", default=None, help="nazwa urzędu; brak wyboru zostawia zapisaną",
+        "--nazwa-urzedu", default=None, help="nazwa urzędu; brak wyboru zostawia zapisaną; przy zmianie kodu urzędu wymagana",
     )
     profil_popraw.add_argument(
-        "--adres-urzedu", default=None, help="adres urzędu; brak wyboru zostawia zapisany",
+        "--adres-urzedu", default=None, help="adres urzędu; brak wyboru zostawia zapisany; przy zmianie kodu urzędu wymagany",
     )
     profil_popraw.add_argument(
         "--nip-urzedu", default=None, metavar="NIP", help="NIP urzędu — opcjonalny"
@@ -25480,7 +25499,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pl_stan.add_argument("--rok", type=int, required=True)
 
     # --- czynności cywilnoprawne JDG i spółki cywilnej (PCC z zakupu i pożyczki, wpisuje człowiek) ---
-    from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
+    from eliczydlo.podatki.pcc import POZYCZKODAWCY
 
     czynnosci_parser = subparsers.add_parser(
         "czynnosci-cywilnoprawne",
@@ -25504,7 +25523,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     cz_zapisz.add_argument(
         "--pozyczkodawca",
-        choices=tuple(uslugi_czynnosci.POZYCZKODAWCY),
+        choices=tuple(POZYCZKODAWCY),
         default=None,
         help="tylko pożyczka zaciągnięta: inny albo i_grupa (osoba niebędąca wspólnikiem; i_grupa program odmawia), wspolnik (tylko spółka cywilna: zmiana umowy spółki, 0,5 %% od całej kwoty; w JDG program odmawia)",
     )
@@ -26494,6 +26513,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "zwiększenie odliczenia wymaga jej, gdy zapłata przypada w kwartale dnia obowiązku albo wcześniej. "
         "Inna data zastępuje zapisaną (stara zostaje w dzienniku), chyba że przesuwa dzień obowiązku: wtedy odmawia",
     )
+    import_uslug_odliczenie_parser.add_argument(
+        "--koszt-poza-programem",
+        action="store_true",
+        help="zamknięty miesiąc KPiR: potwierdzenie, że korektę kosztu rozliczysz poza programem. Rejestr VAT się zmienia, "
+        "KPiR nie; bez tej flagi taka zmiana jest odmawiana",
+    )
     _dodaj_proporcje_szacunkowa(import_uslug_odliczenie_parser)
     dowod_wdt_parser = rejestr_vat_sub.add_parser(
         "dowod-wdt",
@@ -27412,7 +27437,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     wspolnik_okres_parser.add_argument(
         "--potwierdzam-korekte-dra", action="store_true",
-        help="potwierdzam korektę DRA za rozliczone miesiące, które zmiana chorobowej przelicza; bez flagi taka zmiana odmawia",
+        help="potwierdzam korektę DRA za rozliczone miesiące, które zmiana okresu wspólnika albo chorobowej przelicza; "
+        "bez flagi taka zmiana odmawia",
     )
     wspolnik_okres_parser.add_argument(
         "--do", default=None, metavar="RRRR-MM-DD",
@@ -27422,6 +27448,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "wspolnik-zamknij", help="wykreślenie z KRS w okresie wspólnika, który trwa"
     )
     wspolnik_zamknij_parser.add_argument("--do", required=True, metavar="RRRR-MM-DD", help="dzień wykreślenia z KRS, włącznie")
+    wspolnik_zamknij_parser.add_argument(
+        "--potwierdzam-korekte-dra", action="store_true",
+        help="potwierdzam korektę DRA za rozliczone miesiące, które wykreślenie przelicza; bez flagi taka zmiana odmawia",
+    )
     wspolnik_okresy_parser = podatki_sub.add_parser(
         "wspolnik-okresy",
         help="okresy wspólnika właściciela z numerami do poprawki i usunięcia",
@@ -27436,11 +27466,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--do", required=True, metavar="RRRR-MM-DD|trwa",
         help="dzień wykreślenia z KRS, włącznie; słowo trwa, gdy okres nie jest zakończony",
     )
+    wspolnik_popraw_parser.add_argument(
+        "--potwierdzam-korekte-dra", action="store_true",
+        help="potwierdzam korektę DRA za rozliczone miesiące, które poprawka przelicza; bez flagi taka zmiana odmawia",
+    )
     wspolnik_usun_parser = podatki_sub.add_parser(
         "wspolnik-usun",
         help="usunięcie okresu wspólnika wpisanego przez pomyłkę; odmowa, gdy ZUA/ZZA/ZWUA przygotowano albo DRA złożono",
     )
     wspolnik_usun_parser.add_argument("--id", required=True, type=int, metavar="N", help="id okresu z `wspolnik-okresy`")
+    wspolnik_usun_parser.add_argument(
+        "--potwierdzam-korekte-dra", action="store_true",
+        help="potwierdzam korektę DRA za rozliczone miesiące, które usunięcie przelicza; bez flagi taka zmiana odmawia",
+    )
     wspolnik_skladka_parser = podatki_sub.add_parser(
         "wspolnik-skladka",
         help="składka zdrowotna wspólnika za miesiąc (art. 81 ust. 2za), odrębna od składki JDG",
@@ -28193,12 +28231,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--miesiac", required=True, metavar="RRRR-MM", help="miesiąc choroby (zasiłek z ZUS idzie do RSA za ten miesiąc); przy zasiłku płatnika to miesiąc należności listy"
     )
     from eliczydlo.place import zasilki as place_zasilki_modul
-    from eliczydlo.uslugi import place as uslugi_place
 
     place_zasilek_dodaj.add_argument(
         "--kod",
         required=True,
-        choices=uslugi_place.KODY_ZASILKU_ZUS + tuple(place_zasilki_modul.KODY_POZA_ZAKRESEM),
+        choices=place_zasilki_modul.KODY_ZASILKU_ZUS + tuple(place_zasilki_modul.KODY_POZA_ZAKRESEM),
         help="kod świadczenia RSA: 311, 319, 327 macierzyński; 312 opiekuńczy; 313 chorobowy; 314 wypadkowy; 329 odmawia (osobna wypłata podwyższenia, art. 31 ust. 3a-3c)",
     )
     place_zasilek_dodaj.add_argument("--od", required=True, metavar="RRRR-MM-DD")
@@ -28676,7 +28713,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_wyplata_usun.add_argument("--tabela", required=True, choices=["dywidenda", "odsetki"])
     place_wyplata_usun.add_argument("--id", required=True, type=int, metavar="NR")
-    from eliczydlo.uslugi import pozyczka_wspolnika as uslugi_pozyczka
+    from eliczydlo.podatki.pcc import KIERUNKI
 
     place_pozyczka = place_sub.add_parser(
         "pozyczka-wspolnika",
@@ -28685,7 +28722,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pozyczka_sub = place_pozyczka.add_subparsers(dest="pozyczka_polecenie")
     pozyczka_dodaj = pozyczka_sub.add_parser("dodaj", help="zapisz pożyczkę z komunikatem PCC")
     pozyczka_dodaj.add_argument(
-        "--kierunek", required=True, choices=list(uslugi_pozyczka.KIERUNKI),
+        "--kierunek", required=True, choices=list(KIERUNKI),
         help="od_wspolnika: wspólnik pożycza spółce; dla_wspolnika: spółka pożycza wspólnikowi",
     )
     pozyczka_dodaj.add_argument("--wspolnik", required=True, metavar="NAZWA")
@@ -30883,13 +30920,17 @@ def _polecenie_spolka_wspolnik_zakoncz(args: argparse.Namespace) -> int:
             conn,
             kontekst=_kontekst(cfg, "spolka wspolnik zakoncz"),
             wspolnik_id=args.id,
-            obowiazuje_do=args.do_dnia,
+            obowiazuje_do=args.do_dnia or "",
+            bez_konca=args.bez_konca,
         )
     except (ValueError, NieprawidloweDaneError, KonfiguracjaError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
-    print(f"Zakończono udział wspólnika id={wspolnik.id} {wspolnik.nazwa} z dniem {args.do_dnia}.")
+    if args.bez_konca:
+        print(f"Usunięto koniec udziału wspólnika {wspolnik.nazwa}.")
+    else:
+        print(f"Zakończono udział wspólnika id={wspolnik.id} {wspolnik.nazwa} z dniem {args.do_dnia}.")
     conn.close()
     return 0
 

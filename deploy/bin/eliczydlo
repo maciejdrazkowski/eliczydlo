@@ -28,6 +28,7 @@ WLASCIWOSCI=(
 	-p Group=eliczydlo
 	-p WorkingDirectory=/var/lib/eliczydlo
 	-p "Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1"
+	-p "Environment=TZ=Europe/Warsaw"
 	-p "Environment=ELICZYDLO_CONFIG=/var/lib/eliczydlo/config.toml ELICZYDLO_REJESTR=/var/lib/eliczydlo/rejestr.toml"
 	-p "Environment=RCLONE_CONFIG=/tmp/rclone.conf"
 	-p UMask=0007
