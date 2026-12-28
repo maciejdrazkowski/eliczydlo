@@ -378,8 +378,8 @@ def _wiersze_roku(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, ...]:
         f"{', '.join('r.' + k for k in _KOLUMNY_SPRZEDAZY)} "
         "FROM rejestr_vat_sprzedaz r "
         "JOIN faktura_sprzedazy f ON f.id = r.faktura_sprzedazy_id "
-        f"WHERE r.okres LIKE ? AND {_wylaczenie_srodka_sql('r')}",
-        (f"{rok:04d}-%",),
+        f"WHERE r.okres BETWEEN ? AND ? AND {_wylaczenie_srodka_sql('r')}",
+        (f"{rok:04d}-01", f"{rok:04d}-12"),
     ).fetchall()
     wyniki: list[_Wiersz] = []
     for wiersz in wiersze:
@@ -443,7 +443,7 @@ def ostatni_miesiac_sprzedazy(conn: sqlite3.Connection, rok: int) -> int:
     ma). Miesiąc z wierszem wchodzi do zużycia jako wpisany, więc prognoza dolicza tempo
     dopiero od następnego miesiąca."""
     okres = conn.execute(
-        "SELECT MAX(okres) FROM rejestr_vat_sprzedaz WHERE okres LIKE ?", (f"{rok:04d}-%",)
+        "SELECT MAX(okres) FROM rejestr_vat_sprzedaz WHERE okres BETWEEN ? AND ?", (f"{rok:04d}-01", f"{rok:04d}-12")
     ).fetchone()[0]
     return int(okres[5:7]) if okres else 0
 
@@ -559,13 +559,13 @@ def _niepewne_skladniki(conn: sqlite3.Connection, rok: int) -> dict[int, str]:
         int(wiersz[0]): str(wiersz[1])
         for wiersz in conn.execute(
             "SELECT r.id, r.dowod_sprzedazy FROM rejestr_vat_sprzedaz r "
-            "WHERE r.okres LIKE ? AND EXISTS (SELECT 1 FROM wylaczenie_ze_skladki w "
+            "WHERE r.okres BETWEEN ? AND ? AND EXISTS (SELECT 1 FROM wylaczenie_ze_skladki w "
             "JOIN kpir_wpis k ON k.id = w.kpir_wpis_id "
             "WHERE w.srodek_trwaly_id IS NOT NULL AND k.zrodlo_typ = 'faktura_sprzedazy' "
             "AND k.zrodlo_id = r.faktura_sprzedazy_id) "
             "AND (SELECT COUNT(*) FROM pozycja_faktury_sprzedazy p "
             "WHERE p.faktura_id = r.faktura_sprzedazy_id) > 1",
-            (f"{rok:04d}-%",),
+            (f"{rok:04d}-01", f"{rok:04d}-12"),
         ).fetchall()
     }
 
@@ -631,6 +631,23 @@ def _czynny_od_poczatku_roku(conn: sqlite3.Connection, rok: int) -> bool:
     """Czy profil albo kartoteka mówi, że VAT obowiązywał 1 stycznia `rok`."""
     okres = podatki_status_vat.na_dzien(conn, date(rok, 1, 1))
     return okres is not None and okres.status_vat == "czynny"
+
+
+def _czynny_caly_rok(conn: sqlite3.Connection, rok: int) -> bool:
+    """Czy VAT obowiązywał przez cały `rok`: profil z 1 stycznia mówi czynny, żaden wpis od 2 stycznia do 31 grudnia
+    nie jest inny, a okres obejmujący 31 grudnia jest czynny. Wtedy zwolnienia w roku nie było, więc jego ocena to
+    `None` i wiersze roku nie są potrzebne."""
+    if not _czynny_od_poczatku_roku(conn, rok):
+        return False
+    poczatek, koniec = date(rok, 1, 2), date(rok, 12, 31)
+    inne = any(
+        okres.status_vat != "czynny" and poczatek <= okres.obowiazuje_od <= koniec
+        for okres in podatki_status_vat.okresy(conn)
+    )
+    if inne:
+        return False
+    okres_koncowy = podatki_status_vat.na_dzien(conn, koniec)
+    return okres_koncowy is not None and okres_koncowy.status_vat == "czynny"
 
 
 def utrata_z_roku_poprzedniego(
@@ -705,6 +722,8 @@ def licznik(
     if utrata_poprzednia is not None:
         return utrata_poprzednia
     czynny = podatki_profil.status_vat_biezacy(cfg, conn, dzisiaj) == "czynny"
+    if czynny and _czynny_caly_rok(conn, rok):
+        return None
     try:
         dane = _rok(cfg, conn, rok)
     except PodatkiError as blad:
@@ -728,6 +747,8 @@ def status_vat_na_dzien(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date
     `utrata` (zwolnienie straciło moc, a VAT-R nie była zgłoszona przed dniem
     utraty) i `nieustalony` (program nie wie, czym firma była w tym dniu).
     Bez utraty w roku wynik to status z profilu na `dzien`."""
+    if _czynny_caly_rok(conn, dzien.year):
+        return podatki_profil.status_vat_biezacy(cfg, conn, dzien)
     utrata_poprzednia = utrata_z_roku_poprzedniego(cfg, conn, rok=dzien.year)
     if utrata_poprzednia is not None:
         return _status_z_roku_poprzedniego(conn, dzien, utrata_poprzednia)
@@ -1068,6 +1089,8 @@ def _granica_bez_zwolnienia(
         return None
     if utrata_poprzednia is not None:
         return (date(rok, 1, 1), 0)
+    if _czynny_caly_rok(conn, rok):
+        return None
     try:
         dane = _rok(cfg, conn, rok)
     except PodatkiError as blad:
@@ -1129,9 +1152,9 @@ def naliczony_przed_utrata(
         "FROM rejestr_vat_zakup r "
         "JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id "
         "LEFT JOIN zakup_zwiazany_ze_sprzedaza z ON z.faktura_zakupu_id = r.faktura_zakupu_id "
-        "WHERE r.okres LIKE ? AND r.anulowany_powod IS NULL AND (r.prawo_do_odliczenia != 'brak' OR f.zrodlo = 'ksef') "
+        "WHERE r.okres BETWEEN ? AND ? AND r.anulowany_powod IS NULL AND (r.prawo_do_odliczenia != 'brak' OR f.zrodlo = 'ksef') "
         "ORDER BY r.okres, r.faktura_zakupu_id",
-        (f"{rok:04d}-%",),
+        (f"{rok:04d}-01", f"{rok:04d}-12"),
     ).fetchall()
     wynik: list[NaliczonyPrzedUtrata] = []
     for (
