@@ -245,3 +245,33 @@ def test_zapis_decyzji_odmawia_bazy_innego_podmiotu(jdg):
         )
 
     assert _liczba_decyzji(conn) == 0
+
+
+def test_usuniecie_wpisu_z_blednego_roku_zdejmuje_raty_i_zostawia_slad(jdg):
+    """Decyzja za 2026 jest poprawna, a pomyłkowa wpisana pod 2028 (rata 15.05.2028, poniedziałek, 300,00 zł).
+    Przed usunięciem rok 2028 jest w wpisach, więc braku nie ma. Po usunięciu raty znikają z terminów, a braki
+    pokazują 2028 jako brak. W dzienniku zostają raty z `dane_przed`."""
+    cfg, conn = jdg
+    uslugi_pl.zapisz_decyzje(cfg, conn, 2026, "nieruchomosci", "decyzja", "15.05.2026;100,00", kontekst=kontekst_testowy("podatek lokalny: 2026"))
+    zla = uslugi_pl.zapisz_decyzje(cfg, conn, 2028, "nieruchomosci", "decyzja", "15.05.2028;300,00", kontekst=kontekst_testowy("podatek lokalny: pomyłka"))
+    dzisiaj = date(2028, 6, 1)
+    assert uslugi_pl.braki(conn, dzisiaj) == ()
+    assert [d for d, _ in uslugi_pl.terminy(conn) if d.year == 2028] == [date(2028, 5, 15)]
+
+    uslugi_pl.usun(cfg, conn, zla.id, kontekst=kontekst_testowy("podatek lokalny: usunięcie pomyłki"))
+
+    assert _liczba_decyzji(conn) == 1
+    assert [d for d, _ in uslugi_pl.terminy(conn) if d.year == 2028] == []
+    assert uslugi_pl.braki(conn, dzisiaj) == (uslugi_pl.Brak(podatek="nieruchomosci", rok=2028),)
+    wpis = [w for w in dziennik.wpisy(conn, encja=uslugi_pl.ENCJA) if w["operacja"] == uslugi_pl.OPERACJA_USUNIECIA][-1]
+    assert json.loads(wpis["dane_przed"])["raty"] == [{"termin": "2028-05-15", "kwota": "300.00"}]
+
+
+def test_usuniecie_nieistniejacego_wpisu_odmawia_bez_zapisu(jdg):
+    cfg, conn = jdg
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_pl.usun(cfg, conn, 999, kontekst=kontekst_testowy("podatek lokalny: brak wpisu"))
+
+    assert blad.value.kod == "podatek_lokalny.brak_decyzji"
+    assert [w for w in dziennik.wpisy(conn) if w["operacja"] == uslugi_pl.OPERACJA_USUNIECIA] == []
