@@ -1736,6 +1736,9 @@ def _ocena_art38ae(
     poczatek_stawki = None
     if poprzedni is not None:
         poczatek_stawki = _poczatek_stawki_z_poprzedniego(conn, poprzedni, poczatek_dzialalnosci)
+    # Odpowiedź „nie” zamyka przepis bez progu, więc kurs progu nie jest potrzebny. Ust. 3 zostaje dalej.
+    if poczatek_stawki is None and karta is not None and karta.dzialalnosc_38ae == "nie":
+        return _Ocena("nie", "")
     if poprzedni is not None and przychod > 0:
         kurs = _kurs_progu_art38ae(conn, poprzedni)
         prog = _prog_zl(
