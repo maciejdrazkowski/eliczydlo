@@ -204,6 +204,25 @@ def _pokaz_i_czekaj(qtbot, ekran) -> None:
     qtbot.waitUntil(lambda: ekran._stan is not None, timeout=5000)
 
 
+def test_ustaw_okres_wpisuje_miesiac_i_czyta_dopiero_przy_odswiez(qtbot, watek_gotowy, monkeypatch):
+    """Miesiąc z nagłówka wchodzi przez `ustaw_okres`: pole pokazuje go od razu, a ukryty ekran nie czyta
+    bazy. Odczyt zleca dopiero `odswiez` (widoczny ekran albo wejście na ekran)."""
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranBank(cfg, watek)
+    qtbot.addWidget(ekran)
+    wyslane: list[tuple] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslane.append(a))
+
+    ekran.ustaw_okres("2026-10")
+
+    assert ekran._pole_okres.text() == "2026-10"
+    assert wyslane == []
+    ekran.odswiez()
+    from eliczydlo.gui.screens import bank as ekran_bank
+
+    assert any(a[1] == ekran_bank._POL_STAN and a[3] == "2026-10" for a in wyslane)
+
+
 def test_import_csv_z_ekranu_mutuje_i_pokazuje_wynik(qtbot, watek_gotowy, pomost_zadan, monkeypatch, tmp_path):
     """Import wyciągu CSV z ekranu Bank: wybór pliku i numer rachunku z dialogów, zapis przez
     `WatekBazy` (ta sama usługa co `bank import-csv`), pozycja w bazie i wynik w oknie."""

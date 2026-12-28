@@ -23,6 +23,7 @@ from PySide6.QtWidgets import QMessageBox
 
 from eliczydlo.core import db
 from eliczydlo.gui import polecenia
+from eliczydlo.gui.dialogi_dra_rca import PanelDraRcaPlatnika
 from eliczydlo.gui.screens.podatki import EkranPodatki
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -114,6 +115,16 @@ def _wymog_i_plik(qtbot, panel, okres: str = OKRES) -> None:
     qtbot.waitUntil(lambda: panel._przycisk.isEnabled(), timeout=10000)
     panel._przycisk.click()
     qtbot.waitUntil(lambda: panel.ostatni_plik is not None, timeout=10000)
+
+
+def test_panel_dra_rca_startuje_od_miesiaca_ekranu(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    """Panel otwarty z ekranu dostaje jego miesiąc zamiast miesiąca zegara."""
+    cfg, watek, _ekran_, _ = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = PanelDraRcaPlatnika(cfg, watek, miejsce="place", okres="2026-10")
+    qtbot.addWidget(panel)
+
+    assert panel._pole_okres.text() == "2026-10"
 
 
 def test_wymog_i_plik_z_osobami_pokazuja_sumy_i_sha256_bez_peselu(

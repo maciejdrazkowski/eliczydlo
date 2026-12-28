@@ -129,6 +129,20 @@ def test_blad_jednego_odczytu_nie_zostawia_zaslony_po_obu_bledach(ekran, okna):
     assert ekran._zajetosc.isHidden(), "zasłona nie zeszła po obu błędach"
 
 
+def test_ustaw_okres_wpisuje_miesiac_i_czyta_dopiero_przy_odswiez(ekran, monkeypatch):
+    """Miesiąc z nagłówka wchodzi przez `ustaw_okres`: pole pokazuje go od razu, a ukryty ekran nie czyta
+    bazy. Odczyt zleca dopiero `odswiez`."""
+    wyslane: list[tuple] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslane.append(a))
+
+    ekran.ustaw_okres("2026-10")
+
+    assert ekran._pole_okres.text() == "2026-10"
+    assert wyslane == []
+    ekran.odswiez()
+    assert any(a[1] == _POL_WPLATY and a[3] == "2026-10" for a in wyslane)
+
+
 def _dane_wplat_marzec() -> DaneIleOdlozyc:
     """Wynik odczytu wpłat z napisami, które ekran ma pokazać 1:1."""
     kwota = Skladnik.kwota_z(Decimal("230.00"))

@@ -141,6 +141,27 @@ def _uruchom_watek(
     return cfg, watek, sciezka_bazy
 
 
+def test_ustaw_okres_wpisuje_miesiac_i_czyta_dopiero_przy_odswiez(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Miesiąc z nagłówka wchodzi przez `ustaw_okres`: pole pokazuje go od razu, a ukryty ekran nie czyta
+    bazy. Odczyt zleca dopiero `odswiez`."""
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = EkranPlatnosciMiesiaca(cfg, watek)
+        qtbot.addWidget(ekran)
+        wyslane: list[tuple] = []
+        monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslane.append(a))
+
+        ekran.ustaw_okres("2026-10")
+
+        assert ekran._pole_okres.text() == "2026-10"
+        assert wyslane == []
+        ekran.odswiez()
+        assert any(a[1] == _POL_PLATNOSCI and a[3] == "2026-10" for a in wyslane)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def _pokaz_i_czekaj(qtbot, ekran) -> None:
     ekran._pole_okres.setText(OKRES)
     ekran._pokaz()
