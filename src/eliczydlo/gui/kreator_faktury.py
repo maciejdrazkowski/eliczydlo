@@ -645,15 +645,15 @@ class KreatorFakturyDialog(QDialog):
         # pionie każe layoutowi liczyć rozmiar wg `minimumSizeHint` (mały,
         # stały), nie wg zawartości — przewijanie ma sens tylko wtedy.
         przewijanie.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Ignored)
-        wnetrze = QWidget()
-        uklad_wnetrza = QVBoxLayout(wnetrze)
+        self._wnetrze = QWidget()
+        uklad_wnetrza = QVBoxLayout(self._wnetrze)
         uklad_wnetrza.setContentsMargins(0, 0, 0, 0)
         uklad_wnetrza.addWidget(self._banner_wznowienie)
         uklad_wnetrza.addWidget(grupa_kontrahent)
         uklad_wnetrza.addWidget(grupa_naglowek)
         uklad_wnetrza.addWidget(grupa_pozycje)
         uklad_wnetrza.addWidget(self._etykieta_siec)
-        przewijanie.setWidget(wnetrze)
+        przewijanie.setWidget(self._wnetrze)
 
         uklad = QVBoxLayout(self)
         uklad.addWidget(przewijanie)
@@ -1696,6 +1696,16 @@ class KreatorFakturyDialog(QDialog):
         self._przycisk_wystaw.setEnabled(not zajety and not self._siec_niedostepna)
         self._przycisk_sprawdz_nip.setEnabled(not zajety)
         self._etykieta_status.setText(komunikat)
+        self._ustaw_formularz_aktywny(not zajety)
+
+    def _ustaw_formularz_aktywny(self, aktywny: bool) -> None:
+        """Pola formularza, kursy i odpięcie są nieaktywne, gdy pytanie o wysyłkę czeka na odczyt rachunku.
+        Pytanie pokazuje sumy z chwili kliknięcia, a zapis czyta formularz od nowa, więc zmiana pola w tym czasie
+        dałaby fakturę inną niż potwierdzona."""
+        self._wnetrze.setEnabled(aktywny)
+        self._przycisk_kurs_vat.setEnabled(aktywny)
+        self._przycisk_kurs_pit.setEnabled(aktywny)
+        self._przycisk_odepnij.setEnabled(aktywny)
 
     def _ustaw_ksef_niedostepny(self, powod: str) -> None:
         self._siec_niedostepna = True
