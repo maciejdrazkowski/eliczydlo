@@ -216,6 +216,9 @@ class EkranCzynnosciCywilnoprawne(QWidget):
             self._data.wyczysc_wybor()
             self.odswiez_stan()
         elif id_polecenia in (_POL_WYCOFANIE, _POL_ZAPLATA):
+            if id_polecenia == _POL_ZAPLATA:
+                # Po zapłacie ostrzeżenie o minionym terminie nie dotyczy już tej czynności.
+                self._ostrzezenie.setText("")
             self._data_zaplaty.wyczysc_wybor()
             self.odswiez_stan()
 
@@ -252,4 +255,5 @@ class EkranCzynnosciCywilnoprawne(QWidget):
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         self._wartosc.clear()
         self._wynik.setPlainText("")
+        self._ostrzezenie.setText("")
         self._zaslona.ukryj()
