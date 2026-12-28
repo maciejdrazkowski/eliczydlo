@@ -128,7 +128,7 @@ def test_tresc_wystawienia_offline_bez_numeru_zostaje_trybem_offline():
     )
 
 
-def _szkic_2026(watek) -> int:
+def _szkic_2026(watek) -> numeracja.SzkicFaktury:
     """Przerwany szkic w roku 2026 z datą wystawienia 2026-08-20 i jedną pozycją za 100,00."""
     conn = watek.conn
     szkic = numeracja.zarezerwuj_numer(conn, 2026)
@@ -142,7 +142,7 @@ def _szkic_2026(watek) -> int:
         brutto="100.00",
     )
     conn.commit()
-    return szkic.id
+    return szkic
 
 
 def test_zmiana_daty_w_tym_samym_roku_nie_nadpisuje_wpisanych_wartosci(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
@@ -184,3 +184,38 @@ def test_przejscie_na_rok_bez_szkicu_chowa_baner_i_zeruje_numer(qtbot, watek_got
     assert not dialog._banner_wznowienie.isVisible()
     assert dialog._numer_wznawiany is None
     assert dialog._data_wystawienia.date() == QDate(2027, 1, 5)
+
+
+def test_odpowiedz_szkicu_za_inny_rok_nie_pokazuje_banera(qtbot, watek_gotowy, pomost_zadan):
+    """Szkic 2026 i szkic 2027 w bazie. Kreator startuje na 2026, a właściciel zmienia rok na 2027 zanim
+    odpowiedź za 2026 przyjdzie. Ta odpowiedź nie może pokazać numeru szkicu 2026 pod rokiem 2027:
+    baner pokazuje wtedy szkic 2027.
+
+    Odpowiedź przychodzi prawdziwym sygnałem wątku, bez wołania `_pokaz_wznowienie_z_odpowiedzi` ręcznie."""
+    cfg, watek = watek_gotowy
+    numer_2026 = _szkic_2026(watek).numer
+    conn = watek.conn
+    szkic_2027 = numeracja.zarezerwuj_numer(conn, 2027)
+    _zapisz_naglowek_i_pozycje(
+        conn,
+        szkic_2027.id,
+        nabywca_nip="2222222222",
+        nabywca_nazwa="Kontrahent 2027",
+        nabywca_adres_l1="ul. Nowa 1",
+        nabywca_adres_l2="00-901 Nowo",
+        brutto="50.00",
+    )
+    conn.commit()
+    numer_2027 = szkic_2027.numer
+
+    with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
+        dialog = KreatorFakturyDialog(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
+        qtbot.addWidget(dialog)
+    assert numer_2026 in dialog._banner_wznowienie.text()
+
+    with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
+        dialog._data_wystawienia.setDate(QDate(2027, 1, 5))
+        dialog._data_wystawienia.userDateChanged.emit(QDate(2027, 1, 5))
+
+    assert numer_2027 in dialog._banner_wznowienie.text()
+    assert numer_2026 not in dialog._banner_wznowienie.text()
