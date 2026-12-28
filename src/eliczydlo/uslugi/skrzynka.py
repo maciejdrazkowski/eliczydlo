@@ -1428,6 +1428,26 @@ def _terminy_pit_przy_zaprzestaniu(conn: sqlite3.Connection, koniec: date) -> li
     return wynik
 
 
+def _terminy_pcc_po_terminie(conn: sqlite3.Connection, dzisiaj: date) -> list[terminarz_model.Termin]:
+    """Niezapłacone czynności PCC, których termin po przesunięciu na dzień roboczy minął: zostają jako „Po terminie”
+    z poleceniem oznaczenia zapłaty. `terminy` z czynności pomija zapłacone, a `najblizsze` pomija terminy minione."""
+    wynik: list[terminarz_model.Termin] = []
+    for czynnosc in uslugi_czynnosci.czynnosci(conn):
+        if czynnosc.termin is None or czynnosc.zaplacono is not None:
+            continue
+        dzien = terminarz_model.przesun_na_dzien_roboczy(czynnosc.termin)
+        if dzien < dzisiaj:
+            wynik.append(
+                terminarz_model.Termin(
+                    data=dzien,
+                    opis=f"Po terminie: {uslugi_czynnosci.opis_terminu(czynnosc)}",
+                    data_ustawowa=czynnosc.termin,
+                    naprawa=f"python -m eliczydlo czynnosci-cywilnoprawne zaplacone --id {czynnosc.id} --data {dzisiaj:%Y-%m-%d}",
+                )
+            )
+    return wynik
+
+
 def _terminy_zaprzestania_po_terminie(
     conn: sqlite3.Connection, koniec: date | None, dzisiaj: date
 ) -> list[terminarz_model.Termin]:
@@ -2288,6 +2308,7 @@ def terminy_podmiotu(
             ),
             *_wplaty_pit_i_ryczaltu(cfg, conn, dzisiaj)[0],
             *_terminy_zaprzestania_po_terminie(conn, koniec, dzisiaj),
+            *_terminy_pcc_po_terminie(conn, dzisiaj),
             *(_terminy_roczne_po_terminie(conn, koniec, dzisiaj) if po_terminie else ()),
             *_terminy_zmian_ksef(dzisiaj),
             *_terminy_zawiadomienia_kwartalnego(conn, dzisiaj),

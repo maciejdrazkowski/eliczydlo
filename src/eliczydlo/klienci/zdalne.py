@@ -730,6 +730,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "cofnij_zaliczki_wspolnikow",
     "zapisz_czynnosc_cywilnoprawna",
     "wycofaj_czynnosc_cywilnoprawna",
+    "oznacz_zaplacone_czynnosc_cywilnoprawna",
     "zapisz_remanent_poczatkowy",
     "zapisz_skladke_reczna",
     "skoryguj_stope_wypadkowa",

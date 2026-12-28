@@ -7,6 +7,8 @@ i CLI. Stawki i kwoty zwolnień są w rejestrze reguł, a termin 14 dni liczy sk
 
 from __future__ import annotations
 
+from datetime import date
+
 from PySide6.QtWidgets import (
     QComboBox,
     QFormLayout,
@@ -19,6 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
@@ -31,6 +34,7 @@ from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
 _POL_STAN = "czynnosci_cywilnoprawne.stan"
 _POL_ZAPIS = "czynnosci_cywilnoprawne.zapis"
 _POL_WYCOFANIE = "czynnosci_cywilnoprawne.wycofanie"
+_POL_ZAPLATA = "czynnosci_cywilnoprawne.zaplata"
 
 
 class EkranCzynnosciCywilnoprawne(QWidget):
@@ -74,6 +78,16 @@ class EkranCzynnosciCywilnoprawne(QWidget):
         self._przycisk_zapisz.setProperty("rola", "glowny")
 
         # Numer czynności bierze się z tej listy, bo tekst wpisu nie pokazuje numeru. Pusta lista wyłącza przycisk.
+        # Zapłata PCC: numer czynności z tej samej listy, dzień zapłaty z pola daty bez wartości początkowej.
+        self._wybor_zaplaty = QComboBox()
+        self._wybor_zaplaty.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self._wybor_zaplaty.setMinimumContentsLength(24)
+        self._data_zaplaty = PoleDatyBezWartosciPoczatkowej()
+        self._przycisk_zaplaty = QPushButton("Zapisz dzień zapłaty PCC")
+        self._przycisk_zaplaty.setEnabled(False)
+
         self._wybor_wycofania = QComboBox()
         # Pozycje pochodzą z bazy: bez tego najdłuższa z nich rozpycha całe okno.
         self._wybor_wycofania.setSizeAdjustPolicy(
@@ -93,18 +107,24 @@ class EkranCzynnosciCywilnoprawne(QWidget):
         uklad.addWidget(self._przycisk_zapisz)
         uklad.addWidget(QLabel("Wpisane czynności:"))
         uklad.addWidget(self._wynik)
+        uklad.addWidget(QLabel("Zapłacony PCC (czynność z listy, dzień zapłaty; pozycja po terminie znika):"))
+        uklad.addWidget(self._wybor_zaplaty)
+        uklad.addWidget(self._data_zaplaty)
+        uklad.addWidget(self._przycisk_zaplaty)
         uklad.addWidget(QLabel("Wycofaj błędnie wpisaną czynność (usuwa ją z rejestru i ze skrzynki, ślad zostaje w dzienniku):"))
         uklad.addWidget(self._wybor_wycofania)
         uklad.addWidget(self._przycisk_wycofaj)
 
         self._przycisk_zapisz.clicked.connect(self._zapisz)
         self._przycisk_wycofaj.clicked.connect(self._wycofaj)
+        self._przycisk_zaplaty.clicked.connect(self._zaplac)
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
         router.zarejestruj(_POL_STAN, self._blad)
         router.zarejestruj(_POL_ZAPIS, self._blad)
         router.zarejestruj(_POL_WYCOFANIE, self._blad)
+        router.zarejestruj(_POL_ZAPLATA, self._blad)
 
     # --- zlecenia ---
 
@@ -150,6 +170,24 @@ class EkranCzynnosciCywilnoprawne(QWidget):
             opis=f"Wycofanie czynności cywilnoprawnej nr {numer}",
         )
 
+    def _zaplac(self) -> None:
+        numer = self._wybor_zaplaty.currentData()
+        dzien: date | None = self._data_zaplaty.wartosc()
+        if numer is None:
+            return
+        if dzien is None:
+            pokaz_blad_domenowy(self, NieprawidloweDaneError("Podaj dzień zapłaty PCC.", kod="czynnosc.brak_daty_zaplaty"))
+            return
+        self._zaslona.pokaz("Zapisywanie zapłaty…")
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAPLATA,
+            polecenia.oznacz_zaplacone_czynnosc_cywilnoprawna,
+            czynnosc_id=numer,
+            data=dzien,
+            opis=f"Zapłata PCC za czynność nr {numer}",
+        )
+
     def _rodzaj_zmieniony(self, _indeks: int) -> None:
         # Pole kto pożycza dotyczy tylko pożyczki zaciągniętej: przy innych czynnościach
         # wybór jest zablokowany, żeby nie wyszła odmowa za pole, którego nie ma sens wpisywać.
@@ -170,23 +208,28 @@ class EkranCzynnosciCywilnoprawne(QWidget):
             self._wartosc.clear()
             self._data.wyczysc_wybor()
             self.odswiez_stan()
-        elif id_polecenia == _POL_WYCOFANIE:
+        elif id_polecenia in (_POL_WYCOFANIE, _POL_ZAPLATA):
+            self._data_zaplaty.wyczysc_wybor()
             self.odswiez_stan()
 
     def _pokaz_stan(self, czynnosci: tuple[uslugi_czynnosci.Czynnosc, ...]) -> None:
         self._wybor_wycofania.clear()
+        self._wybor_zaplaty.clear()
         for czynnosc in czynnosci:
-            self._wybor_wycofania.addItem(
-                f"nr {czynnosc.id}: {czynnosc.data:%d.%m.%Y}, {uslugi_czynnosci.nazwa_czynnosci(czynnosc)}",
-                userData=czynnosc.id,
-            )
+            opis = f"nr {czynnosc.id}: {czynnosc.data:%d.%m.%Y}, {uslugi_czynnosci.nazwa_czynnosci(czynnosc)}"
+            self._wybor_wycofania.addItem(opis, userData=czynnosc.id)
+            if czynnosc.termin is not None and czynnosc.zaplacono is None:
+                self._wybor_zaplaty.addItem(opis, userData=czynnosc.id)
         self._przycisk_wycofaj.setEnabled(bool(czynnosci))
+        self._przycisk_zaplaty.setEnabled(self._wybor_zaplaty.count() > 0)
         if not czynnosci:
             self._wynik.setPlainText("Nie ma wpisanych czynności cywilnoprawnych.")
             return
         linie = []
         for czynnosc in czynnosci:
             podatek = f"PCC {czynnosc.podatek_zl} zł" if czynnosc.termin else "PCC brak do zapłaty"
+            if czynnosc.zaplacono is not None:
+                podatek += f", zapłacono {czynnosc.zaplacono:%d.%m.%Y}"
             linie.append(
                 f"{czynnosc.data:%d.%m.%Y}: {uslugi_czynnosci.nazwa_czynnosci(czynnosc)}, "
                 f"wartość {formatuj_kwote(czynnosc.wartosc)} zł, {podatek}"

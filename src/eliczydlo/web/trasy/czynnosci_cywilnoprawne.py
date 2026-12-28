@@ -48,6 +48,7 @@ def czynnosci_cywilnoprawne(request: Request) -> Response:
             ],
             "token_zapisu": operacje.nowy_token(),
             "token_wycofania": operacje.nowy_token(),
+            "token_zaplaty": operacje.nowy_token(),
             "termin_pcc_dni": rejestr_regul.liczba_tekst(rejestr_regul.PCC_ZGLOSZENIE_TERMIN_DNI, kon.teraz.date()),
         }
     return strona_ekranu(request, kon, "czynnosci_cywilnoprawne/strona.html", widok)
@@ -138,4 +139,49 @@ def wycofaj(
         odswiez=EKRAN.sciezka,
         odmowa_zwalnia_token=True,
         skrot_danych=True,
+    )
+
+
+@router.post("/czynnosci-cywilnoprawne/zaplacone")
+def zaplacone(
+    request: Request,
+    token_operacji: str = Form(""),
+    czynnosc_id: str = Form(""),
+    data: str = Form(""),
+) -> Response:
+    """Zapis dnia zapłaty PCC od czynności: ta sama usługa co okno i `czynnosci-cywilnoprawne zaplacone`."""
+    nr = numer_z_formularza(czynnosc_id, "Numer czynności")
+
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
+        try:
+            data_zaplaty = date.fromisoformat(data.strip())
+        except ValueError as blad:
+            raise NieprawidloweDaneError(
+                "Data zapłaty musi mieć postać RRRR-MM-DD.", kod="czynnosc.nieprawidlowa_data"
+            ) from blad
+        czynnosc = polecenia.oznacz_zaplacone_czynnosc_cywilnoprawna(
+            kon.cfg,
+            kon.conn,
+            czynnosc_id=nr,
+            data=data_zaplaty,
+            kontekst=kon.kontekst("strona: zapłata PCC od czynności cywilnoprawnej"),
+        )
+        return Wynik(
+            (
+                f"Zapisano zapłatę PCC {czynnosc.zaplacono:%d.%m.%Y} za {uslugi_czynnosci.nazwa_czynnosci(czynnosc)} "
+                f"z {czynnosc.data:%d.%m.%Y}.",
+            )
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="czynnosc_cywilnoprawna_zaplacone",
+        tytul="Czynności cywilnoprawne",
+        odmowa_zwalnia_token=True,
+        skrot_danych=True,
+        ustawia_stan=True,
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
     )

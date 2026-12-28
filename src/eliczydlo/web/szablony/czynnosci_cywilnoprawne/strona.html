@@ -23,6 +23,14 @@
 </section>
 <section>
   <details class="sekcja">
+    <summary>Zapłacone: dzień zapłaty PCC</summary>
+    <p class="przytlumiony">Zapisuje dzień zapłaty PCC od czynności; pozycja „Po terminie” znika. Numer bierzesz z kolumny Nr.</p>
+    {% call formularz("/czynnosci-cywilnoprawne/zaplacone", "wynik-czynnosci-zaplacone", token_zaplaty, "Zapisz zapłatę") %}
+      {{ pole("czynnosc_id", "Numer czynności z tabeli", "") }}
+      {{ pole("data", "Dzień zapłaty (RRRR-MM-DD)", "", typ="date") }}
+    {% endcall %}
+  </details>
+  <details class="sekcja">
     <summary>Wycofaj błędnie wpisaną czynność</summary>
     <p class="przytlumiony">Usuwa czynność z rejestru i ze skrzynki: termin PCC znika. Ślad zostaje w dzienniku zdarzeń. Numer bierzesz z kolumny Nr. Potwierdzenie to dokładnie: WYCOFAJ CZYNNOSC i numer, np. WYCOFAJ CZYNNOSC 3.</p>
     {% call formularz("/czynnosci-cywilnoprawne/wycofaj", "wynik-czynnosci-wycofaj", token_wycofania, "Wycofaj czynność") %}

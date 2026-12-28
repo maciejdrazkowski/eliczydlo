@@ -6700,6 +6700,37 @@ def _polecenie_czynnosci_cywilnoprawne_lista(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_czynnosci_cywilnoprawne_zaplacone(args: argparse.Namespace) -> int:
+    """Oznacza dzień zapłaty PCC od czynności cywilnoprawnej; odmowa, gdy data jest z przyszłości albo przed czynnością."""
+    from datetime import date as data_kalendarzowa
+    from decimal import Decimal
+
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        czynnosc = uslugi_czynnosci.oznacz_zaplacone(
+            cfg,
+            conn,
+            czynnosc_id=args.id,
+            data=data_kalendarzowa.fromisoformat(args.data),
+            kontekst=_kontekst(cfg, "czynnosci-cywilnoprawne zaplacone"),
+            dzisiaj=data_kalendarzowa.today(),
+        )
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        conn.close()
+        return 1
+    print(
+        f"Zapisano zapłatę PCC {czynnosc.zaplacono:%d.%m.%Y} za czynność nr {czynnosc.id}: "
+        f"{formatuj_kwote(Decimal(czynnosc.podatek_zl))} zł."
+    )
+    conn.close()
+    return 0
+
+
 def _polecenie_czynnosci_cywilnoprawne_wycofaj(args: argparse.Namespace) -> int:
     """Wycofuje błędnie wpisaną czynność cywilnoprawną razem z jej pozycją w skrzynce. Bez `--potwierdzam`
     odmawia: wycofanie usuwa wiersz z rejestru, więc nie idzie bez jawnej zgody."""
@@ -25509,6 +25540,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
     cz_wycofaj.add_argument(
         "--potwierdzam", action="store_true", help="wymagane: wycofanie usuwa czynność z rejestru i ze skrzynki"
     )
+    cz_zaplacone = czynnosci_sub.add_parser(
+        "zaplacone", help="zapisz dzień zapłaty PCC od czynności (numer z listy); pozycja po terminie znika"
+    )
+    cz_zaplacone.add_argument("--id", required=True, type=int, metavar="NR", help="numer czynności z listy")
+    cz_zaplacone.add_argument(
+        "--data", required=True, metavar="RRRR-MM-DD", help="dzień, w którym zapłacono PCC"
+    )
 
     # --- plik (wynikowe pliki czekające na zapis po wpisie w dzienniku) ---
     plik_parser = subparsers.add_parser(
@@ -30735,6 +30773,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         return _polecenie_czynnosci_cywilnoprawne_lista(args)
     if args.polecenie == "czynnosci-cywilnoprawne" and args.czynnosci_polecenie == "wycofaj":
         return _polecenie_czynnosci_cywilnoprawne_wycofaj(args)
+    if args.polecenie == "czynnosci-cywilnoprawne" and args.czynnosci_polecenie == "zaplacone":
+        return _polecenie_czynnosci_cywilnoprawne_zaplacone(args)
 
     if args.polecenie == "sme" and args.sme_polecenie == "pokaz":
         return _polecenie_sme(args)

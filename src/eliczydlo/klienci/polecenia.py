@@ -6115,6 +6115,15 @@ def wycofaj_czynnosc_cywilnoprawna(
     return uslugi_czynnosci.wycofaj(cfg, conn, czynnosc_id=czynnosc_id, kontekst=kontekst)
 
 
+def oznacz_zaplacone_czynnosc_cywilnoprawna(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, czynnosc_id: int, data: date, kontekst: Kontekst
+) -> uslugi_czynnosci.Czynnosc:
+    """Zapis dnia zapłaty PCC od czynności z okna, strony i CLI: ta sama usługa co `czynnosci-cywilnoprawne zaplacone`."""
+    return uslugi_czynnosci.oznacz_zaplacone(
+        cfg, conn, czynnosc_id=czynnosc_id, data=data, kontekst=kontekst, dzisiaj=date.today()
+    )
+
+
 def stan_czynnosci_cywilnoprawnych(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> tuple[uslugi_czynnosci.Czynnosc, ...]:

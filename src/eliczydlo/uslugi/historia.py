@@ -114,6 +114,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "cit_strata_zapisana": "Zapisano stratę CIT",
     "cofniecie_rozliczenia": "Cofnięto rozliczenie rozrachunku",
     "cofniecie_wyceny_zobowiazania": "Cofnięto wycenę zobowiązania",
+    "czynnosc_cywilnoprawna.zaplacono": "Oznaczono zapłatę PCC",
     "czynnosc_cywilnoprawna.wycofaj": "Wycofano czynność cywilnoprawną",
     "czynnosc_cywilnoprawna.zapisz": "Zapisano czynność cywilnoprawną",
     "dane_pit36_zapisane": "Zapisano dane PIT-36",

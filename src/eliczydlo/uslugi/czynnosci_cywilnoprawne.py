@@ -41,6 +41,7 @@ from eliczydlo.uslugi.wejscie import operacja
 
 OPERACJA = "czynnosc_cywilnoprawna.zapisz"
 OPERACJA_WYCOFANIA = "czynnosc_cywilnoprawna.wycofaj"
+OPERACJA_ZAPLATY = "czynnosc_cywilnoprawna.zaplacono"
 ENCJA = "czynnosc_cywilnoprawna"
 
 
@@ -85,6 +86,8 @@ class Czynnosc:
     podatek_zl: int
     #: Dzień ustawowy zapłaty (przed przesunięciem). `None`, gdy podatku nie ma.
     termin: date | None
+    #: Dzień zapłaty PCC wpisany przez człowieka. `None`, gdy jeszcze nie zapłacono.
+    zaplacono: date | None = None
 
 
 def _czynnosc(
@@ -94,6 +97,7 @@ def _czynnosc(
     wartosc: Decimal,
     pozyczkodawca: str | None,
     podatek: int,
+    zaplacono: date | None = None,
 ) -> Czynnosc:
     # Zero podatku to zwolnienie albo brak obowiązku: wtedy nie ma terminu ani pozycji.
     termin = pcc.termin_zaplaty(dzien) if podatek > 0 else None
@@ -105,6 +109,7 @@ def _czynnosc(
         pozyczkodawca=pozyczkodawca,
         podatek_zl=podatek,
         termin=termin,
+        zaplacono=zaplacono,
     )
 
 
@@ -224,32 +229,96 @@ def wycofaj(
 def czynnosci(conn: sqlite3.Connection) -> tuple[Czynnosc, ...]:
     """Wszystkie wpisane czynności od najstarszej, z podatkiem na dzień czynności."""
     wiersze = conn.execute(
-        "SELECT id, rodzaj, data, wartosc_grosze, pozyczkodawca "
+        "SELECT id, rodzaj, data, wartosc_grosze, pozyczkodawca, zaplacono "
         "FROM czynnosc_cywilnoprawna ORDER BY data, id"
     ).fetchall()
     wynik: list[Czynnosc] = []
-    for czynnosc_id, rodzaj, dzien, grosze, pozyczkodawca in wiersze:
+    for czynnosc_id, rodzaj, dzien, grosze, pozyczkodawca, zaplacono in wiersze:
         data = date.fromisoformat(dzien)
         podatek = pcc.podatek_od_czynnosci(rodzaj, grosze, data, pozyczkodawca)
-        wynik.append(_czynnosc(czynnosc_id, rodzaj, data, Decimal(grosze) / 100, pozyczkodawca, podatek))
+        wynik.append(
+            _czynnosc(
+                czynnosc_id,
+                rodzaj,
+                data,
+                Decimal(grosze) / 100,
+                pozyczkodawca,
+                podatek,
+                None if zaplacono is None else date.fromisoformat(zaplacono),
+            )
+        )
     return tuple(wynik)
 
 
+def opis_terminu(czynnosc: Czynnosc) -> str:
+    """Opis zapłaty PCC z czynności: w terminach i w pozycji „Po terminie” w skrzynce."""
+    return (
+        f"PCC-3 i zapłata: {_nazwa_w_terminie(czynnosc)} z "
+        f"{czynnosc.data:%d.%m.%Y}, {formatuj_kwote(Decimal(czynnosc.podatek_zl))} zł"
+    )
+
+
 def terminy(conn: sqlite3.Connection) -> list[tuple[date, str]]:
-    """Terminy zapłaty PCC z czynności z podatkiem, w formie dla `terminy_jednorazowe`
-    (przesuwane na dzień roboczy)."""
+    """Terminy zapłaty PCC z czynności z podatkiem, których jeszcze nie oznaczono jako zapłacone, w formie dla
+    `terminy_jednorazowe` (przesuwane na dzień roboczy)."""
     wynik: list[tuple[date, str]] = []
     for czynnosc in czynnosci(conn):
-        if czynnosc.termin is None:
+        if czynnosc.termin is None or czynnosc.zaplacono is not None:
             continue
-        wynik.append(
-            (
-                czynnosc.termin,
-                f"PCC-3 i zapłata: {_nazwa_w_terminie(czynnosc)} z "
-                f"{czynnosc.data:%d.%m.%Y}, {formatuj_kwote(Decimal(czynnosc.podatek_zl))} zł",
-            )
-        )
+        wynik.append((czynnosc.termin, opis_terminu(czynnosc)))
     return wynik
+
+
+def oznacz_zaplacone(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    czynnosc_id: int,
+    data: date,
+    kontekst: Kontekst,
+    dzisiaj: date,
+) -> Czynnosc:
+    """Zapisuje dzień zapłaty PCC od czynności. Pozycja „Po terminie” znika, a w dzienniku zostaje wpis.
+    Data zapłaty nie może być z przyszłości ani przed czynnością, a czynność płaci się raz."""
+    _wymagaj_kpir(cfg)
+    wiersz = conn.execute(
+        "SELECT data, zaplacono FROM czynnosc_cywilnoprawna WHERE id = ?", (czynnosc_id,)
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(
+            f"Nie ma czynności o numerze {czynnosc_id}. Numer podaje lista czynności.",
+            kod="czynnosc.nieznana",
+        )
+    dzien_czynnosci, zaplacono_przed = wiersz
+    if data > dzisiaj:
+        raise NieprawidloweDaneError(
+            f"Data zapłaty {data:%d.%m.%Y} jest po dniu dzisiejszym ({dzisiaj:%d.%m.%Y}). "
+            "Program nie wpisuje zapłaty z przyszłości.",
+            kod="czynnosc.data_z_przyszlosci",
+        )
+    if data < date.fromisoformat(dzien_czynnosci):
+        raise NieprawidloweDaneError(
+            f"Zapłata {data:%d.%m.%Y} jest przed czynnością z {date.fromisoformat(dzien_czynnosci):%d.%m.%Y}.",
+            kod="czynnosc.zaplata_przed_czynnoscia",
+        )
+    if zaplacono_przed is not None:
+        raise NieprawidloweDaneError(
+            f"Czynność nr {czynnosc_id} ma już zapłatę z {date.fromisoformat(zaplacono_przed):%d.%m.%Y}.",
+            kod="czynnosc.juz_zaplacona",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        conn.execute(
+            "UPDATE czynnosc_cywilnoprawna SET zaplacono = ? WHERE id = ?", (data.isoformat(), czynnosc_id)
+        )
+        dziennik.zapisz(
+            conn,
+            OPERACJA_ZAPLATY,
+            ENCJA,
+            dane_przed={"zaplacono": None},
+            dane_po={"zaplacono": data.isoformat()},
+            encja_id=czynnosc_id,
+        )
+    return next(c for c in czynnosci(conn) if c.id == czynnosc_id)
 
 
 def _wymagaj_kpir(cfg: Konfiguracja) -> None:
