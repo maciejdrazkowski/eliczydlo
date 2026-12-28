@@ -1869,3 +1869,30 @@ def test_dzielo_z_kup_autorskim_bez_brutta_odmawia_pit11_i_nie_przyjmuje_kwoty(t
             cfg, conn, kontekst=kontekst, pozycja_id=pozycja, kwota_tekst="2000,00"
         )
     assert kwota.value.kod == "place.autorskie"
+
+
+def test_korekta_nie_jest_wymieniana_gdy_nowa_wyplata_idzie_ryczaltem(tmp_path, conn, kontekst):
+    # Informacja PIT-11 za 2026 już wydana. Nowa lista z wypłatą w 2026 r. ma tylko zlecenie 200 zł na progu, które
+    # idzie ryczałtem 12 % do PIT-8AR (art. 30 ust. 1 pkt 5a PIT). PIT-11 tej wypłaty nie wykazuje, więc korekta
+    # byłaby odrzucona i uwaga o niej jest fałszywa. Bez wydanej informacji i bez wypłaty skalą uwagi nie ma.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", kup="procent20",
+        od="2026-01-01", naleznosc_umowy_tekst="200,00",
+    )
+    ubezpieczony_id = conn.execute(
+        "SELECT ubezpieczony_id FROM umowa_placowa WHERE id = ?", (umowa,)
+    ).fetchone()[0]
+    conn.execute(
+        "INSERT INTO informacja_pit11_wydana (rok, ubezpieczony_id, sha256) VALUES (2026, ?, ?)",
+        (ubezpieczony_id, "0" * 64),
+    )
+    lista = _lista(cfg, conn, kontekst, miesiac="2026-10", data_wyplaty="2026-11-10", numer="10/2026")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst="200", godziny_tekst="4",
+    )
+
+    wynik = uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+
+    assert not any("PIT-11" in uwaga for uwaga in wynik.uwagi)
