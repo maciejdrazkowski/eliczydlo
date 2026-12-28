@@ -200,14 +200,6 @@ def _wpis_jpk(conn: sqlite3.Connection, okres: str) -> tuple[_Wpis | None, list[
 #: idzie na listę braków z liczbą, żeby księgowa nie wzięła tekę za pełny rejestr.
 _RODZAJE_POZA_REJESTREM: tuple[tuple[str, str], ...] = (
     (
-        "import usług: w CSV rejestru ich nie ma, JPK zbiera je osobno",
-        "SELECT COUNT(*) FROM rejestr_vat_import_uslug WHERE okres = ? AND anulowany_powod IS NULL",
-    ),
-    (
-        "dostawy z art. 17 ust. 1 pkt 5 ustawy o VAT: w CSV rejestru ich nie ma, JPK zbiera je osobno",
-        "SELECT COUNT(*) FROM rejestr_vat_dostawa_art17 WHERE okres = ? AND anulowany_powod IS NULL",
-    ),
-    (
         "zakupy na metodzie kasowej: CSV ma je całą kwotą w miesiącu wpływu, JPK bierze części z zapłat",
         "SELECT COUNT(*) FROM rejestr_vat_zakup WHERE okres = ? AND kasowa = 1",
     ),
@@ -226,10 +218,11 @@ _RODZAJE_POZA_REJESTREM: tuple[tuple[str, str], ...] = (
 
 
 def _braki_nabyc(conn: sqlite3.Connection, okres: str) -> list[str]:
-    """WNT i import towarów z rejestru nabyc: CSV rejestru ich nie ma, JPK zbiera je osobno. Wycofane wpisy
+    """WNT i import towarów bez VAT do odliczenia (prawo `brak`): CSV zakupu ich nie ma, JPK też nie wykazuje ich w K_42/K_43.
+    Nabycia z prawem do odliczenia są w CSV (sprzedaż K_23–K_26, zakup K_40–K_43), więc nie są braków. Wycofane wpisy
     nie wchodzą do `wiersze_okresu`, więc nie są liczone."""
     braki: list[str] = []
-    wiersze = rv_nabycie.wiersze_okresu(conn, okres)
+    wiersze = [w for w in rv_nabycie.wiersze_okresu(conn, okres) if w.vat_do_odliczenia_pln is None]
     for rodzaj, opis in (("WNT", "WNT"), ("IMP", "import towarów")):
         grupa = [w for w in wiersze if w.rodzaj == rodzaj]
         if not grupa:
@@ -237,7 +230,7 @@ def _braki_nabyc(conn: sqlite3.Connection, okres: str) -> list[str]:
         netto = sum((w.netto_pln for w in grupa), Decimal("0"))
         vat = sum((w.podatek_pln for w in grupa), Decimal("0"))
         braki.append(
-            f"rejestr VAT za {okres}, {opis}: w CSV rejestru ich nie ma, JPK zbiera je osobno "
+            f"rejestr VAT za {okres}, {opis} bez prawa do odliczenia: zakup nie wchodzi do CSV, JPK ich nie wykazuje "
             f"(wierszy: {len(grupa)}, netto {formatuj_kwote(netto)} zł, VAT {formatuj_kwote(vat)} zł)."
         )
     return braki
