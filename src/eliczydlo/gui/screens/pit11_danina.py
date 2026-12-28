@@ -194,7 +194,8 @@ class EkranPit11Danina(QWidget):
         # Najwyżej rok bieżący: `pit37.sprawdz_rok` odmawia roku przyszłego, więc spinbox
         # go nie oferuje. Dolna granica to zakres ekranu (lata przed 2020 nie są w jego oknie).
         self._rok.setRange(2020, date.today().year)
-        self._rok.setValue(date.today().year)
+        # Informacja od płatnika dotyczy roku minionego, więc okno otwiera się na rok poprzedni.
+        self._rok.setValue(date.today().year - 1)
 
         self._tabela = QTableWidget(0, len(_KOLUMNY))
         self._tabela.setHorizontalHeaderLabels(_KOLUMNY)

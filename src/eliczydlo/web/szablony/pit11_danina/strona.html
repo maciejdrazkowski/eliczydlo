@@ -16,6 +16,7 @@
   <details class="sekcja">
     <summary>Dodaj informację od płatnika</summary>
     <p class="przytlumiony">Kwoty przepisz z dokumentu płatnika. Puste pole to odmowa, a zero trzeba wpisać jawnie.</p>
+    <p class="przytlumiony">Informacja za rok {{ rok }}.</p>
     {% call formularz("/pit11-danina/dodaj", "wynik-dodaj", token_dodaj, "Dodaj informację") %}
       <input type="hidden" name="rok" value="{{ rok }}">
       {{ wybor("rodzaj_informacji", "Rodzaj informacji", rodzaje) }}
