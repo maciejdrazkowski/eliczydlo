@@ -1442,9 +1442,9 @@ def test_zobowiazanie_z_bilansu_ujmuje_ulge_z_podana_data_faktury(spolka) -> Non
     )
 
     assert [(k[0], k[1], k[2]) for k in _roznice(conn)] == [("nkup", _DZIEN_90_BILANSU, 100000)]
-    assert conn.execute(
+    assert tuple(conn.execute(
         "SELECT etap, podstawa_grosze FROM zly_dlug_cit WHERE rozrachunek_id = ?", (rozrachunek_id,)
-    ).fetchone() == ("dzien_90", 123000)
+    ).fetchone()) == ("dzien_90", 123000)
     kandydaci = uslugi_cit.kandydaci_zlych_dlugow(conn, na_dzien=date(2027, 5, 1))
     assert rozrachunek_id not in [k.rozrachunek_id for k in kandydaci]
 
@@ -1473,7 +1473,8 @@ def test_zobowiazanie_z_bilansu_bez_daty_faktury_odmowa_bez_zapisu(spolka) -> No
 
 def test_zobowiazanie_z_bilansu_faktura_sprzed_dwoch_lat_odmowa(spolka) -> None:
     """Faktura z 01.06.2024: limit dwóch lat licząc od końca roku wystawienia to 31.12.2026, a wpis jest 01.05.2027.
-    Stary kod liczył limit od daty bilansu (01.01.2027), przepuszczał i odmawiał dopiero przy kosztie."""
+    Program sprawdza rejestr na dzień wpisu (01.05.2027), więc 2 lata są znane. Stary kod sprawdzał rejestr na dzień
+    faktury (2024), którego rejestr nie zna, i kończył się błędem rejestru zamiast odmową ulgi."""
     cfg, conn, okres_id = spolka
     rozrachunek_id = _rozrachunek_z_bilansu(conn, okres_id, rodzaj="zobowiazanie")
 

@@ -5160,6 +5160,7 @@ def test_wplata_zaliczki_z_wyciagu_pomijana_z_numerem_dekretu_bez_drugiego_dekre
     Ręcznie: wpłata 1230,00 zł przy wystawieniu to jeden dekret, a po domknięciu liczba dekretów zostaje ta sama.
     Stary kod: powód „zadekretuj ją, zanim wpłata zdejmie dług” dla faktury bez rozrachunku."""
     cfg, conn = spolka
+    wstaw_rachunek_wlasny_domyslny(conn)
     wynik = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
         cfg,
         conn,
@@ -5219,7 +5220,9 @@ def test_przerwane_dokonczenie_zostaje_do_domkniecia_a_drugie_wywolanie_domyka_b
     kontekst = kontekst_testowy("dokonczenie dekretacji")
 
     with pytest.raises(KeyboardInterrupt):
-        ksiegi_dokumenty.dokoncz_dekretacje(cfg, conn, faktura_id, kontekst=kontekst, termin=date(2027, 4, 10))
+        ksiegi_dokumenty.dokoncz_dekretacje(
+            cfg, conn, faktura_id, kontekst=kontekst, termin=date(2027, 4, 10), gtu=frozenset(), tp=False
+        )
     dekrety_po_pierwszym = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
     rejestr_po_pierwszym = conn.execute("SELECT COUNT(*) FROM rejestr_vat_sprzedaz").fetchone()[0]
 

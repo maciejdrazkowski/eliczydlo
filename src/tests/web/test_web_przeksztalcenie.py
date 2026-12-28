@@ -278,5 +278,7 @@ def test_spolka_cywilna_z_wpisem_przeksztalcenia_otwiera_remanenty(
 
     assert odp.status_code == 200, odp.text
     assert "Wpis do KRS: 2027-07-01" in odp.text
-    assert "Wykaz składników majątku" not in odp.text
+    # Zdanie o skutkach („Wykaz składników majątku na dzień …”) zostaje, bo wybiera je rodzaj ksiąg.
+    # Tu sprawdzamy nagłówek sekcji wykazu, który jest tylko dla JDG.
+    assert "<h3>Wykaz składników majątku (art. 24 ust. 3f" not in odp.text
     assert "przeksztalcenie-spis" not in odp.text
