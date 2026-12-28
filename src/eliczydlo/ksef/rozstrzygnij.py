@@ -1090,12 +1090,19 @@ def przyjmij_nr_ksef_z_sesji(
         conn, faktura_id, nr_ksef,
         operacja="faktura_nr_ksef_z_sesji",
         dane_po={"faktura_id": faktura_id, "nr_ksef": nr_ksef, "session_ref": session_ref},
+        szczegoly_proby="numer KSeF z sesji",
     )
     return nr_ksef
 
 
 def zapisz_nr_ksef_wyslanej(
-    conn: sqlite3.Connection, faktura_id: int, nr_ksef: str, *, operacja: str, dane_po: dict[str, object]
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    nr_ksef: str,
+    *,
+    operacja: str,
+    dane_po: dict[str, object],
+    szczegoly_proby: str,
 ) -> None:
     """Zapis numeru KSeF faktury `wyslana` bez numeru: status `przyjeta`, numer w fakturze i w dokumentach oraz wpis
     w dzienniku. Wspólny dla pobrania z sesji i ręcznego wpisu, żeby oba zostawiały ten sam stan. Warunek
@@ -1118,6 +1125,17 @@ def zapisz_nr_ksef_wyslanej(
             )
         dokumenty_model.ustaw_nr_ksef(
             conn, encja_typ="faktura_sprzedazy", encja_id=faktura_id, nr_ksef=nr_ksef
+        )
+        # Przerwana próba wysyłki zostaje po zapisie numeru otwarta, a worker i lista przerwanych wysyłek biorą ją do
+        # ponowienia. Numer już jest w fakturze, więc próba zamyka się tym samym numerem, bez wywołania KSeF.
+        conn.execute(
+            """
+            UPDATE proba_wysylki_ksef SET
+                zakonczono_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                wynik = 'przyjeta', nr_ksef = ?, szczegoly = ?
+            WHERE faktura_id = ? AND zakonczono_ts IS NULL
+            """,
+            (nr_ksef, szczegoly_proby, faktura_id),
         )
         dziennik.zapisz(conn, operacja=operacja, encja="faktura_sprzedazy", dane_po=dane_po)
 
@@ -1164,6 +1182,7 @@ def wpisz_nr_ksef_reczny(conn: sqlite3.Connection, faktura_id: int, nr_ksef: str
         conn, faktura_id, nr,
         operacja="faktura_nr_ksef_reczny",
         dane_po={"faktura_id": faktura_id, "nr_ksef": nr, "zrodlo": "reczny_wpis"},
+        szczegoly_proby="numer KSeF wpisany ręcznie przez człowieka po sprawdzeniu w aplikacji KSeF",
     )
     return nr
 
