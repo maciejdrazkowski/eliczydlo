@@ -80,7 +80,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.pliki import pisarz_csv
 from eliczydlo.dokumenty import model as dokumenty_model
-from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
+from eliczydlo.core.plik_wyniku import PlikWynikuError, zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.faktury.odtworz import data_wykonania_z_xml
@@ -417,6 +417,12 @@ def _napraw_niezgodne_skroty(
             sesja = _napraw_wiersz(
                 cfg, conn, http=http, base_url=base_url, srodowisko=srodowisko,
                 sesja=sesja, walidator=walidator, wynik=wynik, wiersz=wiersz,
+            )
+        except PlikWynikuError as blad:
+            # Wiersz i wpis dziennika są już zatwierdzone; zostaje tylko plik w `plik_oczekujacy`.
+            wynik.naprawa_bledy.append(
+                f"{wiersz[1]}: skrót naprawiony w bazie, ale plik XML nie został zapisany ({blad.przyczyna}); "
+                "plik czeka w kolejce i zapisze się przy następnym otwarciu programu albo po `eliczydlo plik ponow`"
             )
         except (KsefError, httpx.HTTPError, OSError) as blad:
             nr_ksef = wiersz[1]

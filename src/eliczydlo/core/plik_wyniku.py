@@ -115,8 +115,9 @@ def ponow_oczekujace(conn: sqlite3.Connection) -> tuple[list[Path], list[PlikWyn
 
     Zwraca ścieżki zapisanych plików i błędy tych, które znów padły. Pliki
     przechodzą w kolejności id, a każdy błąd jest zbierany, nie przerywa reszty."""
-    conn.row_factory = sqlite3.Row
-    wiersze = conn.execute(
+    kursor = conn.cursor()
+    kursor.row_factory = sqlite3.Row
+    wiersze = kursor.execute(
         "SELECT id, wpis_id, sciezka, bajty FROM plik_oczekujacy ORDER BY id"
     ).fetchall()
     zapisane: list[Path] = []

@@ -43,6 +43,7 @@ from urllib.parse import quote
 
 from eliczydlo.bledy import BackupError, BazaError, KonfiguracjaError, OknoError
 from eliczydlo.core import db
+from eliczydlo.core import plik_wyniku
 from eliczydlo.core import podmiot as core_podmiot
 from eliczydlo.core.config import Konfiguracja, wczytaj_config_serwera_do_odczytu
 from eliczydlo.core.kontekst import Kontekst, ZrodloPolecenia
@@ -217,6 +218,8 @@ def otworz_baze(
                 )
         db.zapewnij_baze_nie_wyprzedzila_programu(conn)
         uslugi_podmiot.zapewnij_podmiot(cfg, conn)
+        # Pliki, których zapis przerwał się wcześniej, dopisują się przy starcie. Błędy zostają w kolejce.
+        plik_wyniku.ponow_oczekujace(conn)
     except BaseException:
         try:
             conn.close()
