@@ -379,6 +379,39 @@ def test_awaria_transportu_zostawia_wpis_nieudana(
     assert _wpisy_dziennika(conn) == ["faktura_email_wyslana.proba", "faktura_email_wyslana.nieudana"]
 
 
+class AtrapaSMTPZLoginemSpozaAscii(AtrapaSMTP):
+    """Logowanie z hasłem zawierającym literę spoza ASCII: `smtplib` rzuca `UnicodeEncodeError`,
+    który nie jest ani `SMTPException`, ani `OSError`."""
+
+    def login(self, user: str, password: str) -> None:
+        raise UnicodeEncodeError("ascii", "ż", 0, 1, "ordinal not in range(128)")
+
+
+def test_znak_spoza_ascii_w_hasle_daje_zrozumiala_odmowe(
+    conn: sqlite3.Connection, cfg: Konfiguracja, tmp_path: Path
+) -> None:
+    """Przed poprawką `UnicodeEncodeError` przechodzi surowy: asercja `pytest.raises(FakturyError)`
+    pada na nieobsłużonym wyjątku, a dziennik nie dostaje wpisu `.nieudana`. Po poprawce: `FakturyError`,
+    wpis `.nieudana`, komunikat po polsku bez hasła (`HASLO` ma w tekście zero znaków spoza ASCII,
+    więc występą całe w komunikacie tylko wtedy, gdy kod wpisuje treść hasła)."""
+    id_faktury = _dodaj_fakture(conn, tmp_path)
+    atrapa = AtrapaSMTPZLoginemSpozaAscii()
+    with pytest.raises(FakturyError) as blad:
+        uslugi_mail.wyslij_fakture(
+            cfg,
+            conn,
+            faktura_id=id_faktury,
+            odbiorcy=("a@test.example",),
+            kontekst=kontekst_testowy(),
+            klient=atrapa,
+        )
+    komunikat = str(blad.value)
+    assert HASLO not in komunikat
+    assert "ASCII" in komunikat
+    assert "codec" not in komunikat
+    assert _wpisy_dziennika(conn) == ["faktura_email_wyslana.proba", "faktura_email_wyslana.nieudana"]
+
+
 class AtrapaSMTPZBlokadaBazy(AtrapaSMTP):
     """Podczas wysyłki drugie połączenie próbuje zapisać do bazy bez czekania (timeout 0). Ślad próby
     ma być już zatwierdzony, a wysyłka nie może trzymać blokady pisarza."""
