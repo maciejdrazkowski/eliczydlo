@@ -115,6 +115,7 @@ ZAPISY_OKNA = frozenset(
         "wyslij_kopie_do_celow",
         "wyslij_zeznanie_testowo_edeklaracje",
         "wykonaj_ksef_pull",
+        "wykonaj_ksef_zbiorcze",
         "wystaw_fakture",
         "zadekretuj_fakture_sprzedazy",
         "zadekretuj_fakture_zakupu",

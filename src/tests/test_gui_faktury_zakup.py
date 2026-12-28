@@ -35,6 +35,7 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksef.pull import WynikPull
+from eliczydlo.ksef.zbiorcze import WynikZbiorczych
 from eliczydlo.ksef.widok import faktury_zakupu_roku
 
 def _cfg(tmp_path) -> Konfiguracja:
@@ -52,6 +53,12 @@ def _cfg(tmp_path) -> Konfiguracja:
             "jpk": {},
         },
     )
+
+@pytest.fixture(autouse=True)
+def bez_sprawdzania_zbiorczych(monkeypatch):
+    """Po pobraniu okno zleca sprawdzenie identyfikatorów zbiorczych. Testy nie ruszają KSeF: atrapa zwraca pusty wynik."""
+    monkeypatch.setattr(polecenia, "wykonaj_ksef_zbiorcze", lambda *a, **k: WynikZbiorczych())
+
 
 @pytest.fixture
 def watek_gotowy(qtbot, tmp_path, pomost_zadan):
@@ -432,16 +439,23 @@ def test_pobierz_z_ksef_pokazuje_raport(qtbot, watek_gotowy, pomost_zadan, monke
     assert lista.item(0).text() == "NOWA        KSEF-NOWA-1"
     assert lista.item(1).text() == "KWARANTANNA KSEF-KWAR-1"
 
-def test_raport_pull_pokazuje_bledy_identyfikatorow_zbiorczych(qtbot):
-    """C104#4. Błąd sprawdzania identyfikatorów zbiorczych zostaje na raporcie pobrania, a nie znika po cichu.
-    Czyta prawdziwą, zbudowaną instancję dialogu (bez atrapy `__init__`)."""
-    wynik = _wynik_pull_stub()
-    wynik.zbiorcze_bledy = ["KSeF odrzucił sprawdzenie identyfikatorów: HTTP 403"]
-    dialog = dialogi_ksef_modul.RaportPullDialog(wynik)
-    qtbot.addWidget(dialog)
+def test_zbiorcze_bledy_pokazuje_ostrzezenie_po_zadaniu(qtbot, watek_gotowy, monkeypatch):
+    """C104#4. Błąd sprawdzania identyfikatorów zbiorczych zostaje widoczny w oknie: wynik zadania `ksef_zbiorcze`
+    pokazuje ostrzeżenie, a nie znika po cichu. Sprawdzenie jest osobnym zadaniem po pobraniu."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(ekran_modul.QMessageBox, "warning", lambda _ekran, _tytul, tekst: ostrzezenia.append(tekst))
+    monkeypatch.setattr(ekran, "odswiez", lambda: None)
+    monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
 
-    etykiety = [etykieta.text() for etykieta in dialog.findChildren(QLabel)]
-    assert "OSTRZEŻENIE (identyfikatory zbiorcze): KSeF odrzucił sprawdzenie identyfikatorów: HTTP 403" in etykiety
+    wynik = WynikZbiorczych()
+    wynik.bledy = ["KSeF odrzucił sprawdzenie identyfikatorów: HTTP 403"]
+    ekran._wynik_gotowy(ekran_modul._POL_ZBIORCZE, wynik)
+
+    assert ostrzezenia == ["OSTRZEŻENIE (identyfikatory zbiorcze): KSeF odrzucił sprawdzenie identyfikatorów: HTTP 403"]
 
 
 def test_raport_pull_pokazuje_skrot_niezgodny_osobno_od_xsd(qtbot):

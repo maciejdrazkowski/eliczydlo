@@ -328,6 +328,15 @@ def pobierz_z_ksef(
                 parametry,
                 kontekst=kon.kontekst("strona: pobranie faktur zakupu z KSeF"),
             )
+            # Sprawdzenie identyfikatorów zbiorczych idzie po pobraniu, z własnym tokenem: worker bierze zadania
+            # po kolei, a wspólny token dałby konflikt tokenu.
+            kolejka.zlec(
+                kon.conn,
+                _token_zlecenia(token, {"zadanie": "ksef_zbiorcze"}),
+                "ksef_zbiorcze",
+                {"srodowisko": parametry["srodowisko"]},
+                kontekst=kon.kontekst("strona: sprawdzenie identyfikatorów zbiorczych po pobraniu"),
+            )
         except KolejkaError as blad:
             status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
             return fragment_zadania(request, None, blad=str(blad), status=status)
@@ -387,7 +396,7 @@ def pobierz_kurs_nbp(
         try:
             zadanie = kolejka.zlec(
                 kon.conn,
-                _token_zlecenia_kursu(token, parametry),
+                _token_zlecenia(token, parametry),
                 "kurs_nbp_pobierz",
                 parametry,
                 kontekst=kon.kontekst(f"strona: pobranie kursu NBP dla {kod} z dnia {dzien}"),
@@ -398,8 +407,8 @@ def pobierz_kurs_nbp(
     return fragment_zadania(request, zadanie)
 
 
-def _token_zlecenia_kursu(token: str, parametry: dict[str, str]) -> str:
-    """Token kolejki dla jednego zlecenia kursu. Przyciski PIT i VAT dzielą token formularza, a `kolejka.zlec`
+def _token_zlecenia(token: str, parametry: dict[str, str]) -> str:
+    """Token kolejki dla jednego zlecenia. Przyciski PIT i VAT dzielą token formularza, a `kolejka.zlec`
     odmawia tego samego tokenu z innymi parametrami (`kolejka.konflikt_tokenu`). Token wyliczony z
     parametrów daje każdemu zleceniu własny klucz, a to samo kliknięcie z tymi samymi danymi trafia w to
     samo zadanie, bo `UNIQUE(token_operacji)` nadal chroni przed podwójnym skutkiem."""

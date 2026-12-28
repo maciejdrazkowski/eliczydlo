@@ -1641,26 +1641,16 @@ def test_kurs_vat_dostawy_art17_bez_zaplaty_liczy_dzien_dostawy(klient, csrf_ses
     assert json.loads(zadania[0][0]) == {"waluta": "EUR", "na_dzien": "2026-12-03"}
 
 
-def test_podsumowanie_pull_pokazuje_bledy_identyfikatorow_zbiorczych():
-    """C104#4. Strona pokazuje błąd sprawdzania identyfikatorów zbiorczych z pobrania z KSeF."""
+def test_podsumowanie_zbiorcze_pokazuje_bledy_identyfikatorow_zbiorczych():
+    """C104#4. Strona pokazuje błąd sprawdzania identyfikatorów zbiorczych. To osobne zadanie `ksef_zbiorcze`,
+    więc jego podsumowanie niesie błędy, a podsumowanie pobrania ich już nie ma."""
     from eliczydlo.web.podsumowania_zadan import podsumuj
 
-    wynik = {
-        "wynik": {
-            "srodowisko": "test",
-            "okno_od": "2026-08-01",
-            "okno_do": "2026-08-20",
-            "nowe": [],
-            "kwarantanna": [],
-            "juz_znane_pominiete": 0,
-            "bez_zmian": True,
-            "zbiorcze_bledy": ["KSeF odrzucił sprawdzenie: HTTP 403"],
-            "ostrzezenia_bezpieczenstwa": [],
-        }
-    }
+    wynik = {"wynik": {"sprawdzone": 3, "bledy": ["KSeF odrzucił sprawdzenie: HTTP 403"]}}
 
-    linie = podsumuj("ksef_pull", wynik)
+    linie = podsumuj("ksef_zbiorcze", wynik)
 
+    assert "Sprawdzono identyfikatory zbiorcze: 3" in linie
     assert "OSTRZEŻENIE (identyfikatory zbiorcze): KSeF odrzucił sprawdzenie: HTTP 403" in linie
 
 
@@ -1684,7 +1674,6 @@ def test_podsumowanie_pull_pokazuje_skrot_niezgodny_osobno_od_xsd():
             ],
             "naprawione": ["2222222222-B2"],
             "ostrzezenia_bezpieczenstwa": [],
-            "zbiorcze_bledy": [],
         }
     }
 

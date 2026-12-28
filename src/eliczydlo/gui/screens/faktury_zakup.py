@@ -87,6 +87,7 @@ from eliczydlo.uslugi.vat_rr import (
 
 _POL_LISTA = "faktury_zakupu_lista"
 _POL_PULL = "faktury_zakupu_pull"
+_POL_ZBIORCZE = "faktury_zakupu_zbiorcze"
 _POL_ZAKSIEGUJ = "faktury_zakupu_zaksieguj"
 _POL_KURS = "faktury_zakupu_kurs"
 _POL_ZADEKRETUJ = "faktury_zakupu_zadekretuj"
@@ -135,6 +136,7 @@ _POL_PROPOZYCJA_ODRZUC = "faktury_zakupu_propozycja_odrzuc"
 #: dwie osobne listy rozjechały się i zostawiały ekran zablokowany po odmowie.
 _POLECENIA_ZAJMUJACE = (
     _POL_PULL,
+    _POL_ZBIORCZE,
     _POL_ZAKSIEGUJ,
     _POL_KURS,
     _POL_ZADEKRETUJ,
@@ -877,8 +879,27 @@ class EkranFakturyZakupu(QWidget):
             # Wynik wrócił — KSeF odpowiedziało, więc ewentualna blokada
             # stanu 6 z poprzedniej próby przestała być prawdą.
             self._wyczysc_siec_niedostepna()
+            # Identyfikatory zbiorcze to osobne zlecenie na tym samym wątku, uruchamiane od razu po pobraniu.
+            self._ustaw_zajety(True)
+            self._kontekst.wyslij(
+                self._watek,
+                _POL_ZBIORCZE,
+                polecenia.wykonaj_ksef_zbiorcze,
+                opis="Sprawdzenie identyfikatorów zbiorczych po pobraniu",
+                srodowisko=self._stan.ksef_srodowisko,
+            )
             dialog = RaportPullDialog(wynik, parent=self)  # type: ignore[arg-type]
             dialog.exec()
+            self.odswiez()
+        elif id_polecenia == _POL_ZBIORCZE:
+            self._ustaw_zajety(False)
+            bledy = wynik.bledy  # type: ignore[attr-defined]
+            if bledy:
+                QMessageBox.warning(
+                    self,
+                    "Identyfikatory zbiorcze",
+                    "\n".join(f"OSTRZEŻENIE (identyfikatory zbiorcze): {blad}" for blad in bledy),
+                )
             self.odswiez()
         elif id_polecenia == _POL_ZAKSIEGUJ:
             self._ustaw_zajety(False)
