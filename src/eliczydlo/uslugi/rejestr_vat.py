@@ -73,14 +73,26 @@ def _lata_sprzedazy(conn: sqlite3.Connection) -> list[int]:
         for tabela in ("rejestr_vat_sprzedaz", "rejestr_vat_raport_kasy", "rejestr_vat_wewnetrzny")
         for rok in _lata_w_rejestrze(conn, tabela)
     }
+    lata |= _lata_w_rejestrze_bez_wycofanych(conn, "rejestr_vat_import_uslug", "anulowany_powod IS NULL")
+    lata |= _lata_w_rejestrze_bez_wycofanych(conn, "rejestr_vat_dostawa_art17", "anulowany_powod IS NULL")
+    lata |= _lata_w_rejestrze_bez_wycofanych(conn, "rejestr_vat_nabycie_towarow", "wycofane_dnia IS NULL")
     from eliczydlo.rejestr_vat import eksport as rv_eksport
 
     return sorted(lata | _lata_przemieszczen(conn, "rodzaj = 'wnt'") | rv_eksport.lata_wdt_przemieszczen(conn))
 
 
+def _lata_w_rejestrze_bez_wycofanych(conn: sqlite3.Connection, tabela: str, warunek: str) -> set[int]:
+    """Lata `tabela.okres` bez wycofanych wierszy: wycofany wiersz nie wchodzi do eksportu, więc nie tworzy pliku."""
+    rows = conn.execute(f"SELECT DISTINCT substr(okres, 1, 4) FROM {tabela} WHERE {warunek}").fetchall()
+    return {int(r[0]) for r in rows if r[0]}
+
+
 def _lata_zakupu(conn: sqlite3.Connection) -> list[int]:
     """Lata eksportu zakupu: faktury zakupu i WNT z przemieszczeń z prawem do odliczenia, tak jak w JPK."""
     lata = set(_lata_w_rejestrze(conn, "rejestr_vat_zakup"))
+    lata |= _lata_w_rejestrze_bez_wycofanych(
+        conn, "rejestr_vat_nabycie_towarow", "wycofane_dnia IS NULL AND vat_do_odliczenia_pln IS NOT NULL"
+    )
     return sorted(lata | _lata_przemieszczen(conn, "rodzaj = 'wnt' AND prawo_do_odliczenia IN ('pelne', 'czesciowe')"))
 
 
