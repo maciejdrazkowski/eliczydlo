@@ -537,6 +537,7 @@ MAPA: dict[str, Wpis] = {
     "ustaw_rachunek_domyslny": Wpis("rachunki_bankowe", "5"),
     "dezaktywuj_rachunek": Wpis("rachunki_bankowe", "5"),
     "ustaw_walute_rachunku": Wpis("rachunki_bankowe", "5"),
+    "ustaw_rachunek_vat": Wpis("rachunki_bankowe", "5"),
     "eksportuj_sprawozdanie": Wpis("sprawozdanie", "5"),
     "eksportuj_sprawozdanie_xml": Wpis("sprawozdanie", "5"),
     "zapisz_zatrudnienie": Wpis("sprawozdanie", "5"),

@@ -922,6 +922,7 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         # `bank import-csv` i `bank rachunek ustaw-walute`: bez odmowy przed wywołaniem domenowym.
         (_MODUL_ADAPTERA, "importuj_csv_wyciagu"),
         (_MODUL_ADAPTERA, "ustaw_walute_rachunku"),
+        (_MODUL_ADAPTERA, "ustaw_rachunek_vat"),
         # `bank zlecenie`: data zlecenia dopasowanej zapłaty, bez odmowy przed usługą.
         (_MODUL_ADAPTERA, "ustaw_date_zlecenia"),
         # `bank bez-daty-zlecenia`: lista z tego samego adaptera co okno i strona, bez odmowy przed usługą.

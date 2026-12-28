@@ -309,3 +309,26 @@ def test_dezaktywuj_po_odmowie_zapisuje_powod_tym_samym_tokenem(klient, konto, c
     )
     assert "wycofany z użycia" in z_powodem.text
     assert wiersze(ustawienia, "SELECT aktywny, domyslny FROM rachunek_bankowy WHERE id = ?", (drugi,)) == [(0, 0)]
+
+
+@pokrywa_mutacje("ustaw_rachunek_vat")
+def test_rachunek_vat_zapisuje_flage_i_dziennik(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Oznaczenie rachunku jako rachunku VAT (art. 108b) z formularza: wiersz z flagą i wpis dziennika. Odznaczenie
+    tej samej flagi to odmowa bez zmiany wiersza, jak w CLI i w oknie."""
+    _dodaj(klient, csrf_sesji)
+    rachunek_id = wiersze(ustawienia, "SELECT id FROM rachunek_bankowy")[0][0]
+    odp = klient.post(
+        f"{URL}/vat",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "r", "rachunek_id": str(rachunek_id), "rachunek_vat": "1"},
+    )
+    assert odp.status_code == 200 and "rachunek VAT" in odp.text
+    assert wiersze(ustawienia, "SELECT rachunek_vat FROM rachunek_bankowy WHERE id = ?", (rachunek_id,)) == [(1,)]
+    assert liczba_dziennika(ustawienia, "rachunek_bankowy_ustaw_vat") == 1
+
+    ta_sama = klient.post(
+        f"{URL}/vat",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "q", "rachunek_id": str(rachunek_id), "rachunek_vat": "1"},
+    )
+    assert "komunikat-blad" in ta_sama.text
+    assert wiersze(ustawienia, "SELECT rachunek_vat FROM rachunek_bankowy WHERE id = ?", (rachunek_id,)) == [(1,)]
+    assert liczba_dziennika(ustawienia, "rachunek_bankowy_ustaw_vat") == 1

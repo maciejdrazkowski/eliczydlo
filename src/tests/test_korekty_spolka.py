@@ -1575,6 +1575,50 @@ def test_doplata_z_wyciagu_na_rachunku_vat_ksieguje_131(spolka, ksef) -> None:
     _sprawdz_bilans(conn)
 
 
+def test_doplata_z_rachunku_oznaczonego_w_kartotece_ksieguje_131_bez_wniosku(spolka, ksef) -> None:
+    """Ten sam ruch co wyżej, ale rachunek jest oznaczony jako rachunek VAT w kartotece i nie ma żadnego wniosku o
+    przekazanie środków. Flaga z kartoteki wystarcza, żeby dopłata poszła na 131.
+
+    Ręcznie: ZAL 615,00 na 130, korekta na 1230,00 zostawia niedopłatę 615,00. Dopłata 615,00 z wyciągu:
+    Wn 131 615 / Ma 201 615. Po dopłacie: 130 = +615, 131 = +615, 201 = -1000, 221 = -230.
+    Bez poprawki flaga nie jest czytana, dopłata idzie na 130 i 131 = 0."""
+    from eliczydlo.bank import rachunki as bank_rachunki
+
+    cfg, conn = spolka
+    zal = _wystaw_zal(cfg, conn, ksef, "615.00")
+    korekta = ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta ZAL"),
+        numer_korygowanej=zal.wystawienie.numer,
+        nowa_kwota_zaplaty=Decimal("1230.00"),
+        przyczyna="podwyzszenie zaliczki",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOREKTY,
+        dzisiaj=_DATA_KOREKTY,
+        przyczyna_od_wystawienia=False,
+        data_przyczyny=_DATA_KOREKTY,
+        http=ksef,
+    )
+    pozycja_id = _wstaw_pozycje_wyciagu(conn, kwota="615.00", data=date(2027, 4, 12), hash_pozycji="doplata-flaga-vat-615")
+    rachunek_id = conn.execute("SELECT id FROM rachunek_bankowy WHERE iban = ?", (_RACHUNEK_WYCIAGU,)).fetchone()[0]
+    bank_rachunki.ustaw_rachunek_vat(conn, rachunek_id, True)
+
+    ruch = ksiegi_dokumenty.ksieguj_ruch_zaliczki_z_wyciagu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("dopłata zaliczki z rachunku oznaczonego VAT"),
+        pozycja_id=pozycja_id,
+        faktura_id=korekta.wystawienie.faktura_id,
+    )
+
+    assert ruch.rodzaj == "doplata"
+    assert _saldo(conn, "130") == Decimal("615.00")
+    assert _saldo(conn, "131") == Decimal("615.00")
+    assert _saldo(conn, "201") == Decimal("-1000.00")
+    _sprawdz_bilans(conn)
+
+
 def _korekta_do_615(cfg, conn, http, zal):
     return ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
         cfg,

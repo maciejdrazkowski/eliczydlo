@@ -470,6 +470,56 @@ def test_ustaw_walute_brakujacej_zapisuje_ja_mimo_pozycji(conn):
     assert _waluta_rachunku(conn, rachunek_id) == "EUR"
 
 
+def _rachunek_vat(conn) -> int:
+    return _rachunek_w_walucie(conn, "PLN")
+
+
+def _flaga_vat(conn, rachunek_id: int) -> int:
+    return conn.execute("SELECT rachunek_vat FROM rachunek_bankowy WHERE id = ?", (rachunek_id,)).fetchone()[0]
+
+
+def test_ustaw_rachunek_vat_zapisuje_flage_i_nie_rusza_pozycji(conn):
+    """Flaga rachunku VAT idzie w obie strony, także przy rachunku z pozycją: od niej zależy tylko konto kolejnych
+    zapisów (131 zamiast 130), a dopasowań nie przelicza."""
+    rachunek_id = _rachunek_vat(conn)
+    _pozycja_na_rachunku(conn, _IBAN_OK_1)
+    assert _flaga_vat(conn, rachunek_id) == 0
+
+    rachunki.ustaw_rachunek_vat(conn, rachunek_id, True)
+    assert _flaga_vat(conn, rachunek_id) == 1
+
+    rachunki.ustaw_rachunek_vat(conn, rachunek_id, False)
+    assert _flaga_vat(conn, rachunek_id) == 0
+
+
+def test_ustaw_rachunek_vat_ta_sama_wartosc_odmawia(conn):
+    rachunek_id = _rachunek_vat(conn)
+
+    with pytest.raises(BankError, match="nic do zmiany"):
+        rachunki.ustaw_rachunek_vat(conn, rachunek_id, False)
+    assert _flaga_vat(conn, rachunek_id) == 0
+
+
+def test_ustaw_rachunek_vat_dezaktywowanego_i_obcego_odmawia(conn):
+    rachunek_id = _rachunek_vat(conn)
+    conn.execute("UPDATE rachunek_bankowy SET aktywny = 0, powod_dezaktywacji = 'test' WHERE id = ?", (rachunek_id,))
+    conn.commit()
+    with pytest.raises(BankError, match="dezaktywowany"):
+        rachunki.ustaw_rachunek_vat(conn, rachunek_id, True)
+
+    kontrahent = rachunki.wstaw_rachunek(
+        conn, wlasciciel_typ="kontrahent", wlasciciel_nip="1122003017", wlasciciel_nazwa="Dostawca",
+        iban=_IBAN_OK_1, nazwa_banku=None, waluta="PLN", zrodlo="recznie", domyslny=False,
+    )
+    with pytest.raises(BankError, match="nie jest rachunkiem WŁASNYM"):
+        rachunki.ustaw_rachunek_vat(conn, kontrahent, True)
+
+
+def test_ustaw_rachunek_vat_nieistniejacego_odmawia(conn):
+    with pytest.raises(BankError, match="Nie ma rachunku bankowego"):
+        rachunki.ustaw_rachunek_vat(conn, 999999, True)
+
+
 def test_reaktywacja_ustawia_walute_nieznana_zamiast_zgadywac(conn):
     """Waluta NULL (rachunek z wyciągu CSV) jest nieznana, nie PLN: reaktywacja podaje ją jawnie."""
     pierwszy_id = rachunki.wstaw_rachunek(
