@@ -1669,6 +1669,7 @@ _KOLUMNY_DEKRETU: dict[str, object] = {
     "kontrahent_nip": None, "zrodlo": None, "wyciag_id": None, "wyciagi_n": 0,
     "wyciag_nr_ref": None, "wyciag_data": None,
     "fs_kod_kraju": None, "fs_rodzaj_id": None, "fs_status": None, "fs_offline_przypadek": None,
+    "fz_zrodlo": None, "fz_kraj": None, "fz_nr_vat": None,
     "lp": 1, "konto_numer": "130", "strona": "Wn", "kwota_grosze": 12300, "zapis_opis": None,
 }
 
@@ -1916,6 +1917,56 @@ def test_zagraniczny_kontrahent_przechodzi_xsd_z_krajem_w_t2():
     kontrahent_xml = next(el for el in etree.fromstring(xml).iter() if etree.QName(el).localname == "Kontrahent")
     assert {etree.QName(c).localname: c.text for c in kontrahent_xml} == {
         "T_1": "SK2020317068", "T_2": "SK", "T_3": "2020317068",
+    }
+
+
+def test_numer_vat_ue_z_prefiksem_bez_faktury_sprzedazy_rozbija_kraj_i_numer():
+    # Dokument z kartoteki, kontrahent IE6388047V bez faktury sprzedaży: prefiks IE to kraj, reszta to numer.
+    dekret = _dekret_z_dokumentem(kontrahent_nip="IE6388047V", fs_rodzaj_id=None, fs_kod_kraju=None)
+    assert dekret.kontrahent == kr_pd.KontrahentKr("IE", "6388047V")
+    assert dekret.kontrahent.kod == "IE6388047V"
+
+
+def test_numer_vat_ue_z_przedrostkiem_el_daje_kraj_gr():
+    # EL to przedrostek numeru VAT UE Grecji, w JPK kod kraju to GR.
+    dekret = _dekret_z_dokumentem(kontrahent_nip="EL123456789", fs_rodzaj_id=None, fs_kod_kraju=None)
+    assert dekret.kontrahent == kr_pd.KontrahentKr("GR", "123456789")
+
+
+def test_numer_bez_przedrostka_kraju_ue_dalej_odmawia():
+    # Ręcznie: 0123456789 nie ma przedrostka i nie pasuje do NIP, więc program nie zgaduje kraju.
+    with pytest.raises(KsiegiError) as blad:
+        _dekret_z_dokumentem(kontrahent_nip="0123456789", fs_rodzaj_id=None, fs_kod_kraju=None)
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_nip_kontrahenta_zly"
+
+
+def test_dostawca_z_faktury_poza_ksef_niesie_kraj_i_numer_oczyszczony():
+    # Faktura zakupu spoza KSeF od dostawcy z US: T_2=US, T_3 to numer bez spacji i myślników (jak w klasyfikuj_dostawce).
+    # Ręcznie: "12-345 678" po oczyszczeniu to "12345678".
+    dekret = _dekret_z_dokumentem(
+        dok_rodzaj="faktura_zakupu", kontrahent_nip="12345678", fz_zrodlo="poza_ksef", fz_kraj="US",
+        fz_nr_vat="12-345 678",
+    )
+    assert dekret.kontrahent == kr_pd.KontrahentKr("US", "12345678")
+
+
+def test_dostawca_poza_ksef_z_wpisem_brak_nie_ma_kontrahenta():
+    # Wpis BRAK to decyzja człowieka: brak numeru usługodawcy z UE, więc dekret idzie bez kontrahenta, a nie z odmową.
+    dekret = _dekret_z_dokumentem(
+        dok_rodzaj="faktura_zakupu", kontrahent_nip="BRAK", fz_zrodlo="poza_ksef", fz_kraj="IE", fz_nr_vat="BRAK",
+    )
+    assert dekret.kontrahent is None
+
+
+def test_zakup_z_ue_z_prefiksem_przechodzi_xsd_z_krajem_w_t2():
+    kontrahent = kr_pd.KontrahentKr("IE", "6388047V")
+    dane = replace(_dane(), dzienniki=(replace(_dane().dzienniki[0], kontrahent=kontrahent),), kontrahenci=(kontrahent,))
+    xml = _xml(dane)
+    wynik = WALIDATOR.waliduj(xml)
+    assert wynik.ok, wynik.bledy
+    kontrahent_xml = next(el for el in etree.fromstring(xml).iter() if etree.QName(el).localname == "Kontrahent")
+    assert {etree.QName(c).localname: c.text for c in kontrahent_xml} == {
+        "T_1": "IE6388047V", "T_2": "IE", "T_3": "6388047V",
     }
 
 
