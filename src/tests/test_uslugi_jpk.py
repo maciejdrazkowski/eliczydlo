@@ -20,7 +20,7 @@ import httpx
 import pytest
 from lxml import etree
 
-from eliczydlo.bledy import KonfiguracjaError, VatJpkError
+from eliczydlo.bledy import KonfiguracjaError, PodatkiError, VatJpkError
 from eliczydlo.core import db
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import JPK_BRAMKA_ADRESY, Konfiguracja
@@ -1663,6 +1663,54 @@ def test_v7k_blad_zapisu_upo_zostawia_bajty_w_kolejce(tmp_path, conn, kontekst, 
 
     bajty = conn.execute("SELECT bajty FROM plik_oczekujacy").fetchone()[0]
     assert bytes(bajty) == b"<UPO>PROD</UPO>"
+
+
+def test_korekta_v7m_w_czasie_kontroli_odmawia_przed_proba(tmp_path, conn, kontekst):
+    """Korekta (CelZlozenia 2) za 2026-08 wygenerowana po złożeniu pierwotnym. Kontrola VAT za ten okres wszczęta
+    później zawiesza prawo do korekty (art. 81b § 1 pkt 1 Ordynacji), więc wysyłka odmawia przed wierszem próby
+    i przed bramką. Plik jest zgodny z danymi, więc odmowa nie idzie z kontroli zgodności."""
+    cfg = _cfg(tmp_path)
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(b"<UPO>PIERWOTNE</UPO>"))) as client:
+        uslugi_jpk.wyslij_v7m_i_zapisz(cfg, conn, "2026-08", srodowisko="prod", client=client, kontekst=kontekst)
+    uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst, uzasadnienie="Korekta po pierwszym złożeniu")
+    conn.execute(
+        "INSERT INTO postepowanie_podatkowe (rodzaj, organ, podatek, okres_od, okres_do, data_wszczecia) "
+        "VALUES ('kontrola', 'Urząd Skarbowy testowy', 'VAT', '2026-08', '2026-08', '2026-08-20')"
+    )
+    conn.commit()
+    proby_przed = conn.execute("SELECT COUNT(*) FROM proba_wysylki_jpk").fetchone()[0]
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler_nie_wolno)) as client:
+        with pytest.raises(PodatkiError) as blad:
+            uslugi_jpk.wyslij_v7m_i_zapisz(cfg, conn, "2026-08", srodowisko="prod", client=client, kontekst=kontekst)
+
+    assert blad.value.kod == "podatki.korekta_zawieszona_postepowaniem"
+    assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_jpk").fetchone()[0] == proby_przed
+
+
+def test_korekta_v7k_w_czasie_kontroli_odmawia_przed_proba(tmp_path, conn, kontekst):
+    """Jak w V7M, dla kwartalnej deklaracji: korekta za IV kwartał 2026 wygenerowana po złożeniu, potem kontrola VAT
+    za ten kwartał. Wysyłka odmawia przed wierszem próby i przed bramką."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    uslugi_jpk.generuj_v7k(cfg, conn, "2026-10", kontekst=kontekst)
+    with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(b"<UPO>PIERWOTNE</UPO>"))) as client:
+        uslugi_jpk.wyslij_v7k_i_zapisz(cfg, conn, "2026-10", srodowisko="prod", client=client, kontekst=kontekst)
+    uslugi_jpk.generuj_v7k(cfg, conn, "2026-10", kontekst=kontekst, uzasadnienie="Korekta po pierwszym złożeniu")
+    conn.execute(
+        "INSERT INTO postepowanie_podatkowe (rodzaj, organ, podatek, okres_od, okres_do, data_wszczecia) "
+        "VALUES ('kontrola', 'Urząd Skarbowy testowy', 'VAT', '2026-10', '2026-12', '2026-11-05')"
+    )
+    conn.commit()
+    proby_przed = conn.execute("SELECT COUNT(*) FROM proba_wysylki_jpk_v7k").fetchone()[0]
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler_nie_wolno)) as client:
+        with pytest.raises(PodatkiError) as blad:
+            uslugi_jpk.wyslij_v7k_i_zapisz(cfg, conn, "2026-10", srodowisko="prod", client=client, kontekst=kontekst)
+
+    assert blad.value.kod == "podatki.korekta_zawieszona_postepowaniem"
+    assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_jpk_v7k").fetchone()[0] == proby_przed
 
 
 def test_upo_korekty_ma_osobna_nazwe_i_nie_zajmuje_upo_zlozenia(tmp_path, conn, kontekst):
