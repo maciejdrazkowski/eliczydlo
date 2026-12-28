@@ -158,6 +158,10 @@ GODZINA_BACKUPU_DOMYSLNA = "03:00"
 OPERACJA_ZRZUTU = "backup_zrzut"
 
 
+#: Kody „Last Result”, przy których zadanie nie zawiodło: czeka na pierwszy bieg albo właśnie trwa.
+_KODY_NIE_BLAD = (267009, 267011)
+
+
 def _opis_wyniku(kod: int) -> str:
     """Opis kodu z pola „Last Result" Harmonogramu. 267009 i 267011 znaczą, że
     zadanie dopiero czeka albo właśnie trwa, a nie że się nie udało."""
@@ -335,7 +339,7 @@ class StanAutomatu:
                 "Zarejestruj zadanie backupu poleceniem z `harmonogram pokaz`, "
                 "a potem uruchom je raz ręcznie."
             )
-        elif self.zadanie_backupu_wlaczone is not False:
+        elif self.zadanie_backupu_wlaczone is not False and self.ostatni_wynik_backupu not in _KODY_NIE_BLAD:
             linie.append(
                 "Zadanie backupu istnieje, ale kopia się nie robi. To NIE jest "
                 "to samo — zadanie może codziennie kończyć się błędem (np. "
@@ -393,7 +397,12 @@ class StanAutomatu:
                 "Zarejestruj zadanie poleceniem z `harmonogram pokaz`, "
                 "a potem uruchom je raz ręcznie."
             )
-        elif not self.przerwany and self.zadanie_wlaczone is not False and not self.trwa:
+        elif (
+            not self.przerwany
+            and self.zadanie_wlaczone is not False
+            and not self.trwa
+            and self.ostatni_wynik_pulla not in _KODY_NIE_BLAD
+        ):
             linie.append(
                 "Zadanie istnieje, ale faktury się nie pobierają. To NIE "
                 "jest to samo — zadanie może codziennie kończyć się "
