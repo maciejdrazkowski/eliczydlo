@@ -92,9 +92,12 @@ def uid_dla(termin: Termin) -> str:
     tego samego okresu aktualizuje wpisy po `UID`.
 
     Cudzysłowy „ i ” nie wchodzą do skrótu: wersja 0.2.0 pisała nazwę
-    okresu bez nich, a ten sam termin ma zostać tym samym wpisem."""
+    okresu bez nich, a ten sam termin ma zostać tym samym wpisem.
+
+    Do skrótu wchodzi tylko pierwsza linia opisu. Dopiski zależne od stanu (uwaga do JPK, „Sprawdź, czy płatnik…” w ZUS-IWA,
+    komunikat o pozycji bez rodzaju w PIT-4) idą po znaku nowej linii, więc ich pojawienie się albo zniknięcie nie tworzy drugiego wpisu."""
     opis = termin.opis.replace("„", "").replace("”", "")
-    skrot = hashlib.sha256(opis.encode("utf-8")).hexdigest()[:16]
+    skrot = hashlib.sha256(opis.partition("\n")[0].encode("utf-8")).hexdigest()[:16]
     return f"termin-{termin.data_ustawowa.isoformat()}-{skrot}@eliczydlo.pl"
 
 

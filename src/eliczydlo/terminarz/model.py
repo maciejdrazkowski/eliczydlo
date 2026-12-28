@@ -500,7 +500,7 @@ def termin_jpk_kpir(rok: int, uwaga: str = "", *, jpk_st: bool = True) -> tuple[
     else:
         opis = f"JPK_PKPiR (ryczałt: JPK_EWP) za {rok} r.: wysyłka do urzędu skarbowego"
     if uwaga:
-        opis = f"{opis}. {uwaga}"
+        opis = f"{opis}\n{uwaga}"
     return date(rok + 1, 4, 30), opis
 
 
@@ -765,7 +765,7 @@ def zus_iwa_roczny(
         )
         if rok not in potwierdzone:
             opis += (
-                f". Sprawdź, czy płatnik był zgłoszony w ZUS nieprzerwanie od 1 stycznia do 31 grudnia "
+                f"\nSprawdź, czy płatnik był zgłoszony w ZUS nieprzerwanie od 1 stycznia do 31 grudnia "
                 f"{rok} r. i przez co najmniej 1 dzień w styczniu (art. 31 ust. 7); potwierdź to na "
                 "karcie kartoteki płacowej"
             )

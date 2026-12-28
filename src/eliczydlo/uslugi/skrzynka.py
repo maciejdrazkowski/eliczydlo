@@ -1440,7 +1440,7 @@ def _terminy_pit4(conn: sqlite3.Connection) -> list[tuple[date, str]]:
         if okres in bez_rodzaju:
             # Termin zostaje, kwoty nie ma: pozycja bez rodzaju. Jeden wpis z poleceniem zamiast kwoty.
             komunikat = place_lista.komunikat_bez_rodzaju(okres, bez_rodzaju[okres])
-            wynik.append((termin.data_ustawowa, f"{termin.opis}: {komunikat}"))
+            wynik.append((termin.data_ustawowa, f"{termin.opis}\n{komunikat}"))
         else:
             wynik.append((termin.data_ustawowa, termin.opis))
     return wynik
