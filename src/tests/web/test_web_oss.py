@@ -62,6 +62,7 @@ _FORMULARZE_ZAPISU = (
     ("/oss/kwota-spoza-faktur-usun", "wynik-oss-kwota-usun"),
     ("/oss/zloz", "wynik-oss-zloz"),
     ("/oss/ioss-zgloszenie", "wynik-oss-ioss-zgloszenie"),
+    ("/oss/ioss-koniec", "wynik-oss-ioss-koniec"),
     ("/oss/ioss-zestawienie-dodaj", "wynik-oss-ioss-zestawienie-dodaj"),
     ("/oss/ioss-brak-sprzedazy", "wynik-oss-ioss-brak-sprzedazy"),
     ("/oss/ioss-brak-sprzedazy-cofnij", "wynik-oss-ioss-brak-sprzedazy-cofnij"),
@@ -536,6 +537,73 @@ def test_zgloszenie_ioss_bez_zgodnej_frazy_odmawia_i_nic_nie_zapisuje(
     )
     assert "Potwierdzenie nie zgadza się z wymaganym napisem. Wpisz dokładnie: ZGŁOS IOSS IM123456789K OD 2026-12-01" in odp.text
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM ioss_rejestracja").fetchone()[0] == 0
+
+
+@pokrywa_mutacje("zapisz_date_zakonczenia_ioss")
+def test_koniec_ioss_zapisuje_date_i_wpis_w_dzienniku(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Zgłoszenie z 1.12.2026, koniec 31.05.2027: data w rejestracji i wpis w dzienniku z tą samą operacją co CLI.
+    csrf = zaloguj(klient, zegar)
+    _zgloszenie_ioss_w_bazie(baza_ksiegowa)
+    odp = klient.post(
+        "/oss/ioss-koniec",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "data_zakonczenia": "2027-05-31",
+            "potwierdzenie": "KONIEC IOSS OD 2027-05-31",
+        },
+    )
+    assert "Koniec identyfikacji IOSS ustawiony na 2027-05-31." in odp.text
+    assert baza_ksiegowa.execute("SELECT data_zakonczenia FROM ioss_rejestracja").fetchone()[0] == "2027-05-31"
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'ioss_koniec_zapisany'"
+    ).fetchone()[0] == 1
+
+
+@pokrywa_mutacje("zapisz_date_zakonczenia_ioss")
+@pytest.mark.parametrize("potwierdzenie", ["", "KONIEC IOSS OD 2027-06-01"])
+def test_koniec_ioss_bez_zgodnej_frazy_odmawia_i_nic_nie_zapisuje(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, potwierdzenie
+):
+    # Koniec wpływa na karty deklaracji, więc bez frazy z tym samym dniem to odmowa przed zapisem.
+    csrf = zaloguj(klient, zegar)
+    _zgloszenie_ioss_w_bazie(baza_ksiegowa)
+    odp = klient.post(
+        "/oss/ioss-koniec",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "data_zakonczenia": "2027-05-31",
+            "potwierdzenie": potwierdzenie,
+        },
+    )
+    assert (
+        "Potwierdzenie nie zgadza się z wymaganym napisem. Wpisz dokładnie: KONIEC IOSS OD 2027-05-31" in odp.text
+    )
+    assert baza_ksiegowa.execute("SELECT data_zakonczenia FROM ioss_rejestracja").fetchone()[0] is None
+
+
+@pokrywa_mutacje("cofnij_date_zakonczenia_ioss")
+def test_cofnij_koniec_ioss_czysci_date(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Po cofnięciu identyfikacja trwa, więc data wraca do pustej wartości, a dziennik ma wpis o cofnięciu.
+    csrf = zaloguj(klient, zegar)
+    _zgloszenie_ioss_w_bazie(baza_ksiegowa)
+    baza_ksiegowa.execute("UPDATE ioss_rejestracja SET data_zakonczenia = '2027-05-31' WHERE id = 1")
+    baza_ksiegowa.commit()
+    odp = klient.post(
+        "/oss/ioss-koniec",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "cofnij": "1",
+            "potwierdzenie": "COFNIJ KONIEC IOSS",
+        },
+    )
+    assert "Koniec identyfikacji IOSS cofnięty, identyfikacja trwa." in odp.text
+    assert baza_ksiegowa.execute("SELECT data_zakonczenia FROM ioss_rejestracja").fetchone()[0] is None
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'ioss_koniec_cofniety'"
+    ).fetchone()[0] == 1
 
 
 def test_strona_oss_bez_domyslnego_miesiaca_ioss(klient, konto, zegar, ustawienia):
