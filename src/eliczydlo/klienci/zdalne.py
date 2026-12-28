@@ -93,6 +93,8 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_skrzynke_pracy_z_kopii",
         # Pulpit bez połączenia: ten sam ekran z kopii laptopa. Zaległości VAT bez XML zakupu są zgłoszone z powodem.
         "pobierz_dane_pulpitu_z_kopii",
+        # Menu okna i strony: tabela `uslugi.nawigacja` z warunkami na bazie kopii.
+        "pobierz_menu",
         "pobierz_zalegle_terminy",
         # Podgląd spisu liczy wartość i VAT z samych wierszy (bez bazy): okno i strona czytają go też na kopii.
         "sumy_spisu_zakonczenia",

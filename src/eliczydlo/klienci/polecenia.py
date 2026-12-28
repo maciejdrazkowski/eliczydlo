@@ -349,6 +349,7 @@ from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import vat_rr as uslugi_vat_rr
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+from eliczydlo.uslugi import nawigacja
 from eliczydlo.uslugi.sytuacje import silnik as uslugi_sytuacje
 from eliczydlo.uslugi.sytuacje import zapis as uslugi_sytuacje_zapis
 from eliczydlo.podatki import karty_sytuacji as podatki_karty_sytuacji
@@ -396,6 +397,13 @@ def pobierz_dane_pulpitu_z_kopii(
     """Pulpit bez połączenia z serwerem: ta sama funkcja, z kopią laptopa. Zaległości VAT bez XML zakupu idą do
     `nie_sprawdzono` z powodem, a nie do kwoty."""
     return dane_pulpitu(cfg, conn, rok, dzisiaj=dzisiaj, z_kopii=True)
+
+
+def pobierz_menu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+) -> tuple[nawigacja.PozycjaMenu, ...]:
+    """Menu podmiotu w miesiącu `okres` dla okna i strony: czysty odczyt tabeli `uslugi.nawigacja`."""
+    return nawigacja.widoczne(cfg, conn, okres=okres)
 
 
 def pobierz_stan_ksiegi(
