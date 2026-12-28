@@ -1087,25 +1087,14 @@ class KursDekretu:
 
 
 def _dzien_operacji_zakupu(conn: sqlite3.Connection, faktura: sqlite3.Row) -> date:
-    """Dzień operacji zakupu: wykonanie, a bez niego wystawienie.
+    """Dzień operacji zakupu: wcześniejszy z dnia wykonania i dnia wystawienia.
 
-    Dekret jest datowany dniem wystawienia, więc wykonanie po wystawieniu nie
-    ma gdzie wejść bez wyboru daty za użytkownika. Program odmawia zamiast
-    ją wybierać."""
+    Wykonanie po wystawieniu (np. abonament z góry) nie przesuwa operacji na później: dekret datuje się wystawieniem,
+    a kurs w walucie bierze się z dnia roboczego przed wystawieniem (art. 31a ust. 2 ustawy o VAT)."""
     wystawienie = _data(faktura["data_wystawienia"])
     # Wykonanie idzie przez ten sam odczyt co rejestr VAT: stary zakup z KSeF ma kolumnę pustą do utrwalenia.
     wykonanie = rv_model.data_wykonania_zakupu(conn, int(faktura["id"]))
-    if wykonanie == wystawienie:
-        return wystawienie
-    if wykonanie > wystawienie:
-        raise KsiegiError(
-            f"Faktura zakupu {faktura['numer_faktury']} ma wykonanie {wykonanie.isoformat()} "
-            f"po wystawieniu {wystawienie.isoformat()}. Dekret w walucie obcej datuje się "
-            "dniem wystawienia, a kurs liczy się z dnia wykonania, więc program nie wybiera "
-            "daty za użytkownika. Nic nie zostało zapisane.",
-            kod="ksiegi.zakup_wykonanie_po_wystawieniu",
-        )
-    return wykonanie
+    return ksef_widok.data_operacji_zakupu(wystawienie, wykonanie)
 
 
 def _kurs_zakupu_w_walucie(
