@@ -108,6 +108,7 @@ from eliczydlo.ksiegi.model import (
     STATUSY_W_KSIEGACH,
     OkresObrotowy,
     konto_syntetyczne,
+    na_grosze,
     okres_dla_daty,
     z_groszy,
 )
@@ -765,6 +766,75 @@ def _wtym_dla(polityka_okresu: polityka.PolitykaRachunkowosci) -> tuple[_WTym, .
     return tuple(wynik)
 
 
+def _z_listy_na_koncie(
+    conn: sqlite3.Connection,
+    *,
+    okres: OkresObrotowy,
+    koniec: date,
+    konto: str,
+    konto_emerytalne: str,
+    pomin_dekret_id: int | None,
+) -> int:
+    """Kwota na `konto` pochodząca z dekretów list płac, w groszach ze znakiem (Wn dodatnie).
+
+    Do listy wchodzi jej dekret, gdy ma zapis na analityce emerytalnej (`konto_emerytalne`) albo gdy suma składki
+    emerytalnej płatnika na pozycjach tej listy wynosi zero: wtedy kwota na `konto` nie kryje części, której brakuje.
+    Storno dekretu listy czyści `lista_plac.dekret_id`, więc taki dekret i jego storno nie są tu widoczne i znoszą się
+    w saldzie. Storna wybranych dekretów wchodzą razem z nimi. Filtr (status, okres, pominięty dekret) jest ten sam co
+    w `_salda`."""
+    dekrety = [
+        int(w[0])
+        for w in conn.execute(
+            "SELECT dekret_id FROM lista_plac WHERE dekret_id IS NOT NULL ORDER BY dekret_id"
+        ).fetchall()
+    ]
+    wybrane: list[int] = []
+    for dekret_id in dekrety:
+        ma_analityke = conn.execute(
+            "SELECT 1 FROM zapis WHERE dekret_id = ? AND konto_numer = ? LIMIT 1",
+            (dekret_id, konto_emerytalne),
+        ).fetchone() is not None
+        emerytalne = sum(
+            (
+                Decimal(str(w[0]))
+                for w in conn.execute(
+                    "SELECT p.emerytalne_platnika FROM pozycja_listy_plac AS p "
+                    "JOIN lista_plac AS l ON l.id = p.lista_plac_id WHERE l.dekret_id = ?",
+                    (dekret_id,),
+                ).fetchall()
+            ),
+            Decimal("0"),
+        )
+        if ma_analityke or emerytalne == 0:
+            wybrane.append(dekret_id)
+    if not wybrane:
+        return 0
+    miejsca = ", ".join("?" for _ in wybrane)
+    wiersz = conn.execute(
+        f"""
+        SELECT COALESCE(SUM(CASE z.strona WHEN 'Wn' THEN z.kwota_grosze ELSE -z.kwota_grosze END), 0)
+          FROM zapis AS z
+          JOIN dekret AS d ON d.id = z.dekret_id
+         WHERE z.konto_numer = ?
+           AND (d.id IN ({miejsca}) OR d.storno_do_dekretu_id IN ({miejsca}))
+           AND d.status IN ({_STATUSY_SQL})
+           AND d.data_operacji >= ?
+           AND d.data_operacji <= ?
+           AND d.id <> COALESCE(?, -1)
+        """,
+        (
+            konto,
+            *wybrane,
+            *wybrane,
+            *STATUSY_W_KSIEGACH,
+            okres.data_od.isoformat(),
+            koniec.isoformat(),
+            pomin_dekret_id,
+        ),
+    ).fetchone()
+    return int(wiersz[0])
+
+
 def _kolumna(
     conn: sqlite3.Connection,
     *,
@@ -834,13 +904,26 @@ def _kolumna(
     # Składka emerytalna jest w „w tym” tylko z analityki z polityki. Kwota na samym koncie 405 nie wie,
     # która jej część jest składką, więc program odmawia. Kwota na innych analitykach 405 nie jest składką
     # emerytalną i wiersz „w tym” pokazuje zero.
-    if polityka_okresu.konto_emerytalne is not None and na_samym_405_groszy != 0:
-        raise KsiegiError(
-            f"Konto {KONTO_UBEZPIECZEN} bez analityki ma kwotę {z_groszy(na_samym_405_groszy)}, a wiersz „w tym: "
-            "emerytalne” nie wie, która jej część jest składką. Przeksięguj tę kwotę z 405 na analitykę: "
-            f"składkę emerytalną na {polityka_okresu.konto_emerytalne}, resztkę na inną analitykę.",
-            kod="ksiegi.sprawozdanie_niepelne",
+    # Kwota na samym 405 z dekretów list płac jest znana co do części: lista zapisuje składkę emerytalną na
+    # analitykę z polityki, a resztę składek płatnika na 405. Ręczny zapis na 405 tej znajomości nie ma.
+    z_listy_groszy = 0
+    if polityka_okresu.konto_emerytalne is not None:
+        z_listy_groszy = _z_listy_na_koncie(
+            conn,
+            okres=okres,
+            koniec=koniec,
+            konto=KONTO_UBEZPIECZEN,
+            konto_emerytalne=polityka_okresu.konto_emerytalne,
+            pomin_dekret_id=pomin,
         )
+        reczne_groszy = na_samym_405_groszy - z_listy_groszy
+        if na_samym_405_groszy != 0 and reczne_groszy != 0:
+            raise KsiegiError(
+                f"Konto {KONTO_UBEZPIECZEN} bez analityki ma kwotę {z_groszy(reczne_groszy)} spoza listy płac, a wiersz „w tym: "
+                "emerytalne” nie wie, która jej część jest składką. Przeksięguj tę kwotę z 405 na analitykę: "
+                f"składkę emerytalną na {polityka_okresu.konto_emerytalne}, resztkę na inną analitykę.",
+                kod="ksiegi.sprawozdanie_niepelne",
+            )
 
     return _Kolumna(
         pozycje=pozycje,
