@@ -1131,11 +1131,22 @@ def sprawdz_reczne_zlozenie(
         kedu.sprawdz_format_okresu(okres)
     except NieprawidloweDaneError:
         return ""
-    if dra_poza_programem(cfg, conn, okres) is not None:
+    # Odmowa spoza listy nie przerywa od razu: najpierw kontrole, które mówią, że DRA idzie inną drogą (wakacje,
+    # płatnik z pracownikami). Dopiero gdy żadna z nich nie odmawia, zostaje zgłoszony powód z `dra_poza_programem`.
+    odmowa: Exception | None
+    try:
+        poza_programem = dra_poza_programem(cfg, conn, okres)
+        odmowa = None
+    except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
+        poza_programem = None
+        odmowa = blad
+    if poza_programem is not None:
         return ZDANIE_V02_RECZNIE
     if _wakacje_rozpoznane(cfg, conn, okres):
         raise NieprawidloweDaneError(_zdanie_dra_wakacje(okres), kod="zus.dra_wakacje_inna_droga")
     sprawdz_dra_wlasciciela(cfg, conn, okres)
+    if odmowa is not None:
+        raise odmowa
     return ""
 
 
