@@ -209,14 +209,25 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "data_przyczyny": "str?",
     },
     "ksef_rozstrzygnij_probe": {"proba_id": "int"},
-    "jpk_wyslij_v7m": {"okres": "str", "srodowisko": "str", "tryb_autoryzacji": "str?"},
+    # `oczekiwany_sha256` jest opcjonalny: zadania zlecone przed aktualizacją go nie niosą.
+    "jpk_wyslij_v7m": {
+        "okres": "str",
+        "srodowisko": "str",
+        "tryb_autoryzacji": "str?",
+        "oczekiwany_sha256": "str?",
+    },
     "ksef_wniosek_certyfikat": {
         "srodowisko": "str",
         "typ": "str",
         "nazwa": "str?",
         "referencja": "str?",
     },
-    "jpk_wyslij_v7k": {"okres": "str", "srodowisko": "str", "tryb_autoryzacji": "str?"},
+    "jpk_wyslij_v7k": {
+        "okres": "str",
+        "srodowisko": "str",
+        "tryb_autoryzacji": "str?",
+        "oczekiwany_sha256": "str?",
+    },
     "jpk_dopytaj_status": {"okres": "str", "srodowisko": "str"},
     "kontrahent_sprawdz": {"nip": "str", "na_dzien": "data"},
     "kontrahent_gus_sprawdz": {"nip": "str", "srodowisko": "str?"},

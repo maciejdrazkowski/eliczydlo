@@ -17,6 +17,7 @@ import pytest
 from eliczydlo.__main__ import main
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 
 
@@ -52,6 +53,8 @@ def test_zwrot_i_uzasadnienie_z_cli_ida_do_generacji_v7m(jdg, monkeypatch, capsy
         return SimpleNamespace(okres=okres, sciezka_xml=Path("JPK_V7M.xml"), dane=dane)
 
     monkeypatch.setattr(polecenia, "generuj_jpk_v7m", atrapa)
+    # Atrapa nie zapisuje pliku, więc wydruk skrótu dostaje stały skrót: ten test dotyczy zwrotu i uzasadnienia.
+    monkeypatch.setattr(uslugi_jpk, "skrot_wygenerowanego", lambda conn, okres, *, rodzaj: "0" * 64)
 
     assert main(
         [
