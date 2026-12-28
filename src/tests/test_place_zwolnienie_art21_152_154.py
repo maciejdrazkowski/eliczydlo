@@ -325,6 +325,31 @@ def test_pkt_152_rok_pierwszy_spoza_zakresu_odmawia_bez_wiersza(jdg, rejestr_202
     assert conn.execute("SELECT COUNT(*) FROM umowa_zwolnienie_art21").fetchone() == (0,)
 
 
+def test_pkt_152_lata_przed_rokiem_oswiadczenia_ostrzegaja_bez_odmowy(jdg, rejestr_2027):
+    """Rok pierwszy 2022 przy oświadczeniu z 5.01.2027: lata 2022–2025 są przed tym rokiem, więc zwolnienie nie obejmie
+    żadnej wypłaty od 2027 r. Rok z dozwolonego zakresu zostaje zapisany, a usługa ostrzega. Rok 2024 ma lata 2024–2027,
+    więc ostrzeżenia nie ma. Przed poprawką usługa nie zwracała uwag i nie ostrzegała wcale."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    umowa = _umowa(cfg, conn, pesel=PESEL_MEZCZYZNA_1990)
+
+    wynik = uslugi_place.ustaw_zwolnienie_art21(
+        cfg, conn, kontekst=kontekst_testowy("zwolnienie art. 21"), umowa_id=umowa, rodzaj="powrot_152",
+        data_tekst="2027-01-05", rok_od_tekst="2022",
+    )
+
+    assert kartoteka.pobierz_umowe(conn, umowa).zwolnienie_art21 == "powrot_152"
+    assert len(wynik.uwagi) == 1
+    assert "2022–2025" in wynik.uwagi[0]
+    assert "przed rokiem oświadczenia" in wynik.uwagi[0]
+
+    wynik = uslugi_place.ustaw_zwolnienie_art21(
+        cfg, conn, kontekst=kontekst_testowy("zwolnienie art. 21"), umowa_id=umowa, rodzaj="powrot_152",
+        data_tekst="2027-01-05", rok_od_tekst="2024",
+    )
+    assert wynik.uwagi == ()
+
+
 def test_pit8ar_pozycja_sprzed_0343_odmawia_ryczaltu(jdg, rejestr_2027):
     cfg, conn = jdg
     _stopa(cfg, conn)
