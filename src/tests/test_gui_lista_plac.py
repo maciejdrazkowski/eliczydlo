@@ -405,7 +405,7 @@ def test_nowa_lista_zaznacza_nowo_utworzona_a_nie_poprzednia(qtbot, monkeypatch,
     _wybierz_liste(qtbot, ekran, lista_id)
 
     class _DialogNowejListy:
-        def __init__(self, parent=None) -> None:
+        def __init__(self, parent=None, *, miesiac: str = "") -> None:
             pass
 
         def exec(self):
