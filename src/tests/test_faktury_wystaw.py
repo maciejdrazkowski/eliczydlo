@@ -25,6 +25,7 @@ from cryptography.hazmat.primitives.serialization import Encoding
 from cryptography.x509.oid import NameOID
 
 from eliczydlo.core import db, stop_9a
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.bledy import FakturyError, KonfiguracjaError, KsefError, SekretyError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import numeracja, wystaw
@@ -283,6 +284,33 @@ def test_wystawienie_online_pelny_lancuch_z_mockiem_ksef(conn, cfg, mock_ksef_cl
     assert wiersz["ksef_session_ref"] == _SESSREF
     assert wiersz["tryb_wystawienia"] == "online"
     assert wiersz["netto"] == "1000.00"
+
+def test_wysylka_online_w_cudzej_transakcji_odmawia_przed_zamiarem(conn, cfg):
+    """Wysyłka do KSeF w cudzej transakcji: zamiar jest tylko savepointem, a zabity proces cofnąłby ślad
+    wysłania, więc `wystaw` odmawia przed logowaniem i przed POST-em faktury. Liczymy żądania POST:
+    zero, bo odmowa stoi przed każdym zapisem zamiaru i przed każdym żądaniem do KSeF."""
+    posty: list[str] = []
+
+    def liczacy(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            posty.append(request.url.path)
+        return _mock_handler(request)
+
+    with httpx.Client(transport=httpx.MockTransport(liczacy)) as klient:
+        with transakcja(conn):
+            with pytest.raises(KsefError) as blad:
+                wystaw.wystaw(
+                    cfg,
+                    conn,
+                    zbuduj_dane=_zbuduj_dane,
+                    rok=2026,
+                    nabywca_nip="1111111111",
+                    tryb="online",
+                    srodowisko="test",
+                    http=klient,
+                )
+    assert blad.value.kod == "ksef.wysylka_w_transakcji"
+    assert posty == []
 
 def test_wystaw_zapisuje_znacznik_zalacznik_15_per_pozycja(conn, cfg, mock_ksef_client):
     """Migracja 0011: `zalacznik_15` musi przetrwać zapis do

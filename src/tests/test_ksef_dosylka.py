@@ -932,6 +932,26 @@ def _offline_w_srodowisku_test(conn, cfg) -> int:
         ).faktura_id
 
 
+def test_dosylka_w_cudzej_transakcji_odmawia_przed_pierwszym_zadaniem(conn, cfg):
+    """Dosyłka w cudzej transakcji: zamiar wysyłki byłby tylko savepointem, więc odmowa stoi przed
+    uwierzytelnieniem i przed każdym żądaniem. Zero żądań HTTP, a faktura offline zostaje nietknięta."""
+    faktura_id = _offline_w_srodowisku_test(conn, cfg)
+    zadania: list[str] = []
+
+    def liczacy(request: httpx.Request) -> httpx.Response:
+        zadania.append(request.url.path)
+        return _mock_handler(request)
+
+    with httpx.Client(transport=httpx.MockTransport(liczacy)) as client:
+        with transakcja(conn):
+            with pytest.raises(KsefError) as blad:
+                ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
+    assert blad.value.kod == "ksef.wysylka_w_transakcji"
+    assert zadania == []
+    assert conn.execute(
+        "SELECT status FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()[0] == "offline"
+
 def test_ustaw_srodowisko_offline_poprawia_zapis_dopoki_offline(conn, cfg):
     """Błędny zapis środowiska da się poprawić, dopóki faktura czeka na dosyłkę. Dosyłka idzie już
     tylko tam, gdzie stoi poprawka. Każda zmiana trafia do dziennika (liczymy wpisy przed i po).
