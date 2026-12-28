@@ -530,6 +530,8 @@ OPISY_OPERACJI: dict[str, str] = {
     "zakup_zwiazany_ze_sprzedaza_cofniety": "Cofnięto decyzję o zakupie sprzed utraty zwolnienia",
     "zakup_zwiazany_ze_sprzedaza_ustawiony": "Oznaczono zakup jako związany ze sprzedażą",
     "zakup_sprzed_utraty_nieodliczony_ustawiony": "Oznaczono zakup sprzed utraty jako nieodliczany",
+    "ioss_koniec_zapisany": "Zapisano koniec identyfikacji IOSS",
+    "ioss_koniec_cofniety": "Cofnięto koniec identyfikacji IOSS",
     "zaliczka_ruch_wyciagu_storno": "Wystornowano ruch zaliczki z wyciągu",
     "zaliczka_ruch_wyciagu_zastapienie": "Zastąpiono ruch zaliczki z wyciągu",
     "zaliczka_uproszczona_podstawa": "Zapisano podstawę zaliczki uproszczonej",
