@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -1491,8 +1492,9 @@ def test_pull_nieznany_rodzaj_nie_wstawia_faktury_i_stoi_punkt(cfg, typ_ksef):
 
     assert wynik.nowe == [KSEF_VAT_PO_NOWYM]
     assert pobrane == [KSEF_VAT_PO_NOWYM]
-    assert len(wynik.konflikty_rejestru) == 1
-    assert KSEF_NOWY_RODZAJ in wynik.konflikty_rejestru[0]
+    assert wynik.konflikty_rejestru == []
+    assert len(wynik.nieznany_rodzaj) == 1
+    assert KSEF_NOWY_RODZAJ in wynik.nieznany_rodzaj[0]
     conn = db.polacz(cfg.sciezka("baza_danych"))
     try:
         assert conn.execute(
@@ -1502,5 +1504,17 @@ def test_pull_nieznany_rodzaj_nie_wstawia_faktury_i_stoi_punkt(cfg, typ_ksef):
             "SELECT count(*) FROM faktura_zakupu WHERE nr_ksef = ?", (KSEF_VAT_PO_NOWYM,)
         ).fetchone()[0] == 1
         assert ksef_pull._pobierz_stan(conn, "test") == datetime(2026, 8, 2, tzinfo=timezone.utc)
+        dane = conn.execute(
+            "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'ksef_pull_koniec' ORDER BY id DESC LIMIT 1"
+        ).fetchone()[0]
+        assert json.loads(dane)["nieznany_rodzaj"] == 1
     finally:
         conn.close()
+
+
+def test_wynik_pull_z_samym_nieznanym_rodzajem_nie_jest_bez_zmian():
+    """Faktura o nieznanym rodzaju nie wstawiona do bazy to zmiana, którą trzeba pokazać: `bez_zmian` jest fałsz."""
+    wynik = ksef_pull.WynikPull(srodowisko="test", okno_od=datetime.now(), okno_do=datetime.now())
+    assert wynik.bez_zmian
+    wynik.nieznany_rodzaj.append(f"{KSEF_NOWY_RODZAJ}: KSeF podał nieznany rodzaj faktury 'Nowy'")
+    assert not wynik.bez_zmian

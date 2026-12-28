@@ -1,10 +1,11 @@
-"""Korekta i zaliczka zakupu z KSeF w KPiR (JDG): rodzaj w pisowni programu, przyczyna korekty i miesiąc kosztu.
+"""Korekta i zaliczka zakupu z KSeF w KPiR (JDG) i w księgach (spółka z o.o.): rodzaj w pisowni programu.
 
-Faktury wchodzą przez `ksef pull` na atrapie KSeF (XML FA(3) z `buduj_fa3`), potem księguje je `uslugi.kpir`.
+Faktury wchodzą przez `ksef pull` na atrapie KSeF (XML FA(3) z `buduj_fa3`), potem księguje je `uslugi.kpir`
+albo `uslugi.ksiegi_dokumenty`. Problemy miesiąca sprawdza `uslugi.rozliczenie.stan_miesiaca`.
 
 Liczby policzone ręcznie, nie funkcjami testowanymi:
-- faktura zakupu z 12.10.2026: netto 10 000,00 zł, VAT 2 300,00 zł (koszt 10 000,00 w 2026-10, VAT 2 300,00 w K_43),
-- korekta z 30.11.2026, otrzymana 1.12.2026: netto -1 000,00 zł, VAT -230,00 zł.
+- JDG, faktura zakupu z 12.10.2026: netto 10 000,00 zł, VAT 2 300,00 zł (koszt 10 000,00 w 2026-10, K_43 = 2 300,00).
+- JDG, korekta z 30.11.2026, otrzymana 1.12.2026: netto -1 000,00 zł, VAT -230,00 zł.
   Przyczyna `pozostale` (koszt w miesiącu otrzymania 2026-12): kol. 15 korekty 0,00, kol. 11 (przychód) 1 000,00,
   K_43 = -230,00. Przyczyna `blad_rachunkowy` (koszt w miesiącu pierwotnym 2026-10): kol. 15 korekty -1 000,00 w 2026-10,
   kol. 11 0,00, K_43 = -230,00.
@@ -13,6 +14,7 @@ Liczby policzone ręcznie, nie funkcjami testowanymi:
 - korekta zaliczki z 30.11.2026, otrzymana 1.12.2026: zaliczka 1230,00 -> 615,00 zł brutto, czyli różnica -500,00 zł
   netto i -115,00 zł VAT. Przyczyna `pozostale` w 2026-12, bez innych kosztów tego miesiąca: kol. 15 0,00, kol. 11 500,00
   (nadwyżka ponad koszty miesiąca to przychód, art. 22 ust. 7d PIT), K_43 = -115,00.
+- spółka, zaliczka 1230,00 zł brutto z kontem zaliczek 240: saldo 240 = 1000,00, saldo 222 = 230,00, zapisu na 402 brak.
 """
 
 from __future__ import annotations
@@ -20,18 +22,30 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
+import eliczydlo
+from eliczydlo.bledy import KsiegiError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.faktury.fa3 import buduj_fa3
 from eliczydlo.faktury.model import DaneFaktury, DaneKorekty, DaneZaliczki, Podmiot, PozycjaFaktury
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.ksef import widok as ksef_widok
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.web.podsumowania_zadan import podsumuj
 from tests.conftest import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 from tests.test_ksef_pull import CONFIG_TOML, _klient_faktur, _meta, _pull, _skrot_naglowka
+from tests.test_uslugi_rozliczenie_spolka import _zaloz_spolke
 
+_MIGRACJA_0488 = (
+    Path(eliczydlo.__file__).resolve().parent / "core" / "migrations" / "0488_rodzaj_faktury_zakupu_z_ksef.sql"
+)
 _HWM = "2026-12-02T00:00:00+00:00"
 _NIP_FIRMY = "1122003017"
 _NIP_DOSTAWCY = "1112223344"
@@ -49,6 +63,12 @@ def cfg(tmp_path):
     return core_config.wczytaj(tmp_path)
 
 
+@pytest.fixture
+def spolka(tmp_path):
+    """Spółka z o.o. z okresem obrotowym 2026, planem kont i kartoteką, jak w `test_uslugi_rozliczenie_spolka`."""
+    yield from _zaloz_spolke(tmp_path, "miesieczna")
+
+
 def _podmiot(nip: str, nazwa: str) -> Podmiot:
     return Podmiot(nip=nip, nazwa=nazwa, adres_l1="ul. Testowa 1", adres_l2="00-001 Testowo")
 
@@ -58,7 +78,7 @@ def _pozycja(cena: str) -> PozycjaFaktury:
 
 
 def _dane(numer: str, data: date, **zmiany) -> DaneFaktury:
-    """Wspólna część faktur zakupu z atrapy KSeF: dostawca wystawia, JDG jest nabywcą."""
+    """Wspólna część faktur zakupu z atrapy KSeF: dostawca wystawia, firma jest nabywcą."""
     baza = dict(
         jst=False, gv=False,
         numer=numer,
@@ -169,7 +189,8 @@ def _pobierz_faktury(cfg) -> None:
     assert sorted(_pobierz(cfg, [(meta_fv, xml_fv), (meta_kor, xml_kor)])) == sorted([_KSEF_FV, _KSEF_KOR])
 
 
-def _pobierz_zaliczke_i_korekte(cfg) -> None:
+def _pobierz_zaliczki(cfg) -> None:
+    """Zaliczka `Zal` i korekta zaliczki `KorZal` z KSeF. Ten sam pull działa w JDG i w spółce."""
     xml_zal = _xml_zaliczki_zakupu("ZAL/2026/10")
     xml_kor = _xml_korekty_zaliczki_zakupu("FK/2026/11")
     meta_zal = _meta_faktury(_KSEF_ZAL, "ZAL/2026/10", "2026-10-12", "Zal", 1000.0, 230.0, 1230.0)
@@ -209,6 +230,286 @@ def _k_43(conn, faktura_id: int) -> Decimal:
     )
 
 
+def _obroty(conn, konto: str) -> tuple[Decimal, Decimal]:
+    """(suma Wn, suma Ma) konta w złotych, z tabeli `zapis`."""
+    wn, ma = conn.execute(
+        "SELECT COALESCE(SUM(CASE WHEN strona = 'Wn' THEN kwota_grosze END), 0), "
+        "COALESCE(SUM(CASE WHEN strona = 'Ma' THEN kwota_grosze END), 0) "
+        "FROM zapis WHERE konto_numer = ?",
+        (konto,),
+    ).fetchone()
+    return Decimal(wn) / 100, Decimal(ma) / 100
+
+
+def _saldo(conn, konto: str) -> Decimal:
+    wn, ma = _obroty(conn, konto)
+    return wn - ma
+
+
+def _problem(cfg, conn, okres: str, numer: str, kod: str):
+    """Problem miesiąca z publicznej kontroli `stan_miesiaca` albo None, gdy go nie ma."""
+    for problem in uslugi_rozliczenie.stan_miesiaca(cfg, conn, okres).problemy:
+        if problem.kod == kod and problem.numer_dokumentu == numer:
+            return problem
+    return None
+
+
+def _zadekretuj_zaliczke(cfg, conn, faktura_id: int, konto_zaliczek: str) -> None:
+    uslugi_ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("zaliczka zakupu spółki"),
+        faktura_id=faktura_id,
+        konto_kosztu=None,
+        konto_zaliczek=konto_zaliczek,
+        termin=date(2026, 11, 15),
+        odliczenie="pelne",
+        proporcja=None,
+        srodek_trwaly=False,
+    )
+
+
+@pytest.mark.parametrize(
+    "przyczyna, miesiac",
+    [("pozostale", "2026-12"), ("blad_rachunkowy", "2026-10")],
+)
+def test_korekta_zaksiegowana_przed_poprawka_daje_problem_w_miesiacu_wpisu(cfg, przyczyna, miesiac):
+    """Korekta zaksięgowana przed poprawką rodzaju (wiersz z pisownią API, wpis KPiR już jest) zgłasza problem w miesiącu
+    wpisu. Problem nie blokuje zamknięcia i wysyłki. Rozwiązanie mówi, który miesiąc jest właściwy dla której przyczyny,
+    i wprost, że program wpisu nie cofnie. Liczby jak w pliku: 1000,00 netto, VAT -230,00."""
+    _pobierz_faktury(cfg)
+    conn = _przygotuj_ksiegi(cfg)
+    try:
+        fv_id = _id_faktury(conn, _KSEF_FV)
+        kor_id = _id_faktury(conn, _KSEF_KOR)
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg, conn, fv_id, kontekst=kontekst_testowy("zakup FV"), miesiac="2026-10",
+            kolumna_kosztu="15", odliczenie="pelne",
+        )
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg, conn, kor_id, kontekst=kontekst_testowy("korekta"), miesiac=miesiac,
+            kolumna_kosztu="15", odliczenie="pelne", przyczyna_korekty=przyczyna,
+        )
+        # Stan sprzed poprawki: rodzaj w pisowni z API, wpis KPiR już zapisany.
+        conn.execute("UPDATE faktura_zakupu SET rodzaj_faktury = 'Kor' WHERE id = ?", (kor_id,))
+        conn.commit()
+        conn.executescript(_MIGRACJA_0488.read_text(encoding="utf-8"))
+
+        problem = _problem(cfg, conn, miesiac, "FK/2026/11", "zakup_korekta_zly_rodzaj")
+
+        assert problem is not None
+        assert (problem.blokuje_zamkniecie, problem.blokuje_wysylke, problem.obchodzalna) == (False, False, False)
+        assert f"miesiącu {miesiac}" in problem.rozwiazanie
+        assert "art. 22 ust. 7c" in problem.rozwiazanie
+        assert "art. 22 ust. 7d" in problem.rozwiazanie
+        assert "nie cofnie" in problem.rozwiazanie
+        inny = "2026-10" if miesiac == "2026-12" else "2026-12"
+        assert _problem(cfg, conn, inny, "FK/2026/11", "zakup_korekta_zly_rodzaj") is None
+    finally:
+        conn.close()
+
+
+def test_zaliczka_spolki_z_ksef_idzie_na_konto_zaliczek_a_problem_miesiaca_podaje_konto_zaliczek(spolka):
+    """Spółka: zaliczka `Zal` z pull jest niezaksięgowana, więc kontrola miesiąca zgłasza ją z poleceniem. Polecenie
+    podaje `--konto-zaliczek`, nie `--konto-kosztu`. Po zadekretowaniu z kontem 240 saldo 240 = 1000,00, saldo 222 = 230,00,
+    na 402 zero, jeden wiersz rejestru VAT z K_43 = 230,00, a problem znika."""
+    cfg, conn = spolka.cfg, spolka.conn
+    _pobierz_zaliczki(cfg)
+    zal_id = _id_faktury(conn, _KSEF_ZAL)
+    assert _rodzaj(conn, zal_id) == "ZAL"
+
+    problem = _problem(cfg, conn, "2026-10", "ZAL/2026/10", "zakup_niezaksiegowany")
+    assert problem is not None
+    assert "--konto-zaliczek" in problem.rozwiazanie
+    assert "--konto-kosztu" not in problem.rozwiazanie
+
+    _zadekretuj_zaliczke(cfg, conn, zal_id, konto_zaliczek="240")
+
+    assert (_saldo(conn, "240"), _saldo(conn, "222"), _obroty(conn, "402")) == (
+        Decimal("1000.00"), Decimal("230.00"), (Decimal("0"), Decimal("0")),
+    )
+    assert [Decimal(w[0]) for w in conn.execute(
+        "SELECT k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (zal_id,)
+    ).fetchall()] == [Decimal("230.00")]
+    assert _problem(cfg, conn, "2026-10", "ZAL/2026/10", "zakup_niezaksiegowany") is None
+
+
+def test_wyjscie_bez_xml_dla_zaliczki_podaje_konto_zaliczek(spolka):
+    """Droga bez XML dla zaliczki (ZAL) każe podać `--konto-zaliczek`, nie `--konto-kosztu`. Funkcja opisuje drogę
+    niezależnie od tego, czy XML jest: zaliczka nie ma dnia wykonania, więc jej koszt wiąże się z wystawieniem."""
+    cfg, conn = spolka.cfg, spolka.conn
+    _pobierz_zaliczki(cfg)
+    zal_id = _id_faktury(conn, _KSEF_ZAL)
+    zal = next(w for w in ksef_widok.faktury_zakupu_roku(conn, 2026) if w.id == zal_id)
+
+    tekst = uslugi_ksiegi.wyjscie_bez_xml_zakupu(conn, zal)
+
+    assert "--konto-zaliczek" in tekst
+    assert "--konto-kosztu" not in tekst
+
+
+def test_zaliczka_w_koszcie_spolki_znika_po_stornie_i_wraca_z_kontem_240(spolka):
+    """Wiersz zaliczki zapisany przed migracją 0488 ma rodzaj `Zal` (pisownia API) i jest zadekretowany na koszt 402.
+    Po migracji kontrola miesiąca zgłasza ten dekret z numerem i poleceniem storna oraz ponownego dekretu z `--konto-zaliczek`
+    i `--proporcja` przy częściowym odliczeniu. Storno zeruje 402, 222 i 240, a ponowny dekret z kontem 240 daje
+    240 = 1000,00, 222 = 230,00 i jeden wiersz rejestru VAT. Liczby ręcznie: 1000,00 netto, 230,00 VAT, 1230,00 brutto."""
+    cfg, conn = spolka.cfg, spolka.conn
+    _pobierz_zaliczki(cfg)
+    zal_id = _id_faktury(conn, _KSEF_ZAL)
+    conn.execute("UPDATE faktura_zakupu SET rodzaj_faktury = 'Zal' WHERE id = ?", (zal_id,))
+    conn.commit()
+    uslugi_ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("zakup zaliczki w koszcie"),
+        faktura_id=zal_id,
+        konto_kosztu="402",
+        termin=date(2026, 11, 15),
+        odliczenie="pelne",
+        proporcja=None,
+        srodek_trwaly=False,
+    )
+    assert (_saldo(conn, "402"), _saldo(conn, "222"), _saldo(conn, "240")) == (
+        Decimal("1000.00"), Decimal("230.00"), Decimal("0"),
+    )
+
+    conn.executescript(_MIGRACJA_0488.read_text(encoding="utf-8"))
+    dekret_id = conn.execute(
+        "SELECT json_extract(dane_po, '$.dekret_id') FROM dziennik_zdarzen "
+        "WHERE operacja = 'ksef_rodzaj_poprawiony' AND encja_id = ?",
+        (zal_id,),
+    ).fetchone()[0]
+    assert dekret_id is not None
+
+    problem = _problem(cfg, conn, "2026-10", "ZAL/2026/10", "zakup_zaliczka_w_koszcie")
+    assert problem is not None
+    assert (problem.blokuje_zamkniecie, problem.blokuje_wysylke, problem.obchodzalna) == (True, False, True)
+    assert f"dekret {dekret_id}" in problem.opis
+    assert "Stornuj dekret" in problem.rozwiazanie
+    assert "--konto-zaliczek" in problem.rozwiazanie
+    assert "--proporcja" in problem.rozwiazanie
+    assert "--podstawa-czesciowego" in problem.rozwiazanie
+
+    uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("storno zaliczki w koszcie"),
+        dekret_id=dekret_id,
+        data_zaksiegowania=date(2026, 10, 31),
+        opis="zaliczka w koszcie",
+    )
+    assert (_saldo(conn, "402"), _saldo(conn, "222"), _saldo(conn, "240")) == (
+        Decimal("0"), Decimal("0"), Decimal("0"),
+    )
+    assert _problem(cfg, conn, "2026-10", "ZAL/2026/10", "zakup_zaliczka_w_koszcie") is None
+
+    _zadekretuj_zaliczke(cfg, conn, zal_id, konto_zaliczek="240")
+
+    assert (_saldo(conn, "402"), _saldo(conn, "240"), _saldo(conn, "222")) == (
+        Decimal("0"), Decimal("1000.00"), Decimal("230.00"),
+    )
+    assert [Decimal(w[0]) for w in conn.execute(
+        "SELECT k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (zal_id,)
+    ).fetchall()] == [Decimal("230.00")]
+
+
+def test_korekta_zaliczki_w_koszcie_spolki_podpowiada_storno_bez_konta_zaliczek(spolka):
+    """KOR_ZAL nie ma dekretu zaliczkowego, więc rozwiązanie to storno i droga ręczna. Nie wolno w nim `--konto-zaliczek`
+    ani `--zaliczka`, a wiersz rejestru VAT zostaje po stornie: rozwiązanie mówi, że VAT nie wchodzi drugi raz."""
+    cfg, conn = spolka.cfg, spolka.conn
+    _pobierz_zaliczki(cfg)
+    kor_id = _id_faktury(conn, _KSEF_KOR_ZAL)
+    conn.execute("UPDATE faktura_zakupu SET rodzaj_faktury = 'KorZal' WHERE id = ?", (kor_id,))
+    conn.commit()
+    uslugi_ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta zaliczki w koszcie"),
+        faktura_id=kor_id,
+        konto_kosztu="402",
+        termin=date(2026, 12, 15),
+        odliczenie="pelne",
+        proporcja=None,
+        srodek_trwaly=False,
+    )
+    conn.executescript(_MIGRACJA_0488.read_text(encoding="utf-8"))
+    dekret_id, okres = conn.execute(
+        "SELECT json_extract(z.dane_po, '$.dekret_id'), substr(d.data_operacji, 1, 7) FROM dziennik_zdarzen AS z "
+        "JOIN dekret AS d ON d.id = json_extract(z.dane_po, '$.dekret_id') "
+        "WHERE z.operacja = 'ksef_rodzaj_poprawiony' AND z.encja_id = ?",
+        (kor_id,),
+    ).fetchone()
+
+    problem = _problem(cfg, conn, okres, "FK/2026/11", "zakup_zaliczka_w_koszcie")
+
+    assert problem is not None
+    assert f"dekret {dekret_id}" in problem.opis
+    assert "Stornuj dekret" in problem.rozwiazanie
+    assert "Droga ręczna" in problem.rozwiazanie
+    assert "drugi raz" in problem.rozwiazanie
+    assert "--konto-zaliczek" not in problem.rozwiazanie
+    assert "--zaliczka" not in problem.rozwiazanie
+
+
+def test_korekta_zaliczki_spolki_z_ksef_jest_odmowa_bez_zmiany_sald(spolka):
+    """Korekta zaliczki `KorZal` -500,00 zł netto w spółce odmawia kodem `ksiegi.zakup_korekta_zaliczki_nieobslugiwana`.
+    Salda 240 i 222 zostają takie jak po zaliczce: 1000,00 i 230,00, na 402 zero."""
+    cfg, conn = spolka.cfg, spolka.conn
+    _pobierz_zaliczki(cfg)
+    zal_id = _id_faktury(conn, _KSEF_ZAL)
+    kor_id = _id_faktury(conn, _KSEF_KOR_ZAL)
+    _zadekretuj_zaliczke(cfg, conn, zal_id, konto_zaliczek="240")
+
+    with pytest.raises(KsiegiError) as blad:
+        _zadekretuj_zaliczke(cfg, conn, kor_id, konto_zaliczek="240")
+
+    assert blad.value.kod == "ksiegi.zakup_korekta_zaliczki_nieobslugiwana"
+    assert (_saldo(conn, "240"), _saldo(conn, "222"), _obroty(conn, "402")) == (
+        Decimal("1000.00"), Decimal("230.00"), (Decimal("0"), Decimal("0")),
+    )
+
+
+def test_rozwiazanie_zaliczki_w_koszcie_zalezy_od_rodzaju_i_waluty():
+    """Tekst rozwiązania dla dekretu zaliczki w kosztach. ZAL: ponowny dekret z `--konto-zaliczek` i odliczeniem częściowym
+    z `--proporcja` i `--podstawa-czesciowego`. KOR_ZAL: storno i droga ręczna, bez ponownego dekretu. Zaliczka w walucie
+    obcej: program jej nie zadekretuje na konto zaliczek, więc tekst nie każe stornować."""
+    tekst_zal = uslugi_rozliczenie._rozwiazanie_zaliczki_w_koszcie(
+        None, faktura_id=5, rodzaj="ZAL", waluta="PLN", dekret_id=7
+    )
+    assert "--konto-zaliczek" in tekst_zal
+    assert "--proporcja" in tekst_zal
+    assert "--podstawa-czesciowego" in tekst_zal
+    assert "--zaliczka 5" in tekst_zal
+
+    tekst_kor = uslugi_rozliczenie._rozwiazanie_zaliczki_w_koszcie(
+        None, faktura_id=5, rodzaj="KOR_ZAL", waluta="PLN", dekret_id=7
+    )
+    assert "Stornuj dekret: `ksiegi dekret storno --dekret 7" in tekst_kor
+    assert "--konto-zaliczek" not in tekst_kor
+    assert "--zaliczka" not in tekst_kor
+    assert "drugi raz" in tekst_kor
+
+    tekst_eur = uslugi_rozliczenie._rozwiazanie_zaliczki_w_koszcie(
+        None, faktura_id=5, rodzaj="ZAL", waluta="EUR", dekret_id=7
+    )
+    assert "Stornuj" not in tekst_eur
+    assert "w walucie obcej" in tekst_eur
+
+
+def test_podsumowanie_pobrania_pokazuje_fakture_nieznanego_rodzaju():
+    """Ekran i strona pokazują fakturę o nieznanym rodzaju osobno od konfliktów rejestru, z numerem KSeF i powodem."""
+    opis = "1111111111-N1: KSeF podał nieznany rodzaj faktury 'Nowy'; faktura nie trafiła do bazy."
+    wynik = {
+        "nowe": [], "kwarantanna": [], "konflikty_rejestru": [], "skrot_niezgodny": [], "naprawione": [],
+        "naprawa_bledy": [], "ostrzezenia_bezpieczenstwa": [], "zbiorcze_bledy": [], "nieznany_rodzaj": [opis],
+    }
+
+    linie = podsumuj("ksef_pull", wynik)
+
+    assert "Nieznany rodzaj faktury (nie wstawiono): 1." in linie
+    assert "Konflikt z rejestrem dokumentów (nie wstawiono): 0." in linie
+    assert f"NIEZNANY RODZAJ {opis}" in linie
+
+
 @pytest.mark.parametrize(
     "przyczyna, miesiac, kol15_korekty, kol11_korekty",
     [
@@ -246,7 +547,7 @@ def test_zaliczka_i_korekta_zaliczki_jdg_ida_w_koszt_i_przychod_wedlug_miesiaca(
     """Zaliczka `Zal` z KSeF wchodzi w KPiR jak zwykły zakup w miesiącu wystawienia (2026-10): kol. 15 = 1000,00,
     K_43 = 230,00. Korekta zaliczki `KorZal` -500,00 netto z przyczyną `pozostale` wchodzi w grudzień bez innych kosztów
     tego miesiąca: kol. 15 = 0,00, nadwyżka 500,00 to kol. 11, a K_43 = -115,00."""
-    _pobierz_zaliczke_i_korekte(cfg)
+    _pobierz_zaliczki(cfg)
     conn = _przygotuj_ksiegi(cfg)
     try:
         zal_id = _id_faktury(conn, _KSEF_ZAL)
