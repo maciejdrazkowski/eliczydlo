@@ -25,7 +25,6 @@ from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
-from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
 from eliczydlo.uslugi.wejscie import operacja
 
 ENCJA = "zdarzenie_podmiotu"
@@ -285,10 +284,16 @@ def wycofaj(conn: sqlite3.Connection, *, wpis_id: int, kontekst: Kontekst) -> No
         )
 
 
+def kod_pkd(cfg: Konfiguracja) -> str:
+    """Kod PKD z `config.toml` [firma], bez odczytu pliku i bez skrótu. Skrzynka i potwierdzenie PKD
+    czytają kod z konfiguracji w pamięci, więc działają również bez pliku na dysku."""
+    return str(cfg.dane_surowe.get("firma", {}).get("pkd", "")).strip()
+
+
 def potwierdz_pkd(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> PotwierdzeniePkd:
     """Zapisuje potwierdzenie, że firma ma kod PKD 2025 z konfiguracji.
     Bez kodu w konfiguracji nie ma czego potwierdzać: odmowa."""
-    pkd = uslugi_ustawienia.dane_firmy(cfg).pkd.strip()
+    pkd = kod_pkd(cfg)
     if not pkd:
         raise NieprawidloweDaneError(
             "W config.toml [firma] pkd jest puste. Wpisz kod PKD 2025 firmy, zanim go potwierdzisz.",
@@ -307,7 +312,7 @@ def potwierdz_pkd(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kont
 def pkd_potwierdzony(cfg: Konfiguracja, conn: sqlite3.Connection) -> bool:
     """Czy kod PKD z konfiguracji został potwierdzony w dzienniku. Pusty kod
     nie jest potwierdzony."""
-    pkd = uslugi_ustawienia.dane_firmy(cfg).pkd.strip()
+    pkd = kod_pkd(cfg)
     if not pkd:
         return False
     return any(
