@@ -1008,3 +1008,146 @@ def test_bez_stawki_bez_kosztu_w_okresie_nie_zatrzymuje_korekty(spolka) -> None:
     )
 
     assert korekty == ()
+
+
+# ---------------------------------------------------------------------
+# Umorzenie sprzed ksiąg: składnik przyjęty przed pierwszym okresem
+# ---------------------------------------------------------------------
+
+
+def test_umorzenie_sprzed_ksiag_zdejmuje_lata_przed_okresem(spolka) -> None:
+    """Środek 12 000 zł przyjęty 15.01.2025, księgi od 01.01.2027, stawka bilansowa 0,10 i umorzenie sprzed ksiąg
+    2 400 zł. Ręcznie: 12 000 × 10 % = 1 200 zł rocznie, czyli 100,00 zł miesięcznie. Do rozłożenia zostaje
+    12 000 − 2 400 = 9 600 zł, czyli 96 rat po 100,00 zł od stycznia 2027 (pierwszy miesiąc okresu), a nie od lutego
+    2025. Ostatnia rata wypada w grudniu 2034 (96 miesięcy od stycznia 2027)."""
+    conn, _okres = spolka
+    srodek = _przyjmij_skladnik(conn, data_przyjecia=date(2025, 1, 15), wartosc=Decimal("12000.00"))
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn,
+        kontekst=kontekst_testowy("stawka i umorzenie"),
+        srodek_trwaly_id=srodek,
+        stawka=Decimal("0.10"),
+        umorzenie_poczatkowe=Decimal("2400.00"),
+    )
+
+    bilansowe = [r for r in ksiegi_amortyzacja.plan_amortyzacji(conn, srodek) if r.kwota_bilansowa > 0]
+    assert len(bilansowe) == 96
+    assert bilansowe[0].miesiac == "2027-01"
+    assert bilansowe[-1].miesiac == "2034-12"
+    assert {r.kwota_bilansowa for r in bilansowe} == {Decimal("100.00")}
+    assert sum((r.kwota_bilansowa for r in bilansowe), Decimal("0")) == Decimal("9600.00")
+
+
+def test_umorzenie_nie_zmienia_planu_podatkowego(spolka) -> None:
+    """Ta sama kwota umorzenia nie wchodzi do planu podatkowego: stawka podatkowa 20 % od 12 000 zł daje 200,00 zł
+    miesięcznie od lutego 2025, tak jak bez wpisu. Ręcznie: 12 000 × 20 % / 12 = 200,00 zł."""
+    conn, _okres = spolka
+    srodek = _przyjmij_skladnik(conn, data_przyjecia=date(2025, 1, 15), wartosc=Decimal("12000.00"))
+    bez_wpisu = [r.kwota_podatkowa for r in ksiegi_amortyzacja.plan_amortyzacji(conn, srodek) if r.kwota_podatkowa > 0]
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn,
+        kontekst=kontekst_testowy("stawka i umorzenie"),
+        srodek_trwaly_id=srodek,
+        stawka=Decimal("0.10"),
+        umorzenie_poczatkowe=Decimal("2400.00"),
+    )
+    z_wpisem = [r.kwota_podatkowa for r in ksiegi_amortyzacja.plan_amortyzacji(conn, srodek) if r.kwota_podatkowa > 0]
+    assert z_wpisem == bez_wpisu
+    assert bez_wpisu[0] == Decimal("200.00")
+
+
+def test_skladnik_sprzed_ksiag_bez_umorzenia_odmawia_stawki_i_odpisu(spolka) -> None:
+    """Składnik przyjęty 15.01.2025 wymaga umorzenia sprzed ksiąg. Bez niego stawka się nie zapisuje i zostaje pusta.
+    Składnik, który ma stawkę wpisaną przed tą zmianą, nie dostaje odpisu: odmowa przed zapisem, bez wiersza odpisu."""
+    conn, _okres = spolka
+    srodek = _przyjmij_skladnik(conn, data_przyjecia=date(2025, 1, 15))
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+            conn,
+            kontekst=kontekst_testowy("stawka bez umorzenia"),
+            srodek_trwaly_id=srodek,
+            stawka=Decimal("0.10"),
+        )
+    assert blad.value.kod == "ksiegi.umorzenie_poczatkowe_brak"
+    stan = conn.execute(
+        "SELECT stawka_amortyzacji_bilansowa, umorzenie_bilansowe_poczatkowe FROM srodek_trwaly WHERE id = ?",
+        (srodek,),
+    ).fetchone()
+    assert tuple(stan) == (None, None)
+
+    conn.execute("UPDATE srodek_trwaly SET stawka_amortyzacji_bilansowa = '0.10' WHERE id = ?", (srodek,))
+    conn.commit()
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_amortyzacja.zaksieguj_odpis(conn, srodek_trwaly_id=srodek, miesiac="2027-01")
+    assert blad.value.kod == "ksiegi.umorzenie_poczatkowe_brak"
+    assert conn.execute("SELECT COUNT(*) FROM odpis_amortyzacyjny").fetchone()[0] == 0
+
+
+def test_skladnik_przyjety_w_grudniu_przed_okresem_nie_wymaga_umorzenia(spolka) -> None:
+    """Pierwsza rata składnika przyjętego 15.12.2026 wypada w styczniu 2027, czyli w pierwszym miesiącu ksiąg.
+    Nic sprzed ksiąg nie ma, więc umorzenie nie jest wymagane i stawka zapisuje się bez niego."""
+    conn, _okres = spolka
+    srodek = _przyjmij_skladnik(conn, data_przyjecia=date(2026, 12, 15))
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn,
+        kontekst=kontekst_testowy("stawka bez umorzenia"),
+        srodek_trwaly_id=srodek,
+        stawka=Decimal("0.10"),
+    )
+    stan = conn.execute(
+        "SELECT stawka_amortyzacji_bilansowa, umorzenie_bilansowe_poczatkowe FROM srodek_trwaly WHERE id = ?",
+        (srodek,),
+    ).fetchone()
+    assert tuple(stan) == ("0.10", None)
+
+
+def test_umorzenie_poza_przedzialem_odmawia_a_puste_zostawia_zapisane(spolka) -> None:
+    """Umorzenie to przedział od 0 do wartości początkowej 12 000 zł. Ujemne i 12 000,01 zł odmawiają przed zapisem.
+    Ponowna zmiana stawki bez podania umorzenia zostawia wpisane 2 400,00 zł i zapisuje się w dzienniku z obiema
+    wartościami."""
+    conn, _okres = spolka
+    srodek = _przyjmij_skladnik(conn, data_przyjecia=date(2025, 1, 15), wartosc=Decimal("12000.00"))
+    for zle in (Decimal("-1.00"), Decimal("12000.01")):
+        with pytest.raises(KsiegiError) as blad:
+            uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+                conn,
+                kontekst=kontekst_testowy("umorzenie poza przedziałem"),
+                srodek_trwaly_id=srodek,
+                stawka=Decimal("0.10"),
+                umorzenie_poczatkowe=zle,
+            )
+        assert blad.value.kod == "ksiegi.umorzenie_poczatkowe_poza_przedzialem"
+
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn,
+        kontekst=kontekst_testowy("umorzenie"),
+        srodek_trwaly_id=srodek,
+        stawka=Decimal("0.10"),
+        umorzenie_poczatkowe=Decimal("2400.00"),
+    )
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn,
+        kontekst=kontekst_testowy("zmiana stawki bez umorzenia"),
+        srodek_trwaly_id=srodek,
+        stawka=Decimal("0.12"),
+    )
+    stan = conn.execute(
+        "SELECT umorzenie_bilansowe_poczatkowe FROM srodek_trwaly WHERE id = ?", (srodek,)
+    ).fetchone()
+    assert tuple(stan) == ("2400.00",)
+    zdarzenie = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'ustalenie_stawki_amortyzacji_bilansowej' "
+        "ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    assert '"umorzenie_bilansowe_poczatkowe": "2400.00"' in zdarzenie[0]
+
+
+def test_umorzenie_nie_jest_wymagane_bez_zadnego_okresu(tmp_path: Path) -> None:
+    """Baza bez okresu obrotowego: nie ma pierwszego miesiąca ksiąg, więc nie ma z czym porównać przyjęcia.
+    Ręcznie: składnik z 15.01.2025 bez okresu nie wymaga umorzenia."""
+    conn = db.polacz(tmp_path / "bez_okresu.db")
+    db.migruj(conn)
+    try:
+        assert ksiegi_amortyzacja._umorzenie_wymagane(conn, date(2025, 1, 15)) is False
+    finally:
+        conn.close()

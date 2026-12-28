@@ -112,13 +112,54 @@ def _skladnik(conn: sqlite3.Connection, srodek_trwaly_id: int) -> sqlite3.Row:
     return wiersz
 
 
+def _pierwszy_miesiac_okresu(conn: sqlite3.Connection) -> str | None:
+    """'YYYY-MM' początku pierwszego okresu obrotowego, a `None`, gdy okresu jeszcze nie ma."""
+    wiersz = conn.execute("SELECT MIN(data_od) FROM okres_obrotowy").fetchone()
+    if wiersz is None or wiersz[0] is None:
+        return None
+    return str(wiersz[0])[:7]
+
+
+def _umorzenie_wymagane(conn: sqlite3.Connection, data_przyjecia: date) -> bool:
+    """Czy składnik przyjęty przed pierwszym okresem musi mieć wpisane umorzenie sprzed ksiąg.
+
+    Pierwsza rata wypada w miesiącu po przyjęciu. Gdy ten miesiąc jest przed początkiem pierwszego okresu, odpisy
+    z tamtych lat stoją poza księgami i plan bilansowy nie może ich pominąć. Bez okresu nie ma czego porównać."""
+    pierwszy_okres = _pierwszy_miesiac_okresu(conn)
+    if pierwszy_okres is None:
+        return False
+    return miesiac_pierwszej_raty(data_przyjecia) < pierwszy_okres
+
+
+def _wymagaj_umorzenia(conn: sqlite3.Connection, wiersz: sqlite3.Row) -> None:
+    """Odmowa przed zapisem, gdy składnik wymaga umorzenia sprzed ksiąg, a pole jest puste.
+
+    Składnik ze stawką wpisaną przed tą zmianą też odmawia odpisu, bo bez umorzenia plan bilansowy zaniża jego
+    zużycie w księgach."""
+    if wiersz["umorzenie_bilansowe_poczatkowe"] is not None:
+        return
+    if not _umorzenie_wymagane(conn, date.fromisoformat(str(wiersz["data_przyjecia"]))):
+        return
+    raise KsiegiError(
+        f"Składnik {wiersz['id']} („{wiersz['nazwa']}”) został przyjęty przed pierwszym okresem obrotowym, więc "
+        "ma odpisy sprzed ksiąg, których program nie zna. Wpisz umorzenie na dzień przejęcia do ksiąg, "
+        "także zero, jeśli nie było odpisów.",
+        kod="ksiegi.umorzenie_poczatkowe_brak",
+    )
+
+
 def ustal_stawke_bilansowa(
     conn: sqlite3.Connection,
     *,
     srodek_trwaly_id: int,
     stawka: Decimal,
+    umorzenie_poczatkowe: Decimal | None = None,
 ) -> None:
     """Wpisuje składnikowi roczną stawkę amortyzacji BILANSOWEJ.
+
+    `umorzenie_poczatkowe` to umorzenie składnika na dzień przejęcia do ksiąg (od 0 do wartości początkowej). `None`
+    zostawia wpisaną wartość. Gdy składnik przyjęto przed pierwszym okresem i wartości jeszcze nie ma, stawka też
+    się nie zapisze: bez umorzenia plan bilansowy byłby zawyżony.
 
     Osobne polecenie, a nie parametr przyjęcia składnika: przyjęcie do
     ewidencji jest czynnością wspólną obu torów (ta sama tabela, ten sam
@@ -141,17 +182,42 @@ def ustal_stawke_bilansowa(
     with transakcja(conn):
         wiersz = _skladnik(conn, srodek_trwaly_id)
         przed = wiersz["stawka_amortyzacji_bilansowa"]
+        umorzenie_przed = wiersz["umorzenie_bilansowe_poczatkowe"]
+        umorzenie_po = umorzenie_przed
+        if umorzenie_poczatkowe is not None:
+            wartosc = Decimal(str(wiersz["wartosc_poczatkowa"]))
+            if not (_ZERO <= umorzenie_poczatkowe <= wartosc):
+                raise KsiegiError(
+                    f"Umorzenie sprzed ksiąg {umorzenie_poczatkowe} jest poza przedziałem od 0 do wartości "
+                    f"początkowej {wartosc}. Nie może być większe niż to, co składnik kosztował.",
+                    kod="ksiegi.umorzenie_poczatkowe_poza_przedzialem",
+                )
+            umorzenie_po = str(umorzenie_poczatkowe)
+        if umorzenie_po is None and _umorzenie_wymagane(
+            conn, date.fromisoformat(str(wiersz["data_przyjecia"]))
+        ):
+            raise KsiegiError(
+                f"Składnik {srodek_trwaly_id} („{wiersz['nazwa']}”) został przyjęty przed pierwszym okresem obrotowym, "
+                "więc stawka nie zapisze się bez umorzenia sprzed ksiąg. Wpisz je, także zero, jeśli nie było odpisów.",
+                kod="ksiegi.umorzenie_poczatkowe_brak",
+            )
         conn.execute(
-            "UPDATE srodek_trwaly SET stawka_amortyzacji_bilansowa = ? WHERE id = ?",
-            (str(stawka), srodek_trwaly_id),
+            "UPDATE srodek_trwaly SET stawka_amortyzacji_bilansowa = ?, umorzenie_bilansowe_poczatkowe = ? WHERE id = ?",
+            (str(stawka), umorzenie_po, srodek_trwaly_id),
         )
         core_dziennik.zapisz(
             conn,
             operacja="ustalenie_stawki_amortyzacji_bilansowej",
             encja="srodek_trwaly",
             encja_id=srodek_trwaly_id,
-            dane_przed={"stawka_amortyzacji_bilansowa": przed},
-            dane_po={"stawka_amortyzacji_bilansowa": str(stawka)},
+            dane_przed={
+                "stawka_amortyzacji_bilansowa": przed,
+                "umorzenie_bilansowe_poczatkowe": umorzenie_przed,
+            },
+            dane_po={
+                "stawka_amortyzacji_bilansowa": str(stawka),
+                "umorzenie_bilansowe_poczatkowe": umorzenie_po,
+            },
         )
 
 
@@ -234,6 +300,7 @@ def _plan_bilansowy(
     stawka_roczna: Decimal | None,
     pierwszy: str,
     zaksiegowane: Mapping[str, Decimal],
+    umorzenie: Decimal | None = None,
 ) -> dict[str, Decimal]:
     """Miesiąc → rata bilansowa: raty już zaksięgowane z kwotą z ksiąg, a reszta
     wartości rozbłożona stawką bilansową na miesiące bez odpisu.
@@ -243,11 +310,15 @@ def _plan_bilansowy(
     stanowi stawka. Ostatnia rata jest RESZTĄ, nie pełną ratą: suma odpisów nie może
     przekroczyć wartości początkowej, bo składnik zamortyzowany ponad swoją wartość jest
     kosztem wziętym z niczego. Stawka `None` (brak polityki bilansowej) nie daje nowych rat,
-    ale zaksięgowane odpisy zostają w planie: stoją w księgach niezależnie od stawki."""
+    ale zaksięgowane odpisy zostają w planie: stoją w księgach niezależnie od stawki.
+
+    `umorzenie` to kwota sprzed ksiąg: odejmuje się ją od wartości, a `pierwszy` wskazuje już pierwszy miesiąc po
+    początku ksiąg, bo wcześniejsze raty są w tym umorzeniu."""
     wynik = dict(zaksiegowane)
     if stawka_roczna is None:
         return wynik
-    pozostalo = wartosc_poczatkowa - sum(zaksiegowane.values(), _ZERO)
+    sprzed_ksiag = _ZERO if umorzenie is None else umorzenie
+    pozostalo = wartosc_poczatkowa - sprzed_ksiag - sum(zaksiegowane.values(), _ZERO)
     if pozostalo <= _ZERO:
         return wynik
     rok, miesiac = int(pierwszy[:4]), int(pierwszy[5:7])
@@ -345,11 +416,22 @@ def plan_amortyzacji(
             (srodek_trwaly_id,),
         ).fetchall()
     }
+    # Umorzenie sprzed ksiąg zdejmuje z planu lata przed początkiem ksiąg: raty zaczynają się od pierwszego miesiąca
+    # pierwszego okresu, a jeśli składnik przyjęto później, od jego pierwszej raty.
+    umorzenie_sprzed = wiersz["umorzenie_bilansowe_poczatkowe"]
+    pierwszy_bilansowy = pierwszy
+    umorzenie: Decimal | None = None
+    if umorzenie_sprzed is not None:
+        umorzenie = Decimal(str(umorzenie_sprzed))
+        pierwszy_okres = _pierwszy_miesiac_okresu(conn)
+        if pierwszy_okres is not None:
+            pierwszy_bilansowy = max(pierwszy, pierwszy_okres)
     plan_bilansowy = _plan_bilansowy(
         wartosc,
         bilansowa,
-        pierwszy,
+        pierwszy_bilansowy,
         {m: Decimal(str(w["kwota"])) for m, w in zaksiegowane.items()},
+        umorzenie,
     )
     # Zmiana stawki na rok (art. 22i ust. 9 PIT, art. 16i ust. 9 CIT) dotyczy wyłącznie
     # podatkowej; bilansowa stawka roku nie ma wyjątków.
@@ -434,6 +516,7 @@ def zaksieguj_odpis(
     """
     with transakcja(conn):
         wiersz = _skladnik(conn, srodek_trwaly_id)
+        _wymagaj_umorzenia(conn, wiersz)
         _, bilansowa = _stawki(wiersz)
         if bilansowa is None:
             raise KsiegiError(

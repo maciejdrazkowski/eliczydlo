@@ -144,6 +144,12 @@ _POLA_BILANS = (Pole("opis_bilansu", "Opis bilansu", "pusty: „Bilans otwarcia�
 _POLA_STAWKA = (
     Pole("srodek_trwaly_id_tekst", "ID składnika", "numer z ewidencji środków trwałych"),
     Pole("stawka_tekst", "Stawka roczna", "ułamek: 0,20 znaczy 20 % rocznie"),
+    Pole(
+        "umorzenie_poczatkowe_tekst",
+        "Umorzenie sprzed ksiąg",
+        "wymagane, gdy składnik przyjęto przed pierwszym okresem; 0, gdy odpisów nie było",
+        opcjonalne=True,
+    ),
 )
 #: Uzupełnienie dowodu dekretu zatwierdzonego. Wszystkie trzy pola są wymagane: brak typu albo numeru to odmowa.
 _POLA_DOWOD = (

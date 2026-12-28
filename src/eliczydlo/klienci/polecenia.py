@@ -11202,15 +11202,19 @@ def ustal_stawke_amortyzacji_bilansowej(
     kontekst: Kontekst,
     srodek_trwaly_id_tekst: str,
     stawka_tekst: str,
+    umorzenie_poczatkowe_tekst: str = "",
 ) -> None:
     """Roczna stawka amortyzacji BILANSOWEJ składnika; ten sam zapis co `ksiegi amortyzacja stawka`.
 
-    Stawka ułamkowa: 0,20 znaczy 20 % rocznie. Program nie podstawia tu stawki podatkowej."""
+    Stawka ułamkowa: 0,20 znaczy 20 % rocznie. Program nie podstawia tu stawki podatkowej. Pusty tekst umorzenia
+    zostawia zapisaną wartość; pierwszy wpis przy składniku sprzed ksiąg musi być podany."""
+    umorzenie = umorzenie_poczatkowe_tekst.strip()
     uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
         conn,
         kontekst=kontekst,
         srodek_trwaly_id=_liczba_ksiegi(srodek_trwaly_id_tekst, "składnik"),
         stawka=parsuj_kwote(_wymagany(stawka_tekst, "stawka roczna")),
+        umorzenie_poczatkowe=None if umorzenie == "" else parsuj_kwote(umorzenie),
     )
 
 

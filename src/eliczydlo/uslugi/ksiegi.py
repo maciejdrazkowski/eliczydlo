@@ -1438,15 +1438,19 @@ def ustal_stawke_amortyzacji_bilansowej(
     kontekst: Kontekst,
     srodek_trwaly_id: int,
     stawka: Decimal,
+    umorzenie_poczatkowe: Decimal | None = None,
 ) -> None:
-    """Wpisuje składnikowi roczną stawkę amortyzacji BILANSOWEJ.
+    """Wpisuje składnikowi roczną stawkę amortyzacji BILANSOWEJ i, gdy podano, umorzenie sprzed ksiąg.
 
     Program nie podstawia jej ze stawki podatkowej, choćby polityka
     rachunkowości spółki kazała wpisać tę samą liczbę —
-    równość obu stawek jest daną, a nie regułą kodu."""
+    równość obu stawek jest daną, a nie regułą kodu. Umorzenia także nie podstawia."""
     with operacja(conn, kontekst):
         ksiegi_amortyzacja.ustal_stawke_bilansowa(
-            conn, srodek_trwaly_id=srodek_trwaly_id, stawka=stawka
+            conn,
+            srodek_trwaly_id=srodek_trwaly_id,
+            stawka=stawka,
+            umorzenie_poczatkowe=umorzenie_poczatkowe,
         )
 
 

@@ -397,15 +397,23 @@ def stawka(
     token_operacji: str = Form(""),
     srodek: str = Form(""),
     stawka: str = Form(""),
+    umorzenie_poczatkowe_tekst: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
-        uzupelnij({"ID składnika": srodek, "stawka roczna": stawka})
+        uzupelnij(
+            {
+                "ID składnika": srodek,
+                "stawka roczna": stawka,
+                "umorzenie sprzed ksiąg": umorzenie_poczatkowe_tekst,
+            }
+        )
         polecenia.ustal_stawke_amortyzacji_bilansowej(
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: stawka amortyzacji bilansowej składnika {srodek.strip()}"),
             srodek_trwaly_id_tekst=srodek,
             stawka_tekst=stawka,
+            umorzenie_poczatkowe_tekst=umorzenie_poczatkowe_tekst,
         )
         return f"Stawka amortyzacji bilansowej składnika {srodek.strip()} zapisana."
 

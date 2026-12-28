@@ -112,6 +112,7 @@
     {% call formularz("/ksiegi/dziennik/stawka", "wynik-stawka", token_stawka, "Zapisz stawkę") %}
       {{ pole("srodek", "ID składnika", typ="number", podpowiedz="numer z ewidencji środków trwałych") }}
       {{ pole("stawka", "Stawka roczna", podpowiedz="np. 0,20", tryb="decimal") }}
+      {{ pole("umorzenie_poczatkowe_tekst", "Umorzenie sprzed ksiąg", podpowiedz="wymagane, gdy składnik przyjęto przed pierwszym okresem; 0, gdy odpisów nie było", tryb="decimal", wymagane=False) }}
     {% endcall %}
   </details>
 </section>

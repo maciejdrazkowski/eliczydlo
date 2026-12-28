@@ -2052,6 +2052,7 @@ def _polecenie_ksiegi_amortyzacja_stawka(args: argparse.Namespace) -> int:
         kontekst=_kontekst(cfg, f"ksiegi amortyzacja stawka {args.srodek}"),
         srodek_trwaly_id=args.srodek,
         stawka=parsuj_kwote(args.stawka),
+        umorzenie_poczatkowe=None if args.umorzenie_poczatkowe is None else parsuj_kwote(args.umorzenie_poczatkowe),
     )
     print(
         f"Składnik {args.srodek}: stawka amortyzacji BILANSOWEJ ustalona na "
@@ -21283,6 +21284,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "stawka", help="ustal roczną stawkę amortyzacji BILANSOWEJ składnika"
     )
     ksiegi_amortyzacja_stawka.add_argument("--srodek", type=int, required=True)
+    ksiegi_amortyzacja_stawka.add_argument(
+        "--umorzenie-poczatkowe",
+        default=None,
+        metavar="KWOTA",
+        help=(
+            "umorzenie składnika na dzień przejęcia do ksiąg, od 0 do wartości początkowej; wymagane, gdy składnik "
+            "przyjęto przed pierwszym okresem obrotowym, także 0, gdy odpisów nie było; bez podania zostaje zapisane"
+        ),
+    )
     ksiegi_amortyzacja_stawka.add_argument(
         "--stawka",
         required=True,
