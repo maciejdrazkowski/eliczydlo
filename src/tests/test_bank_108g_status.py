@@ -256,7 +256,7 @@ def test_cli_rozstrzygnij_zakup_wypisuje_uwage_108g(repo, capsys):
     conn.close()
 
     kod = main(
-        ["--config", str(repo / "config.toml"), "bank", "rozstrzygnij", "--pozycja", str(pozycja), "--faktura-zakup", str(faktura)]
+        ["--config", str(repo / "config.toml"), "bank", "rozstrzygnij", "--pozycja", str(pozycja), "--faktura-zakup", str(faktura), "--mpp", "nie"]
     )
 
     assert kod == 0
@@ -333,7 +333,13 @@ def test_usluga_rozstrzygniecia_zwraca_uwage_108g_dla_recznie_wskazanej_faktury(
     pozycja = _przelew(conn, "-24600.00", "Przelew bez numeru")
 
     wynik = uslugi_bank.zatwierdz_dopasowanie(
-        cfg, conn, pozycja, faktura_id=faktura, typ="zakup", kontekst=kontekst
+        cfg,
+        conn,
+        pozycja,
+        faktura_id=faktura,
+        typ="zakup",
+        zaplata_mpp=False,
+        kontekst=kontekst,
     )
 
     assert wynik.eksport == []
@@ -372,6 +378,7 @@ def test_rozstrzygniecie_zakupu_zwraca_uwage_108g_dla_klientow(conn, tmp_path):
         pozycja,
         faktura_id=faktura,
         typ="zakup",
+        zaplata_mpp=False,
         kontekst=kontekst_testowy("test 108g"),
     )
 
