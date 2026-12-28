@@ -874,13 +874,29 @@ def test_zakup_pominiety_nie_daje_roznicy_w_kpir(conn):
     assert _kpir(conn) == []
 
 
-def _srodek_przyjety(conn: sqlite3.Connection, faktura_id: int, data_przyjecia: str) -> None:
-    conn.execute(
+def _srodek_przyjety(
+    conn: sqlite3.Connection, faktura_id: int, data_przyjecia: str, *, wartosc: str = "775.80", oznaczona: bool = True
+) -> int:
+    """Środek z faktury zakupu o stawce 20 %. Faktura dostaje znacznik środka trwałego bez rejestru VAT, tak jak przy
+    przyjęciu z dokumentu; `oznaczona=False` zostawia go puste, żeby sprawdzić odmowę korekty."""
+    cur = conn.execute(
         "INSERT INTO srodek_trwaly (nazwa, kst, data_przyjecia, wartosc_poczatkowa, "
-        "stawka_amortyzacji_roczna, faktura_zakupu_id) VALUES ('Maszyna', '320', ?, '775.80', '0.20', ?)",
-        (data_przyjecia, faktura_id),
+        "stawka_amortyzacji_roczna, faktura_zakupu_id) VALUES ('Maszyna', '320', ?, ?, '0.20', ?)",
+        (data_przyjecia, wartosc, faktura_id),
     )
+    if oznaczona:
+        conn.execute("UPDATE faktura_zakupu SET srodek_trwaly_bez_rejestru = 1 WHERE id = ?", (faktura_id,))
     conn.commit()
+    return db.wymagany_lastrowid(cur)
+
+
+def _korekty(conn: sqlite3.Connection) -> list[tuple]:
+    """Kwota doliczona do środka i id środka z każdego wiersza różnicy (NULL, gdy środka nie korygowano)."""
+    return [tuple(w) for w in conn.execute("SELECT korekta_srodka, korekta_srodka_id FROM roznica_kursowa ORDER BY id")]
+
+
+def _wartosc_srodka(conn: sqlite3.Connection, srodek_id: int) -> str:
+    return conn.execute("SELECT wartosc_poczatkowa FROM srodek_trwaly WHERE id = ?", (srodek_id,)).fetchone()[0]
 
 
 def test_zakup_srodek_zaplata_w_dniu_przyjecia_odmawia(conn):
@@ -1468,12 +1484,12 @@ def test_popraw_do_zerowej_roznicy_zostaje_samo_storno(conn):
     ]
 
 
-def test_zakup_srodek_zaplata_przed_przyjeciem_po_zgodzie_daje_wiersz_bez_kpir(conn):
-    """Środek przyjęty 12.10, zapłata 783,00 zł też 12.10 za 180,00 EUR. Różnica 783,00 - 775,80 = 7,20 zł koryguje
-    cenę nabycia (art. 22g ust. 5), więc po jawnej zgodzie wiersz powstaje, a KPiR nie dostaje wpisu. Ostrzeżenie
-    podaje kwotę do doliczenia do ceny nabycia."""
+def test_zakup_srodek_zaplata_przed_przyjeciem_po_zgodzie_koryguje_wartosc_bez_kpir(conn):
+    """Środek przyjęty 12.10, zapłata 783,00 zł też 12.10 za 180,00 EUR. Różnica 783,00 - 775,80 = 7,20 zł jest doliczana
+    do wartości początkowej (art. 22g ust. 5), więc po jawnej zgodzie wiersz zapisuje kwotę korekty i id środka, KPiR
+    nie dostaje wpisu, a ostrzeżenia nie ma, bo nic nie zostaje do rozstrzygnięcia."""
     faktura_id = _faktura_zakupu_zagraniczna(conn)
-    _srodek_przyjety(conn, faktura_id, "2026-10-12")
+    srodek_id = _srodek_przyjety(conn, faktura_id, "2026-10-12")
     pozycja_id = _pozycja(conn, kwota="-783.00", data="2026-10-12", opis="Zaplata DA-0001")
 
     ostrzezenia = dop.zatwierdz_dopasowanie(
@@ -1485,11 +1501,80 @@ def test_zakup_srodek_zaplata_przed_przyjeciem_po_zgodzie_daje_wiersz_bez_kpir(c
         potwierdz_srodek_trwaly=True,
     )
 
+    assert ostrzezenia == ()
     assert _przypisanie(conn, pozycja_id) == (faktura_id, None)
     assert _roznice(conn) == [(pozycja_id, "2026-10-12", "775.80", "783.00", None)]
+    assert _korekty(conn) == [("7.20", srodek_id)]
+    assert _wartosc_srodka(conn, srodek_id) == "783.00"
     assert _kpir(conn) == []
+
+
+def test_zaplata_srodka_przed_przyjeciem_koryguje_wartosc_poczatkowa_i_plan(conn):
+    """Zakup 3 000,00 EUR netto (brutto = netto), netto_pln 12 900,00 zł, środek przyjęty 10.09 z wartością 12 900,00 zł
+    bez odpisów. Zapłata 13 140,00 zł z konta w złotych 08.09 za 3 000,00 EUR: różnica 13 140,00 - 12 900,00 = 240,00 zł.
+    Korekta podnosi cenę nabycia do 13 140,00 zł, a plan odpisów sumuje się do tej kwoty, nie do 12 900,00 zł."""
+    faktura_id = _faktura_zakupu_zagraniczna(conn, netto="3000.00", netto_pln="12900.00", kurs="4.3000", data="2026-09-05")
+    srodek_id = _srodek_przyjety(conn, faktura_id, "2026-09-10", wartosc="12900.00")
+    pozycja_id = _pozycja(conn, kwota="-13140.00", data="2026-09-08", opis="Zaplata DA-0001")
+
+    ostrzezenia = dop.zatwierdz_dopasowanie(
+        conn,
+        pozycja_id,
+        faktura_id=faktura_id,
+        typ="zakup",
+        kwota_waluty=Decimal("3000.00"),
+        potwierdz_srodek_trwaly=True,
+    )
+
+    assert ostrzezenia == ()
+    assert _roznice(conn) == [(pozycja_id, "2026-09-08", "12900.00", "13140.00", None)]
+    assert _korekty(conn) == [("240.00", srodek_id)]
+    assert _wartosc_srodka(conn, srodek_id) == "13140.00"
+    assert sum((p.kwota for p in srodki_trwale.plan_odpisow(conn, srodek_id)), Decimal("0")) == Decimal("13140.00")
+
+
+def test_korekta_nie_idzie_gdy_wartosc_srodka_rozni_sie_od_faktury(conn):
+    """Środek przyjęty z wartością 800,00 zł, a faktura daje 775,80 zł. Program nie wie, skąd ta różnica, więc nie
+    zmienia wartości początkowej. Zostaje ostrzeżenie z powodem, a wiersz ma pustą korektę."""
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    srodek_id = _srodek_przyjety(conn, faktura_id, "2026-10-12", wartosc="800.00")
+    pozycja_id = _pozycja(conn, kwota="-783.00", data="2026-10-12", opis="Zaplata DA-0001")
+
+    ostrzezenia = dop.zatwierdz_dopasowanie(
+        conn,
+        pozycja_id,
+        faktura_id=faktura_id,
+        typ="zakup",
+        kwota_waluty=Decimal("180.00"),
+        potwierdz_srodek_trwaly=True,
+    )
+
     assert len(ostrzezenia) == 1
     assert "7,20" in ostrzezenia[0]
+    assert "różni się od faktury" in ostrzezenia[0]
+    assert _wartosc_srodka(conn, srodek_id) == "800.00"
+    assert _korekty(conn) == [(None, None)]
+
+
+def test_srodek_z_faktury_bez_oznaczenia_nie_jest_korygowany(conn):
+    """Środek bez znacznika środka trwałego na fakturze: korekta się nie wykonuje, a ostrzeżenie mówi dlaczego."""
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    srodek_id = _srodek_przyjety(conn, faktura_id, "2026-10-12", oznaczona=False)
+    pozycja_id = _pozycja(conn, kwota="-783.00", data="2026-10-12", opis="Zaplata DA-0001")
+
+    ostrzezenia = dop.zatwierdz_dopasowanie(
+        conn,
+        pozycja_id,
+        faktura_id=faktura_id,
+        typ="zakup",
+        kwota_waluty=Decimal("180.00"),
+        potwierdz_srodek_trwaly=True,
+    )
+
+    assert len(ostrzezenia) == 1
+    assert "nie jest oznaczona jako środek trwały" in ostrzezenia[0]
+    assert _wartosc_srodka(conn, srodek_id) == "775.80"
+    assert _korekty(conn) == [(None, None)]
 
 
 def test_zakup_srodek_zaplata_przed_przyjeciem_zerowa_roznica_przechodzi_bez_zgody(conn):
@@ -1640,13 +1725,14 @@ def test_reprezentacji_nie_zmienia_sie_po_zaplacie_z_roznica(conn, tmp_path):
     assert conn.execute("SELECT reprezentacja FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()[0] == 0
 
 
-def test_poprawka_kwoty_za_srodek_niesie_ostrzezenie_z_nowa_kwota(conn, tmp_path):
-    """Faktura 180,00 EUR (netto_pln 775,80 zł), środek przyjęty 12.10, zapłata 12.10 za 783,00 zł po zgodzie: wiersz
-    775,80 / 783,00, różnica 7,20 zł bez wpisu KPiR. Poprawka kwoty w walucie na 150,00 EUR daje część NBP
-    775,80 x 150 / 180 = 646,50 zł, więc różnica 783,00 - 646,50 = 136,50 zł. Wynik nosi tę nową kwotę, a KPiR nie ma wpisu."""
+def test_poprawka_kwoty_za_srodek_przelicza_wartosc_poczatkowa(conn, tmp_path):
+    """Faktura 180,00 EUR (netto_pln 775,80 zł), środek przyjęty 12.10, zapłata 12.10 za 783,00 zł po zgodzie: korekta
+    7,20 zł, wartość 783,00 zł. Poprawka kwoty w walucie na 150,00 EUR daje część NBP 775,80 x 150 / 180 = 646,50 zł,
+    więc różnica 783,00 - 646,50 = 136,50 zł. Stara korekta 7,20 zł zdejmuje się, nowa 136,50 zł dolicza się:
+    wartość 775,80 + 136,50 = 912,30 zł. KPiR nie ma wpisu i nie ma ostrzeżenia."""
     cfg = _cfg(tmp_path)
     faktura_id = _faktura_zakupu_zagraniczna(conn)
-    _srodek_przyjety(conn, faktura_id, "2026-10-12")
+    srodek_id = _srodek_przyjety(conn, faktura_id, "2026-10-12")
     pozycja_id = _pozycja(conn, kwota="-783.00", data="2026-10-12", opis="Zaplata DA-0001")
     dop.zatwierdz_dopasowanie(
         conn, pozycja_id, faktura_id=faktura_id, typ="zakup", kwota_waluty=Decimal("180.00"), potwierdz_srodek_trwaly=True
@@ -1657,11 +1743,55 @@ def test_poprawka_kwoty_za_srodek_niesie_ostrzezenie_z_nowa_kwota(conn, tmp_path
     )
 
     assert wynik.zmieniono is True
-    assert len(wynik.ostrzezenia) == 1
-    assert "136,50" in wynik.ostrzezenia[0]
-    assert "7,20" not in wynik.ostrzezenia[0]
+    assert wynik.ostrzezenia == ()
     assert _roznice(conn) == [(pozycja_id, "2026-10-12", "646.50", "783.00", None)]
+    assert _korekty(conn) == [("136.50", srodek_id)]
+    assert _wartosc_srodka(conn, srodek_id) == "912.30"
     assert _kpir(conn) == []
+
+
+def test_cofniecie_zdejmuje_korekte_ze_srodka(conn):
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    srodek_id = _srodek_przyjety(conn, faktura_id, "2026-10-12")
+    pozycja_id = _pozycja(conn, kwota="-783.00", data="2026-10-12", opis="Zaplata DA-0001")
+    dop.zatwierdz_dopasowanie(
+        conn, pozycja_id, faktura_id=faktura_id, typ="zakup", kwota_waluty=Decimal("180.00"), potwierdz_srodek_trwaly=True
+    )
+
+    roznice_kursowe.cofnij_pare(conn, pozycja_id)
+
+    assert _wartosc_srodka(conn, srodek_id) == "775.80"
+    assert _roznice(conn) == []
+
+
+def test_srodek_z_odpisami_nie_zmienia_sie_przy_poprawce_ani_cofnieciu(conn, tmp_path):
+    """Odpis już jest w KPiR, więc plan odpisów liczy się od korygowanej wartości. Korekty nie da się zdjąć po
+    cichu: poprawka i cofnięcie odmawiają przed zapisem, a zmiana zostaje ręczna."""
+    cfg = _cfg(tmp_path)
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    srodek_id = _srodek_przyjety(conn, faktura_id, "2026-10-12")
+    pozycja_id = _pozycja(conn, kwota="-783.00", data="2026-10-12", opis="Zaplata DA-0001")
+    dop.zatwierdz_dopasowanie(
+        conn, pozycja_id, faktura_id=faktura_id, typ="zakup", kwota_waluty=Decimal("180.00"), potwierdz_srodek_trwaly=True
+    )
+    conn.execute(
+        "INSERT INTO odpis_amortyzacyjny (srodek_trwaly_id, miesiac, kwota) VALUES (?, '2026-11', '10.00')",
+        (srodek_id,),
+    )
+    conn.commit()
+    stan = (_roznice(conn), _korekty(conn), _wartosc_srodka(conn, srodek_id))
+
+    with pytest.raises(BankError) as popraw:
+        uslugi_bank.popraw_kwote_roznicy(
+            cfg, conn, _wiersz_roznicy(conn, pozycja_id), Decimal("150.00"), kontekst=kontekst_testowy()
+        )
+    assert popraw.value.kod == "bank.roznica_srodek_z_odpisami"
+
+    with pytest.raises(BankError) as cofnij:
+        roznice_kursowe.cofnij_pare(conn, pozycja_id)
+    assert cofnij.value.kod == "bank.roznica_srodek_z_odpisami"
+
+    assert (_roznice(conn), _korekty(conn), _wartosc_srodka(conn, srodek_id)) == stan
 
 
 def test_poprawka_kwoty_po_zakonczeniu_dzialalnosci_odmawia_przed_zapisem(conn, tmp_path):
