@@ -4,7 +4,7 @@
 {% block tytul %}Faktury sprzedaży {{ rok }}{% endblock %}
 {% block podtytul %}<p class="podtytul">Faktur w roku: <span id="liczba">{{ liczba }}</span>. Numer faktury prowadzi do szczegółów: PDF, dokończenie księgowania i dekretacja.</p>{% endblock %}
 {% block akcje %}
-<a class="przycisk-glowny" href="/faktury-sprzedaz/nowa{% if rok_jawny %}?rok={{ rok_jawny }}{% endif %}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plus"/></svg>Nowa faktura</a>
+<a class="przycisk-glowny" href="{{ okres_w('/faktury-sprzedaz/nowa' ~ ('?rok=' ~ rok_jawny if rok_jawny else '')) }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plus"/></svg>Nowa faktura</a>
 <a class="przycisk" href="{{ okres_w('/faktury-sprzedaz/proby') }}">Przerwane wysyłki do KSeF ({{ liczba_prob }})</a>
 <a class="przycisk" href="{{ okres_w('/faktury-sprzedaz/plany') }}">Plany do zatwierdzenia ({{ liczba_planow }})</a>
 {% endblock %}

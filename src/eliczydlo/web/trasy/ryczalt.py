@@ -116,7 +116,9 @@ def _strona(
     kontekst: dict[str, Any] = {
         "rok_napis": str(rok),
         "zakladki_lat": [
-            {"etykieta": str(r), "adres": f"{EKRAN.sciezka}?rok={r}", "aktywna": r == rok} for r in lata
+            # Miesiąc z nagłówka zostaje, rok z zakładki wygrywa (jak na zamknięciach): nagłówek i ekran pokazują ten sam rok.
+            {"etykieta": str(r), "adres": f"{EKRAN.sciezka}?rok={r}&okres={r}-{kon.okres[5:7]}", "aktywna": r == rok}
+            for r in lata
         ],
         "kolumny": _KOLUMNY,
         "wiersze": [_wiersz(w) for w in ewidencja.wiersze],
