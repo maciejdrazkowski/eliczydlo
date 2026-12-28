@@ -831,3 +831,26 @@ def test_zamkniecie_okresu_oznacza_plik_dra_wlasciciela_nieaktualnym(tmp_path, c
     assert uwagi == ("Za miesiące 2026-07 trzeba złożyć korektę DRA; program jej nie składa.",)
     assert not plik.exists()
     assert plik.with_name(plik.name + ".nieaktualny").read_bytes() == b"<dra/>"
+
+
+def test_zdjecie_zgloszenia_mowi_co_zdjeto_i_ze_trzeba_przygotowac_nowe(tmp_path, conn, kontekst):
+    """Okres od 1.03.2026 z przygotowanym ZUA; poprawka początku na 15.03 z flagą zdejmuje zgłoszenie. Ręcznie: jeden
+    plik ZUA, więc jedno zdanie: „Zdjęto ZUA za ten okres; plik ZUA.xml.nieaktualny. Przygotuj zgłoszenie ponownie.”
+    Przed poprawką komunikat mówił tylko o nowej dacie, bez tego, co zdjęto, więc asercja na tekst padała."""
+    _wlasciciel(conn)
+    okres_id = podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2026, 3, 1), obowiazuje_do=None)
+    plik = tmp_path / "ZUA.xml"
+    plik.write_text("<zgloszenie/>", encoding="utf-8")
+    conn.execute(
+        "INSERT INTO wspolnik_zgloszenie (okres_id, rodzaj, sciezka) VALUES (?, 'ZUA', ?)", (okres_id, str(plik))
+    )
+    conn.commit()
+    cfg = _cfg(tmp_path, forma="jdg")
+
+    _, uwagi = uslugi_podatki.popraw_okres_wspolnika(
+        cfg, conn, kontekst=kontekst, okres_id=okres_id,
+        obowiazuje_od_tekst="2026-03-15", obowiazuje_do_tekst="",
+        zgloszenie_niewyslane_albo_skorygowane=True,
+    )
+
+    assert uwagi[0] == "Zdjęto ZUA za ten okres; plik ZUA.xml.nieaktualny. Przygotuj zgłoszenie ponownie."
