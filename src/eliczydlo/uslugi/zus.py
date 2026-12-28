@@ -969,6 +969,7 @@ def opis_wyniku(wynik: PlikDraKedu | PlikDraRcaKedu, *, zapisano: bool = True) -
             *_wiersze_rocznego(wynik.doplata_roczna, wynik.zwrot_roczny),
             *_wiersz_cz2(wynik.dra_cz2, wynik.okres, dokument="DRA", pkt=2),
             *((wynik.ostrzezenie,) if wynik.ostrzezenie else ()),
+            *((f"UWAGA: {wynik.uwaga_roczna}",) if wynik.uwaga_roczna else ()),
             _wiersz_zapisu(wynik.sciezka, zapisano),
             f"SHA-256: {wynik.sha256}",
             ZDANIE_IMPORT_EPLATNIKA,
@@ -1189,6 +1190,8 @@ class PlikDraRcaKedu:
     #: Zasiłki przypisane do wcześniejszej złożonej DRA, która nie ma ich w pliku albo nie ma pliku, do tej DRA nie wchodzą:
     #: ich zdania tu są ostrzeżeniem (`zdania_zasilkow_w_zlozonej_wczesniejszej`).
     do_sprawdzenia: tuple[str, ...] = ()
+    #: Zdanie o składce społecznej za rok dochodu, która nie jest zapłacona w całości (jak w `PlikDraKedu`).
+    uwaga_roczna: str = ""
 
 
 @dataclass
@@ -2870,8 +2873,9 @@ def dra_rca_kedu_platnika(
             raise NieprawidloweDaneError(wymog.zdanie, kod="zus.dra_rca_brak_osob")
         # Złożony plik niesie datę wypełnienia (XIII p1): porównanie skrótu idzie z tą datą, nie z `dzis`.
         data_zlozonej = _data_wypelnienia_zlozonej(conn, okres, sciezka)
+        dane_bez_stanowisk, uwaga_roczna = _dane_platnika(cfg, conn, okres, dzis)
         dane = replace(
-            _dane_platnika(cfg, conn, okres, dzis)[0],
+            dane_bez_stanowisk,
             liczba_stanowisk_fep=stanowiska,
             data_wypelnienia=dzis if data_zlozonej is None else data_zlozonej,
         )
@@ -2904,6 +2908,7 @@ def dra_rca_kedu_platnika(
     ix02 = kedu_platnika.kwota_do_zaplaty(dane)
     zdrowotna_wlasciciela = _zdrowotna_wlasciciela_w_dra(dane)
     return PlikDraRcaKedu(
+        uwaga_roczna=uwaga_roczna,
         okres=okres,
         sciezka=sciezka,
         sha256=skrot,
@@ -2973,6 +2978,7 @@ def opis_wyniku_platnika(wynik: PlikDraRcaKedu, *, zapisano: bool = True) -> str
                 if wynik.zdrowotna_wlasciciela
                 else ""
             ),
+            *((f"UWAGA: {wynik.uwaga_roczna}",) if wynik.uwaga_roczna else ()),
             *_wiersz_cz2(wynik.cz2, wynik.okres, dokument="RCA", pkt=1),
             _wiersz_zapisu(wynik.sciezka, zapisano),
             f"SHA-256: {wynik.sha256}",

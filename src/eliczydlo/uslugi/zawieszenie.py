@@ -470,7 +470,9 @@ def ustaw_wpis_kasowy(
     uslugi_kpir.wymagaj_kpir(cfg)
     with operacja(conn, kontekst), transakcja(conn):
         wpis = conn.execute(
-            "SELECT data_zdarzenia FROM kpir_wpis WHERE id = ?", (kpir_wpis_id,)
+            "SELECT data_zdarzenia, lp, kol5_id_podatkowy_kraj, kol11_razem_przychod "
+            "FROM kpir_wpis WHERE id = ?",
+            (kpir_wpis_id,),
         ).fetchone()
         if wpis is None:
             raise NieprawidloweDaneError(f"Nie ma wpisu KPiR nr {kpir_wpis_id}.")
@@ -498,7 +500,11 @@ def ustaw_wpis_kasowy(
             dane_przed={"kasowy": None if poprzednio is None else poprzednio[0]},
             dane_po={"kasowy": int(kasowy)},
         )
-    return f"Zapisano metodę kasową wpisu KPiR nr {kpir_wpis_id}: {'tak' if kasowy else 'nie'}."
+    data_wpisu, lp, kontrahent, kwota = wpis
+    return (
+        f"Zapisano metodę kasową wpisu KPiR nr {kpir_wpis_id} (Lp. {lp}, {data_wpisu}, "
+        f"kontrahent {kontrahent or ''}, przychód {kwota} zł): {'tak' if kasowy else 'nie'}."
+    )
 
 
 def ustaw_podmiot_powiazany(

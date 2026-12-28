@@ -477,7 +477,7 @@ def _przychod_i_koszt_zawieszony(conn: sqlite3.Connection, rok: int) -> tuple[De
     ).fetchall()
     wykluczony_przychod = Decimal("0")
     wykluczony_koszt = Decimal("0")
-    nieustalone: list[tuple[str, str, Decimal, str, str, int]] = []
+    nieustalone: list[tuple[str, str, Decimal, str, str, int, int]] = []
     for (
         wpis_id,
         lp,
@@ -554,59 +554,37 @@ def _przychod_i_koszt_zawieszony(conn: sqlite3.Connection, rok: int) -> tuple[De
                 wykluczony_przychod += przychod_wpisu
             elif ocena != "zostaje":
                 nieustalone.append(
-                    (str(data_zdarzenia), kol5 or "", przychod_wpisu, powod, ocena, wpis_id)
+                    (str(data_zdarzenia), kol5 or "", przychod_wpisu, powod, ocena, wpis_id, lp)
                 )
         else:
             wykluczony_przychod += przychod_wpisu
     if nieustalone:
-        zaw_ids: set[int] = set()
         opisy: list[str] = []
-        bez_powiazania: set[str] = set()
-        wpisy_bez_odpowiedzi: set[int] = set()
-        for data, kontrahent, kwota, powod, ocena, wpis_id in nieustalone:
+        for data, kontrahent, kwota, powod, ocena, wpis_id, lp in nieustalone:
             if ocena == "inna_faktura":
-                wpisy_bez_odpowiedzi.add(wpis_id)
-            zawieszenie = conn.execute(
-                "SELECT id FROM okres_zawieszenia WHERE ? BETWEEN od AND COALESCE(do, '9999-12-31')",
-                (data,),
-            ).fetchone()
-            zaw_ids.add(zawieszenie[0])
-            if ocena == "brak_powiazania":
-                bez_powiazania.add(kontrahent)
-            opisy.append(f"{data}, kontrahent {kontrahent}, przychód {kwota} zł ({powod})")
-        polecenia = " albo ".join(
-            f"podatki zawieszenie ustaw-kasowe --id {zaw} --przychody-kasowe nie"
-            for zaw in sorted(zaw_ids)
-        )
-        powiazania = ""
-        if bez_powiazania:
-            polecenia_powiazan = " albo ".join(
-                f"podatki zawieszenie kontrahent-powiazany --identyfikator {kontrahent} "
-                "--podmiot-powiazany tak|nie"
-                for kontrahent in sorted(bez_powiazania)
-            )
-            powiazania = f"Powiązanie kontrahenta ustawia się poleceniem: {polecenia_powiazan}. "
-        rozstrzygniecia = ""
-        if wpisy_bez_odpowiedzi:
-            polecenia_wpisow = " albo ".join(
-                f"podatki zawieszenie wpis-kasowy --kpir {wpis} --kasowy tak|nie"
-                for wpis in sorted(wpisy_bez_odpowiedzi)
-            )
-            rozstrzygniecia = (
-                f"Korektę albo fakturę zaliczkową rozstrzyga odpowiedź o wpisie: {polecenia_wpisow}. "
+                polecenie = f"podatki zawieszenie wpis-kasowy --kpir {wpis_id} --kasowy tak|nie"
+            elif ocena == "brak_powiazania":
+                polecenie = (
+                    f"podatki zawieszenie kontrahent-powiazany --identyfikator {kontrahent} "
+                    "--podmiot-powiazany tak|nie"
+                )
+            else:
+                zawieszenie = conn.execute(
+                    "SELECT id FROM okres_zawieszenia WHERE ? BETWEEN od AND COALESCE(do, '9999-12-31')",
+                    (data,),
+                ).fetchone()
+                polecenie = f"podatki zawieszenie ustaw-kasowe --id {zawieszenie[0]} --przychody-kasowe tak|nie"
+            opisy.append(
+                f"wpis KPiR nr {wpis_id} (Lp. {lp}, {data}, kontrahent {kontrahent}, przychód {kwota} zł, {powod}): "
+                f"rozstrzygnij poleceniem {polecenie}"
             )
         raise PodatkiError(
             "Okres zawieszenia ma przychody od przedsiębiorców z NIP. Metoda kasowa "
             "obejmuje je tylko wtedy, gdy spełniają art. 14c ust. 4–5 PIT, a program nie "
             "wie, czy przychód jest udokumentowany fakturą, czy kontrahent nie jest podmiotem "
             "powiązanym (ust. 5 pkt 1) i czy faktura jest wystawiona w terminie (ust. 4 pkt 2). "
-            "Do ustalenia: "
-            + "; ".join(opisy)
-            + ". "
-            + powiazania
-            + rozstrzygniecia
-            + "Przy odpowiedzi „tak” roczna podstawa nie zostanie policzona, dopóki to nie "
-            f"będzie ustalone. Odpowiedź „nie” wyłącza te przychody z podstawy: {polecenia}.",
+            "Do ustalenia, każdy wpis osobno: " + "; ".join(opisy) + ". "
+            "Przy odpowiedzi „tak” roczna podstawa nie zostanie policzona, dopóki to nie będzie ustalone.",
             kod="podatki.zawieszenie_kasowe_nieustalone",
         )
     return wykluczony_przychod, wykluczony_koszt
