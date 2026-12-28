@@ -407,7 +407,7 @@ def test_po_odzyskaniu_polaczenia_odswiez_kopie_zdejmuje_stan_bez_polaczenia(ser
         lambda: all(e._banner_polaczenia.isHidden() for e in _ekrany_serwera(okno)), timeout=60000
     )
     assert okno._ekran_centrum_podmioty._tabela.rowCount() == 1
-    assert okno._ekran_centrum_ustawienia_firmy._pola["firma.nip"].text() == NIP_TESTOWY
+    assert okno._ekran_centrum_ustawienia_firmy._pole_nip.text() == NIP_TESTOWY
     assert list(zapadka_okien_bledu) == []
 
 
