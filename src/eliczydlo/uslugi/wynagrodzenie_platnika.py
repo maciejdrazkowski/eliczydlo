@@ -227,7 +227,7 @@ def odnotuj_zlozenie_dra_rca(
             kontekst=kontekst,
             okres=okres,
             zlozenie_id=zlozenie_id,
-            zlozono=date.fromisoformat(zlozono),
+            zlozono=date.fromisoformat(zlozono[:10]),
             plik_dra=sciezka.read_bytes(),
         )
     return WynikZlozeniaDra(
