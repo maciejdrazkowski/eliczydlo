@@ -172,10 +172,10 @@ class EkranPodatkiLokalne(QWidget):
             "Ustanie obowiązku",
             f"Zapisać, że {uslugi_podatki_lokalne.PODATKI[podatek]} przestaje obowiązywać od {rok} r.? "
             "Program przestanie pilnować tego podatku od tego roku, aż wpiszesz decyzję za ten albo późniejszy rok.",
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
         )
-        if odpowiedz != QMessageBox.Yes:
+        if odpowiedz != QMessageBox.StandardButton.Yes:
             return
         self._zaslona.pokaz("Zapisywanie ustania obowiązku…")
         self._kontekst.wyslij(
