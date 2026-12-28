@@ -977,6 +977,9 @@ def test_druga_wysylka_przy_otwartej_probie_podaje_polecenia_dopytania(
     assert f"jpk zamknij-probe --okres {okres} --srodowisko test --potwierdzam-odrzucenie" in str(blad.value)
     assert "przerwał" not in str(blad.value)
     assert "zakonczono_ts" not in str(blad.value)
+    # Okno i strona nie wpisują poleceń, tylko mają przyciski o tych samych funkcjach. Odmowa ma je nazwać.
+    assert "Dopytaj bramkę o status wysyłki" in str(blad.value)
+    assert "Zamknij próbę wysyłki" in str(blad.value)
 
 
 def test_nierozstrzygnieta_proba_jest_osobna_dla_kazdego_srodowiska(tmp_path, conn):
