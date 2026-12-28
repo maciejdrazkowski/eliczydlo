@@ -35,6 +35,7 @@ from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_kontrahenci_gus import _SID_ATRAPA, _koperta, _mtom, _raport_podmiotu
 from tests.test_kontrahenci_vies import _odpowiedz_wazna
+from tests.test_uslugi_kontrahenci_koszt import _zasiej_wpis_kpir_zakupu
 
 
 def _stan() -> StanAplikacji:
@@ -1716,3 +1717,41 @@ def test_pomylkowa_zaplata_ponizej_progu_cofa_sie_z_listy_do_cofniecia(
     assert _z_dysku(
         sciezka_bazy, lambda c: c.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0]
     ) == 0
+
+
+def test_cofniecie_gotowki_ponad_prog_z_wpisem_kpir_pokazuje_uwage_o_korekcie_kosztu(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Gotówka 20 000 zł ponad próg za zakup z wpisem w KPiR: po cofnięciu okno pokazuje w oknie informacji uwagę
+    o korekcie kosztu (art. 22p ust. 2 PIT), bo program jej w KPiR nie cofa. Bez wpisu w KPiR uwagi by nie było."""
+    cfg, watek = watek_gotowy
+    faktura = _zasiej_fakture_zakupu(watek.conn, brutto="20000.00", numer="FZ/KOSZT-OKNO")
+    uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+        watek.conn,
+        faktura_zakupu_id=faktura,
+        data=date(2026, 12, 10),
+        kwota_tekst="20000,00",
+        kontekst=kontekst_testowy("okno: gotowka ponad prog"),
+    )
+    _zasiej_wpis_kpir_zakupu(watek.conn, faktura)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
+    qtbot.addWidget(ekran)
+    _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
+    qtbot.waitUntil(lambda: ekran._combo_cofniecia.count() == 1, timeout=5000)
+
+    komunikaty: list[tuple] = []
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.kontrahenci.QMessageBox.information", lambda *a, **k: komunikaty.append(a)
+    )
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.kontrahenci.QInputDialog.getText", lambda *a, **k: ("pomyłka", True)
+    )
+    ekran._combo_cofniecia.setCurrentIndex(0)
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_COFNIJ_ZAPLATE_BEZ_RACHUNKU, timeout=5000):
+        ekran._przycisk_cofnij_zaplate.click()
+
+    qtbot.waitUntil(lambda: len(komunikaty) == 1, timeout=5000)
+    tytul, tresc = komunikaty[0][1], komunikaty[0][2]
+    assert tytul == "Cofnięcie zapłaty bez rachunku"
+    assert "Cofnięto zapłatę bez rachunku" in tresc
+    assert "art. 22p ust. 2" in tresc
