@@ -41,7 +41,13 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
-from eliczydlo.gui.dialogi_ubezpieczenie import PodstawaEtatuDialog, ZamknijPodstaweEtatuDialog
+from eliczydlo.gui.dialogi_ubezpieczenie import (
+    PodstawaEtatuDialog,
+    PoprawOsobeDialog,
+    PoprawPodstaweEtatuDialog,
+    UsunPodstaweEtatuDialog,
+    ZamknijPodstaweEtatuDialog,
+)
 from eliczydlo.gui.dialogi_zgloszenia_zus import PanelZgloszeniaZus
 from eliczydlo.gui.powloka import (
     Karta,
@@ -92,6 +98,8 @@ _POL_IWA_CIAGLOSC = "kartoteka_placowa_iwa_ciaglosc"
 _POL_PODSTAWA_ETATU = "kartoteka_placowa_podstawa_etatu"
 _POL_ZAMKNIJ_PODSTAWE_ETATU = "kartoteka_placowa_zamknij_podstawe_etatu"
 _POL_PODSTAWY = "kartoteka_placowa_podstawy"
+_POL_POPRAW_PODSTAWE_ETATU = "kartoteka_placowa_popraw_podstawe_etatu"
+_POL_USUN_PODSTAWE_ETATU = "kartoteka_placowa_usun_podstawe_etatu"
 _POL_ZNACZNIKI = "kartoteka_placowa_znaczniki"
 
 _KOLUMNY_UMOW = (
@@ -1147,9 +1155,13 @@ class EkranKartotekaPlacowa(QWidget):
         self._tabela_podstaw.setHorizontalHeaderLabels(_KOLUMNY_PODSTAW)
         zastosuj_wyglad_tabeli(self._tabela_podstaw)
         self._tabela_podstaw.setMinimumHeight(200)
+        self._tabela_podstaw.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self._tabela_podstaw.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self._tabela_podstaw.itemSelectionChanged.connect(self._ustaw_stan_podstaw)
         self._werdykt_podstaw = QLabel(_ZDANIE_PODSTAWY_BEZ_OSOBY)
         self._werdykt_podstaw.setWordWrap(True)
         self._osoba_podstaw: int | None = None
+        self._podstawy: tuple[PodstawaEtatu, ...] = ()
 
         # Znaczniki z numerem: numer jest tym, którym zamyka się albo usuwa wpis, więc tabela pokazuje go w pierwszej
         # kolumnie i po każdym zapisie czyta listę od nowa.
@@ -1189,6 +1201,12 @@ class EkranKartotekaPlacowa(QWidget):
         self._przycisk_zamknij_podstawe = QPushButton("Zamknij podstawę z etatu…")
         self._przycisk_zamknij_podstawe.setEnabled(False)
         self._przycisk_zamknij_podstawe.clicked.connect(self._zamknij_podstawe_etatu)
+        self._przycisk_popraw_podstawe = QPushButton("Popraw podstawę z etatu…")
+        self._przycisk_popraw_podstawe.setEnabled(False)
+        self._przycisk_popraw_podstawe.clicked.connect(self._popraw_podstawe)
+        self._przycisk_usun_podstawe = QPushButton("Usuń podstawę z etatu…")
+        self._przycisk_usun_podstawe.setEnabled(False)
+        self._przycisk_usun_podstawe.clicked.connect(self._usun_podstawe)
         self._przycisk_status_osoby = QPushButton("Status osoby…")
         self._przycisk_status_osoby.clicked.connect(self._status_osoby)
         self._przycisk_dane_osoby = QPushButton("Dane do zgłoszenia ZUS…")
@@ -1226,6 +1244,8 @@ class EkranKartotekaPlacowa(QWidget):
         pasek_umow.addWidget(self._przycisk_zwolnienie)
         pasek_umow.addWidget(self._przycisk_podstawa_etatu)
         pasek_umow.addWidget(self._przycisk_zamknij_podstawe)
+        pasek_umow.addWidget(self._przycisk_popraw_podstawe)
+        pasek_umow.addWidget(self._przycisk_usun_podstawe)
         pasek_umow.addWidget(self._przycisk_status_osoby)
         pasek_umow.addWidget(self._przycisk_dane_osoby)
         pasek_umow.addWidget(self._przycisk_znacznik)
@@ -1300,6 +1320,8 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_ZESTAWIENIE_ZFSS,
             _POL_PODSTAWA_ETATU,
             _POL_ZAMKNIJ_PODSTAWE_ETATU,
+            _POL_POPRAW_PODSTAWE_ETATU,
+            _POL_USUN_PODSTAWE_ETATU,
             _POL_PODSTAWY,
             _POL_ZNACZNIKI,
             _POL_FEP,
@@ -1390,6 +1412,8 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_IWA_CIAGLOSC,
             _POL_PODSTAWA_ETATU,
             _POL_ZAMKNIJ_PODSTAWE_ETATU,
+            _POL_POPRAW_PODSTAWE_ETATU,
+            _POL_USUN_PODSTAWE_ETATU,
             _POL_FEP,
             _POL_FEP_ZAKONCZ,
             _POL_ZNACZNIK,
@@ -1406,9 +1430,9 @@ class EkranKartotekaPlacowa(QWidget):
                 QMessageBox.information(
                     self, "Zapisano", _potwierdzenie_zapisu(id_polecenia, wynik, self._dane_zapisu)
                 )
-            if id_polecenia in (_POL_PODSTAWA_ETATU, _POL_ZAMKNIJ_PODSTAWE_ETATU) and self._osoba_podstaw is not None:
+            if id_polecenia in (_POL_PODSTAWA_ETATU, _POL_ZAMKNIJ_PODSTAWE_ETATU, _POL_POPRAW_PODSTAWE_ETATU, _POL_USUN_PODSTAWE_ETATU) and self._osoba_podstaw is not None:
                 self._wczytaj_podstawy(self._osoba_podstaw)
-            if id_polecenia in (_POL_PODSTAWA_ETATU, _POL_ZAMKNIJ_PODSTAWE_ETATU):
+            if id_polecenia in (_POL_PODSTAWA_ETATU, _POL_ZAMKNIJ_PODSTAWE_ETATU, _POL_POPRAW_PODSTAWE_ETATU, _POL_USUN_PODSTAWE_ETATU):
                 # Wynik to komunikat z usługi: przy zmianie z korektą DRA wymienia miesiące do korekty.
                 QMessageBox.information(self, "Zapisano", str(wynik))
             return
@@ -1490,6 +1514,7 @@ class EkranKartotekaPlacowa(QWidget):
         )
 
     def _pokaz_podstawy(self, podstawy: tuple[PodstawaEtatu, ...]) -> None:
+        self._podstawy = podstawy
         self._tabela_podstaw.setRowCount(len(podstawy))
         for i, p in enumerate(podstawy):
             kolumny = (p.miesiac_od, p.miesiac_do or "nadal", p.kwota_tekst)
@@ -1579,6 +1604,8 @@ class EkranKartotekaPlacowa(QWidget):
             self._przycisk_zwolnienie.setEnabled(False)
             self._przycisk_podstawa_etatu.setEnabled(False)
             self._przycisk_zamknij_podstawe.setEnabled(False)
+            self._przycisk_popraw_podstawe.setEnabled(False)
+            self._przycisk_usun_podstawe.setEnabled(False)
             self._przycisk_fep.setEnabled(False)
             self._przycisk_fep_zakoncz.setEnabled(False)
             self._przycisk_zakoncz_stope.setEnabled(False)
@@ -1587,6 +1614,7 @@ class EkranKartotekaPlacowa(QWidget):
         else:
             self._selekcja_zmieniona()
             self._stopa_zmieniona()
+            self._ustaw_stan_podstaw()
             self._zaslona.ukryj()
 
     # --- akcje ---
@@ -1712,6 +1740,71 @@ class EkranKartotekaPlacowa(QWidget):
             miesiac_od=dialog.miesiac_od(),
             miesiac_do=dialog.miesiac_do(),
             kwota_tekst=dialog.kwota(),
+            potwierdzam_korekte_dra=dialog.potwierdzam_korekte_dra(),
+        )
+
+    def _zaznaczona_podstawa(self) -> PodstawaEtatu | None:
+        """Okno podstawy z etatu zaznaczone w tabeli wybranej osoby; bez zaznaczenia `None`."""
+        wiersz = self._tabela_podstaw.currentRow()
+        if not 0 <= wiersz < len(self._podstawy):
+            return None
+        return self._podstawy[wiersz]
+
+    def _ustaw_stan_podstaw(self) -> None:
+        """„Popraw…” i „Usuń…” działają tylko przy zaznaczonym oknie i bez zajętości ekranu."""
+        aktywne = not self._zajety and self._zaznaczona_podstawa() is not None
+        self._przycisk_popraw_podstawe.setEnabled(aktywne)
+        self._przycisk_usun_podstawe.setEnabled(aktywne)
+
+    def _popraw_podstawe(self) -> None:
+        okno = self._zaznaczona_podstawa()
+        if okno is None:
+            return
+        u = self._zaznaczona_umowa()
+        if u is None:
+            return
+        dialog = PoprawPodstaweEtatuDialog(
+            f"{u.imie} {u.nazwisko}, od {okno.miesiac_od} do {okno.miesiac_do or 'nadal'}",
+            miesiac_od=okno.miesiac_od,
+            miesiac_do=okno.miesiac_do or "",
+            kwota=okno.kwota_tekst,
+            parent=self,
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_POPRAW_PODSTAWE_ETATU,
+            polecenia.popraw_podstawe_etatu,
+            opis=f"Poprawka podstawy z etatu nr {okno.id}.",
+            okno_id=okno.id,
+            miesiac_od=dialog.miesiac_od(),
+            miesiac_do=dialog.miesiac_do(),
+            kwota_tekst=dialog.kwota(),
+            potwierdzam_korekte_dra=dialog.potwierdzam_korekte_dra(),
+        )
+
+    def _usun_podstawe(self) -> None:
+        okno = self._zaznaczona_podstawa()
+        if okno is None:
+            return
+        u = self._zaznaczona_umowa()
+        if u is None:
+            return
+        dialog = UsunPodstaweEtatuDialog(
+            f"{u.imie} {u.nazwisko}, od {okno.miesiac_od} do {okno.miesiac_do or 'nadal'}, {okno.kwota_tekst} zł",
+            parent=self,
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_USUN_PODSTAWE_ETATU,
+            polecenia.usun_podstawe_etatu,
+            opis=f"Usunięcie podstawy z etatu nr {okno.id}.",
+            okno_id=okno.id,
             potwierdzam_korekte_dra=dialog.potwierdzam_korekte_dra(),
         )
 
