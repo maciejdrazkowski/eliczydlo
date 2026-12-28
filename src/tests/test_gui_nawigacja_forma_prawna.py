@@ -670,3 +670,29 @@ def test_csv_obrotow_i_ksiegi_konta_wola_te_same_adaptery_co_cli(qtbot, dwie_for
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def test_kazda_pozycja_menu_otwiera_swoj_ekran(qtbot, dwie_formy, pomost_zadan):
+    """Każda zakładka menu okna prowadzi na ekran, który okno zbudowało,
+    a zbiór ekranów w menu jest dokładnie zbiorem zbudowanych ekranów
+    tej formy — ani mniej, ani więcej."""
+    wynik_jdg, wynik_spolki, _ = dwie_formy
+    for wynik in (wynik_jdg, wynik_spolki):
+        okno, watek = _okno(qtbot, pomost_zadan, wynik)
+        try:
+            zbudowane = set(okno._numer_ekranu)
+            w_menu = set()
+            for pozycja in okno._menu:
+                for zakladka in pozycja.zakladki:
+                    w_menu.add(zakladka.ekran)
+                    okno._pokaz_ekran(zakladka.ekran)
+                    assert okno._stos_ekranow.currentIndex() == okno._numer_ekranu[
+                        zakladka.ekran
+                    ], f"zakładka {zakladka.etykieta!r} nie otwiera swojego ekranu"
+            assert w_menu == zbudowane, (
+                f"menu i okno rozjechały się: tylko w menu {w_menu - zbudowane}, "
+                f"tylko w oknie {zbudowane - w_menu}"
+            )
+        finally:
+            watek.zatrzymaj()
+            watek.wait()
