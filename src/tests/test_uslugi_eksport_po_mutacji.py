@@ -1061,9 +1061,12 @@ def test_zakup_z_grudnia_otrzymany_w_styczniu_odswieza_rejestr_roku_otrzymania(c
         cfg, conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"), kontekst=kontekst
     )
     _wstaw_fakture_zakupu(conn)
+    # Okres zakupu z KSeF to późniejszy z miesiąca nadania numeru (dzień wpływu) i miesiąca wykonania
+    # (art. 86 ust. 10 i 10b pkt 1 ustawy o VAT). Wykonanie to dzień wystawienia, bo XML bez P_6, więc tu
+    # wpływ wyznacza nadanie numeru KSeF w styczniu.
     conn.execute(
         "UPDATE faktura_zakupu SET data_wystawienia = '2026-12-28', data_przyjecia_ksef = '2027-01-05T10:00:00+00:00', "
-        "data_nadania_numeru = '2026-12-28T10:00:00+00:00' WHERE id = 1"
+        "data_nadania_numeru = '2027-01-05T10:00:00+00:00' WHERE id = 1"
     )
     conn.commit()
     plik_2027 = tmp_path / "eksport" / "rejestr-vat-zakup-2027.csv"
