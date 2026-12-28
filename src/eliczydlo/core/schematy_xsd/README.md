@@ -65,7 +65,7 @@ zgłoszenia etykietą `wzory-mf`, trzeci etykietą `przepisy`:
   w tym akcie; datę aktu bazowego zgłoszenie podpisuje jako datę tego aktu, nie zmiany. Zmiana samych
   metadanych aktu bazowego to wpis w logu. Plik odnośników zapisuje człowiek po obejrzeniu zgłoszeń:
   `python3 src/scripts/sprawdz_przepisy.py --zapisz-odnosniki ELI ...`, podając ELI obejrzanych zgłoszeń (np. `DU/2026/1713`),
-  tak jak skróty brzmienia. Bez podanego ELI polecenie odmawia, gdy w odnośnikach są nowe, i plik zostaje bez zmian;
+  tak jak skróty brzmienia. Bez podanego ELI polecenie odmawia, gdy w odnośnikach są nowe, i nie zmienia wpisów starych aktów;
   odnośnik zapisany bez obejrzenia wyciszyłby zgłoszenie na zawsze. Akt bazowy, którego jeszcze nie ma
   w pliku, dostaje wpis ze wszystkimi swoimi odnośnikami bez podawania ich, o ile plik się wczytał;
   brakujący albo zepsuty plik nie daje takiej inicjacji.
