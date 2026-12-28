@@ -3710,6 +3710,44 @@ def _nabycia_srodkow(conn: sqlite3.Connection) -> list[int]:
     ]
 
 
+def _korekta_w_srodku_oryginalu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> bool:
+    """Czy ta faktura jest korektą (KOR, KOR_ROZ), której oryginał jest środkiem w programie: wskazuje w XML numer KSeF
+    faktury z czynnym wierszem rejestru i `srodek_trwaly = 1`. Taka korekta nie jest osobnym kandydatem K_44, bo jej kwoty
+    wchodzą do wartości i VAT oryginału (`korekty_srodka_w_zlotych`). Korekta bez takiego oryginału zostaje kandydatem:
+    inaczej jej VAT zniknąłby z K_44 bez pozycji do wyjaśnień. Korekta bez XML (`ZakupXmlError`) też zostaje, a odmowa
+    przychodzi później, przy liczeniu wartości."""
+    rodzaj = conn.execute(
+        "SELECT rodzaj_faktury FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+    ).fetchone()[0]
+    if rodzaj not in ("KOR", "KOR_ROZ"):
+        return False
+    # Korekta bez pliku XML nie wskazuje swojego oryginału. `korygowane_zakupu_z_xml` daje wtedy pustą listę, więc bez tej
+    # kontroli korekta cicho wypadłaby z K_44 albo wróciłaby do wartości sprzed korekty. Odmowa idzie z
+    # `faktury.zakup_bez_xml`, jak przy innych odczytach XML zakupu.
+    numery = faktury_odtworz.korygowane_zakupu_z_xml(conn, faktura_zakupu_id)
+    if not numery:
+        sciezka = conn.execute(
+            "SELECT sciezka_xml FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+        ).fetchone()[0]
+        if not sciezka or not Path(sciezka).is_file():
+            raise faktury_odtworz.ZakupXmlError(
+                "Korekta środka nie ma pliku XML, więc nie wiadomo, który środek koryguje. Pobierz XML tej korekty z KSeF.",
+                kod="faktury.zakup_bez_xml",
+            )
+        return False
+    for nr_ksef in numery:
+        if nr_ksef is None:
+            continue
+        oryginal = conn.execute(
+            "SELECT 1 FROM faktura_zakupu f JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = f.id "
+            "WHERE f.nr_ksef = ? AND r.srodek_trwaly = 1 AND r.anulowany_powod IS NULL",
+            (nr_ksef,),
+        ).fetchone()
+        if oryginal is not None:
+            return True
+    return False
+
+
 def _korekty_proporcji_srodkow(
     conn: sqlite3.Connection, okres: str, wyjasnienia: list[WyjasnienieKorekty]
 ) -> list[tuple[str, int, Decimal]]:
@@ -3729,12 +3767,12 @@ def _korekty_proporcji_srodkow(
         for r in conn.execute(
             "SELECT r.faktura_zakupu_id FROM rejestr_vat_zakup r "
             "LEFT JOIN rejestr_vat_pojazd p ON p.faktura_zakupu_id = r.faktura_zakupu_id "
-            "WHERE r.srodek_trwaly = 1 AND r.anulowany_powod IS NULL "
-            "AND r.faktura_zakupu_id NOT IN (SELECT f.id FROM faktura_zakupu f WHERE f.rodzaj_faktury IN ('KOR', 'KOR_ROZ')) AND ("
+            "WHERE r.srodek_trwaly = 1 AND r.anulowany_powod IS NULL AND ("
             "(r.prawo_do_odliczenia = 'czesciowe' AND r.podstawa_czesciowego IN ('art90', 'szacunek_ust8', 'pojazd_86a')) "
             "OR (p.faktura_zakupu_id IS NOT NULL AND r.prawo_do_odliczenia IN ('czesciowe', 'pelne', 'brak'))) "
             "ORDER BY r.faktura_zakupu_id"
         ).fetchall()
+        if not _korekta_w_srodku_oryginalu(conn, int(r[0]))
     ]
     korekty_zakupu = [k for k in (_korekta_srodka_w_roku(conn, faktura_id, rok) for faktura_id in kandydaci) if k is not None]
     korekty_nabycia = [
