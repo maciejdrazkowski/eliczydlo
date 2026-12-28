@@ -679,6 +679,17 @@ def ustaw_odliczenie(
                 "Import usług wycofany po zapisie nie ma prawa do odliczenia do zmiany. Wpisz go ponownie jako nowy zakup.",
                 kod="rejestr_vat.import_uslug_odliczenie",
             )
+        # Zmiana prawa pierwotnej przy niewycofanej nocie zabrałaby jej K_43, a nota zostałaby z dawnym VAT.
+        # Program nie przelicza kwot not, więc odmawia przed zapisem: najpierw wycofuje się notę.
+        if faktura is not None and conn.execute(
+            "SELECT 1 FROM faktura_zakupu WHERE koryguje_faktura_zakupu_id = ? AND anulowany_powod IS NULL LIMIT 1",
+            (faktura_zakupu_id,),
+        ).fetchone() is not None:
+            raise NieprawidloweDaneError(
+                f"Faktura zakupu id={faktura_zakupu_id} ma niewycofaną notę korygującą. Zmiana prawa do odliczenia "
+                "pierwotnej zostawiłaby notę z dawnym VAT. Najpierw wycofaj notę, potem zmień odliczenie.",
+                kod="rejestr_vat.korekta_importu_odliczenie",
+            )
         if faktura is not None and faktura[0] == 1:
             # Zmiana po zapisie ruszyłaby K_43, a K_32 po stronie sprzedaży zostałaby stara.
             raise NieprawidloweDaneError(
