@@ -27375,6 +27375,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     podmiot_zmiana = podmiot_sub.add_parser(
         "zmiana-danych",
         help="wpisz dzień zmiany danych JDG i spółki cywilnej (termin wniosku w CEIDG albo zgłoszenia NIP-2, wpis w dzienniku zdarzeń)",
+        description="Wpisuje dzień zmiany danych JDG albo spółki cywilnej. JDG zgłasza zmianę wnioskiem o zmianę wpisu w CEIDG, spółka cywilna zgłoszeniem NIP-2 (art. 9 ust. 1 ustawy o zasadach ewidencji i identyfikacji podatników i płatników) w tym samym terminie. Spółka z o.o. tej drogi nie ma.",
     )
     podmiot_zmiana.add_argument("--data", required=True, metavar="RRRR-MM-DD", help="dzień zmiany danych")
     podmiot_sub.add_parser(
