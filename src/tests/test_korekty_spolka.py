@@ -1203,6 +1203,83 @@ def test_korekta_roz_do_zera_odmawia_przed_numerem(spolka, ksef) -> None:
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
 
 
+def _roz_z_zaliczka_1107(cfg, conn, ksef):
+    """ZAL 1107,00 zł brutto (900,00 zł netto) z zamówienia 1230,00 zł brutto, a ROZ na pozostałe 123,00 zł."""
+    zal = _wystaw_zal(cfg, conn, ksef, "1107.00")
+    zal_id = zal.wystawienie.faktura_id
+    return ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        lambda numer: _roz(numer, uslugi_faktury.zaliczki_do_rozliczenia(conn, (zal_id,))),
+        kontekst=kontekst_testowy("wystawienie ROZ"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=_TERMIN,
+        tryb="online",
+        seria="ROZ",
+        zaliczki_ids=(zal_id,),
+        http=ksef,
+    )
+
+
+def test_korekta_roz_z_rabatem_wiekszym_niz_reszta_mowi_co_zrobic(spolka, ksef) -> None:
+    """ROZ 123,00 zł przy zaliczce 1107,00 zł brutto. Korekta na 800,00 zł netto daje 984,00 zł brutto, więc
+    zaliczka jest o 123,00 zł większa od zamówienia po korekcie. Odmowa ma wskazać korektę w KSeF poza programem
+    i zwrot 123,00 zł. Nic nie zostaje zapisane, numer FK się nie zużywa."""
+    cfg, conn = spolka
+    roz = _roz_z_zaliczka_1107(cfg, conn, ksef)
+    faktury_przed = conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0]
+
+    with pytest.raises(FakturyError) as blad:
+        ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("korekta ROZ z rabatem"),
+            numer_korygowanej=roz.wystawienie.numer,
+            nowe_netto={1: Decimal("800.00")},
+            przyczyna="rabat po ustaleniu ceny",
+            typ_korekty=2,
+            data_wystawienia=_DATA_KOREKTY,
+            termin_platnosci=_TERMIN,
+            dzisiaj=_DATA_KOREKTY,
+            http=ksef,
+        )
+
+    komunikat = str(blad.value)
+    assert blad.value.kod == "faktury.korekta_niedozwolona"
+    assert "w KSeF poza programem" in komunikat
+    assert "123,00 zł brutto" in komunikat
+    assert "zwróć nabywcy" in komunikat
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == faktury_przed
+
+
+def test_korekta_roz_do_zera_bez_nadplaty_mowi_droge_bez_zwrotu(spolka, ksef) -> None:
+    """ROZ 123,00 zł przy zaliczce 1107,00 zł brutto. Korekta na 900,00 zł netto daje 1107,00 zł brutto, reszta 0,00.
+    Odmowa ma drogę przez KSeF, ale nie mówi o zwrocie zaliczki, bo zaliczka równa się zamówieniu po korekcie."""
+    cfg, conn = spolka
+    roz = _roz_z_zaliczka_1107(cfg, conn, ksef)
+
+    with pytest.raises(FakturyError) as blad:
+        ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("korekta ROZ do zera bez nadpłaty"),
+            numer_korygowanej=roz.wystawienie.numer,
+            nowe_netto={1: Decimal("900.00")},
+            przyczyna="rabat po ustaleniu ceny",
+            typ_korekty=2,
+            data_wystawienia=_DATA_KOREKTY,
+            termin_platnosci=_TERMIN,
+            dzisiaj=_DATA_KOREKTY,
+            http=ksef,
+        )
+
+    komunikat = str(blad.value)
+    assert blad.value.kod == "faktury.korekta_niedozwolona"
+    assert "w KSeF poza programem" in komunikat
+    assert "zwróć nabywcy" not in komunikat
+
+
 def test_zwrot_nadplaty_zaliczki_mpp_liczy_cala_wplate(spolka, ksef) -> None:
     """ZAL 1230,00 zł wpłacona w MPP: Wn 131 230 (VAT) i Wn 130 1000 (reszta), Ma 201 1230. Korekta na 615,00 zł
     daje nadpłatę 615,00 zł. Zwrot 615,00 zł z rachunku bieżącego odchodzi, bo nadpłatę liczy się z całej
