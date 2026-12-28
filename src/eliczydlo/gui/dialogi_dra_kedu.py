@@ -147,6 +147,10 @@ class PanelDraKedu(QGroupBox):
         self._watek.router_bledow.zarejestruj(_POL_DRA_KEDU, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_DRA_ODNOTUJ, self._blad_odnotowania)
 
+    def ustaw_okres(self, okres: str) -> None:
+        """Miesiąc ekranu wchodzi do pola deklaracji. Nic nie czyta."""
+        self._pole_okres.setText(okres)
+
     def wyczysc(self) -> None:
         """Stan jak tuż po zbudowaniu — też po przełączeniu podmiotu."""
         self.ostatni_plik = None

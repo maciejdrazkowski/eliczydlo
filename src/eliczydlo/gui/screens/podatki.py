@@ -518,13 +518,13 @@ class EkranPodatki(QWidget):
         uklad_grupy_skladka_zdrowotna.addWidget(self._tabela_miesiace_skladki)
         uklad.addWidget(grupa_skladka_zdrowotna)
         # --- plik DRA w KEDU 5.7 (panel w osobnym module) ---
-        self.panel_dra_kedu = PanelDraKedu(cfg, watek)
+        self.panel_dra_kedu = PanelDraKedu(cfg, watek, okres=self._okres_miesiaca)
         uklad.addWidget(self.panel_dra_kedu)
         # --- wspólnik jednoosobowej spółki z o.o.: wpis i wykreślenie w KRS, składka zdrowotna za miesiąc ---
-        self.panel_wspolnik = PanelWspolnika(cfg, watek)
+        self.panel_wspolnik = PanelWspolnika(cfg, watek, okres=self._okres_miesiaca)
         uklad.addWidget(self.panel_wspolnik)
         # --- DRA i RCA płatnika z osobami zgłoszonymi, obok DRA właściciela ---
-        self.panel_dra_rca = PanelDraRcaPlatnika(cfg, watek, miejsce="podatki")
+        self.panel_dra_rca = PanelDraRcaPlatnika(cfg, watek, miejsce="podatki", okres=self._okres_miesiaca)
         uklad.addWidget(self.panel_dra_rca)
 
         # --- PIT-36L roczny ---
@@ -1057,6 +1057,9 @@ class EkranPodatki(QWidget):
         self._pole_miesiac_platnosci.setText(okres)
         self._pole_miesiac_skladka.setText(okres)
         self._pole_rok_os.setText(okres[:4])
+        self.panel_dra_kedu.ustaw_okres(okres)
+        self.panel_dra_rca.ustaw_okres(okres)
+        self.panel_wspolnik.ustaw_okres(okres)
 
     def odswiez(self) -> None:
         """Ciągnie ewidencję wpłat. Wołane przez `OknoGlowne` po starcie

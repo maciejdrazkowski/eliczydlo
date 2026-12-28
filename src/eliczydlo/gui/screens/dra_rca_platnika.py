@@ -26,3 +26,7 @@ class EkranDraRcaPlatnika(QWidget):
         uklad_tresci.addWidget(naglowek_ekranu("Płace — DRA i RCA płatnika"))
         uklad_tresci.addWidget(self.panel)
         uklad_tresci.addStretch()
+
+    def ustaw_okres(self, okres: str) -> None:
+        """Miesiąc z nagłówka okna wchodzi do panelu. Nic nie czyta."""
+        self.panel.ustaw_okres(okres)

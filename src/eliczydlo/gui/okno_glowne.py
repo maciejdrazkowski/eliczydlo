@@ -929,10 +929,7 @@ class OknoGlowne(QMainWindow):
                 opis.append((grupa.etykieta, grupa.ikona, dzieci_opis))
             return opis
 
-        for ekran in self._ekrany_miesieczne():
-            ustaw = getattr(ekran, "ustaw_okres", None)
-            if ustaw is not None:
-                ustaw(self._okres)
+        self._rozeslij_okres()
         grupy_gorne = grupy_nawigacji(self._rodzaj_ksiegi, forma_prawna)
         grupy_dolne = grupy_nawigacji(self._rodzaj_ksiegi, forma_prawna, _GRUPY_DOLNE)
 
@@ -1661,12 +1658,18 @@ class OknoGlowne(QMainWindow):
         self._okres = okres
         self._naglowek.ustaw_okres(okres)
         self._pasek_powrotu.ustaw(okres, self._okres_startowy)
+        self._rozeslij_okres()
+        for ekran in self._ekrany_miesieczne():
+            self._do_odswiezenia.add(ekran)
+        self._doczytaj(self._stos_ekranow.currentWidget())
+
+    def _rozeslij_okres(self) -> None:
+        """Miesiąc z nagłówka wchodzi do wszystkich ekranów miesięcznych. Samo wpisanie,
+        bez odczytu: odczyt zleca `odswiez` na widocznym ekranie albo przy wejściu."""
         for ekran in self._ekrany_miesieczne():
             ustaw = getattr(ekran, "ustaw_okres", None)
             if ustaw is not None:
-                ustaw(okres)
-            self._do_odswiezenia.add(ekran)
-        self._doczytaj(self._stos_ekranow.currentWidget())
+                ustaw(self._okres)
 
     def _ekrany_miesieczne(self) -> tuple[Any, ...]:
         """Ekrany, które czytają dane za miesiąc z nagłówka."""
@@ -1679,6 +1682,21 @@ class OknoGlowne(QMainWindow):
             self._ekran_faktury_zakupu,
             self._ekran_vat_jpk,
             self._ekran_ustawienia,
+            self._ekran_dokumenty,
+            self._ekran_kontrola_miesiaca,
+            self._ekran_wyliczenia_miesiaca,
+            self._ekran_wysylki_miesiaca,
+            self._ekran_platnosci_miesiaca,
+            self._ekran_podsumowanie_miesiaca,
+            self._ekran_zamkniecie_krok7,
+            self._ekran_remanenty,
+            self._ekran_ile_odlozyc,
+            self._ekran_lista_plac,
+            self._ekran_dra_rca_platnika,
+            self._ekran_vat_ue,
+            self._ekran_skrzynka,
+            self._ekran_wspolnicy_spolki,
+            self._ekran_cit,
         )
         return tuple(ekran for ekran in kandydaci if ekran is not None)
 
@@ -1771,4 +1789,7 @@ class OknoGlowne(QMainWindow):
         nowe zlecenia dostałyby starą rewizję i unieważniłyby same
         siebie."""
         self._naglowek.status.pracuje(f"Przełączanie na podmiot {entity_id}…")
+        # Po zmianie firmy ekrany miesięczne (także CIT) dostają miesiąc ponownie:
+        # ich pola i wyniki liczone dla poprzedniej firmy są już nieaktualne.
+        self._rozeslij_okres()
         self._odswiez_dane()

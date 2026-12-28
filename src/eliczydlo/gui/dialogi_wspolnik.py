@@ -62,7 +62,9 @@ _ZDANIE_BEZ_ODPOWIEDZI_CHOROBOWEJ = (
 class PanelWspolnika(QGroupBox):
     """Grupa „Wspólnik jednoosobowej spółki z o.o.”: daty KRS, składka za miesiąc, komunikat."""
 
-    def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent: QWidget | None = None) -> None:
+    def __init__(
+        self, cfg: Konfiguracja, watek: WatekBazy, parent: QWidget | None = None, okres: str | None = None
+    ) -> None:
         super().__init__("Wspólnik jednoosobowej spółki z o.o. (kod 05 43 00)", parent)
         self._watek = watek
         self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, lambda _entity_id: self.wyczysc())
@@ -128,6 +130,8 @@ class PanelWspolnika(QGroupBox):
         self._pole_miesiac = QLineEdit()
         self._pole_miesiac.setObjectName("wspolnik_miesiac")
         self._pole_miesiac.setPlaceholderText("miesiąc składki (RRRR-MM)")
+        if okres is not None:
+            self._pole_miesiac.setText(okres)
         self._przycisk_skladka = QPushButton("Pokaż składkę zdrowotną wspólnika")
         self._przycisk_skladka.setObjectName("wspolnik_skladka_przycisk")
 
@@ -214,6 +218,10 @@ class PanelWspolnika(QGroupBox):
         self._watek.router_bledow.zarejestruj(_POL_LISTA_PO_ZAPISIE, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_POPRAW, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_USUN, self._blad)
+
+    def ustaw_okres(self, okres: str) -> None:
+        """Miesiąc ekranu wchodzi do pola składki. Nic nie czyta."""
+        self._pole_miesiac.setText(okres)
 
     def wyczysc(self) -> None:
         """Stan jak tuż po zbudowaniu, też po przełączeniu podmiotu."""

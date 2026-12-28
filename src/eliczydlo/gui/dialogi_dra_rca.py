@@ -497,6 +497,10 @@ class PanelDraRcaPlatnika(QGroupBox):
             self._watek.router_bledow.zarejestruj(self._id(pole), self._blad)
         self._odswiez_umowy()
 
+    def ustaw_okres(self, okres: str) -> None:
+        """Miesiąc ekranu wchodzi do pola deklaracji. Nic nie czyta."""
+        self._pole_okres.setText(okres)
+
     def wyczysc(self) -> None:
         """Stan jak tuż po zbudowaniu — też po przełączeniu podmiotu."""
         self.ostatni_plik = None
