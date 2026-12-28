@@ -8133,6 +8133,30 @@ def _polecenie_wyposazenie_dodaj(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_wyposazenie_zlikwiduj(args: argparse.Namespace) -> int:
+    """`wyposazenie zlikwiduj` — likwidacja pozycji ewidencji przez usługę; odmowa z nazwą pola bez zapisu."""
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        klienci_polecenia.zlikwiduj_wyposazenie(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"wyposazenie zlikwiduj #{args.id}"),
+            id_pozycji=args.id,
+            data_likwidacji=args.data_likwidacji,
+            przyczyna_likwidacji=args.przyczyna_likwidacji,
+        )
+    except NieprawidloweDaneError as blad:
+        print(str(blad), file=sys.stderr)
+        return 1
+    finally:
+        conn.close()
+
+    print(f"Zlikwidowano pozycję wyposażenia nr {args.id} z dniem {args.data_likwidacji}.")
+    return 0
+
+
 def _polecenie_wyposazenie_lista(args: argparse.Namespace) -> int:
     """`wyposazenie lista` — ewidencja wyposażenia wg liczby porządkowej."""
     from eliczydlo.uslugi import wyposazenie as uslugi_wyposazenie
@@ -27449,6 +27473,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     wyposazenie_sub.add_parser(
         "lista", help="ewidencja wyposażenia wg liczby porządkowej"
     )
+    wyposazenie_zlikwiduj_parser = wyposazenie_sub.add_parser(
+        "zlikwiduj", help="zlikwiduj pozycję ewidencji (wiersz zostaje, wykaz składników pomija ją od dnia likwidacji)"
+    )
+    wyposazenie_zlikwiduj_parser.add_argument("--id", type=int, help="numer pozycji z listy wyposażenia")
+    wyposazenie_zlikwiduj_parser.add_argument("--data", dest="data_likwidacji", metavar="YYYY-MM-DD", help="dzień likwidacji")
+    wyposazenie_zlikwiduj_parser.add_argument("--przyczyna", dest="przyczyna_likwidacji", help="dlaczego pozycja wychodzi z ewidencji")
 
     podmiot_parser = subparsers.add_parser(
         "podmiot",
@@ -30327,6 +30357,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_wyposazenie_dodaj(args)
         if getattr(args, "wyposazenie_polecenie", None) == "lista":
             return _polecenie_wyposazenie_lista(args)
+        if getattr(args, "wyposazenie_polecenie", None) == "zlikwiduj":
+            return _polecenie_wyposazenie_zlikwiduj(args)
 
     if args.polecenie == "podmiot":
         if getattr(args, "podmiot_polecenie", None) == "zaloz":
