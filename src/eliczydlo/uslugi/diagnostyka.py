@@ -10,11 +10,11 @@ mutuje (nie mutuje), tylko dlatego, że materiał klucza prywatnego z
 `core.sekrety.CertyfikatKSeF` nie ma prawa wyjść poza tę jedną funkcję
 .
 
-Pięć obszarów agregowanych przez `stan_systemu` to dokładnie piątka z
+Pięć z sześciu obszarów agregowanych przez `stan_systemu` to dokładnie piątka z
 sekcji „Rozstrzygnięcie: co Diagnostyka może pokazać z tego, co program
 już wie": stan migracji, stan automatu KSeF, stan certyfikatu/tokenów,
 wpisy dziennika zdarzeń, wersja reguł przepisowych — plus wolne miejsce
-na dysku (jedyny sensowny odpowiednik kafla „Dysk"). Rzeczy, których
+na dysku (jedyny sensowny odpowiednik kafla „Dysk"). Szósty, „Zaległe pliki”, pokazuje zapisy, których plik nie wyszedł na dysk (`plik_oczekujacy`). Rzeczy, których
 program nie ma (PostgreSQL, kolejki DLQ, `correlation_id`, numeracja
 incydentów, baza wiedzy naprawczej, eksport pakietu diagnostycznego bez
 istniejącego redaktora danych wrażliwych) świadomie tu NIE powstają —
@@ -36,6 +36,7 @@ from eliczydlo.core import db
 from eliczydlo.core import sekrety as core_sekrety
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.uslugi import eksport as uslugi_eksport
 from eliczydlo.uslugi import harmonogram
 from eliczydlo.uslugi.harmonogram import StanAutomatu
 
@@ -55,7 +56,7 @@ __all__ = [
 class PozycjaDiagnostyki:
     """Jeden kafel/wiersz tabeli „Wyniki testów diagnostycznych"."""
 
-    obszar: str  # "Migracje" | "Automat KSeF" | "Certyfikat" | "Reguły" | "Dysk"
+    obszar: str  # "Migracje" | "Automat KSeF" | "Certyfikat" | "Reguły" | "Dysk" | "Zaległe pliki"
     status: str  # "ok" | "uwaga" | "brak"  — napis, nie kolor
     szczegoly: str  # jedno zdanie po polsku, gotowe do pokazania
     sprawdzono_tekst: str
@@ -463,6 +464,29 @@ def _policz_pozycja_dysk(cfg: Konfiguracja, *, sprawdzono_tekst: str) -> Pozycja
     )
 
 
+def _policz_pozycja_zalegle(conn: sqlite3.Connection, *, sprawdzono_tekst: str) -> PozycjaDiagnostyki:
+    """Pliki, których zapis nie wyszedł na dysk po commicie wpisu (`plik_oczekujacy`). Pusta kolejka to `ok`.
+    Naprawa jest w Centrum systemu > Diagnostyka: przycisk „Zapisz zaległe pliki” (albo `eliczydlo plik ponow`)."""
+    sciezki = uslugi_eksport.zalegle_pliki(conn)
+    if not sciezki:
+        return PozycjaDiagnostyki(
+            obszar="Zaległe pliki",
+            status="ok",
+            szczegoly="Nie ma plików czekających na zapis.",
+            sprawdzono_tekst=sprawdzono_tekst,
+        )
+    lista = ", ".join(str(sciezka) for sciezka in sciezki)
+    return PozycjaDiagnostyki(
+        obszar="Zaległe pliki",
+        status="uwaga",
+        szczegoly=(
+            f"Pliki niezapisane na dysku ({len(sciezki)}): {lista}. Centrum systemu > Diagnostyka, "
+            "przycisk „Zapisz zaległe pliki”."
+        ),
+        sprawdzono_tekst=sprawdzono_tekst,
+    )
+
+
 def _pozycja_bezpiecznie(
     obszar: str, licz: Callable[[], PozycjaDiagnostyki], *, sprawdzono_tekst: str
 ) -> PozycjaDiagnostyki:
@@ -504,9 +528,9 @@ def stan_systemu(
     teraz: datetime,
     pytaj_system: bool = True,
 ) -> StanSystemu:
-    """Agregat pięciu obszarów diagnostyki (tylko to, co program już
+    """Agregat sześciu obszarów diagnostyki (tylko to, co program już
     wie) + zdarzenia doby + nieudane operacje. Czysty odczyt — żadna z
-    pięciu pozycji nic nie mutuje.
+    sześciu pozycji nic nie mutuje.
 
     `pytaj_system=False` pomija `schtasks` (wzorzec:
     `uslugi.harmonogram.ostrzezenie_dla_pulpitu`) — wywołanie procesu
@@ -515,7 +539,7 @@ def stan_systemu(
     rzadko, stąd domyślne
     `True`; testy i podglądy szybkie ustawiają `False`.
 
-    Awaria pojedynczego obszaru NIE gasi pozostałych — pięć pozycji przez
+    Awaria pojedynczego obszaru NIE gasi pozostałych — sześć pozycji przez
     `_pozycja_bezpiecznie`, „Automat KSeF"/"Certyfikat" własnym try/except
     (bo ich wynik jest też osobnym polem `StanSystemu`), `zdarzenia_24h`/
     `nieudane_operacje` tak samo, tym samym wzorcem.
@@ -621,6 +645,11 @@ def stan_systemu(
         _pozycja_bezpiecznie(
             "Dysk",
             lambda: _policz_pozycja_dysk(cfg, sprawdzono_tekst=sprawdzono_tekst),
+            sprawdzono_tekst=sprawdzono_tekst,
+        ),
+        _pozycja_bezpiecznie(
+            "Zaległe pliki",
+            lambda: _policz_pozycja_zalegle(conn, sprawdzono_tekst=sprawdzono_tekst),
             sprawdzono_tekst=sprawdzono_tekst,
         ),
     )

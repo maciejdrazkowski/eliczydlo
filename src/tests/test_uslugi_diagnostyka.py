@@ -371,6 +371,7 @@ def test_stan_systemu_pozycje_w_ustalonej_kolejnosci(cfg: Konfiguracja, conn: sq
         "Certyfikat",
         "Reguły",
         "Dysk",
+        "Zaległe pliki",
     ]
     for pozycja in stan.pozycje:
         assert pozycja.status in ("ok", "uwaga", "brak")
@@ -595,7 +596,7 @@ def test_stan_systemu_izoluje_awarie_zdarzen_od(
     """: `zdarzenia_od` czyta `dziennik_zdarzen` na tym samym `conn`
     co „Migracje" czyta `schema_migrations` — awaria tej samej klasy
     (jedna tabela, jedno zapytanie), więc izolowana tak samo. Dowód od
-    strony właściciela: pięć kafli `pozycje` I `nieudane_operacje`
+    strony właściciela: sześć kafli `pozycje` I `nieudane_operacje`
     (inne zapytanie, ta sama tabela) zostają policzone mimo awarii —
     ekran nie gaśnie w całości."""
 
@@ -614,7 +615,7 @@ def test_stan_systemu_izoluje_awarie_zdarzen_od(
     assert stan.zdarzenia_24h == 0  # pusty wypełniacz, nie fakt „zero zdarzeń"
 
     # Właściciel, który otworzył ten ekran szukając awarii, wciąż widzi
-    # wszystkie pięć kafli i listę incydentów — tylko licznik zdarzeń
+    # wszystkie sześć kafli i listę incydentów — tylko licznik zdarzeń
     # doby milczy.
     assert [p.obszar for p in stan.pozycje] == [
         "Migracje",
@@ -622,6 +623,7 @@ def test_stan_systemu_izoluje_awarie_zdarzen_od(
         "Certyfikat",
         "Reguły",
         "Dysk",
+        "Zaległe pliki",
     ]
     migracje_pozycja = next(p for p in stan.pozycje if p.obszar == "Migracje")
     assert migracje_pozycja.status == "ok"
@@ -635,7 +637,7 @@ def test_stan_systemu_izoluje_awarie_nieudanych_operacji(
     cfg: Konfiguracja, conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
 ):
     """Lustrzane odbicie testu wyżej: `nieudane_operacje` pada, reszta
-    (pięć kafli I `zdarzenia_24h`, inne zapytanie na tej samej tabeli)
+    (sześć kafli I `zdarzenia_24h`, inne zapytanie na tej samej tabeli)
     liczy się jak zwykle — obie awarie są niezależne, jedna nie ciągnie
     drugiej."""
 
