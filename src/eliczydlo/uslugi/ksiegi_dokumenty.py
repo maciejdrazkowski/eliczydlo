@@ -444,6 +444,27 @@ def _korekta_do_zera(conn: sqlite3.Connection, faktura_id: int) -> bool:
     return wiersz is not None
 
 
+def _zerowa_korekta_ujeta(conn: sqlite3.Connection, faktura_id: int) -> bool:
+    """Korekta do 0,00 jest ujęta, gdy ma wiersz rejestru VAT, a korygowana nie ma czynnego dekretu: storno już
+    zdjęło dekret. Ten sam warunek co wyjątek w `_BRAK_DEKRETU_SQL`. Bez wiersza albo z czynnym dekretem korekta
+    czeka na dokończenie."""
+    korygowana = conn.execute(
+        "SELECT koryguje_fakture_id FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()[0]
+    ma_wiersz_rejestru = conn.execute(
+        "SELECT 1 FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (faktura_id,)
+    ).fetchone() is not None
+    czynny_dekret = conn.execute(
+        """
+        SELECT 1 FROM dokument AS dk JOIN dekret AS d ON d.dokument_id = dk.id
+         WHERE dk.encja_typ = 'faktura_sprzedazy' AND dk.encja_id = ?
+           AND d.storno_do_dekretu_id IS NULL AND d.status IN ('roboczy', 'zatwierdzony')
+        """,
+        (korygowana,),
+    ).fetchone() is not None
+    return ma_wiersz_rejestru and not czynny_dekret
+
+
 def _dane_z_xml_do_dekretu(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
     """Dane faktury sprzedaży do dekretu, odtworzone z jej XML (ten, który poszedł do KSeF). Gdy XML nie daje się
     wiernie odtworzyć, odmowa z drogą: bez tych danych nie da się zaksięgować ujęcia zaliczki ani rozliczenia."""
@@ -497,9 +518,16 @@ def zadekretuj_fakture_sprzedazy(
         # Korekta do 0,00 nie ma dekretu z definicji: storno i wiersz rejestru VAT już ujmują cały dokument.
         # Dekret takiej FK kwotowałby go drugi raz, więc odmowa pada przed zapisem.
         if _korekta_do_zera(conn, faktura_id):
+            if _zerowa_korekta_ujeta(conn, faktura_id):
+                raise KsiegiError(
+                    f"Faktura {faktura['numer']} koryguje dokument do 0,00 i nie ma dekretu: storno dekretu "
+                    "i wiersz rejestru VAT korekty już ją ujmują. Nic nie zostało zaksięgowane.",
+                    kod="ksiegi.korekta_do_zera",
+                )
             raise KsiegiError(
-                f"Faktura {faktura['numer']} koryguje dokument do 0,00 i nie ma dekretu: storno dekretu "
-                "i wiersz rejestru VAT korekty już ją ujmują. Nic nie zostało zaksięgowane.",
+                f"Faktura {faktura['numer']} koryguje dokument do 0,00, a jej storno i wiersz rejestru VAT nie są "
+                "w księgach. Dekret NIE POWSTAŁ. CO ZROBIĆ: dokończ księgowanie korekty poleceniem "
+                f"`{polecenie_dokonczenia(faktura_id)}`, które zapisze storno i wiersz rejestru razem.",
                 kod="ksiegi.korekta_do_zera",
             )
         seria: Seria = faktura["seria"]
@@ -509,7 +537,7 @@ def zadekretuj_fakture_sprzedazy(
             raise KsiegiError(
                 f"Faktura {faktura['numer']} jest korektą (FK): jej ujęcie niesie storno pierwotnej, a ręczne "
                 "„Zadekretuj” tego storna nie odtwarza. Dekret NIE POWSTAŁ. CO ZROBIĆ: dokończ księgowanie korekty "
-                f"poleceniem `{_polecenie_dokonczenia(faktura_id)}`, które zapisuje storno i nowy dekret razem. "
+                f"poleceniem `{polecenie_dokonczenia(faktura_id)}`, które zapisuje storno i nowy dekret razem. "
                 "Nie wystawiaj drugiej korekty.",
                 kod="ksiegi.korekta_bez_storna_w_torze",
             )
@@ -747,7 +775,7 @@ def niezaksiegowane_w_ksiegach(conn: sqlite3.Connection) -> list[FakturaNiezaksi
     return wynik
 
 
-def _polecenie_dokonczenia(faktura_id: int) -> str:
+def polecenie_dokonczenia(faktura_id: int) -> str:
     """Polecenie domknięcia dla ksiąg spółki. `--termin` jest wymagany przez CLI (reguła 5), więc
     komunikat go podaje; przy samym PDF-ie termin nie jest używany, ale polecenie musi przejść."""
     return f"faktury dokoncz-ksiegowanie --faktura {faktura_id} --termin RRRR-MM-DD"
@@ -770,6 +798,31 @@ class WynikDokonczeniaDekretacji:
     wizualizacja: uslugi_faktury.OdswiezenieWizualizacji = uslugi_faktury.OdswiezenieWizualizacji()
     #: Zdanie, gdy eksport po zatwierdzonym dekrecie nie przeszedł (`uslugi.faktury.nie_dokonczono_po_wysylce`).
     nie_dokonczono: str | None = None
+
+
+#: Dokończenie, które nie ma czego księgować: zwykle drugie wywołanie po pierwszym, które już zapisało dekret.
+_KOD_BRAK_DOKONCZENIA = "faktury.brak_niedokonczonej_dekretacji"
+
+
+def _odmowa_dokonczenia_korekty(
+    conn: sqlite3.Connection, faktura: FakturaNiezaksiegowana, blad: Exception
+) -> WynikDokonczeniaDekretacji:
+    """Odmowa dokończenia korekty, która już jest w KSeF. Transakcja się wycofała, więc korekty nie ma w księgach.
+    Wynik niesie numer KSeF i polecenie z terminem, którym księgowanie domknie się po usunięciu przyczyny."""
+    return WynikDokonczeniaDekretacji(
+        faktura=faktura,
+        dekret_id=None,
+        rejestr_vat_id=None,
+        nie_dokonczono=uslugi_faktury.nie_dokonczono_po_wysylce(
+            conn,
+            faktura_id=faktura.faktura_id,
+            numer=faktura.numer,
+            nr_ksef=faktura.nr_ksef,
+            slad="faktura_dokonczenie_dekretacji",
+            blad=blad,
+            polecenie=polecenie_dokonczenia(faktura.faktura_id),
+        ),
+    )
 
 
 def dokoncz_dekretacje(
@@ -810,12 +863,12 @@ def dokoncz_dekretacje(
             raise FakturyError(
                 f"Faktura id={faktura_id} nie ma niedokończonej dekretacji w "
                 "księgach. Listę faktur do domknięcia pokazuje "
-                "`faktury niezaksiegowane`.", kod="faktury.brak_niedokonczonej_dekretacji"
+                "`faktury niezaksiegowane`.", kod=_KOD_BRAK_DOKONCZENIA
             )
         faktura = do_zrobienia[0]
 
         # Korekta bez dekretu jest już w KSeF: jej odmowy (także GTU i TP) wracają wynikiem z numerem, nie wyjątkiem.
-        korekta_bez_dekretu = faktura.brak_kpir and _seria_faktury(conn, faktura_id) == "FK"
+        korekta_bez_dekretu = faktura.brak_kpir and seria_faktury_sprzedazy(conn, faktura_id) == "FK"
         # GTU i TP sprawdza się PRZED transakcją: odmowa nie może zostawić dekretu bez rejestru VAT.
         # Przy fakturze zapisują się w transakcji tylko wtedy, gdy zasilamy rejestr VAT.
         gtu_rejestru: frozenset[str] = frozenset()
@@ -831,21 +884,13 @@ def dokoncz_dekretacje(
         if korekta_bez_dekretu:
             try:
                 zaksiegowana = _dokoncz_korekte_spolki(conn, faktura=faktura, termin=termin, gtu=gtu, tp=tp)
+            except FakturyError as blad:
+                # Korekta już zaksięgowana przez drugie dokończenie to odpowiedź na pytanie, a nie odmowa po wysyłce.
+                if blad.kod == _KOD_BRAK_DOKONCZENIA:
+                    raise
+                return _odmowa_dokonczenia_korekty(conn, faktura, blad)
             except Exception as blad:
-                # Transakcja wycofała się w całości: korekta w KSeF zostaje bez dekretu, a zdanie mówi, co dalej.
-                return WynikDokonczeniaDekretacji(
-                    faktura=faktura,
-                    dekret_id=None,
-                    rejestr_vat_id=None,
-                    nie_dokonczono=uslugi_faktury.nie_dokonczono_po_wysylce(
-                        conn,
-                        faktura_id=faktura_id,
-                        numer=faktura.numer,
-                        nr_ksef=faktura.nr_ksef,
-                        slad="faktura_dokonczenie_dekretacji",
-                        blad=blad,
-                    ),
-                )
+                return _odmowa_dokonczenia_korekty(conn, faktura, blad)
             dekret_id = None if zaksiegowana.dekret is None else zaksiegowana.dekret.dekret_id
             rejestr_vat_id = zaksiegowana.rejestr_vat_id
         else:
@@ -917,9 +962,14 @@ def dokoncz_dekretacje(
                 nr_ksef=nr_ksef,
                 slad="faktura_dokonczenie_dekretacji",
                 blad=blad_eksportu,
+                polecenie=polecenie_dokonczenia(faktura_id),
             )
         wizualizacja = uslugi_faktury.odswiez_pdf_po_zatwierdzeniu(
-            cfg, conn, faktura_id, slad="faktura_dokonczenie_dekretacji"
+            cfg,
+            conn,
+            faktura_id,
+            slad="faktura_dokonczenie_dekretacji",
+            polecenie=polecenie_dokonczenia(faktura_id),
         )
         # Odmowa PDF-u wynikiem to niedokończony zapis, tak jak wyjątek: kod wyjścia dokończenia to odnotowuje.
         if wizualizacja.powod_odmowy is not None:
@@ -2412,7 +2462,7 @@ def wystaw_zadekretuj_i_zasil_rejestr(
                             nr_ksef=wynik.nr_ksef,
                             slad="faktura_dekretacja",
                             blad=blad_pdf,
-                            polecenie=_polecenie_dokonczenia(wynik.faktura_id),
+                            polecenie=polecenie_dokonczenia(wynik.faktura_id),
                         )
                     )
 
@@ -2427,7 +2477,7 @@ def wystaw_zadekretuj_i_zasil_rejestr(
                         nr_ksef=wynik.nr_ksef,
                         slad="faktura_dekretacja",
                         blad=blad_eksportu,
-                        polecenie=_polecenie_dokonczenia(wynik.faktura_id),
+                        polecenie=polecenie_dokonczenia(wynik.faktura_id),
                     )
                 )
 
@@ -2459,7 +2509,7 @@ def wystaw_zadekretuj_i_zasil_rejestr(
                     nr_ksef=wynik.nr_ksef,
                     slad="faktura_dekretacja",
                     blad=blad,
-                    polecenie=_polecenie_dokonczenia(wynik.faktura_id),
+                    polecenie=polecenie_dokonczenia(wynik.faktura_id),
                 ),
             )
 
@@ -2717,6 +2767,7 @@ def _zaksieguj_korekte(
             "dekrety_dodatkowe": list(dekrety_dodatkowe),
             "rejestr_vat_id": rejestr_vat_id,
         },
+        encja_id=faktura_id,
     )
     return _ZaksiegowanieKorekty(dekret=dekret, dekrety_dodatkowe=dekrety_dodatkowe, rejestr_vat_id=rejestr_vat_id)
 
@@ -2753,7 +2804,7 @@ def _lp_zmienione_z_xml(korygowana: DaneFaktury, korekta: DaneFaktury) -> tuple[
     return tuple(lp)
 
 
-def _seria_faktury(conn: sqlite3.Connection, faktura_id: int) -> str:
+def seria_faktury_sprzedazy(conn: sqlite3.Connection, faktura_id: int) -> str:
     return str(conn.execute("SELECT seria FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0])
 
 
@@ -2782,6 +2833,14 @@ def _dokoncz_korekte_spolki(
     lp_zmienione = () if seria == "ZAL" else _lp_zmienione_z_xml(korygowana, dane)
     numer_korygowanej = str(wiersz_korygowanej["numer"])
     with transakcja(conn):
+        # Lista z początku dokończenia mogła się zdezaktualizować: drugie dokończenie czeka na blokadę i dopiero tu
+        # widzi, że pierwsze już zapisało korektę. Sprawdzenie idzie w tej samej transakcji co zapis.
+        if faktura_id not in {f.faktura_id for f in niezaksiegowane_w_ksiegach(conn)}:
+            raise FakturyError(
+                f"Faktura id={faktura_id} nie ma niedokończonej dekretacji w księgach. Listę faktur do domknięcia "
+                "pokazuje `faktury niezaksiegowane`.",
+                kod=_KOD_BRAK_DOKONCZENIA,
+            )
         core_dziennik.zapisz_probe(
             conn,
             operacja="faktura_dokonczenie_dekretacji",
@@ -2947,6 +3006,7 @@ def koryguj_zadekretuj_i_zasil_rejestr(
                         "status_ksef": wynik.status,
                         "koryguje": numer_korygowanej,
                     },
+                    encja_id=wynik.faktura_id,
                 )
                 zaksiegowana = _zaksieguj_korekte(
                     conn,
@@ -2991,7 +3051,7 @@ def koryguj_zadekretuj_i_zasil_rejestr(
                         nr_ksef=wynik.nr_ksef,
                         slad=_SLAD_KOREKTY_SPOLKI,
                         blad=blad_pdf,
-                        polecenie=_polecenie_dokonczenia(wynik.faktura_id),
+                        polecenie=polecenie_dokonczenia(wynik.faktura_id),
                     )
                 )
             try:
@@ -3005,7 +3065,7 @@ def koryguj_zadekretuj_i_zasil_rejestr(
                         nr_ksef=wynik.nr_ksef,
                         slad=_SLAD_KOREKTY_SPOLKI,
                         blad=blad_eksportu,
-                        polecenie=_polecenie_dokonczenia(wynik.faktura_id),
+                        polecenie=polecenie_dokonczenia(wynik.faktura_id),
                     )
                 )
 
@@ -3038,7 +3098,7 @@ def koryguj_zadekretuj_i_zasil_rejestr(
                     nr_ksef=wynik.nr_ksef,
                     slad=_SLAD_KOREKTY_SPOLKI,
                     blad=blad,
-                    polecenie=_polecenie_dokonczenia(wynik.faktura_id),
+                    polecenie=polecenie_dokonczenia(wynik.faktura_id),
                 ),
             )
 

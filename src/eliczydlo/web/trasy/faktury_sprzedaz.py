@@ -2079,12 +2079,16 @@ def _opis_dokonczenia(wynik: Any) -> str:
         czesci.append(f"dekret {wynik.dekret_id}")
     if wynik.rejestr_vat_id is not None:
         czesci.append(f"rejestr VAT id={wynik.rejestr_vat_id}")
-    tekst = "Dokończono księgowanie: " + (", ".join(czesci) if czesci else "nic nie wymagało dopisania") + "."
+    niedokonczone = getattr(wynik, "nie_dokonczono", None)
+    if niedokonczone and not czesci:
+        # Odmowa po wysyłce bez dekretu i rejestru: pierwsze zdanie nie może mówić o sukcesie.
+        tekst = "Księgowanie NIE jest domknięte: nie zapisano ani dekretu, ani wiersza rejestru VAT."
+    else:
+        tekst = "Dokończono księgowanie: " + (", ".join(czesci) if czesci else "nic nie wymagało dopisania") + "."
     odmowa = getattr(wynik, "odmowa_kpir", None)
     if odmowa:
         tekst = f"NIE domknięto: KPiR odmówił. {odmowa} " + tekst
     # Pełny zapis po zatwierdzeniu: błąd eksportu albo PDF-u musi być widoczny, bo inaczej wygląda jak sukces.
-    niedokonczone = getattr(wynik, "nie_dokonczono", None)
     if niedokonczone:
         tekst += f" UWAGA — NIE wszystko dokończone: {niedokonczone}"
     wizualizacja = getattr(wynik, "wizualizacja", None)
