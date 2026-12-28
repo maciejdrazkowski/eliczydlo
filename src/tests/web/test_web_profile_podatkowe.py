@@ -378,7 +378,7 @@ def test_cofnij_zerowa_sprzedaz_ze_strony_usuwa_wiersz_i_zostawia_wpis(klient, k
 
 def test_formularz_kursu_ma_pole_tokenu_z_identyfikatorem(klient, konto, csrf_sesji):
     """Pole tokenu w formularzu kursu ma id `tok-wynik-kurs`, po którym odpowiedź z nowym tokenem (hx-swap-oob) je
-    podmienia. Bez id pole zostaje z tym samym tokenem, więc drugie pobranie kursu w tym widoku dostaje 409."""
+    podmienia. Bez id pole zostaje z tym samym tokenem, więc po zmianie roku kolejne pobranie dostaje 409."""
     tekst = klient.get("/profile-podatkowe").text
     formularz = re.search(r'action="/profile-podatkowe/kurs".*?</form>', tekst, re.S)
     assert formularz is not None
@@ -391,7 +391,7 @@ def test_zakonczony_kurs_odnawia_token_formularza_kursu(
 ):
     """Zadanie kursu kończy worker. Odpytanie `/zadania/{token}?odnow=tok-wynik-kurs` po zakończeniu niesie nowy
     token dla pola formularza (hx-swap-oob), więc kolejne pobranie kursu to nowe zadanie. Przed poprawką odpowiedź
-    nie miała tego pola i drugie pobranie wracało 409 na starym tokenie."""
+    nie niosła tego tokenu, więc kolejne pobranie szło tym samym tokenem."""
     from decimal import Decimal
 
     from eliczydlo.kursy import nbp

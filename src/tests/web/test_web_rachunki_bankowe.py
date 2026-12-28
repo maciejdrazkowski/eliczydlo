@@ -82,8 +82,7 @@ def test_ustaw_domyslny_przenosi_flage(klient, konto, csrf_sesji, ustawienia):
 @pokrywa_mutacje("ustaw_rachunek_domyslny")
 def test_domyslny_a_b_a_z_jednego_ekranu_zostawia_a(klient, konto, csrf_sesji, ustawienia):
     """Domyślny jest rachunek C. Na jednym ekranie wybieram kolejno A, B i A. Każda odpowiedź niesie nowy token pola
-    `tok-domyslny` (hx-swap-oob), więc kolejny wybór to nowa operacja. Bez tego wybór B dostaje 409 na starym
-    tokenie i ekran nie mówi, dlaczego. Końcowy stan: tylko A jest domyślny."""
+    `tok-domyslny` (hx-swap-oob), więc kolejny wybór to nowa operacja. Końcowy stan: tylko A jest domyślny."""
     _dodaj(klient, csrf_sesji, domyslny="1")
     _dodaj(klient, csrf_sesji, iban=IBAN_2, token=TOKEN + "a")
     _dodaj(klient, csrf_sesji, iban=IBAN_3, token=TOKEN + "b")

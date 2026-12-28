@@ -438,12 +438,11 @@ def test_dwa_zapisy_skladek_z_tego_samego_formularza_daja_dwa_miesiace(klient, c
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
-@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
 @pokrywa_mutacje("zapisz_skladki_wspolnika_spolki")
 def test_po_zapisie_skladek_odsylacz_zostaje_na_wspolniku_i_nazywa_go_przy_tabeli(klient, csrf_sesji, ustawienia):
     """Składki wspólnika nr 2 za styczeń. Odsyłacz „Odśwież widok” niesie wybranego wspólnika, więc strona wraca na
     niego: jego nazwa stoi przy tabeli składek, a w poprawce wybrany jest wspólnik nr 2. Przed poprawką odsyłacz niósł
-    tylko miesiąc, widok wracał na wspólnika nr 1, a kolejny zapis z tego widoku nadpisywał jego miesiąc."""
+    tylko miesiąc, widok wracał na wspólnika nr 1."""
     assert _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/3").status_code == 200
     assert (
         _dodaj(klient, csrf_sesji, nazwa="Jan Testowy", udzial="1/3", token="token-jan-0123456789abcdef").status_code

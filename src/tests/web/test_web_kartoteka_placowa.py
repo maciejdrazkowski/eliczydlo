@@ -949,7 +949,7 @@ def test_zfss_dobrowolny_ze_strony_zapisuje_wybor(klient, konto, csrf_sesji, ust
 def test_zfss_tak_nie_tak_z_tokenem_z_odpowiedzi_zapisuje_kazdy_wybor(klient, konto, csrf_sesji, ustawienia):
     """Tak, nie, tak na jednym formularzu. Po każdym zapisie odpowiedź niesie nowy token w polu `tok-zfss-dobrowolny`
     (hx-swap-oob), więc kolejne wysłanie to nowa operacja. Po „nie” w bazie ma być 0, a po trzecim „tak” 1. Bez
-    podmiany pola drugie wysłanie idzie z tym samym tokenem i odmawia (409), więc „nie” nie zapisuje się."""
+    podmiany pola drugie wysłanie idzie z tym samym tokenem Gdyby trzecie „tak” szło tokenem pierwszego wysłania, byłaby to powtórka z tym samym skrótem danych i w bazie zostałoby 0."""
     token = TOKEN + "zfss-sekwencja-1"
     for wybor, zapisane in (("tak", 1), ("nie", 0), ("tak", 1)):
         odp = klient.post(
