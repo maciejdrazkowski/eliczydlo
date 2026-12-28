@@ -1384,6 +1384,11 @@ def wyslij(
     return fragment_zadania(request, zadanie)
 
 
+#: Odmowa, gdy podano jednocześnie numer referencyjny i odrzucenie: CLI wyklucza te dwie flagi.
+_BLAD_ZAMKNIECIA_Z_OBIEMA = (
+    "Podaj jedno z dwóch: numer referencyjny, jeśli urząd przyjął deklarację, albo zgodę na odrzucenie, "
+    "jeśli deklaracji nie ma. Nie oba naraz."
+)
 #: Odmowa zamknięcia próby bez numeru referencyjnego i bez zgody na odrzucenie deklaracji.
 _BLAD_ZAMKNIECIA_BEZ_NUMERU = (
     "Zamknięcie próby bez numeru referencyjnego znaczy odrzucenie deklaracji. Zaznacz potwierdzenie, "
@@ -1411,6 +1416,8 @@ def zamknij_probe(
     with otworz(request, EKRAN) as kon:
         sprawdz_potwierdzenie(potwierdzenie, f"ZAMKNIJ PROBE JPK {napis}")
         numer = numer_referencyjny.strip()
+        if numer and potwierdzam_odrzucenie == "tak":
+            return _strona(request, kon, napis, kon.rok_biezacy, blad=_BLAD_ZAMKNIECIA_Z_OBIEMA, status=409)
         if not numer and potwierdzam_odrzucenie != "tak":
             return _strona(request, kon, napis, kon.rok_biezacy, blad=_BLAD_ZAMKNIECIA_BEZ_NUMERU, status=409)
         try:
@@ -1734,7 +1741,7 @@ def kurs(request: Request, token_operacji: str = Form(""), rok: str = Form("")) 
                     status_code=409,
                 )
             return fragment_zadania(request, None, blad=str(blad), status=400)
-    return fragment_zadania(request, zadanie)
+    return fragment_zadania(request, zadanie, odnow_token="tok-wynik-kurs")
 
 
 @router.post(f"{EKRAN.sciezka}/zerowa-sprzedaz")

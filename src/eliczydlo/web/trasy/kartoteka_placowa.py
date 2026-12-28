@@ -779,6 +779,8 @@ def zwolnienie_art21_strona(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        id_tokenu="tok-zwolnienie-art21",
+        ustawia_stan=True,
     )
 
 

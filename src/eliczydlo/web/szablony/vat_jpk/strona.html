@@ -33,7 +33,7 @@
   <details class="sekcja" open>
     <summary>Kurs euro dla limitu małego podatnika</summary>
     <p class="przytlumiony">Kurs NBP z pierwszego dnia roboczego października roku poprzedzającego rok podatkowy (art. 5a pkt 20 ustawy o PIT, art. 2 pkt 25 ustawy o VAT). Sieć jest używana tylko na to polecenie.</p>
-    {% call formularz("/vat-jpk/kurs", "wynik-kurs", token_kurs, "Potwierdź kurs z NBP") %}
+    {% call formularz("/vat-jpk/kurs", "wynik-kurs", token_kurs, "Potwierdź kurs z NBP", id_tokenu="tok-wynik-kurs") %}
       {{ pole("rok", "Rok podatkowy", rok, typ="number", prefiks="kurs-") }}
     {% endcall %}
     <form method="get" action="/vat-jpk/kurs-odczyt" hx-get="/vat-jpk/kurs-odczyt" hx-target="#wynik-kurs-odczyt">
