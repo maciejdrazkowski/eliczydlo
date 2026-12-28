@@ -22,6 +22,7 @@ from tests.web.pomocnicze_ekranow import zasiej_ksiegi
 
 TOKEN = "token-okres-0123456789abcdef"
 TOKEN_2 = "token-okres-drugi-0123456789"
+TOKEN_3 = "token-okres-trzeci-0123456789"
 
 
 def _kontekst():
@@ -102,7 +103,13 @@ def test_odmowa_zamkniecia_przed_koncem_okresu_zwalnia_token_i_zamkniecie_po_kon
     zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
     okres_id = baza_ksiegowa.execute("SELECT id FROM okres_obrotowy WHERE nazwa = '2026'").fetchone()[0]
     csrf = zaloguj(klient, zegar)
-    dane = {"csrf": csrf, "token_operacji": TOKEN, "okres_id": str(okres_id), "potwierdzenie": f"ZAMKNIJ OKRES {okres_id}"}
+    dane = {
+        "csrf": csrf,
+        "token_operacji": TOKEN,
+        "okres_id": str(okres_id),
+        "potwierdzenie": f"ZAMKNIJ OKRES {okres_id}",
+        "zatwierdzono": "2028-02-01",
+    }
 
     monkeypatch.setattr(uslugi_ksiegi_modul, "_dzis", lambda: _data(2026, 6, 30))
     odmowa = klient.post("/zamkniecia/okres-zamknij", data=dane)
@@ -158,7 +165,13 @@ def test_zamkniecie_okresu_pokazuje_pieczec_i_zapisuje_wiersz(klient, konto, zeg
 
     odp = klient.post(
         "/zamkniecia/okres-zamknij",
-        data={"csrf": csrf, "token_operacji": TOKEN, "okres_id": str(okres_id), "potwierdzenie": f"ZAMKNIJ OKRES {okres_id}"},
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "okres_id": str(okres_id),
+            "potwierdzenie": f"ZAMKNIJ OKRES {okres_id}",
+            "zatwierdzono": "2028-02-01",
+        },
     )
     assert odp.status_code == 200
     pieczec = baza_ksiegowa.execute(
@@ -187,7 +200,13 @@ def test_zamkniecie_okresu_wymaga_pisemnego_potwierdzenia(klient, konto, zegar, 
     for potwierdzenie in ("ZAMKNIJ", f"ZAMKNIJ OKRES {okres_id + 1}", ""):
         odp = klient.post(
             "/zamkniecia/okres-zamknij",
-            data={"csrf": csrf, "token_operacji": TOKEN_2, "okres_id": str(okres_id), "potwierdzenie": potwierdzenie},
+            data={
+                "csrf": csrf,
+                "token_operacji": TOKEN_2,
+                "okres_id": str(okres_id),
+                "potwierdzenie": potwierdzenie,
+                "zatwierdzono": "2028-02-01",
+            },
         )
         assert odp.status_code == 400, potwierdzenie
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_okresu") == 0
@@ -199,7 +218,9 @@ def test_rozliczenie_wyniku_przenosi_saldo_na_801_pod_data_uchwaly(klient, konto
     zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
     okres_2026 = _id_okresu(baza_ksiegowa, str(ROK))
     kontekst = _kontekst()
-    polecenia.zamknij_okres(ustawienia.cfg, baza_ksiegowa, okres_2026, kontekst=kontekst)
+    polecenia.zamknij_okres(
+        ustawienia.cfg, baza_ksiegowa, okres_2026, data_zatwierdzenia=date(ROK + 2, 2, 1), kontekst=kontekst
+    )
     polecenia.otworz_okres_obrotowy(
         ustawienia.cfg,
         baza_ksiegowa,
@@ -236,7 +257,9 @@ def test_rozliczenie_wyniku_odmawia_nieznanego_konta_bez_zapisu(klient, konto, z
     zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
     okres_2026 = _id_okresu(baza_ksiegowa, str(ROK))
     kontekst = _kontekst()
-    polecenia.zamknij_okres(ustawienia.cfg, baza_ksiegowa, okres_2026, kontekst=kontekst)
+    polecenia.zamknij_okres(
+        ustawienia.cfg, baza_ksiegowa, okres_2026, data_zatwierdzenia=date(ROK + 2, 2, 1), kontekst=kontekst
+    )
     polecenia.otworz_okres_obrotowy(
         ustawienia.cfg, baza_ksiegowa, str(ROK + 1), date(ROK + 1, 1, 1), date(ROK + 1, 12, 31), kontekst=kontekst
     )
@@ -278,6 +301,26 @@ def test_tor_kpir_nie_ma_okresu_obrotowego_i_akcje_odpowiadaja_404(klient, konto
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_zamkniecie_okresu_bez_daty_zatwierdzenia_odmawia_400_bez_zapisu(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Y14-21: data zatwierdzenia sprawozdania jest wymagana. Pusta albo błędna data to 400 i żaden wiersz
+    pieczęci nie powstaje, nawet gdy fraza potwierdzenia jest dobra."""
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    okres_id = _id_okresu(baza_ksiegowa, str(ROK))
+    csrf = zaloguj(klient, zegar)
+    dane = {"csrf": csrf, "token_operacji": TOKEN, "okres_id": str(okres_id), "potwierdzenie": f"ZAMKNIJ OKRES {okres_id}"}
+
+    for numer, zatwierdzono in enumerate(("", "31.12.2026")):
+        odp = klient.post(
+            "/zamkniecia/okres-zamknij",
+            data={**dane, "zatwierdzono": zatwierdzono, "token_operacji": f"{TOKEN_3}-{numer}"},
+        )
+        assert odp.status_code == 400, zatwierdzono
+        assert liczba(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_okresu") == 0
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_zamkniecie_okresu_bierze_numer_potwierdzenia_z_tresci_strony(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
     """Fraza „ZAMKNIJ OKRES <numer>” składa się z samej strony: numer okresu stoi przy nim na liście."""
     zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
@@ -292,7 +335,13 @@ def test_zamkniecie_okresu_bierze_numer_potwierdzenia_z_tresci_strony(klient, ko
 
     odp = klient.post(
         "/zamkniecia/okres-zamknij",
-        data={"csrf": csrf, "token_operacji": TOKEN, "okres_id": numer, "potwierdzenie": f"ZAMKNIJ OKRES {numer}"},
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "okres_id": numer,
+            "potwierdzenie": f"ZAMKNIJ OKRES {numer}",
+            "zatwierdzono": "2028-02-01",
+        },
     )
     assert odp.status_code == 200
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy WHERE id = ? AND status = 'zamkniety'", okres_id) == 1

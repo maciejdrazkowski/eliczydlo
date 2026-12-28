@@ -1317,13 +1317,15 @@ def test_zamkniecie_okresu_dluzszego_niz_rok_odmawia_przed_pieczecia(spolka_13_m
 
     with pytest.raises(uslugi_rozliczenie.RozliczenieError) as blad:
         uslugi_rozliczenie.zamknij_okres_obrotowy(
-            cfg, conn, okres_id, kontekst=kontekst_testowy("zamknięcie okresu usługi")
+            cfg, conn, okres_id, data_zatwierdzenia=date(2027, 2, 1), kontekst=kontekst_testowy("zamknięcie okresu usługi")
         )
     assert blad.value.kod == "rozliczenie.rok_niegotowy"
     assert "2027-01" in str(blad.value)
 
     with pytest.raises(uslugi_rozliczenie.RozliczenieError) as blad_klienta:
-        polecenia.zamknij_okres(cfg, conn, okres_id, kontekst=kontekst_testowy("zamknięcie okresu klienta"))
+        polecenia.zamknij_okres(
+            cfg, conn, okres_id, data_zatwierdzenia=date(2027, 2, 1), kontekst=kontekst_testowy("zamknięcie okresu klienta")
+        )
     assert blad_klienta.value.kod == "rozliczenie.rok_niegotowy"
 
     assert conn.execute("SELECT COUNT(*) FROM zamkniecie_okresu").fetchone()[0] == 0
@@ -1675,7 +1677,11 @@ def test_zamkniecie_okresu_odmawia_przy_otwartej_probie_ksef(spolka) -> None:
 
     with pytest.raises(uslugi_rozliczenie.RozliczenieError) as blad:
         polecenia.zamknij_okres(
-            spolka.cfg, conn, okres_id, kontekst=kontekst_testowy("zamknięcie okresu")
+            spolka.cfg,
+            conn,
+            okres_id,
+            data_zatwierdzenia=date(2027, 2, 1),
+            kontekst=kontekst_testowy("zamknięcie okresu"),
         )
     assert blad.value.kod == "rozliczenie.rok_niegotowy"
     assert "2026-08" in str(blad.value)

@@ -126,7 +126,7 @@ _POLECENIA_KSIEGI: tuple[tuple[str, ...], ...] = (
     ("ksiegi", "ksiega", "--okres", "1", "--konto", "130"),
     ("ksiegi", "rozrachunki", "lista"),
     ("ksiegi", "polityka"),
-    ("ksiegi", "zamknij", "--okres", "1"),
+    ("ksiegi", "zamknij", "--okres", "1", "--zatwierdzono", "2028-02-01"),
     ("ksiegi", "wynik-rozlicz", "--data", "2027-12-31", "--konto", "820", "--opis", "wynik 2027"),
     ("ksiegi", "sprawozdanie"),
     ("ksiegi", "progi", "--okres", "1"),

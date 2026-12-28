@@ -483,6 +483,15 @@ def _zablokuj_siec_httpx(request: pytest.FixtureRequest, monkeypatch: pytest.Mon
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", zablokowany_async)
 
 @pytest.fixture(autouse=True)
+def _zatwierdzenie_sprawozdania_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Data zatwierdzenia sprawozdania nie może być późniejsza niż dziś. Testy zamknięcia okresu podają daty 2027 r.,
+    więc zegar CI nie może tego odmawiać. Odmowę przyszłości sprawdzają testy, które podmieniają zegar same."""
+    from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+
+    monkeypatch.setattr(uslugi_rozliczenie, "_dzis", lambda: date.max)
+
+
+@pytest.fixture(autouse=True)
 def _zamkniecie_okresu_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> None:
     """Okresy obrotowe w testach leżą w latach, które dla zegara CI jeszcze trwają, a `uslugi.ksiegi.zamknij_okres`
     odmawia przed końcem okresu. Odmowę sprawdza `test_zamkniecie_okresu_przed_jego_koncem_odmawia`."""

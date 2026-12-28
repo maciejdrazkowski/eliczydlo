@@ -215,6 +215,12 @@ def test_okno_otwiera_zamyka_z_pieczecia_i_rozlicza_wynik_na_801(
     monkeypatch.setattr(
         ekran_modul._PotwierdzZamkniecieOkresuDialog, "exec", lambda self: QDialog.DialogCode.Accepted
     )
+    # Okno zamknięcia niesie datę zatwierdzenia sprawozdania; bez niej zwraca `None` i ekran nie wysyła zamknięcia.
+    monkeypatch.setattr(
+        ekran_modul._PotwierdzZamkniecieOkresuDialog,
+        "data_zatwierdzenia",
+        lambda self: date(ROK + 1, 2, 1),
+    )
     try:
         ekran = EkranZamkniecia(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
         qtbot.addWidget(ekran)
