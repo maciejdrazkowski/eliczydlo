@@ -1255,3 +1255,30 @@ def test_strona_pokazuje_naped_dla_745_bez_odpowiedzi(klient, konto, zegar, usta
     odp = klient.get(f"/srodki-trwale?id={sid}")
     assert odp.status_code == 200, odp.text[:200]
     assert "Rodzaj napędu" in odp.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_spolka_nie_widzi_pol_odpisow_sprzed_programu_na_stronie(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    """Odpisy sprzed programu to pola KPiR. Usługa odmawia ich spółce, więc ani przyjęcie, ani uzupełnienie ich nie pokazuje.
+
+    MUTACJA-DOWOD: usunięcie `{% if pokaz_odpisy_przed %}` z szablonu czerwieni asercje o polach."""
+    srodek = _przyjmij(ustawienia, baza_ksiegowa)
+    zaloguj(klient, zegar)
+    for url in ("/srodki-trwale", f"/srodki-trwale?id={srodek}"):
+        odp = klient.get(url)
+        assert odp.status_code == 200, odp.text
+        assert 'name="odpisy_przed_programem"' not in odp.text
+        assert 'name="odpisy_przed_programem_do"' not in odp.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["jdg"])
+def test_jdg_widzi_pola_odpisow_sprzed_programu_na_stronie(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    """Przeciwieństwo testu spółki: na KPiR oba pola są w przyjęciu i w uzupełnieniu. Bez tego asercja o nieobecności
+    byłaby pusta, gdyby pola nie renderował żaden tor."""
+    srodek = _przyjmij(ustawienia, baza_ksiegowa)
+    zaloguj(klient, zegar)
+    for url in ("/srodki-trwale", f"/srodki-trwale?id={srodek}"):
+        odp = klient.get(url)
+        assert odp.status_code == 200, odp.text
+        assert 'name="odpisy_przed_programem"' in odp.text
+        assert 'name="odpisy_przed_programem_do"' in odp.text

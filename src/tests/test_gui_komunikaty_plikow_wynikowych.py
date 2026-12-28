@@ -234,7 +234,7 @@ def _zbycie_srodka(qtbot, cfg, watek, tmp, komunikaty, _mp):
     ekran = EkranSrodkiTrwale(cfg, watek)
     qtbot.addWidget(ekran)
     pliki = [_plik(tmp, "kpir-st.csv"), _plik(tmp, "audyt-st.csv")]
-    zbycie = SimpleNamespace(kpir_wpis_id=3, wylaczenie_id=None, koszt_pominiety_powod=None)
+    zbycie = SimpleNamespace(kpir_wpis_id=3, wylaczenie_id=None, koszt_pominiety_powod=None, luki=())
     ekran._pokaz_wynik_zbycia(_wynik(WynikZbyciaSkladnika, zbycie=zbycie, eksport=pliki))
     return komunikaty[-1], pliki
 
@@ -243,7 +243,7 @@ def _metadane_jpk_st(qtbot, cfg, watek, tmp, komunikaty, _mp):
     ekran = EkranSrodkiTrwale(cfg, watek)
     qtbot.addWidget(ekran)
     pliki = [_plik(tmp, "jpk-st-kpir.csv")]
-    ekran._pokaz_wynik_jpk_st(pliki)
+    ekran._pokaz_wynik_jpk_st((pliki, ""))
     return komunikaty[-1], pliki
 
 

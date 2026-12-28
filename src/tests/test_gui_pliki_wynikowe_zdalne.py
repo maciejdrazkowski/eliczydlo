@@ -353,12 +353,12 @@ def test_zbycie_i_jpk_st_srodkow_trwalych_maja_przyciski_pobrania(qtbot, okno, o
     kpir = _plik_serwera(okno, "2026", "eksport", "kpir-st.csv", tresc=b"kpir st")
     audyt = _plik_serwera(okno, "2026", "eksport", "audyt-st.csv", tresc=b"audyt st")
 
-    zbycie = SimpleNamespace(kpir_wpis_id=3, wylaczenie_id=None, koszt_pominiety_powod=None)
+    zbycie = SimpleNamespace(kpir_wpis_id=3, wylaczenie_id=None, koszt_pominiety_powod=None, luki=())
     ekran._pokaz_wynik_zbycia(_wynik(WynikZbyciaSkladnika, zbycie=zbycie, eksport=[kpir, audyt]))
     assert len(_przyciski(ekran._panel_eksportu)) == 2
     _kliknij_i_sprawdz(qtbot, okno, otwarte, ekran._panel_eksportu, audyt, b"audyt st", numer=1)
 
-    ekran._pokaz_wynik_jpk_st([kpir])
+    ekran._pokaz_wynik_jpk_st(([kpir], ""))
     assert len(_przyciski(ekran._panel_eksportu)) == 1
     _kliknij_i_sprawdz(qtbot, okno, otwarte, ekran._panel_eksportu, kpir, b"kpir st")
 

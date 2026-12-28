@@ -1546,3 +1546,15 @@ def test_przyjecie_z_okna_wiaze_zakup_z_listy(qtbot, tmp_path, watek_gotowy, pom
     assert Decimal(srodek["wartosc_poczatkowa"]) == Decimal("14760.00")
     assert Decimal(srodek["stawka_amortyzacji_roczna"]) == Decimal("0.20")
     assert _z_dysku(sciezka_bazy, uslugi_kpir.zakupy_bez_przyjetego_srodka) == ()
+
+
+def test_przyjecie_spolki_ukrywa_pola_odpisow_sprzed_programu(qtbot):
+    """Spółka na księgach handlowych nie podaje odpisów sprzed programu, bo usługa je odrzuca. Okno ich nie pokazuje,
+    a JDG ma oba pola. Okna nie wyświetlamy, więc sprawdzamy `isHidden`: pole ukryte jawnie zwraca True."""
+    spolka = dialogi_modul.PrzyjmijSrodekDialog(tor_jdg=False)
+    qtbot.addWidget(spolka)
+    jdg = dialogi_modul.PrzyjmijSrodekDialog()
+    qtbot.addWidget(jdg)
+
+    assert spolka._odpisy_przed.isHidden() and spolka._odpisy_przed_do.isHidden()
+    assert not jdg._odpisy_przed.isHidden() and not jdg._odpisy_przed_do.isHidden()

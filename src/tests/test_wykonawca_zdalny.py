@@ -529,6 +529,8 @@ def test_lista_wymagajacych_potwierdzenia_to_zapisy_z_klientem_http_i_nieodwraca
     # anulowania, cofnięcia i storna, czyli skutek w księgach albo w rejestrze VAT.
     assert zdalne.WYMAGAJA_POTWIERDZENIA - sieciowe == {
         "zamknij_miesiac",
+        # Otwarcie zamkniętego miesiąca zmienia księgę po zamknięciu, więc potwierdza się je jak zamknięcie.
+        "otworz_miesiac",
         "zamknij_rok",
         "zamknij_okres",
         "zamknij_probe_jpk",

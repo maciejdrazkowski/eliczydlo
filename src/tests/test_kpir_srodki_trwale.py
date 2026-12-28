@@ -15,6 +15,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.bledy import KpirError, NieprawidloweDaneError
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale
+from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
@@ -855,9 +856,8 @@ def test_odpis_za_miesiac_z_luka_po_zbyciu_odmawia(conn: sqlite3.Connection):
     )
     assert wynik.luki == (("2026-09", Decimal("200.00")),)
 
-    # Miesiąc 2026-09 jest znów otwarty (np. po otwarciu z Y10-01), ale rata już nie wróci do księgi.
-    conn.execute("DELETE FROM zamkniecie_miesiaca WHERE okres = '2026-09'")
-    conn.commit()
+    # Miesiąc 2026-09 jest znów otwarty (otwarcie z powodem), ale rata już nie wróci do księgi.
+    kpir_zamkniecie.otworz_miesiac(conn, "2026-09", "spóźniona faktura")
     with pytest.raises(KpirError) as blad:
         srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-09")
 
@@ -989,3 +989,30 @@ def test_spolka_nie_przyjmuje_odpisow_sprzed_programu_w_uslugach(tmp_path):
         assert blad.value.kod == "kpir.odpisy_przed_nie_dla_spolki"
     finally:
         spolka_conn.close()
+
+
+def test_rada_o_odpisach_w_pelnej_kwocie_rozroznia_otwarty_zamkniety_i_zbyty(conn: sqlite3.Connection):
+    """Ręcznie: 12 000 zł × 20 % / 12 = 200 zł. Odpis za 2026-08 zaksięgowany w pełnej kwocie.
+    Miesiąc otwarty: rada mówi o stornie, nie o otwarciu. Ten sam miesiąc zamknięty: rada każe najpierw otworzyć
+    miesiąc z powodem, potem stornować. Po zbyciu 20.10.2026 storna już nie ma, więc rada mówi to wprost.
+    Każdy z trzech tekstów ma inne słowo kluczowe, więc asercje rozróżniają gałęzie."""
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Laptop", "491", date(2026, 7, 15), Decimal("12000"), Decimal("0.20"),
+    )
+    srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+
+    otwarty = uslugi_kpir.rada_o_odpisach_w_pelnej_kwocie(conn, srodek_id, ("2026-08",))
+    assert "odpis-storno" in otwarty
+    assert "otworz-miesiac" not in otwarty
+
+    conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2026-08')")
+    conn.commit()
+    zamkniety = uslugi_kpir.rada_o_odpisach_w_pelnej_kwocie(conn, srodek_id, ("2026-08",))
+    assert "otworz-miesiac" in zamkniety
+    assert zamkniety.index("otworz-miesiac") < zamkniety.index("odpis-storno")
+
+    conn.execute("UPDATE srodek_trwaly SET data_zbycia = '2026-10-20', przyczyna_zbycia = 'S' WHERE id = ?", (srodek_id,))
+    zbyty = uslugi_kpir.rada_o_odpisach_w_pelnej_kwocie(conn, srodek_id, ("2026-08",))
+    assert "zbyty" in zbyty
+    assert "nie przejdzie" in zbyty
+    assert "odpis-storno" not in zbyty
