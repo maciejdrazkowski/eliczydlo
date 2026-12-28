@@ -363,3 +363,40 @@ def test_data_zaplaty_z_wiersza_polecen_idzie_do_kolumny_we_wszystkich_trzech_po
         (2, "IMP", "pelne", "2026-09-30"),
         (3, "IMP", "pelne", "2026-09-30"),
     ]
+
+
+def test_nabycie_wnt_dla_jdg_podaje_jpk_wyslij_a_nie_wysylke_poza_programem(repo, capsys):
+    """JDG ze złożonym JPK za 2026-09 dopisuje WNT w tym miesiącu. Program wysyła korektę sam, więc zdanie o korekcie
+    ma podawać `jpk wyslij --okres 2026-09`, a nie „wysyła poza programem”. Ręcznie: WNT 1000 EUR × 4,30 = 4300,00 zł
+    netto, VAT 23 % = 989,00 zł; tylko treść zdania jest tu sprawdzana."""
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        conn.execute(
+            "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+            "VALUES ('inny', 'JPK_V7M', '2026-09', '2026-10-20', 'przyjete', 'recznie')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    capsys.readouterr()
+
+    argv = [
+        "rejestr-vat", "nabycie-wnt",
+        "--dowod", "DE-FV/2026/9",
+        "--dostawca", "Muster GmbH",
+        "--kraj", "DE",
+        "--nr-vat", "DE123456789",
+        "--data-dostawy", "2026-09-10",
+        "--data-wystawienia", "2026-09-10",
+        "--waluta", "EUR",
+        "--kwota", "1000",
+        "--stawka", "23",
+        "--odliczenie", "pelne",
+        "--srodek-trwaly", "nie",
+        "--kurs", "4,30",
+        "--tabela", "173/A/NBP/2026",
+    ]
+    assert _uruchom(repo, *argv) == 1
+    wyjscie = capsys.readouterr().out
+    assert "jpk wyslij" in wyjscie
+    assert "poza programem" not in wyjscie
