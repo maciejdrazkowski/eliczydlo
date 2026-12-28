@@ -1172,6 +1172,7 @@ def test_reczna_zaplata_odmawia_gdy_wplata_z_wyciagu_juz_jest_przypisana_do_tej_
     zapisana ręcznie jako zapłata policzyłaby ją drugi raz. Przed poprawką odmowa patrzyła tylko na niedopasowane pozycje
     i ręczna zapłata przechodziła. Ręcznie: 500 zł z wyciągu + 500 zł ręcznie = 1000 zł, czyli poniżej brutto 1230 zł, więc odmowa
     idzie przez duplikat, a nie przez przekroczenie."""
+    oznacz_podmiot(conn)
     faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
     conn.execute(
         "INSERT INTO rejestr_vat_sprzedaz (okres, faktura_sprzedazy_id, nr_kontrahenta, nazwa_kontrahenta, "
