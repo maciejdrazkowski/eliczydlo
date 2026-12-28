@@ -1138,3 +1138,19 @@ def test_cli_ioss_zestawienie_lista_usun_i_brak_sprzedazy(plik_config: Path, cap
     dekl = capsys.readouterr().out
     assert "deklaracja zerowa" in dekl
     assert "Kwota podatku należnego ogółem: 0.00 EUR." in dekl
+
+
+def test_po_zakonczeniu_ioss_karty_przestaja_dochodzic(cfg_i_baza):
+    """Zgłoszenie IOSS od 1.03.2027, zakończenie 31.05.2027, dzisiaj 1.08.2027. Karty deklaracji za marzec, kwiecień i maj
+    (zakończone, bez złożenia), a za czerwiec i lipiec już nie, bo identyfikacja się skończyła. Liczby: 3 miesiące
+    z zakończonych od 03.2027 do 07.2027 minus 2 po zakończeniu (06 i 07). Przed zmianą nie ma daty końca w rejestracji,
+    więc karty za 06 i 07 też są, a zapis daty kończy się błędem braku funkcji."""
+    cfg, conn = cfg_i_baza
+    _zgloszenie(conn, data=date(2027, 3, 1))
+    uslugi_oss.zapisz_date_zakonczenia_ioss(
+        conn, kontekst=_kontekst(), data_zakonczenia=date(2027, 5, 31)
+    )
+
+    identyfikatory = [p.identyfikator for p in _pozycje_ioss_w_skrzynce(cfg, conn, date(2027, 8, 1))]
+
+    assert identyfikatory == ["ioss:2027-03", "ioss:2027-04", "ioss:2027-05"]
