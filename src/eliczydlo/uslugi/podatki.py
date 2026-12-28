@@ -3632,7 +3632,7 @@ def zapisz_skladke_reczna(
     kwota = parsuj_kwote(kwota_tekst)
     with operacja(conn, kontekst), transakcja(conn):
         id_wpisu, poprzednia = skladki_spoleczne.zapisz_skladke_reczna(
-            conn, miesiac=miesiac, kwota=kwota
+            conn, miesiac=miesiac, kwota=kwota, data_zakonczenia=koniec_jdg(cfg, conn)
         )
         dziennik.zapisz(
             conn,
