@@ -2065,3 +2065,123 @@ def test_przerwanie_przy_wniosku_nie_zostawia_wniosku_bez_zmiany_pliku(tmp_path,
 
     assert conn.execute("SELECT COUNT(*) FROM wniosek_wyrownania_macierzynskiego").fetchone()[0] == 0
     assert plik.exists()
+
+
+# --- wyrównanie na osobę, nie na umowę (art. 31 ust. 4) -------------------------------------------------------
+
+
+def _osoba_z_dwiema_umowami(cfg, conn, kontekst, koniec_pierwszej: str, poczatek_drugiej: str) -> tuple[int, int]:
+    """Osoba nr 1 ma dwie umowy po sobie: pierwsza do `koniec_pierwszej`, druga od `poczatek_drugiej`. Nakładających się
+    umów o pracę program nie przyjmuje (`umowy_osoby_nakladajace`), więc obejmują one różne miesiące. Pozostałe 20
+    pracowników jak w `_platnik_21_osob_z_dwunastoma_listami`, żeby płatnik miał ponad 20 ubezpieczonych w 2026.
+    Podstawa 4314,50 zł to 5000,00 zł brutto w każdym z 12 miesięcy przed listopadem 2026; każda lista idzie na tę
+    umowę osoby, która obejmuje jej miesiąc."""
+    _stopa_od_2025(cfg, conn, kontekst)
+    pierwsza = _osoba(cfg, conn, kontekst, 1, obowiazuje_od_tekst="2025-01-01", obowiazuje_do_tekst=koniec_pierwszej)
+    druga = _osoba(cfg, conn, kontekst, 1, obowiazuje_od_tekst=poczatek_drugiej)
+    for nr in range(2, 22):
+        _osoba(cfg, conn, kontekst, nr, obowiazuje_od_tekst="2025-01-01")
+    for miesiac in ["2025-11", "2025-12"] + [f"2026-{m:02d}" for m in range(1, 11)]:
+        umowa = pierwsza if miesiac <= koniec_pierwszej[:7] else druga
+        _lista_zatwierdzona(cfg, conn, kontekst, miesiac, [(umowa, "5000.00")])
+    return pierwsza, druga
+
+
+def test_wniosek_za_osobe_odmawia_gdy_319_bylo_na_innej_umowie(tmp_path, conn, kontekst):
+    # Osoba: pierwsza umowa do 30.09.2026, druga od 1.10.2026. Poród 20.11.2025, więc pierwszy rok życia trwa do
+    # 20.11.2026. Zasiłek 319 (urlop rodzicielski) za marzec 2026 jest na pierwszej umowie, 1–10.03.2026. Wniosek za
+    # grudzień 2026 składa się na drugiej umowie. Wykorzystanie 319 to odmowa, bo art. 31 ust. 4 dotyczy osoby:
+    # 1–10.03.2026 wchodzi w pierwszy rok życia dziecka, więc wyrównanie nie przysługuje. Wiersz 319 wpisany wprost
+    # w tabeli, jak w `test_311_wyrownanie_odmawia_gdy_w_pierwszym_roku_bylo_319`.
+    cfg = _cfg(tmp_path)
+    pierwsza, druga = _osoba_z_dwiema_umowami(cfg, conn, kontekst, "2026-09-30", "2026-10-01")
+    conn.execute(
+        "INSERT INTO nieobecnosc_zus_rsa (umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, okres_od, okres_do) "
+        "VALUES (?, '2026-03', '319', '2026-03-01', '2026-03-10')",
+        (pierwsza,),
+    )
+    with pytest.raises(NieprawidloweDaneError, match=r"\(319, art\. 31 ust\. 4\)") as blad:
+        uslugi_place.zloz_wniosek_wyrownania_macierzynskiego(
+            cfg, conn, kontekst=kontekst, umowa_id=druga, miesiac_naleznosci="2026-12", data_porodu_tekst="2025-11-20"
+        )
+    assert blad.value.kod == "place.nieobecnosci"
+    assert conn.execute("SELECT COUNT(*) FROM wniosek_wyrownania_macierzynskiego").fetchone()[0] == 0
+
+
+def test_wyrownanie_z_311_na_innej_umowie_wchodzi_na_liste_umowy_wniosku(tmp_path, conn, kontekst):
+    # Osoba: umowa A do 30.11.2026, umowa B od 1.12.2026. Zasiłek 311 art. 30a za 1–30.11.2026 na A (poród 20.11.2025):
+    # 4314,50 × 30 × 0,815 / 30 = 3516,3175 → 3516,32 zł pobrane. Wyrównanie do 100 %: 4314,50 × 30 × 1,00 / 30 −
+    # 3516,32 = 798,18 zł (tak samo jak w `_wpis_z_wnioskiem_na_grudzien`, 4314,50 × 30 × 0,185 / 30 = 798,1825 → 798,18).
+    # Wniosek za grudzień składa się na B, więc 798,18 zł wchodzi do `_zasilek_platnika_umowy` B za grudzień, a nie A.
+    # Przed poprawką wniosek nie widzi 311 z innej umowy i odmawia „nie ma czego wyrównywać”.
+    cfg = _cfg(tmp_path)
+    umowa_a, umowa_b = _osoba_z_dwiema_umowami(cfg, conn, kontekst, "2026-11-30", "2026-12-01")
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowa_a,
+            kod_swiadczenia="311",
+            wariant_wniosku="art_30a",
+            okres_od_tekst="2026-11-01",
+            okres_do_tekst="2026-11-30",
+            data_porodu_tekst="2025-11-20",
+            wniosek_30a_data_tekst="2025-11-25",
+        ),
+    )
+    wynik = uslugi_place.zloz_wniosek_wyrownania_macierzynskiego(
+        cfg, conn, kontekst=kontekst, umowa_id=umowa_b, miesiac_naleznosci="2026-12", data_porodu_tekst="2025-11-20"
+    )
+    assert conn.execute(
+        "SELECT umowa_placowa_id, wyrownanie_macierzynskiego, wyrownanie_miesiac_naleznosci, wniosek_id "
+        "FROM nieobecnosc_zus_rsa"
+    ).fetchall() == [(umowa_a, "798.18", "2026-12", wynik.id)]
+    assert uslugi_place._zasilek_platnika_umowy(conn, umowa_b, "2026-12") == D("798.18")
+    assert uslugi_place._zasilek_platnika_umowy(conn, umowa_a, "2026-12") == D(0)
+
+
+def test_wniosek_na_umowie_zakonczonej_przed_miesiacem_odmawia_bez_wiersza(tmp_path, conn, kontekst):
+    # Umowa A obowiązuje do 30.11.2026, a wniosek za grudzień 2026 składa się na niej. Umowa nie obejmuje żadnego dnia
+    # grudnia, więc odmowa przed zapisem i bez wiersza wniosku.
+    cfg = _cfg(tmp_path)
+    umowa_a, _ = _osoba_z_dwiema_umowami(cfg, conn, kontekst, "2026-11-30", "2026-12-01")
+    with pytest.raises(NieprawidloweDaneError, match="wskaż umowę obowiązującą w tym miesiącu") as blad:
+        uslugi_place.zloz_wniosek_wyrownania_macierzynskiego(
+            cfg, conn, kontekst=kontekst, umowa_id=umowa_a, miesiac_naleznosci="2026-12", data_porodu_tekst="2025-11-20"
+        )
+    assert blad.value.kod == "place.nieobecnosci"
+    assert conn.execute("SELECT COUNT(*) FROM wniosek_wyrownania_macierzynskiego").fetchone()[0] == 0
+
+
+def test_usuniecie_311_z_wyrownaniem_odmawia_gdy_umowa_wniosku_ma_pozycje(tmp_path, conn, kontekst):
+    # Wiersz 311 za listopad 2026 (1–30.11.2026) leży na umowie A, która nie ma pozycji za listopad. Wniosek za grudzień
+    # składa się na B, a 798,18 zł (jak wyżej) wchodzi na listę grudnia. Lista grudnia z pozycją B jest zatwierdzona
+    # po wniosku. Usunięcie wiersza A odmawia: wyrównanie idzie na listę umowy wniosku, B, więc to B decyduje.
+    # Wiersz i wniosek zostają. Przed poprawką wiersz A decydował sam, więc wiersz się usuwał.
+    cfg = _cfg(tmp_path)
+    umowa_a, umowa_b = _osoba_z_dwiema_umowami(cfg, conn, kontekst, "2026-11-30", "2026-12-01")
+    zasilek_id = uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowa_a,
+            kod_swiadczenia="311",
+            wariant_wniosku="art_30a",
+            okres_od_tekst="2026-11-01",
+            okres_do_tekst="2026-11-30",
+            data_porodu_tekst="2025-11-20",
+            wniosek_30a_data_tekst="2025-11-25",
+        ),
+    ).id
+    wynik = uslugi_place.zloz_wniosek_wyrownania_macierzynskiego(
+        cfg, conn, kontekst=kontekst, umowa_id=umowa_b, miesiac_naleznosci="2026-12", data_porodu_tekst="2025-11-20"
+    )
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-12", [(umowa_b, "5000.00")])
+    with pytest.raises(NieprawidloweDaneError, match=f"na liście umowy nr {umowa_b}") as blad:
+        uslugi_place.usun_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, nieobecnosc_id=zasilek_id)
+    assert blad.value.kod == "place.zasilek"
+    assert conn.execute(
+        "SELECT id, wniosek_id, wyrownanie_macierzynskiego FROM nieobecnosc_zus_rsa"
+    ).fetchall() == [(zasilek_id, wynik.id, "798.18")]
