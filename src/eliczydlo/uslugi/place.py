@@ -4019,23 +4019,24 @@ def zloz_wniosek_wyrownania_macierzynskiego(
             "Wyrównanie do 100 % wypłaca płatnik, a zasiłki za ten rok wypłaca ZUS: wniosku nie ma gdzie wpisać.",
             kod="place.nieobecnosci",
         )
-    if lista_plac.umowa_ma_pozycje_w_miesiacu(conn, umowa_id, miesiac_naleznosci):
-        raise NieprawidloweDaneError(
-            f"Umowa nr {umowa_id} ma już pozycję na liście za {miesiac_naleznosci}, policzoną bez wyrównania. "
-            "Wyrównanie wchodzi do pozycji, więc wniosek składa się przed nią.",
-            kod="place.nieobecnosci",
-        )
-    okres_zlozony = _zlozona_dra_niosaca(conn, miesiac_naleznosci)
-    if okres_zlozony is not None:
-        raise NieprawidloweDaneError(
-            f"DRA za {okres_zlozony} jest już złożona (rejestr złożeń) i niesie zasiłki za {miesiac_naleznosci}. "
-            "Wyrównanie nie trafi do złożonej deklaracji, a program nie składa korekty sam. Odmowa, bez zapisu.",
-            kod="place.zasilek",
-        )
     with operacja(conn, kontekst), transakcja(conn):
-        # Odmowa za poród i kandydaci liczą się w tej samej transakcji co zapis wniosku, więc dwa równoległe wnioski
-        # za ten sam poród nie przejdą oba.
+        # Odmowy i kandydaci liczą się w tej samej transakcji co zapis wniosku, więc dwa równoległe wnioski za ten
+        # sam poród nie przejdą oba. Kolejność jak dotąd: wniosek za poród, potem pozycja umowy, potem DRA.
         kandydaci = _sprawdz_wyrownanie_macierzynskiego(conn, umowa.ubezpieczony_id, porod, pierwszy)
+        if lista_plac.umowa_ma_pozycje_w_miesiacu(conn, umowa_id, miesiac_naleznosci):
+            raise NieprawidloweDaneError(
+                f"Umowa nr {umowa_id} ma już pozycję na liście za {miesiac_naleznosci}, policzoną bez wyrównania. "
+                "Wyrównanie wchodzi do pozycji, więc wniosek składa się przed nią.",
+                kod="place.nieobecnosci",
+            )
+        okres_zlozony = _zlozona_dra_niosaca(conn, miesiac_naleznosci)
+        if okres_zlozony is not None:
+            raise NieprawidloweDaneError(
+                f"DRA za {okres_zlozony} jest już złożona (rejestr złożeń) i niesie zasiłki za "
+                f"{miesiac_naleznosci}. Wyrównanie nie trafi do złożonej deklaracji, a program nie składa korekty "
+                "sam. Odmowa, bez zapisu.",
+                kod="place.zasilek",
+            )
         id_wniosku = _zapisz_wyrownanie(
             conn,
             umowa_id=umowa_id,
