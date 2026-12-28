@@ -2050,9 +2050,6 @@ def korekty_zmiany_przeznaczenia(
     if not zmiany:
         return {}
     dane = _dane_srodka(conn, faktura_zakupu_id)
-    prog_korygowania = rejestr_regul.wartosc(
-        rejestr_regul.VAT_PROG_KORYGOWANIA_SRODKA, date.fromisoformat(zakup["data_zakupu"])
-    )
     # Każda zmiana liczy się od stanu udziału, który był przed nią (łańcuch zmian, nie jedna różnica do pierwszego stanu).
     pozycje: list[tuple[sqlite3.Row, Decimal, Decimal]] = []
     udzial = _udzial_prawa(zakup["prawo_do_odliczenia"], zakup["proporcja_odliczenia"])
@@ -2060,11 +2057,7 @@ def korekty_zmiany_przeznaczenia(
         nowy = _udzial_prawa(zmiana["prawo_do_odliczenia"], zmiana["proporcja_odliczenia"])
         pozycje.append((zmiana, udzial, nowy))
         udzial = nowy
-    male = [
-        pozycja
-        for pozycja in pozycje
-        if _wartosc_poczatkowa(conn, zakup, do_roku=int(pozycja[0]["data_zmiany"][:4])) <= prog_korygowania
-    ]
+    male = [pozycja for pozycja in pozycje if _czy_maly_do_roku(conn, zakup, int(pozycja[0]["data_zmiany"][:4]))]
     duze = [pozycja for pozycja in pozycje if not any(pozycja is m for m in male)]
     odmowy: dict[str, NieprawidloweDaneError] = {}
     wynik: dict[str, Decimal] = {}
