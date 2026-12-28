@@ -5297,7 +5297,7 @@ def _pozycje_sme(conn: sqlite3.Connection, rok: int, dzisiaj: date) -> tuple[Poz
         )
 
     # Informacja kwartalna za kwartał roku poprzedniego (IV kwartał wypada w styczniu) i za kwartały bieżącego
-    # roku. Pokazuje się od końca kwartału do końca roku jej terminu, także gdy Skrzynka liczona jest za rok
+    # roku. Pokazuje się od końca kwartału, także gdy Skrzynka liczona jest za rok
     # kwartału (IV kwartał 2026 ma termin 31.01.2027 i w styczniu 2027 jest dalej do złożenia). Po terminie
     # zostaje jako przeterminowana, aż człowiek odnotuje jej złożenie. Informacja złożona i odnotowana przez człowieka
     # (`sme zlozenie`) znika ze Skrzynki.
