@@ -227,10 +227,11 @@ def test_zapis_na_koncie_zamknietym_odmawia_w_ksiegowaniu(zasiany: sqlite3.Conne
     assert zasiany.execute("SELECT COUNT(*) FROM zapis").fetchone()[0] == 0
 
 
-def test_analityka_innego_rodzaju_niz_nadrzedne_odmawia(conn: sqlite3.Connection):
+def test_analityka_innego_rodzaju_niz_nadrzedne_odmawia(zasiany: sqlite3.Connection):
     """Konto 405 (ubezpieczenia, rodzaj wynikowe) nie dostaje analityki 405.X o rodzaju bilansowym. Zamknięcie roku
     zeruje tylko konta rodzaju wynikowe, więc analityka innego rodzaju zostałaby z saldem poza wynikiem. Odmowa
     kodem `ksiegi.rodzaj_analityki` przed zapisem: konta 405.X nie ma w planie."""
+    conn = zasiany
     nadrzedne = plan_kont.konto(conn, "405")
     assert nadrzedne is not None and nadrzedne.rodzaj == "wynikowe"
 
