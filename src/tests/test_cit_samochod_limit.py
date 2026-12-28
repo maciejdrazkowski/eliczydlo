@@ -40,6 +40,7 @@ from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi.wejscie import operacja
+from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 from tests.test_ksiegi_zamkniecie import spolka as spolka_zamkniecia  # noqa: F401  (fixture)
 
@@ -2617,32 +2618,50 @@ def test_dochod_i_zaliczka_odmawiaja_przy_nieaktualnym_nkup_i_po_naprawie_licza(
     assert dochod.dochod == Decimal("-4666.68")
 
 
-def test_zmiana_stawki_odmawia_gdy_odpis_samochodu_jest_w_zamknietym_okresie(tmp_path, spolka) -> None:
-    # Odpis lutego 2027 stoi na dekrecie okresu zamkniętego pieczęcią, więc nkup z limitu nie da się poprawić.
-    # Pieczęć idzie tym samym pomocnikiem co w pozostałych testach zamknięcia, a odczyt z bazy decyduje o odmowie.
+def test_zmiana_stawki_po_zamknieciu_przechodzi_do_zlozenia_cit8(tmp_path, spolka) -> None:
+    # Dane jak w teście naprawy limitu: samochód spalinowy 240 000 zł, limit 100 000 zł, stawka 20%, odpis lutego 2027.
+    # Samochód 240 000 zł przy 10% daje odpis 2 000,00 zł miesięcznie; limit 100 000 / 240 000 = 5/12 zalicza 833,33 zł,
+    # więc nkup z limitu za luty to 2 000,00 − 833,33 = 1 166,67 zł.
+    # Okres 2027 jest zamknięty pieczęcią, a CIT-8 za 2027 jeszcze nie złożony: obniżka przechodzi i naprawa zapisuje nkup.
+    # Po złożeniu CIT-8 zmiana stawki odmawia kodem `zmiana_stawki_zlozone_zeznanie`, a wiersz stawki zostaje bez zmian.
     conn, okres_id = spolka
     cfg = _cfg_spolki_samochodu(tmp_path)
     srodek_id = _samochod(conn, wartosc="240000", stawka="0.20", naped="spalinowy", co2=120)
     _odpis_miesiaca(conn, srodek_id)
     _zamknij_okres_jako_pieczec(conn, okres_id, obowiazuje_od=_START)
 
+    uslugi_kpir.zmien_stawke_roku(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("obniżka po zamknięciu, przed CIT-8"),
+        srodek_trwaly_id=srodek_id,
+        rok=2027,
+        stawka=Decimal("0.10"),
+        dzis=_DZIEN,
+    )
+    podglad = _podglad_naprawy(conn, srodek_id)
+    _zatwierdz_naprawe(conn, srodek_id, podglad.kod)
+    assert [n.kwota for n in _nkupy(conn, okres_id)] == [Decimal("1166.67")]
+
+    wiersz_przed = conn.execute(
+        "SELECT * FROM srodek_stawka_roku WHERE srodek_trwaly_id = ? AND rok = 2027", (srodek_id,)
+    ).fetchall()
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2028-03-02", okres="2027")
     with pytest.raises(PodatkiError) as blad:
         uslugi_kpir.zmien_stawke_roku(
             cfg,
             conn,
-            kontekst=kontekst_testowy("obniżka przy zamkniętym okresie"),
+            kontekst=kontekst_testowy("obniżka po złożeniu CIT-8"),
             srodek_trwaly_id=srodek_id,
             rok=2027,
-            stawka=Decimal("0.10"),
+            stawka=Decimal("0.15"),
             dzis=_DZIEN,
         )
-    assert blad.value.kod == "podatki.zmiana_stawki_okres_zamkniety"
-    assert "Stawka za ten rok zostaje bez zmiany" in str(blad.value)
-    assert "Zmianę stawki można zapisać na kolejny rok" in str(blad.value)
-    zapisane = conn.execute(
-        "SELECT COUNT(*) FROM srodek_stawka_roku WHERE srodek_trwaly_id = ? AND rok = 2027", (srodek_id,)
-    ).fetchone()[0]
-    assert zapisane == 0
+    assert blad.value.kod == "podatki.zmiana_stawki_zlozone_zeznanie"
+    wiersz_po = conn.execute(
+        "SELECT * FROM srodek_stawka_roku WHERE srodek_trwaly_id = ? AND rok = 2027", (srodek_id,)
+    ).fetchall()
+    assert [tuple(w) for w in wiersz_po] == [tuple(w) for w in wiersz_przed]
 
 
 _KOD_NKUP_NIEAKTUALNY = "podatki.cit_nkup_limitu_nieaktualny"
