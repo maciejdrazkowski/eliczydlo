@@ -82,6 +82,8 @@ class OpisZapisu:
 ODCZYTY_LOKALNE: frozenset[str] = frozenset(
     {
         "dzien_dokumentacji_polityki",
+        # Lista odrzuconych faktur do wyboru zastępstwa w formularzach okna i strony.
+        "pobierz_odrzucone_faktury",
         # Podgląd DRA czyta i liczy bez zapisu pliku (ta sama usługa co zapis, z `zapisz=False`).
         "podglad_dra_kedu",
         # Okno „Rozrachunki…” czyta obie listy jednym odczytem: zdalnie wołany jest adapter, nie funkcja ekranu.

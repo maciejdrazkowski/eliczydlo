@@ -816,6 +816,8 @@ def wystaw_fakture(
     gtu: frozenset[str] = frozenset(),
     tp: bool = False,
     zbycie_srodka_trwalego: bool = False,
+    zastepuje_fakture_id: int | None = None,
+    potwierdzono_zmiane_daty: bool = False,
     http: httpx.Client | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
     """WYJĄTEK 3 z pięciu od zasady „zero decyzji" tego pliku (lista
@@ -857,6 +859,8 @@ def wystaw_fakture(
             gtu=gtu,
             tp=tp,
             zbycie_srodka_trwalego=zbycie_srodka_trwalego,
+            zastepuje_fakture_id=zastepuje_fakture_id,
+            potwierdzono_zmiane_daty=potwierdzono_zmiane_daty,
             http=http,
         )
         return _dopisz_ostrzezenia_limitu(wynik_zaksiegowany, ostrzezenia)
@@ -878,6 +882,8 @@ def wystaw_fakture(
         gtu=gtu,
         tp=tp,
         zbycie_srodka_trwalego=zbycie_srodka_trwalego,
+        zastepuje_fakture_id=zastepuje_fakture_id,
+        potwierdzono_zmiane_daty=potwierdzono_zmiane_daty,
         http=http,
     )
     return _dopisz_ostrzezenia_limitu(wynik_zadekretowany, ostrzezenia)
@@ -1214,6 +1220,7 @@ def sprawdz_zaliczke_z_formularza(
     termin: str = "",
     gtu: str = "",
     potwierdzono_9a: bool = False,
+    zastepuje_fakture_id: int | None = None,
 ) -> None:
     """Odmowy ZAL i ROZ przed kolejką: to, co `wystaw_zaliczke_lub_rozliczenie` sprawdza PRZED numerem, bez
     zapisu i bez sieci (dane, art. 9a, zaliczki, termin ROZ w spółce). Strona woła to
@@ -1256,6 +1263,12 @@ def sprawdz_zaliczke_z_formularza(
     )
 
 
+def pobierz_odrzucone_faktury(cfg: Konfiguracja, conn: sqlite3.Connection) -> list[uslugi_faktury.FakturaOdrzucona]:
+    """Faktury odrzucone przez KSeF, z tym, czy ktoraś już je zastąpiła. Formularze okna i strony biorą z tej listy
+    wybór `zastepuje_fakture_id`. Czysty odczyt."""
+    return uslugi_faktury.odrzucone(conn)
+
+
 def wystaw_zaliczke_z_formularza(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1278,6 +1291,8 @@ def wystaw_zaliczke_z_formularza(
     potwierdzono_9a: bool = False,
     potwierdzono_przesuniecie_progu_oss: bool = False,
     tryb: TrybWystawienia = "online",
+    zastepuje_fakture_id: int | None = None,
+    potwierdzono_zmiane_daty: bool = False,
     http: httpx.Client | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
     """ZAL albo ROZ z NAPISÓW formularza: droga strony i kolejki (`faktura_zaliczkowa`), tak jak
@@ -1316,6 +1331,8 @@ def wystaw_zaliczke_z_formularza(
         potwierdzono_9a=potwierdzono_9a,
         potwierdzono_przesuniecie_progu_oss=potwierdzono_przesuniecie_progu_oss,
         tryb=tryb,
+        zastepuje_fakture_id=zastepuje_fakture_id,
+        potwierdzono_zmiane_daty=potwierdzono_zmiane_daty,
         http=http,
     )
 
@@ -1545,6 +1562,8 @@ def wystaw_fakture_z_formularza(
     gtu: str | None = None,
     tp: bool = False,
     zbycie_srodka_trwalego: bool = False,
+    zastepuje_fakture_id: int | None = None,
+    potwierdzono_zmiane_daty: bool = False,
     http: httpx.Client | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
     """Wystawienie faktury z NAPISÓW formularza — droga strony i kolejki
@@ -1581,6 +1600,8 @@ def wystaw_fakture_z_formularza(
         gtu=kody_gtu,
         tp=tp,
         zbycie_srodka_trwalego=zbycie_srodka_trwalego,
+        zastepuje_fakture_id=zastepuje_fakture_id,
+        potwierdzono_zmiane_daty=potwierdzono_zmiane_daty,
         http=http,
     )
 
