@@ -32,7 +32,7 @@ from eliczydlo.ksef import proba as ksef_proba
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.uslugi import przeniesienie
 from tests.atrapy_ksef import atrapa_wysylki
-from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
+from tests.conftest import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 
 _SESSREF = "DOSYLKA-SESJA-1"
 _UPOREF = "DOSYLKA-UPO-1"
@@ -739,13 +739,13 @@ def test_dosylka_brak_pliku_xml_pomija_fakture_z_powodem_i_wysyla_reszte(conn, c
 
 
 def test_dosylka_zmieniony_xml_nie_wychodzi_a_nastepna_faktura_tak(conn, cfg):
-    """Jedna cyfra kwoty zmieniona w pliku po zapisie: jego treść nie zgadza się z tym, co zapisano w dzienniku,
+    """Plik zmieniony po zapisie (bajt dopisany po zamykającym znaczniku): jego treść nie zgadza się z dziennikiem,
     więc nie wychodzi do KSeF. Druga faktura z partii wychodzi."""
     zmieniona = _offline_wynik(conn, cfg)
     druga = _offline_wynik(conn, cfg)
     bajty = zmieniona.sciezka_xml.read_bytes()
-    assert b"1000.00" in bajty
-    zmieniona.sciezka_xml.write_bytes(bajty.replace(b"1000.00", b"1000.01", 1))
+    assert bajty.rstrip().endswith(b"</Faktura>")
+    zmieniona.sciezka_xml.write_bytes(bajty + b"\n")
 
     wysylki: list[str] = []
     with httpx.Client(transport=_zlicz_wysylki_faktur(wysylki)) as client:
@@ -793,6 +793,7 @@ def test_faktura_offline_po_przeniesieniu_pliku_idzie_do_ksef(conn, cfg, tmp_pat
     """Plik przeniesiony na inny katalog, a ścieżka w bazie przepisana przez `przeniesienie`: dosyłka wysyła fakturę
     z nowego miejsca, bo bierze ścieżkę z kolumny faktury, a nie z dziennika."""
     wynik = _offline_wynik(conn, cfg)
+    oznacz_podmiot(conn)
     stary_katalog = wynik.sciezka_xml.parent
     nowy_katalog = tmp_path / "przeniesiony"
     nowy_katalog.mkdir()
