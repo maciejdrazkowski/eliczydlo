@@ -46,6 +46,26 @@ def test_zapisz_i_pobierz(conn: sqlite3.Connection):
     assert rekord.data_zapisu == "2026-08-20"
 
 
+def test_starszy_zapis_nie_nadpisuje_nowszego(conn: sqlite3.Connection):
+    """Zapis Czynny z 20.08.2026, potem zapis z datą 01.01.2026 (sprawdzenie wstecz, inna nazwa i adres). Starszy zapis
+    nie wygrywa: nazwa, adres, data i status VAT zostają z 20.08.2026. Dziś starszy zapis nadpisuje nazwę i adres."""
+    kontrahenci_cache.zapisz(
+        conn, nip="1112223344", nazwa="Dostawca Sp. z o.o.", adres="ul. Przemysłowa 14",
+        na_dzien=date(2026, 8, 20), status_vat="Czynny",
+    )
+    kontrahenci_cache.zapisz(
+        conn, nip="1112223344", nazwa="Nazwa z wstecznego sprawdzenia", adres="ul. Wsteczna 1",
+        na_dzien=date(2026, 1, 1),
+    )
+
+    rekord = kontrahenci_cache.pobierz(conn, "1112223344")
+    assert rekord is not None
+    assert rekord.nazwa == "Dostawca Sp. z o.o."
+    assert rekord.adres == "ul. Przemysłowa 14"
+    assert rekord.data_zapisu == "2026-08-20"
+    assert rekord.status_vat == "Czynny"
+
+
 def test_zapisz_ponownie_dla_tego_samego_nip_nadpisuje(conn: sqlite3.Connection):
     """`kontrahenci_cache` trzyma jeden aktualny stan na NIP, nie
     historię — kolejne `kontrahenci sprawdz {nip}` ma wypierać

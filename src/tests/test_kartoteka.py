@@ -524,7 +524,8 @@ def test_zapis_kontrahenta_reczny_zachowuje_status_vat_i_dziennik(conn):
     # M6: poprawienie nazwy i adresu NIE kasuje ostatnio znanego statusu VAT.
     assert nowy.status_vat == "Czynny"
     assert nowy.nazwa == "Najemca Sp. z o.o."
-    assert nowy.data_zapisu == "2026-06-01"
+    # Data zapisu opisuje status VAT z 2026-05-01: poprawka adresu nie przesuwa jej na dzień poprawki (2026-06-01).
+    assert nowy.data_zapisu == "2026-05-01"
     wpis = conn.execute(
         "SELECT dane_przed, dane_po FROM dziennik_zdarzen "
         "WHERE operacja = 'kontrahent_zapisany_recznie'"

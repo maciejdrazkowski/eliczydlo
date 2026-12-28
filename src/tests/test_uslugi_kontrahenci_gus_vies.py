@@ -7,6 +7,7 @@ konfiguracji (brak klucza produkcyjnego) wychodzi PRZED zapytaniem."""
 from __future__ import annotations
 
 import sqlite3
+from datetime import date
 from pathlib import Path
 
 from xml.sax.saxutils import escape
@@ -118,6 +119,46 @@ def test_gus_nie_wymazuje_statusu_vat_z_bialej_listy(conn, cfg, kontekst, tmp_pa
     assert rekord is not None
     assert rekord.status_vat == "Czynny", "GUS nie zna statusu VAT i nie ma go prawa zgubić"
     assert rekord.nazwa == "Gmina Testowa"
+
+
+def test_gus_prod_nie_przesuwa_daty_statusu_vat_na_dzis(conn, cfg, kontekst, tmp_path):
+    """Wpis z białej listy: Czynny z 20.08.2026. Sprawdzenie GUS prod robi się dziś i niesie nowy adres. Status VAT
+    pochodzi z 20.08.2026, więc `data_zapisu` zostaje 20.08.2026, a adres się zmienia. Dziś data przesuwa się na
+    dzień sprawdzenia GUS, czyli asercja `data_zapisu == '2026-08-20'` pada."""
+    _klucz_prod(tmp_path)
+    kontrahenci_cache.zapisz(
+        conn, nip="1112223333", nazwa="Stara nazwa", adres="Stary adres", status_vat="Czynny",
+        na_dzien=date(2026, 8, 20),
+    )
+
+    with _atrapa_gus("1112223333") as client:
+        uslugi_kontrahenci.sprawdz_gus_i_zapisz_cache(
+            cfg, conn, "1112223333", srodowisko="prod", kontekst=kontekst, client=client
+        )
+
+    rekord = kontrahenci_cache.pobierz(conn, "1112223333")
+    assert rekord is not None
+    assert rekord.data_zapisu == "2026-08-20"
+    assert rekord.adres == "ul. Urzędowa 5, 00-002 Testowo"
+    assert rekord.status_vat == "Czynny"
+
+
+def test_zapisz_kontrahenta_nie_przesuwa_daty_statusu_vat(conn, kontekst):
+    """Ręczna poprawka adresu kontrahenta z białej listy (Czynny z 20.08.2026) dzień 01.09.2026 nie przesuwa daty
+    statusu: `data_zapisu` zostaje 20.08.2026, nazwa i adres są nowe. Dziś data wypada na 01.09.2026."""
+    kontrahenci_cache.zapisz(
+        conn, nip="1112223333", nazwa="Stara nazwa", adres="Stary adres", status_vat="Czynny",
+        na_dzien=date(2026, 8, 20),
+    )
+
+    nowy = uslugi_kontrahenci.zapisz_kontrahenta(
+        conn, nip="1112223333", nazwa="Nowa nazwa", adres="ul. Nowa 2",
+        kontekst=kontekst, dzisiaj=date(2026, 9, 1),
+    )
+
+    assert nowy.data_zapisu == "2026-08-20"
+    assert nowy.adres == "ul. Nowa 2"
+    assert nowy.status_vat == "Czynny"
 
 
 def test_gus_bez_podmiotu_nie_zapisuje_cache_ale_zostawia_dziennik(conn, cfg, kontekst):
