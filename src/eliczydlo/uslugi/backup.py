@@ -41,6 +41,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
 
 from eliczydlo.bledy import BackupError, nazwa_bledu
@@ -171,6 +172,14 @@ class StanKopii:
     ostatnie_odtworzenie: str
 
 
+@lru_cache(maxsize=256)
+def _skrot_zrzutu(sciezka: Path, rozmiar: int, mtime_ns: int) -> str:
+    """Skrót liczony raz na pozycję (ścieżka, rozmiar, mtime). Zmiana pliku zmienia klucz, więc stare wpisy
+    nie wracają; `rozmiar` i `mtime_ns` są w kluczu tylko po to, żeby pamięć podążała za plikiem."""
+    _ = (rozmiar, mtime_ns)
+    return _sha256_pliku(sciezka)
+
+
 def _zrzut_lokalny(sciezka: Path) -> ZrzutLokalny:
     stan = sciezka.stat()
     return ZrzutLokalny(
@@ -179,7 +188,7 @@ def _zrzut_lokalny(sciezka: Path) -> ZrzutLokalny:
             "%Y-%m-%d %H:%M UTC"
         ),
         rozmiar_tekst=_rozmiar_tekst(stan.st_size),
-        sha256=_sha256_pliku(sciezka),
+        sha256=_skrot_zrzutu(sciezka, stan.st_size, stan.st_mtime_ns),
         wyslany_do=(),
     )
 
