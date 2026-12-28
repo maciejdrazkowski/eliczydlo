@@ -146,6 +146,23 @@
     if (formularze[f].querySelector("[data-przy-rodzaju]")) odswiezPrzyRodzaju(formularze[f]);
   }
 
+  // Nazwa wstawiona przez serwer nie ma data-wpisana-przez-skrypt. Gdy stoi dokładnie przy kontrahencie z listy,
+  // zapamiętuje ją jako wpisaną przez skrypt, więc zmiana identyfikatora na innego kontrahenta ją wymieni.
+  // Nazwa różna od tej z listy zostaje ręczna.
+  var wypelniane = document.querySelectorAll("[data-wypelnij]");
+  for (var w = 0; w < wypelniane.length; w++) {
+    var zrodlo = wypelniane[w];
+    var celWypelnienia = document.getElementById(zrodlo.getAttribute("data-wypelnij"));
+    if (!celWypelnienia || !zrodlo.list) continue;
+    var opcjeListy = zrodlo.list.options;
+    for (var o = 0; o < opcjeListy.length; o++) {
+      if (opcjeListy[o].value !== zrodlo.value) continue;
+      var nazwaZListy = opcjeListy[o].getAttribute("data-nazwa") || "";
+      if (celWypelnienia.value === nazwaZListy) celWypelnienia.setAttribute("data-wpisana-przez-skrypt", nazwaZListy);
+      break;
+    }
+  }
+
   // Formularz z data-nowy-token (wydruk, który oddaje plik i nie odświeża strony) dostaje po wysłaniu nowy token
   // operacji, żeby następne pobranie nie trafiło w zapisany wynik poprzedniego. Zmiana idzie w setTimeout, bo
   // przeglądarka zbiera pola formularza synchronicznie po zdarzeniu submit: bieżące żądanie niesie stary token.
