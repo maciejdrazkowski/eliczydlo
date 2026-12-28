@@ -16,7 +16,7 @@ from datetime import date
 import pytest
 from PySide6.QtWidgets import QLabel, QTextEdit
 
-from eliczydlo.bledy import KonfiguracjaError
+from eliczydlo.bledy import BazaError, KonfiguracjaError
 from eliczydlo.core import config as core_config
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.db import ZMIENNA_ZALOZ_NOWA_BAZE_MIMO_SLADOW
@@ -148,6 +148,20 @@ def test_zablokowana_baza_nie_jest_opisana_jako_uszkodzona():
     opis = _rozpoznaj_przyczyne(sqlite3.OperationalError("database is locked"))
     assert "uszkodzon" not in opis
     assert "zablokowany" in opis
+
+
+def test_baza_nowsza_niz_program_nie_dostaje_rady_o_przywracaniu_kopii(qtbot, tmp_path):
+    """Baza nowsza niż program albo zajęta nie jest uszkodzona: rada o przywróceniu kopii
+    nadpisałaby zdrową bazę. Kroki mówią, żeby nie przywracać kopii."""
+    ekran = EkranAwaryjny(
+        BazaError("Baza jest nowsza niż program.", kod="baza.nowsza_niz_program"),
+        tmp_path / "gui.log",
+    )
+    qtbot.addWidget(ekran)
+
+    tekst = _tekst_krokow(ekran)
+    assert "przywróć go jako" not in tekst
+    assert "Nie przywracaj kopii." in tekst
 
 
 def _napisy_roli(ekran: EkranAwaryjny, rola: str) -> list[str]:

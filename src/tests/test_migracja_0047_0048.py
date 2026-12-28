@@ -13,6 +13,7 @@ import sqlite3
 
 import pytest
 
+from eliczydlo.bledy import BazaError
 from eliczydlo.core import db
 
 _NIP = "1122003017"
@@ -202,9 +203,11 @@ def test_0047_naruszenie_klucza_obcego_przerywa_migracje(tmp_path):
     conn.commit()
     conn.execute("PRAGMA foreign_keys = ON")
 
-    with pytest.raises(sqlite3.IntegrityError, match="klucz_obcy_wskazuje"):
+    with pytest.raises(BazaError, match="klucz_obcy_wskazuje") as odmowa:
         db.migruj(conn)
 
+    assert odmowa.value.kod == "baza.migracja_nieudana"
+    assert isinstance(odmowa.value.__cause__, sqlite3.IntegrityError)
     assert "0047_dokument_encja_wplata_umowa" not in db.zastosowane_migracje(conn)
     assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
     assert not conn.in_transaction
@@ -263,9 +266,11 @@ def test_migruj_po_bledzie_przywraca_foreign_keys_sprzed_migracji(tmp_path):
     _wplata(conn, 999999)  # wpłata wskazuje dokument, którego nie ma
     conn.commit()
 
-    with pytest.raises(sqlite3.IntegrityError, match="klucz_obcy_wskazuje"):
+    with pytest.raises(BazaError, match="klucz_obcy_wskazuje") as odmowa:
         db.migruj(conn)
 
+    assert odmowa.value.kod == "baza.migracja_nieudana"
+    assert isinstance(odmowa.value.__cause__, sqlite3.IntegrityError)
     assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 0
     assert not conn.in_transaction
     conn.close()
@@ -361,7 +366,7 @@ def test_migruj_wpis_i_zmiany_migracji_sa_razem_albo_wcale(tmp_path, z_begin):
         "BEGIN SELECT RAISE(ABORT, 'awaria zapisu wpisu'); END"
     )
 
-    with pytest.raises(sqlite3.Error, match="awaria zapisu wpisu"):
+    with pytest.raises(BazaError, match="awaria zapisu wpisu"):
         db.migruj(conn, katalog=katalog)
 
     assert not conn.in_transaction
@@ -372,4 +377,29 @@ def test_migruj_wpis_i_zmiany_migracji_sa_razem_albo_wcale(tmp_path, z_begin):
     assert db.migruj(conn, katalog=katalog) == ["0001_a"]  # powtórka przechodzi
     assert db.zastosowane_migracje(conn) == {"0001_a"}
     assert [r[1] for r in conn.execute("PRAGMA table_info(a)")] == ["x", "y"]
+    conn.close()
+
+
+def test_migracja_naruszajaca_unique_daje_odmowe_bazy_bez_slowa_uszkodzony(tmp_path):
+    """Surowy `IntegrityError` z migracji ma wyjść jako odmowa `BazaError` z kodem
+    i treścią, która mówi, że baza została wycofana. Ekran nie ma tu nazywać bazy uszkodzoną."""
+    katalog = tmp_path / "unique"
+    katalog.mkdir()
+    (katalog / "0001_a.sql").write_text(
+        "BEGIN;\nCREATE TABLE a (x INTEGER UNIQUE);\n"
+        "INSERT INTO a (x) VALUES (1);\nINSERT INTO a (x) VALUES (1);\nCOMMIT;\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    conn = db.polacz(tmp_path / "unique.db")
+
+    with pytest.raises(BazaError) as odmowa:
+        db.migruj(conn, katalog=katalog)
+
+    assert odmowa.value.kod == "baza.migracja_nieudana"
+    assert "uszkodzony" not in str(odmowa.value)
+    assert "wycofana" in str(odmowa.value)
+    assert isinstance(odmowa.value.__cause__, sqlite3.IntegrityError)
+    assert not conn.in_transaction
+    assert db.zastosowane_migracje(conn) == set()
     conn.close()
