@@ -757,13 +757,11 @@ def _op_wykonaj(wyjscie: _Wyjscie, zadanie: dict[str, Any], cfg_glowny: Konfigur
         conn: sqlite3.Connection | None = None
         zarezerwowano = False
         if "conn" in sygnatura.parameters:
-            if rodzaj == "zapis":
-                _sprawdz_swiezosc(cfg, command_id, wersja_kopii)
             conn = sesja.otworz_baze(cfg, zrodlo="gui", tryb_migracji="wedlug_configu")
             zasoby.callback(conn.close)
             wiazanie.arguments["conn"] = conn
             if rodzaj == "zapis":
-                _zarezerwuj(conn, kontekst, nazwa)
+                _zarezerwuj(conn, kontekst, nazwa, cfg.sciezka("baza_danych"), wersja_kopii)
                 zarezerwowano = True
         wywolanie = dict(wiazanie.kwargs)
         if "kontekst" in sygnatura.parameters:
@@ -787,10 +785,16 @@ def _op_wykonaj(wyjscie: _Wyjscie, zadanie: dict[str, Any], cfg_glowny: Konfigur
     wyjscie.naglowek({"ok": True, "op": "wykonaj", "command_id": command_id, "wynik": wynik})
 
 
-def _zarezerwuj(conn: sqlite3.Connection, kontekst: Kontekst, nazwa: str) -> None:
+def _zarezerwuj(
+    conn: sqlite3.Connection, kontekst: Kontekst, nazwa: str, sciezka_bazy: Path, wersja_kopii: str
+) -> None:
     """Rezerwuje `command_id` wpisem w dzienniku, w krótkiej transakcji z
     blokadą zapisu: drugie równoległe żądanie z tym samym `command_id` czeka na
-    blokadę, widzi wpis i odmawia, zanim wywoła adapter."""
+    blokadę, widzi wpis i odmawia, zanim wywoła adapter.
+
+    Świeżość kopii sprawdza się w tej samej transakcji, po otwarciu bazy: zapis zatwierdzony przez inny proces
+    po odczycie kopii odmawia tu, a nie wykonuje się na danych, których okno nie widziało. Znacznik czyta osobne
+    połączenie tylko do odczytu, które widzi stan zatwierdzony."""
     with ustaw(kontekst), transakcja(conn):
         zajety = conn.execute(
             "SELECT 1 FROM dziennik_zdarzen WHERE command_id = ? LIMIT 1", (kontekst.command_id,)
@@ -800,6 +804,8 @@ def _zarezerwuj(conn: sqlite3.Connection, kontekst: Kontekst, nazwa: str) -> Non
                 KOD_COMMAND_ID_ZREALIZOWANY,
                 "Operacja już wykonana, w toku albo częściowo wykonana, odśwież kopię.",
             )
+        if _znacznik_pliku(sciezka_bazy) != wersja_kopii:
+            raise OdmowaWykonawcyError(KOD_KOPIA_NIEAKTUALNA, "Kopia nieaktualna: odśwież kopię i powtórz operację.")
         dziennik.zapisz(conn, OPERACJA_REZERWACJI, _ENCJA_POLECENIA, dane_po={"nazwa": nazwa})
 
 
@@ -819,24 +825,6 @@ def _zakoncz(conn: sqlite3.Connection, kontekst: Kontekst, nazwa: str, blad: Bas
             )
     except Exception:  # noqa: BLE001 - zapis pomocniczy, wynik adaptera ważniejszy
         log.exception("zdalnie: nie dopisano zakończenia polecenia %s", kontekst.command_id)
-
-
-def _sprawdz_swiezosc(cfg: Konfiguracja, command_id: str, wersja_kopii: str) -> None:
-    sciezka = cfg.sciezka("baza_danych")
-    conn = _otworz_do_odczytu(sciezka)
-    try:
-        zrobione = conn.execute(
-            "SELECT 1 FROM dziennik_zdarzen WHERE command_id = ? LIMIT 1", (command_id,)
-        ).fetchone()
-    finally:
-        conn.close()
-    if zrobione is not None:
-        raise OdmowaWykonawcyError(
-            KOD_COMMAND_ID_ZREALIZOWANY,
-            "Operacja już wykonana, w toku albo częściowo wykonana, odśwież kopię.",
-        )
-    if _znacznik_pliku(sciezka) != wersja_kopii:
-        raise OdmowaWykonawcyError(KOD_KOPIA_NIEAKTUALNA, "Kopia nieaktualna: odśwież kopię i powtórz operację.")
 
 
 _OPERACJE: Final = {
