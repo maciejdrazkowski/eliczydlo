@@ -1791,3 +1791,31 @@ def test_zajeta_blokada_bez_wpisow_to_w_toku_a_nie_brak(repo: Path) -> None:
     command_id = str(uuid.uuid4())
     with _blokada_trzymana(repo, command_id):
         assert _stan(repo, command_id)["stan"] == "w_toku"
+
+
+def test_opisy_stanu_wymieniaja_wszystkie_stany_zwracane_przez_serwer() -> None:
+    """Opisy operacji `stan` w kliencie i w wykonawcy wymieniają te same stany, które zwraca `stan_polecenia`.
+    Autor nowego klienta nie może pominąć „przerwane”, bo wtedy trafi w gałąź zakończonego polecenia."""
+    from eliczydlo.klienci import zdalny_klient
+
+    zwracane = {
+        wykonawca_zdalny.stan_polecenia([], proces_zyje=False),
+        wykonawca_zdalny.stan_polecenia([], proces_zyje=True),
+        wykonawca_zdalny.stan_polecenia(
+            [{"operacja": wykonawca_zdalny.OPERACJA_REZERWACJI}], proces_zyje=True
+        ),
+        wykonawca_zdalny.stan_polecenia(
+            [{"operacja": wykonawca_zdalny.OPERACJA_REZERWACJI}], proces_zyje=False
+        ),
+        wykonawca_zdalny.stan_polecenia(
+            [
+                {"operacja": wykonawca_zdalny.OPERACJA_REZERWACJI},
+                {"operacja": wykonawca_zdalny.OPERACJA_ZAKONCZENIA},
+            ],
+            proces_zyje=False,
+        ),
+    }
+    assert zwracane == {"brak", "w_toku", "przerwane", "zakonczone"}
+    for opis in (zdalny_klient.KlientZdalny.stan.__doc__, wykonawca_zdalny.__doc__):
+        for stan in zwracane:
+            assert f"`{stan}`" in opis, (stan, opis)
