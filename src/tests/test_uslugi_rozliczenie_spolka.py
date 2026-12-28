@@ -522,8 +522,8 @@ def test_podsumowanie_jdg_zostaje_bez_okresu_obrotowego(jdg) -> None:
 def test_domkniecie_miesiaca_szuka_po_operacji_przez_indeks(spolka) -> None:
     """Miękkie domknięcie szuka wiersza `rozliczenie_miesiac_domkniety` po kolumnie `operacja`. Plan wykonanego
     zapytania ma wymieniać indeks `idx_dziennik_zdarzen_operacja` (migracja 0505), a nie czytać całej tabeli.
-    Zapytanie bierze się z przechwyconego SQL, a nie z kopii w teście, więc zmiana `_domkniecie_miekkie_ts`
-    też tu wychodzi.
+    Zapytanie bierze się z przechwyconego SQL przy publicznym `bramka_miesiaca`, a nie z prywatnej nazwy
+    `_domkniecie_miekkie_ts`, więc zmiana nazwy tej funkcji nie łamie testu.
     Ręcznie: dla operacji `rozliczenie_miesiac_domkniety` plan ma postać
     `SEARCH dziennik_zdarzen USING INDEX idx_dziennik_zdarzen_operacja (operacja=?)`. Przed poprawką plan to
     `SCAN dziennik_zdarzen`, więc asercja pada."""
@@ -531,12 +531,15 @@ def test_domkniecie_miesiaca_szuka_po_operacji_przez_indeks(spolka) -> None:
     zapytania: list[str] = []
     conn.set_trace_callback(zapytania.append)
     try:
-        uslugi_rozliczenie._domkniecie_miekkie_ts(conn, _OKRES)
+        uslugi_rozliczenie.bramka_miesiaca(spolka.cfg, conn, _OKRES)
     finally:
         conn.set_trace_callback(None)
-    (zapytanie,) = [z for z in zapytania if "FROM dziennik_zdarzen" in z]
-    plan = " ".join(str(w[3]) for w in conn.execute("EXPLAIN QUERY PLAN " + zapytanie).fetchall())
-    assert "idx_dziennik_zdarzen_operacja" in plan
+    # Trace podaje SQL z podstawionymi parametrami, więc nazwa operacji jest w tekście zapytania.
+    domkniecia = {z for z in zapytania if "FROM dziennik_zdarzen" in z and "rozliczenie_miesiac_domkniety" in z}
+    assert domkniecia, "miękkie domknięcie nie czyta dziennika"
+    for zapytanie in domkniecia:
+        plan = " ".join(str(w[3]) for w in conn.execute("EXPLAIN QUERY PLAN " + zapytanie).fetchall())
+        assert "idx_dziennik_zdarzen_operacja" in plan, plan
 
 
 def test_stan_miesiaca_spolki_daje_siedem_krokow(spolka) -> None:
