@@ -3874,6 +3874,21 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
     poza_mpp: dict[int, Decimal] = {}
     #: Faktury, dla których sankcja już wyszła: art. 108a ust. 7 liczy się raz od faktury, nie od płatności.
     sankcja_wydana: set[int] = set()
+    #: Rozstrzygnięcia człowieka. `dostawca_rozliczyl_vat` zdejmuje sankcję całej faktury, `koszt_skorygowany` kartę kosztu
+    #: jednej płatności. Płatność z takim rozstrzygnięciem dalej wchodzi do `poza_mpp`, żeby limit kolejnych płatności był
+    #: liczony poprawnie.
+    sankcja_zamknieta: set[int] = {
+        int(r[0])
+        for r in conn.execute(
+            "SELECT faktura_zakupu_id FROM mpp_rozstrzygniecie WHERE rodzaj = 'dostawca_rozliczyl_vat'"
+        ).fetchall()
+    }
+    koszt_zamkniety: set[tuple[int, int]] = {
+        (int(r[0]), int(r[1]))
+        for r in conn.execute(
+            "SELECT wyciag_pozycja_id, faktura_zakupu_id FROM mpp_rozstrzygniecie WHERE rodzaj = 'koszt_skorygowany'"
+        ).fetchall()
+    }
     # Kwota przydziału w groszach zapisana jako tekst z kropką, bez zaokrągleń przez float.
     wiersze = conn.execute(
         "SELECT CAST(p.id AS TEXT) AS klucz, p.id AS pozycja_id, p.data_waluty, p.kwota, f.numer_faktury, "
@@ -3935,8 +3950,12 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
             poza_mpp[faktura_id] = poza_mpp.get(faktura_id, Decimal("0")) + max(zaplata_koszt, Decimal("0"))
         else:
             zaplata_koszt = zaplata
-        if faktura_id not in sankcja_wydana and rejestr_regul.obowiazuje_klucz(
-            rejestr_regul.VAT_ZAPLATA_POZA_MPP_STAWKA, platnosc
+        if (
+            faktura_id not in sankcja_wydana
+            and faktura_id not in sankcja_zamknieta
+            and rejestr_regul.obowiazuje_klucz(
+                rejestr_regul.VAT_ZAPLATA_POZA_MPP_STAWKA, platnosc
+            )
         ):
             sankcja_wydana.add(faktura_id)
             sankcja = (vat_pln * rejestr_regul.wartosc(rejestr_regul.VAT_ZAPLATA_POZA_MPP_STAWKA, platnosc)).quantize(
@@ -3966,7 +3985,7 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
                     ),
                 )
             )
-        if zaplata_koszt <= 0:
+        if zaplata_koszt <= 0 or (int(wiersz["pozycja_id"]), faktura_id) in koszt_zamkniety:
             continue
         data_wystawienia = date.fromisoformat(wiersz["data_wystawienia"])
         if (
