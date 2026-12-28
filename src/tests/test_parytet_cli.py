@@ -782,6 +782,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "pobierz_propozycje_faktury"),
         # `sytuacje lista|pokaz`: CLI woła adaptery wprost; odczyt silnika bez odmowy przed usługą.
         (_MODUL_ADAPTERA, "pobierz_sytuacje"),
+        # `plik ponow`: CLI woła adapter; usługa `uslugi.eksport.ponow_oczekujace_plikow` idzie przez niego.
+        (_MODUL_ADAPTERA, "ponow_zalegle_pliki"),
         (_MODUL_ADAPTERA, "pobierz_karte_sytuacji"),
         # `sytuacje odpowiedz|wybierz|odloz|nie-dotyczy|zakoncz`: CLI woła adaptery wprost; odmowy (karta, wyjście, termin) są w usłudze przed zapisem.
         (_MODUL_ADAPTERA, "zapisz_odpowiedz_sytuacji"),

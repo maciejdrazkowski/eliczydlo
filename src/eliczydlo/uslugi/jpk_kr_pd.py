@@ -236,7 +236,7 @@ def generuj(
             if zalegly_zapis(conn, zlozenie):
                 raise KsiegiError(
                     f"Plik złożenia za okres „{okres.nazwa}” ma nowszą wersję, która nie została zapisana na dysku. "
-                    "Uruchom najpierw `eliczydlo plik ponow`, a potem zrób korektę.",
+                    "W Centrum systemu > Diagnostyka naciśnij „Zapisz zaległe pliki” (albo uruchom `eliczydlo plik ponow`), a potem zrób korektę.",
                     kod="jpk.plik_zalegly_zapis",
                 )
             if not (zlozenie.exists() or operacje & _OPERACJE_ZLOZENIA):
@@ -411,7 +411,7 @@ def sciezka_zapisanego(cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: in
     if zalegly_zapis(conn, sciezka):
         raise KsiegiError(
             f"Plik JPK_KR_PD za okres „{okres.nazwa}” ma nowszą wersję, która nie została zapisana na dysku. "
-            "Uruchom `eliczydlo plik ponow`, a potem pobierz plik ponownie.",
+            "W Centrum systemu > Diagnostyka naciśnij „Zapisz zaległe pliki” (albo uruchom `eliczydlo plik ponow`), a potem pobierz plik ponownie.",
             kod="jpk.plik_zalegly_zapis",
         )
     if not sciezka.exists():
