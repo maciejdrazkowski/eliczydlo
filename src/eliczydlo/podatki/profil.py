@@ -1815,28 +1815,41 @@ def ustaw_metode_kasowa(
     zwolniony albo niezarejestrowany odmawia."""
     with transakcja(conn):
         conn.row_factory = sqlite3.Row
-        wiersz = conn.execute(
-            "SELECT status_vat, czestotliwosc_jpk FROM profil_podatkowy WHERE id = ?", (profil_id,)
-        ).fetchone()
+        wiersz = conn.execute("SELECT * FROM profil_podatkowy WHERE id = ?", (profil_id,)).fetchone()
         if wiersz is None:
             raise NieprawidloweDaneError(
                 f"Nie ma profilu podatkowego nr {profil_id}.", kod="podatki.profil"
             )
-        if wiersz["status_vat"] != "czynny":
+        przed = _z_wiersza(wiersz)
+        if przed.status_vat != "czynny":
             raise NieprawidloweDaneError(
-                f"Profil nr {profil_id} ma status VAT „{wiersz['status_vat']}”. Metoda "
+                f"Profil nr {profil_id} ma status VAT „{przed.status_vat}”. Metoda "
                 "kasowa dotyczy wyłącznie czynnego podatnika VAT (art. 21 ust. 1 ustawy o VAT).",
                 kod="podatki.profil",
             )
         sprawdz_metode_kasowa_profilu(
-            status_vat=wiersz["status_vat"],
-            czestotliwosc_jpk=wiersz["czestotliwosc_jpk"],
+            status_vat=przed.status_vat,
+            czestotliwosc_jpk=przed.czestotliwosc_jpk,
             metoda_kasowa=metoda_kasowa,
         )
         conn.execute(
             "UPDATE profil_podatkowy SET metoda_kasowa = ? WHERE id = ?",
             (int(metoda_kasowa), profil_id),
         )
+        # Pierwsze „nie” przy NULL nic nie zmienia w złożonym pliku, więc go nie sprawdzamy. Każda inna zmiana
+        # odmawia, gdy za okres profilu złożono JPK albo zeznanie, i gdy sąsiedni kwartał ma inną metodę.
+        if przed.metoda_kasowa != metoda_kasowa and not (przed.metoda_kasowa is None and not metoda_kasowa):
+            po = _wczytaj(conn, profil_id)
+            _sprawdz_zlozone_przed_zmiana(conn, przed=przed, po=po)
+            _sprawdz_granice_sasiadow(
+                conn,
+                obowiazuje_od=przed.obowiazuje_od,
+                obowiazuje_do=przed.obowiazuje_do,
+                status_vat=przed.status_vat,
+                czestotliwosc_jpk=przed.czestotliwosc_jpk,
+                metoda_kasowa=metoda_kasowa,
+                wykluczony_id=profil_id,
+            )
 
 
 def lista(conn: sqlite3.Connection) -> tuple[ProfilPodatkowy, ...]:
