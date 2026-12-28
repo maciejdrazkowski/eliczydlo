@@ -65,7 +65,7 @@ def _cli(sciezka, *argumenty: str) -> int:
 def _rolnik_cli(sciezka, *, rachunek: str | None = RACHUNEK_ROLNIKA) -> int:
     argumenty = [
         "rr", "rolnik", "dodaj", "--nazwa", "Jan Kowalski", "--adres", "Wieś 1, 00-001 Wieś",
-        "--data-oswiadczenia", "2027-01-02",
+        "--data-oswiadczenia", "2027-01-02", "--wskazany-w-ksef", "nie",
     ]
     if rachunek is not None:
         argumenty += ["--rachunek", rachunek]
@@ -336,7 +336,7 @@ def test_rolnik_pesel_nie_idzie_argumentem_wiersza_polecen(sciezka):
 def test_rolnik_bez_nip_czyta_pesel_ze_stdin_i_bez_wejscia_odmawia(sciezka, monkeypatch, capsys):
     argumenty = [
         "rr", "rolnik", "dodaj", "--nazwa", "Jan Kowalski", "--adres", "Wieś 1, 00-001 Wieś",
-        "--data-oswiadczenia", "2027-01-02",
+        "--data-oswiadczenia", "2027-01-02", "--wskazany-w-ksef", "nie",
     ]
     monkeypatch.setattr(sys, "stdin", io.StringIO(""))
     assert _cli(sciezka, *argumenty) == 1
@@ -349,6 +349,27 @@ def test_rolnik_bez_nip_czyta_pesel_ze_stdin_i_bez_wejscia_odmawia(sciezka, monk
         assert baza.execute("SELECT pesel, nip FROM rolnik_ryczaltowy ORDER BY id DESC LIMIT 1").fetchone() == (
             "44051401458", None,
         )
+    finally:
+        baza.close()
+
+
+def test_rolnik_bez_wskazania_ksef_odmawia_przed_zapisem(sciezka, monkeypatch):
+    # Bez odpowiedzi o wskazanie w KSeF brak flagi to błąd argumentu (kod 2), a nie cicho zapisane „nie”.
+    monkeypatch.setattr(sys, "stdin", io.StringIO("44051401458\n"))
+    baza = _baza(sciezka)
+    try:
+        przed = baza.execute("SELECT COUNT(*) FROM rolnik_ryczaltowy").fetchone()
+    finally:
+        baza.close()
+    with pytest.raises(SystemExit) as blad:
+        _cli(
+            sciezka, "rr", "rolnik", "dodaj", "--nazwa", "Jan Kowalski", "--adres", "Wieś 1, 00-001 Wieś",
+            "--rachunek", RACHUNEK_ROLNIKA, "--data-oswiadczenia", "2027-01-02",
+        )
+    assert blad.value.code == 2
+    baza = _baza(sciezka)
+    try:
+        assert baza.execute("SELECT COUNT(*) FROM rolnik_ryczaltowy").fetchone() == przed
     finally:
         baza.close()
 

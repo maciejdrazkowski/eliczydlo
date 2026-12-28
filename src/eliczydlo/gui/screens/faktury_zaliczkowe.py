@@ -8,6 +8,7 @@ Odmowa dla spółki pada w adapterze, PRZED numeracją.
 
 from __future__ import annotations
 
+import httpx
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -32,14 +33,14 @@ from eliczydlo.bledy import NieprawidloweDaneError, OssError, WynikNierozstrzygn
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury.model import PodgladZaliczki
 from eliczydlo.gui import polecenia
-from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.dialogi import ZDANIE_WYSYLKA_NIEZNANA, PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_faktury import ModalProguOssDialog, PotwierdzenieWysylkiDialog
 from eliczydlo.gui.powloka import naglowek_ekranu
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.uklady import PoleWyboruZawijane, napis_zawijany, uklad_przewijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
-from eliczydlo.uslugi.faktury import zastrzezenie_po_wysylce
+from eliczydlo.uslugi.faktury import tresc_wystawienia, zastrzezenie_po_wysylce
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 
 _POL_PODGLAD = "faktury_zaliczkowe_podglad"
@@ -378,10 +379,7 @@ class EkranFakturyZaliczkowej(QWidget):
     def _pokaz_wystawienie(self, wynik: Any) -> None:
         """Numer, status, numer KSeF i ostrzeżenia jak w kreatorze FV (`kreator_faktury._pokaz_sukces`)."""
         wystawienie = wynik.wystawienie
-        self._komunikat.setText(
-            f"Wystawiono dokument {wystawienie.numer} — status: {wystawienie.status}.\n"
-            f"Numer KSeF: {wystawienie.nr_ksef or '(brak — tryb offline)'}"
-        )
+        self._komunikat.setText(tresc_wystawienia(wystawienie.numer, wystawienie.status, wystawienie.nr_ksef))
         ostrzezenia = [
             *wystawienie.ostrzezenia_bialej_listy,
             *wystawienie.ostrzezenia_vat_ue,
@@ -508,10 +506,14 @@ class EkranFakturyZaliczkowej(QWidget):
                 self._wyslij_wystawienie(potwierdzono_przesuniecie_progu_oss=True)
             return
         nierozstrzygniety = isinstance(wyjatek, WynikNierozstrzygniety)
-        if id_polecenia == _POL_WYSTAW and nierozstrzygniety:
+        # Zerwane połączenie przy wystawieniu też nie mówi, czy serwer przyjął dokument: zdanie stałe, bez okna z surową treścią.
+        zerwane = isinstance(wyjatek, httpx.TransportError)
+        if id_polecenia == _POL_WYSTAW and (nierozstrzygniety or zerwane):
             self._przycisk_wystaw.setEnabled(False)
             self._komunikat.setText(
-                "NIE WIADOMO, czy serwer wystawił dokument. Nie wystawiaj go ponownie, "
+                ZDANIE_WYSYLKA_NIEZNANA
+                if zerwane
+                else "NIE WIADOMO, czy serwer wystawił dokument. Nie wystawiaj go ponownie, "
                 "dopóki nie sprawdzisz w liście faktur sprzedaży, czy już istnieje."
             )
         elif id_polecenia in (_POL_PODGLAD, _POL_WYSTAW):
@@ -520,4 +522,6 @@ class EkranFakturyZaliczkowej(QWidget):
             self._przycisk_wykonanie.setEnabled(False)
         elif id_polecenia == _POL_WYKONANIE:
             self._przycisk_wykonanie.setEnabled(True)
+        if id_polecenia == _POL_WYSTAW and zerwane:
+            return
         pokaz_blad_domenowy(self, wyjatek)

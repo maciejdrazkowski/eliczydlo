@@ -41,7 +41,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from eliczydlo.core.pliki import pisarz_csv
+from eliczydlo.core.pliki import pisarz_csv, zapisz_atomowo
 from eliczydlo.ksiegi.ksiega_glowna import KsiegaKonta
 from eliczydlo.ksiegi.model import STATUSY_W_KSIEGACH, OkresObrotowy, Strona, nr_w_dzienniku_join, z_groszy
 from eliczydlo.ksiegi.obroty_salda import ZestawienieObrotowISald
@@ -129,39 +129,40 @@ def eksportuj_zestawienie(
     zapisana jako dowód awarii. Zapis pliku, który cicho odmawia przy
     niezgodności, odbiera tę drugą możliwość."""
     sciezka.parent.mkdir(parents=True, exist_ok=True)
-    with sciezka.open("w", encoding="utf-8", newline="") as f:
-        writer = pisarz_csv(f, lineterminator="\n")
-        writer.writerows(wiersze_naglowka(naglowek))
-        writer.writerow(_POLA_ZESTAWIENIA)
-        for w in zestawienie.wiersze:
-            writer.writerow(
-                [
-                    w.konto_numer,
-                    w.konto_nazwa,
-                    _kwota(w.bo_wn),
-                    _kwota(w.bo_ma),
-                    _kwota(w.obroty_wn),
-                    _kwota(w.obroty_ma),
-                    _kwota(w.saldo_wn),
-                    _kwota(w.saldo_ma),
-                    _kwota(w.obroty_wn_okres),
-                    _kwota(w.obroty_ma_okres),
-                ]
-            )
+    bufor = io.StringIO(newline="")
+    writer = pisarz_csv(bufor, lineterminator="\n")
+    writer.writerows(wiersze_naglowka(naglowek))
+    writer.writerow(_POLA_ZESTAWIENIA)
+    for w in zestawienie.wiersze:
         writer.writerow(
             [
-                WIERSZ_SUM,
-                "",
-                _kwota(zestawienie.suma_bo_wn),
-                _kwota(zestawienie.suma_bo_ma),
-                _kwota(zestawienie.suma_obrotow_wn),
-                _kwota(zestawienie.suma_obrotow_ma),
-                _kwota(zestawienie.suma_sald_wn),
-                _kwota(zestawienie.suma_sald_ma),
-                _kwota(zestawienie.suma_obrotow_okres_wn),
-                _kwota(zestawienie.suma_obrotow_okres_ma),
+                w.konto_numer,
+                w.konto_nazwa,
+                _kwota(w.bo_wn),
+                _kwota(w.bo_ma),
+                _kwota(w.obroty_wn),
+                _kwota(w.obroty_ma),
+                _kwota(w.saldo_wn),
+                _kwota(w.saldo_ma),
+                _kwota(w.obroty_wn_okres),
+                _kwota(w.obroty_ma_okres),
             ]
         )
+    writer.writerow(
+        [
+            WIERSZ_SUM,
+            "",
+            _kwota(zestawienie.suma_bo_wn),
+            _kwota(zestawienie.suma_bo_ma),
+            _kwota(zestawienie.suma_obrotow_wn),
+            _kwota(zestawienie.suma_obrotow_ma),
+            _kwota(zestawienie.suma_sald_wn),
+            _kwota(zestawienie.suma_sald_ma),
+            _kwota(zestawienie.suma_obrotow_okres_wn),
+            _kwota(zestawienie.suma_obrotow_okres_ma),
+        ]
+    )
+    zapisz_atomowo(sciezka, bufor.getvalue().encode("utf-8"))
     return sciezka
 
 

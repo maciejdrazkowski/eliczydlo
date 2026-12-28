@@ -73,7 +73,7 @@ from eliczydlo.ksiegi.bilans_otwarcia import (
     KONTO_WYNIK_FINANSOWY,
 )
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
-from eliczydlo.ksiegi.model import STATUSY_W_KSIEGACH, Strona, z_groszy
+from eliczydlo.ksiegi.model import STATUSY_W_KSIEGACH, Strona, nr_w_dzienniku_sql, z_groszy
 from eliczydlo.podatki import rejestr_regul
 
 _STATUSY_SQL = ", ".join("?" for _ in STATUSY_W_KSIEGACH)
@@ -617,8 +617,9 @@ def _pozniejsze_przeniesienie_wyniku(conn: sqlite3.Connection, *, data_operacji:
     datą przeniósłby ten sam wynik ponownie. Stornowane przeniesienie nie liczy się: jego wynik wrócił na 860."""
     conn.row_factory = sqlite3.Row
     return conn.execute(
-        """
-        SELECT d.id AS dekret_id, d.data_operacji AS data_operacji, z.konto_numer AS konto_numer
+        f"""
+        SELECT d.id AS dekret_id, d.data_operacji AS data_operacji, z.konto_numer AS konto_numer,
+               {nr_w_dzienniku_sql('d')} AS nr_w_dzienniku
           FROM dekret AS d
           JOIN zapis AS z ON z.dekret_id = d.id
          WHERE d.status = 'zatwierdzony'
@@ -679,7 +680,7 @@ def rozlicz_wynik(
         pozniejsze = _pozniejsze_przeniesienie_wyniku(conn, data_operacji=data_operacji)
         if pozniejsze is not None:
             raise KsiegiError(
-                f"Wynik jest już przeniesiony dekretem nr {pozniejsze['dekret_id']} z dnia "
+                f"Wynik jest już przeniesiony dekretem nr {pozniejsze['nr_w_dzienniku']} (ID {pozniejsze['dekret_id']}) z dnia "
                 f"{pozniejsze['data_operacji']} na konto {pozniejsze['konto_numer']}, a ten podział ma datę "
                 f"{data_operacji.isoformat()}, wcześniejszą. Saldo konta {KONTO_WYNIK_FINANSOWY} na tę datę "
                 "tamtego przeniesienia nie obejmuje, więc drugi dekret przeniósłby ten sam wynik ponownie. "

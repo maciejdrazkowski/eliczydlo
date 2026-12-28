@@ -65,9 +65,11 @@ def test_blad_odczytu_zestawienia_czysci_tabele_i_etykiete_okresu(qtbot, cfg, tm
         wiersze=(_wiersz_konta("130"), _wiersz_konta("220")),
         sumy=None,
         zgadza_sie=True,
+        ostrzezenie="Okres „2026” nie jest zamknięty. Bilans otwarcia niesie wtedy saldo kont wynikowych z tamtego roku.",
     )
     ekran._pokaz(zestawienie)
     assert ekran._tabela.rowCount() == 2
+    assert ekran._etykieta_ostrzezenie.text() == zestawienie.ostrzezenie
 
     ekran._blad(obroty_modul._POL_OBROTY, RuntimeError("Nie udało się odczytać obrotów."))
 
@@ -75,3 +77,4 @@ def test_blad_odczytu_zestawienia_czysci_tabele_i_etykiete_okresu(qtbot, cfg, tm
     assert ekran._wiersze == ()
     assert ekran._etykieta_okres.text() == "Okres obrotowy: —"
     assert ekran._etykieta_stan.text() == "Nie udało się wczytać zestawienia."
+    assert ekran._etykieta_ostrzezenie.text() == ""
