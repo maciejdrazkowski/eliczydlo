@@ -224,6 +224,8 @@ def test_stopka_okna_zdalnego_datuje_dane_chwila_kopii_a_nie_odczytu(serwer: Ser
     okno = serwer.okno(watek)
     etykieta = okno._ekran_pulpit._etykieta_zrodla
     serwer.qtbot.waitUntil(lambda: "rok 2026" in etykieta.text(), timeout=60000)
+    # Po odczycie pasek pokazuje komunikat „gotowe" (podpowiedź = jego treść) przez 3 s, potem wraca data danych.
+    serwer.qtbot.waitUntil(lambda: okno._naglowek.status.toolTip() == "Dane z 10.12.2026, 12:00", timeout=10000)
     assert okno._naglowek.status.toolTip() == "Dane z 10.12.2026, 12:00"
 
 
