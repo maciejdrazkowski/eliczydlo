@@ -6188,7 +6188,7 @@ def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
             podglad,
             zapis_polecenie=f"jpk v7m --okres {args.okres}"
             + (f" --zwrot {args.zwrot}" if args.zwrot else "")
-            + (f" --uzasadnienie {shlex.quote(podglad.uzasadnienie)}" if podglad.uzasadnienie else ""),
+            + (f" --uzasadnienie {shlex.quote(args.uzasadnienie)}" if args.uzasadnienie else ""),
         )
         conn.close()
         return 0
@@ -6525,7 +6525,7 @@ def _polecenie_jpk_v7k(args: argparse.Namespace) -> int:
             podglad,
             zapis_polecenie=f"jpk v7k --okres {args.okres}"
             + (f" --zwrot {args.zwrot}" if args.zwrot else "")
-            + (f" --uzasadnienie {shlex.quote(podglad.uzasadnienie)}" if podglad.uzasadnienie else ""),
+            + (f" --uzasadnienie {shlex.quote(args.uzasadnienie)}" if args.uzasadnienie else ""),
         )
         conn.close()
         return 0
