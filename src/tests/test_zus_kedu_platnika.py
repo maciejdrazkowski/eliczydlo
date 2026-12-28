@@ -4216,6 +4216,35 @@ def test_dra_platnika_po_zlozeniu_nastepnego_dnia_odtwarza_zlozony_plik(tmp_path
     assert ponowny.sciezka.read_bytes() == wynik.xml
 
 
+def test_odrzucona_dra_platnika_nie_blokuje_poprawionego_pliku(tmp_path, conn, kontekst):
+    # Złożenie odrzucone przez ZUS nie jest złożeniem. Poprawiony plik powstaje pod tą samą nazwą, a odrzucony zostaje
+    # obok z dopiskiem `.odrzucony` jako dowód tego, co poszło do ZUS. Następnego dnia bez złożonego pliku data
+    # wypełnienia to dzisiejsza, więc nowy plik ma inny SHA-256. Na starym kodzie odrzucony plik niósł swoją datę
+    # wypełnienia: skrót wychodzi ten sam co przy pierwszym zapisie, a `.odrzucony` nie powstaje.
+    cfg = _cfg(tmp_path)
+    _trzy_osoby_zatwierdzone(cfg, conn, kontekst)
+    pierwszy = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    polecenia.odnotuj_zlozenie_dra_rca_kedu(
+        cfg,
+        conn,
+        "2026-12",
+        kontekst=kontekst,
+        zlozono="2027-01-15",
+        identyfikator=None,
+        oczekiwany_sha256=pierwszy.sha256,
+    )
+    zlozenie = uslugi_zlozenia.lista(conn, kanal="zus_dra", okres="2026-12")[0]
+    uslugi_zlozenia.zmien_status(conn, kontekst=kontekst, id_wpisu=zlozenie.id, status="odrzucone")
+
+    poprawiony = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=date(2026, 12, 11))
+
+    assert poprawiony.sha256 != pierwszy.sha256
+    assert poprawiony.sciezka == pierwszy.sciezka
+    assert poprawiony.sciezka.read_bytes() == poprawiony.xml
+    odrzucony = pierwszy.sciezka.with_name(pierwszy.sciezka.name + ".odrzucony")
+    assert odrzucony.read_bytes() == pierwszy.xml
+
+
 def _ustaw_tryb_wakacji(monkeypatch, tryb: skladki_spoleczne.SkladkiSpoleczne) -> None:
     monkeypatch.setattr(skladki_spoleczne, "tryb_skladek_w_miesiacu", lambda conn_, miesiac, **_: tryb)
 
