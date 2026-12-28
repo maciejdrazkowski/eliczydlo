@@ -1594,3 +1594,72 @@ def test_zmiana_ustawy_o_rynku_pracy_z_1728_nie_zglasza_ponownie_w_repo() -> Non
         referencje, sprawdz_przepisy.AKTY_BAZOWE, zapamietane, "DU/2026/1728"
     )
     assert dotkniete == []
+
+
+# --- Karty podatkowe: jednostki z kart wchodzą do rejestru brzmień ---
+
+ELI_KKS = "DU/1999/930"
+TEKST_KKS_PO = """Art. 16.
+§ 1. Nie podlega karze sprawca, który zawiadomił organ.
+§ 5. Zmieniony paragraf szósty.
+"""
+
+
+def _zapisz_karte(katalog: Path, kod: str, eli: str, jednostka: str) -> None:
+    """Minimalna karta w kształcie TOML: jedno wyjście z jedną podstawą."""
+    (katalog / f"{kod}.toml").write_text(
+        f'kod = "{kod}"\n\n[[wyjscia]]\nkod = "w1"\n\n[[wyjscia.podstawy]]\neli = "{eli}"\njednostka = "{jednostka}"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+
+
+def test_pary_jednostek_dodaje_jednostki_z_kart(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Akt bez jednostek w rejestrze reguł wchodzi do czujki przez kartę, która go cytuje."""
+    _zapisz_karte(tmp_path, "B01", ELI_KKS, "art. 16 § 5")
+    monkeypatch.setattr(sprawdz_przepisy, "KATALOG_KART", tmp_path)
+
+    assert sprawdz_przepisy.pary_jednostek(ELI_KKS) == ["art. 16 § 5"]
+    assert sprawdz_przepisy.karty_jednostki(ELI_KKS, "art. 16 § 5") == ("B01",)
+    assert sprawdz_przepisy.karty_jednostki(ELI_KKS, "art. 16 § 1") == ()
+
+
+def test_zmiana_brzmienia_jednostki_z_karty_wymienia_karte(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Zgłoszenie o zmianie brzmienia art. 16 § 5 KKS niesie nazwę karty, która tę podstawę cytuje."""
+    _zapisz_karte(tmp_path, "B01", ELI_KKS, "art. 16 § 5")
+    monkeypatch.setattr(sprawdz_przepisy, "KATALOG_KART", tmp_path)
+    zapisany = sprawdz_przepisy.SkrotJednostki(
+        "DU/2000/1", (), sprawdz_przepisy.skrot_brzmienia("Zmieniony paragraf piąty.")
+    )
+    pozycja = {"ELI": "DU/2026/9999", "title": "ustawa zmieniająca KKS"}
+
+    wiersze = sprawdz_przepisy.jednostki_zmiany(
+        pozycja,
+        [(ELI_KKS, sprawdz_przepisy.TEKST_JEDNOLITY, None)],
+        {ELI_KKS: sprawdz_przepisy.AktBazowy("ustawa - Kodeks karny skarbowy")},
+        {sprawdz_przepisy.klucz_skrotu(ELI_KKS, "art. 16 § 5"): zapisany},
+        lambda eli: TEKST_KKS_PO,
+        _czujka.Raport(),
+    )
+
+    assert len(wiersze) == 1
+    assert "ZMIANA BRZMIENIA" in wiersze[0]
+    assert "karty: B01" in wiersze[0]
+
+
+def test_brzmienie_jednostki_bez_karty_nie_ma_nazwy_karty(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Jednostka, której żadna karta nie cytuje, zostaje w zgłoszeniu bez dopisku o kartach."""
+    monkeypatch.setattr(sprawdz_przepisy, "KATALOG_KART", tmp_path)
+    zapisany = sprawdz_przepisy.SkrotJednostki(
+        "DU/2000/1", (), sprawdz_przepisy.skrot_brzmienia("Zmieniony paragraf piąty.")
+    )
+    wiersze = sprawdz_przepisy.jednostki_zmiany(
+        {"ELI": "DU/2026/9999"},
+        [(ELI_KKS, sprawdz_przepisy.TEKST_JEDNOLITY, None)],
+        {ELI_KKS: sprawdz_przepisy.AktBazowy("ustawa - Kodeks karny skarbowy")},
+        {sprawdz_przepisy.klucz_skrotu(ELI_KKS, "art. 16 § 5"): zapisany},
+        lambda eli: TEKST_KKS_PO,
+        _czujka.Raport(),
+    )
+
+    assert wiersze == []
