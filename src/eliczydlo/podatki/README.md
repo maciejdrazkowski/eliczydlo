@@ -121,3 +121,7 @@ PIT z progiem i stawką na 1 grudnia roku. Brak reguły na rok to odmowa `podatk
 Forma idzie z karty (`forma`), a bez niej z konfiguracji i profilu na 1 grudnia: spółka z o.o. liczy CIT z ewidencji roku, spółka cywilna
 bierze formę i udział wspólnika z odpowiedzi. Udział dzieli kwotę spółki i dochód z księgi, ale nie odpowiedź `dochod_z`, która jest
 dochodem wspólnika. Dochód z księgi to dolne oszacowanie za zamknięte miesiące i tak jest opisany w wyniku.
+
+## Drogi wypłaty zysku (`drogi_wyplaty.py`)
+
+`drogi_wyplaty` liczy kwotę na rękę dla dywidendy, powołania, mieszanki (pensja do progu skali, reszta dywidendą), najmu od spółki i faktury z JDG na ryczałcie, malejąco po kwocie na rękę. Kwota to zysk przed wypłatą i przed CIT. `porownanie_spolki` zestawia spółkę z dwoma wspólnikami i z jedynym wspólnikiem. `pelny_zus_roczny` liczy pełny ZUS spółki z Funduszem Pracy. Stawki z rejestru na rok; brak reguły całej drogi to odmowa, brak reguły jednego wiersza (składka zdrowotna JDG, składka zdrowotna wspólnika) to pusty wiersz z powodem. Zaokrąglenie tylko wyniku na rękę, raz, na końcu. Zastrzeżenie „to nie jest porada” dołącza ekran przy wyświetlaniu.
