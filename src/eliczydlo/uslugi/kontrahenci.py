@@ -629,7 +629,7 @@ def wiersze_kontrahentow(conn: sqlite3.Connection) -> tuple[WierszKontrahenta, .
                          FROM weryfikacja_rachunku AS w2
                         WHERE w2.nip = w.nip
                           AND w2.rachunek_znormalizowany = w.rachunek_znormalizowany
-                        ORDER BY w2.data_sprawdzenia DESC, w2.id DESC
+                        ORDER BY (w2.przypisany IS NULL), w2.data_sprawdzenia DESC, w2.id DESC
                         LIMIT 1
                    )
              ORDER BY w.nip, w.rachunek_znormalizowany
