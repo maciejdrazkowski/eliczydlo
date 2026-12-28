@@ -3320,14 +3320,38 @@ def zapisz_zatrudnienie(
     gdy kartoteka płac nie ma umów o pracę w okresie."""
     if zatrudnienie < 0:
         raise NieprawidloweDaneError("Zatrudnienie w etatach nie może być ujemne.", kod="ksiegi.zatrudnienie")
+    oswiadczyl = oswiadczyl.strip()
+    if not oswiadczyl:
+        raise NieprawidloweDaneError(
+            "Podaj, kto składa oświadczenie o zatrudnieniu.", kod="ksiegi.zatrudnienie_oswiadczyl"
+        )
     okres = ksiegi_model.okres_po_id(conn, okres_id)
-    with operacja(conn, kontekst):
+    # Poprzedni wiersz idzie do dziennika przed UPSERT, żeby zmiana zostawiła ślad, a nie tylko nadpisała stan.
+    with operacja(conn, kontekst), transakcja(conn):
+        przed = conn.execute(
+            "SELECT zatrudnienie, oswiadczyl, oswiadczenie_data FROM sprawozdanie_zatrudnienie WHERE okres_id = ?",
+            (okres.id,),
+        ).fetchone()
         conn.execute(
             "INSERT INTO sprawozdanie_zatrudnienie "
             "(okres_id, zatrudnienie, oswiadczyl, oswiadczenie_data) VALUES (?, ?, ?, ?) "
             "ON CONFLICT(okres_id) DO UPDATE SET zatrudnienie = excluded.zatrudnienie, "
             "oswiadczyl = excluded.oswiadczyl, oswiadczenie_data = excluded.oswiadczenie_data",
             (okres.id, str(zatrudnienie), oswiadczyl, dzien.isoformat()),
+        )
+        core_dziennik.zapisz(
+            conn,
+            operacja="sprawozdanie_zatrudnienie",
+            encja="sprawozdanie_zatrudnienie",
+            encja_id=okres.id,
+            dane_przed=None
+            if przed is None
+            else {"zatrudnienie": przed[0], "oswiadczyl": przed[1], "oswiadczenie_data": przed[2]},
+            dane_po={
+                "zatrudnienie": str(zatrudnienie),
+                "oswiadczyl": oswiadczyl,
+                "oswiadczenie_data": dzien.isoformat(),
+            },
         )
 
 
@@ -3461,6 +3485,10 @@ def zapisz_podpis_i_badanie(
                 f"podano {czlonek.oswiadczenie!r}.",
                 kod="ksiegi.czlonek_oswiadczenie",
             )
+    if not podpisal.strip():
+        raise NieprawidloweDaneError(
+            "Podaj, kto podpisał sprawozdanie.", kod="ksiegi.podpis_bez_osoby"
+        )
     # Obecność członków sama mówi, że zarząd jest wieloosobowy.
     zarzad: int | None = 0 if czlonkowie else (None if zarzad_jednoosobowy is None else int(zarzad_jednoosobowy))
     okres = ksiegi_model.okres_po_id(conn, okres_id)
