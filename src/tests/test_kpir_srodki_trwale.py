@@ -867,6 +867,36 @@ def test_zaksiegowany_odpis_za_miesiac_poza_skroconym_rozkladem_wchodzi_do_planu
     assert (ogon[-1].miesiac, ogon[-1].kwota, ogon[-1].zaksiegowany) == ("2030-01", Decimal("200"), True)
 
 
+def test_dopelnienie_i_dopisanie_rat_licza_sie_ze_stawki_roku(conn: sqlite3.Connection, monkeypatch):
+    """Ręcznie. Wartość 12 000 zł, stawka bazowa 25 %: rata 250 zł. Przyjęcie 10.02.2026, pierwsza rata 2026-03.
+    Stawka za 2030 zmieniona na 10 %: rata 12 000 × 0,10 / 12 = 100 zł.
+    Rozkład: 2026-03..2029-12 = 46 × 250 zł = 11 500 zł, 2030-01..05 = 5 × 100 zł = 500 zł, razem 12 000 zł.
+    Odpisy sprzed programu 700 zł do 2026-06, więc reszta do rozłożenia 12 000 − 700 = 11 300 zł.
+    Po 2026-06 w rozkładzie: 2026-07..2029-12 = 42 × 250 zł = 10 500 zł i 2030-01..05 = 500 zł, razem 11 000 zł.
+    Brak 11 300 − 11 000 = 300 zł. Ostatnia rata rozkładu, 2030-05, ma już stawkę 2030 (100 zł), więc się nie dopełnia.
+    Dopisanie od 2030-06 po stawce 2030: 06, 07 i 08 po 100 zł, brak zero.
+    Oczekiwane: suma po 2026-06 równa 11 300 zł, raty 2026-07..2029-12 po 250 zł, 2030-05..08 po 100 zł."""
+    monkeypatch.setattr(zegar, "teraz", lambda: datetime(2026, 12, 15, tzinfo=timezone.utc))
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Maszyna", "491", date(2026, 2, 10), Decimal("12000"), Decimal("0.25"),
+        odpisy_przed_programem=Decimal("700"), odpisy_przed_programem_do="2026-06",
+    )
+    conn.execute(
+        "INSERT INTO srodek_stawka_roku (srodek_trwaly_id, rok, stawka) VALUES (?, 2030, '0.10')", (srodek_id,)
+    )
+
+    ogon = [(p.miesiac, p.kwota) for p in srodki_trwale.plan_odpisow(conn, srodek_id) if p.miesiac > "2026-06"]
+
+    assert sum((k for _, k in ogon), Decimal("0")) == Decimal("11300")
+    assert all(k == Decimal("250") for m, k in ogon if m < "2030-01")
+    assert ogon[-4:] == [
+        ("2030-05", Decimal("100")),
+        ("2030-06", Decimal("100")),
+        ("2030-07", Decimal("100")),
+        ("2030-08", Decimal("100")),
+    ]
+
+
 def test_odpisy_przed_programem_przy_degresywnej_zachowuja_sume_reszty(conn: sqlite3.Connection, monkeypatch):
     """Metoda degresywna z odpisami sprzed programu, w zakresie, który program umie policzyć: przyjęcie 10.02.2026,
     współczynnik 2,0 obowiązuje od 1.01.2026 (rejestr). Ręcznie: 12 345,67 zł, stawka 30 %, odpisy sprzed programu
