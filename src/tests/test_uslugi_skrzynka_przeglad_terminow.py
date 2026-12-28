@@ -280,6 +280,26 @@ def _wyplata_odsetek_2026(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+def test_ryczalt_niezaplacony_wskazuje_ekran_estonskiego_cit_nie_vat(spolka_ryczalt_od_2025):
+    """Podział zysku 2025 na 100 000 zł daje ryczałt 10 % = 10 000 zł, bez wpłaty. Przejście z karty ma otwierać
+    ekran „Estoński CIT” (klucz `estonski`), a nie VAT i JPK. Przed poprawką cel to „Podatki i deklaracje”, czyli dla
+    ksiąg handlowych klucz `vat_jpk`, więc asercja na kluczu padała."""
+    conn = spolka_ryczalt_od_2025.conn
+    conn.execute(
+        "INSERT INTO estonski_podstawa (rodzaj, data, rok_zysku, kwota_grosze, ryczalt_grosze, termin_wplaty, opis) "
+        "VALUES ('podzielony_zysk', '2026-03-10', 2025, 10000000, 1000000, '2027-03-31', 'Podział zysku 2025')"
+    )
+    conn.commit()
+
+    niezaplacone = [
+        p
+        for p in _skrzynka_w_dniu(spolka_ryczalt_od_2025, date(2027, 1, 10)).pozycje
+        if p.identyfikator.startswith("ryczalt:niezaplacony:")
+    ]
+    assert len(niezaplacone) == 1
+    assert skrzynka.klucz_celu(niezaplacone[0].cel_nawigacji, handlowe=True, spolka_cywilna=False) == "estonski"
+
+
 def test_pit8ar_roczny_za_rok_z_podatkiem_zryczaltowanym_ma_termin_po_przesunieciu(spolka_maly_2026):
     """Rok 2026 z odsetkami wspólnika, od których pobrano PIT (art. 30a ust. 1 pkt 1 ustawy o PIT). Roczny PIT-8AR
     do 31.01.2027 (art. 42 ust. 1a). Ten dzień to niedziela, więc termin to 1.02.2027 (art. 12 § 5 Ordynacji)."""
