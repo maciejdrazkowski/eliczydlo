@@ -445,6 +445,8 @@ OPISY_OPERACJI: dict[str, str] = {
     "sprawdzenie_vies": "Sprawdzono w bazie VIES",
     "sprawozdanie_eksport": "Wyeksportowano sprawozdanie",
     "sprawozdanie_xml": "Zapisano XML sprawozdania",
+    "srodek_korekta_roznicy_kursowej": "Korekta wartości środka trwałego o różnicę kursową",
+    "srodek_korekta_roznicy_kursowej_zdjeta": "Zdjęcie korekty wartości środka trwałego o różnicę kursową",
     "status_osoby_zapisany": "Zapisano status osoby",
     "status_roku_poprzedniego": "Zapisano status roku poprzedniego",
     "stopa_wypadkowa_skorygowana": "Skorygowano stopę wypadkową",
