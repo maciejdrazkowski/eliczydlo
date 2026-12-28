@@ -1167,7 +1167,9 @@ def _polecenie_kpir_status(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import kpir as uslugi_kpir
 
     cfg, conn = _otworz_baze(args)
-    rok = args.rok or cfg.data_rozpoczecia.year
+    from eliczydlo.core import zegar
+
+    rok = args.rok or zegar.teraz().year
 
     stan = kpir_stan.stan_ksiegi(conn, rok)
     print(kpir_stan.formatuj_stan_ksiegi(stan))
@@ -20716,7 +20718,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
 
     status_parser = kpir_sub.add_parser("status", help="pokaż stan księgi (remanent, miesiące, sumy)")
-    status_parser.add_argument("--rok", type=int, default=None)
+    status_parser.add_argument("--rok", type=int, default=None, help="domyślnie bieżący rok")
 
     natura_parser = kpir_sub.add_parser(
         "natura",
