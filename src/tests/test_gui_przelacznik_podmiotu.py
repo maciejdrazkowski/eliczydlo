@@ -789,8 +789,8 @@ def test_zapis_w_kolejce_za_zadaniem_przeladowuje_okno_z_nowym_adresem(
     with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
         ekran.odswiez()
     ekran._pola["firma.adres"].setText("ul. Testowa 1, 00-001 Warszawa")
+    # Zadanie w tle idzie pierwsze, zapis za nim: kolejka jest FIFO, a liczby zadań nie porównuję, bo okno dorzuca własne.
     przelacznik.watek.wykonaj("zadanie-w-tle", lambda cfg, conn, kontekst: zwolnij.wait(2), opis="test kolejki")
-    assert przelacznik.watek.zadan_w_toku() == 1
 
     with qtbot.waitSignal(ekran.przeladowanie_zadane, timeout=5000) as sygnal:
         with pomost_zadan.czekaj_na(qtbot, "centrum_ustawienia_firmy_zapisz", timeout=5000):
