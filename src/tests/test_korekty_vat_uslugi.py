@@ -1233,23 +1233,35 @@ def test_pojazd_zmiana_na_pelne_bez_podstawy_to_odmowa_bez_wpisu(conn):
 
 
 def test_pojazd_z_wydatkiem_pelnym_ma_termin_z_wydatku_zmiana_go_nie_dokleja(conn, monkeypatch):
-    # Pojazd 100 % z ewidencją, wydatek 10.03.2026: termin VAT-26 to 25.04.2026, a że to sobota, poniedziałek 27.04.2026
-    # (art. 86a ust. 12 i art. 115 OP). Zmiana na pełne z ewidencją 15.04.2026 z datą złożenia VAT-26 w wierszu zmiany
-    # nie dokleja drugiego terminu: dla pojazdu jest jeden termin, wcześniejszy. Zegar na 20.04.2026: zmiana i złożenie
-    # są już w przeszłości, a termin z wydatku jeszcze nie minął.
+    # Pojazd WA00001: nabycie 50 % (bez terminu, udział 50) i wydatek 100 % z ewidencją z 10.03.2026. Termin VAT-26 to
+    # 25.04.2026, a że to sobota, poniedziałek 27.04.2026 (art. 86a ust. 12 i art. 115 OP). Zmiana nabycia na pełne
+    # z ewidencją 15.04.2026 z datą złożenia VAT-26 w wierszu zmiany nie dokleja drugiego terminu: dla pojazdu jest
+    # jeden termin, z wydatku. Zegar na 20.04.2026: termin jeszcze nie minął, a 28.04.2026 już tak.
     _przypnij_zegar(monkeypatch, date(2026, 4, 20))
     oznacz_profil_vat(conn, obowiazuje_od=date(2025, 1, 1))
-    faktura = _pojazd_z_wydatkiem(conn, nr_ksef="9999999999-20260310-ABCDEF000301-A1", data="2026-03-10")
+    nabycie = _dodaj_fakture_zakupu(
+        conn, nr_ksef="9999999999-20250120-ABCDEF000300-A1", netto="100000.00", vat="23000.00",
+        data="2025-01-20", przyjecie_ksef="2025-01-20",
+    )
+    _wejscie_pojazdu(
+        conn,
+        faktura_zakupu_id=nabycie,
+        numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
+        ewidencja_przebiegu=False,
+        przewoz_10_osob=False,
+        srodek_trwaly=True,
+        kontekst=kontekst_testowy(),
+    )
+    wydatek = _pojazd_z_wydatkiem(conn, nr_ksef="9999999999-20260310-ABCDEF000301-A1", data="2026-03-10")
     _zmien(
-        conn, faktura, data_zmiany=date(2026, 4, 15), prawo="pelne", podstawa_pelnego="ewidencja",
+        conn, nabycie, data_zmiany=date(2026, 4, 15), prawo="pelne", podstawa_pelnego="ewidencja",
         data_zlozenia_vat26=date(2026, 4, 15),
     )
 
     (termin,) = korekty_vat.terminy_vat26(conn)
-    assert termin.faktura_zakupu_id == faktura
-    assert termin.termin == date(2026, 4, 27)
-    assert termin.po_terminie is False
-    assert korekty_vat.terminy_vat26(conn, dzisiaj=date(2026, 4, 28))[0].po_terminie is True
+    assert (termin.faktura_zakupu_id, termin.termin, termin.po_terminie) == (wydatek, date(2026, 4, 27), False)
+    (po_terminie,) = korekty_vat.terminy_vat26(conn, dzisiaj=date(2026, 4, 28))
+    assert po_terminie.po_terminie is True
 
 
 def test_pojazd_zmiana_na_pelne_z_konstrukcja_daje_k44_bez_terminu_vat26(conn):
@@ -4545,7 +4557,7 @@ def test_korekta_przyjetego_srodka_nie_blokuje_zmiany_przeznaczenia(conn, tmp_pa
     conn.commit()
     rv.zasilanie_zakup(conn, korekta, prawo_do_odliczenia="pelne", srodek_trwaly=True)
 
-    zmiana = _zmien(conn, faktura, data_zmiany=date(2026, 6, 15), prawo="brak", rok_oddania=2026)
+    zmiana, _zdanie = _zmien(conn, faktura, data_zmiany=date(2026, 6, 15), prawo="brak", rok_oddania=2026)
 
     assert isinstance(zmiana, int)
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 1
@@ -4714,7 +4726,7 @@ def test_przyjecie_miedzy_korektami_nie_blokuje_zmiany_przeznaczenia(conn, tmp_p
     )
     _korekta_srodka_r5(conn, tmp_path, nazwa="KOR-R5-PO", netto="-2000.00", vat="-460.00", data="2026-06-20")
 
-    zmiana = _zmien(conn, faktura, data_zmiany=date(2026, 6, 15), prawo="brak", rok_oddania=2026, nieruchomosc=False)
+    zmiana, _zdanie = _zmien(conn, faktura, data_zmiany=date(2026, 6, 15), prawo="brak", rok_oddania=2026, nieruchomosc=False)
 
     assert isinstance(zmiana, int)
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 1
