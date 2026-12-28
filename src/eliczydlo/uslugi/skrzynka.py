@@ -6460,7 +6460,21 @@ def _pozycje_vat_90_dni(
     ulga CIT ma własne warunki (`_pozycje_ulgi_90_dni`) i może zawieść bez utraty tego faktu. Tor KPiR nie ma rozrachunków."""
     if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return ()
-    return tuple(_pozycja_vat_90(r, dzisiaj) for r in uslugi_kontrole.rozrachunki_po_terminie(conn, dzisiaj))
+    return tuple(
+        _pozycja_vat_90(r, dzisiaj)
+        for r in uslugi_kontrole.rozrachunki_po_terminie(conn, dzisiaj)
+        if _vat_moze_byc_skorygowany(cfg, conn, r.termin, dzisiaj)
+    )
+
+
+def _vat_moze_byc_skorygowany(cfg: Konfiguracja, conn: sqlite3.Connection, termin: date, dzisiaj: date) -> bool:
+    """Korekta VAT dotyczy podatnika czynnego (art. 89a i 89b). Status liczy się w dniu terminu i dziś: gdy w obu dniach
+    jest zwolniony albo niezarejestrowany, faktu VAT nie ma. Nieustalony zostaje, bo program nie wie, kim podmiot był."""
+    statusy = {
+        podatki_profil.status_vat_biezacy(cfg, conn, termin),
+        podatki_profil.status_vat_biezacy(cfg, conn, dzisiaj),
+    }
+    return not statusy <= {"zwolniony", "niezarejestrowany"}
 
 
 def _pozycja_ulgi_cit(k: uslugi_cit.KandydatZlegoDlugu, dzisiaj: date) -> PozycjaSkrzynki:
@@ -6552,9 +6566,9 @@ def _pozycja_vat_90(r: ksiegi_rozrachunki.Rozrachunek, dzisiaj: date) -> Pozycja
             f"{r.opis or 'rozrachunek'} ({r.pozostalo} zł, kontrahent NIP {r.kontrahent_nip}) jest niezapłacone "
             f"{dni} dni po terminie ({r.termin.isoformat()}). "
             + (
-                "Odliczony VAT podlega korekcie (art. 89b ustawy o VAT)."
+                "Jeśli VAT odliczono albo wykazano, podlega korekcie (art. 89b ustawy o VAT)."
                 if dluznik
-                else "Podatek należny możesz skorygować o VAT od wierzytelności (art. 89a ustawy o VAT)."
+                else "Jeśli VAT wykazano w podatku należnym, możesz go skorygować o VAT od wierzytelności (art. 89a ustawy o VAT)."
             )
         ),
         termin=None,
