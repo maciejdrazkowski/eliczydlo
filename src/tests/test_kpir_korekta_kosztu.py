@@ -1308,8 +1308,8 @@ def test_korekta_plus_do_niezaksiegowanego_oryginalu_daje_koszt(conn_uslugi, cfg
     korekta = _korekta_srodka(conn_uslugi, tmp_path, nr_ksef="KOR-NIEZAK", netto="2000.00", vat="460.00", brutto="2460.00")
 
     wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
-        cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", przyczyna_korekty="pozostale",
-        kontekst=kontekst,
+        cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", odliczenie="pelne",
+        przyczyna_korekty="pozostale", kontekst=kontekst,
     )
 
     assert Decimal(str(_kolumny(conn_uslugi, wynik.wpis_id)["kol15_pozostale_wydatki"])) == Decimal("2000.00")
@@ -1343,6 +1343,7 @@ def test_korekta_srodka_bez_wiersza_rejestru_wraca_tylko_jako_opis(conn_uslugi, 
     """Środek 20 000,00 zł bez wiersza rejestru VAT (`srodek_trwaly_bez_rejestru = 1`, stan po migracji 0474).
     Korekta -5 000,00 zł netto. Ręcznie: nie ma wiersza rejestru, do którego wejdzie VAT, więc zostaje tylko opis.
     Oczekiwane: brak wpisu KPiR, brak wiersza rejestru, status zaksiegowana, `opis_kosztu` = stała, wpis w dzienniku."""
+    _remanenty(conn_uslugi)
     _zaksieguj_oryginal(conn_uslugi, nr_ksef="ZAK-SRODEK-VAT", netto="20000.00", srodek_trwaly=True)
     conn_uslugi.execute("UPDATE faktura_zakupu SET srodek_trwaly_bez_rejestru = 1 WHERE nr_ksef = 'ZAK-SRODEK-VAT'")
     conn_uslugi.commit()
