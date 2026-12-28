@@ -4861,6 +4861,8 @@ def test_kwiecien_platnika_niesie_uwage_o_niezaplaconej_skladce(tmp_path, conn, 
     niósł tego pola, więc asercja na „UWAGA: Składka…” padała."""
     import dataclasses
 
+    _profil_liniowy(conn)
+
     cfg = _cfg(tmp_path, forma="jdg", rozpoczecie=date(2025, 1, 1))
     _wlasciciel_jdg(conn, od=date(2025, 1, 1))
     _stopa(cfg, conn, kontekst)

@@ -44,7 +44,7 @@ from eliczydlo.podatki import urzedy as podatki_urzedy
 from eliczydlo.podatki.zaliczki_sposob import PYTANIE_WCZESNIEJSZA_DZIALALNOSC
 from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
 from eliczydlo.uslugi import podatki as uslugi_podatki
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, wpis_korekty_sprzedazy
 
 ROK = 2026
 
@@ -876,13 +876,8 @@ def test_okno_zapisuje_podmiot_powiazany_kontrahenta(qtbot, watek_gotowy, monkey
 
 
 def _wpis_kpir_wprost(conn: sqlite3.Connection, data: str, kwota: str) -> int:
-    kursor = conn.execute(
-        "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol5_id_podatkowy_kraj, kol8_opis, zrodlo_typ,"
-        " kol11_razem_przychod, kol16_razem_wydatki)"
-        " VALUES (?, 1, ?, ?, 'PL1234567890', 'Wpis testowy', 'faktura_zakupu', ?, '0')",
-        (int(data[:4]), data[:7], data, kwota),
-    )
-    return kursor.lastrowid
+    """Korekta sprzedaży FK z NIP kontrahenta: wpis, który odpowiedź o metodzie kasowej rozstrzyga."""
+    return wpis_korekty_sprzedazy(conn, data, kwota)
 
 
 @pytest.mark.parametrize("wybrany, oczekiwana", [("Tak", 1), ("Nie", 0), ("Anuluj", None)])

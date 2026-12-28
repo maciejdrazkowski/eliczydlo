@@ -909,7 +909,7 @@ def test_poprawa_od_poczatku_bez_zmiany_miesiaca_nie_wymaga_korekty(tmp_path, co
 
     assert "korektę DRA" not in zdanie
     assert zdanie == (
-        f"Zapisano tytuł składek w okresie wspólnika nr {okres_id} od 2026-03, wcześniejsze miesiące zostają przy poprzednim."
+        f"Zapisano tytuł składek w okresie wspólnika nr {okres_id} od początku okresu (2026-03)."
     )
 
 

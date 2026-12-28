@@ -5,6 +5,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 from types import ModuleType
+import sqlite3
 from typing import Any, NamedTuple
 
 # src/ na sys.path, żeby `import eliczydlo` działało bez instalacji —
@@ -892,3 +893,29 @@ def potwierdz_stawke_cit_testowo(
                 zyski_kapitalowe=zyski_kapitalowe,
                 client=klient,
             )
+
+
+def wpis_korekty_sprzedazy(conn: sqlite3.Connection, data: str, kwota: str, *, kol5: str = "PL1234567890") -> int:
+    """Wpis KPiR korekty sprzedaży, jak zapisuje ją wystawienie: faktura FV i jej korekta FK (typ korekty 1) z
+    `kpir_wpis.zrodlo_typ = 'faktura_sprzedazy'`. Kwota ze znakiem, kol. 5 to identyfikator kontrahenta. Numery
+    rosną z id w tabeli, więc drugie wywołanie w tej samej bazie nie zderza się z pierwszym."""
+    rok = int(data[:4])
+    fv = conn.execute("SELECT COALESCE(MAX(id), 0) + 1 FROM faktura_sprzedazy").fetchone()[0]
+    fk = fv + 1
+    conn.execute(
+        "INSERT INTO faktura_sprzedazy (id, numer, rok, nr_w_roku, seria, data_wystawienia, data_sprzedazy, "
+        "usluga_budowlana) VALUES (?, ?, ?, ?, 'FV', ?, ?, 0)",
+        (fv, f"FV/{rok}/{fv}", rok, fv, data, data),
+    )
+    conn.execute(
+        "INSERT INTO faktura_sprzedazy (id, numer, rok, nr_w_roku, seria, data_wystawienia, data_sprzedazy, "
+        "usluga_budowlana, koryguje_fakture_id, typ_korekty) VALUES (?, ?, ?, ?, 'FK', ?, ?, 0, ?, 1)",
+        (fk, f"FK/{rok}/{fk}", rok, fk, data, data, fv),
+    )
+    kursor = conn.execute(
+        "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol5_id_podatkowy_kraj, kol8_opis, zrodlo_typ, "
+        "zrodlo_id, kol11_razem_przychod, kol16_razem_wydatki) "
+        "VALUES (?, 1, ?, ?, ?, 'Korekta sprzedaży', 'faktura_sprzedazy', ?, ?, '0')",
+        (rok, data[:7], data, kol5, fk, kwota),
+    )
+    return kursor.lastrowid

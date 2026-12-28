@@ -19,6 +19,7 @@ import pytest
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.web import operacje
+from tests.conftest import wpis_korekty_sprzedazy
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.narzedzia_html import tabele as tabele_html
 from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, token_formularza, wiersze
@@ -484,17 +485,12 @@ def test_podmiot_powiazany_bez_tak_albo_nie_to_odmowa(
 
 
 def _wpis_kpir_w_bazie(ustawienia, data: str, kwota: str) -> int:
-    """Wpis KPiR wpisany wprost w bazie strony, bo strona profili nie księguje KPiR."""
+    """Korekta sprzedaży FK wpisana wprost w bazie strony, bo strona profili nie księguje KPiR."""
     conn = sesja_bazy.otworz_baze(ustawienia.cfg, zrodlo="test", tryb_migracji="wedlug_configu")
     try:
-        kursor = conn.execute(
-            "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol5_id_podatkowy_kraj, kol8_opis, zrodlo_typ,"
-            " kol11_razem_przychod, kol16_razem_wydatki)"
-            " VALUES (?, 1, ?, ?, 'PL1234567890', 'Wpis testowy', 'faktura_zakupu', ?, '0')",
-            (int(data[:4]), data[:7], data, kwota),
-        )
+        wpis = wpis_korekty_sprzedazy(conn, data, kwota)
         conn.commit()
-        return kursor.lastrowid
+        return wpis
     finally:
         conn.close()
 

@@ -39,7 +39,7 @@ from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import zakupy_zagraniczne
 from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
 from eliczydlo.uslugi import zus as uslugi_zus
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, wpis_korekty_sprzedazy
 from tests.test_faktury_wystaw import _klient_offline_bez_sesji_ksef, _zbuduj_dane, cfg, conn
 from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
 from tests.test_skladki_spoleczne import _baza, _okres
@@ -1294,7 +1294,7 @@ def test_ustaw_wpis_kasowy_zapisuje_odpowiedz_i_dziennik(miesieczny):
     dziennika z wartością poprzednią: brak odpowiedzi, potem tak, potem nie."""
     cfg, conn = miesieczny
     _wpisz(conn, "2027-02-01", "2027-03-31")
-    wpis = _wpis_kpir(conn, "2027-02-10", "-500")
+    wpis = wpis_korekty_sprzedazy(conn, "2027-02-10", "-500")
 
     zdanie = uslugi_zawieszenie.ustaw_wpis_kasowy(cfg, conn, kontekst_testowy(), kpir_wpis_id=wpis, kasowy=True)
     assert zdanie == (
@@ -1335,7 +1335,7 @@ def test_cli_wpis_kasowy_pokazuje_zdanie_z_uslugi(tmp_path, capsys):
     _cfg, conn = _zasiej_podmiot(tmp_path, "miesieczna")
     oznacz_podmiot(conn)
     _wpisz(conn, "2027-02-01", "2027-03-31")
-    wpis = _wpis_kpir(conn, "2027-02-10", "-500")
+    wpis = wpis_korekty_sprzedazy(conn, "2027-02-10", "-500")
     conn.commit()
     conn.close()
     konfiguracja = ["--config", str(tmp_path / "config.toml")]
@@ -1407,3 +1407,16 @@ def test_zaplacona_korekta_kasowa_w_zawieszonym_miesiacu_zdejmuje_zwolnienie_jpk
     _zakup_kasowy(conn, korekta)
 
     assert podatki_profil.jpk_dotyczy_okresu(cfg, conn, "2026-08", OD_DZIALALNOSCI) is True
+
+
+def test_ustaw_wpis_kasowy_dla_korekty_bez_identyfikatora_kontrahenta_to_odmowa(miesieczny):
+    """Korekta FK dla osoby bez identyfikatora podatkowego (kol. 5 to sam kod kraju) wychodzi z art. 14c: roczne
+    rozliczenie jej nie pyta, więc odpowiedź o metodzie nie miałaby skutku. Ręcznie: korekta −500,00 zł z 10.02.2027
+    w zawieszeniu 1.02–31.03.2027. Odmowa przed zapisem, bez wiersza w `zawieszenie_wpis_kasowy`."""
+    cfg, conn = miesieczny
+    _wpisz(conn, "2027-02-01", "2027-03-31")
+    wpis = wpis_korekty_sprzedazy(conn, "2027-02-10", "-500", kol5="PL")
+
+    with pytest.raises(NieprawidloweDaneError, match="nie jest sprzedażą"):
+        uslugi_zawieszenie.ustaw_wpis_kasowy(cfg, conn, kontekst_testowy(), kpir_wpis_id=wpis, kasowy=True)
+    assert conn.execute("SELECT COUNT(*) FROM zawieszenie_wpis_kasowy").fetchone()[0] == 0
