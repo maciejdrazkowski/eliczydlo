@@ -383,6 +383,9 @@ class StanRozliczenia:
     mozna_zamknac: bool
     #: Puste dokładnie wtedy, gdy `mozna_zamknac`.
     powod_odmowy_zamkniecia: str
+    #: Furtka „mimo ostrzeżeń”: miesiąc zakończony i wszystkie blokady obchodzalne. Liczona tu raz,
+    #: bo okno i strona pokazują przycisk wyłącznie z tego pola.
+    furtka: bool = False
 
 
 @dataclass(frozen=True)
@@ -2163,6 +2166,16 @@ def _stan_z_bramka(
         bramka.krok7,
     )
 
+    blokujace = tuple(p for p in bramka.problemy if p.blokuje_zamkniecie)
+    furtka = (
+        bool(blokujace)
+        and not bramka.mozna_zamknac
+        and not bramka.zamkniety
+        and not poza_zakresem
+        and not _miesiac_trwa(okres)
+        and all(p.obchodzalna for p in blokujace)
+    )
+
     return StanRozliczenia(
         okres=okres,
         kroki=kroki,
@@ -2176,6 +2189,7 @@ def _stan_z_bramka(
         poza_zakresem_ksiegi=poza_zakresem,
         mozna_zamknac=bramka.mozna_zamknac,
         powod_odmowy_zamkniecia=bramka.powod_odmowy_zamkniecia,
+        furtka=furtka,
     )
 
 
@@ -5835,15 +5849,6 @@ def _podsumowanie_zamkniecia_z_bazy(
         wersja_regul = rejestr_regul.wersja_regul(date(rok, miesiac, 1))
 
     blokujace = tuple(p for p in stan.problemy if p.blokuje_zamkniecie)
-    furtka = (
-        bool(blokujace)
-        and not stan.mozna_zamknac
-        and not stan.zamkniety
-        and not stan.poza_zakresem_ksiegi
-        and not _miesiac_trwa(okres)
-        and all(p.obchodzalna for p in blokujace)
-    )
-
     return PodsumowanieZamkniecia(
         okres=okres,
         okres_obrotowy_id=None if okres_obrotowy is None else okres_obrotowy.id,
@@ -5863,8 +5868,8 @@ def _podsumowanie_zamkniecia_z_bazy(
         ostrzezenie_regul=ostrzezenie_regul,
         kwoty_dec=kwoty_dec,
         razem=razem,
-        furtka=furtka,
-        problemy_obchodzalne=blokujace if furtka else (),
+        furtka=stan.furtka,
+        problemy_obchodzalne=blokujace if stan.furtka else (),
     )
 
 

@@ -215,13 +215,7 @@ def _widok(
         widok["mozna_zamknac_miesiac"] = (
             stan.mozna_zamknac and not stan.zamkniety and not stan.poza_zakresem_ksiegi
         )
-        widok["furtka"] = (
-            not stan.zamkniety
-            and not stan.poza_zakresem_ksiegi
-            and not stan.mozna_zamknac
-            and bool(blokujace)
-            and all(p.obchodzalna for p in blokujace)
-        )
+        widok["furtka"] = stan.furtka
         widok["problemy_obchodzalne"] = [p.opis for p in blokujace] if widok["furtka"] else []
         widok["fraza_miesiac"] = f"ZAMKNIJ {stan.okres}"
     gotowosc = polecenia.pobierz_gotowosc_roku(kon.cfg, kon.conn, rok, kontekst=kontekst)

@@ -1249,20 +1249,9 @@ class EkranZamkniecia(QWidget):
             "" if mozna_miesiac or stan is None else stan.powod_odmowy_zamkniecia
         )
 
-        # Furtka pokazuje się WYŁĄCZNIE, gdy WSZYSTKIE blokujące problemy
-        # są obchodzalne — patrz docstring modułu.
-        blokujace = (
-            tuple(p for p in stan.problemy if p.blokuje_zamkniecie) if stan else ()
-        )
-        furtka_widoczna = (
-            not zajety
-            and stan is not None
-            and not stan.zamkniety
-            and not stan.poza_zakresem_ksiegi
-            and not stan.mozna_zamknac
-            and bool(blokujace)
-            and all(p.obchodzalna for p in blokujace)
-        )
+        # Furtka pokazuje się WYŁĄCZNIE, gdy `stan_miesiaca` ją przyznał: miesiąc zakończony i wszystkie
+        # blokujące problemy obchodzalne.
+        furtka_widoczna = not zajety and stan is not None and stan.furtka
         self._przycisk_mimo_ostrzezen.setVisible(furtka_widoczna)
         self._przycisk_mimo_ostrzezen.setEnabled(furtka_widoczna)
 
