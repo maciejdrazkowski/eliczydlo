@@ -50,6 +50,7 @@ _ZLE_WARTOSCI = [
     (["ksiegi", "podpis", "--okres", "1", "--podpisal", "Jan Testowy", "--dzien", "2027-03-31", "--dzialalnosc-dzien", "31.03.2027"], "31.03.2027"),
     (["bank", "propozycje", "lista", "--okres", "2026-7"], "2026-7"),
     (["bank", "propozycje", "lista", "--okres", "abc"], "abc"),
+    (["jpk", "uzgodnij", "--okres", "2026-13"], "2026-13"),
     (["ksef", "pull", "--od-daty", "2026-9-1"], "2026-9-1"),
     (["zdarzenia", "dodaj", "--data", "1.03.2027"], "1.03.2027"),
     (["podatki", "reguly", "--na-dzien", "01.07.2026"], "01.07.2026"),
