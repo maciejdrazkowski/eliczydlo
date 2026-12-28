@@ -604,6 +604,23 @@ def _wpis_zestawienia_w_bazie(baza_ksiegowa) -> None:
 
 
 @pokrywa_mutacje("zapisz_zestawienie_ioss")
+def test_zestawienie_ioss_bez_pola_waluta_odmawia_bez_wpisu(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """POST bez pola `waluta` (formularz, w którym nic nie wybrano) odmawia komunikatem o walucie i nie zapisuje wpisu.
+    Przed poprawką domyślna waluta w trasie to EUR, więc wpis powstaje i liczba wierszy wynosi 1, a nie 0."""
+    csrf = zaloguj(klient, zegar)
+    _zgloszenie_ioss_w_bazie(baza_ksiegowa)
+    odp = klient.post(
+        "/oss/ioss-zestawienie-dodaj",
+        data={
+            "csrf": csrf, "token_operacji": TOKEN, "rok": "2027", "miesiac": "3", "kraj": "de", "stawka": "19",
+            "netto": "120,00",
+        },
+    )
+    assert "Wybierz walutę: EUR albo PLN." in odp.text, odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM ioss_zestawienie").fetchone()[0] == 0
+
+
+@pokrywa_mutacje("zapisz_zestawienie_ioss")
 def test_zestawienie_ioss_zapisuje_wpis_za_miesiac(klient, konto, zegar, ustawienia, baza_ksiegowa):
     csrf = zaloguj(klient, zegar)
     _zgloszenie_ioss_w_bazie(baza_ksiegowa)

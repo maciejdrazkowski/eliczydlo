@@ -367,7 +367,7 @@ def test_zestawienie_ioss_w_oknie_dodaje_wpis_i_pokazuje_go(qtbot, watek_oss, po
     ekran._kraj_ioss.setText("DE")
     ekran._stawka_ioss.setText("19")
     ekran._netto_ioss.setText("120,00")
-    ekran._waluta_ioss.setCurrentIndex(0)  # EUR
+    ekran._waluta_ioss.setCurrentIndex(ekran._waluta_ioss.findData("EUR"))
     with pomost_zadan.czekaj_na(qtbot, _POL_IOSS_ZESTAWIENIE_DODAJ, timeout=5000):
         ekran.dodaj_ioss_zestawienie()
     assert "Zestawienie IOSS: wpis nr 1 zapisany." in ekran._wynik.toPlainText()
@@ -375,6 +375,34 @@ def test_zestawienie_ioss_w_oknie_dodaje_wpis_i_pokazuje_go(qtbot, watek_oss, po
     with pomost_zadan.czekaj_na(qtbot, _POL_IOSS_ZESTAWIENIE_LISTA, timeout=5000):
         ekran.pokaz_ioss_zestawienie()
     assert "  nr 1: DE, stawka 19%: netto 120.00 EUR" in ekran._wynik.toPlainText()
+
+
+def test_zestawienie_ioss_bez_wybranej_waluty_odmawia_i_przycisk_wraca(
+    qtbot, watek_oss, pomost_zadan, zapadka_okien_bledu
+):
+    """Pierwsza pozycja listy walut to „wybierz” bez danych, więc bez wyboru okno odmawia przed zapisem: komunikat
+    o walucie, brak wiersza w `ioss_zestawienie` i przycisk „Dodaj wpis” znowu aktywny. Przed poprawką lista zaczyna
+    od EUR, więc wpis powstaje i przycisk nie ma odmowy do wyświetlenia."""
+    cfg, watek, sciezka_bazy = watek_oss
+    _zgloszenie_ioss_w_bazie(sciezka_bazy)
+    ekran = EkranOss(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    ekran._rok_ioss.setText("2027")
+    ekran._miesiac_ioss.setCurrentIndex(ekran._miesiac_ioss.findData(3))
+    ekran._kraj_ioss.setText("DE")
+    ekran._stawka_ioss.setText("19")
+    ekran._netto_ioss.setText("120,00")
+    with pomost_zadan.czekaj_na_blad(qtbot, _POL_IOSS_ZESTAWIENIE_DODAJ):
+        ekran.dodaj_ioss_zestawienie()
+
+    assert any("Wybierz walutę: EUR albo PLN." in str(tresc) for tresc in zapadka_okien_bledu)
+    assert ekran._przycisk_ioss_dodaj.isEnabled()
+    conn = db.polacz(sciezka_bazy)
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM ioss_zestawienie").fetchone()[0] == 0
+    finally:
+        conn.close()
 
 
 def _wpis_zestawienia_ioss_w_bazie(sciezka_bazy, netto: str) -> None:
