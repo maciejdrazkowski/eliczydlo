@@ -27,7 +27,7 @@ from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale, zamkniecie, zamkniecie_roku
-from eliczydlo.podatki import deklaracja, pit36l_roczny, pit36l_xml, stawki, wplaty
+from eliczydlo.podatki import deklaracja, pit36_ulgi, pit36l_roczny, pit36l_xml, stawki, wplaty
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import zaliczki_sposob
 from eliczydlo.podatki.pit36l_roczny import DaneRoczneP36L
@@ -1189,4 +1189,31 @@ def test_zbycie_w_roku_odmawia_zeznania_bez_pliku(jdg):
     with pytest.raises(PodatkiError) as blad:
         uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
     assert blad.value.kod == "podatki.zeznanie_nieobslugiwane"
+    assert not (cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l.xml").exists()
+
+
+@pytest.mark.parametrize("ulga", ["ikze", "darowizna"])
+def test_ulga_spoza_pit36l_odmawia_zeznania_bez_pliku(jdg, ulga):
+    """Dwa przypadki z kwotami wpisanymi wprost, nic nie liczone: wpłata na IKZE 1 000,00 zł w 2026 r.
+    (art. 26 ust. 1 pkt 2b) albo darowizna na kształcenie zawodowe 500,00 zł (art. 26 ust. 1 pkt 9 lit. d).
+    PIT-36L żadnej z nich nie odlicza, więc zeznanie odmawia kodem podatki.pit36l_ulgi i plik XML nie powstaje.
+    Przed poprawką zeznanie powstawało bez tych ulg i bez komunikatu, więc `pytest.raises` nie złapał odmowy."""
+    cfg, conn = jdg
+    _zbuduj_rok_2026(conn)
+    if ulga == "ikze":
+        pit36_ulgi.dodaj_wplate_ikze(conn, 2026, data_wplaty="2026-06-15", kwota=_D("1000.00"))
+    else:
+        pit36_ulgi.dodaj_darowizne(
+            conn,
+            2026,
+            rodzaj="ksztalcenia",
+            nazwa_obdarowanego="Szkoła Testowa",
+            identyfikator="1234567890",
+            kraj="PL",
+            kwota=_D("500.00"),
+        )
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
+    assert blad.value.kod == "podatki.pit36l_ulgi"
     assert not (cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l.xml").exists()
