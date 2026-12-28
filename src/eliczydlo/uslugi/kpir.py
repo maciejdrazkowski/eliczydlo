@@ -1626,17 +1626,14 @@ def zaksieguj_zakup_i_eksportuj(
         # Gałąź z decyzją zwraca odmowę wyżej, gdy wpisu KPiR nie ma, więc tutaj wynik księgowania jest.
         assert ksiegowanie is not None
         eksport = eksportuj_po_zmianie(cfg, conn, int(miesiac[:4]))
-        # Korekta wchodzi do rejestru VAT w roku otrzymania, a do KPiR w roku miesiąca. Przy błędzie z poprzedniego
-        # roku to dwa różne lata, więc eksport obu się odświeża: plik roku otrzymania nie zostaje stary.
-        if przyczyna_korekty is not None:
-            wiersz_korekty = conn.execute(
-                "SELECT data_nadania_numeru, numer_faktury FROM faktura_zakupu WHERE id = ?",
-                (faktura_zakupu_id,),
-            ).fetchone()
-            if wiersz_korekty[0]:
-                rok_otrzymania = int(_miesiac_otrzymania_korekty(wiersz_korekty[0], wiersz_korekty[1])[:4])
-                if rok_otrzymania != int(miesiac[:4]):
-                    eksport = [*eksport, *eksportuj_po_zmianie(cfg, conn, rok_otrzymania)]
+        # Zakup wchodzi do rejestru VAT w okresie odliczenia, a do KPiR w miesiącu kosztu. Gdy te lata się różnią
+        # (zakup z grudnia otrzymany w styczniu, korekta z błędem z poprzedniego roku), eksport odświeża też rok wiersza
+        # rejestru: plik roku otrzymania nie zostaje stary.
+        if rv_id is not None:
+            okres_rejestru = conn.execute("SELECT okres FROM rejestr_vat_zakup WHERE id = ?", (rv_id,)).fetchone()[0]
+            rok_rejestru = int(str(okres_rejestru)[:4])
+            if rok_rejestru != int(miesiac[:4]):
+                eksport = [*eksport, *eksportuj_po_zmianie(cfg, conn, rok_rejestru)]
         # VAT nieodliczony przy środku powyżej progu idzie do wartości początkowej,
         # nie do kosztu: użytkownik dostaje o tym zdanie po księgowaniu.
         informacja = (
