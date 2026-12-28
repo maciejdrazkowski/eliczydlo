@@ -3,7 +3,7 @@ rozporządzenia i obwieszczenia z frazami z naszej listy, komunikaty GUS i ZUS
 oraz wydania API KSeF.
 
     python3 scripts/sprawdz_przepisy.py [--zglos] [--od RRRR-MM-DDTHH:MM:SS]
-    python3 scripts/sprawdz_przepisy.py --zapisz-skroty
+    python3 scripts/sprawdz_przepisy.py --zapisz-skroty [KLUCZ ...]
 
 Źródła i filtry:
 
@@ -49,9 +49,12 @@ oraz wydania API KSeF.
 
 Brzmienie jednostek z `podstawy` (skróty w `przepisy_skroty.json`): zmiana tekstu
 jednolitego porównuje skrót wyciętej z PDF jednostki z zapisanym, a nowelizacja
-albo brak jednostki w tekście daje zgłoszenie „do ręcznego sprawdzenia”. Odczyt
-PDF wymaga `pdftotext` (pakiet poppler-utils). Skróty zapisuje `--zapisz-skroty`
-człowiek po obejrzeniu zmian; bieg czujki ich nie nadpisuje.
+albo brak jednostki w tekście daje zgłoszenie „do ręcznego sprawdzenia”; gdy takich jednostek
+w akcie jest wiele, zgłoszenie ma jeden wiersz na akt. Odczyt PDF wymaga `pdftotext`
+(pakiet poppler-utils). Skróty zapisuje `--zapisz-skroty` człowiek po obejrzeniu zmian.
+Zmieniona jednostka zostaje przy starym skrócie z ostrzeżeniem, aż człowiek poda jej klucz:
+`--zapisz-skroty 'ELI#jednostka'`. Polecenie bez kluczy zapisuje tylko nowe i niezmienione
+jednostki; nieznany klucz kończy się błędem bez zapisu.
 
 Obwieszczenia o tekstach jednolitych aktów bazowych wpadają przez punkt 1
 (odnośnik „Tekst jednolity dla aktu”), więc osobne frazy wyszukiwania dla
@@ -87,16 +90,17 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 import urllib.parse
 import xml.etree.ElementTree as drzewo_xml
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
-from functools import partial
+from functools import lru_cache, partial
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _czujka import BladZrodla, Pobieracz, Raport, Zmiana, pobierz, tekst, wypisz, zglos  # noqa: E402
+from _czujka import BladZrodla, Pobieracz, Raport, Zmiana, odmien, pobierz, tekst, wypisz, zglos  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from eliczydlo.podatki import rejestr_regul as rr  # noqa: E402
@@ -132,6 +136,10 @@ AKTY_BAZOWE: Mapping[str, AktBazowy] = {
     "DU/1997/926": AktBazowy("ustawa - Ordynacja podatkowa"),
     "DU/1998/930": AktBazowy("ustawa o zryczałtowanym podatku dochodowym od niektórych przychodów osiąganych przez osoby fizyczne"),
     # Terminy sprawozdania i zamknięcia roku nie mają kluczy w rejestrze reguł.
+    # Art. 16 KKS (czynny żal) i inne przepisy karnoskarbowe cytowane przez karty sytuacji podatkowych.
+    "DU/1999/930": AktBazowy("ustawa - Kodeks karny skarbowy"),
+    # Rozporządzenie o odsetkach za zwłokę: karty cytują obwieszczenie o jego tekście jednolitym (DU/2021/703), więc akt bazowy.
+    "DU/2005/1373": AktBazowy("rozporządzenie o naliczaniu odsetek za zwłokę oraz opłaty prolongacyjnej"),
     "DU/1994/591": AktBazowy("ustawa o rachunkowości"),
     "DU/1995/702": AktBazowy("ustawa o zasadach ewidencji i identyfikacji podatników i płatników"),
     "DU/2018/646": AktBazowy("ustawa - Prawo przedsiębiorców"),
@@ -505,6 +513,12 @@ def tytul_zmiany(pozycja: dict, dotkniete: Sequence[Dotkniecie], akty: Mapping[s
 #: Skróty brzmienia jednostek z `podstawy` reguł, klucz `ELI#jednostka`. Czujka je
 #: tylko czyta; zapisuje je `--zapisz-skroty`, po obejrzeniu zmiany człowiekiem.
 PLIK_SKROTOW = Path(__file__).resolve().parent / "przepisy_skroty.json"
+#: Karty sytuacji podatkowych w wydaniu. Ich podstawy dokładają jednostki do czujki, a brzmienia
+#: (skrót 12 znaków) czyta program, żeby wstrzymać wyjście po zmianie przepisu.
+KATALOG_KART = Path(__file__).resolve().parents[1] / "eliczydlo" / "podatki" / "karty"
+PLIK_BRZMIEN = KATALOG_KART / "brzmienia.json"
+#: Znacznik brzmienia jednostki, której tekst nie został odczytany w tym biegu. Nie jest skrótem, więc karta z nią wstrzymuje się.
+NIEODCZYTANO = "nieodczytano"
 #: Jedyny odnośnik, z którego brzmienie wolno czytać: tekst jednolity ogłoszony przez zmianę.
 TEKST_JEDNOLITY = "Tekst jednolity dla aktu"
 #: Nowelizacje wydane po tekście jednolitym; gdy są, tekst jednolity nie jest już aktualny.
@@ -548,13 +562,50 @@ def klucz_skrotu(eli: str, jednostka: str) -> str:
     return f"{eli}#{jednostka}"
 
 
+@lru_cache(maxsize=None)
+def _podstawy_kart(katalog: Path) -> tuple[tuple[str, str, str, bool], ...]:
+    """Czwórki (kod karty, akt, jednostka, wycinana) z podstaw wszystkich kart w katalogu wydania."""
+    trojki: list[tuple[str, str, str, bool]] = []
+    for plik in sorted(katalog.glob("*.toml")):
+        with plik.open("rb") as dane:
+            karta = tomllib.load(dane)
+        podstawy = list(karta.get("najpierw", {}).get("podstawy", []))
+        for wyjscie in karta.get("wyjscia", []):
+            podstawy.extend(wyjscie.get("podstawy", []))
+        trojki.extend(
+            (plik.stem, str(podstawa["eli"]), str(podstawa["jednostka"]), bool(podstawa.get("wycinana", True))) for podstawa in podstawy
+        )
+    return tuple(trojki)
+
+
+def karty_jednostki(eli: str, jednostka: str) -> tuple[str, ...]:
+    """Kody kart, które cytują jednostkę aktu; pusta krotka, gdy żaden."""
+    return tuple(dict.fromkeys(kod for kod, akt, jedn, _wycinana in _podstawy_kart(KATALOG_KART) if akt == eli and jedn == jednostka))
+
+
+def nieodczytane_jednostki_kart(odczytane: Collection[str]) -> dict[str, tuple[str, ...]]:
+    """Jednostki wycinane przez karty, których brzmienia nie zapisano w tym biegu, z kodami kart, które je cytują.
+
+    Podstawa bez wycinania nie ma brzmienia do zapisania, więc nie wchodzi tu.
+    """
+    nieodczytane: dict[str, tuple[str, ...]] = {}
+    for _kod, eli, jednostka, wycinana in _podstawy_kart(KATALOG_KART):
+        klucz = klucz_skrotu(eli, jednostka)
+        if wycinana and klucz not in odczytane:
+            nieodczytane[klucz] = karty_jednostki(eli, jednostka)
+    return nieodczytane
+
+
 def pary_jednostek(eli: str) -> list[str]:
-    """Jednostki z `podstawy` reguł dla aktu, bez powtórzeń, w kolejności rejestru."""
+    """Jednostki z `podstawy` reguł dla aktu, bez powtórzeń, w kolejności rejestru, a potem jednostki kart."""
     jednostki: list[str] = []
     for regula in rr.REGULY:
         for podstawa in regula.podstawy:
             if podstawa.eli == eli and podstawa.jednostka not in jednostki:
                 jednostki.append(podstawa.jednostka)
+    for _kod, akt, jednostka, _wycinana in _podstawy_kart(KATALOG_KART):
+        if akt == eli and jednostka not in jednostki:
+            jednostki.append(jednostka)
     return jednostki
 
 
@@ -729,17 +780,44 @@ def _skroty_z_pliku(raport: Raport) -> dict[str, SkrotJednostki]:
         return {}
 
 
-def zapisz_skroty_aktow(raport: Raport, pobierz: Pobieracz, *, akty: Mapping[str, AktBazowy] = AKTY_BAZOWE) -> None:
+def zapisz_brzmienia(
+    skroty: Mapping[str, SkrotJednostki], sciezka: Path, *, nieodczytane: Mapping[str, tuple[str, ...]] | None = None
+) -> None:
+    """Skróty brzmień w 12 znakach, tak jak je porównuje program (`karty_sytuacji.powod_wstrzymania`).
+
+    Jednostka z `nieodczytane` dostaje znacznik zamiast skrótu sprzed biegu: stary skrót nie może uchodzić za aktualny.
+    """
+    dane = {klucz: skrot.sha256[:12] for klucz, skrot in sorted(skroty.items())}
+    for klucz in nieodczytane or {}:
+        dane[klucz] = NIEODCZYTANO
+    sciezka.write_text(json.dumps(dane, indent=1, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+
+
+def klucze_jednostek(akty: Mapping[str, AktBazowy]) -> set[str]:
+    return {klucz_skrotu(eli, jednostka) for eli in akty for jednostka in pary_jednostek(eli)}
+
+
+def zapisz_skroty_aktow(
+    raport: Raport, pobierz: Pobieracz, *, akty: Mapping[str, AktBazowy] = AKTY_BAZOWE, przyjete: frozenset[str] = frozenset()
+) -> dict[str, SkrotJednostki]:
     """Zapisuje skrót brzmienia każdej jednostki z podstawy w bieżącym tekście jednolitym aktu.
 
     Jednostka, której nie da się wyciąć, nie dostaje skrótu, a jej dotychczasowy wpis zostaje.
     Bez skrótu zmiana tej jednostki idzie do ręcznego sprawdzenia, więc brak wpisu nie jest ciszą.
+    Jednostka z zapisanym skrótem o innym sha256 zostaje przy starym wpisie z ostrzeżeniem, dopóki
+    człowiek nie poda jej klucza w `przyjete`. Zwraca brzmienia odczytane w tym biegu, bo `brzmienia.json`
+    dostaje z nich bieżący skrót, nawet gdy stary wpis w pliku skrótów został.
+    Uszkodzony plik skrótów nie jest nadpisywany: zostaje bajt w bajt, a ostrzeżenie każe go naprawić.
     """
+    odczytane: dict[str, SkrotJednostki] = {}
+    zapis_dozwolony = True
     try:
         skroty = dict(wczytaj_skroty(PLIK_SKROTOW))
     except BladZrodla as blad:
-        raport.ostrzezenia.append(f"{blad}; plik skrótów zapisany od nowa")
+        # Pusty słownik zapisany na miejsce uszkodzonego pliku przyjąłby każdą zmianę bez klucza.
+        raport.ostrzezenia.append(f"{blad}; plik skrótów nietknięty, trzeba go naprawić przed --zapisz-skroty")
         skroty = {}
+        zapis_dozwolony = False
     for eli in akty:
         try:
             tekst_jednolity, nowelizacje = biezacy_tekst(pobierz, eli)
@@ -753,9 +831,21 @@ def zapisz_skroty_aktow(raport: Raport, pobierz: Pobieracz, *, akty: Mapping[str
                 powod = "nie znaleziono jednostki w" if JEDNOSTKA.fullmatch(jednostka) else "zapis jednostki nieobsługiwany przez czujkę, nie wyciąto z"
                 raport.ostrzezenia.append(f"{eli} {jednostka}: {powod} {tekst_jednolity}")
                 continue
-            skroty[klucz_skrotu(eli, jednostka)] = SkrotJednostki(tekst_jednolity, nowelizacje, skrot_brzmienia(fragment))
-    zapisz_skroty(skroty, PLIK_SKROTOW)
-    raport.sprawdzone.append(f"zapisano {len(skroty)} skrótów do {PLIK_SKROTOW.name}")
+            klucz = klucz_skrotu(eli, jednostka)
+            biezacy = SkrotJednostki(tekst_jednolity, nowelizacje, skrot_brzmienia(fragment))
+            odczytane[klucz] = biezacy
+            zapisany = skroty.get(klucz)
+            if zapisany is not None and zapisany.sha256 != biezacy.sha256 and klucz not in przyjete:
+                raport.ostrzezenia.append(
+                    f"{eli} {jednostka}: brzmienie zmienione względem {zapisany.eli_tekstu}, "
+                    f"obejrzyj i uruchom --zapisz-skroty '{klucz}'"
+                )
+                continue
+            skroty[klucz] = biezacy
+    if zapis_dozwolony:
+        zapisz_skroty(skroty, PLIK_SKROTOW)
+        raport.sprawdzone.append(f"zapisano {len(skroty)} skrótów do {PLIK_SKROTOW.name}")
+    return odczytane
 
 
 def wczytaj_odnosniki(sciezka: Path) -> dict[str, StanAktu]:
@@ -880,22 +970,33 @@ def jednostki_zmiany(
     nie ma nowelizacji po sobie. Nowelizacja, akt bez tekstu jednolitego albo tekst
     z późniejszymi nowelizacjami nie ma jeszcze brzmienia do porównania, więc jednostka
     idzie do ręcznego sprawdzenia. Brak zapisanego skrótu też jest zgłoszeniem.
+    Wiersz niesie kody kart, które cytują jednostkę, żeby było widać, co wstrzyma się po zmianie.
     """
     eli = str(pozycja.get("ELI", ""))
     po_tekscie = _odnosniki(pozycja, NOWELIZACJE_PO_TJ)
     wiersze: list[str] = []
+    zbiorcze: set[tuple[str, str]] = set()
     for akt_eli, klucz, _data in dotkniete:
+        powod: str | None = None
+        if klucz != TEKST_JEDNOLITY:
+            powod = "odnośnik nie podaje tekstu jednolitego"
+        elif po_tekscie:
+            powod = f"tekst jednolity ma nowelizacje po sobie ({', '.join(po_tekscie)})"
+        if powod is not None:
+            jednostki = pary_jednostek(akt_eli)
+            if jednostki and (akt_eli, powod) not in zbiorcze:
+                zbiorcze.add((akt_eli, powod))
+                wiersze.append(_wiersz_zbiorczy(akt_eli, akty[akt_eli].nazwa, jednostki, powod))
+                if len(jednostki) > LIMIT_NAZW_W_WIERSZU:
+                    print(f"Pełna lista jednostek {akt_eli}: {', '.join(jednostki)}")
+            continue
         for jednostka in pary_jednostek(akt_eli):
             opis = f"- {jednostka} w {akty[akt_eli].nazwa} (`{akt_eli}`)"
-            if klucz != TEKST_JEDNOLITY:
-                wiersze.append(f"{opis}: do ręcznego sprawdzenia, odnośnik nie podaje tekstu jednolitego")
-                continue
-            if po_tekscie:
-                wiersze.append(f"{opis}: do ręcznego sprawdzenia, tekst jednolity ma nowelizacje po sobie ({', '.join(po_tekscie)})")
-                continue
+            kody = karty_jednostki(akt_eli, jednostka)
+            dopisek = f"; karty: {', '.join(kody)}" if kody else ""
             zapisany = skroty.get(klucz_skrotu(akt_eli, jednostka))
             if zapisany is None:
-                wiersze.append(f"{opis}: do ręcznego sprawdzenia, brak zapisanego skrótu (`--zapisz-skroty`)")
+                wiersze.append(f"{opis}: do ręcznego sprawdzenia, brak zapisanego skrótu (`--zapisz-skroty`){dopisek}")
                 continue
             if zapisany.eli_tekstu == eli:
                 continue
@@ -903,16 +1004,40 @@ def jednostki_zmiany(
                 brzmienie = czytaj(eli)
             except BladZrodla as blad:
                 raport.ostrzezenia.append(f"nie odczytano tekstu {eli}: {blad}")
-                wiersze.append(f"{opis}: do ręcznego sprawdzenia, nie odczytano tekstu {eli}")
+                wiersze.append(f"{opis}: do ręcznego sprawdzenia, nie odczytano tekstu {eli}{dopisek}")
                 continue
             fragment = wytnij_jednostke(brzmienie, jednostka)
             if fragment is None:
-                wiersze.append(f"{opis}: do ręcznego sprawdzenia, nie znaleziono jednostki w {eli}")
+                wiersze.append(f"{opis}: do ręcznego sprawdzenia, nie znaleziono jednostki w {eli}{dopisek}")
             elif skrot_brzmienia(fragment) == zapisany.sha256:
                 raport.sprawdzone.append(f"{jednostka} w {akt_eli}: brzmienie bez zmiany względem {zapisany.eli_tekstu}")
             else:
-                wiersze.append(f"{opis}: ZMIANA BRZMIENIA względem {zapisany.eli_tekstu}; porównać z nowym tekstem i zapisać skrót")
+                wiersze.append(
+                    f"{opis}: ZMIANA BRZMIENIA względem {zapisany.eli_tekstu}; porównać z nowym tekstem i zapisać skrót{dopisek} "
+                    f"(`--zapisz-skroty '{klucz_skrotu(akt_eli, jednostka)}'`)"
+                )
     return wiersze
+
+
+#: Ile nazw jednostek mieści zbiorczy wiersz; resztę podaje liczba po „i jeszcze”.
+LIMIT_NAZW_W_WIERSZU = 20
+
+
+def _wiersz_zbiorczy(akt_eli: str, nazwa: str, jednostki: Sequence[str], powod: str) -> str:
+    """Jeden wiersz na akt zamiast wiersza na jednostkę: liczba, powód, pierwsze nazwy i liczba reszty.
+
+    Akt z tysiącem jednostek zalewałby zgłoszenie tysiącem wierszy, a wszystkie jednostki i tak idą
+    do ręcznego sprawdzenia. Karty idą z łącznej listy jednostek, bo zbiorczy wiersz nie ma jednej jednostki.
+    """
+    kody = tuple(dict.fromkeys(kod for jednostka in jednostki for kod in karty_jednostki(akt_eli, jednostka)))
+    dopisek = f"; karty: {', '.join(kody)}" if kody else ""
+    reszta = len(jednostki) - LIMIT_NAZW_W_WIERSZU
+    ogon = f" i jeszcze {reszta}, pełna lista w logu biegu" if reszta > 0 else ""
+    liczba = odmien(len(jednostki), "jednostka", "jednostki", "jednostek")
+    return (
+        f"- {len(jednostki)} {liczba} w {nazwa} (`{akt_eli}`): do ręcznego sprawdzenia, {powod}{dopisek}. "
+        f"Jednostki: {', '.join(jednostki[:LIMIT_NAZW_W_WIERSZU])}{ogon}"
+    )
 
 
 def tresc_zmiany_eli(pozycja: dict, dotknie: list[str], jednostki: Sequence[str]) -> str:
@@ -1428,16 +1553,31 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Czujka zmian przepisów: ELI Sejmu, RSS GUS i ZUS, wydania API KSeF.")
     parser.add_argument("--zglos", action="store_true", help="tworzy zgłoszenia zmian bez otwartego zgłoszenia o tym tytule")
     parser.add_argument("--od", default=None, help="początek okna delty: zmiany ELI, pozycje RSS i wydania KSeF (domyślnie 9 dni wstecz)")
-    parser.add_argument("--zapisz-skroty", action="store_true", help="zapisuje skróty brzmienia jednostek z podstawy (po obejrzeniu zmian), bez biegu czujki")
+    parser.add_argument(
+        "--zapisz-skroty", nargs="*", metavar="KLUCZ", default=None,
+        help="zapisuje skróty brzmienia jednostek z podstawy (po obejrzeniu zmian), bez biegu czujki; "
+        "podane klucze ELI#jednostka przyjmują zmieniony skrót, nieznany klucz to błąd i nic się nie zapisuje",
+    )
     parser.add_argument(
         "--zapisz-odnosniki", nargs="*", metavar="ODNOSNIK", default=None,
         help="zapisuje podane odnośniki aktów bazowych (ELI z obejrzanego zgłoszenia, np. DU/2026/1713), bez biegu czujki; "
         "bez podania odnośnika odmawia, gdy są nowe odnośniki",
     )
     argumenty = parser.parse_args(argv)
-    if argumenty.zapisz_skroty:
+    if argumenty.zapisz_skroty is not None:
+        przyjete = frozenset(argumenty.zapisz_skroty)
+        nieznane = przyjete - klucze_jednostek(AKTY_BAZOWE)
+        if nieznane:
+            blad = Raport()
+            blad.ostrzezenia.append(f"nieznany klucz skrótu: {', '.join(sorted(nieznane))}, nic nie zapisano")
+            wypisz(blad)
+            return 1
         raport = Raport()
-        zapisz_skroty_aktow(raport, pobierz)
+        odczytane = zapisz_skroty_aktow(raport, pobierz, akty=AKTY_BAZOWE, przyjete=przyjete)
+        nieodczytane = nieodczytane_jednostki_kart(odczytane)
+        for klucz, kody in nieodczytane.items():
+            raport.ostrzezenia.append(f"{klucz}: brzmienie nieodczytane w tym biegu, wstrzymane karty: {', '.join(kody)}")
+        zapisz_brzmienia(odczytane, PLIK_BRZMIEN, nieodczytane=nieodczytane)
         wypisz(raport)
         return 1 if raport.ostrzezenia else 0
     if argumenty.zapisz_odnosniki is not None:

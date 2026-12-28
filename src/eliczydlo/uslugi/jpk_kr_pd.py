@@ -175,6 +175,7 @@ def generuj(
     _wymagaj_ksiag_handlowych(cfg)
     with operacja(conn, kontekst), transakcja(conn):
         okres = okres_po_id(conn, okres_id)
+        uslugi_cit.wymagaj_aktualnego_nkup_limitu(conn, okres_id=okres.id, do_miesiaca=None)
         dane = jpk_kr_pd.zbierz(
             conn,
             okres=okres,
@@ -285,6 +286,7 @@ def _kod_urzedu(cfg: Konfiguracja) -> str:
 def stan_zer(cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int) -> StanZer:
     _wymagaj_ksiag_handlowych(cfg)
     okres = okres_po_id(conn, okres_id)
+    uslugi_cit.wymagaj_aktualnego_nkup_limitu(conn, okres_id=okres.id, do_miesiaca=None)
     rpd = jpk_kr_pd.stan_rpd(conn, okres)
     zera = tuple(pole for pole in jpk_kr_pd.POLA_RPD if rpd[pole] == 0)
     potwierdzone = _potwierdzone_zera(conn, okres.id)
@@ -323,6 +325,7 @@ def potwierdz_zera(
                 "za zamknięty okres.",
                 kod="ksiegi.jpk_kr_pd_okres_otwarty",
             )
+        uslugi_cit.wymagaj_aktualnego_nkup_limitu(conn, okres_id=okres.id, do_miesiaca=None)
         rpd = jpk_kr_pd.stan_rpd(conn, okres)
         niezerowe = [p for p in pola if rpd[p] != 0]
         if niezerowe:

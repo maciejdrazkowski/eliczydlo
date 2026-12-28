@@ -9,7 +9,16 @@
   {% if blad %}
     {{ komunikat("blad", blad) }}
   {% endif %}
-  {% if wydruk %}
+  {% if wydruk and not zapisano %}
+    <p class="przytlumiony">Podgląd nie zapisuje pliku. Pliku jeszcze nie ma i nie ma czego importować do ePłatnika.</p>
+    <dl class="dane">
+      <dt>SHA-256 podglądu</dt><dd><code>{{ sha256 }}</code></dd>
+    </dl>
+    <h3>Wydruk kontrolny</h3>
+    <pre class="wydruk-kontrolny">{{ wydruk }}</pre>
+    {{ przycisk_pobrania("/dra-rca-platnika/plik", token_zapisu, "Zapisz plik KEDU", [("okres", okres), ("sha256", sha256), ("stanowiska_fep", stanowiska_fep)]) }}
+    <p class="przytlumiony">Zapis wysyła skrót tego podglądu. Gdy dane DRA się zmieniły, program odmówi i nic nie zapisze.</p>
+  {% elif wydruk %}
     {% if not blad %}{{ komunikat("ok", "Plik zapisany i zwalidowany schematem XSD KEDU 5.7.") }}{% endif %}
     <dl class="dane">
       <dt>Plik</dt><dd>{{ sciezka }}</dd>

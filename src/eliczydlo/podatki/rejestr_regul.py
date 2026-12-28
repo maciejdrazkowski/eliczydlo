@@ -5014,7 +5014,7 @@ REGULY: tuple[Regula, ...] = (
             "od upływu terminu i zapłacono zaległość w ciągu 7 dni od korekty. Art. 57 § 2 OP: stawka opłaty "
             "prolongacyjnej jest równa obniżonej stawce odsetek za zwłokę. Art. 57 § 3 OP: wysokość opłaty oblicza "
             "się stawką obowiązującą w dniu wydania decyzji (program bierze dzień wniosku, patrz koszt_planu). "
-            "Od 1.01.2026 według zlecenia D01."
+            "W programie od 1.01.2026."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(
@@ -5031,7 +5031,7 @@ REGULY: tuple[Regula, ...] = (
             "art. 56b ustawy Ordynacja podatkowa (tekst jednolity DU/2026/622): podwyższona stawka 150 % stawki "
             "odsetek za zwłokę tylko dla zaległości w VAT i akcyzie, w przypadkach z pkt 1 i 3 oraz z pkt 2 (korekta "
             "po zawiadomieniu o kontroli, w czynnościach sprawdzających albo po upoważnieniu kontroli celno-skarbowej, "
-            "gdy zaniżenie przekracza 25 % kwoty należnej i pięciokrotność minimalnego wynagrodzenia). Od 1.01.2026 według zlecenia D01."
+            "gdy zaniżenie przekracza 25 % kwoty należnej i pięciokrotność minimalnego wynagrodzenia). W programie od 1.01.2026."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1997/926", "art. 56b"),),

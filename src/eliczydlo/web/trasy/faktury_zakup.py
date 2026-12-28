@@ -638,7 +638,7 @@ def odliczenie_importu(
 
         wynik, stan = operacje.jednorazowo(
             kon.ust, "zakup_zagraniczny_odliczenie", token_operacji, wykonaj, odmowa_zwalnia_token=True,
-            skrot_danych=request.state.skrot_danych,
+            skrot_danych=request.state.skrot_danych, ustawia_stan=True,
         )
     return odpowiedz_operacji(
         request, "Prawo do odliczenia importu", wynik, stan
@@ -837,7 +837,8 @@ def stawka_przemieszczenia(
             return {"wynik": komunikat}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "stawka_przemieszczenia", token_operacji, wykonaj, odmowa_zwalnia_token=True, skrot_danych=request.state.skrot_danych
+            kon.ust, "stawka_przemieszczenia", token_operacji, wykonaj, odmowa_zwalnia_token=True, skrot_danych=request.state.skrot_danych,
+            ustawia_stan=True,
         )
     return odpowiedz_operacji(request, "Stawka krajowa przemieszczenia", wynik, stan)
 
