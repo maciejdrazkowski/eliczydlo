@@ -185,8 +185,10 @@ __all__ = [
     "ustaw_znacznik_jpk_kr",
     "wiekowanie",
     "wprowadz_bilans_otwarcia",
+    "wprowadz_bilans_otwarcia_i_eksportuj",
     "zaksieguj_dekret",
     "zaksieguj_odpis_amortyzacyjny",
+    "zaksieguj_odpis_amortyzacyjny_i_eksportuj",
     "zamknij_konto",
     "zamknij_okres",
     "zasiej_plan_kont",
@@ -1380,6 +1382,25 @@ def wprowadz_bilans_otwarcia(
         )
 
 
+def wprowadz_bilans_otwarcia_i_eksportuj(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int,
+    pozycje: list[PozycjaBilansuOtwarcia],
+    opis: str = "Bilans otwarcia",
+) -> int:
+    """`wprowadz_bilans_otwarcia` i eksport po zmianie: drogą klientów (CLI, okno, strona).
+
+    Bilans otwarcia to pierwszy dekret spółki, więc bez eksportu `dane/eksport/` nie pokazuje salda otwarcia."""
+    dekret_id = wprowadz_bilans_otwarcia(
+        conn, kontekst=kontekst, okres_id=okres_id, pozycje=pozycje, opis=opis
+    )
+    _eksport_po_dekrecie(cfg, conn, dekret_id)
+    return dekret_id
+
+
 def ustal_stawke_amortyzacji_bilansowej(
     conn: sqlite3.Connection,
     *,
@@ -1476,6 +1497,27 @@ def zaksieguj_odpis_amortyzacyjny(
             ):
                 ostrzezenie = _ostrzezenie_recznych_nkupow(conn, okres.id)
         return replace(wynik, ostrzezenie=ostrzezenie)
+
+
+def zaksieguj_odpis_amortyzacyjny_i_eksportuj(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    srodek_trwaly_id: int,
+    miesiac: str,
+    data_zaksiegowania: date | None = None,
+) -> WynikOdpisu:
+    """`zaksieguj_odpis_amortyzacyjny` i eksport po zmianie: ta sama droga klientów co `zaksieguj_dekret_i_eksportuj`."""
+    wynik = zaksieguj_odpis_amortyzacyjny(
+        conn,
+        kontekst=kontekst,
+        srodek_trwaly_id=srodek_trwaly_id,
+        miesiac=miesiac,
+        data_zaksiegowania=data_zaksiegowania,
+    )
+    _eksport_po_dekrecie(cfg, conn, wynik.dekret_id)
+    return wynik
 
 
 def _ostatni_dzien_miesiaca(miesiac: str) -> date:

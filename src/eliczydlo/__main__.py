@@ -2037,7 +2037,8 @@ def _polecenie_ksiegi_bilans_otwarcia(args: argparse.Namespace) -> int:
         )
         for p in _parsuj_pozycje_dekretu(args.pozycja)
     ]
-    dekret_id = uslugi_ksiegi.wprowadz_bilans_otwarcia(
+    dekret_id = uslugi_ksiegi.wprowadz_bilans_otwarcia_i_eksportuj(
+        cfg,
         conn,
         kontekst=_kontekst(cfg, f"ksiegi bilans-otwarcia okres {args.okres}"),
         okres_id=args.okres,
@@ -2237,7 +2238,8 @@ def _polecenie_ksiegi_amortyzacja_ksieguj(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 
     cfg, conn = _otworz_baze(args)
-    wynik = uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+    wynik = uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny_i_eksportuj(
+        cfg,
         conn,
         kontekst=_kontekst(
             cfg, f"ksiegi amortyzacja ksieguj {args.srodek} {args.miesiac}"
@@ -13823,7 +13825,8 @@ def _odpis_w_ksiegach(cfg, conn, args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 
     try:
-        wynik = uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        wynik = uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny_i_eksportuj(
+            cfg,
             conn,
             kontekst=_kontekst(
                 cfg, f"srodki-trwale odpis {args.id} {args.miesiac}"
