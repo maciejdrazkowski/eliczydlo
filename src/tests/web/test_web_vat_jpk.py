@@ -852,7 +852,7 @@ def _pola_ukryte(html_strony: str) -> dict[str, str]:
     return dict(re.findall(r'<input type="hidden" name="(\w+)" value="([^"]*)">', html_strony))
 
 
-def test_podglad_v7m_pokazuje_kwoty_raz_zl_cel_i_pola_zapisu(klient, zegar, ustawienia, baza_ksiegowa):
+def test_podglad_v7m_pokazuje_kwoty_raz_zl_cel_i_pola_zapisu(klient, konto, zegar, ustawienia, baza_ksiegowa):
     """Podgląd JPK_V7M na stronie: kwoty z jedną jednostką „zł”, cel złożenia po nazwie i ukryte pola zapisu
     (data wytworzenia, oczekiwany_sha256). Nic nie zapisuje."""
     csrf = zaloguj(klient, zegar)
@@ -871,7 +871,7 @@ def test_podglad_v7m_pokazuje_kwoty_raz_zl_cel_i_pola_zapisu(klient, zegar, usta
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 0
 
 
-def test_zapis_z_podgladu_pokazuje_sciezke_i_pobranie(klient, zegar, ustawienia, baza_ksiegowa):
+def test_zapis_z_podgladu_pokazuje_sciezke_i_pobranie(klient, konto, zegar, ustawienia, baza_ksiegowa):
     """Zapis z podglądu nie oddaje załącznika, tylko stronę z ścieżką zapisu i odnośnikiem do pobrania,
     także gdy zapis nie ma żadnych uwag."""
     csrf = zaloguj(klient, zegar)
@@ -896,7 +896,7 @@ def test_zapis_z_podgladu_pokazuje_sciezke_i_pobranie(klient, zegar, ustawienia,
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 1
 
 
-def test_zapis_z_podgladu_po_zmianie_danych_odmawia_409(klient, zegar, ustawienia, baza_ksiegowa):
+def test_zapis_z_podgladu_po_zmianie_danych_odmawia_409(klient, konto, zegar, ustawienia, baza_ksiegowa):
     """Dane zmienione po podglądzie: zapis ze starym skrótem odmawia komunikatem (409), bez pliku i wiersza."""
     csrf = zaloguj(klient, zegar)
     _nadwyzka_zero(baza_ksiegowa, ustawienia)
@@ -919,7 +919,7 @@ def test_zapis_z_podgladu_po_zmianie_danych_odmawia_409(klient, zegar, ustawieni
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 0
 
 
-def test_data_wytworzenia_bez_skrotu_odmawia_409(klient, zegar, ustawienia, baza_ksiegowa):
+def test_data_wytworzenia_bez_skrotu_odmawia_409(klient, konto, zegar, ustawienia, baza_ksiegowa):
     """Data wytworzenia wysłana bez skrótu z podglądu jest odmową (409), a nie zapisem z dowolnej daty."""
     csrf = zaloguj(klient, zegar)
     _nadwyzka_zero(baza_ksiegowa, ustawienia)
@@ -934,7 +934,7 @@ def test_data_wytworzenia_bez_skrotu_odmawia_409(klient, zegar, ustawienia, baza
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 0
 
 
-def test_podglad_v7k_z_strony_pokazuje_kwoty_kwartalu(klient, zegar, ustawienia, baza_ksiegowa):
+def test_podglad_v7k_z_strony_pokazuje_kwoty_kwartalu(klient, konto, zegar, ustawienia, baza_ksiegowa):
     """Podgląd JPK_V7K na stronie: kwoty kwartału z pliku za ostatni miesiąc i pola zapisu. Nic nie zapisuje."""
     podatki_profil.zapisz(
         baza_ksiegowa,

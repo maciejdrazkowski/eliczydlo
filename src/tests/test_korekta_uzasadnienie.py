@@ -32,6 +32,7 @@ from eliczydlo.podatki.rejestr_regul import Podstawa
 from eliczydlo.podatki.wzory_pit36l import wzor_dla_roku
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.zlozenia import model as zlozenia_model
+from tests.conftest import oznacz_podmiot
 from tests.test_pit36l_xml import _DZIS, _PODATNIK, _config, _dane, _zaliczki, _zbuduj_rok_2026
 
 _DZIEN = date(2026, 12, 20)
@@ -52,6 +53,8 @@ def jdg(tmp_path: Path):
     cfg = core_config.wczytaj(sciezka_config=_config(tmp_path))
     polaczenie = db.polacz(cfg.sciezka("baza_danych"))
     db.migruj(polaczenie)
+    # Zapis z podglądu idzie przez `operacja`, która odmawia bazy bez właściciela (jak w `test_uslugi_jpk`).
+    oznacz_podmiot(polaczenie)
     yield cfg, polaczenie
     polaczenie.close()
 
