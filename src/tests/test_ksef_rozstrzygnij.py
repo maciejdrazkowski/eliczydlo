@@ -1137,8 +1137,13 @@ def test_pobranie_uzupelnia_numer_ksef_faktury_wyslanej_z_sesji(cfg, conn, monke
     with _klient_sesji([{"ksefNumber": _NR_Z_SESJI, "invoiceHash": _skrot_faktury(conn)}]) as klient:
         wynik = uslugi_ksef.pull_i_zapisz(cfg, conn, kontekst=kontekst, http=klient)
 
-    assert wynik.numery_bledy == []
+    # Numer z sesji jest zapisany, ale faktura nie ma wpisu w KPiR (fixture nie księguje przychodu, tak jak stan po
+    # przerwanej wysyłce). Program to zgłasza zdaniem z `opis_ksiegi_po_doszlej`, a nie cichym pominięciem.
     assert wynik.numery_uzupelnione == [f"FV/2026/1: {_NR_Z_SESJI}"]
+    assert len(wynik.numery_bledy) == 1
+    assert wynik.numery_bledy[0].startswith("FV/2026/1: numer KSeF wpisany. ")
+    assert "NIE MA w KPiR" in wynik.numery_bledy[0]
+    assert wynik.numery_bledy[0].endswith("Dopiero wtedy sprawa jest załatwiona.")
     status, nr_ksef = conn.execute(
         "SELECT status, nr_ksef FROM faktura_sprzedazy WHERE numer = 'FV/2026/1'"
     ).fetchone()
