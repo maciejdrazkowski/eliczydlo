@@ -315,6 +315,9 @@ def _fikcyjna_wartosc(adnotacja: Any, modul: types.ModuleType, nazwa_pola: str =
                 if p.init
             }
         )
+    if adnotacja is Exception:
+        # Przyczyna przerwanej dosyłki (`from blad`) to konkretny wyjątek z warstwy HTTP, nie ogólny `Exception`.
+        return httpx.ConnectTimeout("Przekroczono czas")
     raise AssertionError(f"Brak wartości fikcyjnej dla typu {adnotacja!r}")
 
 def _identyczne(a: Any, b: Any) -> bool:
