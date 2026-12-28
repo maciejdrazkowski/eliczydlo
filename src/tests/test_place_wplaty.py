@@ -2194,11 +2194,12 @@ def test_dwie_wplaty_dra_rownolegle_nie_podwajaja_kol15(tmp_path, monkeypatch, j
 
 
 def test_wplata_przed_zatwierdzeniem_listy_dostaje_kol15_przy_zatwierdzeniu(jdg_bez_zatwierdzonej_listy):
-    """JDG, pracownica 6000,00 za 2026-11 (wypłata 10.12.2026), lista jeszcze robocza. Wpłata DRA 2026-12 w kwocie
-    składek płatnika z tej listy 1228,80 zł (585,60 + 390,00 + 100,20 + 147,00 + 6,00, ręcznie: 9,76 %, 6,50 %, 1,67 %,
-    2,45 %, 0,10 % z 6000) wpisana przed zatwierdzeniem zapisuje się bez wpisu KPiR, bo program nie ma z czego liczyć kol. 15.
-    Zatwierdzenie listy dopisuje wpis `DRA 2026-12` w miesiącu 2026-11 i wiąże wpłatę z tym wpisem. Przed poprawką
-    zatwierdzenie nie czyta wpłat i wpisu nie ma."""
+    """JDG, pracownica 6000,00 za 2026-11 (wypłata 10.12.2026), lista jeszcze robocza. Wpłata DRA 2026-12 wpisana przed
+    zatwierdzeniem zapisuje się bez wpisu KPiR, bo program nie ma jeszcze z czego liczyć kol. 15. Wpłata 5000,00 zł jest
+    większa niż należne, bo należne obejmują też składki właściciela na pełnym ZUS, których test nie liczy ręcznie.
+    Kol. 15 to składki z listy: 585,60 + 390,00 + 100,20 + 147,00 + 6,00 = 1228,80 zł (ręcznie: 9,76 %, 6,50 %, 1,67 %,
+    2,45 %, 0,10 % z 6000). Zatwierdzenie listy dopisuje wpis `DRA 2026-12` w miesiącu 2026-11 i wiąże wpłatę z tym
+    wpisem. Przed poprawką zatwierdzenie nie czyta wpłat i wpisu nie ma."""
     cfg, conn = jdg_bez_zatwierdzonej_listy
     kontekst = kontekst_testowy("lista płac")
     _stopa(cfg, conn, kontekst)
@@ -2208,10 +2209,10 @@ def test_wplata_przed_zatwierdzeniem_listy_dostaje_kol15_przy_zatwierdzeniu(jdg_
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
         brutto_tekst="6000.00", godziny_tekst=_godziny_zlecenia(conn, umowa_id, "6000.00"),
     )
-    wplata = _zaplac(cfg, conn, data_tekst="2027-01-15", kwota_tekst="1228,80")
+    wplata = _zaplac(cfg, conn, data_tekst="2027-01-15", kwota_tekst="5000,00")
     assert wplata.kpir_wpis_id is None
 
-    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+    wynik = uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
 
-    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE kol4_nr_dowodu = 'DRA 2026-12'") == 1
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE kol4_nr_dowodu = 'DRA 2026-12'") == 1, wynik.uwagi
     assert conn.execute("SELECT kpir_wpis_id FROM wplata WHERE id = ?", (wplata.wplata_id,)).fetchone()[0] is not None
