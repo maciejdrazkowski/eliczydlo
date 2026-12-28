@@ -620,7 +620,7 @@ def otworz(
     tekst_najpierw, tekst_ile, tekst_do_kiedy = _najpierw_tekst(karta, trafienie)
     kwoty_stanu = {liczenie.etykieta: _kwota_tekst(wyniki[liczenie.nazwa]) for liczenie in karta.liczenia}
     kwoty_stanu.update({f"tabela: {wiersz.nazwa}": wiersz.na_reke for wiersz in wiersze_tabeli})
-    stan_dane = {
+    stan_dane: dict[str, object] = {
         "karta": karta.kod,
         "klucz": klucz,
         "dzien": dzisiaj.isoformat(),
