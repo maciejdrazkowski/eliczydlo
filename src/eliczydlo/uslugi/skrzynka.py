@@ -455,7 +455,7 @@ def _pozycje_rozliczenia_wstecz(
     grudzień znika od 1 stycznia, a termin JPK (25.01) dalej obowiązuje i nikt tego nie widzi.
     Z zamkniętego miesiąca pełne problemy już nic nie blokują, więc ich się nie liczy, ale dowody, które nadal czekają
     na wpis (dokument bez powiązania, zakup z KSeF nieksięgowany), zbiera `dowody_po_zamknieciu`, raz na wszystkie
-    zamknięte miesiące. Wiersz wcześniejszego miesiąca dostaje miesiąc w tytule, bo sam tego nie mówi. Braki konfiguracji nie zależą od miesiąca,
+    zamknięte miesiące, z wyjątkiem miesięcy po końcu działalności (jak w `_pozycje_rozliczenia`). Wiersz wcześniejszego miesiąca dostaje miesiąc w tytule, bo sam tego nie mówi. Braki konfiguracji nie zależą od miesiąca,
     więc wcześniejsze miesiące dokładają tylko swoje problemy; braki z bieżącego miesiąca już są w pozycjach."""
     pozycje = list(_pozycje_rozliczenia(cfg, conn, okres))
     if jawny:
@@ -467,13 +467,15 @@ def _pozycje_rozliczenia_wstecz(
         # Brak daty startu to braki konfiguracji, już wypisane w pozycjach; wtedy cofanie idzie jak dotąd.
         miesiac_startowy = None
     zamkniete: list[str] = []
+    koniec = uslugi_zaleglosci.koniec_podmiotu(cfg, conn)
     for _ in range(_MIESIECY_WSTECZ_ROZLICZENIA):
         miesiac = _poprzedni_okres(miesiac)
         if miesiac_startowy is not None and miesiac < miesiac_startowy:
             # Przed startem działalności nie ma zobowiązań ani profilu do sprawdzenia, więc nie ma czego blokować.
             break
         if uslugi_zamkniecie.czy_miesiac_zamkniety(cfg, conn, miesiac):
-            zamkniete.append(miesiac)
+            if not uslugi_zaleglosci.okres_po_koncu(miesiac, koniec):
+                zamkniete.append(miesiac)
             continue
         pozycje.extend(
             replace(p, tytul=f"{p.tytul} ({miesiac})")
@@ -671,8 +673,16 @@ def _pozycje_zamkniec(
     # z wpisami i ich flagę zamknięcia, więc jeden odczyt wystarcza i nie ciągnie wierszy zamknięć bez wpisów.
     miesiace = [m for r in (rok - 1, rok) for m in stan_ksiegi(conn, r).miesiace]
     koniec = uslugi_zaleglosci.koniec_podmiotu(cfg, conn)
+    try:
+        miesiac_startowy: str | None = cfg.data_rozpoczecia.strftime("%Y-%m")
+    except KonfiguracjaError:
+        # Brak daty startu to braki konfiguracji, już wypisane w pozycjach; wtedy dolnej granicy nie ma.
+        miesiac_startowy = None
     pozycje: list[PozycjaSkrzynki] = []
     for wiersz in miesiace:
+        if miesiac_startowy is not None and wiersz.miesiac < miesiac_startowy:
+            # Przed startem działalności nie ma zobowiązań do zamknięcia (tak jak w `dane_zamkniec`).
+            continue
         if wiersz.zamkniety or wiersz.miesiac >= okres_biezacy or uslugi_zaleglosci.okres_po_koncu(wiersz.miesiac, koniec):
             continue
         bramka = uslugi_rozliczenie.bramka_miesiaca(cfg, conn, wiersz.miesiac)
