@@ -19,7 +19,7 @@ pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
 from PySide6.QtCore import QDate
-from PySide6.QtWidgets import QDialog
+from PySide6.QtWidgets import QDialog, QMessageBox
 
 from eliczydlo.gui import kreator_faktury as kreator_modul
 from eliczydlo.bledy import FakturaOdrzuconaError, NieprawidloweDaneError, PodatkiError, WynikNierozstrzygniety
@@ -113,6 +113,43 @@ def test_data_sprzedazy_wysylana_jest_ta_widoczna_w_polu(qtbot, kreator_dowolny_
     dialog._data_wystawienia.setDate(QDate(2026, 11, 30))
 
     assert dialog._pola_naglowka()["data_sprzedazy"] == widoczna
+
+def test_zamkniecie_przy_nieznanym_losie_faktury_pyta_z_domyslnym_nie(qtbot, kreator, pomost_zadan, monkeypatch):
+    """Po `WynikNierozstrzygniety` Esc nie zamyka kreatora bez pytania: bez tego kreatora nie ma jak sprawdzić stanu
+    polecenia, więc domyślną odpowiedzią jest Nie."""
+    dialog, watek = kreator
+    _po_nierozstrzygnietym_wystawieniu(qtbot, dialog, watek, pomost_zadan)
+    pytania: list[dict[str, object]] = []
+
+    def _pytanie(parent, tytul, tekst, **kwargs):
+        pytania.append({"tytul": tytul, "tekst": tekst, **kwargs})
+        return QMessageBox.StandardButton.No
+
+    monkeypatch.setattr(kreator_modul.QMessageBox, "question", _pytanie)
+
+    with qtbot.assertNotEmitted(dialog.finished):
+        dialog.reject()
+
+    (pytanie,) = pytania
+    assert pytanie["defaultButton"] == QMessageBox.StandardButton.No
+    assert "nie da się sprawdzić stanu tego polecenia" in pytanie["tekst"]
+    assert dialog._przycisk_sprawdz_stan.isHidden() is False
+
+def test_potwierdzone_zamkniecie_przy_nieznanym_losie_faktury_zamyka_kreator(
+    qtbot, kreator, pomost_zadan, monkeypatch
+):
+    dialog, watek = kreator
+    _po_nierozstrzygnietym_wystawieniu(qtbot, dialog, watek, pomost_zadan)
+    monkeypatch.setattr(
+        kreator_modul.QMessageBox,
+        "question",
+        lambda parent, tytul, tekst, **kwargs: QMessageBox.StandardButton.Yes,
+    )
+
+    with qtbot.waitSignal(dialog.finished, timeout=5000):
+        dialog.reject()
+
+    assert dialog.result() == QDialog.DialogCode.Rejected
 
 def test_pozycja_odrzucona_przez_kontrole_okna_nie_wychodzi_do_serwera(
     qtbot, kreator, zapadka_okien_bledu
