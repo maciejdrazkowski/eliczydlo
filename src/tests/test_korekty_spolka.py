@@ -390,6 +390,41 @@ def _przychody_groszy(conn: sqlite3.Connection, od: str, do: str) -> int:
     )
 
 
+def test_wplata_przypisana_do_korekty_bez_dekretu_czeka_na_dokonczenie(spolka, ksef, monkeypatch) -> None:
+    """FV 1000,00 zł netto (1230,00 zł), korekta TypKorekty=1 na 1100,00 zł netto (1353,00 zł). Storno pada w transakcji,
+    więc korekta jest w KSeF bez dekretu, a FV ma nadal czynny rozrachunek 1230,00 zł. Wpłata 123,00 zł z wyciągu
+    przypisana do korekty nie może zdjąć długu z rozrachunku FV, bo korekta może go jeszcze zmienić. Pozycja czeka
+    w pominiętych z poleceniem dokończenia korekty.
+    Ręcznie: zero dekretów i zero rozliczeń po domknięciu. Bez poprawki wpłata zdejmuje 123,00 zł z rozrachunku FV,
+    więc asercja na zero rozliczeń pada, a pozycja nie trafia do pominiętych."""
+    cfg, conn = spolka
+
+    def storno_pada(*_a, **_k):
+        raise sqlite3.OperationalError("baza zablokowana")
+
+    monkeypatch.setattr(ksiegi_dekretacja, "stornuj_dokument", storno_pada)
+    korekta = _korekta_typ_1_podwyzka(cfg, conn, ksef, przyczyna_od_wystawienia=True)
+    monkeypatch.undo()
+    assert korekta.dekret_id is None
+    assert korekta.nie_dokonczono is not None
+    fk_id = korekta.wystawienie.faktura_id
+    pozycja_id = _wstaw_pozycje_wyciagu(
+        conn, kwota="123.00", data=date(2027, 4, 12), hash_pozycji="wplata-na-korekte-bez-dekretu"
+    )
+    _przypisz_pozycje_do_faktury_sprzedazy(conn, pozycja_id, fk_id)
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+
+    wynik = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(
+        cfg, conn, kontekst=kontekst_testowy("domknięcie przed dokończeniem korekty")
+    )
+
+    assert wynik.domkniete == ()
+    assert [d.pozycja_id for d in wynik.pominiete] == [pozycja_id]
+    assert "dokoncz-ksiegowanie" in wynik.pominiete[0].powod
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+    assert conn.execute("SELECT COUNT(*) FROM rozliczenie_rozrachunku").fetchone()[0] == 0
+
+
 def test_korekta_typ_2_ujmuje_skutek_w_miesiacu_korekty(spolka, ksef) -> None:
     """FV 1000,00 zł netto z 10.03.2027, korekta TypKorekty=2 z 10.04.2027 na 900,00 zł netto (spadek o 100,00).
 
