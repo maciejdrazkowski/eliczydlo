@@ -425,6 +425,62 @@ def test_wplata_przypisana_do_korekty_bez_dekretu_czeka_na_dokonczenie(spolka, k
     assert conn.execute("SELECT COUNT(*) FROM rozliczenie_rozrachunku").fetchone()[0] == 0
 
 
+def test_wplata_zapisana_pod_korekta_wraca_po_cofnieciu_rozliczenia_bez_drugiego_dekretu(spolka, ksef) -> None:
+    """FV 1000,00 zł netto (1230,00 zł), korekta TypKorekty=2 na 900,00 zł netto (1107,00 zł). Wpłata 1107,00 zł
+    zdjęła rozrachunek korekty. Wiersz wpłaty zapisano pod id korekty (wiersz sprzed zmiany korzenia), potem rozliczenie
+    cofnięto, więc dug wrócił na rozrachunek. Ponowne domknięcie ma użyć tego samego zapisu wpłaty, bez nowego dekretu.
+    Ręcznie: 1230,00 - 123,00 = 1107,00 zdjęte raz, drugi raz zero.
+    Bez poprawki wiersz pod korektą nie pasuje do korzenia FV, więc pozycja trafia do pominiętych z powódem obcego dekretu."""
+    cfg, conn = spolka
+    fv = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        _fv_spolki,
+        kontekst=kontekst_testowy("wystawienie FV"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=_TERMIN,
+        tryb="online",
+        seria="FV",
+        http=ksef,
+    )
+    korekta = ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta FV"),
+        numer_korygowanej=fv.wystawienie.numer,
+        nowe_netto={1: Decimal("900.00")},
+        przyczyna="zmniejszenie zamówienia",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOREKTY,
+        termin_platnosci=_TERMIN,
+        dzisiaj=_DATA_KOREKTY,
+        http=ksef,
+    )
+    pozycja_id = _wstaw_pozycje_wyciagu(conn, kwota="1107.00", data=date(2027, 4, 12), hash_pozycji="wplata-cofnieta-pod-korekta")
+    _przypisz_pozycje_do_faktury_sprzedazy(conn, pozycja_id, korekta.wystawienie.faktura_id)
+    pierwsze = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(cfg, conn, kontekst=kontekst_testowy("pierwsze domknięcie"))
+    assert [d.pozycja_id for d in pierwsze.domkniete] == [pozycja_id]
+
+    # Wiersz wpłaty zapisany przed zmianą korzenia: id korekty zamiast FV.
+    conn.execute(
+        "UPDATE wyciag_pozycja_dekret_wplaty SET faktura_id = ? WHERE pozycja_id = ?",
+        (korekta.wystawienie.faktura_id, pozycja_id),
+    )
+    conn.commit()
+    rozliczenie_id = conn.execute(
+        "SELECT id FROM rozliczenie_rozrachunku WHERE wyciag_pozycja_id = ?", (pozycja_id,)
+    ).fetchone()[0]
+    rozrachunki.cofnij_rozliczenie(conn, rozliczenie_id=rozliczenie_id)
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+
+    wynik = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(cfg, conn, kontekst=kontekst_testowy("ponowne domknięcie"))
+
+    assert wynik.pominiete == ()
+    assert [d.pozycja_id for d in wynik.domkniete] == [pozycja_id]
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+
+
 def test_korekta_typ_2_ujmuje_skutek_w_miesiacu_korekty(spolka, ksef) -> None:
     """FV 1000,00 zł netto z 10.03.2027, korekta TypKorekty=2 z 10.04.2027 na 900,00 zł netto (spadek o 100,00).
 
