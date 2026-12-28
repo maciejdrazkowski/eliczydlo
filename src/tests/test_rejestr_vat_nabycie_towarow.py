@@ -2895,7 +2895,7 @@ def test_dowod_z_przyszlej_daty_odmawia_w_usludze(cfg_i_baza):
             dzisiaj=date(2026, 2, 9),
         )
     assert blad.value.kod == "rejestr_vat.dowod_przyszla_data"
-    id_dowodu = uslugi_towary_ue.zapisz_dowod(
+    id_dowodu, _zdanie = uslugi_towary_ue.zapisz_dowod(
         conn,
         kontekst=kontekst_testowy(),
         faktura_sprzedazy_id=faktura,
@@ -3364,6 +3364,56 @@ def test_wycofanie_dowodu_po_zlozeniu_jpk_mowi_o_korekcie(cfg_i_baza):
     )
 
     assert "Za 2026-09 złożono już VAT-UE albo JPK" in komunikat
+    assert komunikat.endswith("program jej nie wysyła.")
+
+
+def test_zapis_dowodu_po_zlozeniu_jpk_mowi_o_korekcie(cfg_i_baza):
+    # WDT 1000 z 15.09.2026 bez dowodu. Dowód z 20.10.2026 przed terminem za wrzesien (26.10) daje 0 % w 09/2026,
+    # a JPK za 09/2026 jest już złożony ręcznie. Zapis dowodu zmienia więc złożony plik i zdanie ma to powiedzieć.
+    # Zapis zwraca parę (id, zdanie); przed zmianą zwracał samo id, więc rozpakowanie pada na starym kodzie.
+    _cfg, conn = cfg_i_baza
+    faktura = _wdt_wrzesien(conn)
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7M', '2026-09', '2026-10-20', 'przyjete', 'recznie')"
+    )
+    conn.commit()
+
+    id_dowodu, zdanie = uslugi_towary_ue.zapisz_dowod(
+        conn,
+        kontekst=kontekst_testowy(),
+        faktura_sprzedazy_id=faktura,
+        rodzaj="WDT",
+        data_otrzymania="2026-10-20",
+        dokument="CMR 1/2026",
+        dzisiaj=date(2026, 10, 20),
+    )
+
+    assert id_dowodu > 0
+    assert zdanie is not None
+    assert "Za 2026-09 złożono już VAT-UE albo JPK" in zdanie
+    assert zdanie.endswith("program jej nie wysyła.")
+
+
+def test_wycofanie_dowodu_po_wysylce_bez_wyniku_mowi_o_korekcie(cfg_i_baza):
+    # Ten sam WDT z dowodem 20.10.2026 (0 % w 09/2026). Wysyłka JPK za 09/2026 na bramkę produkcyjną bez wyniku
+    # (próba bez zakończenia, bez UPO) też zamyka okres, bo urząd mógł już dostać plik. Wycofanie dowodu ma to powiedzieć.
+    _cfg, conn = cfg_i_baza
+    faktura = _wdt_wrzesien(conn)
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2026, 10, 20), dokument="CMR 1/2026"
+    )
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji) VALUES ('2026-09', 'prod', 'dane_autoryzujace')"
+    )
+    conn.commit()
+
+    komunikat = uslugi_towary_ue.wycofaj_dowod(
+        conn, kontekst=kontekst_testowy(), faktura_sprzedazy_id=faktura, uzasadnienie="CMR dotyczy innej faktury"
+    )
+
+    assert "Za 2026-09 złożono już VAT-UE albo JPK" in komunikat
+    assert "wysłano JPK bez wyniku" in komunikat
     assert komunikat.endswith("program jej nie wysyła.")
 
 
