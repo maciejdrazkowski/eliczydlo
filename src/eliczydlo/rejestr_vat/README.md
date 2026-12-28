@@ -329,7 +329,8 @@ Korekta do okresu z złożonym JPK
 wymaga `--potwierdzam-korekte-jpk` (zob. niżej). Okres ze złożonym JPK, albo wysłany bez wyniku, odmawia wpisu
 wszelkiego nowego wiersza nabycia (WNT, import, korekta) z kodem `rejestr_vat.nabycie_okres_zlozony`. Potwierdzenie
 (`--potwierdzam-korekte-jpk`, pole w oknie i na stronie) przepuszcza wiersz, a wynik mówi, że korektę ewidencji składa się
-poza programem w ciągu 14 dni (art. 109 ust. 3e ustawy o VAT). Błędne nabycie z takiego okresu wycofuje się bez potwierdzenia
+w ciągu 14 dni (art. 109 ust. 3e ustawy o VAT). Zdanie podaje `jpk wyslij`, gdy wysyłka idzie z programu, a w przeciwnym
+razie mówi o podpisie i wysyłce poza programem. Błędne nabycie z takiego okresu wycofuje się bez potwierdzenia
 (`rejestr-vat nabycie-wycofaj`), a poprawne wpisuje się potem z potwierdzeniem.
 Usunięcie nabycia zapisanego po błędzie (`rejestr-vat nabycie-usun --id N`) działa tylko wtedy, gdy za okres
 nie złożono JPK ani (przy WNT) informacji VAT-UE i nie ma wysyłki bez wyniku (`rejestr_vat.nabycie_po_zlozeniu`).
@@ -418,7 +419,8 @@ Wycofanie wpisu z błędem: `rejestr-vat nabycie-wycofaj --id ID --uzasadnienie 
 Wiersz zostaje w tabeli z `wycofane_dnia` i uzasadnieniem, a ślad idzie do dziennika w tej samej transakcji.
 Wycofany wpis nie wchodzi do VAT-UE, JPK, rejestru, korekt ani do listy brakujących dowodów; ten sam numer
 dokumentu można wpisać od nowa (częściowe UNIQUE na wiersze nieskreślone, migracja 0356, ze stawką od 0476).
-Działa także po złożeniu okresu: korektę VAT-UEK albo JPK składa się ręcznie, program jej nie wysyła.
+Działa także po złożeniu okresu: korektę VAT-UEK składa się ręcznie, program jej nie wysyła. Korektę JPK wysyła program,
+gdy wysyłka idzie z programu; w pozostałych przypadkach składa się ją poza programem.
 Data otrzymania dowodu nie może być z przyszłości. `nabycie-usun` zostaje dla pomyłki przed złożeniem: usuwa
 wiersz z rejestru, a jego pełna treść zostaje w dzienniku (`rejestr_vat_nabycie_usuniete`).
 ## Import usług spoza KSeF: dzień obowiązku i dwa kursy

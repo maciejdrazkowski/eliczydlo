@@ -185,7 +185,7 @@ def _formularz(
     if przyczyna:
         uklad.addRow(QLabel("Przyczyna obniżenia od wystawienia"), wybor_przyczyny)
     # Wpis do okresu ze złożonym JPK przechodzi tylko po tym potwierdzeniu (odmowa z kodem bez niego).
-    potwierdzenie = PoleWyboruZawijane("Za okres złożono JPK: potwierdzam korektę ewidencji poza programem (art. 109 ust. 3e)")
+    potwierdzenie = PoleWyboruZawijane("Za okres złożono JPK: potwierdzam korektę ewidencji (art. 109 ust. 3e)")
     if potwierdzenie_jpk:
         uklad.addRow(potwierdzenie)
     return _Formularz(
