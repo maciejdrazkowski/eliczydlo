@@ -9,6 +9,7 @@ from datetime import date
 import httpx
 import pytest
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
@@ -65,6 +66,25 @@ def test_sprawdz_i_zapisz_cache_zapisuje_gdy_znaleziony_z_adresem(conn, cfg, kon
     assert rekord.adres == "ul. Urzędowa 5, 00-002 Testowo"
     assert rekord.data_zapisu == "2026-08-26"
     assert rekord.status_vat == "Czynny"
+
+
+def test_sprawdzenie_na_dzien_przyszly_odmawia_przed_wykazem(conn, cfg, kontekst, monkeypatch):
+    """Zegar ustawiony na 2026-10-01, sprawdzenie na 2026-10-02: wykaz nie podaje stanu na przyszłość, więc usługa
+    odmawia kodem `kontrahenci.data_w_przyszlosci`, zanim zapyta wykaz, i nic nie zapisuje do cache. Przed poprawką
+    usługa pytała wykaz (atrapa rzuca AssertionError), więc test pada."""
+    monkeypatch.setattr(uslugi_kontrahenci, "_dzis", lambda: date(2026, 10, 1))
+
+    def wykaz_nie_powinien_byc_pytany(*_args, **_kwargs):
+        raise AssertionError("przed odmową nie wolno pytać wykazu")
+
+    monkeypatch.setattr(uslugi_kontrahenci.bialalista, "sprawdz", wykaz_nie_powinien_byc_pytany)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_kontrahenci.sprawdz_i_zapisz_cache(cfg, conn, "1111111111", date(2026, 10, 2), kontekst=kontekst)
+
+    assert blad.value.kod == "kontrahenci.data_w_przyszlosci"
+    assert str(blad.value).startswith("Data 2026-10-02 jest w przyszłości")
+    assert kontrahenci_cache.pobierz(conn, "1111111111") is None
 
 
 def test_sprawdz_i_zapisz_cache_nie_zapisuje_gdy_nieznaleziony(conn, cfg, kontekst):
