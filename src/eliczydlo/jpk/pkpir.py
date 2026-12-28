@@ -197,25 +197,37 @@ class DaneRokuPKPIR:
 
 
 class _BrakWpisuKontrahenta(VatJpkError):
-    """NIP kontrahenta, którego nie ma w `kontrahenci.cache` (albo ma pustą nazwę). `zbierz` zbiera
-    te braki ze wszystkich wierszy i zgłasza je jednym błędem, zamiast przerywać na pierwszym NIP-ie."""
+    """Wiersz KPiR bez danych kontrahenta, których program nie zgaduje. `wskazowka` to czynność, która usuwa brak,
+    a `klucz` grupuje wiersze z tym samym brakiem (ten sam NIP albo ta sama faktura). `zbierz` zgłasza wszystkie
+    braki jednym błędem, zamiast przerywać na pierwszym wierszu."""
 
-    def __init__(self, komunikat: str, *, lp: int, nip: str, kod: str) -> None:
-        super().__init__(komunikat, kod=kod)
+    def __init__(self, *, lp: int, rok: int, opis: str, wskazowka: str, klucz: str, kod: str) -> None:
+        super().__init__(f"Wiersz lp={lp} (rok {rok}): {opis}. {wskazowka}", kod=kod)
         self.lp = lp
-        self.nip = nip
+        self.opis = opis
+        self.wskazowka = wskazowka
+        self.klucz = klucz
+
+
+def _wskazowka_nip(nip: str) -> str:
+    return (
+        f"uzupełnij `kontrahenci sprawdz {nip}`; gdy wykaz MF nie zwraca adresu, dodaj kontrahenta ręcznie: "
+        f"`python -m eliczydlo kontrahenci dodaj --nip {nip} --nazwa \"NAZWA\" --adres \"ADRES\"` "
+        "albo przyciskiem „Dodaj kontrahenta…” na ekranie Kontrahenci"
+    )
 
 
 def _komunikat_brakow_kontrahentow(braki: list[_BrakWpisuKontrahenta]) -> str:
-    lp_wg_nip: dict[str, list[int]] = {}
-    for blad in braki:
-        lp_wg_nip.setdefault(blad.nip, []).append(blad.lp)
-    opisy = "; ".join(f"NIP {nip} (lp={', '.join(str(lp) for lp in lps)})" for nip, lps in lp_wg_nip.items())
-    polecenia = ", ".join(f"`kontrahenci sprawdz {nip}`" for nip in lp_wg_nip)
+    grupy: dict[str, list[_BrakWpisuKontrahenta]] = {}
+    for brak in braki:
+        grupy.setdefault(brak.klucz, []).append(brak)
+    punkty = [
+        f"{', '.join(f'lp={b.lp}' for b in grupa)}: {grupa[0].opis}. {grupa[0].wskazowka}"
+        for grupa in grupy.values()
+    ]
     return (
-        f"Brak danych kontrahentów w cache modułu kontrahenci dla: {opisy}. "
-        f"Uzupełnij każdego z nich: {polecenia}. "
-        "Generowanie JPK_PKPiR PRZERWANE: program nie wstawia w pola deklaracji żadnej treści zastępczej."
+        "Brak danych kontrahentów w wierszach KPiR, JPK_PKPiR PRZERWANE: program nie wstawia w pola deklaracji "
+        "żadnej treści zastępczej. " + " ".join(punkty)
     )
 
 
@@ -252,13 +264,12 @@ def _ustal_adres(
     rekord = kontrahenci_cache.pobierz(conn, nip)
     if rekord is None:
         raise _BrakWpisuKontrahenta(
-            f"Wiersz lp={lp} (rok {rok}): brak adresu kontrahenta NIP {nip} "
-            "(K_5B) w cache modułu kontrahenci (kontrahenci_cache). Schema "
-            "JPK_PKPiR(3) wymaga tego pola dla KAŻDEGO wiersza (brak "
-            "minOccurs=\"0\", typ TZnakowyJPK ma minLength=1) i program nie "
-            "wstawia w nie żadnej treści zastępczej. Uzupełnij dane "
-            f"kontrahenta: `kontrahenci sprawdz {nip}`.",
-            lp=lp, nip=nip, kod="jpk.brak_adresu_kontrahenta",
+            lp=lp,
+            rok=rok,
+            opis=f"NIP {nip} nie ma adresu w cache kontrahentów (K_5B, schema wymaga tego pola dla każdego wiersza)",
+            wskazowka=_wskazowka_nip(nip),
+            klucz=nip,
+            kod="jpk.brak_adresu_kontrahenta",
         )
     return rekord.adres
 
@@ -281,9 +292,12 @@ def _ustal_nazwe_kontrahenta(
     rekord = kontrahenci_cache.pobierz(conn, nip)
     if rekord is None or not rekord.nazwa:
         raise _BrakWpisuKontrahenta(
-            f"Wiersz lp={lp} (rok {rok}): brak nazwy kontrahenta NIP {nip} (K_5A) w cache "
-            f"modułu kontrahenci. Uzupełnij dane kontrahenta: `kontrahenci sprawdz {nip}`.",
-            lp=lp, nip=nip, kod="jpk.brak_nazwy_kontrahenta",
+            lp=lp,
+            rok=rok,
+            opis=f"NIP {nip} nie ma nazwy w cache kontrahentów (K_5A)",
+            wskazowka=_wskazowka_nip(nip),
+            klucz=nip,
+            kod="jpk.brak_nazwy_kontrahenta",
         )
     return rekord.nazwa
 
@@ -305,10 +319,12 @@ def _kontrahent_z_faktury(
     Wiersz bez faktury źródłowej nie ma skąd wziąć adresu: program odmawia,
     zamiast wstawić cokolwiek zastępczego."""
     if zrodlo_typ != "faktura_sprzedazy" or zrodlo_id is None:
-        raise VatJpkError(
-            f"Wiersz lp={lp} (rok {rok}): kontrahent bez numeru identyfikacyjnego albo zagraniczny bez faktury sprzedaży jako "
-            "źródła. Adres kontrahenta (K_5B) bierze się tylko z faktury, a program nie "
-            "zgaduje adresu. Generowanie JPK_PKPiR PRZERWANE.",
+        raise _BrakWpisuKontrahenta(
+            lp=lp,
+            rok=rok,
+            opis="kontrahent bez numeru identyfikacyjnego albo zagraniczny, a wiersz nie ma faktury sprzedaży jako źródła",
+            wskazowka="adres (K_5B) bierze się tylko z faktury sprzedaży, a program nie zgaduje adresu nabywcy",
+            klucz=f"wiersz:{lp}",
             kod="jpk.brak_adresu_kontrahenta",
         )
     rekord = conn.execute(
@@ -316,8 +332,12 @@ def _kontrahent_z_faktury(
         (zrodlo_id,),
     ).fetchone()
     if rekord is None:
-        raise VatJpkError(
-            f"Wiersz lp={lp} (rok {rok}): faktura źródłowa id={zrodlo_id} nie istnieje.",
+        raise _BrakWpisuKontrahenta(
+            lp=lp,
+            rok=rok,
+            opis=f"faktura źródłowa id={zrodlo_id} nie istnieje w bazie",
+            wskazowka="wiersz trzeba powiązać z istniejącą fakturą sprzedaży",
+            klucz=f"wiersz:{lp}",
             kod="jpk.brak_adresu_kontrahenta",
         )
     return rekord[0] or "", rekord[1] or ""
@@ -377,10 +397,15 @@ def _zakup_poza_ksef(
         dostawca = klasyfikuj_dostawce(rekord[1], rekord[2])
         kol5 = dostawca.kraj + dostawca.nr_bez_kodu
     if not rekord[4]:
-        raise VatJpkError(
-            f"Wiersz lp={lp} (rok {rok}): faktura spoza KSeF id={zrodlo_id} nie ma adresu dostawcy (K_5B). "
-            f"Program nie zgaduje adresu: uzupełnij go poleceniem `kpir zaksieguj adres-dostawcy --faktura "
-            f"{zrodlo_id} --adres ADRES`. Generowanie JPK_PKPiR PRZERWANE.",
+        raise _BrakWpisuKontrahenta(
+            lp=lp,
+            rok=rok,
+            opis=f"faktura spoza KSeF id={zrodlo_id} nie ma adresu dostawcy (K_5B)",
+            wskazowka=(
+                f"uzupełnij go poleceniem `kpir zaksieguj adres-dostawcy --faktura {zrodlo_id} --adres ADRES`; "
+                "program nie zgaduje adresu"
+            ),
+            klucz=f"faktura_zakupu:{zrodlo_id}",
             kod="jpk.brak_adresu_kontrahenta",
         )
     return kol5, rekord[3] or "", rekord[4]

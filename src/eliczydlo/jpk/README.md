@@ -95,7 +95,7 @@ kontrahenta (kolumna 5 = NIP): Z kontrahentem — adres z
 `kontrahenci.cache` (nowa zależność `jpk -> kontrahenci`, wyłącznie do
 odczytu; cache zasilany przez CLI `kontrahenci sprawdz {nip}`), brak
 wpisu w cache = odmowa (`jpk.brak_adresu_kontrahenta`, treść wskazuje
-NIP i komendę do uzupełnienia; braki wszystkich wierszy idą jednym błędem).
+NIP, `kontrahenci sprawdz` i ręczne `kontrahenci dodaj`; braki wszystkich wierszy idą jednym błędem).
 Sprzedaż krajowa, której NIP-u nie ma w cache, bierze nazwę i adres z faktury. BEZ kontrahenta (remanent, odpis
 amortyzacyjny, koszty B+R) — adres własnej firmy z `config.toml [firma]
 adres` (`Konfiguracja.firma_adres`), puste pole = `KonfiguracjaError`.
