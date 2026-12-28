@@ -2172,6 +2172,11 @@ _R8_KPIR_BEZ_BRAMY: dict[str, str] = {
     "blokady_zamkniecia_miesiaca": "odczyt — lista przeszkód, nic nie zapisuje",
     "powod_trwania_roku": "odczyt: zdanie, dlaczego rok jeszcze trwa, z daty i konfiguracji; nic nie zapisuje",
     "dane_zamkniec": "odczyt dla ekranu i CLI",
+    "rada_o_odpisach_w_pelnej_kwocie": (
+        "odczyt: zdanie o drodze poprawy odpisów w pełnej kwocie (storno, otwarcie miesiąca albo poza programem) "
+        "z tabel i stanu miesięcy; nic nie zapisuje. Odmowę spółce daje wołający `uzupelnij_dane_jpk_st_i_eksportuj` "
+        "przed jej wywołaniem"
+    ),
     "sprawdz_ciaglosc_remanentow": "odczyt — kontrola spójności, nic nie zapisuje",
     "eksportuj_remanenty": "zrzut istniejących wierszy do dane/eksport/",
     "eksportuj_ksiege": (
