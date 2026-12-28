@@ -2035,7 +2035,7 @@ def test_przerwanie_przy_wniosku_nie_zostawia_wniosku_bez_zmiany_pliku(tmp_path,
     zostaje pod bieżącą nazwą.
     Przed poprawką wniosek jest już zapisany, a plik nie zmienił nazwy."""
     cfg = _cfg(tmp_path)
-    umowa_id = _umowa_anny(cfg, conn, kontekst)
+    umowa_id = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)[0]
     uslugi_place.dodaj_nieobecnosc_zus_rsa(
         cfg,
         conn,
