@@ -211,7 +211,8 @@ def _niesprawdzone_bez_waluty(wyciagi_: tuple[WyciagZBazy, ...]) -> list[Rozjazd
                 opis=(
                     f"Nie da się sprawdzić salda wyciągu {wyciag.etykieta}: plik nie niesie waluty (sprzed migracji "
                     f"0354), a rachunek {wyciag.rachunek_wlasny} ma wyciągi w walutach {', '.join(znane)}, więc nie wiadomo, "
-                    "do którego ciągu wyciąg należy. Program go nie dopina i nie pomija."
+                    "do którego ciągu wyciąg należy. Program go nie dopina i nie pomija. "
+                    "Wystarczy ponownie zaimportować ten sam plik: jeśli plik niesie walutę, program ją uzupełni."
                 ),
             )
         )
