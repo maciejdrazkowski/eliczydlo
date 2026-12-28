@@ -5297,8 +5297,8 @@ def _pozycje_naliczonego_przed_utrata(
                 tytul=f"Naliczony VAT {okres}: środek trwały powyżej progu poza programem",
                 zdanie=(
                     "Środki trwałe z wpływem przed dniem utraty zwolnienia z VAT, których wartość początkowa "
-                    "przekracza 15 000 zł (art. 91 ust. 7a ustawy o VAT), nie wchodzą do P_48 ani do JPK. Korekty "
-                    "z tego przepisu program nie liczy. Wyłączone: "
+                    "przekracza 15 000 zł (art. 91 ust. 7a ustawy o VAT), nie wchodzą do P_48 ani do JPK. "
+                    "Tej korekty program nie liczy dla zakupu, którego VAT nie wszedł do P_48. Wyłączone: "
                     + "; ".join(w.zdanie() for w in grupa)
                     + f". Razem {formatuj_kwote(suma)} zł."
                 ),
@@ -5307,8 +5307,9 @@ def _pozycje_naliczonego_przed_utrata(
                 zrodlo="VAT",
                 cel_nawigacji="VAT i JPK",
                 naprawa=(
-                    "Korektę z art. 91 ust. 7a wykonaj poza programem. Kwota korekty VAT jest przychodem, a wartość "
-                    "początkowa środka się nie zmienia; program tej korekty nie liczy i nie przyjmuje takiego zakupu do P_48."
+                    "Korektę z art. 91 ust. 7a wykonaj poza programem: w JPK za pierwszy okres rozliczeniowy roku "
+                    "następującego po roku, za który dokonuje się korekty (art. 91 ust. 3 ustawy o VAT), po 1/5 "
+                    "(nieruchomości 1/10) za każdy rok korekty. Program nie przyjmuje takiego zakupu do P_48."
                 ),
             )
         )
@@ -5579,6 +5580,43 @@ def _pozycje_call_off(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaS
     )
 
 
+def _pozycja_fp_poza_suma(rok: int, licznik) -> tuple[PozycjaSkrzynki, ...]:
+    """Pozycja przy poziomie „cisza”, gdy faktury do paragonu poza sumą (art. 109 ust. 3d ustawy o VAT) przesuwają
+    sprzedaż ponad próg ostrzeżenia. Sama suma jest pod progiem, więc zwykła pozycja limitu nie powstaje. Ta mówi, ile
+    z sumy z faktur do paragonu, a ile bez nich. Bez takiej kwoty poza sumą nie ma nic do pokazania: `()`."""
+    fp = licznik.fp_poza_suma
+    if fp <= Decimal("0"):
+        return ()
+    z_fp = licznik.uzycie + fp
+    prog = licznik.limit * uslugi_zwolnienie_vat.PROG_OSTRZEZENIA
+    if z_fp < prog:
+        return ()
+    return (
+        PozycjaSkrzynki(
+            identyfikator=f"vat-limit-fp-poza-suma:{rok}",
+            kategoria="Do decyzji",
+            waga="Średni",
+            tytul=f"Sprzedaż roku {rok} z fakturami do paragonu przekracza próg ostrzeżenia",
+            zdanie=(
+                f"Sprzedaż narastająco w {rok} r. wynosi {formatuj_kwote(licznik.uzycie)} zł z "
+                f"{formatuj_kwote(licznik.limit)} zł, czyli poniżej progu ostrzeżenia {_PROG_OSTRZEZENIA_PROCENT}%. "
+                f"Z fakturami do paragonu poza sumą suma to {formatuj_kwote(z_fp)} zł, czyli ponad próg "
+                f"ostrzeżenia {_PROG_OSTRZEZENIA_PROCENT}% ({formatuj_kwote(prog)} zł)."
+                + " "
+                + licznik.zdanie_bez_faktury().strip()
+            ),
+            termin=None,
+            termin_tekst="",
+            zrodlo="VAT",
+            cel_nawigacji="VAT i JPK",
+            naprawa=(
+                "Sprawdź, czy paragony z faktur do paragonu są w raporcie kasy RO z ich miesiąca. Jeśli nie, "
+                "sprzedaż jest w sumie zaniżona, więc wpisz brakujący raport RO."
+            ),
+        ),
+    )
+
+
 def _pozycje_limitu_vat(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, dzisiaj: date
 ) -> tuple[PozycjaSkrzynki, ...]:
@@ -5650,7 +5688,7 @@ def _pozycje_limitu_vat(
             ),
         )
     if licznik.poziom == "cisza":
-        return ()
+        return _pozycja_fp_poza_suma(rok, licznik)
     tytul = f"Sprzedaż roku {rok} {uslugi_zwolnienie_vat.poziom_tekstem(licznik.poziom)}"
     if licznik.poziom == "ostrzezenie":
         zdanie = (
