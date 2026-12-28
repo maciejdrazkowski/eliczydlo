@@ -312,7 +312,7 @@ def test_integralnosc_uszkodzonej_bazy_to_ostrzezenie_z_osobnymi_wierszami(klien
     """Uszkodzona baza na Centrum > Backup to ostrzeżenie z każdą usterką w osobnym wierszu i instrukcją odtworzenia.
 
     Stary kod oddawał wynik jako zwykły udany (`komunikat-ok`), a wszystkie linie zlewały się w jeden ciąg. Oczekiwane:
-    brak `komunikat-ok`, klasa ostrzeżenia albo błędu, usterki oddzielone `<br>`, „Nie zapisuj dalej” w wyniku.
+    brak `komunikat-ok`, klasa ostrzeżenia albo błędu, usterki w osobnych wierszach, „Nie zapisuj dalej” w wyniku.
     """
     monkeypatch.setattr(
         polecenia,
