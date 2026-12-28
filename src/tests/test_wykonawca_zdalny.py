@@ -1210,7 +1210,7 @@ _NIEODWRACALNE: dict[str, tuple[tuple[Any, ...], dict[str, Any]]] = {
     "wyslij_jpk_v7m": (("2026-06",), {"srodowisko": "test"}),
     "zamknij_miesiac": (("2026-06",), {}),
     "zamknij_rok": ((2026,), {}),
-    "zamknij_okres": ((1,), {}),
+    "zamknij_okres": ((1,), {"data_zatwierdzenia": date(2026, 3, 31)}),
     "rozstrzygnij_probe_ksef_recznie": ((1,), {"doszla": False, "uzasadnienie": "test"}),
     "odrzuc_numer_zajety": ((1,), {"uzasadnienie": "test"}),
     "zdejmij_ujecie_odrzuconej": ((1,), {}),
