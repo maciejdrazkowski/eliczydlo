@@ -121,3 +121,22 @@ def test_zalacznik_wskazany_z_dysku_jest_kopiowany_do_katalogu_roku(cfg, conn, k
     kopia = _sciezka_biezaca(cfg, "2026", "zalaczniki-roczne", nazwa="zestawienie.pdf", zawartosc=PDF)
     assert kopia.read_bytes() == PDF
     assert len(uslugi_dokumenty.zalaczniki_roku(conn, 2026)) == 1
+
+
+def test_zalacznik_roczny_z_bajtow_sprzata_plik_gdy_rejestracja_odmowi(cfg, conn, kontekst, monkeypatch) -> None:
+    """Rejestracja w dokumentach odmawia po zapisie pliku: wyjątek idzie dalej, a plik, którego wcześniej nie było, znika.
+    Przed poprawką funkcja kończyła się `NameError` (brak importu `transakcja` i `sprzataj_po_wycofaniu`), więc test pada
+    na `pytest.raises(RuntimeError)`, a nie na asercji o pliku."""
+
+    def odmowa(*_args, **_kwargs):
+        raise RuntimeError("odmowa rejestracji")
+
+    monkeypatch.setattr(uslugi_dokumenty, "zarejestruj_plik", odmowa)
+    sciezka = _sciezka_biezaca(cfg, "2026", "zalaczniki-roczne", nazwa="zestawienie.pdf", zawartosc=PDF)
+
+    with pytest.raises(RuntimeError, match="odmowa rejestracji"):
+        polecenia.zarejestruj_zalacznik_roczny_z_bajtow(
+            cfg, conn, 2026, "zestawienie.pdf", PDF, "2026-03-15", kontekst=kontekst
+        )
+
+    assert not sciezka.exists()
