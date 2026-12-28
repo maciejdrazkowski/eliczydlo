@@ -757,28 +757,49 @@ def _zaliczka_miesiaca(
     return uslugi_podatki.zaliczka_kwartalu_po_zakonczeniu(wynik), Decimal("0")
 
 
-def _skladka_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> Decimal:
-    """Składka zdrowotna miesiąca zestawienia. Odmowa bramki zaliczek kwartalnych jej nie zdejmuje: liczy się wtedy
-    osobno, tak jak w rezerwie za miesiąc. Pozostałe odmowy (rok bez stawek, brak danych) zostają odmową także dla składki."""
+def _zaliczka_miesiaca_albo_odmowa(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
+) -> tuple[Decimal, Decimal] | _NieznanaMiesiaca:
+    """`_zaliczka_miesiaca`, a odmowa miesiąca wraca jako wartość, nie wyjątek, żeby zestawienie mogło ją
+    przenieść do obu wierszy (PIT i składka) bez drugiego liczenia."""
     try:
-        return _zaliczka_miesiaca(cfg, conn, okres)[1]
+        return _zaliczka_miesiaca(cfg, conn, okres)
     except _NieznanaMiesiaca as blad:
-        if not isinstance(blad.__cause__, (PodatkiError, NieprawidloweDaneError)):
-            raise
-        if zakonczenie_przed_okresem(cfg, conn, okres) is not None:
-            # Miesiąc 3 kwartału po końcu działalności: składki za niego nie ma.
-            return Decimal("0")
-        if blad.__cause__.kod not in _KODY_BRAMKI_KWARTALNEJ:
-            raise
-        skladka = _skladka_bez_zaliczki(cfg, conn, okres)
-        if skladka.kwota is None:
-            raise _NieznanaMiesiaca(skladka.powod) from blad
-        return skladka.kwota
+        return blad
+
+
+def _skladka_miesiaca(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, wynik: tuple[Decimal, Decimal] | _NieznanaMiesiaca
+) -> Decimal:
+    """Składka zdrowotna miesiąca zestawienia z policzonej już zaliczki (`_zaliczka_miesiaca_albo_odmowa`). Odmowa
+    bramki zaliczek kwartalnych jej nie zdejmuje: liczy się wtedy osobno, tak jak w rezerwie za miesiąc. Pozostałe
+    odmowy (rok bez stawek, brak danych) zostają odmową także dla składki."""
+    if not isinstance(wynik, _NieznanaMiesiaca):
+        return wynik[1]
+    blad = wynik
+    if not isinstance(blad.__cause__, (PodatkiError, NieprawidloweDaneError)):
+        raise blad
+    if zakonczenie_przed_okresem(cfg, conn, okres) is not None:
+        # Miesiąc 3 kwartału po końcu działalności: składki za niego nie ma.
+        return Decimal("0")
+    if blad.__cause__.kod not in _KODY_BRAMKI_KWARTALNEJ:
+        raise blad
+    skladka = _skladka_bez_zaliczki(cfg, conn, okres)
+    if skladka.kwota is None:
+        raise _NieznanaMiesiaca(skladka.powod) from blad
+    return skladka.kwota
 
 
 class _NieznanaMiesiaca(Exception):
     """Wewnętrzny sygnał odmowy dla jednego miesiąca zestawienia.
     Treść idzie 1:1 do `Skladnik.powod` wiersza."""
+
+
+def _pit_miesiaca(wynik: tuple[Decimal, Decimal] | _NieznanaMiesiaca) -> Decimal:
+    """Zaliczka PIT miesiąca z policzonej już pary; odmowa wraca wyjątkiem, który zbiera `_suma_pit_i_zdrowotnej`."""
+    if isinstance(wynik, _NieznanaMiesiaca):
+        raise wynik
+    return wynik[0]
 
 
 def _miesiace_zakresu(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, do_m: int) -> list[str]:
@@ -1062,14 +1083,16 @@ def zestawienie_roczne(
 
     # PIT i zdrowotna: suma należnych per miesiąc; odmowa dowolnego
     # miesiąca czyni CAŁY wiersz „nieznaną” — suma z nieznanym
-    # składnikiem nie jest sumą.
+    # składnikiem nie jest sumą. Zaliczka każdego miesiąca idzie raz do
+    # słownika i z niego biorą oba wiersze.
     def _suma_pit_i_zdrowotnej(
-        kwota_miesiaca: Callable[[str], Decimal],
+        zaliczki: dict[str, tuple[Decimal, Decimal] | _NieznanaMiesiaca],
+        kwota_miesiaca: Callable[[str, tuple[Decimal, Decimal] | _NieznanaMiesiaca], Decimal],
     ) -> Skladnik:
         suma = Decimal("0")
-        for okres in _miesiace_zakresu(cfg, conn, rok, do_m):
+        for okres, wynik in zaliczki.items():
             try:
-                suma += kwota_miesiaca(okres)
+                suma += kwota_miesiaca(okres, wynik)
             except _NieznanaMiesiaca as blad:
                 return Skladnik.nieznana(
                     f"{blad} (przy liczeniu miesiąca {okres})"
@@ -1088,12 +1111,18 @@ def zestawienie_roczne(
         pit_nalezne = Skladnik.nie_dotyczy(powod_fizyczna)
         zdrowotna_nalezne = Skladnik.nie_dotyczy(powod_fizyczna)
     else:
+        zaliczki = {
+            okres: _zaliczka_miesiaca_albo_odmowa(cfg, conn, okres)
+            for okres in _miesiace_zakresu(cfg, conn, rok, do_m)
+        }
         ryczalt = _ryczalt_nalezny(cfg, conn, rok, do_m)
         if ryczalt is None:
-            pit_nalezne = _suma_pit_i_zdrowotnej(lambda okres: _zaliczka_miesiaca(cfg, conn, okres)[0])
+            pit_nalezne = _suma_pit_i_zdrowotnej(zaliczki, lambda _okres, wynik: _pit_miesiaca(wynik))
         else:
             pit_nalezne, rodzaj_pit = ryczalt, wplaty.RODZAJ_ZALICZKA_RYCZALTU
-        zdrowotna_nalezne = _suma_pit_i_zdrowotnej(lambda okres: _skladka_miesiaca(cfg, conn, okres))
+        zdrowotna_nalezne = _suma_pit_i_zdrowotnej(
+            zaliczki, lambda okres, wynik: _skladka_miesiaca(cfg, conn, okres, wynik)
+        )
     pit_wplacone = wplaty.suma_zaplacona_za_okresy_do(
         conn, rodzaj=rodzaj_pit, rok=rok, do_miesiaca=f"{rok}-12"
     )
