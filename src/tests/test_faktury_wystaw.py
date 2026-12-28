@@ -866,14 +866,21 @@ def test_domyslny_rachunek_w_innej_walucie_odmawia_przed_numerem(conn, cfg, mock
     assert wynik.numer == "FV/2026/1"
 
 
+_NIP_NABYWCY_SPOZA_UE = "987654321"
+
+
 def _zbuduj_eur(numer: str) -> DaneFaktury:
-    """Faktura w EUR z VAT 23 %: wymaga dwóch kursów NBP (VAT i KPiR), więc jest budowana z pełnymi kursami."""
+    """Faktura w EUR: stawki walutowe (0 EX) wymagają nabywcy spoza kraju z NrID, a kursy NBP są dwa (VAT i KPiR)."""
     dane = _zbuduj_dane(numer)
     kurs = KursNbp(waluta="EUR", kurs=Decimal("4.2500"), tabela="171/A/NBP/2026", data_publikacji=date(2026, 8, 24))
     kurs_pit = KursNbp(waluta="EUR", kurs=Decimal("4.2600"), tabela="172/A/NBP/2026", data_publikacji=date(2026, 8, 24))
+    nabywca = Podmiot(
+        nip=_NIP_NABYWCY_SPOZA_UE, nazwa="Sample Inc", adres_l1="5th Avenue 1", adres_l2="New York",
+        kod_kraju="US", rodzaj_id="nr_id",
+    )
     return replace(
-        dane, waluta="EUR", kurs=kurs, kurs_pit=kurs_pit, tryb_vat="vat",
-        pozycje=(replace(dane.pozycje[0], stawka_vat="23"),),
+        dane, waluta="EUR", kurs=kurs, kurs_pit=kurs_pit, tryb_vat="vat", nabywca=nabywca,
+        pozycje=(replace(dane.pozycje[0], stawka_vat="0 EX"),),
     )
 
 
@@ -884,7 +891,7 @@ def test_faktura_w_walucie_przy_koncie_pln_nie_jest_odmawiana_przez_ten_warunek(
     wynik = wystaw.wystaw(
         cfg, conn,
         zbuduj_dane=_zbuduj_eur,
-        rok=2026, nabywca_nip="1111111111", tryb="offline", srodowisko="test", http=mock_ksef_client,
+        rok=2026, nabywca_nip=_NIP_NABYWCY_SPOZA_UE, tryb="offline", srodowisko="test", http=mock_ksef_client,
     )
     assert wynik.numer == "FV/2026/1"
 
