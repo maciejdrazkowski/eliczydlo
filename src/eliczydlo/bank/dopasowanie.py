@@ -713,13 +713,13 @@ def _zakupy_z_kwota(
 def _potwierdzenia_w_opisie(w: sqlite3.Row, opis: str) -> tuple[bool, bool, bool]:
     """Co z faktury zakupu stoi w opisie przelewu: `(numer faktury, NIP dostawcy, numer KSeF)`."""
     opis_fold = opis.casefold()
-    nip_ok = bool(w["sprzedawca_nip"]) and _caly_numer(w["sprzedawca_nip"], opis)
+    # Najpierw zwykłe „czy tekst w opisie”, dopiero potem dokładne sprawdzenie granic: przy wielu kandydatach
+    # o tej samej kwocie większość numerów nie występuje w opisie i nie kosztuje to kolejnych wyrażeń regularnych.
+    nip = w["sprzedawca_nip"] or ""
+    nip_ok = bool(nip) and nip in opis and _caly_numer(nip, opis)
+    numer = (w["numer_faktury"] or "").casefold().strip()
     # Krótki numer („5”, „12”) trafia w datę albo inny numer, więc sam niczego nie potwierdza.
-    numer_ok = (
-        bool(w["numer_faktury"])
-        and (nip_ok or len(w["numer_faktury"].strip()) > 3)
-        and _caly_numer(w["numer_faktury"].casefold().strip(), opis_fold)
-    )
+    numer_ok = bool(numer) and (nip_ok or len(numer) > 3) and numer in opis_fold and _caly_numer(numer, opis_fold)
     # Numer KSeF w opisie to najsilniejsze potwierdzenie treści:
     # od 2027 r. właśnie on musi być w tytule przelewu za fakturę
     # ustrukturyzowaną (art. 108g ustawy o VAT).
@@ -1127,6 +1127,10 @@ def dopasuj_wszystkie(conn: sqlite3.Connection, *, roznica_w_kpir: bool = True) 
                 ostrzezenie = _ostrzezenie_wyplaty_walutowej(conn, p["rachunek_wlasny"], kwota, roznica_w_kpir)
                 if ostrzezenie is not None:
                     ostrzezenia.append(ostrzezenie)
+                if kandydat.typ == "zakup":
+                    ostrzezenie_rr = _ostrzezenie_faktury_rr(conn, kandydat.faktura_id)
+                    if ostrzezenie_rr is not None:
+                        ostrzezenia.append(ostrzezenie_rr)
             else:
                 if kandydat is not None:
                     conn.execute(
@@ -2447,7 +2451,7 @@ def rozdziel_zaplate_zakupu(
     przydzialy: list[tuple[int, Decimal]],
     zaplata_mpp: bool | None = None,
     zgoda_na_nadplate: bool = False,
-) -> None:
+) -> tuple[str, ...]:
     """Rozdziela JEDEN wydatek z wyciągu na kilka faktur zakupu w złotych, każdą z własną kwotą (C001#9).
 
     Suma przydziałów musi być równa kwocie wydatku: resztę program nie przypisuje sam, bo nie wie, do której
@@ -2506,6 +2510,7 @@ def rozdziel_zaplate_zakupu(
         # Przelew, którego /VAT/ to suma VAT faktur rozdziału, jest w MPP: „nie” odmawia tu, przed zapisem.
         mpp_calego = _przelew_mpp_rozdzialu(conn, pozycja, identyfikatory, zaplata_mpp)
         zapisane: list[dict[str, object]] = []
+        ostrzezenia_rr: list[str] = []
         for faktura_id, kwota_przydzialu in przydzialy:
             faktura = conn.execute("SELECT brutto, waluta FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()
             if faktura is not None and _dec(faktura[0]) <= 0:
@@ -2539,6 +2544,9 @@ def rozdziel_zaplate_zakupu(
                 (pozycja_id, faktura_id, int(kwota_przydzialu.scaleb(2)), znacznik_mpp),
             )
             zapisane.append({"faktura_id": faktura_id, "kwota": str(kwota_przydzialu), "zaplata_mpp": znacznik_mpp})
+            ostrzezenie_rr = _ostrzezenie_faktury_rr(conn, faktura_id)
+            if ostrzezenie_rr is not None:
+                ostrzezenia_rr.append(ostrzezenie_rr)
         dziennik.zapisz(
             conn,
             operacja="zaplata_rozdzielona",
@@ -2546,6 +2554,7 @@ def rozdziel_zaplate_zakupu(
             encja_id=pozycja_id,
             dane_po={"id": pozycja_id, "przydzialy": zapisane},
         )
+    return tuple(ostrzezenia_rr)
 
 
 def cofnij_rozdzial_zakupu(conn: sqlite3.Connection, pozycja_id: int) -> None:

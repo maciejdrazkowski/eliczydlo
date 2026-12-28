@@ -1041,6 +1041,28 @@ def test_zapytanie_po_kwocie_korzysta_z_indeksu_brutto(conn):
     assert "idx_faktura_zakupu_brutto" in plan
 
 
+def _zapytania_dopasowania(conn, pozycja_id: int) -> int:
+    zapytania: list[str] = []
+    conn.set_trace_callback(zapytania.append)
+    try:
+        dop.dopasuj_pozycje(conn, pozycja_id)
+    finally:
+        conn.set_trace_callback(None)
+    return len(zapytania)
+
+
+def test_liczba_zapytan_dopasowania_nie_rosnie_z_liczba_faktur_zakupu(conn):
+    # Pomiar zamiast profilu: faktury o innej kwocie i bez numeru w opisie nie mogą dokładać zapytań SQL.
+    for i in range(10):
+        _dodaj_fakture_zakupu(conn, nr_ksef=f"9999999999-20260905-ABCDEF{i:06d}-A1", netto=f"{1000 + i}.00", vat="230.00")
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("-9999.00"), opis="PRZELEW BEZ NUMERU")
+    dla_dziesieciu = _zapytania_dopasowania(conn, pozycja_id)
+    for i in range(10, 100):
+        _dodaj_fakture_zakupu(conn, nr_ksef=f"9999999999-20260905-ABCDEF{i:06d}-A1", netto=f"{1000 + i}.00", vat="230.00")
+    dla_stu = _zapytania_dopasowania(conn, pozycja_id)
+    assert dla_dziesieciu == dla_stu
+
+
 def test_zaplata_rr_bez_wpisu_zapisu_pokazuje_ostrzezenie_z_numerem_rr(cfg_rr, conn_rr):
     from eliczydlo.bank import model as bank_model
     from tests.test_vat_rr_uslugi import _rolnik, _wystaw
