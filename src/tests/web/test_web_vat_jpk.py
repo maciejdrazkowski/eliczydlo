@@ -1384,6 +1384,33 @@ def test_zamkniecie_bez_numeru_bez_zgody_odmawia_i_proba_zostaje_otwarta(
 
 
 @pokrywa_mutacje("zamknij_probe_jpk")
+def test_numer_i_odrzucenie_naraz_odmawia_i_proba_zostaje_otwarta(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Numer 1234567890 i zaznaczone „deklaracji nie ma” wykluczają się: CLI ma je w jednej grupie flag, więc strona
+    odmawia (409) przed usługą. Bez tej odmowy próba zamknęłaby się jako przyjęta, a zgoda na odrzucenie zostałaby
+    zignorowana bez komunikatu. Próba zostaje otwarta, bo odmowa nie dociera do usługi."""
+    _otworz_probe_v7k(baza_ksiegowa, ustawienia)
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post(
+        "/vat-jpk/zamknij-probe",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "okres": "2026-09",
+            "potwierdzenie": "ZAMKNIJ PROBE JPK 2026-09",
+            "numer_referencyjny": "1234567890",
+            "potwierdzam_odrzucenie": "tak",
+        },
+    )
+
+    assert odp.status_code == 409, odp.text[:300]
+    assert "jedno" in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM proba_wysylki_jpk_v7k WHERE zakonczono_ts IS NULL") == 1
+
+
+@pokrywa_mutacje("zamknij_probe_jpk")
 def test_proba_v7m_zamykana_z_formularza_strony_zapisuje_dziennik(
     klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna
 ):
