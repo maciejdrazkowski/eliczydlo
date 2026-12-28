@@ -96,12 +96,22 @@ from typing import Literal
 from eliczydlo.bank.dopasowanie import waluta_wyciagu
 from eliczydlo.bank.salda import RozjazdSalda
 from eliczydlo.bank.przelew_mpp import kwoty_pln_zakupu, obowiazek_mpp
-from eliczydlo.bledy import BankError, KonfiguracjaError, KpirError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.bledy import (
+    BankError,
+    KonfiguracjaError,
+    KpirError,
+    KsiegiError,
+    NieprawidloweDaneError,
+    PodatkiError,
+    VatJpkError,
+)
+from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury.odtworz import ZakupXmlError
 from eliczydlo.core import odczyt
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.kontrahenci.bialalista import ZDANIE_SKUTKU_SPOZA_WYKAZU
+from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
@@ -1351,6 +1361,9 @@ def _termin_pit11_po_zaprzestaniu(data: date, koniec: date) -> bool:
 
 #: Fragment opisu PIT-11 do urzędu skarbowego (art. 42g ust. 1 pkt 1 ustawy o PIT). Termin do podatnika ma osobne złożenie.
 _PIT11_URZAD = "do urzędu skarbowego"
+#: Zdanie w opisie PIT-11: złożenie odnotowuje się dopiero po wysłaniu informacji wszystkim osobom, bo rejestr ma jedno
+#: „PIT-11 za rok” bez osoby, a wpis zdejmuje termin i zaległość za wszystkich.
+_ZDANIE_PIT11_ODNOTOWANIE = "Odnotuj złożenie dopiero po wysłaniu PIT-11 wszystkim osobom."
 
 
 def _terminy_pit11(conn: sqlite3.Connection, koniec: date | None = None) -> list[tuple[date, str]]:
@@ -1367,7 +1380,7 @@ def _terminy_pit11(conn: sqlite3.Connection, koniec: date | None = None) -> list
                 continue
             if koniec is not None and _termin_pit11_po_zaprzestaniu(data, koniec):
                 continue
-            wynik.append((data, opis))
+            wynik.append((data, f"{opis}\n{_ZDANIE_PIT11_ODNOTOWANIE}"))
     return wynik
 
 
@@ -1464,6 +1477,8 @@ def _zalegly_roczny(
     if data >= dzisiaj:
         return []
     polecenie = _polecenie_zlozenia(rodzaj, str(rok))
+    if rodzaj == "PIT-11":
+        opis = f"{opis}\n{_ZDANIE_PIT11_ODNOTOWANIE}"
     return [_zalegly_termin(ustawowa, data, f"{opis}\nZłożone poza programem odnotuj: `{polecenie}`.", polecenie)]
 
 
@@ -1474,12 +1489,17 @@ def _terminy_roczne_po_terminie(
     Rok, w którym zaprzestanie wypada w oknie tego terminu, ma własną pozycję z `_terminy_zaprzestania_po_terminie`,
     więc tu nie wchodzi."""
     wynik: list[terminarz_model.Termin] = []
+    # Zaległy PIT-4R i PIT-11 dotyczy tylko lat z pozycjami, które wchodzą do tego formularza. Rok z samym ryczałtem
+    # 12 % (PIT-8AR) nie ma ani jednego, ani drugiego, więc bez tego filtru dostawałby zaległość na stałe.
+    lata_pit4r = place_lista.lata_pozycji_zaliczki_skali(conn)
     for rok in sorted(_lata_wyplat_zatwierdzonych(conn)):
         zaprzestanie_pit4r = koniec is not None and _zaprzestanie_w_roku_pit4r(rok, koniec)
-        if not zaprzestanie_pit4r and not _zlozono_roczny(conn, zlozenia_model.WARUNEK_PIT4R, rok):
+        if rok in lata_pit4r and not zaprzestanie_pit4r and not _zlozono_roczny(conn, zlozenia_model.WARUNEK_PIT4R, rok):
             ustawowa, opis = terminarz_model.pit4r_roczny([rok])[0]
             wynik.extend(_zalegly_roczny(ustawowa, opis, "PIT-4R", rok, dzisiaj))
-        if not _zlozono_roczny(conn, zlozenia_model.WARUNEK_PIT11, rok):
+        if not _zlozono_roczny(conn, zlozenia_model.WARUNEK_PIT11, rok) and place_pit11.pozycje_zatwierdzone_roku(
+            conn, rok
+        ):
             for ustawowa, opis in terminarz_model.pit11_roczny([rok]):
                 if _PIT11_URZAD not in opis:
                     continue
@@ -1700,7 +1720,7 @@ def _terminy_spolki(
     # „Po terminie”, bo `najblizsze` odrzuca daty przed dzisiaj (a skrócony okres nie zasłania poprzedniego).
     for zamkniety in [o for o in okresy if o.data_do < dzisiaj]:
         # Złożenie nieodrzucone za okres zdejmuje termin; naprawa podaje rodzaj i rok wprost.
-        # CIT-8 społki na ryczałcie nie istnieje: rozlicza go CIT-8E za rok (art. 28r ust. 1 ustawy o CIT), niżej.
+        # CIT-8 spółki na ryczałcie nie istnieje: rozlicza go CIT-8E za rok (art. 28r ust. 1 ustawy o CIT), niżej.
         rok = str(zamkniety.data_od.year)
         if not _spolka_ryczalt(conn, zamkniety.data_do) and zamkniety.id not in zlozone_cit8:
             termin_cit8 = _termin_cit8(zamkniety.data_do)
@@ -3833,15 +3853,58 @@ def _procent(udzial: Decimal) -> str:
     return f"{formatuj_kwote(udzial * 100)} %"
 
 
-def _naprawa_braku_kwoty_pln(blad: BankError) -> str:
+def _naprawa_braku_kwoty_pln(
+    blad: BankError, *, conn: sqlite3.Connection | None = None, faktura_id: int | None = None
+) -> str:
     """Co uzupełnić, gdy nie wiadomo kwoty faktury w złotych. Przyczyna jest w `__cause__` błędu z `kwoty_pln_zakupu`:
-    nieczytelny albo brakujący XML naprawia się przywróceniem pliku, a brak kursu uzupełnieniem kursu. Tekst nie zgaduje."""
+    nieczytelny albo brakujący XML naprawia się przywróceniem pliku, a brak kursu uzupełnieniem kursu. Tekst nie zgaduje.
+    Przy korekcie bez faktury pierwotnej w programie `conn` i `faktura_id` (korekta) pozwalają podać numer KSeF oryginału
+    z XML i id korekty, czyli którą fakturę zaksięgować."""
     if isinstance(blad.__cause__, ZakupXmlError):
         return (
             "Przywróć plik XML tej faktury z własnej kopii katalogu faktur albo pobierz go z aplikacji KSeF po numerze KSeF; "
             "wtedy program policzy próg i sankcję w złotych."
         )
+    if isinstance(blad.__cause__, KsiegiError):
+        if blad.__cause__.kod == "ksiegi.korekta_waluta_bez_xml":
+            return "Pobierz XML tej korekty z KSeF i zaksięguj ją ponownie; wtedy program policzy próg i sankcję w złotych."
+        if blad.__cause__.kod == "ksiegi.korekta_waluta_inna_waluta":
+            return "Korekta i jej faktura pierwotna mają różne waluty, więc program nie przeliczy korekty tą fakturą. Sprawdź, czy korekta wskazuje właściwą fakturę."
+        return _zdanie_braku_oryginalu(conn, faktura_id)
+    if (
+        isinstance(blad.__cause__, VatJpkError)
+        and blad.__cause__.kod == "rejestr_vat.kurs_vat_brak"
+        and conn is not None
+        and faktura_id is not None
+    ):
+        oryginal = rv_model.oryginal_korekty_waluty(conn, faktura_id)
+        if oryginal is not None:
+            return _zdanie_kursu_oryginalu(conn, oryginal)
     return "Uzupełnij kurs tej faktury; wtedy program policzy próg i sankcję w złotych."
+
+
+def _zdanie_kursu_oryginalu(conn: sqlite3.Connection, oryginal_id: int) -> str:
+    """Porada przy braku kursu VAT faktury pierwotnej korekty w walucie: uzupełnić trzeba kurs oryginału, bo VAT korekty
+    przelicza się po kursie tej faktury (art. 31a ustawy o VAT), a kurs samej korekty nic nie zmienia."""
+    numer = conn.execute("SELECT numer_faktury FROM faktura_zakupu WHERE id = ?", (oryginal_id,)).fetchone()[0]
+    return (
+        f"Uzupełnij kurs faktury pierwotnej {numer} (id {oryginal_id}): "
+        f"python -m eliczydlo kurs uzupelnij --faktura {oryginal_id} --z-nbp. "
+        "Kurs tej korekty nie wystarczy."
+    )
+
+
+def _zdanie_braku_oryginalu(conn: sqlite3.Connection | None, faktura_id: int | None) -> str:
+    """Porada przy korekcie bez faktury pierwotnej: numer KSeF z XML korekty i id korekty, o ile je wiadomo."""
+    if conn is None or faktura_id is None:
+        return "Pobierz z KSeF i zaksięguj fakturę pierwotną tej korekty; wtedy program policzy próg i sankcję w złotych."
+    numery = faktury_odtworz.nr_ksef_korygowanych_zakupu(conn, faktura_id)
+    nr_ksef = next((n for n in numery if n is not None), None)
+    if nr_ksef is None:
+        return "Pobierz z KSeF i zaksięguj fakturę pierwotną tej korekty; wtedy program policzy próg i sankcję w złotych."
+    return (
+        f"Zaksięguj fakturę pierwotną {nr_ksef} (korekta id {faktura_id}); wtedy program policzy próg i sankcję w złotych."
+    )
 
 
 def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
@@ -3899,7 +3962,7 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
                     termin_tekst="",
                     zrodlo="Bank",
                     cel_nawigacji="Bank",
-                    naprawa=_naprawa_braku_kwoty_pln(blad),
+                    naprawa=_naprawa_braku_kwoty_pln(blad, conn=conn, faktura_id=wiersz["faktura_id"]),
                 )
             )
             continue

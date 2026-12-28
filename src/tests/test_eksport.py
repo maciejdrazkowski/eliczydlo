@@ -21,10 +21,13 @@ import pytest
 from eliczydlo.core import db, dziennik
 from eliczydlo.core import eksport as core_eksport
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import eksport as kpir_eksport
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale
 from eliczydlo.kpir import zamkniecie
+from eliczydlo.uslugi import kpir as uslugi_kpir
+from tests.conftest import NIP_TESTOWY
 
 
 @pytest.fixture
@@ -65,6 +68,24 @@ def _przygotuj_dane(conn: sqlite3.Connection) -> None:
     )
     srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
     zamkniecie.zamknij_miesiac(conn, "2026-07")
+
+
+def test_eksport_ksiegi_bez_wpisow_nie_tworzy_pliku(conn: sqlite3.Connection, tmp_path):
+    """Rok bez wpisów w księdze: `eksportuj_ksiege` zwraca None i nie zostawia `kpir-2025.csv` z samym
+    nagłówkiem. Przed poprawką plik powstawał, bo `eksportuj_kpir` nie sprawdzał wierszy."""
+    cfg = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+        },
+    )
+
+    assert uslugi_kpir.eksportuj_ksiege(cfg, conn, 2025) is None
+    assert not (tmp_path / "eksport" / "kpir-2025.csv").exists()
 
 
 # --- Determinizm: dwa eksporty tego samego stanu = bajt w bajt ten sam plik ---

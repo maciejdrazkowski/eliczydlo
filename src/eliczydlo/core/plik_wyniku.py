@@ -111,6 +111,15 @@ def _zapisz_i_zwolnij(
         conn.execute("DELETE FROM plik_oczekujacy WHERE id = ?", (oczekujacy_id,))
 
 
+def porzuc_oczekujace(conn: sqlite3.Connection, sciezka: Path) -> None:
+    """Usuwa bajty czekające na zapis pod tą ścieżką.
+
+    Wołane, gdy zeznanie za tę ścieżkę zostało odmówione albo nie powstało: bajty z wcześniejszej
+    treści nie mogą wrócić przez `ponow_oczekujace`."""
+    with transakcja(conn):
+        conn.execute("DELETE FROM plik_oczekujacy WHERE sciezka = ?", (str(sciezka),))
+
+
 def ponow_oczekujace(conn: sqlite3.Connection) -> tuple[list[Path], list[PlikWynikuError]]:
     """Ponawia zapis wszystkich plików czekających w `plik_oczekujacy`.
 

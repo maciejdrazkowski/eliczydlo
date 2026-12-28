@@ -327,7 +327,8 @@ def _vat_zaksiegowany(
         )
     korekty = conn.execute(
         "SELECT json_extract(dane_po, '$.kwota_vat') FROM dziennik_zdarzen "
-        "WHERE operacja IN ('korekta_kosztu_vat_po_utracie', 'korekta_kosztu_vat_poza_programem') "
+        "WHERE operacja IN ('korekta_kosztu_vat_po_utracie', 'korekta_kosztu_vat_poza_programem', "
+        "'korekta_vat_bez_zmiany_kosztu') "
         "AND json_extract(dane_po, '$.faktura_zakupu_id') = ?",
         (faktura_zakupu_id,),
     ).fetchall()
@@ -425,6 +426,8 @@ def _korekta_kosztu_po_zmianie(
     Zamknięty miesiąc korekty odmawia bez `koszt_poza_programem`, z komunikatem, że nic nie zapisano. Z tą flagą program
     nie pisze do KPiR: zapisuje w dzienniku operację `korekta_kosztu_vat_poza_programem` (kwota VAT z tym samym znakiem co
     w KPiR), a zdanie mówi, ile i za który miesiąc rozliczyć poza programem. Miesiąc otwarty idzie do KPiR bez względu na flagę.
+    Gdy zmiana kosztu po limicie samochodu zaokrągla się do zera, KPiR się nie rusza: różnicę VAT zapisuje się w dzienniku
+    jako `korekta_vat_bez_zmiany_kosztu`, bo to z dziennika `_vat_zaksiegowany` liczy VAT w koszcie.
     Zakup spoza KSeF bez wpisu KPiR nie ma czego korygować. Ile VAT jest w koszcie, czyta się z zapisu
     księgowania i poprzednich korekt tej faktury (`_vat_zaksiegowany`), a nie z dzisiejszego prawa.
     Zwraca parę: rok wpisu KPiR, gdy powstał (inaczej `None`), oraz zdanie o korekcie poza programem (inaczej pusty
@@ -463,10 +466,21 @@ def _korekta_kosztu_po_zmianie(
         baza, v_po, samochod, miesiac
     )
     if zmiana_kosztu == 0:
-        raise NieprawidloweDaneError(
-            f"Zmiana VAT o {abs(zmiana_vat)} zł po limicie samochodu zaokrągla się w koszcie do zera, więc korekty "
-            "nie da się zapisać. Nic nie zapisano.",
-            kod="kpir.korekta_zaokragla_sie_do_zera",
+        # Koszt po limicie samochodu się nie rusza, więc KPiR zostaje bez korekty. Rejestr VAT zmienia usługa odliczenia.
+        dziennik.zapisz(
+            conn,
+            operacja="korekta_vat_bez_zmiany_kosztu",
+            encja="faktura_zakupu",
+            encja_id=faktura_zakupu_id,
+            dane_po={
+                "faktura_zakupu_id": faktura_zakupu_id,
+                "kwota_vat": f"{zmiana_vat:.2f}",
+                "kwota_kosztu": "0.00",
+            },
+        )
+        return None, (
+            f" Zmiana VAT o {abs(zmiana_vat):.2f} zł nie zmienia kosztu KPiR: po limicie samochodu korekta kosztu "
+            "zaokrągla się do zera. Rejestr VAT zmieniony, a różnicę VAT zapisano w dzienniku."
         )
     dzis = zegar.teraz().date()
     kwota = abs(zmiana_kosztu)
@@ -478,7 +492,8 @@ def _korekta_kosztu_po_zmianie(
             raise NieprawidloweDaneError(
                 f"Miesiąc KPiR {miesiac} jest zamknięty, więc korekty kosztu o {kwota} zł (VAT z faktury {wiersz[2]}) "
                 f"program nie wpisze. Nic nie zapisano: prawo do odliczenia się nie zmienia. Jeśli korektę rozliczysz "
-                f"poza programem w KPiR za {miesiac}, powtórz polecenie z `--koszt-poza-programem`.",
+                f"poza programem w KPiR za {miesiac}, powtórz polecenie z `--koszt-poza-programem` "
+                "(w oknie i na stronie: zaznacz pole potwierdzenia).",
                 kod="kpir.miesiac_zamkniety",
             )
         dziennik.zapisz(
@@ -490,6 +505,7 @@ def _korekta_kosztu_po_zmianie(
                 "faktura_zakupu_id": faktura_zakupu_id,
                 "miesiac": miesiac,
                 "kwota_vat": f"{zmiana_vat:.2f}",
+                "kwota_kosztu": f"{zmiana_kosztu:.2f}",
             },
         )
         zdanie = (
@@ -628,8 +644,20 @@ def ustaw_odliczenie(
     )
     with operacja(conn, kontekst), transakcja(conn):
         faktura = conn.execute(
-            "SELECT art17_dostawa, data_zaplaty FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+            "SELECT art17_dostawa, data_zaplaty, anulowany_powod FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
         ).fetchone()
+        if faktura is not None and faktura[2] is not None:
+            # Wycofany zakup nie ma prawa do odliczenia: wiersz rejestru jest oznaczony, a zakup stoi w KPiR tylko jako storno.
+            if faktura[0] == 1:
+                raise NieprawidloweDaneError(
+                    "Dostawa z art. 17 ust. 1 pkt 5 wycofana po zapisie nie ma prawa do odliczenia do zmiany. "
+                    "Wpisz ją ponownie jako nowy zakup.",
+                    kod="rejestr_vat.dostawa_art17_anulowanie",
+                )
+            raise NieprawidloweDaneError(
+                "Import usług wycofany po zapisie nie ma prawa do odliczenia do zmiany. Wpisz go ponownie jako nowy zakup.",
+                kod="rejestr_vat.import_uslug_odliczenie",
+            )
         if faktura is not None and faktura[0] == 1:
             # Zmiana po zapisie ruszyłaby K_43, a K_32 po stronie sprzedaży zostałaby stara.
             raise NieprawidloweDaneError(
@@ -641,7 +669,8 @@ def ustaw_odliczenie(
             "SELECT data_obowiazku FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
         ).fetchone()
         okres_wiersza = conn.execute(
-            "SELECT okres FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+            "SELECT okres FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ? AND anulowany_powod IS NULL",
+            (faktura_zakupu_id,),
         ).fetchone()
         # Zapłata dopisana przy metodzie kasowej to powstanie prawa po zapłacie, a nie poprawa błędu (jak przy WNT),
         # więc pytania o rodzaj zmiany nie ma, gdy go nie podano. Metodę sprawdza się w dniu obowiązku.
