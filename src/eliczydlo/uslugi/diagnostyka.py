@@ -260,6 +260,7 @@ _ZAMYKAJACE_SUKCES: dict[str, tuple[str, ...]] = {
     "faktura_zaksiegowanie": ("faktura_zaksiegowanie", "faktura_dokonczenie_ksiegowania"),
     "faktura_korygujaca_zaksiegowanie": ("faktura_korygujaca_zaksiegowana", "faktura_dokonczenie_ksiegowania"),
     "faktura_dekretacja": ("faktura_dekretacja", "faktura_dokonczenie_dekretacji"),
+    "ksiegowanie_faktury_zakupu": ("ksiegowanie_faktury_zakupu", "ksiegowanie_faktury_zakupu_tylko_vat"),
 }
 
 
