@@ -110,7 +110,8 @@ from eliczydlo.uslugi.podatki import (
     wylaczenia_art113_z_tekstu,
 )
 from eliczydlo.uslugi.zaliczki_sposob import zdanie_podstawy
-from eliczydlo.uslugi.zawieszenie import WARUNEK_ART_22, Zawieszenie
+from eliczydlo.place.zasilki import WARUNEK_ART_22
+from eliczydlo.uslugi.zawieszenie import Zawieszenie
 
 _POL_DANE = "profile_podatkowe_dane"
 _POL_DODAJ = "profile_podatkowe_dodaj"
