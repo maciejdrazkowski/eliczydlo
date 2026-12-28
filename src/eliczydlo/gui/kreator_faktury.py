@@ -278,6 +278,10 @@ class KreatorFakturyDialog(QDialog):
         self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip)
         self._stan = stan
         self._numer_wznawiany: str | None = None
+        # Rok serii, dla którego ostatnio zlecono szukanie szkicu (None = jeszcze nie szukano).
+        self._rok_szkicu_zapytanie: int | None = None
+        # Czy odpowiedź na szukanie szkicu ma wpisać do formularza datę i pozycje (start), czy tylko pokazać baner (zmiana daty).
+        self._ustaw_formularz_ze_szkicu = True
         # NIP, dla którego poszło ostatnie sprawdzenie, oraz nazwa i adres wstawione z jego wyniku.
         self._nip_sprawdzany: str | None = None
         self._nazwa_z_wykazu: str | None = None
@@ -422,8 +426,8 @@ class KreatorFakturyDialog(QDialog):
         # Dzisiejsza data to tylko podpowiedź. Usługa okresowa wymaga, żeby właściciel ją ustawił sam,
         # więc pamiętamy, czy ją ruszył (ręcznie albo przez szkic).
         self._data_sprzedazy_ustawiona = False
+        # Kalendarz daty wystawienia nie dostaje osobnego połączenia: `userDateChanged` wystarcza i nie woła szkicu dwa razy.
         self._data_wystawienia.userDateChanged.connect(self._data_wystawienia_zmieniona)
-        self._data_wystawienia.calendarWidget().clicked.connect(self._data_wystawienia_zmieniona)
         self._data_sprzedazy.userDateChanged.connect(self._data_sprzedazy_zmieniona)
         # Wybór dzisiejszego dnia nie zmienia daty w polu, więc liczy się samo kliknięcie w kalendarzu.
         self._data_sprzedazy.calendarWidget().clicked.connect(self._data_sprzedazy_zmieniona)
@@ -689,13 +693,17 @@ class KreatorFakturyDialog(QDialog):
         self._dodaj_pozycje()  # pierwsza pozycja od razu, żeby formularz nie był pusty
         self._pole_nip.setFocus()
 
-        self._szukaj_szkicu()
+        self._szukaj_szkicu(ustaw_formularz=True)
 
-    def _szukaj_szkicu(self) -> None:
-        """Szkic do wznowienia w roku serii z daty wystawienia; zapytanie idzie po każdej zmianie daty."""
-        self._kontekst.wyslij(
-            self._watek, _POL_SZKIC, polecenia.pobierz_szkic_do_wznowienia, self._rok_serii()
-        )
+    def _szukaj_szkicu(self, *, ustaw_formularz: bool = False) -> None:
+        """Szkic do wznowienia w roku serii z daty wystawienia. Zapytanie idzie tylko przy starcie albo gdy zmienił się rok:
+        zmiana dnia czy miesiąca nie zmienia serii, a szkic nie może nadpisywać tego, co właściciel już wpisał."""
+        rok = self._rok_serii()
+        if rok == self._rok_szkicu_zapytanie:
+            return
+        self._rok_szkicu_zapytanie = rok
+        self._ustaw_formularz_ze_szkicu = ustaw_formularz
+        self._kontekst.wyslij(self._watek, _POL_SZKIC, polecenia.pobierz_szkic_do_wznowienia, rok)
 
     # --- pozycje: budowa wiersza tabeli ---
 
@@ -973,8 +981,20 @@ class KreatorFakturyDialog(QDialog):
             + " GTU i TP nie są zapisane w szkicu: zaznacz je ponownie."
         )
 
-    def _pokaz_wznowienie(self, szkic) -> None:
+    def _pokaz_wznowienie_z_odpowiedzi(self, szkic) -> None:
+        """Odpowiedź na szukanie szkicu. Odpowiedź za inny rok niż bieżący rok serii nie wchodzi na ekran."""
+        if szkic is not None and szkic.rok != self._rok_serii():
+            return
+        self._pokaz_wznowienie(szkic, ustaw_formularz=self._ustaw_formularz_ze_szkicu)
+
+    def _pokaz_wznowienie(self, szkic, *, ustaw_formularz: bool) -> None:
+        """Baner wznowienia. Formularz (data, nabywca, pozycje) wypełnia się ze szkicu tylko przy starcie.
+        Przy zmianie daty przez właściciela zostaje baner, a wpisane pola nie są nadpisywane."""
         if szkic is None:
+            self._numer_wznawiany = None
+            self._baner_bez_zastepowania = ""
+            self._banner_wznowienie.setText("")
+            self._banner_wznowienie.setVisible(False)
             self._przycisk_odepnij.setVisible(False)
             return
         self._numer_wznawiany = szkic.numer
@@ -982,6 +1002,8 @@ class KreatorFakturyDialog(QDialog):
         self._banner_wznowienie.setText(self._tekst_wznowienia(szkic, zastepuje=True))
         self._banner_wznowienie.setVisible(True)
         self._przycisk_odepnij.setVisible(szkic.zastepuje_numer is not None)
+        if not ustaw_formularz:
+            return
 
         # Przed wpisaniem NIP-u: zapis w `_nip_zmieniony` musi widzieć, że NIP jest ze szkicu.
         if szkic.nabywca_nip and szkic.nabywca_nazwa:
@@ -1670,7 +1692,7 @@ class KreatorFakturyDialog(QDialog):
         if not self._kontekst.przyjmij(id_polecenia):
             return
         if id_polecenia == _POL_SZKIC:
-            self._pokaz_wznowienie(wynik)
+            self._pokaz_wznowienie_z_odpowiedzi(wynik)
         elif id_polecenia in (_POL_KURS_VAT, _POL_KURS_PIT):
             self._pokaz_kurs(id_polecenia, wynik)
         elif id_polecenia == _POL_ODEPNIJ:
