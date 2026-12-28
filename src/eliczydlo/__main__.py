@@ -5285,7 +5285,7 @@ def _polecenie_podatki_zwiazek_ustaw(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(
+        zdanie = uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(
             cfg,
             conn,
             args.faktura_zakupu,
@@ -5299,6 +5299,8 @@ def _polecenie_podatki_zwiazek_ustaw(args: argparse.Namespace) -> int:
         f"Zakup id={args.faktura_zakupu} związany ze sprzedażą opodatkowaną: "
         "jego VAT wejdzie do P_48 miesiąca utraty."
     )
+    if zdanie is not None:
+        print(zdanie)
     conn.close()
     return 0
 
@@ -5309,7 +5311,7 @@ def _polecenie_podatki_zwiazek_cofnij(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_zwolnienie_vat.cofnij_zwiazek_zakupu(
+        zdanie = uslugi_zwolnienie_vat.cofnij_zwiazek_zakupu(
             cfg,
             conn,
             args.faktura_zakupu,
@@ -5320,6 +5322,8 @@ def _polecenie_podatki_zwiazek_cofnij(args: argparse.Namespace) -> int:
         conn.close()
         return 1
     print(f"Cofnięto decyzję o zakupie id={args.faktura_zakupu}.")
+    if zdanie is not None:
+        print(zdanie)
     conn.close()
     return 0
 

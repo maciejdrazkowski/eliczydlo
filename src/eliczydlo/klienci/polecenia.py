@@ -1748,7 +1748,7 @@ def wystaw_fakture_z_planu(
         cfg,
         nabywca_nip=plan.nabywca_nip,
         pola=pola,
-        pozycje=list(plan.pozycje),
+        pozycje=uslugi_kartoteka.pozycje_planu_jako_tekst_formularza(plan.pozycje),
         termin=termin,
     )
     # Odmowy przed numerem po torze FAKTURY (siódmy wyjątek z nagłówka):
@@ -5458,17 +5458,17 @@ def pobierz_zakupy_przed_utrata(
 
 def ustaw_zwiazek_zakupu(
     cfg: Konfiguracja, conn: sqlite3.Connection, faktura_zakupu_id: int, *, kontekst: Kontekst
-) -> None:
+) -> str | None:
     """Decyzja właściciela: zakup sprzed utraty jest związany ze sprzedażą opodatkowaną.
-    Ta sama usługa co CLI (`podatki zwiazek-zakupu ustaw`) i strona."""
-    uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, faktura_zakupu_id, kontekst=kontekst)
+    Ta sama usługa co CLI (`podatki zwiazek-zakupu ustaw`) i strona. Zwraca zdanie o korekcie JPK, gdy trzeba."""
+    return uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, faktura_zakupu_id, kontekst=kontekst)
 
 
 def cofnij_zwiazek_zakupu(
     cfg: Konfiguracja, conn: sqlite3.Connection, faktura_zakupu_id: int, *, kontekst: Kontekst
-) -> None:
-    """Cofnięcie decyzji z `ustaw_zwiazek_zakupu`. Ta sama usługa co CLI i strona."""
-    uslugi_zwolnienie_vat.cofnij_zwiazek_zakupu(cfg, conn, faktura_zakupu_id, kontekst=kontekst)
+) -> str | None:
+    """Cofnięcie decyzji z `ustaw_zwiazek_zakupu`. Ta sama usługa co CLI i strona. Zwraca zdanie o korekcie JPK, gdy trzeba."""
+    return uslugi_zwolnienie_vat.cofnij_zwiazek_zakupu(cfg, conn, faktura_zakupu_id, kontekst=kontekst)
 
 
 def generuj_jpk_v7m(

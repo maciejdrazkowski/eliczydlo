@@ -2568,6 +2568,55 @@ def test_rodzaj_usluga_w_zapisie_pozycji_przyjmuja_szablon_i_zaliczka_w_wierszu_
     assert pozycja.wartosc_netto == Decimal("200.00")
 
 
+def test_plan_podobnej_zapisuje_ilosc_i_cene_z_kropka_jako_dane():
+    """Ilość 1.500 i cena 6.459 w planie zapisane jako dane: kropka, bez przecinka. Przecinek jest tylko w formularzu
+    i tam go dokłada wystawienie z planu."""
+    pozycje = (
+        PozycjaFaktury(
+            nazwa="Stal", ilosc=Decimal("1.500"), jm="t", cena_netto=Decimal("6.459"), stawka_vat="23",
+        ),
+    )
+
+    wiersz = uslugi_kartoteka._wiersze_planu_z_pozycji(pozycje)[0]
+
+    assert wiersz["ilosc"] == "1.500"
+    assert wiersz["cena_netto"] == "6.459"
+
+
+def test_wystaw_z_planu_z_kropka_w_danych_liczy_ilosc_razy_cena(repo, capsys):
+    """Plan z pozycją 1.500 t po 6.459 zł netto, zapisaną z kropką, wystawia się z tymi wartościami. Czytnik formularza
+    odmawia kwoty z kropką i trzema cyframi po niej jako dwuznacznej (1.500, 6.459), więc bez zamiany na tekst
+    formularza wystawienie z planu by się nie udało. Ręcznie: 1,500 × 6,459 = 9,6885 zł netto."""
+    _baza_do_wystawienia(repo, capsys)
+    assert _uruchom(
+        repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01", "--jst", "nie", "--gv", "nie",
+    ) == 0
+    capsys.readouterr()
+    pozycja_planu = {
+        "nazwa": "Stal", "ilosc": "1.500", "jm": "t", "cena_netto": "6.459", "stawka_vat": "23",
+        "zalacznik_15": False, "towar_zal15": None,
+    }
+    polaczenie = sqlite3.connect(repo / "dane" / "k.db")
+    try:
+        polaczenie.execute("UPDATE plan_faktury SET pozycje = ? WHERE id = 1", (json.dumps([pozycja_planu]),))
+        polaczenie.commit()
+    finally:
+        polaczenie.close()
+
+    assert _uruchom(
+        repo, "faktury", "wystaw-z-planu", "--plan", "1", "--data-wystawienia", "2026-07-01", "--tryb", "offline",
+    ) == 0
+    pozycje = _zapytaj(
+        repo, "SELECT p.ilosc, p.cena_netto, p.wartosc_netto FROM pozycja_faktury_sprzedazy p "
+        "JOIN faktura_sprzedazy f ON f.id = p.faktura_id WHERE f.numer = 'FV/2026/2'",
+    )
+    assert len(pozycje) == 1
+    assert Decimal(pozycje[0]["ilosc"]) == Decimal("1.500")
+    assert Decimal(pozycje[0]["cena_netto"]) == Decimal("6.459")
+    # 1,500 × 6,459 = 9,6885 zł, po zaokrągleniu do grosza (ROUND_HALF_UP) 9,69 zł.
+    assert Decimal(pozycje[0]["wartosc_netto"]) == Decimal("9.69")
+
+
 def test_plan_podobnej_niesie_rodzaj_zal15_z_pozycji_zrodla():
     """Plan z faktury (`faktury podobna`) przepisuje rodzaj towar/usługa z pozycji źródła; brak rodzaju zostaje
     „nie podano”. Bez poprawki wiersz planu nie ma klucza `towar_zal15`, a rodzaj z faktury źródłowej przepada."""
