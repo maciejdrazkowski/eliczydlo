@@ -333,9 +333,6 @@ def _strona(
     wplaty, odm_wplat = odczyt_lub_odmowa(
         lambda: polecenia.pobierz_ewidencje_wplat(kon.cfg, kon.conn, rok, kontekst=kp)
     )
-    okresy_obrotowe, _odm_okresow = odczyt_lub_odmowa(
-        lambda: polecenia.pobierz_okresy_obrotowe(kon.cfg, kon.conn, kontekst=kp)
-    )
     pit36l, odm_pit36l = odczyt_lub_odmowa(
         lambda: polecenia.pobierz_dane_pit36l_roczny(kon.cfg, kon.conn, rok, kontekst=kp)
     )
@@ -372,7 +369,6 @@ def _strona(
         "skladka": _widok_skladki(kon, skladka, miesiac) if skladka is not None else None,
         "odm_skladki": odm_skladki,
         "wplaty": _widok_wplat(wplaty) if wplaty is not None else None,
-        "okresy_obrotowe": [{"id": o.okres_id, "etykieta": o.etykieta} for o in okresy_obrotowe or ()],
         "odm_wplat": odm_wplat,
         "pit36l": _widok_pit36l(pit36l) if pit36l is not None else None,
         "odm_pit36l": odm_pit36l,
@@ -469,7 +465,6 @@ def zapisz_wplate(
     okres: str = Form(""),
     kwota_wplaty: str = Form(""),
     uwagi: str = Form(""),
-    okres_obrotowy: str = Form(""),
     zlozone_bez_tej_wplaty: bool = Form(False),
 ) -> Response:
     """Zapis wpłaty podatku do ewidencji. Napisy idą PROSTO do usługi
@@ -477,8 +472,6 @@ def zapisz_wplate(
     wraca jako komunikat, a ewidencja zostaje bez zmian."""
     if not rodzaj.strip():
         raise HTTPException(status_code=400, detail="Wybierz rodzaj wpłaty.")
-    if okres_obrotowy.strip() and not okres_obrotowy.strip().isdigit():
-        raise HTTPException(status_code=400, detail="Zły numer okresu obrotowego.")
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
 
@@ -492,7 +485,6 @@ def zapisz_wplate(
                 kwota_wplaty,
                 uwagi,
                 kontekst=kon.kontekst(f"strona: zapis wpłaty {rodzaj.strip()} za okres {okres}"),
-                okres_obrotowy_id=int(okres_obrotowy) if okres_obrotowy.strip() else None,
                 zlozone_bez_tej_wplaty=zlozone_bez_tej_wplaty,
             )
             # `zdanie` niesie numer wpisu i rok, w którym wpis jest w ewidencji (te same słowa co okno i CLI).

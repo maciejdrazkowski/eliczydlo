@@ -219,13 +219,6 @@
             <input type="month" id="okres-wplaty" name="okres" value="{{ miesiac }}" required>
           </div>
           <div class="pole">
-            <label for="okres-obrotowy-wplaty">Okres obrotowy (zaliczka CIT za miesiąc na granicy okresów)</label>
-            <select id="okres-obrotowy-wplaty" name="okres_obrotowy">
-              <option value="">— bez wskazania —</option>
-              {% for o in okresy_obrotowe %}<option value="{{ o.id }}">{{ o.etykieta }}</option>{% endfor %}
-            </select>
-          </div>
-          <div class="pole">
             <label for="kwota-wplaty">Kwota (zł)</label>
             <input type="text" id="kwota-wplaty" name="kwota_wplaty" inputmode="decimal" required autocomplete="off">
           </div>

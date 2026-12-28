@@ -84,7 +84,17 @@ _RODZAJE_WPLAT_FORMULARZ = (
 )
 
 
-def _wiersz_propozycji(p: Any) -> dict[str, str]:
+def _okresy_propozycji(kon: Any, miesiac: str | None) -> tuple[Any, ...]:
+    """Okresy do wyboru dla propozycji z miesiąca `miesiac`, czytane tym samym adapterem co ekran CIT.
+    Gdy miesiąc jest nieznany albo nie dzieli granicy okresów, zwraca pustą krotkę."""
+    if not miesiac or miesiac == "nieznany":
+        return ()
+    return polecenia.okresy_zaliczki_cit_miesiaca(
+        kon.cfg, kon.conn, miesiac, kontekst=kon.kontekst("bank: okresy zaliczki CIT")
+    )
+
+
+def _wiersz_propozycji(p: Any, okresy: tuple[Any, ...]) -> dict[str, Any]:
     """Wiersz propozycji do szablonu: id, data, kwota, rodzaj, okres
     (może być nieznany), rodzaj wpłaty (może być „do wyboru") i pełne
     uzasadnienie — twarda cecha plus odczyt tytułu."""
@@ -98,6 +108,8 @@ def _wiersz_propozycji(p: Any) -> dict[str, str]:
         "rodzaj_wplaty": p.rodzaj_wplaty if p.rodzaj_wplaty is not None else "do wyboru",
         "uzasadnienie": p.uzasadnienie,
         "token": operacje.nowy_token(),
+        # Pole okresu obrotowego tylko przy księgach handlowych i miesiącu z dwoma okresami; pusta lista chowa pole.
+        "okresy": [{"id": o.okres_id, "etykieta": o.etykieta} for o in okresy],
     }
 
 
@@ -192,9 +204,6 @@ def _strona(
     pozycje, odmowa_pozycji = odczyt_lub_odmowa(
         lambda: polecenia.pobierz_nierozliczone_pozycje_wyciagu(kon.cfg, kon.conn, okres, kontekst=kontekst_polecenia)
     )
-    okresy_obrotowe, _odmowa_okresow = odczyt_lub_odmowa(
-        lambda: polecenia.pobierz_okresy_obrotowe(kon.cfg, kon.conn, kontekst=kon.kontekst("bank: okresy obrotowe"))
-    )
     propozycje, odmowa_propozycji = odczyt_lub_odmowa(
         lambda: polecenia.pobierz_propozycje_bankowe(
             kon.cfg, kon.conn, okres, kontekst=kon.kontekst("bank: propozycje wpisów")
@@ -272,7 +281,6 @@ def _strona(
         "pary_bez_roznicy": None,
         "roznice": None,
         "rodzaje_wplat": _RODZAJE_WPLAT_FORMULARZ,
-        "okresy_obrotowe": [{"id": o.okres_id, "etykieta": o.etykieta} for o in okresy_obrotowe or ()],
         "ksiegi_handlowe": dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg),
         "token_dopasuj": operacje.nowy_token(),
         "token_domknij": operacje.nowy_token(),
@@ -311,7 +319,9 @@ def _strona(
         ]
         kontekst["liczba_pozycji"] = str(len(pozycje))
     if propozycje is not None:
-        kontekst["propozycje"] = [_wiersz_propozycji(p) for p in propozycje]
+        kontekst["propozycje"] = [
+            _wiersz_propozycji(p, _okresy_propozycji(kon, p.okres)) for p in propozycje
+        ]
     if pominiete is not None:
         kontekst["pominiete"] = [
             {

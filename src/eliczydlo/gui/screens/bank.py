@@ -247,6 +247,8 @@ class _DialogZatwierdzeniaPropozycji(QDialog):
         for okres_obrotowy in okresy:
             self._okres_obrotowy.addItem(okres_obrotowy.etykieta, okres_obrotowy.okres_id)
         self._okres_obrotowy.setCurrentIndex(0)
+        # Pole pokazuje się tylko przy miesiącu dzielącym granicę okresów (lista z adaptera jest wtedy niepusta).
+        self._okres_obrotowy.setVisible(bool(okresy))
 
         etykieta_data = QLabel("Data wpłaty RRRR-MM-DD (pusta = z propozycji):")
         self._data = QLineEdit(propozycja.data_wplaty)
@@ -298,6 +300,7 @@ class _DialogZatwierdzeniaPropozycji(QDialog):
         uklad.addWidget(self._rodzaj)
         uklad.addWidget(etykieta_okres)
         uklad.addWidget(self._okres)
+        etykieta_okres_obrotowy.setVisible(bool(okresy))
         uklad.addWidget(etykieta_okres_obrotowy)
         uklad.addWidget(self._okres_obrotowy)
         uklad.addWidget(etykieta_data)
@@ -1145,7 +1148,7 @@ class EkranBank(QWidget):
             polecenia.pobierz_propozycje_bankowe,
             okres,
         )
-        self._kontekst.wyslij(self._watek, _POL_OKRESY_BANK, polecenia.pobierz_okresy_obrotowe)
+        self._kontekst.wyslij(self._watek, _POL_OKRESY_BANK, polecenia.okresy_zaliczki_cit_miesiaca, okres)
         self._kontekst.wyslij(
             self._watek,
             _POL_POMINIETE,

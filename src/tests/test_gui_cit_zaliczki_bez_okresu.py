@@ -188,3 +188,14 @@ def test_udane_wskazanie_czysci_wynik_zaliczki_i_czyta_liste_od_nowa(ekran, monk
 
     assert wyslane == [_POL_ZALICZKI_BEZ_OKRESU]
     assert ekran._przycisk_wskaz_okres.isEnabled() is False
+
+
+def test_formularz_wplaty_cit_pokazuje_okres_tylko_dla_miesiaca_granicy(ekran):
+    """Okno CIT dla spółki: w miesiącu, który dzieli granicę okresów, formularz wpłaty pokazuje wybór okresu
+    z dwoma okresami; w miesiącu w jednym okresie pola nie ma. Ręcznie: luty 2027 ma 2026/2027 i likwidację.
+    Na starym kodzie formularza wpłaty w oknie CIT nie ma, więc atrybut combo nie istnieje i test pada na błędzie."""
+    ekran._odswiez_formularz_wplaty_cit("2027-02")
+    assert ekran._pole_okres_obrotowy_wplaty_cit.isHidden() is False
+    assert ekran._pole_okres_obrotowy_wplaty_cit.count() == 3  # „— bez wskazania —” plus dwa okresy
+    ekran._odswiez_formularz_wplaty_cit("2027-03")
+    assert ekran._pole_okres_obrotowy_wplaty_cit.isHidden()

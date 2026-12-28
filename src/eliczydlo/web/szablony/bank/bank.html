@@ -280,13 +280,15 @@
                   <label for="ok-{{ p.id }}">{% if p.okres == "nieznany" %}Okres wpłaty RRRR-MM (wymagany: propozycja go nie podaje){% else %}Okres wpłaty RRRR-MM (puste = z propozycji, dziś: {{ p.okres }}){% endif %}</label>
                   <input type="text" id="ok-{{ p.id }}" name="okres" placeholder="RRRR-MM"{% if p.okres == "nieznany" %} required{% endif %}>
                 </div>
+                {% if p.okresy %}
                 <div class="pole">
                   <label for="ob-{{ p.id }}">Okres obrotowy (zaliczka CIT za miesiąc na granicy okresów)</label>
                   <select id="ob-{{ p.id }}" name="okres_obrotowy">
                     <option value="">— bez wskazania —</option>
-                    {% for o in okresy_obrotowe %}<option value="{{ o.id }}">{{ o.etykieta }}</option>{% endfor %}
+                    {% for o in p.okresy %}<option value="{{ o.id }}">{{ o.etykieta }}</option>{% endfor %}
                   </select>
                 </div>
+                {% endif %}
                 <div class="pole">
                   <label for="dw-{{ p.id }}">Data wpłaty (puste = z propozycji)</label>
                   <input type="date" id="dw-{{ p.id }}" name="data_wplaty">

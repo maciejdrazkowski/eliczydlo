@@ -110,7 +110,6 @@ _POL_PIT36L = "podatki_pit36l"
 _POL_ZAPISZ_PIT36L = "podatki_zapisz_pit36l"
 _POL_WPLATY_LISTA = "podatki_wplaty_lista"
 _POL_WPLATA_ZAPISZ = "podatki_wplata_zapisz"
-_POL_OKRESY_OBROTOWE = "podatki_okresy_obrotowe"
 _POL_WPLATA_USUN = "podatki_wplata_usun"
 _POL_WPLATA_PRZEKLASYFIKUJ = "podatki_wplata_przeklasyfikuj"
 _POL_PLATNOSCI = "podatki_platnosci"
@@ -593,7 +592,6 @@ class EkranPodatki(QWidget):
         # sąsiadować z rubrykami, na które wpisanie wpływa.
 
         self._wybor_rodzaju_wplaty = QComboBox()
-        self._wybor_okresu_obrotowego = QComboBox()
         self._pole_data_wplaty = QLineEdit()
         self._pole_data_wplaty.setPlaceholderText("RRRR-MM-DD (dzień przelewu)")
         self._pole_okres_wplaty = QLineEdit()
@@ -616,7 +614,6 @@ class EkranPodatki(QWidget):
         formularz_wplaty.addRow("Rodzaj:", self._wybor_rodzaju_wplaty)
         formularz_wplaty.addRow("Data przelewu:", self._pole_data_wplaty)
         formularz_wplaty.addRow("Za okres:", self._pole_okres_wplaty)
-        formularz_wplaty.addRow("Okres obrotowy:", self._wybor_okresu_obrotowego)
         formularz_wplaty.addRow("Kwota:", self._pole_kwota_wplaty)
         formularz_wplaty.addRow("Uwagi:", self._pole_uwagi_wplaty)
         formularz_wplaty.addRow("", self._potwierdzenie_zlozonego_wplaty)
@@ -785,7 +782,6 @@ class EkranPodatki(QWidget):
         router.zarejestruj(_POL_PIT36L, self._blad)
         router.zarejestruj(_POL_ZAPISZ_PIT36L, self._blad)
         router.zarejestruj(_POL_WPLATY_LISTA, self._blad)
-        router.zarejestruj(_POL_OKRESY_OBROTOWE, self._blad)
         router.zarejestruj(_POL_WPLATA_ZAPISZ, self._blad)
         router.zarejestruj(_POL_WPLATA_USUN, self._blad)
         router.zarejestruj(_POL_WPLATA_PRZEKLASYFIKUJ, self._blad)
@@ -1133,14 +1129,6 @@ class EkranPodatki(QWidget):
         self._tabela_platnosci.setRowCount(0)
         self._etykieta_platnosci_puste.setText(_ZDANIE_PLATNOSCI_NIEPOLICZONE)
 
-    def _pokaz_okresy_obrotowe(self, okresy) -> None:
-        # Pusty wybór to brak wskazania: usługa odmówi sama, gdy miesiąc dzieli granicę okresów.
-        self._wybor_okresu_obrotowego.clear()
-        self._wybor_okresu_obrotowego.addItem("— bez wskazania —", None)
-        for okres in okresy:
-            self._wybor_okresu_obrotowego.addItem(okres.etykieta, okres.okres_id)
-        self._wybor_okresu_obrotowego.setCurrentIndex(0)
-
     def _odswiez_wplaty(self) -> None:
         self._przycisk_odswiez_wplaty.setEnabled(False)
         self._kontekst.wyslij(
@@ -1149,7 +1137,6 @@ class EkranPodatki(QWidget):
             polecenia.pobierz_ewidencje_wplat,
             self._stan.rok_podatkowy,
         )
-        self._kontekst.wyslij(self._watek, _POL_OKRESY_OBROTOWE, polecenia.pobierz_okresy_obrotowe)
 
     def _zapisz_wplate(self) -> None:
         # Brak wybranego rodzaju nie jest cichym powrotem: pusty rodzaj idzie do usługi, która odmawia
@@ -1170,7 +1157,6 @@ class EkranPodatki(QWidget):
                 f"Zapis wpłaty: {self._wybor_rodzaju_wplaty.currentText()} "
                 f"za okres {self._pole_okres_wplaty.text()}"
             ),
-            okres_obrotowy_id=self._wybor_okresu_obrotowego.currentData(),
         )
 
     def _usun_wplate(self) -> None:
@@ -1387,8 +1373,6 @@ class EkranPodatki(QWidget):
         elif id_polecenia == _POL_WPLATY_LISTA:
             self._przycisk_odswiez_wplaty.setEnabled(True)
             self._pokaz_ewidencje_wplat(wynik)
-        elif id_polecenia == _POL_OKRESY_OBROTOWE:
-            self._pokaz_okresy_obrotowe(wynik)
         elif id_polecenia == _POL_WPLATA_ZAPISZ:
             self._przycisk_zapisz_wplate.setEnabled(True)
             self._pole_kwota_wplaty.clear()
