@@ -1070,3 +1070,122 @@ def test_pozostaly_z_kwartalnym_wierszem_sprzed_zakazu_liczy_zaliczki_miesieczni
     assert brak is None
     assert termin == (date(2027, 2, 20), "Zaliczka CIT za 2027-01 (narastająco)")
     assert skrzynka._termin_zaliczki_okresu(cfg, conn, okres, date(2027, 1, 10), date(2026, 12, 31)) == (None, None)
+
+
+# --- usunięcie błędnie wpisanej kartoteki CIT ---
+
+
+def _polaczenie_kartoteki(tmp_path: Path) -> sqlite3.Connection:
+    conn = db.polacz(tmp_path / "kartoteki.db")
+    db.migruj(conn)
+    return conn
+
+
+def _kartoteka(conn: sqlite3.Connection, *, od: date, status: str = "pozostaly") -> None:
+    uslugi_cit.ustal_profil(
+        conn,
+        obowiazuje_od=od,
+        status_podatnika=status,
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="test kartoteki",
+    )
+
+
+def _zakresy(conn: sqlite3.Connection) -> list[tuple[str, str | None]]:
+    return [
+        (str(w[0]), None if w[1] is None else str(w[1]))
+        for w in conn.execute("SELECT obowiazuje_od, obowiazuje_do FROM profil_cit ORDER BY obowiazuje_od")
+    ]
+
+
+def test_usuniecie_ostatniej_kartoteki_otwiera_poprzednia(tmp_path):
+    """Kartoteka od 2026-01-01 (status maly), potem od 2027-01-01 (pozostaly). Po poprzedniej dacie zakończenia
+    (31.12.2026) poprzednia kartoteka jest zamknięta. Usunięcie kartoteki od 2027 otwiera tę z 2026 z
+    `obowiazuje_do = NULL`, czyli wraca do stanu sprzed wpisu. Oczekiwane: jeden wiersz (2026-01-01, NULL).
+    Przed poprawką funkcji `usun_ostatni_profil` nie było, więc test pada na AttributeError."""
+    conn = _polaczenie_kartoteki(tmp_path)
+    _kartoteka(conn, od=date(2026, 1, 1), status="maly")
+    _kartoteka(conn, od=date(2027, 1, 1))
+    assert _zakresy(conn) == [("2026-01-01", "2026-12-31"), ("2027-01-01", None)]
+
+    podatki_cit.usun_ostatni_profil(conn)
+
+    assert _zakresy(conn) == [("2026-01-01", None)]
+
+
+def test_po_usunieciu_mozna_wpisac_kartoteke_od_wczesniejszego_dnia(tmp_path):
+    """Błędna kartoteka od 2027-01-01 blokuje wpis od 2026-01-01 (nowa musi zaczynać się po otwartej). Po jej
+    usunięciu wpis od 2026-01-01 przechodzi, a w tabeli zostaje jeden wiersz od 2026-01-01 bez końca.
+    Przed poprawką wpis od 2026 odmawiał, a usunięcia nie było."""
+    conn = _polaczenie_kartoteki(tmp_path)
+    _kartoteka(conn, od=date(2027, 1, 1))
+
+    with pytest.raises(NieprawidloweDaneError):
+        _kartoteka(conn, od=date(2026, 1, 1))
+
+    podatki_cit.usun_ostatni_profil(conn)
+    _kartoteka(conn, od=date(2026, 1, 1))
+
+    assert _zakresy(conn) == [("2026-01-01", None)]
+
+
+def test_usuniecie_bez_kartoteki_odmawia_kodem_brak(tmp_path):
+    """Pusta tabela `profil_cit`: nie ma czego usunąć, więc odmowa `podatki.cit_profil_brak`, nic nie zmienia."""
+    conn = _polaczenie_kartoteki(tmp_path)
+
+    with pytest.raises(PodatkiError) as blad:
+        podatki_cit.usun_ostatni_profil(conn)
+
+    assert blad.value.kod == "podatki.cit_profil_brak"
+    assert _zakresy(conn) == []
+
+
+def test_usuniecie_odmawia_gdy_okres_obrotowy_jest_zamkniety(tmp_path):
+    """Kartoteka od 2026-01-01, okres obrotowy 2026 (01.01–31.12.2026) zamknięty. Jego data końca nie jest przed
+    początkiem kartoteki, więc kartoteka należy do zamkniętego roku: odmowa `podatki.cit_profil_okres_zamkniety`,
+    kartoteka zostaje."""
+    conn = _polaczenie_kartoteki(tmp_path)
+    _kartoteka(conn, od=date(2026, 1, 1), status="maly")
+    conn.execute(
+        "INSERT INTO okres_obrotowy (id, nazwa, data_od, data_do, status) "
+        "VALUES (1, '2026', '2026-01-01', '2026-12-31', 'zamkniety')"
+    )
+    conn.commit()
+
+    with pytest.raises(PodatkiError) as blad:
+        podatki_cit.usun_ostatni_profil(conn)
+
+    assert blad.value.kod == "podatki.cit_profil_okres_zamkniety"
+    assert _zakresy(conn) == [("2026-01-01", None)]
+
+
+def test_usuniecie_odmawia_gdy_zawiadomienie_zaw_rd_ma_ten_sam_poczatek(tmp_path):
+    """Zawiadomienie ZAW-RD z `okres_od` = 2026-01-01 jest zapisane dla tej samej daty, co kartoteka. Wybór ryczałtu
+    jest związany z tym zawiadomieniem, więc odmowa `podatki.cit_profil_zaw_rd`, kartoteka zostaje."""
+    conn = _polaczenie_kartoteki(tmp_path)
+    _kartoteka(conn, od=date(2026, 1, 1), status="ryczalt")
+    conn.execute(
+        "INSERT INTO estonski_zawiadomienie (okres_od, data_zlozenia, status_stawki) "
+        "VALUES ('2026-01-01', '2026-01-20', 'rozpoczynajacy')"
+    )
+    conn.commit()
+
+    with pytest.raises(PodatkiError) as blad:
+        podatki_cit.usun_ostatni_profil(conn)
+
+    assert blad.value.kod == "podatki.cit_profil_zaw_rd"
+    assert _zakresy(conn) == [("2026-01-01", None)]
+
+
+def test_usuniecie_zapisuje_dziennik_z_dane_przed(tmp_path):
+    """Udane usunięcie zapisuje jedną operację `usuniecie_profilu_cit` w dzienniku z danymi kartoteki przed zmianą
+    (`dane_przed` zawiera datę początku i status). Przed poprawką wpisu nie było."""
+    conn = _polaczenie_kartoteki(tmp_path)
+    _kartoteka(conn, od=date(2027, 1, 1))
+
+    podatki_cit.usun_ostatni_profil(conn)
+
+    (ile,) = conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'usuniecie_profilu_cit'"
+    ).fetchone()
+    assert ile == 1
