@@ -108,6 +108,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "lista_umow_placowych",
         "lista_znacznikow_niepelnosprawnosci",
         "dane_zgloszenia_osoby_stan",
+        "adres_podatnika_stan",
         "lista_umow",
         "lista_pozycji_kartoteki",
         "lista_szablonow_cyklicznych",

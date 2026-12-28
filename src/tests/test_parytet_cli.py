@@ -180,6 +180,11 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "przed zmianą, żeby pusty formularz nie skasował adresów. CLI `place osoba dane` zapisuje podane pola i nie "
         "ma formularza do wczytania"
     ),
+    ("eliczydlo.uslugi.place", "adres_podatnika_stan"): (
+        "odczyt zapisanego adresu podatnika jako tekstów formularza (SELECT); okno i strona wczytują go przed "
+        "zmianą, żeby pusty formularz nie skasował adresu. CLI `place pit11-adres` zapisuje podane pola i nie "
+        "ma formularza do wczytania"
+    ),
     ("eliczydlo.uslugi.ksiegi", "pola_podpisu"): _POLA_FORMULARZA,
     ("eliczydlo.uslugi.ksiegi", "pola_tekstow"): _POLA_FORMULARZA,
     ("eliczydlo.uslugi.backup", "powod_wysylki_plikow"): (

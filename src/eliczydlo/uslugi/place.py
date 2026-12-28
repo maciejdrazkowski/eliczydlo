@@ -1718,6 +1718,29 @@ def zapisz_dane_zgloszenia_osoby(
         )
 
 
+def adres_podatnika_stan(conn: sqlite3.Connection, *, pesel_tekst: str) -> dict[str, str]:
+    """Zapisany adres podatnika jako teksty do formularza, z kluczami jak parametry `ustaw_adres_podatnika`.
+    Brak wartości to pusty tekst. Okno i strona wczytują go przed zmianą, żeby pusty formularz nie skasował adresu."""
+    pesel = kartoteka.sprawdz_pesel(pesel_tekst)
+    osoba = kartoteka.znajdz_osobe(conn, pesel)
+    if osoba is None:
+        raise NieprawidloweDaneError("Nie ma takiej osoby w kartotece.", kod="place.osoba")
+    stan = place_pit11.adres_osoby(conn, osoba[0])
+    adres = stan.adres
+    wartosci = {
+        "miejscowosc": adres.miejscowosc if adres else None,
+        "kod_pocztowy": adres.kod_pocztowy if adres else None,
+        "kod_urzedu": stan.kod_urzedu,
+        "wojewodztwo": adres.wojewodztwo if adres else None,
+        "powiat": adres.powiat if adres else None,
+        "gmina": adres.gmina if adres else None,
+        "ulica": adres.ulica if adres else None,
+        "nr_domu": adres.nr_domu if adres else None,
+        "nr_lokalu": adres.nr_lokalu if adres else None,
+    }
+    return {klucz: "" if wartosc is None else str(wartosc) for klucz, wartosc in wartosci.items()}
+
+
 def dane_zgloszenia_osoby_stan(conn: sqlite3.Connection, *, pesel_tekst: str) -> dict[str, str]:
     """Zapisane dane do zgłoszenia osoby jako teksty do formularza (kolumny bez PESEL-u). Brak wartości to pusty tekst.
     Okno i strona wczytują je przed zmianą, żeby pusty formularz nie skasował zapisanych adresów."""
@@ -8958,6 +8981,11 @@ def _opcjonalne(tekst: str | None) -> str | None:
     return tekst.strip()
 
 
+def _pole_adresu(podane: str | None, zapisane: str | None) -> str | None:
+    """Pole pominięte (None) zostaje zapisane, pusty tekst je czyści, inny tekst zastępuje zapisany."""
+    return zapisane if podane is None else _opcjonalne(podane)
+
+
 def ustaw_adres_podatnika(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -8990,15 +9018,16 @@ def ustaw_adres_podatnika(
     if not re.fullmatch(r"[0-9]{2}-[0-9]{3}", kod_pocztowy):
         raise NieprawidloweDaneError("Kod pocztowy ma postać 00-000.", kod="place.adres")
     kod = _kod_urzedu(cfg, kod_urzedu)
+    zapisany = place_pit11.adres_osoby(conn, osoba_id).adres
     adres = podatki_pit11.Adres(
         miejscowosc=miejscowosc,
         kod_pocztowy=kod_pocztowy,
-        wojewodztwo=_opcjonalne(wojewodztwo),
-        powiat=_opcjonalne(powiat),
-        gmina=_opcjonalne(gmina),
-        ulica=_opcjonalne(ulica),
-        nr_domu=_opcjonalne(nr_domu),
-        nr_lokalu=_opcjonalne(nr_lokalu),
+        wojewodztwo=_pole_adresu(wojewodztwo, zapisany.wojewodztwo if zapisany else None),
+        powiat=_pole_adresu(powiat, zapisany.powiat if zapisany else None),
+        gmina=_pole_adresu(gmina, zapisany.gmina if zapisany else None),
+        ulica=_pole_adresu(ulica, zapisany.ulica if zapisany else None),
+        nr_domu=_pole_adresu(nr_domu, zapisany.nr_domu if zapisany else None),
+        nr_lokalu=_pole_adresu(nr_lokalu, zapisany.nr_lokalu if zapisany else None),
     )
     with operacja(conn, kontekst), transakcja(conn):
         place_pit11.zapisz_adres(conn, osoba_id, adres, kod)

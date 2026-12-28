@@ -656,6 +656,7 @@ def test_odnotowanie_dra_kedu_ma_swoje_wywolanie_w_cli():
         ("rozrachunki_i_zapisy", "odczyt_lokalny"),
         ("pobierz_stan_kopii", "odczyt_serwera"),
         ("dane_zgloszenia_osoby_stan", "odczyt_lokalny"),
+        ("adres_podatnika_stan", "odczyt_lokalny"),
         ("pobierz_dane_firmy", "odczyt_serwera"),
         ("zamknij_rok", "zapis"),
         ("wystaw_fakture_z_formularza", "zapis"),

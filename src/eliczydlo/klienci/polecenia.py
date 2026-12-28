@@ -7648,6 +7648,17 @@ def dane_zgloszenia_osoby_stan(
     return uslugi_place.dane_zgloszenia_osoby_stan(conn, pesel_tekst=pesel_tekst)
 
 
+def adres_podatnika_stan(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pesel_tekst: str,
+) -> dict[str, str]:
+    """Zapisany adres podatnika jako teksty do formularza: okno i strona wczytują go przed zmianą."""
+    return uslugi_place.adres_podatnika_stan(conn, pesel_tekst=pesel_tekst)
+
+
 def zapisz_dane_zgloszenia_osoby(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
