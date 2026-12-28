@@ -3492,12 +3492,13 @@ def _korekta_czeka(conn: sqlite3.Connection, okres: str, *, kwartalna: bool) -> 
     tabela_deklaracji = "jpk_v7k_deklaracja" if kwartalna else "jpk_v7m_deklaracja"
     tabela_wysylki = "jpk_v7k_wysylka" if kwartalna else "jpk_v7m_wysylka"
     warunek = zlozenia_model.WARUNEK_JPK_V7K if kwartalna else zlozenia_model.WARUNEK_JPK
+    # Odrzucona próba nie jest wysyłką przyjętą: porównujemy z ostatnią nieodrzuconą.
     wysylka = conn.execute(
         f"SELECT status, wyslano_ts FROM {tabela_wysylki} WHERE okres = ? AND srodowisko = 'prod' "
-        "ORDER BY id DESC LIMIT 1",
+        "AND status <> 'odrzucone' ORDER BY id DESC LIMIT 1",
         (okres,),
     ).fetchone()
-    if wysylka is None or wysylka[0] == "odrzucone" or not wysylka[1]:
+    if wysylka is None or not wysylka[1]:
         return False
     deklaracja = conn.execute(
         f"SELECT sciezka_xml, wygenerowano_ts FROM {tabela_deklaracji} WHERE okres = ?", (okres,)
@@ -3593,8 +3594,9 @@ def _pozycja_jpk_vat(
             "jest zarejestrowana; dopóki ten wiersz nie ma `zakonczono_ts`, program nie "
             "wyśle deklaracji drugi raz."
         )
-    elif korekta:
+    elif korekta and (wiersz is None or wiersz["status"] != "odrzucone"):
         # Przyjęta wysyłka za okres nie zamyka już sprawy: nowszy XML korekty czeka na własną wysyłkę.
+        # Gdy ostatni wiersz jest odrzucony, o wysyłce decyduje gałąź odrzucenia niżej.
         etapy = (
             etap_walidacji,
             EtapWysylki("Zatwierdzenie", "oczekuje", ""),
