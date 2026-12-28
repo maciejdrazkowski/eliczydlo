@@ -77,7 +77,7 @@ def test_widok_pokazuje_biezacy_podmiot_i_liste_z_rejestru(klient, konto, csrf_s
     tekst = tekst_widoczny(strona.text)
     assert "Firma JDG" in tekst and NIP_TESTOWY in tekst and "KPiR" in tekst
     assert "Firma Spolka" in tekst and NIP_TESTOWY_SPOLKA in tekst
-    assert tekst.count("bieżący") == 1 and 'href="/ksiegi/dziennik"' not in strona.text
+    assert tekst.count("bieżący") == 1 and not re.search(r'href="/ksiegi/dziennik[?"]', strona.text)
     assert f'name="entity_id" value="{NIP_TESTOWY_SPOLKA}"' in strona.text
     assert f'name="entity_id" value="{NIP_TESTOWY}"' not in strona.text
 

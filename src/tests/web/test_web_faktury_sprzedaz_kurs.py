@@ -40,4 +40,6 @@ def test_kurs_sprzedazy_zleca_zadanie_w_kolejce(klient, csrf_sesji, baza_ksiegow
 
 def test_faktura_w_zlotych_nie_ma_przycisku_kursu(klient, csrf_sesji, baza_ksiegowa):
     fid = _abonament(baza_ksiegowa, waluta="PLN")
-    assert f'action="/faktury-sprzedaz/{fid}/kurs"' not in klient.get(f"/faktury-sprzedaz/{fid}?rok=2026").text
+    tekst = klient.get(f"/faktury-sprzedaz/{fid}?rok=2026").text
+    # `[?"]` łapie adres bez zapytania i z `?okres=`, bo formularz kursu teraz je niesie.
+    assert not re.search(rf'action="/faktury-sprzedaz/{fid}/kurs[?"]', tekst)

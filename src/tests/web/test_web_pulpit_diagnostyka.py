@@ -5,6 +5,8 @@ bazy, biała lista) mają własne testy w `test_web_operacje.py`."""
 
 from __future__ import annotations
 
+import re
+
 import ast
 import dataclasses
 from datetime import date
@@ -251,10 +253,10 @@ def test_pulpit_kroki_procesu_to_nawigacja_do_ekranow_ktore_juz_sa(klient, csrf_
     zarejestrowane = {wpis.ekran.klucz: wpis.ekran.sciezka for wpis in klient.app.state.rejestr}
     for etykieta, klucz in pulpit.KROKI:
         if klucz in zarejestrowane and ekrany.dostepny(ekrany_gui.ekran(klucz).tor, ustawienia.cfg):
-            assert f'href="{zarejestrowane[klucz]}"' in html
+            assert re.search(rf'href="{re.escape(zarejestrowane[klucz])}\?okres=[0-9]{{4}}-[0-9]{{2}}"', html)
             assert f"{etykieta} (wkrótce na stronie)" not in tekst
         else:
-            assert f'href="/{klucz}"' not in html
+            assert not re.search(rf'href="/{re.escape(klucz)}[?"]', html)
             assert f"{etykieta} (wkrótce na stronie)" in tekst
 
 

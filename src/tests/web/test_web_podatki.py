@@ -244,7 +244,7 @@ def test_zrodla_regul_skladki_sa_na_stronie(klient, csrf_sesji, ustawienia, baza
 def test_ekran_podatkow_nie_istnieje_dla_ksiag_handlowych(klient, csrf_sesji):
     assert klient.get("/podatki").status_code == 404
     assert klient.post("/podatki/wplata", data=_wplata(csrf_sesji)).status_code == 404
-    assert 'href="/podatki"' not in klient.get("/").text
+    assert not re.search(r'href="/podatki[?"]', klient.get("/").text)
 
 
 def test_okres_i_rok_poza_zakresem_to_400(klient, csrf_sesji):
