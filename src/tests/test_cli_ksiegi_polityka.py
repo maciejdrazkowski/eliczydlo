@@ -114,3 +114,41 @@ def test_konto_emerytalne_z_analityka_405_zapisuje(spolka_z_okresem: Path) -> No
 
 def test_konto_emerytalne_spoza_planu_kont_odmawia(spolka_z_okresem: Path, capsys) -> None:
     _odmowa_ustal(spolka_z_okresem, capsys, "nie ma w planie kont", "--konto-emerytalne", "405.EMRE")
+
+
+def test_obroty_na_dzien_poza_okresem_odmawia_komunikatem(spolka_z_okresem: Path, capsys) -> None:
+    """Dzień 1.02.2028 leży poza okresem 2027. Odmowa idzie jako `BŁĄD:` i kod 1, bez śladu
+    stosu. Przed poprawką `ValueError` wylatuje z `main`, bo łapany jest tylko błąd programu."""
+    assert main([
+        "--config", str(spolka_z_okresem), "ksiegi", "obroty", "--okres", "1", "--na-dzien", "2028-02-01",
+    ]) == 1
+    wyjscie = capsys.readouterr().out
+    assert wyjscie.startswith("BŁĄD: ")
+    assert "leży poza okresem obrotowym „2027”" in wyjscie
+
+
+def test_ksieguj_z_data_zaksiegowania_przed_operacja_odmawia(spolka_z_okresem: Path, capsys) -> None:
+    """Data księgowania 9.03.2027 wypada przed datą operacji 10.03.2027. Odmowa jak wyżej,
+    dekret nie powstaje."""
+    assert main([
+        "--config", str(spolka_z_okresem), "ksiegi", "dekret", "ksieguj",
+        "--data-operacji", "2027-03-10", "--data-ksiegowania", "2027-03-09",
+        "--opis", "Faktura sprzedaży 1/2027",
+        "--pozycja", "100:Wn:100,00", "--pozycja", "700:Ma:100,00",
+    ]) == 1
+    wyjscie = capsys.readouterr().out
+    assert wyjscie.startswith("BŁĄD: ")
+    assert "wcześniejsza niż data operacji" in wyjscie
+
+
+def test_pozycja_bez_kwoty_odmawia_komunikatem(spolka_z_okresem: Path, capsys) -> None:
+    """Pozycja „100:Wn” nie ma kwoty, więc parser odmawia zanim cokolwiek trafi do dekretu."""
+    assert main([
+        "--config", str(spolka_z_okresem), "ksiegi", "dekret", "ksieguj",
+        "--data-operacji", "2027-03-10", "--data-ksiegowania", "2027-03-10",
+        "--opis", "Faktura sprzedaży 1/2027",
+        "--pozycja", "100:Wn", "--pozycja", "700:Ma:100,00",
+    ]) == 1
+    wyjscie = capsys.readouterr().out
+    assert wyjscie.startswith("BŁĄD: ")
+    assert "nie ma formatu KONTO:STRONA:KWOTA" in wyjscie

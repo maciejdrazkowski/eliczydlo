@@ -328,7 +328,7 @@ def _config_do_wyslania(cfg: Konfiguracja) -> str:
             + ", ".join(sekrety)
             + "), więc nie jedzie na laptop. Przenieś wartości do poświadczeń serwera.",
         )
-    return cfg.plik_config.read_bytes().decode("utf-8")
+    return cfg.plik_config.read_bytes().decode("utf-8-sig")
 
 
 # --- żądanie ----------------------------------------------------------------

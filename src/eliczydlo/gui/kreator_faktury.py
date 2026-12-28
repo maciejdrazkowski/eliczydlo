@@ -118,7 +118,7 @@ from eliczydlo.klienci.formularze_faktury import (
 from eliczydlo.klienci.wykonawca_zdalny import KOD_COMMAND_ID_ZREALIZOWANY, KOD_KOPIA_NIEAKTUALNA
 from eliczydlo.klienci.zdalny_klient import OdmowaSerweraError
 from eliczydlo.oss.model import OssPozycja
-from eliczydlo.uslugi.faktury import WynikWystawieniaIZaksiegowania, zastrzezenie_po_wysylce
+from eliczydlo.uslugi.faktury import WynikWystawieniaIZaksiegowania, tresc_wystawienia, zastrzezenie_po_wysylce
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 
 _POL_SZKIC = "kreator_szkic"
@@ -1586,7 +1586,7 @@ class KreatorFakturyDialog(QDialog):
         QMessageBox.information(
             self,
             "Faktura wystawiona",
-            self._tresc_wystawienia(str(numer), str(dane.get("status") or "offline"), dane.get("nr_ksef")),
+            tresc_wystawienia(str(numer), str(dane.get("status") or "offline"), dane.get("nr_ksef")),
         )
         self.faktura_wystawiona.emit()
         self.accept()
@@ -1624,16 +1624,6 @@ class KreatorFakturyDialog(QDialog):
         self._zdejmij_stan_nierozstrzygniety_po_potwierdzeniu()
         self._etykieta_siec.setText(_ZDANIE_WYSTAWIONA_BEZ_NUMERU)
         self.faktura_wystawiona.emit()
-
-    @staticmethod
-    def _tresc_wystawienia(numer: str, status: str, nr_ksef: object) -> str:
-        # Status `wyslana` to tryb online bez numeru jeszcze: sesja przyjęta, numer w drodze. Nie wolno
-        # wtedy pisać o trybie offline, bo użytkownik wystawiłby fakturę drugi raz.
-        brak = "(brak — wysłana, numeru jeszcze brak, nie wysyłaj ponownie)" if status == "wyslana" else "(brak — tryb offline)"
-        return (
-            f"Wystawiono fakturę {numer} — status: {status}.\n"
-            f"Numer KSeF: {nr_ksef or brak}"
-        )
 
     def _stan_polecenia_blad(self, token: object, wyjatek: object) -> None:
         if token != _POL_STAN_POLECENIA or self._nierozstrzygniete is None:
@@ -1767,7 +1757,7 @@ class KreatorFakturyDialog(QDialog):
 
     def _pokaz_sukces(self, wynik) -> None:
         wystawienie = wynik.wystawienie
-        tresc = self._tresc_wystawienia(wystawienie.numer, wystawienie.status, wystawienie.nr_ksef)
+        tresc = tresc_wystawienia(wystawienie.numer, wystawienie.status, wystawienie.nr_ksef)
         QMessageBox.information(self, "Faktura wystawiona", tresc)
         #: `ostrzezenia_bialej_listy` jedzie w `WynikWystawienia` od
         # (usunięty stamtąd `print` — domenowa warstwa nie ma
