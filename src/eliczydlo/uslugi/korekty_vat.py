@@ -151,14 +151,20 @@ def _zakup_z_rejestru(conn: sqlite3.Connection, faktura_zakupu_id: int) -> sqlit
 
 
 def _vat_zakupu_pln(conn: sqlite3.Connection, zakup: sqlite3.Row) -> Decimal:
-    """VAT zakupu w złotych (kurs VAT dla faktury w walucie). Kwoty w walucie obcej nie są złotymi."""
-    return rv.netto_i_vat_zakupu_pln(conn, zakup["faktura_zakupu_id"])[1]
+    """VAT zakupu w złotych (kurs VAT dla faktury w walucie) razem z VAT zaksięgowanych korekt tego środka.
+    Kwoty w walucie obcej nie są złotymi."""
+    faktura_id = zakup["faktura_zakupu_id"]
+    return rv.netto_i_vat_zakupu_pln(conn, faktura_id)[1] + rv.korekty_srodka_w_zlotych(conn, faktura_id)[1]
 
 
 def _wartosc_poczatkowa(conn: sqlite3.Connection, zakup: sqlite3.Row) -> Decimal:
     """Wartość początkowa środka trwałego: netto plus VAT nieodliczony (art. 22g ust. 3 PIT), oba w złotych.
     To ją porównuje art. 91 ust. 7a z progiem 15 000 zł, a nie samo netto."""
-    netto, vat = rv.netto_i_vat_zakupu_pln(conn, zakup["faktura_zakupu_id"])
+    faktura_id = zakup["faktura_zakupu_id"]
+    netto, vat = rv.netto_i_vat_zakupu_pln(conn, faktura_id)
+    netto_korekt, vat_korekt = rv.korekty_srodka_w_zlotych(conn, faktura_id)
+    netto += netto_korekt
+    vat += vat_korekt
     nieodliczony = rv.vat_nieodliczony(
         vat,
         zakup["prawo_do_odliczenia"],
@@ -3718,7 +3724,8 @@ def _korekty_proporcji_srodkow(
         for r in conn.execute(
             "SELECT r.faktura_zakupu_id FROM rejestr_vat_zakup r "
             "LEFT JOIN rejestr_vat_pojazd p ON p.faktura_zakupu_id = r.faktura_zakupu_id "
-            "WHERE r.srodek_trwaly = 1 AND r.anulowany_powod IS NULL AND ("
+            "WHERE r.srodek_trwaly = 1 AND r.anulowany_powod IS NULL "
+            "AND r.faktura_zakupu_id NOT IN (SELECT f.id FROM faktura_zakupu f WHERE f.rodzaj_faktury IN ('KOR', 'KOR_ROZ')) AND ("
             "(r.prawo_do_odliczenia = 'czesciowe' AND r.podstawa_czesciowego IN ('art90', 'szacunek_ust8', 'pojazd_86a')) "
             "OR (p.faktura_zakupu_id IS NOT NULL AND r.prawo_do_odliczenia IN ('czesciowe', 'pelne', 'brak'))) "
             "ORDER BY r.faktura_zakupu_id"
