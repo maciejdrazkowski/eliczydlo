@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import tomlkit
 
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
@@ -54,6 +55,9 @@ def _cfg(tmp_path: Path, forma_prawna: str = "jdg", nip: str = NIP_TESTOWY) -> K
         "jpk": {},
         "backup": {"zrzuty_katalog_lokalny": "dane/backup"},
     }
+    # Program nie startuje bez `config.toml` na dysku (`aplikacja.py` czyta go pierwszy), więc scena zapisuje ten
+    # sam plik. Bez niego ekran firmy przy otwarciu okna zgłasza „konfiguracja.nieczytelny”.
+    (tmp_path / "config.toml").write_text(tomlkit.dumps(dane), encoding="utf-8")
     return Konfiguracja(katalog_glowny=tmp_path, dane_surowe=dane)
 
 
