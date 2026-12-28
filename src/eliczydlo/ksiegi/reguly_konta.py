@@ -223,8 +223,11 @@ def historia_sprzedawcow(conn: sqlite3.Connection) -> dict[str, HistoriaKonta]:
             continue
         faktura = faktury.get(int(w["faktura_id"]))
         if faktura is None:
+            prawo = str(w["prawo"])
             proporcja = w["proporcja"]
-            podstawa = w["podstawa"]
+            # Źródło proporcji należy tylko do odliczenia częściowego (tak jak w `zapisz_regule`), więc przy innym prawie
+            # historia go nie przenosi.
+            podstawa = w["podstawa"] if prawo == "czesciowe" else None
             faktura = faktury[int(w["faktura_id"])] = _FakturaZakupu(
                 nip=str(w["nip"]),
                 netto=Decimal(str(w["netto"])),
@@ -232,7 +235,7 @@ def historia_sprzedawcow(conn: sqlite3.Connection) -> dict[str, HistoriaKonta]:
                 konta=set(),
                 decyzja=(
                     konto.numer,
-                    cast(PrawoDoOdliczenia, str(w["prawo"])),
+                    cast(PrawoDoOdliczenia, prawo),
                     None if proporcja is None else Decimal(str(proporcja)),
                     None if podstawa is None else cast(PodstawaCzesciowego, str(podstawa)),
                 ),
