@@ -136,9 +136,21 @@ def test_punkt_4_wpis_przez_prog_odmawia_bez_zapisu(baza):
     assert _liczba_wierszy(conn) == 1
 
 
-def test_punkt_4_wpis_wsteczny_przed_pozniejszym_odmawia(baza):
+def test_punkt_4_wpis_wsteczny_pod_progiem_przyjmuje_stawke_niska(baza):
+    # Ręcznie: 1000 zł w czerwcu i 1000 zł w marcu to 2000 zł w roku, pod progiem 100 000 zł. Oba wiersze
+    # idą po 8,5 %, bo suma roku nie przekracza progu. Odmowa przy takiej kwocie byłaby błędem.
     cfg, conn = baza
     _wpisz(cfg, conn, data=date(2026, 6, 1), kwota="1000", punkt="4", dowod="FV/a")
+    wsteczny = _wpisz(cfg, conn, data=date(2026, 3, 1), kwota="1000", punkt="4", dowod="FV/b")
+    assert wsteczny.stawka_procent == "8.5"
+    assert _liczba_wierszy(conn) == 2
+
+
+def test_punkt_4_wpis_wsteczny_ponad_prog_odmawia(baza):
+    # Ręcznie: 100 000 zł w czerwcu i 1000 zł w marcu to 101 000 zł w roku, ponad próg. Wpis w marcu zmieniłby
+    # stawkę czerwcowego wiersza, więc odmawiamy.
+    cfg, conn = baza
+    _wpisz(cfg, conn, data=date(2026, 6, 1), kwota="100000", punkt="4", dowod="FV/a")
     with pytest.raises(NieprawidloweDaneError) as blad:
         _wpisz(cfg, conn, data=date(2026, 3, 1), kwota="1000", punkt="4", dowod="FV/b")
     assert blad.value.kod == "ryczalt.pkt_4_kolejnosc"
