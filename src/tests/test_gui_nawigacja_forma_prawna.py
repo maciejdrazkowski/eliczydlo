@@ -180,8 +180,7 @@ def test_nawigacja_spolki_nie_ma_pozycji_kpir(qtbot, dwie_formy, pomost_zadan):
     KPiR-owych ani nie udaje ich obsługi.
 
     Mierzone na ETYKIETACH paska bocznego, czyli na tym, co widzi
-    właściciel — a nie na samej strukturze `uslugi.nawigacja.MENU`, którą osobno
-    sprawdza `test_grupy_nawigacji_filtruja_po_rodzaju_ksiegi`."""
+    właściciel — a nie na samej strukturze `uslugi.nawigacja.MENU`."""
     _jdg, spolka, _rejestr = dwie_formy
     okno, watek = _okno(qtbot, pomost_zadan, spolka)
     try:
