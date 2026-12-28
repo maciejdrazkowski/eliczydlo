@@ -239,6 +239,12 @@ def dodaj_konto(
                 "konto syntetyczne — analityka bez niego nie doliczy się do "
                 "żadnego zestawienia.", kod="ksiegi.konto_nieznane"
             )
+        if konto(conn, pelny) is not None:
+            raise KsiegiError(
+                f"Konto „{pelny}” jest już w planie kont. Drugie konto o tym samym "
+                "numerze nie może powstać.",
+                kod="ksiegi.konto_istnieje",
+            )
         cur = conn.execute(
             """
             INSERT INTO konto (
