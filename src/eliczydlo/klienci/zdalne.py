@@ -348,6 +348,11 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         "pobierz_podsumowanie_zamkniecia",
         # Lista dat zdarzeń z numerami wpisów do wycofania: numer ma być ten sam, który widzi serwer.
         "zdarzenia_podmiotu_z_id",
+        # Sytuacje liczą zaległości (XML zakupów i faktur leżą na serwerze) i skrzynkę pracy
+        # (certyfikat KSeF w sekretach serwera); kopia laptopa tych plików i sekretów nie ma.
+        "pobierz_sytuacje",
+        "pobierz_karte_sytuacji",
+        "katalog_sytuacji",
         # Próba wysyłki leży w bazie serwera; w kopii okna mogłoby jej jeszcze nie być.
         "otwarte_proby_wysylki_jpk",
         # Skrzynka czyta certyfikat KSeF z katalogu sekretów serwera; kopia laptopa sekretów nie ma,
