@@ -895,3 +895,52 @@ def test_odmowa_korekty_importu_zdejmuje_zaslone_i_przycisk_dziala_dalej(
             "SELECT COUNT(*) FROM faktura_zakupu WHERE koryguje_faktura_zakupu_id IS NOT NULL"
         ).fetchone()[0],
     ) == 0
+
+
+def test_udany_zapis_noty_pokazuje_wynik_i_odswieza_liste(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """Nota −200,00 zł do importu 1000,00 zł z 8.09.2026, przyczyna „pozostałe”. Po udanym zapisie okno pokazuje
+    komunikat z miesiącem KPiR i okresem VAT (oba 2026-09), a lista odświeża się, żeby nota była widoczna."""
+    from eliczydlo.gui import dialogi_ksef as dialogi_ksef_modul
+
+    cfg, watek, sciezka_bazy = watek_gotowy
+    _zapisz_profil_vat_czynny(sciezka_bazy)
+    ekran, _otwarte = _ekran_z_oknem(qtbot, cfg, watek, pomost_zadan, monkeypatch, z_kursem=True)
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy,
+        timeout=5000,
+        check_params_cb=lambda id_p, _w: id_p == _POL_ZAGRANICZNY,
+    ):
+        ekran._przycisk_zagraniczny.click()
+    qtbot.waitUntil(
+        lambda: [w[0] for w in pomost_zadan.wyniki].count("faktury_zakupu_lista") >= 2,
+        timeout=5000,
+    )
+    ekran._tabela.selectRow(0)
+
+    def _exec(self) -> QDialog.DialogCode:
+        self._numer.setText("NOTA-OK")
+        self._data_wystawienia.setText("2026-09-20")
+        self._data_otrzymania.setText("2026-09-20")
+        self._data_przyczyny.setText("2026-09-08")
+        self._przyczyna.setCurrentIndex(1)
+        self._kwota.setText("-200,00")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(dialogi_ksef_modul.KorektaImportuUslugDialog, "exec", _exec)
+    odswiezenia = []
+    monkeypatch.setattr(ekran, "odswiez", lambda *a, **k: odswiezenia.append(1))
+
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy,
+        timeout=5000,
+        check_params_cb=lambda id_p, _w: id_p == _POL_KOREKTA_IMPORTU,
+    ):
+        ekran._korekta_importu()
+
+    informacje = [o for o in zapadka_okien_bledu.statyczne if o.metoda == "information"]
+    assert len(informacje) == 1
+    assert "2026-09" in informacje[0].tekst
+    assert "NOTA-OK" in informacje[0].tekst or "korekt" in informacje[0].tekst.lower()
+    assert odswiezenia == [1]
