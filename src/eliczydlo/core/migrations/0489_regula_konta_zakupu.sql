@@ -1,4 +1,4 @@
--- Migracja 0487: reguła konta kosztu zakupu dla spółki z o.o. (księgi handlowe).
+-- Migracja 0489: reguła konta kosztu zakupu dla spółki z o.o. (księgi handlowe).
 --
 -- Reguła `regula_zakupu` (migracja 0061) zna tylko kolumny KPiR. Spółka księguje na kontach
 -- planu kont, więc bez konta reguła nie mogłaby wskazać pozycji dekretu. Jedna reguła na

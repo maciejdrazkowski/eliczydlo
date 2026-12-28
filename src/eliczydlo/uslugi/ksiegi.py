@@ -104,6 +104,7 @@ from eliczydlo.ksiegi.rozrachunki import (
 )
 from eliczydlo.rejestr_vat.model import PodstawaCzesciowego, PrawoDoOdliczenia
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -531,6 +532,14 @@ def dodaj_regule_konta(
 ) -> int:
     """Zapisuje regułę konta kosztu zakupu spółki. Reguła podpowiada przy dekretacji i nigdy nie księguje sama."""
     uslugi_ksiegi_dokumenty.wymagaj_ksiegi_handlowe(cfg)
+    # Spółka bez prawa do odliczenia (zwolnienie, brak rejestracji VAT) może mieć tylko „brak”: reguła z
+    # odliczeniem podpowiadałaby VAT wbrew art. 88 ust. 4 ustawy o VAT. Status bierze się z dnia dzisiejszego.
+    if prawo != "brak" and uslugi_zwolnienie_vat.prawo_domyslne_zakupu(cfg, conn, _dzis()) == "brak":
+        raise KsiegiError(
+            "Spółka nie ma prawa do odliczenia VAT (zwolnienie albo brak rejestracji), więc reguła konta może "
+            "mieć tylko prawo „brak”.",
+            kod="ksiegi.regula_konta_odliczenie",
+        )
     with operacja(conn, kontekst), transakcja(conn):
         regula_id = ksiegi_reguly_konta.wstaw(
             conn,

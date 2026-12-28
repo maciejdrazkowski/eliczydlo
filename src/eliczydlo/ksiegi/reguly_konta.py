@@ -1,4 +1,4 @@
-"""Reguły konta kosztu zakupu dla spółki z o.o. (migracja 0487).
+"""Reguły konta kosztu zakupu dla spółki z o.o. (migracja 0489).
 
 Jedna reguła na sprzedawcę: konto kosztu z planu kont, prawo do odliczenia VAT i proporcja
 z jej źródłem przy odliczeniu częściowym. Reguła tylko PODPOWIADA przy dekretacji zakupu.
@@ -18,6 +18,7 @@ from typing import cast, get_args
 
 from eliczydlo.bledy import KsiegiError
 from eliczydlo.core import db
+from eliczydlo.kpir.model import RODZAJE_KOREKTY_ZAKUPU
 from eliczydlo.kpir.reguly import znormalizuj_nip
 from eliczydlo.ksiegi import plan_kont
 from eliczydlo.ksiegi.plan_kont import Konto
@@ -180,8 +181,9 @@ def historia_sprzedawcow(conn: sqlite3.Connection) -> dict[str, HistoriaKonta]:
 
     Do historii wchodzi faktura zakupu z zatwierdzonym dekretem, który nie jest stornem ani nie został
     stornowany. Liczy się tylko zapis Wn na koncie kosztu (`konto_na_zakup`). Faktura z więcej niż jednym
-    takim kontem nie wchodzi, bo nie ma jednej decyzji do powtórzenia. Wymaga wiersza rejestru VAT
-    zakupu bez środka trwałego, bo to on niesie prawo do odliczenia."""
+    takim kontem nie wchodzi, bo nie ma jednej decyzji do powtórzenia. Zaliczka (wiersz `zaliczka_zakupu`)
+    i korekta (`RODZAJE_KOREKTY_ZAKUPU`) też nie wchodzą: nie są osobną decyzją o koncie. Wymaga wiersza
+    rejestru VAT zakupu bez środka trwałego, bo to on niesie prawo do odliczenia."""
     plan = {konto.numer: konto for konto in plan_kont.konta(conn)}
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
@@ -193,7 +195,8 @@ def historia_sprzedawcow(conn: sqlite3.Connection) -> dict[str, HistoriaKonta]:
                z.konto_numer AS konto,
                rv.prawo_do_odliczenia AS prawo,
                rv.proporcja_odliczenia AS proporcja,
-               rv.podstawa_czesciowego AS podstawa
+               rv.podstawa_czesciowego AS podstawa,
+               f.rodzaj_faktury AS rodzaj
           FROM faktura_zakupu AS f
           JOIN dokument AS d
             ON d.encja_typ = 'faktura_zakupu' AND d.encja_id = f.id
@@ -204,12 +207,17 @@ def historia_sprzedawcow(conn: sqlite3.Connection) -> dict[str, HistoriaKonta]:
           JOIN rejestr_vat_zakup AS rv
             ON rv.faktura_zakupu_id = f.id AND rv.srodek_trwaly = 0
          WHERE f.sprzedawca_nip IS NOT NULL
+           AND NOT EXISTS (
+               SELECT 1 FROM zaliczka_zakupu AS zz WHERE zz.faktura_zakupu_id = f.id
+           )
          ORDER BY f.id
         """
     ).fetchall()
 
     faktury: dict[int, _FakturaZakupu] = {}
     for w in wiersze:
+        if w["rodzaj"] in RODZAJE_KOREKTY_ZAKUPU:
+            continue
         konto = plan.get(str(w["konto"]))
         if konto is None or not konto_na_zakup(konto):
             continue
