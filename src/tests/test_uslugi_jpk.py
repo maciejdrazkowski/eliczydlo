@@ -38,6 +38,7 @@ from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import oss as uslugi_oss
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import oznacz_podmiot, oznacz_profil_vat
 
 _BASE_URL = "https://mock-bramka.test"
@@ -3537,6 +3538,44 @@ def _profil_v7k_z_rejestrem(tmp_path, conn, kontekst):
     _sprzedaz_w_rejestrze(conn, "FV/2026/1", "2026-12-05", "1000.00", "230.00")
     uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-12", "0", kontekst=kontekst)
     return cfg
+
+
+def test_podglad_v7k_za_miesiac_1_kwartalu_czyta_przeniesiony_plik_poprzedniego(tmp_path, conn, kontekst):
+    """Podgląd JPK_V7K za kwiecień (miesiąc 1 kwartału) przy przyjętym pliku za marzec, który po przeniesieniu leży
+    w 20_BIEZACE. Ostrzeżenie o złożonym czerwcu liczy P_39 z tego pliku: podgląd nie rzuca wyjątku i nie zgłasza
+    braku nadwyżki."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    katalog = cfg.sciezka("biezace") / "2027" / "jpk"
+    katalog.mkdir(parents=True)
+    bajty = (
+        b'<?xml version="1.0" encoding="UTF-8"?>\n'
+        b'<JPK xmlns="http://jpk.mf.gov.pl/wzor/2022/02/17/02171/"><Deklaracja><PozycjeSzczegolowe>'
+        b"<P_62>230</P_62></PozycjeSzczegolowe></Deklaracja></JPK>"
+    )
+    (katalog / "JPK_V7K_2027-03.xml").write_bytes(bajty)
+    conn.execute(
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml, p_62_do_przeniesienia) "
+        "VALUES ('2027-03', 1, 'x.xml', '230')"
+    )
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji, rozpoczeto_ts, zakonczono_ts, wynik, "
+        "skrot_pliku, sciezka_xml_wysylki) VALUES ('2027-03', 'prod', 'dane_autoryzujace', "
+        "'2027-04-10T09:00:00.000Z', '2027-04-10T09:00:00.000Z', 'przetworzone', ?, ?)",
+        (hashlib.sha256(bajty).hexdigest(), r"C:\dane\20_BIEZACE\2027\jpk\JPK_V7K_2027-03.xml"),
+    )
+    conn.execute(
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES ('2027-06', 1, 'y.xml', '0', '0', '0', '0', '0', '0')"
+    )
+    zlozenia_model.zapisz(
+        conn, kanal="inny", rodzaj="JPK_V7K", zlozono="2027-07-25", status="przyjete", zrodlo="recznie", okres="2027-06"
+    )
+
+    podglad = uslugi_jpk.przygotuj_v7k(cfg, conn, "2027-04", data_wytworzenia=datetime(2027, 7, 26, 10, 0, 0))
+
+    assert not any("nie da się teraz przeliczyć" in uwaga for uwaga in podglad.uwagi)
 
 
 def test_podglad_v7k_nic_nie_zapisuje(tmp_path, conn, kontekst):
