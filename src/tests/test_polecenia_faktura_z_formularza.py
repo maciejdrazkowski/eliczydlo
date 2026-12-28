@@ -324,8 +324,8 @@ def test_nabywca_vat_ue_z_prefiksem_kraju_to_odmowa_a_numer_nie_jest_rezerwowany
 
 
 def test_podsumowanie_ostrzega_o_walucie_rachunku_inna_niz_faktura(cfg, conn):
-    """Rachunek domyślny w EUR przy fakturze w PLN: podsumowanie niesie ostrzeżenie o walucie, a odmowa wystawienia nie
-    jest tu liczona. Na starym kodzie pole `ostrzezenie_rachunku` nie istnieje, więc test pada na atrybucie."""
+    """Rachunek domyślny w EUR przy fakturze w PLN: podsumowanie niesie ostrzeżenie o walucie. Zdanie zapowiada odmowę
+    wystawienia i wskazuje poprawkę, nie wydruk w EUR, bo wystawienie takiego rachunku odmawia."""
     conn.execute("UPDATE rachunek_bankowy SET waluta = 'EUR' WHERE domyslny = 1")
     conn.commit()
 
@@ -335,7 +335,8 @@ def test_podsumowanie_ostrzega_o_walucie_rachunku_inna_niz_faktura(cfg, conn):
 
     assert podsumowanie.ostrzezenie_rachunku == (
         "Domyślny rachunek firmy jest w walucie EUR, a faktura w walucie PLN. "
-        "Na wydruku pojawi się rachunek w walucie EUR."
+        "Wystawienie odmówi, dopóki rachunek domyślny nie będzie w walucie faktury albo w PLN. "
+        "CO ZROBIĆ: ustaw inny rachunek domyślny poleceniem `bank rachunek ustaw-domyslny --id N`."
     )
 
 

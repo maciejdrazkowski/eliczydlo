@@ -758,18 +758,19 @@ def test_pytanie_o_wysylke_bez_ostrzezenia_nie_pokazuje_zadnego_zdania_o_rachunk
 
 
 def test_nieudany_odczyt_rachunku_mowi_w_pytaniu_wprost(qtbot, kreator_dowolny_watek, monkeypatch):
-    """Odczyt pada (tu: brak kursu NBP): pytanie o wysyłkę nadal się pokazuje, ale mówi, że waluty rachunku nie
-    sprawdzono, i nie udaje braku ostrzeżenia."""
-    from eliczydlo.bledy import FakturyError
+    """Odczyt rachunku pada na błędzie technicznym (tu: baza zajęta, czyli wyjątek spoza domeny): pytanie o wysyłkę
+    nadal się pokazuje, ale mówi, że waluty rachunku nie sprawdzono, i nie udaje braku ostrzeżenia. Błąd domenowy idzie
+    inną drogą i ma osobny test bez pytania."""
+    import sqlite3
 
     dialog, _watek = kreator_dowolny_watek
     pokazano = _przechwyc_potwierdzenie(monkeypatch)
-    _podstaw_odczyt_rachunku(monkeypatch, FakturyError("Brak kursu NBP dla waluty EUR."))
+    _podstaw_odczyt_rachunku(monkeypatch, sqlite3.OperationalError("baza jest zajęta"))
 
     wyslano = _kliknij_wystaw_i_czekaj_na_pytanie(qtbot, dialog, monkeypatch, pokazano)
 
     assert pokazano[0]["ostrzezenie_rachunku"] is None
-    assert "Brak kursu NBP" in pokazano[0]["brak_odczytu_rachunku"]
+    assert "baza jest zajęta" in pokazano[0]["brak_odczytu_rachunku"]
     assert wyslano == []
 
 
