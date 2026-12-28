@@ -343,3 +343,13 @@ def test_cit_udany_zapis_przekierowuje_z_miesiacem_naglowka(zegar_14_grudnia, kl
     )
     assert odp.status_code == 200
     assert "okres=2026-10" in odp.headers.get("HX-Redirect", "")
+
+
+def test_zakladka_miesiaca_bez_jawnego_roku_nie_niesie_rok_w_adresie(zegar_10_stycznia, klient, csrf_sesji):
+    """10.01.2027, nagłówek grudzień 2026. Zakładka miesiąca na liście faktur bez `?rok=` nie dopisuje `rok=`:
+    kreator po kliknięciu „Nowa faktura” ma wziąć rok zegara, a nie rok z zakładki (bez poprawki 2026 z zakładki)."""
+    odpowiedz = klient.get("/faktury-sprzedaz?okres=2026-12")
+    assert odpowiedz.status_code == 200
+    zakladki = re.findall(r'href="(/faktury-sprzedaz\?[^"]*miesiac=[^"]*)"', odpowiedz.text)
+    assert zakladki, "na liście faktur nie ma zakładek miesięcy"
+    assert not [z for z in zakladki if "rok=" in z], zakladki
