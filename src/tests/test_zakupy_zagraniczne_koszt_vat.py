@@ -198,3 +198,56 @@ def test_druga_zmiana_z_potwierdzeniem_podaje_roznice_od_poprzedniego_stanu(cfg,
     assert [Decimal(k) for (k,) in kwoty] == [Decimal("-230.00"), Decimal("230.00")]
     assert conn.execute("SELECT prawo_do_odliczenia FROM rejestr_vat_zakup").fetchone() == ("pelne",)
     assert _koszty_kpir(conn, "2026-12") == Decimal("1000.00")
+
+
+# Import 10 000 zł netto, VAT 23 % = 2 300 zł, w grudniu 2026 (zmiana w miesiącu importu, bez pytania o rodzaj).
+_IMPORT_10000_GRUDZIEN = ("2026-12-20", "DA-LIMIT-1", _DOSTAWCA_A, "PLN", "10000.00", None, None, "10000.00", "0")
+
+
+def test_korekta_po_zmianie_na_pelne_zmniejsza_koszt_o_vat_objety_limitem_samochodu(cfg, conn, zegar_grudzien, monkeypatch):
+    # Ręcznie: pojazd 50 % przy proporcji 100 %: odlicza 2 300 × 0,5 = 1 150 zł, nieodliczone 1 150 zł. Samochód mieszany:
+    # koszt używania to 75 % wydatku (art. 23 ust. 1 pkt 46a), więc koszt = 0,75 × (10 000 + 1 150) = 8 362,50 zł.
+    # Po zmianie na pełne koszt = 0,75 × 10 000 = 7 500 zł. Korekta zmniejsza koszt o 862,50 zł, a nie o VAT 1 150 zł.
+    monkeypatch.setattr(korekty_vat, "proporcja_roku", lambda _conn, _rok: SimpleNamespace(proporcja=Decimal("1")))
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _dodaj(
+        cfg, conn, _IMPORT_10000_GRUDZIEN, odliczenie="pojazd-50",
+        samochod=kpir_srodki_trwale.SamochodZakupu(rodzaj="uzywanie_mieszane"),
+    )
+    assert _koszty_kpir(conn, "2026-12") == Decimal("8362.50")
+
+    zakupy_zagraniczne.ustaw_odliczenie(
+        cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="pelne"
+    )
+
+    conn.row_factory = None
+    korekty = conn.execute(
+        "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny'"
+    ).fetchall()
+    assert [Decimal(k) for (k,) in korekty] == [Decimal("-862.50")]
+    assert _koszty_kpir(conn, "2026-12") == Decimal("7500.00")
+
+
+def test_powrot_do_pojazd_50_po_limicie_nie_liczy_vat_dwa_razy(cfg, conn, zegar_grudzien, monkeypatch):
+    # Ciąg: pojazd 50 % → pełne (koszt −862,50 zł) → pojazd 50 % (koszt +862,50 zł). Dziennik niesie VAT (1 150 zł, potem
+    # −1 150 zł), więc druga korekta liczy się od 0 VAT w koszcie, a nie od 1 150 zł drugi raz. Koszt wraca do 8 362,50 zł.
+    monkeypatch.setattr(korekty_vat, "proporcja_roku", lambda _conn, _rok: SimpleNamespace(proporcja=Decimal("1")))
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _dodaj(
+        cfg, conn, _IMPORT_10000_GRUDZIEN, odliczenie="pojazd-50",
+        samochod=kpir_srodki_trwale.SamochodZakupu(rodzaj="uzywanie_mieszane"),
+    )
+    zakupy_zagraniczne.ustaw_odliczenie(
+        cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="pelne"
+    )
+
+    zakupy_zagraniczne.ustaw_odliczenie(
+        cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="pojazd-50"
+    )
+
+    conn.row_factory = None
+    korekty = conn.execute(
+        "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny' ORDER BY id"
+    ).fetchall()
+    assert [Decimal(k) for (k,) in korekty] == [Decimal("-862.50"), Decimal("862.50")]
+    assert _koszty_kpir(conn, "2026-12") == Decimal("8362.50")
