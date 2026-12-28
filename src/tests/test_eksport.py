@@ -10,14 +10,17 @@ from __future__ import annotations
 import csv
 import hashlib
 import io
+import json
 import sqlite3
+import types
 from datetime import date
 from decimal import Decimal
 
 import pytest
 
-from eliczydlo.core import db
+from eliczydlo.core import db, dziennik
 from eliczydlo.core import eksport as core_eksport
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import eksport as kpir_eksport
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale
@@ -194,3 +197,32 @@ def test_eksport_kpir_nie_zostawia_opisu_jako_formuly(conn: sqlite3.Connection, 
     # Wiersz 0 to nagłówek, wiersz 1 remanent, wiersz 2 przychód; kol. 8 (indeks 7) to opis zdarzenia.
     assert wiersze[2][0] == "2"
     assert wiersze[2][7] == "'=2+3"
+
+
+def test_przerwany_eksport_dziennika_nie_zostawia_uciętego_pliku(conn, tmp_path, monkeypatch):
+    """Błąd w połowie eksportu nie zostawia obciętego pliku, który wygląda na kompletny.
+
+    Stary plik zostaje co do bajta, a w katalogu nie ma pliku tymczasowego. Na starym kodzie plik jest
+    otwarty trybem `w` przed pierwszym wpisem, więc po błędzie zostaje w nim jedna nowa linia zamiast `stare\\n`."""
+    sciezka = tmp_path / "dziennik-zdarzen.jsonl"
+    sciezka.write_text("stare\n", encoding="utf-8")
+    with transakcja(conn):
+        dziennik.zapisz(conn, operacja="test", encja="test_eksport", dane_po={"nr": 1})
+        dziennik.zapisz(conn, operacja="test", encja="test_eksport", dane_po={"nr": 2})
+
+    prawdziwy_dumps = json.dumps
+    wywolania = {"n": 0}
+
+    def dumps_z_bledem(*args, **kwargs):
+        wywolania["n"] += 1
+        if wywolania["n"] == 2:
+            raise RuntimeError("awaria w połowie eksportu")
+        return prawdziwy_dumps(*args, **kwargs)
+
+    monkeypatch.setattr(core_eksport, "json", types.SimpleNamespace(dumps=dumps_z_bledem, loads=json.loads))
+
+    with pytest.raises(RuntimeError):
+        core_eksport.eksportuj_dziennik_zdarzen(conn, sciezka)
+
+    assert sciezka.read_bytes() == b"stare\n"
+    assert list(tmp_path.glob(".*.tmp")) == []
