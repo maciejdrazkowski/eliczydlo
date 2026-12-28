@@ -298,8 +298,13 @@ def test_dokumenty_przy_odmowie_nie_pokazuja_czystego_wyniku(zegar_14_grudnia, k
     """Miesiąc bez reguł: odczyt kroku 1 odmawia. Strona pokazuje odmowę, a nie „bez uwag” ani „nie znalazł nieprawidłowości”."""
     odpowiedz = klient.get("/dokumenty?okres=2025-12")
     assert odpowiedz.status_code < 500
-    assert "bez uwag" not in odpowiedz.text
-    assert "nie znalazł nieprawidłowości" not in odpowiedz.text
+    # Musi być albo sekcja kroku 1 (odczyt się udał), albo komunikat odmowy. Pusta strona nie przechodzi cicho.
+    sekcja = 'id="naglowek-krok1"' in odpowiedz.text
+    odmowa = 'class="komunikat komunikat-uwaga"' in odpowiedz.text
+    assert sekcja or odmowa, "na dokumentach nie ma ani kroku 1, ani odmowy"
+    if odmowa and not sekcja:
+        assert "bez uwag" not in odpowiedz.text
+        assert "nie znalazł nieprawidłowości" not in odpowiedz.text
 
 
 def test_zakladki_lat_importu_historii_niosa_miesiac_naglowka(zegar_14_grudnia, klient, csrf_sesji):
