@@ -1434,6 +1434,12 @@ def informacja_kwartalna(conn: sqlite3.Connection, *, rok: int, kwartal: int) ->
         termin = termin_przekroczenia(do)
         po_przekroczeniu = True
     else:
+        if koniec >= _dzis():
+            raise NieprawidloweDaneError(
+                f"Kwartał {kwartal}. {rok} r. jeszcze trwa, więc informacji kwartalnej za niego nie da się przygotować. "
+                f"Będzie możliwa od {koniec + timedelta(days=1):%d.%m.%Y}.",
+                kod="sme.kwartal_trwa",
+            )
         do = koniec
         if przed_nadaniem and przed is not None:
             termin = termin_informacji_kwartalnej(przed.od.year, _kwartal_daty(przed.od))
