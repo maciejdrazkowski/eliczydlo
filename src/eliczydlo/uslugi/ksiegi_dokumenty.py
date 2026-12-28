@@ -87,6 +87,7 @@ from eliczydlo.core import dziennik as core_dziennik
 from eliczydlo.core.config import FORMY_PRAWNE, RODZAJ_KSIEGI, Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote
+from eliczydlo.core import transakcja as core_transakcja
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury import korekta as faktury_korekta
@@ -457,6 +458,31 @@ def _dane_z_xml_do_dekretu(conn: sqlite3.Connection, faktura_id: int) -> DaneFak
         ) from blad
 
 
+def _rok_dekretu(conn: sqlite3.Connection, dekret_id: int) -> int:
+    """Rok daty operacji dekretu: według niego dekret trafia do zeznania i do pliku dziennika za ten rok."""
+    return int(str(conn.execute("SELECT data_operacji FROM dekret WHERE id = ?", (dekret_id,)).fetchone()[0])[:4])
+
+
+def _lata_zakupu(conn: sqlite3.Connection, *, dekret_id: int, rejestr_vat_id: int | None) -> set[int]:
+    """Lata, których pliki zmienia zakup: rok daty operacji dekretu i rok okresu wiersza rejestru VAT zakupu."""
+    lata = {_rok_dekretu(conn, dekret_id)}
+    if rejestr_vat_id is not None:
+        okres = conn.execute("SELECT okres FROM rejestr_vat_zakup WHERE id = ?", (rejestr_vat_id,)).fetchone()[0]
+        lata.add(int(str(okres)[:4]))
+    return lata
+
+
+def _eksportuj_po_ksiegowaniu(cfg: Konfiguracja, conn: sqlite3.Connection, lata: set[int]) -> None:
+    """Dosyła pliki eksportu za podane lata po zapisie księgowania, który sam zatwierdził dekret.
+
+    W cudzym bloku transakcji (np. `dokoncz_dekretacje`) nic nie robi: tamta funkcja eksportuje na swoim końcu,
+    więc dosyłka i dokończenie nie eksportują dwa razy."""
+    if core_transakcja.aktywna(conn):
+        return
+    for rok in sorted(lata):
+        eksportuj_po_zmianie(cfg, conn, rok)
+
+
 def zadekretuj_fakture_sprzedazy(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -581,6 +607,7 @@ def zadekretuj_fakture_sprzedazy(
                     faktura_id=faktura_id,
                     dekrety_dodatkowe=dekrety_dodatkowe,
                 )
+    _eksportuj_po_ksiegowaniu(cfg, conn, {_rok_dekretu(conn, wynik.dekret_id)})
     return WynikDekretacjiFaktury(
         faktura_id=faktura_id,
         dokument_id=dokument_id,
@@ -1520,7 +1547,7 @@ def zadekretuj_fakture_zakupu(
                 "przyjmuje ani wskazania zaliczek, ani decyzji o ich nierozliczaniu. Dekret NIE POWSTAŁ.",
                 kod="ksiegi.zaliczka_zaliczkowa_rozlicza",
             )
-        return _zadekretuj_zaliczke_zakupu(
+        wynik_zaliczki = _zadekretuj_zaliczke_zakupu(
             conn,
             kontekst=kontekst,
             faktura_id=faktura_id,
@@ -1533,6 +1560,14 @@ def zadekretuj_fakture_zakupu(
             srodek_trwaly=srodek_trwaly,
             podstawa_czesciowego=podstawa_czesciowego,
         )
+        _eksportuj_po_ksiegowaniu(
+            cfg,
+            conn,
+            _lata_zakupu(
+                conn, dekret_id=wynik_zaliczki.dekret_id, rejestr_vat_id=wynik_zaliczki.rejestr_vat_id
+            ),
+        )
+        return wynik_zaliczki
     if konto_zaliczek is not None:
         raise KsiegiError(
             f"Konto zaliczek dotyczy tylko faktury zaliczkowej od dostawcy (ZAL), a ta faktura jest {rodzaj or 'zwykła'}. "
@@ -1673,6 +1708,9 @@ def zadekretuj_fakture_zakupu(
                 kwoty_pln=kwoty_rejestru,
                 po_stornie=po_stornie,
             )
+    _eksportuj_po_ksiegowaniu(
+        cfg, conn, _lata_zakupu(conn, dekret_id=wynik.dekret_id, rejestr_vat_id=rejestr_vat_id)
+    )
     return WynikDekretacjiZakupu(
         faktura_id=faktura_id,
         dokument_id=dokument_id,
@@ -3235,6 +3273,7 @@ def domknij_rozrachunki_z_wyciagu(
     wymagaj_ksiegi_handlowe(cfg)
     domkniete: list[DomkniecieRozrachunku] = []
     pominiete: list[PominietaPozycja] = []
+    rok_pozycji: dict[int, int] = {}
     with operacja(conn, kontekst):
         for pozycja in ksiegi_rozrachunki.pozycje_wyciagu_bez_rozliczenia(
             conn, od=od, do=do
@@ -3243,6 +3282,7 @@ def domknij_rozrachunki_z_wyciagu(
             # ścieżką (pierwsze domknięcie, ponowne, przydział), więc żadna z nich nie zrobi z tej kwoty dekretu
             # ani nie zdejmie nią długu.
             waluta_pozycji = waluta_pozycji_wyciagu(conn, pozycja.pozycja_id)
+            rok_pozycji[pozycja.pozycja_id] = pozycja.data_waluty.year
             if waluta_pozycji not in (None, "PLN"):
                 pominiete.append(
                     PominietaPozycja(
@@ -3583,6 +3623,8 @@ def domknij_rozrachunki_z_wyciagu(
                     kwota=kwota,
                 )
             )
+    if domkniete:
+        _eksportuj_po_ksiegowaniu(cfg, conn, {rok_pozycji[d.pozycja_id] for d in domkniete})
     return WynikDomkniecia(
         domkniete=tuple(domkniete), pominiete=tuple(pominiete)
     )
@@ -3836,6 +3878,7 @@ def ksieguj_ruch_zaliczki_z_wyciagu(
                 "VALUES (?, ?, ?, ?, ?)",
                 (pozycja_id, wynik.dekret_id, korzen, rodzaj, int(kwota_zapisu * 100)),
             )
+    _eksportuj_po_ksiegowaniu(cfg, conn, {_rok_dekretu(conn, wynik.dekret_id)})
     return RuchZaliczkiZWyciagu(
         pozycja_id=pozycja_id,
         faktura_id=korzen,
