@@ -665,3 +665,24 @@ def test_przyczyna_w_miesiacu_obowiazku_bez_typu_1_nie_wskazuje_typu_1():
     assert blad.value.kod == "faktury.korekta_niedozwolona"
     assert "wystaw korektę z TypKorekty=1" not in str(blad.value)
     assert "korekta JPK_V7 za 2026-03" in str(blad.value)
+
+
+@pytest.mark.parametrize("flaga", [None, True, False])
+def test_korekta_zaliczki_dziedziczy_flage_dostawy_srodka(flaga):
+    """Korekta zaliczki (KOR_ZAL) koryguje tę samą zaliczkę, więc flaga idzie z korygowanej, tak jak w korekcie zwykłej.
+    Przed poprawką miała zawsze `None`."""
+    korygowana = replace(
+        _faktura_zal(DaneZaliczki(kwota_zaplaty=Decimal("1230.00"), stawka="23", data_otrzymania=_DATA_ZAL)),
+        dostawa_srodka_trwalego=flaga,
+    )
+    zbuduj = faktury_korekta.przygotuj_korekte_zaliczki(
+        korygowana,
+        nr_ksef_korygowanej=_KSEF_ZAL,
+        nowa_kwota_zaplaty=Decimal("615.00"),
+        przyczyna="Zmiana wysokosci zaliczki",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOR,
+        termin_platnosci=None,
+        okres_obowiazku="2026-03",
+    )
+    assert zbuduj("FK/2026/1").dostawa_srodka_trwalego is flaga

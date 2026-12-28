@@ -944,3 +944,71 @@ def test_odtworzenie_niesie_rodzaj_towar_usluga_z_zalacznika_15():
 
     assert [p.towar_zal15 for p in odtworzone.pozycje] == [True, False]
     assert odtworzone.pozycje[0].wartosc_netto == Decimal("60000.00")
+
+
+@pytest.mark.parametrize("flaga", [None, True, False])
+def test_odtworz_z_bazy_niesie_flage_dostawy_srodka_z_kolumny(conn, tmp_path, flaga):
+    """Flaga `dostawa_srodka_trwalego` nie jest w XML FA(3), więc wraca z kolumny `faktura_sprzedazy`. Przed poprawką
+    `odtworz_z_bazy` podawała ją do `dane_z_fa3`, którego sygnatura jej nie znała, więc każde odtworzenie z bazy padało
+    `TypeError` (dekretacja, korekta i wznowienie idą tą drogą). Odpowiedź „tak” i „nie” ma wrócić taka, jaką zapisano,
+    a brak odpowiedzi (NULL) ma wrócić jako `None`."""
+    dane = DaneFaktury(
+        jst=False, gv=False,
+        numer="FV/2026/9",
+        data_wystawienia=date(2026, 8, 25),
+        data_sprzedazy=date(2026, 8, 25),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=_NABYWCA,
+        tryb_vat="zwolniony_113",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Samochód firmowy",
+                ilosc=Decimal("1"),
+                jm="szt",
+                cena_netto=Decimal("20000.00"),
+                stawka_vat="zw",
+            ),
+        ),
+        dostawa_srodka_trwalego=flaga,
+    )
+    xml = buduj_fa3(dane, data_wytworzenia=_WYTWORZENIE)
+    sciezka_xml = tmp_path / "FV_2026_9.xml"
+    sciezka_xml.write_bytes(xml)
+
+    conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, sprzedawca_nip, nabywca_nip, nabywca_nazwa,
+            nabywca_adres, tryb_vat, sciezka_xml, dostawa_srodka_trwalego
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            "FV/2026/9", 2026, 9, "1122003017", "1111111111", "Gmina Testowa",
+            "ul. Urzędowa 5, 00-002 Testowo", "zwolniony_113", str(sciezka_xml),
+            None if flaga is None else int(flaga),
+        ),
+    )
+    faktura_id = conn.execute("SELECT id FROM faktura_sprzedazy WHERE numer = 'FV/2026/9'").fetchone()[0]
+    for lp, pozycja in enumerate(dane.pozycje, start=1):
+        conn.execute(
+            """
+            INSERT INTO pozycja_faktury_sprzedazy (
+                faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
+                stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                faktura_id, lp, pozycja.nazwa, str(pozycja.ilosc), pozycja.jm,
+                str(pozycja.cena_netto), str(pozycja.wartosc_netto), pozycja.stawka_vat,
+                str(pozycja.kwota_vat(dane.data_sprzedazy)),
+                str(pozycja.wartosc_brutto(dane.data_sprzedazy)),
+                1 if pozycja.zalacznik_15 else 0,
+            ),
+        )
+    conn.commit()
+
+    odtworzone = odtworz_z_bazy(conn, faktura_id)
+
+    assert odtworzone.dostawa_srodka_trwalego is flaga
+    assert odtworzone == dane

@@ -1181,3 +1181,37 @@ def test_usluga_okresowa_bez_daty_sprzedazy_odmawia_na_podsumowaniu(klient, csrf
 
     assert odp.status_code == 400, odp.text
     assert "wymaga jawnej daty sprzedaży" in odp.text
+
+
+@DWA_TORY
+@pytest.mark.parametrize("wartosc, zaznaczony", [(1, "tak"), (0, "nie"), (None, "")])
+def test_wznowiony_szkic_zaznacza_odpowiedz_o_dostawie_srodka(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna, wartosc, zaznaczony
+):
+    """Szkic z odpowiedzią na dostawę własnego środka wraca z tą samą odpowiedzią zaznaczoną w kreatorze. Przed poprawką
+    wznowienie pokazywało zawsze „brak odpowiedzi”, a zapis wznowionego szkicu zerował flagę. Brak odpowiedzi w bazie
+    zostaje brakiem i nie jest zamieniany na „nie”."""
+    dane_testowe.zasiej_faktury_sprzedazy(baza_ksiegowa)
+    baza_ksiegowa.execute(
+        "UPDATE faktura_sprzedazy SET dostawa_srodka_trwalego = ? WHERE status = 'robocza'", (wartosc,)
+    )
+    baza_ksiegowa.commit()
+
+    html = klient.get("/faktury-sprzedaz/nowa?rok=2026").text
+
+    assert re.search(rf'name="dostawa_srodka_trwalego" value="{zaznaczony}" checked', html)
+    for inna in {"tak", "nie", ""} - {zaznaczony}:
+        assert not re.search(rf'name="dostawa_srodka_trwalego" value="{inna}" checked', html)
+
+
+@JDG
+def test_blad_podsumowania_zachowuje_odpowiedz_o_dostawie_srodka(klient, csrf_sesji, forma_prawna):
+    """Kreator po błędzie formularza (400) renderuje się z wpisanymi danymi. Odpowiedź „tak” na dostawę środka ma wrócić
+    zaznaczona: przed poprawką szablon czytał ją z pustego słownika znaczników, więc po każdym błędzie znikała."""
+    odp = klient.post(
+        "/faktury-sprzedaz/nowa/podsumowanie",
+        data=_formularz(csrf_sesji, miejsce_wystawienia=" ", dostawa_srodka_trwalego="tak"),
+    )
+
+    assert odp.status_code == 400
+    assert re.search(r'name="dostawa_srodka_trwalego" value="tak" checked', odp.text)

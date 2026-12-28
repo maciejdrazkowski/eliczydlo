@@ -1767,3 +1767,24 @@ def test_cli_koryguj_fv_art19a_bez_terminu_odmawia_a_z_terminem_przechodzi(jdg, 
 
     assert main([*argv, "--termin", "2026-10-23"]) == 0
     assert "Wystawiono fakturę korygującą FK/2026/1 do FV/2026/1" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("flaga", [None, True, False])
+def test_korekta_dziedziczy_flage_dostawy_srodka_z_korygowanej(flaga):
+    """Korekta koryguje tę samą sprzedaż, więc flaga dostawy własnego środka idzie z korygowanej, jak usługa okresowa.
+    Przed poprawką korekta miała zawsze `None`, czyli brak odpowiedzi, mimo że człowiek ją wskazał przy fakturze."""
+    korygowana = replace(
+        _fv("FV/2026/2", nabywca=_POWIAZANY, netto="600.00", dzien=date(2026, 10, 10), termin=date(2026, 10, 17)),
+        dostawa_srodka_trwalego=flaga,
+    )
+    zbuduj = faktury_korekta.przygotuj_korekte(
+        korygowana,
+        nr_ksef_korygowanej=_KSEF_FV2,
+        nowe_netto={1: Decimal("900.00")},
+        przyczyna=_PRZYCZYNA,
+        typ_korekty=2,
+        data_wystawienia=date(2026, 10, 19),
+        termin_platnosci=date(2026, 10, 23),
+        okres_obowiazku="2026-10",
+    )
+    assert zbuduj("FK/2026/1").dostawa_srodka_trwalego is flaga
