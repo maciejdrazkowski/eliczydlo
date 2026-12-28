@@ -231,6 +231,7 @@
       <option value="" selected>— wybierz okres —</option>{% for o in okresy_zaliczki %}<option value="{{ o.id }}">nr {{ o.id }}: {{ o.etykieta }}</option>{% endfor %}
     </select></div>
     {% endif %}
+    <label class="zaznacz"><input type="checkbox" name="zlozone_bez_tej_wplaty" value="1"> Wpłata jest przed złożeniem zeznania, a wpisuję ją z prawdziwą datą po potwierdzeniu (tej wpłaty nie da się potem usunąć)</label>
     <button type="submit">Zapisz wpłatę zaliczki</button>
   </form>
   <div id="wynik-wplata-cit" aria-live="polite"></div>

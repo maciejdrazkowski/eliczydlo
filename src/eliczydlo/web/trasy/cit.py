@@ -578,6 +578,7 @@ def zapisz_wplate_cit(
     kwota_wplaty: str = Form(""),
     uwagi: str = Form(""),
     okres_obrotowy: str = Form(""),
+    zlozone_bez_tej_wplaty: bool = Form(False),
 ) -> Response:
     """Zapis zaliczki CIT z ekranu CIT. Przy miesiącu dzielącym granicę okresów wybrany okres obrotowy idzie do
     tej samej usługi co `podatki wplata dodaj --okres-obrotowy`. Pusty wybór zostaje odmową usługi, nie zgadywaniem."""
@@ -598,6 +599,7 @@ def zapisz_wplate_cit(
                 uwagi,
                 kontekst=kon.kontekst(f"strona CIT: zapis zaliczki CIT za okres {okres}"),
                 okres_obrotowy_id=okres_id,
+                zlozone_bez_tej_wplaty=zlozone_bez_tej_wplaty,
             )
             return {"tekst": f"{wynik.zdanie} Odśwież stronę, aby zobaczyć przeliczone kwoty."}
 

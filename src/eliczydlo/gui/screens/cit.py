@@ -59,6 +59,7 @@ import functools
 from datetime import date
 
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QFormLayout,
     QHBoxLayout,
@@ -103,7 +104,7 @@ from eliczydlo.gui.powloka import (
 from eliczydlo.gui.uklady import PoleWyboruZawijane, RzadZawijany, uklad_przewijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import rejestr_regul
-from eliczydlo.uslugi.podatki import ZaliczkaCitBezOkresu
+from eliczydlo.uslugi.podatki import WynikZapisuWplaty, ZaliczkaCitBezOkresu
 
 _POL_PROFIL = "cit_profil"
 _POL_HISTORIA = "cit_historia"
@@ -1373,6 +1374,12 @@ class EkranCit(QWidget):
         )
         self._pole_kwota_wplaty_cit = QLineEdit()
         self._pole_kwota_wplaty_cit.setPlaceholderText("np. 1900,00")
+        # Ta sama treść co na ekranie Podatki: po złożonym zeznaniu usługa odmawia bez tego potwierdzenia.
+        self._potwierdzenie_zlozonego_wplaty = QCheckBox(
+            "Wpłata jest przed złożeniem zeznania, a wpisuję ją z prawdziwą datą po potwierdzeniu "
+            "(tej wpłaty nie da się potem usunąć)"
+        )
+        self._potwierdzenie_zlozonego_wplaty.setObjectName("wplata_cit_zlozone_bez_tej_wplaty")
         self._przycisk_zapisz_wplate_cit = QPushButton("Zapisz wpłatę zaliczki")
         self._przycisk_zapisz_wplate_cit.clicked.connect(self._zapisz_wplate_cit)
 
@@ -1380,6 +1387,7 @@ class EkranCit(QWidget):
         formularz.addRow("Data przelewu:", self._pole_data_wplaty_cit)
         formularz.addRow("Za okres:", self._pole_miesiac_wplaty_cit)
         formularz.addRow("Kwota:", self._pole_kwota_wplaty_cit)
+        formularz.addRow("", self._potwierdzenie_zlozonego_wplaty)
 
         wiersz_okres = QHBoxLayout()
         wiersz_okres.addWidget(self._etykieta_okres_obrotowy_wplaty_cit)
@@ -1395,6 +1403,8 @@ class EkranCit(QWidget):
         """Zapis zaliczki CIT tą samą usługą co strona i CLI. Okres obrotowy idzie z listy, pusty wybór to
         brak wskazania, który usługa odrzuci, gdy miesiąc dzieli granicę okresów."""
         miesiac = self._pole_miesiac_wplaty_cit.text().strip()
+        # Przycisk czeka na wynik: drugi klik w tym czasie zapisałby drugą zaliczkę.
+        self._przycisk_zapisz_wplate_cit.setEnabled(False)
         self._kontekst.wyslij(
             self._watek,
             _POL_ZAPIS_WPLATY_CIT,
@@ -1406,6 +1416,7 @@ class EkranCit(QWidget):
             "",
             opis=f"Zapis zaliczki CIT za {miesiac}",
             okres_obrotowy_id=self._pole_okres_obrotowy_wplaty_cit.currentData(),
+            zlozone_bez_tej_wplaty=self._potwierdzenie_zlozonego_wplaty.isChecked(),
         )
 
     def _odswiez_formularz_wplaty_cit(self, miesiac: str) -> None:
@@ -1597,6 +1608,17 @@ class EkranCit(QWidget):
         self._lista_okresow.clear()
         self._lista_okresow.addItem(_NAPIS_OKRES_PUSTY, None)
         self._lista_okresow.blockSignals(False)
+        # Formularz wpłaty należy do spółki: dane wpisane dla poprzedniej nie mogą pójść z zapisem nowej.
+        self._pole_data_wplaty_cit.clear()
+        self._pole_miesiac_wplaty_cit.clear()
+        self._pole_kwota_wplaty_cit.clear()
+        self._potwierdzenie_zlozonego_wplaty.setChecked(False)
+        self._pole_okres_obrotowy_wplaty_cit.clear()
+        self._pole_okres_obrotowy_wplaty_cit.addItem("— bez wskazania —", None)
+        self._pole_okres_obrotowy_wplaty_cit.setCurrentIndex(0)
+        self._pole_okres_obrotowy_wplaty_cit.setVisible(False)
+        self._etykieta_okres_obrotowy_wplaty_cit.setVisible(False)
+        self._przycisk_zapisz_wplate_cit.setEnabled(True)
         self._profil_obecny = None
         self._przycisk_odswiez_profil.setEnabled(True)
         self._przycisk_odswiez_roznice.setEnabled(True)
@@ -1648,7 +1670,11 @@ class EkranCit(QWidget):
             self._pokaz_okresy_wplaty_cit(wynik)
         elif id_polecenia == _POL_ZAPIS_WPLATY_CIT:
             self._zaslona.ukryj()
+            self._przycisk_zapisz_wplate_cit.setEnabled(True)
+            assert isinstance(wynik, WynikZapisuWplaty)
             self._pole_kwota_wplaty_cit.clear()
+            self._potwierdzenie_zlozonego_wplaty.setChecked(False)
+            QMessageBox.information(self, "Zapisano wpłatę", wynik.zdanie or "Zapisano wpłatę zaliczki CIT.")
         elif id_polecenia == _POL_WSKAZ_OKRES:
             self._zaslona.ukryj()
             self._ustaw_stan_wskazania_okresu()
@@ -1758,4 +1784,5 @@ class EkranCit(QWidget):
             self._ustaw_stan_wskazania_okresu()
         elif id_polecenia == _POL_ZAPIS_WPLATY_CIT:
             self._zaslona.ukryj()
+            self._przycisk_zapisz_wplate_cit.setEnabled(True)
         pokaz_blad_domenowy(self, wyjatek)
