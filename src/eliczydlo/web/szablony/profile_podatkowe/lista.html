@@ -25,8 +25,8 @@
   {{ wybor("wczesniejsza_dzialalnosc", "Czy w roku rozpoczęcia działalności albo w dwóch latach przed nim podatnik prowadził inną, wcześniejszą niż rozpoczynana, działalność gospodarczą samodzielnie albo jako wspólnik spółki niebędącej osobą prawną, także małżonek, jeżeli istniała wspólność majątkowa (art. 22k ust. 11 ustawy o PIT)", tak_nie, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— bez zmian —" if zmiana else "— brak odpowiedzi —") }}
   {% if zmiana %}{{ wybor("podstawa_przejscia", "Podstawa przejścia (powrót z kwartalnych na miesięczne, art. 99 ust. 3c–5 ustawy o VAT)", podstawy_przejscia, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— nie podano —") }}{% endif %}
   {{ wybor("kod_urzedu_skarbowego", "Kod urzędu skarbowego", urzedy, prefiks=prefiks, wymagane=not zmiana, radio_do=0 if zmiana else 6, pusta="— bez zmian —" if zmiana else "— wybierz urząd —") }}
-  {{ pole("nazwa_urzedu", "Nazwa urzędu", wymagane=not zmiana, podpowiedz="puste = bez zmian" if zmiana else "", prefiks=prefiks) }}
-  {{ pole("adres_urzedu", "Adres urzędu", wymagane=not zmiana, podpowiedz="puste = bez zmian" if zmiana else "", prefiks=prefiks) }}
+  {{ pole("nazwa_urzedu", "Nazwa urzędu", wymagane=not zmiana, podpowiedz="puste = bez zmian; przy nowym kodzie urzędu wymagana" if zmiana else "", prefiks=prefiks) }}
+  {{ pole("adres_urzedu", "Adres urzędu", wymagane=not zmiana, podpowiedz="puste = bez zmian; przy nowym kodzie urzędu wymagany" if zmiana else "", prefiks=prefiks) }}
   {{ pole("nip_urzedu", "NIP urzędu", wymagane=False, podpowiedz="opcjonalnie", prefiks=prefiks) }}
   {#- Aktywne tylko przy statusie zwolniony: skrypt ui.js wyłącza pole przy innym statusie. -#}
   <p class="pole"><label for="{{ prefiks }}wylaczenia_art113">Wyłączenia z art. 113 ust. 13</label>
