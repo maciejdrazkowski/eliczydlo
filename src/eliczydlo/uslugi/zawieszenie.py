@@ -171,9 +171,12 @@ def _dodaj_miesiace(dzien: date, miesiace: int) -> date:
 def _wymagaj_rejestru(cfg: Konfiguracja) -> str:
     """Rejestr wpisu zawieszenia: KRS dla spółki, CEIDG dla jednoosobowej działalności.
     Forma z configu wybiera gałąź; nieznana forma odmawia tam, gdzie ją czyta
-    `ksiegi_dokumenty.prowadzi_ksiegi_handlowe`."""
+    `ksiegi_dokumenty.prowadzi_ksiegi_handlowe`. Spółka cywilna nie ma ksiąg handlowych i jej PIT płacą
+    wspólnicy, więc nie przechodzi bramy KPiR i wpisuje zawieszenie do CEIDG."""
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return REJESTR_KRS
+    if cfg.forma_prawna == "sp_cywilna":
+        return REJESTR_CEIDG
     uslugi_kpir.wymagaj_kpir(cfg)
     return REJESTR_CEIDG
 
