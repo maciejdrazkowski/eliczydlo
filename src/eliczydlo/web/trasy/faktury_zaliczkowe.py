@@ -50,7 +50,13 @@ def strona(request: Request) -> Response:
             )
             if kpir
             else [],
+            "zaliczki_z_przychodem": polecenia.lista_zaliczek_z_przychodem(
+                kon.cfg, kon.conn, kontekst=kon.kontekst("strona: faktury zaliczkowe, zaliczki do cofnięcia")
+            )
+            if kpir
+            else [],
             "token_wykonania": operacje.nowy_token(),
+            "token_cofniecia": operacje.nowy_token(),
             "rok": kon.rok_biezacy,
             "token_wystawu": operacje.nowy_token(),
             "srodowisko": srodowisko_ksef(kon.sesja, kon.cfg),
@@ -104,6 +110,53 @@ def wykonanie(
             odmowa_zwalnia_token=True,
         )
     return odpowiedz_wyniku(request, "Wykonanie zamówienia", wynik, stan)
+
+
+@router.post("/faktury-zaliczkowe/cofnij-wykonanie")
+def cofnij_wykonanie(
+    request: Request,
+    token_operacji: str = Form(""),
+    zaliczka: str = Form(""),
+    powod: str = Form(""),
+    potwierdzam: str = Form(""),
+) -> Response:
+    """Cofnięcie pomyłkowego wykonania zaliczki (`faktury cofnij-wykonanie`): storno przychodu w KPiR z powodem.
+    Bez zaznaczonego potwierdzenia odmowa idzie przed tokenem i zapisem. Odmowy powodu i miesiąca wydaje usługa,
+    tak samo jak w CLI i oknie."""
+    if not zaliczka.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Wybierz zaliczkę, której wykonanie cofasz.")
+    if potwierdzam != "tak":
+        raise HTTPException(
+            status_code=400,
+            detail="Potwierdź cofnięcie zaznaczeniem pola: wpis zostaje, a storno idzie w KPiR.",
+        )
+    numer = int(zaliczka)
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            wynik = polecenia.cofnij_wykonanie_zaliczki(
+                kon.cfg,
+                kon.conn,
+                numer,
+                powod,
+                kontekst=kon.kontekst(f"strona: cofnięcie wykonania zaliczki (id {numer})"),
+            )
+            return {
+                "tekst": f"Cofnięto wykonanie zaliczki {wynik.numer}: storno {wynik.netto} zł netto w KPiR, "
+                f"miesiąc {wynik.miesiac}."
+            }
+
+        # Odmowa usługi pada przed zapisem, więc token wolno zwolnić, tak jak przy wykonaniu.
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            f"zaliczka_cofniecie:{numer}",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
+    return odpowiedz_wyniku(request, "Cofnięcie wykonania zamówienia", wynik, stan)
 
 
 @router.post("/faktury-zaliczkowe/wystaw")

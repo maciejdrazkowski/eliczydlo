@@ -39,20 +39,22 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.uklady import PoleWyboruZawijane, napis_zawijany, uklad_przewijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
-from eliczydlo.uslugi.faktury import zastrzezenie_po_wysylce
+from eliczydlo.uslugi.faktury import ZaliczkaZPrzychodem, zastrzezenie_po_wysylce
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 
 _POL_PODGLAD = "faktury_zaliczkowe_podglad"
 _POL_WYSTAW = "faktury_zaliczkowe_wystaw"
 _POL_LISTA = "faktury_zaliczkowe_bez_przychodu"
 _POL_WYKONANIE = "faktury_zaliczkowe_wykonanie"
+_POL_LISTA_Z_PRZYCHODEM = "faktury_zaliczkowe_z_przychodem"
+_POL_COFNIJ = "faktury_zaliczkowe_cofnij"
 #: Odmiana rodzaju w tytule potwierdzenia, np. „Potwierdź wysyłkę faktury zaliczkowej do KSeF”.
 _RODZAJ_DOKUMENTU = {"ZAL": "faktury zaliczkowej", "ROZ": "faktury rozliczeniowej"}
 _ILOSC_Z_GORY = "1"
 _JM_Z_GORY = "szt"
 #: Identyfikatory, które ten ekran zleca. Sygnał `wynik_gotowy` idzie do wszystkich ekranów, więc cudzy wynik
 #: nie wolno mu zdejmować z kolejki ani pokazywać jako swojego.
-_POLECENIA_EKRANU = (_POL_PODGLAD, _POL_WYSTAW, _POL_LISTA, _POL_WYKONANIE)
+_POLECENIA_EKRANU = (_POL_PODGLAD, _POL_WYSTAW, _POL_LISTA, _POL_WYKONANIE, _POL_LISTA_Z_PRZYCHODEM, _POL_COFNIJ)
 
 
 class EkranFakturyZaliczkowej(QWidget):
@@ -173,6 +175,7 @@ class EkranFakturyZaliczkowej(QWidget):
         uklad.addWidget(self._przycisk_wystaw)
         uklad.addWidget(self._komunikat)
         uklad.addWidget(self._sekcja_wykonania())
+        uklad.addWidget(self._sekcja_cofniecia())
         uklad.addStretch(1)
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
@@ -186,6 +189,8 @@ class EkranFakturyZaliczkowej(QWidget):
         router.zarejestruj(_POL_WYSTAW, self._blad)
         router.zarejestruj(_POL_LISTA, self._blad)
         router.zarejestruj(_POL_WYKONANIE, self._blad)
+        router.zarejestruj(_POL_LISTA_Z_PRZYCHODEM, self._blad)
+        router.zarejestruj(_POL_COFNIJ, self._blad)
 
     def _sekcja_wykonania(self) -> QGroupBox:
         """Zaliczka na całość zamówienia nie ma faktury ROZ; przychód powstaje w dniu wykonania. Tylko KPiR."""
@@ -210,6 +215,73 @@ class EkranFakturyZaliczkowej(QWidget):
         sekcja.setVisible(not self._ksiegi_handlowe)
         return sekcja
 
+    def _sekcja_cofniecia(self) -> QGroupBox:
+        """Pomyłkowe wykonanie: storno przychodu w KPiR z powodem. Tylko KPiR, jak wykonanie."""
+        self._z_przychodem: dict[int, ZaliczkaZPrzychodem] = {}
+        self._cofniecie_zaliczka = QListWidget()
+        self._cofniecie_zaliczka.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self._cofniecie_zaliczka.setMaximumHeight(120)
+        self._cofniecie_powod = QLineEdit()
+        self._cofniecie_powod.setPlaceholderText("zapisuje się w dzienniku przy stornie")
+        self._cofniecie_powod.textChanged.connect(self._powod_zmieniony)
+        self._przycisk_cofnij = QPushButton("Cofnij wykonanie (storno w KPiR)")
+        self._przycisk_cofnij.setEnabled(False)
+        self._przycisk_cofnij.clicked.connect(self._cofnij)
+        self._komunikat_cofniecia = QLabel("")
+        self._komunikat_cofniecia.setWordWrap(True)
+        sekcja = QGroupBox("Pomyłkowe wykonanie: cofnij przychód stornem")
+        pola = QFormLayout(sekcja)
+        pola.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        pola.addRow(napis_zawijany("Zaliczka z przychodem w KPiR (wybierz jedną)"), self._cofniecie_zaliczka)
+        pola.addRow("Powód cofnięcia", self._cofniecie_powod)
+        pola.addRow(self._przycisk_cofnij)
+        pola.addRow(self._komunikat_cofniecia)
+        sekcja.setVisible(not self._ksiegi_handlowe)
+        return sekcja
+
+    def _pokaz_z_przychodem(self, zaliczki) -> None:
+        self._cofniecie_zaliczka.clear()
+        self._z_przychodem = {}
+        for zaliczka in zaliczki:
+            self._z_przychodem[zaliczka.faktura_id] = zaliczka
+            pozycja = QListWidgetItem(f"{zaliczka.numer}: {zaliczka.netto} zł netto, KPiR {zaliczka.miesiac}")
+            pozycja.setData(Qt.ItemDataRole.UserRole, zaliczka.faktura_id)
+            self._cofniecie_zaliczka.addItem(pozycja)
+
+    def _powod_zmieniony(self, tekst: str) -> None:
+        # Bez powodu przycisk jest wyłączony; zdanie o braku powodu wypowiada usługa, nie ekran.
+        self._przycisk_cofnij.setEnabled(bool(tekst.strip()))
+
+    def _cofnij(self) -> None:
+        zaznaczone = self._cofniecie_zaliczka.selectedItems()
+        if not zaznaczone:
+            pokaz_blad_domenowy(
+                self,
+                NieprawidloweDaneError("Wybierz zaliczkę, której wykonanie cofasz.", kod="faktury.wykonanie_zaliczki"),
+            )
+            return
+        powod = self._cofniecie_powod.text().strip()
+        zaliczka = self._z_przychodem[int(zaznaczone[0].data(Qt.ItemDataRole.UserRole))]
+        # Pytanie przed zapisem: kwota, dzień i miesiąc storna z listy; „Nie” nie zleca niczego.
+        odpowiedz = QMessageBox.question(
+            self,
+            "Cofnąć wykonanie zaliczki?",
+            f"Zaliczka {zaliczka.numer}: przychód {zaliczka.netto} zł netto zostanie stornowany w KPiR, "
+            f"miesiąc {zaliczka.miesiac}, dzień {zaliczka.data_zdarzenia:%d.%m.%Y}. Wpis zostaje, storno idzie "
+            f"ujemnym wierszem.\n\nPowód: {powod}.",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._przycisk_cofnij.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_COFNIJ,
+            polecenia.cofnij_wykonanie_zaliczki,
+            zaliczka_id=zaliczka.faktura_id,
+            powod=powod,
+            opis=f"Cofnięcie wykonania zaliczki {zaliczka.numer}.",
+        )
+
     def showEvent(self, zdarzenie) -> None:  # noqa: N802, nazwa Qt
         super().showEvent(zdarzenie)
         self._odswiez_zaliczki()
@@ -217,6 +289,7 @@ class EkranFakturyZaliczkowej(QWidget):
     def _odswiez_zaliczki(self) -> None:
         if not self._ksiegi_handlowe:
             self._kontekst.wyslij(self._watek, _POL_LISTA, polecenia.lista_zaliczek_bez_przychodu)
+            self._kontekst.wyslij(self._watek, _POL_LISTA_Z_PRZYCHODEM, polecenia.lista_zaliczek_z_przychodem)
 
     def _pokaz_zaliczki(self, zaliczki) -> None:
         self._wykonanie_zaliczka.clear()
@@ -260,6 +333,7 @@ class EkranFakturyZaliczkowej(QWidget):
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         self._komunikat.setText("")
         self._komunikat_wykonania.setText("")
+        self._komunikat_cofniecia.setText("")
 
     def _wystaw(self) -> None:
         rodzaj = self._rodzaj.currentData()
@@ -353,6 +427,17 @@ class EkranFakturyZaliczkowej(QWidget):
             return
         if id_polecenia == _POL_LISTA:
             self._pokaz_zaliczki(wynik)
+            return
+        if id_polecenia == _POL_LISTA_Z_PRZYCHODEM:
+            self._pokaz_z_przychodem(wynik)
+            return
+        if id_polecenia == _POL_COFNIJ:
+            self._przycisk_cofnij.setEnabled(True)
+            self._komunikat_cofniecia.setText(
+                f"Cofnięto wykonanie zaliczki {wynik.numer}: storno {wynik.netto} zł netto w KPiR, miesiąc {wynik.miesiac}."
+            )
+            self._cofniecie_powod.clear()
+            self._odswiez_zaliczki()
             return
         if id_polecenia == _POL_WYKONANIE:
             self._przycisk_wykonanie.setEnabled(True)
@@ -516,6 +601,8 @@ class EkranFakturyZaliczkowej(QWidget):
             )
         elif id_polecenia in (_POL_PODGLAD, _POL_WYSTAW):
             self._przycisk_wystaw.setEnabled(True)
+        if id_polecenia == _POL_COFNIJ:
+            self._przycisk_cofnij.setEnabled(not nierozstrzygniety)
         if id_polecenia == _POL_WYKONANIE and nierozstrzygniety:
             self._przycisk_wykonanie.setEnabled(False)
         elif id_polecenia == _POL_WYKONANIE:

@@ -3093,6 +3093,47 @@ def podglad_cofniecia_wykonania(conn: sqlite3.Connection, zaliczka_id: int) -> P
 
 
 @dataclass(frozen=True)
+class ZaliczkaZPrzychodem:
+    """Zaliczka ZAL z przychodem w KPiR: kandydatka do cofnięcia wykonania. Miesiąc i dzień to pozycja, na którą trafi storno."""
+
+    faktura_id: int
+    numer: str
+    netto: Decimal
+    miesiac: str
+    data_zdarzenia: date
+
+
+def zaliczki_z_przychodem(conn: sqlite3.Connection) -> list[ZaliczkaZPrzychodem]:
+    """Zaliczki ZAL, których saldo przychodu w KPiR jest różne od zera, czyli wykonane i jeszcze nie cofnięte. Tylko
+    odczyt. Zaliczka w zamkniętym miesiącu też się pojawia: odmowę cofnięcia wydaje usługa z powodem."""
+    conn.row_factory = sqlite3.Row
+    wynik: list[ZaliczkaZPrzychodem] = []
+    for zaliczka in conn.execute(
+        "SELECT id, numer FROM faktura_sprzedazy WHERE seria = 'ZAL' ORDER BY rok, nr_w_roku"
+    ).fetchall():
+        if kpir_model.saldo_przychodu_faktury(conn, zaliczka["id"]) == 0:
+            continue
+        wpisy = conn.execute(
+            "SELECT rok, miesiac, data_zdarzenia, kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody "
+            "FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ? ORDER BY id",
+            (zaliczka["id"],),
+        ).fetchall()
+        wzorzec = _ostatni_dodatni_wpis_kpir(wpisy)
+        if wzorzec is None:
+            continue
+        wynik.append(
+            ZaliczkaZPrzychodem(
+                faktura_id=int(zaliczka["id"]),
+                numer=str(zaliczka["numer"]),
+                netto=kpir_model.saldo_przychodu_faktury(conn, zaliczka["id"]),
+                miesiac=str(wzorzec["miesiac"]),
+                data_zdarzenia=date.fromisoformat(str(wzorzec["data_zdarzenia"])),
+            )
+        )
+    return wynik
+
+
+@dataclass(frozen=True)
 class WynikCofnieciaWykonania:
     faktura_id: int
     numer: str

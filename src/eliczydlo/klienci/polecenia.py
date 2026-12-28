@@ -594,6 +594,13 @@ def lista_zaliczek_bez_przychodu(
     return uslugi_faktury.zaliczki_nierozliczone(conn)
 
 
+def lista_zaliczek_z_przychodem(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> list[uslugi_faktury.ZaliczkaZPrzychodem]:
+    """Zaliczki z przychodem w KPiR, które można cofnąć. Tylko odczyt; okno, strona i CLI czytają to samo."""
+    return uslugi_faktury.zaliczki_z_przychodem(conn)
+
+
 def podglad_cofniecia_wykonania(conn: sqlite3.Connection, zaliczka_id: int) -> uslugi_faktury.PodgladCofniecia:
     """Pytanie przed cofnięciem wykonania zaliczki: numer, kwota netto i miesiąc KPiR, do którego trafi storno.
     Okno, strona i CLI czytają to samo."""

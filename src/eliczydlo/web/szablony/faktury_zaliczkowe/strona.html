@@ -92,5 +92,25 @@
   {% endif %}
   <div id="wynik-wykonanie" aria-live="polite"></div>
 </section>
+
+<section aria-labelledby="naglowek-cofniecie">
+  <div class="karta-naglowek"><h2 id="naglowek-cofniecie">Pomyłkowe wykonanie: cofnij przychód stornem</h2></div>
+  {% if zaliczki_z_przychodem %}
+  <form method="post" action="/faktury-zaliczkowe/cofnij-wykonanie" hx-post="/faktury-zaliczkowe/cofnij-wykonanie" hx-target="#wynik-cofniecie">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_cofniecia }}">
+    <p class="pole"><label for="cofniecie_zaliczka">Zaliczka z przychodem w KPiR (wybierz jedną)</label>
+    <select id="cofniecie_zaliczka" name="zaliczka" required>
+      {% for z in zaliczki_z_przychodem %}<option value="{{ z.faktura_id }}">{{ z.numer }}: {{ z.netto }} zł netto, KPiR {{ z.miesiac }}, dzień {{ z.data_zdarzenia }}</option>{% endfor %}
+    </select></p>
+    {{ pole("powod", "Powód cofnięcia (zostaje w dzienniku przy stornie)") }}
+    <p class="pole"><label><input type="checkbox" id="potwierdzam" name="potwierdzam" value="tak" required> Potwierdzam: przychód wybranej zaliczki zostanie stornowany w KPiR w miesiącu wykonania. Wpis zostaje, nic się nie kasuje.</label></p>
+    <button type="submit" class="nieodwracalny">Cofnij wykonanie</button>
+  </form>
+  {% else %}
+  <p>Żadna zaliczka nie ma przychodu w KPiR do cofnięcia.</p>
+  {% endif %}
+  <div id="wynik-cofniecie" aria-live="polite"></div>
+</section>
 {% endif %}
 {% endblock %}
