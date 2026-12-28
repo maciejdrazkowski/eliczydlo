@@ -27,6 +27,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia
 from eliczydlo.podatki import karty_sytuacji as ks
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.podatki import ryczalt as podatki_ryczalt
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import plan_zmiany
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
@@ -436,3 +437,55 @@ def test_prawdziwe_zaleglosci_bez_podmiany_daja_b01_z_kwotami_i_znikaja_po_zloze
         assert silnik.wykryj(cfg, conn, dzisiaj=DZIS).wiersze == ()
     finally:
         conn.close()
+
+
+def test_karta_z_tabela_porownania_form_zmienia_wiersze_i_zostawia_pytanie_z_odpowiedzia(
+    cfg, conn, zaleglosci_podmiotu, monkeypatch
+):
+    """Sztuczna karta B01 z liczeniem `porownanie_form` i pytaniem o przychód, składki społeczne 0, ryczałt 12 %,
+    składka ryczałtu 1 000 zł miesięcznie.
+
+    Przychód 200 000, koszty 40 000: na rękę ryczałt 124 720, liniowy 123 250, skala 122 000 (rachunek w
+    `test_podatki_skutek_kwoty`). Przychód 150 000, koszty 40 000, dochód 110 000:
+    skala PIT 110 000 · 0,12 − 3 600 = 9 600, składka 9 900, razem 19 500, na rękę 150 000 − 40 000 − 19 500 = 90 500;
+    liniowy składka 4,9 % = 5 390, podstawa 110 000 − 5 390 = 104 610, PIT 19 % = 19 876, razem 25 266,
+    na rękę 150 000 − 40 000 − 25 266 = 84 734; ryczałt składka 12 000, podstawa 150 000 − 6 000 = 144 000,
+    podatek 17 280, razem 29 280, na rękę 150 000 − 40 000 − 29 280 = 80 720."""
+    karta = replace(
+        ks.karta("B01"),
+        liczenia=(
+            ks.Liczenie(
+                nazwa="tabela",
+                etykieta="Porównanie form",
+                rodzaj="porownanie_form",
+                parametry=(
+                    ("przychod_z", "przychod"),
+                    ("koszty_z", "koszty"),
+                    ("spoleczne_z", "spoleczne"),
+                    ("fundusz_pracy_z", "fundusz"),
+                    ("stawka", "0.12"),
+                ),
+                wzor="",
+                dane="",
+            ),
+        ),
+        pytania=(ks.Pytanie(fakt="przychod", tresc="Ile wyniósł przychód w roku?", typ="kwota", odpowiedzi=(), po_co="test"),),
+    )
+    monkeypatch.setattr(ks, "karta", lambda kod: karta if kod == "B01" else ks.karta(kod))
+    monkeypatch.setattr(podatki_ryczalt, "skladka_zdrowotna_ryczalt_miesieczna", lambda rok, przychody: Decimal("1000"))
+    zaleglosci_podmiotu["wynik"] = _vat_8000_bez_jpk()
+
+    def odpowiedzi(przychod: str) -> dict[str, str]:
+        return {"przychod": przychod, "koszty": "40000", "spoleczne": "0", "fundusz": "0"}
+
+    widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS, odpowiedzi=odpowiedzi("200000"))
+    assert [w.nazwa for w in widok.tabela] == ["Ryczałt", "Podatek liniowy", "Skala podatkowa"]
+    assert [w.na_reke for w in widok.tabela] == ["124720,00 zł", "123250,00 zł", "122000,00 zł"]
+    assert "Nie obejmuje spółki z o.o." in widok.zalozenia_tabeli
+    assert [(p.fakt, odp) for p, odp in widok.pytania_tabeli] == [("przychod", "200000")]
+    assert "przychod" not in [p.fakt for p in widok.do_policzenia]
+
+    zmieniony = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS, odpowiedzi=odpowiedzi("150000"))
+    assert [w.na_reke for w in zmieniony.tabela] == ["90500,00 zł", "84734,00 zł", "80720,00 zł"]
+    assert [(p.fakt, odp) for p, odp in zmieniony.pytania_tabeli] == [("przychod", "150000")]
+    assert zmieniony.stan_kodu != widok.stan_kodu
