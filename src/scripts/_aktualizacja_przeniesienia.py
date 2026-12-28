@@ -116,6 +116,48 @@ def _ekwiwalent(przed: Przed, po: sqlite3.Connection) -> list[str]:
     return bledy
 
 
+def _norma_dobowa_po(po: sqlite3.Connection, ubezpieczony: int, miesiac: str) -> int:
+    """Norma z historii statusu obowiązującej od pierwszego dnia miesiąca, a bez historii z karty osoby.
+    Historia bez wpisu obowiązującego w tym miesiącu to norma 8, tak jak w migracji 0523."""
+    wiersz = po.execute(
+        "SELECT stopien_niepelnosprawnosci FROM ubezpieczony_status_historia "
+        "WHERE ubezpieczony_id = ? AND od_dnia <= ? ORDER BY od_dnia DESC LIMIT 1",
+        (ubezpieczony, f"{miesiac}-01"),
+    ).fetchone()
+    if wiersz is None:
+        ma_historie = po.execute(
+            "SELECT 1 FROM ubezpieczony_status_historia WHERE ubezpieczony_id = ? LIMIT 1", (ubezpieczony,)
+        ).fetchone()
+        if ma_historie is not None:
+            return 8
+        wiersz = po.execute(
+            "SELECT stopien_niepelnosprawnosci FROM ubezpieczony WHERE id = ?", (ubezpieczony,)
+        ).fetchone()
+    stopien = None if wiersz is None else wiersz[0]
+    return 7 if stopien in ("2", "3") else 8
+
+
+def _godziny_ekwiwalentu(przed: Przed, po: sqlite3.Connection) -> list[str]:
+    """0523: `ekwiwalent_urlopu_listy.dni` przechodzi w `godziny` = dni × norma dobowa. Norma liczy się
+    z tej samej historii statusu i karty, co w migracji. Kwota i współczynnik nie są tu sprawdzane."""
+    bledy: list[str] = []
+    for r in przed["ekwiwalent_urlopu_listy"]:
+        wiersz = po.execute(
+            "SELECT e.godziny, l.miesiac_naleznosci, u.ubezpieczony_id FROM ekwiwalent_urlopu_listy AS e "
+            "JOIN lista_plac AS l ON l.id = e.lista_plac_id "
+            "JOIN umowa_placowa AS u ON u.id = e.umowa_placowa_id WHERE e.id = ?",
+            (r["id"],),
+        ).fetchone()
+        if wiersz is None:
+            bledy.append(f"ekwiwalent {r['id']}: brak wiersza po migracji")
+            continue
+        godziny, miesiac, ubezpieczony = wiersz
+        norma = _norma_dobowa_po(po, int(ubezpieczony), str(miesiac))
+        if godziny != int(r["dni"]) * norma:
+            bledy.append(f"ekwiwalent {r['id']}: godziny {godziny}, oczekiwano {r['dni']} × {norma}")
+    return bledy
+
+
 def _podstawa_etatu(przed: Przed, po: sqlite3.Connection) -> list[str]:
     """0227: `pozycja_listy_plac.podstawa_etatu` jako okno jednego miesiąca dla osoby i miesiąca listy.
     Miesiąc, który kartoteka już pokrywa, zostaje jak jest. Miesiąc z kilkoma różnymi kwotami dostaje
@@ -258,6 +300,7 @@ def _pit36(przed: Przed, po: sqlite3.Connection) -> list[str]:
 FUNKCJE: dict[str, Callable[[Przed, sqlite3.Connection], list[str]]] = {
     "bank": _bank,
     "ekwiwalent": _ekwiwalent,
+    "ekwiwalent_godziny": _godziny_ekwiwalentu,
     "podstawa_etatu": _podstawa_etatu,
     "estonski": _estonski,
     "okres": _okres_wspolnika,
@@ -281,6 +324,10 @@ PRZENIESIENIA: tuple[Przeniesienie, ...] = (
     ),
     Przeniesienie(
         "ekwiwalent_urlopu_listy", "suma_wynagrodzen", "0267", "ekwiwalent",
+        "SELECT COUNT(*) FROM ekwiwalent_urlopu_listy",
+    ),
+    Przeniesienie(
+        "ekwiwalent_urlopu_listy", "dni", "0523", "ekwiwalent_godziny",
         "SELECT COUNT(*) FROM ekwiwalent_urlopu_listy",
     ),
     Przeniesienie(
