@@ -957,6 +957,44 @@ def test_zatwierdz_dopasowanie_odmawia_zlego_kierunku_stanu_i_braku_faktury(conn
     assert {w.pozycja_id for w in dop.pozycje_nierozliczone(conn)} == {wyplata, wplyw}
 
 
+def test_znacznik_podpola_mt940_nie_zamyka_numeru_faktury_w_tytule(conn):
+    _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "81.30", "18.70"),))
+    fv_12 = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/12", pozycje=(("23", "81.30", "18.70"),))
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("100.00"), opis="~20Zaplata za FV/2026/1~212")
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+
+    assert kandydat is not None
+    assert kandydat.faktura_id == fv_12
+    assert kandydat.pewnosc == "pewne"
+
+
+def test_znacznik_podpola_mt940_przed_numerem_nie_blokuje_granicy(conn):
+    fv = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/12", pozycje=(("23", "81.30", "18.70"),))
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("100.00"), opis="~20FV/2026/12")
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+
+    assert kandydat is not None
+    assert kandydat.faktura_id == fv
+
+
+def test_ksef_przeciety_znacznikiem_podpola_zakup_nie_dostaje_uwagi_108g(conn):
+    _dodaj_fakture_zakupu(conn, nr_ksef="9999999999-20270105-ABCDEF123456-A1", netto="1000.00", vat="230.00")
+    pozycja_id = _dodaj_pozycje(
+        conn,
+        kwota=Decimal("-1230.00"),
+        opis="Zaplata 9999999999-20~21270105-ABCDEF123456-A1",
+        data_waluty="2027-01-15",
+    )
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+
+    assert kandydat is not None
+    assert kandydat.pewnosc == "pewne"
+    assert "art. 108g" not in kandydat.powod
+
+
 def test_numer_faktury_dostawcy_stoi_w_opisie_jako_calosc():
     assert dop._caly_numer("1/12/2026", "zapłata FV 1/12/2026, dziękuję")
     assert dop._caly_numer("1/12/2026", "FV1/12/2026")
