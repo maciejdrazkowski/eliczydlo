@@ -177,6 +177,7 @@ from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 from eliczydlo.uslugi import estonski as uslugi_estonski
 from eliczydlo.uslugi import ift as uslugi_ift
+from eliczydlo.uslugi import okres as uslugi_okres
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.place import zfss as place_zfss
 from eliczydlo.zus.kedu import termin_wyrejestrowania
@@ -450,16 +451,16 @@ _MIESIECY_WSTECZ_ROZLICZENIA = 12
 def _pozycje_rozliczenia_wstecz(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, dzisiaj: date
 ) -> tuple[PozycjaSkrzynki, ...]:
-    """Problemy blokujące okresu i, gdy okres jest bieżącym miesiącem `dzisiaj`, także wcześniejszych
-    niezamkniętych miesięcy (do `_MIESIECY_WSTECZ_ROZLICZENIA` wstecz). Bez tego zablokowany
-    grudzień znika od 1 stycznia, a termin JPK (25.01) dalej obowiązuje i nikt tego nie widzi.
-    O cofaniu decyduje to, który miesiąc jest oglądany, nie to, czy został podany jawnie: inny wybrany
-    miesiąc pokazuje tylko swoje problemy.
+    """Problemy blokujące okresu i, gdy okres jest bieżącym miesiącem `dzisiaj` albo miesiącem startowym
+    (`uslugi.okres.miesiac_startowy`, na którym otwierają się okno i strona), także wcześniejszych niezamkniętych
+    miesięcy (do `_MIESIECY_WSTECZ_ROZLICZENIA` wstecz). Bez tego zablokowany grudzień znika od 1 stycznia, a termin
+    JPK (25.01) dalej obowiązuje i nikt tego nie widzi. Inny wybrany miesiąc pokazuje tylko swoje problemy.
+
     Miesiąc zamknięty pomija się: jego problemy nic już nie blokują. Wiersz wcześniejszego
     miesiąca dostaje miesiąc w tytule, bo sam tego nie mówi. Braki konfiguracji nie zależą od miesiąca,
     więc wcześniejsze miesiące dokładają tylko swoje problemy; braki z bieżącego miesiąca już są w pozycjach."""
     pozycje = list(_pozycje_rozliczenia(cfg, conn, okres))
-    if okres != _okres_z_daty(dzisiaj):
+    if okres not in (_okres_z_daty(dzisiaj), uslugi_okres.miesiac_startowy(cfg, dzisiaj)):
         return tuple(pozycje)
     miesiac = okres
     try:
@@ -7546,7 +7547,7 @@ def skrzynka_pracy(
     tym zdaniu.
 
     `okres` domyślnie jest miesiącem `dzisiaj`, `rok` — jego rokiem. Cofanie się w rozliczeniach miesiąca
-    idzie tylko wtedy, gdy oglądany okres jest bieżącym miesiącem, także gdy został podany jawnie.
+    idzie tylko wtedy, gdy oglądany okres jest bieżącym miesiącem albo miesiącem startowym, także gdy został podany jawnie.
     Oba są jawne, bo ekran ma u góry przełącznik okresu i skrzynka musi
     umieć pokazać miesiąc inny niż
     bieżący, nie ruszając zegara systemowego.
