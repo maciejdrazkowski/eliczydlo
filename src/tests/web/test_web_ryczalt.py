@@ -411,7 +411,7 @@ def test_jpk_okres_bez_wpisow_odmawia_bez_pliku(klient, csrf_sesji, ustawienia):
 
 
 @pokrywa_mutacje("potwierdz_przychod_roku_ryczalt")
-def test_potwierdzenie_kompletnosci_roku_z_formularza_zapisuje_dziennik(klient, csrf_sesji, baza_ksiegowa):
+def test_potwierdzenie_kompletnosci_roku_z_formularza_zapisuje_dziennik(klient, csrf_sesji, ustawienia):
     # Pola bierze z HTML strony, tak jak przeglądarka: bez ukrytego `csrf` w formularzu POST dostaje 403.
     _przychod(klient, csrf_sesji)
     strona = klient.get("/ryczalt").text
@@ -425,7 +425,7 @@ def test_potwierdzenie_kompletnosci_roku_z_formularza_zapisuje_dziennik(klient, 
         data={"csrf": csrf.group(1), "token_operacji": token.group(1), "rok": "2026"},
     )
     assert odp.status_code == 200
-    assert liczba_dziennika(baza_ksiegowa, "ryczalt_przychod_roku_potwierdzony") == 1
+    assert liczba_dziennika(ustawienia, "ryczalt_przychod_roku_potwierdzony") == 1
 
 
 def test_zdrowotna_za_miesiac_zawieszony_w_calosci_pokazuje_powod(klient, csrf_sesji, baza_ksiegowa):
