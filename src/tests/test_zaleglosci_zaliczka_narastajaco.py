@@ -830,25 +830,65 @@ def test_zaliczki_cit_bez_wplat_daja_transze_z_wlasnymi_terminami(tmp_path, conn
     )
 
 
-def test_zaliczki_cit_po_cit8_zostaja_a_odsetki_licza_sie_do_zlozenia_albo_konca_terminu(tmp_path, conn, monkeypatch):
-    # Te same zaliczki co wyżej, bez wpłat, dziś 10.05.2027. Bez złożenia CIT-8 za 2026 odsetki liczą się do końca
-    # jego terminu: 31.03.2027 (środa). Odnotowany CIT-8 15.04.2027 po terminie nie przesuwa tej daty, bo
-    # odsetki od zaliczek kończą się w terminie CIT-8 (art. 53a OP), a zaległość
-    # zostaje w całości, 60 000 zł, bo wpłaty CIT za rok jej nie pokrywają (art. 53a OP).
+def _ewidencja_cit_stub(monkeypatch, *, podatek: str) -> None:
+    """Zestawienie CIT-8 z podatkiem narastająco i zaliczkami z wpłat `zaliczka_cit` zapisanych w bazie.
+    `do_zaplaty` liczy się jak w `uslugi.cit`: podatek minus zaliczki, bez odjęcia dopłat."""
+
+    def ewidencja(_cfg, conn, *, okres_id):
+        zaplacone = sum(
+            (Decimal(r[0]) for r in conn.execute("SELECT kwota FROM wplata WHERE rodzaj = 'zaliczka_cit'")),
+            Decimal("0"),
+        )
+        return SimpleNamespace(
+            podatek_nalezny=Decimal(podatek), zaliczki_zaplacone=zaplacone, do_zaplaty=Decimal(podatek) - zaplacone
+        )
+
+    monkeypatch.setattr(uslugi_cit, "ewidencja_roczna", ewidencja)
+
+
+def test_zaliczki_cit_po_cit8_niosa_odsetki_a_doplata_jest_osobna_pozycja(tmp_path, conn, monkeypatch):
+    # Te same zaliczki co wyżej, bez wpłat, dziś 10.05.2027. Podatek z CIT-8 100 000 zł, zaliczki nie wpłacone, więc
+    # dopłata to 100 000 zł z terminem 31.03.2027 i osobną pozycją „Dopłata CIT-8”. Po odnotowaniu CIT-8 15.04.2027
+    # pozycja zaliczek niesie już tylko odsetki (`czego_brak="odsetki"`, kwota 0), a odsetki liczą się do 31.03.2027,
+    # bo to wcześniejsza z dat: złożenie 15.04 albo koniec terminu CIT-8. Bez złożenia zaliczki zostają jak dziś.
     _spolka_zaliczki_cit_2026_bez_wplat(monkeypatch)
+    _ewidencja_cit_stub(monkeypatch, podatek="100000.00")
     dzisiaj = date(2027, 5, 10)
     cfg = _cfg_spolki(tmp_path)
 
     pozycje, _nie_sprawdzono = uslugi_zaleglosci._zalegle_zaliczki_cit(cfg, conn, dzisiaj)
     (bez_zlozenia,) = pozycje
+    assert (bez_zlozenia.obowiazek, bez_zlozenia.czego_brak) == ("Zaliczka CIT", "wpłata")
+    assert bez_zlozenia.brakuje == Decimal("60000")
     assert bez_zlozenia.odsetki_do == date(2027, 3, 31)
 
     zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2027-04-15", okres="2026")
     pozycje, _nie_sprawdzono = uslugi_zaleglosci._zalegle_zaliczki_cit(cfg, conn, dzisiaj)
-    (po_zlozeniu,) = pozycje
-    assert po_zlozeniu.odsetki_do == date(2027, 3, 31)
-    assert po_zlozeniu.brakuje == Decimal("60000")
-    assert po_zlozeniu.transze == bez_zlozenia.transze
+    zaliczka, doplata = sorted(pozycje, key=lambda z: z.obowiazek != "Zaliczka CIT")
+    assert (zaliczka.obowiazek, zaliczka.czego_brak, zaliczka.brakuje) == ("Zaliczka CIT", "odsetki", Decimal("0"))
+    assert zaliczka.odsetki_do == date(2027, 3, 31)
+    assert zaliczka.transze == bez_zlozenia.transze
+    assert (doplata.obowiazek, doplata.okres, doplata.termin.data) == ("Dopłata CIT-8", "2026-12", date(2027, 3, 31))
+    assert doplata.brakuje == Decimal("100000.00")
+
+
+def test_doplata_cit8_po_terminie_z_zlozeniem_w_trakcie_roku_obrotowego_jest_za_miesiac_konca_okresu(
+    tmp_path, conn, monkeypatch
+):
+    # Okres 01.07.2025-30.06.2026, zaliczki niezapłacone, CIT-8 za '2025' złożony 10.08.2026, dziś 15.10.2026. Termin
+    # CIT-8 to 30.09.2026 (koniec trzeciego miesiąca po 30.06.2026). Dopłata 60 000 zł ma okres 2026-06, a więc miesiąc
+    # końca okresu, nie rok kalendarzowy. Bez poprawki pozycji dopłaty w ogóle nie ma.
+    _spolka_zaliczki_cit_okres(
+        monkeypatch, data_od=date(2025, 7, 1), data_do=date(2026, 6, 30), miesiace=_MIESIACE_2025_2026
+    )
+    _ewidencja_cit_stub(monkeypatch, podatek="60000.00")
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2026-08-10", okres="2025")
+
+    pozycje, _nie_sprawdzono = uslugi_zaleglosci._zalegle_zaliczki_cit(_cfg_spolki(tmp_path), conn, date(2026, 10, 15))
+
+    doplata = next(z for z in pozycje if z.obowiazek == "Dopłata CIT-8")
+    assert (doplata.okres, doplata.termin.data) == ("2026-06", date(2026, 9, 30))
+    assert doplata.brakuje == Decimal("60000.00")
 
 
 def test_zaliczka_ryczaltu_za_kwartal_jest_na_liscie_po_terminie(tmp_path, conn, monkeypatch):
