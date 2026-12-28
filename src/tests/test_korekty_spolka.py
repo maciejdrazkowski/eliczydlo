@@ -215,7 +215,7 @@ def _korekta_typ_1_podwyzka(cfg, conn, ksef, *, przyczyna_od_wystawienia, data_p
     [
         (None, None, "Program nie zgaduje, kiedy powstała przyczyna"),
         (False, None, "Podaj datę, w której przyczyna"),
-        (False, date(2027, 4, 5), "Użyj TypKorekty=2"),
+        (False, date(2027, 4, 5), "TypKorekty=1 ujmuje podwyższenie tylko w okresie obowiązku, a ta przyczyna powstała później. Użyj TypKorekty=2 (podwyższenie w miesiącu korekty)."),
     ],
 )
 def test_typ_1_w_innym_miesiacu_pyta_o_przyczyne_i_odmawia(

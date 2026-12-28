@@ -270,6 +270,27 @@ def test_plan_po_zamknieciu_szkicu_zostaje_odrzucona_i_nie_wystawia_drugiej(cfg,
     assert len(wysylki) == 1, "wznowienie nie wysyła faktury"
 
 
+def test_plan_po_zamknieciu_szkicu_bez_proby_nie_radzi_zastepowania(cfg, conn, wysylki, monkeypatch):
+    """Szkic bez próby wysyłki (nie wyszedł do KSeF) zamknięty przy wznowieniu: komunikat mówi o zamknięciu bez wysyłki
+    i nie każe wystawiać zastępczej z `--zastepuje` za numer szkicu, bo nic nie było w obiegu."""
+    plan_id = _plan_cykliczny(conn)
+    faktura_id = _wystaw_z_planu_do_przerwania(cfg, conn, plan_id)
+    numer = conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
+    conn.execute("DELETE FROM proba_wysylki_ksef WHERE faktura_id = ?", (faktura_id,))
+    conn.commit()
+    _zamknij_szkic_po_probie(cfg, conn, monkeypatch, faktura_id)
+    _postarz_plan(conn, plan_id)
+
+    wznowienie = polecenia.wznow_plan_faktury(cfg, conn, plan_id, kontekst=kontekst_testowy())
+
+    assert wznowienie.stan == "odrzucona"
+    assert f"Szkic {numer} zamknięto bez wysyłki do KSeF" in wznowienie.opis
+    assert "po próbie" not in wznowienie.opis
+    assert "--zastepuje" not in wznowienie.opis
+    assert "wystaw nową fakturę" in wznowienie.opis
+    assert len(wysylki) == 1, "wznowienie nie wysyła faktury"
+
+
 def test_plan_odrzucony_przez_ksef_bez_zapisu_zamkniecia_mowi_o_odrzuceniu(cfg, conn, wysylki):
     """Kontrola rozróżnienia: ten sam status faktury `odrzucona` bez wpisu `faktura_szkic_zamkniety` to odrzucenie
     przez KSeF, więc komunikat mówi o odrzuceniu."""

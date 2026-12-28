@@ -31,8 +31,10 @@ from eliczydlo.faktury import numeracja, wystaw
 from eliczydlo.faktury.model import DaneFaktury, KursNbp, Podmiot, PozycjaFaktury
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.ksef.auth import SesjaKSeF, TokenSesyjny
+from eliczydlo.uslugi import faktury as uslugi_faktury
+from eliczydlo.uslugi import ksef as uslugi_ksef
 
-from tests.conftest import oznacz_profil_vat, wstaw_rachunek_wlasny_domyslny
+from tests.conftest import kontekst_testowy, oznacz_profil_vat, wstaw_rachunek_wlasny_domyslny
 
 _SESSREF = "MOCK-SESSION-REF-1"
 _AUTHREF = "MOCK-AUTH-REF-1"
@@ -840,6 +842,93 @@ def test_szkic_robocza_offline_bez_proby_zamyka_sie_bez_zapytania_http(conn, cfg
     assert tuple(conn.execute("SELECT status, nr_ksef FROM faktura_sprzedazy WHERE id = ?", (szkic_id,)).fetchone()) == (
         "odrzucona", None,
     )
+
+
+def _wstaw_odrzucona_zastepowana(conn) -> int:
+    """Faktura FV/2026/90 odrzucona przez KSeF i bez numeru KSeF: cel zastąpienia albo korygowana dla szkicu w testach."""
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, status, data_wystawienia, data_sprzedazy,
+            sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
+            tryb_vat, netto, vat, brutto, nr_ksef, seria, tryb_wystawienia
+        ) VALUES (
+            'FV/2026/90', 2026, 90, 'odrzucona', '2026-08-20', '2026-08-20',
+            '1122003017', '1111111111', 'Nabywca', 'ul. Testowa 2, Kraków',
+            'vat', '1000.00', '230.00', '1230.00', NULL, 'FV', 'online'
+        )
+        """
+    )
+    conn.commit()
+    return int(cur.lastrowid)
+
+
+def _zamknij_szkic_bez_proby_przez_usluge(cfg, conn, szkic_id, mock_ksef_client, monkeypatch):
+    """Zamknięcie jak `faktury zamknij-szkic`: usługa z kontekstem, bez logowania i bez zapytania KSeF."""
+    def bez_ksef(*a, **k):
+        raise AssertionError("zamknięcie szkicu bez próby nie loguje się do KSeF")
+
+    monkeypatch.setattr(wystaw.ksef_auth, "uwierzytelnij", bez_ksef)
+    return uslugi_ksef.zamknij_szkic_nie_do_ponowienia(
+        cfg, conn, szkic_id, kontekst=kontekst_testowy(), uzasadnienie="nabywca się pomylił", potwierdzono=True,
+        http=mock_ksef_client,
+    )
+
+
+def test_zamkniecie_szkicu_bez_proby_nie_wchodzi_na_liste_odrzuconych(conn, cfg, mock_ksef_client, monkeypatch):
+    """Szkic, który nie wyszedł do KSeF, nie ma czego dosyłać ani zastępować: po zamknięciu nie jest na liście
+    `faktury odrzucone`. Odrzucona faktura z KSeF na tej liście zostaje, więc lista działa."""
+    szkic_id = _szkic_bez_proby_nabywcy_a(cfg, conn, mock_ksef_client, monkeypatch)
+    odrzucona_id = _wstaw_odrzucona_zastepowana(conn)
+
+    _zamknij_szkic_bez_proby_przez_usluge(cfg, conn, szkic_id, mock_ksef_client, monkeypatch)
+
+    assert [f.faktura_id for f in uslugi_faktury.odrzucone(conn)] == [odrzucona_id]
+
+
+def test_zamkniecie_szkicu_bez_proby_bez_zastepowania_radzi_nowa_fakture(conn, cfg, mock_ksef_client, monkeypatch):
+    """Szkic bez próby, który nikogo nie zastępował: zamiast `--zastepuje` program każe wystawić nową fakturę."""
+    szkic_id = _szkic_bez_proby_nabywcy_a(cfg, conn, mock_ksef_client, monkeypatch)
+
+    wynik = _zamknij_szkic_bez_proby_przez_usluge(cfg, conn, szkic_id, mock_ksef_client, monkeypatch)
+
+    assert wynik.rozstrzygniecie.proba_id is None
+    assert "wystaw nową fakturę" in wynik.zamiast
+    assert "nic nie zastępuje" in wynik.zamiast
+    assert "--zastepuje" not in wynik.zamiast
+
+
+def test_zamkniecie_szkicu_bez_proby_zastepujacego_radzi_zastepowana_fakture(conn, cfg, mock_ksef_client, monkeypatch):
+    """Szkic bez próby, który zastępował FV/2026/90: zastępcza idzie za FV/2026/90, a nie za numerem szkicu."""
+    szkic_id = _szkic_bez_proby_nabywcy_a(cfg, conn, mock_ksef_client, monkeypatch)
+    zastepowana_id = _wstaw_odrzucona_zastepowana(conn)
+    conn.execute("UPDATE faktura_sprzedazy SET zastepuje_fakture_id = ? WHERE id = ?", (zastepowana_id, szkic_id))
+    conn.commit()
+
+    wynik = _zamknij_szkic_bez_proby_przez_usluge(cfg, conn, szkic_id, mock_ksef_client, monkeypatch)
+
+    assert "--zastepuje FV/2026/90" in wynik.zamiast
+    assert "FV/2026/1" not in wynik.zamiast
+
+
+def test_szkic_bez_proby_z_inna_korekta_nazywa_korygowana_fakture(conn, cfg, mock_ksef_client, monkeypatch):
+    """Szkic bez próby zapisany jako korekta FV/2026/90, a wystawienie koryguje inną fakturę: odmowa podaje numer
+    korygowanej faktury ze szkicu, żeby wiadomo było, którą korektę dokończyć. Nic nie zapisano."""
+    szkic_id = _szkic_bez_proby_nabywcy_a(cfg, conn, mock_ksef_client, monkeypatch)
+    korygowana_id = _wstaw_odrzucona_zastepowana(conn)
+    conn.execute("UPDATE faktura_sprzedazy SET koryguje_fakture_id = ? WHERE id = ?", (korygowana_id, szkic_id))
+    conn.commit()
+    szkic = numeracja.niedokonczony_szkic(conn, rok=2026)
+
+    with pytest.raises(FakturyError) as blad:
+        wystaw._sprawdz_szkic_innego_nabywcy(
+            conn, szkic, nabywca=_zbuduj_dane("FV/2026/1").nabywca, koryguje_fakture_id=None,
+        )
+
+    assert blad.value.kod == "faktury.szkic_innego_nabywcy"
+    assert "FV/2026/90" in str(blad.value)
+    assert "faktury koryguj --faktura FV/2026/90" in str(blad.value)
+    assert conn.execute("SELECT status FROM faktura_sprzedazy WHERE id = ?", (szkic_id,)).fetchone()[0] == "robocza"
 
 
 def test_domyslny_rachunek_w_innej_walucie_odmawia_przed_numerem(conn, cfg, mock_ksef_client):
