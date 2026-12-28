@@ -241,7 +241,7 @@ def _ostrzezenie_rachunku(rachunek_nrb: str, nip: str, rodzaj: str) -> str:
     NRS, a u źródeł opisujących numer ostatnie 10 cyfr to NIP płatnika
     albo numer konta, więc rozbieżność może być i błędem przepisania,
     i poprawnym zapisem — rozstrzygnąć może tylko właściciel wobec
-    PUE/eZUS. Dotyczy wyłącznie składki (mikrorachunek podatkowy wylicza
+    PUE/eZUS. Dotyczy składek idących na rachunek składkowy ZUS (zdrowotna i DRA płatnika); mikrorachunek podatkowy wylicza
     program z NIP-u sam)."""
     if rodzaj not in _RODZAJE_NA_RACHUNEK_SKLADKOWY or rachunek_nrb[-10:] == nip:
         return ""
