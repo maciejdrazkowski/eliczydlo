@@ -48,6 +48,7 @@ from cryptography.x509.oid import NameOID, ObjectIdentifier
 
 from eliczydlo.bledy import KsefError
 from eliczydlo.core import sekrety
+from eliczydlo.core.pliki import zapisz_atomowo
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.ksef import ponawianie
 from eliczydlo.ksef.auth import SesjaKSeF, uwierzytelnij
@@ -511,6 +512,12 @@ def _sciezka_klucza_oczekujacego(cfg: Konfiguracja, srodowisko: str, typ: str) -
     return sekrety.sciezka_sekretu(cfg, f"ksef-{srodowisko}-{typ}.wniosek.pem")
 
 
+def _sciezka_referencji(cfg: Konfiguracja, srodowisko: str, typ: str) -> Path:
+    """Numer referencyjny złożonego wniosku, obok klucza. Zapis zaraz po złożeniu: bez niego przerwany
+    wniosek da się dokonać tylko przez ręczne podanie numeru, a numer nie przetrwałby przerwania biegu."""
+    return sekrety.sciezka_sekretu(cfg, f"ksef-{srodowisko}-{typ}.wniosek.ref")
+
+
 def zloz_i_zapisz(
     cfg: Konfiguracja,
     srodowisko: str,
@@ -548,6 +555,7 @@ def zloz_i_zapisz(
     _wartosc_api(typ)
     plik_p12 = sekrety.sciezka_sekretu(cfg, nazwa_pliku_p12(srodowisko, typ))
     sciezka_klucza = _sciezka_klucza_oczekujacego(cfg, srodowisko, typ)
+    sciezka_ref = _sciezka_referencji(cfg, srodowisko, typ)
     klucz: EllipticCurvePrivateKey
     # Plik .p12 sprawdzany przed siecią w obu gałęziach: kontynuacja zapisuje ten sam plik, więc bez
     # sprawdzenia nadpisałaby sekret, który pojawił się w międzyczasie (np. wgrany z aplikacji).
@@ -557,6 +565,9 @@ def zloz_i_zapisz(
             "przenieś albo usuń stary plik i uruchom ponownie.",
             kod="ksef.certyfikat_plik_istnieje",
         )
+    if numer_referencyjny is None and sciezka_ref.is_file():
+        # Wniosek złożony przed przerwaniem: jego numer leży obok klucza, więc dokończenie go nie wymaga podawania.
+        numer_referencyjny = sciezka_ref.read_text(encoding="utf-8").strip()
     if numer_referencyjny is None:
         sprawdz_nazwe_wlasna(nazwa)
         if sciezka_klucza.exists():
@@ -607,15 +618,24 @@ def zloz_i_zapisz(
             cfg, srodowisko, sesja, typ, nazwa, csr, client=client, conn=conn
         )
         numer_referencyjny = zlozony.numer_referencyjny
+        zapisz_atomowo(sciezka_ref, numer_referencyjny.encode("utf-8"))
 
-    numer_seryjny = czekaj_na_wystawienie(
-        cfg, srodowisko, sesja, numer_referencyjny, client=client
-    )
+    try:
+        numer_seryjny = czekaj_na_wystawienie(
+            cfg, srodowisko, sesja, numer_referencyjny, client=client
+        )
+    except KsefError as blad:
+        if blad.kod == "ksef.certyfikat_status_odrzucony":
+            # KSeF odrzucił wniosek: nic nie czeka na wystawienie, więc klucz i numer nie mają już sensu.
+            sciezka_klucza.unlink(missing_ok=True)
+            sciezka_ref.unlink(missing_ok=True)
+        raise
     pobrany = pobierz_certyfikat(cfg, srodowisko, sesja, numer_seryjny, client=client)
     ostrzezenia = sekrety.zapisz_p12_ksef(
         cfg, nazwa_pliku_p12(srodowisko, typ), cert_der=pobrany.der, klucz=klucz
     )
     sciezka_klucza.unlink(missing_ok=True)
+    sciezka_ref.unlink(missing_ok=True)
     cert = x509.load_der_x509_certificate(pobrany.der)
     # Kontynuacja (--referencja) wołana bywa bez --nazwa: nazwa własna z
     # metadanych certyfikatu jest wtedy jedynym źródłem.
