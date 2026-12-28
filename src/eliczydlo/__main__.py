@@ -459,6 +459,10 @@ def _polecenie_ksef_pull(args: argparse.Namespace) -> int:
     print(f"kwarantanna (błąd XSD): {len(wynik.kwarantanna)}")
     print(f"pominięte (już znane): {wynik.juz_znane_pominiete}")
     print(f"konflikt z rejestrem dokumentów (nie wstawiono): {len(wynik.konflikty_rejestru)}")
+    print(f"nieznany rodzaj faktury (nie wstawiono): {len(wynik.nieznany_rodzaj)}")
+    # Zdanie o fakturze, której program nie wstawił, idzie na wyjście zawsze, nie tylko z `--raport`.
+    for opis in wynik.nieznany_rodzaj:
+        print(f"NIEZNANY RODZAJ {opis}")
     print(f"skrót nie zgadza się z KSeF (bez zmian w bazie, osobno od XSD): {len(wynik.skrot_niezgodny)}")
     print(f"naprawione (zgodny skrót z KSeF): {len(wynik.naprawione)}")
     print(f"naprawa skrótu nieudana (wiersz bez zmian, pobranie nie przerwane): {len(wynik.naprawa_bledy)}")

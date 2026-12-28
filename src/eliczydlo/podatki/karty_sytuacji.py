@@ -453,6 +453,9 @@ def powod_wstrzymania(
     if wyjscie.obowiazuje_do is not None and na_dzien > wyjscie.obowiazuje_do:
         return f"Ta droga działała do {_dzien(wyjscie.obowiazuje_do)}."
     for podstawa in wyjscie.podstawy:
+        # Podstawa bez wycinania nie ma skrótu brzmienia, więc nie ma z czym jej porównać.
+        if not podstawa.wycinana:
+            continue
         klucz = f"{podstawa.eli}#{podstawa.jednostka}"
         if klucz in brzmienia and brzmienia[klucz] != podstawa.skrot:
             return f"Wstrzymane: zmienił się {podstawa.jednostka}. Kartę sprawdzono {_dzien(sprawdzono)}."
