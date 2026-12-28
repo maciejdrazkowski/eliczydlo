@@ -914,13 +914,22 @@ class PominFaktureZakupuDialog(QDialog):
 class UzupelnijKursZakupuDialog(QDialog):
     """Zbiera tryb uzupełnienia kursu faktury zakupu w walucie bez kursu NBP PRZED wywołaniem
     `polecenia.uzupelnij_kurs_zakupu`. Tryb NBP pobiera kurs w tle, wpis ręczny wymaga kursu i tabeli
-    z tabeli NBP. Nic nie jest wypełniane za użytkownika."""
+    z tabeli NBP. Nic nie jest wypełniane za użytkownika.
+
+    Tryb poprawy ("Popraw kurs") pokazuje się, gdy kurs PIT jest zapisany, a nic innego nie brakuje: wtedy
+    wyłącznie wpis ręczny, kurs PIT i tabela są wymagane, kurs VAT opcjonalny."""
 
     def __init__(self, wiersz: WierszFakturyZakupu, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Uzupełnij kurs")
+        self._poprawa = wiersz.kurs_do_poprawy and not wiersz.potrzebuje_kursu
+        self.setWindowTitle("Popraw kurs" if self._poprawa else "Uzupełnij kurs")
         uklad = QVBoxLayout(self)
-        if wiersz.kurs_nbp is None:
+        if self._poprawa:
+            opis = (
+                f"Faktura {wiersz.numer_faktury} ma zapisany kurs NBP {wiersz.kurs_nbp}. Wpisz poprawny kurs i tabelę "
+                "z tabel NBP. Poprawka działa, dopóki faktura nie wejdzie do księgi ani do rejestru VAT."
+            )
+        elif wiersz.kurs_nbp is None:
             opis = f"Faktura {wiersz.numer_faktury} jest w walucie {wiersz.waluta} i nie ma kursu NBP.\n" \
                 "Bez kursu faktura nie wejdzie do KPiR."
         else:
@@ -932,10 +941,13 @@ class UzupelnijKursZakupuDialog(QDialog):
         self._nbp = QRadioButton("Pobierz kurs z NBP (ostatni dzień roboczy przed wystawieniem)")
         self._reczny = QRadioButton("Wpisz kurs i tabelę z tabel NBP")
         self._nbp.setChecked(True)
+        if self._poprawa:
+            self._reczny.setChecked(True)
+        else:
+            uklad.addWidget(self._nbp)
+            uklad.addWidget(self._reczny)
         # Kurs PIT jest już w fakturze, gdy brakuje tylko kursu VAT: wtedy ręcznie wpisuje się tylko VAT.
-        self._pit_do_wpisu = wiersz.kurs_nbp is None
-        uklad.addWidget(self._nbp)
-        uklad.addWidget(self._reczny)
+        self._pit_do_wpisu = self._poprawa or wiersz.kurs_nbp is None
 
         formularz = QFormLayout()
         self._pole_kurs = QLineEdit()
@@ -968,22 +980,22 @@ class UzupelnijKursZakupuDialog(QDialog):
         self._odswiez()
 
     def _odswiez(self, *_argumenty: object) -> None:
-        reczny = self._reczny.isChecked()
+        reczny = self._poprawa or self._reczny.isChecked()
         pit = reczny and self._pit_do_wpisu
         self._pole_kurs.setEnabled(pit)
         self._pole_tabela.setEnabled(pit)
         self._pole_kurs_vat.setEnabled(reczny)
         self._pole_tabela_vat.setEnabled(reczny)
-        # Gdy kurs PIT brakuje, ręczny wpis musi go podać; gdy jest, wystarczy kurs VAT.
+        # Gdy kurs PIT brakuje albo jest poprawiany, ręczny wpis musi go podać; gdy jest, wystarczy kurs VAT.
         if self._pit_do_wpisu:
             gotowe_reczny = bool(self.kurs() and self.tabela())
         else:
             gotowe_reczny = bool(self.kurs_vat() and self.tabela_vat())
-        gotowe = self.z_nbp() or (reczny and gotowe_reczny)
+        gotowe = (not self._poprawa and self.z_nbp()) or (reczny and gotowe_reczny)
         self._przyciski.button(QDialogButtonBox.StandardButton.Ok).setEnabled(gotowe)
 
     def z_nbp(self) -> bool:
-        return self._nbp.isChecked()
+        return not self._poprawa and self._nbp.isChecked()
 
     def kurs(self) -> str:
         return self._pole_kurs.text().strip() if self._pit_do_wpisu else ""

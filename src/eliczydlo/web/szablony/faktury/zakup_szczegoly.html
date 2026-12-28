@@ -43,6 +43,28 @@
 </section>
 {% endif %}
 
+{% if f.kurs_do_poprawy and not f.bez_kursu %}
+<section>
+  <h3>Popraw kurs NBP ({{ f.waluta }})</h3>
+  <p class="przytlumiony">Zapisany kurs {{ f.kurs_nbp }} wolno poprawić, dopóki faktura nie wejdzie do księgi ani do rejestru VAT. Wpisz kurs i tabelę z tabel NBP; kurs VAT zostaw pusty, gdy nie dotyczy.</p>
+  <form method="post" action="/faktury-zakup/{{ f.id }}/kurs" hx-post="/faktury-zakup/{{ f.id }}/kurs" hx-target="#wynik-kurs-popraw">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_kurs }}">
+    <input type="hidden" name="tryb" value="reczny">
+    <label for="kurs_popraw">Kurs (np. 4,3100)</label>
+    <input type="text" id="kurs_popraw" name="kurs" inputmode="decimal" required>
+    <label for="tabela_popraw">Tabela NBP (np. 173/A/NBP/2026)</label>
+    <input type="text" id="tabela_popraw" name="tabela" required>
+    <label for="kurs_vat_popraw">Kurs VAT (np. 4,3000), tylko gdy dotyczy</label>
+    <input type="text" id="kurs_vat_popraw" name="kurs_vat" inputmode="decimal">
+    <label for="tabela_vat_popraw">Tabela NBP kursu VAT (np. 173/B/NBP/2026)</label>
+    <input type="text" id="tabela_vat_popraw" name="tabela_vat">
+    <button type="submit">Popraw kurs</button>
+  </form>
+  <div id="wynik-kurs-popraw" aria-live="polite"></div>
+</section>
+{% endif %}
+
 {% if f.mozna_zaksiegowac %}
 {% if tor_kpir %}
 <section>

@@ -1285,6 +1285,8 @@ def szczegoly(request: Request, faktura_id: int) -> Response:
             "waluta": w.waluta,
             # Kurs potrzebny w walucie obcej, gdy brakuje kursu PIT albo kursu VAT (ta sama reguła co okno).
             "bez_kursu": w.potrzebuje_kursu,
+            # Zapisany kurs w walucie, który wolno jeszcze poprawić ręcznie (ta sama reguła co usługa).
+            "kurs_do_poprawy": w.kurs_do_poprawy,
             # Ręczny wpis zapisuje kurs PIT; gdy ten jest, zostaje tylko pobranie z NBP.
             "tylko_nbp": w.kurs_nbp is not None,
             "kurs_nbp": w.kurs_nbp or "",

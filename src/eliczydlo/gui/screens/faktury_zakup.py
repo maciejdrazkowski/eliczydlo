@@ -1276,8 +1276,12 @@ class EkranFakturyZakupu(QWidget):
             wolny and wiersz is not None and wiersz.mozna_zaksiegowac
         )
         # Kurs potrzebny w walucie obcej, gdy brakuje kursu PIT albo kursu VAT z innego dnia (ta sama
-        # reguła co usługa). Zapisany kurs nie jest nadpisywany.
-        self._przycisk_kurs.setEnabled(wolny and wiersz is not None and wiersz.potrzebuje_kursu)
+        # reguła co usługa). Zapisany kurs wolno poprawić ręcznie, dopóki zakup nie wszedł do rozliczeń.
+        poprawa = wiersz is not None and wiersz.kurs_do_poprawy and not wiersz.potrzebuje_kursu
+        self._przycisk_kurs.setText("Popraw kurs" if poprawa else "Uzupełnij kurs")
+        self._przycisk_kurs.setEnabled(
+            wolny and wiersz is not None and (wiersz.potrzebuje_kursu or wiersz.kurs_do_poprawy)
+        )
         # Pominąć wolno tylko fakturę NIEZAKSIĘGOWANĄ (zaksięgowana jest
         # elementem KPiR — wypisanie jej stamtąd to storno, osobna
         # decyzja). Cofnąć wolno zawsze, gdy pominięcie istnieje. Ta sama
@@ -1347,7 +1351,7 @@ class EkranFakturyZakupu(QWidget):
         `kurs uzupelnij` i stronę (`polecenia.uzupelnij_kurs_zakupu`); odmowy (kurs już
         jest, faktura w PLN, brak kursu z NBP) wpadają w `_blad`."""
         wiersz = self._zaznaczony_wiersz()
-        if wiersz is None or not wiersz.potrzebuje_kursu:
+        if wiersz is None or not (wiersz.potrzebuje_kursu or wiersz.kurs_do_poprawy):
             return
         dialog = UzupelnijKursZakupuDialog(wiersz, parent=self)
         if dialog.exec() != UzupelnijKursZakupuDialog.DialogCode.Accepted:
