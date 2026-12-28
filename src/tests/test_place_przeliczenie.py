@@ -348,10 +348,10 @@ def test_ekwiwalent_w_lancuchu_blokuje_wszystkie_pozycje_osoby(tmp_path, conn, k
     umowa_pracy = _umowa(cfg, conn, kontekst, od="2025-01-01")
     umowa_powolania = _umowa(cfg, conn, kontekst, rodzaj="powolanie")
     lista = _lista(cfg, conn, kontekst)
-    # Ekwiwalent wchodzi przed pozycją etatu: 2 dni × 6000 zł / 20,92 = 573,61 zł, w brutto pozycji tej umowy.
+    # Ekwiwalent wchodzi przed pozycją etatu: 16 godzin (2 dni po 8) × 6000 zł / (20,92 × 8) = 573,61 zł, w brutto pozycji tej umowy.
     uslugi_place.zapisz_ekwiwalent_urlopu_listy(
         cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa_pracy,
-        dni_tekst="2", podstawa_miesieczna_tekst="6000,00",
+        godziny_tekst="16", podstawa_miesieczna_tekst="6000,00",
     )
     pracy = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa_pracy, brutto_tekst="5000"
@@ -849,7 +849,7 @@ def test_rodzaj_inny_niz_w_karcie_nie_ma_drogi_recznej_takze_przy_ekwiwalencie(t
     lista = _lista(cfg, conn, kontekst)
     uslugi_place.zapisz_ekwiwalent_urlopu_listy(
         cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa,
-        dni_tekst="2", podstawa_miesieczna_tekst="6000,00",
+        godziny_tekst="16", podstawa_miesieczna_tekst="6000,00",
     )
     pozycja = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst="5000"
@@ -873,7 +873,7 @@ def test_ekwiwalent_sprzed_0267_wpisuje_sie_po_usunieciu_a_przed_dodaniem(tmp_pa
     lista = _lista(cfg, conn, kontekst)
     uslugi_place.zapisz_ekwiwalent_urlopu_listy(
         cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa,
-        dni_tekst="2", podstawa_miesieczna_tekst="6000,00",
+        godziny_tekst="16", podstawa_miesieczna_tekst="6000,00",
     )
     pozycja = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst="5000"
@@ -889,7 +889,7 @@ def test_ekwiwalent_sprzed_0267_wpisuje_sie_po_usunieciu_a_przed_dodaniem(tmp_pa
     droga = nie_wchodzi.droga_reczna
     # Kolejność: usunięcie pozycji, potem ekwiwalent od nowa, dopiero potem dodanie pozycji.
     usuniecie = droga.index("place lista pozycja-usun")
-    ekwiwalent = droga.index(f"place lista ekwiwalent --lista {lista} --umowa {umowa} --dni 2 ")
+    ekwiwalent = droga.index(f"place lista ekwiwalent --lista {lista} --umowa {umowa} --godziny 16 ")
     dodanie = droga.index(f"place lista pozycja --lista {lista} --umowa {umowa}")
     assert usuniecie < ekwiwalent < dodanie
     assert "Po usunięciu pozycji, a przed jej dodaniem, wpisz go od nowa" in droga

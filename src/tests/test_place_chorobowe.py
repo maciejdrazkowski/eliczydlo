@@ -18,6 +18,7 @@ import pytest
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.place import ekwiwalent as place_ekwiwalent
+from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import lista as lista_plac
 from eliczydlo.place import zasilki as z
 from eliczydlo.uslugi import place as uslugi_place
@@ -93,18 +94,41 @@ def test_wspolczynnik_ekwiwalentu_odmawia_poza_zakresem_etatu():
         place_ekwiwalent.wspolczynnik_ekwiwalentu(2026, D("1.5"))
 
 
-def test_ekwiwalent_podstawa_6000_za_5_dni_przy_wspolczynniku_20_92():
-    # Miesięczna podstawa 6000,00 / 20,92 za dzień × 5 dni = 30000 / 20,92 = 1434,0344 → 1434,03 (wzorzec z W-K3 C051#1).
+def test_ekwiwalent_6000_za_40_godzin_przy_normie_8_i_wspolczynniku_20_92():
+    # 40 godzin to 5 dni po 8 godzin: 6000 × 40 / (20,92 × 8) = 1434,0344 → 1434,03.
     wsp = place_ekwiwalent.wspolczynnik_ekwiwalentu(2026, D("1"))
-    assert place_ekwiwalent.ekwiwalent_za_dni(D("6000"), wsp, 5) == D("1434.03")
+    assert place_ekwiwalent.ekwiwalent_za_godziny(D("6000"), wsp, 40, 8) == D("1434.03")
+
+
+def test_ekwiwalent_44_godziny_przy_normie_8():
+    # Pełny etat, 44 godziny: 6000 × 44 / (20,92 × 8) = 264000 / 167,36 = 1577,4378 → 1577,44.
+    wsp = place_ekwiwalent.wspolczynnik_ekwiwalentu(2026, D("1"))
+    assert place_ekwiwalent.ekwiwalent_za_godziny(D("6000"), wsp, 44, 8) == D("1577.44")
+
+
+def test_ekwiwalent_44_godziny_przy_normie_7():
+    # Ten sam etat, norma 7 godzin: 6000 × 44 / (20,92 × 7) = 264000 / 146,44 = 1802,7861 → 1802,79.
+    wsp = place_ekwiwalent.wspolczynnik_ekwiwalentu(2026, D("1"))
+    assert place_ekwiwalent.ekwiwalent_za_godziny(D("6000"), wsp, 44, 7) == D("1802.79")
+
+
+@pytest.mark.parametrize("stopien, norma", [("0", 8), ("1", 8), ("2", 7), ("3", 7), ("4", 8)])
+def test_norma_dobowa_7_godzin_tylko_przy_stopniu_2_lub_3(stopien, norma):
+    assert place_ekwiwalent.norma_dobowa(stopien) == norma
+
+
+def test_ekwiwalent_odmawia_zero_godzin():
+    wsp = place_ekwiwalent.wspolczynnik_ekwiwalentu(2026, D("1"))
+    with pytest.raises(NieprawidloweDaneError):
+        place_ekwiwalent.ekwiwalent_za_godziny(D("6000"), wsp, 0, 8)
 
 
 def test_ekwiwalent_suma_12_miesiecy_dalaby_wynik_12_razy_za_wysoki():
-    # Gdyby program przyjmował sumę 12 miesięcy (72000) jako podstawę, wyszedłby ekwiwalent 17208,41 (72000 × 5 / 20,92).
+    # Gdyby program przyjmował sumę 12 miesięcy (72000) jako podstawę, wyszedłby ekwiwalent 17208,41 (72000 × 40 / (20,92 × 8)).
     # Miesięczna podstawa 6000 daje 1434,03: 12-krotnie za wysoko.
     wsp = place_ekwiwalent.wspolczynnik_ekwiwalentu(2026, D("1"))
-    assert place_ekwiwalent.ekwiwalent_za_dni(D("72000"), wsp, 5) == D("17208.41")
-    assert place_ekwiwalent.ekwiwalent_za_dni(D("72000") / 12, wsp, 5) == D("1434.03")
+    assert place_ekwiwalent.ekwiwalent_za_godziny(D("72000"), wsp, 40, 8) == D("17208.41")
+    assert place_ekwiwalent.ekwiwalent_za_godziny(D("72000") / 12, wsp, 40, 8) == D("1434.03")
 
 
 def test_termin_wyplaty_grudzien_2026_przesuniety_z_niedzieli_na_pietek():
@@ -381,6 +405,37 @@ def test_podstawa_przejeta_przy_przerwie_dluzszej_niz_miesiac_odmawia(tmp_path, 
     ).fetchone() == ("6000.00",)
 
 
+def test_ekwiwalent_przy_stopniu_2_liczy_norme_7_godzin(tmp_path, conn, kontekst):
+    # Stopień 2 w miesiącu listy: dzień urlopu to 7 godzin. 6000 × 44 / (20,92 × 7) = 1802,79.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    ubezpieczony_id = conn.execute("SELECT ubezpieczony_id FROM umowa_placowa WHERE id = ?", (umowa_id,)).fetchone()[0]
+    place_kartoteka.ustaw_status_osoby(conn, ubezpieczony_id, prawo="0", stopien="2", od_dnia=date(2026, 1, 1))
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+
+    wynik = uslugi_place.zapisz_ekwiwalent_urlopu_listy(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        godziny_tekst="44", podstawa_miesieczna_tekst="6000,00",
+    )
+
+    assert wynik.godziny == 44
+    assert wynik.kwota == D("1802.79")
+
+
+def test_ekwiwalent_odmawia_zero_godzin_w_usludze(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match="co najmniej 1"):
+        uslugi_place.zapisz_ekwiwalent_urlopu_listy(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+            godziny_tekst="0", podstawa_miesieczna_tekst="6000,00",
+        )
+    assert conn.execute("SELECT COUNT(*) FROM ekwiwalent_urlopu_listy").fetchone() == (0,)
+
+
 def test_ekwiwalent_wchodzi_do_brutto_pozycji(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
@@ -389,15 +444,15 @@ def test_ekwiwalent_wchodzi_do_brutto_pozycji(tmp_path, conn, kontekst):
 
     wynik = uslugi_place.zapisz_ekwiwalent_urlopu_listy(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
-        dni_tekst="5", podstawa_miesieczna_tekst="6000,00",
+        godziny_tekst="40", podstawa_miesieczna_tekst="6000,00",
     )
 
-    # 2026: współczynnik 251 / 12 = 20,9166… -> 20,92; 6000 × 5 / 20,92 = 1434,03.
+    # 2026: współczynnik 251 / 12 = 20,9166… -> 20,92; 6000 × 40 / (20,92 × 8) = 1434,03.
     assert wynik.kwota == D("1434.03")
     assert wynik.wspolczynnik == D("20.92")
     assert conn.execute(
-        "SELECT dni, podstawa_miesieczna, kwota, wspolczynnik FROM ekwiwalent_urlopu_listy"
-    ).fetchone() == (5, "6000.00", "1434.03", "20.9200000000")
+        "SELECT godziny, podstawa_miesieczna, kwota, wspolczynnik FROM ekwiwalent_urlopu_listy"
+    ).fetchone() == (40, "6000.00", "1434.03", "20.9200000000")
 
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="6000,00",
@@ -414,7 +469,7 @@ def test_zatwierdzenie_listy_ze_starym_ekwiwalentem_odmawia(tmp_path, conn, kont
     lista_id = _lista_listopad(cfg, conn, kontekst)
     uslugi_place.zapisz_ekwiwalent_urlopu_listy(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
-        dni_tekst="5", podstawa_miesieczna_tekst="6000,00",
+        godziny_tekst="40", podstawa_miesieczna_tekst="6000,00",
     )
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="6000,00",
@@ -438,7 +493,7 @@ def test_ekwiwalent_bez_pozycji_umowy_odmawia_zatwierdzenia(tmp_path, conn, kont
     lista_id = _lista_listopad(cfg, conn, kontekst)
     uslugi_place.zapisz_ekwiwalent_urlopu_listy(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_a,
-        dni_tekst="5", podstawa_miesieczna_tekst="6000,00",
+        godziny_tekst="40", podstawa_miesieczna_tekst="6000,00",
     )
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_b, brutto_tekst="6000,00",
@@ -453,7 +508,7 @@ def test_ekwiwalent_bez_pozycji_umowy_odmawia_zatwierdzenia(tmp_path, conn, kont
 
 def test_droga_z_komunikatu_zatwierdza_te_sama_liste(tmp_path, conn, kontekst):
     # Ekwiwalent sprzed poprawki z pozycją na roboczej liście. Droga z komunikatu na tej samej liście: usuń pozycję,
-    # wpisz ekwiwalent ponownie z podstawą 6000,00 (5 dni: 6000 × 5 / 20,92 = 1434,03), dodaj pozycję od nowa.
+    # wpisz ekwiwalent ponownie z podstawą 6000,00 (40 godzin: 6000 × 40 / (20,92 × 8) = 1434,03), dodaj pozycję od nowa.
     # Lista się zatwierdza, a brutto to 6000 + 1434,03 = 7434,03. Lista bez nieobecności: oświadczenie „brak”,
     # bo ten test nie ma żadnej nieobecności do wpisania.
     cfg = _cfg(tmp_path)
@@ -462,7 +517,7 @@ def test_droga_z_komunikatu_zatwierdza_te_sama_liste(tmp_path, conn, kontekst):
     lista_id = _lista_listopad(cfg, conn, kontekst, nieobecnosci="brak")
     uslugi_place.zapisz_ekwiwalent_urlopu_listy(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
-        dni_tekst="5", podstawa_miesieczna_tekst="6000,00",
+        godziny_tekst="40", podstawa_miesieczna_tekst="6000,00",
     )
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="6000,00",
@@ -471,7 +526,7 @@ def test_droga_z_komunikatu_zatwierdza_te_sama_liste(tmp_path, conn, kontekst):
     uslugi_place.usun_pozycje_listy_plac(cfg, conn, kontekst=kontekst, pozycja_id=pozycja_id)
     wynik = uslugi_place.zapisz_ekwiwalent_urlopu_listy(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
-        dni_tekst="5", podstawa_miesieczna_tekst="6000,00",
+        godziny_tekst="40", podstawa_miesieczna_tekst="6000,00",
     )
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="6000,00",
@@ -491,7 +546,7 @@ def test_ekwiwalent_sprzed_poprawki_odmawia_pozycji(tmp_path, conn, kontekst):
     lista_id = _lista_listopad(cfg, conn, kontekst)
     uslugi_place.zapisz_ekwiwalent_urlopu_listy(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
-        dni_tekst="5", podstawa_miesieczna_tekst="6000,00",
+        godziny_tekst="40", podstawa_miesieczna_tekst="6000,00",
     )
     conn.execute("UPDATE ekwiwalent_urlopu_listy SET podstawa_miesieczna = NULL")
     with pytest.raises(NieprawidloweDaneError, match="sprzed poprawki"):
@@ -508,16 +563,16 @@ def test_ekwiwalent_ponowny_zapis_poprawia_wpis(tmp_path, conn, kontekst):
     lista_id = _lista_listopad(cfg, conn, kontekst)
     uslugi_place.zapisz_ekwiwalent_urlopu_listy(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
-        dni_tekst="5", podstawa_miesieczna_tekst="6000,00",
+        godziny_tekst="40", podstawa_miesieczna_tekst="6000,00",
     )
     uslugi_place.zapisz_ekwiwalent_urlopu_listy(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
-        dni_tekst="2", podstawa_miesieczna_tekst="6000,00",
+        godziny_tekst="16", podstawa_miesieczna_tekst="6000,00",
     )
     assert conn.execute("SELECT COUNT(*) FROM ekwiwalent_urlopu_listy").fetchone()[0] == 1
-    # Ponowny zapis liczy kwotę od nowych dni: 6000 × 2 / 20,92 = 573,61, a nie zostaje 1434,03 z pierwszego zapisu.
-    assert conn.execute("SELECT dni, podstawa_miesieczna, kwota FROM ekwiwalent_urlopu_listy").fetchone() == (
-        2, "6000.00", "573.61",
+    # Ponowny zapis liczy kwotę od nowych godzin: 6000 × 16 / (20,92 × 8) = 573,61, a nie zostaje 1434,03 z pierwszego zapisu.
+    assert conn.execute("SELECT godziny, podstawa_miesieczna, kwota FROM ekwiwalent_urlopu_listy").fetchone() == (
+        16, "6000.00", "573.61",
     )
 
 
@@ -546,7 +601,7 @@ def test_wyniki_zapisow_przechodza_przez_kodek_zdalny():
     nieobecnosc = WynikNieobecnosci(
         id=7, dni_platnika=10, dni_zasilku=0, okres_do_platnika=date(2026, 11, 10), kwota=D("1600.00"),
     )
-    ekwiwalent = WynikEkwiwalentu(id=3, dni=5, wspolczynnik=D("20.92"), kwota=D("1434.03"))
+    ekwiwalent = WynikEkwiwalentu(id=3, godziny=40, wspolczynnik=D("20.92"), kwota=D("1434.03"))
     assert zdalne_kodek.odkoduj(zdalne_kodek.zakoduj(nieobecnosc)) == nieobecnosc
     assert zdalne_kodek.odkoduj(zdalne_kodek.zakoduj(ekwiwalent)) == ekwiwalent
 
@@ -563,7 +618,7 @@ def test_kwoty_bez_czesci_ulamkowej_zapisuja_sie_z_dwoma_miejscami(tmp_path, con
     )
     uslugi_place.zapisz_ekwiwalent_urlopu_listy(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
-        dni_tekst="5", podstawa_miesieczna_tekst="6000",
+        godziny_tekst="40", podstawa_miesieczna_tekst="6000",
     )
     assert conn.execute(
         "SELECT godziny_przepracowane, godziny_wymiaru FROM ewidencja_czasu_pracy_listy"

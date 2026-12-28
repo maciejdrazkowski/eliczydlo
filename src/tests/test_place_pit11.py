@@ -1632,7 +1632,7 @@ def test_zbiorcze_wystawienie_blokuje_osobe_ze_starym_ekwiwalentem_tylko_jej(tmp
         conn,
         lista_plac_id=lista,
         umowa_id=jan,
-        dni=5,
+        godziny=40,
         podstawa_miesieczna=Decimal("6000.00"),
         wspolczynnik=Decimal("20.92"),
         kwota=Decimal("1434.00"),

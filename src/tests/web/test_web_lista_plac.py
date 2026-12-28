@@ -337,7 +337,7 @@ def test_ewidencja_czasu_pracy_ze_strony_i_z_cli_to_ten_sam_wiersz(
 def test_ekwiwalent_urlopu_ze_strony_i_z_cli_to_ten_sam_wiersz(
     klient, konto, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, capsys
 ):
-    """Parytet strony i CLI dla ekwiwalentu za urlop (art. 171 KP): 5 dni, podstawa 6000,00 → 1434,03."""
+    """Parytet strony i CLI dla ekwiwalentu za urlop (art. 171 KP): 40 godzin, podstawa 6000,00 → 1434,03."""
     _umowa(klient, csrf_sesji)
     _stopa(klient, csrf_sesji)
     kontekst = kontekst_testowy("parytet ekwiwalentu")
@@ -356,7 +356,7 @@ def test_ekwiwalent_urlopu_ze_strony_i_z_cli_to_ten_sam_wiersz(
             "token_operacji": TOKEN + "k",
             "lista_id": str(lista_id),
             "umowa_id": str(anna),
-            "dni": "5",
+            "godziny": "40",
             "podstawa_miesieczna": "6000,00",
         },
     )
@@ -364,14 +364,14 @@ def test_ekwiwalent_urlopu_ze_strony_i_z_cli_to_ten_sam_wiersz(
 
     kod, wyjscie = uruchom_cli(
         podmiot_web, capsys, "place", "lista", "ekwiwalent", "--lista", str(lista_id), "--umowa", str(jan),
-        "--dni", "5", "--podstawa-miesieczna", "6000,00",
+        "--godziny", "40", "--podstawa-miesieczna", "6000,00",
     )
     assert kod == 0, wyjscie
 
     assert wiersze(
         ustawienia,
-        "SELECT umowa_placowa_id, dni, kwota FROM ekwiwalent_urlopu_listy ORDER BY id",
-    ) == [(anna, 5, "1434.03"), (jan, 5, "1434.03")]
+        "SELECT umowa_placowa_id, godziny, kwota FROM ekwiwalent_urlopu_listy ORDER BY id",
+    ) == [(anna, 40, "1434.03"), (jan, 40, "1434.03")]
 
 
 @pokrywa_mutacje("zapisz_ekwiwalent_urlopu_listy")
@@ -381,7 +381,7 @@ def test_ekwiwalent_ponowny_zapis_po_innych_dniach_zostawia_pierwsze_dni(klient,
     _stopa(klient, csrf_sesji)
     lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia, nieobecnosci="wystepuja")
     umowa = _id_umowy(ustawienia)
-    for dni in ("5", "3", "5"):
+    for godziny in ("40", "24", "40"):
         odp = klient.post(
             f"{URL}/ekwiwalent",
             data={
@@ -389,12 +389,12 @@ def test_ekwiwalent_ponowny_zapis_po_innych_dniach_zostawia_pierwsze_dni(klient,
                 "token_operacji": TOKEN + "k",
                 "lista_id": str(lista_id),
                 "umowa_id": str(umowa),
-                "dni": dni,
+                "godziny": godziny,
                 "podstawa_miesieczna": "6000,00",
             },
         )
         assert "Zapisano ekwiwalent" in odp.text, odp.text
-    assert wiersze(ustawienia, "SELECT dni, kwota FROM ekwiwalent_urlopu_listy") == [(5, "1434.03")]
+    assert wiersze(ustawienia, "SELECT godziny, kwota FROM ekwiwalent_urlopu_listy") == [(40, "1434.03")]
 
 
 @pokrywa_mutacje("dodaj_pozycje_listy_plac")

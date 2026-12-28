@@ -78,11 +78,11 @@ def test_dialog_ewidencji_zbiera_pola_uslugi(qtbot):
 def test_dialog_ekwiwalentu_zbiera_pola_uslugi(qtbot):
     dialog = ekran_lista._DodajEkwiwalentDialog(())
     qtbot.addWidget(dialog)
-    dialog._dni.setText("5")
+    dialog._godziny.setText("40")
     dialog._podstawa.setText("6000,00")
     assert dialog.dane() == {
         "umowa_id": None,
-        "dni_tekst": "5",
+        "godziny_tekst": "40",
         "podstawa_miesieczna_tekst": "6000,00",
     }
 

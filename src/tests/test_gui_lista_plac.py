@@ -764,7 +764,7 @@ def test_ewidencja_z_okna_zapisuje_wiersz_listy(qtbot, tmp_path, pomost_zadan, m
 
 
 def test_ekwiwalent_z_okna_zapisuje_wiersz_listy(qtbot, tmp_path, pomost_zadan, monkeypatch):
-    """Ekwiwalent za urlop z okna: 5 dni przy miesięcznej podstawie 6 000 zł daje 1 434,03 zł (art. 171 KP, § 19
+    """Ekwiwalent za urlop z okna: 40 godzin (5 dni po 8) przy miesięcznej podstawie 6 000 zł daje 1 434,03 zł (art. 171 KP, § 19
     rozporządzenia urlopowego, wymiar 1/1). Ta sama liczba co w testach usługi, więc okno nie liczy po swojemu."""
     cfg = _cfg(tmp_path)
     sciezka_bazy = tmp_path / "test.db"
@@ -785,15 +785,15 @@ def test_ekwiwalent_z_okna_zapisuje_wiersz_listy(qtbot, tmp_path, pomost_zadan, 
             monkeypatch,
             _DodajEkwiwalentDialog,
             umowa_id,
-            _dni="5",
+            _godziny="40",
             _podstawa="6000,00",
         )
 
         ekran._dodaj_ekwiwalent()
 
-        zapytanie = "SELECT dni, podstawa_miesieczna, kwota FROM ekwiwalent_urlopu_listy"
+        zapytanie = "SELECT godziny, podstawa_miesieczna, kwota FROM ekwiwalent_urlopu_listy"
         qtbot.waitUntil(lambda: bool(_wiersze_bazy(sciezka_bazy, zapytanie)), timeout=5000)
-        assert _wiersze_bazy(sciezka_bazy, zapytanie) == [(5, "6000.00", "1434.03")]
+        assert _wiersze_bazy(sciezka_bazy, zapytanie) == [(40, "6000.00", "1434.03")]
     finally:
         watek.zatrzymaj()
         watek.wait()
@@ -852,8 +852,8 @@ def watek_bez_pozycji(qtbot, tmp_path, pomost_zadan):
     watek.wait()
 
 
-def test_ekwiwalent_pokazuje_dni_wspolczynnik_i_kwote_do_brutto(qtbot, monkeypatch, watek_bez_pozycji):
-    """Ręcznie: rok 2026, współczynnik 251 / 12 = 20,9166… -> 20,92; 5 dni × 6000,00 zł / 20,92 = 1434,03 zł
+def test_ekwiwalent_pokazuje_godziny_wspolczynnik_i_kwote_do_brutto(qtbot, monkeypatch, watek_bez_pozycji):
+    """Ręcznie: rok 2026, współczynnik 251 / 12 = 20,9166… -> 20,92; 40 godzin × 6000,00 zł / (20,92 × 8) = 1434,03 zł
     (te same liczby co w test_place_chorobowe.py::test_ekwiwalent_wchodzi_do_brutto_pozycji). Bez komunikatu
     użytkownik nie wie, ile program doliczy do brutto, i może wpisać je drugi raz."""
     cfg, watek, sciezka_bazy, lista_id = watek_bez_pozycji
@@ -871,7 +871,7 @@ def test_ekwiwalent_pokazuje_dni_wspolczynnik_i_kwote_do_brutto(qtbot, monkeypat
             return QDialog.DialogCode.Accepted
 
         def dane(self):
-            return {"umowa_id": umowa_id, "dni_tekst": "5", "podstawa_miesieczna_tekst": "6000,00"}
+            return {"umowa_id": umowa_id, "godziny_tekst": "40", "podstawa_miesieczna_tekst": "6000,00"}
 
     komunikaty: list = []
     monkeypatch.setattr(modul_ekranu, "_DodajEkwiwalentDialog", _DialogEkwiwalentu)
@@ -880,15 +880,15 @@ def test_ekwiwalent_pokazuje_dni_wspolczynnik_i_kwote_do_brutto(qtbot, monkeypat
     qtbot.waitUntil(lambda: len(komunikaty) == 1 and not ekran._oczekiwane, timeout=5000)
 
     tekst = komunikaty[0][2]
-    assert "5 dni" in tekst
+    assert "40 godz." in tekst
     assert "współczynnik 20,92" in tekst
     assert "kwota 1434,03 zł" in tekst
     conn = db.polacz(sciezka_bazy)
     try:
-        zapis = conn.execute("SELECT dni, kwota FROM ekwiwalent_urlopu_listy").fetchone()
+        zapis = conn.execute("SELECT godziny, kwota FROM ekwiwalent_urlopu_listy").fetchone()
     finally:
         conn.close()
-    assert tuple(zapis) == (5, "1434.03")
+    assert tuple(zapis) == (40, "1434.03")
 
 
 def test_ewidencja_pokazuje_potwierdzenie_i_zapisuje_wiersz(qtbot, monkeypatch, watek_bez_pozycji):
