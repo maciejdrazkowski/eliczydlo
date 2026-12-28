@@ -2177,12 +2177,53 @@ class BrakWywozu:
     #: Okres stawki krajowej, z którego dostawę usuwa druga korekta. Odróżnia ją od korekty okresu obowiązku tej
     #: samej dostawy; None dla pozostałych pozycji.
     okres_stawki_krajowej: str | None = None
+    #: Okres pliku JPK, który każe skorygować pozycję `korekta` (za ten okres wykazano dostawę 0 %). None dla pozostałych.
+    okres_korekty: str | None = None
+    #: Chwila (UTC) wpisu dowodu wywozu do programu według dziennika. None, gdy dziennik jej nie ma.
+    chwila_wpisu_dowodu: str | None = None
+    #: Korekta WDT za okres powstania obowiązku wymaga też VAT-UE. Dla pozostałych pozycji False.
+    vat_ue: bool = False
+    #: Korekta eksportu 0 % wykonywana ręcznie: znika dopiero przy złożeniu JPK za ten okres, które nie jest pierwsze.
+    kolejne_zlozenie: bool = False
 
 
 def _zdanie_vat_ue(okres: str) -> str:
     """Naprawa WDT w informacji VAT-UE za miesiąc powstania obowiązku: złożenie, gdy jej nie było,
     korekta VAT-UEK, gdy już została złożona. Program nie wie, co wysłano, więc pokazuje oba przypadki."""
     return f"złóż VAT-UE za {okres}, a jeśli była już złożona, korektę VAT-UEK za {okres}"
+
+
+def chwila_wpisu_dowodu_przemieszczenia(conn: sqlite3.Connection, numer: str) -> str | None:
+    """Chwila (UTC), w której dowód wywozu WEW `numer` wpisano do programu (dziennik `rejestr_vat.przemieszczenie.dowod`).
+    Brak wpisu to None: program nie zgaduje, kiedy dowód do niego trafił, więc pozycja zostaje."""
+    wiersz = conn.execute(
+        "SELECT d.ts FROM dziennik_zdarzen d "
+        "JOIN dowod_wywozu_przemieszczenia w ON w.id = d.encja_id "
+        "JOIN rejestr_vat_przemieszczenie p ON p.id = w.przemieszczenie_id "
+        "WHERE d.operacja = 'rejestr_vat.przemieszczenie.dowod' AND d.encja = 'dowod_wywozu_przemieszczenia' "
+        "AND p.dowod_sprzedazy = ? ORDER BY d.id DESC LIMIT 1",
+        (numer,),
+    ).fetchone()
+    return None if wiersz is None else str(wiersz[0])
+
+
+def _chwila_wpisu_dowodu_lancucha(conn: sqlite3.Connection, lancuch: _Lancuch, rodzaj: str) -> str | None:
+    """Chwila (UTC) wpisu dowodu wywozu, z którego łańcuch ma datę dowodu: pierwszy aktywny dowód tego rodzaju po
+    `data_otrzymania, id`, tak jak w `faktura_z_dowodem_lancucha`. Brak wpisu w dzienniku to None."""
+    znaki = ", ".join("?" for _ in lancuch.czlonkowie)
+    dowod = conn.execute(
+        f"SELECT id FROM dowod_wdt_eksportu WHERE wycofane_dnia IS NULL AND rodzaj = ? "
+        f"AND faktura_sprzedazy_id IN ({znaki}) ORDER BY data_otrzymania, id LIMIT 1",
+        (rodzaj, *lancuch.czlonkowie),
+    ).fetchone()
+    if dowod is None:
+        return None
+    wpis = conn.execute(
+        "SELECT ts FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat_dowod_zapisany' "
+        "AND encja = 'dowod_wdt_eksportu' AND encja_id = ? ORDER BY id DESC LIMIT 1",
+        (dowod[0],),
+    ).fetchone()
+    return None if wpis is None else str(wpis[0])
 
 
 def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywozu, ...]:
@@ -2196,6 +2237,7 @@ def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywoz
         kwartalny = okres_kwartalny(conn, okres)
         okres_terminu = _okres_pierwszy(okres, kwartalny=kwartalny)
         dowod = lancuch.dowody.get(rodzaj)
+        chwila = None if dowod is None else _chwila_wpisu_dowodu_lancucha(conn, lancuch, rodzaj)
         wykazania_pozycji = wykazania(rodzaj, okres, kwartalny=kwartalny, dowod=dowod)
         if dowod is None:
             okres_wykazania = wykazania_pozycji[0].okres
@@ -2231,6 +2273,9 @@ def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywoz
                         if rodzaj == "WDT"
                         else f"złóż korektę JPK za {okres}, jeśli plik już poszedł"
                     ),
+                    okres_korekty=okres,
+                    chwila_wpisu_dowodu=chwila,
+                    vat_ue=rodzaj == "WDT",
                 )
             )
         elif rodzaj == "WDT" and dowod > termin_deklaracji(okres_terminu):
@@ -2242,6 +2287,9 @@ def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywoz
                     f"Dowód wywozu dla faktury {numer} przyszedł po terminie za {okres_terminu}, więc JPK za "
                     f"{okres} wykazuje dostawę ze stawką 0 % korektą (art. 42 ust. 12a ustawy o VAT).",
                     f"złóż korektę JPK za {okres}; {_zdanie_vat_ue(okres)}",
+                    okres_korekty=okres,
+                    chwila_wpisu_dowodu=chwila,
+                    vat_ue=True,
                 )
             )
             okres_nastepny = _okres_nastepny(rodzaj, okres_terminu, kwartalny=kwartalny)
@@ -2256,6 +2304,8 @@ def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywoz
                         f"0 %, więc korekta JPK za {okres_nastepny} usuwa stawkę krajową (art. 42 ust. 12a).",
                         f"złóż korektę JPK za {okres_nastepny}",
                         okres_stawki_krajowej=okres_nastepny,
+                        okres_korekty=okres_nastepny,
+                        chwila_wpisu_dowodu=chwila,
                     )
                 )
         elif rodzaj == "EKS" and not wykazania_pozycji[0].zerowa:
@@ -2269,6 +2319,9 @@ def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywoz
                     f"wykazuje stawkę krajową. Stawkę 0 % wykazuje się korektą za {korekta}; "
                     "program korekty nie generuje.",
                     f"korekta 0 % za {korekta} (wykonaj ręcznie)",
+                    okres_korekty=korekta,
+                    chwila_wpisu_dowodu=chwila,
+                    kolejne_zlozenie=True,
                 )
             )
         for ogniwo in lancuch.ogniwa:
@@ -2286,6 +2339,8 @@ def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywoz
                             f"Dowód wywozu dla faktury {numer} przyszedł po terminie pliku za {okres_korekty_faktury}, więc "
                             f"korekta {ogniwo['dowod_sprzedazy']} wchodzi tam ze stawką 0 %.",
                             f"złóż korektę JPK za {okres_korekty_faktury}, jeśli plik już poszedł",
+                            okres_korekty=okres_korekty_faktury,
+                            chwila_wpisu_dowodu=chwila,
                         )
                     )
         pozycje_stawki = _pozycje_wywozu(conn, lancuch.korzen_id, rodzaj)
@@ -2408,6 +2463,7 @@ def brakujace_wywozu_przemieszczen(conn: sqlite3.Connection, dzisiaj: date) -> t
         kwartalny = okres_kwartalny(conn, okres)
         okres_terminu = _okres_pierwszy(okres, kwartalny=kwartalny)
         dowod = _dowod_przemieszczenia(w)
+        chwila = None if dowod is None else chwila_wpisu_dowodu_przemieszczenia(conn, numer)
         wykazania_pozycji = _wykazania_przemieszczenia(w, kwartalny=kwartalny)
         naprawa_dowodu = f"rejestr-vat przemieszczenie-dowod --numer {numer} --data-otrzymania RRRR-MM-DD --dokument NUMER"
         if dowod is None:
@@ -2449,8 +2505,11 @@ def brakujace_wywozu_przemieszczen(conn: sqlite3.Connection, dzisiaj: date) -> t
                     None,
                     f"Dowód wywozu dla przemieszczenia {numer} przyszedł po terminie za {okres_terminu}, więc JPK za "
                     f"{okres} wykazuje dostawę ze stawką 0 % korektą (art. 42 ust. 12a ustawy o VAT).",
-                    f"złóż korektę JPK za {okres}",
+                    f"złóż korektę JPK za {okres}; {_zdanie_vat_ue(okres)}",
                     numer_przemieszczenia=numer,
+                    okres_korekty=okres,
+                    chwila_wpisu_dowodu=chwila,
+                    vat_ue=True,
                 )
             )
             # Tak jak dla faktury: dowód po terminie okresu następnego znaczy, że tam dostawa była ze stawką krajową,
@@ -2468,6 +2527,8 @@ def brakujace_wywozu_przemieszczen(conn: sqlite3.Connection, dzisiaj: date) -> t
                         f"złóż korektę JPK za {okres_nastepny}",
                         numer_przemieszczenia=numer,
                         okres_stawki_krajowej=okres_nastepny,
+                        okres_korekty=okres_nastepny,
+                        chwila_wpisu_dowodu=chwila,
                     )
                 )
         for wyk in wykazania_pozycji:
