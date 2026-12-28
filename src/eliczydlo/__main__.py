@@ -4095,7 +4095,7 @@ def _polecenie_podatki_wplata_zwrot(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        komunikat = klient_polecenia.zapisz_zwrot_nadplaty(
+        zdanie = klient_polecenia.zapisz_zwrot_nadplaty(
             cfg,
             conn,
             rodzaj=args.rodzaj,
@@ -4110,9 +4110,7 @@ def _polecenie_podatki_wplata_zwrot(args: argparse.Namespace) -> int:
         return 1
     finally:
         conn.close()
-    print(f"Odnotowano {'zaliczenie' if args.sposob == 'zaliczenie' else 'zwrot'} nadpłaty {args.rodzaj} za {args.okres}.")
-    if komunikat is not None:
-        print(komunikat)
+    print(zdanie)
     return 0
 
 
@@ -4129,7 +4127,7 @@ def _polecenie_podatki_wplata_zwrot_lista(args: argparse.Namespace) -> int:
         return 0
     print(f"{'Nr':>4}  {'Rodzaj':<8}  {'Za okres':<8}  {'Data':<10}  {'Kwota':>12}  Sposób")
     for z in zwroty:
-        print(f"{z.id:>4}  {z.rodzaj:<8}  {z.okres:<8}  {z.data.isoformat():<10}  {z.kwota:>12}  {z.sposob}")
+        print(f"{z.id:>4}  {z.rodzaj:<8}  {z.okres:<8}  {z.data.isoformat():<10}  {z.kwota_tekst:>12}  {z.sposob}")
     return 0
 
 

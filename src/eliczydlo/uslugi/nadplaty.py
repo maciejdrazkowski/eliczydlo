@@ -165,7 +165,15 @@ class ZwrotNadplaty:
     okres: str
     data: date
     kwota: Decimal
+    #: Kwota do pokazania (np. „500,00”), liczona tu, żeby okno i strona nie formatowały liczb.
+    kwota_tekst: str
     sposob: str
+
+
+def opis_zapisu_zwrotu(rodzaj: str, okres: str, sposob: str, komunikat: str | None) -> str:
+    """Zdanie po zapisie zwrotu: to samo dla CLI, okna i strony. Przy zaliczeniu dokłada komunikat usługi."""
+    linia = f"Odnotowano {'zaliczenie' if sposob == 'zaliczenie' else 'zwrot'} nadpłaty {rodzaj} za {okres}."
+    return linia if komunikat is None else f"{linia}\n{komunikat}"
 
 
 def _suma_zwrotow(conn: sqlite3.Connection, rodzaj: str, okres: str) -> Decimal:
@@ -301,6 +309,7 @@ def lista_zwrotow(conn: sqlite3.Connection) -> list[ZwrotNadplaty]:
             okres=w[2],
             data=date.fromisoformat(w[3]),
             kwota=Decimal(w[4]).scaleb(-2),
+            kwota_tekst=formatuj_kwote(Decimal(w[4]).scaleb(-2)),
             sposob=w[5],
         )
         for w in conn.execute(

@@ -3929,10 +3929,10 @@ def zapisz_zwrot_nadplaty(
     kwota_tekst: str,
     sposob: str,
     kontekst: Kontekst,
-) -> str | None:
+) -> str:
     """Odnotowanie zwrotu nadpłaty VAT: CLI, okno i strona wołają tę samą funkcję z `uslugi.nadplaty`.
-    Zwraca komunikat dla sposobu `zaliczenie`."""
-    return uslugi_nadplaty.odnotuj_zwrot_z_napisow(
+    Zwraca zdanie po zapisie, to samo na każdym wejściu."""
+    komunikat = uslugi_nadplaty.odnotuj_zwrot_z_napisow(
         conn,
         kontekst,
         rodzaj=rodzaj,
@@ -3941,6 +3941,7 @@ def zapisz_zwrot_nadplaty(
         kwota_tekst=kwota_tekst,
         sposob=sposob,
     )
+    return uslugi_nadplaty.opis_zapisu_zwrotu(rodzaj, okres, sposob, komunikat)
 
 
 def usun_zwrot_nadplaty(
