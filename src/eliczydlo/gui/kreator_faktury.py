@@ -131,6 +131,7 @@ _POL_STAN_POLECENIA = "kreator_stan_polecenia"
 _ZDANIE_NIESPRAWDZONY = "Kontrahent jeszcze niesprawdzony w tej sesji."
 _POL_WPIS_WYSTAWIENIA = "kreator_wpis_wystawienia"
 _POL_WPIS_ODRZUCENIA = "kreator_wpis_odrzucenia"
+_POL_ODRZUCONE = "kreator_odrzucone"
 
 #: Wpisy dziennika serwera, które zostawia udane wystawienie (online i offline),
 #: oraz wpis odrzucenia przez KSeF; `stan` polecenia podaje ich identyfikatory.
@@ -367,6 +368,14 @@ class KreatorFakturyDialog(QDialog):
             "Oznaczenie TP w JPK_V7M: nabywca jest podmiotem powiązanym (art. 32 ust. 2 pkt 1 ustawy o VAT)."
         )
         formularz_kontrahent.addRow("", self._checkbox_tp)
+        # Lista odrzuconych FV do zastąpienia: pierwsza pozycja to brak zastępowania, bez domyślnego wyboru.
+        self._combo_zastepuje = QComboBox()
+        self._combo_zastepuje.setToolTip(
+            "Faktura odrzucona przez KSeF, której ta faktura zastępuje. Zastąpić można tylko odrzuconą, której nikt jeszcze nie zastąpił."
+        )
+        formularz_kontrahent.addRow("Zastępuje odrzuconą fakturę:", self._combo_zastepuje)
+        self._checkbox_zmiana_daty = PoleWyboruZawijane("Potwierdzam inną datę sprzedaży niż na odrzuconej")
+        formularz_kontrahent.addRow("", self._checkbox_zmiana_daty)
         self._checkbox_zbycie = PoleWyboruZawijane("Zbycie własnego środka trwałego albo wyposażenia w zawieszeniu")
         self._checkbox_zbycie.setToolTip(
             "Art. 25 ust. 2 pkt 3 ustawy Prawo przedsiębiorców: w zawieszeniu wolno zbywać tylko własne środki trwałe i wyposażenie."
@@ -565,6 +574,7 @@ class KreatorFakturyDialog(QDialog):
         self._etykieta_panstwa_oss = napis_zawijany()
         self._pole_kraj_nabywcy.textChanged.connect(self._odswiez_panstwo_oss)
         self._odswiez_panstwo_oss()
+        self._odswiez_odrzucone()
         self._pole_waluta.textChanged.connect(self._wyczysc_kursy)
         self._przycisk_dodaj_pozycje = QPushButton("Dodaj pozycję")
         self._przycisk_usun_pozycje = QPushButton("Usuń zaznaczoną pozycję")
@@ -674,6 +684,7 @@ class KreatorFakturyDialog(QDialog):
         router.zarejestruj(_POL_ODEPNIJ, self._blad)
         router.zarejestruj(_POL_SPRAWDZ_NIP, self._blad)
         router.zarejestruj(_POL_WYSTAW, self._blad)
+        router.zarejestruj(_POL_ODRZUCONE, self._blad)
         router.zarejestruj(_POL_WPIS_WYSTAWIENIA, self._blad_odczytu_wystawienia)
         router.zarejestruj(_POL_WPIS_ODRZUCENIA, self._blad_odczytu_odrzucenia)
         # Kreator to dialog o życiu krótszym niż aplikacja — otwierany i
@@ -733,6 +744,22 @@ class KreatorFakturyDialog(QDialog):
         self._poszerz_kolumne(_INDEKS_OSS_RODZAJ, combo_oss)
         self._tabela_pozycji.setItem(wiersz, _INDEKS_OSS_STAWKA, QTableWidgetItem(""))
         self._tabela_pozycji.setItem(wiersz, _INDEKS_OSS_ZRODLO, QTableWidgetItem(""))
+
+    def _odswiez_odrzucone(self) -> None:
+        """Ładuje listę odrzuconych FV do zastąpienia w wątku bazy, tak jak pozostałe odczyty kreatora."""
+        self._kontekst.wyslij(self._watek, _POL_ODRZUCONE, polecenia.pobierz_odrzucone_faktury)
+
+    def _pokaz_odrzucone(self, odrzucone) -> None:
+        self._combo_zastepuje.clear()
+        self._combo_zastepuje.addItem("Nie zastępuje żadnej", None)
+        for o in odrzucone:
+            if o.seria == "FV" and o.do_zalatwienia:
+                self._combo_zastepuje.addItem(f"{o.numer} ({o.nabywca_nazwa or 'bez nazwy'}, {o.brutto or '-'} zł)", o.faktura_id)
+
+    def _zastepuje_fakture_id(self) -> int | None:
+        """Id odrzuconej faktury z listy; brak wyboru to `None`, nie wartość domyślna."""
+        wybrane = self._combo_zastepuje.currentData()
+        return None if wybrane is None else int(wybrane)
 
     def _odswiez_panstwo_oss(self) -> None:
         kod = self._pole_kraj_nabywcy.text().strip() or "nie podano"
@@ -1253,6 +1280,8 @@ class KreatorFakturyDialog(QDialog):
                 "gtu": gtu,
                 "tp": self._checkbox_tp.isChecked(),
                 "zbycie_srodka_trwalego": self._checkbox_zbycie.isChecked(),
+                "zastepuje_fakture_id": self._zastepuje_fakture_id(),
+                "potwierdzono_zmiane_daty": self._checkbox_zmiana_daty.isChecked(),
                 "http": self._http,
             },
         )
@@ -1405,6 +1434,8 @@ class KreatorFakturyDialog(QDialog):
                 "gtu": self._pole_gtu.text(),
                 "tp": self._checkbox_tp.isChecked(),
                 "zbycie_srodka_trwalego": self._checkbox_zbycie.isChecked(),
+                "zastepuje_fakture_id": self._zastepuje_fakture_id(),
+                "potwierdzono_zmiane_daty": self._checkbox_zmiana_daty.isChecked(),
                 "http": self._http,
             },
         )
@@ -1663,6 +1694,8 @@ class KreatorFakturyDialog(QDialog):
             self._pokaz_kurs(id_polecenia, wynik)
         elif id_polecenia == _POL_ODEPNIJ:
             self._pokaz_odpiecie(wynik)
+        elif id_polecenia == _POL_ODRZUCONE:
+            self._pokaz_odrzucone(wynik)
         elif id_polecenia == _POL_SPRAWDZ_NIP:
             self._ustaw_zajety(False)
             self._pokaz_wynik_weryfikacji(wynik)
@@ -1894,4 +1927,5 @@ class KreatorFakturyDialog(QDialog):
         router.wyrejestruj(_POL_ODEPNIJ)
         router.wyrejestruj(_POL_WPIS_WYSTAWIENIA)
         router.wyrejestruj(_POL_WPIS_ODRZUCENIA)
+        router.wyrejestruj(_POL_ODRZUCONE)
 
