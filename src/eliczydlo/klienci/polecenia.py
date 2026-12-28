@@ -3929,6 +3929,7 @@ def zapisz_wydruk_zaliczki(
         od_dzialalnosci=cfg.data_rozpoczecia,
         nip_firmy=cfg.firma_nip,
         koniec_dzialalnosci=kpir_zamkniecie_roku.koniec_dzialalnosci(conn, cfg.data_zakonczenia),
+        dzisiaj=date.today(),
     )
     rok = int(miesiac[:4])
     katalog = cfg.sciezka("biezace") / str(rok) / "deklaracje"

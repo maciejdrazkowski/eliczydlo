@@ -1625,7 +1625,13 @@ def _zamknij_etat_r8(cfg: Konfiguracja, conn: sqlite3.Connection) -> str:
 def _wynik_miesiaca_zerowy() -> WynikMiesiaca:
     """Wynik miesiąca z zerami tam, gdzie pole jest kwotą, i napisami tam, gdzie pole jest tekstem.
     Funkcja jawnie wspólna czyta tylko kwoty narastająco, więc zera wystarczą."""
-    napisy = {"miesiac": _R8_OKRES, "miesiac_podstawy_skladki": _R8_OKRES, "kod_tytulu_skladek": "051000"}
+    napisy = {
+        "miesiac": _R8_OKRES,
+        "miesiac_podstawy_skladki": _R8_OKRES,
+        "kod_tytulu_skladek": "051000",
+        "miesiac_zaliczki_poprzedniej": "",
+        "miesiac_skladki_poprzedniej": "",
+    }
     return WynikMiesiaca(
         **{
             pole.name: napisy.get(pole.name, Decimal("0"))

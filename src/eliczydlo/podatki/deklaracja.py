@@ -57,6 +57,7 @@ from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import obliczenia, rejestr_regul, straty, stawki, wplaty
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import zaliczki_sposob
+from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 
@@ -163,6 +164,14 @@ class WynikMiesiaca:
     #: Kod tytułu ubezpieczenia rozstrzygający tryb składek za `miesiac`
     #: (05 10 / 05 40 / 05 70 / 05 90), w zapisie kanonicznym bazy (sześć cyfr).
     kod_tytulu_skladek: str
+    #: Zaliczka PIT należna za miesiąc poprzedni `miesiac` i ten miesiąc. Pusta
+    #: (zero i napis pusty) w pierwszym miesiącu przebiegu, bo nie ma poprzednika.
+    zaliczka_poprzedni_miesiac: Decimal
+    miesiac_zaliczki_poprzedniej: str
+    #: Składka zdrowotna należna za miesiąc poprzedni i ten miesiąc. Przy końcu
+    #: działalności to składka miesiąca zakończenia.
+    skladka_zdrowotna_poprzedni_miesiac: Decimal
+    miesiac_skladki_poprzedniej: str
     #: Kwota za miesiąc wpisana ręcznie (pierwszy niepełny miesiąc, zob.
     #: `skladki_spoleczne.odliczenie_miesiaca`), a nie wyliczona z kartoteki.
     skladki_reczne: bool = False
@@ -883,6 +892,8 @@ def wylicz_narastajaco(
     wynik_docelowy: WynikMiesiaca | None = None
     skladka_zaplacona_poprzednia = Decimal("0")
     odliczenie_spol_poprzednie = Decimal("0")
+    zaliczka_poprzednia_biezaca = Decimal("0")
+    skladka_poprzednia_miesiac = Decimal("0")
 
     # Jedna pamięć na przebieg: składki za każdy miesiąc liczą się raz, a nie przy każdym kroku narastania.
     pamiec: podatki_skladki_spoleczne.PamiecMiesiecy = {}
@@ -1082,6 +1093,10 @@ def wylicz_narastajaco(
                 ),
                 zaleglosc_skladki_zdrowotnej=zaleglosc_skladki,
                 zaleglosc_zaliczek=zaleglosc_zaliczek,
+                zaliczka_poprzedni_miesiac=zaliczka_poprzednia_biezaca,
+                miesiac_zaliczki_poprzedniej=miesiac_poprzedni or "",
+                skladka_zdrowotna_poprzedni_miesiac=skladka_poprzednia_miesiac,
+                miesiac_skladki_poprzedniej=miesiac_poprzedni or "",
                 miesiac_podstawy_skladki=miesiac_podstawy,
                 dochod_podstawy_skladki=dochod_podstawy,
                 skladki_spoleczne_miesiac=tryb_miesiaca.odliczenie_pit,
@@ -1095,6 +1110,8 @@ def wylicz_narastajaco(
         odliczenie_spol_poprzednie = odliczenie_spol_narastajaco
         skladka_narastajaco_poprzednia = skladka_narastajaco
         miesiac_poprzedni = miesiac
+        zaliczka_poprzednia_biezaca = zaliczka_biezaca
+        skladka_poprzednia_miesiac = skladka_miesiac
 
     assert wynik_docelowy is not None  # _zakres_miesiecy zawsze zawiera miesiac_docelowy
     return wynik_docelowy
@@ -1164,6 +1181,8 @@ def wylicz_miesiac_zaliczki(
         skladki_spoleczne_miesiac=zero,
         skladki_reczne=False,
         skladki_wakacje=False,
+        skladka_zdrowotna_poprzedni_miesiac=wynik.skladka_zdrowotna,
+        miesiac_skladki_poprzedniej=miesiac_konca,
         zaliczka_biezaca=max(wynik.zaliczka_narastajaco - wynik.zaliczki_nalezne_wczesniej, zero),
         zaliczki_zaplacone_narastajaco=wplaty.suma_zaplacona_za_okresy_do(
             conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok, do_miesiaca=miesiac_docelowy
@@ -1179,8 +1198,23 @@ def wylicz_miesiac_zaliczki(
     )
 
 
-def _sekcja_zaleglosci(w: WynikMiesiaca, *, na_dzien: date) -> str:
+def _podziel_naleznosc(
+    dlug: Decimal, nalezne: Decimal, miesiac: str, dzisiaj: date
+) -> tuple[Decimal, Decimal, date]:
+    """Dzieli dług na część do zapłaty w terminie i resztę zaległą. Część w terminie to najwyżej
+    należne za miesiąc poprzedni i tylko do dnia jego terminu (`dzisiaj` nie po terminie). Po terminie
+    całość jest zaległością. Zwraca (w terminie, zaległe, termin)."""
+    termin = terminarz_model.termin_zaliczki_za_okres(miesiac).data
+    w_terminie = min(dlug, nalezne) if dzisiaj <= termin else Decimal("0")
+    return w_terminie, dlug - w_terminie, termin
+
+
+def _sekcja_zaleglosci(w: WynikMiesiaca, *, na_dzien: date, dzisiaj: date) -> str:
     """Blok o zaległościach — PUSTY, gdy nie ma czego wykazać.
+
+    Należność za miesiąc poprzedni, która nie minęła jeszcze terminem, idzie przed
+    nagłówek jako „do zapłaty do DD.MM.RRRR” i nie jest zaległością. Reszta, a po terminie
+    cała kwota, jest zaległa.
 
     Nagłówek „Zaległości" wypisywany bezwarunkowo, z dwoma zerami pod
     spodem, uczyłby czytelnika przewijać tę sekcję wzrokiem. Ma się
@@ -1201,19 +1235,43 @@ def _sekcja_zaleglosci(w: WynikMiesiaca, *, na_dzien: date) -> str:
     `na_dzien` to 1. dzień miesiąca docelowego wydruku: minimalne
     wynagrodzenie ustala się na rok kalendarzowy, więc próg należy do
     roku tego miesiąca."""
+    w_terminie: list[str] = []
     pozycje = []
     if w.zaleglosc_skladki_zdrowotnej > 0:
-        pozycje.append(
-            f"| Składka zdrowotna za okresy wymagalne | "
-            f"**{w.zaleglosc_skladki_zdrowotnej} zł** |"
+        do_zaplaty, zalegle, termin = _podziel_naleznosc(
+            w.zaleglosc_skladki_zdrowotnej, w.skladka_zdrowotna_poprzedni_miesiac,
+            w.miesiac_skladki_poprzedniej, dzisiaj,
         )
+        if do_zaplaty > 0:
+            w_terminie.append(
+                f"| Składka zdrowotna za {w.miesiac_skladki_poprzedniej}, "
+                f"do zapłaty do {termin.strftime('%d.%m.%Y')} | **{do_zaplaty} zł** |"
+            )
+        if zalegle > 0:
+            pozycje.append(
+                f"| Składka zdrowotna za okresy wymagalne | "
+                f"**{zalegle} zł** |"
+            )
     if w.zaleglosc_zaliczek > 0:
-        pozycje.append(
-            f"| Zaliczki PIT-36L za okresy wymagalne | "
-            f"**{w.zaleglosc_zaliczek} zł** |"
+        do_zaplaty, zalegle, termin = _podziel_naleznosc(
+            w.zaleglosc_zaliczek, w.zaliczka_poprzedni_miesiac,
+            w.miesiac_zaliczki_poprzedniej, dzisiaj,
         )
+        if do_zaplaty > 0:
+            w_terminie.append(
+                f"| Zaliczka PIT-36L za {w.miesiac_zaliczki_poprzedniej}, "
+                f"do zapłaty do {termin.strftime('%d.%m.%Y')} | **{do_zaplaty} zł** |"
+            )
+        if zalegle > 0:
+            pozycje.append(
+                f"| Zaliczki PIT-36L za okresy wymagalne | "
+                f"**{zalegle} zł** |"
+            )
+    blok_w_terminie = ""
+    if w_terminie:
+        blok_w_terminie = "| Pozycja | Kwota |\n|---|---|\n" + "\n".join(w_terminie) + "\n\n"
     if not pozycje:
-        return ""
+        return blok_w_terminie
 
     # Próg czytany dopiero tutaj, nie przed pustą sekcją: wydruk bez
     # zaległości nie ma czego o progu pisać i nie może odmówić z powodu
@@ -1224,12 +1282,11 @@ def _sekcja_zaleglosci(w: WynikMiesiaca, *, na_dzien: date) -> str:
     )
     rok = na_dzien.year
     wiersze = "\n".join(pozycje)
-    return f"""## Zaległości — do zapłaty OSOBNO
+    return blok_w_terminie + f"""## Zaległości — do zapłaty OSOBNO
 
-Poniższe kwoty były wymagalne przed {w.miesiac} i według ewidencji wpłat
-nie zostały opłacone. Nie sumuj ich z kwotą bieżącą: odsetki za zwłokę
-liczy się od własnego terminu każdej zaległości, więc jeden łączny przelew
-nie cofa odsetek ani nie zmienia dat.
+Poniższe kwoty według ewidencji wpłat nie zostały opłacone. Nie sumuj ich
+z kwotą bieżącą: odsetki za zwłokę liczy się od własnego terminu każdej
+zaległości, więc jeden łączny przelew nie cofa odsetek ani nie zmienia dat.
 
 | Pozycja | Kwota |
 |---|---|
@@ -1255,6 +1312,7 @@ def generuj_wydruk(
     nip_firmy: str,
     od_dzialalnosci: date | None = None,
     koniec_dzialalnosci: date | None,
+    dzisiaj: date,
 ) -> str:
     """Wydruk czytelny dla człowieka:
     kwota zaliczki, mikrorachunek, dane do ręcznego wpisania w DRA.
@@ -1316,7 +1374,9 @@ def generuj_wydruk(
         rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA, pierwszy_dzien_docelowego
     )
 
-    sekcja_zaleglosci = _sekcja_zaleglosci(w, na_dzien=pierwszy_dzien_docelowego)
+    sekcja_zaleglosci = _sekcja_zaleglosci(
+        w, na_dzien=pierwszy_dzien_docelowego, dzisiaj=dzisiaj
+    )
 
     # Miesiąc podstawy sprzed rozpoczęcia działalności nie jest miesiącem
     # o zerowym dochodzie — jest miesiącem, w którym firmy nie było. ZUS

@@ -226,6 +226,7 @@ def test_generuj_wydruk_zawiera_kluczowe_kwoty(conn: sqlite3.Connection):
         koniec_dzialalnosci=None,
         miesiac_startowy="2026-07",
         miesiac_docelowy="2026-08",
+        dzisiaj=date(2026, 8, 28),
         nip_firmy="1122003017",
     )
     assert "Zaliczka do zapłaty za 2026-08" in tresc
@@ -253,6 +254,7 @@ def test_wydruk_nie_nazywa_skladki_zaplacona_i_ostrzega_o_odliczeniu(
         koniec_dzialalnosci=None,
         miesiac_startowy="2026-07",
         miesiac_docelowy="2026-08",
+        dzisiaj=date(2026, 8, 28),
         nip_firmy="1122003017",
     )
     assert "Zapłacona składka zdrowotna" not in tresc
@@ -299,6 +301,7 @@ def test_wydruk_nie_nazywa_zaliczek_zaplaconymi(conn: sqlite3.Connection):
         koniec_dzialalnosci=None,
         miesiac_startowy="2026-07",
         miesiac_docelowy="2026-08",
+        dzisiaj=date(2026, 8, 28),
         nip_firmy="1122003017",
     )
 
@@ -434,6 +437,7 @@ def test_wydruk_nazywa_miesiac_podstawy_skladki(conn: sqlite3.Connection):
         koniec_dzialalnosci=None,
         miesiac_startowy="2026-07",
         miesiac_docelowy="2026-10",
+        dzisiaj=date(2026, 10, 28),
         nip_firmy="1122003017",
     )
 
@@ -483,6 +487,7 @@ def test_wydruk_bierze_minimum_z_miesiaca_a_nie_ze_stalej_roku(conn: sqlite3.Con
         koniec_dzialalnosci=None,
         miesiac_startowy="2026-01",
         miesiac_docelowy="2026-01",
+        dzisiaj=date(2026, 1, 28),
         nip_firmy="1122003017",
     )
 
@@ -506,6 +511,7 @@ def test_wydruk_nie_udaje_ze_miesiac_przed_startem_mial_zerowy_dochod(
         koniec_dzialalnosci=None,
         miesiac_startowy="2026-07",
         miesiac_docelowy="2026-07",
+        dzisiaj=date(2026, 7, 28),
         nip_firmy="1122003017",
     )
 
@@ -687,6 +693,7 @@ def test_zaleglosc_pokazuje_sie_w_sekcji_dopiero_po_terminie(conn: sqlite3.Conne
         conn,
         miesiac_startowy="2026-07",
         miesiac_docelowy="2026-09",
+        dzisiaj=date(2026, 9, 28),
         nip_firmy="1122003017",
         koniec_dzialalnosci=None,
         dzisiaj=date(2026, 9, 10),
@@ -698,6 +705,7 @@ def test_zaleglosc_pokazuje_sie_w_sekcji_dopiero_po_terminie(conn: sqlite3.Conne
         conn,
         miesiac_startowy="2026-07",
         miesiac_docelowy="2026-09",
+        dzisiaj=date(2026, 9, 28),
         nip_firmy="1122003017",
         koniec_dzialalnosci=None,
         dzisiaj=date(2026, 9, 22),
