@@ -785,24 +785,26 @@ def test_pull_faktura_zaksiegowana_w_trakcie_pobierania_nie_dostaje_nowych_bajto
 
 
 def test_pull_naprawa_z_nieudanym_zapisem_pliku_zostaje_w_kolejce(cfg, monkeypatch):
-    """Wpis i zmiana wiersza są w bazie, a plik XML nie trafił na dysk: pobranie nie pada, tylko zostawia opis
-    w `naprawa_bledy` z informacją, że plik czeka na ponowienie. Wiersz nie wraca do stanu sprzed naprawy.
-
-    Ręcznie: `zapisz_atomowo` rzuca OSError po commicie, więc `PlikWynikuError` wychodzi z naprawy wiersza.
-    Bez obsługi tego błędu w `_napraw_niezgodne_skroty` pull kończy się wyjątkiem (dziś: wyjątek, a nie wynik)."""
+    """Plik XML nie trafia na dysk po commicie naprawy: pobranie nie pada. Wiersz i wpis dziennika zostają w bazie,
+    wiersz trafia do `naprawione`, a w `naprawa_bledy` jest informacja, że plik czeka w kolejce."""
     xml_stary = _fa3_xml("1111111111", "FV/1/08/2026 stara")
     xml_zgodny = _fa3_xml("1111111111", "FV/1/08/2026")
     meta = _meta(KSEF_ZAKUPU, "FV/1/08/2026", "1111111111", "2026-08-02T00:00:00+00:00")
     _zasiej_wiersz_ze_zlym_skrotem(cfg, meta, xml_stary, xml_zgodny)
     klient = _klient_faktur([meta], HWM_PIERWSZY, {KSEF_ZAKUPU: (xml_zgodny, _skrot_naglowka(xml_zgodny))}, [])
 
-    def zapis_nieudany(sciezka, bajty):
-        raise OSError("dysk jest zablokowany")
+    oryginalny_zapis = plik_wyniku.zapisz_atomowo
 
-    monkeypatch.setattr(plik_wyniku, "zapisz_atomowo", zapis_nieudany)
+    def zapis_nieudany_dla_xml(sciezka, bajty):
+        # CSV na końcu pobierania idzie tą samą funkcją; ten test dotyczy tylko naprawy XML, więc CSV przechodzi.
+        if sciezka.suffix == ".xml":
+            raise OSError("dysk jest zablokowany")
+        oryginalny_zapis(sciezka, bajty)
+
+    monkeypatch.setattr(plik_wyniku, "zapisz_atomowo", zapis_nieudany_dla_xml)
     wynik = _pull(cfg, srodowisko="test", client=klient)
 
-    assert wynik.naprawione == []
+    assert wynik.naprawione == [KSEF_ZAKUPU]
     assert len(wynik.naprawa_bledy) == 1
     assert KSEF_ZAKUPU in wynik.naprawa_bledy[0]
     assert "plik czeka" in wynik.naprawa_bledy[0]
@@ -819,18 +821,22 @@ def test_pull_naprawa_z_nieudanym_zapisem_pliku_zostaje_w_kolejce(cfg, monkeypat
 
 
 def test_otwarcie_bazy_dopisuje_plik_naprawy_czekajacy_w_kolejce(cfg, monkeypatch):
-    """Po nieudanym zapisie pliku naprawy kolejny start programu (otwarcie bazy) zapisuje plik sam, bez polecenia
-    `plik ponow`. Dziś taki plik zostaje w kolejce do ręcznego ponowienia."""
+    """Po nieudanym zapisie pliku naprawy otwarcie bazy zapisuje plik z kolejki samo, bez polecenia `plik ponow`."""
     xml_stary = _fa3_xml("1111111111", "FV/1/08/2026 stara")
     xml_zgodny = _fa3_xml("1111111111", "FV/1/08/2026")
     meta = _meta(KSEF_ZAKUPU, "FV/1/08/2026", "1111111111", "2026-08-02T00:00:00+00:00")
     sciezka = _zasiej_wiersz_ze_zlym_skrotem(cfg, meta, xml_stary, xml_zgodny)
     klient = _klient_faktur([meta], HWM_PIERWSZY, {KSEF_ZAKUPU: (xml_zgodny, _skrot_naglowka(xml_zgodny))}, [])
 
-    def zapis_nieudany(sciezka, bajty):
-        raise OSError("dysk jest zablokowany")
+    oryginalny_zapis = plik_wyniku.zapisz_atomowo
 
-    monkeypatch.setattr(plik_wyniku, "zapisz_atomowo", zapis_nieudany)
+    def zapis_nieudany_dla_xml(sciezka, bajty):
+        # CSV na końcu pobierania idzie tą samą funkcją; ten test dotyczy tylko naprawy XML, więc CSV przechodzi.
+        if sciezka.suffix == ".xml":
+            raise OSError("dysk jest zablokowany")
+        oryginalny_zapis(sciezka, bajty)
+
+    monkeypatch.setattr(plik_wyniku, "zapisz_atomowo", zapis_nieudany_dla_xml)
     _pull(cfg, srodowisko="test", client=klient)
     monkeypatch.undo()
     assert sciezka.read_bytes() == xml_stary
