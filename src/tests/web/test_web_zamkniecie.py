@@ -209,7 +209,7 @@ def test_furtka_kpir_nazywa_zamkniecie_i_mowi_o_otwarciu_miesiaca(klient, csrf_s
     tekst = tekst_strony(klient.get(f"/zamkniecie?okres={OKRES}"))
     assert "Zamknij mimo ostrzeżeń" in tekst
     assert "Domknij mimo ostrzeżeń" not in tekst
-    assert f"Zamknięcie miesiąca {OKRES} piecze księgę." in tekst
+    assert f"Zamknięcie miesiąca {OKRES} pieczętuje księgę i blokuje dalszą edycję jego wpisów." in tekst
     assert "Miesiąc otwiera się z powodem" in tekst
 
 
