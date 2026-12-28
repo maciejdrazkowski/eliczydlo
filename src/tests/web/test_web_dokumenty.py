@@ -208,6 +208,19 @@ def test_ustaw_date_inna_data_tym_samym_tokenem_zapisuje_druga(klient, csrf_sesj
 
 
 @pokrywa_mutacje("ustaw_date_dokumentu")
+def test_ustaw_date_ponowny_zapis_po_innej_dacie_zostawia_pierwsza(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    """A, B, A z jednym tokenem. Trzeci zapis to nowy zapis, a nie powtórka wyniku B, więc w bazie zostaje data A.
+
+    Bez `ustawia_stan` trzeci zapis dostaje zapamiętany wynik pierwszego, a w bazie zostaje data B."""
+    dokument = _dokument(baza_ksiegowa, numer="FZ/14", data=None)
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "dokument_id": str(dokument)}
+    for data in ("2026-10-09", "2026-10-10", "2026-10-09"):
+        odp = klient.post("/dokumenty/ustaw-date", data={**dane, "data_dokumentu": data})
+        assert odp.status_code == 200, odp.text
+    assert _wiersz(ustawienia, "SELECT data_dokumentu FROM dokument WHERE id = ?", (dokument,)) == ("2026-10-09",)
+
+
+@pokrywa_mutacje("ustaw_date_dokumentu")
 def test_ustaw_date_odmowa_zwalnia_token_do_poprawki(klient, csrf_sesji, baza_ksiegowa, ustawienia):
     """Odmowa (nie ma takiego dokumentu) nic nie zapisuje, więc ten sam token wykonuje poprawione wysłanie."""
     dokument = _dokument(baza_ksiegowa, numer="FZ/13", data=None)
