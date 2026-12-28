@@ -766,6 +766,47 @@ def test_przeladuj_config_czeka_na_zadanie_w_tle_i_pokazuje_komunikat(
     assert komunikaty == [("Dane firmy", "Zapisano: adres siedziby.")]
 
 
+def test_zapis_w_kolejce_za_zadaniem_przeladowuje_okno_z_nowym_adresem(
+    qtbot, przelacznik_na_a, pomost_zadan, monkeypatch
+):
+    """Zapis danych firmy z ekranu okna, gdy przed nim w kolejce stoi zadanie w tle. Zapis jest drugi, więc ekran
+    prosi okno o przeładowanie przez połączenia ekran -> `OknoGlowne` -> `przeladuj_config`. Okno czeka na zadania,
+    wczytuje config z pliku i pokazuje ekran danych firmy z komunikatem „Zapisano: adres siedziby.”. Nowy ekran
+    po odświeżeniu pokazuje nowy adres. Bez połączenia ekranu z oknem okno nie wymienia się wcale."""
+    from PySide6.QtWidgets import QMessageBox
+
+    przelacznik = przelacznik_na_a
+    okno_przed = przelacznik.okno
+    ekran = okno_przed._ekran_centrum_ustawienia_firmy
+    komunikaty: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        QMessageBox, "information", lambda rodzic, tytul, tekst, *a, **kw: komunikaty.append((tytul, tekst))
+    )
+    zwolnij = threading.Event()
+
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran.odswiez()
+    ekran._pola["firma.adres"].setText("ul. Testowa 1, 00-001 Warszawa")
+    przelacznik.watek.wykonaj("zadanie-w-tle", lambda cfg, conn, kontekst: zwolnij.wait(2), opis="test kolejki")
+    assert przelacznik.watek.zadan_w_toku() == 1
+
+    with qtbot.waitSignal(ekran.przeladowanie_zadane, timeout=5000) as sygnal:
+        with pomost_zadan.czekaj_na(qtbot, "centrum_ustawienia_firmy_zapisz", timeout=5000):
+            ekran._przycisk_zapisz.click()
+    assert sygnal.args == ["centrum_ustawienia_firmy", "Zapisano: adres siedziby."]
+
+    qtbot.waitUntil(lambda: przelacznik.okno is not okno_przed, timeout=10000)
+    nowe_okno = przelacznik.okno
+    assert przelacznik.cfg.firma_adres == "ul. Testowa 1, 00-001 Warszawa"
+    assert komunikaty == [("Dane firmy", "Zapisano: adres siedziby.")]
+
+    pomost_zadan.sledz(przelacznik.watek)
+    nowy_ekran = nowe_okno._ekran_centrum_ustawienia_firmy
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        nowy_ekran.odswiez()
+    assert nowy_ekran._pola["firma.adres"].text() == "ul. Testowa 1, 00-001 Warszawa"
+
+
 def test_przeladuj_config_przy_zlym_pliku_odmawia_i_zostawia_okno(qtbot, przelacznik_na_a):
     przelacznik = przelacznik_na_a
     okno_przed = przelacznik.okno

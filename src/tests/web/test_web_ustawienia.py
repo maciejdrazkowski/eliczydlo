@@ -15,13 +15,19 @@ from __future__ import annotations
 import hashlib
 import html
 import re
+from datetime import date
+from decimal import Decimal
 
 import pytest
+from reportlab.platypus import Paragraph, SimpleDocTemplate
 
+from eliczydlo.core import db
 from eliczydlo.konta import magazyn
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.web.srodowisko_ksef import srodowisko_ksef
+from tests.conftest import oznacz_profil_vat
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import TOKEN, bez_nowego_tokenu, liczba_dziennika, tekst_widoczny, wiersze
 
@@ -114,6 +120,61 @@ def test_zapis_adresu_i_emaila_widoczny_w_danych_i_w_dokumencie(klient, konto, c
     assert 'value="test@example.com"' in strona.text
     # Adres czytamy przez stronę, tą samą drogą co ekran: plik wprost nie sprawdziłby, czy aplikacja go widzi.
     assert 'value="ul. Nowa 2, 00-002 Warszawa"' in strona.text
+
+
+def _wystaw_rr_2027(klient, csrf_sesji, ustawienia) -> None:
+    """Rolnik i faktura RR/2027/0001, tak jak w `test_web_faktury_vat_rr.py`. Na wydruku firma jest nabywcą."""
+    polaczenie = db.polacz(ustawienia.cfg.sciezka("baza_danych"))
+    try:
+        kpir_model.zapisz_remanent_poczatkowy(polaczenie, rok=2027, data_spisu=date(2027, 1, 4), wartosc=Decimal("0"))
+        oznacz_profil_vat(polaczenie)
+        polaczenie.execute(
+            "INSERT INTO rolnik_ryczaltowy (nazwa, adres, pesel, nip, rachunek, data_oswiadczenia, wskazany_w_ksef) "
+            "VALUES ('Jan Kowalski', 'Wieś 1', '44051401458', NULL, '10203040506070809010111213', '2027-01-02', 0)"
+        )
+        polaczenie.commit()
+    finally:
+        polaczenie.close()
+    odpowiedz = klient.post(
+        "/faktury-zakup/rr/wystaw",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "rr",
+            "rolnik_id": "1",
+            "data_nabycia": "2027-04-15",
+            "data_wystawienia": "2027-04-15",
+            "produkt": "Pszenica konsumpcyjna",
+            "klasa_jakosc": "klasa I",
+            "jednostka": "t",
+            "ilosc": "10",
+            "cena": "1000,00",
+            "zwiazane_z_dostawa": "tak",
+            "dostawa_ciagla": "nie",
+        },
+    )
+    assert odpowiedz.status_code == 200
+
+
+def test_wydruk_faktury_vat_rr_po_zmianie_adresu_ma_nowy_adres(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    """Podgląd faktury (wydruk VAT RR): firma jest nabywcą, a jej adres idzie z configu, który strona bierze
+    przez `zaleznosci.cfg_podmiotu` (plik przy każdym żądaniu). Po zapisie adresu wydruk ma nowy adres."""
+    akapity: list[str] = []
+    oryginal = SimpleDocTemplate.build
+
+    def przechwyc(self, story, *args, **kwargs):
+        akapity.extend(p.getPlainText() for p in story if isinstance(p, Paragraph))
+        return oryginal(self, story, *args, **kwargs)
+
+    monkeypatch.setattr(SimpleDocTemplate, "build", przechwyc)
+    odp = _zapisz(klient, csrf_sesji, ustawienia, baza_ksiegowa, {"firma_adres": "ul. Nowa 2, 00-002 Warszawa"})
+    assert odp.status_code == 200 and "Zapisano: adres siedziby." in html.unescape(odp.text)
+
+    _wystaw_rr_2027(klient, csrf_sesji, ustawienia)
+    wydruk = klient.post("/faktury-zakup/rr/pdf", data={"csrf": csrf_sesji, "faktura_rr_id": "1"})
+    assert wydruk.status_code == 200
+    assert any("ul. Nowa 2, 00-002 Warszawa, NIP" in t for t in akapity)
 
 
 @pokrywa_mutacje("zapisz_ustawienia_firmy")
