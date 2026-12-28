@@ -369,4 +369,4 @@ def test_ostrzezenie_o_walucie_rachunku_pojawia_sie_takze_na_torze_ksiag(spolka:
 
     wydruk = capsys.readouterr().out
     assert "OSTRZEŻENIE (rachunek): Domyślny rachunek firmy jest w walucie EUR, a faktura w walucie PLN." in wydruk
-    assert kod in (0, 1)
+    assert kod == 0, wydruk
