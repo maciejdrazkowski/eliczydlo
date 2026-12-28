@@ -1152,6 +1152,38 @@ def _kurs_zakupu_w_walucie(
     )
 
 
+def _kurs_korekty_z_oryginalu(conn: sqlite3.Connection, oryginal_id: int) -> KursDekretu:
+    """Kurs, którym przeliczono dekret faktury pierwotnej. Korekta w walucie obcej przelicza się po nim (art. 31b ust. 1
+    ustawy o VAT), a nie po własnym kursie. Czynny dekret wybiera ten sam warunek co `_CZYNNY_DEKRET_SQL`.
+
+    Brak czynnego dekretu z kursem to odmowa: program nie zgaduje kursu, więc najpierw trzeba zadekretować oryginał."""
+    wiersz = conn.execute(
+        "SELECT k.waluta, k.kurs, k.tabela_nbp, k.data_kursu "
+        "FROM dekret_kurs_waluty AS k JOIN dekret AS d ON d.id = k.dekret_id "
+        "JOIN dokument AS dk ON dk.id = d.dokument_id "
+        "WHERE dk.encja_typ = 'faktura_zakupu' AND dk.encja_id = ? "
+        "AND d.storno_do_dekretu_id IS NULL AND d.status IN ('roboczy', 'zatwierdzony') "
+        "ORDER BY d.id DESC LIMIT 1",
+        (oryginal_id,),
+    ).fetchone()
+    if wiersz is None:
+        numer = conn.execute("SELECT numer_faktury FROM faktura_zakupu WHERE id = ?", (oryginal_id,)).fetchone()[0]
+        raise KsiegiError(
+            f"Korekta w walucie przelicza się po kursie faktury pierwotnej {numer}, a ta faktura nie ma czynnego dekretu "
+            f"z kursem. CO ZROBIĆ: najpierw zadekretuj fakturę pierwotną {numer}, a potem jej korektę. "
+            "Dekret NIE POWSTAŁ.",
+            kod="ksiegi.korekta_waluta_bez_oryginalu",
+        )
+    waluta, kurs, tabela, data_kursu = wiersz
+    return KursDekretu(
+        waluta=str(waluta),
+        kurs=Decimal(str(kurs)),
+        tabela=str(tabela),
+        data_kursu=date.fromisoformat(str(data_kursu)),
+        zrodlo="faktura",
+    )
+
+
 def _zapisz_kurs_dekretu(
     conn: sqlite3.Connection,
     *,
@@ -1656,11 +1688,17 @@ def zadekretuj_fakture_zakupu(
             )
         data_operacji = data_wystawienia
     kurs: KursDekretu | None = None
+    korekta_z_oryginalem = False
     if str(faktura["waluta"]) != "PLN":
         # Kurs bierze się z dnia operacji, także gdy dekret idzie datą wystawienia: przesunięcie zmienia tylko
         # dzień zapisu, a dzień kursu zostaje ten sam.
         dzien_operacji = _dzien_operacji_zakupu(conn, faktura)
-        kurs = _kurs_zakupu_w_walucie(faktura, dzien_operacji, kursy_client)
+        oryginal = rv_model.oryginal_korekty_waluty(conn, faktura_id)
+        if oryginal is not None:
+            kurs = _kurs_korekty_z_oryginalu(conn, oryginal)
+            korekta_z_oryginalem = True
+        else:
+            kurs = _kurs_zakupu_w_walucie(faktura, dzien_operacji, kursy_client)
         netto = kursy_nbp.przelicz_na_zlote(netto, kurs.kurs)
         vat = kursy_nbp.przelicz_na_zlote(vat, kurs.kurs)
         brutto = netto + vat
@@ -1751,6 +1789,21 @@ def zadekretuj_fakture_zakupu(
                     kurs=kurs,
                     netto_waluty=_dec(faktura["netto"]),
                     vat_waluty=_dec(faktura["vat"]),
+                )
+            if korekta_z_oryginalem and kurs is not None:
+                # Kurs dekretu oryginału zostaje na korekcie przed zapisem rejestru VAT (migracja 0501): koszt i VAT z tej
+                # korekty idą z jednego kursu. Kursu VAT oryginału spółka nie liczy.
+                rv_model.zapisz_kurs_korekty(
+                    conn,
+                    faktura_id,
+                    rv_model.KursKorekty(
+                        kurs_pit=str(kurs.kurs),
+                        tabela_pit=kurs.tabela,
+                        kurs_vat=str(kurs.kurs),
+                        tabela_vat=kurs.tabela,
+                        data_kursu_vat=kurs.data_kursu,
+                        netto_pln=netto,
+                    ),
                 )
             rejestr_vat_id = rv_model.zasilanie_zakup(
                 conn,
