@@ -501,6 +501,11 @@ def _ksef_ponow_wysylke(wynik: Any) -> list[str]:
     return linie
 
 
+def _faktura_wznow_planu(w: dict[str, Any]) -> list[str]:
+    # `opis` to zdanie dla właściciela z `WynikWznowienia`: co KSeF potwierdził i co zrobiono z księgami.
+    return [tekst(w.get("opis"))]
+
+
 PODSUMOWANIA: dict[str, Podsumowanie] = {
     "edeklaracje_status_test": _edeklaracje_status_test,
     "edeklaracje_wyslij_test_z_konfiguracji": _edeklaracje_status_test,
@@ -529,6 +534,7 @@ PODSUMOWANIA: dict[str, Podsumowanie] = {
     "faktura_zaliczkowa": _faktura_wystaw,
     "faktura_korekta": _faktura_wystaw,
     "faktura_wystaw_z_planu": _faktura_wystaw,
+    "faktura_wznow_planu": _faktura_wznow_planu,
     "aktualizacja_sprawdz": _aktualizacja_sprawdz,
 }
 
