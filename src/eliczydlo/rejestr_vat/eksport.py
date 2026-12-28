@@ -202,32 +202,35 @@ def _grosz(kwota: Decimal) -> str:
 
 def _wiersz_sprzedazy_zrodla(w: WierszSprzedazy) -> dict[str, object]:
     """Wiersz JPK (`jpk.dane.WierszSprzedazy`) jako wiersz CSV: te same kwoty, numer kontrahenta i dowód."""
-    return {pole: None for pole in _POLA_SPRZEDAZ} | {
-        "okres": None,
-        "nr_kontrahenta": w.nr_kontrahenta,
-        "nazwa_kontrahenta": w.nazwa_kontrahenta,
-        "dowod_sprzedazy": w.dowod_sprzedazy,
-        "data_wystawienia": w.data_wystawienia,
-        "data_sprzedazy": w.data_sprzedazy,
-        "typ_dokumentu": w.typ_dokumentu,
-        "tp": 1 if w.tp else 0,
-    } | {k: _grosz(v) for k, v in w.kwoty.items()}
+    wiersz: dict[str, object] = {pole: None for pole in _POLA_SPRZEDAZ}
+    wiersz["nr_kontrahenta"] = w.nr_kontrahenta
+    wiersz["nazwa_kontrahenta"] = w.nazwa_kontrahenta
+    wiersz["dowod_sprzedazy"] = w.dowod_sprzedazy
+    wiersz["data_wystawienia"] = w.data_wystawienia
+    wiersz["data_sprzedazy"] = w.data_sprzedazy
+    wiersz["typ_dokumentu"] = w.typ_dokumentu
+    wiersz["tp"] = 1 if w.tp else 0
+    for k, v in w.kwoty.items():
+        wiersz[k] = _grosz(v)
+    return wiersz
 
 
 def _wiersz_zakupu_zrodla(w: WierszZakupu, okres: str) -> dict[str, object]:
     """Wiersz zakupu JPK (`jpk.dane.WierszZakupu`) jako wiersz CSV: K_40–K_43 z tych samych kwot."""
-    return {pole: None for pole in _POLA_ZAKUP} | {
-        "okres": okres,
-        "nr_dostawcy": w.nr_dostawcy,
-        "nazwa_dostawcy": w.nazwa_dostawcy,
-        "dowod_zakupu": w.dowod_zakupu,
-        "data_zakupu": w.data_zakupu,
-        "data_wplywu": w.data_wplywu,
-        "nr_ksef": w.nr_ksef,
-        "dokument_zakupu": w.dokument_zakupu,
-        "imp": 1 if w.imp else 0,
-        "srodek_trwaly": 1 if w.srodek_trwaly else 0,
-    } | {k: _grosz(v) for k, v in w.kwoty.items()}
+    wiersz: dict[str, object] = {pole: None for pole in _POLA_ZAKUP}
+    wiersz["okres"] = okres
+    wiersz["nr_dostawcy"] = w.nr_dostawcy
+    wiersz["nazwa_dostawcy"] = w.nazwa_dostawcy
+    wiersz["dowod_zakupu"] = w.dowod_zakupu
+    wiersz["data_zakupu"] = w.data_zakupu
+    wiersz["data_wplywu"] = w.data_wplywu
+    wiersz["nr_ksef"] = w.nr_ksef
+    wiersz["dokument_zakupu"] = w.dokument_zakupu
+    wiersz["imp"] = 1 if w.imp else 0
+    wiersz["srodek_trwaly"] = 1 if w.srodek_trwaly else 0
+    for k, v in w.kwoty.items():
+        wiersz[k] = _grosz(v)
+    return wiersz
 
 
 def _sprzedaz_zrodla_jpk(conn: sqlite3.Connection, okresy: Sequence[str]) -> list[dict[str, object]]:
@@ -235,7 +238,9 @@ def _sprzedaz_zrodla_jpk(conn: sqlite3.Connection, okresy: Sequence[str]) -> lis
     wiersze: list[dict[str, object]] = []
     for okres in okresy:
         for w in jpk_dane.wiersze_sprzedazy_zrodel(conn, okres):
-            wiersze.append(_wiersz_sprzedazy_zrodla(w) | {"okres": okres})
+            wiersz = _wiersz_sprzedazy_zrodla(w)
+            wiersz["okres"] = okres
+            wiersze.append(wiersz)
     return wiersze
 
 
