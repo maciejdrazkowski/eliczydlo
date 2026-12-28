@@ -358,6 +358,8 @@ def test_zestawienie_ioss_w_oknie_dodaje_wpis_i_pokazuje_go(qtbot, watek_oss, po
     from eliczydlo.gui.screens.oss import _POL_IOSS_ZESTAWIENIE_DODAJ, _POL_IOSS_ZESTAWIENIE_LISTA
 
     cfg, watek, sciezka_bazy = watek_oss
+    # Od 1.01.2027 status VAT z configu decyduje o wpisie: podmiot testowy jest czynnym podatnikiem jawnie.
+    cfg.dane_surowe["dzialalnosc"]["status_vat"] = "czynny"
     _zgloszenie_ioss_w_bazie(sciezka_bazy)
     ekran = EkranOss(cfg, watek)
     qtbot.addWidget(ekran)
