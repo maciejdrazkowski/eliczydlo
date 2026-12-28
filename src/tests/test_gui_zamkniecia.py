@@ -1240,6 +1240,13 @@ def test_furtka_mimo_ostrzezen_widoczna_tylko_gdy_wszystkie_blokady_obchodzalne(
         )
         ekran._ustaw_stan_przyciskow()
         assert ekran._przycisk_mimo_ostrzezen.isHidden()
+
+        # Miesiąc w toku: jedyna blokada obchodzalna, ale `stan_miesiaca` furtki nie przyznał, więc przycisk się chowa.
+        ekran._stan_miesiaca = _stan_z_blokadami(
+            f"{ROK}-12", (_problem_do_furtki(obchodzalna=True),), furtka=False
+        )
+        ekran._ustaw_stan_przyciskow()
+        assert ekran._przycisk_mimo_ostrzezen.isHidden()
     finally:
         watek.zatrzymaj()
         watek.wait()
