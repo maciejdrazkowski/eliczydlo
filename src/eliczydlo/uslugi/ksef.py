@@ -374,7 +374,7 @@ def _nadrob_storno_odrzuconych(cfg: Konfiguracja, conn: sqlite3.Connection) -> l
                 kolumna_juz_wypelniona=None,
                 uzupelniono_teraz=False,
                 eksport=kpir.eksport,
-                blad_domkniecia=kpir.blad,
+                blad_eksportu=kpir.blad_eksportu,
                 nadrobienie=True,
             )
         )
@@ -424,11 +424,28 @@ class DosylkaPrzerwanaError(KsefError):
         self.pozycje = pozycje
 
 
+def _zdanie_eksportu_po_odrzuceniu(cfg: Konfiguracja, lata: set[int], przyczyna: str) -> str:
+    """Zdanie dla właściciela: pliki eksportu po odrzuceniu nie są odświeżone i co z tym zrobić.
+
+    JDG i spółka cywilna eksportują na żądanie, więc zdanie podaje polecenia dla lat `lata`. Spółka nie ma
+    eksportu na żądanie: pliki odświeży następny zapis w księgach."""
+    zdanie = f"pliki eksportu po odrzuceniu nie zostały odświeżone ({przyczyna})."
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return f"{zdanie} Pliki odświeży następny zapis w księgach spółki."
+    if lata:
+        polecenia = " ".join(f"`kpir eksportuj ksiega --rok {rok}`" for rok in sorted(lata))
+    else:
+        polecenia = "`kpir eksportuj ksiega --rok RRRR` dla roku wystawienia faktury"
+    return f"{zdanie} Uruchom {polecenia} oraz `rejestr-vat eksportuj-sprzedaz`."
+
+
 def _eksport_po_odrzuceniu(cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int) -> UzupelnienieKolumny3:
     """Eksport lat, których dotyczy odrzucona faktura: roku wpisu KPiR i roku wystawienia.
 
     Storno zmienia KPiR, rejestr VAT i dziennik spółki, a bez nowego eksportu CSV dalej pokazują przychód
-    odrzuconej faktury. Błąd wraca w `blad`, nie wyjątkiem, jak przy domknięciu po numerze KSeF."""
+    odrzuconej faktury. Błąd wraca w `blad_eksportu` ze zdaniem, co uruchomić, a nie w `blad`: odrzucona faktura
+    nie ma numeru KSeF, więc następna dosyłka jej kolumny 3 nie nadrobi i zdanie o kolumnie 3 byłoby fałszywe."""
+    lata: set[int] = set()
     try:
         lata = {
             int(wiersz[0])
@@ -443,7 +460,9 @@ def _eksport_po_odrzuceniu(cfg: Konfiguracja, conn: sqlite3.Connection, faktura_
         lata.add(date.fromisoformat(str(wystawienie)).year)
         eksport = [sciezka for rok in sorted(lata) for sciezka in eksportuj_po_zmianie(cfg, conn, rok)]
     except Exception as blad:
-        return UzupelnienieKolumny3(blad=f"{nazwa_bledu(blad)}: {blad}")
+        return UzupelnienieKolumny3(
+            blad_eksportu=_zdanie_eksportu_po_odrzuceniu(cfg, lata, f"{nazwa_bledu(blad)}: {blad}")
+        )
     return UzupelnienieKolumny3(eksport=eksport)
 
 

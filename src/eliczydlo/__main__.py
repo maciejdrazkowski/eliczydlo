@@ -8122,6 +8122,9 @@ def _wypisz_pozycje_dosylki(pozycje: list) -> None:
             _wypisz_bledy_domkniecia(pozycja)
             continue
         if not wynik.nr_ksef:
+            # Odrzucona faktura nie ma numeru KSeF, więc błąd eksportu po odrzuceniu wypisuje się tu.
+            if pozycja.blad_eksportu:
+                print(f"  BŁĄD: {pozycja.blad_eksportu}")
             continue
         if pozycja.brak_wpisu_kpir:
             print(f"  UWAGA: brak wpisu KPIR ze zrodlo_id={wynik.faktura_id} — kolumna 3 NIE uzupełniona.")
