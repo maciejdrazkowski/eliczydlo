@@ -1,9 +1,14 @@
-"""Twardy stop: art. 9a ust. 3 ustawy o PIT.
+"""Twardy stop: art. 9a ust. 3 ustawy o PIT (liniowy) i art. 8 ust. 2 ustawy o ryczałcie (ryczałt).
 
 Podatnik traci prawo do podatku liniowego za CAŁY rok podatkowy (wstecz),
 jeżeli uzyska z działalności przychód ze świadczenia usług na rzecz
 obecnego lub byłego pracodawcy, odpowiadających czynnościom wykonywanym
 w ramach stosunku pracy w tym samym roku podatkowym.
+
+Przy ryczałcie utrata następuje od dnia uzyskania przychodu do końca roku
+(art. 8 ust. 2 pkt 1 i 2 ustawy o zryczałtowanym podatku dochodowym), także
+gdy te czynności były wykonywane na etacie w roku poprzednim. Komunikat
+wymienia obie formy.
 
 Program liczy składki tylko przy zbiegu tytułów, czyli u przedsiębiorcy z
 umową o pracę (docs/FUNKCJE.md, sekcja „Co robi”), więc to ryzyko jest realne. Ta funkcja NIE ocenia, czy zakres usług pokrywa się
@@ -68,6 +73,10 @@ def sprawdz(
             "ze świadczenia usług na rzecz obecnego lub byłego pracodawcy, "
             "pokrywających się z czynnościami z umowy o pracę, odbiera "
             "prawo do podatku liniowego za CAŁY rok podatkowy, wstecz. "
+            "Przy ryczałcie (art. 8 ust. 2 pkt 1 i 2 ustawy o zryczałtowanym "
+            "podatku dochodowym) utrata następuje od dnia uzyskania przychodu "
+            "do końca roku, także gdy te czynności były wykonywane na etacie "
+            "w roku poprzednim. "
             "Sprawdź, czy zakres usług pokrywa się z obowiązkami "
             "pracowniczymi. Jeśli NIE — potwierdź świadomie, że zakres się "
             "nie pokrywa, żeby zaksięgować mimo to; potwierdzenie zostanie "

@@ -1546,7 +1546,7 @@ def kreator_wystaw(
             raise HTTPException(
                 status_code=400,
                 detail="Nabywca jest na liście pracodawców (art. 9a ust. 3 ustawy o PIT): zaznacz świadome "
-                "potwierdzenie ryzyka utraty podatku liniowego albo nie wystawiaj faktury.",
+                "potwierdzenie ryzyka utraty formy opodatkowania (liniowy albo ryczałt) albo nie wystawiaj faktury.",
             )
         if podsumowanie.ostrzezenie_oss and potwierdzam_przesuniecie_oss != "tak":
             raise HTTPException(
