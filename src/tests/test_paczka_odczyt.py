@@ -1,33 +1,41 @@
 """Paczka miesiąca, zakupy: grupy pozycji, kwoty z usługi księgowania, odczyt bez zapisu i zgodność z problemem miesiąca.
 
 Kwoty oczekiwane liczone ręcznie w komentarzach przy asercjach. Każdy test czyta gotową paczkę przez usługę albo adapter,
-tę samą drogą co okno i strona. Id faktur są jawne, bo klucz pozycji to `zakup:<id>`."""
+tę samą drogą co okno i strona. Id faktur są jawne, bo klucz pozycji to `zakup:<id>`. Wydajność mierzy liczba porcji
+i liczba wykonań usługi, nie zegar."""
 
 from __future__ import annotations
 
 import base64
 import hashlib
 import sqlite3
-import time
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
 import httpx
 import pytest
+from eliczydlo.bledy import BazaError, BladProgramuError
+from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import reguly as kpir_reguly
+from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
+from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.klienci import polecenia as klienci_polecenia
 from eliczydlo.ksef import pull as ksef_pull
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import model as rv_model
+from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import paczka as uslugi_paczka
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.uslugi import zamkniecie_okresu
+from eliczydlo.uslugi.propozycje import model as propozycje_model
+from eliczydlo.uslugi.propozycje import zakupy as uslugi_zakupy
 from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
-from tests.test_ksef_pull import _auth_handlers, _fa3_xml, _meta
+from tests.test_ksef_pull import CONFIG_TOML, _auth_handlers, _fa3_xml, _meta
 from tests.test_rejestr_vat_model import plik_xml_zakupu
 from tests.web.mapa_pokrycia import PODGLADY_W_PROBIE
 
@@ -36,6 +44,7 @@ NIP_B = "2223334455"
 NIP_C = "3334445566"
 NIP_D = "4445556677"
 OKRES = "2026-11"
+PYTANIE_ZAMKNIETEGO = "Miesiąc faktury jest zamknięty. W którym miesiącu ująć koszt?"
 
 
 @pytest.fixture
@@ -147,6 +156,56 @@ def _profil_ryczalt(conn: sqlite3.Connection) -> None:
     )
 
 
+def _poz(
+    klucz: str,
+    *,
+    grupa: str = "z_reguly",
+    zalezy_od: tuple[str, ...] = (),
+    operacja: str | None = uslugi_zakupy.OPERACJA,
+    tytul: str | None = None,
+) -> propozycje_model.PozycjaPaczki:
+    """Pozycja zbudowana ręcznie, żeby sprawdzić zależności bez faktur w bazie."""
+    return propozycje_model.PozycjaPaczki(
+        klucz=klucz,
+        rodzaj="zakup",
+        grupa=grupa,  # type: ignore[arg-type]
+        tytul=tytul or f"Pozycja {klucz}",
+        podstawa="test",
+        operacja=operacja,
+        argumenty=(("faktura_id", klucz), ("miesiac", OKRES), ("kolumna", "15")),
+        odcisk_danych=klucz,
+        zalezy_od=zalezy_od,
+        skutek=None,
+        pytanie=None,
+        warianty=(),
+        powody=(),
+        uwaga="",
+        regula_id=None,
+        kod="",
+    )
+
+
+def _zbierz_zwraca(monkeypatch: pytest.MonkeyPatch, pozycje: tuple[propozycje_model.PozycjaPaczki, ...]) -> None:
+    monkeypatch.setattr(uslugi_zakupy, "zbierz", lambda cfg, conn, okres, decyzje, wczesniejsze: pozycje)
+
+
+def _wykonaj_zapisuje_wywolania(
+    monkeypatch: pytest.MonkeyPatch, wywolania: list[str], *, odmowa: str | None = None, blad: Exception | None = None
+) -> None:
+    """Zamiast zapisu usługa zapisuje kolejność wywołań; `odmowa` i `blad` podają klucz, który ma się nie udać."""
+
+    def wykonaj(cfg, conn, *, kontekst, operacja, argumenty):
+        klucz = argumenty["faktura_id"]
+        wywolania.append(klucz)
+        if blad is not None and klucz == odmowa:
+            raise blad
+        if odmowa is not None and klucz == odmowa:
+            raise BladProgramuError("Odmowa testowa.", kod="test.odmowa")
+        return propozycje_model.Skutek(koszt=Decimal("1.00"), vat_odliczony=None, zaplata=None, zdania=())
+
+    monkeypatch.setattr(uslugi_zakupy, "wykonaj", wykonaj)
+
+
 def test_grupy_i_kwoty_z_jednej_paczki(conn, cfg):
     oznacz_profil_vat(conn)
     # NIP A: reguła kolumna 15, najwyższa dotąd 120,00. Faktura 100,00 mieści się pod nią → z_reguly.
@@ -233,7 +292,7 @@ def test_podatnik_zwolniony_z_vat_nie_odlicza_vat(conn, cfg):
 
 
 @pytest.mark.parametrize("rodzaj", ["KOR", "KOR_ZAL", "KOR_ROZ"])
-def test_korekta_z_ksef_trafia_do_pytania_z_oknem(conn, cfg, rodzaj):
+def test_korekta_z_ksef_trafia_do_pytania_z_oknem(conn, cfg, tmp_path, rodzaj):
     oznacz_profil_vat(conn)
     _historia(conn, id_=971, nip=NIP_A, netto="500.00", kolumna="15")
     _regula(conn, NIP_A, "15")
@@ -250,7 +309,17 @@ def test_korekta_z_ksef_trafia_do_pytania_z_oknem(conn, cfg, rodzaj):
             "currency": "PLN",
         }
     )
-    xml = _fa3_xml(NIP_A, f"FV/KOR/{rodzaj}")
+    # Atrapa korekty: kwoty ujemne w XML (typ TKwotowy dopuszcza znak minus), rodzaj KOR w RodzajFaktury.
+    xml = (
+        _fa3_xml(NIP_A, f"FV/KOR/{rodzaj}")
+        .replace(b"<RodzajFaktury>VAT</RodzajFaktury>", b"<RodzajFaktury>KOR</RodzajFaktury>")
+        .replace(b"<P_11>100.00</P_11>", b"<P_11>-100.00</P_11>")
+        .replace(b"<P_13_1>100.00</P_13_1>", b"<P_13_1>-100.00</P_13_1>")
+        .replace(b"<P_14_1>23.00</P_14_1>", b"<P_14_1>-23.00</P_14_1>")
+        .replace(b"<P_15>123.00</P_15>", b"<P_15>-123.00</P_15>")
+    )
+    (tmp_path / "config.toml").write_text(CONFIG_TOML, encoding="utf-8")
+    cfg_ksef = core_config.wczytaj(tmp_path)
 
     def ksef(request: httpx.Request) -> httpx.Response:
         odpowiedz = _auth_handlers(request)
@@ -274,16 +343,19 @@ def test_korekta_z_ksef_trafia_do_pytania_z_oknem(conn, cfg, rodzaj):
         raise AssertionError(f"nieoczekiwane wywołanie: {request.method} {request.url}")
 
     ksef_pull.pull(
-        cfg,
+        cfg_ksef,
         conn,
         srodowisko="test",
         client=httpx.Client(transport=httpx.MockTransport(ksef)),
         kursy_client=httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(404))),
     )
 
-    faktura_id, rodzaj_w_bazie = conn.execute(
-        "SELECT id, rodzaj_faktury FROM faktura_zakupu WHERE nr_ksef = ?", (meta["ksefNumber"],)
+    faktura_id, rodzaj_w_bazie, xsd = conn.execute(
+        "SELECT id, rodzaj_faktury, status_walidacji_xsd FROM faktura_zakupu WHERE nr_ksef = ?",
+        (meta["ksefNumber"],),
     ).fetchone()
+    # XSD przepuszcza ujemne netto i VAT korekty; bez tego faktura nie trafiłaby do paczki (mozna_zaksiegowac).
+    assert xsd == "ok"
     assert rodzaj_w_bazie == rodzaj
     pozycja = _pozycje(conn, cfg)[f"zakup:{faktura_id}"]
     assert pozycja.grupa == "pytanie"
@@ -347,16 +419,149 @@ def test_zaliczki_zal_i_roz_zawsze_do_pytania(conn, cfg):
     assert uslugi_paczka.liczba_do_przyjecia(cfg, conn, OKRES) == 0
 
 
-def test_paczka_600_zakupow_mieści_sie_w_dwoch_sekundach(conn, cfg):
+def test_paczka_600_zakupow_idzie_porcjami_po_100(conn, cfg, monkeypatch):
+    """Wydajność mierzona porcjami, nie zegarem: 600 zakupów to sześć porcji po sto, każda z własnymi wykonaniami."""
     oznacz_profil_vat(conn)
     _historia(conn, id_=990, nip=NIP_A, netto="100.00", kolumna="15")
     _regula(conn, NIP_A, "15")
     for i in range(600):
         _faktura(conn, id_=1000 + i, nr=f"6{i:03d}", nip=NIP_A, netto="100.00")
 
-    start = time.perf_counter()
+    rozmiary: list[int] = []
+    oryginal = uslugi_paczka._skutki_w_probie
+
+    def licz(cfg_, conn_, kontekst_, porcja, paczka):
+        rozmiary.append(len(porcja))
+        return oryginal(cfg_, conn_, kontekst_, porcja, paczka)
+
+    monkeypatch.setattr(uslugi_paczka, "_skutki_w_probie", licz)
     paczka = uslugi_paczka.paczka_miesiaca(cfg, conn, OKRES, kontekst=kontekst_testowy())
-    czas = time.perf_counter() - start
 
     assert len(paczka.pozycje) == 600
-    assert czas < 2.0
+    assert rozmiary == [100] * 6
+    assert all(p.skutek is not None for p in paczka.pozycje)
+
+
+def test_zaleznosci_wykonuja_sie_przed_pozycja_raz_kazda(cfg, conn, monkeypatch):
+    """A zależy od B, B od C, D od B. Każde wykonanie idzie po swoich zależnościach, a pozycja niepowiązana nie wpływa."""
+    _zbierz_zwraca(
+        monkeypatch,
+        (
+            _poz("A", zalezy_od=("B",)),
+            _poz("B", zalezy_od=("C",)),
+            _poz("C"),
+            _poz("D", zalezy_od=("B",)),
+        ),
+    )
+    wywolania: list[str] = []
+    _wykonaj_zapisuje_wywolania(monkeypatch, wywolania)
+
+    paczka = uslugi_paczka.paczka_miesiaca(cfg, conn, OKRES, kontekst=kontekst_testowy())
+
+    assert wywolania == ["C", "B", "A", "C", "B", "C", "C", "B", "D"]
+    assert all(p.skutek is not None for p in paczka.pozycje)
+
+
+def test_zaleznosc_od_pytania_blokuje_pozycje_bez_wykonania(cfg, conn, monkeypatch):
+    pytanie = _poz("P", grupa="pytanie", operacja=None, tytul="Faktura P, Dostawca")
+    _zbierz_zwraca(monkeypatch, (pytanie, _poz("A", zalezy_od=("P",)), _poz("B")))
+    wywolania: list[str] = []
+    _wykonaj_zapisuje_wywolania(monkeypatch, wywolania)
+
+    paczka = {p.klucz: p for p in uslugi_paczka.paczka_miesiaca(cfg, conn, OKRES, kontekst=kontekst_testowy()).pozycje}
+
+    assert wywolania == ["B"]
+    assert paczka["A"].grupa == "zablokowana"
+    assert paczka["A"].operacja is None
+    assert paczka["A"].skutek is None
+    assert paczka["A"].uwaga == "Najpierw rozstrzygnij: Faktura P, Dostawca"
+    assert paczka["B"].skutek is not None
+
+
+def test_odmowa_zmienia_pozycje_na_zablokowana_a_reszta_liczy_sie(cfg, conn, monkeypatch):
+    _zbierz_zwraca(monkeypatch, (_poz("A"), _poz("B")))
+    wywolania: list[str] = []
+    _wykonaj_zapisuje_wywolania(monkeypatch, wywolania, odmowa="A")
+
+    paczka = {p.klucz: p for p in uslugi_paczka.paczka_miesiaca(cfg, conn, OKRES, kontekst=kontekst_testowy()).pozycje}
+
+    assert paczka["A"].grupa == "zablokowana"
+    assert paczka["A"].pytanie == "Odmowa testowa."
+    assert paczka["A"].operacja is None
+    assert paczka["A"].skutek is None
+    assert paczka["B"].grupa == "z_reguly"
+    assert paczka["B"].skutek is not None
+
+
+def test_blad_bazy_nie_jest_odmowa_tylko_leci_dalej(cfg, conn, monkeypatch):
+    _zbierz_zwraca(monkeypatch, (_poz("A"),))
+    _wykonaj_zapisuje_wywolania(monkeypatch, [], odmowa="A", blad=BazaError("Test bazy.", kod="test.baza"))
+
+    with pytest.raises(BazaError):
+        uslugi_paczka.paczka_miesiaca(cfg, conn, OKRES, kontekst=kontekst_testowy())
+
+
+def test_lancuch_zaleznosci_bierze_kazda_pozycje_raz_w_kolejnosci_wykonania():
+    """Romb: A → B, A → C, B → D, C → D. D wypada przed B i C, każda z nich raz, A nie wchodzi do własnego łańcucha."""
+    paczka = {
+        "A": _poz("A", zalezy_od=("B", "C")),
+        "B": _poz("B", zalezy_od=("D",)),
+        "C": _poz("C", zalezy_od=("D",)),
+        "D": _poz("D"),
+    }
+
+    lancuch = propozycje_model.lancuch_zaleznosci(paczka["A"], paczka)
+
+    assert [p.klucz for p in lancuch] == ["D", "B", "C"]
+
+
+def test_lancuch_zaleznosci_bez_pozycji_w_paczce_to_blad():
+    paczka = {"A": _poz("A", zalezy_od=("X",))}
+
+    with pytest.raises(BladProgramuError) as blad:
+        propozycje_model.lancuch_zaleznosci(paczka["A"], paczka)
+
+    assert blad.value.kod == "paczka.zaleznosc_brak"
+
+
+def test_zamkniety_miesiac_przesuwa_zakup_do_pytania_o_miesiac(conn, cfg):
+    oznacz_profil_vat(conn)
+    _historia(conn, id_=1101, nip=NIP_A, netto="120.00", kolumna="15")
+    # Miesiąc jest zamykany usługą, więc musi nie mieć otwartych rzeczy: jedyny wpis to zaksięgowana historia.
+    uslugi_kpir.zamknij_miesiac_i_eksportuj(cfg, conn, "2026-10", kontekst=kontekst_testowy())
+    assert kpir_zamkniecie.czy_zamkniety(conn, "2026-10") is True
+    _faktura(conn, id_=1102, nr="1102", nip=NIP_C, netto="300.00", data="2026-10-20")
+
+    zamkniety = uslugi_paczka.paczka_miesiaca(cfg, conn, "2026-10", kontekst=kontekst_testowy())
+    pozycje = _pozycje(conn, cfg)
+
+    assert zamkniety.zamkniety is True
+    assert zamkniety.pozycje == ()
+    assert pozycje["zakup:1102"].grupa == "pytanie"
+    assert pozycje["zakup:1102"].pytanie == PYTANIE_ZAMKNIETEGO
+
+
+def test_zakup_z_zamknietego_roku_jest_zablokowany_z_droga_korekty(cfg, conn, monkeypatch):
+    """Rok 2026 zamknięty: paczka 2027-01 pokazuje zakup z roku 2026 jako zablokowany i mówi, co zrobić.
+
+    Zamknięcie miesięcy i roku stoi tu atrapą, bo domknięcie roku wymaga remanentu końcowego i zamknięcia
+    wszystkich miesięcy od stycznia; to sprawdzają testy `kpir_zamkniecie_roku`. Liczy się tu wybór miesiąca
+    i treść odmowy."""
+    monkeypatch.setattr(zamkniecie_okresu, "czy_miesiac_zamkniety", lambda cfg_, conn_, miesiac: miesiac.startswith("2026-"))
+    monkeypatch.setattr(kpir_zamkniecie_roku, "czy_rok_zamkniety", lambda conn_, rok: rok == 2026)
+    oznacz_profil_vat(conn)
+    _faktura(conn, id_=1201, nr="1201", nip=NIP_A, netto="300.00", data="2026-11-05")
+
+    pozycja = _pozycje_okresu(conn, cfg, "2027-01")["zakup:1201"]
+
+    assert pozycja.grupa == "zablokowana"
+    assert pozycja.uwaga == (
+        "Rok 2026 jest zamknięty, więc otwarcie jego miesiąca nie zadziała. "
+        "Koszt tej faktury zostaje do ujęcia tylko przez korektę."
+    )
+    assert pozycja.operacja is None
+
+
+def _pozycje_okresu(conn: sqlite3.Connection, cfg: Konfiguracja, okres: str) -> dict[str, uslugi_paczka.PozycjaPaczki]:
+    paczka = uslugi_paczka.paczka_miesiaca(cfg, conn, okres, kontekst=kontekst_testowy())
+    return {p.klucz: p for p in paczka.pozycje}
