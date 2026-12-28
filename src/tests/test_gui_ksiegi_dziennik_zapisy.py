@@ -384,8 +384,10 @@ def test_storno_z_okna_zdalnego_idzie_z_potwierdzeniem(qtbot, przygotuj, pomost_
         watek.wait(30000)
 
     assert komunikaty == ["Storno zapisane jako osobny dekret; kwoty dekretu zostały zdjęte z kont."]
-    ostatnie = watek.lacze.wywolania[-1]
-    assert ostatnie[1] == "stornuj_dekret" and ostatnie[4] is True, ostatnie
+    # Po storno okno czyta zdanie o wpłacie łączem (`zdanie_o_wplacie_po_stornie` jest na liście odczytów serwera),
+    # więc ostatnie wywołanie to odczyt; potwierdzenie sprawdzam na wywołaniu storna.
+    stornowania = [w for w in watek.lacze.wywolania if w[1] == "stornuj_dekret"]
+    assert len(stornowania) == 1 and stornowania[0][4] is True, stornowania
     assert _zapytaj(sciezka_bazy, "SELECT count(*) FROM dekret WHERE status = 'stornowany'")[0][0] == 1
 
 
@@ -681,7 +683,7 @@ def test_storno_wplaty_zostajacej_w_rejestrze_pokazuje_zdanie_w_komunikacie(
     monkeypatch.setattr(
         polecenia_modul,
         "zdanie_o_wplacie_po_stornie",
-        lambda cfg_, conn, *, dekret_id_tekst: "Wpłata 7 zostaje w rejestrze i zapłatę trzeba zaksięgować ponownie.",
+        lambda cfg_, conn, *, kontekst, dekret_id_tekst: "Wpłata 7 zostaje w rejestrze i zapłatę trzeba zaksięgować ponownie.",
     )
     _formularz_zaakceptowany(monkeypatch, {"data_zaksiegowania_tekst": f"{ROK}-06-30", "opis_storna": "Storno wpłaty"})
     komunikaty = _przechwyc(monkeypatch, ekran_modul, "information")
