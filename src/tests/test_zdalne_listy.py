@@ -797,3 +797,11 @@ def test_klasyfikator_przeglada_wezel_ponownie_gdy_osiagalny_plyciej(monkeypatch
         "def zapisz():\n    pass\n"
     )
     assert _klasyfikuj_syntetyczny(monkeypatch, zrodlo_poza_limitem) is False
+
+
+def test_szkic_do_wznowienia_czyta_sie_z_serwera():
+    """Szkic odtwarza adres z XML na serwerze (`sciezka_xml` to ścieżka serwera). Z kopii na laptopie plik nie istnieje,
+    więc odczyt idzie przez serwer. Dziś stoi na liście lokalnej i okno zdalne gubi linię 2 adresu."""
+    assert "pobierz_szkic_do_wznowienia" in ODCZYTY_SERWERA
+    assert "pobierz_szkic_do_wznowienia" not in ODCZYTY_LOKALNE
+    assert rodzaj_wywolania("pobierz_szkic_do_wznowienia") == "odczyt_serwera"

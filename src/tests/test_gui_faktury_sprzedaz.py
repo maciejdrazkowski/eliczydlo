@@ -2152,3 +2152,33 @@ def test_blad_logowania_do_ksef_nie_zostawia_otwartej_proby(
 
     assert dialog._siec_niedostepna is False
     assert _z_dysku(tmp_path / "test.db", lambda c: c.execute("SELECT count(*) FROM proba_wysylki_ksef").fetchone()[0]) == 0
+
+
+def test_wystawienie_z_pusta_linia_2_adresu_odmawia_przed_numerem(
+    qtbot, watek_gotowy, pomost_zadan, mock_ksef_client, monkeypatch
+):
+    """Linia 2 adresu nabywcy idzie do XML jako `AdresL2` (minLength 1). Pusta linia, np. po wznowieniu szkicu z adresem
+    bez przecinka, ma odmówić przed numerem i wysyłką i powiedzieć, co wpisać. Bez tej odmowy faktura trafia do walidacji XSD."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ostrzezenia: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        kreator_modul.QMessageBox,
+        "warning",
+        lambda parent, tytul, tekst: ostrzezenia.append((tytul, tekst)) or kreator_modul.QMessageBox.StandardButton.Ok,
+    )
+    with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
+        dialog = KreatorFakturyDialog(cfg, watek, stan, 2026, http_klient_testowy=mock_ksef_client)
+        qtbot.addWidget(dialog)
+    _wypelnij_kreator(dialog)
+    dialog._pole_adres_l2.setText("")
+
+    dialog._przycisk_wystaw.click()
+
+    assert len(ostrzezenia) == 1
+    assert "Adres, linia 2" in ostrzezenia[0][1]
+    assert "linię 1" in ostrzezenia[0][1]
+    ile = watek.conn.execute(
+        "SELECT COUNT(*) FROM faktura_sprzedazy WHERE nabywca_nip = ?", (_NABYWCA_NIP,)
+    ).fetchone()[0]
+    assert ile == 0

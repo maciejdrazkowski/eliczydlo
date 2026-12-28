@@ -1239,3 +1239,12 @@ def test_pola_sytuacji_przechodza_przez_kodek():
     odtworzony = _wokol(widok)
     assert odtworzony == widok
     assert odtworzony.sygnal_brak is True
+
+
+def test_szkic_do_wznowienia_i_jego_pozycje_sa_w_rejestrze_kodeka():
+    """Wynik odczytu szkicu wraca do okna przez kodek: dataclass `SzkicDoWznowienia` z listą `PozycjaSzkicu`.
+    Bez wpisu w rejestrze kodek odmawia wysyłki, więc okno nie dostaje szkicu z serwera."""
+    from eliczydlo.faktury.widok import PozycjaSzkicu, SzkicDoWznowienia
+
+    assert SzkicDoWznowienia in kodek.klasy_danych()
+    assert PozycjaSzkicu in kodek.klasy_danych()

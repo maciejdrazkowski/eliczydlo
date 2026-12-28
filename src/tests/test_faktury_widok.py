@@ -20,6 +20,7 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.faktury import numeracja
 from eliczydlo.faktury.widok import faktury_roku, szkic_do_wznowienia
+from eliczydlo.klienci import zdalne_kodek as kodek
 from eliczydlo.oss.model import OssPozycja
 
 
@@ -201,6 +202,9 @@ def test_szkic_odtwarza_dwie_linie_adresu_z_xml_szkicu(conn, tmp_path):
     wznowienie = szkic_do_wznowienia(conn, 2026)
     assert wznowienie is not None
     assert (wznowienie.nabywca_adres_l1, wznowienie.nabywca_adres_l2) == ("ul. Długa 1, lok. 5", "00-001 Warszawa")
+    # Droga zdalna: okno czyta szkic na serwerze i dostaje wynik przez kodek łącza. Adres ma wrócić w dwóch liniach.
+    odebrany = kodek.odkoduj(kodek.zakoduj(wznowienie))
+    assert (odebrany.nabywca_adres_l1, odebrany.nabywca_adres_l2) == ("ul. Długa 1, lok. 5", "00-001 Warszawa")
 
 
 def test_szkic_wznawia_miejsce_termin_rozliczenie_vat_ue_i_zwolnienie_sme(conn):
