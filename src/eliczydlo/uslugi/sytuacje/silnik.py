@@ -164,7 +164,8 @@ def pasuje_do_firmy(
 @functools.cache
 def _brzmienia() -> Mapping[str, str]:
     """Skróty brzmienia przepisów z wydania: klucz `eli#jednostka`, wartość skrót."""
-    return json.loads((ks.KATALOG_KART / "brzmienia.json").read_text(encoding="utf-8"))
+    dane: dict[str, str] = json.loads((ks.KATALOG_KART / "brzmienia.json").read_text(encoding="utf-8"))
+    return dane
 
 
 def _podstawa_wstrzymana(podstawa: ks.PodstawaKarty, brzmienia: Mapping[str, str]) -> bool:
