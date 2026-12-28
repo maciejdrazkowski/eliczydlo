@@ -1377,6 +1377,7 @@ def test_wplata_czesciowa_zaliczki_cit_nie_odejmuje_sie_dwa_razy(spolka) -> None
         wplacono=Decimal("6000"),
         powod="",
         kwartalna=False,
+        podatek_poprzedni=Decimal("0"),
     )
 
     assert zobowiazanie.kwota == Decimal("10000")
@@ -1401,6 +1402,7 @@ def test_wplata_zaliczki_cit_liczy_naleznosc_po_wplatach_za_wczesniejsze_miesiac
         wplacono=Decimal("6000"),
         powod="",
         kwartalna=False,
+        podatek_poprzedni=Decimal("0"),
     )
 
     assert zobowiazanie.kwota == Decimal("8000")
