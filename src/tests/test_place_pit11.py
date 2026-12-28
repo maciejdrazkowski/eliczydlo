@@ -22,6 +22,7 @@ import eliczydlo
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.place import kartoteka
 from eliczydlo.place import lista as place_lista
 from eliczydlo.place import pit11 as place_pit11
@@ -195,6 +196,46 @@ def test_brak_adresu_to_odmowa_bez_pliku(tmp_path, conn, kontekst):
         uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=_PO_ROKU)
     assert blad.value.kod == "place.adres"
     assert not katalog.exists() or not any(katalog.iterdir())
+
+
+def _adres_pracownika(cfg, conn, kontekst) -> None:
+    dzis = date.today()
+    przyjmowane = podatki_pit11.kody_urzedow(KATALOG_XSD)
+    kod = next(
+        w.kod
+        for w in urzedy.wczytaj_wykaz(KATALOG_XSD)
+        if w.obowiazuje(dzis) and w.kod in przyjmowane
+    )
+    uslugi_place.ustaw_adres_podatnika(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        pesel=PESEL_PRACOWNIK,
+        miejscowosc="Warszawa",
+        kod_pocztowy="00-950",
+        kod_urzedu=kod,
+        ulica="Testowa",
+        nr_domu="1",
+    )
+
+
+def test_przerwane_wystawienie_nie_zostawia_pliku_i_nastepne_przechodzi(tmp_path, conn, kontekst):
+    # Przerwanie po wystawieniu wycofuje rejestr, więc XML nie zostaje na dysku i kolejne wystawienie przechodzi.
+    # Przed zmianą plik szedł na dysk przed transakcją: drugie wystawienie odmawiało z "Plik już istnieje".
+    cfg = _cfg(tmp_path)
+    _zatwierdzona_lista_pracownika(cfg, conn, kontekst)
+    _adres_pracownika(cfg, conn, kontekst)
+    katalog = tmp_path / "pit11"
+    with pytest.raises(RuntimeError):
+        with transakcja(conn):
+            uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=_PO_ROKU)
+            raise RuntimeError("przerwanie")
+    assert not katalog.exists() or not list(katalog.glob("*.xml"))
+    assert _liczba(conn, "SELECT COUNT(*) FROM informacja_pit11_wydana") == 0
+
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=_PO_ROKU).wyniki
+    assert len(wyniki) == 1
+    assert wyniki[0].sciezka.is_file()
 
 
 def test_wystaw_z_adresem_zapisuje_plik_i_rejestr_bez_pesel(tmp_path, conn, kontekst):
