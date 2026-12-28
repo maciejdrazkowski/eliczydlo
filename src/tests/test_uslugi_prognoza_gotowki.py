@@ -2074,7 +2074,7 @@ def test_zamknietosc_spolki_zgodna_z_krokiem_7(tmp_path, monkeypatch):
     def zamkniety(cfg_, conn_, okres):
         return okres in zamkniete
 
-    monkeypatch.setattr(uslugi_rozliczenie, "_domkniecie_miekkie_ts", domkniecie)
+    monkeypatch.setattr(uslugi_rozliczenie, "domkniecie_miekkie_ts", domkniecie)
     monkeypatch.setattr(uslugi_rozliczenie, "czy_miesiac_zamkniety", zamkniety)
     monkeypatch.setattr(uslugi_zamkniecie, "czy_miesiac_zamkniety", zamkniety)
 

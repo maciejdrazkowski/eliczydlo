@@ -547,7 +547,7 @@ def _zamknietosc_okresu(
         return True
     if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return False
-    if not uslugi_rozliczenie._domkniecie_miekkie_ts(conn, okres):
+    if not uslugi_rozliczenie.domkniecie_miekkie_ts(conn, okres):
         return False
     return uslugi_rozliczenie.bramka_miesiaca(cfg, conn, okres).krok7.status == "Zakończone"
 
