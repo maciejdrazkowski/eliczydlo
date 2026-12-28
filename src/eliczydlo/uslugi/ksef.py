@@ -1263,3 +1263,6 @@ def _uzupelnij_numery_z_sesji(
         blad_ksiegi = ksiega.blad_eksportu or ksiega.blad
         if blad_ksiegi is not None:
             wynik.numery_bledy.append(f"{numer}: numer KSeF wpisany, ale księgi nie domknięte: {blad_ksiegi}")
+        elif ksiega.brak_wpisu_kpir or ksiega.brak_dekretu:
+            # Flagi nie są błędem wywołania, tylko stanem księgi: bez tego zdania faktura wyglądałaby na załatwioną.
+            wynik.numery_bledy.append(f"{numer}: numer KSeF wpisany. {opis_ksiegi_po_doszlej(ksiega)}")
