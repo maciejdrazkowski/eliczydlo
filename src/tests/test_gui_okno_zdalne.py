@@ -221,6 +221,18 @@ def test_stopka_okna_zdalnego_datuje_dane_chwila_kopii_a_nie_odczytu(serwer: Ser
     assert "Dane z 12:00" in okno._naglowek.status.toolTip()
 
 
+def test_odswiezenie_zdalnego_okna_zeruje_date_danych(serwer: Serwer):
+    """Data danych zdalnego Pulpitu zostaje zdjęta zaraz po zleceniu odświeżenia,
+    zanim wróci wątek: nie może opisywać danych, których okno już nie pokazuje."""
+    watek = serwer.uruchom()
+    okno = serwer.okno(watek)
+    etykieta = okno._ekran_pulpit._etykieta_zrodla
+    serwer.qtbot.waitUntil(lambda: "rok 2026" in etykieta.text(), timeout=60000)
+    assert okno._chwila_pulpitu is not None
+    okno._odswiez_dane()
+    assert okno._chwila_pulpitu is None
+
+
 def test_okno_zdalne_bez_sieci_mowi_w_stopce_o_trybie_tylko_do_odczytu(serwer: Serwer):
     serwer.zatrzymaj(serwer.uruchom())
     watek = serwer.uruchom(rozlaczone=True)

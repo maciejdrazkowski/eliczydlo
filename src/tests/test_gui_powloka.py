@@ -986,19 +986,6 @@ def test_nieudany_odczyt_pulpitu_pokazuje_blad_w_pasie_stanu(
     assert okno._pas_stanu.property("rodzaj") == "blad"
 
 
-def test_odswiezenie_czysci_podpowiedz_z_data_danych(qtbot, watek_gotowy, pomost_zadan):
-    """Przy odświeżeniu podpowiedź z datą danych znika, zanim wróci nowy odczyt
-    Pulpitu, bo data zostawiona na ekranie opisywałaby zestaw danych, którego
-    okno już nie pokazuje."""
-    okno = _okno_po_pierwszym_odczycie(qtbot, pomost_zadan, watek_gotowy)
-    assert okno._chwila_pulpitu is not None
-
-    with pomost_zadan.czekaj_na(qtbot, _POL_PULPIT, _POL_KSIEGA):
-        okno._odswiez_dane()
-        # Zmierzone natychmiast po zleceniu, zanim wróci wątek: data nie może przetrwać zmiany.
-        assert okno._chwila_pulpitu is None
-
-
 def test_kazda_pozycja_menu_pod_awatarem_przelacza_na_istniejacy_ekran(
     qtbot, watek_gotowy, pomost_zadan
 ):

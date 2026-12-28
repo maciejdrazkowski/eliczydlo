@@ -262,17 +262,17 @@ class PasStanu(QWidget):
         self._tekst = QLabel()
         self._tekst.setObjectName("pas_stanu_tekst")
         self._tekst.setWordWrap(True)
-        self._odswiez = QPushButton("Odśwież kopię")
-        self._odswiez.setObjectName("pas_stanu_odswiez")
-        self._odswiez.setFlat(True)
-        self._odswiez.setVisible(False)
-        self._odswiez.clicked.connect(self.odswiez_zadano)
+        self.przycisk_odswiez = QPushButton("Odśwież kopię")
+        self.przycisk_odswiez.setObjectName("pas_stanu_odswiez")
+        self.przycisk_odswiez.setFlat(True)
+        self.przycisk_odswiez.setVisible(False)
+        self.przycisk_odswiez.clicked.connect(self.odswiez_zadano)
 
         uklad = QHBoxLayout(self)
         uklad.setContentsMargins(styl.ODSTEP_L, 0, styl.ODSTEP_L, 0)
         uklad.setSpacing(styl.ODSTEP_S)
         uklad.addWidget(self._tekst)
-        uklad.addWidget(self._odswiez)
+        uklad.addWidget(self.przycisk_odswiez)
         uklad.addStretch(1)
         self.setVisible(False)
 
@@ -290,7 +290,7 @@ class PasStanu(QWidget):
         self.setVisible(True)
 
     def pokaz_odswiez(self, widoczny: bool) -> None:
-        self._odswiez.setVisible(widoczny)
+        self.przycisk_odswiez.setVisible(widoczny)
 
 
 class PasekPowrotu(QWidget):

@@ -19,7 +19,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QMainWindow,
     QMessageBox,
-    QPushButton,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -1697,7 +1696,7 @@ class OknoGlowne(QMainWindow):
 
     def odswiez_kopie_z_pasa(self) -> None:
         """Klik w „Odśwież kopię” na pasie stanu (dla testów)."""
-        self._pas_stanu.findChild(QPushButton, "pas_stanu_odswiez").click()
+        self._pas_stanu.przycisk_odswiez.click()
 
     def _pokaz_stan_kopii(self, stan: StanKopii) -> None:
         """Wiek kopii z serwera w pasie stanu."""
