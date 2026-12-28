@@ -1840,7 +1840,7 @@ def zadekretuj_fakture_zakupu(
                         netto_pln=netto,
                     ),
                 )
-            rejestr_vat_id = rv_model.zasilanie_zakup(
+                rejestr_vat_id = rv_model.zasilanie_zakup(
                 conn,
                 faktura_id,
                 prawo_do_odliczenia=odliczenie,
@@ -1850,15 +1850,19 @@ def zadekretuj_fakture_zakupu(
                 kwoty_pln=kwoty_rejestru,
                 po_stornie=po_stornie,
             )
+            # Poza blokiem transakcji czyta się tylko lokalne wartości, przypisane w tej samej ścieżce co dekret.
+            dekret_id = wynik.dekret_id
+            rozrachunek_id = wynik.rozrachunek_id
+            konto_rozrachunkowe = wynik.konto_rozrachunkowe
     _eksportuj_po_ksiegowaniu(
-        cfg, conn, _lata_zakupu(conn, dekret_id=wynik.dekret_id, rejestr_vat_id=rejestr_vat_id)
+        cfg, conn, _lata_zakupu(conn, dekret_id=dekret_id, rejestr_vat_id=rejestr_vat_id)
     )
     return WynikDekretacjiZakupu(
         faktura_id=faktura_id,
         dokument_id=dokument_id,
-        dekret_id=wynik.dekret_id,
-        rozrachunek_id=wynik.rozrachunek_id,
-        konto_rozrachunkowe=wynik.konto_rozrachunkowe,
+        dekret_id=dekret_id,
+        rozrachunek_id=rozrachunek_id,
+        konto_rozrachunkowe=konto_rozrachunkowe,
         rejestr_vat_id=rejestr_vat_id,
         kurs=kurs,
         # Tor ksiąg handlowych: spółka nie ma danych autoryzujących, więc JPK idzie poza program.
