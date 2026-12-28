@@ -11028,18 +11028,20 @@ def _polecenie_sprawy(args: argparse.Namespace) -> int:
     (`uslugi.sprawy_urzedu.lista`). Nic nie zapisuje."""
     from eliczydlo.uslugi import sprawy_urzedu as uslugi_sprawy_urzedu
 
-    cfg, conn = _otworz_baze(args)
-    dzisiaj = date.today() if args.na_dzien is None else date.fromisoformat(args.na_dzien)
-    sprawy = uslugi_sprawy_urzedu.lista(cfg, conn, dzisiaj)
-    conn.close()
-    if not sprawy:
-        print("Brak spraw urzędu.")
-    for s in sprawy:
-        print(f"[{s.waga}] {s.rodzaj} nr {s.wpis_id}: {s.tytul}")
-        termin = "" if s.termin is None else f"; termin {s.termin.isoformat()}"
-        print(f"    {s.opis}; {s.termin_tekst}{termin}")
-        print(f"    czynności: {', '.join(s.czynnosci) if s.czynnosci else 'brak'}")
-    return 0
+    if args.sprawy_polecenie == "lista":
+        cfg, conn = _otworz_baze(args)
+        dzisiaj = date.today() if args.na_dzien is None else date.fromisoformat(args.na_dzien)
+        sprawy = uslugi_sprawy_urzedu.lista(cfg, conn, dzisiaj)
+        conn.close()
+        if not sprawy:
+            print("Brak spraw urzędu.")
+        for s in sprawy:
+            print(f"[{s.waga}] {s.rodzaj} nr {s.wpis_id}: {s.tytul}")
+            termin = "" if s.termin is None else f"; termin {s.termin.isoformat()}"
+            print(f"    {s.opis}; {s.termin_tekst}{termin}")
+            print(f"    czynności: {', '.join(s.czynnosci) if s.czynnosci else 'brak'}")
+        return 0
+    return 1
 
 
 def _polecenie_rozliczenie_skrzynka(args: argparse.Namespace) -> int:
