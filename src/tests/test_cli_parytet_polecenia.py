@@ -8,13 +8,17 @@ samą drogą co właściciel, a asercja idzie na WIERSZ w bazie, wpis w
 from __future__ import annotations
 
 import io
+import os
 import sqlite3
+import subprocess
+import sys
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
+import eliczydlo
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
@@ -396,3 +400,20 @@ def test_potwierdzenie_z_cli_i_z_polecenia_zapisuje_ten_sam_slad(
     assert potwierdzenia_cli == [_ID_ROZPORZADZENIA_2027]
     assert len(wpisy_cli) == 1
     assert _slad_kalendarza(klient) == (potwierdzenia_cli, wpisy_cli)
+
+
+def test_polecenie_wersja_nie_laduje_bibliotek_pdf_i_podpisu():
+    """Budowa parsera, także przy `--version`, nie ładuje reportlab, segno ani signxml: każde polecenie startuje
+    lekko. Osobny proces, bo w pytestowym procesie inne testy mogły już załadować te biblioteki.
+    Na starym kodzie budowa parsera ciągnie `uslugi.ksiegi_dokumenty` i lista nie jest pusta."""
+    kod = (
+        "import sys\n"
+        "from eliczydlo.__main__ import main\n"
+        "main(['--version'])\n"
+        "print('ZALADOWANE', [m for m in ('reportlab', 'segno', 'signxml') if m in sys.modules])\n"
+    )
+    srodowisko = {**os.environ, "PYTHONPATH": str(Path(eliczydlo.__file__).resolve().parents[1])}
+    wynik = subprocess.run(
+        [sys.executable, "-c", kod], capture_output=True, text=True, check=True, env=srodowisko
+    )
+    assert wynik.stdout.splitlines()[-1] == "ZALADOWANE []"

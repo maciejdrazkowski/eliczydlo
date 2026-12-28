@@ -61,7 +61,9 @@ if TYPE_CHECKING:
     from decimal import Decimal
     from pathlib import Path
 
+    from eliczydlo.podatki import karty_sytuacji as ks
     from eliczydlo.uslugi.sytuacje.silnik import WidokKarty, Wykryte
+    from eliczydlo.uslugi.sytuacje.stan import DecyzjaSprawy
 
     import httpx
 
@@ -3422,6 +3424,7 @@ def _polecenie_cit_zaliczka(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     wynik = uslugi_cit.zaliczka(cfg, conn, okres_id=args.okres, miesiac=args.miesiac)
+    miesiace = uslugi_cit.miesiace_do_zaksiegowania(conn, okres_id=args.okres, miesiac=args.miesiac)
     conn.close()
 
     print(
@@ -3449,7 +3452,7 @@ def _polecenie_cit_zaliczka(args: argparse.Namespace) -> int:
     print(f"  DO ZAPŁATY: {formatuj_kwote(wynik.do_zaplaty)}")
     print(
         "  Miesiące z planem bez odpisu w księgach (nie wchodzą do dochodu, dopóki nie są zaksięgowane): "
-        + (", ".join(wynik.miesiace_do_zaksiegowania) or "brak")
+        + (", ".join(miesiace) or "brak")
     )
     print(f"  Wersja reguł CIT: {wynik.wersja_regul}")
     return 0
@@ -4454,17 +4457,29 @@ def _polecenie_ordynacja(args: argparse.Namespace) -> int:
     return 0
 
 
+def _dodaj_argumenty_decyzji_sytuacji(parser: argparse.ArgumentParser) -> None:
+    """Argumenty wspólne dla czterech decyzji w sprawie sytuacji (`wybierz`, `odloz`, `nie-dotyczy`, `zakoncz`)."""
+    parser.add_argument("--karta", required=True, metavar="KOD", help="kod karty, np. B01")
+    parser.add_argument("--klucz", required=True, metavar="KLUCZ", help="klucz sytuacji z listy")
+    parser.add_argument(
+        "--kod", required=True, metavar="KOD_STANU",
+        help="kod stanu z `sytuacje pokaz`: gdy karta zmieniła się od pokazania, zapis jest odmawiany",
+    )
+    parser.add_argument("--dlaczego", default="", help="uzasadnienie decyzji, zapisywane w dzienniku")
+
+
 def _polecenie_sytuacje(args: argparse.Namespace) -> int:
-    """`sytuacje lista|pokaz`: sytuacje podatkowe podmiotu (silnik sytuacji). Oba to odczyt: program niczego nie zapisuje.
-    Ta sama usługa co okno i strona (`klienci.polecenia`); wydruk tylko układa tekst gotowego wyniku."""
+    """Grupa `sytuacje`: `lista` i `pokaz` czytają, `odpowiedz`, `wybierz`, `odloz`, `nie-dotyczy` i `zakoncz` zapisują.
+    Oba idą tą samą usługą co okno i strona (`klienci.polecenia`); wydruk tylko układa tekst gotowego wyniku."""
     from eliczydlo.bledy import BladProgramuError
     from eliczydlo.klienci import polecenia as klienci_polecenia
 
-    try:
-        na_dzien = _data_z_argumentu("--na-dzien", args.na_dzien)
-    except ValueError as e:
-        print(f"BŁĄD: {e}")
-        return 1
+    if args.sytuacje_polecenie in ("lista", "pokaz"):
+        try:
+            na_dzien = _data_z_argumentu("--na-dzien", args.na_dzien)
+        except ValueError as e:
+            print(f"BŁĄD: {e}")
+            return 1
     cfg, conn = _otworz_baze(args)
     try:
         if args.sytuacje_polecenie == "lista":
@@ -4484,12 +4499,55 @@ def _polecenie_sytuacje(args: argparse.Namespace) -> int:
                 print(f"BŁĄD: {widok.komunikat} Klucz weź z: sytuacje lista --na-dzien {dzien.isoformat()}.")
                 return 1
             _drukuj_karte_sytuacji(widok)
+        elif args.sytuacje_polecenie == "odpowiedz":
+            karta = args.karta.upper()
+            klienci_polecenia.zapisz_odpowiedz_sytuacji(
+                cfg,
+                conn,
+                kontekst=_kontekst(cfg, f"sytuacje odpowiedz {karta}"),
+                karta=karta,
+                klucz=args.klucz,
+                fakt=args.fakt,
+                wartosc=args.wartosc,
+            )
+            print(f"Zapisano odpowiedź „{args.wartosc}” na pytanie „{args.fakt}” w sprawie {karta} {args.klucz}.")
+        elif args.sytuacje_polecenie == "wybierz":
+            _zapisz_decyzje_sytuacji(cfg, conn, args, rodzaj="wybrane", przypomnij_od=None)
+        elif args.sytuacje_polecenie == "odloz":
+            _zapisz_decyzje_sytuacji(cfg, conn, args, rodzaj="odlozone", przypomnij_od=args.do)
+        elif args.sytuacje_polecenie == "nie-dotyczy":
+            _zapisz_decyzje_sytuacji(cfg, conn, args, rodzaj="nie_dotyczy", przypomnij_od=None)
+        elif args.sytuacje_polecenie == "zakoncz":
+            _zapisz_decyzje_sytuacji(cfg, conn, args, rodzaj="zakonczone", przypomnij_od=None)
     except BladProgramuError as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
         conn.close()
     return 0
+
+
+def _zapisz_decyzje_sytuacji(
+    cfg: Konfiguracja, conn: sqlite3.Connection, args: argparse.Namespace, *, rodzaj: str, przypomnij_od: str | None
+) -> None:
+    """Zapis jednej decyzji człowieka. `--kod` to kod stanu z `sytuacje pokaz`: gdy karta zmieniła się od pokazania,
+    usługa odmawia i niczego nie zapisuje. Dzień zapisu to dzisiejszy dzień z zegara komputera."""
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    karta = args.karta.upper()
+    decyzja_id = klienci_polecenia.zapisz_decyzje_sytuacji(
+        cfg,
+        conn,
+        kontekst=_kontekst(cfg, f"sytuacje {args.sytuacje_polecenie} {karta}"),
+        karta=karta,
+        klucz=args.klucz,
+        kod_stanu=args.kod,
+        rodzaj=rodzaj,
+        wyjscie=getattr(args, "wyjscie", None),
+        uzasadnienie=args.dlaczego,
+        przypomnij_od=przypomnij_od,
+    )
+    print(f"Zapisano decyzję nr {decyzja_id} w sprawie {karta} {args.klucz}: {rodzaj}.")
 
 
 _STAN_WYJSCIA_TEKST = {
@@ -4515,15 +4573,29 @@ def _drukuj_liste_sytuacji(wykryte: Wykryte) -> None:
         print()
         print(f"{wiersz.tytul} [{wiersz.karta} {wiersz.klucz}]")
         print(f"  {wiersz.najpierw}")
+        if wiersz.dopisek:
+            print(f"  {wiersz.dopisek}")
         print(f"  Kwota: {wiersz.kwota_tekst}")
         if wiersz.termin is not None:
             print(f"  Termin: {wiersz.termin.strftime('%d.%m.%Y')}")
         print(f"  Szczegóły: sytuacje pokaz --karta {wiersz.karta} --klucz {wiersz.klucz} --na-dzien {dzien}")
         for inny in wiersz.inne:
-            print(
-                f"  Ten sam rodzaj za {inny.okres}: sytuacje pokaz --karta {wiersz.karta} "
-                f"--klucz {inny.klucz} --na-dzien {dzien}"
-            )
+            polecenie = f"sytuacje pokaz --karta {wiersz.karta} --klucz {inny.klucz} --na-dzien {dzien}"
+            if inny.klucz.startswith("zgloszona:"):
+                termin = date.fromisoformat(inny.klucz.removeprefix("zgloszona:"))
+                print(f"  Sprawa zgłoszona ręcznie na {termin:%d.%m.%Y}: {polecenie}")
+            elif inny.bez_sygnalu:
+                print(
+                    f"  Ten sam rodzaj za {inny.okres}, ale dziś program tego okresu nie widzi w danych: {polecenie}"
+                )
+            else:
+                print(f"  Ten sam rodzaj za {inny.okres}: {polecenie}")
+    if wykryte.schowane:
+        sprawy = [(wiersz, klucz) for wiersz in wykryte.schowane for klucz in (wiersz.klucz, *(i.klucz for i in wiersz.inne))]
+        print()
+        print(f"Schowane ({len(sprawy)})")
+        for wiersz, klucz in sprawy:
+            print(f"  {wiersz.tytul} [{wiersz.karta} {klucz}]")
     if wykryte.nie_sprawdzono:
         print()
         print("Czego nie sprawdziliśmy:")
@@ -4534,6 +4606,36 @@ def _drukuj_liste_sytuacji(wykryte: Wykryte) -> None:
         print("Nie widzimy spraw, które wymagają decyzji.")
     print()
     print(wykryte.zastrzezenie)
+
+
+_TYP_PYTANIA_TEKST = {"wybor": "wybór", "data": "data", "kwota": "kwota"}
+def _drukuj_decyzje_sytuacji(decyzja: DecyzjaSprawy) -> None:
+    """Ostatnia decyzja w sprawie: co wybrano, kiedy zapisano i do kiedy sprawa jest odsunięta."""
+    from eliczydlo.uslugi.sytuacje.zapis import RODZAJ_DECYZJI_TEKST
+
+    opis = RODZAJ_DECYZJI_TEKST[decyzja.rodzaj]
+    if decyzja.wyjscie:
+        opis = f"{opis} {decyzja.wyjscie}"
+    print(f"Decyzja: {opis}, zapisana {decyzja.dzien:%d.%m.%Y}")
+    if decyzja.przypomnij_od is not None:
+        print(f"Odłożona do: {decyzja.przypomnij_od:%d.%m.%Y}")
+
+
+def _drukuj_pytanie_sytuacji(widok: WidokKarty, pytanie: ks.Pytanie) -> None:
+    """Pytanie z faktem, typem, dozwolonymi wartościami i gotowym poleceniem zapisu, żeby cała sprawa szła z wiersza poleceń."""
+    print(f"  {pytanie.tresc}")
+    print(f"    fakt: {pytanie.fakt} ({_TYP_PYTANIA_TEKST[pytanie.typ]})")
+    if pytanie.typ == "wybor":
+        wartosci = ", ".join(f"{kod} ({etykieta})" for kod, etykieta in pytanie.odpowiedzi)
+    elif pytanie.typ == "data":
+        wartosci = "RRRR-MM-DD"
+    else:
+        wartosci = "kwota w złotych, np. 1500,00"
+    print(f"    dozwolone wartości: {wartosci}, nie_wiem (nie wiem)")
+    print(
+        f"    odpowiedź: sytuacje odpowiedz --karta {widok.kod} --klucz {widok.klucz} "
+        f"--fakt {pytanie.fakt} --wartosc WARTOSC"
+    )
 
 
 def _drukuj_karte_sytuacji(widok: WidokKarty) -> None:
@@ -4582,10 +4684,16 @@ def _drukuj_karte_sytuacji(widok: WidokKarty) -> None:
         print("Wstrzymane:")
         for kod, powod in widok.wstrzymane:
             print(f"  {kod}: {powod}")
+    if widok.decyzja is not None:
+        _drukuj_decyzje_sytuacji(widok.decyzja)
     if widok.pytania:
         print("Pytania:")
         for pytanie in widok.pytania:
-            print(f"  {pytanie.tresc}")
+            _drukuj_pytanie_sytuacji(widok, pytanie)
+    if widok.do_policzenia:
+        print("Pytania potrzebne do liczenia:")
+        for pytanie in widok.do_policzenia:
+            _drukuj_pytanie_sytuacji(widok, pytanie)
     _linia("Kiedy do doradcy", widok.kiedy_do_doradcy)
     print(f"Kod stanu: {widok.kod_stanu}")
     print(widok.zastrzezenie)
@@ -4822,7 +4930,10 @@ def _polecenie_podatki_profil_zaplanuj_zmiane(args: argparse.Namespace) -> int:
         return 1
     print(
         f"Zaplanowano zmianę profilu, obowiązuje od {args.od}. "
-        "Zakończone miesiące nie są przeliczane wstecz; zmiana formy od 1 stycznia przestawia też profile tego roku."
+        "Data wsteczna przelicza od tej daty rozliczenia, także miesiące, za które nie złożono pliku. "
+        "Po złożonym zeznaniu rocznym program odmawia zmiany. Po złożonym JPK odmawia zmiany statusu VAT, częstotliwości, "
+        "urzędu i pozostałych danych, a sama zmiana formy albo sposobu zaliczek przechodzi. Po złożonej DRA zmiana formy "
+        "wymaga korekty DRA. Zmiana formy od 1 stycznia przestawia też profile tego roku."
     )
     for zdanie in wynik.zmiany:
         print(f"  {zdanie}")
@@ -8867,16 +8978,19 @@ def _polecenie_faktury_dokoncz_ksiegowanie(args: argparse.Namespace) -> int:
         conn.close()
 
     if isinstance(wynik, uslugi_ksiegi_dokumenty.WynikDokonczeniaDekretacji):
-        print(f"Domknięto księgowanie faktury {wynik.faktura.numer}.")
+        # Zdanie o sukcesie tylko wtedy, gdy zapis po wysyłce jest pełny. Odmowa wraca wynikiem, więc bez tego
+        # pierwsza linia kłamałaby, że księgowanie jest domknięte.
+        if wynik.nie_dokonczono is not None:
+            print(f"Księgowanie faktury {wynik.faktura.numer} NIE jest domknięte: zapis po wysyłce nie jest pełny.")
+            print(f"  NIE DOKOŃCZONO po wysyłce do KSeF: {wynik.nie_dokonczono}")
+        else:
+            print(f"Domknięto księgowanie faktury {wynik.faktura.numer}.")
         if wynik.dekret_id is not None:
             print(f"  dekret:                id={wynik.dekret_id}")
         if wynik.rejestr_vat_id is not None:
             print(f"  rejestr VAT sprzedaży: id={wynik.rejestr_vat_id}")
         _wypisz_wizualizacje(wynik.wizualizacja)
-        if wynik.nie_dokonczono is not None:
-            print(f"  NIE DOKOŃCZONO: {wynik.nie_dokonczono}")
-            return 1
-        return 0
+        return 1 if wynik.nie_dokonczono is not None else 0
 
     if wynik.odmowa_kpir is not None:
         print(f"Księgowanie faktury {wynik.faktura.numer} NIE jest domknięte: KPiR odmówił.")
@@ -13474,7 +13588,8 @@ def _polecenie_bank_rachunek_lista(args: argparse.Namespace) -> int:
         print(f"      {szczegoly}")
         biala_lista = f"biała lista: {w.biala_lista_status}"
         if w.biala_lista_data:
-            biala_lista += f" ({w.biala_lista_data.isoformat()})"
+            dopisek = "błąd zapytania, " if w.biala_lista_status == "niesprawdzony" else ""
+            biala_lista += f" ({dopisek}{w.biala_lista_data.isoformat()})"
         print(f"      NIP właściciela: {w.wlasciciel_nip or '(nieznany)'} | {biala_lista}")
 
     return 0
@@ -15778,10 +15893,15 @@ def _polecenie_diagnostyka_stan(args: argparse.Namespace) -> int:
         conn.close()
     for pozycja in stan.pozycje:
         print(f"[{pozycja.status:5}] {pozycja.obszar}: {pozycja.szczegoly}")
-    print(f"Zdarzenia z ostatniej doby: {stan.zdarzenia_24h}")
-    if stan.nieudane_operacje:
+    if stan.zdarzenia_blad:
+        print(f"Zdarzenia z ostatniej doby: nie udało się sprawdzić ({stan.zdarzenia_blad}).")
+    else:
+        print(f"Zdarzenia z ostatniej doby: {stan.zdarzenia_24h}")
+    if stan.nieudane_operacje_blad:
+        print(f"Nieudane operacje: nie udało się sprawdzić ({stan.nieudane_operacje_blad}).")
+    elif stan.nieudane_operacje:
         print("Nieudane operacje: " + ", ".join(stan.nieudane_operacje))
-    return 0
+    return 1 if stan.zdarzenia_blad or stan.nieudane_operacje_blad else 0
 
 
 def _polecenie_kpir_eksportuj_ksiega(args: argparse.Namespace) -> int:
@@ -22628,6 +22748,21 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="klucz sytuacji z listy, np. JPK_V7M:2026-10; bez niego sytuacja zgłoszona na dzień --na-dzien",
     )
     sytuacje_pokaz.add_argument("--na-dzien", metavar="RRRR-MM-DD", help="dzień oceny (domyślnie dziś)")
+    sytuacje_odp = sytuacje_sub.add_parser("odpowiedz", help="zapisz odpowiedź człowieka na pytanie karty")
+    sytuacje_odp.add_argument("--karta", required=True, metavar="KOD", help="kod karty, np. B01")
+    sytuacje_odp.add_argument("--klucz", required=True, metavar="KLUCZ", help="klucz sytuacji z listy")
+    sytuacje_odp.add_argument("--fakt", required=True, metavar="FAKT", help="nazwa pytania z karty")
+    sytuacje_odp.add_argument("--wartosc", required=True, metavar="WARTOSC", help="odpowiedź: kod wyboru, data albo kwota")
+    sytuacje_wybierz = sytuacje_sub.add_parser("wybierz", help="zapisz wybrane wyjście przy sprawie")
+    _dodaj_argumenty_decyzji_sytuacji(sytuacje_wybierz)
+    sytuacje_wybierz.add_argument("--wyjscie", required=True, metavar="KOD", help="wyjście z karty, np. w1")
+    sytuacje_odloz = sytuacje_sub.add_parser("odloz", help="odłóż sprawę do dnia powrotu")
+    _dodaj_argumenty_decyzji_sytuacji(sytuacje_odloz)
+    sytuacje_odloz.add_argument("--do", required=True, metavar="RRRR-MM-DD", help="dzień, od którego sprawa wraca na listę")
+    sytuacje_nie = sytuacje_sub.add_parser("nie-dotyczy", help="zapisz, że sprawa nie dotyczy tej firmy")
+    _dodaj_argumenty_decyzji_sytuacji(sytuacje_nie)
+    sytuacje_zakoncz = sytuacje_sub.add_parser("zakoncz", help="zapisz, że sprawa jest zakończona, ale sygnał trwa")
+    _dodaj_argumenty_decyzji_sytuacji(sytuacje_zakoncz)
     ordynacja_parser = subparsers.add_parser(
         "ordynacja",
         help="korespondencja z urzędem: pełnomocnictwa, interpretacje, pisma z terminami, MDR",
@@ -23117,7 +23252,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zawieszenie_dodaj.add_argument(
         "--podstawa", required=True, help="skąd wiadomo o zawieszeniu, np. numer wniosku CEIDG"
     )
-    from eliczydlo.uslugi.zawieszenie import URLOPY_ART_22, WARUNEK_ART_22
+    from eliczydlo.place.zasilki import URLOPY_ART_22, WARUNEK_ART_22
 
     zawieszenie_dodaj.add_argument(
         "--urlopy",
@@ -25463,7 +25598,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pl_stan.add_argument("--rok", type=int, required=True)
 
     # --- czynności cywilnoprawne JDG i spółki cywilnej (PCC z zakupu i pożyczki, wpisuje człowiek) ---
-    from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
+    from eliczydlo.podatki.pcc import POZYCZKODAWCY
 
     czynnosci_parser = subparsers.add_parser(
         "czynnosci-cywilnoprawne",
@@ -25487,7 +25622,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     cz_zapisz.add_argument(
         "--pozyczkodawca",
-        choices=tuple(uslugi_czynnosci.POZYCZKODAWCY),
+        choices=tuple(POZYCZKODAWCY),
         default=None,
         help="tylko pożyczka zaciągnięta: inny albo i_grupa (osoba niebędąca wspólnikiem; i_grupa program odmawia), wspolnik (tylko spółka cywilna: zmiana umowy spółki, 0,5 %% od całej kwoty; w JDG program odmawia)",
     )
@@ -28183,12 +28318,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--miesiac", required=True, metavar="RRRR-MM", help="miesiąc choroby (zasiłek z ZUS idzie do RSA za ten miesiąc); przy zasiłku płatnika to miesiąc należności listy"
     )
     from eliczydlo.place import zasilki as place_zasilki_modul
-    from eliczydlo.uslugi import place as uslugi_place
 
     place_zasilek_dodaj.add_argument(
         "--kod",
         required=True,
-        choices=uslugi_place.KODY_ZASILKU_ZUS + tuple(place_zasilki_modul.KODY_POZA_ZAKRESEM),
+        choices=place_zasilki_modul.KODY_ZASILKU_ZUS + tuple(place_zasilki_modul.KODY_POZA_ZAKRESEM),
         help="kod świadczenia RSA: 311, 319, 327 macierzyński; 312 opiekuńczy; 313 chorobowy; 314 wypadkowy; 329 odmawia (osobna wypłata podwyższenia, art. 31 ust. 3a-3c)",
     )
     place_zasilek_dodaj.add_argument("--od", required=True, metavar="RRRR-MM-DD")
@@ -28666,7 +28800,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_wyplata_usun.add_argument("--tabela", required=True, choices=["dywidenda", "odsetki"])
     place_wyplata_usun.add_argument("--id", required=True, type=int, metavar="NR")
-    from eliczydlo.uslugi import pozyczka_wspolnika as uslugi_pozyczka
+    from eliczydlo.podatki.pcc import KIERUNKI
 
     place_pozyczka = place_sub.add_parser(
         "pozyczka-wspolnika",
@@ -28675,7 +28809,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pozyczka_sub = place_pozyczka.add_subparsers(dest="pozyczka_polecenie")
     pozyczka_dodaj = pozyczka_sub.add_parser("dodaj", help="zapisz pożyczkę z komunikatem PCC")
     pozyczka_dodaj.add_argument(
-        "--kierunek", required=True, choices=list(uslugi_pozyczka.KIERUNKI),
+        "--kierunek", required=True, choices=list(KIERUNKI),
         help="od_wspolnika: wspólnik pożycza spółce; dla_wspolnika: spółka pożycza wspólnikowi",
     )
     pozyczka_dodaj.add_argument("--wspolnik", required=True, metavar="NAZWA")

@@ -699,6 +699,7 @@ def test_zaliczka_cit_reszta_nie_odejmuje_wplat_drugi_raz():
         wplacono=Decimal("200"),
         powod="",
         kwartalna=False,
+        podatek_poprzedni=Decimal("0"),
     )
     assert pozycja.kwota == Decimal("1000")
     assert pozycja.zaplacono == Decimal("200")

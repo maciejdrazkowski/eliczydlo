@@ -2880,9 +2880,8 @@ def zaplanuj_zmiane_profilu(
 ) -> WynikZapisuProfilu:
     """`Zaplanuj zmianę profilu` — domyka bieżący otwarty
     profil dniem POPRZEDZAJĄCYM `obowiazuje_od_tekst` i zakłada nowy.
-    Nie przelicza wstecz zamkniętych
-    miesięcy — dokładnie jak mówi żółte ostrzeżenie w kartotece: „Zmiana
-    nie wpływa na dane i rozliczenia zakończonych miesięcy".
+    Data wsteczna przelicza od tej daty rozliczenia, także miesiące, za które nie złożono pliku. Złożony plik
+    (zeznanie roczne, JPK, DRA) ogranicza zmianę albo wymaga korekty, jak mówi komunikat odmowy albo ostrzeżenie.
 
     Zwraca `WynikZapisuProfilu` — ten sam kontrakt co
     `zapisz_profil_podatkowy`, patrz jej docstring i

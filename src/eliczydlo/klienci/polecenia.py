@@ -350,6 +350,7 @@ from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import vat_rr as uslugi_vat_rr
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi.sytuacje import silnik as uslugi_sytuacje
+from eliczydlo.uslugi.sytuacje import zapis as uslugi_sytuacje_zapis
 from eliczydlo.podatki import karty_sytuacji as podatki_karty_sytuacji
 from eliczydlo.uslugi import straty as uslugi_straty
 from eliczydlo.podatki import rejestr_regul
@@ -12327,6 +12328,7 @@ def policz_zaliczke_cit(
             "okres zakłada polecenie `ksiegi okres otworz`."
         )
     wynik = uslugi_cit.zaliczka(cfg, conn, okres_id=okres.id, miesiac=miesiac)
+    miesiace = uslugi_cit.miesiace_do_zaksiegowania(conn, okres_id=okres.id, miesiac=miesiac)
     return DaneZaliczkiCit(
         miesiac=wynik.miesiac,
         status_podatnika=WYBORY_STATUSU_CIT[wynik.status_podatnika],
@@ -12338,7 +12340,7 @@ def policz_zaliczke_cit(
         podatek_narastajaco=formatuj_kwote(wynik.podatek_narastajaco),
         zaplacono=formatuj_kwote(wynik.zaplacono),
         do_zaplaty=formatuj_kwote(wynik.do_zaplaty),
-        miesiace_do_zaksiegowania=", ".join(wynik.miesiace_do_zaksiegowania) or "brak",
+        miesiace_do_zaksiegowania=", ".join(miesiace) or "brak",
         wersja_regul=wynik.wersja_regul,
     )
 
@@ -14453,6 +14455,7 @@ def zarejestruj_ioss(
 ) -> None:
     """Zgłoszenie IOSS (art. 138e ustawy o VAT). Ta sama funkcja co `oss ioss-zgloszenie`."""
     uslugi_oss.zarejestruj_ioss(
+        cfg,
         conn,
         kontekst=kontekst,
         numer_im=numer_im,
@@ -14500,6 +14503,7 @@ def zapisz_zestawienie_ioss(
 ) -> int:
     """Wpis zestawienia miesięcznego IOSS. Ta sama funkcja co `oss ioss-zestawienie-dodaj`. Nic nie wysyła."""
     return uslugi_oss.zapisz_zestawienie_ioss(
+        cfg,
         conn,
         kontekst=kontekst,
         rok=rok,
@@ -16042,3 +16046,61 @@ def katalog_sytuacji(
     """Karty pasujące do formy i VAT podmiotu na dzień (okno, strona): ta sama funkcja co `silnik.katalog`. Czysty odczyt."""
     del kontekst
     return uslugi_sytuacje.katalog(cfg, conn, dzisiaj=dzisiaj or date.today())
+
+
+def zapisz_odpowiedz_sytuacji(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    karta: str,
+    klucz: str,
+    fakt: str,
+    wartosc: str,
+    dzisiaj: date | None = None,
+) -> int:
+    """Zapisuje odpowiedź człowieka na pytanie karty sytuacji (`sytuacje odpowiedz`, okno i strona przez łącze).
+    Ta sama usługa co `uslugi.sytuacje.zapis.odpowiedz`. `dzisiaj` domyślnie dzień z zegara komputera."""
+    return uslugi_sytuacje_zapis.odpowiedz(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        karta=karta,
+        klucz=klucz,
+        fakt=fakt,
+        wartosc=wartosc,
+        dzisiaj=dzisiaj or date.today(),
+    )
+
+
+def zapisz_decyzje_sytuacji(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    karta: str,
+    klucz: str,
+    kod_stanu: str,
+    rodzaj: str,
+    wyjscie: str | None,
+    uzasadnienie: str,
+    przypomnij_od: str | None,
+    pokazane: str = "",
+    dzisiaj: date | None = None,
+) -> int:
+    """Zapisuje decyzję człowieka w sprawie sytuacji (`sytuacje wybierz|odloz|nie-dotyczy|zakoncz`, okno i strona).
+    Ta sama usługa co `uslugi.sytuacje.zapis.zdecyduj`. `dzisiaj` domyślnie dzień z zegara komputera."""
+    return uslugi_sytuacje_zapis.zdecyduj(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        karta=karta,
+        klucz=klucz,
+        kod_stanu=kod_stanu,
+        rodzaj=rodzaj,
+        wyjscie=wyjscie,
+        uzasadnienie=uzasadnienie,
+        przypomnij_od=przypomnij_od,
+        dzisiaj=dzisiaj or date.today(),
+        pokazane=pokazane,
+    )
