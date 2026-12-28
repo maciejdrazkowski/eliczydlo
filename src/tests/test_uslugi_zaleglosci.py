@@ -3068,12 +3068,14 @@ def test_kolejne_okresy_bez_jpk_podaje_co_najmniej_przy_nieznanym_sasiedzie():
     assert uslugi_zaleglosci.kolejne_okresy_bez_jpk(zal, "JPK_V7M", "2026-12") == (1, True)
 
 
-def _umowa_zlecenia(conn, *, do: str, kod: str = "05 10 00", od: str = "2026-06-01", ubezpieczony_id: int | None = None) -> int:
-    """Umowa zlecenia zleceniobiorcy (grupa inna niż 01) z tytułem `kod` do `do`. Zwraca id osoby."""
-    if ubezpieczony_id is None:
-        ubezpieczony_id = podatki_ubezpieczenie.zapisz_ubezpieczonego(
-            conn, imie="Piotr", nazwisko="Zlecony", pesel="90010100019", rola="pracownik"
-        )
+def _umowa_zlecenia(
+    conn, *, do: str, kod: str = "05 10 00", od: str = "2026-06-01", pesel: str = "90010100009"
+) -> int:
+    """Umowa zlecenia z tytułem `kod` do `do`. Zwraca id osoby. PESEL musi mieć poprawną cyfrę kontrolną, bo zapis
+    osoby ją sprawdza; osoby w jednym teście mają różne numery."""
+    ubezpieczony_id = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Piotr", nazwisko="Zlecony", pesel=pesel, rola="pracownik"
+    )
     conn.execute(
         "INSERT INTO umowa_placowa (ubezpieczony_id, rodzaj, obowiazuje_od, obowiazuje_do, kod_tytulu, kup, pit2, ppk) "
         "VALUES (?, 'umowa_zlecenie', ?, ?, ?, 'podstawowe', 0, 'nie_uczestniczy')",
@@ -3143,7 +3145,7 @@ def test_zwua_pracownika_grupy_01_nie_podpowiada_polecenia_generatora(tmp_path, 
     # `zus wyrejestrowanie --umowa` nie jest podpowiadane, bo się nie uda. Zleceniobiorca (05 10 00) dostaje je jak dotąd.
     cfg = _cfg(tmp_path)
     pracownik = _umowa_zlecenia(conn, do="2027-03-01", kod="011000")
-    zleceniobiorca = _umowa_zlecenia(conn, do="2027-03-01", kod="05 10 00")
+    zleceniobiorca = _umowa_zlecenia(conn, do="2027-03-01", kod="05 10 00", pesel="90010100115")
 
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 3, 12))
     zwua = {z.obowiazek: z for z in wynik.pozycje if z.obowiazek.startswith("ZUS ZWUA umowy nr")}
