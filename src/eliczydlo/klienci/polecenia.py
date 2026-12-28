@@ -593,6 +593,25 @@ def lista_zaliczek_bez_przychodu(
     return uslugi_faktury.zaliczki_nierozliczone(conn)
 
 
+def podglad_cofniecia_wykonania(conn: sqlite3.Connection, zaliczka_id: int) -> uslugi_faktury.PodgladCofniecia:
+    """Pytanie przed cofnięciem wykonania zaliczki: numer, kwota netto i miesiąc KPiR, do którego trafi storno.
+    Okno, strona i CLI czytają to samo."""
+    return uslugi_faktury.podglad_cofniecia_wykonania(conn, zaliczka_id)
+
+
+def cofnij_wykonanie_zaliczki(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    zaliczka_id: int,
+    powod: str,
+    *,
+    kontekst: Kontekst,
+) -> uslugi_faktury.WynikCofnieciaWykonania:
+    """Cofnięcie pomyłkowego wykonania zaliczki stornem w KPiR. Odmowy (pusty powód, saldo 0, zamknięty miesiąc)
+    wychodzą przed zapisem."""
+    return uslugi_faktury.cofnij_wykonanie_zaliczki(cfg, conn, zaliczka_id, powod, kontekst=kontekst)
+
+
 def zaksieguj_wykonanie_zaliczki(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

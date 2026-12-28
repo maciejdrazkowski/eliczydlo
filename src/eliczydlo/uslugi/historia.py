@@ -180,6 +180,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "faktura_szkic_zamkniety": "Zamknięto szkic faktury",
     "faktura_uzupelnienie_daty_wystawienia": "Uzupełniono datę wystawienia faktury",
     "faktura_wykonanie_zaliczki": "Zapisano wykonanie zaliczki faktury",
+    "faktura_wykonanie_zaliczki_cofniete": "Cofnięto wykonanie zaliczki faktury (storno przychodu w KPiR)",
     "faktura_wyslana_ksef": "Wysłano fakturę do KSeF",
     "faktura_zaksiegowanie": "Księgowanie faktury sprzedaży",
     "faktura_zaksiegowanie.odmowa_kpir": "KPiR odmówił wpisu przy księgowaniu faktury",

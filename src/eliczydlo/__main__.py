@@ -8714,6 +8714,42 @@ def _wypisz_zaliczki_nierozliczone(zaliczki) -> None:
     )
 
 
+def _polecenie_faktury_cofnij_wykonanie(args: argparse.Namespace) -> int:
+    """`faktury cofnij-wykonanie` — storno przychodu zaliczki po pomyłkowym wykonaniu. Bez `--potwierdzam`
+    program tylko pokazuje pytanie z kwotą, dniem i miesiącem KPiR, bez zapisu."""
+    from eliczydlo.bledy import KpirError, KsefError
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        podglad = klienci_polecenia.podglad_cofniecia_wykonania(conn, args.zaliczka)
+        if not args.potwierdzam:
+            print(
+                f"Cofnięcie wykonania zaliczki {podglad.numer}: przychód {podglad.netto} zł netto zostanie "
+                f"stornowany w KPiR, miesiąc {podglad.miesiac}, dzień {podglad.data_zdarzenia.isoformat()}."
+            )
+            print("Aby wykonać, dodaj --potwierdzam.")
+            return 1
+        wynik = klienci_polecenia.cofnij_wykonanie_zaliczki(
+            cfg,
+            conn,
+            args.zaliczka,
+            args.powod,
+            kontekst=_kontekst(cfg, "faktury cofnij-wykonanie"),
+        )
+    except (FakturyError, KpirError, KsefError, ValueError) as e:
+        print(str(e))
+        return 1
+    finally:
+        conn.close()
+
+    print(f"Cofnięto wykonanie zaliczki {wynik.numer}: storno {wynik.netto} zł netto w KPiR id={wynik.kpir_wpis_id}, "
+          f"miesiąc {wynik.miesiac}.")
+    for sciezka in wynik.eksport:
+        print(f"  eksport: {sciezka}")
+    return 0
+
+
 def _polecenie_faktury_wykonanie_zaliczki(args: argparse.Namespace) -> int:
     """`faktury wykonanie-zaliczki` — przychód z zaliczki, która pokryła całe zamówienie.
 
@@ -24725,6 +24761,22 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--data", required=True, metavar="RRRR-MM-DD", help="dzień wykonania usługi (dzień przychodu w KPiR)"
     )
     wykonanie_zaliczki_parser.set_defaults(faktury_polecenie="wykonanie-zaliczki")
+    cofnij_wykonanie_parser = faktury_sub.add_parser(
+        "cofnij-wykonanie",
+        help="cofnięcie pomyłkowego wykonania zaliczki: storno przychodu w KPiR z powodem",
+    )
+    cofnij_wykonanie_parser.add_argument(
+        "--zaliczka", type=int, required=True, metavar="ID", help="id zaliczki ZAL (ta sama co przy wykonaniu)"
+    )
+    cofnij_wykonanie_parser.add_argument(
+        "--powod", required=True, help="powód cofnięcia; zostaje w dzienniku przy stornie"
+    )
+    cofnij_wykonanie_parser.add_argument(
+        "--potwierdzam",
+        action="store_true",
+        help="potwierdzenie zapisu: bez tej flagi program tylko pokazuje, co storno zrobi",
+    )
+    cofnij_wykonanie_parser.set_defaults(faktury_polecenie="cofnij-wykonanie")
 
     rodzaj_zal15_parser = faktury_sub.add_parser(
         "rodzaj-zal15",
@@ -29910,6 +29962,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "wykonanie-zaliczki":
         return _polecenie_faktury_wykonanie_zaliczki(args)
+    if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "cofnij-wykonanie":
+        return _polecenie_faktury_cofnij_wykonanie(args)
 
     if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "odepnij-zastepowana":
         return _polecenie_faktury_odepnij_zastepowana(args)

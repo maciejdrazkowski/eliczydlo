@@ -392,6 +392,7 @@ _KLIENT_HTTP = ("client",)
 _ZAPISY_PROSTE: tuple[str, ...] = (
     "zaksieguj_dekret",
     "zaksieguj_wykonanie_zaliczki",
+    "cofnij_wykonanie_zaliczki",
     "stornuj_dekret",
     "wycofaj_wiersz_vat_zakupu",
     "uzupelnij_dowod_dekretu",
