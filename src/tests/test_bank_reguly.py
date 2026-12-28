@@ -2089,7 +2089,10 @@ def test_doplata_cit8_z_propozycji_bankowej_zdejmuje_wplacona_kwote(cfg_spolki, 
         rodzaj_wplaty=wplaty.RODZAJ_DOPLATA_CIT8,
         okres="2025-12",
     )
-    assert [(w.rodzaj, w.okres) for w in wynik.wplaty] == [(wplaty.RODZAJ_DOPLATA_CIT8, "2025-12")]
+    assert wynik.okres == "2025-12"
+    assert [w.rodzaj for w in wynik.wplaty] == [wplaty.RODZAJ_DOPLATA_CIT8]
+    wplata = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_DOPLATA_CIT8)[0]
+    assert wplata.okres == "2025-12"
 
     po = uslugi_zaleglosci._doplata_cit8(cfg_spolki, conn, okres, date(2026, 5, 10))
     assert po.brakuje == Decimal("5000")
