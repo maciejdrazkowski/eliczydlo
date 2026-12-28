@@ -313,6 +313,32 @@ def zapisz_spis_zakonczenia(
     )
 
 
+def _sumy_z_pozycji(pozycje: tuple[kpir_model.PozycjaRemanentu, ...]) -> tuple[Decimal, Decimal]:
+    # Remanent KPiR liczy tylko składniki z § 20 (zbiór remanent albo oba); spis VAT (wyposażenie) idzie tylko do P_33.
+    wartosc = sum((p.wartosc for p in pozycje if p.w_remanencie), Decimal("0"))
+    podatek_vat = sum((p.podatek_vat for p in pozycje), Decimal("0"))
+    return wartosc, podatek_vat
+
+
+def _sprawdz_zawartosc_spisu(wiersze: tuple[str, ...], spis_pusty: bool) -> None:
+    """Pozycje albo jawna zgoda na spis pusty, nigdy oba naraz i nigdy brak obu. Ta sama kontrola idzie przy zapisie
+    i przy podglądzie, więc okno i strona nie pokazują spisu, którego zapis by odrzucił."""
+    if bool(wiersze) == spis_pusty:
+        raise NieprawidloweDaneError(
+            "Podaj pozycje spisu albo zaznacz spis bez towarów. Pozycje i zaznaczenie spisu pustego "
+            "nie idą razem, a brak obu to pomyłka, nie spis.",
+            kod="zakonczenie.spis_bez_pozycji_ani_zgody",
+        )
+
+
+def sumy_spisu(wiersze: tuple[str, ...], *, spis_pusty: bool) -> tuple[Decimal, Decimal]:
+    """Wartość spisu do remanentu i podatek należny VAT z pozycji, tak jak liczy je zapis spisu. Czysty odczyt:
+    niczego nie zapisuje. Odmowa jest ta sama co przy zapisie: brak pozycji bez zgody na spis pusty, pozycje razem
+    z taką zgodą, zły format pozycji albo ilość nieliczbowa."""
+    _sprawdz_zawartosc_spisu(wiersze, spis_pusty)
+    return _sumy_z_pozycji(pozycje_spisu_z_wierszy(wiersze))
+
+
 def zapisz_spis_na_dzien(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -330,16 +356,9 @@ def zapisz_spis_na_dzien(
     # Spis z natury na dzień zakończenia ma każdy podmiot prowadzący KPiR (także spółka cywilna, art. 14 ust. 5
     # ustawy o VAT), a PIT od niego płaci JDG albo wspólnicy. Dlatego brama księgi, nie bramka JDG.
     wymagaj_ksiege_podatkowej(cfg)
-    if bool(wiersze) == spis_pusty:
-        raise NieprawidloweDaneError(
-            "Podaj pozycje spisu albo zaznacz spis bez towarów. Pozycje i zaznaczenie spisu pustego "
-            "nie idą razem, a brak obu to pomyłka, nie spis.",
-            kod="zakonczenie.spis_bez_pozycji_ani_zgody",
-        )
+    _sprawdz_zawartosc_spisu(wiersze, spis_pusty)
     pozycje = pozycje_spisu_z_wierszy(wiersze)
-    # Remanent KPiR liczy tylko składniki z § 20 (zbiór remanent albo oba); spis VAT (wyposażenie) idzie tylko do P_33.
-    wartosc = sum((p.wartosc for p in pozycje if p.w_remanencie), Decimal("0"))
-    podatek_vat = sum((p.podatek_vat for p in pozycje), Decimal("0"))
+    wartosc, podatek_vat = _sumy_z_pozycji(pozycje)
     wynik = uslugi_kpir.zapisz_remanent_koncowy_i_eksportuj(
         cfg,
         conn,

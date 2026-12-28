@@ -7,10 +7,8 @@ i CLI. Stawki i kwoty zwolnień są w rejestrze reguł, a termin 14 dni liczy sk
 
 from __future__ import annotations
 
-from PySide6.QtCore import QDate
 from PySide6.QtWidgets import (
     QComboBox,
-    QDateEdit,
     QFormLayout,
     QLabel,
     QLineEdit,
@@ -25,6 +23,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
 from eliczydlo.gui.powloka import NakladkaZajetosci, naglowek_ekranu
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
@@ -54,8 +53,8 @@ class EkranCzynnosciCywilnoprawne(QWidget):
         self._rodzaj = QComboBox()
         for kod, opis in uslugi_czynnosci.RODZAJE.items():
             self._rodzaj.addItem(opis, userData=kod)
-        self._data = QDateEdit(QDate.currentDate())
-        self._data.setCalendarPopup(True)
+        # Data startuje pusta: program nie podstawia dnia, który właściciel mógłby zapisać bez patrzenia.
+        self._data = PoleDatyBezWartosciPoczatkowej()
         self._wartosc = QLineEdit()
         self._wartosc.setPlaceholderText("w złotych, np. 3500,00")
         self._pozyczkodawca = QComboBox()
@@ -124,7 +123,7 @@ class EkranCzynnosciCywilnoprawne(QWidget):
             _POL_ZAPIS,
             polecenia.zapisz_czynnosc_cywilnoprawna,
             rodzaj=self._rodzaj.currentData(),
-            data=self._data.date().toPython(),
+            data=self._data.wartosc(),
             wartosc=self._wartosc.text(),
             pozyczkodawca=self._pozyczkodawca.currentData() or None,
             opis="Czynność cywilnoprawna",
@@ -169,6 +168,7 @@ class EkranCzynnosciCywilnoprawne(QWidget):
             self._pokaz_stan(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ZAPIS:
             self._wartosc.clear()
+            self._data.wyczysc_wybor()
             self.odswiez_stan()
         elif id_polecenia == _POL_WYCOFANIE:
             self.odswiez_stan()

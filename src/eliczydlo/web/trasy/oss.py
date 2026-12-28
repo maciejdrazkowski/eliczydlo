@@ -522,22 +522,52 @@ def ioss_zestawienie_dodaj(
     )
 
 
+def _numer_wpisu_ioss(napis: str) -> int:
+    if not napis.strip().isdigit():
+        raise OssError("Podaj numer wpisu z listy zestawienia (liczbę).", kod="ioss.brak_wpisu")
+    return int(napis)
+
+
+@router.post(f"{EKRAN.sciezka}/ioss-zestawienie-usun/podglad")
+def ioss_zestawienie_usun_podglad(request: Request, id_wpisu: str = Form("")) -> Response:
+    """Krok 1 usunięcia wpisu zestawienia IOSS: opis wpisu z usługi, bez usuwania. Formularz z frazą jest dopiero tutaj."""
+    with otworz(request, EKRAN) as kon:
+        try:
+            numer = _numer_wpisu_ioss(id_wpisu)
+            opis = polecenia.opis_wpisu_zestawienia_ioss(
+                kon.cfg,
+                kon.conn,
+                id_wpisu=numer,
+                kontekst=kon.kontekst("oss: podgląd wpisu zestawienia IOSS"),
+            )
+        except OssError as blad:
+            return strona_ekranu(
+                request, kon, "oss/podglad_usuniecia_ioss.html", {"blad": str(blad)}, status=400
+            )
+        kontekst = {"numer": numer, "opis": opis, "token": operacje.nowy_token()}
+        return strona_ekranu(request, kon, "oss/podglad_usuniecia_ioss.html", kontekst)
+
+
 @router.post(f"{EKRAN.sciezka}/ioss-zestawienie-usun")
 def ioss_zestawienie_usun(
     request: Request,
     token_operacji: str = Form(""),
     id_wpisu: str = Form(""),
+    pokazany_opis: str = Form(""),
+    potwierdzenie: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
-        if not id_wpisu.strip().isdigit():
-            raise OssError("Podaj numer wpisu z listy zestawienia (liczbę).", kod="ioss.brak_wpisu")
+        numer = _numer_wpisu_ioss(id_wpisu)
+        potwierdz(potwierdzenie, f"USUŃ WPIS IOSS {numer}")
+        # Usługa porównuje pokazany opis z wpisem przed usunięciem, więc odmowa idzie tak samo z okna i z CLI.
         polecenia.usun_zestawienie_ioss(
             kon.cfg,
             kon.conn,
-            id_wpisu=int(id_wpisu),
+            id_wpisu=numer,
+            pokazany_opis=pokazany_opis,
             kontekst=kon.kontekst("oss: usunięcie wpisu zestawienia IOSS"),
         )
-        return [f"Zestawienie IOSS: wpis nr {id_wpisu.strip()} usunięty."]
+        return [f"Zestawienie IOSS: usunięto {pokazany_opis}."]
 
     return uruchom(
         request,
