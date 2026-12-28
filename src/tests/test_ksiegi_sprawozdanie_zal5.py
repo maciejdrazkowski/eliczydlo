@@ -890,3 +890,31 @@ def test_reczny_dekret_na_405_przy_liscie_nadal_odmawia(tmp_path: Path) -> None:
     assert blad.value.kod == "ksiegi.sprawozdanie_niepelne"
     assert "405.EMER" in str(blad.value) or "emerytaln" in str(blad.value)
     conn.close()
+
+
+def test_zamkniecie_okresu_odmawia_przy_saldzie_na_analityce_innego_rodzaju(tmp_path: Path) -> None:
+    """Publiczne `zamknij_okres` przy analityce 405.X o rodzaju bilansowe pod kontem wynikowym 405, na której stoi
+    67,00 zł (Wn 405.X, Ma 130). Odmowa `ksiegi.rodzaj_analityki` idzie przed przeksięgowaniem wyniku, więc okres
+    zostaje otwarty: nie ma wiersza w `zamkniecie_okresu` ani dekretu przeksięgowania wyniku (konto 860).
+    Analitykę wstawiam wprost w tabeli, bo `dodaj_konto` sam odmawia analityki innego rodzaju."""
+    conn, kontekst, okres_2026, _okres_2027 = _zaloz(tmp_path, "405.EMER")
+    _ksieguj_2026(conn, kontekst)
+    conn.execute(
+        "INSERT INTO konto (numer, nazwa, zespol, rodzaj, typ_salda, numer_nadrzedny, obowiazuje_od) "
+        "VALUES ('405.X', 'Analityka bilansowa', 4, 'bilansowe', 'dwustronne', '405', '2026-01-01')"
+    )
+    conn.commit()
+    _dekret(conn, kontekst, date(2026, 11, 20), "składki na analitykę bilansową", [
+        ("405.X", "Wn", "67.00"), ("130", "Ma", "67.00"),
+    ])
+
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_2026)
+
+    assert blad.value.kod == "ksiegi.rodzaj_analityki"
+    assert "405.X" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM zamkniecie_okresu WHERE okres_id = ?", (okres_2026,)).fetchone()[0] == 0
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dekret WHERE opis LIKE '%przeksięgowanie%' OR opis LIKE '%wynik%'"
+    ).fetchone()[0] == 0
+    conn.close()
