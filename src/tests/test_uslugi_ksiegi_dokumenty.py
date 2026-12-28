@@ -2588,15 +2588,16 @@ def _dziennik_2027_wiersze(cfg: Konfiguracja) -> list[list[str]]:
 
 
 def _wpis_dziennika_2027(cfg: Konfiguracja, conn: sqlite3.Connection, dekret_id: int) -> None:
-    """W pliku za 2027 jest wiersz o numerze dekretu z programu i opisie dekretu z bazy. Numer liczy ta sama funkcja,
-    co dziennik i eksport księgi (`nr_w_dzienniku_sql`), a nie kolumna, której w tabeli `dekret` nie ma."""
-    from eliczydlo.ksiegi.model import nr_w_dzienniku_sql
+    """W pliku za 2027 jest wiersz o numerze dziennika tego dekretu i jego opisie. Numer bierze się z odczytu
+    dziennika (`dekrety_okresu`, kolumna `nr_w_dzienniku`), a nie z pomocnika SQL, bo sposób liczenia numeru zmienia
+    się między gałęziami, a odczyt zwraca go w obu."""
+    from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 
-    numer, opis = conn.execute(
-        f"SELECT {nr_w_dzienniku_sql('d')}, d.opis FROM dekret AS d WHERE d.id = ?", (dekret_id,)
-    ).fetchone()
+    okres_id = int(conn.execute("SELECT okres_id FROM dekret WHERE id = ?", (dekret_id,)).fetchone()[0])
+    wiersz = next(d for d in ksiegi_dziennik.dekrety_okresu(conn, okres_id) if d["id"] == dekret_id)
+    numer = wiersz["nr_w_dzienniku"]
     assert numer is not None, "dekret w księgach ma numer dziennika"
-    assert any(w[0] == str(numer) and w[6] == opis for w in _dziennik_2027_wiersze(cfg)), (numer, opis)
+    assert any(w[0] == str(numer) and w[6] == wiersz["opis"] for w in _dziennik_2027_wiersze(cfg)), (numer, wiersz["opis"])
 
 
 def test_zadekretowany_zakup_dopisuje_dekret_do_pliku_dziennika(
