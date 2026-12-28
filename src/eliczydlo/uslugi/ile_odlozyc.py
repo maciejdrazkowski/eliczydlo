@@ -801,7 +801,9 @@ def _zaliczka_miesiaca(
             cfg, conn, okres if koniec_dzialalnosci is None else koniec_dzialalnosci.strftime("%Y-%m")
         ).wynik
     except (PodatkiError, NieprawidloweDaneError) as blad:
-        if blad.kod not in _KODY_NIEZNANEJ:
+        # `brak_profilu` z `dane_zaliczki`: profil zaczyna się później niż start działalności, więc
+        # `forma_na_dzien` pyta o miesiące przed nim. Kontrola na początku sprawdza tylko `okres`.
+        if blad.kod not in _KODY_NIEZNANEJ and blad.kod != "podatki.brak_profilu":
             raise
         raise _NieznanaMiesiaca(str(blad)) from blad
     if koniec_dzialalnosci is None:
