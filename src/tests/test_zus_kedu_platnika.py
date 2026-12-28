@@ -1006,6 +1006,7 @@ def test_jdg_bez_pracownikow_reczny_wpis_dra_wlasciciela_przechodzi(tmp_path, co
     # (Dz.U. 2026 poz. 1474, ze źródła): płatnik opłacający składki wyłącznie za siebie „przesyła jedynie
     # deklarację rozliczeniową”.
     cfg = _cfg(tmp_path, forma="jdg")
+    _profil_liniowy(conn)
     _wlasciciel_jdg(conn)
 
     polecenia.odnotuj_zlozenie(cfg, conn, kontekst=kontekst, **_reczny_wpis_zus_dra())
@@ -3393,6 +3394,7 @@ def test_jdg_kwiecien_z_pracownikiem_reczny_wpis_dra_wlasciciela_odmawia(tmp_pat
 def test_jdg_bez_pracownikow_kwiecien_reczny_wpis_dra_wlasciciela_przechodzi(tmp_path, conn, kontekst):
     # Ręczny wpis odnotowuje złożoną DRA bez budowania pliku, więc działa również bez osób zgłoszonych (tam kwiecień buduje blok XII w `zus dra-kedu`).
     cfg = _cfg(tmp_path, forma="jdg")
+    _profil_liniowy(conn)
     _wlasciciel_jdg(conn)
 
     polecenia.odnotuj_zlozenie(

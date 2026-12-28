@@ -307,7 +307,8 @@ def test_reczny_wpis_dra_platnika_na_ryczalcie_za_kwiecien_przechodzi(tmp_path, 
     oznacz_podmiot(conn)
     try:
         _profil_ryczalt(conn)
-        _wlasciciel_jdg(conn)
+        # DRA za kwiecień 2027 wymaga podstawy co najmniej 6019,80 zł (60 % 10033,00 zł, art. 18 ust. 8 u.s.u.s.).
+        _wlasciciel_jdg(conn, podstawa="6019.80")
         _stopa(cfg, conn, kontekst)
         lista_id = uslugi_place.utworz_liste_plac(
             cfg, conn, kontekst=kontekst, miesiac_tekst="2026-12", data_wyplaty_tekst="2027-04-10", numer_tekst="12/2026",
