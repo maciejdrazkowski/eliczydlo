@@ -5,7 +5,7 @@ Odczyt: `polecenia.pobierz_plan_kont` — plan w całości, także konta zamkni�
 okno i CLI `ksiegi konto …`: zasianie wzorca, dodanie konta, zamknięcie datą i
 znacznik JPK_KR. Każdy zapis to operacja z jednorazowym tokenem. Ekran istnieje
 wyłącznie dla podmiotu na księgach handlowych (`otworz(request, EKRAN)` daje 404
-dla KPiR — rozgałęzienie robi `ekrany.dostepny`, reguły 6 i 13).
+dla KPiR — rozgałęzienie robi `uslugi.nawigacja.dostepny`, reguły 6 i 13).
 """
 
 from __future__ import annotations

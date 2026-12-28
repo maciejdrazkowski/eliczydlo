@@ -289,7 +289,7 @@ class EkranSkrzynka(QWidget):
     #: naprawy tej pozycji. Ładunkiem jest ETYKIETA celu z warstwy usług
     #: („Wysyłki", „Zamknięcia"), nie klucz ekranu: ten ekran nie wie i
     #: nie ma prawa wiedzieć, jak `okno_glowne` nazywa swoje strony.
-    #: Tłumaczenie etykiety na klucz jest w `okno_glowne._CELE_SKRZYNKI`
+    #: Tłumaczenie etykiety na klucz jest w `uslugi.nawigacja.CELE`
     #: i pilnuje go asercja przy budowie okna.
     zadano_ekran = Signal(str)
 
@@ -303,7 +303,7 @@ class EkranSkrzynka(QWidget):
             self, watek, cfg.firma_nip, self._podmiot_zmieniony
         )
         self._skrzynka: Skrzynka | None = None
-        # Etykiety celów, które okno umie otworzyć dla tego podmiotu (`okno_glowne.cele_skrzynki`).
+        # Etykiety celów, które okno umie otworzyć dla tego podmiotu (`uslugi.nawigacja.ekran_celu`).
         self._cele_otwieralne: frozenset[str] = frozenset()
         self._zawieszenia: tuple[Zawieszenie, ...] = ()
         #: Pozycje POKAZANE w tabeli, w kolejności wierszy — po zawężeniu

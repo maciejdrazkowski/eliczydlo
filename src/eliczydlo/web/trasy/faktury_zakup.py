@@ -6,7 +6,7 @@ sam adapter co okno. Akcje na fakturze są na stronie szczegółów
 (`/faktury-zakup/{id}`), z formularzami odpowiednimi dla toru księgowego
 podmiotu: tor KPiR widzi „Zaksięguj do KPIR”, tor ksiąg handlowych
 „Zadekretuj” (jak w oknie, reguła 4). Strona tych dwóch torów nie
-rozróżnia po `rodzaj_ksiegi`, tylko przez `ekrany.dostepny`.
+rozróżnia po `rodzaj_ksiegi`, tylko przez `uslugi.nawigacja.dostepny`.
 
 - „Pobierz z KSeF” NIE wykonuje się w procesie strony: trasa zleca zadanie
   `ksef_pull` z jednorazowym tokenem i środowiskiem z sesji
@@ -64,7 +64,7 @@ from eliczydlo.web.ekrany import (
     sprawdz_potwierdzenie,
     strona_ekranu,
 )
-from eliczydlo.web.ekrany_gui import TOR_KPIR, TOR_KSIEGI_HANDLOWE
+from eliczydlo.uslugi.nawigacja import TOR_KPIR, TOR_KSIEGI_HANDLOWE
 from eliczydlo.web.formularz_faktury import limity_samochodu_wybor, stawki_vat_do_wyboru
 from eliczydlo.web.formaty import kwota, tekst
 from eliczydlo.web.komponenty import (

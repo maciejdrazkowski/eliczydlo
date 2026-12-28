@@ -16,7 +16,7 @@
   copies. THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS
   SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS.
 
-  Mapa ekran -> ikona: web/uklad.py (IKONY_EKRANOW). Każdą nazwę stamtąd pilnuje test_statyki.py.
+  Mapa ekran -> ikona: web/uklad.py (SKROTY). Każdą nazwę stamtąd pilnuje test_statyki.py.
 -->
 <svg xmlns="http://www.w3.org/2000/svg">
   <symbol id="pulpit" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></symbol>

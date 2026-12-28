@@ -79,7 +79,7 @@ from eliczydlo.web.ekrany import (
     sprawdz_potwierdzenie,
     strona_ekranu,
 )
-from eliczydlo.web.ekrany_gui import TOR_KSIEGI_HANDLOWE
+from eliczydlo.uslugi.nawigacja import TOR_KSIEGI_HANDLOWE
 from eliczydlo.web.komponenty import (
 
     dzien_z_formularza,

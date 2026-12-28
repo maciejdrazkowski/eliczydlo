@@ -10,7 +10,7 @@ Kontrakt dodawania ekranów:
 * etykieta, grupa, kolejność i tor pozycji menu pochodzą z tabeli
   `ekrany_gui`, nie z modułu (jedno źródło, zgodność z oknem pilnuje testów);
 * tor (KPiR albo księgi handlowe) rozstrzyga wyłącznie
-  `uslugi.ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)` (reguły 6 i 13):
+  `uslugi.nawigacja.dostepny` (reguły 6 i 13):
   pozycja innego toru znika z menu (`menu_dla`), a trasa odpowiada 404
   (`otworz(request, EKRAN)`).
 
@@ -38,10 +38,9 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.konta import magazyn
-from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import nawigacja
 from eliczydlo.uslugi import okres as uslugi_okres
-from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
-from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
+from eliczydlo.uslugi.nawigacja import dostepny
 from eliczydlo.web import ekrany_gui, trasy, uklad
 from eliczydlo.web.auth import sesje
 from eliczydlo.web.okres_miesiaca import nazwa_miesiaca, okres_ekranu
@@ -143,34 +142,23 @@ def limity_wgrywania(rejestr: tuple[Zarejestrowany, ...]) -> dict[str, int]:
 
 
 @dataclass(frozen=True)
-class PozycjaMenu:
+class ZakladkaStrony:
+    """Zakładka pod tytułem ekranu: napis, adres strony i to, czy jest bieżąca."""
+
     etykieta: str
     sciezka: str
     aktywna: bool
-    #: Klucz ekranu (`ekrany_gui`) i nazwa ikony z `static/ikony.svg`
-    #: (`web/uklad.py`) — tylko do wyświetlenia menu i dolnego paska.
-    klucz: str = ""
-    ikona: str = ""
 
 
 @dataclass(frozen=True)
-class GrupaMenu:
-    #: Pusty napis = pozycja najwyższego poziomu (bez nagłówka grupy).
+class PozycjaMenuStrony:
+    """Pozycja menu bocznego strony. Adres pozycji to adres jej pierwszej zakładki."""
+
+    klucz: str
     etykieta: str
-    pozycje: tuple[PozycjaMenu, ...]
-
-
-def dostepny(tor: str, cfg: Konfiguracja) -> bool:
-    """Czy pozycja o danym torze istnieje dla podmiotu (jedyny predykat
-    toru strony)."""
-    if tor == ekrany_gui.TOR_OBA:
-        return True
-    if tor == ekrany_gui.TOR_JDG:
-        return uslugi_kpir.placi_pit_osoby_fizycznej(cfg)
-    if tor == ekrany_gui.TOR_SPOLKA_CYWILNA:
-        return uslugi_spolka.jest_spolka_cywilna(cfg)
-    handlowe = prowadzi_ksiegi_handlowe(cfg)
-    return handlowe if tor == ekrany_gui.TOR_KSIEGI_HANDLOWE else not handlowe
+    sciezka: str
+    aktywna: bool
+    zakladki: tuple[ZakladkaStrony, ...]
 
 
 def _aktywna(sciezka_pozycji: str, sciezka_biezaca: str) -> bool:
@@ -179,30 +167,40 @@ def _aktywna(sciezka_pozycji: str, sciezka_biezaca: str) -> bool:
     return sciezka_biezaca == sciezka_pozycji or sciezka_biezaca.startswith(f"{sciezka_pozycji}/")
 
 
-def menu_dla(cfg: Konfiguracja, sciezka_biezaca: str, rejestr: tuple[Zarejestrowany, ...]) -> tuple[GrupaMenu, ...]:
-    """Menu podmiotu: tylko ekrany zarejestrowane na stronie i tylko tego
-    toru księgowego, w kolejności okna."""
+def menu_dla(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    sciezka_biezaca: str,
+    rejestr: tuple[Zarejestrowany, ...],
+    *,
+    okres: str,
+) -> tuple[PozycjaMenuStrony, ...]:
+    """Menu podmiotu dla strony: pozycje i zakładki z `uslugi.nawigacja.widoczne`, tylko te, które
+    są zarejestrowane na stronie. Pozycja bez zarejestrowanej zakładki znika."""
     zarejestrowane = {w.ekran.klucz: w.ekran for w in rejestr}
-    grupy: list[GrupaMenu] = []
-    for wpis in ekrany_gui.EKRANY:
-        ekran = zarejestrowane.get(wpis.klucz)
-        if ekran is None or not dostepny(wpis.tor, cfg):
-            continue
-        pozycja = PozycjaMenu(
-            wpis.etykieta,
-            ekran.sciezka,
-            _aktywna(ekran.sciezka, sciezka_biezaca),
-            klucz=wpis.klucz,
-            ikona=uklad.ikona(wpis.klucz),
+    wynik: list[PozycjaMenuStrony] = []
+    for pozycja in nawigacja.widoczne(cfg, conn, okres=okres):
+        zakladki = tuple(
+            ZakladkaStrony(
+                zakladka.etykieta,
+                zarejestrowane[zakladka.ekran].sciezka,
+                _aktywna(zarejestrowane[zakladka.ekran].sciezka, sciezka_biezaca),
+            )
+            for zakladka in pozycja.zakladki
+            if zakladka.ekran in zarejestrowane
         )
-        if wpis.grupa and grupy and grupy[-1].etykieta == wpis.grupa:
-            grupy[-1] = GrupaMenu(wpis.grupa, (*grupy[-1].pozycje, pozycja))
-        else:
-            grupy.append(GrupaMenu(wpis.grupa, (pozycja,)))
-    return tuple(grupy)
-
-
-# --- dostęp w żądaniu -----------------------------------------------------
+        if not zakladki:
+            continue
+        wynik.append(
+            PozycjaMenuStrony(
+                pozycja.klucz,
+                pozycja.etykieta,
+                zakladki[0].sciezka,
+                any(zakladka.aktywna for zakladka in zakladki),
+                zakladki,
+            )
+        )
+    return tuple(wynik)
 
 
 @dataclass(frozen=True)
@@ -246,8 +244,7 @@ def rok_domyslny_ekranu(request: Request, kon: KontekstEkranu) -> int:
 
 
 def sprawdz_tor(ekran: Ekran, cfg: Konfiguracja) -> None:
-    wpis = ekrany_gui.ekran(ekran.klucz)
-    if not dostepny(wpis.tor, cfg):
+    if not dostepny(nawigacja.tor_ekranu(ekran.klucz), cfg):
         raise HTTPException(status_code=404, detail="Tego ekranu nie ma dla księgi tego podmiotu.")
 
 
@@ -278,8 +275,7 @@ def sciezka_ekranu(request: Request, klucz: str, cfg: Konfiguracja) -> str | Non
     (kolejny etap) albo należy do drugiego toru. Do odnośników między
     ekranami (kroki pulpitu, cele skrzynki) — odnośnik do ekranu, którego
     nie ma, byłby przyciskiem, który nic nie robi."""
-    wpis = ekrany_gui.ekran(klucz)
-    if not dostepny(wpis.tor, cfg):
+    if not dostepny(nawigacja.tor_ekranu(klucz), cfg):
         return None
     for zarejestrowany in request.app.state.rejestr:
         if zarejestrowany.ekran.klucz == klucz:
@@ -316,12 +312,13 @@ def strona_ekranu(
         srodowisko = srodowisko_ksef(kon.sesja, kon.cfg)
     except HTTPException:
         srodowisko = ""
-    menu = menu_dla(kon.cfg, request.url.path, request.app.state.rejestr)
-    skroty, wiecej_aktywne = uklad.dolny_pasek(menu)
     # Miesiąc nagłówka: wskazany przez ekran (np. `okres` formularza po błędzie), a inaczej z `otworz`.
     okres = kontekst.get("okres")
     if not (isinstance(okres, str) and _OKRES_NAGLOWKA.fullmatch(okres)):
         okres = kon.okres
+    menu = menu_dla(kon.cfg, kon.conn, request.url.path, request.app.state.rejestr, okres=okres)
+    skroty, wiecej_aktywne = uklad.dolny_pasek(menu)
+    zakladki_aktywne = next((pozycja.zakladki for pozycja in menu if pozycja.aktywna), ())
     return SZABLONY.TemplateResponse(
         request,
         szablon,
@@ -329,7 +326,7 @@ def strona_ekranu(
             "csrf": kon.csrf,
             "zalogowany": True,
             "nawigacja": menu,
-            "klucz_stopki_menu": uklad.KLUCZ_STOPKI,
+            "zakladki_aktywne": zakladki_aktywne,
             "dolny_pasek": skroty,
             "wiecej_aktywne": wiecej_aktywne,
             "pasek_srodowiska": {

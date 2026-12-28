@@ -23,7 +23,8 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import urzedy as podatki_urzedy
 from eliczydlo.uslugi.ustawienia import ZmianaUstawienia, klucz_emaila
-from eliczydlo.web import ekrany_gui, operacje
+from eliczydlo.web import operacje
+from eliczydlo.uslugi import nawigacja
 from eliczydlo.web.akcje import Wynik, uruchom
 from eliczydlo.web.ekrany import Ekran, KontekstEkranu, dostepny, otworz, strona_ekranu
 
@@ -62,7 +63,7 @@ def ustawienia_firmy(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
         dane = polecenia.pobierz_dane_firmy(kon.cfg, kon.conn, kontekst=kon.kontekst("ustawienia firmy"))
         pola = [(nazwa, etykieta, getattr(dane, atrybut)) for nazwa, etykieta, _klucz, atrybut in POLA]
-        zakres = ZAKRES_HANDLOWE if dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg) else ZAKRES_KPIR
+        zakres = ZAKRES_HANDLOWE if dostepny(nawigacja.TOR_KSIEGI_HANDLOWE, kon.cfg) else ZAKRES_KPIR
         dzisiaj = kon.teraz.date().isoformat()
         opcje_urzedow = [
             (wpis.kod, f"{wpis.kod} — {wpis.nazwa}")
@@ -80,7 +81,7 @@ def ustawienia_firmy(request: Request) -> Response:
             "dzisiaj": dzisiaj,
             "token_zapisu": operacje.nowy_token(),
             "urzedy": opcje_urzedow,
-            "jdg": dostepny(ekrany_gui.TOR_KPIR, kon.cfg),
+            "jdg": dostepny(nawigacja.TOR_KPIR, kon.cfg),
             "token_zmiany": operacje.nowy_token(),
             "termin_dni": rejestr_regul.liczba_tekst(rejestr_regul.ZMIANA_DANYCH_CEIDG_TERMIN_DNI, kon.teraz.date()),
         },

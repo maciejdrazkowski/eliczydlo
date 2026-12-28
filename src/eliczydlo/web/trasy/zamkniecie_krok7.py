@@ -5,7 +5,7 @@ kroków, kwoty miesiąca, artefakty (pliki do pobrania) i jedna mutacja —
 `domknij_miesiac`. To adapter wybiera czynność właściwą dla toru
 (pieczęć miesiąca KPiR z eksportami audytowymi albo miękkie domknięcie
 miesiąca ksiąg rachunkowych); strona jej nie wybiera, tylko dobiera
-napisy i frazę potwierdzenia przez `ekrany.dostepny`.
+napisy i frazę potwierdzenia przez `uslugi.nawigacja.dostepny`.
 
 Operacja jest nieodwracalna (KPiR: program nie ma funkcji otwierającej
 miesiąc z powrotem), więc formularz wymaga pisemnego potwierdzenia
@@ -26,7 +26,8 @@ from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
-from eliczydlo.web import ekrany_gui, operacje
+from eliczydlo.web import operacje
+from eliczydlo.uslugi import nawigacja
 from eliczydlo.web.ekrany import (
     Ekran,
     Kolumna,
@@ -86,11 +87,11 @@ def _strona(
             kon.cfg, kon.conn, okres, kontekst=kon.kontekst("zamknięcie miesiąca: kroki procesu")
         )
     )
-    ksiegi_handlowe = dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg)
+    ksiegi_handlowe = dostepny(nawigacja.TOR_KSIEGI_HANDLOWE, kon.cfg)
     kontekst: dict[str, Any] = {
         "okres": okres,
         "okres_nazwa": nazwa_miesiaca(okres),
-        "kroki": kroki_jako_wiersze(stan, Odsylacze(request, kon.cfg, okres, EKRAN.klucz)) if stan is not None else [],
+        "kroki": kroki_jako_wiersze(stan, Odsylacze(request, kon.cfg, kon.conn, okres, EKRAN.klucz)) if stan is not None else [],
         "odmowa": odmowa,
         "pods": None,
         "wynik": wynik,
@@ -184,7 +185,7 @@ def zamknij(
         raise HTTPException(status_code=400, detail="Brak okresu.")
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
-        ksiegi_handlowe = dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg)
+        ksiegi_handlowe = dostepny(nawigacja.TOR_KSIEGI_HANDLOWE, kon.cfg)
         sprawdz_potwierdzenie(potwierdzenie, fraza_zamkniecia(okres, ksiegi_handlowe))
 
         def wykonaj() -> dict[str, str]:
@@ -216,7 +217,7 @@ def zamknij_mimo_ostrzezen(
         raise HTTPException(status_code=400, detail="Zamknięcie mimo ostrzeżeń wymaga uzasadnienia.")
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
-        ksiegi_handlowe = dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg)
+        ksiegi_handlowe = dostepny(nawigacja.TOR_KSIEGI_HANDLOWE, kon.cfg)
         sprawdz_potwierdzenie(potwierdzenie, fraza_zamkniecia(okres, ksiegi_handlowe))
 
         def wykonaj() -> dict[str, str]:

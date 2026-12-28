@@ -7,7 +7,7 @@ pozycji (do faktury sprzedaży, do faktury zakupu albo „brak dopasowania”)
 i — wyłącznie dla ksiąg handlowych — domknięcie rozrachunków z wyciągu.
 
 Widok to wynik tych samych funkcji adaptera co okno; ekran niczego nie
-liczy. Tor ksiąg handlowych rozstrzyga `ekrany.dostepny` (jedyny predykat
+liczy. Tor ksiąg handlowych rozstrzyga `uslugi.nawigacja.dostepny` (jedyny predykat
 toru strony), a nie porównanie `rodzaj_ksiegi`.
 
 Upload MT940: limit 1 MiB po stronie aplikacji (`EKRAN.limity_wgrywania`,
@@ -30,7 +30,8 @@ from eliczydlo.bledy import BankError, KolejkaError
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import kolejka
 from eliczydlo.uslugi.bank import zdanie_o_mozliwych_duplikatach
-from eliczydlo.web import ekrany_gui, operacje
+from eliczydlo.web import operacje
+from eliczydlo.uslugi import nawigacja
 from eliczydlo.web.akcje import Wynik, uruchom
 from eliczydlo.web.ekrany import (
     LIMIT_MT940,
@@ -269,7 +270,7 @@ def _strona(
         "pary_bez_roznicy": None,
         "roznice": None,
         "rodzaje_wplat": _RODZAJE_WPLAT_FORMULARZ,
-        "ksiegi_handlowe": dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg),
+        "ksiegi_handlowe": dostepny(nawigacja.TOR_KSIEGI_HANDLOWE, kon.cfg),
         "token_dopasuj": operacje.nowy_token(),
         "token_domknij": operacje.nowy_token(),
         "token_cofnij_brak": operacje.nowy_token(),
@@ -288,7 +289,7 @@ def _strona(
     }
     if stan is not None:
         problemy = stan.kroki[_KROK - 1].problemy
-        odsylacze = Odsylacze(request, kon.cfg, okres, EKRAN.klucz)
+        odsylacze = Odsylacze(request, kon.cfg, kon.conn, okres, EKRAN.klucz)
         kontekst["stan"] = {
             "kroki": kroki_jako_wiersze(stan, odsylacze),
             "problemy": problemy_jako_wiersze(problemy, odsylacze),
@@ -889,7 +890,7 @@ def domknij_rozrachunki(request: Request, token_operacji: str = Form("")) -> Res
     """Tor ksiąg handlowych: dekrety wpłat i rozliczenia rozrachunków z
     dopasowań bankowych. Dla KPiR 404 (ekran nie ma tej akcji)."""
     with otworz(request, EKRAN) as kon:
-        if not dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg):
+        if not dostepny(nawigacja.TOR_KSIEGI_HANDLOWE, kon.cfg):
             raise HTTPException(status_code=404, detail="Domknięcie rozrachunków dotyczy ksiąg handlowych.")
 
         def wykonaj() -> dict[str, Any]:
@@ -930,7 +931,7 @@ def rozlicz_rozrachunek(
         raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
     rozrachunek = int(rozrachunek_id)
     with otworz(request, EKRAN) as kon:
-        if not dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg):
+        if not dostepny(nawigacja.TOR_KSIEGI_HANDLOWE, kon.cfg):
             raise HTTPException(status_code=404, detail="Rozliczenie rozrachunku dotyczy ksiąg handlowych.")
 
         def wykonaj() -> dict[str, str | bool]:
@@ -972,7 +973,7 @@ def cofnij_rozliczenie(
         raise HTTPException(status_code=400, detail="Zły identyfikator rozliczenia.")
     rozliczenie = int(rozliczenie_id)
     with otworz(request, EKRAN) as kon:
-        if not dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg):
+        if not dostepny(nawigacja.TOR_KSIEGI_HANDLOWE, kon.cfg):
             raise HTTPException(status_code=404, detail="Cofnięcie rozliczenia dotyczy ksiąg handlowych.")
 
         def wykonaj() -> dict[str, str]:
@@ -1009,7 +1010,7 @@ def zaliczka_z_wyciagu(
     pozycja = int(pozycja_id)
     faktura = int(faktura_id)
     with otworz(request, EKRAN) as kon:
-        if not dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg):
+        if not dostepny(nawigacja.TOR_KSIEGI_HANDLOWE, kon.cfg):
             raise HTTPException(status_code=404, detail="Zwrot i dopłata zaliczki dotyczą ksiąg handlowych.")
 
         def wykonaj() -> dict[str, str]:

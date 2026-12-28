@@ -315,7 +315,7 @@ tymczasowym, ten sam kodek i te same listy co wykonawca, bez `ssh`); zrzuty ekra
 | `router_bledow.py` | Jedyny odbiorca `watek_bazy.WatekBazy.blad` — patrz "Wzorzec błędów" wyżej |
 | `okno_glowne.py`, `pasek_srodowiska.py`, `stan_aplikacji.py` | Szkielet i nawigacja |
 | `styl.py` + `styl.qss` | Design system: `styl.py` trzyma WARTOŚCI tokenów, `.qss` — STRUKTURĘ arkusza. Jedyne miejsce, gdzie wolno napisać kolor |
-| `powloka.py` | Klocki nagłówka: `WyborPodmiotu`, `StatusSynchronizacji`, `MenuUzytkownika`; `szkielet.py`: `NaglowekProgramu`, `PasStanu`, `PasekPowrotu` |
+| `powloka.py` | Klocki nagłówka: `WyborPodmiotu`, `StatusSynchronizacji`, `MenuFirmy`; `szkielet.py`: `NaglowekProgramu`, `PasStanu`, `PasekPowrotu` |
 | `kontekst_powloki.py` | Aktualny podmiot + rewizja unieważniająca zaległe odpowiedzi — patrz "Powłoka i podmiot" wyżej |
 | `model_ksiegi.py` | Model tabeli księgi |
 | `dialogi_faktury.py`, `kreator_faktury.py`, `model_faktur.py` | Ekran faktur sprzedaży |

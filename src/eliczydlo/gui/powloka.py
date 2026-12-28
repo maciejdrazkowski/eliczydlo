@@ -41,7 +41,7 @@ zmieniałby tekst, a nie kolor — czyli kłamałby stanem.
 
 Powłoka ma przełącznik podmiotu, komponent statusu synchronizacji, menu
 pod awatarem i podmenu boczne (`WyborPodmiotu`, `StatusSynchronizacji`,
-`MenuUzytkownika`, `NawigacjaBoczna` z grupami). **Panelu powiadomień**
+`MenuFirmy`, `MenuGlowne` z grupami). **Panelu powiadomień**
 (dzwonek z licznikiem) świadomie nie ma:
 
 - licznik nieprzeczytanych zdarzeń wymagałby kolejki zdarzeń, a

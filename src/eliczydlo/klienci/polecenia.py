@@ -11094,7 +11094,7 @@ def pobierz_wpis_historii(
 # ---------------------------------------------------------------------
 # Księgi handlowe — trzy odczyty pod trzy ekrany, które w
 # nawigacji widzi WYŁĄCZNIE podmiot prowadzący księgi handlowe
-# (`okno_glowne.grupy_nawigacji`).
+# (`uslugi.nawigacja.widoczne`).
 #
 # Widoki niżej są napisami, nie `Decimal`-ami i nie `sqlite3.Row`-ami, i
 # to nie jest wygoda ekranu. `uslugi.ksiegi.dekrety_okresu` oddaje surowe

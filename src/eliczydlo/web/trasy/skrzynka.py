@@ -3,7 +3,7 @@
 Jedno wywołanie `klienci.polecenia.pobierz_skrzynke_pracy` (ten sam adapter
 co okno) daje pozycje, liczniki kategorii i błędy źródeł; strona filtruje
 po kategorii i opisuje stan zdaniami z okna. Pozycje odsyłają do ekranu
-naprawy (`CELE_SKRZYNKI`) — tylko wtedy, gdy ekran jest już na stronie i
+naprawy (`uslugi.nawigacja.CELE`) — tylko wtedy, gdy ekran jest już na stronie i
 istnieje dla toru podmiotu; w przeciwnym razie zostaje „czym to zdjąć”
 (polecenie wiersza poleceń, `deploy/CLI-NA-SERWERZE.md`).
 
@@ -29,7 +29,6 @@ from eliczydlo.uslugi import rachunek_vat as uslugi_rachunek_vat
 from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
-from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.place.zasilki import WARUNEK_ART_22
 from eliczydlo.uslugi.skrzynka import KATEGORIE
 from eliczydlo.web import operacje
@@ -44,6 +43,7 @@ from eliczydlo.web.ekrany import (
     strona_ekranu,
 )
 from eliczydlo.web.okres_miesiaca import nawigacja_okresu
+from eliczydlo.uslugi import nawigacja
 
 router = APIRouter()
 EKRAN = Ekran(klucz="skrzynka", sciezka="/skrzynka")
@@ -66,68 +66,6 @@ KOLUMNY_ZAWIESZEN = (
     Kolumna("do", "Do"),
     Kolumna("podstawa", "Podstawa"),
 )
-
-#: `PozycjaSkrzynki.cel_nawigacji` (etykieta z warstwy usług) → klucz
-#: ekranu z `ekrany_gui`. Lustro `okno_glowne._CELE_SKRZYNKI` (zgodność
-#: pilnuje test AST), bo klucze ekranów zna tylko klient.
-CELE_SKRZYNKI: dict[str, str] = {
-    "Bank": "bank",
-    "Centrum systemu": "centrum_diagnostyka",
-    "Dokumenty": "dokumenty",
-    "DRA i RCA płatnika": "podatki",
-    "Korespondencja z urzędem": "korespondencja_urzedu",
-    "Rachunki bankowe": "rachunki_bankowe",
-    "Faktury sprzedaży": "faktury_sprzedaz",
-    "Faktury zakupu": "faktury_zakup",
-    "Faktura zaliczkowa i rozliczeniowa": "faktury_zaliczkowe",
-    "Historia": "historia",
-    "Kartoteka płacowa": "kartoteka_placowa",
-    "Osoby i umowy": "kartoteka_placowa",
-    "Podatki i deklaracje": "podatki",
-    "Podatki lokalne": "podatki_lokalne",
-    "Profile podatkowe": "profile_podatkowe",
-    "Rozliczenie miesiąca": "zamkniecie_krok7",
-    "VAT i JPK": "vat_jpk",
-    "Rozliczenie roczne": "rozliczenie_roczne",
-    "Księgi rachunkowe": "zamkniecia",
-    "Środki trwałe": "srodki_trwale",
-    "Ustawienia firmy": "centrum_ustawienia_firmy",
-    "Wysyłki": "wysylki_miesiaca",
-    "Wypłaty wspólników i z umów": "deklaracje_place",
-    "Zamknięcia": "zamkniecia",
-}
-#: Nadpisania dla ksiąg handlowych (lustro `_CELE_SKRZYNKI_KSIEGI_HANDLOWE`);
-#: `None` = cel nie prowadzi nigdzie.
-CELE_SKRZYNKI_KSIEGI_HANDLOWE: dict[str, str | None] = {
-    "Podatki i deklaracje": "vat_jpk",
-    "Rozliczenie roczne": None,
-    "Faktura zaliczkowa i rozliczeniowa": "faktury_zaliczkowe",
-    "Dziennik": "ksiegi_dziennik",
-    "Księgi": "ksiegi_obroty_salda",
-    "Podatek CIT": "cit",
-    "DRA i RCA płatnika": "dra_rca_platnika",
-    "Podatki lokalne": None,
-    "Profile podatkowe": None,
-}
-
-
-#: Nadpisania dla spółki cywilnej (lustro `_CELE_SKRZYNKI_SPOLKA_CYWILNA`): prowadzi KPiR,
-#: ale PIT-owe ekrany (`Podatki`, `Rozliczenie roczne`) są tylko dla JDG.
-CELE_SKRZYNKI_SPOLKA_CYWILNA: dict[str, str | None] = {
-    "Podatki i deklaracje": "vat_jpk",
-    "Rozliczenie roczne": None,
-    "DRA i RCA płatnika": "dra_rca_platnika",
-    "Profile podatkowe": None,
-}
-
-
-def klucz_celu(etykieta: str, handlowe: bool, spolka_cywilna: bool) -> str | None:
-    if spolka_cywilna and etykieta in CELE_SKRZYNKI_SPOLKA_CYWILNA:
-        return CELE_SKRZYNKI_SPOLKA_CYWILNA[etykieta]
-    if handlowe and etykieta in CELE_SKRZYNKI_KSIEGI_HANDLOWE:
-        return CELE_SKRZYNKI_KSIEGI_HANDLOWE[etykieta]
-    return CELE_SKRZYNKI.get(etykieta)
-
 
 def zdanie_stanu(skrzynka: Any, wybrana: str, widoczne: int) -> str:
     """Zdanie nad listą — te same cztery przypadki co okno."""
@@ -271,7 +209,6 @@ def skrzynka(request: Request) -> Response:
             kon.cfg, kon.conn, kontekst=kon.kontekst("skrzynka: zapłaty z rachunku VAT")
         )
         handlowe = prowadzi_ksiegi_handlowe(kon.cfg)
-        spolka_cywilna = uslugi_spolka.jest_spolka_cywilna(kon.cfg)
         przeksztalcenie = _widok_przeksztalcenia(kon) if handlowe else None
         zawieszenia = [
             {
@@ -285,7 +222,7 @@ def skrzynka(request: Request) -> Response:
         pozycje = [p for p in dane.pozycje if kategoria == WSZYSTKIE or p.kategoria == kategoria]
         widoki = []
         for p in pozycje:
-            klucz = klucz_celu(p.cel_nawigacji, handlowe, spolka_cywilna) if p.cel_nawigacji else None
+            cel = nawigacja.cel(kon.cfg, kon.conn, p.cel_nawigacji, okres=okres) if p.cel_nawigacji else None
             widoki.append(
                 {
                     "termin": p.termin_tekst or BRAK,
@@ -297,7 +234,7 @@ def skrzynka(request: Request) -> Response:
                     "waga_rodzaj": RODZAJE_WAGI.get(p.waga, "neutralny"),
                     "naprawa": p.naprawa,
                     "cel": p.cel_nawigacji,
-                    "cel_adres": sciezka_ekranu(request, klucz, kon.cfg) if klucz else None,
+                    "cel_adres": sciezka_ekranu(request, cel.zakladka, kon.cfg) if cel else None,
                     "potwierdz_id": (
                         p.identyfikator if p.identyfikator.startswith(uslugi_monitoring.PREFIKS_POZYCJI) else None
                     ),

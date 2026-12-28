@@ -411,7 +411,7 @@ QComboBox[rola="podmiot"] {
     min-width: {SZEROKOSC_SELEKTORA_PODMIOTU}px;
 }
 
-/* Awatar z menu w prawym rogu paska górnego (`powloka.MenuUzytkownika`).
+/* Awatar z menu w prawym rogu paska górnego (`powloka.MenuFirmy`).
    Wypełnienie `POWIERZCHNIA`, nie `AKCENT_TLO`: awatar nie jest akcją do
    wykonania, tylko wejściem do menu — na makiecie `10` jest szary, a nie
    niebieski. Napis to inicjały, więc `font-weight: bold` przy

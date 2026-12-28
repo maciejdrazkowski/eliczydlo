@@ -3,15 +3,13 @@ etapem, w którym mają pojawić się na stronie.
 
 To JEDYNE źródło etykiet, grup, kolejności i toru pozycji menu strony:
 moduł ekranu (`web/trasy/<klucz>.py`) deklaruje tylko `Ekran(klucz=…,
-sciezka=…)`, a menu składa się stąd (`web.ekrany.menu_dla`). Dzięki temu
+sciezka=…)`, a menu składa się z `uslugi.nawigacja` (`web.ekrany.menu_dla`). Dzięki temu
 dodanie ekranu nie dotyka tego pliku i nie ma
 jak rozjechać etykiety z oknem: zgodność tabeli z `gui/okno_glowne.py`
 i z plikami `gui/screens/` sprawdza `tests/web/test_web_ekrany_tabela.py`.
 
-Kolejność `EKRANY` to kolejność nawigacji okna (grupa po grupie, liść po
-liściu). `tor` rozstrzyga WYŁĄCZNIE `web.ekrany.dostepny` przez
-`uslugi.ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)` (reguły 6 i 13) —
-napisy poniżej nie są porównywane z `cfg.rodzaj_ksiegi`.
+Etykieta, grupa i tor pozycji menu są w `uslugi.nawigacja.MENU`; tor rozstrzyga
+`uslugi.nawigacja.dostepny` (reguły 6 i 13).
 
 `etap` = etap wdrożenia, w którym ekran POJAWIA SIĘ na stronie ("1e", "2" …
 "5"). Ekrany z listą w 1e (`faktury_*`) dostają akcje w etapie — to
@@ -21,14 +19,6 @@ rozstrzygają mapy (`tests/web/mapa_pokrycia.py`), nie ta tabela.
 from __future__ import annotations
 
 from dataclasses import dataclass
-
-TOR_OBA = "oba"
-TOR_KPIR = "kpir"
-TOR_KSIEGI_HANDLOWE = "ksiegi_handlowe"
-#: Ekran PIT-u osoby fizycznej: tylko JDG. Spółka cywilna prowadzi KPiR, ale PIT płacą wspólnicy.
-TOR_JDG = "jdg"
-#: Ekran wspólników: tylko spółka cywilna.
-TOR_SPOLKA_CYWILNA = "sp_cywilna"
 
 # "w3": bramka TESTOWA e-Deklaracji na
 #: karcie Podatki (wysyłka, status, UPO). Etap otwarty: nie jest w
@@ -72,14 +62,9 @@ ETAPY_ZAMKNIETE.add("5c")
 @dataclass(frozen=True)
 class EkranGui:
     #: Nazwa pliku `gui/screens/<klucz>.py` — ten sam napis jest nazwą
-    #: modułu `web/trasy/<klucz>.py` i kluczem `Ekran.klucz`.
+    #: modułu `web/trasy/<klucz>.py` i kluczem `Ekran.klucz`. Etykieta, grupa
+    #: i tor pozycji menu są w `uslugi.nawigacja.MENU`.
     klucz: str
-    #: Klucz pozycji w `okno_glowne._GRUPY` (bywa inny niż nazwa pliku).
-    klucz_nawigacji: str
-    etykieta: str
-    #: Etykieta grupy nawigacji; pusty napis = pozycja najwyższego poziomu.
-    grupa: str
-    tor: str
     etap: str
     uwagi: str = ""
 
@@ -102,73 +87,62 @@ class ElementGui:
 
 
 EKRANY: tuple[EkranGui, ...] = (
-    EkranGui("pulpit", "pulpit", "Pulpit", "", TOR_OBA, "1e"),
-    EkranGui("skrzynka", "skrzynka", "Skrzynka pracy", "", TOR_OBA, "1e"),
-    EkranGui("dokumenty", "dokumenty", "Dokumenty miesiąca", "Dokumenty", TOR_OBA, "2"),
-    EkranGui("faktury_sprzedaz", "faktury_sprzedaz", "Faktury sprzedaży", "Dokumenty", TOR_OBA, "1e",
-             "lista w 1e; wystawianie, księgowanie i próby KSeF w etapie 2"),
-    EkranGui("faktury_zakup", "faktury_zakup", "Faktury zakupu", "Dokumenty", TOR_OBA, "1e",
-             "lista w 1e; pobranie z KSeF i księgowanie w etapie 2"),
-    EkranGui("faktury_zaliczkowe", "faktury_zaliczkowe", "Faktura zaliczkowa i rozliczeniowa", "Dokumenty", TOR_OBA, "2",
-             "ZAL i ROZ dla KPiR i spółki (dekret zaliczek w księgach spółki)"),
-    EkranGui("faktury_korekty", "faktury_korekty", "Korekta faktury", "Dokumenty", TOR_OBA, "2",
-             "korekta FV, ZAL i ROZ dla KPiR i spółki (storno i nowy dekret w księgach spółki)"),
-    EkranGui("bank", "bank", "Bank", "", TOR_OBA, "3"),
-    EkranGui("prognoza_gotowki", "prognoza_gotowki", "Prognoza gotówki", "", TOR_OBA, "3"),
-    EkranGui("kontrola_miesiaca", "kontrola", "Kontrola", "Rozliczenie miesiąca", TOR_OBA, "3"),
-    EkranGui("wyliczenia_miesiaca", "wyliczenia", "Wyliczenia", "Rozliczenie miesiąca", TOR_OBA, "3"),
-    EkranGui("wysylki_miesiaca", "wysylki", "Wysyłki", "Rozliczenie miesiąca", TOR_OBA, "3"),
-    EkranGui("platnosci_miesiaca", "platnosci", "Płatności", "Rozliczenie miesiąca", TOR_OBA, "3"),
-    EkranGui("podsumowanie_miesiaca", "podsumowanie_miesiaca", "Podsumowanie", "Rozliczenie miesiąca", TOR_JDG, "3"),
-    EkranGui("zamkniecie_krok7", "zamkniecie_krok7", "Zamknięcie", "Rozliczenie miesiąca", TOR_OBA, "3"),
-    EkranGui("ksiega", "ksiega", "KPiR", "Księgowość", TOR_KPIR, "1e"),
-    EkranGui("srodki_trwale", "srodki_trwale", "Środki trwałe", "Księgowość", TOR_OBA, "4"),
-    EkranGui("remanenty", "remanenty", "Remanenty", "Księgowość", TOR_KPIR, "4"),
-    EkranGui("ksiegi_plan_kont", "plan_kont", "Plan kont", "Księgowość", TOR_KSIEGI_HANDLOWE, "5"),
-    EkranGui("ksiegi_dziennik", "dziennik", "Dziennik", "Księgowość", TOR_KSIEGI_HANDLOWE, "5"),
-    EkranGui("ksiegi_obroty_salda", "obroty_salda", "Obroty i salda", "Księgowość", TOR_KSIEGI_HANDLOWE, "5"),
-    EkranGui("sprawozdanie", "sprawozdanie", "Sprawozdanie finansowe", "Księgowość", TOR_KSIEGI_HANDLOWE, "5"),
-    EkranGui("ksiegi_polityka", "polityka", "Polityka rachunkowości", "Księgowość", TOR_KSIEGI_HANDLOWE, "5"),
-    EkranGui("zamkniecia", "zamkniecia", "Zamknięcia", "Księgowość", TOR_OBA, "4"),
-    EkranGui("podatki", "podatki", "Podatki", "Podatki i deklaracje", TOR_JDG, "3"),
-    EkranGui("ryczalt", "ryczalt", "Ryczałt", "Podatki i deklaracje", TOR_JDG, "2"),
-    EkranGui("cit", "cit", "Podatek CIT", "Podatki i deklaracje", TOR_KSIEGI_HANDLOWE, "4"),
-    EkranGui("estonski", "estonski", "Estoński CIT", "Podatki i deklaracje", TOR_KSIEGI_HANDLOWE, "5e"),
-    EkranGui("jpk_kr_pd", "jpk_kr_pd", "JPK_KR_PD", "Podatki i deklaracje", TOR_KSIEGI_HANDLOWE, "4"),
-    EkranGui("podatki_lokalne", "podatki_lokalne", "Podatki lokalne", "Podatki i deklaracje", TOR_KPIR, "3"),
-    EkranGui(
-        "czynnosci_cywilnoprawne",
-        "czynnosci_cywilnoprawne",
-        "Czynności cywilnoprawne (PCC)",
-        "Podatki i deklaracje",
-        TOR_KPIR,
-        "3",
-    ),
-    EkranGui("vat_jpk", "vat_jpk", "VAT i JPK", "Podatki i deklaracje", TOR_OBA, "4"),
-    EkranGui("ile_odlozyc", "ile_odlozyc", "Ile odłożyć", "Podatki i deklaracje", TOR_OBA, "3"),
-    EkranGui("vat_ue", "vat_ue", "VAT-UE", "Podatki i deklaracje", TOR_OBA, "4"),
-    EkranGui("sme", "sme", "Zwolnienie SME", "Podatki i deklaracje", TOR_OBA, "5"),
-    EkranGui("oss", "oss", "OSS", "Podatki i deklaracje", TOR_OBA, "4"),
-    EkranGui("rozliczenie_roczne", "rozliczenie_roczne", "Rozliczenie roczne", "Podatki i deklaracje", TOR_JDG, "4"),
-    EkranGui("pit11_danina", "pit11_danina", "PIT-11 i danina", "Podatki i deklaracje", TOR_JDG, "4"),
-    EkranGui("kontrahenci", "kontrahenci", "Kontrahenci", "Kartoteki", TOR_OBA, "2"),
-    EkranGui("korespondencja_urzedu", "korespondencja_urzedu", "Korespondencja z urzędem", "Kartoteki", TOR_OBA, "5"),
-    EkranGui("rachunki_bankowe", "rachunki_bankowe", "Rachunki bankowe", "Kartoteki", TOR_OBA, "5"),
-    EkranGui("wspolnicy_spolki", "wspolnicy_spolki", "Wspólnicy spółki cywilnej", "Kartoteki", TOR_SPOLKA_CYWILNA, "5"),
-    EkranGui("profile_podatkowe", "profile_podatkowe", "Profile podatkowe", "Kartoteki", TOR_JDG, "5"),
-    EkranGui("postepowania_podatkowe", "postepowania_podatkowe", "Postępowania podatkowe", "Kartoteki", TOR_OBA, "5"),
-    EkranGui("profile_ubezpieczeniowe", "profile_ubezpieczeniowe", "Profile ubezpieczeniowe", "Kartoteki", TOR_JDG, "5"),
-    EkranGui("kartoteka_placowa", "kartoteka_placowa", "Osoby i umowy", "Kartoteki", TOR_OBA, "5"),
-    EkranGui("import_historii", "import_historii", "Import historii", "Kartoteki", TOR_OBA, "5"),
-    EkranGui("lista_plac", "lista_plac", "Lista płac", "Płace", TOR_OBA, "5b"),
-    EkranGui("dra_rca_platnika", "dra_rca_platnika", "DRA i RCA płatnika", "Płace", TOR_OBA, "5c"),
-    EkranGui("deklaracje_place", "deklaracje_place", "PIT-4R i PIT-11", "Płace", TOR_OBA, "5d"),
-    EkranGui("historia", "historia", "Historia", "", TOR_OBA, "1e"),
-    EkranGui("centrum_podmioty", "centrum_podmioty", "Podmioty", "Centrum systemu", TOR_OBA, "5"),
-    EkranGui("centrum_ustawienia_firmy", "centrum_ustawienia_firmy", "Ustawienia firmy", "Centrum systemu", TOR_OBA, "5"),
-    EkranGui("centrum_backup", "centrum_backup", "Backup", "Centrum systemu", TOR_OBA, "5"),
-    EkranGui("centrum_diagnostyka", "centrum_diagnostyka", "Diagnostyka", "Centrum systemu", TOR_OBA, "1e"),
-    EkranGui("ustawienia", "ustawienia", "Ustawienia", "Centrum systemu", TOR_OBA, "5"),
+    EkranGui("pulpit", "1e"),
+    EkranGui("skrzynka", "1e"),
+    EkranGui("dokumenty", "2"),
+    EkranGui("faktury_sprzedaz", "1e", "lista w 1e; wystawianie, księgowanie i próby KSeF w etapie 2"),
+    EkranGui("faktury_zakup", "1e", "lista w 1e; pobranie z KSeF i księgowanie w etapie 2"),
+    EkranGui("faktury_zaliczkowe", "2", "ZAL i ROZ dla KPiR i spółki (dekret zaliczek w księgach spółki)"),
+    EkranGui("faktury_korekty", "2", "korekta FV, ZAL i ROZ dla KPiR i spółki (storno i nowy dekret w księgach spółki)"),
+    EkranGui("bank", "3"),
+    EkranGui("prognoza_gotowki", "3"),
+    EkranGui("kontrola_miesiaca", "3"),
+    EkranGui("wyliczenia_miesiaca", "3"),
+    EkranGui("wysylki_miesiaca", "3"),
+    EkranGui("platnosci_miesiaca", "3"),
+    EkranGui("podsumowanie_miesiaca", "3"),
+    EkranGui("zamkniecie_krok7", "3"),
+    EkranGui("ksiega", "1e"),
+    EkranGui("srodki_trwale", "4"),
+    EkranGui("remanenty", "4"),
+    EkranGui("ksiegi_plan_kont", "5"),
+    EkranGui("ksiegi_dziennik", "5"),
+    EkranGui("ksiegi_obroty_salda", "5"),
+    EkranGui("sprawozdanie", "5"),
+    EkranGui("ksiegi_polityka", "5"),
+    EkranGui("zamkniecia", "4"),
+    EkranGui("podatki", "3"),
+    EkranGui("ryczalt", "2"),
+    EkranGui("cit", "4"),
+    EkranGui("estonski", "5e"),
+    EkranGui("jpk_kr_pd", "4"),
+    EkranGui("podatki_lokalne", "3"),
+    EkranGui("czynnosci_cywilnoprawne", "3"),
+    EkranGui("vat_jpk", "4"),
+    EkranGui("ile_odlozyc", "3"),
+    EkranGui("vat_ue", "4"),
+    EkranGui("sme", "5"),
+    EkranGui("oss", "4"),
+    EkranGui("rozliczenie_roczne", "4"),
+    EkranGui("pit11_danina", "4"),
+    EkranGui("kontrahenci", "2"),
+    EkranGui("korespondencja_urzedu", "5"),
+    EkranGui("rachunki_bankowe", "5"),
+    EkranGui("wspolnicy_spolki", "5"),
+    EkranGui("profile_podatkowe", "5"),
+    EkranGui("postepowania_podatkowe", "5"),
+    EkranGui("profile_ubezpieczeniowe", "5"),
+    EkranGui("kartoteka_placowa", "5"),
+    EkranGui("import_historii", "5"),
+    EkranGui("lista_plac", "5b"),
+    EkranGui("dra_rca_platnika", "5c"),
+    EkranGui("deklaracje_place", "5d"),
+    EkranGui("historia", "1e"),
+    EkranGui("centrum_podmioty", "5"),
+    EkranGui("centrum_ustawienia_firmy", "5"),
+    EkranGui("centrum_backup", "5"),
+    EkranGui("centrum_diagnostyka", "1e"),
+    EkranGui("ustawienia", "5"),
 )
 
 ELEMENTY: tuple[ElementGui, ...] = (

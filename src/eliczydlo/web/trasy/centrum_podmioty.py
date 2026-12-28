@@ -20,7 +20,7 @@ from fastapi.responses import RedirectResponse, Response
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.konta import magazyn
-from eliczydlo.web import ekrany_gui
+from eliczydlo.uslugi import nawigacja
 from eliczydlo.web.auth import sesje
 from eliczydlo.web.ekrany import Ekran, dostepny, otworz, strona_ekranu
 from eliczydlo.web.zaleznosci import baza_kont, cfg_podmiotu
@@ -37,7 +37,7 @@ def podmioty(request: Request) -> Response:
         opis_bazy = [
             ("Nazwa", opis.podmiot.nazwa),
             ("NIP", opis.podmiot.entity_id),
-            ("Księgi", "Księgi rachunkowe" if dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg) else "KPiR"),
+            ("Księgi", "Księgi rachunkowe" if dostepny(nawigacja.TOR_KSIEGI_HANDLOWE, kon.cfg) else "KPiR"),
             ("Rozmiar bazy", opis.rozmiar_bazy_tekst),
             ("Szybka kontrola bazy (bez indeksów)", opis.integralnosc),
             ("Migracje", f"{opis.migracje_zastosowane} z {opis.migracje_dostepne}"),

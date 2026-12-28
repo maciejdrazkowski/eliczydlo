@@ -34,21 +34,13 @@
     <a href="#" class="przycisk-ikony menu-zamknij" aria-label="Zamknij menu" data-menu-zamknij><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#zamknij"/></svg></a>
   </div>
   <div class="menu-lista">
-    {% for grupa in nawigacja %}
-    {% if grupa.etykieta %}<p class="menu-grupa">{{ grupa.etykieta }}</p>{% endif %}
     <ul>
-      {% for p in grupa.pozycje if p.klucz != klucz_stopki_menu %}
-      <li><a href="{{ p.sciezka }}?okres={{ okres_naglowka }}"{% if p.aktywna %} aria-current="page" class="aktywna"{% endif %} title="{{ p.etykieta }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#{{ p.ikona }}"/></svg><span class="menu-etykieta">{{ p.etykieta }}</span></a></li>
+      {% for p in nawigacja %}
+      <li><a href="{{ p.sciezka }}?okres={{ okres_naglowka }}"{% if p.aktywna %} aria-current="page" class="aktywna"{% endif %} title="{{ p.etykieta }}"><span class="menu-etykieta">{{ p.etykieta }}</span></a></li>
       {% endfor %}
     </ul>
-    {% endfor %}
   </div>
   <div class="menu-stopka">
-    <ul>
-      {% for grupa in nawigacja %}{% for p in grupa.pozycje if p.klucz == klucz_stopki_menu %}
-      <li><a href="{{ p.sciezka }}?okres={{ okres_naglowka }}"{% if p.aktywna %} aria-current="page" class="aktywna"{% endif %} title="{{ p.etykieta }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#{{ p.ikona }}"/></svg><span class="menu-etykieta">{{ p.etykieta }}</span></a></li>
-      {% endfor %}{% endfor %}
-    </ul>
     <form method="post" action="/wyloguj">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <button type="submit" class="menu-wyloguj" title="Wyloguj"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#wyloguj"/></svg><span class="menu-etykieta">Wyloguj</span></button>
@@ -83,6 +75,9 @@
   <div class="naglowek-strony">
     <div class="naglowek-tytul">
       <h1>{% block naglowek_tytul %}{{ self.tytul() }}{% endblock %}</h1>
+      {% if zakladki_aktywne|length > 1 %}
+      <nav class="zakladki" aria-label="Zakładki">{% for z in zakladki_aktywne %}<a href="{{ z.sciezka }}?okres={{ okres_naglowka }}"{% if z.aktywna %} aria-current="page" class="aktywna"{% endif %}>{{ z.etykieta }}</a>{% endfor %}</nav>
+      {% endif %}
       {% block podtytul %}{% endblock %}
     </div>
     <div class="naglowek-akcje">

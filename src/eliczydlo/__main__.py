@@ -110,7 +110,7 @@ def _kontekst(cfg: Konfiguracja, powod: str) -> Kontekst:
 # .wymagaj_ksiegi_handlowe`. Dyspozytor wie tylko jedno: które polecenie
 # należy do którego toru.
 #
-# Mapą jest filtr nawigacji okna (`gui.okno_glowne._GRUPY`, pole `ksiegi`
+# Mapą jest filtr nawigacji okna (`gui.uslugi.nawigacja.MENU`, pole `ksiegi`
 # pozycji — tabela), ale mapą, nie wyrocznią: wiersz
 # poleceń ma polecenia, których okno nie ma (eksporty), i odwrotnie.
 # Rozjazdy są wypisane przy listach niżej, każdy z powodem.

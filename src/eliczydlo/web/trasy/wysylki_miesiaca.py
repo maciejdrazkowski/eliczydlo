@@ -126,7 +126,7 @@ def wysylki(request: Request) -> Response:
         }
         if stan is not None:
             blokujace = tuple(p for p in stan.problemy if p.blokuje_wysylke)
-            odsylacze = Odsylacze(request, kon.cfg, okres, EKRAN.klucz)
+            odsylacze = Odsylacze(request, kon.cfg, kon.conn, okres, EKRAN.klucz)
             kontekst["kroki"] = kroki_jako_wiersze(stan, odsylacze)
             kontekst["blokady"] = problemy_jako_wiersze(blokujace, odsylacze)
             kontekst["cele_blokad"] = cele_blokad(blokujace, odsylacze)

@@ -13,7 +13,7 @@ prowadzącego księgi handlowe ekran pokazuje okres obrotowy: otwarcie,
 zamknięcie z pieczęcią i rozliczenie wyniku finansowego, wszystko przez
 te same funkcje co okno i CLI (`klienci/polecenia.py`). Miękkie domknięcie
 miesiąca spółki to krok 7 „Rozliczenie miesiąca”, etap. Akcje pieczęci
-miesiąca i roku dla spółki odpowiadają 404. Rozstrzyga `ekrany.dostepny`
+miesiąca i roku dla spółki odpowiadają 404. Rozstrzyga `uslugi.nawigacja.dostepny`
 (jeden predykat, reguła 6/13).
 
 Remanenty wpisuje się na ekranie „Remanenty” (`/remanenty`) — okno miało
@@ -33,7 +33,8 @@ from eliczydlo.bledy import KolejkaError, KsiegiError
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import kolejka
-from eliczydlo.web import ekrany_gui, operacje
+from eliczydlo.web import operacje
+from eliczydlo.uslugi import nawigacja
 from eliczydlo.web.ekrany import rok_domyslny_ekranu
 from eliczydlo.web.ekrany import (
     Ekran,
@@ -125,8 +126,8 @@ def _widok(
     wynik: dict[str, str] | None = None,
     okres_wycen: int | None = None,
 ) -> dict[str, Any]:
-    kpir = dostepny(ekrany_gui.TOR_KPIR, kon.cfg)
-    ksiegi = dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg)
+    kpir = dostepny(nawigacja.TOR_KPIR, kon.cfg)
+    ksiegi = dostepny(nawigacja.TOR_KSIEGI_HANDLOWE, kon.cfg)
     widok: dict[str, Any] = {
         "rok": str(rok),
         "lata": [str(r) for r in range(kon.rok_biezacy - 5, kon.rok_biezacy + 1)],
@@ -274,12 +275,12 @@ def _strona(
 
 
 def _tylko_kpir(kon: KontekstEkranu) -> None:
-    if not dostepny(ekrany_gui.TOR_KPIR, kon.cfg):
+    if not dostepny(nawigacja.TOR_KPIR, kon.cfg):
         raise HTTPException(status_code=404, detail="Pieczęć miesiąca i roku dotyczy toru KPiR.")
 
 
 def _tylko_ksiegi_handlowe(kon: KontekstEkranu) -> None:
-    if not dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg):
+    if not dostepny(nawigacja.TOR_KSIEGI_HANDLOWE, kon.cfg):
         raise HTTPException(status_code=404, detail="Okres obrotowy dotyczy ksiąg handlowych.")
 
 

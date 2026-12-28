@@ -13,6 +13,7 @@ dostają okres z formularza, który go jawnie niesie.
 from __future__ import annotations
 
 import re
+import sqlite3
 from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import Any, TypeVar
@@ -24,6 +25,7 @@ from fastapi.responses import Response
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.web.adres_okresu import dopisz_okres
 from eliczydlo.uslugi import okres as uslugi_okres
+from eliczydlo.uslugi import nawigacja
 from eliczydlo.web.formaty import ODMOWY_DOMENOWE, opis_odmowy
 from eliczydlo.web.strony import SZABLONY
 
@@ -90,26 +92,6 @@ _EKRANY_KROKOW = {
     6: "platnosci_miesiaca",
     7: "zamkniecie_krok7",
 }
-#: `Problem.cel_nawigacji` (etykieta z usług) → klucz ekranu strony. Cel bez
-#: wpisu albo bez ekranu w torze podmiotu zostaje zwykłym napisem, nie martwym
-#: odsyłaczem.
-_EKRANY_CELOW = {
-    "Bank": "bank",
-    "Centrum systemu": "centrum_diagnostyka",
-    "Dokumenty": "dokumenty",
-    "Dziennik": "ksiegi_dziennik",
-    "Faktury sprzedaży": "faktury_sprzedaz",
-    "Faktury zakupu": "faktury_zakup",
-    "Historia": "historia",
-    "Księgi": "ksiega",
-    "Księgi rachunkowe": "ksiegi_plan_kont",
-    "Podatki i deklaracje": "podatki",
-    "Rozliczenie roczne": "rozliczenie_roczne",
-    "Środki trwałe": "srodki_trwale",
-    "Ustawienia firmy": "centrum_ustawienia_firmy",
-    "Wysyłki": "wysylki_miesiaca",
-    "Zamknięcia": "zamkniecia",
-}
 #: Ekrany, które biorą okres z `?okres=` — odsyłacz niesie wybrany miesiąc.
 _RODZAJ_PRIORYTETU = {"Wysoki": "blad", "Średni": "uwaga", "Niski": "neutralny"}
 _RODZAJ_KROKU = {
@@ -127,9 +109,12 @@ class Odsylacze:
     adresu (`""`), więc szablon pokazuje zwykły napis zamiast odsyłacza do
     samego siebie albo do 404."""
 
-    def __init__(self, request: Request, cfg: Konfiguracja, okres: str, biezacy: str) -> None:
+    def __init__(
+        self, request: Request, cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, biezacy: str
+    ) -> None:
         self._request = request
         self._cfg = cfg
+        self._conn = conn
         self._okres = okres
         self._biezacy = biezacy
 
@@ -147,13 +132,17 @@ class Odsylacze:
     def krok(self, numer: int) -> str:
         return self._adres(_EKRANY_KROKOW[numer])
 
+    def _cel(self, etykieta: str) -> nawigacja.Cel | None:
+        return nawigacja.cel(self._cfg, self._conn, etykieta, okres=self._okres)
+
     def cel(self, etykieta: str) -> str:
-        klucz = _EKRANY_CELOW.get(etykieta)
-        return self._adres(klucz) if klucz else ""
+        cel = self._cel(etykieta)
+        return self._adres(cel.zakladka) if cel else ""
 
     def cel_tutaj(self, etykieta: str) -> bool:
         """Czy cel problemu to ekran, na którym jesteśmy (nie ma sensu go powtarzać)."""
-        return _EKRANY_CELOW.get(etykieta) == self._biezacy
+        cel = self._cel(etykieta)
+        return cel is not None and cel.zakladka == self._biezacy
 
 
 def problemy_jako_wiersze(problemy: Any, odsylacze: Odsylacze | None = None) -> list[dict[str, Any]]:

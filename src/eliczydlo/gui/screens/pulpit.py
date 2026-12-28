@@ -133,7 +133,7 @@ _KSIEGI_HANDLOWE = "ksiegi_handlowe"
 
 #: Siedem kroków rozliczenia miesiąca — i zarazem siedem
 #: EKRANÓW, które program już ma. To nie jest zbieg okoliczności ani
-#: dobrany przykład: `okno_glowne._GRUPY` ma dokładnie te klucze, a
+#: dobrany przykład: `uslugi.nawigacja.MENU` ma dokładnie te klucze, a
 #: `OknoGlowne` wiąże je z paskiem bocznym, więc kliknięcie kroku
 #: przełącza na ten ekran. Krok, dla którego nie byłoby ekranu, nie
 #: miałby tu czego robić.

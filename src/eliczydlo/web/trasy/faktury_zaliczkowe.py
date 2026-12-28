@@ -21,7 +21,7 @@ from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import rok_domyslny_ekranu
 from eliczydlo.web.ekrany import Ekran, dostepny, otworz, rok_z_napisu, sprawdz_potwierdzenie, strona_ekranu
-from eliczydlo.web.ekrany_gui import TOR_KPIR, TOR_KSIEGI_HANDLOWE
+from eliczydlo.uslugi.nawigacja import TOR_KPIR, TOR_KSIEGI_HANDLOWE
 from eliczydlo.web.formaty import ODMOWY_DOMENOWE, opis_odmowy
 from eliczydlo.web.okres_miesiaca import odpowiedz_wyniku
 from eliczydlo.web.srodowisko_ksef import srodowisko_ksef

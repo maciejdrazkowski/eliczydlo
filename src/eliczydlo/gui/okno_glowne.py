@@ -101,7 +101,6 @@ from eliczydlo.uslugi import okres as uslugi_okres
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import WatekZdalny
 from eliczydlo.uslugi import kpir as uslugi_kpir
-from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.uslugi.aktualizacje import WynikSprawdzenia
 from eliczydlo.uslugi.backup import ZrzutLokalny
 
@@ -218,11 +217,10 @@ class OknoGlowne(QMainWindow):
         # ODMAWIA dla configu bez `forma_prawna` — jedno miejsce odmowy
         # daje jeden komunikat zamiast kilku takich samych.
         self._rodzaj_ksiegi = cfg.rodzaj_ksiegi
-        kpir = self._rodzaj_ksiegi == KPIR
-        ksiegi_handlowe = self._rodzaj_ksiegi == KSIEGI_HANDLOWE
-        # Ekrany PIT-u osoby fizycznej i ekran wspólników pytają predykatów z usług, nie porównują formy.
-        jdg = uslugi_kpir.placi_pit_osoby_fizycznej(cfg)
-        spolka_cywilna = uslugi_spolka.jest_spolka_cywilna(cfg)
+
+        def _widoczny(klucz: str) -> bool:
+            """Czy ekran `klucz` jest w menu tego podmiotu: tor jego zakładki decyduje, czy go budować."""
+            return nawigacja.dostepny(nawigacja.tor_ekranu(klucz), cfg)
         forma_prawna = cfg.forma_prawna
 
         # Forma prawna do paska górnego (brama 6: „JDG i spółka pokazują
@@ -241,7 +239,7 @@ class OknoGlowne(QMainWindow):
         # ta sama, co przed część ekranów zleca pobranie już we
         # własnym konstruktorze, więc przestawienie ich zmieniałoby
         # kolejność zleceń w kolejce wątku roboczego.
-        self._ekran_ksiega = EkranKsiega() if kpir else None
+        self._ekran_ksiega = EkranKsiega() if _widoczny("ksiega") else None
         # Eksport księgi zapisuje serwer (tryb zdalny): panel pobiera plik do katalogu podręcznego.
         self._panel_eksportu_ksiegi: PanelPlikowSerwera | None = None
         if self._ekran_ksiega is not None:
@@ -258,14 +256,14 @@ class OknoGlowne(QMainWindow):
         self._ekran_wysylki_miesiaca = EkranWysylkiMiesiaca(cfg, watek, stan)
         self._ekran_platnosci_miesiaca = EkranPlatnosciMiesiaca(cfg, watek)
         self._ekran_podsumowanie_miesiaca = (
-            EkranPodsumowanieMiesiaca(cfg, watek) if jdg else None
+            EkranPodsumowanieMiesiaca(cfg, watek) if _widoczny("podsumowanie_miesiaca") else None
         )
         self._ekran_zamkniecie_krok7 = EkranZamkniecieKrok7(cfg, watek)
-        self._ekran_remanenty = EkranRemanenty(cfg, watek) if kpir else None
+        self._ekran_remanenty = EkranRemanenty(cfg, watek) if _widoczny("remanenty") else None
         self._ekran_rozliczenie_roczne = (
-            EkranRozliczenieRoczne(cfg, watek) if jdg else None
+            EkranRozliczenieRoczne(cfg, watek) if _widoczny("rozliczenie_roczne") else None
         )
-        self._ekran_pit11_danina = EkranPit11Danina(cfg, watek) if jdg else None
+        self._ekran_pit11_danina = EkranPit11Danina(cfg, watek) if _widoczny("pit11_danina") else None
         self._ekran_faktury = EkranFakturySprzedazy(cfg, watek, stan)
         self._ekran_faktury_zakupu = EkranFakturyZakupu(cfg, watek, stan)
         self._ekran_faktury_zaliczkowe = EkranFakturyZaliczkowej(cfg, watek, stan)
@@ -274,20 +272,20 @@ class OknoGlowne(QMainWindow):
         self._ekran_import_historii = EkranImportHistorii(cfg, watek)
         self._ekran_srodki_trwale = EkranSrodkiTrwale(cfg, watek)
         self._ekran_ile_odlozyc = EkranIleOdlozyc(cfg, watek)
-        self._ekran_podatki = EkranPodatki(cfg, watek, stan) if jdg else None
-        self._ekran_ryczalt = EkranRyczalt(cfg, watek, stan) if jdg else None
+        self._ekran_podatki = EkranPodatki(cfg, watek, stan) if _widoczny("podatki") else None
+        self._ekran_ryczalt = EkranRyczalt(cfg, watek, stan) if _widoczny("ryczalt") else None
         self._ekran_rachunki_bankowe = EkranRachunkiBankowe(cfg, watek)
         self._ekran_prognoza_gotowki = EkranPrognozaGotowki(cfg, watek)
         self._ekran_profile_podatkowe = (
-            EkranProfilePodatkowe(cfg, watek) if jdg else None
+            EkranProfilePodatkowe(cfg, watek) if _widoczny("profile_podatkowe") else None
         )
         self._ekran_postepowania_podatkowe = EkranPostepowanPodatkowych(cfg, watek)
         self._ekran_korespondencja_urzedu = EkranKorespondencjiUrzedu(cfg, watek)
         self._ekran_profile_ubezpieczeniowe = (
-            EkranProfileUbezpieczeniowe(cfg, watek) if jdg else None
+            EkranProfileUbezpieczeniowe(cfg, watek) if _widoczny("profile_ubezpieczeniowe") else None
         )
         self._ekran_wspolnicy_spolki = (
-            EkranWspolnicySpolki(cfg, watek) if spolka_cywilna else None
+            EkranWspolnicySpolki(cfg, watek) if _widoczny("wspolnicy_spolki") else None
         )
         self._ekran_kartoteka_placowa = EkranKartotekaPlacowa(cfg, watek)
         self._ekran_lista_plac = EkranListaPlac(cfg, watek)
@@ -310,22 +308,22 @@ class OknoGlowne(QMainWindow):
         # kolejność budowania to dwie różne rzeczy (patrz `_rozloz`), a
         # dopisanie ich tutaj zostawia kolejność zleceń podmiotu na KPiR
         # bit w bit taką, jaka była — czyli i jego kadry zrzutów też.
-        self._ekran_plan_kont = EkranPlanKont(cfg, watek) if ksiegi_handlowe else None
-        self._ekran_dziennik = EkranDziennik(cfg, watek) if ksiegi_handlowe else None
+        self._ekran_plan_kont = EkranPlanKont(cfg, watek) if _widoczny("ksiegi_plan_kont") else None
+        self._ekran_dziennik = EkranDziennik(cfg, watek) if _widoczny("ksiegi_dziennik") else None
         self._ekran_obroty_salda = (
-            EkranObrotySalda(cfg, watek) if ksiegi_handlowe else None
+            EkranObrotySalda(cfg, watek) if _widoczny("ksiegi_obroty_salda") else None
         )
         self._ekran_sprawozdanie = (
-            EkranSprawozdanie(cfg, watek) if ksiegi_handlowe else None
+            EkranSprawozdanie(cfg, watek) if _widoczny("sprawozdanie") else None
         )
         self._ekran_polityka = (
-            EkranPolityka(cfg, watek) if ksiegi_handlowe else None
+            EkranPolityka(cfg, watek) if _widoczny("ksiegi_polityka") else None
         )
-        self._ekran_cit = EkranCit(cfg, watek) if ksiegi_handlowe else None
-        self._ekran_estonski = EkranEstonski(cfg, watek) if ksiegi_handlowe else None
-        self._ekran_jpk_kr_pd = EkranJpkKrPd(cfg, watek) if ksiegi_handlowe else None
-        self._ekran_podatki_lokalne = EkranPodatkiLokalne(cfg, watek) if kpir else None
-        self._ekran_czynnosci_cywilnoprawne = EkranCzynnosciCywilnoprawne(cfg, watek) if kpir else None
+        self._ekran_cit = EkranCit(cfg, watek) if _widoczny("cit") else None
+        self._ekran_estonski = EkranEstonski(cfg, watek) if _widoczny("estonski") else None
+        self._ekran_jpk_kr_pd = EkranJpkKrPd(cfg, watek) if _widoczny("jpk_kr_pd") else None
+        self._ekran_podatki_lokalne = EkranPodatkiLokalne(cfg, watek) if _widoczny("podatki_lokalne") else None
+        self._ekran_czynnosci_cywilnoprawne = EkranCzynnosciCywilnoprawne(cfg, watek) if _widoczny("czynnosci_cywilnoprawne") else None
 
         # Klucz -> widget. Zastępuje dwudziestotrzygałęziowy łańcuch
         # `if nazwa == "..."`, który stał tu wcześniej: łańcuch dopasowywał
@@ -834,7 +832,7 @@ class OknoGlowne(QMainWindow):
         zdanie o braku kont — bo awatar w pasku górnym wygląda jak
         awatar zalogowanego użytkownika i to zdanie jest jedynym
         miejscem, gdzie program prostuje to wprost (patrz
-        `powloka.MenuUzytkownika`)."""
+        `powloka.MenuFirmy`)."""
         sciezka_config = self._cfg.sciezka_config
         return [
             ("Wersja", __version__),

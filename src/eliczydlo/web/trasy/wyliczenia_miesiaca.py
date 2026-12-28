@@ -67,7 +67,7 @@ def wyliczenia(request: Request) -> Response:
         }
         if stan is not None:
             krok = stan.kroki[_KROK - 1]
-            kontekst["kroki"] = kroki_jako_wiersze(stan, Odsylacze(request, kon.cfg, okres, EKRAN.klucz))
+            kontekst["kroki"] = kroki_jako_wiersze(stan, Odsylacze(request, kon.cfg, kon.conn, okres, EKRAN.klucz))
             if stan.poza_zakresem_ksiegi:
                 kontekst["baner"] = (
                     "Miesiąc poza zakresem prowadzonej księgi — rozliczenie zaczyna się "

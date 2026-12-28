@@ -1,6 +1,6 @@
 """Ekran „Podatek CIT” —
 widoczny wyłącznie dla podmiotu prowadzącego księgi handlowe (tor
-rozstrzyga rejestr ekranów przez `ekrany.dostepny`; dla JDG 404).
+rozstrzyga rejestr ekranów przez `uslugi.nawigacja.dostepny`; dla JDG 404).
 
 Ekran w większości do odczytu: kartoteka podatkowa i jej historia, ewidencja
 różnic, zaliczka CIT narastająco do wskazanego miesiąca i zestawienie

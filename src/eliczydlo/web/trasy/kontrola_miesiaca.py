@@ -51,7 +51,7 @@ def kontrola(request: Request) -> Response:
         }
         if stan is not None:
             problemy = stan.kroki[_KROK - 1].problemy
-            odsylacze = Odsylacze(request, kon.cfg, okres, EKRAN.klucz)
+            odsylacze = Odsylacze(request, kon.cfg, kon.conn, okres, EKRAN.klucz)
             kontekst.update(
                 stan={
                     "kroki": kroki_jako_wiersze(stan, odsylacze),

@@ -35,7 +35,8 @@ from eliczydlo.uslugi import kolejka
 from eliczydlo.uslugi.korekty_vat import OPCJE_ZWROTU, ZDANIE_BRAKU_TERMINOW_VAT26, zdanie_terminu_vat26
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe, tekst_vat_nie_dotyczy
 from eliczydlo.web.wgrywanie import wczytaj_plik
-from eliczydlo.web import ekrany, ekrany_gui, operacje
+from eliczydlo.web import ekrany, operacje
+from eliczydlo.uslugi import nawigacja
 from eliczydlo.web.ekrany import (
 
     Ekran,
@@ -247,7 +248,7 @@ def _widok(
         "wysylka_dotyczy": status in STATUSY_WYSYLKI,
         "nie_dotyczy_wysylki": tekst_vat_nie_dotyczy(kon.cfg),
         "brak_metody": "",
-        "pkpir": dostepny(ekrany_gui.TOR_KPIR, kon.cfg),
+        "pkpir": dostepny(nawigacja.TOR_KPIR, kon.cfg),
         "kolumny_sprzedazy": _KOLUMNY_SPRZEDAZY,
         "kolumny_zakupu": _KOLUMNY_ZAKUPU,
         "sprzedaz": [],
@@ -509,8 +510,8 @@ def _strona(
     widok["token_dane_nabycie"] = operacje.nowy_token()
     widok["zrodla_proporcji"] = list(polecenia.OPISY_ZRODEL_PROPORCJI.items())
     widok["zwroty"] = _ZWROTY_WIDOK
-    # Tor ksiąg handlowych: jedyny predykat toru strony (`web.ekrany.dostepny`).
-    if dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg):
+    # Tor ksiąg handlowych: jedyny predykat toru strony (`uslugi.nawigacja.dostepny`).
+    if dostepny(nawigacja.TOR_KSIEGI_HANDLOWE, kon.cfg):
         widok["kartoteka_spolki"] = _kartoteka_spolki(kon)
     return strona_ekranu(
         request,
@@ -1155,7 +1156,7 @@ def zwiazek_zakupu(
 def generuj_pkpir(request: Request, token_operacji: str = Form(""), rok: str = Form("")) -> Response:
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
-        if not dostepny(ekrany_gui.TOR_KPIR, kon.cfg):
+        if not dostepny(nawigacja.TOR_KPIR, kon.cfg):
             raise HTTPException(status_code=404, detail="JPK_PKPiR dotyczy toru KPiR.")
         rok_i = rok_z_napisu(rok, ekrany.rok_domyslny_ekranu(request, kon))
         return _plik_albo_blad(
