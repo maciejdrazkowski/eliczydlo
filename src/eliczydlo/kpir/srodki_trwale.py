@@ -2752,6 +2752,8 @@ class KartaSkladnikaMajatku:
     stawka_amortyzacji_roczna_tekst: str
     kst: str
     kst_nazwa_grupy: str | None
+    #: Liczba rat z planu w programie. Odpisy sprzed programu nie są ratami planu, więc nie wchodzą do tej liczby
+    #: (zobacz `odpisy_przed_programem_tekst` i `odpisy_przed_programem_do`).
     okres_amortyzacji_rat: int
     odpis_miesieczny_tekst: str
     #: 'RRRR-MM' — kartoteka operuje miesiącami, bo miesiącami operuje
@@ -2759,6 +2761,10 @@ class KartaSkladnikaMajatku:
     #: program nie zna i nie zgaduje.
     miesiac_pierwszego_odpisu: str
     miesiac_ostatniego_odpisu: str | None
+    #: Kwota odpisów z lat sprzed prowadzenia KPiR w programie, jako napis, albo `None`, gdy takich odpisów nie ma.
+    odpisy_przed_programem_tekst: str | None
+    #: Ostatni miesiąc (RRRR-MM), który obejmują odpisy sprzed programu, albo `None`.
+    odpisy_przed_programem_do: str | None
     dokument_przyjecia: str | None
     sposob_nabycia: str | None
     lokalizacja: str | None
@@ -2821,6 +2827,11 @@ def karta_skladnika(
             )
         ),
         miesiac_ostatniego_odpisu=plan[-1].miesiac if plan else None,
+        odpisy_przed_programem_tekst=(
+            None if srodek["odpisy_przed_programem"] is None
+            else str(Decimal(srodek["odpisy_przed_programem"]).quantize(Decimal("0.01")))
+        ),
+        odpisy_przed_programem_do=srodek["odpisy_przed_programem_do"],
         dokument_przyjecia=srodek["dokument_przyjecia"],
         sposob_nabycia=srodek["sposob_nabycia"],
         lokalizacja=srodek["lokalizacja"],
