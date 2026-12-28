@@ -60,6 +60,7 @@ _ZLE_WARTOSCI = [
     (["jpk", "wyslij", "--okres", "2026-13"], "2026-13"),
     (["jpk", "wyslij-v7k", "--okres", "2026-13"], "2026-13"),
     (["bank", "propozycje", "decyzje", "--okres", "2026-13"], "2026-13"),
+    (["kpir", "remanent-miesieczny-wycofaj", "--miesiac", "2026-13", "--potwierdzam"], "2026-13"),
     (
         ["ksiegi", "okres", "otworz", "--nazwa", "Test", "--od", "2027-05-01", "--do", "2027-01-01"],
         "kończy się",
