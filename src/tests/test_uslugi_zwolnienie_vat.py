@@ -20,7 +20,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from eliczydlo.bledy import FakturyError
+from eliczydlo.bledy import FakturyError, PodatkiError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.podatki import profil as podatki_profil
@@ -412,6 +412,19 @@ def test_firma_zaczeta_pozniej_nie_ma_licznika_za_rok_sprzed_startu(conn, tmp_pa
     assert zwolnienie_vat.licznik(cfg, conn, rok=2026, dzisiaj=date(2026, 12, 10)) is None
     wynik = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 12, 10))
     assert not [p for p in wynik.pozycje if p.identyfikator == "vat-limit:2026"]
+
+
+def test_licznik_roku_sprzed_startu_bez_stawek_zglasza_brak(conn, tmp_path: Path):
+    """Działalność ruszyła 1.01.2026, a licznik pyta o 2025, którego stawek program nie ma. Start po tym roku nie
+    usprawiedliwia odmowy: brak stawek ma dojść do wołającego jako `podatki.brak_stawek_dla_roku`, żeby skrzynka
+    zgłosiła błąd źródła. Przed poprawką licznik zwracał `None` jeszcze przed czytaniem stawek, więc nic nie padało."""
+    _profil_zwolniony(conn)
+    cfg = _cfg(tmp_path)
+
+    with pytest.raises(PodatkiError) as blad:
+        zwolnienie_vat.licznik(cfg, conn, rok=2025, dzisiaj=DZISIAJ)
+
+    assert blad.value.kod == "podatki.brak_stawek_dla_roku"
 
 
 def test_skrzynka_nie_pokazuje_limitu_cynnemu_i_pod_progiem(conn, tmp_path: Path):
