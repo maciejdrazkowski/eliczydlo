@@ -3765,7 +3765,7 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
         kod_swiadczenia, rodzaj_opieki, inni_czlonkowie_moga_opiekowac, dziecko_do_2_lat, na_dzien=okres_od
     )
     if kod_swiadczenia == "319":
-        _sprawdz_brak_wniosku_przy_319(conn, umowa_id, okres_od)
+        _sprawdz_brak_wniosku_przy_319(conn, umowa.ubezpieczony_id, okres_od)
     # Stopa i wariant sprawdzają się przed każdym zapisem: brak wariantu przy 311 i 319 to odmowa także
     # wtedy, gdy ZUS wypłaca zasiłek i kwoty nie liczymy.
     stopa = place_zasilki.stopa_zasilku(kod_swiadczenia, wariant_wniosku, przyczyna_100, na_dzien=okres_od)
@@ -3783,11 +3783,9 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
     )
     wniosek_30a, porod = _sprawdz_wniosek_30a(wariant_wniosku, wniosek_30a_data_tekst, data_porodu_tekst)
     if kod_swiadczenia == "311":
-        _sprawdz_wniosek_przy_311(conn, umowa_id, porod, okres_od, pola_macierzynskiego.wyrownanie_do_100)
+        _sprawdz_wniosek_przy_311(conn, umowa.ubezpieczony_id, porod, okres_od, pola_macierzynskiego.wyrownanie_do_100)
     place_zasilki.sprawdz_pola_macierzynskiego(kod_swiadczenia, wariant_wniosku, dni_zasilku, pola_macierzynskiego)
     wyrownanie_kandydaci: list[tuple[int, Decimal, int, Decimal]] = []
-    if kod_swiadczenia == "311" and pola_macierzynskiego.wyrownanie_do_100:
-        wyrownanie_kandydaci = _sprawdz_wyrownanie_macierzynskiego(conn, umowa_id, porod, okres_od)
     if kod_swiadczenia == "312" and rodzaj_opieki is not None:
         _sprawdz_limit_opieki(conn, umowa.ubezpieczony_id, rodzaj_opieki, okres_od, okres_do)
     zgloszonych, podstawa_liczby = _liczba_do_art_61_ust_2(conn, pierwszy.year)
@@ -3900,6 +3898,9 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
             kod="place.zasilek",
         )
     with operacja(conn, kontekst), transakcja(conn):
+        # Kandydaci wyrównania liczą się przed wpisem tego zasiłku, bo jego własny wiersz 311 nie może wejść do wniosku.
+        if kod_swiadczenia == "311" and pola_macierzynskiego.wyrownanie_do_100:
+            wyrownanie_kandydaci = _sprawdz_wyrownanie_macierzynskiego(conn, umowa.ubezpieczony_id, porod, okres_od)
         id_nowy = place_zasilek_zus.wstaw(
             conn,
             umowa_id=umowa_id,
@@ -4004,7 +4005,13 @@ def zloz_wniosek_wyrownania_macierzynskiego(
             "Wyrównanie do 100 % dotyczy pracownika z umową o pracę. Zleceniobiorca i członek zarządu nie mają tej ścieżki.",
             kod="place.nieobecnosci",
         )
-    pierwszy, _ = kartoteka.granice_miesiaca(miesiac_naleznosci)
+    pierwszy, ostatni = kartoteka.granice_miesiaca(miesiac_naleznosci)
+    if umowa.obowiazuje_od > ostatni or (umowa.obowiazuje_do is not None and umowa.obowiazuje_do < pierwszy):
+        raise NieprawidloweDaneError(
+            f"Umowa nr {umowa_id} nie obejmuje żadnego dnia miesiąca {miesiac_naleznosci}: wskaż umowę "
+            "obowiązującą w tym miesiącu.",
+            kod="place.nieobecnosci",
+        )
     porod = _data(data_porodu_tekst, "Data porodu")
     zgloszonych, _ = _liczba_do_art_61_ust_2(conn, pierwszy.year)
     if not place_zasilki.platnik_wyplaca_zasilki(zgloszonych, na_dzien=pierwszy):
@@ -4012,7 +4019,6 @@ def zloz_wniosek_wyrownania_macierzynskiego(
             "Wyrównanie do 100 % wypłaca płatnik, a zasiłki za ten rok wypłaca ZUS: wniosku nie ma gdzie wpisać.",
             kod="place.nieobecnosci",
         )
-    kandydaci = _sprawdz_wyrownanie_macierzynskiego(conn, umowa_id, porod, pierwszy)
     if lista_plac.umowa_ma_pozycje_w_miesiacu(conn, umowa_id, miesiac_naleznosci):
         raise NieprawidloweDaneError(
             f"Umowa nr {umowa_id} ma już pozycję na liście za {miesiac_naleznosci}, policzoną bez wyrównania. "
@@ -4027,6 +4033,9 @@ def zloz_wniosek_wyrownania_macierzynskiego(
             kod="place.zasilek",
         )
     with operacja(conn, kontekst), transakcja(conn):
+        # Odmowa za poród i kandydaci liczą się w tej samej transakcji co zapis wniosku, więc dwa równoległe wnioski
+        # za ten sam poród nie przejdą oba.
+        kandydaci = _sprawdz_wyrownanie_macierzynskiego(conn, umowa.ubezpieczony_id, porod, pierwszy)
         id_wniosku = _zapisz_wyrownanie(
             conn,
             umowa_id=umowa_id,
@@ -4370,16 +4379,16 @@ def _zapisz_wyrownanie(
         kwota = place_zasilki.kwota_wyrownania_macierzynskiego(podstawa, dni, pobrana, na_dzien=na_dzien)
         conn.execute(
             "UPDATE nieobecnosc_zus_rsa SET wyrownanie_macierzynskiego = ?, "
-            "wyrownanie_miesiac_naleznosci = ? WHERE id = ?",
-            (str(kwota), miesiac_naleznosci, id_wyrownywanego),
+            "wyrownanie_miesiac_naleznosci = ?, wniosek_id = ? WHERE id = ?",
+            (str(kwota), miesiac_naleznosci, id_wniosku, id_wyrownywanego),
         )
     return id_wniosku
 
 
-def _sprawdz_brak_wniosku_przy_319(conn: sqlite3.Connection, umowa_id: int, okres_od: date) -> None:
+def _sprawdz_brak_wniosku_przy_319(conn: sqlite3.Connection, ubezpieczony_id: int, okres_od: date) -> None:
     """Art. 31 ust. 4: wyrównanie przysługuje, gdy w pierwszym roku życia dziecka nie wykorzystano ani jednego dnia
     zasiłku za urlop rodzicielski. Zasiłek 319 w tym roku po złożonym wniosku wyklucza wyrównanie, więc odmawia."""
-    for wniosek in place_zasilek_zus.wnioski_umowy(conn, umowa_id):
+    for wniosek in place_zasilek_zus.wnioski_osoby(conn, ubezpieczony_id):
         koniec_roku = place_zasilki.koniec_pierwszego_roku_zycia(wniosek.data_porodu)
         if wniosek.data_porodu <= okres_od < koniec_roku:
             raise NieprawidloweDaneError(
@@ -4391,14 +4400,18 @@ def _sprawdz_brak_wniosku_przy_319(conn: sqlite3.Connection, umowa_id: int, okre
 
 
 def _sprawdz_wniosek_przy_311(
-    conn: sqlite3.Connection, umowa_id: int, data_porodu: date | None, okres_od: date, wyrownanie_do_100: bool | None
+    conn: sqlite3.Connection,
+    ubezpieczony_id: int,
+    data_porodu: date | None,
+    okres_od: date,
+    wyrownanie_do_100: bool | None,
 ) -> None:
     """Zasiłek 311 z pierwszego roku życia dodany po wniosku o wyrównanie za ten poród nie dostaje wyrównania: wniosek
     wyrównuje tylko zasiłki, które były w programie w chwili złożenia. Odmawia przed zapisem, z drogą. Wpis z flagą
     wniosku ma własną odmowę (`_sprawdz_wyrownanie_macierzynskiego`), a zasiłek po pierwszym roku nie należy do wniosku."""
     if data_porodu is None or wyrownanie_do_100:
         return
-    wniosek = place_zasilek_zus.wniosek_dla_porodu(conn, umowa_id, data_porodu)
+    wniosek = place_zasilek_zus.wniosek_dla_porodu(conn, ubezpieczony_id, data_porodu)
     if wniosek is None or not data_porodu <= okres_od < place_zasilki.koniec_pierwszego_roku_zycia(data_porodu):
         return
     if wniosek.zasilek_id is None:
@@ -4417,11 +4430,12 @@ def _sprawdz_wniosek_przy_311(
 
 
 def _sprawdz_wyrownanie_macierzynskiego(
-    conn: sqlite3.Connection, umowa_id: int, data_porodu: date | None, okres_od: date
+    conn: sqlite3.Connection, ubezpieczony_id: int, data_porodu: date | None, okres_od: date
 ) -> list[tuple[int, Decimal, int, Decimal]]:
     """Art. 31 ust. 4: wyrównanie do 100 % płaci się na wniosek po pierwszym roku życia dziecka, gdy w tym roku nie
     wykorzystano ani jednego dnia zasiłku za urlop rodzicielski (319). Wcześniej program odmawia, nie wypłaca z góry.
-    Wniosek wpisany z zasiłkiem `okres_od` wyrównuje zasiłki 311 w wariancie 81,5 % z pierwszego roku tej umowy, które
+    Przepis dotyczy osoby: 319 i zasiłki 311 szuka się na wszystkich umów tej osoby, a wniosek za ten poród też po osobie.
+    Wniosek wpisany z zasiłkiem `okres_od` wyrównuje zasiłki 311 w wariancie 81,5 % z pierwszego roku, które
     nie mają jeszcze wyrównania. Zwraca je jako (id, podstawa, dni, pobrana); zasiłki bez nadpłaty (pobrana kwota nie
     niższa niż 100 % podstawy za te dni) odpadają, bo zerowy wiersz blokowałby DRA."""
     if data_porodu is None:
@@ -4433,28 +4447,31 @@ def _sprawdz_wyrownanie_macierzynskiego(
             f"{koniec_roku.isoformat()}. Wcześniej program odmawia.",
             kod="place.nieobecnosci",
         )
-    if place_zasilek_zus.wniosek_dla_porodu(conn, umowa_id, data_porodu) is not None:
+    if place_zasilek_zus.wniosek_dla_porodu(conn, ubezpieczony_id, data_porodu) is not None:
         raise NieprawidloweDaneError(
             "Wniosek o wyrównanie do 100 % za ten poród jest już złożony. Drugi wniosek wyrównałby te same zasiłki "
             "po raz drugi.",
             kod="place.nieobecnosci",
         )
     wziete = conn.execute(
-        "SELECT COUNT(*) FROM nieobecnosc_zus_rsa WHERE umowa_placowa_id = ? AND kod_swiadczenia = '319' "
-        "AND okres_od >= ? AND okres_od < ?",
-        (umowa_id, data_porodu.isoformat(), koniec_roku.isoformat()),
+        "SELECT COUNT(*) FROM nieobecnosc_zus_rsa AS z JOIN umowa_placowa AS u ON u.id = z.umowa_placowa_id "
+        "WHERE u.ubezpieczony_id = ? AND z.kod_swiadczenia = '319' "
+        "AND z.okres_od >= ? AND z.okres_od < ?",
+        (ubezpieczony_id, data_porodu.isoformat(), koniec_roku.isoformat()),
     ).fetchone()[0]
     if wziete:
         raise NieprawidloweDaneError(
-            "W pierwszym roku życia dziecka wykorzystano zasiłek za urlop rodzicielski (319): wyrównanie do 100 % "
-            "nie przysługuje (art. 31 ust. 4).",
+            "W pierwszym roku życia dziecka wykorzystano zasiłek za urlop rodzicielski (319, art. 31 ust. 4): "
+            "wyrównanie do 100 % nie przysługuje.",
             kod="place.nieobecnosci",
         )
     wiersze = conn.execute(
-        "SELECT id, podstawa_wymiaru, liczba_dni, kwota FROM nieobecnosc_zus_rsa "
-        "WHERE umowa_placowa_id = ? AND kod_swiadczenia = '311' AND wariant_wniosku = 'art_30a' "
-        "AND data_porodu = ? AND okres_od >= ? AND okres_od < ? AND wyrownanie_macierzynskiego IS NULL ORDER BY id",
-        (umowa_id, data_porodu.isoformat(), data_porodu.isoformat(), koniec_roku.isoformat()),
+        "SELECT z.id, z.podstawa_wymiaru, z.liczba_dni, z.kwota FROM nieobecnosc_zus_rsa AS z "
+        "JOIN umowa_placowa AS u ON u.id = z.umowa_placowa_id "
+        "WHERE u.ubezpieczony_id = ? AND z.kod_swiadczenia = '311' AND z.wariant_wniosku = 'art_30a' "
+        "AND z.data_porodu = ? AND z.okres_od >= ? AND z.okres_od < ? "
+        "AND z.wyrownanie_macierzynskiego IS NULL ORDER BY z.id",
+        (ubezpieczony_id, data_porodu.isoformat(), data_porodu.isoformat(), koniec_roku.isoformat()),
     ).fetchall()
     if not wiersze:
         raise NieprawidloweDaneError(
@@ -4600,10 +4617,13 @@ def _powod_usuniecia_zasilku(
         powod = _powod_pozycji_z_zasilkiem(conn, zasilek)
         if powod:
             return powod
-    if zasilek.wyrownanie_miesiac_naleznosci is not None:
-        powod = _powod_zmiany_wyrownania(conn, zasilek.umowa_id, zasilek.wyrownanie_miesiac_naleznosci)
-        if powod:
-            return powod
+    if zasilek.wniosek_id is not None:
+        # Wyrównanie na wierszu liczy się wobec umowy wniosku, który go objął, bo ta umowa może być inna niż wiersza.
+        objety = place_zasilek_zus.odczytaj_wniosek(conn, zasilek.wniosek_id)
+        if objety is not None:
+            powod = _powod_zmiany_wyrownania(conn, objety.umowa_id, objety.miesiac_naleznosci)
+            if powod:
+                return powod
     wniosek = place_zasilek_zus.wniosek_z_wpisu(conn, zasilek.id)
     if wniosek is not None:
         return _powod_zmiany_wyrownania(conn, wniosek.umowa_id, wniosek.miesiac_naleznosci)
@@ -6062,12 +6082,7 @@ def usun_nieobecnosc_zus_rsa(
     with operacja(conn, kontekst), transakcja(conn):
         if wniosek is not None:
             # Wpis, z którym zapisano wniosek, cofa wyrównanie: zdejmuje je z zasiłków, które wniosek objął.
-            place_zasilek_zus.wyczysc_wyrownanie(
-                conn,
-                umowa_id=wniosek.umowa_id,
-                miesiac_naleznosci=wniosek.miesiac_naleznosci,
-                data_porodu=wniosek.data_porodu,
-            )
+            place_zasilek_zus.wyczysc_wyrownanie(conn, wniosek_id=wniosek.id)
             place_zasilek_zus.usun_wniosek(conn, wniosek.id)
         place_zasilek_zus.usun(conn, nieobecnosc_id)
         dziennik.zapisz(
@@ -6116,12 +6131,7 @@ def usun_wniosek_wyrownania(
     if powod:
         raise NieprawidloweDaneError(powod, kod="place.zasilek")
     with operacja(conn, kontekst), transakcja(conn):
-        place_zasilek_zus.wyczysc_wyrownanie(
-            conn,
-            umowa_id=wniosek.umowa_id,
-            miesiac_naleznosci=wniosek.miesiac_naleznosci,
-            data_porodu=wniosek.data_porodu,
-        )
+        place_zasilek_zus.wyczysc_wyrownanie(conn, wniosek_id=wniosek.id)
         place_zasilek_zus.usun_wniosek(conn, wniosek.id)
         dziennik.zapisz(
             conn,
