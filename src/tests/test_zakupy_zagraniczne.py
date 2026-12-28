@@ -2260,3 +2260,26 @@ def test_naglowek_csv_sprzedazy_ma_k25_do_k32_i_import_ue_w_k29_k30(cfg, conn, t
     assert len(wiersze) == 1
     assert (wiersze[0]["k_27"], wiersze[0]["k_28"]) == ("", "")
     assert (wiersze[0]["k_29"], wiersze[0]["k_30"]) == ("1000.00", "230.00")
+
+
+def test_wycofanie_importu_z_zywa_nota_to_odmowa_bez_zapisu(cfg, conn):
+    """Import UE 1000,00 zł netto, VAT 230,00 zł (23 %), pełne odliczenie. Nota −200,00 zł: K_29 = −200,00, K_30 = −46,00
+    (ręcznie: 23 % z 200,00). Wycofanie pierwotnej przy żywej nocie zostawiłoby samą notę w rejestrze i w JPK,
+    więc program odmawia przed zapisem i nic nie zmienia w bazie."""
+    oznacz_profil_vat(conn, status_vat="czynny")
+    pierwotna = _dodaj(cfg, conn, ("2026-09-08", "DA-1000-N", _DOSTAWCA_A, "PLN", "1000.00", None, None, "1000.00", "230.00"))
+    _korekta_importu(cfg, conn, pierwotna.faktura_zakupu_id, data_przyczyny=date(2026, 9, 8))
+    faktur_przed = conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0]
+    wierszy_przed = conn.execute("SELECT COUNT(*) FROM rejestr_vat_import_uslug").fetchone()[0]
+
+    with pytest.raises(NieprawidloweDaneError):
+        uslugi_rejestr_vat.wycofaj_zakup_poza_ksef(
+            cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=pierwotna.faktura_zakupu_id,
+            data_storna="2026-09-20", powod="pomyłka w kwocie", rodzaj=uslugi_rejestr_vat.RODZAJ_IMPORT_USLUG,
+        )
+
+    assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == faktur_przed
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_import_uslug").fetchone()[0] == wierszy_przed
+    assert conn.execute(
+        "SELECT anulowany_powod FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ?", (pierwotna.faktura_zakupu_id,)
+    ).fetchone()[0] is None
