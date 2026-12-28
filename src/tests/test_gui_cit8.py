@@ -403,6 +403,34 @@ def test_udany_eksport_z_okna_zapisuje_plik_i_pokazuje_wydruk(
     assert panel._wydruk.toPlainText() == polecenia.wydruk_kontrolny_cit8(_wynik_atrapy(plik, 2026))
 
 
+def test_odliczenie_straty_po_eksporcie_zdejmuje_wydruk_i_plik(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+):
+    # Odliczenie zmienia dane zeznania, więc wydruk i przycisk pliku z eksportu nie mogą zostać na ekranie,
+    # a komunikat każe zapisać plik ponownie. Dziś: po zapisie odliczenia wydruk i przycisk pliku zostają.
+    cfg, _watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
+    monkeypatch.setattr(polecenia, "zapisz_xml_cit8", _atrapa_eksportu([]))
+    panel._rok_straty.setValue(2026)
+    panel._kwota_straty.setText("100000,00")
+    with pomost_zadan.czekaj_na(qtbot, _POL_STRATA, timeout=10000):
+        panel._zapisz_strate()
+    panel._rok.setValue(2027)
+    with pomost_zadan.czekaj_na(qtbot, _POL_PLIK, timeout=10000):
+        panel._zapisz_plik()
+    qtbot.waitUntil(lambda: panel._komunikat.text().startswith("Plik zapisany"), timeout=10000)
+    assert panel._wydruk.toPlainText() != ""
+    assert panel._otworz_plik._sciezka is not None
+
+    panel._strata_odliczenia.setValue(2026)
+    panel._kwota_odliczenia.setText("50000,00")
+    with pomost_zadan.czekaj_na(qtbot, _POL_ODLICZENIE, timeout=10000):
+        panel._zapisz_odliczenie()
+
+    assert panel._wydruk.toPlainText() == ""
+    assert panel._otworz_plik._sciezka is None
+    assert "ponownie" in panel._komunikat.text()
+
+
 def test_plik_za_rok_juz_jest_pyta_i_zastepuje_po_zgodzie(qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch):
     cfg, _watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
     plik = cfg.sciezka("eksport") / "2026-cit8.xml"
