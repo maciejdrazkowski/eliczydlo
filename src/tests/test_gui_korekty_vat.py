@@ -639,6 +639,39 @@ def test_zmiana_na_tak_z_proporcja_czesciowa_daje_10_lat_i_harmonogram_k44(
     assert panel._przycisk_harmonogram.isEnabled()
 
 
+def test_odnotowanie_vat26_w_terminie_pokazuje_potwierdzenie(qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch):
+    """Udane odnotowanie daty złożenia w terminie: wynik w oknie to potwierdzenie z numerem i datą, a nie pusty napis.
+    Zegar 20.04.2026 (przed terminem 27.04.2026), data złożenia 20.03.2026, więc zdanie o skutku nie wraca.
+
+    Przed poprawką usługa zwraca pusty napis, a okno wpisuje go do pola wyniku, więc użytkownik nie wie, czy zapisano."""
+    monkeypatch.setattr(zegar, "teraz", lambda: datetime(2026, 4, 20, 10, 0).astimezone())
+    cfg, sciezka_bazy = _podmiot(tmp_path)
+    conn = db.polacz(sciezka_bazy)
+    try:
+        oznacz_profil_vat(conn)
+        faktura = _dodaj_fakture_zakupu(
+            conn, nr_ksef="9999999999-20260310-ABCDEF000501-A1", netto="1000.00", vat="230.00",
+            data="2026-03-10", przyjecie_ksef="2026-03-10",
+        )
+        korekty_vat.wejscie_pojazdu(
+            conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="wydatek", udzial_procent=100,
+            ewidencja_przebiegu=True, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
+        )
+    finally:
+        conn.close()
+    watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
+    panel = PanelKorektVat(cfg, watek)
+    qtbot.addWidget(panel)
+
+    panel._vat26_numer.setText("WA00001")
+    panel._vat26_data.setText("2026-03-20")
+    panel._przycisk_vat26.click()
+
+    qtbot.waitUntil(lambda: panel._wynik.text().startswith("Odnotowano"), timeout=5000)
+    assert panel._wynik.text() == "Odnotowano złożenie VAT-26 za pojazd WA00001 z 2026-03-20."
+    assert panel._przycisk_vat26.isEnabled()
+
+
 def test_odnotowanie_vat26_po_odmowie_odblokowuje_przycisk(qtbot, tmp_path, pomost_zadan, zamknij_watek):
     # Pojazdu o tym numerze nie ma w rejestrze VAT: usługa odmawia przed zapisem, a odmowa idzie przez router_bledow
     # do panelu, który odblokowuje przycisk. Data 20.03.2026 jest przeszła, więc odmowa dotyczy numeru, nie daty.
