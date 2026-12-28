@@ -6336,6 +6336,9 @@ def _pozycje_ioss(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzy
         return ()
     pozycje: list[PozycjaSkrzynki] = []
     for rok, miesiac in _zakonczone_miesiace_od(zgloszenie.data_zgloszenia, dzisiaj):
+        # Po miesiącu zakończenia identyfikacji nie ma deklaracji (art. 138g ust. 1): pozycji nie dokładamy.
+        if zgloszenie.data_zakonczenia is not None and oss_model.koniec_miesiaca(rok, miesiac) > zgloszenie.data_zakonczenia:
+            continue
         okres = f"{rok:04d}-{miesiac:02d}"
         if uslugi_zlozenia.czy_zlozono(conn, kanal="inny", rodzaj="VIOSS-DO", okres=okres):
             continue

@@ -928,6 +928,12 @@ def _sprawdz_okres_zapisu(conn: sqlite3.Connection, rok: int, miesiac: int) -> N
             "(art. 138e ustawy o VAT). Zgłoś IOSS poleceniem `oss ioss-zgloszenie`.",
             kod="ioss.brak_zgloszenia",
         )
+    if zgloszenie.data_zakonczenia is not None and koniec_miesiaca(rok, miesiac) > zgloszenie.data_zakonczenia:
+        raise OssError(
+            f"Miesiąc {miesiac:02d}.{rok} jest po zakończeniu identyfikacji IOSS ({zgloszenie.data_zakonczenia.isoformat()}): "
+            "deklaracji za ten miesiąc nie ma.",
+            kod="ioss.miesiac_po_zakonczeniu",
+        )
     if koniec_miesiaca(rok, miesiac) < zgloszenie.data_zgloszenia:
         raise OssError(
             f"Miesiąc {miesiac:02d}.{rok} kończy się przed zgłoszeniem IOSS od "
