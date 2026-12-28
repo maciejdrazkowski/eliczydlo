@@ -261,6 +261,24 @@ def test_jawne_haslo_nadal_dziala_ale_ostrzega(cfg, capsys):
     assert capsys.readouterr().out == ""
 
 
+def test_haslo_demo_w_jawnym_tekscie_ostrzega_bez_rady_o_szyfrowaniu(cfg):
+    """Na demo hasło do `.p12` leży jawnie w `secrets.toml`. Ostrzeżenie o tym mówi, ale nie każe użyć
+    `sekrety zaszyfruj-haslo-p12`, bo to polecenie nie przyjmuje środowiska demo. Przed poprawką tekst dla demo
+    był ten sam co dla prod, więc asercja o braku rady pada."""
+    (cfg.sekrety_katalog / "ksef-demo.p12").write_bytes(_wygeneruj_p12(b"tajne-haslo"))
+    (cfg.sekrety_katalog / "secrets.toml").write_text(
+        '[ksef]\nhaslo_p12_demo = "tajne-haslo"\n', encoding="utf-8"
+    )
+    wynik = sekrety.wczytaj_certyfikat_ksef(cfg, "demo")
+    assert wynik is not None
+    ostrzezenie = wynik.ostrzezenie_bezpieczenstwa
+    assert ostrzezenie is not None
+    assert "jawnym tekstem" in ostrzezenie
+    assert "ksef-demo.p12" in ostrzezenie
+    assert "zaszyfruj-haslo-p12" not in ostrzezenie
+    assert "tajne-haslo" not in ostrzezenie
+
+
 def _cert_der(klucz, serial: int) -> bytes:
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Test offline")])
     cert = (
