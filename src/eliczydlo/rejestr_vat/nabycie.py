@@ -2444,14 +2444,20 @@ def _moze_wypasc_w(w: sqlite3.Row, okres: str) -> bool:
     )
 
 
+def _odmow_nieznanej_metody(w: sqlite3.Row, okres: str) -> NieprawidloweDaneError:
+    """Odmowa przy WDT z przemieszczenia, którego metody JPK za miesiąc obowiązku nie znamy. Jedna treść dla
+    wszystkich ścieżek: z numerem WEW, miesiącem obowiązku i miesiącem, w którym program nie zgaduje."""
+    return NieprawidloweDaneError(
+        _zdanie_nieznanej_metody(w["dowod_sprzedazy"], "WDT", w["okres"], okres),
+        kod="rejestr_vat.metoda_jpk_nieznana",
+    )
+
+
 def _sprawdz_metode_przemieszczenia(conn: sqlite3.Connection, w: sqlite3.Row, okres: str) -> None:
     """Uwagi i wykluczenia VAT-UE nie zgadują metody JPK: przy nieznanej metodzie i możliwym wykazaniu w `okres` odmawiają
     tą samą wiadomością co `wywoz_przemieszczen_do_okresu`, z numerem WEW."""
     if _metoda_okresu_wiersza(conn, w["okres"]) is None and _moze_wypasc_w(w, okres):
-        raise NieprawidloweDaneError(
-            _zdanie_nieznanej_metody(w["dowod_sprzedazy"], "WDT", w["okres"], okres),
-            kod="rejestr_vat.metoda_jpk_nieznana",
-        )
+        raise _odmow_nieznanej_metody(w, okres)
 
 
 def wywoz_przemieszczen_do_okresu(
@@ -2598,13 +2604,14 @@ def brakujace_wywozu_przemieszczen(conn: sqlite3.Connection, dzisiaj: date) -> t
 def wdt_przemieszczen_bez_wykazania(conn: sqlite3.Connection, okres: str) -> tuple[tuple[str, Decimal], ...]:
     """WDT z przemieszczenia, którego obowiązek przypada w `okres`, a w tym okresie nie wykazuje się ze stawką 0 %
     (dowód nie przyszedł przed terminem, także gdy dostawę przeniesiono ze stawką krajową). Takie wiersze nie wchodzą
-    do informacji VAT-UE za ten okres, tak jak WDT z faktury bez dowodu. Zwraca numer WEW i kwotę podstawy. Przy nieznanej metodzie JPK miesiąca odmawia, zamiast zgadywać."""
+    do informacji VAT-UE za ten okres, tak jak WDT z faktury bez dowodu. Zwraca numer WEW i kwotę podstawy.
+
+    Metodę liczy z okresu obowiązku wiersza. Gdy jej nie ma, odmawia wyjątkiem, zamiast pominąć wiersz."""
     wynik: list[tuple[str, Decimal]] = []
     for w in _wywozy_przemieszczen(conn, okres, okres):
-        _sprawdz_metode_przemieszczenia(conn, w, okres)
-        kwartalny = _metoda_okresu_wiersza(conn, okres)
+        kwartalny = _metoda_okresu_wiersza(conn, w["okres"])
         if kwartalny is None:
-            continue
+            raise _odmow_nieznanej_metody(w, okres)
         if not any(wyk.zerowa and wyk.okres == okres for wyk in _wykazania_przemieszczenia(w, kwartalny=kwartalny)):
             wynik.append((w["dowod_sprzedazy"], Decimal(w["k_21"])))
     return tuple(wynik)
