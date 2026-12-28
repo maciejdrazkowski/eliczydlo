@@ -939,6 +939,29 @@ def test_karta_sankcji_podaje_gotowe_polecenia_rozstrzygniecia_i_cofniecia(conn,
     assert f"bank mpp-cofnij --pozycja {pozycja} --faktura {faktura} --rodzaj dostawca_rozliczyl_vat" in naprawa
 
 
+def test_drugie_rozstrzygniecie_dostawcy_dla_tej_samej_faktury_odmawia(conn, tmp_path):
+    """Sankcja zamykana jest na fakturę, a wiersz rozstrzygnięcia na parę (zapłata, faktura). Dwa „dostawca rozliczył
+    VAT” przy dwóch zapłatach tej samej faktury dają dwa wiersze, a cofnięcie jednego zdejmuje tylko jeden. Drugi zapis
+    odmawia kodem `bank.mpp_rozstrzygniecie_jest_dla_faktury`. Liczby: faktura 24 600,00 zł, VAT 4 600,00 zł, sankcja
+    30 % = 1 380,00 zł. Po cofnięciu pierwszego zapisu karta sankcji wraca (dla zapłaty p1). Na starym kodzie drugi zapis
+    przechodzi, a po cofnięciu p1 sankcja pozostaje ukryta przez p2, więc asercje padają."""
+    faktura = _zakup(conn, tmp_path, numer="SP-D", brutto="24600.00", vat="4600.00")
+    p1 = _platnosc(conn, data="2027-01-05", kwota="-24600.00")
+    _przypnij_do_faktury(conn, p1, faktura, zaplata_mpp=0)
+    p2 = _platnosc(conn, data="2027-01-06", kwota="-100.00")
+    _przypnij_do_faktury(conn, p2, faktura, zaplata_mpp=0)
+    dop.zapisz_rozstrzygniecie_mpp(conn, p1, faktura, rodzaj="dostawca_rozliczyl_vat", data=date(2027, 1, 10))
+
+    with pytest.raises(BankError) as blad:
+        dop.zapisz_rozstrzygniecie_mpp(conn, p2, faktura, rodzaj="dostawca_rozliczyl_vat", data=date(2027, 1, 10))
+    assert blad.value.kod == "bank.mpp_rozstrzygniecie_jest_dla_faktury"
+    assert conn.execute("SELECT COUNT(*) FROM mpp_rozstrzygniecie WHERE faktura_zakupu_id = ?", (faktura,)).fetchone()[0] == 1
+
+    dop.usun_rozstrzygniecie_mpp(conn, p1, faktura, rodzaj="dostawca_rozliczyl_vat")
+    sankcje = [p.identyfikator for p in skrzynka._pozycje_zaplat_poza_mpp(conn) if "sankcja" in p.identyfikator]
+    assert f"zaplata-poza-mpp-sankcja:{p1}-{faktura}" in sankcje
+
+
 def test_wycofana_faktura_po_stornie_nie_daje_pozycji_kosztu(conn, cfg, tmp_path):
     """Zakup 20 000,00 zł netto w grudniu 2026, zapłata 5.01.2027 zwykłym przelewem poza MPP, a potem wycofanie.
     Storno w grudniu zdejmuje cały koszt z KPiR (kol. 13 = 0), więc skrzynka nie podaje kosztu do zmniejszenia.
