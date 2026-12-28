@@ -370,10 +370,10 @@ def test_termin_sprawozdania_liczy_sie_inna_regula_niz_cit8() -> None:
     i była błędem o jeden dzień w stronę „jeszcze masz czas".
 
     MUTACJA-DOWOD: zastąpienie `_termin_sprawozdania` wywołaniem
-    `_termin_cit8` czerwieni ten test na asercji `!= termin_cit8`."""
+    `termin_cit8` czerwieni ten test na asercji `!= termin_cit8`."""
     dzien_bilansowy = date(2026, 9, 30)
 
-    assert uslugi_skrzynka._termin_cit8(dzien_bilansowy) == date(2026, 12, 31)
+    assert terminarz_model.termin_cit8(dzien_bilansowy) == date(2026, 12, 31)
     assert uslugi_skrzynka._termin_sprawozdania(dzien_bilansowy) == date(2026, 12, 30)
 
 

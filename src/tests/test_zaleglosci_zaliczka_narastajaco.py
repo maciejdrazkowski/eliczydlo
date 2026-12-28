@@ -832,7 +832,8 @@ def test_zaliczki_cit_bez_wplat_daja_transze_z_wlasnymi_terminami(tmp_path, conn
 
 def test_zaliczki_cit_po_cit8_zostaja_a_odsetki_licza_sie_do_zlozenia_albo_konca_terminu(tmp_path, conn, monkeypatch):
     # Te same zaliczki co wyżej, bez wpłat, dziś 10.05.2027. Bez złożenia CIT-8 za 2026 odsetki liczą się do końca
-    # jego terminu: 31.03.2027 (środa). Po odnotowaniu CIT-8 15.04.2027 odsetki liczą się do 15.04.2027, a zaległość
+    # jego terminu: 31.03.2027 (środa). Odnotowany CIT-8 15.04.2027 po terminie nie przesuwa tej daty, bo
+    # odsetki od zaliczek kończą się w terminie CIT-8 (art. 53a OP), a zaległość
     # zostaje w całości, 60 000 zł, bo wpłaty CIT za rok jej nie pokrywają (art. 53a OP).
     _spolka_zaliczki_cit_2026_bez_wplat(monkeypatch)
     dzisiaj = date(2027, 5, 10)
@@ -845,7 +846,7 @@ def test_zaliczki_cit_po_cit8_zostaja_a_odsetki_licza_sie_do_zlozenia_albo_konca
     zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2027-04-15", okres="2026")
     pozycje, _nie_sprawdzono = uslugi_zaleglosci._zalegle_zaliczki_cit(cfg, conn, dzisiaj)
     (po_zlozeniu,) = pozycje
-    assert po_zlozeniu.odsetki_do == date(2027, 4, 15)
+    assert po_zlozeniu.odsetki_do == date(2027, 3, 31)
     assert po_zlozeniu.brakuje == Decimal("60000")
     assert po_zlozeniu.transze == bez_zlozenia.transze
 
@@ -1049,3 +1050,75 @@ def test_plik_zeznania_sprzed_migracji_0483_bez_sumy_zaliczek_idzie_do_nie_spraw
     assert tuple(wiersz) == (1, "0")
     po = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2028, 6, 1))
     assert not any("przed sumą zaliczek" in n.powod for n in po.nie_sprawdzono)
+
+
+def _spolka_zaliczki_cit_okres(monkeypatch, *, data_od: date, data_do: date, miesiace: tuple[str, ...]) -> None:
+    """Jeden okres obrotowy z zaliczkami bez wpłat; narastająco rośnie o 10 000 zł na każdy miesiąc."""
+    okres = SimpleNamespace(id=1, data_od=data_od, data_do=data_do)
+    monkeypatch.setattr(uslugi_zaleglosci.ksiegi_model, "okresy", lambda _conn: [okres])
+    monkeypatch.setattr(uslugi_cit, "miesiace_zaliczek", lambda _cfg, _conn, *, okres_id: miesiace)
+    monkeypatch.setattr(
+        uslugi_cit,
+        "zaliczka",
+        lambda _cfg, _conn, *, okres_id, miesiac: SimpleNamespace(
+            podatek_narastajaco=Decimal("10000") * (miesiace.index(miesiac) + 1),
+            zaplacono=Decimal("0"),
+            prog_nie_wplacania=None,
+            zwolniona_z_zaliczek=False,
+        ),
+    )
+
+
+_MIESIACE_2025_2026 = (
+    "2025-07", "2025-08", "2025-09", "2025-10", "2025-11", "2025-12",
+    "2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06",
+)
+
+
+def test_odsetki_zaliczek_bez_cit8_do_konca_terminu_roku_obrotowego_nie_do_konca_roku_kalendarzowego(
+    tmp_path, conn, monkeypatch
+):
+    # Okres 01.07.2025-30.06.2026, zaliczki niezapłacone, bez CIT-8, dziś 01.12.2026. Termin CIT-8 to koniec trzeciego
+    # miesiąca po dniu bilansowym (art. 27 ust. 1 ustawy o CIT): 30.06.2026 + 3 miesiące = 30.09.2026 (środa).
+    # Bez poprawki termin liczy się od 31.03 roku po końcu okresu, czyli 31.03.2027, więc odsetki nie są jeszcze
+    # policzone i `odsetki_do` wychodzi None.
+    _spolka_zaliczki_cit_okres(
+        monkeypatch, data_od=date(2025, 7, 1), data_do=date(2026, 6, 30), miesiace=_MIESIACE_2025_2026
+    )
+
+    pozycje, _nie_sprawdzono = uslugi_zaleglosci._zalegle_zaliczki_cit(_cfg_spolki(tmp_path), conn, date(2026, 12, 1))
+
+    (pozycja,) = pozycje
+    assert pozycja.odsetki_do == date(2026, 9, 30)
+
+
+def test_cit8_zlozony_po_terminie_nie_przesuwa_odsetek_poza_termin_zeznania(tmp_path, conn, monkeypatch):
+    # Ten sam okres 01.07.2025-30.06.2026, CIT-8 z okresem '2025' złożony 10.08.2026, dziś 15.10.2026. Złożenie jest
+    # przed terminem 30.09.2026 (czwartek), więc odsetki kończą się w dniu złożenia: 10.08.2026. Bez poprawki złożenia
+    # nie widać, bo szuka się go po roku końca okresu, a odsetki wychodzą None.
+    _spolka_zaliczki_cit_okres(
+        monkeypatch, data_od=date(2025, 7, 1), data_do=date(2026, 6, 30), miesiace=_MIESIACE_2025_2026
+    )
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2026-08-10", okres="2025")
+
+    pozycje, _nie_sprawdzono = uslugi_zaleglosci._zalegle_zaliczki_cit(_cfg_spolki(tmp_path), conn, date(2026, 10, 15))
+
+    (pozycja,) = pozycje
+    assert pozycja.odsetki_do == date(2026, 8, 10)
+
+
+def test_daty_zlozen_okresow_parują_złożenia_z_okresami_tego_samego_roku(conn, monkeypatch):
+    # Dwa okresy w 2026 (przed i po likwidacji): 01.01-30.06 i 01.07-31.12. Złożenie 01.03.2026 jest przed końcem
+    # pierwszego okresu, więc go nie zamyka; pierwszy zamyka 10.08.2026, drugi 20.03.2027. Bez poprawki funkcja
+    # nie istnieje.
+    okresy = [
+        SimpleNamespace(id=1, data_od=date(2026, 1, 1), data_do=date(2026, 6, 30)),
+        SimpleNamespace(id=2, data_od=date(2026, 7, 1), data_do=date(2026, 12, 31)),
+    ]
+    monkeypatch.setattr(uslugi_zaleglosci.ksiegi_model, "okresy", lambda _conn: okresy)
+    for zlozono in ("2026-03-01", "2026-08-10", "2027-03-20"):
+        zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono=zlozono, okres="2026")
+
+    wynik = uslugi_zaleglosci.daty_zlozen_okresow(conn, zlozenia_model.WARUNEK_CIT8)
+
+    assert wynik == {1: date(2026, 8, 10), 2: date(2027, 3, 20)}
