@@ -1761,3 +1761,31 @@ def test_zaplata_mpp_juz_wylaczona_z_innego_tytulu_nie_wylacza_drugi_raz():
     assert "nie wyłącza się drugi raz" in wynik.tekst
     assert wynik.tekst.count("pkt 3") == 1
     assert "Zmniejsz koszty w miesiącu 12.2026" in wynik.tekst
+
+
+def test_zaplata_mpp_bez_znanej_kwoty_nie_znika_z_komunikatu():
+    """Zapłata MPP bez kwoty w złotych nie wchodzi do wyłączeń (kwoty nie ma), ale komunikat ma powiedzieć, że
+    dotyczy ją pkt 3 i że przez brak kwoty nie podaje się wyłączenia. Bez tego zdania zapłata znika z tekstu.
+
+    MUTACJA-DOWOD: pominięcie `continue` dla kwoty `None` przed sprawdzeniem MPP — tekst nie zawiera „pkt 3” ani
+    „nie zna kwoty”, a wyłączenia dalej są puste.
+    """
+    wynik = komunikat_kosztu(
+        brutto=Decimal("40000.00"),
+        koszt=Decimal("40000.00"),
+        data_wystawienia=date(2026, 11, 10),
+        platnosci=[
+            Platnosc(
+                data=date(2026, 12, 5),
+                kwota=None,
+                powod_nieustalenia="brak kursu NBP",
+                poza_obowiazkowym_mpp=True,
+            )
+        ],
+    )
+
+    assert wynik.wylaczenia == ()
+    assert "Nie ustalono kosztu zapłaty z 2026-12-05: brak kursu NBP" in wynik.tekst
+    assert "obowiązkiem MPP" in wynik.tekst
+    assert "art. 22p ust. 1 pkt 3" in wynik.tekst
+    assert "kwoty wyłączenia nie podaję" in wynik.tekst
