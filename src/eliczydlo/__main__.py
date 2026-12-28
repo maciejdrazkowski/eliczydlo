@@ -4444,24 +4444,29 @@ def _polecenie_ordynacja(args: argparse.Namespace) -> int:
     return 0
 
 
-#: Podpolecenie zapisu decyzji -> rodzaj decyzji w dzienniku (CHECK w migracji 0487).
-_SYTUACJE_DECYZJE = {"wybierz": "wybrane", "odloz": "odlozone", "nie-dotyczy": "nie_dotyczy", "zakoncz": "zakonczone"}
-_SYTUACJE_ZAPISY = frozenset({"odpowiedz", *_SYTUACJE_DECYZJE})
+def _dodaj_argumenty_decyzji_sytuacji(parser: argparse.ArgumentParser) -> None:
+    """Argumenty wspólne dla czterech decyzji w sprawie sytuacji (`wybierz`, `odloz`, `nie-dotyczy`, `zakoncz`)."""
+    parser.add_argument("--karta", required=True, metavar="KOD", help="kod karty, np. B01")
+    parser.add_argument("--klucz", required=True, metavar="KLUCZ", help="klucz sytuacji z listy")
+    parser.add_argument(
+        "--kod", required=True, metavar="KOD_STANU",
+        help="kod stanu z `sytuacje pokaz`: gdy karta zmieniła się od pokazania, zapis jest odmawiany",
+    )
+    parser.add_argument("--dlaczego", default="", help="uzasadnienie decyzji, zapisywane w dzienniku")
 
 
 def _polecenie_sytuacje(args: argparse.Namespace) -> int:
-    """`sytuacje lista|pokaz` czytają, a `sytuacje odpowiedz|wybierz|odloz|nie-dotyczy|zakoncz` zapisują. Oba idą tą samą
-    usługą co okno i strona (`klienci.polecenia`); wydruk tylko układa tekst gotowego wyniku."""
-    if args.sytuacje_polecenie in _SYTUACJE_ZAPISY:
-        return _polecenie_sytuacje_zapis(args)
+    """Grupa `sytuacje`: `lista` i `pokaz` czytają, `odpowiedz`, `wybierz`, `odloz`, `nie-dotyczy` i `zakoncz` zapisują.
+    Oba idą tą samą usługą co okno i strona (`klienci.polecenia`); wydruk tylko układa tekst gotowego wyniku."""
     from eliczydlo.bledy import BladProgramuError
     from eliczydlo.klienci import polecenia as klienci_polecenia
 
-    try:
-        na_dzien = _data_z_argumentu("--na-dzien", args.na_dzien)
-    except ValueError as e:
-        print(f"BŁĄD: {e}")
-        return 1
+    if args.sytuacje_polecenie in ("lista", "pokaz"):
+        try:
+            na_dzien = _data_z_argumentu("--na-dzien", args.na_dzien)
+        except ValueError as e:
+            print(f"BŁĄD: {e}")
+            return 1
     cfg, conn = _otworz_baze(args)
     try:
         if args.sytuacje_polecenie == "lista":
@@ -4481,24 +4486,8 @@ def _polecenie_sytuacje(args: argparse.Namespace) -> int:
                 print(f"BŁĄD: {widok.komunikat} Klucz weź z: sytuacje lista --na-dzien {dzien.isoformat()}.")
                 return 1
             _drukuj_karte_sytuacji(widok)
-    except BladProgramuError as e:
-        print(f"BŁĄD: {e}")
-        return 1
-    finally:
-        conn.close()
-    return 0
-
-
-def _polecenie_sytuacje_zapis(args: argparse.Namespace) -> int:
-    """Zapis odpowiedzi albo decyzji w sprawie sytuacji. `--kod` to kod stanu z `sytuacje pokaz`: gdy karta zmieniła się
-    od pokazania, program odmawia i niczego nie zapisuje. Dzień zapisu to dzisiejszy dzień z zegara komputera."""
-    from eliczydlo.bledy import BladProgramuError
-    from eliczydlo.klienci import polecenia as klienci_polecenia
-
-    cfg, conn = _otworz_baze(args)
-    karta = args.karta.upper()
-    try:
-        if args.sytuacje_polecenie == "odpowiedz":
+        elif args.sytuacje_polecenie == "odpowiedz":
+            karta = args.karta.upper()
             klienci_polecenia.zapisz_odpowiedz_sytuacji(
                 cfg,
                 conn,
@@ -4509,27 +4498,43 @@ def _polecenie_sytuacje_zapis(args: argparse.Namespace) -> int:
                 wartosc=args.wartosc,
             )
             print(f"Zapisano odpowiedź „{args.wartosc}” na pytanie „{args.fakt}” w sprawie {karta} {args.klucz}.")
-            return 0
-        rodzaj = _SYTUACJE_DECYZJE[args.sytuacje_polecenie]
-        decyzja_id = klienci_polecenia.zapisz_decyzje_sytuacji(
-            cfg,
-            conn,
-            kontekst=_kontekst(cfg, f"sytuacje {args.sytuacje_polecenie} {karta}"),
-            karta=karta,
-            klucz=args.klucz,
-            kod_stanu=args.kod,
-            rodzaj=rodzaj,
-            wyjscie=getattr(args, "wyjscie", None),
-            uzasadnienie=args.dlaczego,
-            przypomnij_od=getattr(args, "do", None),
-        )
-        print(f"Zapisano decyzję nr {decyzja_id} w sprawie {karta} {args.klucz}: {rodzaj}.")
-        return 0
+        elif args.sytuacje_polecenie == "wybierz":
+            _zapisz_decyzje_sytuacji(cfg, conn, args, rodzaj="wybrane", przypomnij_od=None)
+        elif args.sytuacje_polecenie == "odloz":
+            _zapisz_decyzje_sytuacji(cfg, conn, args, rodzaj="odlozone", przypomnij_od=args.do)
+        elif args.sytuacje_polecenie == "nie-dotyczy":
+            _zapisz_decyzje_sytuacji(cfg, conn, args, rodzaj="nie_dotyczy", przypomnij_od=None)
+        elif args.sytuacje_polecenie == "zakoncz":
+            _zapisz_decyzje_sytuacji(cfg, conn, args, rodzaj="zakonczone", przypomnij_od=None)
     except BladProgramuError as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
         conn.close()
+    return 0
+
+
+def _zapisz_decyzje_sytuacji(
+    cfg: Konfiguracja, conn: sqlite3.Connection, args: argparse.Namespace, *, rodzaj: str, przypomnij_od: str | None
+) -> None:
+    """Zapis jednej decyzji człowieka. `--kod` to kod stanu z `sytuacje pokaz`: gdy karta zmieniła się od pokazania,
+    usługa odmawia i niczego nie zapisuje. Dzień zapisu to dzisiejszy dzień z zegara komputera."""
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    karta = args.karta.upper()
+    decyzja_id = klienci_polecenia.zapisz_decyzje_sytuacji(
+        cfg,
+        conn,
+        kontekst=_kontekst(cfg, f"sytuacje {args.sytuacje_polecenie} {karta}"),
+        karta=karta,
+        klucz=args.klucz,
+        kod_stanu=args.kod,
+        rodzaj=rodzaj,
+        wyjscie=getattr(args, "wyjscie", None),
+        uzasadnienie=args.dlaczego,
+        przypomnij_od=przypomnij_od,
+    )
+    print(f"Zapisano decyzję nr {decyzja_id} w sprawie {karta} {args.klucz}: {rodzaj}.")
 
 
 _STAN_WYJSCIA_TEKST = {
@@ -22670,26 +22675,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
     sytuacje_odp.add_argument("--klucz", required=True, metavar="KLUCZ", help="klucz sytuacji z listy")
     sytuacje_odp.add_argument("--fakt", required=True, metavar="FAKT", help="nazwa pytania z karty")
     sytuacje_odp.add_argument("--wartosc", required=True, metavar="WARTOSC", help="odpowiedź: kod wyboru, data albo kwota")
-    for nazwa, opis in (
-        ("wybierz", "zapisz wybrane wyjście przy sprawie"),
-        ("odloz", "odłóż sprawę do dnia powrotu"),
-        ("nie-dotyczy", "zapisz, że sprawa nie dotyczy tej firmy"),
-        ("zakoncz", "zapisz, że sprawa jest zakończona, ale sygnał trwa"),
-    ):
-        sytuacje_dec = sytuacje_sub.add_parser(nazwa, help=opis)
-        sytuacje_dec.add_argument("--karta", required=True, metavar="KOD", help="kod karty, np. B01")
-        sytuacje_dec.add_argument("--klucz", required=True, metavar="KLUCZ", help="klucz sytuacji z listy")
-        sytuacje_dec.add_argument(
-            "--kod", required=True, metavar="KOD_STANU",
-            help="kod stanu z `sytuacje pokaz`: gdy karta zmieniła się od pokazania, zapis jest odmawiany",
-        )
-        sytuacje_dec.add_argument("--dlaczego", default="", help="uzasadnienie decyzji, zapisywane w dzienniku")
-        if nazwa == "wybierz":
-            sytuacje_dec.add_argument("--wyjscie", required=True, metavar="KOD", help="wyjście z karty, np. w1")
-        if nazwa == "odloz":
-            sytuacje_dec.add_argument(
-                "--do", required=True, metavar="RRRR-MM-DD", help="dzień, od którego sprawa wraca na listę"
-            )
+    sytuacje_wybierz = sytuacje_sub.add_parser("wybierz", help="zapisz wybrane wyjście przy sprawie")
+    _dodaj_argumenty_decyzji_sytuacji(sytuacje_wybierz)
+    sytuacje_wybierz.add_argument("--wyjscie", required=True, metavar="KOD", help="wyjście z karty, np. w1")
+    sytuacje_odloz = sytuacje_sub.add_parser("odloz", help="odłóż sprawę do dnia powrotu")
+    _dodaj_argumenty_decyzji_sytuacji(sytuacje_odloz)
+    sytuacje_odloz.add_argument("--do", required=True, metavar="RRRR-MM-DD", help="dzień, od którego sprawa wraca na listę")
+    sytuacje_nie = sytuacje_sub.add_parser("nie-dotyczy", help="zapisz, że sprawa nie dotyczy tej firmy")
+    _dodaj_argumenty_decyzji_sytuacji(sytuacje_nie)
+    sytuacje_zakoncz = sytuacje_sub.add_parser("zakoncz", help="zapisz, że sprawa jest zakończona, ale sygnał trwa")
+    _dodaj_argumenty_decyzji_sytuacji(sytuacje_zakoncz)
     ordynacja_parser = subparsers.add_parser(
         "ordynacja",
         help="korespondencja z urzędem: pełnomocnictwa, interpretacje, pisma z terminami, MDR",
