@@ -2654,6 +2654,9 @@ def wyjscie_bez_xml_zakupu(conn: sqlite3.Connection, faktura: ksef_widok.WierszF
     Korekta zaliczki (KOR_ZAL) nie ma dekretu, więc idzie drogą ręczną."""
     if faktura.rodzaj_faktury == "KOR_ZAL":
         return f"{PRZYWROC_XML_ZAKUPU}, potem: {uslugi_ksiegi_dokumenty.droga_korekty_zaliczki(conn, faktura.id)}"
+    if faktura.rodzaj_faktury == "ZAL":
+        # Zaliczka nie ma dnia wykonania ani kosztu, więc jej dekret idzie na konto zaliczek, nie na konto kosztu.
+        return f"{PRZYWROC_XML_ZAKUPU}, potem zadekretuj `ksiegi dekret zakup --faktura-id {faktura.id} --konto-zaliczek KONTO`"
     return (
         f"{PRZYWROC_XML_ZAKUPU}, potem zadekretuj `ksiegi dekret zakup --faktura-id {faktura.id}`. "
         "Gdy takiej kopii nie ma: "
