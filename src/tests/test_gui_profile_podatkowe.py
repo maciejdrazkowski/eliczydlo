@@ -32,6 +32,7 @@ from eliczydlo.gui.screens.profile_podatkowe import (
     _POL_METODA,
     _POL_PODMIOT_POWIAZANY,
     _POL_WPIS_KASOWY,
+    _POL_WPIS_KASOWY_ODCZYT,
     _POL_PODSTAWA,
     _POL_POPRAW,
     EkranProfilePodatkowe,
@@ -916,9 +917,11 @@ def test_okno_zapisuje_odpowiedz_o_wpisie_kasowym(qtbot, watek_gotowy, monkeypat
     monkeypatch.setattr(ekran._kontekst, "wyslij", _wyslij)
     informacje: list[str] = []
     monkeypatch.setattr(QMessageBox, "information", lambda *args, **kwargs: informacje.append(args[2]))
+    # Najpierw odczyt opisu wpisu (bez zapisu), potem pytanie z tym opisem, dopiero po odpowiedzi zapis.
     ekran._przycisk_wpis_kasowy.click()
+    qtbot.waitUntil(lambda: any(a[1] == _POL_WPIS_KASOWY_ODCZYT for a in wyslano), timeout=5000)
     if oczekiwana is None:
-        assert wyslano == []
+        assert not any(a[1] == _POL_WPIS_KASOWY for a in wyslano)
         assert informacje == []
 
     def _odpowiedzi() -> list[tuple[int, int]]:
@@ -955,8 +958,8 @@ def test_okno_po_odmowie_wpisu_kasowego_odblokowuje_przycisk(qtbot, watek_gotowy
     monkeypatch.setattr(QInputDialog, "getText", lambda *args, **kwargs: (str(wpis), True))
     _odpowiedz_w_pytaniu_metody(monkeypatch, "Tak")
 
-    # Odmowa idzie sygnałem `blad` (router -> `_blad`), nie `wynik_gotowy`, i po niej ekran nie odświeża danych:
-    # `_blad` tylko odblokowuje przyciski. Czekanie na wynik z dwoma identyfikatorami nigdy by się nie spełniło.
+    # Wpis spoza zawieszenia odczyt pokazuje, a odmowa przychodzi przy zapisie: sygnałem `blad` (router -> `_blad`),
+    # nie `wynik_gotowy`. Po odmowie ekran nie odświeża danych, tylko odblokowuje przycisk.
     with pomost_zadan.czekaj_na_blad(qtbot, _POL_WPIS_KASOWY):
         ekran._przycisk_wpis_kasowy.click()
 
@@ -1691,4 +1694,31 @@ def test_korekta_z_okna_przekazuje_podstawe_przejscia_do_powrotu(qtbot, watek_go
     assert [tuple(w) for w in wiersze_profili] == [
         (id_2025, "2025-07-01", "kwartalna"),
         (id_2026, "2026-01-01", "miesieczna"),
+    ]
+
+
+def test_okno_pokazuje_numer_lp_date_kontrahenta_i_kwote_przed_pytaniem(qtbot, watek_gotowy, monkeypatch):
+    """Przed pytaniem tak/nie okno pokazuje wpis, którego dotyczy: numer, Lp., datę, kontrahenta i kwotę. To ten sam
+    opis co zdanie z usługi po zapisie, więc okno i CLI mówią o tym samym wpisie. Ręcznie: wpis nr 1, Lp. 1,
+    2027-02-10, kontrahent PL1234567890, kwota -500 zł. Przed poprawką pytanie nie miało żadnych danych wpisu,
+    więc tekst pytania nie zawierał „Lp. 1”, a asercja na opis padała."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    _zawieszenie_wprost(conn, "2027-02-01", "2027-03-31")
+    wpis = _wpis_kpir_wprost(conn, "2027-02-10", "-500")
+    conn.commit()
+    conn.close()
+
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    monkeypatch.setattr(QInputDialog, "getText", lambda *args, **kwargs: (str(wpis), True))
+    pytania: list[str] = []
+    monkeypatch.setattr(EkranProfilePodatkowe, "_pytaj_o_wpis_kasowy", lambda self, numer, opis: pytania.append(opis))
+
+    ekran._przycisk_wpis_kasowy.click()
+
+    qtbot.waitUntil(lambda: len(pytania) == 1, timeout=5000)
+    assert pytania == [
+        f"wpis KPiR nr {wpis} (Lp. 1, 2027-02-10, kontrahent PL1234567890, przychód -500 zł)"
     ]
