@@ -4995,3 +4995,51 @@ def test_popraw_oddanie_w_ewidencji_nie_odmawia_brakiem_roku(conn):
     assert tuple(conn.execute(
         "SELECT rok_oddania, miesiac_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
     ).fetchone()) == (None, None)
+
+
+def test_wpis_pojazdu_zwraca_zdanie_gdy_wpis_czlowieka_przegral_z_kursem_oryginalu(conn, tmp_path):
+    """Pojazd przy korekcie w walucie, której wpis człowieka (PIT 4,2000, VAT 4,2500) przegrał z kursem oryginału z
+    programu (PIT 4,3000, VAT 4,3100). Wpis zapisuje się, zanim oryginał `ZAK-POJAZD-EUR` trafi do programu; potem
+    oryginał zostaje zaksięgowany po kursie 4,3000 / 4,3100. `wejscie_pojazdu` przy zapisie rejestru zwraca zdanie
+    o rozbieżności i zapisuje je w dzienniku. Kwoty pojazdu nie są tu przedmiotem asercji, bo sprawdza je inny test.
+    Ręcznie: korekta w PLN (-100 zł netto, -23 zł VAT) wystarcza do wejścia pojazdu; kurs oryginału dotyczy VAT
+    i netto w walutach, więc zdanie zawiera oba kursy."""
+    from eliczydlo.uslugi import kursy as uslugi_kursy
+    oznacz_profil_vat(conn)
+    korekta = _dodaj_fakture_zakupu(
+        conn, nr_ksef="KOR-POJAZD-EUR", netto="-100.00", vat="-23.00", data="2026-12-28", przyjecie_ksef="2026-12-28"
+    )
+    conn.execute(
+        "UPDATE faktura_zakupu SET rodzaj_faktury = 'KOR', sciezka_xml = ?, waluta = 'EUR' WHERE id = ?",
+        (_xml_korekty_srodka(tmp_path, "kor-pojazd-eur", "ZAK-POJAZD-EUR"), korekta),
+    )
+    conn.commit()
+    uslugi_kursy.zapisz_kurs_oryginalu_korekty(
+        conn, korekta, kontekst=kontekst_testowy(), kurs_pit=Decimal("4.2000"), tabela_pit="173/A/NBP/2026",
+        kurs_vat=Decimal("4.2500"), tabela_vat="173/A/NBP/2026", data_kursu=date(2026, 12, 23),
+    )
+    zakup = _dodaj_fakture_zakupu(
+        conn, nr_ksef="ZAK-POJAZD-EUR", netto="100.00", vat="23.00", data="2026-06-04", przyjecie_ksef="2026-06-04"
+    )
+    conn.execute(
+        "UPDATE faktura_zakupu SET waluta = 'EUR', kurs_nbp = '4.3000', kurs_vat = '4.3100', "
+        "tabela_nbp = '173/A/NBP/2026', tabela_vat = '173/A/NBP/2026', data_wykonania = '2026-06-04', "
+        "data_obowiazku = '2026-06-04' WHERE id = ?",
+        (zakup,),
+    )
+    conn.commit()
+    rv.zasilanie_zakup(conn, zakup, prawo_do_odliczenia="pelne")
+
+    zdanie = _wejscie_pojazdu(
+        conn,
+        faktura_zakupu_id=korekta,
+        numer_pojazdu="WA00002", rodzaj_wiersza="nabycie", udzial_procent=50,
+        ewidencja_przebiegu=False, przewoz_10_osob=False, srodek_trwaly=False,
+        kontekst=kontekst_testowy(),
+    )
+
+    assert zdanie is not None
+    assert "Wpisany ręcznie kurs faktury pierwotnej (PIT 4.2000, VAT 4.2500)" in zdanie
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'kurs_oryginalu_korekty_rozny_od_wpisu'"
+    ).fetchone()[0] == 1

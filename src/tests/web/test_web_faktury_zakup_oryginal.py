@@ -66,7 +66,9 @@ def test_formularz_kursu_oryginalu_pokazuje_sie_tylko_przy_korekcie(klient, csrf
 def test_kurs_oryginalu_zapisuje_raz_a_drugi_wpis_zastepuje_pierwszy(klient, csrf_sesji, baza_ksiegowa, ustawienia, tmp_path):
     """Kursy 4,3000 (PIT) i 4,3100 (VAT) z tabel 173/A i 173/B z 23.12.2026. Korekta jeszcze nie jest zaksięgowana,
     więc drugi wpis z kursem PIT 4,2000 zastępuje pierwszy. Odpowiedź niesie zdanie o zastąpieniu z jednego miejsca,
-    a dziennik ma dwa zapisy: pierwszy bez poprzedniego wpisu, drugi z poprzednim w `dane_przed`."""
+    a dziennik ma trzy zapisy: pierwszy bez poprzedniego wpisu, drugi z innym tokenem (zastępuje wpis tą samą wartością)
+    i trzeci z kursem PIT 4,2000 (zastępuje wpis, a poprzedni idzie do `dane_przed`). Powtórka z tym samym tokenem nie
+    zapisuje nic: to ten sam formularz, a nie nowy wpis."""
     wstaw_fakture_zakupu(baza_ksiegowa, waluta="EUR")
     _zamien_w_korekte_eur(baza_ksiegowa, tmp_path)
     dane = _dane(csrf_sesji)
@@ -83,7 +85,13 @@ def test_kurs_oryginalu_zapisuje_raz_a_drugi_wpis_zastepuje_pierwszy(klient, csr
     strona = klient.get("/faktury-zakup/1?rok=2026").text
     assert 'action="/faktury-zakup/1/kurs-oryginalu"' in strona
     assert "Zapisany teraz: PIT 4.3000 (173/A/NBP/2026), VAT 4.3100 (173/B/NBP/2026)" in strona
-    # Ten sam formularz z innym tokenem drugi raz zastępuje wpis tą samą wartością. Pierwszy zapis nie ma poprzedniego.
+    # Ten sam token drugi raz nie dopisuje drugiego zapisu ani wpisu w dzienniku.
+    assert klient.post("/faktury-zakup/1/kurs-oryginalu", data=dane).status_code == 200
+    assert (
+        liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'kurs_oryginalu_korekty_zapisany'")
+        == 1
+    )
+    # Ten sam formularz z innym tokenem zastępuje wpis tą samą wartością. Pierwszy zapis nie ma poprzedniego.
     assert klient.post(
         "/faktury-zakup/1/kurs-oryginalu", data=_dane(csrf_sesji, token=f"{TOKEN_ORYGINALU}-1")
     ).status_code == 200

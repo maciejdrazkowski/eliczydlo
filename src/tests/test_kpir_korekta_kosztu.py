@@ -2331,3 +2331,25 @@ def test_korekta_srodka_bez_czynnego_wiersza_oryginalu_zapisuje_kurs_oryginalu(c
         "SELECT netto_pln, kurs_nbp, tabela_nbp FROM faktura_zakupu WHERE id = ?", (korekta,)
     ).fetchone()
     assert (Decimal(str(netto_pln)), kurs, tabela) == (Decimal("-4300.00"), "4.3000", "173/A/NBP/2026")
+
+
+def _korekta_srodka_z_wpisem_czlowieka(conn, cfg, kontekst, tmp_path, *, nr_ksef: str) -> int:
+    """Korekta -1 000 EUR do środka w EUR, zanim jego oryginał trafi do programu, z wpisem człowieka PIT 4,2000 i VAT
+    4,2500 (tabela 173/A/NBP/2026). Potem oryginał zostaje zaksięgowany, a jego wiersz rejestru VAT anulowany, więc nie
+    ma czynnego wiersza. Wpis człowieka wygrywa tylko do chwili, gdy oryginał jest znany: wtedy korekta idzie po
+    kursie z programu (PIT 4,3000, VAT 4,3100), a rozbieżność wraca do wyniku. Zwraca id korekty."""
+    korekta = _korekta_srodka_eur(
+        conn, tmp_path, nr_ksef=f"{nr_ksef}-KOR", netto="-1000.00", vat="-230.00", brutto="-1230.00",
+        oryginal=f"{nr_ksef}-SRODEK",
+    )
+    uslugi_kursy.zapisz_kurs_oryginalu_korekty(
+        conn, korekta, kontekst=kontekst, kurs_pit=Decimal("4.2000"), tabela_pit="173/A/NBP/2026",
+        kurs_vat=Decimal("4.2500"), tabela_vat="173/A/NBP/2026", data_kursu=date(2026, 12, 23),
+    )
+    zakup = _srodek_eur_z_rejestrem(conn, cfg, kontekst, nr_ksef=f"{nr_ksef}-SRODEK")
+    conn.execute(
+        "UPDATE rejestr_vat_zakup SET anulowany_powod = 'test: brak czynnego wiersza' WHERE faktura_zakupu_id = ?",
+        (zakup,),
+    )
+    conn.commit()
+    return korekta

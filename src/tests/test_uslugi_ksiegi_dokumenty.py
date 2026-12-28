@@ -5242,11 +5242,14 @@ def test_korekta_walutowa_idzie_po_kursie_faktury_pierwotnej(
 def test_korekta_walutowa_w_spolce_zachowuje_kurs_dekretu_oryginalu_w_rejestrze(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
-    """Oryginał 100 EUR + 23 EUR jest zadekretowany po kursie 4,3100, a w fakturze stoi kurs 4,2000 (inny niż ten, którym
-    zadekretowano). Korekta -100 EUR i -23 EUR idzie po kursie dekretu oryginału, jak wymaga art. 31b ust. 1 ustawy o VAT,
-    więc rejestr VAT ma tę samą kwotę co dekret: netto -431,00 zł (K_42), VAT -99,13 zł (K_43).
-    Ręcznie: 100,00 x 4,3100 = 431,00 zł; 23,00 x 4,3100 = 99,13 zł. Bez poprawki rejestr przelicza korektę od nowa
-    po kursie z faktury 4,2000 (100,00 x 4,2000 = 420,00 zł), więc K_42 wychodzi -420,00 zł i asercja pada."""
+    """Oryginał 100 EUR + 23 EUR jest zadekretowany po kursie 4,3100. Po zadekretowaniu w fakturze pierwotnej stoi kurs
+    `kurs_nbp` 4,2000, a korekta -100 EUR i -23 EUR ma wejść po kursie dekretu oryginału (art. 31b ust. 1 ustawy o VAT).
+    Asercje sięgają do wiersza korekty w `faktura_zakupu`: `netto_pln` -431,00 zł, `kurs_nbp` 4,3100, `oryginal_kurs_vat`
+    4,3100, a rejestr VAT ma K_42 -431,00 zł i K_43 -99,13 zł.
+    Ręcznie: 100,00 x 4,3100 = 431,00 zł; 23,00 x 4,3100 = 99,13 zł.
+    Bez poprawki rejestru (`_zapisz_kurs_korekty_przed_rejestrem` przelicza korektę, gdy nie ma wiersza rejestru ani
+    żywego dekretu) wiersz korekty dostaje kurs faktury 4,2000: `netto_pln` -420,00 zł, `kurs_nbp` 4,2000, a asercja
+    na `netto_pln` pada. Same kwoty K_42 i K_43 z dekretu nie odróżniają tych dwóch wersji."""
     cfg, conn = spolka
     fz = _wstaw_fakture_zakupu(
         conn, nr_ksef=_NR_KSEF_FZ_EUR, numer="FZ 9/2027", waluta="EUR", netto="100.00", vat="23.00", brutto="123.00"
@@ -5262,6 +5265,12 @@ def test_korekta_walutowa_w_spolce_zachowuje_kurs_dekretu_oryginalu_w_rejestrze(
 
     _dekret_zakupu_w_eur(cfg, conn, kor)
 
+    netto_pln, kurs_nbp, oryginal_kurs_vat = conn.execute(
+        "SELECT netto_pln, kurs_nbp, oryginal_kurs_vat FROM faktura_zakupu WHERE id = ?", (kor,)
+    ).fetchone()
+    assert (Decimal(str(netto_pln)), Decimal(str(kurs_nbp)), Decimal(str(oryginal_kurs_vat))) == (
+        Decimal("-431.00"), Decimal("4.3100"), Decimal("4.3100"),
+    )
     k_korekty = conn.execute(
         "SELECT k_42, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (kor,)
     ).fetchone()
