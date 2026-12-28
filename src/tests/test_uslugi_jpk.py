@@ -4120,6 +4120,7 @@ def test_wiersz_ulgi_niesie_id_faktury_zeby_brama_ja_widziala(tmp_path, conn, ko
     dotyczy. Przed poprawką wiersz ulgi nie miał id i brama go pomijała, a faktura bez numeru wchodziła do pliku."""
     from eliczydlo.uslugi import korekty_vat as uslugi_korekty_vat
 
+    _przygotuj_kpir(conn)
     faktura = _sprzedaz_wyslana_bez_numeru(conn, numer="FV/2026/68", data="2026-08-05")
 
     wiersz = uslugi_korekty_vat._wiersz_sprzedazy(

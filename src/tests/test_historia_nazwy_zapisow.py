@@ -44,6 +44,7 @@ OPAKOWANIA: dict[tuple[str, str], tuple[str, str, str | None]] = {
 NIEJAWNE_OPERACJE: dict[tuple[str, str], tuple[str, ...]] = {
     ("kpir/srodki_trwale.py", "_zapisz_wartosc"): ("srodek_korekta_roznicy_kursowej", "srodek_korekta_roznicy_kursowej_zdjeta"),
     ("uslugi/dokumenty.py", "_zapisz_rozstrzygniecie"): ("duplikat_dokumentu_oznaczony", "duplikat_dokumentu_odrzucony"),
+    ("ksef/rozstrzygnij.py", "zapisz_nr_ksef_wyslanej"): ("faktura_nr_ksef_z_sesji", "faktura_nr_ksef_reczny"),
     ("uslugi/jpk.py", "_zapisz_wynik_wysylki"): (
         "wysylka_jpk_v7m", "wysylka_jpk_v7k", "wysylka_jpk_v7m.dopytanie", "wysylka_jpk_v7k.dopytanie",
     ),

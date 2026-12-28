@@ -382,9 +382,16 @@ _NR_RECZNY_WEB = "1122003017-20260826-0A1B2C3D4E5F-7B"
 
 
 def _wyslana_bez_numeru_web(conn, cfg, wysylki, monkeypatch) -> int:
-    """Faktura po przerwanej wysyłce, której KSeF nie potwierdził numerem: `wyslana` bez numeru KSeF."""
+    """Faktura po przerwanej wysyłce, której KSeF nie potwierdził numerem: `wyslana` bez numeru KSeF, z przerwaną
+    próbą otwartą (jak po realnym przerwaniu). Scena `_szkic_z_zamknieta_proba` zamyka próbę ręcznie, więc ją
+    ponownie otwieramy, żeby test pokazał wpis na otwartej próbie."""
     faktura_id = _szkic_z_zamknieta_proba(conn, cfg, wysylki, monkeypatch)
     conn.execute("UPDATE faktura_sprzedazy SET status = 'wyslana', nr_ksef = NULL WHERE id = ?", (faktura_id,))
+    conn.execute(
+        "UPDATE proba_wysylki_ksef SET zakonczono_ts = NULL, wynik = NULL, nr_ksef = NULL, szczegoly = NULL "
+        "WHERE faktura_id = ?",
+        (faktura_id,),
+    )
     conn.commit()
     return faktura_id
 
@@ -436,7 +443,7 @@ def test_wpis_zlego_numeru_nic_nie_zmienia(klient, csrf_sesji, ustawienia, baza_
         data={"csrf": csrf_sesji, "token_operacji": TOKEN_NR_KSEF, "nr_ksef": zly},
     )
 
-    assert odp.status_code == 200
+    assert odp.status_code == 400, "odmowa domenowa wraca jako 400 (kontrakt odpowiedz_operacji)"
     status, nr = wiersze(baza_ksiegowa, "SELECT status, nr_ksef FROM faktura_sprzedazy WHERE id = ?", faktura_id)[0]
     assert (status, nr) == ("wyslana", None)
     assert wiersze(

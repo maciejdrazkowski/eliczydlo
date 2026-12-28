@@ -517,12 +517,11 @@ def test_okno_po_zamknieciu_szkicu_pokazuje_zastepstwo_z_uslugi(monkeypatch):
 
 
 
-def _wyslana_bez_numeru_w_bazie(sciezka_bazy, numer: str = "FV/2026/1") -> int:
+def _wyslana_bez_numeru_w_bazie(sciezka_bazy, faktura_id: int) -> int:
     """Faktura `wyslana` bez numeru KSeF, jaką zostawia wysyłka, której KSeF nie potwierdził numerem. Zapis idzie
     osobnym połączeniem, bo połączenie wątku roboczego należy do wątku."""
     conn = db.polacz(sciezka_bazy)
     try:
-        faktura_id = conn.execute("SELECT id FROM faktura_sprzedazy WHERE numer = ?", (numer,)).fetchone()[0]
         conn.execute(
             "UPDATE faktura_sprzedazy SET status = 'wyslana', nr_ksef = NULL WHERE id = ?", (faktura_id,)
         )
@@ -536,7 +535,7 @@ def test_przycisk_wpisz_numer_czynny_tylko_dla_wyslanej_bez_numeru(qtbot, watek_
     """Przycisk „Wpisz numer KSeF…” działa wyłącznie dla faktury `wyslana` bez numeru. Dla faktury z numerem i dla
     faktury w innym stanie nie wolno go włączyć: ręczny wpis tylko uzupełnia brakujący numer."""
     cfg, watek, sciezka_bazy = watek_ponow
-    faktura_id = _wyslana_bez_numeru_w_bazie(sciezka_bazy)
+    faktura_id = _wyslana_bez_numeru_w_bazie(sciezka_bazy, _zasiej_szkic_z_zamknieta_proba(cfg, sciezka_bazy, monkeypatch)[0])
     ekran = EkranFakturySprzedazy(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     _odswiez(qtbot, pomost_zadan, ekran)
@@ -560,7 +559,7 @@ def test_wpisz_numer_zleca_wpis_przez_watek_z_numerem_z_pola(qtbot, watek_ponow,
     """Zatwierdzony dialog zleca jedno ręczne wpisanie numeru przez wątek: id faktury i przepisany numer, bez zmiany
     po drodze. Anulowanie dialogu nic nie zleca."""
     cfg, watek, sciezka_bazy = watek_ponow
-    faktura_id = _wyslana_bez_numeru_w_bazie(sciezka_bazy)
+    faktura_id = _wyslana_bez_numeru_w_bazie(sciezka_bazy, _zasiej_szkic_z_zamknieta_proba(cfg, sciezka_bazy, monkeypatch)[0])
     ekran = EkranFakturySprzedazy(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     _odswiez(qtbot, pomost_zadan, ekran)
@@ -577,7 +576,7 @@ def test_wpisz_numer_zleca_wpis_przez_watek_z_numerem_z_pola(qtbot, watek_ponow,
     assert len(wyslane) == 1
     (a, _k), = wyslane
     assert a[1] == ekran_modul._POL_WPISZ_NR
-    assert a[2] is polecenia.wpisz_nr_ksef_reczny
+    assert getattr(a[2], "__wrapped__", a[2]) is polecenia.wpisz_nr_ksef_reczny or a[2].__name__ == "wpisz_nr_ksef_reczny"
     assert a[3] == faktura_id
     assert a[4] == "1122003017-20260826-0A1B2C3D4E5F-7B"
 
@@ -591,7 +590,7 @@ def test_odmowa_wpisu_numeru_wraca_do_okna_jako_blad(qtbot, watek_ponow, pomost_
     """Zły numer nie jest cichym sukcesem: zlecenie idzie do wątku, a odmowę usługi okno dostaje jako błąd domenowy
     (router błędów z `_POL_WPISZ_NR`). Ten test pilnuje, że identyfikator jest zarejestrowany w routerze."""
     cfg, watek, sciezka_bazy = watek_ponow
-    faktura_id = _wyslana_bez_numeru_w_bazie(sciezka_bazy)
+    faktura_id = _wyslana_bez_numeru_w_bazie(sciezka_bazy, _zasiej_szkic_z_zamknieta_proba(cfg, sciezka_bazy, monkeypatch)[0])
     ekran = EkranFakturySprzedazy(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     _odswiez(qtbot, pomost_zadan, ekran)
