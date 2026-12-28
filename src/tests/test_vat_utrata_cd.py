@@ -558,7 +558,8 @@ def test_decyzja_odmawia_zakupu_srodka_trwalego_z_flaga_bez_wiersza(cfg_conn):
     """Liczby ręcznie. Zakup z wpływem 03.08.2026, przed utratą 05.08: netto 20 000,00 zł, VAT 4 600,00 zł (23 %),
     oznaczony w rejestrze jako środek trwały, jeszcze nieprzyjęty do ewidencji. Korekta dla środka trwałego idzie
     wg art. 91 ust. 7a w zw. z ust. 2 i 3 ustawy o VAT, rozłożona na okres, a program jej nie liczy, więc decyzja
-    jest odmawiana bez względu na wartość. Odmowa nie zostawia wiersza decyzji ani wiersza ewidencji."""
+    jest odmawiana, bo wartość początkowa 20 000,00 zł przekracza 15 000,00 zł. Odmowa nie zostawia wiersza decyzji
+    ani wiersza ewidencji."""
     cfg, conn = cfg_conn
     _scenariusz_utraty(conn)
     srodek = _zakup(conn, numer="F/SRT", wplyw="2026-08-03", netto="20000.00", vat="4600.00", srodek_trwaly=True)
@@ -682,3 +683,50 @@ def test_zwykly_zakup_bez_daty_wplywu_zostaje_na_liscie(cfg_conn):
     assert wiersze[0].data_wplywu is None
     assert wiersze[0].dzien_obowiazku is None
     assert "brak daty wpływu" in wiersze[0].zdanie()
+
+
+def test_srodek_powyzej_progu_odmawia_a_tanszy_przyjmuje_decyzje(cfg_conn):
+    """Liczby ręcznie. Dwa środki trwałe z prawem pełnym, wpływ przed utratą 05.08.2026, w ewidencji brak wierszy.
+    Tani: netto 5 000,00 zł, VAT 1 150,00 zł, wartość początkowa 5 000,00 zł nie przekracza 15 000,00 zł (art. 91
+    ust. 7a), więc decyzja przechodzi i jego VAT wchodzi do P_48 sierpnia: 460 + 230 + 1 150 = 1 840,00 zł.
+    Drogi: netto 20 000,00 zł, VAT 4 600,00 zł, wartość 20 000,00 zł > 15 000,00 zł, więc decyzja odmawia, a skrzynka
+    pokazuje go bez polecenia „oznacz”. Stary kod odmawiał obu zakupów („Zakup środka trwałego nie ma tej ścieżki”)."""
+    cfg, conn = cfg_conn
+    _scenariusz_utraty(conn)
+    _bez_nadwyzki(cfg, conn, OKRES)
+    tani = _zakup(conn, numer="F/TANI", wplyw="2026-08-03", netto="5000.00", vat="1150.00", srodek_trwaly=True)
+    drogi = _zakup(conn, numer="F/DROGI", wplyw="2026-08-04", netto="20000.00", vat="4600.00", srodek_trwaly=True)
+
+    with pytest.raises(NieprawidloweDaneError, match="środka trwałego"):
+        uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, drogi, kontekst=kontekst_testowy("drogi środek"))
+    assert conn.execute("SELECT COUNT(*) FROM zakup_zwiazany_ze_sprzedaza WHERE faktura_zakupu_id = ?", (drogi,)).fetchone()[0] == 0
+
+    skrzynka = uslugi_skrzynka.skrzynka_pracy(cfg, conn, okres=OKRES, rok=2026, dzisiaj=date(2026, 9, 1))
+    tanie = [p for p in skrzynka.pozycje if p.identyfikator == f"vat-naliczony-przed-utrata:{OKRES}"]
+    drogie = [p for p in skrzynka.pozycje if p.identyfikator == f"vat-naliczony-przed-utrata-powyzej-progu:{OKRES}"]
+    assert len(tanie) == 1 and "F/TANI" in tanie[0].zdanie and "F/DROGI" not in tanie[0].zdanie
+    assert "oznacz" in tanie[0].naprawa
+    assert len(drogie) == 1 and "F/DROGI" in drogie[0].zdanie and "F/TANI" not in drogie[0].zdanie
+    assert "oznacz" not in drogie[0].naprawa
+
+    uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, tani, kontekst=kontekst_testowy("tani środek"))
+    korekty = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, OKRES)
+    assert tani in korekty.dopisane and drogi not in korekty.dopisane
+    assert jpk_dane.zbierz(conn, OKRES, korekty=korekty).p_48_podatek_naliczony == Decimal("1840")
+
+
+def test_koszt_srodka_poza_kpir_nie_wchodzi_do_korekty_kosztu(cfg_conn):
+    """Liczby ręcznie. Środek z prawem `brak`, wpływ 03.08.2026, netto 10 000,00 zł, VAT 2 300,00 zł (23 %), decyzja
+    właściciela 06.08. Wartość początkowa to netto i nieodliczony VAT: 10 000,00 + 2 300,00 = 12 300,00 zł. To nie
+    przekracza 15 000,00 zł, więc decyzja przechodzi. Ale 12 300,00 zł przekracza 10 000,00 zł (próg KPiR), więc koszt
+    nie wszedł do KPiR i VAT w koszcie wynosi 0. Korekta kosztu VAT nie ma czego objąć: `korekta_kosztow_vat` zwraca None.
+    Stary kod liczył w koszcie cały VAT nieodliczony (2 300,00 zł), więc korekta wyniosłaby 2 300,00 zł."""
+    cfg, conn = cfg_conn
+    _scenariusz_utraty(conn)
+    _bez_nadwyzki(cfg, conn, OKRES)
+    srodek = _zakup(conn, numer="F/SRT2", wplyw="2026-08-03", netto="10000.00", vat="2300.00", w_rejestrze=False)
+    rv.zasilanie_zakup(conn, srodek, prawo_do_odliczenia="brak", srodek_trwaly=True)
+
+    uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, srodek, kontekst=kontekst_testowy("środek poza KPiR"))
+
+    assert uslugi_zwolnienie_vat.korekta_kosztow_vat(cfg, conn, rok=2026) is None
