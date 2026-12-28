@@ -1052,6 +1052,19 @@ def _pozycja_vat(
     klucz = rejestr_regul.LIMIT_ZWOLNIENIA_VAT_ART113
     przepis = rejestr_regul.gdzie_szukac(klucz)
     miesiace = len(zamkniete)
+    # Przed startem działalności nie ma za ten rok sprzedaży ani limitu, więc powód jest data startu, a nie status VAT.
+    if cfg.data_rozpoczecia.year > rok:
+        return _pozycja_bez_liczb(
+            status=STATUS_NIE_DOTYCZY,
+            nazwa=nazwa,
+            klucz=klucz,
+            przepis=przepis,
+            miesiace=miesiace,
+            powod=(
+                f"Działalność rozpoczęła się {cfg.data_rozpoczecia:%d.%m.%Y}, więc w {rok} r. "
+                "nie ma sprzedaży ani limitu."
+            ),
+        )
     try:
         licznik = uslugi_zwolnienie_vat.licznik(
             cfg, conn, rok=rok, dzisiaj=_dzien_statusu_vat(rok, dzisiaj)
