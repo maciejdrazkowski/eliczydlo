@@ -599,6 +599,28 @@ def _wymagaj_braku_innego_wlasciciela(conn: sqlite3.Connection, poza_id: int | N
         )
 
 
+def popraw_osobe(
+    conn: sqlite3.Connection, *, ubezpieczony_id: int, imie: str, nazwisko: str
+) -> Ubezpieczony:
+    """Poprawia imię i nazwisko osoby (literówka w kartotece) i zwraca ją sprzed zmiany. PESEL i rola zostają.
+    Okresy, składki i DRA idą po PESEL-u, a nie po nazwisku, więc zmiana niczego nie przelicza."""
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT * FROM ubezpieczony WHERE id = ?", (ubezpieczony_id,)).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(f"Nie ma osoby nr {ubezpieczony_id}.", kod="podatki.ubezpieczony")
+    if not imie.strip():
+        raise NieprawidloweDaneError("Imię nie może być puste.", kod="podatki.ubezpieczony")
+    if not nazwisko.strip():
+        raise NieprawidloweDaneError("Nazwisko nie może być puste.", kod="podatki.ubezpieczony")
+    przed = _z_wiersza_ubezpieczonego(wiersz)
+    with transakcja(conn):
+        conn.execute(
+            "UPDATE ubezpieczony SET imie = ?, nazwisko = ? WHERE id = ?",
+            (imie.strip(), nazwisko.strip(), ubezpieczony_id),
+        )
+    return przed
+
+
 def przywroc_osobe(conn: sqlite3.Connection, *, ubezpieczony_id: int) -> Ubezpieczony:
     """Ustawia `aktywny = 1` osobie dezaktywowanej i zwraca ją sprzed zmiany. Okresy, umowy i rozliczenia zostają,
     więc przywrócenie niczego nie przelicza. Odmawia, gdy osoba jest już aktywna, a dla właściciela także wtedy,
