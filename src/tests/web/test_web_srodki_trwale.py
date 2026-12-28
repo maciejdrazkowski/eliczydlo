@@ -939,6 +939,39 @@ def test_zbycie_bez_wpisu_kpir_pokazuje_ostrzezenie_o_koszcie(klient, konto, zeg
     assert "nie trafiła do księgi" in odp.text
 
 
+@pokrywa_mutacje("zlikwiduj_wyposazenie")
+def test_wyposazenie_likwidacja_zapisuje_date_i_przyczyne(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Likwidacja ze strony zapisuje datę i przyczynę w wierszu, który zostaje w ewidencji. Ta sama usługa co
+    CLI `wyposazenie zlikwiduj`."""
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN + "w",
+        "nazwa": "Monitor 27 cali",
+        "data_nabycia": "2027-03-02",
+        "data_przyjecia": "2027-03-03",
+        "dowod": "FV/2027/11",
+        "cena": "899.00",
+        "uwagi": "",
+    }
+    assert klient.post("/srodki-trwale/wyposazenie", data=dane).status_code == 200
+    pozycja_id = wiersze(ustawienia, "SELECT id FROM wyposazenie")[0][0]
+
+    odp = klient.post(
+        "/srodki-trwale/wyposazenie/zlikwiduj",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "l",
+            "pozycja_id": str(pozycja_id),
+            "data_likwidacji": "2027-06-30",
+            "przyczyna": "zużycie",
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    assert wiersze(ustawienia, "SELECT data_likwidacji, przyczyna_likwidacji FROM wyposazenie") == [
+        ("2027-06-30", "zużycie")
+    ]
+
+
 def test_wyposazenie_powtorka_pokazuje_ze_wynik_jest_wczesniejszy(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
     # Drugie wysłanie tych samych danych tym samym tokenem (powrót w przeglądarce) nie zapisuje nic i strona to mówi.
     # Inna pozycja z tego samego formularza to nowy zapis, a nie wynik pierwszej.
