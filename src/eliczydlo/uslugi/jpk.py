@@ -1197,7 +1197,7 @@ def wyslij_v7m_i_zapisz(
             # a stan jest z okresu, nie z bieżącego statusu VAT.
             _wymagaj_metody_miesiecznej(conn, cfg, okres)
             _wymagaj_zastapienia_odrzuconych(conn, okres, okres)
-            _wymagaj_numerow_ksef(conn, _sprzedaz_pliku_v7m(conn, cfg, okres, zwrot_termin))
+            _wymagaj_numerow_ksef(conn, _sprzedaz_pliku_v7m(conn, cfg, okres, zwrot_zapisany_v7m(conn, okres)))
             conn.row_factory = sqlite3.Row
             wiersz = conn.execute(
                 "SELECT sciezka_xml, p_51_do_zaplaty FROM jpk_v7m_deklaracja WHERE okres = ?", (okres,)
@@ -1420,7 +1420,7 @@ def wyslij_v7k_i_zapisz(
             # pierwszym, co użytkownik musi poprawić.
             _wymagaj_metody_kwartalnej(conn, cfg, okres)
             _wymagaj_zastapienia_odrzuconych(conn, *podatki_postepowania.okres_kwartalu(okres))
-            _wymagaj_numerow_ksef(conn, _sprzedaz_pliku_v7k(conn, cfg, okres, zwrot_termin))
+            _wymagaj_numerow_ksef(conn, _sprzedaz_pliku_v7k(conn, cfg, okres, zwrot_zapisany_v7k(conn, okres)))
             conn.row_factory = sqlite3.Row
             wiersz = conn.execute(
                 "SELECT sciezka_xml, p_51_do_zaplaty FROM jpk_v7k_deklaracja WHERE okres = ?", (okres,)
