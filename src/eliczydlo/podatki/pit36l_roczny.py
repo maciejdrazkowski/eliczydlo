@@ -227,6 +227,7 @@ def wylicz(
         od_dzialalnosci=od_dzialalnosci,
         koniec_przebiegu=True,
         data_zakonczenia=koniec_dzialalnosci,
+        wplaty_do=deklaracja.wplaty_do_konca_dzialalnosci(conn, koniec_dzialalnosci, od_dzialalnosci=od_dzialalnosci),
     )
 
     # Sanity (nie test, asercja architektoniczna): przychód i koszty z sum SQL

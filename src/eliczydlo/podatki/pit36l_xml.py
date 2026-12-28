@@ -172,6 +172,8 @@ def zaliczki_miesieczne(
     # liczyć składki za cały ostatni miesiąc.
     koniec_dzialalnosci = kpir_zamkniecie_roku.koniec_dzialalnosci(conn, data_zakonczenia)
     start = miesiace[0]
+    # Wpłaty za miesiąc końca kwartału wchodzą do zaliczki, tak jak w `wylicz_miesiac_zaliczki`.
+    wplaty_do_konca = deklaracja.wplaty_do_konca_dzialalnosci(conn, koniec_dzialalnosci, od_dzialalnosci=od_dzialalnosci)
     wynik: list[ZaliczkaMiesiaca] = []
     zaplacone_poprzednio = _ZERO
     poprzedni = f"{rok}-{int(start[5:7]) - 1:02d}" if int(start[5:7]) > 1 else None
@@ -192,6 +194,11 @@ def zaliczki_miesieczne(
                 od_dzialalnosci=od_dzialalnosci,
                 koniec_przebiegu=miesiac == koniec,
                 data_zakonczenia=koniec_dzialalnosci,
+                wplaty_do=(
+                    wplaty_do_konca
+                    if koniec_dzialalnosci is not None and miesiac == koniec_dzialalnosci.strftime("%Y-%m")
+                    else None
+                ),
             ).zaliczka_biezaca
         zaplacone = wplaty.suma_zaplacona_za_okresy_do(
             conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok, do_miesiaca=miesiac

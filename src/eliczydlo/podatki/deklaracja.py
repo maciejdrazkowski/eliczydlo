@@ -702,6 +702,7 @@ def wylicz_narastajaco(
     od_dzialalnosci: date | None = None,
     koniec_przebiegu: bool = False,
     data_zakonczenia: date | None = None,
+    wplaty_do: str | None = None,
 ) -> WynikMiesiaca:
     """Przelicza narastająco od `miesiac_startowy` (miesiąc rozpoczęcia
     działalności) do `miesiac_docelowy` włącznie i zwraca wynik dla
@@ -911,8 +912,11 @@ def wylicz_narastajaco(
         # Składki społeczne odliczane kasowo, jak w zeznaniu rocznym (art. 26 ust. 1 pkt 2 lit. a ustawy o PIT):
         # zaliczka miesiąca odlicza przyrost sumy wpłat zapisanych do jego końca, a nie składkę należną za
         # miesiąc. Składka nieopłacona nie zmniejsza podstawy, a wpłata zmniejsza ją w miesiącu wpłaty.
+        # Wpłaty składek w miesiącu docelowym liczą się do `wplaty_do` (miesiąc kwartału po końcu działalności),
+        # a poprzednie miesiące tylko do swojego końca, jak dotąd.
+        do_wplat = wplaty_do if wplaty_do is not None and miesiac == miesiac_docelowy else miesiac
         odliczenie_spol_narastajaco = podatki_skladki_spoleczne.odliczenie_zaplacone_do_miesiaca(
-            conn, rok=rok_efektywny, do_miesiaca=miesiac, data_zakonczenia=data_zakonczenia, pamiec=pamiec
+            conn, rok=rok_efektywny, do_miesiaca=do_wplat, data_zakonczenia=data_zakonczenia, pamiec=pamiec
         )
         odliczenie_spol_miesiac = odliczenie_spol_narastajaco - odliczenie_spol_poprzednie
         # Art. 44 ust. 2 ustawy o PIT: przyrost różnicy remanentowej liczy się od poprzedniego miesiąca.
@@ -955,7 +959,7 @@ def wylicz_narastajaco(
             conn,
             rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
             rok=rok_efektywny,
-            do_miesiaca=miesiac,
+            do_miesiaca=do_wplat,
             forma=forma,
         )
 
@@ -1113,6 +1117,23 @@ def kwartal_platny_po_koncu(
     )
 
 
+def wplaty_do_konca_dzialalnosci(
+    conn: sqlite3.Connection, koniec_dzialalnosci: date | None, *, od_dzialalnosci: date | None
+) -> str | None:
+    """Ostatni miesiąc kwartału końca działalności, do którego liczą się wpłaty składek w zaliczce za ten kwartał.
+    Dotyczy tylko kwartalnych zaliczek, gdy koniec wypada przed ostatnim miesiącem kwartału (jak w
+    `kwartal_platny_po_koncu`, art. 44 ust. 3g i 3h ustawy o PIT). Składka zapłacona w tym kwartale, np. za luty
+    w marcu, odlicza się wtedy w zaliczce za kwartał. W innym razie `None`: wpłaty liczą się do końca działalności."""
+    if koniec_dzialalnosci is None:
+        return None
+    ostatni = zaliczki_sposob.miesiac_3_kwartalu(koniec_dzialalnosci)
+    if koniec_dzialalnosci.strftime("%Y-%m") >= ostatni:
+        return None
+    if zaliczki_sposob.sposob_za_okres(conn, ostatni, od_dzialalnosci) != zaliczki_sposob.SPOSOB_KWARTALNE:
+        return None
+    return ostatni
+
+
 def wylicz_miesiac_zaliczki(
     conn: sqlite3.Connection,
     miesiac_startowy: str,
@@ -1149,6 +1170,7 @@ def wylicz_miesiac_zaliczki(
         miesiac_konca,
         od_dzialalnosci=od_dzialalnosci,
         data_zakonczenia=koniec_dzialalnosci,
+        wplaty_do=wplaty_do_konca_dzialalnosci(conn, koniec_dzialalnosci, od_dzialalnosci=od_dzialalnosci),
     )
     rok = int(miesiac_docelowy[:4])
     zero = Decimal("0")
