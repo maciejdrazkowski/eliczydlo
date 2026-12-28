@@ -1755,3 +1755,57 @@ def test_cofniecie_gotowki_ponad_prog_z_wpisem_kpir_pokazuje_uwage_o_korekcie_ko
     assert tytul == "Cofnięcie zapłaty bez rachunku"
     assert "Cofnięto zapłatę bez rachunku" in tresc
     assert "art. 22p ust. 2" in tresc
+
+
+def test_model_data_z_historii_a_nie_z_karty(qtbot):
+    """Karta edytowana dziś, a sprawdzona 60 dni temu: komórka i tło są według daty sprawdzenia (`data_statusu`).
+
+    MUTACJA-DOWOD: `_dni_temu_wiersza` liczący z `data_zapisu` — komórka pokazuje „(dziś)” i nie ma tła.
+    """
+    from eliczydlo.kontrahenci.cache import KontrahentLista
+
+    dzis = date.today().isoformat()
+    sprawdzono = (date.today() - timedelta(days=60)).isoformat()
+    wiersz = KontrahentLista(
+        nip="1112223344", nazwa="Edytowany", adres="ul. Nowa 2",
+        data_zapisu=dzis, status_vat="Czynny", data_statusu=sprawdzono,
+    )
+    model = ModelKontrahenci((wiersz,))
+
+    assert model.data(model.index(0, 4), Qt.ItemDataRole.BackgroundRole) is not None
+    tekst = model.data(model.index(0, 4), Qt.ItemDataRole.DisplayRole)
+    assert tekst.startswith(sprawdzono)
+    assert "dni temu" in tekst
+
+
+def test_model_karta_bez_historii_ze_statusem_nie_udaje_daty(qtbot):
+    """Karta ze statusem sprzed historii (bez `data_statusu`): komórka mówi „data nieznana”, a nie „nie sprawdzano”,
+    i jest oznaczona jako przestarzała, bo status jest, a jego data nie.
+
+    MUTACJA-DOWOD: powrót do `data_zapisu` przy braku `data_statusu` — komórka pokazuje datę z karty jako sprawdzenie.
+    """
+    from eliczydlo.kontrahenci.cache import KontrahentLista
+
+    wiersz = KontrahentLista(
+        nip="1112223344", nazwa="Stara karta", adres="ul. Stara 3",
+        data_zapisu="2025-10-01", status_vat="Czynny", data_statusu=None,
+    )
+    model = ModelKontrahenci((wiersz,))
+
+    assert model.data(model.index(0, 4), Qt.ItemDataRole.DisplayRole) == "data nieznana"
+    assert model.data(model.index(0, 4), Qt.ItemDataRole.BackgroundRole) is not None
+    assert "Nie wiadomo, kiedy sprawdzono status" in model.data(model.index(0, 4), Qt.ItemDataRole.ToolTipRole)
+
+
+def test_model_bez_statusu_i_bez_daty_to_nie_sprawdzano(qtbot):
+    """Brak statusu i brak daty: „nie sprawdzano”, bez tła i bez podpowiedzi o przestarzałości."""
+    from eliczydlo.kontrahenci.cache import KontrahentLista
+
+    wiersz = KontrahentLista(
+        nip="1112223344", nazwa="Nowa", adres="ul. Nowa 4",
+        data_zapisu=None, status_vat=None, data_statusu=None,
+    )
+    model = ModelKontrahenci((wiersz,))
+
+    assert model.data(model.index(0, 4), Qt.ItemDataRole.DisplayRole) == "nie sprawdzano"
+    assert model.data(model.index(0, 4), Qt.ItemDataRole.BackgroundRole) is None
