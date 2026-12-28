@@ -30,8 +30,9 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import numeracja, wystaw
 from eliczydlo.faktury.model import DaneFaktury, KursNbp, Podmiot, PozycjaFaktury
 from eliczydlo.ksef.auth import SesjaKSeF, TokenSesyjny
+from eliczydlo.uslugi import ksef as uslugi_ksef
 
-from tests.conftest import oznacz_profil_vat, wstaw_rachunek_wlasny_domyslny
+from tests.conftest import kontekst_testowy, oznacz_profil_vat, wstaw_rachunek_wlasny_domyslny
 
 _SESSREF = "MOCK-SESSION-REF-1"
 _AUTHREF = "MOCK-AUTH-REF-1"
@@ -776,6 +777,71 @@ def test_szkic_bez_proby_nie_przyjmuje_innego_nabywcy(conn, cfg, mock_ksef_clien
     )
     assert wynik.numer == "FV/2026/1"
     assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 1
+
+
+def _szkic_bez_proby_nabywcy_a(cfg, conn, mock_ksef_client, monkeypatch) -> int:
+    """Logowanie pada przed próbą wysyłki, więc szkic dla nabywcy A zostaje `robocza` bez próby. Zwraca jego id."""
+    def nie_dziala(*a, **k):
+        raise httpx.ConnectError("KSeF nie odpowiada")
+
+    monkeypatch.setattr(wystaw.ksef_auth, "uwierzytelnij", nie_dziala)
+    with pytest.raises(KsefError):
+        wystaw.wystaw(
+            cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026, nabywca_nip="1111111111", tryb="online",
+            srodowisko="test", http=mock_ksef_client,
+        )
+    monkeypatch.undo()
+    return int(conn.execute("SELECT id FROM faktura_sprzedazy").fetchone()[0])
+
+
+def test_zamkniecie_szkicu_bez_proby_nie_pyta_ksef_i_zwalnia_numer_dla_nowego_nabywcy(
+    conn, cfg, mock_ksef_client, monkeypatch
+):
+    """Szkic A bez próby zamyka się bez logowania i bez pytania KSeF. Potem wystawienie dla B bierze kolejny numer,
+    a szkic A zostaje `odrzucona` bez numeru KSeF."""
+    szkic_id = _szkic_bez_proby_nabywcy_a(cfg, conn, mock_ksef_client, monkeypatch)
+
+    def bez_ksef(*a, **k):
+        raise AssertionError("zamknięcie szkicu bez próby nie pyta KSeF")
+
+    monkeypatch.setattr(wystaw.ksef_auth, "uwierzytelnij", bez_ksef)
+    uslugi_ksef.zamknij_szkic_nie_do_ponowienia(
+        cfg, conn, szkic_id, kontekst=kontekst_testowy(), uzasadnienie="nabywca się pomylił",
+        potwierdzono=True, http=mock_ksef_client,
+    )
+    assert tuple(conn.execute("SELECT status, nr_ksef FROM faktura_sprzedazy WHERE id = ?", (szkic_id,)).fetchone()) == (
+        "odrzucona", None,
+    )
+
+    monkeypatch.undo()
+    wynik = wystaw.wystaw(
+        cfg, conn, zbuduj_dane=lambda numer: _zbuduj_dane(numer, nabywca_nip="2222222222"), rok=2026,
+        nabywca_nip="2222222222", tryb="offline", srodowisko="test", http=mock_ksef_client,
+    )
+    assert wynik.numer == "FV/2026/2"
+
+
+def test_szkic_robocza_offline_bez_proby_zamyka_sie_bez_zapytania_http(conn, cfg, mock_ksef_client, monkeypatch):
+    """Szkic `robocza` z trybem offline i bez próby zamyka się bez logowania i bez żadnego zapytania HTTP."""
+    szkic_id = _szkic_bez_proby_nabywcy_a(cfg, conn, mock_ksef_client, monkeypatch)
+    conn.execute("UPDATE faktura_sprzedazy SET tryb_wystawienia = 'offline' WHERE id = ?", (szkic_id,))
+    conn.commit()
+
+    def zakaz_http(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"zamknięcie szkicu bez próby wysłało zapytanie: {request.url}")
+
+    def bez_ksef(*a, **k):
+        raise AssertionError("zamknięcie szkicu bez próby nie loguje się do KSeF")
+
+    monkeypatch.setattr(wystaw.ksef_auth, "uwierzytelnij", bez_ksef)
+    klient = httpx.Client(transport=httpx.MockTransport(zakaz_http))
+    uslugi_ksef.zamknij_szkic_nie_do_ponowienia(
+        cfg, conn, szkic_id, kontekst=kontekst_testowy(), uzasadnienie="szkic offline",
+        potwierdzono=True, http=klient,
+    )
+    assert tuple(conn.execute("SELECT status, nr_ksef FROM faktura_sprzedazy WHERE id = ?", (szkic_id,)).fetchone()) == (
+        "odrzucona", None,
+    )
 
 
 def test_domyslny_rachunek_w_innej_walucie_odmawia_przed_numerem(conn, cfg, mock_ksef_client):
