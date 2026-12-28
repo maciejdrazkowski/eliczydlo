@@ -290,6 +290,25 @@ def test_nieudana_operacja_zamyka_sie_udanym_biegiem_tej_samej_operacji_na_tym_s
     assert otwarte == {"faktura_zaksiegowanie.nieudana", "kpir.zaksieguj.nieudana"}
 
 
+def test_porazka_korekty_zakupu_zamyka_sie_sukcesem_toru_tylko_vat(conn: sqlite3.Connection):
+    """Tor tylko VAT zapisuje sukces pod nazwą `ksiegowanie_faktury_zakupu_tylko_vat`, a porażka nosi nazwę wspólną.
+    Sukces tego toru na tej samej fakturze zamyka porażkę, a sukces innej faktury jej nie zamyka. Przed poprawką
+    mapa nie znała tej nazwy i porażka zostawała na liście także po udanym zaksięgowaniu."""
+    def wpisz(operacja: str, encja_id: int) -> None:
+        conn.execute(
+            "INSERT INTO dziennik_zdarzen (ts, operacja, encja, encja_id) VALUES ('2026-08-27T09:00:00.000Z', ?, 'faktura_zakupu', ?)",
+            (operacja, encja_id),
+        )
+        conn.commit()
+
+    wpisz("ksiegowanie_faktury_zakupu.nieudana", 7)
+    wpisz("ksiegowanie_faktury_zakupu_tylko_vat", 8)
+    assert [w["operacja"] for w in diagnostyka.nieudane_operacje(conn)] == ["ksiegowanie_faktury_zakupu.nieudana"]
+
+    wpisz("ksiegowanie_faktury_zakupu_tylko_vat", 7)
+    assert diagnostyka.nieudane_operacje(conn) == ()
+
+
 def test_porazka_ksiegowania_faktury_zamyka_sie_dokonczeniem_na_tym_samym_id(conn: sqlite3.Connection):
     """Porażki księgowania i dekretacji faktury zapisują encja_id. Udane dokończenie zapisuje się pod swoją nazwą,
     więc zamyka porażkę tej samej faktury. Trzecia porażka dekretacji (faktura 10) nie ma sukcesu i zostaje."""
