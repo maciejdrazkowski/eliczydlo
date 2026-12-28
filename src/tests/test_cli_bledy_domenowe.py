@@ -52,7 +52,7 @@ _ZLE_WARTOSCI = [
     (["kontrahenci", "sprawdz", "5260250274", "--data", "15.01.2027"], "15.01.2027"),
     (["ksiegi", "sprawozdanie", "--na-dzien", "2026-13-01"], "2026-13-01"),
     (["sprawy", "lista", "--na-dzien", "2026-13-01"], "2026-13-01"),
-    (["faktury", "rozliczenie", "skrzynka", "--na-dzien", "2026-13-01"], "2026-13-01"),
+    (["rozliczenie", "skrzynka", "--na-dzien", "2026-13-01"], "2026-13-01"),
     (["podatki", "wydruk-skladki", "--miesiac", "2026-13"], "2026-13"),
     (["cit", "zaliczka", "--okres", "2026", "--miesiac", "2026-13"], "2026-13"),
     (["jpk", "v7m", "--okres", "2026-13"], "2026-13"),
