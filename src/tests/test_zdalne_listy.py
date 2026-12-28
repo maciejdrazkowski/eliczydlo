@@ -337,6 +337,7 @@ def test_odczyty_serwera_to_znany_zbior():
         # Sprzedaż miesiąca i karta faktury czytają termin płatności i stan prób z XML i bazy na serwerze.
         "pobierz_sprzedaz_miesiaca",
         "pobierz_panel_faktury",
+        "pobierz_do_zaplaty",
         "pobierz_opis_srodowiska",
         "pobierz_dane_firmy",
         # Stan i wykaz przekształcenia oraz zestawienie ryczałtu od dochodów spółek czytają
@@ -804,3 +805,11 @@ def test_klasyfikator_przeglada_wezel_ponownie_gdy_osiagalny_plyciej(monkeypatch
         "def zapisz():\n    pass\n"
     )
     assert _klasyfikuj_syntetyczny(monkeypatch, zrodlo_poza_limitem) is False
+
+
+def test_do_zaplaty_czyta_serwer_bo_komunikat_mpp_bierze_p18a_z_xml():
+    """Komunikat MPP i tytuł przelewu zależą od P_18A i numeru KSeF z XML faktury zakupu, które leżą na serwerze.
+    Kopia laptopa tych plików nie ma, więc lista na kopii pokazałaby zapłatę bez komunikatu. Dziś to odczyt lokalny."""
+    assert rodzaj_wywolania("pobierz_do_zaplaty") == "odczyt_serwera"
+    assert "pobierz_do_zaplaty" in ODCZYTY_SERWERA
+    assert "pobierz_do_zaplaty" not in ODCZYTY_LOKALNE

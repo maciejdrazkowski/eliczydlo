@@ -1388,6 +1388,8 @@ class EkranVatJpk(QWidget):
                 self._kontekst.wyslij(
                     self._watek, _POL_REJESTRY, polecenia.pobierz_dane_okresu_jpk, self._okres_metody
                 )
+            if isinstance(wynik, str):
+                QMessageBox.information(self, "Zakup sprzed utraty", wynik)
         elif id_polecenia == _POL_METODA:
             if wynik is not None and not isinstance(wynik, str):
                 return
@@ -1626,6 +1628,13 @@ class EkranVatJpk(QWidget):
         dane = self._dane_okresu
         if dane is None:
             self._etykieta_sumy.setText("")
+            return
+        # Metoda nieustalona: P_48 i dalsze to kwoty deklaracji, a ta metoda jeszcze nie jest znana, więc napis ma tylko P_37 i P_38.
+        if self._kwartalna is None:
+            self._etykieta_sumy.setText(
+                f"P_37 (podstawa): {formatuj_kwote(dane.p_37_suma_podstaw)} zł — "
+                f"P_38 (należny): {formatuj_kwote(dane.p_38_podatek_nalezny)} zł"
+            )
             return
         # Podatnik kwartalny: ewidencja miesiąca bez P_39 (nadwyżka z poprzedniego kwartału należy do deklaracji).
         if self._kwartalna:

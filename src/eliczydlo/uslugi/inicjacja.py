@@ -25,6 +25,8 @@ wykonał, jest uczciwe; wykonanie połowy z nich po cichu nie jest.
 
 from __future__ import annotations
 
+import os
+import shutil
 import sys
 import tomllib
 from collections.abc import Callable
@@ -626,6 +628,11 @@ def _jest_sladem_logu_okna(sciezka: Path) -> bool:
     return [p.name for p in sciezka.iterdir()] == ["logi"]
 
 
+#: Katalog roboczy zakładania, gdy cel już istnieje. Resztka po przerwanym zakładaniu leży w nim i nie blokuje
+#: ponowienia, bo to nazwa, którą sam program zakłada.
+_ZAKLADANIE_W_CELU = ".zakladanie"
+
+
 def _zapewnij_wolny_katalog(katalog: Path) -> None:
     """Katalog nowego podmiotu ma być pusty albo nie istnieć.
 
@@ -644,7 +651,9 @@ def _zapewnij_wolny_katalog(katalog: Path) -> None:
             f"{katalog} istnieje i nie jest katalogiem. Wskaż katalog, w "
             "którym ma zamieszkać nowy podmiot.", kod="inicjacja.katalog_zajety"
         )
-    zawartosc = sorted(p.name for p in katalog.iterdir() if not _jest_sladem_logu_okna(p))
+    zawartosc = sorted(
+        p.name for p in katalog.iterdir() if not _jest_sladem_logu_okna(p) and p.name != _ZAKLADANIE_W_CELU
+    )
     if zawartosc:
         raise InicjacjaError(
             f"Katalog {katalog} nie jest pusty (jest w nim m.in. "
@@ -888,6 +897,77 @@ def _zdanie_o_granicy(cfg: Konfiguracja) -> str:
     return _GRANICE[cfg.forma_prawna]
 
 
+def _zbuduj_w_zakladaniu(
+    zakladanie: Path,
+    *,
+    tekst_configu: str,
+    katalog: Path,
+    kontekst: Kontekst,
+    nip: str,
+    nazwa: str,
+    forma_prawna: str,
+) -> tuple[str, ...]:
+    """Config, zmigrowana baza i ślad w dzienniku powstają w katalogu roboczym: obok docelowego albo, gdy cel już
+    istnieje, w jego środku.
+
+    Ścieżki w configu są względne do jego katalogu, więc po przeniesieniu nadal wskazują właściwe pliki.
+    W dzienniku zapisuje się katalog docelowy, bo to tam podmiot będzie działał."""
+    plik_config = zakladanie / "config.toml"
+    plik_config.write_text(tekst_configu, encoding="utf-8", newline="\n")
+
+    cfg = core_config.wczytaj(sciezka_config=plik_config)
+    sciezka_bazy = cfg.sciezka("baza_danych")
+    db.zapewnij_baze_nie_zniknela(cfg, sciezka_bazy)
+    conn = db.polacz(sciezka_bazy)
+    try:
+        migracje = tuple(db.migruj(conn))
+        uslugi_podmiot.zapewnij_podmiot(cfg, conn)
+        # Ślad założenia idzie do dziennika NOWEJ bazy, przez tę samą
+        # bramę co każda inna mutacja (`uslugi.wejscie.operacja` woła
+        # `wymagaj_zgodny`) — czyli od pierwszego otwarcia ta baza jest
+        # już pod strażnikiem tożsamości, a nie dopiero od pierwszego
+        # księgowania.
+        with wejscie.operacja(conn, kontekst), transakcja(conn):
+            dziennik.zapisz(
+                conn,
+                "podmiot.zalozony",
+                "podmiot",
+                dane_po={
+                    "entity_id": nip,
+                    "nazwa": nazwa,
+                    # Forma prawna w ŚLADZIE, nie tylko w pliku: `config.toml`
+                    # da się później podmienić, dziennik zdarzeń nie — a
+                    # pytanie „jaką księgę ta baza miała prowadzić od
+                    # pierwszej sekundy" musi mieć odpowiedź w bazie.
+                    "forma_prawna": forma_prawna,
+                    "config": str(katalog / "config.toml"),
+                    "migracje": len(migracje),
+                },
+            )
+    finally:
+        conn.close()
+    return migracje
+
+
+def _przenies_zakladanie(zakladanie: Path, katalog: Path) -> None:
+    """Przenosi gotowy katalog podmiotu na miejsce docelowe.
+
+    Gdy katalog docelowy nie istnieje, idzie cały jednym `os.replace`. Gdy istnieje, przenoszą się same
+    pliki, a `config.toml` na końcu. Przenoszenie nie jest atomowe: przerwane w połowie zostawia część
+    plików w katalogu docelowym. Ponowienie wtedy odmówi (katalog nie jest pusty), chyba że zostały same
+    logi okna, więc resztki trzeba usunąć ręcznie."""
+    if not katalog.exists():
+        os.replace(zakladanie, katalog)
+        return
+    config = zakladanie / "config.toml"
+    for podkatalog in sorted(p for p in zakladanie.rglob("*") if p.is_dir()):
+        (katalog / podkatalog.relative_to(zakladanie)).mkdir(parents=True, exist_ok=True)
+    for plik in sorted(p for p in zakladanie.rglob("*") if p.is_file() and p != config):
+        os.replace(plik, katalog / plik.relative_to(zakladanie))
+    os.replace(config, katalog / "config.toml")
+    shutil.rmtree(zakladanie)
+
+
 def zaloz_podmiot(
     katalog: Path,
     *,
@@ -920,7 +1000,9 @@ def zaloz_podmiot(
 
     Wszystkie odmowy padają PRZED pierwszym zapisem na dysk. Kolejność
     sprawdzeń jest częścią kontraktu: forma prawna, NIP, koperta, rejestr,
-    katalog, config nadrzędny — dopiero potem `mkdir`. Forma stoi na
+    katalog, config nadrzędny — dopiero potem budowa. Podmiot powstaje w katalogu roboczym (obok docelowego, a gdy
+    cel istnieje, w jego środku) i trafia na miejsce dopiero gotowy, więc przerwane zakładanie nie zostawia
+    `config.toml` w katalogu docelowym. Forma stoi na
     początku, bo od niej zależy CAŁA reszta pliku: procedura, która
     odmówiłaby jej dopiero po zapisaniu configu, zostawiłaby na dysku
     podmiot bez rozpoznawalnej księgi."""
@@ -1003,42 +1085,35 @@ def zaloz_podmiot(
         data_rozpoczecia=data_rozpoczecia,
         sekrety_katalog=sekrety_katalog,
     )
-    katalog.mkdir(parents=True, exist_ok=True)
-    plik_config = katalog / "config.toml"
-    plik_config.write_text(tekst_configu, encoding="utf-8", newline="\n")
+    katalog.parent.mkdir(parents=True, exist_ok=True)
+    if katalog.exists():
+        # Cel istnieje (pusty katalog, dowiązanie, punkt montowania): budowa idzie w jego środku. Obok mogłaby
+        # wypaść na innym systemie plików, a wtedy przenoszenie plików zawiodłoby.
+        zakladanie = katalog / _ZAKLADANIE_W_CELU
+    else:
+        zakladanie = katalog.parent / f".{katalog.name}.zakladanie"
+    if zakladanie.exists():
+        shutil.rmtree(zakladanie)
+    zakladanie.mkdir()
+    try:
+        migracje = _zbuduj_w_zakladaniu(
+            zakladanie,
+            tekst_configu=tekst_configu,
+            katalog=katalog,
+            kontekst=kontekst,
+            nip=nip_znormalizowany,
+            nazwa=nazwa,
+            forma_prawna=forma_prawna,
+        )
+    except BaseException:
+        shutil.rmtree(zakladanie, ignore_errors=True)
+        raise
+    _przenies_zakladanie(zakladanie, katalog)
 
+    # Od przeniesienia config czyta się z katalogu docelowego: wynik i rejestr wskazują właściwe pliki.
+    plik_config = katalog / "config.toml"
     cfg = core_config.wczytaj(sciezka_config=plik_config)
     sciezka_bazy = cfg.sciezka("baza_danych")
-    db.zapewnij_baze_nie_zniknela(cfg, sciezka_bazy)
-    conn = db.polacz(sciezka_bazy)
-    try:
-        migracje = tuple(db.migruj(conn))
-        uslugi_podmiot.zapewnij_podmiot(cfg, conn)
-        # Ślad założenia idzie do dziennika NOWEJ bazy, przez tę samą
-        # bramę co każda inna mutacja (`uslugi.wejscie.operacja` woła
-        # `wymagaj_zgodny`) — czyli od pierwszego otwarcia ta baza jest
-        # już pod strażnikiem tożsamości, a nie dopiero od pierwszego
-        # księgowania.
-        with wejscie.operacja(conn, kontekst), transakcja(conn):
-            dziennik.zapisz(
-                conn,
-                "podmiot.zalozony",
-                "podmiot",
-                dane_po={
-                    "entity_id": nip_znormalizowany,
-                    "nazwa": nazwa,
-                    # Forma prawna w ŚLADZIE, nie tylko w pliku: `config.toml`
-                    # da się później podmienić, dziennik zdarzeń nie — a
-                    # pytanie „jaką księgę ta baza miała prowadzić od
-                    # pierwszej sekundy" musi mieć odpowiedź w bazie.
-                    "forma_prawna": forma_prawna,
-                    "config": str(plik_config),
-                    "migracje": len(migracje),
-                },
-            )
-    finally:
-        conn.close()
-
     rejestr_podmiotow.dopisz(
         nip_znormalizowany, nazwa, plik_config, sciezka=rejestr
     )

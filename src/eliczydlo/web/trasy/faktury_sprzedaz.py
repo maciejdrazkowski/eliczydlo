@@ -1499,6 +1499,7 @@ def kreator_podsumowanie(request: Request, f: FormularzFaktury = Depends(formula
             "p18a": podsumowanie.mpp_obowiazkowy_opis,
             "ostrzezenie_9a": podsumowanie.ostrzezenie_9a or "",
             "ostrzezenie_oss": podsumowanie.ostrzezenie_oss or "",
+            "ostrzezenie_rachunku": podsumowanie.ostrzezenie_rachunku or "",
             "tp": "tak" if f.tp else "nie",
             "gtu": ", ".join(f"GTU_{k}" for k in f.gtu) or "brak",
             "tryb": "offline24" if f.tryb == "offline" else "online",

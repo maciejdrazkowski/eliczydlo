@@ -1043,3 +1043,41 @@ def test_worker_wysyla_fakture_email_smtp(cfg, conn, tmp_path, monkeypatch):
         "faktura_email_wyslana",
         "kolejka_zakonczono",
     ]
+
+
+def test_zapis_wyniku_przy_chwilowo_zajetej_bazie_nie_gubi_wyniku_ani_workera(cfg, conn, monkeypatch):
+    """Inne połączenie trzyma blokadę zapisu, gdy adapter już zwrócił wynik. Pierwszy zapis kończy się
+    `database is locked` po `busy_timeout` (50 ms); usługa ponawia po pauzie, a pauza zwalnia blokadę. Zadanie kończy
+    się `zakonczone` z wynikiem, a adapter był wołany raz. Adapter nie jest ponawiany, bo to usługa zapisu."""
+    from eliczydlo.kontrahenci.bialalista import WynikRachunku
+    from eliczydlo.uslugi import kolejka as uslugi_kolejka
+
+    sciezka = next(wiersz[2] for wiersz in conn.execute("PRAGMA database_list") if wiersz[1] == "main")
+    conn.execute("PRAGMA busy_timeout = 50")
+    blokada = sqlite3.connect(sciezka, isolation_level=None)
+    wywolania: list[int] = []
+    wynik = WynikRachunku(
+        nip="1", rachunek="PL1", data_sprawdzenia=date(2026, 9, 30), przypisany=False, request_id="RID-2"
+    )
+
+    def adapter(*_a, **_k):
+        wywolania.append(1)
+        blokada.execute("BEGIN IMMEDIATE")
+        return wynik
+
+    def zwolnij_blokade(_sekundy):
+        blokada.execute("ROLLBACK")
+
+    monkeypatch.setattr(polecenia, "sprawdz_rachunek_dostawcy", adapter)
+    monkeypatch.setattr(uslugi_kolejka.time, "sleep", zwolnij_blokade)
+    kolejka.zlec(
+        conn, TOKEN, "rachunek_dostawcy_sprawdz", {"nip": "1", "rachunek": "PL1", "kwota": "15000,00"},
+        kontekst=kontekst_testowy(),
+    )
+
+    zadanie = petla.obsluz_jedno(cfg, conn)
+    blokada.close()
+
+    assert len(wywolania) == 1
+    assert zadanie is not None and zadanie.stan == "zakonczone", zadanie
+    assert zadanie.wynik["wynik"]["przypisany"] is False

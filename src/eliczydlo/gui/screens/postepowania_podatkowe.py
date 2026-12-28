@@ -58,11 +58,15 @@ class _PostepowanieDialog(QDialog):
         self._rodzaj = QComboBox()
         for kod, opis in _RODZAJE_POSTEPOWAN:
             self._rodzaj.addItem(opis, kod)
+        self._rodzaj.setPlaceholderText("wybierz")
+        self._rodzaj.setCurrentIndex(-1)
         self._organ = QLineEdit()
         self._organ.setPlaceholderText("np. nazwa urzędu skarbowego")
         self._podatek = QComboBox()
         for podatek in ("VAT", "PIT", "CIT"):
             self._podatek.addItem(podatek, podatek)
+        self._podatek.setPlaceholderText("wybierz")
+        self._podatek.setCurrentIndex(-1)
         self._okres_od = QLineEdit()
         self._okres_od.setPlaceholderText("RRRR-MM")
         self._okres_do = QLineEdit()
@@ -81,9 +85,17 @@ class _PostepowanieDialog(QDialog):
         )
         przyciski.accepted.connect(self.accept)
         przyciski.rejected.connect(self.reject)
+        self._przycisk_ok = przyciski.button(QDialogButtonBox.StandardButton.Ok)
+        self._rodzaj.currentIndexChanged.connect(self._odswiez_ok)
+        self._podatek.currentIndexChanged.connect(self._odswiez_ok)
+        self._odswiez_ok()
         uklad = QVBoxLayout(self)
         uklad.addLayout(formularz)
         uklad.addWidget(przyciski)
+
+    def _odswiez_ok(self, *_: object) -> None:
+        # Wpis bez rodzaju albo bez podatku nie wychodzi z dialogu, więc zapis nie dostaje pustego wyboru.
+        self._przycisk_ok.setEnabled(self._rodzaj.currentIndex() >= 0 and self._podatek.currentIndex() >= 0)
 
     def wartosci(self) -> dict[str, str]:
         return {

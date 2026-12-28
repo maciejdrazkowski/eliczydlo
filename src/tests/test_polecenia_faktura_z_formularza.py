@@ -357,3 +357,27 @@ def test_lista_odrzuconych_przyjmuje_kontekst_jak_watki_okna(cfg, conn):
     """Oba wątki okna wołają każdą funkcję z `kontekst=`. Adapter bez tego parametru pada TypeError przy każdym
     otwarciu kreatora i ekranu zaliczek. Pusta baza: lista pusta, bez błędu."""
     assert polecenia.pobierz_odrzucone_faktury(cfg, conn, kontekst=kontekst_testowy("lista odrzuconych")) == []
+def test_podsumowanie_ostrzega_o_walucie_rachunku_inna_niz_faktura(cfg, conn):
+    """Rachunek domyślny w EUR przy fakturze w PLN: podsumowanie niesie ostrzeżenie o walucie. Zdanie zapowiada odmowę
+    wystawienia i wskazuje poprawkę, nie wydruk w EUR, bo wystawienie takiego rachunku odmawia."""
+    conn.execute("UPDATE rachunek_bankowy SET waluta = 'EUR' WHERE domyslny = 1")
+    conn.commit()
+
+    podsumowanie = polecenia.podsumuj_fakture_z_formularza(
+        cfg, conn, kontekst=kontekst_testowy(), nabywca_nip=NIP_NABYWCY, pola=POLA, pozycje=POZYCJE
+    )
+
+    assert podsumowanie.ostrzezenie_rachunku == (
+        "Domyślny rachunek firmy jest w walucie EUR, a faktura w walucie PLN. "
+        "Wystawienie odmówi, dopóki rachunek domyślny nie będzie w walucie faktury albo w PLN. "
+        "CO ZROBIĆ: ustaw inny rachunek domyślny poleceniem `bank rachunek ustaw-domyslny --id N`."
+    )
+
+
+def test_podsumowanie_bez_ostrzezenia_gdy_waluty_rachunku_i_faktury_sie_zgadzaja(cfg, conn):
+    """Rachunek w PLN przy fakturze w PLN: pole ostrzeżenia zostaje puste."""
+    podsumowanie = polecenia.podsumuj_fakture_z_formularza(
+        cfg, conn, kontekst=kontekst_testowy(), nabywca_nip=NIP_NABYWCY, pola=POLA, pozycje=POZYCJE
+    )
+
+    assert podsumowanie.ostrzezenie_rachunku is None

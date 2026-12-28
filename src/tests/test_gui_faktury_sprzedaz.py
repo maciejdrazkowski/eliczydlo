@@ -2138,6 +2138,10 @@ def test_blad_logowania_do_ksef_nie_zostawia_otwartej_proby(
             pomost_zadan.blad, timeout=15000, check_params_cb=lambda id_p, _w: id_p == kreator_modul._POL_WYSTAW
         ):
             dialog._przycisk_wystaw.click()
+            # Odczyt rachunku wraca bez ostrzeżenia, więc pytanie się zgadza i zapis rusza.
+            dialog._wynik_gotowy(
+                kreator_modul._POL_OSTRZEZENIE_RACHUNKU, SimpleNamespace(ostrzezenie_rachunku=None)
+            )
 
     assert dialog._siec_niedostepna is False
     assert _z_dysku(tmp_path / "test.db", lambda c: c.execute("SELECT count(*) FROM proba_wysylki_ksef").fetchone()[0]) == 0

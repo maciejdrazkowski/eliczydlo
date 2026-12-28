@@ -830,7 +830,15 @@ RODZAJE_ZGLOSZEN = ("ZUA", "ZZA")
 #: Społecznej z 9 kwietnia 2026 r. (Dz.U. 2026 poz. 518), załącznik nr 24 „Kody wykorzystywane przy
 #: wypełnianiu dokumentów”, pkt VII („Kod przyczyny wyrejestrowania ubezpieczonego”). Kod 100 to
 #: ustanie tytułu do ubezpieczeń, a 500 zgon; pozostałe opisują inne przyczyny z tego samego wykazu.
-KODY_PRZYCZYN_WYREJESTROWANIA = ("100", "500", "600", "700", "750", "800")
+# Kod przyczyny wyrejestrowania z wykazu załącznika nr 24 do rozporządzenia; opis pokazuje wybór w oknie, stronie i CLI.
+KODY_PRZYCZYN_WYREJESTROWANIA: dict[str, str] = {
+    "100": "ustanie tytułu ubezpieczenia",
+    "500": "zgon",
+    "600": "inna przyczyna",
+    "700": "zawieszenie działalności",
+    "750": "zawieszenie statusu marynarza",
+    "800": "przejście zakładu pracy lub jego części na innego pracodawcę",
+}
 #: Tytuły z grupy 01 to pracownicy (załącznik nr 24, pkt I.1, 01 10 pracownik). Przy wyrejestrowaniu
 #: pracownika ZUS wymaga bloku V (rozwiązanie stosunku pracy), którego program nie wypełnia.
 _GRUPA_PRACOWNIKA = "01"

@@ -12,6 +12,7 @@ nagłówka."""
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import os
@@ -23,6 +24,7 @@ import threading
 import uuid
 from datetime import date
 from pathlib import Path
+from collections.abc import Iterator
 from typing import Any
 
 import httpx
@@ -1337,21 +1339,19 @@ def test_nieudany_adapter_zostawia_polecenie_zakonczone_a_command_id_zajety(
 def test_rownolegle_zadanie_z_tym_samym_command_id_nie_wykonuje_adaptera_drugi_raz(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Dwa równoległe żądania z tym samym `command_id` przechodzą kontrolę wstępną
-    (`_sprawdz_swiezosc`), zanim którekolwiek zarezerwuje `command_id`: bariera trzyma je między tymi
-    krokami, a potem każde idzie do rezerwacji naraz. Rezerwacja w transakcji z blokadą zapisu musi
-    odrzucić drugie, więc adapter wykonuje się raz. Gdyby sprawdzenie przenieśić przed transakcję, oba
-    żądania wstawią rezerwację i adapter pójdzie dwa razy."""
+    """Dwa równoległe żądania z tym samym `command_id` dochodzą do założenia blokady polecenia, zanim którekolwiek
+    ją założy: bariera trzyma je przed blokadą, a potem każde idzie po nią naraz. Odrzuca drugie blokada polecenia,
+    więc adapter wykonuje się raz. Warstwę transakcyjną sprawdza osobny test (`..._rezerwacja_w_transakcji`)."""
     command_id = str(uuid.uuid4())
     znacznik = _znacznik(repo)
     wywolania: list[int] = []
     wyniki: list[dict[str, Any]] = []
     bariera = threading.Barrier(2, timeout=10)
-    prawdziwe_zarezerwuj = wykonawca_zdalny._zarezerwuj
+    prawdziwa_blokada = wykonawca_zdalny._zajmij_blokade
 
-    def czekaj_i_zarezerwuj(conn, kontekst, nazwa):  # noqa: ANN001
+    def czekaj_i_zajmij_blokade(*args: Any) -> Any:
         bariera.wait()
-        prawdziwe_zarezerwuj(conn, kontekst, nazwa)
+        return prawdziwa_blokada(*args)
 
     def adapter(cfg, conn, *, kontekst):  # noqa: ANN001
         wywolania.append(1)
@@ -1361,7 +1361,7 @@ def test_rownolegle_zadanie_z_tym_samym_command_id_nie_wykonuje_adaptera_drugi_r
         _, odpowiedz = _wykonaj(repo, "sprawdz_integralnosc_bazy", command_id=command_id, wersja_kopii=znacznik)
         wyniki.append(odpowiedz)
 
-    monkeypatch.setattr(wykonawca_zdalny, "_zarezerwuj", czekaj_i_zarezerwuj)
+    monkeypatch.setattr(wykonawca_zdalny, "_zajmij_blokade", czekaj_i_zajmij_blokade)
     monkeypatch.setattr(polecenia, "sprawdz_integralnosc_bazy", adapter)
     watki = [threading.Thread(target=zadanie) for _ in range(2)]
     for watek in watki:
@@ -1606,3 +1606,219 @@ def test_odmowa_adaptera_daje_w_historii_wpis_nieudany(repo: Path, monkeypatch: 
         (wykonawca_zdalny.OPERACJA_ZAKONCZENIA, False),
     }
     assert [w.operacja for w in nieudane] == [wykonawca_zdalny.OPERACJA_ZAKONCZENIA]
+
+
+def test_kopia_zmieniona_po_odczycie_odmawia_przed_adapterem_i_bez_rezerwacji(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Drugi proces dopisuje rachunek między otwarciem bazy przez wykonawcę a rezerwacją. Świeżość kopii liczy się
+    przy rezerwacji, w transakcji z blokadą pisarza, więc zapis odmawia przed adapterem: adapter nie wywołany, brak
+    wpisu rezerwacji, odmowa „kopia nieaktualna”. Dziennik nie rośnie: wpisów przed odmową i po niej jest tyle samo."""
+    from eliczydlo.klienci import sesja
+
+    znacznik = _znacznik(repo)
+    wywolania = _podstaw_adapter(monkeypatch, "sprawdz_integralnosc_bazy")
+    prawdziwe_otworz = sesja.otworz_baze
+    command_id = str(uuid.uuid4())
+    wierszy = _dziennik_wierszy(repo)
+
+    def otworz_i_dopisz_z_drugiego_polaczenia(*args: Any, **kwargs: Any) -> sqlite3.Connection:
+        polaczenie = prawdziwe_otworz(*args, **kwargs)
+        obcy = sqlite3.connect(repo / "dane" / "k.db")
+        try:
+            obcy.execute(
+                "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nazwa, iban, nazwa_banku, zrodlo, aktywny, "
+                "domyslny) VALUES ('wlasny', 'Obca firma', ?, 'Bank testowy', 'recznie', 1, 0)",
+                (IBAN_TESTOWY,),
+            )
+            obcy.commit()
+        finally:
+            obcy.close()
+        return polaczenie
+
+    monkeypatch.setattr(sesja, "otworz_baze", otworz_i_dopisz_z_drugiego_polaczenia)
+    _, naglowek = _wykonaj(repo, "sprawdz_integralnosc_bazy", command_id=command_id, wersja_kopii=znacznik)
+
+    _odmowa(naglowek, KOD_KOPIA_NIEAKTUALNA)
+    assert wywolania == []
+    assert _dziennik_command(repo, command_id) == 0
+    assert _dziennik_wierszy(repo) == wierszy
+
+
+# --- blokada polecenia i stan „przerwane” ------------------------------------------------------
+
+
+def _rezerwacja_bez_procesu(repo: Path, command_id: str) -> None:
+    """Rezerwacja zapisana przez wykonawcę, po której proces padł przed zakończeniem: bez zakończenia i bez blokady."""
+    from eliczydlo.core.kontekst import Kontekst
+
+    sciezka = repo / "dane" / "k.db"
+    conn = _bez_transakcji(sqlite3.connect(sciezka))
+    try:
+        kontekst = Kontekst(entity_id=NIP_TESTOWY, command_id=command_id, source="gui", reason="test")
+        wykonawca_zdalny._zarezerwuj(conn, kontekst, "sprawdz_integralnosc_bazy", sciezka, _znacznik(repo))
+    finally:
+        conn.close()
+
+
+@contextlib.contextmanager
+def _blokada_trzymana(repo: Path, command_id: str) -> Iterator[None]:
+    """Druga strona trzyma blokadę polecenia, jak proces, który wciąż wykonuje adapter."""
+    import fcntl
+
+    sciezka = repo / "dane" / f".zdalne-{command_id}.lock"
+    fd = os.open(sciezka, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+    finally:
+        os.close(fd)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="blokada polecenia to flock, serwer jest linuksowy")
+def test_rezerwacja_bez_zakonczenia_i_bez_procesu_to_przerwane(repo: Path) -> None:
+    """Proces padł po rezerwacji, zanim zapisał zakończenie. Blokada jest wolna, więc stan to „przerwane”, nie
+    „w_toku”. Dziś ten sam dziennik daje „w_toku”, a okno czeka na zakończenie, którego nie będzie."""
+    command_id = str(uuid.uuid4())
+    _rezerwacja_bez_procesu(repo, command_id)
+    assert _stan(repo, command_id)["stan"] == "przerwane"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="blokada polecenia to flock, serwer jest linuksowy")
+def test_rezerwacja_z_zywa_blokada_to_w_toku(repo: Path) -> None:
+    command_id = str(uuid.uuid4())
+    _rezerwacja_bez_procesu(repo, command_id)
+    with _blokada_trzymana(repo, command_id):
+        assert _stan(repo, command_id)["stan"] == "w_toku"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="blokada polecenia to flock, serwer jest linuksowy")
+def test_zapis_przy_zajetej_blokadzie_odmawia_przed_adapterem_i_nie_rusza_pliku(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Blokadę trzyma żywy proces z tym samym `command_id`. Zapis dostaje odmowę przed adapterem, a plik blokady
+    zostaje, bo nie należy do żądania, które jej nie dostało."""
+    wywolania = _podstaw_adapter(monkeypatch, "sprawdz_integralnosc_bazy")
+    command_id = str(uuid.uuid4())
+    with _blokada_trzymana(repo, command_id):
+        _, naglowek = _wykonaj(repo, "sprawdz_integralnosc_bazy", command_id=command_id)
+        assert (repo / "dane" / f".zdalne-{command_id}.lock").exists()
+    _odmowa(naglowek, KOD_COMMAND_ID_ZREALIZOWANY)
+    assert wywolania == []
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="blokada polecenia to flock, serwer jest linuksowy")
+def test_po_zakonczeniu_polecenia_nie_zostaje_plik_blokady(repo: Path) -> None:
+    command_id = str(uuid.uuid4())
+    _, naglowek = _wykonaj(repo, "sprawdz_integralnosc_bazy", command_id=command_id)
+    assert naglowek["ok"] is True, naglowek
+    assert not (repo / "dane" / f".zdalne-{command_id}.lock").exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="blokada polecenia to flock, serwer jest linuksowy")
+def test_odmowa_z_rezerwacji_zwalnia_blokade_i_usuwa_jej_plik(repo: Path) -> None:
+    """Żądanie zdobyło blokadę, ale rezerwacja już istnieje: odmowa, a plik blokady, który założyło, znika."""
+    command_id = str(uuid.uuid4())
+    _rezerwacja_bez_procesu(repo, command_id)
+    _, naglowek = _wykonaj(repo, "sprawdz_integralnosc_bazy", command_id=command_id)
+    _odmowa(naglowek, KOD_COMMAND_ID_ZREALIZOWANY)
+    assert not (repo / "dane" / f".zdalne-{command_id}.lock").exists()
+
+
+def test_stan_orzeka_przerwane_dopiero_z_odczytu_po_sprawdzeniu_blokady(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Rezerwacja pojawia się między sprawdzeniem blokady a odczytem wpisów: proces zapisał rezerwację, ale jeszcze nie
+    założył blokady albo właśnie ją zwolnił. Kolejność z uwagi: najpierw odczyt wpisów, potem blokada, a przy wolnej
+    blokadzie drugi odczyt i orzeczenie wyłącznie z drugiego. Dzięki temu „przerwane” pada tylko wtedy, gdy rezerwacja
+    jest w dzienniku w chwili sprawdzenia blokady.
+
+    Atrapa `_blokada_wolna` przy pierwszym wywołaniu dopisuje rezerwację i zwraca wolną blokadę. Przy odczycie jedynie
+    przed blokadą stan byłby `brak` (zanim rezerwacja powstała), przy drugim odczycie `przerwane`. Test pada, gdy
+    orzekanie idzie z pierwszego odczytu."""
+    command_id = str(uuid.uuid4())
+    wywolania: list[bool] = []
+    prawdziwa_wolna = wykonawca_zdalny._blokada_wolna
+
+    def wolna_po_rezerwacji(cfg, cid):  # noqa: ANN001
+        wywolania.append(True)
+        if len(wywolania) == 1:
+            _rezerwacja_bez_procesu(repo, cid)
+            return True
+        return prawdziwa_wolna(cfg, cid)
+
+    monkeypatch.setattr(wykonawca_zdalny, "_blokada_wolna", wolna_po_rezerwacji)
+    assert _stan(repo, command_id)["stan"] == "przerwane"
+
+
+def test_rezerwacja_w_transakcji_odrzuca_drugie_zadanie_nawet_bez_blokady(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Blokada polecenia jest wyłączona atrapą, więc drugie równoległe żądanie dochodzi do rezerwacji. Tylko transakcja
+    zapisu (`BEGIN IMMEDIATE` i sprawdzenie `command_id` w dzienniku) może je odrzucić: adapter wykonuje się raz.
+    Bariera stoi tuż przed `_zarezerwuj`. Bez sprawdzenia w tej transakcji oba żądania zarezerwują polecenie i adapter
+    pójdzie dwa razy, więc test pada."""
+    command_id = str(uuid.uuid4())
+    znacznik = _znacznik(repo)
+    wywolania: list[int] = []
+    wyniki: list[dict[str, Any]] = []
+    bariera = threading.Barrier(2, timeout=10)
+    prawdziwa_rezerwacja = wykonawca_zdalny._zarezerwuj
+
+    def czekaj_i_zarezerwuj(conn, kontekst, nazwa, *reszta):  # noqa: ANN001
+        bariera.wait()
+        prawdziwa_rezerwacja(conn, kontekst, nazwa, *reszta)
+
+    def adapter(cfg, conn, *, kontekst):  # noqa: ANN001
+        wywolania.append(1)
+        return "ok"
+
+    def zadanie() -> None:
+        _, odpowiedz = _wykonaj(repo, "sprawdz_integralnosc_bazy", command_id=command_id, wersja_kopii=znacznik)
+        wyniki.append(odpowiedz)
+
+    monkeypatch.setattr(wykonawca_zdalny, "_zajmij_blokade", lambda cfg, cid: (-1, Path("/nieistniejacy")))
+    monkeypatch.setattr(wykonawca_zdalny, "_zwolnij_blokade", lambda blokada: None)
+    monkeypatch.setattr(wykonawca_zdalny, "_zarezerwuj", czekaj_i_zarezerwuj)
+    monkeypatch.setattr(polecenia, "sprawdz_integralnosc_bazy", adapter)
+    watki = [threading.Thread(target=zadanie) for _ in range(2)]
+    for watek in watki:
+        watek.start()
+    for watek in watki:
+        watek.join(timeout=60)
+    assert len(wyniki) == 2, wyniki
+    assert len([w for w in wyniki if w["ok"] is True]) == 1, wyniki
+    assert len(wywolania) == 1
+
+
+def test_zajeta_blokada_bez_wpisow_to_w_toku_a_nie_brak(repo: Path) -> None:
+    """Proces trzyma blokadę polecenia, ale nie zatwierdził jeszcze rezerwacji (czeka na `BEGIN IMMEDIATE` albo liczy
+    skrót bazy). Dziennik jest pusty, a proces żyje, więc stan to `w_toku`. Okno nie może wtedy napisać „nie wystawiono”.
+    Na starym kodzie wynik to `brak` i test pada."""
+    command_id = str(uuid.uuid4())
+    with _blokada_trzymana(repo, command_id):
+        assert _stan(repo, command_id)["stan"] == "w_toku"
+
+
+def test_opisy_stanu_wymieniaja_wszystkie_stany_zwracane_przez_serwer() -> None:
+    """Opisy operacji `stan` w kliencie i w wykonawcy wymieniają te same stany, które zwraca `stan_polecenia`.
+    Autor nowego klienta nie może pominąć „przerwane”, bo wtedy trafi w gałąź zakończonego polecenia."""
+    from eliczydlo.klienci import zdalny_klient
+
+    zwracane = {
+        wykonawca_zdalny.stan_polecenia([], proces_zyje=False),
+        wykonawca_zdalny.stan_polecenia([], proces_zyje=True),
+        wykonawca_zdalny.stan_polecenia(
+            [{"operacja": wykonawca_zdalny.OPERACJA_REZERWACJI}], proces_zyje=True
+        ),
+        wykonawca_zdalny.stan_polecenia(
+            [{"operacja": wykonawca_zdalny.OPERACJA_REZERWACJI}], proces_zyje=False
+        ),
+        wykonawca_zdalny.stan_polecenia(
+            [
+                {"operacja": wykonawca_zdalny.OPERACJA_REZERWACJI},
+                {"operacja": wykonawca_zdalny.OPERACJA_ZAKONCZENIA},
+            ],
+            proces_zyje=False,
+        ),
+    }
+    assert zwracane == {"brak", "w_toku", "przerwane", "zakonczone"}
+    for opis in (zdalny_klient.KlientZdalny.stan.__doc__, wykonawca_zdalny.__doc__):
+        for stan in zwracane:
+            assert f"`{stan}`" in opis, (stan, opis)

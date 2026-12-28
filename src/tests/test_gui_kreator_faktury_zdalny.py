@@ -30,6 +30,7 @@ from eliczydlo.klienci import polecenia as klienci_polecenia
 from eliczydlo.klienci.wykonawca_zdalny import (
     KOD_COMMAND_ID_ZREALIZOWANY,
     KOD_KOPIA_NIEAKTUALNA,
+    KOD_ZLE_ZADANIE,
     OPERACJA_ZAKONCZENIA,
 )
 from eliczydlo.klienci.zdalny_klient import OdmowaSerweraError
@@ -451,7 +452,10 @@ def test_w_trakcie_wysylki_anuluj_i_zamkniecie_nie_przerywaja_wysylki(qtbot, kre
 
     dialog._przycisk_wystaw.click()
 
-    assert wyslane == [kreator_modul._POL_WYSTAW]
+    # Przed zapisem okno czyta ostrzeżenie o rachunku przez wątek; wysyłka rusza dopiero po odpowiedzi.
+    assert wyslane == [kreator_modul._POL_OSTRZEZENIE_RACHUNKU]
+    dialog._wynik_gotowy(kreator_modul._POL_OSTRZEZENIE_RACHUNKU, SimpleNamespace(ostrzezenie_rachunku=None))
+    assert wyslane == [kreator_modul._POL_OSTRZEZENIE_RACHUNKU, kreator_modul._POL_WYSTAW]
     assert dialog._przycisk_anuluj.isEnabled() is False
     dialog.reject()
     assert len(ostrzezenia) == 1 and "nie da się przerwać" in ostrzezenia[0]
@@ -462,11 +466,14 @@ def test_ponowienie_po_modalu_9a_wysyla_to_co_wlasciciel_potwierdzil(qtbot, krea
     dialog, _watek = kreator_dowolny_watek
     wyslane: list[tuple[tuple[object, ...], dict[str, object]]] = []
     monkeypatch.setattr(
-        dialog._kontekst, "wyslij", lambda *a, **k: wyslane.append((a[3:], k))
+        dialog._kontekst,
+        "wyslij",
+        lambda *a, **k: wyslane.append((a[3:], k)) if a[1] == kreator_modul._POL_WYSTAW else None,
     )
     monkeypatch.setattr(kreator_modul.Modal9aDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
 
     dialog._przycisk_wystaw.click()
+    dialog._wynik_gotowy(kreator_modul._POL_OSTRZEZENIE_RACHUNKU, SimpleNamespace(ostrzezenie_rachunku=None))
     assert len(wyslane) == 1
     dialog._pole_nazwa.setText("Inna Firma")
 
@@ -739,3 +746,240 @@ def test_odczyt_listy_zastepowanych_idzie_dopiero_po_podlaczeniu_wyniku_i_router
     _zbuduj_kreator(qtbot, watek_gotowy, pomost_zadan, monkeypatch, mock_ksef_client)
 
     assert kolejnosc == ["rejestracja_routera", "odczyt_odrzuconych"], kolejnosc
+# --- ostrzeżenie o walucie rachunku przed pytaniem o wysyłkę ---------------------------------
+
+_OSTRZEZENIE_RACHUNKU = "Domyślny rachunek firmy jest w walucie EUR, a faktura w walucie PLN."
+
+
+def _podstaw_odczyt_rachunku(monkeypatch, wynik_albo_blad) -> list[dict]:
+    """Odczyt `podsumuj_fakture_z_formularza` na wątku: zwraca zadany wynik albo rzuca zadany błąd."""
+    odczyty: list[dict] = []
+
+    def podsumuj_fakture_z_formularza(cfg, conn, *, kontekst, nabywca_nip, pola, pozycje, termin=None):
+        odczyty.append({"nabywca_nip": nabywca_nip, "pozycje": len(pozycje)})
+        if isinstance(wynik_albo_blad, BaseException):
+            raise wynik_albo_blad
+        return wynik_albo_blad
+
+    monkeypatch.setattr(klienci_polecenia, "podsumuj_fakture_z_formularza", podsumuj_fakture_z_formularza)
+    return odczyty
+
+
+def _przechwyc_potwierdzenie(monkeypatch) -> list[dict]:
+    """Zamiast okna potwierdzenia zapisuje jego argumenty i odmawia, więc wysyłka nie rusza."""
+    pokazano: list[dict] = []
+
+    class _Potwierdzenie:
+        def __init__(self, *args, **kwargs):
+            pokazano.append(kwargs)
+
+        def exec(self):
+            return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(kreator_modul, "PotwierdzenieWysylkiDialog", _Potwierdzenie)
+    return pokazano
+
+
+def _kliknij_wystaw_i_czekaj_na_pytanie(qtbot, dialog, monkeypatch, pokazano: list[dict]) -> list[tuple]:
+    wyslano: list[tuple] = []
+    monkeypatch.setattr(dialog, "_wyslij", lambda *a, **k: wyslano.append(a))
+    dialog._przycisk_wystaw.click()
+    qtbot.waitUntil(lambda: len(pokazano) == 1, timeout=15000)
+    return wyslano
+
+
+def test_pytanie_o_wysylke_pokazuje_ostrzezenie_o_walucie_rachunku(qtbot, kreator_dowolny_watek, monkeypatch):
+    """Domyślny rachunek w EUR przy fakturze w PLN: odczyt idzie przez wątek przed pytaniem, a ostrzeżenie trafia do
+    pytania. Bez zgody właściciela wysyłka nie rusza."""
+    dialog, _watek = kreator_dowolny_watek
+    pokazano = _przechwyc_potwierdzenie(monkeypatch)
+    odczyty = _podstaw_odczyt_rachunku(monkeypatch, SimpleNamespace(ostrzezenie_rachunku=_OSTRZEZENIE_RACHUNKU))
+
+    wyslano = _kliknij_wystaw_i_czekaj_na_pytanie(qtbot, dialog, monkeypatch, pokazano)
+
+    assert len(odczyty) == 1
+    assert pokazano[0]["ostrzezenie_rachunku"] == _OSTRZEZENIE_RACHUNKU
+    assert pokazano[0]["brak_odczytu_rachunku"] is None
+    assert wyslano == []
+
+
+def test_pytanie_o_wysylke_bez_ostrzezenia_nie_pokazuje_zadnego_zdania_o_rachunku(qtbot, kreator_dowolny_watek, monkeypatch):
+    """Rachunek w walucie faktury: odczyt zwraca brak ostrzeżenia, pytanie nie dostaje ani ostrzeżenia, ani komunikatu
+    o nieudanym odczycie."""
+    dialog, _watek = kreator_dowolny_watek
+    pokazano = _przechwyc_potwierdzenie(monkeypatch)
+    _podstaw_odczyt_rachunku(monkeypatch, SimpleNamespace(ostrzezenie_rachunku=None))
+
+    wyslano = _kliknij_wystaw_i_czekaj_na_pytanie(qtbot, dialog, monkeypatch, pokazano)
+
+    assert pokazano[0]["ostrzezenie_rachunku"] is None
+    assert pokazano[0]["brak_odczytu_rachunku"] is None
+    assert wyslano == []
+
+
+def test_nieudany_odczyt_rachunku_mowi_w_pytaniu_wprost(qtbot, kreator_dowolny_watek, monkeypatch):
+    """Odczyt rachunku pada na błędzie technicznym (tu: baza zajęta, czyli wyjątek spoza domeny): pytanie o wysyłkę
+    nadal się pokazuje, ale mówi, że waluty rachunku nie sprawdzono, i nie udaje braku ostrzeżenia. Błąd domenowy idzie
+    inną drogą i ma osobny test bez pytania."""
+    import sqlite3
+
+    dialog, _watek = kreator_dowolny_watek
+    pokazano = _przechwyc_potwierdzenie(monkeypatch)
+    _podstaw_odczyt_rachunku(monkeypatch, sqlite3.OperationalError("baza jest zajęta"))
+
+    wyslano = _kliknij_wystaw_i_czekaj_na_pytanie(qtbot, dialog, monkeypatch, pokazano)
+
+    assert pokazano[0]["ostrzezenie_rachunku"] is None
+    assert "baza jest zajęta" in pokazano[0]["brak_odczytu_rachunku"]
+    assert wyslano == []
+
+
+def test_zamkniecie_w_trakcie_odczytu_rachunku_nie_otwiera_pytania_po_fakcie(qtbot, kreator_dowolny_watek, monkeypatch):
+    """Esc w trakcie odczytu nie zamyka okna: okno mówi, żeby poczekać, a pytanie o wysyłkę pokazuje się po odczycie
+    w tym samym oknie, bo wynik nie ma dokąd wrócić po zamknięciu."""
+    dialog, _watek = kreator_dowolny_watek
+    pokazano = _przechwyc_potwierdzenie(monkeypatch)
+    monkeypatch.setattr(dialog._kontekst, "wyslij", lambda *a, **k: None)
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(kreator_modul.QMessageBox, "warning", lambda *a, **k: ostrzezenia.append(a[2]))
+
+    dialog._przycisk_wystaw.click()
+    dialog.reject()
+    dialog._wynik_gotowy(kreator_modul._POL_OSTRZEZENIE_RACHUNKU, SimpleNamespace(ostrzezenie_rachunku=None))
+
+    assert len(ostrzezenia) == 1 and "Trwa sprawdzenie rachunku" in ostrzezenia[0]
+    assert len(pokazano) == 1, "pytanie o wysyłkę pokazuje się po odczycie, bo okno nie zostało zamknięte"
+
+
+def test_stan_przerwany_wylacza_wystawienie_i_chowa_pytanie_o_stan(qtbot, kreator_dowolny_watek, monkeypatch):
+    """Serwer przerwał polecenie (padł po rezerwacji): nie ma czego sprawdzać, więc przycisk pytania znika, wystawienie
+    zostaje zablokowane, a okno mówi, żeby sprawdzić listę faktur i próby KSeF w odświeżonej kopii."""
+    dialog, _watek = kreator_dowolny_watek
+    dialog._ustaw_nierozstrzygniete(_nierozstrzygniety())
+
+    dialog._stan_polecenia_gotowy(kreator_modul._POL_STAN_POLECENIA, {"stan": "przerwane", "wpisy": []})
+
+    assert dialog._przycisk_sprawdz_stan.isHidden()
+    assert dialog._przycisk_wystaw.isEnabled() is False
+    assert "Serwer przerwał polecenie" in dialog._etykieta_siec.text()
+    assert "Sprawdź listę faktur" in dialog._etykieta_siec.text()
+
+
+def test_kreator_otwiera_sie_drugi_raz_na_tym_samym_watku(qtbot, watek_gotowy, pomost_zadan, monkeypatch, mock_ksef_client):
+    """Zamknięcie kreatora wyrejestrowuje jego identyfikatory błędów. Router żyje razem z wątkiem, więc bez tego drugie
+    otwarcie na tym samym wątku wywala się w `RouterBledow.zarejestruj` (`ValueError`) już przy rejestracji
+    `_POL_OSTRZEZENIE_RACHUNKU`. Na starym kodzie ten test pada właśnie na drugim `KreatorFakturyDialog`."""
+    pierwszy, _watek = _zbuduj_kreator(qtbot, watek_gotowy, pomost_zadan, monkeypatch, mock_ksef_client)
+    pierwszy.reject()
+
+    drugi, _watek = _zbuduj_kreator(qtbot, watek_gotowy, pomost_zadan, monkeypatch, mock_ksef_client)
+    drugi.reject()
+
+
+def test_kreator_wyrejestrowuje_wszystkie_identyfikatory_ktore_rejestruje():
+    """Każdy identyfikator, który kreator rejestruje w `RouterBledow`, ma być wyrejestrowany przy zamknięciu, i odwrotnie.
+    Porównanie idzie po drzewie źródła, więc nowy identyfikator bez wyrejestrowania wykrywa test, a nie kolejne otwarcie."""
+    import ast
+    from pathlib import Path
+
+    drzewo = ast.parse(Path(kreator_modul.__file__).read_text(encoding="utf-8"))
+    zarejestrowane: set[str] = set()
+    wyrejestrowane: set[str] = set()
+    for wezel in ast.walk(drzewo):
+        if (
+            isinstance(wezel, ast.Call)
+            and isinstance(wezel.func, ast.Attribute)
+            and isinstance(wezel.func.value, ast.Name)
+            and wezel.func.value.id == "router"
+            and wezel.args
+        ):
+            if wezel.func.attr == "zarejestruj":
+                zarejestrowane.add(ast.unparse(wezel.args[0]))
+            elif wezel.func.attr == "wyrejestruj":
+                wyrejestrowane.add(ast.unparse(wezel.args[0]))
+
+    assert zarejestrowane, "kreator musi rejestrować swoje błędy w routerze"
+    assert zarejestrowane - wyrejestrowane == set(), "zarejestrowane bez wyrejestrowania przy zamknięciu"
+    assert wyrejestrowane - zarejestrowane == set(), "wyrejestrowane, a nigdy nie zarejestrowane"
+
+
+def test_formularz_jest_nieaktywny_w_czasie_odczytu_rachunku(qtbot, kreator_dowolny_watek, monkeypatch):
+    """Od kliknięcia „Wystaw fakturę” do odpowiedzi odczytu pola formularza są nieaktywne: pytanie o wysyłkę pokazuje
+    sumy z chwili kliknięcia, a zapis czyta formularz na nowo. Zmiana pola w tym oknie dałaby fakturę inną niż
+    potwierdzona. Na starym kodzie pola zostają edytowalne, więc asercja `isEnabled() is False` pada."""
+    dialog, _watek = kreator_dowolny_watek
+    monkeypatch.setattr(dialog._kontekst, "wyslij", lambda *a, **k: None)
+
+    dialog._przycisk_wystaw.click()
+
+    assert dialog._wnetrze.isEnabled() is False
+    assert dialog._przycisk_kurs_vat.isEnabled() is False
+    assert dialog._przycisk_kurs_pit.isEnabled() is False
+    assert dialog._przycisk_odepnij.isEnabled() is False
+
+
+def test_formularz_wraca_do_aktywnosci_po_odczycie_rachunku(qtbot, kreator_dowolny_watek, monkeypatch):
+    """Po odpowiedzi odczytu formularz wraca do aktywności, bo pytanie może zostać odrzucone i kreator dalej służy."""
+    dialog, _watek = kreator_dowolny_watek
+    pokazano = _przechwyc_potwierdzenie(monkeypatch)
+    monkeypatch.setattr(dialog._kontekst, "wyslij", lambda *a, **k: None)
+    dialog._przycisk_wystaw.click()
+
+    dialog._wynik_gotowy(kreator_modul._POL_OSTRZEZENIE_RACHUNKU, SimpleNamespace(ostrzezenie_rachunku=None))
+
+    assert len(pokazano) == 1
+    assert dialog._wnetrze.isEnabled() is True
+    assert dialog._przycisk_kurs_vat.isEnabled() is True
+
+
+def test_odmowa_domenowa_w_podsumowaniu_nie_pyta_o_wysylke_z_niesprawdzona_waluta(qtbot, kreator_dowolny_watek, monkeypatch):
+    """Odmowa domenowa (tu: limit SME) przy podsumowaniu to nie awaria odczytu rachunku. Okno pokazuje ją jak każdą
+    odmowę domeny i nie otwiera pytania o wysyłkę, bo zapis i tak by odmówił. Komunikat o „niesprawdzonej walucie”
+    zostaje tylko dla błędów odczytu. Na starym kodzie odmowa wpada do pytania i pada asercja o pokazaniu."""
+    from eliczydlo.bledy import FakturyError
+
+    dialog, _watek = kreator_dowolny_watek
+    pokazano = _przechwyc_potwierdzenie(monkeypatch)
+    domenowe: list[str] = []
+    monkeypatch.setattr(kreator_modul, "pokaz_blad_domenowy", lambda rodzic, wyjatek: domenowe.append(str(wyjatek)))
+    monkeypatch.setattr(dialog._kontekst, "wyslij", lambda *a, **k: None)
+
+    dialog._przycisk_wystaw.click()
+    # Handler zarejestrowany w routerze dla identyfikatora odczytu rachunku, tak jak przy prawdziwym błędzie wątku.
+    dialog._blad_odczytu_rachunku(kreator_modul._POL_OSTRZEZENIE_RACHUNKU, FakturyError("Limit zwolnienia z VAT przekroczony."))
+
+    assert pokazano == []
+    assert domenowe == ["Limit zwolnienia z VAT przekroczony."]
+
+
+def test_udawane_lacze_odmawia_zapisu_bez_znacznika_kopii_jak_serwer(qtbot, watek_gotowy):
+    """Prawdziwy wykonawca odrzuca zapis bez `wersja_kopii` kodem `zle_zadanie`, zanim cokolwiek zarezerwuje. Udawane
+    łącze ma robić to samo, bo inaczej testy okna przechodzą na ścieżce, której serwer nie ma. Na starym udawanym łączu
+    odmowa kończyła się kodem kopii nieaktualnej, więc asercja na kod pada."""
+    cfg, watek = watek_gotowy
+    if not watek.tryb_zdalny:
+        pytest.skip("test dotyczy łącza zdalnego (ELICZYDLO_TEST_WATEK=zdalny)")
+    with pytest.raises(OdmowaSerweraError) as blad:
+        watek.lacze.wykonaj(
+            cfg.firma_nip, "sprawdz_integralnosc_bazy", (), {}, powod="test", wersja_kopii=None
+        )
+    assert blad.value.kod == KOD_ZLE_ZADANIE
+
+
+def test_domenowa_odmowa_w_podsumowaniu_przywraca_formularz(qtbot, kreator_dowolny_watek, monkeypatch):
+    """Odmowa domenowa przy odczycie rachunku wraca do formularza: pola, kursy i odpięcie są znów aktywne. Bez tego po
+    odmowie (np. limit SME) użytkownik nie mógłby poprawić danych bez zamykania kreatora. Na starym kodzie formularz
+    zostaje nieaktywny, więc asercja `isEnabled() is True` pada."""
+    from eliczydlo.bledy import FakturyError
+
+    dialog, _watek = kreator_dowolny_watek
+    monkeypatch.setattr(kreator_modul, "pokaz_blad_domenowy", lambda rodzic, wyjatek: None)
+    monkeypatch.setattr(dialog._kontekst, "wyslij", lambda *a, **k: None)
+
+    dialog._przycisk_wystaw.click()
+    assert dialog._wnetrze.isEnabled() is False
+    dialog._blad_odczytu_rachunku(kreator_modul._POL_OSTRZEZENIE_RACHUNKU, FakturyError("Limit zwolnienia z VAT przekroczony."))
+
+    assert dialog._wnetrze.isEnabled() is True
+    assert dialog._przycisk_kurs_vat.isEnabled() is True
+    assert dialog._przycisk_odepnij.isEnabled() is True

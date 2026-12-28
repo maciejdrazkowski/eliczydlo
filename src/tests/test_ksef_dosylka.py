@@ -1286,3 +1286,37 @@ def test_pominieta_faktura_mowi_ze_nie_wyszla_i_ze_termin_biegnie(conn, cfg, mon
     assert "nie została wysłana do KSeF" in powod
     assert "termin" in powod
 
+
+
+def test_dosylka_w_cudzej_transakcji_odmawia_przed_pierwszym_zadaniem(conn, cfg):
+    """Ślad wysyłki to zatwierdzony zamiar, a nie savepoint: dosyłka wywołana wewnątrz cudzego bloku `transakcja`
+    odmawia kodem `ksef.wysylka_w_transakcji`, zanim wyjdzie cokolwiek do KSeF. Zero żądań POST, zero prób.
+    Na starym kodzie straży nie ma: test pada, bo dosyłka wraca bez wyjątku albo wysyła."""
+    from eliczydlo.bledy import KsefError
+    from eliczydlo.core.transakcja import transakcja
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as klient_wystawienia:
+        faktury_wystaw.wystaw(
+            cfg,
+            conn,
+            zbuduj_dane=_zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="offline",
+            http=klient_wystawienia,
+        )
+
+    zadania: list[httpx.Request] = []
+
+    def zlicz(request: httpx.Request) -> httpx.Response:
+        zadania.append(request)
+        return _mock_handler(request)
+
+    with httpx.Client(transport=httpx.MockTransport(zlicz)) as klient:
+        with transakcja(conn):
+            with pytest.raises(KsefError) as blad:
+                ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=klient)
+
+    assert blad.value.kod == "ksef.wysylka_w_transakcji"
+    assert [r for r in zadania if r.method == "POST"] == []
+    assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_ksef").fetchone()[0] == 0

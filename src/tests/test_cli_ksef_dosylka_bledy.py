@@ -114,3 +114,26 @@ def test_dosylka_faktura_spoza_listy_odmawia_przed_siecia(repo, capsys, monkeypa
     monkeypatch.setattr("eliczydlo.ksef.auth.uwierzytelnij", _bez_sieci)
     assert _uruchom(repo, "ksef", "dosylka", "--faktura", "424242") == 1
     assert "Faktura 424242 nie czeka na dosłanie." in capsys.readouterr().out
+@pytest.mark.parametrize("flaga", ["brak_wpisu_kpir", "brak_dekretu"])
+def test_przyjeta_bez_wpisu_kpir_albo_dekretu_konczy_sie_kodem_1(repo, capsys, monkeypatch, flaga):
+    """Faktura przyjęta przez KSeF, ale bez wpisu w KPiR albo bez dekretu, nie jest udaną dosyłką:
+    księga jej nie ma, więc skrypt musi zobaczyć kod 1. Przed poprawką warunek kodu wyjścia
+    sprawdzał tylko odrzucenie, pominięcie, nadrobienie, domknięcie i eksport, więc zwracał 0."""
+    from types import SimpleNamespace
+
+    from eliczydlo.uslugi import ksef as uslugi_ksef
+
+    dosylka = SimpleNamespace(
+        numer="FV/2026/10", faktura_id=10, nr_ksef="FAKE-KSEF-0010", status="przyjeta",
+        powod_odrzucenia=None, powod_pominiecia=None, ostrzezenia_bezpieczenstwa=(),
+        storno_nieudane=None,
+    )
+    pozycja = SimpleNamespace(
+        dosylka=dosylka, nadrobienie=False, wizualizacja=uslugi_ksef.OdswiezenieWizualizacji(),
+        blad_domkniecia=None, blad_eksportu=None, brak_wpisu_kpir=False, brak_dekretu=False,
+        kolumna_juz_wypelniona=None, uzupelniono_teraz=False, kpir_wpis_id=None, eksport=None,
+    )
+    setattr(pozycja, flaga, True)
+    monkeypatch.setattr(uslugi_ksef, "dosylka_i_eksportuj", lambda *a, **k: [pozycja])
+
+    assert _uruchom(repo, "ksef", "dosylka") == 1

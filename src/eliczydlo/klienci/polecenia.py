@@ -1840,7 +1840,7 @@ def wystaw_fakture_z_planu(
         cfg,
         nabywca_nip=plan.nabywca_nip,
         pola=pola,
-        pozycje=list(plan.pozycje),
+        pozycje=uslugi_kartoteka.pozycje_planu_jako_tekst_formularza(plan.pozycje),
         termin=termin,
     )
     # Odmowy przed numerem po torze FAKTURY (siódmy wyjątek z nagłówka):
@@ -3519,6 +3519,48 @@ def uzupelnij_kurs_zakupu(
         z_nbp=z_nbp,
         client=client,
     )
+
+
+def zapisz_kurs_oryginalu_korekty(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    *,
+    kontekst: Kontekst,
+    kurs_pit: str,
+    tabela_pit: str,
+    kurs_vat: str,
+    tabela_vat: str,
+    data_kursu: str,
+) -> uslugi_kursy.WynikKursuOryginalu:
+    """Kurs NBP faktury pierwotnej spoza programu dla korekty w walucie (CLI `kurs oryginal-korekty`; okno i strona
+    wołają tę samą funkcję). Wszystkie pięć pól wpisuje człowiek, bez wartości domyślnych: program nie zgaduje kursu
+    i nie pobiera go z sieci. Kursy przyjmują przecinek albo kropkę."""
+    try:
+        data = date.fromisoformat(data_kursu.strip())
+    except ValueError as blad:
+        raise NieprawidloweDaneError(
+            f"Data kursu {data_kursu!r} nie ma postaci RRRR-MM-DD. Nic nie zostało zapisane.",
+            kod="kurs.data_kursu",
+        ) from blad
+    return uslugi_kursy.zapisz_kurs_oryginalu_korekty(
+        conn,
+        faktura_zakupu_id,
+        kontekst=kontekst,
+        kurs_pit=liczba_dziesietna(kurs_pit, "kurs PIT"),
+        tabela_pit=tabela_pit,
+        kurs_vat=liczba_dziesietna(kurs_vat, "kurs VAT"),
+        tabela_vat=tabela_vat,
+        data_kursu=data,
+    )
+
+
+def formularz_kursu_oryginalu(
+    conn: sqlite3.Connection, faktura_zakupu_id: int
+) -> uslugi_kursy.FormularzKursuOryginalu | None:
+    """Formularz kursu faktury pierwotnej dla korekty albo `None` (odczyt, nic nie zapisuje). Strona pokazuje go razem
+    z bieżącym wpisem."""
+    return uslugi_kursy.formularz_kursu_oryginalu(conn, faktura_zakupu_id)
 
 
 def uzupelnij_kurs_sprzedazy(
@@ -5558,17 +5600,17 @@ def pobierz_zakupy_przed_utrata(
 
 def ustaw_zwiazek_zakupu(
     cfg: Konfiguracja, conn: sqlite3.Connection, faktura_zakupu_id: int, *, kontekst: Kontekst
-) -> None:
+) -> str | None:
     """Decyzja właściciela: zakup sprzed utraty jest związany ze sprzedażą opodatkowaną.
-    Ta sama usługa co CLI (`podatki zwiazek-zakupu ustaw`) i strona."""
-    uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, faktura_zakupu_id, kontekst=kontekst)
+    Ta sama usługa co CLI (`podatki zwiazek-zakupu ustaw`) i strona. Zwraca zdanie o korekcie JPK, gdy trzeba."""
+    return uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, faktura_zakupu_id, kontekst=kontekst)
 
 
 def cofnij_zwiazek_zakupu(
     cfg: Konfiguracja, conn: sqlite3.Connection, faktura_zakupu_id: int, *, kontekst: Kontekst
-) -> None:
-    """Cofnięcie decyzji z `ustaw_zwiazek_zakupu`. Ta sama usługa co CLI i strona."""
-    uslugi_zwolnienie_vat.cofnij_zwiazek_zakupu(cfg, conn, faktura_zakupu_id, kontekst=kontekst)
+) -> str | None:
+    """Cofnięcie decyzji z `ustaw_zwiazek_zakupu`. Ta sama usługa co CLI i strona. Zwraca zdanie o korekcie JPK, gdy trzeba."""
+    return uslugi_zwolnienie_vat.cofnij_zwiazek_zakupu(cfg, conn, faktura_zakupu_id, kontekst=kontekst)
 
 
 def generuj_jpk_v7m(
@@ -5635,7 +5677,7 @@ def wpisz_pojazd_vat(
     Zwraca zdanie o zapisanym pojeździe z jego źródłem proporcji, z wiersza rejestru."""
     faktura = uslugi_korekty_vat.wskaz_fakture(conn, "zakup", faktura_zakupu_id)
     szacunek = parsuj_proporcje_ulamek(proporcja_szacunkowa_tekst) if proporcja_szacunkowa_tekst.strip() else None
-    uslugi_korekty_vat.wejscie_pojazdu(
+    zdanie_rozbieznosci = uslugi_korekty_vat.wejscie_pojazdu(
         conn,
         faktura_zakupu_id=faktura,
         numer_pojazdu=numer_pojazdu,
@@ -5649,7 +5691,8 @@ def wpisz_pojazd_vat(
         odprzedaz_najem_bez_ewidencji=odprzedaz_najem_bez_ewidencji,
         proporcja_szacunkowa=szacunek,
     )
-    return uslugi_korekty_vat.zdanie_pojazdu_vat(conn, faktura)
+    zdanie = uslugi_korekty_vat.zdanie_pojazdu_vat(conn, faktura)
+    return zdanie if zdanie_rozbieznosci is None else f"{zdanie} {zdanie_rozbieznosci}"
 
 
 #: Źródła proporcji zakupu z częściowym odliczeniem i ich opisy. Jedno miejsce to `rejestr_vat.model`; okno, strona
@@ -6327,8 +6370,8 @@ def potwierdz_zera_jpk_kr_pd(
 
 def zapisz_zmiane_danych_podmiotu(
     cfg: Konfiguracja, conn: sqlite3.Connection, data_zmiany: date, *, kontekst: Kontekst
-) -> date:
-    """Wpisuje w dzienniku datę zmiany danych JDG: od niej liczy się termin 7 dni na wniosek w CEIDG."""
+) -> str:
+    """Wpisuje w dzienniku datę zmiany danych (JDG i spółka cywilna) i zwraca zdanie o terminie zgłoszenia."""
     return uslugi_zmiana_danych.zapisz(cfg, conn, data_zmiany, kontekst=kontekst)
 
 
@@ -8083,10 +8126,10 @@ def ustaw_zwolnienie_art21_umowy(
     data_tekst: str | None = None,
     rok_od_tekst: str | None = None,
     dzieci_tekst: str | None = None,
-) -> None:
+) -> uslugi_place.WynikZmiany:
     """„Zwolnienie z art. 21 pkt 152–154”: rodzaj i data oświadczenia pracownika w umowie.
-    `rodzaj` None kasuje zwolnienie. Warunki i odmowy liczy usługa."""
-    uslugi_place.ustaw_zwolnienie_art21(
+    `rodzaj` None kasuje zwolnienie. Warunki i odmowy liczy usługa; `uwagi` niesie ostrzeżenia bez odmowy."""
+    return uslugi_place.ustaw_zwolnienie_art21(
         cfg,
         conn,
         kontekst=kontekst,
@@ -9574,10 +9617,13 @@ def pobierz_zlozenia_miesiaca(
 ) -> tuple[uslugi_zlozenia.Zlozenie, ...]:
     """Czysty odczyt rejestru złożeń za okres (ZUS, e-Deklaracje, CEIDG).
 
-    Tor JPK i KSeF ma na tym ekranie własne panele, więc czytamy samą
-    tabelę `zlozenie`, nie widok `v_zlozenie` — inaczej JPK pokazywałby
-    się dwa razy."""
-    return uslugi_zlozenia.lista(conn, okres=okres)
+    Lista miesiąca pokazuje złożenia za ten miesiąc, roczne za rok, który go obejmuje (PIT-36L za 2026 jest na liście
+    każdego miesiąca 2026), i bez okresu (CEIDG-1), bo tych nie wolno ukryć. Tor JPK i KSeF ma na tym ekranie własne
+    panele, więc czytamy samą tabelę `zlozenie`, nie widok `v_zlozenie` — inaczej JPK pokazywałby się dwa razy."""
+    rok = okres[:4]
+    roczne = () if rok == okres else uslugi_zlozenia.lista(conn, okres=rok)
+    bez_okresu = tuple(z for z in uslugi_zlozenia.lista(conn) if z.okres is None)
+    return uslugi_zlozenia.lista(conn, okres=okres) + roczne + bez_okresu
 
 
 def odnotuj_zlozenie(
@@ -10450,10 +10496,8 @@ def pobierz_remanenty_roku(
         if "koncowy" in obecne:
             blokada_koncowy = f"Remanent końcowy dla roku {rok} już istnieje."
         else:
-            # Ta sama odmowa co w domenie, żeby przycisk gasł z powodem przed kliknięciem.
-            blokada_koncowy = kpir_zamkniecie_roku.odmowa_remanentu_koncowego_na_31_12(
-                rok, uslugi_kpir.dni_spisow_zakonczenia(cfg, conn)
-            ) or ""
+            # Ta sama funkcja co ekran Zamknięcia i domena: przed 31.12 zdanie o dacie, potem odmowa z przepisu.
+            blokada_koncowy = uslugi_kpir.blokada_remanentu_koncowego(cfg, conn, rok)
 
     try:
         cfg.sciezka("eksport")
@@ -10900,6 +10944,27 @@ def dodaj_wyposazenie(
         nazwa=nazwa,
         cena_nabycia=cena_nabycia,
         uwagi=uwagi,
+    )
+
+
+def zlikwiduj_wyposazenie(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    id_pozycji: int | None,
+    data_likwidacji: str | None,
+    przyczyna_likwidacji: str | None,
+) -> None:
+    """`wyposazenie zlikwiduj`: likwidacja pozycji ewidencji. Ta sama usługa co CLI, okno i strona; brak pola
+    to odmowa usługi z nazwą pola, bez wartości domyślnej."""
+    uslugi_wyposazenie.zlikwiduj(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        id_pozycji=id_pozycji,
+        data_likwidacji=data_likwidacji,
+        przyczyna_likwidacji=przyczyna_likwidacji,
     )
 
 
@@ -13980,10 +14045,10 @@ def zakoncz_znacznik_fep(
     kontekst: Kontekst,
     umowa_id: int,
     do_dnia_tekst: str,
-) -> None:
-    """Zakończenie znacznika FEP w kartotece osoby z umowy: ta sama funkcja co CLI `place fep zakoncz`. Okno i strona
-    przekazują napis z formularza. Bez znacznika, przed jego początkiem albo bez umowy o pracy odmowa bez zapisu."""
-    uslugi_place.zakoncz_znacznik_fep(
+) -> uslugi_place.WynikZmiany:
+    """Zakończenie znacznika FEP w kartotece osoby z umowy: ta sama funkcja co CLI `place fep zakoncz`. Okno i strona przekazują napis z formularza. Bez znacznika, przed jego początkiem albo bez umowy o pracy odmowa bez zapisu.
+    `uwagi` wymieniają zatwierdzone listy, których składka FEP zostaje po tym dniu, z miesiącem wypłaty do korekty DRA."""
+    return uslugi_place.zakoncz_znacznik_fep(
         cfg,
         conn,
         kontekst=kontekst,
