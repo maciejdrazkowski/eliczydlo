@@ -17,6 +17,7 @@ import pytest
 
 from eliczydlo.bledy import KpirError, KsiegiError, NieprawidloweDaneError
 from eliczydlo.faktury.fa3 import _NS_MAIN
+from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
@@ -26,7 +27,7 @@ from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.uslugi import kpir as uslugi_kpir
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 from tests.test_rejestr_vat_model import plik_xml_zakupu
 
 ZERO = Decimal("0")
@@ -1366,10 +1367,8 @@ def test_korekta_srodka_bez_wiersza_rejestru_wraca_tylko_jako_opis(conn_uslugi, 
     assert _ostatni_dziennik_tylko_vat(conn_uslugi)["powod"] == uslugi_kpir.OPIS_KOREKTY_SRODKA_TRWALEGO
 
 
-def test_cli_korekta_srodka_bez_wiersza_rejestru_pokazuje_stala(tmp_path, capsys):
-    """To samo co wyżej przez CLI: wydruk ma stały opis korekty środka i nie mówi „Sprzedawca testowy”."""
-    from eliczydlo.__main__ import main
-
+def _zapisz_config_cli(tmp_path) -> Konfiguracja:
+    """Config JDG dla polecenia CLI (`config.toml` w `tmp_path`) i ten sam config wczytany do usług."""
     (tmp_path / "config.toml").write_text(
         "[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = \"schtasks\"\n\n"
         f'[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\nforma_prawna = "jdg"\n'
@@ -1382,6 +1381,14 @@ def test_cli_korekta_srodka_bez_wiersza_rejestru_pokazuje_stala(tmp_path, capsys
         '[jpk]\nkod_urzedu_skarbowego = "0202"\n',
         encoding="utf-8",
     )
+    return core_config.wczytaj(tmp_path)
+
+
+def test_cli_korekta_srodka_bez_wiersza_rejestru_pokazuje_stala(tmp_path, capsys):
+    """To samo co wyżej przez CLI: wydruk ma stały opis korekty środka i nie mówi „Sprzedawca testowy”."""
+    from eliczydlo.__main__ import main
+
+    _zapisz_config_cli(tmp_path)
     conn = db.polacz(tmp_path / "dane" / "k.db")
     db.migruj(conn)
     oznacz_podmiot(conn)
@@ -1537,3 +1544,101 @@ def test_korekta_walutowa_z_oryginalem_spoza_programu_odmawia_bez_wpisu(conn_usl
     assert conn_uslugi.execute(
         "SELECT COUNT(*) FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (korekta,)
     ).fetchone()[0] == 0
+
+
+def _oryginal_50_i_korekta(conn: sqlite3.Connection, cfg, kontekst, tmp_path) -> tuple[int, int]:
+    """Oryginał 10 000,00 zł netto i 2 300,00 zł VAT z częściowym odliczeniem 0,5 (prewspółczynnik z art. 86 ust. 2a),
+    zaksięgowany w 10.2026 z rejestrem VAT. Zwraca (id oryginału, id korekty). Korekta KOR -1 000,00 zł netto i
+    -230,00 zł VAT, przyjęta 28.12.2026, jeszcze niezaksięgowana."""
+    _remanenty(conn)
+    zakup = _wstaw_fakture(
+        conn, nr_ksef="ZAK-50", netto="10000.00",
+        data_wystawienia="2026-10-12", data_przyjecia_ksef="2026-10-12T09:00:00+00:00",
+    )
+    conn.execute("UPDATE faktura_zakupu SET vat = '2300.00', brutto = '12300.00' WHERE id = ?", (zakup,))
+    conn.commit()
+    uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn, zakup, miesiac="2026-10", kolumna_kosztu="15", odliczenie="czesciowe",
+        proporcja=Decimal("0.5"), podstawa_czesciowego="prewspolczynnik_86_2a", kontekst=kontekst,
+    )
+    korekta = _wstaw_fakture(
+        conn, nr_ksef="KOR-50", netto="-1000.00", rodzaj_faktury="KOR",
+        data_wystawienia="2026-12-28", data_przyjecia_ksef="2026-12-28T10:00:00+00:00",
+        data_nadania="2026-12-28T10:00:00+00:00",
+        sciezka_xml=_xml_korekty(tmp_path, "kor-50.xml", "ZAK-50"),
+    )
+    conn.execute("UPDATE faktura_zakupu SET vat = '-230.00', brutto = '-1230.00' WHERE id = ?", (korekta,))
+    conn.commit()
+    return zakup, korekta
+
+
+def _k_43_faktury(conn: sqlite3.Connection, faktura_id: int) -> Decimal:
+    return Decimal(
+        str(conn.execute("SELECT k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura_id,)).fetchone()[0])
+    )
+
+
+def test_korekta_z_kosztem_bierze_prawo_oryginalu_50_procent(conn_uslugi, cfg, kontekst, tmp_path):
+    """Oryginał z `_oryginal_50_i_korekta`: odliczenie 0,5 z prewspółczynnika. Korekta bez wyboru prawa, przyczyna
+    `pozostale`, w 12.2026. Ręcznie: VAT odliczony oryginału 2 300 x 0,5 = 1 150,00 zł, korekta -230 x 0,5 = -115,00 zł
+    (K_43), razem K_43 = 1 150 - 115 = 1 035,00 zł. Nieodliczony VAT korekty -115,00 zł wchodzi w koszt razem z netto:
+    -1 000 - 115 = -1 115,00 zł, czyli przychód 1 115,00 zł w kol. 10 i 11, kol. 15 = 0. Dziś: K_43 = -230,00 zł
+    (prawo `pelne` z domyślnego wyboru), razem 920,00 zł, nadwyżka 1 000,00 zł."""
+    zakup, korekta = _oryginal_50_i_korekta(conn_uslugi, cfg, kontekst, tmp_path)
+
+    wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", przyczyna_korekty="pozostale",
+        kontekst=kontekst,
+    )
+
+    kolumny = _kolumny(conn_uslugi, wynik.wpis_id)
+    assert Decimal(str(kolumny["kol15_pozostale_wydatki"])) == ZERO
+    assert Decimal(str(kolumny["kol10_pozostale_przychody"])) == Decimal("1115.00")
+    assert Decimal(str(kolumny["kol11_razem_przychod"])) == Decimal("1115.00")
+    assert _k_43_faktury(conn_uslugi, korekta) == Decimal("-115.00")
+    assert _k_43_faktury(conn_uslugi, zakup) + _k_43_faktury(conn_uslugi, korekta) == Decimal("1035.00")
+
+
+def test_korekta_z_kosztem_z_innym_prawem_niz_oryginal_odmawia_przed_zapisem(conn_uslugi, cfg, kontekst, tmp_path):
+    """Ten sam układ, ale wybór `pelne` w korekcie zmienia prawo oryginału (50 %). Oczekiwane: odmowa
+    `kpir.prawo_korekty_rozni_sie_od_oryginalu`, bez wpisu KPiR i bez wiersza rejestru dla korekty."""
+    _, korekta = _oryginal_50_i_korekta(conn_uslugi, cfg, kontekst, tmp_path)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", odliczenie="pelne",
+            przyczyna_korekty="pozostale", kontekst=kontekst,
+        )
+
+    assert blad.value.kod == "kpir.prawo_korekty_rozni_sie_od_oryginalu"
+    assert conn_uslugi.execute(
+        "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?", (korekta,)
+    ).fetchone()[0] == 0
+    assert conn_uslugi.execute(
+        "SELECT COUNT(*) FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (korekta,)
+    ).fetchone()[0] == 0
+
+
+def test_cli_korekta_z_kosztem_przepis_bierze_prawo_oryginalu(tmp_path, capsys):
+    """`--odliczenie przepis` w CLI to brak wyboru: prawo idzie z oryginału, tak jak w usłudze. Ta sama liczba: K_43
+    korekty -115,00 zł (230 x 0,5 = 115)."""
+    from eliczydlo.__main__ import main
+
+    cfg = _zapisz_config_cli(tmp_path)
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    wstaw_rachunek_wlasny_domyslny(conn)
+    _, korekta = _oryginal_50_i_korekta(conn, cfg, kontekst_testowy("zakup 50 %"), tmp_path)
+    conn.close()
+
+    kod = main(
+        ["--config", str(tmp_path / "config.toml"), "kpir", "zaksieguj", "zakup",
+         "--faktura-id", str(korekta), "--miesiac", "2026-12", "--kolumna", "15", "--odliczenie", "przepis",
+         "--przyczyna-korekty", "pozostale"]
+    )
+
+    assert kod == 0
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    assert _k_43_faktury(conn, korekta) == Decimal("-115.00")
+    conn.close()

@@ -649,3 +649,28 @@ def test_korekta_srodka_z_ksef_zmienia_tylko_vat_w_rejestrze(cfg):
         assert (Decimal(str(k_40)), Decimal(str(k_41))) == (Decimal("-5000.00"), Decimal("-1150.00"))
     finally:
         conn.close()
+
+
+def test_korekta_z_kosztem_z_ksef_bierze_prawo_oryginalu(cfg):
+    """Oryginał 10 000,00 zł netto i 2 300,00 zł VAT (invoiceType `Vat`) i korekta -1 000,00 i -230,00 (`Kor`) z KSeF.
+    Oryginał z częściowym odliczeniem 0,5, korekta bez wyboru prawa, przyczyna `pozostale`, w 12.2026.
+    Ręcznie: 230 x 0,5 = 115, więc K_43 korekty = -115,00 zł. Dziś K_43 = -230,00 zł, bo prawo było domyślne."""
+    _pobierz_faktury(cfg)
+    conn = _przygotuj_ksiegi(cfg)
+    try:
+        fv_id = _id_faktury(conn, _KSEF_FV)
+        kor_id = _id_faktury(conn, _KSEF_KOR)
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg, conn, fv_id, kontekst=kontekst_testowy("zakup FV"), miesiac="2026-10",
+            kolumna_kosztu="15", odliczenie="czesciowe", proporcja=Decimal("0.5"),
+            podstawa_czesciowego="prewspolczynnik_86_2a",
+        )
+
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg, conn, kor_id, kontekst=kontekst_testowy("korekta"), miesiac="2026-12",
+            kolumna_kosztu="15", przyczyna_korekty="pozostale",
+        )
+
+        assert _k_43(conn, kor_id) == Decimal("-115.00")
+    finally:
+        conn.close()
