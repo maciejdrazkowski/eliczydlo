@@ -258,18 +258,14 @@ def data_urodzenia_z_pesel(pesel: str) -> date:
 def dzien_konca_wieku_studenta(pesel: str) -> date:
     """Dzień 26. urodzin osoby z PESEL-u: od niego student nie jest wyjęty.
 
-    Dla urodzonej 29 lutego w roku bez tego dnia odmowa: program nie zgaduje,
-    którego dnia wypada granica."""
+    Dla urodzonej 29 lutego w roku bez tego dnia granica to 28 lutego: przy obliczaniu wieku
+    termin upływa z początkiem ostatniego dnia (art. 112 KC, Dz.U. 2026 poz. 795)."""
     urodzony = data_urodzenia_z_pesel(pesel)
+    wiek = int(rejestr_regul.wartosc(rejestr_regul.STUDENT_WIEK_DO_UKONCZENIA, urodzony))
     try:
-        wiek = int(rejestr_regul.wartosc(rejestr_regul.STUDENT_WIEK_DO_UKONCZENIA, urodzony))
         return urodzony.replace(year=urodzony.year + wiek)
-    except ValueError as blad:
-        raise NieprawidloweDaneError(
-            "Data 26. urodzin tej osoby nie istnieje w tym roku (urodzona 29 lutego). "
-            "Program nie zgaduje dnia granicy.",
-            kod="place.oswiadczenie",
-        ) from blad
+    except ValueError:
+        return date(urodzony.year + wiek, 2, 28)
 
 
 def sprawdz_pesel(pesel: str) -> str:
