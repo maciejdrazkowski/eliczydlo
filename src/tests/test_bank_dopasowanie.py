@@ -632,6 +632,23 @@ def test_dopasuj_wszystkie_zapisuje_do_dziennika_zdarzen(conn):
     assert len(wpisy) == 1
 
 
+def test_wpis_dziennika_automatu_wskazuje_pozycje_wyciagu(conn):
+    """Jedna pewna para: faktura FV/2026/1 na 1230,00 zł (netto 1000,00 + VAT 230,00) i wpłata 1230,00 zł z tytułem
+    'Zaplata za FV/2026/1'. Wpis dziennika automatu ma nieść id pozycji w encja_id, żeby historia pozycji go znalazła.
+    Przed poprawką encja_id była pusta."""
+    _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/1")
+
+    raport = dop.dopasuj_wszystkie(conn)
+    assert raport.dopasowane_automatycznie == (pozycja_id,)
+
+    conn.row_factory = sqlite3.Row
+    (wpis,) = conn.execute(
+        "SELECT * FROM dziennik_zdarzen WHERE operacja = 'dopasowanie_platnosci'"
+    ).fetchall()
+    assert str(wpis["encja_id"]) == str(pozycja_id)
+
+
 def test_dopasuj_nieznana_pozycje_rzuca_blad(conn):
     with pytest.raises(BankError) as exc:
         dop.dopasuj_pozycje(conn, 999999)
