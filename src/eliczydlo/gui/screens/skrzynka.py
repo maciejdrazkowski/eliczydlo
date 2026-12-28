@@ -113,7 +113,8 @@ from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi.skrzynka import IDENTYFIKATOR_PKD, KATEGORIE, PozycjaSkrzynki, Skrzynka, liczba_pozycji_czeka
-from eliczydlo.uslugi.zawieszenie import WARUNEK_ART_22, Zawieszenie
+from eliczydlo.place.zasilki import WARUNEK_ART_22
+from eliczydlo.uslugi.zawieszenie import Zawieszenie
 
 _POL_SKRZYNKA = "skrzynka_pracy"
 _POL_KALENDARZ = "skrzynka_kalendarz"
