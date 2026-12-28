@@ -266,3 +266,20 @@ def test_zamkniecia_wybor_roku_nie_zostawia_miesiaca_z_innego_roku(zegar_14_grud
     assert odpowiedz.status_code == 200
     naglowek = _naglowek(odpowiedz)
     assert naglowek.endswith("2026"), naglowek
+
+
+def test_ryczalt_po_zapisie_pokazuje_rok_okresu_nie_zegara(zegar_10_stycznia, klient, csrf_sesji):
+    """10.01.2027, nagłówek grudzień 2026. Zapis przychodu z tego miesiąca odświeża stronę w roku 2026, nie 2027."""
+    odpowiedz = klient.post(
+        "/ryczalt/przychod?okres=2026-12",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": "ryczalt-okres-test",
+            "data": "2026-12-20",
+            "kwota": "1000,00",
+            "punkt": "1",
+            "dowod": "FV/2026/12",
+        },
+    )
+    assert "Ewidencja — 2026" in odpowiedz.text
+    assert "Ewidencja — 2027" not in odpowiedz.text
