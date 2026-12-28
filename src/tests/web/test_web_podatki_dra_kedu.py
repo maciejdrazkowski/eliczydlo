@@ -572,7 +572,7 @@ def test_wyrejestrowanie_zwua_z_ostatniego_dnia_tytulu_i_termin(podmiot_web, baz
 def test_zgloszenie_platnika_zpa_odmawia_wskazaniem_nip8(podmiot_web, capsys):
     kod, wyjscie = uruchom_cli(podmiot_web, capsys, "zus", "zgloszenie-platnika")
 
-    assert kod == 1 and "NIP-8" in wyjscie and "Plik ZPA NIE powstł" in wyjscie
+    assert kod == 1 and "NIP-8" in wyjscie and "Plik ZPA NIE powstał" in wyjscie
 
 
 def test_data_zlozenia_na_wydruku_jest_pusta_i_wymagana(klient, csrf_sesji, ustawienia, baza_ksiegowa):

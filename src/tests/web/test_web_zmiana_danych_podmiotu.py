@@ -66,7 +66,7 @@ def test_ta_sama_data_drugi_raz_nie_dopisuje_wpisu(klient, csrf_sesji, baza_ksie
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ?", OPERACJA) == przed
 
 
-def test_strona_zmiany_danych_nie_podstawia_dzisiejszej_daty(klient):
+def test_strona_zmiany_danych_nie_podstawia_dzisiejszej_daty(klient, csrf_sesji):
     """Pole „Dzień zmiany danych” jest puste i wymagane: dzień zmiany wpisuje człowiek, a nie strona.
     Ręcznie: w tagu pola `data_zmiany` nie ma atrybutu `value`, a pole jest `required`."""
     odp = klient.get("/centrum/ustawienia-firmy")
