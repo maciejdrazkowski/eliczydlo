@@ -182,6 +182,34 @@ def test_ustawia_stan_nowszy_zapis_zastepuje_stary_wynik(ustawienia):
     assert zapisane == ["a", "b", "a"]
 
 
+def test_ustawia_stan_niepewny_wynik_blokuje_kolejny_zapis(ustawienia):
+    """Pierwszy zapis skończył się niepewnie (częściowy zapis). Kolejny zapis z innymi danymi i tym samym tokenem,
+    z `ustawia_stan=True`, nie może się wykonać: rezerwacja rodziny blokuje go, a usługa nie jest wołana."""
+    from eliczydlo.bledy import BazaError
+
+    wywolania: list[str] = []
+
+    def baza():
+        wywolania.append("a")
+        raise BazaError("Savepoint zniszczony.")
+
+    def nowa():
+        wywolania.append("b")
+        return {"tekst": "b"}
+
+    wynik, stan = operacje.jednorazowo(
+        ustawienia, "test_stan_niepewny", TOKEN, baza, skrot_danych="a" * 64, ustawia_stan=True
+    )
+    assert stan == "wykonano" and wynik["niepewny"] is True
+
+    odp, stan_drugi = operacje.jednorazowo(
+        ustawienia, "test_stan_niepewny", TOKEN, nowa, skrot_danych="b" * 64, ustawia_stan=True
+    )
+    assert stan_drugi == "w_toku"
+    assert odp == {"blad": operacje.BLOKADA_ZMIENIONYCH_DANYCH}
+    assert wywolania == ["a"]
+
+
 def test_jednorazowo_blad_programu_bez_tresci_wyjatku_i_z_logiem(ustawienia, caplog):
     def zepsuj():
         return {}["brak-klucza-tajny"]
