@@ -24,6 +24,8 @@ from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE
+from eliczydlo.core.plik_wyniku import PlikWynikuError, ponow_oczekujace
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale, zamkniecie, zamkniecie_roku
@@ -552,6 +554,9 @@ def test_odmowa_bez_starego_pliku_bez_notatki_i_bez_nieaktualnego(jdg, monkeypat
 
 
 def test_nieudany_zapis_zostawia_stary_plik_i_nie_zostawia_tmp(jdg, monkeypatch):
+    # Wpis jest zapisany przed plikiem: gdy `os.replace` padnie, plik czeka w `plik_oczekujacy`,
+    # a stare bajty zostają pod aktualną nazwą. Po przywróceniu `os.replace` ponowienie
+    # zapisuje bajty z bazy, czyli ten sam XML, który poszedł do dziennika.
     cfg, conn = jdg
     _zbuduj_rok_2026(conn)
     sciezka = cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l.xml"
@@ -561,13 +566,35 @@ def test_nieudany_zapis_zostawia_stary_plik_i_nie_zostawia_tmp(jdg, monkeypatch)
     def nie_zamieniaj(src, dst):
         raise OSError("plik zajęty")
 
-    monkeypatch.setattr(uslugi_podatki.os, "replace", nie_zamieniaj)
-    with pytest.raises(OSError, match="plik zajęty") as blad:
-        uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
+    with monkeypatch.context() as m:
+        m.setattr(uslugi_podatki.os, "replace", nie_zamieniaj)
+        with pytest.raises(PlikWynikuError) as blad:
+            uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
 
     assert sciezka.read_bytes() == b"stare bajty"
     assert not sciezka.with_name(sciezka.name + ".tmp").exists()
     assert any("Nie udało się zmienić nazwy" in n for n in blad.value.__notes__)
+    (bajty_oczekujace,) = conn.execute(
+        "SELECT bajty FROM plik_oczekujacy WHERE sciezka = ?", (str(sciezka),)
+    ).fetchone()
+
+    ponow_oczekujace(conn)
+
+    assert sciezka.read_bytes() == bytes(bajty_oczekujace)
+
+
+def test_wycofany_zapis_nie_zostawia_pliku_pit36l(jdg):
+    # Plik powstaje dopiero po commicie: przerwany blok transakcji nie zostawia XML na dysku.
+    cfg, conn = jdg
+    _zbuduj_rok_2026(conn)
+    sciezka = cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l.xml"
+
+    with pytest.raises(RuntimeError):
+        with transakcja(conn):
+            uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
+            raise RuntimeError("przerwanie po zapisie")
+
+    assert not sciezka.exists()
 
 
 def test_zapis_przez_plik_tymczasowy_nie_zostawia_tmp(jdg):
