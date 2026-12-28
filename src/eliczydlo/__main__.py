@@ -20555,7 +20555,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "remanent-miesieczny-wycofaj",
         help="wycofaj błędnie zapisany remanent na koniec miesiąca (--miesiac RRRR-MM)",
     )
-    remanent_miesieczny_wycofaj_parser.add_argument("--miesiac", required=True, metavar="RRRR-MM")
+    remanent_miesieczny_wycofaj_parser.add_argument("--miesiac", type=_miesiac_argumentu, required=True, metavar="RRRR-MM")
     remanent_miesieczny_wycofaj_parser.add_argument(
         "--potwierdzam",
         action="store_true",
