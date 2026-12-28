@@ -130,6 +130,29 @@ def test_pulpit_pokazuje_zaleglosci_i_okresy_nieustalone(
     assert "Nie ustalono za 2026-07: JPK_V7M: brak profilu podatkowego" in tekst
 
 
+def test_pulpit_ryczaltu_nazywa_luki_ewidencja(klient, csrf_sesji, ustawienia, monkeypatch):
+    """Ryczałtowiec widzi na stronie luki z ewidencji przychodów pod nagłówkiem jak w CLI i w oknie.
+    Przed poprawką strona pisała „Miesiące bez wpisów” dla każdej firmy KPiR-owej, bez względu na ryczałt."""
+    oryginal = polecenia.dane_pulpitu
+
+    def podstawiony(cfg, conn, rok, *, dzisiaj=None):
+        return dataclasses.replace(
+            oryginal(cfg, conn, rok, dzisiaj=dzisiaj),
+            ryczalt=True,
+            miesiace_bez_wpisow=("2027-02",),
+            miesiace_liczone=True,
+            powod_nieliczenia="",
+        )
+
+    monkeypatch.setattr(polecenia, "dane_pulpitu", podstawiony)
+
+    tekst = tekst_widoczny(klient.get("/?rok=2026").text)
+
+    assert "Miesiące bez przychodu w ewidencji" in tekst
+    assert "Miesiące bez wpisów" not in tekst
+    assert "2027-02" in tekst
+
+
 def test_pulpit_pokazuje_odsetki_i_odmowe_odsetek(klient, csrf_sesji, ustawienia, monkeypatch):
     """Strona pokazuje zdanie z `Zaleglosc.zdanie`: kwota odsetek i zdanie odmowy
     z usługi trafiają na ekran bez przeliczania po stronie strony."""

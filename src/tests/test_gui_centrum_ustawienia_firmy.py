@@ -113,6 +113,54 @@ def test_zapis_bez_zmian_nie_wysyla_polecenia(
     )
 
 
+def test_zmiana_danych_w_oknie_pokazuje_zdanie_z_uslugi(qtbot, tmp_path, pomost_zadan, _rejestr_podmiotow_pod_tmp, monkeypatch):
+    """Zmiana z 03.03.2027, dziś 23.03.2027: termin 10.03.2027 minął, więc usluga mówi, co złożyć teraz.
+    Okno ma pokazać to zdanie bez własnego tekstu. Przed poprawką okno pisało „jest w skrzynce pracy”
+    z dniami liczonymi od dzisiaj, czyli kłamało po terminie."""
+    from datetime import date
+
+    from PySide6.QtWidgets import QMessageBox
+
+    from eliczydlo.core import config as core_config
+    from eliczydlo.gui.kontekst_powloki import KontekstPowloki
+    from eliczydlo.uslugi import inicjacja
+    from eliczydlo.uslugi import zmiana_danych_podmiotu as uslugi_zmiana
+    from tests.conftest import kontekst_testowy
+
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "firma",
+        kontekst=kontekst_testowy("zmiana danych w oknie: założenie podmiotu"),
+        nip=NIP_TESTOWY,
+        nazwa="Zmiana w oknie",
+        data_rozpoczecia=date(2026, 7, 14),
+        forma_prawna="jdg",
+    )
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    watek = WatekBazy(cfg, wynik.sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    watek.ustaw_powloke(KontekstPowloki(cfg.firma_nip))
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    komunikaty: list[str] = []
+    monkeypatch.setattr(uslugi_zmiana, "_dzis", lambda: date(2027, 3, 23))
+    monkeypatch.setattr(
+        QMessageBox, "information", lambda _rodzic, _tytul, tekst, *a, **k: komunikaty.append(tekst)
+    )
+    try:
+        ekran = EkranCentrumUstawieniaFirmy(cfg, watek)
+        qtbot.addWidget(ekran)
+        ekran._pole_dzien_zmiany.setText("2027-03-03")
+        ekran._przycisk_zmiana.click()
+        qtbot.waitUntil(lambda: len(komunikaty) == 1, timeout=5000)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+    assert komunikaty == [
+        "Wpisano zmianę z 03.03.2027. Termin minął 10.03.2027, złóż wniosek o zmianę wpisu w CEIDG teraz."
+    ]
+
+
 def test_odswiez_pokazuje_plik_zmieniony_poza_programem(qtbot, watek_gotowy, pomost_zadan):
     """Ekran otwarty, plik zmieniony w edytorze: Odśwież pokazuje nową wartość i skrót z tej samej treści,
     więc zapis z odświeżonego formularza przechodzi zamiast kasować cudzą zmianę."""
