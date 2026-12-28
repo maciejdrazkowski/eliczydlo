@@ -168,7 +168,7 @@ _MINIMALNA_SZEROKOSC_NAZWY = 220
 #: zawijania, dlatego tytuł karty szczegółów dostał `setWordWrap(True)`
 #: (patrz `tytul_szczegolow` niżej) zamiast wymuszać szerszy panel.
 #: 140 px oddaje tabeli więcej z tych samych 880 px środka ekranu
-#: (nawigacja 252 + marginesy 48 odjęte od okna 1180).
+#: (nawigacja 316 + marginesy 48 odjęte od okna 1180).
 _SZEROKOSC_PANELU_SZCZEGOLOW = 140
 
 

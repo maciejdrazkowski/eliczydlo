@@ -98,12 +98,17 @@ def _argumenty_wywolan(plik: Path, nazwa: str) -> tuple[str, ...]:
     )
 
 
-def _pliki_z_panelem_szczegolow() -> tuple[str, ...]:
+def _pliki_z_literalowymi_etykietami() -> tuple[str, ...]:
+    """Ekrany z panelem szczegółów, których etykiety są literałami w kodzie.
+
+    Ekrany z etykietami budowanymi w pętli albo z danych (np. `ksiega.py`) nie
+    mają listy do odczytania z kodu i nie trafiają tu; test ich nie pokrywa."""
     return tuple(
         sorted(
             plik.name
             for plik in _EKRANY.glob("*.py")
             if "PanelSzczegolow(" in plik.read_text(encoding="utf-8")
+            and _literaly_ustaw(plik)
         )
     )
 
@@ -149,24 +154,29 @@ def test_etykiety_nawigacji_mieszcza_sie_w_pasku(qtbot, arkusz_realny, rodzaj, f
 # --- panel szczegółów: kolumna etykiet ma stałą szerokość ---
 
 
-@pytest.mark.parametrize("plik", _pliki_z_panelem_szczegolow())
+@pytest.mark.parametrize("plik", _pliki_z_literalowymi_etykietami())
 def test_etykiety_panelu_szczegolow_mieszcza_sie_w_kolumnie(qtbot, arkusz_realny, plik):
-    """Etykieta wiersza panelu szczegółów nie rozpycha stałej kolumny etykiet
-    (`SZEROKOSC_ETYKIETY_SZCZEGOLU`), bo wtedy wartości przesuwają się przy zmianie
-    zaznaczenia. Zestawy są literałami z modułu ekranu."""
+    """Etykieta panelu szczegółów zawija się w stałej kolumnie (`PanelSzczegolow.ustaw`
+    ustawia `setWordWrap`), więc nie ucina się w całości, tylko zawija. Kolumna
+    pęka dopiero wtedy, gdy NAJDŁUŻSZE SŁOWO nie mieści się w niej: wtedy
+    rozpycha układ i przesuwa wartości. Ten test mierzy właśnie to.
+
+    Pierwsza wersja mierzyła całą etykietę w jednym wierszu. Ta wersja zakładała
+    brak zawijania, którego panel nie ma, i sprawdzała coś innego niż program."""
     zestawy = _literaly_ustaw(_EKRANY / plik)
-    assert zestawy, f"{plik}: nie znaleziono literałowych wierszy panelu — test nie ma czego mierzyć"
+    assert zestawy
 
     ucinane = []
     for zestaw in zestawy:
         panel = PanelSzczegolow()
         panel.ustaw([(etykieta, "—") for etykieta in zestaw])
         for numer, etykieta in enumerate(zestaw):
-            potrzebne = panel._wiersze[numer][0].fontMetrics().horizontalAdvance(etykieta)
-            if potrzebne > styl.SZEROKOSC_ETYKIETY_SZCZEGOLU:
-                ucinane.append(f"{etykieta!r}: {potrzebne} px")
+            metryka = panel._wiersze[numer][0].fontMetrics()
+            najdluzsze = max((metryka.horizontalAdvance(slowo) for slowo in etykieta.split()), default=0)
+            if najdluzsze > styl.SZEROKOSC_ETYKIETY_SZCZEGOLU:
+                ucinane.append(f"{etykieta!r}: słowo {najdluzsze} px")
     assert not ucinane, (
-        f"{plik}: etykiety szersze niż kolumna {styl.SZEROKOSC_ETYKIETY_SZCZEGOLU} px: "
+        f"{plik}: słowo etykiety szersze niż kolumna {styl.SZEROKOSC_ETYKIETY_SZCZEGOLU} px: "
         + "; ".join(ucinane)
     )
 
