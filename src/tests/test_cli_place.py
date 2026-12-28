@@ -1062,6 +1062,8 @@ def test_umowa_dodaj_pit2_tak_bez_liczby_platnikow_odmawia_przed_zapisem(repo, m
 def test_skoryguj_pusty_kod_czysci_kod_tytulu_przez_cli(repo, monkeypatch):
     """Zlecenie ze zbiegiem z etatem ma kod 041100. Skorygowanie na studenta do 26 lat z `--kod ''` czyści kod:
     student do 26 lat nie podlega ubezpieczeniom, więc kod ma zostać pusty (NULL), a polecenie kończy się kodem 0.
+    Umowa studenta musi mieć koniec przed 26. urodzinami (15.06.2031), więc korekta podaje `--do 2026-12-31`;
+    bez niego program odmawia zgodnie z regułą zakresu i to nie jest błąd tego testu.
     Przed poprawką pusty napis jest traktowany jak brak flagi, zostaje stary kod 041100 i odmowa „Ta umowa nie ma
     kodu tytułu”, więc asercja kodu wyjścia pada."""
     assert _dodaj_umowe(
@@ -1075,6 +1077,6 @@ def test_skoryguj_pusty_kod_czysci_kod_tytulu_przez_cli(repo, monkeypatch):
 
     assert _uruchom(
         repo, "place", "umowa", "skoryguj", "--id", "1",
-        "--oswiadczenie", "student_do_26", "--oswiadczenie-data", "2026-01-01", "--kod", "",
+        "--oswiadczenie", "student_do_26", "--oswiadczenie-data", "2026-01-01", "--do", "2026-12-31", "--kod", "",
     ) == 0
     assert _zapytaj(repo, "SELECT kod_tytulu FROM umowa_placowa WHERE id = 1")[0][0] is None
