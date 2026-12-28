@@ -37,6 +37,7 @@ from eliczydlo.podatki.momenty import (
     okres_miesieczny,
     znacznik_budowlany_wiaze,
 )
+from eliczydlo.kursy.nbp import przelicz_na_zlote
 from eliczydlo.terminarz.swieta import ostatni_dzien_roboczy_przed
 from eliczydlo.zlozenia.model import WARUNEK_JPK, WARUNEK_JPK_V7K
 
@@ -760,11 +761,6 @@ _KOLUMNY_KURSU_VAT = (
     "id", "numer_faktury", "waluta", "netto", "vat", "data_wystawienia", "data_wykonania",
     "data_zaplaty", "kurs_nbp", "kurs_vat", "data_obowiazku", "tabela_nbp", "tabela_vat", "oryginal_kurs_vat",
 )
-#: Kolumny kursu faktury pierwotnej zapisane na korekcie przy księgowaniu (migracja 0501).
-_KOLUMNY_KURSU_ORYGINALU = (
-    "oryginal_kurs_pit", "oryginal_tabela_pit", "oryginal_kurs_vat", "oryginal_tabela_vat", "oryginal_data_kursu",
-)
-
 
 def _kurs_z_tekstu(tekst: str) -> Decimal:
     """Kurs zapisany w bazie z przecinkiem (`4,3100`) jako liczba."""
@@ -939,11 +935,27 @@ def korekty_srodka_w_zlotych(conn: sqlite3.Connection, faktura_zakupu_id: int) -
     return netto, vat
 
 
-def utrwal_kurs_oryginalu_korekty(conn: sqlite3.Connection, korekta_id: int, oryginal_id: int) -> dict[str, str | None]:
-    """Zapisuje na korekcie w walucie kurs faktury pierwotnej w kolumnach `oryginal_*` (migracja 0501): kurs PIT z
-    `kurs_nbp` i jego tabelę, kurs VAT z dnia obowiązku oryginału (art. 31a ustawy o VAT) i tabelę tego kursu. Zwraca
-    wartości tych kolumn sprzed zapisu, żeby dziennik mógł je przywrócić przy cofnięciu księgowania. Wołający robi to
-    w tej samej transakcji co księgowanie korekty."""
+@dataclass(frozen=True)
+class KursKorekty:
+    """Kursy, po których przelicza się korekta zakupu w walucie obcej (art. 31b ust. 1 ustawy o VAT): kurs PIT z
+    `kurs_nbp` i jego tabela, kurs VAT z dnia obowiązku faktury pierwotnej (art. 31a) i tabela tego kursu, oraz netto
+    korekty w złotych, które wchodzi do kosztu, rejestru VAT i różnic kursowych."""
+
+    kurs_pit: str
+    tabela_pit: str
+    kurs_vat: str
+    tabela_vat: str
+    data_kursu_vat: date
+    netto_pln: Decimal
+
+
+def kurs_korekty_z_oryginalu(conn: sqlite3.Connection, korekta_id: int) -> KursKorekty | None:
+    """Kursy korekty w walucie z fakturą pierwotną w programie, albo `None`, gdy tej reguły nie ma (patrz
+    `oryginal_korekty_waluty`). Kurs PIT i jego tabela są z faktury pierwotnej; brak kursu PIT to odmowa z jej numerem.
+    Kurs VAT liczy `kurs_vat_zakupu` dla faktury pierwotnej, czyli z kursu VAT zapisanego albo z dnia obowiązku."""
+    oryginal_id = oryginal_korekty_waluty(conn, korekta_id)
+    if oryginal_id is None:
+        return None
     oryginal = dict(
         zip(
             _KOLUMNY_KURSU_VAT,
@@ -952,32 +964,56 @@ def utrwal_kurs_oryginalu_korekty(conn: sqlite3.Connection, korekta_id: int, ory
             ).fetchone(),
         )
     )
-    tabela_nbp, tabela_vat = conn.execute(
-        "SELECT tabela_nbp, tabela_vat FROM faktura_zakupu WHERE id = ?", (oryginal_id,)
-    ).fetchone()
-    oryginal["tabela_nbp"], oryginal["tabela_vat"] = tabela_nbp, tabela_vat
+    if oryginal["kurs_nbp"] is None:
+        raise VatJpkError(
+            f"Faktura pierwotna {oryginal['numer_faktury']} (id {oryginal_id}) nie ma kursu NBP, a korekta w walucie "
+            "przelicza się po jej kursie (art. 31b ust. 1 ustawy o VAT). Uzupełnij kurs poleceniem "
+            f"`kurs uzupelnij --faktura {oryginal_id} --z-nbp`.",
+            kod="rejestr_vat.kurs_vat_brak",
+        )
     kurs_vat = kurs_vat_zakupu(conn, oryginal)
-    dni = dni_kursu_vat_zakupu(
-        date.fromisoformat(str(oryginal["data_wystawienia"])),
-        data_wykonania_zakupu(conn, oryginal_id),
-        date.fromisoformat(str(oryginal["data_zaplaty"])) if oryginal["data_zaplaty"] else None,
+    wystawienie = date.fromisoformat(str(oryginal["data_wystawienia"]))
+    wykonanie = data_wykonania_zakupu(conn, oryginal_id)
+    zaplata = date.fromisoformat(str(oryginal["data_zaplaty"])) if oryginal["data_zaplaty"] else None
+    dni = dni_kursu_vat_zakupu(wystawienie, wykonanie, zaplata)
+    netto_korekty = Decimal(str(conn.execute("SELECT netto FROM faktura_zakupu WHERE id = ?", (korekta_id,)).fetchone()[0]))
+    kurs_pit = str(oryginal["kurs_nbp"])
+    return KursKorekty(
+        kurs_pit=kurs_pit,
+        tabela_pit=str(oryginal["tabela_nbp"]),
+        kurs_vat=str(kurs_vat),
+        tabela_vat=str(oryginal["tabela_vat"] if dni.dzien_tabeli_vat != dni.dzien_tabeli_pit else oryginal["tabela_nbp"]),
+        data_kursu_vat=dni.dzien_tabeli_vat,
+        netto_pln=przelicz_na_zlote(netto_korekty, Decimal(kurs_pit.replace(",", "."))),
     )
-    nowe: dict[str, str | None] = {
-        "oryginal_kurs_pit": oryginal["kurs_nbp"],
-        "oryginal_tabela_pit": tabela_nbp,
-        "oryginal_kurs_vat": str(kurs_vat),
-        "oryginal_tabela_vat": tabela_vat if dni.dzien_tabeli_vat != dni.dzien_tabeli_pit else tabela_nbp,
-        "oryginal_data_kursu": dni.dzien_tabeli_vat.isoformat(),
-    }
-    przed_wartosci = conn.execute(
-        f"SELECT {', '.join(_KOLUMNY_KURSU_ORYGINALU)} FROM faktura_zakupu WHERE id = ?", (korekta_id,)
-    ).fetchone()
-    przed = dict(zip(_KOLUMNY_KURSU_ORYGINALU, przed_wartosci))
+
+
+def zapisz_kurs_korekty(conn: sqlite3.Connection, korekta_id: int, kurs: KursKorekty) -> None:
+    """Zapisuje na korekcie kursy faktury pierwotnej: kolumny `oryginal_*` (migracja 0501) oraz netto w złotych i kurs
+    NBP z tabelą, czyli wartości, po których liczy się koszt, rejestr VAT, różnice kursowe i przeliczenie zapłat.
+    Wołający robi to w tej samej transakcji co zapis wiersza rejestru VAT albo księgowanie."""
     conn.execute(
-        f"UPDATE faktura_zakupu SET {', '.join(f'{k} = ?' for k in _KOLUMNY_KURSU_ORYGINALU)} WHERE id = ?",
-        (*(nowe[k] for k in _KOLUMNY_KURSU_ORYGINALU), korekta_id),
+        "UPDATE faktura_zakupu SET oryginal_kurs_pit = ?, oryginal_tabela_pit = ?, oryginal_kurs_vat = ?, "
+        "oryginal_tabela_vat = ?, oryginal_data_kursu = ?, netto_pln = ?, kurs_nbp = ?, tabela_nbp = ? WHERE id = ?",
+        (
+            kurs.kurs_pit, kurs.tabela_pit, kurs.kurs_vat, kurs.tabela_vat, kurs.data_kursu_vat.isoformat(),
+            str(kurs.netto_pln), kurs.kurs_pit, kurs.tabela_pit, korekta_id,
+        ),
     )
-    return przed
+
+
+def _zapisz_kurs_korekty_przed_rejestrem(conn: sqlite3.Connection, faktura_zakupu_id: int) -> None:
+    """Korekta w walucie z fakturą pierwotną w programie dostaje kurs tej faktury przed zapisem wiersza rejestru VAT.
+    Od tego zależą K_40 do K_43 i późniejsze odczyty wartości środka. Kurs zapisany wcześniej (księgowanie w KPiR albo
+    dekret spółki) zostaje bez zmian, a korekta bez faktury pierwotnej w programie liczy się po własnym kursie."""
+    zapisany = conn.execute(
+        "SELECT oryginal_kurs_vat FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+    ).fetchone()[0]
+    if zapisany is not None:
+        return
+    kurs = kurs_korekty_z_oryginalu(conn, faktura_zakupu_id)
+    if kurs is not None:
+        zapisz_kurs_korekty(conn, faktura_zakupu_id, kurs)
 
 
 #: Kod odmowy, gdy korekta w walucie nie ma faktury pierwotnej w programie. Tylko po nim wpis człowieka zastępuje odmowę.
@@ -2064,6 +2100,7 @@ def zasilanie_zakup(
         # wcześniej były REAL, co przeciekałoby jako "1000.0" zamiast "1000.00"
         # do kolumn K_xx tego modułu. Zaokrąglenie do grosza zostaje jako
         # zabezpieczenie granicy modułu, nie jako obejście typu kolumny.
+        _zapisz_kurs_korekty_przed_rejestrem(conn, faktura_zakupu_id)
         netto, vat = _kwoty_pln_wiersza(conn, faktura, kwoty_pln)
         k_netto, k_vat = _kolumny_kwot(netto, vat, prawo_do_odliczenia, proporcja)
 

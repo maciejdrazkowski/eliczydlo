@@ -4196,3 +4196,50 @@ def test_k44_srodka_nabycia_bez_metody_wskazuje_kartoteke(conn):
 
     assert blad.value.kod == "korekty.brak_metody_jpk"
     assert _RADA_KARTOTEKI_KOREKTY in str(blad.value)
+
+
+def _xml_korekty_srodka(tmp_path, nazwa: str, nr_ksef_oryginalu: str) -> str:
+    """XML FA(3) korekty z `RodzajFaktury` KOR i numerem KSeF korygowanej faktury, zapisany w katalogu testu."""
+    sciezka = tmp_path / f"{nazwa}.xml"
+    sciezka.write_text(
+        f'<?xml version="1.0" encoding="UTF-8"?>\n<Faktura xmlns="{_NS_MAIN}"><Fa><RodzajFaktury>KOR</RodzajFaktury>'
+        f"<DaneFaKorygowanej><NrKSeFFaKorygowanej>{nr_ksef_oryginalu}</NrKSeFFaKorygowanej></DaneFaKorygowanej>"
+        "<Adnotacje><P_16>2</P_16></Adnotacje></Fa></Faktura>",
+        encoding="utf-8",
+    )
+    return str(sciezka)
+
+
+def test_korekta_przyjetego_srodka_nie_blokuje_zmiany_przeznaczenia(conn, tmp_path):
+    """Środek 20 000 zł netto i VAT 4 600 zł z prawem pełnym, przyjęty w ewidencji za 20 000 zł. Potem korekta
+    -1 000 zł netto i -230 zł VAT zaksięgowana do tego środka. Wartość początkowa po korekcie to 19 000 zł, więc
+    składnik w ewidencji (20 000 zł) różni się od wartości faktury po korekcie. To nie jest drugi składnik: korekta
+    zmienia wartość tego samego środka, więc zmiana przeznaczenia na `brak` ma się zapisać.
+    Przed poprawką odmowa `korekty.wartosc_skladnika_nie_faktury`."""
+    faktura = _dodaj_fakture_zakupu(
+        conn, nr_ksef="ZAK-SRODEK-N2", netto="20000.00", vat="4600.00", data="2026-03-05", przyjecie_ksef="2026-03-05"
+    )
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne", srodek_trwaly=True)
+    srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Maszyna",
+        kst="491",
+        data_przyjecia=date(2026, 3, 10),
+        wartosc_poczatkowa=Decimal("20000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+        faktura_zakupu_id=faktura,
+    )
+    korekta = _dodaj_fakture_zakupu(
+        conn, nr_ksef="KOR-SRODEK-N2", netto="-1000.00", vat="-230.00", data="2026-06-20", przyjecie_ksef="2026-06-20"
+    )
+    conn.execute(
+        "UPDATE faktura_zakupu SET rodzaj_faktury = 'KOR', sciezka_xml = ? WHERE id = ?",
+        (_xml_korekty_srodka(tmp_path, "kor-srodek-n2", "ZAK-SRODEK-N2"), korekta),
+    )
+    conn.commit()
+    rv.zasilanie_zakup(conn, korekta, prawo_do_odliczenia="pelne", srodek_trwaly=True)
+
+    zmiana = _zmien(conn, faktura, data_zmiany=date(2026, 6, 15), prawo="brak", rok_oddania=2026)
+
+    assert isinstance(zmiana, int)
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 1
