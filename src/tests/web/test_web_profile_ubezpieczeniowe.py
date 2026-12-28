@@ -1205,3 +1205,12 @@ def test_usun_okres_za_rozliczony_miesiac_wymaga_potwierdzenia(klient, konto, cs
     assert "Usunięto okres" in odp.text, odp.text
     assert wiersze(ustawienia, "SELECT id FROM okres_ubezpieczenia") == []
     assert liczba_dziennika(ustawienia, "okres_ubezpieczenia_usuniety") == 1
+
+
+def test_formularz_poprawy_osoby_widoczny_przy_samej_aktywnej_osobie(klient, konto, csrf_sesji, ustawienia):
+    """Jedna aktywna osoba, bez żadnej nieaktywnej: strona ma formularz poprawy imienia i nazwiska.
+    Dotąd był pod warunkiem „są osoby nieaktywne”, więc typowy JDG go nie widział."""
+    _osoba(klient, csrf_sesji)
+    strona = klient.get(URL).text
+    assert 'action="/profile-ubezpieczeniowe/osoba-popraw"' in strona
+    assert 'action="/profile-ubezpieczeniowe/osoba-przywroc"' not in strona
