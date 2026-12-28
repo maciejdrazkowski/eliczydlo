@@ -27,7 +27,8 @@ from eliczydlo.core import db
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
+from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import sprawozdanie as ksiegi_sprawozdanie
 from eliczydlo.podatki import cit8e_xml
@@ -1076,10 +1077,12 @@ def cit8e(
         )
     sha256 = hashlib.sha256(xml_bytes).hexdigest()
     with operacja(conn, kontekst), transakcja(conn):
-        dziennik.zapisz(
+        zapisz_wpis_z_plikiem(
             conn,
-            "estonski.cit8e.nadpisanie" if istnieje else "estonski.cit8e.generuj",
-            ENCJA_CIT8E,
+            operacja="estonski.cit8e.nadpisanie" if istnieje else "estonski.cit8e.generuj",
+            encja=ENCJA_CIT8E,
+            sciezka=sciezka,
+            bajty=xml_bytes,
             dane_po={
                 "rok": rok,
                 "sciezka": str(sciezka),
@@ -1091,12 +1094,4 @@ def cit8e(
             },
             encja_id=rok,
         )
-
-        def zapisz_plik() -> None:
-            sciezka.parent.mkdir(parents=True, exist_ok=True)
-            tymczasowy = sciezka.with_name(sciezka.name + ".tmp")
-            tymczasowy.write_bytes(xml_bytes)
-            tymczasowy.replace(sciezka)
-
-        po_zatwierdzeniu(conn, zapisz_plik)
     return WynikCit8E(rok=rok, sciezka=sciezka, xml_bytes=xml_bytes, nadpisano=istnieje)

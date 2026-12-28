@@ -15,6 +15,9 @@ MUTACJA-DOWOD: usunięcie odmowy `zloz_zawiadomienie` po terminie czerwieni
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -23,6 +26,7 @@ from types import SimpleNamespace
 import pytest
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.core.plik_wyniku import PlikWynikuError, ponow_oczekujace
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
@@ -1651,3 +1655,37 @@ def test_bez_cit8e_zapis_pozycji_nie_daje_ostrzezenia(conn, cfg):
 
     assert dodana.ostrzezenia == ()
     assert usuniecie.ostrzezenia == ()
+
+
+def test_cit8e_odmowa_dysku_zostaje_do_ponowienia(conn, cfg, monkeypatch):
+    """Plik CIT-8E zapisany po commicie: gdy dysk odmówi, wpis dziennika i bajty zostają w `plik_oczekujacy`,
+    a odmowa to `PlikWynikuError`, nie surowy `OSError`. Ponowienie zapisuje ten sam plik.
+
+    Na starym kodzie zapis idzie przez `po_zatwierdzeniu` bez wiersza oczekującego: odmowa to `OSError`, a plik nie wraca."""
+    _ryczalt(conn)
+    for dzien in (date(2027, 3, 15), date(2027, 3, 16)):
+        uslugi_estonski.dodaj_podstawe(
+            conn, kontekst=kontekst_testowy("ukryte"), rodzaj="ukryte_zyski", data=dzien,
+            kwota=Decimal("1004"), rok_zysku=None, opis="Wydatek nieuznany, marzec 2027",
+        )
+    cel = cfg.sciezka("biezace") / "2027" / "cit" / "CIT-8E_2027.xml"
+
+    def odmowa(*_argumenty, **_slowa):
+        raise PermissionError("cel otwarty w innym programie")
+
+    monkeypatch.setattr(os, "replace", odmowa)
+    with pytest.raises(PlikWynikuError):
+        uslugi_estonski.cit8e(
+            cfg, conn, kontekst=kontekst_testowy("cit8e"), rok=2027, imie="Jan", nazwisko="Kowalski",
+            data_wypelnienia=date(2028, 1, 10),
+        )
+    monkeypatch.undo()
+
+    assert not cel.exists()
+    (bajty,) = conn.execute("SELECT bajty FROM plik_oczekujacy").fetchone()
+    (dane_po,) = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'estonski.cit8e.generuj'"
+    ).fetchone()
+    assert json.loads(dane_po)["plik_wynikowy"]["sha256"] == hashlib.sha256(bytes(bajty)).hexdigest()
+    ponow_oczekujace(conn)
+    assert cel.read_bytes() == bytes(bajty)

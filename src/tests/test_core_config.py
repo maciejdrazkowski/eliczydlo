@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import tomllib
+
 import pytest
 
 from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import config
+from eliczydlo.klienci import wykonawca_zdalny
 from tests.conftest import REPO_ROOT
 
 
@@ -223,3 +226,32 @@ def test_nip_pracodawcow_spolki_zoo_zawsze_pusta_lista_bez_odmowy(tmp_path):
     )
 
     assert cfg.nip_pracodawcow == []
+
+
+def test_config_z_bom_wczytuje_sie_jak_bez_bom(tmp_path):
+    """Plik zapisany z BOM (Notatnik, PowerShell) wczytuje się tak samo jak bez BOM.
+
+    Na starym kodzie `tomllib.load` odrzuca BOM, więc `wczytaj` rzuca `konfiguracja.zly_toml`."""
+    tresc = '[firma]\nnip = "1122003017"\n[sciezki]\nbaza_danych = "dane/k.db"\n'
+    plik = tmp_path / "config.toml"
+    plik.write_bytes(b"\xef\xbb\xbf" + tresc.encode("utf-8"))
+
+    cfg = config.wczytaj(sciezka_config=plik)
+
+    assert cfg.firma_nip == "1122003017"
+    assert cfg.dane_surowe == tomllib.loads(tresc)
+
+
+def test_config_z_bom_wysylany_na_laptop_bez_bom(tmp_path):
+    """Config idzie na laptop bez U+FEFF, więc daje się wczytać przez `tomllib.loads` (ścieżka serwer → laptop).
+
+    Na starym kodzie `_config_do_wyslania` zwraca tekst z U+FEFF na początku."""
+    tresc = '[firma]\nnip = "1122003017"\n[sciezki]\nbaza_danych = "dane/k.db"\n'
+    plik = tmp_path / "config.toml"
+    plik.write_bytes(b"\xef\xbb\xbf" + tresc.encode("utf-8"))
+    cfg = config.wczytaj(sciezka_config=plik)
+
+    wyslany = wykonawca_zdalny._config_do_wyslania(cfg)
+
+    assert "\ufeff" not in wyslany
+    assert tomllib.loads(wyslany) == cfg.dane_surowe

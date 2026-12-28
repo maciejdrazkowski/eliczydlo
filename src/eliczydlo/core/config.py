@@ -1084,7 +1084,7 @@ def wczytaj(
         ) from exc
     with f:
         try:
-            dane = tomllib.load(f)
+            dane = tomllib.loads(f.read().decode("utf-8-sig"))
         except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
             # Błąd składni w pliku, który użytkownik sam edytował (cudzysłów, brakujący
             # nawias): to odmowa z komunikatem o pliku, nie nieoczekiwany wyjątek.
