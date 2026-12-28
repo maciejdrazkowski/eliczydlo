@@ -372,6 +372,16 @@ class KreatorFakturyDialog(QDialog):
             "Art. 25 ust. 2 pkt 3 ustawy Prawo przedsiębiorców: w zawieszeniu wolno zbywać tylko własne środki trwałe i wyposażenie."
         )
         formularz_kontrahent.addRow("", self._checkbox_zbycie)
+        # Trzy odpowiedzi, bez domyślnej: pierwsza pozycja to brak odpowiedzi, a nie „nie”.
+        self._combo_dostawa_srodka = QComboBox()
+        self._combo_dostawa_srodka.addItem("Brak odpowiedzi", "")
+        self._combo_dostawa_srodka.addItem("Nie", "nie")
+        self._combo_dostawa_srodka.addItem("Tak", "tak")
+        self._combo_dostawa_srodka.setToolTip(
+            "Dostawa własnego środka trwałego (art. 113 ust. 2 pkt 3 ustawy o VAT). Tak wyłącza z limitu zwolnienia "
+            "sprzedaż z jedną pozycją; z kilkoma pozycjami wchodzi w całości. Brak odpowiedzi nie zakłada „nie”."
+        )
+        formularz_kontrahent.addRow("Dostawa własnego środka trwałego:", self._combo_dostawa_srodka)
         # Wybór człowieka, bez domyślnej wartości: pusty napis to odmowa tam, gdzie pole jest wymagane.
         self._combo_rozlicza_podatek = QComboBox()
         self._combo_rozlicza_podatek.addItems(["", "tak", "nie"])
@@ -1004,6 +1014,9 @@ class KreatorFakturyDialog(QDialog):
         self._checkbox_usluga_budowlana.setChecked(szkic.usluga_budowlana)
         self._checkbox_art19a_5pkt4.setChecked(szkic.usluga_art19a_5pkt4)
         self._checkbox_okresowa.setChecked(szkic.usluga_okresowa)
+        self._combo_dostawa_srodka.setCurrentIndex(
+            self._combo_dostawa_srodka.findData({True: "tak", False: "nie"}.get(szkic.dostawa_srodka_trwalego, ""))
+        )
         self._checkbox_art19a_ust3_4.setChecked(szkic.usluga_art19a_ust3_4)
         # Zawsze z szkicu: bez tego wczytanie szkicu zostawia potwierdzenie z poprzedniej faktury.
         self._checkbox_potwierdzenie_wywozu.setChecked(szkic.potwierdzenie_wywozu)
@@ -1278,6 +1291,7 @@ class KreatorFakturyDialog(QDialog):
             "usluga_budowlana": self._checkbox_usluga_budowlana.isChecked(),
             "usluga_art19a_5pkt4": self._checkbox_art19a_5pkt4.isChecked(),
             "usluga_okresowa": self._checkbox_okresowa.isChecked(),
+            "dostawa_srodka_trwalego": self._combo_dostawa_srodka.currentData(),
             "usluga_art19a_ust3_4": self._checkbox_art19a_ust3_4.isChecked(),
             "potwierdzenie_wywozu": self._checkbox_potwierdzenie_wywozu.isChecked(),
             "okres_od": self._pole_okres_od.text().strip(),
