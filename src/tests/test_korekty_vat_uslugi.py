@@ -8,7 +8,6 @@ import json
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
-from pathlib import Path
 
 import pytest
 
@@ -794,11 +793,15 @@ def test_proporcja_roku_z_obrotu_roku_poprzedniego(conn):
     assert wynik.alternatywa is None
 
 
-def test_proporcja_roku_liczy_raporty_kasy_jako_sprzedaz_z_prawem(conn):
+def test_proporcja_roku_liczy_raporty_kasy_jako_sprzedaz_z_prawem(conn, tmp_path):
     # 2026: raport RO brutto 369 000 zł przy stawce 23 % to netto 300 000 zł (369 000 * 100 / 123). Zwolniona
     # sprzedaż faktura zw 100 000 zł. Obrót z prawem 300 000 zł z 400 000 zł ogółem: proporcja 75 % (art. 90 ust. 3
     # i 4). Bez raportów kasy obrót z prawem wyszedłby 0 zł, czyli proporcja 0 %.
-    cfg = Konfiguracja(katalog_glowny=Path("."), dane_surowe={"firma": {"forma_prawna": "jdg"}})
+    # Zapis raportu kasy po zatwierdzeniu eksportuje pliki do `[sciezki] eksport`, więc konfiguracja ma tę sekcję.
+    cfg = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={"firma": {"forma_prawna": "jdg"}, "sciezki": {"eksport": "eksport", "biezace": "biezace"}},
+    )
     uslugi_rejestr_vat.zapisz_raport_kasy(
         cfg,
         conn,
