@@ -379,7 +379,7 @@ def test_poprawka_zglasza_poprawiono_a_pierwszy_wpis_nie(conn):
 def test_blokada_poprawki_sprawdzana_ponownie_w_transakcji(conn, monkeypatch):
     """Między sprawdzeniem przed transakcją a zapisem drugi proces mógł zaksięgować fakturę. Pierwsze sprawdzenie
     przepuszcza poprawkę, drugie, już w transakcji, odmawia. Kurs 4,31 i netto 4310,00 zł zostają, dziennik bez wpisu.
-    Stary kod sprawdza raz, przed transakcją, więc zapisuje 4,5 i netto 4500,00 zł i ten test pada na asercji o kursie."""
+    Stary kod sprawdza raz, przed transakcją, i przepuszcza zapis kursu 4,5. Test padnie wtedy, bo nie będzie wyjątku."""
     fid = _faktura_zakupu(
         conn, nr="EUR-P5", waluta="EUR", netto="1000.00", data_wystawienia="2026-09-08",
         kurs_nbp="4,31", tabela_nbp="173/A/NBP/2026", netto_pln="4310.00",

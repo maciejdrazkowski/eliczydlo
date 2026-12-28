@@ -15,7 +15,7 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
-from PySide6.QtWidgets import QDialog
+from PySide6.QtWidgets import QDialog, QDialogButtonBox
 
 from eliczydlo.gui import dialogi_ksef as dialogi_ksef_modul
 from eliczydlo.gui.screens import faktury_zakup as ekran_modul
@@ -113,3 +113,55 @@ def test_okno_pokazuje_zrodlo_kursu_i_kurs_vat_z_tabela(qtbot, watek_gotowy, mon
         "Netto w złotych dla KPiR: 4310.00 zł.\n"
         "Kurs VAT (art. 31a ustawy o VAT): 4.30 (wpisany ręcznie, tabela 173/B/NBP/2026)."
     ]
+
+
+def _ok(dialog):
+    return dialog._przyciski.button(QDialogButtonBox.StandardButton.Ok)
+
+
+def test_dialog_poprawia_pit_gdy_brakuje_jeszcze_kursu_vat(qtbot):
+    """Kurs PIT 4,31 zapisany, a kursu VAT z innego dnia brakuje. Ręczny PIT ma być dostępny, bo to poprawka kursu
+    PIT, a nie kolejny wpis. Przed poprawką pola PIT były wyłączone, więc tej poprawki nie dało się wpisać w oknie."""
+    wiersz = SimpleNamespace(
+        numer_faktury="EUR-S", waluta="EUR", kurs_nbp="4,31", kurs_do_poprawy=True, potrzebuje_kursu=True
+    )
+    dialog = dialogi_ksef_modul.UzupelnijKursZakupuDialog(wiersz)
+    qtbot.addWidget(dialog)
+
+    assert dialog.z_nbp()
+    dialog._reczny.setChecked(True)
+    assert dialog._pole_kurs.isEnabled()
+    dialog._pole_kurs.setText("4,20")
+    dialog._pole_tabela.setText("174/A/NBP/2026")
+
+    assert dialog.kurs() == "4,20"
+    assert _ok(dialog).isEnabled()
+
+
+def test_dialog_poprawy_bez_nbp_i_z_przyciskiem_popraw(qtbot):
+    """Gdy nic innego nie brakuje, dialog ma tylko poprawkę ręczną: tytuł i przycisk „Popraw”, bez trybu z NBP."""
+    wiersz = SimpleNamespace(
+        numer_faktury="EUR-S2", waluta="EUR", kurs_nbp="4,31", kurs_do_poprawy=True, potrzebuje_kursu=False
+    )
+    dialog = dialogi_ksef_modul.UzupelnijKursZakupuDialog(wiersz)
+    qtbot.addWidget(dialog)
+
+    assert dialog.windowTitle() == "Popraw kurs"
+    assert _ok(dialog).text() == "Popraw"
+    assert not dialog.z_nbp()
+
+
+def test_dialog_poprawy_przyjmuje_sam_kurs_vat_gdy_pit_zapisany(qtbot):
+    """Poprawa samego kursu VAT przy zapisanym PIT: sam VAT z tabelą wystarcza, PIT zostaje. CLI przyjmuje to samo."""
+    wiersz = SimpleNamespace(
+        numer_faktury="EUR-S3", waluta="EUR", kurs_nbp="4,31", kurs_do_poprawy=True, potrzebuje_kursu=False
+    )
+    dialog = dialogi_ksef_modul.UzupelnijKursZakupuDialog(wiersz)
+    qtbot.addWidget(dialog)
+
+    dialog._pole_kurs_vat.setText("4,30")
+    dialog._pole_tabela_vat.setText("173/B/NBP/2026")
+
+    assert dialog.kurs() == ""
+    assert dialog.kurs_vat() == "4,30"
+    assert _ok(dialog).isEnabled()
