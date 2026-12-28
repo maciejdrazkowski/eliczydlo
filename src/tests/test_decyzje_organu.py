@@ -17,6 +17,7 @@ Wartości policzone ręcznie z przepisów:
 from __future__ import annotations
 
 import shutil
+import sqlite3
 from datetime import date
 from decimal import Decimal
 from typing import cast
@@ -28,6 +29,8 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.podatki import wplaty
+from eliczydlo.podatki.cit import CzestotliwoscZaliczek
+from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import decyzje_organu, nadplaty
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.zlozenia import model as zlozenia_model
@@ -893,6 +896,21 @@ def test_naprawa_grupy_z_samym_rokiem_wskazuje_oba_zlozenia_z_okresem_miesieczny
 _RATY_VAT_DWIE = [("2027-03-20", "6000"), ("2027-04-20", "6000")]
 
 
+def _kartoteka_cit(
+    conn: sqlite3.Connection, kontekst: Kontekst, czestotliwosc: CzestotliwoscZaliczek = "miesieczna"
+) -> None:
+    """Kartoteka CIT spółki od 1.01.2026. Z niej bierze się częstotliwość zaliczek, a od niej termin raty kwartalnej.
+    Stawka CIT w tych testach nie wchodzi do wyników: terminy i odsetki od rat liczą się bez niej."""
+    uslugi_cit.ustal_profil(
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=date(2026, 1, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek=czestotliwosc,
+        podstawa="przychód poniżej limitu dla podatnika mały",
+    )
+
+
 def _przed_0506(tmp_path):
     """Baza zmigrowana do 0505 włącznie, z podmiotem: decyzje dodaje się jak na produkcji sprzed zmiany."""
     katalog = tmp_path / "przed0506"
@@ -937,6 +955,7 @@ def test_migracja_0506_zostawia_raty_vat_i_przyjmuje_zaliczke_cit(tmp_path, kont
     uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31)
     )
+    _kartoteka_cit(conn, kontekst)
     decyzja_cit = decyzje_organu.dodaj(
         _CFG,
         conn,
@@ -990,6 +1009,7 @@ def test_zaliczka_cit_decyzja_za_miesiac_obejmuje_czesc_pozycji_okresu(conn, kon
     uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31)
     )
+    _kartoteka_cit(conn, kontekst)
     decyzja_id = decyzje_organu.dodaj(
         _CFG,
         conn,
@@ -1023,6 +1043,7 @@ def test_decyzja_cit_nie_rozbija_zaleglosci_z_okresem_rocznym(conn, kontekst):
     uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31)
     )
+    _kartoteka_cit(conn, kontekst)
     decyzje_organu.dodaj(
         _CFG,
         conn,
@@ -1053,6 +1074,7 @@ def test_decyzja_za_miesiac_zdejmuje_transze_tego_miesiaca_a_nie_najstarsze(conn
     uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31)
     )
+    _kartoteka_cit(conn, kontekst)
     decyzje_organu.dodaj(
         _CFG,
         conn,
@@ -1099,6 +1121,7 @@ def test_pozycja_raty_cit_liczy_odsetki_do_dnia_cit8(conn, kontekst):
     uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31)
     )
+    _kartoteka_cit(conn, kontekst)
     decyzje_organu.dodaj(
         _CFG,
         conn,
@@ -1132,6 +1155,7 @@ def test_kwartalna_zaliczka_cit_ma_termin_od_ostatniego_miesiaca_kwartalu(conn, 
     uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31)
     )
+    _kartoteka_cit(conn, kontekst, "kwartalna")
     decyzje_organu.dodaj(
         _CFG,
         conn,
@@ -1173,6 +1197,7 @@ def test_decyzja_za_miesiac_dzielacy_dwa_okresy_odejmuje_kwote_raz(conn, konteks
     uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa="2027 II", data_od=date(2027, 3, 16), data_do=date(2027, 12, 31)
     )
+    _kartoteka_cit(conn, kontekst)
     decyzje_organu.dodaj(
         _CFG,
         conn,
@@ -1232,7 +1257,37 @@ def test_decyzja_cit_za_miesiac_bez_okresu_obrotowego_jest_odmowa(conn, kontekst
         )
 
     assert blad.value.kod == "decyzja.okres_bez_okresu"
-    assert decyzje_organu.lista(conn) == []
+    assert decyzje_organu.lista(conn) == ()
+
+
+def test_decyzja_cit_bez_kartoteki_jest_odmowa(conn, kontekst):
+    """Zaliczka CIT za miesiąc z okresem obrotowym, ale bez kartoteki CIT spółki. Częstotliwość zaliczek (a z niej termin
+    raty kwartalnej) czyta się z kartoteki, więc zapis odmawia przed wpisem. Inaczej jedna taka decyzja wywracałaby całą
+    listę zaległości.
+
+    Stary kod zapisywał decyzję, a `PodatkiError` wychodził dopiero przy liczeniu zaległości. Oczekiwane:
+    `NieprawidloweDaneError` z kodem `decyzja.brak_kartoteki_cit` i zero wierszy w tabeli decyzji.
+    """
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31)
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        decyzje_organu.dodaj(
+            _CFG,
+            conn,
+            kontekst=kontekst,
+            zobowiazanie="zaliczka-cit",
+            okres="2027-03",
+            rodzaj="podatek",
+            data_decyzji="2027-04-21",
+            doreczono=None,
+            kwota="5000",
+            raty=[("2027-05-20", "5000")],
+        )
+
+    assert blad.value.kod == "decyzja.brak_kartoteki_cit"
+    assert decyzje_organu.lista(conn) == ()
 
 
 def test_zaliczka_cit_dopasowuje_sie_po_okresie_obrotowym_a_nie_roku(conn, kontekst):
@@ -1245,6 +1300,7 @@ def test_zaliczka_cit_dopasowuje_sie_po_okresie_obrotowym_a_nie_roku(conn, konte
     uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa="2026/2027", data_od=date(2026, 7, 1), data_do=date(2027, 6, 30)
     )
+    _kartoteka_cit(conn, kontekst)
     decyzja_id = decyzje_organu.dodaj(
         _CFG,
         conn,

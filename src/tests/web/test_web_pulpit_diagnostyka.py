@@ -289,7 +289,7 @@ def test_pulpit_uszkodzona_baza_to_ostrzezenie_z_osobnymi_wierszami(klient, csrf
         lambda _cfg, _conn, *, kontekst: "row 1 missing from index\nCHECK constraint failed in t",
     )
 
-    odp = klient.post("/pulpit/integralnosc", data={"csrf": csrf_sesji, "token_operacji": "t-uszkodzona"})
+    odp = klient.post("/pulpit/integralnosc", data={"csrf": csrf_sesji, "token_operacji": "token-uszkodzona-0123456789"})
 
     assert odp.status_code == 200
     assert 'class="blad"' in odp.text
