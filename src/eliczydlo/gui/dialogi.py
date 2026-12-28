@@ -37,6 +37,12 @@ from eliczydlo.gui import powloka, styl
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.watek_bazy import WatekBazy
 
+#: Zdanie o zerwanym połączeniu przy wysyłce do KSeF: nie wiadomo, czy faktura została przyjęta.
+ZDANIE_WYSYLKA_NIEZNANA = (
+    "Połączenie z KSeF zerwane. NIE WIADOMO, czy faktura została przyjęta. "
+    "Nie wystawiaj jej ponownie; rozstrzygnij w „Przerwane wysyłki” na ekranie Faktury sprzedaży."
+)
+
 
 def pokaz_blad_domenowy(rodzic: QWidget | None, wyjatek: BaseException) -> None:
     """Wyjątek domenowy złapany z `WatekBazy.blad` — treść (`str(e)`)

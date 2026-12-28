@@ -35,6 +35,7 @@ from eliczydlo.podatki.wzory_cit8 import wzor_dla_roku
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi.wejscie import operacja
+from eliczydlo.zlozenia import model as zlozenia_model
 
 __all__ = [
     "Cit8Wynik",
@@ -58,6 +59,8 @@ class Cit8Wynik:
     rok: int
     sciezka: Path
     sha256: str
+    #: Kod celu złożenia: "1" pierwotne, "2" korekta (po odnotowaniu CIT-8 za okres).
+    cel: str
     #: Czy zeznanie ma załącznik CIT-8/O (strata z lat ubiegłych odliczona w roku).
     zalacznik_cit8o: bool
     #: Termin złożenia z kalendarza skrzynki (koniec trzeciego miesiąca po dniu bilansowym).
@@ -527,11 +530,14 @@ def eksport(
         siedziba=siedziba,
         kod_urzedu=cfg.kod_urzedu_skarbowego,
     )
+    # Korekta, gdy za ten okres odnotowano już złożenie CIT-8: drugi plik nie może wyjść jako pierwotny.
+    cel = "2" if okres.id in uslugi_skrzynka.okresy_zlozone(conn, zlozenia_model.WARUNEK_CIT8) else "1"
     dane_xml = cit8_xml.DaneCit8(
         wzor=wzor,
         podmiot=podmiot,
         okres_od=okres.data_od,
         okres_do=okres.data_do,
+        cel_zlozenia=cel,
         pozycje=pozycje,
         cit8o=cit8o_rzedy,
     )
@@ -570,6 +576,7 @@ def eksport(
                 "rok": rok,
                 "sha256": sha,
                 "plik": sciezka.name,
+                "cel": cel,
                 "podatek": f"{podatek:.2f}",
                 "nadpisano": nadpisano,
             },
@@ -579,6 +586,7 @@ def eksport(
         rok=rok,
         sciezka=sciezka,
         sha256=sha,
+        cel=cel,
         zalacznik_cit8o=bool(rzedy),
         termin=uslugi_skrzynka.termin_cit8(okres.data_do),
         dochod=dochod,
@@ -661,6 +669,7 @@ def wydruk_kontrolny(wynik: Cit8Wynik) -> str:
     linie = [
         f"Zeznanie CIT-8 za {wynik.rok}: {wynik.sciezka}",
         f"SHA-256: {wynik.sha256}",
+        "Cel złożenia: korekta" if wynik.cel == "2" else "Cel złożenia: pierwotne. Po złożeniu odnotuj CIT-8 w Złożeniach, żeby następny plik był korektą.",
         f"Termin złożenia: {wynik.termin.isoformat()}",
         f"Załącznik CIT-8/O: {'tak' if wynik.zalacznik_cit8o else 'nie'}",
         "Program pliku do urzędu nie wysyła — plik wysyła właściciel sam (e-Urząd Skarbowy albo e-Deklaracje).",

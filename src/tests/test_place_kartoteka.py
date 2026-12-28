@@ -18,6 +18,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.place import kartoteka
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.uslugi import place as uslugi_place
+from eliczydlo.uslugi import podatki as uslugi_podatki
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
 PESEL_A = "90010100009"
@@ -877,6 +878,43 @@ def test_student_konczy_sie_dzien_przed_26_urodzinami_zapisuje_brak_zakresu(conn
         oswiadczenie_data_tekst="2026-01-01",
     )
     assert uslugi_place.lista_umow_placowych(conn)[0].zakres == ()
+
+
+def test_druga_umowa_pod_innym_nazwiskiem_odmawia_i_po_poprawie_zapisuje_sie(tmp_path, conn, kontekst):
+    """Osoba o PESEL-u PESEL_A jest w kartotece jako Nowak. Druga umowa (od 1.07.2026) z nazwiskiem Kowalska nie zapisuje się
+    po cichu pod starym nazwiskiem: odmowa `place.osoba_nazwisko` przed zapisem, a komunikat podaje oba nazwiska i nie
+    zawiera PESEL-u. Po `popraw_osobe` na Kowalska ta sama umowa się zapisuje, umów są dwie i lista pokazuje Kowalska.
+    Przed poprawką druga umowa zapisuje się pod Nowak, więc `pytest.raises` nie łapie żadnego wyjątku."""
+    cfg = _cfg(tmp_path)
+    _umowa(cfg, conn, kontekst, nazwisko="Nowak", do="2026-06-30")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _umowa(cfg, conn, kontekst, nazwisko="Kowalska", od="2026-07-01")
+    assert blad.value.kod == "place.osoba_nazwisko"
+    assert "Nowak" in str(blad.value) and "Kowalska" in str(blad.value)
+    assert PESEL_A not in str(blad.value)
+    assert len(kartoteka.lista_umow(conn)) == 1
+
+    osoba_id = kartoteka.znajdz_osobe(conn, PESEL_A)[0]
+    uslugi_podatki.popraw_osobe_ubezpieczenia(
+        cfg, conn, kontekst=kontekst, ubezpieczony_id=osoba_id, imie="Anna", nazwisko="Kowalska"
+    )
+
+    _umowa(cfg, conn, kontekst, nazwisko="Kowalska", od="2026-07-01")
+    umowy = kartoteka.lista_umow(conn)
+    assert len(umowy) == 2
+    assert {u.nazwisko for u in umowy} == {"Kowalska"}
+
+
+def test_nazwisko_rozne_tylko_wielkoscia_liter_i_spacjami_przechodzi(tmp_path, conn, kontekst):
+    """Porównanie po strip i casefold: " KOWALSKA " przy zapisanym "Kowalska" to to samo nazwisko, więc druga umowa się
+    zapisuje bez odmowy i bez zmiany danych osoby. Test ochronny: przechodzi także na starym kodzie."""
+    cfg = _cfg(tmp_path)
+    _umowa(cfg, conn, kontekst, nazwisko="Kowalska", do="2026-06-30")
+    _umowa(cfg, conn, kontekst, nazwisko=" KOWALSKA ", od="2026-07-01")
+
+    assert len(kartoteka.lista_umow(conn)) == 2
+    assert {u.nazwisko for u in kartoteka.lista_umow(conn)} == {"Kowalska"}
 
 
 def test_student_od_dnia_26_urodzin_to_odmowa(conn, kontekst, tmp_path):
