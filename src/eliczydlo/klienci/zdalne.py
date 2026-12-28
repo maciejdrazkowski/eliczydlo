@@ -82,6 +82,8 @@ class OpisZapisu:
 ODCZYTY_LOKALNE: frozenset[str] = frozenset(
     {
         "dzien_dokumentacji_polityki",
+        # Podgląd DRA czyta i liczy bez zapisu pliku (ta sama usługa co zapis, z `zapisz=False`).
+        "podglad_dra_kedu",
         # Okno „Rozrachunki…” czyta obie listy jednym odczytem: zdalnie wołany jest adapter, nie funkcja ekranu.
         # Pojedynczych odczytów rozrachunków (lista, rozliczenia, wiekowanie) okno nie woła, więc nie stoją na liście.
         "rozrachunki_i_zapisy",
@@ -609,8 +611,6 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_zgloszenie_zus",
     "zapisz_dra_kedu",
     "zapisz_dra_rca_kedu",
-    # Podgląd nie pisze pliku, ale klasyfikator widzi write_bytes w _zapisz_atomowo, więc idzie na serwer jak zapis.
-    "podglad_dra_kedu",
     # Podgląd płatnika woła `dra_rca_kedu_platnika(zapisz=False)`, a klasyfikator widzi tam zapis (`_zapisz_atomowo`
     # pod warunkiem), więc idzie na serwer jak zapis.
     "podglad_dra_rca_kedu",
