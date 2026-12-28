@@ -497,7 +497,8 @@ def test_usun_zaw_nr_z_listy_kasuje_wpis_z_powodem_i_zostawia_slad(
         "/kontrahenci/zaw-nr/usun",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN + "-bez-powodu", "zawiadomienie_id": str(numer), "powod": "  "},
     )
-    assert bez_powodu.status_code == 200, bez_powodu.text
+    assert bez_powodu.status_code == 400, bez_powodu.text
+    assert "Podaj powód usunięcia zawiadomienia ZAW-NR" in bez_powodu.text
     assert wiersze(ustawienia, "SELECT id FROM zawiadomienie_zaw_nr") == [(numer,)]
 
     odp = klient.post(
