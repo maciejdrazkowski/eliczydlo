@@ -6707,10 +6707,8 @@ def _polecenie_czynnosci_cywilnoprawne_lista(args: argparse.Namespace) -> int:
 def _polecenie_czynnosci_cywilnoprawne_zaplacone(args: argparse.Namespace) -> int:
     """Oznacza dzień zapłaty PCC od czynności cywilnoprawnej; odmowa, gdy data jest z przyszłości albo przed czynnością."""
     from datetime import date as data_kalendarzowa
-    from decimal import Decimal
 
     from eliczydlo.bledy import BladProgramuError
-    from eliczydlo.core.kwoty import formatuj_kwote
     from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
 
     cfg, conn = _otworz_baze(args)
@@ -6729,7 +6727,7 @@ def _polecenie_czynnosci_cywilnoprawne_zaplacone(args: argparse.Namespace) -> in
         return 1
     print(
         f"Zapisano zapłatę PCC {czynnosc.zaplacono:%d.%m.%Y} za czynność nr {czynnosc.id}: "
-        f"{formatuj_kwote(Decimal(czynnosc.podatek_zl))} zł."
+        f"{czynnosc.podatek_zl} zł."
     )
     conn.close()
     return 0
