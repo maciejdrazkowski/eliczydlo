@@ -375,20 +375,24 @@ class PanelWspolnika(QGroupBox):
         elif id_polecenia == _POL_OKRES:
             numer, uwagi = cast(tuple[int, tuple[str, ...]], wynik)
             self._komunikat.setText(" ".join((f"Zapisano wpis wspólnika do KRS (okres nr {numer}).", *uwagi)))
+            self._potwierdzenie_okresu.setChecked(False)
             self._wczytaj_okresy_po_zapisie()
         elif id_polecenia == _POL_ZAMKNIJ:
             numer, uwagi = cast(tuple[int, tuple[str, ...]], wynik)
             self._komunikat.setText(
                 " ".join((f"Zapisano wykreślenie wspólnika z KRS (okres nr {numer}).", *uwagi))
             )
+            self._potwierdzenie_okresu.setChecked(False)
             self._wczytaj_okresy_po_zapisie()
         elif id_polecenia == _POL_POPRAW:
             numer, uwagi = cast(tuple[int, tuple[str, ...]], wynik)
             self._komunikat.setText(" ".join((f"Poprawiono okres wspólnika nr {numer}.", *uwagi)))
+            self._potwierdzenie_okresu.setChecked(False)
             self._wczytaj_okresy_po_zapisie()
         else:
             numer, uwagi = cast(tuple[int, tuple[str, ...]], wynik)
             self._komunikat.setText(" ".join((f"Usunięto okres wspólnika nr {numer}.", *uwagi)))
+            self._potwierdzenie_okresu.setChecked(False)
             self._wczytaj_okresy_po_zapisie()
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
