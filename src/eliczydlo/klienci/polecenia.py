@@ -2987,6 +2987,44 @@ def dodaj_zakup_zagraniczny(
     )
 
 
+def _data_korekty(tekst: str, nazwa: str) -> date:
+    try:
+        return date.fromisoformat(tekst.strip())
+    except ValueError:
+        raise NieprawidloweDaneError(
+            f"{nazwa}: podaj datę w postaci RRRR-MM-DD.", kod="rejestr_vat.korekta_importu_data"
+        ) from None
+
+
+def korekta_importu_uslug_zagranicznego(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_zakupu_id: int,
+    numer: str,
+    data_wystawienia: str,
+    data_otrzymania: str,
+    data_przyczyny: str,
+    przyczyna_korekty: str,
+    kwota_netto_roznicy: str,
+) -> uslugi_zakupy_zagraniczne.WynikKorektyImportuUslug:
+    """Nota korygująca import usług spoza KSeF: okno, strona i CLI wołają tę funkcję. Daty w postaci RRRR-MM-DD, kwota
+    z przecinkiem albo kropką (ujemna). Bez wartości domyślnych: data otrzymania i przyczyna podaje człowiek."""
+    return uslugi_zakupy_zagraniczne.dodaj_korekte_importu_uslug(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        faktura_zakupu_id=faktura_zakupu_id,
+        numer=numer,
+        data_wystawienia=_data_korekty(data_wystawienia, "Data wystawienia noty"),
+        data_otrzymania=_data_korekty(data_otrzymania, "Data otrzymania noty"),
+        data_przyczyny=_data_korekty(data_przyczyny, "Data przyczyny"),
+        przyczyna_korekty=przyczyna_korekty,
+        kwota_netto_roznicy=parsuj_kwote(kwota_netto_roznicy),
+    )
+
+
 def ustaw_odliczenie_zakupu_zagranicznego(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
