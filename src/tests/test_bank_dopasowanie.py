@@ -998,11 +998,14 @@ def test_ksef_przeciety_znacznikiem_podpola_zakup_nie_dostaje_uwagi_108g(conn):
 
 
 def test_zakupy_bez_numeru_w_opisie_nie_sprawdzaja_numeru_kazdej_faktury(conn, monkeypatch):
+    # Sto opłaconych faktur (każda ma już przypisaną płatność z wyciągu) z numerami nieobecnymi w opisie nowej płatności.
     for i in range(100):
         faktura_id = _dodaj_fakture_zakupu(
             conn, nr_ksef=f"9999999999-20260905-ABCDEF{i:06d}-A1", netto="1000.00", vat="230.00"
         )
         conn.execute("UPDATE faktura_zakupu SET numer_faktury = ? WHERE id = ?", (f"FZ/{i}", faktura_id))
+        oplata_id = _dodaj_pozycje(conn, kwota=Decimal("-1230.00"), opis=f"PRZELEW {i}")
+        conn.execute("UPDATE wyciag_pozycja SET faktura_zakupu_id = ? WHERE id = ?", (faktura_id, oplata_id))
     conn.commit()
     pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("-1230.00"), opis="PRZELEW BEZ NUMERU")
     wywolania: list[str] = []
