@@ -5147,6 +5147,33 @@ def _polecenie_podatki_profil_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_podatki_profil_licznik(args: argparse.Namespace) -> int:
+    """`podatki profil licznik --rok`: zużycie limitu zwolnienia z VAT (art. 113). Ta sama funkcja co skrzynka pracy
+    i okno, `uslugi.zwolnienie_vat.licznik`. Część z KPiR bez faktury wypisuje się osobnym zdaniem."""
+    from datetime import date as _date
+
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_zwolnienie_vat.licznik(cfg, conn, rok=args.rok, dzisiaj=_date.today())
+    except PodatkiError as e:
+        conn.close()
+        print(f"BŁĄD: {e}")
+        return 1
+    conn.close()
+    if wynik is None:
+        print(f"Limit zwolnienia z VAT w {args.rok} r.: brak danych o zużyciu.")
+        return 0
+    if isinstance(wynik, uslugi_zwolnienie_vat.LicznikZwolnienia):
+        print(f"Limit zwolnienia z VAT w {args.rok} r.: {formatuj_kwote(wynik.uzycie)} z {formatuj_kwote(wynik.limit)} zł.")
+        print(wynik.zdanie_bez_faktury().strip() or "Bez przychodu KPiR bez faktury.")
+        return 0
+    print(f"Limit zwolnienia z VAT w {args.rok} r.: {wynik}")
+    return 0
+
+
 def _polecenie_podatki_profil_historia(args: argparse.Namespace) -> int:
     """`podatki profil historia --id ID` — dziennik zdarzeń jednego
     profilu (`uslugi.podatki.pobierz_historie_profili`)."""
@@ -23442,6 +23469,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     profil_status.add_argument(
         "--na-dzien", default=None, dest="na_dzien", metavar="RRRR-MM-DD", help="domyślnie dzisiaj"
     )
+    profil_licznik = profil_sub.add_parser(
+        "licznik",
+        help="zużycie limitu zwolnienia z VAT w roku; część z KPiR bez faktury pokazana osobno",
+    )
+    profil_licznik.add_argument("--rok", type=int, required=True)
 
     zwiazek_parser = podatki_sub.add_parser(
         "zwiazek-zakupu",
@@ -29730,6 +29762,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_podatki_profil_historia(args)
             if args.profil_polecenie == "status":
                 return _polecenie_podatki_profil_status(args)
+            if args.profil_polecenie == "licznik":
+                return _polecenie_podatki_profil_licznik(args)
         if args.podatki_polecenie == "zwiazek-zakupu":
             if args.zwiazek_polecenie == "lista":
                 return _polecenie_podatki_zwiazek_lista(args)
