@@ -1691,7 +1691,8 @@ class OknoGlowne(QMainWindow):
                 ustaw(self._okres)
 
     def _ekrany_miesieczne(self) -> tuple[Any, ...]:
-        """Ekrany, które czytają dane za miesiąc z nagłówka."""
+        """Ekrany, które czytają dane za miesiąc z nagłówka. SME czyta rok, więc jest poza listą:
+        odwieża się przy wejściu i w `_odswiez_dane`, czyli też przy zmianie roku."""
         kandydaci = (
             self._ekran_bank,
             self._ekran_podatki,
@@ -1705,7 +1706,6 @@ class OknoGlowne(QMainWindow):
             self._ekran_kontrola_miesiaca,
             self._ekran_wyliczenia_miesiaca,
             self._ekran_wysylki_miesiaca,
-            self._ekran_sme,
             self._ekran_podatki_lokalne,
             self._ekran_platnosci_miesiaca,
             self._ekran_podsumowanie_miesiaca,
