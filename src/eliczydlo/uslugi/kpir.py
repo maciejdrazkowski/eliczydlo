@@ -1478,6 +1478,7 @@ def zaksieguj_zakup(
     # razem albo wcale. Osobno: koszt w KPIR bez wpisu w rejestrze daje
     # deklarację niezgodną z księgą, a program nie ma czym takiej
     # rozbieżności wykryć.
+    zdanie_rozbieznosci: str | None = None
     wymagaj_ksiege_podatkowej(cfg)
     if leasing_samochodu is not None and samochod is not None:
         raise NieprawidloweDaneError(
