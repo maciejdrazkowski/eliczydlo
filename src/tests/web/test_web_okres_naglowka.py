@@ -321,3 +321,25 @@ def test_vat_jpk_odmowa_po_post_zostaje_w_roku_okresu(zegar_10_stycznia, klient,
     )
     assert odpowiedz.status_code < 500
     assert 'id="rok-st" name="rok" value="2027"' not in odpowiedz.text
+
+
+def test_cit_udany_zapis_przekierowuje_z_miesiacem_naglowka(zegar_14_grudnia, klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Udany zapis na CIT z `?okres=2026-10` w adresie zostawia ten miesiąc w `HX-Redirect`.
+    Bez poprawki przekierowanie szło na `/cit?okres_id=…` bez miesiąca i nagłówek wracał do miesiąca startowego."""
+    from tests.web.test_web_cit import _dane_roznicy, _okres_i_kartoteka
+
+    okres = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    odp = klient.post(
+        "/cit/roznica/dodaj?okres=2026-10",
+        data=_dane_roznicy(
+            okres,
+            csrf=csrf_sesji,
+            rodzaj="przychod_niepodatkowy",
+            charakter="przejsciowy",
+            kwota="500,00",
+            opis="Dywidenda",
+            podstawa_prawna="art. 12 ust. 1 ustawy o CIT",
+        ),
+    )
+    assert odp.status_code == 200
+    assert "okres=2026-10" in odp.headers.get("HX-Redirect", "")
