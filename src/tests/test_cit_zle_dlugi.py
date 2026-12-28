@@ -1455,7 +1455,7 @@ def test_zlozony_cit8_przy_otwartym_okresie_nie_blokuje_wplaty_w_nowszym_roku(sp
         cfg, conn, kwota="-615.00", data=date(2028, 2, 10), hash_pozycji="hash-18f-otwarty-2028",
         faktura_zakupu_id=faktura_id,
     )
-    uslugi_cit.ujmij_zly_dlug(
+    wynik = uslugi_cit.ujmij_zly_dlug(
         cfg,
         conn,
         kontekst=kontekst_testowy("ulga po drugiej wpłacie, 2027 z CIT-8"),
@@ -1469,3 +1469,9 @@ def test_zlozony_cit8_przy_otwartym_okresie_nie_blokuje_wplaty_w_nowszym_roku(sp
         ("nkup", "2027-06-29", 100000),
         ("koszt_podatkowy_spoza_ksiag", "2028-02-10", 50000),
     ]
+    # Wpłata z 2027 (okres ze złożonym CIT-8) zostaje poza wpisem, a wpis z 2028 idzie normalnie.
+    assert wynik.pominiete_okresy == ("2027",)
+    ostatnia_id = conn.execute("SELECT MAX(id) FROM roznica_podatkowa").fetchone()[0]
+    assert wynik.roznica_id == ostatnia_id
+    assert "2027" in wynik.komunikat_pominietych()
+    assert "złożon" in wynik.komunikat_pominietych()
