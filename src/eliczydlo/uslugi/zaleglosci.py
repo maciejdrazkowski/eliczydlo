@@ -891,7 +891,7 @@ def _przez_decyzje_organu(
         objete = [
             d
             for d in aktywne
-            if _okres_pasuje_do_decyzji(d, z, okresy) and _pasuje_do_decyzji(d.zobowiazanie, z)
+            if _pasuje_do_decyzji(d.zobowiazanie, z) and _okres_pasuje_do_decyzji(d, z, okresy)
         ]
         if not objete:
             zostaw.append(z)
