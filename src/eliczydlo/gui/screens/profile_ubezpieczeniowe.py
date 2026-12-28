@@ -115,6 +115,7 @@ _POL_ZAMKNIJ_PODSTAWE_ETATU = "profile_ubezpieczeniowe_zamknij_podstawe_etatu"
 _POL_HISTORIA = "profile_ubezpieczeniowe_historia"
 _POL_DEZAKTYWUJ_OSOBE = "profile_ubezpieczeniowe_dezaktywuj_osobe"
 _POL_PRZYWROC_OSOBE = "profile_ubezpieczeniowe_przywroc_osobe"
+_POL_POPRAW_OSOBE = "profile_ubezpieczeniowe_popraw_osobe"
 
 _KOLUMNY_OSOBY = ("Imię", "Nazwisko", "PESEL", "Rola", "Aktywny")
 _KOLUMNY_OKRESY = (
@@ -599,6 +600,42 @@ class _PodstawaOkresuDialog(QDialog):
         return self._potwierdzenie_korekty.isChecked()
 
 
+class _PoprawOsobeDialog(QDialog):
+    """„Popraw dane osoby”: literówka w imieniu albo nazwisku. PESEL i okresy zostają."""
+
+    def __init__(self, imie: str, nazwisko: str, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Popraw imię i nazwisko")
+        self._imie = QLineEdit(imie)
+        self._nazwisko = QLineEdit(nazwisko)
+
+        uklad_formularza = QFormLayout()
+        uklad_formularza.addRow("Imię:", self._imie)
+        uklad_formularza.addRow("Nazwisko:", self._nazwisko)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self._sprobuj_zaakceptowac)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(uklad_formularza)
+        uklad.addWidget(przyciski)
+
+    def _sprobuj_zaakceptowac(self) -> None:
+        if not self._imie.text().strip() or not self._nazwisko.text().strip():
+            QMessageBox.warning(self, "Brak danych", "Podaj imię i nazwisko.")
+            return
+        self.accept()
+
+    def imie(self) -> str:
+        return self._imie.text().strip()
+
+    def nazwisko(self) -> str:
+        return self._nazwisko.text().strip()
+
+
 class _UsunUlgeDialog(QDialog):
     """„Usuń ulgę”: błędnie zapisany wpis. Rozliczone miesiące, które ulga pokrywa, zmienia tylko z potwierdzeniem korekty DRA."""
 
@@ -776,6 +813,9 @@ class EkranProfileUbezpieczeniowe(QWidget):
         self._przycisk_dezaktywuj = QPushButton("Dezaktywuj osobę…")
         self._przycisk_dezaktywuj.setEnabled(False)
         self._przycisk_dezaktywuj.clicked.connect(self._dezaktywuj_osobe)
+        self._przycisk_popraw_osobe = QPushButton("Popraw dane…")
+        self._przycisk_popraw_osobe.setEnabled(False)
+        self._przycisk_popraw_osobe.clicked.connect(self._popraw_osobe)
         self._przycisk_przywroc = QPushButton("Przywróć osobę…")
         self._przycisk_przywroc.setEnabled(False)
         self._przycisk_przywroc.clicked.connect(self._przywroc_osobe)
@@ -787,6 +827,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
         pasek_osoby.addWidget(self._przycisk_historia)
         pasek_osoby.addWidget(self._przycisk_dezaktywuj)
         pasek_osoby.addWidget(self._przycisk_przywroc)
+        pasek_osoby.addWidget(self._przycisk_popraw_osobe)
         pasek_osoby.addStretch()
         karta_osoby.dodaj(_owin(pasek_osoby))
 
@@ -923,6 +964,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
             _POL_USUN_OKRES,
             _POL_DEZAKTYWUJ_OSOBE,
             _POL_PRZYWROC_OSOBE,
+            _POL_POPRAW_OSOBE,
             _POL_ZAMKNIJ_PODSTAWE_ETATU,
             _POL_HISTORIA,
         ):
@@ -1005,6 +1047,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
             _POL_USUN_OKRES,
             _POL_DEZAKTYWUJ_OSOBE,
             _POL_PRZYWROC_OSOBE,
+            _POL_POPRAW_OSOBE,
             _POL_ZAMKNIJ_PODSTAWE_ETATU,
             _POL_DODAJ_ULGE,
             _POL_DODAJ_PODSTAWE,
@@ -1348,10 +1391,12 @@ class EkranProfileUbezpieczeniowe(QWidget):
         if osoba is None or self._zajety:
             self._przycisk_dezaktywuj.setEnabled(False)
             self._przycisk_przywroc.setEnabled(False)
+            self._przycisk_popraw_osobe.setEnabled(False)
             self._przycisk_zamknij_podstawe.setEnabled(False)
             return
         self._przycisk_dezaktywuj.setEnabled(osoba.aktywny)
         self._przycisk_przywroc.setEnabled(not osoba.aktywny)
+        self._przycisk_popraw_osobe.setEnabled(True)
         self._przycisk_zamknij_podstawe.setEnabled(True)
 
     def _ustaw_zajety(self, zajety: bool) -> None:
@@ -1611,6 +1656,24 @@ class EkranProfileUbezpieczeniowe(QWidget):
             ubezpieczony_id=osoba.id,
             miesiac_do=dialog.miesiac_tekst(),
             potwierdzam_korekte_dra=dialog.potwierdzam_korekte_dra(),
+        )
+
+    def _popraw_osobe(self) -> None:
+        osoba = self._zaznaczona_osoba()
+        if osoba is None:
+            return
+        dialog = _PoprawOsobeDialog(osoba.imie, osoba.nazwisko, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_POPRAW_OSOBE,
+            polecenia.popraw_osobe_ubezpieczenia,
+            opis=f"Poprawka danych osoby nr {osoba.id}.",
+            ubezpieczony_id=osoba.id,
+            imie=dialog.imie(),
+            nazwisko=dialog.nazwisko(),
         )
 
     def _przywroc_osobe(self) -> None:

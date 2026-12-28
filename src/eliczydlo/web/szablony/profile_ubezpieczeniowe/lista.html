@@ -67,6 +67,15 @@
   {% endif %}
   {% if osoby_nieaktywne %}
   <details class="sekcja">
+    <summary>Popraw imię i nazwisko</summary>
+    <p class="przytlumiony">Poprawia literówkę w imieniu lub nazwisku. PESEL, okresy i składki zostają bez zmian.</p>
+    {% call formularz("/profile-ubezpieczeniowe/osoba-popraw", "wynik-osoba-popraw", token_osoba_popraw, "Zapisz dane osoby") %}
+      {{ wybor("ubezpieczony_id", "Osoba", osoby_do_wyboru, prefiks="popraw-", pusta="wybierz") }}
+      {{ pole("imie", "Imię", prefiks="popraw-") }}
+      {{ pole("nazwisko", "Nazwisko", prefiks="popraw-") }}
+    {% endcall %}
+  </details>
+  <details class="sekcja">
     <summary>Przywróć osobę</summary>
     <p class="przytlumiony">Wraca osoba dezaktywowana wcześniej. Program odmawia, gdy jest aktywna albo gdy druga osoba w roli właściciela jest już aktywna. Okresy, umowy i rozliczenia zostają bez zmian.</p>
     {% call formularz("/profile-ubezpieczeniowe/osoba-przywroc", "wynik-osoba-przywroc", token_osoba_przywroc, "Przywróć osobę") %}

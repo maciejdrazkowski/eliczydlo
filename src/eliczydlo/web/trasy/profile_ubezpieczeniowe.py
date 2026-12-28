@@ -184,6 +184,7 @@ def profile_ubezpieczeniowe(request: Request) -> Response:
             "token_osoba": operacje.nowy_token(),
             "token_osoba_dezaktywuj": operacje.nowy_token(),
             "token_osoba_przywroc": operacje.nowy_token(),
+            "token_osoba_popraw": operacje.nowy_token(),
             "token_okres": operacje.nowy_token(),
             "token_ulga": operacje.nowy_token(),
             "token_ulga_usun": operacje.nowy_token(),
@@ -269,6 +270,38 @@ def dezaktywuj_osobe(
         skrot_danych=True,
         odmowa_zwalnia_token=True,
         tytul="Dezaktywacja osoby ubezpieczonej",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/osoba-popraw")
+def popraw_osobe(
+    request: Request,
+    token_operacji: str = Form(""),
+    ubezpieczony_id: int = Form(...),
+    imie: str = Form(""),
+    nazwisko: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"imię": imie, "nazwisko": nazwisko})
+        return polecenia.popraw_osobe_ubezpieczenia(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: poprawka danych osoby ubezpieczonej nr {ubezpieczony_id}"),
+            ubezpieczony_id=ubezpieczony_id,
+            imie=imie,
+            nazwisko=nazwisko,
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="ubezpieczony_popraw",
+        skrot_danych=True,
+        odmowa_zwalnia_token=True,
+        tytul="Poprawka danych osoby ubezpieczonej",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
