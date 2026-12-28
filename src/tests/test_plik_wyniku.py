@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.bledy import VatJpkError
-from eliczydlo.core import db, dziennik
+from eliczydlo.core import db, dziennik, plik_wyniku
 from eliczydlo.core.plik_wyniku import (
     PlikWynikuError,
     ZapisPoWysylce,
@@ -178,3 +178,40 @@ def test_zapis_po_wysylce_nie_przerywa_i_zostawia_plik_do_ponowienia(conn, tmp_p
     monkeypatch.undo()
     ponow_oczekujace(conn)
     assert cel.read_bytes() == _BAJTY
+
+
+def test_ponowienie_nie_przywraca_starej_tresci_nad_nowszym_zapisem(conn, tmp_path, monkeypatch):
+    """Nowszy zapis tej samej ścieżki w trakcie ponowienia zostaje na dysku.
+
+    Dwa zaległe pliki: A i B (B ze starą treścią). Po obsłużeniu A drugie połączenie zapisuje
+    B nową treścią. Ponowienie nie może napisać starych bajtów B z początku przebiegu.
+    Na starym kodzie bajty B czytane są jednym SELECT na początku, więc po zapisie nowej treści
+    ponowienie nadpisuje ją starą (`read_bytes() == b"stara"`)."""
+    cel_a = tmp_path / "A.xml"
+    cel_b = tmp_path / "B.xml"
+    monkeypatch.setattr(os, "replace", _cel_otwarty)
+    for cel, bajty in ((cel_a, b"A"), (cel_b, b"stara")):
+        with pytest.raises(PlikWynikuError):
+            zapisz_wpis_z_plikiem(conn, operacja="test", encja="test_plik", sciezka=cel, bajty=bajty)
+    monkeypatch.undo()
+
+    drugie = db.polacz(tmp_path / "test.db")
+    oryginalna = plik_wyniku._ponow_jeden
+
+    def ponow_i_napisz_nowsza_tresc(polaczenie, oczekujacy_id):
+        wynik = oryginalna(polaczenie, oczekujacy_id)
+        if wynik == cel_a:
+            # Blokada pisarza pierwszego połączenia jest już puszczona po obsłużeniu wiersza A.
+            zapisz_wpis_z_plikiem(
+                drugie, operacja="test", encja="test_plik", sciezka=cel_b, bajty=b"nowa"
+            )
+        return wynik
+
+    monkeypatch.setattr(plik_wyniku, "_ponow_jeden", ponow_i_napisz_nowsza_tresc)
+    try:
+        ponow_oczekujace(conn)
+    finally:
+        drugie.close()
+
+    assert cel_b.read_bytes() == b"nowa"
+    assert _oczekujace(conn) == []
