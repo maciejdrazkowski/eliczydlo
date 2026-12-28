@@ -241,7 +241,7 @@ def proporcja_roku_albo_szacunek(
         if szacunek is None:
             raise NieprawidloweDaneError(
                 f"Za {rok} nie ma sprzedaży ani w {rok - 1}, ani w {rok}. Czy firma wykonuje czynności zwolnione od VAT? "
-                "Jeśli nie, podaj proporcję 100 %. Jeśli tak, podaj proporcję szacunkową (art. 90 ust. 8). "
+                "Jeśli nie, podaj proporcję 100% (ze znakiem %). Jeśli tak, podaj proporcję szacunkową (art. 90 ust. 8). "
                 "Program tej odpowiedzi nie zgaduje.",
                 kod=kod,
             )
