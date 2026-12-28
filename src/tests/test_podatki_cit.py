@@ -52,6 +52,7 @@ from eliczydlo.podatki import rejestr_regul, wplaty
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import cit8 as uslugi_cit8
 from eliczydlo.uslugi import skrzynka
+from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi.ksiegi import PozycjaBilansuOtwarcia, PozycjaDekretu
@@ -512,13 +513,62 @@ def test_zaliczka_wymienia_miesiace_z_planem_bez_odpisu_w_ksiegach(spolka) -> No
     (a styczeń, jeśli plan zaczyna się od niego), a kwiecień–czerwiec nie. Lista jest posortowana
     i kończy się na miesiącu zaliczki."""
     cfg, conn, okres_id, _ = spolka
-    wynik = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-07")
+    uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-07")
 
-    miesiace = wynik.miesiace_do_zaksiegowania
+    miesiace = uslugi_cit.miesiace_do_zaksiegowania(conn, okres_id=okres_id, miesiac="2027-07")
     assert miesiace == tuple(sorted(set(miesiace)))
     assert {"2027-02", "2027-03", "2027-07"} <= set(miesiace)
     assert not {"2027-04", "2027-05", "2027-06"} & set(miesiace)
     assert all("2027-01" <= m <= "2027-07" for m in miesiace)
+
+
+def test_podatek_poprzedniej_zaliczki_to_koniec_poprzedniego_miesiaca_zaliczkowego(spolka) -> None:
+    """Zaliczka za kwiecień odejmuje podatek narastająco do końca marca, czyli poprzedniej zaliczki, a nie do lutego.
+    Do 31.03 dochód to 10 000 zł (sprzedaż 10.03, odpisy dopiero od kwietnia), podatek 9 % = 900 zł.
+    Za styczeń poprzedniej zaliczki nie ma, więc zero."""
+    cfg, conn, okres_id, _ = spolka
+    stawka = Decimal("0.09")
+    assert uslugi_cit.podatek_do_poprzedniej_zaliczki(
+        cfg, conn, okres_id=okres_id, miesiac="2027-04", stawka=stawka
+    ) == Decimal("900")
+    assert uslugi_cit.podatek_do_poprzedniej_zaliczki(
+        cfg, conn, okres_id=okres_id, miesiac="2027-01", stawka=stawka
+    ) == Decimal("0")
+
+
+def test_zaliczki_miesieczne_licza_dochod_raz_na_miesiac(spolka, monkeypatch) -> None:
+    """Zaliczki za styczeń, luty i marzec (terminy 20.02, 20.03 i 20.04, więc 24.04 obejmuje wszystkie trzy). Każda
+    liczy dochód narastająco do swojego miesiąca raz: 1 + 1 + 1 = 3 wywołania `dochod_podatkowy`.
+    Przed zmianą zaliczka za luty i marzec liczyła też poprzedni miesiąc: 1 + 2 + 2 = 5 wywołań.
+    Dochód do 31.01 i 28.02 to 0 zł, do 31.03 to 10 000 zł, czyli podatek 900 zł. Próg z art. 25 ust. 18 to 1 000 zł,
+    więc 900 zł nie jest zaległością i lista pozycji zostaje pusta."""
+    cfg, conn, _, _ = spolka
+    wolania: list[date | None] = []
+    oryginal = podatki_cit.dochod_podatkowy
+
+    def _licznik(conn_, *, okres, na_dzien=None):
+        wolania.append(na_dzien)
+        return oryginal(conn_, okres=okres, na_dzien=na_dzien)
+
+    monkeypatch.setattr(podatki_cit, "dochod_podatkowy", _licznik)
+    pozycje, nie_sprawdzono = uslugi_zaleglosci._zalegle_zaliczki_cit(cfg, conn, date(2027, 4, 25))
+
+    assert wolania == [date(2027, 1, 31), date(2027, 2, 28), date(2027, 3, 31)]
+    assert pozycje == []
+    assert nie_sprawdzono == []
+
+
+def test_zaliczka_za_miesiac_po_okresie_odmawia_zamiast_kwoty_na_koniec_okresu(spolka) -> None:
+    """Okres 2026 kończy się 31.12.2026, a zaliczka za marzec 2027 do niego nie należy. Przed poprawką miesiąc był
+    przycinany do 31.12.2026 i zaliczka liczyła się na ten dzień, z wpłatami z 2027 w sumie. Teraz odmowa z kodem
+    `podatki.cit_miesiac_poza_okresem`, zanim program sięgnie do dochodu."""
+    _, conn, _, _ = spolka
+    okres = OkresObrotowy(
+        id=1, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31), status="otwarty"
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        podatki_cit.zaliczka(conn, okres=okres, miesiac="2027-03", poczatek_dzialalnosci=None)
+    assert blad.value.kod == "podatki.cit_miesiac_poza_okresem"
 
 
 # ---------------------------------------------------------------------
@@ -957,23 +1007,29 @@ def test_miesiace_kwartalnych_zaliczek_wedlug_kwartalow_kalendarzowych() -> None
     )
 
 
-def test_data_ujecia_musi_lezec_w_okresie(spolka) -> None:
-    """Korekta z grudnia 2028 przypisana do okresu 2027 weszłaby do
-    dochodu roku, w którym się nie zdarzyła — a zaliczki liczone
-    narastająco „do miesiąca" po prostu by jej nie zobaczyły."""
+@pytest.mark.parametrize("data_ujecia", [date(2026, 12, 31), date(2028, 12, 1)])
+def test_data_ujecia_musi_lezec_w_okresie(spolka, data_ujecia) -> None:
+    """Korekta dzień przed okresem 2027 (31.12.2026) albo dzień po nim (1.12.2028) nie wchodzi do dochodu tego roku:
+    zaliczki liczone narastająco „do miesiąca” po prostu by jej nie zobaczyły. Wyzwalacz 0037 odrzucał ją dotąd
+    jako `sqlite3.IntegrityError`. Teraz program odmawia kodem `podatki.cit_roznica` z zakresem dat, bez nowego wiersza.
+    Zakres okresu 2027 to 01.01.2027–31.12.2027."""
     cfg, conn, okres_id, _ = spolka
-    with pytest.raises(sqlite3.IntegrityError):
+    przed = conn.execute("SELECT COUNT(*) FROM roznica_podatkowa").fetchone()[0]
+    with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_cit.zapisz_roznice(
             conn,
-            kontekst=kontekst_testowy("korekta z innego roku"),
+            kontekst=kontekst_testowy("korekta spoza okresu"),
             okres_id=okres_id,
-            data_ujecia=date(2028, 12, 1),
+            data_ujecia=data_ujecia,
             rodzaj="nkup",
             kwota=Decimal("100.00"),
             opis="Poza okresem",
             podstawa_prawna="art. 16 ust. 1 ustawy o CIT",
         )
-    conn.rollback()
+    assert blad.value.kod == "podatki.cit_roznica"
+    assert "01.01.2027" in str(blad.value)
+    assert "31.12.2027" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM roznica_podatkowa").fetchone()[0] == przed
 
 
 # ---------------------------------------------------------------------
