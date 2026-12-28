@@ -748,7 +748,15 @@ _POLA_LIKWIDACJI_WYPOSAZENIA = (
     Pole("data_likwidacji", "Data likwidacji", "RRRR-MM-DD"),
     Pole("przyczyna", "Przyczyna", "np. zużycie, sprzedaż"),
 )
-_NAGLOWKI_WYPOSAZENIA = ("Lp", "Nazwa", "Data nabycia", "Data przyjęcia", "Nr dowodu zakupu", "Cena nabycia")
+_NAGLOWKI_WYPOSAZENIA = (
+    "Lp",
+    "Nazwa",
+    "Data nabycia",
+    "Data przyjęcia",
+    "Nr dowodu zakupu",
+    "Likwidacja",
+    "Cena nabycia",
+)
 
 
 class WyposazenieDialog(QDialog):
@@ -773,6 +781,7 @@ class WyposazenieDialog(QDialog):
         self._przycisk_zlikwiduj = QPushButton("Zlikwiduj…")
         self._przycisk_zlikwiduj.setEnabled(False)
         self._przycisk_zlikwiduj.clicked.connect(self._zlikwiduj)
+        self._tabela.itemSelectionChanged.connect(self._odswiez_przycisk_likwidacji)
         self._przycisk_odswiez = QPushButton("Odśwież")
         self._przycisk_odswiez.clicked.connect(self.odswiez)
         przycisk_zamknij = QPushButton("Zamknij")
@@ -820,6 +829,7 @@ class WyposazenieDialog(QDialog):
                 pozycja.data_nabycia,
                 pozycja.data_przyjecia,
                 pozycja.numer_dowodu_zakupu,
+                f"{pozycja.data_likwidacji}, {pozycja.przyczyna_likwidacji}" if pozycja.data_likwidacji else "–",
                 pozycja.cena_nabycia,
             )
             for kolumna, tekst in enumerate(wartosci):
@@ -858,6 +868,12 @@ class WyposazenieDialog(QDialog):
             cena_nabycia=w["cena_nabycia"],
             uwagi=w["uwagi"] or None,
         )
+
+    def _odswiez_przycisk_likwidacji(self) -> None:
+        """Przycisk „Zlikwiduj…” działa tylko dla pozycji, która nie jest jeszcze zlikwidowana."""
+        wiersz = self._tabela.currentRow()
+        czynna = 0 <= wiersz < len(self._pozycje) and self._pozycje[wiersz].data_likwidacji is None
+        self._przycisk_zlikwiduj.setEnabled(czynna and not self._zajety)
 
     def _zlikwiduj(self) -> None:
         wiersz = self._tabela.currentRow()

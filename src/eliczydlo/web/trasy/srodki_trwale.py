@@ -187,6 +187,8 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
                 "data_przyjecia": w.data_przyjecia or "",
                 "cena": str(w.cena_nabycia),
                 "zlikwidowane": w.data_likwidacji is not None,
+                "data_likwidacji": w.data_likwidacji or "",
+                "przyczyna_likwidacji": w.przyczyna_likwidacji or "",
             }
             for w in polecenia.lista_wyposazenia(kon.cfg, kon.conn, kontekst=kontekst)
         ],

@@ -236,10 +236,10 @@
   {% if wyposazenie %}
   <div class="tabela-przewijana">
     <table class="tabela" id="wyposazenie">
-      <thead><tr><th scope="col">Nr</th><th scope="col">Nazwa</th><th scope="col">Przyjęcie</th><th scope="col">Cena</th></tr></thead>
+      <thead><tr><th scope="col">Nr</th><th scope="col">Nazwa</th><th scope="col">Przyjęcie</th><th scope="col">Cena</th><th scope="col">Likwidacja</th></tr></thead>
       <tbody>
       {% for w in wyposazenie %}
-        <tr><td data-label="Nr">{{ w.id }}</td><td data-label="Nazwa">{{ w.nazwa }}</td><td data-label="Przyjęcie">{{ w.data_przyjecia }}</td><td data-label="Cena">{{ w.cena }}</td></tr>
+        <tr><td data-label="Nr">{{ w.lp }}</td><td data-label="Nazwa">{{ w.nazwa }}</td><td data-label="Przyjęcie">{{ w.data_przyjecia }}</td><td data-label="Cena">{{ w.cena }}</td><td data-label="Likwidacja">{% if w.zlikwidowane %}{{ w.data_likwidacji }}, {{ w.przyczyna_likwidacji }}{% else %}–{% endif %}</td></tr>
       {% endfor %}
       </tbody>
     </table>
