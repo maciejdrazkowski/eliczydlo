@@ -92,6 +92,11 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         # Pulpit bez połączenia: ten sam ekran z kopii laptopa. Zaległości VAT bez XML zakupu są zgłoszone z powodem.
         "pobierz_dane_pulpitu_z_kopii",
         "pobierz_zalegle_terminy",
+        # Urząd i sprawy: czyste odczyty z bazy i podglądy bez zapisu (pisma, raty, lista spraw).
+        "pobierz_sprawy_urzedu",
+        "podglad_pisma",
+        "organy_z_pism",
+        "podglad_rat",
         "liczba_miesiecy_okresu",
         "podsumuj_zaliczkowa_z_formularza",
         "lista_stop_wypadkowych",
@@ -228,6 +233,9 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "przychody_pit8ar",
         "pobierz_plan_faktury",
         "pobierz_plany_faktur",
+        # Stan formularza i lista stałych klientów czytają tylko bazę kopii, bez XML.
+        "pobierz_stalych_klientow",
+        "pobierz_stan_formularza_faktury",
         "pobierz_polityke_rachunkowosci",
         "pobierz_podpowiedz_reguly_zakupu",
         "pobierz_podsumowanie",
@@ -241,6 +249,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_reguly_bankowe",
         "pobierz_regule_obowiazujaca",
         "pobierz_reguly_zakupu",
+        "pobierz_reguly_konta",
         "pobierz_remanenty_roku",
         "pobierz_roznice_cit",
         "zaliczki_cit_bez_okresu",
@@ -307,6 +316,8 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         "pobierz_diagnostyke",
         "pobierz_opis_srodowiska",
         "pobierz_podmioty_rejestru",
+        # Propozycja czyta XML ostatniej faktury nabywcy, a ten plik leży na serwerze.
+        "pobierz_propozycje_faktury",
         "pobierz_stan_kopii",
         # Podglądy plików JPK czytają pliki zapisane na serwerze, nie na laptopie: JPK_KR_PD
         # generuje serwer do `biezace/<rok>/jpk`, a kopia laptopa tego katalogu nie ma.
@@ -418,6 +429,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "dodaj_rachunek",
     "dodaj_regule_bankowa",
     "dodaj_regule_zakupu",
+    "dodaj_regule_konta",
     "dodaj_strate",
     "dodaj_ulge_pit36",
     "usun_ulge_pit36",
@@ -559,6 +571,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "usun_liste_plac",
     "usun_nieobecnosc_zus_rsa",
     "usun_regule_zakupu",
+    "usun_regule_konta",
     "usun_wplate",
     "przeklasyfikuj_zaliczke_na_ryczalt",
     "ustal_okres_wplaty_cit",
@@ -646,6 +659,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_zmiane_interpretacji",
     "zmien_dni_wylaczone",
     "zapisz_wydanie_interpretacji",
+    "zapisz_daty_interpretacji",
     "zamknij_wniosek",
     "zapisz_pismo_organu",
     "zapisz_odbior_pisma",

@@ -197,6 +197,7 @@ from eliczydlo.kpir.reguly import PropozycjaReguly, RegulaZakupu
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.ksiegi import polityka as ksiegi_polityka
+from eliczydlo.ksiegi import reguly_konta as ksiegi_reguly_konta
 from eliczydlo.ksiegi.wycena_zobowiazan import Wycena, WynikWyceny
 from eliczydlo.ksiegi.zamkniecie import WynikZamknieciaOkresu
 from eliczydlo.ksef import certyfikaty as ksef_certyfikaty
@@ -293,6 +294,7 @@ from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi import vat_kasowy as uslugi_vat_kasowy
 from eliczydlo.uslugi import aktualizacje as uslugi_aktualizacje
 from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje_organu
+from eliczydlo.uslugi import sprawy_urzedu as uslugi_sprawy_urzedu
 from eliczydlo.uslugi import rachunek_vat as uslugi_rachunek_vat
 from eliczydlo.uslugi.decyzje_organu import DecyzjaOrganu
 from eliczydlo.uslugi.aktualizacje import WynikSprawdzenia
@@ -347,7 +349,6 @@ from eliczydlo.uslugi import vat_rr as uslugi_vat_rr
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import straty as uslugi_straty
 from eliczydlo.podatki import rejestr_regul
-from eliczydlo.oss import sprzedaz as oss_sprzedaz
 from eliczydlo.uslugi import oss as uslugi_oss
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.terminarz import model as terminarz_model
@@ -359,6 +360,7 @@ from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
 from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
 from eliczydlo.uslugi import podatki_lokalne as uslugi_podatki_lokalne
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
+from eliczydlo.uslugi import formularz_faktury as uslugi_formularz
 from eliczydlo.podatki.wspolnicy import ZaliczkaWspolnika
 from eliczydlo.uslugi import zmiana_danych_podmiotu as uslugi_zmiana_danych
 from eliczydlo.uslugi.ustawienia import DaneFirmy, WynikZapisu, ZmianaUstawienia
@@ -880,112 +882,6 @@ def wystaw_fakture(
     return _dopisz_ostrzezenia_limitu(wynik_zadekretowany, ostrzezenia)
 
 
-#: Pola nagłówka faktury, które strona i kolejka przekazują jako napisy
-#: (`pola` w `wystaw_fakture_z_formularza`). NIP i nazwa sprzedawcy idą z
-#: konfiguracji, NIP nabywcy i termin płatności z osobnych argumentów.
-_POLA_NAGLOWKA_FAKTURY = frozenset(
-    {
-        "jst",
-        "gv",
-        "data_wystawienia",
-        "data_sprzedazy",
-        "miejsce_wystawienia",
-        "sprzedawca_adres_l1",
-        "sprzedawca_adres_l2",
-        "nabywca_nazwa",
-        "nabywca_adres_l1",
-        "nabywca_adres_l2",
-        "tryb_vat",
-        "usluga_budowlana",
-    }
-)
-#: Pola walutowe (faktura w walucie obcej, art. 31a VAT i art. 11a PIT). Brak
-#: wpisu znaczy fakturę krajową w PLN, nabywcę z Polski z NIP — to jest jedyna
-#: wartość domyślna tej warstwy, a kurs bez wszystkich trzech pól jest odmową.
-_POLA_WALUTOWE_FAKTURY = frozenset(
-    {
-        "waluta",
-        "nabywca_kod_kraju",
-        "nabywca_rodzaj_id",
-        "kurs_vat",
-        "tabela_vat",
-        "data_publikacji_vat",
-        "kurs_pit",
-        "tabela_pit",
-        "data_publikacji_pit",
-        "nabywca_rozlicza_podatek",
-        "vat_ue_posrednik",
-        "vat_ue_ostatni",
-    }
-)
-#: Pola opcjonalne: brak wpisu albo pusty napis znaczy zwykłą fakturę (bez oznaczenia FP, bez zwolnienia SME).
-#: Zwolnienie SME nie ma wartości domyślnej: państwo wpisuje człowiek, a program go nie zgaduje.
-_POLA_OPCJONALNE_FAKTURY = frozenset(
-    {
-        "faktura_do_paragonu",
-        "zwolnienie_sme_kraj",
-        "usluga_art19a_5pkt4",
-        "usluga_art19a_ust3_4",
-        "usluga_okresowa",
-        "potwierdzenie_wywozu",
-        "okres_od",
-        "okres_do",
-        "jst_nip",
-        "jst_nazwa",
-        "gv_nip",
-        "gv_nazwa",
-    }
-)
-_POLA_POZYCJI_FAKTURY = frozenset(
-    {
-        "nazwa",
-        "ilosc",
-        "jm",
-        "cena_netto",
-        "stawka_vat",
-        "zalacznik_15",
-        "towar_zal15",
-        "oss_rodzaj",
-        "oss_stawka_panstwa",
-        "oss_zrodlo_stawki",
-    }
-)
-
-
-def _wiersze_pozycji_z_formularza(
-    pozycje: list[dict[str, Any]],
-) -> list[formularze_faktury.WierszPozycji]:
-    wiersze = []
-    for numer, wiersz in enumerate(pozycje, start=1):
-        obce = sorted(set(wiersz) - _POLA_POZYCJI_FAKTURY)
-        if obce:
-            raise BladFormularzaFakturyError(
-                "pozycja", f"nieznane pola: {', '.join(obce)}.", pozycja=numer
-            )
-        wiersze.append(
-            formularze_faktury.WierszPozycji(
-                nazwa=str(wiersz.get("nazwa", "")),
-                ilosc=str(wiersz.get("ilosc", "")),
-                jm=str(wiersz.get("jm", "")),
-                cena_netto=str(wiersz.get("cena_netto", "")),
-                stawka_vat=str(wiersz.get("stawka_vat", "")),
-                zalacznik_15=wiersz.get("zalacznik_15"),
-                towar_zal15=_napis_opcjonalny(wiersz.get("towar_zal15")),
-                oss_rodzaj=_napis_opcjonalny(wiersz.get("oss_rodzaj")),
-                oss_stawka_panstwa=_napis_opcjonalny(wiersz.get("oss_stawka_panstwa")),
-                oss_zrodlo_stawki=_napis_opcjonalny(wiersz.get("oss_zrodlo_stawki")),
-            )
-        )
-    return wiersze
-
-
-def _wartosc_logiczna(pole: str, wartosc: object) -> bool:
-    """Tylko wartość logiczna: `bool("nie")` dałoby „tak” i późniejszy termin wystawienia faktury albo VAT."""
-    if not isinstance(wartosc, bool):
-        raise BladFormularzaFakturyError(pole, f"oczekiwano tak albo nie, otrzymano {wartosc!r}.")
-    return wartosc
-
-
 def sprawdz_zaliczke_wobec_art19a(rodzaj: str, *, usluga_art19a_5pkt4: bool, usluga_art19a_ust3_4: bool) -> None:
     """Faktura zaliczkowa nie przyjmuje usługi z art. 19a ust. 5 pkt 4 ani ust. 3 i 4. Przy ust. 5 pkt 4 zaliczka
     nie rodzi obowiązku VAT (art. 19a ust. 8 pkt 2 ustawy o VAT), a przy ust. 3 i 4 znacznik niesie okres
@@ -1003,111 +899,6 @@ def sprawdz_zaliczke_wobec_art19a(rodzaj: str, *, usluga_art19a_5pkt4: bool, usl
             "dla usługi z art. 19a ust. 5 pkt 4 zaliczka nie rodzi obowiązku VAT (art. 19a ust. 8 pkt 2 "
             "ustawy o VAT), więc wystawia się fakturę za usługę, a nie fakturę zaliczkową.",
         )
-
-
-def _przygotuj_dane_z_formularza(
-    cfg: Konfiguracja,
-    *,
-    nabywca_nip: str,
-    pola: dict[str, Any],
-    pozycje: list[dict[str, Any]],
-    termin: date | None,
-) -> tuple[Callable[[str], DaneFaktury], tuple[PozycjaFaktury, ...]]:
-    """Napisy formularza (okno, strona, kolejka) -> `zbuduj_dane(numer)` i
-    pozycje.
-
-    Cała konwersja i walidacja stoi w `klienci.formularze_faktury`;
-    ten adapter tylko układa jej argumenty. Nieznane albo
-    brakujące pole to odmowa (`BladFormularzaFakturyError`), nie wartość
-    domyślna (reguła 5)."""
-    nieznane = sorted(set(pola) - _POLA_NAGLOWKA_FAKTURY - _POLA_WALUTOWE_FAKTURY - _POLA_OPCJONALNE_FAKTURY)
-    if nieznane:
-        raise BladFormularzaFakturyError(
-            "faktura", f"nieznane pola nagłówka: {', '.join(nieznane)}."
-        )
-    # Waluta, kod kraju i rodzaj identyfikatora nabywcy są wymagane jawnie: brak to
-    # odmowa, a nie faktura krajowa w PLN (reguła 5). Kursy są opcjonalne (patrz niżej).
-    wymagane = (_POLA_NAGLOWKA_FAKTURY | {"waluta", "nabywca_kod_kraju", "nabywca_rodzaj_id"}) - {"usluga_budowlana"}
-    brak = sorted(pole for pole in wymagane if pole not in pola)
-    if brak:
-        if {"jst", "gv"} & set(brak):
-            # Szablon cykliczny i inne źródła bez formularza nie zapisują tych odpowiedzi (bez migracji),
-            # więc odmowa mówi, co zrobić, zamiast ogólnej listy pól.
-            raise BladFormularzaFakturyError(
-                "znaczniki JST i GV",
-                "brak odpowiedzi „tak” albo „nie” na pytanie o jednostkę JST i członka grupy VAT. Program tego "
-                "nie zgaduje: wskaż je w formularzu faktury.",
-            )
-        raise BladFormularzaFakturyError(
-            "faktura", f"brakuje pól nagłówka: {', '.join(brak)}."
-        )
-    pozycje_faktury = formularze_faktury.pozycje_z_wierszy(
-        _wiersze_pozycji_z_formularza(pozycje), pomijaj_puste=True
-    )
-    sprzedawca_nip, sprzedawca_nazwa = formularze_faktury.sprzedawca_z_konfiguracji(cfg)
-    zbuduj_dane = formularze_faktury.przygotuj_dane_faktury(
-        formularze_faktury.PolaFaktury(
-            data_wystawienia=str(pola["data_wystawienia"]),
-            data_sprzedazy=str(pola["data_sprzedazy"]),
-            miejsce_wystawienia=str(pola["miejsce_wystawienia"]),
-            sprzedawca_nip=sprzedawca_nip,
-            sprzedawca_nazwa=sprzedawca_nazwa,
-            sprzedawca_adres_l1=str(pola["sprzedawca_adres_l1"]),
-            sprzedawca_adres_l2=str(pola["sprzedawca_adres_l2"]),
-            nabywca_nip=nabywca_nip,
-            nabywca_nazwa=str(pola["nabywca_nazwa"]),
-            nabywca_adres_l1=str(pola["nabywca_adres_l1"]),
-            nabywca_adres_l2=str(pola["nabywca_adres_l2"]),
-            tryb_vat=str(pola["tryb_vat"]),
-            usluga_budowlana=_wartosc_logiczna("usluga_budowlana", pola.get("usluga_budowlana", False)),
-            usluga_art19a_5pkt4=_wartosc_logiczna("usluga_art19a_5pkt4", pola.get("usluga_art19a_5pkt4", False)),
-            potwierdzenie_wywozu=_wartosc_logiczna("potwierdzenie_wywozu", pola.get("potwierdzenie_wywozu", False)),
-            usluga_art19a_ust3_4=_wartosc_logiczna("usluga_art19a_ust3_4", pola.get("usluga_art19a_ust3_4", False)),
-            usluga_okresowa=_wartosc_logiczna("usluga_okresowa", pola.get("usluga_okresowa", False)),
-            okres_od=pola.get("okres_od") or None,
-            okres_do=pola.get("okres_do") or None,
-            termin_platnosci=termin,
-            waluta=str(pola["waluta"]),
-            nabywca_kod_kraju=str(pola["nabywca_kod_kraju"]),
-            nabywca_rodzaj_id=str(pola["nabywca_rodzaj_id"]),
-            kurs_vat=_napis_opcjonalny(pola.get("kurs_vat")),
-            tabela_vat=_napis_opcjonalny(pola.get("tabela_vat")),
-            data_publikacji_vat=_napis_opcjonalny(pola.get("data_publikacji_vat")),
-            kurs_pit=_napis_opcjonalny(pola.get("kurs_pit")),
-            tabela_pit=_napis_opcjonalny(pola.get("tabela_pit")),
-            data_publikacji_pit=_napis_opcjonalny(pola.get("data_publikacji_pit")),
-            nabywca_rozlicza_podatek=pola.get("nabywca_rozlicza_podatek"),
-            vat_ue_posrednik=pola.get("vat_ue_posrednik"),
-            vat_ue_ostatni=_napis_opcjonalny(pola.get("vat_ue_ostatni")),
-            jst=pola.get("jst"),
-            jst_nip=_napis_opcjonalny(pola.get("jst_nip")),
-            jst_nazwa=_napis_opcjonalny(pola.get("jst_nazwa")),
-            gv=pola.get("gv"),
-            gv_nip=_napis_opcjonalny(pola.get("gv_nip")),
-            gv_nazwa=_napis_opcjonalny(pola.get("gv_nazwa")),
-            faktura_do_paragonu=pola.get("faktura_do_paragonu", False),
-            zwolnienie_sme_kraj=_napis_opcjonalny(pola.get("zwolnienie_sme_kraj")),
-        ),
-        pozycje_faktury,
-        rok_rozpoczecia_dzialalnosci=lambda: cfg.data_rozpoczecia.year,
-    )
-    return zbuduj_dane, pozycje_faktury
-
-
-def _napis_opcjonalny(wartosc: Any) -> str | None:
-    """Pole opcjonalne z napisów: `None` albo napis (liczby z JSON-u też
-    przechodzą przez `str`, a odczyt kwoty robi `formularze_faktury`)."""
-    return None if wartosc is None else str(wartosc)
-
-
-def _data_terminu(napis: str) -> date | None:
-    """Termin płatności z napisu formularza: pusty znaczy brak terminu, zły format to odmowa."""
-    if not napis.strip():
-        return None
-    try:
-        return date.fromisoformat(napis.strip())
-    except ValueError as blad:
-        raise BladFormularzaFakturyError("termin", "termin płatności ma postać RRRR-MM-DD.") from blad
 
 
 def _sprawdz_zestaw_zaliczkowy(
@@ -1329,7 +1120,7 @@ def _zaliczka_lub_zaliczki_z_formularza(
         raise BladFormularzaFakturyError("zaliczki", "ta sama zaliczka jest podana dwa razy; każdy numer podaj raz.")
     # Usługa okresowa (art. 14 ust. 1e PIT) ma przychód na koniec okresu, czyli w dacie sprzedaży. Pustej daty
     # nie wolno zastąpić wystawieniem: to byłaby zgadywana data przychodu (reguła 5).
-    if not pola.get("data_sprzedazy") and _wartosc_logiczna("usluga_okresowa", pola.get("usluga_okresowa", False)):
+    if not pola.get("data_sprzedazy") and formularze_faktury.wartosc_logiczna("usluga_okresowa", pola.get("usluga_okresowa", False)):
         raise BladFormularzaFakturyError(
             "data_sprzedazy",
             "rozliczenie usługi okresowej wymaga jawnej daty sprzedaży, czyli końca okresu rozliczeniowego; "
@@ -1374,8 +1165,8 @@ def _przygotuj_zaliczke_z_formularza(
         raise BladFormularzaFakturyError("rodzaj", f"musi być ZAL albo ROZ, otrzymano {rodzaj!r}.")
     sprawdz_zaliczke_wobec_art19a(
         rodzaj,
-        usluga_art19a_5pkt4=_wartosc_logiczna("usluga_art19a_5pkt4", pola.get("usluga_art19a_5pkt4", False)),
-        usluga_art19a_ust3_4=_wartosc_logiczna("usluga_art19a_ust3_4", pola.get("usluga_art19a_ust3_4", False)),
+        usluga_art19a_5pkt4=formularze_faktury.wartosc_logiczna("usluga_art19a_5pkt4", pola.get("usluga_art19a_5pkt4", False)),
+        usluga_art19a_ust3_4=formularze_faktury.wartosc_logiczna("usluga_art19a_ust3_4", pola.get("usluga_art19a_ust3_4", False)),
     )
     rodzaj_zawezony: Literal["ZAL", "ROZ"] = "ZAL" if rodzaj == "ZAL" else "ROZ"
     # Tor zaliczek w tym programie jest KRAJOWY: kwoty zaliczki są w złotych
@@ -1391,8 +1182,8 @@ def _przygotuj_zaliczke_z_formularza(
     )
     # Termin z formularza idzie RAZEM do XML (`Platnosc/TerminPlatnosci`) i do rozrachunku spółki.
     # Gdy trafi tylko do rozrachunku, faktura ROZ wychodzi do KSeF bez terminu (C139#5).
-    termin_dane = _data_terminu(termin)
-    zbuduj_dane, _pozycje = _przygotuj_dane_z_formularza(
+    termin_dane = formularze_faktury.data_terminu(termin)
+    zbuduj_dane, _pozycje = formularze_faktury.przygotuj_dane_z_formularza(
         cfg, nabywca_nip=nabywca_nip, pola=pola, pozycje=pozycje, termin=termin_dane
     )
     return _ZaliczkaPrzygotowana(
@@ -1551,17 +1342,17 @@ def podsumuj_zaliczkowa_z_formularza(
         raise BladFormularzaFakturyError("rodzaj", f"musi być ZAL albo ROZ, otrzymano {rodzaj!r}.")
     sprawdz_zaliczke_wobec_art19a(
         rodzaj,
-        usluga_art19a_5pkt4=_wartosc_logiczna("usluga_art19a_5pkt4", pola.get("usluga_art19a_5pkt4", False)),
-        usluga_art19a_ust3_4=_wartosc_logiczna("usluga_art19a_ust3_4", pola.get("usluga_art19a_ust3_4", False)),
+        usluga_art19a_5pkt4=formularze_faktury.wartosc_logiczna("usluga_art19a_5pkt4", pola.get("usluga_art19a_5pkt4", False)),
+        usluga_art19a_ust3_4=formularze_faktury.wartosc_logiczna("usluga_art19a_ust3_4", pola.get("usluga_art19a_ust3_4", False)),
     )
     pola = _pola_krajowe_zaliczki(pola)
     pola, zaliczka, zaliczki_ids = _zaliczka_lub_zaliczki_z_formularza(
         conn, rodzaj, pola, kwota_zaplaty, stawka, data_otrzymania, zaliczki
     )
     # Termin podgląd dostaje tak samo jak zapis: bez niego ROZ z art. 19a odmawia, a z nim dochodzi do kwot.
-    termin_dane = _data_terminu(termin)
+    termin_dane = formularze_faktury.data_terminu(termin)
     _sprawdz_zestaw_zaliczkowy(rodzaj, termin_dane, zaliczka, zaliczki_ids)
-    zbuduj_dane, pozycje_faktury = _przygotuj_dane_z_formularza(
+    zbuduj_dane, pozycje_faktury = formularze_faktury.przygotuj_dane_z_formularza(
         cfg, nabywca_nip=nabywca_nip, pola=pola, pozycje=pozycje, termin=termin_dane
     )
     # Podgląd przechodzi przez te same sprawdzenia co zapis (tryb VAT, stawka zaliczki wobec zamówienia,
@@ -1588,7 +1379,7 @@ def podsumuj_zaliczkowa_z_formularza(
         vat=sumy.vat,
         brutto=sumy.brutto,
         mpp_obowiazkowy_opis=sumy.mpp_obowiazkowy_opis,
-        ostrzezenie_9a=_ostrzezenie_9a(cfg, nabywca_nip),
+        ostrzezenie_9a=formularze_faktury.ostrzezenie_9a(cfg, nabywca_nip),
     )
 
 
@@ -1716,7 +1507,7 @@ def koryguj_fakture_z_formularza(
         przyczyna=przyczyna,
         typ_korekty=typ_korekty,
         data_wystawienia=data,
-        termin_platnosci=_data_terminu(termin or ""),
+        termin_platnosci=formularze_faktury.data_terminu(termin or ""),
         srodowisko=srodowisko,
         http=http,
         przyczyna_od_wystawienia=przyczyna_od_wystawienia,
@@ -1770,7 +1561,7 @@ def wystaw_fakture_z_formularza(
         kody_gtu = rv_model.kody_gtu(gtu or "")
     except ValueError as blad:
         raise BladFormularzaFakturyError("GTU", str(blad)) from blad
-    zbuduj_dane, _pozycje = _przygotuj_dane_z_formularza(
+    zbuduj_dane, _pozycje = formularze_faktury.przygotuj_dane_z_formularza(
         cfg, nabywca_nip=nabywca_nip, pola=pola, pozycje=pozycje, termin=termin
     )
     return wystaw_fakture(
@@ -1832,7 +1623,7 @@ def wystaw_fakture_z_planu(
     4. okres rozliczeniowy usługi z art. 19a ust. 3 i 4 albo ust. 5 pkt 4 (`okres_od`, `okres_do` przy zatwierdzeniu,
        albo okres z planu cyklicznego): bez niego odmowa przed numerem, z miejscem, gdzie go podać; tak samo
        potwierdzenie wywozu poza UE (`potwierdzenie_wywozu`) przy 0 EX do nabywcy z UE, bo plan go nie niesie;
-    5. cały formularz i GTU (`_przygotuj_dane_z_formularza`), art. 9a
+    5. cały formularz i GTU (`formularze_faktury.przygotuj_dane_z_formularza`), art. 9a
        i rachunek własny — w `wystaw_fakture`.
 
     Przed numerem biegnie też wspólne sprawdzenie przedstartowe
@@ -1922,7 +1713,7 @@ def wystaw_fakture_z_planu(
     # Potwierdzenie wywozu podaje człowiek przy zatwierdzeniu, nie z planu: plan nowej dostawy go nie niesie, a 0 EX bez
     # niego dla nabywcy z UE odmawia przed numerem.
     pola["potwierdzenie_wywozu"] = potwierdzenie_wywozu
-    okresowa = _wartosc_logiczna("usluga_art19a_5pkt4", pola.get("usluga_art19a_5pkt4", False)) or _wartosc_logiczna(
+    okresowa = formularze_faktury.wartosc_logiczna("usluga_art19a_5pkt4", pola.get("usluga_art19a_5pkt4", False)) or formularze_faktury.wartosc_logiczna(
         "usluga_art19a_ust3_4", pola.get("usluga_art19a_ust3_4", False)
     )
     if okresowa and not (pola.get("okres_od") and pola.get("okres_do")):
@@ -1945,9 +1736,9 @@ def wystaw_fakture_z_planu(
         conn,
         data_sprzedazy=date.fromisoformat(str(pola["data_sprzedazy"])),
         data_wystawienia=data_planu,
-        okresowa=_wartosc_logiczna("usluga_okresowa", pola.get("usluga_okresowa", False)),
+        okresowa=formularze_faktury.wartosc_logiczna("usluga_okresowa", pola.get("usluga_okresowa", False)),
     )
-    zbuduj_dane, _pozycje = _przygotuj_dane_z_formularza(
+    zbuduj_dane, _pozycje = formularze_faktury.przygotuj_dane_z_formularza(
         cfg,
         nabywca_nip=plan.nabywca_nip,
         pola=pola,
@@ -2386,30 +2177,6 @@ def wznow_plan_faktury(
     return WynikWznowienia(plan_id, "wystawiona", faktura_id, numer, opis)
 
 
-def _ostrzezenie_9a(cfg: Konfiguracja, nabywca_nip: str) -> str | None:
-    """Ostrzeżenie art. 9a dla nabywcy z listy pracodawców, `None` gdy go tam
-    nie ma. Jedyny kod `core.stop_9a` to to ostrzeżenie. Okno i strona pokazują
-    je przed zatwierdzeniem, a odmowę wystawienia robi adapter przed numerem."""
-    try:
-        stop_9a_sprawdz(nabywca_nip, cfg.nip_pracodawcow)
-    except PodatkiError as e:
-        if e.kod != "podatki.ryzyko_utraty_liniowego":
-            raise
-        return str(e)
-    return None
-
-
-def _ostrzezenie_przesuniecia_oss(conn: sqlite3.Connection, zbuduj_dane: Callable[[str], DaneFaktury]) -> str | None:
-    """Ostrzeżenie podsumowania, że dostawa przesunie próg OSS na wystawione wcześniej faktury (art. 22a ust. 2).
-    Tylko ta odmowa ma potwierdzenie, więc tylko ona jest ostrzeżeniem. Pozostałe odmowy OSS (np. brak stawki
-    państwa) nie są ostrzeżeniem: podsumowanie ich nie pokazuje, a odmawia wystawienie przed numerem."""
-    try:
-        oss_sprzedaz.sprawdz_sprzedaz(conn, zbuduj_dane("(przed numeracją)"))
-    except OssError as blad:
-        return str(blad) if blad.kod == "oss.prog_przesuniety" else None
-    return None
-
-
 def pobierz_plany_faktur(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2449,14 +2216,43 @@ def pobierz_plan_faktury(
         brutto=brutto,
         jst=_znacznik_planu("JST", pola, ROLA_PODMIOT3_JST, "jednostki podrzędnej JST", plan.nabywca_nip),
         gv=_znacznik_planu("GV", pola, ROLA_PODMIOT3_GV, "członka grupy VAT", plan.nabywca_nip),
-        ostrzezenie_9a=_ostrzezenie_9a(cfg, plan.nabywca_nip),
+        ostrzezenie_9a=formularze_faktury.ostrzezenie_9a(cfg, plan.nabywca_nip),
     )
+
+
+def pobierz_stalych_klientow(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, szukaj: str = ""
+) -> tuple[uslugi_formularz.StalyKlient, ...]:
+    """Lista stałych klientów do wyboru w kreatorze faktury (okno, strona i CLI): czysty odczyt."""
+    return uslugi_formularz.stali_klienci(conn, szukaj=szukaj)
+
+
+def pobierz_propozycje_faktury(
+    cfg: Konfiguracja, conn: sqlite3.Connection, nip: str, dzien: date, *, kontekst: Kontekst
+) -> uslugi_formularz.PropozycjaFaktury | None:
+    """Propozycja faktury dla nabywcy z jego ostatniej faktury (`faktury propozycja`, okno i strona).
+    Czyta XML tej faktury pod ścieżką serwera. `None`, gdy nabywca nie ma wystawionej faktury."""
+    return uslugi_formularz.propozycja_dla_nabywcy(conn, nip, dzien)
+
+
+def pobierz_stan_formularza_faktury(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    nabywca_nip: str,
+    pola: dict[str, Any],
+    pozycje: list[dict[str, Any]],
+) -> formularze_faktury.StanFormularza:
+    """Stan formularza faktury przed zapisem (okno i strona): odmowy, sumy i ostrzeżenia z tej samej
+    funkcji co podgląd przed wysyłką."""
+    return formularze_faktury.stan_formularza(cfg, conn, nabywca_nip=nabywca_nip, pola=pola, pozycje=pozycje)
 
 
 def _znacznik_planu(
     znacznik: str, pola: dict[str, Any], rola: int, opis: str, nabywca_nip: str
 ) -> ZnacznikPlanu:
-    """Odpowiedź z nagłówka planu przez taką samą regułę co wystawienie (`_przygotuj_dane_z_formularza` idzie
+    """Odpowiedź z nagłówka planu przez taką samą regułę co wystawienie (`formularze_faktury.przygotuj_dane_z_formularza` idzie
     przez `formularze_faktury._znacznik_podmiotu`). Brak odpowiedzi albo podmiotu zapisuje się jako `blad`, nie jako „nie”."""
     klucz = znacznik.lower()
     try:
@@ -2573,31 +2369,6 @@ def pobierz_zalegle_terminy(
     return uslugi_kartoteka.zalegle_terminy(conn, do_dnia=do_dnia)
 
 
-@dataclass(frozen=True)
-class PodsumowanieFaktury:
-    """Ekran potwierdzenia wysyłki: sumy per stawka i łącznie, P_18A i
-    (gdy dotyczy) ostrzeżenie art. 9a ust. 3 ustawy o PIT. Czysty odczyt."""
-
-    #: `(stawka, netto, vat, brutto)` dla stawek użytych na fakturze, w
-    #: porządku napisów stawek.
-    per_stawka: tuple[tuple[str, Decimal, Decimal, Decimal], ...]
-    netto: Decimal
-    vat: Decimal
-    brutto: Decimal
-    mpp_obowiazkowy_opis: str
-    #: Treść ostrzeżenia art. 9a (kod `podatki.ryzyko_utraty_liniowego`) albo `None`, gdy nabywca nie jest
-    #: na liście pracodawców. To samo sprawdzenie robi wystawienie.
-    ostrzezenie_9a: str | None
-    #: Odmowa przesunięcia progu OSS (art. 22a ust. 2), która wymaga potwierdzenia przed wystawieniem.
-    ostrzezenie_oss: str | None
-    #: Podatek państwa konsumenta (OSS, IOSS), zawarty w `brutto`.
-    vat_panstwa: Decimal
-    #: Równowartość w złotych po kursie VAT (gdy waluta nie jest PLN), liczona jak w rejestrze VAT.
-    netto_pln: Decimal | None = None
-    vat_pln: Decimal | None = None
-    brutto_pln: Decimal | None = None
-
-
 def podsumuj_fakture_z_formularza(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2607,48 +2378,22 @@ def podsumuj_fakture_z_formularza(
     pola: dict[str, Any],
     pozycje: list[dict[str, Any]],
     termin: date | None = None,
-) -> PodsumowanieFaktury:
+) -> formularze_faktury.PodsumowanieFaktury:
     """To, co pokazuje okno przed wysyłką (`PotwierdzenieWysylkiDialog` i
     `Modal9aDialog`): sumy z `faktury.model.podsumuj_pozycje` (strona nie
     liczy) i sprawdzenie art. 9a (`core.stop_9a`). Walidacja formularza
     (`BladFormularzaFakturyError`) wychodzi tu, zanim cokolwiek trafi do
     kolejki, a numer faktury nie jest rezerwowany."""
-    zbuduj_dane, pozycje_faktury = _przygotuj_dane_z_formularza(
+    zbuduj_dane, pozycje_faktury = formularze_faktury.przygotuj_dane_z_formularza(
         cfg, nabywca_nip=nabywca_nip, pola=pola, pozycje=pozycje, termin=termin
     )
-    # Faktura SME odmawia już tutaj, przed kolejką: podgląd idzie tą samą drogą co wystawienie.
-    # Numer jeszcze nie istnieje, więc w komunikacie stoi jego opis zamiast numeru. Zwykłe faktury
-    # zostają bez zmian: ich odmowy zwolnienia z art. 113 działają jak dotychczas, przy wystawieniu.
-    if pola.get("zwolnienie_sme_kraj"):
-        zbuduj_z_limitem, _ostrzezenia = uslugi_zwolnienie_vat.z_ostrzezeniami_limitu(cfg, conn, zbuduj_dane)
-        zbuduj_z_limitem("(przed numeracją)")
-    waluta = str(pola.get("waluta") or "PLN").strip().upper()
-    dane_podgladu = zbuduj_dane("(przed numeracją)")
-    dane_waluty = None if waluta == "PLN" else dane_podgladu
-    kurs = None if dane_waluty is None else dane_waluty.kurs
-    sumy = podsumuj_pozycje(
-        pozycje_faktury,
-        date.fromisoformat(str(pola["data_sprzedazy"])),
-        nabywca_podatnik=dane_podgladu.nabywca.czy_podatnik,
-        kurs=None if kurs is None else kurs.kurs,
-    )
-    ostrzezenie_9a = _ostrzezenie_9a(cfg, nabywca_nip)
-    ostrzezenie_oss = _ostrzezenie_przesuniecia_oss(conn, zbuduj_dane)
-    return PodsumowanieFaktury(
-        per_stawka=tuple(
-            (stawka, netto, vat, brutto)
-            for stawka, (netto, vat, brutto) in sorted(sumy.per_stawka.items())
-        ),
-        netto=sumy.netto,
-        vat=sumy.vat,
-        brutto=sumy.brutto,
-        mpp_obowiazkowy_opis=sumy.mpp_obowiazkowy_opis,
-        ostrzezenie_9a=ostrzezenie_9a,
-        ostrzezenie_oss=ostrzezenie_oss,
-        vat_panstwa=sumy.vat_panstwa,
-        netto_pln=None if dane_waluty is None else dane_waluty.netto_pln,
-        vat_pln=None if dane_waluty is None else dane_waluty.vat_pln,
-        brutto_pln=None if dane_waluty is None else dane_waluty.brutto_pln,
+    return formularze_faktury.policz_podsumowanie(
+        cfg,
+        conn,
+        nabywca_nip=nabywca_nip,
+        pola=pola,
+        zbuduj_dane=zbuduj_dane,
+        pozycje_faktury=pozycje_faktury,
     )
 
 
@@ -3045,6 +2790,52 @@ def usun_regule_zakupu(
     """Mutacja — `uslugi.kpir.usun_regule_zakupu`; nieznane id to odmowa
     `kpir.regula_nieznana`, nie ciche nicnierobienie."""
     uslugi_kpir.usun_regule_zakupu(cfg, conn, regula_id, kontekst=kontekst)
+
+
+def dodaj_regule_konta(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    sprzedawca_nip: str,
+    konto_numer: str,
+    odliczenie: str,
+    proporcja: Decimal | None = None,
+    podstawa_czesciowego: str | None = None,
+) -> int:
+    """Mutacja — `uslugi.ksiegi.dodaj_regule_konta`; ten sam zapis co `ksiegi reguly-konta dodaj`.
+
+    Prawo do odliczenia jest wyborem z listy: wartość spoza niej to odmowa przed zapisem.
+    Proporcję i źródło proporcji sprawdza domena, a nie klient."""
+    return uslugi_ksiegi.dodaj_regule_konta(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        sprzedawca_nip=sprzedawca_nip,
+        konto_numer=_wymagany(konto_numer, "konto"),
+        prawo=cast(
+            PrawoDoOdliczenia,
+            _wybor_z_listy("odliczenie", odliczenie, ("pelne", "czesciowe", "brak")),
+        ),
+        proporcja=proporcja,
+        podstawa=cast(PodstawaCzesciowego | None, podstawa_czesciowego),
+    )
+
+
+def usun_regule_konta(
+    cfg: Konfiguracja, conn: sqlite3.Connection, regula_id: int, *, kontekst: Kontekst
+) -> None:
+    """Mutacja — `uslugi.ksiegi.usun_regule_konta`; nieznane id to odmowa, nie ciche nicnierobienie."""
+    uslugi_ksiegi.usun_regule_konta(cfg, conn, kontekst=kontekst, regula_id=regula_id)
+
+
+def pobierz_reguly_konta(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> list[ksiegi_reguly_konta.RegulaKonta]:
+    """Czysty odczyt reguł konta kosztu zakupu spółki (`uslugi.ksiegi.pobierz_reguly_konta`);
+    sygnatura jednolita z resztą wątku roboczego, więc `kontekst` jest tu nieużywany."""
+    del kontekst
+    return uslugi_ksiegi.pobierz_reguly_konta(cfg, conn)
 
 
 def odrzuc_propozycje_reguly(
@@ -15814,3 +15605,73 @@ def lista_mdr(
 ) -> tuple[podatki_ordynacja.Mdr, ...]:
     """Rejestr informacji MDR (ekran, strona i CLI): czysty odczyt."""
     return tuple(podatki_ordynacja.lista_mdr(conn))
+
+
+def zapisz_daty_interpretacji(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wpis_id: int,
+    data_wydania: str | None = None,
+    data_doreczenia: str | None = None,
+) -> None:
+    """„Wpisz daty interpretacji” (trasa w F23): ta sama funkcja co `uslugi.ordynacja.zapisz_daty_interpretacji`."""
+    del cfg
+    uslugi_ordynacja.zapisz_daty_interpretacji(
+        conn, kontekst, wpis_id=wpis_id, data_wydania=data_wydania, data_doreczenia=data_doreczenia
+    )
+
+
+def podglad_pisma(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    sposob: str,
+    data_zdarzenia: str,
+    data_odebrania: str | None = None,
+    termin_rodzaj: str | None = None,
+    termin_liczba: int | None = None,
+) -> uslugi_ordynacja.PodgladPisma:
+    """Podgląd pisma od organu przed zapisem: doręczenie i termin, których zapis by użył. Nic nie zapisuje."""
+    del cfg, conn, kontekst
+    return uslugi_ordynacja.podglad_pisma(
+        sposob=sposob,
+        data_zdarzenia=data_zdarzenia,
+        data_odebrania=data_odebrania,
+        termin_rodzaj=termin_rodzaj,
+        termin_liczba=termin_liczba,
+    )
+
+
+def organy_z_pism(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> tuple[str, ...]:
+    """Podpowiedź organów do pola „organ” pisma: różne organy z rejestru pism, najnowszy pierwszy."""
+    del cfg, kontekst
+    return uslugi_ordynacja.organy_z_pism(conn)
+
+
+def podglad_rat(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    kwota: str,
+    raty: Sequence[tuple[str, str]],
+) -> uslugi_decyzje_organu.PodgladRat:
+    """Podgląd rat dokumentu przed zapisem: suma, różnica do kwoty i terminy po przesunięciu. Nic nie zapisuje."""
+    del cfg, conn, kontekst
+    return uslugi_decyzje_organu.podglad_rat(kwota=kwota, raty=raty)
+
+
+def pobierz_sprawy_urzedu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    dzisiaj: date | None = None,
+) -> tuple[uslugi_sprawy_urzedu.Sprawa, ...]:
+    """Jedna lista spraw urzędu (ekran „Urząd i sprawy”, strona i CLI `sprawy lista`): ta sama funkcja co
+    `uslugi.sprawy_urzedu.lista`. `dzisiaj` domyślnie dzień z zegara komputera."""
+    del kontekst
+    return uslugi_sprawy_urzedu.lista(cfg, conn, dzisiaj or date.today())
