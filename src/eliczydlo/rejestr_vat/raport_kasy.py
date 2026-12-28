@@ -39,13 +39,18 @@ from eliczydlo.podatki.momenty import okres_miesieczny
 
 _GROSZ = Decimal("0.01")
 
-#: Para kolumn (podstawa, podatek) rejestru sprzedaży dla stawki, wg `SprzedazWiersz`
-#: w `JPK_V7M(3)_schemat.xsd` (ta sama mapa co dla dokumentu wewnętrznego).
-_KOLUMNY_STAWKI: dict[str, tuple[str, str]] = {
+#: Kolumna podstawy i kolumna podatku rejestru sprzedaży dla stawki, wg `SprzedazWiersz` w `JPK_V7M(3)_schemat.xsd`
+#: (dla 23, 8 i 5 jak w dokumencie wewnętrznym). Zwolniona (K_10) i 0 % (K_13) nie mają kolumny podatku: netto to brutto.
+_KOLUMNY_STAWKI: dict[str, tuple[str, str | None]] = {
     "23": ("k_19", "k_20"),
     "8": ("k_17", "k_18"),
     "5": ("k_15", "k_16"),
+    "0": ("k_13", None),
+    "zw": ("k_10", None),
 }
+
+#: Kolumny K_xx wiersza raportu w kolejności tabeli (migracja 0494), ta sama lista w zapisie i w storno.
+_KOLUMNY_K_RAPORTU = ("k_10", "k_13", "k_15", "k_16", "k_17", "k_18", "k_19", "k_20")
 
 #: Statusy faktur, które faktycznie weszły do obrotu (jak w rejestrze sprzedaży).
 _STATUSY_WYSTAWIONE: tuple[str, ...] = ("przyjeta", "wyslana", "offline")
@@ -67,8 +72,10 @@ class RaportKasy:
 
     @property
     def kwoty(self) -> dict[str, Decimal]:
-        """Pary K_xx dla stawki: podstawa i podatek."""
+        """K_xx dla stawki: podstawa, a przy 23, 8 i 5 % także podatek."""
         kolumna_podstawy, kolumna_podatku = _KOLUMNY_STAWKI[self.stawka]
+        if kolumna_podatku is None:
+            return {kolumna_podstawy: self.netto}
         return {kolumna_podstawy: self.netto, kolumna_podatku: self.podatek}
 
 
@@ -80,18 +87,30 @@ def _odmowa(tekst: str) -> NieprawidloweDaneError:
     return NieprawidloweDaneError(tekst, kod="rejestr_vat.raport_kasy")
 
 
+def stawka_w_napisie(stawka: str) -> str:
+    """Stawka w zdaniu dla użytkownika: `23 %`, `0 %`, a zwolniona `zw` bez znaku % (zw nie jest procentem)."""
+    return stawka if stawka == "zw" else f"{stawka} %"
+
+
 def przygotuj(*, data_raportu: date, stawka: str, brutto: Decimal) -> RaportKasy:
-    """Waliduje raport i liczy netto oraz podatek. Stawka spoza 23, 8, 5 i kwota
+    """Waliduje raport i liczy netto oraz podatek. Stawka spoza STAWKI_RAPORTU_KASY (23, 8, 5, 0 i zw) i kwota
     niedodatnia to odmowa: program nie zgaduje stawki z raportu zbiorczego."""
     if stawka not in STAWKI_RAPORTU_KASY:
-        raise _odmowa(f"Stawka VAT {stawka!r} nie jest obsługiwana w raporcie kasy. Dopuszczone: 23, 8, 5.")
+        raise _odmowa(
+            f"Stawka VAT {stawka!r} nie jest obsługiwana w raporcie kasy. "
+            f"Dopuszczone: {', '.join(STAWKI_RAPORTU_KASY)}."
+        )
     if brutto <= 0:
         raise _odmowa("Kwota brutto z raportu kasy musi być większa od zera.")
     if brutto != _zaokr(brutto):
         # Podatek to brutto minus netto, więc kwota z trzecim miejscem po przecinku trafia do K_xx
         # bez zaokrąglenia i JPK_V7M odrzuca cały miesiąc (TKwotowy: dwa miejsca).
         raise _odmowa(f"Kwota brutto {brutto} zł ma więcej niż dwa miejsca po przecinku. Wpisz kwotę co do grosza.")
-    netto = _zaokr(brutto * Decimal("100") / (Decimal("100") + Decimal(stawka)))
+    if stawka == "zw":
+        # Zwolniona nie ma VAT, więc netto to brutto (K_10 przyjmuje kwotę bez podatku).
+        netto = brutto
+    else:
+        netto = _zaokr(brutto * Decimal("100") / (Decimal("100") + Decimal(stawka)))
     return RaportKasy(
         data_raportu=data_raportu,
         stawka=stawka,
@@ -119,7 +138,7 @@ def zapisz(
             ).fetchall():
                 if Decimal(brutto_istniejacy) == raport.brutto:
                     raise _odmowa(
-                        f"Raport z {raport.data_raportu.isoformat()} na stawkę {raport.stawka} % z kwotą "
+                        f"Raport z {raport.data_raportu.isoformat()} na stawkę {stawka_w_napisie(raport.stawka)} z kwotą "
                         f"{raport.brutto} zł już jest w rejestrze ({dowod_istniejacy}). Jeśli to ten sam "
                         "raport wpisany drugi raz, nie wpisuj go: podwoiłby sprzedaż w JPK_V7M. Jeśli to "
                         "druga kasa z tą samą kwotą, potwierdź to (`--potwierdzam-druga-kase`, w oknie pole "
@@ -131,8 +150,8 @@ def zapisz(
             """
             INSERT INTO rejestr_vat_raport_kasy (
                 okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, podatek,
-                k_15, k_16, k_17, k_18, k_19, k_20
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                k_10, k_13, k_15, k_16, k_17, k_18, k_19, k_20
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 raport.okres,
@@ -142,12 +161,7 @@ def zapisz(
                 str(raport.brutto),
                 str(raport.netto),
                 str(raport.podatek),
-                kolumny_k.get("k_15"),
-                kolumny_k.get("k_16"),
-                kolumny_k.get("k_17"),
-                kolumny_k.get("k_18"),
-                kolumny_k.get("k_19"),
-                kolumny_k.get("k_20"),
+                *(kolumny_k.get(k) for k in _KOLUMNY_K_RAPORTU),
             ),
         )
         rejestr_id = wymagany_lastrowid(cur)
@@ -203,7 +217,7 @@ def storno(conn: sqlite3.Connection, dowod: str, data_storna: date) -> tuple[int
     with transakcja(conn):
         wiersz = conn.execute(
             "SELECT okres, data_raportu, stawka, brutto, netto, podatek, koryguje_dowod, "
-            "k_15, k_16, k_17, k_18, k_19, k_20 FROM rejestr_vat_raport_kasy WHERE dowod_sprzedazy = ?",
+            "k_10, k_13, k_15, k_16, k_17, k_18, k_19, k_20 FROM rejestr_vat_raport_kasy WHERE dowod_sprzedazy = ?",
             (dowod,),
         ).fetchone()
         if wiersz is None:
@@ -225,10 +239,10 @@ def storno(conn: sqlite3.Connection, dowod: str, data_storna: date) -> tuple[int
         numer = _nastepny_dowod(conn, data_storna.year)
         cur = conn.execute(
             """
-            INSERT INTO rejestr_vat_raport_kasy (
+                INSERT INTO rejestr_vat_raport_kasy (
                 okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, podatek,
-                k_15, k_16, k_17, k_18, k_19, k_20, koryguje_dowod
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                k_10, k_13, k_15, k_16, k_17, k_18, k_19, k_20, koryguje_dowod
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 okres,

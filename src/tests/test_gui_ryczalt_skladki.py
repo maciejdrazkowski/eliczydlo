@@ -115,6 +115,26 @@ def test_dialog_pit28_zwraca_rok_jako_tekst(qtbot):
     assert dialog.rok() == "2025"
 
 
+def test_okno_skladki_za_zawieszony_miesiac_pokazuje_powod():
+    from decimal import Decimal
+
+    from eliczydlo.gui.screens.ryczalt import tekst_skladki
+    from eliczydlo.uslugi.ryczalt import SkladkaZdrowotnaRyczaltu
+
+    skladka = SkladkaZdrowotnaRyczaltu(
+        miesiac="2026-07",
+        przychod_narastajaco=Decimal("80000"),
+        przychod_do_progu=Decimal("80000"),
+        podstawa=Decimal("8000"),
+        stopa=Decimal("0.09"),
+        skladka=Decimal("0"),
+        powod="działalność zawieszona cały miesiąc",
+    )
+    tekst = tekst_skladki(skladka)
+    assert "0,00 zł" in tekst
+    assert "działalność zawieszona cały miesiąc" in tekst
+
+
 def test_wydruk_pit28_pokazuje_kwote_z_ewidencji():
     from eliczydlo.uslugi.ryczalt import Pit28Ryczaltu, tekst_pit28
 

@@ -132,8 +132,8 @@ wołający:
   do odliczenia przez obrót ogółem i zaokrągla w górę do pełnego procenta.
   `uslugi.korekty_vat.proporcja_roku` liczy ją z rejestru sprzedaży roku
   poprzedniego. Z prawem: K_13 (0 %), K_15, K_17, K_19 (stawki), K_21 (WDT),
-  K_22 (eksport), netto raportów kasy (RO), sprzedaż OSS w procedurze (WSTO, TBE) i „np II” (K_12, art. 100 ust. 1 pkt 4, który jest też w K_11).
-  Bez prawa: K_10 (zw). „np I” to K_11 bez K_12: dawałoby prawo tylko przy
+  K_22 (eksport), netto raportów kasy (RO) bez zwolnionych, sprzedaż OSS w procedurze (WSTO, TBE) i „np II” (K_12, art. 100 ust. 1 pkt 4, który jest też w K_11).
+  Bez prawa: K_10 (zw) i zw z raportu kasy. „np I” to K_11 bez K_12: dawałoby prawo tylko przy
   czynności opodatkowanej w kraju (art. 86 ust. 8 pkt 1), a tego program nie wie.
   Bez zwolnień w roku wlicza się z prawem; przy zwolnieniach proporcji nie liczy
   i odmawia z komunikatem. Gdy nie ma zwolnień ani w roku poprzednim, ani w bieżącym, proporcja to 100 %
@@ -500,11 +500,12 @@ zwolnienia z art. 113 (`uslugi/zwolnienie_vat.py`).
 
 ## Raport kasy (RO) i faktura do paragonu (FP)
 
-`rejestr-vat raport-kasy --data RRRR-MM-DD --brutto KWOTA --stawka 23|8|5` (okno
+`rejestr-vat raport-kasy --data RRRR-MM-DD --brutto KWOTA --stawka 23|8|5|0|zw` (okno
 „Raport kasy (RO)” na ekranie faktur sprzedaży i strona tego ekranu) zapisuje
 dobowy raport z kasy rejestrującej w `rejestr_vat_raport_kasy` (migracja 0140) z
 numerem `RO/RRRR/NNNN`. Człowiek wpisuje sumę brutto z raportu i stawkę; program
-liczy netto (brutto × 100 / (100 + stawka), do grosza) i VAT (brutto − netto).
+liczy netto (brutto × 100 / (100 + stawka), do grosza) i VAT (brutto − netto). Stawka `zw` (zwolniona, K_10)
+nie ma VAT, a `0` (K_13) ma podatek 0: netto w obu przypadkach to brutto (migracja 0494).
 Raport 1230,00 zł przy 23 % to K_19 1000,00 i K_20 230,00. Raport wchodzi do JPK
 jako SprzedazWiersz z `TypDokumentu` RO, `BFK` i `NrKontrahenta` BRAK.
 
@@ -513,9 +514,11 @@ dostaje w rejestrze `TypDokumentu` FP. Sprzedaż jest już w raporcie kasy, wię
 FP zostaje w ewidencji, ale nie wchodzi do sum K_xx ani P_38. FP dostaje nabywca z NIP, z numerem
 VAT UE albo z identyfikatorem spoza UE (`vat_ue`, `nr_id`), jeśli paragon niesie jego numer (art. 106b ust. 5
 ustawy o VAT), oraz konsument bez NIP (`brak_id`). Program nie sprawdza paragonu, tylko przyjmuje oznaczenie FP.
-FP w trybie `vat` tylko ze stawką 23, 8 albo 5 % (`STAWKI_RAPORTU_KASY`): inna stawka to odmowa przed numerem, bo
+FP w trybie `vat` tylko ze stawkami z `STAWKI_RAPORTU_KASY` (23, 8, 5, 0 % i zw): inna stawka to odmowa przed numerem, bo
 raport kasy jej nie niesie, a wiersz FP nie wchodzi do sum K_xx. W zwolnieniu (`zwolniony_113`) FP niesie `zw`;
-zwolniony nie składa JPK_V7M, a raport kasy `zw` nie przyjmuje.
+zwolniony nie składa JPK_V7M, a pozycja `zw` w trybie `vat` to odmowa (`sprawdz_tryb_stawek`).
+
+Raport kasy na stawkę `zw` (K_10, bez podatku) zapisuje tylko podatnik ze statusem czynnym VAT na dzień raportu. Licznik limitu zwolnienia z art. 113 nie czyta raportów kasy, więc zwolniony dostaje odmowę (`uslugi.rejestr_vat._wymagaj_czynnego_vat_raportu`), która wskazuje fakturę w trybie `zwolniony_113` ze stawką `zw`. Stawki 23, 8, 5 i 0 % nie mają tego warunku.
 
 Próg zwolnienia z obowiązku kas (`KASY_LIMIT_SPRZEDAZY_KONSUMENTOM`, 20 000 zł netto,
 DU/2024/1902 § 3 ust. 1 pkt 1, zwolnienie nie dłużej niż do 31.12.2027) liczy się z netto
@@ -595,7 +598,7 @@ programu: wysyłka nie zmienia nabywcy, a zmianę rozlicza użytkownik poza prog
 
 Wysyłka do magazynu wchodzi do VAT-UE grupy 4 (schema VAT-UE(5) v2-0E) bez kwoty, z
 flagą 1 w miesiącu wysyłki. Powrót towaru to ta sama grupa z flagą 2 (P_Cd = 2) w miesiącu powrotu
-(art. 100 ust. 3 pkt 2), jedna pozycja na kontrahenta i miesiąc. Korekta VAT-UEK tej grupy jest odmową.
+(art. 100 ust. 3 pkt 2), jedna pozycja na kontrahenta i miesiąc. Sama zmiana tej grupy to odmowa VAT-UEK z listą pozycji i kodem; zmiana mieszana idzie plikiem bez grupy 4 z ostrzeżeniem, a korektę pozycji odnotowuje `vat-ue odnotuj-call-off`.
 Migracja 0243 przebudowuje `vat_ue_informacja_pozycja`, żeby CHECK przyjął grupę CO (wzór 0167),
 a 0290 dopuszcza w niej flagę 2.
 

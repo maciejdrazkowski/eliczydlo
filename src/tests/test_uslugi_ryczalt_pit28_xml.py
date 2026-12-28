@@ -21,6 +21,7 @@ from eliczydlo.podatki import wplaty
 from eliczydlo.podatki.pit36_xml import AdresPolski
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
+from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from tests.conftest import XSD_DIR, kontekst_testowy, oznacz_podmiot, zasiej_zus_wlasciciela
 from tests.test_uslugi_ryczalt import _cfg, _dodaj, _przychod_2026, _skladki_2026
 
@@ -382,3 +383,55 @@ def test_wplata_zaliczki_pit36l_za_miesiac_na_ryczalcie_odmawia_bez_pliku(tmp_pa
     assert blad.value.kod == "ryczalt.wplata_pit_na_ryczalcie"
     assert "2026-03" in str(blad.value)
     assert not _plik(cfg).exists()
+
+
+def test_po_zlozeniu_pit28_zmiana_kwot_odmawia_i_nie_rusza_pliku(tmp_path):
+    cfg, conn = _baza(tmp_path)
+    try:
+        _dodaj(cfg, conn, kwota="100000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
+        zlozony = uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
+        bajty = zlozony.sciezka.read_bytes()
+        uslugi_zlozenia.odnotuj(
+            conn,
+            kontekst=kontekst_testowy("test PIT-28 po złożeniu"),
+            kanal="inny",
+            rodzaj="PIT-28",
+            zlozono="2027-01-25",
+            okres=str(ROK),
+            plik_zlozony=zlozony.sciezka,
+        )
+        _dodaj(cfg, conn, kwota="5000", punkt="2b", dowod="FV/2", data_uzyskania=date(2026, 4, 1))
+        with pytest.raises(PodatkiError) as blad:
+            uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
+    finally:
+        conn.close()
+    assert blad.value.kod == "podatki.zeznanie_zlozone"
+    assert _plik(cfg).read_bytes() == bajty
+    assert not (cfg.sciezka("eksport") / f"{ROK}-pit28.xml.nieaktualny").exists()
+    assert not (cfg.sciezka("eksport") / f"{ROK}-pit28.xml.tmp").exists()
+
+
+def test_zlozenie_bez_skrotu_odmawia_takze_tego_samego_pliku(tmp_path):
+    cfg, conn = _baza(tmp_path)
+    try:
+        _dodaj(cfg, conn, kwota="100000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
+        zlozony = uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
+        bajty = zlozony.sciezka.read_bytes()
+        uslugi_zlozenia.odnotuj(
+            conn,
+            kontekst=kontekst_testowy("test PIT-28 bez skrótu"),
+            kanal="inny",
+            rodzaj="PIT-28",
+            zlozono="2027-01-25",
+            okres=str(ROK),
+        )
+        with pytest.raises(PodatkiError) as blad:
+            uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
+    finally:
+        conn.close()
+    assert blad.value.kod == "podatki.zeznanie_zlozone"
+    assert "bez skrótu pliku" in str(blad.value)
+    assert _plik(cfg).read_bytes() == bajty
+    assert not (cfg.sciezka("eksport") / f"{ROK}-pit28.xml.nieaktualny").exists()
