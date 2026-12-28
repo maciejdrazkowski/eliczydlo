@@ -2095,3 +2095,33 @@ def test_wycofanie_uslugi_zwolnionej_w_zamknietym_miesiacu_obowiazku_odmawia(cfg
     assert conn.execute("SELECT anulowany_powod FROM faktura_zakupu").fetchone()[0] is None
     assert _koszty_kpir(conn, "2027-01") == Decimal("500.00")
     assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE storno_faktury_zakupu_id IS NOT NULL").fetchone()[0] == 0
+
+
+def test_nota_na_wycofany_import_to_odmowa_bez_zapisu(cfg, conn):
+    """Import 10 000,00 zł netto z 8.09.2026 wycofany przez wycofanie importu usług (pomyłka w kwocie), potem nota
+    -200,00 zł na ten sam import. Wycofany wiersz rejestru nie ma aktywnego wpisu, więc nota jest odrzucona przed
+    zapisem: w bazie nie powstaje ani wiersz faktury noty, ani wiersz rejestru, ani wpis KPiR. Ręcznie: nota -200,00
+    zł oznaczałaby koszt 9 800,00 zł na wycofanym imporcie, a wycofany import ma zerowy koszt."""
+    oznacz_profil_vat(conn, status_vat="czynny")
+    pierwotna = _import_niemiec(cfg, conn, kwota_netto="10000.00")
+    uslugi_rejestr_vat.wycofaj_zakup_poza_ksef(
+        cfg,
+        conn,
+        kontekst=_kontekst(),
+        faktura_zakupu_id=pierwotna.faktura_zakupu_id,
+        data_storna="2026-09-08",
+        powod="Pomyłka w kwocie netto",
+        rodzaj=uslugi_rejestr_vat.RODZAJ_IMPORT_USLUG,
+    )
+    faktur_przed = conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0]
+    wpisow_przed = conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'").fetchone()[0]
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _korekta_importu(cfg, conn, pierwotna.faktura_zakupu_id, kwota_netto_roznicy="-200.00")
+
+    assert blad.value.kod == "rejestr_vat.korekta_importu_wycofana"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == faktur_przed
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'").fetchone()[0] == wpisow_przed
+    assert conn.execute(
+        "SELECT COUNT(*) FROM rejestr_vat_import_uslug WHERE anulowany_powod IS NULL"
+    ).fetchone()[0] == 0
