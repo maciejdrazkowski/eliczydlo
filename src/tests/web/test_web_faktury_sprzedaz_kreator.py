@@ -1136,7 +1136,7 @@ def test_sprawdzenie_nip_na_kreatorze_odswieza_token_po_odpowiedzi(klient, csrf_
     import eliczydlo.web as pakiet_web
 
     html = klient.get("/faktury-sprzedaz/nowa?rok=2026").text
-    formularz = re.search(r'<form method="post" action="/kontrahenci/sprawdz-nip"[^>]*>', html)
+    formularz = re.search(r'<form method="post" action="/kontrahenci/sprawdz-nip[?"][^>]*>', html)
     assert formularz is not None and "data-nowy-token" in formularz.group(0)
     ui_js = (Path(pakiet_web.__file__).parent / "static" / "ui.js").read_text(encoding="utf-8")
     assert 'addEventListener("htmx:afterRequest"' in ui_js

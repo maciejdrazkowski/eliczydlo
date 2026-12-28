@@ -425,7 +425,7 @@ _KOMUNIKAT_ZAPLATY = "Zmniejsz koszty w miesiącu 10.2026 o 20000,00 zł"
 
 def _tag_formularza(html: str, akcja: str) -> str:
     """Otwierający znacznik `<form>` z podaną akcją albo pusty napis, gdy go nie ma."""
-    trafienie = re.search(r'<form[^>]*action="' + re.escape(akcja) + r'"[^>]*>', html)
+    trafienie = re.search(r'<form[^>]*action="' + re.escape(akcja) + r'[?"][^>]*>', html)
     return trafienie.group(0) if trafienie else ""
 
 
@@ -942,7 +942,7 @@ def test_kafle_bialej_listy_licza_faktury_z_okresu_w_trzech_stanach(klient, csrf
             )
     baza_ksiegowa.commit()
 
-    odp = klient.get("/kontrahenci")
+    odp = klient.get("/kontrahenci?okres=2026-10")
     assert odp.status_code == 200, odp.text
     assert 'id="kafel-sprawdzone">1<' in odp.text
     assert 'id="kafel-ostrzezenie">2<' in odp.text

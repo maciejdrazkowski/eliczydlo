@@ -134,7 +134,7 @@ def test_sekcja_rodzaju_zal15_listuje_pozycje_wystawionej_faktury(
     tekst = tekst_widoczny(odp.text)
     assert "Rodzaj pozycji z załącznika nr 15" in tekst
     assert f"Pozycja 1: Laptop, obecny rodzaj: {rodzaj}" in tekst
-    assert re.search(r'action="/faktury-sprzedaz/{przyjeta}/rodzaj-zal15["?]', odp.text)
+    assert re.search(rf'action="/faktury-sprzedaz/{przyjeta}/rodzaj-zal15["?]', odp.text)
 
 
 def test_sekcji_rodzaju_zal15_nie_ma_na_szkicu_i_na_fakturze_bez_zalacznika_15(klient, csrf_sesji, baza_ksiegowa):
