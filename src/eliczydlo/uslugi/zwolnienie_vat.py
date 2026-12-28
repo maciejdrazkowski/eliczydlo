@@ -221,7 +221,7 @@ class LicznikZwolnienia:
     limit: Decimal
     uzycie: Decimal
     utrata: UtrataWRoku | None = None
-    #: Część `uzycie` z przychodu KPiR bez faktury (Y04-36); program nie odróżnia jej od sprzedaży, więc pokazuje ją osobno.
+    #: Część `uzycie` z przychodu KPiR bez faktury; program nie odróżnia jej od sprzedaży, więc pokazuje ją osobno.
     w_tym_bez_faktury: Decimal = Decimal("0")
     #: Netto faktur do paragonu roku poza sumą (art. 109 ust. 3d): kwotę pokazuje się przy limicie, bo program nie wie,
     #: który raport kasy obejmuje który paragon.
@@ -368,7 +368,7 @@ class _Wiersz:
     numer: str
     dzien: date
     netto: Decimal
-    #: Przychód KPiR zaksięgowany bez faktury (Y04-36): nie ma wiersza rejestru sprzedaży.
+    #: Przychód KPiR zaksięgowany bez faktury: nie ma wiersza rejestru sprzedaży.
     bez_faktury: bool = False
 
 
@@ -640,7 +640,7 @@ class _Rok:
     suma: Decimal
     przekroczenie: Przekroczenie | None
     ocena: UtrataWRoku | NieustalonaUtrata | None
-    #: Część `suma` z przychodu KPiR bez faktury (Y04-36), pokazywana osobno.
+    #: Część `suma` z przychodu KPiR bez faktury, pokazywana osobno.
     bez_faktury: Decimal
     #: Netto faktur do paragonu poza sumą (art. 109 ust. 3d): ich sprzedaż jest w raporcie kasy, a program nie wie,
     #: który raport obejmuje który paragon, więc kwotę pokazuje przy limicie.
