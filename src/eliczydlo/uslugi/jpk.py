@@ -33,7 +33,7 @@ from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.plik_wyniku import zalegly_zapis, zapisz_wpis_z_plikiem
-from eliczydlo.core.transakcja import transakcja
+from eliczydlo.core.transakcja import aktywna, transakcja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import bramka as jpk_bramka
 from eliczydlo.jpk import dane as jpk_dane
@@ -999,6 +999,17 @@ def _komunikat_wynik_nieznany(okres: str, srodowisko: str, blad: Exception) -> s
     )
 
 
+def _wymagaj_poza_transakcja(conn: sqlite3.Connection) -> None:
+    """Wysyłka i dopytanie o status nie idą w cudzej transakcji. Ślad próby musi zatwierdzić się przed wysyłką,
+    a odpowiedź urzędu po niej. W cudzym bloku to tylko savepoint, który może zniknąć razem z tą transakcją."""
+    if aktywna(conn):
+        raise VatJpkError(
+            "Wysyłki do urzędu nie wolno uruchomić w otwartym bloku transakcji: ślad próby mógłby zniknąć "
+            "razem z tą transakcją po wysłaniu. Uruchom wysyłkę bez transakcji zewnętrznej.",
+            kod="jpk.wysylka_w_transakcji",
+        )
+
+
 def _zapisz_numer_proby(
     conn: sqlite3.Connection, tabele: _TabeleWysylki, proba_id: int, numer: str
 ) -> None:
@@ -1140,6 +1151,7 @@ def wyslij_v7m_i_zapisz(
        zamknięcie próby. UPO trafia na dysk przez `core.plik_wyniku`, czyli
        dopiero po commicie: plik UPO bez wiersza w bazie byłby
        dokumentem urzędowym, o którym program nic nie wie."""
+    _wymagaj_poza_transakcja(conn)
     with operacja(conn, kontekst):
         with transakcja(conn):
             # Brama metody PRZED odczytem wiersza i próby: odmowa nie zostawia śladu,
@@ -1361,6 +1373,7 @@ def wyslij_v7k_i_zapisz(
     `jpk_v7k_deklaracja`, `proba_wysylki_jpk_v7k`, `jpk_v7k_wysylka`), nazwy
     operacji w dzienniku i nazwa pliku UPO.
     """
+    _wymagaj_poza_transakcja(conn)
     with operacja(conn, kontekst):
         with transakcja(conn):
             # Brama metody podatnika ZANIM cokolwiek innego sprawdzimy:
@@ -1665,6 +1678,7 @@ def dopytaj_status_wysylki(
     kolizja nazwy UPO odmawia przed zapytaniem bramki. Cała operacja idzie w jednym `operacja`, więc
     dziennik niesie `command_id` i `source` przy każdym zapisie."""
     jpk_bramka.sprawdz_srodowisko(srodowisko)
+    _wymagaj_poza_transakcja(conn)
     with operacja(conn, kontekst):
         with transakcja(conn):
             tabele, wiersz = _otwarta_proba(conn, okres, srodowisko)
