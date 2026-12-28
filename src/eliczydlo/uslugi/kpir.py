@@ -39,6 +39,7 @@ from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.podatki import amortyzacja_stawki
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.terminarz import model as terminarz_model
+from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.kpir import stan as kpir_stan
 from eliczydlo.kpir import wydruk as kpir_wydruk
@@ -2228,13 +2229,9 @@ def _pierwszy_dzien(miesiac: str) -> date:
 def _wymagaj_nie_przyszlego_odpisu(miesiac: str) -> None:
     """Odpis księguje się za miesiąc miniony albo bieżący. Odpis za przyszły miesiąc wchodzi do KPiR przed
     czasem, a zbycie składnika przed tym miesiącem odmawia go potem na zawsze (art. 22h ust. 1 pkt 1)."""
-    biezacy = zegar.teraz().strftime("%Y-%m")
-    if miesiac > biezacy:
-        raise KpirError(
-            f"Odpis za {miesiac} to miesiąc przyszły (bieżący: {biezacy}). Odpis księguje się za miesiąc "
-            "miniony albo bieżący.",
-            kod="kpir.odpis_przyszly_miesiac",
-        )
+    zdanie = kpir_srodki_trwale.komunikat_odpisu_przyszlego_miesiaca(miesiac, zegar.teraz().strftime("%Y-%m"))
+    if zdanie is not None:
+        raise KpirError(zdanie, kod="kpir.odpis_przyszly_miesiac")
 
 
 def stornuj_odpis_i_eksportuj(
@@ -2338,13 +2335,16 @@ def zmien_stawke_roku(
                 "nie jest możliwa.",
                 kod="podatki.zmiana_stawki_po_terminie",
             )
-        for warunek in warunki_zlozenia:
-            if zlozenia_model.zlozono_warunkiem(conn, warunek, str(rok)):
-                raise PodatkiError(
-                    f"Zeznanie za {rok} rok jest już złożone. Zmiana stawki zmieniłaby złożone "
-                    "liczby, więc potrzebna jest korekta zeznania, a nie zmiana stawki.",
-                    kod="podatki.zmiana_stawki_zlozone_zeznanie",
-                )
+        if w_ksiegach:
+            zlozone = _cit8_zlozony_za_okres_konczacy_sie_w(conn, rok)
+        else:
+            zlozone = any(zlozenia_model.zlozono_warunkiem(conn, w, str(rok)) for w in warunki_zlozenia)
+        if zlozone:
+            raise PodatkiError(
+                f"Zeznanie za {rok} rok jest już złożone. Zmiana stawki zmieniłaby złożone "
+                "liczby, więc potrzebna jest korekta zeznania, a nie zmiana stawki.",
+                kod="podatki.zmiana_stawki_zlozone_zeznanie",
+            )
 
         kst = srodek["kst"]
         stawka_skladnika = Decimal(srodek["stawka_amortyzacji_roczna"])
@@ -2381,16 +2381,6 @@ def zmien_stawke_roku(
                     kod="kpir.zmiana_stawki_odpisy_zaksiegowane",
                 )
 
-        if w_ksiegach and _odpis_samochodu_w_zamknietym_okresie(
-            conn, srodek_trwaly_id=srodek_trwaly_id, rok=rok
-        ):
-            raise PodatkiError(
-                f"Za {rok} rok są już zaksięgowane odpisy samochodu osobowego z napędem w zamkniętym okresie. "
-                "Stawka za ten rok zostaje bez zmiany. Jeśli ten samochód ma nkup z limitu, stoi on na zamkniętym "
-                "dekrecie i nie da się go poprawić. Zmianę stawki można zapisać na kolejny rok, jeśli termin na to pozwala.",
-                kod="podatki.zmiana_stawki_okres_zamkniety",
-            )
-
         if stawka == stawka_skladnika:
             amortyzacja_stawki.usun_zmiane(conn, srodek_trwaly_id=srodek_trwaly_id, rok=rok)
         else:
@@ -2403,23 +2393,16 @@ def zmien_stawke_roku(
             )
 
 
-def _odpis_samochodu_w_zamknietym_okresie(conn: sqlite3.Connection, *, srodek_trwaly_id: int, rok: int) -> bool:
-    """Czy samochód osobowy z wpisanym napędem ma odpis za `rok` na dekrecie zamkniętego okresu. Tylko wtedy nkup z
-    limitu zapisany na tym dekrecie zostaje po zmianie stawki zamrożony w zamkniętych księgach."""
-    # Import w ciele funkcji: `uslugi.ksiegi` ciągnie ten moduł przez łańcuch importów.
-    from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
-    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+def _cit8_zlozony_za_okres_konczacy_sie_w(conn: sqlite3.Connection, rok: int) -> bool:
+    """Czy złożono CIT-8 za okres obrotowy kończący się w `rok`.
 
-    if not uslugi_ksiegi.samochod_osobowy_z_napedem(conn, srodek_trwaly_id):
-        return False
-    okresy = conn.execute(
-        "SELECT DISTINCT d.okres_id FROM odpis_amortyzacyjny AS o "
-        "JOIN dekret AS d ON d.id = o.dekret_id "
-        "WHERE o.srodek_trwaly_id = ? AND o.miesiac LIKE ? "
-        "AND d.status <> 'stornowany' AND d.storno_do_dekretu_id IS NULL",
-        (srodek_trwaly_id, f"{rok}-%"),
-    ).fetchall()
-    return any(ksiegi_zamkniecie.czy_zamkniety(conn, int(okres_id)) for (okres_id,) in okresy)
+    Złożenie liczy się przypisane do okresu (`okresy_zlozone`), a nie po roku zapisu w rejestrze. Rok zapisu to rok
+    początku okresu: okres 1.07.2025–30.06.2026 ma CIT-8 zapisany pod „2025”, więc szukanie po `str(2026)` go nie widzi.
+    Import w ciele: `skrzynka` sama importuje ten moduł."""
+    from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+
+    okres = next(o for o in ksiegi_model.okresy(conn) if o.data_do.year == rok)
+    return okres.id in uslugi_skrzynka.okresy_zlozone(conn, zlozenia_model.WARUNEK_CIT8)
 
 
 def _koniec_okresu_obrotowego(conn: sqlite3.Connection, rok: int) -> date:
