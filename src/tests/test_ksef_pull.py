@@ -1286,7 +1286,8 @@ def test_pobranie_padniete_po_starcie_pokazuje_sie_na_pulpicie_jako_przerwane(cf
     with pytest.raises(KsefError):
         _pull(cfg, srodowisko="test", client=httpx.Client(transport=httpx.MockTransport(handler)))
 
-    teraz = datetime.now(timezone.utc)
+    # Start zapisał się przed chwilą; przesunięcie o 31 min odtwarza pobranie, które już nie trwa.
+    teraz = datetime.now(timezone.utc) + timedelta(minutes=31)
     conn = db.polacz(cfg.sciezka("baza_danych"))
     try:
         stan = harmonogram.stan_automatu(
@@ -1516,6 +1517,8 @@ def test_wynik_pull_z_samym_nieznanym_rodzajem_nie_jest_bez_zmian():
     """Faktura o nieznanym rodzaju nie wstawiona do bazy to zmiana, którą trzeba pokazać: `bez_zmian` jest fałsz."""
     wynik = ksef_pull.WynikPull(srodowisko="test", okno_od=datetime.now(), okno_do=datetime.now())
     assert wynik.bez_zmian
+    wynik.nieznany_rodzaj.append(f"{KSEF_NOWY_RODZAJ}: KSeF podał nieznany rodzaj faktury 'Nowy'")
+    assert not wynik.bez_zmian
 
 
 def test_wynik_pull_z_numerem_z_sesji_albo_bledem_nie_jest_bez_zmian():
@@ -1532,5 +1535,3 @@ def test_wynik_pull_z_numerem_z_sesji_albo_bledem_nie_jest_bez_zmian():
     z_bledem = ksef_pull.WynikPull(srodowisko="test", okno_od=datetime.now(), okno_do=datetime.now())
     z_bledem.numery_bledy.append("FV/2026/1: brak numeru")
     assert not z_bledem.bez_zmian
-    wynik.nieznany_rodzaj.append(f"{KSEF_NOWY_RODZAJ}: KSeF podał nieznany rodzaj faktury 'Nowy'")
-    assert not wynik.bez_zmian

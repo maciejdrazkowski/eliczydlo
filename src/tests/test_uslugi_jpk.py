@@ -548,14 +548,15 @@ def test_v7m_odmawia_gdy_faktura_wyslana_nie_ma_numeru_ksef(tmp_path, conn, kont
     i polecenie `ksef pull`. Przed poprawką JPK za sierpień powstawał z tą fakturą bez odmowy."""
     cfg = _cfg(tmp_path)
     _przygotuj_kpir(conn)
+    # Faktura musi być `wyslana` bez numeru KSeF. Domyślny numer z fixtury sprawiłby, że bramka jej nie widzi, a test
+    # sprawdzałby coś innego. Zasilanie rejestru VAT przyjmuje `wyslana`, tak jak przy wysyłce online w `uslugi/faktury.py`.
     faktura = _dodaj_fakture_sprzedazy(
-        conn, numer="FV/2026/51", data="2026-08-05", pozycje=(("23", "1000.00", "230.00"),)
+        conn, numer="FV/2026/51", status="wyslana", nr_ksef=None, data="2026-08-05",
+        pozycje=(("23", "1000.00", "230.00"),),
     )
     _ksieguj_sprzedaz(conn, faktura, data=date(2026, 8, 5), netto="1000.00")
     rv.zasilanie_sprzedaz(conn, faktura)
-    conn.execute(
-        "UPDATE faktura_sprzedazy SET status = 'wyslana', ksef_session_ref = 'SESJA-JPK-1' WHERE id = ?", (faktura,)
-    )
+    conn.execute("UPDATE faktura_sprzedazy SET ksef_session_ref = 'SESJA-JPK-1' WHERE id = ?", (faktura,))
     _zapisz_nadwyzke_otwarcia_testu(conn, "2026-08", Decimal("0"))
 
     with pytest.raises(NieprawidloweDaneError) as blad:
