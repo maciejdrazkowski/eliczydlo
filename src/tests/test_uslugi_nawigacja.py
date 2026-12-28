@@ -217,3 +217,23 @@ def test_cel_przenosi_okres_i_encje(trzy_formy, conn):
 
 def test_cel_nieznanej_etykiety_to_none(trzy_formy, conn):
     assert nawigacja.cel(trzy_formy["jdg"], conn, "Nie ma takiego celu") is None
+
+
+# --- adapter i kodek -----------------------------------------------------------
+
+
+def test_pobierz_menu_czyta_to_samo_co_tabela(trzy_formy, conn):
+    from eliczydlo.klienci import polecenia, zdalne
+
+    cfg = trzy_formy["sp_cywilna"]
+    kontekst = kontekst_testowy(reason="menu", nip=NIP_TESTOWY_CYWILNA)
+    assert polecenia.pobierz_menu(cfg, conn, OKRES, kontekst=kontekst) == nawigacja.widoczne(cfg, conn, okres=OKRES)
+    assert "pobierz_menu" in zdalne.ODCZYTY_LOKALNE
+
+
+def test_menu_przechodzi_przez_kodek_zdalny_bez_zmiany(trzy_formy, conn):
+    from eliczydlo.klienci import zdalne_kodek
+
+    menu = nawigacja.widoczne(trzy_formy["jdg"], conn, okres=OKRES)
+    wiadomosc = zdalne_kodek.do_json(zdalne_kodek.zakoduj(menu))
+    assert zdalne_kodek.odkoduj(zdalne_kodek.z_json(wiadomosc)) == menu
