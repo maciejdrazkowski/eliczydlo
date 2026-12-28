@@ -166,8 +166,10 @@ python -m eliczydlo ksef odrzuc-numer-zajety --proba ID --potwierdzam --uzasadni
   odblokowana do ponownej wysyłki), **nierozstrzygnięte** (NIC nie zapisuje).
   Każda wątpliwość — niedostępny KSeF, odrzucone zapytanie, próba młodsza niż 30 minut — daje
   „nierozstrzygnięte", nigdy „nie doszła": błędne „nie doszła" produkuje duplikat w rejestrze
-  krajowym, czyli dokładnie to, przed czym broni cały mechanizm. UPO nie jest przy tym pobierane —
-  rozstrzygnięcie ustala numer KSeF, nie dokument UPO.
+  krajowym, czyli dokładnie to, przed czym broni cały mechanizm. Po zapisie numeru KSeF (doszła)
+  program pobiera UPO z tej samej sesji i zapisuje je obok XML (`<plik>-UPO.xml`), a w fakturze
+  zostają `upo_ref` i `sciezka_upo`. Błąd pobrania albo zapisu pliku nie cofa numeru: komunikat
+  mówi, że UPO nie zostało pobrane (albo że plik czeka w kolejce `plik ponow`).
 - **`rozstrzygnij-recznie`** zapisuje to, co człowiek zastał w aplikacji KSeF — droga awaryjna na
   wypadek niedostępnego KSeF przy napiętym terminie. Wymaga jawnego `--potwierdzam` i
   `--uzasadnienie`. W dzienniku zdarzeń ląduje jako osobna operacja
