@@ -31,6 +31,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import roznice_kursowe
 from eliczydlo.kpir import srodki_trwale
 from eliczydlo.kursy import nbp
+from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import bank as uslugi_bank
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ksef as uslugi_ksef
@@ -1760,3 +1761,38 @@ def test_roznica_kursowa_w_dniu_zakonczenia_idzie_do_kpir(tmp_path, conn):
     )
 
     assert _kpir(conn) == [("2026-06", Decimal("10.80"), Decimal("0"), "dowod_wewnetrzny")]
+
+
+def test_vat_obcy_do_kosztow_wchodzi_do_roznicy_zakupu_poza_ksef(conn, kurs_nbp):
+    """Zakup spoza KSeF: 1 000,00 EUR netto i 190,00 EUR polskiego VAT, który firma wlicza do kosztów
+    (vat_obcy_do_kosztow = 1). Brutto 1 190,00 EUR, koszt w złotych 4 300,00 zł + 817,00 zł VAT = 5 117,00 zł.
+    Zapłata 1 190,00 EUR z konta w euro po kursie 4,4000: 1 190 x 4,4000 = 5 236,00 zł, więc różnica
+    5 236,00 - 5 117,00 = 119,00 zł kosztu (art. 24c ust. 3 pkt 2). Bez VAT w koszcie wyszłoby 100,00 zł."""
+    kurs_nbp["kurs"] = Decimal("4.4000")
+    faktura_id = _faktura_zakupu_zagraniczna(conn, netto="1000.00", brutto="1190.00", netto_pln="4300.00")
+    conn.execute(
+        "UPDATE faktura_zakupu SET vat = '190.00', vat_obcy_pln = '817.00', vat_obcy_do_kosztow = 1 WHERE id = ?",
+        (faktura_id,),
+    )
+    conn.commit()
+    pozycja_id = _pozycja(conn, kwota="-1190.00", data="2026-10-12", rachunek="PL1")
+
+    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup", kurs_platnosci=Decimal("4.4000"))
+
+    assert _roznice(conn) == [(pozycja_id, "2026-10-12", "5117.00", "5236.00", "4.4000")]
+    assert _kpir(conn) == [("2026-10", Decimal("0"), Decimal("119.00"), "dowod_wewnetrzny")]
+
+
+def test_faktura_ksef_bez_vat_z_prawem_brak_liczy_roznice_z_netto(conn):
+    """Faktura KSeF w euro bez VAT (0,00), wiersz rejestru z prawem `brak`. Nic nie dopłaca się do kosztu, więc
+    różnica liczy się z samego netto: 180,00 x 4,2500 = 765,00 zł wobec kosztu NBP 775,80 zł, przychód 10,80 zł."""
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    conn.execute("UPDATE faktura_zakupu SET zrodlo = 'ksef' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    rv_model.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="brak")
+    pozycja_id = _pozycja(conn, kwota="-180.00", data="2026-10-12", rachunek="PL1")
+
+    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup")
+
+    assert _przypisanie(conn, pozycja_id) == (faktura_id, None)
+    assert _kpir(conn) == [("2026-10", Decimal("10.80"), Decimal("0"), "dowod_wewnetrzny")]
