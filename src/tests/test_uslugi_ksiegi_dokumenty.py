@@ -55,6 +55,7 @@ from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury.odtworz import _NS
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.bledy import VatJpkError
+from eliczydlo.uslugi import kursy as uslugi_kursy
 from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
@@ -5253,6 +5254,92 @@ def test_korekta_walutowa_idzie_po_kursie_faktury_pierwotnej(
         "SELECT k_42, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (kor,)
     ).fetchone()
     assert (Decimal(str(k_korekty[0])), Decimal(str(k_korekty[1]))) == (Decimal("-431.00"), Decimal("-99.13"))
+
+
+def test_korekta_walutowa_w_spolce_zachowuje_kurs_dekretu_oryginalu_w_rejestrze(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Oryginał 100 EUR + 23 EUR jest zadekretowany po kursie 4,3100. Po zadekretowaniu w fakturze pierwotnej stoi kurs
+    `kurs_nbp` 4,2000, a korekta -100 EUR i -23 EUR ma wejść po kursie dekretu oryginału (art. 31b ust. 1 ustawy o VAT).
+    Asercje sięgają do wiersza korekty w `faktura_zakupu`: `netto_pln` -431,00 zł, `kurs_nbp` 4,3100, `oryginal_kurs_vat`
+    4,3100, a rejestr VAT ma K_42 -431,00 zł i K_43 -99,13 zł.
+    Ręcznie: 100,00 x 4,3100 = 431,00 zł; 23,00 x 4,3100 = 99,13 zł.
+    Bez poprawki rejestru (`_zapisz_kurs_korekty_przed_rejestrem` przelicza korektę, gdy nie ma wiersza rejestru ani
+    żywego dekretu) wiersz korekty dostaje kurs faktury 4,2000: `netto_pln` -420,00 zł, `kurs_nbp` 4,2000, a asercja
+    na `netto_pln` pada. Same kwoty K_42 i K_43 z dekretu nie odróżniają tych dwóch wersji."""
+    cfg, conn = spolka
+    fz = _wstaw_fakture_zakupu(
+        conn, nr_ksef=_NR_KSEF_FZ_EUR, numer="FZ 9/2027", waluta="EUR", netto="100.00", vat="23.00", brutto="123.00"
+    )
+    _zapisz_kurs_faktury(conn, fz, kurs_nbp="4,3100", tabela_nbp="173/A/NBP/2027")
+    _dekret_zakupu_w_eur(cfg, conn, fz)
+    conn.execute("UPDATE faktura_zakupu SET kurs_nbp = '4.2000' WHERE id = ?", (fz,))
+    conn.commit()
+    kor = _wstaw_korekte_walutowa(
+        conn, nr_ksef=_NR_KSEF_KOR_EUR, numer="FK 9/2027", netto="-100.00", vat="-23.00", brutto="-123.00",
+        data="2027-03-24", korygowana=_NR_KSEF_FZ_EUR, kurs_nbp="4,5000", tabela_nbp="062/A/NBP/2027",
+    )
+
+    _dekret_zakupu_w_eur(cfg, conn, kor)
+
+    netto_pln, kurs_nbp, oryginal_kurs_vat = conn.execute(
+        "SELECT netto_pln, kurs_nbp, oryginal_kurs_vat FROM faktura_zakupu WHERE id = ?", (kor,)
+    ).fetchone()
+    assert (Decimal(str(netto_pln)), Decimal(str(kurs_nbp)), Decimal(str(oryginal_kurs_vat))) == (
+        Decimal("-431.00"), Decimal("4.3100"), Decimal("4.3100"),
+    )
+    k_korekty = conn.execute(
+        "SELECT k_42, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (kor,)
+    ).fetchone()
+    assert (Decimal(str(k_korekty[0])), Decimal(str(k_korekty[1]))) == (Decimal("-431.00"), Decimal("-99.13"))
+
+
+def test_korekta_walutowa_oryginal_spoza_programu_idzie_po_kursie_wpisanym_przez_czlowieka(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Korekta -100 EUR netto i -23 EUR VAT z 24.03.2027, oryginal (`_NR_KSEF_FZ_EUR`) spoza programu, kurs 4,5000
+    w korekcie. Bez wpisu człowieka odmowa `ksiegi.korekta_waluta_bez_oryginalu` i zero nowych dekretów. Po wpisie kursu
+    oryginału 4,3100 z tabeli 173/A/NBP/2027 dekret idzie po nim. Ręcznie: 100,00 x 4,3100 = 431,00 zł; 23,00 x 4,3100
+    = 99,13 zł. Rejestr VAT: K_42 = -431,00, K_43 = -99,13."""
+    cfg, conn = spolka
+    kor = _wstaw_korekte_walutowa(
+        conn, nr_ksef=_NR_KSEF_KOR_EUR, numer="FK 9/2027", netto="-100.00", vat="-23.00", brutto="-123.00",
+        data="2027-03-24", korygowana=_NR_KSEF_FZ_EUR, kurs_nbp="4,5000", tabela_nbp="062/A/NBP/2027",
+    )
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+
+    with pytest.raises(KsiegiError) as blad:
+        _dekret_zakupu_w_eur(cfg, conn, kor)
+    assert blad.value.kod == "ksiegi.korekta_waluta_bez_oryginalu"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+
+    uslugi_kursy.zapisz_kurs_oryginalu_korekty(
+        conn, kor, kontekst=kontekst_testowy("kurs oryginalu korekty"), kurs_pit=Decimal("4.3000"),
+        tabela_pit="173/A/NBP/2027", kurs_vat=Decimal("4.3100"), tabela_vat="173/A/NBP/2027",
+        data_kursu=date(2027, 3, 9),
+    )
+    _dekret_zakupu_w_eur(cfg, conn, kor)
+
+    k_korekty = conn.execute(
+        "SELECT k_42, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (kor,)
+    ).fetchone()
+    assert (Decimal(str(k_korekty[0])), Decimal(str(k_korekty[1]))) == (Decimal("-431.00"), Decimal("-99.13"))
+    # Dekret spółki: netto i VAT po kursie VAT (4,3100), a `dekret_kurs_waluty` niesie kurs VAT. Kurs PIT 4,3000
+    # w dekrecie byłby błędem: netto ma tu kurs VAT, bo spółka nie liczy kosztu PIT.
+    kursy = conn.execute(
+        "SELECT k.kurs, k.zrodlo FROM dekret_kurs_waluty AS k JOIN dekret AS d ON d.id = k.dekret_id "
+        "JOIN dokument AS dok ON dok.id = d.dokument_id WHERE dok.encja_id = ?",
+        (kor,),
+    ).fetchall()
+    assert kursy and all(Decimal(str(kurs)) == Decimal("4.3100") and zrodlo == "faktura" for kurs, zrodlo in kursy)
+    # Zapisy w groszach ze znakiem (`zapis.kwota_grosze`). Konto kosztu zakupu zaczyna się od 4 i nosi netto korekty.
+    netto_grosze = conn.execute(
+        "SELECT COALESCE(SUM(z.kwota_grosze), 0) FROM zapis AS z JOIN dekret AS d ON d.id = z.dekret_id "
+        "JOIN dokument AS dok ON dok.id = d.dokument_id "
+        "WHERE dok.encja_id = ? AND dok.encja_typ = 'faktura_zakupu' AND z.konto_numer LIKE '4%'",
+        (kor,),
+    ).fetchone()[0]
+    assert netto_grosze == -43100
 
 
 def test_korekta_walutowa_bez_oryginalu_w_programie_odmawia_przed_dekretem(

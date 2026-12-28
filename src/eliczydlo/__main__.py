@@ -737,6 +737,8 @@ def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
         # Korekta środka trwałego: koszt idzie odpisami, a VAT do rejestru nie wszedł, bo oryginał nie ma wiersza rejestru.
         print("Zaksięgowano korektę bez wpisu KPiR i bez wiersza rejestru VAT.")
         print(wynik.opis_kosztu)
+        if wynik.informacja is not None:
+            print(wynik.informacja)
         conn.close()
         return 0
 
@@ -7824,6 +7826,42 @@ def _polecenie_kurs_uzupelnij_sprzedazy(args: argparse.Namespace) -> int:
     )
     print(f"  netto w złotych dla KPiR: {wynik.netto_pln_kpir} zł")
     print(f"  wpis do KPiR: python -m eliczydlo faktury dokoncz-ksiegowanie --faktura {args.faktura}")
+    return 0
+
+
+def _polecenie_kurs_oryginal_korekty(args: argparse.Namespace) -> int:
+    """`kurs oryginal-korekty --faktura ID --kurs-pit K --tabela-pit T --kurs-vat K --tabela-vat T --data-kursu D`:
+    wpisuje kurs NBP faktury pierwotnej spoza programu dla korekty w walucie. Okno i strona wołają tę samą funkcję
+    (`klienci.polecenia.zapisz_kurs_oryginalu_korekty`). Wszystkie pola wpisuje człowiek, bez wartości domyślnych."""
+    from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = polecenia.zapisz_kurs_oryginalu_korekty(
+            cfg,
+            conn,
+            args.faktura,
+            kontekst=_kontekst(cfg, "kurs oryginal-korekty"),
+            kurs_pit=args.kurs_pit,
+            tabela_pit=args.tabela_pit,
+            kurs_vat=args.kurs_vat,
+            tabela_vat=args.tabela_vat,
+            data_kursu=args.data_kursu,
+        )
+    except (NieprawidloweDaneError, KsiegiError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    wpis = wynik.wpis
+    print(
+        f"Zapisano kurs faktury pierwotnej korekty (id {args.faktura}): PIT {wpis.kurs_pit.replace('.', ',')} "
+        f"({wpis.tabela_pit}), VAT {wpis.kurs_vat.replace('.', ',')} ({wpis.tabela_vat}), dzień {wpis.data_kursu}."
+    )
+    zastapienie = wynik.zdanie_o_zastapieniu
+    if zastapienie is not None:
+        print(zastapienie)
     return 0
 
 
@@ -27087,6 +27125,30 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "ustawy o PIT); domyślnie dziś — tylko dla bieżącego kursu",
     )
 
+    oryginal_parser = kurs_sub.add_parser(
+        "oryginal-korekty",
+        help="kurs NBP faktury pierwotnej spoza programu dla korekty w walucie (KOR, KOR_ROZ); "
+        "wpisuje go człowiek z tabeli NBP, program nie zgaduje",
+    )
+    oryginal_parser.add_argument("--faktura", type=int, required=True, metavar="ID", help="id korekty zakupu w walucie")
+    oryginal_parser.add_argument(
+        "--kurs-pit", required=True, metavar="KURS", help="kurs z tabeli NBP dla kosztu w KPiR, np. 4,3000"
+    )
+    oryginal_parser.add_argument(
+        "--tabela-pit", required=True, metavar="TABELA", help="numer tabeli NBP dla kursu PIT, np. 173/A/NBP/2026"
+    )
+    oryginal_parser.add_argument(
+        "--kurs-vat", required=True, metavar="KURS", help="kurs z tabeli NBP dla VAT, np. 4,3100"
+    )
+    oryginal_parser.add_argument(
+        "--tabela-vat", required=True, metavar="TABELA", help="numer tabeli NBP dla kursu VAT, np. 173/B/NBP/2026"
+    )
+    oryginal_parser.add_argument(
+        "--data-kursu", required=True, metavar="YYYY-MM-DD",
+        help="data tabeli kursu VAT: ostatni dzień roboczy przed powstaniem obowiązku podatkowego (albo przed wystawieniem, "
+        "gdy było wcześniejsze), art. 31a ustawy o VAT; kurs PIT jest z ostatniego dnia roboczego przed wystawieniem"
+    )
+
     gus_parser = kontrahenci_sub.add_parser(
         "sprawdz-gus",
         help="sprawdź NIP w REGON (GUS BIR1): nazwa, adres, REGON; domyślnie środowisko testowe",
@@ -30534,6 +30596,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         return _polecenie_kurs_uzupelnij(args)
     if args.polecenie == "kurs" and getattr(args, "kurs_polecenie", None) == "nbp":
         return _polecenie_kurs_nbp(args)
+    if args.polecenie == "kurs" and getattr(args, "kurs_polecenie", None) == "oryginal-korekty":
+        return _polecenie_kurs_oryginal_korekty(args)
     if args.polecenie == "kontrahenci" and (
         getattr(args, "kontrahenci_polecenie", None) == "sprawdz-gus"
     ):

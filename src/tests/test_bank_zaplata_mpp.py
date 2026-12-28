@@ -956,7 +956,7 @@ def test_naprawa_braku_oryginalu_podaje_numer_i_id_faktury_pierwotnej(conn, tmp_
 
 def _wstaw_korekte_eur_bez_oryginalu(conn, tmp_path, *, nr_ksef_oryginalu: str) -> int:
     """Korekta KOR w EUR z XML wskazującym `nr_ksef_oryginalu`, którego program nie zna."""
-    sciezka = tmp_path / "kor-n8.xml"
+    sciezka = tmp_path / "kor-brak.xml"
     sciezka.write_text(
         f'<?xml version="1.0" encoding="UTF-8"?>\n<Faktura xmlns="{_NS["f"]}"><Fa><RodzajFaktury>KOR</RodzajFaktury>'
         f"<DaneFaKorygowanej><NrKSeFFaKorygowanej>{nr_ksef_oryginalu}</NrKSeFFaKorygowanej></DaneFaKorygowanej>"

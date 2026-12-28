@@ -489,6 +489,52 @@ def uzupelnij_kurs(
     return odpowiedz_operacji(request, "Uzupełnienie kursu", wynik, stan)
 
 
+@router.post("/faktury-zakup/{faktura_id}/kurs-oryginalu")
+def zapisz_kurs_oryginalu(
+    request: Request,
+    faktura_id: int,
+    token_operacji: str = Form(""),
+    kurs_pit: str = Form(""),
+    tabela_pit: str = Form(""),
+    kurs_vat: str = Form(""),
+    tabela_vat: str = Form(""),
+    data_kursu: str = Form(""),
+) -> Response:
+    """Kurs NBP faktury pierwotnej spoza programu dla korekty w walucie (ta sama funkcja co CLI
+    `kurs oryginal-korekty`). Wszystkie pola wpisuje człowiek. Pusta wartość to odmowa z powodem, a nie wartość domyślna."""
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            wynik_kursu = polecenia.zapisz_kurs_oryginalu_korekty(
+                kon.cfg,
+                kon.conn,
+                faktura_id,
+                kontekst=kon.kontekst(f"strona: kurs faktury pierwotnej korekty id {faktura_id}"),
+                kurs_pit=kurs_pit,
+                tabela_pit=tabela_pit,
+                kurs_vat=kurs_vat,
+                tabela_vat=tabela_vat,
+                data_kursu=data_kursu,
+            )
+            wpis = wynik_kursu.wpis
+            zdanie = wynik_kursu.zdanie_o_zastapieniu
+            return {
+                "wynik": f"Zapisano kurs faktury pierwotnej: PIT {wpis.kurs_pit}, VAT {wpis.kurs_vat} "
+                f"(tabela {wpis.tabela_vat}), dzień {wpis.data_kursu}."
+                + (f" {zdanie}" if zdanie is not None else ""),
+            }
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            f"zakup_kurs_oryginalu:{faktura_id}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
+    return odpowiedz_operacji(request, "Kurs faktury pierwotnej", wynik, stan)
+
+
 @router.post("/faktury-zakup/zagraniczna")
 def dodaj_zagraniczna(
     request: Request,
@@ -1365,6 +1411,8 @@ def szczegoly(request: Request, faktura_id: int) -> Response:
             # Ręczny wpis zapisuje kurs PIT; gdy ten jest, zostaje tylko pobranie z NBP.
             "tylko_nbp": w.kurs_nbp is not None,
             "kurs_nbp": w.kurs_nbp or "",
+            # Korekta w walucie bez faktury pierwotnej w programie: kurs wpisuje człowiek (`kurs oryginal-korekty`).
+            "formularz_kursu": polecenia.formularz_kursu_oryginalu(kon.conn, faktura_id),
         }
         ksiegi_handlowe = dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg)
         kpir = dostepny(TOR_KPIR, kon.cfg)
@@ -1409,6 +1457,7 @@ def szczegoly(request: Request, faktura_id: int) -> Response:
             "token_zaplata_kasowa": operacje.nowy_token(),
             "token_podziel_korekte": operacje.nowy_token(),
             "token_kurs": operacje.nowy_token(),
+            "token_kurs_oryginalu": operacje.nowy_token(),
             "token_kurs_nbp": operacje.nowy_token(),
         },
     )
@@ -1511,7 +1560,10 @@ def _opis_zaksiegowania(wynik: Any) -> str:
     if wynik.wpis_id is None and wynik.rejestr_vat_id is None and wynik.opis_kosztu is None:
         return "Sprzedawca testowy (api-test) — faktura NIE została zaksięgowana."
     if wynik.wpis_id is None and wynik.rejestr_vat_id is None:
-        return f"Zaksięgowano korektę bez wpisu KPiR i bez wiersza rejestru VAT. {wynik.opis_kosztu}"
+        zdanie = f"Zaksięgowano korektę bez wpisu KPiR i bez wiersza rejestru VAT. {wynik.opis_kosztu}"
+        if wynik.informacja is not None:
+            zdanie += f" {wynik.informacja}"
+        return zdanie
     if wynik.wpis_id is None:
         # Korekta tylko VAT zmienia okres odliczenia, więc zdanie o złożonym JPK idzie na stronę tak samo jak przy wpisie.
         zdanie = f"Zaksięgowano korektę tylko w VAT: rejestr VAT id={wynik.rejestr_vat_id}, bez wpisu KPiR. {wynik.opis_kosztu}"
