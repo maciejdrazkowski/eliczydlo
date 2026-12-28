@@ -416,10 +416,14 @@ MAPA: dict[str, Wpis] = {
     # Kartoteka płacowa (`/kartoteka-placowa/podstawa-etatu-zamknij`) woła tę samą funkcję; jej test HTTP też ma
     # `@pokrywa_mutacje`, a mapa trzyma jeden ekran na funkcję.
     "zamknij_podstawe_etatu": Wpis("profile_ubezpieczeniowe", "5"),
+    "popraw_podstawe_etatu": Wpis("profile_ubezpieczeniowe", "5"),
+    "usun_podstawe_etatu": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_skladke_reczna": Wpis("profile_ubezpieczeniowe", "5"),
     "zamknij_okres_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
+    "usun_okres_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
     "dezaktywuj_osobe_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
     "przywroc_osobe_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
+    "popraw_osobe_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
     "popraw_podstawe_okresu": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_podstawe_mzp": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_ulge_skladkowa": Wpis("profile_ubezpieczeniowe", "5"),
@@ -650,6 +654,8 @@ BEZ_STRONY: dict[str, str] = {
     "zapisz_daty_interpretacji": "trasa w F23",
     "zaloz_podmiot": "strona nie zakłada podmiotów; centrum pokazuje procedurę `podmiot zaloz`, okno startu zakłada przez adapter",
     "dodaj_regule_konta": "regułę zapisuje przyjęcie paczki, a listę obsługuje CLI",
+    "zapisz_odpowiedz_sytuacji": "strona nie ma jeszcze ekranu sytuacji; zapis idzie przez `sytuacje odpowiedz`",
+    "zapisz_decyzje_sytuacji": "strona nie ma jeszcze ekranu sytuacji; zapis idzie przez `sytuacje wybierz|odloz|nie-dotyczy|zakoncz`",
     "usun_regule_konta": "regułę zapisuje przyjęcie paczki, a listę obsługuje CLI",
 }
 
