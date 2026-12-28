@@ -669,3 +669,38 @@ def test_usuniecie_okresu_wspolnika_z_wplata_w_miesiacu_bez_potwierdzenia_odmawi
     )
     conn.commit()
     assert conn.execute("SELECT COUNT(*) FROM okres_wspolnika").fetchone()[0] == 0
+
+
+def test_przesuniecie_poczatku_w_rozliczonym_miesiacu_odmawia_bez_potwierdzenia(tmp_path, conn, kontekst):
+    """Okres wspólnika od 10.03.2026 bez końca, DRA za marzec 2026 złożona. Przesunięcie początku na 20.03.2026 zmienia
+    dni marca objęte okresem z 22 (10.–31.) na 12 (20.–31.). Miesiąc dalej jest częściowo objęty, więc sam stan
+    miesiąca się nie zmienia, a liczba dni tak. Bez potwierdzenia odmowa z kodem i okres zostaje od 10.03.
+    Z potwierdzeniem zapis i uwaga o korekcie marca."""
+    _wlasciciel(conn)
+    okres_id = podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2026, 3, 10), obowiazuje_do=None)
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="zus_dra", rodzaj="ZUS DRA", okres="2026-03", zlozono="2026-04-10 10:00"
+    )
+    conn.commit()
+    cfg = _cfg(tmp_path, forma="jdg")
+
+    with pytest.raises(NieprawidloweDaneError) as odmowa:
+        uslugi_podatki.popraw_okres_wspolnika(
+            cfg, conn, kontekst=kontekst, okres_id=okres_id, obowiazuje_od_tekst="2026-03-20", obowiazuje_do_tekst=""
+        )
+    assert odmowa.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
+    assert "2026-03" in str(odmowa.value)
+    assert conn.execute("SELECT obowiazuje_od FROM okres_wspolnika WHERE id = ?", (okres_id,)).fetchone()[0] == "2026-03-10"
+
+    wynik_id, uwagi = uslugi_podatki.popraw_okres_wspolnika(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        okres_id=okres_id,
+        obowiazuje_od_tekst="2026-03-20",
+        obowiazuje_do_tekst="",
+        potwierdzam_korekte_dra=True,
+    )
+    conn.commit()
+    assert wynik_id == okres_id
+    assert uwagi == ("Za miesiące 2026-03 trzeba złożyć korektę DRA; program jej nie składa.",)

@@ -515,7 +515,7 @@ def test_zapisz_kod_w_wykazie_nazwa_zgodna_bez_ostrzezenia(repo, capsys):
     )
 
     assert kod == 0
-    # Start 1.01.2026, profil od 1.09.2026: nazwa zgodna z wykazem, więc jedynym ostrzeżeniem jest luka (Y08-24).
+    # Start 1.01.2026, profil od 1.09.2026: nazwa zgodna z wykazem, więc jedynym ostrzeżeniem jest luka.
     wyjscie = capsys.readouterr().out
     assert "naprawdę ten sam urząd" not in wyjscie
     assert "Najwcześniejszy profil zaczyna się 2026-09-01" in wyjscie
@@ -537,7 +537,7 @@ def test_zapisz_kod_spoza_wykazu_bez_ostrzezenia_bo_nie_bylo_czego_sprawdzic(rep
     )
 
     assert kod == 0
-    # Kod spoza wykazu nie daje ostrzeżenia o nazwie. Jedynym ostrzeżeniem jest luka przed profilem od 1.09.2026 (Y08-24).
+    # Kod spoza wykazu nie daje ostrzeżenia o nazwie. Jedynym ostrzeżeniem jest luka przed profilem od 1.09.2026.
     wyjscie = capsys.readouterr().out
     assert "naprawdę ten sam urząd" not in wyjscie
     assert "Najwcześniejszy profil zaczyna się 2026-09-01" in wyjscie

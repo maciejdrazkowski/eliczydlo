@@ -153,3 +153,27 @@ def test_profil_od_startu_dopisany_przed_pozniejszym_profilem_dostaje_koniec(con
 
     wynik = deklaracja.wylicz_narastajaco(conn, "2026-04", "2026-04", od_dzialalnosci=START_Z_DATA_PROFILU)
     assert wynik.skladka_zdrowotna == MINIMUM_2026
+
+
+def test_profil_od_startu_z_wczesniejszym_profilem_nie_zmienia_formy_w_srodku_roku(conn: sqlite3.Connection):
+    """Profil liniowy 15.03–31.03.2026, profil skali od 1.09.2026 bez końca. Dopisany profil skali od 1.04.2026 nie jest
+    najwcześniejszy, więc nie dostaje końca 31.08.2026: zmiana formy w kwietniu byłaby poza 1 stycznia. Zapis odmawia
+    nakładania i kartoteka zostaje dwa profile.
+    Liczby: start 15.03.2026, dwa profile przed zapisem, po odmowie dalej dwa."""
+    _profil(conn, obowiazuje_od=START_Z_DATA_PROFILU, obowiazuje_do=date(2026, 3, 31), forma_opodatkowania="liniowy")
+    _profil(conn, obowiazuje_od=date(2026, 9, 1), forma_opodatkowania="skala")
+
+    with pytest.raises((PodatkiError, sqlite3.IntegrityError)):
+        _profil(
+            conn,
+            obowiazuje_od=date(2026, 4, 1),
+            forma_opodatkowania="skala",
+            od_dzialalnosci=START_Z_DATA_PROFILU,
+        )
+    conn.rollback()
+
+    profile = sorted(podatki_profil.lista(conn), key=lambda p: p.obowiazuje_od)
+    assert [(p.obowiazuje_od, p.obowiazuje_do, p.forma_opodatkowania) for p in profile] == [
+        (START_Z_DATA_PROFILU, date(2026, 3, 31), "liniowy"),
+        (date(2026, 9, 1), None, "skala"),
+    ]
