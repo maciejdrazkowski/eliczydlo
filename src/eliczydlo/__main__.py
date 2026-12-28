@@ -3424,6 +3424,7 @@ def _polecenie_cit_zaliczka(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     wynik = uslugi_cit.zaliczka(cfg, conn, okres_id=args.okres, miesiac=args.miesiac)
+    miesiace = uslugi_cit.miesiace_do_zaksiegowania(conn, okres_id=args.okres, miesiac=args.miesiac)
     conn.close()
 
     print(
@@ -3451,7 +3452,7 @@ def _polecenie_cit_zaliczka(args: argparse.Namespace) -> int:
     print(f"  DO ZAPŁATY: {formatuj_kwote(wynik.do_zaplaty)}")
     print(
         "  Miesiące z planem bez odpisu w księgach (nie wchodzą do dochodu, dopóki nie są zaksięgowane): "
-        + (", ".join(wynik.miesiace_do_zaksiegowania) or "brak")
+        + (", ".join(miesiace) or "brak")
     )
     print(f"  Wersja reguł CIT: {wynik.wersja_regul}")
     return 0
@@ -4933,7 +4934,10 @@ def _polecenie_podatki_profil_zaplanuj_zmiane(args: argparse.Namespace) -> int:
         return 1
     print(
         f"Zaplanowano zmianę profilu, obowiązuje od {args.od}. "
-        "Zakończone miesiące nie są przeliczane wstecz; zmiana formy od 1 stycznia przestawia też profile tego roku."
+        "Data wsteczna przelicza od tej daty rozliczenia, także miesiące, za które nie złożono pliku. "
+        "Po złożonym zeznaniu rocznym program odmawia zmiany. Po złożonym JPK odmawia zmiany statusu VAT, częstotliwości, "
+        "urzędu i pozostałych danych, a sama zmiana formy albo sposobu zaliczek przechodzi. Po złożonej DRA zmiana formy "
+        "wymaga korekty DRA. Zmiana formy od 1 stycznia przestawia też profile tego roku."
     )
     for zdanie in wynik.zmiany:
         print(f"  {zdanie}")
@@ -13585,7 +13589,8 @@ def _polecenie_bank_rachunek_lista(args: argparse.Namespace) -> int:
         print(f"      {szczegoly}")
         biala_lista = f"biała lista: {w.biala_lista_status}"
         if w.biala_lista_data:
-            biala_lista += f" ({w.biala_lista_data.isoformat()})"
+            dopisek = "błąd zapytania, " if w.biala_lista_status == "niesprawdzony" else ""
+            biala_lista += f" ({dopisek}{w.biala_lista_data.isoformat()})"
         print(f"      NIP właściciela: {w.wlasciciel_nip or '(nieznany)'} | {biala_lista}")
 
     return 0
