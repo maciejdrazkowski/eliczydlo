@@ -3564,11 +3564,14 @@ def _pozycja_ksef(conn: sqlite3.Connection, okres: str) -> PozycjaWysylki:
     else:
         # Etapy liczą się ze stanu faktur sprzedaży okresu, nie z samego braku prób: brak prób przy
         # fakturach niewysłanych albo odrzuconych nie znaczy, że KSeF je przyjął.
+        # Odrzucona faktura, za którą jest już zastępcza (`zastepuje_fakture_id`), nie liczy się jako błąd wysyłki.
         statusy = [
             r[0]
             for r in conn.execute(
-                "SELECT status FROM faktura_sprzedazy "
-                "WHERE data_wystawienia IS NULL OR substr(data_wystawienia, 1, 7) = ?",
+                "SELECT f.status FROM faktura_sprzedazy AS f "
+                "WHERE (f.data_wystawienia IS NULL OR substr(f.data_wystawienia, 1, 7) = ?) "
+                "AND NOT (f.status = 'odrzucona' AND EXISTS ("
+                "SELECT 1 FROM faktura_sprzedazy AS z WHERE z.zastepuje_fakture_id = f.id))",
                 (okres,),
             ).fetchall()
         ]
