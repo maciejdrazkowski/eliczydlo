@@ -133,7 +133,15 @@ class WidokKarty:
     stan_prawny_na: date
     kod_stanu: str
     stan_kodu: str
+    #: Wiersze tabeli z liczenia `RODZAJE_TABEL`, najwyżej `MAKS_WIERSZY_TABELI`, z kwotą przed tymi bez kwoty.
+    tabela: tuple[sl.WierszTabeli, ...] = ()
+    zalozenia_tabeli: str = ""
+    #: Pytania o fakty tabeli z obecną odpowiedzią albo pustym napisem. Zostają po odpowiedzi, żeby dało się wpisać inną kwotę.
+    pytania_tabeli: tuple[tuple[ks.Pytanie, str], ...] = ()
     decyzja: DecyzjaSprawy | None = None
+
+
+MAKS_WIERSZY_TABELI = 6
 
 
 def dzien_tekst(dzien: date) -> str:
@@ -701,7 +709,14 @@ def _tekst_brak_sygnalu(dzisiaj: date) -> str:
     return f"Tej sytuacji nie ma na dzień {dzien_tekst(dzisiaj)}. Możliwe, że sprawa jest już załatwiona albo dane się zmieniły."
 
 
-def otworz(cfg: Konfiguracja, conn: sqlite3.Connection, *, kod: str, klucz: str, dzisiaj: date) -> WidokKarty:
+def otworz(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kod: str,
+    klucz: str,
+    dzisiaj: date,
+) -> WidokKarty:
     """Widok karty dla jednej sytuacji. Bez odpowiedzi człowieka wyjścia, które od nich zależzą, nie są możliwe.
 
     Najpierw szuka się trafienia po kluczu, potem ocenia forma i VAT dnia tego trafienia (`dzien_oceny`): ta sama reguła,
@@ -762,19 +777,41 @@ def otworz(cfg: Konfiguracja, conn: sqlite3.Connection, *, kod: str, klucz: str,
     widoki.sort(key=lambda w: KOLEJNOSC_WYJSC[w.stan])
     pytania = sw.pytania_do_zadania(karta, wyniki_warunkow, odpowiedzi, frozenset(wstrzymane))
     uzyte_w_liczeniach = {wartosc for liczenie in karta.liczenia for _, wartosc in liczenie.parametry}
-    do_policzenia = tuple(p for p in karta.pytania if p.fakt in uzyte_w_liczeniach)
-    liczby = tuple((liczenie.etykieta, sl.napis(wyniki[liczenie.nazwa], z_powodem=True)) for liczenie in karta.liczenia)
+    wiersze_tabeli: tuple[sl.WierszTabeli, ...] = ()
+    zalozenia_tabeli = ""
+    pytania_tabeli: tuple[tuple[ks.Pytanie, str], ...] = ()
+    fakty_tabeli: frozenset[str] = frozenset()
+    for liczenie_tabeli in karta.liczenia:
+        if liczenie_tabeli.rodzaj not in ks.RODZAJE_TABEL:
+            continue
+        wynik_tabeli = wyniki[liczenie_tabeli.nazwa]
+        wiersze_tabeli = wynik_tabeli.wiersze[:MAKS_WIERSZY_TABELI]
+        zalozenia_tabeli = wynik_tabeli.zalozenia
+        fakty_tabeli = frozenset(wartosc for _, wartosc in liczenie_tabeli.parametry)
+        pytania_tabeli = tuple((p, odpowiedzi.get(p.fakt, "")) for p in karta.pytania if p.fakt in fakty_tabeli)
+        break
+    do_policzenia = tuple(p for p in karta.pytania if p.fakt in uzyte_w_liczeniach and p.fakt not in fakty_tabeli)
+    # Udana tabela idzie do widoku jako wiersze, a nie jako jedna kwota: w Liczbach zostają kwoty i odmowy z powodem.
+    liczby = tuple(
+        (liczenie.etykieta, sl.napis(wyniki[liczenie.nazwa], z_powodem=True))
+        for liczenie in karta.liczenia
+        if not (liczenie.rodzaj in ks.RODZAJE_TABEL and wyniki[liczenie.nazwa].wiersze)
+    )
     tekst_najpierw, tekst_ile, tekst_do_kiedy = _najpierw_tekst(karta, trafienie)
-    stan_dane = {
+    kwoty_stanu = {liczenie.etykieta: _kwota_tekst(wyniki[liczenie.nazwa]) for liczenie in karta.liczenia}
+    kwoty_stanu.update({f"tabela: {wiersz.nazwa}": wiersz.na_reke for wiersz in wiersze_tabeli})
+    stan_dane: dict[str, object] = {
         "karta": karta.kod,
         "klucz": klucz,
         "dzien": dzisiaj.isoformat(),
         "sprawdzono": karta.sprawdzono.isoformat(),
         "fakty": fakty,
         "warunki": {w.tekst: w.stan for ws in wyniki_warunkow.values() for w in ws},
-        "kwoty": {liczenie.etykieta: _kwota_tekst(wyniki[liczenie.nazwa]) for liczenie in karta.liczenia},
+        "kwoty": kwoty_stanu,
         "decyzja_id": None if decyzja is None else decyzja.id,
     }
+    if pytania_tabeli:
+        stan_dane["odpowiedzi_tabeli"] = {p.fakt: odpowiedz for p, odpowiedz in pytania_tabeli}
     stan_kodu = json.dumps(stan_dane, sort_keys=True, ensure_ascii=False)
     return WidokKarty(
         kod=karta.kod,
@@ -800,6 +837,9 @@ def otworz(cfg: Konfiguracja, conn: sqlite3.Connection, *, kod: str, klucz: str,
         stan_prawny_na=karta.sprawdzono,
         kod_stanu=plan_zmiany.kod_planu(json.loads(stan_kodu)),
         stan_kodu=stan_kodu,
+        tabela=wiersze_tabeli,
+        zalozenia_tabeli=zalozenia_tabeli,
+        pytania_tabeli=pytania_tabeli,
         decyzja=decyzja,
     )
 
