@@ -1686,3 +1686,82 @@ def test_sprzeczne_odpowiedzi_pelnoletnie_w_grupie_odmawiaja():
             dochod_podatnika=Decimal("30000.00"), dochod_malzonka=Decimal("30000.00"),
         )
     assert blad.value.kod == "podatki.ulga_dziecko_wpisy_sprzeczne"
+
+
+def test_prog_zerujacy_ulge_dodaje_uwage_o_pelnoletnim_uczacym_sie():
+    """Jedno dziecko małoletnie (ur. 1.05.2015), 12 miesięcy, bez małżonka, dochód 60 000,00 zł, podatnik nie wychowuje
+    samotnie (`False`). Próg 56 000 zł jest przekroczony, więc ulga na jedno dziecko przepada: zamiast 92,67 zł × 12 =
+    1 112,04 zł wychodzi 0,00 zł. Wynik niesie uwagę o pełnoletnim dziecku (art. 27f ust. 6). Przed poprawką
+    `UlgaNaDzieci` nie miał pola `uwaga`, więc asercja na atrybucie padała na AttributeError."""
+    ulga = pit36_ulgi.ulga_na_dzieci(
+        (_dziecko(samotnie_wychowuje=False),),
+        rok=2026,
+        malzonek_wpisany=False,
+        dochod_podatnika=Decimal("60000.00"),
+        dochod_malzonka=Decimal("0"),
+    )
+    assert ulga.przysluguje_podatnik == Decimal("0")
+    assert "art. 27f ust. 6" in ulga.uwaga
+
+
+def test_wydruk_zeznania_pokazuje_uwagi_ulgi():
+    """Wydruk kontrolny PIT-36 wypisuje uwagi z ulgi na dzieci (ustalenie: pole `uwagi` na zeznaniu). Kwoty wejściowe
+    są dowolne, bo test sprawdza tylko, że tekst uwagi trafia na wydruk. Przed poprawką `ZeznaniePit36Xml` nie miał
+    pola `uwagi`, więc konstruktor rzucał TypeError."""
+    from pathlib import Path
+
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    wynik = uslugi_podatki.ZeznaniePit36Xml(
+        rok=2026,
+        sciezka=Path("2026-pit36.xml"),
+        sposob_rozliczenia=1,
+        podatek_nalezny=Decimal("9000"),
+        podatek_do_zaplaty=Decimal("9000"),
+        nadplata=Decimal("0"),
+        dodatkowy_zwrot=Decimal("0"),
+        zalacznik_pit_o=False,
+        sha256="0" * 64,
+        uwagi=("Próg dochodu zeruje ulgę na jedno dziecko.",),
+    )
+    assert "Próg dochodu zeruje ulgę na jedno dziecko." in uslugi_podatki.wydruk_zeznania_pit36(wynik)
+
+
+def test_pelnoletnie_z_tekstu_przyjmuje_trzy_odpowiedzi_i_brak():
+    """`nie` daje 0, `pkt2` daje 2, `pkt3` daje 3 (zbiór z CHECK w migracji 0508). Pusty tekst to brak odpowiedzi
+    (`None`), a nie „nie”. Odpowiedź spoza zbioru to odmowa. Przed poprawką funkcji nie było."""
+    assert pit36_ulgi.pelnoletnie_z_tekstu("nie") == 0
+    assert pit36_ulgi.pelnoletnie_z_tekstu("pkt2") == 2
+    assert pit36_ulgi.pelnoletnie_z_tekstu("pkt3") == 3
+    assert pit36_ulgi.pelnoletnie_z_tekstu("  ") is None
+    with pytest.raises(PodatkiError, match="nie, pkt2 albo pkt3"):
+        pit36_ulgi.pelnoletnie_z_tekstu("tak")
+
+
+def test_dziecko_z_odpowiedzia_pkt3_wraca_z_wczytaj(conn):
+    """Dziecko urodzone 15.07.2001, 7 miesięcy ulgi (styczeń–lipiec 2026, przed 25. urodzinami w lipcu), odpowiedź
+    `pkt3` zapisana jako 3. `wczytaj` ma zwrócić tę samą wartość. Przed poprawką kolumny nie było."""
+    pit36_ulgi.dodaj_dziecko(
+        conn,
+        2026,
+        imie="Anna",
+        nazwisko="Testowa",
+        data_urodzenia="2001-07-15",
+        pesel=None,
+        miesiace=7,
+        odlicza="podatnik",
+        pelnoletnie_ust6=3,
+    )
+    (dziecko,) = pit36_ulgi.wczytaj(conn, 2026).dzieci
+    assert dziecko.pelnoletnie_ust6 == 3
+
+
+def test_migracja_odrzuca_odpowiedz_spoza_zbioru(conn):
+    """Kolumna `pelnoletnie_ust6` (migracja 0508) przyjmuje tylko 0, 2, 3 albo NULL. Wartość 1 to błąd bazy.
+    Przed migracją kolumny nie było, więc UPDATE padał na braku kolumny."""
+    conn.execute(
+        "INSERT INTO zeznanie_pit36_dziecko (rok, imie, nazwisko, data_urodzenia, miesiace, odlicza) "
+        "VALUES (2026, 'Jan', 'Testowy', '2008-06-10', 6, 'podatnik')"
+    )
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("UPDATE zeznanie_pit36_dziecko SET pelnoletnie_ust6 = 1")

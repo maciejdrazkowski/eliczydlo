@@ -326,3 +326,29 @@ def test_rodzaj_darowizny_odbudowy_ma_ustawowy_zakres(klient, csrf_sesji):
 
     assert 'value="odbudowy">odbudowa Pałacu Saskiego, Pałacu Brühla i kamienic przy Królewskiej</option>' in tekst
     assert "odbudowy zabytków" not in tekst
+
+
+def test_formularz_dziecka_zapisuje_odpowiedz_pelnoletniego(klient, csrf_sesji, baza_ksiegowa):
+    """Formularz ulgi z polem `pelnoletnie_ust6=pkt3` zapisuje 3. Dziecko urodzone 15.07.2001, 7 miesięcy ulgi
+    (styczeń–lipiec 2026, do 25. urodzin). Przed poprawką formularz nie znał tego pola."""
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/podatki/pit36-xml/ulga",
+        rodzaj="dziecko",
+        rok=ROK,
+        imie="Anna",
+        nazwisko="Testowa",
+        data_urodzenia="2001-07-15",
+        pesel="",
+        miesiace="7",
+        odlicza="podatnik",
+        samotnie_wychowuje="",
+        ma_orzeczenie="",
+        pelnoletnie_ust6="pkt3",
+    )
+    assert odp.status_code == 200, odp.text
+    wartosc = baza_ksiegowa.execute(
+        "SELECT pelnoletnie_ust6 FROM zeznanie_pit36_dziecko WHERE rok = ?", (int(ROK),)
+    ).fetchone()[0]
+    assert wartosc == 3
