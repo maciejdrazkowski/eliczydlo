@@ -1395,6 +1395,16 @@ def _okres_oryginalu_korekty(conn: sqlite3.Connection, numer: str, numery: list[
     return okresy.pop()
 
 
+def _dolacz_zdanie_o_wpisie(conn: sqlite3.Connection, faktura_zakupu_id: int, informacja: str | None) -> str | None:
+    """Dokleja do informacji wyniku zdanie o wpisie człowieka różniącym się od kursu z programu. Dziennik zapisuje je
+    model; tutaj tylko trafia do wyniku, tak jak ostrzeżenie o okresie."""
+    rozbieznosc = rv_model.rozbieznosc_wpisu_z_programem(conn, faktura_zakupu_id)
+    if rozbieznosc is None:
+        return informacja
+    zdanie = rozbieznosc[0]
+    return zdanie if informacja is None else f"{informacja} {zdanie}"
+
+
 def _zasil_rejestr_vat(
     conn: sqlite3.Connection,
     faktura_zakupu_id: int,
@@ -1612,8 +1622,12 @@ def zaksieguj_zakup_i_eksportuj(
                 opis_kosztu=OPIS_KOREKTY_SRODKA_TRWALEGO if srodkiem else OPIS_KOREKTY_TYLKO_VAT,
                 # Korekta tylko VAT zmienia okres odliczenia jak zwykły zakup, więc zdanie o JPK idzie tą samą drogą.
                 # Bez wiersza rejestru nie ma okresu, którego zdanie dotyczy.
-                informacja=None if rv_id is None else rv_model.ostrzezenie_okresu_zakupu(
-                    conn, faktura_zakupu_id, wysylka_z_programu=placi_pit_osoby_fizycznej(cfg)
+                informacja=_dolacz_zdanie_o_wpisie(
+                    conn,
+                    faktura_zakupu_id,
+                    None if rv_id is None else rv_model.ostrzezenie_okresu_zakupu(
+                        conn, faktura_zakupu_id, wysylka_z_programu=placi_pit_osoby_fizycznej(cfg)
+                    ),
                 ),
             )
         # Gałąź z decyzją zwraca odmowę wyżej, gdy wpisu KPiR nie ma, więc tutaj wynik księgowania jest.
@@ -1660,6 +1674,7 @@ def zaksieguj_zakup_i_eksportuj(
         )
         if blad_progu is not None:
             informacja = blad_progu if informacja is None else f"{informacja} {blad_progu}"
+        informacja = _dolacz_zdanie_o_wpisie(conn, faktura_zakupu_id, informacja)
         return WynikZaksiegowaniaZakupu(
             wpis_id=ksiegowanie.wpis_id,
             faktura_zakupu_id=faktura_zakupu_id,

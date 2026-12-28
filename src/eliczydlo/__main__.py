@@ -26728,7 +26728,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--tabela-vat", required=True, metavar="TABELA", help="numer tabeli NBP dla kursu VAT, np. 173/B/NBP/2026"
     )
     oryginal_parser.add_argument(
-        "--data-kursu", required=True, metavar="YYYY-MM-DD", help="data publikacji tabeli NBP z kursami"
+        "--data-kursu", required=True, metavar="YYYY-MM-DD",
+        help="data tabeli kursu VAT: ostatni dzień roboczy przed powstaniem obowiązku podatkowego (albo przed wystawieniem, "
+        "gdy było wcześniejsze), art. 31a ustawy o VAT; kurs PIT jest z ostatniego dnia roboczego przed wystawieniem"
     )
 
     gus_parser = kontrahenci_sub.add_parser(

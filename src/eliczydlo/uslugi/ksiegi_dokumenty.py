@@ -1063,6 +1063,13 @@ def _kurs_zakupu_w_walucie(
     )
 
 
+def _zdanie_rozbieznosci_z_ostrzezeniem(zdanie: str | None, ostrzezenie: str | None) -> str | None:
+    """Zdanie o wpisie człowieka różnym od kursu z programu i ostrzeżenie o okresie w jednej informacji wyniku."""
+    if zdanie is None:
+        return ostrzezenie
+    return zdanie if ostrzezenie is None else f"{zdanie} {ostrzezenie}"
+
+
 def _kurs_korekty_z_wpisu(wpisany: rv_model.KursOryginaluWpisany, waluta: str) -> KursDekretu:
     """Kurs VAT faktury pierwotnej spoza programu, wpisany przez człowieka. Dekret bierze go tak jak kurs z
     dekretu oryginalnego, a zródłem jest `faktura`, bo `dekret_kurs_waluty` zna tylko `faktura` i `nbp`."""
@@ -1612,6 +1619,7 @@ def zadekretuj_fakture_zakupu(
         data_operacji = data_wystawienia
     kurs: KursDekretu | None = None
     korekta_z_oryginalem = False
+    zdanie_rozbieznosci: str | None = None
     if str(faktura["waluta"]) != "PLN":
         # Kurs bierze się z dnia operacji, także gdy dekret idzie datą wystawienia: przesunięcie zmienia tylko
         # dzień zapisu, a dzień kursu zostaje ten sam.
@@ -1722,6 +1730,8 @@ def zadekretuj_fakture_zakupu(
             if korekta_z_oryginalem and kurs is not None:
                 # Kurs dekretu oryginału zostaje na korekcie przed zapisem rejestru VAT (migracja 0501): koszt i VAT z tej
                 # korekty idą z jednego kursu. Kursu VAT oryginału spółka nie liczy.
+                # Wpis człowieka, który różni się od kursu z programu, ustępuje: zdanie idzie do dziennika.
+                zdanie_rozbieznosci = rv_model.zapisz_rozbieznosc_wpisu_z_programem(conn, faktura_id)
                 rv_model.zapisz_kurs_korekty(
                     conn,
                     faktura_id,
@@ -1753,7 +1763,10 @@ def zadekretuj_fakture_zakupu(
         rejestr_vat_id=rejestr_vat_id,
         kurs=kurs,
         # Tor ksiąg handlowych: spółka nie ma danych autoryzujących, więc JPK idzie poza program.
-        informacja=rv_model.ostrzezenie_okresu_zakupu(conn, faktura_id, wysylka_z_programu=False),
+        informacja=_zdanie_rozbieznosci_z_ostrzezeniem(
+            zdanie_rozbieznosci,
+            rv_model.ostrzezenie_okresu_zakupu(conn, faktura_id, wysylka_z_programu=False),
+        ),
     )
 
 

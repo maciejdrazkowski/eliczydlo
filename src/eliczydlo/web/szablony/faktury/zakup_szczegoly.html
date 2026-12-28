@@ -45,7 +45,7 @@
 {% if f.kurs_oryginalu_potrzebny %}
 <section>
 <h3>Kurs faktury pierwotnej</h3>
-<p class="przytlumiony">Korekta przelicza się po kursie faktury pierwotnej, której nie ma w programie. Wpisz kurs z tabeli NBP z dnia tej faktury. Program nie zgaduje kursu i nie pobiera go z sieci. Pole nie ma wartości domyślnej.</p>
+<p class="przytlumiony">Korekta przelicza się po kursie faktury pierwotnej, której nie ma w programie. Kurs PIT: tabela z ostatniego dnia roboczego przed wystawieniem faktury pierwotnej. Kurs VAT: tabela z ostatniego dnia roboczego przed powstaniem obowiązku podatkowego (albo przed wystawieniem, gdy było wcześniejsze). Program nie zgaduje kursu i nie pobiera go z sieci. Pole nie ma wartości domyślnej.</p>
 <form method="post" action="/faktury-zakup/{{ f.id }}/kurs-oryginalu" hx-post="/faktury-zakup/{{ f.id }}/kurs-oryginalu" hx-target="#wynik-kurs-oryginalu">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_kurs_oryginalu }}">
@@ -57,7 +57,7 @@
     <input type="text" id="oryg_kurs_vat" name="kurs_vat" inputmode="decimal" required>
     <label for="oryg_tabela_vat">Tabela NBP kursu VAT (np. 173/B/NBP/2026)</label>
     <input type="text" id="oryg_tabela_vat" name="tabela_vat" required>
-    <label for="oryg_data_kursu">Data publikacji tabeli NBP (RRRR-MM-DD)</label>
+    <label for="oryg_data_kursu">Data tabeli kursu VAT (RRRR-MM-DD)</label>
     <input type="text" id="oryg_data_kursu" name="data_kursu" required>
     <button type="submit">Zapisz kurs faktury pierwotnej</button>
 </form>

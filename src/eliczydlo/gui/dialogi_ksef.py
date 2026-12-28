@@ -1011,7 +1011,9 @@ class ZapiszKursOryginaluKorektyDialog(QDialog):
         uklad.addWidget(
             QLabel(
                 f"Korekta {wiersz.numer_faktury} w walucie {wiersz.waluta} przelicza się po kursie faktury "
-                "pierwotnej, której nie ma w programie. Wpisz kurs z tabeli NBP z dnia tej faktury. "
+                "pierwotnej, której nie ma w programie. Kurs PIT: tabela z ostatniego dnia roboczego przed wystawieniem faktury "
+                "pierwotnej. Kurs VAT: tabela z ostatniego dnia roboczego przed powstaniem obowiązku podatkowego (albo przed "
+                "wystawieniem, gdy było wcześniejsze). "
                 "Program nie zgaduje kursu i nie pobiera go z sieci."
             )
         )
@@ -1025,12 +1027,12 @@ class ZapiszKursOryginaluKorektyDialog(QDialog):
         self._pole_tabela_vat = QLineEdit()
         self._pole_tabela_vat.setPlaceholderText("tabela VAT, np. 173/B/NBP/2026")
         self._pole_data = QLineEdit()
-        self._pole_data.setPlaceholderText("data publikacji tabeli, RRRR-MM-DD")
+        self._pole_data.setPlaceholderText("data tabeli kursu VAT, RRRR-MM-DD")
         formularz.addRow("Kurs PIT (koszt w KPiR):", self._pole_kurs_pit)
         formularz.addRow("Tabela PIT:", self._pole_tabela_pit)
         formularz.addRow("Kurs VAT (rejestr VAT):", self._pole_kurs_vat)
         formularz.addRow("Tabela VAT:", self._pole_tabela_vat)
-        formularz.addRow("Data kursu:", self._pole_data)
+        formularz.addRow("Data tabeli kursu VAT:", self._pole_data)
         uklad.addLayout(formularz)
 
         self._przyciski = QDialogButtonBox(

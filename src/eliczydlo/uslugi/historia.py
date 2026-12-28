@@ -245,6 +245,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "kurs_maly_podatnik": "Zapisano kurs dla małego podatnika",
     "kurs_nbp_pobrano": "Pobrano kurs NBP",
     "kurs_oryginalu_korekty_zapisany": "Zapisano kurs faktury pierwotnej korekty",
+    "kurs_oryginalu_korekty_rozny_od_wpisu": "Kurs faktury pierwotnej z programu różni się od wpisanego ręcznie",
     "kurs_roku_art38ae": "Zapisano kurs roku (art. 38ae)",
     "odpowiedz_art38ae": "Zapisano odpowiedź w sprawie art. 38ae",
     "potwierdzenie_stawki_cit": "Potwierdzono stawkę CIT",
