@@ -7412,7 +7412,7 @@ def _zaksieguj_wpis_kpir(
 ) -> int:
     """Jeden wpis KPiR kol. 14 dla części listy. Wpis dzieli listę na dwa tylko wtedy,
     gdy w liście są pracownicy i zlecenia albo zarząd; opis podaje, która to część."""
-    return kpir_model.zaksieguj_wynagrodzenia_listy(
+    id_wpisu = kpir_model.zaksieguj_wynagrodzenia_listy(
         conn,
         rok=wpis.dzien.year,
         miesiac=wpis.dzien.strftime("%Y-%m"),
@@ -7424,6 +7424,12 @@ def _zaksieguj_wpis_kpir(
         kol14=_suma(wpis.pozycje, lambda p: p.brutto + p.ppk_pracodawcy),
         zrodlo_id=lista.id,
     )
+    # Natura jest w kol. 14 razem z brutto, a jej koszt (rzeczy) jest w innych wpisach. Wiersz natury pomniejsza
+    # koszt do dochodu tego wpisu (`kpir.kolumny.koszty_do_dochodu`), inaczej natura liczy się dwa razy.
+    natura = _suma(wpis.pozycje, lambda p: p.natura)
+    if natura > 0:
+        kpir_model.ustaw_wynagrodzenie_natura(conn, id_wpisu, natura)
+    return id_wpisu
 
 
 def _pozycje_dekretu(
