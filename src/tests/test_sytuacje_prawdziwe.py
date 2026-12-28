@@ -525,9 +525,10 @@ def _zapytania_wykryj(tmp_path: Path, nazwa: str, start: date, dzien: date) -> t
 def test_zapytania_wykryj_nie_rosna_z_liczba_miesiecy(tmp_path):
     """Uwaga 19: zapytania silnika nie rosną z liczbą miesięcy danych.
 
-    Dla 1 i 60 miesięcy (profil od 1 miesiąca i od 60 miesięcy wstecz) liczba zapytań SQL w `wykryj` musi być równa.
-    Przyrost, który zostaje, jest w `uslugi.zaleglosci` (poza D04), i jest zmierzony w raporcie."""
-    krotko, _ = _zapytania_wykryj(tmp_path, "miesiac", date(2026, 12, 1), DZIS)
+    Obie firmy mają jedną kartę B01 z trafieniem. Krotka ma jeden zaległy miesiąc (październik), długa 60 miesięcy
+    bez JPK. Liczba zapytań SQL silnika musi być równa, bo każde trafienie idzie bez zapytań do bazy.
+    Przyrost zapytań w `uslugi.zaleglosci` jest osobno (nie w tym teście)."""
+    krotko, _ = _zapytania_wykryj(tmp_path, "miesiac", START_JDG, DZIS)
     dlugo, _ = _zapytania_wykryj(tmp_path, "piec-lat", date(2022, 1, 1), DZIS)
 
     assert krotko > 0

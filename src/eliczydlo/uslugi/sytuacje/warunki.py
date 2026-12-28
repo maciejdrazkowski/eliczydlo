@@ -54,12 +54,12 @@ def _vat(stan: Stan, trafienie: Trafienie) -> Fakt:
     return Fakt(status, "profil podatkowy", f"Z profilu podatkowego na {dzien:%d.%m.%Y}.")
 
 
-def zakres_zawieszenia(trafienie: Trafienie) -> tuple[date, date]:
+def zakres_zawieszenia(okres: str, klucz: str) -> tuple[date, date]:
     """Pierwszy i ostatni dzień okresu, który zawieszenie musi pokryć w całości (art. 99 ust. 7b pkt 4 ustawy o VAT).
 
     JPK_V7M: cały miesiąc. JPK_V7K: cały kwartał, od pierwszego miesiąca kwartału do końca jego ostatniego miesiąca."""
-    rok, miesiac = int(trafienie.okres[:4]), int(trafienie.okres[5:7])
-    if trafienie.klucz.startswith("JPK_V7K"):
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    if klucz.startswith("JPK_V7K"):
         miesiac = (miesiac - 1) // 3 * 3 + 1
         ostatni_miesiac = miesiac + 2
     else:
@@ -74,7 +74,7 @@ def _zawieszenie_w_okresie(stan: Stan, trafienie: Trafienie) -> Fakt:
     okres ma dni działalności, więc obowiązek trwa. Sprawdza to `zawieszony_caly_okres` (jedna reguła, nie kopia)."""
     if trafienie.okres is None:
         return Fakt(None, "zawieszenie działalności", "Sprawa nie ma okresu rozliczeniowego, więc nie wiemy, czy zawieszenie go obejmuje.")
-    pierwszy, ostatni = zakres_zawieszenia(trafienie)
+    pierwszy, ostatni = zakres_zawieszenia(trafienie.okres, trafienie.klucz)
     calkowity = podatki_profil.zawieszony_caly_okres(stan.conn, pierwszy, ostatni)
     return Fakt(
         "tak" if calkowity else "nie",
