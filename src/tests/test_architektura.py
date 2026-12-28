@@ -2239,13 +2239,16 @@ _R8_KPIR_BEZ_BRAMY: dict[str, str] = {
     ),
 }
 
-#: Funkcje `uslugi.faktury` pod bramą — 6, wszystkie z toru KPiR.
+#: Funkcje `uslugi.faktury` pod bramą — 7, wszystkie z toru KPiR.
 _R8_FAKTURY_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] = {
     "dokoncz_ksiegowanie": lambda cfg, conn: uslugi_faktury.dokoncz_ksiegowanie(
         cfg, conn, 1, kontekst=kontekst_testowy("reguła 8 faktury")
     ),
     "zaksieguj_wykonanie_zaliczki": lambda cfg, conn: uslugi_faktury.zaksieguj_wykonanie_zaliczki(
         cfg, conn, (1,), data_wykonania=date(2027, 1, 31), kontekst=kontekst_testowy("reguła 8 faktury")
+    ),
+    "cofnij_wykonanie_zaliczki": lambda cfg, conn: uslugi_faktury.cofnij_wykonanie_zaliczki(
+        cfg, conn, 1, "reguła 8", kontekst=kontekst_testowy("reguła 8 faktury")
     ),
     "koryguj_i_zaksieguj": lambda cfg, conn: uslugi_faktury.koryguj_i_zaksieguj(
         cfg,
@@ -2284,6 +2287,7 @@ _R8_FAKTURY_BEZ_BRAMY: dict[str, str] = {
     "ryczalt_bez_ewidencji": (
         "odczyt faktur bez przychodu w ewidencji ryczałtu; tylko kontrola miesiąca, bez zapisu i bez bramy toru"
     ),
+    "podglad_cofniecia_wykonania": "odczyt bez zapisu przed cofnięciem wykonania zaliczki; brama toru stoi przy zapisie",
     "odrzucone": "odczyt faktur odrzuconych przez KSeF — niezależny od formy",
     "wycofaj_ujecie_odrzuconej_dosylki": (
         "storno ujęcia JDG po odrzuceniu przez KSeF, wołane z `uslugi.ksef` dopiero PO zapisie odrzucenia "

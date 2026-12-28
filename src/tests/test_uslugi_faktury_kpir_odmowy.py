@@ -1048,6 +1048,83 @@ def test_wykonanie_zaliczki_z_przyszlosci_i_sprzed_wplaty_odmawia_przed_zapisem(
     assert wynik.netto == Decimal("1000.00")
 
 
+def test_cofniecie_wykonania_zaliczki_stornuje_przychod_i_pozwala_wykonac_ponownie(conn, cfg, kontekst, monkeypatch):
+    """Zaliczka 1230,00 zł brutto (1000,00 zł netto) wykonana 26.08.2026 i cofnięta z powodem. Wpis KPiR zostaje,
+    storno idzie ujemnym wierszem w tym samym miesiącu. Po cofnięciu suma przychodu sierpnia to 0,00, a zaliczka wraca na
+    listoą nierozliczonych. Ponowne wykonanie daje saldo 1000,00. Przed poprawką funkcji cofnięcia nie ma."""
+    from eliczydlo.kpir import model as kpir_model
+
+    zal_id = _zaliczka_na_zamowienie(conn, cfg, kontekst, nazwa="Strona", kwota="1230.00")
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2026, 9, 3, 10, 0, tzinfo=UTC))
+    uslugi_faktury.zaksieguj_wykonanie_zaliczki(
+        cfg, conn, (zal_id,), data_wykonania=date(2026, 8, 26), kontekst=kontekst
+    )
+
+    podglad = uslugi_faktury.podglad_cofniecia_wykonania(conn, zal_id)
+    assert (podglad.netto, podglad.miesiac) == (Decimal("1000.00"), "2026-08")
+
+    wynik = uslugi_faktury.cofnij_wykonanie_zaliczki(
+        cfg, conn, zal_id, "pomyłka: zła zaliczka", kontekst=kontekst
+    )
+    assert (wynik.netto, wynik.miesiac) == (Decimal("-1000.00"), "2026-08")
+    assert kpir_model.suma_przychodu(conn, "2026-08") == Decimal("0")
+    assert kpir_model.saldo_przychodu_faktury(conn, zal_id) == Decimal("0")
+    assert [z.faktura_id for z in uslugi_faktury.zaliczki_nierozliczone(conn)] == [zal_id]
+
+    ponowne = uslugi_faktury.zaksieguj_wykonanie_zaliczki(
+        cfg, conn, (zal_id,), data_wykonania=date(2026, 8, 26), kontekst=kontekst
+    )
+    assert ponowne.netto == Decimal("1000.00")
+    assert kpir_model.saldo_przychodu_faktury(conn, zal_id) == Decimal("1000.00")
+    assert uslugi_faktury.zaliczki_nierozliczone(conn) == []
+
+
+def test_cofniecie_odmawia_przy_pustym_powodzie_i_bez_przychodu_przed_zapisem(conn, cfg, kontekst, monkeypatch):
+    """Pusty powód i zaliczka bez przychodu w KPiR to odmowy przed zapisem: żadnego wpisu nie przybywa."""
+    zal_id = _zaliczka_na_zamowienie(conn, cfg, kontekst, nazwa="Strona", kwota="1230.00")
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2026, 9, 3, 10, 0, tzinfo=UTC))
+
+    with pytest.raises(FakturyError) as pusty:
+        uslugi_faktury.cofnij_wykonanie_zaliczki(cfg, conn, zal_id, "   ", kontekst=kontekst)
+    assert pusty.value.kod == "faktury.wykonanie_zaliczki"
+
+    with pytest.raises(FakturyError) as bez_przychodu:
+        uslugi_faktury.cofnij_wykonanie_zaliczki(cfg, conn, zal_id, "pomyłka", kontekst=kontekst)
+    assert bez_przychodu.value.kod == "faktury.wykonanie_zaliczki"
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_id = ?", (zal_id,)).fetchone()[0] == 0
+
+
+def test_dwa_cykle_wykonania_i_cofniecia_stornuja_kazdy_w_swoim_miesiacu(conn, cfg, kontekst, monkeypatch):
+    """Wykonanie w sierpniu i cofnięcie, potem wykonanie we wrześniu i cofnięcie. Każde storno trafia do miesiąca
+    swojego wykonania, a dziennik ma dwa zdarzenia cofnięcia. Przed poprawką storno nie istnieje."""
+    zal_id = _zaliczka_na_zamowienie(conn, cfg, kontekst, nazwa="Strona", kwota="1230.00")
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2026, 9, 3, 10, 0, tzinfo=UTC))
+
+    uslugi_faktury.zaksieguj_wykonanie_zaliczki(
+        cfg, conn, (zal_id,), data_wykonania=date(2026, 8, 26), kontekst=kontekst
+    )
+    uslugi_faktury.cofnij_wykonanie_zaliczki(cfg, conn, zal_id, "pierwsze", kontekst=kontekst)
+    uslugi_faktury.zaksieguj_wykonanie_zaliczki(
+        cfg, conn, (zal_id,), data_wykonania=date(2026, 9, 2), kontekst=kontekst
+    )
+    uslugi_faktury.cofnij_wykonanie_zaliczki(cfg, conn, zal_id, "drugie", kontekst=kontekst)
+
+    wpisy = conn.execute(
+        "SELECT miesiac, kol11_razem_przychod FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' "
+        "AND zrodlo_id = ? ORDER BY id",
+        (zal_id,),
+    ).fetchall()
+    assert [tuple(w) for w in wpisy] == [
+        ("2026-08", "1000.00"),
+        ("2026-08", "-1000.00"),
+        ("2026-09", "1000.00"),
+        ("2026-09", "-1000.00"),
+    ]
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_wykonanie_zaliczki_cofniete'"
+    ).fetchone()[0] == 2
+
+
 def test_wykonanie_zestawu_zaliczek_odmawia_gdy_pozycje_zamowien_sa_rozne(conn, cfg, kontekst):
     """Dwie zaliczki po 615,00 zł brutto, każda na inne zamówienie („Strona” i „Audyt”), ale obie po 1000,00 zł netto
     i 1230,00 zł brutto. Brutto zamówień i nabywca się zgadzają, a 615 + 615 = 1230, więc sama suma przechodziła:
