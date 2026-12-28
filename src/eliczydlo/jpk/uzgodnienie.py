@@ -243,13 +243,25 @@ def _miesiac_po(okres: str, n: int) -> str:
     return f"{indeks // 12:04d}-{indeks % 12 + 1:02d}"
 
 
-def _miesiac_wywozu_w_jpk(conn: sqlite3.Connection, faktura_id: int, okres: str) -> str | None:
+def _wywoz_w_miesiacu(
+    conn: sqlite3.Connection, miesiac: str, wywoz: dict[str, set[int]]
+) -> set[int]:
+    """Id faktur sprzedaży, których wywóz JPK wykazuje w `miesiac`. Odczyt idzie raz na miesiąc w ramach
+    jednego `uzgodnij`: słownik `wywoz` żyje tylko przez to wywołanie."""
+    if miesiac not in wywoz:
+        wiersze, _odmowy = rv_nabycie.wywoz_do_okresu(conn, miesiac)
+        wywoz[miesiac] = {w["faktura_sprzedazy_id"] for w, _kwoty in wiersze}
+    return wywoz[miesiac]
+
+
+def _miesiac_wywozu_w_jpk(
+    conn: sqlite3.Connection, faktura_id: int, okres: str, wywoz: dict[str, set[int]]
+) -> str | None:
     """Miesiąc po `okres`, w którym JPK wykazuje WDT albo eksport tej faktury (dowód wywozu). Sprawdza ten
     sam odczyt co `jpk.dane.zbierz` (`rejestr_vat.nabycie.wywoz_do_okresu`), do pięciu miesięcy naprzód."""
     for n in range(1, 6):
         miesiac = _miesiac_po(okres, n)
-        wiersze, _odmowy = rv_nabycie.wywoz_do_okresu(conn, miesiac)
-        if any(w["faktura_sprzedazy_id"] == faktura_id for w, _kwoty in wiersze):
+        if faktura_id in _wywoz_w_miesiacu(conn, miesiac, wywoz):
             return miesiac
     return None
 
@@ -283,6 +295,7 @@ def _wyjasnij_tylko_kpir(
     okres: str,
     wyjasnienia: list[str],
     niewyjasnione: list[str],
+    wywoz: dict[str, set[int]],
 ) -> Decimal:
     """Przychód w KPiR bez wiersza w JPK za ten okres. Zwraca część różnicy (KPiR minus JPK) wyjaśnioną nazwanym
     powodem; niewyjaśniona zwraca zero, a różnica zostaje w sumie."""
@@ -325,7 +338,7 @@ def _wyjasnij_tylko_kpir(
         )
         return kpir
     if f.wywoz:
-        miesiac = _miesiac_wywozu_w_jpk(conn, faktura_id, okres)
+        miesiac = _miesiac_wywozu_w_jpk(conn, faktura_id, okres, wywoz)
         if miesiac is not None:
             wyjasnienia.append(
                 f"faktura {f.numer} (WDT/eksport): KPiR {kpir} zł za {okres}, dostawa w JPK za {miesiac} "
@@ -597,6 +610,7 @@ def uzgodnij(conn: sqlite3.Connection, okres: str) -> RaportUzgodnienia:
                 f"różnica puli {roznica_puli} zł — NIEWYJAŚNIONA.",
             )
 
+    wywoz: dict[str, set[int]] = {}
     for faktura_id in sorted(kpir_na_fakture.keys() | jpk_na_fakture.keys()):
         f = _faktura(conn, faktura_id)
         kpir = kpir_na_fakture.get(faktura_id)
@@ -609,7 +623,7 @@ def uzgodnij(conn: sqlite3.Connection, okres: str) -> RaportUzgodnienia:
         if jpk is None:
             assert kpir is not None
             suma_wyjasniona += _wyjasnij_tylko_kpir(
-                conn, faktura_id, f, kpir, okres, wyjasnienia, niewyjasnione
+                conn, faktura_id, f, kpir, okres, wyjasnienia, niewyjasnione, wywoz
             )
         elif kpir is None:
             suma_wyjasniona += _wyjasnij_tylko_jpk(conn, faktura_id, f, jpk, okres, wyjasnienia, niewyjasnione)

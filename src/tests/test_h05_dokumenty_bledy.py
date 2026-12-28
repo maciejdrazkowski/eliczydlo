@@ -123,3 +123,17 @@ def test_odmowa_ksef_wskazuje_polecenie_ktore_istnieje():
     tresc = str(blad)
     assert "faktury zastap" not in tresc
     assert "faktury wystaw ... --zastepuje FV/2026/3" in tresc
+
+
+def test_odmowa_ksef_zaliczki_i_korekty_podaje_ich_polecenie_zastepcze():
+    """Odrzucona zaliczka i korekta mają własne polecenie zastępcze: zaliczka `faktury zaliczka ... --zastepuje`,
+    korekta `faktury koryguj ...`. Przed poprawką obie mówiły `faktury wystaw`."""
+    zaliczka = FakturaOdrzuconaError.z_odmowy(faktura_id=8, numer="ZAL/2026/2", powod="błędny NIP nabywcy")
+    tresc_zaliczki = str(zaliczka)
+    assert "faktury zaliczka ... --zastepuje ZAL/2026/2" in tresc_zaliczki
+    assert "faktury wystaw" not in tresc_zaliczki
+
+    korekta = FakturaOdrzuconaError.z_odmowy(faktura_id=9, numer="FK/2026/1", powod="błędna stawka")
+    tresc_korekty = str(korekta)
+    assert "faktury koryguj ..." in tresc_korekty
+    assert "faktury wystaw" not in tresc_korekty

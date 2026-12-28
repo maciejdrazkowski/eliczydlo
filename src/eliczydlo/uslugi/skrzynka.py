@@ -141,6 +141,8 @@ from eliczydlo.terminarz.swieta import dzien_roboczy_numer
 from eliczydlo.terminarz.model import najblizsze
 from eliczydlo.uslugi import bank as uslugi_bank
 from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.jpk import bramka as jpk_bramka
+from eliczydlo.jpk import szyfrowanie as jpk_szyfrowanie
 from eliczydlo.uslugi import diagnostyka as uslugi_diagnostyka
 from eliczydlo.uslugi import eksport as uslugi_eksport
 from eliczydlo.uslugi import harmonogram as uslugi_harmonogram
@@ -4407,6 +4409,46 @@ def _pozycja_wygasania_certyfikatu(
     )
 
 
+#: Certyfikat MF do szyfrowania JPK: pozycja pojawia się tyle dni przed wygaśnięciem.
+DNI_OSTRZEZENIA_CERTYFIKATU_MF = 60
+
+
+def _pozycje_certyfikatu_mf(cfg: Konfiguracja, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
+    """Certyfikat MF produkcyjny do JPK z `notAfter` pakietu. Pozycja tylko tam, gdzie program sam wysyła JPK
+    (warunek z bramki), od `DNI_OSTRZEZENIA_CERTYFIKATU_MF` dni przed wygaśnięciem. Po wygaśnięciu pozycja zostaje,
+    bo odmowa trwa, aż program zostanie zaktualizowany do wersji z nowym certyfikatem."""
+    if not jpk_bramka.wysylka_z_programu(cfg):
+        return ()
+    wygasa = jpk_szyfrowanie.data_wygasniecia_certyfikatu_mf("prod")
+    dni = (wygasa - dzisiaj).days
+    if dni > DNI_OSTRZEZENIA_CERTYFIKATU_MF:
+        return ()
+    po_wygasnieciu = dni < 0
+    if po_wygasnieciu:
+        zdanie = f"Certyfikat MF do szyfrowania JPK wygasł {wygasa.isoformat()}. Wysyłka JPK jest odmawiana."
+        naprawa = "Zaktualizuj program do wersji z nowym certyfikatem MF."
+    else:
+        zdanie = (
+            f"Certyfikat MF do szyfrowania JPK wygasa {wygasa.isoformat()}. "
+            "Po tym dniu wysyłka JPK jest odmawiana."
+        )
+        naprawa = "Zaktualizuj program do wersji z nowym certyfikatem MF, zanim certyfikat wygaśnie."
+    return (
+        PozycjaSkrzynki(
+            identyfikator="certyfikat-mf:prod",
+            kategoria="Terminy",
+            waga="Wysoki" if dni <= 7 else "Średni",
+            tytul="Certyfikat MF do JPK wygasł" if po_wygasnieciu else "Certyfikat MF do JPK wygasa",
+            zdanie=zdanie,
+            termin=wygasa,
+            termin_tekst=_termin_tekst(wygasa, dzisiaj),
+            zrodlo="JPK",
+            cel_nawigacji="VAT i JPK",
+            naprawa=naprawa,
+        ),
+    )
+
+
 def _pozycje_automatu(
     conn: sqlite3.Connection, *, teraz: datetime
 ) -> tuple[PozycjaSkrzynki, ...]:
@@ -7637,6 +7679,7 @@ def skrzynka_pracy(
         ("Raty decyzji", lambda: _pozycje_rat_decyzji(conn, dzisiaj)),
         ("Nadpłaty", lambda: _pozycje_nadplat(conn, dzisiaj)),
         ("KSeF", lambda: _pozycje_ksef(conn)),
+        ("Certyfikat MF", lambda: _pozycje_certyfikatu_mf(cfg, dzisiaj)),
         *zrodla_certyfikatu,
         ("Dziennik", lambda: _pozycje_nieudanych(conn)),
         ("Zaległe pliki", lambda: _pozycje_zalegle_pliki(conn)),
