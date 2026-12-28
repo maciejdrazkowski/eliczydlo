@@ -1269,7 +1269,9 @@ def test_uzupelnij_numer_z_lezacego_bez_numeru_zapisuje_przez_watek(qtbot, tmp_p
         ekran._przycisk_uzupelnij_numer.click()
 
         qtbot.waitUntil(lambda: _numer_dokumentu(sciezka_bazy, "n.pdf") == "FZ 3/2026", timeout=5000)
-        assert zlecone == [
+        # Ekran wysyła też odświeżenia list przy otwarciu, więc bierzemy tylko zlecenie uzupełnienia numeru.
+        uzupelnienia = [z for z in zlecone if z[0] == ekran_modul._POL_UZUPELNIJ_NUMER]
+        assert uzupelnienia == [
             (ekran_modul._POL_UZUPELNIJ_NUMER, polecenia.uzupelnij_numer_dokumentu, (dokument_id, "FZ 3/2026")),
         ]
     finally:
