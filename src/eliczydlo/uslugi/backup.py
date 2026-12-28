@@ -31,10 +31,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import shutil
 import sqlite3
 import tempfile
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -49,6 +51,8 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.uslugi.wejscie import operacja
+
+log = logging.getLogger(__name__)
 
 __all__ = [
     "CelBackupu",
@@ -604,6 +608,24 @@ def _zrzut_probny(cfg: Konfiguracja) -> Path:
     return Path(shutil.move(str(sciezka), str(cel)))
 
 
+#: Katalog `sprawdzenie-*` starszy niż ta liczba sekund zostaje po przerwanej próbie, bo proces zginął między
+#: `mkdtemp` a `rmtree`. Świeży katalog to trwająca próba i zostaje.
+_WIEK_STARYCH_PROBNYCH_S = 3600
+
+
+def _usun_stare_probne(baza: Path) -> None:
+    """Kasuje przerwane kopie próbne z `baza`. Błąd usunięcia nie przerywa nowej próby: idzie do logu ze ścieżką,
+    bo kopia zawiera dane firmy i ktoś musi ją skasować ręcznie."""
+    teraz = time.time()
+    for katalog in baza.glob("sprawdzenie-*"):
+        if not katalog.is_dir() or teraz - katalog.stat().st_mtime < _WIEK_STARYCH_PROBNYCH_S:
+            continue
+        try:
+            shutil.rmtree(katalog)
+        except OSError as blad:
+            log.warning("Nie udało się usunąć starej kopii próbnej %s (%s). Usuń ją ręcznie.", katalog, blad)
+
+
 @contextmanager
 def _katalog_probny_jednorazowy(cfg: Konfiguracja) -> Iterator[Path]:
     """Pusty katalog założony na JEDNO sprawdzenie w `dane/probne-odtworzenie/`. Po wyjściu z bloku znika razem
@@ -612,6 +634,7 @@ def _katalog_probny_jednorazowy(cfg: Konfiguracja) -> Iterator[Path]:
     baza leżą poza nim."""
     baza = cfg.katalog_glowny / "dane" / "probne-odtworzenie"
     baza.mkdir(parents=True, exist_ok=True)
+    _usun_stare_probne(baza)
     katalog = Path(tempfile.mkdtemp(prefix="sprawdzenie-", dir=baza))
     try:
         yield katalog
@@ -625,6 +648,25 @@ def _katalog_probny_jednorazowy(cfg: Konfiguracja) -> Iterator[Path]:
             ) from blad
 
 
+def _zapisz_nieudane_odtworzenie(conn: sqlite3.Connection, blad: BackupError, dane: dict[str, str]) -> None:
+    """Wpis `.nieudana` z nazwą błędu i komunikatem; `dane` dokładają tylko to, co już istnieje (zrzut)."""
+    with transakcja(conn):
+        dziennik.zapisz(
+            conn,
+            f"{_OPERACJA_TESTU_ODTWORZENIA}.nieudana",
+            "backup",
+            dane_po={"blad": nazwa_bledu(blad), "komunikat": str(blad), **dane},
+        )
+
+
+def _blad_kopiowania(blad: OSError) -> BackupError:
+    """Brak miejsca albo odmowa zapisu kopii próbnej może dotknąć każdego kroku, więc idzie jako ten sam typ co reszta."""
+    return BackupError(
+        f"Nie udało się zapisać kopii próbnej: {blad}",
+        kod="backup.odtworzenie_kopiowanie",
+    )
+
+
 def _odtworz_i_zapisz(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -635,18 +677,12 @@ def _odtworz_i_zapisz(
     try:
         wynik = core_backup.probne_odtworzenie(cfg, sciezka_zrzutu, katalog_probny)
     except BackupError as blad:
-        with transakcja(conn):
-            dziennik.zapisz(
-                conn,
-                f"{_OPERACJA_TESTU_ODTWORZENIA}.nieudana",
-                "backup",
-                dane_po={
-                    "blad": nazwa_bledu(blad),
-                    "komunikat": str(blad),
-                    "sciezka_zrzutu": sciezka_zrzutu.name,
-                },
-            )
+        _zapisz_nieudane_odtworzenie(conn, blad, {"sciezka_zrzutu": sciezka_zrzutu.name})
         raise
+    except OSError as blad:
+        bledy = _blad_kopiowania(blad)
+        _zapisz_nieudane_odtworzenie(conn, bledy, {"sciezka_zrzutu": sciezka_zrzutu.name})
+        raise bledy from blad
     nazwa_operacji = (
         _OPERACJA_TESTU_ODTWORZENIA if wynik.udane else f"{_OPERACJA_TESTU_ODTWORZENIA}.nieudana"
     )
@@ -704,7 +740,15 @@ def testuj_odtworzenie(
     (i kafel na ekranie „Centrum systemu > Backup") pokazuje próbę,
     która się nie powiodła, jako udane odtworzenie."""
     with operacja(conn, kontekst):
-        sciezka_zrzutu = zrzut if zrzut is not None else _zrzut_probny(cfg)
+        try:
+            sciezka_zrzutu = zrzut if zrzut is not None else _zrzut_probny(cfg)
+        except BackupError as blad:
+            _zapisz_nieudane_odtworzenie(conn, blad, {})
+            raise
+        except OSError as blad:
+            bledy = _blad_kopiowania(blad)
+            _zapisz_nieudane_odtworzenie(conn, bledy, {})
+            raise bledy from blad
         if katalog_probny is not None:
             return _odtworz_i_zapisz(cfg, conn, sciezka_zrzutu, katalog_probny)
         with _katalog_probny_jednorazowy(cfg) as katalog:
