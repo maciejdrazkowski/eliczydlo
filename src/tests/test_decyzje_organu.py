@@ -1154,6 +1154,62 @@ def test_kwartalna_zaliczka_cit_ma_termin_od_ostatniego_miesiaca_kwartalu(conn, 
     assert [(p.okres, p.termin, p.odsetki) for p in raty] == [("2027-01", date(2027, 4, 20), Decimal("498"))]
 
 
+def test_decyzja_za_miesiac_dzielacy_dwa_okresy_odejmuje_kwote_raz(conn, kontekst):
+    """Okres A 1.01–15.03.2027 i okres B 16.03–31.12.2027 dzielą marzec. Zaległości CIT: pozycja A (styczeń) 10 000 zł
+    i pozycja B (październik) 8 000 zł. Decyzja za marzec na 5 000 zł pasuje do obu, ale odejmuje się od jednej:
+    od pozycji A zostaje 5 000 zł, B bez zmian 8 000 zł, rata decyzji 5 000 zł. Razem 18 000 zł.
+
+    Stary kod odejmował kwotę od każdej pasującej pozycji: A 5 000 zł, B 3 000 zł, rata 5 000 zł, razem 13 000 zł.
+    Oczekiwane: suma pozycji CIT razem z ratą to 18 000 zł; pozycja B zostaje na 8 000 zł.
+    """
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn,
+        kontekst=kontekst,
+        nazwa="2027 I",
+        data_od=date(2027, 1, 1),
+        data_do=date(2027, 3, 15),
+        podstawa_zamkniecia="przeksztalcenie",
+    )
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2027 II", data_od=date(2027, 3, 16), data_do=date(2027, 12, 31)
+    )
+    decyzje_organu.dodaj(
+        _CFG,
+        conn,
+        kontekst=kontekst,
+        zobowiazanie="zaliczka-cit",
+        okres="2027-03",
+        rodzaj="podatek",
+        data_decyzji="2027-04-21",
+        doreczono=None,
+        kwota="5000",
+        raty=[("2027-05-20", "5000")],
+    )
+
+    def _pozycja(okres: str, termin: date, brakuje: str) -> Zaleglosc:
+        return Zaleglosc(
+            obowiazek="Zaliczka CIT",
+            czego_brak="wpłata",
+            okres=okres,
+            termin=termin,
+            termin_ustawowy=termin,
+            dni_po_terminie=0,
+            brakuje=Decimal(brakuje),
+            zdanie=f"Zaliczka CIT za {okres}.",
+            naprawa="",
+        )
+
+    pozycje = uslugi_zaleglosci._przez_decyzje_organu(
+        conn,
+        [_pozycja("2027-01", date(2027, 2, 22), "10000"), _pozycja("2027-10", date(2027, 11, 22), "8000")],
+        date(2028, 1, 10),
+    )
+
+    cit = [p for p in pozycje if p.obowiazek == "Zaliczka CIT"]
+    assert sum((p.brakuje for p in cit), Decimal("0")) == Decimal("18000")
+    assert [p.brakuje for p in cit if p.okres == "2027-10"] == [Decimal("8000")]
+
+
 def test_decyzja_cit_za_miesiac_bez_okresu_obrotowego_jest_odmowa(conn, kontekst):
     """Zaliczka CIT za miesiąc, który nie należy do żadnego okresu obrotowego, nie może być zapisana. Bez okresu
     nie wiadomo, do kiedy liczyć odsetki od jej rat (CIT-8 z końca okresu), a zgadywanie byłoby błędem.
