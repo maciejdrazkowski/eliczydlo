@@ -810,6 +810,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "usun_zestawienie_ioss"),
         (_MODUL_ADAPTERA, "potwierdz_brak_sprzedazy_ioss"),
         (_MODUL_ADAPTERA, "cofnij_brak_sprzedazy_ioss"),
+        # `oss potwierdz-korekte`: CLI woła adapter wprost, a potwierdzenie idzie jedną usługą.
+        (_MODUL_ADAPTERA, "potwierdz_korekte_progu_oss"),
         (_MODUL_ADAPTERA, "lista_zestawienia_ioss"),
         (_MODUL_ADAPTERA, "wystaw_fakture_z_planu"),
         (_MODUL_ADAPTERA, "wznow_plan_faktury"),
