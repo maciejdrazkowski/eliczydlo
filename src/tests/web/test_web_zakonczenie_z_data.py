@@ -322,4 +322,5 @@ def test_formularz_spisu_zakonczenia_ostrzega_o_nieodwracalnosci(klient, konto, 
     odp = klient.get("/remanenty")
     assert 'class="zakonczenie-spis nieodwracalne"' in odp.text
     assert "Zapis spisu jest NIEODWRACALNY." in odp.text
-    assert '<button type="submit" class="nieodwracalny">Zapisz spis z natury na dzień zakończenia</button>' in odp.text
+    # Przycisk formularza prowadzi do podglądu, a zapis z frazą jest dopiero na podglądzie.
+    assert '<button type="submit">Sprawdź spis z natury na dzień zakończenia</button>' in odp.text

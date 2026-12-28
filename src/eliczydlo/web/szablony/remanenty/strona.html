@@ -90,7 +90,7 @@
     <button type="submit">Zapisz zakończenie</button>
   </form>
   {% if zakonczenie.data %}
-  <form method="post" action="/remanenty/zakonczenie/spis/podglad" class="zakonczenie-spis">
+  <form method="post" action="/remanenty/zakonczenie/spis/podglad" class="zakonczenie-spis nieodwracalne">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <p class="przytlumiony"><strong>Zapis spisu jest NIEODWRACALNY.</strong> Program nie ma funkcji cofającej zapisany spis. Wartość i VAT z niego wchodzą do remanentu KPiR i do rozliczeń roku. Najpierw zobaczysz pozycje i sumy, a zapis dopiero po potwierdzeniu.</p>
     <p class="pole"><label for="pozycje-spisu-zakonczenia">Pozycje spisu, jedna w wierszu: NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA:STAWKA_VAT:ZBIOR (stawka 23, 8, 5, 0, zw albo - bez VAT; zbiór remanent, spis_vat albo oba)</label>
@@ -124,7 +124,7 @@
     <button type="submit" class="nieodwracalny">Zapisz wpis przekształcenia</button>
   </form>
   {% if przeksztalcenie.data and przeksztalcenie.jdg %}
-  <form method="post" action="/remanenty/przeksztalcenie/spis/podglad" class="przeksztalcenie-spis">
+  <form method="post" action="/remanenty/przeksztalcenie/spis/podglad" class="przeksztalcenie-spis nieodwracalne">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <p class="przytlumiony"><strong>Zapis spisu jest NIEODWRACALNY.</strong> Program nie ma funkcji cofającej zapisany spis. Wartość i VAT z niego wchodzą do remanentu KPiR i do rozliczeń roku. Najpierw zobaczysz pozycje i sumy, a zapis dopiero po potwierdzeniu.</p>
     <p class="pole"><label for="pozycje-spisu-przeksztalcenia">Pozycje spisu, jedna w wierszu: NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA:STAWKA_VAT:ZBIOR (stawka 23, 8, 5, 0, zw albo - bez VAT; zbiór remanent, spis_vat albo oba)</label>
