@@ -965,7 +965,7 @@ def dokoncz_dekretacje(
         # żeby kolejne `dokoncz-ksiegowanie` miało co domknąć (jak w `uslugi.faktury`).
         nie_dokonczono: str | None = None
         try:
-            eksportuj_po_zmianie(cfg, conn, faktura.rok)
+            eksportuj_po_zmianie(cfg, conn, *_lata_eksportu_korekty(conn, faktura_id=faktura_id, rok=faktura.rok))
         except Exception as blad_eksportu:
             numer, nr_ksef = conn.execute(
                 "SELECT numer, nr_ksef FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
@@ -1959,6 +1959,23 @@ class _DatyKorekty:
 
     operacji: date
     zaksiegowania: date
+
+
+def _lata_eksportu_korekty(conn: sqlite3.Connection, *, faktura_id: int, rok: int) -> tuple[int, ...]:
+    """Lata, których dotyczy eksport po korekcie sprzedaży: rok wystawienia i lata dat operacji jej dekretów.
+    TypKorekty 1 księguje storno i nowy dekret w miesiącu faktury pierwotnej, więc przy przełomie roku plik roku
+    faktury zmienia się razem z korektą, a nie tylko plik roku wystawienia."""
+    lata = {rok}
+    lata.update(
+        int(wiersz[0])
+        for wiersz in conn.execute(
+            "SELECT DISTINCT CAST(substr(d.data_operacji, 1, 4) AS INTEGER) FROM dekret AS d "
+            "JOIN dokument AS dok ON dok.id = d.dokument_id "
+            "WHERE dok.encja_typ = 'faktura_sprzedazy' AND dok.encja_id = ?",
+            (faktura_id,),
+        )
+    )
+    return tuple(sorted(lata))
 
 
 def _data_operacji_korekty(typ_korekty: int, data_operacji_glownego: date, data_wystawienia: date) -> date:
@@ -3179,7 +3196,9 @@ def koryguj_zadekretuj_i_zasil_rejestr(
                     )
                 )
             try:
-                eksportuj_po_zmianie(cfg, conn, data_wystawienia.year)
+                eksportuj_po_zmianie(
+                    cfg, conn, *_lata_eksportu_korekty(conn, faktura_id=wynik.faktura_id, rok=data_wystawienia.year)
+                )
             except Exception as blad_eksportu:
                 niedokonczone.append(
                     uslugi_faktury.nie_dokonczono_po_wysylce(
