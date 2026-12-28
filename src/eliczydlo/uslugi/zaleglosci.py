@@ -138,7 +138,7 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.bledy import KonfiguracjaError, KpirError, KsiegiError, NieprawidloweDaneError, PodatkiError, nazwa_bledu
-from eliczydlo.core import pamiec_odczytu
+from eliczydlo.core import odczyt, pamiec_odczytu
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.jpk import dane as jpk_dane
@@ -1294,8 +1294,11 @@ def zaleglosci(
 ) -> Zaleglosci:
     """Zaległości na `dzisiaj`. Cały rachunek idzie w jednym bloku pamięci odczytu: profile, kartoteki VAT,
     ubezpieczeni i zawieszenia są czytane raz, a nie na każdy miesiąc. Szczegóły w `_zaleglosci`."""
-    with pamiec_odczytu.na_wywolanie():
-        return _zaleglosci(cfg, conn, dzisiaj=dzisiaj, z_kopii=z_kopii)
+    with odczyt.jeden_odczyt(conn), pamiec_odczytu.na_wywolanie():
+        return odczyt.raz(
+            ("zaleglosci", id(conn), id(cfg), dzisiaj, z_kopii),
+            lambda: _zaleglosci(cfg, conn, dzisiaj=dzisiaj, z_kopii=z_kopii),
+        )
 
 
 def _zaleglosci(

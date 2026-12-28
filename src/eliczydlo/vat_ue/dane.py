@@ -44,6 +44,7 @@ import sqlite3
 from dataclasses import dataclass, field
 from decimal import Decimal
 
+from eliczydlo.core import odczyt
 from eliczydlo.bledy import VatUeError
 from eliczydlo.faktury.model import prefiks_vat_ue
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
@@ -92,8 +93,18 @@ ORDER BY r.id
 """
 
 
+def _wiersze_rejestru(conn: sqlite3.Connection) -> tuple[sqlite3.Row, ...]:
+    """Wiersze rejestru sprzedaży do VAT-UE raz na blok `jeden_odczyt`."""
+    return odczyt.raz(("_wiersze_rejestru", id(conn)), lambda: tuple(conn.execute(_SQL_REJESTR).fetchall()))
+
+
 def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
-    """Stan informacji VAT-UE za `okres` ('RRRR-MM') z rejestru sprzedaży."""
+    """Stan informacji VAT-UE za `okres` ('RRRR-MM') z rejestru sprzedaży, raz na blok `jeden_odczyt`."""
+    return odczyt.raz(("zbierz", id(conn), okres), lambda: _zbierz_z_bazy(conn, okres))
+
+
+def _zbierz_z_bazy(conn: sqlite3.Connection, okres: str) -> StanInformacji:
+    """Szczegóły w `zbierz`."""
     rv_przemieszczenia.sprawdz_zaleglosci(conn, okres)
     sumy: dict[Klucz, Decimal] = {}
     # WDT wchodzi do informacji za miesiąc powstania obowiązku (art. 100 ust. 3 ustawy o VAT), także gdy
@@ -103,7 +114,7 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
     # Informacja VAT-UE nie niesie stawki krajowej, więc brak stawki nie odmawia tu okresu, a tylko zostawia uwagę.
     _wiersze_wywozu, uwagi_wywozu = rv_nabycie.wywoz_do_okresu(conn, okres, dla_jpk=False)
     pominiete: list[str] = list(uwagi_wywozu)
-    wiersze = conn.execute(_SQL_REJESTR).fetchall()
+    wiersze = _wiersze_rejestru(conn)
     wykluczone: list[str] = []
     for (faktura_id, okres_wiersza, dowod, k_21, k_12, nip, kod_kraju, rodzaj_id,
          posrednik, koryguje) in wiersze:

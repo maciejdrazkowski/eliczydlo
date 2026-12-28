@@ -3958,6 +3958,17 @@ def _korekty_roczne_okresu(conn: sqlite3.Connection, okres: str) -> KorektyRoczn
 def _korekty_okresu(
     conn: sqlite3.Connection, okres: str
 ) -> tuple[tuple[WierszSprzedazy, ...], tuple[WierszZakupu, ...], list[WyjasnienieKorekty]]:
+    """Korekty okresu raz na blok `jeden_odczyt`. Lista wyjaśnień to kopia, więc wołający jej nie zmienia w pamięci."""
+    sprzedaz, zakup, wyjasnienia = odczyt.raz(
+        ("_korekty_okresu", id(conn), okres),
+        lambda: _korekty_okresu_z_bazy(conn, okres),
+    )
+    return sprzedaz, zakup, list(wyjasnienia)
+
+
+def _korekty_okresu_z_bazy(
+    conn: sqlite3.Connection, okres: str
+) -> tuple[tuple[WierszSprzedazy, ...], tuple[WierszZakupu, ...], list[WyjasnienieKorekty]]:
     wyjasnienia: list[WyjasnienieKorekty] = []
     zakup: list[WierszZakupu] = _zakup_zle_dlugi(conn, okres, wyjasnienia)
     conn.row_factory = sqlite3.Row

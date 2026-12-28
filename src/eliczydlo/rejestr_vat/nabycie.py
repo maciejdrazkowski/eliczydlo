@@ -34,6 +34,7 @@ from typing import Literal, NamedTuple
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import dziennik as core_dziennik
+from eliczydlo.core import odczyt
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.model import KLUCZE_STAWEK_VAT
 from eliczydlo.podatki import profil as podatki_profil
@@ -1466,7 +1467,10 @@ GROUP BY rodzaj
 
 def okres_kwartalny(conn: sqlite3.Connection, okres: str) -> bool:
     """Czy za `okres` podatnik składa JPK_V7K (metoda z profilu, art. 99 ust. 2 i 3 ustawy o VAT)."""
-    return podatki_profil.jpk_kwartalny(conn, okres, date.min) is True
+    return odczyt.raz(
+        ("okres_kwartalny", id(conn), okres),
+        lambda: podatki_profil.jpk_kwartalny(conn, okres, date.min) is True,
+    )
 
 
 def _metoda_okresu_wiersza(conn: sqlite3.Connection, okres: str) -> bool | None:
@@ -1569,6 +1573,11 @@ _SQL_LANCUCH_KOREKTY = (
 
 
 def _lancuchy(conn: sqlite3.Connection) -> tuple[_Lancuch, ...]:
+    """Łańcuchy raz na blok `jeden_odczyt`. `_Lancuch` jest zamrożony, a krotka nie da się zmienić."""
+    return odczyt.raz(("_lancuchy", id(conn)), lambda: _lancuchy_z_bazy(conn))
+
+
+def _lancuchy_z_bazy(conn: sqlite3.Connection) -> tuple[_Lancuch, ...]:
     """Łańcuchy WDT i eksportu z wierszami K_21 albo K_22, od korzenia w kolejności id.
 
     Faktura odrzucona przez KSeF nie jest w obrocie, więc nie jest ogniwem (tak samo pomija ją zwykły odczyt JPK).
@@ -1832,6 +1841,11 @@ def _uwaga_stawki_vat_ue(conn: sqlite3.Connection, lancuch: _Lancuch, okres: str
 
 
 def czlonkowie_wywozu_zerowe(conn: sqlite3.Connection) -> frozenset[int]:
+    """Członkowie łańcuchów ze stawką 0 % raz na blok `jeden_odczyt` (zbiór niezmienny)."""
+    return odczyt.raz(("czlonkowie_wywozu_zerowe", id(conn)), lambda: _czlonkowie_wywozu_zerowe_z_bazy(conn))
+
+
+def _czlonkowie_wywozu_zerowe_z_bazy(conn: sqlite3.Connection) -> frozenset[int]:
     """Faktury łańcuchów WDT i eksportu, których wiersz wykazuje się ze stawką 0 % (w jakimkolwiek okresie).
 
     VAT-UE bierze pozycje z okresu transakcji pierwotnej (korekta do tego okresu, nie do miesiąca wystawienia), więc

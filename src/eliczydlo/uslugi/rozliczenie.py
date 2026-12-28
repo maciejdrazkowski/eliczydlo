@@ -687,6 +687,18 @@ def _niezaksiegowane(
 def _problemy_dokumenty(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, rok: int
 ) -> list[Problem]:
+    """Problemy miesiąca raz na blok `jeden_odczyt`. Lista to kopia, więc wołający nie zmienia wyniku pamięci."""
+    return list(
+        odczyt.raz(
+            ("_problemy_dokumenty", id(conn), id(cfg), okres, rok),
+            lambda: _problemy_dokumenty_z_bazy(cfg, conn, okres, rok),
+        )
+    )
+
+
+def _problemy_dokumenty_z_bazy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, rok: int
+) -> list[Problem]:
     """Krok 1 — dowody, które przyszły, a nie stały się wpisem, oraz
     dowody, które mogły stać się wpisem dwa razy.
 

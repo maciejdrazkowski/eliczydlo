@@ -41,7 +41,7 @@ from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 from typing import TYPE_CHECKING, Literal, cast
 
 from eliczydlo.bledy import FakturyError, NieprawidloweDaneError, PodatkiError
-from eliczydlo.core import dziennik, zegar
+from eliczydlo.core import dziennik, odczyt, zegar
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote
@@ -364,6 +364,11 @@ def _wylaczenie_srodka_sql(alias: str) -> str:
 
 
 def _wiersze_roku(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, ...]:
+    """Wiersze roku raz na blok `jeden_odczyt`; krotka obiektów zamrożonych, więc wynik nie da się zmienić."""
+    return odczyt.raz(("_wiersze_roku", id(conn), rok), lambda: _wiersze_roku_z_bazy(conn, rok))
+
+
+def _wiersze_roku_z_bazy(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, ...]:
     """Wiersze rejestru sprzedaży roku w kolejności dnia obowiązku VAT.
 
     Dzień liczy `podatki.momenty.data_obowiazku_vat` tak samo jak okres w
