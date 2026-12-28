@@ -111,6 +111,22 @@ def test_brak_zadania_prowadzi_do_rejestracji(conn):
     assert "harmonogram pokaz" in stan.komunikat
 
 
+def test_swiezy_pull_bez_zadania_w_systemie_nie_jest_automatem(conn):
+    """Pull sprzed 2 godzin jest świeży, ale zadania nie ma w systemie, więc nic nie pobierze
+    faktur po następnym starcie. Program nie może pokazać zielonego kafla ani „Automat działa”.
+    Ręcznie: dni_bez_pobrania == 0, więc sam dziennik daje True; zadanie False ma to odwrócić.
+    Kod sprzed poprawki: w_porzadku == True i komunikat zawiera „Automat działa”."""
+    _zdarzenie(conn, "ksef_pull_start", _TERAZ - timedelta(hours=2))
+    _zdarzenie(conn, "ksef_pull_koniec", _TERAZ - timedelta(hours=2))
+
+    stan = _stan(conn, zadanie=False)
+
+    assert stan.w_porzadku is False
+    assert "Automat działa" not in stan.komunikat
+    assert "harmonogram pokaz" in stan.komunikat
+    assert "same się nie powtórzą" in stan.komunikat
+
+
 def test_nie_wiem_to_nie_to_samo_co_nie_ma(conn):
     """Brak `schtasks` (inny system, okrojony obraz Windows) nie może
     udawać odpowiedzi „zadania nie ma" — pierwsze wymaga sprawdzenia
