@@ -363,7 +363,7 @@ def _sprawdz_kolejnosc_pkt_4(conn: sqlite3.Connection, data_uzyskania: date, dod
         return
     raise NieprawidloweDaneError(
         f"Ewidencja ma już przychód punktu 4 z późniejszej daty niż {data_uzyskania.isoformat()}, a ten wpis "
-        "podnosi sumę narastającą ponad próg 100 000 zł i zmieniłby stawki wcześniejszych wierszy. "
+        "podnosi sumę narastającą ponad próg 100 000 zł i zmieniłby stawki wierszy z późniejszą datą. "
         "Punkt 4 wpisuje się chronologicznie. Druga część tej samej faktury (ten sam numer, punkt i data) wpisuje "
         "się z flagą „wpisz mimo to”, która zwalnia tylko powtórkę numeru, nie próg.",
         kod="ryczalt.pkt_4_kolejnosc",
