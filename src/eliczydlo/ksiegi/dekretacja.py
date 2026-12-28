@@ -878,7 +878,7 @@ def stornuj_dekret(
                 kod="ksiegi.dekret_wyceny_zobowiazania",
             )
         otwarte = _rozrachunki_dekretu(conn, dekret_id)
-        for rozrachunek_id, _konto in otwarte:
+        for rozrachunek_id, _konto, _lp in otwarte:
             if _rozliczony_wplata(conn, rozrachunek_id=rozrachunek_id, dekret_id=dekret_id):
                 raise KsiegiError(
                     f"Rozrachunek {rozrachunek_id} z dekretu {dekret_id} jest już rozliczony wpłatą albo "
@@ -907,8 +907,8 @@ def stornuj_dekret(
                 opis=opis,
             )
 
-        for rozrachunek_id, konto_numer in otwarte:
-            zapis_storna = _zapis_konta(conn, storno_id, konto_numer)
+        for rozrachunek_id, _konto, lp in otwarte:
+            zapis_storna = _zapis_storna_w_lp(conn, storno_id, lp)
             if zapis_storna is None:
                 continue
             rozrachunki.rozlicz(
@@ -975,16 +975,16 @@ def _rozliczenia_zapisow_dekretu(conn: sqlite3.Connection, dekret_id: int) -> li
 
 def _rozrachunki_dekretu(
     conn: sqlite3.Connection, dekret_id: int
-) -> list[tuple[int, str]]:
-    """Rozrachunki otwarte zapisami tego dekretu, jako pary
-    (identyfikator, numer konta) — konto potrzebne, żeby odnaleźć w
-    stornie zapis stojący po tej samej stronie tego samego konta."""
+) -> list[tuple[int, str, int]]:
+    """Rozrachunki otwarte zapisami tego dekretu, jako trojki
+    (identyfikator, numer konta, lp zapisu). Storno przenosi pozycje w kolejności lp, więc to lp wskazuje zapis
+    storna tej samej pozycji, nawet gdy dekret ma kilka zapisów na tym samym koncie."""
     conn.row_factory = sqlite3.Row
     return [
-        (int(w["id"]), str(w["konto_numer"]))
+        (int(w["id"]), str(w["konto_numer"]), int(w["lp"]))
         for w in conn.execute(
             """
-            SELECT r.id, z.konto_numer
+            SELECT r.id, z.konto_numer, z.lp
               FROM rozrachunek AS r
               JOIN zapis AS z ON z.id = r.zapis_id
              WHERE z.dekret_id = ?
@@ -993,3 +993,11 @@ def _rozrachunki_dekretu(
             (dekret_id,),
         ).fetchall()
     ]
+
+
+def _zapis_storna_w_lp(conn: sqlite3.Connection, storno_id: int, lp: int) -> int | None:
+    """Zapis storna o tym samym lp co zapis stornowany: ta sama pozycja, ten sam rozrachunek."""
+    wiersz = conn.execute(
+        "SELECT id FROM zapis WHERE dekret_id = ? AND lp = ?", (storno_id, lp)
+    ).fetchone()
+    return None if wiersz is None else int(wiersz[0])
