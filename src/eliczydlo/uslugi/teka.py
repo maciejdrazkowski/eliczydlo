@@ -68,12 +68,16 @@ _STATUSY_POZA_TEKA = {
 
 
 def _faktury_okresu(conn: sqlite3.Connection, okres: str) -> list[sqlite3.Row]:
+    """Faktury sprzedaży okresu: te z wierszem rejestru VAT za `okres` (ten sam zbiór co CSV), plus
+    te bez żadnego wiersza rejestru wg daty wystawienia (zwolnieni, odrzuceni, robocze)."""
     conn.row_factory = sqlite3.Row
     return conn.execute(
-        "SELECT id, numer, status, sciezka_xml, sciezka_pdf FROM faktura_sprzedazy "
-        "WHERE substr(data_wystawienia, 1, 7) = ? "
-        "ORDER BY data_wystawienia, numer",
-        (okres,),
+        "SELECT f.id, f.numer, f.status, f.sciezka_xml, f.sciezka_pdf FROM faktura_sprzedazy f "
+        "WHERE f.id IN (SELECT r.faktura_sprzedazy_id FROM rejestr_vat_sprzedaz r WHERE r.okres = ?) "
+        "OR (substr(f.data_wystawienia, 1, 7) = ? AND NOT EXISTS ("
+        "SELECT 1 FROM rejestr_vat_sprzedaz r WHERE r.faktura_sprzedazy_id = f.id)) "
+        "ORDER BY f.data_wystawienia, f.numer",
+        (okres, okres),
     ).fetchall()
 
 
