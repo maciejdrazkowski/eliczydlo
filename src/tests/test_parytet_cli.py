@@ -967,6 +967,9 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "usun_wpis_wspolnika"),
         # `faktury zaliczkowa`: `__main__.py` woła adapter wprost; adapter czyta konta schematu wpłaty zaliczki.
         (_MODUL_ADAPTERA, "wystaw_zaliczke_lub_rozliczenie"),
+        # `kpir wydruk`: `__main__.py` woła adapter wprost po wydruku; adapter czyta ostrzeżenie o wpisach listy
+        # z naturą liczonej dwa razy (tylko odczyt).
+        (_MODUL_ADAPTERA, "ostrzezenie_listy_bez_natury"),
     }
 )
 

@@ -2108,6 +2108,7 @@ def test_wniosek_za_osobe_odmawia_gdy_319_bylo_na_innej_umowie(tmp_path, conn, k
         kontekst=kontekst,
         **_zasilek(
             druga,
+            miesiac_naleznosci="2026-10",
             kod_swiadczenia="311",
             wariant_wniosku="art_30a",
             okres_od_tekst="2026-10-01",

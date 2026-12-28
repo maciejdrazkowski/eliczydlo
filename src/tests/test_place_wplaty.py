@@ -2346,10 +2346,22 @@ def test_zatwierdzenie_nie_odmawia_gdy_naleznosc_rzuca_podatki(jdg_bez_zatwierdz
 
 
 def test_usuniecie_roboczej_listy_odblokowuje_kol15_i_mowi_o_tym(jdg_bez_zatwierdzonej_listy):
-    """JDG, pracownica 6000,00 za 2026-11 (wypłata 10.12.2026), zatwierdzona. Druga lista robocza za 2026-12 z wypłatą
-    28.12.2026 blokuje ujęcie wpłaty DRA 2026-12 (przy zatwierdzeniu A zdanie mówi o roboczej liście). Wpłata 5000,00
-    z 15.01.2027, w terminie, zapisana przed zatwierdzeniem A. Usunięcie roboczej B ujmuje wpłatę: kol. 15 za 2026-11
-    to składki płatnika listy A, 1228,80 zł, z datą 15.01.2027 (rachunek jak w `test_wplata_przed_zatwierdzeniem...`)."""
+    """JDG. Lista A: pracownica 6000,00 za 2026-11 (wypłata 10.12.2026), zatwierdzana. Lista B: zlecenie innej osoby
+    (brutto 3000,00 zł, za 2026-12, wypłata 28.12.2026), robocza. Wpłata 5000,00 zł z 15.01.2027, w terminie (termin DRA
+    JDG za 2026-12 to 20.01.2027), zapisana przed zatwierdzeniem A.
+
+    Rachunek kwot dla listy A (ręcznie, składki płatnika jak w `test_wplata_jdg_dzien_domkniecia_datuje_kol15_nie_dniem_wpisu`):
+    E 9,76 % × 6000 = 585,60; R 6,5 % × 6000 = 390,00; W 1,67 % × 6000 = 100,20; FP+FS 2,45 % × 6000 = 147,00;
+    FGŚ 0,1 % × 6000 = 6,00; suma 1228,80 zł = kol. 15 za 2026-11.
+    Należne DRA 2026-12 bez listy B: 2517,37 zł przewidziane z tej samej fixtury (tam przypięte `_naleznosc_stala`,
+    tu NIEprzypięte, więc to przewidywanie, nie pomiar). Wpłata 5000,00 zł pokrywa je w całości.
+    Przy zatwierdzeniu A lista B jest robocza, więc kol. 15 się nie ujmuje (zdanie mówi o roboczej liście).
+    Składki listy B (zlecenie, KUP 20 %) nie są liczone ręcznie: nie wchodzą do kol. 15 za 2026-11 i znikają po usunięciu B.
+
+    Po usunięciu B wpłata zamyka należne na samej liście A, więc kol. 15 za 2026-11 = 1228,80 zł z datą 15.01.2027
+    (dzień domknięcia, w terminie, pracownica idzie do miesiąca należności). Uwaga o usunięciu roboczej listy mówi
+    o ujęciu w KPiR. Rachunek ujęcia po zmianie osoby na B: składki B nie zmieniają kol. 15 za A ani jej daty.
+    Rachunek kwot kol. 15 i wpłaty nie zależy od tego, kto jest na B, o ile B zostaje roboczą listą do chwili zatwierdzenia A."""
     cfg, conn = jdg_bez_zatwierdzonej_listy
     kontekst = kontekst_testowy("lista płac")
     umowa_id = _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa")
