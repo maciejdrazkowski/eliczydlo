@@ -1266,10 +1266,15 @@ def buduj_wyrejestrowanie_xml(
     """
     _sprawdz_zgloszenie(osoba, nip_platnika, kod_tytulu)
     if kod_tytulu.startswith(_GRUPA_PRACOWNIKA):
-        termin, _ = termin_wyrejestrowania(ostatni_dzien_tytulu, "")
+        # Import tutaj: `terminarz` ciągnie `podatki`, a `podatki.ubezpieczenie` importuje ten moduł.
+        from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
+
+        ustawowy, _ = termin_wyrejestrowania(ostatni_dzien_tytulu, "")
+        termin = przesun_na_dzien_roboczy(ustawowy)
         raise NieprawidloweDaneError(
             "Wyrejestrowanie pracownika wymaga bloku V (rozwiązanie stosunku pracy), którego program nie wypełnia. "
-            f"Złóż ZWUA w ePłatniku albo PUE ZUS do {termin.isoformat()} ({DNI_NA_WYREJESTROWANIE} dni od ostatniego dnia tytułu).",
+            f"Złóż ZWUA w ePłatniku albo w eZUS (dawne PUE ZUS) do {termin.isoformat()} "
+            f"({DNI_NA_WYREJESTROWANIE} dni od ostatniego dnia tytułu, z przesunięciem na dzień roboczy).",
             kod="zus.zgloszenie_brak_bloku_v",
         )
     if kod_przyczyny not in KODY_PRZYCZYN_WYREJESTROWANIA:
