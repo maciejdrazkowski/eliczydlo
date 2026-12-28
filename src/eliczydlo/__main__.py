@@ -5843,6 +5843,13 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
         conn.close()
         print(f"BŁĄD: {e}")
         return 1
+    # Ostrzeżenie o walucie rachunku domyślnego idzie przed wystawieniem na obu torach, ale niczego nie blokuje.
+    ostrzezenie_rachunku = faktury_wystaw.ostrzezenie_waluty_rachunku(
+        conn, str(args.waluta or "PLN").strip().upper()
+    )
+    if ostrzezenie_rachunku:
+        print(f"OSTRZEŻENIE (rachunek): {ostrzezenie_rachunku}")
+
     if tor_ksiag:
         return _wystaw_fakture_w_ksiegach(
             cfg,
@@ -5853,13 +5860,6 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
             zastepowana_id=zastepowana_id,
             ostrzezenia_limitu=ostrzezenia_limitu,
         )
-
-    # Ostrzeżenie o walucie rachunku domyślnego idzie przed wysyłką, ale niczego nie blokuje.
-    ostrzezenie_rachunku = faktury_wystaw.ostrzezenie_waluty_rachunku(
-        conn, str(args.waluta or "PLN").strip().upper()
-    )
-    if ostrzezenie_rachunku:
-        print(f"OSTRZEŻENIE (rachunek): {ostrzezenie_rachunku}")
 
     try:
         wynik = uslugi_faktury.wystaw_i_zaksieguj(
