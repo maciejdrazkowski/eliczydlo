@@ -224,3 +224,20 @@ def test_koniec_okresu_7c_przechodzi_przez_koniec_roku():
     # Grudzień 2026 + 12 miesięcy = grudzień 2027. Listopad 2026 + 3 miesiące = luty 2027.
     assert korekty.ostatni_okres_korekty_7c("2026-12", kwartalny=False, miesiecy=12) == "2027-12"
     assert korekty.ostatni_okres_korekty_7c("2026-11", kwartalny=False, miesiecy=3) == "2027-02"
+
+
+def test_harmonogram_bez_progu_daje_raty_ktorych_nie_zbiera_prog():
+    # Wartość 13 530 zł jest poniżej progu 15 000 zł, więc korekty_art91_ust7a zwraca {} (próg rozstrzyga tam).
+    # Harmonogram bez progu liczy te same raty dla VAT 2 530 zł, oddanie 2026, zmiana 2027, 5 lat: 2 530 / 5 = 506,00 zł
+    # w kluczach 2028-01, 2029-01, 2030-01 i 2031-01 (ostatni klucz dostaje resztę, też 506).
+    assert korekty.korekty_art91_ust7a(
+        wartosc_poczatkowa=Decimal("13530"), vat=Decimal("2530"), rok_oddania=2026, lata=5, rok_zmiany=2027
+    ) == {}
+    assert korekty.harmonogram_art91_ust7a(
+        vat=Decimal("2530"), rok_oddania=2026, lata=5, rok_zmiany=2027
+    ) == {
+        "2028-01": Decimal("506.00"),
+        "2029-01": Decimal("506.00"),
+        "2030-01": Decimal("506.00"),
+        "2031-01": Decimal("506.00"),
+    }
