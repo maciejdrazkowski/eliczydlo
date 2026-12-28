@@ -1051,6 +1051,77 @@ def test_przyjete_usuniecie_odliczenia_usuwa_wiersz(
         watek.wait()
 
 
+def test_usuniecie_odliczenia_pokazuje_rok_straty_i_opis_odliczenia(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """Pytanie o usunięcie odliczenia podaje rok powstania straty i opis odliczenia z tabeli.
+
+    Odliczenie 10 000 zł za 2026 (ręcznie: pkt 1, do udziału) od straty z 2025. Opis to `za 2026: 10000,00 (do udziału, pkt 1)`.
+
+    MUTACJA-DOWOD: pytanie zbudowane tylko z numeru odliczenia (sprzed zmiany) — asercja na rok 2025 i opis pada.
+    """
+    cfg, watek, sciezka_bazy, ekran = _ekran_z_strata_i_zaznaczeniem(qtbot, pomost_zadan, tmp_path)
+    try:
+        _przyjmij_pola(monkeypatch, kwota="10000")
+        with pomost_zadan.czekaj_na(
+            qtbot, ekran_modul._POL_STRATY_ZAPIS, ekran_modul._POL_DANE, ekran_modul._POL_STRATY
+        ):
+            ekran._przycisk_odlicz.click()
+        assert _odliczenia_w_bazie(sciezka_bazy) == [(1, "10000.00", 2026, 0)]
+        _przyjmij_pola(monkeypatch, odliczenie="1")
+        pytania: list[tuple] = []
+
+        def _zapamietaj(*args, **kwargs) -> bool:
+            pytania.append(args)
+            return False
+
+        monkeypatch.setattr(ekran_modul, "potwierdz_nieodwracalne", _zapamietaj)
+        ekran._przycisk_usun_odliczenie.click()
+        assert len(pytania) == 1
+        tresc = " ".join(str(czesc) for czesc in pytania[0])
+        assert "2025" in tresc
+        assert "za 2026: 10000,00 (do udziału, pkt 1)" in tresc
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_nieznany_numer_odliczenia_nie_pyta_i_nie_zapisuje(
+    qtbot, tmp_path, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """Numer, którego nie ma w tabeli strat, daje ostrzeżenie: bez pytania o usunięcie i bez zlecenia do usługi.
+
+    MUTACJA-DOWOD: usunięcie sprawdzenia numeru w `_usun_odliczenie` — pytanie o usunięcie pada i zlecenie idzie
+    do usługi z numerem 999.
+    """
+    cfg, watek, sciezka_bazy, ekran = _ekran_z_strata_i_zaznaczeniem(qtbot, pomost_zadan, tmp_path)
+    try:
+        _przyjmij_pola(monkeypatch, kwota="10000")
+        with pomost_zadan.czekaj_na(
+            qtbot, ekran_modul._POL_STRATY_ZAPIS, ekran_modul._POL_DANE, ekran_modul._POL_STRATY
+        ):
+            ekran._przycisk_odlicz.click()
+        _przyjmij_pola(monkeypatch, odliczenie="999")
+        pytania: list[tuple] = []
+
+        def _zapamietaj(*args, **kwargs) -> bool:
+            pytania.append(args)
+            return False
+
+        monkeypatch.setattr(ekran_modul, "potwierdz_nieodwracalne", _zapamietaj)
+        liczba_przed = len(pomost_zadan.wyniki)
+        ekran._przycisk_usun_odliczenie.click()
+        qtbot.wait(100)
+        assert pytania == []
+        assert len(pomost_zadan.wyniki) == liczba_przed
+        ostrzezenia = [w for w in zapadka_okien_bledu.statyczne if w.metoda == "warning"]
+        assert len(ostrzezenia) == 1
+        assert _odliczenia_w_bazie(sciezka_bazy) == [(1, "10000.00", 2026, 0)]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_wylicz_z_ksiag_za_rok_z_dochodem_odmawia_bez_straty(
     qtbot, tmp_path, pomost_zadan, monkeypatch, zapadka_okien_bledu
 ):
