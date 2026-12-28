@@ -48,6 +48,7 @@ from eliczydlo.bledy import KpirError, KsiegiError, NieprawidloweDaneError
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import osoba
 from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
+from eliczydlo.place import kartoteka
 from eliczydlo.place import lista as place_lista
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -971,6 +972,7 @@ def test_spolka_lista_bez_kwot_do_dekretu_nie_ma_czego_ksiegowac(spolka):
         data_wyplaty_tekst="2026-12-10",
         numer_tekst="11/2026",
     )
+    karta = kartoteka.pobierz_umowe(conn, pracownik)
     place_lista.wstaw_pozycje(
         conn,
         lista_plac_id=lista_id,
@@ -986,6 +988,9 @@ def test_spolka_lista_bez_kwot_do_dekretu_nie_ma_czego_ksiegowac(spolka):
         podstawa_chorobowa=Decimal("0"),
         rodzaj_152_154=None,
         ryczalt_zlecenia=False,
+        # Zakres i wymiar z karty umowy, tak jak w `uslugi.place`: pozycja zapisuje je z chwili liczenia.
+        zakres=karta.zakres,
+        wymiar_etatu=karta.wymiar_etatu,
     )
     uslugi_place.zatwierdz_liste_plac(
         cfg, conn, kontekst=kontekst_testowy("zatwierdzenie"), lista_id=lista_id, dzisiaj=_DZIS
