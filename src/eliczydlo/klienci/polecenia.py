@@ -121,6 +121,7 @@ from eliczydlo.core import zegar
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import (
     formatuj_kwote,
+    formatuj_kwote_z_odstepem,
     formatuj_procent,
     liczba_dziesietna,
     parsuj_kwote,
@@ -13539,13 +13540,15 @@ def zapisz_strate_cit8(
 ) -> str:
     """Wpis straty spółki z lat ubiegłych (okno, strona, CLI). Zwraca zdanie o zapisie: zapisano nowy wpis albo
     zastąpiono poprzednią kwotą."""
-    stara = uslugi_cit8.zapisz_strate(
+    wynik = uslugi_cit8.zapisz_strate(
         cfg, conn, kontekst=kontekst, rok_powstania=rok_powstania, kwota_tekst=kwota_tekst
     )
-    if stara is None:
+    if wynik.stara is None:
         return f"Zapisano stratę za {rok_powstania}"
-    nowa = conn.execute("SELECT kwota_grosze FROM cit_strata WHERE rok_powstania = ?", (rok_powstania,)).fetchone()[0]
-    return f"Zastąpiono {stara:.2f} zł kwotą {nowa / 100:.2f} zł za {rok_powstania}"
+    return (
+        f"Zastąpiono {formatuj_kwote_z_odstepem(wynik.stara)} zł kwotą "
+        f"{formatuj_kwote_z_odstepem(wynik.nowa)} zł za {rok_powstania}"
+    )
 
 
 def odlicz_strate_cit8(

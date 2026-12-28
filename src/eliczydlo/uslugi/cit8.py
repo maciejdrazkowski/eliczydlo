@@ -55,6 +55,14 @@ _ODPOWIEDZI_WYBOROW = ("1", "2")
 
 
 @dataclass(frozen=True)
+@dataclass(frozen=True)
+class WynikStraty:
+    """Wynik zapisu straty: kwota zastąpiona (None, gdy wpisu za ten rok nie było) i nowa kwota."""
+
+    stara: Decimal | None
+    nowa: Decimal
+
+
 class Cit8Wynik:
     rok: int
     sciezka: Path
@@ -147,15 +155,15 @@ def zapisz_strate(
     kontekst: Kontekst,
     rok_powstania: int,
     kwota_tekst: str,
-) -> Decimal | None:
+) -> WynikStraty:
     """Wpisuje stratę spółki z lat ubiegłych (przepisaną z zeznania za `rok_powstania`).
 
     Strata z roku, za który program ma już zamknięte zeznanie, pochodzi z eksportu tego
     roku (`zamkniety_rok`) i tu nie jest zmieniana. Zmiana kwoty wpisanej ręcznie jest
     dozwolona tylko przed pierwszym odliczeniem tej straty.
 
-    Zwraca kwotę, którą wpis zastąpił (ta sama strata za ten rok była już wpisana), albo `None`, gdy
-    wpisu za ten rok nie było. Poprzednia kwota idzie też do dziennika jako `dane_przed`."""
+    Zwraca `WynikStraty`: kwotę, którą wpis zastąpił (`None`, gdy wpisu za ten rok nie było), i nową kwotę.
+    Poprzednia kwota idzie też do dziennika jako `dane_przed`."""
     uslugi_cit.wymagaj_cit(cfg)
     kwota = _kwota(kwota_tekst, "strata")
     if not 2000 <= rok_powstania <= 2100:
@@ -191,7 +199,7 @@ def zapisz_strate(
             dane_przed=None if stara is None else {"kwota": f"{stara:.2f}"},
             dane_po={"rok_powstania": rok_powstania, "kwota": f"{kwota:.2f}"},
         )
-    return stara
+    return WynikStraty(stara=stara, nowa=kwota)
 
 
 def odlicz_strate(

@@ -156,7 +156,7 @@
   {% if skladki_nieznane and wybrana and not wybrana.zaksiegowana %}
   <details class="sekcja" open>
     <summary>Przelicz FP i FGŚP</summary>
-    <p class="przytlumiony">Ustawa budżetowa nie podaje stawek FP, FS i FGŚP na ten rok, więc pozycje tej listy mają zero w tych składkach. Po ustanowieniu stawek przelicz je: netto i zaliczka się nie zmienią, a koszt pracodawcy dostanie brakujące składki. Księgowanie odmawia, dopóki to nie nastąpi.</p>
+    <p class="przytlumiony">Składki FP, FS i FGŚP na liście nr {{ wybrana.numer or wybrana.id }} są wpisane jako 0, bo ustawa budżetowa nie podaje stawek na ten rok. Koszt pracodawcy ich nie obejmuje. Po ustanowieniu stawek przelicz je: netto i zaliczka się nie zmienią. Księgowanie odmawia, dopóki to nie nastąpi.</p>
     {% call formularz("/lista-plac/przelicz-fp-fgsp", "wynik-przelicz-fp", token_przelicz_fp, "Przelicz FP i FGŚP") %}
       <input type="hidden" name="lista_id" value="{{ wybrana.id }}">
     {% endcall %}

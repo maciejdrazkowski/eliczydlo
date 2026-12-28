@@ -1037,4 +1037,4 @@ def test_przycisk_przelicz_fp_czynny_tylko_gdy_lista_ma_pozycje_bez_skladek(qtbo
 
     assert ekran._przycisk_przelicz_fp.isEnabled()
     # Okno mówi, że na liście brakuje składek, a nie tylko pokazuje niższy koszt.
-    assert "Składki FP, FS i FGŚP są wpisane jako 0" in ekran._werdykt_pozycji.text()
+    assert "Składki FP, FS i FGŚP na liście" in ekran._werdykt_pozycji.text()

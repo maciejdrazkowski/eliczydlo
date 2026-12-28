@@ -2891,7 +2891,11 @@ def _licz_pozycje(
             kod="place.miesiac",
         )
 
-    if suma_miesiaca.skladki_nieznane_lista is not None:
+    # Flaga z tej samej listy przy nadal brakujących stawkach nie blokuje: druga pozycja dostaje zero z flagą, a
+    # `przelicz_fp_fgsp_listy` dopisze składki po kolei. Gdy stawki są już znane, odmowa zostaje.
+    if suma_miesiaca.skladki_nieznane_lista is not None and not (
+        suma_miesiaca.skladki_nieznane_lista[0] == lista_id and stawki.stawka_fp_fs is None
+    ):
         id_z_flaga, numer_z_flaga = suma_miesiaca.skladki_nieznane_lista
         raise NieprawidloweDaneError(
             f"Osoba ma w {data_wyplaty:%Y-%m} pozycję na liście płac nr {numer_z_flaga} bez "
@@ -7856,8 +7860,9 @@ def _sprawdz_skladki_fp_fgsp(lista: ListaPlac, pozycje: list[lista_plac.PozycjaL
     """Pozycja bez składek FP, FS i FGŚP (brak stawki na rok) blokuje sumy, księgowanie i DRA, aż przeliczenie je dopisze."""
     if any(p.skladki_fp_fgsp_nieznane for p in pozycje):
         raise NieprawidloweDaneError(
-            f"Lista płac nr {lista.numer or lista.id} ma pozycje bez składek FP, FS i FGŚP, bo ustawa budżetowa nie podaje na ten rok "
-            f"stawek. Po ustanowieniu stawek wykonaj `place lista przelicz-fp-fgsp --lista {lista.id}`.",
+            f"Lista płac nr {lista.numer or lista.id} ma pozycje bez składek FP, FS i FGŚP. Pozycje dodano, gdy nie było "
+            "stawek z ustawy budżetowej. Po ich ustanowieniu wykonaj "
+            f"`place lista przelicz-fp-fgsp --lista {lista.id}`.",
             kod="place.brak_stawki_budzetowej",
         )
 

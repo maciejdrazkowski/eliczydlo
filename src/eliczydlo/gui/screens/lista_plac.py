@@ -934,11 +934,16 @@ class EkranListaPlac(QWidget):
             for kolumna, tekst in enumerate(kolumny):
                 self._tabela_pozycji.setItem(i, kolumna, QTableWidgetItem(tekst))
         lista = self._zaznaczona_lista()
-        self._werdykt_pozycji.setText(
-            ""
-            if lista is None or pozycje
-            else "Lista nie ma pozycji. Zatwierdzenie i księgowanie bez pozycji są odmową."
-        )
+        if lista is None or not pozycje:
+            tekst = "" if lista is None else "Lista nie ma pozycji. Zatwierdzenie i księgowanie bez pozycji są odmową."
+        elif any(p.skladki_fp_fgsp_nieznane for p in pozycje):
+            tekst = (
+                f"Składki FP, FS i FGŚP na liście nr {lista.numer or lista.id} są wpisane jako 0, bo ustawa budżetowa "
+                "nie podaje stawek na ten rok. Koszt pracodawcy ich nie obejmuje. Przycisk „Przelicz FP i FGŚP” je dopisze."
+            )
+        else:
+            tekst = ""
+        self._werdykt_pozycji.setText(tekst)
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
@@ -985,8 +990,10 @@ class EkranListaPlac(QWidget):
         self._przycisk_ekwiwalent.setEnabled(wolne and robocza)
         self._przycisk_zatwierdz.setEnabled(wolne and robocza)
         self._przycisk_przelicz.setEnabled(wolne and robocza)
+        # Przelicz FP i FGŚP tylko dla listy z pozycją bez składek (flaga), nie dla każdej niezaksięgowanej.
+        ma_flage = lista is not None and any(p.skladki_fp_fgsp_nieznane for p in self._pozycje if p.lista_plac_id == lista.id)
         self._przycisk_przelicz_fp.setEnabled(
-            wolne and lista is not None and self._stany.get(lista.id) == STAN_NIE_ZAKSIEGOWANA
+            wolne and ma_flage and self._stany.get(lista.id) == STAN_NIE_ZAKSIEGOWANA
         )
         self._przycisk_usun_liste.setEnabled(wolne and robocza)
         pozycja = self._zaznaczona_pozycja()
