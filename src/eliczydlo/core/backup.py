@@ -40,6 +40,8 @@ from eliczydlo.core.config import Konfiguracja
 # Wywołania rclone bijące w sieć (listremotes, copy, check) — hojny,
 # ale skończony timeout, żeby awaria sieci/Drive nie zawiesiła programu.
 _RCLONE_TIMEOUT_S = 300
+#: Limit `copy` i `cryptcheck` całych katalogów: rosną latami, więc krótki limit przerywa działającą kopię.
+_RCLONE_TIMEOUT_TRANSFERU_S = 3 * 3600
 
 #: Kod wyjścia rclone „Temporary error (one that more retries might fix)"
 #: — dokumentacja rclone, sekcja „Exit Code". To jedyny kod, który rclone
@@ -205,14 +207,16 @@ def _rclone_remote_crypt(cfg: Konfiguracja) -> str | None:
     return remote
 
 
-def _rclone_uruchom(cfg: Konfiguracja, argumenty: list[str]) -> subprocess.CompletedProcess[str]:
+def _rclone_uruchom(
+    cfg: Konfiguracja, argumenty: list[str], *, limit_s: int = _RCLONE_TIMEOUT_S
+) -> subprocess.CompletedProcess[str]:
     exe = _rclone_exe(cfg)
     try:
         return subprocess.run(
             [exe, *argumenty],
             capture_output=True,
             text=True,
-            timeout=_RCLONE_TIMEOUT_S,
+            timeout=limit_s,
         )
     except FileNotFoundError as exc:
         raise BackupError(
@@ -226,7 +230,7 @@ def _rclone_uruchom(cfg: Konfiguracja, argumenty: list[str]) -> subprocess.Compl
         # Na ekranie kończyło się to oknem błędu z nazwą klasy z biblioteki
         # standardowej: komunikatem o programie, nie o sieci.
         raise BackupError(
-            f"rclone nie odpowiedział w ciągu {_RCLONE_TIMEOUT_S} s "
+            f"rclone nie odpowiedział w ciągu {limit_s} s "
             f"(polecenie: {' '.join(argumenty[:1])}) — zdalny cel backupu jest "
             "nieosiągalny albo łącze jest zerwane.", kod="backup.cel_niedostepny"
         ) from exc
@@ -331,7 +335,7 @@ def _rclone_wyslij_i_zweryfikuj(
     filtr = ["--include", include] if include else []
 
     kopiuj = _rclone_uruchom(
-        cfg, ["copy", str(lokalny_katalog), zdalna_sciezka, *filtr]
+        cfg, ["copy", str(lokalny_katalog), zdalna_sciezka, *filtr], limit_s=_RCLONE_TIMEOUT_TRANSFERU_S
     )
     if kopiuj.returncode != 0:
         raise _blad_rclone(
@@ -348,7 +352,9 @@ def _rclone_wyslij_i_zweryfikuj(
     # Zwykły `check` na remote crypt nie ma skąd wziąć sum (crypt ich nie zwraca), więc
     # porównuje tylko rozmiary. `cryptcheck` odszyfrowuje nonce i sprawdza sumy podkładu.
     sprawdz = _rclone_uruchom(
-        cfg, ["cryptcheck", "--one-way", str(lokalny_katalog), zdalna_sciezka, *filtr]
+        cfg,
+        ["cryptcheck", "--one-way", str(lokalny_katalog), zdalna_sciezka, *filtr],
+        limit_s=_RCLONE_TIMEOUT_TRANSFERU_S,
     )
     if sprawdz.returncode == _RCLONE_KOD_BLAD_PRZEJSCIOWY:
         # Osobne zdanie, nie tylko osobna klasa: kod 5 znaczy, że
