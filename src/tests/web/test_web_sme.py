@@ -11,6 +11,8 @@ from __future__ import annotations
 import json
 import re
 
+import pytest
+
 from eliczydlo.klienci import polecenia
 from tests.conftest import kontekst_testowy
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -344,6 +346,40 @@ def test_korekta_kursu_waluty_zmienia_wiersz_i_zapisuje_dziennik(klient, konto, 
     assert odp.status_code == 200 and "Skorygowano kurs EBC SEK na rok 2026: 11,2345" in odp.text
     assert wiersze(ustawienia, "SELECT kurs FROM kurs_ebc_waluty WHERE waluta = 'SEK'") == [("11.2345",)]
     assert liczba_dziennika(ustawienia, "kurs_ebc_waluty_skorygowany") == 1
+
+
+@pytest.mark.parametrize(
+    ("zapis", "popraw", "pola", "tabela", "warunek", "kurs_bazowy", "kurs_a", "kurs_b", "kurs_koncowy"),
+    [
+        ("kurs", "kurs-popraw", {"zrodlo": "kurs EBC EUR/PLN z 2.01.2026"}, "kurs_euro_sme", "rok = 2026",
+         "4,2500", "4,2600", "4,2700", "4.2600"),
+        ("kurs-waluty", "kurs-waluty-popraw", {"waluta": "SEK", "zrodlo": "kurs EBC SEK z 2.01.2026"},
+         "kurs_ebc_waluty", "waluta = 'SEK'", "11,2345", "11,2400", "11,2500", "11.2400"),
+    ],
+    ids=["euro", "sek"],
+)
+@pokrywa_mutacje("popraw_kurs_euro_sme")
+@pokrywa_mutacje("popraw_kurs_waluty_sme")
+def test_korekta_kursu_ponowny_zapis_po_innym_kursie_zostawia_pierwszy(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa,
+    zapis, popraw, pola, tabela, warunek, kurs_bazowy, kurs_a, kurs_b, kurs_koncowy,
+):
+    """A, B, A z jednym tokenem. Trzecia korekta to nowy zapis, a nie powtórka wyniku B, więc w bazie zostaje kurs A.
+
+    Bez `ustawia_stan` trzecia korekta dostaje zapamiętany wynik pierwszej, a w bazie zostaje kurs B."""
+    _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
+    odp = _post(
+        klient, csrf_sesji, f"{ADRES}/{zapis}", TOKEN,
+        rok="2026", dzien_kursu="2026-01-02", kurs=kurs_bazowy, **pola,
+    )
+    assert odp.status_code == 200, odp.text
+    for kurs in (kurs_a, kurs_b, kurs_a):
+        odp = _post(
+            klient, csrf_sesji, f"{ADRES}/{popraw}", TOKEN + "p",
+            rok="2026", dzien_kursu="2026-01-02", kurs=kurs, powod="literowka w kursie", **pola,
+        )
+        assert odp.status_code == 200 and "Skorygowano kurs" in odp.text, odp.text
+    assert wiersze(ustawienia, f"SELECT kurs FROM {tabela} WHERE {warunek}") == [(kurs_koncowy,)]
 
 
 def test_formularz_faktury_ma_pole_sme_bez_wartosci_domyslnej(klient, konto, csrf_sesji):

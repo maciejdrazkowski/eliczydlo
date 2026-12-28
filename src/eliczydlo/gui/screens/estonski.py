@@ -8,6 +8,7 @@ niespełniony, termin, nadpłata, brak imienia) wydaje usługa `uslugi.estonski`
 from __future__ import annotations
 
 import functools
+from collections import deque
 from datetime import date
 
 from PySide6.QtWidgets import (
@@ -42,6 +43,7 @@ _POL_ZAPLATA = "estonski.zaplata"
 _POL_COFNIJ = "estonski.wplata_cofnij"
 _POL_CIT8E = "estonski.cit8e"
 _POL_OSW = "estonski.oswiadczenia"
+_POL_OKRES = "estonski.okres"
 _ZAPISY = (_POL_STATUS, _POL_WARUNKI, _POL_ZAW, _POL_PODSTAWA, _POL_USUN, _POL_ZAPLATA, _POL_COFNIJ, _POL_CIT8E)
 
 
@@ -155,6 +157,10 @@ class EkranEstonski(QWidget):
         self._ostrzezenia: tuple[str, ...] = ()
         # Początek okresu, dla którego odpowiedzi już wczytano: zmiana roku albo daty wczytuje je ponownie.
         self._wczytane_od: date | None = None
+        # Odczyty ostatniego okresu w locie, po jednym na zapytanie, w kolejności odpowiedzi: rok i pole „od” z chwili wysłania.
+        self._okresy_w_locie: deque[tuple[int, str]] = deque()
+        # Ostatni okres czytany przy pierwszym pokazaniu ekranu; kolejne pokazania nie nadpisują tego, co wpisano.
+        self._okres_po_otwarciu = False
         # Zaznaczenie kliknięte od ostatniego wczytania: odczyt nie nadpisuje wtedy pól, bo wygrałby stary stan.
         self._klikniete_od_wczytania = False
         self._etykieta_cit8e.setWordWrap(True)
@@ -228,6 +234,7 @@ class EkranEstonski(QWidget):
         router = self._watek.router_bledow
         router.zarejestruj(_POL_STAN, self._blad)
         router.zarejestruj(_POL_OSW, self._blad)
+        router.zarejestruj(_POL_OKRES, self._blad)
         for pol in _ZAPISY:
             router.zarejestruj(pol, self._blad)
 
@@ -236,6 +243,9 @@ class EkranEstonski(QWidget):
     def showEvent(self, zdarzenie) -> None:
         super().showEvent(zdarzenie)
         self.odswiez_stan()
+        if not self._okres_po_otwarciu:
+            self._okres_po_otwarciu = True
+            self._wczytaj_okres()
 
     def odswiez_stan(self) -> None:
         self._zaslona.pokaz("Czytanie ryczałtu…")
@@ -256,6 +266,23 @@ class EkranEstonski(QWidget):
             self._watek, _POL_OSW, polecenia.oswiadczenia_estonski, okres_od=okres_od,
             opis=f"Odpowiedzi na warunki od {okres_od.isoformat()}",
         )
+
+    def _wczytaj_okres(self) -> None:
+        # Ostatni zapisany okres roku podstawia pole „od” po otwarciu i po zmianie roku. Odczyt idzie w tle, a jego
+        # odpowiedź wchodzi tylko wtedy, gdy człowiek nie zmienił po wysłaniu ani roku, ani pola.
+        rok = self._rok.value()
+        self._okresy_w_locie.append((rok, self._od_warunki.text()))
+        self._kontekst.wyslij(
+            self._watek, _POL_OKRES, polecenia.ostatni_okres_oswiadczen_estonski, rok=rok,
+            opis=f"Ostatni okres odpowiedzi za {rok} r.",
+        )
+
+    def _zastosuj_okres(self, zadanie: tuple[int, str], ostatni: date | None) -> None:
+        rok, pole_przed = zadanie
+        if rok != self._rok.value() or self._od_warunki.text() != pole_przed:
+            return
+        self._od_warunki.setText((ostatni or date(rok, 1, 1)).isoformat())
+        self._wczytaj_odpowiedzi()
 
     def _zapisz_warunki(self) -> None:
         try:
@@ -370,6 +397,13 @@ class EkranEstonski(QWidget):
     # --- odpowiedzi ---
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+        if id_polecenia == _POL_OKRES:
+            # Odczyt okresu nie zamyka nakładki. Kolejka odczytów idzie w kolejności odpowiedzi, więc zdjęcie
+            # z przodu zawsze dotyczy tej odpowiedzi, także gdy podmiot się zmienił i odpowiedź nie jest już wolna.
+            zadanie = self._okresy_w_locie.popleft()
+            if self._kontekst.przyjmij(id_polecenia):
+                self._zastosuj_okres(zadanie, wynik)  # type: ignore[arg-type]
+            return
         if not self._kontekst.przyjmij(id_polecenia):
             return
         if id_polecenia == _POL_OSW:
@@ -466,6 +500,12 @@ class EkranEstonski(QWidget):
         self._wynik.setPlainText("\n".join(linie))
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        if id_polecenia == _POL_OKRES:
+            # Błąd odczytu okresu zdejmuje zadanie z kolejki tak samo jak odpowiedź; nakładki nie ruszamy.
+            self._okresy_w_locie.popleft()
+            if self._kontekst.przyjmij(id_polecenia):
+                pokaz_blad_domenowy(self, wyjatek)
+            return
         if not self._kontekst.przyjmij(id_polecenia):
             return
         if id_polecenia == _POL_OSW:
@@ -486,15 +526,18 @@ class EkranEstonski(QWidget):
         self._ostrzezenia = ()
         # Odpowiedzi nowego roku wczytują się od nowa, więc zaznaczenia z poprzedniego roku nie zostają.
         self._klikniete_od_wczytania = False
-        # Daty „od” idą za rokiem: warunki i ZAW-RD zawsze zaczynają się od 1 stycznia wybranego roku.
+        # Pole „od” warunków startuje od 1 stycznia wybranego roku; ostatni zapisany okres podstawi go odczyt.
+        # ZAW-RD zostaje na 1 stycznia.
         poczatek = f"{self._rok.value()}-01-01"
         self._od_warunki.setText(poczatek)
         self._od_zaw.setText(poczatek)
         self.odswiez_stan()
+        self._wczytaj_okres()
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         self._ostrzezenia = ()
         self._wczytane_od = None
+        self._okres_po_otwarciu = False
         self._klikniete_od_wczytania = False
         self._wynik.setPlainText("")
         for pole in self._warunki.values():

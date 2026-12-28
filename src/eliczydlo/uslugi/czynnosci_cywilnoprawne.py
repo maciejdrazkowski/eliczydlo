@@ -35,6 +35,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import pcc
+from eliczydlo.podatki.pcc import POZYCZKODAWCY
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi.wejscie import operacja
@@ -55,15 +56,6 @@ RODZAJE: dict[str, str] = {
     pcc.ZAKUP_RUCHOMOSCI: "zakup rzeczy ruchomych od osoby prywatnej (płaci kupujący)",
     pcc.POZYCZKA_ZACIAGNIETA: "pożyczka zaciągnięta przez JDG (płaci biorący pożyczkę)",
     pcc.POZYCZKA_UDZIELONA: "pożyczka udzielona przez JDG (podatku nie płaci JDG, wpis bez pozycji)",
-}
-
-#: Kto pożycza, tylko przy pożyczce zaciągniętej. `i_grupa` jest w wyborze, żeby odmowa
-#: mówiła wprost, dlaczego program takiej pożyczki nie liczy. `wspolnik` jest tylko przy spółce
-#: cywilnej: wybór dla JDG daje `pozyczkodawcy_dla`, a usługa odmawia, gdyby wpisano go mimo to.
-POZYCZKODAWCY: dict[str, str] = {
-    "inny": "osoba niebędąca wspólnikiem, spoza I grupy podatkowej",
-    "i_grupa": "osoba niebędąca wspólnikiem, z I grupy podatkowej",
-    pcc.POZYCZKODAWCA_WSPOLNIK: "wspólnik spółki cywilnej (zmiana umowy spółki, 0,5 % od całej kwoty)",
 }
 
 _NAZWA_W_TERMINIE: dict[str, str] = {
