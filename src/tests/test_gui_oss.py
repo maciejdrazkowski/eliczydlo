@@ -18,6 +18,7 @@ from eliczydlo.gui.screens.oss import (  # noqa: E402
     _POL_DEKLARACJA,
     _POL_KOREKTA,
     _POL_KURS,
+    _POL_KWOTA_SPOZA,
     _POL_REJESTRACJA,
     _POL_STAN,
     _POL_ZLOZENIE,
@@ -221,6 +222,25 @@ def test_kurs_i_zlozenie_przez_okno_zapisuja_wiersze(qtbot, watek_oss, pomost_za
         assert conn.execute("SELECT rodzaj, okres FROM zlozenie WHERE rodzaj = 'VIU-DO'").fetchall() == [
             ("VIU-DO", "2027-03")
         ]
+    finally:
+        conn.close()
+
+
+def test_kwota_spoza_faktur_w_oknie_zapisuje_kwote_do_dnia(qtbot, watek_oss, pomost_zadan):
+    cfg, watek, sciezka_bazy = watek_oss
+    ekran = EkranOss(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    ekran._rok_kwoty.setText("2027")
+    ekran._kwota_spoza.setText("41000,00")
+    ekran._do_dnia_kwoty.setText("2027-02-28")
+    with pomost_zadan.czekaj_na(qtbot, _POL_KWOTA_SPOZA, timeout=5000):
+        ekran.zapisz_kwote_spoza_faktur()
+    assert "Kwota sprzedaży spoza faktur zapisana." in ekran._wynik.toPlainText()
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        assert conn.execute("SELECT rok, do_dnia FROM oss_kwota_spoza_faktur").fetchall() == [(2027, "2027-02-28")]
     finally:
         conn.close()
 

@@ -33,6 +33,7 @@ _POL_REJESTRACJA = "oss_rejestracja"
 _POL_KOREKTA = "oss_korekta_rejestracji"
 _POL_PRZELICZ = "oss_przelicz_wiersze"
 _POL_KURS = "oss_kurs_ebc"
+_POL_KWOTA_SPOZA = "oss_kwota_spoza_faktur"
 _POL_DEKLARACJA = "oss_deklaracja"
 _POL_ZLOZENIE = "oss_zlozenie"
 _POL_IOSS_STAN = "ioss_stan"
@@ -189,6 +190,30 @@ class EkranOss(QWidget):
         pasek_kurs.addWidget(self._przycisk_kurs)
         self._karta_kurs = Karta("Kurs EBC do przeliczenia kwot VIU-DO")
         self._karta_kurs.dodaj(_kontener(pasek_kurs))
+
+        # --- kwota sprzedaży spoza faktur w progu ---
+        self._rok_kwoty = QLineEdit()
+        self._rok_kwoty.setPlaceholderText("RRRR")
+        self._kwota_spoza = QLineEdit()
+        self._kwota_spoza.setPlaceholderText("zł, np. 41000,00")
+        self._do_dnia_kwoty = QLineEdit()
+        self._do_dnia_kwoty.setPlaceholderText("RRRR-MM-DD")
+        self._przycisk_kwota_spoza = QPushButton("Zapisz kwotę")
+        self._przycisk_kwota_spoza.clicked.connect(self.zapisz_kwote_spoza_faktur)
+        pasek_kwota = QHBoxLayout()
+        for etykieta, pole in (
+            ("Rok", self._rok_kwoty), ("Kwota", self._kwota_spoza), ("Obejmuje do dnia", self._do_dnia_kwoty)
+        ):
+            pasek_kwota.addWidget(QLabel(etykieta))
+            pasek_kwota.addWidget(pole)
+        pasek_kwota.addWidget(self._przycisk_kwota_spoza)
+        self._karta_kwota_spoza = Karta("Sprzedaż spoza faktur w progu OSS")
+        self._karta_kwota_spoza.dodaj(napis_zawijany(
+            "Roczna kwota sprzedaży WSTO i TBE sprzed programu albo z paragonów, wpisana przez człowieka. Próg dolicza "
+            "ją od dnia, do którego obejmuje sprzedaż; przed tym dniem nie liczy jej wcale. Zero znaczy, że takiej "
+            "sprzedaży nie było. Zapis nadpisuje kwotę za ten rok, a poprzednia zostaje w dzienniku."
+        ))
+        self._karta_kwota_spoza.dodaj(_kontener(pasek_kwota))
 
         # --- deklaracja VIU-DO ---
         self._rok_deklaracji = QLineEdit()
@@ -385,6 +410,7 @@ class EkranOss(QWidget):
         uklad.addWidget(self._karta_rejestracja)
         uklad.addWidget(self._karta_korekta)
         uklad.addWidget(self._karta_kurs)
+        uklad.addWidget(self._karta_kwota_spoza)
         uklad.addWidget(self._karta_deklaracja)
         uklad.addWidget(self._karta_zlozenie)
         uklad.addWidget(self._karta_ioss)
@@ -505,6 +531,22 @@ class EkranOss(QWidget):
             kurs=self._kurs.text().strip(),
             zrodlo=self._zrodlo_kursu.text().strip(),
             opis="Kurs EBC do OSS",
+        )
+
+    def zapisz_kwote_spoza_faktur(self) -> None:
+        rok = self._rok_kwoty.text().strip()
+        if not rok.isdigit():
+            self._wynik.setPlainText("Podaj rok, za który wpisujesz kwotę (liczbę, np. 2027).")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_KWOTA_SPOZA,
+            polecenia.zapisz_kwote_spoza_faktur_oss,
+            rok=int(rok),
+            kwota=self._kwota_spoza.text().strip(),
+            do_dnia=self._do_dnia_kwoty.text().strip(),
+            opis="Kwota sprzedaży spoza faktur do progu OSS",
         )
 
     def pokaz_deklaracje(self) -> None:
@@ -754,6 +796,8 @@ class EkranOss(QWidget):
             self._wynik.setPlainText(str(wynik))
         elif id_polecenia == _POL_KURS:
             self._wynik.setPlainText("Kurs EBC zapisany.")
+        elif id_polecenia == _POL_KWOTA_SPOZA:
+            self._wynik.setPlainText("Kwota sprzedaży spoza faktur zapisana.")
         elif id_polecenia == _POL_ZLOZENIE:
             rok_zlozenia, kwartal_zlozenia = self._zlozenie_w_toku
             self._wynik.setPlainText(
@@ -777,6 +821,7 @@ class EkranOss(QWidget):
         self._przycisk_korekta.setEnabled(not zajety)
         self._przycisk_przelicz.setEnabled(not zajety)
         self._przycisk_kurs.setEnabled(not zajety)
+        self._przycisk_kwota_spoza.setEnabled(not zajety)
         self._przycisk_deklaracja.setEnabled(not zajety)
         self._przycisk_zlozenie.setEnabled(not zajety)
         self._przycisk_ioss_zgloszenie.setEnabled(not zajety)
