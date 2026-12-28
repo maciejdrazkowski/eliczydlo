@@ -283,7 +283,7 @@ def test_offline_brak_pliku_zwraca_none(cfg):
 def test_wazne_do_offline_czyta_date_z_certyfikatu_bez_hasla(cfg):
     """Certyfikat z `_cert_der` wygasa za jeden dzień od teraz. Data wraca bez klucza, a brak pliku to `None`."""
     klucz = ec.generate_private_key(ec.SECP256R1())
-    sekrety.zapisz_p12_ksef(cfg, "ksef-offline-test.p12", cert_der=_cert_der(klucz, 5), klucz=klucz)
+    sekrety.zapisz_p12_ksef(cfg, "ksef-offline-test.p12", cert_der=_cert_der(klucz, 5), klucz=klucz, srodowisko="test")
 
     wazne_do = sekrety.wazne_do_offline_ksef(cfg, "test")
 
@@ -300,7 +300,9 @@ def test_offline_numer_seryjny_hex_wielkimi_z_parzysta_liczba_cyfr(cfg, serial, 
     """Zapis i odczyt tą samą drogą co u programu: numer seryjny w KOD II to hex
     wielkimi literami z parzystą liczbą cyfr, bez zgadywania wiodącego zera."""
     klucz = ec.generate_private_key(ec.SECP256R1())
-    sekrety.zapisz_p12_ksef(cfg, "ksef-offline-test.p12", cert_der=_cert_der(klucz, serial), klucz=klucz)
+    sekrety.zapisz_p12_ksef(
+        cfg, "ksef-offline-test.p12", cert_der=_cert_der(klucz, serial), klucz=klucz, srodowisko="test"
+    )
 
     wynik = sekrety.wczytaj_certyfikat_offline_ksef(cfg, "test")
 
@@ -311,7 +313,7 @@ def test_offline_numer_seryjny_hex_wielkimi_z_parzysta_liczba_cyfr(cfg, serial, 
 
 def test_offline_klucz_ec_innej_krzywej_to_odmowa(cfg):
     klucz = ec.generate_private_key(ec.SECP384R1())
-    sekrety.zapisz_p12_ksef(cfg, "ksef-offline-test.p12", cert_der=_cert_der(klucz, 7), klucz=klucz)
+    sekrety.zapisz_p12_ksef(cfg, "ksef-offline-test.p12", cert_der=_cert_der(klucz, 7), klucz=klucz, srodowisko="test")
 
     with pytest.raises(SekretyError) as blad:
         sekrety.wczytaj_certyfikat_offline_ksef(cfg, "test")
@@ -321,7 +323,7 @@ def test_offline_klucz_ec_innej_krzywej_to_odmowa(cfg):
 def test_offline_rsa_1024_to_odmowa(cfg):
     """Dokumentacja KSeF wymaga RSA min. 2048 bitów; słabszy klucz nie podpisze KOD II."""
     klucz = rsa.generate_private_key(public_exponent=65537, key_size=1024)
-    sekrety.zapisz_p12_ksef(cfg, "ksef-offline-test.p12", cert_der=_cert_der(klucz, 7), klucz=klucz)
+    sekrety.zapisz_p12_ksef(cfg, "ksef-offline-test.p12", cert_der=_cert_der(klucz, 7), klucz=klucz, srodowisko="test")
 
     with pytest.raises(SekretyError) as blad:
         sekrety.wczytaj_certyfikat_offline_ksef(cfg, "test")

@@ -101,6 +101,12 @@ def _cert_testowy_ephemeral(nip: str) -> tuple[str, sekrety.KluczPodpisu]:
 
 
 def _brak_certyfikatu(cfg: Konfiguracja, srodowisko: str) -> KsefError:
+    if srodowisko == "demo":
+        return KsefError(
+            f"Brak certyfikatu KSeF dla środowiska 'demo' "
+            f"({sekrety.sciezka_sekretu(cfg, 'ksef-demo.p12')}). Pierwszy certyfikat logowania wystawia "
+            "aplikacja KSeF na demo, nie program: złóż wniosek o certyfikat w aplikacji KSeF "
+            "i zapisz plik .p12 w tym miejscu.", kod="ksef.auth")
     return KsefError(
         f"Brak certyfikatu KSeF dla środowiska '{srodowisko}' "
         f"({sekrety.sciezka_sekretu(cfg, f'ksef-{srodowisko}.p12')}) — produkcja "

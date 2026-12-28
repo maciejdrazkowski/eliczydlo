@@ -32,7 +32,7 @@ import base64
 import re
 import sqlite3
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 import httpx
@@ -559,7 +559,10 @@ def zloz_i_zapisz(
     klucz: EllipticCurvePrivateKey
     # Plik .p12 sprawdzany przed siecią w obu gałęziach: kontynuacja zapisuje ten sam plik, więc bez
     # sprawdzenia nadpisałaby sekret, który pojawił się w międzyczasie (np. wgrany z aplikacji).
-    if plik_p12.exists():
+    # Certyfikat logowania (`authentication`) poza testem odnawia się na tym pliku: logowanie już nim idzie,
+    # a stary plik zostaje kopią przy zapisie nowego. Pozostałe typy i test nadal nie nadpisują pliku.
+    odnowienie_logowania = typ == "authentication" and srodowisko != "test"
+    if plik_p12.exists() and not odnowienie_logowania:
         raise KsefError(
             f"{plik_p12} już istnieje. Program nie nadpisuje sekretów — "
             "przenieś albo usuń stary plik i uruchom ponownie.",
@@ -635,8 +638,12 @@ def zloz_i_zapisz(
             sciezka_ref.unlink(missing_ok=True)
         raise
     pobrany = pobierz_certyfikat(cfg, srodowisko, sesja, numer_seryjny, client=client)
+    if plik_p12.exists():
+        # Odnowienie: stary certyfikat zostaje obok jako kopia z datą UTC, zanim nowy zastąpi plik.
+        kopia = plik_p12.with_name(f"{plik_p12.name}.poprzedni-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}")
+        zapisz_atomowo(kopia, plik_p12.read_bytes(), tryb=0o600)
     ostrzezenia = sekrety.zapisz_p12_ksef(
-        cfg, nazwa_pliku_p12(srodowisko, typ), cert_der=pobrany.der, klucz=klucz
+        cfg, nazwa_pliku_p12(srodowisko, typ), cert_der=pobrany.der, klucz=klucz, srodowisko=srodowisko
     )
     sciezka_klucza.unlink(missing_ok=True)
     sciezka_ref.unlink(missing_ok=True)

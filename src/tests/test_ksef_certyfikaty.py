@@ -435,7 +435,7 @@ def test_pobierz_certyfikat_bez_naszego_numeru_odmawia(cfg):
 def test_zapisz_p12_ksef_da_sie_wczytac_i_ma_prawa_wlasciciela(cfg, tmp_path):
     klucz = certyfikaty.wygeneruj_klucz()
     der = _cert_testowy(klucz)
-    ostrzezenia = sekrety.zapisz_p12_ksef(cfg, "ksef-test.p12", cert_der=der, klucz=klucz)
+    ostrzezenia = sekrety.zapisz_p12_ksef(cfg, "ksef-test.p12", cert_der=der, klucz=klucz, srodowisko="test")
     assert ostrzezenia == ()
     plik = sekrety.sciezka_sekretu(cfg, "ksef-test.p12")
     assert plik.is_file()
@@ -462,7 +462,9 @@ def test_zapisz_p12_ksef_odmawia_na_zrodle_systemd(tmp_path):
     )
     klucz = certyfikaty.wygeneruj_klucz()
     with pytest.raises(SekretyError, match="systemd-creds"):
-        sekrety.zapisz_p12_ksef(cfg_serwer, "ksef-test.p12", cert_der=_cert_testowy(klucz), klucz=klucz)
+        sekrety.zapisz_p12_ksef(
+            cfg_serwer, "ksef-test.p12", cert_der=_cert_testowy(klucz), klucz=klucz, srodowisko="test"
+        )
 
 
 def test_zloz_i_zapisz_pelna_droga_zapisuje_p12_i_kasuje_klucz_oczekujacy(cfg, monkeypatch):
@@ -540,7 +542,7 @@ def test_zloz_i_zapisz_pelna_droga_zapisuje_p12_i_kasuje_klucz_oczekujacy(cfg, m
 
 def test_zloz_i_zapisz_odmawia_gdy_plik_juz_jest(cfg):
     klucz = certyfikaty.wygeneruj_klucz()
-    sekrety.zapisz_p12_ksef(cfg, "ksef-test.p12", cert_der=_cert_testowy(klucz), klucz=klucz)
+    sekrety.zapisz_p12_ksef(cfg, "ksef-test.p12", cert_der=_cert_testowy(klucz), klucz=klucz, srodowisko="test")
 
     def handler(request: httpx.Request) -> httpx.Response:
         raise AssertionError(f"odmowa musiała paść przed siecią: {request.url.path}")
@@ -557,7 +559,7 @@ def test_kontynuacja_odmawia_gdy_p12_juz_jest_przed_siecia(cfg):
     klucz = certyfikaty.wygeneruj_klucz()
     sciezka_klucza = certyfikaty._sciezka_klucza_oczekujacego(cfg, "test", "authentication")
     sekrety.zapisz_klucz_pem(sciezka_klucza, klucz)
-    sekrety.zapisz_p12_ksef(cfg, "ksef-test.p12", cert_der=_cert_testowy(klucz), klucz=klucz)
+    sekrety.zapisz_p12_ksef(cfg, "ksef-test.p12", cert_der=_cert_testowy(klucz), klucz=klucz, srodowisko="test")
     plik_p12 = sekrety.sciezka_sekretu(cfg, "ksef-test.p12")
     bajty_przed = plik_p12.read_bytes()
 
