@@ -481,14 +481,10 @@ def _pierwotne_korekty(conn: sqlite3.Connection, korekta: dict) -> list[tuple[in
             "nie wie, czy VAT z tego zakupu został odliczony.",
             kod="podatki.vat_kasowy_korekta_bez_faktury",
         )
-    if any(nr is None for nr in numery):
-        raise NieprawidloweDaneError(
-            f"Korekta zakupu {dowod} koryguje fakturę spoza KSeF (bez NrKSeFFaKorygowanej). Program nie zna jej "
-            "zapisu VAT, więc nie liczy zmniejszenia.",
-            kod="podatki.vat_kasowy_korekta_bez_faktury",
-        )
     wynik: list[tuple[int, Decimal, bool]] = []
     for nr_ksef in numery:
+        if nr_ksef is None:
+            continue
         pierwotne = conn.execute("SELECT id, brutto FROM faktura_zakupu WHERE nr_ksef = ?", (nr_ksef,)).fetchall()
         if len(pierwotne) != 1:
             raise NieprawidloweDaneError(
@@ -496,18 +492,68 @@ def _pierwotne_korekty(conn: sqlite3.Connection, korekta: dict) -> list[tuple[in
                 "Bez jednej pewnej faktury pierwotnej program nie liczy odliczenia.",
                 kod="podatki.vat_kasowy_korekta_bez_faktury",
             )
-        pierwotna_id, brutto = pierwotne[0]
-        rejestr = conn.execute(
-            "SELECT kasowa FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (pierwotna_id,)
-        ).fetchone()
-        if rejestr is None:
+        wynik.append(_pierwotna_z_rejestru(conn, dowod, pierwotne[0][0], nr_ksef))
+    if any(nr is None for nr in numery):
+        # Faktura spoza KSeF nie ma numeru, po którym program ją znajdzie, więc wskazuje ją podział kwoty korekty.
+        wpisane = _podzial_korekty(conn, korekta["faktura_zakupu_id"])
+        if not wpisane:
             raise NieprawidloweDaneError(
-                f"Korekta zakupu {dowod} koryguje fakturę {nr_ksef} (id={pierwotna_id}), która nie ma wiersza "
-                "rejestru VAT zakupu. Bez niego program nie wie, czy była na metodzie kasowej.",
+                f"Korekta zakupu {dowod} koryguje fakturę spoza KSeF (bez NrKSeFFaKorygowanej). Program nie zna jej "
+                "zapisu VAT, więc nie liczy zmniejszenia. CO ZROBIĆ: wskaż fakturę pierwotną poleceniem "
+                f"`podatki vat-kasowy podziel-korekte --korekta {korekta['faktura_zakupu_id']} --czesci ID=KWOTA`.",
                 kod="podatki.vat_kasowy_korekta_bez_faktury",
             )
-        wynik.append((pierwotna_id, Decimal(str(brutto)), bool(rejestr[0])))
+        juz_wskazane = {id_ for id_, _, _ in wynik}
+        wynik.extend(
+            _pierwotna_z_rejestru(conn, dowod, id_, "spoza KSeF")
+            for id_ in sorted(wpisane)
+            if id_ not in juz_wskazane
+        )
     return wynik
+
+
+def _pierwotna_z_rejestru(
+    conn: sqlite3.Connection, dowod: str, pierwotna_id: int, opis: str
+) -> tuple[int, Decimal, bool]:
+    """Faktura pierwotna korekty jako (id, brutto, czy kasowa wg wiersza rejestru). Bez wiersza rejestru odmawia."""
+    brutto = conn.execute("SELECT brutto FROM faktura_zakupu WHERE id = ?", (pierwotna_id,)).fetchone()[0]
+    rejestr = conn.execute(
+        "SELECT kasowa FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (pierwotna_id,)
+    ).fetchone()
+    if rejestr is None:
+        raise NieprawidloweDaneError(
+            f"Korekta zakupu {dowod} koryguje fakturę {opis} (id={pierwotna_id}), która nie ma wiersza "
+            "rejestru VAT zakupu. Bez niego program nie wie, czy była na metodzie kasowej.",
+            kod="podatki.vat_kasowy_korekta_bez_faktury",
+        )
+    return (pierwotna_id, Decimal(str(brutto)), bool(rejestr[0]))
+
+
+def czy_korekta_spoza_ksef(conn: sqlite3.Connection, korekta_id: int) -> bool:
+    """Czy korekta zakupu `korekta_id` koryguje fakturę bez numeru KSeF (NrKSeFN w XML). Korekta, której XML nie daje
+    się odczytać, daje `False`: jej odmowę zgłasza `_pierwotne_korekty`."""
+    try:
+        numery = nr_ksef_korygowanych_zakupu(conn, korekta_id)
+    except ValueError:
+        return False
+    return any(nr is None for nr in numery)
+
+
+def kandydaci_pierwotnych_spoza_ksef(conn: sqlite3.Connection, korekta_id: int) -> dict[int, Decimal]:
+    """Faktury zakupu, z których korekta `korekta_id` może wskazać fakturę pierwotną spoza KSeF: ten sam sprzedawca, wystawione
+    nie później niż korekta, z wierszem rejestru VAT zakupu i dodatnim brutto. Zwraca id -> brutto."""
+    wiersze = conn.execute(
+        "SELECT f.id, f.brutto FROM faktura_zakupu f "
+        "JOIN rejestr_vat_zakup z ON z.faktura_zakupu_id = f.id "
+        "JOIN faktura_zakupu k ON k.id = ? "
+        "WHERE f.sprzedawca_nip = k.sprzedawca_nip AND f.id <> k.id AND f.data_wystawienia <= k.data_wystawienia",
+        (korekta_id,),
+    ).fetchall()
+    kandydaci: dict[int, Decimal] = {}
+    for id_, brutto in wiersze:
+        if Decimal(str(brutto)) > 0:
+            kandydaci[int(id_)] = Decimal(str(brutto))
+    return kandydaci
 
 
 def _zaplacono_do(zaplaty: Sequence[tuple[date, Decimal]], okres: str) -> Decimal:
@@ -519,17 +565,17 @@ def _wczesniejsze_korekty(conn: sqlite3.Connection, korekta: dict, pierwotna_id:
     """Suma brutto (bez znaku) wcześniejszych korekt tej samej faktury pierwotnej na metodzie kasowej. Korekta,
     której XML nie da się odczytać albo która jest zbiorcza, odmawia sama w swoim okresie, więc tu jej się nie liczy."""
     klucz = (korekta["okres"], korekta["faktura_zakupu_id"])
-    nr_ksef = conn.execute("SELECT nr_ksef FROM faktura_zakupu WHERE id = ?", (pierwotna_id,)).fetchone()[0]
     suma = Decimal("0")
     for inna in wiersze:
         brutto = Decimal(inna["brutto_faktury"])
         if brutto >= 0 or (inna["okres"], inna["faktura_zakupu_id"]) >= klucz:
             continue
         try:
-            numery = nr_ksef_korygowanych_zakupu(conn, inna["faktura_zakupu_id"])
-        except ValueError:
+            pierwotne_innej = _pierwotne_korekty(conn, inna)
+        except NieprawidloweDaneError:
             continue
-        if numery == [nr_ksef]:
+        # Porównanie po id faktur: brakujący numer KSeF (None) nie łączy obcych faktur spoza KSeF.
+        if [id_ for id_, _, _ in pierwotne_innej] == [pierwotna_id]:
             suma += -brutto
     return suma
 

@@ -254,14 +254,24 @@ def podziel_korekte_zakupu(
             f"Faktura {wiersz[1]} nie jest korektą z ujemnym brutto, więc nie ma czego dzielić.",
             kod="podatki.vat_kasowy_podzial",
         )
-    pierwotne = {
-        id_: brutto for id_, brutto, _ in podatki_vat_kasowy.pierwotne_korekty_zakupu(conn, korekta_id)
-    }
-    if len(pierwotne) < 2:
-        raise NieprawidloweDaneError(
-            f"Korekta {wiersz[1]} koryguje jedną fakturę, więc cała jej kwota przypada na nią. Podział nie jest potrzebny.",
-            kod="podatki.vat_kasowy_podzial",
-        )
+    if podatki_vat_kasowy.czy_korekta_spoza_ksef(conn, korekta_id):
+        # Bez numeru KSeF program nie zna faktury pierwotnej z XML, więc podział sam ją wskazuje spośród faktur tego dostawcy.
+        pierwotne = podatki_vat_kasowy.kandydaci_pierwotnych_spoza_ksef(conn, korekta_id)
+        if not pierwotne:
+            raise NieprawidloweDaneError(
+                f"Korekta {wiersz[1]} koryguje fakturę spoza KSeF, a nie ma faktury tego dostawcy z wierszem rejestru VAT "
+                "wystawionej nie później niż korekta. Najpierw dodaj fakturę pierwotną do rejestru zakupu.",
+                kod="podatki.vat_kasowy_podzial",
+            )
+    else:
+        pierwotne = {
+            id_: brutto for id_, brutto, _ in podatki_vat_kasowy.pierwotne_korekty_zakupu(conn, korekta_id)
+        }
+        if len(pierwotne) < 2:
+            raise NieprawidloweDaneError(
+                f"Korekta {wiersz[1]} koryguje jedną fakturę, więc cała jej kwota przypada na nią. Podział nie jest potrzebny.",
+                kod="podatki.vat_kasowy_podzial",
+            )
     for id_, kwota in parsowane.items():
         if id_ not in pierwotne:
             raise NieprawidloweDaneError(
