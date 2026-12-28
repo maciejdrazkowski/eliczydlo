@@ -690,8 +690,8 @@ def _wymagaj_przeliczonych_wierszy_oss(conn: sqlite3.Connection, okres: str, mie
     co w `oss przelicz-wiersze` (`uslugi.oss.plan_przeliczenia`)."""
     zaleglosci = [
         zmiana
-        for zmiana in uslugi_oss.plan_przeliczenia(conn)
-        if zmiana.okres in miesiace and rv_model.powod_zamkniecia_okresu(conn, zmiana.okres) is None
+        for zmiana in uslugi_oss.plan_przeliczenia(conn, okresy=miesiace)
+        if rv_model.powod_zamkniecia_okresu(conn, zmiana.okres) is None
     ]
     if not zaleglosci:
         return
