@@ -49,6 +49,7 @@ from typing import Any, Literal
 import httpx
 
 from eliczydlo.core import dziennik
+from eliczydlo.core.plik_wyniku import ZapisPoWysylce, zapisz_wpis_z_plikiem
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.dokumenty import model as dokumenty_model
@@ -441,6 +442,24 @@ def rozstrzygnij(
     Rozmowa z KSeF leży poza jakąkolwiek transakcją; zapisuje dopiero
     krótka transakcja z wynikiem (`_zamknij`). Przy wyniku
     `nierozstrzygniete` nie zapisuje się nic."""
+    wlasny_klient = http is None
+    klient = http or httpx.Client(timeout=_HTTP_TIMEOUT_S)
+    try:
+        return _rozstrzygnij(cfg, conn, proba_id, klient, teraz=teraz)
+    finally:
+        if wlasny_klient:
+            klient.close()
+
+
+def _rozstrzygnij(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    proba_id: int,
+    klient: httpx.Client,
+    *,
+    teraz: datetime | None,
+) -> WynikRozstrzygniecia:
+    """Ciało `rozstrzygnij`. Klient przychodzi z zewnątrz i zamyka się dopiero po pobraniu UPO."""
     proba = wczytaj_probe(conn, proba_id)
     srodowisko: str = proba["srodowisko"]
     base_url = cfg.ksef_base_url(srodowisko)
@@ -452,8 +471,6 @@ def rozstrzygnij(
         rozpoczeto = rozpoczeto.replace(tzinfo=timezone.utc)
     teraz = teraz or datetime.now(timezone.utc)
 
-    wlasny_klient = http is None
-    klient = http or httpx.Client(timeout=_HTTP_TIMEOUT_S)
     try:
         sesja = auth.uwierzytelnij(cfg, srodowisko=srodowisko, client=klient, conn=conn)
         faktury = _zapytaj_o_nasze_faktury(
@@ -477,9 +494,6 @@ def rozstrzygnij(
             f"{nazwa_bledu(blad)}: {blad}",
             usluga_nieosiagalna=isinstance(blad, httpx.TransportError),
         )
-    finally:
-        if wlasny_klient:
-            klient.close()
 
     # Ostrzeżenie o sekrecie zebrane RAZ, z sesji tego wywołania — każdy
     # `return` niżej (poza ścieżkami wyżej, gdzie samo uwierzytelnienie
@@ -550,19 +564,23 @@ def rozstrzygnij(
                 ),
                 ostrzezenia_bezpieczenstwa=ostrzezenia_bezpieczenstwa,
             )
-        return replace(
-            _zamknij(
-                conn,
-                proba,
-                doszla=True,
-                nr_ksef=str(nr_ksef),
-                powod=(
-                    f"KSeF ({srodowisko}) potwierdził fakturę {proba['numer']} "
-                    f"o numerze {nr_ksef}. UPO nie zostało przy tym pobrane — "
-                    "rozstrzygnięcie ustala numer KSeF, nie dokument UPO."
-                ),
-                reczne=False,
+        wynik = _zamknij(
+            conn,
+            proba,
+            doszla=True,
+            nr_ksef=str(nr_ksef),
+            powod=(
+                f"KSeF ({srodowisko}) potwierdził fakturę {proba['numer']} "
+                f"o numerze {nr_ksef}."
             ),
+            reczne=False,
+        )
+        zdanie_upo = _pobierz_upo_sesji(
+            conn, cfg, klient, base_url, sesja, proba["faktura_id"], str(nr_ksef)
+        )
+        return replace(
+            wynik,
+            powod=f"{wynik.powod} {zdanie_upo}",
             ostrzezenia_bezpieczenstwa=ostrzezenia_bezpieczenstwa,
         )
 
@@ -1031,6 +1049,61 @@ def zamknieto_szkic(conn: sqlite3.Connection, faktura_id: int) -> bool:
     )
 
 
+def _pobierz_upo_sesji(
+    conn: sqlite3.Connection,
+    cfg: Konfiguracja,
+    klient: httpx.Client,
+    base_url: str,
+    sesja: SesjaKSeF,
+    faktura_id: int,
+    nr_ksef: str,
+) -> str:
+    """Pobiera UPO z sesji faktury i zapisuje je obok XML (`<plik>-UPO.xml`). Zwraca zdanie do powodu wyniku.
+
+    Numer KSeF jest już zapisany, więc nic tu nie cofa rozstrzygnięcia. Błąd pobrania albo zapisu zostaje w zdaniu.
+    Gdy sesja zwraca inny numer niż ten, który rozstrzygnął sprawę, UPO nie jest tej faktury i się nie pobiera."""
+    session_ref, sciezka_xml = conn.execute(
+        "SELECT ksef_session_ref, sciezka_xml FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()
+    if not session_ref or not sciezka_xml:
+        return "UPO nie zostało pobrane: faktura nie ma zapisanej sesji wysyłki ani pliku XML."
+    try:
+        nr_z_sesji = ksef_wyslij.nr_ksef_z_sesji(klient, base_url, sesja, session_ref, conn)
+        if nr_z_sesji != nr_ksef:
+            return f"UPO nie zostało pobrane: sesja {session_ref} nie zwraca numeru {nr_ksef}."
+        upo_ref, upo_xml = ksef_wyslij.pobierz_upo(klient, base_url, sesja, session_ref, conn)
+    except (KsefError, httpx.HTTPError) as blad:
+        return f"UPO nie zostało pobrane ({nazwa_bledu(blad)}: {blad}). Numer KSeF jest zapisany."
+    if upo_ref is None or upo_xml is None:
+        return "UPO nie zostało pobrane: KSeF nie zwrócił pliku UPO."
+    sciezka_upo = Path(sciezka_xml).with_name(f"{Path(sciezka_xml).stem}-UPO.xml")
+    with ZapisPoWysylce() as zapis, transakcja(conn):
+        conn.execute(
+            """
+            UPDATE faktura_sprzedazy SET
+                upo_ref = ?, sciezka_upo = ?,
+                zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+            WHERE id = ?
+            """,
+            (upo_ref, str(sciezka_upo), faktura_id),
+        )
+        zapisz_wpis_z_plikiem(
+            conn,
+            operacja="faktura_upo_pobrane",
+            encja="faktura_sprzedazy",
+            encja_id=faktura_id,
+            sciezka=sciezka_upo,
+            bajty=upo_xml,
+            dane_po={"faktura_id": faktura_id, "nr_ksef": nr_ksef, "upo_ref": upo_ref},
+        )
+    if zapis.blad is not None:
+        return (
+            f"UPO pobrane, ale plik {sciezka_upo} NIE został zapisany ({zapis.blad.przyczyna}); "
+            "czeka w kolejce, `eliczydlo plik ponow` go zapisze."
+        )
+    return f"UPO zapisano w pliku {sciezka_upo}."
+
+
 def przyjmij_nr_ksef_z_sesji(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1065,6 +1138,37 @@ def przyjmij_nr_ksef_z_sesji(
         nr_ksef = ksef_wyslij.nr_ksef_z_sesji(
             klient, cfg.ksef_base_url(srodowisko), sesja, session_ref, conn
         )
+        if nr_ksef is None:
+            return None
+        with transakcja(conn):
+            cur = conn.execute(
+                """
+                UPDATE faktura_sprzedazy SET
+                    status = 'przyjeta', nr_ksef = ?,
+                    zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                WHERE id = ? AND status = 'wyslana'
+                """,
+                (nr_ksef, faktura_id),
+            )
+            if not cur.rowcount:
+                raise KsefError(
+                    f"Faktura id={faktura_id} nie jest w stanie `wyslana`, więc numer "
+                    "KSeF nie został zapisany.",
+                    kod="ksef.rozstrzygnij",
+                )
+            dokumenty_model.ustaw_nr_ksef(
+                conn, encja_typ="faktura_sprzedazy", encja_id=faktura_id, nr_ksef=nr_ksef
+            )
+            dziennik.zapisz(
+                conn,
+                operacja="faktura_nr_ksef_z_sesji",
+                encja="faktura_sprzedazy",
+                dane_po={"faktura_id": faktura_id, "nr_ksef": nr_ksef, "session_ref": session_ref},
+            )
+        # UPO z tej samej sesji. Błąd jego pobrania nie cofa numeru, więc zdanie o UPO tu nie wraca.
+        _pobierz_upo_sesji(
+            conn, cfg, klient, cfg.ksef_base_url(srodowisko), sesja, faktura_id, nr_ksef
+        )
     except httpx.TransportError as blad:
         # Brak sieci nie dowodzi niczego: numer nie jest znany, więc faktura nie jest
         # ani zaksięgowana, ani odrzucona. Wyjątek domenowy, który CLI pokazuje jako ODMOWA.
@@ -1076,33 +1180,6 @@ def przyjmij_nr_ksef_z_sesji(
     finally:
         if wlasny_klient:
             klient.close()
-    if nr_ksef is None:
-        return None
-    with transakcja(conn):
-        cur = conn.execute(
-            """
-            UPDATE faktura_sprzedazy SET
-                status = 'przyjeta', nr_ksef = ?,
-                zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-            WHERE id = ? AND status = 'wyslana'
-            """,
-            (nr_ksef, faktura_id),
-        )
-        if not cur.rowcount:
-            raise KsefError(
-                f"Faktura id={faktura_id} nie jest w stanie `wyslana`, więc numer "
-                "KSeF nie został zapisany.",
-                kod="ksef.rozstrzygnij",
-            )
-        dokumenty_model.ustaw_nr_ksef(
-            conn, encja_typ="faktura_sprzedazy", encja_id=faktura_id, nr_ksef=nr_ksef
-        )
-        dziennik.zapisz(
-            conn,
-            operacja="faktura_nr_ksef_z_sesji",
-            encja="faktura_sprzedazy",
-            dane_po={"faktura_id": faktura_id, "nr_ksef": nr_ksef, "session_ref": session_ref},
-        )
     return nr_ksef
 
 

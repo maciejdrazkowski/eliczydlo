@@ -78,6 +78,46 @@ def nr_ksef_z_sesji(
     return lista[0].get("ksefNumber")
 
 
+def pobierz_upo(
+    http: httpx.Client,
+    base_url: str,
+    sesja: SesjaKSeF,
+    session_ref: str,
+    conn: sqlite3.Connection | None,
+) -> tuple[str | None, bytes | None]:
+    """UPO sesji: numer jego strony z `GET /sessions/{ref}` i bajty pliku. Gdy KSeF jeszcze UPO nie ma, zwraca
+    `(None, None)`. Wyjątki transportu idą wyżej: wołający sam decyduje, czy to cofa jego wynik."""
+    upo_ref: str | None = None
+    upo_xml: bytes | None = None
+    r = ponawianie.wywolaj_z_ponowieniem(
+        lambda: http.get(
+            f"{base_url}/sessions/{session_ref}", headers=sesja.naglowek_autoryzacji
+        ),
+        metoda="GET",
+        sciezka="/sessions/{referenceNumber}",
+        wyjatek=_blad_wyslij,
+        conn=conn,
+    )
+    if r.status_code < 400:
+        strony = (r.json().get("upo") or {}).get("pages") or []
+        if strony:
+            upo_ref = strony[0].get("referenceNumber")
+    if upo_ref:
+        r = ponawianie.wywolaj_z_ponowieniem(
+            lambda: http.get(
+                f"{base_url}/sessions/{session_ref}/upo/{upo_ref}",
+                headers=sesja.naglowek_autoryzacji,
+            ),
+            metoda="GET",
+            sciezka="/sessions/{referenceNumber}/upo/{upoReferenceNumber}",
+            wyjatek=_blad_wyslij,
+            conn=conn,
+        )
+        if r.status_code < 400:
+            upo_xml = r.content
+    return upo_ref, upo_xml
+
+
 def _blad_wyslij(_odpowiedz: httpx.Response, komunikat: str) -> KsefError:
     return KsefError(komunikat, kod="ksef.wyslij")
 
@@ -415,34 +455,7 @@ def wyslij_fakture(
 
         nr_ksef = nr_ksef_z_sesji(http, base_url, sesja, session_ref, conn)
 
-        upo_ref: str | None = None
-        upo_xml: bytes | None = None
-        r = ponawianie.wywolaj_z_ponowieniem(
-            lambda: http.get(
-                f"{base_url}/sessions/{session_ref}", headers=sesja.naglowek_autoryzacji
-            ),
-            metoda="GET",
-            sciezka="/sessions/{referenceNumber}",
-            wyjatek=_blad_wyslij,
-            conn=conn,
-        )
-        if r.status_code < 400:
-            strony = (r.json().get("upo") or {}).get("pages") or []
-            if strony:
-                upo_ref = strony[0].get("referenceNumber")
-        if upo_ref:
-            r = ponawianie.wywolaj_z_ponowieniem(
-                lambda: http.get(
-                    f"{base_url}/sessions/{session_ref}/upo/{upo_ref}",
-                    headers=sesja.naglowek_autoryzacji,
-                ),
-                metoda="GET",
-                sciezka="/sessions/{referenceNumber}/upo/{upoReferenceNumber}",
-                wyjatek=_blad_wyslij,
-                conn=conn,
-            )
-            if r.status_code < 400:
-                upo_xml = r.content
+        upo_ref, upo_xml = pobierz_upo(http, base_url, sesja, session_ref, conn)
 
         return WynikWysylki(
             session_ref=session_ref,
