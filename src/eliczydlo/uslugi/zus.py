@@ -12,6 +12,7 @@ import hashlib
 import os
 import re
 import sqlite3
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -41,7 +42,7 @@ from eliczydlo.zus import kedu
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
-from eliczydlo.zlozenia.model import klucz_rodzaju
+from eliczydlo.zlozenia.model import Zlozenie, klucz_rodzaju
 from eliczydlo.uslugi.okres_dzialalnosci import (
     koniec_jdg,
     sprawdz_okres_w_zakresie_dzialalnosci,
@@ -3306,17 +3307,26 @@ def _sciezka_zgloszenia(cfg: Konfiguracja, *, rodzaj: str, identyfikator: str) -
     return cfg.sciezka("eksport") / f"{rodzaj}-{identyfikator}.xml"
 
 
-def zgloszenie_zlozone(cfg: Konfiguracja, conn: sqlite3.Connection, *, rodzaj: str, identyfikator: str) -> bool:
+def zgloszenie_zlozone(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rodzaj: str,
+    identyfikator: str,
+    zlozenia: Sequence[Zlozenie] | None = None,
+) -> bool:
     """Czy zgłoszenie o tym rodzaju i identyfikatorze (`identyfikator_zgloszenia`) jest złożone. Są dwie drogi, obie przez
     rejestr złożeń: wpis z tym identyfikatorem (`zlozenia dodaj --kanal inny --identyfikator <identyfikator>`) dla zgłoszenia
     złożonego poza programem, bez pliku; albo plik wytworzony przez program pod tą nazwą, którego skrót stoi w rejestrze jako
     nieodrzucony. Brak obu to brak dowodu, więc zgłoszenie uchodzi za niezłożone.
 
     Pliki z wydań, w których nazwa nie miała kodu tytułu (`ZUA-umowa-3-2027-01-04.xml`), rozpoznaje dziennik zdarzeń:
-    ma nazwę, kod i skrót każdego zapisanego zgłoszenia, więc złożone już zgłoszenie nie wraca na listę zaległych."""
+    ma nazwę, kod i skrót każdego zapisanego zgłoszenia, więc złożone już zgłoszenie nie wraca na listę zaległych.
+    `zlozenia` to rejestr złożeń odczytany już przez wołającego, żeby lista o wielu umowach czytała go raz."""
+    rejestr = uslugi_zlozenia.lista(conn) if zlozenia is None else zlozenia
     if any(
         z.rodzaj == rodzaj and z.identyfikator == identyfikator and z.status != "odrzucone"
-        for z in uslugi_zlozenia.lista(conn)
+        for z in rejestr
     ):
         return True
     bez_kodu, _, kod = identyfikator.rpartition("-")
@@ -3333,7 +3343,7 @@ def zgloszenie_zlozone(cfg: Konfiguracja, conn: sqlite3.Connection, *, rodzaj: s
     skrot = hashlib.sha256(sciezka.read_bytes()).hexdigest()
     return any(
         z.sha256_pliku == skrot and z.rodzaj == rodzaj and z.status != "odrzucone"
-        for z in uslugi_zlozenia.lista(conn)
+        for z in rejestr
     )
 
 
@@ -3912,6 +3922,7 @@ def terminy_zgloszen_zus(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[t
     JDG nie wchodzi: jego zgłoszenie idzie przez wpis do CEIDG. Terminy minione odpada `najblizsze`, więc stare umowy nie wracają
     na listę."""
     wynik: list[tuple[date, str]] = []
+    zlozenia = uslugi_zlozenia.lista(conn)
     for umowa in place_kartoteka.lista_umow(conn):
         if umowa.kod_tytulu is None:
             continue
@@ -3920,7 +3931,7 @@ def terminy_zgloszen_zus(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[t
                 conn, osoba_id=umowa.ubezpieczony_id, klucz=f"umowa-{umowa.id}",
                 data=umowa.obowiazuje_do + timedelta(days=1), kod_umowy=umowa.kod_tytulu, status_na=umowa.obowiazuje_do,
             )
-            if not zgloszenie_zlozone(cfg, conn, rodzaj="ZWUA", identyfikator=identyfikator):
+            if not zgloszenie_zlozone(cfg, conn, rodzaj="ZWUA", identyfikator=identyfikator, zlozenia=zlozenia):
                 ustawowy, opis = kedu.termin_wyrejestrowania(umowa.obowiazuje_do, "ZWUA")
                 wynik.append((terminarz_model.przesun_na_dzien_roboczy(ustawowy), f"ZUS ZWUA umowy nr {umowa.id}"))
             continue
@@ -3929,7 +3940,7 @@ def terminy_zgloszen_zus(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[t
             conn, osoba_id=umowa.ubezpieczony_id, klucz=f"umowa-{umowa.id}", data=umowa.obowiazuje_od,
             kod_umowy=umowa.kod_tytulu, status_na=umowa.obowiazuje_od,
         )
-        if zgloszenie_zlozone(cfg, conn, rodzaj=rodzaj, identyfikator=identyfikator):
+        if zgloszenie_zlozone(cfg, conn, rodzaj=rodzaj, identyfikator=identyfikator, zlozenia=zlozenia):
             continue
         co_zglasza = "zgłoszenie do ubezpieczeń" if rodzaj == "ZUA" else "zgłoszenie do ubezpieczenia zdrowotnego"
         wynik.append(
