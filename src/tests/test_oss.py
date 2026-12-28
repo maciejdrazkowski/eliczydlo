@@ -1246,8 +1246,8 @@ def test_dostawa_tuz_pod_progiem_ze_stawka_panstwa_odmawia(cfg_i_baza):
 
 
 def test_korekta_faktury_w_oss_odmawia_przed_ksef(cfg_i_baza):
-    """Korekta z pozycją OSS to odmowa `oss.korekta`. Bez niej VIU-DO liczy wiersz przed i po korekcie, bo
-    `deklaracja` i `_suma_progowa_pln` nie znają `stan_przed`."""
+    """Korekta na stawkę państwa to odmowa `oss.korekta`. Bez niej VIU-DO liczy wiersz przed korektą razem z wierszem
+    po niej: `deklaracja` nie odejmuje wiersza z `stan_przed`."""
     cfg, conn = cfg_i_baza
     uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
     pozycja = _pozycja("23", oss=OssPozycja("wsto", Decimal("19"), "DE: 19 %"))
@@ -1266,6 +1266,125 @@ def test_korekta_faktury_w_oss_odmawia_przed_ksef(cfg_i_baza):
     with pytest.raises(OssError) as blad:
         sprzedaz.sprawdz_sprzedaz(conn, dane)
     assert blad.value.kod == "oss.korekta"
+
+
+def _korekta_w_bazie(conn, nr: int, *, data: str, korygowana: int, netto_przed: str, netto_po: str) -> int:
+    """Korekta FK (typ 1) do faktury `korygowana`, zapisana jak `faktury.korekta`: wiersz po (stan_przed 0) i przed
+    (stan_przed 1), netto faktury to różnica po minus przed. WSTO do DE bez stawki państwa, 23 %."""
+    roznica = Decimal(netto_po) - Decimal(netto_przed)
+    kor = _sprzedaz(conn, nr, data=data, netto=netto_po, stawka_vat="23", stawka_panstwa=None, zrodlo=None)
+    conn.execute(
+        "INSERT INTO pozycja_faktury_sprzedazy (faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto, "
+        "stawka_vat, kwota_vat, wartosc_brutto, oss_rodzaj, stan_przed) "
+        "VALUES (?, 2, 'Towar', '1', 'szt', ?, ?, '23', '0', ?, 'wsto', 1)",
+        (kor, netto_przed, netto_przed, netto_przed),
+    )
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET seria = 'FK', koryguje_fakture_id = ?, typ_korekty = 1, netto = ? WHERE id = ?",
+        (korygowana, str(roznica), kor),
+    )
+    conn.commit()
+    return kor
+
+
+def _dane_korekty_wsto(*, netto_przed: str, netto_po: str, data: date) -> DaneFaktury:
+    """Korekta w pamięci do `sprawdz_sprzedaz`: wiersz po i wiersz przed, jak w `_korekta_w_bazie`."""
+    pozycja = _pozycja("23", oss=OssPozycja("wsto"))
+    po = replace(pozycja, cena_netto=Decimal(netto_po))
+    przed = replace(pozycja, cena_netto=Decimal(netto_przed), stan_przed=True)
+    return replace(
+        _dane(pozycje=(po, przed), nabywca_kod="DE", data=data),
+        korekta=DaneKorekty(
+            przyczyna="Obniżenie ceny", typ=1, data_wystawienia_korygowanej=date(2027, 2, 10),
+            numer_korygowanej="FV/2027/1", nr_ksef_korygowanej="KSEF-2027-1",
+            kwota_przed=Decimal(netto_przed) * Decimal("1.23"),
+        ),
+    )
+
+
+def test_korekta_w_dol_do_konsumenta_z_ue_bez_stawki_panstwa_przechodzi(cfg_i_baza):
+    """Sprzedaż 1000,00 zł netto do konsumenta z DE, 23 %, bez rejestracji i bez stawki państwa. Korekta do 600,00 zł
+    przechodzi (dziś odmowa `oss.korekta`). Po zapisaniu suma progu to 600,00 zł: 1000 + 600 - 1000, bo wiersz przed
+    korektą się odejmuje."""
+    cfg, conn = cfg_i_baza
+    sprzedaz_id = _sprzedaz(conn, 1, data="2027-02-10", netto="1000.00", stawka_vat="23", stawka_panstwa=None,
+                            zrodlo=None)
+    sprzedaz.sprawdz_sprzedaz(conn, _dane_korekty_wsto(netto_przed="1000", netto_po="600", data=date(2027, 2, 20)))
+    _korekta_w_bazie(conn, 2, data="2027-02-20", korygowana=sprzedaz_id, netto_przed="1000.00", netto_po="600.00")
+    assert uslugi_oss.stan(conn, date(2027, 3, 31)).suma_biezacy_rok == Decimal("600")
+
+
+def test_korekta_w_gore_do_progu_przechodzi_a_kolejna_sprzedaz_bez_stawki_odmawia(cfg_i_baza):
+    """Sprzedaż WSTO do DE z 10.02.2027 na 41 900 zł, bez stawki państwa i bez rejestracji. Korekta do 42 100 zł
+    (data korekty 20.02.2027 to przyjęty w teście dzień) przechodzi. Suma progu po jej zapisaniu: 42 100 zł.
+    Następna sprzedaż WSTO do DE z 1.03.2027 na 100 zł bez stawki państwa odmawia `oss.brak_stawki_panstwa`."""
+    cfg, conn = cfg_i_baza
+    sprzedaz_id = _sprzedaz(conn, 1, data="2027-02-10", netto="41900.00", stawka_vat="23", stawka_panstwa=None,
+                            zrodlo=None)
+    sprzedaz.sprawdz_sprzedaz(conn, _dane_korekty_wsto(netto_przed="41900", netto_po="42100", data=date(2027, 2, 20)))
+    _korekta_w_bazie(conn, 2, data="2027-02-20", korygowana=sprzedaz_id, netto_przed="41900.00",
+                     netto_po="42100.00")
+    assert uslugi_oss.stan(conn, date(2027, 3, 31)).suma_biezacy_rok == Decimal("42100")
+    dalej = _dane(pozycje=(_pozycja("np I", oss=OssPozycja("wsto")),), nabywca_kod="DE", data=date(2027, 3, 1),
+                  cena=Decimal("100"))
+    with pytest.raises(OssError) as blad:
+        sprzedaz.sprawdz_sprzedaz(conn, dalej)
+    assert blad.value.kod == "oss.brak_stawki_panstwa"
+
+
+def test_korekta_zaliczki_zmniejsza_udzial_w_progu(cfg_i_baza):
+    """Zamówienie WSTO 25 000 zł netto: ZAL na 10 000 zł. Korekta zaliczki z netto -4 000 zł (różnica po minus przed)
+    i parą wierszy zamówienia po 25 000 zł. Próg: 10 000 - 4 000 = 6 000 zł. Gdyby wiersze korekty weszły do sumy
+    jak zwykła sprzedaż, wyszłoby 60 000 zł."""
+    cfg, conn = cfg_i_baza
+    zal = _sprzedaz(conn, 1, data="2027-02-10", netto="25000.00", stawka_vat="23", stawka_panstwa=None, zrodlo=None)
+    conn.execute("UPDATE faktura_sprzedazy SET seria = 'ZAL', netto = '10000.00' WHERE id = ?", (zal,))
+    kor = _sprzedaz(conn, 2, data="2027-02-20", netto="25000.00", stawka_vat="23", stawka_panstwa=None, zrodlo=None)
+    conn.execute(
+        "INSERT INTO pozycja_faktury_sprzedazy (faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto, "
+        "stawka_vat, kwota_vat, wartosc_brutto, oss_rodzaj, stan_przed) "
+        "VALUES (?, 2, 'Towar', '1', 'szt', '25000.00', '25000.00', '23', '0', '25000.00', 'wsto', 1)",
+        (kor,),
+    )
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET seria = 'FK', koryguje_fakture_id = ?, typ_korekty = 1, netto = '-4000.00' "
+        "WHERE id = ?",
+        (zal, kor),
+    )
+    conn.commit()
+    assert uslugi_oss.stan(conn, date(2027, 3, 31)).suma_biezacy_rok == Decimal("6000")
+
+
+def test_kwota_spoza_faktur_wchodzi_do_progu_od_swojej_daty(cfg_i_baza):
+    """Paragony spoza programu: 41 000 zł do 28.02.2027. Faktura 2 000 zł do konsumenta z DE z 10.03.2027, bez stawki
+    państwa: 41 000 + 2 000 = 43 000 zł przekracza próg 42 000 zł, więc odmowa żąda stawki państwa. Dziś program
+    widzi 2 000 zł i wystawia krajowo. Kwota liczy się od dnia `do_dnia`: sprzedaż z 27.02.2027 jej nie widzi."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zapisz_kwote_spoza_faktur(
+        conn, kontekst=_kontekst(), rok=2027, kwota="41000.00", do_dnia=date(2027, 2, 28)
+    )
+    assert uslugi_oss.stan(conn, date(2027, 2, 27)).suma_biezacy_rok == Decimal("0")
+    dane = _dane(pozycje=(_pozycja("np I", oss=OssPozycja("wsto")),), nabywca_kod="DE", data=date(2027, 3, 10),
+                 cena=Decimal("2000"))
+    with pytest.raises(OssError) as blad:
+        sprzedaz.sprawdz_sprzedaz(conn, dane)
+    assert blad.value.kod == "oss.brak_stawki_panstwa"
+    assert uslugi_oss.stan(conn, date(2027, 3, 31)).suma_biezacy_rok == Decimal("41000")
+
+
+def test_kwota_spoza_faktur_odmawia_zlej_daty_i_ujemnej_kwoty(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.zapisz_kwote_spoza_faktur(
+            conn, kontekst=_kontekst(), rok=2027, kwota="41000.00", do_dnia=date(2026, 12, 31)
+        )
+    assert blad.value.kod == "oss.kwota_spoza_faktur_data"
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.zapisz_kwote_spoza_faktur(
+            conn, kontekst=_kontekst(), rok=2027, kwota="-1", do_dnia=date(2027, 2, 28)
+        )
+    assert blad.value.kod == "oss.kwota_spoza_faktur"
+    assert conn.execute("SELECT COUNT(*) FROM oss_kwota_spoza_faktur").fetchone()[0] == 0
 
 
 def test_zaliczka_w_oss_odmawia_przed_ksef(cfg_i_baza):
