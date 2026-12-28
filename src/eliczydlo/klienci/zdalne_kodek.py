@@ -102,6 +102,12 @@ class OdmowaZdalnaError(RuntimeError):
 #: nie jest na liście.
 _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.sprzedaz_widok:SprzedazMiesiaca",
+    "eliczydlo.uslugi.sprzedaz_widok:PanelFaktury",
+    "eliczydlo.uslugi.sprzedaz_widok:PozycjaPanelu",
+    "eliczydlo.uslugi.sprzedaz_widok:PrzebiegProby",
+    "eliczydlo.uslugi.sprzedaz_widok:WpisPanelu",
+    "eliczydlo.faktury.widok:WierszFaktury",
+    "eliczydlo.faktury.widok:PozycjaZal15",
     "eliczydlo.uslugi.sprzedaz_widok:WierszSprzedazy",
     "eliczydlo.uslugi.sprzedaz_widok:Liczniki",
     "eliczydlo.uslugi.sprzedaz_widok:DaneZastepczej",
@@ -280,6 +286,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.kpir:WynikZaksiegowaniaZakupu",
     "eliczydlo.uslugi.kpir:WynikZamknieciaRokuIEksportu",
     "eliczydlo.uslugi.kpir:WynikZbyciaSkladnika",
+    "eliczydlo.uslugi.ksef:FakturaDoDoslania",
     "eliczydlo.uslugi.ksef:UzupelnienieKolumny3",
     "eliczydlo.uslugi.likwidacja:WynikOgloszenia",
     "eliczydlo.uslugi.likwidacja:WynikOtwarcia",
@@ -379,6 +386,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.vat_rr:WynikZaplatyRR",
     "eliczydlo.uslugi.vat_ue:WynikInformacji",
     "eliczydlo.uslugi.zakupy_zagraniczne:WynikZakupuZagranicznego",
+    "eliczydlo.uslugi.wezwania:OstatnieWezwanie",
     "eliczydlo.uslugi.wezwania:PropozycjaWezwania",
     "eliczydlo.uslugi.wezwania:WynikWezwania",
     "eliczydlo.uslugi.wynagrodzenie_platnika:WynikZlozeniaDra",

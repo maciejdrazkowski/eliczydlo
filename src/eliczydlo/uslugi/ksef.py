@@ -21,6 +21,7 @@ import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
+from decimal import Decimal
 from pathlib import Path
 
 import httpx
@@ -29,6 +30,7 @@ from eliczydlo.bledy import KsefError, NieprawidloweDaneError, nazwa_bledu
 
 from eliczydlo.core import dziennik, podmiot
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.kontekst import Kontekst, ustaw
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
@@ -683,6 +685,78 @@ def termin_dosylki_faktury(conn: sqlite3.Connection, faktura_id: int) -> date | 
     return ksef_dosylka.termin_dosylki_offline24(date.fromisoformat(str(wiersz[0])))
 
 
+def _termin_dosylki_przypadku(
+    przypadek: str | None, zakonczono: date | None, data_wystawienia: date | None
+) -> date | None:
+    """Dzień graniczny dosyłki faktury offline wg przypadku (art. 106nha ustawy o VAT). Awaria i niedostępność liczą się
+    od daty zakończenia przyczyny, offline24 od daty wystawienia, a przypadek `komunikat` nie ma dosyłki wcale."""
+    if przypadek == "awaria" and zakonczono is not None:
+        return ksef_dosylka.termin_dosylki_awarii(zakonczono)
+    if przypadek == "niedostepnosc" and zakonczono is not None:
+        return ksef_dosylka.termin_dosylki_niedostepnosci(zakonczono)
+    if przypadek is None and data_wystawienia is not None:
+        return ksef_dosylka.termin_dosylki_offline24(data_wystawienia)
+    return None
+
+
+def zadeklarowany_przypadek(conn: sqlite3.Connection, faktura_id: int) -> ZadeklarowanyPrzypadek | None:
+    """Przypadek trybu offline zapisany przy fakturze z dniem dosyłki policzonym z tych samych kolumn co przy deklaracji.
+    `None`, gdy faktury nie ma. Nic nie zapisuje. Termin ma sens tylko dla faktury w statusie `offline`; wołający to sprawdza."""
+    wiersz = conn.execute(
+        "SELECT numer, offline_przypadek, offline_przypadek_zakonczono, data_wystawienia "
+        "FROM faktura_sprzedazy WHERE id = ?",
+        (faktura_id,),
+    ).fetchone()
+    if wiersz is None:
+        return None
+    przypadek: str | None = wiersz[1]
+    zakonczono = date.fromisoformat(wiersz[2]) if wiersz[2] is not None else None
+    data_wystawienia = date.fromisoformat(wiersz[3]) if wiersz[3] is not None else None
+    return ZadeklarowanyPrzypadek(
+        faktura_id=faktura_id,
+        numer=str(wiersz[0]),
+        offline_przypadek=przypadek,
+        zakonczono=zakonczono,
+        termin_dosylki=_termin_dosylki_przypadku(przypadek, zakonczono, data_wystawienia),
+    )
+
+
+@dataclass(frozen=True)
+class FakturaDoDoslania:
+    """Faktura offline czekająca na dosłanie: termin dosyłki, `po_terminie` względem dnia odczytu i środowisko zapisane przy
+    wystawieniu (`None` dla faktury sprzed migracji 0277, którą dosyłka pomija z powodem)."""
+
+    faktura_id: int
+    numer: str
+    nabywca: str
+    kwota_tekst: str
+    termin: date | None
+    po_terminie: bool
+    srodowisko: str | None
+
+
+def faktury_do_doslania(conn: sqlite3.Connection, dzisiaj: date) -> tuple[FakturaDoDoslania, ...]:
+    """Lista dosyłki z tego samego zapytania co `ksef dosylka` (bez przypadku `komunikat`). Termin to dzień z
+    `termin_dosylki_faktury` dla offline24, a dla przypadku zadeklarowanego dzień z przypadku. Nic nie zapisuje."""
+    wynik: list[FakturaDoDoslania] = []
+    for w in ksef_dosylka.faktury_offline(conn):
+        faktura_id = int(w["id"])
+        przypadek = zadeklarowany_przypadek(conn, faktura_id)
+        termin = termin_dosylki_faktury(conn, faktura_id) or (przypadek.termin_dosylki if przypadek else None)
+        wynik.append(
+            FakturaDoDoslania(
+                faktura_id=faktura_id,
+                numer=str(w["numer"]),
+                nabywca=str(w["nabywca_nazwa"] or ""),
+                kwota_tekst=formatuj_kwote(Decimal(w["brutto"])) if w["brutto"] is not None else "",
+                termin=termin,
+                po_terminie=termin is not None and termin < dzisiaj,
+                srodowisko=w["srodowisko_offline"],
+            )
+        )
+    return tuple(wynik)
+
+
 def ustaw_srodowisko_offline(
     conn: sqlite3.Connection,
     *,
@@ -903,14 +977,7 @@ def zadeklaruj_przypadek_offline(
                 },
             )
 
-        if nowy_przypadek == "awaria" and nowa_data is not None:
-            termin: date | None = ksef_dosylka.termin_dosylki_awarii(nowa_data)
-        elif nowy_przypadek == "niedostepnosc" and nowa_data is not None:
-            termin = ksef_dosylka.termin_dosylki_niedostepnosci(nowa_data)
-        elif nowy_przypadek is None and data_wystawienia is not None:
-            termin = ksef_dosylka.termin_dosylki_offline24(data_wystawienia)
-        else:
-            termin = None
+        termin = _termin_dosylki_przypadku(nowy_przypadek, nowa_data, data_wystawienia)
         return ZadeklarowanyPrzypadek(
             faktura_id=faktura_id,
             numer=str(wiersz["numer"]),

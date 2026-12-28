@@ -8376,9 +8376,17 @@ def _polecenie_ksef_dosylka(args: argparse.Namespace) -> int:
 . Kompozycja (uzupełnienie kolumny 3 +
     eksport) mieszka w `uslugi.ksef.dosylka_i_eksportuj`; ta
     funkcja tylko drukuje wynik."""
+    from eliczydlo.klienci import polecenia as klienci_polecenia
     from eliczydlo.uslugi import ksef as uslugi_ksef
 
     cfg, conn = _otworz_baze(args)
+    if args.lista:
+        pozycje_do_doslania = klienci_polecenia.pobierz_faktury_do_doslania(
+            cfg, conn, kontekst=_kontekst(cfg, "ksef dosyłka lista")
+        )
+        conn.close()
+        _wypisz_do_doslania(pozycje_do_doslania)
+        return 0
 
     kod_odmowy = _wymus_potwierdzenie_srodowiska(cfg, args)
     if kod_odmowy is not None:
@@ -8391,6 +8399,7 @@ def _polecenie_ksef_dosylka(args: argparse.Namespace) -> int:
             conn,
             kontekst=_kontekst(cfg, "ksef dosyłka"),
             srodowisko=args.srodowisko,
+            faktury=tuple(args.faktury) if args.faktury else None,
         )
     except uslugi_ksef.DosylkaPrzerwanaError as e:
         # Część faktur mogła już pójść do KSeF przed przerwaniem, więc ślad środowiska zostaje w dzienniku.
@@ -8765,6 +8774,102 @@ def _polecenie_faktury_teka(args: argparse.Namespace) -> int:
         print("Braki (teka ich nie zawiera):")
         for brak in wynik.braki:
             print(f"  {brak}")
+    return 0
+
+
+def _wypisz_do_doslania(pozycje) -> None:
+    """Lista `ksef dosylka --lista`: faktury offline z terminem dosyłki, z oznaczeniem po terminie."""
+    if not pozycje:
+        print("Brak faktur w trybie offline czekających na dosłanie.")
+        return
+    for p in pozycje:
+        termin = p.termin.isoformat() if p.termin else "brak terminu"
+        po = " (po terminie)" if p.po_terminie else ""
+        print(
+            f"  id={p.faktura_id}  {p.numer}  {p.nabywca}  {p.kwota_tekst}  termin: {termin}{po}  "
+            f"środowisko: {p.srodowisko or 'brak'}"
+        )
+
+
+def _polecenie_faktury_miesiac(args: argparse.Namespace) -> int:
+    """`faktury miesiac --okres RRRR-MM` — sprzedaż miesiąca: faktury wystawione w okresie (miesiąc wg daty wystawienia)
+    i z innych miesięcy, które czekają na załatwienie albo są po terminie. Ta sama usługa co okno i strona:
+    `klienci.polecenia.pobierz_sprzedaz_miesiaca`."""
+    import re
+
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    if re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", args.okres) is None:
+        print(f"BŁĄD: okres musi mieć postać RRRR-MM, np. 2026-12, a podano {args.okres!r}.")
+        return 1
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = klienci_polecenia.pobierz_sprzedaz_miesiaca(
+            cfg, conn, args.okres, kontekst=_kontekst(cfg, "faktury miesiac")
+        )
+    except BladProgramuError as e:
+        return _odmowa_po_otwarciu_bazy(conn, e)
+    conn.close()
+    liczniki = wynik.liczniki
+    print(
+        f"Sprzedaż za {wynik.okres}: faktur {liczniki.wszystkie}, zaliczek {liczniki.zaliczki}, "
+        f"do załatwienia {liczniki.do_zalatwienia}, po terminie {liczniki.po_terminie}"
+    )
+    for w in wynik.wiersze:
+        print(f"  {w.numer}  {w.data}  {w.nabywca}  {w.kwota_tekst}  {w.stan_tekst}")
+        if w.czynnosci:
+            print(f"      czynności: {', '.join(w.czynnosci)}")
+    return 0
+
+
+def _polecenie_faktury_panel(args: argparse.Namespace) -> int:
+    """`faktury panel --id N` — karta faktury sprzedaży: pozycje z XML, zapłaty, historia, próby KSeF, wezwanie i czynności.
+    Ta sama usługa co okno i strona: `klienci.polecenia.pobierz_panel_faktury`."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        panel = klienci_polecenia.pobierz_panel_faktury(cfg, conn, args.id, kontekst=_kontekst(cfg, "faktury panel"))
+    except BladProgramuError as e:
+        return _odmowa_po_otwarciu_bazy(conn, e)
+    conn.close()
+    if panel is None:
+        print(f"BŁĄD: nie ma faktury sprzedaży o id={args.id}.")
+        return 1
+    w = panel.wiersz
+    brutto = formatuj_kwote(w.brutto) if w.brutto is not None else "brak"
+    print(f"Faktura {w.numer}, status: {w.status_opis}, brutto: {brutto}")
+    print(f"Nabywca: {w.nabywca_nazwa or 'brak'}, NIP: {w.nabywca_nip or 'brak'}")
+    termin = panel.termin.isoformat() if panel.termin else "brak"
+    print(f"Termin płatności: {termin}, reszta: {panel.reszta_tekst or 'brak'}")
+    if panel.termin_dosylki is not None:
+        print(f"Termin dosyłki: {panel.termin_dosylki.isoformat()}")
+    if panel.pozycje:
+        print("Pozycje:")
+        for p in panel.pozycje:
+            print(f"  {p.lp}. {p.nazwa}  {p.ilosc} {p.jm}  netto {p.cena_netto_tekst}  VAT {p.stawka_vat}")
+    elif panel.powod_pozycji:
+        print(f"Pozycji nie odtworzono: {panel.powod_pozycji}")
+    for z15 in panel.pozycje_zal15:
+        rodzaj = {True: "towar", False: "usługa", None: "nie podano"}[z15.towar_zal15]
+        print(f"Załącznik nr 15: poz. {z15.lp} {z15.nazwa}: {rodzaj}")
+    for z in panel.zaplaty:
+        print(f"Zapłata kasowa: {z.data_zaplaty}, {formatuj_kwote(z.kwota_brutto)} (id {z.id})")
+    if panel.proba is not None:
+        proba = panel.proba
+        stan = "otwarta, KSeF nie odpowiedział" if proba.otwarta else f"zamknięta: {proba.wynik or 'brak wyniku'}"
+        print(f"Ostatnia próba wysyłki: {proba.srodowisko}, {stan}")
+    if panel.wezwanie_pdf is not None:
+        print(f"Ostatnie wezwanie: {panel.wezwanie_pdf.data.isoformat()}, {panel.wezwanie_pdf.sciezka}")
+    if panel.odbiorcy:
+        print(f"Poprzedni odbiorcy e-maila: {', '.join(panel.odbiorcy)}")
+    print("Historia:")
+    for h in panel.historia:
+        print(f"  {h.ts}  {h.operacja}")
+    print(f"Czynności: {', '.join(panel.czynnosci) if panel.czynnosci else 'brak'}")
     return 0
 
 
@@ -20204,6 +20309,23 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
 
+    dosylka_parser.add_argument(
+        "--faktura",
+        dest="faktury",
+        type=int,
+        action="append",
+        metavar="ID",
+        help=(
+            "dosyła tylko wskazaną fakturę offline (id z `faktury miesiac`); opcja może wystąpić wiele razy. "
+            "Bez niej idą wszystkie czekające"
+        ),
+    )
+    dosylka_parser.add_argument(
+        "--lista",
+        action="store_true",
+        help="wypisz faktury czekające na dosłanie z terminem dosyłki i nic nie wysyłaj",
+    )
+
     identyfikator_parser = ksef_sub.add_parser(
         "identyfikator-zbiorczy",
         help=(
@@ -24990,6 +25112,23 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="faktury wysłane do KSeF (lub offline24) bez kompletu wpisów w księgach",
     )
     niezaksiegowane_parser.set_defaults(faktury_polecenie="niezaksiegowane")
+
+    miesiac_parser = faktury_sub.add_parser(
+        "miesiac",
+        help=(
+            "sprzedaż miesiąca: faktury wystawione w okresie (miesiąc wg daty wystawienia, nie dnia przychodu KPiR) "
+            "i z innych miesięcy, które czekają na załatwienie albo są po terminie"
+        ),
+    )
+    miesiac_parser.add_argument("--okres", required=True, metavar="RRRR-MM", help="miesiąc, np. 2026-12")
+    miesiac_parser.set_defaults(faktury_polecenie="miesiac")
+
+    panel_parser = faktury_sub.add_parser(
+        "panel",
+        help="karta jednej faktury sprzedaży: pozycje z XML, zapłaty, historia, próby KSeF, wezwanie i czynności",
+    )
+    panel_parser.add_argument("--id", type=int, required=True, help="id faktury z `faktury miesiac` albo listy")
+    panel_parser.set_defaults(faktury_polecenie="panel")
 
     wykonanie_zaliczki_parser = faktury_sub.add_parser(
         "wykonanie-zaliczki",
@@ -30239,6 +30378,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         getattr(args, "faktury_polecenie", None) == "niezaksiegowane"
     ):
         return _polecenie_faktury_niezaksiegowane(args)
+
+    if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "miesiac":
+        return _polecenie_faktury_miesiac(args)
+
+    if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "panel":
+        return _polecenie_faktury_panel(args)
 
     if args.polecenie == "faktury" and (
         getattr(args, "faktury_polecenie", None) == "dokoncz-ksiegowanie"

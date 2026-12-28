@@ -551,7 +551,7 @@ def pobierz_sprzedaz_miesiaca(
         cfg,
         conn,
         okres,
-        dzisiaj=uslugi_czynnosci.dzisiaj(),
+        dzisiaj=zegar.teraz().date(),
         srodowisko=cfg.ksef_srodowisko_domyslne,
     )
 
@@ -561,6 +561,27 @@ def pobierz_dane_zastepczej(
 ) -> uslugi_sprzedaz.DaneZastepczej:
     """Dane odrzuconej faktury do formularza zastępczej. Ta sama usługa co `faktury wystaw --zastepuje`."""
     return uslugi_sprzedaz.dane_zastepczej(conn, faktura_id)
+
+
+def pobierz_panel_faktury(
+    cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int, *, kontekst: Kontekst
+) -> uslugi_sprzedaz.PanelFaktury | None:
+    """Karta jednej faktury sprzedaży dla okna, strony i CLI `faktury panel`. `None`, gdy faktury nie ma. Pozycje
+    i termin dosyłki idą z XML na serwerze, więc odczyt stoi w `ODCZYTY_SERWERA`."""
+    return uslugi_sprzedaz.panel_faktury(
+        cfg,
+        conn,
+        faktura_id,
+        dzisiaj=zegar.teraz().date(),
+        srodowisko=cfg.ksef_srodowisko_domyslne,
+    )
+
+
+def pobierz_faktury_do_doslania(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[uslugi_ksef.FakturaDoDoslania, ...]:
+    """Faktury offline czekające na dosłanie z terminem dosyłki: ta sama lista co `ksef dosylka --lista`."""
+    return uslugi_ksef.faktury_do_doslania(conn, zegar.teraz().date())
 
 
 def podsumowanie_ponowienia(

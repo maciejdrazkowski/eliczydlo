@@ -219,6 +219,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_faktury_sprzedazy",
         "pobierz_fakture_sprzedazy",
         "pobierz_dane_zastepczej",
+        "pobierz_faktury_do_doslania",
         "pobierz_faktury_zakupu",
         "pobierz_historie_cit",
         "pobierz_historie_profilu_podatkowego",
@@ -317,6 +318,8 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
     {
         # Termin płatności z XML faktury (`zbuduj_raport`), więc odczyt idzie przez serwer.
         "pobierz_sprzedaz_miesiaca",
+        # Pozycje z XML i termin dosyłki z przypadku: odczyt idzie przez serwer, bo XML jest tam.
+        "pobierz_panel_faktury",
         # Czyta P_16 z XML zakupów, których plików może nie być na laptopie, więc idzie przez serwer.
         "zdania_zakupow_bez_mk_vat",
         "stan_metody_jpk",

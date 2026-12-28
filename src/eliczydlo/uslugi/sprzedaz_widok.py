@@ -1,8 +1,10 @@
-"""Sprzedaż miesiąca i dane faktury zastępczej: odczyt dla okna i strony.
+"""Sprzedaż miesiąca, karta faktury i dane faktury zastępczej: odczyt dla okna, strony i CLI.
 
-Moduł tylko czyta. Filtry, stany i czynności liczy tutaj, a okno i strona rysują klucze i napisy, które dostały.
-Lista faktur bierze braki z tego samego odczytu co ekran Faktury sprzedaży (tor KPiR albo księgi spółki), więc
-miesiąc i lista nie mogą się rozjechać.
+Moduł tylko czyta. Filtry, stany i klucze czynności liczy tutaj, a okno i strona rysują to, co dostały.
+Braki w księgach idą z tego samego odczytu co lista faktur sprzedaży (tor KPiR albo księgi spółki),
+więc miesiąc, lista i karta nie mogą się rozjechać.
+
+Miesiąc wyznacza data wystawienia. Dzień przychodu KPiR nie wchodzi tu do filtra, bo odczyt listy go nie niesie.
 """
 
 from __future__ import annotations
@@ -13,14 +15,19 @@ from datetime import date
 from typing import Literal
 
 from eliczydlo.bank import rozrachunki
-from eliczydlo.bledy import FakturyError
+from eliczydlo.bledy import BladProgramuError, FakturyError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.faktury import odtworz as faktury_odtworz
-from eliczydlo.faktury.widok import WierszFaktury
+from eliczydlo.faktury.widok import PozycjaZal15, WierszFaktury, pozycje_zal15
+from eliczydlo.ksef import proba as ksef_proba
+from eliczydlo.oss.sprzedaz import STATUSY_WYSTAWIONE
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import ksiegi_dokumenty
+from eliczydlo.uslugi import mail as uslugi_mail
+from eliczydlo.uslugi import vat_kasowy as uslugi_vat_kasowy
+from eliczydlo.uslugi import wezwania as uslugi_wezwania
 
 #: Serie, których zastępstwo wystawia się tym samym formularzem co fakturę (FK ma własną ścieżkę korekty).
 _SERIE_ZASTEPOWALNE = ("FV", "ZAL", "ROZ")
@@ -75,28 +82,124 @@ class DaneZastepczej:
     zaliczki: tuple[str, ...]
 
 
-def _stan(
-    wiersz: WierszFaktury,
-    *,
-    proba_otwarta: bool,
-    odrzucona_niezastapiona: bool,
-    offline: bool,
-    dni_po_terminie: int | None,
-) -> str:
-    if proba_otwarta:
+@dataclass(frozen=True)
+class PozycjaPanelu:
+    """Pozycja faktury z XML w postaci napisów do wyświetlenia."""
+
+    lp: int
+    nazwa: str
+    ilosc: str
+    jm: str
+    cena_netto_tekst: str
+    stawka_vat: str
+
+
+@dataclass(frozen=True)
+class WpisPanelu:
+    """Wpis dziennika zdarzeń o tej fakturze. `dane_po` to surowy JSON; rozpakowuje go ekran."""
+
+    ts: str
+    operacja: str
+    dane_po: str
+
+
+@dataclass(frozen=True)
+class PrzebiegProby:
+    """Ostatnia próba wysyłki faktury. `otwarta` znaczy, że KSeF jeszcze nie odpowiedział."""
+
+    proba_id: int
+    srodowisko: str
+    wynik: str | None
+    szczegoly: str | None
+    otwarta: bool
+
+
+@dataclass(frozen=True)
+class PanelFaktury:
+    """Karta jednej faktury sprzedaży. `pozycje` idą z XML; gdy XML nie da się odtworzyć, są puste, a `powod_pozycji`
+    mówi dlaczego. `czynnosci` to klucze, które okno i strona rysują."""
+
+    wiersz: WierszFaktury
+    termin: date | None
+    reszta_tekst: str
+    pozycje: tuple[PozycjaPanelu, ...]
+    powod_pozycji: str | None
+    zaplaty: tuple[uslugi_vat_kasowy.ZaplataReczna, ...]
+    historia: tuple[WpisPanelu, ...]
+    pozycje_zal15: tuple[PozycjaZal15, ...]
+    termin_dosylki: date | None
+    proba: PrzebiegProby | None
+    odbiorcy: tuple[str, ...]
+    wezwanie_pdf: uslugi_wezwania.OstatnieWezwanie | None
+    czynnosci: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class _Fakty:
+    """Co wiadomo o fakturze przed wyborem kluczy. Każde pytanie o bazę wykonuje się raz, przed tym obiektem."""
+
+    wiersz: WierszFaktury
+    srodowisko: str
+    #: Otwarta próba wysyłki (bez wyniku), jeśli jest.
+    proba: sqlite3.Row | None
+    odrzucona_niezastapiona: bool
+    dni_po_terminie: int | None
+    zaliczka_nierozliczona: bool
+    zaplacona_kasowo: bool
+    ma_zal15: bool
+
+
+def _klucze(f: _Fakty) -> tuple[str, ...]:
+    """Klucze czynności faktury. Warunki pochodzą z tego samego odczytu co lista i karta, a nie z klienta."""
+    w = f.wiersz
+    wystawiona = w.status in STATUSY_WYSTAWIONE
+    proba = f.proba
+    warunki: tuple[tuple[bool, str], ...] = (
+        (w.status in ("wyslana", "przyjeta", "offline"), "wyslij_mail"),
+        (bool(w.sciezka_pdf), "pdf"),
+        (wystawiona and f.dni_po_terminie is not None and f.dni_po_terminie > 0, "wezwanie"),
+        (w.status == "robocza", "popraw_cene"),
+        (wystawiona, "wystaw_podobna"),
+        (wystawiona and w.seria == "FV", "powtarzaj"),
+        (wystawiona and w.seria == "FV" and not f.zaplacona_kasowo, "gotowka"),
+        (wystawiona and f.zaplacona_kasowo, "cofnij_gotowke"),
+        (bool(w.braki_ksiegowania) and not w.potrzebuje_kursu, "dopisz_do_ksiag"),
+        (w.potrzebuje_kursu, "pobierz_kurs"),
+        (proba is not None, "zapytaj_ksef"),
+        (proba is not None, "sprawdzilem_w_ksef"),
+        (proba is not None and ksef_proba.dostala_duplikat(proba), "numer_zajety"),
+        (w.ponowienie_mozliwe, "wyslij_ponownie"),
+        (w.zamkniecie_mozliwe, "zamknij_fakture"),
+        (w.status == "offline" and w.srodowisko_offline == f.srodowisko, "doslij"),
+        (w.status == "offline", "powod_awarii"),
+        (w.status == "offline" and not w.srodowisko_offline, "gdzie_wystawiono"),
+        (wystawiona and f.ma_zal15, "rodzaj_zal15"),
+        (w.seria == "ZAL" and f.zaliczka_nierozliczona, "wystaw_rozliczeniowa"),
+        (w.seria == "ZAL" and f.zaliczka_nierozliczona, "zapisz_przychod"),
+        (w.status == "robocza", "dokoncz_szkic"),
+        (f.odrzucona_niezastapiona and w.seria in _SERIE_ZASTEPOWALNE, "wystaw_zastepcza"),
+    )
+    return tuple(klucz for warunek, klucz in warunki if warunek)
+
+
+def _stan(f: _Fakty) -> str:
+    """Napis stanu w kolumnie listy. Stany „Niedokończona”, „Odrzucona przez KSeF” i „Wysyłka w toku” nie zawierają
+    słów „komplet” ani „offline”."""
+    w = f.wiersz
+    if f.proba is not None:
         return "Nie wiadomo, czy doszła do KSeF"
-    if wiersz.status == "robocza":
+    if w.status == "robocza":
         return "Niedokończona"
-    if odrzucona_niezastapiona:
+    if w.status == "odrzucona":
         return "Odrzucona przez KSeF"
-    if wiersz.status == "wyslana" and wiersz.nr_ksef is None:
+    if w.status == "wyslana" and w.nr_ksef is None:
         return "Wysyłka w toku, KSeF jeszcze nie odpowiedział"
-    if offline:
+    if w.status == "offline":
         return "Do dosłania do KSeF"
-    if dni_po_terminie is not None and dni_po_terminie > 0:
-        return f"po terminie {dni_po_terminie} dni"
-    if wiersz.braki_ksiegowania:
-        return f"Brakuje: {wiersz.braki_ksiegowania}"
+    if f.dni_po_terminie is not None and f.dni_po_terminie > 0:
+        return f"po terminie {f.dni_po_terminie} dni"
+    if w.braki_ksiegowania:
+        return f"Brakuje: {w.braki_ksiegowania}"
     return "komplet"
 
 
@@ -106,99 +209,109 @@ def _roki_faktur(conn: sqlite3.Connection, faktura_ids: set[int]) -> set[int]:
     znaki = ",".join("?" for _ in faktura_ids)
     return {
         int(w[0])
-        for w in conn.execute(
-            f"SELECT rok FROM faktura_sprzedazy WHERE id IN ({znaki})", tuple(faktura_ids)
-        ).fetchall()
+        for w in conn.execute(f"SELECT rok FROM faktura_sprzedazy WHERE id IN ({znaki})", tuple(faktura_ids)).fetchall()
     }
+
+
+def _ids_faktur(conn: sqlite3.Connection, warunek: str) -> set[int]:
+    """Id faktur spełniających stały warunek z kodu (nigdy z danych użytkownika)."""
+    return {int(w[0]) for w in conn.execute(f"SELECT id FROM faktura_sprzedazy WHERE {warunek}").fetchall()}
+
+
+def _otwarte_proby(conn: sqlite3.Connection) -> dict[int, sqlite3.Row]:
+    """Otwarta próba każdej faktury, najwyżej jedna (indeks `uq_proba_wysylki_ksef_otwarta`)."""
+    poprzednia = conn.row_factory
+    conn.row_factory = sqlite3.Row
+    try:
+        wiersze = conn.execute("SELECT * FROM proba_wysylki_ksef WHERE zakonczono_ts IS NULL ORDER BY id").fetchall()
+    finally:
+        conn.row_factory = poprzednia
+    return {int(w["faktura_id"]): w for w in wiersze}
+
+
+def _zaplacone_kasowo(conn: sqlite3.Connection) -> set[int]:
+    return {z.faktura_id for z in uslugi_vat_kasowy.lista_zaplat(conn) if z.rodzaj == "sprzedaz"}
+
+
+def _faktury_z_zal15(conn: sqlite3.Connection) -> set[int]:
+    return {int(w[0]) for w in conn.execute("SELECT DISTINCT faktura_id FROM pozycja_faktury_sprzedazy WHERE zalacznik_15 = 1")}
+
+
+def _wiersz_po_id(cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int) -> WierszFaktury | None:
+    """Ten sam wiersz co lista Faktur sprzedaży: tor księgowy wybiera konfiguracja, jak w `polecenia.pobierz_fakture_sprzedazy`."""
+    if ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return ksiegi_dokumenty.wiersz_z_brakami_w_ksiegach(cfg, conn, faktura_id)
+    return uslugi_faktury.wiersz_z_brakami(cfg, conn, faktura_id)
 
 
 def sprzedaz_miesiaca(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, dzisiaj: date, srodowisko: str
 ) -> SprzedazMiesiaca:
-    """Faktury sprzedaży okresu `okres` (`RRRR-MM`) oraz wszystkie z innych miesięcy, które czekają na załatwienie
-    albo są po terminie. Lata potrzebne filtrom zbiera się najpierw, a każdy rok czyta się raz.
-
-    `dzisiaj` liczy przeterminowanie, a `srodowisko` mówi, które faktury offline są do dosłania w tym środowisku."""
+    """Faktury sprzedaży okresu `okres` (`RRRR-MM`) oraz te z innych miesięcy, które czekają na załatwienie albo są
+    po terminie. Każdy rok z kandydatów czyta się raz. `dzisiaj` liczy przeterminowanie, a `srodowisko` idzie do
+    klucza `doslij`: dosyłka wysyła fakturę tylko do środowiska, które zapisano przy wystawieniu."""
     handlowe = ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
     niezaksiegowane = (
         ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn) if handlowe else uslugi_faktury.niezaksiegowane(cfg, conn)
     )
-    otwarte_proby = {int(w["faktura_id"]) for w in uslugi_ksef.otwarte_proby(conn)}
-    offline = {
-        int(w[0])
-        for w in conn.execute(
-            "SELECT id FROM faktura_sprzedazy WHERE status = 'offline' "
-            "AND (srodowisko_offline IS NULL OR srodowisko_offline = ?)",
-            (srodowisko,),
-        ).fetchall()
-    }
+    otwarte = _otwarte_proby(conn)
+    offline = _ids_faktur(conn, "status = 'offline'")
     zaleglosci = {f.faktura_id: f for f in rozrachunki.zbuduj_raport(conn, dzisiaj).nieoplacone_faktury}
     odrzucone = {o.faktura_id: o for o in uslugi_faktury.odrzucone(conn)}
-
-    kandydaci = {w.faktura_id for w in niezaksiegowane} | otwarte_proby | offline | set(zaleglosci) | set(odrzucone)
+    zaliczki = {z.faktura_id for z in uslugi_faktury.zaliczki_nierozliczone(conn)}
+    kasowe = _zaplacone_kasowo(conn)
+    zal15 = _faktury_z_zal15(conn)
+    kandydaci = {f.faktura_id for f in niezaksiegowane} | set(otwarte) | offline | set(zaleglosci) | set(odrzucone)
+    kandydaci |= zaliczki
     lata = {int(okres[:4])} | _roki_faktur(conn, kandydaci)
-    if handlowe:
-        listy = [w for r in sorted(lata) for w in ksiegi_dokumenty.wiersze_roku_z_brakami_w_ksiegach(cfg, conn, r)]
-    else:
-        listy = [w for r in sorted(lata) for w in uslugi_faktury.wiersze_roku_z_brakami(cfg, conn, r)]
+
+    listy: list[WierszFaktury] = []
+    for rok in sorted(lata):
+        if handlowe:
+            listy += ksiegi_dokumenty.wiersze_roku_z_brakami_w_ksiegach(cfg, conn, rok)
+        else:
+            listy += uslugi_faktury.wiersze_roku_z_brakami(cfg, conn, rok)
 
     wiersze: list[WierszSprzedazy] = []
     for w in listy:
-        odrzucona_niezastapiona = w.id in odrzucone and odrzucone[w.id].do_zalatwienia
-        zal_do_pozycji = zaleglosci.get(w.id)
-        dni = zal_do_pozycji.dni_po_terminie if zal_do_pozycji is not None else None
-        proba = w.id in otwarte_proby
-        jest_offline = w.id in offline
-        braki = bool(w.braki_ksiegowania) and w.status in ("wyslana", "przyjeta", "offline")
-        do_zal = (
-            w.status == "robocza"
-            or odrzucona_niezastapiona
-            or (w.status == "wyslana" and w.nr_ksef is None)
-            or proba
-            or jest_offline
-            or braki
+        odrzucona = odrzucone.get(w.id)
+        zal = zaleglosci.get(w.id)
+        dni = zal.dni_po_terminie if zal is not None else None
+        fakty = _Fakty(
+            wiersz=w,
+            srodowisko=srodowisko,
+            proba=otwarte.get(w.id),
+            odrzucona_niezastapiona=odrzucona is not None and odrzucona.do_zalatwienia,
+            dni_po_terminie=dni,
+            zaliczka_nierozliczona=w.id in zaliczki,
+            zaplacona_kasowo=w.id in kasowe,
+            ma_zal15=w.id in zal15,
         )
+        wszystkie = w.data_wystawienia is not None and w.data_wystawienia[:7] == okres
         po_terminie = dni is not None and dni > 0
-        miesiac = w.data_wystawienia[:7] if w.data_wystawienia else None
-        wszystkie = miesiac == okres
+        do_zal = (
+            w.status in ("robocza", "offline")
+            or fakty.odrzucona_niezastapiona
+            or (w.status == "wyslana" and w.nr_ksef is None)
+            or fakty.proba is not None
+            or bool(w.braki_ksiegowania)
+            or fakty.zaliczka_nierozliczona
+        )
         if not (wszystkie or do_zal or po_terminie):
             continue
-        filtry = {
-            name
-            for name, warunek in (
+        filtry = tuple(
+            nazwa
+            for nazwa, warunek in (
                 ("wszystkie", wszystkie),
                 ("zaliczki", wszystkie and w.seria in ("ZAL", "ROZ")),
                 ("do_zalatwienia", do_zal),
                 ("po_terminie", po_terminie),
             )
             if warunek
-        }
-        czynnosci: list[str] = []
-        if w.status == "robocza":
-            czynnosci.append("dokoncz_szkic")
-            if w.zamkniecie_mozliwe:
-                czynnosci.append("zamknij_fakture")
-        if odrzucona_niezastapiona:
-            czynnosci.append("wystaw_zastepcza")
-        if proba:
-            czynnosci.append("zapytaj_ksef")
-        if jest_offline:
-            czynnosci.append("doslij")
-        if braki:
-            czynnosci.append("dopisz_do_ksiag")
-        if po_terminie:
-            czynnosci.append("wezwanie")
-        if w.potrzebuje_kursu:
-            czynnosci.append("pobierz_kurs")
-        stan = _stan(
-            w,
-            proba_otwarta=proba,
-            odrzucona_niezastapiona=odrzucona_niezastapiona,
-            offline=jest_offline,
-            dni_po_terminie=dni,
         )
-        if proba or odrzucona_niezastapiona:
-            waga: Literal["zwykla", "uwaga", "blad"] = "blad"
+        waga: Literal["zwykla", "uwaga", "blad"]
+        if fakty.proba is not None or fakty.odrzucona_niezastapiona:
+            waga = "blad"
         elif do_zal or po_terminie:
             waga = "uwaga"
         else:
@@ -210,10 +323,10 @@ def sprzedaz_miesiaca(
                 data=w.data_wystawienia or "",
                 nabywca=w.nabywca_nazwa or "",
                 kwota_tekst=formatuj_kwote(w.brutto) if w.brutto is not None else "",
-                stan_tekst=stan,
+                stan_tekst=_stan(fakty),
                 waga=waga,
-                filtry=tuple(sorted(filtry)),
-                czynnosci=tuple(czynnosci),
+                filtry=filtry,
+                czynnosci=_klucze(fakty),
             )
         )
 
@@ -224,6 +337,117 @@ def sprzedaz_miesiaca(
         po_terminie=sum(1 for z in wiersze if "po_terminie" in z.filtry),
     )
     return SprzedazMiesiaca(okres=okres, wiersze=tuple(wiersze), liczniki=liczniki)
+
+
+def _pozycje(conn: sqlite3.Connection, faktura_id: int) -> tuple[tuple[PozycjaPanelu, ...], str | None]:
+    """Pozycje z XML. Gdy XML nie daje się odtworzyć (brak pliku, plik nieczytelny), wynik to pusta krotka i powód."""
+    try:
+        dane = faktury_odtworz.odtworz_z_bazy(conn, faktura_id)
+    except (BladProgramuError, OSError) as blad:
+        return (), str(blad)
+    return (
+        tuple(
+            PozycjaPanelu(
+                lp=lp,
+                nazwa=p.nazwa,
+                ilosc=str(p.ilosc),
+                jm=p.jm,
+                cena_netto_tekst=formatuj_kwote(p.cena_netto),
+                stawka_vat=p.stawka_vat,
+            )
+            for lp, p in enumerate(dane.pozycje, start=1)
+        ),
+        None,
+    )
+
+
+def _historia(conn: sqlite3.Connection, faktura_id: int) -> tuple[WpisPanelu, ...]:
+    wiersze = conn.execute(
+        "SELECT ts, operacja, dane_po FROM dziennik_zdarzen "
+        "WHERE encja = 'faktura_sprzedazy' AND encja_id = ? ORDER BY id",
+        (faktura_id,),
+    ).fetchall()
+    return tuple(WpisPanelu(ts=str(ts), operacja=str(operacja), dane_po=str(dane or "")) for ts, operacja, dane in wiersze)
+
+
+def _ostatnia_proba(conn: sqlite3.Connection, faktura_id: int) -> PrzebiegProby | None:
+    poprzednia = conn.row_factory
+    conn.row_factory = sqlite3.Row
+    try:
+        wiersz = conn.execute(
+            "SELECT id, srodowisko, wynik, szczegoly, zakonczono_ts FROM proba_wysylki_ksef "
+            "WHERE faktura_id = ? ORDER BY id DESC LIMIT 1",
+            (faktura_id,),
+        ).fetchone()
+    finally:
+        conn.row_factory = poprzednia
+    if wiersz is None:
+        return None
+    return PrzebiegProby(
+        proba_id=int(wiersz["id"]),
+        srodowisko=str(wiersz["srodowisko"]),
+        wynik=wiersz["wynik"],
+        szczegoly=wiersz["szczegoly"],
+        otwarta=wiersz["zakonczono_ts"] is None,
+    )
+
+
+def panel_faktury(
+    cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int, *, dzisiaj: date, srodowisko: str
+) -> PanelFaktury | None:
+    """Karta jednej faktury: wiersz z brakami (ten sam co lista), termin, reszta, pozycje z XML, zapłaty, historia,
+    załącznik 15, termin dosyłki, ostatnia próba KSeF, odbiorcy, wezwanie i klucze czynności.
+    `None`, gdy faktury nie ma. Nic nie zapisuje."""
+    w = _wiersz_po_id(cfg, conn, faktura_id)
+    if w is None:
+        return None
+    zal = next(
+        (f for f in rozrachunki.zbuduj_raport(conn, dzisiaj).nieoplacone_faktury if f.faktura_id == faktura_id),
+        None,
+    )
+    if zal is not None:
+        reszta = formatuj_kwote(zal.do_zaplaty)
+    elif w.status in STATUSY_WYSTAWIONE:
+        reszta = "nie ma zaległości"
+    else:
+        reszta = ""
+    pozycje, powod = _pozycje(conn, faktura_id)
+    zaplaty = tuple(
+        z for z in uslugi_vat_kasowy.lista_zaplat(conn) if z.rodzaj == "sprzedaz" and z.faktura_id == faktura_id
+    )
+    zal15 = pozycje_zal15(conn, faktura_id)
+    fakty = _Fakty(
+        wiersz=w,
+        srodowisko=srodowisko,
+        proba=ksef_proba.otwarta_proba(conn, faktura_id),
+        odrzucona_niezastapiona=any(o.faktura_id == faktura_id and o.do_zalatwienia for o in uslugi_faktury.odrzucone(conn)),
+        dni_po_terminie=zal.dni_po_terminie if zal is not None else None,
+        zaliczka_nierozliczona=any(z.faktura_id == faktura_id for z in uslugi_faktury.zaliczki_nierozliczone(conn)),
+        zaplacona_kasowo=bool(zaplaty),
+        ma_zal15=bool(zal15),
+    )
+    termin_dosylki: date | None = None
+    if w.status == "offline":
+        przypadek = uslugi_ksef.zadeklarowany_przypadek(conn, faktura_id)
+        termin_dosylki = uslugi_ksef.termin_dosylki_faktury(conn, faktura_id) or (
+            przypadek.termin_dosylki if przypadek is not None else None
+        )
+    termin_tekst = conn.execute("SELECT termin_platnosci FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
+    return PanelFaktury(
+        wiersz=w,
+        termin=date.fromisoformat(str(termin_tekst)) if termin_tekst else None,
+        reszta_tekst=reszta,
+        pozycje=pozycje,
+        powod_pozycji=powod,
+        zaplaty=zaplaty,
+        historia=_historia(conn, faktura_id),
+        pozycje_zal15=zal15,
+        termin_dosylki=termin_dosylki,
+        proba=_ostatnia_proba(conn, faktura_id),
+        odbiorcy=uslugi_mail.poprzedni_odbiorcy(conn, w.nabywca_nip or ""),
+        wezwanie_pdf=uslugi_wezwania.ostatnie_wezwanie(conn, faktura_id),
+        czynnosci=_klucze(fakty),
+    )
 
 
 def dane_zastepczej(conn: sqlite3.Connection, faktura_id: int) -> DaneZastepczej:
