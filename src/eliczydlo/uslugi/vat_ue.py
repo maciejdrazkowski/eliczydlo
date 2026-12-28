@@ -339,6 +339,7 @@ def odnotuj(
     skrócie to odmowa (`zlozenia.plik_zlozony_zmieniony`). Zwraca id wpisu
     w `zlozenie`."""
     sprawdz_okres(okres)
+    _sprawdz_zlozenie_po_okresie(okres, zlozono)
     skrot = sha256.lower()
     with operacja(conn, kontekst), transakcja(conn):
         wiersz = conn.execute(
@@ -371,6 +372,23 @@ def odnotuj(
             (zlozenie_id, informacja_id),
         )
     return zlozenie_id
+
+
+def _sprawdz_zlozenie_po_okresie(okres: str, zlozono: str) -> None:
+    """Informację VAT-UE składa się po zakończeniu miesiąca, więc data z formularza nie może być wcześniejsza niż
+    ostatni dzień okresu. Złą datę zapisu odrzuca `uslugi_zlozenia.odnotuj`, a tu pomijamy sprawdzenie."""
+    try:
+        zlozono_dnia = date.fromisoformat(zlozono[:10])
+    except ValueError:
+        return
+    koniec = date(int(okres[:4]), int(okres[5:7]), calendar.monthrange(int(okres[:4]), int(okres[5:7]))[1])
+    if zlozono_dnia <= koniec:
+        raise VatUeError(
+            f"Informacja VAT-UE za {okres} składa się po zakończeniu miesiąca, a podana data złożenia to "
+            f"{zlozono_dnia.isoformat()}, przy końcu okresu {koniec.isoformat()}. Odnotuj złożenie tej daty, "
+            "która przypada po końcu miesiąca.",
+            kod="vat_ue.zlozenie_przed_koncem_okresu",
+        )
 
 
 def _informacje_do_wyrownania(conn: sqlite3.Connection, okres: str, zlozona_id: int) -> list[int]:
