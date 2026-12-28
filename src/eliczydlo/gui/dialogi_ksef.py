@@ -255,13 +255,6 @@ class RaportPullDialog(QDialog):
             etykieta.setWordWrap(True)
             uklad.addWidget(etykieta)
 
-        # Błędy sprawdzania identyfikatorów zbiorczych nie przerywają pobrania, ale bez tego raportu
-        # nikt nie wie, że krok się nie wykonał.
-        for blad in wynik.zbiorcze_bledy:
-            etykieta_zbiorcze = QLabel(f"OSTRZEŻENIE (identyfikatory zbiorcze): {blad}")
-            etykieta_zbiorcze.setWordWrap(True)
-            uklad.addWidget(etykieta_zbiorcze)
-
         if (
             wynik.nowe or wynik.kwarantanna or wynik.konflikty_rejestru or wynik.nieznany_rodzaj or wynik.skrot_niezgodny
             or wynik.naprawione or wynik.naprawa_bledy

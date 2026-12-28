@@ -64,6 +64,25 @@ def test_opis_srodowiska_rozmiar_i_sciezka_pliku(conn, cfg):
     assert opis.rozmiar_bazy_tekst != "0 B"
 
 
+def test_opis_srodowiska_czyta_szybka_kontrole_a_nie_pelny_integrity_check(conn, cfg):
+    """Ekran Podmioty czyta stan bazy przy każdym otwarciu, więc bierze `PRAGMA quick_check`,
+    a pełny `integrity_check` zostaje w kopii i odtworzeniu. Wynik dla poprawnej bazy to „ok”.
+    Ślad zapytań (`set_trace_callback`) ma `PRAGMA quick_check` i nie ma `PRAGMA integrity_check`.
+
+    MUTACJA-DOWOD: powrót do `PRAGMA integrity_check` w `opis_srodowiska` czerwieni test."""
+    oznacz_podmiot(conn, nip=NIP_TESTOWY, nazwa="Testowa")
+    zapytania: list[str] = []
+    conn.set_trace_callback(zapytania.append)
+    try:
+        opis = uslugi_podmiot.opis_srodowiska(cfg, conn)
+    finally:
+        conn.set_trace_callback(None)
+
+    assert "PRAGMA quick_check" in zapytania
+    assert "PRAGMA integrity_check" not in zapytania
+    assert opis.integralnosc == "ok"
+
+
 def test_opis_srodowiska_odmawia_gdy_baza_bez_podmiotu(conn, cfg):
     """Stan spoza normalnego biegu programu —
     `zapewnij_podmiot` zwykle likwiduje ten stan przed pokazaniem okna,
