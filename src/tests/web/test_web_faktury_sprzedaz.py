@@ -347,6 +347,43 @@ def test_odmowa_dokonczenia_zwalnia_token(klient, csrf_sesji, ustawienia, baza_k
     assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == kpir_przed
 
 
+@pokrywa_mutacje("dokoncz_ksiegowanie")
+@JDG
+def test_odmowa_kpir_przy_dokonczeniu_bez_zapisu_nie_mowi_dokonczono(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
+):
+    """KPiR odmawia i nic nie zostaje zapisane: odpowiedź to odmowa, bez słowa „Dokończono”. Ten sam token po
+    usunięciu przyczyny wykonuje dokończenie od nowa i zapisuje wpis. Usługę zastępuje atrapa z wynikiem."""
+    from types import SimpleNamespace
+
+    from eliczydlo.klienci import polecenia as klienckie
+
+    przyjeta, _ = _zasiej(ustawienia, baza_ksiegowa, forma_prawna)
+    adres = f"/faktury-sprzedaz/{przyjeta}/dokoncz"
+    token = "odmowa-kpir-dokonczenia-0001"
+    odpowiedzi = iter(
+        [
+            SimpleNamespace(
+                kpir_wpis_id=None, dekret_id=None, rejestr_vat_id=None,
+                odmowa_kpir="Miesiąc zamknięty.", nie_dokonczono=None, wizualizacja=None,
+            ),
+            SimpleNamespace(
+                kpir_wpis_id=17, dekret_id=None, rejestr_vat_id=None,
+                odmowa_kpir=None, nie_dokonczono=None, wizualizacja=None,
+            ),
+        ]
+    )
+    monkeypatch.setattr(klienckie, "dokoncz_ksiegowanie", lambda *_a, **_k: next(odpowiedzi))
+
+    pierwsza = klient.post(adres, data=_podstawa(csrf_sesji, token=token))
+    assert "NIE domknięto: KPiR odmówił. Miesiąc zamknięty." in pierwsza.text
+    assert "Dokończono" not in pierwsza.text
+
+    druga = klient.post(adres, data=_podstawa(csrf_sesji, token=token))
+    assert "Zapisano: wpis KPiR id=17." in druga.text
+    assert "nic nie zapisano drugi raz" not in druga.text
+
+
 # --- zadekretuj ---------------------------------------------------------
 
 
