@@ -2288,6 +2288,42 @@ def test_zaplata_zlotowka_nie_pokrywa_naleznosci_po_korekcie_saldo_nieznane(
     assert wynik.uwaga is not None
 
 
+def test_czesciowo_zuzyta_pozycja_nie_przypisuje_sie_do_drugiej_faktury(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Pozycja wyciągu -1000,00 zł rozliczona w księgach kwotą 400,00 zł na FZ-A (rozliczenie zajęte, ale 600,00 zł
+    nadal wolne). Próba przypisania tej samej pozycji do FZ-B na 1000,00 zł odmawia kodem `bank.pozycja_juz_rozstrzygnieta`
+    i nie zapisuje przypisania: FZ-B nie dostaje rozliczenia ani przydziału. Przed poprawką pozycja została przypisana, a obie
+    faktury znikały z prognozy, choć 400,00 zł nadal było długiem."""
+    from eliczydlo.bank import dopasowanie as dop
+    from eliczydlo.bledy import BankError
+
+    cfg, conn = spolka
+    fz_a = _wstaw_fakture_zakupu(conn, nr_ksef="KSEF-A", numer="FZ A 1/2027", netto="800.00", vat="184.00", brutto="984.00")
+    fz_b = _wstaw_fakture_zakupu(conn, nr_ksef="KSEF-B", numer="FZ B 1/2027", netto="813.01", vat="186.99", brutto="1000.00")
+    _dekret_zakupu(cfg, conn, fz_a, odliczenie="pelne", proporcja=None)
+    _dekret_zakupu(cfg, conn, fz_b, odliczenie="pelne", proporcja=None)
+    rozrachunek_a = _rozrachunek_zakupu(conn, fz_a)
+    konto = ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_a).konto_numer
+    pozycja_id = _pozycja_wyciagu(
+        conn, kwota="-1000.00", opis="Przelew na FZ A i B", hash_pozycji="hash-czesciowo-zuzyta",
+        iban="PL61109010140000071219812874",
+    )
+    ksiegi_rozrachunki.rozlicz(
+        conn,
+        rozrachunek_id=rozrachunek_a,
+        zapis_id=_wplata_na_konto_dostawcy(conn, konto, "400.00"),
+        wyciag_pozycja_id=pozycja_id,
+        waluta_pozycji="PLN",
+    )
+
+    with pytest.raises(BankError) as odmowa:
+        dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=fz_b, typ="zakup")
+    assert odmowa.value.kod == "bank.pozycja_juz_rozstrzygnieta"
+    assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja_przypisanie_zakup").fetchone()[0] == 0
+    assert conn.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] is None
+
+
 def test_zaplata_zlotowka_niepokrywajaca_brutto_pln_zostaje_z_uwaga(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
