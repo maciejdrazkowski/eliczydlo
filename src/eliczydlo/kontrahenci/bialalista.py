@@ -307,6 +307,9 @@ class Platnosc:
     #: z art. 22p ust. 1 pkt 3 PIT niezależnie od rachunku, więc rachunek z wykazu go nie zdejmuje. Liczy to wołający
     #: (`bank.przelew_mpp.obowiazek_mpp`); `komunikat_kosztu` tylko o tym mówi, kwoty nie liczy.
     poza_obowiazkowym_mpp: bool = False
+    #: `True`: w wyciągu nie wiadomo, czy zapłata poszła w MPP (`zaplata_mpp` NULL). Nie jest to zapłata poza MPP,
+    #: więc komunikat mówi, że nie wiadomo, i nie pisze „Koszt nie wymaga korekty”.
+    znacznik_mpp_nieznany: bool = False
     powod_nieustalenia: str = ""
 
 
@@ -407,6 +410,7 @@ def komunikat_kosztu(
     #: Indeksy zapłat, które weszły do `wylaczone`: zapłata z obowiązkiem MPP z tej listy nie wyłącza kosztu drugi raz.
     wylaczone_idx: set[int] = set()
     mpp_idx: list[tuple[int, Decimal]] = []
+    mpp_nieznany: list[Platnosc] = []
     for indeks, p in enumerate(platnosci):
         if p.kwota is None:
             nieustalone_kwoty.append(p)
@@ -422,6 +426,8 @@ def komunikat_kosztu(
         # `continue` dla rachunku z wykazu. Kwoty nie dolicza: wyłączenie podaje Skrzynka.
         if p.poza_obowiazkowym_mpp and przed_zmiana and koszt:
             mpp_idx.append((indeks, p.kwota))
+        if p.znacznik_mpp_nieznany and przed_zmiana and koszt and p.kwota is not None:
+            mpp_nieznany.append(p)
         if p.w_wykazie or p.zaplata_mpp:
             continue
         # Dostawca nieczynny i MPP nie mają skutku niezależnie od rachunku, więc rozstrzyga się je przed brakiem dnia
@@ -538,6 +544,12 @@ def komunikat_kosztu(
                 "wypada z art. 22p ust. 1 pkt 3 ustawy o PIT, ale kwoty zapłaty program nie zna, więc kwoty wyłączenia nie "
                 "podaję. Gdy kwota zapłaty będzie znana, kwotę wyłączenia podaje Skrzynka."
             )
+    for p in mpp_nieznany:
+        linie.append(
+            f"Zapłata z {p.data.isoformat()} na fakturę z obowiązkiem MPP: nie wiadomo, czy poszła w MPP. Jeśli nie, "
+            "koszt tej części wypada z art. 22p ust. 1 pkt 3 ustawy o PIT. Ustaw znacznik: "
+            "`bank mpp --pozycja N --tak` albo `--nie`."
+        )
     if bez_skutku:
         linie.append(
             f"Zapłata {formatuj_kwote(bez_skutku)} zł nie zmienia kosztu: dostawca nie jest "
@@ -545,7 +557,16 @@ def komunikat_kosztu(
         )
     if koszt == 0:
         linie.append("Faktura nie weszła do kosztów (koszt 0,00 zł), więc zapłata ich nie zmienia.")
-    elif koszt is not None and not wylaczenia and not do_ustalenia and not bez_daty and not nieustalone_kwoty and not mpp_idx:
+    elif (
+        koszt is not None
+        and not wylaczenia
+        and not do_ustalenia
+        and not bez_daty
+        and not nieustalone_kwoty
+        and not mpp_idx
+        and not mpp_nieznany
+    ):
+        linie.append("Koszt nie wymaga korekty z tych zapłat.")
         linie.append("Koszt nie wymaga korekty z tych zapłat.")
     linie.extend(ostrzezenia)
     return KomunikatKosztu(

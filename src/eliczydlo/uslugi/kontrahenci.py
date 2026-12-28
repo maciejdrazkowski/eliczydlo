@@ -1885,9 +1885,13 @@ def _ocena_zaplat(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Komunikat
                     data=data_waluty,
                     kwota=kwota_pln,
                     w_wykazie=w_wykazie,
-                    zaplata_mpp=bool(w["zaplata_mpp"]),
+                    zaplata_mpp=w["zaplata_mpp"] == 1,
+                    # NULL to „nie wiadomo, czy MPP”: nie jest zapłatą poza MPP, a komunikat mówi o tym wprost.
                     poza_obowiazkowym_mpp=(
-                        not w["zaplata_mpp"] and obowiazek_mpp(conn, faktura_zakupu_id, data_waluty) is True
+                        w["zaplata_mpp"] == 0 and obowiazek_mpp(conn, faktura_zakupu_id, data_waluty) is True
+                    ),
+                    znacznik_mpp_nieznany=(
+                        w["zaplata_mpp"] is None and obowiazek_mpp(conn, faktura_zakupu_id, data_waluty) is True
                     ),
                     zaw_nr=zaw_nr,
                     zlecenie_pierwszej=pierwsza,
