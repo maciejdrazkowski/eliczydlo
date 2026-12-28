@@ -172,6 +172,13 @@ _POL_Z_OSTRZEZENIAMI = frozenset(
 _POL_ZAPLATY_BEZ_MPP = "bank_zaplaty_bez_mpp"
 _POL_PARY_BEZ_ROZNICY = "bank_pary_bez_roznicy"
 _POL_UZUPELNIJ_ROZNICE = "bank_uzupelnij_roznice"
+_POL_MPP_ROZSTRZYGNIJ = "bank_mpp_rozstrzygnij"
+_POL_MPP_COFNIJ = "bank_mpp_cofnij"
+#: Rodzaje rozstrzygnięcia zapłaty poza MPP: etykieta w oknie i wartość, którą przyjmuje usługa (jak CLI i strona).
+_RODZAJE_MPP_OKNO: tuple[tuple[str, str], ...] = (
+    ("Koszt skorygowany (ta płatność)", "koszt_skorygowany"),
+    ("Dostawca rozliczył VAT (cała faktura)", "dostawca_rozliczyl_vat"),
+)
 
 _KOLUMNY_PROBLEMOW = ("Priorytet", "Nr dokumentu", "Problem", "Działanie")
 _KOLUMNY_NIEROZLICZONE = ("Data waluty", "Kwota", "Opis")
@@ -808,6 +815,10 @@ class EkranBank(QWidget):
         self._przycisk_znacznik_mpp = QPushButton("Ustaw znacznik MPP…")
         self._przycisk_znacznik_mpp.setEnabled(False)
         self._przycisk_znacznik_mpp.clicked.connect(self._ustaw_znacznik_mpp)
+        self._przycisk_mpp_rozstrzygnij = QPushButton("Rozstrzygnij zapłatę poza MPP…")
+        self._przycisk_mpp_rozstrzygnij.clicked.connect(self._mpp_rozstrzygnij)
+        self._przycisk_mpp_cofnij = QPushButton("Cofnij rozstrzygnięcie MPP…")
+        self._przycisk_mpp_cofnij.clicked.connect(self._mpp_cofnij)
         self._etykieta_bez_mpp = QLabel()
         self._etykieta_bez_mpp.setWordWrap(True)
 
@@ -816,6 +827,8 @@ class EkranBank(QWidget):
         karta_bez_mpp.dodaj(self._tabela_bez_mpp)
         pasek_bez_mpp = QHBoxLayout()
         pasek_bez_mpp.addWidget(self._przycisk_znacznik_mpp)
+        pasek_bez_mpp.addWidget(self._przycisk_mpp_rozstrzygnij)
+        pasek_bez_mpp.addWidget(self._przycisk_mpp_cofnij)
         pasek_bez_mpp.addStretch()
         karta_bez_mpp.uklad.addLayout(pasek_bez_mpp)
 
@@ -1051,6 +1064,8 @@ class EkranBank(QWidget):
             _POL_ZNACZNIK_MPP,
             _POL_PARY_BEZ_ROZNICY,
             _POL_UZUPELNIJ_ROZNICE,
+            _POL_MPP_ROZSTRZYGNIJ,
+            _POL_MPP_COFNIJ,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
@@ -1307,6 +1322,12 @@ class EkranBank(QWidget):
         elif id_polecenia == _POL_COFNIJ_ROZDZIAL_ZAKUPU:
             self._ustaw_zajety(False)
             self._po_cofnieciu_rozdzialu_zakupu()
+        elif id_polecenia == _POL_MPP_ROZSTRZYGNIJ:
+            self._ustaw_zajety(False)
+            self._po_mpp_rozstrzygnieciu()
+        elif id_polecenia == _POL_MPP_COFNIJ:
+            self._ustaw_zajety(False)
+            self._po_mpp_cofnieciu()
         elif id_polecenia == _POL_REGULA_DODAJ:
             self._ustaw_zajety(False)
             self._po_decyzji_reguly("Reguła tytułu dodana.")
@@ -1977,6 +1998,100 @@ class EkranBank(QWidget):
             self,
             "Cofnięcie rozdziału zakupu",
             "Rozdział cofnięty — wydatek wróci do przejrzenia. Uruchom „Dopasuj automatycznie”, żeby go zobaczyć na liście.",
+        )
+        self._pokaz()
+
+    def _mpp_rozstrzygnij(self) -> None:
+        # Id zapłaty, faktury i rodzaj wpisuje właściciel: rozstrzygnięcie dotyczy karty ze Skrzynki, a nie wiersza tej tabeli.
+        from datetime import date
+
+        tytul = "Rozstrzygnij zapłatę poza MPP"
+        pozycja_id, wpisano = QInputDialog.getInt(self, tytul, "Id zapłaty z wyciągu:", 1, 1, 2_000_000_000)
+        if not wpisano:
+            return
+        faktura_id, wpisano = QInputDialog.getInt(self, tytul, "Id faktury zakupu:", 1, 1, 2_000_000_000)
+        if not wpisano:
+            return
+        etykieta, wybrano = QInputDialog.getItem(
+            self, tytul, "Rodzaj:", [e for e, _ in _RODZAJE_MPP_OKNO], 0, False
+        )
+        if not wybrano:
+            return
+        rodzaj = dict(_RODZAJE_MPP_OKNO)[etykieta]
+        tekst, wpisano = QInputDialog.getText(self, tytul, "Dzień potwierdzenia (RRRR-MM-DD):")
+        if not wpisano:
+            return
+        try:
+            dzien = date.fromisoformat(tekst.strip())
+        except ValueError:
+            QMessageBox.warning(self, tytul, "Data w formacie RRRR-MM-DD.")
+            return
+        potwierdzenie = QMessageBox.question(
+            self,
+            "Zapisać rozstrzygnięcie?",
+            f"Zapisać rozstrzygnięcie „{etykieta}” dla zapłaty #{pozycja_id} za fakturę #{faktura_id}? "
+            "Znacznik MPP się nie zmieni.",
+        )
+        if potwierdzenie != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_MPP_ROZSTRZYGNIJ,
+            polecenia.zapisz_rozstrzygniecie_mpp,
+            pozycja_id,
+            faktura_id,
+            rodzaj=rodzaj,
+            data=dzien,
+            opis=f"Rozstrzygnięcie zapłaty #{pozycja_id} za fakturę #{faktura_id}.",
+        )
+
+    def _mpp_cofnij(self) -> None:
+        tytul = "Cofnij rozstrzygnięcie MPP"
+        pozycja_id, wpisano = QInputDialog.getInt(self, tytul, "Id zapłaty z wyciągu:", 1, 1, 2_000_000_000)
+        if not wpisano:
+            return
+        faktura_id, wpisano = QInputDialog.getInt(self, tytul, "Id faktury zakupu:", 1, 1, 2_000_000_000)
+        if not wpisano:
+            return
+        etykieta, wybrano = QInputDialog.getItem(
+            self, tytul, "Rodzaj:", [e for e, _ in _RODZAJE_MPP_OKNO], 0, False
+        )
+        if not wybrano:
+            return
+        rodzaj = dict(_RODZAJE_MPP_OKNO)[etykieta]
+        potwierdzenie = QMessageBox.question(
+            self,
+            "Cofnąć rozstrzygnięcie?",
+            f"Cofnąć rozstrzygnięcie „{etykieta}” zapłaty #{pozycja_id} za fakturę #{faktura_id}? "
+            "Karta zapłaty poza MPP wróci do Skrzynki.",
+        )
+        if potwierdzenie != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_MPP_COFNIJ,
+            polecenia.cofnij_rozstrzygniecie_mpp,
+            pozycja_id,
+            faktura_id,
+            rodzaj=rodzaj,
+            opis=f"Cofnięcie rozstrzygnięcia zapłaty #{pozycja_id} za fakturę #{faktura_id}.",
+        )
+
+    def _po_mpp_rozstrzygnieciu(self) -> None:
+        QMessageBox.information(
+            self,
+            "Rozstrzygnięcie zapłaty poza MPP",
+            "Rozstrzygnięcie zapisane. Skrzynka pracy pokaże zmianę po ponownym odczycie.",
+        )
+        self._pokaz()
+
+    def _po_mpp_cofnieciu(self) -> None:
+        QMessageBox.information(
+            self,
+            "Cofnięcie rozstrzygnięcia zapłaty poza MPP",
+            "Rozstrzygnięcie cofnięte. Karta zapłaty poza MPP wraca do Skrzynki pracy.",
         )
         self._pokaz()
 
