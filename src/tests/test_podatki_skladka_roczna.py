@@ -849,7 +849,7 @@ def test_minimum_roczne_liczy_miesiace_do_zakonczenia_dzialalnosci(tmp_path):
 
 
 def test_rok_zamkniety_w_czerwcu_nie_odmawia_skladek_za_lipiec(tmp_path):
-    """Uwaga 6 (recenzja W44): rozliczenie roczne odliczało składki społeczne do grudnia (`odliczenie_zaplacone_w_roku`
+    """Rozliczenie roczne odliczało składki społeczne do grudnia (`odliczenie_zaplacone_w_roku`
     bez `miesiac_koncowy`), więc rok zamknięty 30.06 odmawiał za lipiec, bo okres ubezpieczenia kończy się w czerwcu.
     Koniec roku jest ten sam co w PIT: miesiąc remanentu końcowego.
     Ręcznie: okres 05 10 00 od 1.01 do 30.06, składka 1 788,29 zł za każdy z 6 miesięcy, odliczenie

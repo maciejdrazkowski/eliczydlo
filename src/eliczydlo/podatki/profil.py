@@ -338,6 +338,7 @@ def zapisz(
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
     wczesniejsza_dzialalnosc: bool | None = None,
+    od_dzialalnosci: date | None = None,
 ) -> int:
     """Zapisuje jeden profil podatkowy i zwraca jego `id`.
 
@@ -345,7 +346,34 @@ def zapisz(
     odmówi przez `uq_profil_podatkowy_otwarty` (nakładanie z otwartym
     profilem trafia zresztą już w wyzwalacz `trg_..._nakladanie_insert`,
     bo dwa otwarte okresy zawsze się nakładają). Do zamykania bieżącego i
-    otwierania nowego jedną operacją służy `zaplanuj_zmiane`."""
+    otwierania nowego jedną operacją służy `zaplanuj_zmiane`.
+
+    `od_dzialalnosci` (dzień rozpoczęcia działalności) dotyczy profilu bez daty końca, zaczynającego się w
+    dniu startu albo później, gdy istnieje już późniejszy profil i żaden profil nie zaczyna się wcześniej. Wtedy profil kończy się dzień przed najwcześniejszym
+    późniejszym profilem zamiast nakładać się na niego; zmiana formy i przejście na ryczałt sprawdzają się względem
+    późniejszego profilu jak przy `zaplanuj_zmiane`. Bez `od_dzialalnosci` zachowanie jest dotychczasowe.
+    """
+    if (
+        od_dzialalnosci is not None
+        and obowiazuje_do is None
+        and obowiazuje_od >= od_dzialalnosci
+        and not any(p.obowiazuje_od < obowiazuje_od for p in lista(conn))
+    ):
+        nastepny = _pierwszy_profil_po(conn, obowiazuje_od)
+        if nastepny is not None:
+            obowiazuje_do = nastepny.obowiazuje_od - timedelta(days=1)
+            _sprawdz_zmiane_formy_pit(
+                poprzednia=forma_opodatkowania,
+                nowa=nastepny.forma_opodatkowania,
+                obowiazuje_od=nastepny.obowiazuje_od,
+            )
+            _sprawdz_przejscie_na_ryczalt(
+                poprzednia=forma_opodatkowania,
+                nowa=nastepny.forma_opodatkowania,
+                obowiazuje_od=nastepny.obowiazuje_od,
+                poczatek_otwartego=obowiazuje_od,
+                od_dzialalnosci=od_dzialalnosci,
+            )
     with transakcja(conn):
         return _wstaw(
             conn,
