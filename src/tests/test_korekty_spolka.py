@@ -256,6 +256,127 @@ def test_typ_1_z_przyczyna_w_miesiacu_obowiazku_przechodzi_do_okresu_faktury(
     _sprawdz_bilans(conn)
 
 
+def _przypisz_pozycje_do_faktury_sprzedazy(conn: sqlite3.Connection, pozycja_id: int, faktura_id: int) -> None:
+    """Bank przypisuje pozycję wyciągu do faktury sprzedaży (FV albo jej korekty), jak `zatwierdz_dopasowanie`."""
+    conn.execute(
+        "UPDATE wyciag_pozycja SET faktura_sprzedazy_id = ?, pewnosc_dopasowania = 'pewne' WHERE id = ?",
+        (faktura_id, pozycja_id),
+    )
+    conn.commit()
+
+
+def test_wplata_na_fakture_pierwotna_po_korekcie_domyka_rozrachunek_korekty(spolka, ksef) -> None:
+    """FV 1000,00 zł netto (1230,00 zł), korekta na 900,00 zł netto (1107,00 zł). Wpłata 1107,00 zł z wyciągu przypisana do
+    FV, czyli do faktury pierwotnej. Rozrachunek ma korekta, a nie FV, więc domknięcie ma go znaleźć po korzeniu faktury.
+    Ręcznie: korekta to 900 + 207 VAT = 1107,00 zł, więc wpłata zdejmuje cały rozrachunek. Drugie domknięcie nic nie dodaje.
+    Bez poprawki FV nie ma aktywnego dekretu, więc pozycja trafia do pominiętych z radą zadekretowania FV."""
+    cfg, conn = spolka
+    fv = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        _fv_spolki,
+        kontekst=kontekst_testowy("wystawienie FV"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=_TERMIN,
+        tryb="online",
+        seria="FV",
+        http=ksef,
+    )
+    korekta = ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta FV"),
+        numer_korygowanej=fv.wystawienie.numer,
+        nowe_netto={1: Decimal("900.00")},
+        przyczyna="zmniejszenie zamówienia",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOREKTY,
+        termin_platnosci=_TERMIN,
+        dzisiaj=_DATA_KOREKTY,
+        http=ksef,
+    )
+    pozycja_id = _wstaw_pozycje_wyciagu(conn, kwota="1107.00", data=date(2027, 4, 12), hash_pozycji="wplata-fv-po-korekcie")
+    _przypisz_pozycje_do_faktury_sprzedazy(conn, pozycja_id, fv.wystawienie.faktura_id)
+
+    wynik = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(cfg, conn, kontekst=kontekst_testowy("domknięcie po korekcie"))
+
+    assert wynik.pominiete == ()
+    assert [(d.pozycja_id, d.faktura_id, d.kwota) for d in wynik.domkniete] == [
+        (pozycja_id, fv.wystawienie.faktura_id, Decimal("1107.00"))
+    ]
+    assert ksiegi_rozrachunki.rozrachunek(conn, korekta.rozrachunek_id).rozliczony
+    drugie = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(cfg, conn, kontekst=kontekst_testowy("domknięcie ponowne"))
+    assert drugie.domkniete == ()
+    assert drugie.pominiete == ()
+
+
+def test_wplata_roznicy_przypisana_do_korekty_domyka_rozrachunek_korekty(spolka, ksef) -> None:
+    """FV 1000,00 zł netto, korekta w górę na 1100,00 zł netto (1353,00 zł brutto, rozrachunek korekty). Z wyciągu przychodzi
+    sama różnica 123,00 zł i jest przypisana do korekty (FK). Domknięcie ma znaleźć rozrachunek korekty i zdjąć 123,00 zł.
+    Ręcznie: 1353,00 − 123,00 = 1230,00 zł zostaje w rozrachunku. Wynik niesie id FV jako fakturę pierwotną."""
+    cfg, conn = spolka
+    korekta = _korekta_typ_1_podwyzka(cfg, conn, ksef, przyczyna_od_wystawienia=True)
+    fk_id = korekta.wystawienie.faktura_id
+    pozycja_id = _wstaw_pozycje_wyciagu(conn, kwota="123.00", data=date(2027, 4, 12), hash_pozycji="wplata-roznicy-na-fk")
+    _przypisz_pozycje_do_faktury_sprzedazy(conn, pozycja_id, fk_id)
+    fv_id = conn.execute("SELECT koryguje_fakture_id FROM faktura_sprzedazy WHERE id = ?", (fk_id,)).fetchone()[0]
+
+    wynik = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(cfg, conn, kontekst=kontekst_testowy("domknięcie różnicy"))
+
+    assert wynik.pominiete == ()
+    assert [(d.pozycja_id, d.faktura_id, d.kwota) for d in wynik.domkniete] == [(pozycja_id, fv_id, Decimal("123.00"))]
+    assert ksiegi_rozrachunki.rozrachunek(conn, korekta.rozrachunek_id).pozostalo == Decimal("1230.00")
+
+
+def test_przydzial_wplaty_na_fv_i_korekte_zamyka_rozrachunek_korekty(spolka, ksef) -> None:
+    """FV 1000,00 zł netto (1230,00 zł), korekta w górę na 1100,00 zł netto (1353,00 zł). Jedna wpłata 1353,00 zł rozdzielona
+    przydziałem 1230,00 zł na FV i 123,00 zł na korektę. Oba przydziały to jedna należność, więc domknięcie księguje je
+    razem na rozrachunku korekty. Ręcznie: 1230,00 + 123,00 = 1353,00 zł, rozrachunek zostaje z 0,00 zł.
+    Bez poprawki przydział na FV nie ma rozrachunku, a przydział na korektę zdjąłby tylko 123,00 zł."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    cfg, conn = spolka
+    fv = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        _fv_spolki,
+        kontekst=kontekst_testowy("wystawienie FV"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=_TERMIN,
+        tryb="online",
+        seria="FV",
+        http=ksef,
+    )
+    korekta = ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta FV"),
+        numer_korygowanej=fv.wystawienie.numer,
+        nowe_netto={1: Decimal("1100.00")},
+        przyczyna="zwiększenie zamówienia",
+        typ_korekty=1,
+        data_wystawienia=_DATA_KOREKTY,
+        termin_platnosci=_TERMIN,
+        dzisiaj=_DATA_KOREKTY,
+        http=ksef,
+        przyczyna_od_wystawienia=True,
+    )
+    pozycja_id = _wstaw_pozycje_wyciagu(conn, kwota="1353.00", data=date(2027, 4, 12), hash_pozycji="wplata-przydzial-fv-fk")
+    bank_dopasowanie.rozdziel_wplate(
+        conn,
+        pozycja_id,
+        przydzialy=[(fv.wystawienie.faktura_id, Decimal("1230.00")), (korekta.wystawienie.faktura_id, Decimal("123.00"))],
+    )
+
+    wynik = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(cfg, conn, kontekst=kontekst_testowy("domknięcie przydziału"))
+
+    assert wynik.pominiete == ()
+    assert [(d.pozycja_id, d.kwota) for d in wynik.domkniete] == [(pozycja_id, Decimal("1353.00"))]
+    assert ksiegi_rozrachunki.rozrachunek(conn, korekta.rozrachunek_id).pozostalo == Decimal("0.00")
+
+
 def _przychody_groszy(conn: sqlite3.Connection, od: str, do: str) -> int:
     """Przychody spółki (Ma minus Wn konta 700) z dekretów o dacie operacji w przedziale [od, do), w groszach.
     Storna wliczają się same: ich zapisy są przeciwne do zapisów dekretów, które odwracają."""
