@@ -553,9 +553,10 @@ def post_zdrowotna(
                 miesiac=miesiac.strip(),
                 kontekst=kon.kontekst("strona: składka zdrowotna ryczałtu"),
             )
+            powod = f" Powód: {wynik.powod}." if wynik.powod else ""
             return {
                 "tekst": f"Składka zdrowotna za {wynik.miesiac}: {formaty.kwota(wynik.skladka)} "
-                f"(przychody narastająco {formaty.kwota(wynik.przychod_narastajaco)})."
+                f"(przychody narastająco {formaty.kwota(wynik.przychod_narastajaco)}).{powod}"
             }
 
         wynik, stan = operacje.jednorazowo(

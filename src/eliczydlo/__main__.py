@@ -16328,6 +16328,8 @@ def _polecenie_ryczalt_zdrowotna(args: argparse.Namespace) -> int:
         conn.close()
     print(f"Przychód ewidencji narastająco do {wynik.miesiac}: {formatuj_kwote(wynik.przychod_narastajaco)} zł")
     print(f"Składka zdrowotna za {wynik.miesiac}: {formatuj_kwote(wynik.skladka)} zł")
+    if wynik.powod:
+        print(f"Powód: {wynik.powod}")
     return 0
 
 

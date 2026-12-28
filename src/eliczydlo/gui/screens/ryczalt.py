@@ -519,10 +519,13 @@ def tekst_zaliczki(zaliczka: ZaliczkaRyczaltu) -> str:
 
 def tekst_skladki(skladka: SkladkaZdrowotnaRyczaltu) -> str:
     """Składka zdrowotna za miesiąc z przychodami narastająco do końca miesiąca (art. 81 ust. 2f)."""
-    return (
+    tekst = (
         f"Składka zdrowotna za {skladka.miesiac}: {formatuj_kwote(skladka.skladka)} zł "
         f"(przychody narastająco {formatuj_kwote(skladka.przychod_narastajaco)} zł)."
     )
+    if skladka.powod:
+        tekst += f" Powód: {skladka.powod}."
+    return tekst
 
 
 def tekst_rocznej(roczna: RozliczenieZdrowotnejRyczaltu) -> str:
