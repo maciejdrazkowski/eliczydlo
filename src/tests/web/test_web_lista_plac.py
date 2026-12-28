@@ -1109,3 +1109,13 @@ def test_powtorka_zatwierdzenia_przeliczenia_nie_zapisuje_drugi_raz(klient, kont
     assert drugie.status_code == 200, drugie.text
     assert "nic nie zapisano drugi raz" in drugie.text, drugie.text
     assert wiersze(ustawienia, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'lista_plac_przeliczona'") == [(1,)]
+
+
+def test_strona_pokazuje_zdanie_o_dniach_przed_praca_pod_polem(klient, konto, csrf_sesji, ustawienia):
+    # Zdanie stoi jako akapit pod polem dni u innych płatników, a nie tylko w podpowiedzi pola. Przed poprawką
+    # ten tekst był wyłącznie w podpowiedzi, którą strona chowa po wpisaniu wartości.
+    lista_id = _utworz(klient, csrf_sesji, TOKEN + "zd", ustawienia)
+    strona = klient.get(f"{URL}?lista={lista_id}")
+    zdanie = '<p class="przytlumiony">Wlicz też dni chorobowego u Ciebie przed rozpoczęciem pracy w programie'
+    pole_dni = strona.text.index('name="dni_u_innych"')
+    assert pole_dni < strona.text.index(zdanie) < strona.text.index('name="podstawa_przejeta"')
