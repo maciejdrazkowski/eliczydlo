@@ -918,7 +918,13 @@ def test_brutto_z_praw_autorskich_ze_strony_wpisuje_kwote_i_odmawia_ponad_brutto
 def test_autorskie_ponowny_zapis_po_innej_kwocie_zostawia_pierwsza(klient, konto, csrf_sesji, ustawienia):
     """A, B, A z jednym tokenem. Trzeci zapis to nowy zapis, a nie powtórka wyniku B, więc w bazie zostaje kwota A.
 
-    Bez `ustawia_stan` trzeci zapis dostaje zapamiętany wynik pierwszego, a w bazie zostaje kwota B."""
+    Warunek przyjęcia (`uslugi/place.py::ustaw_autorskie_pozycji_listy_plac`): 2 × KUP − kwota ≤ 0,01 zł. KUP przy
+    naliczeniu z 1000,00 zł autorskich to 50 % z (1000,00 zł minus składki na tę część), czyli najwyżej 500,00 zł,
+    więc 2 × KUP ≤ 1000,00 zł i kwota 1000,00 zł przechodzi. Kwota 700,00 zł odpada: 2 × KUP − 700 = 300 − składki,
+    a składki na tę część są poniżej 300 zł (przy stawce pracowniczej 13,71 % z 1000 zł to 137,10 zł), więc odmowa. Dlatego B to
+    1200,00 zł: większa od A, więc też przechodzi (warunek jest monotoniczny w kwocie).
+
+    Bez `ustawia_stan` trzeci zapis to powtórka wyniku B bez zapisu, więc w bazie zostaje kwota B (1200,00 zł)."""
     _umowa(klient, csrf_sesji, kup="tworca")
     _stopa(klient, csrf_sesji)
     lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia)
@@ -938,7 +944,7 @@ def test_autorskie_ponowny_zapis_po_innej_kwocie_zostawia_pierwsza(klient, konto
     pozycja_id = wiersze(ustawienia, "SELECT id FROM pozycja_listy_plac")[0][0]
     _udaj_pozycje_sprzed_0343(ustawienia, pozycja_id)
 
-    for kwota in ("1000,00", "700,00", "1000,00"):
+    for kwota in ("1000,00", "1200,00", "1000,00"):
         odp = klient.post(
             f"{URL}/pozycja-autorskie",
             data={"csrf": csrf_sesji, "token_operacji": TOKEN + "pa", "pozycja_id": str(pozycja_id), "kwota": kwota},
