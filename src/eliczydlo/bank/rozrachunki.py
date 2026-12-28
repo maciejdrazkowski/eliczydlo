@@ -107,17 +107,53 @@ def reszta_zakupu_do_zaplaty(conn: sqlite3.Connection, faktura_id: int, brutto: 
     return reszta if reszta > 0 else None
 
 
+def _pokryte_w_walucie_faktury(conn: sqlite3.Connection, faktura_id: int, waluta: str) -> Decimal | None:
+    """Ile z zapłat zakupu w walucie obcej pokrywa fakturę w jej walucie, albo `None`, gdy któraś nie daje się
+    przenieść na tę walutę. Wpłata z rachunku w walucie faktury idzie wprost. Wpłata z rachunku w złotych idzie kwotą
+    w walucie faktury zapisaną przy różnicy kursowej (`roznica_kursowa.kwota_waluty`). Gówka, ręczna zapłata,
+    przydział rozdziału i wpłata bez tej kwoty nie mają przeliczenia, więc program nie zgaduje ich kursem."""
+    if _reczne_zaplaty_zakupu(conn, faktura_id):
+        return None
+    if conn.execute(
+        "SELECT 1 FROM wyciag_pozycja_przypisanie_zakup WHERE faktura_zakupu_id = ? LIMIT 1", (faktura_id,)
+    ).fetchone() is not None:
+        return None
+    waluta_faktury = (waluta or "").strip().upper()
+    pokryte = Decimal("0")
+    for pozycja_id, kwota, rachunek in conn.execute(
+        "SELECT id, kwota, rachunek_wlasny FROM wyciag_pozycja WHERE faktura_zakupu_id = ?", (faktura_id,)
+    ).fetchall():
+        waluta_rachunku = waluta_wyciagu(conn, rachunek)
+        if waluta_rachunku == waluta_faktury:
+            pokryte += abs(_dec(kwota))
+            continue
+        if waluta_rachunku != "PLN":
+            return None
+        roznica = conn.execute(
+            "SELECT kwota_waluty FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)
+        ).fetchone()
+        if roznica is None:
+            return None
+        pokryte += abs(_dec(roznica[0]))
+    return pokryte
+
+
 def saldo_zakupu_do_zaplaty(
     conn: sqlite3.Connection, faktura_id: int, brutto: Decimal, waluta: str
 ) -> tuple[Decimal | None, str | None]:
     """Saldo faktury zakupu ze znakiem, w złotych, na bazie `reszta_zakupu_do_zaplaty`. Dodatnie: jeszcze do zapłaty.
     Zero: nic nie zostało (gotówką, korektą, wpłatą z wyciągu albo przydziałem). Ujemne: nadpłata, czyli zapłaty ponad
-    brutto. `None` z uwagą znaczy brak danych: faktura w walucie obcej z zapłatą, której program nie przelicza. Sam
-    `reszta_zakupu_do_zaplaty` zwraca `None` także dla zera i nadpłaty, więc tu zapłaty liczy się ponownie, żeby je odróżnić."""
+    brutto. W walucie obcej zapłata z rachunku w tej walucie albo z rachunku w złotych z kwotą w walucie faktury
+    (`roznica_kursowa`) pokrywa fakturę wprost. `None` z uwagą znaczy brak danych: zapłata, której program nie przelicza
+    (gotówka, ręczna, przydział albo wpłata bez kwoty w walucie). Sam `reszta_zakupu_do_zaplaty` zwraca `None` także dla
+    zera i nadpłaty, więc tu zapłaty liczy się ponownie, żeby je odróżnić."""
     if (waluta or "").strip().upper() != "PLN":
         if not ma_zaplate_zakupu(conn, faktura_id):
             return _dec(brutto), None
-        return None, "zapłata zakupu w walucie obcej: program nie przelicza, ile pokryła"
+        pokryte = _pokryte_w_walucie_faktury(conn, faktura_id, waluta)
+        if pokryte is None:
+            return None, "zapłata zakupu w walucie obcej: program nie przelicza, ile pokryła"
+        return _dec(brutto) - pokryte, None
     wplacone = [abs(_dec(w[0])) for w in conn.execute(
         "SELECT kwota FROM wyciag_pozycja WHERE faktura_zakupu_id = ?", (faktura_id,)
     )]
