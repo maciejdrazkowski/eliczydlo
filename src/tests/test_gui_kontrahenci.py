@@ -1645,7 +1645,27 @@ def test_komunikat_kosztu_przycisk_pokazuje_tekst_zaznaczonej_faktury(
     with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_KOMUNIKAT_KOSZTU, timeout=5000):
         ekran._przycisk_komunikat_kosztu.click()
 
-    assert ekran._werdykt_kosztu.text().startswith("Faktura wystawiona")
+    assert ekran._werdykt_kosztu.text().startswith("Koszt faktury FZ/1: Faktura wystawiona")
+
+
+def test_werdykt_kosztu_znika_po_wyborze_innej_faktury(qtbot, watek_gotowy, pomost_zadan):
+    """Werdykt o koszcie niesie numer faktury, do której się odnosi, i znika, gdy na liście wybrana zostaje inna faktura.
+    Dwie faktury po 18 450,00 zł brutto, obie bez rachunku: obie są na liście „Do zapłaty”."""
+    cfg, watek = watek_gotowy
+    _zaplata_wybrana_faktura(watek)
+    _zasiej_fakture_zakupu(watek.conn, brutto="18450.00", numer="FZ/2")
+    ekran = EkranKontrahenci(cfg, watek, _stan())
+    qtbot.addWidget(ekran)
+    _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
+
+    ekran._tabela_do_zaplaty.selectRow(0)
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_KOMUNIKAT_KOSZTU, timeout=5000):
+        ekran._przycisk_komunikat_kosztu.click()
+    assert ekran._werdykt_kosztu.text().startswith("Koszt faktury FZ/")
+
+    ekran._tabela_do_zaplaty.selectRow(1)
+
+    assert ekran._werdykt_kosztu.text() == ""
 
 
 def test_opis_bramki_do_zaplaty_z_rejestru(qtbot, monkeypatch, watek_gotowy):

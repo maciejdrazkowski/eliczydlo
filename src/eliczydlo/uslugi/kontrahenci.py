@@ -979,6 +979,9 @@ def ostrzezenia_przed_zaplata_zakupow(
                     )
                 )
                 continue
+            if sprawdzenie is not None and sprawdzenie["przypisany"] == 1:
+                # Rachunek potwierdzony w wykazie: porównanie z poprzednimi płatnościami go nie dotyczy.
+                continue
             nip = f["sprzedawca_nip"]
             if nip not in poprzednie_rachunki:
                 poprzednie_rachunki[nip] = _rachunki_poprzedniej_platnosci(conn, nip)

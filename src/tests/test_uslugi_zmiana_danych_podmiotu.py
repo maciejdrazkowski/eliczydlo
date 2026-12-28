@@ -50,6 +50,13 @@ def spolka(tmp_path: Path):
     conn.close()
 
 
+@pytest.fixture
+def sp_cywilna(tmp_path: Path):
+    cfg, conn = _zaloz(tmp_path, "sp_cywilna")
+    yield cfg, conn
+    conn.close()
+
+
 def _zapisz(cfg, conn, dzien: date) -> None:
     uslugi_zmiana.zapisz(cfg, conn, dzien, kontekst=kontekst_testowy("zmiana danych"))
 
@@ -142,3 +149,47 @@ def test_zmiana_danych_odmawia_bazy_innego_podmiotu(jdg):
         uslugi_zmiana.zapisz(cfg, conn, date(2027, 3, 3), kontekst=kontekst_testowy("obca baza", nip="1111111111"))
 
     assert _wpisy_zmian(conn) == 0
+
+
+def test_zdanie_po_terminie_mowi_ze_minal_i_nie_obiecuje_skrzynki(jdg):
+    """JDG: zmiana 03.03.2027, dziś 23.03.2027. Termin 10.03.2027 (7 dni) minął, więc zdanie to mówi
+    i nie obiecuje wpisu w skrzynce. Przed poprawką `zapisz` zwracało samą datę, bez tego zdania."""
+    cfg, conn = jdg
+
+    zdanie = uslugi_zmiana.zapisz(
+        cfg, conn, date(2027, 3, 3), kontekst=kontekst_testowy("zmiana danych"), dzisiaj=date(2027, 3, 23)
+    )
+
+    assert "Termin minął 10.03.2027" in zdanie
+    assert "w skrzynce" not in zdanie
+    assert "CEIDG" in zdanie
+
+
+def test_spolka_cywilna_dostaje_nip2_a_nie_ceidg(sp_cywilna):
+    """Spółka cywilna: zmiana 03.03.2027, dziś 04.03.2027. Termin 10.03.2027 jest w skrzynce.
+    Opis terminu to zgłoszenie NIP-2 bez CEIDG; termin liczy się z tej samej reguły co dla JDG (7 dni)."""
+    cfg, conn = sp_cywilna
+
+    zdanie = uslugi_zmiana.zapisz(
+        cfg, conn, date(2027, 3, 3), kontekst=kontekst_testowy("zmiana danych"), dzisiaj=date(2027, 3, 4)
+    )
+
+    assert zdanie == "Termin 10.03.2027 jest w skrzynce pracy i na pulpicie."
+    [(termin, opis)] = uslugi_zmiana.terminy(conn)
+    assert termin == date(2027, 3, 10)
+    assert "NIP-2" in opis
+    assert "CEIDG" not in opis
+
+
+def test_spolka_cywilna_po_terminie_wskazuje_nip2(sp_cywilna):
+    """Spółka cywilna na świeżej bazie: zmiana 03.03.2027, dziś 11.03.2027. Termin minął 10.03.2027,
+    a do złożenia jest NIP-2, nie wniosek do CEIDG."""
+    cfg, conn = sp_cywilna
+
+    zdanie = uslugi_zmiana.zapisz(
+        cfg, conn, date(2027, 3, 3), kontekst=kontekst_testowy("zmiana danych"), dzisiaj=date(2027, 3, 11)
+    )
+
+    assert "Termin minął 10.03.2027" in zdanie
+    assert "NIP-2" in zdanie
+    assert "CEIDG" not in zdanie

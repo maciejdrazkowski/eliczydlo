@@ -215,7 +215,7 @@ def migruj(conn: sqlite3.Connection, katalog: Path = MIGRACJE_DIR) -> list[str]:
         sql = _z_wpisem_migracji(plik.read_text(encoding="utf-8"), wersja)
         try:
             conn.executescript(sql)
-        except sqlite3.Error:
+        except sqlite3.Error as blad:
             # Migracja przebudowująca tabelę (np. 0047) wyłącza
             # `foreign_keys` i otwiera transakcję; błąd w środku nie może
             # zostawić połączenia z otwartą transakcją i z innym
@@ -225,9 +225,30 @@ def migruj(conn: sqlite3.Connection, katalog: Path = MIGRACJE_DIR) -> list[str]:
                 conn.rollback()
             conn.execute(f"PRAGMA foreign_keys = {int(klucze_obce_przed)}")
             # Drugi proces może zastosować tę migrację, zanim ten zdążył zacząć: lista z początku
-            # pełtli jest wtedy stara. Migracja jest już w bazie, więc nie ma czego powtarzać.
+            # pętli jest wtedy stara. Migracja jest już w bazie, więc nie ma czego powtarzać.
             if wersja in zastosowane_migracje(conn):
                 continue
+            if isinstance(blad, sqlite3.IntegrityError):
+                # Naruszenie więzu to odmowa bazy, nie jej uszkodzenie: surowy
+                # `IntegrityError` ekran pokazałby jak uszkodzony plik.
+                if nowo_zastosowane:
+                    # Każda migracja ma własną transakcję, więc wcześniejsze zostały zapisane. Poprzednia wersja
+                    # programu odmówi takiej bazy (nowsza niż program), więc powrót wymaga zrzutu sprzed migracji.
+                    raise BazaError(
+                        f"Migracja {wersja} nie przeszła: {blad}. Zapisały się już migracje: "
+                        f"{', '.join(nowo_zastosowane)}, więc baza nie jest w stanie sprzed przebiegu. "
+                        "CO ZROBIĆ: popraw dane i uruchom program ponownie. Powrót do poprzedniej wersji "
+                        "programu jest możliwy tylko ze zrzutem sprzed pierwszej próby tej aktualizacji, "
+                        "z katalogu z [backup] zrzuty_katalog_lokalny.",
+                        kod="baza.migracja_czesciowa",
+                    ) from blad
+                raise BazaError(
+                    f"Migracja {wersja} nie przeszła: {blad}. Baza została wycofana i nie jest uszkodzona. "
+                    "CO ZROBIĆ: nie przywracaj kopii; popraw dane. Powrót do poprzedniej wersji programu jest "
+                    "możliwy tylko ze zrzutem sprzed pierwszej próby tej aktualizacji, "
+                    "z katalogu z [backup] zrzuty_katalog_lokalny.",
+                    kod="baza.migracja_nieudana",
+                ) from blad
             raise
         nowo_zastosowane.append(wersja)
     # Migracja przebudowująca tabelę kończy się `PRAGMA foreign_keys = ON`

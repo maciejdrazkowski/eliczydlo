@@ -562,3 +562,21 @@ def test_sprzatanie_robocze_nie_pada_gdy_plik_znika_w_trakcie(tmp_path, monkeypa
     monkeypatch.setattr(Path, "stat", stat_znikajacy)
 
     backup._usun_osierocone_robocze(katalog, "1112223344")
+
+
+def test_copy_i_cryptcheck_maja_limit_transferu_a_listremotes_krotki(cfg, tmp_path, monkeypatch):
+    """Duża kopia do chmury nie przerywa się po 300 s: `copy` i `cryptcheck` mają 3 h, `listremotes` zostaje przy 300 s.
+
+    Na starym kodzie wszystkie trzy polecenia dostają 300 s, więc test pada na asercji limitu `copy`."""
+    limity: dict[str, int] = {}
+
+    def atrapa(argumenty, **kwargs):
+        limity[argumenty[1]] = kwargs["timeout"]
+        return subprocess.CompletedProcess(argumenty, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", atrapa)
+
+    backup._rclone_remotes(cfg)
+    backup._rclone_wyslij_i_zweryfikuj(cfg, tmp_path, "gdrive:eliczydlo")
+
+    assert limity == {"listremotes": 300, "copy": 3 * 3600, "cryptcheck": 3 * 3600}
