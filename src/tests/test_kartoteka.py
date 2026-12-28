@@ -2607,12 +2607,14 @@ def test_wystaw_z_planu_z_kropka_w_danych_liczy_ilosc_razy_cena(repo, capsys):
         repo, "faktury", "wystaw-z-planu", "--plan", "1", "--data-wystawienia", "2026-07-01", "--tryb", "offline",
     ) == 0
     pozycje = _zapytaj(
-        repo, "SELECT p.ilosc, p.cena_netto FROM pozycja_faktury_sprzedaz p "
+        repo, "SELECT p.ilosc, p.cena_netto, p.wartosc_netto FROM pozycja_faktury_sprzedazy p "
         "JOIN faktura_sprzedazy f ON f.id = p.faktura_id WHERE f.numer = 'FV/2026/2'",
     )
     assert len(pozycje) == 1
     assert Decimal(pozycje[0]["ilosc"]) == Decimal("1.500")
     assert Decimal(pozycje[0]["cena_netto"]) == Decimal("6.459")
+    # 1,500 × 6,459 = 9,6885 zł, po zaokrągleniu do grosza (ROUND_HALF_UP) 9,69 zł.
+    assert Decimal(pozycje[0]["wartosc_netto"]) == Decimal("9.69")
 
 
 def test_plan_podobnej_niesie_rodzaj_zal15_z_pozycji_zrodla():
