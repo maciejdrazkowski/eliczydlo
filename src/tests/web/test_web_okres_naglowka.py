@@ -63,3 +63,62 @@ def test_lista_zakupow_bez_parametrow_bierze_rok_z_naglowka(zegar_10_stycznia, k
     assert odpowiedz.status_code == 200
     assert _naglowek(odpowiedz) == "grudzień 2026"
     assert "FV/ZAKUP/GRUDZIEN" in odpowiedz.text
+
+
+def _menu(tekst: str) -> str:
+    poczatek = tekst.index('<nav id="menu"')
+    return tekst[poczatek : tekst.index("</nav>", poczatek)]
+
+
+@pytest.mark.parametrize(
+    ("adres", "okres"),
+    [("/bank?okres=2025-12", "2025-12"), ("/bank", "2026-11")],
+)
+def test_kazdy_odsylacz_menu_niesie_okres(zegar_14_grudnia, klient, csrf_sesji, adres, okres):
+    odpowiedz = klient.get(adres)
+    assert odpowiedz.status_code == 200
+    # Marka (przełącznik podmiotu) i przycisk zamknięcia menu to nie pozycje nawigacji.
+    pozycje = [
+        href
+        for href in re.findall(r'<a href="([^"]*)"', _menu(odpowiedz.text))
+        if href.startswith("/") and href != "/centrum/podmioty"
+    ]
+    assert len(pozycje) >= 10
+    assert all(href.endswith(f"?okres={okres}") for href in pozycje), [
+        href for href in pozycje if not href.endswith(f"?okres={okres}")
+    ]
+
+
+MIESIECZNE_EKRANY = ("/bank", "/wyliczenia", "/wysylki", "/platnosci", "/podsumowanie", "/podatki", "/vat-jpk", "/vat-ue", "/zamkniecie", "/dra-rca-platnika")
+
+
+@pytest.mark.parametrize("sciezka", MIESIECZNE_EKRANY)
+def test_formularze_miesieczne_niosa_ukryty_okres_naglowka(zegar_14_grudnia, klient, csrf_sesji, sciezka):
+    odpowiedz = klient.get(f"{sciezka}?okres=2025-12")
+    assert odpowiedz.status_code == 200
+    formularze = [
+        tresc
+        for tresc in re.findall(r'<form\b[^>]*method="post"[^>]*>(.*?)</form>', odpowiedz.text, re.S)
+        if 'action="/wyloguj"' not in tresc
+    ]
+    assert formularze, "strona miesięczna bez formularzy POST"
+    for tresc in formularze:
+        if re.search(r'<input[^>]*name="okres"[^>]*type="(text|month|date)"', tresc):
+            continue  # pole okresu wpisywane przez człowieka (np. okres wpłaty), nie nagłówek
+        ukryte = re.findall(r'<input type="hidden" name="okres(?:_ekranu)?" value="([^"]*)"', tresc)
+        assert ukryte == ["2025-12"], tresc[:200]
+
+
+def test_post_bierze_rok_z_formularza_a_pusty_rok_z_zegara(zegar_14_grudnia, klient, csrf_sesji):
+    """Trasy POST nie biorą roku z nagłówka: pusty `rok` to rok zegara (2026), a nie rok miesiąca 2025-12."""
+
+    def wyslij(rok: str, token: str, zapytanie: str = ""):
+        return klient.post(
+            f"/zamkniecia/rok{zapytanie}",
+            data={"csrf": csrf_sesji, "token_operacji": token, "rok": rok, "potwierdzenie": "ZAMKNIJ ROK 2026"},
+        )
+
+    pusty = wyslij("", "token-rok-pusty-0123456789abcdef", "?okres=2025-12")
+    jawny = wyslij("2026", "token-rok-jawny-0123456789abcdef")
+    assert pusty.status_code == jawny.status_code
+    assert pusty.status_code != 400
