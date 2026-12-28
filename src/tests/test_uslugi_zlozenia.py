@@ -15,6 +15,7 @@ import sqlite3
 import pytest
 
 from eliczydlo.core import db
+from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from tests.conftest import kontekst_testowy, oznacz_podmiot
 
@@ -86,3 +87,41 @@ def test_odczyt_widzi_wpis_zapisany_przez_usluge(conn: sqlite3.Connection) -> No
         conn, kanal="zus_dra", rodzaj="ZUS DRA", okres="2026-07"
     )
     assert len(uslugi_zlozenia.zestawienie(conn, okres="2026-07")) == 1
+
+
+def test_rejestr_miesiaca_widzi_wpis_roczny_i_bezokresowy(conn: sqlite3.Connection) -> None:
+    """Rejestr miesiąca nie gubi wpisów bez miesiąca: roczny PIT-36L za 2026 i bezokresowy CEIDG-1.
+    Ręcznie: ZUS DRA za 2027-01, PIT-36L za 2026, CEIDG-1 bez okresu.
+    Oczekiwane: za 2026-08 PIT-36L i CEIDG-1; za 2027-01 ZUS DRA i CEIDG-1.
+    Na kodzie sprzed poprawki filtr RRRR-MM zwraca za 2026-08 pustą listę, więc asercja pada."""
+    kontekst = kontekst_testowy("test złożeń")
+    uslugi_zlozenia.odnotuj(
+        conn,
+        kontekst=kontekst,
+        kanal="zus_dra",
+        rodzaj="ZUS DRA",
+        okres="2027-01",
+        zlozono="2027-02-10",
+        status="przyjete",
+    )
+    uslugi_zlozenia.odnotuj(
+        conn,
+        kontekst=kontekst,
+        kanal="edeklaracje",
+        rodzaj="PIT-36L",
+        okres="2026",
+        zlozono="2027-04-30",
+        status="przyjete",
+    )
+    uslugi_zlozenia.odnotuj(
+        conn,
+        kontekst=kontekst,
+        kanal="ceidg",
+        rodzaj="CEIDG-1",
+        zlozono="2026-01-15",
+        status="przyjete",
+    )
+    za_sierpien = polecenia.pobierz_zlozenia_miesiaca(None, conn, "2026-08", kontekst=kontekst)
+    za_styczen = polecenia.pobierz_zlozenia_miesiaca(None, conn, "2027-01", kontekst=kontekst)
+    assert sorted(z.rodzaj for z in za_sierpien) == ["CEIDG-1", "PIT-36L"]
+    assert sorted(z.rodzaj for z in za_styczen) == ["CEIDG-1", "ZUS DRA"]
