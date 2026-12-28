@@ -727,3 +727,25 @@ def test_popraw_osobe_nazwisko_w_dziennik_przed_i_po_pesel_bez_zmian(tmp_path, c
     ).fetchall()[0]
     assert json.loads(przed)["nazwisko"] == "Testowy"
     assert json.loads(po)["nazwisko"] == "Nowak"
+
+
+def test_historia_osoby_ma_poprawke_podstawy_z_etatu_z_ubezpieczony_id(tmp_path, conn, kontekst):
+    """Uwaga z recenzji 7 i 10: wpis poprawki podstawy z etatu niesie `ubezpieczony_id`, więc trafia do historii osoby.
+    Rachunek: okno od 2026-07 bez końca, poprawka kwoty na 5000,00 zł bez wpłat (bez potwierdzenia); historia
+    ma `podstawa_etatu_poprawiona` z `ubezpieczony_id` osoby."""
+    cfg = _cfg(tmp_path)
+    osoba = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel="90010100016", rola="wlasciciel"
+    )
+    podatki_ubezpieczenie.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=osoba, miesiac_od="2026-07", miesiac_do=None, kwota=Decimal("4806.00")
+    )
+    okno = conn.execute("SELECT id FROM podstawa_etatu").fetchone()[0]
+
+    uslugi_podatki.popraw_podstawe_etatu(
+        cfg, conn, kontekst=kontekst, okno_id=okno, miesiac_od="2026-07", miesiac_do=None,
+        kwota_tekst="5000,00", potwierdzam_korekte_dra=False,
+    )
+
+    historia = uslugi_podatki.pobierz_historie_ubezpieczenia(cfg, conn, osoba)
+    assert "podstawa_etatu_poprawiona" in [w.operacja for w in historia]
