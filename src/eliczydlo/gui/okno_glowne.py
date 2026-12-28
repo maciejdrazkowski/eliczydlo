@@ -626,6 +626,10 @@ _POL_AKTUALIZACJA_KOPIA = "aktualizacja_kopia"
 _ZDANIE_SERWER_PRZED_OKNEM = (
     "Najpierw wdróż tę wersję na serwerze, a nowe okno zainstaluj obok starego (docs/INSTALACJA-SERWERA.md)."
 )
+#: Okno zdalne przed kopią: kolejność w tekście to kopia, potem serwer, potem nowe okno.
+_ZDANIE_PO_KOPII_SERWER = (
+    "Po zrobieniu kopii wdróż tę wersję na serwerze, a nowe okno zainstaluj obok starego (docs/INSTALACJA-SERWERA.md)."
+)
 #: Sprawdzenie przy starcie (`[aktualizacja] sprawdzaj_przy_starcie`) ma
 #: własne id, bo jego skutek na ekranie jest inny niż ręcznego: pasek
 #: statusu zamiast okna komunikatu.
@@ -1467,12 +1471,12 @@ class OknoGlowne(QMainWindow):
             # statusu nie wygasa (stan błędu), więc informacja zostaje.
             tekst = f"Dostępna nowa wersja {wynik.najnowsza} — menu użytkownika → Sprawdź nową wersję."
             if self._watek.tryb_zdalny:
-                tekst += f" {_ZDANIE_SERWER_PRZED_OKNEM}"
+                tekst += f" {_ZDANIE_PO_KOPII_SERWER}"
             self._naglowek.status.blad(tekst)
             return
         okno = QMessageBox(self)
         okno.setWindowTitle("Nowa wersja programu")
-        serwer = f"{_ZDANIE_SERWER_PRZED_OKNEM}\n" if self._watek.tryb_zdalny else ""
+        serwer = f"{_ZDANIE_PO_KOPII_SERWER}\n" if self._watek.tryb_zdalny else ""
         okno.setText(
             f"Dostępna nowa wersja: {wynik.najnowsza} (bieżąca: {self._wersja_do_komunikatu(wynik.lokalna)}).\n\n"
             "Zanim zainstalujesz nową wersję, zrób kopię bazy.\n"
