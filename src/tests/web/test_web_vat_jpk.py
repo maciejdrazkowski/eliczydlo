@@ -166,6 +166,38 @@ def test_decyzja_o_zakupie_przed_utrata_na_stronie_przenosi_vat_do_p48_i_cofa_si
     assert p48() == Decimal("690")
 
 
+def test_nie_odliczam_na_stronie_zostawia_p48_bez_zmian(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Ta sama scena utraty co test wyżej. Decyzja „Nie odliczam” na zakupie F/Z1 zapisuje wiersz z `zwiazany = 0`:
+    P_48 sierpnia zostaje 690 (bez zakupu F/Z1), a nie 1610 jak przy „związany”. Przed zmianą akcja `nie_odliczam` nie
+    istnieje, więc formularz dostaje odpowiedź 409 i wiersza nie ma."""
+    okres_sierpien = "2026-08"
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="zwolniony",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy W Bolesławcu",
+        adres_urzedu="ul. Testowa 1",
+    )
+    z1 = _scenariusz_utraty(baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post(
+        "/vat-jpk/zwiazek-zakupu",
+        data=_dane(csrf, okres=OKRES, faktura_zakupu_id=str(z1), akcja="nie_odliczam"),
+    )
+
+    assert odp.status_code == 200, odp.text[:300]
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM zakup_zwiazany_ze_sprzedaza WHERE zwiazany = 0") == 1
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM zakup_zwiazany_ze_sprzedaza WHERE zwiazany = 1") == 0
+    dane = polecenia.pobierz_dane_okresu_jpk(
+        ustawienia.cfg, baza_ksiegowa, okres_sierpien, kontekst=_kontekst(ustawienia)
+    )
+    assert dane.p_48_podatek_naliczony == Decimal("690")
+
+
 def test_widok_okresu_zgadza_sie_z_adapterem_a_wysylka_nie_dotyczy(klient, konto, zegar, ustawienia, baza_ksiegowa):
     zaloguj(klient, zegar)
     # Wiersz profilu rozstrzyga okres (`jpk_dotyczy_okresu`): bez niego metoda
