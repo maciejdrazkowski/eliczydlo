@@ -27,6 +27,7 @@ from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import zus as uslugi_zus
 from tests.conftest import oznacz_podmiot
 from tests.dane_zgloszenia import SQL_DANE_OSOBY
+from tests.test_place_lista import PESEL_PRACOWNIK
 from tests.test_zus_kedu_platnika import _cfg
 from tests.test_zus_zgloszenie_umowa import _dane_osoby, _umowa, _zlecenie_w_zbiegu
 
@@ -142,6 +143,44 @@ def test_zwua_wlasciciela_w_sobote_przesuniety_na_poniedzialek(tmp_path, conn):
     zwua = _zwua(uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2027, 9, 26)))
 
     assert [(t.data, t.data_ustawowa) for t in zwua] == [(date(2027, 10, 4), date(2027, 10, 2))]
+
+
+def test_terminy_zus_czytaja_rejestr_zlozen_raz(tmp_path, conn, kontekst, monkeypatch):
+    """Pięć umów z kodem tytułu: rejestr złożeń czyta się raz na całą listę, a nie raz na każdą umówę.
+    Lista terminów ma pięć pozycji, jak przed zmianą. Przed zmianą było pięć odczytów."""
+    cfg = _cfg(tmp_path)
+    _dane_osoby(cfg, conn, kontekst)
+    for miesiac in range(1, 6):
+        uslugi_place.zapisz_umowe_placowa(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            imie="Anna",
+            nazwisko="Testowa",
+            pesel=PESEL_PRACOWNIK,
+            rodzaj="umowa_o_prace",
+            obowiazuje_od_tekst=f"2027-{miesiac:02d}-04",
+            obowiazuje_do_tekst=f"2027-{miesiac:02d}-28",
+            wynagradzany=True,
+            kod_tytulu="011000",
+            kup="podstawowe",
+            pit2=False,
+            ppk="nie_uczestniczy",
+            dobrowolne_chorobowe=False,
+            wymiar_etatu="1/1",
+        )
+    odczyty: list[None] = []
+    oryginalna = uslugi_zlozenia.lista
+
+    def liczona(*args, **kwargs):
+        odczyty.append(None)
+        return oryginalna(*args, **kwargs)
+
+    monkeypatch.setattr(uslugi_zlozenia, "lista", liczona)
+    terminy = uslugi_zus.terminy_zgloszen_zus(cfg, conn)
+
+    assert len(odczyty) == 1
+    assert len(terminy) == 5
 
 
 def test_zlozony_plik_zua_zdejmuje_pozycje(tmp_path, conn, kontekst):
