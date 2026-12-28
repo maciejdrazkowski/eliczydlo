@@ -1648,7 +1648,7 @@ def test_upo_korekty_ma_osobna_nazwe_i_nie_zajmuje_upo_zlozenia(tmp_path, conn, 
 
 
 def test_druga_korekta_tego_samego_okresu_idzie_z_wlasnym_plikiem_i_upo(tmp_path, conn, kontekst):
-    """Druga korekta tego samego okresu to osobna wysyłka (zlecenie F18). Dostaje plik `_korekta2`
+    """Druga korekta tego samego okresu to osobna wysyłka. Dostaje plik `_korekta2`
     i UPO z tym numerem. Pliki i UPO wcześniejszych wysyłek nie są nadpisywane."""
     cfg = _cfg(tmp_path)
     _wstaw_deklaracje(conn, tmp_path, "2026-08")
