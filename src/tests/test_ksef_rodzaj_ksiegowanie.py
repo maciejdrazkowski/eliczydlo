@@ -53,6 +53,8 @@ _KSEF_FV = "1112223344-20261012-AAAAAAAAAAAA-01"
 _KSEF_KOR = "1112223344-20261130-BBBBBBBBBBBB-02"
 _KSEF_ZAL = "1112223344-20261012-CCCCCCCCCCCC-03"
 _KSEF_KOR_ZAL = "1112223344-20261130-DDDDDDDDDDDD-04"
+_KSEF_SRODEK = "1112223344-20261210-EEEEEEEEEEEE-05"
+_KSEF_KOR_SRODEK = "1112223344-20261228-FFFFFFFFFFFF-06"
 
 
 @pytest.fixture
@@ -112,6 +114,31 @@ def _xml_korekty_zakupu(numer: str, data: date) -> bytes:
                 numer_korygowanej="FV/2026/10",
                 nr_ksef_korygowanej=_KSEF_FV,
                 kwota_przed=Decimal("12300.00"),
+            ),
+        )
+    )
+
+
+def _xml_srodka_zakupu(numer: str, data: date) -> bytes:
+    """Zakup środka trwałego 20 000,00 zł netto, VAT 4 600,00 zł (23 %), zaksięgowany jako środek powyżej progu."""
+    return buduj_fa3(_dane(numer, data, pozycje=(_pozycja("20000.00"),)))
+
+
+def _xml_korekty_srodka(numer: str, data: date) -> bytes:
+    """Korekta środka: 20 000,00 -> 15 000,00 netto, czyli -5 000,00 zł netto i -1 150,00 zł VAT.
+    Brutto korygowanej 24 600,00 zł. Ręcznie: 5 000 x 23 % = 1 150."""
+    przed = _pozycja("20000.00")
+    return buduj_fa3(
+        _dane(
+            numer, data,
+            pozycje=(replace(przed, stan_przed=True), replace(przed, cena_netto=Decimal("15000.00"))),
+            korekta=DaneKorekty(
+                przyczyna="Zmiana wartości środka",
+                typ=2,
+                data_wystawienia_korygowanej=date(2026, 12, 10),
+                numer_korygowanej="FV/2026/12",
+                nr_ksef_korygowanej=_KSEF_SRODEK,
+                kwota_przed=Decimal("24600.00"),
             ),
         )
     )
@@ -584,5 +611,41 @@ def test_zaliczka_i_korekta_zaliczki_jdg_ida_w_koszt_i_przychod_wedlug_miesiaca(
         )
         assert _kpir(conn, wynik_kor.wpis_id) == (Decimal("0"), Decimal("500.00"))
         assert _k_43(conn, kor_id) == Decimal("-115.00")
+    finally:
+        conn.close()
+
+
+def test_korekta_srodka_z_ksef_zmienia_tylko_vat_w_rejestrze(cfg):
+    """Środek 20 000,00 zł netto z 4 600,00 zł VAT (pełne odliczenie) z KSeF, potem korekta KOR -5 000,00 zł netto
+    i -1 150,00 zł VAT z przyczyną `pozostale`. Korekta nie wchodzi do KPiR: koszt oryginału to odpisy.
+    Ręcznie: 5 000 x 23 % = 1 150, więc K_40 = -5 000,00 i K_41 = -1 150,00 w rejestrze korekty."""
+    xml_fv = _xml_srodka_zakupu("FV/2026/12", date(2026, 12, 10))
+    xml_kor = _xml_korekty_srodka("FK/2026/12", date(2026, 12, 28))
+    meta_fv = _meta_faktury(_KSEF_SRODEK, "FV/2026/12", "2026-12-10", "Vat", 20000.0, 4600.0, 24600.0)
+    meta_kor = _meta_faktury(_KSEF_KOR_SRODEK, "FK/2026/12", "2026-12-28", "Kor", -5000.0, -1150.0, -6150.0)
+    meta_kor["acquisitionDate"] = "2026-12-28T10:00:05+00:00"
+    meta_kor["invoicingDate"] = "2026-12-28T10:00:00+00:00"
+    assert sorted(_pobierz(cfg, [(meta_fv, xml_fv), (meta_kor, xml_kor)])) == sorted([_KSEF_SRODEK, _KSEF_KOR_SRODEK])
+    conn = _przygotuj_ksiegi(cfg)
+    try:
+        fv_id = _id_faktury(conn, _KSEF_SRODEK)
+        kor_id = _id_faktury(conn, _KSEF_KOR_SRODEK)
+        assert _rodzaj(conn, kor_id) == "KOR"
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg, conn, fv_id, kontekst=kontekst_testowy("zakup środka"), miesiac="2026-12",
+            kolumna_kosztu="15", odliczenie="pelne", srodek_trwaly=True,
+        )
+
+        wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg, conn, kor_id, kontekst=kontekst_testowy("korekta środka"), miesiac="2026-12",
+            kolumna_kosztu="15", przyczyna_korekty="pozostale",
+        )
+
+        assert wynik.wpis_id is None
+        assert wynik.opis_kosztu == uslugi_kpir.OPIS_KOREKTY_SRODKA_TRWALEGO
+        k_40, k_41 = conn.execute(
+            "SELECT k_40, k_41 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (kor_id,)
+        ).fetchone()
+        assert (Decimal(str(k_40)), Decimal(str(k_41))) == (Decimal("-5000.00"), Decimal("-1150.00"))
     finally:
         conn.close()
