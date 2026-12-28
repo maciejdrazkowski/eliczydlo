@@ -2407,7 +2407,12 @@ def test_faktura_pln_po_stornie_i_ponownym_zadekretowaniu_wraca_bez_starego_rozl
     )
     _dekret_zakupu(cfg, conn, faktura_id, odliczenie="pelne", proporcja=None)
 
-    assert conn.execute("SELECT COUNT(*) FROM rozliczenie_rozrachunku").fetchone()[0] == 0
+    # Storno dopisuje własne rozliczenie zapisu storna (zamyka stary rozrachunek), więc liczą się tylko rozliczenia
+    # z wpłaty: po cofnięciu i stornie żadne nie zostaje na zapisie wpłaty.
+    assert conn.execute(
+        "SELECT COUNT(*) FROM rozliczenie_rozrachunku AS rr JOIN zapis AS z ON z.id = rr.zapis_id "
+        "JOIN dekret AS d ON d.id = z.dekret_id WHERE d.opis = 'Wpłata na konto dostawcy'"
+    ).fetchone()[0] == 0
     assert [(z.numer, z.brutto) for z in uslugi_prognoza._zakupy_prognozy(conn, _TERMIN)] == [
         ("FZ 10/2027", Decimal("1230.00")),
     ]
