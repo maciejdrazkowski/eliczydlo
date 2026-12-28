@@ -21,6 +21,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from PySide6.QtCore import QDate
 from PySide6.QtWidgets import QDialog, QMessageBox, QWidget
 
 from eliczydlo.core.config import Konfiguracja
@@ -124,6 +125,7 @@ def _monkeypatch_przyjmij_dialog(monkeypatch) -> None:
     def _exec_wypelniony(self):
         self._pole_nazwa.setText("Laptop roboczy")
         self._pole_kst.setText("491")
+        self._data_przyjecia.setDate(QDate(2026, 3, 5))
         self._pole_wartosc.setText("12 000,00")
         self._pole_stawka.setText("20")
         return QDialog.DialogCode.Accepted

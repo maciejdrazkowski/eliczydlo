@@ -19,7 +19,7 @@ from decimal import Decimal
 
 import pytest
 from PySide6.QtCore import QDate, Qt
-from PySide6.QtWidgets import QDialog, QLabel, QPlainTextEdit, QPushButton
+from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel, QPlainTextEdit, QPushButton
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -227,6 +227,7 @@ def test_przyjecie_srodka_trwalego_z_ekranu(qtbot, tmp_path, watek_gotowy, pomos
     def _exec_wypelniony(self):
         self._pole_nazwa.setText("Laptop roboczy")
         self._pole_kst.setText("491")
+        self._data_przyjecia.setDate(QDate(2026, 3, 5))
         self._pole_wartosc.setText("12 000,00")
         self._pole_stawka.setText("20")
         return QDialog.DialogCode.Accepted
@@ -269,6 +270,51 @@ def test_przyjecie_srodka_trwalego_z_ekranu(qtbot, tmp_path, watek_gotowy, pomos
     assert srodek["nazwa"] == "Laptop roboczy"
     assert Decimal(srodek["wartosc_poczatkowa"]) == Decimal("12000.00")
     assert Decimal(srodek["stawka_amortyzacji_roczna"]) == Decimal("0.20")
+
+def test_przyjecie_bez_wyboru_daty_nie_podstawia_dzisiejszej(qtbot):
+    # Data przyjęcia startuje pusta: bez wyboru zwrot to None i „Przyjmij do ewidencji” jest wyłączone.
+    # Dziś: pole pokazuje dzisiejszą datę, zwrot to ta data, a przycisk jest włączony.
+    dialog = dialogi_modul.PrzyjmijSrodekDialog()
+    qtbot.addWidget(dialog)
+    przycisk = dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Ok)
+    assert dialog.data_przyjecia() is None
+    assert not przycisk.isEnabled()
+
+    dialog._data_przyjecia.setDate(QDate(2026, 8, 20))
+    assert przycisk.isEnabled()
+    assert dialog.data_przyjecia() == date(2026, 8, 20)
+
+
+def test_zbycie_bez_wyboru_daty_nie_potwierdza(qtbot):
+    # Data zbycia startuje pusta: „Zbądź składnik” jest wyłączone, aż właściciel wybierze datę.
+    # Dziś: pole pokazuje dzisiejszą datę i przycisk jest włączony od razu.
+    wiersz = WierszSrodkaTrwalego(
+        id=1,
+        nazwa="Prasa",
+        kst="465",
+        data_przyjecia="2026-09-15",
+        wartosc_poczatkowa=Decimal("40000.00"),
+        metoda_amortyzacji="liniowa",
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+        odpis_miesieczny=Decimal("666.67"),
+        dotychczasowe_odpisy=Decimal("0"),
+        wartosc_netto=Decimal("40000.00"),
+    )
+    dialog = dialogi_modul.ZbadzSkladnikDialog(wiersz, ())
+    qtbot.addWidget(dialog)
+    assert not dialog.przycisk_potwierdz.isEnabled()
+
+    dialog._data_zbycia.setDate(QDate(2026, 8, 20))
+    assert dialog.przycisk_potwierdz.isEnabled()
+
+
+def test_zakup_nie_srodek_bez_wyboru_faktury_nie_wiaze_pierwszej(qtbot):
+    # Lista zakupów startuje bez zaznaczenia: decyzji „to nie środek” nie da się zapisać bez świadomego wyboru faktury.
+    # Dziś: Qt zaznacza pierwszą pozycję, więc dialog zwraca id 1 bez udziału właściciela.
+    dialog = dialogi_modul.ZakupNieSrodekDialog([(1, "FV 1"), (2, "FV 2")])
+    qtbot.addWidget(dialog)
+    assert dialog.faktura_zakupu_id() is None
+
 
 def test_potwierdzenie_odpisu_nie_pokazuje_kwoty_wiersza(qtbot):
     # Wiersz ewidencji niesie pierwszy odpis planu, a księgowany jest odpis wskazanego miesiąca. Potwierdzenie
@@ -318,6 +364,7 @@ def test_przyjecie_z_okna_zapisuje_kategorie_i_uzywany(
     def _exec_wypelniony(self):
         self._pole_nazwa.setText("Składnik testowy")
         self._pole_kst.setText(kst)
+        self._data_przyjecia.setDate(QDate(2026, 3, 5))
         self._pole_wartosc.setText("120 000,00")
         self._pole_stawka.setText("20")
         self._kategoria.setCurrentIndex(self._kategoria.findData(kategoria) if kategoria else 0)
