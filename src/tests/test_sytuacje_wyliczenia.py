@@ -10,6 +10,7 @@ from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
 
+from eliczydlo.podatki import rejestr_regul as rr
 from eliczydlo.uslugi.sytuacje import wykrywacze as sy_wykrywacze
 from eliczydlo.uslugi.sytuacje import wyliczenia as sl
 
@@ -135,3 +136,155 @@ def test_raty_vat_za_okres_wchodza_do_kwoty_a_odsetki_sa_nie_wiadomo():
     assert trafienie.kwota == Decimal("3000")
     assert trafienie.powod_odsetek
     assert "rat" in trafienie.powod_odsetek
+
+
+def _stan_firmy(forma: str | None, *, dzisiaj: date = date(2026, 12, 28), vat: str = "czynny"):
+    """Stan z formą i statusem VAT na każdy dzień, bez bazy."""
+    return SimpleNamespace(dzisiaj=dzisiaj, forma_na=lambda dzien: forma, vat_na=lambda dzien: vat)
+
+
+def _trafienie(kwota: Decimal | None, termin: date | None = None, zaleglosc: object | None = None) -> sy_wykrywacze.Trafienie:
+    return sy_wykrywacze.Trafienie(
+        karta="A02", klucz="X", okres=None, termin=termin, kwota=kwota, pozycja_skrzynki=None, zaleglosc=zaleglosc
+    )
+
+
+def test_sankcja_vat_spolka_zoo_podaje_najwyzej_2400_zl():
+    # Zaniżenie 8 000 zł × 30 % = 2 400 zł. Spółka odpowiada za wykroczenie skarbowe sama, więc urząd ustala tę kwotę.
+    wynik = sl.LICZYDLA["sankcja_vat"](_stan_firmy("sp_zoo"), _trafienie(Decimal("8000")), {}, {}, {})
+
+    assert wynik.kwota == Decimal("2400")
+    assert wynik.dopisek == "najwyżej"
+
+
+def test_sankcja_vat_spolka_cywilna_tez_podaje_najwyzej():
+    wynik = sl.LICZYDLA["sankcja_vat"](_stan_firmy("sp_cywilna"), _trafienie(Decimal("8000")), {}, {}, {})
+
+    assert wynik.kwota == Decimal("2400")
+
+
+def test_sankcja_vat_jdg_bez_kwoty_ze_zdaniem_o_kodeksie_karnym_skarbowym():
+    for forma in ("jdg_kpir", "jdg_ryczalt"):
+        wynik = sl.LICZYDLA["sankcja_vat"](_stan_firmy(forma), _trafienie(Decimal("8000")), {}, {}, {})
+
+        assert wynik.kwota is None
+        assert "kodeksu karnego skarbowego" in wynik.powod
+
+
+def test_sankcja_vat_bez_formy_to_nie_wiadomo_a_nie_zero():
+    wynik = sl.LICZYDLA["sankcja_vat"](_stan_firmy(None), _trafienie(Decimal("8000")), {}, {}, {})
+
+    assert wynik.kwota is None
+    assert wynik.powod
+
+
+def test_podwyzszona_stawka_30000_tak_24000_nie():
+    # Odsetki od 30 000 zł z 25.11.2026 do 28.12.2026: 33 dni, 30 000 × 10,5 % × 33 × 1,5 / 365 = 427,19 zł, czyli 427 zł.
+    # Od 24 000 zł warunek 5 × 4 806 = 24 030 zł nie jest spełniony.
+    trafienie = _trafienie(Decimal("30000"), termin=date(2026, 11, 25))
+    wynik = sl.LICZYDLA["podwyzszona_stawka"](_stan_firmy("jdg_kpir"), trafienie, {"naleznosc": "90000"}, {"naleznosc_z": "naleznosc"}, {})
+
+    assert wynik.kwota == Decimal("427")
+
+    mniej = _trafienie(Decimal("24000"), termin=date(2026, 11, 25))
+    wynik_mniej = sl.LICZYDLA["podwyzszona_stawka"](_stan_firmy("jdg_kpir"), mniej, {"naleznosc": "90000"}, {"naleznosc_z": "naleznosc"}, {})
+
+    assert wynik_mniej.kwota is None
+    assert wynik_mniej.powod == "Warunki podwyższonej stawki nie są spełnione."
+
+
+def test_podwyzszona_stawka_spolka_ma_dopisek_o_dodatkowym_zobowiazaniu():
+    trafienie = _trafienie(Decimal("30000"), termin=date(2026, 11, 25))
+    wynik = sl.LICZYDLA["podwyzszona_stawka"](_stan_firmy("sp_zoo"), trafienie, {"naleznosc": "90000"}, {"naleznosc_z": "naleznosc"}, {})
+
+    assert wynik.kwota == Decimal("427")
+    assert wynik.dopisek == "Odsetek 150% nie stosuje się, gdy urząd ustala dodatkowe zobowiązanie VAT."
+
+
+def test_podwyzszona_stawka_tylko_dla_czynnego_vat():
+    trafienie = _trafienie(Decimal("30000"), termin=date(2026, 11, 25))
+    wynik = sl.LICZYDLA["podwyzszona_stawka"](
+        _stan_firmy("jdg_kpir", vat="zwolniony"), trafienie, {"naleznosc": "90000"}, {"naleznosc_z": "naleznosc"}, {}
+    )
+
+    assert wynik.kwota is None
+
+
+def test_plan_rat_trzy_raty_oplata_26_zl():
+    # Wniosek i termin 21.12.2026. Raty 21.01, 21.02 i 21.03.2027 po 1 000 zł; po 31, 62 i 90 dniach.
+    # Opłata: 1 000 × 10,5 % × 0,5 × dni / 365 = 4,46 + 8,92 + 12,95, po zaokrągleniu 4 + 9 + 13 = 26 zł.
+    # Odsetki bez decyzji: 1 000 × 10,5 % × (31 + 62 + 90) / 365 = 52,64 zł, czyli 53 zł.
+    trafienie = _trafienie(Decimal("3000"), termin=date(2026, 12, 21))
+    stan = _stan_firmy("jdg_kpir", dzisiaj=date(2026, 12, 21))
+    wynik = sl.LICZYDLA["plan_rat"](
+        stan, trafienie, {"pierwsza_rata": "2027-01-21", "liczba_rat": "3"}, {}, {}
+    )
+
+    assert wynik.kwota == Decimal("26")
+    assert "szacunek" in wynik.dopisek.lower()
+    assert "53,00 zł" in wynik.dopisek
+
+
+def test_plan_rat_bez_odpowiedzi_pyta_o_rate():
+    trafienie = _trafienie(Decimal("3000"), termin=date(2026, 12, 21))
+    wynik = sl.LICZYDLA["plan_rat"](_stan_firmy("jdg_kpir", dzisiaj=date(2026, 12, 21)), trafienie, {}, {}, {})
+
+    assert wynik.kwota is None
+    assert wynik.powod == "Podaj pierwszą ratę i liczbę rat, wtedy policzymy koszt."
+
+
+def test_plan_rat_liczba_rat_tylko_3_6_albo_12():
+    trafienie = _trafienie(Decimal("3000"), termin=date(2026, 12, 21))
+    wynik = sl.LICZYDLA["plan_rat"](
+        _stan_firmy("jdg_kpir", dzisiaj=date(2026, 12, 21)),
+        trafienie,
+        {"pierwsza_rata": "2027-01-21", "liczba_rat": "5"},
+        {},
+        {},
+    )
+
+    assert wynik.kwota is None
+
+
+ZALEGLOSC_Z_DWOMA_TERMINAMI = SimpleNamespace(transze=((date(2026, 11, 25), Decimal("1000")), (date(2026, 12, 25), Decimal("2000"))))
+NIE_LICZYMY_JEDNA_DATA = "Ta zaległość ma kilka terminów, więc program nie liczy tego jedną datą."
+
+
+def test_zaleglosc_z_kilkoma_terminami_daje_nie_wiadomo_w_trzech_liczydlach():
+    trafienie = _trafienie(Decimal("3000"), termin=date(2026, 11, 25), zaleglosc=ZALEGLOSC_Z_DWOMA_TERMINAMI)
+    odpowiedzi = {"pierwsza_rata": "2027-01-21", "liczba_rat": "3"}
+    stan = _stan_firmy("jdg_kpir", dzisiaj=date(2026, 12, 21))
+
+    for rodzaj in ("plan_rat", "bez_odsetek_do", "dzienny_koszt"):
+        wynik = sl.LICZYDLA[rodzaj](stan, trafienie, odpowiedzi, {}, {})
+        assert wynik.kwota is None, rodzaj
+        assert wynik.powod == NIE_LICZYMY_JEDNA_DATA, rodzaj
+
+
+def test_dni_robocze_pomijaja_weekendy_i_swieta():
+    # 11.01.2027 to poniedziałek. Trzy dni robocze po nim: 12 (wt), 13 (śr), 14 (czw), więc 14.01.2027.
+    # Po 14.01.2027: 15 (pt), 18 (pon), 19 (wt), więc 19.01.2027. Dzień wolny 6.01 nie wchodzi w okno.
+    parametry = {"od_z": "od", "dni": "3"}
+    wynik = sl.LICZYDLA["dni_robocze"](_stan_firmy("jdg_kpir"), _trafienie(None), {"od": "2027-01-11"}, parametry, {})
+    wynik_2 = sl.LICZYDLA["dni_robocze"](_stan_firmy("jdg_kpir"), _trafienie(None), {"od": "2027-01-14"}, parametry, {})
+
+    assert wynik.dzien == date(2027, 1, 14)
+    assert wynik_2.dzien == date(2027, 1, 19)
+
+
+def test_kara_z_widelca_minimalnego_wynagrodzenia():
+    # Czyn 25.11.2026, minimalne wynagrodzenie 4 806 zł: 1/10 = 480,60 zł.
+    wynik = sl.LICZYDLA["kara"](
+        _stan_firmy("jdg_kpir"), _trafienie(None), {"dzien": "2026-11-25"}, {"dzien_z": "dzien", "pole": "grzywna_od"}, {}
+    )
+
+    assert wynik.kwota == Decimal("480.60")
+
+
+def test_udzial_to_kwota_razy_ulamek_z_rejestru():
+    # Zaniżenie 8 000 zł × 30 % (sankcja pełna, art. 112b ust. 1) = 2 400 zł.
+    wynik = sl.LICZYDLA["udzial"](
+        _stan_firmy("sp_zoo"), _trafienie(Decimal("8000")), {}, {"klucz": rr.SANKCJA_VAT_PELNA}, {}
+    )
+
+    assert wynik.kwota == Decimal("2400.00")
