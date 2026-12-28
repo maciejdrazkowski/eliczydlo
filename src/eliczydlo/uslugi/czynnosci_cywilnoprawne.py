@@ -36,6 +36,7 @@ from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import pcc
 from eliczydlo.podatki.pcc import POZYCZKODAWCY
+from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi.wejscie import operacja
@@ -188,7 +189,7 @@ def wycofaj(
     to odmowa, bez zgadywania czynności."""
     _wymagaj_kpir(cfg)
     wiersz = conn.execute(
-        "SELECT rodzaj, data, wartosc_grosze, pozyczkodawca FROM czynnosc_cywilnoprawna WHERE id = ?",
+        "SELECT rodzaj, data, wartosc_grosze, pozyczkodawca, zaplacono FROM czynnosc_cywilnoprawna WHERE id = ?",
         (czynnosc_id,),
     ).fetchone()
     if wiersz is None:
@@ -196,10 +197,18 @@ def wycofaj(
             f"Nie ma czynności o numerze {czynnosc_id}. Numer podaje lista czynności.",
             kod="czynnosc.nieznana",
         )
-    rodzaj, dzien, grosze, pozyczkodawca = wiersz
+    rodzaj, dzien, grosze, pozyczkodawca, zaplacono = wiersz
     data = date.fromisoformat(dzien)
     podatek = pcc.podatek_od_czynnosci(rodzaj, grosze, data, pozyczkodawca)
-    usunieta = _czynnosc(czynnosc_id, rodzaj, data, Decimal(grosze) / 100, pozyczkodawca, podatek)
+    usunieta = _czynnosc(
+        czynnosc_id,
+        rodzaj,
+        data,
+        Decimal(grosze) / 100,
+        pozyczkodawca,
+        podatek,
+        None if zaplacono is None else date.fromisoformat(zaplacono),
+    )
     with operacja(conn, kontekst), transakcja(conn):
         conn.execute("DELETE FROM czynnosc_cywilnoprawna WHERE id = ?", (czynnosc_id,))
         dziennik.zapisz(
@@ -212,6 +221,7 @@ def wycofaj(
                 "wartosc_grosze": grosze,
                 "pozyczkodawca": pozyczkodawca,
                 "podatek_zl": podatek,
+                "zaplacono": zaplacono,
             },
             encja_id=czynnosc_id,
         )
@@ -250,6 +260,17 @@ def opis_terminu(czynnosc: Czynnosc) -> str:
     )
 
 
+def ostrzezenie_po_terminie(czynnosc: Czynnosc, dzisiaj: date) -> str | None:
+    """Zdanie dla zapisu czynności, gdy termin zapłaty (po przesunięciu na dzień roboczy) już minął. Czynność bez PCC
+    i czynność już zapłaconą pomija. CLI, strona i okno biorą zdanie stąd, więc mówią to samo."""
+    if czynnosc.termin is None or czynnosc.zaplacono is not None:
+        return None
+    dzien = terminarz_model.przesun_na_dzien_roboczy(czynnosc.termin)
+    if dzien >= dzisiaj:
+        return None
+    return f"Termin zapłaty minął {dzien:%d.%m.%Y}. Jeśli PCC jest już zapłacony, zapisz dzień zapłaty."
+
+
 def terminy(conn: sqlite3.Connection) -> list[tuple[date, str]]:
     """Terminy zapłaty PCC z czynności z podatkiem, których jeszcze nie oznaczono jako zapłacone, w formie dla
     `terminy_jednorazowe` (przesuwane na dzień roboczy)."""
@@ -274,14 +295,20 @@ def oznacz_zaplacone(
     Data zapłaty nie może być z przyszłości ani przed czynnością, a czynność płaci się raz."""
     _wymagaj_kpir(cfg)
     wiersz = conn.execute(
-        "SELECT data, zaplacono FROM czynnosc_cywilnoprawna WHERE id = ?", (czynnosc_id,)
+        "SELECT rodzaj, data, wartosc_grosze, pozyczkodawca, zaplacono FROM czynnosc_cywilnoprawna WHERE id = ?",
+        (czynnosc_id,),
     ).fetchone()
     if wiersz is None:
         raise NieprawidloweDaneError(
             f"Nie ma czynności o numerze {czynnosc_id}. Numer podaje lista czynności.",
             kod="czynnosc.nieznana",
         )
-    dzien_czynnosci, zaplacono_przed = wiersz
+    rodzaj, dzien_czynnosci, grosze, pozyczkodawca, zaplacono_przed = wiersz
+    if pcc.podatek_od_czynnosci(rodzaj, grosze, date.fromisoformat(dzien_czynnosci), pozyczkodawca) <= 0:
+        raise NieprawidloweDaneError(
+            "Ta czynność nie ma PCC do zapłaty (zwolnienie albo brak obowiązku), więc nie ma czego oznaczyć.",
+            kod="czynnosc.bez_podatku",
+        )
     if data > dzisiaj:
         raise NieprawidloweDaneError(
             f"Data zapłaty {data:%d.%m.%Y} jest po dniu dzisiejszym ({dzisiaj:%d.%m.%Y}). "

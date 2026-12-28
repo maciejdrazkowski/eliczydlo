@@ -1455,7 +1455,7 @@ def _terminy_pcc_po_terminie(conn: sqlite3.Connection, dzisiaj: date) -> list[te
                     data=dzien,
                     opis=f"Po terminie: {uslugi_czynnosci.opis_terminu(czynnosc)}",
                     data_ustawowa=czynnosc.termin,
-                    naprawa=f"python -m eliczydlo czynnosci-cywilnoprawne zaplacone --id {czynnosc.id} --data {dzisiaj:%Y-%m-%d}",
+                    naprawa=f"python -m eliczydlo czynnosci-cywilnoprawne zaplacone --id {czynnosc.id} --data RRRR-MM-DD",
                 )
             )
     return wynik
@@ -2328,7 +2328,7 @@ def terminy_podmiotu(
             ),
             *_wplaty_pit_i_ryczaltu(cfg, conn, dzisiaj)[0],
             *_terminy_zaprzestania_po_terminie(conn, koniec, dzisiaj),
-            *_terminy_pcc_po_terminie(conn, dzisiaj),
+            *(_terminy_pcc_po_terminie(conn, dzisiaj) if po_terminie else ()),
             *(_terminy_roczne_po_terminie(conn, koniec, dzisiaj) if po_terminie else ()),
             *_terminy_zmian_ksef(dzisiaj),
             *_terminy_zawiadomienia_kwartalnego(conn, dzisiaj),
