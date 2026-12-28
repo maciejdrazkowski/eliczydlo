@@ -881,6 +881,27 @@ def zapisz_odnosniki(stan: Mapping[str, StanAktu], sciezka: Path) -> None:
     sciezka.write_text(json.dumps(do_zapisu, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
 
 
+def _dopisz_wpisy(sciezka: Path, nowe: Mapping[str, StanAktu]) -> None:
+    """Dopisuje wpisy aktów spoza pliku tak, że istniejące wiersze zostają co do bajtu.
+
+    Plik jest drukowany z wcięciem jednym znakiem, a wpis aktu zaczyna się wierszem ` "ELI": {`. Nowe wpisy wstawia
+    się przed pierwszym wpisem pliku, w porządku rosnącym. Pełny zapis (`zapisz_odnosniki`) sortuje plik sam.
+    """
+    linie = sciezka.read_text(encoding="utf-8").split("\n")
+    poczatek = linie.index("{")
+    blok: list[str] = []
+    for eli in sorted(nowe):
+        pozycja = nowe[eli]
+        tekst = json.dumps(
+            {eli: {"z_dnia": pozycja.z_dnia, "w_zyciu_od": pozycja.w_zyciu_od, "odnosniki": sorted(pozycja.odnosniki)}},
+            indent=1,
+            ensure_ascii=False,
+        )
+        blok.extend(tekst.split("\n")[1:-1])
+        blok[-1] += ","
+    sciezka.write_text("\n".join(linie[: poczatek + 1] + blok + linie[poczatek + 1 :]), encoding="utf-8", newline="\n")
+
+
 def _odnosniki_z_pliku(raport: Raport) -> dict[str, StanAktu]:
     try:
         return wczytaj_odnosniki(PLIK_ODNOSNIKOW)
@@ -958,7 +979,7 @@ def zapisz_odnosniki_aktow(
         if not zainicjowane:
             return
         # Wpisy starych aktów wracają z pliku bez zmian, więc ich nieprzyjęte odnośniki nie trafiają do pamięci.
-        zapisz_odnosniki({**stan, **{eli: nowy[eli] for eli, _ in zainicjowane}}, PLIK_ODNOSNIKOW)
+        _dopisz_wpisy(PLIK_ODNOSNIKOW, {eli: nowy[eli] for eli, _ in zainicjowane})
         for eli, ile in zainicjowane:
             raport.sprawdzone.append(f"{eli}: zainicjowano wpis aktu w {PLIK_ODNOSNIKOW.name}, odnośników: {ile}")
         raport.sprawdzone.append(f"zapisano wpis nowego aktu w {PLIK_ODNOSNIKOW.name}, stare akty bez zmian")
