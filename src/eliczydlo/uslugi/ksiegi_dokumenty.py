@@ -804,6 +804,17 @@ class WynikDokonczeniaDekretacji:
 _KOD_BRAK_DOKONCZENIA = "faktury.brak_niedokonczonej_dekretacji"
 
 
+def _wymagaj_niedokonczonej(conn: sqlite3.Connection, faktura_id: int) -> None:
+    """Odmowa, gdy faktura nie czeka już na zaksięgowanie. Wołać w transakcji, przed zapisem próby dziennika:
+    odmowa wycofuje się bez wpisu `.nieudana`, więc drugie dokończenie po sukcesie pierwszego nie zostawia incydentu."""
+    if faktura_id not in {f.faktura_id for f in niezaksiegowane_w_ksiegach(conn)}:
+        raise FakturyError(
+            f"Faktura id={faktura_id} nie ma niedokończonej dekretacji w księgach. Listę faktur do domknięcia "
+            "pokazuje `faktury niezaksiegowane`.",
+            kod=_KOD_BRAK_DOKONCZENIA,
+        )
+
+
 def _odmowa_dokonczenia_korekty(
     conn: sqlite3.Connection, faktura: FakturaNiezaksiegowana, blad: Exception
 ) -> WynikDokonczeniaDekretacji:
@@ -895,6 +906,10 @@ def dokoncz_dekretacje(
             rejestr_vat_id = zaksiegowana.rejestr_vat_id
         else:
             with transakcja(conn):
+                # Brak z początku wywołania mógł się już zmienić, bo równoległe dokończenie zapisało dekret albo
+                # rejestr. Ścieżka samego PDF-u nie ma braku w księgach i zostaje bez tego sprawdzenia.
+                if faktura.brak_kpir or faktura.brak_rejestru_vat:
+                    _wymagaj_niedokonczonej(conn, faktura_id)
                 # Ślad próby i ślad skutku — komplet, jak w lustrze
                 # `uslugi.faktury.dokoncz_ksiegowanie`. Do ta
                 # funkcja nie zostawiała w `dziennik_zdarzen` ANI JEDNEGO
@@ -2835,12 +2850,7 @@ def _dokoncz_korekte_spolki(
     with transakcja(conn):
         # Lista z początku dokończenia mogła się zdezaktualizować: drugie dokończenie czeka na blokadę i dopiero tu
         # widzi, że pierwsze już zapisało korektę. Sprawdzenie idzie w tej samej transakcji co zapis.
-        if faktura_id not in {f.faktura_id for f in niezaksiegowane_w_ksiegach(conn)}:
-            raise FakturyError(
-                f"Faktura id={faktura_id} nie ma niedokończonej dekretacji w księgach. Listę faktur do domknięcia "
-                "pokazuje `faktury niezaksiegowane`.",
-                kod=_KOD_BRAK_DOKONCZENIA,
-            )
+        _wymagaj_niedokonczonej(conn, faktura_id)
         core_dziennik.zapisz_probe(
             conn,
             operacja="faktura_dokonczenie_dekretacji",
