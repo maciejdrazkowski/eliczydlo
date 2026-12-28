@@ -12303,6 +12303,7 @@ def policz_zaliczke_cit(
             "okres zakłada polecenie `ksiegi okres otworz`."
         )
     wynik = uslugi_cit.zaliczka(cfg, conn, okres_id=okres.id, miesiac=miesiac)
+    miesiace = uslugi_cit.miesiace_do_zaksiegowania(conn, okres_id=okres.id, miesiac=miesiac)
     return DaneZaliczkiCit(
         miesiac=wynik.miesiac,
         status_podatnika=WYBORY_STATUSU_CIT[wynik.status_podatnika],
@@ -12314,7 +12315,7 @@ def policz_zaliczke_cit(
         podatek_narastajaco=formatuj_kwote(wynik.podatek_narastajaco),
         zaplacono=formatuj_kwote(wynik.zaplacono),
         do_zaplaty=formatuj_kwote(wynik.do_zaplaty),
-        miesiace_do_zaksiegowania=", ".join(wynik.miesiace_do_zaksiegowania) or "brak",
+        miesiace_do_zaksiegowania=", ".join(miesiace) or "brak",
         wersja_regul=wynik.wersja_regul,
     )
 
