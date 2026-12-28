@@ -103,6 +103,7 @@ from eliczydlo.core.kontekst import Kontekst  # noqa: E402
 from eliczydlo.gui import dialogi as gui_dialogi  # noqa: E402
 from eliczydlo.gui import kreator_faktury as modul_kreatora  # noqa: E402
 from eliczydlo.gui import styl  # noqa: E402
+from eliczydlo.gui.aplikacja import wczytaj_czcionki  # noqa: E402
 from eliczydlo.gui.dialogi_jpk import PotwierdzenieWysylkiJPKDialog  # noqa: E402
 from eliczydlo.gui.ekran_awaryjny import EkranAwaryjny  # noqa: E402
 from eliczydlo.gui.kreator_faktury import KreatorFakturyDialog  # noqa: E402
@@ -128,6 +129,7 @@ app.setFont(QFont("Segoe UI", 9))
 # Daty po polsku (31.03.2026), jak na polskim Windows; bez tego offscreen na
 # systemie z innym językiem pokazuje 3/31/26.
 QLocale.setDefault(QLocale(QLocale.Language.Polish, QLocale.Country.Poland))
+wczytaj_czcionki()
 app.setStyleSheet(styl.arkusz())
 
 zapisane: list[str] = []
@@ -374,12 +376,26 @@ def _galeria_i_stany(cfg_laptopa, lacze, cfg_serwera, sciezka_bazy) -> None:
             OKRES,
             kontekst=Kontekst.nowy(entity_id=cfg_serwera.firma_nip, source="cli", reason="zrzuty: dane JPK"),
         )
+        # Potwierdzenie pokazuje skrót pliku, który wysyłka porówna z dyskiem: plik zapisuje ta sama usługa co ekran.
+        polecenia.generuj_jpk_v7m(
+            cfg_serwera,
+            conn,
+            OKRES,
+            kontekst=Kontekst.nowy(entity_id=cfg_serwera.firma_nip, source="cli", reason="zrzuty: plik JPK_V7M"),
+        )
+        skrot = polecenia.skrot_jpk_wygenerowanego(
+            cfg_serwera,
+            conn,
+            OKRES,
+            rodzaj="JPK_V7M",
+            kontekst=Kontekst.nowy(entity_id=cfg_serwera.firma_nip, source="cli", reason="zrzuty: skrót JPK_V7M"),
+        )
     finally:
         conn.close()
     if metoda != "miesieczna":
         raise RuntimeError(f"Zrzut potwierdzenia wysyłki za {OKRES} obsługuje metodę miesięczną, profil daje {metoda!r}.")
     dialog = PotwierdzenieWysylkiJPKDialog(
-        OKRES, dane, stan.ksef_srodowisko, parent=okno, forma_prawna=cfg_serwera.forma_prawna, rodzaj="JPK_V7M"
+        OKRES, dane, stan.ksef_srodowisko, parent=okno, forma_prawna=cfg_serwera.forma_prawna, rodzaj="JPK_V7M", skrot=skrot
     )
     dialog.show()
     _mieli(30)

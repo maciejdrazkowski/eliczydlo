@@ -391,6 +391,8 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.estonski:WynikCit8E",
     "eliczydlo.uslugi.estonski:WynikPodstawy",
     "eliczydlo.uslugi.estonski:Zawiadomienie",
+    "eliczydlo.uslugi.formularz_faktury:PozycjaPropozycji",
+    "eliczydlo.uslugi.formularz_faktury:PropozycjaFaktury",
     "eliczydlo.uslugi.ksiegi_dokumenty:RuchZaliczkiZWyciagu",
     "eliczydlo.uslugi.przeksztalcenie:StanPrzeksztalcenia",
     "eliczydlo.uslugi.przeksztalcenie:WynikKorekty",

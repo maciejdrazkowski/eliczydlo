@@ -22,8 +22,6 @@ decyduje, jak je pokazać.
 from __future__ import annotations
 
 import calendar
-import hashlib
-import json
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -54,6 +52,7 @@ from eliczydlo.ksiegi import osoba as ksiegi_osoba
 from eliczydlo.ksiegi import obroty_salda as ksiegi_obroty_salda
 from eliczydlo.ksiegi import plan_kont as ksiegi_plan_kont
 from eliczydlo.ksiegi import polityka as ksiegi_polityka
+from eliczydlo.ksiegi import reguly_konta as ksiegi_reguly_konta
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.ksiegi import wycena_zobowiazan as ksiegi_wycena
 from eliczydlo.ksiegi import sprawozdanie as ksiegi_sprawozdanie
@@ -86,6 +85,7 @@ from eliczydlo.ksiegi.polityka import (
 from eliczydlo.ksiegi.sprawozdanie import DaneProgow, Sprawozdanie, WierszSprawozdania
 from eliczydlo.ksiegi.zamkniecie import WynikZamknieciaOkresu
 from eliczydlo.kpir import kst as kpir_kst
+from eliczydlo.kpir.reguly import znormalizuj_nip
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.kursy.nbp import WynikKursu, przelicz_na_zlote
 from eliczydlo.place import kartoteka as place_kartoteka
@@ -100,7 +100,10 @@ from eliczydlo.ksiegi.rozrachunki import (
     ZgodnoscZKsiega,
     zapis_z_dekretu_storna,
 )
+from eliczydlo.rejestr_vat.model import PodstawaCzesciowego, PrawoDoOdliczenia
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+from eliczydlo.uslugi import plan_zmiany
+from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -132,7 +135,10 @@ __all__ = [
     "ZgodnoscZKsiega",
     "cofnij_rozliczenie",
     "dodaj_konto",
+    "dodaj_regule_konta",
     "dekrety_okresu",
+    "pobierz_reguly_konta",
+    "usun_regule_konta",
     "eksportuj_ksiege_glowna",
     "eksportuj_sprawozdanie",
     "eksportuj_zestawienie",
@@ -510,6 +516,86 @@ def dodaj_konto(
             obowiazuje_od=obowiazuje_od,
             znacznik_jpk_kr=znacznik_jpk_kr,
         )
+
+
+def dodaj_regule_konta(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    sprzedawca_nip: str,
+    konto_numer: str,
+    prawo: PrawoDoOdliczenia,
+    proporcja: Decimal | None = None,
+    podstawa: PodstawaCzesciowego | None = None,
+) -> int:
+    """Zapisuje regułę konta kosztu zakupu spółki. Reguła podpowiada przy dekretacji i nigdy nie księguje sama."""
+    uslugi_ksiegi_dokumenty.wymagaj_ksiegi_handlowe(cfg)
+    # Spółka bez prawa do odliczenia (zwolnienie, brak rejestracji VAT) może mieć tylko „brak”: reguła z
+    # odliczeniem podpowiadałaby VAT wbrew art. 88 ust. 4 ustawy o VAT. Status bierze się z dnia dzisiejszego.
+    if prawo != "brak" and uslugi_zwolnienie_vat.prawo_domyslne_zakupu(cfg, conn, _dzis()) == "brak":
+        raise KsiegiError(
+            "Spółka nie ma prawa do odliczenia VAT (zwolnienie albo brak rejestracji), więc reguła konta może "
+            "mieć tylko prawo „brak”.",
+            kod="ksiegi.regula_konta_odliczenie",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        regula_id = ksiegi_reguly_konta.wstaw(
+            conn,
+            sprzedawca_nip=sprzedawca_nip,
+            konto_numer=konto_numer,
+            prawo=prawo,
+            proporcja=proporcja,
+            podstawa=podstawa,
+            dzien=_dzis(),
+        )
+        core_dziennik.zapisz(
+            conn,
+            operacja="regula_konta_zakupu_dodana",
+            encja="regula_konta_zakupu",
+            encja_id=regula_id,
+            dane_po={
+                "sprzedawca_nip": znormalizuj_nip(sprzedawca_nip),
+                "konto_numer": konto_numer,
+                "prawo_do_odliczenia": prawo,
+                "proporcja": None if proporcja is None else str(proporcja),
+                "podstawa_czesciowego": podstawa,
+            },
+        )
+    return regula_id
+
+
+def usun_regule_konta(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, regula_id: int
+) -> None:
+    """Usuwa regułę konta kosztu zakupu; dziennik zostaje z jej stanem sprzed usunięcia."""
+    uslugi_ksiegi_dokumenty.wymagaj_ksiegi_handlowe(cfg)
+    with operacja(conn, kontekst), transakcja(conn):
+        przed = next(
+            (r for r in ksiegi_reguly_konta.reguly(conn).values() if r.id == regula_id), None
+        )
+        ksiegi_reguly_konta.usun(conn, regula_id)
+        core_dziennik.zapisz(
+            conn,
+            operacja="regula_konta_zakupu_usunieta",
+            encja="regula_konta_zakupu",
+            encja_id=regula_id,
+            dane_przed=None if przed is None else {
+                "sprzedawca_nip": przed.sprzedawca_nip,
+                "konto_numer": przed.konto_numer,
+                "prawo_do_odliczenia": przed.prawo,
+                "proporcja": None if przed.proporcja is None else str(przed.proporcja),
+                "podstawa_czesciowego": przed.podstawa,
+            },
+        )
+
+
+def pobierz_reguly_konta(
+    cfg: Konfiguracja, conn: sqlite3.Connection
+) -> list[ksiegi_reguly_konta.RegulaKonta]:
+    """Zapisane reguły konta kosztu zakupu spółki po NIP sprzedawcy. Odczyt; poza spółką odmowa bramy."""
+    uslugi_ksiegi_dokumenty.wymagaj_ksiegi_handlowe(cfg)
+    return list(ksiegi_reguly_konta.reguly(conn).values())
 
 
 def zamknij_konto(
@@ -2213,12 +2299,6 @@ def _dane_planu(
     }
 
 
-def _kod_planu(dane: dict[str, object]) -> str:
-    """Pierwsze 12 znaków sha256 z kanonicznego JSON planu: dwa podglądy tego samego stanu dają ten sam kod."""
-    kanoniczny = json.dumps(dane, sort_keys=True, ensure_ascii=False)
-    return hashlib.sha256(kanoniczny.encode("utf-8")).hexdigest()[:12]
-
-
 def _tekst_podgladu(
     srodek_trwaly_id: int,
     naped: str,
@@ -2322,7 +2402,7 @@ def _plan_naprawy_limitu(conn: sqlite3.Connection, *, srodek_trwaly_id: int) -> 
     naprawy, decyzje, zamkniete = _podzial_odpisow(przeglad)
     reczne = _reczne_w_planie(conn, naprawy, decyzje)
     dane = _dane_planu(srodek_trwaly_id, naped, emisja_co2, naprawy, decyzje, zamkniete, przeglad.bez_reguly, reczne)
-    kod = _kod_planu(dane)
+    kod = plan_zmiany.kod_planu(dane)
     tekst = _tekst_podgladu(
         srodek_trwaly_id, naped, emisja_co2, naprawy, decyzje, zamkniete, przeglad.bez_reguly, reczne, kod
     )
@@ -2343,6 +2423,29 @@ def plan_naprawy_limitu_samochodu(conn: sqlite3.Connection, *, srodek_trwaly_id:
     """Podgląd naprawy nkup z limitu odpisów samochodu. Nic nie zapisuje: napęd i emisję czyta z karty składnika,
     odpisy i ich nkup z ewidencji różnic. Zatwierdzenie przyjmuje kod tylko dla tego samego stanu."""
     return _plan_naprawy_limitu(conn, srodek_trwaly_id=srodek_trwaly_id)
+
+
+def samochod_osobowy_z_napedem(conn: sqlite3.Connection, srodek_trwaly_id: int) -> bool:
+    """Samochód osobowy z wpisanym napędem: tylko wtedy limit odpisu ma liczbową wartość. Czysty odczyt."""
+    if not _samochod_osobowy_do_naprawy(conn, srodek_trwaly_id):
+        return False
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT naped_samochodu FROM srodek_trwaly WHERE id = ?", (srodek_trwaly_id,)).fetchone()
+    return wiersz is not None and wiersz["naped_samochodu"] is not None
+
+
+def miesiace_nkup_do_naprawy(conn: sqlite3.Connection, *, okres_id: int) -> tuple[tuple[int, str], ...]:
+    """Odpisy samochodu osobowego z nkup do naprawy w okresie jako pary (składnik, miesiąc). Czysty odczyt: to te same
+    miesiące, które podgląd naprawy pokazuje do naprawy programem. Decyzje człowieka i okresy zamknięte są poza listą,
+    bo programem się ich nie naprawi."""
+    wynik: list[tuple[int, str]] = []
+    ids = [int(r[0]) for r in conn.execute("SELECT id FROM srodek_trwaly WHERE naped_samochodu IS NOT NULL ORDER BY id")]
+    for srodek_trwaly_id in ids:
+        if not _samochod_osobowy_do_naprawy(conn, srodek_trwaly_id):
+            continue
+        plan = _plan_naprawy_limitu(conn, srodek_trwaly_id=srodek_trwaly_id)
+        wynik.extend((srodek_trwaly_id, o.miesiac) for o in plan.naprawy if o.okres_id == okres_id)
+    return tuple(wynik)
 
 
 def zatwierdz_naprawe_limitu_samochodu(
@@ -2538,7 +2641,10 @@ def zamknij_okres(
     `uslugi.kpir.zamknij_miesiac_i_eksportuj` jest jedyną drogą do
     zamknięcia miesiąca KPiR. Sama nieodwracalność stoi jednak niżej, w
     wyzwalaczach migracji 0036: warstwa usług pilnuje koperty i
-    kolejności, nie granicy."""
+    kolejności, nie granicy.
+
+    Odmawia też, gdy nkup z limitu samochodu w okresie nie jest naprawiony: pieczęć odcina okres, więc
+    podatek liczony z tego nkup zostałby na zawsze. Komunikat jest ten sam co przy liczeniu CIT."""
     with operacja(conn, kontekst):
         okres = ksiegi_model.okres_po_id(conn, okres_id)
         if _dzis() <= okres.data_do:
@@ -2547,6 +2653,10 @@ def zamknij_okres(
                 "kończący rok obrotowy (art. 12 ust. 2 ustawy o rachunkowości), a zamknięcia nie da się cofnąć.",
                 kod="ksiegi.okres_trwa",
             )
+        # Import w ciele funkcji: `uslugi.cit` ciągnie ten moduł przez łańcuch importów.
+        from eliczydlo.uslugi import cit as uslugi_cit
+
+        uslugi_cit.wymagaj_aktualnego_nkup_limitu(conn, okres_id=okres_id, do_miesiaca=None)
         _wymagaj_kompletnych_ksiag(conn, okres)
         return ksiegi_zamkniecie.zamknij_okres(conn, okres_id=okres_id)
 
@@ -2567,6 +2677,9 @@ def wyjscie_bez_xml_zakupu(conn: sqlite3.Connection, faktura: ksef_widok.WierszF
     Korekta zaliczki (KOR_ZAL) nie ma dekretu, więc idzie drogą ręczną."""
     if faktura.rodzaj_faktury == "KOR_ZAL":
         return f"{PRZYWROC_XML_ZAKUPU}, potem: {uslugi_ksiegi_dokumenty.droga_korekty_zaliczki(conn, faktura.id)}"
+    if faktura.rodzaj_faktury == "ZAL":
+        # Zaliczka nie ma dnia wykonania ani kosztu, więc jej dekret idzie na konto zaliczek, nie na konto kosztu.
+        return f"{PRZYWROC_XML_ZAKUPU}, potem zadekretuj `ksiegi dekret zakup --faktura-id {faktura.id} --konto-zaliczek KONTO`"
     return (
         f"{PRZYWROC_XML_ZAKUPU}, potem zadekretuj `ksiegi dekret zakup --faktura-id {faktura.id}`. "
         "Gdy takiej kopii nie ma: "

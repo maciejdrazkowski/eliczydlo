@@ -253,17 +253,10 @@ def separator(poziomy: bool = True) -> QFrame:
 def naglowek_ekranu(tekst: str = "", parent: QWidget | None = None) -> QLabel:
     """Tytuł ekranu — JEDEN krój z arkusza zamiast `<h2>` w 32 plikach.
 
-    Wcześniej każdy ekran budował swój tytuł tak:
-
-        self._naglowek = QLabel("<h2>Centrum systemu — Backup</h2>")
-
-    czyli przez tekst bogaty. `<h2>` bierze stopień pisma z reguł Qt dla
-    HTML — mnożnik domyślnego kroju aplikacji — a nie z `ROZMIAR_TYTUL`.
-    Tytuły ekranów były więc jedynym napisem w programie, którego wielkość
-    NIE przychodziła z tokenów: zmiana `ROZMIAR_TYTUL` w `styl.py` nie
-    ruszała ich ani o piksel, a zmiana kroju systemu ruszała wszystkie
-    naraz. Do tego `<h2>` dokłada własne marginesy akapitu, przez co
-    tytuł stał w innym rytmie niż reszta ekranu.
+    Nie buduj tytułu jako `QLabel("<h2>…</h2>")`. Tekst bogaty bierze stopień
+    pisma z reguł Qt dla HTML (mnożnik kroju aplikacji), a nie z tokenu
+    `ROZMIAR_TYTULU_EKRANU`, i dokłada własne marginesy akapitu. Tytuł ma wtedy
+    dwa źródła rozmiaru zamiast jednego.
 
     Ta funkcja daje zwykłą etykietę z rolą `tytul-ekranu`, więc stopień,
     grubość i kolor biorą się z `styl.qss`. Ekrany, które tytuł ZMIENIAJĄ
@@ -287,8 +280,8 @@ def podtytul_ekranu(tekst: str = "", parent: QWidget | None = None) -> QLabel:
 
     Para do `naglowek_ekranu` i z tych samych powodów: rola zamiast
     znaczników, tekst zwykły zamiast zgadywania formatu. Pod tytułem
-    (`ROZMIAR_TYTUL`) stoi szara linia w stopniu bazowym; etykieta BEZ
-    ROLI wyglądałaby tak, jak akurat odziedziczyła.
+    (`ROZMIAR_TYTULU_EKRANU`) stoi szara linia w stopniu bazowym
+    (`ROZMIAR_BAZOWY`); etykieta BEZ ROLI wyglądałaby tak, jak akurat odziedziczyła.
 
     Podtytuł jest OPCJONALNY i domyślnie GO NIE MA. Ekran, który nie ma
     nic do dodania ponad tytuł, nie ma obowiązku wymyślać zdania: puste
@@ -1793,7 +1786,7 @@ class StatusSynchronizacji(EtykietaElidowana):
 
     Ten komponent jest plakietką z
     własnym, barwionym tłem, i to jest różnica funkcjonalna, nie ozdobna:
-    napis wysoki na `ROZMIAR_DROBNY` (12 px) w pasku pełnym innych napisów
+    napis wysoki na `ROZMIAR_DROBNY` (13 px) w pasku pełnym innych napisów
     ginie, plakietka wysoka na `WYSOKOSC_PIGULKI` (30 px) nie ginie.
     Kształt daje arkusz (`QLabel[rola="status"]`), ten moduł go nie zna.
 
