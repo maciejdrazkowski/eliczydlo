@@ -1784,14 +1784,16 @@ def test_korekta_dla_pracodawcy_bez_zgody_9a_odmawia_przed_numerem_a_ze_zgoda_ks
     )
     faktur_przed = _liczba_faktur(conn)
 
+    # Obniżka podstawy idzie TypKorekty=2 (skutek w okresie przesłania, art. 29a ust. 13): z TypKorekty=1 program odmawia
+    # wcześniej, w `przygotuj_korekte`, zanim dojdzie do zgody art. 9a.
     with pytest.raises(stop_9a.PodatkiError):
         _koryguj(cfg_pracodawca, conn, ksef, numer_korygowanej="FV/2026/1", nowe_netto={1: Decimal("9000.00")},
-                 data_wystawienia=date(2026, 10, 19))
+                 data_wystawienia=date(2026, 10, 19), typ_korekty=2)
     assert _liczba_faktur(conn) == faktur_przed
     assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy WHERE seria = 'FK'").fetchone()[0] == 0
 
     kor = _koryguj(cfg_pracodawca, conn, ksef, numer_korygowanej="FV/2026/1", nowe_netto={1: Decimal("9000.00")},
-                   data_wystawienia=date(2026, 10, 19), potwierdzono_9a=True)
+                   data_wystawienia=date(2026, 10, 19), typ_korekty=2, potwierdzono_9a=True)
     assert kor.wystawienie.numer == "FK/2026/1"
     assert conn.execute(
         "SELECT potwierdzono_9a FROM faktura_sprzedazy WHERE id = ?", (kor.wystawienie.faktura_id,)
