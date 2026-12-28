@@ -5176,7 +5176,7 @@ def test_wplata_zaliczki_z_wyciagu_pomijana_z_numerem_dekretu_bez_drugiego_dekre
         konta={"srodki_pieniezne": "130"},
     )
     dekret_wplaty = wynik.dekrety_dodatkowe[0]
-    pozycja_id = _wstaw_pozycje_wyciagu(conn, faktura_id=wynik.faktura_id, kwota="1230.00")
+    pozycja_id = _wstaw_pozycje_wyciagu(conn, faktura_id=wynik.wystawienie.faktura_id, kwota="1230.00")
     dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
 
     domkniecie = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(
