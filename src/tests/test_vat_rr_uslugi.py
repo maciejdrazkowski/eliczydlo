@@ -1350,3 +1350,15 @@ def test_zaplata_po_roku_eksportuje_dziennik_zdarzen_raz(cfg, conn, monkeypatch)
     )
 
     assert len(wywolania) == 1
+
+
+def test_cena_z_kropka_jako_tysiace_odmawia_a_z_przecinkiem_daje_tysiac_zl(cfg, conn):
+    # „1.000” można czytać jako tysiąc albo jako jeden złoty, więc program odmawia przed numerem. Zapis „1000,00”
+    # przy ilości 2 daje 2000,00 zł netto. Przed poprawką „1.000” przechodziło jako 1 zł i dawało 2,00 zł.
+    rolnik_id = _rolnik(conn)
+    with pytest.raises(NieprawidloweDaneError, match="dwa sposoby"):
+        _wystaw(cfg, conn, rolnik_id, ilosc="2", cena="1.000")
+    assert conn.execute("SELECT COUNT(*) FROM faktura_rr").fetchone()[0] == 0
+
+    wynik = _wystaw(cfg, conn, rolnik_id, ilosc="2", cena="1000,00")
+    assert wynik.wartosc_netto == Decimal("2000.00")
