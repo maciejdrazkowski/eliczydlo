@@ -921,6 +921,31 @@ def test_rezydencja_nierezydenta_zapisuje_wiersz_i_pokazuje_ift_w_zestawieniu(kl
     assert "kwota 10000 zł" in widoczny and "podatek 1900 zł" in widoczny
 
 
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_ponowny_zapis_bez_dat_nie_kasuje_certyfikatu(klient, konto, csrf_sesji, ustawienia):
+    """Ten sam odbiorca, osoba i kraj DE, drugi zapis bez dat. Certyfikat z pierwszego zapisu
+    (2026-01-10 do 2027-01-09) zostaje w bazie, a komunikat podaje go wprost.
+    Przed poprawką daty kasowały się do NULL, a komunikat nie wspominał o certyfikacie."""
+    _post(
+        klient,
+        csrf_sesji,
+        "/rezydencja/zapisz",
+        odbiorca="Wspólnik Drugi",
+        osoba="fizyczna",
+        kraj="DE",
+        cert_data="2026-01-10",
+        cert_wazny_do="2027-01-09",
+    )
+    odp = _post(klient, csrf_sesji, "/rezydencja/zapisz", odbiorca="Wspólnik Drugi", osoba="fizyczna", kraj="DE")
+
+    assert odp.status_code == 200, odp.text
+    assert "komunikat-blad" not in odp.text
+    assert wiersze(ustawienia, "SELECT cert_data, cert_wazny_do FROM rezydencja_odbiorcy") == [
+        ("2026-01-10", "2027-01-09")
+    ]
+    assert "certyfikat od 2026-01-10 do 2027-01-09" in tekst_widoczny(odp.text)
+
+
 @pokrywa_mutacje("zapisz_rezydencje_odbiorcy")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_rezydencja_odrzuca_numer_kartoteki_bez_liczby(klient, konto, csrf_sesji, ustawienia):
