@@ -461,3 +461,39 @@ def test_wydruk_pit36_w_trybie_zdalnym_pobiera_sie_z_serwera(
     qtbot.waitUntil(lambda: len(otwarte) == 1, timeout=10000)
     assert Path(otwarte[0]).read_bytes() == plik.read_bytes()
     assert watek.lacze.pobrania_plikow == [str(plik)]
+
+
+def test_dziecko_pelnoletnie_uczace_sie_zapisuje_odpowiedz_z_okna(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+):
+    """Dialog ulgi z dzieckiem urodzonym 15.07.2001, 7 miesięcy (styczeń–lipiec 2026, do 25. urodzin), odpowiedź
+    „pkt 3” w polu `pelnoletnie_ust6`. Oczekiwane: jeden wiersz z wartością 3 w bazie, zgodnie z CHECK migracji 0508
+    (0, 2, 3). Ręcznie: 92,67 zł × 7 miesięcy = 648,69 zł, ale w tym teście kwota nie jest sprawdzana, tylko zapis.
+    Przed zmianą dialog nie miał pola `pelnoletnie_ust6`, więc `_wypelnij` rzucał KeyError i test nie dochodził
+    do zapisu."""
+    cfg, watek, ekran = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_xml_pit36
+    _dialog_ulgi(
+        monkeypatch,
+        "dziecko",
+        {
+            "imie": "Anna",
+            "nazwisko": "Testowa",
+            "data_urodzenia": "2001-07-15",
+            "pesel": "",
+            "miesiace": "7",
+            "odlicza": "podatnik",
+            "pelnoletnie_ust6": "pkt3",
+        },
+    )
+
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy,
+        timeout=10000,
+        check_params_cb=lambda id_p, _w: id_p == "podatki_pit36_ulga_dodaj",
+    ):
+        panel._przycisk_ulga_dodaj.click()
+    qtbot.waitUntil(lambda: panel._tabela_ulg.rowCount() == 1, timeout=10000)
+
+    assert _zapytaj(cfg, "SELECT pelnoletnie_ust6 FROM zeznanie_pit36_dziecko") == [(3,)]
