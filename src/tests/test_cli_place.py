@@ -1074,7 +1074,7 @@ def test_skoryguj_pusty_kod_czysci_kod_tytulu_przez_cli(repo, monkeypatch):
     ) == 0
 
     assert _uruchom(
-        repo, "place", "umowa", "skoryguj", "--id", "1",
+        repo, "place", "umowa", "skoryguj", "--id", "1", "--do", "2026-06-30",
         "--oswiadczenie", "student_do_26", "--oswiadczenie-data", "2026-01-01", "--kod", "",
     ) == 0
     assert _zapytaj(repo, "SELECT kod_tytulu FROM umowa_placowa WHERE id = 1")[0][0] is None

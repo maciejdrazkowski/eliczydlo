@@ -841,6 +841,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "koryguj_fakture"),
         (_MODUL_ADAPTERA, "zaksieguj_wykonanie_zaliczki"),
         (_MODUL_ADAPTERA, "generuj_jpk_v7m"),
+        # `jpk uzgodnij`: CLI woła adapter wprost; odmowa księgi podatkowej (spółka z o.o.) jest w adapterze przed uzgodnieniem.
+        (_MODUL_ADAPTERA, "uzgodnij_kpir_jpk"),
         (_MODUL_ADAPTERA, "wpisz_pojazd_vat"),
         (_MODUL_ADAPTERA, "uzupelnij_zrodlo_proporcji_vat"),
         (_MODUL_ADAPTERA, "uzupelnij_mk_zakupu_vat"),
