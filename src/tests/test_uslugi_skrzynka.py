@@ -34,6 +34,7 @@ import pytest
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import decyzje_organu
@@ -1059,13 +1060,14 @@ def test_rozliczenie_roczne_w_skrzynce_pyta_o_rok_zakonczony(cfg: Konfiguracja, 
     assert wywolania == [2026, 2025, 2025]
 
 
-def test_zablokowany_grudzien_widac_w_styczniu_bez_wybranego_okresu(
+def test_zablokowany_grudzien_widac_w_styczniu_bez_okresu_i_przy_biezacym_okresie(
     cfg: Konfiguracja, conn: sqlite3.Connection, monkeypatch
 ):
     """Atrapa wyniku `stan_miesiaca`: grudzień 2026 ma problem blokujący (np. faktura bez wpisu), styczeń nic.
-    Z 10.01.2027 bez wybranego okresu problem grudnia musi być na liście z miesiącem w tytule. Przy jawnie
-    wybranym stycznia już nie, bo ekran pokazuje wtedy tylko ten miesiąc. Problem w grudniu, już zamkniętym,
-    byłby pominięty; tu grudzień jest otwarty (brak wpisu w `zamkniecie_miesiaca`)."""
+    Z 10.01.2027 problem grudnia musi być na liście z miesiącem w tytule, zarówno bez okresu, jak przy jawnie
+    podanym styczniu (bieżącym miesiącu): strona, okno i usługa mają pokazać tę samą listę. Luty wybrany
+    w styczniu pokazuje tylko swoje problemy. Problem w grudniu, już zamkniętym, byłby pominięty; tu grudzień
+    jest otwarty (brak wpisu w `zamkniecie_miesiaca`)."""
 
     def problemy(_cfg, _conn, okres: str, *, z_brakami_konfiguracji: bool = True):
         if okres != "2026-12":
@@ -1094,7 +1096,19 @@ def test_zablokowany_grudzien_widac_w_styczniu_bez_wybranego_okresu(
     assert widoczne[0].kategoria == "Zablokowane"
 
     jawna = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 10), okres="2027-01")
-    assert not [p for p in jawna.pozycje if p.identyfikator == "problem:2026-12:faktura-bez-wpisu"]
+    assert [p.identyfikator for p in jawna.pozycje] == [p.identyfikator for p in domyslna.pozycje]
+    assert [p.tytul for p in jawna.pozycje] == [p.tytul for p in domyslna.pozycje]
+
+    luty = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 10), okres="2027-02")
+    assert not [p for p in luty.pozycje if p.identyfikator == "problem:2026-12:faktura-bez-wpisu"]
+
+    # Okno woła adapter z pustym polem okresu, strona z `?okres=` bieżącego miesiąca: to samo wywołanie usługi.
+    monkeypatch.setattr(skrzynka, "_dzis", lambda: date(2027, 1, 10))
+    z_pustym_okresem = polecenia.pobierz_skrzynke_pracy(cfg, conn, "", kontekst=kontekst_testowy())
+    z_biezacym_okresem = polecenia.pobierz_skrzynke_pracy(cfg, conn, "2027-01", kontekst=kontekst_testowy())
+    lista = [p.identyfikator for p in domyslna.pozycje]
+    assert [p.identyfikator for p in z_pustym_okresem.pozycje] == lista
+    assert [p.identyfikator for p in z_biezacym_okresem.pozycje] == lista
 
 
 def test_grudzien_gotowy_do_zamkniecia_zostaje_w_zatwierdzeniu_w_styczniu(
