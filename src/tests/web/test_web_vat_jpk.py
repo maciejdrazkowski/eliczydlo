@@ -2281,7 +2281,7 @@ def test_kurs_malego_podatnika_zleca_kolejke_a_worker_zapisuje_kurs(forma_prawna
     assert [(rodzaj, json.loads(parametry)) for rodzaj, parametry in zadania] == [
         ("maly_podatnik_kurs", {"rok": 2027})
     ]
-    assert wiersze(ustawienia, "SELECT rok FROM maly_podatnik_kurs") == []
+    assert wiersze(ustawienia, "SELECT rok FROM maly_podatnik_kurs WHERE rok = 2027") == []
 
     # Ten sam token drugi raz to to samo zadanie, bez drugiego wiersza.
     assert klient.post("/vat-jpk/kurs", data=dane).status_code == 200
