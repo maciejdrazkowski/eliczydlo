@@ -844,6 +844,17 @@ def odmow_bez_rodzaju(
         )
 
 
+def lata_pozycji_zaliczki_skali(conn: sqlite3.Connection) -> set[int]:
+    """Lata zatwierdzonych list z pozycją wchodzącą do PIT-4R (zaliczka skali, bez zleceń z ryczałtem 12 %).
+    Rok z listą z wypłatą, która nie ma takiej pozycji, nie ma PIT-4R do wykazania."""
+    wiersze = conn.execute(
+        "SELECT DISTINCT substr(l.data_wyplaty, 1, 4) "
+        "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        f"WHERE l.status = 'zatwierdzona' AND {SQL_ZALICZKA_SKALI}"
+    ).fetchall()
+    return {int(rok) for (rok,) in wiersze}
+
+
 def zaliczki_pit4_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, Decimal]:
     """Suma zaliczek PIT z ZATWIERDZONYCH list za każdy miesiąc wypłaty ('RRRR-MM'),
     tylko miesiące, w których ta suma jest dodatnia.

@@ -63,6 +63,7 @@ def obroty_salda(request: Request, okres_id: str = "") -> Response:
         okres = f"{dane.okres_nazwa} (na dzień {dane.na_dzien})" if dane.okres_nazwa else ""
         liczba_kont = len(dane.wiersze)
         zgadza_sie = dane.zgadza_sie
+        ostrzezenie = dane.ostrzezenie
     return strona_ekranu(
         request,
         kon,
@@ -73,6 +74,7 @@ def obroty_salda(request: Request, okres_id: str = "") -> Response:
             "okres": okres,
             "liczba_kont": liczba_kont,
             "zgadza_sie": zgadza_sie,
+            "ostrzezenie": ostrzezenie,
             "okresy": [{"id": str(o.okres_id), "etykieta": o.etykieta} for o in okresy],
             "okres_wybrany": "" if dane.okres_id is None else str(dane.okres_id),
             "tokeny_wydrukow": {"csv": operacje.nowy_token(), "ksiega": operacje.nowy_token()},

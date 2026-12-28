@@ -19,6 +19,7 @@ from lxml import etree
 from eliczydlo.bledy import KonfiguracjaError, PodatkiError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import osoba
 from eliczydlo.podatki import cit8_odpowiedzi, wplaty
 from eliczydlo.podatki.wzory_cit8 import wzor_dla_roku
@@ -26,6 +27,8 @@ from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import cit8 as uslugi_cit8
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.uslugi.ksiegi import PozycjaBilansuOtwarcia, PozycjaDekretu
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, potwierdz_stawke_cit_testowo
 
@@ -53,27 +56,34 @@ def _cfg(katalog: Path, *, adres: dict[str, str] | None = None):
     return dataclasses.replace(cfg, dane_surowe={**cfg.dane_surowe, "firma": firma, "jpk": jpk})
 
 
-def _zaloz_spolke_2026(tmp_path: Path, status_podatnika: str):
+def _zaloz_spolke_2026(
+    tmp_path: Path,
+    status_podatnika: str,
+    *,
+    start: date = _START,
+    koniec: date = _KONIEC,
+    uchwala: date = date(2025, 12, 15),
+):
     wynik = inicjacja.zaloz_podmiot(
         tmp_path / "spolka",
         kontekst=kontekst_testowy("założenie spółki"),
         nip=NIP_TESTOWY,
         nazwa="Testowa sp. z o.o.",
-        data_rozpoczecia=_START,
+        data_rozpoczecia=start,
         forma_prawna="sp_zoo",
     )
     conn = db.polacz(wynik.sciezka_bazy)
     kontekst = kontekst_testowy("przygotowanie ksiąg")
     okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
-        conn, kontekst=kontekst, nazwa="2026", data_od=_START, data_do=_KONIEC
+        conn, kontekst=kontekst, nazwa=str(koniec.year), data_od=start, data_do=koniec
     )
-    osoba.ustal(conn, nazwa="Anna Testowa", od=_START)
-    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
+    osoba.ustal(conn, nazwa="Anna Testowa", od=start)
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=start)
     uslugi_ksiegi.ustal_polityke_rachunkowosci(
         conn,
         kontekst=kontekst_testowy("polityka rachunkowości"),
-        obowiazuje_od=_START,
-        uchwala_data=date(2025, 12, 15),
+        obowiazuje_od=start,
+        uchwala_data=uchwala,
         uchwala_oznaczenie="Uchwała nr 1/2026 Zgromadzenia Wspólników",
         zalacznik_sprawozdania="5",
         wariant_rzis="porownawczy",
@@ -118,7 +128,7 @@ def _zaloz_spolke_2026(tmp_path: Path, status_podatnika: str):
     uslugi_cit.ustal_profil(
         conn,
         kontekst=kontekst_testowy("kartoteka CIT"),
-        obowiazuje_od=_START,
+        obowiazuje_od=start,
         status_podatnika=status_podatnika,
         czestotliwosc_zaliczek="miesieczna",
         podstawa="przychód 2026 poniżej limitu — protokół ZW nr 3/2026",
@@ -139,6 +149,15 @@ def _zaloz_spolke_2026(tmp_path: Path, status_podatnika: str):
 @pytest.fixture
 def spolka_2026(tmp_path: Path):
     conn, katalog = _zaloz_spolke_2026(tmp_path, "maly")
+    yield conn, katalog
+    conn.close()
+
+
+@pytest.fixture
+def spolka_lipiec_2025(tmp_path: Path):
+    conn, katalog = _zaloz_spolke_2026(
+        tmp_path, "maly", start=date(2025, 7, 1), koniec=date(2026, 6, 30), uchwala=date(2025, 6, 20)
+    )
     yield conn, katalog
     conn.close()
 
@@ -538,6 +557,86 @@ def test_pobranie_z_pasujacym_skrotem_odtwarza_ten_sam_plik(spolka_2026):
 
     assert odtworzony.sha256 == pierwszy.sha256
     assert hashlib.sha256(odtworzony.sciezka.read_bytes()).hexdigest() == pierwszy.sha256
+
+
+class _DzisSierpien2026(date):
+    """Zegar 10.08.2026: okres 1.07.2025–30.06.2026 już się skończył, a złożenie CIT-8 za 2025 jest odnotowane."""
+
+    @classmethod
+    def today(cls) -> _DzisSierpien2026:
+        return cls(2026, 8, 10)
+
+
+def _cel_zlozenia(xml: bytes) -> str:
+    root = etree.fromstring(xml)
+    ns = {"d": wzor_dla_roku(2026).przestrzen_nazw}
+    return root.xpath("//d:Naglowek/d:CelZlozenia", namespaces=ns)[0].text
+
+
+def test_ponowny_eksport_po_zlozeniu_cit8_jest_korekta(spolka_2026, monkeypatch):
+    # Okres 2026 kończy się 31.12.2026, zegar stoi po końcu roku. Pierwszy XML to złożenie pierwotne (kod 1).
+    # Po odnotowaniu złożenia CIT-8 za 2026 ponowny eksport to korekta (kod 2). `buduj_xml` waliduje XSD,
+    # więc eksport z kodem 2 przechodzi tylko wtedy, gdy schemat go przyjmuje.
+    conn, katalog = spolka_2026
+    cfg = _cfg(katalog)
+    monkeypatch.setattr(uslugi_cit8, "date", _DzisPoKoncuRoku)
+    pierwszy = uslugi_cit8.eksport(cfg, conn, kontekst=kontekst_testowy("eksport CIT-8"), rok=2026)
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2027-03-02", okres="2026")
+
+    # Oba eksporty piszą do tego samego pliku `RRRR-cit8.xml`, więc kod pierwszego zapisu czytamy PRZED drugim eksportem.
+    cel_pierwszego_pliku = _cel_zlozenia(pierwszy.sciezka.read_bytes())
+    drugi = uslugi_cit8.eksport(cfg, conn, kontekst=kontekst_testowy("eksport CIT-8"), rok=2026, nadpisz=True)
+
+    assert cel_pierwszego_pliku == "1"
+    assert _cel_zlozenia(drugi.sciezka.read_bytes()) == "2"
+    assert (pierwszy.cel, drugi.cel) == ("1", "2")
+    assert "Cel złożenia: pierwotne" in uslugi_cit8.wydruk_kontrolny(pierwszy)
+    assert "Cel złożenia: korekta" in uslugi_cit8.wydruk_kontrolny(drugi)
+
+
+def test_zlozenie_cit8_z_rokiem_poczatku_okresu_przypisuje_sie_do_okresu(spolka_lipiec_2025, monkeypatch):
+    """Okres 1.07.2025–30.06.2026 ma w rejestrze złożeń rok początku 2025. Złożenie CIT-8 z okresem "2025"
+    przypisuje się do tego okresu (`okresy_zlozone`), a nie do roku końca 2026.
+
+    Eksport tego okresu za 2026 odmawia: wór CIT-8(35) za 2026 wymaga OkresOd >= 2026-01-01, a okres zaczyna się
+    2025-07-01. Program nie ma wór za 2025 r. (`WZORY` ma tylko 2026), więc plik nie powstaje. Test sprawdza przypisanie
+    i tę odmowę, nie kod celu, bo XML dla tego okresu nie może powstać na obecnym wzorze."""
+    conn, katalog = spolka_lipiec_2025
+    cfg = _cfg(katalog)
+    monkeypatch.setattr(uslugi_cit8, "date", _DzisSierpien2026)
+    okres_id = next(o.id for o in ksiegi_model.okresy(conn) if o.data_od == date(2025, 7, 1))
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2026-08-05", okres="2025")
+
+    assert okres_id in uslugi_skrzynka.okresy_zlozone(conn, zlozenia_model.WARUNEK_CIT8)
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit8.eksport(cfg, conn, kontekst=kontekst_testowy("eksport CIT-8"), rok=2026)
+    assert blad.value.kod == "podatki.zeznanie_niezgodne_z_schematem"
+    assert not (cfg.sciezka("eksport") / "2026-cit8.xml").exists()
+
+
+def test_cel_zlozenia_przed_walidacja_xsd_zalezy_od_odnotowanego_cit8(spolka_2026, monkeypatch):
+    """Kod celu pochodzi z `okresy_zlozone`, a nie z roku zapisu. Test przechwytuje `DaneCit8` tuż przed `buduj_xml`,
+    czyli przed walidacją XSD: wtedy widać wartość, którą program wpisałby do XML, także gdyby schemat ją odrzucił.
+
+    Okres 2026 (1.01–31.12.2026) ma wzór CIT-8(35), więc eksport idzie normalnie. Przed złożeniem cel „1”, po
+    złożeniu z okresem „2026” cel „2”. Stary kod (kod celu „1” na stałe) dałby „1” w obu przypadkach.
+    """
+    conn, katalog = spolka_2026
+    cfg = _cfg(katalog)
+    monkeypatch.setattr(uslugi_cit8, "date", _DzisPoKoncuRoku)
+    przechwycone: list[str] = []
+    prawdziwy = uslugi_cit8.cit8_xml.buduj_xml
+
+    def przechwytuj(dane, *, katalog_xsd):
+        przechwycone.append(dane.cel_zlozenia)
+        return prawdziwy(dane, katalog_xsd=katalog_xsd)
+
+    monkeypatch.setattr(uslugi_cit8.cit8_xml, "buduj_xml", przechwytuj)
+    uslugi_cit8.eksport(cfg, conn, kontekst=kontekst_testowy("eksport CIT-8"), rok=2026)
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2027-03-02", okres="2026")
+    uslugi_cit8.eksport(cfg, conn, kontekst=kontekst_testowy("eksport CIT-8"), rok=2026, nadpisz=True)
+
+    assert przechwycone == ["1", "2"]
 
 
 def test_odliczenie_straty_wieksze_od_dochodu_odmawia_bez_pliku(spolka_2026):

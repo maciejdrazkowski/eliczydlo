@@ -122,6 +122,8 @@ def test_bez_potwierdzonego_kursu_program_odmawia_i_nie_zgaduje(conn):
     with pytest.raises(PodatkiError) as blad:
         podatki_maly.limit_zl(conn, klucz=rejestr_regul.MALY_PODATNIK_PIT_EURO, rok=2027)
     assert blad.value.kod == "podatki.maly_podatnik_brak_kursu"
+    # Kurs wpisuje się też na ekranie VAT i JPK, więc odmowa ma go wskazać obok polecenia CLI.
+    assert "ekranie „VAT i JPK”" in str(blad.value)
 
 
 def test_kurs_z_innego_dnia_nie_zostaje_zapisany(conn):
@@ -285,6 +287,7 @@ def test_v7k_bez_ewidencji_za_rok_poprzedni_odmawia_przy_dzialalnosci_sprzed_rok
     with pytest.raises(PodatkiError) as blad:
         podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=2027, od_dzialalnosci=date(2025, 3, 1))
     assert blad.value.kod == "podatki.maly_podatnik_brak_ewidencji"
+    assert "ekranie „VAT i JPK”" in str(blad.value)
 
 
 def test_v7k_zero_z_ewidencja_przechodzi_przy_dzialalnosci_sprzed_roku(conn):
@@ -414,6 +417,20 @@ def test_zerowa_potwierdzenie_jest_jedno_na_rok_i_cofniecie_wraca_do_odmowy(conn
     with pytest.raises(PodatkiError) as drugie_cofniecie:
         uslugi_maly.cofnij_zerowa_sprzedaz(conn, kontekst=kontekst_testowy("cofnięcie 2026"), rok=2026)
     assert drugie_cofniecie.value.kod == "podatki.zerowa_sprzedaz_brak"
+
+
+@pytest.mark.parametrize("rok", [1999, 3000, 20266])
+def test_zerowa_sprzedaz_rok_poza_zakresem_odmawia_bez_wiersza(conn, rok):
+    """Literówka w roku (20266) albo rok poza 2000-2999. Przed poprawką pierwsze wywołanie
+    rzuca `sqlite3.IntegrityError` z CHECK migracji, a asercja `pytest.raises(PodatkiError)` pada na tym
+    wyjątku. Po poprawce: `PodatkiError` z kodem `podatki.zerowa_sprzedaz_rok`, bez wiersza i bez wpisu w dzienniku."""
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_maly.potwierdz_zerowa_sprzedaz(conn, kontekst=kontekst_testowy("zerowa sprzedaż"), rok=rok)
+    assert blad.value.kod == "podatki.zerowa_sprzedaz_rok"
+    assert conn.execute("SELECT COUNT(*) FROM zerowa_sprzedaz_vat").fetchone()[0] == 0
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = ?", ("zerowa_sprzedaz_vat_potwierdzona",)
+    ).fetchone()[0] == 0
 
 
 def test_zerowa_potwierdzenie_ma_znacznik_podmiotu_i_slad_w_dzienniku(conn):
