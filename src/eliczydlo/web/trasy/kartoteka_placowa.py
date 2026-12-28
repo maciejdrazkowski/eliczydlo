@@ -22,6 +22,7 @@ from typing import Any, TypeVar
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi.place import (
@@ -924,6 +925,13 @@ def zapisz_dane_osoby_strona(
     wczytano: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
+        # Dane wczytane dla innej osoby nie zapisują się pod ten PESEL: pusta pola wysłane z cudzym `wczytano`
+        # skasowałyby adresy tej osoby.
+        if wczytano.strip() and wczytano.strip() != pesel.strip():
+            raise NieprawidloweDaneError(
+                "Dane wczytano dla innego PESEL, wczytaj je ponownie", kod="place.dane_osoby"
+            )
+
         def pole(wartosc: str) -> str | None:
             # Formularz bez wczytanych danych wysyła puste pola: wtedy pustość zostawia zapis, a jawne czyszczenie
             # jest możliwe tylko po wczytaniu danych z kartoteki (pole `wczytano`).

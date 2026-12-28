@@ -1133,9 +1133,10 @@ class OknoGlowne(QMainWindow):
     # --- pobieranie danych (wątek roboczy) ---
 
     def _przelacz_ekran_nawigacji(self, indeks: int) -> None:
-        # Zwolnienie SME, korespondencja i kartoteka płacowa czytają dane wprost z bazy. Zapis w innym ekranie
-        # (np. faktura SME) albo w innym kliencie (kopia z serwera) zmienia ich listy, więc przy wejściu czytają
-        # je od nowa, a nie z chwili budowy okna. Umowy kartoteki idą też do panelu ZUS na tym samym ekranie.
+        # Zwolnienie SME, korespondencja, kartoteka płacowa, Księga, Kontrahenci, Podsumowanie miesiąca i postępowania
+        # czytają dane wprost z bazy. Zapis w innym ekranie (np. faktura SME) albo w innym kliencie (kopia z serwera)
+        # zmienia ich listy, więc przy wejściu czytają je od nowa, a nie z chwili budowy okna. Umowy kartoteki idą też
+        # do panelu ZUS na tym samym ekranie.
         self._stos_ekranow.setCurrentIndex(indeks)
         ekran = self._stos_ekranow.widget(indeks)
         if ekran in self._do_odswiezenia:
@@ -1150,12 +1151,24 @@ class OknoGlowne(QMainWindow):
             self._ekran_kartoteka_placowa.odswiez()
         elif ekran is self._ekran_postepowania_podatkowe:
             self._ekran_postepowania_podatkowe.odswiez()
+        elif ekran is self._ekran_kontrahenci:
+            self._ekran_kontrahenci.odswiez()
+        elif ekran is self._ekran_ksiega:
+            self._czytaj_ksiege()
+        elif self._ekran_podsumowanie_miesiaca is not None and ekran is self._ekran_podsumowanie_miesiaca:
+            self._ekran_podsumowanie_miesiaca.odswiez()
 
     def _kopia_odswiezona(self) -> None:
         """Kopia z serwera zastąpiła dane tego samego podmiotu. Ekrany się nie czyścą; każdy, który ma co
         czytać z kopii, robi to przez `PowlokaEkranu` (`na_odswiezenie_kopii`). Sygnał idzie przed odczytem pulpitu."""
         self.kontekst_powloki.kopia_odswiezona.emit()
         self._odswiez_dane()
+
+    def _czytaj_ksiege(self) -> None:
+        """Odczyt wierszy KPiR dla Księgi. Wołany z odświeżenia danych i przy wejściu na ekran Księgi.
+        Rok bierze się z nagłówka, tak jak reszta ekranów miesięcznych."""
+        if self._ekran_ksiega is not None:
+            self._zlec_ksiege(int(self._okres[:4]))
 
     def _odswiez_dane(self) -> None:
         rok = int(self._okres[:4])
@@ -1178,8 +1191,8 @@ class OknoGlowne(QMainWindow):
         # ale nie
         # ma prawa mieć w niej ani jednego wiersza; zlecenie kosztowałoby
         # turę kolejki, żeby nikomu niczego nie pokazać.
-        if self._ekran_ksiega is not None:
-            self._zlec_ksiege(rok)
+        self._czytaj_ksiege()
+        self._ekran_zamkniecia.odswiez()
         # Rok remanentów bierze się z nagłówka, nie z zegara: ekran dostaje go przy każdym odświeżeniu.
         # To samo odświeżenie wczytuje sekcję zakończenia działalności, która czyta stan z configu i bazy. Bez niego
         # zostaje napis „Wczytywanie stanu…” i wyszarzone przyciski, aż właściciel naciśnie „Pokaż” (C120#3).
@@ -1194,6 +1207,14 @@ class OknoGlowne(QMainWindow):
         self._ekran_sme.odswiez()
         self._ekran_korespondencja_urzedu.odswiez()
         self._ekran_postepowania_podatkowe.odswiez()
+        if self._ekran_podsumowanie_miesiaca is not None:
+            self._ekran_podsumowanie_miesiaca.odswiez()
+        if self._ekran_podatki is not None:
+            self._ekran_podatki.odswiez()
+        if self._ekran_ryczalt is not None:
+            self._ekran_ryczalt.odswiez()
+        if self._ekran_pit11_danina is not None:
+            self._ekran_pit11_danina.odswiez()
         # Ekrany ksiąg handlowych — istnieją wyłącznie na spółce, więc na
         # KPiR nie kosztują ani jednego zlecenia. Osobne warunki, a
         # nie pętla po krotce: `odswiez` jest tu metodą NIEZWIĄZANYCH

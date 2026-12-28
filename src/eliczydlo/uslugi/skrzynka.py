@@ -1151,7 +1151,7 @@ def _brak_dalszych_zaliczek(nazwa_okresu: str) -> _BrakTerminu:
     )
 
 
-def _okresy_zlozone(conn: sqlite3.Connection, warunek: str) -> frozenset[int]:
+def okresy_zlozone(conn: sqlite3.Connection, warunek: str) -> frozenset[int]:
     """Id okresów obrotowych, za które jest złożenie spełniające `warunek`.
 
     Rejestr złożeń trzyma tylko rok okresu (`RRRR`, rok początku). Gdy w tym roku jest jeden okres, każde złożenie
@@ -1189,7 +1189,7 @@ def _termin_zaliczki_cit(
     if zakonczone:
         poprzedni = max(zakonczone, key=lambda o: o.data_do)
         if not _spolka_ryczalt(conn, poprzedni.data_do):
-            zeznanie = poprzedni.id in _okresy_zlozone(conn, zlozenia_model.WARUNEK_CIT8)
+            zeznanie = poprzedni.id in okresy_zlozone(conn, zlozenia_model.WARUNEK_CIT8)
             termin, _ = _termin_zaliczki_okresu(
                 cfg, conn, poprzedni, dzisiaj, koniec, zeznanie_zlozone=zeznanie
             )
@@ -1693,8 +1693,8 @@ def _terminy_spolki(
 
     # Informację TPR składa się poza programem, więc pozycja dostaje ten sam dopisek co CIT-8
     # i naprawę „zlozenia dodaj” z rodzajem TPR i okresem. Złożona informacja znika z zestawu.
-    # Termin liczy się per okres, żeby złożenie dało się przypisać do okresu (`_okresy_zlozone`).
-    zlozone_tpr = _okresy_zlozone(conn, zlozenia_model.WARUNEK_TPR)
+    # Termin liczy się per okres, żeby złożenie dało się przypisać do okresu (`okresy_zlozone`).
+    zlozone_tpr = okresy_zlozone(conn, zlozenia_model.WARUNEK_TPR)
     for okres in okresy:
         if okres.id in zlozone_tpr:
             continue
@@ -1716,8 +1716,8 @@ def _terminy_spolki(
             braki.append(_BRAK_OKRESU)
     # Okres skrócony do wykreślenia kończy się przed terminem poprzedniego okresu, więc CIT-8 i
     # sprawozdanie poprzedniego okresu zostają w zestawie, dopóki ich termin nie minął.
-    zlozone_cit8 = _okresy_zlozone(conn, zlozenia_model.WARUNEK_CIT8)
-    zlozone_sprawozdania = _okresy_zlozone(conn, zlozenia_model.WARUNEK_SPRAWOZDANIE)
+    zlozone_cit8 = okresy_zlozone(conn, zlozenia_model.WARUNEK_CIT8)
+    zlozone_sprawozdania = okresy_zlozone(conn, zlozenia_model.WARUNEK_SPRAWOZDANIE)
     # Każdy zamknięty okres bez złożenia zostaje w zestawie. Gdy jego termin minął, pozycja wchodzi jako
     # „Po terminie”, bo `najblizsze` odrzuca daty przed dzisiaj (a skrócony okres nie zasłania poprzedniego).
     for zamkniety in [o for o in okresy if o.data_do < dzisiaj]:
@@ -6506,21 +6506,42 @@ def _pozycje_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkr
             *rv_nabycie.brakujace_wywozu(conn, dzisiaj),
             *rv_nabycie.brakujace_wywozu_przemieszczen(conn, dzisiaj),
         )
+        if not _korekta_wywozu_zlozona(conn, b)
     ) + _pozycje_korekt_ewidencji_wdt(conn)
 
 
-def _chwila_wpisu_dowodu(conn: sqlite3.Connection, numer: str) -> str | None:
-    """Chwila (UTC), w której dowód wywozu WEW `numer` wpisano do programu (dziennik `rejestr_vat.przemieszczenie.dowod`).
-    Brak wpisu to None: program nie zgaduje, kiedy dowód do niego trafił, więc pozycja zostaje."""
-    wiersz = conn.execute(
-        "SELECT d.ts FROM dziennik_zdarzen d "
-        "JOIN dowod_wywozu_przemieszczenia w ON w.id = d.encja_id "
-        "JOIN rejestr_vat_przemieszczenie p ON p.id = w.przemieszczenie_id "
-        "WHERE d.operacja = 'rejestr_vat.przemieszczenie.dowod' AND d.encja = 'dowod_wywozu_przemieszczenia' "
-        "AND p.dowod_sprzedazy = ? ORDER BY d.id DESC LIMIT 1",
-        (numer,),
-    ).fetchone()
-    return None if wiersz is None else str(wiersz[0])
+def _vat_ue_zlozona_po_wpisie(conn: sqlite3.Connection, okres: str, wpis: str) -> bool:
+    """Czy informacja VAT-UE za `okres` ma złożenie, które nie jest odrzucone i jest późniejsze niż wpis dowodu."""
+    return any(
+        _zlozono_po_wpisie(str(zlozono), wpis)
+        for (zlozono,) in conn.execute(
+            "SELECT z.zlozono FROM vat_ue_informacja AS i JOIN zlozenie AS z ON z.id = i.zlozenie_id "
+            "WHERE i.okres = ? AND z.status <> 'odrzucone'",
+            (okres,),
+        ).fetchall()
+    )
+
+
+def _korekta_wywozu_zlozona(conn: sqlite3.Connection, b: rv_nabycie.BrakWywozu) -> bool:
+    """Czy korekta wywozu jest już w urzędzie. Pozycja `korekta` znika, gdy po wpisie dowodu złożono JPK za okres
+    pliku, który ją niesie, a przy VAT-UE także VAT-UE za miesiąc powstania obowiązku. Korekta eksportu wykonywana
+    ręcznie znika dopiero przy złożeniu JPK za ten okres, które nie jest pierwszym złożeniem za ten okres. Bez wpisu
+    dowodu w dzienniku pozycja zostaje: program nie wie, czy plik go niesie."""
+    if b.rodzaj_pozycji != "korekta" or b.okres_korekty is None or b.chwila_wpisu_dowodu is None:
+        return False
+    wpis = b.chwila_wpisu_dowodu
+    zlozenia = [
+        str(zlozono)
+        for (zlozono,) in conn.execute(
+            f"SELECT zlozono FROM v_zlozenie WHERE ({zlozenia_model.WARUNEK_JPK} OR {zlozenia_model.WARUNEK_JPK_V7K}) "
+            "AND okres = ? AND status <> 'odrzucone' ORDER BY zlozono",
+            (b.okres_korekty,),
+        ).fetchall()
+    ]
+    kandydaci = zlozenia[1:] if b.kolejne_zlozenie else zlozenia
+    if not any(_zlozono_po_wpisie(z, wpis) for z in kandydaci):
+        return False
+    return not b.vat_ue or _vat_ue_zlozona_po_wpisie(conn, b.okres_korekty, wpis)
 
 
 def _zlozono_po_wpisie(zlozono: str, wpis: str) -> bool:
@@ -6537,7 +6558,7 @@ def _korekta_ewidencji_zlozona(conn: sqlite3.Connection, korekta: rv_nabycie.Kor
     idzie z chwilą WPISU dowodu w dzienniku, nie z datą otrzymania: plik wysłany po otrzymaniu, ale przed wpisem, dowodu nie
     niesie. Złożenie wpisane ręcznie z dniem wpisu dowodu nie zamyka pozycji, bo program nie wie, co było pierwsze.
     Bez wpisu w dzienniku pozycja zostaje."""
-    wpis = _chwila_wpisu_dowodu(conn, korekta.dowod_sprzedazy)
+    wpis = rv_nabycie.chwila_wpisu_dowodu_przemieszczenia(conn, korekta.dowod_sprzedazy)
     if wpis is None:
         return False
     wiersze = conn.execute(

@@ -1076,6 +1076,56 @@ def _id_osoby(ustawienia) -> int:
     return int(wiersze(ustawienia, "SELECT ubezpieczony_id FROM umowa_placowa")[0][0])
 
 
+@pokrywa_mutacje("zapisz_dane_zgloszenia_osoby")
+def test_dane_wczytane_dla_innej_osoby_nie_zapisuja_sie_i_nie_kasuja_adresow(
+    klient, konto, csrf_sesji, ustawienia
+):
+    """Dane wczytane dla osoby A nie zapisują się pod PESEL osoby B. Adresy B z kartoteki zostają: zapis odmawia
+    przed wpisem. Przed poprawką puste pola adresów wysłane z `wczytano` osoby A kasowały zamieszkanie i korespondencję B."""
+    _umowa(klient, csrf_sesji)
+    _umowa(klient, csrf_sesji, token=TOKEN + "b", pesel=PESEL_STUDENTKA)
+    adresy_b = {
+        **DANE_OSOBY,
+        "zamieszkanie_kod": "00-002",
+        "zamieszkanie_miejscowosc": "Testowo",
+        "zamieszkanie_gmina": "Gmina Testowa",
+        "zamieszkanie_ulica": "Zamieszkania",
+        "zamieszkanie_dom": "2",
+        "korespondencja_kod": "00-003",
+        "korespondencja_miejscowosc": "Testowo",
+        "korespondencja_ulica": "Korespondencyjna",
+        "korespondencja_dom": "3",
+    }
+    klient.post(
+        f"{URL}/dane-osoby",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "dane-b", "pesel": PESEL_STUDENTKA, **adresy_b},
+    )
+    adresy_przed = wiersze(
+        ustawienia,
+        "SELECT zamieszkanie_kod, zamieszkanie_ulica, korespondencja_kod, korespondencja_ulica "
+        "FROM ubezpieczony ORDER BY id DESC LIMIT 1",
+    )
+    assert all(adresy_przed[0]), "adresy osoby B nie zostały zapisane przed testem"
+
+    odp = klient.post(
+        f"{URL}/dane-osoby",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "dane-zla",
+            "pesel": PESEL_STUDENTKA,
+            "wczytano": PESEL,
+            **DANE_OSOBY,
+        },
+    )
+
+    assert "Dane wczytano dla innego PESEL, wczytaj je ponownie" in odp.text, odp.text
+    assert wiersze(
+        ustawienia,
+        "SELECT zamieszkanie_kod, zamieszkanie_ulica, korespondencja_kod, korespondencja_ulica "
+        "FROM ubezpieczony ORDER BY id DESC LIMIT 1",
+    ) == adresy_przed
+
+
 def _podstawa(klient, csrf, osoba_id, token=TOKEN + "pe", **zmiany):
     dane = {
         "csrf": csrf,

@@ -501,6 +501,26 @@ def test_zbiorcze_zlecone_po_raporcie_i_odswiezeniu_listy(qtbot, watek_gotowy, m
     assert zdarzenia == ["raport", "odswiez", "zbiorcze"]
 
 
+def test_podzial_korekty_zwalnia_ekran_po_zapisie(qtbot, watek_gotowy, monkeypatch):
+    """Po udanym podziale korekty zakupu ekran przestaje być zajęty i od razu pokazuje komunikat oraz odświeża listę.
+    Bez tego zapisu zajętość zostaje włączona do restartu, bo zwolnienie było tylko w gałęziach pobierania i księgowania."""
+    cfg, watek = watek_gotowy
+    ekran = EkranFakturyZakupu(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    zdarzenia: list[str] = []
+    monkeypatch.setattr(
+        ekran_modul.QMessageBox, "information", lambda _ekran, _tytul, tekst: zdarzenia.append(tekst)
+    )
+    monkeypatch.setattr(ekran, "odswiez", lambda: zdarzenia.append("odswiez"))
+    monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
+
+    ekran._ustaw_zajety(True)
+    ekran._wynik_gotowy(ekran_modul._POL_PODZIAL_KORYGOWANIA, None)
+
+    assert ekran._zajety is False
+    assert zdarzenia == ["Zapisano podział korekty zakupu między faktury pierwotne.", "odswiez"]
+
+
 def test_raport_pull_pokazuje_skrot_niezgodny_osobno_od_xsd(qtbot):
     """Faktura z niezgodnym skrótem ma na raporcie własną etykietę i własną pozycję na liście,
     z powodem, a nie wpada do kwarantanny XSD."""
