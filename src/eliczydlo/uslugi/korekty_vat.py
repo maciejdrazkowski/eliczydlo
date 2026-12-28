@@ -183,6 +183,7 @@ def _wartosc_poczatkowa(
     z_korektami: bool = True,
     do_roku: int | None = None,
     do_dnia: date | None = None,
+    do_okresu: str | None = None,
 ) -> Decimal:
     """Wartość początkowa środka trwałego: netto plus VAT nieodliczony (art. 22g ust. 3 PIT), oba w złotych.
     To ją porównuje art. 91 ust. 7a z progiem 15 000 zł, a nie samo netto. Domyślnie wlicza zaksięgowane korekty
@@ -191,7 +192,9 @@ def _wartosc_poczatkowa(
     faktura_id = zakup["faktura_zakupu_id"]
     netto, vat = rv.netto_i_vat_zakupu_pln(conn, faktura_id)
     if z_korektami:
-        netto_korekt, vat_korekt = rv.korekty_srodka_w_zlotych(conn, faktura_id, do_roku=do_roku, do_dnia=do_dnia)
+        netto_korekt, vat_korekt = rv.korekty_srodka_w_zlotych(
+            conn, faktura_id, do_roku=do_roku, do_dnia=do_dnia, do_okresu=do_okresu
+        )
         netto += netto_korekt
         vat += vat_korekt
     nieodliczony = rv.vat_nieodliczony(
@@ -1614,21 +1617,6 @@ def zmiana_przeznaczenia(
         return int(cur.lastrowid or 0)
 
 
-def _czy_maly_srodek(conn: sqlite3.Connection, zakup: sqlite3.Row) -> bool:
-    """Czy środek jest mały (art. 91 ust. 7c) według wartości z korektami do roku oddania, zapisanego przy oddaniu.
-    Bez zapisanego roku nie ma progu do porównania, więc to odmowa wołającego, nie zgadywanie."""
-    zapisane = conn.execute(
-        "SELECT rok_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?",
-        (zakup["faktura_zakupu_id"],),
-    ).fetchone()
-    if zapisane is None or zapisane[0] is None:
-        raise NieprawidloweDaneError(
-            "Brak roku oddania, więc nie wiadomo, który próg 15 000 zł stosować (art. 91 ust. 2 i 7a).",
-            kod="korekty.brak_roku_oddania",
-        )
-    return _czy_maly_do_roku(conn, zakup, int(zapisane[0]))
-
-
 def _wymagaj_roku_oddania(rok_oddania: int) -> None:
     """Rok oddania leży w zakresie ustawy o VAT z 2004 r. Ta sama odmowa przy danych środka, zmianie przeznaczenia i
     poprawie oddania, bo wszystkie zapisują rok, od którego liczy się okres korekty."""
@@ -1724,12 +1712,20 @@ def popraw_oddanie_korekty(
                 "`korekty-vat dane-srodka`, które pilnuje złożonych JPK.",
                 kod="korekty.brak_oddania_do_poprawy",
             )
-        maly = _czy_maly_srodek(conn, zakup)
+        data_ewidencji = _data_przyjecia_z_ewidencji(conn, faktura_zakupu_id)
+        # Próg z korektami do roku oddania: z ewidencji, a bez niej z podanego roku (N1). Stary rok zapisany przed poprawką
+        # nie rozstrzyga progu.
+        rok_progu = data_ewidencji.year if data_ewidencji is not None else rok_oddania
+        if rok_progu is None:
+            raise NieprawidloweDaneError(
+                "Podaj rok oddania do użytkowania, od którego liczy się próg 15 000 zł (art. 91 ust. 2).",
+                kod="korekty.brak_roku_oddania",
+            )
+        maly = _czy_maly_do_roku(conn, zakup, rok_progu)
         if not maly:
             # Przy wartości powyżej 15 000 zł okres korekty liczy się od roku oddania (art. 91 ust. 2), więc miesiąc
             # nie jest daną korekty i nie zostaje zapisany.
             miesiac_oddania = None
-        data_ewidencji = _data_przyjecia_z_ewidencji(conn, faktura_zakupu_id)
         if data_ewidencji is not None:
             if rok_oddania != data_ewidencji.year or (
                 miesiac_oddania is not None and miesiac_oddania != data_ewidencji.month
@@ -1996,9 +1992,10 @@ def _korekty_pojazdu(conn: sqlite3.Connection, zakup: sqlite3.Row) -> dict[str, 
             date.fromisoformat(zmiana["data_zmiany"]), zmiana["data_zlozenia_vat26"]
         )
         miesiace = (dzien.year - m0.year) * 12 + (dzien.month - m0.month)
-        # Próg i okres liczy się z korektami do roku tej zmiany (W2): korekta z późniejszego roku nie zmienia drogi za tę
-        # zmianę, nawet gdy JPK za nią generuje się ponownie. VAT bierze korekty do okresu zmiany (N2).
-        maly = _wartosc_poczatkowa(conn, zakup, do_roku=dzien.year) <= prog
+        # Próg i okres liczą się z korektami do okresu tej zmiany (W2'): korekta zaksięgowana w tym samym roku, po zmianie,
+        # nie przełącza drogi. VAT bierze korekty do tego samego okresu (N2).
+        klucz = _okres_rozliczeniowy(conn, dzien)
+        maly = _wartosc_poczatkowa(conn, zakup, do_okresu=klucz) <= prog
         okres_korekty = okres_ust6 if maly else okres_60
         pozostalo = int(okres_korekty) - miesiace
         w_oknie = not maly or miesiace < int(okres_ust6)
