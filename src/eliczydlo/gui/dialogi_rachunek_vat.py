@@ -206,10 +206,6 @@ class DialogRachunekVat(QDialog):
     ) -> None:
         super().__init__(parent)
         self._okres_ekranu = okres
-
-    def ustaw_okres_ekranu(self, okres: str) -> None:
-        """Miesiąc ekranu, z którego dialog się otwiera; przy każdym otwarciu obniżenie startuje z tym miesiącem."""
-        self._okres_ekranu = okres
         self.setWindowTitle("Rachunek VAT")
         self.setMinimumSize(980, 480)
         self._watek = watek
@@ -268,6 +264,10 @@ class DialogRachunekVat(QDialog):
             _POL_USUN_OBNIZENIE,
         ):
             self._watek.router_bledow.zarejestruj(pole, self._blad)
+
+    def ustaw_okres_ekranu(self, okres: str) -> None:
+        """Miesiąc ekranu, z którego dialog się otwiera; przy każdym otwarciu obniżenie startuje z tym miesiącem."""
+        self._okres_ekranu = okres
 
     @staticmethod
     def _tabela(nazwa: str, kolumny: tuple[str, ...]) -> QTableWidget:
