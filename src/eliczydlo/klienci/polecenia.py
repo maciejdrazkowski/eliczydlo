@@ -6061,7 +6061,7 @@ def zapisz_czynnosc_cywilnoprawna(
     conn: sqlite3.Connection,
     *,
     rodzaj: str,
-    data: date,
+    data: date | None,
     wartosc: str,
     pozyczkodawca: str | None,
     kontekst: Kontekst,
@@ -8832,9 +8832,20 @@ def zapisz_oswiadczenia_estonski(
     uslugi_estonski.zapisz_oswiadczenia(conn, kontekst=kontekst, okres_od=okres_od, odpowiedzi=odpowiedzi)
 
 
-def oswiadczenia_estonski(cfg: Konfiguracja, conn: sqlite3.Connection, *, okres_od: date) -> dict[str, bool]:
+def oswiadczenia_estonski(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, okres_od: date, kontekst: Kontekst
+) -> dict[str, bool]:
+    """Zapisane odpowiedzi na warunki wejścia za okres: ekran i strona zaznaczają je, a brak odpowiedzi to „nie”."""
     uslugi_cit.wymagaj_cit(cfg)
     return uslugi_estonski.oswiadczenia(conn, okres_od=okres_od)
+
+
+def ostatni_okres_oswiadczen_estonski(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, kontekst: Kontekst
+) -> date | None:
+    """Ostatni początek okresu w roku z zapisanymi odpowiedziami: strona podstawia go w pole „od”, a brak to `None`."""
+    uslugi_cit.wymagaj_cit(cfg)
+    return uslugi_estonski.ostatni_okres_oswiadczen(conn, rok=rok)
 
 
 def zapisz_status_roku_estonski(
@@ -9889,6 +9900,12 @@ def zapisz_zakonczenie_dzialalnosci(
     kontekst: Kontekst,
 ) -> uslugi_zakonczenie.WynikZakonczenia:
     return uslugi_zakonczenie.zapisz_zakonczenie(cfg, conn, data_zakonczenia, kontekst=kontekst)
+
+
+def sumy_spisu_zakonczenia(wiersze: tuple[str, ...], *, spis_pusty: bool) -> tuple[Decimal, Decimal]:
+    """Wartość i VAT spisu z natury przed zapisem: pytanie w oknie i podgląd na stronie pokazują to, co zapisze usługa.
+    Czysty odczyt z wierszy i zgody na spis pusty, bez bazy; odmowa jest ta sama co przy zapisie."""
+    return uslugi_zakonczenie.sumy_spisu(wiersze, spis_pusty=spis_pusty)
 
 
 def zapisz_spis_zakonczenia(
@@ -13983,9 +14000,9 @@ def zapisz_call_off(
     adres_magazynu: str,
     opis: str,
     ilosc: str,
-) -> int:
+) -> tuple[int, str | None]:
     """Wysyłka do magazynu call-off z Polski: ta sama funkcja co `rejestr-vat call-off dodaj`
-    i strona."""
+    i strona. Zwraca (id wysyłki, zdanie o korekcie VAT-UE albo None)."""
     return uslugi_rejestr_vat.zapisz_call_off(
         cfg,
         conn,
@@ -14026,9 +14043,9 @@ def powrot_call_off(
     call_off_id: int,
     data: str,
     wartosc: str = "",
-) -> int:
+) -> tuple[int, str | None]:
     """Towar z magazynu wrócił do Polski, cały albo częściowo: ta sama funkcja co `rejestr-vat call-off powrot`
-    i strona. Zwraca numer zdarzenia, po którym idzie anulowanie."""
+    i strona. Zwraca (numer zdarzenia, po którym idzie anulowanie, zdanie o korekcie albo None)."""
     return uslugi_rejestr_vat.powrot_call_off(
         conn, kontekst=kontekst, call_off_id=call_off_id, data=data, wartosc=wartosc
     )
@@ -14044,9 +14061,9 @@ def ustanie_call_off(
     powod: str,
     wartosc: str = "",
     nr_vat_wlasny: str = "",
-) -> tuple[int, str]:
+) -> tuple[int, str, str | None]:
     """Warunki call-off ustły przed terminem dla całego albo części towaru (art. 13k): ta sama funkcja co
-    `rejestr-vat call-off ustanie`."""
+    `rejestr-vat call-off ustanie`. Zwraca (id przemieszczenia, numer WEW, zdanie o korekcie albo None)."""
     return uslugi_rejestr_vat.ustanie_call_off(
         cfg,
         conn,
@@ -14093,9 +14110,10 @@ def wycofaj_dostawe_art17(
     faktura_zakupu_id: int,
     data_storna: str,
     powod: str,
+    potwierdzam_inny_rok: bool = False,
 ) -> str:
     """Wycofanie dostawy z art. 17 po id faktury zakupu: ta sama funkcja co `rejestr-vat dostawa-art17-anuluj`,
-    okno i strona."""
+    okno i strona. `potwierdzam_inny_rok` to odpowiedź na pytanie usługi, gdy storno wpada w inny rok niż zakup."""
     return uslugi_rejestr_vat.wycofaj_dostawe_art17(
         cfg,
         conn,
@@ -14103,6 +14121,7 @@ def wycofaj_dostawe_art17(
         faktura_zakupu_id=faktura_zakupu_id,
         data_storna=data_storna,
         powod=powod,
+        potwierdzam_inny_rok=potwierdzam_inny_rok,
     )
 
 
@@ -14177,9 +14196,9 @@ def rozlicz_call_off(
     call_off_id: int,
     na_dzien: str,
     nr_vat_wlasny: str = "",
-) -> tuple[int, str]:
+) -> tuple[int, str, str | None]:
     """Rozliczenie wysyłki po terminie (WDT z art. 13 ust. 3 dnia następnego po terminie): ta sama
-    funkcja co `rejestr-vat call-off rozlicz` i strona."""
+    funkcja co `rejestr-vat call-off rozlicz` i strona. Zwraca (id przemieszczenia, numer WEW, zdanie o korekcie albo None)."""
     return uslugi_rejestr_vat.rozlicz_call_off(
         cfg,
         conn,
@@ -14447,10 +14466,18 @@ def zapisz_zestawienie_ioss(
 
 
 def usun_zestawienie_ioss(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, id_wpisu: int, kontekst: Kontekst
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, id_wpisu: int, pokazany_opis: str, kontekst: Kontekst
 ) -> None:
-    """Usunięcie wpisu zestawienia IOSS. Ta sama funkcja co `oss ioss-zestawienie-usun`."""
-    uslugi_oss.usun_zestawienie_ioss(conn, kontekst=kontekst, id_wpisu=id_wpisu)
+    """Usunięcie wpisu zestawienia IOSS. Ta sama funkcja co `oss ioss-zestawienie-usun`. `pokazany_opis` to opis, który
+    użytkownik widział przed zgodą; usługa odmawia, gdy wpis się od niego różni."""
+    uslugi_oss.usun_zestawienie_ioss(conn, kontekst=kontekst, id_wpisu=id_wpisu, pokazany_opis=pokazany_opis)
+
+
+def opis_wpisu_zestawienia_ioss(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, id_wpisu: int, kontekst: Kontekst
+) -> str:
+    """Opis wpisu zestawienia IOSS przed usunięciem: okno i strona pokazują go w potwierdzeniu. Tylko odczyt."""
+    return uslugi_oss.opis_wpisu_zestawienia_ioss(conn, id_wpisu=id_wpisu)
 
 
 def potwierdz_brak_sprzedazy_ioss(

@@ -84,6 +84,15 @@ _ZAPIS_WEJSCIA_Z_BAJTOW: dict[Klucz, str] = {
     ),
 }
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.oss", "opis_wpisu_zestawienia_ioss"): (
+        "odczyt opisu wpisu zestawienia IOSS przed potwierdzeniem usunięcia w oknie i na stronie; CLI usuwa po numerze"
+    ),
+    ("eliczydlo.uslugi.estonski", "ostatni_okres_oswiadczen"): (
+        "ostatni okres roku z zapisanymi odpowiedziami na warunki ryczałtu: strona podstawia go w pole „od”; tylko odczyt"
+    ),
+    ("eliczydlo.uslugi.zakonczenie", "sumy_spisu"): (
+        "podgląd spisu z natury przed zapisem: wartość i VAT z pozycji, tylko odczyt bez bazy; pokazywany w oknie i na stronie"
+    ),
     ("eliczydlo.uslugi.kontrahenci", "faktura_do_zaplaty"): (
         "pozycja jednej faktury z listy „Do zapłaty”, którą okno i strona biorą przy wyborze faktury: tylko odczyt; "
         "CLI pokazuje całą listę przez `kontrahenci do-zaplaty`"

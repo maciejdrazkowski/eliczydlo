@@ -53,9 +53,12 @@ def _status_2027(ustawienia, conn) -> None:
     )
 
 
-def _zapisz_warunki(klient, csrf: str, *, odpowiedzi: dict[str, str] | None = None):
-    dane = {"csrf": csrf, "token_operacji": TOKEN, "od": "2026-01-01", **(odpowiedzi or WARUNKI)}
+def _zapisz_warunki(klient, csrf: str, *, odpowiedzi: dict[str, str] | None = None, od: str = "2026-01-01"):
+    dane = {"csrf": csrf, "token_operacji": TOKEN, "od": od, **(odpowiedzi or WARUNKI)}
     return klient.post("/estonski/oswiadczenia", data=dane)
+
+
+_FRAZA_ZAW = "ZAPISZ ZŁOŻONE ZAW-RD OD 2026-01-01"
 
 
 def _zloz_zawiadomienie(klient, csrf: str, *, data_zlozenia: str = "2026-01-20"):
@@ -67,8 +70,31 @@ def _zloz_zawiadomienie(klient, csrf: str, *, data_zlozenia: str = "2026-01-20")
             "od": "2026-01-01",
             "data_zlozenia": data_zlozenia,
             "stawka": "maly",
+            "potwierdzenie": _FRAZA_ZAW,
         },
     )
+
+
+@SPOLKA
+def test_zawiadomienie_bez_frazy_nie_zapisuje_zaw(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    """Bez frazy z okresem odmowa przed zapisem: ZAW-RD to fakt z urzędu, więc program wymaga jawnego potwierdzenia."""
+    _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
+    _zapisz_warunki(klient, csrf_sesji)
+
+    odp = klient.post(
+        "/estonski/zawiadomienie",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "zaw",
+            "od": "2026-01-01",
+            "data_zlozenia": "2026-01-20",
+            "stawka": "maly",
+            "potwierdzenie": "TAK",
+        },
+    )
+
+    assert f"Wpisz dokładnie: {_FRAZA_ZAW}" in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM estonski_zawiadomienie") == 0
 
 
 @SPOLKA
@@ -95,6 +121,39 @@ def test_selecty_stawki_i_rodzaju_zaczynaja_od_pustego_wyboru(
 
     assert re.search(r'<select id="stawka"[^>]*>\s*<option value="" selected disabled>', odp.text)
     assert re.search(r'<select id="rodzaj"[^>]*>\s*<option value="" selected disabled>', odp.text)
+
+
+@SPOLKA
+def test_strona_zaznacza_zapisane_odpowiedzi_za_rok(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    """Zapisane „tak” za 2026-01-01 wraca na stronę za 2026 jako zaznaczone pola. Za 2027 nic nie zapisano,
+    więc żadne pole nie jest zaznaczone. Bez odczytu przy GET pola zawsze były puste."""
+    _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
+    _zapisz_warunki(klient, csrf_sesji, odpowiedzi={"brak_sprawozdan_msr": "tak", "brak_wylaczen_art_28k": "tak"})
+
+    za_2026 = klient.get("/estonski?rok=2026").text
+    za_2027 = klient.get("/estonski?rok=2027").text
+
+    assert sorted(re.findall(r'name="(\w+)" value="tak" checked>', za_2026)) == [
+        "brak_sprawozdan_msr",
+        "brak_wylaczen_art_28k",
+    ]
+    assert re.findall(r'name="(\w+)" value="tak" checked>', za_2027) == []
+
+
+@SPOLKA
+def test_strona_wczytuje_odpowiedzi_za_ostatni_zapisany_okres_w_roku(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Odpowiedzi zapisane za 2026-03-01 wracają na stronę: pole „od” pokazuje 2026-03-01, a zaznaczenie jest za ten okres.
+    Strona czytała tylko za 1 stycznia, więc pola były puste, a ponowny zapis zamieniłby zapisane „tak” na „nie”.
+    MUTACJA: w `estonski()` zamień `okres_od` na `date(rok_wybrany, 1, 1)` — test czerwienieje."""
+    _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
+    _zapisz_warunki(klient, csrf_sesji, odpowiedzi={"brak_sprawozdan_msr": "tak"}, od="2026-03-01")
+
+    strona = klient.get("/estonski?rok=2026").text
+
+    assert 'value="2026-03-01"' in strona
+    assert re.findall(r'name="(\w+)" value="tak" checked>', strona) == ["brak_sprawozdan_msr"]
 
 
 def test_jdg_nie_ma_ekranu_estonski(klient, konto, zegar, ustawienia, baza_ksiegowa):
@@ -548,7 +607,7 @@ def test_spolka_rozpoczynajaca_bez_kartoteki_wybiera_zaliczki_na_stronie(
         "/estonski/zawiadomienie",
         data={
             "csrf": csrf_sesji, "token_operacji": TOKEN + "zaw", "od": "2026-01-01",
-            "data_zlozenia": "2026-01-20", "stawka": "maly", "zaliczki": "kwartalna",
+            "data_zlozenia": "2026-01-20", "stawka": "maly", "zaliczki": "kwartalna", "potwierdzenie": _FRAZA_ZAW,
         },
     )
 

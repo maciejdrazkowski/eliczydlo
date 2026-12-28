@@ -333,6 +333,17 @@ def oswiadczenia(conn: sqlite3.Connection, *, okres_od: date) -> dict[str, bool]
     }
 
 
+def ostatni_okres_oswiadczen(conn: sqlite3.Connection, *, rok: int) -> date | None:
+    """Najpóźniejszy początek okresu z zapisanymi odpowiedziami w roku, a bez takiego zapisu `None`. Czysty odczyt.
+
+    Strona podstawia ten okres w pole „od”, żeby zapisane odpowiedzi wróciły na ekran."""
+    wiersz = conn.execute(
+        "SELECT MAX(okres_od) FROM estonski_oswiadczenie WHERE okres_od BETWEEN ? AND ?",
+        (f"{rok}-01-01", f"{rok}-12-31"),
+    ).fetchone()
+    return None if wiersz[0] is None else date.fromisoformat(wiersz[0])
+
+
 def _czestotliwosc_zawiadomienia(
     poprzednia: uslugi_cit.ProfilCit | None, podana: str | None, poprzedni_dzien: date
 ) -> uslugi_cit.CzestotliwoscZaliczek:

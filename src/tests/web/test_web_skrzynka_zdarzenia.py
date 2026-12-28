@@ -9,9 +9,6 @@ powtórka tego samego tokenu nie zapisuje drugi raz.
 from __future__ import annotations
 
 import json
-from types import SimpleNamespace
-
-from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
 from eliczydlo.web import operacje
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import liczba_dziennika, token_formularza, wiersze
@@ -243,14 +240,25 @@ def test_brak_tokenu_daje_400_bez_wpisu(klient, csrf_sesji, ustawienia):
     assert liczba_dziennika(ustawienia, "podmiot.zdarzenie.wpis_krs") == przed
 
 
+def _ustaw_pkd(ustawienia, pkd: str) -> None:
+    """Kod PKD w `[firma]` podmiotu: w pamięci dla usługi i w `config.toml` dla strony i trasy.
+    Główna firma czyta `config.toml` przy każdym żądaniu (`cfg_podmiotu`), a potwierdzenie czyta `pkd`
+    z konfiguracji podmiotu, więc sama zmiana `dane_surowe` do trasy nie dociera."""
+    ustawienia.cfg.dane_surowe["firma"]["pkd"] = pkd
+    sciezka = ustawienia.cfg.plik_config
+    tekst = sciezka.read_text(encoding="utf-8")
+    assert tekst.count("\n[firma]\n") == 1 and "\npkd = " not in tekst, "szablon podmiotu ma inny [firma]"
+    sciezka.write_text(tekst.replace("\n[firma]\n", f'\n[firma]\npkd = "{pkd}"\n', 1), encoding="utf-8")
+
+
 @pokrywa_mutacje("potwierdz_pkd")
-def test_potwierdzenie_pkd_zostawia_slad_w_dzienniku(klient, csrf_sesji, ustawienia, monkeypatch):
+def test_potwierdzenie_pkd_zostawia_slad_w_dzienniku(klient, csrf_sesji, ustawienia):
     """Kod PKD z konfiguracji (podstawiony, bo baza testowa go nie ma) jest
     potwierdzany: 303 i jeden wpis `podmiot.pkd.potwierdz`.
 
     Pozycja PKD wchodzi do skrzynki od 1.01.2027, a data biegu testu jest inna,
     więc token bierze się z `operacje.nowy_token` (ten sam format co z formularza)."""
-    monkeypatch.setattr(uslugi_ustawienia, "dane_firmy", lambda _cfg: SimpleNamespace(pkd="62.01.Z"))
+    _ustaw_pkd(ustawienia, "62.01.Z")
     przed = liczba_dziennika(ustawienia, "podmiot.pkd.potwierdz")
 
     odp = klient.post(
@@ -263,8 +271,7 @@ def test_potwierdzenie_pkd_zostawia_slad_w_dzienniku(klient, csrf_sesji, ustawie
     assert liczba_dziennika(ustawienia, "podmiot.pkd.potwierdz") == przed + 1
 
 
-def test_potwierdzenie_pkd_bez_kodu_daje_409_bez_wpisu(klient, csrf_sesji, ustawienia, monkeypatch):
-    monkeypatch.setattr(uslugi_ustawienia, "dane_firmy", lambda _cfg: SimpleNamespace(pkd=""))
+def test_potwierdzenie_pkd_bez_kodu_daje_409_bez_wpisu(klient, csrf_sesji, ustawienia):
     przed = liczba_dziennika(ustawienia, "podmiot.pkd.potwierdz")
 
     odp = klient.post(
@@ -277,8 +284,8 @@ def test_potwierdzenie_pkd_bez_kodu_daje_409_bez_wpisu(klient, csrf_sesji, ustaw
     assert liczba_dziennika(ustawienia, "podmiot.pkd.potwierdz") == przed
 
 
-def test_powtorka_tokenu_pkd_nie_potwierdza_dwa_razy(klient, csrf_sesji, ustawienia, monkeypatch):
-    monkeypatch.setattr(uslugi_ustawienia, "dane_firmy", lambda _cfg: SimpleNamespace(pkd="62.01.Z"))
+def test_powtorka_tokenu_pkd_nie_potwierdza_dwa_razy(klient, csrf_sesji, ustawienia):
+    _ustaw_pkd(ustawienia, "62.01.Z")
     przed = liczba_dziennika(ustawienia, "podmiot.pkd.potwierdz")
     dane = {"csrf": csrf_sesji, "token_operacji": operacje.nowy_token()}
 
