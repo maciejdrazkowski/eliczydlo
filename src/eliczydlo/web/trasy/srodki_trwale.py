@@ -55,6 +55,7 @@ from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_wyniku_pliku
 from eliczydlo.web.formularz_faktury import limity_samochodu_wybor
 from eliczydlo.web.okres import okres_z_napisu
 from eliczydlo.web.trasy.zadania import widok_zadania
+from eliczydlo.web.wynik_operacji import liczba_calkowita
 from eliczydlo.web.wynik_strony import widok_wyniku
 
 router = APIRouter()
@@ -173,6 +174,7 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
         "token_stawki": operacje.nowy_token(),
         "token_jpk": operacje.nowy_token(),
         "token_wyposazenie": operacje.nowy_token(),
+        "token_likwidacji_wyposazenia": operacje.nowy_token(),
         # Ewidencja wyposażenia towarzyszy KPiR, więc spółka na księgach handlowych jej nie widzi.
         "pokaz_wyposazenie": not prowadzi_ksiegi_handlowe(kon.cfg),
         # Storno odpisu to tor KPiR. Na księgach handlowych usługa zawsze odmawia, więc formularza nie ma.
@@ -801,6 +803,41 @@ def uzupelnij_dane_jpk_st(
         )
         opis, kod = widok_wyniku(wynik, stan, "Metadane JPK_ST")
         return _strona(request, kon, srodek, wynik=opis, status=kod)
+
+
+@router.post("/srodki-trwale/wyposazenie/likwiduj")
+def zlikwiduj_wyposazenie(
+    request: Request,
+    token_operacji: str = Form(""),
+    id_pozycji: str = Form(""),
+    data_likwidacji: str = Form(""),
+    przyczyna: str = Form(""),
+) -> Response:
+    """Likwidacja pozycji ewidencji wyposażenia: ta sama usługa co `wyposazenie zlikwiduj` i okno. Brak pola
+    daje odmowę z nazwą pola od usługi, a odmowa zwalnia token."""
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.zlikwiduj_wyposazenie(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: likwidacja wyposażenia nr {id_pozycji.strip()}"),
+                id_pozycji=liczba_calkowita(id_pozycji, "numer pozycji") if id_pozycji.strip() else None,
+                data_likwidacji=data_likwidacji.strip() or None,
+                przyczyna_likwidacji=przyczyna.strip() or None,
+            )
+            return {"tekst": f"Zlikwidowano pozycję wyposażenia nr {id_pozycji.strip()}."}
+
+        wynik, stan_operacji = operacje.jednorazowo(
+            kon.ust,
+            "wyposazenie_zlikwiduj",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
+        opis, _ = widok_wyniku(wynik, stan_operacji, "Wyposażenie")
+        return _strona(request, kon, None, wynik=opis, status=200 if "tekst" in wynik else 400)
 
 
 @router.post("/srodki-trwale/wyposazenie")

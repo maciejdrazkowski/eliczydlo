@@ -47,9 +47,8 @@ from eliczydlo.klienci.polecenia import PodmiotRejestru
 from eliczydlo.klienci.korzenie_plikow import dozwolone_korzenie
 from eliczydlo.klienci.wykonawca_zdalny import (
     KOD_BRAK_POTWIERDZENIA,
-    KOD_COMMAND_ID_ZREALIZOWANY,
-    KOD_KOPIA_NIEAKTUALNA,
     KOD_PODMIOT,
+    KOD_ZLE_ZADANIE,
     OdmowaWykonawcyError,
     _wewnatrz_korzeni,
     _wyjatek_dla_okna,
@@ -200,6 +199,11 @@ class UdawaneLacze:
         rodzaj = zdalne.rodzaj_wywolania(nazwa)
         if rodzaj == "odczyt_lokalny":
             raise OknoError(f"Adapter „{nazwa}” okno liczy lokalnie.")
+        # Prawdziwy wykonawca odrzuca zapis bez znacznika kopii, zanim cokolwiek zarezerwuje. Tu ta sama odmowa,
+        # a dalej znacznik ma typ str, bez rzutowania.
+        if rodzaj == "zapis" and wersja_kopii is None:
+            raise OdmowaSerweraError(KOD_ZLE_ZADANIE, "Zapis wymaga pola „wersja_kopii” (znacznik kopii okna).")
+        znacznik_zapisu = wersja_kopii or ""
         self._wymagaj_sieci()
         self._wymagaj_podmiotu(podmiot)
         # Argumenty przechodzą przez kodek jak przez prawdziwe łącze: coś, czego
@@ -221,17 +225,6 @@ class UdawaneLacze:
             if rodzaj == "zapis":
                 if self.przed_zapisem is not None:
                     self.przed_zapisem()
-                # Serwer sprawdza zrealizowane polecenie przed znacznikiem kopii (`_sprawdz_swiezosc`).
-                zrealizowane = conn.execute(
-                    "SELECT 1 FROM dziennik_zdarzen WHERE command_id = ? LIMIT 1", (command_id,)
-                ).fetchone()
-                if zrealizowane is not None:
-                    raise OdmowaSerweraError(
-                        KOD_COMMAND_ID_ZREALIZOWANY,
-                        "Operacja już wykonana, w toku albo częściowo wykonana, odśwież kopię.",
-                    )
-                if wersja_kopii != znacznik_swiezosci(conn):
-                    raise OdmowaSerweraError(KOD_KOPIA_NIEAKTUALNA, "Kopia nieaktualna: odśwież kopię.")
                 if nazwa in zdalne.WYMAGAJA_POTWIERDZENIA and not potwierdzenie:
                     raise OdmowaSerweraError(KOD_BRAK_POTWIERDZENIA, "Zapis wymaga potwierdzenia.")
             kontekst = Kontekst(
@@ -264,7 +257,7 @@ class UdawaneLacze:
                     # Wykonawca rezerwuje command_id przed adapterem i zamyka po nim, też po błędzie
                     # (`klienci/wykonawca_zdalny.py`), więc dziennik serwera rośnie nawet przy odmowie.
                     if rodzaj == "zapis":
-                        _zarezerwuj(conn, kontekst, nazwa)
+                        _zarezerwuj(conn, kontekst, nazwa, self.sciezka_bazy, znacznik_zapisu)
                     try:
                         wynik = adapter(*wiazanie.args, **wywolanie)
                     except BaseException as blad_adaptera:
@@ -313,7 +306,8 @@ class UdawaneLacze:
             conn.close()
         if self.stan_wymuszony is not None:
             return {"stan": self.stan_wymuszony, "wpisy": wpisy}
-        return {"stan": stan_polecenia(wpisy), "wpisy": wpisy}
+        # Udawane łącze nie trzyma blokady polecenia, więc żyjący proces dotyczy tylko `stan_wymuszony`.
+        return {"stan": stan_polecenia(wpisy, proces_zyje=True), "wpisy": wpisy}
 
     def pobierz_plik(self, podmiot: str, sciezka_serwera: str, katalog: Path) -> Path:
         """Operacja `plik`: bajty pliku z katalogów danych podmiotu do `katalog`."""

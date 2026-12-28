@@ -12,14 +12,15 @@ wpisem.
 
 from __future__ import annotations
 
+import re
 import sqlite3
-from dataclasses import dataclass
-from datetime import date
+from dataclasses import asdict, dataclass
+from datetime import date, timedelta
 from decimal import Decimal
 
 import httpx
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -28,6 +29,7 @@ from eliczydlo.faktury.model import KursNbp, dzien_kursu_pit, przelicz_na_pln
 from eliczydlo.faktury.odtworz import ZakupXmlError
 from eliczydlo.kursy import nbp
 from eliczydlo.rejestr_vat import model as rv_model
+from eliczydlo.terminarz.swieta import ostatni_dzien_roboczy_przed
 from eliczydlo.uslugi.wejscie import operacja
 
 
@@ -498,3 +500,224 @@ def uzupelnij_kurs_sprzedazy(
         data_publikacji=kurs.data_publikacji,
         netto_pln_kpir=netto_pln,
     )
+
+
+@dataclass(frozen=True)
+class WynikKursuOryginalu:
+    """Nowy wpis kursu faktury pierwotnej i poprzedni (`None`, gdy wpisu jeszcze nie było)."""
+
+    wpis: rv_model.KursOryginaluWpisany
+    poprzedni: rv_model.KursOryginaluWpisany | None
+
+    @property
+    def zdanie_o_zastapieniu(self) -> str | None:
+        """Zdanie o zastąpieniu poprzedniego wpisu, `None` przy pierwszym wpisie. CLI, okno i strona biorą je stąd,
+        więc tekst jest jeden."""
+        if self.poprzedni is None:
+            return None
+        return (
+            f"Zastąpiono poprzedni wpis: PIT {self.poprzedni.kurs_pit}, VAT {self.poprzedni.kurs_vat} "
+            f"(tabela {self.poprzedni.tabela_vat}). Nowy wpis: PIT {self.wpis.kurs_pit}, VAT {self.wpis.kurs_vat}."
+        )
+
+
+#: Kod odmów kursu faktury pierwotnej spoza programu. Wspólny dla wszystkich powodów odmowy tej usługi.
+_KOD_KURS_ORYGINALU = "kurs.oryginal_korekty"
+
+
+def zapisz_kurs_oryginalu_korekty(
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    *,
+    kontekst: Kontekst,
+    kurs_pit: Decimal,
+    tabela_pit: str,
+    kurs_vat: Decimal,
+    tabela_vat: str,
+    data_kursu: date,
+) -> WynikKursuOryginalu:
+    """Zapisuje kurs NBP faktury pierwotnej, której program nie zna, i odnotowuje go w dzienniku.
+
+    Wynik niesie nowy wpis i poprzedni wpis (`None`, gdy to pierwszy); zdanie o zastąpieniu daje `zdanie_o_zastapieniu`.
+
+    Kurs wpisany wcześniej można zastąpić, dopóki korekta nie jest zaksięgowana (wpis KPiR, wiersz rejestru VAT albo
+    żywy dekret). Poprzedni wpis idzie do dziennika w `dane_przed`. Odmowa (kod `kurs.oryginal_korekty`), gdy faktura
+    nie jest korektą KOR albo KOR_ROZ w walucie obcej z jedną fakturą pierwotną, gdy korekta jest już zaksięgowana, gdy
+    oryginał jest w programie, gdy kurs jest niedodatni albo nie przechodzi walidacji. Nic wtedy nie zapisuje. Zapis i
+    wpis w dzienniku idą w jednej transakcji."""
+    with operacja(conn, kontekst), transakcja(conn):
+        numer = _numer_faktury_zakupu(conn, faktura_id)
+        _wymagaj_niezaksiegowanej_korekty(conn, faktura_id, numer)
+        _wymagaj_oryginalu_spoza_programu(conn, faktura_id, numer)
+        wystawienie = date.fromisoformat(
+            str(conn.execute("SELECT data_wystawienia FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()[0])
+        )
+        _wymagaj_poprawnych_kursow(
+            kurs_pit=kurs_pit,
+            tabela_pit=tabela_pit,
+            kurs_vat=kurs_vat,
+            tabela_vat=tabela_vat,
+            data_kursu=data_kursu,
+            data_wystawienia_korekty=wystawienie,
+        )
+        # Korekta niezaksięgowana, więc kurs wpisany wcześniej przez człowieka może być zastąpiony (pomyłka w
+        # tabeli). Poprzednia wartość idzie do dziennika w `dane_przed`. Kolumn zapisanych przez program tu nie ma: wpis
+        # programu odmawia wcześniej, bo oryginal jest wtedy w programie.
+        poprzedni = rv_model.wpisany_kurs_oryginalu(conn, faktura_id)
+        wpis = rv_model.KursOryginaluWpisany(
+            kurs_pit=str(kurs_pit),
+            tabela_pit=tabela_pit.strip(),
+            kurs_vat=str(kurs_vat),
+            tabela_vat=tabela_vat.strip(),
+            data_kursu=data_kursu.isoformat(),
+        )
+        ustaw = (
+            "UPDATE faktura_zakupu SET oryginal_kurs_pit = ?, oryginal_tabela_pit = ?, oryginal_kurs_vat = ?, "
+            "oryginal_tabela_vat = ?, oryginal_data_kursu = ? WHERE id = ? AND "
+        )
+        parametry = (wpis.kurs_pit, wpis.tabela_pit, wpis.kurs_vat, wpis.tabela_vat, wpis.data_kursu, faktura_id)
+        # Pierwszy wpis ma pięć pustych kolumn; kolejny zastępuje poprzedni, więc warunek sprawdza, że wpis jest.
+        if poprzedni is None:
+            zapisano = conn.execute(ustaw + "oryginal_kurs_vat IS NULL", parametry).rowcount
+        else:
+            zapisano = conn.execute(ustaw + "oryginal_kurs_vat IS NOT NULL", parametry).rowcount
+        if zapisano != 1:
+            raise NieprawidloweDaneError(
+                f"Korekta {numer} zmieniła się w trakcie zapisu kursu. Nic nie zostało zapisane.",
+                kod=_KOD_KURS_ORYGINALU,
+            )
+        dziennik.zapisz(
+            conn,
+            operacja="kurs_oryginalu_korekty_zapisany",
+            encja="faktura_zakupu",
+            encja_id=faktura_id,
+            dane_przed=None if poprzedni is None else asdict(poprzedni),
+            dane_po={"numer": numer, **asdict(wpis)},
+        )
+    return WynikKursuOryginalu(wpis=wpis, poprzedni=poprzedni)
+
+
+def _numer_faktury_zakupu(conn: sqlite3.Connection, faktura_id: int) -> str:
+    wiersz = conn.execute("SELECT numer_faktury FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(f"Brak faktury zakupu id={faktura_id}.", kod="kurs.faktura_nieznana")
+    return str(wiersz[0])
+
+
+def _zaksiegowana(conn: sqlite3.Connection, faktura_id: int) -> bool:
+    """Wpis KPiR, wiersz rejestru VAT albo dekret żywy (roboczy lub zatwierdzony) znaczy, że korekta weszła już do
+    ksiąg. Dekret stornowany się nie liczy. Rejestr VAT dokłada się tu, bo po nim program liczy kurs korekty (`utrwal`)."""
+    wiersz = conn.execute(
+        "SELECT 1 FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ? "
+        "UNION ALL SELECT 1 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ? "
+        "UNION ALL SELECT 1 FROM dekret AS d JOIN dokument AS k ON k.id = d.dokument_id "
+        "WHERE k.encja_typ = 'faktura_zakupu' AND k.encja_id = ? AND d.storno_do_dekretu_id IS NULL "
+        "AND d.status IN ('roboczy', 'zatwierdzony') LIMIT 1",
+        (faktura_id, faktura_id, faktura_id),
+    ).fetchone()
+    return wiersz is not None
+
+
+@dataclass(frozen=True)
+class FormularzKursuOryginalu:
+    """Formularz kursu faktury pierwotnej korekty: bieżący wpis, który nowy zastąpi (`None`, gdy wpisu jeszcze nie ma)."""
+
+    biezacy: rv_model.KursOryginaluWpisany | None
+
+
+def formularz_kursu_oryginalu(conn: sqlite3.Connection, faktura_id: int) -> FormularzKursuOryginalu | None:
+    """Formularz kursu dla każdej niezaksięgowanej korekty w walucie z oryginałem spoza programu, także gdy wpis już jest:
+    wtedy formularz pokazuje bieżący wpis i pozwala go zastąpić. `None`, gdy formularza nie ma. Tylko odczyt."""
+    # Najpierw reguła, bez kolumn `oryginal_*`: szczegóły każdej faktury zakupu przechodzą tędy, a większość to nie korekty.
+    try:
+        rv_model.oryginal_korekty_waluty(conn, faktura_id)
+    except KsiegiError as blad:
+        if blad.kod != rv_model.KOD_KOREKTA_BEZ_ORYGINALU:
+            return None
+    else:
+        return None
+    if _zaksiegowana(conn, faktura_id):
+        return None
+    return FormularzKursuOryginalu(biezacy=rv_model.wpisany_kurs_oryginalu(conn, faktura_id))
+
+
+def _wymagaj_niezaksiegowanej_korekty(conn: sqlite3.Connection, faktura_id: int, numer: str) -> None:
+    """Kurs zapisany po księgowaniu zmieniłby kwoty, których program nie przelicza na nowo, więc odmowa."""
+    if _zaksiegowana(conn, faktura_id):
+        raise NieprawidloweDaneError(
+            f"Korekta {numer} jest już zaksięgowana. Kurs faktury pierwotnej wpisuje się przed księgowaniem. "
+            "Nic nie zostało zapisane.",
+            kod=_KOD_KURS_ORYGINALU,
+        )
+
+
+def _wymagaj_oryginalu_spoza_programu(conn: sqlite3.Connection, faktura_id: int, numer: str) -> None:
+    """Kurs wpisuje się tylko wtedy, gdy program nie zna faktury pierwotnej. Gdy ją zna, kurs bierze się z niej.
+    Gdy reguła w ogóle nie dotyczy tej faktury (PLN, inny rodzaj, korekta zbiorcza), wpis nic by nie zmienił."""
+    try:
+        oryginal = rv_model.oryginal_korekty_waluty(conn, faktura_id)
+    except KsiegiError as blad:
+        if blad.kod != rv_model.KOD_KOREKTA_BEZ_ORYGINALU:
+            raise
+        return
+    if oryginal is not None:
+        raise NieprawidloweDaneError(
+            f"Faktura pierwotna korekty {numer} jest w programie (id {oryginal}), więc korekta przelicza się po jej "
+            "kursie. Wpis ręczny dotyczy tylko faktury spoza programu. Nic nie zostało zapisane.",
+            kod=_KOD_KURS_ORYGINALU,
+        )
+    raise NieprawidloweDaneError(
+        f"Korekta {numer} nie przelicza się po kursie jednej faktury pierwotnej (nie jest KOR ani KOR_ROZ w walucie "
+        "obcej albo ma kilka faktur pierwotnych), więc kurs oryginału tu nie dotyczy. Nic nie zostało zapisane.",
+        kod=_KOD_KURS_ORYGINALU,
+    )
+
+
+_NUMER_TABELI_NBP = re.compile(r"^\d{1,3}/[ABC]/NBP/\d{4}$")
+_MAKS_MIEJSC_KURSU = 8
+
+
+def _wymagaj_poprawnych_kursow(
+    *,
+    kurs_pit: Decimal,
+    tabela_pit: str,
+    kurs_vat: Decimal,
+    tabela_vat: str,
+    data_kursu: date,
+    data_wystawienia_korekty: date,
+) -> None:
+    """Odmowa zanim cokolwiek zostanie zapisane. Liczba musi być skończona i dodatnia, bez zapisu wykładniczego i z nie
+    więcej niż osiem miejscami po przecinku (kurs NBP ma cztery). Numer tabeli ma postać NNN/A|B|C/NBP/RRRR. Data tabeli VAT
+    to dzień roboczy, nie późniejszy niż wystawienie korekty: tabela z późniejszego dnia nie mogła być znana."""
+    for nazwa, kurs in (("PIT", kurs_pit), ("VAT", kurs_vat)):
+        if not kurs.is_finite() or kurs <= 0:
+            raise NieprawidloweDaneError(
+                f"Kurs {nazwa} musi być dodatni i skończony. Program nie zgaduje kursu. Nic nie zostało zapisane.",
+                kod=_KOD_KURS_ORYGINALU,
+            )
+        wykladnik = kurs.as_tuple().exponent
+        if not isinstance(wykladnik, int) or -wykladnik > _MAKS_MIEJSC_KURSU or wykladnik > 0:
+            raise NieprawidloweDaneError(
+                f"Kurs {nazwa} ma zapis, którego program nie przyjmuje (wykładnik albo więcej niż {_MAKS_MIEJSC_KURSU} "
+                "miejsc po przecinku). Wpisz kurs jak w tabeli NBP, np. 4,3100. Nic nie zostało zapisane.",
+                kod=_KOD_KURS_ORYGINALU,
+            )
+    for nazwa, tabela in (("PIT", tabela_pit), ("VAT", tabela_vat)):
+        if not _NUMER_TABELI_NBP.match(tabela.strip()):
+            raise NieprawidloweDaneError(
+                f"Tabela kursu {nazwa} ma postać inną niż NNN/A|B|C/NBP/RRRR, np. 173/A/NBP/2026. Nic nie zostało zapisane.",
+                kod=_KOD_KURS_ORYGINALU,
+            )
+    # Dzień roboczy to ten, który jest ostatnim dniem roboczym przed następnym dniem (ten sam predykat co w terminarzu).
+    if ostatni_dzien_roboczy_przed(data_kursu + timedelta(days=1)) != data_kursu:
+        raise NieprawidloweDaneError(
+            f"Data tabeli kursu VAT {data_kursu.isoformat()} nie jest dniem roboczym, a NBP w takim dniu nie publikuje "
+            "tabeli. Nic nie zostało zapisane.",
+            kod=_KOD_KURS_ORYGINALU,
+        )
+    if data_kursu >= data_wystawienia_korekty:
+        raise NieprawidloweDaneError(
+            f"Data tabeli kursu VAT {data_kursu.isoformat()} musi być wcześniejsza niż wystawienie korekty "
+            f"{data_wystawienia_korekty.isoformat()}. Nic nie zostało zapisane.",
+            kod=_KOD_KURS_ORYGINALU,
+        )

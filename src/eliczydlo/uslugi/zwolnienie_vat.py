@@ -378,8 +378,8 @@ def _wiersze_roku(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, ...]:
         f"{', '.join('r.' + k for k in _KOLUMNY_SPRZEDAZY)} "
         "FROM rejestr_vat_sprzedaz r "
         "JOIN faktura_sprzedazy f ON f.id = r.faktura_sprzedazy_id "
-        f"WHERE r.okres LIKE ? AND {_wylaczenie_srodka_sql('r')}",
-        (f"{rok:04d}-%",),
+        f"WHERE r.okres BETWEEN ? AND ? AND {_wylaczenie_srodka_sql('r')}",
+        (f"{rok:04d}-01", f"{rok:04d}-12"),
     ).fetchall()
     wyniki: list[_Wiersz] = []
     for wiersz in wiersze:
@@ -443,7 +443,7 @@ def ostatni_miesiac_sprzedazy(conn: sqlite3.Connection, rok: int) -> int:
     ma). Miesiąc z wierszem wchodzi do zużycia jako wpisany, więc prognoza dolicza tempo
     dopiero od następnego miesiąca."""
     okres = conn.execute(
-        "SELECT MAX(okres) FROM rejestr_vat_sprzedaz WHERE okres LIKE ?", (f"{rok:04d}-%",)
+        "SELECT MAX(okres) FROM rejestr_vat_sprzedaz WHERE okres BETWEEN ? AND ?", (f"{rok:04d}-01", f"{rok:04d}-12")
     ).fetchone()[0]
     return int(okres[5:7]) if okres else 0
 
@@ -559,13 +559,13 @@ def _niepewne_skladniki(conn: sqlite3.Connection, rok: int) -> dict[int, str]:
         int(wiersz[0]): str(wiersz[1])
         for wiersz in conn.execute(
             "SELECT r.id, r.dowod_sprzedazy FROM rejestr_vat_sprzedaz r "
-            "WHERE r.okres LIKE ? AND EXISTS (SELECT 1 FROM wylaczenie_ze_skladki w "
+            "WHERE r.okres BETWEEN ? AND ? AND EXISTS (SELECT 1 FROM wylaczenie_ze_skladki w "
             "JOIN kpir_wpis k ON k.id = w.kpir_wpis_id "
             "WHERE w.srodek_trwaly_id IS NOT NULL AND k.zrodlo_typ = 'faktura_sprzedazy' "
             "AND k.zrodlo_id = r.faktura_sprzedazy_id) "
             "AND (SELECT COUNT(*) FROM pozycja_faktury_sprzedazy p "
             "WHERE p.faktura_id = r.faktura_sprzedazy_id) > 1",
-            (f"{rok:04d}-%",),
+            (f"{rok:04d}-01", f"{rok:04d}-12"),
         ).fetchall()
     }
 
@@ -631,6 +631,21 @@ def _czynny_od_poczatku_roku(conn: sqlite3.Connection, rok: int) -> bool:
     """Czy profil albo kartoteka mówi, że VAT obowiązywał 1 stycznia `rok`."""
     okres = podatki_status_vat.na_dzien(conn, date(rok, 1, 1))
     return okres is not None and okres.status_vat == "czynny"
+
+
+def _czynny_caly_rok(conn: sqlite3.Connection, rok: int) -> bool:
+    """Czy VAT obowiązywał każdego dnia `rok`: od 1 stycznia do 31 grudnia każdy dzień leży w okresie o statusie
+    czynny. Dzień bez okresu (luka w profilu) albo okres z innym statusem to odpowiedź „nie”, bez zgadywania. Wtedy
+    zwolnienie w roku mogło być, więc ocena idzie przez wiersze roku."""
+    koniec = date(rok, 12, 31)
+    dzien = date(rok, 1, 1)
+    while True:
+        okres = podatki_status_vat.na_dzien(conn, dzien)
+        if okres is None or okres.status_vat != "czynny":
+            return False
+        if okres.obowiazuje_do is None or okres.obowiazuje_do >= koniec:
+            return True
+        dzien = okres.obowiazuje_do + timedelta(days=1)
 
 
 def utrata_z_roku_poprzedniego(
@@ -705,6 +720,8 @@ def licznik(
     if utrata_poprzednia is not None:
         return utrata_poprzednia
     czynny = podatki_profil.status_vat_biezacy(cfg, conn, dzisiaj) == "czynny"
+    if czynny and _czynny_caly_rok(conn, rok):
+        return None
     try:
         dane = _rok(cfg, conn, rok)
     except PodatkiError as blad:
@@ -728,6 +745,8 @@ def status_vat_na_dzien(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date
     `utrata` (zwolnienie straciło moc, a VAT-R nie była zgłoszona przed dniem
     utraty) i `nieustalony` (program nie wie, czym firma była w tym dniu).
     Bez utraty w roku wynik to status z profilu na `dzien`."""
+    if _czynny_caly_rok(conn, dzien.year):
+        return podatki_profil.status_vat_biezacy(cfg, conn, dzien)
     utrata_poprzednia = utrata_z_roku_poprzedniego(cfg, conn, rok=dzien.year)
     if utrata_poprzednia is not None:
         return _status_z_roku_poprzedniego(conn, dzien, utrata_poprzednia)
@@ -1068,6 +1087,8 @@ def _granica_bez_zwolnienia(
         return None
     if utrata_poprzednia is not None:
         return (date(rok, 1, 1), 0)
+    if _czynny_caly_rok(conn, rok):
+        return None
     try:
         dane = _rok(cfg, conn, rok)
     except PodatkiError as blad:
@@ -1129,9 +1150,9 @@ def naliczony_przed_utrata(
         "FROM rejestr_vat_zakup r "
         "JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id "
         "LEFT JOIN zakup_zwiazany_ze_sprzedaza z ON z.faktura_zakupu_id = r.faktura_zakupu_id "
-        "WHERE r.okres LIKE ? AND r.anulowany_powod IS NULL AND (r.prawo_do_odliczenia != 'brak' OR f.zrodlo = 'ksef') "
+        "WHERE r.okres BETWEEN ? AND ? AND r.anulowany_powod IS NULL AND (r.prawo_do_odliczenia != 'brak' OR f.zrodlo = 'ksef') "
         "ORDER BY r.okres, r.faktura_zakupu_id",
-        (f"{rok:04d}-%",),
+        (f"{rok:04d}-01", f"{rok:04d}-12"),
     ).fetchall()
     wynik: list[NaliczonyPrzedUtrata] = []
     for (
@@ -1342,12 +1363,13 @@ def _zakup_przed_utrata(
 
 def ustaw_zwiazek_zakupu(
     cfg: Konfiguracja, conn: sqlite3.Connection, faktura_zakupu_id: int, *, kontekst: Kontekst
-) -> None:
+) -> str | None:
     """Właściciel oznacza zakup sprzed utraty jako związany ze sprzedażą opodatkowaną
     (art. 91 ust. 7d ustawy o VAT). Od tej chwili jego VAT wchodzi do P_48 miesiąca
     utraty. Program nie sprawdza, czy towar był zużyty do dnia utraty: to oświadczenie
     właściciela, bo art. 91 ust. 7d wymaga, by towar był niewykorzystany zgodnie z
-    zamiarem do dnia zmiany. Zostawia wpis w dzienniku."""
+    zamiarem do dnia zmiany. Zostawia wpis w dzienniku. Zwraca zdanie o korekcie JPK, gdy JPK za
+    miesiąc utraty jest już złożony, inaczej `None`."""
     with operacja(conn, kontekst):
         with transakcja(conn):
             wiersz = _zakup_przed_utrata(cfg, conn, faktura_zakupu_id, ustawienie=True)
@@ -1374,14 +1396,16 @@ def ustaw_zwiazek_zakupu(
                     "data_decyzji": dzis.isoformat(),
                 },
             )
+            return _zdanie_korekty_jpk(conn, wiersz.dzien_utraty)
 
 
 def cofnij_zwiazek_zakupu(
     cfg: Konfiguracja, conn: sqlite3.Connection, faktura_zakupu_id: int, *, kontekst: Kontekst
-) -> None:
+) -> str | None:
     """Cofa decyzję z `ustaw_zwiazek_zakupu`: VAT zakupu wraca poza P_48 miesiąca utraty.
     Wpis w dzienniku niesie treść decyzji sprzed cofnięcia, bo po usunięciu wiersza
-    nie ma jej już nigdzie indziej."""
+    nie ma jej już nigdzie indziej. Zwraca zdanie o korekcie JPK, gdy JPK za miesiąc utraty
+    jest już złożony, inaczej `None`."""
     with operacja(conn, kontekst):
         with transakcja(conn):
             wiersz = _zakup_przed_utrata(cfg, conn, faktura_zakupu_id, ustawienie=False)
@@ -1406,6 +1430,19 @@ def cofnij_zwiazek_zakupu(
                     "data_decyzji": wiersz.data_decyzji.isoformat(),
                 },
             )
+            return _zdanie_korekty_jpk(conn, wiersz.dzien_utraty)
+
+
+def _zdanie_korekty_jpk(conn: sqlite3.Connection, dzien_utraty: date) -> str | None:
+    """Zdanie o korekcie ewidencji, gdy JPK za miesiąc utraty jest już złożony. Decyzja zmienia P_48 tego
+    miesiąca, a przyjęty plik już tego nie uwzględnia, więc korekta idzie w ciągu 14 dni (art. 109 ust. 3e)."""
+    miesiac = dzien_utraty.isoformat()[:7]
+    if not rv_model.jpk_blokuje_wiersz(conn, miesiac):
+        return None
+    return (
+        f"JPK za {miesiac} jest już złożony, więc zmianę P_48 tego miesiąca trzeba wpisać korektą ewidencji "
+        "w ciągu 14 dni (art. 109 ust. 3e ustawy o VAT)."
+    )
 
 
 def zw_po_utracie(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> tuple[ZwPoUtracie, ...]:

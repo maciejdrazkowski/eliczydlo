@@ -167,6 +167,45 @@ def test_decyzja_o_zakupie_przed_utrata_na_stronie_przenosi_vat_do_p48_i_cofa_si
     assert p48() == Decimal("690")
 
 
+@pokrywa_mutacje("ustaw_zwiazek_zakupu", "cofnij_zwiazek_zakupu")
+def test_zdanie_o_korekcie_po_decyzji_widac_na_stronie_bez_zapisu_pliku(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Ten sam scenariusz co wyżej, z JPK za sierpień przyjętym. Po decyzji nie ma zapisu pliku, więc zdanie o korekcie
+    ewidencji (art. 109 ust. 3e) musi być na stronie samo, a nie w bloku „Plik JPK zapisano”. Dotyczy też cofnięcia."""
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="zwolniony",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy W Bolesławcu",
+        adres_urzedu="ul. Testowa 1",
+    )
+    z1 = _scenariusz_utraty(baza_ksiegowa)
+    baza_ksiegowa.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7M', '2026-08', '2026-08-25', 'przyjete', 'recznie')"
+    )
+    baza_ksiegowa.commit()
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post(
+        "/vat-jpk/zwiazek-zakupu",
+        data=_dane(csrf, okres="2026-08", faktura_zakupu_id=str(z1), akcja="ustaw"),
+    )
+    assert odp.status_code == 200, odp.text[:300]
+    assert "JPK za 2026-08 jest już złożony" in odp.text
+
+    odp = klient.post(
+        "/vat-jpk/zwiazek-zakupu",
+        data=_dane(csrf, okres="2026-08", faktura_zakupu_id=str(z1), akcja="cofnij"),
+    )
+    assert odp.status_code == 200, odp.text[:300]
+    assert "JPK za 2026-08 jest już złożony" in odp.text
+
+
 def test_widok_okresu_zgadza_sie_z_adapterem_a_wysylka_nie_dotyczy(klient, konto, zegar, ustawienia, baza_ksiegowa):
     zaloguj(klient, zegar)
     # Wiersz profilu rozstrzyga okres (`jpk_dotyczy_okresu`): bez niego metoda

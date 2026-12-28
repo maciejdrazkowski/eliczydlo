@@ -1241,6 +1241,9 @@ def test_usun_pit8ar_w_oknie_kasuje_reczny_wpis(qtbot, watek, monkeypatch):
 
     usuniecia = iter([("17", True), ("3", True)])
     monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: next(usuniecia))
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.deklaracje_place.potwierdz_nieodwracalne", lambda *a, **k: True, raising=False
+    )
     ekran._usun_pit8ar()
     _czekaj(qtbot, ekran)
 
@@ -1251,6 +1254,141 @@ def test_usun_pit8ar_w_oknie_kasuje_reczny_wpis(qtbot, watek, monkeypatch):
     finally:
         conn.close()
     assert pozostale == 0
+
+
+def test_usun_pit8ar_bez_zgody_zostawia_wpis_a_skutki_pokazuja_kwote(qtbot, watek, monkeypatch):
+    """Wpis 1234,00 za wiersz 14 i miesiąc 3. Potwierdzenie pokazuje kwotę w skutkach, a odmowa zostawia wpis."""
+    cfg, kolejka, sciezka_bazy = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    ekran._pole_rok.setText("2025")
+    wpisy = iter([("14", True), ("3", True), ("1234,00", True)])
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: next(wpisy))
+    ekran._wpisz_pit8ar()
+    _czekaj(qtbot, ekran)
+
+    zapytania: list[str] = []
+
+    def odmowa(rodzic, tytul, podtytul="", skutki="", napis_potwierdzenia=""):
+        zapytania.append(skutki)
+        return False
+
+    usuniecia = iter([("14", True), ("3", True)])
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: next(usuniecia))
+    monkeypatch.setattr("eliczydlo.gui.screens.deklaracje_place.potwierdz_nieodwracalne", odmowa, raising=False)
+    ekran._usun_pit8ar()
+    _czekaj(qtbot, ekran)
+
+    # 1234,00 zł z odstępem tysięcy (niełamliwa spacja), czyli „1 234,00”.
+    assert len(zapytania) == 1
+    assert "1\u00a0234,00" in zapytania[0]
+    # Kwota z ręcznego wpisu zniknie, ale zapis odsetek albo dywidendy za ten miesiąc zostaje i PIT-8AR weźmie z niego kwotę.
+    assert "zostanie usunięty" in zapytania[0]
+    assert "zniknie z PIT-8AR" not in zapytania[0]
+    assert "Jeśli za ten miesiąc jest zapis odsetek albo dywidendy" in zapytania[0]
+    conn = db.polacz(sciezka_bazy)
+    try:
+        pozostale = conn.execute("SELECT count(*) FROM pit8ar_przychod").fetchone()[0]
+    finally:
+        conn.close()
+    assert pozostale == 1
+
+
+def test_usun_pit8ar_bez_wpisu_nie_pyta_i_nie_wysyla_usuniecia(qtbot, watek, monkeypatch):
+    """Brak wpisu za wiersz i miesiąc to komunikat bez potwierdzenia i bez zlecenia usunięcia."""
+    cfg, kolejka, sciezka_bazy = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    ekran._pole_rok.setText("2025")
+    usuniecia = iter([("14", True), ("3", True)])
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: next(usuniecia))
+    zapytania: list[tuple] = []
+
+    def odmowa(*a, **k):
+        zapytania.append(a)
+        return False
+
+    monkeypatch.setattr("eliczydlo.gui.screens.deklaracje_place.potwierdz_nieodwracalne", odmowa, raising=False)
+    ekran._usun_pit8ar()
+    _czekaj(qtbot, ekran)
+
+    assert zapytania == []
+    assert "nie ma wpisanej kwoty" in ekran._werdykt_pit8ar.text()
+
+
+def _zapisz_pozyczke_od_wspolnika(qtbot, ekran: EkranDeklaracjePlace, monkeypatch) -> None:
+    """Pożyczka 5000,00 od wspólnika Jan Testowy, potrzebna testom usuwania pożyczki."""
+    odpowiedzi = iter(["Jan Testowy", "2027-03-10", "5000"])
+    monkeypatch.setattr(QInputDialog, "getItem", lambda *a, **k: (KIERUNKI[pcc.POZYCZKA_OD_WSPOLNIKA], True))
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: (next(odpowiedzi), True))
+    ekran._pozyczka_wspolnika()
+    _czekaj(qtbot, ekran)
+
+
+def test_usun_pozyczke_bez_zgody_pokazuje_wspolnika_i_kwote_i_zostawia_wiersz(qtbot, watek, monkeypatch):
+    """Wybór pożyczki z listy idzie przez potwierdzenie z wspólnikiem i kwotą. Odmowa nie usuwa wiersza."""
+    cfg, kolejka, sciezka_bazy = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    _zapisz_pozyczke_od_wspolnika(qtbot, ekran, monkeypatch)
+    # Numer i pytanie systemowe są zatrzymane, żeby test nie czekał na okno, gdyby ścieżka wróciła do starego pytania.
+    monkeypatch.setattr(QInputDialog, "getInt", lambda *a, **k: (1, True))
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.No)
+    # Lista pozycji idzie do wyboru: pierwsza pozycja to jedyna pożyczka. Zapamiętujemy opcje, żeby sprawdzić kierunek.
+    opcje: list[list[str]] = []
+
+    def wybor(*a, **k):
+        opcje.append(a[3])
+        return (a[3][0], True)
+
+    monkeypatch.setattr(QInputDialog, "getItem", wybor)
+    zapytania: list[tuple[str, str]] = []
+
+    def odmowa(rodzic, tytul, podtytul="", skutki="", napis_potwierdzenia=""):
+        zapytania.append((podtytul, skutki))
+        return False
+
+    monkeypatch.setattr("eliczydlo.gui.screens.deklaracje_place.potwierdz_nieodwracalne", odmowa, raising=False)
+    ekran._usun_pozyczke()
+    _czekaj(qtbot, ekran)
+
+    # 5000,00 zł z odstępem tysięcy: „5 000,00” z niełamliwą spacją.
+    assert len(zapytania) == 1
+    podtytul, skutki = zapytania[0]
+    assert "Jan Testowy" in podtytul + skutki
+    # Kierunek jest w opcji listy i w podtytule, bo dwie pożyczki o tej samej kwocie różnią się tylko kierunkiem.
+    assert "wspólnik pożycza spółce" in opcje[0][0]
+    assert "wspólnik pożycza spółce" in podtytul
+    assert "5\u00a0000,00" in podtytul + skutki
+    conn = db.polacz(sciezka_bazy)
+    try:
+        liczba = conn.execute("SELECT count(*) FROM pozyczka_wspolnika").fetchone()[0]
+    finally:
+        conn.close()
+    assert liczba == 1
+
+
+def test_usun_pozyczke_po_zgodzie_kasuje_wiersz(qtbot, watek, monkeypatch):
+    cfg, kolejka, sciezka_bazy = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    _zapisz_pozyczke_od_wspolnika(qtbot, ekran, monkeypatch)
+    monkeypatch.setattr(QInputDialog, "getInt", lambda *a, **k: (1, True))
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.No)
+    monkeypatch.setattr(QInputDialog, "getItem", lambda *a, **k: (a[3][0], True))
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.deklaracje_place.potwierdz_nieodwracalne", lambda *a, **k: True, raising=False
+    )
+    ekran._usun_pozyczke()
+    _czekaj(qtbot, ekran)
+
+    assert "Usunięto pożyczkę z wspólnikiem" in ekran._werdykt_wyniku.text()
+    conn = db.polacz(sciezka_bazy)
+    try:
+        liczba = conn.execute("SELECT count(*) FROM pozyczka_wspolnika").fetchone()[0]
+    finally:
+        conn.close()
+    assert liczba == 0
 
 
 class _DzisiajPoKoncuRoku(date):

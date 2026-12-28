@@ -518,7 +518,7 @@ def _kandydaci_zakupu(
             continue
         faktura_id = int(f["id"])
         brutto = abs(_dec(f["brutto"]))
-        saldo, _uwaga = bank_rozrachunki.saldo_zakupu_do_zaplaty(conn, faktura_id, brutto, waluta)
+        saldo = bank_rozrachunki.saldo_zakupu_do_zaplaty(conn, faktura_id, brutto, waluta).saldo
         if saldo is not None and saldo <= 0:
             continue  # zapłacona w całości albo nadpłacona
         wyniki.append(

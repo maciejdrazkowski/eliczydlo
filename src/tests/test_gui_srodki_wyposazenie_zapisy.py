@@ -202,3 +202,86 @@ def test_zla_cena_jest_odmowa_bez_zapisu(qtbot, przygotuj, monkeypatch):
     qtbot.waitUntil(lambda: bool(odmowy), timeout=5000)
     assert "więcej niż dwa miejsca po przecinku" in odmowy[0]
     assert _zapytanie(sciezka_bazy, "SELECT count(*) FROM wyposazenie") == [(0,)]
+
+
+def _formularz_likwidacji_zaakceptowany(monkeypatch, wartosci: dict[str, str]) -> None:
+    monkeypatch.setattr(FormularzZapisu, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(FormularzZapisu, "wartosci", lambda self: dict(wartosci))
+
+
+def test_likwidacja_z_okna_zapisuje_date_i_przyczyne(qtbot, przygotuj, monkeypatch):
+    """Przycisk „Zlikwiduj…” w oknie zapisuje datę i przyczynę na pozycji, tak jak usługa.
+    Ręcznie: pozycja nr 1 dodana z okna (przyjęcie 2026-03-05), likwidacja 2026-06-30, przyczyna „zużycie”.
+    Oczekiwane: w bazie `data_likwidacji` 2026-06-30 i przyczyna „zużycie”, komunikat „Zlikwidowano…”.
+    Na kodzie sprzed poprawki okna przycisku nie ma, więc `_zlikwiduj` pada na AttributeError."""
+    cfg, watek, sciezka_bazy = przygotuj()
+    dialog = dialogi_modul.WyposazenieDialog(cfg, watek)
+    qtbot.addWidget(dialog)
+    qtbot.waitUntil(lambda: dialog._tabela.rowCount() == 0, timeout=5000)
+
+    _formularz_zaakceptowany(monkeypatch, _WARTOSCI_WYPOSAZENIA)
+    komunikaty = _przechwyc_komunikaty(monkeypatch)
+    dialog._dodaj()
+    qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
+
+    _formularz_likwidacji_zaakceptowany(
+        monkeypatch, {"id_pozycji": "1", "data_likwidacji": "2026-06-30", "przyczyna": "zużycie"}
+    )
+    komunikaty.clear()
+    dialog._zlikwiduj()
+    qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
+
+    assert komunikaty[0] == "Zlikwidowano pozycję wyposażenia."
+    assert _zapytanie(sciezka_bazy, "SELECT data_likwidacji, przyczyna_likwidacji FROM wyposazenie") == [
+        ("2026-06-30", "zużycie"),
+    ]
+
+
+def test_likwidacja_po_odmowie_pozostaje_dostepna_i_nie_rzuca_przy_ponownym_otwarciu(qtbot, przygotuj, monkeypatch):
+    """Po odmowie likwidacji przycisk działa dalej, a ponowne otwarcie okna nie rzuca `ValueError`
+    z rejestru błędów (wyrejestrowanie na `finished`).
+    Ręcznie: likwidacja z pustą przyczyną to odmowa, potem okno zamknięte i otwarte ponownie.
+    Oczekiwane: odmowa w `odmowy`, przycisk znów aktywny, drugie okno buduje się bez błędu.
+    Na kodzie sprzed poprawki `_zlikwiduj` nie istnieje, więc test pada na AttributeError."""
+    cfg, watek, _ = przygotuj()
+    dialog = dialogi_modul.WyposazenieDialog(cfg, watek)
+    qtbot.addWidget(dialog)
+    qtbot.waitUntil(lambda: dialog._tabela.rowCount() == 0, timeout=5000)
+
+    odmowy = _przechwyc_odmowy(monkeypatch)
+    _formularz_likwidacji_zaakceptowany(
+        monkeypatch, {"id_pozycji": "1", "data_likwidacji": "2026-06-30", "przyczyna": "   "}
+    )
+    dialog._zlikwiduj()
+    qtbot.waitUntil(lambda: bool(odmowy), timeout=5000)
+    assert "przyczyna_likwidacji" in odmowy[0]
+    assert dialog._przycisk_zlikwiduj.isEnabled()
+
+    dialog.reject()
+    ponowne = dialogi_modul.WyposazenieDialog(cfg, watek)
+    qtbot.addWidget(ponowne)
+    qtbot.waitUntil(lambda: ponowne._tabela.rowCount() == 0, timeout=5000)
+
+
+def test_okno_listy_podaje_id_pozycji_i_oznacza_likwidacje(qtbot, przygotuj, monkeypatch):
+    """Okno pokazuje w pierwszej kolumnie numer pozycji, po którym usługa ją likwiduje (`id`), a nie liczbę
+    porządkową `lp`. Pozycja zlikwidowana ma w nazwie dopisek „(zlikwidowana)”, żeby była widoczna w liście.
+    Ręcznie: wiersz z `lp` 7 i `id` 1 (pierwszy wstawiony w bazie) pokazuje „1”, a nie „7”.
+    Na starym kodzie okno pokazuje `lp`, więc asercja na „1” pada."""
+    cfg, watek, sciezka_bazy = przygotuj()
+    conn = db.polacz(sciezka_bazy)
+    try:
+        conn.execute(
+            "INSERT INTO wyposazenie (lp, data_nabycia, data_przyjecia, numer_dowodu_zakupu, nazwa, cena_nabycia, "
+            "data_likwidacji, przyczyna_likwidacji) VALUES (7, '2026-03-02', '2026-03-05', 'FV 12/03/2026', "
+            "'Monitor 27 cali', '1200.00', '2026-09-30', 'zużycie')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    dialog = dialogi_modul.WyposazenieDialog(cfg, watek)
+    qtbot.addWidget(dialog)
+    qtbot.waitUntil(lambda: dialog._tabela.rowCount() == 1, timeout=5000)
+
+    assert dialog._tabela.item(0, 0).text() == "1"
+    assert "zlikwidowana" in dialog._tabela.item(0, 1).text()
