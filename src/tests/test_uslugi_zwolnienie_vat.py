@@ -1639,3 +1639,29 @@ def test_dostawa_srodka_kilka_pozycji_odmawia_z_podpowiedzia(conn, tmp_path: Pat
 
     assert odmowa is not None
     assert "kilkoma pozycjami" in odmowa
+
+
+def test_licznik_pokazuje_czesc_bez_faktury_osobno(conn, tmp_path: Path):
+    """Ręcznie: 90 000,00 zł zw z faktury (FV/2026/1, 10.03) i 60 000,00 zł przychodu KPiR bez faktury (15.06).
+    Suma 150 000,00 zł z limitu 240 000,00 zł, a w tym 60 000,00 zł bez faktury. Licznik pokazuje obie wartości,
+    a zdanie o części bez faktury mówi, skąd jest ta kwota."""
+    _profil_zwolniony(conn)
+    _zw_113(conn, numer="FV/2026/1", data="2026-03-10", netto="90000.00")
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=ROK,
+        miesiac="2026-06",
+        data_zdarzenia=date(2026, 6, 15),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta=NIP_TESTOWY,
+        nazwa_kontrahenta="Klient bez faktury",
+        opis="Sprzedaż bez faktury",
+        kwota_netto=Decimal("60000.00"),
+        nip_pracodawcow=[],
+    )
+
+    licznik = zwolnienie_vat.licznik(_cfg(tmp_path), conn, rok=ROK, dzisiaj=DZISIAJ)
+
+    assert licznik.uzycie == Decimal("150000.00")
+    assert licznik.w_tym_bez_faktury == Decimal("60000.00")
+    assert "60000,00" in licznik.zdanie_bez_faktury()
