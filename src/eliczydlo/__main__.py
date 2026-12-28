@@ -9427,6 +9427,28 @@ def _polecenie_backup_zrzut(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     kontekst = _kontekst(cfg, "backup zrzut")
+    wysylka_nieudana = False
+
+    def po_zrzucie(zrzut: uslugi_backup.ZrzutLokalny) -> None:
+        # Wysyłka idzie przed retencją: kopia, która już leży na dysku, ma trafić do celów i zostawić wpis,
+        # nawet gdy retencja potem nie może nic skasować.
+        nonlocal wysylka_nieudana
+        sciezka = uslugi_backup.katalog_zrzutow_lokalnych(cfg) / zrzut.nazwa_pliku
+        print(f"Zrzut bazy: {sciezka}")
+        if not args.wyslij:
+            print(
+                "Wysyłka pominięta (dodaj --wyslij, żeby wysłać do celów z config.toml)."
+            )
+            return
+        try:
+            wyslane = uslugi_backup.wyslij(cfg, conn, sciezka, kontekst=kontekst)
+        except BackupError as e:
+            print(f"BŁĄD wysyłki backupu: {e}")
+            wysylka_nieudana = True
+            return
+        for cel in wyslane:
+            print(f"  wysłano: {cel}")
+
     try:
         # `zrob_snapshot` pod spodem odmawia, gdy w config.toml nie ma
         # sekcji [backup] — katalog zrzutów nie ma wartości domyślnej, bo
@@ -9434,7 +9456,7 @@ def _polecenie_backup_zrzut(args: argparse.Namespace) -> int:
         # gorsza niż jej brak. Ta odmowa mówi wprost, co dopisać do pliku,
         # więc ma dotrzeć jako komunikat, a nie jako traceback.
         try:
-            zrzut = uslugi_backup.zrob_kopie(cfg, conn, kontekst=kontekst)
+            uslugi_backup.zrob_kopie(cfg, conn, kontekst=kontekst, po_zrzucie=po_zrzucie)
         except BackupError as e:
             print(f"BŁĄD: {e}")
             # Także tutaj: `zrob_kopie` woła retencję na końcu, więc błąd
@@ -9447,28 +9469,11 @@ def _polecenie_backup_zrzut(args: argparse.Namespace) -> int:
             ):
                 print(f"  retencja zdążyła usunąć: {nazwa}")
             return 1
-        sciezka = uslugi_backup.katalog_zrzutow_lokalnych(cfg) / zrzut.nazwa_pliku
-        print(f"Zrzut bazy: {sciezka}")
         for nazwa in uslugi_backup.usuniete_przez_retencje(conn, kontekst.command_id):
             print(f"  retencja usunęła: {nazwa}")
-
-        if not args.wyslij:
-            print(
-                "Wysyłka pominięta (dodaj --wyslij, żeby wysłać do celów z config.toml)."
-            )
-            return 0
-
-        try:
-            wyslane = uslugi_backup.wyslij(cfg, conn, sciezka, kontekst=kontekst)
-        except BackupError as e:
-            print(f"BŁĄD wysyłki backupu: {e}")
-            return 1
     finally:
         conn.close()
-
-    for cel in wyslane:
-        print(f"  wysłano: {cel}")
-    return 0
+    return 1 if wysylka_nieudana else 0
 
 
 def _polecenie_aktualizacja_sprawdz(args: argparse.Namespace) -> int:

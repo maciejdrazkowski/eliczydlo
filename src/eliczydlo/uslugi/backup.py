@@ -364,7 +364,13 @@ def stan_kopii(
     )
 
 
-def zrob_kopie(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> ZrzutLokalny:
+def zrob_kopie(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    po_zrzucie: Callable[[ZrzutLokalny], None] | None = None,
+) -> ZrzutLokalny:
     """`+ Utwórz kopię` / `backup zrzut` — `core.backup.zrob_snapshot`,
     wpis w dzienniku i retencja starych zrzutów.
 
@@ -378,6 +384,9 @@ def zrob_kopie(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Konteks
     wiersza `backup_zrzut` — najpierw powstaje nowa kopia i jej ślad,
     potem dopiero cokolwiek znika.
 
+    `po_zrzucie` woła się po wpisie `backup_zrzut`, a PRZED retencją: wysyłka
+    i wpisy wołającego zostają, nawet gdy retencja nie może nic skasować.
+
     Błąd retencji leci dalej i kończy polecenie kodem różnym od zera. Nic
     przez to nie ginie: plik zrzutu już jest na dysku, a wiersz
     `backup_zrzut` już jest zatwierdzony — wyjątek mówi wyłącznie tyle, że
@@ -388,6 +397,8 @@ def zrob_kopie(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Konteks
         with transakcja(conn):
             dziennik.zapisz(conn, "backup_zrzut", "backup", dane_po={"plik": sciezka.name})
         zrzut = _zrzut_lokalny(sciezka)
+        if po_zrzucie is not None:
+            po_zrzucie(zrzut)
         zastosuj_retencje(cfg, conn, kontekst=kontekst)
         return zrzut
 
