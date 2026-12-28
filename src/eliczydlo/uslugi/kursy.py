@@ -173,11 +173,12 @@ def uzupelnij_kurs_zakupu(
     # Ręczny wpis poprawia kurs już zapisany, gdy dzień tabeli VAT różni się od dnia PIT (jak przy braku kursu VAT).
     # Poprawkę wolno tylko przed wejściem zakupu do rozliczeń; reszta idzie do zwykłej odmowy niżej.
     poprawka_pit = reczny_pit and pit_zapisany
-    poprawka_vat = (
-        reczny_vat and not vat_potrzebny and wiersz["kurs_vat"] is not None
-        and dni.dzien_tabeli_vat != dni.dzien_tabeli_pit
-    )
-    if (poprawka_pit or poprawka_vat) and not rv_model.zakup_kurs_mozna_poprawic(conn, faktura_id):
+    kurs_vat_zapisany = wiersz["kurs_vat"] is not None
+    poprawka_vat = reczny_vat and kurs_vat_zapisany and dni.dzien_tabeli_vat != dni.dzien_tabeli_pit
+    # Zapisany kurs VAT z nieaktualnym dniem obowiązku zastępuje też pobranie z NBP, więc idzie przez tę samą blokadę.
+    nadpisanie_vat_nbp = z_nbp and vat_potrzebny and kurs_vat_zapisany
+    nadpisuje = poprawka_pit or poprawka_vat or nadpisanie_vat_nbp
+    if nadpisuje and not rv_model.zakup_kurs_mozna_poprawic(conn, faktura_id):
         raise NieprawidloweDaneError(
             f"Faktura {wiersz['numer_faktury']} ma już kurs zapisany w rozliczeniach (zaksięgowana, wiersz rejestru VAT "
             "albo różnica kursowa), więc program go nie zmienia.",
@@ -310,7 +311,7 @@ def uzupelnij_kurs_zakupu(
                             "tabela_vat": wiersz["tabela_vat"],
                             "data_obowiazku": wiersz["data_obowiazku"],
                         }
-                        if poprawka_vat
+                        if kurs_vat_zapisany
                         else None
                     ),
                     dane_po={
