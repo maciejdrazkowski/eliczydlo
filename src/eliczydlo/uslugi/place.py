@@ -2148,12 +2148,7 @@ ODMOWA_NIEOBECNOSCI = (
 
 
 def _kwota(tekst: str, pole: str) -> Decimal:
-    try:
-        kwota = Decimal(str(tekst).strip().replace(" ", "").replace(",", "."))
-    except ArithmeticError as blad:
-        raise NieprawidloweDaneError(
-            f"{pole}: „{tekst}” nie jest kwotą dziesiętną.", kod="place.kwota"
-        ) from blad
+    kwota = _kwota_z_napisu(tekst, pole)
     if not kwota.is_finite() or kwota <= 0:
         raise NieprawidloweDaneError(
             f"{pole} musi być kwotą większą od zera, a jest „{tekst}”.",
@@ -6205,11 +6200,16 @@ def _godziny(tekst: str, pole: str, *, zero_dozwolone: bool) -> Decimal:
     return godziny.quantize(Decimal("0.01"))
 
 
-def _nieujemna_kwota(tekst: str, pole: str) -> Decimal:
+def _kwota_z_napisu(tekst: str, pole: str) -> Decimal:
+    """Kwota z pola listy płac idzie tą samą drogą co w całym programie: zapis z kropką tysięcy („6.000”) to odmowa."""
     try:
-        kwota = Decimal(str(tekst).strip().replace(" ", "").replace(",", "."))
-    except ArithmeticError as blad:
+        return parsuj_kwote(str(tekst))
+    except NieprawidloweDaneError as blad:
         raise NieprawidloweDaneError(f"{pole}: „{tekst}” nie jest kwotą dziesiętną.", kod="place.kwota") from blad
+
+
+def _nieujemna_kwota(tekst: str, pole: str) -> Decimal:
+    kwota = _kwota_z_napisu(tekst, pole)
     if not kwota.is_finite() or kwota < 0 or kwota != kwota.quantize(Decimal("0.01")):
         raise NieprawidloweDaneError(
             f"{pole} musi być kwotą nieujemną z dwoma miejscami po przecinku, a jest „{tekst}”.",

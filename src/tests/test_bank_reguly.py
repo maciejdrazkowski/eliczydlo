@@ -2134,3 +2134,93 @@ def test_powtorzona_wplata_skladek_platnika_ostrzega_w_komunikacie(cfg, conn):
     assert (
         f"Taka sama wpłata jest już wpisana: wpis #{pierwsza.wplata_id} z datą 2027-01-20" in druga.komunikat
     )
+
+
+def _cit_na_granicy_bez_okresu(conn):
+    """Zaliczka CIT za 2027-02 zapisana, zanim granica okresów rozdzieliła miesiąc: wtedy jeszcze nie wymaga okresu.
+    Dopiero potem otwiera się likwidację od 15.02.2027, więc wpłata zostaje bez okresu (jak w ekranie CIT).
+    Zwraca (id okresu 2026/2027, id likwidacji, id wpłaty)."""
+    from eliczydlo.ksiegi import model as ksiegi_model
+
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2026, 7, 1))
+    przed = ksiegi_model.otworz_okres(
+        conn, nazwa="2026/2027", data_od=date(2026, 7, 1), data_do=date(2027, 2, 14), zamkniecie_znane=True
+    )
+    reczna = wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_CIT, data_wplaty=date(2027, 2, 20), okres="2027-02",
+        kwota=Decimal("300.00"),
+    )
+    likwidacja = ksiegi_model.otworz_okres(
+        conn, nazwa="likwidacja", data_od=date(2027, 2, 15), data_do=date(2027, 6, 30)
+    )
+    return przed, likwidacja, reczna
+
+
+def test_dowiazanie_zaliczki_bez_okresu_uzupelnia_okres_z_dziennikiem(cfg_spolki, conn):
+    """Przelew 300,00 zł za CIT 27M02 zatwierdzony z okresem 2026/2027 dowiązuje istniejącą wpłatę bez okresu i
+    ustawia jej okres: wiersz `wplata` niesie numer okresu, a dziennik ma jedno `wplata_okres_ustalony`.
+    Na starym kodzie dowiązanie ignoruje podany okres, więc wiersz zostaje bez okresu i asercja pada."""
+    przed, _likwidacja, reczna = _cit_na_granicy_bez_okresu(conn)
+    pozycja_id = _pozycja(
+        conn, kwota=Decimal("-300.00"), opis="CIT 27M02 / NIP 1122003017", rachunek=MIKRO, data_waluty="2027-02-20"
+    )
+    wynik = uslugi_bank.zatwierdz_propozycje(
+        cfg_spolki, conn, pozycja_id, kontekst=_kontekst("dowiązanie z okresem"), okres_obrotowy_id=przed
+    )
+    assert [(w.wplata_id, w.dowiazana) for w in wynik.wplaty] == [(reczna, True)]
+    wiersz = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_CIT)[0]
+    assert wiersz.okres_obrotowy_id == przed
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'wplata_okres_ustalony'"
+    ).fetchone()[0] == 1
+
+
+def test_dowiazanie_z_innym_okresem_niz_wpłaty_odmawia_bez_zmian(cfg_spolki, conn):
+    """Wpłata już przypisana do likwidacji nie przechodzi do okresu 2026/2027 przez dowiązanie przelewu: program
+    odmawia kodem `bank.okres_obrotowy_inny`, wpłata zostaje przy likwidacji, a decyzja nie jest zapisana.
+    Na starym kodzie dowiązanie cicho dowiązuje wpłatę mimo innego okresu i zatwierdzenie się udaje."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    przed, likwidacja, reczna = _cit_na_granicy_bez_okresu(conn)
+    uslugi_podatki.ustal_okres_wplaty_cit(
+        cfg_spolki, conn, kontekst=_kontekst("ustal likwidację"), id_wplaty=reczna, okres_obrotowy_id=likwidacja
+    )
+    pozycja_id = _pozycja(
+        conn, kwota=Decimal("-300.00"), opis="CIT 27M02 / NIP 1122003017", rachunek=MIKRO, data_waluty="2027-02-20"
+    )
+    with pytest.raises(BankError) as blad:
+        uslugi_bank.zatwierdz_propozycje(
+            cfg_spolki, conn, pozycja_id, kontekst=_kontekst("dowiązanie z innym okresem"), okres_obrotowy_id=przed
+        )
+    assert blad.value.kod == "bank.okres_obrotowy_inny"
+    assert wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_CIT)[0].okres_obrotowy_id == likwidacja
+    assert conn.execute("SELECT COUNT(*) FROM bank_propozycja_decyzja").fetchone()[0] == 0
+
+
+def test_okres_obrotowy_przy_prowizji_odmawia(cfg, conn):
+    """Prowizja nie tworzy wpłaty, więc okres obrotowy przy jej zatwierdzeniu nie ma czego opisać: odmowa kodem
+    `bank.okres_obrotowy_nie_dotyczy`, a nie cicha klasyfikacja. Na starym kodzie zatwierdzenie się udaje."""
+    bank_reguly.wstaw_regule(
+        conn, wzorzec="Prowizja za prowadzenie rachunku", rodzaj="prowizja", etykieta="Prowizja bankowa"
+    )
+    pozycja_id = _pozycja(conn, kwota=Decimal("-15.00"), opis="Prowizja za prowadzenie rachunku")
+    with pytest.raises(BankError) as blad:
+        uslugi_bank.zatwierdz_propozycje(
+            cfg, conn, pozycja_id, kontekst=_kontekst("prowizja z okresem"), okres_obrotowy_id=1
+        )
+    assert blad.value.kod == "bank.okres_obrotowy_nie_dotyczy"
+
+
+def test_okres_obrotowy_przy_zusie_odmawia_przed_podzialem(cfg, conn):
+    """Przelew na rachunek składkowy ZUS z okresem obrotowym to odmowa kodem `bank.okres_obrotowy_nie_dotyczy`,
+    zanim program zażąda podziału na składki. Na starym kodzie zatwierdzenie kończy się innym komunikatem
+    (`bank.podzial_...`), więc kod się nie zgadza."""
+    pozycja_id = _pozycja(
+        conn, kwota=Decimal("-314.96"), opis="ZUS składki za 11.2026", rachunek=NRS_CYFRY, data_waluty="2026-12-07"
+    )
+    with pytest.raises(BankError) as blad:
+        uslugi_bank.zatwierdz_propozycje(
+            cfg, conn, pozycja_id, kontekst=_kontekst("zus z okresem"), okres_obrotowy_id=1
+        )
+    assert blad.value.kod == "bank.okres_obrotowy_nie_dotyczy"
+

@@ -22,6 +22,7 @@ from eliczydlo.core import dziennik, zegar
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.model import KRAJE_UE
 from eliczydlo.oss import sprzedaz
@@ -506,7 +507,7 @@ def zapisz_kwote_spoza_faktur(
     Kwota nie maleje w czasie i dzień nie jest późniejszy niż dziś. Zero jest wpisem: znaczy, że takiej sprzedaży nie było."""
     if not 2000 <= rok <= 2999:
         raise OssError(f"Rok to RRRR z przedziału 2000-2999, nie {rok}.", kod="oss.kwota_spoza_faktur_rok")
-    wartosc = _dziesietna(kwota, "kwota")
+    wartosc = _kwota(kwota, "kwota")
     if wartosc < 0 or wartosc != zaokr(wartosc):
         raise OssError(
             "Kwota spoza faktur to zero albo kwota w złotych z co najwyżej dwoma miejscami po przecinku.",
@@ -858,6 +859,14 @@ def _sprawdz_miesiac(rok: int, miesiac: int) -> None:
         raise OssError(f"Rok to liczba z zakresu 2000-2999, nie {rok}.", kod="ioss.rok")
 
 
+def _kwota(napis: str, pole: str) -> Decimal:
+    """Kwota w złotych z formularza. Zapis z kropką tysięcy („1.000”) to odmowa, bo to 1000 zł, a nie 1 zł."""
+    try:
+        return parsuj_kwote(napis)
+    except NieprawidloweDaneError as blad:
+        raise NieprawidloweDaneError(f"{pole}: podaj kwotę, np. 120 albo 120,50.") from blad
+
+
 def _dziesietna(napis: str, pole: str) -> Decimal:
     """Liczba z formularza, z przecinkiem albo kropką. Zły zapis to odmowa z nazwą pola, bez wartości domyślnej."""
     try:
@@ -922,7 +931,7 @@ def zapisz_zestawienie_ioss(
     stawka = _dziesietna(stawka_panstwa, "stawka_panstwa")
     if not Decimal("0") < stawka <= Decimal("100"):
         raise OssError("Stawka państwa to procent większy od zera i nie większy od 100.", kod="ioss.stawka")
-    kwota = _dziesietna(netto, "netto")
+    kwota = _kwota(netto, "netto")
     if kwota <= 0 or kwota != zaokr(kwota):
         raise OssError(
             "Netto to kwota większa od zera, z co najwyżej dwoma miejscami po przecinku.",
