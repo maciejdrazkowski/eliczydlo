@@ -481,10 +481,16 @@ def test_podsumowanie_odrzuca_zepsute_zadanie(klient, csrf_sesji):
 
 
 def _z_9a(ustawienia) -> None:
-    """Nabywca na liście pracodawców (`[podatki].nip_pracodawcow`). Strona czyta
-    config głównego podmiotu z pamięci (`zaleznosci.cfg_podmiotu`), więc
-    zmieniamy go tam, nie w pliku."""
+    """Nabywca na liście pracodawców (`[podatki].nip_pracodawcow`) w `config.toml` i w pamięci dla usług. Strona
+    czyta config głównego podmiotu z pliku przy każdym żądaniu (`zaleznosci.cfg_podmiotu`), więc sama zmiana
+    `dane_surowe` do strony nie dociera."""
     ustawienia.cfg.dane_surowe.setdefault("podatki", {})["nip_pracodawcow"] = [NIP]
+    sciezka = ustawienia.cfg.plik_config
+    tekst, n = re.subn(
+        r"(?m)^nip_pracodawcow = .*$", f'nip_pracodawcow = ["{NIP}"]', sciezka.read_text(encoding="utf-8"), count=1
+    )
+    assert n == 1, "w config.toml nie ma nip_pracodawcow"
+    sciezka.write_text(tekst, encoding="utf-8")
 
 
 @JDG
