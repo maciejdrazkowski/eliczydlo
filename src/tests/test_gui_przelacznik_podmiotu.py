@@ -797,7 +797,11 @@ def test_zapis_w_kolejce_za_zadaniem_przeladowuje_okno_z_nowym_adresem(
             ekran._przycisk_zapisz.click()
     assert sygnal.args == ["centrum_ustawienia_firmy", "Zapisano: adres siedziby."]
 
-    qtbot.waitUntil(lambda: przelacznik.okno is not okno_przed, timeout=10000)
+    # Stare okno znika od razu, a nowe powstaje po `gotowy` nowego wątku. Komunikat idzie na końcu budowy okna.
+    qtbot.waitUntil(
+        lambda: przelacznik.okno is not None and przelacznik.okno is not okno_przed and len(komunikaty) == 1,
+        timeout=10000,
+    )
     nowe_okno = przelacznik.okno
     assert przelacznik.cfg.firma_adres == "ul. Testowa 1, 00-001 Warszawa"
     assert komunikaty == [("Dane firmy", "Zapisano: adres siedziby.")]
