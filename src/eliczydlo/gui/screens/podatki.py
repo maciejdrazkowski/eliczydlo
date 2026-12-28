@@ -604,11 +604,15 @@ class EkranPodatki(QWidget):
         self._pole_kwota_wplaty.setPlaceholderText("np. 432,54")
         self._pole_uwagi_wplaty = QLineEdit()
         self._pole_uwagi_wplaty.setPlaceholderText("uwagi (nieobowiązkowe)")
-        self._potwierdzenie_zlozonego_wplaty = QCheckBox(
-            "Wpłata jest przed złożeniem zeznania, a wpisuję ją z prawdziwą datą po potwierdzeniu "
-            "(tej wpłaty nie da się potem usunąć)"
-        )
+        # QCheckBox nie zawija tekstu: długi opis w jednym wierszu rozpycha formularz na całą szerokość okna.
+        # Pole zostaje krótkie, a zdanie objaśniające idzie pod nim do zawijania.
+        self._potwierdzenie_zlozonego_wplaty = QCheckBox("Wpłata jest przed złożeniem zeznania")
         self._potwierdzenie_zlozonego_wplaty.setObjectName("wplata_zlozone_bez_tej_wplaty")
+        self._opis_zlozonego_wplaty = QLabel(
+            "Wpisuję ją z prawdziwą datą po potwierdzeniu. Tej wpłaty nie da się potem usunąć."
+        )
+        self._opis_zlozonego_wplaty.setWordWrap(True)
+        self._opis_zlozonego_wplaty.setObjectName("wplata_zlozone_opis")
         self._przycisk_zapisz_wplate = QPushButton("Zapisz wpłatę")
         self._przycisk_usun_wplate = QPushButton("Usuń zaznaczoną")
         self._przycisk_na_ryczalt = QPushButton("Zmień na zaliczkę ryczałtu…")
@@ -621,6 +625,7 @@ class EkranPodatki(QWidget):
         formularz_wplaty.addRow("Kwota:", self._pole_kwota_wplaty)
         formularz_wplaty.addRow("Uwagi:", self._pole_uwagi_wplaty)
         formularz_wplaty.addRow("", self._potwierdzenie_zlozonego_wplaty)
+        formularz_wplaty.addRow("", self._opis_zlozonego_wplaty)
 
         pasek_wplaty = QHBoxLayout()
         pasek_wplaty.addWidget(self._przycisk_zapisz_wplate)
