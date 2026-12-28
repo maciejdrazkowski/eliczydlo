@@ -1603,3 +1603,71 @@ def test_import_uslug_w_otwartym_okresie_nie_mowi_o_korekcie(cfg, conn):
     wynik = _dodaj(cfg, conn, ("2026-11-05", "DA-OTW-1", _DOSTAWCA_A, "PLN", "1000.00", None, None, "1000.00", "230.00"))
 
     assert "korekt" not in wynik.opis_vat
+
+
+def _korekta_importu(cfg, conn, faktura_id, **zmiany):
+    dane = dict(
+        numer="DA-NOTA-1",
+        data_wystawienia=date(2026, 9, 20),
+        data_otrzymania=date(2026, 9, 20),
+        data_przyczyny=date(2026, 9, 8),
+        przyczyna_korekty="pozostale",
+        kwota_netto_roznicy="-200.00",
+    )
+    dane.update(zmiany)
+    return zakupy_zagraniczne.dodaj_korekte_importu_uslug(
+        cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=faktura_id, **dane
+    )
+
+
+def test_nota_zmniejsza_import_uslug_w_kolumnach_k_i_koszcie(cfg, conn):
+    # Import usług 1000,00 zł netto (IE, UE): K_29 1000,00, K_30 230,00 (23 %), pełne odliczenie. Nota -200,00 zł
+    # otrzymana we wrześniu 2026 (ten sam miesiąc co faktura, przyczyna „pozostałe”). Ręcznie: 200,00 × 23 % = 46,00 zł.
+    # Wynik: K_29 = 800,00, K_30 = 184,00, K_42 = 800,00, K_43 = 184,00, koszt w KPiR 800,00 zł netto.
+    oznacz_profil_vat(conn, status_vat="czynny")
+    faktura = _dodaj(cfg, conn, ("2026-09-08", "DA-1000", _DOSTAWCA_A, "PLN", "1000.00", None, None, "1000.00", "230.00"))
+
+    _korekta_importu(cfg, conn, faktura.faktura_zakupu_id, data_przyczyny=date(2026, 9, 8))
+
+    sprzedaz = conn.execute("SELECT k_29, k_30 FROM rejestr_vat_import_uslug ORDER BY id").fetchall()
+    zakup = conn.execute("SELECT k_42, k_43 FROM rejestr_vat_zakup ORDER BY id").fetchall()
+    assert sum(Decimal(w[0]) for w in sprzedaz) == Decimal("800.00")
+    assert sum(Decimal(w[1]) for w in sprzedaz) == Decimal("184.00")
+    assert sum(Decimal(w[0]) for w in zakup) == Decimal("800.00")
+    assert sum(Decimal(w[1]) for w in zakup) == Decimal("184.00")
+    assert _koszty_kpir(conn, "2026-09") == Decimal("800.00")
+
+
+def test_nota_z_przyczyna_w_innym_miesiacu_ksieguje_kpir_w_miesiacu_otrzymania(cfg, conn):
+    # Import 1000,00 zł netto z sierpnia 2026 (obowiązek w sierpniu). We wrześniu inny koszt 500,00 zł, więc nota -200,00 zł
+    # ma co odjąć. Nota z przyczyną z sierpnia, otrzymana we wrześniu, przyczyna „pozostałe”: VAT ujemny idzie do sierpnia,
+    # a wpis KPiR noty do miesiąca otrzymania (wrzesień). Ręcznie: sierpień 1000,00 zł, wrzesień 500,00 − 200,00 = 300,00 zł.
+    oznacz_profil_vat(conn, status_vat="czynny")
+    faktura = _dodaj(
+        cfg, conn, ("2026-08-10", "DA-SIERP", _DOSTAWCA_A, "PLN", "1000.00", None, None, "1000.00", "230.00")
+    )
+    _dodaj(cfg, conn, ("2026-09-08", "DA-WRZ", _DOSTAWCA_A, "PLN", "500.00", None, None, "500.00", "115.00"))
+
+    _korekta_importu(
+        cfg, conn, faktura.faktura_zakupu_id,
+        data_wystawienia=date(2026, 9, 15),
+        data_otrzymania=date(2026, 9, 15),
+        data_przyczyny=date(2026, 8, 20),
+    )
+
+    assert _koszty_kpir(conn, "2026-08") == Decimal("1000.00")
+    assert _koszty_kpir(conn, "2026-09") == Decimal("300.00")
+    vat_sierpien = [Decimal(w[0]) for w in conn.execute(
+        "SELECT k_30 FROM rejestr_vat_import_uslug WHERE okres = '2026-08' ORDER BY id").fetchall()]
+    assert sum(vat_sierpien) == Decimal("184.00")
+
+
+def test_nota_z_dodatnia_roznica_to_odmowa_bez_zapisu(cfg, conn):
+    oznacz_profil_vat(conn, status_vat="czynny")
+    faktura = _dodaj(cfg, conn, ("2026-09-08", "DA-DOD", _DOSTAWCA_A, "PLN", "1000.00", None, None, "1000.00", "230.00"))
+
+    with pytest.raises(NieprawidloweDaneError, match="ujemna"):
+        _korekta_importu(cfg, conn, faktura.faktura_zakupu_id, kwota_netto_roznicy="200.00")
+
+    assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_import_uslug").fetchone()[0] == 1
