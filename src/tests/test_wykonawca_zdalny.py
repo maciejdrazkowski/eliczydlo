@@ -1782,3 +1782,12 @@ def test_rezerwacja_w_transakcji_odrzuca_drugie_zadanie_nawet_bez_blokady(repo: 
     assert len(wyniki) == 2, wyniki
     assert len([w for w in wyniki if w["ok"] is True]) == 1, wyniki
     assert len(wywolania) == 1
+
+
+def test_zajeta_blokada_bez_wpisow_to_w_toku_a_nie_brak(repo: Path) -> None:
+    """Proces trzyma blokadę polecenia, ale nie zatwierdził jeszcze rezerwacji (czeka na `BEGIN IMMEDIATE` albo liczy
+    skrót bazy). Dziennik jest pusty, a proces żyje, więc stan to `w_toku`. Okno nie może wtedy napisać „nie wystawiono”.
+    Na starym kodzie wynik to `brak` i test pada."""
+    command_id = str(uuid.uuid4())
+    with _blokada_trzymana(repo, command_id):
+        assert _stan(repo, command_id)["stan"] == "w_toku"
