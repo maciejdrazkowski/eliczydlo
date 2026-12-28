@@ -235,13 +235,17 @@ class EkranFakturyZaliczkowej(QWidget):
         self._kontekst.wyslij(self._watek, _POL_ODRZUCONE, polecenia.pobierz_odrzucone_faktury)
 
     def _pokaz_odrzucone(self, odrzucone) -> None:
-        """Wypełnia listy wyboru zastępowanej faktury: ZAL i ROZ osobno, pierwsza pozycja to brak zastępowania."""
+        """Wypełnia listy wyboru zastępowanej faktury: ZAL i ROZ osobno, pierwsza pozycja to brak zastępowania.
+        Odświeżenie zachowuje wybór, o ile faktura wciąż jest do zastąpienia; inaczej wraca „Nie zastępuje żadnej”."""
         for combo, seria in ((self._zastepuje_zal, "ZAL"), (self._zastepuje_roz, "ROZ")):
+            wybrana = combo.currentData()
             combo.clear()
             combo.addItem("Nie zastępuje żadnej", None)
             for o in odrzucone:
                 if o.seria == seria and o.do_zalatwienia:
                     combo.addItem(f"{o.numer} ({o.nabywca_nazwa or 'bez nazwy'}, {o.brutto or '-'} zł)", o.faktura_id)
+            indeks = combo.findData(wybrana) if wybrana is not None else -1
+            combo.setCurrentIndex(indeks if indeks >= 0 else 0)
 
     def _pokaz_zaliczki(self, zaliczki) -> None:
         self._wykonanie_zaliczka.clear()
@@ -486,6 +490,9 @@ class EkranFakturyZaliczkowej(QWidget):
         self._tryb_vat.setCurrentIndex(0)
         self._combo_jst.setCurrentIndex(0)
         self._pole_jst_nip.clear()
+        self._zastepuje_zal.setCurrentIndex(0)
+        self._zastepuje_roz.setCurrentIndex(0)
+        self._potwierdzam_zmiane_daty.setChecked(False)
         self._pole_jst_nazwa.clear()
         self._combo_gv.setCurrentIndex(0)
         self._pole_gv_nip.clear()
