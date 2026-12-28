@@ -1088,3 +1088,50 @@ def test_przejscie_z_ryczaltu_na_skale_w_trakcie_roku_zostaje(conn):
     nowy = profil.zaplanuj_zmiane(conn, obowiazuje_od=date(2026, 5, 1), forma_opodatkowania="skala", **_ZMIANA)
 
     assert [(w[0], w[3]) for w in _wiersze(conn)] == [(pierwszy, "ryczalt"), (nowy, "skala")]
+
+
+def test_zmiana_kodu_urzedu_bez_nazwy_i_adresu_odmawia(tmp_path, conn):
+    """Nowy urząd skarbowy nie dostaje adresu starego: zmiana kodu bez nazwy i adresu to odmowa.
+
+    Ręcznie: profil z urzędem 1435 (adres Marszałkowska 100/102) ma być zastąpiony urzędem 1436 bez podanego
+    adresu. Kod urzędu nie zmienia adresu, więc wynik to odmowa, a profil z 2026 r. zostaje z kodem 1435.
+    Stary kod kopiuje adres starego urzędu do nowego profilu, więc asercja na odmowę pada na nim."""
+    _zapisz(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        profil.zaplanuj_zmiane_z_wynikiem(
+            conn,
+            obowiazuje_od=date(2027, 1, 1),
+            forma_opodatkowania=None,
+            status_vat=None,
+            czestotliwosc_jpk=None,
+            kod_urzedu_skarbowego="1436",
+            nazwa_urzedu=None,
+            adres_urzedu=None,
+        )
+    assert blad.value.kod == "podatki.profil"
+    assert profil.obowiazujacy(conn, date(2027, 6, 1)).kod_urzedu_skarbowego == "1435"
+
+
+def test_popraw_kodu_urzedu_bez_adresu_odmawia_i_wiersz_zostaje(tmp_path, conn):
+    """`popraw` z nowym kodem urzędu i pustym adresem nie przepisuje adresu starego urzędu.
+
+    Ręcznie: wiersz z kodem 1435 i adresem Marszałkowska 100/102; po poprawie na kod 1436 bez adresu wiersz
+    ma zostać bez zmian. Stary kod przepisuje adres, więc asercja na adres pada na nim."""
+    pid = _zapisz(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        profil.popraw(
+            conn,
+            profil_id=pid,
+            forma_opodatkowania=None,
+            status_vat=None,
+            czestotliwosc_jpk=None,
+            kod_urzedu_skarbowego="1436",
+            nazwa_urzedu=None,
+            adres_urzedu=None,
+        )
+    assert blad.value.kod == "podatki.profil"
+    wiersz = profil.obowiazujacy(conn, date(2026, 6, 1))
+    assert wiersz.kod_urzedu_skarbowego == "1435"
+    assert wiersz.adres_urzedu == "ul. Marszałkowska 100/102"

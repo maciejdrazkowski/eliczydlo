@@ -841,6 +841,15 @@ def zaplanuj_zmiane_z_wynikiem(
         kod_urzedu_skarbowego = _bez_zmian(
             kod_urzedu_skarbowego, zastepowany, "kod_urzedu_skarbowego", "kod urzędu skarbowego"
         )
+        if (
+            zastepowany is not None
+            and kod_urzedu_skarbowego != zastepowany.kod_urzedu_skarbowego
+            and (not nazwa_urzedu or not adres_urzedu)
+        ):
+            # Nowy urząd nie dziedziczy nazwy i adresu starego: bez nich profil wskazywałby zły urząd.
+            raise NieprawidloweDaneError(
+                "Zmieniasz kod urzędu skarbowego. Podaj nazwę i adres nowego urzędu.", kod="podatki.profil"
+            )
         nazwa_urzedu = _bez_zmian(nazwa_urzedu, zastepowany, "nazwa_urzedu", "nazwę urzędu")
         adres_urzedu = _bez_zmian(adres_urzedu, zastepowany, "adres_urzedu", "adres urzędu")
         powrot = (
@@ -1301,6 +1310,11 @@ def _popraw_wiersz(
         kod_urzedu_skarbowego = _bez_zmian(
             kod_urzedu_skarbowego, przed, "kod_urzedu_skarbowego", "kod urzędu skarbowego"
         )
+        if kod_urzedu_skarbowego != przed.kod_urzedu_skarbowego and (not nazwa_urzedu or not adres_urzedu):
+            # Ten sam warunek co przy zmianie planowanej: nowy urząd nie dziedziczy nazwy i adresu starego.
+            raise NieprawidloweDaneError(
+                "Zmieniasz kod urzędu skarbowego. Podaj nazwę i adres nowego urzędu.", kod="podatki.profil"
+            )
         nazwa_urzedu = _bez_zmian(nazwa_urzedu, przed, "nazwa_urzedu", "nazwę urzędu")
         adres_urzedu = _bez_zmian(adres_urzedu, przed, "adres_urzedu", "adres urzędu")
         nip = (nip_urzedu or "").strip() or None

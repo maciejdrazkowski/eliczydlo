@@ -471,9 +471,6 @@ def _polecenie_ksef_pull(args: argparse.Namespace) -> int:
     print(f"naprawa skrótu nieudana (wiersz bez zmian, pobranie nie przerwane): {len(wynik.naprawa_bledy)}")
     for ostrzezenie in wynik.ostrzezenia_bezpieczenstwa:
         print(f"OSTRZEŻENIE (sekrety): {ostrzezenie}")
-    for blad in wynik.zbiorcze_bledy:
-        print(f"OSTRZEŻENIE (identyfikatory zbiorcze): {blad}")
-
     if args.raport:
         for nr in wynik.nowe:
             print(f"  NOWA        {nr}")
@@ -487,6 +484,18 @@ def _polecenie_ksef_pull(args: argparse.Namespace) -> int:
             print(f"  SKRÓT       {opis}")
         for opis in wynik.naprawa_bledy:
             print(f"  NAPRAWA BŁĄD {opis}")
+
+    # Identyfikatory zbiorcze po wydrukowaniu wyniku pobrania: osobne zadanie, jak w oknie i na stronie.
+    # Połączenie pobrania jest już zamknięte, więc sprawdzenie otwiera bazę tak jak każde wejście.
+    conn = sesja.otworz_baze(cfg, zrodlo="cli", tryb_migracji="wedlug_configu")
+    try:
+        zbiorcze = uslugi_ksef.uzupelnij_zbiorcze(
+            cfg, conn, kontekst=_kontekst(cfg, "ksef identyfikatory zbiorcze po pobraniu"), srodowisko=srodowisko
+        )
+    finally:
+        conn.close()
+    for blad in zbiorcze.bledy:
+        print(f"OSTRZEŻENIE (identyfikatory zbiorcze): {blad}")
 
     return 0
 
@@ -12876,6 +12885,7 @@ def _polecenie_rejestr_vat_import_uslug_odliczenie(args: argparse.Namespace) -> 
             vat_zaksiegowany=args.vat_zaksiegowany,
             proporcja_szacunkowa=args.proporcja_szacunkowa,
             data_zaplaty=args.data_zaplaty,
+            koszt_poza_programem=args.koszt_poza_programem,
         )
         print(f"Prawo do odliczenia importu usług zapisane dla faktury zakupu id={args.faktura}: {args.odliczenie}.{uwaga}")
     finally:
@@ -20633,7 +20643,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     _dodaj_proporcje_szacunkowa(zagraniczny_parser)
     zagraniczny_parser.add_argument(
-        "--kolumna", default="15", choices=["12", "13", "14", "15"], help="kolumna kosztu KPIR, domyślnie 15"
+        "--kolumna",
+        default=None,
+        choices=["12", "13", "14", "15"],
+        help="kolumna kosztu KPIR: wymagana przy --towar-art17 (program nie zgaduje), przy imporcie usług domyślnie 15"
     )
     zagraniczny_parser.add_argument(
         "--towar-art17",
@@ -22572,8 +22585,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "zakoncz", help="zakończ udział wspólnika: ostatni dzień, w którym udział obowiązuje"
     )
     spolka_wspolnik_zakoncz_parser.add_argument("--id", type=int, required=True, help="numer wspólnika z `spolka wspolnik lista`")
-    spolka_wspolnik_zakoncz_parser.add_argument(
-        "--do-dnia", required=True, metavar="RRRR-MM-DD", help="ostatni dzień, w którym udział obowiązuje"
+    grupa_koniec = spolka_wspolnik_zakoncz_parser.add_mutually_exclusive_group(required=True)
+    grupa_koniec.add_argument(
+        "--do-dnia", metavar="RRRR-MM-DD", help="ostatni dzień, w którym udział obowiązuje"
+    )
+    grupa_koniec.add_argument(
+        "--bez-konca", action="store_true", help="usuwa koniec udziału wpisany omyłkowo (udział bez końca)"
     )
     spolka_wspolnik_usun_parser = spolka_wspolnik_sub.add_parser(
         "usun", help="usuń wpis wspólnika dopisany przez pomyłkę (odmawia, gdy są zapisane zaliczki tego roku)"
@@ -23256,10 +23273,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="kod urzędu; brak wyboru zostawia urząd zastępowanego profilu",
     )
     profil_zaplanuj.add_argument(
-        "--nazwa-urzedu", default=None, help="nazwa urzędu; brak wyboru zostawia zastępowany profil bez zmian",
+        "--nazwa-urzedu", default=None, help="nazwa urzędu; brak wyboru zostawia zastępowany profil bez zmian; przy zmianie kodu urzędu wymagana",
     )
     profil_zaplanuj.add_argument(
-        "--adres-urzedu", default=None, help="adres urzędu; brak wyboru zostawia zastępowany profil bez zmian",
+        "--adres-urzedu", default=None, help="adres urzędu; brak wyboru zostawia zastępowany profil bez zmian; przy zmianie kodu urzędu wymagany",
     )
     profil_zaplanuj.add_argument(
         "--nip-urzedu", default=None, metavar="NIP", help="NIP urzędu — opcjonalny"
@@ -23335,10 +23352,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="kod urzędu; brak wyboru zostawia zapisany urząd",
     )
     profil_popraw.add_argument(
-        "--nazwa-urzedu", default=None, help="nazwa urzędu; brak wyboru zostawia zapisaną",
+        "--nazwa-urzedu", default=None, help="nazwa urzędu; brak wyboru zostawia zapisaną; przy zmianie kodu urzędu wymagana",
     )
     profil_popraw.add_argument(
-        "--adres-urzedu", default=None, help="adres urzędu; brak wyboru zostawia zapisany",
+        "--adres-urzedu", default=None, help="adres urzędu; brak wyboru zostawia zapisany; przy zmianie kodu urzędu wymagany",
     )
     profil_popraw.add_argument(
         "--nip-urzedu", default=None, metavar="NIP", help="NIP urzędu — opcjonalny"
@@ -26466,6 +26483,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="data zapłaty faktury, gdy nie podano jej przy zapisie (metoda kasowa, art. 86 ust. 10e ustawy o VAT); "
         "zwiększenie odliczenia wymaga jej, gdy zapłata przypada w kwartale dnia obowiązku albo wcześniej. "
         "Inna data zastępuje zapisaną (stara zostaje w dzienniku), chyba że przesuwa dzień obowiązku: wtedy odmawia",
+    )
+    import_uslug_odliczenie_parser.add_argument(
+        "--koszt-poza-programem",
+        action="store_true",
+        help="zamknięty miesiąc KPiR: potwierdzenie, że korektę kosztu rozliczysz poza programem. Rejestr VAT się zmienia, "
+        "KPiR nie; bez tej flagi taka zmiana jest odmawiana",
     )
     _dodaj_proporcje_szacunkowa(import_uslug_odliczenie_parser)
     dowod_wdt_parser = rejestr_vat_sub.add_parser(
@@ -30842,13 +30865,17 @@ def _polecenie_spolka_wspolnik_zakoncz(args: argparse.Namespace) -> int:
             conn,
             kontekst=_kontekst(cfg, "spolka wspolnik zakoncz"),
             wspolnik_id=args.id,
-            obowiazuje_do=args.do_dnia,
+            obowiazuje_do=args.do_dnia or "",
+            bez_konca=args.bez_konca,
         )
     except (ValueError, NieprawidloweDaneError, KonfiguracjaError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
-    print(f"Zakończono udział wspólnika id={wspolnik.id} {wspolnik.nazwa} z dniem {args.do_dnia}.")
+    if args.bez_konca:
+        print(f"Usunięto koniec udziału wspólnika {wspolnik.nazwa}.")
+    else:
+        print(f"Zakończono udział wspólnika id={wspolnik.id} {wspolnik.nazwa} z dniem {args.do_dnia}.")
     conn.close()
     return 0
 

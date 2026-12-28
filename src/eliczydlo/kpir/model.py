@@ -1172,33 +1172,38 @@ def zaksieguj_korekte_kosztu_vat(
     kwota_vat: Decimal,
     opis: str,
     faktura_zakupu_id: int | None = None,
+    kwota_kosztu: Decimal | None = None,
 ) -> WynikKorektyKosztuVat:
-    """Korekta kosztu o VAT (objaśnienie 15 do rozporządzenia o KPiR). Dodatnia `kwota_vat`
+    """Korekta kosztu o VAT (objaśnienie 15 do rozporządzenia o KPiR). Dodatnia kwota kosztu
     zmniejsza koszty miesiąca, ale nie poniżej zera: to, czego koszty miesiąca nie pokrywają, idzie
-    do przychodu w kol. 10, tak jak przy korekcie kosztu (art. 22 ust. 7d ustawy o PIT). Ujemna
-    `kwota_vat` zwiększa koszt o jej wartość bezwzględną, np. gdy VAT przestał być odliczony
+    do przychodu w kol. 10, tak jak przy korekcie kosztu (art. 22 ust. 7d ustawy o PIT). Ujemna kwota
+    zwiększa koszt o jej wartość bezwzględną, np. gdy VAT przestał być odliczony
     i wchodzi do kosztu (art. 23 ust. 1 pkt 43 lit. a ustawy o PIT). Ujemny koszt w KPiR jest
     tylko tą korektą, nie zakupem.
 
+    `kwota_kosztu` to zmiana kosztu, gdy różni się od zmiany VAT, np. gdy koszt liczy się po limicie samochodu.
+    Bez niej kwota kosztu to `kwota_vat`. `kwota_vat` zostaje w dzienniku, bo po niej liczy się VAT w koszcie.
+
     `faktura_zakupu_id` wpisuje się w dzienniku: po nim czyta się, ile VAT z danej faktury jest
     w koszcie po kolejnych zmianach prawa do odliczenia."""
-    if kwota_vat == Decimal("0"):
+    kwota = kwota_vat if kwota_kosztu is None else kwota_kosztu
+    if kwota == Decimal("0"):
         raise ValueError("Korekta kosztu o VAT nie może mieć zerowej kwoty.")
     zero = Decimal("0")
     with transakcja(conn):
         _ustaw_row_factory(conn)
         wymagaj_remanent(conn, rok)
         wymagaj_miesiac_otwarty(conn, miesiac)
-        if kwota_vat > zero:
+        if kwota > zero:
             koszty = max(suma_kosztow_do_dochodu(conn, miesiac), zero)
-            redukcja = min(kwota_vat, koszty)
-            przychod = kwota_vat - redukcja
+            redukcja = min(kwota, koszty)
+            przychod = kwota - redukcja
             kol15 = zero - redukcja
         else:
             redukcja = zero
             przychod = zero
-            kol15 = -kwota_vat
-        kolumny.waliduj_razem_wydatki(zero, kol15, kol15)
+            kol15 = -kwota
+
         kolumny.waliduj_razem_przychod(zero, przychod, przychod)
         lp = _nastepny_lp(conn, rok)
         cur = conn.execute(
@@ -1325,7 +1330,7 @@ def zaksieguj_storno_zakupu(
                 data_zdarzenia.isoformat(),
                 pierwotny["kol4_nr_dowodu"],
                 pierwotny["kol5_id_podatkowy_kraj"],
-                f"Storno wpisu {pierwotny['id']}: {opis_wycofania}",
+                f"Storno wpisu Lp. {pierwotny['lp']} z {pierwotny['rok']}: {opis_wycofania}",
                 _fmt(zero),
                 _fmt(przychod),
                 _fmt(przychod),
