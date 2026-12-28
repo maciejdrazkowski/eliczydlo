@@ -486,8 +486,9 @@ def _zablokuj_siec_httpx(request: pytest.FixtureRequest, monkeypatch: pytest.Mon
 def exec_bez_petli(przygotuj: Callable[[Any], None] | None = None) -> Callable[[Any], Any]:
     """Zamiennik `exec` dla dialogu potwierdzenia: wypełnia pola, woła `accept` (zapisuje odpowiedzi) i zwraca `Accepted`.
 
-    Bez pętli zdarzeń Qt, bo klik w `exec` w tym środowisku testowym nie kończył okna. Tym samym testy sprawdzają
-    to, co robi `accept`, a nie to, jak Qt usuwa okno po `exec`. Ten drugi przypadek ma osobny test z prawdziwym `exec`."""
+    Bez pętli zdarzeń Qt, bo prawdziwy `exec` w tym środowisku testowym zwraca Rejected, zanim ruszy pętla (zmierzone
+    biegiem 52240955450). Testy sprawdzają więc to, co robi `accept`. Nie ma testu, który pokrywałby usuwanie okna przez
+    prawdziwy `exec`; ta ścieżka jest w raporcie jako niepokryta."""
     from PySide6.QtWidgets import QDialog
 
     def _exec(self: Any) -> Any:

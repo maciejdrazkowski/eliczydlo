@@ -191,7 +191,7 @@ class _PotwierdzZamkniecieOkresuDialog(OknoPotwierdzenia):
             "Zamknij okres obrotowy",
             f"Zamknięcie okresu {etykieta_okresu} jest NIEODWRACALNE.",
             (
-                "Przeksięguje wynik na konto 860, pieczotęuje okres i blokuje dalsze "
+                "Przeksięguje wynik na konto 860, pieczętuje okres i blokuje dalsze "
                 "dekrety w tym okresie. Program nie ma funkcji cofającej zamknięcie okresu."
             ),
             "Zamknij okres",
@@ -889,7 +889,7 @@ class EkranZamkniecia(QWidget):
         # chowania tych sekcji przycisk remanentu świeci, a odmowa `wymagaj_ksiege_podatkowej` przychodzi
         # dopiero po wpisaniu spisu i potwierdzeniu. Predykat ten sam co sekcja okresu obrotowego.
         self._ksiegi_handlowe = prowadzi_ksiegi_handlowe(cfg)
-        # Czy ostatnie zamknięcie okresu poszło bez daty zatwierdzenia: od tego zależy zdanie w pieczeci.
+        # Czy ostatnie zamknięcie okresu poszło bez daty zatwierdzenia: od tego zależy zdanie w pieczęci.
         self._zamkniecie_bez_daty = False
         self._sekcja_kpir = QWidget()
         uklad_kpir = QVBoxLayout(self._sekcja_kpir)

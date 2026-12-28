@@ -700,7 +700,7 @@ class PotwierdzeniePonowieniaDialog(OknoPotwierdzenia):
                 "Faktura ZAL w spółce wymaga formy zapłaty zaliczki: wybierz rachunek, kasę albo mpp. Nic nie wysłano.",
             )
             return
-        # Wybór zapisany przed zamknięciem: `exec` usuwa okno, a wołający czyta formyę po nim.
+        # Wybór zapisany przed zamknięciem: `exec` usuwa okno, a wołający czyta formę po nim.
         self._zapisana_forma = self._forma_zaplaty.currentText() if self._forma_zaplaty is not None else ""
         super().accept()
 
