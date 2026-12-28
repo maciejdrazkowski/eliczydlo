@@ -1168,7 +1168,6 @@ class EkranDokumenty(QWidget):
         self._kontekst.wyslij(
             self._watek,
             _POL_POWIAZ,
-            _POL_UZUPELNIJ_NUMER,
             polecenia.powiaz_dokument_z_encja,
             dokument.id,
             opis=(
