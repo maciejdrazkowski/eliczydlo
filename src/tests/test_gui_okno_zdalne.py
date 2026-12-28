@@ -574,8 +574,9 @@ def test_nowa_wersja_w_oknie_zdalnym_kaze_najpierw_wdrozyc_serwer(serwer, monkey
     okno._pokaz_wynik_aktualizacji(_wynik_nowej_wersji(), przy_starcie=True)
 
     assert len(tresci) == 1
-    assert "Najpierw wdróż tę wersję na serwerze, a nowe okno zainstaluj obok starego" in tresci[0]
-    assert "Najpierw wdróż tę wersję na serwerze" in okno._naglowek.status.text()
+    assert "Po zrobieniu kopii wdróż tę wersję na serwerze, a nowe okno zainstaluj obok starego (docs/INSTALACJA-SERWERA.md)." in tresci[0]
+    assert "Najpierw" not in tresci[0]
+    assert "Po zrobieniu kopii wdróż tę wersję na serwerze" in okno._naglowek.status.text()
 
 
 def test_nowa_wersja_w_oknie_lokalnym_nie_wspomina_serwera(serwer, monkeypatch):
