@@ -190,6 +190,7 @@
     {% if pokaz_odpisy_przed %}
     {{ pole("odpisy_przed_programem", "Odpisy sprzed programu, zł (opcjonalnie; suma z lat bez KPiR w programie)", wymagane=False, tryb="decimal", prefiks="jpk-") }}
     {{ pole("odpisy_przed_programem_do", "Ostatni miesiąc objęty tymi odpisami (RRRR-MM, opcjonalnie)", wymagane=False, podpowiedz="RRRR-MM", prefiks="jpk-") }}
+    {{ pole("odpisy_przed_programem_zaliczone", "Zaliczone do kosztów, zł (opcjonalnie; tylko samochód powyżej limitu kategorii)", wymagane=False, tryb="decimal", prefiks="jpk-") }}
     {% endif %}
     <button type="submit">Zapisz</button>
   </form>
@@ -218,6 +219,7 @@
     {% if pokaz_odpisy_przed %}
     {{ pole("odpisy_przed_programem", "Odpisy sprzed programu, zł (opcjonalnie; suma z lat bez KPiR w programie)", wymagane=False, tryb="decimal") }}
     {{ pole("odpisy_przed_programem_do", "Ostatni miesiąc objęty tymi odpisami (RRRR-MM, opcjonalnie)", wymagane=False, podpowiedz="RRRR-MM") }}
+    {{ pole("odpisy_przed_programem_zaliczone", "Zaliczone do kosztów, zł (opcjonalnie; tylko samochód powyżej limitu kategorii)", wymagane=False, tryb="decimal") }}
     {% endif %}
     {{ wybor_faktury("faktura_zakupu", "Faktura zakupu, z której wynika (opcjonalnie)", faktury, wymagane=False, pusta="— brak (środek bez faktury w programie) —", radio_do=0) }}
     <button type="submit">Przyjmij do ewidencji</button>

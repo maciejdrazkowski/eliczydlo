@@ -161,6 +161,8 @@ class PrzyjmijSrodekDialog(QDialog):
         self._odpisy_przed.setPlaceholderText("suma z lat sprzed KPiR w programie, np. 1 800,00 (puste = brak)")
         self._odpisy_przed_do = QLineEdit()
         self._odpisy_przed_do.setPlaceholderText("RRRR-MM, ostatni objęty miesiąc (puste = brak)")
+        self._odpisy_przed_zaliczone = QLineEdit()
+        self._odpisy_przed_zaliczone.setPlaceholderText("zaliczone do kosztów, tylko samochód powyżej limitu (puste = brak)")
         self._faktura = QComboBox()
         self._faktura.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self._faktura.setMinimumContentsLength(40)
@@ -185,8 +187,9 @@ class PrzyjmijSrodekDialog(QDialog):
         formularz.addRow("", self._placowka)
         formularz.addRow("Odpisy sprzed programu (zł):", self._odpisy_przed)
         formularz.addRow("Ostatni miesiąc objęty tymi odpisami:", self._odpisy_przed_do)
+        formularz.addRow("Zaliczone do kosztów (zł):", self._odpisy_przed_zaliczone)
         if not tor_jdg:
-            _ukryj_wiersz_formularza(formularz, self._odpisy_przed, self._odpisy_przed_do)
+            _ukryj_wiersz_formularza(formularz, self._odpisy_przed, self._odpisy_przed_do, self._odpisy_przed_zaliczone)
         formularz.addRow("Faktura zakupu, z której wynika:", self._faktura)
 
         przyciski = QDialogButtonBox(
@@ -277,6 +280,11 @@ class PrzyjmijSrodekDialog(QDialog):
 
     def odpisy_przed_programem_do(self) -> str | None:
         return self._odpisy_przed_do.text().strip() or None
+
+    def odpisy_przed_programem_zaliczone(self):
+        """`Decimal` z pola albo `None`, gdy puste; zamianę robi `core.kwoty.parsuj_kwote`."""
+        tekst = self._odpisy_przed_zaliczone.text().strip()
+        return parsuj_kwote(tekst) if tekst else None
 
 
 class ZakupNieSrodekDialog(QDialog):
@@ -708,6 +716,8 @@ class UzupelnijDaneJpkStDialog(QDialog):
         self._odpisy_przed.setPlaceholderText("suma z lat sprzed KPiR w programie (puste = nie zmieniaj)")
         self._odpisy_przed_do = QLineEdit()
         self._odpisy_przed_do.setPlaceholderText("RRRR-MM, ostatni objęty miesiąc (puste = nie zmieniaj)")
+        self._odpisy_przed_zaliczone = QLineEdit()
+        self._odpisy_przed_zaliczone.setPlaceholderText("zaliczone do kosztów, tylko samochód powyżej limitu (puste = nie zmieniaj)")
 
         formularz = QFormLayout()
         formularz.addRow("Rodzaj składnika:", self._rodzaj)
@@ -721,8 +731,9 @@ class UzupelnijDaneJpkStDialog(QDialog):
         formularz.addRow("", self._placowka)
         formularz.addRow("Odpisy sprzed programu (zł):", self._odpisy_przed)
         formularz.addRow("Ostatni miesiąc objęty tymi odpisami:", self._odpisy_przed_do)
+        formularz.addRow("Zaliczone do kosztów (zł):", self._odpisy_przed_zaliczone)
         if not tor_jdg:
-            _ukryj_wiersz_formularza(formularz, self._odpisy_przed, self._odpisy_przed_do)
+            _ukryj_wiersz_formularza(formularz, self._odpisy_przed, self._odpisy_przed_do, self._odpisy_przed_zaliczone)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
@@ -775,6 +786,11 @@ class UzupelnijDaneJpkStDialog(QDialog):
 
     def odpisy_przed_programem_do(self) -> str | None:
         return self._odpisy_przed_do.text().strip() or None
+
+    def odpisy_przed_programem_zaliczone(self):
+        """`Decimal` z pola albo `None`, gdy puste; zamianę robi `core.kwoty.parsuj_kwote`."""
+        tekst = self._odpisy_przed_zaliczone.text().strip()
+        return parsuj_kwote(tekst) if tekst else None
 
 
 _POL_WYPOSAZENIE_LISTA = "wyposazenie_lista"

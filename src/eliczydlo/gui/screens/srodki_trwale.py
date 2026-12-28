@@ -658,6 +658,7 @@ class EkranSrodkiTrwale(QWidget):
             potwierdzam_placowke=dialog.potwierdzam_placowke(),
             odpisy_przed_programem=odpisy_przed,
             odpisy_przed_programem_do=dialog.odpisy_przed_programem_do(),
+            odpisy_przed_programem_zaliczone=dialog.odpisy_przed_programem_zaliczone(),
         )
 
     def _otworz_wyposazenie(self) -> None:
@@ -863,6 +864,11 @@ class EkranSrodkiTrwale(QWidget):
             QMessageBox.warning(self, "Nieprawidłowa wartość", str(e))
             return
         odpisy_przed_do = dialog.odpisy_przed_programem_do()
+        try:
+            zaliczone = dialog.odpisy_przed_programem_zaliczone()
+        except NieprawidloweDaneError as e:
+            QMessageBox.warning(self, "Nieprawidłowa wartość", str(e))
+            return
         kategoria = dialog.kategoria_samochodu()
         placowka = dialog.potwierdzam_placowke()
         if (
@@ -875,6 +881,7 @@ class EkranSrodkiTrwale(QWidget):
             and not placowka
             and odpisy_przed is None
             and odpisy_przed_do is None
+            and zaliczone is None
         ):
             QMessageBox.warning(
                 self, "Brak danych", "Wypełnij choć jedno pole do uzupełnienia."
@@ -897,5 +904,6 @@ class EkranSrodkiTrwale(QWidget):
             potwierdzam_placowke=placowka,
             odpisy_przed_programem=odpisy_przed,
             odpisy_przed_programem_do=odpisy_przed_do,
+            odpisy_przed_programem_zaliczone=zaliczone,
             opis=f"Uzupełnienie kartoteki środka (id {wiersz.id}): {wiersz.nazwa}.",
         )

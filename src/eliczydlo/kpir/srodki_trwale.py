@@ -444,6 +444,7 @@ def przyjmij_srodek_trwaly(
     potwierdzam_placowke: bool = False,
     odpisy_przed_programem: Decimal | None = None,
     odpisy_przed_programem_do: str | None = None,
+    odpisy_przed_programem_zaliczone: Decimal | None = None,
 ) -> int:
     """Przyjmuje środek trwały albo WNiP do ewidencji.
 
@@ -588,6 +589,8 @@ def przyjmij_srodek_trwaly(
     odpisy_przed_programem = _sprawdz_odpisy_przed_programem(
         conn, None, wartosc_poczatkowa, odpisy_przed_programem, odpisy_przed_programem_do, data_przyjecia, metoda
     )
+    if odpisy_przed_programem_zaliczone is not None:
+        odpisy_przed_programem_zaliczone = _sprawdz_odpisy_zaliczone(odpisy_przed_programem_zaliczone, odpisy_przed_programem)
     with transakcja(conn):
         if wyrownac_oddanie and faktura_zakupu_id is not None:
             _wyrownaj_oddanie_do_ewidencji(conn, faktura_zakupu_id, data_przyjecia)
@@ -598,8 +601,8 @@ def przyjmij_srodek_trwaly(
                 rodzaj_skladnika, data_nabycia, sposob_nabycia, dokument_przyjecia,
                 faktura_zakupu_id, metoda_amortyzacji, kategoria_samochodu, uzywany, rodzaj_wnip,
                 rodzaj_stawki, potwierdzenie_placowki, samochod_osobowy,
-                odpisy_przed_programem, odpisy_przed_programem_do
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                odpisy_przed_programem, odpisy_przed_programem_do, odpisy_przed_programem_zaliczone
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 nazwa,
@@ -621,6 +624,7 @@ def przyjmij_srodek_trwaly(
                 odpowiedz_osobowy,
                 None if odpisy_przed_programem is None else str(odpisy_przed_programem),
                 odpisy_przed_programem_do,
+                None if odpisy_przed_programem_zaliczone is None else str(odpisy_przed_programem_zaliczone),
             ),
         )
         srodek_id = db.wymagany_lastrowid(cur)
@@ -650,6 +654,9 @@ def przyjmij_srodek_trwaly(
                 "faktura_zakupu_id": faktura_zakupu_id,
                 "odpisy_przed_programem": None if odpisy_przed_programem is None else str(odpisy_przed_programem),
                 "odpisy_przed_programem_do": odpisy_przed_programem_do,
+                "odpisy_przed_programem_zaliczone": None
+                if odpisy_przed_programem_zaliczone is None
+                else str(odpisy_przed_programem_zaliczone),
             },
         )
     return srodek_id
@@ -1025,6 +1032,7 @@ def uzupelnij_dane_jpk_st(
     potwierdzam_placowke: bool = False,
     odpisy_przed_programem: Decimal | None = None,
     odpisy_przed_programem_do: str | None = None,
+    odpisy_przed_programem_zaliczone: Decimal | None = None,
 ) -> tuple[str, ...]:
     """Uzupełnia dane kartoteki dla środka już przyjętego: dane wymagane przez
     `JPK_ST(1)` (środki przyjęte przed migracją 0022 mają je puste, bo ewidencja ich
@@ -1092,7 +1100,8 @@ def uzupelnij_dane_jpk_st(
             "SELECT kst, stawka_amortyzacji_roczna, rodzaj_skladnika, data_nabycia, sposob_nabycia, "
             "dokument_przyjecia, wydatki_nabycia, potwierdzenie_placowki, kategoria_samochodu, samochod_osobowy, "
             "wartosc_poczatkowa, data_przyjecia, odpisy_przed_programem, odpisy_przed_programem_do, data_zbycia, "
-            "metoda_amortyzacji, stawka_amortyzacji_roczna FROM srodek_trwaly WHERE id = ?",
+            "odpisy_przed_programem_zaliczone, metoda_amortyzacji, stawka_amortyzacji_roczna "
+            "FROM srodek_trwaly WHERE id = ?",
             (srodek_trwaly_id,),
         ).fetchone()
         if przed is None:
@@ -1120,6 +1129,11 @@ def uzupelnij_dane_jpk_st(
             )
             if odpisy_przed_programem is not None:
                 zmiany["odpisy_przed_programem"] = str(kwota_zapisywana)
+        if odpisy_przed_programem_zaliczone is not None:
+            zaliczone = _sprawdz_odpisy_zaliczone(
+                odpisy_przed_programem_zaliczone, kwota_efektywna_zaliczonych(przed, odpisy_przed_programem)
+            )
+            zmiany["odpisy_przed_programem_zaliczone"] = str(zaliczone)
         if kategoria_samochodu == SAMOCHOD_NIEOSOBOWY:
             if not kst_slownik.symbol_wykazu(przed["kst"]).startswith(kst_slownik.SYMBOL_SAMOCHOD_ELEKTRYCZNY):
                 raise NieprawidloweDaneError(
@@ -2246,6 +2260,38 @@ def da_sie_zaksiegowac_odpis(conn: sqlite3.Connection, miesiac: str) -> bool:
 _MAKS_RAT_DOPISANYCH = amortyzacja_stawki.MAKS_MIESIECY_PLANU
 
 
+def kwota_efektywna_zaliczonych(przed: sqlite3.Row, odpisy_przed_programem: Decimal | None) -> Decimal | None:
+    """Kwota odpisów sprzed programu, do której liczy się zaliczona część: nowa podana w tym samym wywołaniu,
+    a w razie braku zapisana w kartotece. Bez żadnej nie ma czego porównać, więc zwraca None."""
+    if odpisy_przed_programem is not None:
+        return odpisy_przed_programem
+    zapisana = przed["odpisy_przed_programem"]
+    return None if zapisana is None else Decimal(zapisana)
+
+
+def _sprawdz_odpisy_zaliczone(zaliczone: Decimal, odpisy_przed_programem: Decimal | None) -> Decimal:
+    """Zaliczona część odpisów sprzed programu: od 0 do kwoty tych odpisów, z dokładnością do grosza. Bez kwoty
+    odpisów sprzed programu zaliczona część nie ma punktu odniesienia i jest odmową."""
+    if odpisy_przed_programem is None:
+        raise KpirError(
+            "Zaliczoną część odpisów sprzed programu podaje się razem z ich kwotą (`--odpisy-przed`). Bez kwoty "
+            "odpisów nie ma czego zaliczyć.",
+            kod="kpir.odpisy_zaliczone_bez_kwoty",
+        )
+    if not zaliczone.is_finite() or zaliczone < Decimal("0") or zaliczone > odpisy_przed_programem:
+        raise KpirError(
+            f"Kwota odpisów sprzed programu zaliczonych do kosztów ({zaliczone} zł) musi mieścić się od 0 do "
+            f"kwoty odpisów sprzed programu ({odpisy_przed_programem} zł).",
+            kod="kpir.odpisy_zaliczone_poza_zakresem",
+        )
+    if zaliczone != zaliczone.quantize(Decimal("0.01")):
+        raise KpirError(
+            f"Kwotę odpisów zaliczonych do kosztów podaje się z dokładnością do grosza, a podano {zaliczone}.",
+            kod="kpir.odpisy_zaliczone_grosze",
+        )
+    return zaliczone.quantize(Decimal("0.01"))
+
+
 def _sprawdz_odpisy_przed_programem(
     conn: sqlite3.Connection,
     srodek_trwaly_id: int | None,
@@ -2571,10 +2617,14 @@ def wykaz_skladnikow_na_dzien(conn: sqlite3.Connection, dzien: date) -> tuple[Wi
     bez_wydatkow: list[str] = []
     # Samochód osobowy z odpisami sprzed programu: kwota zaliczona do kosztów zależy od limitu z tych lat, a program ich nie zna.
     samochody_przed: list[str] = []
+    # Odpisy sprzed programu, których miesiące kończą się po dniu wykazu, nie są jeszcze w jego sumie. Program nie zna
+    # ich kwoty na ten dzień, więc wykaz odmawia z nazwą składnika, zamiast podstawiać 0.
+    przed_do_pozniej: list[str] = []
     for (srodek_id, nazwa, data_nabycia, wartosc, metoda, wydatki, przed_programem, przed_do, kst,
-         kategoria, data_przyjecia) in conn.execute(
+         kategoria, data_przyjecia, przed_zaliczone) in conn.execute(
         "SELECT id, nazwa, data_nabycia, wartosc_poczatkowa, metoda_amortyzacji, wydatki_nabycia, "
-        "odpisy_przed_programem, odpisy_przed_programem_do, kst, kategoria_samochodu, data_przyjecia "
+        "odpisy_przed_programem, odpisy_przed_programem_do, kst, kategoria_samochodu, data_przyjecia, "
+        "odpisy_przed_programem_zaliczone "
         "FROM srodek_trwaly WHERE data_przyjecia <= ? AND (data_zbycia IS NULL OR data_zbycia > ?)",
         (dzien.isoformat(), dzien.isoformat()),
     ).fetchall():
@@ -2584,19 +2634,33 @@ def wykaz_skladnikow_na_dzien(conn: sqlite3.Connection, dzien: date) -> tuple[Wi
         if wydatki is None:
             bez_wydatkow.append(nazwa)
             continue
-        # Odpisy sprzed programu wchodzą do sumy i do kosztu, gdy ich miesiące są już do dnia wykazu; częściowe nie są znane.
-        przed = Decimal(przed_programem) if przed_do is not None and przed_do <= dzien.strftime("%Y-%m") else Decimal("0")
+        if przed_programem is not None and przed_do is not None and przed_do > dzien.strftime("%Y-%m"):
+            przed_do_pozniej.append(nazwa)
+            continue
+        przed = Decimal(przed_programem) if przed_programem is not None and przed_do is not None else Decimal("0")
+        koszt_przed = przed
         if przed != 0 and _odmawia_wykazu_samochod_przed(
             kst, kategoria, date.fromisoformat(data_przyjecia), Decimal(wartosc), dzien
         ):
-            samochody_przed.append(nazwa)
+            # Dla samochodu do kosztów wchodzi kwota zaliczona (art. 23 ust. 1 pkt 4), a nie cały odpis.
+            if przed_zaliczone is None:
+                samochody_przed.append(nazwa)
+                continue
+            koszt_przed = Decimal(przed_zaliczone)
         pozycje.append(
             (
                 data_nabycia, nazwa, Decimal(wartosc), metoda,
                 odpisy.get(srodek_id, Decimal("0")) + przed,
-                koszty.get(srodek_id, Decimal("0")) + przed,
+                koszty.get(srodek_id, Decimal("0")) + koszt_przed,
                 Decimal(wydatki),
             )
+        )
+    if przed_do_pozniej:
+        raise KpirError(
+            "Wykaz nie może podać odpisów sprzed programu za miesiące po dniu wykazu dla składników: "
+            f"{', '.join(repr(n) for n in przed_do_pozniej)}. Popraw ostatni objęty miesiąc poleceniem "
+            "`srodki-trwale uzupelnij --odpisy-przed-do RRRR-MM` albo wykaz sporządź na dzień, który go obejmuje.",
+            kod="kpir.wykaz_odpisy_przed_do_po_dniu",
         )
     if bez_daty:
         raise KpirError(
@@ -2616,7 +2680,8 @@ def wykaz_skladnikow_na_dzien(conn: sqlite3.Connection, dzien: date) -> tuple[Wi
         raise KpirError(
             "Wykaz nie może podać kwoty odpisów zaliczonej do kosztów dla samochodu osobowego z odpisami sprzed "
             f"programu: {', '.join(repr(n) for n in samochody_przed)}. Limit kosztu odpisu (art. 23 ust. 1 pkt 4 ustawy o PIT) "
-            "zależy od lat, których program nie zna, więc kwoty nie zgaduje. Wykaz trzeba sporządzić po ustaleniu tej kwoty.",
+            "zależy od lat, których program nie zna, więc kwoty nie zgaduje. Podaj ją poleceniem `srodki-trwale uzupelnij --odpisy-przed-zaliczone KWOTA` (pole `odpisy_przed_programem_zaliczone`), "
+            "a wykaz powstanie po jej zapisaniu.",
             kod="kpir.wykaz_samochod_przed_programem",
         )
     for nazwa, data_przyjecia, cena in conn.execute(

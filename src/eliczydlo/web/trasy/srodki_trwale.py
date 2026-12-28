@@ -310,6 +310,7 @@ def przyjmij(
     rodzaj_wnip: str = Form(""),
     odpisy_przed_programem: str = Form(""),
     odpisy_przed_programem_do: str = Form(""),
+    odpisy_przed_programem_zaliczone: str = Form(""),
 ) -> Response:
     nazwa, kst = nazwa.strip(), kst.strip()
     faktura_id = _id(faktura_zakupu)
@@ -321,6 +322,7 @@ def przyjmij(
     wartosc = _kwota(wartosc_poczatkowa, "Wartość początkowa")
     odpisy_przed = _kwota(odpisy_przed_programem, "Odpisy sprzed programu") if odpisy_przed_programem.strip() else None
     odpisy_przed_do = odpisy_przed_programem_do.strip() or None
+    zaliczone = _kwota(odpisy_przed_programem_zaliczone, "Zaliczone do kosztów") if odpisy_przed_programem_zaliczone.strip() else None
     try:
         # Pusta stawka znaczy: stawka z Wykazu stawek dla KŚT (art. 22i).
         ulamek = parsuj_procent(stawka) if stawka.strip() else None
@@ -383,6 +385,7 @@ def przyjmij(
                         "rodzaj_wnip": rodzaj_wnip_wybor,
                         "odpisy_przed_programem": None if odpisy_przed is None else format(odpisy_przed, "f"),
                         "odpisy_przed_programem_do": odpisy_przed_do,
+                        "odpisy_przed_programem_zaliczone": None if zaliczone is None else format(zaliczone, "f"),
                     },
                     kontekst=kon.kontekst(f"strona: przyjęcie środka trwałego {nazwa}"),
                 )
@@ -426,6 +429,7 @@ def przyjmij(
                 potwierdzam_placowke=bool(potwierdzam_placowke),
                 odpisy_przed_programem=odpisy_przed,
                 odpisy_przed_programem_do=odpisy_przed_do,
+                odpisy_przed_programem_zaliczone=zaliczone,
                 rodzaj_skladnika=rodzaj_skladnika_wybor,
                 rodzaj_wnip=rodzaj_wnip_wybor,
             )
@@ -757,6 +761,7 @@ def uzupelnij_dane_jpk_st(
     potwierdzam_placowke: str = Form(""),
     odpisy_przed_programem: str = Form(""),
     odpisy_przed_programem_do: str = Form(""),
+    odpisy_przed_programem_zaliczone: str = Form(""),
 ) -> Response:
     srodek = _id(id)
     if srodek is None:
@@ -776,6 +781,7 @@ def uzupelnij_dane_jpk_st(
     placowka = bool(potwierdzam_placowke)
     odpisy_przed = _kwota(odpisy_przed_programem, "Odpisy sprzed programu") if odpisy_przed_programem.strip() else None
     odpisy_przed_do = odpisy_przed_programem_do.strip() or None
+    zaliczone = _kwota(odpisy_przed_programem_zaliczone, "Zaliczone do kosztów") if odpisy_przed_programem_zaliczone.strip() else None
     if (
         rodzaj_skladnika is None
         and sposob_nabycia is None
@@ -786,6 +792,7 @@ def uzupelnij_dane_jpk_st(
         and not placowka
         and odpisy_przed is None
         and odpisy_przed_do is None
+        and zaliczone is None
     ):
         raise HTTPException(status_code=400, detail="Wypełnij choć jedno pole do uzupełnienia.")
     with otworz(request, EKRAN) as kon:
@@ -806,6 +813,7 @@ def uzupelnij_dane_jpk_st(
                 potwierdzam_placowke=placowka,
                 odpisy_przed_programem=odpisy_przed,
                 odpisy_przed_programem_do=odpisy_przed_do,
+                odpisy_przed_programem_zaliczone=zaliczone,
             )
             tekst = f"Metadane JPK_ST uzupełnione. Eksporty: {', '.join(p.name for p in pliki)}."
             if rada:

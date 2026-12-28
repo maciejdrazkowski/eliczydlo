@@ -13772,6 +13772,7 @@ def _polecenie_kpir_srodek_przyjmij(args: argparse.Namespace) -> int:
             potwierdzam_placowke=args.potwierdzam_placowke,
             odpisy_przed_programem=parsuj_kwote(args.odpisy_przed) if args.odpisy_przed is not None else None,
             odpisy_przed_programem_do=args.odpisy_przed_do,
+            odpisy_przed_programem_zaliczone=parsuj_kwote(args.odpisy_przed_zaliczone) if args.odpisy_przed_zaliczone is not None else None,
         )
     except (ValueError, KpirError) as e:
         print(f"BŁĄD: {e}")
@@ -13832,11 +13833,12 @@ def _polecenie_kpir_srodek_uzupelnij(args: argparse.Namespace) -> int:
         or args.potwierdzam_placowke
         or args.odpisy_przed is not None
         or args.odpisy_przed_do is not None
+        or args.odpisy_przed_zaliczone is not None
     ):
         print(
             "BŁĄD: nie podano żadnej danej do uzupełnienia (--rodzaj, "
             "--data-nabycia, --sposob-nabycia, --dokument, --wydatki-nabycia, --kategoria-samochodu, "
-            "--potwierdzam-placowke, --odpisy-przed, --odpisy-przed-do)."
+            "--potwierdzam-placowke, --odpisy-przed, --odpisy-przed-do, --odpisy-przed-zaliczone)."
         )
         return 1
 
@@ -13859,6 +13861,7 @@ def _polecenie_kpir_srodek_uzupelnij(args: argparse.Namespace) -> int:
             potwierdzam_placowke=args.potwierdzam_placowke,
             odpisy_przed_programem=parsuj_kwote(args.odpisy_przed) if args.odpisy_przed is not None else None,
             odpisy_przed_programem_do=args.odpisy_przed_do,
+            odpisy_przed_programem_zaliczone=parsuj_kwote(args.odpisy_przed_zaliczone) if args.odpisy_przed_zaliczone is not None else None,
         )
     except (ValueError, KpirError) as e:
         print(f"BŁĄD: {e}")
@@ -14584,6 +14587,24 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
         metavar="RRRR-MM",
         default=None,
         help="ostatni miesiąc objęty --odpisy-przed (włącznie)",
+    )
+    srodek_uzupelnij.add_argument(
+        "--odpisy-przed-zaliczone",
+        metavar="ZL",
+        default=None,
+        help=(
+            "kwota odpisów z --odpisy-przed zaliczona do kosztów (art. 23 ust. 1 pkt 4 ustawy o PIT); wymagana "
+            "dla samochodu osobowego, którego wartość przekracza limit kategorii, bo wykaz ją podaje"
+        ),
+    )
+    srodek_przyjmij.add_argument(
+        "--odpisy-przed-zaliczone",
+        metavar="ZL",
+        default=None,
+        help=(
+            "kwota odpisów z --odpisy-przed zaliczona do kosztów (art. 23 ust. 1 pkt 4 ustawy o PIT); wymagana "
+            "dla samochodu osobowego, którego wartość przekracza limit kategorii, bo wykaz ją podaje"
+        ),
     )
     srodek_przyjmij.add_argument(
         "--faktura-id",

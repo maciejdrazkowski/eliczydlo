@@ -317,6 +317,7 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "rodzaj_wnip": "str?",
         "odpisy_przed_programem": "kwota?",
         "odpisy_przed_programem_do": "str?",
+        "odpisy_przed_programem_zaliczone": "kwota?",
     },
     "cit_stawka_potwierdz": {
         "okres_id": "int",
