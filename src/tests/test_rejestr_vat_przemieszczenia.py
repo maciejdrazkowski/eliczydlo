@@ -2576,6 +2576,19 @@ def test_wysylka_po_terminie_bez_przejecia_podaje_przejecie_jako_pierwsza_droge(
     assert pozycje[0].naprawa.startswith("Nabywca przejął towar: `rejestr-vat call-off przejecie`")
 
 
+def test_zalegla_wysylka_w_stanie_miesiaca_podaje_przejecie_jako_pierwsza_droge(cfg_i_baza):
+    """Ta sama zaległa wysyłka co w skrzynce: rozwiązanie w stanie miesiąca (ekran zamknięcia) zaczyna się od
+    przejęcia z datą w terminie, żeby wszystkie miejsca podawały tę samą drogę."""
+    cfg, conn = cfg_i_baza
+    _wysylka(cfg, conn)
+
+    stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, "2028-02")
+
+    zalegle = [p for p in stan.problemy if p.kod == "call_off_zalegly"]
+    assert len(zalegle) == 1
+    assert zalegle[0].rozwiazanie.startswith("`rejestr-vat call-off przejecie`")
+
+
 def test_rozliczenie_call_off_w_zamknietym_miesiacu_przechodzi_i_zaleglosc_znika(cfg_i_baza):
     # WDT z rozliczenia 11.01.2028 ma obowiązek 15.02.2028, więc wchodzi w luty 2028. Luty jest zamknięty w KPiR: program
     # rozlicza bez odmowy, bez złożonego JPK nie ma uwagi, a zaległość za luty znika.
