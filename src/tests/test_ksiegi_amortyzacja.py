@@ -75,6 +75,23 @@ def spolka(tmp_path: Path):
     yield conn, okres_id
     conn.close()
 
+
+def _dekret_odpisu(conn: sqlite3.Connection) -> int:
+    """Dekret odpisu, do którego wiąże się odpis (CHECK: odpis ma dokładnie jedno z `kpir_wpis_id`, `dekret_id`).
+    Zapis 1 200,00 zł: Wn 400 „Amortyzacja”, Ma 070 „Umorzenie środków trwałych”, w okresie 2027."""
+    return uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst_testowy("odpis sprzed ksiąg"),
+        data_operacji=date(2027, 1, 31),
+        data_zaksiegowania=date(2027, 1, 31),
+        opis="Odpis amortyzacyjny składnika sprzed ksiąg",
+        pozycje=[
+            ksiegi_dziennik.PozycjaDekretu(konto_numer="400", strona="Wn", kwota=Decimal("1200.00")),
+            ksiegi_dziennik.PozycjaDekretu(konto_numer="070", strona="Ma", kwota=Decimal("1200.00")),
+        ],
+    )
+
+
 def _przyjmij_skladnik(
     conn: sqlite3.Connection,
     *,
@@ -1162,9 +1179,11 @@ def test_umorzenie_plus_zaksiegowane_odpisy_nie_moze_przekroczyc_wartosci(spolka
     Umorzenie 10 800 zł (10 800 + 1 200 = 12 000) przechodzi. Przed poprawką wpis 11 500 zł się zapisuje."""
     conn, _okres = spolka
     srodek = _przyjmij_skladnik(conn, data_przyjecia=date(2025, 1, 15), wartosc=Decimal("12000.00"))
+    dekret_id = _dekret_odpisu(conn)
     conn.execute(
-        "INSERT INTO odpis_amortyzacyjny (srodek_trwaly_id, miesiac, kwota) VALUES (?, '2027-01', '1200.00')",
-        (srodek,),
+        "INSERT INTO odpis_amortyzacyjny (srodek_trwaly_id, miesiac, kwota, dekret_id) "
+        "VALUES (?, '2027-01', '1200.00', ?)",
+        (srodek, dekret_id),
     )
     conn.commit()
 

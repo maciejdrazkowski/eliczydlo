@@ -15,7 +15,10 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.bledy import KpirError
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale
+from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
+from eliczydlo.ksiegi import osoba
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 @pytest.fixture
@@ -627,6 +630,29 @@ def test_migracja_0351_zostawia_stare_wiersze_bez_potwierdzenia(tmp_path):
     conn.close()
 
 
+def _dekret_odpisu_sprzed_ksiag(conn: sqlite3.Connection) -> int:
+    """Dekret odpisu z programu za styczeń 2027 (Wn 400, Ma 070, 100,00 zł). Odpis bilansowy wskazuje dekret
+    (CHECK migracji 0035), więc ksiegi są zasiane: okres 2027, osoba odpowiedzialna i plan kont."""
+    oznacz_podmiot(conn, nip=NIP_TESTOWY, nazwa="Testowa sp. z o.o.")
+    kontekst = kontekst_testowy("przygotowanie ksiąg")
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31)
+    )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2027, 1, 1))
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=date(2027, 1, 1))
+    return uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst,
+        data_operacji=date(2027, 1, 31),
+        data_zaksiegowania=date(2027, 1, 31),
+        opis="Odpis amortyzacyjny składnika sprzed ksiąg",
+        pozycje=[
+            ksiegi_dziennik.PozycjaDekretu(konto_numer="400", strona="Wn", kwota=Decimal("100.00")),
+            ksiegi_dziennik.PozycjaDekretu(konto_numer="070", strona="Ma", kwota=Decimal("100.00")),
+        ],
+    )
+
+
 def test_wartosc_netto_odejmuje_umorzenie_sprzed_ksiag(conn: sqlite3.Connection):
     """Składnik 12 000 zł przyjęty 15.01.2025 z umorzeniem sprzed ksiąg 2 400 zł i odpisem z programu za styczeń 2027
     (stawka bilansowa 0,10, 12 000 × 0,10 / 12 = 100,00 zł). Ręcznie: 12 000 − 2 400 − 100 = 9 500,00 zł netto.
@@ -643,9 +669,11 @@ def test_wartosc_netto_odejmuje_umorzenie_sprzed_ksiag(conn: sqlite3.Connection)
     conn.execute(
         "UPDATE srodek_trwaly SET umorzenie_bilansowe_poczatkowe = '2400.00' WHERE id = ?", (srodek_id,)
     )
+    dekret_id = _dekret_odpisu_sprzed_ksiag(conn)
     conn.execute(
-        "INSERT INTO odpis_amortyzacyjny (srodek_trwaly_id, miesiac, kwota) VALUES (?, '2027-01', '100.00')",
-        (srodek_id,),
+        "INSERT INTO odpis_amortyzacyjny (srodek_trwaly_id, miesiac, kwota, dekret_id) "
+        "VALUES (?, '2027-01', '100.00', ?)",
+        (srodek_id, dekret_id),
     )
     conn.commit()
 
