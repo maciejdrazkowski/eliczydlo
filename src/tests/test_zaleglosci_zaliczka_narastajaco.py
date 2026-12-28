@@ -868,7 +868,7 @@ def test_zaliczki_cit_po_cit8_niosa_odsetki_a_doplata_jest_osobna_pozycja(tmp_pa
     assert (zaliczka.obowiazek, zaliczka.czego_brak, zaliczka.brakuje) == ("Zaliczka CIT", "odsetki", Decimal("0"))
     assert zaliczka.odsetki_do == date(2027, 3, 31)
     assert zaliczka.transze == bez_zlozenia.transze
-    assert (doplata.obowiazek, doplata.okres, doplata.termin.data) == ("Dopłata CIT-8", "2026-12", date(2027, 3, 31))
+    assert (doplata.obowiazek, doplata.okres, doplata.termin) == ("Dopłata CIT-8", "2026-12", date(2027, 3, 31))
     assert doplata.brakuje == Decimal("100000.00")
 
 
@@ -887,7 +887,7 @@ def test_doplata_cit8_po_terminie_z_zlozeniem_w_trakcie_roku_obrotowego_jest_za_
     pozycje, _nie_sprawdzono = uslugi_zaleglosci._zalegle_zaliczki_cit(_cfg_spolki(tmp_path), conn, date(2026, 10, 15))
 
     doplata = next(z for z in pozycje if z.obowiazek == "Dopłata CIT-8")
-    assert (doplata.okres, doplata.termin.data) == ("2026-06", date(2026, 9, 30))
+    assert (doplata.okres, doplata.termin) == ("2026-06", date(2026, 9, 30))
     assert doplata.brakuje == Decimal("60000.00")
 
 
