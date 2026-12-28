@@ -273,8 +273,9 @@ class EkranPodatki(QWidget):
         super().__init__(parent)
         self._cfg = cfg
         self._okres_miesiaca = uslugi_okres.miesiac_startowy(cfg, date.today())
-        #: Miesiąc, za który zlecono ostatnie obliczenia zaliczki, płatności i składki. Odpowiedź za inny miesiąc nie wchodzi na ekran.
-        self._okres_zlecen: str | None = None
+        #: Miesiąc, za który poszło każde zlecenie miesięczne (zaliczka, płatności, składka). Odpowiedź wchodzi na ekran,
+        #: gdy pole tego miesiąca nadal pokazuje ten sam miesiąc.
+        self._miesiac_zlecen: dict[object, str] = {}
         #: Rok, za który zlecono oś progów (pole roku może się zmienić przed odpowiedzią).
         self._rok_zlecenia_os: int | None = None
         self._watek = watek
@@ -910,7 +911,7 @@ class EkranPodatki(QWidget):
             )
             return
         self._przycisk_przelicz.setEnabled(False)
-        self._okres_zlecen = miesiac
+        self._miesiac_zlecen[_POL_ZALICZKA] = miesiac
         self._kontekst.wyslij(
             self._watek, _POL_ZALICZKA, polecenia.pobierz_dane_zaliczki, miesiac
         )
@@ -931,7 +932,7 @@ class EkranPodatki(QWidget):
             QMessageBox.warning(self, "Brak danych", "Podaj miesiąc (RRRR-MM).")
             return
         self._przycisk_pokaz_platnosci.setEnabled(False)
-        self._okres_zlecen = miesiac
+        self._miesiac_zlecen[_POL_PLATNOSCI] = miesiac
         self._kontekst.wyslij(
             self._watek, _POL_PLATNOSCI, polecenia.pobierz_dane_platnosci, miesiac
         )
@@ -952,7 +953,7 @@ class EkranPodatki(QWidget):
             )
             return
         self._przycisk_przelicz_skladke.setEnabled(False)
-        self._okres_zlecen = miesiac
+        self._miesiac_zlecen[_POL_SKLADKA_ZDROWOTNA] = miesiac
         self._kontekst.wyslij(
             self._watek,
             _POL_SKLADKA_ZDROWOTNA,
@@ -1402,8 +1403,12 @@ class EkranPodatki(QWidget):
         # przed jakimkolwiek wpisem na ekran (patrz `kontekst_powloki.py`).
         if not self._kontekst.przyjmij(id_polecenia):
             return
-        # Obliczenie zlecone za inny miesiąc niż bieżący nagłówek nie wchodzi na ekran (jak w dialogach DRA).
-        if id_polecenia in _POLECENIA_MIESIECZNE and self._okres_zlecen != self._okres_miesiaca:
+        # Zlecenie miesięczne wchodzi na ekran, gdy pole jego miesiąca nadal pokazuje miesiąc, za który poszło (jak w
+        # dialogach DRA). Odrzucona odpowiedź odblokowuje przycisk: nowy miesiąc w polu da się policzyć od razu.
+        if id_polecenia in _POLECENIA_MIESIECZNE and self._miesiac_zlecen.get(id_polecenia) != self._pole_miesiaca(
+            id_polecenia
+        ):
+            self._odblokuj_miesieczne(id_polecenia)
             return
         # Oś progów zlecona za inny rok niż ostatnio zlecony rok nie wchodzi na ekran, ale przycisk wraca do aktywnego:
         # odpowiedź odrzucona to nadal odpowiedź na zlecenie, a bez tego po zmianie roku nie dałoby się policzyć osi.
@@ -1481,6 +1486,23 @@ class EkranPodatki(QWidget):
                 wynik,  # type: ignore[arg-type]
                 None if self._edeklaracje_w_toku is None else self._edeklaracje_w_toku[1:],
             )
+
+    def _pole_miesiaca(self, id_polecenia: object) -> str:
+        """Miesiąc z pola zlecenia miesięcznego `id_polecenia`, czytany w chwili odpowiedzi."""
+        if id_polecenia == _POL_ZALICZKA:
+            return self._pole_miesiac.text().strip()
+        if id_polecenia == _POL_PLATNOSCI:
+            return self._pole_miesiac_platnosci.text().strip()
+        return self._pole_miesiac_skladka.text().strip()
+
+    def _odblokuj_miesieczne(self, id_polecenia: object) -> None:
+        """Przycisk zlecenia miesięcznego wraca do aktywnego, gdy jego odpowiedź została odrzucona."""
+        if id_polecenia == _POL_ZALICZKA:
+            self._przycisk_przelicz.setEnabled(True)
+        elif id_polecenia == _POL_PLATNOSCI:
+            self._przycisk_pokaz_platnosci.setEnabled(True)
+        else:
+            self._przycisk_przelicz_skladke.setEnabled(True)
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         #: `_wynik_gotowy` wyżej ma tę zapadkę, `_blad` jej nie
