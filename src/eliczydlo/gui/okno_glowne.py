@@ -622,6 +622,10 @@ _POL_NATURA = "ksiega_natura"
 _POL_KOREKTA_VAT = "ksiega_korekta_vat"
 _POL_AKTUALIZACJA = "aktualizacja_sprawdz"
 _POL_AKTUALIZACJA_KOPIA = "aktualizacja_kopia"
+#: Okno zdalne: nowa wersja najpierw wchodzi na serwer, dopiero potem nowe okno instaluje się obok starego.
+_ZDANIE_SERWER_PRZED_OKNEM = (
+    "Najpierw wdróż tę wersję na serwerze, a nowe okno zainstaluj obok starego (docs/INSTALACJA-SERWERA.md)."
+)
 #: Sprawdzenie przy starcie (`[aktualizacja] sprawdzaj_przy_starcie`) ma
 #: własne id, bo jego skutek na ekranie jest inny niż ręcznego: pasek
 #: statusu zamiast okna komunikatu.
@@ -1461,16 +1465,18 @@ class OknoGlowne(QMainWindow):
             # Bez okna komunikatu na starcie: program dopiero się otwiera,
             # a modal kazałby go odklikać, zanim cokolwiek widać. Pasek
             # statusu nie wygasa (stan błędu), więc informacja zostaje.
-            self._naglowek.status.blad(
-                f"Dostępna nowa wersja {wynik.najnowsza} — menu użytkownika → "
-                "Sprawdź nową wersję."
-            )
+            tekst = f"Dostępna nowa wersja {wynik.najnowsza} — menu użytkownika → Sprawdź nową wersję."
+            if self._watek.tryb_zdalny:
+                tekst += f" {_ZDANIE_SERWER_PRZED_OKNEM}"
+            self._naglowek.status.blad(tekst)
             return
         okno = QMessageBox(self)
         okno.setWindowTitle("Nowa wersja programu")
+        serwer = f"{_ZDANIE_SERWER_PRZED_OKNEM}\n" if self._watek.tryb_zdalny else ""
         okno.setText(
             f"Dostępna nowa wersja: {wynik.najnowsza} (bieżąca: {self._wersja_do_komunikatu(wynik.lokalna)}).\n\n"
             "Zanim zainstalujesz nową wersję, zrób kopię bazy.\n"
+            f"{serwer}"
             f"{wynik.adres or ''}"
         )
         przycisk_kopii = okno.addButton(
@@ -1619,17 +1625,14 @@ class OknoGlowne(QMainWindow):
             )
         elif id_polecenia == _POL_AKTUALIZACJA_KOPIA:
             zrzut = cast(ZrzutLokalny, wynik)
-            dopisek = (
-                " Najpierw wdróż tę wersję na serwerze, a nowe okno zainstaluj obok starego (docs/INSTALACJA-SERWERA.md)."
-                if self._watek.tryb_zdalny
-                else ""
-            )
+            serwer = f"{_ZDANIE_SERWER_PRZED_OKNEM}\n" if self._watek.tryb_zdalny else ""
             QMessageBox.information(
                 self,
                 "Kopia przed aktualizacją",
                 f"Zrobiono kopię bazy: {zrzut.nazwa_pliku} "
                 f"(SHA-256 {zrzut.sha256}).\n"
-                f"Możesz uruchomić instalator nowej wersji.{dopisek}",
+                f"{serwer}"
+                "Możesz uruchomić instalator nowej wersji.",
             )
             self._naglowek.status.gotowe("Kopia przed aktualizacją zrobiona.")
 
