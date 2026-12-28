@@ -42,3 +42,13 @@ def test_koszty_egzekucji_obcinane_limitem_dla_500_000_zl():
 
     assert dobrowolnie == Decimal("20100.00")
     assert przymusowo == Decimal("40100.00")
+
+
+def test_zero_naleznosci_i_odsetek_to_zero_zl():
+    # Art. 64 § 3 pkt 1 UPEA: opłata nie powstaje, gdy zobowiązanie wygasło przed wszczęciem egzekucji.
+    # Zapłacony podatek ma 0 zł należności i 0 zł odsetek, więc nie ma czego egzekwować.
+    for dobrowolnie in (True, False):
+        wynik = egzekucja.koszty_egzekucji(
+            Decimal("0"), Decimal("0"), Decimal("0"), dobrowolnie=dobrowolnie, na_dzien=NA_DZIEN
+        )
+        assert wynik == Decimal("0")

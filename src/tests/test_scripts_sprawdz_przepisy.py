@@ -1740,8 +1740,26 @@ def test_zapisz_odnosniki_z_nieprzyjetym_starym_zapisuje_tylko_wpis_nowego_aktu(
     monkeypatch.setattr(sprawdz_przepisy, "PLIK_ODNOSNIKOW", plik)
     stan_pit = sprawdz_przepisy.StanAktu("1991-07-26", "1992-01-01", frozenset({"DU/2026/1800"}))
     stan_vat = sprawdz_przepisy.StanAktu("2004-02-11", "2004-05-01", frozenset({"DU/2026/1901"}))
-    sprawdz_przepisy.zapisz_odnosniki({ELI_PIT: stan_pit, eli_vat: stan_vat}, plik)
+    # Stare wpisy jak w repo: sam klucz `odnosniki`, bez `z_dnia` i `w_zyciu_od` (przed c69c17b40 tak wyglądał plik).
+    # Gdyby test budował je przez `zapisz_odnosniki`, dostałyby te pola i test nie wykryłby zmiany bajtów.
+    plik.write_text(
+        "{\n"
+        ' "DU/1991/350": {\n'
+        '  "odnosniki": [\n'
+        '   "DU/2026/1800"\n'
+        "  ]\n"
+        " },\n"
+        ' "DU/2004/535": {\n'
+        '  "odnosniki": [\n'
+        '   "DU/2026/1901"\n'
+        "  ]\n"
+        " }\n"
+        "}\n",
+        encoding="utf-8",
+        newline="\n",
+    )
     przed = plik.read_text(encoding="utf-8")
+    assert "z_dnia" not in przed
     zrodla = FikcyjneZrodla()
     zrodla.dodaj(
         sprawdz_przepisy.adres_szczegolow(ELI_PIT), _metadane_pit_z_odnosnikami(["DU/2026/1800", "DU/2026/1900"])

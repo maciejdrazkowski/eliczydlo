@@ -49,3 +49,25 @@ def test_podwyzszona_stawka_tylko_gdy_zanizenie_przekracza_oba_progi():
 
     assert ks.czy_podwyzszona_stawka_vat(Decimal("30000"), Decimal("90000"), dzien) is True
     assert ks.czy_podwyzszona_stawka_vat(Decimal("24000"), Decimal("90000"), dzien) is False
+
+
+def test_prog_pieciokrotnosci_liczy_sie_z_dnia_po_terminie_a_nie_z_dzis():
+    # Minimalne wynagrodzenie 2025: 4 666 zł, 5 × = 23 330 zł. Rok 2026: 4 806 zł, 5 × = 24 030 zł.
+    # Zaniżenie 23 500 zł przekracza próg z 2025 r., ale nie próg z 2026 r. Warunek 25 %: 22 500 zł, 23 500 zł przekracza.
+    dzien_2025 = ks.warunki_podwyzszonej(Decimal("23500"), Decimal("90000"), date(2025, 12, 16))
+    dzien_2026 = ks.warunki_podwyzszonej(Decimal("23500"), Decimal("90000"), date(2026, 12, 29))
+
+    assert dzien_2025.procent_ok is True
+    assert dzien_2025.prog_kwota == Decimal("23330")
+    assert dzien_2025.prog_ok is True
+    assert dzien_2026.prog_kwota == Decimal("24030")
+    assert dzien_2026.prog_ok is False
+
+
+def test_warunki_podwyzszonej_rozdzielaja_oba_progi():
+    # Zaniżenie 20 000 zł przy należnej 90 000 zł: 25 % to 22 500 zł, więc procent nie jest spełniony.
+    # Próg 24 030 zł też nie jest spełniony. Oba warunki są podane osobno.
+    warunki = ks.warunki_podwyzszonej(Decimal("20000"), Decimal("90000"), date(2026, 11, 26))
+
+    assert warunki.procent_ok is False
+    assert warunki.prog_ok is False
