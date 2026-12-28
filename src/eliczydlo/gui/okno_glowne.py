@@ -682,6 +682,7 @@ class OknoGlowne(QMainWindow):
         self._tekst_kopii = ""
         self._tekst_bledu = ""
         self._tekst_srodowiska = ""
+        self._chwila_pulpitu: datetime | None = None
         self._naglowek = NaglowekProgramu(
             self._nazwa_firmy,
             # Lista podmiotów pochodzi z rejestru (`uslugi.rejestr_podmiotow`)
@@ -1152,6 +1153,8 @@ class OknoGlowne(QMainWindow):
 
     def _odswiez_dane(self) -> None:
         rok = int(self._okres[:4])
+        # Data danych dotyczy zestawu, którego okno już nie pokazuje po zmianie miesiąca.
+        self._chwila_pulpitu = None
         for ekran in self._ekrany_miesieczne():
             self._do_odswiezenia.add(ekran)
         self._doczytaj(self._stos_ekranow.currentWidget())
@@ -1492,6 +1495,13 @@ class OknoGlowne(QMainWindow):
         assert pobrano is not None, "okno zdalne ma kopię z datą, zanim odczyta Pulpit"
         return pobrano.astimezone()
 
+    def _dopisz_chwile_danych(self) -> None:
+        """Podpowiedź statusu niesie datę danych Pulpitu. Data leży w polu okna, więc
+        kolejny komunikat „gotowe” (np. z księgi) nie ją kasuje."""
+        if self._chwila_pulpitu is None:
+            return
+        self._naglowek.status.setToolTip(f"Dane z {self._chwila_pulpitu:%H:%M}")
+
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
         # Zapadka na zaległe odpowiedzi: wynik zlecony PRZED przełączeniem
         # podmiotu opisuje księgę kogoś innego niż ta, którą okno pokazuje
@@ -1502,16 +1512,14 @@ class OknoGlowne(QMainWindow):
         if id_polecenia == _POL_PULPIT:
             self._ekran_pulpit.pokaz_dane(wynik)  # type: ignore[arg-type]
             self._naglowek.status.gotowe("Pulpit zaktualizowany.")
-            chwila = self._chwila_danych_pulpitu()
-            if chwila is not None:
-                self._naglowek.status.setToolTip(
-                    f"{self._naglowek.status.toolTip()}\nDane z {chwila:%H:%M}"
-                )
+            self._chwila_pulpitu = self._chwila_danych_pulpitu()
+            self._dopisz_chwile_danych()
             self._tekst_bledu = ""
             self._odswiez_pas_stanu()
         elif id_polecenia == _POL_KSIEGA and self._ekran_ksiega is not None:
             self._ekran_ksiega.ustaw_wiersze(int(self._okres[:4]), wynik)  # type: ignore[arg-type]
             self._naglowek.status.gotowe("Księga zaktualizowana.")
+            self._dopisz_chwile_danych()
         elif id_polecenia == _POL_PRZYCHOD:
             if isinstance(wynik, uslugi_kpir.WynikZaksiegowaniaPrzychodu):
                 zdanie = f"Zaksięgowano przychód jako wpis KPiR id={wynik.wpis_id}."
