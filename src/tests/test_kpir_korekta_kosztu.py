@@ -1820,6 +1820,26 @@ def _zakup_eur_pominiety(conn: sqlite3.Connection, cfg, kontekst) -> int:
     return zakup
 
 
+def _zakup_eur_reprezentacja_z_wierszem(conn: sqlite3.Connection, cfg, kontekst) -> int:
+    """Oryginał `ZAK-EUR-PLUS` w EUR: 100 EUR netto, 23 EUR VAT, kurs NBP 4,3000, kurs VAT 4,3100. Nie jest kosztem
+    w KPiR (reprezentacja), ale VAT naliczony jest odliczony: wiersz rejestru VAT z `zasilanie_zakup`, prawo pełne.
+    Bez wiersza rejestru korekta zmniejszająca odmawia (`kpir.korekta_vat_bez_odliczenia_oryginalu`), więc wiersz
+    musi istnieć, zanim korekta trafi do księgowania."""
+    zakup = _wstaw_fakture(
+        conn, nr_ksef="ZAK-EUR-PLUS", netto="100.00",
+        data_wystawienia="2026-12-10", data_przyjecia_ksef="2026-12-10T09:00:00+00:00",
+    )
+    conn.execute(
+        "UPDATE faktura_zakupu SET waluta = 'EUR', vat = '23.00', brutto = '123.00', netto_pln = '430.00', "
+        "kurs_nbp = '4.3000', kurs_vat = '4.3100', tabela_nbp = '173/A/NBP/2026', reprezentacja = 1, "
+        "data_wykonania = '2026-12-03', data_obowiazku = '2026-12-03' WHERE id = ?",
+        (zakup,),
+    )
+    conn.commit()
+    rv_model.zasilanie_zakup(conn, zakup, prawo_do_odliczenia="pelne")
+    return zakup
+
+
 def test_doplata_do_pominietego_oryginalu_odmawia_przed_zapisem(conn_uslugi, cfg, kontekst, tmp_path):
     """Dopłata +100 EUR do oryginału `ZAK-EUR-PLUS` pominiętego w KPiR. Podwyżka weszłaby do kosztu po cichu, a program jej
     nie zalicza, więc odmawia (`kpir.korekta_zwieksza_oryginal_nie_kosztem`) przed zapisem: nie ma wiersza KPiR ani wiersza
@@ -1844,8 +1864,8 @@ def test_doplata_do_pominietego_oryginalu_odmawia_przed_zapisem(conn_uslugi, cfg
 
 def test_rozbieznosc_w_galezi_tylko_vat_jest_w_wyniku_i_w_dzienniku(conn_uslugi, cfg, kontekst, tmp_path):
     """Wpis człowieka (PIT 4,2000, VAT 4,2500) zapisuje się, dopóki oryginał `ZAK-EUR-PLUS` nie jest w programie: znany
-    oryginał odrzuca ręczny wpis (`kurs.oryginal_korekty`). Potem oryginał trafia do programu i jest pominięty w KPiR.
-    Korekta -100 EUR zmniejsza koszt, którego w KPiR nie było, więc zmienia tylko VAT w rejestrze, bez wpisu KPiR.
+    oryginał odrzuca ręczny wpis (`kurs.oryginal_korekty`). Potem oryginał trafia do programu jako reprezentacja: nie był
+    kosztem w KPiR, ale ma odliczony wiersz rejestru VAT. Korekta -100 EUR zmienia tylko VAT w rejestrze, bez wpisu KPiR.
     Przy księgowaniu rozbieżność z kursem programu (PIT 4,3000, VAT 4,3100) idzie do wyniku i do dziennika, jeden wpis.
     Rejestr VAT dostaje kurs programu 4,3100, nie wpis 4,2500.
     Ręcznie: netto w złotych -100,00 x 4,3000 = -430,00 zł (kurs PIT, jak koszt w KPiR); VAT korekty 0,00 EUR."""
@@ -1866,7 +1886,7 @@ def test_rozbieznosc_w_galezi_tylko_vat_jest_w_wyniku_i_w_dzienniku(conn_uslugi,
         conn_uslugi, korekta, kontekst=kontekst, kurs_pit=Decimal("4.2000"), tabela_pit="173/A/NBP/2026",
         kurs_vat=Decimal("4.2500"), tabela_vat="173/A/NBP/2026", data_kursu=date(2026, 12, 23),
     )
-    _zakup_eur_pominiety(conn_uslugi, cfg, kontekst)
+    _zakup_eur_reprezentacja_z_wierszem(conn_uslugi, cfg, kontekst)
 
     wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
         cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", odliczenie="pelne",
