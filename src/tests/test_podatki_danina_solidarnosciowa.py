@@ -280,7 +280,7 @@ def test_sumuje_wszystkie_wpisy_pit11_z_roznych_zrodel(conn: sqlite3.Connection)
         rodzaj="PIT-11A",
         zrodlo="inne_zrodla",
         platnik="ZUS",
-        nip="1070000434",
+        nip="1070000431",
     )
 
     dane = danina_solidarnosciowa.wylicz(conn, rok)
@@ -292,7 +292,7 @@ def test_sumuje_wszystkie_wpisy_pit11_z_roznych_zrodel(conn: sqlite3.Connection)
 def test_pit11a_i_pit40a_od_tego_samego_platnika_wchodza_do_sumy_osobno(
     conn: sqlite3.Connection,
 ):
-    """Płatnik o NIP 1070000434 wystawia PIT-11A (dochód 40 000 minus składki 4 000)
+    """Płatnik o NIP 1070000431 wystawia PIT-11A (dochód 40 000 minus składki 4 000)
     i PIT-40A (dochód 20 000, bez składek). Umowa o pracę PIT-11: 100 000 minus
     składki 10 000. Art. 30h ust. 2 w zw. z art. 27 ust. 1 i art. 9 ust. 1a ustawy o PIT
     (Dz.U. 2026 poz. 592): suma dochodów ze wszystkich źródeł. Każdy wpis wchodzi
@@ -310,7 +310,7 @@ def test_pit11a_i_pit40a_od_tego_samego_platnika_wchodza_do_sumy_osobno(
         rodzaj="PIT-11A",
         zrodlo="inne_zrodla",
         platnik="ZUS",
-        nip="1070000434",
+        nip="1070000431",
     )
     _umowa_pit11(
         conn,
@@ -320,7 +320,7 @@ def test_pit11a_i_pit40a_od_tego_samego_platnika_wchodza_do_sumy_osobno(
         rodzaj="PIT-40A",
         zrodlo="emerytura_renta",
         platnik="ZUS",
-        nip="1070000434",
+        nip="1070000431",
     )
 
     dane = danina_solidarnosciowa.wylicz(conn, rok)
@@ -462,7 +462,7 @@ def test_odmawia_gdy_jest_tylko_emerytura_bez_umowy_o_prace(conn: sqlite3.Connec
         rodzaj="PIT-40A",
         zrodlo="emerytura_renta",
         platnik="ZUS",
-        nip="1070000434",
+        nip="1070000431",
     )
 
     with pytest.raises(PodatkiError) as blad:

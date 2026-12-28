@@ -24,7 +24,7 @@ from eliczydlo.uslugi import podatki as uslugi_podatki
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow
 
 _NIP_PRACODAWCY = "1111111111"
-_NIP_ZUS = "5210000001"
+_NIP_ZUS = "5210000003"
 #: Stała data "dzisiaj": test nie zależy od zegara.
 _DZIS = date(2026, 10, 28)
 
@@ -232,6 +232,14 @@ def test_kwota_bez_groszy_albo_nieskonczona_to_odmowa(cfg, conn, wartosc):
 def test_bledne_dane_to_odmowa(cfg, conn, zmiany, fragment):
     with pytest.raises(NieprawidloweDaneError, match=fragment):
         _dodaj(cfg, conn, **zmiany)
+    assert conn.execute("SELECT COUNT(*) FROM informacja_pit").fetchone()[0] == 0
+
+
+def test_nip_platnika_z_bledna_cyfra_kontrolna_odmawia_przed_zapisem(cfg, conn):
+    """NIP 1234567890: suma z wagami 6,5,7,2,3,4,5,6,7 na pierwszych dziewięciu cyfrach to 230, a 230 mod 11 = 10,
+    więc cyfra kontrolna nie może być 0. Odmowa przed zapisem, bez wiersza w rejestrze."""
+    with pytest.raises(NieprawidloweDaneError, match="ma błędną cyfrę kontrolną"):
+        _dodaj(cfg, conn, platnik_nip="1234567890")
     assert conn.execute("SELECT COUNT(*) FROM informacja_pit").fetchone()[0] == 0
 
 

@@ -308,7 +308,7 @@ def test_dodanie_z_dialogu_zapisuje_wiersz_i_odswieza_ekran(
         # Inny płatnik niż zasiana informacja (NIP 5252248481). Drugi wpis tego samego NIP-u, rodzaju i źródła za rok
         # odmawia (`podatki.pit37.zapisz`), a ten test chce dwóch różnych płatników w jednej sumie daniny.
         self._platnik.setText("Pracodawca Testowy Sp. z o.o.")
-        self._nip.setText("1070000434")
+        self._nip.setText("1070000431")
         # Źródło startuje bez wyboru; ten test pomija `_sprobuj_zaakceptowac`, więc wybór ustawia sam.
         self._zrodlo.setCurrentIndex(self._zrodlo.findData(podatki_pit37.ZRODLO_STOSUNEK_PRACY))
         self._przychod.setText("15000,00")
@@ -450,7 +450,7 @@ def test_ponowne_pokazanie_wczytuje_zmiany_zrobione_na_innym_ekranie(qtbot, wate
             rok=ROK,
             rodzaj_informacji=polecenia.RODZAJE_INFORMACJI_PIT11[0],
             platnik_nazwa="Drugi pracodawca Testowy Sp. z o.o.",
-            platnik_nip="1070000434",
+            platnik_nip="1070000431",
             zrodlo=polecenia.ZRODLA_PIT11[0],
             przychod_tekst="12000,00",
             koszty_tekst="0,00",
@@ -484,7 +484,7 @@ def test_druga_informacja_tego_samego_platnika_z_potwierdzeniem_w_oknie_wchodzi_
 
     def _exec_wypelniony(self):
         self._platnik.setText("Drugi pracodawca Testowy Sp. z o.o.")
-        self._nip.setText("1070000434")
+        self._nip.setText("1070000431")
         self._zrodlo.setCurrentIndex(self._zrodlo.findData(podatki_pit37.ZRODLO_STOSUNEK_PRACY))
         self._przychod.setText("12000,00")
         self._koszty.setText("0,00")
@@ -513,7 +513,7 @@ def test_druga_informacja_tego_samego_platnika_z_potwierdzeniem_w_oknie_wchodzi_
 
     liczba = _z_dysku(
         sciezka_bazy,
-        lambda c: c.execute("SELECT COUNT(*) FROM informacja_pit WHERE platnik_nip = '1070000434'").fetchone()[0],
+        lambda c: c.execute("SELECT COUNT(*) FROM informacja_pit WHERE platnik_nip = '1070000431'").fetchone()[0],
     )
     assert liczba == 2
 
@@ -525,7 +525,7 @@ def test_dialog_informacji_nie_przyjmuje_bez_wyboru_zrodla(qtbot, monkeypatch, z
     dialog = ekran_modul._DodajInformacjeDialog(2026)
     qtbot.addWidget(dialog)
     dialog._platnik.setText("Pracodawca Testowy Sp. z o.o.")
-    dialog._nip.setText("1070000434")
+    dialog._nip.setText("1070000431")
     dialog._przychod.setText("15000,00")
     dialog._koszty.setText("3000,00")
     dialog._dochod.setText("12000,00")
