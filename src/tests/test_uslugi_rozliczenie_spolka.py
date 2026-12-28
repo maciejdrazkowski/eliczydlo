@@ -44,7 +44,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.ksiegi import osoba
-from eliczydlo.bledy import KonfiguracjaError, PodatkiError, VatJpkError
+from eliczydlo.bledy import KonfiguracjaError, PodatkiError, RozliczenieError, VatJpkError
 from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -1511,6 +1511,48 @@ def test_vat_nie_dotyczy_spolki_wskazuje_kartoteke_a_nie_profil(spolka, monkeypa
         with pytest.raises(VatJpkError) as odmowa:
             wymagaj(spolka.conn, spolka.cfg, "2026-08")
         assert str(odmowa.value).startswith(tekst)
+
+
+def test_rok_spolki_czyta_zakupy_i_niezaksiegowane_raz(spolka, monkeypatch) -> None:
+    """Y12-04: bramka roku spółki przechodzi dwanaście miesięcy okresu obrotowego, a listy zakupów i niezaksięgowanych
+    czyta raz na przejście: zakupy roku 2026 i 2027 (rok następny dla daty księgowej zakupu), niezaksięgowane jeden raz.
+    Treść odmowy zostaje ta sama co bez pamięci. Dziś: 36 odczytów zakupów i 12 niezaksięgowanych."""
+    from eliczydlo.core import odczyt
+    from eliczydlo.ksef import widok as ksef_widok
+
+    wywolania: dict[str, list[int]] = {"roku": [], "niezaksiegowane": []}
+    oryginal_roku = ksef_widok.faktury_zakupu_roku
+    oryginal_niezaksiegowane = ksiegi_dokumenty.niezaksiegowane_w_ksiegach
+
+    def roku(conn_, rok: int):
+        wywolania["roku"].append(rok)
+        return oryginal_roku(conn_, rok)
+
+    def niezaksiegowane(conn_):
+        wywolania["niezaksiegowane"].append(1)
+        return oryginal_niezaksiegowane(conn_)
+
+    monkeypatch.setattr(ksef_widok, "faktury_zakupu_roku", roku)
+    monkeypatch.setattr(ksiegi_dokumenty, "niezaksiegowane_w_ksiegach", niezaksiegowane)
+
+    def odmowa() -> str:
+        try:
+            uslugi_rozliczenie.waliduj_gotowosc_roku(spolka.cfg, spolka.conn, 2026)
+        except RozliczenieError as blad:
+            return str(blad)
+        return ""
+
+    z_pamiecia = odmowa()
+    assert sorted(wywolania["roku"]) == [2026, 2027]
+    assert len(wywolania["niezaksiegowane"]) == 1
+
+    for lista in wywolania.values():
+        lista.clear()
+    monkeypatch.setattr(odczyt, "raz", lambda _klucz, licz: licz())
+    bez_pamieci = odmowa()
+    assert z_pamiecia == bez_pamieci
+    assert len(wywolania["roku"]) > 2
+    assert len(wywolania["niezaksiegowane"]) > 1
 
 
 def test_podsumowanie_spolki_liczy_zaliczke_cit_raz(spolka, monkeypatch) -> None:

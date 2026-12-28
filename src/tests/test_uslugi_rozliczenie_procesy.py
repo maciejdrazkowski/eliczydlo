@@ -913,6 +913,48 @@ def test_platnosci_licza_kwoty_raz_a_bramki_wcale(cfg_conn, monkeypatch):
     assert {klucz: len(w) for klucz, w in wywolania.items()} == {"vat": 0, "pit": 0}
 
 
+def test_jdg_rok_czyta_niezaksiegowane_raz_a_xsd_tylko_w_marcu(cfg_conn, monkeypatch):
+    """Y12-04: JDG (KPiR): bramka roku nie czyta listy zakupów roku wcale (zakup przypada do miesiąca wystawienia), a lista
+    niezaksięgowanych jest jedna na przejście. Faktura z błędem XSD w marcu daje `zakup_kwarantanna_xsd` tylko w 2026-03.
+    Dziś: 12 odczytów listy roku i 12 listy niezaksięgowanych."""
+    from eliczydlo.core import odczyt
+    from eliczydlo.ksef import widok as ksef_widok
+    from eliczydlo.uslugi import faktury as uslugi_faktury
+    from tests.test_uslugi_rozliczenie import _dodaj_fakture_zakupu
+
+    cfg, conn = cfg_conn
+    _dodaj_fakture_zakupu(conn, numer="FZ/2026/3", data_wystawienia="2026-03-10", status_xsd="blad")
+    wywolania: dict[str, int] = {"roku": 0, "niezaksiegowane": 0}
+    oryginal_roku = ksef_widok.faktury_zakupu_roku
+    oryginal_niezaksiegowane = uslugi_faktury.niezaksiegowane
+
+    def roku(conn_, rok):
+        wywolania["roku"] += 1
+        return oryginal_roku(conn_, rok)
+
+    def niezaksiegowane(cfg_, conn_):
+        wywolania["niezaksiegowane"] += 1
+        return oryginal_niezaksiegowane(cfg_, conn_)
+
+    monkeypatch.setattr(ksef_widok, "faktury_zakupu_roku", roku)
+    monkeypatch.setattr(uslugi_faktury, "niezaksiegowane", niezaksiegowane)
+
+    try:
+        uslugi_rozliczenie.waliduj_gotowosc_roku(cfg, conn, 2026)
+    except RozliczenieError:
+        pass
+    assert wywolania == {"roku": 0, "niezaksiegowane": 1}
+
+    with odczyt.jeden_odczyt(conn):
+        xsd = [
+            (miesiac, p.numer_dokumentu)
+            for miesiac in (f"2026-{m:02d}" for m in range(1, 13))
+            for p in uslugi_rozliczenie.bramka_miesiaca(cfg, conn, miesiac).problemy
+            if p.kod == "zakup_kwarantanna_xsd"
+        ]
+    assert xsd == [("2026-03", "FZ/2026/3")]
+
+
 def test_stan_i_podsumowanie_licza_kwoty_raz(cfg_conn, monkeypatch):
     """Y12-02: krok 4 i krok 6 dostają ten sam wynik PIT i VAT z jednego odczytu, więc `stan_miesiaca` liczy je
     raz. `podsumowanie_zamkniecia` czyta to samo co stan w tym samym odczycie. Dziś stan liczy po dwa razy,
