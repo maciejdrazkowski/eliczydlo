@@ -93,6 +93,8 @@ class _DodajInformacjeDialog(QDialog):
         self._nip = QLineEdit()
         self._nip.setPlaceholderText("10 cyfr, z sumą kontrolną")
         self._zrodlo = QComboBox()
+        # Źródło wybiera człowiek z dokumentu płatnika: pozycja bez danych, a nie pierwsze źródło z listy.
+        self._zrodlo.addItem("— wybierz —", None)
         for zrodlo in polecenia.ZRODLA_PIT11:
             self._zrodlo.addItem(polecenia.NAZWY_ZRODEL_PIT11[zrodlo], zrodlo)
         self._przychod = QLineEdit()
@@ -146,6 +148,8 @@ class _DodajInformacjeDialog(QDialog):
             )
             if not pole.text().strip()
         ]
+        if self._zrodlo.currentData() is None:
+            brakujace.insert(0, "źródło przychodu")
         if brakujace:
             QMessageBox.warning(self, "Brak danych", "Uzupełnij: " + ", ".join(brakujace) + ".")
             return

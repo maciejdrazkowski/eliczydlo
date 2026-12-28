@@ -13,7 +13,7 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from eliczydlo.bledy import BladProgramuError
-from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
+from eliczydlo.core.kwoty import formatuj_kwote_z_odstepem, parsuj_kwote
 from eliczydlo.podatki import egzekucja as podatki_egzekucja
 from eliczydlo.podatki import karty_sytuacji as ks
 from eliczydlo.podatki import kary_skarbowe as podatki_kary
@@ -252,10 +252,10 @@ def _powod_warunkow(warunki: podatki_kary.WarunkiPodwyzszonej, dzien: date) -> s
 
     return (
         "Podwyższonej stawki nie ma. Sprawdzono dwa warunki z art. 56b pkt 2 Ordynacji. "
-        f"Zaniżenie przekracza 25 % kwoty należnej ({formatuj_kwote(warunki.procent_kwota)} zł): "
+        f"Zaniżenie przekracza 25 % kwoty należnej ({formatuj_kwote_z_odstepem(warunki.procent_kwota)} zł): "
         f"{stan_warunku(warunki.procent_ok)}. "
         f"Zaniżenie przekracza pięciokrotność minimalnego wynagrodzenia z dnia {dzien:%d.%m.%Y} "
-        f"({formatuj_kwote(warunki.prog_kwota)} zł): {stan_warunku(warunki.prog_ok)}."
+        f"({formatuj_kwote_z_odstepem(warunki.prog_kwota)} zł): {stan_warunku(warunki.prog_ok)}."
     )
 
 
@@ -312,8 +312,8 @@ def plan_rat(
     )
     koszt = podatki_odsetki.koszt_planu(kwota, termin, stan.dzisiaj, raty, skladki=_skladkowa(trafienie))
     dopisek = (
-        f"Szacunek. Odsetki do wniosku: {formatuj_kwote(koszt.odsetki_do_wniosku)} zł. "
-        f"Odsetki bez decyzji: {formatuj_kwote(koszt.bez_decyzji)} zł."
+        f"Szacunek. Odsetki do wniosku: {formatuj_kwote_z_odstepem(koszt.odsetki_do_wniosku)} zł. "
+        f"Odsetki bez decyzji: {formatuj_kwote_z_odstepem(koszt.bez_decyzji)} zł."
     )
     return Wynik(koszt.oplata, None, None, "", dopisek=dopisek)
 
@@ -626,7 +626,7 @@ def napis(wynik: Wynik, *, z_powodem: bool = False) -> str:
     Dopisek „najwyżej” idzie przed kwotą, każdy inny dopisek (np. „szacunek”) po kwocie w nawiasie. Nieznane to
     „kwoty program nie zna”, z powodem, gdy `z_powodem`."""
     if wynik.kwota is not None:
-        kwota = f"{formatuj_kwote(wynik.kwota)} zł"
+        kwota = f"{formatuj_kwote_z_odstepem(wynik.kwota)} zł"
         if wynik.dopisek == _DOPISEK_PRZED_KWOTA:
             return f"{_DOPISEK_PRZED_KWOTA} {kwota}"
         if wynik.dopisek:

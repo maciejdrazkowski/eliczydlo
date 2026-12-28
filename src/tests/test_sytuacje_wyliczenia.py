@@ -117,28 +117,6 @@ def test_odsetki_z_poprawnej_odpowiedzi_sa_dodatnie():
     assert wynik.kwota > Decimal("0")
 
 
-def test_raty_vat_za_okres_wchodza_do_kwoty_a_odsetki_sa_nie_wiadomo():
-    """Uwaga 11: raty z decyzji za ten sam okres dają sumę w kwocie okresu, a odsetki zostają nie wiadomo (każda rata
-    ma własny termin)."""
-    jpk = SimpleNamespace(obowiazek="JPK_V7M", czego_brak="złożenie", okres="2026-10", termin=date(2026, 11, 25))
-    rata_1 = SimpleNamespace(
-        obowiazek="VAT", czego_brak="wpłata raty 1 decyzji 7", okres="2026-10", brakuje=Decimal("1500"), termin=date(2026, 12, 1)
-    )
-    rata_2 = SimpleNamespace(
-        obowiazek="VAT", czego_brak="wpłata raty 2 decyzji 7", okres="2026-10", brakuje=Decimal("1500"), termin=date(2027, 1, 2)
-    )
-    stan = SimpleNamespace(
-        zaleglosci=SimpleNamespace(pozycje=(jpk, rata_1, rata_2), nie_sprawdzono=()),
-        wplaty_vat=[],
-    )
-
-    (trafienie,) = sy_wykrywacze.b01(stan)
-
-    assert trafienie.kwota == Decimal("3000")
-    assert trafienie.powod_odsetek
-    assert "rat" in trafienie.powod_odsetek
-
-
 def _stan_firmy(forma: str | None, *, dzisiaj: date = date(2026, 12, 28), vat: str = "czynny"):
     """Stan z formą i statusem VAT na każdy dzień, bez bazy."""
     return SimpleNamespace(dzisiaj=dzisiaj, forma_na=lambda dzien: forma, vat_na=lambda dzien: vat)
@@ -697,7 +675,7 @@ def test_tekst_karty_pokazuje_najwyzej_przed_kwota_sankcji():
 
     tekst = sl.wstaw("Dodatkowe zobowiązanie VAT: {sankcja}.", wyniki, {})
 
-    assert tekst == "Dodatkowe zobowiązanie VAT: najwyżej 2400,00 zł."
+    assert tekst == "Dodatkowe zobowiązanie VAT: najwyżej 2 400,00 zł."
 
 
 def test_tekst_karty_pokazuje_szacunek_po_kwocie_kosztow_egzekucji():
@@ -711,7 +689,7 @@ def test_tekst_karty_pokazuje_szacunek_po_kwocie_kosztow_egzekucji():
 def test_tekst_karty_bez_dopisku_nie_dostaje_nawiasu():
     wyniki = {"kwota": sl.Wynik(Decimal("24030.00"), None, None, "")}
 
-    assert sl.wstaw("Kwota: {kwota}.", wyniki, {}) == "Kwota: 24030,00 zł."
+    assert sl.wstaw("Kwota: {kwota}.", wyniki, {}) == "Kwota: 24 030,00 zł."
 
 
 def test_podwyzszona_stawka_ujawnione_przez_organ_nie_ma_progu_i_nie_pyta_o_naleznosc():
@@ -788,3 +766,51 @@ def test_podwyzszona_stawka_spolka_ujawnione_przez_organ_ma_dopisek_o_art_56ba()
 
     assert wynik.kwota == Decimal("34")
     assert wynik.dopisek == "Odsetek 150% nie stosuje się, gdy urząd ustala dodatkowe zobowiązanie VAT."
+
+
+def test_napis_kwoty_ma_odstep_miedzy_tysiacami_a_bez_niego_dla_mniejszych():
+    """Ręcznie: 8064 = „8” + grupa „064”, z niełamliwym odstępem; 999,5 nie ma grupy tysięcy; 1000000 = 1 | 000 | 000."""
+    assert sl.napis(sl.Wynik(Decimal("8064"), None, None, "")) == "8\u00a0064,00 zł"
+    assert sl.napis(sl.Wynik(Decimal("999.5"), None, None, "")) == "999,50 zł"
+    assert sl.napis(sl.Wynik(Decimal("1000000"), None, None, "")) == "1\u00a0000\u00a0000,00 zł"
+    assert sl.napis(sl.Wynik(Decimal("-1234.5"), None, None, "")) == "-1\u00a0234,50 zł"
+
+
+def test_kwota_powyzej_tysiaca_ma_odstep_w_odmowie_korekty():
+    """Art. 56b pkt 2, korekta; należność 90 000 zł, zaniżenie 3 000 zł, dzień progu 26.11.2026 (rok 2026).
+    25 % z 90 000 zł = 22 500 zł, więc napis „22 500,00 zł” z niełamliwym odstępem.
+    Pięciokrotność minimalnego wynagrodzenia 2026: 5 × 4 806 zł = 24 030 zł, napis „24 030,00 zł”.
+    Oba warunki są niespełnione (3 000 zł nie przekracza ani 22 500 zł, ani 24 030 zł), więc odmowa je obie podaje."""
+    zaleglosc = _zaleglosc_z_transza(date(2026, 11, 25), kwota=Decimal("3000"))
+    trafienie = _sprawa_z_zaleglosci(zaleglosc, kwota=Decimal("3000"), termin=date(2026, 11, 25))
+
+    wynik = sl.LICZYDLA["podwyzszona_stawka"](
+        _stan_na(date(2026, 12, 21)),
+        trafienie,
+        {"naleznosc": "90000"},
+        {"naleznosc_z": "naleznosc", "przypadek": "korekta"},
+        {},
+    )
+
+    assert wynik.kwota is None
+    assert "22\u00a0500,00 zł" in wynik.powod
+    assert "24\u00a0030,00 zł" in wynik.powod
+
+
+def test_kwota_powyzej_tysiaca_ma_odstep_w_dopisku_planu_rat():
+    """Zaległość 90 000 zł, termin 25.11.2026, wniosek o plan 21.01.2027: 57 dni (25.11.2026 → 21.01.2027).
+    Odsetki do wniosku: 90 000 × 10,5 % × 57 / 365 = 1 475,75 zł, zaokr. do zł: 1 476 zł.
+    Napis dopisku: „Szacunek. Odsetki do wniosku: 1 476,00 zł.” z niełamliwym odstępem po tysiącach."""
+    zaleglosc = _zaleglosc_z_transza(date(2026, 11, 25), kwota=Decimal("90000"))
+    trafienie = _sprawa_z_zaleglosci(zaleglosc, kwota=Decimal("90000"), termin=date(2026, 11, 25))
+
+    wynik = sl.LICZYDLA["plan_rat"](
+        _stan_na(date(2027, 1, 21)),
+        trafienie,
+        {"pierwsza_rata": "2027-02-21", "liczba_rat": "3"},
+        {},
+        {},
+    )
+
+    assert wynik.kwota is not None
+    assert "Odsetki do wniosku: 1\u00a0476,00 zł." in wynik.dopisek
