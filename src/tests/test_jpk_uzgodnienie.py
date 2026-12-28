@@ -370,7 +370,7 @@ def _raport_kasy_23(conn: sqlite3.Connection, *, okres: str, dowod: str, data: s
 
 
 def _przychod_bez_faktury(conn: sqlite3.Connection, *, miesiac: str, kwota: str) -> None:
-    """Ręczny przychód KPiR bez faktury: `zrodlo_id` pusty, jak w `kpir zaksieguj przychod` bez `--faktura-id`."""
+    """Ręczny przychód KPiR bez faktury: `zrodlo_id` pusty, a numer dowodu idzie do kolumny 4."""
     kpir_model.zaksieguj_przychod(
         conn,
         rok=2026,
