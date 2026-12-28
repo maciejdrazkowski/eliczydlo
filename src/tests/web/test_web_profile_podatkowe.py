@@ -1232,7 +1232,7 @@ def _formularz_bez_zmian(csrf, token, **odpowiedz):
 
 
 def test_korekta_samej_odpowiedzi_nie_zmienia_formy_ani_statusu(klient, konto, csrf_sesji, ustawienia):
-    """Uwaga 1 na stronie: profil na skali i zwolniony. Podatnik wpisuje tylko odpowiedź o wcześniejszej działalności,
+    """Na stronie: profil na skali i zwolniony. Podatnik wpisuje tylko odpowiedź o wcześniejszej działalności,
     reszta formularza zostaje na „bez zmian”. Forma i status zostają, bo usługa bierze je z profilu.
     Liczby: przed korektą jeden wiersz (skala, zwolniony, wcześniejsza NULL), po korekcie ten sam wiersz z wcześniejsza 1.
 
@@ -1258,7 +1258,7 @@ def test_korekta_samej_odpowiedzi_nie_zmienia_formy_ani_statusu(klient, konto, c
 
 
 def test_zmiana_samego_sposobu_zaliczek_nie_zmienia_formy_ani_statusu(klient, konto, csrf_sesji, ustawienia):
-    """Uwaga 1 przy zaplanowaniu: zmiana od 1.01.2027 tylko sposobu zaliczek. Forma i status przechodzą z zastępowanego
+    """Przy zaplanowaniu: zmiana od 1.01.2027 tylko sposobu zaliczek. Forma i status przechodzą z zastępowanego
     profilu. Liczby: stary wiersz do 31.12.2026 na skali i zwolniony, nowy od 1.01.2027 z tym samym i zaliczkami kwartalnymi."""
     _post(
         klient, csrf_sesji, "/profile-podatkowe/dodaj",

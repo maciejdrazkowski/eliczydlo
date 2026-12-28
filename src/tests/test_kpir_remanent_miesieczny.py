@@ -376,7 +376,7 @@ def test_remanent_miesieczny_w_kwartale_wchodzi_do_zaliczki_skali_raz(conn: sqli
 
 
 def test_zapas_bez_spisu_na_koniec_miesiaca_nie_wchodzi_do_dochodu_narastajacego(conn: sqlite3.Connection):
-    """Uwaga 1.3, przykład z uwagi. Ręcznie: remanent początkowy 0 zł, przychód 100 000 zł w styczniu, spis 50 000 zł
+    """Ręcznie: remanent początkowy 0 zł, przychód 100 000 zł w styczniu, spis 50 000 zł
     na koniec czerwca, przychód 50 000 zł w sierpniu bez spisu. Dochód narastający: czerwiec 100 000 + 50 000 =
     150 000 zł; lipiec 100 000 zł, bo na koniec lipca nie ma spisu i różnica czerwca nie zostaje; sierpień
     100 000 + 50 000 = 150 000 zł. Zaliczka sierpnia: 19 % × 150 000 zł = 28 500 zł minus 28 500 zł zapłaconych
@@ -393,7 +393,7 @@ def test_zapas_bez_spisu_na_koniec_miesiaca_nie_wchodzi_do_dochodu_narastajacego
 
 
 def test_dochod_spolki_wlicza_remanent_raz_i_dzieli_go_wedlug_udzialow(conn: sqlite3.Connection):
-    """Uwaga 2.4. Ręcznie: spółka cywilna, remanent początkowy 0 zł, spis 50 000 zł na 30.06, bez przychodów w KPiR.
+    """Ręcznie: spółka cywilna, remanent początkowy 0 zł, spis 50 000 zł na 30.06, bez przychodów w KPiR.
     Dochód spółki na 30.06 = 50 000 zł, dwóch wspólników po 50 % dostaje po 25 000 zł. Na 31.07 bez spisu różnica to 0 zł.
     Z remanentem rocznym 80 000 zł na 31.12 dochód spółki = 80 000 zł (czerwiec nie dublowany), udział 40 000 zł."""
     _profil_liniowy(conn)
@@ -412,7 +412,7 @@ def test_dochod_spolki_wlicza_remanent_raz_i_dzieli_go_wedlug_udzialow(conn: sql
 
 
 def test_eksport_remanentow_zawiera_spis_miesieczny(conn: sqlite3.Connection, tmp_path):
-    """Uwaga 1.4 (eksport). Ręcznie: spis miesięczny 50 000 zł za czerwiec. W `remanenty.csv` jest wiersz `miesieczny`
+    """Ręcznie: spis miesięczny 50 000 zł za czerwiec. W `remanenty.csv` jest wiersz `miesieczny`
     z datą spisu 30.06 i kwotą 50000, tak jak wiersze roczne z tabeli `remanent`."""
     _firma_z_przychodem_i_poczatkowym(conn)
     remanent_miesieczny.zapisz_remanent_miesieczny(conn, miesiac="2026-06", wartosc=Decimal("50000"))
@@ -423,7 +423,7 @@ def test_eksport_remanentow_zawiera_spis_miesieczny(conn: sqlite3.Connection, tm
 
 
 def test_jpk_pkpir_wpisuje_spis_miesieczny_do_pkpirspis_bez_zmiany_p2(conn: sqlite3.Connection):
-    """Uwaga 1.4 (JPK_PKPiR). Ręcznie: spis miesięczny 50 000 zł na 30.06 idzie do elementu PKPIRSpis (P_5A data,
+    """Ręcznie: spis miesięczny 50 000 zł na 30.06 idzie do elementu PKPIRSpis (P_5A data,
     P_5B 50000). P_2 nadal czyta tylko spis roczny: 80 000 zł, a nie 130 000 zł."""
     from eliczydlo.jpk import pkpir as jpk_pkpir
 
@@ -449,7 +449,7 @@ def test_jpk_pkpir_wpisuje_spis_miesieczny_do_pkpirspis_bez_zmiany_p2(conn: sqli
 
 
 def test_spis_likwidacyjny_w_miesiacu_stanu_zastepuje_stan_miesieczny(conn: sqlite3.Connection):
-    """Uwaga 2.6. Ręcznie: remanent początkowy 0 zł, przychód 100 000 zł w styczniu, stan miesięczny za czerwiec
+    """Ręcznie: remanent początkowy 0 zł, przychód 100 000 zł w styczniu, stan miesięczny za czerwiec
     50 000 zł, potem spis likwidacyjny na 30.06 na 70 000 zł. Spis zastępuje stan czerwca: różnica narastająca
     czerwca to 70 000 zł − 0 zł, nie 50 000 zł ani 120 000 zł. Odczyt roku nie odrzuca wiersza czerwca."""
     _firma_z_przychodem_i_poczatkowym(conn)
@@ -469,7 +469,7 @@ def test_spis_likwidacyjny_w_miesiacu_stanu_zastepuje_stan_miesieczny(conn: sqli
 
 
 def test_spis_likwidacyjny_przed_pozniejszym_stanem_odmawia_przed_zapisem(conn: sqlite3.Connection):
-    """Uwaga 2.6, druga połowa. Ręcznie: stan miesięczny za sierpień 40 000 zł, potem spis na 30.06. Program odmawia
+    """Ręcznie: stan miesięczny za sierpień 40 000 zł, potem spis na 30.06. Program odmawia
     przed zapisem: wiersza remanentu końcowego nie ma, a odmowa podaje drogę wycofania sierpnia."""
     _firma_z_przychodem_i_poczatkowym(conn)
     remanent_miesieczny.zapisz_remanent_miesieczny(conn, miesiac="2026-08", wartosc=Decimal("40000"))
