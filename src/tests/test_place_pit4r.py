@@ -195,7 +195,7 @@ def test_dwa_miesiace_pracownika_daja_582_w_wierszu_stosunku_pracy(tmp_path, con
     # 12% = 591,24; − 300 kwota zmniejszająca = 291,24 → 291 (art. 63 OP).
     # XI (P_32) i XII (P_33) to 291 + 291. P_80/P_81 to suma pobranych zaliczek (wiersz 5) za XI i XII.
     cfg = _rok_2026(tmp_path, conn, kontekst, z_zleceniem=False)
-    xml, _wydruk = uslugi_place.zbuduj_pit4r(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15))
+    xml, _wydruk = uslugi_place.zbuduj_pit4r(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15), terminowosc=TERMINOWO_WSZYSTKIE)
     pola = _pola(xml)
     assert pola["P_32"] == "291"
     assert pola["P_33"] == "291"
@@ -224,7 +224,7 @@ def test_zlecenie_nierezydenta_nie_idzie_do_pit4r(tmp_path, conn, kontekst):
     ).fetchone()
     assert (str(zaliczka), podstawa) == ("600", "ryczalt_20")
 
-    xml, _wydruk = uslugi_place.zbuduj_pit4r(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15))
+    xml, _wydruk = uslugi_place.zbuduj_pit4r(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15), terminowosc=TERMINOWO_WSZYSTKIE)
     pola = _pola(xml)
     assert pola["P_57"] == "0"
     assert pola["P_81"] == "291"
@@ -237,7 +237,7 @@ def test_zleceniobiorca_w_grudniu_dodaje_sie_do_sumy_wierszy(tmp_path, conn, kon
     # (art. 22 ust. 9 pkt 4, art. 13 pkt 8). Podstawa 3000 − 337,80 − 532,44 = 2129,76 → 2130 (art. 63 OP).
     # Zaliczka 12% × 2130 = 255,60 → 256 (art. 41 ust. 1: bez kwoty zmniejszającej). Suma XII = 291 + 256 = 547.
     cfg = _rok_2026(tmp_path, conn, kontekst, z_zleceniem=True)
-    xml, _wydruk = uslugi_place.zbuduj_pit4r(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15))
+    xml, _wydruk = uslugi_place.zbuduj_pit4r(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15), terminowosc=TERMINOWO_WSZYSTKIE)
     pola = _pola(xml)
     assert pola["P_57"] == "256"  # wiersz 3 (art. 41), XII
     assert pola["P_33"] == "291"  # wiersz 1 (art. 32), XII
@@ -252,7 +252,9 @@ def test_jdg_z_pracownikiem_podpisuje_sie_osoba_fizyczna(tmp_path, conn, konteks
     # JDG: płatnik to osoba fizyczna, więc w Podmiot1 idzie OsobaFizyczna z danymi z [podatnik].
     # Zaliczka 291 jak u spółki: ta sama usługa, inny wariant podmiotu.
     cfg = _rok_2026(tmp_path, conn, kontekst, z_zleceniem=False, forma="jdg")
-    xml, _wydruk = uslugi_place.zbuduj_pit4r(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15))
+    xml, _wydruk = uslugi_place.zbuduj_pit4r(
+        cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15), terminowosc=TERMINOWO_WSZYSTKIE
+    )
     root = etree.fromstring(xml)
     osoba = root.find(f"{NS}Podmiot1/{NS}OsobaFizyczna")
     assert osoba is not None
@@ -276,7 +278,9 @@ def test_zarzad_w_grudniowej_liscie_wchodzi_do_wiersza_art_41(tmp_path, conn, ko
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="5000,00"
     )
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
-    xml, _wydruk = uslugi_place.zbuduj_pit4r(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15))
+    xml, _wydruk = uslugi_place.zbuduj_pit4r(
+        cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15), terminowosc=TERMINOWO_WSZYSTKIE
+    )
     pola = _pola(xml)
     assert pola["P_57"] == "570"
     assert pola["P_81"] == "570"
@@ -304,13 +308,17 @@ def test_odmowa_za_rok_niezakonczony_przed_sprawdzeniem_list(tmp_path, conn, kon
 def test_pit4r_za_zakonczony_rok_powstaje_1_stycznia(tmp_path, conn, kontekst):
     # 1 stycznia następnego roku rok jest zakończony: ta sama lista daje ten sam wiersz (291 w P_33).
     cfg = _rok_2026(tmp_path, conn, kontekst, z_zleceniem=False)
-    xml, _wydruk = uslugi_place.zbuduj_pit4r(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 1))
+    xml, _wydruk = uslugi_place.zbuduj_pit4r(
+        cfg, conn, rok=2026, dzisiaj=date(2027, 1, 1), terminowosc=TERMINOWO_WSZYSTKIE
+    )
     assert _pola(xml)["P_33"] == "291"
 
 
 def test_xml_przechodzi_xsd_i_nosi_podmiot_spolki(tmp_path, conn, kontekst):
     cfg = _rok_2026(tmp_path, conn, kontekst, z_zleceniem=True)
-    xml, _wydruk = uslugi_place.zbuduj_pit4r(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15))
+    xml, _wydruk = uslugi_place.zbuduj_pit4r(
+        cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15), terminowosc=TERMINOWO_WSZYSTKIE
+    )
     root = etree.fromstring(xml)
     assert root.find(f"{NS}Naglowek/{NS}KodFormularza").text == "PIT-4R"
     assert root.find(f"{NS}Naglowek/{NS}KodUrzedu").text == "1472"
@@ -547,7 +555,7 @@ def test_pit4r_nie_potraca_wynagrodzenia_za_miesiac_zaplaconego_po_terminie(tmp_
         conn, rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT4, data_wplaty=date(2027, 2, 5), okres="2026-12",
         kwota=Decimal("291"),
     )
-    xml, _wydruk = uslugi_place.zbuduj_pit4r(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15))
+    xml, _wydruk = uslugi_place.zbuduj_pit4r(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15), terminowosc=TERMINOWO_WSZYSTKIE)
     pola = _pola(xml)
     assert pola["P_144"] == "1"
     assert pola["P_145"] == "0"
