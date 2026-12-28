@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLayout,
     QLineEdit,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QWidget,
@@ -39,6 +40,7 @@ _POL_DEKLARACJA = "oss_deklaracja"
 _POL_ZLOZENIE = "oss_zlozenie"
 _POL_IOSS_STAN = "ioss_stan"
 _POL_IOSS_ZGLOSZENIE = "ioss_zgloszenie"
+_POL_IOSS_KONIEC = "ioss_koniec"
 _POL_IOSS_DEKLARACJA = "ioss_deklaracja"
 _POL_IOSS_EWIDENCJA = "ioss_ewidencja"
 _POL_IOSS_ZLOZENIE = "ioss_zlozenie"
@@ -285,6 +287,20 @@ class EkranOss(QWidget):
             pasek_ioss_zgloszenie.addWidget(pole)
         pasek_ioss_zgloszenie.addWidget(self._przycisk_ioss_zgloszenie)
 
+        # Koniec identyfikacji: data zakończenia i jej cofnięcie. Ten sam adapter co CLI `oss ioss-koniec` i strona.
+        self._dzien_konca_ioss = QLineEdit()
+        self._dzien_konca_ioss.setPlaceholderText("RRRR-MM-DD")
+        self._przycisk_ioss_koniec = QPushButton("Zapisz koniec IOSS")
+        self._przycisk_ioss_koniec.clicked.connect(self.zapisz_koniec_ioss)
+        self._przycisk_ioss_koniec_cofnij = QPushButton("Cofnij koniec IOSS")
+        self._przycisk_ioss_koniec_cofnij.clicked.connect(self.cofnij_koniec_ioss)
+        pasek_ioss_koniec = QHBoxLayout()
+        pasek_ioss_koniec.addWidget(QLabel("Ostatni dzień identyfikacji"))
+        pasek_ioss_koniec.addWidget(self._dzien_konca_ioss)
+        pasek_ioss_koniec.addWidget(self._przycisk_ioss_koniec)
+        pasek_ioss_koniec.addWidget(self._przycisk_ioss_koniec_cofnij)
+        pasek_ioss_koniec.addStretch()
+
         self._dzien_stanu_ioss = QLineEdit()
         self._dzien_stanu_ioss.setPlaceholderText("RRRR-MM-DD")
         self._przycisk_ioss_stan = QPushButton("Pokaż zgłoszenie i próg")
@@ -440,6 +456,7 @@ class EkranOss(QWidget):
             _POL_ZLOZENIE,
             _POL_IOSS_STAN,
             _POL_IOSS_ZGLOSZENIE,
+            _POL_IOSS_KONIEC,
             _POL_IOSS_DEKLARACJA,
             _POL_IOSS_EWIDENCJA,
             _POL_IOSS_ZLOZENIE,
@@ -646,6 +663,48 @@ class EkranOss(QWidget):
             data_zgloszenia=dzien,
             posrednik_numer_im=self._posrednik_ioss.text().strip() or None,
             opis="Zgłoszenie IOSS",
+        )
+
+    def zapisz_koniec_ioss(self) -> None:
+        """Koniec identyfikacji IOSS (jak CLI `oss ioss-koniec --data`). Odmowy pokazuje usługa, nie okno."""
+        from datetime import date
+
+        try:
+            dzien = date.fromisoformat(self._dzien_konca_ioss.text().strip())
+        except ValueError:
+            QMessageBox.warning(self, "Koniec IOSS", "Data końca w formacie RRRR-MM-DD.")
+            return
+        potwierdzenie = QMessageBox.question(
+            self,
+            "Zapisać koniec IOSS?",
+            f"Ustawić ostatni dzień identyfikacji IOSS na {dzien.isoformat()}? Od następnego miesiąca nie będzie deklaracji VIOSS-DO.",
+        )
+        if potwierdzenie != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_IOSS_KONIEC,
+            polecenia.zapisz_date_zakonczenia_ioss,
+            data_zakonczenia=dzien,
+            opis="Koniec identyfikacji IOSS",
+        )
+
+    def cofnij_koniec_ioss(self) -> None:
+        """Cofnięcie końca identyfikacji IOSS (jak CLI `oss ioss-koniec --cofnij`)."""
+        potwierdzenie = QMessageBox.question(
+            self,
+            "Cofnąć koniec IOSS?",
+            "Cofnąć koniec identyfikacji IOSS? Identyfikacja znów trwa, a karty deklaracji wracają.",
+        )
+        if potwierdzenie != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_IOSS_KONIEC,
+            polecenia.cofnij_date_zakonczenia_ioss,
+            opis="Cofnięcie końca identyfikacji IOSS",
         )
 
     def pokaz_ioss_deklaracje(self) -> None:
