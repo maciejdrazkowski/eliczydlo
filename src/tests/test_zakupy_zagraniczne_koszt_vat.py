@@ -169,6 +169,7 @@ def test_zamkniety_miesiac_bez_potwierdzenia_odmawia_i_nic_nie_zmienia(cfg, conn
 
     assert blad.value.kod == "kpir.miesiac_zamkniety"
     assert "--koszt-poza-programem" in str(blad.value)
+    assert "zaznacz pole potwierdzenia" in str(blad.value)
     conn.row_factory = None
     assert conn.execute("SELECT prawo_do_odliczenia FROM rejestr_vat_zakup").fetchone() == ("pelne",)
     assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'korekta_kosztu_vat_poza_programem'").fetchone()[0] == 0
@@ -262,4 +263,93 @@ def test_powrot_do_pojazd_50_po_limicie_nie_liczy_vat_dwa_razy(cfg, conn, zegar_
         "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny' ORDER BY id"
     ).fetchall()
     assert [Decimal(k) for (k,) in korekty] == [Decimal("-862.50"), Decimal("862.50")]
+    assert _koszty_kpir(conn, "2026-12") == Decimal("8362.50")
+
+
+def test_zamkniety_miesiac_zapisuje_w_dzienniku_kwote_kosztu_obok_vat(cfg, conn, zegar_grudzien, monkeypatch):
+    """Ręcznie: 10 000 zł netto, VAT 2 300 zł, pojazd 50 % przy proporcji 100 %: odlicza 1 150 zł, koszt
+    0,75 × (10 000 + 1 150) = 8 362,50 zł. Po pełnym odliczeniu koszt 0,75 × 10 000 = 7 500 zł, więc zmiana kosztu
+    to 862,50 zł, a zmiana VAT 1 150 zł. Komunikat i dziennik niosą 862,50 zł, bo tę kwotę rozlicza się poza programem."""
+    monkeypatch.setattr(korekty_vat, "proporcja_roku", lambda _conn, _rok: SimpleNamespace(proporcja=Decimal("1")))
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _dodaj(
+        cfg, conn, _IMPORT_10000_GRUDZIEN, odliczenie="pojazd-50",
+        samochod=kpir_srodki_trwale.SamochodZakupu(rodzaj="uzywanie_mieszane"),
+    )
+    kpir_zamkniecie.zamknij_miesiac(conn, "2026-12")
+
+    uwaga = zakupy_zagraniczne.ustaw_odliczenie(
+        cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="pelne",
+        koszt_poza_programem=True,
+    )
+
+    assert "862.50 zł" in uwaga
+    assert _koszty_kpir(conn, "2026-12") == Decimal("8362.50")
+    conn.row_factory = None
+    wpisy = conn.execute(
+        "SELECT json_extract(dane_po, '$.kwota_vat'), json_extract(dane_po, '$.kwota_kosztu') "
+        "FROM dziennik_zdarzen WHERE operacja = 'korekta_kosztu_vat_poza_programem' ORDER BY id"
+    ).fetchall()
+    assert [(Decimal(vat), Decimal(koszt)) for vat, koszt in wpisy] == [(Decimal("1150.00"), Decimal("862.50"))]
+
+
+def test_zaokraglenie_kosztu_do_zera_zmienia_rejestr_i_zostawia_wpis_w_dzienniku(
+    cfg, conn, zegar_grudzien, monkeypatch
+):
+    """Ręcznie: pojazd 50 % przy proporcji 100 %, VAT 2 300 zł, nieodliczone 1 150 zł. Przejście na „pełne” zmienia VAT
+    w koszcie o 1 150 zł, ale koszt po limicie samochodu zostaje 8 362,50 zł (0,75 × (10 000 + 1 150)), bo zmiana
+    kosztu zaokrągla się do zera. Rejestr VAT przechodzi na „pełne” (K_43 = 2 300 zł), KPiR zostaje bez korekty,
+    a dziennik niesie 1 150 zł VAT z zerową zmianą kosztu, bo `_vat_zaksiegowany` liczy VAT w koszcie z dziennika.
+    Zaokrąglenie do zera symuluje stała z `_koszt_po_limicie`, ustawiona dopiero po księgowaniu importu."""
+    monkeypatch.setattr(korekty_vat, "proporcja_roku", lambda _conn, _rok: SimpleNamespace(proporcja=Decimal("1")))
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _dodaj(
+        cfg, conn, _IMPORT_10000_GRUDZIEN, odliczenie="pojazd-50",
+        samochod=kpir_srodki_trwale.SamochodZakupu(rodzaj="uzywanie_mieszane"),
+    )
+    monkeypatch.setattr(zakupy_zagraniczne, "_koszt_po_limicie", lambda *_a, **_k: Decimal("8362.50"))
+
+    uwaga = zakupy_zagraniczne.ustaw_odliczenie(
+        cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="pelne",
+    )
+
+    assert "1150.00 zł" in uwaga
+    assert _koszty_kpir(conn, "2026-12") == Decimal("8362.50")
+    conn.row_factory = None
+    assert conn.execute("SELECT prawo_do_odliczenia FROM rejestr_vat_zakup").fetchone() == ("pelne",)
+    assert Decimal(conn.execute("SELECT k_43 FROM rejestr_vat_zakup").fetchone()[0]) == Decimal("2300.00")
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny'").fetchone()[0] == 0
+    wpisy = conn.execute(
+        "SELECT json_extract(dane_po, '$.kwota_vat'), json_extract(dane_po, '$.kwota_kosztu') "
+        "FROM dziennik_zdarzen WHERE operacja = 'korekta_vat_bez_zmiany_kosztu' ORDER BY id"
+    ).fetchall()
+    assert [(Decimal(vat), Decimal(koszt)) for vat, koszt in wpisy] == [(Decimal("1150.00"), Decimal("0.00"))]
+
+
+def test_powrot_po_zaokragleniu_do_zera_liczy_vat_z_dziennika(cfg, conn, zegar_grudzien, monkeypatch):
+    """Ciąg z poprzedniego testu, potem powrót na pojazd 50 %. VAT w koszcie z dziennika to 1 150 − 1 150 = 0 zł, więc
+    powrót zapisuje −1 150 zł (VAT wraca do odliczenia od zera w koszcie, a nie od 2 300 zł). Rejestr wraca na K_43
+    = 1 150 zł, a koszt zostaje 8 362,50 zł, bo zmiana kosztu znów zaokrągla się do zera."""
+    monkeypatch.setattr(korekty_vat, "proporcja_roku", lambda _conn, _rok: SimpleNamespace(proporcja=Decimal("1")))
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _dodaj(
+        cfg, conn, _IMPORT_10000_GRUDZIEN, odliczenie="pojazd-50",
+        samochod=kpir_srodki_trwale.SamochodZakupu(rodzaj="uzywanie_mieszane"),
+    )
+    monkeypatch.setattr(zakupy_zagraniczne, "_koszt_po_limicie", lambda *_a, **_k: Decimal("8362.50"))
+    zakupy_zagraniczne.ustaw_odliczenie(
+        cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="pelne",
+    )
+
+    zakupy_zagraniczne.ustaw_odliczenie(
+        cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="pojazd-50",
+    )
+
+    conn.row_factory = None
+    wpisy = conn.execute(
+        "SELECT json_extract(dane_po, '$.kwota_vat') FROM dziennik_zdarzen "
+        "WHERE operacja = 'korekta_vat_bez_zmiany_kosztu' ORDER BY id"
+    ).fetchall()
+    assert [Decimal(vat) for (vat,) in wpisy] == [Decimal("1150.00"), Decimal("-1150.00")]
+    assert Decimal(conn.execute("SELECT k_43 FROM rejestr_vat_zakup").fetchone()[0]) == Decimal("1150.00")
     assert _koszty_kpir(conn, "2026-12") == Decimal("8362.50")
