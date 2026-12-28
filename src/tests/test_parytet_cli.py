@@ -211,6 +211,11 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "błędzie wysyłki, żeby nie zgadywać z typu wyjątku. CLI `jpk wyslij` odmawia tej samej próby "
         "(`jpk.nierozstrzygnieta_wysylka`) i podaje jej id"
     ),
+    ("eliczydlo.uslugi.kpir", "wymagaj_ksiege_podatkowej"): (
+        "brama tylko do odczytu: `pobierz_wiersze_ksiegi` odmawia spółce, zamiast dać pustą listę, "
+        "dla MCP `kpir_wiersze` i okna księgi. CLI odmawia tą samą bramą w podpoleceniach KPiR "
+        "(`_brama_ksiege_kpir`), a nie przez ten adapter."
+    ),
     ("eliczydlo.uslugi.kpir", "dni_spisow_zakonczenia"): (
         "odczyt dni spisu zakończenia (koniec działalności z configu i wpis przekształcenia), tylko do blokady "
         "przycisku remanentu na 31.12 w oknie i na stronie. CLI `kpir remanent-koncowy` odmawia tego samego dnia "
