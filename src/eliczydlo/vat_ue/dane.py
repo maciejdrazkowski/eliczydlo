@@ -47,7 +47,6 @@ from decimal import Decimal
 from eliczydlo.bledy import VatUeError
 from eliczydlo.faktury.model import prefiks_vat_ue
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
-from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.vat_ue.model import (
     FLAGA_CO_POWROT,
     FLAGA_POSREDNIK,
@@ -94,7 +93,6 @@ ORDER BY r.id
 
 def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
     """Stan informacji VAT-UE za `okres` ('RRRR-MM') z rejestru sprzedaży."""
-    rv_przemieszczenia.sprawdz_zaleglosci(conn, okres)
     sumy: dict[Klucz, Decimal] = {}
     # WDT wchodzi do informacji za miesiąc powstania obowiązku (art. 100 ust. 3 ustawy o VAT), także gdy
     # podatnik rozlicza się kwartalnie. Korekta zostaje w okresie transakcji pierwotnej (`okres_pozycji`). Dowód

@@ -35,6 +35,7 @@ from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import postepowania as podatki_postepowania
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.vat_ue import dane as vat_dane
@@ -214,6 +215,7 @@ def generuj(
     wytworzenie = data_wytworzenia or datetime.now()
 
     with operacja(conn, kontekst), transakcja(conn):
+        rv_przemieszczenia.sprawdz_zaleglosci(conn, okres)
         jest = vat_dane.zbierz(conn, okres)
         if rodzaj == "VAT-UE":
             _sprawdz_przed_vat_ue(conn, okres, jest)
