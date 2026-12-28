@@ -125,6 +125,9 @@ def _vat_8000_bez_jpk():
 
 
 def test_vat_bez_jpk_daje_jeden_wiersz_b01_z_odsetkami_i_razem(cfg, conn, zaleglosci_podmiotu):
+    """Liczby policzone ręcznie. VAT 8 000 zł, termin 25.11.2026, dzień 23.12.2026: 28 dni po terminie.
+    Odsetki zwykłe: 8 000 × 10,50 % × 28 / 365 = 64,44 zł, do złotych 64 zł. Przy ujawnieniu przez urząd
+    mnożnik 150 %: 8 000 × 10,50 % × 1,5 × 28 / 365 = 96,66 zł, do złotych 97 zł. Razem 8 000 + 64 = 8 064 zł."""
     zaleglosci_podmiotu["wynik"] = _vat_8000_bez_jpk()
 
     wynik = silnik.wykryj(cfg, conn, dzisiaj=DZIS)
@@ -147,7 +150,7 @@ def test_bez_odpowiedzi_zadne_wyjscie_nie_jest_mozliwe_i_pytan_najwyzej_trzy(cfg
 
     assert widok.wazna
     assert all(wyjscie.stan != "mozliwe" for wyjscie in widok.wyjscia)
-    assert len(widok.pytania) <= 3
+    assert len(widok.pytania) == 3, "karta B01 ma więcej pytań niż limit, więc program pokazuje dokładnie trzy"
 
 
 def test_zaplacony_vat_daje_zero_bez_tekstu_o_niezaplaconym_vat(cfg, conn, zaleglosci_podmiotu):
