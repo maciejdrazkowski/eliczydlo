@@ -71,6 +71,7 @@
       {% endfor %}
     </select></p>
     {{ pole("obowiazuje_do", "Ostatni dzień udziału, RRRR-MM-DD", "", typ="text", podpowiedz="RRRR-MM-DD", prefiks="zakoncz-") }}
+    <p class="pole"><label><input type="checkbox" name="bez_konca" value="1"> Udział bez końca (usuwa omyłkowy koniec)</label></p>
   {% endcall %}
   {% call formularz("/wspolnicy-spolki/usun", "wynik-wspolnicy-usun", token_usun, "Usuń wpis wspólnika (pomyłka)") %}
     <p class="pole"><label for="usun-wspolnik">Wspólnik</label>

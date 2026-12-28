@@ -53,6 +53,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
+from eliczydlo.core import pamiec_odczytu
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
@@ -266,6 +267,13 @@ def _komunikat_zdublowanego_pesel(conn: sqlite3.Connection, pesel: str) -> str:
 def lista_ubezpieczonych(
     conn: sqlite3.Connection, *, tylko_aktywni: bool = False
 ) -> tuple[Ubezpieczony, ...]:
+    """Osoby w kartotece. W bloku `pamiec_odczytu.na_wywolanie()` czytane raz na wariant `tylko_aktywni`."""
+    return pamiec_odczytu.raz(
+        conn, ("ubezpieczeni", tylko_aktywni), lambda: _lista_ubezpieczonych_z_bazy(conn, tylko_aktywni)
+    )
+
+
+def _lista_ubezpieczonych_z_bazy(conn: sqlite3.Connection, tylko_aktywni: bool) -> tuple[Ubezpieczony, ...]:
     conn.row_factory = sqlite3.Row
     sql = "SELECT * FROM ubezpieczony"
     if tylko_aktywni:
@@ -370,6 +378,10 @@ def zapisz_okres(
             + ", ".join(SKLADKI) + ".", kod="podatki.okres_ubezpieczenia"
         )
 
+    if conn.execute("SELECT 1 FROM ubezpieczony WHERE id = ?", (ubezpieczony_id,)).fetchone() is None:
+        raise NieprawidloweDaneError(
+            f"Nie ma osoby o numerze {ubezpieczony_id} w kartotece.", kod="podatki.okres_ubezpieczenia"
+        )
     podstawa_baza = _zweryfikuj_podstawe_deklarowana(podstawa_deklarowana)
     with transakcja(conn):
         try:
