@@ -7996,10 +7996,10 @@ def ustaw_zwolnienie_art21_umowy(
     data_tekst: str | None = None,
     rok_od_tekst: str | None = None,
     dzieci_tekst: str | None = None,
-) -> None:
+) -> uslugi_place.WynikZmiany:
     """„Zwolnienie z art. 21 pkt 152–154”: rodzaj i data oświadczenia pracownika w umowie.
-    `rodzaj` None kasuje zwolnienie. Warunki i odmowy liczy usługa."""
-    uslugi_place.ustaw_zwolnienie_art21(
+    `rodzaj` None kasuje zwolnienie. Warunki i odmowy liczy usługa; `uwagi` niesie ostrzeżenia bez odmowy."""
+    return uslugi_place.ustaw_zwolnienie_art21(
         cfg,
         conn,
         kontekst=kontekst,

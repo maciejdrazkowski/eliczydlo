@@ -285,6 +285,29 @@ def test_kroki_pulpitu_zgadzaja_sie_z_oknem():
 # --- diagnostyka --------------------------------------------------------------
 
 
+def test_pulpit_uszkodzona_baza_to_ostrzezenie_z_osobnymi_wierszami(klient, csrf_sesji, ustawienia, monkeypatch):
+    """Pulpit przy uszkodzonej bazie pokazuje usterki jako ostrzeżenie (klasa `blad`), każda w osobnym wierszu,
+    z instrukcją odtworzenia. Zdrowa baza dostaje zwykły komunikat.
+
+    Stary kod oddawał opis jako zwykły wynik w jednym `<span>` bez klasy `blad`, więc dwie linie zlewały się w jeden
+    akapit i wyglądały jak udana kontrola. Oczekiwane: klasa `blad` w odpowiedzi i obie usterki w osobnych liniach
+    (`<br>` albo osobne elementy), a instrukcja „Nie zapisuj dalej” w tym samym wyniku.
+    """
+    monkeypatch.setattr(
+        polecenia,
+        "sprawdz_integralnosc_bazy",
+        lambda _cfg, _conn, *, kontekst: "row 1 missing from index\nCHECK constraint failed in t",
+    )
+
+    odp = klient.post("/pulpit/integralnosc", data={"csrf": csrf_sesji, "token_operacji": "token-uszkodzona-0123456789"})
+
+    assert odp.status_code == 200
+    assert 'class="blad"' in odp.text
+    assert '<p class="blad">row 1 missing from index</p>' in odp.text
+    assert '<p class="blad">CHECK constraint failed in t</p>' in odp.text
+    assert "Nie zapisuj dalej" in odp.text
+
+
 def test_diagnostyka_nie_twierdzi_nic_przed_uruchomieniem_testu(klient, csrf_sesji):
     odp = klient.get("/centrum/diagnostyka")
     assert odp.status_code == 200
