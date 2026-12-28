@@ -1622,7 +1622,8 @@ class EkranCit(QWidget):
             self._pokaz_zle_dlugi(wynik)
         elif id_polecenia == _POL_ZLE_DLUGI:
             self._zaslona.ukryj()
-            self._etykieta_zle_dlugi_stan.setText(f"Ujęto korektę z art. 18f (różnica nr {wynik}).")
+            tekst = f"Ujęto korektę z art. 18f (różnica nr {wynik.roznica_id})."
+            self._etykieta_zle_dlugi_stan.setText(" ".join(s for s in (tekst, wynik.komunikat_pominietych()) if s))
             self._pole_zle_dlugi.clear()
             self._potwierdzenie_zle_dlugi.setChecked(False)
             self._pole_koszt_zle_dlugi.clear()

@@ -8373,7 +8373,7 @@ def ujmij_zly_dlug(
     potwierdzam_warunki: bool,
     koszt_tekst: str | None = None,
     zlozenie_zeznania: date | None = None,
-) -> int:
+) -> uslugi_cit.WynikUjecia:
     """Wpis korekty z art. 18f CIT na dzisiejszy dzień: ta sama funkcja, co `cit zle-dlugi ujmij`.
 
     Okno i strona przekazują tu rozrachunek, potwierdzenie warunków i kwotę kosztową wpisaną przez

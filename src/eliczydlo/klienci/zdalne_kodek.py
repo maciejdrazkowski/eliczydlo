@@ -220,6 +220,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.podatki.zaliczki_sposob:PodstawaUproszczona",
     "eliczydlo.terminarz.model:Termin",
     "eliczydlo.uslugi.cit8:Cit8Wynik",
+    "eliczydlo.uslugi.cit:WynikUjecia",
     "eliczydlo.uslugi.os_podatkow:DaneOsiPodatkow",
     "eliczydlo.uslugi.os_podatkow:PozycjaProgu",
     "eliczydlo.uslugi.aktualizacje:WynikSprawdzenia",

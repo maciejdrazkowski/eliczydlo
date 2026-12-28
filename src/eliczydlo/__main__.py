@@ -2160,7 +2160,7 @@ def _polecenie_cit_zle_dlugi_ujmij(args: argparse.Namespace) -> int:
         return 1
     cfg, conn = _otworz_baze(args)
     try:
-        roznica_id = uslugi_cit.ujmij_zly_dlug(
+        wynik = uslugi_cit.ujmij_zly_dlug(
             cfg,
             conn,
             kontekst=_kontekst(cfg, f"cit zle-dlugi ujmij {args.rozrachunek}"),
@@ -2176,7 +2176,9 @@ def _polecenie_cit_zle_dlugi_ujmij(args: argparse.Namespace) -> int:
         return 1
     finally:
         conn.close()
-    print(f"Ujęto korektę z art. 18f CIT jako różnicę nr {roznica_id}.")
+    print(f"Ujęto korektę z art. 18f CIT jako różnicę nr {wynik.roznica_id}.")
+    if wynik.komunikat_pominietych():
+        print(wynik.komunikat_pominietych())
     return 0
 
 

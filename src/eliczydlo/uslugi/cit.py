@@ -892,6 +892,23 @@ def kandydaci_zlych_dlugow(
     return tuple(wynik)
 
 
+@dataclass(frozen=True)
+class WynikUjecia:
+    """Wynik wpisu ulgi: id ostatniego wiersza ewidencji i nazwy zamkniętych okresów, których wpłaty zostały
+    pominięte. Ich korekta wchodzi do korekty zeznania za ten rok, poza programem."""
+
+    roznica_id: int
+    pominiete_okresy: tuple[str, ...]
+
+    def komunikat_pominietych(self) -> str:
+        """Zdanie dla okna, strony i CLI, albo pusty napis, gdy nic nie pominięto."""
+        if not self.pominiete_okresy:
+            return ""
+        odmiana = "okresu" if len(self.pominiete_okresy) == 1 else "okresów"
+        nazwy = ", ".join(f"„{nazwa}”" for nazwa in self.pominiete_okresy)
+        return f"Wpłaty z {odmiana} {nazwy} wymagają korekty zeznania poza programem."
+
+
 def ujmij_zly_dlug(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -903,8 +920,8 @@ def ujmij_zly_dlug(
     potwierdzam_warunki: bool,
     koszt_tekst: str | None = None,
     zlozenie_zeznania: date | None = None,
-) -> int:
-    """Wpis korekty z art. 18f CIT dla jednego rozrachunku i zwraca id różnicy.
+) -> WynikUjecia:
+    """Wpis korekty z art. 18f CIT dla jednego rozrachunku i zwraca wynik z id różnicy.
 
     Pierwszy wpis ujmuje zwiększenie (dłużnik, część kosztową zobowiązania) albo zmniejszenie
     (wierzyciel, netto faktury sprzedaży) na 90. dzień od terminu, o część niezapłaconą. Kolejne wywołanie
@@ -1023,7 +1040,7 @@ def ujmij_zly_dlug(
                     granica,
                 ),
             )
-    return roznica_id
+    return WynikUjecia(roznica_id=roznica_id, pominiete_okresy=())
 
 
 def _termin_zaliczki_dla_dnia(
@@ -1100,13 +1117,13 @@ def _ujmij_korekty_odwrotne(
     r: ksiegi_rozrachunki.Rozrachunek,
     koszt_tekst: str | None,
     zlozenie_zeznania: date | None,
-) -> int:
+) -> WynikUjecia:
     """Ujmuje korekty odwrotne (etap 'rozliczenie') za wszystkie wpłaty po wpisie 90. dnia, które ich
     jeszcze nie mają. Każda wpłata daje własny wiersz w okresie swojego dnia (nie wcześniej niż 90. dzień).
     Wpłaty, których korekta wypada w okresie zamkniętym, są pomijane: zostają na liście kandydatów, a ich
     korekta wchodzi do korekty zeznania za ten rok (poza programem). Odmowa przed zapisem, gdy wszystkie
     oczekujące wpłaty wypadają w zamkniętych okresach albo któraś poza okresami obrotowymi.
-    Zwraca id ostatniego wiersza."""
+    Zwraca wynik z id ostatniego wiersza i nazwami zamkniętych okresów, których wpłat nie ujęto."""
     if koszt_tekst is not None:
         raise NieprawidloweDaneError(
             "Etap rozliczenia kopiuje kwotę z pierwszego etapu, więc pole kosztu zostaw puste.",
@@ -1171,7 +1188,7 @@ def _ujmij_korekty_odwrotne(
                 "VALUES (?, 'rozliczenie', ?, ?, COALESCE((SELECT entity_id FROM podmiot LIMIT 1), ''), ?)",
                 (r.id, roznica_id, data.isoformat(), wplata.rozliczenie_id),
             )
-    return roznica_id
+    return WynikUjecia(roznica_id=roznica_id, pominiete_okresy=tuple(zamkniete))
 
 
 def uzupelnij_roznice(

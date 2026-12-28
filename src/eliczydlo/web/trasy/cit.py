@@ -493,7 +493,7 @@ def ujmij_zly_dlug(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            id_roznicy = polecenia.ujmij_zly_dlug(
+            wynik = polecenia.ujmij_zly_dlug(
                 kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst(f"strona: ulga na złe długi rozrachunku {rozrachunek}"),
@@ -502,7 +502,8 @@ def ujmij_zly_dlug(
                 koszt_tekst=koszt,
                 zlozenie_zeznania=zlozenie_zeznania,
             )
-            return {"tekst": f"Ujęto korektę z art. 18f CIT (różnica nr {id_roznicy})."}
+            tekst = f"Ujęto korektę z art. 18f CIT (różnica nr {wynik.roznica_id})."
+            return {"tekst": " ".join(s for s in (tekst, wynik.komunikat_pominietych()) if s)}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust, "cit_zly_dlug", token_operacji, wykonaj, odmowa_zwalnia_token=True,
