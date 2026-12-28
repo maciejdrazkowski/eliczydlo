@@ -57,6 +57,8 @@ from dataclasses import dataclass, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
+from pathlib import Path
+
 from eliczydlo.bank.przelew_mpp import (
     czy_mpp_z_dokumentu,
     kwota_vat_w_opisie,
@@ -64,6 +66,7 @@ from eliczydlo.bank.przelew_mpp import (
     numer_ksef_w_komunikacie,
     obowiazek_mpp,
     vat_pln_zakupu_lub_none,
+    xml_nieczytelny,
 )
 from eliczydlo.bledy import BankError
 from eliczydlo.core import dziennik
@@ -1232,6 +1235,17 @@ def _przyczyna_braku_kwoty_pln(blad: BankError) -> str:
     return "brakuje kursu"
 
 
+def _ponad_progiem_mpp_lub_bez_kursu(conn: sqlite3.Connection, faktura_id: int, data_platnosci: date) -> bool:
+    """Brutto faktury w złotych ponad prógem MPP. Brak kursu traktuje się jak ponad próg: program nie zgaduje."""
+    try:
+        _, brutto_pln = kwoty_pln_zakupu(conn, faktura_id)
+    except BankError as blad:
+        if blad.kod != "bank.mpp_brak_kursu":
+            raise
+        return True
+    return brutto_pln > rejestr_regul.wartosc(rejestr_regul.VAT_PROG_MPP_BRUTTO, data_platnosci)
+
+
 def _ustal_zaplate_mpp(
     conn: sqlite3.Connection, pozycja: sqlite3.Row, faktura_id: int, odpowiedz: bool | None
 ) -> int | None:
@@ -1240,7 +1254,7 @@ def _ustal_zaplate_mpp(
     przyjmuje odpowiedzi domyślnej: gdy faktura podlega MPP, brak i odpowiedzi, i opisu to odmowa.
     Opis z kwotą innej faktury nie świadczy o tej, więc się go nie bierze."""
     faktura = conn.execute(
-        "SELECT numer_faktury FROM faktura_zakupu WHERE id = ?",
+        "SELECT numer_faktury, sciezka_xml FROM faktura_zakupu WHERE id = ?",
         (faktura_id,),
     ).fetchone()
     if faktura is None:
@@ -1268,6 +1282,14 @@ def _ustal_zaplate_mpp(
                 "Bez tego wskaż: `--mpp tak` albo `--mpp nie`.",
                 kod="bank.mpp_brak_odpowiedzi",
             ) from blad
+        if podlega is None and xml_nieczytelny(faktura["sciezka_xml"]):
+            if _ponad_progiem_mpp_lub_bez_kursu(conn, faktura_id, data_platnosci):
+                raise BankError(
+                    f"Nie da się odczytać pliku {Path(faktura['sciezka_xml']).name} faktury "
+                    f"{faktura['numer_faktury'] or faktura_id}, więc nie wiadomo, czy P_18A wymaga MPP. "
+                    "Brutto przekracza próg MPP albo nie ma kwoty w złotych. Wskaż: `--mpp tak` albo `--mpp nie`.",
+                    kod="bank.mpp_brak_odpowiedzi",
+                )
         if podlega:
             raise BankError(
                 f"Faktura {faktura['numer_faktury'] or faktura_id} podlega MPP (P_18A = 1, kwota "
