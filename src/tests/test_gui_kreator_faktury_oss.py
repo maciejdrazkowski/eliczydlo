@@ -16,7 +16,7 @@ pytestmark = pytest.mark.gui
 from PySide6.QtWidgets import QComboBox  # noqa: E402
 
 from eliczydlo.gui import kreator_faktury as kreator_modul  # noqa: E402
-from eliczydlo.gui.kreator_faktury import KreatorFakturyDialog  # noqa: E402
+from eliczydlo.gui.kreator_faktury import KreatorFakturyDialog, tresc_wystawienia  # noqa: E402
 from eliczydlo.gui.stan_aplikacji import StanAplikacji  # noqa: E402
 from eliczydlo.faktury import numeracja  # noqa: E402
 from tests.test_faktury_widok import _zapisz_naglowek_i_pozycje  # noqa: E402
@@ -114,14 +114,14 @@ def test_etykieta_panstwa_oss_pokazuje_kraj_z_naglowka(qtbot, watek_gotowy, pomo
 
 def test_tresc_wystawienia_online_bez_numeru_nie_mowi_o_trybie_offline():
     """Status `wyslana` to online czekający na numer z sesji; przed poprawką okno pisało „tryb offline”."""
-    assert KreatorFakturyDialog._tresc_wystawienia("FV/2026/2", "wyslana", None) == (
+    assert tresc_wystawienia("FV/2026/2", "wyslana", None) == (
         "Wystawiono fakturę FV/2026/2 — status: wyslana.\n"
         "Numer KSeF: (brak — wysłana, numeru jeszcze brak, nie wysyłaj ponownie)"
     )
 
 
 def test_tresc_wystawienia_offline_bez_numeru_zostaje_trybem_offline():
-    assert KreatorFakturyDialog._tresc_wystawienia("FV/2026/3", "offline", None) == (
+    assert tresc_wystawienia("FV/2026/3", "offline", None) == (
         "Wystawiono fakturę FV/2026/3 — status: offline.\n"
         "Numer KSeF: (brak — tryb offline)"
     )
