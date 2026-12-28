@@ -319,6 +319,10 @@ class EkranKsiega(QWidget):
         self._etykieta_stan = QLabel()
         self._etykieta_stan.setWordWrap(True)
         self._etykieta_stan.setVisible(False)
+        # Ostrzeżenie o wpisach listy z naturą liczonej dwa razy: osobna etykieta, nie stan błędu.
+        self._etykieta_ostrzezenia = QLabel()
+        self._etykieta_ostrzezenia.setWordWrap(True)
+        self._etykieta_ostrzezenia.setVisible(False)
 
         # Osiem elementów z długimi napisami nie mieści się w jednej linii, więc rząd zawija się.
         pasek = RzadZawijany()
@@ -341,6 +345,7 @@ class EkranKsiega(QWidget):
         karta_ksiegi.uklad.addLayout(pasek_kafli)
         karta_ksiegi.uklad.addLayout(pasek)
         karta_ksiegi.dodaj(self._etykieta_stan)
+        karta_ksiegi.dodaj(self._etykieta_ostrzezenia)
         karta_ksiegi.dodaj(self._stos, 1)
 
         self._szczegoly = PanelSzczegolow()
@@ -462,6 +467,11 @@ class EkranKsiega(QWidget):
         # ilustrację, więc wraca widoczna.
         self._karta_szczegolow.setVisible(True)
         self._stos.setCurrentWidget(self._tabela)
+
+    def ustaw_ostrzezenie(self, tekst: str | None) -> None:
+        """Pokazuje ostrzeżenie o wpisach z naturą liczonej dwa razy; `None` chowa etykietę."""
+        self._etykieta_ostrzezenia.setText(tekst or "")
+        self._etykieta_ostrzezenia.setVisible(bool(tekst))
 
     def _aktualizuj_widocznosc(self, widoczne: tuple[WierszKpir, ...]) -> None:
         # Rok bez ani jednego wpisu (stan 3, "pusty pierwotny") — jedyny

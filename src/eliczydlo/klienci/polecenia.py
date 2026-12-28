@@ -3796,9 +3796,12 @@ def ustaw_wynagrodzenie_natura(
     uslugi_kpir.ustaw_wynagrodzenie_natura(cfg, conn, wpis_id=wpis_id, kwota=kwota, kontekst=kontekst)
 
 
-def ostrzezenie_listy_bez_natury(conn: sqlite3.Connection) -> str | None:
+def ostrzezenie_listy_bez_natury(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> str | None:
     """Ostrzeżenie dla okna, strony i CLI: wpisy KPiR listy JDG zaksięgowane przed poprawką natury.
-    Tylko odczyt; zwraca `None`, gdy takich wpisów nie ma."""
+    Tylko odczyt; zwraca `None`, gdy takich wpisów nie ma. `cfg` i `kontekst` są, bo wątek wywołuje
+    każde zlecenie jako `polecenie(cfg, conn, …, kontekst=…)`."""
     return uslugi_place.ostrzezenie_listy_bez_natury(conn)
 
 

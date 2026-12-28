@@ -166,7 +166,7 @@ def ksiega(request: Request) -> Response:
             "kafle": kafle(wiersze),
             "wiersze": [widok_wiersza(w) for w in widoczne],
             "pusty": not wiersze,
-            "ostrzezenie_natury": polecenia.ostrzezenie_listy_bez_natury(kon.conn),
+            "ostrzezenie_natury": polecenia.ostrzezenie_listy_bez_natury(kon.cfg, kon.conn, kontekst=kon.kontekst("ksiega")),
             "token_eksportu": operacje.nowy_token(),
             "token_korekta_vat": operacje.nowy_token(),
             "token_przychod": operacje.nowy_token(),

@@ -10332,7 +10332,9 @@ def _polecenie_kpir_wydruk(args: argparse.Namespace) -> int:
     from eliczydlo.klienci import polecenia as _polecenia_ostrzezen
     cfg_ost, conn_ost = _otworz_baze(args)
     try:
-        ostrzezenie = _polecenia_ostrzezen.ostrzezenie_listy_bez_natury(conn_ost)
+        ostrzezenie = _polecenia_ostrzezen.ostrzezenie_listy_bez_natury(
+            cfg_ost, conn_ost, kontekst=_kontekst(cfg_ost, "kpir wydruk")
+        )
     finally:
         conn_ost.close()
     if ostrzezenie:

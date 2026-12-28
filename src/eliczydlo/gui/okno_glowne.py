@@ -614,6 +614,7 @@ _MENU_UZYTKOWNIKA: tuple[tuple[str, str] | None, ...] = (
 #: `_wynik_gotowy`/`_blad`.
 _POL_PULPIT = "pulpit"
 _POL_KSIEGA = "ksiega"
+_POL_KSIEGA_OSTRZEZENIE = "ksiega_ostrzezenie"
 _POL_EKSPORT = "eksport_ksiega"
 _POL_PRZYCHOD = "przychod_ksiega"
 _POL_WYDRUK = "ksiega_wydruk"
@@ -1080,6 +1081,7 @@ class OknoGlowne(QMainWindow):
         router = self._watek.router_bledow
         router.zarejestruj(_POL_PULPIT, self._blad)
         router.zarejestruj(_POL_KSIEGA, self._blad)
+        router.zarejestruj(_POL_KSIEGA_OSTRZEZENIE, self._blad)
         router.zarejestruj(_POL_EKSPORT, self._blad)
         router.zarejestruj(_POL_PRZYCHOD, self._blad)
         router.zarejestruj(_POL_WYDRUK, self._blad)
@@ -1177,6 +1179,9 @@ class OknoGlowne(QMainWindow):
         if self._ekran_ksiega is not None:
             self.kontekst_powloki.wyslij(
                 self._watek, _POL_KSIEGA, polecenia.pobierz_wiersze_ksiegi, rok
+            )
+            self.kontekst_powloki.wyslij(
+                self._watek, _POL_KSIEGA_OSTRZEZENIE, polecenia.ostrzezenie_listy_bez_natury
             )
         self._ekran_zamkniecia.odswiez()
         # Rok remanentów bierze się z nagłówka, nie z zegara: ekran dostaje go przy każdym odświeżeniu.
@@ -1533,6 +1538,8 @@ class OknoGlowne(QMainWindow):
         elif id_polecenia == _POL_KSIEGA and self._ekran_ksiega is not None:
             self._ekran_ksiega.ustaw_wiersze(self._stan.rok_podatkowy, wynik)  # type: ignore[arg-type]
             self._naglowek.status.gotowe("Księga zaktualizowana.")
+        elif id_polecenia == _POL_KSIEGA_OSTRZEZENIE and self._ekran_ksiega is not None:
+            self._ekran_ksiega.ustaw_ostrzezenie(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_PRZYCHOD:
             if isinstance(wynik, uslugi_kpir.WynikZaksiegowaniaPrzychodu):
                 zdanie = f"Zaksięgowano przychód jako wpis KPiR id={wynik.wpis_id}."
@@ -1542,6 +1549,9 @@ class OknoGlowne(QMainWindow):
             self._naglowek.status.gotowe("Przychód zaksięgowany w KPiR.")
             self.kontekst_powloki.wyslij(
                 self._watek, _POL_KSIEGA, polecenia.pobierz_wiersze_ksiegi, self._stan.rok_podatkowy
+            )
+            self.kontekst_powloki.wyslij(
+                self._watek, _POL_KSIEGA_OSTRZEZENIE, polecenia.ostrzezenie_listy_bez_natury
             )
         elif id_polecenia == _POL_WYDRUK:
             if wynik is None:
@@ -1580,6 +1590,9 @@ class OknoGlowne(QMainWindow):
             self.kontekst_powloki.wyslij(
                 self._watek, _POL_KSIEGA, polecenia.pobierz_wiersze_ksiegi, self._stan.rok_podatkowy
             )
+            self.kontekst_powloki.wyslij(
+                self._watek, _POL_KSIEGA_OSTRZEZENIE, polecenia.ostrzezenie_listy_bez_natury
+            )
         elif id_polecenia == _POL_KOREKTA_VAT:
             if isinstance(wynik, uslugi_kpir.WynikKorektyVatPoUtracie):
                 # Wpis korekty idzie do miesiąca po utracie zwolnienia, a przy utracie w grudniu
@@ -1594,6 +1607,9 @@ class OknoGlowne(QMainWindow):
             self._naglowek.status.gotowe("Korekta kosztu o VAT zapisana w KPiR.")
             self.kontekst_powloki.wyslij(
                 self._watek, _POL_KSIEGA, polecenia.pobierz_wiersze_ksiegi, self._stan.rok_podatkowy
+            )
+            self.kontekst_powloki.wyslij(
+                self._watek, _POL_KSIEGA_OSTRZEZENIE, polecenia.ostrzezenie_listy_bez_natury
             )
         elif id_polecenia == _POL_EKSPORT:
             if self._panel_eksportu_ksiegi is not None:
