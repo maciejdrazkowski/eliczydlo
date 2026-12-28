@@ -97,11 +97,12 @@ def ostatni_dzien_bez_odsetek(kwota: Decimal, termin: date, *, skladki: bool = F
 
 
 def odsetki_stale(kwota: Decimal, stopa: Decimal, od: date, do: date) -> Decimal:
-    """Odsetki od kwoty po stałej stopie podanej wprost: kwota × stopa × dni / 365, do grosza, bez progu.
+    """Odsetki od kwoty po stopie podanej przez człowieka albo kartę: kwota × stopa × dni / 365, do grosza, bez progu.
 
-    Dni liczą się od dnia po `od` do `do` włącznie, jak w rachunku zaległości. To nie jest rachunek zaległości:
-    tu nie ma okien stawki z rejestru, progu opłaty za polecenie ani zaokrąglenia do złotego. Używa go karta,
-    której stopa jest w jej własnym przepisie. Koniec przed początkiem to błąd danych, a nie zero dni."""
+    To nie jest drugi rachunek odsetek podatkowych. Odsetki za zwłokę z rejestru liczą zaległości, plan rat i dzień
+    bez odsetek przez `odsetki_od_transz`, z oknami stawki, progiem i zaokrągleniem do złotego. Ta funkcja nie zna okien
+    stawki, progu opłaty za polecenie ani zaokrąglenia do złotego: stopę dostaje wprost i liczy według niej.
+    Dni liczą się od dnia po `od` do `do` włącznie. Koniec przed początkiem to błąd danych, a nie zero dni."""
     if do < od:
         raise NieprawidloweDaneError("Koniec liczenia odsetek jest przed ich początkiem.", kod="odsetki.zakres_dat")
     if kwota <= 0:
