@@ -24,6 +24,7 @@ from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import skrzynka
+from eliczydlo.zlozenia import model as zlozenia_model
 
 
 def _konfig(forma_prawna: str, rodzaj_ksiegi: str) -> SimpleNamespace:
@@ -336,6 +337,20 @@ def test_ustaw_metode_odmawia_dla_zwolnionego(conn):
 def test_ustaw_metode_odmawia_dla_nieistniejacego_profilu(conn):
     with pytest.raises(NieprawidloweDaneError, match="Nie ma profilu"):
         profil.ustaw_metode_kasowa(conn, profil_id=999, metoda_kasowa=False)
+
+
+def test_ustaw_metode_po_zlozonym_jpk_v7k_odmawia_i_zostawia_nie(conn):
+    """Profil kwartalny od 2026-01-01 z metodą „nie”, za Q1 2026 złożono JPK_V7K (okres 2026-03).
+    Zmiana na „tak” dotyczy już złożonego pliku, więc ma odmówić kodem podatki.profil.okres_zlozony
+    i zostawić metodę bez zmian (wycofanie zmiany razem z transakcją). Bez tej odmowy UPDATE przechodzi."""
+    pid = _profil(conn, czestotliwosc="kwartalna", metoda=False)
+    zlozenia_model.zapisz(
+        conn, kanal="inny", rodzaj="JPK_V7K", zlozono="2026-04-25", status="przyjete", okres="2026-03"
+    )
+    with pytest.raises(PodatkiError) as blad:
+        profil.ustaw_metode_kasowa(conn, profil_id=pid, metoda_kasowa=True)
+    assert blad.value.kod == "podatki.profil.okres_zlozony"
+    assert profil.obowiazujacy(conn, date(2026, 6, 1)).metoda_kasowa is False
 
 
 # --- termin w terminarzu ---
