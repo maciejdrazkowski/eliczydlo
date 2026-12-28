@@ -2502,7 +2502,7 @@ def test_wysylka_jpk_bez_stawki_krajowej_odmawia_przed_porownaniem_pliku(cfg_i_b
     _wdt(cfg, conn, wartosc="10000,00")
 
     with pytest.raises(VatJpkError) as blad:
-        uslugi_jpk._wymagaj_zgodnosci_pliku_v7m(cfg, conn, "2027-06", b"<JPK/>")
+        uslugi_jpk.wymagaj_zgodnosci_pliku_v7m(cfg, conn, "2027-06", b"<JPK/>")
 
     assert blad.value.kod == "jpk.brak_stawki_krajowej"
     assert "Nic nie wysłano" in str(blad.value)

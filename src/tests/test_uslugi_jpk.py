@@ -1433,7 +1433,7 @@ def test_plik_zgodny_z_danymi_przechodzi_kontrole_zgodnosci(tmp_path, conn):
     cfg = _cfg(tmp_path)
     sciezka = _wstaw_deklaracje(conn, tmp_path, "2026-08")
 
-    uslugi_jpk._wymagaj_zgodnosci_pliku_v7m(cfg, conn, "2026-08", sciezka.read_bytes())
+    uslugi_jpk.wymagaj_zgodnosci_pliku_v7m(cfg, conn, "2026-08", sciezka.read_bytes())
 
 
 def _przygotuj_kpir(conn: sqlite3.Connection) -> None:
@@ -2018,14 +2018,14 @@ def test_korekta_z_uzasadnieniem_przechodzi_kontrole_zgodnosci(tmp_path, conn, k
     xml = sciezka.read_bytes()
     assert "<P_ORDZU>Zawyżony podatek naliczony</P_ORDZU>".encode() in xml
 
-    uslugi_jpk._wymagaj_zgodnosci_pliku_v7m(cfg, conn, "2026-10", xml)
+    uslugi_jpk.wymagaj_zgodnosci_pliku_v7m(cfg, conn, "2026-10", xml)
 
     f1 = _dodaj_fakture_sprzedazy(
         conn, numer="FV/2026/1", data="2026-10-12", pozycje=(("23", "1000.00", "230.00"),)
     )
     rv.zasilanie_sprzedaz(conn, f1)
     with pytest.raises(VatJpkError) as blad:
-        uslugi_jpk._wymagaj_zgodnosci_pliku_v7m(cfg, conn, "2026-10", xml)
+        uslugi_jpk.wymagaj_zgodnosci_pliku_v7m(cfg, conn, "2026-10", xml)
     assert blad.value.kod == "jpk.plik_nieaktualny"
 
 

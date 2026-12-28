@@ -20,13 +20,15 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import BladProgramuError, NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
+from eliczydlo.uslugi import jpk as uslugi_jpk
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import teka as uslugi_teka
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 
 
 @pytest.fixture
@@ -44,6 +46,7 @@ def cfg(tmp_path: Path) -> Konfiguracja:
         katalog_glowny=tmp_path,
         dane_surowe={
             "firma": {"nazwa": "Testowa", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
             "sciezki": {"eksport": "eksport", "baza_danych": "test.db"},
         },
     )
@@ -166,7 +169,7 @@ def grudzien(conn: sqlite3.Connection, tmp_path: Path) -> dict[str, object]:
     )
     _dodaj_zakup(conn, okres="2026-11", numer="FZ/2026/11/1", sciezka_xml=xml_listopad)
     jpk = tmp_path / "JPK_V7M_2026-12.xml"
-    jpk.write_bytes(b"<JPK_V7M>grudzien</JPK_V7M>")
+    jpk.write_bytes(b"<JPK_V7M><Naglowek><DataWytworzeniaJPK>2026-12-31T10:00:00Z</DataWytworzeniaJPK></Naglowek></JPK_V7M>")
     _dodaj_deklaracje(conn, okres="2026-12", sciezka_xml=str(jpk))
     return {"id_grudzien": id_grudzien, "id_zakupu_grudzien": id_zakupu_grudzien, "jpk": jpk}
 
@@ -284,23 +287,23 @@ def test_deklaracja_bez_pliku_na_dysku_wpada_do_brakow(
         assert "jpk/JPK_V7M_2026-12.xml" not in teka.namelist()
 
 
-def test_teka_kwartalnika_niesie_jpk_v7k(conn: sqlite3.Connection, tmp_path: Path) -> None:
+def test_teka_kwartalnika_niesie_jpk_v7k(conn: sqlite3.Connection, cfg: Konfiguracja, tmp_path: Path) -> None:
     plik = tmp_path / "JPK_V7K_2027-05.xml"
-    plik.write_bytes(b"<JPK_V7K>maj</JPK_V7K>")
+    plik.write_bytes(b"<JPK_V7K><Naglowek><DataWytworzeniaJPK>2027-05-31T10:00:00Z</DataWytworzeniaJPK></Naglowek></JPK_V7K>")
     conn.execute(
         "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml) VALUES ('2027-05', 0, ?)",
         (str(plik),),
     )
     conn.row_factory = sqlite3.Row
 
-    wpis, braki = uslugi_teka._wpis_jpk(conn, "2027-05")
+    wpis, braki = uslugi_teka._wpis_jpk(cfg, conn, "2027-05")
 
     assert braki == []
     assert wpis is not None and (wpis.zrodlo, wpis.rodzaj) == (plik, "JPK_V7K")
-    assert uslugi_teka._wpis_jpk(conn, "2027-06")[0] is None
+    assert uslugi_teka._wpis_jpk(cfg, conn, "2027-06")[0] is None
 
 
-def test_brak_jpk_u_kwartalnika_nazywa_tylko_polecenie_v7k(conn: sqlite3.Connection) -> None:
+def test_brak_jpk_u_kwartalnika_nazywa_tylko_polecenie_v7k(conn: sqlite3.Connection, cfg: Konfiguracja) -> None:
     """Profil kwartalny od 1.01.2027 r. (bez metody kasowej): brak V7K za 2027-05 wskazuje
     `jpk v7k --okres 2027-05`, a `jpk v7m` nie pada. Przed poprawką zdanie wymieniało oba
     polecenia, a kwartalnik dostał też polecenie miesięczne."""
@@ -318,7 +321,7 @@ def test_brak_jpk_u_kwartalnika_nazywa_tylko_polecenie_v7k(conn: sqlite3.Connect
     )
     conn.row_factory = sqlite3.Row
 
-    wpis, braki = uslugi_teka._wpis_jpk(conn, "2027-05")
+    wpis, braki = uslugi_teka._wpis_jpk(cfg, conn, "2027-05")
 
     assert wpis is None
     assert len(braki) == 1
@@ -412,12 +415,12 @@ def test_dopisek_o_pustej_sciezce_jest_tam_gdzie_sciezka_jest_pusta(
     )
 
 
-def test_brak_profilu_nie_zgaduje_czestotliwosci_jpk(conn: sqlite3.Connection) -> None:
+def test_brak_profilu_nie_zgaduje_czestotliwosci_jpk(conn: sqlite3.Connection, cfg: Konfiguracja) -> None:
     """Bez profilu na 2027-05 teka nie wie, czy podatnik jest miesięczny, czy kwartalny,
     więc wymienia oba polecenia."""
     conn.row_factory = sqlite3.Row
 
-    wpis, braki = uslugi_teka._wpis_jpk(conn, "2027-05")
+    wpis, braki = uslugi_teka._wpis_jpk(cfg, conn, "2027-05")
 
     assert wpis is None
     assert len(braki) == 1
@@ -567,3 +570,69 @@ def test_czesci_kasowe_nieliczalne_daja_brak_zamiast_blokady_teki(
         "rejestr VAT za 2026-12, części z zapłat metody kasowej: nie da się ich policzyć: "
     )
     assert "FV/2026/12/9" in wynik.braki[0]
+
+
+@pytest.fixture(autouse=True)
+def _zgodnosc_plikow_jpk(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Teka nie składa JPK z rejestrów w tych testach, więc porównanie zgodności przepuszcza plik. Test zgodności
+    podmienia je na odmowę sam."""
+    monkeypatch.setattr(uslugi_jpk, "wymagaj_zgodnosci_pliku_v7m", lambda *_args: None)
+    monkeypatch.setattr(uslugi_jpk, "wymagaj_zgodnosci_pliku_v7k", lambda *_args: None)
+
+
+def test_jpk_niezgodny_z_biezacymi_danymi_dostaje_brak_i_zostaje_w_tece(
+    conn: sqlite3.Connection, cfg: Konfiguracja, grudzien: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """JPK_V7M wygenerowany, a potem dopisano sprzedaż: plik nie zgadza się z rejestrami. Teka dostaje brak z treścią
+    odmowy, a plik zostaje w tece. Odmowę podmienia test, bo wyliczenie zgodności ma swoje testy w `test_uslugi_jpk`."""
+
+    def _niezgodny(*_args: object) -> None:
+        raise BladProgramuError("zmieniły się rejestry", kod="jpk.plik_nieaktualny")
+
+    monkeypatch.setattr(uslugi_jpk, "wymagaj_zgodnosci_pliku_v7m", _niezgodny)
+
+    wynik = uslugi_teka.zbuduj_teke_ksiegowa(cfg, conn, rok=2026, miesiac=12, kontekst=kontekst_testowy())
+
+    assert any(
+        "JPK_V7M za 2026-12" in brak and "nie zgadza się" in brak and "zmieniły się rejestry" in brak
+        for brak in wynik.braki
+    )
+    with zipfile.ZipFile(wynik.sciezka_zip) as teka:
+        assert "jpk/JPK_V7M_2026-12.xml" in teka.namelist()
+
+
+def test_zwolniony_bez_jpk_nie_dostaje_braku(conn: sqlite3.Connection, cfg: Konfiguracja, grudzien: dict[str, object]) -> None:
+    """Podatnik zwolniony z VAT nie składa JPK_V7, więc brak o niewygenerowanym JPK nie pojawia się. Listopad nie ma
+    deklaracji w fiksturze `grudzien`, więc to właśnie ten brak mógłby się pojawić."""
+    oznacz_profil_vat(conn, status_vat="zwolniony")
+
+    wynik = uslugi_teka.zbuduj_teke_ksiegowa(cfg, conn, rok=2026, miesiac=11, kontekst=kontekst_testowy())
+
+    assert not any("JPK" in brak for brak in wynik.braki)
+
+
+def test_utrata_zwolnienia_bez_jpk_jest_na_liscie(
+    conn: sqlite3.Connection, cfg: Konfiguracja, grudzien: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Zwolniony, który w listopadzie stracił zwolnienie, ma obowiązek JPK za ten miesiąc: brak o niewygenerowanym pliku
+    zostaje na liście. Utratę podmienia test, bo jej wyliczenie z rejestru sprzedaży ma osobne testy."""
+    oznacz_profil_vat(conn, status_vat="zwolniony")
+    monkeypatch.setattr(uslugi_rozliczenie, "vat_utracony_w_miesiacu", lambda *_args: True)
+
+    wynik = uslugi_teka.zbuduj_teke_ksiegowa(cfg, conn, rok=2026, miesiac=11, kontekst=kontekst_testowy())
+
+    assert any("JPK_V7 za 2026-11" in brak for brak in wynik.braki)
+
+
+def test_plik_nie_bedacy_jpk_nie_wywraca_teki_i_zostaje_w_tece(
+    conn: sqlite3.Connection, cfg: Konfiguracja, grudzien: dict[str, object]
+) -> None:
+    """Plik wpisany w bazie, który nie jest XML-em z DataWytworzeniaJPK: teka składa się bez wyjątku, dostaje brak
+    z informacją o odczycie, a plik zostaje w tece."""
+    Path(str(grudzien["jpk"])).write_bytes(b"to nie jest xml")
+
+    wynik = uslugi_teka.zbuduj_teke_ksiegowa(cfg, conn, rok=2026, miesiac=12, kontekst=kontekst_testowy())
+
+    assert any("JPK_V7M za 2026-12" in brak and "nie da się odczytać jako JPK" in brak for brak in wynik.braki)
+    with zipfile.ZipFile(wynik.sciezka_zip) as teka:
+        assert "jpk/JPK_V7M_2026-12.xml" in teka.namelist()
