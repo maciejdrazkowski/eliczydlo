@@ -786,6 +786,31 @@ def test_platnosc_w_euro_ponad_brutto_nie_daje_kolejnej_sankcji_ani_kosztu(conn,
     ]
 
 
+def test_zdanie_sankcji_podaje_zaplate_w_walucie_rachunku(conn, tmp_path):
+    """Faktura 4 920,00 EUR brutto (VAT 920,00 EUR, kurs 4,2000), rachunek w euro, jeden przelew 2 460,00 EUR poza MPP.
+    Kwota z wyciągu jest w walucie rachunku, więc zdanie ma „2460,00 EUR”, a nie „2460,00 zł”. Sankcja to
+    30 % z VAT 3 864,00 zł (920 EUR x 4,2000) = 1 159,20 zł. Przed poprawką zdanie miało „2460,00 zł”."""
+    _rachunek_wlasny(conn, "DE89370400440532013000", "EUR")
+    faktura = _zakup_w_euro(
+        conn, tmp_path, numer="FZ-E6", netto="4000.00", vat="920.00", brutto="4920.00", kurs="4,2000"
+    )
+    pozycja = _dodaj_pozycje(
+        conn,
+        rachunek_wlasny="DE89370400440532013000",
+        data_waluty="2027-01-05",
+        kwota=Decimal("-2460.00"),
+        opis="PRZELEW ZA FV",
+    )
+    _rozstrzygnij_bez_roznicy(conn, pozycja, faktura, zaplata_mpp=False)
+
+    sankcja = [p for p in skrzynka._pozycje_zaplat_poza_mpp(conn) if p.identyfikator.startswith("zaplata-poza-mpp-sankcja:")]
+
+    assert len(sankcja) == 1
+    assert "2460,00 EUR" in sankcja[0].zdanie
+    assert "2460,00 zł" not in sankcja[0].zdanie
+    assert "1159,20" in sankcja[0].tytul
+
+
 def test_przydzialy_rozdzialu_poza_mpp_licza_sankcje_od_swojej_kwoty_raz_od_faktury(conn, tmp_path):
     """Dwie faktury z P_18A = 1 powyżej progu: 24 600,00 zł (VAT 4 600,00 zł) i 18 450,00 zł (VAT 3 450,00 zł).
     Jeden przelew 43 050,00 zł rozdzielony na obie, odpowiedź „nie”: każdy przydział ma `zaplata_mpp = 0`.
