@@ -462,14 +462,14 @@ def usun_roznice(
     return _odpowiedz_zapisu(request, "Ewidencja różnic", wynik, stan)
 
 
-def _data_zlozenia(napis: str) -> date | None:
-    """Dzień złożenia zeznania z formularza; pusty napis to brak, a zła data to błąd żądania."""
+def _data_z_formularza(napis: str, pole: str) -> date | None:
+    """Data z formularza; pusty napis to brak, a zła data to błąd żądania."""
     if not napis.strip():
         return None
     try:
         return date.fromisoformat(napis.strip())
     except ValueError as blad:
-        raise HTTPException(status_code=400, detail="Zła data złożenia zeznania (RRRR-MM-DD).") from blad
+        raise HTTPException(status_code=400, detail=f"Zła data {pole} (RRRR-MM-DD).") from blad
 
 
 @router.post("/cit/zle-dlugi/ujmij")
@@ -479,16 +479,18 @@ def ujmij_zly_dlug(
     rozrachunek: str = Form(""),
     potwierdzam: str = Form(""),
     koszt: str = Form(""),
+    data_faktury: str = Form(""),
     zlozenie: str = Form(""),
 ) -> Response:
     """Wpis korekty z art. 18f CIT dla rozrachunku. Ta sama funkcja co `cit zle-dlugi ujmij`;
     odmowa usługi wraca komunikatem i nic nie zapisuje, a token zostaje do poprawki. Kwota kosztowa idzie
-    napisem; liczy ją usługa."""
+    napisem; liczy ją usługa. Data faktury idzie napisem tylko dla rozrachunku bez faktury z dekretem."""
     if not rozrachunek.strip().isdigit():
         raise HTTPException(status_code=400, detail="Wskaż numer rozrachunku.")
     # Zła data to odmowa przed rezerwacją tokenu. Wyjątek wewnątrz `wykonaj` byłby błędem programu
     # i zamykałby token.
-    zlozenie_zeznania = _data_zlozenia(zlozenie)
+    zlozenie_zeznania = _data_z_formularza(zlozenie, "złożenia zeznania")
+    wystawienie_faktury = _data_z_formularza(data_faktury, "wystawienia faktury")
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
 
@@ -500,6 +502,7 @@ def ujmij_zly_dlug(
                 rozrachunek_id=int(rozrachunek),
                 potwierdzam_warunki=potwierdzam == "tak",
                 koszt_tekst=koszt,
+                data_faktury=wystawienie_faktury,
                 zlozenie_zeznania=zlozenie_zeznania,
             )
             return {"tekst": f"Ujęto korektę z art. 18f CIT (różnica nr {id_roznicy})."}

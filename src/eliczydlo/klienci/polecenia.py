@@ -8378,12 +8378,13 @@ def ujmij_zly_dlug(
     rozrachunek_id: int,
     potwierdzam_warunki: bool,
     koszt_tekst: str | None = None,
+    data_faktury: date | None = None,
     zlozenie_zeznania: date | None = None,
 ) -> int:
     """Wpis korekty z art. 18f CIT na dzisiejszy dzień: ta sama funkcja, co `cit zle-dlugi ujmij`.
 
     Okno i strona przekazują tu rozrachunek, potwierdzenie warunków i kwotę kosztową wpisaną przez
-    człowieka (napis, pusty = brak); etap i kwotę ustala `uslugi.cit.ujmij_zly_dlug`. Odmowa usługi nic nie
+    człowieka (napis, pusty = brak) i datę faktury, gdy rozrachunek nie ma faktury z dekretem; etap i kwotę ustala `uslugi.cit.ujmij_zly_dlug`. Odmowa usługi nic nie
     zapisuje."""
     return uslugi_cit.ujmij_zly_dlug(
         cfg,
@@ -8394,6 +8395,7 @@ def ujmij_zly_dlug(
         dzisiaj=date.today(),
         potwierdzam_warunki=potwierdzam_warunki,
         koszt_tekst=koszt_tekst,
+        data_faktury=data_faktury,
         zlozenie_zeznania=zlozenie_zeznania,
     )
 

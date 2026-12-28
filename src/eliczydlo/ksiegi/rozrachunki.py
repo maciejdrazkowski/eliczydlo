@@ -446,7 +446,7 @@ _TABELE_PODMIOTU_FAKTURY: dict[str, tuple[str, str]] = {
 }
 
 
-def _faktura_zapisu(conn: sqlite3.Connection, zapis_id: int) -> tuple[str, int] | None:
+def faktura_zapisu(conn: sqlite3.Connection, zapis_id: int) -> tuple[str, int] | None:
     """(rodzaj, id) faktury, której dekret stoi za tym zapisem, albo `None`, gdy dekret faktury nie ma."""
     wiersz = conn.execute(
         """
@@ -466,7 +466,7 @@ def _faktura_zapisu(conn: sqlite3.Connection, zapis_id: int) -> tuple[str, int] 
 def _klucz_podmiotu_zapisu(conn: sqlite3.Connection, zapis_id: int) -> str | None:
     """Klucz kontrahenta z faktury, której dekret stoi za tym zapisem, albo `None`, gdy takiej
     faktury nie ma (bilans otwarcia, dekret ręczny). Tylko faktura mówi, czyje jest konto w starej postaci."""
-    faktura = _faktura_zapisu(conn, zapis_id)
+    faktura = faktura_zapisu(conn, zapis_id)
     if faktura is None:
         return None
     tabela, kolumna = _TABELE_PODMIOTU_FAKTURY[faktura[0]]
@@ -700,7 +700,7 @@ def _limit_pozycji_wyciagu(
             kod="ksiegi.pozycja_zly_kierunek",
         )
 
-    faktura = _faktura_zapisu(conn, rozrachunek.zapis_id)
+    faktura = faktura_zapisu(conn, rozrachunek.zapis_id)
     przydzialy = conn.execute(
         "SELECT faktura_sprzedazy_id, kwota_grosze FROM wyciag_pozycja_przypisanie WHERE pozycja_id = ?",
         (pozycja_id,),

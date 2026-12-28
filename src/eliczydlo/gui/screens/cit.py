@@ -587,7 +587,11 @@ class EkranCit(QWidget):
         self._potwierdzenie_zle_dlugi.toggled.connect(self._ustaw_stan_zle_dlugi)
         self._pole_koszt_zle_dlugi = QLineEdit()
         self._pole_koszt_zle_dlugi.setPlaceholderText(
-            "koszt z faktury zakupu w złotych, np. 1000,00 (dla dłużnika; puste dla należności)"
+            "kwota w złotych, np. 1000,00: koszt z faktury zakupu; bez faktury z dekretem część salda albo netto należności"
+        )
+        self._pole_data_faktury_zle_dlugi = QLineEdit()
+        self._pole_data_faktury_zle_dlugi.setPlaceholderText(
+            "data wystawienia faktury RRRR-MM-DD (tylko rozrachunek bez faktury z dekretem)"
         )
         self._pole_zlozenie_zle_dlugi = QLineEdit()
         self._pole_zlozenie_zle_dlugi.setPlaceholderText(
@@ -612,6 +616,7 @@ class EkranCit(QWidget):
         karta.dodaj(self._pole_zle_dlugi)
         karta.dodaj(self._potwierdzenie_zle_dlugi)
         karta.dodaj(self._pole_koszt_zle_dlugi)
+        karta.dodaj(self._pole_data_faktury_zle_dlugi)
         karta.dodaj(self._pole_zlozenie_zle_dlugi)
         karta.uklad.addLayout(wiersz_przycisk)
         karta.dodaj(self._etykieta_zle_dlugi_stan)
@@ -646,8 +651,8 @@ class EkranCit(QWidget):
         )
 
     @staticmethod
-    def _zlozenie_z_pola(napis: str) -> date | None:
-        """Dzień złożenia zeznania z pola; pusty albo zły napis to brak, a usługa odmawia, gdy go potrzebuje."""
+    def _data_z_pola(napis: str) -> date | None:
+        """Data z pola formularza; pusty albo zły napis to brak, a usługa odmawia, gdy jej potrzebuje."""
         try:
             return date.fromisoformat(napis.strip())
         except ValueError:
@@ -661,7 +666,8 @@ class EkranCit(QWidget):
             rozrachunek_id=int(self._pole_zle_dlugi.text().strip()),
             potwierdzam_warunki=self._potwierdzenie_zle_dlugi.isChecked(),
             koszt_tekst=self._pole_koszt_zle_dlugi.text(),
-            zlozenie_zeznania=self._zlozenie_z_pola(self._pole_zlozenie_zle_dlugi.text()),
+            data_faktury=self._data_z_pola(self._pole_data_faktury_zle_dlugi.text()),
+            zlozenie_zeznania=self._data_z_pola(self._pole_zlozenie_zle_dlugi.text()),
         )
         self._kontekst.wyslij(
             self._watek, _POL_ZLE_DLUGI, polecenie, opis="Ulga na złe długi (art. 18f)"
@@ -1531,6 +1537,7 @@ class EkranCit(QWidget):
         self._pole_zle_dlugi.clear()
         self._potwierdzenie_zle_dlugi.setChecked(False)
         self._pole_koszt_zle_dlugi.clear()
+        self._pole_data_faktury_zle_dlugi.clear()
         self._pole_zlozenie_zle_dlugi.clear()
         self._zaslona.ukryj()
 
@@ -1626,6 +1633,7 @@ class EkranCit(QWidget):
             self._pole_zle_dlugi.clear()
             self._potwierdzenie_zle_dlugi.setChecked(False)
             self._pole_koszt_zle_dlugi.clear()
+            self._pole_data_faktury_zle_dlugi.clear()
             self._pole_zlozenie_zle_dlugi.clear()
             # Ujęta korekta jest już w ewidencji różnic, więc przy wybranym okresie ta ewidencja czyta się od nowa.
             # `odswiez_roznice` odświeża też karty z art. 18f; bez okresu zostaje samo odświeżenie tych kart.

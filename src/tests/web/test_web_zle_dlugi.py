@@ -72,7 +72,13 @@ def test_kwota_kosztowa_z_formularza_idzie_do_uslugi_bez_zmiany(
     )
     assert odp.status_code == 409  # odmowa usługi zwraca 409 bez zapisu (`_odpowiedz_zapisu`)
     assert wolania == [
-        {"rozrachunek_id": 7, "potwierdzam_warunki": True, "koszt_tekst": "1000,00", "zlozenie_zeznania": None}
+        {
+            "rozrachunek_id": 7,
+            "potwierdzam_warunki": True,
+            "koszt_tekst": "1000,00",
+            "data_faktury": None,
+            "zlozenie_zeznania": None,
+        }
     ]
     assert "Podaj kwotę kosztową." in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM zly_dlug_cit") == 0
@@ -313,6 +319,12 @@ def test_korekta_odwrotna_z_dniem_zlozenia_przekazuje_date_do_uslugi(
     )
     assert odp.status_code == 200, odp.text
     assert wolania == [
-        {"rozrachunek_id": 7, "potwierdzam_warunki": True, "koszt_tekst": "", "zlozenie_zeznania": date(2027, 2, 15)}
+        {
+            "rozrachunek_id": 7,
+            "potwierdzam_warunki": True,
+            "koszt_tekst": "",
+            "data_faktury": None,
+            "zlozenie_zeznania": date(2027, 2, 15),
+        }
     ]
     assert "Ujęto korektę z art. 18f CIT (różnica nr 2)." in odp.text

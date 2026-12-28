@@ -1335,6 +1335,7 @@ def test_przycisk_zle_dlugi_wola_usluge_z_potwierdzeniem(
                 "rozrachunek_id": 3,
                 "potwierdzam_warunki": True,
                 "koszt_tekst": "1000,00",
+                "data_faktury": None,
                 "zlozenie_zeznania": None,
             }
         ]

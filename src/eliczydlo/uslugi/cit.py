@@ -624,12 +624,10 @@ def _dzien_90(rozrachunek: ksiegi_rozrachunki.Rozrachunek) -> date:
     return rozrachunek.termin + timedelta(days=dni)
 
 
-def _w_okresie_ulgi(rozrachunek: ksiegi_rozrachunki.Rozrachunek, na_dzien: date) -> bool:
+def _w_okresie_ulgi(data_faktury: date, na_dzien: date) -> bool:
     """Art. 18f ust. 10 pkt 2: od wystawienia faktury nie mogą upłynąć 2 lata, licząc od końca roku."""
-    lat = int(
-        rejestr_regul.wartosc(rejestr_regul.CIT_ZLE_DLUGI_LAT_OD_FAKTURY, rozrachunek.data_operacji)
-    )
-    return na_dzien <= date(rozrachunek.data_operacji.year + lat, 12, 31)
+    lat = int(rejestr_regul.wartosc(rejestr_regul.CIT_ZLE_DLUGI_LAT_OD_FAKTURY, data_faktury))
+    return na_dzien <= date(data_faktury.year + lat, 12, 31)
 
 
 def _etapy_ujete(conn: sqlite3.Connection, rozrachunek_id: int) -> dict[str, int]:
@@ -738,6 +736,28 @@ def _kwota_kosztowa_zle_dlugu(
         raise NieprawidloweDaneError(
             f"Ulga z kosztu {koszt} zł przy saldzie {pozostalo} zł wynosi 0,00 zł; nie ma czego ujmować.",
             kod="cit.zly_dlug_koszt_zero",
+        )
+    return kwota
+
+
+def _kwota_bez_faktury(rozrachunek: ksiegi_rozrachunki.Rozrachunek, koszt_tekst: str | None) -> Decimal:
+    """Ulga z kwoty wpisanej przez człowieka, gdy rozrachunek nie ma faktury z dekretem (bilans otwarcia).
+
+    Program nie zna tu VAT ani udziału kosztowego, więc niczego nie przelicza: kwota to część niezapłaconego
+    salda, od 0,01 do salda, z dokładnością do grosza. Zobowiązanie: część kosztowa. Należność: przychód netto."""
+    if koszt_tekst is None:
+        znaczenie = "częścią kosztową (kosztem uzyskania przychodów)" if rozrachunek.rodzaj == "zobowiazanie" else "przychodem netto"
+        raise NieprawidloweDaneError(
+            f"Podaj w złotych, jaka część niezapłaconego salda rozrachunku {rozrachunek.id} jest {znaczenie}: "
+            f"od 0,01 do {rozrachunek.pozostalo} zł, z dokładnością do grosza.",
+            kod="cit.zly_dlug_koszt_nie_podano",
+        )
+    kwota = parsuj_kwote(koszt_tekst)
+    if kwota <= 0 or kwota > rozrachunek.pozostalo or kwota != kwota.quantize(_GROSZ):
+        raise NieprawidloweDaneError(
+            f"Kwota {kwota} zł jest poza zakresem od 0,01 do {rozrachunek.pozostalo} zł z dokładnością do grosza. "
+            "Zerowa kwota to brak wpisu: ta część salda nie wchodzi do ulgi.",
+            kod="cit.zly_dlug_koszt_zakres",
         )
     return kwota
 
@@ -863,7 +883,7 @@ def kandydaci_zlych_dlugow(
         ujete = _etapy_ujete(conn, r.id)
         do_ujecia: Decimal | None
         if "dzien_90" not in ujete:
-            if not _w_okresie_ulgi(r, na_dzien):
+            if not _w_okresie_ulgi(r.data_operacji, na_dzien):
                 continue
             etap = "dzien_90"
             do_ujecia = None
@@ -902,6 +922,7 @@ def ujmij_zly_dlug(
     dzisiaj: date,
     potwierdzam_warunki: bool,
     koszt_tekst: str | None = None,
+    data_faktury: date | None = None,
     zlozenie_zeznania: date | None = None,
 ) -> int:
     """Wpis korekty z art. 18f CIT dla jednego rozrachunku i zwraca id różnicy.
@@ -912,8 +933,12 @@ def ujmij_zly_dlug(
     proporcjonalnie do salda z chwili wpisu.
     Program ustala etap sam, a człowiek potwierdza warunki, których sam nie sprawdzi.
 
+    Rozrachunek bez faktury z dekretem (bilans otwarcia) nie ma podstawy do proporcji: człowiek podaje
+    w `koszt_tekst` kwotę ulgi, a w `data_faktury` datę wystawienia faktury, od której liczy się limit.
+    Gdy faktura z dekretem jest, `data_faktury` nie jest brana pod uwagę.
+
     Odmowa bez zapisu: warunki niepotwierdzone, dzień wpisu w przyszłości, minęły 2 lata, 90 dni jeszcze
-    nie minęło, zobowiązanie już zapłacone przed 90. dniem, okres zamknięty.
+    nie minęło, zobowiązanie już zapłacone przed 90. dniem, okres zamknięty, brak daty faktury bez faktury z dekretem.
 
     `dzisiaj` podaje wołający (CLI, okno i strona podają dzień z zegara). Art. 18f ust. 1 CIT ujmuje
     zmniejszenie w roku, w którym upłynęło 90 dni, więc wpis z przyszłą datą zapisałby ulgę przed czasem.
@@ -944,7 +969,19 @@ def ujmij_zly_dlug(
         if "dzien_90" not in ujete:
             # Limit dwóch lat dotyczy tylko pierwszej korekty. Odwrotna po zapłacie (ust. 7 i 8) nie ma
             # terminu i jest obowiązkowa także po jego upływie.
-            if not _w_okresie_ulgi(r, na_dzien):
+            faktura = ksiegi_rozrachunki.faktura_zapisu(conn, r.zapis_id)
+            data_wystawienia: date
+            if faktura is None:
+                if data_faktury is None:
+                    raise NieprawidloweDaneError(
+                        f"Rozrachunek {r.id} nie ma faktury z dekretem, więc program nie zna daty jej wystawienia. "
+                        "Podaj datę wystawienia faktury: od niej liczy się limit dwóch lat z art. 18f ust. 10 pkt 2.",
+                        kod="cit.zly_dlug_data_faktury",
+                    )
+                data_wystawienia = data_faktury
+            else:
+                data_wystawienia = r.data_operacji
+            if not _w_okresie_ulgi(data_wystawienia, na_dzien):
                 raise NieprawidloweDaneError(
                     f"Od wystawienia faktury rozrachunku {r.id} minęły 2 lata, licząc od końca roku "
                     "wystawienia, więc ulga z art. 18f ust. 10 pkt 2 nie przysługuje.",
@@ -964,7 +1001,9 @@ def ujmij_zly_dlug(
                 )
             etap = "dzien_90"
             data_ujecia = _dzien_90(r)
-            if r.rodzaj == "naleznosc":
+            if faktura is None:
+                kwota = _kwota_bez_faktury(r, koszt_tekst)
+            elif r.rodzaj == "naleznosc":
                 if koszt_tekst is not None:
                     raise NieprawidloweDaneError(
                         "Kwota kosztowa dotyczy tylko zobowiązania (dłużnika). Dla należności program liczy "

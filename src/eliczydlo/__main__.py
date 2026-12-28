@@ -2155,6 +2155,7 @@ def _polecenie_cit_zle_dlugi_ujmij(args: argparse.Namespace) -> int:
     from eliczydlo.bledy import BladProgramuError
     try:
         zlozenie_zeznania = _data_z_argumentu("--zlozenie-zeznania", args.zlozenie_zeznania)
+        data_faktury = _data_z_argumentu("--data-faktury", args.data_faktury)
     except ValueError as e:
         print(f"BŁĄD: {e}")
         return 1
@@ -2169,6 +2170,7 @@ def _polecenie_cit_zle_dlugi_ujmij(args: argparse.Namespace) -> int:
             dzisiaj=date.today(),
             potwierdzam_warunki=args.potwierdzam,
             koszt_tekst=args.koszt,
+            data_faktury=data_faktury,
             zlozenie_zeznania=zlozenie_zeznania,
         )
     except BladProgramuError as blad:
@@ -22110,7 +22112,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help=(
             "zobowiązanie: kwota w złotych z faktury zakupu zaliczona do kosztów (od 0,01 do bazy kosztowej "
             "w złotych, czyli brutto minus VAT odliczony; faktura w walucie przelicza się kursem z dekretu); "
-            "wymagana dla dłużnika, zakazana dla należności i etapu rozliczenia"
+            "wymagana dla dłużnika, zakazana dla należności z fakturą i etapu rozliczenia; dla rozrachunku bez "
+            "faktury z dekretem (bilans otwarcia) to część kosztowa salda albo kwota netto należności"
+        ),
+    )
+    cit_zle_dlugi_ujmij.add_argument(
+        "--data-faktury", default=None, metavar="RRRR-MM-DD",
+        help=(
+            "dzień wystawienia faktury rozrachunku bez faktury z dekretem (bilans otwarcia); od niego liczy się "
+            "limit dwóch lat z art. 18f ust. 10 pkt 2"
         ),
     )
     cit_zle_dlugi_ujmij.add_argument(

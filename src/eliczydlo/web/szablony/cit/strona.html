@@ -146,8 +146,10 @@
       <div class="pole"><label for="zle-dlugi-rozrachunek">Numer rozrachunku</label>
       <input type="text" id="zle-dlugi-rozrachunek" name="rozrachunek" inputmode="numeric" required></div>
       <div class="pole"><label><input type="checkbox" name="potwierdzam" value="tak" required> Potwierdzam warunki z art. 18f ust. 9, 10 i 18 ustawy o CIT</label></div>
-      <div class="pole"><label for="zle-dlugi-koszt">Koszt z faktury zakupu w złotych, bez VAT odliczonego (faktura w walucie: po przeliczeniu kursem z dekretu)</label>
+      <div class="pole"><label for="zle-dlugi-koszt">Kwota w złotych: koszt z faktury zakupu bez VAT odliczonego (faktura w walucie: po przeliczeniu kursem z dekretu); dla rozrachunku bez faktury z dekretem (bilans otwarcia) część kosztowa salda albo kwota netto należności</label>
       <input type="text" id="zle-dlugi-koszt" name="koszt" inputmode="decimal" placeholder="np. 1000,00"></div>
+      <div class="pole"><label for="zle-dlugi-data-faktury">Data wystawienia faktury, tylko dla rozrachunku bez faktury z dekretem (RRRR-MM-DD)</label>
+      <input type="date" id="zle-dlugi-data-faktury" name="data_faktury"></div>
       <div class="pole"><label for="zle-dlugi-zlozenie">Dzień złożenia zeznania za okres z 90. dniem (RRRR-MM-DD)</label>
       <input type="date" id="zle-dlugi-zlozenie" name="zlozenie"></div>
       <p class="przypis">Wymagany, gdy wpłata wypada po końcu okresu obrotowego, bo od niego zależy, czy zmniejszenie zostaje w zeznaniu.</p>
