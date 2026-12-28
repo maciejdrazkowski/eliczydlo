@@ -606,6 +606,27 @@ def miesiac_juz_policzony(conn: sqlite3.Connection, miesiac: str) -> bool:
     return wiersz is not None
 
 
+def _luki_zaliczek(conn: sqlite3.Connection, miesiac: str, wspolnicy: tuple[Wspolnik, ...]) -> list[str]:
+    """Miesiące od stycznia do poprzedniego, w których dochód narastający spółki jest dodatni, a któryś wspólnik
+    obowiązujący w tym miesiącu nie ma zapisanej zaliczki."""
+    wynik: list[str] = []
+    for poprzedni in _miesiace_od_stycznia(miesiac)[:-1]:
+        if dochod_spolki_narastajaco(conn, poprzedni) <= 0:
+            continue
+        pierwszy = date(int(poprzedni[:4]), int(poprzedni[5:7]), 1)
+        for w in wspolnicy:
+            if not _obowiazuje(w, pierwszy):
+                continue
+            ma_zaliczke = conn.execute(
+                "SELECT 1 FROM zaliczka_wspolnika WHERE wspolnik_id = ? AND miesiac = ? LIMIT 1",
+                (w.id, poprzedni),
+            ).fetchone()
+            if ma_zaliczke is None:
+                wynik.append(poprzedni)
+                break
+    return wynik
+
+
 def policz_zaliczki(
     conn: sqlite3.Connection,
     *,
@@ -629,6 +650,17 @@ def policz_zaliczki(
             f"Zaliczki za {pozniejszy} są już policzone, a obejmują dochód od stycznia, więc także za {miesiac}. "
             "Osobna zaliczka za wcześniejszy miesiąc policzyłaby ten dochód drugi raz.",
             kod="spolka.zaliczka_wczesniejszy_miesiac",
+        )
+    # Zaliczka odejmuje tylko zapisane zaliczki z tego roku. Miesiąc z dochodem narastającym bez zaliczki wspólnika
+    # zostawiłby zaliczkę za ten miesiąc bez odjęcia, więc odmowa idzie przed zapisem i wymienia takie miesiące.
+    luki = _luki_zaliczek(conn, miesiac, wspolnicy)
+    if luki:
+        wymienione = " i ".join(luki)
+        raise NieprawidloweDaneError(
+            f"Zaliczki za {wymienione} nie są policzone, a dochód spółki od stycznia już tam jest. "
+            f"Zaliczka za {miesiac} odjęłaby tylko zapisane zaliczki, więc nie obejmie całego roku. "
+            "CO ZROBIĆ: policz zaliczki za te miesiące po kolei, od najwcześniejszego.",
+            kod="spolka.zaliczki_luka",
         )
     stawka = rejestr_regul.wartosc(
         rejestr_regul.PIT_LINIOWY_STAWKA, date(int(miesiac[:4]), int(miesiac[5:7]), 1)
