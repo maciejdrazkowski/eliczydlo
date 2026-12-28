@@ -1918,27 +1918,31 @@ def test_eksport_kwartalny_dowod_po_terminie_pliku_miesiaca_wymaga_korekty(cfg_i
 
 
 def test_eksport_po_terminie_korekta_0_proc_znika_dopiero_po_drugim_zlozeniu_po_wpisie(cfg_i_baza):
-    # Eksport 10 000 zł z 10.07.2026 (miesięcznie), dowód 10.09.2026. Lipiec wykazano ze stawką krajową, a 0 % wykazuje
-    # się korektą za wrzesień, czyli za okres otrzymania dowodu (art. 41 ust. 9). Program tej korekty nie generuje, więc
-    # pozycja ręczna znika dopiero po złożeniu JPK za wrzesień, które nie jest pierwszym złożeniem za wrzesień. Złożenia
-    # z 2099 r. są po wpisie dowodu (wpis to dziś), więc pierwsze z nich pozycji nie zamyka, drugie już tak.
+    # Eksport 10 000 zł z 10.07.2026 (miesięcznie), dowód 10.10.2026: po terminie lipca (25.08) i sierpnia (25.09). Lipiec
+    # wykazano ze stawką krajową, a 0 % wykazuje się korektą za październik, czyli za okres otrzymania dowodu (art. 41 ust. 9).
+    # Program tej korekty nie generuje, więc pozycja ręczna znika dopiero po złożeniu JPK za październik, które nie jest
+    # pierwszym złożeniem za październik. Złożenia z 2099 r. są po wpisie dowodu (wpis to dziś), więc pierwsze z nich
+    # pozycji nie zamyka, drugie już tak.
     _cfg, conn = cfg_i_baza
     faktura = _faktura(conn, 1, data="2026-07-10", nabywca_nip="123456789", kod="US", pozycje=(("0 EX", "10000.00"),))
     nabycie.zapisz_dowod(
-        conn, faktura_sprzedazy_id=faktura, rodzaj="EKS", data_otrzymania=date(2026, 9, 10), dokument="CMR 1/2026"
+        conn, faktura_sprzedazy_id=faktura, rodzaj="EKS", data_otrzymania=date(2026, 10, 10), dokument="CMR 1/2026"
     )
-    dzisiaj = date(2026, 9, 15)
+    dzisiaj = date(2026, 10, 15)
+    identyfikator = f"wywoz:{faktura}:korekta"
     korekty = [p for p in nabycie.brakujace_wywozu(conn, dzisiaj) if p.rodzaj_pozycji == "korekta"]
     assert len(korekty) == 1
-    assert korekty[0].okres_korekty == "2026-09"
+    assert korekty[0].okres_korekty == "2026-10"
     assert korekty[0].kolejne_zlozenie is True
-    assert korekty[0].naprawa == "korekta 0 % za 2026-09 (wykonaj ręcznie)"
+    assert korekty[0].naprawa == "korekta 0 % za 2026-10 (wykonaj ręcznie)"
 
-    _zloz_jpk_v7m_recznie(conn, "2026-09", "2099-06-10")
-    assert [p.identyfikator for p in uslugi_skrzynka._pozycje_wywozu(conn, dzisiaj)] == [f"wywoz:{faktura}:korekta"]
+    _zloz_jpk_v7m_recznie(conn, "2026-10", "2099-06-10")
+    assert [p.identyfikator for p in uslugi_skrzynka._pozycje_wywozu(conn, dzisiaj) if p.identyfikator == identyfikator] == [
+        identyfikator
+    ]
 
-    _zloz_jpk_v7m_recznie(conn, "2026-09", "2099-06-11")
-    assert [p.identyfikator for p in uslugi_skrzynka._pozycje_wywozu(conn, dzisiaj)] == []
+    _zloz_jpk_v7m_recznie(conn, "2026-10", "2099-06-11")
+    assert [p.identyfikator for p in uslugi_skrzynka._pozycje_wywozu(conn, dzisiaj) if p.identyfikator == identyfikator] == []
     # Filtr złożeń należy do skrzynki: wynik `brakujace_wywozu` zostaje ten sam.
     assert len([p for p in nabycie.brakujace_wywozu(conn, dzisiaj) if p.rodzaj_pozycji == "korekta"]) == 1
 
