@@ -168,6 +168,7 @@ def test_podglad_trzech_plikow_kompiluje_schemat_raz(klient, csrf_sesji, ustawie
     assert odp.status_code == 200, odp.text
     assert "2 nowych, 0 duplikatów, 1 odmów" in odp.text
     assert "ODMOWA" in odp.text
+    assert "Plik nie jest zgodny ze schemą FA(3)" in odp.text
     assert len(budowy) == 1
     assert _liczba(baza_ksiegowa, "SELECT count(*) FROM faktura_import") == 0
 
