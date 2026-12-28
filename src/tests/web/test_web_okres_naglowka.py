@@ -95,7 +95,7 @@ MIESIECZNE_EKRANY = ("/bank", "/wysylki", "/podsumowanie", "/podatki", "/vat-jpk
 
 @pytest.mark.parametrize("sciezka", MIESIECZNE_EKRANY)
 def test_formularze_miesieczne_niosa_ukryty_okres_naglowka(zegar_14_grudnia, klient, csrf_sesji, sciezka):
-    odpowiedz = klient.get(f"{sciezka}?okres=2025-12")
+    odpowiedz = klient.get(f"{sciezka}?okres=2026-10")
     assert odpowiedz.status_code == 200
     formularze = [
         trafienie.group(1)
@@ -108,7 +108,7 @@ def test_formularze_miesieczne_niosa_ukryty_okres_naglowka(zegar_14_grudnia, kli
         if any('type="hidden"' not in znacznik for znacznik in znaczniki):
             continue  # pole okresu wpisywane przez człowieka (np. okres wpłaty), nie nagłówek
         wartosci = [re.search(r'value="([^"]*)"', znacznik).group(1) for znacznik in znaczniki]
-        assert wartosci == ["2025-12"], tresc[:200]
+        assert wartosci == ["2026-10"], tresc[:200]
 
 
 def test_post_bierze_rok_z_formularza_a_pusty_rok_z_zegara(zegar_14_grudnia, klient, csrf_sesji):

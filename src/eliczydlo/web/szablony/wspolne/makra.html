@@ -69,6 +69,7 @@
     `pola` = lista par (nazwa, wartość) dla pól ukrytych. -#}
 {% macro formularz_operacji(akcja, cel, token, przycisk, pola=[]) %}
 <form method="post" action="{{ akcja }}" hx-post="{{ akcja }}" hx-target="#{{ cel }}">
+  {% if 'okres' not in (pola|map('first')|list) %}<input type="hidden" name="okres" value="{{ okres_naglowka }}">{% endif %}
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="token_operacji" value="{{ token }}">
   {% for nazwa, wartosc in pola %}<input type="hidden" name="{{ nazwa }}" value="{{ wartosc }}">{% endfor %}
@@ -82,6 +83,7 @@
     `ekrany.sprawdz_potwierdzenie`. `skutki` = lista zdań „co zrobi program". -#}
 {% macro potwierdzenie_nieodwracalne(akcja, token, tytul, skutki, fraza, przycisk, pola=[]) %}
 <form method="post" action="{{ akcja }}" class="nieodwracalne">
+  {% if 'okres' not in (pola|map('first')|list) %}<input type="hidden" name="okres" value="{{ okres_naglowka }}">{% endif %}
   <h3>{{ tytul }}</h3>
   {% if skutki %}<p>Co zrobi program:</p><ul>{% for s in skutki %}<li>{{ s }}</li>{% endfor %}</ul>{% endif %}
   <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -99,6 +101,7 @@
     Limit egzekwuje aplikacja (web.limity / web.wgrywanie), nie atrybut formularza. -#}
 {% macro formularz_wgrywania(akcja, token, pole, akceptuj, limit_tekst, przycisk, pola=[], pola_daty=[]) %}
 <form method="post" action="{{ akcja }}" enctype="multipart/form-data">
+  {% if 'okres' not in (pola|map('first')|list) %}<input type="hidden" name="okres" value="{{ okres_naglowka }}">{% endif %}
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="token_operacji" value="{{ token }}">
   {% for nazwa, wartosc in pola %}<input type="hidden" name="{{ nazwa }}" value="{{ wartosc }}">{% endfor %}
@@ -116,6 +119,7 @@
 {% macro przycisk_pobrania(akcja, token, przycisk, pola=[], pola_tekst=[], pola_wybor=[]) %}
 <form method="post" action="{{ akcja }}">
   <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% if 'okres' not in (pola|map('first')|list) %}<input type="hidden" name="okres" value="{{ okres_naglowka }}">{% endif %}
   <input type="hidden" name="token_operacji" value="{{ token }}">
   {% for nazwa, wartosc in pola %}<input type="hidden" name="{{ nazwa }}" value="{{ wartosc }}">{% endfor %}
   {% for nazwa, etykieta, wartosc in pola_wybor %}<label><input type="checkbox" name="{{ nazwa }}" value="{{ wartosc }}"> {{ etykieta }}</label>{% endfor %}

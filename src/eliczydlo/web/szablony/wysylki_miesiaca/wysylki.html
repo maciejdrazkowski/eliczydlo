@@ -132,7 +132,7 @@
   {% if zlozenia %}
   <details class="sekcja">
     <summary>Zmień status złożenia</summary>
-    <form method="post" action="/wysylki/status" hx-post="/wysylki/status" hx-target="#wynik-statusu" class="formularz-zlozenia">
+    <form method="post" action="/wysylki/status" hx-post="/wysylki/status" hx-target="#wynik-statusu" class="formularz-zlozenia"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
       <h3>Zmień status złożenia</h3>
       <p>Zmienia się tylko stan wpisu (np. odrzucone po decyzji urzędu). Wpis zostaje w rejestrze, a zmiana idzie do dziennika zdarzeń.</p>
       <input type="hidden" name="csrf" value="{{ csrf }}">
