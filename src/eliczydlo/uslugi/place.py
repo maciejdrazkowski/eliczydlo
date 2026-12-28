@@ -234,9 +234,11 @@ def _zmienione_czesci(
     return [*_odejmij(stary, nowy), *_odejmij(nowy, stary)]
 
 
-def _sprawdz_dra(conn: sqlite3.Connection, przedzialy: list[tuple[date, date | None]]) -> None:
+def _sprawdz_dra(
+    conn: sqlite3.Connection, przedzialy: list[tuple[date, date | None]], podpowiedz: str = ""
+) -> None:
     """Odmowa, gdy którakolwiek z części zmiany (`_zmienione_czesci`) dotyka okresu rozliczonego
-    w DRA. Odmowa nazywa najwcześniejszy taki okres."""
+    w DRA. Odmowa nazywa najwcześniejszy taki okres; `podpowiedz` dodaje drogę wyjścia, gdy istnieje."""
     dotkniete: set[str] = set()
     for przedzial in przedzialy:
         dotkniete.update(_okresy_dra_nachodzace(conn, przedzial))
@@ -245,7 +247,7 @@ def _sprawdz_dra(conn: sqlite3.Connection, przedzialy: list[tuple[date, date | N
         raise NieprawidloweDaneError(
             f"Okres {okres} jest rozliczony w DRA (złożenie jest w rejestrze) i używa tej "
             "pozycji. Zmiana jest zablokowana, a złożona DRA zostaje bez zmian. Korekta DRA "
-            "jest poza zakresem programu.",
+            f"jest poza zakresem programu.{podpowiedz}",
             kod="place.dra",
         )
 
@@ -1296,7 +1298,13 @@ def skoryguj_umowe_placowa(
         czesci = _zmienione_czesci(
             (stara.obowiazuje_od, stara.obowiazuje_do), (pola.od, pola.do), zmiana_pol=zmiana_pol
         )
-        _sprawdz_dra(conn, czesci)
+        podpowiedz = ""
+        if zmiana_pol and stara.wymiar_etatu is None and pola.wymiar_etatu == "1/1":
+            podpowiedz = (
+                " Najpierw zapisz sam wymiar 1/1 bez innych zmian (przejdzie, gdy złożona DRA wykazuje 1/1), "
+                "a potem resztę."
+            )
+        _sprawdz_dra(conn, czesci, podpowiedz)
         if not zmiana_pol and any(dane_przed[k] != dane_po[k] for k in _POLA_ZWOLNIENIA_FP):
             uwagi_zwolnienia = tuple(_uwagi_zmiany_zwolnienia_fp(conn, umowa_id, pesel, stara, pola))
     _sprawdz_zatwierdzone_poza_okresem(
