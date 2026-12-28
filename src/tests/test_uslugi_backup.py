@@ -11,6 +11,7 @@ sam wzorzec wstrzykiwania co `zapytaj_system` w
 from __future__ import annotations
 
 import hashlib
+import json
 import sqlite3
 from datetime import date
 from pathlib import Path
@@ -421,6 +422,33 @@ def test_wyslij_sukces_zapisuje_dziennik(
     wpisy = _wpisy_dziennika(conn, "backup_wyslij")
     assert len(wpisy) == 1
     assert _wpisy_dziennika(conn, "backup_wyslij.nieudana") == []
+
+
+def test_wyslij_przerwany_zapisuje_rozpoczecie_przed_wysylka(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    kontekst: Kontekst,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Proces ginie w trakcie wysyłki (tu `KeyboardInterrupt` zamiast odpowiedzi rclone). Dziennik ma pokazać, że
+    wysyłka się zaczął: wpis `backup_wyslij_rozpoczeta` z nazwą zrzutu zapisany przed wysłaniem, a sukcesu
+    (`backup_wyslij`) nie ma. Przed poprawką dziennik nie miał żadnego wpisu."""
+    zrzut = tmp_path / "eliczydlo-20260101T000000Z.db"
+    zrzut.write_bytes(b"atrapa-zrzutu")
+
+    def _przerwane(cfg_arg: Konfiguracja, zrzut_arg: Path, katalog_eksportu=None):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(core_backup, "wyslij_do_celow", _przerwane)
+
+    with pytest.raises(KeyboardInterrupt):
+        uslugi_backup.wyslij(cfg, conn, zrzut, kontekst=kontekst)
+
+    rozpoczete = _wpisy_dziennika(conn, "backup_wyslij_rozpoczeta")
+    assert len(rozpoczete) == 1
+    assert json.loads(rozpoczete[0]["dane_po"])["zrzut"] == zrzut.name
+    assert _wpisy_dziennika(conn, "backup_wyslij") == []
 
 
 def test_wyslij_porazka_zapisuje_nieudana_i_rzuca(

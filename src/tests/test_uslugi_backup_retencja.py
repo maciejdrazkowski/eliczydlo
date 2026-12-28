@@ -87,7 +87,48 @@ def _wpisy_retencji(conn: sqlite3.Connection) -> list[dict]:
     return [json.loads(w[0]) for w in wiersze]
 
 
-# --- dno: nigdy nie zostaje mniej niż MIN_DNI_ZACHOWANYCH dni --------------
+def test_przerwane_kasowanie_zapisuje_liste_przed_unlink_i_skasowane_po_drodze(
+    cfg: Konfiguracja, conn: sqlite3.Connection, kontekst: Kontekst, monkeypatch: pytest.MonkeyPatch
+):
+    """Proces ginie w trakcie kasowania (tu `KeyboardInterrupt` przy drugim `unlink`). Dziennik ma pokazać, co
+    retencja zamierzała usunąć, zanim pierwszy plik zniknął: wpis `backup_retencja_rozpoczeta` z dwiema nazwami.
+    Wpis `backup_retencja` z plikiem skasowanym przed awarią też zostaje. Przed poprawką wpisu rozpoczęcia nie było.
+    Dwa najstarsze zrzuty leżą poza oknem wieku, a pula ma już MIN_DNI_ZACHOWANYCH nowszych dni, więc tylko one idą do kasowania."""
+    nowe = [_podrob_zrzut(cfg, TERAZ - timedelta(days=i)) for i in range(uslugi_backup.MIN_DNI_ZACHOWANYCH)]
+    stary_1 = _podrob_zrzut(cfg, TERAZ - timedelta(days=uslugi_backup.PROG_RETENCJI_DNI + 10))
+    stary_2 = _podrob_zrzut(cfg, TERAZ - timedelta(days=uslugi_backup.PROG_RETENCJI_DNI + 11))
+
+    oryginalny_unlink = Path.unlink
+    wywolania: list[str] = []
+
+    def unlink_z_przerwaniem(self: Path, *args, **kwargs) -> None:
+        wywolania.append(self.name)
+        if len(wywolania) == 2:
+            raise KeyboardInterrupt
+        oryginalny_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", unlink_z_przerwaniem)
+
+    with pytest.raises(KeyboardInterrupt):
+        uslugi_backup.zastosuj_retencje(cfg, conn, kontekst=kontekst, teraz=TERAZ)
+
+    rozpoczete = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'backup_retencja_rozpoczeta'"
+    ).fetchall()
+    assert len(rozpoczete) == 1
+    assert set(json.loads(rozpoczete[0][0])["do_usuniecia"]) == {stary_1.name, stary_2.name}
+    assert _wpisy_retencji(conn) == [
+        {
+            "usuniete": [stary_1.name],
+            "zostalo_dni": uslugi_backup.MIN_DNI_ZACHOWANYCH,
+            "prog_dni": uslugi_backup.PROG_RETENCJI_DNI,
+            "min_dni": uslugi_backup.MIN_DNI_ZACHOWANYCH,
+        }
+    ]
+    assert nowe[0].exists()
+
+
+# --- dno: nigdy nie zostawia mniej niż MIN_DNI_ZACHOWANYCH dni --------------
 
 
 def test_nigdy_nie_zostawia_mniej_niz_minimum_dni(

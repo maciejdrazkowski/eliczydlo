@@ -8,6 +8,7 @@ dostaje jeden test z markerem `rclone_test` (poza domyślnym biegiem, patrz
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import subprocess
 from pathlib import Path
@@ -15,6 +16,8 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.__main__ import main
+from eliczydlo.bledy import BackupError
+from eliczydlo.core import backup as core_backup
 from eliczydlo.core import db
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
@@ -224,6 +227,30 @@ def test_backup_pliki_kopiuje_tez_zalaczniki_gdy_sa(repo, monkeypatch):
     assert ["copy", str(zalaczniki), f"{gniazdo}/zalaczniki"] in [w[1:] for w in wywolania]
     wpisy = _dziennik(repo, "backup_pliki")
     assert '"zalaczniki": 1' in wpisy[0]["dane_po"]
+
+
+def test_niepelna_kopia_plikow_zapisuje_co_juz_wyslano(repo, monkeypatch):
+    """Pierwszy katalog (`biezace`) wysyła się i się weryfikuje, drugi (`eksport`) pada. W dzienniku ma być
+    `backup_pliki.nieudana` z `wyslane_do` obejmującym już wysłany katalog, bo kopia jest w pół drogi. Przed poprawką
+    wpis nie niesieł listy wysłanych katalogów. Wpis rozpoczęcia zapisuje podkatalogi przed pierwszą wysyłką."""
+    wywolania: list[list[str]] = []
+    monkeypatch.setattr(subprocess, "run", _falszywe_rclone(wywolania))
+    prawdziwe = core_backup._rclone_wyslij_i_zweryfikuj
+
+    def wysylka_z_bledem_drugiego(cfg, sciezka, zdalna):
+        if sciezka.name == "eksport":
+            raise BackupError("atrapa: eksport nie wyslany", kod="backup.rclone")
+        return prawdziwe(cfg, sciezka, zdalna)
+
+    monkeypatch.setattr(core_backup, "_rclone_wyslij_i_zweryfikuj", wysylka_z_bledem_drugiego)
+
+    assert _uruchom(repo, "backup", "pliki") == 1
+
+    nieudane = _dziennik(repo, "backup_pliki.nieudana")
+    assert len(nieudane) == 1
+    wyslane_do = json.loads(nieudane[0]["dane_po"])["wyslane_do"]
+    assert len(wyslane_do) == 1 and wyslane_do[0].endswith("/biezace")
+    assert len(_dziennik(repo, "backup_pliki_rozpoczeta")) == 1
 
 
 @pytest.mark.rclone_test
