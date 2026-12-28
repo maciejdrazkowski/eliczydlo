@@ -37,7 +37,7 @@ from decimal import Decimal
 
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
-from eliczydlo.podatki import deklaracja, obliczenia, pit36_roczny, pit36_ulgi, skladki_spoleczne, stawki, straty, wplaty, zaliczki_sposob
+from eliczydlo.podatki import deklaracja, obliczenia, pit36_roczny, pit36_ulgi, skladki_spoleczne, stawki, straty, wplaty
 
 
 @dataclass(frozen=True)
@@ -132,33 +132,6 @@ def wymagaj_bez_ulg(conn: sqlite3.Connection, rok: int) -> None:
             f"{rok} --rodzaj darowizna --id N` (N z `pokaz`).",
             kod="podatki.pit36l_ulgi",
         )
-
-
-def _zaliczka_kwartalna_po_koncu(
-    conn: sqlite3.Connection,
-    rok: int,
-    *,
-    koniec_dzialalnosci: date | None,
-    od_dzialalnosci: date | None,
-) -> Decimal:
-    """Zaliczka za kwartał, którego miesiąc 3 wypada po końcu działalności (art. 44 ust. 3g i 3h ustawy o PIT).
-    Przebieg roczny kończy się przy końcu, więc ta zaliczka nie jest w `wynik_grudzien`, a musi być w należnych,
-    żeby zgadzała się z zapłaconymi (rozliczenie per okres). Poza tym przypadkiem zero."""
-    if koniec_dzialalnosci is None or koniec_dzialalnosci.year != rok:
-        return Decimal("0")
-    miesiac = zaliczki_sposob.miesiac_3_kwartalu(koniec_dzialalnosci)
-    if not deklaracja.kwartal_platny_po_koncu(
-        conn, miesiac, koniec_dzialalnosci, od_dzialalnosci=od_dzialalnosci
-    ):
-        return Decimal("0")
-    wynik = deklaracja.wylicz_miesiac_zaliczki(
-        conn,
-        f"{rok}-01",
-        miesiac,
-        od_dzialalnosci=od_dzialalnosci,
-        koniec_dzialalnosci=koniec_dzialalnosci,
-    )
-    return wynik.zaliczka_biezaca
 
 
 def wylicz(
@@ -331,7 +304,7 @@ def wylicz(
 
     # Suma zaliczek NALEŻNYCH za cały rok (art. 44 ust. 3f ustawy o PIT), nie
     # podatek narastająco: przy miesiącu ze stratą te dwie wielkości różnią się.
-    zaliczki_nalezne_rocznie = wynik_grudzien.zaliczki_nalezne_narastajaco + _zaliczka_kwartalna_po_koncu(
+    zaliczki_nalezne_rocznie = wynik_grudzien.zaliczki_nalezne_narastajaco + deklaracja.zaliczka_kwartalna_po_koncu(
         conn, rok, koniec_dzialalnosci=koniec_dzialalnosci, od_dzialalnosci=od_dzialalnosci
     )
     # Od podatku odejmują się zaliczki FAKTYCZNIE wpłacone, nie należne —

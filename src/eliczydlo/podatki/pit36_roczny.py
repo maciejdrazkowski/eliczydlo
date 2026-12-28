@@ -307,7 +307,9 @@ def wylicz(
 
     # Suma zaliczek NALEŻNYCH za rok (art. 44 ust. 3 pkt 3 ustawy o PIT), nie
     # podatek narastająco: przy miesiącu ze stratą te dwie wielkości różnią się.
-    zaliczki_nalezne_rocznie = wynik_grudzien.zaliczki_nalezne_narastajaco
+    zaliczki_nalezne_rocznie = wynik_grudzien.zaliczki_nalezne_narastajaco + deklaracja.zaliczka_kwartalna_po_koncu(
+        conn, rok, koniec_dzialalnosci=koniec_dzialalnosci, od_dzialalnosci=od_dzialalnosci
+    )
     # Wpłaty do 31.12 tego roku, także po zakończeniu działalności (art. 44 ust. 6 i art. 30c ust. 2 ustawy o PIT).
     zaliczki_zaplacone_rocznie = wplaty.suma_zaplacona_za_okresy_do(
         conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok, do_miesiaca=f"{rok}-12"
