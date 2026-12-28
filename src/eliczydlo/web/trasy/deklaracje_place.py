@@ -21,6 +21,7 @@ from eliczydlo.core.kwoty import formatuj_kwote, kwota_groszy, parsuj_kwote, par
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
+from eliczydlo.uslugi.rezydencja import opis_certyfikatu
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import Wynik, plik_po_operacji, uruchom, uzupelnij
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
@@ -877,7 +878,7 @@ def zapisz_rezydencje_odbiorcy(
             ubezpieczony_id=_numer_albo_brak(ubezpieczony, "osoba z kartoteki"),
             odlacz=_tak_albo_nie(odlacz, "zdjęcie powiązania z kartoteką"),
         )
-        return f"Zapisano rezydencję odbiorcy {wynik.odbiorca}: osoba {wynik.osoba}, kraj {wynik.kraj}."
+        return f"Zapisano rezydencję odbiorcy {wynik.odbiorca}: osoba {wynik.osoba}, kraj {wynik.kraj}, {opis_certyfikatu(wynik)}."
 
     return uruchom(
         request,

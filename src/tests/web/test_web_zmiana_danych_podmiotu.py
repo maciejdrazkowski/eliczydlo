@@ -8,10 +8,15 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
+from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.uslugi import zmiana_danych_podmiotu as uslugi_zmiana
 from tests.web.dane_ekranow import liczba
+from tests.web.narzedzia_html import tekst_widoczny
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 
 TOKEN = "tokenTestowyZmianaDanych01"
@@ -26,13 +31,14 @@ def _zmiana(klient, csrf: str, dzien: str, token: str = TOKEN):
 
 
 @pokrywa_mutacje("zapisz_zmiane_danych_podmiotu")
-def test_zmiana_danych_zostawia_wpis_w_dzienniku(klient, csrf_sesji, baza_ksiegowa):
+def test_zmiana_danych_zostawia_wpis_w_dzienniku(klient, csrf_sesji, baza_ksiegowa, monkeypatch):
+    monkeypatch.setattr(uslugi_zmiana, "_dzis", lambda: date(2027, 3, 4))
     przed = liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ?", OPERACJA)
 
     odp = _zmiana(klient, csrf_sesji, "2027-03-03")
 
     assert odp.status_code == 200
-    assert "Wpisano zmianę danych z dnia 03.03.2027" in odp.text
+    assert "Termin 10.03.2027 jest w skrzynce pracy i na pulpicie." in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ?", OPERACJA) == przed + 1
     # Termin w skrzynce liczy się z dziennika, nie z komunikatu: sprawdzamy datę zapisaną w wpisie.
     dane_po = baza_ksiegowa.execute(
@@ -74,3 +80,31 @@ def test_strona_zmiany_danych_nie_podstawia_dzisiejszej_daty(klient, csrf_sesji)
     tag = odp.text[odp.text.index('<input type="date" id="data_zmiany"'):]
     tag = tag[: tag.index(">") + 1]
     assert "value=" not in tag and "required" in tag, tag
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+def test_zmiana_danych_spolki_cywilnej_mowi_o_nip2_w_karcie_i_w_dzienniku(
+    klient, csrf_sesji, baza_ksiegowa, monkeypatch
+):
+    """Strona spółki cywilnej: karta i jej objaśnienie mówią o zgłoszeniu NIP-2, bez CEIDG, a powód w dzienniku
+    nazywa NIP-2. Przed poprawką karta i powód zawsze mówiły o CEIDG i NIP-8, bo strona miała stały tekst dla każdej formy."""
+    monkeypatch.setattr(uslugi_zmiana, "_dzis", lambda: date(2027, 3, 4))
+
+    strona = klient.get("/centrum/ustawienia-firmy")
+
+    assert strona.status_code == 200, strona.text
+    widoczny = tekst_widoczny(strona.text)
+    assert "Zmiana danych w NIP-2" in widoczny
+    assert "zgłosić NIP-2" in widoczny
+    assert "Zmiana danych w CEIDG i NIP-8" not in widoczny
+    assert "wnioskiem o zmianę wpisu w CEIDG" not in widoczny
+
+    odp = _zmiana(klient, csrf_sesji, "2027-03-03")
+
+    assert odp.status_code == 200, odp.text
+    assert "Termin 10.03.2027 jest w skrzynce pracy i na pulpicie." in odp.text
+    powod = baza_ksiegowa.execute(
+        "SELECT reason FROM dziennik_zdarzen WHERE operacja = ? ORDER BY id DESC LIMIT 1", (OPERACJA,)
+    ).fetchone()[0]
+    assert "NIP-2" in powod
+    assert "CEIDG" not in powod
