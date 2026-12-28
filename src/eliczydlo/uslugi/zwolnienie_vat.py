@@ -384,6 +384,16 @@ _RO_ZYWE_SQL = (
 
 #: Faktura do paragonu (FP) poza sumą tylko wtedy, gdy w miesiącu jej sprzedaży jest żywy raport RO (art. 109 ust. 3d):
 #: paragon już jest w raporcie kasy. Bez raportu w tym miesiącu FP liczy się do sumy. Alias `r` to rejestr sprzedaży.
+#: FP z miesiąca raportu w ocenie raportu, który dopiero ma się zapisać: wyłączone jak przy żywym RO.
+_FP_W_MIESIACU_SQL = "(COALESCE(r.typ_dokumentu, '') = 'FP' AND r.okres = ?)"
+
+
+def _parametry_miesiaca(miesiac_raportu: str | None) -> tuple[str, ...]:
+    """Parametr `_FP_W_MIESIACU_SQL`: dla oceny bez raportu w miesiącu nic nie wyłącza, więc warunek
+    dostaje miesiąc, którego nie ma w rejestrze (pusty napis)."""
+    return (miesiac_raportu if miesiac_raportu is not None else "",)
+
+
 _FP_POZA_SUMA_SQL = (
     "(COALESCE(r.typ_dokumentu, '') = 'FP' AND EXISTS "
     f"(SELECT 1 FROM rejestr_vat_raport_kasy rk WHERE rk.okres = r.okres AND {_RO_ZYWE_SQL}))"
@@ -485,7 +495,9 @@ def _suma_bez_faktury_okresow(conn: sqlite3.Connection, okresy: tuple[str, ...])
     return _suma(_przychody_bez_faktury(conn, okresy=okresy))
 
 
-def _wiersze_roku(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, ...]:
+def _wiersze_roku(
+    conn: sqlite3.Connection, rok: int, *, miesiac_raportu: str | None = None
+) -> tuple[_Wiersz, ...]:
     """Wiersze rejestru sprzedaży roku w kolejności dnia obowiązku VAT.
 
     Dzień liczy `podatki.momenty.data_obowiazku_vat` tak samo jak okres w
@@ -501,8 +513,9 @@ def _wiersze_roku(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, ...]:
         "FROM rejestr_vat_sprzedaz r "
         "JOIN faktura_sprzedazy f ON f.id = r.faktura_sprzedazy_id "
         f"WHERE r.okres LIKE ? AND NOT {_FP_POZA_SUMA_SQL} "
+        f"AND NOT {_FP_W_MIESIACU_SQL} "
         f"AND {rv_model.wylaczenie_dostawy_srodka_sql('r')}",
-        (f"{rok:04d}-%",),
+        (f"{rok:04d}-%", *_parametry_miesiaca(miesiac_raportu)),
     ).fetchall()
     wyniki: list[_Wiersz] = []
     for wiersz in wiersze:
@@ -763,11 +776,11 @@ def _suma_fp(conn: sqlite3.Connection, rok: int) -> Decimal:
     return suma.quantize(_GROSZ)
 
 
-def _rok(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> _Rok:
+def _rok(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, miesiac_raportu: str | None = None) -> _Rok:
     """Limit, wiersze, suma i ocena utraty jednego roku. Rzuca `PodatkiError`,
     gdy moduł stawek roku nie niesie limitu."""
     limit = _limit_w_proporcji(limit_roku(rok), cfg.data_rozpoczecia, rok)
-    wiersze = _wiersze_roku(conn, rok)
+    wiersze = _wiersze_roku(conn, rok, miesiac_raportu=miesiac_raportu)
     przekroczenie = _pierwsze_przekroczenie(wiersze, limit)
     ocena = None
     if przekroczenie is not None:
@@ -1141,7 +1154,10 @@ def odmowa_zw_raportu(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date, 
     nie liczy zwolnienia z art. 113 i nie ma tu czego odmawiać."""
     if podatki_profil.status_vat_biezacy(cfg, conn, dzien) != "zwolniony":
         return None
-    return _odmowa_zw_na_dzien(cfg, conn, dzien, netto, faktura=False)
+    # Raport jeszcze nie jest w bazie: jego miesiąc wyłącza FP z sumy i z utraty, tak jak żywy raport (N1).
+    return _odmowa_zw_na_dzien(
+        cfg, conn, dzien, netto, faktura=False, miesiac_raportu=f"{dzien.year:04d}-{dzien.month:02d}"
+    )
 
 
 def _odmowa_zw_na_dzien(
@@ -1152,6 +1168,7 @@ def _odmowa_zw_na_dzien(
     *,
     faktura: bool,
     dopisek: str = "",
+    miesiac_raportu: str | None = None,
 ) -> str | None:
     """Wspólna ocena odmowy zwolnienia dla dnia `dzien` i netto `netto` (faktura albo raport kasy zw)."""
     if faktura:
@@ -1179,7 +1196,7 @@ def _odmowa_zw_na_dzien(
             f"więc {koniec_bez}"
         )
     try:
-        rok = _rok(cfg, conn, dzien.year)
+        rok = _rok(cfg, conn, dzien.year, miesiac_raportu=miesiac_raportu)
     except PodatkiError as blad:
         if blad.kod != _KOD_BRAK_STAWEK:
             raise
