@@ -1433,6 +1433,87 @@ def test_wpis_punktu_4_sprzed_migracji_blokuje_liczenie_do_ustalenia_cechy(baza)
     assert ponownie.value.kod == "ryczalt.najem_ustalony"
 
 
+def _punkt_4(conn, *, najem: bool | None, korygowany_id: int | None = None, kwota: str = "10000") -> int:
+    return uslugi_ryczalt._wstaw_wiersz(
+        conn,
+        data_wpisu=date(2026, 3, 2),
+        data_uzyskania=date(2026, 3, 2),
+        numer_dowodu="FV/stary",
+        kwota=Decimal(kwota),
+        punkt="4",
+        stawka_procent="8.5",
+        korygowany_id=korygowany_id,
+        zdjeto_z_id=None,
+        podmiot_powiazany=False,
+        najem_prywatny=najem,
+        dane_kontrahenta=uslugi_ryczalt.DaneKontrahenta(None, None, None, None),
+    )
+
+
+def _cecha(conn, id_wiersza: int) -> int | None:
+    return conn.execute("SELECT najem_prywatny FROM ryczalt_przychod WHERE id = ?", (id_wiersza,)).fetchone()[0]
+
+
+def test_cecha_ustalona_na_wpisie_idzie_takze_na_korekte_bez_cechy(baza):
+    cfg, conn = baza
+    pierwotny = _punkt_4(conn, najem=None)
+    korekta = _punkt_4(conn, najem=None, korygowany_id=pierwotny, kwota="-2500")
+    uslugi_ryczalt.ustaw_najem_prywatny(
+        conn, kontekst=kontekst_testowy(), id_wpisu=pierwotny, najem_prywatny=False
+    )
+    assert _cecha(conn, pierwotny) == 0
+    assert _cecha(conn, korekta) == 0
+
+
+def test_cecha_wpisu_idzie_na_korekte_bez_cechy_gdy_wywolano_z_numerem_wpisu(baza):
+    cfg, conn = baza
+    pierwotny = _punkt_4(conn, najem=True)
+    korekta = _punkt_4(conn, najem=None, korygowany_id=pierwotny, kwota="-2500")
+    uslugi_ryczalt.ustaw_najem_prywatny(
+        conn, kontekst=kontekst_testowy(), id_wpisu=pierwotny, najem_prywatny=True
+    )
+    assert _cecha(conn, korekta) == 1
+
+
+def test_cecha_wpisu_idzie_na_korekte_bez_cechy_gdy_wywolano_z_numerem_korekty(baza):
+    cfg, conn = baza
+    pierwotny = _punkt_4(conn, najem=True)
+    korekta = _punkt_4(conn, najem=None, korygowany_id=pierwotny, kwota="-2500")
+    uslugi_ryczalt.ustaw_najem_prywatny(
+        conn, kontekst=kontekst_testowy(), id_wpisu=korekta, najem_prywatny=True
+    )
+    assert _cecha(conn, korekta) == 1
+    assert _cecha(conn, pierwotny) == 1
+
+
+def test_cecha_z_numerem_korekty_odmawia_gdy_wpis_pierwotny_nie_ma_cechy(baza):
+    cfg, conn = baza
+    pierwotny = _punkt_4(conn, najem=None)
+    korekta = _punkt_4(conn, najem=None, korygowany_id=pierwotny, kwota="-2500")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ryczalt.ustaw_najem_prywatny(
+            conn, kontekst=kontekst_testowy(), id_wpisu=korekta, najem_prywatny=True
+        )
+    assert blad.value.kod == "ryczalt.korekta_korekty"
+    assert f"nr {pierwotny}" in str(blad.value)
+    assert _cecha(conn, korekta) is None
+    assert _cecha(conn, pierwotny) is None
+
+
+def test_cecha_inna_niz_korekty_przy_nieustalonym_wpisie_odmawia(baza):
+    # Korekta ma już cechę, wpis pierwotny nie: podana wartość musi się zgadzać z tą cechą.
+    cfg, conn = baza
+    pierwotny = _punkt_4(conn, najem=None)
+    korekta = _punkt_4(conn, najem=True, korygowany_id=pierwotny, kwota="-2500")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ryczalt.ustaw_najem_prywatny(
+            conn, kontekst=kontekst_testowy(), id_wpisu=pierwotny, najem_prywatny=False
+        )
+    assert blad.value.kod == "ryczalt.najem_ustalony"
+    assert _cecha(conn, pierwotny) is None
+    assert _cecha(conn, korekta) == 1
+
+
 def test_roczna_zdrowotna_liczy_wplaty_za_okresy_a_nie_dzien_przelewu(tmp_path):
     # Grudzień 2025 był na liniowym, cały 2026 na ryczałcie, przychód 50 000 zł (poniżej 60 000 zł, 60 %).
     # Dwanaście wpłat po 498,35 zł za miesiące 2026, ostatnia za grudzień zapłacona 20.01.2027. Grudniowa wpłata
