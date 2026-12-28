@@ -15,7 +15,7 @@ from pathlib import Path
 
 import xmlschema
 
-from eliczydlo.core.xsd import _schema
+from eliczydlo.core import xsd as xsd_modul
 from eliczydlo.uslugi.import_historii import FRAZA_POTWIERDZENIA, zatwierdz_faktury_fa3
 from tests.conftest import kontekst_testowy
 from tests.test_import_historii_fa3 import _przetworzony, faktura_xml, faktura_z_ratami_xml
@@ -148,7 +148,7 @@ def test_podglad_bez_odmow_nie_pokazuje_ostrzezenia_o_odmowie(klient, csrf_sesji
 
 def test_podglad_trzech_plikow_kompiluje_schemat_raz(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
     """Partia trzech plików FA(3), jeden błędny: schemat kompilowany raz, a odmowa i wynik jak przy osobnym sprawdzeniu."""
-    _schema.cache_clear()
+    xsd_modul._schema.cache_clear()
     budowy: list[object] = []
     prawdziwy = xmlschema.XMLSchema
 
