@@ -20,6 +20,7 @@ from typing import Literal, NamedTuple
 from eliczydlo.bank import dopasowanie as bank_dopasowanie
 from eliczydlo.bank import reguly as bank_reguly
 from eliczydlo.bank import rozrachunki as bank_rozrachunki
+from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.bank.reguly import PropozycjaWpisu
 from eliczydlo.bledy import BankError, NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
@@ -160,9 +161,37 @@ def _kwota_z_waluta(kwota: Decimal, waluta: str | None) -> str:
 
 
 def _numer_w_opisie(numer: str, opis: str) -> bool:
-    """Czy numer faktury stoi w tytule jako całość: „FV/2026/1” nie łapie się w „FV/2026/12”."""
-    wzorzec = r"(?<![A-Za-z0-9])" + re.escape(numer.strip()) + r"(?![0-9])"
-    return re.search(wzorzec, opis, re.IGNORECASE) is not None
+    """Czy numer faktury stoi w tytule jako całość, po zdjęciu znaczników MT940. Ta sama reguła co przy
+    przypisaniu (`dopasowanie.caly_numer`), więc „FV/2026/1” nie łapie się w „FV/2026/12” ani w „FV/2026/1/A”."""
+    numer = numer.strip()
+    if not numer:
+        return False
+    return bank_dopasowanie.caly_numer(numer.casefold(), bank_dopasowanie.opis_do_szukania(opis).casefold())
+
+
+def _pasuje_do_frazy(fraza: str, numer: str, kontrahent: str) -> bool:
+    """Szukanie po numerze albo nazwie bez względu na wielkość liter, także spoza ASCII. `LIKE` w SQLite tego nie robi,
+    a `%` i `_` w frazie byłyby symbolami wieloznacznymi, więc filtr idzie w Pythonie, przed ucięciem listy."""
+    if not fraza:
+        return True
+    f = fraza.casefold()
+    return f in numer.casefold() or f in kontrahent.casefold()
+
+
+def _kontrahent_rozdzialu(conn: sqlite3.Connection, pozycja_id: int) -> str:
+    """Nazwa kontrahenta z pierwszej faktury, na którą rozdzielono przelew: sprzedaż albo zakup, po kolejności przydziału."""
+    wiersz = conn.execute(
+        "SELECT f.nabywca_nazwa FROM wyciag_pozycja_przypisanie AS a "
+        "JOIN faktura_sprzedazy AS f ON f.id = a.faktura_sprzedazy_id WHERE a.pozycja_id = ? ORDER BY a.id LIMIT 1",
+        (pozycja_id,),
+    ).fetchone()
+    if wiersz is None:
+        wiersz = conn.execute(
+            "SELECT f.sprzedawca_nazwa FROM wyciag_pozycja_przypisanie_zakup AS a "
+            "JOIN faktura_zakupu AS f ON f.id = a.faktura_zakupu_id WHERE a.pozycja_id = ? ORDER BY a.id LIMIT 1",
+            (pozycja_id,),
+        ).fetchone()
+    return str(wiersz[0] or "") if wiersz is not None else ""
 
 
 def _ma_wiersz(conn: sqlite3.Connection, sql: str, pozycja_id: int) -> bool:
@@ -293,12 +322,17 @@ def _wiersz(
         stan: Stan = "przypisany"
         if pozycja_id in z.przydzialy:
             stan_tekst = "Rozdzielono na faktury: " + ", ".join(z.przydzialy[pozycja_id]) + "."
+            kontrahent_faktury = _kontrahent_rozdzialu(conn, pozycja_id)
         elif w["faktura_sprzedazy_id"] is not None:
             numer, kontrahent_faktury = _faktura_sprzedazy(conn, int(w["faktura_sprzedazy_id"]))
             stan_tekst = f"Przypisano do faktury {numer}."
         else:
             numer, kontrahent_faktury = _faktura_zakupu(conn, int(w["faktura_zakupu_id"]))
             stan_tekst = f"Przypisano do faktury {numer}."
+    elif pozycja_id in z.zaliczki:
+        # Czynny ruch zaliczki idzie przed decyzją: księgowanie ruchu nie sprawdza decyzji, a cofnięcie odmawia.
+        stan = "wpis"
+        stan_tekst = "Zwrot albo dopłata zaliczki. Cofniesz to stornem dekretu."
     elif pozycja_id in z.decyzje:
         if z.decyzje[pozycja_id] == "zatwierdzona":
             stan = "wpis"
@@ -306,9 +340,6 @@ def _wiersz(
         else:
             stan = "do_wyjasnienia"
             stan_tekst = "Odrzucono propozycję. Cofnij, żeby wskazać fakturę."
-    elif pozycja_id in z.zaliczki:
-        stan = "wpis"
-        stan_tekst = "Zwrot albo dopłata zaliczki. Cofniesz to stornem dekretu."
     elif pozycja_id in z.nierozliczone:
         stan = "do_wyjasnienia"
         stan_tekst = "Nie ma faktury ani decyzji. Wskaż fakturę albo oznacz przelew jako bez faktury."
@@ -455,21 +486,23 @@ def _kandydaci_sprzedazy(
     if waluta_rachunku != "PLN":
         warunki.append("waluta = ?")
         parametry.append(waluta_rachunku)
-    if fraza:
-        warunki.append("(numer LIKE ? OR nabywca_nazwa LIKE ?)")
-        parametry += [f"%{fraza}%", f"%{fraza}%"]
     wyniki: list[_Rekord] = []
     for f in conn.execute(
         f"SELECT * FROM faktura_sprzedazy WHERE {' AND '.join(warunki)} ORDER BY id", parametry
     ).fetchall():
+        if not _pasuje_do_frazy(fraza, str(f["numer"]), str(f["nabywca_nazwa"] or "")):
+            continue
         korekta = _dec(f["brutto"]) < 0
         waluta = str(f["waluta"] or "PLN")
         if korekta and waluta != "PLN" and not handlowe:
             continue
         reszta, uwaga = bank_rozrachunki.reszta_do_zaplaty(conn, f)
-        if reszta is None and uwaga is None:
+        if uwaga is not None:
+            # Program nie wie, ile pokryła zapłata z innej waluty albo bez kwoty w walucie faktury. Brutto nie jest resztą.
+            reszta = None
+        elif reszta is None:
             continue  # zapłacona, skorygowana do zera albo nadpłacona: nic nie zostało
-        if reszta is not None and reszta == 0:
+        elif reszta == 0:
             continue
         wyniki.append(
             _rekord(
@@ -505,9 +538,6 @@ def _kandydaci_zakupu(
     if waluta_rachunku != "PLN":
         warunki.append("waluta = ?")
         parametry.append(waluta_rachunku)
-    if fraza:
-        warunki.append("(numer_faktury LIKE ? OR sprzedawca_nazwa LIKE ?)")
-        parametry += [f"%{fraza}%", f"%{fraza}%"]
     wyniki: list[_Rekord] = []
     for f in conn.execute(
         f"SELECT * FROM faktura_zakupu WHERE {' AND '.join(warunki)} ORDER BY id", parametry
@@ -516,8 +546,12 @@ def _kandydaci_zakupu(
         waluta = str(f["waluta"] or "PLN")
         if korekta and waluta != "PLN" and not handlowe:
             continue
+        if not _pasuje_do_frazy(fraza, str(f["numer_faktury"] or ""), str(f["sprzedawca_nazwa"] or "")):
+            continue
         faktura_id = int(f["id"])
-        brutto = abs(_dec(f["brutto"]))
+        # Ta sama kwota co w przypisaniu (`rejestr_vat.kwota_wiersza_zakupu`): dla RR po korekcie przed zapłatą to
+        # kwota po korekcie, a nie z wystawienia.
+        brutto = abs(rv_model.kwota_wiersza_zakupu(conn, faktura_id))
         saldo = bank_rozrachunki.saldo_zakupu_do_zaplaty(conn, faktura_id, brutto, waluta).saldo
         if saldo is not None and saldo <= 0:
             continue  # zapłacona w całości albo nadpłacona

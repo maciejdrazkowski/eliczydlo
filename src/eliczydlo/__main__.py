@@ -12102,7 +12102,8 @@ def _polecenie_bank_pozycje(args: argparse.Namespace) -> int:
         cfg, conn, args.okres, kontekst=_kontekst(cfg, "bank pozycje")
     )
     conn.close()
-    print(f"Przelewy za {miesiac.okres}: " + ", ".join(f"{n} {nazwa}" for nazwa, n in miesiac.liczniki))
+    etykiety = {"wszystkie": "wszystkie", "do_wyjasnienia": "do wyjaśnienia", "przypisane": "przypisane"}
+    print(f"Przelewy za {miesiac.okres}: " + ", ".join(f"{n} {etykiety[nazwa]}" for nazwa, n in miesiac.liczniki))
     if miesiac.wczytano_do is not None:
         print(f"Wczytano wyciągi do {miesiac.wczytano_do}.")
     for w in miesiac.wiersze:
@@ -12127,7 +12128,9 @@ def _polecenie_bank_kandydaci(args: argparse.Namespace) -> int:
         return 0
     for k in kandydaci:
         zgodnosc = "kwota zgodna" if k.zgodna_kwota else "kwota inna"
-        print(f"{k.typ} {k.numer} ({k.kontrahent}, {k.data}) — zostało {k.reszta_tekst}, {zgodnosc}")
+        typ = "faktura sprzedaży" if k.typ == "sprzedaz" else "faktura zakupu"
+        zostalo = "" if k.reszta_tekst == "nie wiadomo, ile zostało" else "zostało "
+        print(f"{typ} {k.numer} id={k.faktura_id} ({k.kontrahent}, {k.data}) — {zostalo}{k.reszta_tekst}, {zgodnosc}")
         if k.wymaga_kwoty_waluty:
             print("  przelew z rachunku w złotych: podaj kwotę w walucie faktury")
     return 0

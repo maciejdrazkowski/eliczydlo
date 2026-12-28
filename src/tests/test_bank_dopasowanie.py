@@ -1009,7 +1009,7 @@ def test_zakupy_bez_numeru_w_opisie_nie_sprawdzaja_numeru_kazdej_faktury(conn, m
     conn.commit()
     pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("-1230.00"), opis="PRZELEW BEZ NUMERU")
     wywolania: list[str] = []
-    oryginal = dop._caly_numer
+    oryginal = dop.caly_numer
 
     def _policz(numer: str, opis: str) -> bool:
         # Liczymy tylko numery faktur (`fz/…`), bo NIP dostawcy sprawdza osobna ścieżka i jest wspólny dla wszystkich.
@@ -1017,7 +1017,7 @@ def test_zakupy_bez_numeru_w_opisie_nie_sprawdzaja_numeru_kazdej_faktury(conn, m
             wywolania.append(numer)
         return oryginal(numer, opis)
 
-    monkeypatch.setattr(dop, "_caly_numer", _policz)
+    monkeypatch.setattr(dop, "caly_numer", _policz)
 
     dop.dopasuj_pozycje(conn, pozycja_id)
 
@@ -1089,9 +1089,9 @@ def test_zapytanie_ksef_pobiera_tylko_faktury_wskazane_w_przelewie(conn):
 
 def test_znacznik_podpola_miedzy_cyfra_a_litera_oddziela_numer_faktury(conn):
     # Przykład z recenzji: znacznik ~21 stoi między numerem faktury a następnym słowem, więc numer ma zostać oddzielony.
-    assert "FZ/77/2026 dziekujemy" in dop._opis_do_szukania("~20Zaplata FZ/77/2026~21dziekujemy")
+    assert "FZ/77/2026 dziekujemy" in dop.opis_do_szukania("~20Zaplata FZ/77/2026~21dziekujemy")
     # Znacznik wciśnięty w środek numeru (`1~212`) znika, a numer zostaje cały.
-    assert dop._opis_do_szukania("FV/2026/1~212") == "FV/2026/12"
+    assert dop.opis_do_szukania("FV/2026/1~212") == "FV/2026/12"
 
 
 def test_numer_faktury_za_znacznikiem_podpola_potwierdza_kandydata(conn):
@@ -1150,10 +1150,10 @@ def test_zaplata_rr_bez_wpisu_zapisu_pokazuje_ostrzezenie_z_numerem_rr(cfg_rr, c
 
 
 def test_numer_faktury_dostawcy_stoi_w_opisie_jako_calosc():
-    assert dop._caly_numer("1/12/2026", "zapłata FV 1/12/2026, dziękuję")
-    assert dop._caly_numer("1/12/2026", "FV1/12/2026")
+    assert dop.caly_numer("1/12/2026", "zapłata FV 1/12/2026, dziękuję")
+    assert dop.caly_numer("1/12/2026", "FV1/12/2026")
     for opis in ("FV 11/12/2026", "FV 1/12/20261", "FV 1/12/2026/A", "FV 5/1/12/2026"):
-        assert not dop._caly_numer("1/12/2026", opis), opis
+        assert not dop.caly_numer("1/12/2026", opis), opis
 
 
 def test_dwie_takie_same_operacje_bez_salda_wchodza_obie_a_ponowny_import_nic_nie_dopisuje(conn):

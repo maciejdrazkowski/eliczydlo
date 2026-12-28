@@ -479,7 +479,7 @@ def uwagi_zakupu_przy_rozstrzygnieciu(conn: sqlite3.Connection, pozycja_id: int,
     if pozycja is None or faktura is None:
         return ""
     uwagi = _uwagi_zakupu(
-        conn, faktura, _opis_do_szukania(pozycja["opis"]), date.fromisoformat(pozycja["data_waluty"])
+        conn, faktura, opis_do_szukania(pozycja["opis"]), date.fromisoformat(pozycja["data_waluty"])
     )
     return uwagi.removeprefix("; ")
 
@@ -595,7 +595,7 @@ def _wiele_faktur_ksef_w_przelewie(
     )
 
 
-def _caly_numer(numer: str, opis: str) -> bool:
+def caly_numer(numer: str, opis: str) -> bool:
     """Czy `numer` stoi w opisie jako całość: `1/12/2026` nie jest częścią `11/12/2026` ani `1/12/2026/A`."""
     return (
         re.search(rf"(?<![0-9/])(?<![0-9A-Za-z]-){re.escape(numer)}(?![0-9A-Za-z])(?![/-][0-9A-Za-z])", opis) is not None
@@ -625,7 +625,7 @@ def _zakup_z_przypisanym_numerem(
     zawiera, więc opłacona faktura innego dostawcy o tym samym numerze nie daje fałszywego ostrzeżenia."""
     opis_fold = opis.casefold()
     wyjasniony = numer_kandydata.casefold().strip()
-    if not wyjasniony or not _caly_numer(wyjasniony, opis_fold):
+    if not wyjasniony or not caly_numer(wyjasniony, opis_fold):
         wyjasniony = ""
     # Zapłaty faktur zakupu z wyciągu: przypisania pozycji i przydziały rozdziału.
     przypisane = conn.execute(
@@ -640,7 +640,7 @@ def _zakup_z_przypisanym_numerem(
     for w in przypisane:
         numer = w["numer_faktury"].casefold().strip()
         # Ten sam próg co przy `numer_ok` w `_dopasuj_zakup`: krótki numer trafia w datę albo inny numer.
-        if len(numer) > 3 and numer in opis_fold and _caly_numer(numer, opis_fold) and not _caly_numer(numer, wyjasniony):
+        if len(numer) > 3 and numer in opis_fold and caly_numer(numer, opis_fold) and not caly_numer(numer, wyjasniony):
             return Kandydat(
                 faktura_id=w["id"],
                 typ="zakup",
@@ -720,10 +720,10 @@ def _potwierdzenia_w_opisie(w: sqlite3.Row, opis: str) -> tuple[bool, bool, bool
     # Najpierw zwykłe „czy tekst w opisie”, dopiero potem dokładne sprawdzenie granic: przy wielu kandydatach
     # o tej samej kwocie większość numerów nie występuje w opisie i nie kosztuje to kolejnych wyrażeń regularnych.
     nip = w["sprzedawca_nip"] or ""
-    nip_ok = bool(nip) and nip in opis and _caly_numer(nip, opis)
+    nip_ok = bool(nip) and nip in opis and caly_numer(nip, opis)
     numer = (w["numer_faktury"] or "").casefold().strip()
     # Krótki numer („5”, „12”) trafia w datę albo inny numer, więc sam niczego nie potwierdza.
-    numer_ok = bool(numer) and (nip_ok or len(numer) > 3) and numer in opis_fold and _caly_numer(numer, opis_fold)
+    numer_ok = bool(numer) and (nip_ok or len(numer) > 3) and numer in opis_fold and caly_numer(numer, opis_fold)
     # Numer KSeF w opisie to najsilniejsze potwierdzenie treści:
     # od 2027 r. właśnie on musi być w tytule przelewu za fakturę
     # ustrukturyzowaną (art. 108g ustawy o VAT).
@@ -908,7 +908,7 @@ def powod_braku_waluty(conn: sqlite3.Connection, rachunek_wlasny: str) -> str:
     return ""
 
 
-def _opis_do_szukania(opis: str | None) -> str:
+def opis_do_szukania(opis: str | None) -> str:
     """Tytuł przelewu bez znaczników podpól MT940 (`~20` … `~25`), które przyklejałyby się do numeru.
 
     `~20` i `~21` … `~25` stojące między cyfrą a literą są granicą słów (`…2026~21dziekujemy`), więc zamieniają się
@@ -945,7 +945,7 @@ def dopasuj_pozycje(conn: sqlite3.Connection, pozycja_id: int) -> Kandydat | Non
     waluta = waluta_wyciagu(conn, pozycja["rachunek_wlasny"])
     if waluta is None:
         return None
-    opis = _opis_do_szukania(pozycja["opis"])
+    opis = opis_do_szukania(pozycja["opis"])
     data_waluty = date.fromisoformat(pozycja["data_waluty"])
     if kwota > 0:
         return _dopasuj_sprzedaz(conn, kwota, opis, waluta)
