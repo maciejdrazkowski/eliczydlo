@@ -31,10 +31,12 @@ from eliczydlo.bledy import (
 )
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
+from eliczydlo.core import pliki as core_pliki
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.edeklaracje import bramka
 from eliczydlo.edeklaracje.bramka import DaneAutoryzujace
 from eliczydlo.uslugi import edeklaracje as uslugi_edeklaracje
+from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 _REF = "30bf81ef75d875aed1eaef91a00e38ab"
@@ -898,6 +900,49 @@ def test_skrot_w_rejestrze_z_wyslanych_bajtow_nie_z_dysku(
     assert conn.execute("SELECT sha256_pliku FROM zlozenie").fetchone()[0] == wyslane
 
 
+def test_wpis_zlozenia_uzupelniony_przez_sprawdzenie_po_przerwaniu(
+    tmp_path, conn, plik_xml, produkcja_wlaczona_w_tescie, monkeypatch
+):
+    """Dokument przyjęty, zapis rejestru pada po odpowiedzi urzędu. Wysyłka kończy się błędem, a
+    `sprawdz_status_zeznania` ma uzupełnić wiersz. Wiersz dostaje `zlozono` z wysyłki (2027-04-20 10:30),
+    a nie z chwili sprawdzenia (2027-04-21 09:00), oraz skrót bajtów, które poszły do bramki.
+
+    Przed poprawką wiersza nie ma po sprawdzeniu: `sprawdz_status_zeznania` nic nie dopisuje, więc lista
+    wierszy zlozenie jest pusta, a nie jednoelementowa. Po poprawce: jeden wiersz `przyjete`."""
+    with monkeypatch.context() as zlamany:
+
+        def awaria_rejestru(*_args: object, **_kwargs: object) -> None:
+            raise RuntimeError("zapis rejestru nie powiódł się")
+
+        zlamany.setattr(uslugi_zlozenia, "odnotuj", awaria_rejestru)
+        with pytest.raises(RuntimeError, match="zapis rejestru"):
+            _wyslij(_cfg(tmp_path), conn, plik_xml, _przyjecie(), srodowisko="prod", okres="2026")
+
+    wynik = uslugi_edeklaracje.sprawdz_status_zeznania(
+        conn,
+        _REF,
+        plik_xml,
+        kontekst=kontekst_testowy("test edeklaracje"),
+        srodowisko="prod",
+        okres="2026",
+        teraz=datetime(2027, 4, 21, 9, 0),
+        client=Atrapa((301, "w trakcie"), [(200, "Przetwarzanie zakończone poprawnie", _UPO)]).klient(),
+    )
+
+    assert wynik.odnotowano_zlozenie
+    assert conn.execute(
+        "SELECT rodzaj, okres, zlozono, status, sha256_pliku FROM zlozenie"
+    ).fetchall() == [
+        (
+            "PIT-36L",
+            "2026",
+            "2027-04-20 10:30",
+            "przyjete",
+            hashlib.sha256(plik_xml.read_bytes()).hexdigest(),
+        )
+    ]
+
+
 def test_wynik_z_testu_nie_staje_sie_zlozeniem_nawet_przy_prod_w_argumencie(conn):
     """Zapis złożenia patrzy na środowisko z wyniku bramki."""
     testowy = bramka.WynikBramki(
@@ -915,14 +960,14 @@ def test_wynik_z_testu_nie_staje_sie_zlozeniem_nawet_przy_prod_w_argumencie(conn
 def test_galaz_produkcyjna_blad_zapisu_upo_dalej_tworzy_wpis_zlozenia(
     tmp_path, conn, plik_xml, produkcja_wlaczona_w_tescie, monkeypatch
 ):
-    prawdziwy = Path.write_bytes
+    prawdziwy = core_pliki.zapisz_atomowo
 
-    def pelny_dysk(self: Path, dane: bytes) -> int:
-        if "-UPO-" in self.name:
+    def pelny_dysk(sciezka: Path, bajty: bytes, **kwargs: object) -> None:
+        if "-UPO-" in sciezka.name:
             raise OSError(28, "No space left on device")
-        return prawdziwy(self, dane)
+        prawdziwy(sciezka, bajty, **kwargs)
 
-    monkeypatch.setattr(Path, "write_bytes", pelny_dysk)
+    monkeypatch.setattr(uslugi_edeklaracje, "zapisz_atomowo", pelny_dysk)
     wynik = _wyslij(_cfg(tmp_path), conn, plik_xml, _przyjecie(), srodowisko="prod", okres="2026")
 
     assert wynik.odnotowano_zlozenie and wynik.blad_zapisu_upo is not None
