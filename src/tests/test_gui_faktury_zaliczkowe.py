@@ -855,3 +855,48 @@ def test_wybor_z_listy_innego_rodzaju_blokuje_wysylke_w_oknie(qtbot, watek_gotow
     ekran._wystaw()
     assert len(zapadka_okien_bledu.statyczne) == 1
     assert ekran._zlecenie is None
+
+
+def test_wybor_zastepowanej_przezywa_odswiezenie_listy(qtbot, watek_gotowy, zapadka_okien_bledu, tmp_path):
+    """Odświeżenie listy (po powrocie na ekran albo po innym zleceniu) nie zeruje wyboru. Ręcznie: wybrana odrzucona
+    ZAL, po odświeżeniu nadal wybrana. Przed poprawką `_pokaz_odrzucone` czyścił obie listy, więc wybór wracał do
+    „Nie zastępuje żadnej”."""
+    cfg, watek = watek_gotowy
+    id_zal = _odrzucona_w_bazie(tmp_path / "test.db", seria="ZAL", numer="ZAL/2026/1")
+    ekran = _ekran(qtbot, cfg, watek)
+    odpowiedzi: list[bool] = []
+    oryginal = ekran._pokaz_odrzucone
+
+    def zapamietaj(odrzucone) -> None:
+        oryginal(odrzucone)
+        odpowiedzi.append(True)
+
+    ekran._pokaz_odrzucone = zapamietaj
+    ekran.show()
+    qtbot.waitUntil(lambda: len(odpowiedzi) == 1, timeout=5000)
+    ekran._zastepuje_zal.setCurrentIndex(ekran._zastepuje_zal.findData(id_zal))
+
+    ekran._odswiez_zaliczki()
+    qtbot.waitUntil(lambda: len(odpowiedzi) == 2, timeout=5000)
+
+    assert ekran._zastepuje_zal.currentData() == id_zal
+    assert not zapadka_okien_bledu
+
+
+def test_po_wystawieniu_wybor_i_potwierdzenie_daty_sie_czyszcza(qtbot, watek_gotowy, zapadka_okien_bledu):
+    """Po wystawieniu formularz jest pusty: zastępowana i potwierdzenie innej daty wracają do stanu domyślnego,
+    żeby nie przeszły na następny dokument. Ręcznie: wybór i zaznaczone potwierdzenie przed czyszczeniem,
+    po czyszczeniu „Nie zastępuje żadnej” i pole odznaczone."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran._pokaz_odrzucone(
+        [SimpleNamespace(faktura_id=9, numer="ZAL/2026/2", nabywca_nazwa="N", brutto="123.00", seria="ZAL", do_zalatwienia=True)]
+    )
+    ekran._zastepuje_zal.setCurrentIndex(ekran._zastepuje_zal.findData(9))
+    ekran._potwierdzam_zmiane_daty.setChecked(True)
+
+    ekran._wyczysc_dane()
+
+    assert ekran._zastepuje_zal.currentData() is None
+    assert not ekran._potwierdzam_zmiane_daty.isChecked()
+    assert not zapadka_okien_bledu
