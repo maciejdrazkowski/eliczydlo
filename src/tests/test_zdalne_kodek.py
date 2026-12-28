@@ -1123,6 +1123,18 @@ def test_odtworzony_wyjatek_o_innej_tresci_niz_oryginal_to_odmowa_zdalna():
 # Rozstrzygnięcie: wyjątki httpx z samego typu i komunikatu
 # ---------------------------------------------------------------------------
 
+def test_odmowa_zapisu_sytuacji_wraca_jako_ta_sama_klasa_z_kodem():
+    """Odmowy zapisu sytuacji (`sytuacje.ktos_zdecydowal` i inne) są `BladProgramuError`, nie ogólną odmową zdalną:
+    okno i serwer pokazują ten sam komunikat i odczytują ten sam kod."""
+    from eliczydlo.bledy import BladProgramuError
+
+    odtworzony = _wokol(BladProgramuError("Ktoś już zapisał decyzję w tej sprawie.", kod="sytuacje.ktos_zdecydowal"))
+
+    assert type(odtworzony) is BladProgramuError
+    assert str(odtworzony) == "Ktoś już zapisał decyzję w tej sprawie."
+    assert odtworzony.kod == "sytuacje.ktos_zdecydowal"
+
+
 def test_odmowa_waluty_zakupu_dociera_do_okna_z_polem_i_komunikatem():
     """Okno pokazuje odmowę dekretu w walucie obcej tak samo jak odmowę formularza:
     klasa wraca z polem `waluta` i komunikatem, a nie jako ogólna odmowa zdalna."""

@@ -1218,7 +1218,7 @@ def test_skladka_zus_na_stronie_wymaga_kwoty_zdrowotnej_i_zapisuje_tylko_ja(klie
     assert baza_ksiegowa.execute("SELECT count(*) FROM wplata").fetchone()[0] == 0
     assert baza_ksiegowa.execute("SELECT count(*) FROM bank_propozycja_decyzja").fetchone()[0] == 0
 
-    # Uwaga 3 (MEDIUM): poprawione wysłanie idzie TYM SAMYM tokenem, bo odmowa domeny
+    # Poprawione wysłanie idzie TYM SAMYM tokenem, bo odmowa domeny
     # zwalnia token. Trzecie wysłanie po sukcesie to powtórka, a nie druga wpłata.
     odp = klient.post(
         "/bank/propozycja-zatwierdz",
@@ -2130,7 +2130,7 @@ def test_kandydat_z_przejrzenia_podaje_id_faktury(klient, csrf_sesji, ustawienia
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_strona_banku_ma_formularze_rozdzialu_i_rozrachunkow(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    """Uwaga 14 recenzji W53: trasy rozdziału, cofnięcia przypisania, rozliczenia rozrachunku i cofnięcia rozliczenia
+    """Trasy rozdziału, cofnięcia przypisania, rozliczenia rozrachunku i cofnięcia rozliczenia
     mają formularze na stronie banku. Bez formularzy te adresy nie występują w HTML i asercje nie przechodzą.
     Rozliczenia są tylko w księgach handlowych, a spółka je prowadzi.
     """
@@ -2147,7 +2147,7 @@ def test_strona_banku_ma_formularze_rozdzialu_i_rozrachunkow(klient, csrf_sesji,
 @pokrywa_mutacje("rozlicz_rozrachunek")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_odmowa_rozliczenia_zwalnia_token_i_poprawka_przechodzi(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    """Uwaga 15 recenzji W53: odmowa „rozlicz rozrachunek” (zapis, którego nie ma) nic nie zapisuje, więc poprawione
+    """Odmowa „rozlicz rozrachunek” (zapis, którego nie ma) nic nie zapisuje, więc poprawione
     wysłanie tym samym tokenem ma się wykonać. Przed poprawką token zostawał zamknięty i poprawka dostawała starą odmowę."""
     from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 
@@ -2182,7 +2182,7 @@ def test_odmowa_rozliczenia_zwalnia_token_i_poprawka_przechodzi(klient, csrf_ses
 @pokrywa_mutacje("cofnij_rozliczenie")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_odmowa_cofniecia_rozliczenia_zwalnia_token_i_poprawka_przechodzi(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    """Uwaga 15 recenzji W53: odmowa „cofnij rozliczenie” (numer, którego nie ma) nic nie zdejmuje, więc poprawione
+    """Odmowa „cofnij rozliczenie” (numer, którego nie ma) nic nie zdejmuje, więc poprawione
     wysłanie tym samym tokenem ma się wykonać i cofnąć rozliczenie."""
     from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 
