@@ -3493,6 +3493,33 @@ def test_wycofanie_dowodu_po_wysylce_bez_upo_mowi_o_korekcie(cfg_i_baza):
     assert komunikat.endswith("program jej nie wysyła.")
 
 
+def test_zapis_dowodu_eksport_po_terminie_wskazuje_okres_korekty_a_nie_zlozony_okres_wysylki(cfg_i_baza):
+    # Eksport 2000 zł z 15.09.2026 idzie ze stawką krajową do 10/2026 (460 zł). JPK za 10/2026 i za 12/2026 są złożone.
+    # Dowód 1.12.2026 przyszedł po terminie, więc JPK za 10/2026 się nie zmienia, a korekta na 0 % wraca do 12/2026.
+    # Zdanie ma wskazać 12/2026 i nie może wskazywać 10/2026, bo tam nic się nie zmienia. Przed poprawką porównanie
+    # z pustym stanem przed pierwszym dowodem zaliczało 10/2026 jako zmienione.
+    _cfg, conn = cfg_i_baza
+    faktura = _faktura(conn, 3, data="2026-09-15", nabywca_nip="123456789", kod="US", pozycje=(("0 EX", "2000.00"),))
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23", cena="netto")
+    _zloz_jpk_v7m_recznie(conn, "2026-10", "2026-11-20")
+    _zloz_jpk_v7m_recznie(conn, "2026-12", "2027-01-20")
+
+    id_dowodu, zdanie = uslugi_towary_ue.zapisz_dowod(
+        conn,
+        kontekst=kontekst_testowy(),
+        faktura_sprzedazy_id=faktura,
+        rodzaj="EKS",
+        data_otrzymania="2026-12-01",
+        dokument="MRN 26PL1",
+        dzisiaj=date(2026, 12, 1),
+    )
+
+    assert id_dowodu > 0
+    assert zdanie is not None
+    assert "Za 2026-12 złożono już VAT-UE albo JPK" in zdanie
+    assert "2026-10" not in zdanie
+
+
 def test_zapis_dowodu_po_wysylce_odrzuconej_nie_mowi_o_korekcie(cfg_i_baza):
     # Odrzucony plik nie jest w urzędzie, więc dowód z 20.10 nie zmienia złożonego pliku: zdania o korekcie nie ma.
     _cfg, conn = cfg_i_baza
