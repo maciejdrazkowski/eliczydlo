@@ -198,6 +198,14 @@ class EkranIleOdlozyc(QWidget):
             return None
         return okres
 
+    def ustaw_okres(self, okres: str) -> None:
+        """Miesiąc z nagłówka programu wchodzi do pola okresu. Nic nie czyta: odczyt zleca `odswiez`."""
+        self._pole_okres.setText(okres)
+
+    def odswiez(self) -> None:
+        if self._pole_okres.text().strip():
+            self._pokaz()
+
     def _pokaz(self) -> None:
         okres = self._okres()
         if okres is None:
