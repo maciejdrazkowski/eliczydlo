@@ -792,7 +792,8 @@ class OstrzezenieZaplaty:
     """Jedno ostrzeżenie PRZED zapłatą nieopłaconej faktury zakupu:
     `spoza_wykazu` — najświeższe sprawdzenie rachunku w wykazie MF dało
     wynik odmowny; `inny_rachunek` — rachunek z dokumentu faktury różni
-    się od rachunków, na które płacono temu samemu sprzedawcy wcześniej.
+    się od rachunków, na które płacono temu samemu sprzedawcy wcześniej;
+    `brak_xml` — plik XML faktury nie istnieje albo nie daje się odczytać, więc rachunku nie wiadomo (`rachunek` puste).
     Ostrzeżenie, nie blokada: sprzedawca może mieć nowy rachunek albo
     kilka rachunków, rozstrzyga człowiek."""
 
@@ -816,6 +817,10 @@ OKNO_ZAKUPOW_MIESIACE = 12
 
 _GROSZ = Decimal("0.01")
 
+#: Kod odmowy, gdy ścieżka XML faktury zakupu jest w bazie, a pliku nie da się odczytać.
+KOD_BRAK_XML_ZAKUPU = "zakup.brak_xml"
+
+
 def rachunki_faktury_zakupu(
     conn: sqlite3.Connection, faktura_zakupu_id: int
 ) -> tuple[str, ...]:
@@ -825,7 +830,8 @@ def rachunki_faktury_zakupu(
     .rachunek_znormalizowany). Schemat FA dopuszcza do stu rachunków,
     a wersje schematu różnią się przestrzenią nazw, więc czytanie po
     nazwach lokalnych. Faktura bez pliku XML albo bez elementu
-    `Platnosc` daje pustą krotkę: brak wiedzy, nigdy zgadywanie."""
+    `Platnosc` daje pustą krotkę. Ścieżka ustawiona w bazie, a pliku bez odczytu, rzuca `NieprawidloweDaneError`
+    z kodem `KOD_BRAK_XML_ZAKUPU`: brak wiedzy, nigdy zgadywanie."""
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute(
         "SELECT sciezka_xml FROM faktura_zakupu WHERE id = ?",
@@ -838,8 +844,12 @@ def rachunki_faktury_zakupu(
     parser = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False)
     try:
         drzewo = etree.parse(str(wiersz["sciezka_xml"]), parser)
-    except (OSError, etree.XMLSyntaxError):
-        return ()
+    except (OSError, etree.XMLSyntaxError) as blad:
+        # Ścieżka jest w bazie, więc brak pliku albo uszkodzony XML to brak dokumentu, a nie faktura bez rachunku.
+        raise NieprawidloweDaneError(
+            f"Nie da się odczytać pliku XML faktury zakupu id={faktura_zakupu_id}: {blad}",
+            kod=KOD_BRAK_XML_ZAKUPU,
+        ) from blad
     rachunki = []
     for element in drzewo.findall(
         ".//{*}Platnosc/{*}RachunekBankowy/{*}NrRB"
@@ -912,7 +922,12 @@ def _rachunki_poprzedniej_platnosci(
             znane.add(_znormalizuj(w["kontrahent_rachunek"] or ""))
     znane.discard("")
     for faktura_id in sorted(faktury - z_rachunkiem_z_wyciagu):
-        znane.update(rachunki_faktury_zakupu(conn, faktura_id))
+        try:
+            znane.update(rachunki_faktury_zakupu(conn, faktura_id))
+        except NieprawidloweDaneError as blad:
+            # Faktura bez czytelnego XML nie wnosi rachunku z dokumentu, pomijamy ją bez zgadywania.
+            if blad.kod != KOD_BRAK_XML_ZAKUPU:
+                raise
     return frozenset(znane)
 
 
@@ -971,7 +986,25 @@ def ostrzezenia_przed_zaplata_zakupow(
     # bez tego każda faktura z tym samym NIP czytałaby pliki od nowa.
     poprzednie_rachunki: dict[str, frozenset[str]] = {}
     for f in nieoplacone:
-        for rachunek in rachunki_faktury_zakupu(conn, f["id"]):
+        try:
+            rachunki = rachunki_faktury_zakupu(conn, f["id"])
+        except NieprawidloweDaneError as blad:
+            if blad.kod != KOD_BRAK_XML_ZAKUPU:
+                raise
+            ostrzezenia.append(
+                OstrzezenieZaplaty(
+                    rodzaj="brak_xml",
+                    faktura_zakupu_id=f["id"],
+                    numer_faktury=f["numer_faktury"],
+                    sprzedawca_nip=f["sprzedawca_nip"],
+                    sprzedawca_nazwa=f["sprzedawca_nazwa"] or "",
+                    brutto=rv_model.brutto_nalezne_zakupu(conn, f["id"]),
+                    waluta=f["waluta"],
+                    rachunek="",
+                )
+            )
+            continue
+        for rachunek in rachunki:
             sprawdzenie = _najnowsze_sprawdzenie(conn, f["sprzedawca_nip"], rachunek)
             if sprawdzenie is not None and sprawdzenie["przypisany"] == 0:
                 ostrzezenia.append(

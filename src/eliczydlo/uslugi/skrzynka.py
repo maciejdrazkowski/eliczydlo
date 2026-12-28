@@ -314,6 +314,11 @@ POWOD_KOREKTA_NIESPRAWDZONA = (
     "nie została policzona, bo termin faktury zakupu jest w XML na serwerze, a ten odczyt idzie z kopii ksiąg. "
     "Korektę pokaże skrzynka czytana z serwera, czyli okno połączone z serwerem."
 )
+#: Powód w `bledy_zrodel` dla zapłat zakupów na kopii: rachunki dostawców są w XML faktur na serwerze.
+POWOD_ZAPLATY_BEZ_XML_NA_KOPII = (
+    "nie zostały sprawdzone, bo rachunki dostawców są w XML faktur zakupu na serwerze, a ten odczyt idzie z kopii ksiąg. "
+    "Sprawdzi je skrzynka czytana z serwera, czyli okno połączone z serwerem."
+)
 
 
 def _termin_tekst(termin: date, dzisiaj: date) -> str:
@@ -5732,7 +5737,7 @@ def _pozycje_bialej_listy(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ..
 
 
 def _pozycje_zaplat_zakupow(
-    conn: sqlite3.Connection, dzisiaj: date
+    conn: sqlite3.Connection, dzisiaj: date, *, z_kopii: bool, bledy: list[tuple[str, str]]
 ) -> tuple[PozycjaSkrzynki, ...]:
     """Ostrzeżenia PRZED zapłatą faktur zakupu (usługa
     `uslugi.kontrahenci.ostrzezenia_przed_zaplata_zakupow`): rachunek
@@ -5743,9 +5748,40 @@ def _pozycje_zaplat_zakupow(
     karta nie zna progu — próg kosztu z art. 22p ma swoją kartę
     (`_pozycje_bialej_listy`) dla faktury bez POTWIERDZENIA; ta mówi
     wprost, że sprawdzenie dało wynik ODMOWNY albo że rachunek się
-    zmienił."""
+    zmienił.
+
+    Faktura, której XML nie istnieje albo nie daje się odczytać (`brak_xml`), dostaje kartę. Na kopii, bez XML na
+    serwerze, karty nie ma: jeden wpis trafia do `bledy` jako niesprawdzone źródło."""
     pozycje: list[PozycjaSkrzynki] = []
+    brak_xml_na_kopii = False
     for o in uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn, dzisiaj):
+        if o.rodzaj == "brak_xml":
+            if z_kopii:
+                brak_xml_na_kopii = True
+                continue
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"kontrola:zaplata-brak-xml:{o.faktura_zakupu_id}",
+                    kategoria="Do decyzji",
+                    waga="Wysoki",
+                    tytul="Nie da się odczytać XML faktury zakupu, więc rachunku dostawcy nie widać",
+                    zdanie=(
+                        f"Faktura zakupu {o.numer_faktury} ({o.sprzedawca_nazwa}, "
+                        f"NIP {o.sprzedawca_nip}, {_kwota_z_waluty(o.brutto, o.waluta)} brutto) jest "
+                        "nieopłacona, a jej plik XML nie istnieje albo nie daje się odczytać. Bez niego program "
+                        "nie zna rachunku sprzedawcy i nie sprawdzi go w wykazie przed zapłatą."
+                    ),
+                    termin=None,
+                    termin_tekst="",
+                    zrodlo="Zapłaty zakupów",
+                    cel_nawigacji="Faktury zakupu",
+                    naprawa=(
+                        "Przywróć plik XML faktury zakupu pod ścieżką zapisaną w bazie, "
+                        "potem sprawdź rachunek dostawcy w wykazie MF."
+                    ),
+                )
+            )
+            continue
         wspolne = (
             f"Faktura zakupu {o.numer_faktury} ({o.sprzedawca_nazwa}, "
             f"NIP {o.sprzedawca_nip}, {_kwota_z_waluty(o.brutto, o.waluta)} brutto) jest "
@@ -5809,6 +5845,8 @@ def _pozycje_zaplat_zakupow(
                     ),
                 )
             )
+    if brak_xml_na_kopii:
+        bledy.append(("Zapłaty zakupów", POWOD_ZAPLATY_BEZ_XML_NA_KOPII))
     return tuple(pozycje)
 
 
@@ -7390,8 +7428,8 @@ def skrzynka_pracy(
     `certyfikat_sprawdzony=False` to liczenie na kopii bez połączenia z serwerem: certyfikat KSeF
     leży w sekretach serwera, więc źródło „Certyfikat KSeF” się nie liczy, a jego brak trafia do
     `bledy_zrodel` z powodem. Nie ma wtedy ani pozycji certyfikatu, ani zapewnienia, że go nie ma.
-    Ta sama kopia nie ma XML faktur zakupu, więc korekta art. 89b też nie jest liczona i trafia do
-    `bledy_zrodel` jako niepoliczona, a nie znika po cichu.
+    Ta sama kopia nie ma XML faktur zakupu, więc korekta art. 89b i rachunki zapłat zakupów z brakiem XML też nie są
+    liczone i trafiają do `bledy_zrodel` jako niepoliczone, a nie znikają po cichu.
 
     Awaria pojedynczego źródła zostaje w `bledy_zrodel` i nie przerywa
     pozostałych — patrz docstring modułu."""
@@ -7439,7 +7477,10 @@ def skrzynka_pracy(
         ("Faktury zw po utracie", lambda: _pozycje_zw_po_utracie(cfg, conn, rok)),
         ("KSeF od 2027", lambda: _pozycje_zmian_ksef(conn, dzisiaj)),
         ("Biała lista", lambda: _pozycje_bialej_listy(conn)),
-        ("Zapłaty zakupów", lambda: _pozycje_zaplat_zakupow(conn, dzisiaj)),
+        (
+            "Zapłaty zakupów",
+            lambda: _pozycje_zaplat_zakupow(conn, dzisiaj, z_kopii=not certyfikat_sprawdzony, bledy=bledy),
+        ),
         ("Kursy zakupu", lambda: _pozycje_kursow_zakupu(conn)),
         ("Kursy sprzedaży", lambda: _pozycje_kursow_sprzedazy(conn)),
         ("Środki trwałe", lambda: _pozycje_srodkow_do_przyjecia(conn)),
