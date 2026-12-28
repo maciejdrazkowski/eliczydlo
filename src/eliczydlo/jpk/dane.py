@@ -1238,7 +1238,15 @@ def _zbierz(
     # obowiązku, albo ze stawką krajową w późniejszym okresie, albo wcale, gdy dowodu i stawki brak.
     wdt_przemieszczen, odmowy_przemieszczen = rv_nabycie.wywoz_przemieszczen_do_okresu(conn, okres)
     odmowy_pozycji = (*odmowy_pozycji, *odmowy_przemieszczen)
-    uwagi_pozycji = rv_nabycie.uwagi_przemieszczen_do_okresu(conn, okres)
+    # Nieznana metoda JPK przy WDT z przemieszczenia odmawia pozycji, a nie całego okresu: taka odmowa idzie na listę
+    # odmów, jak w `wywoz_przemieszczen_do_okresu`, a pozostałe uwagi okresu zostają.
+    try:
+        uwagi_pozycji = rv_nabycie.uwagi_przemieszczen_do_okresu(conn, okres)
+    except NieprawidloweDaneError as blad:
+        if blad.kod != "rejestr_vat.metoda_jpk_nieznana":
+            raise
+        odmowy_pozycji = (*odmowy_pozycji, str(blad))
+        uwagi_pozycji = ()
     wnt_przemieszczen = [
         (p, {"k_23": _dec(p["k_23"]), "k_24": _dec(p["k_24"])})
         for p in conn.execute(
