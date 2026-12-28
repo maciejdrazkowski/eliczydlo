@@ -314,7 +314,7 @@ _PODATKI_POZA_BRAMA: frozenset[str] = frozenset(
     {
         "reguly", "gotowosc", "wplata", "urzady", "ile-odlozyc", "qr-przelew", "zawieszenie",
         "podstawa-etatu", "podstawa-etatu-zamknij", "postepowanie", "decyzja", "zwiazek-zakupu",
-        "rachunek-vat",
+        "rachunek-vat", "vat-kasowy",
     }
 )
 
