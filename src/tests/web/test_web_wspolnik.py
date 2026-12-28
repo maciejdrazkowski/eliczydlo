@@ -373,6 +373,36 @@ def test_usuniecie_okresu_na_stronie_kasuje_wpis_bez_zgloszenia(klient, csrf_ses
     ).fetchone()[0] == 1
 
 
+def test_popraw_bez_daty_i_bez_okres_trwa_odmawia_400_przed_zapisem(klient, csrf_sesji, baza_ksiegowa):
+    """Puste wykreślenie bez zaznaczenia „okres trwa” to 400 przed zapisem: pusta data nie może po cichu otwierać
+    okresu. Data razem z zaznaczeniem też odmawia, bo nie wiadomo, które z dwóch obowiązuje."""
+    _wlasciciel_z_jdg(baza_ksiegowa)
+    _post(klient, csrf_sesji, "/podatki/wspolnik/okres", obowiazuje_od="2027-03-01", obowiazuje_do="")
+    numer = baza_ksiegowa.execute("SELECT id FROM okres_wspolnika").fetchone()[0]
+
+    bez_zaznaczenia = _post(
+        klient, csrf_sesji, "/podatki/wspolnik/popraw", token=TOKEN_2,
+        okres_id=str(numer), obowiazuje_od="2027-04-01", obowiazuje_do="",
+    )
+    assert bez_zaznaczenia.status_code == 400
+    oba = _post(
+        klient, csrf_sesji, "/podatki/wspolnik/popraw", token=TOKEN_2,
+        okres_id=str(numer), obowiazuje_od="2027-04-01", obowiazuje_do="2027-06-30", okres_trwa="1",
+    )
+    assert oba.status_code == 400
+    wiersz = baza_ksiegowa.execute("SELECT obowiazuje_od, obowiazuje_do FROM okres_wspolnika").fetchone()
+    assert (wiersz[0], wiersz[1]) == ("2027-03-01", None)
+
+    odp = _post(
+        klient, csrf_sesji, "/podatki/wspolnik/popraw", token=TOKEN_2,
+        okres_id=str(numer), obowiazuje_od="2027-04-01", obowiazuje_do="", okres_trwa="1",
+    )
+    assert odp.status_code == 200
+    assert "Poprawiono okres wspólnika nr" in tekst_strony(odp)
+    wiersz = baza_ksiegowa.execute("SELECT obowiazuje_od, obowiazuje_do FROM okres_wspolnika").fetchone()
+    assert (wiersz[0], wiersz[1]) == ("2027-04-01", None)
+
+
 # --- R210#2 (r5): wybór wspólnika w formularzu zgłoszeń ZUS na kartotece, nie na stronie Podatki ---
 
 
