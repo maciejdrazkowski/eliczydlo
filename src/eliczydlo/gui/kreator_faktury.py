@@ -929,13 +929,18 @@ class KreatorFakturyDialog(QDialog):
 
     def _pokaz_odpiecie(self, wynik) -> None:
         self._ustaw_zajety(False)
+        # Szkic nie jest czytany ponownie: wpisane w formularzu pola zostają takie, jakie są.
+        self._przycisk_odepnij.setVisible(False)
+        self._banner_wznowienie.setText(
+            f"WZNOWIENIE: istnieje przerwana faktura {wynik.szkic_numer} — poprzednia próba "
+            "wystawienia nie została dokończona. Numer zostanie zachowany, gdy wystawisz fakturę teraz."
+        )
         QMessageBox.information(
             self,
             "Odpięto od szkicu",
             f"Szkic {wynik.szkic_numer} nie zastępuje już faktury {wynik.odpieta_od_numeru}. "
             "Numer zostaje. Wystaw fakturę teraz, a program dokończy szkic.",
         )
-        self._kontekst.wyslij(self._watek, _POL_SZKIC, polecenia.pobierz_szkic_do_wznowienia, self._rok)
 
     # --- wznowienie szkicu ---
 
