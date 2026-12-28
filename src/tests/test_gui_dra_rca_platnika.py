@@ -178,7 +178,6 @@ def test_data_zlozenia_i_identyfikator_nie_przechodza_do_nowego_pliku(
 ):
     # Data złożenia i identyfikator DRA są wpisywane przez człowieka dla konkretnego złożenia. Świeży panel ich nie
     # podpowiada, a zapisany nowy plik ani wyczyszczenie panelu nie zostawiają poprzednich wartości.
-    # Dziś: pole daty startuje od dzisiejszej daty, a po zapisie nowego pliku zostają stare wartości.
     _cfg_, watek, ekran, _ = _ekran(qtbot, tmp_path, pomost_zadan)
     zamknij_watek.append(watek)
     panel = ekran.panel_dra_rca
@@ -204,7 +203,6 @@ def test_zmiana_pracownika_czysci_odpowiedzi_zasilku_poprzedniej_osoby(
     qtbot, tmp_path, pomost_zadan, zamknij_watek
 ):
     # Czas pracy i pozostałe odpowiedzi zasiłku dotyczą jednej osoby, więc po zmianie pracownika nie mogą zostać.
-    # Dziś: po zmianie czyści się tylko podstawa przejęta, a czas pracy pierwszej osoby zostaje na formularzu.
     _cfg_, watek, ekran, _ = _ekran(qtbot, tmp_path, pomost_zadan, platnik_21=True)
     zamknij_watek.append(watek)
     panel = ekran.panel_dra_rca

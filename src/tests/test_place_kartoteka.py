@@ -901,7 +901,6 @@ def test_student_od_dnia_26_urodzin_to_odmowa(conn, kontekst, tmp_path):
 def test_student_urodzony_przed_1999_dostaje_zdanie_o_wieku_a_nie_o_braku_przepisow(conn, kontekst, tmp_path):
     # Student z 1990-01-01 ma 26 lat od 2016 r., więc umowa z 2026 r. go nie obejmuje. Regułę wieku czyta się na początek
     # umowy: przed 1999 r. reguły w rejestrze nie ma, a odmowa ma mówić o wieku, nie o braku przepisów na datę urodzenia.
-    # Dziś: odmowa o braku reguły na 1990-01-01.
     cfg = _cfg(tmp_path)
     przed = _stan(conn)
     with pytest.raises(NieprawidloweDaneError, match="ma już 26 lat"):

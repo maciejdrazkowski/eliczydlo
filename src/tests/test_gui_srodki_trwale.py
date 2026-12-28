@@ -273,7 +273,6 @@ def test_przyjecie_srodka_trwalego_z_ekranu(qtbot, tmp_path, watek_gotowy, pomos
 
 def test_przyjecie_bez_wyboru_daty_nie_podstawia_dzisiejszej(qtbot):
     # Data przyjęcia startuje pusta: bez wyboru zwrot to None i „Przyjmij do ewidencji” jest wyłączone.
-    # Dziś: pole pokazuje dzisiejszą datę, zwrot to ta data, a przycisk jest włączony.
     dialog = dialogi_modul.PrzyjmijSrodekDialog()
     qtbot.addWidget(dialog)
     przycisk = dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Ok)
@@ -287,7 +286,6 @@ def test_przyjecie_bez_wyboru_daty_nie_podstawia_dzisiejszej(qtbot):
 
 def test_zbycie_bez_wyboru_daty_nie_potwierdza(qtbot):
     # Data zbycia startuje pusta: „Zbądź składnik” jest wyłączone, aż właściciel wybierze datę.
-    # Dziś: pole pokazuje dzisiejszą datę i przycisk jest włączony od razu.
     wiersz = WierszSrodkaTrwalego(
         id=1,
         nazwa="Prasa",
@@ -310,7 +308,6 @@ def test_zbycie_bez_wyboru_daty_nie_potwierdza(qtbot):
 
 def test_zakup_nie_srodek_bez_wyboru_faktury_nie_wiaze_pierwszej(qtbot):
     # Lista zakupów startuje bez zaznaczenia: decyzji „to nie środek” nie da się zapisać bez świadomego wyboru faktury.
-    # Dziś: Qt zaznacza pierwszą pozycję, więc dialog zwraca id 1 bez udziału właściciela.
     dialog = dialogi_modul.ZakupNieSrodekDialog([(1, "FV 1"), (2, "FV 2")])
     qtbot.addWidget(dialog)
     assert dialog.faktura_zakupu_id() is None

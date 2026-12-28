@@ -407,7 +407,7 @@ def test_odliczenie_straty_po_eksporcie_zdejmuje_wydruk_i_plik(
     qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
 ):
     # Odliczenie zmienia dane zeznania, więc wydruk i przycisk pliku z eksportu nie mogą zostać na ekranie,
-    # a komunikat każe zapisać plik ponownie. Dziś: po zapisie odliczenia wydruk i przycisk pliku zostają.
+    # a komunikat każe zapisać plik ponownie.
     cfg, _watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
     monkeypatch.setattr(polecenia, "zapisz_xml_cit8", _atrapa_eksportu([]))
     panel._rok_straty.setValue(2026)

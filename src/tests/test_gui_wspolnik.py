@@ -121,7 +121,6 @@ def test_tytul_skladek_w_panelu_wybiera_wspolnika_w_najnowszym_okresie(
 
 def test_tytul_skladek_bez_wyboru_nie_zapisuje_jdg(qtbot, tmp_path, pomost_zadan, zamknij_watek):
     # Lista tytułu startuje od „wybierz”: klik bez wyboru nie tworzy wpisu i mówi, czego brakuje.
-    # Dziś: zapisuje się tytuł JDG, którego właściciel nie wybrał.
     cfg, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
     zamknij_watek.append(watek)
     panel = ekran.panel_wspolnik

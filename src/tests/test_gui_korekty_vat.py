@@ -390,7 +390,6 @@ def test_zmiana_bez_wyboru_prawa_odmawia_i_nie_zapisuje_wiersza(
     qtbot, tmp_path, pomost_zadan, zamknij_watek
 ):
     # Prawo do odliczenia startuje puste: zmiana bez wybranego prawa jest odmową i nie tworzy wiersza.
-    # Dziś: lista startuje od „Pełne”, więc zmiana zapisuje się jako pełne odliczenie.
     cfg, sciezka_bazy = _podmiot(tmp_path)
     conn = sesja_bazy.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu")
     try:
@@ -420,7 +419,6 @@ def test_zmiana_bez_wyboru_prawa_odmawia_i_nie_zapisuje_wiersza(
 
 def test_pojazd_bez_wyboru_udzialu_odmawia_przed_zapisem(qtbot, tmp_path, pomost_zadan, zamknij_watek):
     # Udział odliczenia z pojazdu startuje bez wyboru: zapis pojazdu jest odmową, a przycisk zostaje włączony.
-    # Dziś: lista startuje od 50 %, więc zapis tworzy wiersz pojazdu z udziałem 50 %.
     cfg, sciezka_bazy = _podmiot(tmp_path)
     watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
     panel = PanelKorektVat(cfg, watek)
