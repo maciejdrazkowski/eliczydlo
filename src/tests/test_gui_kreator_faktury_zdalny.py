@@ -18,6 +18,7 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
+from PySide6.QtCore import QDate
 from PySide6.QtWidgets import QDialog
 
 from eliczydlo.gui import kreator_faktury as kreator_modul
@@ -103,6 +104,15 @@ def test_serwer_dostaje_napisy_formularza_w_potwierdzonym_zapisie(qtbot, kreator
     assert [p["nazwa"] for p in nazwane["pozycje"]] == ["Usługa programistyczna"]
     assert nazwane["pozycje"][0]["cena_netto"] == "1000,00"
     assert all(isinstance(wartosc, (str, bool, type(None))) for p in nazwane["pozycje"] for wartosc in p.values())
+
+def test_data_sprzedazy_wysylana_jest_ta_widoczna_w_polu(qtbot, kreator_dowolny_watek):
+    """Pole daty sprzedaży nieruszane, zmieniona tylko data wystawienia: serwer dostaje datę z pola. Pusty napis
+    serwer zamienia na datę wystawienia, więc okno pokazywałoby inną datę, niż wyśle."""
+    dialog, _watek = kreator_dowolny_watek
+    widoczna = dialog._data_sprzedazy.date().toString("yyyy-MM-dd")
+    dialog._data_wystawienia.setDate(QDate(2026, 11, 30))
+
+    assert dialog._pola_naglowka()["data_sprzedazy"] == widoczna
 
 def test_pozycja_odrzucona_przez_kontrole_okna_nie_wychodzi_do_serwera(
     qtbot, kreator, zapadka_okien_bledu
