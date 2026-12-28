@@ -1150,7 +1150,6 @@ class OknoGlowne(QMainWindow):
 
     def _odswiez_dane(self) -> None:
         rok = int(self._okres[:4])
-        self._naglowek.status.setToolTip("")
         for ekran in self._ekrany_miesieczne():
             self._do_odswiezenia.add(ekran)
         self._doczytaj(self._stos_ekranow.currentWidget())

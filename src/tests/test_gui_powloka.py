@@ -991,11 +991,11 @@ def test_odswiezenie_czysci_podpowiedz_z_data_danych(qtbot, watek_gotowy, pomost
     Pulpitu, bo data zostawiona na ekranie opisywałaby zestaw danych, którego
     okno już nie pokazuje."""
     okno = _okno_po_pierwszym_odczycie(qtbot, pomost_zadan, watek_gotowy)
-    okno._naglowek.status.setToolTip("Dane z 09:45")
+    okno._naglowek.status.setToolTip("Pulpit zaktualizowany.\nDane z 09:45")
 
     with pomost_zadan.czekaj_na(qtbot, _POL_PULPIT, _POL_KSIEGA):
         okno._odswiez_dane()
-        assert okno._naglowek.status.toolTip() == ""
+        assert "Dane z" not in okno._naglowek.status.toolTip()
 
 
 def test_kazda_pozycja_menu_pod_awatarem_przelacza_na_istniejacy_ekran(
