@@ -1800,6 +1800,45 @@ def test_rozdzial_zakupu_na_stronie_dzieli_wydatek_na_dwie_faktury(klient, csrf_
     assert [tuple(w) for w in przydzialy] == [(faktura_1, 100000), (faktura_2, 23000)]
 
 
+def test_rozdzial_zakupu_na_stronie_pokazuje_uwagi_i_zostaje_na_ekranie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Strona: przelew 24 600,00 zł z 5.02.2027 r. bez numerów w tytule, rozdzielony na FZ/A (12 300,00 zł) i FZ/B
+    (12 300,00 zł), obie z KSeF. Kontrola zakupu (art. 108g) dopisuje uwagi przy obu fakturach, więc odpowiedź zostaje
+    na ekranie i nie przeładowuje widoku (bez `HX-Refresh`, który zgubiłby uwagi). Kwoty poniżej progu MPP 15 000 zł,
+    więc odpowiedź o MPP nie jest potrzebna. Skutek w bazie: dwa przydziały w groszach, suma równa wydatkowi."""
+    oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
+    faktura_a = _zakup(baza_ksiegowa, nr_ksef="KSEF-A", numer="FZ/A", nip=NIP_A, brutto="12300.00", vat="2300.00")
+    faktura_b = _zakup(baza_ksiegowa, nr_ksef="KSEF-B", numer="FZ/B", nip=NIP_A, brutto="12300.00", vat="2300.00")
+    kontrahenci_cache.zapisz_status_na_dzien(
+        baza_ksiegowa, nip=NIP_A, dzien=date(2027, 2, 5), status_vat="Czynny", request_id="REQ-WEB-ROZDZIAL-UWAGI"
+    )
+    pozycja_id = _dodaj_pozycje(
+        baza_ksiegowa, kwota=Decimal("-24600.00"), opis="Przelew bez numeru", data_waluty="2027-02-05"
+    )
+
+    odp = klient.post(
+        "/bank/rozdziel-zakupu",
+        data={
+            "csrf": csrf_sesji,
+            "pozycja_id": str(pozycja_id),
+            "przydzialy": f"{faktura_a}:12300,00; {faktura_b}:12300,00",
+            "token_operacji": TOKEN + "ru",
+        },
+        headers={"HX-Current-URL": _ADRES_BANKU},
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "art. 108g" in odp.text
+    assert "HX-Refresh" not in odp.headers
+    assert f'href="/bank?okres={OKRES}"' in odp.text
+    przydzialy = baza_ksiegowa.execute(
+        "SELECT faktura_zakupu_id, kwota_grosze FROM wyciag_pozycja_przypisanie_zakup "
+        "WHERE pozycja_id = ? ORDER BY faktura_zakupu_id",
+        (pozycja_id,),
+    ).fetchall()
+    assert [tuple(w) for w in przydzialy] == [(faktura_a, 1230000), (faktura_b, 1230000)]
+
+
 @pokrywa_mutacje("cofnij_rozdzial_zakupu")
 def test_cofniecie_rozdzialu_zakupu_na_stronie_zdejmuje_przydzialy(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Strona: rozdział wydatku 1 230,00 zł (FZ/K1 1 000,00 zł, FZ/K2 230,00 zł), potem cofnięcie z sekcji
