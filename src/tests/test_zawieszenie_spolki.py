@@ -125,3 +125,26 @@ def test_zawieszenie_jdg_bez_konca_dalej_dziala(jdg):
     cfg, conn = jdg
     uslugi_zawieszenie.dodaj(cfg, conn, kontekst_testowy("zawieszenie JDG", nip=NIP_TESTOWY), od_tekst="2027-02-01", do_tekst=None, podstawa="wniosek CEIDG 1/2027")
     assert _wiersze(conn) == [("2027-02-01", None, "ceidg")]
+
+
+@pytest.fixture
+def spolka_cywilna(tmp_path: Path):
+    cfg, conn = _zaloz(tmp_path, "sp_cywilna", NIP_TESTOWY_SPOLKA)
+    yield cfg, conn
+    conn.close()
+
+
+def test_zawieszenie_spolki_cywilnej_wpisuje_sie_do_ceidg_bez_bramy_kpir(spolka_cywilna):
+    """Spółka cywilna nie ma ksiąg handlowych, a jej PIT płacą wspólnicy, więc `kpir.wymagaj_kpir` jej odmawia.
+    Zawieszenie jest jednak wpisywane do CEIDG: dodanie, wznowienie i usunięcie przechodzą."""
+    cfg, conn = spolka_cywilna
+    id_okresu = uslugi_zawieszenie.dodaj(
+        cfg, conn, _kontekst(), od_tekst="2027-02-01", do_tekst="2027-03-31", podstawa="wpis CEIDG 1/2027"
+    )
+    assert _wiersze(conn) == [("2027-02-01", "2027-03-31", "ceidg")]
+
+    uslugi_zawieszenie.wznow(cfg, conn, _kontekst(), id_okresu, data_wznowienia_tekst="2027-03-10")
+    assert _wiersze(conn) == [("2027-02-01", "2027-03-09", "ceidg")]
+
+    uslugi_zawieszenie.usun(cfg, conn, _kontekst(), id_okresu)
+    assert _wiersze(conn) == []
