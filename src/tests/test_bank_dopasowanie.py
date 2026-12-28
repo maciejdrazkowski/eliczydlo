@@ -19,6 +19,8 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import bank as uslugi_bank
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
+from tests.test_vat_rr_uslugi import cfg as cfg_rr
+from tests.test_vat_rr_uslugi import conn as conn_rr
 
 
 @pytest.fixture
@@ -1032,6 +1034,37 @@ def test_zapytanie_po_kwocie_korzysta_z_indeksu_brutto(conn):
     assert po_kwocie, "zapytanie po kwocie nie poszło do bazy"
     plan = " ".join(str(w[3]) for w in conn.execute("EXPLAIN QUERY PLAN " + po_kwocie[0]).fetchall())
     assert "idx_faktura_zakupu_brutto" in plan
+
+
+def test_zaplata_rr_bez_wpisu_zapisu_pokazuje_ostrzezenie_z_numerem_rr(cfg_rr, conn_rr):
+    from eliczydlo.bank import model as bank_model
+    from tests.test_vat_rr_uslugi import _rolnik, _wystaw
+
+    wynik = _wystaw(cfg_rr, conn_rr, _rolnik(conn_rr))
+    fz_id, numer = conn_rr.execute(
+        "SELECT faktura_zakupu_wystawienia_id, numer FROM faktura_rr WHERE id = ?", (wynik.id,)
+    ).fetchone()
+    brutto = conn_rr.execute("SELECT brutto FROM faktura_zakupu WHERE id = ?", (fz_id,)).fetchone()[0]
+    bank_model.importuj(
+        conn_rr,
+        [
+            bank_model.PozycjaWyciagu(
+                rachunek_wlasny="PL61109010140000071219812874",
+                data_waluty="2027-04-20",
+                kwota=-Decimal(brutto),
+                opis="Zaplata RR",
+                zrodlo_pliku="wyciag.csv",
+                typ_zrodla="csv",
+            )
+        ],
+    )
+    pozycja_id = conn_rr.execute("SELECT id FROM wyciag_pozycja").fetchone()[0]
+
+    ostrzezenia = dop.zatwierdz_dopasowanie(
+        conn_rr, pozycja_id, faktura_id=fz_id, typ="zakup", zaplata_mpp=None, roznica_w_kpir=False
+    )
+
+    assert any("rr zaplac" in zdanie and numer in zdanie for zdanie in ostrzezenia)
 
 
 def test_numer_faktury_dostawcy_stoi_w_opisie_jako_calosc():
