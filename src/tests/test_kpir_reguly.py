@@ -100,12 +100,12 @@ def _zaksieguj(
 ) -> int:
     """Jedna decyzja księgowania: ta sama para funkcji co w
     `uslugi.kpir.zaksieguj_zakup_i_eksportuj`, bez eksportu (testy
-    licznika nie czytają plików)."""
+    licznika nie czytają plików). Zwraca id faktury zakupu, a nie wynik księgowania."""
     faktura_id = _wstaw_fakture_zakupu(conn, nr_ksef=nr_ksef, sprzedawca_nip=nip, netto=netto)
     with transakcja(conn):
         wpis_id = kpir_model.zaksieguj_fakture_zakupu(
             conn, faktura_id, miesiac="2026-08", kolumna_kosztu=kolumna
-        )
+        ).wpis_id
         rv_model.zasilanie_zakup(
             conn,
             faktura_id,
@@ -115,7 +115,7 @@ def _zaksieguj(
             srodek_trwaly=srodek_trwaly,
         )
     assert wpis_id is not None
-    return wpis_id
+    return faktura_id
 
 
 def _kod(blad: KpirError) -> str:

@@ -441,7 +441,7 @@ def test_blad_eksportu_po_imporcie_mt940_zostaje_ostrzezeniem(cfg, conn, konteks
     w bazie, a adapter przy wyjątku kasuje kopię oryginału. Błąd wraca jako ostrzeżenie w udanym wyniku."""
     from eliczydlo.uslugi import bank as uslugi_bank
 
-    def _brak_miejsca(cfg, conn):
+    def _brak_miejsca(cfg, conn, lata=None):
         raise OSError("brak miejsca na dysku")
 
     monkeypatch.setattr(uslugi_bank, "eksportuj_wyciagi", _brak_miejsca)
@@ -460,7 +460,7 @@ def test_blad_eksportu_po_imporcie_csv_zostaje_ostrzezeniem(cfg, conn, tmp_path,
     from eliczydlo.uslugi import bank as uslugi_bank
     from tests.test_bank_csv import CSV_DOMYSLNY
 
-    def _brak_miejsca(cfg, conn):
+    def _brak_miejsca(cfg, conn, lata=None):
         raise OSError("brak miejsca na dysku")
 
     monkeypatch.setattr(uslugi_bank, "eksportuj_wyciagi", _brak_miejsca)
@@ -514,6 +514,47 @@ def test_zatwierdz_dopasowanie_z_bledem_pliku_eksportu_zostaje_ostrzezeniem(cfg,
 
     assert any("bank eksportuj" in zdanie for zdanie in wynik.ostrzezenia)
     assert conn.execute("SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] == faktura_id
+
+
+def test_zatwierdzenie_dopasowania_pisze_tylko_wyciag_roku_pozycji(cfg, conn, kontekst, monkeypatch):
+    """Pozycje z 2024, 2025 i 2026; dopasowanie pozycji z 2026 zmienia tylko jej rok. Liczba wywołań zapisu
+    wyciągu: jedno, z `rok=2026`. Przed poprawką `eksportuj_wyciagi` przepisywał wszystkie lata, czyli trzy wywołania."""
+    from eliczydlo.bank import eksport as bank_eksport
+    from eliczydlo.bank import model as bank_model
+    from eliczydlo.uslugi import bank as uslugi_bank
+    from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy
+
+    wywolania: list[int] = []
+
+    def _licznik(conn, rok, sciezka):
+        wywolania.append(rok)
+        return sciezka
+
+    conn.execute("UPDATE rachunek_bankowy SET waluta = 'PLN'")
+    conn.commit()
+    bank_model.importuj(
+        conn,
+        [
+            bank_model.PozycjaWyciagu(
+                rachunek_wlasny="PL61109010140000071219812874",
+                data_waluty=data,
+                kwota=Decimal("100.00"),
+                opis=f"Wplata {data}",
+                zrodlo_pliku="wyciag.csv",
+                typ_zrodla="csv",
+            )
+            for data in ("2024-05-10", "2025-05-10", "2026-09-01")
+        ],
+    )
+    pozycja_id = conn.execute("SELECT id FROM wyciag_pozycja WHERE data_waluty LIKE '2026-%'").fetchone()[0]
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-08-25", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    monkeypatch.setattr(bank_eksport, "eksportuj_wyciagi", _licznik)
+
+    uslugi_bank.zatwierdz_dopasowanie(cfg, conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz", kontekst=kontekst)
+
+    assert wywolania == [2026]
 
 
 def test_import_w_zewnetrznej_transakcji_nie_pisze_pliku_przed_commitem(cfg, conn, tmp_path, kontekst):
@@ -842,7 +883,7 @@ def test_blad_eksportu_wyciagow_nie_blokuje_eksportu_roku_kpir(cfg, conn, monkey
     from eliczydlo.uslugi import bank as uslugi_bank
     from eliczydlo.uslugi import eksport as uslugi_eksport
 
-    def wyciagi_zablokowane(_cfg, _conn):
+    def wyciagi_zablokowane(_cfg, _conn, lata=None):
         raise OSError("plik wyciągów jest otwarty")
 
     wywolane: list[int] = []
@@ -865,7 +906,7 @@ def test_blad_eksportu_jednego_roku_nie_blokuje_wyciagow_ani_innego_roku(cfg, co
     from eliczydlo.uslugi import bank as uslugi_bank
     from eliczydlo.uslugi import eksport as uslugi_eksport
 
-    monkeypatch.setattr(uslugi_bank, "eksportuj_wyciagi", lambda _cfg, _conn: [Path("wyciagi-2026.csv")])
+    monkeypatch.setattr(uslugi_bank, "eksportuj_wyciagi", lambda _cfg, _conn, lata=None: [Path("wyciagi-2026.csv")])
 
     def po_zmianie(_cfg, _conn, rok):
         if rok == 2027:
@@ -907,7 +948,7 @@ def test_rozstrzygniecie_bez_eksportu_nie_rusza_plikow_wyciagow(conn_bank, cfg, 
 
     wywolania: list[str] = []
 
-    def wyciagi_zablokowane(_cfg, _conn):
+    def wyciagi_zablokowane(_cfg, _conn, lata=None):
         wywolania.append("wyciagi")
         raise PermissionError("plik wyciągów jest otwarty")
 
@@ -925,7 +966,7 @@ def test_rozstrzygniecie_bez_eksportu_nie_rusza_plikow_wyciagow(conn_bank, cfg, 
 def test_zatwierdzenie_z_zablokowanym_wyciagiem_zostawia_zapis_i_jedno_ostrzezenie(conn_bank, cfg, monkeypatch):
     from eliczydlo.uslugi import bank as uslugi_bank
 
-    def wyciagi_zablokowane(_cfg, _conn):
+    def wyciagi_zablokowane(_cfg, _conn, lata=None):
         raise PermissionError("plik wyciągów jest otwarty")
 
     monkeypatch.setattr(uslugi_bank, "eksportuj_wyciagi", wyciagi_zablokowane)

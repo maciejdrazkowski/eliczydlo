@@ -419,6 +419,20 @@ def test_zerowa_potwierdzenie_jest_jedno_na_rok_i_cofniecie_wraca_do_odmowy(conn
     assert drugie_cofniecie.value.kod == "podatki.zerowa_sprzedaz_brak"
 
 
+@pytest.mark.parametrize("rok", [1999, 3000, 20266])
+def test_zerowa_sprzedaz_rok_poza_zakresem_odmawia_bez_wiersza(conn, rok):
+    """Literówka w roku (20266) albo rok poza 2000-2999. Przed poprawką pierwsze wywołanie
+    rzuca `sqlite3.IntegrityError` z CHECK migracji, a asercja `pytest.raises(PodatkiError)` pada na tym
+    wyjątku. Po poprawce: `PodatkiError` z kodem `podatki.zerowa_sprzedaz_rok`, bez wiersza i bez wpisu w dzienniku."""
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_maly.potwierdz_zerowa_sprzedaz(conn, kontekst=kontekst_testowy("zerowa sprzedaż"), rok=rok)
+    assert blad.value.kod == "podatki.zerowa_sprzedaz_rok"
+    assert conn.execute("SELECT COUNT(*) FROM zerowa_sprzedaz_vat").fetchone()[0] == 0
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = ?", ("zerowa_sprzedaz_vat_potwierdzona",)
+    ).fetchone()[0] == 0
+
+
 def test_zerowa_potwierdzenie_ma_znacznik_podmiotu_i_slad_w_dzienniku(conn):
     uslugi_maly.potwierdz_zerowa_sprzedaz(conn, kontekst=kontekst_testowy("zerowa sprzedaż 2026"), rok=2026)
     assert conn.execute("SELECT entity_id, rok FROM zerowa_sprzedaz_vat").fetchall() == [(NIP_TESTOWY, 2026)]

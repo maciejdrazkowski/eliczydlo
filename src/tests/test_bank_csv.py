@@ -344,7 +344,7 @@ def test_wynik_importu_niesie_rachunek_i_okresy_mimo_bledu_eksportu(tmp_path, mo
         },
     )
 
-    def _brak_miejsca(cfg, conn):
+    def _brak_miejsca(cfg, conn, lata=None):
         raise OSError("brak miejsca na dysku")
 
     monkeypatch.setattr(uslugi_bank, "eksportuj_wyciagi", _brak_miejsca)

@@ -414,12 +414,14 @@ def _rekord(
     opis: str,
 ) -> _Rekord:
     """`reszta` None = program nie umie policzyć, ile zostało (nie: zero). Zero i nadpłatę wywołujący odrzuca wcześniej."""
-    nieznana = reszta is None
     wymaga_kwoty = waluta_rachunku == "PLN" and waluta != "PLN" and not handlowe
-    zgodna = not nieznana and waluta == waluta_rachunku and _zaokr(reszta) == _zaokr(abs(kwota))
     if reszta is None:
+        nieznana = True
+        zgodna = False
         reszta_tekst = "nie wiadomo, ile zostało"
     else:
+        nieznana = False
+        zgodna = waluta == waluta_rachunku and _zaokr(reszta) == _zaokr(abs(kwota))
         tekst = _kwota_z_waluta(abs(reszta), waluta)
         reszta_tekst = f"{tekst} do zwrotu" if korekta else tekst
     kandydat = KandydatPrzelewu(

@@ -213,6 +213,8 @@ MAPA: dict[str, Wpis] = {
     "zapisz_wydruk_zaliczki": Wpis("podatki", "3"),
     "przeklasyfikuj_zaliczke_na_ryczalt": Wpis("podatki", "3"),
     "zapisz_wydruk_pit36l": Wpis("podatki", "3"),
+    "zapisz_zwrot_nadplaty": Wpis("podatki", "3"),
+    "usun_zwrot_nadplaty": Wpis("podatki", "3"),
     "zapisz_wydruk_pit36": Wpis("podatki", "3"),
     # Obroty i salda: okno i strona wołają tę samą funkcję co `ksiegi obroty --csv` i `ksiegi ksiega --csv`.
     "zapisz_zestawienie_obrotow_csv": Wpis("ksiegi_obroty_salda", "5"),
@@ -567,6 +569,7 @@ MAPA: dict[str, Wpis] = {
     # Polityka rachunkowości spółki: okno i strona, ta sama usługa co `ksiegi polityka ustal`.
     "ustal_polityke_rachunkowosci": Wpis("ksiegi_polityka", "5"),
     "zrob_kopie_zapasowa": Wpis("centrum_backup", "5"),
+    "ponow_zalegle_pliki": Wpis("centrum_diagnostyka", "1e"),
     "testuj_odtworzenie_kopii": Wpis("centrum_backup", "5"),
     "wyslij_kopie_do_celow": Wpis("centrum_backup", "5"),
     "wyslij_pliki_do_celow": Wpis("centrum_backup", "5"),
@@ -638,6 +641,9 @@ MAPA: dict[str, Wpis] = {
 #: Funkcje, które heurystyka nie wykrywa, a mutują (powód obowiązkowy).
 #: Heurystyka łapie zapisy plików i transakcje do dwóch poziomów w głąb.
 DODATKOWE_MUTUJACE: dict[str, str] = {
+    # Eksport rejestru VAT zapisuje plik przez `core.pliki.zapisz_atomowo` (plik tymczasowy i `os.replace`);
+    # heurystyka zna tylko `open("w")` i `write_bytes`, a zapis atomowy leży za dwoma poziomami wywołań.
+    "eksportuj_rejestr_vat": "zapis pliku rejestru VAT przez `core.pliki.zapisz_atomowo`, którego heurystyka nie widzi",
     # Zapis pliku zgłoszenia idzie przez `zgloszenie_zus` -> `zgloszenie_do_ubezpieczen` -> `_zapisz_zgloszenie`;
     # heurystyka sięga dwóch poziomów w głąb, a zapis pliku jest na trzecim.
     "zapisz_zgloszenie_zus": "zapis pliku KEDU w dane/eksport przez usługę zgloszenie_zus",
