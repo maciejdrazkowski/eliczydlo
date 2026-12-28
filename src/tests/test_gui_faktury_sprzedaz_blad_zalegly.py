@@ -20,13 +20,15 @@ pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
 from datetime import date
+from types import SimpleNamespace
 
 import pytest
 from PySide6.QtWidgets import QMessageBox, QWidget
 
+from eliczydlo.bledy import KsefError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
-from eliczydlo.gui.screens.faktury_sprzedaz import _POL_LISTA, EkranFakturySprzedazy
+from eliczydlo.gui.screens.faktury_sprzedaz import _POL_LISTA, _POL_ZDEJMIJ_UJECIE, EkranFakturySprzedazy
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 
@@ -122,3 +124,30 @@ def test_zalegly_blad_po_zmianie_podmiotu_nie_pokazuje_okna(ekran, okno_z_powlok
     ekran._blad(_POL_LISTA, RuntimeError("błąd z poprzedniego podmiotu"))
 
     assert okna == [], f"zaległy błąd pokazał komunikat: {okna}"
+
+
+def test_odmowa_zdjecia_ujecia_pokazuje_powod_i_oddaje_przycisk(ekran, okna, monkeypatch):
+    """Odmowa `zdejmij_ujecie_odrzuconej` wraca przez `router_bledow` pod `_POL_ZDEJMIJ_UJECIE`: okno pokazuje
+    powód i zwalnia przycisk, bo zajętość schodzi po błędzie. Przed odmową przycisk jest wyłączony na czas zlecenia.
+
+    MUTACJA: usuń `router_bledow.zarejestruj(_POL_ZDEJMIJ_UJECIE, ...)` z `EkranFakturySprzedazy` — odmowa nie wraca
+    do okna, przycisk zostaje wyłączony i test czerwienieje."""
+    wiersz = SimpleNamespace(id=7, numer="FV/2026/7", status="odrzucona", sciezka_pdf=None)
+    monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: wiersz)
+    monkeypatch.setattr(
+        QMessageBox, "question", staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes)
+    )
+
+    ekran._zdejmij_ujecie()
+    assert not ekran._przycisk_zdejmij.isEnabled(), "w czasie zlecenia przycisk jest wyłączony"
+
+    ekran._blad(
+        _POL_ZDEJMIJ_UJECIE,
+        KsefError(
+            "Faktura FV/2026/7 jest odrzucona, ale jej ujęcia w księgach już nie ma. Nic nie zapisano.",
+            kod="ksef.zdejmij_ujecie",
+        ),
+    )
+
+    assert ekran._przycisk_zdejmij.isEnabled(), "po odmowie przycisk wraca"
+    assert any("ujęcia w księgach już nie ma" in tekst for _, tekst in okna), okna
