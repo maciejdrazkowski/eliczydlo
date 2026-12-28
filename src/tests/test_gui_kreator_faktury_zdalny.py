@@ -839,3 +839,32 @@ def test_kreator_wyrejestrowuje_wszystkie_identyfikatory_ktore_rejestruje():
     assert zarejestrowane, "kreator musi rejestrować swoje błędy w routerze"
     assert zarejestrowane - wyrejestrowane == set(), "zarejestrowane bez wyrejestrowania przy zamknięciu"
     assert wyrejestrowane - zarejestrowane == set(), "wyrejestrowane, a nigdy nie zarejestrowane"
+
+
+def test_formularz_jest_nieaktywny_w_czasie_odczytu_rachunku(qtbot, kreator_dowolny_watek, monkeypatch):
+    """Od kliknięcia „Wystaw fakturę” do odpowiedzi odczytu pola formularza są nieaktywne: pytanie o wysyłkę pokazuje
+    sumy z chwili kliknięcia, a zapis czyta formularz na nowo. Zmiana pola w tym oknie dałaby fakturę inną niż
+    potwierdzona. Na starym kodzie pola zostają edytowalne, więc asercja `isEnabled() is False` pada."""
+    dialog, _watek = kreator_dowolny_watek
+    monkeypatch.setattr(dialog._kontekst, "wyslij", lambda *a, **k: None)
+
+    dialog._przycisk_wystaw.click()
+
+    assert dialog._wnetrze.isEnabled() is False
+    assert dialog._przycisk_kurs_vat.isEnabled() is False
+    assert dialog._przycisk_kurs_pit.isEnabled() is False
+    assert dialog._przycisk_odepnij.isEnabled() is False
+
+
+def test_formularz_wraca_do_aktywnosci_po_odczycie_rachunku(qtbot, kreator_dowolny_watek, monkeypatch):
+    """Po odpowiedzi odczytu formularz wraca do aktywności, bo pytanie może zostać odrzucone i kreator dalej służy."""
+    dialog, _watek = kreator_dowolny_watek
+    pokazano = _przechwyc_potwierdzenie(monkeypatch)
+    monkeypatch.setattr(dialog._kontekst, "wyslij", lambda *a, **k: None)
+    dialog._przycisk_wystaw.click()
+
+    dialog._wynik_gotowy(kreator_modul._POL_OSTRZEZENIE_RACHUNKU, SimpleNamespace(ostrzezenie_rachunku=None))
+
+    assert len(pokazano) == 1
+    assert dialog._wnetrze.isEnabled() is True
+    assert dialog._przycisk_kurs_vat.isEnabled() is True
