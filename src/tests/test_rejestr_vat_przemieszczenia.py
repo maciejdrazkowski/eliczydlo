@@ -2258,6 +2258,15 @@ def test_wpis_wylaczenia_z_powrotem_w_przyszlosci_jest_odmowa(monkeypatch):
         )
 
 
+def test_przemieszczenie_z_data_z_przyszlosci_jest_odmowa_bez_wiersza(cfg_i_baza, monkeypatch):
+    # Dzisiaj 10.05.2027, WDT z datą 10.05.2028. Data przemieszczenia w przyszłości to odmowa przed zapisem.
+    cfg, conn = cfg_i_baza
+    monkeypatch.setattr(rv_przemieszczenia, "_dzisiaj", lambda: date(2027, 5, 10))
+    with pytest.raises(NieprawidloweDaneError, match="w przyszłości"):
+        _wdt(cfg, conn, data="2028-05-10")
+    assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
+
+
 def test_vat_ue_bez_dowodu_pomija_wdt_z_uwaga_i_nie_odmawia(cfg_i_baza):
     """WDT bez dowodu w miesiącu obowiązku nie blokuje VAT-UE ani JPK. Liczby policzone ręcznie: WDT 20 000,00 zł
     z 15.03.2027 bez dowodu wypada z kwietnia (obowiązek 15.04.2027). WDT 5 000,00 zł z 20.03.2027 ma dowód z 10.05.2027,
