@@ -38,6 +38,7 @@ from eliczydlo.bledy import (
     VatJpkError,
 )
 from eliczydlo import __version__
+from eliczydlo.faktury.model import STAWKI_RAPORTU_KASY
 from eliczydlo.kpir.reguly import (
     POWOD_BRAK_PROGU,
     RegulaZakupu,
@@ -10733,9 +10734,9 @@ def _polecenie_zus_potwierdz_brak_wyplat(args: argparse.Namespace) -> int:
 
 
 def _polecenie_vat_ue(args: argparse.Namespace) -> int:
-    """`vat-ue generuj|zloz|lista`: informacja VAT-UE/VAT-UEK za okres.
+    """`vat-ue generuj|zloz|lista|odnotuj-call-off`: informacja VAT-UE/VAT-UEK za okres.
     Ta sama funkcja co w oknie i na stronie (`klienci.polecenia`). Program
-    niczego nie wysyła; składa właściciel, a `zloz` odnotowuje złożenie."""
+    niczego nie wysyła; składa właściciel, a `zloz` odnotowuje złożenie, a `odnotuj-call-off` korektę call-off."""
     from eliczydlo.klienci import polecenia
     from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 
@@ -10765,8 +10766,32 @@ def _polecenie_vat_ue(args: argparse.Namespace) -> int:
             for wpis in stan_okresu:
                 stan = "złożona" if wpis.zlozono else "nie złożona"
                 print(f"{wpis.id}  {wpis.rodzaj}  {stan}  sha256={wpis.sha256}  {wpis.sciezka_xml}")
+        elif args.vat_ue_polecenie == "odnotuj-call-off":
+            if args.potwierdzam is None:
+                lista = uslugi_vat_ue.lista_call_off(conn, args.okres)
+                if not lista.pozycje:
+                    print(f"Pozycje call-off za {args.okres} są zgodne ze złożoną informacją: nie ma czego odnotowywać.")
+                    return 0
+                print(f"Pozycje call-off za {args.okres} (BYŁO z złożonej informacji, JEST z rejestru):")
+                for opis in lista.opisy():
+                    print(f"  {opis}")
+                print(f"Kod listy: {lista.kod}")
+                print(
+                    "Złóż korektę poza programem, a potem odnotuj: "
+                    f"vat-ue odnotuj-call-off --okres {args.okres} --potwierdzam {lista.kod}"
+                )
+                return 0
+            odnotowana = uslugi_vat_ue.odnotuj_korekte_call_off(
+                conn,
+                okres=args.okres,
+                kod=args.potwierdzam,
+                kontekst=_kontekst(cfg, f"vat-ue odnotuj-call-off {args.okres}"),
+            )
+            print(f"Odnotowano korektę call-off za {args.okres}. Zmienione pozycje: {len(odnotowana.pozycje)}.")
+            for opis in odnotowana.opisy():
+                print(f"  {opis}")
         else:
-            print("BŁĄD: podaj polecenie: generuj, zloz albo lista.")
+            print("BŁĄD: podaj polecenie: generuj, zloz, lista albo odnotuj-call-off.")
             return 2
     except (ValueError, RuntimeError) as e:
         print(f"BŁĄD: {e}")
@@ -23876,7 +23901,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     wystaw_parser.add_argument(
         "--fp",
         action="store_true",
-        help="faktura do paragonu (FP): sprzedaż jest już w raporcie kasy RO, więc nie wchodzi do sum deklaracji; nabywca z numerem na paragonie (NIP, VAT UE albo identyfikator spoza UE) albo konsument (brak_id); w trybie vat tylko stawki 23, 8 i 5 %%, w zwolnieniu (zwolniony_113) stawka zw",
+        help="faktura do paragonu (FP): sprzedaż jest już w raporcie kasy RO, więc nie wchodzi do sum deklaracji; nabywca z numerem na paragonie (NIP, VAT UE albo identyfikator spoza UE) albo konsument (brak_id); w trybie vat stawki 23, 8, 5 i 0 %%, w zwolnieniu (zwolniony_113) stawka zw",
     )
     wystaw_parser.add_argument(
         "--vat-ue-posrednik",
@@ -25728,7 +25753,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--brutto", required=True, metavar="KWOTA", help="suma brutto z raportu kasy dla tej stawki (z VAT)"
     )
     raport_kasy_parser.add_argument(
-        "--stawka", required=True, choices=["23", "8", "5"], help="stawka VAT sprzedaży w raporcie"
+        "--stawka",
+        required=True,
+        choices=list(STAWKI_RAPORTU_KASY),
+        help="stawka VAT sprzedaży w raporcie: 23, 8, 5 albo 0 %%; zw dla sprzedaży zwolnionej z VAT, tylko przy statusie czynnym VAT na dzień raportu",
     )
     raport_kasy_parser.add_argument(
         "--potwierdzam-druga-kase",
@@ -26469,6 +26497,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
     vat_ue_zloz_parser.add_argument("--identyfikator", default=None, help="numer z potwierdzenia, jeśli jest")
     vat_ue_lista_parser = vat_ue_sub.add_parser("lista", help="informacje za okres i czy złożone")
     vat_ue_lista_parser.add_argument("--okres", required=True, metavar="RRRR-MM")
+    vat_ue_call_off_parser = vat_ue_sub.add_parser(
+        "odnotuj-call-off",
+        help="odnotuj korektę pozycji call-off (grupa 4) złożoną poza programem",
+    )
+    vat_ue_call_off_parser.add_argument("--okres", required=True, metavar="RRRR-MM")
+    vat_ue_call_off_parser.add_argument(
+        "--potwierdzam",
+        metavar="KOD",
+        default=None,
+        help="kod listy z wypisu bez tej flagi: potwierdza, że korekta złożona poza programem obejmuje dokładnie tę listę",
+    )
 
     # --- OSS: sprzedaż na odległość do konsumentów w UE (handler: _polecenie_oss) ---
     oss_parser = subparsers.add_parser(

@@ -13848,6 +13848,27 @@ def odnotuj_zlozenie_vat_ue(
     )
 
 
+def pobierz_lista_call_off_vat_ue(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+) -> uslugi_vat_ue.ListaCallOff:
+    """Pozycje call-off do odnotowania za okres (BYŁO i JEST). Tylko odczyt: okno, strona i CLI pokazują tę samą listę."""
+    return uslugi_vat_ue.lista_call_off(conn, okres)
+
+
+def odnotuj_korekte_call_off_vat_ue(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kod: str,
+    kontekst: Kontekst,
+) -> tuple[str, ...]:
+    """Odnotowanie korekty pozycji call-off (grupa 4) złożonej poza programem. `kod` to kod listy, którą pokazano
+    człowiekowi: rejestr zmieniony od tej listy odmawia. Zwraca opisy odnotowanych pozycji. Okno i strona wołają
+    ten adapter."""
+    return uslugi_vat_ue.odnotuj_korekte_call_off(conn, okres=okres, kod=kod, kontekst=kontekst).opisy()
+
+
 def pobierz_informacje_vat_ue(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
 ) -> tuple[uslugi_vat_ue.WpisInformacji, ...]:

@@ -494,6 +494,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "vat_kasowy_zaplata_cofnieta": "Cofnięto zapłatę w VAT kasowym",
     "vat_kasowy_zaplata_zakup": "Zapisano zapłatę zakupu w VAT kasowym",
     "vat_ue_wygenerowana": "Wygenerowano deklarację VAT UE",
+    "vat_ue_call_off_odnotowana": "Odnotowano korektę call-off w informacji VAT UE",
     "weryfikacja_rachunku": "Zapytano wykaz podatników VAT o rachunek",
     "wezwanie_wystawiono": "Wystawiono wezwanie",
     "wniosek_rachunek_vat_dodany": "Dodano wniosek o rachunek VAT",

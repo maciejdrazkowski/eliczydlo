@@ -90,6 +90,21 @@ def test_eksport_sprzedazy_wlicza_raport_kasy_i_wew_jak_jpk(conn, tmp_path):
     assert sum(Decimal(w["k_20"]) for w in wiersze) == Decimal("345.00")
 
 
+def test_eksport_raportu_kasy_zw_i_0_procent_w_k10_i_k13(conn, tmp_path):
+    """RO zw 1000,00 zł w K_10, RO 0 % 500,00 zł w K_13; pozostałe kolumny kwot puste (uwaga recenzji C231)."""
+    raport_kasy.zapisz(conn, raport_kasy.przygotuj(data_raportu=date(2026, 3, 10), stawka="zw", brutto=Decimal("1000.00")))
+    raport_kasy.zapisz(conn, raport_kasy.przygotuj(data_raportu=date(2026, 3, 11), stawka="0", brutto=Decimal("500.00")))
+
+    sciezka = rv_eksport.eksportuj_sprzedaz(conn, 2026, tmp_path / "sprzedaz.csv")
+    with sciezka.open(encoding="utf-8", newline="") as f:
+        wiersze = list(csv.DictReader(f))
+
+    assert [(w["typ_dokumentu"], w["k_10"], w["k_13"], w["k_19"]) for w in wiersze] == [
+        ("RO", "1000.00", "", ""),
+        ("RO", "", "500.00", ""),
+    ]
+
+
 def test_eksport_zakup_wiersz(conn, tmp_path):
     """Zakup 1000,00 zł netto, VAT 230,00 zł, nie środek trwały (ręcznie): netto do K_42, VAT do K_43,
     K_40 i K_41 puste."""

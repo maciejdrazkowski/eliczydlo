@@ -52,11 +52,12 @@ modelu sprzedaży). Sprzedaż konsumentom (nabywca bez NIP) jest obsługiwana w 
   którego nabywca jest zidentyfikowany na potrzeby podatku lub VAT. Program tego nie sprawdza na paragonie, tak jak przy
   NIP-ie: oznaczenie FP to deklaracja człowieka.
   FP nie wchodzi do sum deklaracji, bo sprzedaż jest już w raporcie kasy.
-  W trybie `vat` FP przyjmuje tylko stawki raportu kasy (23, 8 i 5 %). Faktura do paragonu z 0 WDT, 0 EX, np I,
-  np II albo 0 to odmowa przed numerem: raport kasy takiej sprzedaży nie niesie, więc jej kwota nie trafiłaby do
+  W trybie `vat` FP przyjmuje stawki raportu kasy (23, 8, 5 i 0 %). Faktura do paragonu z 0 WDT, 0 EX, np I
+  albo np II to odmowa przed numerem: raport kasy takiej sprzedaży nie niesie, więc jej kwota nie trafiłaby do
   deklaracji. W zwolnieniu (`zwolniony_113`) FP niesie `zw`: zwolniony nie składa JPK_V7M, więc kwota nie ginie
-  w deklaracji. Raport kasy zw nie niesie, a FP nie idzie do KPiR, więc przychód z takiej sprzedaży nie wchodzi
-  do KPiR automatycznie.
+  w deklaracji. Stawka `zw` w trybie `vat` to odmowa. Raport kasy na `zw` (K_10) zapisuje tylko podatnik ze statusem
+  czynnym VAT na dzień raportu; zwolniony dostaje odmowę, która wskazuje tę fakturę. FP nie idzie do KPiR,
+  więc przychód z takiej sprzedaży nie wchodzi do KPiR automatycznie.
   FP z terminem płatności nie jest zapłacona przy kasie: PDF pokazuje termin i rachunek tak jak XML, a kafel mówi
   „DO ZAPŁATY”. Bez terminu PDF mówi „ZAPŁACONO” i „Zapłata: paragonem”.
 - **Kasa fiskalna:** program nie prowadzi ewidencji kasy. Dobowy raport z kasy (RO) wpisuje człowiek,

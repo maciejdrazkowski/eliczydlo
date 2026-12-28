@@ -43,7 +43,7 @@
     <label for="rk_stawka">Stawka VAT</label>
     <select id="rk_stawka" name="stawka" required>
       <option value="" selected>— wybierz —</option>
-      {% for s in stawki_vat %}<option value="{{ s.wartosc }}">{{ s.procent }}%</option>{% endfor %}
+      {% for s in stawki_raportu_kasy %}<option value="{{ s.wartosc }}">{{ s.etykieta }}</option>{% endfor %}
     </select>
     <label><input type="checkbox" name="potwierdz_druga_kase" value="tak"> To druga kasa z tą samą kwotą tego dnia i stawki (potwierdzam)</label>
     <button type="submit">Zapisz raport kasy</button>

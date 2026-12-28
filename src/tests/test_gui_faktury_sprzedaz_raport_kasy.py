@@ -87,6 +87,18 @@ def _ekran_z_oknem(qtbot, cfg, watek, pomost_zadan, monkeypatch):
     return ekran, otwarte
 
 
+def test_okno_raportu_kasy_oferuje_stawki_0_procent_i_zw(qtbot):
+    """Lista stawek okna ma 0 % (K_13) i zw (K_10); zw bez znaku % (uwaga recenzji C231)."""
+    dialog = dialogi_ksef_modul.RaportKasyDialog()
+    qtbot.addWidget(dialog)
+
+    etykiety = [dialog._stawka.itemText(i) for i in range(dialog._stawka.count())]
+    assert "0%" in etykiety
+    assert "zw" in etykiety
+    assert dialog._stawka.findData("0") != -1
+    assert dialog._stawka.findData("zw") != -1
+
+
 def test_raport_kasy_z_okna_zapisuje_ro_k19_k20_i_pokazuje_numer(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
 ):
