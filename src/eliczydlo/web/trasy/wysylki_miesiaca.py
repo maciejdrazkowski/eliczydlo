@@ -92,21 +92,16 @@ def wysylki(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
         okres = okres_ekranu(request, kon.teraz)
         kontekst_polecenia = kon.kontekst("wysyłki miesiąca")
-        stan, odmowa = odczyt_lub_odmowa(
-            lambda: polecenia.pobierz_stan_rozliczenia_miesiaca(
-                kon.cfg, kon.conn, okres, kontekst=kontekst_polecenia
-            )
-        )
         dane, odmowa_wysylek = odczyt_lub_odmowa(
             lambda: polecenia.pobierz_wysylki_miesiaca(kon.cfg, kon.conn, okres, kontekst=kontekst_polecenia)
         )
+        stan = dane.stan if dane is not None else None
         zlozenia, odmowa_zlozen = odczyt_lub_odmowa(
             lambda: polecenia.pobierz_zlozenia_miesiaca(kon.cfg, kon.conn, okres, kontekst=kontekst_polecenia)
         )
         kontekst: dict[str, object] = {
             "okres": okres,
             "okres_nazwa": nazwa_miesiaca(okres),
-            "odmowa": odmowa,
             "odmowa_wysylek": odmowa_wysylek,
             "odmowa_zlozen": odmowa_zlozen,
             "baner": "",

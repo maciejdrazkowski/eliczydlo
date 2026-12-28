@@ -8,8 +8,8 @@
 {% block tresc %}
 <section aria-labelledby="naglowek-proces">
   <div class="karta-naglowek"><h2 id="naglowek-proces">Proces miesiąca</h2></div>
-  {% if odmowa %}
-    {{ komunikat("blad", "Błąd odczytu — stan blokad wysyłki jest nieznany, nie „brak blokad”. " ~ odmowa) }}
+  {% if odmowa_wysylek %}
+    {{ komunikat("blad", "Błąd odczytu — stan blokad wysyłki jest nieznany, nie „brak blokad”.") }}
   {% else %}
     {{ kroki_procesu(kroki, "5") }}
     {% if baner %}{{ komunikat(baner_rodzaj, baner) }}{% endif %}

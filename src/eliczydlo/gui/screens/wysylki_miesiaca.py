@@ -76,7 +76,6 @@ from eliczydlo.uslugi.jpk import KOD_WYNIK_NIEZNANY, srodowisko_wysylki_jpk
 from eliczydlo.uslugi.rozliczenie import PozycjaWysylki, Problem, StanRozliczenia, WysylkiMiesiaca
 from eliczydlo.uslugi.zlozenia import KANALY, STATUSY, Zlozenie
 
-_POL_STAN = "wysylki_stan"
 _POL_WYSYLKI = "wysylki_dane"
 _POL_DANE_JPK = "wysylki_dane_jpk"
 _POL_DANE_KWARTAL = "wysylki_dane_kwartal"
@@ -85,7 +84,7 @@ _POL_ZLOZENIA = "wysylki_zlozenia"
 _POL_ODNOTUJ = "wysylki_odnotuj_zlozenie"
 _POL_ZMIEN_STATUS = "wysylki_zmien_status_zlozenia"
 #: Odczyty stanu wysyłek (bez zapisu): błąd połączenia przy nich to baner, nie okno błędu.
-_ODCZYTY_WYSYLEK = frozenset({_POL_STAN, _POL_WYSYLKI, _POL_DANE_JPK, _POL_DANE_KWARTAL, _POL_ZLOZENIA})
+_ODCZYTY_WYSYLEK = frozenset({_POL_WYSYLKI, _POL_DANE_JPK, _POL_DANE_KWARTAL, _POL_ZLOZENIA})
 
 _KOLUMNY_PROBLEMOW = ("Priorytet", "Nr dokumentu", "Problem", "Przejdź do")
 _KOLUMNY_ZLOZEN = (
@@ -469,7 +468,6 @@ class EkranWysylkiMiesiaca(QWidget):
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
         for id_polecenia in (
-            _POL_STAN,
             _POL_WYSYLKI,
             _POL_DANE_JPK,
             _POL_DANE_KWARTAL,
@@ -505,23 +503,13 @@ class EkranWysylkiMiesiaca(QWidget):
         self._dane_kwartalu = None
         self._problemy = ()
         self._zlozenia = ()
-        self._czeka = {_POL_STAN, _POL_WYSYLKI, _POL_DANE_JPK, _POL_DANE_KWARTAL, _POL_ZLOZENIA}
+        self._czeka = {_POL_WYSYLKI, _POL_DANE_JPK, _POL_ZLOZENIA}
         self._ustaw_zajety(True)
-        self._kontekst.wyslij(
-            self._watek, _POL_STAN, polecenia.pobierz_stan_rozliczenia_miesiaca, okres
-        )
         self._kontekst.wyslij(
             self._watek, _POL_WYSYLKI, polecenia.pobierz_wysylki_miesiaca, okres
         )
         self._kontekst.wyslij(
             self._watek, _POL_DANE_JPK, polecenia.pobierz_dane_okresu_jpk, okres
-        )
-        # Kwoty kwartału osobno: potwierdzenie wysyłki JPK_V7K pokazuje
-        # kwoty DEKLARACJI KWARTALNEJ (`zbierz_kwartal`), nie miesięczne
-        # sumy `pobierz_dane_okresu_jpk` — to różnica treści pliku, nie
-        # dwie drogi do tej samej liczby.
-        self._kontekst.wyslij(
-            self._watek, _POL_DANE_KWARTAL, polecenia.pobierz_dane_kwartalu_v7k, okres
         )
         self._kontekst.wyslij(
             self._watek, _POL_ZLOZENIA, polecenia.pobierz_zlozenia_miesiaca, okres
@@ -558,12 +546,18 @@ class EkranWysylkiMiesiaca(QWidget):
             return
         if id_polecenia in _ODCZYTY_WYSYLEK:
             self._banner_polaczenia.hide()
-        if id_polecenia == _POL_STAN:
+        if id_polecenia == _POL_WYSYLKI:
+            wysylki: WysylkiMiesiaca = wynik  # type: ignore[assignment]
+            self._pokaz_stan(wysylki.stan)
+            self._pokaz_wysylki(wysylki)
+            # Kwoty kwartału tylko dla JPK_V7K: potwierdzenie tej wysyłki pokazuje kwoty DEKLARACJI KWARTALNEJ
+            # (`zbierz_kwartal`), nie miesięczne sumy `pobierz_dane_okresu_jpk`. Bez nich wysyłka jest wyłączona.
+            if wysylki.pozycje[0].nazwa == "JPK_V7K":
+                self._czeka.add(_POL_DANE_KWARTAL)
+                self._kontekst.wyslij(
+                    self._watek, _POL_DANE_KWARTAL, polecenia.pobierz_dane_kwartalu_v7k, wysylki.okres
+                )
             self._odebrano(id_polecenia)
-            self._pokaz_stan(wynik)  # type: ignore[arg-type]
-        elif id_polecenia == _POL_WYSYLKI:
-            self._odebrano(id_polecenia)
-            self._pokaz_wysylki(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_DANE_JPK:
             self._dane_jpk = wynik  # type: ignore[assignment]
             self._odebrano(id_polecenia)
@@ -721,11 +715,10 @@ class EkranWysylkiMiesiaca(QWidget):
             self._pokaz()
             return
 
-        if id_polecenia == _POL_STAN:
-            # Stan 5: tabela blokad i baner sprzed TEGO zlecenia nie mogą
-            # zostać widoczne jako aktualne — "Brak blokad wysyłki" sprzed
-            # błędu wyglądałaby jak zielone światło, którego program
-            # naprawdę nie wystawił.
+        if id_polecenia == _POL_WYSYLKI:
+            # Stan blokad i wysyłki to jedna odpowiedź: błąd jednego jest błędem drugiego. Stan sprzed
+            # tego zlecenia nie może zostać widoczny jako aktualny, "Brak blokad wysyłki" sprzed błędu wyglądałaby
+            # jak zielone światło, którego program naprawdę nie wystawił.
             self._stan = None
             self._problemy = ()
             self._tabela_problemow.setRowCount(0)
@@ -737,8 +730,6 @@ class EkranWysylkiMiesiaca(QWidget):
                 "blokad”. Napraw przyczynę błędu poniżej i naciśnij „Pokaż” "
                 "ponownie."
             )
-            self._ustaw_stan_przyciskow()
-        elif id_polecenia == _POL_WYSYLKI:
             self._wysylki = None
             self._panel_jpk.oznacz_blad("Błąd odczytu — stan wysyłki JPK nieznany.")
             self._panel_ksef.oznacz_blad("Błąd odczytu — stan wysyłki KSeF nieznany.")
@@ -793,6 +784,7 @@ class EkranWysylkiMiesiaca(QWidget):
             and not self._problemy
             and pozycja_jpk is not None
             and pozycja_jpk.mozna_wyslac
+            and (pozycja_jpk.nazwa != "JPK_V7K" or self._dane_kwartalu is not None)
         )
         self._przycisk_wyslij.setEnabled(mozna_wyslac)
         # Odhaczenie złożenia nie zależy od blokad wysyłki: dokument

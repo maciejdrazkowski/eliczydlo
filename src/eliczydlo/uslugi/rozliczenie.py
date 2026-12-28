@@ -3329,13 +3329,17 @@ class WysylkiMiesiaca:
     `pozycje` ma DWA wiersze — JPK (V7M albo V7K wg metody z profilu) i
     KSeF. „PIT-36L / zaliczka” i
     „ZUS DRA” nie są wysyłkami z tego ekranu (program nie wysyła ich
-    sam z procesu miesiąca), a KSeF jest realną wysyłką faktur."""
+    sam z procesu miesiąca), a KSeF jest realną wysyłką faktur.
+
+    `stan` to ten sam `stan_miesiaca`, z którego wyliczone są blokady; ekran Wysyłki bierze z niego pasek kroków
+    i tabelę problemów, więc stan miesiąca liczy się w tej odpowiedzi raz."""
 
     okres: str
     pozycje: tuple[PozycjaWysylki, ...]
     zablokowane: bool
     powod_blokady: str
     cele_nawigacji: tuple[str, ...]
+    stan: StanRozliczenia
 
 
 def _skrot_do_wysylki(conn: sqlite3.Connection, okres: str, rodzaj: str) -> tuple[str | None, str]:
@@ -3624,23 +3628,21 @@ def wysylki_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) ->
     V7M albo V7K, i KSeF) w jeden model widoku (ekran Wysyłki, krok 5).
 
     `zablokowane`/`powod_blokady`/`cele_nawigacji` NIE liczą blokad od
-    nowa — czytają gotową `bramka_miesiaca(cfg, conn, okres)`: `krok5`
-    już ma `status`/`powod_blokady` policzone z problemów kroków 1–3,
-    a `cele_nawigacji` jest zbiorem `Problem
-    .cel_nawigacji` z `bramka.problemy` (PŁASKA lista, z której ekran
-    buduje odsyłacze „Przejdź do: Bank / Kontrola”) — druga niezależna funkcja
-    licząca te same blokady rozjechałaby się z bramką
-    `waliduj_gotowosc_wysylki` dokładnie tak samo, jak rozjechałby się
-    `blokady_zamkniecia_miesiaca`, gdyby liczył sam."""
-    bramka = bramka_miesiaca(cfg, conn, okres)
-    krok5 = bramka.krok5
+    nowa: czytają je z `stan_miesiaca` (krok 5 paska i `problemy`), który
+    liczy się raz i wraca w polu `stan`. `cele_nawigacji` to zbiór
+    `Problem.cel_nawigacji` z płaskiej listy problemów (ekran buduje z niego
+    odsyłacze „Przejdź do: Bank / Kontrola”). Druga funkcja licząca te
+    same blokady rozjechałaby się z bramką `waliduj_gotowosc_wysylki`."""
+    stan = stan_miesiaca(cfg, conn, okres)
+    krok5 = next(krok for krok in stan.kroki if krok.numer == 5)
 
     return WysylkiMiesiaca(
         okres=okres,
         pozycje=(_pozycja_jpk(conn, cfg, okres), _pozycja_ksef(conn, okres)),
         zablokowane=krok5.status == "Zablokowane",
         powod_blokady=krok5.powod_blokady,
-        cele_nawigacji=tuple(sorted({p.cel_nawigacji for p in bramka.problemy if p.blokuje_wysylke})),
+        cele_nawigacji=tuple(sorted({p.cel_nawigacji for p in stan.problemy if p.blokuje_wysylke})),
+        stan=stan,
     )
 
 
