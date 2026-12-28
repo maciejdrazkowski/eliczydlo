@@ -12,6 +12,7 @@ nie pakował).
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -50,15 +51,25 @@ def _lokalny_uri_mapper(katalog: Path) -> Callable[[str], str]:
     return mapuj
 
 
+# Strona (eliczydlo-web.service) ma MemoryMax=256M i MemorySwapMax=0. Cache trzyma skompilowane schematy
+# do restartu procesu, więc ogranicza je do kilku: partia FA(3) kompiluje swój schemat raz, a nieużywane wypadają.
+@functools.lru_cache(maxsize=4)
+def _schema(sciezka: Path) -> xmlschema.XMLSchema:
+    """Skompilowana schema dla rozwiązanej ścieżki `sciezka`.
+
+    Testy, które podmieniają plik pod tą samą ścieżką, muszą wywołać `_schema.cache_clear()`."""
+    return xmlschema.XMLSchema(
+        str(sciezka),
+        uri_mapper=_lokalny_uri_mapper(sciezka.parent),
+    )
+
+
 class WalidatorXSD:
     """Cienka nakładka na `xmlschema.XMLSchema` dla jednej schemy."""
 
     def __init__(self, sciezka_xsd: Path):
         self.sciezka_xsd = sciezka_xsd
-        self._schema = xmlschema.XMLSchema(
-            str(sciezka_xsd),
-            uri_mapper=_lokalny_uri_mapper(Path(sciezka_xsd).parent),
-        )
+        self._schema = _schema(Path(sciezka_xsd).resolve())
 
     @property
     def target_namespace(self) -> str:

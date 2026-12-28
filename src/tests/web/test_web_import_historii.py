@@ -13,6 +13,9 @@ import hashlib
 from datetime import date
 from pathlib import Path
 
+import xmlschema
+
+from eliczydlo.core import xsd as xsd_modul
 from eliczydlo.uslugi.import_historii import FRAZA_POTWIERDZENIA, zatwierdz_faktury_fa3
 from tests.conftest import kontekst_testowy
 from tests.test_import_historii_fa3 import _przetworzony, faktura_xml, faktura_z_ratami_xml
@@ -141,6 +144,33 @@ def test_podglad_bez_odmow_nie_pokazuje_ostrzezenia_o_odmowie(klient, csrf_sesji
     assert odp.status_code == 200, odp.text
     assert "Wynik podglądu: 2 nowych, 0 duplikatów, 0 odmów" in odp.text
     assert "odmówi całą partię" not in odp.text
+
+
+def test_podglad_trzech_plikow_kompiluje_schemat_raz(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
+    """Partia trzech plików FA(3), jeden błędny: schemat kompilowany raz, a odmowa i wynik jak przy osobnym sprawdzeniu."""
+    xsd_modul._schema.cache_clear()
+    budowy: list[object] = []
+    prawdziwy = xmlschema.XMLSchema
+
+    def liczony(*args, **kwargs):
+        budowy.append(args[0])
+        return prawdziwy(*args, **kwargs)
+
+    monkeypatch.setattr(xmlschema, "XMLSchema", liczony)
+    zepsuty = _przetworzony(faktura_xml(), "f:Fa/f:RodzajFaktury", "KOR")
+
+    odp = _wgraj(
+        klient,
+        csrf_sesji,
+        [("a.xml", faktura_xml("FV/2025/1")), ("zly.xml", zepsuty), ("b.xml", faktura_xml("FV/2025/2"))],
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "2 nowych, 0 duplikatów, 1 odmów" in odp.text
+    assert "ODMOWA" in odp.text
+    assert "ta wersja importu czyta wyłącznie faktury podstawowe (VAT), bez korekt i zaliczek." in odp.text
+    assert len(budowy) == 1
+    assert _liczba(baza_ksiegowa, "SELECT count(*) FROM faktura_import") == 0
 
 
 def test_podglad_dwoch_plikow_o_tej_samej_nazwie_to_400(klient, csrf_sesji, ustawienia, baza_ksiegowa):
