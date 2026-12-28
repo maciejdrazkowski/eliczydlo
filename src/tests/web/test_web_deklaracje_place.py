@@ -230,6 +230,63 @@ def test_adres_pit11_zapisuje_adres_osoby(klient, konto, csrf_sesji, ustawienia)
     ) == [("Warszawa", "00-950", "0202")]
 
 
+@pokrywa_mutacje("ustaw_adres_pit11")
+def test_adres_pit11_pominiete_pole_zostaje_a_puste_czysci(klient, konto, csrf_sesji, ustawienia):
+    _umowa(klient, csrf_sesji)
+    _post(
+        klient, csrf_sesji, "/pit11/adres", pesel=PESEL, miejscowosc="Warszawa", kod_pocztowy="00-950",
+        kod_urzedu="0202", ulica="Testowa", nr_domu="1",
+    )
+    zapisany = "SELECT adres_ulica, adres_nr_domu FROM ubezpieczony WHERE adres_miejscowosc IS NOT NULL"
+
+    # Pole nie przyszło w formularzu: zapisana ulica zostaje, zmienia się tylko numer domu.
+    odp = _post(
+        klient, csrf_sesji, "/pit11/adres", pesel=PESEL, miejscowosc="Warszawa", kod_pocztowy="00-950",
+        kod_urzedu="0202", nr_domu="2",
+    )
+    assert odp.status_code == 200, odp.text
+    assert wiersze(ustawienia, zapisany) == [("Testowa", "2")]
+
+    # Pole przyszło puste: wyczyszczone na pusto, więc ulica znika z zapisu.
+    odp = _post(
+        klient, csrf_sesji, "/pit11/adres", pesel=PESEL, miejscowosc="Warszawa", kod_pocztowy="00-950",
+        kod_urzedu="0202", ulica="", nr_domu="2",
+    )
+    assert odp.status_code == 200, odp.text
+    assert wiersze(ustawienia, zapisany) == [(None, "2")]
+
+
+def test_adres_pit11_wczytuje_zapisany_adres_do_formularza(klient, konto, csrf_sesji, ustawienia):
+    _umowa(klient, csrf_sesji)
+    _post(
+        klient, csrf_sesji, "/pit11/adres", pesel=PESEL, miejscowosc="Warszawa", kod_pocztowy="00-950",
+        kod_urzedu="0202", ulica="Testowa", nr_domu="1",
+    )
+
+    odp = klient.post(f"{URL}/pit11/adres/wczytaj", data={"csrf": csrf_sesji, "rok": "2026", "dane_pesel": PESEL})
+
+    assert odp.status_code == 200, odp.text
+    assert 'name="ulica" value="Testowa"' in odp.text
+    assert 'name="nr_domu" value="1"' in odp.text
+    assert 'name="kod_urzedu" value="0202"' in odp.text
+    assert f'name="pesel" value="{PESEL}"' in odp.text
+    assert "komunikat-blad" not in odp.text
+
+
+def test_adres_pit11_pusty_pesel_nie_czyta_adresu(klient, konto, csrf_sesji, ustawienia):
+    _umowa(klient, csrf_sesji)
+    _post(
+        klient, csrf_sesji, "/pit11/adres", pesel=PESEL, miejscowosc="Warszawa", kod_pocztowy="00-950",
+        kod_urzedu="0202", ulica="Testowa", nr_domu="1",
+    )
+
+    odp = klient.post(f"{URL}/pit11/adres/wczytaj", data={"csrf": csrf_sesji, "rok": "2026", "dane_pesel": ""})
+
+    assert odp.status_code == 200, odp.text
+    assert "komunikat-blad" not in odp.text
+    assert 'name="ulica" value=""' in odp.text
+
+
 @pokrywa_mutacje("wystaw_pit11")
 def test_wystawienie_pit11_bez_zatwierdzonych_wyplat_nie_zapisuje_plikow(
     klient, konto, csrf_sesji, ustawienia

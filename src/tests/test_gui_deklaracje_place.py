@@ -213,7 +213,8 @@ def test_adres_pit11_bez_wymaganego_pola_nie_akceptuje(qtbot, monkeypatch):
     assert not dialog.result()
 
 
-def test_adres_pit11_z_polami_opcjonalnymi_pustymi_daje_none(qtbot):
+def test_adres_pit11_z_pustymi_polami_opcjonalnymi_daje_pusty_tekst(qtbot):
+    """Pusty tekst w polu opcjonalnym to jawne wyczyszczenie: usługa dostaje "", a nie None (None znaczy „zostaw”)."""
     dialog = _AdresDialog()
     qtbot.addWidget(dialog)
     dialog._pola["PESEL"].setText(" 90010100009 ")
@@ -225,8 +226,77 @@ def test_adres_pit11_z_polami_opcjonalnymi_pustymi_daje_none(qtbot):
 
     assert dane["pesel"] == "90010100009"
     assert dane["kod_urzedu"] == "0202"
-    assert dane["wojewodztwo"] is None
-    assert dane["nr_lokalu"] is None
+    assert dane["wojewodztwo"] == ""
+    assert dane["nr_lokalu"] == ""
+
+
+def _stan_adresu(**zmiany) -> dict[str, str]:
+    stan = {
+        "miejscowosc": "Warszawa",
+        "kod_pocztowy": "00-950",
+        "kod_urzedu": "0202",
+        "wojewodztwo": "",
+        "powiat": "",
+        "gmina": "",
+        "ulica": "Testowa",
+        "nr_domu": "1",
+        "nr_lokalu": "",
+    }
+    stan.update(zmiany)
+    return stan
+
+
+def test_adres_pit11_okno_wczytuje_zapisany_adres_i_blokuje_pesel(qtbot):
+    dialog = _AdresDialog(pesel=PESEL_PRACOWNIK, stan=_stan_adresu())
+    qtbot.addWidget(dialog)
+
+    assert dialog._pola["PESEL"].text() == PESEL_PRACOWNIK
+    assert dialog._pola["PESEL"].isReadOnly()
+    assert dialog._pola["ulica"].text() == "Testowa"
+    assert dialog._pola["kod urzędu"].text() == "0202"
+
+
+def test_adres_pit11_wyczyszczone_pole_idzie_jako_pusty_tekst_a_zostawione_jako_zapisane(qtbot):
+    dialog = _AdresDialog(pesel=PESEL_PRACOWNIK, stan=_stan_adresu())
+    qtbot.addWidget(dialog)
+    dialog._pola["ulica"].setText("")
+
+    dane = dialog.dane()
+
+    assert dane["ulica"] == ""
+    assert dane["nr_domu"] == "1"
+
+
+def test_adres_pit11_pusty_pesel_nie_otwiera_okna_ani_odczytu(qtbot, watek, monkeypatch):
+    cfg, kolejka, _ = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    wyslane: list[object] = []
+    monkeypatch.setattr(ekran, "_rok_albo_komunikat", lambda: 2026)
+    monkeypatch.setattr(modul_ekranu.QInputDialog, "getText", lambda *a, **k: ("   ", True))
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda _watek, _pol, polecenie, opis="", **kw: wyslane.append(polecenie))
+    monkeypatch.setattr(_AdresDialog, "exec", lambda self: pytest.fail("okno bez PESEL-u nie powinno się otwierać"))
+
+    ekran._ustaw_adres()
+
+    assert wyslane == []
+
+
+def test_adres_pit11_odmowa_odczytu_odblokowuje_przyciski(qtbot, watek, monkeypatch):
+    """Odczyt adresu osoby spoza kartoteki wraca odmową z komunikatem i zwalnia przyciski, bez zostawiania zajętości."""
+    cfg, kolejka, _ = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    blady: list[str] = []
+    monkeypatch.setattr(ekran, "_rok_albo_komunikat", lambda: 2026)
+    monkeypatch.setattr(modul_ekranu.QInputDialog, "getText", lambda *a, **k: ("90010100009", True))
+    monkeypatch.setattr(modul_ekranu, "pokaz_blad_domenowy", lambda _rodzic, blad: blady.append(str(blad)))
+
+    ekran._ustaw_adres()
+    _czekaj(qtbot, ekran)
+
+    assert blady == ["Nie ma takiej osoby w kartotece."]
+    assert ekran._przycisk_adres.isEnabled()
 
 
 def test_pokaz_wystawione_wymienia_pominiete_osoby_z_powodem(qtbot, watek):
@@ -1090,20 +1160,23 @@ def test_adres_pit11_w_oknie_idzie_przez_adapter_z_kluczami_dialogu(qtbot, watek
 
     wyslane: list[tuple[object, dict]] = []
     monkeypatch.setattr(_AdresDialog, "exec", _wypelnij_i_zatwierdz)
+    monkeypatch.setattr(modul_ekranu.QInputDialog, "getText", lambda *a, **k: ("44051401458", True))
     monkeypatch.setattr(ekran, "_rok_albo_komunikat", lambda: 2026)
     monkeypatch.setattr(
         ekran._kontekst, "wyslij", lambda _watek, _pol, polecenie, opis="", **kw: wyslane.append((polecenie, kw))
     )
 
     ekran._ustaw_adres()
+    assert [polecenie for polecenie, _ in wyslane] == [polecenia.adres_podatnika_stan]
+    ekran._pokaz_adres({})
 
-    assert len(wyslane) == 1
-    polecenie, kw = wyslane[0]
+    assert len(wyslane) == 2
+    polecenie, kw = wyslane[1]
     assert polecenie is polecenia.ustaw_adres_pit11
     inspect.signature(polecenie).bind(cfg, None, kontekst=None, **kw)  # TypeError przy rozjazdzie kluczy
     assert kw["nr_lokalu"] == "5"
     assert kw["kod_urzedu"] == "0202"
-    assert kw["nr_domu"] is None
+    assert kw["nr_domu"] == ""
 
 
 def test_korekta_pit11_w_oknie_idzie_przez_wystaw_z_korekta(qtbot, watek, monkeypatch):
@@ -1379,6 +1452,7 @@ def test_adres_pit11_w_oknie_zapisuje_wiersz_osoby_w_bazie(qtbot, watek, monkeyp
         return QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(_AdresDialog, "exec", _wypelnij_i_zatwierdz)
+    monkeypatch.setattr(modul_ekranu.QInputDialog, "getText", lambda *a, **k: (PESEL_PRACOWNIK, True))
 
     ekran._ustaw_adres()
     _czekaj(qtbot, ekran)
