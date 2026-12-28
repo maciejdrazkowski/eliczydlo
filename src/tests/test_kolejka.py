@@ -487,8 +487,17 @@ def _zrzuty(katalog: Path) -> list[Path]:
     return sorted((katalog / "dane" / "backup").glob("eliczydlo-*.db"))
 
 
-def _migracja_pada(conn: sqlite3.Connection, katalog: Path = db.MIGRACJE_DIR) -> list[str]:  # noqa: ARG001
-    raise BazaError("Migracja nie przechodzi (test).", kod="baza.test")
+def _migracja_pada_w(katalog: Path):
+    """Migracja, która pada tylko dla bazy pod `katalog`. Firma główna w tym samym procesie migruje normalnie."""
+    oryginalna = db.migruj
+
+    def migruj(conn: sqlite3.Connection, katalog_migracji: Path = db.MIGRACJE_DIR) -> list[str]:
+        plik = Path(conn.execute("PRAGMA database_list").fetchone()[2]).resolve()
+        if katalog.resolve() in plik.parents:
+            raise BazaError("Migracja nie przechodzi (test).", kod="baza.test")
+        return oryginalna(conn, katalog_migracji)
+
+    return migruj
 
 
 @pytest.fixture
@@ -767,7 +776,7 @@ def test_nieudane_otwarcie_firmy_nie_zrzuca_bazy_w_kazdym_przebiegu(cfg, wywolan
     katalog = tmp_path / "druga"
     plik = _firma_z_oczekujaca_migracja(katalog, NIP_DRUGIEJ, "Druga")
     rejestr_podmiotow.dopisz(NIP_DRUGIEJ, "Druga", plik)
-    monkeypatch.setattr(db, "migruj", _migracja_pada)
+    monkeypatch.setattr(db, "migruj", _migracja_pada_w(katalog))
     przebiegi = iter([True] * 5 + [False])
 
     assert petla.pracuj(cfg, dalej=lambda: next(przebiegi), spij=lambda s: None) == 0
@@ -780,7 +789,7 @@ def test_nieudane_otwarcie_firmy_ponawia_po_zmianie_configu(cfg, wywolania_adapt
     katalog = tmp_path / "druga"
     plik = _firma_z_oczekujaca_migracja(katalog, NIP_DRUGIEJ, "Druga")
     rejestr_podmiotow.dopisz(NIP_DRUGIEJ, "Druga", plik)
-    monkeypatch.setattr(db, "migruj", _migracja_pada)
+    monkeypatch.setattr(db, "migruj", _migracja_pada_w(katalog))
     kroki = {"n": 0}
 
     def dalej() -> bool:
@@ -798,7 +807,7 @@ def test_nieudane_otwarcie_firmy_ponawia_po_limicie_porzucenia(cfg, wywolania_ad
     katalog = tmp_path / "druga"
     plik = _firma_z_oczekujaca_migracja(katalog, NIP_DRUGIEJ, "Druga")
     rejestr_podmiotow.dopisz(NIP_DRUGIEJ, "Druga", plik)
-    monkeypatch.setattr(db, "migruj", _migracja_pada)
+    monkeypatch.setattr(db, "migruj", _migracja_pada_w(katalog))
     zegar = {"t": 0.0}
     monkeypatch.setattr(petla, "_zegar", lambda: zegar["t"])
     kroki = {"n": 0}
@@ -829,8 +838,11 @@ def test_blad_zakonczenia_zadania_firmy_podaje_numer_i_ostrzega(
     ).id
     oryginalne_zakoncz = kolejka.zakoncz
 
+    baza_druga = (katalog / "dane" / "k.db").resolve()
+
     def zakoncz(polaczenie, zadanie_id, **kwargs):
-        if zadanie_id == zadanie_druge:
+        plik = Path(polaczenie.execute("PRAGMA database_list").fetchone()[2]).resolve()
+        if zadanie_id == zadanie_druge and plik == baza_druga:
             raise sqlite3.OperationalError("database is locked")
         return oryginalne_zakoncz(polaczenie, zadanie_id, **kwargs)
 
