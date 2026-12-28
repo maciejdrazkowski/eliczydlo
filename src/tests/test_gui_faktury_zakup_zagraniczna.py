@@ -303,6 +303,7 @@ def test_przycisk_odliczenia_importu_wysyla_wybor_do_uslugi(qtbot, watek_gotowy,
     wiersz = SimpleNamespace(
         id=7, zrodlo="poza_ksef", numer_faktury=_NUMER, pominieta=False,
         status_ksiegowania="zaksiegowana", mozna_zaksiegowac=False, sciezka_xml="",
+        potrzebuje_kursu=False, kurs_do_poprawy=False,
     )
     monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: wiersz)
     monkeypatch.setattr(dialogi_ksef_modul.OdliczenieImportuDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
@@ -345,6 +346,7 @@ def test_przycisk_odliczenia_importu_przekazuje_rodzaj_zmiany_i_vat(qtbot, watek
     wiersz = SimpleNamespace(
         id=7, zrodlo="poza_ksef", numer_faktury=_NUMER, pominieta=False,
         status_ksiegowania="zaksiegowana", mozna_zaksiegowac=False, sciezka_xml="",
+        potrzebuje_kursu=False, kurs_do_poprawy=False,
     )
     monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: wiersz)
 
@@ -387,6 +389,7 @@ def test_przycisk_odliczenia_importu_przekazuje_potwierdzenie_kosztu_poza_progra
     wiersz = SimpleNamespace(
         id=7, zrodlo="poza_ksef", numer_faktury=_NUMER, pominieta=False,
         status_ksiegowania="zaksiegowana", mozna_zaksiegowac=False, sciezka_xml="",
+        potrzebuje_kursu=False, kurs_do_poprawy=False,
     )
     monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: wiersz)
 
@@ -416,7 +419,7 @@ def test_przycisk_odliczenia_importu_tylko_dla_faktury_spoza_ksef(qtbot, watek_g
         return SimpleNamespace(
             id=7, zrodlo=zrodlo, numer_faktury=_NUMER, pominieta=False,
             status_ksiegowania="zaksiegowana", mozna_zaksiegowac=False, mozna_pominac=False,
-            sciezka_xml="", waluta="PLN", kurs_nbp=None, potrzebuje_kursu=False,
+            sciezka_xml="", waluta="PLN", kurs_nbp=None, potrzebuje_kursu=False, kurs_do_poprawy=False,
             adres_dostawcy_brak=False,
         )
 
