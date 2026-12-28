@@ -459,6 +459,10 @@ def _polecenie_ksef_pull(args: argparse.Namespace) -> int:
     print(f"kwarantanna (błąd XSD): {len(wynik.kwarantanna)}")
     print(f"pominięte (już znane): {wynik.juz_znane_pominiete}")
     print(f"konflikt z rejestrem dokumentów (nie wstawiono): {len(wynik.konflikty_rejestru)}")
+    print(f"nieznany rodzaj faktury (nie wstawiono): {len(wynik.nieznany_rodzaj)}")
+    # Zdanie o fakturze, której program nie wstawił, idzie na wyjście zawsze, nie tylko z `--raport`.
+    for opis in wynik.nieznany_rodzaj:
+        print(f"NIEZNANY RODZAJ {opis}")
     print(f"skrót nie zgadza się z KSeF (bez zmian w bazie, osobno od XSD): {len(wynik.skrot_niezgodny)}")
     print(f"naprawione (zgodny skrót z KSeF): {len(wynik.naprawione)}")
     print(f"naprawa skrótu nieudana (wiersz bez zmian, pobranie nie przerwane): {len(wynik.naprawa_bledy)}")
@@ -6217,13 +6221,56 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
     return 1 if zastrzezenie is not None else 0
 
 
+def _wypisz_podglad_jpk(podglad, *, zapis_polecenie: str) -> None:
+    """Podgląd JPK_V7M albo JPK_V7K przed zapisem: kwoty, uwagi, data wytworzenia i SHA-256. Nic nie zapisuje.
+    Ostatni wiersz to polecenie zapisu z tą samą datą i skrótem; zmienione dane odmówią zapisu."""
+    print(f"Podgląd {podglad.rodzaj} za {podglad.okres} (nic nie zapisano)")
+    print(f"  cel złożenia: {podglad.cel_zlozenia}")
+    if podglad.p_38 is None:
+        print("  kwoty deklaracji: brak, plik za ten miesiąc nie niesie deklaracji kwartalnej")
+    else:
+        print(f"  P_38 (podatek należny): {podglad.p_38}")
+        print(f"  P_48 (podatek naliczony): {podglad.p_48}")
+        print(f"  P_51 (do zapłaty): {podglad.p_51}")
+        print(f"  P_53 (nadwyżka naliczonego): {podglad.p_53}")
+    for uwaga in podglad.uwagi:
+        print(f"Uwaga: {uwaga}")
+    print(f"  data wytworzenia: {podglad.data_wytworzenia}")
+    print(f"  SHA-256: {podglad.sha256}")
+    print(f"Zapis tego pliku: {zapis_polecenie} --data-wytworzenia {podglad.data_wytworzenia} --oczekiwany-sha256 {podglad.sha256}")
+
+
 def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
     from eliczydlo.bledy import BladProgramuError
     from eliczydlo.core import config as core_config
     from eliczydlo.core.plik_wyniku import PlikWynikuError
     from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi import jpk as uslugi_jpk
 
     cfg, conn = _otworz_baze(args)
+    if args.podglad:
+        from eliczydlo.uslugi import jpk as uslugi_jpk
+
+        try:
+            podglad = uslugi_jpk.przygotuj_v7m(
+                cfg,
+                conn,
+                args.okres,
+                zwrot_termin=args.zwrot,
+                uzasadnienie=args.uzasadnienie,
+            )
+        except (KonfiguracjaError, BladProgramuError) as blad:
+            print(f"BŁĄD: {blad}")
+            conn.close()
+            return 1
+        _wypisz_podglad_jpk(
+            podglad,
+            zapis_polecenie=f"jpk v7m --okres {args.okres}"
+            + (f" --zwrot {args.zwrot}" if args.zwrot else "")
+            + (f" --uzasadnienie {shlex.quote(args.uzasadnienie)}" if args.uzasadnienie else ""),
+        )
+        conn.close()
+        return 0
     try:
         wynik = polecenia.generuj_jpk_v7m(
             cfg,
@@ -6232,6 +6279,8 @@ def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, "jpk v7m generuj"),
             zwrot_termin=args.zwrot,
             uzasadnienie=args.uzasadnienie,
+            data_wytworzenia=args.data_wytworzenia,
+            oczekiwany_sha256=args.oczekiwany_sha256,
         )
     except KonfiguracjaError as e:
         print(f"BŁĄD KONFIGURACJI: {e}")
@@ -6256,6 +6305,7 @@ def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
     print(f"  P_62 (do przeniesienia): {wynik.dane.p_62_do_przeniesienia}")
     for uwaga in wynik.dane.uwagi_pozycji:
         print(f"Uwaga o pozycji: {uwaga}")
+    print(f"  SHA-256 pliku: {uslugi_jpk.skrot_wygenerowanego(conn, wynik.okres, rodzaj='JPK_V7M')}")
     conn.close()
     return 0
 
@@ -6538,7 +6588,29 @@ def _polecenie_jpk_v7k(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import jpk as uslugi_jpk
 
     cfg, conn = _otworz_baze(args)
+    if args.podglad:
+        try:
+            podglad = uslugi_jpk.przygotuj_v7k(
+                cfg,
+                conn,
+                args.okres,
+                zwrot_termin=args.zwrot,
+                uzasadnienie=args.uzasadnienie,
+            )
+        except (KonfiguracjaError, BladProgramuError) as blad:
+            print(f"BŁĄD: {blad}")
+            conn.close()
+            return 1
+        _wypisz_podglad_jpk(
+            podglad,
+            zapis_polecenie=f"jpk v7k --okres {args.okres}"
+            + (f" --zwrot {args.zwrot}" if args.zwrot else "")
+            + (f" --uzasadnienie {shlex.quote(args.uzasadnienie)}" if args.uzasadnienie else ""),
+        )
+        conn.close()
+        return 0
     try:
+        data_wytworzenia, skrot = uslugi_jpk.zapis_z_podgladu(args.data_wytworzenia, args.oczekiwany_sha256)
         wynik = uslugi_jpk.generuj_v7k(
             cfg,
             conn,
@@ -6546,6 +6618,8 @@ def _polecenie_jpk_v7k(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, "jpk v7k generuj"),
             zwrot_termin=args.zwrot,
             uzasadnienie=args.uzasadnienie,
+            data_wytworzenia=data_wytworzenia,
+            oczekiwany_sha256=skrot,
         )
     except KonfiguracjaError as e:
         print(f"BŁĄD KONFIGURACJI: {e}")
@@ -6584,8 +6658,16 @@ def _polecenie_jpk_v7k(args: argparse.Namespace) -> int:
         print(f"  P_62 (do przeniesienia): {kwoty.p_62_do_przeniesienia}")
     for uwaga in wynik.dane.uwagi_pliku:
         print(f"Uwaga o pozycji: {uwaga}")
+    print(f"  SHA-256 pliku: {uslugi_jpk.skrot_wygenerowanego(conn, wynik.okres, rodzaj='JPK_V7K')}")
     conn.close()
     return 0
+
+
+#: Odmowa wysyłki na produkcji bez skrótu pliku. Skrót drukują `jpk v7m` i `jpk v7k` po wygenerowaniu pliku.
+_ODMOWA_BEZ_SKROTU_PROD = (
+    "ODMOWA: wysyłka na produkcję wymaga --oczekiwany-sha256 z SHA-256 pliku, który sprawdziłeś. "
+    "Skrót drukuje `jpk v7m` albo `jpk v7k` po wygenerowaniu pliku. Nic nie wysłano."
+)
 
 
 def _polecenie_jpk_wyslij(args: argparse.Namespace) -> int:
@@ -6615,6 +6697,10 @@ def _polecenie_jpk_wyslij(args: argparse.Namespace) -> int:
         return kod_odmowy
 
     srodowisko = args.srodowisko or cfg.jpk_srodowisko_domyslne
+    if srodowisko == "prod" and args.oczekiwany_sha256 is None:
+        print(_ODMOWA_BEZ_SKROTU_PROD)
+        conn.close()
+        return 1
     try:
         wynik = uslugi_jpk.wyslij_v7m_i_zapisz(
             cfg,
@@ -6623,6 +6709,7 @@ def _polecenie_jpk_wyslij(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, "jpk wyślij"),
             srodowisko=srodowisko,
             tryb_autoryzacji=args.tryb_autoryzacji,
+            oczekiwany_sha256=args.oczekiwany_sha256,
         )
     except VatJpkError as e:
         if e.kod in kody_bramki:
@@ -6688,6 +6775,10 @@ def _polecenie_jpk_wyslij_v7k(args: argparse.Namespace) -> int:
             conn.close()
             return kod_odmowy
         srodowisko = args.srodowisko or uslugi_jpk.srodowisko_wysylki_jpk(cfg)
+        if srodowisko == "prod" and args.oczekiwany_sha256 is None:
+            print(_ODMOWA_BEZ_SKROTU_PROD)
+            conn.close()
+            return 1
         wynik = uslugi_jpk.wyslij_v7k_i_zapisz(
             cfg,
             conn,
@@ -6695,6 +6786,7 @@ def _polecenie_jpk_wyslij_v7k(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, "jpk wyślij v7k"),
             srodowisko=srodowisko,
             tryb_autoryzacji=args.tryb_autoryzacji,
+            oczekiwany_sha256=args.oczekiwany_sha256,
         )
     except VatJpkError as e:
         if e.kod in (
@@ -10372,9 +10464,22 @@ def _polecenie_zus_dra_kedu(args: argparse.Namespace) -> int:
     .dra_kedu`); import do ePłatnika i wysyłkę robi właściciel."""
     from eliczydlo.uslugi import zus as uslugi_zus
 
+    if args.podglad and args.oczekiwany_sha256 is not None:
+        print("BŁĄD: --oczekiwany-sha256 idzie z zapisem, nie z --podglad.")
+        return 1
     cfg, conn = _otworz_baze(args)
     try:
-        wynik = uslugi_zus.dra_kedu(cfg, conn, args.okres, dzis=date.today(), korekta=args.korekta)
+        if args.podglad:
+            wynik = uslugi_zus.podglad_dra(
+                cfg, conn, args.okres, dzis=date.today(), korekta=args.korekta,
+                stanowiska_fep_tekst=args.stanowiska_fep or "",
+            )
+        else:
+            wynik = uslugi_zus.zapisz_dra(
+                cfg, conn, args.okres, dzis=date.today(), korekta=args.korekta,
+                stanowiska_fep_tekst=args.stanowiska_fep or "",
+                oczekiwany_sha256=args.oczekiwany_sha256,
+            )
     except (ValueError, RuntimeError) as e:
         print(f"BŁĄD: {e}")
         for notatka in getattr(e, "__notes__", ()):
@@ -10383,7 +10488,7 @@ def _polecenie_zus_dra_kedu(args: argparse.Namespace) -> int:
         return 1
     finally:
         conn.close()
-    print(uslugi_zus.opis_wyniku(wynik))
+    print(uslugi_zus.opis_wyniku(wynik, zapisano=not args.podglad))
     return 0
 
 
@@ -10512,10 +10617,19 @@ def _polecenie_zus_dra_rca_kedu(args: argparse.Namespace) -> int:
     ePłatnika i wysyłkę robi właściciel."""
     from eliczydlo.uslugi import zus as uslugi_zus
 
+    if args.podglad and args.oczekiwany_sha256 is not None:
+        print("BŁĄD: --oczekiwany-sha256 idzie z zapisem, nie z --podglad.")
+        return 1
     cfg, conn = _otworz_baze(args)
     try:
         wynik = uslugi_zus.dra_rca_kedu_platnika(
-            cfg, conn, args.okres, dzis=date.today(), stanowiska_fep_tekst=args.stanowiska_fep or ""
+            cfg,
+            conn,
+            args.okres,
+            dzis=date.today(),
+            stanowiska_fep_tekst=args.stanowiska_fep or "",
+            zapisz=not args.podglad,
+            oczekiwany_sha256=args.oczekiwany_sha256,
         )
     except (ValueError, RuntimeError) as e:
         print(f"BŁĄD: {e}")
@@ -10525,7 +10639,7 @@ def _polecenie_zus_dra_rca_kedu(args: argparse.Namespace) -> int:
         return 1
     finally:
         conn.close()
-    print(uslugi_zus.opis_wyniku_platnika(wynik))
+    print(uslugi_zus.opis_wyniku_platnika(wynik, zapisano=not args.podglad))
     return 0
 
 
@@ -10702,6 +10816,25 @@ def _polecenie_oss(args: argparse.Namespace) -> int:
                 kontekst=_kontekst(cfg, f"oss kurs-ebc {args.dzien}"),
             )
             print(f"OSS: kurs EBC z {args.dzien} zapisany.")
+        elif args.oss_polecenie == "kwota-spoza-faktur":
+            polecenia.zapisz_kwote_spoza_faktur_oss(
+                cfg,
+                conn,
+                rok=args.rok,
+                kwota=args.kwota,
+                do_dnia=args.do_dnia,
+                kontekst=_kontekst(cfg, f"oss kwota-spoza-faktur {args.rok}"),
+            )
+            print(f"OSS: kwota spoza faktur za {args.rok} zapisana, obejmuje sprzedaż do {args.do_dnia}.")
+        elif args.oss_polecenie == "kwota-spoza-faktur-usun":
+            polecenia.usun_kwote_spoza_faktur_oss(
+                cfg,
+                conn,
+                rok=args.rok,
+                do_dnia=args.do_dnia,
+                kontekst=_kontekst(cfg, f"oss kwota-spoza-faktur-usun {args.do_dnia}"),
+            )
+            print(f"OSS: wpis kwoty spoza faktur za {args.do_dnia} cofnięty.")
         elif args.oss_polecenie == "deklaracja":
             print(
                 polecenia.wydruk_viu_do(
@@ -10816,7 +10949,8 @@ def _polecenie_oss(args: argparse.Namespace) -> int:
             )
         else:
             print(
-                "BŁĄD: podaj polecenie: stan, zarejestruj, kurs-ebc, deklaracja, zloz, "
+                "BŁĄD: podaj polecenie: stan, zarejestruj, kurs-ebc, kwota-spoza-faktur, kwota-spoza-faktur-usun, "
+                "deklaracja, zloz, "
                 "ioss-stan, ioss-zgloszenie, ioss-deklaracja, ioss-zloz, ioss-ewidencja, ioss-zestawienie-dodaj, "
                 "ioss-zestawienie-lista, ioss-zestawienie-usun, ioss-brak-sprzedazy albo ioss-brak-sprzedazy-cofnij."
             )
@@ -15103,7 +15237,6 @@ def _polecenie_podsumowanie_email(args: argparse.Namespace) -> int:
 #: `tests/test_parytet_cli.py`.
 _POLA_USTAWIEN_FIRMY: dict[str, str] = {
     "firma.nazwa": "nazwa",
-    "firma.nip": "nip",
     "firma.regon": "regon",
     "firma.adres": "adres",
     "dzialalnosc.status_vat": "status_vat",
@@ -15118,10 +15251,11 @@ def _polecenie_ustawienia_firma(args: argparse.Namespace) -> int:
     """`ustawienia firma` — żądanie zmiany danych firmy (ekran
     Ustawienia firmy, „Zapisz zmiany”).
 
-    Tak jak w oknie, program NIE zapisuje `config.toml`: zmiana zostaje w
-    `dziennik_zdarzen`, a polecenie wypisuje fragment do ręcznego
-    wklejenia. Wartość „z” czyta `uslugi.ustawienia.dane_firmy`, ta sama
-    funkcja, z której okno wypełnia formularz."""
+    Zapisuje pola z białej listy w `config.toml` i wpis w `dziennik_zdarzen` w jednej
+    transakcji. Wartość „z” czyta `uslugi.ustawienia.dane_firmy`, ta sama funkcja, z której
+    funkcja, z której okno wypełnia formularz. Skrót pliku z tego odczytu ide do zapisu: gdy plik zmienił się w
+    międzyczasie, polecenie odmawia."""
+    from eliczydlo.bledy import KonfiguracjaError
     from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
 
     nowe: dict[str, str] = {}
@@ -15162,19 +15296,16 @@ def _polecenie_ustawienia_firma(args: argparse.Namespace) -> int:
             zmiany,
             kontekst=_kontekst(cfg, f"ustawienia firma od {args.od}"),
             obowiazuje_od_tekst=args.od,
+            oczekiwany_skrot=dane.skrot_configu,
         )
-    except UstawieniaError as e:
+    except (UstawieniaError, KonfiguracjaError) as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
         conn.close()
     for zmiana in wynik.zastosowane:
         print(f"  {zmiana.klucz}: {zmiana.z_wartosci!r} -> {zmiana.na_wartosc!r}")
-    print(
-        f"Zmiana zapisana w dzienniku zdarzeń. Program nie zmienia {wynik.sciezka_pliku} "
-        "sam — wklej do niego ręcznie:"
-    )
-    print(wynik.do_recznego_wklejenia)
+    print(f"Zapisano w {wynik.sciezka_pliku}. Poprzednia wersja: {wynik.sciezka_pliku}.poprzedni")
     return 0
 
 
@@ -15944,6 +16075,8 @@ def _polecenie_rr(args: argparse.Namespace) -> int:
                     f"Rozliczono korektę VAT RR {rozliczenie.numer} ({rozliczenie.rodzaj}, zmiana zwrotu "
                     f"{rozliczenie.zmiana_zwrotu} zł): {skutek}. Powód: {rozliczenie.powod}."
                 )
+                if rozliczenie.korekta_jpk is not None:
+                    print(rozliczenie.korekta_jpk)
                 return 0
             if args.rr_polecenie == "lista":
                 wiersze = adaptery.lista_faktur_rr(
@@ -24681,9 +24814,36 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         help="pisemne uzasadnienie korekty (tylko gdy JPK za okres jest już złożony); wymagane przy nadpłacie ponad próg z art. 81 § 2b OP",
     )
+    jpk_v7m_parser.add_argument(
+        "--podglad",
+        action="store_true",
+        help="pokaż kwoty, datę wytworzenia i SHA-256 pliku, niczego nie zapisując; zapis: --data-wytworzenia i --oczekiwany-sha256",
+    )
+    jpk_v7m_parser.add_argument(
+        "--data-wytworzenia",
+        default=None,
+        metavar="ISO",
+        help="data wytworzenia z podglądu (zapis z podglądu)",
+    )
+    jpk_v7m_parser.add_argument(
+        "--oczekiwany-sha256",
+        default=None,
+        metavar="SHA256",
+        help="skrót pliku z podglądu; zapis odmawia, gdy dane zmieniły się od podglądu",
+    )
 
     jpk_wyslij_parser = jpk_sub.add_parser("wyslij", help="wyślij wygenerowany JPK_V7M do e-bramki JPK_VAT")
     jpk_wyslij_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
+    jpk_wyslij_parser.add_argument(
+        "--oczekiwany-sha256",
+        dest="oczekiwany_sha256",
+        default=None,
+        metavar="SHA256",
+        help=(
+            "SHA-256 pliku, który sprawdziłeś (drukuje go `jpk v7m` albo `jpk v7k`). Na produkcji wymagany. "
+            "Gdy plik na dysku ma inny skrót, wysyłka się nie odbywa"
+        ),
+    )
     jpk_wyslij_parser.add_argument("--srodowisko", choices=["test", "prod"], default=None)
     jpk_wyslij_parser.add_argument(
         "--potwierdzam-srodowisko",
@@ -24731,11 +24891,38 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         help="pisemne uzasadnienie korekty (tylko gdy JPK za okres jest już złożony); wymagane przy nadpłacie ponad próg z art. 81 § 2b OP",
     )
+    jpk_v7k_parser.add_argument(
+        "--podglad",
+        action="store_true",
+        help="pokaż kwoty kwartału, datę wytworzenia i SHA-256 pliku, niczego nie zapisując; zapis: --data-wytworzenia i --oczekiwany-sha256",
+    )
+    jpk_v7k_parser.add_argument(
+        "--data-wytworzenia",
+        default=None,
+        metavar="ISO",
+        help="data wytworzenia z podglądu (zapis z podglądu)",
+    )
+    jpk_v7k_parser.add_argument(
+        "--oczekiwany-sha256",
+        default=None,
+        metavar="SHA256",
+        help="skrót pliku z podglądu; zapis odmawia, gdy dane zmieniły się od podglądu",
+    )
 
     jpk_wyslij_v7k_parser = jpk_sub.add_parser(
         "wyslij-v7k", help="wyślij wygenerowany plik JPK_V7K do e-bramki JPK_VAT"
     )
     jpk_wyslij_v7k_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
+    jpk_wyslij_v7k_parser.add_argument(
+        "--oczekiwany-sha256",
+        dest="oczekiwany_sha256",
+        default=None,
+        metavar="SHA256",
+        help=(
+            "SHA-256 pliku, który sprawdziłeś (drukuje go `jpk v7m` albo `jpk v7k`). Na produkcji wymagany. "
+            "Gdy plik na dysku ma inny skrót, wysyłka się nie odbywa"
+        ),
+    )
     jpk_wyslij_v7k_parser.add_argument("--srodowisko", choices=["test", "prod"], default=None)
     jpk_wyslij_v7k_parser.add_argument(
         "--potwierdzam-srodowisko",
@@ -26335,6 +26522,21 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "ioss-zestawienie-usun", help="usuwa wpis zestawienia IOSS (numer z ioss-zestawienie-lista)"
     )
     oss_ioss_zestawienie_usun_parser.add_argument("--id", type=int, required=True)
+    oss_kwota_parser = oss_sub.add_parser(
+        "kwota-spoza-faktur",
+        help="roczna kwota sprzedaży WSTO i TBE spoza faktur programu (paragony, poprzedni program); próg OSS dolicza ją od --do-dnia",
+    )
+    oss_kwota_parser.add_argument("--rok", type=int, required=True)
+    oss_kwota_parser.add_argument("--kwota", required=True, metavar="K", help="złote za sprzedaż roku do --do-dnia włącznie, np. 41000,00")
+    oss_kwota_parser.add_argument(
+        "--do-dnia", required=True, metavar="RRRR-MM-DD",
+        help="dzień, do którego kwota narasta od 1 stycznia (nie później niż dziś); wpis za ten dzień zastępuje poprzedni",
+    )
+    oss_kwota_usun_parser = oss_sub.add_parser(
+        "kwota-spoza-faktur-usun", help="cofa wpis kwoty spoza faktur za dzień (omyłkowy wpis)"
+    )
+    oss_kwota_usun_parser.add_argument("--rok", type=int, required=True)
+    oss_kwota_usun_parser.add_argument("--do-dnia", required=True, metavar="RRRR-MM-DD")
     oss_ioss_brak_sprzedazy_parser = oss_sub.add_parser(
         "ioss-brak-sprzedazy",
         help="potwierdza, że w miesiącu nie było sprzedaży IOSS (dopiero po jego końcu i bez wpisów)",
@@ -26416,6 +26618,22 @@ def _uruchom(argv: list[str] | None = None) -> int:
         action="store_true",
         help="korekta złożonej DRA: plik z numerem o jeden wyższym (02, 03, ...); bez złożonej deklaracji odmowa",
     )
+    zus_dra_kedu_parser.add_argument(
+        "--podglad",
+        action="store_true",
+        help="pokazuje kwoty i odmowy bez zapisu pliku; import do ePłatnika idzie po zapisie",
+    )
+    zus_dra_kedu_parser.add_argument(
+        "--stanowiska-fep",
+        metavar="N",
+        help="VIII.02: liczba stanowisk w szczególnych warunkach; wymagana, gdy są pracownicy z FEP (droga płatnika)",
+    )
+    zus_dra_kedu_parser.add_argument(
+        "--oczekiwany-sha256",
+        default=None,
+        metavar="SHA256",
+        help="zapisuje plik tylko wtedy, gdy wychodzi z takim skrótem (skrót z podglądu); inaczej odmowa",
+    )
     zus_zgloszenie_parser = zus_sub.add_parser(
         "zgloszenie",
         help="zgłoszenie do ubezpieczeń ZUA albo ZZA z kartoteki jako plik KEDU 5.7; program nie wysyła",
@@ -26478,6 +26696,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--stanowiska-fep",
         metavar="N",
         help="VIII.02: liczba stanowisk w szczególnych warunkach; wymagana, gdy są pracownicy z FEP",
+    )
+    zus_dra_rca_kedu_parser.add_argument(
+        "--podglad",
+        action="store_true",
+        help="pokazuje sumy i odmowy bez zapisu pliku; import do ePłatnika idzie po zapisie",
+    )
+    zus_dra_rca_kedu_parser.add_argument(
+        "--oczekiwany-sha256",
+        default=None,
+        metavar="SHA256",
+        help="zapisuje plik tylko wtedy, gdy wychodzi z takim skrótem (skrót z podglądu); inaczej odmowa",
     )
     zus_dra_rca_zlozenie_parser = zus_sub.add_parser(
         "dra-rca-kedu-zlozenie",
@@ -26968,7 +27197,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     ustawienia_sub = ustawienia_parser.add_subparsers(dest="ustawienia_polecenie")
     ustawienia_firma_parser = ustawienia_sub.add_parser(
-        "firma", help="zapisz żądanie zmiany danych firmy (config.toml wklejasz ręcznie)"
+        "firma", help="zapisz zmianę danych firmy w config.toml (NIP zmienia się tylko ręcznie)"
     )
     ustawienia_firma_parser.add_argument(
         "--zmien", action="append", required=True, metavar="KLUCZ=WARTOŚĆ",

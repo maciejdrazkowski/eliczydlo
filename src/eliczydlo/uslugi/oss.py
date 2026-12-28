@@ -4,6 +4,8 @@
   każda sprzedaż WSTO/TBE idzie w kraju konsumenta, a do dnia zakończenia.
 * `korekta_rejestracji` poprawia datę rejestracji i datę zakończenia, z wpisem w dzienniku.
 * `ustaw_kurs_ebc` wpisuje kurs EBC z ostatniego dnia kwartału do przeliczenia kwot VIU-DO.
+* `zapisz_kwote_spoza_faktur` i `usun_kwote_spoza_faktur` wpisują i cofają narastającą kwotę sprzedaży spoza faktur dla progu OSS, z dziennikiem.
+* `lista_kwot_spoza_faktur` czyta wpisy za rok bieżący i poprzedni.
 * `zloz_deklaracje` odnotowuje złożenie VIU-DO w rejestrze złożeń. Program niczego nie wysyła.
 * `deklaracja` i `stan` tylko czytają.
 """
@@ -16,7 +18,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from eliczydlo.bledy import NieprawidloweDaneError, OssError, VatJpkError
-from eliczydlo.core import dziennik
+from eliczydlo.core import dziennik, zegar
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
@@ -491,6 +493,106 @@ def _sprawdz_zlozenie_viu_do(
             kod="oss.zlozenie_przed_koncem_kwartalu",
         )
     _sprawdz_czas_zlozenia(koniec=koniec, zlozono=zlozono, dzisiaj=dzisiaj, prefiks="oss", okres="kwartału")
+
+
+def zapisz_kwote_spoza_faktur(
+    conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int, kwota: str, do_dnia: date
+) -> None:
+    """Kwota sprzedaży WSTO i TBE spoza faktur programu, narastająco od 1 stycznia `rok` do `do_dnia` włącznie.
+    Wpisuje ją człowiek (paragony, poprzedni program). Próg dolicza wpis od swojego dnia; dla dnia między wpisami
+    bierze wpis wcześniejszy. Wpis za ten sam dzień nadpisuje poprzedni, a poprzednia kwota zostaje w dzienniku.
+    Kwota nie maleje w czasie i dzień nie jest późniejszy niż dziś. Zero jest wpisem: znaczy, że takiej sprzedaży nie było."""
+    if not 2000 <= rok <= 2999:
+        raise OssError(f"Rok to RRRR z przedziału 2000-2999, nie {rok}.", kod="oss.kwota_spoza_faktur_rok")
+    wartosc = _dziesietna(kwota, "kwota")
+    if wartosc < 0 or wartosc != zaokr(wartosc):
+        raise OssError(
+            "Kwota spoza faktur to zero albo kwota w złotych z co najwyżej dwoma miejscami po przecinku.",
+            kod="oss.kwota_spoza_faktur",
+        )
+    if do_dnia.year != rok:
+        raise OssError(
+            f"Dzień {do_dnia.isoformat()} nie leży w roku {rok}: kwota obejmuje sprzedaż tego roku.",
+            kod="oss.kwota_spoza_faktur_data",
+        )
+    dzis = _dzis()
+    if do_dnia > dzis:
+        raise OssError(
+            f"Dzień {do_dnia.isoformat()} jest po dzisiejszym dniu ({dzis.isoformat()}): kwota obejmuje sprzedaż "
+            "do dnia, który już minął.",
+            kod="oss.kwota_spoza_faktur_przyszla",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        poprzednia = conn.execute(
+            "SELECT kwota FROM oss_kwota_spoza_faktur WHERE rok = ? AND do_dnia = ?", (rok, do_dnia.isoformat())
+        ).fetchone()
+        wczesniejsza = conn.execute(
+            "SELECT kwota, do_dnia FROM oss_kwota_spoza_faktur WHERE rok = ? AND do_dnia < ? "
+            "ORDER BY do_dnia DESC LIMIT 1",
+            (rok, do_dnia.isoformat()),
+        ).fetchone()
+        pozniejsza = conn.execute(
+            "SELECT kwota, do_dnia FROM oss_kwota_spoza_faktur WHERE rok = ? AND do_dnia > ? "
+            "ORDER BY do_dnia LIMIT 1",
+            (rok, do_dnia.isoformat()),
+        ).fetchone()
+        if wczesniejsza is not None and Decimal(wczesniejsza[0]) > wartosc:
+            raise OssError(
+                f"Kwota spoza faktur nie maleje w czasie: za {wczesniejsza[1]} wpisano {wczesniejsza[0]} zł, "
+                f"a na {do_dnia.isoformat()} wpisujesz {wartosc} zł. Wpis musi być co najmniej tej wysokości.",
+                kod="oss.kwota_spoza_faktur_narasta",
+            )
+        if pozniejsza is not None and Decimal(pozniejsza[0]) < wartosc:
+            raise OssError(
+                f"Kwota spoza faktur nie maleje w czasie: za {pozniejsza[1]} wpisano {pozniejsza[0]} zł, "
+                f"a na {do_dnia.isoformat()} wpisujesz {wartosc} zł. Wpis nie może przekraczać późniejszego.",
+                kod="oss.kwota_spoza_faktur_narasta",
+            )
+        conn.execute(
+            "INSERT INTO oss_kwota_spoza_faktur (rok, do_dnia, kwota) VALUES (?, ?, ?) "
+            "ON CONFLICT(rok, do_dnia) DO UPDATE SET kwota = excluded.kwota, zapisano_ts = excluded.zapisano_ts",
+            (rok, do_dnia.isoformat(), str(wartosc)),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="oss_kwota_spoza_faktur_zapisana",
+            encja="oss_kwota_spoza_faktur",
+            encja_id=rok,
+            dane_przed=None if poprzednia is None else {"do_dnia": do_dnia.isoformat(), "kwota": poprzednia[0]},
+            dane_po={"do_dnia": do_dnia.isoformat(), "kwota": str(wartosc)},
+        )
+
+
+def usun_kwote_spoza_faktur(conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int, do_dnia: date) -> None:
+    """Cofa wpis kwoty spoza faktur za `do_dnia` (omyłkowy wpis). Poprzednia kwota zostaje w dzienniku."""
+    with operacja(conn, kontekst), transakcja(conn):
+        wpis = conn.execute(
+            "SELECT kwota FROM oss_kwota_spoza_faktur WHERE rok = ? AND do_dnia = ?", (rok, do_dnia.isoformat())
+        ).fetchone()
+        if wpis is None:
+            raise OssError(
+                f"Za {do_dnia.isoformat()} nie ma wpisu kwoty spoza faktur do cofnięcia.",
+                kod="oss.kwota_spoza_faktur_brak",
+            )
+        conn.execute(
+            "DELETE FROM oss_kwota_spoza_faktur WHERE rok = ? AND do_dnia = ?", (rok, do_dnia.isoformat())
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="oss_kwota_spoza_faktur_usunieta",
+            encja="oss_kwota_spoza_faktur",
+            encja_id=rok,
+            dane_przed={"do_dnia": do_dnia.isoformat(), "kwota": wpis[0]},
+        )
+
+
+def lista_kwot_spoza_faktur(conn: sqlite3.Connection, *, rok: int) -> tuple[sprzedaz.KwotaSpozaFaktur, ...]:
+    """Wpisy kwoty spoza faktur za `rok` i za rok poprzedni. Tylko odczyt."""
+    return sprzedaz.kwoty_spoza_faktur(conn, rok)
+
+
+def _dzis() -> date:
+    return zegar.teraz().date()
 
 
 def zloz_deklaracje(

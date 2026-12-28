@@ -60,7 +60,7 @@ from eliczydlo.web.okres_miesiaca import (
 )
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.uslugi.jpk import NAZWA_NALICZONEGO_MIESIACA, srodowisko_wysylki_jpk
+from eliczydlo.uslugi.jpk import NAZWA_NALICZONEGO_MIESIACA, PodgladV7, srodowisko_wysylki_jpk
 from eliczydlo.web.trasy.zadania import fragment_zadania
 from eliczydlo.web.strony import SZABLONY
 
@@ -361,6 +361,18 @@ def _widok(
                     ],
                 }
         if widok["wysylka_dotyczy"]:
+            # Formularz wysyłki niesie skrót pliku, który właściciel zobaczy; wysyłka odmówi, gdy plik się zmieni.
+            skrot, widok["odmowa_skrotu"] = odczyt_lub_odmowa(
+                lambda: polecenia.skrot_jpk_wygenerowanego(
+                    kon.cfg,
+                    kon.conn,
+                    okres,
+                    rodzaj="JPK_V7K" if widok["kwartalna"] else "JPK_V7M",
+                    kontekst=kontekst,
+                )
+            )
+            widok["skrot_pliku"] = skrot or ""
+            widok["skrot_pliku_krotki"] = (skrot or "")[:12]
             widok["srodowisko"] = srodowisko_wysylki_jpk(kon.cfg)
             # Dane autoryzujące są tylko dla osoby fizycznej (`jpk.bramka.sprawdz_tryb_autoryzacji`): dla spółki
             # formularz wysyłki nie pojawia się, bo zlecenie zawsze padłoby w kolejce (C256#9).
@@ -528,10 +540,14 @@ def _wynik_albo_blad(
     notatki_z: Callable[[Any], tuple[str, ...]],
     rodzaj: str,
     ostrzezenie_z: Callable[[Any], str] | None = None,
+    *,
+    z_podgladu: bool = False,
 ) -> Response:
     """Generuje JPK i oddaje plik jako załącznik. Gdy generator zostawił uwagi (`notatki_z`) albo zwrócił
     ostrzeżenie (`ostrzezenie_z`), plik jest już zapisany, więc strona pokazuje je razem z ścieżką zapisu zamiast
-    pobrania. Odmowa pozycji nie dochodzi tu: generator odmawia przed zapisem (`jpk.brak_stawki_krajowej`)."""
+    pobrania. Zapis z podglądu (`z_podgladu`) zawsze idzie tą drogą: plik i wiersz są już w bazie, a człowiek ma
+    zobaczyć ścieżkę i odnośnik do pobrania, nie załącznik, który przy ponowieniu dałby kolejny plik.
+    Odmowa pozycji nie dochodzi tu: generator odmawia przed zapisem (`jpk.brak_stawki_krajowej`)."""
     try:
         wynik = wygeneruj()
     except HTTPException:
@@ -540,7 +556,7 @@ def _wynik_albo_blad(
         return _strona(request, kon, okres, rok, blad=opis_odmowy(blad), status=409)
     uwagi = notatki_z(wynik)
     ostrzezenie = ostrzezenie_z(wynik) if ostrzezenie_z is not None else ""
-    if uwagi or ostrzezenie:
+    if uwagi or ostrzezenie or z_podgladu:
         return _strona(
             request,
             kon,
@@ -606,6 +622,8 @@ def generuj_v7m(
     okres: str = Form(""),
     zwrot_termin: str = Form(""),
     uzasadnienie: str = Form(""),
+    data_wytworzenia: str = Form(""),
+    oczekiwany_sha256: str = Form(""),
 ) -> Response:
     operacje.sprawdz_token(token_operacji)
     napis = okres_z_napisu(okres)
@@ -625,9 +643,12 @@ def generuj_v7m(
                 kontekst=kon.kontekst(f"strona: JPK_V7M za {napis}"),
                 zwrot_termin=zwrot,
                 uzasadnienie=uzasadnienie.strip() or None,
+                data_wytworzenia=data_wytworzenia.strip() or None,
+                oczekiwany_sha256=oczekiwany_sha256.strip() or None,
             ),
             lambda wynik: wynik.dane.uwagi_pozycji,
             "JPK_V7M",
+            z_podgladu=bool(oczekiwany_sha256.strip()),
         )
 
 
@@ -1175,6 +1196,8 @@ def generuj_v7k(
     okres: str = Form(""),
     zwrot_termin: str = Form(""),
     uzasadnienie: str = Form(""),
+    data_wytworzenia: str = Form(""),
+    oczekiwany_sha256: str = Form(""),
 ) -> Response:
     operacje.sprawdz_token(token_operacji)
     napis = okres_z_napisu(okres)
@@ -1194,12 +1217,105 @@ def generuj_v7k(
                 kontekst=kon.kontekst(f"strona: JPK_V7K za {napis}"),
                 zwrot_termin=zwrot,
                 uzasadnienie=uzasadnienie.strip() or None,
+                data_wytworzenia=data_wytworzenia.strip() or None,
+                oczekiwany_sha256=oczekiwany_sha256.strip() or None,
             ),
             lambda wynik: wynik.dane.uwagi_pliku,
             "JPK_V7K",
+            z_podgladu=bool(oczekiwany_sha256.strip()),
             ostrzezenie_z=lambda wynik: " ".join(
                 uwaga for uwaga in (wynik.ostrzezenie_po_deklaracji, wynik.ostrzezenie_kasowe) if uwaga
             ),
+        )
+
+
+@router.post("/vat-jpk/podglad-v7m")
+def podglad_v7m(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres: str = Form(""),
+    zwrot_termin: str = Form(""),
+    uzasadnienie: str = Form(""),
+) -> Response:
+    """Podgląd JPK_V7M przed zapisem: kwoty i formularz „Zapisz plik”, który zapisuje dokładnie ten podgląd.
+    Kwoty liczy usługa, szablon ich nie liczy. Nic nie zapisuje."""
+    return _podglad_przed_zapisem(
+        request, token_operacji, okres, zwrot_termin, uzasadnienie, rodzaj="JPK_V7M"
+    )
+
+
+@router.post("/vat-jpk/podglad-v7k")
+def podglad_v7k(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres: str = Form(""),
+    zwrot_termin: str = Form(""),
+    uzasadnienie: str = Form(""),
+) -> Response:
+    """Podgląd JPK_V7K przed zapisem, jak `podglad-v7m`: kwoty kwartału z pliku za ostatni miesiąc."""
+    return _podglad_przed_zapisem(
+        request, token_operacji, okres, zwrot_termin, uzasadnienie, rodzaj="JPK_V7K"
+    )
+
+
+def _kwoty_podgladu(podglad: PodgladV7) -> tuple[tuple[str, str], ...]:
+    """Pozycje kwot z napisami gotowymi do pokazania. Brak kwoty (plik bez deklaracji) zostaje pusty, a nie zerem."""
+    if podglad.p_38 is None:
+        return ()
+    return (
+        ("P_38 (podatek należny)", kwota(podglad.p_38)),
+        ("P_48 (podatek naliczony)", kwota(podglad.p_48)),
+        ("P_51 (do zapłaty)", kwota(podglad.p_51)),
+        ("P_53 (nadwyżka naliczonego)", kwota(podglad.p_53)),
+    )
+
+
+def _podglad_przed_zapisem(
+    request: Request,
+    token_operacji: str,
+    okres: str,
+    zwrot_termin: str,
+    uzasadnienie: str,
+    *,
+    rodzaj: str,
+) -> Response:
+    operacje.sprawdz_token(token_operacji)
+    napis = okres_z_napisu(okres)
+    zwrot = zwrot_termin.strip() or None
+    if zwrot is not None and zwrot not in _KODY_ZWROTU:
+        raise HTTPException(status_code=400, detail="Wybierz zwrot nadwyżki z listy.")
+    tekst_uzasadnienia = uzasadnienie.strip() or None
+    with otworz(request, EKRAN) as kon:
+        kontekst = kon.kontekst(f"strona: podgląd {rodzaj} za {napis}")
+        try:
+            if rodzaj == "JPK_V7M":
+                podglad = polecenia.podglad_przed_jpk_v7m(
+                    kon.cfg, kon.conn, napis, kontekst=kontekst, zwrot_termin=zwrot, uzasadnienie=tekst_uzasadnienia
+                )
+            else:
+                podglad = polecenia.podglad_przed_jpk_v7k(
+                    kon.cfg, kon.conn, napis, kontekst=kontekst, zwrot_termin=zwrot, uzasadnienie=tekst_uzasadnienia
+                )
+        except Exception as blad:  # noqa: BLE001, odmowa generatora jest wynikiem, nie awarią strony
+            return _strona(request, kon, napis, kon.rok_biezacy, blad=opis_odmowy(blad), status=409)
+        return strona_ekranu(
+            request,
+            kon,
+            "vat_jpk/podglad_zapisu.html",
+            {
+                "tytul": f"Podgląd {rodzaj} za {napis}",
+                "okres": napis,
+                "akcja": "/vat-jpk/generuj-v7m" if rodzaj == "JPK_V7M" else "/vat-jpk/generuj-v7k",
+                "zwrot_termin": zwrot or "",
+                "uzasadnienie": tekst_uzasadnienia or "",
+                "data_wytworzenia": podglad.data_wytworzenia,
+                "sha256": podglad.sha256,
+                "kwoty": _kwoty_podgladu(podglad),
+                "cel": "korekta" if podglad.cel_zlozenia == 2 else "pierwsze złożenie",
+                "zwrot_nazwa": dict(OPCJE_ZWROTU)[zwrot] if zwrot is not None else "",
+                "uwagi": podglad.uwagi,
+                "token": operacje.nowy_token(),
+            },
         )
 
 
@@ -1213,6 +1329,7 @@ def wyslij(
     okres: str = Form(""),
     potwierdzenie: str = Form(""),
     tryb: str = Form("dane_autoryzujace"),
+    sha256: str = Form(""),
 ) -> Response:
     """Zlecenie wysyłki JPK_V7M do kolejki workera (sieć nie wychodzi ze strony).
 
@@ -1233,13 +1350,22 @@ def wyslij(
         )
         if stan != "miesieczna":
             return fragment_zadania(request, None, blad=_blad_wysylki(stan, kon, napis), status=409)
+        if not sha256.strip():
+            raise HTTPException(
+                status_code=400, detail="Brak skrótu pliku. Odśwież ekran i potwierdź wysyłkę jeszcze raz."
+            )
         sprawdz_potwierdzenie(potwierdzenie, f"WYSLIJ JPK {napis}")
         try:
             zadanie = kolejka.zlec(
                 kon.conn,
                 token,
                 "jpk_wyslij_v7m",
-                {"okres": napis, "srodowisko": srodowisko_wysylki_jpk(kon.cfg), "tryb_autoryzacji": tryb},
+                {
+                    "okres": napis,
+                    "srodowisko": srodowisko_wysylki_jpk(kon.cfg),
+                    "tryb_autoryzacji": tryb,
+                    "oczekiwany_sha256": sha256.strip(),
+                },
                 kontekst=kon.kontekst(f"strona: wysyłka JPK_V7M za {napis}"),
             )
         except KolejkaError as blad:
@@ -1342,6 +1468,7 @@ def wyslij_v7k(
     okres: str = Form(""),
     potwierdzenie: str = Form(""),
     tryb: str = Form("dane_autoryzujace"),
+    sha256: str = Form(""),
 ) -> Response:
     """Zlecenie wysyłki JPK_V7K do kolejki workera — kwartalny odpowiednik
     `/vat-jpk/wyslij` (sieć nie wychodzi z procesu strony). Odmowa (409), gdy metoda rozliczenia za okres
@@ -1356,13 +1483,22 @@ def wyslij_v7k(
         )
         if stan != "kwartalna":
             return fragment_zadania(request, None, blad=_blad_wysylki_v7k(stan, kon, napis), status=409)
+        if not sha256.strip():
+            raise HTTPException(
+                status_code=400, detail="Brak skrótu pliku. Odśwież ekran i potwierdź wysyłkę jeszcze raz."
+            )
         sprawdz_potwierdzenie(potwierdzenie, f"WYSLIJ JPK_V7K {napis}")
         try:
             zadanie = kolejka.zlec(
                 kon.conn,
                 token,
                 "jpk_wyslij_v7k",
-                {"okres": napis, "srodowisko": srodowisko_wysylki_jpk(kon.cfg), "tryb_autoryzacji": tryb},
+                {
+                    "okres": napis,
+                    "srodowisko": srodowisko_wysylki_jpk(kon.cfg),
+                    "tryb_autoryzacji": tryb,
+                    "oczekiwany_sha256": sha256.strip(),
+                },
                 kontekst=kon.kontekst(f"strona: wysyłka JPK_V7K za {napis}"),
             )
         except KolejkaError as blad:

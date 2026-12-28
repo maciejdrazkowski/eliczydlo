@@ -3,45 +3,43 @@
 
 from __future__ import annotations
 
+import hashlib
+
 import pytest
 
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
-from datetime import date
+import tomllib
 
-import pytest
-from PySide6.QtCore import Qt
-
+from eliczydlo.bledy import WynikNierozstrzygniety
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens.centrum_ustawienia_firmy import EkranCentrumUstawieniaFirmy
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import urzedy as podatki_urzedy
 from tests.conftest import NIP_TESTOWY
 
+_TEKST_CONFIGU = (
+    f'[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa Firma"\nregon = "123456789"\nforma_prawna = "jdg"\n'
+    '[podatnik]\nimie = "Jan"\nnazwisko = "Testowy"\nemail = ""\n'
+    '[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\nstatus_vat = "czynny"\n'
+    '[sciezki]\neksport = "eksport"\nbaza_danych = "test.db"\n'
+    '[ksef]\nsrodowisko_domyslne = "test"\n'
+    "[baza]\nmigracja_przy_starcie = true\n"
+    '[harmonogram]\nsystem = "schtasks"\n'
+)
 
-def _cfg(tmp_path) -> Konfiguracja:
+
+def _cfg(tmp_path, tekst: str = _TEKST_CONFIGU) -> Konfiguracja:
+    """Config z pliku na dysku: ekran zapisuje ten plik, więc musi istnieć."""
+    plik = tmp_path / "config.toml"
+    plik.write_text(tekst, encoding="utf-8", newline="\n")
     return Konfiguracja(
         katalog_glowny=tmp_path,
-        dane_surowe={
-            "baza": {"migracja_przy_starcie": True},
-            "harmonogram": {"system": "schtasks"},
-            "firma": {
-                "nazwa": "Testowa Firma",
-                "nip": NIP_TESTOWY,
-                "regon": "123456789",
-                # zdanie o zakresie pól zależy od formy prawnej
-                # (`_ZAKRES_POL`), więc ekran jej wymaga.
-                "forma_prawna": "jdg",
-            },
-            "podatnik": {"imie": "Jan", "nazwisko": "Testowy", "email": ""},
-            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14), "status_vat": "czynny"},
-            "sciezki": {"eksport": "eksport", "baza_danych": "test.db"},
-            "ksef": {"srodowisko_domyslne": "test"},
-            "podatki": {},
-            "jpk": {},
-        },
+        dane_surowe=tomllib.loads(tekst),
+        sciezka_config=plik,
     )
 
 
@@ -63,13 +61,17 @@ def watek_gotowy(qtbot, tmp_path, pomost_zadan):
     watek.wait()
 
 
+def _odswiez(qtbot, pomost_zadan, ekran) -> None:
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran.odswiez()
+
+
 def test_pola_puste_pokazuja_ze_nie_ustawiono_w_config(qtbot, watek_gotowy, pomost_zadan):
     cfg, watek = watek_gotowy
     ekran = EkranCentrumUstawieniaFirmy(cfg, watek)
     qtbot.addWidget(ekran)
 
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
-        ekran.odswiez()
+    _odswiez(qtbot, pomost_zadan, ekran)
 
     assert ekran._pola["firma.nazwa"].text() == "Testowa Firma"
     # `firma.adres` puste w config.toml -> pole puste, placeholder mówi
@@ -79,7 +81,18 @@ def test_pola_puste_pokazuja_ze_nie_ustawiono_w_config(qtbot, watek_gotowy, pomo
     assert "Nie ustawiono" in ekran._pola["firma.adres"].placeholderText()
 
 
-def test_zmiana_pola_bez_potwierdzenia_nic_nie_zapisuje(
+def test_nip_jest_tylko_do_odczytu_i_nie_ma_go_wsrod_zapisywanych_pol(qtbot, watek_gotowy, pomost_zadan):
+    cfg, watek = watek_gotowy
+    ekran = EkranCentrumUstawieniaFirmy(cfg, watek)
+    qtbot.addWidget(ekran)
+    _odswiez(qtbot, pomost_zadan, ekran)
+
+    assert "firma.nip" not in ekran._pola
+    assert ekran._pole_nip.text() == NIP_TESTOWY
+    assert ekran._pole_nip.isReadOnly()
+
+
+def test_zapis_bez_zmian_nie_wysyla_polecenia(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch
 ):
     """Brak zmian -> `Zapisz zmiany` nie wysyła żadnego polecenia (nie ma
@@ -90,8 +103,7 @@ def test_zmiana_pola_bez_potwierdzenia_nic_nie_zapisuje(
     # `QMessageBox.information` (statyczna) jest łapana globalnie przez
     # `zapadka_okien_bledu`.
 
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
-        ekran.odswiez()
+    _odswiez(qtbot, pomost_zadan, ekran)
 
     ekran._przycisk_zapisz.click()  # brak zmian -> tylko QMessageBox.information
 
@@ -101,52 +113,74 @@ def test_zmiana_pola_bez_potwierdzenia_nic_nie_zapisuje(
     )
 
 
-def test_zapis_zmiany_zwraca_tekst_do_recznego_wklejenia_bez_dotykania_pliku(
-    qtbot, watek_gotowy, pomost_zadan, monkeypatch
-):
-    """Kontrakt: program NIGDY nie zapisuje `config.toml` sam — po
-    potwierdzeniu dostaje gotowy tekst do ręcznego wklejenia, a plik
-    zostaje nietknięty (precedens `core.sekrety.zaszyfruj_haslo_p12`)."""
-    from eliczydlo.gui.screens import centrum_ustawienia_firmy as ekran_modul
-    from PySide6.QtWidgets import QDialog
-
+def test_odswiez_pokazuje_plik_zmieniony_poza_programem(qtbot, watek_gotowy, pomost_zadan):
+    """Ekran otwarty, plik zmieniony w edytorze: Odśwież pokazuje nową wartość i skrót z tej samej treści,
+    więc zapis z odświeżonego formularza przechodzi zamiast kasować cudzą zmianę."""
     cfg, watek = watek_gotowy
     ekran = EkranCentrumUstawieniaFirmy(cfg, watek)
     qtbot.addWidget(ekran)
+    _odswiez(qtbot, pomost_zadan, ekran)
 
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
-        ekran.odswiez()
+    tresc = cfg.plik_config.read_text(encoding="utf-8").replace(
+        'nazwa = "Testowa Firma"', 'nazwa = "Zmieniona z zewnątrz"'
+    )
+    cfg.plik_config.write_text(tresc, encoding="utf-8", newline="\n")
+
+    _odswiez(qtbot, pomost_zadan, ekran)
+    assert ekran._pola["firma.nazwa"].text() == "Zmieniona z zewnątrz"
+    assert ekran._dane_biezace.skrot_configu == hashlib.sha256(cfg.plik_config.read_bytes()).hexdigest()
+
+
+def test_zapis_adresu_zapisuje_plik_i_prosi_o_przeladowanie_z_komunikatem(
+    qtbot, watek_gotowy, pomost_zadan
+):
+    """Zapis w oknie idzie przez tę samą usługę co CLI i strona: plik `config.toml` dostaje nowy adres, a ekran
+    prosi okno o przeładowanie configu z komunikatem „Zapisano: …” nazywającym pole. Okno przełącza ekran po
+    końcu kolejki, więc komunikat niesie sam ekran."""
+    cfg, watek = watek_gotowy
+    ekran = EkranCentrumUstawieniaFirmy(cfg, watek)
+    qtbot.addWidget(ekran)
+    _odswiez(qtbot, pomost_zadan, ekran)
 
     ekran._pola["firma.adres"].setText("ul. Testowa 1, 00-001 Warszawa")
 
-    monkeypatch.setattr(
-        ekran_modul._PotwierdzZapisDialog, "exec", lambda self: QDialog.DialogCode.Accepted
-    )
-    wynik_dialogi = []
-    monkeypatch.setattr(
-        ekran_modul._DoRecznegoWklejeniaDialog,
-        "exec",
-        lambda self: wynik_dialogi.append(self) or QDialog.DialogCode.Accepted,
-    )
+    with qtbot.waitSignal(ekran.przeladowanie_zadane, timeout=5000) as sygnal:
+        with pomost_zadan.czekaj_na(qtbot, "centrum_ustawienia_firmy_zapisz", timeout=5000):
+            ekran._przycisk_zapisz.click()
 
-    sciezka_config = cfg.katalog_glowny / "config.toml"
-    assert not sciezka_config.exists()
-
-    with pomost_zadan.czekaj_na(
-        qtbot, ekran_modul._POL_ZAPISZ, ekran_modul._POL_DANE, timeout=5000
-    ):
-        ekran._przycisk_zapisz.click()
-
-    assert len(wynik_dialogi) == 1
-    # `uslugi.ustawienia._wpis_do_wklejenia` grupuje po SEKCJI TOML
-    # (`[firma]` + `adres = "..."`), nie po kluczu `"sekcja.pole"` wprost
-    # — tak samo wygląda ręczny wpis do `secrets.toml` w
-    # `core.sekrety.zaszyfruj_haslo_p12`.
-    tekst = wynik_dialogi[0]._tekst.toPlainText()
-    assert "[firma]" in tekst
+    assert sygnal.args == ["centrum_ustawienia_firmy", "Zapisano: adres siedziby."]
+    tekst = cfg.plik_config.read_text(encoding="utf-8")
     assert 'adres = "ul. Testowa 1, 00-001 Warszawa"' in tekst
-    # Plik NADAL nie istnieje — usługa zwróciła tekst, nie zapisała pliku.
-    assert not sciezka_config.exists()
+    assert "[firma]" in tekst
+
+
+def test_wynik_nierozstrzygniety_przy_zapisie_nie_pisze_zapisano(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Zapis danych firmy przez łącze kończy się `WynikNierozstrzygniety` (zapis wysłany, odpowiedzi brak).
+    Ekran nie może napisać „Zapisano”, tylko mówi, że wynik jest nieznany, i prosi okno o świeżą kopię."""
+    cfg, watek = watek_gotowy
+    ekran = EkranCentrumUstawieniaFirmy(cfg, watek)
+    qtbot.addWidget(ekran)
+    _odswiez(qtbot, pomost_zadan, ekran)
+    przed = cfg.plik_config.read_bytes()
+
+    def brak_odpowiedzi(*_args, **_kwargs):
+        raise WynikNierozstrzygniety("Zapis wysłany, odpowiedzi brak.", command_id="c-1", podmiot=NIP_TESTOWY, nazwa="Testowa Firma")
+
+    monkeypatch.setattr(polecenia, "zapisz_ustawienia_firmy", brak_odpowiedzi)
+    ekran._pola["firma.adres"].setText("ul. Testowa 1, 00-001 Warszawa")
+
+    with qtbot.waitSignal(ekran.przeladowanie_zadane, timeout=5000) as sygnal:
+        with pomost_zadan.czekaj_na_blad(qtbot, "centrum_ustawienia_firmy_zapisz"):
+            ekran._przycisk_zapisz.click()
+
+    cel, komunikat = sygnal.args
+    assert cel == "centrum_ustawienia_firmy"
+    assert "nieznany" in komunikat
+    assert "Zapisano" not in komunikat
+    assert cfg.plik_config.read_bytes() == przed
+
 
 # --- kod urzędu skarbowego: lista wyboru zamiast wpisywania ---
 
@@ -167,9 +201,8 @@ def test_kod_urzedu_to_lista_z_wykazu(qtbot, watek_gotowy):
 
 
 def _ekran_z_kodem_w_configu(qtbot, tmp_path, pomost_zadan, kod: str):
-    dane = dict(_cfg(tmp_path).dane_surowe)  # type: ignore[attr-defined]
-    dane["jpk"] = {"kod_urzedu_skarbowego": kod}
-    cfg = Konfiguracja(katalog_glowny=tmp_path, dane_surowe=dane)
+    tekst = _TEKST_CONFIGU + f'[jpk]\nkod_urzedu_skarbowego = "{kod}"\n'
+    cfg = _cfg(tmp_path, tekst)
     sciezka_bazy = tmp_path / "test.db"
     conn_setup = db.polacz(sciezka_bazy)
     db.migruj(conn_setup)
@@ -188,8 +221,7 @@ def test_kod_urzedu_z_configu_pojawia_sie_na_liscie(qtbot, tmp_path, pomost_zada
     ekran pokazuje stan configu, nie pierwszą opcję listy."""
     _cfg_pom, watek, ekran = _ekran_z_kodem_w_configu(qtbot, tmp_path, pomost_zadan, "0202")
     try:
-        with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
-            ekran.odswiez()
+        _odswiez(qtbot, pomost_zadan, ekran)
         assert ekran._kod_urzedu_nowa() == "0202"
         assert ekran._zmiany() == ()
     finally:
@@ -198,19 +230,15 @@ def test_kod_urzedu_z_configu_pojawia_sie_na_liscie(qtbot, tmp_path, pomost_zada
 
 
 def test_kod_urzedu_spoza_wykazu_pokazany_z_adnotacja_a_zapis_przechodzi(
-    qtbot, tmp_path, pomost_zadan, monkeypatch
+    qtbot, tmp_path, pomost_zadan
 ):
     """Kod podstawiony ręcznie do config.toml, którego wykaz nie zna:
     ekran pokazuje go UCZCIWIE z adnotacją „kod spoza wykazu", wybór
     właściwego kodu buduje ZmianaUstawienia, a zapis PRZECHODZI (usługa
     odmawia tylko kodów SPOZA wykazu; 0202 jest w pliku MF)."""
-    from eliczydlo.gui.screens import centrum_ustawienia_firmy as ekran_modul
-    from PySide6.QtWidgets import QDialog
-
     _cfg_pom, watek, ekran = _ekran_z_kodem_w_configu(qtbot, tmp_path, pomost_zadan, "9999")
     try:
-        with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
-            ekran.odswiez()
+        _odswiez(qtbot, pomost_zadan, ekran)
 
         combo = ekran._combo_kodu_urzedu
         assert combo.itemText(combo.currentIndex()).endswith("kod spoza wykazu")
@@ -222,64 +250,11 @@ def test_kod_urzedu_spoza_wykazu_pokazany_z_adnotacja_a_zapis_przechodzi(
         assert zmiany[0].klucz == "jpk.kod_urzedu_skarbowego"
         assert zmiany[0].na_wartosc == "0202"
 
-        monkeypatch.setattr(
-            ekran_modul._PotwierdzZapisDialog,
-            "exec",
-            lambda self: QDialog.DialogCode.Accepted,
-        )
-        wynik_dialogi = []
-        monkeypatch.setattr(
-            ekran_modul._DoRecznegoWklejeniaDialog,
-            "exec",
-            lambda self: wynik_dialogi.append(self) or QDialog.DialogCode.Accepted,
-        )
-        with pomost_zadan.czekaj_na(
-            qtbot, ekran_modul._POL_ZAPISZ, ekran_modul._POL_DANE, timeout=5000
-        ):
-            ekran._przycisk_zapisz.click()
-        assert len(wynik_dialogi) == 1
-        assert 'kod_urzedu_skarbowego = "0202"' in wynik_dialogi[0]._tekst.toPlainText()
+        with qtbot.waitSignal(ekran.przeladowanie_zadane, timeout=5000):
+            with pomost_zadan.czekaj_na(qtbot, "centrum_ustawienia_firmy_zapisz", timeout=5000):
+                ekran._przycisk_zapisz.click()
+        assert 'kod_urzedu_skarbowego = "0202"' in _cfg_pom.plik_config.read_text(encoding="utf-8")
     finally:
         watek.zatrzymaj()
         watek.wait()
 
-
-def _teksty_etykiet(okno) -> str:
-    from PySide6.QtWidgets import QLabel
-
-    return " ".join(etykieta.text() for etykieta in okno.findChildren(QLabel))
-
-
-def test_dialog_wklejenia_mowi_ze_wartosc_dziala_od_wklejenia_a_nie_od_daty(qtbot):
-    # Data „Obowiązuje od” nie trafia do config.toml: program zmienia wartość od wklejenia i restartu.
-    from eliczydlo.gui.screens import centrum_ustawienia_firmy as ekran_modul
-    from eliczydlo.uslugi.ustawienia import WynikZapisu, ZmianaUstawienia
-
-    wynik = WynikZapisu(
-        zastosowane=(
-            ZmianaUstawienia(
-                klucz="firma.adres", z_wartosci="", na_wartosc="ul. Testowa 1", obowiazuje_od="2027-01-01"
-            ),
-        ),
-        sciezka_pliku="config.toml",
-        do_recznego_wklejenia='[firma]\nadres = "ul. Testowa 1"',
-    )
-    dialog = ekran_modul._DoRecznegoWklejeniaDialog(wynik)
-    qtbot.addWidget(dialog)
-    teksty = _teksty_etykiet(dialog)
-    assert "od chwili wklejenia" in teksty
-    assert "ponownego uruchomienia" in teksty
-
-
-def test_potwierdzenie_z_data_przyszla_ostrzega_osobno(qtbot):
-    from eliczydlo.gui.screens import centrum_ustawienia_firmy as ekran_modul
-    from eliczydlo.uslugi.ustawienia import ZmianaUstawienia
-
-    zmiany = (ZmianaUstawienia(klucz="firma.adres", z_wartosci="", na_wartosc="ul. Testowa 1", obowiazuje_od="2999-01-01"),)
-    przyszla = ekran_modul._PotwierdzZapisDialog(zmiany, "2999-01-01")
-    qtbot.addWidget(przyszla)
-    assert "Data w przyszłości" in _teksty_etykiet(przyszla)
-
-    minela = ekran_modul._PotwierdzZapisDialog(zmiany, "2000-01-01")
-    qtbot.addWidget(minela)
-    assert "Data w przyszłości" not in _teksty_etykiet(minela)

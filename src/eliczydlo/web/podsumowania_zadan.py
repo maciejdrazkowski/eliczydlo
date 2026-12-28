@@ -97,12 +97,15 @@ def _ksef_pull(wynik: dict[str, Any]) -> list[str]:
     linie.append(f"Pominięte (już znane): {tekst(wynik.get('juz_znane_pominiete'))}.")
     konflikty = _lista(wynik.get("konflikty_rejestru"))
     linie.append(f"Konflikt z rejestrem dokumentów (nie wstawiono): {len(konflikty)}.")
+    nieznany_rodzaj = _lista(wynik.get("nieznany_rodzaj"))
+    linie.append(f"Nieznany rodzaj faktury (nie wstawiono): {len(nieznany_rodzaj)}.")
     skrot_niezgodny, naprawione = _lista(wynik.get("skrot_niezgodny")), _lista(wynik.get("naprawione"))
     linie.append(f"Skrót nie zgadza się z KSeF (bez zmian w bazie, osobno od XSD): {len(skrot_niezgodny)}.")
     linie.append(f"Naprawione (zgodny skrót z KSeF): {len(naprawione)}.")
     linie += [f"NOWA {numer}" for numer in nowe]
     linie += [f"KWARANTANNA {numer}" for numer in kwarantanna]
     linie += [f"KONFLIKT {opis}" for opis in konflikty]
+    linie += [f"NIEZNANY RODZAJ {opis}" for opis in nieznany_rodzaj]
     linie += [f"NAPRAWIONA {numer}" for numer in naprawione]
     linie += [f"SKRÓT {opis}" for opis in skrot_niezgodny]
     linie += [f"NAPRAWA BŁĄD {opis}" for opis in _lista(wynik.get("naprawa_bledy"))]

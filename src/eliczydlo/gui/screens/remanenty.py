@@ -155,6 +155,12 @@ _POL_WYCOFAJ_MIESIECZNY = "remanenty_wycofaj_miesieczny"
 
 #: Bez `Status` i bez `Wpływ na dochód` — patrz docstring modułu.
 _KOLUMNY = ("Data", "Typ", "Liczba pozycji", "Wartość")
+#: Szerokości kolumn tabeli remanentów w pikselach. Mierzy je `tests/test_gui_szerokosci_tekstu.py`.
+_SZEROKOSC_DATY = 110
+_SZEROKOSC_TYPU = 110
+_SZEROKOSC_LICZBY_POZYCJI = 120
+#: Minimalna szerokość kafla sumy (początkowy / końcowy), w pikselach.
+_SZEROKOSC_KAFLA_MIN = 220
 
 # pełne etykiety („Nazwa towaru",
 #: „Cena jednostkowa") nie mieszczą się w ~290 px, jakie ma panel prawy —
@@ -238,7 +244,7 @@ class EkranRemanenty(QWidget):
         # nagłówki kolumn KPIR). Szerokość zmierzona na zrzucie, nie
         # zgadnięta.
         for ramka in (ramka_poczatkowy, ramka_koncowy):
-            ramka.setMinimumWidth(220)
+            ramka.setMinimumWidth(_SZEROKOSC_KAFLA_MIN)
 
         pasek_kafli = QHBoxLayout()
         pasek_kafli.addWidget(ramka_poczatkowy)
@@ -262,11 +268,11 @@ class EkranRemanenty(QWidget):
         # ELIDE'uje nagłówek na końcu (`zastosuj_wyglad_tabeli`,
         # bezpieczne), TREŚĆ nigdy nie jest ucinana.
         naglowek_tabeli.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
-        naglowek_tabeli.resizeSection(0, 95)  # Data (RRRR-MM-DD)
+        naglowek_tabeli.resizeSection(0, _SZEROKOSC_DATY)  # Data (RRRR-MM-DD)
         naglowek_tabeli.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
-        naglowek_tabeli.resizeSection(1, 90)  # Typ (początkowy / końcowy)
+        naglowek_tabeli.resizeSection(1, _SZEROKOSC_TYPU)  # Typ (Początkowy / Końcowy)
         naglowek_tabeli.setSectionResizeMode(2, QHeaderView.ResizeMode.Interactive)
-        naglowek_tabeli.resizeSection(2, 120)  # Liczba pozycji
+        naglowek_tabeli.resizeSection(2, _SZEROKOSC_LICZBY_POZYCJI)  # Liczba pozycji
         naglowek_tabeli.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         self._tabela.itemSelectionChanged.connect(self._wiersz_wybrany)
         # Ekran przewija się w pionie, a tabela bez minimum dostaje wtedy zbyt mało miejsca.

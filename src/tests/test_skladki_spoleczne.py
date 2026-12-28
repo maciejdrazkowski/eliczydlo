@@ -31,9 +31,11 @@ from eliczydlo.podatki import skladka_roczna
 from eliczydlo.podatki import skladki_spoleczne
 from eliczydlo.podatki import wplaty
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
+from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.zlozenia import model as zlozenia_model
-from tests.conftest import oznacz_profil_vat
+from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_pit36l_xml import _config
+from tests.test_uslugi_podatki_skladka_i_platnosci import _cfg
 
 #: Mężczyzna ur. 1990-01-01 (36 lat w 2026 — pod progiem FP).
 PESEL_MEZCZYZNA_36 = "90010100016"
@@ -963,6 +965,19 @@ def test_limit_mzp_okresy_60_miesiecy_otwiera_nowy_okres(tmp_path: Path):
     conn.close()
 
 
+def test_limit_mzp_zawieszone_miesiace_nie_zjadaja_limitu_36(tmp_path: Path):
+    """36 kolejnych miesięcy z ulgą MZP (01.2024–12.2026), z nich 6 w całości zawieszonych (01–06.2024).
+    Miesiąc zawieszony w całości nie podlega ubezpieczeniu (art. 36a ust. 2), więc nie zjada limitu 36 z 60
+    (art. 18c ust. 11c). Zostaje 30 miesięcy z podstawą; 37. miesiąc kalendarzowy (01.2027) to 31. Limit nie
+    jest przekroczony."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 90 00", od=date(2024, 1, 1), do=date(2026, 12, 31), podstawa="4000.00")
+    _ulga(conn, okres, "maly_zus_plus", od=date(2024, 1, 1), do=date(2026, 12, 31))
+    _zawieszenie(conn, date(2024, 1, 1), date(2024, 6, 30))
+    skladki_spoleczne._limit_mzp_36_z_60(conn, uid, date(2027, 1, 1))
+    conn.close()
+
+
 def test_limit_mzp_37_miesiac_w_okresie_odmowa(tmp_path: Path):
     """11.2021–10.2024 to 36 miesięcy z podstawą; 11.2024 jako 37. w tym samym
     okresie 60 miesięcy przekracza limit."""
@@ -1430,6 +1445,52 @@ def test_reczna_suma_odblokowuje_zaliczke_i_karte_za_pierwszy_miesiac(tmp_path: 
     assert odliczenie.odliczenie_pit == Decimal("1234.56")
 
 
+def test_reczna_suma_za_miesiac_zamkniecia_dzialalnosci(tmp_path: Path):
+    """Działalność i okres kończą się 15.03.2026, więc marzec ma 15 dni z 31 i program odmawia (pierwszy niepełny
+    miesiąc). Kwotę ręczną wpisuje się z datą końca działalności: bez niej kartoteka ma dziurę po 15.03 i odmawia
+    o braku pokrycia. Odliczenie z tą samą datą zwraca wpisaną kwotę."""
+    conn, uid = _baza(tmp_path)
+    koniec = date(2026, 3, 15)
+    okres = _okres(conn, uid, "05 90 00", od=date(2026, 1, 1), do=koniec, podstawa="2465.76")
+    _ulga(conn, okres, "maly_zus_plus", od=date(2026, 1, 1), do=koniec)
+
+    skladki_spoleczne.zapisz_skladke_reczna(
+        conn, miesiac="2026-03", kwota=Decimal("1234.56"), data_zakonczenia=koniec
+    )
+
+    odliczenie = skladki_spoleczne.odliczenie_miesiaca(conn, "2026-03", data_zakonczenia=koniec)
+    wierszy = conn.execute("SELECT COUNT(*) FROM skladka_reczna_miesiaca").fetchone()[0]
+    conn.close()
+    assert wierszy == 1
+    assert odliczenie.reczna is True
+    assert odliczenie.odliczenie_pit == Decimal("1234.56")
+
+
+def test_usluga_reczna_suma_za_miesiac_zamkniecia_zapisuje_wiersz(tmp_path: Path):
+    """Usługa (CLI, okno, strona) podaje datę końca z configu. Bez niej zapis za marzec 2026 odmawia
+    o braku pokrycia, bo kartoteka kończy się 15.03, a program nie zna końca działalności. Test woła usługę
+    z configu i sprawdza jeden wiersz w `skladka_reczna_miesiaca`."""
+    conn, uid = _baza(tmp_path)
+    oznacz_podmiot(conn)
+    koniec = date(2026, 3, 15)
+    okres = _okres(conn, uid, "05 90 00", od=date(2026, 1, 1), do=koniec, podstawa="2465.76")
+    _ulga(conn, okres, "maly_zus_plus", od=date(2026, 1, 1), do=koniec)
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2026, 1, 1), data_zakonczenia=koniec)
+
+    uslugi_podatki.zapisz_skladke_reczna(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("ręczna suma za miesiąc zamknięcia"),
+        miesiac="2026-03",
+        kwota_tekst="1234,56",
+    )
+    wierszy = conn.execute(
+        "SELECT COUNT(*) FROM skladka_reczna_miesiaca WHERE miesiac = ?", ("2026-03",)
+    ).fetchone()[0]
+    conn.close()
+    assert wierszy == 1
+
+
 def test_reczna_suma_tylko_za_miesiac_odmowy(tmp_path: Path):
     """Ręczną sumę przyjmuje tylko miesiąc, za który program odmawia. Za miesiąc,
     który program liczy z kartoteki, wpis byłby drugim rozsądkiem obok wyliczenia,
@@ -1468,6 +1529,44 @@ def test_reczna_suma_walidacja_miesiaca_i_kwoty(tmp_path: Path):
     wierszy = conn.execute("SELECT COUNT(*) FROM skladka_reczna_miesiaca").fetchone()[0]
     conn.close()
     assert wierszy == 0
+
+
+def test_wylicz_narastajaco_liczy_kazdy_miesiac_najwyzej_raz(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Pełny ZUS z podstawą 5 652,00 zł przez 2026, wpłaty składek za 01–11 w pełnej kwocie (1 926,76 zł: E 1 103,27,
+    R 452,16, W 94,39, chorobowa 138,47, FP+FS 138,47). Każdy miesiąc liczy się raz na przebieg, więc
+    `_okresy_w_miesiacu` idzie najwyżej 12 razy dla 12 miesięcy. Dotychczas każdy miesiąc przeliczał wszystkie
+    wcześniejsze, czyli setki wywołań. Kwoty z jednego przebiegu muszą być takie same jak z osobnych wywołań."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), podstawa="5652.00")
+    for numer in range(1, 12):
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+            data_wplaty=date(2026, numer + 1, 10),
+            okres=f"2026-{numer:02d}",
+            kwota=Decimal("1926.76"),
+        )
+    _profil_skala(conn)
+
+    wywolania: list[date] = []
+    oryginal = skladki_spoleczne._okresy_w_miesiacu
+
+    def licznik(conn_, ubezpieczony_id, poczatek, koniec):
+        wywolania.append(poczatek)
+        return oryginal(conn_, ubezpieczony_id, poczatek, koniec)
+
+    monkeypatch.setattr(skladki_spoleczne, "_okresy_w_miesiacu", licznik)
+    deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-12", od_dzialalnosci=date(2026, 1, 1))
+    assert len(wywolania) <= 12
+
+    monkeypatch.setattr(skladki_spoleczne, "_okresy_w_miesiacu", oryginal)
+    wspolna: dict = {}
+    for numer in range(1, 13):
+        miesiac = f"2026-{numer:02d}"
+        assert skladki_spoleczne.odliczenie_miesiaca(conn, miesiac, pamiec=wspolna) == (
+            skladki_spoleczne.odliczenie_miesiaca(conn, miesiac)
+        )
+    conn.close()
 
 
 def test_pelny_zus_pierwszy_miesiac_z_wyzsza_podstawa_przyjmuje_kwote_reczna(tmp_path: Path):
@@ -2550,3 +2649,53 @@ def test_mzp_wspolnik_dwa_lata_wczesniej_nie_odmawia(tmp_path: Path):
     conn.close()
     assert wynik.podstawa == Decimal("5652.00")
     assert wynik.emerytalne == Decimal("1103.27")
+
+
+def test_koniec_w_marcu_przy_otwartym_okresie_skraca_podstawe_do_dni_podlegania(tmp_path: Path):
+    """Okres 05 10 00 bez daty końca, a koniec działalności 15.03.2026: tytuł trwa 15 z 31 dni marca (art. 18 ust. 9 i 10
+    u.s.u.s.). Najniższa podstawa 5 652,00 zł × 15 / 31 = 2 734,84 zł, a nie pełny miesiąc jak przy otwartym okresie."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), podstawa="5652.00")
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-03", data_zakonczenia=date(2026, 3, 15))
+    conn.close()
+    assert wynik.podstawa == Decimal("2734.84")
+
+
+def test_okres_do_konca_roku_przy_koncu_w_listopadzie_odmawia_rozjazdu(tmp_path: Path):
+    """Okres ubezpieczenia do 31.12.2026, a koniec działalności 15.11.2026 w configu. Program nie wybiera między dwiema
+    datami końca tytułu, więc listopad odmawia z kodem rozjazdu."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), do=date(2026, 12, 31), podstawa="5652.00")
+    with pytest.raises(PodatkiError) as blad:
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-11", data_zakonczenia=date(2026, 11, 15))
+    conn.close()
+    assert blad.value.kod == "podatki.koniec_tytulu_rozjazd"
+    komunikat = str(blad.value)
+    assert f"okres nr {okres} " in komunikat
+    assert "31.12.2026" in komunikat
+    assert "15.11.2026" in komunikat
+    assert f"`podatki okres-zamknij --okres {okres} --do 2026-11-15`" in komunikat
+    assert "config.toml" in komunikat
+
+
+def test_okres_zamkniety_w_dniu_konca_liczy_listopad_za_15_z_30_dni(tmp_path: Path):
+    """Okres 05 10 00 zamknięty 15.11.2026 w dniu zakończenia działalności. Podstawa 5 652,00 zł × 15 / 30 = 2 826,00 zł.
+    Ręcznie składki: emerytalne 19,52 % = 551,64, rentowe 8 % = 226,08, wypadkowe 1,67 % = 47,19, chorobowe 2,45 % = 69,24,
+    FP i FS 2,45 % = 69,24, razem 963,39 zł."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), do=date(2026, 11, 15), podstawa="5652.00")
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-11", data_zakonczenia=date(2026, 11, 15))
+    conn.close()
+    assert wynik.podstawa == Decimal("2826.00")
+    assert wynik.emerytalne == Decimal("551.64")
+
+
+def test_okres_otwarty_koniec_15_11_liczy_listopad_za_15_z_30_dni(tmp_path: Path):
+    """Ten sam listopad co wyżej, ale okres 05 10 00 bez daty końca: program liczy go z dni podlegania tak samo.
+    Suma składek z podstawy 2 826,00 zł: 551,64 + 226,08 + 47,19 + 69,24 + 69,24 = 963,39 zł."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), podstawa="5652.00")
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-11", data_zakonczenia=date(2026, 11, 15))
+    conn.close()
+    assert wynik.podstawa == Decimal("2826.00")
+    assert wynik.emerytalne + wynik.rentowe + wynik.wypadkowe + wynik.chorobowe + wynik.fp_fs == Decimal("963.39")

@@ -202,6 +202,11 @@ def kurs_ebc_na_koniec(conn: sqlite3.Connection, koniec: date) -> tuple[date, De
     )
 
 
+#: Faktura korygująca zaliczkę: seria FK, a korygowana faktura to ZAL. Jej pozycje to tylko opis zamówienia, więc
+#: liczy się jak zaliczka (udział pozycji progowych w netto różnicy), a nie jak sprzedaż z pozycjami.
+_KOREKTA_ZALICZKI = "f.seria = 'FK' AND f.koryguje_fakture_id IN (SELECT id FROM faktura_sprzedazy WHERE seria = 'ZAL')"
+
+
 def _netto_progowe_zaliczki(netto: Decimal, pozycje: list[tuple[Decimal, bool]]) -> Decimal:
     """Netto zaliczki albo rozliczenia (ZAL, ROZ) przypadające na pozycje progowe (WSTO, TBE).
 
@@ -216,12 +221,58 @@ def _netto_progowe_zaliczki(netto: Decimal, pozycje: list[tuple[Decimal, bool]])
     return zaokr(netto * progowe / wszystkie)
 
 
+@dataclass(frozen=True)
+class KwotaSpozaFaktur:
+    """Wpis kwoty sprzedaży spoza faktur: narastająco od 1 stycznia `rok` do dnia `do_dnia` włącznie."""
+
+    rok: int
+    do_dnia: date
+    kwota: Decimal
+
+
+def kwoty_spoza_faktur(conn: sqlite3.Connection, rok: int) -> tuple[KwotaSpozaFaktur, ...]:
+    """Wpisy za `rok` i za rok poprzedni, od najwcześniejszego dnia. Tylko odczyt."""
+    wiersze = conn.execute(
+        "SELECT rok, do_dnia, kwota FROM oss_kwota_spoza_faktur WHERE rok IN (?, ?) ORDER BY rok, do_dnia",
+        (rok - 1, rok),
+    ).fetchall()
+    return tuple(KwotaSpozaFaktur(r, date.fromisoformat(d), Decimal(k)) for r, d, k in wiersze)
+
+
+def _kwota_spoza_na_dzien(conn: sqlite3.Connection, rok: int, do: date | None) -> Decimal:
+    """Kwota spoza faktur obowiązująca na dzień `do` (a gdy None, na koniec roku): ostatni wpis z `do_dnia` <= `do`.
+    Brak wpisu znaczy zero."""
+    dzien = None if do is None else do.isoformat()
+    wiersz = conn.execute(
+        "SELECT kwota FROM oss_kwota_spoza_faktur WHERE rok = ? AND (? IS NULL OR do_dnia <= ?) "
+        "ORDER BY do_dnia DESC LIMIT 1",
+        (rok, dzien, dzien),
+    ).fetchone()
+    return Decimal("0") if wiersz is None else Decimal(wiersz[0])
+
+
+def _wpis_kwoty_po(conn: sqlite3.Connection, rok: int, dzien: date) -> tuple[Decimal, date] | None:
+    """Pierwszy wpis kwoty spoza faktur z `do_dnia` późniejszym niż `dzien`: jego kwota jest górną granicą kwoty na
+    `dzien`, bo kwota narasta."""
+    wiersz = conn.execute(
+        "SELECT kwota, do_dnia FROM oss_kwota_spoza_faktur WHERE rok = ? AND do_dnia > ? ORDER BY do_dnia LIMIT 1",
+        (rok, dzien.isoformat()),
+    ).fetchone()
+    return None if wiersz is None else (Decimal(wiersz[0]), date.fromisoformat(wiersz[1]))
+
+
 def _suma_progowa_pln(conn: sqlite3.Connection, rok: int, *, do: date | None = None) -> Decimal:
+    """Suma progowa roku do dnia `do` (a gdy None, cały rok): faktury plus kwota spoza faktur obowiązująca na ten dzień."""
+    return _suma_faktur_progowych(conn, rok, do=do) + _kwota_spoza_na_dzien(conn, rok, do)
+
+
+def _suma_faktur_progowych(conn: sqlite3.Connection, rok: int, *, do: date | None = None) -> Decimal:
     """Suma netto w złotych sprzedaży WSTO i TBE wystawionej w `rok` (do dnia `do`, jeśli podany).
 
     Na fakturze zaliczkowej i rozliczeniowej pozycje zamówienia to tylko opis (art. 106f ust. 1 pkt 4), więc
     liczy się z nich udział pozycji progowych, a kwotę niesie netto faktury (`_netto_progowe_zaliczki`).
-    Sumowanie pozycji obu faktur policzyłoby tę samą dostawę dwa razy."""
+    Sumowanie pozycji obu faktur policzyłoby tę samą dostawę dwa razy. Faktura korygująca wnosi różnicę: wiersz
+    „przed” (`stan_przed`) odejmuje się, wiersz „po” dodaje. Korekta zaliczki liczy się jak zaliczka, z netto różnicą."""
     znaki = ",".join("?" * len(RODZAJE_PROGOWE))
     statusy = ",".join("?" * len(STATUSY_WYSTAWIONE))
     warunki = f"f.status IN ({statusy}) AND substr(f.data_sprzedazy, 1, 4) = ?"
@@ -230,27 +281,29 @@ def _suma_progowa_pln(conn: sqlite3.Connection, rok: int, *, do: date | None = N
         warunki += " AND f.data_sprzedazy <= ?"
         parametry.append(do.isoformat())
     fv = conn.execute(
-        "SELECT f.data_sprzedazy, f.waluta, f.kurs_nbp, p.wartosc_netto "
+        "SELECT f.data_sprzedazy, f.waluta, f.kurs_nbp, p.wartosc_netto, p.stan_przed "
         "FROM pozycja_faktury_sprzedazy AS p "
         "JOIN faktura_sprzedazy AS f ON f.id = p.faktura_id "
-        f"WHERE p.oss_rodzaj IN ({znaki}) AND f.seria NOT IN ('ZAL', 'ROZ') AND {warunki}",
+        f"WHERE p.oss_rodzaj IN ({znaki}) AND f.seria NOT IN ('ZAL', 'ROZ') AND NOT ({_KOREKTA_ZALICZKI}) AND {warunki}",
         [*RODZAJE_PROGOWE, *parametry],
     ).fetchall()
     zal_roz = conn.execute(
         "SELECT f.id, f.waluta, f.kurs_nbp, f.netto "
         "FROM faktura_sprzedazy AS f "
-        "WHERE f.seria IN ('ZAL', 'ROZ') AND EXISTS ("
+        f"WHERE (f.seria IN ('ZAL', 'ROZ') OR ({_KOREKTA_ZALICZKI})) AND EXISTS ("
         "SELECT 1 FROM pozycja_faktury_sprzedazy AS p "
         f"WHERE p.faktura_id = f.id AND p.oss_rodzaj IN ({znaki})) AND {warunki}",
         [*RODZAJE_PROGOWE, *parametry],
     ).fetchall()
     suma = Decimal("0")
-    for _data, waluta, kurs, netto in fv:
-        suma += wartosc_pln(Decimal(netto), waluta, None if kurs is None else Decimal(kurs))
+    for _data, waluta, kurs, netto, stan_przed in fv:
+        wartosc = wartosc_pln(Decimal(netto), waluta, None if kurs is None else Decimal(kurs))
+        # Wiersz „przed” korekty odejmuje to, co wiersz „po” dodał (FA(3) StanPrzed): liczy się tylko różnica.
+        suma += -wartosc if stan_przed else wartosc
     for faktura_id, waluta, kurs, netto in zal_roz:
         pozycje = conn.execute(
             "SELECT p.wartosc_netto, p.oss_rodzaj IN "
-            f"({znaki}) FROM pozycja_faktury_sprzedazy AS p WHERE p.faktura_id = ?",
+            f"({znaki}) FROM pozycja_faktury_sprzedazy AS p WHERE p.faktura_id = ? AND p.stan_przed = 0",
             [*RODZAJE_PROGOWE, faktura_id],
         ).fetchall()
         udzial = _netto_progowe_zaliczki(
@@ -258,6 +311,46 @@ def _suma_progowa_pln(conn: sqlite3.Connection, rok: int, *, do: date | None = N
         )
         suma += wartosc_pln(udzial, waluta, None if kurs is None else Decimal(kurs))
     return suma
+
+
+def _sprawdz_kwote_na_dzien(
+    conn: sqlite3.Connection,
+    dzien: date,
+    wartosc: Decimal,
+    *,
+    prog: Decimal,
+    poprzedni_rok: Decimal,
+    rejestracja: date | None,
+    zagraniczna: bool,
+) -> None:
+    """Kwota spoza faktur na dzień sprzedaży leży między wpisem do `dzien` (albo zerem) a następnym wpisem, którego
+    kwota jest górną granicą. Gdy dolna granica daje sprzedaż krajową, a górna zagraniczną, program nie zgaduje:
+    odmawia i prosi o kwotę narastająco na ten dzień."""
+    if zagraniczna:
+        return
+    wpis_za_dzien = conn.execute(
+        "SELECT 1 FROM oss_kwota_spoza_faktur WHERE rok = ? AND do_dnia = ?", (dzien.year, dzien.isoformat())
+    ).fetchone()
+    if wpis_za_dzien is not None:
+        return  # kwota na ten dzień jest wpisana wprost, nie ma czego zgadywać
+    nastepny = _wpis_kwoty_po(conn, dzien.year, dzien)
+    if nastepny is None:
+        return
+    gorna, do_dnia = nastepny
+    suma = _suma_faktur_progowych(conn, dzien.year, do=dzien) + gorna + wartosc
+    if cel_zagraniczny(
+        prog_pln=prog,
+        suma_poprzedni_rok=poprzedni_rok,
+        suma_biezacy_do_dostawy=suma,
+        rejestracja=rejestracja,
+        data_sprzedazy=dzien,
+    ):
+        raise OssError(
+            f"Kwota sprzedaży spoza faktur na {dzien.isoformat()} nie jest znana: wpis do {do_dnia.isoformat()} "
+            f"({gorna} zł) przesuwa tę sprzedaż za granicę. Wpisz kwotę narastająco do {dzien.isoformat()}: "
+            f"`oss kwota-spoza-faktur --rok {dzien.year} --kwota K --do-dnia {dzien.isoformat()}`.",
+            kod="oss.kwota_spoza_na_dzien",
+        )
 
 
 def okres_viu_do(rok: int, kwartal: int) -> str:
@@ -345,7 +438,10 @@ def sprawdz_sprzedaz(conn: sqlite3.Connection, dane: DaneFaktury, *, potwierdzon
     Zwykła sprzedaż krajowa i sprzedaż poniżej progu bez rejestracji przechodzą bez zmian."""
     oznaczone = [p for p in dane.pozycje if p.oss is not None]
     nabywca = dane.nabywca
-    if dane.korekta is not None and oznaczone:
+    if dane.korekta is not None and any(
+        p.oss is not None and p.oss.rodzaj in RODZAJE_PROGOWE and p.oss.stawka_panstwa is not None
+        for p in dane.pozycje
+    ):
         raise OssError(
             "Korekta sprzedaży w procedurze OSS nie jest obsługiwana: korektę wystaw poza "
             "programem albo wpisz zmianę w VIU-DO.",
@@ -406,6 +502,10 @@ def sprawdz_sprzedaz(conn: sqlite3.Connection, dane: DaneFaktury, *, potwierdzon
             progowe.append((numer, pozycja, pozycja.oss))
     if not progowe:
         return
+    if dane.korekta is not None:
+        # Korekta nie ustala celu sprzedaży od nowa: cel ustalono przy fakturze pierwotnej, a jej wiersze są już
+        # w sumie progowej (`_suma_progowa_pln`). Stąd nie ma tu przesunięcia progu ani kontroli stawki państwa.
+        return
     kurs = dane.kurs.kurs if dane.kurs is not None else None
     zaliczkowa = dane.zaliczka is not None or dane.rozliczone_zaliczki
     if zaliczkowa:
@@ -431,12 +531,24 @@ def sprawdz_sprzedaz(conn: sqlite3.Connection, dane: DaneFaktury, *, potwierdzon
     dzien = dane.data_sprzedazy
     _sprawdz_przesuniecie_progu(conn, dzien, wartosc, potwierdzono=potwierdzono_przesuniecie)
     # `rejestracja` niesie też początek wiążesego wyboru po zakończeniu rejestracji (art. 22a ust. 5 ustawy o VAT).
+    prog = prog_pln_na_dzien(dzien)
+    poprzedni_rok = _suma_progowa_pln(conn, dzien.year - 1)
+    rejestracja = _poczatek_procedury(conn, dzien)
     zagraniczna = cel_zagraniczny(
-        prog_pln=prog_pln_na_dzien(dzien),
-        suma_poprzedni_rok=_suma_progowa_pln(conn, dzien.year - 1),
+        prog_pln=prog,
+        suma_poprzedni_rok=poprzedni_rok,
         suma_biezacy_do_dostawy=_suma_progowa_pln(conn, dzien.year, do=dzien) + zaokr(wartosc),
-        rejestracja=_poczatek_procedury(conn, dzien),
+        rejestracja=rejestracja,
         data_sprzedazy=dzien,
+    )
+    _sprawdz_kwote_na_dzien(
+        conn,
+        dzien,
+        zaokr(wartosc),
+        prog=prog,
+        poprzedni_rok=poprzedni_rok,
+        rejestracja=rejestracja,
+        zagraniczna=zagraniczna,
     )
     if not zagraniczna:
         for numer, pozycja, oss in progowe:

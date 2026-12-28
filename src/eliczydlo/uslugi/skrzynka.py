@@ -161,7 +161,6 @@ from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
-from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
 from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
 from eliczydlo.uslugi import zmiana_danych_podmiotu as uslugi_zmiana_danych
 from eliczydlo.uslugi import zus as uslugi_zus
@@ -4633,6 +4632,8 @@ _KLUCZE_WSPOLNE = frozenset(
         rejestr_regul.ZAPLATA_DNI_OD_DORECZENIA,
         rejestr_regul.ODSETEKI_HANDLOWE_STOPA,
         rejestr_regul.ODSETKI_ZA_ZWLOKE_STAWKA,
+        rejestr_regul.ODSETKI_OBNIZONE_ULAMEK,
+        rejestr_regul.ODSETKI_PODWYZSZONE_ULAMEK,
         # Zryczałtowany podatek 19% od odsetek i dywidend (art. 30a ust. 1 pkt 1–4 u.p.d.o.f.): płatnik
         # PIT-8AR jest zarówno JDG, jak i spółką, więc braki widać tak samo w obu formach.
         rejestr_regul.PIT_ZRYCZALT_30A_STAWKA,
@@ -7291,7 +7292,7 @@ def _pozycje_pkd(
     zmieniony w konfiguracji wymaga potwierdzenia od nowa."""
     if dzisiaj < date(2027, 1, 1) or uslugi_zdarzenia.pkd_potwierdzony(cfg, conn):
         return ()
-    pkd = uslugi_ustawienia.dane_firmy(cfg).pkd.strip()
+    pkd = uslugi_zdarzenia.kod_pkd(cfg)
     if pkd:
         zdanie = (
             f"Od 1.01.2027 obowiązuje PKD 2025. Potwierdź, że firma ma kod {pkd} "

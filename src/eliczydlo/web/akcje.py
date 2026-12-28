@@ -89,12 +89,14 @@ class Wynik:
     linie: tuple[str, ...]
     blok: str = ""
     ostrzezenia: bool = False
+    #: Nowy skrót pliku configu po zapisie (pusty, gdy operacja nic nie zmieniała w pliku).
+    skrot: str = ""
 
 
 def _na_slownik(wynik: str | Sequence[str] | Wynik) -> dict[str, object]:
     """Wynik operacji jako słownik, który `operacje` zapisuje pod tokenem albo zwraca z wykonania bez tokenu."""
     if isinstance(wynik, Wynik):
-        return {"linie": list(wynik.linie), "blok": wynik.blok, "ostrzezenia": wynik.ostrzezenia}
+        return {"linie": list(wynik.linie), "blok": wynik.blok, "ostrzezenia": wynik.ostrzezenia, "skrot": wynik.skrot}
     return {"linie": [wynik] if isinstance(wynik, str) else list(wynik), "ostrzezenia": False}
 
 
@@ -112,6 +114,8 @@ def uruchom(
     skrot_danych: bool = True,
     pobierz: str = "",
     id_tokenu: str = "",
+    pole_skrotu: str = "",
+    ustawia_stan: bool = False,
 ) -> Response:
     """Operacja lokalna najwyżej raz na `token` (powtórka dostaje wynik
     pierwszego wykonania). Odmowa operacji jest wynikiem (klasa `blad`),
@@ -131,9 +135,13 @@ def uruchom(
     formularz zostaje przy tokenie, więc ponowne kliknięcie trafia w tę samą rezerwację i nie wykonuje operacji
     drugi raz. `pobierz` (adres pliku, który operacja zapisała) daje pod wynikiem link „Pobierz plik”;
     pusty znaczy brak linku.
+    `pole_skrotu` (id ukrytego pola `skrot_configu` formularza) dostaje nowy skrót configu z wyniku przez `hx-swap-oob`,
+    tak samo jak token. Bez tego drugi zapis z tego formularza odmawiałby jako zmieniony plik.
     `id_tokenu` (id pola `token_operacji` formularza) dostaje nowy token przez `hx-swap-oob` dopiero po wykonaniu zapisu
     (`wykonano`, bez `blad`): kolejne wysłanie tego formularza to nowa operacja. Po odmowie, powtórce i błędzie,
-    także niepewnym, token zostaje, bo zapis może już istnieć i nowy token oddałby drugi taki sam."""
+    także niepewnym, token zostaje, bo zapis może już istnieć i nowy token oddałby drugi taki sam.
+    `ustawia_stan` przekazuje się do `operacje.jednorazowo`: nowszy zapis z innymi danymi zastępuje wynik poprzedniego
+    zapisu z tym tokenem. Tak działają operacje, które ustawiają stan (np. prawo do odliczenia), a nie tworzą wpisu."""
     with otworz(request, ekran) as kon:
 
         def zrob() -> dict[str, object]:
@@ -146,6 +154,7 @@ def uruchom(
             zrob,
             odmowa_zwalnia_token=odmowa_zwalnia_token,
             skrot_danych=request.state.skrot_danych if skrot_danych else "",
+            ustawia_stan=ustawia_stan,
         )
     odpowiedz = SZABLONY.TemplateResponse(
         request,
@@ -160,6 +169,9 @@ def uruchom(
             "pobierz": pobierz,
             "odnow": {"id": id_tokenu, "token": operacje.nowy_token()}
             if id_tokenu and stan == "wykonano" and "blad" not in wynik
+            else None,
+            "odnow_skrot": {"id": pole_skrotu, "wartosc": wynik.get("skrot", "")}
+            if pole_skrotu and stan == "wykonano" and "blad" not in wynik and wynik.get("skrot")
             else None,
         },
         status_code=409 if stan == "w_toku" else 200,

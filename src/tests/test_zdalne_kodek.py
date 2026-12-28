@@ -679,6 +679,7 @@ def test_golden_ksztalt_wiadomosci_dla_znanego_wyniku():
         email="jan@example.test",
         data_rozpoczecia_tekst="2020-01-01",
         pkd="62.01.Z",
+        skrot_configu="ab" * 32,
     )
     tekst = do_json(wartosc)
     assert tekst == (
@@ -686,7 +687,7 @@ def test_golden_ksztalt_wiadomosci_dla_znanego_wyniku():
         '"nazwa":"Jan Kowalski Usługi Testowe","nip":"1122003129","regon":"123456785",'
         '"adres":"ul. Testowa 1, 00-001 Warszawa","status_vat":"czynny",'
         '"kod_urzedu_skarbowego":"1471","email":"jan@example.test",'
-        '"data_rozpoczecia_tekst":"2020-01-01","pkd":"62.01.Z"}}'
+        '"data_rozpoczecia_tekst":"2020-01-01","pkd":"62.01.Z","skrot_configu":"' + "ab" * 32 + '"}}'
     )
     assert _identyczne(wartosc, z_json(tekst))
 
