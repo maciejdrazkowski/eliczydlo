@@ -528,6 +528,7 @@ def test_wyciag_bez_waluty_przy_dwoch_walutach_jest_niesprawdzony_i_nie_dopinany
     assert rozjazdy[0].roznica_tekst == "nie sprawdzono"
     assert "PLN" in rozjazdy[0].opis and "EUR" in rozjazdy[0].opis
     assert "nie dopina" in rozjazdy[0].opis
+    assert "ponownie zaimportować ten sam plik" in rozjazdy[0].opis
 
 
 def test_ponowny_import_uzupelnia_brakujaca_walute_wyciagu(conn):
@@ -535,7 +536,8 @@ def test_ponowny_import_uzupelnia_brakujaca_walute_wyciagu(conn):
     PLN uzupełnia ją (hash wyciągu nie zawiera waluty, więc to ten sam wiersz), a rozjazd „nie sprawdzono”
     znika. Ręcznie: otwarcie 600,00 zgadza się z zamknięciem PLN z STMT1 (600,00), więc łańcuch jest zgodny.
 
-    MUTACJA-DOWOD: usunięcie aktualizacji waluty w `zapisz_wyciagi` zostawia NULL i czerwieni asercję `== []`."""
+    MUTACJA-DOWOD: usunięcie aktualizacji waluty w `zapisz_wyciagi` zostawia NULL i czerwieni asercję `== ()`.
+    Drugi import z tą samą walutą nie zmienia nic: jeden wpis w dzienniku, bez dubli wyciągów i pozycji."""
     _zaladuj_wyciag(
         conn,
         numer="STMT1",
@@ -575,7 +577,27 @@ def test_ponowny_import_uzupelnia_brakujaca_walute_wyciagu(conn):
 
     assert ponownie == bez_id
     assert conn.execute("SELECT waluta FROM bank_wyciag WHERE id = ?", (bez_id,)).fetchone()[0] == "PLN"
-    assert bank_salda.rozjazdy(conn) == []
+    assert bank_salda.rozjazdy(conn) == ()
+
+    # Kolejny import tego samego pliku nie dubluje wyciągu ani pozycji i nie dopisuje drugiego wpisu.
+    wyciagi_przed = conn.execute("SELECT count(*) FROM bank_wyciag").fetchone()[0]
+    pozycje_przed = conn.execute("SELECT count(*) FROM wyciag_pozycja").fetchone()[0]
+    _zaladuj_wyciag(
+        conn,
+        numer="STMT3",
+        data_zamkniecia="2026-09-30",
+        saldo_otwarcia=Decimal("600.00"),
+        saldo_zamkniecia=Decimal("650.00"),
+        kwoty=(Decimal("50.00"),),
+        waluta="PLN",
+    )
+
+    assert conn.execute("SELECT count(*) FROM bank_wyciag").fetchone()[0] == wyciagi_przed == 3
+    assert conn.execute("SELECT count(*) FROM wyciag_pozycja").fetchone()[0] == pozycje_przed
+    wpisy = conn.execute(
+        "SELECT encja_id FROM dziennik_zdarzen WHERE operacja = 'uzupelnienie_waluty_wyciagu'"
+    ).fetchall()
+    assert [w[0] for w in wpisy] == [bez_id]
 
 
 def test_niesprawdzonego_wyciagu_bez_poprzednika_nie_da_sie_rozstrzygnac_para(conn):

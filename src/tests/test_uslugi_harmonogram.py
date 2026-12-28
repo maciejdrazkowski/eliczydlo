@@ -455,6 +455,11 @@ def test_kody_trwania_i_braku_uruchomienia_nie_sa_bledem(conn):
     assert "267009 (zadanie właśnie trwa)." in stan.komunikat_backupu
     assert "BŁĄD" not in stan.komunikat
     assert "BŁĄD" not in stan.komunikat_backupu
+    # Zadanie, które czeka albo właśnie trwa, nie dostaje rady ręcznego uruchomienia ani zdania o błędzie.
+    assert "Uruchom `ksef pull`" not in stan.komunikat
+    assert "Uruchom `backup zrzut`" not in stan.komunikat_backupu
+    assert "codziennie kończyć się błędem" not in stan.komunikat
+    assert "codziennie kończyć się błędem" not in stan.komunikat_backupu
 
 
 def test_bez_pytania_o_backup_pola_backupu_sa_puste(conn, monkeypatch):
