@@ -756,10 +756,10 @@ def test_ciaglosc_iwa_ze_strony_zapisuje_rok(klient, konto, csrf_sesji, ustawien
     """Potwierdzenie ciągłości ZUS-IWA z formularza zapisuje rok, a strona to pokazuje."""
     odp = klient.post(
         f"{URL}/iwa-ciaglosc",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "iwa", "rok": "2027"},
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "iwa", "rok": "2025"},
     )
-    assert "Potwierdzono ciągłość zgłoszenia w ZUS za 2027" in odp.text, odp.text
-    assert wiersze(ustawienia, "SELECT rok FROM iwa_ciaglosc_zgloszenia") == [(2027,)]
+    assert "Potwierdzono ciągłość zgłoszenia w ZUS za 2025" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT rok FROM iwa_ciaglosc_zgloszenia") == [(2025,)]
 
 
 @pokrywa_mutacje("zakoncz_znacznik_fep")

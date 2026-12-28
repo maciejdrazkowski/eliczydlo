@@ -422,7 +422,7 @@ def test_okno_potwierdza_ciaglosc_iwa_przez_usluge(qtbot, tmp_path, pomost_zadan
 
     from PySide6.QtWidgets import QInputDialog
 
-    monkeypatch.setattr(QInputDialog, "getText", lambda *args, **kwargs: ("2027", True))
+    monkeypatch.setattr(QInputDialog, "getText", lambda *args, **kwargs: ("2025", True))
     cfg = _cfg(tmp_path, "sp_zoo")
     sciezka_bazy = tmp_path / "test.db"
     _zasiej_umowe_pracownika(cfg, sciezka_bazy)
@@ -438,7 +438,7 @@ def test_okno_potwierdza_ciaglosc_iwa_przez_usluge(qtbot, tmp_path, pomost_zadan
 
         def rok_zapisany() -> bool:
             with sqlite3.connect(sciezka_bazy) as polaczenie:
-                return polaczenie.execute("SELECT rok FROM iwa_ciaglosc_zgloszenia").fetchall() == [(2027,)]
+                return polaczenie.execute("SELECT rok FROM iwa_ciaglosc_zgloszenia").fetchall() == [(2025,)]
 
         qtbot.waitUntil(rok_zapisany, timeout=5000)
     finally:
