@@ -18,13 +18,13 @@ def _pozycja(
     klucz: str,
     *,
     rodzaj: str,
-    grupa: str,
+    grupa: propozycje_model.Grupa,
     skutek: propozycje_model.Skutek | None,
 ) -> propozycje_model.PozycjaPaczki:
     return propozycje_model.PozycjaPaczki(
         klucz=klucz,
         rodzaj=rodzaj,
-        grupa=grupa,  # type: ignore[arg-type]
+        grupa=grupa,
         tytul=klucz,
         podstawa="test",
         operacja=None,
