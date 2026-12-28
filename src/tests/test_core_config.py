@@ -174,3 +174,52 @@ def test_ksef_srodowisko_domyslne_nie_jest_zawezone_do_test_i_prod(tmp_path):
     cfg = config.Konfiguracja(katalog_glowny=tmp_path, dane_surowe={"ksef": {"srodowisko_domyslne": "prod"}})
 
     assert cfg.ksef_srodowisko_domyslne == "prod"
+
+
+@pytest.mark.parametrize("wartosc", ["5260001546", [5260001546], ["123"], ["5260001546", "123"]])
+def test_nip_pracodawcow_zly_format_odmawia_zamiast_listy_cyfr(tmp_path, wartosc):
+    """Napis zamiast listy rozpadałby się na pojedyncze cyfry, liczba w liście wywalała się dopiero w stop art. 9a,
+    a NIP z innym niż 10 liczbą cyfr to literówka. Każdy taki wpis to odmowa z kodem i przykładem."""
+    cfg = config.Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={"firma": {"forma_prawna": "jdg"}, "podatki": {"nip_pracodawcow": wartosc}},
+    )
+
+    with pytest.raises(KonfiguracjaError) as blad:
+        cfg.nip_pracodawcow
+
+    assert blad.value.kod == "konfiguracja.nip_pracodawcow_format"
+    assert '["1234563218"]' in str(blad.value)
+
+
+def test_nip_pracodawcow_pokazuje_pierwszy_wpis_z_zla_liczba_cyfr(tmp_path):
+    cfg = config.Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={"firma": {"forma_prawna": "jdg"}, "podatki": {"nip_pracodawcow": ["1122003017", "526000154"]}},
+    )
+
+    with pytest.raises(KonfiguracjaError) as blad:
+        cfg.nip_pracodawcow
+
+    assert "10 cyfr" in str(blad.value)
+    assert "'526000154'" in str(blad.value)
+    assert "'1122003017'" not in str(blad.value)
+
+
+def test_nip_pracodawcow_z_myslnikami_przechodzi_i_zostaje_napisem(tmp_path):
+    cfg = config.Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={"firma": {"forma_prawna": "jdg"}, "podatki": {"nip_pracodawcow": ["526-000-15-46"]}},
+    )
+
+    assert cfg.nip_pracodawcow == ["526-000-15-46"]
+
+
+def test_nip_pracodawcow_spolki_zoo_zawsze_pusta_lista_bez_odmowy(tmp_path):
+    # Spółka z o.o. nie ma pracodawcy w rozumieniu art. 9a: zły wpis w configu nie wywołuje odmowy.
+    cfg = config.Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={"firma": {"forma_prawna": "sp_zoo"}, "podatki": {"nip_pracodawcow": "5260001546"}},
+    )
+
+    assert cfg.nip_pracodawcow == []
