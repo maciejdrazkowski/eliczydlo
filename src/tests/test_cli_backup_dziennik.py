@@ -280,3 +280,19 @@ def test_harmonogram_sprawdz_mowi_skad_kod_1(
     assert "pobieranie faktur z KSeF" not in wypisane.split("Kod wyjścia 1")[1], (
         "wskazana została sekcja, która jest w porządku"
     )
+
+
+def test_sprawdz_zrzutu_bez_bazy_z_konsoli_odtwarza_kopie_i_nie_tworzy_bazy(repo: Path, capsys):
+    """`backup sprawdz --zrzut` przy braku bazy roboczej: kopia się odtwarza, a plik bazy nie powstaje. Test jest w tym
+    module, a nie w module GUI z `importorskip("PySide6")`, żeby biegł także tam, gdzie PySide6 nie ma. Przed poprawką
+    `_polecenie_backup_sprawdz` nie miała importu `core_config` i ta ścieżka kończyła się NameError."""
+    assert _uruchom(repo, "backup", "zrzut") == 0
+    (zrzut,) = [p for p in uslugi_backup.katalog_zrzutow_lokalnych(_cfg(repo)).iterdir() if p.is_file()]
+    baza = _cfg(repo).sciezka("baza_danych")
+    baza.unlink()
+    capsys.readouterr()
+
+    assert _uruchom(repo, "backup", "sprawdz", "--zrzut", str(zrzut)) == 0
+
+    assert not baza.exists()
+    assert "BAZA NIE ISTNIEJE" not in capsys.readouterr().out
