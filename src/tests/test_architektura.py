@@ -2324,6 +2324,10 @@ _R8_FAKTURY_BEZ_BRAMY: dict[str, str] = {
         "odczyt zaliczek ZAL do rozliczenia fakturą ROZ, bez zapisu i bez wpływu "
         "na KPiR; brama stoi przy wystawieniu ROZ (`wystaw`)"
     ),
+    "zaliczki_z_przychodem": (
+        "odczyt zaliczek z przychodem w KPiR, których cofnięcie wykonania jest możliwe; bez zapisu, bez bramy toru, "
+        "odmowę cofnięcia wydaje `cofnij_wykonanie_zaliczki`"
+    ),
     "zaliczki_nierozliczone": (
         "odczyt informacyjny zaliczek bez wpisu KPiR, bez zapisu; CLI pokazuje go tylko na torze "
         "KPiR (`faktury niezaksiegowane`), a na księgach spółki nie woła go nikt"
