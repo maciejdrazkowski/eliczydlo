@@ -1152,6 +1152,8 @@ def test_ulga_cit_poza_dwoma_latami_zostaje_tylko_faktem_vat(cfg_spolka: Konfigu
             conn, nazwa="2026", data_od=_START_OKRESU, data_do=date(2026, 12, 31)
         )
         osoba.ustal(conn, nazwa="Anna Testowa", od=poczatek_2023)
+        # Czynny podatnik VAT od 2023: bez profilu config testowy daje „niezarejestrowany” i korekta VAT by zniknęła.
+        oznacz_profil_vat(conn, obowiazuje_od=poczatek_2023)
         rid = ksiegi_rozrachunki.otworz_rozrachunek(
             conn,
             zapis_id=_zapis_rozrachunkowy(
@@ -1180,6 +1182,8 @@ def test_ulga_cit_nie_dotyczy_ryczaltu_od_dochodow_spolek(
         czestotliwosc_zaliczek="miesieczna",
         podstawa="test",
     )
+    # Czynny podatnik VAT: bez profilu config testowy daje „niezarejestrowany” i korekta VAT by zniknęła.
+    oznacz_profil_vat(conn_ksiegi)
     rid = ksiegi_rozrachunki.otworz_rozrachunek(
         conn_ksiegi,
         zapis_id=_zapis_rozrachunkowy(conn_ksiegi, strona="Ma", data=date(2026, 1, 5)),
@@ -1189,6 +1193,24 @@ def test_ulga_cit_nie_dotyczy_ryczaltu_od_dochodow_spolek(
     tytuly = [p.identyfikator for p in wynik.pozycje]
     assert f"kontrola:dluznik-90:{rid}" not in tytuly
     assert f"kontrola:vat-dluznik-90:{rid}" in tytuly
+
+
+def test_spolka_zwolniona_z_vat_nie_dostaje_korekty_vat_po_90_dniach(
+    cfg_spolka: Konfiguracja, conn_ksiegi: sqlite3.Connection
+):
+    """Spółka zwolniona z VAT (art. 113) ma zobowiązanie z 5.01.2026 o terminie 10.01.2026. Dzień 11.04.2026 to
+    91 dni po terminie (21 + 28 + 31 + 11). Korekta VAT dotyczy podatnika czynnego, więc w obu dniach (terminu i dziś)
+    status „zwolniony” daje brak karty. Przed poprawką karta `kontrola:vat-dluznik-90` powstawała, bo źródło patrzyło
+    tylko na tor ksiąg."""
+    oznacz_profil_vat(conn_ksiegi, status_vat="zwolniony")
+    rid = ksiegi_rozrachunki.otworz_rozrachunek(
+        conn_ksiegi,
+        zapis_id=_zapis_rozrachunkowy(conn_ksiegi, strona="Ma", data=date(2026, 1, 5)),
+        termin=date(2026, 1, 10),
+    )
+    wynik = skrzynka.skrzynka_pracy(cfg_spolka, conn_ksiegi, dzisiaj=date(2026, 4, 11))
+    tytuly = [p.identyfikator for p in wynik.pozycje]
+    assert f"kontrola:vat-dluznik-90:{rid}" not in tytuly
 
 
 def test_prog_skali_pozycja_w_granicy_osiemdziesieciu_procent(
