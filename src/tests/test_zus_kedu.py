@@ -2037,3 +2037,17 @@ def test_mzp_chorobowa_przy_etacie_od_minimum_odmawia(tmp_path: Path):
     conn.close()
     assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
     assert not _sciezka(cfg, "2026-09").exists()
+
+
+def test_kod_800_to_przejscie_zakladu_pracy_na_innego_pracodawce():
+    """Kod 800 z załącznika nr 24 dotyczy przejścia zakładu pracy albo jego części na innego pracodawcę (art. 23¹ KP).
+    Nie jest zmianą pracodawcy osoby. Opis w słowniku, w pomocy CLI i w README ma mówić to samo, bo wybór kodu robi człowiek."""
+    from pathlib import Path
+
+    from eliczydlo.zus import kedu
+
+    opis = "przejście zakładu pracy lub jego części na innego pracodawcę"
+    assert kedu.KODY_PRZYCZYN_WYREJESTROWANIA["800"] == opis
+    pakiet = Path(kedu.__file__).resolve().parent
+    assert f"800 {opis}" in (pakiet.parent / "__main__.py").read_text(encoding="utf-8")
+    assert f"800 {opis}" in (pakiet / "README.md").read_text(encoding="utf-8")
