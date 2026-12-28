@@ -4751,9 +4751,6 @@ _KLUCZE_SPOLKI = frozenset(
         rejestr_regul.CIT_ZLE_DLUGI_DNI,
         rejestr_regul.CIT_ZLE_DLUGI_LAT_OD_FAKTURY,
         rejestr_regul.VAT_KWARTALNY_RYCZALT_SPOLKI_EURO,
-        # Termin CRBR jest liczony z dat zdarzeń spółki, nie z modułu stawek. Klucz bezterminowy od 2022 r.,
-        # więc jego brak na nowy rok nie zdarza się; wpis tu pilnuje, że spółka go nie przeoczy.
-        rejestr_regul.CRBR_TERMIN_DNI_ROBOCZYCH,
     }
 )
 #: Klucze wspólne obu formom. Limit zwolnienia z VAT (art. 113) obie formy
