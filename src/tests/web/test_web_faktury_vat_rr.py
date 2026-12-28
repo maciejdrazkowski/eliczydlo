@@ -5,9 +5,10 @@ więc tu sprawdzam tylko granicę HTTP: odmowę bez tokena, zły numer, zapis ro
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
+import pytest
 from reportlab.platypus import Paragraph, SimpleDocTemplate
 
 from eliczydlo.core import db
@@ -17,6 +18,12 @@ from tests.web.dane_faktur import TOKEN, liczba, wiersz
 from tests.conftest import oznacz_profil_vat
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import bez_nowego_tokenu
+
+
+@pytest.fixture(autouse=True)
+def _zegar_po_zaplatach_2027(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Zapłaty RR z 2027 r. są z przyszłości dla zegara CI (2026 r.), więc zegar programu stoi po nich."""
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 12, 31, 10, 0, tzinfo=UTC))
 
 
 def _podstawa(csrf: str, token: str = TOKEN) -> dict[str, str]:
