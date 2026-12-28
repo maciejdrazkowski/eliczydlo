@@ -108,6 +108,41 @@ def test_formularz_zaplaty_kasowej_jest_na_karcie_faktury_a_nie_na_liscie(klient
 
 
 @pokrywa_mutacje("zaplac_fakture_kasowo")
+def test_karta_bez_roku_bierze_rok_faktury_a_nie_biezacy(klient, csrf_sesji, baza_ksiegowa):
+    """Karta otwarta bez ?rok pokazuje fakturę z 2025 r. przy zegarze 2026 r. i wpisuje do formularza zapłaty jej rok,
+    więc zapłata trafi w tę fakturę. Przed poprawką formularz dostawał rok bieżący (2026), a zapis szukał faktury w 2026 r."""
+    faktura_id = _dodaj_fakture_sprzedazy(conn=baza_ksiegowa, numer="FV/2025/1", data="2025-03-15")
+
+    karta = klient.get(f"/faktury-sprzedaz/{faktura_id}")
+
+    assert karta.status_code == 200, karta.text
+    assert "FV/2025/1" in tekst_widoczny(karta.text)
+    assert 'name="rok" value="2025"' in karta.text
+    assert 'name="rok" value="2026"' not in karta.text
+
+
+@pokrywa_mutacje("zaplac_fakture_kasowo")
+def test_potwierdzenie_podaje_zapisana_kwote_a_nie_wpisany_tekst(klient, csrf_sesji, baza_ksiegowa):
+    """Kwota „4000” bez groszy wychodzi w potwierdzeniu jako zapisana: „4000,00 zł”. Przed poprawką potwierdzenie
+    powtarzało surowy tekst formularza („4000 zł”), więc różnica w zapisie nie była widoczna."""
+    _profil_kasowy(baza_ksiegowa)
+    faktura_id = _faktura_sprzedazy_kasowa(baza_ksiegowa)
+
+    odp = klient.post(
+        f"/faktury-sprzedaz/{faktura_id}/zaplata-kasowa",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN_SPRZEDAZ,
+            "rok": "2027",
+            "data_zaplaty": "2027-05-10",
+            "kwota": "4000",
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    assert "Zapisano zapłatę 4000,00 zł z dnia 2027-05-10" in tekst_widoczny(odp.text)
+
+
+@pokrywa_mutacje("zaplac_fakture_kasowo")
 def test_zaplata_faktury_spoza_metody_kasowej_wraca_400_i_nic_nie_zapisuje(klient, csrf_sesji, baza_ksiegowa):
     _profil_kasowy(baza_ksiegowa)
     faktura_id = _dodaj_fakture_sprzedazy(conn=baza_ksiegowa, numer="FV/2027/2", data="2027-03-16")
