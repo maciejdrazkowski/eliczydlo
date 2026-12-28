@@ -455,6 +455,76 @@ def _odmowa_progow_korekty(
     return _nieznane(_powod_warunkow(warunki, dzien_progu))
 
 
+def kara(
+    stan: Stan,
+    trafienie: Trafienie,
+    odpowiedzi: Mapping[str, str],
+    parametry: Mapping[str, str],
+    wczesniej: Mapping[str, Wynik],
+) -> Wynik:
+    """Jedno widełki kary z minimalnego wynagrodzenia na dzień czynu (`dzien_z`), wybrane parametrem `pole`."""
+    dzien = _data(odpowiedzi.get(parametry["dzien_z"], ""))
+    if dzien is None:
+        return _nieznane("Podaj dzień czynu, wtedy policzymy widełki kary.")
+    pole = parametry["pole"]
+    if pole not in _POLA_KARY:
+        return _nieznane(f"Nie ma widełek kary „{pole}”.")
+    return Wynik(getattr(podatki_kary.widelki_kary(dzien), pole), None, None, "")
+
+
+def koszty_egzekucji(
+    stan: Stan,
+    trafienie: Trafienie,
+    odpowiedzi: Mapping[str, str],
+    parametry: Mapping[str, str],
+    wczesniej: Mapping[str, Wynik],
+) -> Wynik:
+    """Opłata manipulacyjna i egzekucyjna dla jednego tytułu wykonawczego (szacunek).
+
+    Odsetki biorą się z wcześniejszego liczenia karty (`odsetki`), upomnienie z odpowiedzi, a `dobrowolnie` z
+    parametru „tak” albo „nie”."""
+    if trafienie.kwota is None:
+        return _nieznane(trafienie.powod_kwoty or "Program nie zna tej kwoty.")
+    odsetki_wynik = wczesniej[parametry["odsetki"]]
+    if odsetki_wynik.kwota is None:
+        return _nieznane(odsetki_wynik.powod or "Program nie zna odsetek.")
+    upomnienie_tekst = odpowiedzi.get(parametry["upomnienie_z"], "")
+    if not upomnienie_tekst:
+        return _nieznane("Podaj koszt upomnienia (0, gdy go nie było), wtedy policzymy koszt egzekucji.")
+    upomnienie = parsuj_kwote(upomnienie_tekst)
+    dobrowolnie = parametry["dobrowolnie"]
+    if dobrowolnie not in ("tak", "nie"):
+        return _nieznane("Nie wiadomo, czy zapłata jest dobrowolna.")
+    kwota = podatki_egzekucja.koszty_egzekucji(
+        trafienie.kwota,
+        odsetki_wynik.kwota,
+        upomnienie,
+        dobrowolnie=dobrowolnie == "tak",
+        na_dzien=stan.dzisiaj,
+    )
+    return Wynik(kwota, None, None, "", dopisek="szacunek dla jednego tytułu wykonawczego")
+
+
+def dni_robocze(
+    stan: Stan,
+    trafienie: Trafienie,
+    odpowiedzi: Mapping[str, str],
+    parametry: Mapping[str, str],
+    wczesniej: Mapping[str, Wynik],
+) -> Wynik:
+    """Dzień po n dniach roboczych od daty z odpowiedzi (`od_z`), bez przesunięcia kalendarzowego."""
+    tekst = odpowiedzi.get(parametry["od_z"], "")
+    if not tekst:
+        return _nieznane("Podaj datę, od której liczymy dni robocze.")
+    od = _data(tekst)
+    if od is None:
+        return _nieznane(f"Data „{tekst}” nie jest datą w formacie RRRR-MM-DD.")
+    dni = int(parametry["dni"])
+    if dni < 0:
+        return _nieznane("Liczba dni roboczych nie może być ujemna.")
+    return Wynik(None, terminarz_swieta.dzien_roboczy_numer(od, dni), None, "")
+
+
 def odsetki_stale(
     stan: Stan,
     trafienie: Trafienie,
