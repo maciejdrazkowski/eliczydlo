@@ -502,7 +502,7 @@ def _liczenia(kod: str, dane: Mapping[str, Any], nakladka: Mapping[str, Any]) ->
     for nr, wyliczenie in enumerate(zrodlowe, start=1):
         etykieta = str(_wymagany(wyliczenie, kod, "co", f"wyliczenie {nr}"))
         wzor = str(_wymagany(wyliczenie, kod, "wzor", f"wyliczenie {nr}"))
-        dane = str(_wymagany(wyliczenie, kod, "dane", f"wyliczenie {nr}"))
+        dane_liczenia = str(_wymagany(wyliczenie, kod, "dane", f"wyliczenie {nr}"))
         indeks = next(
             (
                 i
@@ -522,7 +522,7 @@ def _liczenia(kod: str, dane: Mapping[str, Any], nakladka: Mapping[str, Any]) ->
             # Nakładka może zastąpić etykietę, wzór i dane z JSON, np. gdy przepis poda wzór inaczej niż wynik badania.
             etykieta = str(wpis.get("etykieta", etykieta))
             wzor = str(wpis.get("wzor", wzor))
-            dane = str(wpis.get("dane", dane))
+            dane_liczenia = str(wpis.get("dane", dane_liczenia))
         wynik.append(
             {
                 "nazwa": nazwa,
@@ -530,7 +530,7 @@ def _liczenia(kod: str, dane: Mapping[str, Any], nakladka: Mapping[str, Any]) ->
                 "rodzaj": rodzaj,
                 "parametry": _pary(parametry),
                 "wzor": wzor,
-                "dane": dane,
+                "dane": dane_liczenia,
             }
         )
     for i, wpis in enumerate(wpisy):
