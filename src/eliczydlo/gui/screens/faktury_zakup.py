@@ -1055,9 +1055,11 @@ class EkranFakturyZakupu(QWidget):
         elif id_polecenia == _POL_CALL_OFF:
             self._ustaw_zajety(False)
             assert isinstance(wynik, tuple)
-            id_wysylki, uwaga = wynik
+            id_wysylki, uwaga_wysylki = wynik
             tekst = f"Zapisano wysyłkę call-off id={id_wysylki}."
-            QMessageBox.information(self, "Magazyn call-off", tekst if uwaga is None else f"{tekst} {uwaga}")
+            QMessageBox.information(
+                self, "Magazyn call-off", tekst if uwaga_wysylki is None else f"{tekst} {uwaga_wysylki}"
+            )
         elif id_polecenia == _POL_CALL_OFF_ZDARZENIE:
             self._ustaw_zajety(False)
             # Przejęcie zwraca numer zdarzenia (do anulowania), powrót (numer zdarzenia, uwaga), ustanie i rozliczenie
