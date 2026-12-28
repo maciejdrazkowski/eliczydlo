@@ -119,6 +119,9 @@ class RocznaSkladkaWlasciciela:
     zbycie_wliczone: bool
     #: Forma opodatkowania roku: 'skala' albo 'liniowy'. Blok XII (i III.F) ma osobne pola dla każdej formy.
     forma: str
+    #: Miesiące roku dochodu, za które składka społeczna właściciela nie jest zapłacona w całości. Nie wchodzi do
+    #: pliku; uwaga przy kwocie DRA za kwiecień je wymienia.
+    skladki_niezaplacone: tuple[str, ...] = ()
 
     @property
     def doplata(self) -> Decimal:
