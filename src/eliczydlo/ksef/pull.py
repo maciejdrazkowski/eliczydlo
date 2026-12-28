@@ -387,6 +387,10 @@ def _zapisz_dowod_skrotu(
         )
 
 
+def _skrot_zaksiegowanej(nr_ksef: str) -> str:
+    return f"{nr_ksef}: skrót nie zgadza się z KSeF; faktura jest zaksięgowana, wiersz zostaje bez zmian"
+
+
 def _napraw_niezgodne_skroty(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -444,9 +448,7 @@ def _napraw_wiersz(
     """Naprawa jednego wiersza z `hash_sha256_zgodny = 0`. Zwraca sesję (token mógł się odświeżyć)."""
     faktura_id, nr_ksef, data_wystawienia, sciezka_txt, skrot_zapisany, status_przed, data_wykonania_przed = wiersz
     if dokumenty_model.zapisany_w_ksiegach(conn, encja_typ="faktura_zakupu", encja_id=faktura_id):
-        wynik.skrot_niezgodny.append(
-            f"{nr_ksef}: skrót nie zgadza się z KSeF; faktura jest zaksięgowana, wiersz zostaje bez zmian"
-        )
+        wynik.skrot_niezgodny.append(_skrot_zaksiegowanej(nr_ksef))
         return sesja
     sesja = auth.zapewnij_swiezy_token(cfg, sesja, srodowisko=srodowisko, client=http, conn=conn)
     xml_bytes, hash_naglowek = _pobierz_fakture_xml(http, base_url, sesja, nr_ksef, conn)
@@ -471,17 +473,20 @@ def _napraw_wiersz(
         )
         return sesja
     sciezka = Path(sciezka_txt)
-    if sciezka.is_file():
-        stare_bajty = sciezka.read_bytes()
-        if stare_bajty != xml_bytes:
-            _zapisz_dowod_skrotu(
-                conn, sciezka=_sciezka_dowodu_skrotu(cfg, rok, nr_ksef, stare_bajty), nr_ksef=nr_ksef,
-                bajty=stare_bajty, skrot_ksef=skrot_zapisany or "", powod="zastąpiony zgodnymi bajtami z KSeF",
-            )
+    stare_bajty = sciezka.read_bytes() if sciezka.is_file() else None
     status_xsd, bledy_xsd = _waliduj_xsd(walidator, xml_bytes)
     # Bajty się zmieniają, więc data wykonania z FA(3) idzie z nowego XML, nie ze starego wiersza.
     data_wykonania = data_wykonania_z_xml(xml_bytes)
     with transakcja(conn):
+        # Faktura mogła zaksięgować się w trakcie pobierania XML, więc straż z początku funkcji nie wystarcza.
+        if dokumenty_model.zapisany_w_ksiegach(conn, encja_typ="faktura_zakupu", encja_id=faktura_id):
+            wynik.skrot_niezgodny.append(_skrot_zaksiegowanej(nr_ksef))
+            return sesja
+        if stare_bajty is not None and stare_bajty != xml_bytes:
+            _zapisz_dowod_skrotu(
+                conn, sciezka=_sciezka_dowodu_skrotu(cfg, rok, nr_ksef, stare_bajty), nr_ksef=nr_ksef,
+                bajty=stare_bajty, skrot_ksef=skrot_zapisany or "", powod="zastąpiony zgodnymi bajtami z KSeF",
+            )
         conn.execute(
             "UPDATE faktura_zakupu SET hash_sha256_ksef = ?, hash_sha256_zgodny = 1, "
             "status_walidacji_xsd = ?, bledy_walidacji_xsd = ?, data_wykonania = ? WHERE id = ?",
