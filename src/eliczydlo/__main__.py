@@ -6563,18 +6563,14 @@ def _polecenie_podmiot_zmiana_danych(args: argparse.Namespace) -> int:
         return 1
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_zmiana_danych.zapisz(
+        zdanie = uslugi_zmiana_danych.zapisz(
             cfg, conn, data, kontekst=_kontekst(cfg, "podmiot zmiana-danych")
         )
     except BladProgramuError as blad:
         print(f"BŁĄD: {blad}")
         conn.close()
         return 1
-    print(f"Wpisano zmianę danych z dnia {data:%d.%m.%Y}.")
-    print(
-        f"Terminy zgłoszeń ({rejestr_regul.liczba_tekst(rejestr_regul.ZMIANA_DANYCH_CEIDG_TERMIN_DNI, data)} dni od zmiany) "
-        "są w skrzynce pracy i na pulpicie."
-    )
+    print(zdanie)
     conn.close()
     return 0
 

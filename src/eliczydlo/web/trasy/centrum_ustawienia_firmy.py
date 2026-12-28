@@ -165,19 +165,13 @@ def zmiana_danych(
         if not napis:
             raise ValueError("Uzupełnij: dzień zmiany danych.")
         data = date.fromisoformat(napis)
-        polecenia.zapisz_zmiane_danych_podmiotu(
+        zdanie = polecenia.zapisz_zmiane_danych_podmiotu(
             kon.cfg,
             kon.conn,
             data,
             kontekst=kon.kontekst(f"strona: zmiana danych w CEIDG i NIP-8 z {data.isoformat()}"),
         )
-        dni = rejestr_regul.liczba_tekst(rejestr_regul.ZMIANA_DANYCH_CEIDG_TERMIN_DNI, data)
-        return Wynik(
-            (
-                f"Wpisano zmianę danych z dnia {data:%d.%m.%Y}. Terminy zgłoszeń ({dni} dni od zmiany) "
-                "są w skrzynce pracy.",
-            )
-        )
+        return Wynik((zdanie,))
 
     return uruchom(
         request,
