@@ -11131,6 +11131,26 @@ def _polecenie_oss(args: argparse.Namespace) -> int:
                 kontekst=_kontekst(cfg, f"oss ioss-zgloszenie {args.data}"),
             )
             print(f"IOSS: zgłoszenie z numerem IM {args.numer_im.strip().upper()} od {args.data} zapisane.")
+        elif args.oss_polecenie == "ioss-koniec":
+            if args.cofnij and args.data is not None:
+                print("BŁĄD: podaj albo --data, albo --cofnij, nie oba naraz.")
+                conn.close()
+                return 1
+            if args.cofnij:
+                polecenia.cofnij_date_zakonczenia_ioss(
+                    cfg, conn, kontekst=_kontekst(cfg, "oss ioss-koniec --cofnij")
+                )
+                print("IOSS: koniec identyfikacji cofnięty, identyfikacja trwa.")
+            else:
+                if args.data is None:
+                    print("BŁĄD: podaj --data RRRR-MM-DD albo --cofnij.")
+                    conn.close()
+                    return 1
+                data_zakonczenia = date.fromisoformat(args.data)
+                polecenia.zapisz_date_zakonczenia_ioss(
+                    cfg, conn, data_zakonczenia=data_zakonczenia, kontekst=_kontekst(cfg, f"oss ioss-koniec {args.data}")
+                )
+                print(f"IOSS: koniec identyfikacji ustawiony na {args.data}.")
         elif args.oss_polecenie == "ioss-deklaracja":
             print(
                 polecenia.wydruk_ioss(
@@ -26954,6 +26974,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     oss_ioss_zgloszenie_parser.add_argument(
         "--posrednik", default=None, metavar="NUMER", help="pośrednik nieobsługiwany: podanie numeru odmawia (art. 138g ust. 1 ustawy o VAT)"
     )
+    oss_ioss_koniec_parser = oss_sub.add_parser(
+        "ioss-koniec",
+        help="koniec identyfikacji IOSS: od następnego miesiąca nie ma VIOSS-DO (art. 138e)",
+    )
+    oss_ioss_koniec_parser.add_argument("--data", default=None, metavar="RRRR-MM-DD", help="ostatni dzień identyfikacji")
+    oss_ioss_koniec_parser.add_argument("--cofnij", action="store_true", help="cofnij koniec: identyfikacja trwa")
     oss_ioss_deklaracja_parser = oss_sub.add_parser(
         "ioss-deklaracja", help="kwoty IOSS za miesiąc do przepisania do VIOSS-DO (art. 138g)"
     )

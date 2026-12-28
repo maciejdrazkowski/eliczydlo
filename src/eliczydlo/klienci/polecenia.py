@@ -14468,6 +14468,19 @@ def zarejestruj_ioss(
     )
 
 
+def zapisz_date_zakonczenia_ioss(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, data_zakonczenia: date, kontekst: Kontekst
+) -> None:
+    """Koniec identyfikacji IOSS (`oss ioss-koniec`, okno i strona). Cienki wrapper na `uslugi.oss`.
+    `cfg` nieużywane (sygnatura jak przy pozostałych poleceniach IOSS)."""
+    uslugi_oss.zapisz_date_zakonczenia_ioss(conn, kontekst=kontekst, data_zakonczenia=data_zakonczenia)
+
+
+def cofnij_date_zakonczenia_ioss(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> None:
+    """Cofnięcie końca identyfikacji IOSS (`oss ioss-koniec --cofnij`). Cienki wrapper na `uslugi.oss`."""
+    uslugi_oss.cofnij_date_zakonczenia_ioss(conn, kontekst=kontekst)
+
+
 def zloz_ioss(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
