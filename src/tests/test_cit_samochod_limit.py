@@ -77,10 +77,17 @@ def spolka(tmp_path: Path):
 
 
 def _przyjmij(
-    conn: sqlite3.Connection, *, kst: str, wartosc: str, stawka: str, data_przyjecia: date = _PRZYJECIE
+    conn: sqlite3.Connection,
+    *,
+    kst: str,
+    wartosc: str,
+    stawka: str,
+    data_przyjecia: date = _PRZYJECIE,
+    umorzenie: str = "0",
 ) -> int:
     """Składnik wstawiony wprost (jak w `test_ksiegi_amortyzacja`), ze stawką bilansową równą
-    podatkowej: ta równość jest tu danymi testu, nie założeniem programu."""
+    podatkowej: ta równość jest tu danymi testu, nie założeniem programu. `umorzenie` to kwota sprzed ksiąg;
+    domyślne zero oznacza składnik bez odpisów przed księgami (ręczny wpis użytkownika)."""
     cur = conn.execute(
         """
         INSERT INTO srodek_trwaly (
@@ -94,7 +101,7 @@ def _przyjmij(
     srodek_id = int(cur.lastrowid or 0)
     uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
         conn, kontekst=kontekst_testowy("stawka bilansowa"), srodek_trwaly_id=srodek_id,
-        stawka=Decimal(stawka),
+        stawka=Decimal(stawka), umorzenie_poczatkowe=Decimal(umorzenie),
     )
     return srodek_id
 
@@ -457,7 +464,9 @@ def test_korekta_cit_745_bez_odpowiedzi_odmawia_zamiast_kosztu_pelnego(spolka) -
     conn, okres_id = spolka
     # Wstawiony wprost, więc kategoria i odpowiedź są NULL, jak po migracji 0485.
     srodek_id = _przyjmij(
-        conn, kst="745", wartosc="300000", stawka="0.14", data_przyjecia=date(2026, 1, 15)
+        conn, kst="745", wartosc="300000", stawka="0.14", data_przyjecia=date(2026, 1, 15),
+        # 11 rat po 22 500 zł (0,90 × 300 000 / 12) za luty–grudzień 2026, zanim księgi się zaczynają.
+        umorzenie="247500",
     )
     uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
         conn, kontekst=kontekst_testowy("stawka bilansowa"), srodek_trwaly_id=srodek_id, stawka=Decimal("0.90")

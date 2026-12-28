@@ -895,9 +895,10 @@ def test_samochod_sprzed_2026_po_koncu_planu_bilansowego_ma_limit_150_000(spolka
 
     Wprowadzony przed 1.01.2026 ma limit 150 000 zł (udział 150 000 / 200 000 = 0,75), a nie
     100 000 zł. Podatkowa 12% to 2 000 zł miesięcznie od stycznia 2026. Bilansowa 60% to
-    10 000 zł miesięcznie, czyli 20 rat od stycznia 2026 do sierpnia 2027 bez reszty, więc w
-    2029 r. nie ma raty bilansowej. Każdy miesiąc zmniejsza dochód o koszt po limicie:
-    2 000 × 0,75 = 1 500 zł, razem 12 × 1 500 = 18 000 zł.
+    10 000 zł miesięcznie. Za 2026 r. (12 rat, 120 000 zł) odpisy stoją przed księgami i są
+    wpisane jako umorzenie sprzed ksiąg. Od stycznia 2027 zostaje 80 000 zł, czyli 8 rat do
+    sierpnia 2027 bez reszty, więc w 2029 r. nie ma raty bilansowej. Każdy miesiąc zmniejsza
+    dochód o koszt po limicie: 2 000 × 0,75 = 1 500 zł, razem 12 × 1 500 = 18 000 zł.
     """
     conn, _ = spolka
     srodek_id = _przyjmij_skladnik(
@@ -920,6 +921,7 @@ def test_samochod_sprzed_2026_po_koncu_planu_bilansowego_ma_limit_150_000(spolka
         kontekst=kontekst_testowy("stawka 60%"),
         srodek_trwaly_id=srodek_id,
         stawka=Decimal("0.60"),
+        umorzenie_poczatkowe=Decimal("120000.00"),
     )
     uslugi_ksiegi.otworz_okres_obrotowy(
         conn,
