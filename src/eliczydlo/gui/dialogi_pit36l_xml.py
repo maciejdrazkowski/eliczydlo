@@ -159,6 +159,14 @@ class PanelXmlPit36l(QGroupBox):
         """Kolejny przycisk obok „Plik XML PIT-36L za rok” (wysyłka testowa)."""
         self._uklad_akcji.addWidget(widget)
 
+    def ustaw_rok(self, rok: int) -> None:
+        """Rok z nagłówka. Zmiana roku zdejmuje wynik poprzedniego roku."""
+        if rok == self._selektor_rok.value():
+            return
+        self._selektor_rok.setRange(dolna_granica_roku(rok), 2100)
+        self._selektor_rok.setValue(rok)
+        self.wyczysc()
+
     def odswiez(self) -> None:
         """Zleca odczyt progu z art. 81 § 2b OP, który wchodzi do napisu pola uzasadnienia.
 

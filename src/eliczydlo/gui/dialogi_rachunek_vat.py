@@ -265,6 +265,10 @@ class DialogRachunekVat(QDialog):
         ):
             self._watek.router_bledow.zarejestruj(pole, self._blad)
 
+    def ustaw_okres_ekranu(self, okres: str) -> None:
+        """Miesiąc ekranu, z którego dialog się otwiera; przy każdym otwarciu obniżenie startuje z tym miesiącem."""
+        self._okres_ekranu = okres
+
     @staticmethod
     def _tabela(nazwa: str, kolumny: tuple[str, ...]) -> QTableWidget:
         tabela = QTableWidget(0, len(kolumny))

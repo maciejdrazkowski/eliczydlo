@@ -33,7 +33,29 @@ import pytest  # noqa: E402
 
 from eliczydlo.podatki import rejestr_regul, stawki  # noqa: E402
 from eliczydlo.uslugi import inicjacja, rejestr_podmiotow  # noqa: E402
+from eliczydlo.uslugi import okres as uslugi_okres  # noqa: E402
 from eliczydlo.uslugi import przeksztalcenie as uslugi_przeksztalcenie  # noqa: E402
+
+#: Dzisiejszy miesiąc startowy przypięty do wspólnego miejsca: testy, które czytają miesiąc z daty,
+#: nie padają 1 lutego (ani 1 stycznia), bo nie zależą od zegara maszyny.
+MIESIAC_STARTOWY_TESTOW = "2026-10"
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line("markers", "miesiac_realny: test czyta prawdziwy miesiąc startowy z konfiguracji")
+
+
+@pytest.fixture(autouse=True)
+def _miesiac_startowy_przypiety(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Podmiana w jednym miejscu: ekrany okna czytają miesiąc startowy przez `uslugi.okres`.
+
+    Testy strony (`tests/web`) mają własny zegar i sprawdzają prawdziwą regułę, więc tam fikstura nie działa.
+    Test z markerem `miesiac_realny` sprawdza samą regułę z konfiguracji, więc dostaje prawdziwą funkcję."""
+    if request.node.get_closest_marker("miesiac_realny") is not None:
+        return
+    if request.path.parent.name == "web" and request.path.parent.parent.name == "tests":
+        return
+    monkeypatch.setattr(uslugi_okres, "miesiac_startowy", lambda cfg, dzisiaj: MIESIAC_STARTOWY_TESTOW)
 
 # Fikstury i zapadki Qt (pomost sygnałów, zapadka okien, QSettings pod
 # katalogiem tymczasowym, krój pisma, domknięcie obiektów Qt) leżą w

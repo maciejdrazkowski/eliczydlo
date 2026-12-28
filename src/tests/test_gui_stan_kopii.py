@@ -70,7 +70,7 @@ def test_opis_zrodla_mowi_o_kopii_z_serwera_i_jej_godzinie(stan, opis):
 
 
 def test_pas_stanu_pokazuje_wiek_kopii_i_zglasza_klik_odswiez(qtbot):
-    from PySide6.QtWidgets import QPushButton
+    from PySide6.QtWidgets import QLabel
 
     from eliczydlo.gui.szkielet import PasStanu
 
@@ -80,9 +80,11 @@ def test_pas_stanu_pokazuje_wiek_kopii_i_zglasza_klik_odswiez(qtbot):
     _, tekst = napis_pigulki(stan, datetime.now(UTC))
     pas.ustaw(tekst, "uwaga")
     pas.pokaz_odswiez(True)
-    assert "Bez połączenia" in tekst and "7 min temu" in tekst
+    etykieta = pas.findChild(QLabel, "pas_stanu_tekst")
+    assert "Bez połączenia" in etykieta.text() and "7 min temu" in etykieta.text()
+    assert not pas.isHidden()
     with qtbot.waitSignal(pas.odswiez_zadano, timeout=1000):
-        pas.findChild(QPushButton, "pas_stanu_odswiez").click()
+        pas.przycisk_odswiez.click()
 
 
 def test_historia_opisuje_wpisy_zdalne_po_ludzku_a_inne_zostawia():
@@ -91,3 +93,32 @@ def test_historia_opisuje_wpisy_zdalne_po_ludzku_a_inne_zostawia():
     assert "przyjęte" in opis_operacji("zdalne.rezerwacja")
     assert opis_operacji("zdalne.zakonczenie") == "Zlecenie z okna: zakończone"
     assert opis_operacji("faktura.wystaw") == "faktura.wystaw"
+
+
+def test_klik_odswiez_wylacza_przycisk_do_chwili_wyniku(qtbot):
+    """Klik gasi „Odśwież kopię”: kolejne kliki nie kolejkują pełnych pobrań."""
+    from eliczydlo.gui.szkielet import PasStanu
+
+    pas = PasStanu()
+    qtbot.addWidget(pas)
+    pas.pokaz_odswiez(True)
+    stan = StanKopii(pobrano=datetime.now(UTC) - timedelta(minutes=7), bez_polaczenia=True)
+    pas.ustaw_kopie(stan, "Bez połączenia")
+    with qtbot.waitSignal(pas.odswiez_zadano, timeout=1000):
+        pas.przycisk_odswiez.click()
+    assert not pas.przycisk_odswiez.isEnabled()
+
+
+def test_podpowiedz_pasa_niesie_przyczyne_kopii(qtbot):
+    """Powód, dla którego kopia jest stara, jest w podpowiedzi pasa, a nie tylko w pigułce."""
+    from eliczydlo.gui.szkielet import PasStanu
+
+    pas = PasStanu()
+    qtbot.addWidget(pas)
+    stan = StanKopii(
+        pobrano=datetime.now(UTC) - timedelta(minutes=7),
+        bez_polaczenia=True,
+        przyczyna="Nie udało się odświeżyć kopii: brak sieci.",
+    )
+    pas.ustaw_kopie(stan, "Bez połączenia")
+    assert pas.przycisk_odswiez.toolTip() == "Nie udało się odświeżyć kopii: brak sieci."

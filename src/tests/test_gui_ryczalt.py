@@ -31,6 +31,7 @@ from eliczydlo.gui.screens.ryczalt import (
     _POL_ZDROWOTNA,
     EkranRyczalt,
     _KorektaDialog,
+    _KwartalnaDialog,
     _MiesiacDialog,
     _OkresJpkDialog,
     _PitDialog,
@@ -680,3 +681,25 @@ def test_jpk_i_zeznanie_z_okna_zdalnego_maja_pobranie_i_nazwe_na_serwerze(qtbot,
     assert "2026-pit28.xml (na serwerze)" in informacje[-1][1]
     assert str(pit) not in informacje[-1][1]
     _pobierz_z_panelu(qtbot, otwarte, ekran._panel_pit28_xml, pit, b"<PIT>")
+
+
+def test_dialogi_ryczaltu_startuja_z_miesiacem_ekranu(ekran_z_baza, monkeypatch):
+    """Zaliczka i składka miesięczna startują z miesiącem nagłówka, a kwartalna ma kwartał tego miesiąca."""
+    _cfg, _watek, ekran = ekran_z_baza
+    ekran._okres_miesiaca = "2026-08"
+    widziane: dict[str, object] = {}
+
+    def przechwyc(nazwa: str):
+        def exec_(self) -> QDialog.DialogCode:
+            widziane[nazwa] = self
+            return QDialog.DialogCode.Rejected
+
+        return exec_
+
+    monkeypatch.setattr(_MiesiacDialog, "exec", przechwyc("miesiac"))
+    ekran._zaliczka()
+    assert widziane["miesiac"]._miesiac.text() == "2026-08"
+
+    monkeypatch.setattr(_KwartalnaDialog, "exec", przechwyc("kwartal"))
+    ekran._zaliczka_kwartalna()
+    assert widziane["kwartal"]._kwartal.currentData() == 3

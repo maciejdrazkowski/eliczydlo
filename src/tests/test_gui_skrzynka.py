@@ -32,12 +32,13 @@ from datetime import date
 
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
+from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QPushButton
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import okno_glowne, polecenia, styl
 from eliczydlo.gui.screens import skrzynka as modul_ekranu
+from eliczydlo.gui.dialogi_rachunek_vat import DialogRachunekVat
 from eliczydlo.gui.screens.skrzynka import EkranSkrzynka
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import kpir as uslugi_kpir
@@ -1803,3 +1804,28 @@ def test_ogloszenie_bez_daty_nie_zleca_nic_a_pytanie_pokazuje_podzial(qtbot, mon
     assert len(pytania) == 1
     assert "2028-04-16" in pytania[0][2]
     assert wywolania == []
+
+
+def test_rachunek_vat_z_okna_startuje_z_miesiacem_ekranu_przy_kazdym_otwarciu(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Otwarcie rachunku VAT ze skrzynki przechodzi przez `ustaw_okres_ekranu` i nie wybucha. Drugie otwarcie
+    po zmianie miesiąca na ekranie niesie nowy miesiąc, a dialog jest ten sam obiekt."""
+    cfg, watek, _sciezka = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = _ekran(qtbot, cfg, watek)
+        widziane: list[tuple[int, str]] = []
+
+        def przechwyc(self: DialogRachunekVat) -> QDialog.DialogCode:
+            widziane.append((id(self), self._okres_ekranu))
+            return QDialog.DialogCode.Rejected
+
+        monkeypatch.setattr(DialogRachunekVat, "exec", przechwyc)
+        ekran._pole_okres.setText("2026-10")
+        ekran._otworz_rachunek_vat()
+        ekran._pole_okres.setText("2026-11")
+        ekran._otworz_rachunek_vat()
+
+        assert [okres for _id, okres in widziane] == ["2026-10", "2026-11"]
+        assert widziane[0][0] == widziane[1][0]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()

@@ -971,6 +971,7 @@ def test_zamknij_mimo_ostrzezen_odmawia_pustego_uzasadnienia(qtbot):
 # ---: zamknięcie nie idzie za nieaktualnym stanem -----------------
 
 
+@pytest.mark.miesiac_realny
 def test_zamknij_miesiac_odmawia_gdy_stan_nie_zgadza_sie_z_selektorem(
     qtbot, tmp_path, pomost_zadan, monkeypatch
 ):

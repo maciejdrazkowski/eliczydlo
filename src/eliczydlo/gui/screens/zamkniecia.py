@@ -942,7 +942,15 @@ class EkranZamkniecia(QWidget):
 
     def ustaw_okres(self, okres: str) -> None:
         """Miesiąc z nagłówka okna. Zapisuje go i zaznacza ekran do odświeżenia;
-        odczyt robi `odswiez`, który okno woła na widocznym ekranie."""
+        odczyt robi `odswiez`, który okno woła na widocznym ekranie.
+
+        Zmieniony miesiąc unieważnia wybór z listy i stan poprzedniego miesiąca, bo
+        przycisk „Zamknij miesiąc” działa na tym, co pokazuje lista."""
+        if okres != self._okres_miesiaca:
+            self._stan_miesiaca = None
+            self._selektor_miesiaca.blockSignals(True)
+            self._selektor_miesiaca.clear()
+            self._selektor_miesiaca.blockSignals(False)
         self._okres_miesiaca = okres
 
     def odswiez(self) -> None:
@@ -1125,7 +1133,10 @@ class EkranZamkniecia(QWidget):
 
     def _pokaz_miesiace(self, miesiace: list[str]) -> None:
         self._ustaw_zajety(False)
-        biezacy = self._selektor_miesiaca.currentText()
+        # Wybór z listy zostaje po odświeżeniu (np. po zamknięciu wybranego miesiąca). Zmiana miesiąca
+        # nagłówka czyści listę w `ustaw_okres`, więc wtedy wygrywa nagłówek.
+        wybrany = self._selektor_miesiaca.currentText()
+        biezacy = wybrany if wybrany in miesiace else self._okres_miesiaca
         self._selektor_miesiaca.blockSignals(True)
         self._selektor_miesiaca.clear()
         self._selektor_miesiaca.addItems(miesiace)

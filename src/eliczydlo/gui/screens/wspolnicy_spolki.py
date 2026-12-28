@@ -218,7 +218,12 @@ class EkranWspolnicySpolki(QWidget):
         self._kontekst.wyslij(self._watek, _POL_WSPOLNICY, polecenia.wspolnicy_spolki)
 
     def ustaw_okres(self, okres: str) -> None:
-        """Miesiąc z nagłówka programu wchodzi do pola miesięcy. Nic nie czyta: odczyt zleca `odswiez`."""
+        """Miesiąc z nagłówka programu wchodzi do pola miesięcy. Nic nie czyta: odczyt zleca `odswiez`.
+
+        Składki wpisane za poprzedni miesiąc nie przechodzą na nowy: zmieniony miesiąc czyści oba pola."""
+        if okres != self._miesiac.text().strip():
+            self._skladki_spoleczne.setText("")
+            self._skladki_zdrowotna.setText("")
         self._miesiac.setText(okres)
 
     def odswiez(self) -> None:

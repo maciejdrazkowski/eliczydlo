@@ -174,10 +174,10 @@ class _PrzychodDialog(QDialog):
 class _MiesiacDialog(QDialog):
     """Miesiąc RRRR-MM dla zaliczki i składki zdrowotnej; format sprawdza usługa."""
 
-    def __init__(self, tytul: str, parent: QWidget | None = None) -> None:
+    def __init__(self, tytul: str, parent: QWidget | None = None, *, miesiac: str = "") -> None:
         super().__init__(parent)
         self.setWindowTitle(tytul)
-        self._miesiac = QLineEdit()
+        self._miesiac = QLineEdit(miesiac)
         self._miesiac.setPlaceholderText("2026-03")
 
         formularz = QFormLayout()
@@ -257,13 +257,16 @@ class _KwartalnaDialog(QDialog):
     """Rok, kwartał i kurs euro dla zaliczki za kwartał (art. 21 ust. 1a i 1b). Kurs jest wpisywany
     przez człowieka: program go nie pobiera."""
 
-    def __init__(self, rok: int, parent: QWidget | None = None) -> None:
+    def __init__(self, rok: int, parent: QWidget | None = None, *, miesiac: str = "") -> None:
         super().__init__(parent)
         self.setWindowTitle("Zaliczka ryczałtu za kwartał")
         self._rok = QLineEdit(str(rok))
         self._kwartal = QComboBox()
         for nr in (1, 2, 3, 4):
             self._kwartal.addItem(str(nr), nr)
+        # Kwartał z miesiąca ekranu, nie zawsze pierwszy: człowiek widzi ten, który ogląda.
+        if miesiac[5:7].isdigit():
+            self._kwartal.setCurrentIndex((int(miesiac[5:7]) - 1) // 3)
         self._kurs = QLineEdit()
         self._kurs.setPlaceholderText("4,3770")
 
@@ -763,7 +766,7 @@ class EkranRyczalt(QWidget):
         )
 
     def _zaliczka(self) -> None:
-        dialog = _MiesiacDialog("Zaliczka ryczałtu za miesiąc", parent=self)
+        dialog = _MiesiacDialog("Zaliczka ryczałtu za miesiąc", parent=self, miesiac=self._okres_miesiaca)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         self._ustaw_zajety(True)
@@ -775,7 +778,7 @@ class EkranRyczalt(QWidget):
         )
 
     def _zdrowotna(self) -> None:
-        dialog = _MiesiacDialog("Składka zdrowotna ryczałtu za miesiąc", parent=self)
+        dialog = _MiesiacDialog("Składka zdrowotna ryczałtu za miesiąc", parent=self, miesiac=self._okres_miesiaca)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         self._ustaw_zajety(True)
@@ -787,7 +790,7 @@ class EkranRyczalt(QWidget):
         )
 
     def _zaliczka_kwartalna(self) -> None:
-        dialog = _KwartalnaDialog(self._rok, parent=self)
+        dialog = _KwartalnaDialog(self._rok, parent=self, miesiac=self._okres_miesiaca)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         try:

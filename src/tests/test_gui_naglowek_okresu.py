@@ -17,7 +17,7 @@ pytestmark = pytest.mark.gui
 
 from eliczydlo.core import db  # noqa: E402
 from eliczydlo.core.config import Konfiguracja  # noqa: E402
-from eliczydlo.gui.okno_glowne import _POL_PULPIT, OknoGlowne  # noqa: E402
+from eliczydlo.gui.okno_glowne import _POL_KSIEGA, _POL_PULPIT, OknoGlowne  # noqa: E402
 from eliczydlo.gui.screens.bank import EkranBank  # noqa: E402
 from eliczydlo.gui.screens.podatki import EkranPodatki  # noqa: E402
 from eliczydlo.gui.stan_aplikacji import StanAplikacji  # noqa: E402
@@ -100,3 +100,60 @@ def test_klik_wstecz_zmienia_miesiac_na_wszystkich_ekranach(okno_jdg, monkeypatc
 
     okno._pokaz_ekran("podatki")
     assert odczyty_podatkow == ["2026-10"]
+
+
+def test_zmiana_roku_w_naglowku_odswieza_ksiege_za_nowy_rok_w_obie_strony(okno_jdg, qtbot, pomost_zadan):
+    """Strzałka przez granicę roku (2026-12 → 2027-01 → 2026-12) ma przestawić Księgę na rok nagłówka.
+    Samo oznaczenie ekranów miesięcznych tego nie robi: Księga i Pulpit czytają rok z okna."""
+    okno = okno_jdg
+    assert okno._ekran_ksiega is not None
+    okno._zmien_okres("2026-12")
+    with pomost_zadan.czekaj_na(qtbot, _POL_PULPIT, _POL_KSIEGA):
+        okno._zmien_okres("2027-01")
+    assert okno._okres == "2027-01"
+    assert okno._ekran_ksiega._rok == 2027
+
+    with pomost_zadan.czekaj_na(qtbot, _POL_PULPIT, _POL_KSIEGA):
+        okno._zmien_okres("2026-12")
+    assert okno._okres == "2026-12"
+    assert okno._ekran_ksiega._rok == 2026
+
+
+def test_po_zapisie_widoczny_ekran_czyta_a_ukryty_czeka(okno_jdg, qtbot, pomost_zadan, monkeypatch):
+    """Po zapisie widoczny ekran czyta od razu, ekran ukryty zostaje oznaczony do odczytu przy wejściu."""
+    okno = okno_jdg
+    odczyty: list[str] = []
+    odswiez_podatkow = EkranPodatki.odswiez
+
+    def odswiez_w_podatkach(self) -> None:
+        odczyty.append("podatki")
+        odswiez_podatkow(self)
+
+    monkeypatch.setattr(EkranPodatki, "odswiez", odswiez_w_podatkach)
+    okno._pokaz_ekran("bank")
+    with pomost_zadan.czekaj_na(qtbot, _POL_PULPIT):
+        okno.odswiez_po_zapisie()
+
+    assert okno._ekran_podatki in okno._do_odswiezenia
+    assert odczyty == []
+
+
+def test_klik_wstecz_odswieza_widoczny_bank_raz_za_nowy_miesiac(okno_jdg, monkeypatch):
+    """Strzałka przy widocznym ekranie czyta go raz, za nowy miesiąc. Sam oznacz-do-odczytu tego nie dowodzi."""
+    okno = okno_jdg
+    odczyty: list[str] = []
+    odswiez_banku = EkranBank.odswiez
+
+    def odswiez_w_banku(self) -> None:
+        odczyty.append(okno._okres)
+        odswiez_banku(self)
+
+    monkeypatch.setattr(EkranBank, "odswiez", odswiez_w_banku)
+    okno._zmien_okres("2026-11")
+    okno._pokaz_ekran("bank")
+    odczyty.clear()
+
+    okno._naglowek.przycisk_wstecz.click()
+
+    assert okno._okres == "2026-10"
+    assert odczyty == ["2026-10"]

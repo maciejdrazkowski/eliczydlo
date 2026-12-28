@@ -89,8 +89,13 @@ def watek_gotowy(qtbot, tmp_path, pomost_zadan):
     cfg = _cfg(tmp_path)
     watek = WatekBazy(cfg, tmp_path / "test.db")
     pomost_zadan.sledz(watek)
-    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+    # Start może skończyć się `blad_startu` zamiast `gotowy`. Wtedy `gotowy` nigdy nie przyjdzie,
+    # więc bez tego zapisu błąd wyglądałby jak zwykły timeout.
+    bledy_startu: list[object] = []
+    watek.blad_startu.connect(bledy_startu.append)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000, raising=False) as blok:
         watek.start()
+    assert blok.signal_triggered, f"WatekBazy nie wystartował, blad_startu: {bledy_startu!r}"
     yield cfg, watek
     watek.zatrzymaj()
     watek.wait()

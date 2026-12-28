@@ -286,3 +286,56 @@ def test_tabela_platnosci_i_wyliczenia_skladki_mieszcza_pelne_wiersze(qtbot, tmp
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def test_oś_zlecona_za_inny_rok_nie_wchodzi_na_ekran(qtbot, tmp_path, pomost_zadan):
+    """Oś zlecona za 2026, a pole roku zmienione na 2027 przed odpowiedzią: odpowiedź za 2026 nie wpisuje
+    nagłówka, tabeli ani wyników. Odpowiedź przychodzi prawdziwym sygnałem wątku (`czekaj_na`), bez ręcznego
+    wołania `_wynik_gotowy`."""
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, _przygotuj_rok_2026)
+    try:
+        ekran = _ekran(qtbot, cfg, watek)
+        ekran._pole_rok_os.setText(str(ROK))
+        pustka = ekran._etykieta_os_naglowek.text()
+        with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_OS_PODATKOW):
+            ekran._przycisk_os.click()
+            ekran._pole_rok_os.setText("2027")
+
+        assert ekran._rok_zlecenia_os == ROK
+        assert ekran._tabela_os.rowCount() == 0
+        assert ekran._etykieta_os_naglowek.text() == pustka
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_oś_zlecona_za_ten_sam_rok_wchodzi_na_ekran(qtbot, tmp_path, pomost_zadan):
+    """Kontrola: odpowiedź za zlecony rok wchodzi, więc test wyżej nie przechodzi przez przypadek."""
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, _przygotuj_rok_2026)
+    try:
+        ekran = _ekran(qtbot, cfg, watek)
+        ekran._pole_rok_os.setText(str(ROK))
+        with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_OS_PODATKOW):
+            ekran._przycisk_os.click()
+
+        assert ekran._tabela_os.rowCount() == 4
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_odrzucona_oś_odblokowuje_przycisk(qtbot, tmp_path, pomost_zadan):
+    """Odpowiedź osi za inny rok nie wchodzi na ekran, ale przycisk „Pokaż oś” wraca do stanu aktywnego:
+    bez tego po zmianie roku nie dałoby się policzyć osi ponownie."""
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, _przygotuj_rok_2026)
+    try:
+        ekran = _ekran(qtbot, cfg, watek)
+        ekran._pole_rok_os.setText(str(ROK))
+        with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_OS_PODATKOW):
+            ekran._przycisk_os.click()
+            ekran._pole_rok_os.setText("2027")
+
+        assert ekran._przycisk_os.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()

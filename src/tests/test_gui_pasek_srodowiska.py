@@ -110,3 +110,30 @@ def test_test_srodowisko_mowi_probny(qtbot):
     naglowek.ustaw_srodowisko("test")
 
     assert any("próbny" in t for t in _teksty(naglowek.pigulka_srodowiska))
+
+
+def test_stan_pigulki_produkcja_zablokowane_test_zakonczono(qtbot):
+    """Wariant pigułki niesie znaczenie: produkcja jest zablokowana (czerwona), próbny KSeF zakończony."""
+    from eliczydlo.gui.powloka import STAN_ZABLOKOWANE, STAN_ZAKONCZONO
+
+    prod = NaglowekProgramu("Firma", (("1122003017", "NIP 1122003017 — Firma"),), "prod")
+    qtbot.addWidget(prod)
+    assert prod.pigulka_srodowiska.stan() == STAN_ZABLOKOWANE
+
+    prod.ustaw_srodowisko("test")
+    assert prod.pigulka_srodowiska.stan() == STAN_ZAKONCZONO
+
+    prod.ustaw_srodowisko("cos-czego-nie-znamy")
+    assert prod.pigulka_srodowiska.stan() == STAN_ZABLOKOWANE
+
+
+def test_podpowiedz_pigulki_produkcji_mowi_o_nieodwracalnosci(qtbot):
+    """Zdanie o nieodwracalnych wysyłkach ma odbiorcę: podpowiedź pigułki produkcji, a nie martwy wpis."""
+    from eliczydlo.gui.pasek_srodowiska import OPIS_SRODOWISKA, SRODOWISKO_PROD
+
+    naglowek = NaglowekProgramu("Firma", (("1122003017", "NIP 1122003017 — Firma"),), "prod")
+    qtbot.addWidget(naglowek)
+    naglowek.ustaw_srodowisko("prod")
+
+    assert naglowek.pigulka_srodowiska.toolTip() == OPIS_SRODOWISKA[SRODOWISKO_PROD]
+    assert naglowek.pigulka_srodowiska.toolTip() != ""

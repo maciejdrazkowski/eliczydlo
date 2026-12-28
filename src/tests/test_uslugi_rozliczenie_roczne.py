@@ -194,6 +194,7 @@ def test_rozliczenie_roczne_skladki_odmawia_gdy_rok_skladkowy_jeszcze_trwa(
     assert "jeszcze trwa" in str(odmowa.value)
 
 
+@pytest.mark.miesiac_realny
 def test_rozliczenie_roczne_skladki_bierze_miesiac_startowy_z_konfiguracji(
     tmp_path, conn
 ):

@@ -99,6 +99,7 @@ from typing import Any, Callable, Protocol
 from PySide6.QtCore import QObject, Signal
 
 from eliczydlo.core.kontekst import Kontekst, ZrodloPolecenia
+from eliczydlo.klienci.polecenia import ZAPISY_OKNA
 
 
 class Zleceniodawca(Protocol):
@@ -135,6 +136,8 @@ class KontekstPowloki(QObject):
     #: Kopia danych z serwera została zastąpiona bez zmiany podmiotu (`WatekZdalny.kopia_odswiezona`).
     #: Ekrany się nie czyszczą; ekran, który ma co czytać z kopii, czyta od nowa (`PowlokaEkranu`).
     kopia_odswiezona = Signal()
+    #: Ekran zapisał dane (wpis, zapis, usunięcie): okno odświeża Pulpit i widoczny ekran.
+    dane_zapisane = Signal()
 
     def __init__(self, entity_id: str, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -145,6 +148,8 @@ class KontekstPowloki(QObject):
         #: zdejmuje z początku). Kolejka, nie pojedyncza liczba — patrz
         #: docstring modułu, sekcja "Dlaczego KOLEJKA rewizji".
         self._rewizje_w_locie: dict[object, deque[int]] = {}
+        #: Identyfikatory zleceń zapisu w locie: po ich udanej odpowiedzi idzie `dane_zapisane`.
+        self._zapisy_w_locie: dict[object, deque[bool]] = {}
 
     # --- stan ---
 
@@ -196,6 +201,9 @@ class KontekstPowloki(QObject):
         `self._watek.wykonaj(` na `self._kontekst.wyslij(self._watek, `
         i niczym więcej."""
         self._rewizje_w_locie.setdefault(id_polecenia, deque()).append(self._rewizja)
+        self._zapisy_w_locie.setdefault(id_polecenia, deque()).append(
+            getattr(polecenie, "__name__", "") in ZAPISY_OKNA
+        )
         watek.wykonaj(id_polecenia, polecenie, *args, opis=opis, **kwargs)
 
     def przyjmij(self, id_polecenia: object) -> bool:
@@ -211,9 +219,14 @@ class KontekstPowloki(QObject):
         (np. ekran wysłał to samo `id` z pominięciem powłoki). Kolejka
         nie ma wtedy zdania i milczenie byłoby zgadywaniem."""
         kolejka = self._rewizje_w_locie.get(id_polecenia)
+        flagi = self._zapisy_w_locie.get(id_polecenia)
         if not kolejka:
             return True
-        return kolejka.popleft() == self._rewizja
+        aktualna = kolejka.popleft() == self._rewizja
+        zapis = flagi.popleft() if flagi else False
+        if aktualna and zapis:
+            self.dane_zapisane.emit()
+        return aktualna
 
     # --- koperta ---
 

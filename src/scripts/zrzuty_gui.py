@@ -429,6 +429,8 @@ def _gotowy() -> None:
             f"Rejestr podmiotów piaskownicy nie do odczytania: {ostrzezenie}"
         )
     okno = OknoGlowne(cfg, watek, stan, podmioty=pozycje)
+    # Miesiąc przykładowy: bez tego nagłówek bierze miesiąc od dnia uruchomienia, a dane zasiewu są z 2026.
+    okno._zmien_okres(_zrzuty_dane.OKRES_PRZYKLADOWY)
     okno.resize(1180, 820)
     okno.show()
     trzymaj["okno"] = okno
@@ -637,7 +639,7 @@ def _dialogi() -> None:
     nip_klienta, nazwa_klienta, adres_klienta = _zrzuty_dane.KLIENT_FUNDACJA
     opis_pozycji = "Audyt dostępności aplikacji mobilnej"
 
-    kreator = KreatorFakturyDialog(cfg, watek, stan, 2026, okno)
+    kreator = KreatorFakturyDialog(cfg, watek, stan, okno)
     kreator.resize(920, 900)
     kreator.show()
     _mieli(40)

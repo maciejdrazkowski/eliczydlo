@@ -13,6 +13,7 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
+from PySide6.QtCore import QDate  # noqa: E402
 from PySide6.QtWidgets import QComboBox  # noqa: E402
 
 from eliczydlo.gui import kreator_faktury as kreator_modul  # noqa: E402
@@ -26,7 +27,7 @@ from tests.test_gui_faktury_sprzedaz import watek_gotowy  # noqa: E402,F401 (fik
 def _kreator(qtbot, pomost_zadan, cfg, watek) -> KreatorFakturyDialog:
     stan = StanAplikacji(srodowisko_domyslne="test")
     with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
-        dialog = KreatorFakturyDialog(cfg, watek, stan, 2026)
+        dialog = KreatorFakturyDialog(cfg, watek, stan)
         qtbot.addWidget(dialog)
     return dialog
 
@@ -96,7 +97,7 @@ def test_wznowienie_szkicu_przywraca_oznaczenie_oss(qtbot, watek_gotowy, pomost_
 
     stan = StanAplikacji(srodowisko_domyslne="test")
     with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
-        dialog = KreatorFakturyDialog(cfg, watek, stan, 2026)
+        dialog = KreatorFakturyDialog(cfg, watek, stan)
         qtbot.addWidget(dialog)
 
     (wiersz,) = [w for w in dialog._zbierz_wiersze() if w.nazwa == "Laptop"]
@@ -125,3 +126,98 @@ def test_tresc_wystawienia_offline_bez_numeru_zostaje_trybem_offline():
         "Wystawiono fakturę FV/2026/3 — status: offline.\n"
         "Numer KSeF: (brak — tryb offline)"
     )
+
+
+def _szkic_2026(watek) -> numeracja.SzkicFaktury:
+    """Przerwany szkic w roku 2026 z datą wystawienia 2026-08-20 i jedną pozycją za 100,00."""
+    conn = watek.conn
+    szkic = numeracja.zarezerwuj_numer(conn, 2026)
+    _zapisz_naglowek_i_pozycje(
+        conn,
+        szkic.id,
+        nabywca_nip="1111111111",
+        nabywca_nazwa="Kontrahent szkicu",
+        nabywca_adres_l1="ul. Testowa 9",
+        nabywca_adres_l2="00-900 Testowo",
+        brutto="100.00",
+    )
+    conn.commit()
+    return szkic
+
+
+def test_zmiana_daty_w_tym_samym_roku_nie_nadpisuje_wpisanych_wartosci(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """Szkic 2026 z datą 2026-08-20. Użytkownik zmienia datę wystawienia na 2026-08-25 i wpisuje inną cenę.
+    Odpowiedź wątku na szukanie szkicu (po zmianie daty) nie może ani cofnąć daty, ani nadpisać ceny.
+
+    Test celowo nie podmienia `_szukaj_szkicu`. Zmiana dnia w tym samym roku nie zleca szukania, więc nie ma
+    odpowiedzi, na którą trzeba czekać: test sprawdza, że zapytanie nie idzie, a wpisane wartości zostają."""
+    cfg, watek = watek_gotowy
+    _szkic_2026(watek)
+    dialog = _kreator(qtbot, pomost_zadan, cfg, watek)
+    dialog.show()  # `isVisible` odzwierciedla łańcuch widoczności tylko dla pokazanego okna
+    assert dialog._data_wystawienia.date() == QDate(2026, 8, 20)
+    rok_zapytania = dialog._rok_szkicu_zapytanie
+
+    dialog._data_wystawienia.setDate(QDate(2026, 8, 25))
+    dialog._tabela_pozycji.item(0, kreator_modul._INDEKS_CENA).setText("250,00")
+    qtbot.wait(50)
+
+    assert dialog._rok_szkicu_zapytanie == rok_zapytania == 2026
+    assert dialog._data_wystawienia.date() == QDate(2026, 8, 25)
+    assert dialog._tabela_pozycji.item(0, kreator_modul._INDEKS_CENA).text() == "250,00"
+    assert dialog._banner_wznowienie.isVisible()
+
+
+def test_przejscie_na_rok_bez_szkicu_chowa_baner_i_zeruje_numer(qtbot, watek_gotowy, pomost_zadan):
+    """Szkic w 2026, potem data w 2027 bez szkicu: baner znika, numer wznawiany się zeruje,
+    a wpisana data zostaje."""
+    cfg, watek = watek_gotowy
+    _szkic_2026(watek)
+    dialog = _kreator(qtbot, pomost_zadan, cfg, watek)
+    dialog.show()  # `isVisible` odzwierciedla łańcuch widoczności tylko dla pokazanego okna
+    assert dialog._banner_wznowienie.isVisible()
+    assert dialog._numer_wznawiany is not None
+
+    # Zmiana roku przez właściciela idzie sygnałem `userDateChanged` (tak jak w prawdziwym oknie).
+    with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
+        dialog._data_wystawienia.setDate(QDate(2027, 1, 5))
+        dialog._data_wystawienia.userDateChanged.emit(QDate(2027, 1, 5))
+
+    assert not dialog._banner_wznowienie.isVisible()
+    assert dialog._numer_wznawiany is None
+    assert dialog._data_wystawienia.date() == QDate(2027, 1, 5)
+
+
+def test_odpowiedz_szkicu_za_inny_rok_nie_pokazuje_banera(qtbot, watek_gotowy, pomost_zadan):
+    """Szkic 2026 i szkic 2027 w bazie. Kreator startuje na 2026, a właściciel zmienia rok na 2027 zanim
+    odpowiedź za 2026 przyjdzie. Ta odpowiedź nie może pokazać numeru szkicu 2026 pod rokiem 2027:
+    baner pokazuje wtedy szkic 2027.
+
+    Odpowiedź przychodzi prawdziwym sygnałem wątku, bez wołania `_pokaz_wznowienie_z_odpowiedzi` ręcznie."""
+    cfg, watek = watek_gotowy
+    numer_2026 = _szkic_2026(watek).numer
+    conn = watek.conn
+    szkic_2027 = numeracja.zarezerwuj_numer(conn, 2027)
+    _zapisz_naglowek_i_pozycje(
+        conn,
+        szkic_2027.id,
+        nabywca_nip="2222222222",
+        nabywca_nazwa="Kontrahent 2027",
+        nabywca_adres_l1="ul. Nowa 1",
+        nabywca_adres_l2="00-901 Nowo",
+        brutto="50.00",
+    )
+    conn.commit()
+    numer_2027 = szkic_2027.numer
+
+    with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
+        dialog = KreatorFakturyDialog(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
+        qtbot.addWidget(dialog)
+    assert numer_2026 in dialog._banner_wznowienie.text()
+
+    with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
+        dialog._data_wystawienia.setDate(QDate(2027, 1, 5))
+        dialog._data_wystawienia.userDateChanged.emit(QDate(2027, 1, 5))
+
+    assert numer_2027 in dialog._banner_wznowienie.text()
+    assert numer_2026 not in dialog._banner_wznowienie.text()

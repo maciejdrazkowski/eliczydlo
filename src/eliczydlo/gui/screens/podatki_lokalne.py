@@ -101,6 +101,21 @@ class EkranPodatkiLokalne(QWidget):
 
     # --- zlecenia ---
 
+    def ustaw_okres(self, okres: str) -> None:
+        """Rok z miesiąca nagłówka. Zmiana roku zdejmuje korektę i wynik poprzedniego roku; odczyt zleca
+        `odswiez` (okno woła go na widocznym ekranie albo przy wejściu)."""
+        rok = int(okres[:4])
+        if rok == self._rok.value():
+            return
+        self._rok.blockSignals(True)
+        self._rok.setValue(rok)
+        self._rok.blockSignals(False)
+        self._korekta.setChecked(False)
+        self._wynik.setPlainText("")
+
+    def odswiez(self) -> None:
+        self.odswiez_stan()
+
     def showEvent(self, zdarzenie) -> None:  # noqa: N802 — nazwa Qt
         super().showEvent(zdarzenie)
         self.odswiez_stan()

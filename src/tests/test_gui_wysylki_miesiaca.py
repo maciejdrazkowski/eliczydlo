@@ -40,6 +40,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi_jpk import PotwierdzenieWysylkiJPKDialog
 from eliczydlo.gui.screens import wysylki_miesiaca as ekran_wysylek
+from eliczydlo.gui.screens import wysylki_miesiaca as ekran_modul
 from eliczydlo.gui.screens.wysylki_miesiaca import EkranWysylkiMiesiaca
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -1011,7 +1012,7 @@ def test_anulowanie_dialogu_nie_zleca_wysylki(qtbot, tmp_path, pomost_zadan, mon
         )
 
         ekran._wyslij()
-        with pomost_zadan.czekaj_na(qtbot, ekran_wysylek._POL_STAN):
+        with pomost_zadan.czekaj_na(qtbot, ekran_wysylek._id_piatki(ekran_wysylek._POL_STAN, OKRES)):
             ekran._pokaz()
 
         assert wywolania == []
@@ -1251,3 +1252,28 @@ def test_v7k_za_miesiac_3_kwartalu_bez_p39_odmawia_powodem(qtbot, tmp_path, pomo
         watek.zatrzymaj()
         watek.wait()
 
+
+
+def test_spozniona_odpowiedz_starego_miesiaca_nie_zdejmuje_zaslony(qtbot, tmp_path, pomost_zadan):
+    """Zmiana miesiąca przed odpowiedzią: odpowiedź za poprzedni miesiąc nie zdejmuje oczekiwania nowego."""
+    cfg, watek, _sciezka = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = EkranWysylkiMiesiaca(cfg, watek, _stan_aplikacji())
+        qtbot.addWidget(ekran)
+        ekran._pole_okres.setText("2026-09")
+        ekran._pokaz()  # piątka za wrzesień w locie
+        czeka_wrzesien = set(ekran._czeka)
+        ekran._pole_okres.setText("2026-10")
+        ekran._pokaz()  # piątka za październik; _czeka od nowa
+
+        czeka_przed = set(ekran._czeka)
+        # Odpowiedź wrześniowej piątki niesie wrzesień, więc nie zdejmuje oczekiwania październikowych zleceń
+        # i nie trafia do `_pokaz_stan` (tam `object()` by się wywrócił).
+        (id_wrzesniowy_stanu,) = {i for i in czeka_wrzesien if i[0] == ekran_modul._POL_STAN}
+        ekran._wynik_gotowy(id_wrzesniowy_stanu, object())
+
+        assert ekran._czeka == czeka_przed
+        assert ekran._stan is None
+    finally:
+        watek.zatrzymaj()
+        watek.wait()

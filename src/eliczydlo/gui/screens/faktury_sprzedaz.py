@@ -1328,12 +1328,10 @@ class EkranFakturySprzedazy(QWidget):
         )
 
     def _otworz_kreator(self) -> None:
-        rok = int(self._okres_miesiaca[:4])
         dialog = KreatorFakturyDialog(
             self._cfg,
             self._watek,
             self._stan,
-            rok,
             parent=self,
             http_klient_testowy=self._http_klient_testowy,
         )

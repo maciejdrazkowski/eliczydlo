@@ -90,6 +90,8 @@ def uruchom(qtbot, tmp_path, komunikaty):
             watek.start()
         glowne = OknoGlowne(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
         qtbot.addWidget(glowne)
+        # Miesiąc przypięty w teście: bez tego rok okna idzie za zegarem i dane z 2026 znikają od 1 lutego 2027.
+        glowne._zmien_okres(f"{ROK}-09")
         return SimpleNamespace(cfg=cfg, watek=watek, glowne=glowne)
 
     yield _uruchom
@@ -122,6 +124,19 @@ def test_wydruk_ksiegi_bez_wpisow_odmawia_bez_pliku(qtbot, uruchom, komunikaty):
 
     _czekaj_na_komunikat(qtbot, komunikaty, "Nic do wydruku")
     assert not list(okno.cfg.sciezka("biezace").rglob("*.pdf"))
+
+
+def test_eksport_ksiegi_bez_wpisow_odmawia_z_rokiem_zlecenia(qtbot, uruchom, komunikaty):
+    """Pusta księga za rok z nagłówka: komunikat podaje ten rok i nie zapisuje pliku.
+    Droga przez prawdziwy przycisk i prawdziwą odpowiedź wątku (`None` z usługi eksportu)."""
+    okno = uruchom()
+
+    okno.glowne._ekran_ksiega.przycisk_eksport.click()
+
+    _czekaj_na_komunikat(qtbot, komunikaty, "Eksport księgi")
+    tresc = next(t for tytul, t in komunikaty if tytul == "Eksport księgi")
+    assert str(okno.glowne._okres[:4]) in tresc
+    assert not list(okno.cfg.sciezka("eksport").rglob("*.csv"))
 
 
 def test_eksport_zamkniec_bez_zamkniec_odmawia_bez_pliku(qtbot, uruchom, komunikaty):

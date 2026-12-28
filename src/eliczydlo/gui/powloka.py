@@ -1798,6 +1798,8 @@ class StatusSynchronizacji(EtykietaElidowana):
         # malała w trakcie pracy — patrz `styl.SZEROKOSC_STATUSU_MIN`.
         super().__init__(minimalna_szerokosc=styl.SZEROKOSC_STATUSU_MIN, parent=parent)
         self.setProperty("rola", "status")
+        #: Data danych w podpowiedzi spoczynku. Ustawiana PRZED pierwszym `bezczynny()` poniżej.
+        self._podpowiedz_spoczynku = ""
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
 
@@ -1876,6 +1878,16 @@ class StatusSynchronizacji(EtykietaElidowana):
         self.setProperty("stan", stan)
         self.setText(tekst)
         _przemaluj(self)
+        # Podpowiedź z komunikatem zostaje komunikatem; w spoczynku wraca data danych (`setText` zdejmuje ją sam).
+        if stan == STAN_BEZCZYNNY and self._podpowiedz_spoczynku:
+            self.setToolTip(self._podpowiedz_spoczynku)
+
+    def ustaw_podpowiedz_spoczynku(self, tekst: str) -> None:
+        """Data danych, którą pasek pokazuje w podpowiedzi w spoczynku. Komunikat ma w podpowiedzi swoją
+        treść, a po wygaśnięciu wraca ta data. Samo `setText` kasuje podpowiedź przy każdym komunikacie."""
+        self._podpowiedz_spoczynku = tekst
+        if self.stan() == STAN_BEZCZYNNY:
+            self.setToolTip(tekst)
 
 
 #: Co ile milisekund pasek kopii przelicza wiek kopii („5 min temu”).

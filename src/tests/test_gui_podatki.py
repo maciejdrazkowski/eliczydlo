@@ -39,7 +39,7 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import deklaracja, wplaty
-from tests.conftest import oznacz_profil_vat, zasiej_zbieg_tytulow
+from tests.conftest import kontekst_testowy, oznacz_profil_vat, zasiej_zbieg_tytulow
 from tests.test_pit36l_xml import _dane
 
 
@@ -830,3 +830,49 @@ def test_platnosci_odmowa_czysci_zobowiazania_poprzedniego_miesiaca(
         ekran._etykieta_uzgodnione_w_banku,
     ):
         assert etykieta.text() == "—"
+
+
+def test_zmiana_roku_w_naglowku_idzie_do_pit36l_i_paneli_xml(qtbot, watek_gotowy):
+    """Rok z nagłówka ustawia selektor PIT-36L i oba panele XML; zmiana na inny rok nie zostaje na roku budowy."""
+    cfg, watek = watek_gotowy
+    ekran = EkranPodatki(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+
+    ekran.ustaw_okres("2026-10")
+    ekran.ustaw_okres("2027-01")
+
+    assert ekran._selektor_rok_pit36l.value() == 2027
+    assert ekran.panel_xml_pit36l._selektor_rok.value() == 2027
+    assert ekran.panel_xml_pit36._selektor_rok.value() == 2027
+
+
+def test_zmiana_miesiaca_czysci_wyniki_zaliczki_i_odrzuca_spozniona_odpowiedz(qtbot, watek_gotowy, pomost_zadan):
+    """Policzona zaliczka za sierpień nie zostaje pod nowym miesiącem: po `ustaw_okres` etykiety są puste,
+    przycisk zapisu wydruku jest wyłączony, a spóźniona odpowiedź obliczenia za sierpień nie wchodzi na ekran.
+
+    Test używa prawdziwego przeliczenia (`_przycisk_przelicz`), tak jak test zgodności zaliczki w tym pliku."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(srodowisko_domyslne="test")
+    ekran = EkranPodatki(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+
+    ekran._pole_miesiac.setText("2026-08")
+    with pomost_zadan.czekaj_na(qtbot, podatki_modul._POL_ZALICZKA, timeout=5000):
+        ekran._przycisk_przelicz.click()
+    assert ekran._etykieta_zaliczka_do_zaplaty.text() != "—"
+    assert ekran._przycisk_zapisz_zaliczke.isEnabled()
+
+    ekran.ustaw_okres("2026-09")
+
+    assert ekran._etykieta_zaliczka_do_zaplaty.text() == "—"
+    assert ekran._etykieta_przychod.text() == "—"
+    assert ekran._etykieta_os_naglowek.text() == podatki_modul._ZDANIE_OS_NIEPOLICZONE
+    assert not ekran._przycisk_zapisz_zaliczke.isEnabled()
+    assert not ekran._przycisk_zapisz_skladke.isEnabled()
+
+    # Spóźniona odpowiedź za sierpień, już po przejściu na wrzesień: nie może wpisać zaliczki pod nowy miesiąc.
+    conn = watek.conn
+    spozniona = polecenia.pobierz_dane_zaliczki(cfg, conn, "2026-08", kontekst=kontekst_testowy("zaliczka"))
+    ekran._wynik_gotowy(podatki_modul._POL_ZALICZKA, spozniona)
+    assert ekran._etykieta_zaliczka_do_zaplaty.text() == "—"
+    assert not ekran._przycisk_zapisz_zaliczke.isEnabled()

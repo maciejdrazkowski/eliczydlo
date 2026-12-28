@@ -161,6 +161,8 @@ def okno_ksiegi(qtbot, pomost_zadan):
         with pomost_zadan.czekaj_na(qtbot, _POL_PULPIT, _POL_KSIEGA):
             okno = OknoGlowne(cfg, watek, stan)
             qtbot.addWidget(okno)
+            # Rok przypięty w teście, żeby nie zależał od zegara maszyny.
+            okno._zmien_okres("2026-12")
         return okno, sciezka_bazy, wynik
 
     yield fabryka

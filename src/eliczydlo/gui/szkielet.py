@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut, QWheelEvent
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -25,6 +25,8 @@ from PySide6.QtWidgets import (
 )
 
 from eliczydlo.gui import styl
+from eliczydlo.gui.pasek_srodowiska import OPIS_SRODOWISKA, SRODOWISKO_PROD
+from eliczydlo.gui.stan_kopii import StanKopii
 from eliczydlo.gui.powloka import (
     ETYKIETY_FORM_PRAWNYCH,
     STAN_OCZEKUJE,
@@ -201,8 +203,11 @@ class NaglowekProgramu(QWidget):
         pomyłka w nazwie środowiska nie może wyglądać jak bezpieczne testy."""
         if srodowisko == "test":
             self.pigulka_srodowiska.ustaw(STAN_ZAKONCZONO, _KSEF_PROBNY, "sukces")
+            self.pigulka_srodowiska.setToolTip("")
         else:
             self.pigulka_srodowiska.ustaw(STAN_ZABLOKOWANE, _KSEF_PRODUKCJA, "blad")
+            # Zdanie o nieodwracalności wysyłek ma odbiorcę: podpowiedź pigułki produkcji.
+            self.pigulka_srodowiska.setToolTip(OPIS_SRODOWISKA[SRODOWISKO_PROD])
 
     # --- zdarzenia ---
 
@@ -258,6 +263,8 @@ class PasStanu(QWidget):
         self.setObjectName("pas_stanu")
         self.setFixedHeight(WYSOKOSC_PASA)
         self.setProperty("rola", "pas-stanu")
+        # Bez tego atrybutu Qt cicho ignoruje tło z QSS (patrz `powloka`, WA_StyledBackground).
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
 
         self._tekst = QLabel()
         self._tekst.setObjectName("pas_stanu_tekst")
@@ -266,7 +273,7 @@ class PasStanu(QWidget):
         self.przycisk_odswiez.setObjectName("pas_stanu_odswiez")
         self.przycisk_odswiez.setFlat(True)
         self.przycisk_odswiez.setVisible(False)
-        self.przycisk_odswiez.clicked.connect(self.odswiez_zadano)
+        self.przycisk_odswiez.clicked.connect(self._odswiez_klik)
 
         uklad = QHBoxLayout(self)
         uklad.setContentsMargins(styl.ODSTEP_L, 0, styl.ODSTEP_L, 0)
@@ -275,6 +282,18 @@ class PasStanu(QWidget):
         uklad.addWidget(self.przycisk_odswiez)
         uklad.addStretch(1)
         self.setVisible(False)
+
+    def _odswiez_klik(self) -> None:
+        """Pobieranie w toku: przycisk gaśnie od razu, żeby kolejne kliki nie kolejkowały pełnych pobrań."""
+        self.przycisk_odswiez.setEnabled(False)
+        self.odswiez_zadano.emit()
+
+    def ustaw_kopie(self, stan: StanKopii, napis: str) -> None:
+        """Stan kopii w pasie: podpowiedź niesie przyczynę, a przycisk jest wyłączony w trakcie pobierania."""
+        self.przycisk_odswiez.setToolTip(stan.przyczyna)
+        self.przycisk_odswiez.setEnabled(not stan.odswiezanie)
+        self._tekst.setToolTip(stan.przyczyna)
+        self.ustaw(napis, "uwaga")
 
     def ustaw(self, tekst: str, rodzaj: str) -> None:
         if rodzaj not in self._RODZAJE:

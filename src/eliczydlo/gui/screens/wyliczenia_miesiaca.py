@@ -145,6 +145,8 @@ class EkranWyliczeniaMiesiaca(QWidget):
             self, watek, cfg.firma_nip, self._podmiot_zmieniony
         )
         self._stan: StanRozliczenia | None = None
+        #: Zlecony miesiąc; `None` znaczy, że nic nie poszło, więc każdy wynik jest obcy.
+        self._zlecony_okres: str | None = None
         self._wyliczenia: WyliczeniaMiesiaca | None = None
         self._wiersze_roku: tuple[WierszKpir, ...] = ()
 
@@ -282,6 +284,8 @@ class EkranWyliczeniaMiesiaca(QWidget):
         if okres is None:
             return
         self._wyliczenia = None
+        #: Miesiąc, za który poszło zlecenie. Wynik za inny miesiąc (strzałka w nagłówku przed odpowiedzią) odrzucany.
+        self._zlecony_okres = okres
         self._pokazano_wyniki(True)
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
@@ -322,7 +326,14 @@ class EkranWyliczeniaMiesiaca(QWidget):
             self._ustaw_zajety(False)
             self._pokaz_zrodla_wynik(wynik)  # type: ignore[arg-type]
 
+    def _odpowiedz_biezaca(self, okres: str) -> bool:
+        """Odpowiedź jest do pokazania, gdy dotyczy ostatnio zleconego miesiąca i miesiąca wpisanego w nagłówku.
+        Strzałka w nagłówku przed odpowiedzią zmienia miesiąc, a wynik za poprzedni nie wchodzi na ekran."""
+        return okres == self._zlecony_okres and okres == self._pole_okres.text().strip()
+
     def _po_stanie(self, stan: StanRozliczenia) -> None:
+        if not self._odpowiedz_biezaca(stan.okres):
+            return
         self._stan = stan
         krok = stan.kroki[3]
 
@@ -349,6 +360,8 @@ class EkranWyliczeniaMiesiaca(QWidget):
         )
 
     def _pokaz_wyliczenia(self, wyliczenia: WyliczeniaMiesiaca) -> None:
+        if not self._odpowiedz_biezaca(wyliczenia.okres):
+            return
         self._wyliczenia = wyliczenia
         stan = self._stan
         krok = stan.kroki[3] if stan is not None else None

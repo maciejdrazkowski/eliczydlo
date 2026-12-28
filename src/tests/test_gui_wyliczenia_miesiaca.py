@@ -10,6 +10,8 @@ wynik, kiedy woła."""
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
@@ -448,6 +450,26 @@ def test_podmiot_zmieniony_w_trakcie_ladowania_zdejmuje_zaslone(qtbot, tmp_path,
         ekran._podmiot_zmieniony(NIP_TESTOWY)
 
         assert ekran._zajetosc.isHidden()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_spozniony_stan_za_stary_miesiac_nie_wchodzi_na_ekran(qtbot, tmp_path, pomost_zadan):
+    """Strzałka w nagłówku przed odpowiedzią: wynik za poprzedni miesiąc jest odrzucany, karty zostają puste."""
+    cfg, watek, _sciezka = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = EkranWyliczeniaMiesiaca(cfg, watek)
+        qtbot.addWidget(ekran)
+        ekran._pole_okres.setText("2026-08")
+        ekran._pokaz()  # zlecenie za sierpień jest w locie
+        ekran._pole_okres.setText("2026-09")  # nagłówek przeszedł na wrzesień
+
+        ekran._po_stanie(
+            SimpleNamespace(okres="2026-08", kroki=(None, None, None, None), poza_zakresem_ksiegi=False)
+        )
+
+        assert ekran._stan is None
     finally:
         watek.zatrzymaj()
         watek.wait()

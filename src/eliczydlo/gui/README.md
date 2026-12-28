@@ -232,7 +232,7 @@ odczytu, a każde zlecenie kieruje według list `klienci/zdalne.py`:
 
 **Kopia i jej stan.** Stan kopii to `stan_kopii.StanKopii` (`pobrano`, `bez_polaczenia`,
 `nieaktualna`, `odswiezanie`, `przyczyna`), emitowany sygnałem `stan_kopii` i dostępny w
-`watek.aktualny_stan_kopii`. Pokazuje go `powloka.PasekKopii` pod paskiem środowiska (tylko przy
+`watek.aktualny_stan_kopii`. Pokazuje go `szkielet.PasStanu` pod nagłówkiem (tylko przy
 `WatekZdalny`): pigułka z `stan_kopii.napis_pigulki` („Kopia z 14:05 (5 min temu)”, „Bez
 połączenia, tylko do odczytu: …”, „Kopia mogła się zestarzeć, odśwież ją: …”), wiek przeliczany co
 30 s, i przycisk „Odśwież kopię” (`odswiez_zadano` → `watek.odswiez_kopie()`). Ten sam stan dostaje
@@ -315,7 +315,7 @@ tymczasowym, ten sam kodek i te same listy co wykonawca, bez `ssh`); zrzuty ekra
 | `router_bledow.py` | Jedyny odbiorca `watek_bazy.WatekBazy.blad` — patrz "Wzorzec błędów" wyżej |
 | `okno_glowne.py`, `pasek_srodowiska.py`, `stan_aplikacji.py` | Szkielet i nawigacja |
 | `styl.py` + `styl.qss` | Design system: `styl.py` trzyma WARTOŚCI tokenów, `.qss` — STRUKTURĘ arkusza. Jedyne miejsce, gdzie wolno napisać kolor |
-| `powloka.py` | Nagłówek: `WyborPodmiotu`, `StatusSynchronizacji`, `NaglowekAplikacji` |
+| `powloka.py` | Klocki nagłówka: `WyborPodmiotu`, `StatusSynchronizacji`, `MenuUzytkownika`; `szkielet.py`: `NaglowekProgramu`, `PasStanu`, `PasekPowrotu` |
 | `kontekst_powloki.py` | Aktualny podmiot + rewizja unieważniająca zaległe odpowiedzi — patrz "Powłoka i podmiot" wyżej |
 | `model_ksiegi.py` | Model tabeli księgi |
 | `dialogi_faktury.py`, `kreator_faktury.py`, `model_faktur.py` | Ekran faktur sprzedaży |

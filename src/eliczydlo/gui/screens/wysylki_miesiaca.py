@@ -87,6 +87,18 @@ _POL_ZMIEN_STATUS = "wysylki_zmien_status_zlozenia"
 #: Odczyty stanu wysyłek (bez zapisu): błąd połączenia przy nich to baner, nie okno błędu.
 _ODCZYTY_WYSYLEK = frozenset({_POL_STAN, _POL_WYSYLKI, _POL_DANE_JPK, _POL_DANE_KWARTAL, _POL_ZLOZENIA})
 
+
+def _id_piatki(polecenie: str, okres: str) -> tuple[str, str]:
+    """Identyfikator odczytu piątki niesie miesiąc. Odpowiedź za inny miesiąc ma inny identyfikator,
+    więc nie zdejmuje oczekiwania ani nie wchodzi na ekran."""
+    return (polecenie, okres)
+
+
+def _stala_zlecenia(id_polecenia: object) -> object:
+    """Stała polecenia z identyfikatora piątki albo sam identyfikator, gdy to nie piątka."""
+    return id_polecenia[0] if isinstance(id_polecenia, tuple) else id_polecenia
+
+
 _KOLUMNY_PROBLEMOW = ("Priorytet", "Nr dokumentu", "Problem", "Przejdź do")
 _KOLUMNY_ZLOZEN = (
     "Złożono",
@@ -297,6 +309,8 @@ class EkranWysylkiMiesiaca(QWidget):
         self._zlozenia: tuple[Zlozenie, ...] = ()
         #: Zapytania bieżącego okresu, na które nie przyszła jeszcze odpowiedź (C119#5).
         self._czeka: set[object] = set()
+        self._okres_zlecenia: str | None = None
+        self._odczyty_zarejestrowane: set[tuple[str, str]] = set()
 
         self._naglowek = naglowek_ekranu("Rozliczenie miesiąca — Wysyłki (krok 5 z 7)")
 
@@ -513,27 +527,39 @@ class EkranWysylkiMiesiaca(QWidget):
         self._dane_kwartalu = None
         self._problemy = ()
         self._zlozenia = ()
-        self._czeka = {_POL_STAN, _POL_WYSYLKI, _POL_DANE_JPK, _POL_DANE_KWARTAL, _POL_ZLOZENIA}
+        self._zarejestruj_odczyty(okres)
+        self._czeka = {_id_piatki(p, okres) for p in _ODCZYTY_WYSYLEK}
+        #: Miesiąc ostatnio zleconej piątki. Odpowiedź za inny miesiąc (spóźniona z poprzedniej zmiany) nie zdejmuje oczekiwania.
+        self._okres_zlecenia = okres
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
-            self._watek, _POL_STAN, polecenia.pobierz_stan_rozliczenia_miesiaca, okres
+            self._watek, _id_piatki(_POL_STAN, okres), polecenia.pobierz_stan_rozliczenia_miesiaca, okres
         )
         self._kontekst.wyslij(
-            self._watek, _POL_WYSYLKI, polecenia.pobierz_wysylki_miesiaca, okres
+            self._watek, _id_piatki(_POL_WYSYLKI, okres), polecenia.pobierz_wysylki_miesiaca, okres
         )
         self._kontekst.wyslij(
-            self._watek, _POL_DANE_JPK, polecenia.pobierz_dane_okresu_jpk, okres
+            self._watek, _id_piatki(_POL_DANE_JPK, okres), polecenia.pobierz_dane_okresu_jpk, okres
         )
         # Kwoty kwartału osobno: potwierdzenie wysyłki JPK_V7K pokazuje
         # kwoty DEKLARACJI KWARTALNEJ (`zbierz_kwartal`), nie miesięczne
         # sumy `pobierz_dane_okresu_jpk` — to różnica treści pliku, nie
         # dwie drogi do tej samej liczby.
         self._kontekst.wyslij(
-            self._watek, _POL_DANE_KWARTAL, polecenia.pobierz_dane_kwartalu_v7k, okres
+            self._watek, _id_piatki(_POL_DANE_KWARTAL, okres), polecenia.pobierz_dane_kwartalu_v7k, okres
         )
         self._kontekst.wyslij(
-            self._watek, _POL_ZLOZENIA, polecenia.pobierz_zlozenia_miesiaca, okres
+            self._watek, _id_piatki(_POL_ZLOZENIA, okres), polecenia.pobierz_zlozenia_miesiaca, okres
         )
+
+    def _zarejestruj_odczyty(self, okres: str) -> None:
+        """Router błędów przyjmuje jednego właściciela na `id`, więc każdy identyfikator piątki za dany miesiąc
+        rejestruje się raz, przed zleceniem. Bez tego błąd odczytu wpada w `RouterBledow` zamiast na ekran."""
+        for polecenie in _ODCZYTY_WYSYLEK:
+            id_piatki = _id_piatki(polecenie, okres)
+            if id_piatki not in self._odczyty_zarejestrowane:
+                self._watek.router_bledow.zarejestruj(id_piatki, self._blad)
+                self._odczyty_zarejestrowane.add(id_piatki)
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         self._stan = None
@@ -564,24 +590,28 @@ class EkranWysylkiMiesiaca(QWidget):
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
-        if id_polecenia in _ODCZYTY_WYSYLEK:
+        if isinstance(id_polecenia, tuple) and id_polecenia[1] != self._okres_zlecenia:
+            # Spóźniona odpowiedź piątki zleconej za inny miesiąc: nie wpisuje się i nie zdejmuje oczekiwania.
+            return
+        id_polecenia_stala = _stala_zlecenia(id_polecenia)
+        if id_polecenia_stala in _ODCZYTY_WYSYLEK:
             self._banner_polaczenia.hide()
-        if id_polecenia == _POL_STAN:
+        if id_polecenia_stala == _POL_STAN:
             self._odebrano(id_polecenia)
             self._pokaz_stan(wynik)  # type: ignore[arg-type]
-        elif id_polecenia == _POL_WYSYLKI:
+        elif id_polecenia_stala == _POL_WYSYLKI:
             self._odebrano(id_polecenia)
             self._pokaz_wysylki(wynik)  # type: ignore[arg-type]
-        elif id_polecenia == _POL_DANE_JPK:
+        elif id_polecenia_stala == _POL_DANE_JPK:
             self._dane_jpk = wynik  # type: ignore[assignment]
             self._odebrano(id_polecenia)
-        elif id_polecenia == _POL_DANE_KWARTAL:
+        elif id_polecenia_stala == _POL_DANE_KWARTAL:
             self._dane_kwartalu = wynik  # type: ignore[assignment]
             self._odebrano(id_polecenia)
-        elif id_polecenia == _POL_ZLOZENIA:
+        elif id_polecenia_stala == _POL_ZLOZENIA:
             self._odebrano(id_polecenia)
             self._pokaz_zlozenia(wynik)  # type: ignore[arg-type]
-        elif id_polecenia == _POL_ODNOTUJ:
+        elif id_polecenia_stala == _POL_ODNOTUJ:
             self._ustaw_zajety(False)
             QMessageBox.information(
                 self,
@@ -701,9 +731,13 @@ class EkranWysylkiMiesiaca(QWidget):
         # dotyczy podmiotu widocznego już na ekranie.
         if not self._kontekst.przyjmij(id_polecenia):
             return
+        if isinstance(id_polecenia, tuple) and id_polecenia[1] != self._okres_zlecenia:
+            # Błąd spóźnionej piątki zleconej za inny miesiąc: nie zdejmuje oczekiwania i nie pisze na ekran.
+            return
         self._odebrano(id_polecenia)
+        id_polecenia_stala = _stala_zlecenia(id_polecenia)
 
-        if id_polecenia == _POL_WYSLIJ:
+        if id_polecenia_stala == _POL_WYSLIJ:
             if getattr(wyjatek, "kod", None) == KOD_WYNIK_NIEZNANY:
                 # Stan 6: bramka nie ODPOWIADA (timeout, połączenie
                 # zerwane) — to nie jest odrzucenie (odmowa `jpk.bramka`, która
@@ -729,7 +763,7 @@ class EkranWysylkiMiesiaca(QWidget):
             self._pokaz()
             return
 
-        if id_polecenia == _POL_STAN:
+        if id_polecenia_stala == _POL_STAN:
             # Stan 5: tabela blokad i baner sprzed TEGO zlecenia nie mogą
             # zostać widoczne jako aktualne — "Brak blokad wysyłki" sprzed
             # błędu wyglądałaby jak zielone światło, którego program
@@ -746,18 +780,18 @@ class EkranWysylkiMiesiaca(QWidget):
                 "ponownie."
             )
             self._ustaw_stan_przyciskow()
-        elif id_polecenia == _POL_WYSYLKI:
+        elif id_polecenia_stala == _POL_WYSYLKI:
             self._wysylki = None
             self._panel_jpk.oznacz_blad("Błąd odczytu — stan wysyłki JPK nieznany.")
             self._panel_ksef.oznacz_blad("Błąd odczytu — stan wysyłki KSeF nieznany.")
             self._ustaw_stan_przyciskow()
-        elif id_polecenia == _POL_DANE_KWARTAL:
+        elif id_polecenia_stala == _POL_DANE_KWARTAL:
             self._dane_kwartalu = None
             self._ustaw_stan_przyciskow()
-        elif id_polecenia == _POL_DANE_JPK:
+        elif id_polecenia_stala == _POL_DANE_JPK:
             self._dane_jpk = None
             self._ustaw_stan_przyciskow()
-        elif id_polecenia == _POL_ZLOZENIA:
+        elif id_polecenia_stala == _POL_ZLOZENIA:
             # Pusta tabela po błędzie odczytu czytałaby się jak „nic nie
             # złożono" — a to jest dokładnie ta pomyłka, dla której ten
             # rejestr powstał.
@@ -769,7 +803,7 @@ class EkranWysylkiMiesiaca(QWidget):
             self._ustaw_stan_przyciskow()
 
         # Odczyty stanu wysyłek bez połączenia to baner, nie okno błędu. Zapisy (wysyłka, odnotowanie) zostają oknem.
-        if id_polecenia in _ODCZYTY_WYSYLEK and self._banner_polaczenia.pokaz_gdy_brak_polaczenia(wyjatek):
+        if id_polecenia_stala in _ODCZYTY_WYSYLEK and self._banner_polaczenia.pokaz_gdy_brak_polaczenia(wyjatek):
             return
         pokaz_blad_domenowy(self, wyjatek)
 
