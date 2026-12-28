@@ -41,9 +41,12 @@ def _kwota(tekst: str) -> Decimal:
         ) from None
 
 
-def _sprawdz_brak_wplaty_na_wyciagu(conn: sqlite3.Connection, data_zaplaty: date, kwota: Decimal, *, sprzedaz: bool) -> None:
-    """Zapłata ręczna o tej samej kwocie i dniu co niedopasowana pozycja wyciągu policzyłaby się dwa razy, gdy ta
-    pozycja potem trafi do faktury. Odmowa wskazuje pozycję: dopasować ją do faktury zamiast wpisywać ręcznie."""
+def _sprawdz_brak_wplaty_na_wyciagu(
+    conn: sqlite3.Connection, faktura_id: int, data_zaplaty: date, kwota: Decimal, *, sprzedaz: bool
+) -> None:
+    """Zapłata ręczna o tej samej kwocie i dniu co pozycja wyciągu policzyłaby się dwa razy. Dotyczy to dwóch
+    przypadków: pozycja jeszcze niedopasowana, która potem trafi do faktury, i pozycja już przypisana do tej samej faktury
+    (FK w wierszu wyciągu albo przydział). Odmowa wskazuje pozycję: dopasować ją zamiast wpisywać ręcznie."""
     for pozycja_id, kwota_wyciagu in conn.execute(
         "SELECT id, kwota FROM wyciag_pozycja WHERE data_waluty = ? AND faktura_sprzedazy_id IS NULL "
         "AND faktura_zakupu_id IS NULL AND id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_bez_dopasowania) "
@@ -57,6 +60,28 @@ def _sprawdz_brak_wplaty_na_wyciagu(conn: sqlite3.Connection, data_zaplaty: date
                 f"Na wyciągu jest niedopasowana pozycja nr {pozycja_id} o kwocie {kwota} zł z dnia "
                 f"{data_zaplaty.isoformat()}. To prawdopodobnie ta sama wpłata: dopasuj pozycję do faktury "
                 "zamiast wpisywać zapłatę ręcznie, bo JPK liczyłby ją dwa razy.",
+                kod="podatki.vat_kasowy_wplata_na_wyciagu",
+            )
+    # Pozycja już przypisana do tej faktury: FK w wierszu wyciągu albo przydział (`wyciag_pozycja_przypisanie` dla
+    # sprzedaży, `..._zakup` dla zakupu). Jej kwota złożona do faktury jest już zapłatą, więc ręczna ta sama wpłata
+    # liczyłaby ją drugi raz. Przydział znaczy kwotę w groszach, więc porównujemy ją z kwotą zapłaty w groszach."""
+    if sprzedaz:
+        przypisane = conn.execute(
+            "SELECT w.id, w.kwota FROM wyciag_pozycja w JOIN wyciag_pozycja_przypisanie p ON p.pozycja_id = w.id "
+            "WHERE p.faktura_sprzedazy_id = ? AND w.data_waluty = ? ",
+            (faktura_id, data_zaplaty.isoformat()),
+        ).fetchall()
+    else:
+        przypisane = conn.execute(
+            "SELECT w.id, w.kwota FROM wyciag_pozycja w JOIN wyciag_pozycja_przypisanie_zakup p ON p.pozycja_id = w.id "
+            "WHERE p.faktura_zakupu_id = ? AND w.data_waluty = ? ",
+            (faktura_id, data_zaplaty.isoformat()),
+        ).fetchall()
+    for pozycja_id, kwota_wyciagu in przypisane:
+        if abs(Decimal(kwota_wyciagu)) == kwota:
+            raise NieprawidloweDaneError(
+                f"Pozycja wyciągu nr {pozycja_id} o kwocie {kwota} zł z dnia {data_zaplaty.isoformat()} jest już "
+                "przypisana do tej faktury. To ta sama wpłata: nie wpisuj jej ręcznie, bo JPK liczyłby ją dwa razy.",
                 kod="podatki.vat_kasowy_wplata_na_wyciagu",
             )
 
@@ -113,7 +138,7 @@ def zaplac_fakture(
                 "przekroczy wartość faktury, a nadpłata nie daje obowiązku podatkowego.",
                 kod="podatki.vat_kasowy_nadplata",
             )
-        _sprawdz_brak_wplaty_na_wyciagu(conn, data_zaplaty, kwota_zl, sprzedaz=True)
+        _sprawdz_brak_wplaty_na_wyciagu(conn, faktura_id, data_zaplaty, kwota_zl, sprzedaz=True)
         conn.execute(
             "INSERT INTO vat_kasowy_zaplata (faktura_sprzedazy_id, data_zaplaty, kwota_brutto) "
             "VALUES (?, ?, ?)",
@@ -183,7 +208,7 @@ def zaplac_zakup(
                 "przekroczy wartość faktury, a nadpłata nie daje odliczenia.",
                 kod="podatki.vat_kasowy_zakup_nadplata",
             )
-        _sprawdz_brak_wplaty_na_wyciagu(conn, data_zaplaty, kwota_zl, sprzedaz=False)
+        _sprawdz_brak_wplaty_na_wyciagu(conn, faktura_zakupu_id, data_zaplaty, kwota_zl, sprzedaz=False)
         conn.execute(
             "INSERT INTO vat_kasowy_zaplata_zakup (faktura_zakupu_id, data_zaplaty, kwota_brutto) "
             "VALUES (?, ?, ?)",
