@@ -586,9 +586,9 @@ def _op_plik(wyjscie: _Wyjscie, zadanie: dict[str, Any], cfg_glowny: Konfiguracj
 def stan_polecenia(wpisy: list[dict[str, Any]], *, proces_zyje: bool) -> str:
     """Stan polecenia z jego wpisów w dzienniku: `brak`, `w_toku` (rezerwacja bez zakończenia, proces żyje),
     `przerwane` (rezerwacja bez zakończenia, a proces już nie trzyma blokady) albo `zakonczone`. Serwer i udawane
-    łącze w testach liczą go tą funkcją."""
+    łącze w testach liczą go tą funkcją. Żyjący proces bez wpisów to polecenie w toku, jeszcze przed rezerwacją."""
     if not wpisy:
-        return "brak"
+        return "w_toku" if proces_zyje else "brak"
     operacje = {w["operacja"] for w in wpisy}
     if OPERACJA_REZERWACJI in operacje and OPERACJA_ZAKONCZENIA not in operacje:
         return "w_toku" if proces_zyje else "przerwane"
