@@ -2543,6 +2543,45 @@ def _limit_chorobowej(umowa: UmowaPlacowa, pierwszy_wyplaty: date, *, podstawa_p
     return max(Decimal("0"), obliczenia.limit_chorobowej_250(pierwszy_wyplaty) - podstawa_przed)
 
 
+def _prog_fp_pozycji(
+    conn: sqlite3.Connection,
+    *,
+    umowa: UmowaPlacowa,
+    lista_id: int,
+    pierwszy: date,
+    ostatni: date,
+    stawki: obliczenia.Stawki,
+    dni_przepracowane: int | None,
+) -> tuple[Decimal, int]:
+    """Próg FP pozycji i liczba dni choroby z listy, które go obniżają. Liczenie pozycji i przeliczenie
+    składek FP i FGŚP idą tym samym progiem."""
+    # Minimalne wynagrodzenie za część miesiąca jest proporcjonalne do godzin wymiaru z dat zatrudnienia
+    # (§ 12 ust. 2 rozporządzenia z 29.05.1996), a nie do dni kalendarzowych; za pełny miesiąc to całe minimum.
+    # Podstawę FP porównuje się z tym samym progiem.
+    godziny_okresu = None
+    if dni_przepracowane is not None:
+        godziny_okresu = place_ekwiwalent.godziny_wymiaru_w_okresie(
+            max(pierwszy, umowa.obowiazuje_od),
+            ostatni if umowa.obowiazuje_do is None else min(ostatni, umowa.obowiazuje_do),
+        )
+    minimum = obliczenia.minimalne_za_okres(
+        stawki.minimalne_wynagrodzenie,
+        godziny_okresu=godziny_okresu,
+        godziny_miesiaca=place_ekwiwalent.godziny_wymiaru_w_okresie(pierwszy, ostatni),
+    )
+    # Próg FP porównuje podstawę „w przeliczeniu na okres miesiąca” (art. 259 ust. 1 ustawy o rynku pracy
+    # i służbach zatrudnienia). Za każdy dzień choroby wynagrodzenie miesięczne maleje o 1/30, więc próg też:
+    # pracownik z minimalnym wynagrodzeniem nie wypada z FP przez kilka dni zwolnienia.
+    dni_choroby = sum(
+        n.liczba_dni for n in lista_plac.nieobecnosci_listy(conn, lista_id) if n.umowa_id == umowa.id
+    )
+    prog_fp = max(
+        Decimal("0"),
+        minimum - (stawki.minimalne_wynagrodzenie * dni_choroby / 30).quantize(Decimal("0.01"), rounding=ROUND_UP),
+    )
+    return prog_fp, dni_choroby
+
+
 def _licz_pozycje(
     conn: sqlite3.Connection,
     *,
@@ -2612,29 +2651,9 @@ def _licz_pozycje(
             kod="place.nieobecnosci",
         )
     stawki = obliczenia.Stawki.z_rejestru(pierwszy)
-    # Minimalne wynagrodzenie za część miesiąca jest proporcjonalne do godzin wymiaru z dat zatrudnienia
-    # (§ 12 ust. 2 rozporządzenia z 29.05.1996), a nie do dni kalendarzowych; za pełny miesiąc to całe minimum.
-    # Podstawę FP porównuje się z tym samym progiem.
-    godziny_okresu = None
-    if dni_przepracowane is not None:
-        godziny_okresu = place_ekwiwalent.godziny_wymiaru_w_okresie(
-            max(pierwszy, umowa.obowiazuje_od),
-            ostatni if umowa.obowiazuje_do is None else min(ostatni, umowa.obowiazuje_do),
-        )
-    minimum = obliczenia.minimalne_za_okres(
-        stawki.minimalne_wynagrodzenie,
-        godziny_okresu=godziny_okresu,
-        godziny_miesiaca=place_ekwiwalent.godziny_wymiaru_w_okresie(pierwszy, ostatni),
-    )
-    # Próg FP porównuje podstawę „w przeliczeniu na okres miesiąca” (art. 259 ust. 1 ustawy o rynku pracy
-    # i służbach zatrudnienia). Za każdy dzień choroby wynagrodzenie miesięczne maleje o 1/30, więc próg też:
-    # pracownik z minimalnym wynagrodzeniem nie wypada z FP przez kilka dni zwolnienia.
-    dni_choroby = sum(
-        n.liczba_dni for n in lista_plac.nieobecnosci_listy(conn, lista_id) if n.umowa_id == umowa.id
-    )
-    prog_fp = max(
-        Decimal("0"),
-        minimum - (stawki.minimalne_wynagrodzenie * dni_choroby / 30).quantize(Decimal("0.01"), rounding=ROUND_UP),
+    prog_fp, dni_choroby = _prog_fp_pozycji(
+        conn, umowa=umowa, lista_id=lista_id, pierwszy=pierwszy, ostatni=ostatni, stawki=stawki,
+        dni_przepracowane=dni_przepracowane,
     )
     if dni_przepracowane is not None:
         # Art. 8 ust. 1 ustawy o minimalnym wynagrodzeniu: w niepełnym wymiarze minimum jest proporcjonalne do
@@ -2848,6 +2867,15 @@ def _licz_pozycje(
             "z art. 31b. Program nie zgaduje, ile z niego już wykorzystano, więc nowej pozycji z PIT-2 za ten "
             "miesiąc nie policzy. Rozlicz ten miesiąc poza programem albo zgłoś to właścicielowi.",
             kod="place.miesiac",
+        )
+
+    if suma_miesiaca.skladki_nieznane_lista is not None:
+        raise NieprawidloweDaneError(
+            f"Osoba ma w {data_wyplaty:%Y-%m} pozycję na liście płac nr {suma_miesiaca.skladki_nieznane_lista} bez "
+            "składek FP, FS i FGŚP, bo ustawa budżetowa nie podaje na ten rok stawek. Nowa pozycja tej osoby liczyłaby "
+            "FP od sumy, w której ta składka jest zerem. Po ustanowieniu stawek wykonaj "
+            f"`place lista przelicz-fp-fgsp --lista {suma_miesiaca.skladki_nieznane_lista}`.",
+            kod="place.brak_stawki_budzetowej",
         )
 
     obnizenie = umowa.rodzaj in ("umowa_o_prace", "umowa_zlecenia") and not (ryczalt or nierezydent)
@@ -3240,6 +3268,7 @@ def _dodaj_pozycje_bez_plikow(
                 ryczalt_zlecenia=wynik.ryczalt_zlecenia,
                 naleznosc_od_uczestnika=naleznosc,
                 zwolniona_fp=wynik.zwolniony_fp_fgsp,
+                skladki_fp_fgsp_nieznane=wynik.skladki_fp_fgsp_nieznane,
             )
         except sqlite3.IntegrityError as blad:
             raise NieprawidloweDaneError(
@@ -5729,6 +5758,109 @@ def zatwierdz_przeliczenie_listy_plac(
     )
 
 
+def przelicz_fp_fgsp_listy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, lista_id: int
+) -> int:
+    """Dopisuje FP, FS i FGŚP pozycjom, które powstały bez stawek z ustawy budżetowej (migracja 0521). Zmienia tylko te
+    składki, koszt pracodawcy i znacznik; netto i zaliczka zostają. Liczy wzorem `obliczenia.skladki_fp_fgsp` tym samym
+    progiem co liczenie pozycji, po pozycjach osoby w miesiącu wypłaty w kolejności dodania. Działa na roboczej
+    i zatwierdzonej liście, zaksięgowanej odmawia. Gdy stawek nadal nie ma, nic nie zapisuje. Zwraca liczbę pozycji,
+    którym dopisano składki."""
+    with operacja(conn, kontekst), transakcja(conn):
+        lista = lista_plac.odczytaj_liste(conn, lista_id)
+        if lista is None:
+            raise NieprawidloweDaneError(f"Nie ma listy płac nr {lista_id}.", kod="place.lista")
+        if czy_zaksiegowana(lista):
+            raise NieprawidloweDaneError(
+                f"Lista płac nr {lista_id} jest już zaksięgowana. Składki FP, FS i FGŚP przelicza się przed księgowaniem, "
+                "zaksięgowanej listy nie zmienia się.",
+                kod="place.ksiegowanie",
+            )
+        pozycje = lista_plac.pozycje_listy(conn, lista_id)
+        flagowane = [p for p in pozycje if p.skladki_fp_fgsp_nieznane]
+        if not flagowane:
+            raise NieprawidloweDaneError(
+                f"Na liście nr {lista_id} nie ma pozycji bez składek FP, FS i FGŚP: nie ma czego przeliczać.",
+                kod="place.przeliczenie",
+            )
+        osoby = {umowa_placowa(conn, p.umowa_id).ubezpieczony_id for p in flagowane}
+        miesiac = lista.data_wyplaty.strftime("%Y-%m")
+        pierwszy, ostatni = kartoteka.granice_miesiaca(lista.miesiac_naleznosci)
+        stawki = obliczenia.Stawki.z_rejestru(pierwszy)
+        # Wiersze całego miesiąca wypłaty z zatwierdzonych list i tej listy, w kolejności dodania (jak sumy przy dodaniu).
+        wiersze = conn.execute(
+            "SELECT p.id, p.lista_plac_id, p.umowa_placowa_id, u.ubezpieczony_id, p.podstawa_spoeczna, p.fp_fs, p.fgsp, "
+            "p.koszt_pracodawcy, p.zwolniona_fp, p.skladki_fp_fgsp_nieznane, p.dni_przepracowane, l.id "
+            "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+            "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
+            "WHERE substr(l.data_wyplaty, 1, 7) = ? AND (l.status = 'zatwierdzona' OR l.id = ?) ORDER BY p.id",
+            (miesiac, lista_id),
+        ).fetchall()
+        for w in wiersze:
+            if w[11] < lista_id and w[9] == 1 and w[3] in osoby:
+                raise NieprawidloweDaneError(
+                    f"Osoba ma w {miesiac} wcześniejszą pozycję na liście płac nr {w[11]} bez składek FP, FS i FGŚP. "
+                    f"Przelicz najpierw tę listę: `place lista przelicz-fp-fgsp --lista {w[11]}`.",
+                    kod="place.brak_stawki_budzetowej",
+                )
+        zmiany: list[tuple[int, str, str, str]] = []
+        for osoba in sorted(osoby):
+            podstawa_calosc = Decimal("0")
+            fp_podstawa = Decimal("0")
+            fp_suma = Decimal("0")
+            for w in wiersze:
+                if w[3] != osoba:
+                    continue
+                podstawa = Decimal(w[4])
+                zwolniona = w[8] == 1
+                fp_stare, fgsp_stare = Decimal(w[5]), Decimal(w[6])
+                if w[9] == 1 and w[11] == lista_id:
+                    umowa = umowa_placowa(conn, w[2])
+                    prog, _ = _prog_fp_pozycji(
+                        conn, umowa=umowa, lista_id=lista_id, pierwszy=pierwszy, ostatni=ostatni, stawki=stawki,
+                        dni_przepracowane=w[10],
+                    )
+                    skladki = obliczenia.skladki_fp_fgsp(
+                        podstawa=podstawa,
+                        podstawa_calosc=podstawa_calosc + podstawa,
+                        fp_podstawa_przed=fp_podstawa,
+                        fp_przed=fp_suma,
+                        prog_fp=prog,
+                        stawka_fp_fs=stawki.stawka_fp_fs,
+                        stawka_fgsp=stawki.stawka_fgsp,
+                        zwolniony=zwolniona,
+                    )
+                    if skladki.nieznane:
+                        raise NieprawidloweDaneError(
+                            f"Stawek FP, FS i FGŚP za {miesiac} nadal nie ma w ustawie budżetowej, więc składek pozycji "
+                            "nie da się policzyć. Nic nie zapisano.",
+                            kod="place.brak_stawki_budzetowej",
+                        )
+                    fp_nowe, fgsp_nowe = skladki.fp_fs, skladki.fgsp
+                    koszt = Decimal(w[7]) - fp_stare - fgsp_stare + fp_nowe + fgsp_nowe
+                    zmiany.append((w[0], str(fp_nowe), str(fgsp_nowe), str(koszt)))
+                else:
+                    fp_nowe, fgsp_nowe = fp_stare, fgsp_stare
+                podstawa_calosc += podstawa
+                if not zwolniona:
+                    fp_podstawa += podstawa
+                fp_suma += fp_nowe
+        for pozycja_id, fp, fgsp, koszt in zmiany:
+            conn.execute(
+                "UPDATE pozycja_listy_plac SET fp_fs = ?, fgsp = ?, koszt_pracodawcy = ?, "
+                "skladki_fp_fgsp_nieznane = 0 WHERE id = ?",
+                (fp, fgsp, koszt, pozycja_id),
+            )
+        dziennik.zapisz(
+            conn,
+            operacja="lista_plac_fp_fgsp_przeliczona",
+            encja="lista_plac",
+            encja_id=lista_id,
+            dane_po={"pozycje": [zmiana[0] for zmiana in zmiany]},
+        )
+    return len(zmiany)
+
+
 #: Wpis dziennika, którym polecenie `place lista pozycja-rodzaj` wpisało rodzaj umowy pozycji. Tylko taki wpis
 #: pozwala ten rodzaj poprawić; rodzaju z chwili naliczenia wpisu nie ma i nie zmienia się.
 OPERACJA_RODZAJ_POZYCJI = "pozycja_listy_plac_rodzaj_umowy"
@@ -7567,6 +7699,7 @@ def zaksieguj_liste_plac(
         raise NieprawidloweDaneError(
             f"Lista płac nr {lista_id} nie ma pozycji do zaksięgowania.", kod="place.lista"
         )
+    _sprawdz_skladki_fp_fgsp(lista, pozycje)
     _, ostatni = kartoteka.granice_miesiaca(lista.miesiac_naleznosci)
     numer = lista.numer or str(lista.id)
     opis = f"Lista płac nr {numer} za {lista.miesiac_naleznosci}"
@@ -7691,24 +7824,28 @@ def _skladki_do_kpir(
     return {miesiac: kwota for miesiac, kwota in sorted(wynik.items()) if kwota}
 
 
+def _sprawdz_skladki_fp_fgsp(lista: ListaPlac, pozycje: list[lista_plac.PozycjaListy]) -> None:
+    """Pozycja bez składek FP, FS i FGŚP (brak stawki na rok) blokuje sumy, księgowanie i DRA, aż przeliczenie je dopisze."""
+    if any(p.skladki_fp_fgsp_nieznane for p in pozycje):
+        raise NieprawidloweDaneError(
+            f"Lista płac nr {lista.id} ma pozycje bez składek FP, FS i FGŚP, bo ustawa budżetowa nie podaje na ten rok "
+            f"stawek. Po ustanowieniu stawek wykonaj `place lista przelicz-fp-fgsp --lista {lista.id}`.",
+            kod="place.brak_stawki_budzetowej",
+        )
+
+
 def _skladki_platnika_listy(conn: sqlite3.Connection, listy: list[ListaPlac]) -> Decimal:
     """Składki płatnika z pozycji list: E_p, R_p, W, FP+FS, FGŚP i FEP. Składek ubezpieczonego
     i zdrowotnej tu nie ma: nie są kosztem płatnika, więc nie wchodzą do kol. 15."""
-    return sum(
-        (
-            _suma(
-                lista_plac.pozycje_listy(conn, lista.id),
-                lambda p: p.emerytalne_platnika
-                + p.rentowe_platnika
-                + p.wypadkowe_platnika
-                + p.fp_fs
-                + p.fgsp
-                + p.fep,
-            )
-            for lista in listy
-        ),
-        Decimal("0"),
-    )
+    suma = Decimal("0")
+    for lista in listy:
+        pozycje = lista_plac.pozycje_listy(conn, lista.id)
+        _sprawdz_skladki_fp_fgsp(lista, pozycje)
+        suma += _suma(
+            pozycje,
+            lambda p: p.emerytalne_platnika + p.rentowe_platnika + p.wypadkowe_platnika + p.fp_fs + p.fgsp + p.fep,
+        )
+    return suma
 
 
 def zaplac_skladki_platnika(

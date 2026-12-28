@@ -85,6 +85,7 @@ _POL_AUTORSKIE_POZYCJI = "lista_plac_autorskie_pozycji"
 _POL_PODSTAWA_CHOROBOWA = "lista_plac_podstawa_chorobowa"
 _POL_PRZELICZ_PODGLAD = "lista_plac_przelicz_podglad"
 _POL_PRZELICZ_ZATWIERDZ = "lista_plac_przelicz_zatwierdz"
+_POL_PRZELICZ_FP = "lista_plac_przelicz_fp_fgsp"
 
 _KOLUMNY_LIST = (
     "Numer",
@@ -640,11 +641,14 @@ class EkranListaPlac(QWidget):
         self._przycisk_podstawa_chorobowa.clicked.connect(self._podstawa_chorobowa)
         self._przycisk_przelicz = QPushButton("Przelicz listę…")
         self._przycisk_przelicz.clicked.connect(self._przelicz)
+        self._przycisk_przelicz_fp = QPushButton("Przelicz FP i FGŚP…")
+        self._przycisk_przelicz_fp.clicked.connect(self._przelicz_fp)
 
         pasek_list = RzadZawijany()
         pasek_list.addWidget(self._przycisk_nowa)
         pasek_list.addWidget(self._przycisk_zatwierdz)
         pasek_list.addWidget(self._przycisk_przelicz)
+        pasek_list.addWidget(self._przycisk_przelicz_fp)
         pasek_list.addWidget(self._przycisk_przekazanie_ppk)
         pasek_list.addWidget(self._przycisk_zaksieguj)
         pasek_list.addWidget(self._przycisk_usun_liste)
@@ -708,6 +712,7 @@ class EkranListaPlac(QWidget):
             _POL_PODSTAWA_CHOROBOWA,
             _POL_PRZELICZ_PODGLAD,
             _POL_PRZELICZ_ZATWIERDZ,
+            _POL_PRZELICZ_FP,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
@@ -783,6 +788,12 @@ class EkranListaPlac(QWidget):
             if not self._oczekiwane:
                 self._ustaw_zajety(False)
             self._pokaz_przeliczenie(wynik)  # type: ignore[arg-type]
+            return
+        if id_polecenia == _POL_PRZELICZ_FP:
+            QMessageBox.information(
+                self, "Przeliczenie FP i FGŚP", f"Dopisano składki FP, FS i FGŚP {wynik} pozycjom listy płac."
+            )
+            self._pokaz()
             return
         if id_polecenia == _POL_PRZELICZ_ZATWIERDZ:
             zapis: WynikPrzeliczeniaListy = wynik  # type: ignore[assignment]
@@ -974,6 +985,9 @@ class EkranListaPlac(QWidget):
         self._przycisk_ekwiwalent.setEnabled(wolne and robocza)
         self._przycisk_zatwierdz.setEnabled(wolne and robocza)
         self._przycisk_przelicz.setEnabled(wolne and robocza)
+        self._przycisk_przelicz_fp.setEnabled(
+            wolne and lista is not None and self._stany.get(lista.id) == STAN_NIE_ZAKSIEGOWANA
+        )
         self._przycisk_usun_liste.setEnabled(wolne and robocza)
         pozycja = self._zaznaczona_pozycja()
         self._przycisk_usun_pozycje.setEnabled(wolne and robocza and pozycja is not None)
@@ -1090,6 +1104,20 @@ class EkranListaPlac(QWidget):
             _POL_PRZELICZ_PODGLAD,
             polecenia.przelicz_liste_plac,
             opis=f"Podgląd przeliczenia listy płac nr {lista.numer or lista.id}.",
+            lista_id=lista.id,
+        )
+
+    def _przelicz_fp(self) -> None:
+        """Dopisuje FP, FS i FGŚP pozycjom bez stawki z ustawy budżetowej. Usługa zapisuje, netto i zaliczka zostają."""
+        lista = self._zaznaczona_lista()
+        if lista is None:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PRZELICZ_FP,
+            polecenia.przelicz_fp_fgsp_listy,
+            opis=f"Przeliczenie FP i FGŚP listy płac nr {lista.numer or lista.id}.",
             lista_id=lista.id,
         )
 

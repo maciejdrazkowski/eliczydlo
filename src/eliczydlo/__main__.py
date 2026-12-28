@@ -19532,6 +19532,22 @@ def _polecenie_place_lista_przelicz(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_lista_przelicz_fp_fgsp(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        kontekst = _kontekst(cfg, "place lista przelicz-fp-fgsp")
+        liczba = uslugi_place.przelicz_fp_fgsp_listy(cfg, conn, kontekst=kontekst, lista_id=args.lista)
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Dopisano składki FP, FS i FGŚP {liczba} pozycjom listy płac nr {args.lista}.")
+    return 0
+
+
 def _polecenie_place_lista_zatwierdz(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import place as uslugi_place
 
@@ -28510,6 +28526,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_lista_przelicz.add_argument(
         "--zatwierdz", metavar="KOD", default=None, help="kod z podglądu; bez niego program tylko pokazuje podgląd"
     )
+    place_lista_przelicz_fp = place_lista_sub.add_parser(
+        "przelicz-fp-fgsp",
+        help="dopisuje FP, FS i FGŚP pozycjom, które powstały bez stawek z ustawy budżetowej; netto i zaliczka zostają",
+    )
+    place_lista_przelicz_fp.add_argument("--lista", type=int, required=True, help="numer z `place lista spis`")
     place_lista_przekazanie_ppk = place_lista_sub.add_parser(
         "przekazanie-ppk",
         help="dzień przekazania wpłat PPK pracodawcy: przychód wchodzi do listy z wypłatą w tym miesiącu",
@@ -30499,6 +30520,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_place_lista_zatwierdz(args)
             if args.place_lista_polecenie == "przelicz":
                 return _polecenie_place_lista_przelicz(args)
+            if args.place_lista_polecenie == "przelicz-fp-fgsp":
+                return _polecenie_place_lista_przelicz_fp_fgsp(args)
             if args.place_lista_polecenie == "przekazanie-ppk":
                 return _polecenie_place_lista_przekazanie_ppk(args)
             if args.place_lista_polecenie == "zaksieguj":

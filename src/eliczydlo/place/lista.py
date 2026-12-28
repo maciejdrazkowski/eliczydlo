@@ -197,6 +197,8 @@ class PozycjaListy:
     podstawa_chorobowa: Decimal | None = None
     #: Zwolnienie z FP i FGŚP działało przy liczeniu pozycji (migracja 0482). None: pozycja sprzed tej kolumny.
     zwolniona_fp: bool | None = None
+    #: Składki FP, FS albo FGŚP bez stawki z ustawy budżetowej: wpisano zero, do przeliczenia (migracja 0521).
+    skladki_fp_fgsp_nieznane: bool = False
 
 
 def wstaw_liste(
@@ -316,6 +318,7 @@ def wstaw_pozycje(
     stan_zatwierdzonych: str,
     podstawa_chorobowa: Decimal,
     zwolniona_fp: bool | None = None,
+    skladki_fp_fgsp_nieznane: bool = False,
     naleznosc_od_uczestnika: Decimal = Decimal("0"),
     rodzaj_152_154: str | None,
     ryczalt_zlecenia: bool,
@@ -331,27 +334,30 @@ def wstaw_pozycje(
     kolumny = ", ".join(nazwy)
     placeholdery = ", ".join("?" for _ in nazwy)
     wartosci = [str(kwoty[nazwa]) for nazwa in nazwy]
+    wartosci_zapisu = (
+        lista_plac_id,
+        umowa_id,
+        *wartosci,
+        None if data_rachunku is None else data_rachunku.isoformat(),
+        None if godziny is None else f"{godziny:05.2f}",
+        dni_przepracowane,
+        podstawa_zaliczki,
+        rodzaj_umowy,
+        rodzaj_152_154,
+        stan_zatwierdzonych,
+        int(ryczalt_zlecenia),
+        str(naleznosc_od_uczestnika),
+        str(podstawa_chorobowa),
+        None if zwolniona_fp is None else int(zwolniona_fp),
+        int(skladki_fp_fgsp_nieznane),
+    )
+    znaki = ", ".join("?" for _ in wartosci_zapisu)
     kursor = conn.execute(
         f"INSERT INTO pozycja_listy_plac (lista_plac_id, umowa_placowa_id, {kolumny}, "
         f"data_rachunku, godziny, dni_przepracowane, podstawa_zaliczki, rodzaj_umowy, rodzaj_152_154, "
-        f"stan_zatwierdzonych, ryczalt_zlecenia, naleznosc_od_uczestnika, podstawa_chorobowa, zwolniona_fp) "
-        f"VALUES (?, ?, {placeholdery}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (
-            lista_plac_id,
-            umowa_id,
-            *wartosci,
-            None if data_rachunku is None else data_rachunku.isoformat(),
-            None if godziny is None else f"{godziny:05.2f}",
-            dni_przepracowane,
-            podstawa_zaliczki,
-            rodzaj_umowy,
-            rodzaj_152_154,
-            stan_zatwierdzonych,
-            int(ryczalt_zlecenia),
-            str(naleznosc_od_uczestnika),
-            str(podstawa_chorobowa),
-            None if zwolniona_fp is None else int(zwolniona_fp),
-        ),
+        f"stan_zatwierdzonych, ryczalt_zlecenia, naleznosc_od_uczestnika, podstawa_chorobowa, zwolniona_fp, "
+        f"skladki_fp_fgsp_nieznane) VALUES ({znaki})",
+        wartosci_zapisu,
     )
     return wymagany_lastrowid(kursor)
 
@@ -383,6 +389,7 @@ _KOLUMNY_ODCZYTU = (
     "naleznosc_od_uczestnika",
     "podstawa_chorobowa",
     "zwolniona_fp",
+    "skladki_fp_fgsp_nieznane",
 )
 
 
@@ -393,8 +400,12 @@ def _z_wiersza_pozycji(w: tuple) -> PozycjaListy:
         if nazwa not in _PODZIAL_ZASILKU
     }
     # `kod_tytulu`, `data_rachunku`, `dni_przepracowane`, `podstawa_zaliczki`, `rodzaj_152_154`, `rodzaj_umowy`,
-    # `ryczalt_zlecenia`, `naleznosc_od_uczestnika` i `podstawa_chorobowa` są ostatnimi kolumnami zapytania.
-    kod_tytulu, data_rachunku, dni, podstawa, rodzaj, rodzaj_umowy, ryczalt, naleznosc, chorobowa, zwolniona = w[-10:]
+    # `ryczalt_zlecenia`, `naleznosc_od_uczestnika`, `podstawa_chorobowa`, `zwolniona_fp` i `skladki_fp_fgsp_nieznane`
+    # są ostatnimi kolumnami zapytania.
+    (
+        kod_tytulu, data_rachunku, dni, podstawa, rodzaj, rodzaj_umowy, ryczalt, naleznosc, chorobowa, zwolniona,
+        nieznane,
+    ) = w[-11:]
     return PozycjaListy(
         id=int(w[0]),
         lista_plac_id=int(w[1]),
@@ -412,6 +423,7 @@ def _z_wiersza_pozycji(w: tuple) -> PozycjaListy:
         naleznosc_od_uczestnika=Decimal(str(naleznosc)),
         podstawa_chorobowa=None if chorobowa is None else Decimal(str(chorobowa)),
         zwolniona_fp=None if zwolniona is None else bool(zwolniona),
+        skladki_fp_fgsp_nieznane=bool(nieznane),
     )
 
 
@@ -561,6 +573,8 @@ class SumyMiesiacaOsoby:
     #: Podstawa dobrowolnego chorobowego z tych pozycji (zlecenie z chorobowym w zakresie). Limit art. 20 ust. 3
     #: u.s.u.s. jest na osobę i miesiąc, więc od niego odejmuje się właśnie tę sumę.
     podstawa_chorobowa_dobrowolna: Decimal
+    #: Id pierwszej listy tego miesiąca z pozycją tej osoby bez składek FP, FS i FGŚP; None, gdy takiej nie ma.
+    skladki_nieznane_lista: int | None = None
 
 
 def _kup_staly_pozycji(
@@ -598,7 +612,8 @@ def sumy_miesiaca_osoby(
         "SELECT p.podstawa_spoeczna, p.fp_fs, p.kup_staly, p.pomniejszenie_pit2, p.kup, p.kup_autorski, "
         "p.rodzaj_umowy, u.kup, u.pit2, "
         "EXISTS (SELECT 1 FROM zakres_skladek_umowy AS z "
-        "WHERE z.umowa_placowa_id = u.id AND z.skladka = 'chorobowe'), p.zwolniona_fp "
+        "WHERE z.umowa_placowa_id = u.id AND z.skladka = 'chorobowe'), p.zwolniona_fp, "
+        "p.skladki_fp_fgsp_nieznane, l.id "
         "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
         "WHERE substr(l.data_wyplaty, 1, 7) = ? AND u.ubezpieczony_id = ? "
@@ -610,12 +625,15 @@ def sumy_miesiaca_osoby(
     nieznane = False
     podstawa_chorobowa = Decimal(0)
     podstawa_fp = Decimal(0)
+    skladki_nieznane: int | None = None
     for (
         podstawa_w, _fp, kup_staly_w, pomniejszenie_w, kup, kup_autorski, rodzaj_w, kup_umowy, pit2, chorobowe_w,
-        zwolniona_w,
+        zwolniona_w, nieznane_w, lista_w,
     ) in wiersze:
         # Podstawa pozycji zwolnionej z FP nie wchodzi do podstawy, od której następna pozycja liczy FP. NULL to
         # pozycja sprzed migracji 0482: jej podstawa liczy się jak dotychczas.
+        if nieznane_w == 1 and skladki_nieznane is None:
+            skladki_nieznane = int(lista_w)
         if zwolniona_w != 1:
             podstawa_fp += Decimal(podstawa_w)
         if rodzaj_w == "umowa_zlecenia" and chorobowe_w:
@@ -636,6 +654,7 @@ def sumy_miesiaca_osoby(
         pomniejszenie_pit2=pomniejszenie,
         pomniejszenie_nieznane=nieznane,
         podstawa_chorobowa_dobrowolna=podstawa_chorobowa,
+        skladki_nieznane_lista=skladki_nieznane,
     )
 
 

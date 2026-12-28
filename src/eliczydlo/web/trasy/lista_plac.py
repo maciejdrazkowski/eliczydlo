@@ -122,6 +122,7 @@ def lista_plac(request: Request, lista: str = Query("")) -> Response:
             for l in listy
         ]
         wiersze_pozycji = []
+        skladki_nieznane = any(p.skladki_fp_fgsp_nieznane for p in pozycje)
         for p in pozycje:
             u = osoby.get(p.umowa_id)
             wiersze_pozycji.append(
@@ -171,10 +172,12 @@ def lista_plac(request: Request, lista: str = Query("")) -> Response:
                 "ksiegowanie": stany[wybrana.id],
                 "moze_zaksiegowac": stany[wybrana.id] == STAN_NIE_ZAKSIEGOWANA,
                 "nie_ma_czego_ksiegowac": stany[wybrana.id] == STAN_NIE_MA_CZEGO_KSIEGOWAC,
+                "zaksiegowana": stany[wybrana.id] not in (STAN_NIE_ZAKSIEGOWANA, STAN_NIE_MA_CZEGO_KSIEGOWAC),
                 "pusta": not pozycje,
             },
             "kolumny_pozycji": KOLUMNY_POZYCJI,
             "wiersze_pozycji": wiersze_pozycji,
+            "skladki_nieznane": skladki_nieznane,
             "wydruk": wydruk,
             "osoby": osoby_do_pozycji,
             "przyczyny": OPISY_PRZYCZYN_CHOROBY_LISTY,
@@ -184,6 +187,7 @@ def lista_plac(request: Request, lista: str = Query("")) -> Response:
             "token_nieobecnosc": operacje.nowy_token(),
             "token_ewidencja": operacje.nowy_token(),
             "token_ekwiwalent": operacje.nowy_token(),
+            "token_przelicz_fp": operacje.nowy_token(),
             "token_zatwierdz": operacje.nowy_token(),
             "token_usun": operacje.nowy_token(),
             "token_pozycja_usun": operacje.nowy_token(),
@@ -417,6 +421,33 @@ def zapisz_ekwiwalent(
         EKRAN,
         operacja="lista_plac_ekwiwalent",
         tytul="Ekwiwalent za urlop na liście płac",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=_odswiez_listy(lista_id),
+        odmowa_zwalnia_token=True,
+        ustawia_stan=True,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/przelicz-fp-fgsp")
+def przelicz_fp_fgsp(request: Request, token_operacji: str = Form(""), lista_id: str = Form("")) -> Response:
+    """Dopisuje FP, FS i FGŚP pozycjom bez stawki z ustawy budżetowej: ta sama funkcja co CLI `place lista przelicz-fp-fgsp`."""
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        lid = _id(lista_id, "lista płac")
+        liczba = polecenia.przelicz_fp_fgsp_listy(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: przeliczenie FP i FGŚP listy płac nr {lid}"),
+            lista_id=lid,
+        )
+        return f"Dopisano składki FP, FS i FGŚP {liczba} pozycjom listy płac nr {lid}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="lista_plac_przelicz_fp_fgsp",
+        tytul="Przeliczenie FP i FGŚP listy płac",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=_odswiez_listy(lista_id),

@@ -815,6 +815,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     # tylko do odczytu, więc podgląd idzie na serwer jak zapis. Zatwierdzenie zapisuje na serwerze.
     "przelicz_liste_plac",
     "zatwierdz_przeliczenie_listy_plac",
+    "przelicz_fp_fgsp_listy",
     "zatwierdz_propozycje_bankowa",
     "zbadz_skladnik",
     "zbuduj_teke_ksiegowa",

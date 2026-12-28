@@ -8117,6 +8117,14 @@ def zatwierdz_przeliczenie_listy_plac(
     )
 
 
+def przelicz_fp_fgsp_listy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, lista_id: int
+) -> int:
+    """Dopisuje składki FP, FS i FGŚP pozycjom bez stawki z ustawy budżetowej: ta sama funkcja co CLI
+    `place lista przelicz-fp-fgsp`, okno i strona. Zwraca liczbę przeliczonych pozycji."""
+    return uslugi_place.przelicz_fp_fgsp_listy(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+
+
 def zaplac_skladki_platnika(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

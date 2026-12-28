@@ -19,6 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
+from typing import NamedTuple
 
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.podatki import rejestr_regul
@@ -187,18 +188,6 @@ def _z_ustawy_budzetowej(klucze: tuple[str, ...], na_dzien: date) -> Decimal | N
         if blad.kod == "podatki.brak_reguly":
             return None
         raise
-
-
-def _wymagana_stawka_budzetowa(
-    stawka: Decimal | None, klucze: tuple[str, ...], pierwszy_dzien: date
-) -> Decimal:
-    """Stawka budżetowa, bez której pozycja z podstawą E/R nie może być policzona. Brak
-    ogłoszonej ustawy odmawia tym samym błędem, który podnosi rejestr."""
-    if stawka is not None:
-        return stawka
-    for klucz in klucze:
-        rejestr_regul.wartosc(klucz, pierwszy_dzien)
-    raise PodatkiError("Brak stawki z ustawy budżetowej na ten rok.", kod="podatki.brak_reguly")
 
 
 @dataclass(frozen=True)
@@ -388,6 +377,9 @@ class WynikPozycji:
     ryczalt_zlecenia: bool
     #: Zwolnienie z FP i FGŚP (wiekowe albo czasowe) działało w miesiącu pozycji. Zapisywane przy pozycji (migracja 0482).
     zwolniony_fp_fgsp: bool
+    #: Składki FP, FS albo FGŚP tej pozycji nie mają stawki z ustawy budżetowej: wpisano zero, do przeliczenia
+    #: (`uslugi.place.przelicz_fp_fgsp_listy`, migracja 0521).
+    skladki_fp_fgsp_nieznane: bool
 
 
 #: Silniki samochodu służbowego z art. 12 ust. 2a: do 60 kW i elektryczny (albo wodorowy) wchodzą w
@@ -569,6 +561,52 @@ def limit_zdrowotnej_art_83(
         dochod_narastajaco_przed=dochod_narastajaco_przed,
     )
     return min(h, min(sw, h) + min(so, zo))
+
+
+class SkladkiFpFgsp(NamedTuple):
+    fp_fs: Decimal
+    fgsp: Decimal
+    #: Składka potrzebna tej pozycji nie ma stawki z ustawy budżetowej: wynik zawiera zero.
+    nieznane: bool
+
+
+def skladki_fp_fgsp(
+    *,
+    podstawa: Decimal,
+    podstawa_calosc: Decimal,
+    fp_podstawa_przed: Decimal,
+    fp_przed: Decimal,
+    prog_fp: Decimal,
+    stawka_fp_fs: Decimal | None,
+    stawka_fgsp: Decimal | None,
+    zwolniony: bool,
+) -> SkladkiFpFgsp:
+    """FP i FS oraz FGŚP jednej pozycji. Wzór jest jeden: liczy go `wylicz` i przeliczenie składek listy.
+
+    FP i FS: od podstawy E/R nie niższej niż minimalne wynagrodzenie (art. 259 ust. 2 ustawy o rynku pracy
+    i służbach zatrudnienia, t.j. Dz.U. 2026 poz. 1575), jedną kwotą sumy stóp; po progu wiekowym nie nalicza się
+    (art. 261). Składka narasta: pozycja płaci różnicę między składką od sumy podstaw FP miesiąca a `fp_przed`.
+
+    FGŚP od wypłat będących podstawą E/R, bez progu minimalnego wynagrodzenia i bez limitu 30-krotności (art. 29 ust. 1
+    ustawy o ochronie roszczeń pracowniczych, t.j. Dz.U. 2026 poz. 186); stawka z ustawy budżetowej (art. 29 ust. 2).
+    Zero przy braku E/R (powołanie, student — art. 10) i po progu wiekowym (art. 9b ust. 2).
+
+    Brak stawki z ustawy budżetowej, gdy składka by się należała, nie odmawia: wynik ma zero i `nieznane`.
+    """
+    nieznane = False
+    fp_fs = ZERO
+    if podstawa_calosc >= prog_fp and not zwolniony:
+        if stawka_fp_fs is None:
+            nieznane = True
+        else:
+            fp_fs = _grosz((fp_podstawa_przed + podstawa) * stawka_fp_fs) - fp_przed
+    fgsp = ZERO
+    if podstawa > ZERO and not zwolniony:
+        if stawka_fgsp is None:
+            nieznane = True
+        else:
+            fgsp = _grosz(podstawa * stawka_fgsp)
+    return SkladkiFpFgsp(fp_fs=fp_fs, fgsp=fgsp, nieznane=nieznane)
 
 
 def wylicz(
@@ -948,39 +986,22 @@ def wylicz(
     # Zwolnienie wiekowe i czasowe wyłączają FP, FS i FGŚP w tym samym miesiącu.
     zwolniony_fp_fgsp = zwolnienie_wiekowe or zwolniony_czasowo
 
-    # FP i FS: od podstawy E/R nie niższej niż minimalne wynagrodzenie
-    # (art. 259 ust. 2 ustawy o rynku pracy i służbach zatrudnienia,
-    # t.j. Dz.U. 2026 poz. 1575: „... obowiązek opłacania składek na Fundusz
-    # Pracy powstaje wtedy, gdy łączna kwota stanowiąca podstawę wymiaru
-    # składek ... wynosi co najmniej minimalne wynagrodzenie za pracę”),
-    # jedną kwotą sumy stóp; po progu wiekowym nie nalicza się (art. 261).
     prog_fp = stawki.minimalne_wynagrodzenie if minimum_za_okres is None else minimum_za_okres
     # Próg liczy całą podstawę miesiąca osoby, także zwolnioną z FP. Składkę liczy się od podstawy bez pozycji zwolnionych z FP:
     # zwolniona podstawa nie podnosi składki następnej pozycji, więc wynik nie zależy od kolejności dodania pozycji.
     podstawa_calosc_miesiaca = podstawa_przed_calosc + podstawa
-    if podstawa_calosc_miesiaca >= prog_fp and not zwolniony_fp_fgsp:
-        stawka_fp_fs = _wymagana_stawka_budzetowa(
-            stawki.stawka_fp_fs, (rejestr_regul.FP_STAWKA, rejestr_regul.FS_STAWKA), pierwszy_dzien
-        )
-        fp_fs = _grosz((fp_podstawa_przed + podstawa) * stawka_fp_fs) - fp_przed
-    else:
-        fp_fs = ZERO
-
-    # FGŚP od wypłat będących podstawą E/R, bez progu minimalnego wynagrodzenia
-    # i bez limitu 30-krotności (art. 29 ust. 1 ustawy o ochronie roszczeń
-    # pracowniczych, t.j. Dz.U. 2026 poz. 186: „Składkę na Fundusz ustala się
-    # od wypłat stanowiących podstawę wymiaru składek na ubezpieczenia
-    # emerytalne i rentowe bez stosowania ograniczenia, o którym mowa
-    # w art. 19 ust. 1 ustawy ... o systemie ubezpieczeń społecznych”);
-    # stawka z ustawy budżetowej (art. 29 ust. 2). Zero przy braku E/R
-    # (powołanie, student — art. 10) i po progu wiekowym (art. 9b ust. 2).
-    if podstawa > ZERO and not zwolniony_fp_fgsp:
-        stawka_fgsp = _wymagana_stawka_budzetowa(
-            stawki.stawka_fgsp, (rejestr_regul.FGSP_STAWKA,), pierwszy_dzien
-        )
-        fgsp = _grosz(podstawa * stawka_fgsp)
-    else:
-        fgsp = ZERO
+    skladki = skladki_fp_fgsp(
+        podstawa=podstawa,
+        podstawa_calosc=podstawa_calosc_miesiaca,
+        fp_podstawa_przed=fp_podstawa_przed,
+        fp_przed=fp_przed,
+        prog_fp=prog_fp,
+        stawka_fp_fs=stawki.stawka_fp_fs,
+        stawka_fgsp=stawki.stawka_fgsp,
+        zwolniony=zwolniony_fp_fgsp,
+    )
+    fp_fs = skladki.fp_fs
+    fgsp = skladki.fgsp
 
     # Składka na FEP: 1,5 % podstawy emerytalnej i rentowej po limicie (art. 36 ust. 2-3), w całości koszt
     # płatnika (art. 36 ust. 4). Liczy się co miesiąc tylko przy znaczniku pracownika (art. 37 ust. 1); bez
@@ -1022,5 +1043,6 @@ def wylicz(
         kup_staly=kup_staly,
         pomniejszenie_pit2=pomniejszenie_pit2,
         zwolniony_fp_fgsp=zwolniony_fp_fgsp,
+        skladki_fp_fgsp_nieznane=skladki.nieznane,
         ryczalt_zlecenia=ryczalt,
     )
