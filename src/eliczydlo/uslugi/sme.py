@@ -598,7 +598,7 @@ def rezygnuj_zwolnienie(
                 conn,
                 operacja="zwolnienie_sme_rezygnacja",
                 encja="zwolnienie_sme",
-                encja_id=1,
+                encja_id=numer_id,
                 dane_po={
                     "panstwa": kody,
                     "zlozono": zlozono.isoformat(),
