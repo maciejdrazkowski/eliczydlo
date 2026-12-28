@@ -448,16 +448,18 @@ _MIESIECY_WSTECZ_ROZLICZENIA = 12
 
 
 def _pozycje_rozliczenia_wstecz(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, jawny: bool
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, dzisiaj: date
 ) -> tuple[PozycjaSkrzynki, ...]:
-    """Problemy blokujące okresu i, gdy okres nie jest jawnie wybrany, także wcześniejszych
+    """Problemy blokujące okresu i, gdy okres jest bieżącym miesiącem `dzisiaj`, także wcześniejszych
     niezamkniętych miesięcy (do `_MIESIECY_WSTECZ_ROZLICZENIA` wstecz). Bez tego zablokowany
     grudzień znika od 1 stycznia, a termin JPK (25.01) dalej obowiązuje i nikt tego nie widzi.
+    O cofaniu decyduje to, który miesiąc jest oglądany, nie to, czy został podany jawnie: inny wybrany
+    miesiąc pokazuje tylko swoje problemy.
     Miesiąc zamknięty pomija się: jego problemy nic już nie blokują. Wiersz wcześniejszego
     miesiąca dostaje miesiąc w tytule, bo sam tego nie mówi. Braki konfiguracji nie zależą od miesiąca,
     więc wcześniejsze miesiące dokładają tylko swoje problemy; braki z bieżącego miesiąca już są w pozycjach."""
     pozycje = list(_pozycje_rozliczenia(cfg, conn, okres))
-    if jawny:
+    if okres != _okres_z_daty(dzisiaj):
         return tuple(pozycje)
     miesiac = okres
     try:
@@ -7543,7 +7545,8 @@ def skrzynka_pracy(
     `test_uslugi_skrzynka.py` (`conn.total_changes` przed i po), nie w
     tym zdaniu.
 
-    `okres` domyślnie jest miesiącem `dzisiaj`, `rok` — jego rokiem.
+    `okres` domyślnie jest miesiącem `dzisiaj`, `rok` — jego rokiem. Cofanie się w rozliczeniach miesiąca
+    idzie tylko wtedy, gdy oglądany okres jest bieżącym miesiącem, także gdy został podany jawnie.
     Oba są jawne, bo ekran ma u góry przełącznik okresu i skrzynka musi
     umieć pokazać miesiąc inny niż
     bieżący, nie ruszając zegara systemowego.
@@ -7557,7 +7560,6 @@ def skrzynka_pracy(
     Awaria pojedynczego źródła zostaje w `bledy_zrodel` i nie przerywa
     pozostałych — patrz docstring modułu."""
     dzisiaj = dzisiaj or _dzis()
-    okres_jawny = okres is not None
     okres = okres or _okres_z_daty(dzisiaj)
     rok = rok if rok is not None else dzisiaj.year
     teraz = _teraz()
@@ -7574,7 +7576,7 @@ def skrzynka_pracy(
         bledy.append(("Korekta art. 89b", POWOD_KOREKTA_NIESPRAWDZONA))
 
     zrodla: tuple[tuple[str, Callable[[], tuple[PozycjaSkrzynki, ...]]], ...] = (
-        ("Rozliczenie miesiąca", lambda: _pozycje_rozliczenia_wstecz(cfg, conn, okres, jawny=okres_jawny)),
+        ("Rozliczenie miesiąca", lambda: _pozycje_rozliczenia_wstecz(cfg, conn, okres, dzisiaj=dzisiaj)),
         ("Zamknięcia", lambda: _pozycje_zamkniec(cfg, conn, rok, _okres_z_daty(dzisiaj))),
         ("Terminarz", lambda: _pozycje_terminow(cfg, conn, dzisiaj)),
         ("Likwidacja", lambda: _pozycje_likwidacji_bez_terminu(cfg, conn)),
