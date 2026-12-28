@@ -2544,10 +2544,11 @@ def _kwoty_vat_wg_metody(
             jpk_v7k.opis_naruszenia_zal15(naruszenie, okres),
         )
     if metoda and naruszenie is None:
-        kwartal = jpk_dane.zbierz_kwartal(
-            conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
-        )
         if int(okres[5:7]) % 3 == 0:
+            # Kwartał liczy się tylko w miesiącu 3: miesiące 1 i 2 nie płacą VAT, więc nie czytają całego kwartału.
+            kwartal = jpk_dane.zbierz_kwartal(
+                conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
+            )
             # Brak P_39 kwartału to kwota nieznana z powodem (karta VAT pokazuje myślnik), nie zero.
             kwota, powod = jpk_dane.odczyt_lub_powod(
                 lambda: jpk_dane.nalezny_vat_po_obnizeniu(conn, okres, kwartal.kwartal_dane.p_51_do_zaplaty)
