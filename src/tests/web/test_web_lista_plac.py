@@ -292,6 +292,31 @@ def test_zwykla_choroba_z_pustym_polem_podstawy_zapisuje_sie_bez_wymagania(
 
 
 @pokrywa_mutacje("zapisz_ewidencje_czasu_pracy_listy")
+def test_ewidencja_ponowny_zapis_po_innych_godzinach_zostawia_pierwsze(klient, konto, csrf_sesji, ustawienia):
+    """A, B, A z jednym tokenem. Ewidencja w bazie zostaje z godzinami A, a wiersz jest jeden.
+
+    Bez `ustawia_stan` trzeci zapis dostaje zapamiętany wynik pierwszego, a w bazie zostaje B."""
+    _umowa(klient, csrf_sesji)
+    _stopa(klient, csrf_sesji)
+    lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia, nieobecnosci="wystepuja")
+    umowa = _id_umowy(ustawienia)
+    for przepracowane in ("152,00", "150,00", "152,00"):
+        odp = klient.post(
+            f"{URL}/ewidencja",
+            data={
+                "csrf": csrf_sesji,
+                "token_operacji": TOKEN + "e",
+                "lista_id": str(lista_id),
+                "umowa_id": str(umowa),
+                "godziny_przepracowane": przepracowane,
+                "godziny_wymiaru": "160,00",
+            },
+        )
+        assert odp.status_code == 200 and "Zapisano ewidencję" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT godziny_przepracowane FROM ewidencja_czasu_pracy_listy") == [("152.00",)]
+
+
+@pokrywa_mutacje("zapisz_ewidencje_czasu_pracy_listy")
 def test_ewidencja_czasu_pracy_ze_strony_i_z_cli_to_ten_sam_wiersz(
     klient, konto, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, capsys
 ):
@@ -805,7 +830,7 @@ def test_przycisk_zatwierdzenia_nazywa_liste_numerem_i_miesiacem(klient, konto, 
 
 
 def test_strona_pokazuje_rodzaj_pozycji_a_brak_z_numerem_i_osobne_pole_numeru(klient, konto, csrf_sesji, ustawienia):
-    """Uwagi 14 i 18 (strona). Kolumna „Rodzaj” pokazuje rodzaj pozycji. Pozycja bez rodzaju (sprzed migracji 0343)
+    """Kolumna „Rodzaj” pokazuje rodzaj pozycji. Pozycja bez rodzaju (sprzed migracji 0343)
     pokazuje „brak (wpisz), pozycja nr N”. Formularz wpisu rodzaju ma pole numeru z prefiksem `rodzaj-`, a na stronie
     jest jedno pole o id `pozycja_id` (formularz usuwania), nie dwa."""
     lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
@@ -887,6 +912,45 @@ def test_brutto_z_praw_autorskich_ze_strony_wpisuje_kwote_i_odmawia_ponad_brutto
         "SELECT json_extract(dane_przed, '$.autorskie'), json_extract(dane_po, '$.autorskie') "
         "FROM dziennik_zdarzen WHERE operacja = 'pozycja_listy_plac_autorskie'",
     ) == [("0", "1000.00")]
+
+
+@pokrywa_mutacje("ustaw_autorskie_pozycji_listy_plac")
+def test_autorskie_ponowny_zapis_po_innej_kwocie_zostawia_pierwsza(klient, konto, csrf_sesji, ustawienia):
+    """A, B, A z jednym tokenem. Trzeci zapis to nowy zapis, a nie powtórka wyniku B, więc w bazie zostaje kwota A.
+
+    Warunek przyjęcia (`uslugi/place.py::ustaw_autorskie_pozycji_listy_plac`): 2 × KUP − kwota ≤ 0,01 zł. KUP przy
+    naliczeniu z 1000,00 zł autorskich to 50 % z (1000,00 zł minus składki na tę część), czyli najwyżej 500,00 zł,
+    więc 2 × KUP ≤ 1000,00 zł i kwota 1000,00 zł przechodzi. Kwota 700,00 zł odpada: 2 × KUP − 700 = 300 − składki,
+    a składki na tę część są poniżej 300 zł (przy stawce pracowniczej 13,71 % z 1000 zł to 137,10 zł), więc odmowa. Dlatego B to
+    1200,00 zł: większa od A, więc też przechodzi (warunek jest monotoniczny w kwocie).
+
+    Bez `ustawia_stan` trzeci zapis to powtórka wyniku B bez zapisu, więc w bazie zostaje kwota B (1200,00 zł)."""
+    _umowa(klient, csrf_sesji, kup="tworca")
+    _stopa(klient, csrf_sesji)
+    lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia)
+    odp = klient.post(
+        f"{URL}/pozycja",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "p",
+            "lista_id": str(lista_id),
+            "umowa_id": str(_id_umowy(ustawienia)),
+            "brutto": "6000,00",
+            "data_rachunku": "",
+            "autorskie": "1000,00",
+        },
+    )
+    assert "Dodano pozycję" in odp.text, odp.text
+    pozycja_id = wiersze(ustawienia, "SELECT id FROM pozycja_listy_plac")[0][0]
+    _udaj_pozycje_sprzed_0343(ustawienia, pozycja_id)
+
+    for kwota in ("1000,00", "1200,00", "1000,00"):
+        odp = klient.post(
+            f"{URL}/pozycja-autorskie",
+            data={"csrf": csrf_sesji, "token_operacji": TOKEN + "pa", "pozycja_id": str(pozycja_id), "kwota": kwota},
+        )
+        assert odp.status_code == 200 and "Wpisano brutto z praw autorskich" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT autorskie FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)) == [("1000.00",)]
 
 
 @pokrywa_mutacje("ustaw_podstawe_chorobowej_pozycji")
