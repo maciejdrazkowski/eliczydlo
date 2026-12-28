@@ -16,6 +16,7 @@ from PySide6.QtCore import QObject  # noqa: E402
 
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki  # noqa: E402
 from eliczydlo.klienci.polecenia import ZAPISY_OKNA  # noqa: E402
+from tests.test_gui_vat_ue import watek_gotowy  # noqa: F401,E402
 
 NIP = "1234563218"
 
@@ -111,3 +112,20 @@ def test_odswiezenie_po_zapisie_nie_wywoluje_kolejnego_zapisu(powloka):
     kontekst.przyjmij("zapis-5")
     assert watek.zlecone == ["zapis-5"]
     assert emisje == [1]
+
+
+
+def test_odswiezenie_po_zapisie_nie_kasuje_wpisanych_wartosci(qtbot, pomost_zadan, watek_gotowy):
+    """Wpis w składce nie ginie, gdy okno odświeża Pulpit i widoczny ekran po zapisie."""
+    from eliczydlo.gui.screens.wspolnicy_spolki import EkranWspolnicySpolki
+    from eliczydlo.gui.stan_aplikacji import StanAplikacji
+
+    cfg, watek = watek_gotowy
+    ekran = EkranWspolnicySpolki(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    ekran.ustaw_okres("2026-10")
+    ekran._skladki_spoleczne.setText("1234,56")
+
+    ekran.odswiez()
+
+    assert ekran._skladki_spoleczne.text() == "1234,56"
