@@ -18876,7 +18876,7 @@ def _polecenie_place_fep_zakoncz(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_place.zakoncz_znacznik_fep(
+        wynik = uslugi_place.zakoncz_znacznik_fep(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "place fep zakoncz"),
@@ -18889,6 +18889,8 @@ def _polecenie_place_fep_zakoncz(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(f"Zakończono znacznik FEP umowy nr {args.umowa} do {args.do_dnia}.")
+    for uwaga in wynik.uwagi:
+        print(f"UWAGA: {uwaga}")
     return 0
 
 

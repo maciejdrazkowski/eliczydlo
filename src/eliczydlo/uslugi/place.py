@@ -4229,7 +4229,7 @@ def zakoncz_znacznik_fep(
     kontekst: Kontekst,
     umowa_id: int,
     do_dnia_tekst: str,
-) -> None:
+) -> WynikZmiany:
     """Ostatni dzień obowiązku FEP (art. 35 ust. 2 ustawy o emeryturach pomostowych: ustaje z dniem zaprzestania
     pracy w szczególnych warunkach). Ta sama funkcja w CLI, oknie i na stronie. Odmawia bez zapisu, gdy osoba
     nie ma znacznika, gdy umowa nie jest umową o pracę albo gdy dzień końca wypada przed dniem początku."""
@@ -4253,6 +4253,7 @@ def zakoncz_znacznik_fep(
             f"Do dnia {do_dnia.isoformat()} wypada przed dniem początku znacznika ({znacznik.od_dnia.isoformat()}).",
             kod="place.fep",
         )
+    naleznosci = _naleznosci_fep_po_zakonczeniu(conn, umowa, do_dnia)
     with operacja(conn, kontekst), transakcja(conn):
         place_fep.zakoncz(conn, ubezpieczony_id=umowa.ubezpieczony_id, do_dnia=do_dnia)
         dziennik.zapisz(
@@ -4270,6 +4271,41 @@ def zakoncz_znacznik_fep(
                 "do_dnia": do_dnia.isoformat(),
             },
         )
+    return WynikZmiany(uwagi=tuple(_uwaga_fep_po_zakonczeniu(*n, do_dnia=do_dnia) for n in naleznosci))
+
+
+def _naleznosci_fep_po_zakonczeniu(
+    conn: sqlite3.Connection, umowa: UmowaPlacowa, do_dnia: date
+) -> list[tuple[str, str, bool]]:
+    """Zatwierdzone należności osoby ze składką FEP, które zostają po zakończeniu znacznika `do_dnia`: (miesiąc
+    należności, miesiąc wypłaty, czy to miesiąc `do_dnia`). Składka za miesiąc po `do_dnia` jest nadpłacona. Miesiąc
+    `do_dnia` wchodzi tylko wtedy, gdy umowa trwa w nim dalej, bo wtedy jego składka była objęta FEP tylko częściowo."""
+    do_miesiac = do_dnia.strftime("%Y-%m")
+    _, koniec_miesiaca = kartoteka.granice_miesiaca(do_miesiac)
+    koniec_umowy = koniec_miesiaca if umowa.obowiazuje_do is None else min(koniec_miesiaca, umowa.obowiazuje_do)
+    wynik: list[tuple[str, str, bool]] = []
+    for miesiac, wyplata in lista_plac.zatwierdzone_naleznosci_fep_osoby(conn, umowa.ubezpieczony_id):
+        if miesiac < do_miesiac:
+            continue
+        w_miesiacu_zakonczenia = miesiac == do_miesiac
+        if w_miesiacu_zakonczenia and do_dnia >= koniec_umowy:
+            continue
+        wynik.append((miesiac, wyplata, w_miesiacu_zakonczenia))
+    return wynik
+
+
+def _uwaga_fep_po_zakonczeniu(miesiac: str, wyplata: str, w_miesiacu_zakonczenia: bool, *, do_dnia: date) -> str:
+    """Tekst uwagi dla jednej należności. Podaje miesiąc wypłaty, bo za niego koryguje się DRA w ePłatniku."""
+    if w_miesiacu_zakonczenia:
+        return (
+            f"Składkę FEP za {miesiac} trzeba sprawdzić: znacznik kończy się {do_dnia:%d.%m.%Y}, w połowie miesiąca, "
+            f"a lista za {miesiac} (wypłata w {wyplata}) ma składkę FEP. Jeśli jest za duża, skoryguj DRA za {wyplata} "
+            "w ePłatniku."
+        )
+    return (
+        f"Lista za {miesiac} (wypłata w {wyplata}) ma składkę FEP, a znacznik kończy się {do_dnia:%d.%m.%Y}: "
+        f"składka nadpłacona, potrzebna korekta DRA za {wyplata} w ePłatniku."
+    )
 
 
 def _fep_za_miesiac(

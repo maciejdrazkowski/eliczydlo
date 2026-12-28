@@ -60,6 +60,7 @@ from eliczydlo.uslugi.place import (
     UmowaPlacowa,
     WplataPfron,
     WynikKorektyUmowy,
+    WynikZmiany,
     ZestawienieZfss,
     ZnacznikNiepelnosprawnosci,
     inne_zrodla_umowy,
@@ -1401,6 +1402,9 @@ class EkranKartotekaPlacowa(QWidget):
             self._pokaz()
             if id_polecenia == _POL_SKORYGUJ_UMOWE and isinstance(wynik, WynikKorektyUmowy) and wynik.uwagi:
                 # Zmiana zwolnienia z FP i FGŚP wymienia miesiące z DRA albo zatwierdzoną listą, które zostają bez zmian.
+                QMessageBox.information(self, "Zapisano", "\n".join(wynik.uwagi))
+            if id_polecenia == _POL_FEP_ZAKONCZ and isinstance(wynik, WynikZmiany) and wynik.uwagi:
+                # Zakończenie FEP wymienia zatwierdzone listy, których składka zostaje po tym dniu: korekta DRA.
                 QMessageBox.information(self, "Zapisano", "\n".join(wynik.uwagi))
             if id_polecenia in (_POL_ZNACZNIK, _POL_ZNACZNIK_ZAMKNIJ, _POL_ZNACZNIK_USUN, _POL_ZFSS_DOBROWOLNY):
                 QMessageBox.information(

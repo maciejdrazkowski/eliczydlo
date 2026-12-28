@@ -716,14 +716,16 @@ def zakoncz_fep_strona(
 
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"do dnia FEP": do_dnia})
-        polecenia.zakoncz_znacznik_fep(
+        wynik = polecenia.zakoncz_znacznik_fep(
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: zakończenie FEP umowy nr {umowa_id}"),
             umowa_id=umowa_id,
             do_dnia_tekst=do_dnia.strip(),
         )
-        return f"Zakończono znacznik FEP w umowie nr {umowa_id} do {do_dnia.strip()}."
+        return " ".join(
+            [f"Zakończono znacznik FEP w umowie nr {umowa_id} do {do_dnia.strip()}.", *wynik.uwagi]
+        )
 
     return uruchom(
         request,
