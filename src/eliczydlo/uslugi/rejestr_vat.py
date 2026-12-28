@@ -949,12 +949,22 @@ def _wymagaj_otwartego_miesiaca(
             "Za ten okres VAT-UE jest złożony: korektę informacji podsumowującej wyślij niezwłocznie poza programem "
             "(art. 101 ustawy o VAT)."
         )
+    if not (jpk or vat_ue or vat_9m):
+        droga.append(
+            "Import usługi zwolnionej u usługodawcy nie ma VAT w rejestrze ani w VAT-9M, więc tę sprawę wyjaśnia się "
+            "poza programem: program nie otwiera zamkniętego miesiąca."
+        )
     if vat_9m:
         droga.append(
             f"Podatek z importu wykazuje się w VAT-9M za {okres}: jeśli ta deklaracja jest złożona, jej korektę "
             "składa się poza programem (art. 99 ust. 9 ustawy o VAT)."
         )
-    skutek = "zmiana zmieniłaby rozliczoną deklarację VAT-9M" if vat_9m else "zmiana zmieniłaby rozliczony rejestr VAT"
+    if vat_9m:
+        skutek = "zmiana zmieniłaby rozliczoną deklarację VAT-9M"
+    elif jpk or vat_ue:
+        skutek = "zmiana zmieniłaby rozliczony rejestr VAT"
+    else:
+        skutek = "zmiana zmieniłaby rozliczony miesiąc"
     raise NieprawidloweDaneError(
         f"{sprawa} wpisuje się w miesiąc {okres}, a ten jest zamknięty. Nic nie zmieniono: {skutek}.\nCO ZROBIĆ: "
         + (" ".join(droga) if droga else "wpisz tę sprawę w korekcie ewidencji poza programem."),
@@ -1250,14 +1260,24 @@ def wycofaj_zakup_poza_ksef(
             opis_wycofania = "dostawa wycofana" if art17 == 1 else "import usług wycofany"
             rodzaj_faktury = RODZAJ_DOSTAWA_ART17 if art17 == 1 else RODZAJ_IMPORT_USLUG
             if rodzaj != rodzaj_faktury:
-                wlasciwe, jest = (
-                    ("dostawa-art17-anuluj", "dostawą z art. 17 ust. 1 pkt 5")
+                wlasciwe, jest, przycisk, sekcja = (
+                    (
+                        "dostawa-art17-anuluj",
+                        "dostawą z art. 17 ust. 1 pkt 5",
+                        "Wycofaj dostawę art. 17…",
+                        "Wycofanie dostawy z art. 17",
+                    )
                     if art17 == 1
-                    else ("import-uslug-anuluj", "importem usług")
+                    else (
+                        "import-uslug-anuluj",
+                        "importem usług",
+                        "Wycofaj import usług…",
+                        "Wycofanie importu usług",
+                    )
                 )
                 raise NieprawidloweDaneError(
-                    f"Faktura {numer} jest {jest}, więc wycofuje się ją poleceniem `rejestr-vat {wlasciwe}`. "
-                    "Nic nie wycofano.",
+                    f"Faktura {numer} jest {jest}, więc wycofuje się ją poleceniem `rejestr-vat {wlasciwe}`, "
+                    f"w oknie przyciskiem „{przycisk}”, a na stronie w sekcji „{sekcja}”. Nic nie wycofano.",
                     kod="rejestr_vat.rodzaj_wycofania",
                 )
             if anulowano is not None:
@@ -1320,8 +1340,9 @@ def wycofaj_zakup_poza_ksef(
                     )
             # Wycofanie to omyłka w ewidencji, a omyłkę koryguje się w jej miesiącu: wiersze rejestru leżą w miesiącu
             # obowiązku VAT, więc zamknięty miesiąc odmawia tak jak przy dokumencie WEW.
-            # Wiersz rejestru VAT wchodzi do JPK. Import podatnika nieczynnego wiersza nie ma, a jego podatek idzie do VAT-9M,
-            # więc odmowa w zamkniętym miesiącu wskazuje tę deklarację, nie JPK. Usługa zwolniona u usługodawcy nie ma VAT wcale.
+            # Wiersz rejestru VAT wchodzi do JPK. Import podatnika nieczynnego nie ma wiersza, a jego podatek idzie do VAT-9M,
+            # więc odmowa w zamkniętym miesiącu wskazuje tę deklarację, nie JPK. Usługa zwolniona u usługodawcy nie ma ani
+            # wiersza, ani podatku: odmowa też obowiązuje, bez wskazania VAT-9M.
             ma_wiersz = art17 == 1 or okres_wiersza_importu is not None
             if ma_wiersz:
                 _wymagaj_otwartego_miesiaca(
@@ -1331,6 +1352,10 @@ def wycofaj_zakup_poza_ksef(
                 _wymagaj_otwartego_miesiaca(
                     cfg, conn, okres_vat, f"Wycofanie zakupu ({opis})", jpk=False, vat_ue=False, vat_9m=True,
                     wycofanie=True,
+                )
+            else:
+                _wymagaj_otwartego_miesiaca(
+                    cfg, conn, okres_vat, f"Wycofanie zakupu ({opis})", jpk=False, vat_ue=False, wycofanie=True
                 )
             if conn.execute(
                 "SELECT 1 FROM srodek_trwaly WHERE faktura_zakupu_id = ? LIMIT 1", (faktura_zakupu_id,)
