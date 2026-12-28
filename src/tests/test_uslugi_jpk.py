@@ -33,6 +33,7 @@ from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwa
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.rejestr_vat import model as rv
+from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from tests.test_oss import _sprzedaz
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 from eliczydlo.uslugi import inicjacja as uslugi_inicjacja
@@ -3858,3 +3859,141 @@ def test_wysylka_v7k_odmawia_innego_pliku_bez_proby(tmp_path, conn, kontekst):
     assert blad.value.kod == "jpk.inny_plik_niz_potwierdzony"
     assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_jpk_v7k").fetchone()[0] == 0
     assert zadania == []
+
+
+# --- Brama numeru KSeF według faktur, które naprawdę wchodzą do pliku ---------
+#
+# Okres rejestru to nie zawsze okres pliku: metoda kasowa wpuszcza fakturę w miesiącu zapłaty, a eksport w okresie
+# wykazania. Brama czyta więc wiersze tego samego zbierania, z którego powstaje plik.
+# Kasowy podatnik składa JPK_V7K (art. 99 ust. 2), więc scenariusze kasowe idą przez kwartalny plik.
+
+
+def _sprzedaz_wyslana_bez_numeru(conn, *, numer: str, data: str, netto: str = "1000.00", vat: str = "230.00") -> int:
+    """Faktura `wyslana` bez numeru KSeF z wierszem rejestru VAT w okresie `data`. Zasilanie przyjmuje `wyslana`
+    tak jak przy wysyłce online w `uslugi/faktury.py`."""
+    faktura = _dodaj_fakture_sprzedazy(
+        conn, numer=numer, status="wyslana", nr_ksef=None, data=data,
+        pozycje=(("23", netto, vat),),
+    )
+    _ksieguj_sprzedaz(conn, faktura, data=date.fromisoformat(data), netto=netto)
+    rv.zasilanie_sprzedaz(conn, faktura)
+    conn.execute("UPDATE faktura_sprzedazy SET ksef_session_ref = 'SESJA-JPK-2' WHERE id = ?", (faktura,))
+    return faktura
+
+
+def _metoda_kasowa_sprzedazy(conn, faktura: int, *, zaplata: str, kwota_brutto: str = "1230.00") -> None:
+    """Sprzedaż na metodzie kasowej: wiersz rejestru z `kasowa = 1` i zapłata w dniu `zaplata`. Tak zapisuje ją
+    `podatki/vat_kasowy.py`, a odczyt `wiersze_okresu` bierze ją do pliku za miesiąc zapłaty."""
+    conn.execute("UPDATE rejestr_vat_sprzedaz SET kasowa = 1 WHERE faktura_sprzedazy_id = ?", (faktura,))
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata (faktura_sprzedazy_id, data_zaplaty, kwota_brutto) VALUES (?, ?, ?)",
+        (faktura, zaplata, kwota_brutto),
+    )
+
+
+def test_brama_kasowa_przepuszcza_plik_sierpnia_i_odmawia_pliku_pazdziernika(tmp_path, conn, kontekst):
+    """Metoda kasowa, plik kwartalny: sprzedaż 05.08.2026 (netto 1000, VAT 230, brutto 1230), zapłata 10.10.2026
+    w całości. Wiersz rejestru jest w sierpniu, ale do pliku wchodzi z zapłatą: K_19 = 1000, K_20 = 230 w październiku.
+    Plik za sierpień, który nie jest deklaracją, zbiera tylko swój miesiąc i tej faktury nie niesie, więc przechodzi,
+    choć numeru nie ma. Deklaracja za październik niesie ją bez numeru, więc odmawia.
+    Przed poprawką brama patrzyła na okres rejestru i odmawiała za sierpień, którego plik tej faktury nie zawiera."""
+    cfg = _cfg(tmp_path)
+    _przygotuj_kpir(conn)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    faktura = _sprzedaz_wyslana_bez_numeru(conn, numer="FV/2026/61", data="2026-08-05")
+    _metoda_kasowa_sprzedazy(conn, faktura, zaplata="2026-10-10")
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-08", Decimal("0"))
+
+    sierpien = uslugi_jpk.generuj_v7k(cfg, conn, "2026-08", kontekst=kontekst)
+    assert sierpien is not None
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_jpk.generuj_v7k(cfg, conn, "2026-10", kontekst=kontekst)
+    assert blad.value.kod == "jpk.brak_numeru_ksef"
+    assert "FV/2026/61" in str(blad.value)
+
+
+def test_brama_eksportu_z_przesunietym_okresem_odmawia_w_okresie_wykazania(tmp_path, conn, kontekst):
+    """Eksport 15.09.2026 (netto 1000, stawka 0 % EX), dowód 20.11.2026 wykazuje go za październik (art. 41 ust. 7).
+    Wiersz rejestru jest we wrześniu, a K_22 niesie plik października. Wrześniowy plik nie ma K_22, więc przechodzi.
+    Październikowy plik ma K_22 = 1000 bez numeru KSeF, więc odmawia.
+    Ręcznie: 1000 zł K_22, bez VAT, bo eksport idzie stawką 0 %."""
+    cfg = _cfg(tmp_path)
+    _przygotuj_kpir(conn)
+    _profil_v7m_od(conn, status_vat="czynny", czestotliwosc="miesieczna", od=date(2026, 1, 1))
+    faktura = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/62", status="wyslana", nr_ksef=None, data="2026-09-15",
+        pozycje=(("0 EX", "1000.00", "0"),),
+    )
+    rv.zasilanie_sprzedaz(conn, faktura)
+    conn.execute("UPDATE faktura_sprzedazy SET ksef_session_ref = 'SESJA-JPK-3' WHERE id = ?", (faktura,))
+    rv_nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="EKS", data_otrzymania=date(2026, 11, 20), dokument="MRN 62/2026",
+    )
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-09", Decimal("0"))
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
+
+    wrzesien = uslugi_jpk.generuj_v7m(cfg, conn, "2026-09", kontekst=kontekst)
+    assert wrzesien is not None
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_jpk.generuj_v7m(cfg, conn, "2026-10", kontekst=kontekst)
+    assert blad.value.kod == "jpk.brak_numeru_ksef"
+    assert "FV/2026/62" in str(blad.value)
+
+
+def test_brama_v7k_odmawia_za_miesiac_zaplaty_w_trzecim_miesiacu_kwartalu(tmp_path, conn, kontekst):
+    """V7K za IV kwartał 2026 (deklaracja z października). Sprzedaż kasowa 05.08.2026, zapłata 10.10.2026: w pliku
+    kwartalnym wchodzi z października, czyli z ostatniego miesiąca kwartału, który niesie deklarację. Brama dla V7K
+    ma patrzeć na miesiące pliku, więc odmawia, a plik nie powstaje."""
+    cfg = _cfg(tmp_path)
+    _przygotuj_kpir(conn)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    faktura = _sprzedaz_wyslana_bez_numeru(conn, numer="FV/2026/63", data="2026-08-05")
+    _metoda_kasowa_sprzedazy(conn, faktura, zaplata="2026-10-10")
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-08", Decimal("0"))
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_jpk.generuj_v7k(cfg, conn, "2026-10", kontekst=kontekst)
+    assert blad.value.kod == "jpk.brak_numeru_ksef"
+    assert "FV/2026/63" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7k_deklaracja").fetchone()[0] == 0
+
+
+def test_wysylka_v7k_odmawia_przed_wierszem_proby_gdy_plik_niesie_fakture_bez_numeru(tmp_path, conn, kontekst):
+    """Droga wysyłki: sprzedaż kasowa z zapłatą w październiku wchodzi do deklaracji za październik. Wysyłka V7K za
+    październik odmawia kodem bramy przed wierszem `proba_wysylki_jpk_v7k` i przed żądaniem do bramki."""
+    cfg = _cfg(tmp_path)
+    _przygotuj_kpir(conn)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    faktura = _sprzedaz_wyslana_bez_numeru(conn, numer="FV/2026/64", data="2026-08-05")
+    _metoda_kasowa_sprzedazy(conn, faktura, zaplata="2026-10-10")
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-08", Decimal("0"))
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
+    zadania: list[httpx.Request] = []
+
+    def _liczy_zadania(request: httpx.Request) -> httpx.Response:
+        zadania.append(request)
+        raise AssertionError(f"żądanie nie powinno dojść do bramki: {request.url}")
+
+    with httpx.Client(transport=httpx.MockTransport(_liczy_zadania)) as client:
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_jpk.wyslij_v7k_i_zapisz(cfg, conn, "2026-10", srodowisko="test", client=client, kontekst=kontekst)
+
+    assert blad.value.kod == "jpk.brak_numeru_ksef"
+    assert "FV/2026/64" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_jpk_v7k").fetchone()[0] == 0
+    assert zadania == []
+
+
+def test_brama_nie_blokuje_sprzedazy_z_numerem_ksef(tmp_path, conn, kontekst):
+    """Kontrola w drugą stronę: faktura przyjęta z numerem KSeF i wierszem rejestru nie blokuje pliku za jej miesiąc."""
+    cfg = _cfg(tmp_path)
+    _przygotuj_kpir(conn)
+    faktura = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/65", status="przyjeta", data="2026-08-05")
+    _ksieguj_sprzedaz(conn, faktura, data=date(2026, 8, 5), netto="1000.00")
+    rv.zasilanie_sprzedaz(conn, faktura)
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-08", Decimal("0"))
+
+    assert uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst) is not None
