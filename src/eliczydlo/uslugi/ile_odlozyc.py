@@ -58,6 +58,7 @@ from eliczydlo.podatki import zaliczki_sposob
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
@@ -549,6 +550,8 @@ def _pit_i_zdrowotna_miesiaca(
         if blad.kod != "podatki.brak_profilu":
             raise
         return Skladnik.nieznana(str(blad)), Skladnik.nieznana(str(blad)), False
+    if _forma_ryczalt(cfg, conn, okres):
+        return _pit_i_skladka_ryczaltu(cfg, conn, okres)
     try:
         wynik = uslugi_podatki.dane_zaliczki(cfg, conn, okres).wynik
     except (PodatkiError, NieprawidloweDaneError) as blad:
@@ -569,6 +572,56 @@ def _pit_i_zdrowotna_miesiaca(
     else:
         pit = Skladnik.kwota_z(wynik.zaliczka_biezaca)
     return pit, Skladnik.kwota_z(wynik.skladka_zdrowotna), kwartalna
+
+
+def _forma_ryczalt(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy profil okresu to ryczałt. Wtedy PIT i składka idą z tych samych funkcji co Płatności, a nie z silnika
+    zaliczki PIT, który ryczałtu nie liczy."""
+    profil = podatki_profil.na_dzien_albo_brak(
+        conn, podatki_profil.dzien_profilu_w_okresie(okres, cfg.data_rozpoczecia)
+    )
+    return profil is not None and profil.forma_opodatkowania == "ryczalt"
+
+
+def _pit_i_skladka_ryczaltu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
+) -> tuple[Skladnik, Skladnik, bool]:
+    """Rezerwa ryczałtowca: zaliczka PIT-28 i składka zdrowotna z tych samych funkcji co zakładka Płatności
+    (`uslugi.rozliczenie.zaliczka_ryczaltu`, `skladka_zdrowotna_jdg`), więc kwoty się nie rozjadą. W miesiącu 1 i 2
+    kwartału zaliczki nie ma (`None`): PIT jest „nieznana” ze zdaniem o płatności kwartalnej."""
+    zaliczka = uslugi_rozliczenie.zaliczka_ryczaltu(cfg, conn, okres, termin="", odbiorca="", rachunek="")
+    if zaliczka is None:
+        miesiac = _MIESIAC_PLATNOSCI_KWARTALU[((int(okres[5:7]) - 1) // 3 + 1) * 3]
+        pit = Skladnik.nieznana(_POWOD_KWARTALNEJ_ZALICZKI_PIT.format(miesiac=miesiac))
+        kwartalna = True
+    elif zaliczka.kwota is None:
+        pit = Skladnik.nieznana(zaliczka.powod_braku_kwoty)
+        kwartalna = zaliczka.kwartalna
+    else:
+        pit = Skladnik.kwota_z(zaliczka.kwota)
+        kwartalna = zaliczka.kwartalna
+    # Dzień jak w karcie Wyliczeń ryczałtu: składka z ewidencji ryczałtu liczy się za miesiąc, nie za dzień odczytu.
+    skladka_kwota, powod = uslugi_rozliczenie.skladka_zdrowotna_jdg(
+        cfg, conn, okres, _ostatni_dzien(okres), None, ""
+    )
+    skladka = Skladnik.nieznana(powod) if skladka_kwota is None else Skladnik.kwota_z(skladka_kwota)
+    return pit, skladka, kwartalna
+
+
+def _skladka_ryczaltu_zestawienia(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, do_m: int) -> Skladnik:
+    """Składka zdrowotna ryczałtowca w zestawieniu: suma miesięcy z tej samej funkcji co Płatności. Odmowa miesiąca
+    czyni cały wiersz „nieznaną”. Po końcu działalności składki za miesiąc nie ma (zero), tak jak w `_skladka_miesiaca`."""
+    suma = Decimal("0")
+    for okres in _miesiace_zakresu(cfg, conn, rok, do_m):
+        if zakonczenie_przed_okresem(cfg, conn, okres) is not None:
+            continue
+        kwota, powod = uslugi_rozliczenie.skladka_zdrowotna_jdg(
+            cfg, conn, okres, _ostatni_dzien(okres), None, ""
+        )
+        if kwota is None:
+            return Skladnik.nieznana(f"{powod} (przy liczeniu miesiąca {okres})")
+        suma += kwota
+    return Skladnik.kwota_z(suma)
 
 
 def sprawdz_okres(okres: str) -> None:
@@ -1111,18 +1164,20 @@ def zestawienie_roczne(
         pit_nalezne = Skladnik.nie_dotyczy(powod_fizyczna)
         zdrowotna_nalezne = Skladnik.nie_dotyczy(powod_fizyczna)
     else:
-        zaliczki = {
-            okres: _zaliczka_miesiaca_albo_odmowa(cfg, conn, okres)
-            for okres in _miesiace_zakresu(cfg, conn, rok, do_m)
-        }
         ryczalt = _ryczalt_nalezny(cfg, conn, rok, do_m)
         if ryczalt is None:
+            zaliczki = {
+                okres: _zaliczka_miesiaca_albo_odmowa(cfg, conn, okres)
+                for okres in _miesiace_zakresu(cfg, conn, rok, do_m)
+            }
             pit_nalezne = _suma_pit_i_zdrowotnej(zaliczki, lambda _okres, wynik: _pit_miesiaca(wynik))
+            zdrowotna_nalezne = _suma_pit_i_zdrowotnej(
+                zaliczki, lambda okres, wynik: _skladka_miesiaca(cfg, conn, okres, wynik)
+            )
         else:
+            # Ryczałt: PIT z `_ryczalt_nalezny`, składka z tej samej funkcji co Płatności; silnik zaliczki PIT nie idzie.
             pit_nalezne, rodzaj_pit = ryczalt, wplaty.RODZAJ_ZALICZKA_RYCZALTU
-        zdrowotna_nalezne = _suma_pit_i_zdrowotnej(
-            zaliczki, lambda okres, wynik: _skladka_miesiaca(cfg, conn, okres, wynik)
-        )
+            zdrowotna_nalezne = _skladka_ryczaltu_zestawienia(cfg, conn, rok, do_m)
     pit_wplacone = wplaty.suma_zaplacona_za_okresy_do(
         conn, rodzaj=rodzaj_pit, rok=rok, do_miesiaca=f"{rok}-12"
     )

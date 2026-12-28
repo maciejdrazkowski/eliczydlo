@@ -1908,13 +1908,13 @@ def _stan_kroku_wyliczen_vat(cfg: Konfiguracja, conn: sqlite3.Connection, okres:
 
 
 def _stan_kroku_wyliczen_ryczaltu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> tuple[Status, str]:
-    """Krok 4 ryczałtu: zaliczka z `_zaliczka_ryczaltu_kroku6` (w miesiącu 1 i 2 kwartału brak zobowiązania), składka z
-    `_skladka_zdrowotna_jdg` i VAT z `_kwoty_vat_albo_powod`. Odmowa któregokolwiek składnika to "Zablokowane" z powodem,
+    """Krok 4 ryczałtu: zaliczka z `zaliczka_ryczaltu` (w miesiącu 1 i 2 kwartału brak zobowiązania), składka z
+    `skladka_zdrowotna_jdg` i VAT z `_kwoty_vat_albo_powod`. Odmowa któregokolwiek składnika to "Zablokowane" z powodem,
     inaczej "Zakończone". PIT-36L ryczałtowca nie istnieje, więc tej gałęzi nie pyta o `dane_zaliczki`."""
-    zaliczka = _zaliczka_ryczaltu_kroku6(cfg, conn, okres, termin="", odbiorca="", rachunek="")
+    zaliczka = zaliczka_ryczaltu(cfg, conn, okres, termin="", odbiorca="", rachunek="")
     if zaliczka is not None and zaliczka.kwota is None:
         return "Zablokowane", zaliczka.powod_braku_kwoty
-    skladka, powod_skladki = _skladka_zdrowotna_jdg(cfg, conn, okres, _dzis(), None, "")
+    skladka, powod_skladki = skladka_zdrowotna_jdg(cfg, conn, okres, _dzis(), None, "")
     if skladka is None:
         return "Zablokowane", powod_skladki
     kwota_vat, _, _, zastrzezenie = _kwoty_vat_albo_powod(conn, cfg, okres)
@@ -3330,11 +3330,11 @@ def _wyliczenia_miesiaca_z_bazy(cfg: Konfiguracja, conn: sqlite3.Connection, okr
 
 def _wyliczenia_miesiaca_ryczaltu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> WyliczeniaMiesiaca:
     """Karta Wyliczeń ryczałtowca: zaliczka PIT-28, składka zdrowotna i VAT. Kwoty te same co w Płatnościach
-    (`_zaliczka_ryczaltu_kroku6`, `_skladka_zdrowotna_jdg`), więc ekrany się nie rozjadą. W miesiącu bez zaliczki
+    (`zaliczka_ryczaltu`, `skladka_zdrowotna_jdg`), więc ekrany się nie rozjadą. W miesiącu bez zaliczki
     kwartalnej karta zaliczki nie występuje, a zdanie o niej idzie do `nie_dotyczy`. Odmowa składnika to karta z
     myślnikiem i powodem, a suma jest nieznana."""
-    zaliczka = _zaliczka_ryczaltu_kroku6(cfg, conn, okres, termin="", odbiorca="", rachunek="")
-    skladka, powod_skladki = _skladka_zdrowotna_jdg(cfg, conn, okres, _dzis(), None, "")
+    zaliczka = zaliczka_ryczaltu(cfg, conn, okres, termin="", odbiorca="", rachunek="")
+    skladka, powod_skladki = skladka_zdrowotna_jdg(cfg, conn, okres, _dzis(), None, "")
     kwoty_vat = _kwoty_vat_albo_powod(conn, cfg, okres)
 
     pozycje: list[PozycjaWyliczenia] = []
@@ -5094,7 +5094,7 @@ def _wplacono_zaliczke_ryczaltu(conn: sqlite3.Connection, okres: str) -> Decimal
     )
 
 
-def _zaliczka_ryczaltu_kroku6(
+def zaliczka_ryczaltu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     okres: str,
@@ -5208,7 +5208,7 @@ def _zdanie_po_zakonczeniu(
     return (tekst_po_zakonczeniu(koniec, okres),)
 
 
-def _skladka_zdrowotna_jdg(
+def skladka_zdrowotna_jdg(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     okres: str,
@@ -5264,7 +5264,7 @@ def _platnosci_miesiaca_jdg(
     `_z_platnikiem` w `platnosci_miesiaca`, tu ich nie ma.
 
     Odmowa wyliczenia PIT (`_dane_pit_lub_powod`) zostaje przy pozycji PIT-36L. Składka zdrowotna
-    płatnika bierze kwotę z DRA (`_skladka_zdrowotna_jdg`), więc odmowa PIT jej nie zabiera. VAT liczy się
+    płatnika bierze kwotę z DRA (`skladka_zdrowotna_jdg`), więc odmowa PIT jej nie zabiera. VAT liczy się
     z rejestru i profilu, więc nie przepada razem z PIT."""
     rok = int(okres[:4])
     miesiac = int(okres[5:7])
@@ -5342,7 +5342,7 @@ def _platnosci_miesiaca_jdg(
             wplacono=wplacono_pit,
         )
     elif ryczalt:
-        pit = _zaliczka_ryczaltu_kroku6(
+        pit = zaliczka_ryczaltu(
             cfg, conn, okres, termin=termin_pit_zus, odbiorca=odbiorca_urzedu, rachunek=mikrorachunek
         )
     elif wynik is None:
@@ -5369,7 +5369,7 @@ def _platnosci_miesiaca_jdg(
         conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok
     ).get(okres, Decimal("0"))
     if koniec_dzialalnosci is None:
-        skladka_kwota, powod_skladki = _skladka_zdrowotna_jdg(
+        skladka_kwota, powod_skladki = skladka_zdrowotna_jdg(
             cfg,
             conn,
             okres,
