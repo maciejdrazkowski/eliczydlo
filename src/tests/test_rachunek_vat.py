@@ -15,6 +15,7 @@ import pytest
 
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.__main__ import main
+from eliczydlo.bank import rachunki as bank_rachunki
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -139,6 +140,49 @@ def _wniosek(conn, cfg, kontekst, *, kwota: str = "5000", data: str = "2027-01-1
         kwota=kwota,
         data_zlozenia=data,
     )
+
+
+def test_wniosek_z_rachunkiem_vat_rownym_domyslnemu_albo_docelowemu_odmawia(conn, cfg, kontekst):
+    """Pola zamienione miejscami: jako rachunek VAT podano domyślny rachunek własny firmy (ten, którym płaci i na
+    który przyjmuje), a także ten sam numer w obu polach. Odmowa przed zapisem, zero wierszy. Przed zmianą wniosek
+    się zapisywał, więc `pytest.raises` nie widział wyjątku."""
+    bank_rachunki.wstaw_rachunek(
+        conn,
+        wlasciciel_typ="wlasny",
+        wlasciciel_nip=NIP_TESTOWY,
+        wlasciciel_nazwa="Testowa",
+        iban=RACHUNEK_ROZLICZENIOWY,
+        nazwa_banku="mBank",
+        waluta="PLN",
+        zrodlo="recznie",
+        domyslny=True,
+    )
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as domyslny:
+        ur.dodaj_wniosek(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            rachunek_vat=RACHUNEK_ROZLICZENIOWY,
+            rachunek_docelowy=RACHUNEK_VAT,
+            kwota="5000",
+            data_zlozenia="2027-01-15",
+        )
+    assert domyslny.value.kod == "rachunek_vat.rachunek"
+
+    with pytest.raises(NieprawidloweDaneError) as ten_sam:
+        ur.dodaj_wniosek(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            rachunek_vat=RACHUNEK_VAT,
+            rachunek_docelowy=RACHUNEK_VAT,
+            kwota="5000",
+            data_zlozenia="2027-01-15",
+        )
+    assert ten_sam.value.kod == "rachunek_vat.rachunek"
+    assert conn.execute("SELECT COUNT(*) FROM wniosek_rachunek_vat").fetchone()[0] == 0
 
 
 def test_usun_wniosek_po_terminie_zdejmuje_pozycje_i_wraca_konto_130(conn, cfg, kontekst):
