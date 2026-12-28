@@ -31,6 +31,7 @@ import pytest
 
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury.model import podsumuj_pozycje
+from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.klienci import formularze_faktury, polecenia
 from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import wyslij as ksef_wyslij
@@ -1230,6 +1231,9 @@ def test_zastepcza_z_formularza_przechodzi_przez_kolejke_worker_i_v7m_za_maj(
     from eliczydlo.uslugi import jpk as uslugi_jpk
 
     oznacz_profil_vat(baza_ksiegowa)
+    # Bez deklaracji za kwiecień program nie zna nadwyżki do przeniesienia (P_39) za maj. Zero to kwota podana
+    # wprost, tak samo jak w pozostałych testach V7M.
+    jpk_dane.zapisz_nadwyzke_otwarcia(baza_ksiegowa, "2026-04", Decimal("0.00"))
     polecenia.zapisz_remanent_poczatkowy(
         ustawienia.cfg, baza_ksiegowa, 2026, date(2026, 1, 1), Decimal("0.00"),
         pozycje=[], kontekst=kontekst_testowy(),
