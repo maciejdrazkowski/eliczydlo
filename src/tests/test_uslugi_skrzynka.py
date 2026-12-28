@@ -1299,7 +1299,7 @@ def test_udane_powtorzenie_zdejmuje_nieudana_operacje_z_kolejki(cfg: Konfiguracj
     assert skrzynka._pozycje_nieudanych(conn) == ()
 
 
-def test_certyfikat_offline_wygasa_osobna_pozycja(cfg: Konfiguracja, tmp_path: Path, monkeypatch):
+def test_certyfikat_offline_wygasa_osobna_pozycja(cfg: Konfiguracja, conn, tmp_path: Path, monkeypatch):
     """Uwierzytelniający wygasa 29.08.2027, poza oknem 30 dni: pozycji nie ma. Offline (KOD II) wygasa
     1.09.2026, a dziś 29.08.2026: 3 dni, więc pozycja „Wysoki” z terminem 1.09.2026 i poleceniem
     wniosku offline."""
@@ -1314,10 +1314,11 @@ def test_certyfikat_offline_wygasa_osobna_pozycja(cfg: Konfiguracja, tmp_path: P
             certyfikat_wygasa_tekst="2027-08-29",
             certyfikat_srodowisko="test",
             offline_wygasa_tekst="2026-09-01",
+            niesprawdzono_w_procesie=False,
         ),
     )
 
-    (pozycja,) = skrzynka._pozycje_certyfikatu_ksef(cfg_ksef, DZISIAJ)
+    (pozycja,) = skrzynka._pozycje_certyfikatu_ksef(cfg_ksef, conn, DZISIAJ)
 
     assert pozycja.identyfikator == "certyfikat-ksef-offline:test"
     assert pozycja.waga == "Wysoki"
@@ -1471,7 +1472,7 @@ def test_config_bez_ksef_nie_ma_pozycji_certyfikatu(tmp_path):
     """Config bez `[ksef]` oznacza program bez KSeF: odmowa właściwości zamienia się w brak pozycji, jak przed zmianą."""
     cfg = Konfiguracja(katalog_glowny=tmp_path, dane_surowe={})
 
-    assert skrzynka._pozycje_certyfikatu_ksef(cfg, date(2026, 12, 23)) == ()
+    assert skrzynka._pozycje_certyfikatu_ksef(cfg, None, date(2026, 12, 23)) == ()
 
 
 def test_miesiac_liczony_raz_na_skrzynke_i_tak_samo_bez_pamieci(cfg, conn, monkeypatch):
