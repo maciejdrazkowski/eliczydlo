@@ -128,7 +128,8 @@ def test_koszt_kpir_ma_vat_po_kursie_vat_a_netto_po_kursie_pit(conn, cfg):
     )
 
     uslugi_kpir.zaksieguj_zakup_i_eksportuj(
-        cfg, conn, fid, kontekst=kontekst_testowy("zakup EUR"), miesiac="2026-09", odliczenie="brak"
+        cfg, conn, fid, kontekst=kontekst_testowy("zakup EUR"), miesiac="2026-09", kolumna_kosztu="15",
+        odliczenie="brak"
     )
 
     koszt = conn.execute(
@@ -148,7 +149,8 @@ def test_koszt_kpir_przy_roznych_dniach_bierze_kurs_vat_dla_vat(conn, cfg):
     )
 
     uslugi_kpir.zaksieguj_zakup_i_eksportuj(
-        cfg, conn, fid, kontekst=kontekst_testowy("zakup EUR"), miesiac="2026-09", odliczenie="brak"
+        cfg, conn, fid, kontekst=kontekst_testowy("zakup EUR"), miesiac="2026-09", kolumna_kosztu="15",
+        odliczenie="brak"
     )
 
     koszt = conn.execute(
@@ -225,7 +227,7 @@ def test_skrzynka_srodka_z_zakupu_w_eur_pokazuje_zlote(conn, cfg):
     )
     uslugi_kpir.zaksieguj_zakup_i_eksportuj(
         cfg, conn, fid, kontekst=kontekst_testowy("zakup EUR"), miesiac="2026-09",
-        odliczenie="brak", srodek_trwaly=True,
+        kolumna_kosztu="15", odliczenie="brak", srodek_trwaly=True,
     )
 
     skrzynka = uslugi_kpir.zakupy_bez_przyjetego_srodka(conn)
