@@ -38,6 +38,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki.momenty import okres_miesieczny
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import srodki_trwale
 from eliczydlo.rejestr_vat import raport_kasy, towar_art17, wewnetrzny
 from eliczydlo.rejestr_vat.model import jpk_zlozony_za_okres
 from eliczydlo.uslugi import bank as uslugi_bank
@@ -898,15 +899,18 @@ def _rozepnij_zaplaty(
         ).fetchall()
     )
     roznice = conn.execute(
-        "SELECT id, pozycja_id, kpir_wpis_id, data_platnosci FROM roznica_kursowa WHERE faktura_zakupu_id = ? "
-        "ORDER BY id",
+        "SELECT r.id, r.pozycja_id, r.kpir_wpis_id, w.data_zdarzenia, r.korekta_srodka, r.korekta_srodka_id "
+        "FROM roznica_kursowa AS r LEFT JOIN kpir_wpis AS w ON w.id = r.kpir_wpis_id "
+        "WHERE r.faktura_zakupu_id = ? ORDER BY r.id",
         (faktura_zakupu_id,),
     ).fetchall()
+    # Storno idzie w miesiącu późniejszej z dat: wycofania albo wpisu KPiR. Wpis zakupu zapłaconego przed fakturą
+    # idzie z datą faktury (`_data_wpisu`), więc datą wpisu jest data zdarzenia wpisu, a nie zapłaty.
     # Daty storn liczymy i sprawdzamy przed pierwszym zapisem, żeby zamknięty miesiąc odmówił całej operacji,
     # a nie zostawił część storn w KPiR.
     dni_storn = {
-        roznica_id: max(dzien, date.fromisoformat(data_platnosci))
-        for roznica_id, _, wpis_id, data_platnosci in roznice
+        roznica_id: max(dzien, date.fromisoformat(data_wpisu))
+        for roznica_id, _, wpis_id, data_wpisu, _, _ in roznice
         if wpis_id is not None
     }
     for dzien_storna in dni_storn.values():
@@ -918,7 +922,7 @@ def _rozepnij_zaplaty(
                 kod="kpir.miesiac_zamkniety",
             )
     daty_storn: list[date] = []
-    for roznica_id, pozycja_id, wpis_id, _ in roznice:
+    for roznica_id, pozycja_id, wpis_id, _, korekta, srodek_id in roznice:
         if wpis_id is not None:
             dzien_storna = dni_storn[roznica_id]
             kol10, kol15 = conn.execute(
@@ -937,6 +941,9 @@ def _rozepnij_zaplaty(
                 koszt=Decimal(kol15),
             )
             daty_storn.append(dzien_storna)
+        # Korekta wartości środka schodzi o kwotę zapisaną w wierszu, nie o ponownie policzoną różnicę.
+        if srodek_id is not None:
+            srodki_trwale.zdejmij_korekte_roznicy_kursowej(conn, srodek_id=srodek_id, kwota=Decimal(korekta))
         # Wiersz różnicy ma unikatowe `pozycja_id`, więc zostaje usunięty, a nie zostawiony przy nierozliczonej pozycji.
         conn.execute("DELETE FROM roznica_kursowa WHERE id = ?", (roznica_id,))
         dziennik.zapisz(

@@ -169,7 +169,6 @@ _TYLKO_OKNO: dict[Klucz, str] = {
     ),
     ("eliczydlo.uslugi.ksiegi", "pola_podpisu"): _POLA_FORMULARZA,
     ("eliczydlo.uslugi.ksiegi", "pola_tekstow"): _POLA_FORMULARZA,
-    ("eliczydlo.uslugi.podatki", "pola_danych_pit36"): _POLA_FORMULARZA,
     ("eliczydlo.uslugi.backup", "powod_wysylki_plikow"): (
         "odczyt powodu odmowy wysyłki plików dla strony (zamiast formularza); tylko odczyt. "
         "CLI `backup pliki` dostaje ten sam powód jako odmowę `wyslij_pliki` przed połączeniem, "

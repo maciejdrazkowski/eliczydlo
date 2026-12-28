@@ -1,36 +1,33 @@
-"""Ustawienia: odczyt danych firmy z `config.toml` i przygotowanie ich
-zmiany dla ekranu „Centrum systemu > Ustawienia firmy".
+"""Ustawienia: odczyt danych firmy z `config.toml` i zapis zmienionych pól
+dla ekranu „Centrum systemu > Ustawienia firmy", strony i CLI.
 
-## Dlaczego `zapisz_dane_firmy` NIE zapisuje `config.toml`
+## Jak zapisywany jest `config.toml`
 
-Jest na to istniejący precedens w tym repo:
-`core.sekrety.zaszyfruj_haslo_p12` CELOWO nie zapisuje
-`secrets.toml` — plik należy do właściciela, bywa edytowany ręcznie i
-zawiera kilkadziesiąt linii komentarzy będących dokumentacją decyzji;
-nadpisanie go automatycznie znaczyłoby, że awaria w połowie zapisu kasuje
-cudze wpisy. `config.toml` jest tym samym rodzajem pliku z tego samego
-powodu (ten sam brak `os.replace` + zachowania komentarzy w
-`core.config`, które dziś ma wyłącznie `wczytaj`). Ta funkcja stosuje
-więc dokładnie ten sam wzorzec: waliduje zmianę (m.in. przeciw
-zamkniętemu miesiącowi), zostawia ślad w dzienniku zdarzeń i zwraca
-gotowy tekst do ręcznego wklejenia — nigdy nie dotyka pliku na dysku.
+`zapisz_dane_firmy` zapisuje pola z białej listy `core.config_zapis.POLA_EDYTOWALNE`
+do pliku konfiguracji tego procesu (tomlkit: komentarze i układ zostają). Zapis idzie
+w jednej transakcji z wpisem w dzienniku zdarzeń: gdy zatwierdzenie transakcji się
+nie uda, poprzednia treść pliku wraca (`transakcja.po_wycofaniu`). Plik, który zmienił
+się po otwarciu ekranu, nie zostaje nadpisany: ekran podaje skrót pliku, z którym
+pracował, i zapis odmawia przy innym skrócie.
 
-Rozszerzenie tego wzorca o bezpieczną podmianę pliku (zapis obok +
-`os.replace`, z zachowaniem komentarzy) jest w kontrakcie jawnie nazwane
-ogram nie
-nadpisuje `config.toml` samodzielnie."""
+Wzorzec ze `core.sekrety` (program nie zapisuje `secrets.toml`) dotyczy innego pliku:
+sekrety zostają do ręcznej edycji, a pola firmy zapisuje sam program."""
 
 from __future__ import annotations
 
 import sqlite3
+import stat
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
+from typing import Any
 
 from eliczydlo.bledy import UstawieniaError
-from eliczydlo.core import dziennik
+from eliczydlo.core import config_zapis, dziennik, zegar
+from eliczydlo.core import transakcja as tx
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.transakcja import transakcja
+from eliczydlo.core.pliki import zapisz_atomowo
 from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety
 from eliczydlo.podatki import urzedy as podatki_urzedy
 from eliczydlo.uslugi.wejscie import operacja
@@ -41,6 +38,7 @@ __all__ = [
     "WynikZapisu",
     "dane_firmy",
     "zapisz_dane_firmy",
+    "zapisz_pola_configu",
     "ostrzezenie_zmiany_srodowiska",
     "zmien_srodowisko_ksef",
     "zapisz_srodowisko_jednorazowe",
@@ -53,14 +51,13 @@ _SRODOWISKA_KSEF = ("test", "prod")
 
 @dataclass(frozen=True)
 class DaneFirmy:
-    """Dane rejestrowe firmy z `config.toml`, sformatowane w jednym
-    miejscu („Brakujące funkcje warstwy usług": „żeby
-    ekran nie sięgał do `dane_surowe[...]` po kluczach — dziś robią to
-    trzy miejsca w kodzie, każde osobno").
+    """Dane rejestrowe firmy z `config.toml`, sformatowane w jednym miejscu.
 
     Pole puste w `config.toml` wraca jako `""`, NIGDY jako wartość
-    zastępcza — ekran ma z tego złożyć „Nie ustawiono w config.toml"
-   ."""
+    zastępcza — ekran ma z tego złożyć „Nie ustawiono w config.toml".
+
+    `skrot_configu` to skrót pliku w chwili odczytu. Zapis z tym skrótem
+    odmawia, gdy plik zmienił się od tej chwili."""
 
     nazwa: str
     nip: str
@@ -71,6 +68,7 @@ class DaneFirmy:
     email: str
     data_rozpoczecia_tekst: str
     pkd: str
+    skrot_configu: str
 
 
 def _tekst(wartosc: object) -> str:
@@ -91,24 +89,22 @@ def klucz_emaila(cfg: Konfiguracja) -> str:
     return "podatnik.email" if cfg.forma_prawna == "jdg" else "spolka.email"
 
 
-def _email_kontaktowy(cfg: Konfiguracja, firma: dict[str, str]) -> object:
-    """E-mail z sekcji zależnej od formy (odczyt, bez odmowy): brak formy albo formy spoza mapy to pusty napis."""
+def _email_kontaktowy(firma: dict[str, Any], dane: dict[str, Any]) -> object:
+    """E-mail z sekcji zależnej od formy. Brak formy albo formy spoza mapy to pusty napis."""
     sekcja = _SEKCJA_EMAILA.get(firma.get("forma_prawna", ""))
-    return "" if sekcja is None else cfg.dane_surowe.get(sekcja, {}).get("email", "")
+    return "" if sekcja is None else dane.get(sekcja, {}).get("email", "")
 
 
 def dane_firmy(cfg: Konfiguracja) -> DaneFirmy:
-    """Czysty odczyt `config.toml` — nie potrzebuje `conn` ani
-    `kontekst`, bo nic nie mutuje i nic nie czyta z bazy. Czyta z
-    `dane_surowe` wprost (nie przez właściwości `Konfiguracja`, które dla
-    pól obowiązkowych w innych miejscach programu — np.
-    `kod_urzedu_skarbowego`, `podatnik_email` — CELOWO rzucają
-    `KonfiguracjaError` na pustej wartości: to zachowanie jest właściwe
-    tam, gdzie brak ma zablokować konkretną operację, a niewłaściwe tu,
-    gdzie ekran ma pokazać pole jako puste, nie wywrócić się)."""
-    firma = cfg.dane_surowe.get("firma", {})
-    dzialalnosc = cfg.dane_surowe.get("dzialalnosc", {})
-    jpk = cfg.dane_surowe.get("jpk", {})
+    """Dane firmy z `config.toml`. Wartości i skrót pochodzą z JEDNEGO odczytu pliku, więc formularz
+    pokazuje to, co jest w pliku, a zapis z tym skrótem odmawia, gdy plik zmienił się potem.
+
+    Pole puste albo nieobecne wraca jako pusty tekst, nigdy jako wartość zastępcza. Funkcja czyta
+    plik, nie bazę. Kod PKD (Skrzynka, potwierdzenie) bierze `zdarzenia_podmiotu.kod_pkd`."""
+    dane, skrot = config_zapis.wczytaj_z_skrotem(cfg.plik_config)
+    firma = dane.get("firma", {})
+    dzialalnosc = dane.get("dzialalnosc", {})
+    jpk = dane.get("jpk", {})
 
     # `Konfiguracja.data_rozpoczecia` przyjmuje też napis RRRR-MM-DD (np. w cudzysłowie w TOML); ekran ma przyjąć tę samą
     # wartość, a nie pokazywać pustego pola. Niepoprawna wartość nadal daje pusty tekst, bo to odczyt, nie odmowa.
@@ -118,25 +114,19 @@ def dane_firmy(cfg: Konfiguracja) -> DaneFirmy:
             data_rozpoczecia = date.fromisoformat(data_rozpoczecia.strip())
         except ValueError:
             data_rozpoczecia = None
-    data_rozpoczecia_tekst = (
-        data_rozpoczecia.isoformat() if isinstance(data_rozpoczecia, date) else ""
-    )
+    data_rozpoczecia_tekst = data_rozpoczecia.isoformat() if isinstance(data_rozpoczecia, date) else ""
 
     return DaneFirmy(
         nazwa=_tekst(firma.get("nazwa", "")),
         nip=_tekst(firma.get("nip", "")),
         regon=_tekst(firma.get("regon", "")),
         adres=_tekst(firma.get("adres", "")),
-        #: klucz nieobecny w `config.toml` to NIEWIEDZA, nie
-        # "niezarejestrowany" — te dwa fakty są różne (jeden mówi "nie
-        # wiem", drugi mówi "wiem, że nie"), a wartość zastępcza tu
-        # przez rok cicho zamieniała pierwsze w drugie, wbrew
-        # docstringowi tej funkcji ("NIGDY jako wartość zastępcza").
         status_vat=_tekst(dzialalnosc.get("status_vat", "")),
         kod_urzedu_skarbowego=_tekst(jpk.get("kod_urzedu_skarbowego", "")),
-        email=_tekst(_email_kontaktowy(cfg, firma)),
+        email=_tekst(_email_kontaktowy(firma, dane)),
         data_rozpoczecia_tekst=data_rozpoczecia_tekst,
         pkd=_tekst(firma.get("pkd", "")),
+        skrot_configu=skrot,
     )
 
 
@@ -154,50 +144,22 @@ class ZmianaUstawienia:
 
 @dataclass(frozen=True)
 class WynikZapisu:
-    """Wynik `zapisz_dane_firmy`. Program
-    NIGDY nie zapisuje `config.toml` sam (patrz docstring modułu), więc
-    `do_recznego_wklejenia` jest zawsze wypełnione, a plik na
-    `sciezka_pliku` zostaje nietknięty."""
+    """Wynik `zapisz_dane_firmy`: zastosowane zmiany, plik, który zapisano,
+    i skrót jego nowej treści (następny zapis z ekranu podaje właśnie ten skrót)."""
 
     zastosowane: tuple[ZmianaUstawienia, ...]
     sciezka_pliku: str
-    do_recznego_wklejenia: str
+    nowy_skrot: str
 
 
-def _wpis_do_wklejenia(zmiany: tuple[ZmianaUstawienia, ...]) -> str:
-    """Buduje tekst gotowy do wklejenia do `config.toml`, pogrupowany wg
-    sekcji z `klucz` (`"sekcja.pole"`) — ten sam kształt co ręczny wpis
-    `core.sekrety.zaszyfruj_haslo_p12` do `secrets.toml`, tylko dla
-    wielu pól naraz."""
-    _sprawdz_zmiany_do_wklejenia(zmiany)
-    sekcje: dict[str, list[str]] = {}
-    for zmiana in zmiany:
-        if "." in zmiana.klucz:
-            sekcja, pole = zmiana.klucz.split(".", 1)
-        else:
-            sekcja, pole = "", zmiana.klucz
-        sekcje.setdefault(sekcja, []).append(f'{pole} = "{zmiana.na_wartosc}"')
+def _sprawdz_zmiany(zmiany: tuple[ZmianaUstawienia, ...]) -> None:
+    """Odmawia zmiany, której wartość mogłaby wpisać do `config.toml` coś
+    więcej, niż właściciel zamierzał, albo której klucz nie ma postaci
+    `sekcja.pole`. Pusta wartość jest dozwolona tylko dla kodu urzędu
+    skarbowego: to wyczyszczenie pola, a odmowę pustego kodu zgłasza miejsce,
+    które kod używa (`Konfiguracja.kod_urzedu_skarbowego`).
 
-    linie: list[str] = []
-    for sekcja, wpisy in sekcje.items():
-        if sekcja:
-            linie.append(f"[{sekcja}]")
-        linie.extend(wpisy)
-    return "\n".join(linie)
-
-
-def _sprawdz_zmiany_do_wklejenia(zmiany: tuple[ZmianaUstawienia, ...]) -> None:
-    """Odmawia zmiany, której tekst do wklejenia mógłby dopisać do
-    `config.toml` coś więcej, niż właściciel zamierzał.
-
-    Wynik `zapisz_dane_firmy` właściciel wkleja do pliku RĘCZNIE i bez
-    czytania linijka po linijce. Wartość z cudzysłowem albo nową linią
-    (obcy klucz `[backup] rclone_exe` dopisany za wartością) skończyłaby
-    się wklejonym obcym kluczem (np. programem, który uruchomi worker z
-    poświadczeniami KSeF).
-    Odmowa jest lepsza niż ucieczka: tekst ma być wklejany bez namysłu, więc
-    nie może zawierać niczego, co wymagałoby ucieczki. Odmowa nazywa pole
-    (reguła 5)."""
+    Odmowa nazywa pole (reguła 5)."""
     for zmiana in zmiany:
         czesci = zmiana.klucz.split(".")
         if not (1 <= len(czesci) <= 2) or not all(
@@ -205,6 +167,11 @@ def _sprawdz_zmiany_do_wklejenia(zmiany: tuple[ZmianaUstawienia, ...]) -> None:
         ):
             raise UstawieniaError(
                 f"Klucz {zmiana.klucz!r} nie ma postaci `sekcja.pole` (litery, cyfry, podkreślenie).", kod="ustawienia.klucz"
+            )
+        if zmiana.na_wartosc == "" and zmiana.klucz != _KLUCZ_KODU_URZEDU:
+            raise UstawieniaError(
+                f"Pole {zmiana.klucz} nie może być puste. Program nie zapisuje pustej wartości.",
+                kod="ustawienia.pusta_wartosc",
             )
         niedozwolone = [
             znak
@@ -214,8 +181,8 @@ def _sprawdz_zmiany_do_wklejenia(zmiany: tuple[ZmianaUstawienia, ...]) -> None:
         if niedozwolone:
             raise UstawieniaError(
                 f"Pole {zmiana.klucz}: nowa wartość zawiera niedozwolony znak (cudzysłów, ukośnik "
-                "odwrotny albo znak sterujący, np. nową linię). Tekst do wklejenia do config.toml nie "
-                "może go zawierać — popraw wartość.", kod="ustawienia.znak_niedozwolony"
+                "odwrotny albo znak sterujący, np. nową linię). Wartość pola nie może go zawierać, popraw ją.",
+                kod="ustawienia.znak_niedozwolony",
             )
 
 
@@ -228,9 +195,8 @@ def _sprawdz_kody_urzedow(cfg: Konfiguracja, zmiany: tuple[ZmianaUstawienia, ...
     """Odmawia zmiany kodu urzędu skarbowego na kod spoza wykazu
     (`podatki.urzedy`, z katalogu `[sciezki] xsd` tej konfiguracji).
 
-    Tekst do wklejenia właściciel wkleja ręcznie, bez czytania — kod spoza
-    wykazu trafiłby do `config.toml` i zatrzymałby pierwszy JPK albo
-    pierwszy przelew dopiero u celu, kiedy już nie ma drogi odwrotu.
+    Kod spoza wykazu trafiłby do `config.toml` i zatrzymałby pierwszy JPK
+    albo pierwszy przelew dopiero u celu, kiedy już nie ma drogi odwrotu.
     Sprawdzana jest DOKŁADNIE ta wartość, która trafi do pliku (bez
     `strip`), bo to ją program potem odczyta. Pusta wartość jest wolna:
     to wyczyszczenie pola, a odmowa pustego kodu należy do miejsca, które
@@ -255,6 +221,37 @@ def _sprawdz_kody_urzedow(cfg: Konfiguracja, zmiany: tuple[ZmianaUstawienia, ...
         )
 
 
+def zapisz_pola_configu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    zmiany: Mapping[str, str | date],
+    *,
+    oczekiwany_skrot: str,
+) -> str:
+    """Zapisuje pola z białej listy do `config.toml` tego procesu i zwraca skrót nowej treści.
+
+    Wołać w bloku transakcji, jako ostatnią czynność. Gdy transakcja się nie uda, stara treść wraca
+    z prawami oryginału, ale tylko wtedy, gdy plik nadal ma skrót nowej treści: zmiana zrobiona
+    w międzyczasie przez kogoś innego zostaje."""
+    tx.wymagaj_aktywnej(conn, "zapisz_pola_configu")
+    plik = cfg.plik_config.resolve()
+    try:
+        stare_bajty = plik.read_bytes()
+        tryb = stat.S_IMODE(plik.stat().st_mode)
+    except OSError as blad:
+        raise UstawieniaError(
+            f"Nie da się odczytać {plik}: {blad.strerror or blad}.", kod="ustawienia.plik_config"
+        ) from blad
+    nowy_skrot = config_zapis.zapisz_pola(plik, zmiany, oczekiwany_skrot=oczekiwany_skrot)
+
+    def przywroc_stara_tresc(_blad: BaseException) -> None:
+        if config_zapis.skrot_configu(plik) == nowy_skrot:
+            zapisz_atomowo(plik, stare_bajty, tryb=tryb)
+
+    tx.po_wycofaniu(conn, przywroc_stara_tresc)
+    return nowy_skrot
+
+
 def zapisz_dane_firmy(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -262,16 +259,15 @@ def zapisz_dane_firmy(
     *,
     kontekst: Kontekst,
     obowiazuje_od_tekst: str,
+    oczekiwany_skrot: str,
 ) -> WynikZapisu:
     """`Zapisz zmiany`. Odmawia, gdy `obowiazuje_od_tekst` wypada w
-    zamkniętym miesiącu (stan 8 ekranu: odmowa z podaniem miesiąca, nie
-    przemilczenie) oraz gdy kod urzędu skarbowego ma być zmieniony na kod
-    spoza wykazu (patrz `_sprawdz_kody_urzedow`). NIE zapisuje
-    `config.toml` (patrz docstring modułu) — mutuje wyłącznie
-    `dziennik_zdarzen`, żeby żądanie zmiany zostało w audycie, nawet gdy
-    plik trzeba wkleić ręcznie. Każda odmowa pada PRZED wpisem do
-    dziennika."""
-    _sprawdz_zmiany_do_wklejenia(zmiany)
+    przyszłości albo w zamkniętym miesiącu (odmowa z podaniem
+    miesiąca, nie przemilczenie) oraz gdy kod urzędu skarbowego ma być
+    zmieniony na kod spoza wykazu (patrz `_sprawdz_kody_urzedow`). Zapisuje
+    pola `config.toml` i wpis w dzienniku zdarzeń w jednej transakcji. Każda
+    odmowa pada PRZED zapisem i PRZED wpisem do dziennika."""
+    _sprawdz_zmiany(zmiany)
     _sprawdz_kody_urzedow(cfg, zmiany)
     try:
         obowiazuje_od = date.fromisoformat(obowiazuje_od_tekst)
@@ -280,6 +276,10 @@ def zapisz_dane_firmy(
             f"Data obowiązywania {obowiazuje_od_tekst!r} nie jest poprawną "
             "datą ISO (RRRR-MM-DD).", kod="ustawienia.data_obowiazywania"
         ) from blad
+    if obowiazuje_od > zegar.teraz().date():
+        raise UstawieniaError(
+            "Dzień zmiany nie może być z przyszłości.", kod="ustawienia.data_z_przyszlosci"
+        )
 
     okres = obowiazuje_od.strftime("%Y-%m")
     if czy_miesiac_zamkniety(cfg, conn, okres):
@@ -290,7 +290,7 @@ def zapisz_dane_firmy(
         )
 
     with operacja(conn, kontekst):
-        with transakcja(conn):
+        with tx.transakcja(conn):
             dziennik.zapisz(
                 conn,
                 "ustawienia_zapisz_dane_firmy",
@@ -308,11 +308,17 @@ def zapisz_dane_firmy(
                     "obowiazuje_od": obowiazuje_od.isoformat(),
                 },
             )
+            nowy_skrot = zapisz_pola_configu(
+                cfg,
+                conn,
+                {z.klucz: z.na_wartosc for z in zmiany},
+                oczekiwany_skrot=oczekiwany_skrot,
+            )
 
     return WynikZapisu(
         zastosowane=zmiany,
-        sciezka_pliku=str(cfg.katalog_glowny / "config.toml"),
-        do_recznego_wklejenia=_wpis_do_wklejenia(zmiany),
+        sciezka_pliku=str(cfg.plik_config),
+        nowy_skrot=nowy_skrot,
     )
 
 
@@ -380,7 +386,7 @@ def zmien_srodowisko_ksef(
                 f"Środowisko KSeF: dozwolone {', '.join(_SRODOWISKA_KSEF)}, a jest {wartosc!r}.", kod="ustawienia.srodowisko_ksef"
             )
     with operacja(conn, kontekst):
-        with transakcja(conn):
+        with tx.transakcja(conn):
             return dziennik.zapisz(
                 conn,
                 "ksef_zmiana_srodowiska",
@@ -400,8 +406,8 @@ def zapisz_srodowisko_jednorazowe(
 ) -> int:
     """Ślad JEDNORAZOWEGO nadpisania środowiska KSeF na czas jednego
     biegu polecenia (`ksef pull`, `ksef dosylka`, `faktury wystaw`, `jpk
-    wyslij` z jawnym `--srodowisko` odbiegającym od `config.toml
-    [ksef].srodowisko_domyslne`) — operacja `ksef_srodowisko_jednorazowe`,
+    wyslij` z jawnym `--srodowisko` odbiegającym od `config.toml`
+    [ksef].srodowisko_domyslne) — operacja `ksef_srodowisko_jednorazowe`,
     osobna od `ksef_zmiana_srodowiska` wyżej.
 
     Rozdzielenie nazw jest tu faktem, nie kosmetyką: po `ksef pull
@@ -420,7 +426,7 @@ def zapisz_srodowisko_jednorazowe(
     `nazwa_operacji` to `jpk_srodowisko_jednorazowe` dla wysyłki JPK: bramka e-Dokumenty
     MF ma własny ślad, a `domyslne` jest wtedy `[jpk].srodowisko_domyslne`."""
     with operacja(conn, kontekst):
-        with transakcja(conn):
+        with tx.transakcja(conn):
             return dziennik.zapisz(
                 conn,
                 nazwa_operacji,
