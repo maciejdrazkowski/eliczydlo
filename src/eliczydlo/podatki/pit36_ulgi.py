@@ -442,7 +442,7 @@ def _miesiace_maloletnosci(data_urodzenia: date, rok: int) -> int:
 def _limit_miesiecy_ulgi(dziecko: Dziecko, rok: int) -> int:
     """Najwyższa liczba miesięcy ulgi dziecka za `rok` (art. 27f ust. 1, 2 i 6). Bez odpowiedzi albo z „nie” liczy się
     małoletność jak dotychczas. Z odpowiedzią „pkt 2” albo „pkt 3” to 12 miesięcy, a przy „pkt 3” (do 25. roku życia)
-    odpadają miesiące, w których 1. dnia miesiąca dziecko ma już 25 lat (jak przy 18 latach)."""
+    odpadają miesiące, w których 1. dnia miesiąca dziecko ma już 25 lat (tak samo jak liczy się wiek 18 lat)."""
     if dziecko.pelnoletnie_ust6 in (None, 0):
         return _miesiace_maloletnosci(dziecko.data_urodzenia, rok)
     if dziecko.pelnoletnie_ust6 == 2:
