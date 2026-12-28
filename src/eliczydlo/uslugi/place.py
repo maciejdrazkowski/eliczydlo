@@ -74,7 +74,7 @@ from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.terminarz.swieta import swieta_ustawowe
-from eliczydlo.uslugi.kpir import wymagaj_przed_zakonczeniem
+from eliczydlo.uslugi.kpir import powod_po_zakonczeniu, wymagaj_przed_zakonczeniem
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.zus import kedu_platnika
@@ -8321,9 +8321,15 @@ def _zaplac_skladki_jdg_z_listami(
             ),
         )
 
+    # Po zakończeniu działalności wpis KPiR nie wejdzie do księgi. Wpłata ZUS to fakt z banku, więc zapisuje się w rejestrze
+    # bez wpisu, a przyczyna idzie do komunikatu (zamiast odmowy, która cofałaby wpłatę razem z kol. 15).
+    powod = powod_po_zakonczeniu(cfg, conn, data_zdarzenia)
+    if powod is not None:
+        return _zapisz_wplate_bez_wpisu(
+            cfg, conn, kontekst, uwagi=uwagi, plik=plik, okres=okres, data=data, kwota=kwota, przyczyna=powod
+        )
     kpir_id: int | None = None
     with operacja(conn, kontekst), transakcja(conn):
-        wymagaj_przed_zakonczeniem(cfg, conn, data_zdarzenia)
         # Wpłata wskazuje ostatni z wpisów: wpłaty z kol. 15 się nie usuwa, więc jedno wiązanie wystarcza.
         for miesiac_wpisu, kol15 in wpisy.items():
             kpir_id = kpir_model.zaksieguj_skladki_platnika_listy(
