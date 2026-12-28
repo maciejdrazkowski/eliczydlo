@@ -255,6 +255,73 @@ def test_typ_1_z_przyczyna_w_miesiacu_obowiazku_przechodzi_do_okresu_faktury(
     _sprawdz_bilans(conn)
 
 
+def _przychody_groszy(conn: sqlite3.Connection, od: str, do: str) -> int:
+    """Przychody spółki (Ma minus Wn konta 700) z dekretów o dacie operacji w przedziale [od, do), w groszach.
+    Storna wliczają się same: ich zapisy są przeciwne do zapisów dekretów, które odwracają."""
+    return int(
+        conn.execute(
+            "SELECT COALESCE(SUM(CASE z.strona WHEN 'Ma' THEN z.kwota_grosze ELSE -z.kwota_grosze END), 0) "
+            "FROM zapis AS z JOIN dekret AS d ON d.id = z.dekret_id "
+            "WHERE z.konto_numer = '700' AND d.data_operacji >= ? AND d.data_operacji < ?",
+            (od, do),
+        ).fetchone()[0]
+    )
+
+
+def test_korekta_typ_2_ujmuje_skutek_w_miesiacu_korekty(spolka, ksef) -> None:
+    """FV 1000,00 zł netto z 10.03.2027, korekta TypKorekty=2 z 10.04.2027 na 900,00 zł netto (spadek o 100,00).
+
+    Ręcznie: storno FV i nowy dekret na 900,00 noszą datę operacji korekty, 10.04.2027. Marzec niesie tylko pierwotne
+    1000,00 zł (100000 gr). Kwiecień: storno −1000,00 i nowy dekret +900,00, razem −100,00 (−10000 gr).
+    Bez poprawki storno dziedziczy datę marca, więc marzec wynosi 0, a kwiecień 90000 gr, i asercje padają.
+    """
+    cfg, conn = spolka
+    fv = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        _fv_spolki,
+        kontekst=kontekst_testowy("wystawienie FV"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=_TERMIN,
+        tryb="online",
+        seria="FV",
+        http=ksef,
+    )
+    ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta FV"),
+        numer_korygowanej=fv.wystawienie.numer,
+        nowe_netto={1: Decimal("900.00")},
+        przyczyna="zmniejszenie zamówienia",
+        typ_korekty=2,
+        data_wystawienia=date(2027, 4, 10),
+        termin_platnosci=_TERMIN,
+        dzisiaj=date(2027, 4, 10),
+        http=ksef,
+    )
+
+    assert _przychody_groszy(conn, "2027-03-01", "2027-04-01") == 100000
+    assert _przychody_groszy(conn, "2027-04-01", "2027-05-01") == -10000
+    _sprawdz_bilans(conn)
+
+
+def test_korekta_typ_1_ujmuje_skutek_w_miesiacu_faktury(spolka, ksef) -> None:
+    """FV 1000,00 zł netto z 10.03.2027, korekta TypKorekty=1 z 10.04.2027 na 1100,00 zł netto (+100,00).
+
+    Ręcznie: storno dziedziczy datę operacji faktury (10.03.2027), a nowy dekret na 1100,00 też tam leży. Marzec:
+    1000 − 1000 + 1100 = 1100,00 zł (110000 gr). Kwiecień: 0.
+    Bez poprawki nowy dekret datuje się 10.04.2027, więc marzec daje 0 gr, a kwiecień 110000 gr, i asercje padają.
+    """
+    cfg, conn = spolka
+    _korekta_typ_1_podwyzka(cfg, conn, ksef, przyczyna_od_wystawienia=True)
+
+    assert _przychody_groszy(conn, "2027-03-01", "2027-04-01") == 110000
+    assert _przychody_groszy(conn, "2027-04-01", "2027-05-01") == 0
+    _sprawdz_bilans(conn)
+
+
 def test_korekta_zal_storno_i_nowa_wplata_wedlug_stanu_po_korekcie(spolka, ksef) -> None:
     """ZAL 1230,00 zł brutto, potem korekta na 615,00 zł (TypKorekty=2, 10.04.2027).
 
