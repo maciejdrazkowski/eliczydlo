@@ -21,11 +21,10 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from PySide6.QtCore import QDate, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
 
     QComboBox,
-    QDateEdit,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
@@ -50,6 +49,7 @@ from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote, parsuj_procent
 from eliczydlo.gui import powloka
 from eliczydlo.gui.dialogi import OknoPotwierdzenia, PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.formularz_zapisu import FormularzZapisu, Pole
+from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
 from eliczydlo.gui.uklady import PoleWyboruZawijane, napis_zawijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.klienci import polecenia
@@ -106,8 +106,7 @@ class PrzyjmijSrodekDialog(QDialog):
         self._pole_nazwa = QLineEdit()
         self._pole_kst = QLineEdit()
         self._pole_kst.setToolTip("Symbol Klasyfikacji Środków Trwałych, np. „491”.")
-        self._data_przyjecia = QDateEdit(QDate.currentDate())
-        self._data_przyjecia.setCalendarPopup(True)
+        self._data_przyjecia = PoleDatyBezWartosciPoczatkowej()
         self._pole_wartosc = QLineEdit()
         self._pole_wartosc.setPlaceholderText("np. 12 000,00")
         self._pole_stawka = QLineEdit()
@@ -176,6 +175,10 @@ class PrzyjmijSrodekDialog(QDialog):
         przycisk_przyjmij = przyciski.button(QDialogButtonBox.StandardButton.Ok)
         przycisk_przyjmij.setText("Przyjmij do ewidencji")
         przycisk_przyjmij.setProperty("rola", "glowny")
+        przycisk_przyjmij.setEnabled(False)
+        self._data_przyjecia.dateChanged.connect(
+            lambda _data: przycisk_przyjmij.setEnabled(self._data_przyjecia.wybrano())
+        )
         przyciski.button(QDialogButtonBox.StandardButton.Cancel).setText("Anuluj")
         przyciski.accepted.connect(self.accept)
         przyciski.rejected.connect(self.reject)
@@ -202,8 +205,8 @@ class PrzyjmijSrodekDialog(QDialog):
     def kst(self) -> str:
         return self._pole_kst.text().strip()
 
-    def data_przyjecia(self):
-        return self._data_przyjecia.date().toPython()
+    def data_przyjecia(self) -> date | None:
+        return self._data_przyjecia.wartosc()
 
     def wartosc_poczatkowa(self):
         """`Decimal` gotowy z `core.kwoty.parsuj_kwote` — rzuca
@@ -523,8 +526,12 @@ class ZbadzSkladnikDialog(OknoPotwierdzenia):
             napis_potwierdzenia="Zbądź składnik",
         )
 
-        self._data_zbycia = QDateEdit(QDate.currentDate())
-        self._data_zbycia.setCalendarPopup(True)
+        self._data_zbycia = PoleDatyBezWartosciPoczatkowej()
+        # Zbycie jest nieodwracalne: bez wybranej daty potwierdzenia nie wolno nacisnąć.
+        self.przycisk_potwierdz.setEnabled(False)
+        self._data_zbycia.dateChanged.connect(
+            lambda _data: self.przycisk_potwierdz.setEnabled(self._data_zbycia.wybrano())
+        )
 
         self._przyczyna = QComboBox()
         # Bez domyślnej przyczyny: sprzedaż trzeba wybrać, a nie dostać jako pierwszą pozycję listy.
@@ -584,7 +591,7 @@ class ZbadzSkladnikDialog(OknoPotwierdzenia):
         """Zapisuje odpowiedzi przed zamknięciem okna. `exec` usuwa okno (`WA_DeleteOnClose`), więc po nim widżety
         nie istnieją i czytanie pól zawodzi. Odczyty idą z zapisanych wartości."""
         self._odpowiedzi = {
-            "data_zbycia": self._data_zbycia.date().toPython(),
+            "data_zbycia": self._data_zbycia.wartosc(),
             "przyczyna": self._przyczyna.currentData(),
             "dokument": self._pole_dokument.text().strip(),
             "powod_innego": self._powod_innego.currentData(),
