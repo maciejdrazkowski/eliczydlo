@@ -137,9 +137,13 @@ def test_eksport_sprzedaz_pomija_fakture_odrzucona(conn, tmp_path):
     """Faktura przyjęta (1000,00 zł netto, VAT 230,00 zł) i faktura odrzucona w KSeF z takim samym wierszem rejestru.
     JPK bierze tylko przyjętą, więc CSV ma jeden wiersz z K_19 = 1000.00 i K_20 = 230.00."""
     przyjeta = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1")
-    odrzucona = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2", status="odrzucona", nr_ksef=None)
+    odrzucona = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2")
     rv.zasilanie_sprzedaz(conn, przyjeta)
     rv.zasilanie_sprzedaz(conn, odrzucona)
+    # KSeF odrzucił fakturę już po zasileniu rejestru: wiersz został, a status się zmienił. Odrzucona faktura
+    # zasilona od początku nie wchodzi (`zasilanie_sprzedaz` odmawia), więc ten układ jest realnym przypadkiem.
+    conn.execute("UPDATE faktura_sprzedazy SET status = 'odrzucona', nr_ksef = NULL WHERE id = ?", (odrzucona,))
+    conn.commit()
 
     sciezka = rv_eksport.eksportuj_sprzedaz(conn, 2026, tmp_path / "sprzedaz.csv")
     with sciezka.open(encoding="utf-8", newline="") as f:
