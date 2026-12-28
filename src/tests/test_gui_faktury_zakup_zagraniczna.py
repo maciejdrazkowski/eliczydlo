@@ -829,7 +829,7 @@ def test_odmowa_korekty_importu_zdejmuje_zaslone_i_przycisk_dziala_dalej(
     """Nota z dodatnią różnicą to odmowa usługi. Po odmowie zasłona schodzi, a przycisk „Nota korygująca” działa dalej."""
     cfg, watek, sciezka_bazy = watek_gotowy
     ekran = _ekran_odswiezony(qtbot, cfg, watek, pomost_zadan)
-    assert ekran._przycisk_korekta_importu.isEnabled() or not ekran._przycisk_korekta_importu.isEnabled()
+    assert ekran._przycisk_korekta_importu.isEnabled(), "przycisk noty działa przed pierwszą odmową"
     monkeypatch.setattr(
         KorektaImportuUslugDialog, "exec", lambda self: QDialog.DialogCode.Accepted
     )
