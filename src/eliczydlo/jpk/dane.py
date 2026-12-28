@@ -385,7 +385,7 @@ class DaneOkresuJPK:
         """Faktury zakupu okresu z zapłatą bez oznaczenia MPP. Ich udziału nie da się orzec."""
         bez = set(self.zakupy_bez_znacznika_mpp)
         # Tylko wiersze wnoszące VAT do K_41 albo K_43. Wiersz K_44 do K_47 (korekta) nie ma udziału w MPP, więc licznik nie
-        # może go zliczać jako nierozstrzygniętej zapłaty (N2).
+        # może go zliczać jako nierozstrzygniętej zapłaty.
         ids = [w.faktura_zakupu_id for w in self.zakup if "k_41" in w.kwoty or "k_43" in w.kwoty]
         ids += [fid for fid, _ in self.korekty_vat_zakupu]
         return tuple(sorted({fid for fid in ids if fid in bez}))

@@ -941,13 +941,13 @@ def test_naprawa_braku_oryginalu_podaje_numer_i_id_faktury_pierwotnej(conn, tmp_
     """Korekta w EUR wskazuje w XML fakturę pierwotną, której program nie ma. Skrzynka ma wtedy powiedzieć, którą fakturę
     zaksięgować, czyli podać jej numer KSeF i id korekty. Przed poprawką naprawa była stałym zdaniem bez numeru,
     więc asercja na `ZAK-BRAK` padała. Id korekty w tym teście to id wiersza, a numer oryginału to ten z XML."""
-    korekta = _wstaw_korekte_eur_bez_oryginalu(conn, tmp_path, nr_ksef_oryginalu="ZAK-BRAK-N8")
+    korekta = _wstaw_korekte_eur_bez_oryginalu(conn, tmp_path, nr_ksef_oryginalu="ZAK-BRAK-KOR")
     z_ksiegi = BankError("brak kwoty w złotych", kod="bank.mpp_brak_kursu")
     z_ksiegi.__cause__ = KsiegiError("przyczyna", kod="ksiegi.korekta_waluta_bez_oryginalu")
 
     naprawa = skrzynka._naprawa_braku_kwoty_pln(z_ksiegi, faktura_id=korekta, conn=conn)
 
-    assert "ZAK-BRAK-N8" in naprawa
+    assert "ZAK-BRAK-KOR" in naprawa
     assert f"id {korekta}" in naprawa
     assert "Uzupełnij kurs" not in naprawa
 
@@ -964,7 +964,7 @@ def _wstaw_korekte_eur_bez_oryginalu(conn, tmp_path, *, nr_ksef_oryginalu: str) 
     cur = conn.execute(
         "INSERT INTO faktura_zakupu (nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip, "
         "data_wystawienia, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu, netto, vat, brutto, waluta, "
-        "sciezka_xml, rodzaj_faktury, status_walidacji_xsd) VALUES ('KOR-N8', 'FK/N8', '1112223344', 'Dostawca', "
+        "sciezka_xml, rodzaj_faktury, status_walidacji_xsd) VALUES ('KOR-BRAK', 'FK/BRAK', '1112223344', 'Dostawca', "
         "'1122003017', '2027-03-24', '2027-03-24T10:00:00+00:00', '2027-03-24', '2027-03-24', '-100.00', '-23.00', "
         "'-123.00', 'EUR', ?, 'KOR', 'ok')",
         (str(sciezka),),

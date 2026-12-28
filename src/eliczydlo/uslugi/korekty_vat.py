@@ -155,7 +155,7 @@ def _vat_faktury_pln(
 ) -> Decimal:
     """VAT zakupu w złotych (kurs VAT dla faktury w walucie) razem z VAT zaksięgowanych korekt tego środka.
     Kwoty w walucie obcej nie są złotymi. `do_roku` ogranicza korekty do roku (rata K_44 i wyjaśnienia), `do_okresu`
-    do okresu rejestru (jednorazowa korekta i pojazd, N2)."""
+    do okresu rejestru (jednorazowa korekta i pojazd)."""
     return rv.netto_i_vat_zakupu_pln(conn, faktura_id)[1] + rv.korekty_srodka_w_zlotych(
         conn, faktura_id, do_roku=do_roku, do_okresu=do_okresu
     )[1]
@@ -1713,7 +1713,7 @@ def popraw_oddanie_korekty(
                 kod="korekty.brak_oddania_do_poprawy",
             )
         data_ewidencji = _data_przyjecia_z_ewidencji(conn, faktura_zakupu_id)
-        # Próg z korektami do roku oddania: z ewidencji, a bez niej z podanego roku (N1). Stary rok zapisany przed poprawką
+        # Próg z korektami do roku oddania: z ewidencji, a bez niej z podanego roku. Stary rok zapisany przed poprawką
         # nie rozstrzyga progu.
         rok_progu = data_ewidencji.year if data_ewidencji is not None else rok_oddania
         if rok_progu is None:
@@ -1992,8 +1992,8 @@ def _korekty_pojazdu(conn: sqlite3.Connection, zakup: sqlite3.Row) -> dict[str, 
             date.fromisoformat(zmiana["data_zmiany"]), zmiana["data_zlozenia_vat26"]
         )
         miesiace = (dzien.year - m0.year) * 12 + (dzien.month - m0.month)
-        # Próg i okres liczą się z korektami do okresu tej zmiany (W2'): korekta zaksięgowana w tym samym roku, po zmianie,
-        # nie przełącza drogi. VAT bierze korekty do tego samego okresu (N2).
+        # Próg i okres liczą się z korektami do okresu tej zmiany: korekta zaksięgowana w tym samym roku, po zmianie,
+        # nie przełącza drogi. VAT bierze korekty do tego samego okresu.
         klucz = _okres_rozliczeniowy(conn, dzien)
         maly = _wartosc_poczatkowa(conn, zakup, do_okresu=klucz) <= prog
         okres_korekty = okres_ust6 if maly else okres_60
@@ -2025,8 +2025,8 @@ def korekty_zmiany_przeznaczenia(
     conn: sqlite3.Connection, faktura_zakupu_id: int, okres_jpk: str | None = None
 ) -> dict[str, Decimal]:
     """Kwoty K_44 z zmian przeznaczenia tej faktury. Każda zmiana ma własną drogę, wybieraną według wartości początkowej
-    z korektami do roku tej zmiany (W2). Powyżej 15 000 zł klucz to `RRRR-01` (pierwszy okres roku następnego, art. 91
-    ust. 3), a każda rata ma VAT z korektami do roku poprzedniego, nie wcześniej niż rok zmiany (W1). Do 15 000 zł klucz to
+    z korektami do roku tej zmiany. Powyżej 15 000 zł klucz to `RRRR-01` (pierwszy okres roku następnego, art. 91
+    ust. 3), a każda rata ma VAT z korektami do roku poprzedniego, nie wcześniej niż rok zmiany. Do 15 000 zł klucz to
     miesiąc zmiany `RRRR-MM`, bo korekta jest jednorazowa w deklaracji za ten okres (art. 91 ust. 7c), z VAT do tego okresu.
     Pojazd liczy się z art. 90b (`_korekty_pojazdu`). Brak danych środka to odmowa.
 
@@ -2056,7 +2056,7 @@ def korekty_zmiany_przeznaczenia(
         udzial = nowy
     # Droga (mały albo duży) to decyzja zapisana przy zmianie: `zmiana_przeznaczenia` wymusza, żeby brak rodzaju
     # (`nieruchomosc is None`) oznaczał mały środek. Odczyt jej nie przelicza, więc korekta z roku zmiany, zaksięgowana
-    # po zmianie, nie przełącza drogi (W2'). Próg 15 000 zł przy zapisie został w `zmiana_przeznaczenia`.
+    # po zmianie, nie przełącza drogi. Próg 15 000 zł przy zapisie został w `zmiana_przeznaczenia`.
     male = [pozycja for pozycja in pozycje if dane.nieruchomosc is None]
     duze = [pozycja for pozycja in pozycje if not any(pozycja is m for m in male)]
     odmowy: dict[str, NieprawidloweDaneError] = {}
@@ -2191,7 +2191,7 @@ def _korekty_do_15000(
     wyłącznie opodatkowane albo wyłącznie zwolnione lub niepodlegające daje różnicę VAT w deklaracji za
     okres zmiany, jeśli zaszła w terminie 12 miesięcy od końca okresu oddania. Po terminie zmiana
     nie daje kwoty, ale zmienia stan, od którego liczy się następna. VAT bierze korekty z okresem rejestru do okresu
-    zmiany (N2): przykład z testu, VAT 2 300 zł, zmiana we wrześniu 2026, korekta -115 zł w listopadzie: 2 300,00 zł."""
+    zmiany: przykład z testu, VAT 2 300 zł, zmiana we wrześniu 2026, korekta -115 zł w listopadzie: 2 300,00 zł."""
     ostatni = _ostatni_okres_7c(conn, rok_oddania, miesiac_oddania)
     wynik: dict[str, Decimal] = {}
     for zmiana, udzial, nowy in pozycje:
@@ -3634,7 +3634,7 @@ def _korekta_srodka_w_roku(
     rok_korygowany = rok - 1
     if rok_korygowany < rok_y:
         return None
-    # Wartość do progu i okresu liczy się z korektami zaksięgowanymi do końca roku korygowanego (N7): korekta z późniejszego roku
+    # Wartość do progu i okresu liczy się z korektami zaksięgowanymi do końca roku korygowanego: korekta z późniejszego roku
     # nie zmienia K_44 za wcześniejszy rok, także gdy JPK za ten rok generuje się ponownie.
     wartosc = _wartosc_poczatkowa(conn, zakup, do_roku=rok_korygowany)
     prog = rejestr_regul.wartosc(rejestr_regul.VAT_PROG_KORYGOWANIA_SRODKA, date(rok_y, 1, 1))

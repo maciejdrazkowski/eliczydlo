@@ -3440,7 +3440,7 @@ def test_zapis_progu_nabycia_nie_liczy_noty_z_pozniejszego_roku(cfg_i_baza):
     nabycie.zapisz_korekte(
         conn,
         nabycie_id=wynik.id,
-        dowod="DE-KOR/2028/S2",
+        dowod="DE-KOR/2028/PROG",
         data_wystawienia=date(2028, 3, 15),
         kwota=Decimal("90000"),
         przyczyna_od_wystawienia=False,
