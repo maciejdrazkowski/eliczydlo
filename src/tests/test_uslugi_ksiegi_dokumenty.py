@@ -2002,11 +2002,127 @@ def test_zakup_walutowy_zamkniety_w_ksiegach_zlotowka_ma_saldo_zero(
         waluta_pozycji="PLN",
     )
 
-    assert bank_rozrachunki.saldo_zakupu_do_zaplaty(conn, faktura_id, Decimal("1230.00"), "EUR") == (
-        Decimal("0"),
-        None,
-    )
+    wynik = bank_rozrachunki.saldo_zakupu_do_zaplaty(conn, faktura_id, Decimal("1230.00"), "EUR")
+    assert (wynik.saldo, wynik.uwaga, wynik.zamkniete_w_ksiegach) == (Decimal("0"), None, True)
     assert "FZ 7/2027" not in [z.numer for z in uslugi_prognoza._zakupy_prognozy(conn, _TERMIN)]
+
+
+def _pozycja_wyciagu(
+    conn: sqlite3.Connection,
+    *,
+    kwota: str,
+    opis: str,
+    hash_pozycji: str,
+    iban: str,
+    waluta: str = "PLN",
+    faktura_zakupu_id: int | None = None,
+) -> int:
+    """Pozycja wyciągu z rachunku `iban` w `waluta`; rachunek dopisywany do kartoteki, gdy go nie ma."""
+    if conn.execute("SELECT 1 FROM rachunek_bankowy WHERE iban = ?", (iban,)).fetchone() is None:
+        conn.execute(
+            "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, nazwa_banku, "
+            "waluta, zrodlo, aktywny, domyslny) VALUES ('wlasny', NULL, 'Testowa spółka', ?, NULL, ?, 'recznie', 1, 0)",
+            (iban, waluta),
+        )
+    kursor = conn.execute(
+        "INSERT INTO wyciag_pozycja (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla, "
+        "hash_pozycji, faktura_zakupu_id) VALUES (?, ?, ?, ?, 'wyciag.mt940', 'mt940', ?, ?)",
+        (iban, _ZAPLATA.isoformat(), kwota, opis, hash_pozycji, faktura_zakupu_id),
+    )
+    conn.commit()
+    return int(kursor.lastrowid or 0)
+
+
+def test_rozliczenie_z_nieprzypisanej_pozycji_zamyka_saldo_zakupu_pln(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Zakup 500,00 zł (400,00 netto + 100,00 VAT) zadekretowany. Rozrachunek rozliczony pozycją wyciągu -500,00 zł,
+    która nie jest przypisana do żadnej faktury. Saldo w złotych: 500,00 - 500,00 = 0,00 zł, a znacznik zamknięcia
+    w księgach to False, bo dotyczy tylko faktur walutowych. Przed poprawką saldo wynosiło 500,00 zł, bo rozliczenia
+    z pozycji bez przypisania nie czytano."""
+    from eliczydlo.bank import rozrachunki as bank_rozrachunki
+
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn, numer="FZ 7/2027", netto="400.00", vat="100.00", brutto="500.00")
+    _dekret_zakupu(cfg, conn, faktura_id, odliczenie="pelne", proporcja=None)
+    rozrachunek_id = _rozrachunek_zakupu(conn, faktura_id)
+    konto = ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id).konto_numer
+    pozycja_id = _pozycja_wyciagu(
+        conn, kwota="-500.00", opis="Przelew za FZ 7/2027", hash_pozycji="hash-pln-nieprzypisana",
+        iban="PL61109010140000071219812874",
+    )
+    ksiegi_rozrachunki.rozlicz(
+        conn,
+        rozrachunek_id=rozrachunek_id,
+        zapis_id=_wplata_na_konto_dostawcy(conn, konto, "500.00"),
+        wyciag_pozycja_id=pozycja_id,
+        waluta_pozycji="PLN",
+    )
+
+    wynik = bank_rozrachunki.saldo_zakupu_do_zaplaty(conn, faktura_id, Decimal("500.00"), "PLN")
+    assert (wynik.saldo, wynik.uwaga, wynik.zamkniete_w_ksiegach) == (Decimal("0"), None, False)
+
+
+def test_pozycja_przypisana_i_rozliczona_liczy_sie_w_saldzie_raz(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """To samo co wyżej, ale pozycja -500,00 zł jest przypisana do faktury w jej polu. Liczy się raz, jako wpłata
+    z wyciągu (500,00 zł), a jej rozliczenie w księgach nie dolicza się drugi raz: saldo 500,00 - 500,00 = 0,00 zł.
+    Podwójne odjęcie dałoby -500,00 zł, więc test pilnuje, że pozycja nie jest liczona dwa razy."""
+    from eliczydlo.bank import rozrachunki as bank_rozrachunki
+
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn, numer="FZ 7/2027", netto="400.00", vat="100.00", brutto="500.00")
+    _dekret_zakupu(cfg, conn, faktura_id, odliczenie="pelne", proporcja=None)
+    rozrachunek_id = _rozrachunek_zakupu(conn, faktura_id)
+    konto = ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id).konto_numer
+    pozycja_id = _pozycja_wyciagu(
+        conn, kwota="-500.00", opis="Przelew za FZ 7/2027", hash_pozycji="hash-pln-przypisana",
+        iban="PL61109010140000071219812874", faktura_zakupu_id=faktura_id,
+    )
+    ksiegi_rozrachunki.rozlicz(
+        conn,
+        rozrachunek_id=rozrachunek_id,
+        zapis_id=_wplata_na_konto_dostawcy(conn, konto, "500.00"),
+        wyciag_pozycja_id=pozycja_id,
+        waluta_pozycji="PLN",
+    )
+
+    wynik = bank_rozrachunki.saldo_zakupu_do_zaplaty(conn, faktura_id, Decimal("500.00"), "PLN")
+    assert (wynik.saldo, wynik.uwaga, wynik.zamkniete_w_ksiegach) == (Decimal("0"), None, False)
+
+
+def test_rozliczona_pozycja_w_walucie_obcej_jest_zajeta_bez_porownania_kwot(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Rachunek w CZK, pozycja -100 000,00 CZK (10 000 000 gr). Rozliczenie rozrachunku 500,00 zł (50 000 gr) tą pozycją.
+    Rozliczenie jest w złotych, a pozycja w koronach, więc kwot nie porównuje się i pozycja jest zajęta: nie wraca na listę
+    nierozliczonych, a `sprawdz_niezajeta` odmawia kodem `bank.pozycja_juz_rozstrzygnieta`. Przed poprawką porównanie
+    50 000 >= 10 000 000 było fałszywe, więc pozycja została na liście."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+    from eliczydlo.bledy import BankError
+
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn, numer="FZ 7/2027", netto="400.00", vat="100.00", brutto="500.00")
+    _dekret_zakupu(cfg, conn, faktura_id, odliczenie="pelne", proporcja=None)
+    rozrachunek_id = _rozrachunek_zakupu(conn, faktura_id)
+    konto = ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id).konto_numer
+    pozycja_id = _pozycja_wyciagu(
+        conn, kwota="-100000.00", opis="Przelew CZK", hash_pozycji="hash-czk-zajeta",
+        iban="CZ6508000000192000145399", waluta="CZK",
+    )
+    ksiegi_rozrachunki.rozlicz(
+        conn,
+        rozrachunek_id=rozrachunek_id,
+        zapis_id=_wplata_na_konto_dostawcy(conn, konto, "500.00"),
+        wyciag_pozycja_id=pozycja_id,
+        waluta_pozycji="CZK",
+    )
+
+    assert pozycja_id not in {w.pozycja_id for w in bank_dopasowanie.pozycje_nierozliczone(conn)}
+    with pytest.raises(BankError) as blad:
+        bank_dopasowanie.sprawdz_niezajeta(conn, pozycja_id)
+    assert blad.value.kod == "bank.pozycja_juz_rozstrzygnieta"
 
 
 def test_zwrot_zaliczki_ta_sama_pozycja_rozdzialu_zakupu_odmawia(
