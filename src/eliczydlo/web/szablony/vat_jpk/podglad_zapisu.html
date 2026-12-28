@@ -7,9 +7,15 @@
 <section aria-labelledby="naglowek-podgladu-zapisu">
   <div class="karta-naglowek"><h2 id="naglowek-podgladu-zapisu">{{ tytul }}</h2></div>
   <dl class="podglad-kwot">
+    <dt>Cel złożenia</dt>
+    <dd>{{ cel }}</dd>
+    {% if zwrot_nazwa %}
+    <dt>Termin zwrotu</dt>
+    <dd>{{ zwrot_nazwa }}</dd>
+    {% endif %}
     {% for etykieta, wartosc in kwoty %}
     <dt>{{ etykieta }}</dt>
-    <dd>{{ wartosc }} zł</dd>
+    <dd>{{ wartosc }}</dd>
     {% else %}
     <dt>Kwoty deklaracji</dt>
     <dd>brak, plik za ten miesiąc nie niesie deklaracji kwartalnej</dd>

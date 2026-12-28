@@ -6188,7 +6188,7 @@ def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
             podglad,
             zapis_polecenie=f"jpk v7m --okres {args.okres}"
             + (f" --zwrot {args.zwrot}" if args.zwrot else "")
-            + (" --uzasadnienie (ten sam tekst)" if args.uzasadnienie else ""),
+            + (f" --uzasadnienie {shlex.quote(podglad.uzasadnienie)}" if podglad.uzasadnienie else ""),
         )
         conn.close()
         return 0
@@ -6504,8 +6504,6 @@ def _jpk_kr_pd_potwierdz_zera(args: argparse.Namespace) -> int:
 
 
 def _polecenie_jpk_v7k(args: argparse.Namespace) -> int:
-    from datetime import datetime
-
     from eliczydlo.bledy import BladProgramuError
     from eliczydlo.uslugi import jpk as uslugi_jpk
 
@@ -6527,11 +6525,12 @@ def _polecenie_jpk_v7k(args: argparse.Namespace) -> int:
             podglad,
             zapis_polecenie=f"jpk v7k --okres {args.okres}"
             + (f" --zwrot {args.zwrot}" if args.zwrot else "")
-            + (" --uzasadnienie (ten sam tekst)" if args.uzasadnienie else ""),
+            + (f" --uzasadnienie {shlex.quote(podglad.uzasadnienie)}" if podglad.uzasadnienie else ""),
         )
         conn.close()
         return 0
     try:
+        data_wytworzenia, skrot = uslugi_jpk.zapis_z_podgladu(args.data_wytworzenia, args.oczekiwany_sha256)
         wynik = uslugi_jpk.generuj_v7k(
             cfg,
             conn,
@@ -6539,8 +6538,8 @@ def _polecenie_jpk_v7k(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, "jpk v7k generuj"),
             zwrot_termin=args.zwrot,
             uzasadnienie=args.uzasadnienie,
-            data_wytworzenia=datetime.fromisoformat(args.data_wytworzenia) if args.data_wytworzenia else None,
-            oczekiwany_sha256=args.oczekiwany_sha256,
+            data_wytworzenia=data_wytworzenia,
+            oczekiwany_sha256=skrot,
         )
     except KonfiguracjaError as e:
         print(f"BŁĄD KONFIGURACJI: {e}")

@@ -528,10 +528,14 @@ def _wynik_albo_blad(
     notatki_z: Callable[[Any], tuple[str, ...]],
     rodzaj: str,
     ostrzezenie_z: Callable[[Any], str] | None = None,
+    *,
+    z_podgladu: bool = False,
 ) -> Response:
     """Generuje JPK i oddaje plik jako załącznik. Gdy generator zostawił uwagi (`notatki_z`) albo zwrócił
     ostrzeżenie (`ostrzezenie_z`), plik jest już zapisany, więc strona pokazuje je razem z ścieżką zapisu zamiast
-    pobrania. Odmowa pozycji nie dochodzi tu: generator odmawia przed zapisem (`jpk.brak_stawki_krajowej`)."""
+    pobrania. Zapis z podglądu (`z_podgladu`) zawsze idzie tą drogą: plik i wiersz są już w bazie, a człowiek ma
+    zobaczyć ścieżkę i odnośnik do pobrania, nie załącznik, który przy ponowieniu dałby kolejny plik.
+    Odmowa pozycji nie dochodzi tu: generator odmawia przed zapisem (`jpk.brak_stawki_krajowej`)."""
     try:
         wynik = wygeneruj()
     except HTTPException:
@@ -540,7 +544,7 @@ def _wynik_albo_blad(
         return _strona(request, kon, okres, rok, blad=opis_odmowy(blad), status=409)
     uwagi = notatki_z(wynik)
     ostrzezenie = ostrzezenie_z(wynik) if ostrzezenie_z is not None else ""
-    if uwagi or ostrzezenie:
+    if uwagi or ostrzezenie or z_podgladu:
         return _strona(
             request,
             kon,
@@ -632,6 +636,7 @@ def generuj_v7m(
             ),
             lambda wynik: wynik.dane.uwagi_pozycji,
             "JPK_V7M",
+            z_podgladu=bool(oczekiwany_sha256.strip()),
         )
 
 
@@ -1205,6 +1210,7 @@ def generuj_v7k(
             ),
             lambda wynik: wynik.dane.uwagi_pliku,
             "JPK_V7K",
+            z_podgladu=bool(oczekiwany_sha256.strip()),
             ostrzezenie_z=lambda wynik: " ".join(
                 uwaga for uwaga in (wynik.ostrzezenie_po_deklaracji, wynik.ostrzezenie_kasowe) if uwaga
             ),
@@ -1293,6 +1299,8 @@ def _podglad_przed_zapisem(
                 "data_wytworzenia": podglad.data_wytworzenia,
                 "sha256": podglad.sha256,
                 "kwoty": _kwoty_podgladu(podglad),
+                "cel": "korekta" if podglad.cel_zlozenia == 2 else "pierwsze złożenie",
+                "zwrot_nazwa": dict(OPCJE_ZWROTU)[zwrot] if zwrot is not None else "",
                 "uwagi": podglad.uwagi,
                 "token": operacje.nowy_token(),
             },

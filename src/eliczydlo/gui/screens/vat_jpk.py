@@ -243,13 +243,16 @@ class OknoPodgladuJpk(QDialog):
         uklad = QVBoxLayout(self)
         uklad.addWidget(QLabel("Nic jeszcze nie zapisano. Zapis zapisze dokładnie ten plik."))
         formularz = QFormLayout()
+        formularz.addRow("Cel złożenia", QLabel("korekta" if podglad.cel_zlozenia == 2 else "pierwsze złożenie"))
+        if podglad.zwrot_termin is not None:
+            formularz.addRow("Termin zwrotu", QLabel(dict(OPCJE_ZWROTU)[podglad.zwrot_termin]))
         if podglad.p_38 is None:
             formularz.addRow("Kwoty deklaracji", QLabel("brak, plik za ten miesiąc nie niesie deklaracji kwartalnej"))
         else:
-            formularz.addRow("P_38 (podatek należny)", QLabel(str(podglad.p_38)))
-            formularz.addRow("P_48 (podatek naliczony)", QLabel(str(podglad.p_48)))
-            formularz.addRow("P_51 (do zapłaty)", QLabel(str(podglad.p_51)))
-            formularz.addRow("P_53 (nadwyżka naliczonego)", QLabel(str(podglad.p_53)))
+            formularz.addRow("P_38 (podatek należny)", QLabel(f"{formatuj_kwote(podglad.p_38)} zł"))
+            formularz.addRow("P_48 (podatek naliczony)", QLabel(f"{formatuj_kwote(podglad.p_48)} zł"))
+            formularz.addRow("P_51 (do zapłaty)", QLabel(f"{formatuj_kwote(podglad.p_51)} zł"))
+            formularz.addRow("P_53 (nadwyżka naliczonego)", QLabel(f"{formatuj_kwote(podglad.p_53)} zł"))
         formularz.addRow("Data wytworzenia", QLabel(podglad.data_wytworzenia))
         formularz.addRow("SHA-256 pliku", QLabel(podglad.sha256))
         uklad.addLayout(formularz)
@@ -466,6 +469,8 @@ class EkranVatJpk(QWidget):
         self._przycisk_podglad_upo_plik = QPushButton("Podgląd UPO z pliku…")
         self._przycisk_wyslij = QPushButton("Wyślij do e-bramki")
         self._przycisk_wyslij.setEnabled(False)
+        # Stan „Wyślij” sprzed zapisu z podglądu: po odmowie zapisu wraca ten, a nie zgadywany.
+        self._wyslij_przed_zapisem = False
         self._przycisk_wyslij.setToolTip(
             "Wymaga najpierw wygenerowania JPK_V7M dla tego samego okresu."
         )
@@ -928,8 +933,7 @@ class EkranVatJpk(QWidget):
             )
             return
         self._przycisk_generuj_v7m.setEnabled(False)
-        self._przycisk_wyslij.setEnabled(False)
-        # Najpierw podgląd: kwoty i skrót pliku. Zapis rusza dopiero po „Zapisz plik” w oknie podglądu.
+        # Najpierw podgląd: kwoty i skrót pliku. Wyślij zostaje, jak było, dopóki podgląd nie zostanie zapisany. Zapis rusza dopiero po „Zapisz plik” w oknie podglądu.
         funkcja = polecenia.podglad_przed_jpk_v7k if self._kwartalna else polecenia.podglad_przed_jpk_v7m
         self._kontekst.wyslij(
             self._watek,
@@ -945,6 +949,7 @@ class EkranVatJpk(QWidget):
         """Zapis dokładnie tego pliku, który pokazał podgląd: data wytworzenia i SHA-256 idą do usługi, która
         odmówi, gdy dane zmieniły się od podglądu."""
         self._przycisk_generuj_v7m.setEnabled(False)
+        self._wyslij_przed_zapisem = self._przycisk_wyslij.isEnabled()
         self._przycisk_wyslij.setEnabled(False)
         funkcja = polecenia.generuj_jpk_v7k if podglad.rodzaj == "JPK_V7K" else polecenia.generuj_jpk_v7m
         self._kontekst.wyslij(
@@ -1587,6 +1592,7 @@ class EkranVatJpk(QWidget):
             pass
         elif id_polecenia == _POL_GENERUJ_V7M:
             self._przycisk_generuj_v7m.setEnabled(True)
+            self._przycisk_wyslij.setEnabled(self._wyslij_przed_zapisem)
         elif id_polecenia == _POL_UZGODNIJ:
             self._przycisk_uzgodnij.setEnabled(True)
         elif id_polecenia in (

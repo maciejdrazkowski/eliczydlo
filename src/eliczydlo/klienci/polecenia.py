@@ -5475,6 +5475,7 @@ def generuj_jpk_v7m(
     `uzasadnienie` jest wymagane przy nadpłacie ponad próg z art. 81 § 2b OP, gdy JPK za
     okres jest już złożony. `data_wytworzenia` i `oczekiwany_sha256` idą z podglądu (`podglad_przed_jpk_v7m`):
     zapis odmawia, gdy dane zmieniły się od podglądu. Okno, strona i CLI `jpk v7m` wołają tę samą funkcję."""
+    data, skrot = uslugi_jpk.zapis_z_podgladu(data_wytworzenia, oczekiwany_sha256)
     return uslugi_jpk.generuj_v7m(
         cfg,
         conn,
@@ -5482,8 +5483,8 @@ def generuj_jpk_v7m(
         kontekst=kontekst,
         zwrot_termin=zwrot_termin,
         uzasadnienie=uzasadnienie,
-        data_wytworzenia=datetime.fromisoformat(data_wytworzenia) if data_wytworzenia is not None else None,
-        oczekiwany_sha256=oczekiwany_sha256,
+        data_wytworzenia=data,
+        oczekiwany_sha256=skrot,
     )
 
 
@@ -5916,6 +5917,7 @@ def generuj_jpk_v7k(
     """JPK_V7K za `okres`. `zwrot_termin` jak przy JPK_V7M, ale dotyczy deklaracji kwartalnej,
     więc działa tylko dla miesiąca będącego ostatnim miesiącem kwartału (inaczej odmowa).
     `data_wytworzenia` i `oczekiwany_sha256` idą z podglądu (`podglad_przed_jpk_v7k`), jak przy JPK_V7M."""
+    data, skrot = uslugi_jpk.zapis_z_podgladu(data_wytworzenia, oczekiwany_sha256)
     return uslugi_jpk.generuj_v7k(
         cfg,
         conn,
@@ -5923,8 +5925,8 @@ def generuj_jpk_v7k(
         kontekst=kontekst,
         zwrot_termin=zwrot_termin,
         uzasadnienie=uzasadnienie,
-        data_wytworzenia=datetime.fromisoformat(data_wytworzenia) if data_wytworzenia is not None else None,
-        oczekiwany_sha256=oczekiwany_sha256,
+        data_wytworzenia=data,
+        oczekiwany_sha256=skrot,
     )
 
 
