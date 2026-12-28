@@ -298,20 +298,23 @@ def test_profil_od_nowego_roku_bez_profilu_za_poprzedni_daje_powod_pit_a_vat_lic
     assert dane.razem.status == "nieznana"
 
 
-def test_rezerwa_ryczalt_to_nieznana_z_powodem(tmp_path, conn):
-    """Ryczałt: silnik zaliczki zna tylko liniowy i skalę, więc PIT i składka
-    są „nieznana” z nazwą formy w powodzie, a VAT z faktury zostaje policzony."""
+def test_rezerwa_ryczalt_pokazuje_kwoty_jak_platnosci(tmp_path, conn):
+    """Ryczałt miesięczny, bez DRA: przychód 1000 zł (punkt 1) w ewidencji w marcu i wpłata klienta za fakturę z VAT 230 zł.
+    Ręcznie: zaliczka ryczałtu 17 % z 1000 zł = 170,00 zł, składka zdrowotna z ewidencji ryczałtu 498,35 zł (wartość ze zlecenia, w tym teście nieprzeliczona), VAT 230,00 zł,
+    razem 170,00 + 498,35 + 230,00 = 898,35 zł. Te same kwoty co zakładka Płatności. Przed zmianą PIT i składka były
+    „nieznana” z odmową formy ryczalt."""
     cfg = _cfg(tmp_path)
     zapisz_profil(conn, forma="ryczalt")
     zaksieguj_marzec(conn, cfg)
+    _wpis_ryczaltu(cfg, conn, date(2026, 3, 10), "1000", "FV/1")
     wplata_klienta(conn, faktura_id=1)
 
     dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
 
+    assert dane.pit.kwota == Decimal("170.00")
+    assert dane.zdrowotna.kwota == Decimal("498.35")
     assert dane.vat.kwota == Decimal("230.00")
-    assert dane.pit.status == "nieznana" and "'ryczalt'" in dane.pit.powod
-    assert dane.zdrowotna.status == "nieznana"
-    assert dane.razem.status == "nieznana"
+    assert dane.razem.kwota == Decimal("898.35")
 
 
 def test_zmiana_formy_w_roku_to_nieznana_z_miesiacem(tmp_path, conn):
