@@ -708,3 +708,36 @@ def test_lista_zastepowanych_fv_czyta_odrzucona_przez_prawdziwy_watek(
     dialog, _ = _zbuduj_kreator(qtbot, watek_gotowy, pomost_zadan, monkeypatch, mock_ksef_client)
     qtbot.waitUntil(lambda: dialog._combo_zastepuje.count() == 2, timeout=5000)
     assert not zapadka_okien_bledu and not zapadka_okien_bledu.statyczne
+
+
+def test_odczyt_listy_zastepowanych_idzie_dopiero_po_podlaczeniu_wyniku_i_routera(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, mock_ksef_client
+):
+    """Odczyt listy odrzuconych jest zlecany po podłączeniu sygnału wyniku i rejestracji routera błędów. Gdyby
+    wątek odpowiedział wcześniej, wynik trafiłby w pustkę, a lista zostałaby pusta bez komunikatu. Ręcznie: kolejność
+    zapisana przez atrapę `wyslij` musi być: podłączenie wyniku, rejestracja `_POL_ODRZUCONE`, potem odczyt.
+    Przed poprawką odczyt szedł w `__init__` przed podłączeniem, więc pierwszy wpis to odczyt."""
+    cfg, watek = watek_gotowy
+    kolejnosc: list[str] = []
+    oryginalny_wyslij = kreator_modul.PowlokaEkranu.wyslij
+
+    def zapisz_wyslij(self, watek_arg, id_polecenia, polecenie, *args, **kwargs):
+        if id_polecenia == kreator_modul._POL_ODRZUCONE:
+            kolejnosc.append("odczyt_odrzuconych")
+        return oryginalny_wyslij(self, watek_arg, id_polecenia, polecenie, *args, **kwargs)
+
+    monkeypatch.setattr(kreator_modul.PowlokaEkranu, "wyslij", zapisz_wyslij)
+    oryginalny_zarejestruj = type(watek.router_bledow).zarejestruj
+
+    def zapisz_zarejestruj(self, id_polecenia, obsluga):
+        if id_polecenia == kreator_modul._POL_ODRZUCONE:
+            kolejnosc.append("rejestracja_routera")
+        return oryginalny_zarejestruj(self, id_polecenia, obsluga)
+
+    monkeypatch.setattr(type(watek.router_bledow), "zarejestruj", zapisz_zarejestruj)
+    oryginalny_polacz = kreator_modul.KreatorFakturyDialog.__init__
+
+    _zbuduj_kreator(qtbot, watek_gotowy, pomost_zadan, monkeypatch, mock_ksef_client)
+
+    assert kolejnosc == ["rejestracja_routera", "odczyt_odrzuconych"], kolejnosc
+    assert oryginalny_polacz is not None
