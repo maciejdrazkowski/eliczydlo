@@ -605,7 +605,7 @@ def zapisz_wplate_cit(
             kon.ust, f"cit_wplata:{okres}", token_operacji, wykonaj, odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-        return odpowiedz_wyniku(request, "Zapis zaliczki CIT", wynik, stan, odswiez_widok=True)
+        return _odpowiedz_zapisu(request, "Zapis zaliczki CIT", wynik, stan)
 
 
 @router.post("/cit/zaliczka/okres")
