@@ -76,15 +76,20 @@ def _paczka(cfg: Konfiguracja, conn: sqlite3.Connection) -> dict[str, propozycje
 
 
 def _liczba_wpisow_kpir(conn: sqlite3.Connection) -> int:
-    return int(conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0])
+    """Wpisy zakupów KPiR. Remanent początkowy też jest wierszem `kpir_wpis` (pozycja 1 księgi), więc go pomijamy."""
+    return int(
+        conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ <> 'remanent_poczatkowy'").fetchone()[0]
+    )
 
 
 def _wpisy_kpir(conn: sqlite3.Connection) -> list[tuple[str, Decimal, Decimal]]:
-    """(miesiąc, kolumna 12, kolumna 15) wpisów KPiR w kolejności zapisu. Pusta kwota w bazie to zero."""
+    """(miesiąc, kolumna 12, kolumna 15) wpisów zakupów KPiR w kolejności zapisu, bez remanentu początkowego
+    (ten ma miesiąc 2026-07 z daty spisu i zawsze idzie pierwszy). Pusta kwota w bazie to zero."""
     return [
         (str(miesiac), Decimal(k12 or "0"), Decimal(k15 or "0"))
         for miesiac, k12, k15 in conn.execute(
-            "SELECT miesiac, kol12_zakup_towarow, kol15_pozostale_wydatki FROM kpir_wpis ORDER BY id"
+            "SELECT miesiac, kol12_zakup_towarow, kol15_pozostale_wydatki FROM kpir_wpis "
+            "WHERE zrodlo_typ <> 'remanent_poczatkowy' ORDER BY id"
         ).fetchall()
     ]
 
