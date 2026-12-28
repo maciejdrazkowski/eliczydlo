@@ -247,10 +247,10 @@ def test_sprzedaz_konsumentow_pomija_fakture_w_walucie_obcej(conn):
     assert raport_kasy.sprzedaz_konsumentom(conn, 2026) == Decimal("0.00")
 
 
-def test_faktura_do_paragonu_nie_podwaja_sprzedazy_z_raportu_ro(conn):
+def test_faktura_do_paragonu_nie_podwaja_sprzedazy_z_raportu_ro(conn, tmp_path):
     # Raport RO z 2026 niesie 1000,00 zł netto (brutto 1 230 zł). Faktura do paragonu na tę samą sprzedaż jest już
     # w tym raporcie, więc suma to 1000,00. Kod sprzed poprawki daje 2000,00.
-    _zapisz(conn)
+    _zapisz(conn, tmp_path)
     _faktura(
         conn, numer="FV/2026/1", nr=1, data="2026-03-02", rodzaj="brak_id", status="przyjeta",
         brutto="1230", netto="1000", fp=1,

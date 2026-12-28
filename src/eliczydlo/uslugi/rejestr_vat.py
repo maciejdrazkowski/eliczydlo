@@ -597,8 +597,8 @@ def zapisz_dokument_wewnetrzny(
             )
             _wymagaj_otwartego_miesiaca(cfg, conn, dokument.okres, "Zapis dokumentu WEW", jpk=True, vat_ue=False)
             rejestr_id, dowod = wewnetrzny.zapisz(conn, dokument)
-            rok = int(dokument.okres[:4])
-            po_zatwierdzeniu(conn, lambda: eksportuj_po_zmianie(cfg, conn, rok))
+            rok_eksportu = int(dokument.okres[:4])
+            po_zatwierdzeniu(conn, lambda: eksportuj_po_zmianie(cfg, conn, rok_eksportu))
             uwagi = (dokument.uwaga_zamknietych, _uwaga_korekt(conn, dokument.okres, jpk=True, vat_ue=False))
             uwaga = " ".join(u for u in uwagi if u) or None
 
