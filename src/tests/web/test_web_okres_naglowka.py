@@ -306,7 +306,9 @@ def test_zakladki_lat_importu_historii_niosa_miesiac_naglowka(zegar_14_grudnia, 
     """Zakładki lat na imporcie historii prowadzą do tego samego miesiąca co nagłówek, nie do miesiąca startowego."""
     odpowiedz = klient.get("/import-historii?okres=2026-03")
     assert odpowiedz.status_code == 200
-    adresy = re.findall(r'href="(/import-historii[^"]*)"', odpowiedz.text)
+    # Strzałki ‹ › nagłówka wskazują na sąsiednie miesiące; sprawdzane są zakładki lat, czyli reszta strony.
+    tekst = _NAWIGACJA_INNEGO_MIESIACA.sub("", odpowiedz.text)
+    adresy = re.findall(r'href="(/import-historii[^"]*)"', tekst)
     assert adresy, "na imporcie nie ma zakładek lat"
     gubiace = [a for a in adresy if "okres=2026-03" not in a]
     assert not gubiace, gubiace
