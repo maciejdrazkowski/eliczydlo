@@ -368,6 +368,8 @@ def test_odczyty_serwera_to_znany_zbior():
         "pobierz_dane_kwartalu_v7k",
         # Wezwanie czyta dane faktury z jej XML na serwerze; na kopii podgląd odmawiałby przy każdej fakturze.
         "przygotuj_wezwanie_do_zaplaty",
+        # Szkic zapisuje XML na serwerze (`wystaw`), a adres nabywcy wznowienia czyta się z tego pliku; laptop go nie ma.
+        "pobierz_szkic_do_wznowienia",
         # Patrz klienci/zdalne.py: podsumowanie zamknięcia czyta artefakty z dysku serwera.
         "pobierz_podsumowanie_zamkniecia",
         "pobierz_artefakty_miesiaca",
