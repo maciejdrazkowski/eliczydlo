@@ -731,6 +731,14 @@ def _koniec_miesiaca_po(dzien: date, miesiace: int) -> date:
     return date(rok, miesiac, calendar.monthrange(rok, miesiac)[1])
 
 
+def termin_cit8(dzien_bilansowy: date) -> date:
+    """Termin złożenia CIT-8: koniec trzeciego miesiąca po dniu bilansowym (art. 27 ust. 1 ustawy o CIT).
+
+    Liczony od dnia bilansowego okresu, nie od 31 grudnia: rok podatkowy spółki wolno przesunąć (migracja 0033),
+    a wtedy kalendarzowe 30 kwietnia jest cudzą datą."""
+    return _koniec_miesiaca_po(dzien_bilansowy, 3)
+
+
 def pit4r_roczny(lata_z_lista_plac: Sequence[int]) -> list[tuple[date, str]]:
     """Terminy PIT-4R (data ustawowa, opis) dla lat, w których są zatwierdzone listy płac.
 

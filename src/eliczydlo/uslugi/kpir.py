@@ -2182,7 +2182,6 @@ def zmien_stawke_roku(
     # Lokalne importy: `ksiegi_dokumenty` ciągnie faktury, a `skrzynka` — kalendarz;
     # oba wchodzą w łańcuch importów, który tu by się zapętlił.
     from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
-    from eliczydlo.uslugi.skrzynka import _termin_cit8
 
     dzien = dzis if dzis is not None else date.today()
     # Odczyt odpisów i zapis stawki idą jednym blokiem: zapis `usun_zmiane`/`zapisz_zmiane` nie może zostać
@@ -2217,7 +2216,7 @@ def zmien_stawke_roku(
         w_ksiegach = uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
         if w_ksiegach:
             koniec_okresu = _koniec_okresu_obrotowego(conn, rok)
-            termin = _termin_cit8(koniec_okresu)
+            termin = terminarz_model.termin_cit8(koniec_okresu)
             warunki_zlozenia: tuple[str, ...] = (zlozenia_model.WARUNEK_CIT8,)
         else:
             termin = terminarz_model.przesun_na_dzien_roboczy(date(rok + 1, 4, 30))

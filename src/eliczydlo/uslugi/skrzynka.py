@@ -741,21 +741,8 @@ def _koniec_miesiaca(rok: int, miesiac: int) -> date:
 
 
 def termin_cit8(dzien_bilansowy: date) -> date:
-    """Termin złożenia CIT-8 dla dnia bilansowego (zob. `_termin_cit8`)."""
-    return _termin_cit8(dzien_bilansowy)
-
-
-def _termin_cit8(dzien_bilansowy: date) -> date:
-    """Termin złożenia CIT-8 — KONIEC trzeciego miesiąca po dniu
-    bilansowym, art. 27 ust. 1 ustawy o CIT („do końca trzeciego miesiąca
-    roku następnego").
-
-    Liczony od `okres_obrotowy.data_do`, NIE od 31 grudnia: rok podatkowy
-    spółki wolno przesunąć względem kalendarza (migracja 0033), a wtedy
-    kalendarzowe 30 kwietnia jest cudzą datą."""
-    rok = dzien_bilansowy.year + (1 if dzien_bilansowy.month > 9 else 0)
-    miesiac = (dzien_bilansowy.month + 3 - 1) % 12 + 1
-    return _koniec_miesiaca(rok, miesiac)
+    """Termin złożenia CIT-8, reguła z `terminarz.model.termin_cit8`."""
+    return terminarz_model.termin_cit8(dzien_bilansowy)
 
 
 def _termin_sprawozdania(dzien_bilansowy: date) -> date:
@@ -764,7 +751,7 @@ def _termin_sprawozdania(dzien_bilansowy: date) -> date:
     rachunkowości („nie później niż w ciągu 3 miesięcy od dnia
     bilansowego").
 
-    To NIE JEST ta sama data co `_termin_cit8` i do była
+    To NIE JEST ta sama data co `termin_cit8` i do była
     dla roku obrotowego kończącego się 30.09 CIT-8
     przypada 31.12 (koniec trzeciego miesiąca), a sprawozdanie 30.12
     (trzy miesiące od dnia bilansowego). Zbieżność przy 31 grudnia jest
@@ -1164,29 +1151,9 @@ def _brak_dalszych_zaliczek(nazwa_okresu: str) -> _BrakTerminu:
     )
 
 
-def _okresy_zlozone(conn: sqlite3.Connection, warunek: str) -> frozenset[int]:
-    """Id okresów obrotowych, za które jest złożenie spełniające `warunek`.
-
-    Rejestr złożeń trzyma tylko rok okresu (`RRRR`, rok początku). Gdy w tym roku jest jeden okres, każde złożenie
-    za rok dotyczy jego. Gdy są dwa albo więcej okresów o tym samym kluczu, np. przed i po otwarciu likwidacji,
-    złożenia paruje się z okresami po kolei, od najwcześniejszego końca: złożenie zalicza się do okresu, jeśli jego
-    data jest późniejsza niż koniec tego okresu. Złożenie przed końcem okresu nie może go zamknąć, bo CIT-8 i
-    sprawozdanie składa się po dniu bilansowym."""
-    okresy = ksiegi_model.okresy(conn)
-    zlozone: set[int] = set()
-    for rok in {o.data_od.year for o in okresy}:
-        grupa = sorted((o for o in okresy if o.data_od.year == rok), key=lambda o: o.data_do)
-        daty = zlozenia_model.daty_zlozen_warunkiem(conn, warunek, str(rok))
-        if len(grupa) == 1:
-            if daty:
-                zlozone.add(grupa[0].id)
-            continue
-        for okres in grupa:
-            dopasowana = next((d for d in daty if d > okres.data_do), None)
-            if dopasowana is not None:
-                daty.remove(dopasowana)
-                zlozone.add(okres.id)
-    return frozenset(zlozone)
+def okresy_zlozone(conn: sqlite3.Connection, warunek: str) -> frozenset[int]:
+    """Id okresów obrotowych, za które jest złożenie spełniające `warunek` (pairowanie w `uslugi.zaleglosci`)."""
+    return frozenset(uslugi_zaleglosci.daty_zlozen_okresow(conn, warunek))
 
 
 def _termin_zaliczki_cit(
@@ -1202,7 +1169,7 @@ def _termin_zaliczki_cit(
     if zakonczone:
         poprzedni = max(zakonczone, key=lambda o: o.data_do)
         if not _spolka_ryczalt(conn, poprzedni.data_do):
-            zeznanie = poprzedni.id in _okresy_zlozone(conn, zlozenia_model.WARUNEK_CIT8)
+            zeznanie = poprzedni.id in okresy_zlozone(conn, zlozenia_model.WARUNEK_CIT8)
             termin, _ = _termin_zaliczki_okresu(
                 cfg, conn, poprzedni, dzisiaj, koniec, zeznanie_zlozone=zeznanie
             )
@@ -1629,8 +1596,8 @@ def _terminy_spolki(
 
     # Informację TPR składa się poza programem, więc pozycja dostaje ten sam dopisek co CIT-8
     # i naprawę „zlozenia dodaj” z rodzajem TPR i okresem. Złożona informacja znika z zestawu.
-    # Termin liczy się per okres, żeby złożenie dało się przypisać do okresu (`_okresy_zlozone`).
-    zlozone_tpr = _okresy_zlozone(conn, zlozenia_model.WARUNEK_TPR)
+    # Termin liczy się per okres, żeby złożenie dało się przypisać do okresu (`okresy_zlozone`).
+    zlozone_tpr = okresy_zlozone(conn, zlozenia_model.WARUNEK_TPR)
     for okres in okresy:
         if okres.id in zlozone_tpr:
             continue
@@ -1648,12 +1615,12 @@ def _terminy_spolki(
             braki.append(_BRAK_OKRESU)
     # Okres skrócony do wykreślenia kończy się przed terminem poprzedniego okresu, więc CIT-8 i
     # sprawozdanie poprzedniego okresu zostają w zestawie, dopóki ich termin nie minął.
-    zlozone_cit8 = _okresy_zlozone(conn, zlozenia_model.WARUNEK_CIT8)
-    zlozone_sprawozdania = _okresy_zlozone(conn, zlozenia_model.WARUNEK_SPRAWOZDANIE)
+    zlozone_cit8 = okresy_zlozone(conn, zlozenia_model.WARUNEK_CIT8)
+    zlozone_sprawozdania = okresy_zlozone(conn, zlozenia_model.WARUNEK_SPRAWOZDANIE)
     for zamkniety in [
         o
         for o in okresy
-        if o.data_do < dzisiaj and (o == zakonczony or _termin_cit8(o.data_do) >= dzisiaj)
+        if o.data_do < dzisiaj and (o == zakonczony or terminarz_model.termin_cit8(o.data_do) >= dzisiaj)
     ]:
         # Złożenie nieodrzucone za okres zdejmuje termin; naprawa podaje rodzaj i rok wprost.
         # CIT-8 spółki na ryczałcie nie istnieje: rozlicza go CIT-8E za rok (art. 28r ust. 1 ustawy o CIT), niżej.
@@ -1661,7 +1628,7 @@ def _terminy_spolki(
         if not _spolka_ryczalt(conn, zamkniety.data_do) and zamkniety.id not in zlozone_cit8:
             przesuwane.append(
                 (
-                    _termin_cit8(zamkniety.data_do),
+                    terminarz_model.termin_cit8(zamkniety.data_do),
                     f"CIT-8 za okres obrotowy „{zamkniety.nazwa}” — złożenie do "
                     f"urzędu skarbowego\n{_zdanie_z_generatorem(f'python -m eliczydlo cit cit8 eksport --rok {zamkniety.data_do.year}')}",
                     _polecenie_zlozenia("CIT-8", rok),

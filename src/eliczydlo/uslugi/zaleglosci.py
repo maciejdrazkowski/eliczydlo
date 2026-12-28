@@ -909,14 +909,39 @@ def _z_przedawnieniem(zaleglosc: Zaleglosc, dzisiaj: date) -> Zaleglosc:
     )
 
 
-def _odsetki_do_cit8(conn: sqlite3.Connection, koniec_okresu: date, dzisiaj: date) -> date | None:
-    """Dzień, do którego liczą się odsetki od zaliczek CIT (art. 53a OP): złożenie CIT-8, a bez niego ostatni dzień
-    jego terminu, czyli koniec trzeciego miesiąca roku następnego (art. 27 ust. 1 ustawy o CIT). Gdy termin jeszcze nie
-    minął i zeznania nie ma, odsetki liczą się do dziś, więc `None`."""
-    zlozono = data_zlozenia_warunkiem(conn, WARUNEK_CIT8, str(koniec_okresu.year))
+def daty_zlozen_okresow(conn: sqlite3.Connection, warunek: str) -> dict[int, date]:
+    """Id okresu obrotowego -> data złożenia spełniającego `warunek` (np. CIT-8).
+
+    Rejestr złożeń trzyma tylko rok okresu (`RRRR`, rok początku). Gdy w tym roku jest jeden okres, najwcześniejsza
+    data złożenia za ten rok dotyczy jego. Gdy są dwa albo więcej okresów o tym samym roku, np. przed i po otwarciu
+    likwidacji, złożenia paruje się z okresami po kolei, od najwcześniejszego końca: złożenie zalicza się do okresu,
+    jeśli jego data jest późniejsza niż koniec tego okresu. Złożenie przed końcem okresu go nie zamyka, bo CIT-8
+    i sprawozdanie składa się po dniu bilansowym."""
+    okresy = ksiegi_model.okresy(conn)
+    zlozone: dict[int, date] = {}
+    for rok in {o.data_od.year for o in okresy}:
+        grupa = sorted((o for o in okresy if o.data_od.year == rok), key=lambda o: o.data_do)
+        daty = sorted(zlozenia_model.daty_zlozen_warunkiem(conn, warunek, str(rok)))
+        if len(grupa) == 1:
+            if daty:
+                zlozone[grupa[0].id] = daty[0]
+            continue
+        for okres in grupa:
+            dopasowana = next((d for d in daty if d > okres.data_do), None)
+            if dopasowana is not None:
+                daty.remove(dopasowana)
+                zlozone[okres.id] = dopasowana
+    return zlozone
+
+
+def _odsetki_do_cit8(okres: ksiegi_model.OkresObrotowy, zlozone: dict[int, date], dzisiaj: date) -> date | None:
+    """Dzień, do którego liczą się odsetki od zaliczek CIT (art. 53a OP): wcześniejsza z dwóch dat, czyli złożenie
+    CIT-8 albo ostatni dzień jego terminu (art. 27 ust. 1 ustawy o CIT, od dnia bilansowego okresu). Bez złożenia
+    termin jest końcem odsetek, gdy już minął; gdy nie minął, odsetki liczą się do dziś, więc `None`."""
+    termin = terminarz_model.przesun_na_dzien_roboczy(terminarz_model.termin_cit8(okres.data_do))
+    zlozono = zlozone.get(okres.id)
     if zlozono is not None:
-        return zlozono
-    termin = terminarz_model.przesun_na_dzien_roboczy(date(koniec_okresu.year + 1, 3, 31))
+        return min(zlozono, termin)
     return termin if termin < dzisiaj else None
 
 
@@ -931,6 +956,7 @@ def _zalegle_zaliczki_cit(
     nie_sprawdzono: list[Nieustalone] = []
     wczoraj = dzisiaj - timedelta(days=1)
     koniec = koniec_podmiotu(cfg, conn)
+    zlozone_cit8 = daty_zlozen_okresow(conn, WARUNEK_CIT8)
     for okres in ksiegi_model.okresy(conn):
         terminy = dict(
             _wystapienia_do_zakonczenia(okres.data_od, wczoraj, terminarz_model.REGULA_ZALICZKA_CIT, koniec)
@@ -991,7 +1017,7 @@ def _zalegle_zaliczki_cit(
                 replace(
                     pozycja,
                     transze=_zdejmij_najstarsze(tuple(transze), wplacono),
-                    odsetki_do=_odsetki_do_cit8(conn, okres.data_do, dzisiaj),
+                    odsetki_do=_odsetki_do_cit8(okres, zlozone_cit8, dzisiaj),
                 )
             )
     return pozycje, nie_sprawdzono
