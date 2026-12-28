@@ -28,6 +28,8 @@ from eliczydlo.bledy import BankError
 from eliczydlo.ksiegi import osoba
 from eliczydlo.podatki import mikrorachunek, wplaty
 from eliczydlo.uslugi import bank as uslugi_bank
+from eliczydlo.uslugi import place as uslugi_place
+from eliczydlo.uslugi import podatki as uslugi_podatki
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_bank_mt940 import PRZYKLAD_PROSTY
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje, _rachunek_wlasny
@@ -2026,3 +2028,56 @@ def test_rachunek_bez_waluty_nie_daje_propozycji_zgadywanego_pln(cfg, conn):
         uslugi_bank.odrzuc_propozycje(cfg, conn, pozycja_id, kontekst=_kontekst("odrzucenie bez waluty"))
     assert wyjatek.value.kod == "bank.propozycja_waluta"
     assert conn.execute("SELECT COUNT(*) FROM bank_propozycja_decyzja").fetchone()[0] == 0
+
+
+def test_powtorzona_skladka_zdrowotna_z_przelewu_ostrzega_numerem_pierwszej_wplaty(cfg, conn):
+    """Składka zdrowotna 500,00 zł za 2026-03 zatwierdzona z przelewu (wpłata pierwsza). Ta sama wpłata wpisana ręcznie:
+    ten sam rodzaj, okres, data i kwota. Zapis idzie (dwie równe raty są możliwe), a zdanie wskazuje pierwszą wpłatę
+    numerem i datą. Liczby: 500,00 zł, w bazie przed zapisem jedna wpłata, po nim dwie."""
+    pozycja_id = _pozycja(
+        conn, kwota=Decimal("-500.00"), opis="ZUS składki za 03.2026", rachunek=NRS_CYFRY, data_waluty="2026-03-10"
+    )
+    zatwierdzona = uslugi_bank.zatwierdz_propozycje(
+        cfg,
+        conn,
+        pozycja_id,
+        kontekst=kontekst_testowy("zdrowotna z przelewu"),
+        okres="2026-03",
+        podzial={"skladka_zdrowotna": "500,00"},
+    )
+    pierwsza_id = zatwierdzona.wplaty[0].wplata_id
+    assert len(wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA)) == 1
+
+    wynik = uslugi_podatki.zapisz_wplate_i_tytul(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reczny wpis tej samej wplaty"),
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_tekst="2026-03-10",
+        okres="2026-03",
+        kwota_tekst="500,00",
+    )
+
+    assert len(wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA)) == 2
+    assert wynik.id != pierwsza_id
+    assert f"Taka sama wpłata jest już wpisana: wpis #{pierwsza_id} z datą 2026-03-10" in wynik.zdanie
+
+
+def test_powtorzona_wplata_skladek_platnika_ostrzega_w_komunikacie(cfg, conn):
+    """Składki płatnika za DRA 2026-12 w JDG bez listy: dwie wpłaty 500,00 zł z tą samą datą (20.01.2027).
+    Pierwsza nie ma ostrzeżenia, druga wskazuje pierwszą wpłatę numerem i datą. Oba zapisy przechodzą."""
+    kontekst = kontekst_testowy("wpłata składek")
+    pierwsza = uslugi_place.zaplac_skladki_platnika(
+        cfg, conn, kontekst=kontekst, okres="2026-12", data_tekst="2027-01-20", kwota_tekst="500,00"
+    )
+    assert "Taka sama wpłata" not in pierwsza.komunikat
+
+    druga = uslugi_place.zaplac_skladki_platnika(
+        cfg, conn, kontekst=kontekst, okres="2026-12", data_tekst="2027-01-20", kwota_tekst="500,00"
+    )
+
+    assert druga.wplata_id != pierwsza.wplata_id
+    assert len(wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA)) == 2
+    assert (
+        f"Taka sama wpłata jest już wpisana: wpis #{pierwsza.wplata_id} z datą 2027-01-20" in druga.komunikat
+    )
