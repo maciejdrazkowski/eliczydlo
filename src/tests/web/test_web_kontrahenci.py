@@ -937,6 +937,16 @@ def test_strona_ma_formularze_zapisu_zaplaty_z_lista_do_zaplaty(klient, csrf_ses
     assert 'value="7">FV/ZAKUP/DUZA, ' in odp.text
 
 
+def test_strona_ma_pole_na_dzien_przy_sprawdzeniu_nip(klient, csrf_sesji, baza_ksiegowa):
+    """Wykaz odpowiada na konkretny dzień (art. 108g, dzień płatności), więc formularz sprawdzenia NIP ma pole daty.
+    Puste pole znaczy dziś. Bez pola strona nie pozwala sprawdzić stanu sprzed dziś, o co prosi komunikat rachunku."""
+    _zasiej(baza_ksiegowa)
+    odp = klient.get("/kontrahenci")
+    assert odp.status_code == 200, odp.text
+    assert 'action="/kontrahenci/sprawdz-nip"' in odp.text
+    assert 'name="data_sprzedazy" type="date"' in odp.text
+
+
 def _fraza_identyfikatora(ustawienia) -> str:
     cfg = ustawienia.cfg
     return f"WYSLIJ {cfg.ksef_srodowisko_domyslne.upper()} {cfg.firma_nip}"
