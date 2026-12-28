@@ -32,6 +32,7 @@ from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import kursy as uslugi_kursy
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 from tests.test_rejestr_vat_model import plik_xml_zakupu
@@ -1778,11 +1779,57 @@ def test_wpis_czlowieka_ustepuje_oryginalowi_z_programu_i_zostawia_slad(conn_usl
         "SELECT netto_pln, oryginal_kurs_pit FROM faktura_zakupu WHERE id = ?", (korekta,)
     ).fetchone()
     assert (Decimal(str(netto_pln)), oryginal_kurs_pit) == (Decimal("430.00"), "4.3000")
-    zdanie = "Wpisany ręcznie kurs faktury pierwotnej (PIT 4.2000, VAT 4.2500) różni się od kursu z programu (PIT 4.3000"
-    assert zdanie in (wynik.informacja or "")
+    # Zdanie liczy się przed zapisem, więc porządek jest ten sam, co w całej funkcji: wynik i dziennik idą razem.
+    zdanie = (
+        "Wpisany ręcznie kurs faktury pierwotnej (PIT 4.2000, VAT 4.2500) różni się od kursu z programu "
+        "(PIT 4.3000, VAT 4.3100). Zaksięgowano po kursie z programu."
+    )
+    assert wynik.informacja == zdanie
     assert conn_uslugi.execute(
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'kurs_oryginalu_korekty_rozny_od_wpisu'"
     ).fetchone()[0] == 1
+
+
+def test_rozbieznosc_w_galezi_tylko_vat_jest_w_wyniku_i_w_dzienniku(conn_uslugi, cfg, kontekst, tmp_path):
+    """Oryginał `ZAK-EUR-PLUS` jest pominięty w KPiR, więc korekta +100 EUR zmienia tylko VAT w rejestrze, bez wpisu KPiR.
+    Wpis człowieka PIT 4,2000 i VAT 4,2500 różni się od programu (PIT 4,3000, VAT 4,3100). Wynik gałęzi tylko VAT niesie
+    to zdanie, a dziennik ma jeden wpis. Rejestr VAT dostaje kurs programu 4,3100, nie wpis 4,2500. Kwoty ręcznie:
+    VAT korekty 0,00, więc wiersz rejestru to tylko zmiana VAT z oryginału; kurs VAT 4,3100 daje netto 430,00 zł."""
+    _remanenty(conn_uslugi)
+    zakup = _wstaw_fakture(
+        conn_uslugi, nr_ksef="ZAK-EUR-POM", netto="100.00",
+        data_wystawienia="2026-12-10", data_przyjecia_ksef="2026-12-10T09:00:00+00:00",
+    )
+    conn_uslugi.execute(
+        "UPDATE faktura_zakupu SET waluta = 'EUR', vat = '23.00', brutto = '123.00', netto_pln = '430.00', "
+        "kurs_nbp = '4.3000', kurs_vat = '4.3100', tabela_nbp = '173/A/NBP/2026', "
+        "data_wykonania = '2026-12-03', data_obowiazku = '2026-12-03' WHERE id = ?",
+        (zakup,),
+    )
+    conn_uslugi.commit()
+    # Oryginał pomija się funkcją programu przed księgowaniem, tak jak robi to człowiek. Ta sama ścieżka, którą
+    # idzie pominięcie w produkcji, zamiast ręcznego wpisu do tabeli.
+    uslugi_ksef.pomin_fakture_zakupu(cfg, conn_uslugi, zakup, powod="test: oryginal poza KPiR", kontekst=kontekst)
+    korekta = _korekta_eur_plus(conn_uslugi, tmp_path, vat="0.00", brutto="100.00")
+    uslugi_kursy.zapisz_kurs_oryginalu_korekty(
+        conn_uslugi, korekta, kontekst=kontekst, kurs_pit=Decimal("4.2000"), tabela_pit="173/A/NBP/2026",
+        kurs_vat=Decimal("4.2500"), tabela_vat="173/A/NBP/2026", data_kursu=date(2026, 12, 23),
+    )
+
+    wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", odliczenie="pelne",
+        przyczyna_korekty="pozostale", kontekst=kontekst,
+    )
+
+    assert wynik.wpis_id is None
+    assert wynik.informacja is not None and "Wpisany ręcznie kurs faktury pierwotnej (PIT 4.2000, VAT 4.2500)" in wynik.informacja
+    assert conn_uslugi.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'kurs_oryginalu_korekty_rozny_od_wpisu'"
+    ).fetchone()[0] == 1
+    kurs_vat = conn_uslugi.execute(
+        "SELECT oryginal_kurs_vat FROM faktura_zakupu WHERE id = ?", (korekta,)
+    ).fetchone()[0]
+    assert kurs_vat == "4.3100"
 
 
 def test_kurs_vat_niezaksiegowanej_korekty_idzie_po_oryginale_z_programu(conn_uslugi, cfg, kontekst, tmp_path):
