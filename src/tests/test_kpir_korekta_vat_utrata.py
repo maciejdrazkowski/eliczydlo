@@ -152,6 +152,33 @@ def test_drugi_wpis_korekty_za_ten_miesiac_odmawia(scenariusz):
     assert len(_wpisy_korekty(conn, "2026-09")) == 1
 
 
+def test_utrata_cofnieta_o_miesiac_nie_podwaja_korekty(scenariusz):
+    """Korekta za sierpień jest już we wrześniu (Z0 115,00 zł). Sprzedaż z 15.07.2026 na 240 001,00 zł netto
+    przesuwa utratę na lipiec, więc korekta liczy się za sierpień. Program odmawia kodem
+    `kpir.korekta_vat_juz_zaksiegowana` z Lp. istniejącego wpisu i nie dopisuje drugiego: w sierpniu zero wpisów,
+    we wrześniu nadal jeden."""
+    cfg, conn = scenariusz
+    z0 = _zaksieguj_zakup_zwolniony(cfg, conn, numer="F/Z0", wplyw="2026-03-10", netto="500.00", vat="115.00")
+    uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, z0, kontekst=kontekst_testowy("zakup z marca"))
+    uslugi_kpir.zaksieguj_korekte_vat_po_utracie_i_eksportuj(
+        cfg, conn, kontekst=kontekst_testowy("korekta VAT"), rok=2026
+    )
+    assert len(_wpisy_korekty(conn, "2026-09")) == 1
+
+    _sprzedaz(conn, numer="FV/2026/0", data="2026-07-15", stawka="23", netto="240001.00", vat="55200.23")
+    assert uslugi_zwolnienie_vat.korekta_kosztow_vat(cfg, conn, rok=2026).miesiac_utraty == "2026-07"
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_kpir.zaksieguj_korekte_vat_po_utracie_i_eksportuj(
+            cfg, conn, kontekst=kontekst_testowy("korekta VAT"), rok=2026
+        )
+
+    assert blad.value.kod == "kpir.korekta_vat_juz_zaksiegowana"
+    assert "Lp." in str(blad.value)
+    assert _wpisy_korekty(conn, "2026-08") == []
+    assert len(_wpisy_korekty(conn, "2026-09")) == 1
+
+
 def test_bez_decyzji_korekta_odmawia_bez_wpisu(scenariusz):
     cfg, conn = scenariusz
     _zakup(conn, numer="F/Z0", wplyw="2026-03-10", netto="500.00", vat="115.00")
