@@ -212,7 +212,7 @@ def test_awizo_pierwsze_1_02_doreczone_15_02(repo, capsys):  # noqa: F811
     )
     capsys.readouterr()
     _uruchom(repo, "ordynacja", "pismo", "lista")
-    assert "doręczone 2027-02-15" in capsys.readouterr().out
+    assert "doręczone 2027-02-15, zastępcze, brak daty odbioru" in capsys.readouterr().out
 
 
 def test_awizo_podjete_przed_koncem_doreczone_w_dniu_podjecia(repo, capsys):  # noqa: F811

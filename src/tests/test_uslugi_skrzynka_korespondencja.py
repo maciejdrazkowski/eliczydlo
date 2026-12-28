@@ -160,6 +160,23 @@ def test_awizo_bez_odbioru_mowi_o_doreczeniu_zastepczym_i_prosi_o_date_odbioru(c
     assert pozycja.termin == date(2026, 3, 23)
     assert "doręczenie zastępcze" in pozycja.zdanie
     assert "datę odbioru" in pozycja.zdanie
+    assert "ordynacja pismo odbior --id 1" in pozycja.zdanie
+
+
+def test_odpowiedz_e_doreczeniem_bez_dowodu_niesie_dopisek_i_polecenie_odbioru(cfg, conn):
+    # E-doręczenie wpłynąło 10.03.2027 bez odbioru: doręczone 25.03.2027 (14 dni od wpłynięcia, art. 42 ust. 2 ustawy
+    # o doręczeniach elektronicznych), termin 7 dni to 01.04.2027 (czwartek). Odpowiedź nadana 30.03.2027 bez dowodu
+    # otrzymania nie zachowuje terminu (art. 12 § 6 pkt 1), więc pozycja jest `odpowiedz-niezachowana`. Dzisiaj 31.03.2027.
+    uslugi_ordynacja.zapisz_pismo_organu(conn, kontekst_testowy(), kierunek="od_organu", organ="Urząd",
+                                         znak="WSO.1", sposob="e_doreczenie", data_zdarzenia="2027-03-10",
+                                         termin_rodzaj="dni", termin_liczba=7)
+    uslugi_ordynacja.zapisz_pismo_organu(conn, kontekst_testowy(), kierunek="do_organu", organ="Urząd",
+                                         znak="nasz", sposob="e_doreczenie", data_zdarzenia="2027-03-30",
+                                         odpowiedz_na=1)
+    pozycja = _pozycje(cfg, conn, dzisiaj=date(2027, 3, 31))["korespondencja:pismo:1:odpowiedz-niezachowana"]
+    assert pozycja.termin == date(2027, 4, 1)
+    assert "doręczenie zastępcze" in pozycja.zdanie
+    assert "ordynacja pismo odbior --id 1" in pozycja.zdanie
 
 
 def test_odebrane_awizo_nie_mowi_o_doreczeniu_zastepczym(cfg, conn):

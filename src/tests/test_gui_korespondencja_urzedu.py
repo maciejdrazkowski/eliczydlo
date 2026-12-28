@@ -315,6 +315,25 @@ def test_wiersz_interpretacji_w_oknie_pokazuje_zamkniecie_a_nie_milczenie(watek_
     assert wiersz[10] == "—"
 
 
+def test_wiersz_pisma_w_oknie_pokazuje_doreczenie_zastepcze_dopoki_nie_ma_odbioru(watek_gotowy):
+    _cfg, _watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    try:
+        uslugi_ordynacja.zapisz_pismo_organu(
+            conn, kontekst_testowy(), kierunek="od_organu", organ="Urząd", znak="WSO.1",
+            sposob="awizo", data_zdarzenia="2027-02-01",
+        )
+        bez_odbioru = EkranKorespondencjiUrzedu._wiersz_pisma(podatki_ordynacja.lista_pism(conn)[0])
+        uslugi_ordynacja.zapisz_odbior_pisma(conn, kontekst_testowy(), wpis_id=1, data_odebrania="2027-02-09")
+        z_odbiorem = EkranKorespondencjiUrzedu._wiersz_pisma(podatki_ordynacja.lista_pism(conn)[0])
+    finally:
+        conn.close()
+    # Awizo 01.02.2027 bez odbioru: doręczenie zastępcze 15.02.2027 (art. 150 § 4). Odbiór 09.02.2027 daje doręczenie tego dnia.
+    # Kolumna „Doręczenie” to indeks 6 wiersza.
+    assert bez_odbioru[6] == "2027-02-15, zastępcze, brak daty odbioru"
+    assert z_odbiorem[6] == "2027-02-09"
+
+
 def test_rodzaj_szczegolne_w_oknie_opisuje_ppd1_jako_osobny_wzor(qtbot):
     # DU/2026/1275 ma osobne druki: PPS-1 (pełnomocnictwo szczególne) i PPD-1 (do doręczeń).
     # Opis rodzaju nie może przypisywać pełnomocnictwa do doręczeń do PPS-1.
