@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 import httpx
 from lxml import etree
 
-from eliczydlo.bledy import BankError, NieprawidloweDaneError
+from eliczydlo.bledy import BankError, KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import dziennik, sekrety
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -1791,15 +1791,20 @@ def _ocena_zaplat(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Komunikat
             if blad.kod not in ("bank.mpp_brak_kursu", "zaplata.brak_kursu_nbp"):
                 raise
             # Brak pliku XML i brak kursu to dwie różne przyczyny: tekst nazywa tę, która zachodzi.
-            przyczyna = "bez czytelnego pliku XML" if _brak_xml_przy_kwocie_pln(blad) else "bez kursu NBP"
+            if isinstance(blad.__cause__, KsiegiError):
+                przyczyna = rv_model.opis_braku_oryginalu(blad.__cause__.kod)
+                opis = f"Nie ustalono kosztu: {przyczyna}, więc nie wiadomo, czy transakcja przekracza 15 000 zł."
+            else:
+                przyczyna = "bez czytelnego pliku XML" if _brak_xml_przy_kwocie_pln(blad) else "bez kursu NBP"
+                opis = (
+                    f"Nie ustalono kosztu: faktura jest w walucie obcej {przyczyna}, więc nie wiadomo, "
+                    "czy transakcja przekracza 15 000 zł."
+                )
             return KomunikatKosztu(
                 wylaczenia=(),
                 nieustalone=(),
                 ostrzezenia=(),
-                tekst=(
-                    f"Nie ustalono kosztu: faktura jest w walucie obcej {przyczyna}, więc nie wiadomo, "
-                    f"czy transakcja przekracza 15 000 zł. {blad}"
-                ),
+                tekst=f"{opis} {blad}",
             )
         # Import usług, WNT i dostawa rozliczana przez nabywcę: sprzedawca nie jest tu czynnym podatnikiem VAT.
         rozlicza_nabywca = bool(faktura["art17_dostawa"]) or (faktura["kraj_dostawcy"] or "PL") != "PL"
