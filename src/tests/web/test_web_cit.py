@@ -1036,6 +1036,16 @@ def _granica_okresow_2027(ustawienia, conn) -> tuple[int, int]:
     likwidacja = uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa="likwidacja", data_od=date(2027, 2, 15), data_do=date(2027, 6, 30)
     )
+    # Strona pokazuje formularz wpłaty tylko z profilem CIT, a stawka musi być potwierdzona dla okresów.
+    uslugi_cit.ustal_profil(
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=date(2026, 1, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="uchwała wspólników 2026-01-02",
+    )
+    potwierdz_stawke_cit_testowo(conn)
     return przed, likwidacja
 
 
@@ -1047,7 +1057,6 @@ def test_zaliczka_cit_na_granicy_okresow_zapisuje_okres_na_stronie(
     odmawia i wiersza `wplata` nie ma. Z okresem 2026/2027 wiersz zapisuje się z tym okresem, a strona pokazuje
     listę wyboru z dwoma okresami tego miesiąca. Ręcznie: wpłata 300,00 zł za 2027-02.
     Na starym kodzie strony nie ma trasy `/cit/wplata` (404), więc asercja na zapis pada."""
-    zaloguj(klient, zegar)
     przed, likwidacja = _granica_okresow_2027(ustawienia, baza_ksiegowa)
     tekst = klient.get("/cit?miesiac=2027-02").text
     assert f'<option value="{przed}">' in tekst and f'<option value="{likwidacja}">' in tekst
@@ -1061,7 +1070,7 @@ def test_zaliczka_cit_na_granicy_okresow_zapisuje_okres_na_stronie(
         "okres_obrotowy": "",
     }
     bez = klient.post("/cit/wplata", data=dane)
-    assert bez.status_code in (200, 409)
+    assert bez.status_code == 409
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM wplata WHERE rodzaj = 'zaliczka_cit'").fetchone()[0] == 0
 
     z = klient.post("/cit/wplata", data={**dane, "token_operacji": TOKEN + "z", "okres_obrotowy": str(przed)})
@@ -1069,7 +1078,7 @@ def test_zaliczka_cit_na_granicy_okresow_zapisuje_okres_na_stronie(
     wiersz = baza_ksiegowa.execute(
         "SELECT okres, okres_obrotowy_id, kwota FROM wplata WHERE rodzaj = 'zaliczka_cit'"
     ).fetchone()
-    assert (wiersz[0], wiersz[1], str(wiersz[2])) == ("2027-02", przed, "300.00")
+    assert (wiersz[0], wiersz[1], Decimal(str(wiersz[2]).replace(",", "."))) == ("2027-02", przed, Decimal("300"))
 
 
 @SPOLKA
@@ -1079,14 +1088,9 @@ def test_zaliczka_cit_bez_granicy_nie_pokazuje_wyboru_okresu(
     """Miesiąc w jednym okresie nie dzieli granicy, więc wyboru okresu na stronie nie ma. Numer okresu, którego nie ma
     w bazie, to odmowa usługi ze statusem 409, a wiersz się nie zapisuje. Na starym kodzie trasy `/cit/wplata` nie ma
     (404), więc asercja na status 409 pada."""
-    zaloguj(klient, zegar)
-    kontekst = _kontekst(ustawienia)
-    uslugi_ksiegi.zasiej_plan_kont(baza_ksiegowa, kontekst=kontekst, obowiazuje_od=date(ROK, 1, 1))
-    osoba.ustal(baza_ksiegowa, nazwa="Anna Testowa", od=date(ROK, 1, 1))
-    okres = uslugi_ksiegi.otworz_okres_obrotowy(
-        baza_ksiegowa, kontekst=kontekst, nazwa=str(ROK), data_od=date(ROK, 1, 1), data_do=date(ROK, 12, 31)
-    )
+    okres = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
     tekst = klient.get(f"/cit?miesiac={ROK}-03").text
+    assert 'action="/cit/wplata"' in tekst  # formularz jest, więc brak selecta znaczy brak wyboru okresu
     assert 'name="okres_obrotowy"' not in tekst
     odp = klient.post(
         "/cit/wplata",
