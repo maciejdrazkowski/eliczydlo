@@ -3295,7 +3295,6 @@ def _wynagrodzenie_chorobowe(conn: sqlite3.Connection, lista_id: int, umowa_id: 
 #: okresem; płatnik powyżej 20 podaje też dni i kwotę (art. 61 ust. 1 pkt 1 ustawy zasiłkowej).
 #: Okno i strona zgłaszają domyślnie 313 (kod formularza); pozostałe kody wybiera się w formularzu i w CLI.
 KOD_ZASILKU_ZUS = "313"
-KODY_ZASILKU_ZUS = ("311", "312", "313", "314", "319", "327")
 OPISY_KODOW_ZASILKU_ZUS: tuple[tuple[str, str], ...] = (
     ("313", "313 chorobowy"),
     ("314", "314 wypadkowy"),
@@ -3723,10 +3722,10 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
             f"{place_zasilki.KODY_POZA_ZAKRESEM[kod_swiadczenia]}. Zasiłek nie zostaje zapisany.",
             kod="place.nieobecnosci",
         )
-    if kod_swiadczenia not in KODY_ZASILKU_ZUS:
+    if kod_swiadczenia not in place_zasilki.KODY_ZASILKU_ZUS:
         raise NieprawidloweDaneError(
             f"Kod świadczenia „{kod_swiadczenia}” nie jest obsługiwany w zasiłku ZUS. "
-            f"Obsługiwane: {', '.join(KODY_ZASILKU_ZUS)}.",
+            f"Obsługiwane: {', '.join(place_zasilki.KODY_ZASILKU_ZUS)}.",
             kod="place.nieobecnosci",
         )
     _sprawdz_przypadek_art_31(kod_swiadczenia, przypadek_art_31)
