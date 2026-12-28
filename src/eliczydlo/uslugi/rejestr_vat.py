@@ -331,7 +331,8 @@ def _zdanie_zamknietego_miesiaca(okres: str, jpk_zlozony: bool) -> str:
         )
     return (
         f"{poza_programem} Jeśli ten raport zastępuje błędny raport z tego samego dnia, najpierw stornuj błędny "
-        "(`rejestr-vat raport-kasy-storno`): po stornie program przyjmie raport z tego dnia także w zamkniętym miesiącu."
+        "(`rejestr-vat raport-kasy-storno`). Jedno storno przyjmuje jeden raport zastępujący z tego dnia; każdy "
+        "kolejny raport z tego dnia, także na inną stawkę, dopisz w korekcie JPK poza programem."
     )
 
 
