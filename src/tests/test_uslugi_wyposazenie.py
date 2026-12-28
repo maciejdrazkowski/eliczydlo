@@ -17,6 +17,7 @@ from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.kpir.srodki_trwale import wykaz_skladnikow_na_dzien
 from eliczydlo.uslugi import wyposazenie as uslugi_wyposazenie
 from tests.conftest import kontekst_testowy, oznacz_podmiot
 
@@ -158,6 +159,28 @@ def test_bledne_dane_to_odmowa_bez_sladu(
 
 def test_cena_z_separatorem_tysiecy_i_przecinkiem(conn: sqlite3.Connection) -> None:
     assert _dodaj(conn, cena_nabycia="1 299,5").cena_nabycia == "1299.50"
+
+
+def test_zlikwidowana_pozycja_nie_trafia_na_wykaz_po_dniu_likwidacji(conn: sqlite3.Connection) -> None:
+    """Pozycja zlikwidowana 2026-06-30 znika z wykazu składników na 2026-12-31, a druga zostaje.
+
+    Stary kod nie miał funkcji likwidacji, więc pozycja zostawała na wykazie bez końca. Oczekiwane: wykaz zawiera
+    tylko drugą pozycję.
+    """
+    zlikwidowana = _dodaj(conn, nazwa="Drukarka", data_nabycia="2026-03-01", data_przyjecia="2026-03-01")
+    _dodaj(conn, nazwa="Monitor", data_nabycia="2026-03-01", data_przyjecia="2026-03-01")
+
+    uslugi_wyposazenie.zlikwiduj(
+        _konfiguracja("jdg"),
+        conn,
+        kontekst=kontekst_testowy("test likwidacji wyposażenia"),
+        wyposazenie_id=zlikwidowana.id,
+        data_likwidacji="2026-06-30",
+        przyczyna="zużycie",
+    )
+
+    wykaz = wykaz_skladnikow_na_dzien(conn, date(2026, 12, 31))
+    assert [w.nazwa for w in wykaz] == ["Monitor"]
 
 
 def test_spolka_na_ksiegach_handlowych_dostaje_odmowe_bez_zapisu(conn: sqlite3.Connection) -> None:
