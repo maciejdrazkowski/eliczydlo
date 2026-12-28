@@ -818,9 +818,10 @@ def test_podstawa_przejeta_znika_po_dopisaniu_i_po_zmianie_pracownika(
     assert panel._zasilek_podstawa_przejeta.text() == ""
 
 
-def test_zmiana_miesiaca_w_naglowku_przelicza_miesiace_dra_i_zdejmuje_stare(qtbot, tmp_path, pomost_zadan):
+def test_zmiana_miesiaca_w_naglowku_przelicza_miesiace_dra_i_zdejmuje_stare(qtbot, tmp_path, pomost_zadan, zamknij_watek):
     """Miesiąc z nagłówka wchodzi do miesięcy zasiłku i wniosku i zdejmuje wymóg oraz tabelę starego miesiąca."""
     _cfg_, _watek, ekran, _ = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(_watek)
     panel = ekran.panel_dra_rca
     ekran.ustaw_okres("2026-10")
     panel._wymog.setText("wymóg października")
@@ -834,18 +835,20 @@ def test_zmiana_miesiaca_w_naglowku_przelicza_miesiace_dra_i_zdejmuje_stare(qtbo
     assert panel._okres_nieobecnosci == ""
 
 
-def test_odswiezenie_czyta_nieobecnosci_za_miesiac_naglowka(qtbot, tmp_path, pomost_zadan):
+def test_odswiezenie_czyta_nieobecnosci_za_miesiac_naglowka(qtbot, tmp_path, pomost_zadan, zamknij_watek):
     """Odświeżenie ekranu Podatki zleca nieobecności za miesiąc z nagłówka, nie za miesiąc sprzed zmiany."""
     _cfg_, _watek, ekran, _ = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(_watek)
     ekran.ustaw_okres("2026-11")
     ekran.odswiez()
 
     assert ekran.panel_dra_rca._okres_nieobecnosci == "2026-11"
 
 
-def test_nieobecnosci_za_stary_miesiac_nie_wpadaja_do_tabeli(qtbot, tmp_path, pomost_zadan):
+def test_nieobecnosci_za_stary_miesiac_nie_wpadaja_do_tabeli(qtbot, tmp_path, pomost_zadan, zamknij_watek):
     """Strzałka w nagłówku przed odpowiedzią: lista za poprzedni miesiąc nie wchodzi pod nowy."""
     _cfg_, _watek, ekran, _ = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(_watek)
     panel = ekran.panel_dra_rca
     ekran.ustaw_okres("2026-10")
     panel._odswiez_nieobecnosci()  # zlecenie za październik w locie
