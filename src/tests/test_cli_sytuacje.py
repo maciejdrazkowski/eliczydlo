@@ -90,10 +90,11 @@ def test_jdg_bez_profilu_widzi_powod_i_nie_widzi_zdania_o_braku_spraw(tmp_path: 
 
 
 def test_jdg_czynna_bez_spraw_widzi_zdanie_o_braku_spraw(tmp_path: Path, capsys) -> None:
+    """20.10.2026 nic jeszcze nie jest zaległe: JPK za październik ma termin 25.11.2026, a firma nie ma sprzedaży."""
     plik = _zaloz_jdg(tmp_path / "czynna", profil=True)
     capsys.readouterr()
 
-    assert main(["--config", str(plik), "sytuacje", "lista", "--na-dzien", DZIS]) == 0
+    assert main(["--config", str(plik), "sytuacje", "lista", "--na-dzien", "2026-10-20"]) == 0
     wyjscie = capsys.readouterr().out
     assert NIE_WIDAC_SPRAW in wyjscie
     assert "Czego nie sprawdziliśmy" not in wyjscie
