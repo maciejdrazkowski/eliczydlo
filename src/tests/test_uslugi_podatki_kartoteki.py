@@ -704,3 +704,26 @@ def test_zmiana_skladki_recznej_za_rozliczony_miesiac_zapisuje_korekte_w_dzienni
         ).fetchone()[0]
     )
     assert dane_po["miesiace_do_korekty_dra"] == ["2026-07"]
+
+
+def test_popraw_osobe_nazwisko_w_dziennik_przed_i_po_pesel_bez_zmian(tmp_path, conn, kontekst):
+    """Y14-17 test 1: zmiana nazwiska Testowy na Nowak. PESEL 90010100016 (fikcyjny) zostaje; dziennik ma stare
+    nazwisko w `dane_przed` i nowe w `dane_po` (operacja `ubezpieczony_poprawiony`). Rachunek: jeden wiersz
+    dziennika, odczyt z bazy zwraca `Nowak` i ten sam PESEL."""
+    cfg = _cfg(tmp_path)
+    osoba = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel="90010100016", rola="wlasciciel"
+    )
+
+    uslugi_podatki.popraw_osobe_ubezpieczenia(
+        cfg, conn, kontekst=kontekst, ubezpieczony_id=osoba, imie="Jan", nazwisko="Nowak"
+    )
+
+    assert tuple(conn.execute("SELECT imie, nazwisko, pesel FROM ubezpieczony").fetchone()) == (
+        "Jan", "Nowak", "90010100016",
+    )
+    przed, po = conn.execute(
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'ubezpieczony_poprawiony'"
+    ).fetchall()[0]
+    assert json.loads(przed)["nazwisko"] == "Testowy"
+    assert json.loads(po)["nazwisko"] == "Nowak"

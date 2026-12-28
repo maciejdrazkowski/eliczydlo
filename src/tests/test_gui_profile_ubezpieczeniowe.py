@@ -40,10 +40,15 @@ from eliczydlo.gui.screens.profile_ubezpieczeniowe import (
     _PodstawaOkresuDialog,
     _SkladkaRecznaDialog,
     _UlgaDialog,
+    _UsunOkresDialog,
     _UsunUlgeDialog,
     _ZamknijOkresDialog,
 )
-from eliczydlo.gui.dialogi_ubezpieczenie import PoprawPodstaweEtatuDialog, UsunPodstaweEtatuDialog
+from eliczydlo.gui.dialogi_ubezpieczenie import (
+    PoprawOsobeDialog,
+    PoprawPodstaweEtatuDialog,
+    UsunPodstaweEtatuDialog,
+)
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
@@ -1570,5 +1575,59 @@ def test_przycisk_usun_podstawe_etatu_usuwa_okno(qtbot, watek_okna, monkeypatch)
 
     qtbot.waitUntil(
         lambda: _wiersze_bazy(sciezka_bazy, "SELECT id FROM podstawa_etatu") == [],
+        timeout=5000,
+    )
+
+
+def test_przycisk_usun_okres_zapisuje_usuniecie_po_potwierdzeniu_korekty(qtbot, watek_okna, monkeypatch):
+    """Uwaga z recenzji (test dla każdej z czterech nowych akcji): „Usuń okres…” przy zaznaczonym okresie
+    z zapłaconą składką za czerwiec (miesiąc rozliczony). Bez potwierdzenia usługa odmawia i okres zostaje.
+    Z potwierdzeniem okres znika z bazy."""
+    cfg, watek, sciezka_bazy = watek_okna
+    okres = _okres_z_wplata_za_czerwiec(sciezka_bazy)
+    ekran = _ekran_z_zaznaczonym_okresem(qtbot, cfg, watek)
+    assert ekran._przycisk_usun_okres.isEnabled()
+
+    _monkeypatch_dialog(
+        monkeypatch, _UsunOkresDialog,
+        wynik=QDialog.DialogCode.Accepted, potwierdzam_korekte_dra=False,
+    )
+    ekran._usun_okres()
+    assert _wiersze_bazy(sciezka_bazy, "SELECT id FROM okres_ubezpieczenia") == [(okres,)]
+
+    _monkeypatch_dialog(
+        monkeypatch, _UsunOkresDialog,
+        wynik=QDialog.DialogCode.Accepted, potwierdzam_korekte_dra=True,
+    )
+    ekran._usun_okres()
+    qtbot.waitUntil(
+        lambda: _wiersze_bazy(sciezka_bazy, "SELECT id FROM okres_ubezpieczenia") == [],
+        timeout=5000,
+    )
+
+
+def test_przycisk_popraw_osobe_zapisuje_imie_i_nazwisko(qtbot, watek_gotowy, monkeypatch):
+    """Uwaga z recenzji (test dla każdej z czterech nowych akcji): „Popraw imię i nazwisko…” przy zaznaczonej
+    osobie zapisuje nowe nazwisko w bazie, a PESEL zostaje bez zmian."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    try:
+        _zapisz_osobe_wprost(conn)
+    finally:
+        conn.close()
+    ekran = EkranProfileUbezpieczeniowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    ekran._tabela_osoby.selectRow(0)
+    assert ekran._przycisk_popraw_osobe.isEnabled()
+
+    _monkeypatch_dialog(
+        monkeypatch, PoprawOsobeDialog,
+        wynik=QDialog.DialogCode.Accepted, imie="Jan", nazwisko="Nowakowski",
+    )
+    ekran._popraw_osobe()
+
+    qtbot.waitUntil(
+        lambda: _wiersze_bazy(sciezka_bazy, "SELECT nazwisko FROM ubezpieczony") == [("Nowakowski",)],
         timeout=5000,
     )
