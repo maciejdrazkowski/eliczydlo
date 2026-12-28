@@ -5461,7 +5461,7 @@ def _pozycje_limitu_vat(
     tytul = f"Sprzedaż roku {rok} {uslugi_zwolnienie_vat.poziom_tekstem(licznik.poziom)}"
     if licznik.poziom == "ostrzezenie":
         zdanie = (
-            f"{licznik.zdanie_naruszenia()}; próg ostrzeżenia "
+            f"{licznik.zdanie_naruszenia()}{licznik.zdanie_bez_faktury()}; próg ostrzeżenia "
             f"{_PROG_OSTRZEZENIA_PROCENT}%. Jedna większa faktura może zużyć "
             "resztę limitu, a od czynności, którą przekroczono limit, zwolnienie "
             "traci moc (art. 113 ust. 5 ustawy o VAT)."
@@ -5475,7 +5475,7 @@ def _pozycje_limitu_vat(
         )
     elif licznik.poziom == "alarm":
         zdanie = (
-            f"{licznik.zdanie_naruszenia()}; próg alarmu {_PROG_ALARMU_PROCENT}%. "
+            f"{licznik.zdanie_naruszenia()}{licznik.zdanie_bez_faktury()}; próg alarmu {_PROG_ALARMU_PROCENT}%. "
             "Od czynności, którą przekroczono limit, zwolnienie traci moc "
             "(art. 113 ust. 5), a aktualizację zgłoszenia rejestracyjnego VAT-R "
             "trzeba złożyć PRZED dniem utraty prawa (art. 96 ust. 5 pkt 2)."
@@ -5525,6 +5525,7 @@ def _pozycje_limitu_vat(
         zdanie = (
             _WARUNEK_REJESTRU
             + licznik.zdanie_naruszenia()
+            + licznik.zdanie_bez_faktury()
             + ". Zwolnienie traci moc od czynności, którą przekroczono "
             "limit (art. 113 ust. 5 ustawy o VAT); aktualizację "
             "zgłoszenia rejestracyjnego VAT-R składa się przed dniem utraty "

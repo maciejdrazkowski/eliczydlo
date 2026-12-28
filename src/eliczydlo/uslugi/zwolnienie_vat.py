@@ -221,6 +221,16 @@ class LicznikZwolnienia:
     #: Część `uzycie` z przychodu KPiR bez faktury (Y04-36); program nie odróżnia jej od sprzedaży, więc pokazuje ją osobno.
     w_tym_bez_faktury: Decimal = Decimal("0")
 
+    def zdanie_bez_faktury(self) -> str:
+        """Zdanie o części `uzycie` z przychodu KPiR bez faktury, albo `""`, gdy jej nie ma. Program nie odróżnia
+        tej sprzedaży od sprzedaży z faktur w sumie, więc mówi, ile jej jest; dla ryczałtu to przychód ewidencji."""
+        if self.w_tym_bez_faktury == _ZERO:
+            return ""
+        return (
+            f" W tym {formatuj_kwote(self.w_tym_bez_faktury)} zł przychodu zaksięgowanego w KPiR bez faktury "
+            "(program nie rozróżnia tej sprzedaży od sprzedaży z faktur w sumie)."
+        )
+
     @property
     def procent(self) -> Decimal | None:
         """Zużycie w procentach limitu, w dół do pełnego procentu (w górę
