@@ -64,9 +64,10 @@ RodzajKorygowanej = Literal["VAT", "ZAL", "ROZ"]
 #: więc są jedynymi dopuszczonymi w fakturze w walucie obcej (poza zwolnieniem SME, które ma `zw`).
 STAWKI_ZAGRANICZNE: tuple[str, ...] = ("0 WDT", "0 EX", "np I", "np II")
 STAWKI_DOPUSZCZONE = ("23", "8", "5", "0", "zw", *STAWKI_ZAGRANICZNE)
-#: Stawki, które niesie raport kasy RO (`rejestr_vat.raport_kasy`). Faktura do paragonu w trybie `vat` z inną
-#: stawką nie ma w raporcie swojej sprzedaży, a jej wiersz nie wchodzi do sum deklaracji, więc kwota by zginęła.
-STAWKI_RAPORTU_KASY: tuple[str, ...] = ("23", "8", "5")
+#: Stawki, które niesie raport kasy RO (`rejestr_vat.raport_kasy`): 23, 8 i 5 % (K_15 do K_20), 0 % (K_13) i zw (K_10).
+#: Faktura do paragonu w trybie `vat` z inną stawką nie ma w raporcie swojej sprzedaży, a jej wiersz nie wchodzi do sum
+#: deklaracji, więc kwota by zginęła.
+STAWKI_RAPORTU_KASY: tuple[str, ...] = ("23", "8", "5", "0", "zw")
 
 #: Stawki, których procent czyta się z rejestru reguł na dzień (art. 146ef ust. 1
 #: ustawy o VAT): kod stawki -> klucz rejestru. Stawki bez klucza nie mają wartości
@@ -93,6 +94,15 @@ def nabywca_sprawdzany_w_wykazie(rodzaj_id: str) -> bool:
     Wykaz zna tylko polskie NIP. Nabywca z numerem VAT UE, nr_id albo bez identyfikatora nie ma w nim wpisu,
     więc stosuje się pkt 2 (180 dni od wykonania), a program nie zgaduje jego statusu."""
     return rodzaj_id == "nip"
+
+
+def etykieta_stawki_raportu_kasy(stawka: str, na_dzien: date) -> str:
+    """Napis stawki raportu kasy do przełącznika: 23, 8 i 5 % z rejestru na dzień, 0 %, a zwolniona bez znaku %."""
+    if stawka == "zw":
+        return "zw"
+    if stawka == "0":
+        return "0%"
+    return f"{rejestr_regul.procent_tekst(KLUCZE_STAWEK_VAT[stawka], na_dzien)}%"
 
 
 def procent_stawki(stawka: str, na_dzien: date) -> Decimal:
@@ -834,12 +844,18 @@ def sprawdz_tryb_stawek(tryb_vat: str, stawki: list[str]) -> None:
         )
 
 
+def _opis_stawek_raportu_kasy() -> str:
+    """Stawki raportu kasy do komunikatu: znak % tylko przy liczbach, zw bez niego."""
+    return ", ".join(f"{s} %" if s.isdigit() else s for s in STAWKI_RAPORTU_KASY)
+
+
 def sprawdz_fakture_do_paragonu(faktura_do_paragonu: bool, tryb_vat: str, stawki: Iterable[str]) -> None:
-    """Faktura do paragonu w trybie `vat` niesie tylko stawki raportu kasy (23, 8 i 5 %).
+    """Faktura do paragonu w trybie `vat` niesie tylko stawki raportu kasy (23, 8, 5, 0 % i zw).
 
     Wiersz FP nie wchodzi do sum deklaracji (`jpk.dane`), a kwotę niesie raport kasy RO, który przyjmuje
-    `STAWKI_RAPORTU_KASY`. Inna stawka zgubiłaby sprzedaż w obu miejscach. W zwolnieniu (`zwolniony_113`) FP
-    niesie `zw`: zwolniony nie składa JPK_V7M, więc kwota nie ginie w deklaracji. Regułę wywołuje przygotowanie
+    `STAWKI_RAPORTU_KASY`. Inna stawka zgubiłaby sprzedaż w obu miejscach. `zw` w trybie `vat` odrzuca dopiero
+    `sprawdz_tryb_stawek`. W zwolnieniu (`zwolniony_113`) FP niesie `zw`: zwolniony nie składa JPK_V7M, więc kwota
+    nie ginie w deklaracji. Regułę wywołuje przygotowanie
     danych z formularza przed numerem, a nie `DaneFaktury`: faktura zapisana wcześniej musi się dać odtworzyć
     i skorygować."""
     if not faktura_do_paragonu or tryb_vat == "zwolniony_113":
@@ -848,7 +864,7 @@ def sprawdz_fakture_do_paragonu(faktura_do_paragonu: bool, tryb_vat: str, stawki
     if zle:
         raise ValueError(
             f"Faktura do paragonu ze stawką {', '.join(zle)}: raport kasy nie niesie takiej sprzedaży "
-            f"(przyjmuje stawki {', '.join(STAWKI_RAPORTU_KASY)} %), więc jej kwota nie trafi do deklaracji "
+            f"(przyjmuje stawki {_opis_stawek_raportu_kasy()}), więc jej kwota nie trafi do deklaracji "
             "JPK_V7M. Odznacz fakturę do paragonu (FP) i wystaw zwykłą fakturę. Sprzedaży z tej faktury nie "
             "wpisuje się drugi raz z raportu fiskalnego do KPiR (w spółce do ksiąg)."
         )
@@ -972,7 +988,7 @@ class DaneFaktury:
     #: Faktura do paragonu (oznaczenie FP w JPK_V7M): sprzedaż jest już w raporcie kasy (RO),
     #: więc faktura nie zwiększa sum deklaracji. Paragon niesie numer nabywcy (NIP, VAT UE albo identyfikator spoza UE),
     #: a konsument bez identyfikatora; program tego na paragonie nie sprawdza. W trybie `vat` stawka tylko z
-    #: `STAWKI_RAPORTU_KASY` (23, 8, 5 %), w `zwolniony_113` zw. Odmowę wydaje `sprawdz_fakture_do_paragonu`
+    #: `STAWKI_RAPORTU_KASY` (23, 8, 5 i 0 %, zw), w `zwolniony_113` zw. Odmowę wydaje `sprawdz_fakture_do_paragonu`
     #: przy przygotowaniu formularza, nie tutaj, bo stara faktura z bazy też ma się odtworzyć.
     faktura_do_paragonu: bool = False
     #: Znacznik JST (`Podmiot2/JST`): `True` = faktura dotyczy jednostki podrzędnej JST, wtedy `podmiot3`

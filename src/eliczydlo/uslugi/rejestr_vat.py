@@ -38,6 +38,8 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki.momenty import okres_miesieczny
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import srodki_trwale
+from eliczydlo.faktury.model import STAWKI_RAPORTU_KASY
 from eliczydlo.rejestr_vat import raport_kasy, towar_art17, wewnetrzny
 from eliczydlo.rejestr_vat.model import jpk_zlozony_za_okres
 from eliczydlo.uslugi import bank as uslugi_bank
@@ -195,13 +197,14 @@ def _ksiegowanie_raportu(
     Kont z planu kont program nie zgaduje: podaje je człowiek."""
     dzien, okres, netto = raport.data_raportu, raport.okres, raport.netto
     if ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        # Zwolniona i 0 % nie mają VAT należnego: pozycja z kwotą zero w dekrecie to zapis, którego nie ma.
+        pozycja_vat = f" --pozycja <konto VAT należnego>:Ma:{formatuj_kwote(raport.podatek)}" if raport.podatek else ""
         return (
             "Przychód z raportu nie trafia do ksiąg sam: zaksięguj go dekretem "
             f"`ksiegi dekret ksieguj --data-operacji {dzien.isoformat()} --data-ksiegowania {dzien.isoformat()} "
             f"--opis \"Raport kasy {dowod}\" --typ-dowodu <typ z listy wg art. 20 ust. 2 UoR> "
             f"--pozycja <konto należności>:Wn:{formatuj_kwote(raport.brutto)} "
-            f"--pozycja <konto przychodu>:Ma:{formatuj_kwote(netto)} "
-            f"--pozycja <konto VAT należnego>:Ma:{formatuj_kwote(raport.podatek)}`, "
+            f"--pozycja <konto przychodu>:Ma:{formatuj_kwote(netto)}{pozycja_vat}`, "
             "konta z planu kont podajesz sam, chyba że ta sprzedaż jest już zaksięgowana."
         )
     profil = podatki_profil.na_dzien_albo_brak(conn, dzien)
@@ -247,7 +250,7 @@ def zapisz_raport_kasy(
     Odmowy: `rejestr_vat.raport_kasy` (dane), `NieprawidloweDaneError` (data, kwota, zamknięty miesiąc)"""
     if not stawka.strip():
         raise NieprawidloweDaneError(
-            "Podaj stawkę VAT raportu: 23, 8 albo 5.", kod="rejestr_vat.raport_kasy"
+            f"Podaj stawkę VAT raportu: {', '.join(STAWKI_RAPORTU_KASY)}.", kod="rejestr_vat.raport_kasy"
         )
     try:
         dzien = date.fromisoformat(data_raportu)
@@ -260,6 +263,7 @@ def zapisz_raport_kasy(
     with operacja(conn, kontekst):
         with transakcja(conn):
             raport = raport_kasy.przygotuj(data_raportu=dzien, stawka=stawka.strip(), brutto=kwota)
+            _wymagaj_czynnego_vat_raportu(cfg, conn, dzien, raport.stawka)
             if czy_miesiac_zamkniety(cfg, conn, raport.okres) and not raport_kasy.ma_stornowany_raport(conn, dzien):
                 jpk_zamknietego = jpk_zlozony_za_okres(conn, raport.okres)
                 raise NieprawidloweDaneError(
@@ -555,6 +559,22 @@ def _wymagaj_czynnego_vat(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: da
             "Podatnik zwolniony z art. 113 nie dokonuje WDT, a program nie liczy progu WNT dla zwolnionego, "
             "więc tego zapisu nie przyjmuje. Jeśli status się zmienił, popraw go na dzień zdarzenia (firma w profilu, spółka w kartotece statusu VAT).",
             kod="rejestr_vat.przemieszczenie",
+        )
+
+
+def _wymagaj_czynnego_vat_raportu(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date, stawka: str) -> None:
+    """Stawka zw w raporcie kasy to sprzedaż zwolniona z art. 113, a licznik limitu tego zwolnienia nie czyta raportów
+    kasy. Dlatego RO zw przyjmuje tylko podatnik ze statusem czynnym VAT na dzień raportu. Brak ustalonego statusu
+    to odmowa, nie domysł. Odmowa wskazuje drogę, która zlicza sprzedaż zwolnioną: fakturę zwolniony_113 ze stawką zw."""
+    if stawka != "zw":
+        return
+    status = podatki_profil.status_vat_biezacy(cfg, conn, dzien)
+    if status != "czynny":
+        raise NieprawidloweDaneError(
+            f"Raport kasy na stawkę zw wymaga statusu czynnego VAT na dzień {dzien.isoformat()}, a firma ma status "
+            f"{status}. Licznik limitu zwolnienia z art. 113 nie liczy raportów kasy, więc zwolniony nie wpisuje tu "
+            "sprzedaży zwolnionej. Taką sprzedaż udokumentuj fakturą w trybie zwolniony_113 ze stawką zw.",
+            kod="rejestr_vat.raport_kasy",
         )
 
 
@@ -898,15 +918,18 @@ def _rozepnij_zaplaty(
         ).fetchall()
     )
     roznice = conn.execute(
-        "SELECT id, pozycja_id, kpir_wpis_id, data_platnosci FROM roznica_kursowa WHERE faktura_zakupu_id = ? "
-        "ORDER BY id",
+        "SELECT r.id, r.pozycja_id, r.kpir_wpis_id, w.data_zdarzenia, r.korekta_srodka, r.korekta_srodka_id "
+        "FROM roznica_kursowa AS r LEFT JOIN kpir_wpis AS w ON w.id = r.kpir_wpis_id "
+        "WHERE r.faktura_zakupu_id = ? ORDER BY r.id",
         (faktura_zakupu_id,),
     ).fetchall()
+    # Storno idzie w miesiącu późniejszej z dat: wycofania albo wpisu KPiR. Wpis zakupu zapłaconego przed fakturą
+    # idzie z datą faktury (`_data_wpisu`), więc datą wpisu jest data zdarzenia wpisu, a nie zapłaty.
     # Daty storn liczymy i sprawdzamy przed pierwszym zapisem, żeby zamknięty miesiąc odmówił całej operacji,
     # a nie zostawił część storn w KPiR.
     dni_storn = {
-        roznica_id: max(dzien, date.fromisoformat(data_platnosci))
-        for roznica_id, _, wpis_id, data_platnosci in roznice
+        roznica_id: max(dzien, date.fromisoformat(data_wpisu))
+        for roznica_id, _, wpis_id, data_wpisu, _, _ in roznice
         if wpis_id is not None
     }
     for dzien_storna in dni_storn.values():
@@ -918,7 +941,7 @@ def _rozepnij_zaplaty(
                 kod="kpir.miesiac_zamkniety",
             )
     daty_storn: list[date] = []
-    for roznica_id, pozycja_id, wpis_id, _ in roznice:
+    for roznica_id, pozycja_id, wpis_id, _, korekta, srodek_id in roznice:
         if wpis_id is not None:
             dzien_storna = dni_storn[roznica_id]
             kol10, kol15 = conn.execute(
@@ -937,6 +960,9 @@ def _rozepnij_zaplaty(
                 koszt=Decimal(kol15),
             )
             daty_storn.append(dzien_storna)
+        # Korekta wartości środka schodzi o kwotę zapisaną w wierszu, nie o ponownie policzoną różnicę.
+        if srodek_id is not None:
+            srodki_trwale.zdejmij_korekte_roznicy_kursowej(conn, srodek_id=srodek_id, kwota=Decimal(korekta))
         # Wiersz różnicy ma unikatowe `pozycja_id`, więc zostaje usunięty, a nie zostawiony przy nierozliczonej pozycji.
         conn.execute("DELETE FROM roznica_kursowa WHERE id = ?", (roznica_id,))
         dziennik.zapisz(

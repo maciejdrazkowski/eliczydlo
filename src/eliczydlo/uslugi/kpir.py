@@ -2613,28 +2613,8 @@ def wartosc_zakupu_jako_srodka(conn: sqlite3.Connection, faktura_zakupu_id: int)
     """Minimalna wartość początkowa środka z tej faktury: netto plus VAT
     nieodliczony (art. 22g ust. 3 PIT), liczony z rejestru VAT tak samo jak
     skrzynka. Wartość środka może być wyższa (koszty dodatkowe, art. 22g ust. 1),
-    niższa nie."""
-    wiersz = conn.execute(
-        """
-        SELECT COALESCE(r.prawo_do_odliczenia, 'brak'), r.proporcja_odliczenia
-          FROM faktura_zakupu f
-          LEFT JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = f.id
-         WHERE f.id = ? AND COALESCE(r.srodek_trwaly, f.srodek_trwaly_bez_rejestru) = 1
-           AND f.anulowany_powod IS NULL
-        """,
-        (faktura_zakupu_id,),
-    ).fetchone()
-    if wiersz is None:
-        raise NieprawidloweDaneError(
-            f"Faktura zakupu id={faktura_zakupu_id} nie jest oznaczona jako środek trwały "
-            "ani w rejestrze VAT, ani na fakturze bez rejestru, więc nie ma do czego przypisać środka.",
-            kod="kpir.srodek_bez_faktury",
-        )
-    prawo, proporcja = wiersz
-    netto, vat = rv_model.netto_i_vat_zakupu_pln(conn, faktura_zakupu_id)
-    return netto + rv_model.vat_nieodliczony(
-        vat, prawo, Decimal(proporcja) if proporcja is not None else None
-    )
+    niższa nie. Obliczenie i odmowa są w `kpir.srodki_trwale`."""
+    return kpir_srodki_trwale.wartosc_zakupu_jako_srodka(conn, faktura_zakupu_id)
 
 
 def _kurs_euro_jednorazowego(rok: int) -> Decimal:

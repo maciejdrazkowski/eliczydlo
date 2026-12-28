@@ -54,6 +54,7 @@ ZAPISY_OKNA = frozenset(
         "cofnij_pominiecie_faktury_zakupu",
         "dezaktywuj_rachunek",
         "ujmij_koszt_samochodu",
+        "odnotuj_korekte_call_off_vat_ue",
         # Ustanie wyłączenia zapisuje WDT w JPK_V7M i VAT-UE, więc jest w ZAPISY i w WYMAGAJA_POTWIERDZENIA.
         "ustanie_wylaczenia",
         "ustaw_dane_samochodu",
@@ -166,6 +167,7 @@ ZAPISY_OKNA = frozenset(
         "dodaj_przychod_ryczalt",
         "skoryguj_przychod_ryczalt",
         "zapisz_jpk_ewp",
+        "potwierdz_przychod_roku_ryczalt",
         "zmien_srodowisko_ksef",
         "zrob_kopie_zapasowa",
         "usun_odliczenie_straty",
@@ -462,7 +464,7 @@ def test_zapisy_nie_obejmuja_funkcji_niemutujacych():
 
 def test_zapisy_okna_z_inwentarza_sa_zapisami_albo_maja_zastepce():
     # Zapisy z inwentarza okna i dopisane później; wszystkie są zapisami okna i trafiają na listę `ZAPISY`.
-    assert len(ZAPISY_OKNA) == 135
+    assert len(ZAPISY_OKNA) == 136
     assert ZAPISY_OKNA <= MUTUJACE
     assert ZAPISY_OKNA <= set(UZYCIA)
     assert not sorted(ZAPISY_OKNA - set(ZAPISY) - set(ZASTEPOWANE_ZDALNIE))

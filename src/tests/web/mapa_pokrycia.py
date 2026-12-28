@@ -350,6 +350,7 @@ MAPA: dict[str, Wpis] = {
     "potwierdz_brak_sprzedazy_ioss": Wpis("oss", "4"),
     "cofnij_brak_sprzedazy_ioss": Wpis("oss", "4"),
     "odnotuj_zlozenie_vat_ue": Wpis("vat_ue", "4"),
+    "odnotuj_korekte_call_off_vat_ue": Wpis("vat_ue", "4"),
     "zapisz_wnt_ue": Wpis("vat_ue", "4"),
     "zapisz_import_ue": Wpis("vat_ue", "4"),
     "ustaw_odliczenie_nabycia_ue": Wpis("vat_ue", "4"),
@@ -587,6 +588,7 @@ MAPA: dict[str, Wpis] = {
     "ustaw_najem_prywatny_ryczalt": Wpis("ryczalt", "2"),
     "ustaw_dane_kontrahenta_ryczalt": Wpis("ryczalt", "2"),
     "zapisz_jpk_ewp": Wpis("ryczalt", "2"),
+    "potwierdz_przychod_roku_ryczalt": Wpis("ryczalt", "2"),
     # Estoński CIT: okno, strona i CLI `estonski` wołają te same funkcje adaptera.
     "zapisz_oswiadczenia_estonski": Wpis("estonski", "5e"),
     "zapisz_status_roku_estonski": Wpis("estonski", "5e"),

@@ -151,7 +151,7 @@ def _nadwyzka_zero(watek, cfg, *okresy: str) -> None:
     a nie domyślne zero. Bez wpisu odczyt P_39 odmawia (`jpk.brak_nadwyzki_otwarcia`) i generacja nie dochodzi do pliku."""
     for okres in okresy:
         uslugi_jpk.ustaw_nadwyzke_otwarcia(
-            watek.conn, okres, "0", kontekst=sesja_bazy.nowy_kontekst(cfg.firma_nip, zrodlo="test", powod="test")
+            cfg, watek.conn, okres, "0", kontekst=sesja_bazy.nowy_kontekst(cfg.firma_nip, zrodlo="test", powod="test")
         )
 
 

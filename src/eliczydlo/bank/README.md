@@ -214,31 +214,19 @@ pozycje z wpisem w `wyciag_pozycja_bez_dopasowania` — dlatego ponowne
 `dopasuj_wszystkie()` NIGDY nie nadpisuje ręcznej decyzji „brak
 dopasowania".
 
-Różnice kursowe z art. 24c PIT (`kpir/roznice_kursowe.py`): przypisanie
-pozycji do faktury w walucie obcej liczy różnicę w tej samej transakcji przy KPiR. W księgach handlowych
-różnicę liczy domknięcie rozrachunków, a `--kurs` i `--kwota-waluty` są odmową (`bank.roznica_w_ksiegach`).
-Część netto faktury po kursie NBP z dnia powstania (`netto_pln` z
-migracji 0050 dla zakupu, `netto_pln_kpir` dla sprzedaży) porównana z tą
-samą częścią po kursie dnia zapłaty albo wpływu. Zapłata w złotych daje
-kurs z kwoty (złote podzielone przez część faktury w walucie, którą pokrywa przelew). Rachunek w
-walucie faktury wymaga kursu NBP z ostatniego dnia roboczego przed dniem
-zapłaty, który podaje człowiek (`--kurs`, pole w oknie i na stronie):
-program nie zna kursu, po którym bank przeliczył wpływ. Dodatnia różnica
-przychodu idzie do KPiR kol. 10, ujemna (koszt) do kol. 15, w miesiącu
-zapłaty albo wpływu, jako dowód wewnętrzny. Wiersz `roznica_kursowa`
-(migracje 0133 i 0280) wiąże pozycję z wpisem KPiR; przy zerowej różnicy wpisu nie ma.
+Różnice kursowe z art. 24c PIT (`kpir/roznice_kursowe.py`): przypisanie pozycji wyciągu do faktury w walucie obcej liczy różnicę w tej samej transakcji przy KPiR. W księgach handlowych różnicę liczy domknięcie rozrachunków, a `--kurs` i `--kwota-waluty` są odmową (`bank.roznica_w_ksiegach`).
 
-Odmowy (nic nie zostaje zapisane): zapłata przed wystawieniem faktury
-(`bank.roznica_przed_faktura`, przypisanie zatrzymane do rozstrzygnięcia),
-korekta w walucie, zapłata częściowa z rachunku w walucie faktury, taka zapłata
-po zapłatach w złotych (`bank.roznica_czesci_juz_zaplacone`), kwota z rachunku w złotych
-ponad to, co zostało z faktury (`bank.roznica_kwota_waluty_poza_zakresem`), faktura bez
-kursu w bazie, rachunek bez waluty w kartotece, rachunek w innej walucie niż faktura,
-zapłata w walucie faktury niepokrywająca całej faktury, przypisanie kolejnej zapłaty, gdy inna pozycja tej faktury nie ma wiersza różnicy (`bank.roznica_inna_pozycja_bez_wiersza`; parę bez wiersza zapisuje automat w spółce, a w KPiR zapisał przed tą zmianą). Faktura w złotych nie ma
-różnicy: przypisuje się jak dawniej, a kwota w walucie faktury przy niej jest odmową. Automat (`dopasuj_wszystkie`) nie liczy różnic.
-Przy KPiR i fakturze spoza PLN nie zapisuje takiej pary jako pewnej: idzie do przejrzenia z powodem o kursie NBP, a przypisuje się ją ręcznie z kursem
-(`bank rozstrzygnij --kurs`). Spółka (`roznica_w_kpir=False`) nie zmienia się: różnicę liczy domknięcie rozrachunków. Par zapisanych przed tą zmianą
-uzupełnia się poleceniem `bank roznica-kursowa uzupelnij --pozycja ID` (`--kurs` albo `--kwota-waluty`), raz; powtórka odmawia, bo różnica już jest w KPiR.
+Część netto faktury po kursie NBP z dnia powstania (`netto_pln` z migracji 0050 dla zakupu, `netto_pln_kpir` dla sprzedaży) porównuje się z tą samą częścią po kursie dnia zapłaty albo wpływu. Część w złotych liczy się z proporcji do brutto pokrytego łącznie, więc suma części po pełnym pokryciu równa się `netto_pln` co do grosza. Dla zakupu do podstawy wchodzi też VAT obcy wybrany do kosztów (`vat_obcy_do_kosztow`) i VAT nieodliczony wg rejestru VAT zakupu.
+
+Kurs: zapłata z rachunku w złotych nie wymaga kursu, bo wynika z kwoty (złote podzielone przez część faktury w walucie, którą pokrywa przelew). Rachunek w walucie faktury wymaga kursu NBP z ostatniego dnia roboczego przed zapłatą. Bez `--kurs` program pobiera go sam, a podany musi być równy tabeli (art. 24c ust. 4); program nie zna kursu, po którym bank przeliczył wpływ.
+
+Datę wpisu KPiR wybiera jedna funkcja (`_data_wpisu`). Zakup datuje się od dnia powstania kosztu, czyli wystawienia faktury, gdy zapłata była wcześniej (art. 24c ust. 7, art. 22 ust. 6b PIT). Sprzedaż datuje się od dnia wpływu. Kurs i `roznica_kursowa.data_platnosci` zostają z dnia zapłaty. Dodatnia różnica przychodu idzie do KPiR kol. 10, ujemna (koszt) do kol. 15, jako dowód wewnętrzny. Wiersz `roznica_kursowa` (migracje 0133, 0280, 0492) wiąże pozycję z wpisem KPiR; przy zerowej różnicy wpisu nie ma.
+
+Zapłata z rachunku w złotych albo w walucie faktury może pokrywać część faktury. Kolejne zapłaty liczą się z poprzednich, a poprawić można tylko ostatni wiersz. Brakująca prowizja zostaje niezapłaconą resztą.
+
+Zapłata za środek trwały przed przyjęciem do używania nie idzie do KPiR. Różnicę dolicza się do wartości początkowej środka (art. 22g ust. 5 PIT) po jawnej zgodzie (`--potwierdz-srodek`). Gdy korekty nie da się zrobić (odpisy, wartość różna od faktury, faktura bez oznaczenia środka), program ostrzega z kwotą do doliczenia, a robi ją człowiek. Cofnięcie przypisania zdejmuje korektę ze środka; przy środku z odpisami odmawia przed zapisem (`bank.roznica_srodek_z_odpisami`).
+
+Odmowy (nic nie zostaje zapisane): zaliczka KSeF (ZAL i KOR_ZAL) oraz faktura sprzedaży z serią ZAL w walucie obcej (`bank.roznica_zaliczka`, program jeszcze nie rozlicza zapłaty zaliczki); wpływ przed dniem przychodu sprzedaży (`bank.roznica_przed_faktura`, przypisanie zatrzymane do rozstrzygnięcia; usługa okresowa liczy się od końca okresu); faktura KSeF z VAT bez wpisu w rejestrze VAT zakupu (`bank.roznica_brak_rejestru_vat`, najpierw `kpir zaksieguj zakup --faktura-id ID --miesiac RRRR-MM`); korekta w walucie (`bank.roznica_korekta`); kwota w walucie faktury ponad to, co zostało z faktury (`bank.roznica_kwota_waluty_poza_zakresem`); faktura bez kursu w bazie; rachunek bez waluty w kartotece; rachunek w innej walucie niż faktura; przypisanie kolejnej zapłaty, gdy inna pozycja tej faktury nie ma wiersza różnicy (`bank.roznica_inna_pozycja_bez_wiersza`; parę bez wiersza zapisuje automat w spółce, a w KPiR zapisał przed tą zmianą). Faktura w złotych nie ma różnicy: przypisuje się jak dawniej, a kwota w walucie faktury przy niej jest odmową. Automat (`dopasuj_wszystkie`) nie liczy różnic. Przy KPiR i fakturze spoza PLN nie zapisuje takiej pary jako pewnej: idzie do przejrzenia z powodem o kursie NBP, a przypisuje się ją ręcznie z kursem (`bank rozstrzygnij --kurs`). Spółka (`roznica_w_kpir=False`) nie zmienia się: różnicę liczy domknięcie rozrachunków. Pary zapisane przed tą zmianą uzupełnia się poleceniem `bank roznica-kursowa uzupelnij --pozycja ID` (`--kurs` albo `--kwota-waluty`), raz; powtórka odmawia, bo różnica już jest w KPiR.
 
 Błędne przypisanie naprawia się `uslugi.bank.cofnij_przypisanie` (`bank cofnij-przypisanie --pozycja ID`): zdejmuje FK, przydziały rozdzielonej wpłaty
 i znacznik MPP, kasuje wiersz `roznica_kursowa`, a wpis KPiR dostaje storno w miesiącu pierwotnego wpisu (art. 22 ust. 7c PIT), więc przy zamkniętym
@@ -397,7 +385,7 @@ python -m eliczydlo bank rozstrzygnij --pozycja ID (--faktura-sprzedaz ID | --fa
     łączy pozycję z konkretną fakturą (`uslugi.bank.zatwierdz_dopasowanie`,
     drukuje eksport zregenerowany). `--kurs` to kurs NBP z ostatniego dnia
     roboczego przed zapłatą, potrzebny tylko przy rachunku w walucie faktury
-    w walucie obcej (art. 24c ust. 4); przy zapłacie w złotych nie podaje się go. `--kwota-waluty` przy zapłacie z rachunku w złotych za fakturę w walucie obcej to część faktury w jej walucie, którą pokrywa przelew (cała kwota faktury, gdy przelew ją zamyka); bez niej odmowa. `--brak-dopasowania` zapisuje, że żaden
+    w walucie obcej (art. 24c ust. 4); przy zapłacie w złotych nie podaje się go. `--kwota-waluty` przy zapłacie z rachunku w złotych za fakturę w walucie obcej to część faktury w jej walucie, którą pokrywa przelew (cała kwota faktury, gdy przelew ją zamyka); bez niej odmowa. Przy rachunku w walucie faktury zapłata może pokrywać część faktury: kwota pozycji to część brutto, a jej netto liczy się z kursu dnia zapłaty (art. 24c ust. 4). Zapłata większa niż to, co zostało z faktury, odmawia. Zapłata zaliczki KSeF (ZAL i KOR_ZAL) oraz sprzedaży z serią ZAL w walucie obcej odmawia, bo program jeszcze nie rozlicza zapłaty zaliczki. Wpis KPiR zakupu zapłaconego przed fakturą idzie z datą faktury. `--brak-dopasowania` zapisuje, że żaden
     kandydat nie pasuje (`uslugi.bank.oznacz_bez_dopasowania`, eksportu NIE
     regeneruje — nic w nim się nie zmienia).
     `--mpp` (tylko przy `--faktura-zakup`) zapisuje, czy zapłacono w mechanizmie
@@ -501,7 +489,7 @@ python -m eliczydlo bank roznica-kursowa pary
 python -m eliczydlo bank roznica-kursowa uzupelnij --pozycja ID [--kurs KURS] [--kwota-waluty KWOTA] [--potwierdz-srodek]
     Księguje różnicę kursową dla pary z automatu tą samą funkcją co `bank rozstrzygnij`. Odmawia, gdy wiersz różnicy już istnieje.
     `--potwierdz-srodek` to zgoda na zapłatę za środek trwały przed jego przyjęciem do używania: różnica koryguje
-    cenę nabycia, wiersz powstaje bez wpisu KPiR, a program wypisuje kwotę do doliczenia (`OSTRZEŻENIE:`). Bez tej
+    wartość początkową środka (art. 22g ust. 5), wiersz powstaje bez wpisu KPiR, a program wypisuje ostrzeżenie (`OSTRZEŻENIE:`) tylko wtedy, gdy korekty nie zrobił (odpisy, wartość różna od faktury, faktura bez oznaczenia środka). Bez tej
     zgody zapłata za taki środek, z niezerową różnicą, odmawia z podaniem flagi.
 
 python -m eliczydlo bank regula lista|dodaj|usun

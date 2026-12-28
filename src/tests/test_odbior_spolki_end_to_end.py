@@ -695,7 +695,7 @@ def test_krok9_jpk_v7m_spolki_ma_osobe_niefizyczna_i_waliduje_sie_xsd(
     przebieg = spolka_po_pelnym_obiegu
     # Spółka działa od 1.01.2027, więc luty nie ma deklaracji w programie: P_39 marca wpisuje człowiek, tu zero.
     uslugi_jpk.ustaw_nadwyzke_otwarcia(
-        przebieg.conn, _OKRES_JPK, "0", kontekst=kontekst_testowy("nadwyżka P_39 marca", nip=NIP_SPOLKI_ODBIORCZEJ)
+        przebieg.cfg, przebieg.conn, _OKRES_JPK, "0", kontekst=kontekst_testowy("nadwyżka P_39 marca", nip=NIP_SPOLKI_ODBIORCZEJ)
     )
     wynik = uslugi_jpk.generuj_v7m(
         przebieg.cfg,
@@ -1219,10 +1219,11 @@ def zbuduj_spolke_przez_wiersz_polecen(katalog: Path) -> PrzebiegCli:
     # Spółka istnieje od 1.01 tego roku, a w programie nie ma deklaracji za poprzedni miesiąc, więc P_39
     # okresu (nadwyżka do przeniesienia) nie jest znana. Program nie zgaduje: wpisuje ją człowiek z deklaracji
     # złożonej poza programem. Tu wpis jawny, zero, bo spółka nie miała nadwyżki. Bez tego `jpk v7m` odmawia.
+    cfg = core_config.wczytaj(sciezka_config=plik_config)
     conn = db.polacz(sciezka_bazy)
     try:
         uslugi_jpk.ustaw_nadwyzke_otwarcia(
-            conn, _OKRES_CLI, "0", kontekst=kontekst_testowy("nadwyżka otwarcia", nip=_NIP_SPOLKI_CLI)
+            cfg, conn, _OKRES_CLI, "0", kontekst=kontekst_testowy("nadwyżka otwarcia", nip=_NIP_SPOLKI_CLI)
         )
     finally:
         conn.close()

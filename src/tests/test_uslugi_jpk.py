@@ -38,6 +38,7 @@ from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import oss as uslugi_oss
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import oznacz_podmiot, oznacz_profil_vat
 
 _BASE_URL = "https://mock-bramka.test"
@@ -50,6 +51,7 @@ def _cfg(
     *,
     forma_prawna: str | None = "jdg",
     status_vat: str | None = None,
+    data_rozpoczecia: date = date(2026, 7, 14),
 ) -> Konfiguracja:
     """`forma_prawna="jdg"` domyślnie, bo nowy kontrakt bramki pyta o formę
     przy KAŻDEJ wysyłce (`sprawdz_tryb_autoryzacji`); `None` buduje config
@@ -76,7 +78,7 @@ def _cfg(
             # `waliduj_gotowosc_wysylki` (V-9) czyta `cfg.data_rozpoczecia`
             # przez `stan_miesiaca` — bez tego klucza KAŻDA wysyłka w tym
             # pliku kończyłaby się `KeyError`, nie tylko testy V-9.
-            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14), "status_vat": status_vat or "niezarejestrowany"},
+            "dzialalnosc": {"data_rozpoczecia": data_rozpoczecia, "status_vat": status_vat or "niezarejestrowany"},
             "jpk": {
                 "kwota_przychodu_2024": "50000.00",
                 "srodowisko_domyslne": "test",
@@ -1463,7 +1465,7 @@ def test_potwierdzenie_v7k_niesie_zwrot_z_zapisanej_deklaracji(tmp_path, conn, k
         _dodaj_fakture_zakupu(conn, netto="5000.00", vat="1150.00", data="2026-12-10"),
         prawo_do_odliczenia="pelne",
     )
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-12", "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-12", "0", kontekst=kontekst)
     uslugi_jpk.generuj_v7k(cfg, conn, "2026-12", kontekst=kontekst, zwrot_termin="rozliczeniowy-25")
 
     dane = polecenia.pobierz_dane_kwartalu_v7k(cfg, conn, "2026-12", kontekst=kontekst)
@@ -1484,7 +1486,7 @@ def test_v7k_sprzedaz_dopisana_po_generowaniu_odmawia_przed_proba(tmp_path, conn
     )
     _ksieguj_sprzedaz(conn, f1, data=date(2026, 12, 5), netto="1000.00")
     rv.zasilanie_sprzedaz(conn, f1)
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-12", "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-12", "0", kontekst=kontekst)
     uslugi_jpk.generuj_v7k(cfg, conn, "2026-12", kontekst=kontekst)
     f2 = _dodaj_fakture_sprzedazy(
         conn, numer="FV/2026/2", data="2026-12-06", pozycje=(("23", "2000.00", "460.00"),)
@@ -1524,7 +1526,7 @@ def test_v7m_ze_zwrotem_przechodzi_kontrole_zgodnosci_i_idzie(tmp_path, conn, ko
         miesiac="2026-08",
         odliczenie="pelne",
     )
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-08", "0", kontekst=kontekst)
     uslugi_jpk.generuj_v7m(
         cfg, conn, "2026-08", kontekst=kontekst, zwrot_termin="rozliczeniowy-25"
     )
@@ -1957,7 +1959,7 @@ def test_korekta_z_uzasadnieniem_przechodzi_kontrole_zgodnosci(tmp_path, conn, k
         _dodaj_fakture_zakupu(conn, netto="50000.00", vat="11500.00", data="2026-10-10"),
         prawo_do_odliczenia="pelne",
     )
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-10", "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-10", "0", kontekst=kontekst)
     uslugi_jpk.generuj_v7m(cfg, conn, "2026-10", kontekst=kontekst)
     conn.execute(
         "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status) "
@@ -3290,7 +3292,7 @@ def test_jpk_odmawia_gdy_wiersz_oss_czeka_na_przeliczenie(tmp_path, conn, kontek
     )
     conn.commit()
     # Brak deklaracji za wrzesień w programie: P_39 za październik to wpis z deklaracji złożonej poza programem.
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-10", "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-10", "0", kontekst=kontekst)
 
     with pytest.raises(VatJpkError) as blad:
         uslugi_jpk.generuj_v7m(cfg, conn, "2026-10", kontekst=kontekst)
@@ -3411,7 +3413,7 @@ def test_wysylka_v7k_odmawia_przy_nieprzeliczonym_wierszu_oss_z_pierwszego_miesi
     _przygotuj_kpir(conn)
     faktura_id = _nieprzeliczony_wiersz_oss(conn, kontekst, data="2026-10-10", nr=1)
     _ksieguj_sprzedaz(conn, faktura_id, data=date(2026, 10, 10), netto="1000.00")
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-12", "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-12", "0", kontekst=kontekst)
     jpk_v7k.generuj(conn, cfg, "2026-12")
 
     with httpx.Client(transport=httpx.MockTransport(_mock_handler_nie_wolno)) as client:
@@ -3458,7 +3460,7 @@ def test_podglad_v7m_nic_nie_zapisuje(tmp_path, conn, kontekst):
     Ręcznie: sprzedaż 1000,00 zł netto i 230,00 zł VAT, bez zakupów, nadwyżka 0: P_38 = 230, P_48 = 0, P_51 = 230, P_53 = 0."""
     cfg = _cfg(tmp_path)
     _sprzedaz_w_rejestrze(conn, "FV/2026/1", "2026-08-05", "1000.00", "230.00")
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-08", "0", kontekst=kontekst)
     przed = list(conn.iterdump())
 
     podglad = uslugi_jpk.przygotuj_v7m(cfg, conn, "2026-08", data_wytworzenia=_WYTWORZENIE_PODGLADU)
@@ -3478,7 +3480,7 @@ def test_zapis_z_podgladu_daje_te_same_bajty(tmp_path, conn, kontekst):
     """Zapis z podglądu (ta sama data wytworzenia i skrót) zapisuje plik o tym samym SHA-256, co pokazany podgląd."""
     cfg = _cfg(tmp_path)
     _sprzedaz_w_rejestrze(conn, "FV/2026/1", "2026-08-05", "1000.00", "230.00")
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-08", "0", kontekst=kontekst)
     podglad = uslugi_jpk.przygotuj_v7m(cfg, conn, "2026-08", data_wytworzenia=_WYTWORZENIE_PODGLADU)
 
     uslugi_jpk.generuj_v7m(
@@ -3501,7 +3503,7 @@ def test_zapis_odmawia_po_zmianie_danych(tmp_path, conn, kontekst):
     odmawia, nic nie zapisuje i nie tworzy pliku."""
     cfg = _cfg(tmp_path)
     _sprzedaz_w_rejestrze(conn, "FV/2026/1", "2026-08-05", "1000.00", "230.00")
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-08", "0", kontekst=kontekst)
     podglad = uslugi_jpk.przygotuj_v7m(cfg, conn, "2026-08", data_wytworzenia=_WYTWORZENIE_PODGLADU)
     _sprzedaz_w_rejestrze(conn, "FV/2026/2", "2026-08-06", "100.00", "23.00")
 
@@ -3535,8 +3537,47 @@ def _profil_v7k_z_rejestrem(tmp_path, conn, kontekst):
     _profil_v7k(conn, czestotliwosc="kwartalna")
     _przygotuj_kpir(conn)
     _sprzedaz_w_rejestrze(conn, "FV/2026/1", "2026-12-05", "1000.00", "230.00")
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-12", "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-12", "0", kontekst=kontekst)
     return cfg
+
+
+def test_podglad_v7k_za_miesiac_1_kwartalu_czyta_przeniesiony_plik_poprzedniego(tmp_path, conn, kontekst):
+    """Podgląd JPK_V7K za kwiecień (miesiąc 1 kwartału) przy przyjętym pliku za marzec, który po przeniesieniu leży
+    w 20_BIEZACE. Ostrzeżenie o złożonym czerwcu liczy P_39 z tego pliku: podgląd nie rzuca wyjątku i nie zgłasza
+    braku nadwyżki."""
+    # Działalność od 2027, więc nie trzeba ewidencji sprzedaży za 2026 (status VAT ustala poprzedni rok).
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2027, 1, 1))
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    katalog = cfg.sciezka("biezace") / "2027" / "jpk"
+    katalog.mkdir(parents=True)
+    bajty = (
+        b'<?xml version="1.0" encoding="UTF-8"?>\n'
+        b'<JPK xmlns="http://jpk.mf.gov.pl/wzor/2022/02/17/02171/"><Deklaracja><PozycjeSzczegolowe>'
+        b"<P_62>230</P_62></PozycjeSzczegolowe></Deklaracja></JPK>"
+    )
+    (katalog / "JPK_V7K_2027-03.xml").write_bytes(bajty)
+    conn.execute(
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml, p_62_do_przeniesienia) "
+        "VALUES ('2027-03', 1, 'x.xml', '230')"
+    )
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji, rozpoczeto_ts, zakonczono_ts, wynik, "
+        "skrot_pliku, sciezka_xml_wysylki) VALUES ('2027-03', 'prod', 'dane_autoryzujace', "
+        "'2027-04-10T09:00:00.000Z', '2027-04-10T09:00:00.000Z', 'przetworzone', ?, ?)",
+        (hashlib.sha256(bajty).hexdigest(), r"C:\dane\20_BIEZACE\2027\jpk\JPK_V7K_2027-03.xml"),
+    )
+    conn.execute(
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES ('2027-06', 1, 'y.xml', '0', '0', '0', '0', '0', '0')"
+    )
+    zlozenia_model.zapisz(
+        conn, kanal="inny", rodzaj="JPK_V7K", zlozono="2027-07-25", status="przyjete", zrodlo="recznie", okres="2027-06"
+    )
+
+    podglad = uslugi_jpk.przygotuj_v7k(cfg, conn, "2027-04", data_wytworzenia=datetime(2027, 7, 26, 10, 0, 0))
+
+    assert not any("nie da się teraz przeliczyć" in uwaga for uwaga in podglad.uwagi)
 
 
 def test_podglad_v7k_nic_nie_zapisuje(tmp_path, conn, kontekst):
@@ -3639,7 +3680,7 @@ def test_zapis_z_podgladu_bez_daty_odmawia_przed_plikiem(tmp_path, conn, konteks
     """Skrót bez daty wytworzenia nie odtworzy bajtów, więc usługa odmawia przed zapisem."""
     cfg = _cfg(tmp_path)
     _sprzedaz_w_rejestrze(conn, "FV/2026/1", "2026-08-05", "1000.00", "230.00")
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-08", "0", kontekst=kontekst)
 
     with pytest.raises(VatJpkError) as blad:
         uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst, oczekiwany_sha256="0" * 64)
@@ -3653,7 +3694,7 @@ def test_zapis_z_podgladu_przyjmuje_skrot_wielkimi_literami(tmp_path, conn, kont
     """Skrót wklejony wielkimi literami to ten sam skrót: zapis go przyjmuje, a nie odmawia jako zmiany danych."""
     cfg = _cfg(tmp_path)
     _sprzedaz_w_rejestrze(conn, "FV/2026/1", "2026-08-05", "1000.00", "230.00")
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-08", "0", kontekst=kontekst)
     podglad = uslugi_jpk.przygotuj_v7m(cfg, conn, "2026-08", data_wytworzenia=_WYTWORZENIE_PODGLADU)
 
     uslugi_jpk.generuj_v7m(
@@ -3672,7 +3713,7 @@ def test_kwoty_podgladu_v7m_sa_z_pliku_ktory_zapis_zapisze(tmp_path, conn, konte
     """Kwota P_38 pokazana w podglądzie jest kwotą w pliku, który zapis zapisze (ta sama data i ten sam obiekt danych)."""
     cfg = _cfg(tmp_path)
     _sprzedaz_w_rejestrze(conn, "FV/2026/1", "2026-08-05", "1000.00", "230.00")
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-08", "0", kontekst=kontekst)
     podglad = uslugi_jpk.przygotuj_v7m(cfg, conn, "2026-08", data_wytworzenia=_WYTWORZENIE_PODGLADU)
 
     wynik = uslugi_jpk.generuj_v7m(
