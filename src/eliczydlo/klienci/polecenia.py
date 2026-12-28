@@ -3218,6 +3218,18 @@ def pobierz_do_zaplaty(
     return uslugi_kontrahenci.do_zaplaty(conn, data_platnosci)
 
 
+def pobierz_faktura_do_zaplaty(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    *,
+    data_platnosci: date,
+    kontekst: Kontekst,
+) -> uslugi_kontrahenci.PlatnoscDoZaplaty | None:
+    """Pozycja jednej faktury z listy „Do zapłaty”: ta sama funkcja co `do_zaplaty`, ale bez budowania całej listy."""
+    return uslugi_kontrahenci.faktura_do_zaplaty(conn, faktura_zakupu_id, data_platnosci)
+
+
 def pobierz_faktury_do_sprawdzenia_rachunku(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> list[FakturaDoSprawdzenia]:
@@ -3282,6 +3294,30 @@ def zapisz_zawiadomienie_zaw_nr(
     )
 
 
+def pobierz_zawiadomienia_zaw_nr(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[uslugi_kontrahenci.ZawiadomienieZawNr, ...]:
+    """Ta sama funkcja usługowa co `kontrahenci zaw-nr-lista` w wierszu poleceń."""
+    return uslugi_kontrahenci.lista_zawiadomien_zaw_nr(conn)
+
+
+def usun_zawiadomienie_zaw_nr(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    zawiadomienie_id: int,
+    powod: str,
+    *,
+    kontekst: Kontekst,
+) -> None:
+    """Ta sama funkcja usługowa co `kontrahenci zaw-nr-usun` w wierszu poleceń. Powód jest obowiązkowy."""
+    uslugi_kontrahenci.usun_zawiadomienie_zaw_nr(
+        conn,
+        zawiadomienie_id=zawiadomienie_id,
+        powod=powod,
+        kontekst=kontekst,
+    )
+
+
 def zapisz_zaplate_bez_rachunku(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3310,10 +3346,11 @@ def cofnij_zaplate_bez_rachunku(
     powod: str,
     *,
     kontekst: Kontekst,
-) -> Decimal:
+) -> uslugi_kontrahenci.CofnietaZaplata:
     """Cofa zapłatę gotówką `wpis_id` tej faktury, pokazaną użytkownikowi; usługa odmawia, gdy nie jest to ostatni wpis
     faktury. Powód zostaje w dzienniku. Zwraca cofniętą kwotę."""
     return uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
+        cfg,
         conn,
         faktura_zakupu_id=faktura_zakupu_id,
         wpis_id=wpis_id,

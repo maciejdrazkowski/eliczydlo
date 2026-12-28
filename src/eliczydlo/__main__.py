@@ -7272,6 +7272,8 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
         print(f"  {faktura.numer_faktury} — {faktura.sprzedawca_nazwa} ({nip_dostawcy})")
         print(f"    brutto {faktura.opis_brutto}, wystawiona {faktura.data_wystawienia}")
         print("    " + pozycja.oznaczenie_sprawdzenia)
+        for ostrzezenie in pozycja.ostrzezenia:
+            print(f"    UWAGA: {ostrzezenie}")
         # Bez NIP sprzedawcy (import usług, WNT) nie ma czego sprawdzić w wykazie MF, więc polecenia też nie ma.
         if faktura.sprzedawca_nip:
             kwota_polecenia = "" if faktura.brutto_pln is None else f"--kwota {faktura.brutto_pln} "
@@ -7330,6 +7332,44 @@ def _polecenie_kontrahenci_zaw_nr(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_kontrahenci_zaw_nr_lista(args: argparse.Namespace) -> int:
+    """`kontrahenci zaw-nr-lista`: zapisane zawiadomienia ZAW-NR z numerem wpisu, potrzebnym do `zaw-nr-usun`."""
+    from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+
+    _cfg, conn = _otworz_baze(args)
+    try:
+        wpisy = uslugi_kontrahenci.lista_zawiadomien_zaw_nr(conn)
+    finally:
+        conn.close()
+    if not wpisy:
+        print("Nie ma zapisanych zawiadomień ZAW-NR.")
+        return 0
+    for wpis in wpisy:
+        print(f"id={wpis.id}  NIP {wpis.nip}  rachunek {wpis.rachunek}  złożono {wpis.data_zlozenia.isoformat()}")
+    return 0
+
+
+def _polecenie_kontrahenci_zaw_nr_usun(args: argparse.Namespace) -> int:
+    """`kontrahenci zaw-nr-usun --id --powod`: usuwa błędnie wpisane zawiadomienie ZAW-NR. Koszt wraca do oceny bez niego."""
+    from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_kontrahenci.usun_zawiadomienie_zaw_nr(
+            conn,
+            zawiadomienie_id=args.id,
+            powod=args.powod,
+            kontekst=_kontekst(cfg, "kontrahenci zaw-nr-usun"),
+        )
+    except ValueError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Usunięto zawiadomienie ZAW-NR nr {args.id}. Koszt wraca do oceny bez niego.")
+    return 0
+
+
 def _polecenie_kontrahenci_zaplata_bez_rachunku(args: argparse.Namespace) -> int:
     """`kontrahenci zaplata-bez-rachunku --faktura --kwota --data`: zapisuje
     zapłatę bez rachunku płatniczego i od razu pokazuje komunikat kosztu
@@ -7382,7 +7422,8 @@ def _polecenie_kontrahenci_zaplata_bez_rachunku_cofnij(args: argparse.Namespace)
                     return 1
             print(f"BŁĄD: Faktura zakupu o id={args.faktura} nie ma zapłaty bez rachunku do cofnięcia.")
             return 1
-        kwota = uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
+        cofnieta = uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
+            cfg,
             conn,
             faktura_zakupu_id=args.faktura,
             wpis_id=args.wpis,
@@ -7394,7 +7435,9 @@ def _polecenie_kontrahenci_zaplata_bez_rachunku_cofnij(args: argparse.Namespace)
         return 1
     finally:
         conn.close()
-    print(f"Cofnięto zapłatę bez rachunku {formatuj_kwote(kwota)} zł za fakturę id={args.faktura}.")
+    print(f"Cofnięto zapłatę bez rachunku {formatuj_kwote(cofnieta.kwota)} zł za fakturę id={args.faktura}.")
+    if cofnieta.uwaga:
+        print(cofnieta.uwaga)
     return 0
 
 
@@ -26319,6 +26362,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="dzień złożenia zawiadomienia (wymagany: data złożenia to fakt, program jej nie zgaduje)",
     )
 
+    kontrahenci_sub.add_parser(
+        "zaw-nr-lista",
+        help="pokaż zapisane zawiadomienia ZAW-NR z numerami wpisów do usunięcia",
+    )
+    zaw_nr_usun_parser = kontrahenci_sub.add_parser(
+        "zaw-nr-usun",
+        help="usuń błędnie wpisane zawiadomienie ZAW-NR (powód zostaje w dzienniku)",
+    )
+    zaw_nr_usun_parser.add_argument("--id", type=int, required=True, metavar="ID", help="numer wpisu z zaw-nr-lista")
+    zaw_nr_usun_parser.add_argument("--powod", required=True, help="dlaczego usuwasz wpis, obowiązkowo")
+
     zaplata_parser = kontrahenci_sub.add_parser(
         "zaplata-bez-rachunku",
         help="zapisz zapłatę faktury zakupu bez rachunku płatniczego (gotówką), wyklucza koszt",
@@ -29745,6 +29799,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
         getattr(args, "kontrahenci_polecenie", None) == "zaw-nr"
     ):
         return _polecenie_kontrahenci_zaw_nr(args)
+
+    if args.polecenie == "kontrahenci" and (
+        getattr(args, "kontrahenci_polecenie", None) == "zaw-nr-lista"
+    ):
+        return _polecenie_kontrahenci_zaw_nr_lista(args)
+
+    if args.polecenie == "kontrahenci" and (
+        getattr(args, "kontrahenci_polecenie", None) == "zaw-nr-usun"
+    ):
+        return _polecenie_kontrahenci_zaw_nr_usun(args)
 
     if args.polecenie == "kontrahenci" and (
         getattr(args, "kontrahenci_polecenie", None) == "zaplata-bez-rachunku"
