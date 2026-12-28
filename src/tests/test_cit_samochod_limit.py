@@ -27,6 +27,7 @@ from eliczydlo.core import db
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import srodki_trwale
 from eliczydlo.ksiegi import amortyzacja as ksiegi_amortyzacja
+from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi.amortyzacja import RataAmortyzacji
 from eliczydlo.ksiegi.model import PODSTAWA_NKUP_LIMIT_ODPISU, TEKST_POTWIERDZENIA_INNEGO_KOSZTU
 from eliczydlo.klienci import polecenia
@@ -775,25 +776,29 @@ def test_napęd_po_odpisach_z_2025_zapisuje_sie_i_wymienia_miesiace_bez_reguly(s
     assert _nkupy(conn, okres_2026) == []
 
 
-def test_zamkniety_okres_podaje_kwote_bez_polecenia_i_odmawia_korekty(spolka_2025) -> None:
-    # Ten sam samochód, odpis styczeń 2026 (833,33 zł, jak wyżej), okres 2026 zamknięty.
+def test_zamkniety_okres_przyjmuje_nkup_do_zlozenia_cit8(spolka_2025) -> None:
+    # Ten sam samochód, odpis styczeń 2026 (833,33 zł, jak wyżej), okres 2026 zamknięty pieczięcią, CIT-8 za 2026
+    # jeszcze nie złożony: pieczięć nie blokuje nkup z limitu, więc naprawa go zapisuje. Po złożeniu CIT-8 ten sam
+    # nkup odmawia kodem `cit_roznica_po_cit8`, a naprawa nie ma już czego zatwierdzić.
     conn, _, _, okres_2026 = spolka_2025
     srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="200000", stawka="0.20", data_przyjecia=_ZAKUP_2025)
     _odpis_przed_napedem(conn, srodek_id, "2026-01")
     _zamknij_okres_jako_pieczec(conn, okres_2026)
 
-    zdanie = _ustaw_naped(conn, srodek_id, naped="spalinowy", co2=120)
+    _ustaw_naped(conn, srodek_id, naped="spalinowy", co2=120)
+    podglad = _podglad_naprawy(conn, srodek_id)
+    assert [o.miesiac for o in podglad.naprawy] == ["2026-01"]
+    _zatwierdz_naprawe(conn, srodek_id, podglad.kod)
+    assert len(_nkupy(conn, okres_2026)) == 1
 
-    assert zdanie is not None
-    assert "2026-01 (833,33 zł)" in zdanie
-    assert "Ich okres obrotowy jest zamknięty" in zdanie
-    assert "Jeżeli CIT-8 nie jest jeszcze złożony, dolicz tę kwotę w zeznaniu poza programem" in zdanie
-    assert "`cit roznica dodaj" not in zdanie
-    assert conn.execute("SELECT COUNT(*) FROM roznica_podatkowa").fetchone()[0] == 0
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2027-03-02", okres="2026")
+    po_zlozeniu = _podglad_naprawy(conn, srodek_id)
+    assert po_zlozeniu.naprawy == ()
+    assert [o.miesiac for o in po_zlozeniu.zlozony_cit8] == ["2026-01"]
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_cit.zapisz_roznice(
             conn,
-            kontekst=kontekst_testowy("korekta po zamknięciu"),
+            kontekst=kontekst_testowy("korekta po złożeniu CIT-8"),
             okres_id=okres_2026,
             data_ujecia=date(2026, 1, 31),
             rodzaj="nkup",
@@ -801,8 +806,8 @@ def test_zamkniety_okres_podaje_kwote_bez_polecenia_i_odmawia_korekty(spolka_202
             opis="Odpis 2026-01 powyżej limitu samochodu osobowego",
             podstawa_prawna=PODSTAWA_NKUP_LIMIT_ODPISU,
         )
-    assert blad.value.kod == "podatki.cit_roznica_okres_zamkniety"
-    assert conn.execute("SELECT COUNT(*) FROM roznica_podatkowa").fetchone()[0] == 0
+    assert blad.value.kod == "podatki.cit_roznica_po_cit8"
+    assert len(_nkupy(conn, okres_2026)) == 1
 
 
 def test_zdanie_po_koncu_okresu_dopisuje_wskazowke_o_korekcie_cit8(spolka_2025, monkeypatch) -> None:
@@ -1191,6 +1196,7 @@ def test_zamkniety_okres_z_limitem_rownym_naleznej_nie_kaze_korygowac(spolka, tm
     _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
     _reczna_korekta(tmp_path, conn, okres_id=okres_id, dekret_id=_dekret_odpisu(conn, srodek_id), kwota="1250,00")
     _zamknij_okres_jako_pieczec(conn, okres_id, obowiazuje_od=_START)
+    _zloz_cit8(conn, okres_id)
 
     assert _ustaw_naped(conn, srodek_id, naped="elektryczny") is None
     assert [r.kwota for r in _nkupy(conn, okres_id)] == [Decimal("1250.00")]
@@ -1207,6 +1213,7 @@ def test_zamkniety_okres_z_innym_tytulem_200_przy_naleznym_1250_brakuje_limitu_i
     )
     wpis_id = conn.execute("SELECT id FROM roznica_podatkowa").fetchone()[0]
     _zamknij_okres_jako_pieczec(conn, okres_id, obowiazuje_od=_START)
+    _zloz_cit8(conn, okres_id)
 
     zdanie = _ustaw_naped(conn, srodek_id, naped="elektryczny")
     assert zdanie is not None
@@ -1228,6 +1235,7 @@ def test_zamkniety_okres_z_innym_tytulem_rownym_naleznej_pokazuje_obie_drogi(spo
         tmp_path, conn, okres_id=okres_id, dekret_id=_dekret_odpisu(conn, srodek_id), podstawa=_PODSTAWA_INNA, kwota="1250,00"
     )
     _zamknij_okres_jako_pieczec(conn, okres_id, obowiazuje_od=_START)
+    _zloz_cit8(conn, okres_id)
 
     zdanie = _ustaw_naped(conn, srodek_id, naped="elektryczny")
     assert zdanie is not None
@@ -1244,6 +1252,7 @@ def test_zamkniety_okres_naleznie_zero_przy_wpisie_z_limitu_pokazuje_nadwyzke(sp
     _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
     _reczna_korekta(tmp_path, conn, okres_id=okres_id, dekret_id=_dekret_odpisu(conn, srodek_id), kwota="1250,00")
     _zamknij_okres_jako_pieczec(conn, okres_id, obowiazuje_od=_START)
+    _zloz_cit8(conn, okres_id)
 
     zdanie = _ustaw_naped(conn, srodek_id, naped="elektryczny")
     assert zdanie is not None
@@ -1437,6 +1446,7 @@ def test_zamkniety_okres_limit_i_inny_tytul_pokazuje_obie_drogi(
         conn, okres_id=okres_id, dekret_id=dekret_id, kwota=kwota_innego, podstawa=_PODSTAWA_INNA
     )
     _zamknij_okres_jako_pieczec(conn, okres_id, obowiazuje_od=_START)
+    _zloz_cit8(conn, okres_id)
 
     zdanie = _ustaw_naped(conn, srodek_id, naped="elektryczny")
 
@@ -1506,6 +1516,7 @@ def test_naleznie_zero_z_innym_tytulem_w_okresie_zamknietym_pokazuje_obie_drogi(
         conn, okres_id=okres_id, dekret_id=_dekret_odpisu(conn, srodek_id), kwota="200", podstawa=_PODSTAWA_INNA
     )
     _zamknij_okres_jako_pieczec(conn, okres_id, obowiazuje_od=_START)
+    _zloz_cit8(conn, okres_id)
 
     zdanie = _ustaw_naped(conn, srodek_id, naped="elektryczny")
 
@@ -1696,13 +1707,14 @@ def test_okres_zamkniety_nie_jest_naprawiany_a_podglad_podaje_powod(spolka) -> N
         conn, okres_id=okres_id, dekret_id=_dekret_odpisu(conn, srodek_id), kwota="1000", podstawa=PODSTAWA_NKUP_LIMIT_ODPISU
     )
     _zamknij_okres_jako_pieczec(conn, okres_id, obowiazuje_od=_START)
+    _zloz_cit8(conn, okres_id)
     _ustaw_naped(conn, srodek_id, naped="elektryczny")
 
     podglad = _podglad_naprawy(conn, srodek_id)
 
     assert podglad.naprawy == ()
-    assert [o.miesiac for o in podglad.zamkniete] == [_MIESIAC]
-    assert "okres obrotowy „2027” jest zamknięty" in podglad.tekst
+    assert [o.miesiac for o in podglad.zlozony_cit8] == [_MIESIAC]
+    assert "Za 2027-02 złożono CIT-8 za okres obrotowy „2027”" in podglad.tekst
     assert "--zatwierdz" not in podglad.tekst
     with pytest.raises(NieprawidloweDaneError) as blad:
         _zatwierdz_naprawe(conn, srodek_id, podglad.kod)
@@ -1838,6 +1850,7 @@ def test_okres_zamkniety_miedzy_podgladem_a_zatwierdzeniem_odmawia_bez_zapisu(sp
     wierszy_przed = _liczba_roznic(conn)
 
     _zamknij_okres_jako_pieczec(conn, okres_id, obowiazuje_od=_START)
+    _zloz_cit8(conn, okres_id)
 
     with pytest.raises(NieprawidloweDaneError) as blad:
         _zatwierdz_naprawe(conn, srodek_id, podglad.kod)
@@ -1903,7 +1916,7 @@ def test_naprawa_pomija_miesiac_z_odpisem_na_stornowanym_dekrecie(spolka) -> Non
 
     assert [o.miesiac for o in podglad.naprawy] == ["2027-03"]
     assert podglad.decyzje == ()
-    assert podglad.zamkniete == ()
+    assert podglad.zlozony_cit8 == ()
     assert podglad.bez_reguly == ()
     assert podglad.reczne == ()
     assert "2027-02" not in podglad.tekst
@@ -2664,6 +2677,12 @@ def test_zmiana_stawki_po_zamknieciu_przechodzi_do_zlozenia_cit8(tmp_path, spolk
     assert [tuple(w) for w in wiersz_po] == [tuple(w) for w in wiersz_przed]
 
 
+def _zloz_cit8(conn: sqlite3.Connection, okres_id: int) -> None:
+    """Odnotowuje złożenie CIT-8 za rok początku okresu. Od tej chwili ewidencja różnic i odpisy tego roku są poza programem."""
+    rok = conn.execute("SELECT substr(data_od, 1, 4) FROM okres_obrotowy WHERE id = ?", (okres_id,)).fetchone()[0]
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono=f"{int(rok) + 1}-03-02", okres=str(rok))
+
+
 _KOD_NKUP_NIEAKTUALNY = "podatki.cit_nkup_limitu_nieaktualny"
 
 
@@ -2688,6 +2707,26 @@ def _samochod_nieaktualny_przed_zamknieciem(conn: sqlite3.Connection, cfg: core_
         dzis=_DZIEN,
     )
     return srodek_id
+
+
+def test_storno_odpisu_z_nkup_odmawia_po_zlozeniu_cit8_przed_zapisem(spolka) -> None:
+    # Odpis lutego z nkup z limitu na jego dekrecie, okres 2027 otwarty, CIT-8 za 2027 złożony. Storno zdjęłoby nkup
+    # z zeznania, a wyzwalacz ewidencji różnic odmówiłby DELETE surowym błędem bazy. Odmowa idzie przed pierwszym
+    # zapisem: dekret zostaje zatwierdzony, nkup stoi.
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst=_KST_SAMOCHOD_OSOBOWY, wartosc="300000", stawka="0.20")
+    _odpis_przed_napedem(conn, srodek_id, _MIESIAC)
+    _ustaw_naped(conn, srodek_id, naped="elektryczny")
+    _zatwierdz_naprawe(conn, srodek_id, _podglad_naprawy(conn, srodek_id).kod)
+    assert len(_nkupy(conn, okres_id)) == 1
+    dekret_id = _dekret_odpisu(conn, srodek_id)
+    _zloz_cit8(conn, okres_id)
+
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_dziennik.stornuj_czerwonym(conn, dekret_id=dekret_id, data_zaksiegowania=_DZIEN, opis="storno odpisu")
+    assert blad.value.kod == "ksiegi.roznica_po_cit8"
+    assert conn.execute("SELECT status FROM dekret WHERE id = ?", (dekret_id,)).fetchone()[0] == "zatwierdzony"
+    assert len(_nkupy(conn, okres_id)) == 1
 
 
 def test_zamkniecie_z_nieaktualnym_nkup_odmawia_i_okres_zostaje_otwarty(tmp_path, spolka_zamkniecia) -> None:
