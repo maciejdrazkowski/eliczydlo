@@ -323,6 +323,9 @@ class _DodajNieobecnoscDialog(QDialog):
         uklad_formularza.addRow("Przyczyna:", self._przyczyna)
         uklad_formularza.addRow("Odpowiedzi o czas pracy:", self._czas_pracy)
         uklad_formularza.addRow("Dni u innych płatników w roku:", self._dni_u_innych)
+        self._zdanie_dni_u_innych = QLabel("Wlicz też dni chorobowego u Ciebie przed rozpoczęciem pracy w programie.")
+        self._zdanie_dni_u_innych.setWordWrap(True)
+        uklad_formularza.addRow(self._zdanie_dni_u_innych)
         uklad_formularza.addRow("Podstawa przejęta od płatnika:", self._podstawa_przejeta)
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel

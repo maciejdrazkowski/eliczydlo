@@ -103,6 +103,7 @@
       </select></p>
       {{ pole("czas_pracy", "Odpowiedzi o czas pracy", podpowiedz="RRRR-MM:tak:KWOTA;RRRR-MM:nie, " ~ miesiecy_podstawy ~ " miesięcy przed należnością") }}
       {{ pole("dni_u_innych", "Dni u innych płatników w roku", podpowiedz="dni wynagrodzenia chorobowego w tym roku u innych płatników oraz u Ciebie przed rozpoczęciem pracy w programie, 0 gdy żadnych") }}
+      <p class="przytlumiony">Wlicz też dni chorobowego u Ciebie przed rozpoczęciem pracy w programie.</p>
       {{ pole("podstawa_przejeta", "Podstawa przejęta od płatnika", wymagane=False, podpowiedz="tylko przy kontynuacji bez zapisanej podstawy, np. 5500,00") }}
     {% endcall %}
   </details>
