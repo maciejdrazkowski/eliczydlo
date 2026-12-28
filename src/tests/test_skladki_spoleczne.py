@@ -2781,8 +2781,8 @@ def test_zmiana_recznej_kwoty_za_rozliczony_miesiac_wymaga_potwierdzenia(tmp_pat
     skladki_spoleczne.zapisz_skladke_reczna(
         conn, miesiac="2026-07", kwota=Decimal("1300.00"), potwierdzam_korekte_dra=True
     )
-    conn.close()
     assert podatki_ubezpieczenie.skladka_reczna(conn, ubezpieczony_id=uid, miesiac="2026-07") == Decimal("1300.00")
+    conn.close()
 
 
 def test_zmiana_recznej_kwoty_bez_rozliczenia_nie_wymaga_potwierdzenia(tmp_path: Path):
@@ -2793,5 +2793,5 @@ def test_zmiana_recznej_kwoty_bez_rozliczenia_nie_wymaga_potwierdzenia(tmp_path:
     skladki_spoleczne.zapisz_skladke_reczna(conn, miesiac="2026-07", kwota=Decimal("1234.56"))
 
     skladki_spoleczne.zapisz_skladke_reczna(conn, miesiac="2026-07", kwota=Decimal("1300.00"))
-    conn.close()
     assert podatki_ubezpieczenie.skladka_reczna(conn, ubezpieczony_id=uid, miesiac="2026-07") == Decimal("1300.00")
+    conn.close()
