@@ -407,3 +407,139 @@ def test_zakup_zaplacony_gotowka_nie_jest_kandydatem_dla_przelewu_z_nip(cfg, con
     wydatek = _pozycja_wyciagu(conn, kwota="-1230.00", opis="przelew", data="2026-11-10")
 
     assert bm.kandydaci_pozycji(cfg, conn, wydatek) == ()
+
+
+def test_sprzedaz_w_eur_z_platnoscia_w_zlotych_bez_kursu_pokazuje_nie_wiadomo(spolka):
+    # Faktura sprzedaży 100,00 EUR, wpływ 430,00 zł z rachunku w złotych przypisany do niej, bez wiersza różnicy
+    # kursowej. Program nie wie, ile ta wpłata pokryła, więc następny wpływ nie dostaje pełnej kwoty 100,00 EUR.
+    # Przed poprawką lista brała resztę z `reszta_do_zaplaty` bez uwagi i pokazywała 100,00 EUR.
+    cfg, conn = spolka
+    faktura = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/9", waluta="EUR", pozycje=(("23", "81.30", "18.70"),))
+    wplata = _wstaw_pozycje_wyciagu(
+        conn, kwota="430.00", data=date(2026, 11, 10), hash_pozycji="sprzedaz-eur-1", waluta="PLN"
+    )
+    conn.execute(
+        "UPDATE wyciag_pozycja SET faktura_sprzedazy_id = ?, pewnosc_dopasowania = 'pewne' WHERE id = ?",
+        (faktura, wplata),
+    )
+    conn.commit()
+    nastepna = _wstaw_pozycje_wyciagu(
+        conn, kwota="50.00", data=date(2026, 11, 12), hash_pozycji="sprzedaz-eur-2", waluta="PLN"
+    )
+
+    kandydaci = [k for k in bm.kandydaci_pozycji(cfg, conn, nastepna) if k.faktura_id == faktura]
+
+    assert [(k.typ, k.reszta_tekst, k.zgodna_kwota) for k in kandydaci] == [
+        ("sprzedaz", "nie wiadomo, ile zostało", False)
+    ]
+
+
+def test_sprzedaz_z_reczna_zaplata_kasowa_odejmuje_ja_od_reszty(cfg, conn):
+    # Faktura 1 230,00 zł z ręczną zapłatą kasową 500,00 zł. Zostaje 730,00 zł, więc przelew 730,00 zgadza się.
+    # Ta ścieżka działała już przed poprawką (`_naleznosc_faktury` odejmuje `vat_kasowy_zaplata`); test pilnuje, żeby
+    # nowa lista jej nie zgubiła.
+    faktura = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/3", pozycje=(("23", "1000.00", "230.00"),))
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata (faktura_sprzedazy_id, data_zaplaty, kwota_brutto) VALUES (?, '2026-09-10', '500.00')",
+        (faktura,),
+    )
+    conn.commit()
+    wplata = _pozycja_wyciagu(conn, kwota="730.00", opis="przelew", data="2026-11-10")
+
+    kandydaci = [k for k in bm.kandydaci_pozycji(cfg, conn, wplata) if k.faktura_id == faktura]
+
+    assert [(k.reszta_tekst, k.zgodna_kwota) for k in kandydaci] == [("730,00 zł", True)]
+
+
+def test_numer_w_tytule_mt940_i_dopisek_po_numerze(cfg, conn):
+    # Tytuł MT940 „~20FV/2026/1~21dziekujemy” niesie numer FV/2026/1 po znaczniku podpola, więc numer_w_tytule jest
+    # prawdziwe i ta starsza faktura idzie pierwsza. Tytuł „FV/2026/1/A” nie zawiera całego numeru FV/2026/1.
+    # Przed poprawką znacznik `~20` przyklejał się do numeru, a dopisek „/A” nie był odrzucany.
+    _faktury_sprzedazy_po_1230(conn)
+    wplata = _pozycja_wyciagu(conn, kwota="1230.00", opis="~20FV/2026/1~21dziekujemy", data="2026-11-10")
+
+    kandydaci = bm.kandydaci_pozycji(cfg, conn, wplata)
+    assert (kandydaci[0].numer, kandydaci[0].numer_w_tytule) == ("FV/2026/1", True)
+
+    dopisek = _pozycja_wyciagu(conn, kwota="1230.00", opis="FV/2026/1/A", data="2026-11-11")
+    tytul = {k.numer: k.numer_w_tytule for k in bm.kandydaci_pozycji(cfg, conn, dopisek)}
+    assert tytul["FV/2026/1"] is False
+
+
+def test_szukanie_bez_wielkosci_liter_i_bez_symboli_wieloznacznych(cfg, conn):
+    # `LIKE` w SQLite nie składa liter spoza ASCII, a `%` byłby symbolem wieloznacznym. Przed poprawką „łukasz”
+    # nie znajdował „Łukasz Nowak”, a „%” zwracał wszystkie faktury.
+    faktura = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/7", nabywca_nazwa="Łukasz Nowak", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    wplata = _pozycja_wyciagu(conn, kwota="1230.00", opis="przelew", data="2026-11-10")
+
+    assert [k.faktura_id for k in bm.kandydaci_pozycji(cfg, conn, wplata, szukaj="łukasz")] == [faktura]
+    assert bm.kandydaci_pozycji(cfg, conn, wplata, szukaj="%") == ()
+
+
+def test_odrzucona_propozycja_nie_przykrywa_ruchu_zaliczki(spolka, ksef):
+    # Zwrot zaliczki zaksięgowany jako ruch zaliczki i odrzucona propozycja tego samego przelewu. Zlecenie stawia
+    # zaliczkę przed odrzuceniem: stan „wpis”, bez „cofnij”, a cofnięcie odmawia i wskazuje storno.
+    # Przed poprawką decyzja wygrywała i stan był „do wyjaśnienia”, a cofnięcie cofało decyzję.
+    cfg, conn = spolka
+    zal = _wystaw_zal(cfg, conn, ksef, "1230.00")
+    _korekta_do_615(cfg, conn, ksef, zal)
+    pozycja_id = _wstaw_pozycje_wyciagu(
+        conn, kwota="-615.00", data=date(2027, 4, 12), hash_pozycji="zwrot-odrzucony", waluta="PLN"
+    )
+    ksiegi_dokumenty.ksieguj_ruch_zaliczki_z_wyciagu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("zwrot zaliczki przy odrzuconej propozycji"),
+        pozycja_id=pozycja_id,
+        faktura_id=zal.wystawienie.faktura_id,
+    )
+    conn.execute("INSERT INTO bank_propozycja_decyzja (pozycja_id, decyzja) VALUES (?, 'odrzucona')", (pozycja_id,))
+    conn.commit()
+
+    wiersz = _wiersz(bm.pozycje_miesiaca(cfg, conn, "2027-04"), pozycja_id)
+    assert (wiersz.stan, "cofnij" in wiersz.czynnosci) == ("wpis", False)
+
+    with pytest.raises(BankError) as blad:
+        bm.cofnij_pozycje(cfg, conn, pozycja_id, kontekst=kontekst_testowy("cofnięcie zwrotu przy odrzuconej propozycji"))
+    assert blad.value.kod == "bank.cofniecie_zaliczki"
+
+
+def test_spolka_zakup_w_eur_po_platnosci_w_zlotych_bez_kursu_nie_wiadomo(spolka):
+    # Zakup 100,00 EUR w spółce, pierwsza zapłata 172,00 zł z rachunku w złotych bez wiersza różnicy i bez kursu NBP.
+    # Program nie przelicza, ile pokryła, więc kolejna zapłata dostaje „nie wiadomo, ile zostało”, a nie 100,00 EUR.
+    cfg, conn = spolka
+    faktura = _zakup(conn, numer="EUR/W8", sufiks="W8", netto="100.00", vat="0.00", waluta="EUR")
+    pierwsza = _wstaw_pozycje_wyciagu(
+        conn, kwota="-172.00", data=date(2026, 11, 10), hash_pozycji="zakup-w8-1", waluta="PLN"
+    )
+    conn.execute(
+        "UPDATE wyciag_pozycja SET faktura_zakupu_id = ?, pewnosc_dopasowania = 'pewne' WHERE id = ?",
+        (faktura, pierwsza),
+    )
+    conn.commit()
+    druga = _wstaw_pozycje_wyciagu(conn, kwota="-258.00", data=date(2026, 11, 12), hash_pozycji="zakup-w8-2", waluta="PLN")
+
+    kandydaci = [k for k in bm.kandydaci_pozycji(cfg, conn, druga) if k.faktura_id == faktura]
+
+    assert [(k.reszta_tekst, k.zgodna_kwota) for k in kandydaci] == [("nie wiadomo, ile zostało", False)]
+
+
+def test_rozdzial_zakupu_pokazuje_kontrahenta_z_faktur(cfg, conn):
+    # Wydatek rozdzielony na dwie faktury zakupu nie ma nazwy kontrahenta w banku. Lista bierze ją z faktur rozdziału.
+    # Przed poprawką kolumna była pusta, bo nazwę brano tylko z pojedynczej faktury.
+    zakup_a = _zakup(conn, numer="FZ/R1", sufiks="R1", netto="1000.00", vat="230.00")
+    zakup_b = _zakup(conn, numer="FZ/R2", sufiks="R2", netto="200.00", vat="30.00")
+    rozdzielony = _pozycja_wyciagu(conn, kwota="-1230.00", opis="rozdział", data="2026-11-11")
+    uslugi_bank.rozdziel_zaplate_zakupu(
+        cfg,
+        conn,
+        rozdzielony,
+        przydzialy=[(zakup_a, Decimal("1000.00")), (zakup_b, Decimal("230.00"))],
+        kontekst=kontekst_testowy("rozdział zakupu"),
+    )
+
+    wiersz = _wiersz(bm.pozycje_miesiaca(cfg, conn, "2026-11"), rozdzielony)
+
+    assert wiersz.kontrahent == "Dostawca Sp. z o.o."
