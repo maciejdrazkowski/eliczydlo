@@ -22,9 +22,12 @@ update/delete)."""
 
 from __future__ import annotations
 
+import io
 import json
 import sqlite3
 from pathlib import Path
+
+from eliczydlo.core.pliki import zapisz_atomowo
 
 
 def eksportuj_dziennik_zdarzen(conn: sqlite3.Connection, sciezka: Path) -> Path:
@@ -33,17 +36,17 @@ def eksportuj_dziennik_zdarzen(conn: sqlite3.Connection, sciezka: Path) -> Path:
         "SELECT id, ts, operacja, encja, dane_przed, dane_po FROM dziennik_zdarzen ORDER BY id"
     ).fetchall()
 
-    sciezka.parent.mkdir(parents=True, exist_ok=True)
-    with sciezka.open("w", encoding="utf-8", newline="\n") as f:
-        for w in wpisy:
-            rekord = {
-                "id": w["id"],
-                "ts": w["ts"],
-                "operacja": w["operacja"],
-                "encja": w["encja"],
-                "dane_przed": json.loads(w["dane_przed"]) if w["dane_przed"] else None,
-                "dane_po": json.loads(w["dane_po"]) if w["dane_po"] else None,
-            }
-            f.write(json.dumps(rekord, ensure_ascii=False, sort_keys=True))
-            f.write("\n")
+    bufor = io.StringIO(newline="")
+    for w in wpisy:
+        rekord = {
+            "id": w["id"],
+            "ts": w["ts"],
+            "operacja": w["operacja"],
+            "encja": w["encja"],
+            "dane_przed": json.loads(w["dane_przed"]) if w["dane_przed"] else None,
+            "dane_po": json.loads(w["dane_po"]) if w["dane_po"] else None,
+        }
+        bufor.write(json.dumps(rekord, ensure_ascii=False, sort_keys=True))
+        bufor.write("\n")
+    zapisz_atomowo(sciezka, bufor.getvalue().encode("utf-8"))
     return sciezka

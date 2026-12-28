@@ -15,6 +15,7 @@ obrotów i sald swoich okresów obrotowych obejmujących `rok`."""
 
 from __future__ import annotations
 
+import io
 import sqlite3
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -203,22 +204,23 @@ def _eksportuj_dziennik_okresu(
         okres_do=okres.data_do,
     )
     sciezka.parent.mkdir(parents=True, exist_ok=True)
-    with sciezka.open("w", encoding="utf-8", newline="") as f:
-        writer = pisarz_csv(f, lineterminator="\n")
-        writer.writerows(wiersze_naglowka(naglowek))
-        writer.writerow(_POLA_DZIENNIKA)
-        for dekret in ksiegi_dziennik.dekrety_okresu(conn, okres.id):
-            for zapis in ksiegi_dziennik.zapisy(conn, dekret["id"]):
-                writer.writerow(
-                    [
-                        "" if dekret["nr_w_dzienniku"] is None else dekret["nr_w_dzienniku"],
-                        dekret["data_operacji"],
-                        dekret["status"],
-                        zapis["konto_numer"],
-                        zapis["strona"],
-                        str(z_groszy(int(zapis["kwota_grosze"])).quantize(grosz)),
-                        dekret["opis"],
-                        "" if zapis["opis"] is None else zapis["opis"],
-                    ]
-                )
+    bufor = io.StringIO(newline="")
+    writer = pisarz_csv(bufor, lineterminator="\n")
+    writer.writerows(wiersze_naglowka(naglowek))
+    writer.writerow(_POLA_DZIENNIKA)
+    for dekret in ksiegi_dziennik.dekrety_okresu(conn, okres.id):
+        for zapis in ksiegi_dziennik.zapisy(conn, dekret["id"]):
+            writer.writerow(
+                [
+                    "" if dekret["nr_w_dzienniku"] is None else dekret["nr_w_dzienniku"],
+                    dekret["data_operacji"],
+                    dekret["status"],
+                    zapis["konto_numer"],
+                    zapis["strona"],
+                    str(z_groszy(int(zapis["kwota_grosze"])).quantize(grosz)),
+                    dekret["opis"],
+                    "" if zapis["opis"] is None else zapis["opis"],
+                ]
+            )
+    zapisz_atomowo(sciezka, bufor.getvalue().encode("utf-8"))
     return sciezka
