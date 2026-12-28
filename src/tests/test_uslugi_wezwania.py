@@ -893,7 +893,8 @@ def _waluta_obca(conn: sqlite3.Connection, faktura_id: int) -> None:
     samo odmawia i test nie sprawdzałby odmowy wezwania."""
     conn.execute(
         "UPDATE faktura_sprzedazy SET waluta = 'EUR', kurs_nbp = '4.3100', tabela_nbp = '173/A/NBP/2026', "
-        "data_publikacji_kursu = '2026-06-09' WHERE id = ?",
+        "data_publikacji_kursu = '2026-06-09', kurs_pit_nbp = '4.3100', tabela_pit_nbp = '173/A/NBP/2026', "
+        "data_publikacji_pit_kursu = '2026-06-09' WHERE id = ?",
         (faktura_id,),
     )
     # XML z kodem waluty PLN nie zgadza się z walutą w bazie i odtworzenie odmawia przed sprawdzeniem wezwania.
