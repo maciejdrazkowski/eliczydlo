@@ -862,28 +862,89 @@ def test_dziennik_jest_append_only_brak_update_delete_w_api():
 
 def test_wpis_migracji_owija_skrypt_z_pragma_tylko_w_komentarzu():
     """Fraza `PRAGMA foreign_keys` w komentarzu (jak w 0026, 0033, 0035, 0039)
-    nie wyłącza owinięcia w `BEGIN... COMMIT;`."""
+    nie wyłącza owinięcia w `BEGIN IMMEDIATE ... COMMIT;`."""
     sql = "-- BEZ `PRAGMA foreign_keys = OFF`, choć tak radzi podręcznik\nCREATE TABLE t (a);\n"
 
     wynik = db._z_wpisem_migracji(sql, "0100_test")
 
-    assert wynik.startswith("BEGIN;\n")
+    assert wynik.startswith("BEGIN IMMEDIATE;\n")
     assert wynik.endswith("COMMIT;\n")
     assert "INSERT INTO schema_migrations (wersja) VALUES ('0100_test');" in wynik
 
 
 @pytest.mark.parametrize("pragma", ["PRAGMA foreign_keys = OFF;", "  pragma foreign_keys=OFF;"])
-def test_wpis_migracji_nie_owija_skryptu_z_prawdziwym_pragma(pragma):
-    """Prawdziwe przełączenie `PRAGMA foreign_keys` zostaje poza transakcją:
-    wpis dopisany na końcu, bez `BEGIN`/`COMMIT`."""
+def test_wpis_migracji_owija_skrypt_z_prawdziwym_pragma_poza_transakcja(pragma):
+    """Prawdziwe przełączenie `PRAGMA foreign_keys` jest poza transakcją (przed `BEGIN IMMEDIATE`
+    i po `COMMIT`), a sam skrypt z wpisem idzie w transakcji: awaria nie zostawia zmian bez wpisu."""
     sql = f"{pragma}\nCREATE TABLE t (a);\n"
 
     wynik = db._z_wpisem_migracji(sql, "0100_test")
 
-    assert wynik.startswith(sql)
-    assert "BEGIN" not in wynik
-    assert "COMMIT" not in wynik
-    assert wynik.endswith("VALUES ('0100_test');\n")
+    assert wynik.startswith("PRAGMA foreign_keys = OFF;\nBEGIN IMMEDIATE;\n")
+    assert wynik.endswith("COMMIT;\nPRAGMA foreign_keys = ON;\n")
+    assert "VALUES ('0100_test');\nCOMMIT;\n" in wynik
+    assert wynik.count("BEGIN IMMEDIATE;") == 1
+
+
+def test_wpis_migracji_w_skrypcie_z_wlasna_transakcja_zaczyna_sie_od_begin_immediate():
+    sql = "BEGIN;\nCREATE TABLE t (a);\nCOMMIT;\n"
+
+    wynik = db._z_wpisem_migracji(sql, "0100_test")
+
+    assert wynik.startswith("BEGIN IMMEDIATE;\n")
+    assert wynik.endswith("COMMIT;\n")
+    assert "VALUES ('0100_test');\nCOMMIT;\n" in wynik
+
+
+def test_migracja_z_pragma_bez_transakcji_nie_zostawia_tabeli_po_bledzie(tmp_path):
+    """Skrypt z `PRAGMA foreign_keys` bez `COMMIT` idzie w transakcji: po błędzie w środku nie zostaje
+    tabela utworzona przed nim, a wpis migracji też nie. Przed zmianą `PRAGMA` w skrypcie szedł w autocommit.
+
+    MUTACJA-DOWOD: powrót do dopisywania wpisu na końcu bez `BEGIN` — tabela `a` zostaje po błędzie.
+    """
+    katalog = tmp_path / "pragma_bez_commit"
+    katalog.mkdir()
+    (katalog / "0001_pragma_bez_commit.sql").write_text(
+        "PRAGMA foreign_keys = OFF;\nCREATE TABLE a(x);\nDROP TABLE nie_ma;\nPRAGMA foreign_keys = ON;\n",
+        encoding="utf-8",
+    )
+    conn = db.polacz(tmp_path / "pragma.db")
+
+    with pytest.raises(sqlite3.OperationalError):
+        db.migruj(conn, katalog=katalog)
+
+    assert conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'a'").fetchone() is None
+    assert "0001_pragma_bez_commit" not in db.zastosowane_migracje(conn)
+    assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+    conn.close()
+
+
+def test_migruj_pomija_migracje_zastosowana_przez_inny_proces_zamiast_padac(tmp_path, monkeypatch):
+    """Drugi proces zastosował migrację, zanim ten zdołał jej zacząć: lista zastosowanych czytana przed pętlą
+    jest stara, więc `ALTER TABLE` pada na `duplicate column`. Po błędzie migracja jest już w bazie, więc nie
+    ma czego powtarzać: `migruj` zwraca pustą listę bez wyjątku.
+
+    MUTACJA-DOWOD: usunięcie gałęzi `continue` przed `raise` w `migruj` — wyjątek `OperationalError`.
+    """
+    katalog = tmp_path / "dogonienie"
+    katalog.mkdir()
+    (katalog / "0001_dodaj_y.sql").write_text(
+        "CREATE TABLE t (x);\nALTER TABLE t ADD COLUMN y;\n", encoding="utf-8"
+    )
+    conn = db.polacz(tmp_path / "dogonienie.db")
+    assert db.migruj(conn, katalog=katalog) == ["0001_dodaj_y"]
+
+    prawdziwe = db.zastosowane_migracje
+    wywolania: list[int] = []
+
+    def _pierwsze_wywolanie_puste(polaczenie):
+        wywolania.append(1)
+        return set() if len(wywolania) == 1 else prawdziwe(polaczenie)
+
+    monkeypatch.setattr(db, "zastosowane_migracje", _pierwsze_wywolanie_puste)
+
+    assert db.migruj(conn, katalog=katalog) == []
+    conn.close()
 
 
 def test_kazda_migracja_z_pragma_ma_wlasna_transakcje():
