@@ -1773,6 +1773,22 @@ def test_jdg_wplata_w_terminie_przy_zamknietym_miesiacu_wpisu_zostaje_bez_kpir(j
     assert "miesiąc 2026-11 jest zamknięty, wpis trzeba ująć ręcznie" in wynik.komunikat
 
 
+def test_jdg_wplata_po_zakonczeniu_zostaje_bez_wpisu_zamiast_odmowy(jdg_z_pracownica):
+    """JDG zakończona 31.12.2026. Lista za 2026-11 (wypłata 10.12.2026) daje składki DRA 4876,67 zł, a wpłata
+    12.01.2027 to dokładnie ta kwota. Wpłata ma wejść do rejestru z `kpir_wpis_id` NULL i zdaniem o zakończeniu, bez
+    wpisu kol. 15. Przed poprawką wpłatę wycofuje odmowa wpisu po zakończeniu."""
+    cfg, conn = jdg_z_pracownica
+    cfg.dane_surowe["dzialalnosc"]["data_zakonczenia"] = date(2026, 12, 31)
+    kpir_przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis")
+
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-12", kwota_tekst="4876,67")
+
+    assert conn.execute("SELECT kpir_wpis_id FROM wplata").fetchall() == [(None,)]
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis") == kpir_przed
+    assert wynik.kpir_wpis_id is None
+    assert "zakończenia działalności" in wynik.komunikat
+
+
 def test_usuniecie_wplaty_domykajacej_wskazuje_tylko_pozniejsza_wplate(spolka_z_lista):
     """Należne 3815,67. Wpłata 2000,00 (20.01) nie domyka. Wpłata 1815,67 (25.01) domyka, więc odwrócenie
     jest z 25.01.2027 (2000,00 + 1815,67 = 3815,67). Wpłata 2000,00 (28.01) jest późniejsza.
