@@ -1239,3 +1239,33 @@ def test_pola_sytuacji_przechodza_przez_kodek():
     odtworzony = _wokol(widok)
     assert odtworzony == widok
     assert odtworzony.sygnal_brak is True
+
+
+def test_lista_do_zaplaty_przechodzi_lacze_z_faktura_i_obowiazkiem_108g():
+    """`pobierz_do_zaplaty` oddaje `PlatnoscDoZaplaty` z `FakturaDoSprawdzenia`, `Obowiazek108g` i `TytulZbiorczy`
+    w polach. Okno połączone z serwerem dostaje tę listę łączem, więc każdy z tych typów musi być w rejestrze kodeka.
+    Dziś te typy nie mają wpisu w `_DANE` i wynik nie daje się zakodować (`kodek.typ_nieobslugiwany`)."""
+    from decimal import Decimal
+
+    from eliczydlo.bank.dopasowanie import Obowiazek108g
+    from eliczydlo.uslugi.kontrahenci import FakturaDoSprawdzenia, PlatnoscDoZaplaty
+
+    faktura = FakturaDoSprawdzenia(
+        faktura_zakupu_id=7,
+        numer_faktury="FV/1/2026",
+        sprzedawca_nip="1111111111",
+        sprzedawca_nazwa="Dostawca testowy",
+        brutto=Decimal("1230.00"),
+        data_wystawienia="2026-12-10",
+        waluta="PLN",
+        brutto_pln=Decimal("1230.00"),
+        nr_ksef="KSEF-TESTOWY-1",
+    )
+    wynik = PlatnoscDoZaplaty(
+        faktura=faktura,
+        tytul_przelewu="KSEF-TESTOWY-1",
+        komunikat_mpp=None,
+        obowiazek_108g=Obowiazek108g("nie", "przepis obowiązuje od 1.01.2027, a płatność jest wcześniejsza"),
+    )
+    assert kodek.z_json(kodek.do_json({"wynik": (wynik,)}))["wynik"] == (wynik,)
+
