@@ -1917,6 +1917,36 @@ def test_eksport_kwartalny_dowod_po_terminie_pliku_miesiaca_wymaga_korekty(cfg_i
     assert korekty[0].naprawa == "złóż korektę JPK za 2026-07, jeśli plik już poszedł"
 
 
+def test_eksport_po_terminie_korekta_0_proc_znika_dopiero_po_drugim_zlozeniu_po_wpisie(cfg_i_baza):
+    # Eksport 10 000 zł z 10.07.2026 (miesięcznie), dowód 10.10.2026: po terminie lipca (25.08) i sierpnia (25.09). Lipiec
+    # wykazano ze stawką krajową, a 0 % wykazuje się korektą za październik, czyli za okres otrzymania dowodu (art. 41 ust. 9).
+    # Program tej korekty nie generuje, więc pozycja ręczna znika dopiero po złożeniu JPK za październik, które nie jest
+    # pierwszym złożeniem za październik. Złożenia z 2099 r. są po wpisie dowodu (wpis to dziś), więc pierwsze z nich
+    # pozycji nie zamyka, drugie już tak.
+    _cfg, conn = cfg_i_baza
+    faktura = _faktura(conn, 1, data="2026-07-10", nabywca_nip="123456789", kod="US", pozycje=(("0 EX", "10000.00"),))
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="EKS", data_otrzymania=date(2026, 10, 10), dokument="CMR 1/2026"
+    )
+    dzisiaj = date(2026, 10, 15)
+    identyfikator = f"wywoz:{faktura}:korekta"
+    korekty = [p for p in nabycie.brakujace_wywozu(conn, dzisiaj) if p.rodzaj_pozycji == "korekta"]
+    assert len(korekty) == 1
+    assert korekty[0].okres_korekty == "2026-10"
+    assert korekty[0].kolejne_zlozenie is True
+    assert korekty[0].naprawa == "korekta 0 % za 2026-10 (wykonaj ręcznie)"
+
+    _zloz_jpk_v7m_recznie(conn, "2026-10", "2099-06-10")
+    assert [p.identyfikator for p in uslugi_skrzynka._pozycje_wywozu(conn, dzisiaj) if p.identyfikator == identyfikator] == [
+        identyfikator
+    ]
+
+    _zloz_jpk_v7m_recznie(conn, "2026-10", "2099-06-11")
+    assert [p.identyfikator for p in uslugi_skrzynka._pozycje_wywozu(conn, dzisiaj) if p.identyfikator == identyfikator] == []
+    # Filtr złożeń należy do skrzynki: wynik `brakujace_wywozu` zostaje ten sam.
+    assert len([p for p in nabycie.brakujace_wywozu(conn, dzisiaj) if p.rodzaj_pozycji == "korekta"]) == 1
+
+
 def test_usluga_np_ii_z_wdt_bez_dowodu_zostaje_w_vat_ue(cfg_i_baza):
     # Faktura PLN: WDT 1000 zł i usługa np II 500 zł dla nabywcy z numerem VAT UE z Niemiec, z 10.01.2026.
     # Bez dowodu wywozu WDT nie wchodzi do informacji za styczeń (art. 42 ust. 1 pkt 2), ale usługa np II
@@ -3428,3 +3458,98 @@ def test_usuniecie_nabycia_odmawia_gdy_v7k_za_kwartal_zlozony(cfg_i_baza):
         uslugi_towary_ue.usun_nabycie(conn, kontekst=kontekst_testowy(), nabycie_id=pierwszy.id)
     assert blad.value.kod == "rejestr_vat.nabycie_po_zlozeniu"
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 1
+
+
+def _zloz_vat_ue_recznie(conn, okres: str, zlozono: str) -> None:
+    """VAT-UE za `okres` odnotowana ręcznie: złożenie, z którym powiązana jest informacja (jak po wysyłce programu)."""
+    cur = conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'VAT-UE', ?, ?, 'przyjete', 'recznie')",
+        (okres, zlozono),
+    )
+    conn.execute(
+        "INSERT INTO vat_ue_informacja (okres, rodzaj, sciezka_xml, sha256, zlozenie_id) "
+        "VALUES (?, 'VAT-UE', 'reczna.xml', ?, ?)",
+        (okres, "0" * 64, cur.lastrowid),
+    )
+    conn.commit()
+
+
+def _zloz_jpk_v7m_recznie(conn, okres: str, zlozono: str) -> None:
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7M', ?, ?, 'przyjete', 'recznie')",
+        (okres, zlozono),
+    )
+    conn.commit()
+
+
+def _korekty_wdt_w_skrzynce(conn, faktura: int, dzisiaj: date) -> list:
+    return [
+        p
+        for p in uslugi_skrzynka._pozycje_wywozu(conn, dzisiaj)
+        if p.identyfikator == f"wywoz:{faktura}:korekta"
+    ]
+
+
+def _wdt_marzec_dowod_po_terminie(conn) -> int:
+    """WDT 1000 zł z 15.03.2027 (okres 2027-03). Dowód 27.04.2027 przyszedł po terminie marca (26.04.2027), więc JPK za
+    marzec wykazuje dostawę 0 % korektą (art. 42 ust. 12a) i VAT-UE za marzec też. Dowód wpisany do dziennika 27.04."""
+    faktura = _faktura(conn, 2, data="2027-03-15", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2027, 4, 27),
+        dokument="CMR 3/2027", dzisiaj=date(2027, 4, 27),
+    )
+    return faktura
+
+
+def test_korekta_wdt_zostaje_po_zlozeniu_sprzed_wpisu_dowodu(cfg_i_baza):
+    # Złożenia z 10.01.2000 są przed każdym wpisem dowodu (wpis to dziś), więc korekta w skrzynce zostaje.
+    _cfg, conn = cfg_i_baza
+    faktura = _wdt_marzec_dowod_po_terminie(conn)
+    _zloz_jpk_v7m_recznie(conn, "2027-03", "2000-01-10")
+    _zloz_vat_ue_recznie(conn, "2027-03", "2000-01-10")
+
+    assert len(_korekty_wdt_w_skrzynce(conn, faktura, date(2027, 4, 28))) == 1
+
+
+def test_korekta_wdt_znika_dopiero_po_jpk_i_vat_ue_zlozonych_po_wpisie_dowodu(cfg_i_baza):
+    # Złożenia z datą 2099 są po każdym wpisie dowodu (wpis to dziś), więc liczą się jako późniejsze.
+    # Sam JPK za marzec nie wystarcza: korekta WDT za miesiąc powstania obowiązku wymaga też VAT-UE.
+    _cfg, conn = cfg_i_baza
+    faktura = _wdt_marzec_dowod_po_terminie(conn)
+    dzisiaj = date(2027, 4, 28)
+    _zloz_jpk_v7m_recznie(conn, "2027-03", "2099-06-10")
+    assert len(_korekty_wdt_w_skrzynce(conn, faktura, dzisiaj)) == 1
+
+    _zloz_vat_ue_recznie(conn, "2027-03", "2099-06-10")
+
+    assert _korekty_wdt_w_skrzynce(conn, faktura, dzisiaj) == []
+
+
+def test_zapis_progu_nabycia_nie_liczy_noty_z_pozniejszego_roku(cfg_i_baza):
+    """WNT 100 000 zł netto i 23 000 zł VAT z 2026, proporcja 50 %, środek trwały. Nota z 15.03.2028 zbija netto do
+    10 000 zł i podatek do 2 300 zł. Zapis oddania za 2026 liczy próg z notami do końca 2026: wartość 100 000 + 23 000
+    zł = 123 000 zł, więc środek jest duży i rodzaj `nieruchomosc=False` jest dozwolony. Przed poprawką próg liczył notę
+    z 2028 (10 000 + 2 300 = 12 300 zł ≤ 15 000 zł), środek był mały i zapis odmawiał `korekty.nieruchomosc_zbedna`."""
+    _cfg, conn = cfg_i_baza
+    wynik = _wnt_pln(conn, odliczenie="czesciowe", proporcja=Decimal("0.5"), srodek_trwaly=True)
+    nabycie.zapisz_korekte(
+        conn,
+        nabycie_id=wynik.id,
+        dowod="DE-KOR/2028/PROG",
+        data_wystawienia=date(2028, 3, 15),
+        kwota=Decimal("90000"),
+        przyczyna_od_wystawienia=False,
+        data_przyczyny=date(2028, 3, 15),
+        dzisiaj=date(2028, 3, 15),
+    )
+
+    korekty_vat.zapisz_dane_srodka_nabycia(
+        conn, nabycie_id=wynik.id, rok_oddania=2026, miesiac_oddania=None, nieruchomosc=False, kontekst=kontekst_testowy()
+    )
+
+    rodzaj = conn.execute(
+        "SELECT rok_oddania, nieruchomosc FROM rejestr_vat_srodek_nabycia WHERE nabycie_id = ?", (wynik.id,)
+    ).fetchone()
+    assert (rodzaj[0], rodzaj[1]) == (2026, 0)

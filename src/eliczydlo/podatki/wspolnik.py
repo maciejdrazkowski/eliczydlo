@@ -337,9 +337,11 @@ def _okres_po_id(conn: sqlite3.Connection, okres_id: int) -> OkresWspolnika:
     raise NieprawidloweDaneError(f"Nie ma okresu wspólnika nr {okres_id}.", kod=KOD_BRAK_OKRESU)
 
 
-def _zgloszony_okres(conn: sqlite3.Connection, okres: OkresWspolnika) -> str | None:
+def _zgloszony_okres(conn: sqlite3.Connection, okres: OkresWspolnika, *, potwierdzam_korekte_dra: bool) -> str | None:
     """Co stoi na przeszkodzie poprawce okresu: ZUA/ZZA/ZWUA przygotowane przez program (wiersz `wspolnik_zgloszenie`)
     albo DRA złożona za miesiąc okresu (rejestr złożeń, kanał `zus_dra`, bez odrzuconych). `None`, gdy nic nie stoi.
+    ZUA/ZZA/ZWUA blokują zawsze. DRA blokuje tylko bez `potwierdzam_korekte_dra`: korektę za miesiąc pytanie o
+    potwierdzenie zadaje usługa (`uslugi.podatki`), a ta warstwa tylko go respektuje.
     Wiersze `wspolnik_zgloszenie` sprzed tej tabeli odtwarza z dziennika migracja 0360, po dacie w nazwie pliku."""
     zgloszenie = conn.execute(
         "SELECT rodzaj, sciezka FROM wspolnik_zgloszenie WHERE okres_id = ? ORDER BY id LIMIT 1", (okres.id,)
@@ -352,7 +354,7 @@ def _zgloszony_okres(conn: sqlite3.Connection, okres: OkresWspolnika) -> str | N
         "AND okres BETWEEN ? AND ? ORDER BY okres LIMIT 1",
         (okres.obowiazuje_od.strftime("%Y-%m"), do_miesiaca),
     ).fetchone()
-    if dra is not None:
+    if dra is not None and not potwierdzam_korekte_dra:
         return f"DRA za {dra[0]} już złożono"
     return None
 
@@ -393,15 +395,26 @@ def _przesun_poczatek(conn: sqlite3.Connection, *, okres: OkresWspolnika, obowia
 
 
 def popraw_okres(
-    conn: sqlite3.Connection, *, okres_id: int, obowiazuje_od: date, obowiazuje_do: date | None
+    conn: sqlite3.Connection,
+    *,
+    okres_id: int,
+    obowiazuje_od: date,
+    obowiazuje_do: date | None,
+    potwierdzam_korekte_dra: bool = False,
 ) -> int:
     """Poprawia daty okresu wspólnika po błędnym wpisie (zły dzień wpisu albo wykreślenia) i zwraca jego id.
 
-    Odmawia, gdy za ten okres przygotowano ZUA/ZZA/ZWUA albo złożono DRA: takie dokumenty trzeba korygować w ZUS.
+    Odmawia, gdy za ten okres przygotowano ZUA/ZZA/ZWUA, albo gdy złożono DRA bez `potwierdzam_korekte_dra`.
     Zapisy tytułu składek i chorobowej idą za nowym początkiem (`_przesun_poczatek`); zmiana samego końca ich nie rusza."""
     okres = _okres_po_id(conn, okres_id)
-    przeszkoda = _zgloszony_okres(conn, okres)
+    przeszkoda = _zgloszony_okres(conn, okres, potwierdzam_korekte_dra=potwierdzam_korekte_dra)
     if przeszkoda is not None:
+        if przeszkoda.startswith("DRA za "):
+            raise NieprawidloweDaneError(
+                f"Nie poprawiam okresu wspólnika: {przeszkoda}. Zmiana przelicza ten miesiąc, więc wymaga "
+                "potwierdzenia korekty DRA za niego.",
+                kod="podatki.korekta_dra_bez_potwierdzenia",
+            )
         raise PodatkiError(
             f"Nie poprawiam okresu wspólnika: {przeszkoda}. Korekta dat wymaga korekty w ZUS.",
             kod=KOD_OKRES_ZGLOSZONY,
@@ -430,11 +443,17 @@ def popraw_okres(
     return okres_id
 
 
-def usun_okres(conn: sqlite3.Connection, *, okres_id: int) -> int:
+def usun_okres(conn: sqlite3.Connection, *, okres_id: int, potwierdzam_korekte_dra: bool = False) -> int:
     """Usuwa okres wspólnika wpisany przez pomyłkę i zwraca jego id. Te same odmowy co `popraw_okres`."""
     okres = _okres_po_id(conn, okres_id)
-    przeszkoda = _zgloszony_okres(conn, okres)
+    przeszkoda = _zgloszony_okres(conn, okres, potwierdzam_korekte_dra=potwierdzam_korekte_dra)
     if przeszkoda is not None:
+        if przeszkoda.startswith("DRA za "):
+            raise NieprawidloweDaneError(
+                f"Nie usuwam okresu wspólnika: {przeszkoda}. Usunięcie przelicza ten miesiąc, więc wymaga "
+                "potwierdzenia korekty DRA za niego.",
+                kod="podatki.korekta_dra_bez_potwierdzenia",
+            )
         raise PodatkiError(
             f"Nie usuwam okresu wspólnika: {przeszkoda}. Zgłoszenie korygujesz w ZUS.",
             kod=KOD_OKRES_ZGLOSZONY,

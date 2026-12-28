@@ -5,11 +5,12 @@ generacji w treści)."""
 
 from __future__ import annotations
 
+import io
 import sqlite3
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from eliczydlo.core.pliki import pisarz_csv
+from eliczydlo.core.pliki import pisarz_csv, zapisz_atomowo
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 
 _POLA_SPRZEDAZ: tuple[str, ...] = (
@@ -41,11 +42,12 @@ def _pusty_gdy_none(wartosc: object) -> object:
 
 def _eksportuj(wiersze: Sequence[Mapping[str, object]], pola: tuple[str, ...], sciezka: Path) -> Path:
     sciezka.parent.mkdir(parents=True, exist_ok=True)
-    with sciezka.open("w", encoding="utf-8", newline="") as f:
-        writer = pisarz_csv(f, lineterminator="\n")
-        writer.writerow(pola)
-        for w in wiersze:
-            writer.writerow([_pusty_gdy_none(w[pole]) for pole in pola])
+    bufor = io.StringIO(newline="")
+    writer = pisarz_csv(bufor, lineterminator="\n")
+    writer.writerow(pola)
+    for w in wiersze:
+        writer.writerow([_pusty_gdy_none(w[pole]) for pole in pola])
+    zapisz_atomowo(sciezka, bufor.getvalue().encode("utf-8"))
     return sciezka
 
 

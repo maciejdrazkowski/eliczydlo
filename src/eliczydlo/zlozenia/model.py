@@ -306,6 +306,19 @@ def zapisz(
     return id_wiersza
 
 
+def uzupelnij_sciezke_potwierdzenia(conn: sqlite3.Connection, *, id_wpisu: int, sciezka: str) -> None:
+    """Wpisuje ścieżkę potwierdzenia (UPO) do wiersza, który jej jeszcze nie ma. Istniejącej ścieżki nie rusza:
+    wiersz z UPO już wskazuje dokument, który mógł wyjść do urzędu."""
+    kursor = conn.execute(
+        "UPDATE zlozenie SET sciezka_potwierdzenia = ? WHERE id = ? AND sciezka_potwierdzenia IS NULL",
+        (sciezka, id_wpisu),
+    )
+    if kursor.rowcount != 1:
+        raise NieprawidloweDaneError(
+            f"Wpis złożenia {id_wpisu} ma już ścieżkę potwierdzenia albo go nie ma.", kod="zlozenia.zle_dane"
+        )
+
+
 def zmien_status(conn: sqlite3.Connection, *, id_wpisu: int, status: str) -> None:
     """Zmienia stan wpisu rejestru, np. `odrzucone`, gdy urząd odrzucił dokument.
 

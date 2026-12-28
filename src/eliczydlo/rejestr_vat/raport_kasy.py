@@ -279,7 +279,9 @@ def storno(conn: sqlite3.Connection, dowod: str, data_storna: date) -> tuple[int
 
 def _sprzedaz_miesieczna(conn: sqlite3.Connection, rok: int) -> dict[str, Decimal]:
     """Netto sprzedaży konsumentom roku `rok` po miesiącach (`RRRR-MM`): raporty RO oraz faktury do nabywcy
-    bez NIP (`brak_id`) wystawione i przyjęte w tym roku. Storno (`koryguje_dowod`) idzie do miesiąca raportu,
+    bez NIP (`brak_id`) wystawione i przyjęte w tym roku. Faktury liczą się tylko w PLN i bez faktury do paragonu:
+    walutowa sprzedaż konsumentowi bez NIP to sprzedaż poza krajem (art. 2 pkt 22 ustawy o VAT), a faktura do paragonu
+    jest już w raporcie RO. Storno (`koryguje_dowod`) idzie do miesiąca raportu,
     który równoważy, więc pomyłka zapisana w miesiącu X nie przekracza progu w żadnym innym miesiącu. Sumuje się w Pythonie, bo kwoty są w TEXT,
     a SQLite sumuje je jako zmiennoprzecinkowe."""
     wiersze = [
@@ -292,7 +294,7 @@ def _sprzedaz_miesieczna(conn: sqlite3.Connection, rok: int) -> dict[str, Decima
         *conn.execute(
             "SELECT substr(data_wystawienia, 1, 7), netto FROM faktura_sprzedazy WHERE nabywca_rodzaj_id = 'brak_id' "
             f"AND status IN ({', '.join('?' for _ in _STATUSY_WYSTAWIONE)}) "
-            "AND substr(data_wystawienia, 1, 4) = ?",
+            "AND substr(data_wystawienia, 1, 4) = ? AND waluta = 'PLN' AND faktura_do_paragonu = 0",
             (*_STATUSY_WYSTAWIONE, f"{rok:04d}"),
         ).fetchall(),
     ]
@@ -543,15 +545,20 @@ def _pozycja_nastepnego_roku(
 
 
 def ma_stornowany_raport(conn: sqlite3.Connection, dzien: date) -> bool:
-    """Czy z dnia `dzien` jest w rejestrze stornowany raport. Wiersz storna nosi dzień stornowanego raportu,
-    więc wystarczy wiersz z `koryguje_dowod`."""
-    return (
-        conn.execute(
-            "SELECT 1 FROM rejestr_vat_raport_kasy WHERE data_raportu = ? AND koryguje_dowod IS NOT NULL LIMIT 1",
-            (dzien.isoformat(),),
-        ).fetchone()
-        is not None
-    )
+    """Czy w zamkniętym miesiącu można jeszcze wpisać raport z dnia `dzien`. Każde storno (wiersz z
+    `koryguje_dowod`, nosi dzień stornowanego raportu) daje jedno miejsce, a każdy zwykły raport z tego dnia je zajmuje,
+    jeśli jakieś jest wolne. Liczy się kolejność wierszy, więc raport z drugiej kasy wpisany po zastąpieniu nie
+    zajmuje miejsca, które nie jest wolne. Wynik `True` znaczy, że co najmniej jedno miejsce jest wolne."""
+    wolne = 0
+    for (koryguje,) in conn.execute(
+        "SELECT koryguje_dowod FROM rejestr_vat_raport_kasy WHERE data_raportu = ? ORDER BY id",
+        (dzien.isoformat(),),
+    ):
+        if koryguje is not None:
+            wolne += 1
+        elif wolne > 0:
+            wolne -= 1
+    return wolne > 0
 
 
 def okres_raportu(conn: sqlite3.Connection, dowod: str) -> str:

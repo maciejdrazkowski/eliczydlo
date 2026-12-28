@@ -1553,8 +1553,8 @@ def kreator_wystaw(
         if podsumowanie.ostrzezenie_9a and potwierdzam_9a != "tak":
             raise HTTPException(
                 status_code=400,
-                detail="Nabywca jest na liście pracodawców (art. 9a ust. 3 ustawy o PIT): zaznacz świadome "
-                "potwierdzenie ryzyka utraty podatku liniowego albo nie wystawiaj faktury.",
+                detail="Nabywca jest na liście pracodawców (art. 9a ust. 3 ustawy o PIT, art. 8 ust. 2 ustawy o zryczałtowanym podatku dochodowym): zaznacz świadome "
+                "potwierdzenie ryzyka utraty formy opodatkowania (liniowy albo ryczałt) albo nie wystawiaj faktury.",
             )
         if podsumowanie.ostrzezenie_oss and potwierdzam_przesuniecie_oss != "tak":
             raise HTTPException(
@@ -2007,12 +2007,15 @@ def wezwanie_propozycja(request: Request, faktura_id: int, na_dzien: str = Query
 
 
 def _opis_wezwania(wynik: Any) -> str:
-    return (
+    opis = (
         f"Zapisano {wynik.sciezka} (zaległość {kwota(wynik.zaleglosc)}, "
         f"odsetki {kwota(wynik.odsetki)}, razem {kwota(wynik.razem)}, "
         f"termin zapłaty {wynik.termin_zaplaty.isoformat()}). Dowód: wpis "
         "wezwanie_wystawiono w dzienniku zdarzeń."
     )
+    if wynik.zdanie_o_wczesniejszych is not None:
+        opis = f"{opis} {wynik.zdanie_o_wczesniejszych}"
+    return opis
 
 
 @router.post("/faktury-sprzedaz/{faktura_id}/wezwanie/wystaw")
@@ -2088,12 +2091,23 @@ def _opis_dokonczenia(wynik: Any) -> str:
         czesci.append(f"dekret {wynik.dekret_id}")
     if wynik.rejestr_vat_id is not None:
         czesci.append(f"rejestr VAT id={wynik.rejestr_vat_id}")
-    tekst = "Dokończono księgowanie: " + (", ".join(czesci) if czesci else "nic nie wymagało dopisania") + "."
+    niedokonczone = getattr(wynik, "nie_dokonczono", None)
+    # Brak to to, czego nie było przed wywołaniem (`faktura` to stan sprzed niego) i czego wywołanie nie zapisało.
+    # Wpis KPiR albo dekret liczą się osobno od rejestru VAT: JDG ma wpis, spółka dekret.
+    brak_wpisu = wynik.faktura.brak_kpir and getattr(wynik, "kpir_wpis_id", None) is None and getattr(
+        wynik, "dekret_id", None
+    ) is None
+    brak_rejestru = wynik.faktura.brak_rejestru_vat and wynik.rejestr_vat_id is None
+    if niedokonczone and (brak_wpisu or brak_rejestru):
+        # Zdanie mówi o niedomknięciu tylko wtedy, gdy czegoś brakuje. Ponowienie samego PDF-u albo eksportu ma
+        # już wpis i rejestr, więc idzie ścieżką sukcesu z uwagą poniżej.
+        tekst = "Księgowanie NIE jest domknięte." + (f" Zapisano: {', '.join(czesci)}." if czesci else "")
+    else:
+        tekst = "Dokończono księgowanie: " + (", ".join(czesci) if czesci else "nic nie wymagało dopisania") + "."
     odmowa = getattr(wynik, "odmowa_kpir", None)
     if odmowa:
         tekst = f"NIE domknięto: KPiR odmówił. {odmowa} " + tekst
     # Pełny zapis po zatwierdzeniu: błąd eksportu albo PDF-u musi być widoczny, bo inaczej wygląda jak sukces.
-    niedokonczone = getattr(wynik, "nie_dokonczono", None)
     if niedokonczone:
         tekst += f" UWAGA — NIE wszystko dokończone: {niedokonczone}"
     wizualizacja = getattr(wynik, "wizualizacja", None)

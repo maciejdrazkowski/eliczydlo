@@ -21,6 +21,7 @@ import pytest
 from lxml import etree
 
 import eliczydlo
+from eliczydlo.bledy import BazaError
 from eliczydlo.core import db
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.faktury.fa3 import _NS_MAIN, buduj_fa3
@@ -289,8 +290,11 @@ def test_0067_odrzuca_zlamane_wskazanie_na_fakture_i_nie_zapisuje_migracji(tmp_p
     conn.commit()
     conn.execute("PRAGMA foreign_keys = ON")
 
-    with pytest.raises(sqlite3.IntegrityError, match="zlamane"):
+    with pytest.raises(BazaError, match="zlamane") as odmowa:
         db.migruj(conn)
+
+    assert odmowa.value.kod == "baza.migracja_nieudana"
+    assert isinstance(odmowa.value.__cause__, sqlite3.IntegrityError)
 
     assert "0067_faktury_zaliczkowe" not in db.zastosowane_migracje(conn)
     conn.close()

@@ -31,10 +31,12 @@ from eliczydlo.bledy import (
 )
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
+from eliczydlo.core import pliki as core_pliki
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.edeklaracje import bramka
 from eliczydlo.edeklaracje.bramka import DaneAutoryzujace
 from eliczydlo.uslugi import edeklaracje as uslugi_edeklaracje
+from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 _REF = "30bf81ef75d875aed1eaef91a00e38ab"
@@ -726,17 +728,18 @@ def test_blad_sieci_w_odpytywaniu_zostawia_numer_w_dzienniku(tmp_path, conn, pli
 def test_blad_zapisu_upo_nie_zostawia_w_dzienniku_sciezki_do_nieistniejacego_pliku(
     tmp_path, conn, plik_xml, monkeypatch
 ):
-    """Przed poprawką UPO zapisywał `po_zatwierdzeniu`
-    po commicie, więc dziennik podawał ścieżkę pliku, którego nie było, a
-    `OSError` przerywał resztę (w prod także wiersz `zlozenie`)."""
-    prawdziwy = Path.write_bytes
+    """UPO zapisuje `zapisz_atomowo` PRZED zdarzeniem w dzienniku. Pełny dysk w tym zapisie daje
+    `sciezka_upo` = None i taki sam wpis w dzienniku, a wynik bramki zostaje.
 
-    def pelny_dysk(self: Path, dane: bytes) -> int:
-        if "-UPO-" in self.name:
+    Przed zmianą test podmieniał `Path.write_bytes`, którego zapis UPO już nie używa: na tym kodzie
+    UPO zapisuje się normalnie, `sciezka_upo` nie jest None i asercja `is None` pada."""
+
+    def pelny_dysk(sciezka: Path, bajty: bytes, **_: object) -> None:
+        if "-UPO-" in sciezka.name:
             raise OSError(28, "No space left on device")
-        return prawdziwy(self, dane)
+        raise AssertionError(f"inny zapis niespodziewany: {sciezka}")
 
-    monkeypatch.setattr(Path, "write_bytes", pelny_dysk)
+    monkeypatch.setattr(uslugi_edeklaracje, "zapisz_atomowo", pelny_dysk)
     wynik = _wyslij(_cfg(tmp_path), conn, plik_xml, _przyjecie())
 
     assert wynik.przyjete and wynik.sciezka_upo is None
@@ -898,6 +901,148 @@ def test_skrot_w_rejestrze_z_wyslanych_bajtow_nie_z_dysku(
     assert conn.execute("SELECT sha256_pliku FROM zlozenie").fetchone()[0] == wyslane
 
 
+def test_wpis_zlozenia_uzupelniony_przez_sprawdzenie_po_przerwaniu(
+    tmp_path, conn, plik_xml, produkcja_wlaczona_w_tescie, monkeypatch
+):
+    """Dokument przyjęty, zapis rejestru pada po odpowiedzi urzędu. Wysyłka kończy się błędem, a
+    `sprawdz_status_zeznania` ma uzupełnić wiersz. Wiersz dostaje `zlozono` z wysyłki (2027-04-20 10:30),
+    a nie z chwili sprawdzenia (2027-04-21 09:00), oraz skrót bajtów, które poszły do bramki.
+
+    Przed poprawką wiersza nie ma po sprawdzeniu: `sprawdz_status_zeznania` nic nie dopisuje, więc lista
+    wierszy zlozenie jest pusta, a nie jednoelementowa. Po poprawce: jeden wiersz `przyjete`."""
+    with monkeypatch.context() as zlamany:
+
+        def awaria_rejestru(*_args: object, **_kwargs: object) -> None:
+            raise RuntimeError("zapis rejestru nie powiódł się")
+
+        zlamany.setattr(uslugi_zlozenia, "odnotuj", awaria_rejestru)
+        with pytest.raises(RuntimeError, match="zapis rejestru"):
+            _wyslij(_cfg(tmp_path), conn, plik_xml, _przyjecie(), srodowisko="prod", okres="2026")
+
+    wynik = uslugi_edeklaracje.sprawdz_status_zeznania(
+        conn,
+        _REF,
+        plik_xml,
+        kontekst=kontekst_testowy("test edeklaracje"),
+        srodowisko="prod",
+        okres="2026",
+        teraz=datetime(2027, 4, 21, 9, 0),
+        client=Atrapa((301, "w trakcie"), [(200, "Przetwarzanie zakończone poprawnie", _UPO)]).klient(),
+    )
+
+    assert wynik.odnotowano_zlozenie
+    assert conn.execute(
+        "SELECT rodzaj, okres, zlozono, status, sha256_pliku FROM zlozenie"
+    ).fetchall() == [
+        (
+            "PIT-36L",
+            "2026",
+            "2027-04-20 10:30",
+            "przyjete",
+            hashlib.sha256(plik_xml.read_bytes()).hexdigest(),
+        )
+    ]
+
+
+def _wiersz_zlozenia_bez_potwierdzenia(conn, status: str = "wyslane") -> None:
+    """Wiersz rejestru dopisany przed UPO (np. przerwanie po wysyłce): bez ścieżki potwierdzenia."""
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo, identyfikator) "
+        "VALUES ('edeklaracje', 'PIT-36L', '2026', '2027-04-20 10:30', ?, 'program', ?)",
+        (status, _REF),
+    )
+
+
+def _sprawdz_status_prod(tmp_path, conn, plik_xml):
+    return uslugi_edeklaracje.sprawdz_status_zeznania(
+        conn,
+        _REF,
+        plik_xml,
+        kontekst=kontekst_testowy("test edeklaracje"),
+        srodowisko="prod",
+        okres="2026",
+        teraz=datetime(2027, 4, 21, 9, 0),
+        client=Atrapa((301, "w trakcie"), [(200, "Przetwarzanie zakończone poprawnie", _UPO)]).klient(),
+    )
+
+
+def test_status_przyjete_uzupelnia_pusta_sciezke_potwierdzenia(
+    tmp_path, conn, plik_xml, produkcja_wlaczona_w_tescie
+):
+    """Wiersz `wyslane` bez ścieżki. Sprawdzenie statusu zmienia status na `przyjete` i wpisuje ścieżkę UPO
+    z tego sprawdzenia; wierszy nadal jest jeden.
+
+    Przed poprawką status się zmienia, a `sciezka_potwierdzenia` zostaje NULL: asercja na wierszu
+    `[("przyjete", ścieżka)]` pada. Po poprawce ścieżka równa się `sciezka_upo` wyniku."""
+    _wiersz_zlozenia_bez_potwierdzenia(conn)
+
+    wynik = _sprawdz_status_prod(tmp_path, conn, plik_xml)
+
+    assert wynik.sciezka_upo is not None and wynik.odnotowano_zlozenie
+    assert conn.execute("SELECT status, sciezka_potwierdzenia FROM zlozenie").fetchall() == [
+        ("przyjete", str(wynik.sciezka_upo))
+    ]
+
+
+def test_status_nie_nadpisuje_istniejacej_sciezki_potwierdzenia(
+    tmp_path, conn, plik_xml, produkcja_wlaczona_w_tescie
+):
+    """Wiersz już ma ścieżkę potwierdzenia: sprawdzenie statusu zmienia tylko status, ścieżki nie rusza.
+    Test strzeże warunku „jeżeli wcześniej była pusta”; na starym kodzie przechodzi, bo stary kod nie
+    dotykał ścieżki wcale."""
+    _wiersz_zlozenia_bez_potwierdzenia(conn)
+    conn.execute("UPDATE zlozenie SET sciezka_potwierdzenia = ?", ("/dane/stare-UPO.xml",))
+
+    _sprawdz_status_prod(tmp_path, conn, plik_xml)
+
+    assert conn.execute("SELECT sciezka_potwierdzenia FROM zlozenie").fetchone()[0] == "/dane/stare-UPO.xml"
+
+
+def test_status_odrzucony_nie_wraca_na_przyjete(tmp_path, conn, plik_xml, produkcja_wlaczona_w_tescie):
+    """Wiersz ustawiony ręcznie na `odrzucone` (korekta pomyłkowego wpisu) nie wraca na `przyjete` z UPO
+    sprawdzenia. Status zmienia się tylko z `wyslane`. Przed poprawką status zmienia się na `przyjete`,
+    więc asercja `== "odrzucone"` pada."""
+    _wiersz_zlozenia_bez_potwierdzenia(conn, status="odrzucone")
+
+    _sprawdz_status_prod(tmp_path, conn, plik_xml)
+
+    assert conn.execute("SELECT status FROM zlozenie").fetchall() == [("odrzucone",)]
+
+
+def test_niepelna_wysylka_w_dzienniku_odmawia_przed_zapisem_upo(
+    tmp_path, conn, plik_xml, produkcja_wlaczona_w_tescie
+):
+    """Wysyłka w dzienniku bez `zlozono` (dane sprzed poprawki albo uszkodzone) i bez wiersza rejestru.
+    Sprawdzenie statusu ma odmówić zdaniem dla człowieka PRZED zapisem: nie ma pliku UPO, zdarzenia
+    `edeklaracje_wynik` ani wiersza `zlozenie`. Przed poprawką nie ma odmowy: asercja `pytest.raises`
+    pada, bo wynik i UPO zapisują się po cichu, a wiersz rejestru nie powstaje."""
+    wynik = _wyslij(_cfg(tmp_path), conn, plik_xml, _przyjecie(), srodowisko="prod", okres="2026")
+    upo = wynik.sciezka_upo
+    assert upo is not None
+    upo.unlink()
+    conn.execute("DELETE FROM zlozenie")
+    conn.execute(
+        "UPDATE dziennik_zdarzen SET dane_po = json_remove(dane_po, '$.zlozono') "
+        "WHERE operacja = 'edeklaracje_wysylka_rozpoczeta'"
+    )
+    conn.commit()
+    wynikow_przed = conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'edeklaracje_wynik'"
+    ).fetchone()[0]
+
+    with pytest.raises(DeklaracjeError, match="pola: zlozono") as blad:
+        _sprawdz_status_prod(tmp_path, conn, plik_xml)
+
+    # Przed poprawką komunikat każe „uzupełnić dziennik”, a takiego polecenia nie ma. Po poprawce podaje
+    # polecenie, które dopisuje wiersz rejestru; wtedy kolejne sprawdzenie przechodzi.
+    assert f"zlozenia dodaj --kanal edeklaracje --identyfikator {_REF}" in str(blad.value)
+    assert not upo.exists()
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'edeklaracje_wynik'"
+    ).fetchone()[0] == wynikow_przed
+    assert conn.execute("SELECT COUNT(*) FROM zlozenie").fetchone()[0] == 0
+
+
 def test_wynik_z_testu_nie_staje_sie_zlozeniem_nawet_przy_prod_w_argumencie(conn):
     """Zapis złożenia patrzy na środowisko z wyniku bramki."""
     testowy = bramka.WynikBramki(
@@ -915,14 +1060,14 @@ def test_wynik_z_testu_nie_staje_sie_zlozeniem_nawet_przy_prod_w_argumencie(conn
 def test_galaz_produkcyjna_blad_zapisu_upo_dalej_tworzy_wpis_zlozenia(
     tmp_path, conn, plik_xml, produkcja_wlaczona_w_tescie, monkeypatch
 ):
-    prawdziwy = Path.write_bytes
+    prawdziwy = core_pliki.zapisz_atomowo
 
-    def pelny_dysk(self: Path, dane: bytes) -> int:
-        if "-UPO-" in self.name:
+    def pelny_dysk(sciezka: Path, bajty: bytes, **kwargs: object) -> None:
+        if "-UPO-" in sciezka.name:
             raise OSError(28, "No space left on device")
-        return prawdziwy(self, dane)
+        prawdziwy(sciezka, bajty, **kwargs)
 
-    monkeypatch.setattr(Path, "write_bytes", pelny_dysk)
+    monkeypatch.setattr(uslugi_edeklaracje, "zapisz_atomowo", pelny_dysk)
     wynik = _wyslij(_cfg(tmp_path), conn, plik_xml, _przyjecie(), srodowisko="prod", okres="2026")
 
     assert wynik.odnotowano_zlozenie and wynik.blad_zapisu_upo is not None

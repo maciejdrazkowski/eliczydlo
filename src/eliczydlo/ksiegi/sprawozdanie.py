@@ -100,7 +100,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
-from eliczydlo.bledy import KsiegiError
+from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import dziennik as core_dziennik
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import art233, plan_kont, polityka, zamkniecie
@@ -982,10 +982,11 @@ def sporzadz(
     """
     koniec = okres.data_do if na_dzien is None else na_dzien
     if koniec < okres.data_od or koniec > okres.data_do:
-        raise ValueError(
+        raise NieprawidloweDaneError(
             f"Dzień {koniec.isoformat()} leży poza okresem obrotowym "
             f"„{okres.nazwa}” ({okres.data_od.isoformat()}–"
-            f"{okres.data_do.isoformat()})."
+            f"{okres.data_do.isoformat()}).",
+            kod="ksiegi.data_poza_okresem",
         )
     polityka_okresu = _polityka_sprawozdania(conn, koniec)
     reguly = _z_kontami_jednostki(conn, wczytaj_mapowanie(sciezka_mapowania))
