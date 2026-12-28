@@ -10120,6 +10120,14 @@ def pobierz_podsumowanie_zamkniecia(
     return uslugi_rozliczenie.podsumowanie_zamkniecia(cfg, conn, okres)
 
 
+def pobierz_artefakty_miesiaca(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+) -> tuple[uslugi_rozliczenie.Artefakt, ...]:
+    """Czysty odczyt — pliki, które proces miesiąca zostawia, dla pobrania z listy artefaktów. Bez reszty
+    podsumowania, żeby pobranie nie liczyło kroków, których nie potrzebuje."""
+    return uslugi_rozliczenie.artefakty_miesiaca(cfg, conn, okres)
+
+
 # ---: Podatki > Rozliczenie roczne -----------------
 
 

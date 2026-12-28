@@ -1768,10 +1768,11 @@ def stan_miesiaca(
     Kroki 1, 3 i 5 rozgałęziają się u siebie (`_problemy_dokumenty`,
     `_problemy_kontrola`, `_problemy_wysylki` — ten ostatni wcale, bo
     próby wysyłki KSeF nie zależą od rodzaju księgi)."""
-    return odczyt.raz(
-        ("stan_miesiaca", id(conn), id(cfg), okres),
-        lambda: _stan_miesiaca_z_bazy(cfg, conn, okres),
-    )
+    with odczyt.jeden_odczyt(conn):
+        return odczyt.raz(
+            ("stan_miesiaca", id(conn), id(cfg), okres),
+            lambda: _stan_miesiaca_z_bazy(cfg, conn, okres),
+        )
 
 
 def bramka_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> StanBramki:
@@ -2379,6 +2380,16 @@ ZASTRZEZENIE_ZALICZKI_CIT = (
 def _zaliczka_cit_lub_powod(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
 ) -> tuple[podatki_cit.Zaliczka | None, str]:
+    """Zaliczka CIT za `okres` raz na blok `jeden_odczyt`, tak jak PIT w `_dane_pit_lub_powod`."""
+    return odczyt.raz(
+        ("_zaliczka_cit_lub_powod", id(conn), id(cfg), okres),
+        lambda: _zaliczka_cit_lub_powod_z_bazy(cfg, conn, okres),
+    )
+
+
+def _zaliczka_cit_lub_powod_z_bazy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
+) -> tuple[podatki_cit.Zaliczka | None, str]:
     """`(zaliczka, "")` albo `(None, powód)` — nigdy `(None, "")`.
 
     Dwa powody, dla których zaliczki CIT nie da się policzyć, i oba są
@@ -2578,6 +2589,16 @@ def _kwoty_vat_wg_metody(
 
 
 def _kwoty_vat_albo_powod(
+    conn: sqlite3.Connection, cfg: Konfiguracja, okres: str
+) -> tuple[Decimal | None, Decimal | None, Decimal | None, str]:
+    """Kwoty VAT za `okres` raz na blok `jeden_odczyt`, tak jak PIT w `_dane_pit_lub_powod`."""
+    return odczyt.raz(
+        ("_kwoty_vat_albo_powod", id(conn), id(cfg), okres),
+        lambda: _kwoty_vat_albo_powod_z_bazy(conn, cfg, okres),
+    )
+
+
+def _kwoty_vat_albo_powod_z_bazy(
     conn: sqlite3.Connection, cfg: Konfiguracja, okres: str
 ) -> tuple[Decimal | None, Decimal | None, Decimal | None, str]:
     """`_kwoty_vat_wg_metody`, a odmowa ewidencji VAT (`BladProgramuError`: nieaktualne obniżenie, brak
@@ -2826,6 +2847,12 @@ def _stan_kroku_wyliczen_po_zakonczeniu(cfg: Konfiguracja, conn: sqlite3.Connect
 
 
 def wyliczenia_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> WyliczeniaMiesiaca:
+    """Karta Wyliczeń w jednym odczycie. Co składa i jak: przy `_wyliczenia_miesiaca_z_bazy`."""
+    with odczyt.jeden_odczyt(conn):
+        return _wyliczenia_miesiaca_z_bazy(cfg, conn, okres)
+
+
+def _wyliczenia_miesiaca_z_bazy(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> WyliczeniaMiesiaca:
     """Składa PIT-36L, składkę zdrowotną i VAT w jeden model widoku
     (ekran Wyliczenia).
 
@@ -4437,6 +4464,14 @@ def platnosci_miesiaca(
 def zobowiazania_miesiaca(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, dzisiaj: date | None = None
 ) -> PlatnosciMiesiaca:
+    """Zobowiązania okresu bez kroku 5 w jednym odczycie. Co liczy i dlaczego: przy `_zobowiazania_miesiaca_z_bazy`."""
+    with odczyt.jeden_odczyt(conn):
+        return _zobowiazania_miesiaca_z_bazy(cfg, conn, okres, dzisiaj=dzisiaj)
+
+
+def _zobowiazania_miesiaca_z_bazy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, dzisiaj: date | None
+) -> PlatnosciMiesiaca:
     """Zobowiązania okresu i ich sumy BEZ kroku 5. `zablokowane` i `powod_blokady` zostają puste; ustawia je
     `platnosci_miesiaca` z `bramka_miesiaca`. Ta funkcja nie czyta bramki ani `stan_miesiaca`, bo krok 6 liczy swój
     status z tych pozycji (`_status_kroku_6`), a ekrany, które nie pokazują blokady wysyłki, biorą pozycje stąd.
@@ -4474,6 +4509,16 @@ def _status_kroku_6(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> 
 
 
 def _dane_pit_lub_powod(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
+) -> tuple[uslugi_podatki.DaneZaliczki | None, str]:
+    """Wyliczenie PIT za `okres` raz na blok `jeden_odczyt`: krok 4, krok 6 i karty biorą ten sam wynik."""
+    return odczyt.raz(
+        ("_dane_pit_lub_powod", id(conn), id(cfg), okres),
+        lambda: _dane_pit_lub_powod_z_bazy(cfg, conn, okres),
+    )
+
+
+def _dane_pit_lub_powod_z_bazy(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
 ) -> tuple[uslugi_podatki.DaneZaliczki | None, str]:
     """`(dane, "")` albo `(None, powód)` — wyliczenie PIT-36L i składki zdrowotnej JDG.
@@ -5329,6 +5374,14 @@ def _kwoty_zamkniecia(
 
 
 def podsumowanie_zamkniecia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
+) -> PodsumowanieZamkniecia:
+    """Komplet ekranu kroku 7 w jednym odczycie. Co składa i jak: przy `_podsumowanie_zamkniecia_z_bazy`."""
+    with odczyt.jeden_odczyt(conn):
+        return _podsumowanie_zamkniecia_z_bazy(cfg, conn, okres)
+
+
+def _podsumowanie_zamkniecia_z_bazy(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
 ) -> PodsumowanieZamkniecia:
     """Składa komplet ekranu kroku 7 (Zamknięcie) w jeden model widoku.
