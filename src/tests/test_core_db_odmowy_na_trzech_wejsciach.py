@@ -288,8 +288,6 @@ def test_cli_backup_sprawdz_zrzutu_bez_bazy_brak_miejsca_daje_komunikat_bez_slad
     `_blad_kopiowania` do `BackupError`. Przed poprawką `OSError` ucieka z `main()` jako wyjątek, więc asercja
     kodu wyjścia i brak „Traceback” pada."""
     from eliczydlo.core import backup as core_backup_mod
-    from eliczydlo.uslugi import backup as uslugi_backup
-
     (tmp_path / "config.toml").write_text(
         _tekst_configu() + '[backup]\nzrzuty_katalog_lokalny = "dane/backup"\n', encoding="utf-8"
     )
@@ -306,8 +304,6 @@ def test_cli_backup_sprawdz_zrzutu_bez_bazy_brak_miejsca_daje_komunikat_bez_slad
         raise OSError("brak miejsca na dysku")
 
     monkeypatch.setattr(core_backup_mod, "probne_odtworzenie", brak_miejsca)
-    assert uslugi_backup.sprawdz_zrzut_bez_bazy is not None
-
     kod = main(["--config", str(tmp_path / "config.toml"), "backup", "sprawdz", "--zrzut", str(kopia)])
 
     wydruk = capsys.readouterr().out
