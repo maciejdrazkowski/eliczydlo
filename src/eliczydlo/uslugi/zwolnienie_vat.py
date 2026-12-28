@@ -374,7 +374,7 @@ def _wiersze_roku(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, ...]:
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
         "SELECT r.id, r.dowod_sprzedazy, r.data_wystawienia, r.data_sprzedazy, "
-        "f.usluga_budowlana, f.tryb_vat, f.usluga_art19a_5pkt4, f.termin_platnosci, f.nabywca_rodzaj_id, "
+        "f.usluga_budowlana, f.tryb_vat, f.usluga_art19a_5pkt4, f.termin_platnosci, f.nabywca_rodzaj_id, f.typ_korekty, "
         f"{', '.join('r.' + k for k in _KOLUMNY_SPRZEDAZY)} "
         "FROM rejestr_vat_sprzedaz r "
         "JOIN faktura_sprzedazy f ON f.id = r.faktura_sprzedazy_id "
@@ -383,7 +383,12 @@ def _wiersze_roku(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, ...]:
     ).fetchall()
     wyniki: list[_Wiersz] = []
     for wiersz in wiersze:
-        wykonanie = date.fromisoformat(wiersz["data_sprzedazy"] or wiersz["data_wystawienia"])
+        # Korekta typu 2 (FA(3) TypKorekty 2) ma skutek w dacie wystawienia korekty, a nie w dacie sprzedaży pierwotnej,
+        # więc przy niej data sprzedaży z kopii pierwotnej nie decyduje o miesiącu limitu.
+        if wiersz["typ_korekty"] == 2:
+            wykonanie = date.fromisoformat(wiersz["data_wystawienia"])
+        else:
+            wykonanie = date.fromisoformat(wiersz["data_sprzedazy"] or wiersz["data_wystawienia"])
         dzien = podatki_momenty.data_obowiazku_vat(
             wykonanie,
             date.fromisoformat(wiersz["data_wystawienia"]),
