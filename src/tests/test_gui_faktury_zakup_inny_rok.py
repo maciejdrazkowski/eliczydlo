@@ -42,12 +42,26 @@ def cfg(tmp_path) -> Konfiguracja:
 
 
 @pytest.fixture
-def ekran(qtbot, cfg, tmp_path, qapp) -> EkranFakturyZakupu:
-    watek = WatekBazy(cfg, tmp_path / "test.db")
+def watek(cfg, tmp_path, qapp) -> WatekBazy:
+    """Wątek zbudowany, nieuruchomiony: `run` nie startuje, a sygnały są gotowe po konstruktorze."""
+    return WatekBazy(cfg, tmp_path / "test.db")
+
+
+@pytest.fixture
+def okno_z_powloka(qtbot) -> QWidget:
+    """Rodzic z `kontekst_powloki`. Trzyma go osobny fixture, bo ekran jest jego dzieckiem w C++: gdyby rodzic
+    zniknął z zakresu, Qt skasowałby ekran przed testem."""
     rodzic = QWidget()
     qtbot.addWidget(rodzic)
     rodzic.kontekst_powloki = KontekstPowloki(NIP_A, rodzic)
-    e = EkranFakturyZakupu(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"), parent=rodzic)
+    return rodzic
+
+
+@pytest.fixture
+def ekran(qtbot, cfg, watek, okno_z_powloka) -> EkranFakturyZakupu:
+    e = EkranFakturyZakupu(
+        cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"), parent=okno_z_powloka
+    )
     qtbot.addWidget(e)
     return e
 

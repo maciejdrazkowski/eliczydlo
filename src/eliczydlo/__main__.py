@@ -12094,6 +12094,8 @@ def _polecenie_rejestr_vat_dostawa_art17_anuluj(args: argparse.Namespace) -> int
         )
     except (NieprawidloweDaneError, PodatkiError, KpirError) as e:
         print(f"BŁĄD: {e}")
+        if isinstance(e, NieprawidloweDaneError) and e.kod == "rejestr_vat.dostawa_art17_inny_rok":
+            print("Jeśli to właściwe, powtórz polecenie z flagą --potwierdzam-inny-rok.")
         conn.close()
         return 1
 
