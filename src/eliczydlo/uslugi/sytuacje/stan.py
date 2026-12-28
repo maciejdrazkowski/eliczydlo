@@ -7,7 +7,10 @@ Każde pole to odczyt z usługi domenowej, liczony najwyżej raz na wykrycie. Br
 from __future__ import annotations
 
 import calendar
+import json
 import sqlite3
+from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import date, timedelta
 from functools import cached_property
 
@@ -19,6 +22,7 @@ from eliczydlo.podatki import postepowania as podatki_postepowania
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import status_vat as podatki_status_vat
 from eliczydlo.podatki import wplaty as podatki_wplaty
+from eliczydlo.podatki.momenty import czas_w_polsce
 from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
@@ -34,6 +38,25 @@ def dzien_okresu(okres: str | None, dzisiaj: date) -> date:
         rok, miesiac = int(okres[:4]), int(okres[5:7])
         return date(rok, miesiac, calendar.monthrange(rok, miesiac)[1])
     return date(int(okres[:4]), 12, 31)
+
+
+@dataclass(frozen=True)
+class DecyzjaSprawy:
+    """Ostatnia decyzja w sprawie (`sytuacja_decyzja`): rodzaj, wyjście, dzień zapisu po polsku i obraz, na którym stoi.
+
+    `obraz` to JSON stanu karty z chwili decyzji (fakty, warunki, kwoty, stan prawny, treść wybranego wyjścia)."""
+
+    id: int
+    rodzaj: str
+    wyjscie: str | None
+    dzien: date
+    przypomnij_od: date | None
+    obraz: str
+
+    @property
+    def bez_sygnalu(self) -> bool:
+        """Czy decyzja zapadła, gdy wykrywacz już nie widział sprawy (obraz niesie to jako `bez_sygnalu`)."""
+        return bool(json.loads(self.obraz).get("bez_sygnalu", False))
 
 
 class Stan:
@@ -73,7 +96,7 @@ class Stan:
 
     @cached_property
     def wplaty_vat(self) -> list[podatki_wplaty.Wplata]:
-        """Wpłaty VAT z ewidencji, z datami. Czytane raz dla całego stanu, a nie na każdy okres (ruling 19)."""
+        """Wpłaty VAT z ewidencji, z datami. Czytane raz dla całego stanu, a nie na każdy okres."""
         return podatki_wplaty.lista(self.conn, rodzaj=podatki_wplaty.RODZAJ_VAT)
 
     @cached_property
@@ -89,7 +112,7 @@ class Stan:
     @cached_property
     def profile(self) -> tuple[podatki_profil.ProfilPodatkowy, ...]:
         """Wszystkie profile jednym odczytem. Forma i status każdego dnia rozstrzyga się w pamięci: zapytanie na dzień
-        dawałoby tyle zapytań, ile dni oceny, czyli rosłoby z liczbą miesięcy (uwaga 19)."""
+        dawałoby tyle zapytań, ile dni oceny, czyli rosłoby z liczbą miesięcy."""
         return tuple(podatki_profil.lista(self.conn))
 
     @cached_property
@@ -137,3 +160,46 @@ class Stan:
                 return dzien
             dzien -= timedelta(days=1)
         return ostatni
+
+    @cached_property
+    def _odpowiedzi_spraw(self) -> dict[tuple[str, str], dict[str, str]]:
+        """Wszystkie odpowiedzi człowieka jednym odczytem: sprawa -> fakt -> ostatnia wartość. Zapisy dopisują, więc
+        późniejszy wiersz tego samego faktu wygrywa."""
+        wynik: dict[tuple[str, str], dict[str, str]] = {}
+        for karta, klucz, fakt, wartosc in self.conn.execute(
+            "SELECT karta, klucz, fakt, wartosc FROM sytuacja_odpowiedz ORDER BY id"
+        ).fetchall():
+            wynik.setdefault((karta, klucz), {})[fakt] = wartosc
+        return wynik
+
+    @cached_property
+    def _decyzje_spraw(self) -> dict[tuple[str, str], DecyzjaSprawy]:
+        """Ostatnia decyzja każdej sprawy jednym odczytem. Każda nowa decyzja wskazuje poprzednią, więc najwyższe `id`
+        to ta, która obowiązuje."""
+        wynik: dict[tuple[str, str], DecyzjaSprawy] = {}
+        for id_, karta, klucz, rodzaj, wyjscie, zapisano, przypomnij_od, obraz in self.conn.execute(
+            "SELECT id, karta, klucz, rodzaj, wyjscie, zapisano_ts, przypomnij_od, obraz "
+            "FROM sytuacja_decyzja ORDER BY id"
+        ).fetchall():
+            wynik[(karta, klucz)] = DecyzjaSprawy(
+                id=int(id_),
+                rodzaj=rodzaj,
+                wyjscie=wyjscie,
+                dzien=czas_w_polsce(zapisano).date(),
+                przypomnij_od=None if przypomnij_od is None else date.fromisoformat(przypomnij_od),
+                obraz=obraz,
+            )
+        return wynik
+
+    def odpowiedzi(self, karta: str, klucz: str) -> Mapping[str, str]:
+        """Ostatnia odpowiedź człowieka na każdy fakt sprawy; pusta, gdy człowiek jeszcze nie odpowiedział."""
+        return self._odpowiedzi_spraw.get((karta, klucz), {})
+
+    def decyzja(self, karta: str, klucz: str) -> DecyzjaSprawy | None:
+        """Ostatnia decyzja w sprawie albo `None`, gdy nikt jej nie zapisał."""
+        return self._decyzje_spraw.get((karta, klucz))
+
+    def sprawy_do_dolozenia(self) -> frozenset[tuple[str, str]]:
+        """Sprawy, w które człowiek już wszedł: odpowiedział na pytanie albo zapisał jakąkolwiek decyzję. Silnik
+        dokłada je do listy nawet bez sygnału, żeby decyzja nie znikała razem z sygnałem."""
+        return frozenset(set(self._odpowiedzi_spraw) | set(self._decyzje_spraw))
