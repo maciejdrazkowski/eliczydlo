@@ -198,6 +198,22 @@ def test_popraw_samej_formy_nie_blokuje_zlozonego_jpk(conn):
     assert _wiersze(conn) == [(pid, "2026-01-01", None, "skala", "1435")]
 
 
+def test_popraw_samego_posrednika_przy_zlozonym_jpk_przechodzi_a_zmiana_urzedu_odmawia(conn):
+    # Odpowiedź o pośredniku nie wchodzi do żadnego złożonego pliku, więc zapis przechodzi. Ta sama odpowiedź
+    # razem ze zmianą urzędu (1435 na 2213) zmienia dane złoźonego JPK za marzec, więc odmowa, a profil zostaje bez zmian.
+    pid = _zapisz(conn, forma_opodatkowania="liniowy")
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="JPK_V7M", zlozono="2026-04-25", status="przyjete", okres="2026-03")
+
+    _, po = profil.popraw(conn, profil_id=pid, posrednik_art2pkt25b=True, **_KOREKTA)
+
+    assert po.posrednik_art2pkt25b is True
+    with pytest.raises(PodatkiError, match="JPK_V7M za 2026-03"):
+        profil.popraw(
+            conn, profil_id=pid, posrednik_art2pkt25b=True, **{**_KOREKTA, "kod_urzedu_skarbowego": "2213"},
+        )
+    assert conn.execute("SELECT kod_urzedu_skarbowego FROM profil_podatkowy WHERE id = ?", (pid,)).fetchone()[0] == "1435"
+
+
 def test_popraw_nie_liczy_odrzuconego_ani_zlozenia_sprzed_profilu(conn):
     # Kontrola: JPK za grudzień 2025 jest sprzed profilu od 2026-01-01, a za marzec 2026 odrzucony.
     pid = _zapisz(conn, forma_opodatkowania="liniowy")
