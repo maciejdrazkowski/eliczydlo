@@ -50,6 +50,7 @@ from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.uslugi import zamkniecie_okresu as uslugi_zamkniecie
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from tests.conftest import (
     NIP_TESTOWY,
@@ -2101,3 +2102,57 @@ def test_szacunek_kwartalnej_zaliczki_cit_gdy_cala_sprzedaz_w_lipcu(tmp_path, mo
         if w.nazwa == "Zaliczka CIT" and w.okres == "2026-12"
     ]
     assert zaliczki_cit == [("2026-12", "90", Decimal("1800.00"), True, "2026-09")]
+
+
+def test_zamknietosc_jdg_nie_liczy_bramki_miesiaca(tmp_path, conn, monkeypatch):
+    """JDG na KPiR: zamknięcie to pieczęć miesiąca, więc prognoza o nie pyta wprost i nie liczy bramki.
+
+    Dla dwóch otwartych miesięcy (maj, czerwiec) i zamkniętego lipca wynik to False, False, True, a bramka
+    miesiąca nie dostaje ani jednego wywołania. Dawniej każdy miesiąc szedł przez `stan_miesiaca`, czyli przez
+    bramkę: trzy wywołania. Wynik był ten sam, więc test pada właśnie na liczniku."""
+    cfg = _cfg(tmp_path)
+    zamkniete = {"2026-07"}
+
+    def czy_zamkniety(cfg_, conn_, okres):
+        return okres in zamkniete
+
+    monkeypatch.setattr(uslugi_zamkniecie, "czy_miesiac_zamkniety", czy_zamkniety)
+    monkeypatch.setattr(uslugi_rozliczenie, "czy_miesiac_zamkniety", czy_zamkniety)
+    wywolania: list[str] = []
+    bramka = uslugi_rozliczenie.bramka_miesiaca
+
+    def licznik(cfg_, conn_, okres):
+        wywolania.append(okres)
+        return bramka(cfg_, conn_, okres)
+
+    monkeypatch.setattr(uslugi_rozliczenie, "bramka_miesiaca", licznik)
+
+    wynik = [uslugi_prognoza._zamknietosc_okresu(cfg, conn, okres) for okres in ("2026-05", "2026-06", "2026-07")]
+
+    assert wynik == [False, False, True]
+    assert wywolania == []
+
+
+def test_zamknietosc_spolki_zgodna_z_krokiem_7(tmp_path, monkeypatch):
+    """Spółka z o.o.: dla miesiąca otwartego i miękko domkniętego wynik równa się statusowi kroku 7 z
+    `stan_miesiaca`. Otwarty czerwiec daje False, miękko domknięty lipiec True, w obu przypadkach tak samo jak krok 7.
+
+    Maj jest zamknięty pieczęcią okresu obrotowego (`czy_miesiac_zamkniety` podmienione w obu modułach), więc prognoza
+    daje True z pierwszej gałęzi, a krok 7 z bramki daje „Zakończone”. Czerwiec otwarty, lipiec z miękkim śladem."""
+    cfg, conn = _zaloz_spolke(tmp_path)
+    miekkie = {"2026-07"}
+    zamkniete = {"2026-05"}
+
+    def domkniecie(conn_, okres):
+        return "2026-12-01T10:00:00+00:00" if okres in miekkie else ""
+
+    def zamkniety(cfg_, conn_, okres):
+        return okres in zamkniete
+
+    monkeypatch.setattr(uslugi_rozliczenie, "_domkniecie_miekkie_ts", domkniecie)
+    monkeypatch.setattr(uslugi_rozliczenie, "czy_miesiac_zamkniety", zamkniety)
+    monkeypatch.setattr(uslugi_zamkniecie, "czy_miesiac_zamkniety", zamkniety)
+
+    for okres, oczekiwane in (("2026-05", True), ("2026-06", False), ("2026-07", True)):
+        krok7 = uslugi_rozliczenie.stan_miesiaca(cfg, conn, okres).kroki[6].status == "Zakończone"
+        assert uslugi_prognoza._zamknietosc_okresu(cfg, conn, okres) == krok7 == oczekiwane

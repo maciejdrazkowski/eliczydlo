@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+import os
 import sqlite3
 from collections.abc import Callable
 from datetime import date
@@ -24,6 +25,8 @@ from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE
+from eliczydlo.core.plik_wyniku import PlikWynikuError, ponow_oczekujace
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale, zamkniecie, zamkniecie_roku
@@ -34,7 +37,9 @@ from eliczydlo.podatki.pit36l_roczny import DaneRoczneP36L
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.podatki.wzory_pit36l import wzor_dla_roku
 from eliczydlo.uslugi import podatki as uslugi_podatki
-from tests.conftest import REPO_ROOT, oznacz_profil_vat, zasiej_koszt_kpir, zasiej_zbieg_tytulow
+from eliczydlo.uslugi import podmiot as uslugi_podmiot
+from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
+from tests.conftest import REPO_ROOT, kontekst_testowy, oznacz_profil_vat, zasiej_koszt_kpir, zasiej_zbieg_tytulow
 from tests.test_podatki_pit36_roczny import _dzialalnosc_zakonczona_w_czerwcu
 
 _GOLDEN = REPO_ROOT / "src" / "tests" / "golden"
@@ -552,6 +557,9 @@ def test_odmowa_bez_starego_pliku_bez_notatki_i_bez_nieaktualnego(jdg, monkeypat
 
 
 def test_nieudany_zapis_zostawia_stary_plik_i_nie_zostawia_tmp(jdg, monkeypatch):
+    # Wpis jest zapisany przed plikiem: gdy `os.replace` padnie, plik czeka w `plik_oczekujacy`,
+    # a stare bajty zostają pod aktualną nazwą. Po przywróceniu `os.replace` ponowienie
+    # zapisuje bajty z bazy, czyli ten sam XML, który poszedł do dziennika.
     cfg, conn = jdg
     _zbuduj_rok_2026(conn)
     sciezka = cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l.xml"
@@ -561,13 +569,84 @@ def test_nieudany_zapis_zostawia_stary_plik_i_nie_zostawia_tmp(jdg, monkeypatch)
     def nie_zamieniaj(src, dst):
         raise OSError("plik zajęty")
 
-    monkeypatch.setattr(uslugi_podatki.os, "replace", nie_zamieniaj)
-    with pytest.raises(OSError, match="plik zajęty") as blad:
-        uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
+    with monkeypatch.context() as m:
+        m.setattr(os, "replace", nie_zamieniaj)
+        with pytest.raises(PlikWynikuError) as blad:
+            uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
 
     assert sciezka.read_bytes() == b"stare bajty"
     assert not sciezka.with_name(sciezka.name + ".tmp").exists()
     assert any("Nie udało się zmienić nazwy" in n for n in blad.value.__notes__)
+    (bajty_oczekujace,) = conn.execute(
+        "SELECT bajty FROM plik_oczekujacy WHERE sciezka = ?", (str(sciezka),)
+    ).fetchone()
+
+    ponow_oczekujace(conn)
+
+    assert sciezka.read_bytes() == bytes(bajty_oczekujace)
+
+
+def test_odmowa_po_nieudanym_zapisie_nie_wraca_stara_tresc_z_oczekujacego(jdg, monkeypatch):
+    """Zapis na dysk padł, więc bajty czekają w `plik_oczekujacy`. Kolejne wywołanie odmawia (zbycie). Odmowa porzuca
+    oczekujące bajty, więc `ponow_oczekujace` nic nie zapisuje pod bieżącą nazwą. Przed poprawką `plik ponow`
+    przywróciłby XML sprzed odmowy."""
+    cfg, conn = jdg
+    _zbuduj_rok_2026(conn)
+    sciezka = cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l.xml"
+
+    def nie_zamieniaj(src, dst):
+        raise OSError("plik zajęty")
+
+    with monkeypatch.context() as m:
+        m.setattr(os, "replace", nie_zamieniaj)
+        with pytest.raises(PlikWynikuError):
+            uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
+    _wymus_zbycie(monkeypatch)
+    with pytest.raises(PodatkiError):
+        uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
+
+    assert ponow_oczekujace(conn) == ([], [])
+    assert not sciezka.exists()
+
+
+def test_zlozone_zeznanie_pit36l_po_odmowie_nie_zmienia_nazwy(jdg, monkeypatch):
+    """Złożony plik zostaje pod swoją nazwą także po odmowie kolejnego wywołania (jak PIT-28). Przed poprawką
+    odmowa zmieniała jego nazwę na `.nieaktualny`, a złożony plik nie jest już tym, który wyjdzie."""
+    cfg, conn = jdg
+    # Podmiot zapisuje program przy inicjacji z config.toml, tak jak przy pierwszym otwarciu bazy.
+    uslugi_podmiot.zapewnij_podmiot(cfg, conn)
+    _zbuduj_rok_2026(conn)
+    wynik = uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
+    uslugi_zlozenia.odnotuj(
+        conn,
+        kontekst=kontekst_testowy("test PIT-36L po złożeniu"),
+        kanal="inny",
+        rodzaj="PIT-36L",
+        zlozono="2027-03-15",
+        okres="2026",
+        plik_zlozony=wynik.sciezka,
+    )
+    _wymus_zbycie(monkeypatch)
+
+    with pytest.raises(PodatkiError):
+        uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
+
+    assert wynik.sciezka.read_bytes() == wynik.xml
+    assert not wynik.sciezka.with_name(wynik.sciezka.name + ".nieaktualny").exists()
+
+
+def test_wycofany_zapis_nie_zostawia_pliku_pit36l(jdg):
+    # Plik powstaje dopiero po commicie: przerwany blok transakcji nie zostawia XML na dysku.
+    cfg, conn = jdg
+    _zbuduj_rok_2026(conn)
+    sciezka = cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l.xml"
+
+    with pytest.raises(RuntimeError):
+        with transakcja(conn):
+            uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
+            raise RuntimeError("przerwanie po zapisie")
+
+    assert not sciezka.exists()
 
 
 def test_zapis_przez_plik_tymczasowy_nie_zostawia_tmp(jdg):
@@ -593,7 +672,7 @@ def test_odmowa_przy_zajetym_starym_pliku_nie_jest_zasloniona_przez_permission_e
     def zajety(src, dst):
         raise PermissionError("plik otwarty w innym programie")
 
-    monkeypatch.setattr(uslugi_podatki.os, "replace", zajety)
+    monkeypatch.setattr(os, "replace", zajety)
     with pytest.raises(PodatkiError) as blad:
         uslugi_podatki.zeznanie_pit36l_xml(cfg, conn, 2026, dzis=_DZIS)
 

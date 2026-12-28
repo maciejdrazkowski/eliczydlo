@@ -170,6 +170,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.sytuacje.silnik:Wykryte",
     "eliczydlo.uslugi.sytuacje.stan:DecyzjaSprawy",
     "eliczydlo.uslugi.sytuacje.warunki:WynikWarunku",
+    "eliczydlo.uslugi.sytuacje.wyliczenia:WierszTabeli",
     "eliczydlo.uslugi.zakonczenie:WykazZakonczenia",
     "eliczydlo.kpir.srodki_trwale:WynikZbycia",
     "eliczydlo.kpir.reguly:PropozycjaReguly",

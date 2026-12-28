@@ -3,7 +3,7 @@ z nieopłaconych faktur sprzedaży, wydatki z faktur zakupu i z wpłat
 podatków oraz ZUS z terminarza.
 
 Funkcja `prognoza_gotowki` jest CZYSTYM ODCZYTEM i nie liczy podatków
-sama. Kwoty wpłat bierze z `uslugi.rozliczenie.platnosci_miesiaca`
+sama. Kwoty wpłat bierze z `uslugi.rozliczenie.zobowiazania_miesiaca`
 (ten sam silnik co krok 6 rozliczenia miesiąca i ekran „Płatności"),
 terminy obowiązków z `uslugi.skrzynka.terminy_podmiotu` (jedno źródło
 terminów Skrzynki i Pulpitu), zaległości z `uslugi.zaleglosci
@@ -88,8 +88,10 @@ from eliczydlo.place import lista as place_lista
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.podatki import zaliczki_sposob
 from eliczydlo.rejestr_vat import model as rv_model
+from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+from eliczydlo.uslugi import zamkniecie_okresu as uslugi_zamkniecie
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 
 __all__ = [
@@ -567,11 +569,19 @@ def _okresy_do_prognozy(cfg: Konfiguracja, na_dzien: date) -> list[str]:
 def _zamknietosc_okresu(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
 ) -> bool:
-    """Czy miesiąc `okres` jest w księdze zamknięty: pieczęć miesiąca
-    toru KPiR albo ślad miękkiego domknięcia ksiąg spółki — krok 7
-    `uslugi.rozliczenie.stan_miesiaca` rozstrzyga obie formy prawne."""
-    stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, okres)
-    return stan.kroki[6].status == "Zakończone"
+    """Czy miesiąc `okres` jest w księdze zamknięty, bez pełnego stanu miesiąca.
+
+    Kolejno: pieczęć miesiąca (`uslugi.zamkniecie_okresu`) daje True. JDG na KPiR bez pieczęci to False.
+    Spółka bez śladu miękkiego domknięcia to False. Spółka ze śladem bierze status kroku 7 z
+    `uslugi.rozliczenie.bramka_miesiaca`, tego samego, co `stan_miesiaca`, bez kwot i bez kroków 4 i 6.
+    """
+    if uslugi_zamkniecie.czy_miesiac_zamkniety(cfg, conn, okres):
+        return True
+    if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return False
+    if not uslugi_rozliczenie._domkniecie_miekkie_ts(conn, okres):
+        return False
+    return uslugi_rozliczenie.bramka_miesiaca(cfg, conn, okres).krok7.status == "Zakończone"
 
 
 def _zrodlo_szacunku(
@@ -616,7 +626,7 @@ def _wplaty_miesiaca(
     *,
     tryb: Literal["okno", "szacunek"],
 ) -> tuple[tuple[WplataPrognozy, ...], tuple[PozycjaBezKwoty, ...], str]:
-    """Wpłaty miesiąca `okres` z `platnosci_miesiaca` w jednym z dwóch
+    """Wpłaty miesiąca `okres` z `zobowiazania_miesiaca` w jednym z dwóch
     trybów.
 
     `okno` bierze wpłaty z terminem w prognozie, pomija już opłacone i
@@ -626,7 +636,7 @@ def _wplaty_miesiaca(
     bez filtra okien i z pozycjami opłaconymi, bo kwota należna jest
     źródłem szacunku niezależnie od tego, czy ją już wpłacono.
 
-    Odmowa całego wyliczenia `platnosci_miesiaca` (`bledy.PodatkiError`) zwraca
+    Odmowa całego wyliczenia `zobowiazania_miesiaca` (`bledy.PodatkiError`) zwraca
     pusty wynik i `powod`: pozycje tego miesiąca nie idą ani do wpłat, ani do
     „bez kwoty”, a powód trafia do `powody` wołającego. Pozycja z kwotą nieznaną
     (odmowa PIT, składki albo DRA, VAT bez profilu) to nie odmowa miesiąca: idzie dalej,
@@ -756,7 +766,7 @@ def _wplaty_prognozy(
 
     Każdy miesiąc, którego wpłata może wpaść w prognozę, dostaje odczyt
     stanu zamknięcia (`_zamknietosc_okresu`, pamiętany w przebiegu) i
-    wpłat (`platnosci_miesiaca`). Dla miesiąca otwartego kwoty są szacunkiem
+    wpłat (`zobowiazania_miesiaca`). Dla miesiąca otwartego kwoty są szacunkiem
     z ostatniego ZAMKNIĘTEGO miesiąca (`_zrodlo_szacunku`), a brak takiego
     miesiąca albo odmowa silnika w źródle zdejmuje pozycję do „bez kwoty”
     z powodem. Podstawienie kwoty innego miesiąca przy odmowie silnika byłoby
@@ -1370,7 +1380,7 @@ def prognoza_gotowki(
 
     uwagi: list[str] = [
         "Kwoty wpłat pochodzą z rozliczenia miesiąca (`uslugi.rozliczenie"
-        ".platnosci_miesiaca`), terminy obowiązków z tego samego źródła "
+        ".zobowiazania_miesiaca`), terminy obowiązków z tego samego źródła "
         "co Skrzynka i Pulpit; prognoza nie liczy podatku sama.",
     ]
     if saldo_powod:

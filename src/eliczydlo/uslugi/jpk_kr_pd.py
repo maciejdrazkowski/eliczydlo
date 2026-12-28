@@ -5,16 +5,14 @@ okno i strona wołają funkcje stąd przez `klienci.polecenia`.
 
 Kolejność generowania: odczyt i wszystkie odmowy (okres, dekrety, konta,
 zera bez potwierdzenia, zakres spółki bez potwierdzenia) → budowa XML → walidacja XSD → zapis wpisu w
-dzienniku zdarzeń → plik po commicie (`po_zatwierdzeniu`, jak w `jpk.v7m`).
+dzienniku zdarzeń razem z bajtami pliku → plik na dysku po commicie (`zapisz_wpis_z_plikiem`, jak w `jpk.v7m`).
 Odmowa przed zapisem pliku oznacza, że nic nie powstaje na dysku ani w bazie.
 """
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import json
-import os
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -25,7 +23,8 @@ from eliczydlo.bledy import KonfiguracjaError, KsiegiError, NieprawidloweDaneErr
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
+from eliczydlo.core.plik_wyniku import zalegly_zapis, zapisz_wpis_z_plikiem
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import kr_pd as jpk_kr_pd
 from eliczydlo.ksiegi.model import OkresObrotowy, okres_po_id
@@ -41,6 +40,8 @@ ENCJA_ZAKRESU = "jpk_kr_pd_zakres"
 #: podatkowym ani w planie kont. CIT estoński program wykrywa z kartoteki CIT
 #: (`Znacznik_EST`), więc nie wymaga potwierdzenia.
 ZAKRESY_NIEWYKRYWALNE: tuple[str, ...] = ("zalacznik_3",)
+#: Operacje dziennika, które zapisały plik złożenia pierwotnego za okres.
+_OPERACJE_ZLOZENIA = frozenset({"jpk.kr_pd.generuj", "jpk.kr_pd.nadpisanie"})
 
 
 @dataclass(frozen=True)
@@ -104,20 +105,26 @@ def _sciezka_korekty(zlozenie: Path, numer: int) -> Path:
     return zlozenie.with_name(f"{zlozenie.stem}{sufiks}.xml")
 
 
-def _pierwsza_wolna_korekta(zlozenie: Path) -> Path:
-    """Pierwsza nazwa korekty, której nie ma na dysku. Plik złożenia i wcześniejsze korekty zostają bajt w bajt,
+def _istnieje_lub_czeka(conn: sqlite3.Connection, sciezka: Path) -> bool:
+    """Plik jest na dysku albo jego zapis czeka w `plik_oczekujacy`. Nazwa zajęta przez taki zapis nie może dostać
+    drugiej korekty ani pozwolić na nadpisanie złożenia: po commicie plik i tak powstanie."""
+    return sciezka.exists() or zalegly_zapis(conn, sciezka)
+
+
+def _pierwsza_wolna_korekta(conn: sqlite3.Connection, zlozenie: Path) -> Path:
+    """Pierwsza nazwa korekty, której nie ma ani na dysku, ani w `plik_oczekujacy`. Plik złożenia i wcześniejsze korekty zostają bajt w bajt,
     bo są dowodem tego, co poszło do urzędu."""
     numer = 1
-    while _sciezka_korekty(zlozenie, numer).exists():
+    while _istnieje_lub_czeka(conn, _sciezka_korekty(zlozenie, numer)):
         numer += 1
     return _sciezka_korekty(zlozenie, numer)
 
 
-def _najnowszy_plik(zlozenie: Path) -> Path:
+def _najnowszy_plik(conn: sqlite3.Connection, zlozenie: Path) -> Path:
     """Plik, który program pobiera i pokazuje za okres: ostatnia korekta, a bez korekty złożenie pierwotne."""
     najnowszy = zlozenie
     numer = 1
-    while _sciezka_korekty(zlozenie, numer).exists():
+    while _istnieje_lub_czeka(conn, _sciezka_korekty(zlozenie, numer)):
         najnowszy = _sciezka_korekty(zlozenie, numer)
         numer += 1
     return najnowszy
@@ -131,6 +138,12 @@ def _wymagaj_ksiag_handlowych(cfg: Konfiguracja) -> None:
             "JPK_KR_PD dotyczy spółki prowadzącej księgi handlowe. Ten podmiot prowadzi KPiR.",
             kod="ksiegi.jpk_kr_pd_tor_kpir",
         )
+
+
+def _operacje_pliku(conn: sqlite3.Connection, okres_id: int) -> frozenset[str]:
+    """Operacje dziennika za okres dotyczące pliku JPK_KR_PD: złożenie, nadpisanie i korekty."""
+    wpisy = dziennik.wpisy_encji(conn, encja=ENCJA_PLIKU, encja_id=okres_id)
+    return frozenset(str(wpis["operacja"]) for wpis in wpisy)
 
 
 def _potwierdzone_zera(conn: sqlite3.Connection, okres_id: int) -> frozenset[str]:
@@ -218,18 +231,31 @@ def generuj(
             )
 
         zlozenie = _sciezka_pliku(cfg, okres)
+        operacje = _operacje_pliku(conn, okres.id)
         if korekta:
-            if not zlozenie.exists():
+            if zalegly_zapis(conn, zlozenie):
+                raise KsiegiError(
+                    f"Plik złożenia za okres „{okres.nazwa}” ma nowszą wersję, która nie została zapisana na dysku. "
+                    "Uruchom najpierw `eliczydlo plik ponow`, a potem zrób korektę.",
+                    kod="jpk.plik_zalegly_zapis",
+                )
+            if not (zlozenie.exists() or operacje & _OPERACJE_ZLOZENIA):
                 raise KsiegiError(
                     "Korekta wymaga pliku za ten okres, który już zapisano. Za okres nie ma pliku, więc to "
                     "złożenie pierwsze: uruchom bez korekty.",
                     kod="ksiegi.jpk_kr_pd_korekta_bez_pliku",
                 )
-            sciezka = _pierwsza_wolna_korekta(zlozenie)
+            sciezka = _pierwsza_wolna_korekta(conn, zlozenie)
             nadpisano = False
         else:
+            if _najnowszy_plik(conn, zlozenie) != zlozenie or "jpk.kr_pd.korekta" in operacje:
+                raise KsiegiError(
+                    f"Za okres „{okres.nazwa}” jest już korekta JPK_KR_PD. Złożenia pierwotnego po korekcie się "
+                    "nie nadpisuje: urząd ma je jako dowód. Kolejną zmianę zapisuje się jako korektę.",
+                    kod="ksiegi.jpk_kr_pd_jest_korekta",
+                )
             sciezka = zlozenie
-            nadpisano = sciezka.exists()
+            nadpisano = _istnieje_lub_czeka(conn, sciezka)
             if nadpisano and not nadpisz:
                 raise KsiegiError(
                     f"Plik {sciezka.name} już istnieje. Nie nadpisuję go po cichu: "
@@ -238,10 +264,12 @@ def generuj(
                 )
 
         sha256 = hashlib.sha256(xml_bytes).hexdigest()
-        dziennik.zapisz(
+        zapisz_wpis_z_plikiem(
             conn,
-            "jpk.kr_pd.korekta" if korekta else ("jpk.kr_pd.nadpisanie" if nadpisano else "jpk.kr_pd.generuj"),
-            ENCJA_PLIKU,
+            operacja="jpk.kr_pd.korekta" if korekta else ("jpk.kr_pd.nadpisanie" if nadpisano else "jpk.kr_pd.generuj"),
+            encja=ENCJA_PLIKU,
+            sciezka=sciezka,
+            bajty=xml_bytes,
             dane_po={
                 "sciezka": str(sciezka),
                 "sha256": sha256,
@@ -253,21 +281,6 @@ def generuj(
             },
             encja_id=okres.id,
         )
-
-        def zapisz_plik() -> None:
-            # Zapis do pliku tymczasowego i `os.replace`: przerwany zapis nie obcina
-            # poprzedniego pliku, a wpis o generacji jest już zatwierdzony.
-            sciezka.parent.mkdir(parents=True, exist_ok=True)
-            tymczasowy = sciezka.with_name(sciezka.name + ".tmp")
-            try:
-                tymczasowy.write_bytes(xml_bytes)
-                os.replace(tymczasowy, sciezka)
-            except BaseException:
-                with contextlib.suppress(OSError):
-                    tymczasowy.unlink(missing_ok=True)
-                raise
-
-        po_zatwierdzeniu(conn, zapisz_plik)
 
     return WynikGeneracjiKrPd(
         okres_id=okres.id,
@@ -394,7 +407,13 @@ def sciezka_zapisanego(cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: in
     """Plik wygenerowany za okres, gotowy do pobrania: ostatnia korekta, a bez korekty złożenie. Odmawia, gdy go nie ma."""
     _wymagaj_ksiag_handlowych(cfg)
     okres = okres_po_id(conn, okres_id)
-    sciezka = _najnowszy_plik(_sciezka_pliku(cfg, okres))
+    sciezka = _najnowszy_plik(conn, _sciezka_pliku(cfg, okres))
+    if zalegly_zapis(conn, sciezka):
+        raise KsiegiError(
+            f"Plik JPK_KR_PD za okres „{okres.nazwa}” ma nowszą wersję, która nie została zapisana na dysku. "
+            "Uruchom `eliczydlo plik ponow`, a potem pobierz plik ponownie.",
+            kod="jpk.plik_zalegly_zapis",
+        )
     if not sciezka.exists():
         raise KsiegiError(
             f"Nie ma pliku JPK_KR_PD za okres „{okres.nazwa}”. Najpierw wygeneruj go.",
