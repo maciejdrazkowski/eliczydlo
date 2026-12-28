@@ -435,6 +435,28 @@ def test_serwer_w_trakcie_wykonywania_zostawia_blokade(qtbot, kreator, pomost_za
     assert dialog._przycisk_wystaw.isEnabled() is False
     assert dialog._przycisk_sprawdz_stan.isHidden() is False
 
+def test_serwer_przerwal_polecenie_blokuje_wystawienie_i_chowa_pytanie_o_stan(qtbot, kreator, pomost_zadan):
+    """Stan `przerwane` z serwera: „Wystaw fakturę” zostaje wyłączone, „Sprawdź stan polecenia” znika,
+    a okno nie pyta o nierozstrzygnięty wynik przy zamknięciu. Komunikat mówi, co sprawdzić w odświeżonej kopii.
+    Ręcznie: wysyłka bez odpowiedzi, potem serwer zgłasza przerwanie. Na kodzie sprzed poprawki `przerwane`
+    wpada w gałąź zakończonego polecenia bez wpisów, więc tekst o przerwaniu nie pada i asercja pada."""
+    dialog, watek = kreator
+    watek.lacze.nierozstrzygnij = "niewykonane"
+    with qtbot.waitSignal(
+        pomost_zadan.blad, timeout=15000, check_params_cb=lambda i, _w: i == kreator_modul._POL_WYSTAW
+    ):
+        dialog._przycisk_wystaw.click()
+    watek.lacze.stan_wymuszony = "przerwane"
+
+    with qtbot.waitSignal(watek.stan_polecenia, timeout=15000):
+        dialog._przycisk_sprawdz_stan.click()
+
+    assert "przerwał polecenie" in dialog._etykieta_siec.text()
+    assert dialog._przycisk_wystaw.isEnabled() is False
+    assert dialog._przycisk_sprawdz_stan.isHidden() is True
+    assert dialog._nierozstrzygniete is None
+
+
 @pytest.fixture
 def kreator_dowolny_watek(qtbot, watek_gotowy, pomost_zadan, monkeypatch, mock_ksef_client):
     return _zbuduj_kreator(qtbot, watek_gotowy, pomost_zadan, monkeypatch, mock_ksef_client)
