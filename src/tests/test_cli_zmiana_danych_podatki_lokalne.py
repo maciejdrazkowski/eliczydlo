@@ -22,7 +22,7 @@ from tests.conftest import NIP_TESTOWY
 def repo(tmp_path: Path) -> Path:
     (tmp_path / "dane").mkdir()
     (tmp_path / "config.toml").write_text(
-        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\n'
+        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\nforma_prawna = "jdg"\n'
         "[podatnik]\n"
         'imie = "Jan"\nnazwisko = "Kowalski"\n'
         'data_urodzenia = "1990-01-01"\nemail = "test@example.com"\n'
@@ -113,7 +113,7 @@ def test_podatki_lokalne_w_spolce_cywilnej_zapisuja_sie_jak_u_jdg(repo, capsys):
     konfig = repo / "config.toml"
     konfig.write_text(
         konfig.read_text(encoding="utf-8").replace(
-            'nazwa = "Testowa"\n', 'nazwa = "Testowa"\nforma_prawna = "sp_cywilna"\n', 1
+            'forma_prawna = "jdg"\n', 'forma_prawna = "sp_cywilna"\n', 1
         ),
         encoding="utf-8",
     )
