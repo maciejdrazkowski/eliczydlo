@@ -1721,3 +1721,27 @@ def test_odmowa_z_rezerwacji_zwalnia_blokade_i_usuwa_jej_plik(repo: Path) -> Non
     _, naglowek = _wykonaj(repo, "sprawdz_integralnosc_bazy", command_id=command_id)
     _odmowa(naglowek, KOD_COMMAND_ID_ZREALIZOWANY)
     assert not (repo / "dane" / f".zdalne-{command_id}.lock").exists()
+
+
+def test_stan_orzeka_przerwane_dopiero_z_odczytu_po_sprawdzeniu_blokady(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Rezerwacja pojawia się między sprawdzeniem blokady a odczytem wpisów: proces zapisał rezerwację, ale jeszcze nie
+    założył blokady albo właśnie ją zwolnił. Kolejność z uwagi: najpierw odczyt wpisów, potem blokada, a przy wolnej
+    blokadzie drugi odczyt i orzeczenie wyłącznie z drugiego. Dzięki temu „przerwane” pada tylko wtedy, gdy rezerwacja
+    jest w dzienniku w chwili sprawdzenia blokady.
+
+    Atrapa `_blokada_wolna` przy pierwszym wywołaniu dopisuje rezerwację i zwraca wolną blokadę. Przy odczycie jedynie
+    przed blokadą stan byłby `brak` (zanim rezerwacja powstała), przy drugim odczycie `przerwane`. Test pada, gdy
+    orzekanie idzie z pierwszego odczytu."""
+    command_id = str(uuid.uuid4())
+    wywolania: list[bool] = []
+    prawdziwa_wolna = wykonawca_zdalny._blokada_wolna
+
+    def wolna_po_rezerwacji(cfg, cid):  # noqa: ANN001
+        wywolania.append(True)
+        if len(wywolania) == 1:
+            _rezerwacja_bez_procesu(repo, cid)
+            return True
+        return prawdziwa_wolna(cfg, cid)
+
+    monkeypatch.setattr(wykonawca_zdalny, "_blokada_wolna", wolna_po_rezerwacji)
+    assert _stan(repo, command_id)["stan"] == "przerwane"
