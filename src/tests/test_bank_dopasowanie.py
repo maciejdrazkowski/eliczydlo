@@ -1629,7 +1629,7 @@ def _dodaj_roznice_kursowa(conn, pozycja_id: int, faktura_id: int) -> None:
 
 @pytest.mark.parametrize("odwrotnie", [False, True])
 def test_dwie_raty_w_zlotych_cofaja_sie_w_dowolnej_kolejnosci(conn, odwrotnie):
-    """Uwaga 1 recenzji W53. Faktura 1230,00 zł, dwie raty w złotych: 500,00 zł i 730,00 zł. Każda rata jest zwykłą
+    """Faktura 1230,00 zł, dwie raty w złotych: 500,00 zł i 730,00 zł. Każda rata jest zwykłą
     zapłatą bez różnicy kursowej, więc cofa się ją w dowolnej kolejności. Przed poprawką cofnięcie pierwszej pozycji
     (mniejszy id) i drugiej odmawiało przy każdej innej zapłacie tej faktury."""
     faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
@@ -1648,7 +1648,7 @@ def test_dwie_raty_w_zlotych_cofaja_sie_w_dowolnej_kolejnosci(conn, odwrotnie):
 
 
 def test_zaplata_walutowa_z_roznica_odmawia_do_cofniecia_pozniejszej(conn):
-    """Uwaga 1 recenzji W53. Faktura walutowa 1230,00 EUR: pierwsza zapłata ma różnicę kursową (wiersz
+    """Faktura walutowa 1230,00 EUR: pierwsza zapłata ma różnicę kursową (wiersz
     roznica_kursowa), druga, późniejsza, nie. Cofnięcie pierwszej odmawia, dopóki druga jest przypisana, bo różnica
     liczy się od wcześniejszej zapłaty. Po cofnięciu drugiej pierwsza się cofa, a wiersz różnicy znika."""
     faktura_id = _dodaj_fakture_sprzedazy(
@@ -1678,7 +1678,7 @@ def test_zaplata_walutowa_z_roznica_odmawia_do_cofniecia_pozniejszej(conn):
 
 @pytest.mark.parametrize(("data_korekty", "przyjeta"), [("2026-09-10", True), ("2026-09-01", False)])
 def test_limit_nadplaty_liczy_korekty_do_daty_waluty_pozycji(conn, data_korekty, przyjeta):
-    """Uwaga 10 recenzji W53. Faktura 1230,00 zł, wpłata 1230,00 zł z 5 września. Korekta -230,00 zł wystawiona 10 września,
+    """Faktura 1230,00 zł, wpłata 1230,00 zł z 5 września. Korekta -230,00 zł wystawiona 10 września,
     czyli po wpłacie, nie pomniejsza jeszcze należności, więc wpłata przechodzi. Korekta wystawiona 1 września, czyli przed
     wpłatą, pomniejsza należność do 1000,00 zł, więc ta sama wpłata to nadpłata i odmawia bez zapisu."""
     fv = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
