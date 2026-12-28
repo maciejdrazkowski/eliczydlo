@@ -101,6 +101,7 @@ ZAPISY_OKNA = frozenset(
         "sprawdz_vies_kontrahenta",
         "testuj_odtworzenie_kopii",
         "ustaw_date_dokumentu",
+        "uzupelnij_numer_dokumentu",
         "ustaw_podstawe_chorobowej_pozycji",
         "ustaw_rachunek_domyslny",
         "ustaw_rodzaj_zal15_faktury",
