@@ -534,6 +534,10 @@ def test_rok_2028_bez_wartosci_to_nieznane_lub_nie_dotyczy(tmp_path, conn):
     assert _pozycja(dane, "VAT").status == os_podatkow.STATUS_NIEZNANY
     assert _pozycja(dane, "zdrowotnej").status == os_podatkow.STATUS_NIE_DOTYCZY
     assert "2028" in (_pozycja(dane, "skali").powod or "")
+    # Komunikat idzie do właściciela firmy: wskazuje aktualizację programu, a nie plik dla programisty.
+    powod_skali = _pozycja(dane, "skali").powod or ""
+    assert "Zaktualizuj" in powod_skali
+    assert ".py" not in powod_skali
     # Rok 2028 jest jeszcze przed nami, więc terminarz liczy dalej.
     assert all(t.data <= date(2028, 12, 31) for t in dane.terminy)
 
