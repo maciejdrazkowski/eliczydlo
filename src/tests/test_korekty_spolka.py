@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -25,7 +26,7 @@ from eliczydlo.bank import dopasowanie as bank_dopasowanie
 from eliczydlo.bledy import BankError, FakturyError, KsiegiError
 from eliczydlo.faktury import numeracja, wizualizacja
 from eliczydlo.faktury import wystaw as faktury_wystaw
-from eliczydlo.faktury.model import DaneFaktury
+from eliczydlo.faktury.model import DaneFaktury, PozycjaFaktury
 from eliczydlo.klienci import polecenia as klienci_polecenia
 from eliczydlo.ksiegi import rozrachunki
 from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
@@ -1815,6 +1816,7 @@ def test_dokonczenie_korekty_odmowa_po_wysylce_wraca_wynikiem(spolka, ksef, monk
     assert odmowa.rejestr_vat_id is None
     assert odmowa.nie_dokonczono is not None
     assert _KSEF_NUMERY[1] in odmowa.nie_dokonczono
+    assert f"faktury dokoncz-ksiegowanie --faktura {fk_id} --termin RRRR-MM-DD" in odmowa.nie_dokonczono
     assert _saldo(conn, "700") == Decimal("-1000.00")
     assert _saldo(conn, "221") == Decimal("-230.00")
     assert _saldo(conn, _KONTO_ODBIORCY) == Decimal("1230.00")
@@ -1924,4 +1926,370 @@ def test_dekret_korekty_po_dokonczeniu_jak_przy_wystawieniu(spolka, ksef, monkey
     else:
         assert _wiersz_rejestru_vat(conn, fk_id) == ("2027-04", Decimal("-100.00"), Decimal("-23.00"))
     assert [f.faktura_id for f in ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn)] == []
+    _sprawdz_bilans(conn)
+
+
+def test_dokonczenie_korekty_blad_eksportu_podaje_polecenie_z_terminem(spolka, ksef, monkeypatch) -> None:
+    """ZAL 1230,00 zł, korekta na 615,00 zł: storno pada, więc FK jest w KSeF bez dekretu. Dokończenie zapisuje dekret,
+    a eksport po nim pada. Wynik niesie dekret i numer KSeF, a podane polecenie ma `--termin`, bo bez niego CLI je
+    odrzuca (reguła 5). Salda jak po korekcie ZAL: 130 = +1230, 201 = -1115, 221 = -115.
+
+    Na starym kodzie polecenie kończy się na `--faktura N`, więc asercja o `--termin` pada."""
+    cfg, conn = spolka
+    fk_id = _zal_korekta_bez_dekretu(cfg, conn, ksef, monkeypatch)
+
+    def eksport_pada(*_a, **_k):
+        raise OSError("brak miejsca na dysku")
+
+    monkeypatch.setattr(ksiegi_dokumenty, "eksportuj_po_zmianie", eksport_pada)
+    wynik = _dokoncz(cfg, conn, fk_id)
+
+    assert wynik.dekret_id is not None
+    assert wynik.nie_dokonczono is not None
+    assert _KSEF_NUMERY[1] in wynik.nie_dokonczono
+    assert f"faktury dokoncz-ksiegowanie --faktura {fk_id} --termin RRRR-MM-DD" in wynik.nie_dokonczono
+    assert _saldo(conn, "201") == Decimal("-1115.00")
+    assert _saldo(conn, "221") == Decimal("-115.00")
+
+
+@pytest.mark.parametrize("droga", ["bez_awarii", "dokonczona"])
+def test_korekta_fv_do_zera_po_awarii_dokonczona_jak_bez_awarii(spolka, ksef, monkeypatch, droga) -> None:
+    """FV 1000,00 zł netto, VAT 230,00, brutto 1230,00 z 10.03.2027. Korekta do 0,00 z 10.04.2027 niesie storno dekretu
+    FV i wiersz rejestru: netto 0 − 1000 = −1000,00, VAT 0 − 230 = −230,00, okres 2027-04. Nowego dekretu nie ma.
+
+    Ręcznie, po korekcie: 200.NIP = 0, 700 = 0, 221 = 0. Przy awarii storna FK zostaje w KSeF bez dekretu i bez wiersza
+    rejestru. Dopóki dokończenie nie zadziała, ręczne „Zadekretuj” odsyła do dokończenia. Po zapisie, także w drodze
+    bez awarii, odmawia z komunikatem „już ją ujmują”.
+
+    Stary kod przy zerowej korekcie zawsze pisał „już ją ujmują” i przy awarii nie dawał polecenia, więc asercje o
+    `faktury dokoncz-ksiegowanie` i o braku „już ją ujmują” padają."""
+    cfg, conn = spolka
+    fv = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        _fv_spolki,
+        kontekst=kontekst_testowy("wystawienie FV"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=_TERMIN,
+        tryb="online",
+        seria="FV",
+        http=ksef,
+    )
+    if droga == "dokonczona":
+
+        def storno_pada(*_a, **_k):
+            raise sqlite3.OperationalError("baza zablokowana")
+
+        monkeypatch.setattr(ksiegi_dekretacja, "stornuj_dokument", storno_pada)
+    korekta = ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta FV do zera"),
+        numer_korygowanej=fv.wystawienie.numer,
+        nowe_netto={1: Decimal("0.00")},
+        przyczyna="odstąpienie od umowy",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOREKTY,
+        termin_platnosci=_TERMIN,
+        dzisiaj=_DATA_KOREKTY,
+        http=ksef,
+    )
+    monkeypatch.undo()
+    fk_id = korekta.wystawienie.faktura_id
+    assert korekta.dekret_id is None
+
+    if droga == "dokonczona":
+        assert korekta.nie_dokonczono is not None
+        assert f"faktury dokoncz-ksiegowanie --faktura {fk_id} --termin RRRR-MM-DD" in korekta.nie_dokonczono
+        with pytest.raises(KsiegiError) as blad:
+            ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+                cfg,
+                conn,
+                kontekst=kontekst_testowy("ręczne dekretowanie korekty do zera"),
+                faktura_id=fk_id,
+                termin=_TERMIN,
+            )
+        assert blad.value.kod == "ksiegi.korekta_do_zera"
+        assert "faktury dokoncz-ksiegowanie" in str(blad.value)
+        assert "już ją ujmują" not in str(blad.value)
+        assert _saldo(conn, "221") == Decimal("-230.00")
+        dokonczenie = _dokoncz(cfg, conn, fk_id)
+        assert dokonczenie.nie_dokonczono is None
+        assert dokonczenie.dekret_id is None
+    else:
+        assert korekta.nie_dokonczono is None
+
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("ręczne dekretowanie korekty do zera po zapisie"),
+            faktura_id=fk_id,
+            termin=_TERMIN,
+        )
+    assert blad.value.kod == "ksiegi.korekta_do_zera"
+    assert "już ją ujmują" in str(blad.value)
+    assert "faktury dokoncz-ksiegowanie" not in str(blad.value)
+    assert _saldo(conn, _KONTO_ODBIORCY) == Decimal("0")
+    assert _saldo(conn, "700") == Decimal("0")
+    assert _saldo(conn, "221") == Decimal("0")
+    assert _wiersz_rejestru_vat(conn, fk_id) == ("2027-04", Decimal("-1000.00"), Decimal("-230.00"))
+    assert ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn) == []
+    _sprawdz_bilans(conn)
+
+
+def test_drugie_dokonczenie_po_pierwszym_nie_zostawia_bledu(spolka, ksef, monkeypatch) -> None:
+    """ZAL 1230,00 zł, korekta na 615,00 zł: storno pada, FK jest w KSeF bez dekretu. Dwa dokończenia tej samej FK
+    mijają się: drugie czyta listę przed zapisem pierwszego, a dopiero w blokadzie zapisu widzi, że korekta jest już
+    zaksięgowana. Odmowa `faktury.brak_niedokonczonej_dekretacji` pada bez zapisu i bez wpisu `.nieudana`, więc po
+    sukcesie pierwszego nie zostaje żaden incydent. Salda po pierwszym dokończeniu: 201 = −1115, 221 = −115.
+
+    Stary kod sprawdzał listę poza transakcją, więc drugie dokończenie zapisywało `.nieudana` i odmawiało z innym
+    komunikatem; asercje o kodzie odmowy i o pustej liście incydentów padają."""
+    cfg, conn = spolka
+    fk_id = _zal_korekta_bez_dekretu(cfg, conn, ksef, monkeypatch)
+    prawdziwa = ksiegi_dokumenty.niezaksiegowane_w_ksiegach
+    pierwsze_zrobione: list[bool] = []
+
+    def lista_sprzed_zapisu_pierwszego(conn_: sqlite3.Connection):
+        wynik = prawdziwa(conn_)
+        if not pierwsze_zrobione:
+            pierwsze_zrobione.append(True)
+            _dokoncz(cfg, conn, fk_id)
+        return wynik
+
+    monkeypatch.setattr(ksiegi_dokumenty, "niezaksiegowane_w_ksiegach", lista_sprzed_zapisu_pierwszego)
+    dekrety = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+    zapisy = conn.execute("SELECT COUNT(*) FROM zapis").fetchone()[0]
+    wiersze = conn.execute("SELECT COUNT(*) FROM rejestr_vat_sprzedaz").fetchone()[0]
+
+    with pytest.raises(FakturyError) as blad:
+        _dokoncz(cfg, conn, fk_id)
+
+    assert blad.value.kod == "faktury.brak_niedokonczonej_dekretacji"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety
+    assert conn.execute("SELECT COUNT(*) FROM zapis").fetchone()[0] == zapisy
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_sprzedaz").fetchone()[0] == wiersze
+    assert diagnostyka.nieudane_operacje(conn) == ()
+    assert _saldo(conn, "201") == Decimal("-1115.00")
+    assert _saldo(conn, "221") == Decimal("-115.00")
+
+
+def test_incydent_zamyka_tylko_dokonczenie_tej_faktury(spolka, ksef, monkeypatch) -> None:
+    """Incydent korekty niesie numer faktury (`encja_id`), więc zamyka go dopiero dokończenie tej samej faktury.
+    Udana korekta innej faktury (ZAL 2) go nie zamyka. Dokończenie FK 1 zamyka, a lista incydentów jest pusta.
+
+    Stary kod zapisywał `encja_id` NULL i w parze zamykającej porównywał NULL z NULL, więc asercje o numerze faktury
+    w incydencie i o tym, że udana korekta ZAL 2 nie zamyka incydentu, padają."""
+    cfg, conn = spolka
+    fk_1 = _zal_korekta_bez_dekretu(cfg, conn, ksef, monkeypatch)
+    incydenty = diagnostyka.nieudane_operacje(conn)
+    assert [(w["operacja"], w["encja_id"]) for w in incydenty] == [
+        ("faktura_korygujaca_zaksiegowanie.nieudana", fk_1),
+    ]
+
+    zal_2 = _wystaw_zal(cfg, conn, ksef, "1230.00")
+    udana = _korekta_do_615(cfg, conn, ksef, zal_2)
+    assert udana.dekret_id is not None
+    assert [w["encja_id"] for w in diagnostyka.nieudane_operacje(conn)] == [fk_1]
+
+    _dokoncz(cfg, conn, fk_1)
+    assert diagnostyka.nieudane_operacje(conn) == ()
+
+
+_POZYCJE_TRZY = (
+    PozycjaFaktury(nazwa="Usługa A", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("1000.00"), stawka_vat="23"),
+    PozycjaFaktury(nazwa="Usługa B", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("2000.00"), stawka_vat="23"),
+    PozycjaFaktury(nazwa="Usługa C", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("3000.00"), stawka_vat="23"),
+)
+
+
+def _fv_trzy_pozycje(numer: str) -> DaneFaktury:
+    return replace(_fv_spolki(numer), pozycje=_POZYCJE_TRZY)
+
+
+def _zamien_numery(wartosc: object, zamienniki: dict[str, str]) -> object:
+    """Numery faktur i KSeF różnią się między dwiema fakturami w jednym teście, więc porównanie zamienia je na znaczniki."""
+    if not isinstance(wartosc, str):
+        return wartosc
+    for zrodlo, znacznik in zamienniki.items():
+        wartosc = wartosc.replace(zrodlo, znacznik)
+    return wartosc
+
+
+def _zapisy_pary(conn: sqlite3.Connection, fv_id: int, fk_id: int) -> list[tuple[object, ...]]:
+    """Wszystkie zapisy dekretów obu faktur (także stornowane) jako posortowana lista."""
+    etykiety = {fv_id: "FV", fk_id: "FK"}
+    wiersze = conn.execute(
+        """
+        SELECT dk.encja_id, z.konto_numer, z.strona, z.kwota_grosze, d.data_operacji,
+               d.data_zaksiegowania, d.storno_do_dekretu_id IS NOT NULL
+          FROM zapis AS z
+          JOIN dekret AS d ON d.id = z.dekret_id
+          JOIN dokument AS dk ON dk.id = d.dokument_id
+         WHERE dk.encja_typ = 'faktura_sprzedazy' AND dk.encja_id IN (?, ?)
+        """,
+        (fv_id, fk_id),
+    ).fetchall()
+    return sorted(
+        (etykiety[id_], konto, strona, grosze, operacja, zaksiegowanie, storno)
+        for id_, konto, strona, grosze, operacja, zaksiegowanie, storno in wiersze
+    )
+
+
+def _rozrachunki_pary(conn: sqlite3.Connection, fv_id: int, fk_id: int) -> list[tuple[str, str, str]]:
+    """Rozrachunki dekretów obu faktur: termin, kwota i rozliczono, posortowane."""
+    dekrety = {
+        wiersz[0]
+        for wiersz in conn.execute(
+            "SELECT d.id FROM dekret AS d JOIN dokument AS dk ON dk.id = d.dokument_id "
+            "WHERE dk.encja_typ = 'faktura_sprzedazy' AND dk.encja_id IN (?, ?)",
+            (fv_id, fk_id),
+        ).fetchall()
+    }
+    return sorted(
+        (r.termin.isoformat(), str(r.kwota), str(r.rozliczono))
+        for r in rozrachunki.rozrachunki(conn, tylko_otwarte=False)
+        if r.dekret_id in dekrety
+    )
+
+
+def _wiersz_rejestru_pary(
+    conn: sqlite3.Connection, faktura_id: int, zamienniki: dict[str, str]
+) -> dict[str, object]:
+    """Cały wiersz rejestru VAT korekty bez id i znaczników czasu, z numerami zamienionymi na znaczniki."""
+    kursor = conn.execute("SELECT * FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (faktura_id,))
+    nazwy = [opis[0] for opis in kursor.description]
+    [wartosci] = kursor.fetchall()
+    wiersz = {
+        nazwa: _zamien_numery(wartosc, zamienniki)
+        for nazwa, wartosc in zip(nazwy, wartosci)
+        if nazwa not in ("id", "faktura_sprzedazy_id") and not nazwa.endswith("_ts")
+    }
+    return wiersz
+
+
+def test_korekta_trzech_pozycji_zapis_i_dokonczenie_daja_te_same_wiersze(spolka, ksef, monkeypatch) -> None:
+    """Dwie identyczne FV po trzy pozycje (1000, 2000 i 3000 zł netto, VAT 23 %, 10.03.2027). Ręcznie: netto 6000,
+    VAT 230 + 460 + 690 = 1380, brutto 7380. Korekta TypKorekty=2 z 10.04.2027 zmienia drugą pozycję na 2500,00 zł i
+    trzecią na 2800,00 zł. Netto po korekcie 1000 + 2500 + 2800 = 6300, VAT 230 + 575 + 644 = 1449, brutto 7749.
+    Różnica rejestru: netto +300,00 (500 − 200), VAT +69,00 (115 − 46), okres 2027-04.
+
+    Korekta A idzie zwykłą drogą, korekta B traci storno w transakcji i dokańcza się po awarii. Zapisy dekretów
+    (konto, strona, kwota, daty operacji i zaksięgowania, storno), terminy i kwoty rozrachunków oraz cały wiersz
+    rejestru VAT mają być takie same w obu. Zmiana drugiej i trzeciej pozycji sprawdza dopasowanie pozycji z XML.
+
+    Ręcznie, saldo po obu korektach: 200.NIP = 2 × 7749 = 15498; 700 = −2 × 6300 = −12600; 221 = −2 × 1449 = −2898.
+    Suma zero. Stary kod nie dawał dokończenia, więc korekta B pada w pierwszym `dokoncz`."""
+    cfg, conn = spolka
+    fv_a = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        _fv_trzy_pozycje,
+        kontekst=kontekst_testowy("wystawienie FV A"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=_TERMIN,
+        tryb="online",
+        seria="FV",
+        http=ksef,
+    )
+    korekta_a = ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta FV A"),
+        numer_korygowanej=fv_a.wystawienie.numer,
+        nowe_netto={2: Decimal("2500.00"), 3: Decimal("2800.00")},
+        przyczyna="zmiana zamówienia",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOREKTY,
+        termin_platnosci=_TERMIN,
+        dzisiaj=_DATA_KOREKTY,
+        http=ksef,
+    )
+    assert korekta_a.dekret_id is not None
+
+    fv_b = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        _fv_trzy_pozycje,
+        kontekst=kontekst_testowy("wystawienie FV B"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=_TERMIN,
+        tryb="online",
+        seria="FV",
+        http=ksef,
+    )
+
+    def storno_pada(*_a, **_k):
+        raise sqlite3.OperationalError("baza zablokowana")
+
+    monkeypatch.setattr(ksiegi_dekretacja, "stornuj_dokument", storno_pada)
+    korekta_b = ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta FV B"),
+        numer_korygowanej=fv_b.wystawienie.numer,
+        nowe_netto={2: Decimal("2500.00"), 3: Decimal("2800.00")},
+        przyczyna="zmiana zamówienia",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOREKTY,
+        termin_platnosci=_TERMIN,
+        dzisiaj=_DATA_KOREKTY,
+        http=ksef,
+    )
+    monkeypatch.undo()
+    assert korekta_b.dekret_id is None
+    assert korekta_b.nie_dokonczono is not None
+    dokonczenie = _dokoncz(cfg, conn, korekta_b.wystawienie.faktura_id)
+    assert dokonczenie.nie_dokonczono is None
+    assert dokonczenie.dekret_id is not None
+
+    zamienniki_a = {
+        fv_a.wystawienie.numer: "FV",
+        korekta_a.wystawienie.numer: "FK",
+        str(fv_a.wystawienie.nr_ksef): "KSEF-FV",
+        str(korekta_a.wystawienie.nr_ksef): "KSEF-FK",
+    }
+    zamienniki_b = {
+        fv_b.wystawienie.numer: "FV",
+        korekta_b.wystawienie.numer: "FK",
+        str(fv_b.wystawienie.nr_ksef): "KSEF-FV",
+        str(korekta_b.wystawienie.nr_ksef): "KSEF-FK",
+    }
+    stan_a = (
+        _zapisy_pary(conn, fv_a.wystawienie.faktura_id, korekta_a.wystawienie.faktura_id),
+        _rozrachunki_pary(conn, fv_a.wystawienie.faktura_id, korekta_a.wystawienie.faktura_id),
+        _wiersz_rejestru_pary(conn, korekta_a.wystawienie.faktura_id, zamienniki_a),
+    )
+    stan_b = (
+        _zapisy_pary(conn, fv_b.wystawienie.faktura_id, korekta_b.wystawienie.faktura_id),
+        _rozrachunki_pary(conn, fv_b.wystawienie.faktura_id, korekta_b.wystawienie.faktura_id),
+        _wiersz_rejestru_pary(conn, korekta_b.wystawienie.faktura_id, zamienniki_b),
+    )
+    assert stan_a == stan_b
+
+    # Ręcznie: trzy zapisy FK, czyli Wn 200.NIP brutto 7749,00, Ma 700 netto 6300,00 i Ma 221 VAT 1449,00, z datą
+    # operacji i zaksięgowania 10.04.2027 (dzień wystawienia korekty).
+    zapisy_fk = [w for w in stan_a[0] if w[0] == "FK" and w[6] == 0]
+    assert zapisy_fk == [
+        ("FK", f"200.{_NIP_ODBIORCY}", "Wn", 774900, "2027-04-10", "2027-04-10", 0),
+        ("FK", "221", "Ma", 144900, "2027-04-10", "2027-04-10", 0),
+        ("FK", "700", "Ma", 630000, "2027-04-10", "2027-04-10", 0),
+    ]
+    assert _saldo(conn, _KONTO_ODBIORCY) == Decimal("15498.00")
+    assert _saldo(conn, "700") == Decimal("-12600.00")
+    assert _saldo(conn, "221") == Decimal("-2898.00")
+    assert _wiersz_rejestru_vat(conn, korekta_a.wystawienie.faktura_id) == (
+        "2027-04", Decimal("300.00"), Decimal("69.00"),
+    )
+    assert _wiersz_rejestru_vat(conn, korekta_b.wystawienie.faktura_id) == (
+        "2027-04", Decimal("300.00"), Decimal("69.00"),
+    )
+    otwarte = rozrachunki.rozrachunki(conn, tylko_otwarte=True)
+    assert sorted(r.pozostalo for r in otwarte) == [Decimal("7749.00"), Decimal("7749.00")]
+    assert {r.termin for r in otwarte} == {_TERMIN}
+    assert ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn) == []
     _sprawdz_bilans(conn)
