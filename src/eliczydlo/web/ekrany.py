@@ -298,7 +298,8 @@ def _strzalka_miesiaca(request: Request, kon: KontekstEkranu, nowy: str) -> str:
         parametry = [
             (klucz, wartosc)
             for klucz, wartosc in request.query_params.multi_items()
-            if klucz not in ("okres", *_DANE_OSOBY_Z_ADRESU)
+            # `rok` też odpada: po zmianie miesiąca rok wynika z nowego okresu, a nie z poprzedniego adresu.
+            if klucz not in ("okres", "rok", *_DANE_OSOBY_Z_ADRESU)
         ]
         return f"{request.url.path}?{urlencode([*parametry, ('okres', nowy)])}"
     return f"{kon.sciezka}?{urlencode({'okres': nowy})}"
