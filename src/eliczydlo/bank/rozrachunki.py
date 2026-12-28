@@ -27,9 +27,11 @@ zapłacone w terminie, choć nieopłacone."""
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from typing import NamedTuple
 
 from eliczydlo.bank.dopasowanie import waluta_wyciagu
 from eliczydlo.faktury import odtworz as faktury_odtworz
@@ -147,6 +149,51 @@ def ma_zaplate_zakupu(conn: sqlite3.Connection, faktura_id: int) -> bool:
         (faktura_id, faktura_id),
     ).fetchone()
     return z_wyciagu is not None or bool(_reczne_zaplaty_zakupu(conn, faktura_id))
+
+
+class KandydatZakupu(NamedTuple):
+    """Faktura zakupu, z której liczy się grupowanie korekt: id, numer KSeF (do wskazania przez XML) i waluta."""
+
+    id: int
+    nr_ksef: str | None
+    waluta: str
+
+
+def korekty_zakupu(conn: sqlite3.Connection, kandydaci: Sequence[KandydatZakupu]) -> dict[int, list[int]]:
+    """Korekty zakupu wskazujące jedną z kandydujących faktur: id pierwotnej -> id korekt. Wskazanie to
+    `NrKSeFFaKorygowanej` z XML korekty. Gdy XML podaje więcej niż jedno wskazanie, numer nie trafia w dokładnie
+    jedną kandydującą fakturę tej samej waluty, albo XML nie czyta się, korekta zostaje samodzielna: program nie
+    zgaduje, którą fakturę koryguje. Korekta korekty nie składa się w łańcuch."""
+    po_nr_ksef: dict[str, list[int]] = {}
+    for k in kandydaci:
+        if k.nr_ksef:
+            po_nr_ksef.setdefault(k.nr_ksef, []).append(k.id)
+    waluty = {k.id: k.waluta for k in kandydaci}
+    zakupy = faktury_odtworz.zakupy_xml(conn, [k.id for k in kandydaci])
+    wskazania: dict[int, int] = {}
+    for k in kandydaci:
+        zakup = zakupy.get(k.id)
+        # Plik XML czyta się tylko u korekt i u wierszy bez zapisanego rodzaju (dane spoza KSeF). Faktura z innym rodzajem
+        # z KSeF nie jest korektą, więc jej plik nie wskazuje innej faktury i nie trzeba go otwierać.
+        if zakup is None or (
+            zakup.rodzaj_faktury is not None and zakup.rodzaj_faktury not in faktury_odtworz.RODZAJE_KOREKTY_W_BAZIE
+        ):
+            continue
+        try:
+            numery = faktury_odtworz.korygowane_z_zakupu(zakup)
+        except (ValueError, OSError):
+            continue
+        if len(numery) != 1 or numery[0] is None:
+            continue
+        kandydaci_wskazania = po_nr_ksef.get(numery[0], [])
+        if len(kandydaci_wskazania) != 1 or kandydaci_wskazania[0] == k.id or waluty[kandydaci_wskazania[0]] != k.waluta:
+            continue
+        wskazania[k.id] = kandydaci_wskazania[0]
+    grupy: dict[int, list[int]] = {}
+    for korekta_id, pierwotna_id in wskazania.items():
+        if pierwotna_id not in wskazania:
+            grupy.setdefault(pierwotna_id, []).append(korekta_id)
+    return grupy
 
 
 def reszta_do_zaplaty(
