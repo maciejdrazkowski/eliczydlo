@@ -10283,6 +10283,36 @@ def _wypisz_ulgi_pit36(ulgi) -> None:
         )
 
 
+#: Pola `zapisz_dane_pit36_z_napisow` pod nazwami parametrów. Ta sama nazwa jest flagą w `args` i kluczem
+#: w `pola_danych_pit36`, więc pole bez flagi bierze wartość zapisaną za rok i ponowny zapis nic nie kasuje.
+_POLA_DANYCH_PIT36 = (
+    "wojewodztwo", "powiat", "gmina", "miejscowosc", "kod_pocztowy", "nr_domu", "ulica", "nr_lokalu",
+    "malzonek_nip", "malzonek_imie", "malzonek_nazwisko", "malzonek_data_urodzenia", "malzonek_przychod",
+    "malzonek_koszty", "malzonek_zaliczka", "malzonek_skladki_spoleczne", "malzonek_sposob_zaliczek",
+    "stan_cywilny", "malzonek_osobno_dochod", "malzonek_osobno_skladki_spoleczne",
+)
+#: Pola małżonka, które czyści `--usun-malzonka`: wszystkie oprócz rozliczenia osobno.
+_POLA_MALZONKA_PIT36 = tuple(
+    nazwa for nazwa in _POLA_DANYCH_PIT36 if nazwa.startswith("malzonek_") and not nazwa.startswith("malzonek_osobno_")
+)
+
+
+def _wartosc_pit36(nazwa: str, args: argparse.Namespace, zapisane: dict[str, str]) -> str:
+    """Wartość pola zeznania PIT-36 przy zapisie: podana flaga (także pusta, czyli świadome wyczyszczenie), a bez
+    flagi wartość zapisana za rok. `--usun-malzonka` czyści tylko pola małżonka, a rozliczenie osobno zmienia
+    dopiero `--usun-malzonka-osobno`."""
+    flaga = getattr(args, nazwa)
+    if flaga is not None:
+        return flaga
+    if nazwa.startswith("malzonek_osobno_"):
+        usuwany = args.usun_malzonka_osobno
+    elif nazwa.startswith("malzonek_"):
+        usuwany = args.usun_malzonka
+    else:
+        usuwany = False
+    return "" if usuwany else zapisane.get(nazwa, "")
+
+
 def _polecenie_podatki_pit36_dane(args: argparse.Namespace) -> int:
     """`podatki pit36-dane ustaw|pokaz --rok RRRR`: adres zamieszkania i małżonek
     przy wspólnym rozliczeniu, których program nie zna z księgi (migracja 0120).
@@ -10294,31 +10324,16 @@ def _polecenie_podatki_pit36_dane(args: argparse.Namespace) -> int:
         if args.akcja == "pokaz":
             print(uslugi_podatki.opis_dane_pit36(cfg, conn, args.rok))
             return 0
+        if args.usun_malzonka and any(getattr(args, nazwa) is not None for nazwa in _POLA_MALZONKA_PIT36):
+            print("BŁĄD: --usun-malzonka nie łączy się z danymi małżonka (--malzonek-*). Podaj jedno z nich.")
+            return 1
+        zapisane = uslugi_podatki.pola_danych_pit36(cfg, conn, args.rok)
         uslugi_podatki.zapisz_dane_pit36_z_napisow(
             cfg,
             conn,
             args.rok,
             kontekst=_kontekst(cfg, "podatki pit36-dane ustaw"),
-            wojewodztwo=args.wojewodztwo or "",
-            powiat=args.powiat or "",
-            gmina=args.gmina or "",
-            miejscowosc=args.miejscowosc or "",
-            kod_pocztowy=args.kod_pocztowy or "",
-            nr_domu=args.nr_domu or "",
-            ulica=args.ulica or "",
-            nr_lokalu=args.nr_lokalu or "",
-            malzonek_nip=args.malzonek_nip or "",
-            malzonek_imie=args.malzonek_imie or "",
-            malzonek_nazwisko=args.malzonek_nazwisko or "",
-            malzonek_data_urodzenia=args.malzonek_data_urodzenia or "",
-            malzonek_przychod=args.malzonek_przychod or "",
-            malzonek_koszty=args.malzonek_koszty or "",
-            malzonek_zaliczka=args.malzonek_zaliczka or "",
-            malzonek_skladki_spoleczne=args.malzonek_skladki_spoleczne or "",
-            malzonek_sposob_zaliczek=args.malzonek_sposob_zaliczek or "",
-            stan_cywilny=args.stan_cywilny or "",
-            malzonek_osobno_dochod=args.malzonek_osobno_dochod or "",
-            malzonek_osobno_skladki_spoleczne=args.malzonek_osobno_skladki_spoleczne or "",
+            **{nazwa: _wartosc_pit36(nazwa, args, zapisane) for nazwa in _POLA_DANYCH_PIT36},
             usun_malzonka_osobno="tak" if args.usun_malzonka_osobno else "",
         )
     except (ValueError, RuntimeError, ArithmeticError) as e:
@@ -23141,6 +23156,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pit36_dane_parser.add_argument(
         "--usun-malzonka-osobno", action="store_true",
         help="usuwa zapisany dochód małżonka rozliczającego się osobno",
+    )
+    pit36_dane_parser.add_argument(
+        "--usun-malzonka", action="store_true",
+        help="usuwa dane małżonka przy wspólnym rozliczeniu (wraca rozliczenie indywidualne) razem ze sposobem "
+        "zaliczek; nie łączy się z --malzonek-*. Bez flagi zostaje wartość zapisana wcześniej",
     )
 
     # --- ulgi zeznania PIT-36 za rok (handler: _polecenie_podatki_pit36_ulgi, migracja 0218) ---
