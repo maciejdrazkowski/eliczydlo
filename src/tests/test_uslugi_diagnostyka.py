@@ -15,6 +15,8 @@ tego modułu jako osobnej bramy:
 
 from __future__ import annotations
 
+import dataclasses
+
 import sqlite3
 from datetime import UTC, date, datetime, time, timedelta, timezone
 from pathlib import Path
@@ -27,9 +29,11 @@ from cryptography.hazmat.primitives.serialization import pkcs12
 from cryptography.x509.oid import NameOID
 
 from eliczydlo.core import db
+from eliczydlo.__main__ import main
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import diagnostyka, harmonogram
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.test_jpk_v7m import _zapisz_config
 
 
 def _wygeneruj_p12(
@@ -776,3 +780,19 @@ def test_automat_ksef_uwaga_dopiero_po_progu_ciszy(
 
     assert pozycja.status == status
     assert "Ostatnie udane pobranie z KSeF:" in pozycja.szczegoly
+
+
+def test_cli_diagnostyka_stan_pokazuje_blad_dziennika_i_zwraca_1(tmp_path, capsys, monkeypatch):
+    """Dziennik, którego nie dało się odczytać, to nie zero zdarzeń: CLI pokazuje powód i kończy kodem 1.
+    Na starym kodzie CLI wypisuje „Zdarzenia z ostatniej doby: 0” i kończy kodem 0."""
+    plik = _zapisz_config(tmp_path)
+    prawdziwy = diagnostyka.stan_systemu
+
+    def z_bledem_dziennika(cfg, conn, **kwargs):
+        return dataclasses.replace(prawdziwy(cfg, conn, **kwargs), zdarzenia_blad="database is locked")
+
+    monkeypatch.setattr(diagnostyka, "stan_systemu", z_bledem_dziennika)
+    assert main(["--config", str(plik), "diagnostyka", "stan"]) == 1
+    wyjscie = capsys.readouterr().out
+    assert "nie udało się sprawdzić (database is locked)" in wyjscie
+    assert "Zdarzenia z ostatniej doby: 0" not in wyjscie
