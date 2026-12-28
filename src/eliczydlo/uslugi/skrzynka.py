@@ -5372,12 +5372,34 @@ def _pozycje_zw_po_utracie(
     wiersze = uslugi_zwolnienie_vat.zw_po_utracie(cfg, conn, rok)
     if not wiersze:
         return ()
+    faktury = [w for w in wiersze if not w.raport]
+    raporty = [w for w in wiersze if w.raport]
+    if raporty and not faktury:
+        tytul = f"{len(raporty)} raportów kasy zw po utracie zwolnienia z VAT w {rok} r."
+        naprawa = (
+            "Program nie zmienia raportu po utracie sam. Storno raportu zrób poleceniem "
+            "`rejestr-vat raport-kasy-storno`, a sprzedaż za ten dzień wpisz jako nowy raport poleceniem "
+            "`rejestr-vat raport-kasy` ze stawką VAT (23, 8, 5 albo 0 %), bo od utraty podlega VAT."
+        )
+    else:
+        tytul = f"{len(wiersze)} faktur zw po utracie zwolnienia z VAT w {rok} r."
+        naprawa = (
+            "Program nie wystawi korekty z VAT: `faktury koryguj` zmienia tylko netto i zostawia tryb "
+            "zwolniony_113 oraz stawkę „zw” (korekta dziedziczy tryb z korygowanej). Korektę z VAT "
+            "(art. 106j ust. 1 pkt 1 ustawy o VAT) trzeba wystawić poza programem; program tej pozycji "
+            "sam nie zamyka."
+        )
+        if raporty:
+            naprawa += (
+                " Raporty kasy z tej listy poprawia się storno i nowym raportem ze stawką VAT "
+                "(`rejestr-vat raport-kasy-storno`, `rejestr-vat raport-kasy`)."
+            )
     return (
         PozycjaSkrzynki(
             identyfikator=f"vat-zw-po-utracie:{rok}",
             kategoria="Do decyzji",
             waga="Wysoki",
-            tytul=f"{len(wiersze)} faktur zw po utracie zwolnienia z VAT w {rok} r.",
+            tytul=tytul,
             zdanie=(
                 f"Zwolnienie z VAT straciło moc od {wiersze[0].dzien_utraty.isoformat()} "
                 "(art. 113 ust. 5 ustawy o VAT), a poniżej sprzedaż wystawiono stawką „zw”, "
@@ -5389,12 +5411,7 @@ def _pozycje_zw_po_utracie(
             termin_tekst="",
             zrodlo="VAT",
             cel_nawigacji="VAT i JPK",
-            naprawa=(
-                "Program nie wystawi korekty z VAT: `faktury koryguj` zmienia tylko netto i zostawia tryb "
-                "zwolniony_113 oraz stawkę „zw” (korekta dziedziczy tryb z korygowanej). Korektę z VAT "
-                "(art. 106j ust. 1 pkt 1 ustawy o VAT) trzeba wystawić poza programem; program tej pozycji "
-                "sam nie zamyka."
-            ),
+            naprawa=naprawa,
         ),
     )
 

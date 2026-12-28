@@ -1348,6 +1348,8 @@ class ZwPoUtracie:
     dzien: date
     netto: Decimal
     dzien_utraty: date
+    #: Raport kasy (RO) zamiast faktury: naprawa to storno i nowy raport ze stawką VAT, a nie korekta faktury.
+    raport: bool = False
 
     def zdanie(self) -> str:
         return f"{self.numer} z dnia {self.dzien.isoformat()} ({formatuj_kwote(self.netto)} zł netto)"
@@ -1809,6 +1811,8 @@ def zw_po_utracie(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> tupl
         if netto <= _ZERO:
             continue
         wynik.append(
-            ZwPoUtracie(numer=str(dowod), dzien=dzien, netto=netto.quantize(_GROSZ), dzien_utraty=dzien_utraty)
+            ZwPoUtracie(
+                numer=str(dowod), dzien=dzien, netto=netto.quantize(_GROSZ), dzien_utraty=dzien_utraty, raport=True
+            )
         )
     return tuple(sorted(wynik, key=lambda z: (z.dzien, z.numer)))
