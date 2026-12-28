@@ -164,6 +164,7 @@ def oczekujace_migracje(
 
 
 _COMMIT_SKRYPTU = re.compile(r"^[ \t]*COMMIT;[ \t]*$", re.MULTILINE)
+_BEGIN_SKRYPTU = re.compile(r"^([ \t]*)BEGIN;[ \t]*$", re.MULTILINE)
 #: Prawdziwe przełączenie `PRAGMA foreign_keys` (początek linii), nie wzmianka
 #: o nim w komentarzu migracji.
 _PRAGMA_KLUCZE_OBCE = re.compile(
@@ -179,23 +180,25 @@ def _z_wpisem_migracji(sql: str, wersja: str) -> str:
     ale niezapisanej (powtórka `ALTER TABLE ADD COLUMN` padałaby na
     `duplicate column`), ani zapisanej bez zmian.
 
-    Skrypt z własną transakcją (`BEGIN; ... COMMIT;`) dostaje wpis tuż przed
-    OSTATNIM `COMMIT;`. Skrypt bez niej jest owijany w `BEGIN; ... COMMIT;`,
-    chyba że przełącza `PRAGMA foreign_keys` — ten PRAGMA w transakcji nic
-    nie robi, więc taki skrypt dostaje wpis na końcu (jak dotąd)."""
+    Każdy skrypt idzie w `BEGIN IMMEDIATE`, żeby druga instancja programu
+    czekała na blokadę zamiast przeplatać zapis. Skrypt z własną transakcją
+    (`BEGIN; ... COMMIT;`) dostaje ten sam `BEGIN IMMEDIATE` i wpis tuż przed
+    OSTATNIM `COMMIT;`. Skrypt przełączający `PRAGMA foreign_keys` dostaje je
+    poza transakcją: `PRAGMA` w transakcji nic nie robi, więc idzie przed `BEGIN`
+    i po `COMMIT`. Pozostałe skrypty są owijane w `BEGIN IMMEDIATE ... COMMIT;`."""
     if not _WERSJA_MIGRACJI.fullmatch(wersja):
         raise ValueError(
             f"Nazwa migracji {wersja!r} nie ma postaci NNNN_nazwa (cyfry, małe litery, "
             "podkreślenia) — odmowa wstawienia jej do SQL."
         )
     wpis = f"INSERT INTO schema_migrations (wersja) VALUES ('{wersja}');\n"
-    trafienia = list(_COMMIT_SKRYPTU.finditer(sql))
-    if trafienia:
-        poczatek = trafienia[-1].start()
+    if _COMMIT_SKRYPTU.search(sql):
+        sql = _BEGIN_SKRYPTU.sub(r"\1BEGIN IMMEDIATE;", sql, count=1)
+        poczatek = list(_COMMIT_SKRYPTU.finditer(sql))[-1].start()
         return sql[:poczatek] + wpis + sql[poczatek:]
     if _PRAGMA_KLUCZE_OBCE.search(sql):
-        return sql + "\n" + wpis
-    return f"BEGIN;\n{sql}\n{wpis}COMMIT;\n"
+        return f"PRAGMA foreign_keys = OFF;\nBEGIN IMMEDIATE;\n{sql}\n{wpis}COMMIT;\nPRAGMA foreign_keys = ON;\n"
+    return f"BEGIN IMMEDIATE;\n{sql}\n{wpis}COMMIT;\n"
 
 
 def migruj(conn: sqlite3.Connection, katalog: Path = MIGRACJE_DIR) -> list[str]:
@@ -221,6 +224,10 @@ def migruj(conn: sqlite3.Connection, katalog: Path = MIGRACJE_DIR) -> list[str]:
             if conn.in_transaction:
                 conn.rollback()
             conn.execute(f"PRAGMA foreign_keys = {int(klucze_obce_przed)}")
+            # Drugi proces może zastosować tę migrację, zanim ten zdążył zacząć: lista z początku
+            # pełtli jest wtedy stara. Migracja jest już w bazie, więc nie ma czego powtarzać.
+            if wersja in zastosowane_migracje(conn):
+                continue
             raise
         nowo_zastosowane.append(wersja)
     # Migracja przebudowująca tabelę kończy się `PRAGMA foreign_keys = ON`
