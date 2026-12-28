@@ -7244,10 +7244,14 @@ def zatwierdz_liste_plac(
 
 def _uwagi_korekty_pit11(conn: sqlite3.Connection, pozycje: list[PozycjaListy], rok: int) -> tuple[str, ...]:
     """Osoby z tej listy, którym informacja PIT-11 za rok wypłaty jest już wydana. Zatwierdzona wypłata nie ma
-    w wydanej informacji, więc trzeba wystawić korektę. Jedna uwaga na osobę, także gdy osoba ma kilka pozycji."""
+    w wydanej informacji, więc trzeba wystawić korektę. Uwaga dotyczy tylko pozycji, które PIT-11 wykazuje
+    (ryczałt 12 % idzie do PIT-8AR i nie wchodzi). Jedna uwaga na osobę, także gdy osoba ma kilka pozycji."""
+    wykazane = {p.pozycja_id for p in place_pit11.pozycje_zatwierdzone_roku(conn, rok)}
     uwagi: list[str] = []
     widziane: set[int] = set()
     for pozycja in pozycje:
+        if pozycja.id not in wykazane:
+            continue
         umowa = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
         if umowa is None or umowa.ubezpieczony_id in widziane:
             continue
@@ -7255,7 +7259,10 @@ def _uwagi_korekty_pit11(conn: sqlite3.Connection, pozycje: list[PozycjaListy], 
         if place_pit11.informacja_wydana(conn, rok, umowa.ubezpieczony_id):
             uwagi.append(
                 f"{umowa.imie} {umowa.nazwisko}: informacja PIT-11 za {rok} r. jest już wydana, a ta wypłata "
-                f"do niej nie wchodzi. Wystaw korektę PIT-11 za {rok} r. (place pit11 z --pesel i korektą)."
+                "do niej nie wchodzi. Wystaw korektę: w CLI `place pit11 --rok "
+                f"{rok} --osoba --katalog KATALOG --korekta` (PESEL z wejścia); w oknie Płace > PIT-4R i PIT-11 "
+                "przycisk „Korekta PIT-11…”; na stronie Płace > PIT-4R i PIT-11, sekcja „Wystaw PIT-11”, "
+                "zaznacz „korekta już wystawionej informacji tej osoby”."
             )
     return tuple(uwagi)
 
