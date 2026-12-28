@@ -154,6 +154,7 @@ def test_zmiana_daty_w_tym_samym_roku_nie_nadpisuje_wpisanych_wartosci(qtbot, wa
     cfg, watek = watek_gotowy
     _szkic_2026(watek)
     dialog = _kreator(qtbot, pomost_zadan, cfg, watek)
+    dialog.show()  # `isVisible` odzwierciedla łańcuch widoczności tylko dla pokazanego okna
     assert dialog._data_wystawienia.date() == QDate(2026, 8, 20)
     rok_zapytania = dialog._rok_szkicu_zapytanie
 
@@ -173,6 +174,7 @@ def test_przejscie_na_rok_bez_szkicu_chowa_baner_i_zeruje_numer(qtbot, watek_got
     cfg, watek = watek_gotowy
     _szkic_2026(watek)
     dialog = _kreator(qtbot, pomost_zadan, cfg, watek)
+    dialog.show()  # `isVisible` odzwierciedla łańcuch widoczności tylko dla pokazanego okna
     assert dialog._banner_wznowienie.isVisible()
     assert dialog._numer_wznawiany is not None
 
