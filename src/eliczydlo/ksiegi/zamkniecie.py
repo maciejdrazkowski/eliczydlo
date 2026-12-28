@@ -73,7 +73,7 @@ from eliczydlo.ksiegi.bilans_otwarcia import (
     KONTO_WYNIK_FINANSOWY,
 )
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
-from eliczydlo.ksiegi.model import STATUSY_W_KSIEGACH, Strona, nr_w_dzienniku_sql, z_groszy
+from eliczydlo.ksiegi.model import STATUSY_W_KSIEGACH, Strona, nr_w_dzienniku_join, z_groszy
 from eliczydlo.podatki import rejestr_regul
 
 _STATUSY_SQL = ", ".join("?" for _ in STATUSY_W_KSIEGACH)
@@ -619,8 +619,9 @@ def _pozniejsze_przeniesienie_wyniku(conn: sqlite3.Connection, *, data_operacji:
     return conn.execute(
         f"""
         SELECT d.id AS dekret_id, d.data_operacji AS data_operacji, z.konto_numer AS konto_numer,
-               {nr_w_dzienniku_sql('d')} AS nr_w_dzienniku
+               nr_d.nr AS nr_w_dzienniku
           FROM dekret AS d
+          {nr_w_dzienniku_join('d')}
           JOIN zapis AS z ON z.dekret_id = d.id
          WHERE d.status = 'zatwierdzony'
            AND d.storno_do_dekretu_id IS NULL

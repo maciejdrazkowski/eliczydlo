@@ -690,7 +690,7 @@ def test_dekret_zatwierdzony_po_podpisie_odmawia_xml_az_do_ponownego_podpisu(tmp
         (dekret_id,),
     )
     nr = conn.execute(
-        f"SELECT {ksiegi_model.nr_w_dzienniku_sql('d')} FROM dekret AS d WHERE d.id = ?", (dekret_id,)
+        f"SELECT nr_d.nr FROM dekret AS d {ksiegi_model.nr_w_dzienniku_join('d')} WHERE d.id = ?", (dekret_id,)
     ).fetchone()[0]
     with pytest.raises(KsiegiError) as blad:
         uslugi_ksiegi.sprawozdanie_xml(cfg, conn, rok=2027, kontekst=kontekst, kurs_eur=Decimal("4.2500"))

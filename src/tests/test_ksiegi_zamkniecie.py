@@ -40,7 +40,7 @@ from eliczydlo.core import db
 from eliczydlo.ksiegi import sprawozdanie as ksiegi_sprawozdanie
 from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
-from eliczydlo.ksiegi.model import nr_w_dzienniku_sql
+from eliczydlo.ksiegi.model import nr_w_dzienniku_join
 from eliczydlo.bledy import KsiegiError
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
@@ -529,7 +529,7 @@ def test_odmowa_podzialu_podaje_numer_w_dzienniku_i_id(spolka) -> None:
     )
     dekret_id = conn.execute("SELECT id FROM dekret WHERE data_operacji = '2028-06-30'").fetchone()[0]
     nr = conn.execute(
-        f"SELECT {nr_w_dzienniku_sql('d')} FROM dekret AS d WHERE d.id = ?", (dekret_id,)
+        f"SELECT nr_d.nr FROM dekret AS d {nr_w_dzienniku_join('d')} WHERE d.id = ?", (dekret_id,)
     ).fetchone()[0]
     assert nr != dekret_id, "test ma sens tylko wtedy, gdy numer w dzienniku różni się od id"
 

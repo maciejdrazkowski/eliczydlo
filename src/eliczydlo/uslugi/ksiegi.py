@@ -3901,9 +3901,10 @@ def sprawozdanie_xml(
         )
     data_podpisu = date.fromisoformat(str(podpis[0]))
     nowszy = conn.execute(
-        "SELECT d.id, d.rodzaj, "
-        f"{ksiegi_model.nr_w_dzienniku_sql('d')} "
-        "FROM dekret AS d WHERE d.okres_id = ? AND d.status <> 'roboczy' "
+        "SELECT d.id, d.rodzaj, nr_d.nr "
+        "FROM dekret AS d "
+        f"{ksiegi_model.nr_w_dzienniku_join('d')} "
+        "WHERE d.okres_id = ? AND d.status <> 'roboczy' "
         "AND date(d.zatwierdzono_ts, 'localtime') > ? "
         "AND d.id NOT IN (SELECT dekret_wyniku_id FROM zamkniecie_okresu WHERE dekret_wyniku_id IS NOT NULL) "
         "ORDER BY d.id LIMIT 1",
