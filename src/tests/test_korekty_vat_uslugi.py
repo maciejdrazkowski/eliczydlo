@@ -25,6 +25,7 @@ from eliczydlo.kpir import srodki_trwale
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat import model as rv
+from eliczydlo.rejestr_vat import nabycie
 from eliczydlo.uslugi import korekty_vat
 from eliczydlo.uslugi import prawo_odliczenia
 from eliczydlo.uslugi import zakupy_zagraniczne
