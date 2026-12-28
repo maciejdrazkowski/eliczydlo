@@ -5303,11 +5303,18 @@ def pobierz_zakupy_przed_utrata(
 
 
 def ustaw_zwiazek_zakupu(
-    cfg: Konfiguracja, conn: sqlite3.Connection, faktura_zakupu_id: int, *, kontekst: Kontekst
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    *,
+    kontekst: Kontekst,
+    zwiazany: bool = True,
 ) -> None:
-    """Decyzja właściciela: zakup sprzed utraty jest związany ze sprzedażą opodatkowaną.
-    Ta sama usługa co CLI (`podatki zwiazek-zakupu ustaw`) i strona."""
-    uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, faktura_zakupu_id, kontekst=kontekst)
+    """Decyzja właściciela o zakupie sprzed utraty: `zwiazany=True` to związek ze sprzedażą opodatkowaną, `False` to
+    "nie odliczam". Ta sama usługa co CLI (`podatki zwiazek-zakupu ustaw` i `nie-odliczam`) i strona."""
+    uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(
+        cfg, conn, faktura_zakupu_id, kontekst=kontekst, zwiazany=zwiazany
+    )
 
 
 def cofnij_zwiazek_zakupu(

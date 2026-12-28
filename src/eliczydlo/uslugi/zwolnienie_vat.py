@@ -1015,6 +1015,13 @@ class NaliczonyPrzedUtrata:
     #: Wtedy to on, a nie wpływ, porównuje się z dniem utraty (art. 86 ust. 10 i 10b pkt 3 ustawy o VAT).
     #: `None` dla zakupu z datą wpływu i dla zakupu bez niej.
     dzien_obowiazku: date | None = None
+    #: `True`: decyzja „związany ze sprzedażą”. `False`: „nie odliczam”, VAT zostaje poza P_48. Bez decyzji `True`.
+    zwiazany: bool = True
+
+    @property
+    def zwiazany_z_decyzji(self) -> bool:
+        """Czy zakup wchodzi do P_48 miesiąca utraty dzięki decyzji „związany” (art. 91 ust. 7d)."""
+        return self.data_decyzji is not None and self.zwiazany
 
     @property
     def dzien_tekst(self) -> str:
@@ -1125,7 +1132,7 @@ def naliczony_przed_utrata(
     dane = _rok(cfg, conn, rok)
     wiersze = conn.execute(
         "SELECT r.faktura_zakupu_id, r.okres, r.dowod_zakupu, r.data_wplywu, r.k_41, r.k_43, "
-        "r.prawo_do_odliczenia, r.proporcja_odliczenia, f.vat, f.reprezentacja, z.data_decyzji, f.data_obowiazku "
+        "r.prawo_do_odliczenia, r.proporcja_odliczenia, f.vat, f.reprezentacja, z.data_decyzji, f.data_obowiazku, z.zwiazany "
         "FROM rejestr_vat_zakup r "
         "JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id "
         "LEFT JOIN zakup_zwiazany_ze_sprzedaza z ON z.faktura_zakupu_id = r.faktura_zakupu_id "
@@ -1136,7 +1143,7 @@ def naliczony_przed_utrata(
     wynik: list[NaliczonyPrzedUtrata] = []
     for (
         faktura_id, okres, dowod, wplyw, k_41, k_43, prawo, proporcja, vat_faktury_txt, reprezentacja, decyzja,
-        obowiazek,
+        obowiazek, zwiazany,
     ) in wiersze:
         data_wplywu: date | None = None
         dzien_obowiazku: date | None = None
@@ -1184,6 +1191,7 @@ def naliczony_przed_utrata(
                 prawo_do_odliczenia=prawo,
                 data_decyzji=date.fromisoformat(decyzja) if decyzja is not None else None,
                 dzien_obowiazku=dzien_obowiazku,
+                zwiazany=True if zwiazany is None else bool(zwiazany),
             )
         )
     return tuple(wynik)
@@ -1259,13 +1267,13 @@ def korekty_zakupu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> K
     wykluczone = frozenset(
         w.faktura_zakupu_id
         for w in wiersze
-        if w.okres == okres and not (w.data_decyzji is not None and okres == miesiac_utraty)
+        if w.okres == okres and not (w.zwiazany_z_decyzji and okres == miesiac_utraty)
     )
     dopisane = frozenset(
         w.faktura_zakupu_id
         for w in wiersze
         if okres == miesiac_utraty
-        and w.data_decyzji is not None
+        and w.zwiazany_z_decyzji
         and (w.okres != miesiac_utraty or w.prawo_do_odliczenia == "brak")
     )
     return KorektyZakupu(
@@ -1341,16 +1349,22 @@ def _zakup_przed_utrata(
 
 
 def ustaw_zwiazek_zakupu(
-    cfg: Konfiguracja, conn: sqlite3.Connection, faktura_zakupu_id: int, *, kontekst: Kontekst
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    *,
+    kontekst: Kontekst,
+    zwiazany: bool = True,
 ) -> None:
     """Właściciel oznacza zakup sprzed utraty jako związany ze sprzedażą opodatkowaną
     (art. 91 ust. 7d ustawy o VAT). Od tej chwili jego VAT wchodzi do P_48 miesiąca
     utraty. Program nie sprawdza, czy towar był zużyty do dnia utraty: to oświadczenie
     właściciela, bo art. 91 ust. 7d wymaga, by towar był niewykorzystany zgodnie z
-    zamiarem do dnia zmiany. Zostawia wpis w dzienniku."""
+    zamiarem do dnia zmiany. Zostawia wpis w dzienniku. `zwiazany=False` (decyzja „nie odliczam”) zostawia VAT poza
+    P_48 miesiąca utraty: karta znika, a korekty nie zmieniają się. Środek trwały odmawia tylko przy `zwiazany=True`."""
     with operacja(conn, kontekst):
         with transakcja(conn):
-            wiersz = _zakup_przed_utrata(cfg, conn, faktura_zakupu_id, ustawienie=True)
+            wiersz = _zakup_przed_utrata(cfg, conn, faktura_zakupu_id, ustawienie=zwiazany)
             _wymagaj_przed_korekta_kosztu(conn, wiersz, "ustawić")
             if wiersz.data_decyzji is not None:
                 raise NieprawidloweDaneError(
@@ -1358,13 +1372,17 @@ def ustaw_zwiazek_zakupu(
                 )
             dzis = zegar.teraz().date()
             conn.execute(
-                "INSERT INTO zakup_zwiazany_ze_sprzedaza (faktura_zakupu_id, data_decyzji) "
-                "VALUES (?, ?)",
-                (faktura_zakupu_id, dzis.isoformat()),
+                "INSERT INTO zakup_zwiazany_ze_sprzedaza (faktura_zakupu_id, data_decyzji, zwiazany) "
+                "VALUES (?, ?, ?)",
+                (faktura_zakupu_id, dzis.isoformat(), 1 if zwiazany else 0),
             )
             dziennik.zapisz(
                 conn,
-                operacja="zakup_zwiazany_ze_sprzedaza_ustawiony",
+                operacja=(
+                    "zakup_zwiazany_ze_sprzedaza_ustawiony"
+                    if zwiazany
+                    else "zakup_sprzed_utraty_nieodliczony_ustawiony"
+                ),
                 encja="zakup_zwiazany_ze_sprzedaza",
                 encja_id=faktura_zakupu_id,
                 dane_po={
@@ -1372,6 +1390,7 @@ def ustaw_zwiazek_zakupu(
                     "okres_zakupu": wiersz.okres,
                     "dzien_utraty": wiersz.dzien_utraty.isoformat(),
                     "data_decyzji": dzis.isoformat(),
+                    "zwiazany": zwiazany,
                 },
             )
 
@@ -1404,6 +1423,7 @@ def cofnij_zwiazek_zakupu(
                     "okres_zakupu": wiersz.okres,
                     "dzien_utraty": wiersz.dzien_utraty.isoformat(),
                     "data_decyzji": wiersz.data_decyzji.isoformat(),
+                    "zwiazany": wiersz.zwiazany,
                 },
             )
 
