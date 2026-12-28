@@ -23236,10 +23236,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="kod urzędu; brak wyboru zostawia urząd zastępowanego profilu",
     )
     profil_zaplanuj.add_argument(
-        "--nazwa-urzedu", default=None, help="nazwa urzędu; brak wyboru zostawia zastępowany profil bez zmian",
+        "--nazwa-urzedu", default=None, help="nazwa urzędu; brak wyboru zostawia zastępowany profil bez zmian; przy zmianie kodu urzędu wymagana",
     )
     profil_zaplanuj.add_argument(
-        "--adres-urzedu", default=None, help="adres urzędu; brak wyboru zostawia zastępowany profil bez zmian",
+        "--adres-urzedu", default=None, help="adres urzędu; brak wyboru zostawia zastępowany profil bez zmian; przy zmianie kodu urzędu wymagany",
     )
     profil_zaplanuj.add_argument(
         "--nip-urzedu", default=None, metavar="NIP", help="NIP urzędu — opcjonalny"
@@ -23315,10 +23315,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="kod urzędu; brak wyboru zostawia zapisany urząd",
     )
     profil_popraw.add_argument(
-        "--nazwa-urzedu", default=None, help="nazwa urzędu; brak wyboru zostawia zapisaną",
+        "--nazwa-urzedu", default=None, help="nazwa urzędu; brak wyboru zostawia zapisaną; przy zmianie kodu urzędu wymagana",
     )
     profil_popraw.add_argument(
-        "--adres-urzedu", default=None, help="adres urzędu; brak wyboru zostawia zapisany",
+        "--adres-urzedu", default=None, help="adres urzędu; brak wyboru zostawia zapisany; przy zmianie kodu urzędu wymagany",
     )
     profil_popraw.add_argument(
         "--nip-urzedu", default=None, metavar="NIP", help="NIP urzędu — opcjonalny"
