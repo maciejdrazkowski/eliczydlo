@@ -720,7 +720,10 @@ def test_zmiana_rezydencji_po_zatwierdzeniu_nie_przenosi_podatku(spolka):
     zestawienie = uslugi_ift.zestawienie(cfg, conn, 2026)
     assert zestawienie.ift1r == ()
     assert [w.pit for w in zestawienie.rozbiezne] == [Decimal("600")]
-    assert "policzona jako ryczałt 20 % nierezydenta" in "\n".join(uslugi_ift.linie_zestawienia(zestawienie))
+    tekst = "\n".join(uslugi_ift.linie_zestawienia(zestawienie))
+    assert "policzona jako ryczałt 20 % nierezydenta" in tekst
+    assert "PIT-8AR" in tekst
+    assert "ani do ryczałtu" not in tekst
 
 
 def test_zaliczka_rezydenta_zostaje_w_pit11_po_wpisie_nierezydenta(spolka):
@@ -739,7 +742,9 @@ def test_zaliczka_rezydenta_zostaje_w_pit11_po_wpisie_nierezydenta(spolka):
     zestawienie = uslugi_ift.zestawienie(cfg, conn, 2026)
     assert zestawienie.ift1r == ()
     assert [w.pit for w in zestawienie.rozbiezne] == [Decimal("288")]
-    assert "policzona jak dla rezydenta" in "\n".join(uslugi_ift.linie_zestawienia(zestawienie))
+    tekst = "\n".join(uslugi_ift.linie_zestawienia(zestawienie))
+    assert "policzona jak dla rezydenta" in tekst
+    assert "ani do ryczałtu" not in tekst
 
 
 def _powolanie(cfg, conn, *, pesel: str) -> int:
