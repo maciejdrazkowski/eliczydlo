@@ -91,15 +91,26 @@ def _dodaj_kategorie_samochodu(kategoria: QComboBox, *, z_nie_osobowym: bool) ->
         kategoria.addItem(_OPIS_NIE_OSOBOWY, "nie_osobowy")
 
 
+def _ukryj_wiersz_formularza(formularz: QFormLayout, *pola: QWidget) -> None:
+    """Chowa etykiety i pola wiersza formularza, którego tor nie przyjmuje: zostają w kodzie, nie w ekranie."""
+    for pole in pola:
+        etykieta = formularz.labelForField(pole)
+        if etykieta is not None:
+            etykieta.hide()
+        pole.hide()
+
+
 class PrzyjmijSrodekDialog(QDialog):
     def __init__(
         self,
         parent: QWidget | None = None,
         *,
         faktury_zakupu: list[tuple[int, str]] | None = None,
+        tor_jdg: bool = True,
     ) -> None:
         """`faktury_zakupu`: (id, opis) faktur zakupu, których kosztem może być
-        ten środek. Listy nie czyta dialog: podaje ją ekran z usługi."""
+        ten środek. Listy nie czyta dialog: podaje ją ekran z usługi. `tor_jdg=False` (spółka na księgach
+        handlowych) ukrywa pola odpisów sprzed programu: usługa ich nie przyjmuje."""
         super().__init__(parent)
         self.setWindowTitle("Przyjęcie środka trwałego do ewidencji")
 
@@ -174,6 +185,8 @@ class PrzyjmijSrodekDialog(QDialog):
         formularz.addRow("", self._placowka)
         formularz.addRow("Odpisy sprzed programu (zł):", self._odpisy_przed)
         formularz.addRow("Ostatni miesiąc objęty tymi odpisami:", self._odpisy_przed_do)
+        if not tor_jdg:
+            _ukryj_wiersz_formularza(formularz, self._odpisy_przed, self._odpisy_przed_do)
         formularz.addRow("Faktura zakupu, z której wynika:", self._faktura)
 
         przyciski = QDialogButtonBox(
@@ -708,6 +721,8 @@ class UzupelnijDaneJpkStDialog(QDialog):
         formularz.addRow("", self._placowka)
         formularz.addRow("Odpisy sprzed programu (zł):", self._odpisy_przed)
         formularz.addRow("Ostatni miesiąc objęty tymi odpisami:", self._odpisy_przed_do)
+        if not tor_jdg:
+            _ukryj_wiersz_formularza(formularz, self._odpisy_przed, self._odpisy_przed_do)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok

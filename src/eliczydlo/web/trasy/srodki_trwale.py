@@ -177,6 +177,8 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
         "pokaz_wyposazenie": not prowadzi_ksiegi_handlowe(kon.cfg),
         # Storno odpisu to tor KPiR. Na księgach handlowych usługa zawsze odmawia, więc formularza nie ma.
         "pokaz_storno": not prowadzi_ksiegi_handlowe(kon.cfg),
+        # Odpisy sprzed programu to pola KPiR. Spółka na księgach handlowych ich nie podaje, bo usługa je odrzuca.
+        "pokaz_odpisy_przed": not prowadzi_ksiegi_handlowe(kon.cfg),
         "podstawa_limitu_samochodu": podstawa_limitu_samochodu(prowadzi_ksiegi_handlowe(kon.cfg)),
         "wyposazenie": [
             {"id": str(w.id), "nazwa": w.nazwa, "data_przyjecia": w.data_przyjecia or "", "cena": str(w.cena_nabycia)}

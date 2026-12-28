@@ -618,7 +618,7 @@ class EkranSrodkiTrwale(QWidget):
 
     def _pokaz_dialog_przyjecia(self, faktury: list[tuple[int, str]]) -> None:
         self._ustaw_zajety(False)
-        dialog = PrzyjmijSrodekDialog(parent=self, faktury_zakupu=faktury)
+        dialog = PrzyjmijSrodekDialog(parent=self, faktury_zakupu=faktury, tor_jdg=not prowadzi_ksiegi_handlowe(self._cfg))
         if dialog.exec() != PrzyjmijSrodekDialog.DialogCode.Accepted:
             return
         if not dialog.nazwa():
