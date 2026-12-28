@@ -1773,6 +1773,7 @@ def test_wplata_z_dolaczonym_potwierdzeniem_da_sie_usunac_a_plik_zostaje_w_rejes
         None,
     )
     assert zdanie is not None and "w rejestrze dokumentów" in zdanie
+    assert "--plik" in zdanie
 
 
 def test_skladka_po_zlozeniu_dra_da_sie_usunac_bo_dra_nie_czyta_wplat(cfg, conn):
