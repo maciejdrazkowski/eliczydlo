@@ -170,35 +170,39 @@ def konsekwencje_zakonczenia(cfg: Konfiguracja, conn: sqlite3.Connection, koniec
     zwua = terminarz_model.przesun_na_dzien_roboczy(termin_wyrejestrowania(koniec, "ZWUA")[0])
     wycena = koniec + timedelta(days=terminarz_model.dni_na_wycene_spisu(koniec))
     pit_termin = terminarz_model.przesun_na_dzien_roboczy(date(koniec.year + 1, 4, 30))
-    zaliczka_zdanie = _zdanie_o_ostatniej_zaliczce(cfg, conn, koniec)
-    zeznanie_zdanie = _zdanie_o_zeznaniu(cfg, conn, koniec, pit_termin)
+    # Zaliczka i zeznanie PIT tylko dla osoby fizycznej; P_33 i informacja o spisie tylko przy VAT, a VAT-Z tylko przy
+    # statusie czynnym albo zwolnionym (podatnik niezarejestrowany nie ma deklaracji, więc nie ma czego wykreślać).
+    vat = podatki_profil.status_vat_biezacy(cfg, conn, koniec) != "niezarejestrowany"
     zdania = [
         f"Spis z natury na dzień {koniec.isoformat()}: remanent końcowy z pozycjami, ich zbiorami i stawkami VAT "
         "(`python -m eliczydlo dzialalnosc spis`).",
         f"ZWUA (wyrejestrowanie z ubezpieczeń) do {zwua.isoformat()}: ostatni dzień tytułu {koniec.isoformat()}.",
         f"Wycena spisu z natury do {wycena.isoformat()}.",
-        zaliczka_zdanie,
-        zeznanie_zdanie,
     ]
-    zdania.append(
-        f"Podatek od spisu z natury wchodzi do P_33 deklaracji VAT za okres obejmujący {koniec.isoformat()} "
-        "(art. 14 ust. 5 ustawy o VAT); za miesiąc to JPK_V7M, za kwartał JPK_V7K."
-    )
-    if koniec.year < ROK_WNIOSEK_CEIDG_ZAMIAST_VAT_Z:
+    if uslugi_kpir.placi_pit_osoby_fizycznej(cfg):
+        zdania.append(_zdanie_o_ostatniej_zaliczce(cfg, conn, koniec))
+        zdania.append(_zdanie_o_zeznaniu(cfg, conn, koniec, pit_termin))
+    if vat:
         zdania.append(
-            "Informacja o spisie (art. 14 ust. 5 zdanie drugie w brzmieniu obowiązującym do 31.12.2026) "
-            "nie jest wytwarzana przez program."
+            f"Podatek od spisu z natury wchodzi do P_33 deklaracji VAT za okres obejmujący {koniec.isoformat()} "
+            "(art. 14 ust. 5 ustawy o VAT); za miesiąc to JPK_V7M, za kwartał JPK_V7K."
         )
-    if koniec.year >= ROK_WNIOSEK_CEIDG_ZAMIAST_VAT_Z:
-        zdania.append(
-            "Wykreślenie z rejestru VAT: od 1.01.2027 wniosek o wykreślenie z CEIDG zastępuje VAT-Z "
-            "(art. 96 ust. 6a i 6b ustawy o VAT, DU/2026/1270); VAT-Z składa się tylko bez takiego wniosku."
-        )
-    else:
-        zdania.append(
-            "Wykreślenie z rejestru VAT: zgłoszenie zaprzestania, VAT-Z (art. 96 ust. 6 ustawy o VAT). "
-            "Ustawa nie podaje terminu, więc program go nie liczy."
-        )
+    if vat:
+        if koniec.year < ROK_WNIOSEK_CEIDG_ZAMIAST_VAT_Z:
+            zdania.append(
+                "Informacja o spisie (art. 14 ust. 5 zdanie drugie w brzmieniu obowiązującym do 31.12.2026) "
+                "nie jest wytwarzana przez program."
+            )
+        if koniec.year >= ROK_WNIOSEK_CEIDG_ZAMIAST_VAT_Z:
+            zdania.append(
+                "Wykreślenie z rejestru VAT: od 1.01.2027 wniosek o wykreślenie z CEIDG zastępuje VAT-Z "
+                "(art. 96 ust. 6a i 6b ustawy o VAT, DU/2026/1270); VAT-Z składa się tylko bez takiego wniosku."
+            )
+        else:
+            zdania.append(
+                "Wykreślenie z rejestru VAT: zgłoszenie zaprzestania, VAT-Z (art. 96 ust. 6 ustawy o VAT). "
+                "Ustawa nie podaje terminu, więc program go nie liczy."
+            )
     return tuple(zdania)
 
 
