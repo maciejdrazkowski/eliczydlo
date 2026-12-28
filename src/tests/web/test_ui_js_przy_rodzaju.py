@@ -53,3 +53,34 @@ def test_pole_przy_rodzaju_zyje_tylko_przy_tym_rodzaju(tmp_path: Path):
     assert po_nkup == [False, False]
     # Powrót do innego rodzaju chowa je znowu, zanim formularz zostanie wysłany.
     assert po_innym == [True, True]
+
+
+_SKRYPT_STATUS = r"""
+const fs=require("fs"),vm=require("vm");const zd={};
+function el(){return{attrs:{},classList:{contains(){return false},add(){},remove(){},toggle(){}},setAttribute(k,v){this.attrs[k]=v},getAttribute(k){return k in this.attrs?this.attrs[k]:null},hasAttribute(k){return k in this.attrs},querySelector(){return null},querySelectorAll(){return []},matches(){return false},parentNode:{},nextElementSibling:null}}
+const formularz=el();const lista=el();lista.name="status_vat";lista.value="zwolniony";lista.form=formularz;
+const pole=el();pole.attrs["data-przy-statusie"]="zwolniony";
+formularz.querySelector=(s)=>s==="select[name=\"status_vat\"]"?lista:null;
+formularz.querySelectorAll=(s)=>s==="[data-przy-statusie]"?[pole]:[];
+formularz.hasAttribute=()=>false;
+const doc={addEventListener(n,f){(zd[n]=zd[n]||[]).push(f)},createElement:el,querySelectorAll:(s)=>s==="form"?[formularz]:[],querySelector:()=>null,getElementById:()=>null,documentElement:el(),body:el()};
+const w={matchMedia:()=>({matches:true,addEventListener(){}}),addEventListener(){}};
+vm.runInNewContext(fs.readFileSync(process.argv[2],"utf8"),{document:doc,window:w,location:{hash:""},history:{},setTimeout,crypto:{},navigator:{},localStorage:{getItem(){return null}},console});
+// Stan pola z data-przy-statusie: true = wyłączone (nie idzie w żądaniu).
+function zmienStatus(wartosc){lista.value=wartosc;zd["change"].forEach(f=>f({target:lista}));return pole.disabled;}
+console.log(JSON.stringify([zmienStatus("zwolniony"),zmienStatus("czynny"),zmienStatus("")]));
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="test wymaga Node.js")
+def test_pole_przy_statusie_z_lista_zyje_przy_wybranym_statusie(tmp_path: Path):
+    """Na stronie „zaplanuj” i „popraw” status VAT to lista select, nie radio. Pole zwolnienia z art. 113 ma być
+    aktywne przy „zwolniony”, zablokowane przy „czynny”, a przy „bez zmian” (pusta wartość) wszystkie aktywne.
+    Ręcznie: false, true, false."""
+    skrypt = tmp_path / "ui_przy_statusie.js"
+    skrypt.write_text(_SKRYPT_STATUS, encoding="utf-8")
+    bieg = subprocess.run(
+        ["node", str(skrypt), str(_UI_JS)],
+        capture_output=True, text=True, encoding="utf-8", check=True, timeout=60,
+    )
+    assert json.loads(bieg.stdout) == [False, True, False]
