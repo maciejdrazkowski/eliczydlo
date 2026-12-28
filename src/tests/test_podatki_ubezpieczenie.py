@@ -1579,3 +1579,63 @@ def test_popraw_osobe_odmawia_pustego_imienia_i_nie_zmienia_danych(tmp_path, con
         ub.popraw_osobe(conn, ubezpieczony_id=uid, imie="   ", nazwisko="Testowy")
     osoba = next(o for o in ub.lista_ubezpieczonych(conn) if o.id == uid)
     assert (osoba.imie, osoba.nazwisko) == ("Jan", "Testowy")
+
+
+def test_popraw_podstawe_etatu_za_rozliczony_miesiac_wymaga_potwierdzenia(tmp_path, conn):
+    """Okno podstawy z etatu od 2026-01 z kwotą 4950,00 zł; wpłata składek za styczeń 2026 rozlicza miesiąc.
+    Poprawka kwoty na 5000,00 zł zmienia rozliczony miesiąc, więc bez potwierdzenia odmawia i kwota zostaje 4950,00 zł.
+    Z potwierdzeniem kwota idzie na 5000,00 zł. Rachunku składek nie ma: kwota okna nie wchodzi do wpłaty."""
+    uid = _osoba(conn)
+    wynik = ub.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=uid, miesiac_od="2026-01", miesiac_do=None, kwota=Decimal("4950.00")
+    )
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 2, 10),
+        okres="2026-01",
+        kwota=Decimal("1000.00"),
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.popraw_podstawe_etatu(conn, okno_id=wynik.id, kwota=Decimal("5000.00"))
+    assert blad.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
+    assert [w.kwota for w in ub.lista_podstaw_etatu(conn, uid)] == [Decimal("4950.00")]
+
+    ub.popraw_podstawe_etatu(conn, okno_id=wynik.id, kwota=Decimal("5000.00"), potwierdzam_korekte_dra=True)
+    assert [w.kwota for w in ub.lista_podstaw_etatu(conn, uid)] == [Decimal("5000.00")]
+
+
+def test_usun_podstawe_etatu_bez_rozliczonych_miesiecy_przechodzi(tmp_path, conn):
+    """Okno podstawy z etatu od 2026-07 bez wpłat i DRA: usunięcie przechodzi bez potwierdzenia i nic nie zostaje."""
+    uid = _osoba(conn)
+    wynik = ub.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=uid, miesiac_od="2026-07", miesiac_do=None, kwota=Decimal("4950.00")
+    )
+
+    ub.usun_podstawe_etatu(conn, okno_id=wynik.id)
+    assert ub.lista_podstaw_etatu(conn, uid) == ()
+
+
+def test_usun_podstawe_etatu_za_rozliczony_miesiac_wymaga_potwierdzenia(tmp_path, conn):
+    """Okno od 2026-01 z wpłatą za styczeń 2026: usunięcie zmienia rozliczony miesiąc. Bez potwierdzenia odmawia, okno
+    zostaje; z potwierdzeniem znika."""
+    uid = _osoba(conn)
+    wynik = ub.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=uid, miesiac_od="2026-01", miesiac_do=None, kwota=Decimal("4950.00")
+    )
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 2, 10),
+        okres="2026-01",
+        kwota=Decimal("1000.00"),
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.usun_podstawe_etatu(conn, okno_id=wynik.id)
+    assert blad.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
+    assert len(ub.lista_podstaw_etatu(conn, uid)) == 1
+
+    ub.usun_podstawe_etatu(conn, okno_id=wynik.id, potwierdzam_korekte_dra=True)
+    assert ub.lista_podstaw_etatu(conn, uid) == ()
