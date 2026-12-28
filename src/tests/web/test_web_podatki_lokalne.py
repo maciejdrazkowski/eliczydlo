@@ -6,6 +6,8 @@ a nie sam kod odpowiedzi. Odmowa nie zostawia wiersza.
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from tests.web.dane_ekranow import liczba
@@ -13,6 +15,8 @@ from tests.web.mapa_pokrycia import pokrywa_mutacje
 
 TOKEN = "tokenTestowyPodatkiLokalne01"
 OPERACJA = "podatek_lokalny.zapisz_decyzje"
+OPERACJA_KONIEC = "podatek_lokalny.koniec_zapisany"
+OPERACJA_COFNIJ = "podatek_lokalny.koniec_cofniety"
 
 
 def _zapisz(klient, csrf: str, *, raty: str, rok: str = "2027"):
@@ -68,3 +72,50 @@ def test_odmowa_bez_dodatniej_kwoty_nie_zostawia_wiersza(klient, csrf_sesji, baz
 
     assert "musi być dodatnia" in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM podatek_lokalny_rata") == przed
+
+
+def _koniec(klient, csrf: str, *, token: str = "tokenTestowyKoniecPodatku01"):
+    return klient.post(
+        "/podatki-lokalne/koniec",
+        data={"csrf": csrf, "token_operacji": token, "rok": "2027", "podatek": "nieruchomosci"},
+    )
+
+
+def _cofnij(klient, csrf: str, *, token: str = "tokenTestowyCofnijKoniec01"):
+    return klient.post(
+        "/podatki-lokalne/cofnij-koniec",
+        data={"csrf": csrf, "token_operacji": token, "podatek": "nieruchomosci"},
+    )
+
+
+@pokrywa_mutacje("zapisz_koniec_podatku_lokalnego")
+def test_zapis_konca_obowiazku_zostawia_wiersz_i_wpis_w_dzienniku(klient, csrf_sesji, baza_ksiegowa):
+    """Ustanie od 2027 dla nieruchomości: jeden wiersz w `podatek_lokalny_koniec` i jeden wpis `koniec_zapisany`.
+    Bez trasy `/podatki-lokalne/koniec` odpowiedź nie zapisuje ani wiersza, ani wpisu."""
+    przed = liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ?", OPERACJA_KONIEC)
+
+    odp = _koniec(klient, csrf_sesji)
+
+    assert odp.status_code == 200
+    assert "Zapisano: podatek od nieruchomości bez obowiązku od 2027 r." in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM podatek_lokalny_koniec WHERE od_roku = 2027") == 1
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ?", OPERACJA_KONIEC) == przed + 1
+
+
+@pokrywa_mutacje("cofnij_koniec_podatku_lokalnego")
+def test_cofniecie_konca_obowiazku_kasuje_wiersz_i_zostawia_wpis(klient, csrf_sesji, baza_ksiegowa):
+    """Po zapisie ustania od 2027 cofnięcie kasuje wiersz, a wpis `koniec_cofniety` niesie poprzedni rok w `dane_przed`.
+    Liczone ręcznie: zapis za 2027, po cofnięciu zero wierszy."""
+    _koniec(klient, csrf_sesji)
+    przed = liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ?", OPERACJA_COFNIJ)
+
+    odp = _cofnij(klient, csrf_sesji)
+
+    assert odp.status_code == 200
+    assert "Cofnięto: podatek od nieruchomości znowu pilnowany od 2027 r." in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM podatek_lokalny_koniec") == 0
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ?", OPERACJA_COFNIJ) == przed + 1
+    dane_przed = baza_ksiegowa.execute(
+        "SELECT dane_przed FROM dziennik_zdarzen WHERE operacja = ? ORDER BY id DESC LIMIT 1", (OPERACJA_COFNIJ,)
+    ).fetchone()[0]
+    assert json.loads(dane_przed) == {"podatek": "nieruchomosci", "od_roku": 2027}

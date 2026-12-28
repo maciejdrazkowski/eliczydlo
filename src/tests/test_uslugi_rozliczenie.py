@@ -323,7 +323,11 @@ def test_pominieta_faktura_zakupu_z_bledem_xsd_nie_blokuje_kontroli_miesiaca(con
     """Faktura zakupu z błędem XSD, którą właściciel pominął („nie księguję”), nie wisi już w kwarantannie: kontrola
     miesiąca 2026-08 zamyka się bez odmowy i zostawia wpis `kontrola_miesiaca.zakonczona`. Przed poprawką ta sama faktura
     daje `rozliczenie.kontrola_niegotowa`, bo `_problemy_kontrola` liczy ją jako kwarantannę mimo pominięcia."""
-    cfg = Konfiguracja(katalog_glowny=tmp_path, dane_surowe=dict(_cfg().dane_surowe))
+    # Pominięcie zapisuje indeks `dane/eksport/faktury-zakup.csv`, więc konfiguracja potrzebuje `[sciezki] eksport`.
+    dane = dict(_cfg().dane_surowe)
+    dane["sciezki"] = {"eksport": "dane/eksport"}
+    (tmp_path / "dane" / "eksport").mkdir(parents=True)
+    cfg = Konfiguracja(katalog_glowny=tmp_path, dane_surowe=dane)
     _dodaj_fakture_zakupu(conn, numer="FZ/POM/1", data_wystawienia="2026-08-10", status_xsd="blad")
     faktura_id = conn.execute("SELECT id FROM faktura_zakupu WHERE numer_faktury = ?", ("FZ/POM/1",)).fetchone()[0]
     uslugi_ksef.pomin_fakture_zakupu(cfg, conn, faktura_id, powod="test", kontekst=kontekst_testowy())

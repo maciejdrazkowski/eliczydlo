@@ -1239,3 +1239,15 @@ def test_pola_sytuacji_przechodza_przez_kodek():
     odtworzony = _wokol(widok)
     assert odtworzony == widok
     assert odtworzony.sygnal_brak is True
+
+
+def test_koniec_obowiazku_podatku_lokalnego_przechodzi_przez_kodek():
+    """Wynik zapisu i cofnięcia końca obowiązku (`KoniecObowiazku`) jedzie łączem: po zakodowaniu i odtworzeniu
+    jest równy oryginałowi. Bez wpisu w `_DANE` kodek odmawia, więc okno i strona dostają błąd zamiast wyniku."""
+    from eliczydlo.uslugi import podatki_lokalne as uslugi_pl
+
+    koniec = uslugi_pl.KoniecObowiazku(podatek="nieruchomosci", od_roku=2027)
+
+    assert "eliczydlo.uslugi.podatki_lokalne:KoniecObowiazku" in kodek._DANE
+    assert _wokol(koniec) == koniec
+    assert _wokol(koniec).od_roku == 2027
