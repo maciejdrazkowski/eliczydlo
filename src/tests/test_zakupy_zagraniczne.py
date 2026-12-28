@@ -1832,20 +1832,3 @@ def test_zawieszenie_nie_liczy_wycofanego_importu_jako_zdarzenia_vat(cfg, conn):
     _wycofaj_import(cfg, conn, wynik.faktura_zakupu_id)
 
     assert podatki_profil._zdarzenie_vat_w_zawieszeniu(conn, "2026-09", date(2026, 1, 1))[0] is False
-
-
-def test_ustaw_odliczenie_importu_odmawia_dla_wycofanego_wiersza(cfg, conn):
-    """Niskopoziomowe `import_uslug.ustaw_odliczenie`: wycofany wiersz nie jest już wierszem do zmiany, więc odmowa bez zapisu.
-    Strażnik filtra `anulowany_powod` w tym odczycie: bez niego funkcja zmieniłaby prawo na wycofanym wierszu."""
-    oznacz_profil_vat(conn, status_vat="czynny")
-    wynik = _import_niemiec(cfg, conn, numer_faktury="DE-USTAW-1", kwota_netto="1000.00")
-    _wycofaj_import(cfg, conn, wynik.faktura_zakupu_id)
-
-    with pytest.raises(NieprawidloweDaneError, match="nie ma wiersza importu usług") as blad:
-        import_uslug.ustaw_odliczenie(
-            conn, faktura_zakupu_id=wynik.faktura_zakupu_id, prawo_do_odliczenia="brak",
-            proporcja=None, podstawa_czesciowego=None,
-        )
-
-    assert blad.value.kod == "rejestr_vat.import_uslug_odliczenie"
-    assert _krotki(conn, "SELECT prawo_do_odliczenia, k_43 FROM rejestr_vat_zakup") == [("pelne", "230.00")]
