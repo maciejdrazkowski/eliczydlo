@@ -784,7 +784,7 @@ def zaksieguj_fakture_zakupu(
         if not poza_ksef and korekta and row["waluta"] != "PLN":
             from eliczydlo.rejestr_vat import model as rv_model
 
-            oryginal = rv_model.oryginal_korekty_waluty(conn, faktury_zakupu_id)
+            oryginal = rv_model.oryginal_korekty_waluty(conn, faktura_zakupu_id)
             if oryginal is not None:
                 kurs_oryginalu = _kurs_oryginalu_korekty(conn, oryginal)
         # Nieodliczony VAT spoza KSeF to VAT importu usług (art. 23 ust. 1 pkt 43 lit. a ustawy
