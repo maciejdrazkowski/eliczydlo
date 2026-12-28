@@ -775,6 +775,66 @@ def test_dwie_wysylki_programu_tego_samego_dnia_daja_nadplate_z_pozniejszej(conn
     assert pozycja.kwota == Decimal("1200")
 
 
+def _nadplata_2026_12_1200(conn) -> None:
+    # Korekta z P_51 800,00 zł (ręczny wpis) i wpłata 2000,00 zł: nadpłata 2000,00 − 800,00 = 1200,00 zł.
+    _zloz_jpk(conn, "2026-12", "2027-02-10", kwota="800,00")
+    _wplata_vat(conn, "2000", okres="2026-12")
+
+
+def test_zwrot_ponad_nadplate_odmawia_bez_wiersza(conn, kontekst):
+    """Nadpłata 1200,00 zł, zwrot 1300,00 zł ją przekracza: odmowa z kodem, bez wiersza zwrotu i bez wpisu
+    w dzienniku. Przed poprawką `odnotuj_zwrot` nie istnieje (AttributeError)."""
+    _nadplata_2026_12_1200(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        nadplaty.odnotuj_zwrot(
+            conn, kontekst, rodzaj="JPK_V7M", okres="2026-12", data=date(2027, 3, 2),
+            kwota=Decimal("1300"), sposob="zwrot",
+        )
+
+    assert blad.value.kod == "nadplaty.zwrot_ponad_nadplate"
+    assert conn.execute("SELECT COUNT(*) FROM nadplata_zwrot").fetchone()[0] == 0
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'nadplata_zwrot_odnotowany'"
+    ).fetchone()[0] == 0
+
+
+def test_zwrot_zaliczeniem_mowi_ze_wplate_na_inne_zobowiazanie_dopisuje_sie_osobno(conn, kontekst):
+    """Zaliczenie nadpłaty na inne zobowiązanie nie tworzy samo wpłaty: komunikat każe dopisać ją osobno.
+    Przed poprawką funkcja nie istnieje (AttributeError)."""
+    _nadplata_2026_12_1200(conn)
+
+    komunikat = nadplaty.odnotuj_zwrot(
+        conn, kontekst, rodzaj="JPK_V7M", okres="2026-12", data=date(2027, 3, 2),
+        kwota=Decimal("200"), sposob="zaliczenie",
+    )
+
+    assert komunikat == "Wpłatę na zobowiązanie docelowe dopisz osobno w rejestrze wpłat."
+    (zwrot,) = nadplaty.lista_zwrotow(conn)
+    assert (zwrot.sposob, zwrot.kwota) == ("zaliczenie", Decimal("200"))
+
+
+def test_usuniecie_zwrotu_przywraca_nadplate_i_zostawia_slad(conn, kontekst):
+    """Zwrot 500,00 zł od nadpłaty 1200,00 zł: po usunięciu zwrotu nadpłata wraca do 1200,00 zł, a lista jest pusta.
+    Dziennik ma dwa wpisy: odnotowanie i usunięcie. Przed poprawką funkcja nie istnieje (AttributeError)."""
+    _nadplata_2026_12_1200(conn)
+    nadplaty.odnotuj_zwrot(
+        conn, kontekst, rodzaj="JPK_V7M", okres="2026-12", data=date(2027, 3, 2),
+        kwota=Decimal("500"), sposob="zwrot",
+    )
+    (zwrot,) = nadplaty.lista_zwrotow(conn)
+    assert nadplaty.pozycje(conn)[0].kwota == Decimal("700")
+
+    nadplaty.usun_zwrot(conn, kontekst, id_zwrotu=zwrot.id)
+
+    (pozycja,) = nadplaty.pozycje(conn)
+    assert pozycja.kwota == Decimal("1200")
+    assert nadplaty.lista_zwrotow(conn) == []
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja IN ('nadplata_zwrot_odnotowany', 'nadplata_zwrot_usuniety')"
+    ).fetchone()[0] == 2
+
+
 def test_korekta_z_godzina_bez_kwoty_bierze_kwote_z_wpisu_z_tego_samego_dnia(conn):
     # Korekta 10.02.2027 wysłana programem ma godzinę i brak P_51. Ręczny wpis z samym dniem niesie 800 zł.
     # To ten sam dzień, więc ten sam dokument. Wpłacono 2000 zł: nadpłata 2000 − 800 = 1200 zł. Korekta 10.02.2027
