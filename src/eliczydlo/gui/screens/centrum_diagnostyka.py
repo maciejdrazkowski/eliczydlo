@@ -278,6 +278,9 @@ class EkranCentrumDiagnostyka(QWidget):
             self._pokaz_stan(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ZALEGLE:
             self._ustaw_zajety(False)
+            if not isinstance(wynik, tuple) or len(wynik) != 2:
+                self._wynik_zalegle.setText("Nie udało się odczytać wyniku zapisu zaległych plików.")
+                return
             zapisane, bledy = wynik
             linie = [f"Zapisano: {sciezka}." for sciezka in zapisane] or ["Nie ma plików czekających na zapis."]
             linie += [f"Nie udało się zapisać: {blad}" for blad in bledy]
