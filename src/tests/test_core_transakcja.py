@@ -8,11 +8,13 @@ w środku bloku kasuje savepoint.
 from __future__ import annotations
 
 import sqlite3
+from pathlib import Path
 
 import pytest
 
 from eliczydlo.bledy import BazaError
 from eliczydlo.core import db
+from eliczydlo.core.plik_wyniku import PlikWynikuError
 from eliczydlo.core.transakcja import (
 
     aktywna,
@@ -361,3 +363,53 @@ def test_dwa_polaczenia_maja_niezalezne_liczniki(tmp_path):
     with transakcja(a):
         assert glebokosc(a) == 1
         assert glebokosc(b) == 0
+
+
+def test_blad_akcji_po_commicie_nie_gubi_pozostalych(conn):
+    """Akcja po commicie, która padnie (np. zapis pliku), nie zabiera następnych.
+
+    Na starej pętli pierwszy wyjątek przerywał ją: kolejka była już zdjęta, więc drugi plik nie wychodził na dysk."""
+    zapisane: list[int] = []
+
+    def pada() -> None:
+        raise OSError("dysk pełny")
+
+    with pytest.raises(OSError):
+        with transakcja(conn):
+            conn.execute("INSERT INTO t VALUES (1)")
+            po_zatwierdzeniu(conn, pada)
+            po_zatwierdzeniu(conn, lambda: zapisane.append(2))
+    assert _ile(conn) == 1
+    assert zapisane == [2]
+
+
+def test_po_commicie_pierwszenstwo_ma_blad_inny_niz_zaleglego_zapisu(conn):
+    """Wyjątek inny niż `PlikWynikuError` idzie na wierzch, bo zaległy zapis ma swoją drogę (`plik ponow`).
+    Pozostałe błędy trafiają do notatek wyjątku, a następne akcje dalej się wykonują."""
+    zapisane: list[int] = []
+
+    def zalegly() -> None:
+        raise PlikWynikuError(wpis_id=7, sciezka=Path("UPO.xml"), przyczyna="zablokowany")
+
+    def inny() -> None:
+        raise OSError("dysk pełny")
+
+    with pytest.raises(OSError) as blad:
+        with transakcja(conn):
+            po_zatwierdzeniu(conn, zalegly)
+            po_zatwierdzeniu(conn, inny)
+            po_zatwierdzeniu(conn, lambda: zapisane.append(3))
+    assert zapisane == [3]
+    assert len(blad.value.__notes__) == 1
+    assert "PlikWynikuError" in blad.value.__notes__[0]
+
+
+def test_po_commicie_sam_zalegly_zapis_podnosi_pierwszy_blad(conn):
+    def zalegly(numer: int) -> None:
+        raise PlikWynikuError(wpis_id=numer, sciezka=Path(f"{numer}.xml"), przyczyna="zablokowany")
+
+    with pytest.raises(PlikWynikuError) as blad:
+        with transakcja(conn):
+            po_zatwierdzeniu(conn, lambda: zalegly(1))
+            po_zatwierdzeniu(conn, lambda: zalegly(2))
+    assert blad.value.wpis_id == 1
