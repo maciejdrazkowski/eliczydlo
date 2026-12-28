@@ -358,7 +358,8 @@ def _zdanie_niesprawdzonej(
         f"{warunek}Nie sprawdzono rachunku na dzień {dzien.isoformat()}, sprawdź: "
         f"kontrahenci sprawdz-rachunek --nip {nip} --rachunek {p.rachunek} --data {dzien.isoformat()}. "
         f"Gdyby rachunku w tym dniu nie było w wykazie, termin ZAW-NR upływa {termin.isoformat()}, "
-        "a dostawca odpowiada solidarnie za podatek (art. 117ba § 1 Ordynacji podatkowej)."
+        "a bez zawiadomienia w tym terminie odpowiadasz jako nabywca solidarnie z dostawcą za jego zaległość "
+        "w VAT z tej transakcji (art. 117ba § 1 Ordynacji podatkowej)."
     )
     if przed_zmiana and koszt:
         tekst += (
