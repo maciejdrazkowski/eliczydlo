@@ -67,24 +67,32 @@ def _sprawdz_brak_wplaty_na_wyciagu(
     # liczyłaby ją drugi raz. Przydział znaczy kwotę w groszach, więc porównujemy ją z kwotą zapłaty w groszach."""
     # `zatwierdz_dopasowanie` ustawia pojedynczą fakturę w `wyciag_pozycja.faktura_*_id`, a rozdział wpłaty zapisuje
     # przydziały w tabelach `wyciag_pozycja_przypisanie*`. Sprawdzamy oba miejsca.
+    # Przydział to kwota w groszach (`kwota_grosze`) z części wpłaty, więc porównanie idzie kwotą przydziału, nie
+    # całego przelewu: przelew 1500 zł rozdzielony na 500 zł i 1000 zł daje przydział 500 zł dla pierwszej faktury.
+    # Obie kwoty idą w groszach jako liczby całkowite, żeby porównanie nie zależało od zaokrągleń typu REAL.
+    grosze = int(kwota.scaleb(2))
     if sprzedaz:
         przypisane = conn.execute(
-            "SELECT id, kwota FROM wyciag_pozycja WHERE faktura_sprzedazy_id = ? AND data_waluty = ? "
-            "UNION "
-            "SELECT w.id, w.kwota FROM wyciag_pozycja w JOIN wyciag_pozycja_przypisanie p ON p.pozycja_id = w.id "
+            "SELECT id, CAST(ROUND(ABS(CAST(kwota AS REAL)) * 100) AS INTEGER) FROM wyciag_pozycja "
+            "WHERE faktura_sprzedazy_id = ? AND data_waluty = ? "
+            "UNION ALL "
+            "SELECT p.pozycja_id, p.kwota_grosze FROM wyciag_pozycja_przypisanie p "
+            "JOIN wyciag_pozycja w ON w.id = p.pozycja_id "
             "WHERE p.faktura_sprzedazy_id = ? AND w.data_waluty = ?",
             (faktura_id, data_zaplaty.isoformat(), faktura_id, data_zaplaty.isoformat()),
         ).fetchall()
     else:
         przypisane = conn.execute(
-            "SELECT id, kwota FROM wyciag_pozycja WHERE faktura_zakupu_id = ? AND data_waluty = ? "
-            "UNION "
-            "SELECT w.id, w.kwota FROM wyciag_pozycja w JOIN wyciag_pozycja_przypisanie_zakup p ON p.pozycja_id = w.id "
+            "SELECT id, CAST(ROUND(ABS(CAST(kwota AS REAL)) * 100) AS INTEGER) FROM wyciag_pozycja "
+            "WHERE faktura_zakupu_id = ? AND data_waluty = ? "
+            "UNION ALL "
+            "SELECT p.pozycja_id, p.kwota_grosze FROM wyciag_pozycja_przypisanie_zakup p "
+            "JOIN wyciag_pozycja w ON w.id = p.pozycja_id "
             "WHERE p.faktura_zakupu_id = ? AND w.data_waluty = ?",
             (faktura_id, data_zaplaty.isoformat(), faktura_id, data_zaplaty.isoformat()),
         ).fetchall()
-    for pozycja_id, kwota_wyciagu in przypisane:
-        if abs(Decimal(kwota_wyciagu)) == kwota:
+    for pozycja_id, kwota_wpisu_grosze in przypisane:
+        if kwota_wpisu_grosze == grosze:
             raise NieprawidloweDaneError(
                 f"Pozycja wyciągu nr {pozycja_id} o kwocie {kwota} zł z dnia {data_zaplaty.isoformat()} jest już "
                 "przypisana do tej faktury. To ta sama wpłata: nie wpisuj jej ręcznie, bo JPK liczyłby ją dwa razy.",
