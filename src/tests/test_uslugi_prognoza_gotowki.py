@@ -382,6 +382,46 @@ def test_kwoty_z_platnosci_miesiaca_szacunek_dla_miesiaca_otwartego(tmp_path, co
     assert dane.okno_90.prognoza == Decimal("-987.62")
 
 
+def _wplata_vat(okres: str, kwota: Decimal) -> uslugi_prognoza.WplataPrognozy:
+    return uslugi_prognoza.WplataPrognozy(
+        nazwa="VAT",
+        okres=okres,
+        termin=date(2026, 12, 20),
+        okno="30",
+        kwota=kwota,
+        zaplacono=None,
+        pozostalo=kwota,
+        szacunek=False,
+        status="do zapłaty",
+        odbiorca="",
+        rachunek="",
+        tytul_przelewu="",
+    )
+
+
+def test_miniony_miesiac_otwarty_bierze_wieksza_z_wyliczonej_i_szacunku(tmp_path, conn, monkeypatch):
+    """Listopad 2026 minął i nadal jest otwarty: VAT wyliczony z dokumentów to 12 000,00 zł, a szacunek z października
+    (zamkniętego) to 2 000,00 zł. Większa z obu to wyliczona, więc pozycja listopada ma 12 000,00 zł, nie jest szacunkiem,
+    a prognoza wymienia niezamknięty miesiąc. Przed poprawką szacunek 2 000,00 zł zastępował wyliczoną kwotę."""
+    kwoty = {"2026-11": Decimal("12000.00"), "2026-10": Decimal("2000.00")}
+
+    def wplaty_miesiaca(cfg_, conn_, okres, na_dzien, tryb):
+        if okres not in kwoty:
+            return (), (), ""
+        return (_wplata_vat(okres, kwoty[okres]),), (), ""
+
+    monkeypatch.setattr(uslugi_prognoza, "_wplaty_miesiaca", wplaty_miesiaca)
+    monkeypatch.setattr(
+        uslugi_prognoza, "_zamknietosc_okresu", lambda cfg_, conn_, okres: okres == "2026-10"
+    )
+
+    dane = uslugi_prognoza.prognoza_gotowki(_cfg(tmp_path), conn, dzisiaj=_NA_DZIEN)
+
+    vat_listopad = [w for w in dane.wplaty if w.nazwa == "VAT" and w.okres == "2026-11"]
+    assert [(w.kwota, w.szacunek) for w in vat_listopad] == [(Decimal("12000.00"), False)]
+    assert "Wpłaty za 2026-11: miesiąc 2026-11 niezamknięty" in dane.uwagi
+
+
 def test_bez_profilu_config_czynny_metoda_nieznana_w_uwagach(tmp_path, conn):
     """Config „czynny", profilów brak: VAT dotyczy z configu, ale metody z
     profilu wybrać się nie da, więc okres trafia do `nie_sprawdzono` i do
