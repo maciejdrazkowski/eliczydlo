@@ -15807,7 +15807,7 @@ def _polecenie_backup_integralnosc(args: argparse.Namespace) -> int:
         )
     finally:
         conn.close()
-    print(f"Integralność bazy: {wynik}")
+    print(uslugi_backup.opis_integralnosci(wynik))
     return 0 if wynik == "ok" else 1
 
 

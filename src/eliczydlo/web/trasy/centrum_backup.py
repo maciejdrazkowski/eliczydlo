@@ -27,6 +27,7 @@ from fastapi.responses import Response
 from eliczydlo.bledy import BackupError, KolejkaError
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import kolejka
+from eliczydlo.uslugi.backup import opis_integralnosci
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import potwierdz, uruchom
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
@@ -124,7 +125,7 @@ def utworz_kopie(request: Request, token_operacji: str = Form("")) -> Response:
 def sprawdz_integralnosc(request: Request, token_operacji: str = Form("")) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         wynik = polecenia.sprawdz_integralnosc_bazy(kon.cfg, kon.conn, kontekst=kon.kontekst("strona: integralność bazy"))
-        return f"Wynik PRAGMA integrity_check: {wynik}"
+        return opis_integralnosci(wynik)
 
     # Bez zwolnienia tokenu: formularz nie ma pól, więc poprawionych danych z tym tokenem nie ma. Odmowa zostaje
     # wynikiem tokenu, a ponowne sprawdzenie idzie z nowym tokenem strony.

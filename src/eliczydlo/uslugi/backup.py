@@ -579,7 +579,7 @@ def sprawdz_integralnosc(
     to lista znalezionych uszkodzeń (SQLite), po wierszu."""
     _ = cfg  # sygnatura jak w pozostałych akcjach ekranu; integrity_check czyta `conn`
     with operacja(conn, kontekst):
-        wynik = str(conn.execute("PRAGMA integrity_check").fetchone()[0])
+        wynik = "\n".join(str(w[0]) for w in conn.execute("PRAGMA integrity_check").fetchall())
         with transakcja(conn):
             # `wynik` w dzienniku to `ok` albo `blad`; tekst PRAGMA idzie osobnym polem, żeby było widać, co wykazało.
             dziennik.zapisz(
@@ -589,6 +589,17 @@ def sprawdz_integralnosc(
                 dane_po={"wynik": "ok" if wynik == "ok" else "blad", "szczegol": wynik},
             )
         return wynik
+
+
+def opis_integralnosci(wynik: str) -> str:
+    """Tekst dla okna, strony i konsoli: zdrowa baza albo lista usterek z instrukcją odtworzenia."""
+    if wynik == "ok":
+        return "Baza jest zdrowa: PRAGMA integrity_check nie znalazł usterek."
+    return (
+        "PRAGMA integrity_check znalazł usterki w bazie:\n"
+        f"{wynik}\n"
+        "Nie zapisuj dalej, odtwórz z kopii sprzed uszkodzenia."
+    )
 
 
 def _zrzut_probny(cfg: Konfiguracja) -> Path:
