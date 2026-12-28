@@ -10,7 +10,9 @@ from pathlib import Path
 import pytest
 import xmlschema
 
+from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE
 from eliczydlo.core.xsd import WalidatorXSD
+from tests.test_import_historii_fa3 import faktura_xml
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -78,16 +80,21 @@ def test_dwa_walidatory_tej_samej_schemy_buduja_ja_raz(tmp_path, monkeypatch):
     assert len(budowy) == 1
 
 
-def test_wspolna_schema_daje_te_same_wyniki_z_wielu_watkow(tmp_path):
-    """Pamięć podręczna schemy jest współdzielona przez wątki; każdy wątek ma dostać ten sam wynik walidacji."""
-    sciezka = tmp_path / "test_schema.xsd"
-    shutil.copyfile(FIXTURES / "test_schema.xsd", sciezka)
+def test_wspolna_schema_fa3_w_wielu_watkach_to_jeden_obiekt_i_te_same_wyniki():
+    """Walidatory FA(3) z wielu wątków dzielą jeden obiekt schemy i dają ten sam wynik na poprawnym i zepsutym dokumencie."""
+    sciezka = SCHEMATY_XSD_DOMYSLNE / "schemat_FA(3)_v1-0E.xsd"
+    xml_poprawny = faktura_xml("FV/2025/1")
+    xml_zepsuty = b'<Faktura xmlns="urn:cos:innego"><Zle/></Faktura>'
+    # Pierwsza budowa w wątku głównym: późniejsze wywołania trafiają w pamięć podręczną, więc równoległa budowa nie tworzy drugiej kopii.
+    WalidatorXSD(sciezka)
 
-    def sprawdz(_: int) -> tuple[bool, bool]:
+    def sprawdz(_: int) -> tuple[object, bool, bool]:
         walidator = WalidatorXSD(sciezka)
-        return walidator.waliduj(XML_POPRAWNY).ok, walidator.waliduj(XML_ZEPSUTY).ok
+        return walidator._schema, walidator.waliduj(xml_poprawny).ok, walidator.waliduj(xml_zepsuty).ok
 
     with ThreadPoolExecutor(max_workers=8) as pula:
-        wyniki = set(pula.map(sprawdz, range(200)))
+        wyniki = list(pula.map(sprawdz, range(16)))
 
-    assert wyniki == {(True, False)}
+    pierwsza = wyniki[0][0]
+    assert all(schemat is pierwsza for schemat, _, _ in wyniki)
+    assert {(poprawny, zepsuty) for _, poprawny, zepsuty in wyniki} == {(True, False)}
