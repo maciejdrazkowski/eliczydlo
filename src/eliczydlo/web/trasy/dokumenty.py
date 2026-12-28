@@ -33,6 +33,7 @@ from eliczydlo.web import operacje
 from eliczydlo.web.akcje import Wynik, uruchom
 from eliczydlo.web.ekrany import LIMIT_MT940, Ekran, KontekstEkranu, otworz, sprawdz_potwierdzenie, strona_ekranu
 from eliczydlo.web.formaty import ODMOWY_DOMENOWE, kwota_encji, opis_odmowy
+from eliczydlo.web.okres_miesiaca import odczyt_lub_odmowa
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
 from eliczydlo.web.strony import SZABLONY
 from eliczydlo.web.wgrywanie import wczytaj_plik
@@ -109,9 +110,11 @@ def fraza_duplikatu(a_id: int, b_id: int) -> str:
 @router.get("/dokumenty")
 def dokumenty(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
-        okres = okres_z_napisu(request.query_params.get("okres"), kon.teraz.strftime("%Y-%m"))
+        okres = kon.okres
         kontekst = kon.kontekst("dokumenty")
-        stan = polecenia.pobierz_stan_rozliczenia_miesiaca(kon.cfg, kon.conn, okres, kontekst=kontekst)
+        stan, odmowa_stanu = odczyt_lub_odmowa(
+            lambda: polecenia.pobierz_stan_rozliczenia_miesiaca(kon.cfg, kon.conn, okres, kontekst=kontekst)
+        )
         lezace = polecenia.pobierz_dokumenty_lezace(kon.cfg, kon.conn, kontekst=kontekst)
         duplikaty = polecenia.pobierz_nierozstrzygniete_duplikaty_okresu(
             kon.cfg, kon.conn, okres, kontekst=kontekst
@@ -123,12 +126,13 @@ def dokumenty(request: Request) -> Response:
                 "opis": p.opis,
                 "dzialanie": f"{p.etykieta_akcji} ({p.cel_nawigacji})",
             }
-            for p in stan.kroki[0].problemy
+            for p in (stan.kroki[0].problemy if stan is not None else ())
         ]
         widok_stanu = {
-            "okres": stan.okres,
+            "okres": okres,
             "problemy": problemy,
             "liczba_problemow": str(len(problemy)),
+            "odmowa": odmowa_stanu,
         }
         wiersze_lezace = [widok_lezacego(d) for d in lezace]
         pary = [widok_pary(a, b) for a, b in duplikaty]

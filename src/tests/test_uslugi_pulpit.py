@@ -104,13 +104,16 @@ def test_nowy_podmiot_tylko_bez_zapisow_w_kazdym_roku(conn):
     assert uslugi_pulpit.dane_pulpitu(_cfg(), conn, 2027, dzisiaj=date(2027, 1, 2)).nowy_podmiot is False
 
 
-def test_dane_pulpitu_rok_inny_niz_dzisiaj_brak_luk(conn):
+def test_dane_pulpitu_rok_zakonczony_liczy_luki_rok_przyszly_nie(conn):
+    """Rok zakończony liczy luki do grudnia, rok bieżący do dziś, rok przyszły wcale."""
     cfg = _cfg()
-    wynik = uslugi_pulpit.dane_pulpitu(conn=conn, cfg=cfg, rok=2025, dzisiaj=date(2026, 8, 26))
-    assert wynik.miesiace_bez_wpisow == ()
-    # Pusta lista to „nie liczono”: flaga mówi ekranom, żeby nie pisały „Brak luk do dziś.”
-    assert wynik.miesiace_liczone is False
+    zakonczony = uslugi_pulpit.dane_pulpitu(conn=conn, cfg=cfg, rok=2025, dzisiaj=date(2026, 8, 26))
+    assert zakonczony.miesiace_liczone is True
     assert uslugi_pulpit.dane_pulpitu(conn=conn, cfg=cfg, rok=2026, dzisiaj=date(2026, 8, 26)).miesiace_liczone is True
+    przyszly = uslugi_pulpit.dane_pulpitu(conn=conn, cfg=cfg, rok=2027, dzisiaj=date(2026, 8, 26))
+    # Pusta lista to „nie liczono”: flaga mówi ekranom, żeby nie pisały „Brak luk do dziś.”
+    assert przyszly.miesiace_bez_wpisow == ()
+    assert przyszly.miesiace_liczone is False
 
 
 def test_awaria_zaleglosci_nie_kladzie_pulpitu_i_nie_milczy(conn, monkeypatch):

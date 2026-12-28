@@ -12,12 +12,12 @@ import calendar
 import re
 import sqlite3
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 
 from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.ksiegi import model as ksiegi_model
-from eliczydlo.uslugi import ksiegi_dokumenty, zamkniecie_okresu
+from eliczydlo.uslugi import ksiegi_dokumenty
 
 _OKRES = re.compile(r"(\d{4})-(0[1-9]|1[0-2])")
 
@@ -77,7 +77,7 @@ def rok_rozliczany(
     początkiem działalności."""
     granica = min(_ostatni_dzien(okres), dzisiaj)
     if ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
-        return _okres_obrotowy(cfg, conn, okres, granica)
+        return _okres_obrotowy(cfg, conn, granica)
     rok = granica.year if granica == date(granica.year, 12, 31) else granica.year - 1
     koniec = date(rok, 12, 31)
     if koniec < cfg.data_rozpoczecia:
@@ -85,17 +85,11 @@ def rok_rozliczany(
     return RokRozliczany(od=date(rok, 1, 1), do=koniec, etykieta=str(rok), okres_id=None)
 
 
-def _okres_obrotowy(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, granica: date
-) -> RokRozliczany | None:
-    biezacy = zamkniecie_okresu.okres_obrotowy_miesiaca(conn, okres)
-    if biezacy is None:
+def _okres_obrotowy(cfg: Konfiguracja, conn: sqlite3.Connection, granica: date) -> RokRozliczany | None:
+    """Ostatni okres obrotowy zakończony do granicy. Okres trwający w miesiącu nie jest rozliczany."""
+    zakonczony = ksiegi_model.ostatni_okres_zakonczony(conn, granica)
+    if zakonczony is None or zakonczony.data_do < cfg.data_rozpoczecia:
         return None
-    if biezacy.data_do > granica:
-        # Okres z miesiąca `okres` jeszcze trwa, więc rozliczany jest ten, który kończy się dzień przed nim.
-        biezacy = ksiegi_model.okres_dla_daty(conn, biezacy.data_od - timedelta(days=1))
-        if biezacy is None:
-            return None
-    if biezacy.data_do < cfg.data_rozpoczecia:
-        return None
-    return RokRozliczany(od=biezacy.data_od, do=biezacy.data_do, etykieta=biezacy.nazwa, okres_id=biezacy.id)
+    return RokRozliczany(od=zakonczony.data_od, do=zakonczony.data_do, etykieta=zakonczony.nazwa, okres_id=zakonczony.id)
+
+

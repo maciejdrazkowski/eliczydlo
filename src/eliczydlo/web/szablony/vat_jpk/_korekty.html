@@ -6,17 +6,17 @@
   <div class="karta-naglowek"><h2 id="naglowek-korekty-vat"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#faktura-zakup"/></svg>Korekty odliczenia VAT</h2></div>
   <details class="sekcja" id="korekty-odczyt">
     <summary>Proporcja art. 90, harmonogram K_44 i terminy VAT-26 (odczyt)</summary>
-    <form method="get" action="/vat-jpk/korekty/proporcja" hx-get="/vat-jpk/korekty/proporcja" hx-target="#wynik-korekty-proporcja">
+    <form method="get" action="/vat-jpk/korekty/proporcja" hx-get="/vat-jpk/korekty/proporcja" hx-target="#wynik-korekty-proporcja"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
       {{ pole("rok", "Rok proporcji", wartosc=rok, tryb="numeric", prefiks="korekty-proporcja-") }}
       <button type="submit">Pokaż proporcję</button>
     </form>
     <div id="wynik-korekty-proporcja" aria-live="polite"></div>
-    <form method="get" action="/vat-jpk/korekty/harmonogram" hx-get="/vat-jpk/korekty/harmonogram" hx-target="#wynik-korekty-harmonogram">
+    <form method="get" action="/vat-jpk/korekty/harmonogram" hx-get="/vat-jpk/korekty/harmonogram" hx-target="#wynik-korekty-harmonogram"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
       {{ pole("faktura_zakupu", "Numer faktury zakupu (zmiana przeznaczenia)", podpowiedz="numer faktury zakupu", prefiks="korekty-harmonogram-") }}
       <button type="submit">Pokaż harmonogram K_44</button>
     </form>
     <div id="wynik-korekty-harmonogram" aria-live="polite"></div>
-    <form method="get" action="/vat-jpk/korekty/terminy-vat26" hx-get="/vat-jpk/korekty/terminy-vat26" hx-target="#wynik-korekty-terminy">
+    <form method="get" action="/vat-jpk/korekty/terminy-vat26" hx-get="/vat-jpk/korekty/terminy-vat26" hx-target="#wynik-korekty-terminy"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
       <button type="submit">Pokaż terminy VAT-26 pojazdów</button>
     </form>
     <div id="wynik-korekty-terminy" aria-live="polite"></div>
@@ -66,7 +66,7 @@
   <details class="sekcja" id="korekty-zrodlo">
     <summary>Źródło proporcji zakupu z częściowym odliczeniem (art. 90 ust. 4 i 8)</summary>
     <p class="przytlumiony">Zakupy sprzed migracji 0407 mają częściowe odliczenie bez źródła proporcji. Korekta roczna art. 91 ust. 1 ich nie liczy, dopóki nie wskażesz źródła: proporcji roku poprzedniego (art. 90 ust. 4) albo szacunku z art. 90 ust. 8. Zapis zmienia tylko źródło, kwoty zostają, a zapis trafia do dziennika.</p>
-    <form method="get" action="/vat-jpk/korekty/zrodlo" hx-get="/vat-jpk/korekty/zrodlo" hx-target="#wynik-korekty-zrodlo-lista">
+    <form method="get" action="/vat-jpk/korekty/zrodlo" hx-get="/vat-jpk/korekty/zrodlo" hx-target="#wynik-korekty-zrodlo-lista"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
       <button type="submit">Pokaż zakupy bez źródła</button>
     </form>
     <div id="wynik-korekty-zrodlo-lista" aria-live="polite"></div>
@@ -79,7 +79,7 @@
   <details class="sekcja" id="korekty-mk">
     <summary>MK zakupu od dostawcy na metodzie kasowej (P_16 = 1)</summary>
     <p class="przytlumiony">Zakup od dostawcy na metodzie kasowej (P_16 = 1 w XML) niesie DokumentZakupu MK. Wiersz sprzed tej reguły go nie ma, a JPK za jego okres odmawia. Zapis wpisuje metodę kasową i MK; kwoty, prawo do odliczenia i wpis KPiR zostają, a zapis trafia do dziennika. Zakupy, których nie da się naprawić poleceniem (okres złożony, waluta obca, wycofany), program pokazuje z powodem.</p>
-    <form method="get" action="/vat-jpk/korekty/mk" hx-get="/vat-jpk/korekty/mk" hx-target="#wynik-korekty-mk-lista">
+    <form method="get" action="/vat-jpk/korekty/mk" hx-get="/vat-jpk/korekty/mk" hx-target="#wynik-korekty-mk-lista"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
       <button type="submit">Pokaż zakupy bez MK</button>
     </form>
     <div id="wynik-korekty-mk-lista" aria-live="polite"></div>

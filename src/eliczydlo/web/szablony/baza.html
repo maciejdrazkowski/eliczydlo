@@ -70,19 +70,22 @@
 {% endif %}
 <main id="tresc" tabindex="-1"{% if not nawigacja %} class="prosty"{% endif %}>
 {% if nawigacja %}
+  <div class="gorny-wiersz">
+    <span class="gorny-firma">{% if pasek_srodowiska and pasek_srodowiska.nazwa %}{{ pasek_srodowiska.nazwa }}{% else %}Księgowość{% endif %}</span>
+    {% if okres_naglowka %}
+    <nav class="okres-naglowka" aria-label="Miesiąc">
+      <a href="{{ okres_wstecz }}" aria-label="Poprzedni miesiąc">‹</a>
+      <span id="okres-naglowka">{{ okres_nazwa }}</span>
+      <a href="{{ okres_dalej }}" aria-label="Następny miesiąc">›</a>
+    </nav>
+    {% endif %}
+  </div>
   <div class="naglowek-strony">
     <div class="naglowek-tytul">
       <h1>{% block naglowek_tytul %}{{ self.tytul() }}{% endblock %}</h1>
       {% block podtytul %}{% endblock %}
     </div>
     <div class="naglowek-akcje">
-      {% if okres_naglowka %}
-      <nav class="okres-naglowka" aria-label="Miesiąc">
-        <a href="{{ okres_wstecz }}" aria-label="Poprzedni miesiąc">‹</a>
-        <span id="okres-naglowka">{{ okres_nazwa }}</span>
-        <a href="{{ okres_dalej }}" aria-label="Następny miesiąc">›</a>
-      </nav>
-      {% endif %}
       {% block akcje %}{% endblock %}
       {% if pasek_srodowiska %}
       <div class="kontekst-podmiotu">

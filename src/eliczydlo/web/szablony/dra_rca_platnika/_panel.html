@@ -17,7 +17,7 @@
     {% endif %}
   {% endif %}
   <h4>Wpłata składek płatnika</h4>
-  <form method="post" action="/dra-rca-platnika/wplata" hx-post="/dra-rca-platnika/wplata" hx-encoding="multipart/form-data" enctype="multipart/form-data" hx-target="#wynik-wplaty-platnika">
+  <form method="post" action="/dra-rca-platnika/wplata?okres={{ okres_naglowka }}" hx-post="/dra-rca-platnika/wplata?okres={{ okres_naglowka }}" hx-encoding="multipart/form-data" enctype="multipart/form-data" hx-target="#wynik-wplaty-platnika">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ dra_rca.token_wplaty }}">
     <input type="hidden" name="okres" value="{{ miesiac }}">
@@ -65,7 +65,7 @@
   <h4>Zasiłek do RSA</h4>
   <p class="przytlumiony">Zasiłek wypłacany przez ZUS idzie do RSA za miesiąc choroby, bez względu na dzień wypłaty: wpisz miesiąc, w którym pracownik chorował. Płatnik, który sam wypłaca zasiłki (ponad 20 ubezpieczonych), wpisuje miesiąc należności listy płac. Zasiłek wypłacany przez płatnika bez pozycji na żadnej liście płac zatrzymuje DRA za miesiąc następny po miesiącu należności. Dopisz pozycję tej umowy z zasiłkiem (brutto 0, gdy osoba nie ma wynagrodzenia) na liście, którą go wypłacasz, także roboczej z późniejszą wypłatą. Gdy w tym miesiącu nie było żadnych wypłat, wystarczy potwierdzenie „w tym miesiącu nie było wypłat”. Pracownik cały miesiąc na zasiłku z ZUS nie ma pozycji na liście. Zasiłek wypłacany przez ZUS (do 20 ubezpieczonych) nie wchodzi do sum DRA. Macierzyński, opiekuńczy i chorobowy wymagają pól, które program nie zgaduje: wariant wniosku, data wniosku z art. 30a, rodzaj opieki, oświadczenie z art. 34, wiek dziecka i przy podwyższeniu odpowiedź o zasiłku dla bezrobotnych.</p>
   {% if dra_rca.zasilek_umowy %}
-  <form method="post" action="/dra-rca-platnika/zasilek" hx-post="/dra-rca-platnika/zasilek" hx-target="#wynik-zasilku-platnika">
+  <form method="post" action="/dra-rca-platnika/zasilek?okres={{ okres_naglowka }}" hx-post="/dra-rca-platnika/zasilek?okres={{ okres_naglowka }}" hx-target="#wynik-zasilku-platnika">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ dra_rca.token_zasilku }}">
     <input type="hidden" name="okres" value="{{ miesiac }}">
@@ -215,7 +215,7 @@
   {% endif %}
   <div id="wynik-zasilku-platnika" aria-live="polite"></div>
   {% if dra_rca.zasilek_umowy %}
-  <form method="post" action="/dra-rca-platnika/wniosek-wyrownania" hx-post="/dra-rca-platnika/wniosek-wyrownania" hx-target="#wynik-wniosku-wyrownania-platnika">
+  <form method="post" action="/dra-rca-platnika/wniosek-wyrownania?okres={{ okres_naglowka }}" hx-post="/dra-rca-platnika/wniosek-wyrownania?okres={{ okres_naglowka }}" hx-target="#wynik-wniosku-wyrownania-platnika">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ dra_rca.token_wniosku }}">
     <input type="hidden" name="okres" value="{{ miesiac }}">

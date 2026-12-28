@@ -115,7 +115,9 @@ def miesiac_z_zapytania(napis: str | None) -> str | None:
     raise HTTPException(status_code=400, detail="Miesiąc musi mieć postać od 01 do 12.")
 
 
-def zakladki_miesiecy(daty: Iterable[str | None], adres: str, rok: str, wybrany: str | None) -> list[dict[str, Any]]:
+def zakladki_miesiecy(
+    daty: Iterable[str | None], adres: str, rok: str, wybrany: str | None, okres: str
+) -> list[dict[str, Any]]:
     """Zakładki „Wszystkie” + miesiące, w których są dokumenty (po `RRRR-MM-DD`
     daty), z licznikami jako napisami. `adres` to ścieżka ekranu; wybrany
     miesiąc bez dokumentów też dostaje zakładkę (żeby dało się z niej wrócić)."""
@@ -128,14 +130,14 @@ def zakladki_miesiecy(daty: Iterable[str | None], adres: str, rok: str, wybrany:
     if wybrany is not None:
         liczniki.setdefault(wybrany, 0)
     zakladki: list[dict[str, Any]] = [
-        {"etykieta": "Wszystkie", "licznik": str(wszystkie), "adres": f"{adres}?rok={rok}", "aktywna": wybrany is None}
+        {"etykieta": "Wszystkie", "licznik": str(wszystkie), "adres": f"{adres}?rok={rok}&okres={okres}", "aktywna": wybrany is None}
     ]
     for mm in sorted(liczniki):
         zakladki.append(
             {
                 "etykieta": _MIESIACE[int(mm) - 1],
                 "licznik": str(liczniki[mm]),
-                "adres": f"{adres}?rok={rok}&miesiac={mm}",
+                "adres": f"{adres}?rok={rok}&miesiac={mm}&okres={okres}",
                 "aktywna": mm == wybrany,
             }
         )

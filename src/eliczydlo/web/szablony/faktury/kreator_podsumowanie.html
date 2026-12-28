@@ -22,7 +22,7 @@
 </section>
 
 <section>
-  <form method="post" action="/faktury-sprzedaz/nowa/wystaw" hx-post="/faktury-sprzedaz/nowa/wystaw" hx-target="#zadanie-wystawienia" class="nieodwracalne">
+  <form method="post" action="/faktury-sprzedaz/nowa/wystaw?okres={{ okres_naglowka }}" hx-post="/faktury-sprzedaz/nowa/wystaw?okres={{ okres_naglowka }}" hx-target="#zadanie-wystawienia" class="nieodwracalne">
     <h3>Wysyłka do KSeF jest nieodwracalna</h3>
     <p>Co zrobi program: wystawi fakturę i wyśle ją do KSeF ({{ srodowisko }}) w tle. Faktury nie da się wycofać z rejestru urzędowego.</p>
     <input type="hidden" name="csrf" value="{{ csrf }}">

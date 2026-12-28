@@ -31,7 +31,7 @@
           <td data-label="Próg i sprawdzenie">{{ f.oznaczenie }}</td>
           <td data-label="Sprawdź rachunek">
             {% if f.nip %}
-            <form method="post" action="/kontrahenci/sprawdz-rachunek" hx-post="/kontrahenci/sprawdz-rachunek" hx-target="#zadanie-rachunek-{{ f.id }}" class="w-wierszu" data-nowy-token>
+            <form method="post" action="/kontrahenci/sprawdz-rachunek?okres={{ okres_naglowka }}" hx-post="/kontrahenci/sprawdz-rachunek?okres={{ okres_naglowka }}" hx-target="#zadanie-rachunek-{{ f.id }}" class="w-wierszu" data-nowy-token>
               <input type="hidden" name="csrf" value="{{ csrf }}">
               <input type="hidden" name="token_operacji" value="{{ f.token }}">
               <input type="hidden" name="faktura_zakupu_id" value="{{ f.id }}">
@@ -66,7 +66,7 @@
 {% macro blok_zaplat(do_zaplaty, csrf, token_zaw_nr, token_zaplata, token_identyfikator, fraza_identyfikator, oob) -%}
 <div id="blok-zaplat"{{ _oob(oob) }}>
   {% if do_zaplaty %}
-  <form method="post" action="/kontrahenci/zaw-nr" hx-post="/kontrahenci/zaw-nr" hx-target="#zadanie-zaw-nr" class="w-wierszu">
+  <form method="post" action="/kontrahenci/zaw-nr?okres={{ okres_naglowka }}" hx-post="/kontrahenci/zaw-nr?okres={{ okres_naglowka }}" hx-target="#zadanie-zaw-nr" class="w-wierszu">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zaw_nr }}">
     <div class="pole"><label for="zaw-nr-faktura">Faktura</label>
@@ -77,7 +77,7 @@
     <input type="date" id="zaw-nr-data" name="data_zlozenia" required></div>
     <button type="submit">Zapisz ZAW-NR</button>
   </form>
-  <form method="post" action="/kontrahenci/zaplata-bez-rachunku" hx-post="/kontrahenci/zaplata-bez-rachunku" hx-target="#zadanie-zaplata" hx-sync="this:drop" class="w-wierszu">
+  <form method="post" action="/kontrahenci/zaplata-bez-rachunku?okres={{ okres_naglowka }}" hx-post="/kontrahenci/zaplata-bez-rachunku?okres={{ okres_naglowka }}" hx-target="#zadanie-zaplata" hx-sync="this:drop" class="w-wierszu">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zaplata }}">
     <div class="pole"><label for="zaplata-faktura">Faktura</label>
@@ -88,12 +88,12 @@
     <input type="text" id="zaplata-kwota" name="kwota" inputmode="decimal" autocomplete="off" placeholder="np. 1234,56" required></div>
     <button type="submit">Zapisz zapłatę bez rachunku</button>
   </form>
-  <form method="get" action="/kontrahenci/komunikat-kosztu" hx-get="/kontrahenci/komunikat-kosztu" hx-target="#komunikat-kosztu" class="w-wierszu">
+  <form method="get" action="/kontrahenci/komunikat-kosztu" hx-get="/kontrahenci/komunikat-kosztu" hx-target="#komunikat-kosztu" class="w-wierszu"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
     <div class="pole"><label for="komunikat-faktura">Faktura</label>
     {{ wybor_faktury("komunikat-faktura", "faktura_zakupu_id", do_zaplaty, false) }}</div>
     <button type="submit">Pokaż komunikat kosztu</button>
   </form>
-  <form method="post" action="/kontrahenci/identyfikator-zbiorczy" hx-post="/kontrahenci/identyfikator-zbiorczy" hx-target="#zadanie-identyfikator" data-nowy-token-po-konflikcie>
+  <form method="post" action="/kontrahenci/identyfikator-zbiorczy?okres={{ okres_naglowka }}" hx-post="/kontrahenci/identyfikator-zbiorczy?okres={{ okres_naglowka }}" hx-target="#zadanie-identyfikator" data-nowy-token-po-konflikcie>
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_identyfikator }}">
     {{ wybor_identyfikatora(do_zaplaty, false) }}
@@ -110,7 +110,7 @@
 {% macro do_cofniecia_blok(do_cofniecia, token, csrf, oob) -%}
 <div id="blok-do-cofniecia"{{ _oob(oob) }}>
   {% if do_cofniecia %}
-  <form method="post" action="/kontrahenci/zaplata-bez-rachunku/cofnij" hx-post="/kontrahenci/zaplata-bez-rachunku/cofnij" hx-target="#zadanie-cofnij-zaplate" class="w-wierszu">
+  <form method="post" action="/kontrahenci/zaplata-bez-rachunku/cofnij?okres={{ okres_naglowka }}" hx-post="/kontrahenci/zaplata-bez-rachunku/cofnij?okres={{ okres_naglowka }}" hx-target="#zadanie-cofnij-zaplate" class="w-wierszu">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" id="tok-cofnij-zaplate" name="token_operacji" value="{{ token }}">
     <div class="pole"><label for="cofnij-zaplata-wpis">Zapłata bez rachunku do cofnięcia</label>

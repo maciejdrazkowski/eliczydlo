@@ -145,7 +145,7 @@ def _kontekst_listy(kon: KontekstEkranu) -> dict[str, Any]:
 def kontrahenci(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
         dzisiaj = kon.teraz.date()
-        okres = dzisiaj.strftime("%Y-%m")
+        okres = kon.okres
         kontekst = kon.kontekst("kontrahenci")
         lista = polecenia.pobierz_kontrahentow(kon.cfg, kon.conn, kontekst=kontekst)
         listy = _listy_zaplat(kon, dzisiaj)
@@ -184,7 +184,7 @@ def kontrahenci(request: Request) -> Response:
         kon,
         "kontrahenci/lista.html",
         {
-            "okres": okres,
+            "okres_liczniki": okres,
             "dzisiaj": dzisiaj.isoformat(),
             # Nagłówek listy podaje próg z tego samego rejestru co ocena faktur na liście (art. 19 pkt 2 Prawa przedsiębiorców).
             "prog_transakcji": rejestr_regul.liczba_tekst(rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI, dzisiaj),

@@ -21,7 +21,7 @@
     <h3>Wyślij do bramki testowej</h3>
     {{ komunikat("uwaga", nie_jest_zlozeniem) }}
     <p>{{ kwota_z_konfiguracji }}</p>
-    <form method="post" action="/podatki/edeklaracje/wyslij" hx-post="/podatki/edeklaracje/wyslij" hx-target="#wynik-wysylki-xml">
+    <form method="post" action="/podatki/edeklaracje/wyslij?okres={{ okres_naglowka }}" hx-post="/podatki/edeklaracje/wyslij?okres={{ okres_naglowka }}" hx-target="#wynik-wysylki-xml">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" id="tok-wysylka" name="token_operacji" value="{{ token_wysylki }}">
       <input type="hidden" name="rok" value="{{ rok }}">

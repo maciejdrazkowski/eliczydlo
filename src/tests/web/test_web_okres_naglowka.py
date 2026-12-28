@@ -177,7 +177,7 @@ def test_wybor_roku_niesie_miesiac_z_naglowka(zegar_14_grudnia, klient, csrf_ses
 
 @pytest.mark.parametrize("sciezka", ["/zamkniecie", "/zamkniecia", "/dokumenty", "/vat-ue"])
 def test_okres_bez_regul_nie_daje_500(zegar_14_grudnia, klient, csrf_sesji, sciezka):
-    """Rok bez wartości w rejestrze reguł nie kończy się błędem serwera: strona się pokazuje albo odmawia czytelnie."""
+    """Miesiąc z roku, którego rejestr reguł nie zna, nie kończy się 500: strona pokazuje się albo odmawia czytelnie."""
     odpowiedz = klient.get(f"{sciezka}?okres=2025-12")
     assert odpowiedz.status_code < 500, odpowiedz.status_code
     assert _naglowek(odpowiedz) == "grudzień 2025"

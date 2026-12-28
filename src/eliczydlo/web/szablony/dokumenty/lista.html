@@ -7,6 +7,7 @@
 {% block akcje %}{{ wybor_okresu(okres) }}{% endblock %}
 {% block tresc %}
 <section aria-labelledby="naglowek-krok1">
+  {% if stan.odmowa %}{{ komunikat("uwaga", stan.odmowa) }}{% endif %}
   <div class="karta-naglowek">
     <h2 id="naglowek-krok1"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#kontrola"/></svg>Kontrola kroku 1 — {{ stan.okres }}</h2>
     {% if stan.problemy %}{{ plakietka("blad", "do rozwiązania: " ~ stan.liczba_problemow) }}{% else %}{{ plakietka("ok", "bez uwag") }}{% endif %}
@@ -50,7 +51,7 @@
           <td data-label="Data dokumentu">{{ d.data }}</td>
           <td data-label="Akcja">
             {% if d.brak_daty %}
-            <form method="post" action="/dokumenty/ustaw-date" hx-post="/dokumenty/ustaw-date" hx-target="#wynik-lezacy-{{ d.id }}" class="w-wierszu">
+            <form method="post" action="/dokumenty/ustaw-date?okres={{ okres_naglowka }}" hx-post="/dokumenty/ustaw-date?okres={{ okres_naglowka }}" hx-target="#wynik-lezacy-{{ d.id }}" class="w-wierszu">
               <input type="hidden" name="csrf" value="{{ csrf }}">
               <input type="hidden" name="token_operacji" value="{{ d.token_daty }}">
               <input type="hidden" name="dokument_id" value="{{ d.id }}">
@@ -59,7 +60,7 @@
               <button type="submit">Ustaw datę</button>
             </form>
             {% else %}
-            <form method="post" action="/dokumenty/powiaz" hx-post="/dokumenty/powiaz" hx-target="#wynik-lezacy-{{ d.id }}" class="w-wierszu">
+            <form method="post" action="/dokumenty/powiaz?okres={{ okres_naglowka }}" hx-post="/dokumenty/powiaz?okres={{ okres_naglowka }}" hx-target="#wynik-lezacy-{{ d.id }}" class="w-wierszu">
               <input type="hidden" name="csrf" value="{{ csrf }}">
               <input type="hidden" name="token_operacji" value="{{ d.token_powiazania }}">
               <input type="hidden" name="dokument_id" value="{{ d.id }}">
@@ -101,7 +102,7 @@
           <td data-label="Akcja">
             <div class="karta-stopka">
               <a class="przycisk" href="/dokumenty/porownanie?a={{ p.a_id }}&amp;b={{ p.b_id }}&amp;okres={{ okres }}">Porównaj</a>
-              <form method="post" action="/dokumenty/oznacz-rozne" hx-post="/dokumenty/oznacz-rozne" hx-target="#wynik-para-{{ p.a_id }}-{{ p.b_id }}">
+              <form method="post" action="/dokumenty/oznacz-rozne?okres={{ okres_naglowka }}" hx-post="/dokumenty/oznacz-rozne?okres={{ okres_naglowka }}" hx-target="#wynik-para-{{ p.a_id }}-{{ p.b_id }}">
                 <input type="hidden" name="csrf" value="{{ csrf }}">
                 <input type="hidden" name="token_operacji" value="{{ p.token_roznych }}">
                 <input type="hidden" name="dokument_a" value="{{ p.a_id }}">
@@ -111,7 +112,7 @@
             </div>
             <details class="sekcja">
               <summary>Oznacz jako duplikat…</summary>
-              <form method="post" action="/dokumenty/oznacz-duplikat" class="nieodwracalne">
+              <form method="post" action="/dokumenty/oznacz-duplikat?okres={{ okres_naglowka }}" class="nieodwracalne">
                 <p><strong>Oznaczenie jako duplikat jest TRWAŁE.</strong> {{ p.a }} i {{ p.b }} zostaną zapisane jako to samo zdarzenie gospodarcze policzone dwa razy. Program nie ma funkcji cofającej to rozstrzygnięcie.</p>
                 <input type="hidden" name="csrf" value="{{ csrf }}">
                 <input type="hidden" name="token_operacji" value="{{ p.token_duplikatu }}">
@@ -151,7 +152,7 @@
   {% else %}
   <p class="pusty-stan">Rejestr umów jest pusty.</p>
   {% endif %}
-  <form method="post" action="/dokumenty/umowa" enctype="multipart/form-data">
+  <form method="post" action="/dokumenty/umowa?okres={{ okres_naglowka }}" enctype="multipart/form-data">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_umowa }}">
     <label for="umowa-rodzaj">Rodzaj (np. umowa, polisa)</label>
@@ -171,7 +172,7 @@
     <input type="file" id="umowa-plik" name="plik" accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff">
     <button type="submit">Dodaj umowę</button>
   </form>
-  <form method="post" action="/dokumenty/umowa/zamknij">
+  <form method="post" action="/dokumenty/umowa/zamknij?okres={{ okres_naglowka }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_umowa }}">
     <label for="umowa-zamknij-id">Nr umowy do zamknięcia</label>
@@ -193,7 +194,7 @@
 <section aria-labelledby="odwiaz-tytul">
   <h2 id="odwiaz-tytul">Odwiąż dokument od encji</h2>
   <p>Zdejmuje błędne powiązanie. Odmowa tylko wtedy, gdy zapis w księgach stoi na tym dokumencie (jego dekret, dokument źródłowy faktury albo jedyny dokument encji); odmowa podaje, jakie polecenia najpierw wykonać. Skan dopięty do zaksięgowanej faktury odpina się bez storna.</p>
-  <form method="post" action="/dokumenty/odwiaz" hx-post="/dokumenty/odwiaz" hx-target="#wynik-odwiaz">
+  <form method="post" action="/dokumenty/odwiaz?okres={{ okres_naglowka }}" hx-post="/dokumenty/odwiaz?okres={{ okres_naglowka }}" hx-target="#wynik-odwiaz">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_odwiazania }}">
     <div class="pole"><label for="odwiaz-dokument">Id dokumentu</label>

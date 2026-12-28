@@ -702,3 +702,10 @@ table.tabela .plakietka::before { margin-top: 7px; flex: none; }
 .formularz-kolumny > fieldset { grid-column: 1 / -1; }
 .usun-pozycje { grid-column: 1 / -1; justify-self: end; margin-top: 0; color: var(--tekst-2); }
 .usun-pozycje:hover { color: var(--blad); background: var(--blad-tlo); }
+
+/* Górny wiersz: firma i miesiąc, 48 px. Strzałki miesiąca mają cel dotyku 44 px. */
+.gorny-wiersz { display: flex; align-items: center; justify-content: space-between; gap: var(--o2); height: 48px; box-sizing: border-box; padding: 0 var(--o3); }
+.gorny-firma { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.okres-naglowka { display: flex; align-items: center; gap: var(--o2); }
+.okres-naglowka a { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; text-decoration: none; }
+.okres-naglowka span { min-width: 9em; text-align: center; font-weight: 600; }

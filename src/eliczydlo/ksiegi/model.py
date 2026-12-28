@@ -835,6 +835,19 @@ def okres_dla_daty(conn: sqlite3.Connection, dzien: date) -> OkresObrotowy | Non
     return None if wiersz is None else _z_wiersza(wiersz)
 
 
+def ostatni_okres_zakonczony(conn: sqlite3.Connection, dzien: date) -> OkresObrotowy | None:
+    """Ostatni okres obrotowy, który kończy się nie później niż `dzien`, albo `None`, gdy żaden jeszcze się nie zakończył.
+
+    Nie wymaga, by jakiś okres obejmował `dzien`: po zamknięciu ostatniego okresu albo przed otwarciem
+    kolejnego ostatnim zakończonym jest właśnie ten najnowszy."""
+    _ustaw_row_factory(conn)
+    wiersz = conn.execute(
+        "SELECT * FROM okres_obrotowy WHERE data_do <= ? ORDER BY data_do DESC LIMIT 1",
+        (dzien.isoformat(),),
+    ).fetchone()
+    return None if wiersz is None else _z_wiersza(wiersz)
+
+
 def okresy_miesiaca(conn: sqlite3.Connection, miesiac: str) -> list[OkresObrotowy]:
     """Okresy, które mają choć jeden dzień w miesiącu `miesiac` (RRRR-MM), od najstarszego.
 

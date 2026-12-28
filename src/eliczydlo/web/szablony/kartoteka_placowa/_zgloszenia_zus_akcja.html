@@ -3,7 +3,7 @@
     z kartoteki, więc formularz podaje tylko wybór. -#}
 <div class="zgloszenia-zus">
   <h3>Zapis pliku zgłoszenia</h3>
-  <form method="post" action="/kartoteka-placowa/zgloszenie-zus">
+  <form method="post" action="/kartoteka-placowa/zgloszenie-zus?okres={{ okres_naglowka }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zgloszenia }}">
     <label>Rodzaj

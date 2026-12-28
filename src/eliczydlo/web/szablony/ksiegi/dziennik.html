@@ -7,7 +7,7 @@
 {% block podtytul %}{% if okres %}<p class="podtytul">Okres obrotowy: {{ okres }}</p>{% endif %}{% endblock %}
 {% block tresc %}
 {% if okresy|length > 1 %}
-<form method="get" action="/ksiegi/dziennik" class="w-wierszu">
+<form method="get" action="/ksiegi/dziennik" class="w-wierszu"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
   <div class="pole"><label for="dziennik-okres">Okres obrotowy</label>
   <select id="dziennik-okres" name="okres_id">{% for o in okresy %}<option value="{{ o.id }}"{% if o.id == okres_id %} selected{% endif %}>{{ o.etykieta }}</option>{% endfor %}</select></div>
   <button type="submit">Pokaż okres</button>
@@ -19,7 +19,7 @@
   {{ komunikat("uwaga", "Nie ma żadnego okresu obrotowego, więc nie ma dziennika. Okres zakłada polecenie `ksiegi okres otworz` (wiersz poleceń programu, poza stroną).") }}
   {% else %}
   {{ tabela(kolumny, wiersze, "W tym okresie nie ma jeszcze żadnego dekretu.", "dziennik") }}
-  <form method="post" action="/ksiegi/dziennik/osoba" hx-post="/ksiegi/dziennik/osoba" hx-target="#dziennik-osoba">
+  <form method="post" action="/ksiegi/dziennik/osoba?okres={{ okres_naglowka }}" hx-post="/ksiegi/dziennik/osoba?okres={{ okres_naglowka }}" hx-target="#dziennik-osoba">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token }}">
     <input type="hidden" name="okres_id" value="{{ okres_id }}">

@@ -252,13 +252,11 @@ def _widok_przeksztalcenia(kon: KontekstEkranu) -> dict[str, Any]:
 
 @router.get(EKRAN.sciezka)
 def skrzynka(request: Request) -> Response:
-    okres = request.query_params.get("okres", "").strip()
     kategoria = request.query_params.get("kategoria", WSZYSTKIE).strip() or WSZYSTKIE
-    if okres and not _OKRES.fullmatch(okres):
-        raise HTTPException(status_code=400, detail=f"Zły okres: {okres!r} (oczekiwano RRRR-MM).")
     if kategoria not in (WSZYSTKIE, *KATEGORIE):
         raise HTTPException(status_code=400, detail=f"Nieznana kategoria: {kategoria!r}.")
     with otworz(request, EKRAN) as kon:
+        okres = kon.okres
         try:
             dane = polecenia.pobierz_skrzynke_pracy(kon.cfg, kon.conn, okres, kontekst=kon.kontekst("skrzynka"))
         except ValueError as blad:
@@ -395,12 +393,18 @@ def kalendarz(
     )
 
 
-def _przekierowanie_albo_409(wynik: dict[str, Any]) -> Response:
+def _adres_z_okresem(request: Request) -> str:
+    """Ekran skrzynki z miesiącem z adresu formularza, żeby po zapisie nagłówek nie wracał do domyślnego."""
+    okres = request.query_params.get("okres", "")
+    return f"{EKRAN.sciezka}?okres={okres}" if _OKRES.fullmatch(okres) else EKRAN.sciezka
+
+
+def _przekierowanie_albo_409(request: Request, wynik: dict[str, Any]) -> Response:
     """Sukces wraca na skrzynkę (303). Odmowa, także ta zapisana pod tokenem
     z poprzedniej próby, to 409 z komunikatem."""
     if "blad" in wynik:
         raise HTTPException(status_code=409, detail=str(wynik["blad"]))
-    return RedirectResponse(EKRAN.sciezka, status_code=303)
+    return RedirectResponse(_adres_z_okresem(request), status_code=303)
 
 
 @router.post(f"{EKRAN.sciezka}/pkd")
@@ -420,7 +424,7 @@ def pkd_potwierdz(request: Request, token_operacji: str = Form("")) -> Response:
             kon.ust, "skrzynka_potwierdz_pkd", token_operacji, wykonaj, odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return _przekierowanie_albo_409(wynik)
+    return _przekierowanie_albo_409(request, wynik)
 
 
 @router.post(f"{EKRAN.sciezka}/rachunek/wniosek/dodaj")
@@ -453,7 +457,7 @@ def rachunek_wniosek_dodaj(
             kon.ust, "skrzynka_rachunek_wniosek_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return _przekierowanie_albo_409(odpowiedz)
+    return _przekierowanie_albo_409(request, odpowiedz)
 
 
 @router.post(f"{EKRAN.sciezka}/rachunek/wniosek/postanowienie")
@@ -487,7 +491,7 @@ def rachunek_wniosek_postanowienie(
             kon.ust, "skrzynka_rachunek_postanowienie", token_operacji, wykonaj, odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return _przekierowanie_albo_409(odpowiedz)
+    return _przekierowanie_albo_409(request, odpowiedz)
 
 
 @router.post(f"{EKRAN.sciezka}/rachunek/obnizenie/dodaj")
@@ -524,7 +528,7 @@ def rachunek_obnizenie_dodaj(
             kon.ust, "skrzynka_rachunek_obnizenie", token_operacji, wykonaj, odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return _przekierowanie_albo_409(odpowiedz)
+    return _przekierowanie_albo_409(request, odpowiedz)
 
 
 @router.post(f"{EKRAN.sciezka}/rachunek/obnizenie/usun")
@@ -554,7 +558,7 @@ def rachunek_obnizenie_usun(
             kon.ust, "skrzynka_rachunek_obnizenie_usun", token_operacji, wykonaj, odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return _przekierowanie_albo_409(odpowiedz)
+    return _przekierowanie_albo_409(request, odpowiedz)
 
 
 @router.post(f"{EKRAN.sciezka}/zdarzenie")
@@ -598,7 +602,7 @@ def zdarzenie_dodaj(
             kon.ust, "skrzynka_zdarzenie", token_operacji, wykonaj, odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return _przekierowanie_albo_409(wynik)
+    return _przekierowanie_albo_409(request, wynik)
 
 
 @router.post(f"{EKRAN.sciezka}/zdarzenie/wycofanie")
@@ -629,7 +633,7 @@ def zdarzenie_wycofaj(
             kon.ust, "skrzynka_zdarzenie_wycofanie", token_operacji, wykonaj, odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return _przekierowanie_albo_409(wynik)
+    return _przekierowanie_albo_409(request, wynik)
 
 
 @router.post(f"{EKRAN.sciezka}/likwidacja")
@@ -670,7 +674,7 @@ def likwidacja_otworz(
             kon.ust, "skrzynka_likwidacja", token_operacji, wykonaj, odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return _przekierowanie_albo_409(wynik)
+    return _przekierowanie_albo_409(request, wynik)
 
 
 @router.post(f"{EKRAN.sciezka}/likwidacja/ogloszenie")
@@ -715,7 +719,7 @@ def likwidacja_ogloszenie(
             kon.ust, "skrzynka_ogloszenie", token_operacji, wykonaj, odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return _przekierowanie_albo_409(wynik)
+    return _przekierowanie_albo_409(request, wynik)
 
 
 @router.post(f"{EKRAN.sciezka}/zawieszenie")
@@ -758,7 +762,7 @@ def zawieszenie_dodaj(
             kon.ust, "skrzynka_zawieszenie", token_operacji, wykonaj, odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return _przekierowanie_albo_409(wynik)
+    return _przekierowanie_albo_409(request, wynik)
 
 
 @router.post(f"{EKRAN.sciezka}/przeksztalcenie/data")
@@ -795,7 +799,7 @@ def przeksztalcenie_data(
             kon.ust, "skrzynka_przeksztalcenie", token_operacji, wykonaj, odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return _przekierowanie_albo_409(wynik)
+    return _przekierowanie_albo_409(request, wynik)
 
 
 @router.post(f"{EKRAN.sciezka}/przeksztalcenie/korekta")
@@ -832,7 +836,7 @@ def przeksztalcenie_korekta(
             kon.ust, "skrzynka_przeksztalcenie_korekta", token_operacji, wykonaj, odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return _przekierowanie_albo_409(wynik)
+    return _przekierowanie_albo_409(request, wynik)
 
 
 @router.post(f"{EKRAN.sciezka}/zawieszenie/usun")
@@ -863,7 +867,7 @@ def zawieszenie_usun(
             kon.ust, "skrzynka_usun_zawieszenie", token_operacji, wykonaj, odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return _przekierowanie_albo_409(wynik)
+    return _przekierowanie_albo_409(request, wynik)
 
 
 @router.post(f"{EKRAN.sciezka}/zawieszenie/wznow")
@@ -898,7 +902,7 @@ def zawieszenie_wznow(
             odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return _przekierowanie_albo_409(wynik)
+    return _przekierowanie_albo_409(request, wynik)
 
 
 @router.post(f"{EKRAN.sciezka}/monitoring")
@@ -916,7 +920,7 @@ def monitoring_potwierdz(request: Request, identyfikator: str = Form("")) -> Res
             )
         except NieprawidloweDaneError as blad:
             raise HTTPException(status_code=409, detail=str(blad)) from blad
-    return RedirectResponse(EKRAN.sciezka, status_code=303)
+    return RedirectResponse(_adres_z_okresem(request), status_code=303)
 
 
 @router.post(f"{EKRAN.sciezka}/decyzje/dodaj")
@@ -961,7 +965,7 @@ def decyzja_dodaj(
             kon.ust, "skrzynka_decyzja_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return _przekierowanie_albo_409(wynik)
+    return _przekierowanie_albo_409(request, wynik)
 
 
 @router.post(f"{EKRAN.sciezka}/decyzje/zaplac")
@@ -996,7 +1000,7 @@ def decyzja_zaplac(
             kon.ust, "skrzynka_decyzja_zaplac", token_operacji, wykonaj, odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return _przekierowanie_albo_409(wynik)
+    return _przekierowanie_albo_409(request, wynik)
 
 
 @router.post(f"{EKRAN.sciezka}/decyzje/usun")
@@ -1019,4 +1023,4 @@ def decyzja_usun(request: Request, token_operacji: str = Form(""), decyzja_id: s
             kon.ust, "skrzynka_decyzja_usun", token_operacji, wykonaj, odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return _przekierowanie_albo_409(wynik)
+    return _przekierowanie_albo_409(request, wynik)

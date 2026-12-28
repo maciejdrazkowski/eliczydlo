@@ -7,7 +7,7 @@
 {% block tresc %}
 <section aria-labelledby="naglowek-rok">
   <div class="karta-naglowek"><h2 id="naglowek-rok">Rok podatkowy</h2></div>
-  <form method="get" action="/deklaracje-place">
+  <form method="get" action="/deklaracje-place"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
     {{ pole("rok", "Rok podatkowy", wartosc=rok, podpowiedz="RRRR, np. 2026", tryb="numeric", prefiks="ekran-") }}
     <button type="submit">Pokaż</button>
   </form>
@@ -27,7 +27,7 @@
 
   <h3>Odnotuj złożenie</h3>
   <p class="przypis">Płatnik składa XML w e-Deklaracjach sam. Wgraj ten sam plik, który złożyłeś: program liczy SHA-256 z wgranych bajtów (limit {{ limit_pliku }}).</p>
-  <form method="post" action="/deklaracje-place/pit4r/odnotuj" enctype="multipart/form-data">
+  <form method="post" action="/deklaracje-place/pit4r/odnotuj?okres={{ okres_naglowka }}" enctype="multipart/form-data">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_odnotuj }}">
     <input type="hidden" name="rok" value="{{ rok }}">

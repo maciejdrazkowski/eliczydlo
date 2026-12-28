@@ -1,5 +1,5 @@
 {#- Krok 1 wpisu remanentu: spis z natury. Kontekst: `f` (rodzaj, data_spisu, wiersze), `rok`, `csrf`. -#}
-<form method="post" action="/remanenty/podglad" class="spis-remanentu">
+<form method="post" action="/remanenty/podglad?okres={{ okres_naglowka }}" class="spis-remanentu">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="rodzaj" value="{{ f.rodzaj }}">
   <input type="hidden" name="rok" value="{{ rok }}">

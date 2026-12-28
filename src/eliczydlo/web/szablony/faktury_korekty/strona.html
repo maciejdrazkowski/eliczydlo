@@ -6,7 +6,7 @@
 <section aria-labelledby="naglowek-korekty">
   <div class="karta-naglowek"><h2 id="naglowek-korekty">Wystaw korektę</h2></div>
   <p class="przytlumiony">Korekta wskazuje fakturę korygowaną numerem KSeF i wymaga, żeby była przyjęta w KSeF. Brak tego statusu kończy się odmową przed numerem korekty. FV i ROZ korygujesz pozycjami LP:NETTO, ZAL nową kwotą zapłaty.</p>
-  <form method="post" action="/faktury-korekty/koryguj" hx-post="/faktury-korekty/koryguj" hx-target="#zadanie-korekty" class="nieodwracalne">
+  <form method="post" action="/faktury-korekty/koryguj?okres={{ okres_naglowka }}" hx-post="/faktury-korekty/koryguj?okres={{ okres_naglowka }}" hx-target="#zadanie-korekty" class="nieodwracalne">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_korekty }}">
     {{ pole("numer_korygowanej", "Numer faktury korygowanej, np. FV/2026/2") }}

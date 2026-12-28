@@ -7,7 +7,7 @@
   <h2 id="naglowek-cit8">Zeznanie CIT-8{% if rok %} za {{ rok }}{% endif %}</h2>
   {% include "operacje/_wynik_strony.html" %}
 
-  <form method="get" action="/cit/cit8">
+  <form method="get" action="/cit/cit8"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
     <label>Rok zeznania <input name="rok" value="{{ rok or '' }}" inputmode="numeric" required></label>
     <button type="submit">Pokaż</button>
   </form>
@@ -22,7 +22,7 @@
         <tr>
           <td>{{ p.etykieta }}</td>
           <td>
-            <form method="post" action="/cit/cit8/odpowiedz">
+            <form method="post" action="/cit/cit8/odpowiedz?okres={{ okres_naglowka }}">
               <input type="hidden" name="csrf" value="{{ csrf }}">
               <input type="hidden" name="token_operacji" value="{{ p.token }}">
               <input type="hidden" name="rok" value="{{ rok }}">
@@ -54,7 +54,7 @@
     <p>Brak strat w ewidencji. Strata z roku, którego zeznanie ma już program, pojawia się sama po eksporcie.</p>
     {% endif %}
 
-    <form method="post" action="/cit/cit8/strata">
+    <form method="post" action="/cit/cit8/strata?okres={{ okres_naglowka }}">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_operacji }}">
       <input type="hidden" name="rok" value="{{ rok }}">
@@ -63,7 +63,7 @@
       <button type="submit">Dodaj stratę</button>
     </form>
 
-    <form method="post" action="/cit/cit8/odlicz">
+    <form method="post" action="/cit/cit8/odlicz?okres={{ okres_naglowka }}">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_operacji }}">
       <input type="hidden" name="rok" value="{{ rok }}">
@@ -73,7 +73,7 @@
       <button type="submit">Odlicz za {{ rok }}</button>
     </form>
 
-    <form method="post" action="/cit/cit8/usun-odliczenie" class="nieodwracalny">
+    <form method="post" action="/cit/cit8/usun-odliczenie?okres={{ okres_naglowka }}" class="nieodwracalny">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_operacji }}">
       <input type="hidden" name="rok" value="{{ rok }}">
@@ -82,7 +82,7 @@
       <button type="submit" class="nieodwracalny">Usuń odliczenie za {{ rok }}</button>
     </form>
 
-    <form method="post" action="/cit/cit8/usun" class="nieodwracalny">
+    <form method="post" action="/cit/cit8/usun?okres={{ okres_naglowka }}" class="nieodwracalny">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_operacji }}">
       <input type="hidden" name="rok" value="{{ rok }}">
@@ -92,7 +92,7 @@
     </form>
 
     <h3>Plik XML</h3>
-    <form method="post" action="/cit/cit8/eksport">
+    <form method="post" action="/cit/cit8/eksport?okres={{ okres_naglowka }}">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_operacji }}">
       <input type="hidden" name="rok" value="{{ rok }}">
@@ -106,7 +106,7 @@
       </dl>
       <h3>Wydruk kontrolny</h3>
       <pre class="wydruk-kontrolny">{{ wydruk }}</pre>
-      <form method="post" action="/cit/cit8/pobierz">
+      <form method="post" action="/cit/cit8/pobierz?okres={{ okres_naglowka }}">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="token_operacji" value="{{ token_operacji }}">
         <input type="hidden" name="rok" value="{{ rok }}">

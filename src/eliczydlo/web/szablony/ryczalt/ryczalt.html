@@ -7,7 +7,7 @@
   <div class="karta-naglowek"><h2 id="naglowek-przychod">Dopisz przychód</h2></div>
   <p class="przytlumiony">Stawka zapisuje się przy wpisie, według rejestru reguł na dzień uzyskania przychodu. Punkt, którego program nie przyjmuje, zostaje odrzucony z przepisem.</p>
   {% if wynik_przychodu %}{{ komunikat("blad" if wynik_przychodu.blad else "ok", wynik_przychodu.tekst) }}{% if wynik_przychodu.powtorka and not wynik_przychodu.blad %}{{ nota_powtorki() }}{% endif %}{% endif %}
-  <form method="post" action="/ryczalt/przychod">
+  <form method="post" action="/ryczalt/przychod?okres={{ okres_naglowka }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_przychod }}">
     <label for="data-przychodu">Data uzyskania przychodu</label>
@@ -48,7 +48,7 @@
   <div class="karta-naglowek"><h2 id="naglowek-korekta">Skoryguj wpis</h2></div>
   <p class="przytlumiony">Korekta to osobny wiersz z kwotą ujemną, wskazujący wpis z kolumny „Nr”. Wpis pierwotny nie zmienia się. Suma korekt nie może przekroczyć kwoty wpisu, a korekty korekty nie ma.</p>
   {% if wynik_korekty %}{{ komunikat("blad" if wynik_korekty.blad else "ok", wynik_korekty.tekst) }}{% if wynik_korekty.powtorka and not wynik_korekty.blad %}{{ nota_powtorki() }}{% endif %}{% endif %}
-  <form method="post" action="/ryczalt/korekta">
+  <form method="post" action="/ryczalt/korekta?okres={{ okres_naglowka }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_korekta }}">
     <label for="korekta-nr">Nr wpisu korygowanego</label>
@@ -68,7 +68,7 @@
 <section aria-labelledby="naglowek-przychod-roku">
   <div class="karta-naglowek"><h2 id="naglowek-przychod-roku">Kompletność ewidencji roku</h2></div>
   {% if wynik_przychod_roku %}{{ komunikat("blad" if wynik_przychod_roku.blad else "ok", wynik_przychod_roku.tekst) }}{% if wynik_przychod_roku.powtorka and not wynik_przychod_roku.blad %}{{ nota_powtorki() }}{% endif %}{% endif %}
-  <form method="post" action="/ryczalt/przychod-roku">
+  <form method="post" action="/ryczalt/przychod-roku?okres={{ okres_naglowka }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_przychod_roku }}">
     <label for="przychod-roku-rok">Rok ewidencji (RRRR)</label>
@@ -82,7 +82,7 @@
   <div class="karta-naglowek"><h2 id="naglowek-najem">Cecha najmu wpisu punktu 4</h2></div>
   <p class="przytlumiony">Wpis punktu 4 sprzed migracji 0252 nie ma cechy najmu prywatnego, a bez niej program nie liczy zaliczki, składki zdrowotnej ani DRA. Podaj nr z kolumny „Nr” i odpowiedź: program nie zgaduje.</p>
   {% if wynik_najem %}{{ komunikat("blad" if wynik_najem.blad else "ok", wynik_najem.tekst) }}{% if wynik_najem.powtorka and not wynik_najem.blad %}{{ nota_powtorki() }}{% endif %}{% endif %}
-  <form method="post" action="/ryczalt/najem">
+  <form method="post" action="/ryczalt/najem?okres={{ okres_naglowka }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_najem }}">
     <label for="najem-nr">Nr wpisu punktu 4</label>
@@ -101,7 +101,7 @@
   <div class="karta-naglowek"><h2 id="naglowek-kontrahent">Dane kontrahenta wpisu (JPK_EWP, kolumny 5-7)</h2></div>
   <p class="przytlumiony">Wpis z 2026 r. bez tych danych nie wchodzi do JPK_EWP. Podaj kod kraju i identyfikator kontrahenta, numer KSeF tylko dla faktury w KSeF, albo zaznacz dowód bez kontrahenta: program nie zgaduje.</p>
   {% if wynik_kontrahenta %}{{ komunikat("blad" if wynik_kontrahenta.blad else "ok", wynik_kontrahenta.tekst) }}{% if wynik_kontrahenta.powtorka and not wynik_kontrahenta.blad %}{{ nota_powtorki() }}{% endif %}{% endif %}
-  <form method="post" action="/ryczalt/kontrahent">
+  <form method="post" action="/ryczalt/kontrahent?okres={{ okres_naglowka }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_kontrahent }}">
     <label for="kontrahent-nr">Nr wpisu (kolumna Nr)</label>
@@ -121,7 +121,7 @@
   <div class="karta-naglowek"><h2 id="naglowek-jpk">JPK_EWP(4) za okres</h2></div>
   <p class="przytlumiony">Plik powstaje lokalnie w katalogu bieżących plików, przed zapisem przechodzi walidację wobec schematu MF i jest pobierany od razu. Okres bez wpisów jest odmową: schemat nie przyjmuje pustego pliku.</p>
   {% if wynik_jpk %}{{ komunikat("blad", wynik_jpk.tekst) }}{% endif %}
-  <form method="post" action="/ryczalt/jpk-ewp">
+  <form method="post" action="/ryczalt/jpk-ewp?okres={{ okres_naglowka }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_jpk }}">
     <label for="jpk-od">Początek okresu</label>
@@ -138,7 +138,7 @@
   <div class="karta-naglowek"><h2 id="naglowek-zaliczka">Zaliczka za miesiąc</h2></div>
   <p class="przytlumiony">Zaliczka ryczałtu z ewidencji po odliczeniu {{ udzial_odliczenia_zdrowotnej }} % składki zdrowotnej zapłaconej do końca miesiąca (art. 21 ust. 1 i art. 11 ust. 1a).</p>
   {% if wynik_zaliczki %}{{ komunikat("blad" if wynik_zaliczki.blad else "ok", wynik_zaliczki.tekst) }}{% endif %}
-  <form method="post" action="/ryczalt/zaliczka">
+  <form method="post" action="/ryczalt/zaliczka?okres={{ okres_naglowka }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zaliczka }}">
     <label for="zaliczka-miesiac">Miesiąc (RRRR-MM)</label>
@@ -151,7 +151,7 @@
   <div class="karta-naglowek"><h2 id="naglowek-zaliczka-kwartalna">Zaliczka za kwartał</h2></div>
   <p class="przytlumiony">Dla profilu z wpłatami kwartalnymi: suma zaliczek trzech miesięcy kwartału (art. 21 ust. 1a). Prawo do wpłat kwartalnych wymaga rozpoczęcia działalności w roku albo przychodu roku poprzedniego do 200 000 euro (art. 21 ust. 1b): kurs NBP euro z pierwszego dnia roboczego października roku poprzedniego podaje użytkownik albo potwierdza go na rok (`maly-podatnik kurs zapisz`).</p>
   {% if wynik_kwartalnej %}{{ komunikat("blad" if wynik_kwartalnej.blad else "ok", wynik_kwartalnej.tekst) }}{% endif %}
-  <form method="post" action="/ryczalt/zaliczka-kwartalna">
+  <form method="post" action="/ryczalt/zaliczka-kwartalna?okres={{ okres_naglowka }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_kwartalna }}">
     <label for="kwartalna-rok">Rok</label>
@@ -168,7 +168,7 @@
   <div class="karta-naglowek"><h2 id="naglowek-zdrowotna">Składka zdrowotna za miesiąc</h2></div>
   <p class="przytlumiony">Składka liczy się od przychodów narastająco od 1 stycznia do końca wskazanego miesiąca (art. 81 ust. 2f).</p>
   {% if wynik_zdrowotnej %}{{ komunikat("blad" if wynik_zdrowotnej.blad else "ok", wynik_zdrowotnej.tekst) }}{% endif %}
-  <form method="post" action="/ryczalt/zdrowotna">
+  <form method="post" action="/ryczalt/zdrowotna?okres={{ okres_naglowka }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zdrowotna }}">
     <label for="zdrowotna-miesiac">Miesiąc (RRRR-MM)</label>
@@ -181,7 +181,7 @@
   <div class="karta-naglowek"><h2 id="naglowek-zdrowotna-roczna">Roczna składka zdrowotna i dopłata</h2></div>
   <p class="przytlumiony">Podaj liczbę miesięcy podlegania ubezpieczeniu w roku: program jej nie wyprowadza z ewidencji (art. 81 ust. 2e i 2g).</p>
   {% if wynik_rocznej %}{{ komunikat("blad" if wynik_rocznej.blad else "ok", wynik_rocznej.tekst) }}{% endif %}
-  <form method="post" action="/ryczalt/zdrowotna-roczna">
+  <form method="post" action="/ryczalt/zdrowotna-roczna?okres={{ okres_naglowka }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_roczna }}">
     <label for="roczna-rok">Rok</label>
@@ -196,7 +196,7 @@
   <div class="karta-naglowek"><h2 id="naglowek-pit28">Wydruk PIT-28</h2></div>
   <p class="przytlumiony">Sumy z ewidencji za rok. Zeznanie XML (wzór 14369 za 2026 r.) zapisuje się do katalogu eksportu. Po zapisie strona pokazuje pozycje 232 do 238, a plik pobiera się osobnym przyciskiem.</p>
   {% if wynik_pit28 %}{% if wynik_pit28.blad %}{{ komunikat("blad", wynik_pit28.tekst) }}{% else %}<pre id="wydruk-pit28">{{ wynik_pit28.tekst }}</pre>{% endif %}{% endif %}
-  <form method="post" action="/ryczalt/pit28">
+  <form method="post" action="/ryczalt/pit28?okres={{ okres_naglowka }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_pit28 }}">
     <label for="pit28-rok">Rok</label>
@@ -204,14 +204,14 @@
     <button type="submit" id="przycisk-pit28">Pokaż wydruk PIT-28</button>
   </form>
   {% if wynik_pit28_xml %}{{ komunikat("blad" if wynik_pit28_xml.blad else "ok", wynik_pit28_xml.tekst) }}{% endif %}
-  <form method="post" action="/ryczalt/pit28-xml">
+  <form method="post" action="/ryczalt/pit28-xml?okres={{ okres_naglowka }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_pit28_xml }}">
     <label for="pit28-xml-rok">Rok</label>
     <input type="text" id="pit28-xml-rok" name="rok" required inputmode="numeric" autocomplete="off" placeholder="2026">
     <button type="submit" id="przycisk-pit28-xml">Zapisz zeznanie PIT-28 (XML) i pokaż pozycje 232 do 238</button>
   </form>
-  <form method="post" action="/ryczalt/pit28-xml/plik">
+  <form method="post" action="/ryczalt/pit28-xml/plik?okres={{ okres_naglowka }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_pit28_xml_plik }}">
     <label for="pit28-plik-rok">Rok</label>

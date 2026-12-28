@@ -6,7 +6,7 @@
 <section aria-labelledby="naglowek-wystaw">
   <div class="karta-naglowek"><h2 id="naglowek-wystaw">Wystaw dokument</h2></div>
   <p class="przytlumiony">Zaliczka nie jest przychodem (art. 14 ust. 3 pkt 1 PIT), więc nie idzie do KPiR. Faktura rozliczeniowa wnosi do KPiR pełne netto zamówienia, a do rejestru VAT tylko część pozostałą do zapłaty.</p>
-  <form method="post" action="/faktury-zaliczkowe/wystaw" hx-post="/faktury-zaliczkowe/wystaw" hx-target="#zadanie-zaliczkowe" class="nieodwracalne">
+  <form method="post" action="/faktury-zaliczkowe/wystaw?okres={{ okres_naglowka }}" hx-post="/faktury-zaliczkowe/wystaw?okres={{ okres_naglowka }}" hx-target="#zadanie-zaliczkowe" class="nieodwracalne">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_wystawu }}">
     <fieldset class="pole wybor-segmenty"><legend>Rodzaj dokumentu</legend>
@@ -77,7 +77,7 @@
   <div class="karta-naglowek"><h2 id="naglowek-wykonanie">Zamówienie wykonane, zaliczka pokryła całość</h2></div>
   <p class="przytlumiony">Gdy zaliczka objęła całą zapłatę, faktury rozliczeniowej się nie wystawia (art. 106f ust. 3 ustawy o VAT), a przychód powstaje w dniu wykonania zamówienia (art. 14 ust. 1c ustawy o PIT). Zaliczkę na część zamówienia rozlicza faktura ROZ.</p>
   {% if zaliczki_bez_przychodu %}
-  <form method="post" action="/faktury-zaliczkowe/wykonanie" hx-post="/faktury-zaliczkowe/wykonanie" hx-target="#wynik-wykonanie">
+  <form method="post" action="/faktury-zaliczkowe/wykonanie?okres={{ okres_naglowka }}" hx-post="/faktury-zaliczkowe/wykonanie?okres={{ okres_naglowka }}" hx-target="#wynik-wykonanie">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_wykonania }}">
     <p class="pole"><label for="wykonanie_zaliczka">Faktury zaliczkowe (zaznacz jedną albo kilka tego samego zamówienia, Ctrl lub Cmd przy wyborze kilku)</label>

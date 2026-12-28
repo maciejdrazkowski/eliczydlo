@@ -168,9 +168,9 @@ def test_pulpit_pokazuje_odsetki_i_odmowe_odsetek(klient, csrf_sesji, ustawienia
     assert "Odsetek za zwłokę program nie liczy" in tekst
 
 
-def test_pulpit_inny_rok_nie_liczy_luk_do_dzis(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    dane = polecenia.pobierz_dane_pulpitu(ustawienia.cfg, baza_ksiegowa, 2025, kontekst=kontekst_testowy())
-    odp = klient.get("/?rok=2025")
+def test_pulpit_rok_przyszly_nie_liczy_luk_do_dzis(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    dane = polecenia.pobierz_dane_pulpitu(ustawienia.cfg, baza_ksiegowa, 2027, kontekst=kontekst_testowy())
+    odp = klient.get("/?rok=2027")
     tekst = tekst_widoczny(odp.text)
     assert f"Pulpit — rok {dane.rok}" in tekst
     assert dane.miesiace_bez_wpisow == ()
@@ -181,8 +181,8 @@ def test_pulpit_inny_rok_nie_liczy_luk_do_dzis(klient, csrf_sesji, ustawienia, b
     assert klient.get("/?rok=dwa").status_code == 400
 
 
-def test_pulpit_inny_rok_z_wpisami_nie_pokazuje_kompletnosci(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
-    """Rok 2025 z wpisami za dwa miesiące: strona nie liczy luk, więc zamiast „2 z 2” i „Brak luk do dziś.”
+def test_pulpit_rok_przyszly_z_wpisami_nie_pokazuje_kompletnosci(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
+    """Rok przyszły z wpisami za dwa miesiące: strona nie liczy luk, więc zamiast „2 z 2” i „Brak luk do dziś.”
     pokazuje NIE WIADOMO. Dwa miesiące z wpisami i zero luk to tu tylko dane, nie kompletność."""
     from eliczydlo.kpir.stan import StanKsiegi, StanMiesiaca
 
@@ -203,7 +203,7 @@ def test_pulpit_inny_rok_z_wpisami_nie_pokazuje_kompletnosci(klient, csrf_sesji,
 
     monkeypatch.setattr(polecenia, "dane_pulpitu", podstawiony)
 
-    tekst = tekst_widoczny(klient.get("/?rok=2025").text)
+    tekst = tekst_widoczny(klient.get("/?rok=2027").text)
 
     assert "2 z 2" not in tekst
     assert "Brak luk do dziś." not in tekst

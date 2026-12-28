@@ -171,8 +171,7 @@
                 <td data-label="Uwagi">{{ w.uwagi }}</td>
                 <td data-label="Okres obrotowy">{{ w.okres_obrotowy }}</td>
                 <td>
-                  <form method="post" action="/podatki/wplata/usun" hx-post="/podatki/wplata/usun" hx-target="#wynik-usuniecia-{{ w.id }}">
-    <input type="hidden" name="okres" value="{{ okres_naglowka }}">
+                  <form method="post" action="/podatki/wplata/usun?okres={{ okres_naglowka }}" hx-post="/podatki/wplata/usun?okres={{ okres_naglowka }}" hx-target="#wynik-usuniecia-{{ w.id }}">
                     <input type="hidden" name="csrf" value="{{ csrf }}">
                     <input type="hidden" name="token_operacji" value="{{ w.token }}">
                     <input type="hidden" name="id_wplaty" value="{{ w.id }}">
@@ -180,8 +179,7 @@
                   </form>
                   <div id="wynik-usuniecia-{{ w.id }}" aria-live="polite"></div>
                   {% if w.przeklasyfikowalna %}
-                  <form method="post" action="/podatki/wplata/przeklasyfikuj" hx-post="/podatki/wplata/przeklasyfikuj" hx-target="#wynik-przeklasyfikowania-{{ w.id }}">
-    <input type="hidden" name="okres" value="{{ okres_naglowka }}">
+                  <form method="post" action="/podatki/wplata/przeklasyfikuj?okres={{ okres_naglowka }}" hx-post="/podatki/wplata/przeklasyfikuj?okres={{ okres_naglowka }}" hx-target="#wynik-przeklasyfikowania-{{ w.id }}">
                     <input type="hidden" name="csrf" value="{{ csrf }}">
                     <input type="hidden" name="token_operacji" value="{{ w.token }}">
                     <input type="hidden" name="id_wplaty" value="{{ w.id }}">
@@ -202,7 +200,7 @@
         {{ komunikat("uwaga", "Ewidencja wpłat za ten rok jest pusta. Program liczy odliczenie składki zdrowotnej od zera i wykazuje pełną zaliczkę do zapłaty, dopóki nie zapiszesz tu pierwszej wpłaty.") }}
       {% endif %}
       <h3>Zapisz wpłatę</h3>
-      <form method="post" action="/podatki/wplata" hx-post="/podatki/wplata" hx-target="#wynik-wplaty">
+      <form method="post" action="/podatki/wplata?okres={{ okres_naglowka }}" hx-post="/podatki/wplata?okres={{ okres_naglowka }}" hx-target="#wynik-wplaty">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="token_operacji" value="{{ token_wplaty }}">
         <fieldset class="pole wybor-segmenty">
@@ -282,8 +280,7 @@
         </table>
       </div>
       <h3>Wyślij do bramki testowej</h3>
-      <form method="post" action="/podatki/edeklaracje/wyslij" hx-post="/podatki/edeklaracje/wyslij" hx-target="#wynik-edeklaracji">
-    <input type="hidden" name="okres" value="{{ okres_naglowka }}">
+      <form method="post" action="/podatki/edeklaracje/wyslij?okres={{ okres_naglowka }}" hx-post="/podatki/edeklaracje/wyslij?okres={{ okres_naglowka }}" hx-target="#wynik-edeklaracji">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" id="tok-wysylka" name="token_operacji" value="{{ edeklaracje.token_wysylki }}">
         <input type="hidden" name="rok" value="{{ rok }}">
@@ -296,8 +293,7 @@
         <button type="submit">Wyślij do bramki testowej</button>
       </form>
       <h3>Sprawdź status w bramce testowej</h3>
-      <form method="post" action="/podatki/edeklaracje/status" hx-post="/podatki/edeklaracje/status" hx-target="#wynik-edeklaracji">
-    <input type="hidden" name="okres" value="{{ okres_naglowka }}">
+      <form method="post" action="/podatki/edeklaracje/status?okres={{ okres_naglowka }}" hx-post="/podatki/edeklaracje/status?okres={{ okres_naglowka }}" hx-target="#wynik-edeklaracji">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" id="tok-edeklaracje-status" name="token_operacji" value="{{ edeklaracje.token_statusu }}">
         <input type="hidden" name="rok" value="{{ rok }}">
@@ -321,8 +317,7 @@
     {% endif %}
     {% if not edeklaracje.odmowa %}
     <h3>Dodaj plik XML zeznania</h3>
-    <form method="post" action="/podatki/edeklaracje/plik" hx-post="/podatki/edeklaracje/plik" hx-encoding="multipart/form-data" hx-target="#wynik-edeklaracji-plik" enctype="multipart/form-data">
-    <input type="hidden" name="okres" value="{{ okres_naglowka }}">
+    <form method="post" action="/podatki/edeklaracje/plik?okres={{ okres_naglowka }}" hx-post="/podatki/edeklaracje/plik?okres={{ okres_naglowka }}" hx-encoding="multipart/form-data" hx-target="#wynik-edeklaracji-plik" enctype="multipart/form-data">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ edeklaracje.token_wgrania }}">
       <input type="hidden" name="rok" value="{{ rok }}">

@@ -6,7 +6,7 @@
 <section>
   {{ dane([("Nr KSeF", f.nr_ksef), ("Sprzedawca", f.sprzedawca), ("NIP sprzedawcy", f.nip), ("Data wystawienia", f.data), ("Netto", f.netto), ("VAT", f.vat), ("Brutto", f.brutto), ("Status", f.status)]) }}
   {% if f.ma_xml %}
-  <form method="get" action="/faktury-zakup/{{ f.id }}/xml">
+  <form method="get" action="/faktury-zakup/{{ f.id }}/xml"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
     <button type="submit" class="drugorzedny">Pobierz XML</button>
   </form>
   {% endif %}
@@ -16,13 +16,13 @@
 <section>
   <h3>Uzupełnij kurs NBP ({{ f.waluta }})</h3>
   <p class="przytlumiony">Faktura w walucie bez kursu NBP nie wejdzie do KPiR. Kurs z NBP pobiera się w tle; wpis ręczny zapisuje się od razu.</p>
-  <form method="post" action="/faktury-zakup/{{ f.id }}/kurs" hx-post="/faktury-zakup/{{ f.id }}/kurs" hx-target="#wynik-kurs">
+  <form method="post" action="/faktury-zakup/{{ f.id }}/kurs?okres={{ okres_naglowka }}" hx-post="/faktury-zakup/{{ f.id }}/kurs?okres={{ okres_naglowka }}" hx-target="#wynik-kurs">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_kurs_nbp }}">
     <input type="hidden" name="tryb" value="nbp">
     <button type="submit" class="drugorzedny">Pobierz kurs z NBP</button>
   </form>
-  <form method="post" action="/faktury-zakup/{{ f.id }}/kurs" hx-post="/faktury-zakup/{{ f.id }}/kurs" hx-target="#wynik-kurs">
+  <form method="post" action="/faktury-zakup/{{ f.id }}/kurs?okres={{ okres_naglowka }}" hx-post="/faktury-zakup/{{ f.id }}/kurs?okres={{ okres_naglowka }}" hx-target="#wynik-kurs">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_kurs }}">
     <input type="hidden" name="tryb" value="reczny">
@@ -49,7 +49,7 @@
   <h3>Zaksięguj do KPiR</h3>
   {% if regula %}<p class="przytlumiony">Reguła zakupu dla NIP {{ regula.nip }} podpowiada wartości poniżej — zmiana pól jest Twoją decyzją, reguła niczego nie księguje sama.</p>{% endif %}
   {% if regula and regula.odliczenie == "czesciowe" and not regula.podstawa %}<p class="przytlumiony">Reguła nie ma źródła proporcji: wybierz je poniżej, bez niego program nie zaksięguje odliczenia częściowego.</p>{% endif %}
-  <form method="post" action="/faktury-zakup/{{ f.id }}/zaksieguj" hx-post="/faktury-zakup/{{ f.id }}/zaksieguj" hx-target="#wynik-zaksieguj">
+  <form method="post" action="/faktury-zakup/{{ f.id }}/zaksieguj?okres={{ okres_naglowka }}" hx-post="/faktury-zakup/{{ f.id }}/zaksieguj?okres={{ okres_naglowka }}" hx-target="#wynik-zaksieguj">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zaksieguj }}">
     <label for="miesiac">Miesiąc księgi (RRRR-MM)</label>
@@ -99,7 +99,7 @@
 <section>
   <h3>Zadekretuj</h3>
   <p class="przytlumiony">Żadne z pól poniżej nie ma wartości początkowej: program nie zgaduje, czy prawo do odliczenia jest pełne ani czy zakup jest środkiem trwałym.</p>
-  <form method="post" action="/faktury-zakup/{{ f.id }}/zadekretuj" hx-post="/faktury-zakup/{{ f.id }}/zadekretuj" hx-target="#wynik-zadekretuj">
+  <form method="post" action="/faktury-zakup/{{ f.id }}/zadekretuj?okres={{ okres_naglowka }}" hx-post="/faktury-zakup/{{ f.id }}/zadekretuj?okres={{ okres_naglowka }}" hx-target="#wynik-zadekretuj">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zadekretuj }}">
     <label for="konto_kosztu">Konto kosztu (zwykła faktura; przy fakturze zaliczkowej ZAL zostaw puste)</label>
@@ -135,7 +135,7 @@
 <section>
   <h3>Nie księguję tej faktury</h3>
   <p>Faktura ZOSTANIE w bazie jako pobrana i dalej istnieje w KSeF. Przestanie blokować zamknięcie miesiąca i wysyłkę deklaracji. Powód trafia do dziennika zdarzeń i do eksportu audytowego — to odpowiedź na pytanie urzędu, jeśli kiedyś padnie.</p>
-  <form method="post" action="/faktury-zakup/{{ f.id }}/pomin" hx-post="/faktury-zakup/{{ f.id }}/pomin" hx-target="#wynik-pomin">
+  <form method="post" action="/faktury-zakup/{{ f.id }}/pomin?okres={{ okres_naglowka }}" hx-post="/faktury-zakup/{{ f.id }}/pomin?okres={{ okres_naglowka }}" hx-target="#wynik-pomin">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_pomin }}">
     <label for="powod">Powód</label>
@@ -151,14 +151,14 @@
   <h3>Reprezentacja</h3>
   <p>Wydatek na reprezentację (gastronomia, żywność, napoje) nie jest kosztem uzyskania przychodów (art. 23 ust. 1 pkt 23 PIT). Oznaczenie działa tylko przed zaksięgowaniem: wpis KPiR nie ma przeksięgowania.</p>
   {% if f.reprezentacja %}
-  <form method="post" action="/faktury-zakup/{{ f.id }}/reprezentacja" hx-post="/faktury-zakup/{{ f.id }}/reprezentacja" hx-target="#wynik-reprezentacja">
+  <form method="post" action="/faktury-zakup/{{ f.id }}/reprezentacja?okres={{ okres_naglowka }}" hx-post="/faktury-zakup/{{ f.id }}/reprezentacja?okres={{ okres_naglowka }}" hx-target="#wynik-reprezentacja">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_reprezentacja }}">
     <input type="hidden" name="cofnij" value="1">
     <button type="submit">Cofnij oznaczenie reprezentacji</button>
   </form>
   {% else %}
-  <form method="post" action="/faktury-zakup/{{ f.id }}/reprezentacja" hx-post="/faktury-zakup/{{ f.id }}/reprezentacja" hx-target="#wynik-reprezentacja">
+  <form method="post" action="/faktury-zakup/{{ f.id }}/reprezentacja?okres={{ okres_naglowka }}" hx-post="/faktury-zakup/{{ f.id }}/reprezentacja?okres={{ okres_naglowka }}" hx-target="#wynik-reprezentacja">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_reprezentacja }}">
     <button type="submit">Oznacz jako reprezentację</button>
@@ -171,7 +171,7 @@
 <section>
   <h3>Zapłata na metodzie kasowej</h3>
   <p class="przytlumiony">Zapłata spoza wyciągu za zakup, gdy nabywca rozlicza go na metodzie kasowej (art. 86 ust. 10e ustawy o VAT). Odliczenie VAT idzie w okresie zapłaty. Zapłata z dopasowanego wyciągu liczy się sama. Żadne pole nie ma wartości domyślnej.</p>
-  <form method="post" action="/faktury-zakup/{{ f.id }}/zaplata-kasowa" hx-post="/faktury-zakup/{{ f.id }}/zaplata-kasowa" hx-target="#wynik-zaplata-kasowa">
+  <form method="post" action="/faktury-zakup/{{ f.id }}/zaplata-kasowa?okres={{ okres_naglowka }}" hx-post="/faktury-zakup/{{ f.id }}/zaplata-kasowa?okres={{ okres_naglowka }}" hx-target="#wynik-zaplata-kasowa">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zaplata_kasowa }}">
     <label for="zz_data">Dzień zapłaty</label>
@@ -186,7 +186,7 @@
 <section>
   <h3>Podział korekty zbiorczej</h3>
   <p class="przytlumiony">Gdy ta korekta koryguje kilka faktur pierwotnych, a XML nie dzieli jej kwoty, wpisz część przypadającą na każdą fakturę w formacie ID=KWOTA;ID=KWOTA. Suma części ma równać się kwocie korekty, a nowy podział zastępuje poprzedni. Dla korekty jednej faktury podział nie jest potrzebny.</p>
-  <form method="post" action="/faktury-zakup/{{ f.id }}/podzial-korekty" hx-post="/faktury-zakup/{{ f.id }}/podzial-korekty" hx-target="#wynik-podzial-korekty">
+  <form method="post" action="/faktury-zakup/{{ f.id }}/podzial-korekty?okres={{ okres_naglowka }}" hx-post="/faktury-zakup/{{ f.id }}/podzial-korekty?okres={{ okres_naglowka }}" hx-target="#wynik-podzial-korekty">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_podziel_korekte }}">
     <label for="pk_czesci">Części: ID faktury=kwota brutto w zł</label>
@@ -199,7 +199,7 @@
 {% if f.pominieta %}
 <section>
   <h3>Jednak księguję</h3>
-  <form method="post" action="/faktury-zakup/{{ f.id }}/cofnij-pominiecie" hx-post="/faktury-zakup/{{ f.id }}/cofnij-pominiecie" hx-target="#wynik-cofnij">
+  <form method="post" action="/faktury-zakup/{{ f.id }}/cofnij-pominiecie?okres={{ okres_naglowka }}" hx-post="/faktury-zakup/{{ f.id }}/cofnij-pominiecie?okres={{ okres_naglowka }}" hx-target="#wynik-cofnij">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_cofnij }}">
     <button type="submit">Jednak księguję</button>

@@ -181,7 +181,9 @@ def faktury_sprzedaz(request: Request) -> Response:
         plany = polecenia.pobierz_plany_faktur(kon.cfg, kon.conn, kontekst=kon.kontekst("plany faktur do zatwierdzenia"))
         zaplaty = polecenia.lista_zaplat_kasowych(kon.cfg, kon.conn, kontekst=kon.kontekst("zapłaty kasowe"))
         widok = [widok_wiersza(w, str(rok)) for w in wiersze if w_miesiacu(w.data_wystawienia, miesiac)]
-        zakladki = zakladki_miesiecy([w.data_wystawienia for w in wiersze], EKRAN.sciezka, str(rok), miesiac)
+        zakladki = zakladki_miesiecy(
+            [w.data_wystawienia for w in wiersze], EKRAN.sciezka, str(rok), miesiac, kon.okres
+        )
         srodowisko = srodowisko_ksef(kon.sesja, kon.cfg)
     return strona_ekranu(
         request,
@@ -189,6 +191,8 @@ def faktury_sprzedaz(request: Request) -> Response:
         "faktury/sprzedaz.html",
         {
             "rok": str(rok),
+            # Rok z adresu listy, tylko gdy wybrano go jawnie: „Nowa faktura” bez niego bierze rok zegara.
+            "rok_jawny": request.query_params.get("rok", ""),
             "lata": lata_do_wyboru(kon.rok_biezacy, rok),
             "kolumny": KOLUMNY,
             "wiersze": widok,
@@ -1231,7 +1235,7 @@ def _pola_startowe(kon: Any) -> dict[str, str]:
 @router.get("/faktury-sprzedaz/nowa")
 def kreator_formularz(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
-        rok = rok_z_napisu(request.query_params.get("rok"), rok_domyslny_ekranu(request, kon))
+        rok = rok_z_napisu(request.query_params.get("rok"), kon.rok_biezacy)
         szkic = polecenia.pobierz_szkic_do_wznowienia(
             kon.cfg, kon.conn, rok, kontekst=kon.kontekst("kreator faktury: szkic do wznowienia")
         )

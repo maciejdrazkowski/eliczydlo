@@ -6,7 +6,7 @@
 {% block podtytul %}<p class="podtytul">Ryczałt od dochodów spółek: warunki wejścia, zawiadomienie ZAW-RD, podstawa, wpłaty i CIT-8E.</p>{% endblock %}
 {% block tresc %}
 {{ komunikat("uwaga", "Program nie wybiera formy za spółkę i nie zgaduje warunku ani stawki. Każde oświadczenie i każdą kwotę wpisujesz sam; odmowa przychodzi przed zapisem i nic nie zostaje zapisane.") }}
-<form method="get" action="/estonski" class="w-wierszu">
+<form method="get" action="/estonski" class="w-wierszu"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
   <div class="pole"><label for="rok-estonski">Rok podatkowy</label>
   <input type="number" id="rok-estonski" name="rok" value="{{ rok }}" required></div>
   <button type="submit">Pokaż rok</button>
@@ -94,7 +94,7 @@
 </section>
 <section aria-labelledby="naglowek-cit8e">
   <div class="karta-naglowek"><h2 id="naglowek-cit8e">4. Deklaracja CIT-8E</h2></div>
-  <form method="post" action="/estonski/cit8e">
+  <form method="post" action="/estonski/cit8e?okres={{ okres_naglowka }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ tokeny.cit8e }}">
     {{ pole("rok", "Rok podatkowy (od 2027)", rok, typ="number", prefiks="cit8e-") }}

@@ -5,8 +5,8 @@
 {% block tytul %}Bank{% endblock %}
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/rozliczenie.css') }}"><link rel="stylesheet" href="{{ statyka('ekrany/tabela_rozwijana.css') }}"><link rel="stylesheet" href="{{ statyka('ekrany/bank.css') }}">{% endblock %}
 {% block podtytul %}<p class="podtytul">Krok 2 z 7 — {{ okres_nazwa }}</p>{% endblock %}
-{% block akcje %}<a class="przycisk" href="#wgraj-wyciag"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plus"/></svg>Wgraj wyciąg MT940</a>{{ wybor_okresu(okres, nawigacja_miesiaca) }}<form method="post" action="/bank/eksport" class="formularz-akcji">
-    <input type="hidden" name="okres" value="{{ okres_naglowka }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="token_operacji" value="{{ token_eksportu }}"><input type="hidden" name="rok" value="{{ okres[:4] }}"><button type="submit">Eksportuj wyciągi do CSV</button></form>{% endblock %}
+{% block akcje %}<a class="przycisk" href="#wgraj-wyciag"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plus"/></svg>Wgraj wyciąg MT940</a>{{ wybor_okresu(okres, nawigacja_miesiaca) }}<form method="post" action="/bank/eksport?okres={{ okres_naglowka }}" class="formularz-akcji">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="token_operacji" value="{{ token_eksportu }}"><input type="hidden" name="rok" value="{{ okres[:4] }}"><button type="submit">Eksportuj wyciągi do CSV</button></form>{% endblock %}
 {% block tresc %}
 <section aria-labelledby="naglowek-proces">
   <div class="karta-naglowek"><h2 id="naglowek-proces">Proces miesiąca</h2></div>
@@ -45,8 +45,7 @@
           </tr>
           <tr class="szczegoly-wiersza">
             <td colspan="5">
-              <form method="post" action="/bank/rozstrzygnij" hx-post="/bank/rozstrzygnij" hx-target="#wynik-pozycji-{{ p.id }}" class="rozstrzygniecie">
-    <input type="hidden" name="okres" value="{{ okres_naglowka }}">
+              <form method="post" action="/bank/rozstrzygnij?okres={{ okres_naglowka }}" hx-post="/bank/rozstrzygnij?okres={{ okres_naglowka }}" hx-target="#wynik-pozycji-{{ p.id }}" class="rozstrzygniecie">
                 <input type="hidden" name="csrf" value="{{ csrf }}">
                 <input type="hidden" name="token_operacji" value="{{ p.token }}">
                 <input type="hidden" name="pozycja_id" value="{{ p.id }}">
@@ -122,8 +121,7 @@
             <td data-label="Kwota" class="liczba">{{ z.kwota }} zł</td>
             <td data-label="Faktura zakupu">#{{ z.faktura }}</td>
             <td class="kolumna-akcji">
-              <form method="post" action="/bank/data-zlecenia" hx-post="/bank/data-zlecenia" hx-target="#wynik-zlecenia-{{ z.id }}" class="rozstrzygniecie">
-    <input type="hidden" name="okres" value="{{ okres_naglowka }}">
+              <form method="post" action="/bank/data-zlecenia?okres={{ okres_naglowka }}" hx-post="/bank/data-zlecenia?okres={{ okres_naglowka }}" hx-target="#wynik-zlecenia-{{ z.id }}" class="rozstrzygniecie">
                 <input type="hidden" name="csrf" value="{{ csrf }}">
                 <input type="hidden" name="token_operacji" value="{{ z.token }}">
                 <input type="hidden" name="pozycja_id" value="{{ z.id }}">
@@ -166,8 +164,7 @@
             <td class="liczba">{{ z.kwota }} zł</td>
             <td>#{{ z.faktura }}</td>
             <td>
-              <form method="post" action="/bank/znacznik-mpp" hx-post="/bank/znacznik-mpp" hx-target="#wynik-mpp-{{ z.id }}-{{ z.faktura }}" class="rozstrzygniecie">
-    <input type="hidden" name="okres" value="{{ okres_naglowka }}">
+              <form method="post" action="/bank/znacznik-mpp?okres={{ okres_naglowka }}" hx-post="/bank/znacznik-mpp?okres={{ okres_naglowka }}" hx-target="#wynik-mpp-{{ z.id }}-{{ z.faktura }}" class="rozstrzygniecie">
                 <input type="hidden" name="csrf" value="{{ csrf }}">
                 <input type="hidden" name="token_operacji" value="{{ z.token }}">
                 <input type="hidden" name="pozycja_id" value="{{ z.id }}">
@@ -212,8 +209,7 @@
             <td class="liczba">{{ p.kwota }} {{ p.waluta }}</td>
             <td>{{ p.faktura }}</td>
             <td>
-              <form method="post" action="/bank/roznica-uzupelnij" hx-post="/bank/roznica-uzupelnij" hx-target="#wynik-pary-{{ p.id }}" class="rozstrzygniecie">
-    <input type="hidden" name="okres" value="{{ okres_naglowka }}">
+              <form method="post" action="/bank/roznica-uzupelnij?okres={{ okres_naglowka }}" hx-post="/bank/roznica-uzupelnij?okres={{ okres_naglowka }}" hx-target="#wynik-pary-{{ p.id }}" class="rozstrzygniecie">
                 <input type="hidden" name="csrf" value="{{ csrf }}">
                 <input type="hidden" name="token_operacji" value="{{ p.token }}">
                 <input type="hidden" name="pozycja_id" value="{{ p.id }}">
@@ -268,7 +264,7 @@
           <tr class="szczegoly-wiersza">
             <td colspan="5">
               <p class="przypis">{{ p.uzasadnienie }}</p>
-              <form method="post" action="/bank/propozycja-zatwierdz" hx-post="/bank/propozycja-zatwierdz" hx-target="#wynik-propozycji-{{ p.id }}" class="rozstrzygniecie">
+              <form method="post" action="/bank/propozycja-zatwierdz?okres={{ okres_naglowka }}" hx-post="/bank/propozycja-zatwierdz?okres={{ okres_naglowka }}" hx-target="#wynik-propozycji-{{ p.id }}" class="rozstrzygniecie">
                 <input type="hidden" name="csrf" value="{{ csrf }}">
                 <input type="hidden" name="token_operacji" value="{{ p.token }}">
                 <input type="hidden" name="pozycja_id" value="{{ p.id }}">
@@ -309,8 +305,7 @@
               </form>
               <details class="potwierdzenie">
                 <summary>Odrzuć propozycję</summary>
-                <form method="post" action="/bank/propozycja-odrzuc" hx-post="/bank/propozycja-odrzuc" hx-target="#wynik-propozycji-{{ p.id }}" class="rozstrzygniecie">
-    <input type="hidden" name="okres" value="{{ okres_naglowka }}">
+                <form method="post" action="/bank/propozycja-odrzuc?okres={{ okres_naglowka }}" hx-post="/bank/propozycja-odrzuc?okres={{ okres_naglowka }}" hx-target="#wynik-propozycji-{{ p.id }}" class="rozstrzygniecie">
                   <input type="hidden" name="csrf" value="{{ csrf }}">
                   <input type="hidden" name="token_operacji" value="{{ p.token }}odr">
                   <input type="hidden" name="pozycja_id" value="{{ p.id }}">
@@ -362,8 +357,7 @@
             <td class="kolumna-akcji">
               <details class="potwierdzenie">
                 <summary>Cofnij decyzję<span class="wizualnie-ukryty"> {{ d.data }} {{ d.opis }}</span></summary>
-                <form method="post" action="/bank/propozycja-cofnij" hx-post="/bank/propozycja-cofnij" hx-target="#wynik-decyzji-{{ d.id }}" class="rozstrzygniecie">
-    <input type="hidden" name="okres" value="{{ okres_naglowka }}">
+                <form method="post" action="/bank/propozycja-cofnij?okres={{ okres_naglowka }}" hx-post="/bank/propozycja-cofnij?okres={{ okres_naglowka }}" hx-target="#wynik-decyzji-{{ d.id }}" class="rozstrzygniecie">
                   <input type="hidden" name="csrf" value="{{ csrf }}">
                   <input type="hidden" name="token_operacji" value="{{ d.token }}">
                   <input type="hidden" name="pozycja_id" value="{{ d.id }}">
@@ -400,8 +394,7 @@
             <td data-label="Rodzaj">{{ r.rodzaj }}</td>
             <td data-label="Etykieta">{{ r.etykieta }}</td>
             <td class="kolumna-akcji">
-              <form method="post" action="/bank/regula-usun" hx-post="/bank/regula-usun" hx-target="#wynik-regul">
-    <input type="hidden" name="okres" value="{{ okres_naglowka }}">
+              <form method="post" action="/bank/regula-usun?okres={{ okres_naglowka }}" hx-post="/bank/regula-usun?okres={{ okres_naglowka }}" hx-target="#wynik-regul">
                 <input type="hidden" name="csrf" value="{{ csrf }}">
                 <input type="hidden" name="token_operacji" value="{{ r.token }}">
                 <input type="hidden" name="regula_id" value="{{ r.id }}">
@@ -418,8 +411,7 @@
   {% else %}
     <p class="pusty-stan">Brak reguł tytułów — dopisz pierwszą poniżej.</p>
   {% endif %}
-  <form method="post" action="/bank/regula-dodaj" hx-post="/bank/regula-dodaj" hx-target="#wynik-regul" class="rozstrzygniecie">
-    <input type="hidden" name="okres" value="{{ okres_naglowka }}">
+  <form method="post" action="/bank/regula-dodaj?okres={{ okres_naglowka }}" hx-post="/bank/regula-dodaj?okres={{ okres_naglowka }}" hx-target="#wynik-regul" class="rozstrzygniecie">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_regula }}">
     <div class="pole">
@@ -464,8 +456,7 @@
           <tr>
             <td colspan="3">
               <p class="przypis">{{ r.opis }}</p>
-              <form method="post" action="/bank/salda-rozstrzygnij" hx-post="/bank/salda-rozstrzygnij" hx-target="#wynik-salda-{{ r.wyciag_id }}" class="rozstrzygniecie">
-    <input type="hidden" name="okres" value="{{ okres_naglowka }}">
+              <form method="post" action="/bank/salda-rozstrzygnij?okres={{ okres_naglowka }}" hx-post="/bank/salda-rozstrzygnij?okres={{ okres_naglowka }}" hx-target="#wynik-salda-{{ r.wyciag_id }}" class="rozstrzygniecie">
                 <input type="hidden" name="csrf" value="{{ csrf }}">
                 <input type="hidden" name="token_operacji" value="{{ r.token }}">
                 <input type="hidden" name="wyciag_id" value="{{ r.wyciag_id }}">
@@ -511,8 +502,7 @@
           {% if w.poprawialny %}
           <tr>
             <td colspan="4">
-              <form method="post" action="/bank/roznica/popraw" hx-post="/bank/roznica/popraw" hx-target="#wynik-roznica-{{ w.id }}" class="rozstrzygniecie">
-    <input type="hidden" name="okres" value="{{ okres_naglowka }}">
+              <form method="post" action="/bank/roznica/popraw?okres={{ okres_naglowka }}" hx-post="/bank/roznica/popraw?okres={{ okres_naglowka }}" hx-target="#wynik-roznica-{{ w.id }}" class="rozstrzygniecie">
                 <input type="hidden" name="csrf" value="{{ csrf }}">
                 <input type="hidden" name="token_operacji" value="{{ w.token }}">
                 <input type="hidden" name="roznica_id" value="{{ w.id }}">
@@ -557,7 +547,7 @@
       {{ komunikat("blad" if wynik_importu.blad else "ok", wynik_importu.tekst) }}
       {% if wynik_importu.powtorka %}<p class="przytlumiony">To wynik wcześniejszego wysłania tego samego formularza, import nie został wykonany drugi raz.</p>{% endif %}
     {% endif %}
-    <form method="post" action="/bank/csv" enctype="multipart/form-data">
+    <form method="post" action="/bank/csv?okres={{ okres_naglowka }}" enctype="multipart/form-data">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_csv }}">
       <input type="hidden" name="okres" value="{{ okres }}">
@@ -579,8 +569,7 @@
       {{ formularz_operacji("/bank/domknij-rozrachunki", "wynik-rozrachunkow", token_domknij, "Domknij rozrachunki") }}
       <h3>Zwrot albo dopłata zaliczki</h3>
       <p class="przytlumiony">Kwota ujemna na pozycji wyciągu to zwrot nadpłaty zaliczki, dodatnia to dopłata do zaliczki. Pozycja zwrotu nie ma dopasowania bankowego, więc lista nierozliczonych jej nie pokazuje; numery podaje się wprost. To ta sama usługa co w oknie Bank i w <code>ksiegi rozrachunki zaliczka-z-wyciagu</code>.</p>
-      <form method="post" action="/bank/zaliczka-z-wyciagu" hx-post="/bank/zaliczka-z-wyciagu" hx-target="#wynik-zaliczki" class="rozstrzygniecie">
-    <input type="hidden" name="okres" value="{{ okres_naglowka }}">
+      <form method="post" action="/bank/zaliczka-z-wyciagu?okres={{ okres_naglowka }}" hx-post="/bank/zaliczka-z-wyciagu?okres={{ okres_naglowka }}" hx-target="#wynik-zaliczki" class="rozstrzygniecie">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="token_operacji" value="{{ token_zaliczka }}">
         {{ pole("pozycja_id", "Id pozycji wyciągu (kwota ujemna to zwrot)", prefiks="zal-", tryb="numeric") }}
@@ -594,8 +583,7 @@
   <section aria-labelledby="naglowek-przypisan">
     <div class="karta-naglowek"><h2 id="naglowek-przypisan">Rozdział i cofnięcie przypisania</h2></div>
     <p>Rozdział jednej wpłaty z wyciągu na kilka faktur sprzedaży w złotych. Wypłatę rozdziela formularz rozdziału zapłaty zakupu. Przydziały to pary ID:KWOTA oddzielone średnikiem; ich suma musi równać się kwocie pozycji.</p>
-    <form method="post" action="/bank/rozdziel" hx-post="/bank/rozdziel" hx-target="#wynik-rozdzialu">
-    <input type="hidden" name="okres" value="{{ okres_naglowka }}">
+    <form method="post" action="/bank/rozdziel?okres={{ okres_naglowka }}" hx-post="/bank/rozdziel?okres={{ okres_naglowka }}" hx-target="#wynik-rozdzialu">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_rozdziel }}">
       <label for="rozdziel-pozycja">Id pozycji wyciągu</label>
@@ -607,8 +595,7 @@
     </form>
     <div id="wynik-rozdzialu" aria-live="polite"></div>
     <p>Cofnięcie przypisania, jak <code>bank cofnij-przypisanie</code>: pozycja traci fakturę albo przydziały wpłaty i wraca do przejrzenia, a różnica kursowa z KPiR dostaje storno w miesiącu pierwotnego wpisu. Odmawia, gdy pozycja jest rozliczona w księgach, miesiąc wpisu jest zamknięty albo po zapłacie z różnicą kursową faktura ma późniejszą.</p>
-    <form method="post" action="/bank/cofnij-przypisanie" hx-post="/bank/cofnij-przypisanie" hx-target="#wynik-cofniecia-przypisania">
-    <input type="hidden" name="okres" value="{{ okres_naglowka }}">
+    <form method="post" action="/bank/cofnij-przypisanie?okres={{ okres_naglowka }}" hx-post="/bank/cofnij-przypisanie?okres={{ okres_naglowka }}" hx-target="#wynik-cofniecia-przypisania">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_cofnij_przypisanie }}">
       <label for="cofnij-przypisanie-pozycja">Id pozycji wyciągu, której przypisanie cofasz</label>
@@ -619,8 +606,7 @@
     {% if ksiegi_handlowe %}
       <h3>Rozliczenie rozrachunku</h3>
       <p>Zdejmuje rozrachunek zapisem wpłaty z ksiąg (jak <code>ksiegi rozrachunki rozlicz</code>). Pusta kwota znaczy „ile się da”.</p>
-      <form method="post" action="/bank/rozlicz-rozrachunek" hx-post="/bank/rozlicz-rozrachunek" hx-target="#wynik-rozliczenia">
-    <input type="hidden" name="okres" value="{{ okres_naglowka }}">
+      <form method="post" action="/bank/rozlicz-rozrachunek?okres={{ okres_naglowka }}" hx-post="/bank/rozlicz-rozrachunek?okres={{ okres_naglowka }}" hx-target="#wynik-rozliczenia">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="token_operacji" value="{{ token_rozlicz }}">
         <label for="rozlicz-rozrachunek">Id rozrachunku</label>
@@ -634,8 +620,7 @@
         <button type="submit">Rozlicz rozrachunek</button>
       </form>
       <div id="wynik-rozliczenia" aria-live="polite"></div>
-      <form method="post" action="/bank/cofnij-rozliczenie" hx-post="/bank/cofnij-rozliczenie" hx-target="#wynik-cofniecia-rozliczenia">
-    <input type="hidden" name="okres" value="{{ okres_naglowka }}">
+      <form method="post" action="/bank/cofnij-rozliczenie?okres={{ okres_naglowka }}" hx-post="/bank/cofnij-rozliczenie?okres={{ okres_naglowka }}" hx-target="#wynik-cofniecia-rozliczenia">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="token_operacji" value="{{ token_cofnij_rozliczenie }}">
         <label for="cofnij-rozliczenie-id">Id rozliczenia, którego powiązanie cofasz (zapisy zostają)</label>
@@ -646,8 +631,7 @@
     {% endif %}
     <h3>Cofnięcie „brak dopasowania”</h3>
     <p>Cofa rozstrzygnięcie „brak dopasowania”, jak <code>bank cofnij-brak</code>: pozycja wyciągu wraca do przejrzenia i znów może dostać kandydata. Odmawia, gdy pozycja takiego rozstrzygnięcia nie ma.</p>
-    <form method="post" action="/bank/cofnij-brak" hx-post="/bank/cofnij-brak" hx-target="#wynik-cofniecia-brak">
-    <input type="hidden" name="okres" value="{{ okres_naglowka }}">
+    <form method="post" action="/bank/cofnij-brak?okres={{ okres_naglowka }}" hx-post="/bank/cofnij-brak?okres={{ okres_naglowka }}" hx-target="#wynik-cofniecia-brak">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_cofnij_brak }}">
       <div class="pole">
@@ -659,8 +643,7 @@
     <div id="wynik-cofniecia-brak" aria-live="polite"></div>
     <h3>Rozdział zapłaty zakupu</h3>
     <p>Rozdziela jeden wydatek z wyciągu na kilka faktur zakupu, jak <code>bank rozdziel-zakupu</code>. Każdy przydział to <code>ID:KWOTA</code>, rozdzielone średnikiem, np. <code>12:1000,00; 13:230,00</code>. Odmawia, gdy suma przydziałów nie równa się wydatkowi albo któraś faktura jest już opłacona.</p>
-    <form method="post" action="/bank/rozdziel-zakupu" hx-post="/bank/rozdziel-zakupu" hx-target="#wynik-rozdzialu-zakupu">
-    <input type="hidden" name="okres" value="{{ okres_naglowka }}">
+    <form method="post" action="/bank/rozdziel-zakupu?okres={{ okres_naglowka }}" hx-post="/bank/rozdziel-zakupu?okres={{ okres_naglowka }}" hx-target="#wynik-rozdzialu-zakupu">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_rozdziel_zakupu }}">
       <div class="pole">
@@ -686,8 +669,7 @@
     <div id="wynik-rozdzialu-zakupu" aria-live="polite"></div>
     <h3>Cofnięcie rozdziału zakupu</h3>
     <p>Cofa rozdział wydatku na faktury zakupu, jak <code>bank cofnij-rozdzial-zakupu</code>: faktury wracają do nieopłaconych, a wydatek do przejrzenia.</p>
-    <form method="post" action="/bank/cofnij-rozdzial-zakupu" hx-post="/bank/cofnij-rozdzial-zakupu" hx-target="#wynik-cofniecia-rozdzialu-zakupu">
-    <input type="hidden" name="okres" value="{{ okres_naglowka }}">
+    <form method="post" action="/bank/cofnij-rozdzial-zakupu?okres={{ okres_naglowka }}" hx-post="/bank/cofnij-rozdzial-zakupu?okres={{ okres_naglowka }}" hx-target="#wynik-cofniecia-rozdzialu-zakupu">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_cofnij_rozdzial_zakupu }}">
       <div class="pole">

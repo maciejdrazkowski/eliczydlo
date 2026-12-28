@@ -15,7 +15,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import podatki_lokalne as uslugi_podatki_lokalne
 from eliczydlo.web import formaty, operacje
 from eliczydlo.web.akcje import Wynik, uruchom
-from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, strona_ekranu
+from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, rok_domyslny_ekranu, strona_ekranu
 
 router = APIRouter()
 EKRAN = Ekran(klucz="podatki_lokalne", sciezka="/podatki-lokalne")
@@ -31,7 +31,7 @@ def _rok(napis: str) -> int:
 @router.get(EKRAN.sciezka)
 def podatki_lokalne(request: Request, rok: str = "") -> Response:
     with otworz(request, EKRAN) as kon:
-        rok_wybrany = int(rok) if rok.strip().isdigit() else kon.teraz.year
+        rok_wybrany = int(rok) if rok.strip().isdigit() else rok_domyslny_ekranu(request, kon)
         decyzje = polecenia.stan_podatkow_lokalnych(
             kon.cfg, kon.conn, rok_wybrany, kontekst=kon.kontekst("strona: podatki lokalne")
         )

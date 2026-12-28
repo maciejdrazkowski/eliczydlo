@@ -13,7 +13,7 @@
     {% if profil %}{{ dane(profil) }}{% else %}{{ komunikat("uwaga", brak_profilu) }}{% endif %}
     {% if profil %}
     <p class="przypis">Odpowiedź o działalności z art. 38ae ust. 4 pkt 1 (wydobycie gazu lub ropy, produkcja paliw ciekłych, obrót gazem, paliwami lub ropą, przesył lub dystrybucja energii). Program pyta o nią dopiero, gdy przychód roku poprzedniego przekracza próg; bez odpowiedzi nie liczy stawki takiego roku.</p>
-    <form method="post" action="/cit/art38ae/odpowiedz" hx-post="/cit/art38ae/odpowiedz" hx-target="#wynik-art38ae">
+    <form method="post" action="/cit/art38ae/odpowiedz?okres={{ okres_naglowka }}" hx-post="/cit/art38ae/odpowiedz?okres={{ okres_naglowka }}" hx-target="#wynik-art38ae">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_38ae }}">
       <input type="hidden" name="profil_id" value="{{ profil_id }}">
@@ -25,7 +25,7 @@
     {% endif %}
     <h3>Ustal kartotekę od dnia</h3>
     <p class="przypis">Kartoteka obowiązuje od wskazanego dnia; poprzednia, jeśli była, zostaje zamknięta dniem wcześniej, a nie nadpisana. Każdą odpowiedź wpisujesz sam: program nie podpowiada daty, statusu, zaliczek ani podstawy.</p>
-    <form method="post" action="/cit/profil/ustal" hx-post="/cit/profil/ustal" hx-target="#wynik-profil-ustal">
+    <form method="post" action="/cit/profil/ustal?okres={{ okres_naglowka }}" hx-post="/cit/profil/ustal?okres={{ okres_naglowka }}" hx-target="#wynik-profil-ustal">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_profil_ustal }}">
       <div class="pole"><label for="profil-od">Obowiązuje od</label>
@@ -60,7 +60,7 @@
     {% if okresy %}
     <h3>Korekta dochodu podatkowego (ręcznie)</h3>
     <p class="przypis">Rodzaj wybiera drogę. Okres DRA podajesz tylko dla nkup składek płatnika: wtedy program sprawdza warunki DRA i przy ich naruszeniu odmawia bez zapisu. Nkup bez DRA (np. kara, mandat, reprezentacja zaliczona w koszty) to zwykła korekta z datą w okresie obrotowym. Pozostałe rodzaje nie przyjmują DRA. Gdy w okresie jest odpis samochodu osobowego, nkup bez numeru dekretu wymaga odpowiedzi: numer dekretu odpisu, jeżeli to koszt ponad limit, albo zaznaczenie „To inny koszt niż limit odpisu samochodu”, jeżeli to inny koszt.</p>
-    <form method="post" action="/cit/roznica/dodaj" hx-post="/cit/roznica/dodaj" hx-target="#wynik-roznica">
+    <form method="post" action="/cit/roznica/dodaj?okres={{ okres_naglowka }}" hx-post="/cit/roznica/dodaj?okres={{ okres_naglowka }}" hx-target="#wynik-roznica">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_roznica }}">
       <div class="pole"><label for="roznica-okres">Okres obrotowy</label>
@@ -100,7 +100,7 @@
     {% if korekty_do_usuniecia %}
     <h3>Usunięcie korekty</h3>
     <p class="przypis">Usunięcie zmienia dochód podatkowy okresu; korektę można dodać ponownie. Po zamknięciu okresu program odmawia.</p>
-    <form method="post" action="/cit/roznica/usun" hx-post="/cit/roznica/usun" hx-target="#wynik-roznica-usun">
+    <form method="post" action="/cit/roznica/usun?okres={{ okres_naglowka }}" hx-post="/cit/roznica/usun?okres={{ okres_naglowka }}" hx-target="#wynik-roznica-usun">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_roznica_usun }}">
       <div class="pole"><label for="roznica-usun">Korekta</label>
@@ -115,7 +115,7 @@
     {% if korekty_do_uzupelnienia %}
     <h3>Odpowiedź na wpis sprzed rozróżnienia</h3>
     <p class="przypis">Wpis z wcześniejszej wersji nie ma charakteru przychodu niepodatkowego albo roku ujęcia kosztu spoza ksiąg. Bez odpowiedzi plik JPK_KR_PD za ten okres się nie wygeneruje. Program nie zgaduje pola: wpisujesz jedną odpowiedź (charakter przychodu, rok ujęcia kosztu albo koszt nieujęty w księgach), a raz zapisanej nie da się podmienić. Zapis działa także po zamknięciu okresu i niczego poza tą odpowiedzią nie zmienia.</p>
-    <form method="post" action="/cit/roznica/uzupelnij" hx-post="/cit/roznica/uzupelnij" hx-target="#wynik-roznica-uzupelnij">
+    <form method="post" action="/cit/roznica/uzupelnij?okres={{ okres_naglowka }}" hx-post="/cit/roznica/uzupelnij?okres={{ okres_naglowka }}" hx-target="#wynik-roznica-uzupelnij">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_roznica_uzupelnij }}">
       <div class="pole"><label for="roznica-uzupelnij">Korekta</label>
@@ -140,7 +140,7 @@
     <p class="przypis">Rozrachunki z terminem sprzed {{ zle_dlugi_dni }} dni, które nadal nie są zapłacone, albo zapłacone po wcześniejszej korekcie. Wpisujesz korektę po potwierdzeniu warunków z art. 18f ust. 9, 10 i 18: dłużnik nie jest w restrukturyzacji, upadłości ani likwidacji, transakcja jest handlowa, a strony nie są powiązane.</p>
     {% if zle_dlugi %}
     <ul>{% for k in zle_dlugi %}<li>{{ k.opis }}: {{ k.kwota }}, etap {{ k.etap }}</li>{% endfor %}</ul>
-    <form method="post" action="/cit/zle-dlugi/ujmij" hx-post="/cit/zle-dlugi/ujmij" hx-target="#wynik-zle-dlugi">
+    <form method="post" action="/cit/zle-dlugi/ujmij?okres={{ okres_naglowka }}" hx-post="/cit/zle-dlugi/ujmij?okres={{ okres_naglowka }}" hx-target="#wynik-zle-dlugi">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_zle_dlugi }}">
       <div class="pole"><label for="zle-dlugi-rozrachunek">Numer rozrachunku</label>
@@ -159,7 +159,7 @@
     <div id="wynik-zle-dlugi" aria-live="polite"></div>
     <h3>Koszt samochodu osobowego: nkup z limitu</h3>
     <p class="przypis">Leasing, najem i dzierżawa (pkt 49a): podaj wartość samochodu, napęd, emisję CO2 i część opłaty objętą limitem. Używanie w użytku mieszanym (pkt 51): program odejmuje {{ udzial_samochod_wylaczony }} %. Bez danych program odmawia.</p>
-    <form method="post" action="/cit/samochod/nkup" hx-post="/cit/samochod/nkup" hx-target="#wynik-nkup-samochodu">
+    <form method="post" action="/cit/samochod/nkup?okres={{ okres_naglowka }}" hx-post="/cit/samochod/nkup?okres={{ okres_naglowka }}" hx-target="#wynik-nkup-samochodu">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_nkup_samochodu }}">
       <div class="pole"><label for="samochod-okres">Okres obrotowy</label>
@@ -200,7 +200,7 @@
 <section aria-labelledby="naglowek-zaliczka">
   <div class="karta-naglowek"><h2 id="naglowek-zaliczka"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#kalkulator"/></svg>Zaliczka narastająco</h2></div>
   {% if profil %}
-  <form method="get" class="w-wierszu">
+  <form method="get" class="w-wierszu"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
     <div class="pole"><label for="miesiac">Miesiąc (RRRR-MM)</label>
     <input type="text" id="miesiac" name="miesiac" value="{{ miesiac }}" pattern="[0-9]{4}-[0-9]{2}" placeholder="RRRR-MM" required autocomplete="off"></div>
     <button type="submit">Policz zaliczkę</button>
@@ -215,7 +215,7 @@
 <section aria-labelledby="naglowek-stawka">
   <div class="karta-naglowek"><h2 id="naglowek-stawka"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#waga"/></svg>Warunki stawki {{ stawka_obnizona }}%</h2></div>
   <p class="przypis">Stawka {{ stawka_obnizona }}% przysługuje, gdy nie ma wyłączeń z ust. 1a i 1c ani zysków kapitałowych, a przychód roku mieści się w limicie. Potwierdzasz to tutaj, a program zapisuje kurs NBP z pierwszego dnia roboczego roku. Bez potwierdzenia program nie liczy stawki {{ stawka_obnizona }}%.</p>
-  <form method="post" action="/cit/stawka/potwierdz" hx-post="/cit/stawka/potwierdz" hx-target="#wynik-stawka">
+  <form method="post" action="/cit/stawka/potwierdz?okres={{ okres_naglowka }}" hx-post="/cit/stawka/potwierdz?okres={{ okres_naglowka }}" hx-target="#wynik-stawka">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" id="tok-stawka" name="token_operacji" value="{{ token_stawka }}">
     <div class="pole"><label for="stawka-okres">Okres obrotowy</label>
@@ -237,7 +237,7 @@
 <section aria-labelledby="naglowek-kurs-38ae">
   <div class="karta-naglowek"><h2 id="naglowek-kurs-38ae"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#waga"/></svg>Kurs NBP do progu art. 38ae</h2></div>
   <p class="przypis">Próg przychodów roku poprzedniego z art. 38ae ust. 4 pkt 3 liczy się kursem NBP z ostatniego dnia roboczego tego roku. Wybierz okres roku poprzedniego i pobierz kurs; program zapisuje go w dzienniku okresu.</p>
-  <form method="post" action="/cit/art38ae/kurs" hx-post="/cit/art38ae/kurs" hx-target="#wynik-kurs-38ae">
+  <form method="post" action="/cit/art38ae/kurs?okres={{ okres_naglowka }}" hx-post="/cit/art38ae/kurs?okres={{ okres_naglowka }}" hx-target="#wynik-kurs-38ae">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" id="tok-kurs-progu" name="token_operacji" value="{{ token_kurs_38ae }}">
     <div class="pole"><label for="kurs-38ae-okres">Okres obrotowy roku poprzedniego</label>
@@ -256,7 +256,7 @@
   {% if zaliczki_bez_okresu %}
   <p class="przypis">Zaliczka za miesiąc, w którym zmienił się okres obrotowy, stoi, dopóki nie wskażesz, do którego okresu należy.</p>
   {% for z in zaliczki_bez_okresu %}
-  <form method="post" action="/cit/zaliczka/okres" hx-post="/cit/zaliczka/okres" hx-target="#wynik-zaliczki-{{ z.id }}">
+  <form method="post" action="/cit/zaliczka/okres?okres={{ okres_naglowka }}" hx-post="/cit/zaliczka/okres?okres={{ okres_naglowka }}" hx-target="#wynik-zaliczki-{{ z.id }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ z.token }}">
     <input type="hidden" name="id_wplaty" value="{{ z.id }}">
@@ -278,7 +278,7 @@
 <section aria-labelledby="naglowek-roczne">
   <div class="karta-naglowek"><h2 id="naglowek-roczne"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#raport"/></svg>Zestawienie roczne (dane do CIT-8)</h2></div>
   {% if profil %}
-  <form method="get" class="w-wierszu">
+  <form method="get" class="w-wierszu"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
     {% if okresy|length <= 6 %}
     <fieldset class="pole wybor-segmenty"><legend>Okres obrotowy</legend>
       <div class="segmenty-radio">

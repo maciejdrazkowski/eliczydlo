@@ -17,7 +17,7 @@
   <div class="karta-naglowek"><h2 id="naglowek-okres"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#klodka"/></svg>Okres obrotowy</h2></div>
   {{ tabela(kolumny_okresow, okresy, "Brak okresów obrotowych. Pierwszy okres załóż w formularzu poniżej.", "okresy") }}
 
-  <form method="post" action="/zamkniecia/okres-otworz" class="formularz">
+  <form method="post" action="/zamkniecia/okres-otworz?okres={{ okres_naglowka }}" class="formularz">
     <h3>Otwórz okres obrotowy</h3>
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_otworz }}">
@@ -40,7 +40,7 @@
     <button type="submit">Otwórz okres</button>
   </form>
 
-  <form method="post" action="/zamkniecia/okres-zamknij" class="nieodwracalne">
+  <form method="post" action="/zamkniecia/okres-zamknij?okres={{ okres_naglowka }}" class="nieodwracalne">
     <h3>Zamknij okres obrotowy</h3>
     <p>Przeksięgowuje wynik na konto 860, pieczętuje okres i blokuje dalsze dekrety. Program nie ma funkcji cofającej zamknięcie okresu.</p>
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -55,7 +55,7 @@
     <button type="submit" class="nieodwracalny">Zamknij okres</button>
   </form>
 
-  <form method="post" action="/zamkniecia/okres-popraw" class="formularz">
+  <form method="post" action="/zamkniecia/okres-popraw?okres={{ okres_naglowka }}" class="formularz">
     <h3>Popraw okres obrotowy</h3>
     <p>Zmienia nazwę, daty i pola roku obrotowego okresu bez dekretów i powiązań; pole ustawione na „bez zmiany” zostaje, jak było. Okres zamknięty, z dekretami albo taki, którego zmiana nałożyłaby się na inny lub zostawiła dziurę, program odmawia z komunikatem. Stan przed i po idzie do dziennika zdarzeń.</p>
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -91,7 +91,7 @@
     <button type="submit">Popraw okres</button>
   </form>
 
-  <form method="post" action="/zamkniecia/okres-usun" class="nieodwracalne">
+  <form method="post" action="/zamkniecia/okres-usun?okres={{ okres_naglowka }}" class="nieodwracalne">
     <h3>Usuń okres obrotowy</h3>
     <p>Usuwa okres bez dekretów i powiązań. Okres zamknięty, z dekretami albo leżący między dwoma okresami program odmawia. Stan przed usunięciem idzie do dziennika zdarzeń.</p>
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -106,7 +106,7 @@
     <button type="submit" class="nieodwracalny">Usuń okres</button>
   </form>
 
-  <form method="post" action="/zamkniecia/wycena" class="formularz" hx-post="/zamkniecia/wycena" hx-target="#wynik-wycena">
+  <form method="post" action="/zamkniecia/wycena?okres={{ okres_naglowka }}" class="formularz" hx-post="/zamkniecia/wycena?okres={{ okres_naglowka }}" hx-target="#wynik-wycena">
     <h3>Wycena zobowiązań w walucie</h3>
     <p>Wycenia zobowiązania w walucie obcej otwarte na dzień bilansowy okresu kursem średnim NBP z tego dnia. Zapisuje dekret różnicy i dekret odwracający pierwszego dnia następnego okresu. Kursy pobiera się w tle, więc wynik pojawi się po chwili. Zamknięcie roku odmawia, dopóki takie zobowiązania nie mają wyceny.</p>
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -120,7 +120,7 @@
   </form>
   <div id="wynik-wycena" aria-live="polite"></div>
 
-  <form method="get" action="/zamkniecia" class="formularz">
+  <form method="get" action="/zamkniecia" class="formularz"><input type="hidden" name="okres" value="{{ okres_naglowka }}">
     <h3>Wyceny okresu</h3>
     <label for="okres-wycen-lista">Okres obrotowy</label>
     <select id="okres-wycen-lista" name="okres_wycen" required>
@@ -147,7 +147,7 @@
     {% endif %}
   {% endif %}
 
-  <form method="post" action="/zamkniecia/wycena-cofnij" class="formularz">
+  <form method="post" action="/zamkniecia/wycena-cofnij?okres={{ okres_naglowka }}" class="formularz">
     <h3>Cofnij wycenę</h3>
     <p>Storno wyceny razem z dekretem odwracającym i ewidencją CIT. Pozycja wraca do stanu niewycenionego. Wybierz wycenę z listy okresu powyżej.</p>
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -161,7 +161,7 @@
     {% endif %}
   </form>
 
-  <form method="post" action="/zamkniecia/wynik-rozlicz" class="formularz">
+  <form method="post" action="/zamkniecia/wynik-rozlicz?okres={{ okres_naglowka }}" class="formularz">
     <h3>Rozlicz wynik finansowy</h3>
     <p>Przenosi saldo konta 860 na wskazane konto pod datą uchwały o podziale wyniku. Konto wybiera właściciel: program nie ustala podziału sam.</p>
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -199,7 +199,7 @@
        "Program nie ma funkcji cofającej zamknięcie miesiąca — poprawka wymaga storna."],
       fraza_miesiac, "Zamknij miesiąc", [("okres", okres), ("rok", rok)]) }}
   {% elif furtka %}
-  <form method="post" action="/zamkniecia/miesiac-mimo-ostrzezen" class="nieodwracalne">
+  <form method="post" action="/zamkniecia/miesiac-mimo-ostrzezen?okres={{ okres_naglowka }}" class="nieodwracalne">
     <h3>Zamknij miesiąc {{ okres }} mimo ostrzeżeń</h3>
     <p>Program tylko PODEJRZEWA, nie WIE — i nie ma gdzie zapisać „obejrzałem, w porządku”. Zamknięcie mimo ostrzeżeń zapisze w dzienniku, wbrew czemu poszło.</p>
     <ul>{% for opis in problemy_obchodzalne %}<li>{{ opis }}</li>{% endfor %}</ul>

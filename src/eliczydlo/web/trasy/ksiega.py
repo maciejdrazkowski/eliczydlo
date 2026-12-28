@@ -107,17 +107,17 @@ def kafle(wiersze: tuple[Any, ...]) -> dict[str, str]:
     }
 
 
-def zakladki_miesiecy(rok: int, miesiace: list[str], wybrany: str) -> list[dict[str, Any]]:
+def zakladki_miesiecy(rok: int, miesiace: list[str], wybrany: str, okres: str) -> list[dict[str, Any]]:
     """„Wszystkie” i miesiące roku z wpisami jako odsyłacze `?rok=&miesiac=`
     (zamiast listy rozwijanej z przyciskiem „Filtruj”)."""
     zakladki: list[dict[str, Any]] = [
-        {"etykieta": "Wszystkie", "nazwa": "", "adres": f"?rok={rok}", "aktywna": not wybrany}
+        {"etykieta": "Wszystkie", "nazwa": "", "adres": f"?rok={rok}&okres={okres}", "aktywna": not wybrany}
     ]
     zakladki.extend(
         {
             "etykieta": etykieta_miesiaca(m),
             "nazwa": nazwa_miesiaca(m),
-            "adres": f"?rok={rok}&miesiac={m}",
+            "adres": f"?rok={rok}&miesiac={m}&okres={okres}",
             "aktywna": m == wybrany,
         }
         for m in miesiace
@@ -162,7 +162,7 @@ def ksiega(request: Request) -> Response:
         {
             "rok": str(rok),
             "lata": lata_do_wyboru(kon.rok_biezacy, rok),
-            "zakladki_miesiecy": zakladki_miesiecy(rok, miesiace, miesiac),
+            "zakladki_miesiecy": zakladki_miesiecy(rok, miesiace, miesiac, kon.okres),
             "suma_miesiaca": suma,
             "kafle": kafle(wiersze),
             "wiersze": [widok_wiersza(w) for w in widoczne],
