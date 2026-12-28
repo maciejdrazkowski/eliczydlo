@@ -289,6 +289,21 @@ def test_numer_faktury_z_ukosnikiem_nie_jest_sciezka():
     )
 
 
+@pytest.mark.parametrize(
+    ("wejscie", "oczekiwane"),
+    [
+        ("FA/(1)/2026", "FA/(1)/2026"),
+        ("VAT 23%/8%", "VAT 23%/8%"),
+        ("FV 12 /2026", "FV 12 /2026"),
+        ("Brak: /srv/ksiegi/k.db", "Brak: <ścieżka>"),
+    ],
+)
+def test_ukosnik_po_nawiasie_procencie_i_spacji_nie_jest_sciezka(wejscie, oczekiwane):
+    """Numer z ukośnikiem po nawiasie, stawce w procentach albo spacji to nie ścieżka, więc zostaje w komunikacie.
+    Ścieżka bezwzględna z kilkoma segmentami po spacji nadal znika. Dziś trzy pierwsze dostają <ścieżka>."""
+    assert serwer._bez_sciezek(wejscie) == oczekiwane
+
+
 def test_odmowa_domenowa_wychodzi_z_kodem_i_bez_sciezki(tmp_path, monkeypatch):
     cfg = core_config.wczytaj(sciezka_config=_zapisz_config(tmp_path))
 
