@@ -1234,7 +1234,7 @@ def _plan_naprawy_fikcyjny(*, naprawy: tuple = (), tekst: str = "Plan z usługi.
         srodek_trwaly_id=1,
         naprawy=naprawy,
         decyzje=(),
-        zamkniete=(),
+        zlozony_cit8=(),
         bez_reguly=(),
         reczne=(),
         kod="0123456789ab",

@@ -385,6 +385,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0498_srodek_odpisy_przed_programem",
         "0499_import_uslug_anulowanie",
         "0501_kurs_oryginalu_korekty",
+        "0507_roznica_granica_cit8",
         "0525_srodek_odpisy_przed_programem_zaliczone",
     ]
     assert druga_runda == []  # nic nowego do zastosowania

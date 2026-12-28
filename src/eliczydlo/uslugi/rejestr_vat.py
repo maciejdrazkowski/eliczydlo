@@ -331,7 +331,8 @@ def _zdanie_zamknietego_miesiaca(okres: str, jpk_zlozony: bool) -> str:
         )
     return (
         f"{poza_programem} Jeśli ten raport zastępuje błędny raport z tego samego dnia, najpierw stornuj błędny "
-        "(`rejestr-vat raport-kasy-storno`): po stornie program przyjmie raport z tego dnia także w zamkniętym miesiącu."
+        "(`rejestr-vat raport-kasy-storno`). Jedno storno przyjmuje jeden raport zastępujący z tego dnia; każdy "
+        "kolejny raport z tego dnia, także na inną stawkę, dopisz w korekcie JPK poza programem."
     )
 
 
@@ -564,6 +565,12 @@ def zapisz_dokument_wewnetrzny(
 
     with operacja(conn, kontekst):
         with transakcja(conn):
+            rok = f"{dzien.year:04d}"
+            zamkniete = frozenset(
+                okres
+                for okres in (f"{rok}-{miesiac:02d}" for miesiac in range(1, 13))
+                if czy_miesiac_zamkniety(cfg, conn, okres)
+            )
             dokument = wewnetrzny.przygotuj(
                 conn,
                 rodzaj=rodzaj,
@@ -574,10 +581,12 @@ def zapisz_dokument_wewnetrzny(
                 ilosc=liczba_sztuk,
                 prawo_do_odliczenia=wybor_odliczenia,
                 ewidencja=wybor_ewidencji,
+                zamkniete_okresy=zamkniete,
             )
             _wymagaj_otwartego_miesiaca(cfg, conn, dokument.okres, "Zapis dokumentu WEW", jpk=True, vat_ue=False)
             rejestr_id, dowod = wewnetrzny.zapisz(conn, dokument)
-            uwaga = _uwaga_korekt(conn, dokument.okres, jpk=True, vat_ue=False)
+            uwagi = (dokument.uwaga_zamknietych, _uwaga_korekt(conn, dokument.okres, jpk=True, vat_ue=False))
+            uwaga = " ".join(u for u in uwagi if u) or None
 
     return WynikDokumentuWewnetrznego(
         rejestr_id=rejestr_id,
