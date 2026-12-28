@@ -246,3 +246,34 @@ def test_karta_skladnika_po_zbyciu_ma_status_zbyty_i_uciety_plan(conn):
 def test_karta_skladnika_odmawia_dla_nieistniejacego_id(conn):
     with pytest.raises(ValueError):
         srodki_trwale.karta_skladnika(conn, 4242)
+
+
+def test_karta_pokazuje_odpisy_sprzed_programu_osobno_od_rat_planu(conn):
+    """Uwaga 5 z recenzji 360: karta nie mówiła o odpisach sprzed programu, a liczba rat wyglądała jak cały okres.
+    Ręcznie: odpisy sprzed programu 1 800 zł (9 × 200 zł) do 2025-12. Karta podaje kwotę 1800.00 i miesiąc 2025-12
+    osobno. Liczba rat to tylko plan w programie, więc odpisy sprzed programu w niej nie są, a ich miesiące nie wchodzą
+    do planu (plan zaczyna się od 2026-01)."""
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Laptop", "487", date(2025, 3, 10), Decimal("12000"), Decimal("0.20"),
+        odpisy_przed_programem=Decimal("1800"), odpisy_przed_programem_do="2025-12",
+    )
+
+    karta = srodki_trwale.karta_skladnika(conn, srodek_id)
+
+    assert karta.odpisy_przed_programem_tekst == "1800.00"
+    assert karta.odpisy_przed_programem_do == "2025-12"
+    assert karta.miesiac_pierwszego_odpisu == "2025-04"
+    assert karta.miesiac_ostatniego_odpisu is not None
+    assert karta.miesiac_ostatniego_odpisu > "2025-12"
+
+
+def test_karta_bez_odpisow_sprzed_programu_ma_brak_zamiast_zera(conn):
+    """Składnik bez odpisów sprzed programu: pola są `None`, a nie `"0.00"`, bo 0 udawałoby odpisy, których nie było."""
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Laptop", "487", date(2025, 3, 10), Decimal("12000"), Decimal("0.20"),
+    )
+
+    karta = srodki_trwale.karta_skladnika(conn, srodek_id)
+
+    assert karta.odpisy_przed_programem_tekst is None
+    assert karta.odpisy_przed_programem_do is None
