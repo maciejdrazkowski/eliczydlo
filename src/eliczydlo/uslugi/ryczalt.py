@@ -321,10 +321,33 @@ def _suma_pkt_4_roku(conn: sqlite3.Connection, rok: int, do: date) -> Decimal:
     return sum((Decimal(str(r[0])) for r in rows), Decimal("0"))
 
 
+def _maks_sumy_pkt_4_od(conn: sqlite3.Connection, rok: int, od: date) -> Decimal:
+    """Najwyższa suma narastająca punktu 4 w roku od dnia `od` do końca roku (z wpisami korygującymi). Korekta
+    ujemna obniża sumę dopiero od swojej daty, więc maksimum bierze każdy dzień, od którego suma jest wyżej."""
+    rows = conn.execute(
+        "SELECT data_uzyskania, kwota FROM ryczalt_przychod WHERE punkt = ? AND data_uzyskania BETWEEN ? AND ?",
+        (podatki_ryczalt.PUNKT_PROGOWY, date(rok, 1, 1).isoformat(), date(rok, 12, 31).isoformat()),
+    ).fetchall()
+    przed = Decimal("0")
+    dni: dict[date, Decimal] = {}
+    for data_wiersza, kwota in rows:
+        dzien = date.fromisoformat(str(data_wiersza))
+        if dzien < od:
+            przed += Decimal(str(kwota))
+        else:
+            dni[dzien] = dni.get(dzien, Decimal("0")) + Decimal(str(kwota))
+    suma = przed + dni.get(od, Decimal("0"))
+    maks = suma
+    for dzien in sorted(d for d in dni if d > od):
+        suma += dni[dzien]
+        maks = max(maks, suma)
+    return maks
+
+
 def _sprawdz_kolejnosc_pkt_4(conn: sqlite3.Connection, data_uzyskania: date, dodawana: Decimal) -> None:
     """Stawka punktu 4 zależy od progu narastającego w roku, a stawka wiersza jest zapisana przy wpisie.
-    Wpis wsteczny przed istniejącym wierszem punktu 4 zmieniłby stawki tych wierszy tylko wtedy, gdy suma roku
-    z nim przekracza próg, więc wtedy odmawiamy. Pod progiem wszystkie wiersze mają tę samą stawkę."""
+    Wpis wsteczny przed istniejącym wierszem punktu 4 zmieniłby stawki tych wierszy, gdy najwyższa suma narastająca
+    od jego daty z nim przekracza próg, więc wtedy odmawiamy. Pod progiem wszystkie wiersze mają tę samą stawkę."""
     row = conn.execute(
         "SELECT MAX(data_uzyskania) FROM ryczalt_przychod WHERE punkt = ? AND data_uzyskania BETWEEN ? AND ?",
         (
@@ -335,14 +358,16 @@ def _sprawdz_kolejnosc_pkt_4(conn: sqlite3.Connection, data_uzyskania: date, dod
     ).fetchone()
     if row[0] is None or date.fromisoformat(str(row[0])) <= data_uzyskania:
         return
-    suma_roku = _suma_pkt_4_roku(conn, data_uzyskania.year, date(data_uzyskania.year, 12, 31))
-    if suma_roku + dodawana <= podatki_ryczalt.prog_pkt_4(data_uzyskania):
+    maks = _maks_sumy_pkt_4_od(conn, data_uzyskania.year, data_uzyskania)
+    if maks + dodawana <= podatki_ryczalt.prog_pkt_4(data_uzyskania):
         return
     raise NieprawidloweDaneError(
-            f"Ewidencja ma już przychód punktu 4 z późniejszej daty niż {data_uzyskania.isoformat()}. "
-            "Punkt 4 wpisuje się chronologicznie: próg 100 000 zł i stawka każdego wiersza zależą od kolejności.",
-            kod="ryczalt.pkt_4_kolejnosc",
-        )
+        f"Ewidencja ma już przychód punktu 4 z późniejszej daty niż {data_uzyskania.isoformat()}, a ten wpis "
+        "podnosi sumę narastającą ponad próg 100 000 zł i zmieniłby stawki wcześniejszych wierszy. "
+        "Punkt 4 wpisuje się chronologicznie. Druga część tej samej faktury (ten sam numer, punkt i data) wpisuje "
+        "się z flagą „wpisz mimo to”, która zwalnia tylko powtórkę numeru, nie próg.",
+        kod="ryczalt.pkt_4_kolejnosc",
+    )
 
 
 def _stawka_wpisu_z_bazy(
@@ -1398,13 +1423,14 @@ def _podstawa_wplat_kwartalnych(
             "(art. 21 ust. 1b), więc program nie zgaduje sumy. Wpłaty kwartalne nie są przyznane, zostają miesięczne.",
             kod="ryczalt.przychod_roku_poprzedniego_nieznany",
         )
-    oczekiwany = _pierwszy_dzien_roku(conn, rok - 1)
+    oczekiwany = max(date(rok - 1, 1, 1), cfg.data_rozpoczecia)
     if pierwszy > f"{oczekiwany:%Y-%m}" and not _przychod_roku_potwierdzony(conn, rok - 1):
         raise PodatkiError(
             f"Ewidencja ryczałtu za {rok - 1} r. ma pierwszy przychód dopiero w {pierwszy}, a działalność na "
             f"ryczałcie była od {oczekiwany:%Y-%m}. Program nie wie, czy przychody wcześniejszych miesięcy są poza "
-            f"ewidencją, więc suma z ewidencji od {pierwszy} wymaga potwierdzenia kompletności: "
-            f"`ryczalt przychod-roku potwierdz --rok {rok - 1}`.",
+            f"ewidencją, więc suma z ewidencji od {pierwszy} wymaga potwierdzenia kompletności. Potwierdź ją "
+            f"przyciskiem „Potwierdź kompletność roku” w oknie albo na stronie Ryczałt, wybierając rok {rok - 1}, "
+            f"albo poleceniem `ryczalt przychod-roku potwierdz --rok {rok - 1}`.",
             kod="ryczalt.przychod_roku_do_potwierdzenia",
         )
     limit_zl = przelicz_na_zlote(_LIMIT_WPLAT_KWARTALNYCH_EURO, kurs_euro)
