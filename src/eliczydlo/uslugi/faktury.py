@@ -1238,18 +1238,18 @@ def _zostalo_po_zatwierdzeniu(conn: sqlite3.Connection, faktura_id: int) -> bool
     """Czy po zatwierdzonym zapisie zostało coś do domknięcia (PDF albo eksport), i nic tego jeszcze nie zamknęło.
 
     Dowodem jest dziennik, nie stan plików: `nie_dokonczono` powstaje tylko przy błędzie po zatwierdzeniu, a
-    udane domknięcie zostawia wpis `faktura_dokonczenie_*` z tym samym `encja_id`. Dziennik jest append-only, więc
+    udane domknięcie zostawia wpis `faktura_dokonczenie_*` z tym samym `encja_id`. Dosyłka zapisuje przed domknięciem `faktura_dosylka_ksef.do_domkniecia`, a po udanym `faktura_dosylka_ksef.domkniete`, bo przerwanie po numerze KSeF nie zostawia innego śladu. Dziennik jest append-only, więc
     liczy się kolejność id."""
     porazka = conn.execute(
         "SELECT MAX(id) FROM dziennik_zdarzen WHERE encja = 'faktura_sprzedazy' AND encja_id = ? "
-        "AND operacja LIKE '%.nie_dokonczono'",
+        "AND (operacja LIKE '%.nie_dokonczono' OR operacja = 'faktura_dosylka_ksef.do_domkniecia')",
         (faktura_id,),
     ).fetchone()[0]
     if porazka is None:
         return False
     domkniecie = conn.execute(
         "SELECT MAX(id) FROM dziennik_zdarzen WHERE encja = 'faktura_sprzedazy' AND encja_id = ? "
-        "AND operacja IN ('faktura_dokonczenie_ksiegowania', 'faktura_dokonczenie_dekretacji')",
+        "AND operacja IN ('faktura_dokonczenie_ksiegowania', 'faktura_dokonczenie_dekretacji', 'faktura_dosylka_ksef.domkniete')",
         (faktura_id,),
     ).fetchone()[0]
     return domkniecie is None or domkniecie < porazka

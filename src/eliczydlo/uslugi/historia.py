@@ -189,6 +189,8 @@ OPISY_OPERACJI: dict[str, str] = {
     "faktura_korygujaca_zaksiegowanie.odmowa_kpir": "KPiR odmówił wpisu przy księgowaniu faktury korygującej",
     "faktura_korygujaca_zaksiegowanie.nie_dokonczono": "Nie dokończono księgowania faktury korygującej",
     "faktura_dosylka_ksef.nie_dokonczono": "Po dosłaniu faktury do KSeF nie dokończono zapisów",
+    "faktura_dosylka_ksef.do_domkniecia": "Rozpoczęto domykanie księgowania dosłanej faktury",
+    "faktura_dosylka_ksef.domkniete": "Domknięto księgowanie dosłanej faktury",
     "faktura_dekretacja.nie_dokonczono": "Po wysyłce faktury nie dokończono zapisów (dekretacja)",
     "faktura_dokonczenie_dekretacji.nie_dokonczono": "Nie dokończono zapisu przy dokańczaniu dekretacji faktury",
     "faktura_zakupu_kurs_uzupelniony": "Uzupełniono kurs faktury zakupu",

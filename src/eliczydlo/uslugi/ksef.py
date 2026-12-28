@@ -230,12 +230,31 @@ def _domknij_po_numerze_ksef(
     przyjęte przez KSeF bez wyniku w pamięci wołającego."""
     if not nr_ksef:
         return UzupelnienieKolumny3(), OdswiezenieWizualizacji()
+    # Ślad przed domknięciem: proces przerwany po nadaniu numeru KSeF nie zostawia innego śladu, a bez niego
+    # `faktury dokoncz-ksiegowanie` nie wie, że PDF i eksport czekają.
+    with transakcja(conn):
+        dziennik.zapisz(
+            conn,
+            operacja="faktura_dosylka_ksef.do_domkniecia",
+            encja="faktura_sprzedazy",
+            encja_id=faktura_id,
+            dane_po={"faktura_id": faktura_id, "nr_ksef": nr_ksef},
+        )
     try:
         kpir = _uzupelnij_kolumne3(cfg, conn, faktura_id=faktura_id, nr_ksef=nr_ksef)
     except Exception as blad:
         kpir = UzupelnienieKolumny3(blad=f"{nazwa_bledu(blad)}: {blad}")
     # PDF idzie niezależnie od kolumny 3: dokument ma pokazywać numer KSeF, nawet gdy księga jeszcze nie.
     wizualizacja = odswiez_pdf_po_zatwierdzeniu(cfg, conn, faktura_id, slad="faktura_dosylka_ksef")
+    if kpir.blad is None and kpir.blad_eksportu is None and wizualizacja.powod_odmowy is None:
+        with transakcja(conn):
+            dziennik.zapisz(
+                conn,
+                operacja="faktura_dosylka_ksef.domkniete",
+                encja="faktura_sprzedazy",
+                encja_id=faktura_id,
+                dane_po={"faktura_id": faktura_id},
+            )
     return kpir, wizualizacja
 
 
