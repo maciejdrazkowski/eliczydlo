@@ -32,6 +32,7 @@ from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiEr
 from eliczydlo.core import db
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE, Konfiguracja
 from eliczydlo.podatki import pit4r, rejestr_regul
+from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import place as uslugi_place
@@ -512,3 +513,73 @@ def test_po_zlozeniu_pit4r_ten_sam_plik_przechodzi_a_zmieniona_lista_odmawia(tmp
     assert blad.value.kod == "podatki.zeznanie_zlozone"
     assert wydruk_nowy in str(blad.value)
     assert sorted(p.name for p in (cfg.sciezka("biezace") / "2026" / "pit4r").glob("*.xml")) == [pierwszy.sciezka.name]
+
+
+def test_pit4r_nie_potraca_wynagrodzenia_za_miesiac_zaplaconego_po_terminie(tmp_path, conn, kontekst):
+    """Podatek za październik z listy to 291 zł. Wpłacono go 20.11.2026 w kwocie 290 zł, czyli w terminie, a wynagrodzenie
+    płatnika to 291 × 0,003 = 0,873 zł → 1 zł (art. 63 § 1 Ordynacji podatkowej). Podatek za listopad to też 291 zł;
+    termin to 20.12.2026, niedziela, więc 21.12.2026. Wpłacono go 05.01.2027 w całości, po terminie, więc wynagrodzenie
+    za listopad to 0 zł (art. 28 § 1 Ordynacji podatkowej). Przed poprawką program potrąca 1 zł także za listopad."""
+    cfg = _rok_2026(tmp_path, conn, kontekst, z_zleceniem=False)
+    podatki_wplaty.zapisz(
+        conn, rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT4, data_wplaty=date(2026, 11, 20), okres="2026-10",
+        kwota=Decimal("290"),
+    )
+    podatki_wplaty.zapisz(
+        conn, rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT4, data_wplaty=date(2027, 1, 5), okres="2026-11",
+        kwota=Decimal("291"),
+    )
+    xml, _wydruk = uslugi_place.zbuduj_pit4r(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15))
+    pola = _pola(xml)
+    assert pola["P_143"] == "1"
+    assert pola["P_144"] == "0"
+
+
+def test_pit4r_odmawia_miesiaca_z_podatkiem_bez_wplaty_i_odpowiedzi(tmp_path, conn, kontekst):
+    """Listopad ma podatek 291 zł, a nie ma ani wpłaty PIT-4, ani odpowiedzi MM:tak/MM:nie. Program nie wie, czy wpłacono
+    w terminie, więc nie zbuduje PIT-4R. Październik wpłacono w terminie (290 zł), więc tylko listopad jest brakiem."""
+    cfg = _rok_2026(tmp_path, conn, kontekst, z_zleceniem=False)
+    podatki_wplaty.zapisz(
+        conn, rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT4, data_wplaty=date(2026, 11, 20), okres="2026-10",
+        kwota=Decimal("290"),
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.zbuduj_pit4r(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15))
+    assert blad.value.kod == "place.pit4r_terminowosc"
+    assert "Za miesiące 11 (2026 r.) nie ma zapisanej wpłaty PIT-4" in str(blad.value)
+
+
+def test_pit4r_odpowiedz_nie_zeruje_wynagrodzenia_bez_wplaty(tmp_path, conn, kontekst):
+    """Odpowiedź `11:nie` przy braku wpłaty za listopad daje wynagrodzenie 0 zł. Październik ma odpowiedź `10:tak` i wpłatę
+    290 zł w terminie, więc zostaje 1 zł (291 × 0,003 = 0,873 zł → 1 zł)."""
+    cfg = _rok_2026(tmp_path, conn, kontekst, z_zleceniem=False)
+    podatki_wplaty.zapisz(
+        conn, rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT4, data_wplaty=date(2026, 11, 20), okres="2026-10",
+        kwota=Decimal("290"),
+    )
+    xml, _wydruk = uslugi_place.zbuduj_pit4r(
+        cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15), terminowosc="10:tak,11:nie"
+    )
+    pola = _pola(xml)
+    assert pola["P_143"] == "1"
+    assert pola["P_144"] == "0"
+
+
+def test_pit4r_odpowiedz_sprzeczna_z_wplata_odmawia(tmp_path, conn, kontekst):
+    """Listopad wpłacono 05.01.2027, po terminie, więc zapisana wpłata mówi „nie”. Odpowiedź `11:tak` jest sprzeczna,
+    program nie wybiera między nimi i odmawia."""
+    cfg = _rok_2026(tmp_path, conn, kontekst, z_zleceniem=False)
+    podatki_wplaty.zapisz(
+        conn, rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT4, data_wplaty=date(2026, 11, 20), okres="2026-10",
+        kwota=Decimal("290"),
+    )
+    podatki_wplaty.zapisz(
+        conn, rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT4, data_wplaty=date(2027, 1, 5), okres="2026-11",
+        kwota=Decimal("291"),
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.zbuduj_pit4r(
+            cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15), terminowosc="10:tak,11:tak"
+        )
+    assert blad.value.kod == "place.pit4r_terminowosc"
+    assert "Odpowiedź dla miesiąca 11 mówi „tak”" in str(blad.value)
