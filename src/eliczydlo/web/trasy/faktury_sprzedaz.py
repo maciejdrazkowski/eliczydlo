@@ -354,14 +354,16 @@ def zaplata_kasowa(
     request: Request,
     faktura_id: int,
     token_operacji: str = Form(""),
+    rok: str = Form(""),
     data_zaplaty: str = Form(""),
     kwota: str = Form(""),
 ) -> Response:
     """Zapłata spoza wyciągu za fakturę na metodzie kasowej (art. 21 ust. 1 ustawy o VAT): ta sama funkcja co
     `podatki vat-kasowy zaplata` i okno (reguła 4). Formularz jest na karcie tej faktury, więc numer i nabywca w
-    potwierdzeniu pochodzą z jej wiersza. Pusty albo zły dzień to odmowa usługi, przed zapisem."""
+    potwierdzeniu pochodzą z jej wiersza. Rok faktury idzie ukrytym polem karty: wiersz bez roku szuka tylko pięciu
+    lat wstecz. Pusty albo zły dzień to odmowa usługi, przed zapisem."""
     with otworz(request, EKRAN) as kon:
-        w = _wiersz_faktury(kon, faktura_id)
+        w = _wiersz_faktury(kon, faktura_id, numer_z_formularza(rok, "Rok faktury"))
 
         def wykonaj() -> dict[str, Any]:
             dzien = dzien_z_formularza(data_zaplaty, "Dzień zapłaty")
