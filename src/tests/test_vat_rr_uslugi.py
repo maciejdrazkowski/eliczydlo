@@ -1291,3 +1291,62 @@ def test_zaplata_z_przyszlosci_odmawia_przed_zapisem(cfg, conn, monkeypatch):
 
     assert conn.execute("SELECT data_zaplaty FROM faktura_rr WHERE id = ?", (wynik.id,)).fetchone()[0] is None
     assert _rejestr(conn, "RR/2027/0001") == []
+
+
+def test_blad_eksportu_po_zapisie_zostawia_fakture_w_bazie(cfg, conn, monkeypatch):
+    # Eksport odmówił po zatwierdzeniu zapisu: wystawienie kończy się `BazaError`, a faktura zostaje w bazie.
+    from eliczydlo.bledy import BazaError
+    from eliczydlo.rejestr_vat import eksport as rv_eksport
+
+    def _zablokowany_plik(*_args, **_kwargs):
+        raise PermissionError("plik zablokowany")
+
+    monkeypatch.setattr(rv_eksport, "eksportuj_wszystko", _zablokowany_plik)
+    rolnik_id = _rolnik(conn)
+    with pytest.raises(BazaError) as blad:
+        _wystaw(cfg, conn, rolnik_id)
+    assert blad.value.kod == "eksport.po_zapisie"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_rr WHERE numer = 'RR/2027/0001'").fetchone()[0] == 1
+
+
+def test_wycofany_blok_nie_zostawia_w_eksporcie_faktury(cfg, conn, tmp_path):
+    # Druga faktura w bloku, który się wycofuje: eksport idzie dopiero po zatwierdzeniu, więc żaden plik
+    # w `eksport/` nie dostaje jej wiersza, a zatwierdzona pierwsza faktura zostaje tak, jak była zapisana.
+    from eliczydlo.core.transakcja import transakcja
+
+    rolnik_id = _rolnik(conn)
+    _wystaw(cfg, conn, rolnik_id, ilosc="1", cena="100")
+    eksport_dir = cfg.sciezka("eksport")
+    przed = {p.name: p.read_bytes() for p in eksport_dir.iterdir() if p.is_file()}
+
+    with pytest.raises(RuntimeError, match="wycofaj"):
+        with transakcja(conn):
+            _wystaw(cfg, conn, rolnik_id, ilosc="1", cena="200")
+            raise RuntimeError("wycofaj")
+
+    assert conn.execute("SELECT COUNT(*) FROM faktura_rr").fetchone()[0] == 1
+    assert {p.name: p.read_bytes() for p in eksport_dir.iterdir() if p.is_file()} == przed
+
+
+def test_zaplata_po_roku_eksportuje_dziennik_zdarzen_raz(cfg, conn, monkeypatch):
+    # Faktura z 30.12.2026 zapłacona gotówką 5.01.2027 bez odliczenia: zwrot idzie w KPiR grudnia 2026, a zapłata
+    # w 2027. Dwa lata to jeden przebieg eksportu, czyli jeden zapis dziennika zdarzeń, nie dwa.
+    from eliczydlo.core import eksport as core_eksport
+
+    wywolania: list[tuple] = []
+    oryginal = core_eksport.eksportuj_dziennik_zdarzen
+
+    def _licznik(*args, **kwargs):
+        wywolania.append(args)
+        return oryginal(*args, **kwargs)
+
+    monkeypatch.setattr(core_eksport, "eksportuj_dziennik_zdarzen", _licznik)
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id, data_nabycia=date(2026, 12, 30), data_wystawienia=date(2026, 12, 30))
+    wywolania.clear()
+
+    _zaplac(
+        cfg, conn, wynik.id, data_zaplaty=date(2027, 1, 5), forma="gotowka", rachunek=None, tytul_przelewu=None,
+    )
+
+    assert len(wywolania) == 1
