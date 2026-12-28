@@ -33,7 +33,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 from datetime import date
@@ -47,7 +47,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.core.transakcja import aktywna as transakcja_aktywna
-from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
+from eliczydlo.core.transakcja import po_wycofaniu, po_zatwierdzeniu, transakcja
 from eliczydlo.kpir.roznice_kursowe import WierszDoPoprawy as WierszDoPoprawy
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -102,44 +102,96 @@ class WynikImportu:
     mozliwe_duplikaty: int = 0
 
 
-def _zdanie_o_braku_eksportu(blad: BaseException) -> str:
-    return (
-        f"zapis jest w bazie, pliki eksportu nie powstały: {blad}. "
-        "Uruchom `bank eksportuj`, gdy problem zniknie."
-    )
+PREFIKS_BLEDU_EKSPORTU = "Zapis jest w bazie, ale "
 
 
-def _eksport_po_zapisie_plikow(cfg: Konfiguracja, conn: sqlite3.Connection, lata_kpir: tuple[int, ...]) -> list[Path]:
+def czy_blad_eksportu(zdanie: str) -> bool:
+    """Czy ostrzeżenie dotyczy pliku, który nie powstał po zapisie (a nie reguły rozstrzygnięcia). Okno rozdziela je po tym."""
+    return zdanie.startswith(PREFIKS_BLEDU_EKSPORTU)
+
+
+def _eksport_po_zapisie_plikow(
+    cfg: Konfiguracja, conn: sqlite3.Connection, lata_kpir: tuple[int, ...], *, wyciagi: bool
+) -> tuple[list[Path], list[str]]:
+    """Każdy plik eksportu ma własną próbę: zablokowany `wyciagi-RRRR.csv` w arkuszu nie zatrzymuje `kpir-RRRR.csv`
+    i odwrotnie. Zwraca pliki, które powstały, i zdania o tych, które nie powstały."""
     from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 
-    eksport = eksportuj_wyciagi(cfg, conn)
+    pliki: list[Path] = []
+    ostrzezenia: list[str] = []
+    if wyciagi:
+        try:
+            pliki += eksportuj_wyciagi(cfg, conn)
+        except Exception as blad:  # noqa: BLE001 — zapis jest w bazie, błąd pliku idzie do ostrzeżenia
+            ostrzezenia.append(
+                f"{PREFIKS_BLEDU_EKSPORTU}plik wyciągów nie powstał: {blad}. Uruchom `bank eksportuj`, gdy problem zniknie."
+            )
     for rok in lata_kpir:
-        eksport += eksportuj_po_zmianie(cfg, conn, rok)
-    return eksport
+        try:
+            pliki += eksportuj_po_zmianie(cfg, conn, rok)
+        except Exception as blad:  # noqa: BLE001 — jak wyżej, dla każdego roku osobno
+            ostrzezenia.append(
+                f"{PREFIKS_BLEDU_EKSPORTU}plik KPiR za {rok} nie powstał: {blad}. "
+                f"Uruchom `kpir eksportuj ksiega --rok {rok}`, gdy problem zniknie."
+            )
+    return pliki, ostrzezenia
 
 
-def _eksportuj_po_zapisie(
-    cfg: Konfiguracja, conn: sqlite3.Connection, lata_kpir: tuple[int, ...] = ()
+def eksportuj_po_zapisie(
+    cfg: Konfiguracja, conn: sqlite3.Connection, lata_kpir: tuple[int, ...] = (), *, wyciagi: bool = True
 ) -> tuple[list[Path], str | None]:
-    """Regeneruje pliki eksportu po zapisie: wyciągi i rok KPiR, gdy zapis go dotyka.
+    """Regeneruje pliki eksportu po zapisie: wyciągi (gdy zapis je zmienia) i lata KPiR, których dotyczy zapis.
 
-    W bloku transakcji plik idzie dopiero po commicie bloku zewnętrznego (`core.transakcja`), więc nie zostaje
-    po cofnięciu zapisu. Poza blokiem idzie od razu. Błąd pliku nie cofa zapisu, który już jest w bazie, i nie
-    leci wyjątkiem: wraca jako zdanie ostrzeżenia."""
+    W bloku transakcji pliki idą dopiero po commicie bloku zewnętrznego (`core.transakcja`), więc nie zostają po
+    cofnięciu zapisu; wołający w takim bloku nie dostaje zdania, bo commit jest po jego stronie, a zdanie idzie do logu.
+    Poza blokiem idzie od razu. Błąd pliku nie cofa zapisu, który już jest w bazie, i nie leci wyjątkiem: wraca jako
+    ostrzeżenie."""
     if transakcja_aktywna(conn):
 
         def _po_commicie() -> None:
-            try:
-                _eksport_po_zapisie_plikow(cfg, conn, lata_kpir)
-            except Exception as blad:  # noqa: BLE001 — zapis jest zatwierdzony, błąd pliku nie może wyjść po commicie
-                _LOG.warning("%s", _zdanie_o_braku_eksportu(blad))
+            _pliki, ostrzezenia = _eksport_po_zapisie_plikow(cfg, conn, lata_kpir, wyciagi=wyciagi)
+            for zdanie in ostrzezenia:
+                _LOG.warning("%s", zdanie)
 
         po_zatwierdzeniu(conn, _po_commicie)
         return [], None
+    pliki, ostrzezenia = _eksport_po_zapisie_plikow(cfg, conn, lata_kpir, wyciagi=wyciagi)
+    return pliki, " ".join(ostrzezenia) or None
+
+
+def _z_kopii(conn: sqlite3.Connection, kopia: Path, importuj: Callable[[], WynikImportu]) -> WynikImportu:
+    """Import z kopią oryginału wyciągu z uploadu (na serwerze to jedyna kopia). Kopia zostaje tylko razem z importem:
+    po wycofaniu transakcji zewnętrznej (`po_wycofaniu`) albo po nieudanym imporcie znika, żeby na dysku nie został
+    wyciąg, którego nie ma w bazie."""
+    po_wycofaniu(conn, lambda _awaria: kopia.unlink(missing_ok=True))
     try:
-        return _eksport_po_zapisie_plikow(cfg, conn, lata_kpir), None
-    except Exception as blad:  # noqa: BLE001 — zapis jest w bazie, błąd pliku idzie do ostrzeżenia
-        return [], _zdanie_o_braku_eksportu(blad)
+        return importuj()
+    except BaseException:
+        kopia.unlink(missing_ok=True)
+        raise
+
+
+def importuj_mt940_z_kopii(
+    cfg: Konfiguracja, conn: sqlite3.Connection, kopia: Path, *, kontekst: Kontekst
+) -> WynikImportu:
+    """Import MT940 z kopii przysłanej przez stronę albo okno zdalne (adapter tylko zapisuje bajty i podaje ścieżkę)."""
+    return _z_kopii(conn, kopia, lambda: importuj_mt940_i_eksportuj(cfg, conn, kopia, kontekst=kontekst))
+
+
+def importuj_csv_z_kopii(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    kopia: Path,
+    *,
+    kontekst: Kontekst,
+    rachunek_wlasny: str | None = None,
+) -> WynikImportu:
+    """Import CSV z kopii przysłanej przez stronę albo okno zdalne, jak `importuj_mt940_z_kopii`."""
+    return _z_kopii(
+        conn,
+        kopia,
+        lambda: importuj_csv_i_eksportuj(cfg, conn, kopia, kontekst=kontekst, rachunek_wlasny=rachunek_wlasny),
+    )
 
 
 def _wynik_po_imporcie(
@@ -151,7 +203,7 @@ def _wynik_po_imporcie(
     liczba_pozycji: int,
     mozliwe_duplikaty: int,
 ) -> WynikImportu:
-    eksport, ostrzezenie = _eksportuj_po_zapisie(cfg, conn)
+    eksport, ostrzezenie = eksportuj_po_zapisie(cfg, conn)
     return WynikImportu(
         zaimportowane=zaimportowane,
         pominiete_duplikaty=pominiete_duplikaty,
@@ -304,7 +356,7 @@ def dopasuj_i_eksportuj(
 
     with operacja(conn, kontekst):
         raport = bank_dopasowanie.dopasuj_wszystkie(conn, roznica_w_kpir=cfg.rodzaj_ksiegi == "kpir")
-        eksport, ostrzezenie = _eksportuj_po_zapisie(cfg, conn)
+        eksport, ostrzezenie = eksportuj_po_zapisie(cfg, conn)
         return WynikDopasowania(
             dopasowane_automatycznie=raport.dopasowane_automatycznie,
             do_przejrzenia=list(raport.do_przejrzenia),
@@ -318,10 +370,11 @@ def _dopisz(ostrzezenie: str | None) -> tuple[str, ...]:
 
 
 def zdanie_o_mozliwych_duplikatach(liczba: int) -> str:
-    """Zdanie dla CLI, okna i strony: pozycje bez salda zaimportowane mimo zgodnego wiersza z drugiego źródła."""
+    """Zdanie dla CLI, okna i strony: pozycje zaimportowane mimo wiersza z drugiego źródła o tej samej dacie, rachunku
+    i kwocie, którego saldo nie zgadza się albo go brak."""
     return (
-        f"{liczba} pozycji bez salda ma w bazie wiersz z innego źródła o tej samej dacie, rachunku i kwocie. "
-        "Zaimportowano je jako nowe operacje; sprawdź, czy to nie ten sam przelew z CSV i MT940."
+        f"{liczba} pozycji ma w bazie wiersz z drugiego źródła o tej samej dacie, rachunku i kwocie, "
+        "ale bez zgodnego salda. Zaimportowano je jako nowe operacje; sprawdź, czy to nie ten sam przelew z CSV i MT940."
     )
 
 
@@ -330,7 +383,7 @@ def _eksport_po_zmianie_pozycji(
 ) -> tuple[list[Path], str | None]:
     """Eksport po zapisie przypisania pozycji: wyciągi, a przy różnicy kursowej (art. 24c) też rok wpisu KPiR,
     żeby `kpir-RRRR.csv` pokazywał to, co jest w bazie. Wspólne dla rozstrzygnięcia i uzupełnienia różnicy."""
-    return _eksportuj_po_zapisie(cfg, conn, tuple(_lata_roznicy_kursowej(conn, pozycja_id)))
+    return eksportuj_po_zapisie(cfg, conn, tuple(_lata_roznicy_kursowej(conn, pozycja_id)))
 
 
 @dataclass(frozen=True)
@@ -436,7 +489,7 @@ def cofnij_przypisanie(
         # Wiersz różnicy znika przy cofnięciu, więc jego rok czyta się przed nim.
         lata = _lata_roznicy_kursowej(conn, pozycja_id)
         bank_dopasowanie.cofnij_przypisanie(conn, pozycja_id)
-        eksport, ostrzezenie = _eksportuj_po_zapisie(cfg, conn, tuple(lata))
+        eksport, ostrzezenie = eksportuj_po_zapisie(cfg, conn, tuple(lata))
         return WynikRozstrzygniecia(eksport=eksport, uwagi="", ostrzezenia=[*_dopisz(ostrzezenie)])
 
 
@@ -455,7 +508,7 @@ def rozdziel_wplate(
 
     with operacja(conn, kontekst):
         bank_dopasowanie.rozdziel_wplate(conn, pozycja_id, przydzialy=przydzialy, zgoda_na_nadplate=zgoda_na_nadplate)
-        eksport, ostrzezenie = _eksportuj_po_zapisie(cfg, conn)
+        eksport, ostrzezenie = eksportuj_po_zapisie(cfg, conn)
         return WynikRozstrzygniecia(eksport=eksport, uwagi="", ostrzezenia=[*_dopisz(ostrzezenie)])
 
 
@@ -469,7 +522,7 @@ def ustaw_date_zlecenia(
 
     with operacja(conn, kontekst):
         bank_dopasowanie.ustaw_date_zlecenia(conn, pozycja_id, data_zlecenia=data_zlecenia)
-        eksport, ostrzezenie = _eksportuj_po_zapisie(cfg, conn)
+        eksport, ostrzezenie = eksportuj_po_zapisie(cfg, conn)
         return WynikRozstrzygniecia(eksport=eksport, uwagi="", ostrzezenia=[*_dopisz(ostrzezenie)])
 
 
@@ -490,7 +543,7 @@ def ustaw_znacznik_mpp(
 
     with operacja(conn, kontekst):
         bank_dopasowanie.ustaw_znacznik_mpp(conn, pozycja_id, zaplata_mpp=zaplata_mpp, faktura_id=faktura_id)
-        eksport, ostrzezenie = _eksportuj_po_zapisie(cfg, conn)
+        eksport, ostrzezenie = eksportuj_po_zapisie(cfg, conn)
         return WynikRozstrzygniecia(eksport=eksport, uwagi="", ostrzezenia=[*_dopisz(ostrzezenie)])
 
 
@@ -590,7 +643,7 @@ def rozdziel_zaplate_zakupu(
         ostrzezenia = bank_dopasowanie.rozdziel_zaplate_zakupu(
             conn, pozycja_id, przydzialy=przydzialy, zaplata_mpp=zaplata_mpp, zgoda_na_nadplate=zgoda_na_nadplate
         )
-        eksport, ostrzezenie = _eksportuj_po_zapisie(cfg, conn)
+        eksport, ostrzezenie = eksportuj_po_zapisie(cfg, conn)
         return WynikRozstrzygniecia(eksport=eksport, uwagi="", ostrzezenia=[*ostrzezenia, *_dopisz(ostrzezenie)])
 
 
@@ -603,7 +656,7 @@ def cofnij_rozdzial_zakupu(
 
     with operacja(conn, kontekst):
         bank_dopasowanie.cofnij_rozdzial_zakupu(conn, pozycja_id)
-        eksport, ostrzezenie = _eksportuj_po_zapisie(cfg, conn)
+        eksport, ostrzezenie = eksportuj_po_zapisie(cfg, conn)
         return WynikRozstrzygniecia(eksport=eksport, uwagi="", ostrzezenia=[*_dopisz(ostrzezenie)])
 
 
@@ -679,7 +732,8 @@ def popraw_kwote_roznicy(
         if ostrzezenia is None:
             return WynikPoprawyRoznicy(zmieniono=False, eksport=[])
         lata = sorted({rok for rok in (stary_rok, _rok_wiersza_roznicy(conn, roznica_id)) if rok is not None})
-        eksport, ostrzezenie = _eksportuj_po_zapisie(cfg, conn, tuple(lata))
+        # Poprawka zmienia tylko KPiR (wiersz różnicy i jej storno), więc wyciągi zostają jak są.
+        eksport, ostrzezenie = eksportuj_po_zapisie(cfg, conn, tuple(lata), wyciagi=False)
         return WynikPoprawyRoznicy(zmieniono=True, eksport=eksport, ostrzezenia=(*ostrzezenia, *_dopisz(ostrzezenie)))
 
 

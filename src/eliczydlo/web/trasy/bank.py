@@ -153,6 +153,16 @@ def _tekst_ostrzezen(ostrzezenia: list[str] | tuple[str, ...]) -> str:
     return "".join(f" OSTRZEŻENIE: {ostrzezenie}" for ostrzezenie in ostrzezenia)
 
 
+def _linie_ostrzezen(ostrzezenia: list[str] | tuple[str, ...]) -> list[str]:
+    return [f"OSTRZEŻENIE: {ostrzezenie}" for ostrzezenie in ostrzezenia]
+
+
+def _wynik_zapisu(tekst: str, ostrzezenia: list[str] | tuple[str, ...]) -> dict[str, Any]:
+    """Odpowiedź zapisu, który już się udał, ale niesie ostrzeżenie (plik eksportu, zapłata RR): ostrzeżenie idzie w tekście
+    i zostaje na ekranie, bo przeładowanie widoku by je zgubiło."""
+    return {"tekst": tekst + _tekst_ostrzezen(ostrzezenia), "zostaje_na_ekranie": bool(ostrzezenia)}
+
+
 def _odpowiedz_akcji(request: Request, tytul: str, wynik: dict[str, Any], stan: str) -> Response:
     """Wynik akcji na ekranie banku. Przeładowanie (`HX-Refresh`) gubi tekst odpowiedzi, więc gdy wynik ma
     `zostaje_na_ekranie` (ostrzeżenie z zapisu, kandydat do przejrzenia, powód pominięcia), zostaje na ekranie
@@ -595,15 +605,17 @@ def data_zlecenia_zaplaty(
     pozycja = int(pozycja_id)
     with otworz(request, EKRAN) as kon:
 
-        def wykonaj() -> dict[str, str]:
-            polecenia.ustaw_date_zlecenia(
+        def wykonaj() -> dict[str, Any]:
+            wynik_zlecenia = polecenia.ustaw_date_zlecenia(
                 kon.cfg,
                 kon.conn,
                 pozycja,
                 data_zlecenia=data_zlecenia.strip(),
                 kontekst=kon.kontekst(f"strona: pozycja wyciągu #{pozycja} — data zlecenia"),
             )
-            return {"tekst": f"Pozycja #{pozycja}: data zlecenia {data_zlecenia.strip()}."}
+            return _wynik_zapisu(
+                f"Pozycja #{pozycja}: data zlecenia {data_zlecenia.strip()}.", wynik_zlecenia.ostrzezenia
+            )
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,
@@ -613,7 +625,7 @@ def data_zlecenia_zaplaty(
             odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return odpowiedz_wyniku(request, "Data zlecenia przelewu", wynik, stan, odswiez_widok=True)
+    return _odpowiedz_akcji(request, "Data zlecenia przelewu", wynik, stan)
 
 
 @router.post("/bank/znacznik-mpp")
@@ -638,8 +650,8 @@ def znacznik_mpp(
     faktura = int(faktura_id) if faktura_id.strip() else None
     odpowiedz = zaplata_mpp.strip() == "tak"
 
-    def wykonaj(kon: KontekstEkranu) -> str:
-        polecenia.ustaw_znacznik_mpp(
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
+        wynik_mpp = polecenia.ustaw_znacznik_mpp(
             kon.cfg,
             kon.conn,
             pozycja,
@@ -647,7 +659,8 @@ def znacznik_mpp(
             faktura_id=faktura,
             kontekst=kon.kontekst(f"strona: znacznik MPP pozycji wyciągu #{pozycja}"),
         )
-        return f"Pozycja #{pozycja}: znacznik MPP {'tak' if odpowiedz else 'nie'}."
+        linie = [f"Pozycja #{pozycja}: znacznik MPP {'tak' if odpowiedz else 'nie'}.", *_linie_ostrzezen(wynik_mpp.ostrzezenia)]
+        return Wynik(linie=tuple(linie), ostrzezenia=bool(wynik_mpp.ostrzezenia))
 
     return uruchom(
         request,
@@ -825,10 +838,7 @@ def rozdziel(
                 kontekst=kon.kontekst(f"strona: rozdział wpłaty #{pozycja} na faktury sprzedaży"),
                 zgoda_na_nadplate=zgoda_na_nadplate.strip() == "tak",
             )
-            return {
-                "tekst": f"Pozycja #{pozycja}: wpłata rozdzielona na {len(podzial)} faktur."
-                + _tekst_ostrzezen(wynik_rozdzialu.ostrzezenia)
-            }
+            return _wynik_zapisu(f"Pozycja #{pozycja}: wpłata rozdzielona na {len(podzial)} faktur.", wynik_rozdzialu.ostrzezenia)
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,
@@ -838,7 +848,7 @@ def rozdziel(
             odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return odpowiedz_wyniku(request, "Rozdział wpłaty", wynik, stan, odswiez_widok=True)
+    return _odpowiedz_akcji(request, "Rozdział wpłaty", wynik, stan)
 
 
 @router.post("/bank/cofnij-przypisanie")
@@ -861,10 +871,7 @@ def cofnij_przypisanie(
                 pozycja,
                 kontekst=kon.kontekst(f"strona: cofnięcie przypisania pozycji wyciągu #{pozycja}"),
             )
-            return {
-                "tekst": f"Pozycja #{pozycja}: przypisanie cofnięte, pozycja wróciła do nierozliczonych."
-                + _tekst_ostrzezen(wynik_cofniecia.ostrzezenia)
-            }
+            return _wynik_zapisu(f"Pozycja #{pozycja}: przypisanie cofnięte, pozycja wróciła do nierozliczonych.", wynik_cofniecia.ostrzezenia)
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,
@@ -874,7 +881,7 @@ def cofnij_przypisanie(
             odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return odpowiedz_wyniku(request, "Cofnięcie przypisania", wynik, stan, odswiez_widok=True)
+    return _odpowiedz_akcji(request, "Cofnięcie przypisania", wynik, stan)
 
 
 @router.post("/bank/domknij-rozrachunki")
@@ -1302,10 +1309,7 @@ def rozdziel_zakupu(
                 zaplata_mpp=zaplata_mpp,
                 zgoda_na_nadplate=zgoda_na_nadplate.strip() == "tak",
             )
-            return {
-                "tekst": f"Pozycja #{pozycja}: wydatek rozdzielony na {len(podzial)} faktur zakupu."
-                + _tekst_ostrzezen(wynik_rozdzialu.ostrzezenia)
-            }
+            return _wynik_zapisu(f"Pozycja #{pozycja}: wydatek rozdzielony na {len(podzial)} faktur zakupu.", wynik_rozdzialu.ostrzezenia)
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,
@@ -1315,7 +1319,7 @@ def rozdziel_zakupu(
             odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return odpowiedz_wyniku(request, "Rozdział zapłaty zakupu", wynik, stan, odswiez_widok=True)
+    return _odpowiedz_akcji(request, "Rozdział zapłaty zakupu", wynik, stan)
 
 
 @router.post("/bank/cofnij-rozdzial-zakupu")
@@ -1338,10 +1342,7 @@ def cofnij_rozdzial_zakupu(
                 pozycja,
                 kontekst=kon.kontekst(f"strona: cofnięcie rozdziału zakupu, pozycja wyciągu #{pozycja}"),
             )
-            return {
-                "tekst": f"Pozycja #{pozycja}: rozdział zakupu cofnięty, wydatek wraca do przejrzenia."
-                + _tekst_ostrzezen(wynik_cofniecia.ostrzezenia)
-            }
+            return _wynik_zapisu(f"Pozycja #{pozycja}: rozdział zakupu cofnięty, wydatek wraca do przejrzenia.", wynik_cofniecia.ostrzezenia)
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,
@@ -1351,7 +1352,7 @@ def cofnij_rozdzial_zakupu(
             odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return odpowiedz_wyniku(request, "Cofnięcie rozdziału zakupu", wynik, stan, odswiez_widok=True)
+    return _odpowiedz_akcji(request, "Cofnięcie rozdziału zakupu", wynik, stan)
 
 
 @router.post("/bank/cofnij-brak")

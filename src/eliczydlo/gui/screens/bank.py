@@ -119,6 +119,7 @@ from eliczydlo.uslugi.bank import (
     WynikPoprawyRoznicy,
     WynikRozstrzygniecia,
     WynikZatwierdzeniaPropozycji,
+    czy_blad_eksportu,
     zdanie_o_mozliwych_duplikatach,
 )
 from eliczydlo.uslugi.ksiegi_dokumenty import WynikDomkniecia, prowadzi_ksiegi_handlowe
@@ -142,10 +143,6 @@ _POL_POMINIETE = "bank_pominiete_propozycje"
 _POL_COFNIJ = "bank_cofnij_decyzje_propozycji"
 _POL_ROZDZIEL_ZAKUPU = "bank_rozdziel_zakupu"
 _POL_COFNIJ_ROZDZIAL_ZAKUPU = "bank_cofnij_rozdzial_zakupu"
-# Rozstrzygnięcia, których wynik niesie ostrzeżenia (`WynikRozstrzygniecia.ostrzezenia`) i pokazuje je okno.
-_POL_Z_OSTRZEZENIAMI = frozenset(
-    {_POL_ROZSTRZYGNIJ, _POL_ROZDZIEL, _POL_ROZDZIEL_ZAKUPU, _POL_COFNIJ_PRZYPISANIE, _POL_COFNIJ_ROZDZIAL_ZAKUPU}
-)
 _POL_COFNIJ_BRAK = "bank_cofnij_brak"
 _POL_SALDA = "bank_salda"
 _POL_ROZSTRZYGNIJ_SALDA = "bank_rozstrzygnij_salde"
@@ -160,6 +157,18 @@ _POL_DATA_ZLECENIA = "bank_data_zlecenia"
 _POL_ROZNICE = "bank_roznice"
 _POL_ROZNICA_POPRAW = "bank_roznica_popraw"
 _POL_ZNACZNIK_MPP = "bank_znacznik_mpp"
+# Rozstrzygnięcia, których wynik niesie ostrzeżenia (`WynikRozstrzygniecia.ostrzezenia`) i pokazuje je okno.
+_POL_Z_OSTRZEZENIAMI = frozenset(
+    {
+        _POL_ROZSTRZYGNIJ,
+        _POL_ROZDZIEL,
+        _POL_ROZDZIEL_ZAKUPU,
+        _POL_COFNIJ_PRZYPISANIE,
+        _POL_COFNIJ_ROZDZIAL_ZAKUPU,
+        _POL_DATA_ZLECENIA,
+        _POL_ZNACZNIK_MPP,
+    }
+)
 _POL_ZAPLATY_BEZ_MPP = "bank_zaplaty_bez_mpp"
 _POL_PARY_BEZ_ROZNICY = "bank_pary_bez_roznicy"
 _POL_UZUPELNIJ_ROZNICE = "bank_uzupelnij_roznice"
@@ -348,6 +357,12 @@ class _DialogRegulyTytulu(QDialog):
             self._rodzaj.currentText(),
             self._etykieta.text().strip(),
         )
+
+
+def _tytul_ostrzezenia(ostrzezenie: str) -> str:
+    """Ostrzeżenie o niepowstałym pliku po zapisie idzie pod tytułem rozstrzygnięcia, a regułę różnicy kursowej zostawiamy
+    pod „Różnica kursowa”."""
+    return "Dopasowanie: do sprawdzenia" if czy_blad_eksportu(ostrzezenie) else "Różnica kursowa"
 
 
 def _opis_kandydata(wiersz: WierszDoPrzejrzenia) -> str:
@@ -1168,7 +1183,7 @@ class EkranBank(QWidget):
         # Ostrzeżenia rozstrzygnięcia (np. zapłata RR bez wpisu zapisu, plik eksportu, który się nie zapisał)
         # pokazujemy dla każdej z tych operacji zanim widok się odświeży.
         if id_polecenia in _POL_Z_OSTRZEZENIAMI and isinstance(wynik, WynikRozstrzygniecia) and wynik.ostrzezenia:
-            QMessageBox.warning(self, "Rozstrzygnięcie pozycji", " ".join(wynik.ostrzezenia))
+            QMessageBox.warning(self, "Dopasowanie: do sprawdzenia", "\n".join(wynik.ostrzezenia))
         if id_polecenia == _POL_STAN:
             self._ustaw_zajety(False)
             self._pokaz_stan(wynik)  # type: ignore[arg-type]
@@ -1236,7 +1251,7 @@ class EkranBank(QWidget):
             elif isinstance(wynik, WynikPoprawyRoznicy):
                 # Ostrzeżenie o kwocie do doliczenia do ceny nabycia z nową kwotą pokazujemy przed odświeżeniem widoku.
                 for ostrzezenie in wynik.ostrzezenia:
-                    QMessageBox.information(self, "Różnica kursowa", ostrzezenie)
+                    QMessageBox.information(self, _tytul_ostrzezenia(ostrzezenie), ostrzezenie)
             self._pokaz()
         elif id_polecenia == _POL_SALDA:
             self._ustaw_zajety(False)
@@ -1261,7 +1276,7 @@ class EkranBank(QWidget):
             self._uzupelnienie_czeka = None
             # Ostrzeżenie o kwocie do doliczenia do ceny nabycia pokazujemy, zanim widok się odświeży.
             for ostrzezenie in wynik.ostrzezenia:  # type: ignore[attr-defined]
-                QMessageBox.information(self, "Różnica kursowa", ostrzezenie)
+                QMessageBox.information(self, _tytul_ostrzezenia(ostrzezenie), ostrzezenie)
             self._pokaz()
         elif id_polecenia == _POL_REGULY:
             self._ustaw_zajety(False)

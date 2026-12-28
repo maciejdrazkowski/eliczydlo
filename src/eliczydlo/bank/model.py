@@ -304,6 +304,9 @@ def importuj(conn: sqlite3.Connection, pozycje: list[PozycjaWyciagu]) -> RaportI
                 if numer_krzyzowy <= sum(1 for saldo in salda_innego if saldo == pozycja.saldo_po):
                     pominiete += 1
                     continue
+                # Niesparowana, a inne źródło ma tę operację bez salda albo z innym saldem: możliwy duplikat.
+                if any(saldo is None or saldo != pozycja.saldo_po for saldo in salda_innego):
+                    mozliwe += 1
             elif salda_innego:
                 mozliwe += 1
 

@@ -496,7 +496,7 @@ def _uwagi_zakupu(
 def identyfikatory_zbiorcze_w_opisie(conn: sqlite3.Connection, opis: str) -> dict[str, frozenset[str]]:
     """Identyfikatory zbiorcze KSeF z bazy (`ksef_identyfikator_zbiorczy`, migracja 0234), które stoją w opisie
     przelewu, z numerami KSeF ich faktur. Identyfikator ma 35 znaków, więc wystarczy, że występuje w opisie."""
-    opis_fold = opis.casefold()
+    opis_fold = _bez_odstepow(opis.casefold())
     wynik: dict[str, set[str]] = {}
     for identyfikator, nr_ksef in conn.execute("SELECT identyfikator, nr_ksef FROM ksef_identyfikator_zbiorczy"):
         if identyfikator.casefold() in opis_fold:
@@ -553,7 +553,7 @@ def _wiele_faktur_ksef_w_przelewie(
     Podpowiedź jest `niepewne`, bo żadna z faktur nie została stwierdzona."""
     if not numer_ksef_w_komunikacie(data_waluty):
         return None
-    opis_fold = opis.casefold()
+    opis_fold = _bez_odstepow(opis.casefold())
     nazwane = conn.execute(
         "SELECT id, numer_faktury, sprzedawca_nip, brutto, nr_ksef, sciezka_xml "
         "FROM faktura_zakupu WHERE zrodlo = 'ksef' AND nr_ksef IS NOT NULL AND nr_ksef <> '' "
@@ -723,7 +723,7 @@ def _potwierdzenia_w_opisie(w: sqlite3.Row, opis: str) -> tuple[bool, bool, bool
     # Numer KSeF w opisie to najsilniejsze potwierdzenie treści:
     # od 2027 r. właśnie on musi być w tytule przelewu za fakturę
     # ustrukturyzowaną (art. 108g ustawy o VAT).
-    ksef_ok = bool(w["nr_ksef"]) and w["nr_ksef"].casefold() in opis_fold
+    ksef_ok = bool(w["nr_ksef"]) and w["nr_ksef"].casefold() in _bez_odstepow(opis_fold)
     return numer_ok, nip_ok, ksef_ok
 
 
@@ -907,11 +907,18 @@ def powod_braku_waluty(conn: sqlite3.Connection, rachunek_wlasny: str) -> str:
 def _opis_do_szukania(opis: str | None) -> str:
     """Tytuł przelewu bez znaczników podpól MT940 (`~20` … `~25`), które przyklejałyby się do numeru.
 
-    `~20` to zwykle odstęp między słowami, więc zamienia się go na spację, żeby cyfra przed numerem nie blokowała
-    granicy. `~21` … `~25` znika razem z cyfrą po nim, bo przecinał numer (np. KSeF). Zapisany opis zostaje bez zmian,
-    bo wchodzi do klucza idempotencji wyciągu."""
-    tekst = opis or ""
-    return re.sub(r"~2[1-5]", "", re.sub(r"~20", " ", tekst))
+    `~20` i `~21` … `~25` stojące między cyfrą a literą są granicą słów (`…2026~21dziekujemy`), więc zamieniają się
+    na spację, a numer faktury zostaje oddzielony. W każdym innym miejscu znacznik znika, bo przecinałby numer
+    (`FV/2026/1~212` to `FV/2026/12`). Numer KSeF szuka się w tekście bez odstępów, patrz `_bez_odstepow`.
+    Zapisany opis zostaje bez zmian, bo wchodzi do klucza idempotencji wyciągu."""
+    tekst = re.sub(r"~20", " ", opis or "")
+    tekst = re.sub(r"(?<=\d)~2[1-5](?=[^\W\d_])", " ", tekst)
+    return re.sub(r"~2[1-5]", "", tekst)
+
+
+def _bez_odstepow(tekst: str) -> str:
+    """Tekst bez odstępów. Numer KSeF jest jednym ciągiem znaków, a znacznik podpola mógł wstawić spację w jego środek."""
+    return re.sub(r"\s+", "", tekst)
 
 
 def dopasuj_pozycje(conn: sqlite3.Connection, pozycja_id: int) -> Kandydat | None:

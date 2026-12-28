@@ -1050,7 +1050,7 @@ class _LiczacePolaczenie:
 
     def execute(self, sql: str, parametry: tuple = ()) -> "_LiczacyKursor | sqlite3.Cursor":
         kursor = self._conn.execute(sql, parametry)
-        return _LiczacyKursor(kursor, self) if "nr_ksef" in sql else kursor
+        return _LiczacyKursor(kursor, self) if "zrodlo = 'ksef' AND nr_ksef" in sql else kursor
 
     def __getattr__(self, nazwa: str):
         return getattr(self._conn, nazwa)
@@ -1787,9 +1787,7 @@ def test_rozdzial_zaplaty_rr_bez_wpisu_zwraca_ostrzezenie_z_numerem_rr(cfg_rr, c
     fz_id, numer, pozycja_id = _rr_do_zaplaty(cfg_rr, conn_rr)
     brutto = conn_rr.execute("SELECT brutto FROM faktura_zakupu WHERE id = ?", (fz_id,)).fetchone()[0]
 
-    ostrzezenia = dop.rozdziel_zaplate_zakupu(
-        conn_rr, pozycja_id, przydzialy=[(fz_id, Decimal(brutto))], zaplata_mpp=False
-    )
+    ostrzezenia = dop.rozdziel_zaplate_zakupu(conn_rr, pozycja_id, przydzialy=[(fz_id, Decimal(brutto))])
 
     assert any("rr zaplac" in zdanie and numer in zdanie for zdanie in ostrzezenia)
 
