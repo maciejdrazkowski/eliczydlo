@@ -107,7 +107,8 @@ def _strona(
                 ]
                 widok["niezgodnosci"] = list(podglad.niezgodnosci)
         except Exception as wyjatek:  # noqa: BLE001 — odmowa usługi to komunikat na stronie, nie awaria
-            widok["blad"] = opis_odmowy(wyjatek)
+            # Odmowa generowania (`blad`) zostaje, bo wyjaśnia, co się stało z zapisem. Odmowa podglądu tylko ją uzupełnia.
+            widok["blad"] = blad or opis_odmowy(wyjatek)
             status = 409
     return strona_ekranu(request, kon, "jpk_kr_pd/strona.html", widok, status=status)
 

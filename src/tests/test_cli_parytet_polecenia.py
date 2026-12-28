@@ -376,6 +376,46 @@ def test_potwierdzenie_z_cli_i_z_polecenia_zapisuje_ten_sam_slad(
     assert _slad_kalendarza(klient) == (potwierdzenia_cli, wpisy_cli)
 
 
+def test_podstawa_etatu_popraw_z_cli_zmienia_miesiace_i_kwote(repo, monkeypatch, capsys):
+    """Uwaga z recenzji 5: `podatki podstawa-etatu-popraw --od --do --kwota` poprawia zakres i kwotę okna. Rachunek:
+    okno od 2026-01 bez końca z kwotą 5000 zostaje poprawione na 2026-02..2026-12 z kwotą 5100. W bazie jest
+    jedno okno z tym zakresem i kwotą 5100,00; sam miesiąc początku (2026-01) nie zostaje."""
+    monkeypatch.setattr("sys.stdin", io.StringIO("87010112349\n"))
+    assert _uruchom(
+        repo, "podatki", "profil-ubezpieczonego",
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rola", "wlasciciel",
+    ) == 0
+    osoba = _zapytaj(repo, "SELECT id FROM ubezpieczony")[0]["id"]
+    assert _uruchom(
+        repo, "podatki", "podstawa-etatu", "--ubezpieczony", str(osoba),
+        "--od", "2026-01", "--kwota", "5000",
+    ) == 0
+    okno = _zapytaj(repo, "SELECT id FROM podstawa_etatu")[0]["id"]
+    capsys.readouterr()
+
+    assert _uruchom(
+        repo, "podatki", "podstawa-etatu-popraw", "--okno", str(okno),
+        "--od", "2026-02", "--do", "2026-12", "--kwota", "5100",
+    ) == 0
+
+    okna = _zapytaj(repo, "SELECT miesiac_od, miesiac_do, kwota FROM podstawa_etatu")
+    assert [tuple(w) for w in okna] == [("2026-02", "2026-12", "5100.00")]
+    assert "Poprawiono podstawę z etatu" in capsys.readouterr().out
+
+
+def test_okres_usun_jest_w_spisie_podatkow_z_potwierdzeniem_korekty(monkeypatch, capsys):
+    """Uwaga z recenzji 15: opis polecenia `okres-usun` w spisie `podatki --help` mówi o wyjątku dla rozliczonych
+    miesięcy, a nie o zakazie. argparse zawija wiersze także na myślnikach, więc szerokość terminala ustawiamy
+    tak, by opis `okres-usun` był w jednym wierszu i `--potwierdzam-korekte-dra` nie został rozcięty."""
+    monkeypatch.setenv("COLUMNS", "400")
+    with pytest.raises(SystemExit):
+        main(["podatki", "--help"])
+
+    spis = " ".join(capsys.readouterr().out.split())
+    assert "okres-usun" in spis
+    assert "rozliczone miesiące tylko z --potwierdzam-korekte-dra" in spis
+
+
 def test_polecenie_wersja_nie_laduje_bibliotek_pdf_i_podpisu():
     """Budowa parsera, także przy `--version`, nie ładuje reportlab, segno ani signxml: każde polecenie startuje
     lekko. Osobny proces, bo w pytestowym procesie inne testy mogły już załadować te biblioteki.
