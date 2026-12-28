@@ -946,6 +946,23 @@ def test_zfss_dobrowolny_ze_strony_zapisuje_wybor(klient, konto, csrf_sesji, ust
     assert wiersze(ustawienia, "SELECT dobrowolny FROM zfss_fundusz") == [(1,)]
 
 
+def test_zfss_tak_nie_tak_z_tokenem_z_odpowiedzi_zapisuje_kazdy_wybor(klient, konto, csrf_sesji, ustawienia):
+    """Tak, nie, tak na jednym formularzu. Po każdym zapisie odpowiedź niesie nowy token w polu `tok-zfss-dobrowolny`
+    (hx-swap-oob), więc kolejne wysłanie to nowa operacja. Po „nie” w bazie ma być 0, a po trzecim „tak” 1. Bez
+    podmiany pola drugie wysłanie idzie z tym samym tokenem i odmawia (409), więc „nie” nie zapisuje się."""
+    token = TOKEN + "zfss-sekwencja-1"
+    for wybor, zapisane in (("tak", 1), ("nie", 0), ("tak", 1)):
+        odp = klient.post(
+            f"{URL}/zfss-dobrowolny",
+            data={"csrf": csrf_sesji, "token_operacji": token, "wlaczony": wybor},
+        )
+        assert odp.status_code == 200, odp.text
+        nowy = re.search(r'id="tok-zfss-dobrowolny" name="token_operacji" value="([^"]+)" hx-swap-oob', odp.text)
+        assert nowy is not None and nowy.group(1) != token
+        assert wiersze(ustawienia, "SELECT dobrowolny FROM zfss_fundusz") == [(zapisane,)]
+        token = nowy.group(1)
+
+
 def test_zestawienie_zfss_ze_strony_pokazuje_odpis(klient, konto, csrf_sesji, ustawienia):
     """Jeden etat, fundusz na wniosek: odpis 7848,60 x 37,5 % = 2943,23 zł (ta sama usługa co w CLI i oknie)."""
     _umowa(klient, csrf_sesji)

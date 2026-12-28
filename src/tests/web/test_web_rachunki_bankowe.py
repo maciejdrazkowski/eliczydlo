@@ -9,6 +9,8 @@ MUTACJA-DOWOD: w `trasy/rachunki_bankowe.py::dodaj`
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from eliczydlo.klienci import polecenia
@@ -20,6 +22,7 @@ from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, wiersze
 URL = "/rachunki-bankowe"
 IBAN_1 = "PL61109010140000071219812874"
 IBAN_2 = "PL27114020040000300201355387"
+IBAN_3 = "PL90114020040000300201355999"
 RACHUNKI = "SELECT iban, wlasciciel_typ, aktywny, domyslny, waluta FROM rachunek_bankowy ORDER BY id"
 
 
@@ -74,6 +77,29 @@ def test_ustaw_domyslny_przenosi_flage(klient, konto, csrf_sesji, ustawienia):
     assert "KOLEJNEJ" in odp.text
     assert wiersze(ustawienia, RACHUNKI) == [(IBAN_1, "wlasny", 1, 0, "PLN"), (IBAN_2, "wlasny", 1, 1, "PLN")]
     assert liczba_dziennika(ustawienia, "rachunek_bankowy_ustaw_domyslny") == 1
+
+
+@pokrywa_mutacje("ustaw_rachunek_domyslny")
+def test_domyslny_a_b_a_z_jednego_ekranu_zostawia_a(klient, konto, csrf_sesji, ustawienia):
+    """Domyślny jest rachunek C. Na jednym ekranie wybieram kolejno A, B i A. Każda odpowiedź niesie nowy token pola
+    `tok-domyslny` (hx-swap-oob), więc kolejny wybór to nowa operacja. Bez tego wybór B dostaje 409 na starym
+    tokenie i ekran nie mówi, dlaczego. Końcowy stan: tylko A jest domyślny."""
+    _dodaj(klient, csrf_sesji, domyslny="1")
+    _dodaj(klient, csrf_sesji, iban=IBAN_2, token=TOKEN + "a")
+    _dodaj(klient, csrf_sesji, iban=IBAN_3, token=TOKEN + "b")
+    id_a = wiersze(ustawienia, "SELECT id FROM rachunek_bankowy WHERE iban = ?", (IBAN_2,))[0][0]
+    id_b = wiersze(ustawienia, "SELECT id FROM rachunek_bankowy WHERE iban = ?", (IBAN_3,))[0][0]
+
+    token = TOKEN + "d"
+    for rachunek in (id_a, id_b, id_a):
+        odp = klient.post(
+            f"{URL}/domyslny", data={"csrf": csrf_sesji, "token_operacji": token, "rachunek_id": str(rachunek)}
+        )
+        assert odp.status_code == 200 and "KOLEJNEJ" in odp.text, odp.text
+        nowy = re.search(r'id="tok-domyslny" name="token_operacji" value="([^"]+)" hx-swap-oob', odp.text)
+        assert nowy is not None and nowy.group(1) != token
+        token = nowy.group(1)
+    assert wiersze(ustawienia, "SELECT id FROM rachunek_bankowy WHERE domyslny = 1") == [(id_a,)]
 
 
 @pokrywa_mutacje("dezaktywuj_rachunek")

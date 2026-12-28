@@ -376,6 +376,51 @@ def test_cofnij_zerowa_sprzedaz_ze_strony_usuwa_wiersz_i_zostawia_wpis(klient, k
     assert liczba_dziennika(ustawienia, "zerowa_sprzedaz_vat_cofnieta") == przed + 1
 
 
+def test_formularz_kursu_ma_pole_tokenu_z_identyfikatorem(klient, konto, csrf_sesji):
+    """Pole tokenu w formularzu kursu ma id `tok-wynik-kurs`, po którym odpowiedź z nowym tokenem (hx-swap-oob) je
+    podmienia. Bez id pole zostaje z tym samym tokenem, więc drugie pobranie kursu w tym widoku dostaje 409."""
+    tekst = klient.get("/profile-podatkowe").text
+    formularz = re.search(r'action="/profile-podatkowe/kurs".*?</form>', tekst, re.S)
+    assert formularz is not None
+    assert 'id="tok-wynik-kurs"' in formularz.group(0)
+
+
+@pokrywa_mutacje("potwierdz_kurs_malego_podatnika")
+def test_zakonczony_kurs_odnawia_token_formularza_kursu(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    """Zadanie kursu kończy worker. Odpytanie `/zadania/{token}?odnow=tok-wynik-kurs` po zakończeniu niesie nowy
+    token dla pola formularza (hx-swap-oob), więc kolejne pobranie kursu to nowe zadanie. Przed poprawką odpowiedź
+    nie miała tego pola i drugie pobranie wracało 409 na starym tokenie."""
+    from decimal import Decimal
+
+    from eliczydlo.kursy import nbp
+    from eliczydlo.kursy.nbp import WynikKursu
+    from eliczydlo.worker import petla
+
+    def kurs_dnia(waluta, dzien, client=None):
+        return WynikKursu(
+            waluta="EUR",
+            na_dzien=dzien,
+            kurs=Decimal("4.3770"),
+            tabela="193/A/NBP/2026",
+            data_publikacji=dzien,
+        )
+
+    monkeypatch.setattr(nbp, "kurs_dnia", kurs_dnia)
+    token = TOKEN + "k-odnow"
+    odp = klient.post("/profile-podatkowe/kurs", data={"csrf": csrf_sesji, "token_operacji": token, "rok": "2027"})
+    assert odp.status_code == 200, odp.text
+    assert f"/zadania/{token}?odnow=tok-wynik-kurs" in odp.text
+    assert petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa) is not None
+
+    stan = klient.get(f"/zadania/{token}", params={"odnow": "tok-wynik-kurs"})
+
+    assert stan.status_code == 200, stan.text
+    nowy = re.search(r'id="tok-wynik-kurs" name="token_operacji" value="([^"]+)" hx-swap-oob', stan.text)
+    assert nowy is not None and nowy.group(1) != token
+
+
 def test_kurs_z_nieczytelnym_rokiem_to_400_i_nic_nie_jest_zlecane(klient, konto, csrf_sesji, ustawienia):
     odp = klient.post(
         "/profile-podatkowe/kurs",

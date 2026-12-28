@@ -44,6 +44,13 @@ def _dodaj(
     )
 
 
+def _nowy_token(odpowiedz, id_pola: str) -> str:
+    """Token, który odpowiedź podmienia w polu formularza `id_pola` (hx-swap-oob). Brak pola to błąd testu."""
+    dopasowanie = re.search(rf'id="{id_pola}" name="token_operacji" value="([^"]+)" hx-swap-oob', odpowiedz.text)
+    assert dopasowanie is not None, odpowiedz.text
+    return dopasowanie.group(1)
+
+
 @pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
 @pokrywa_mutacje("popraw_wspolnika_spolki")
 def test_post_popraw_zmienia_udzial_i_zapisuje_dziennik(klient, csrf_sesji, ustawienia):
@@ -235,8 +242,8 @@ def test_post_policzy_zaliczki_i_pokaze_je_za_miesiac(klient, csrf_sesji, ustawi
 
 @pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
 def test_policz_i_cofnij_zostaja_na_stronie_z_linkiem_do_miesiaca(klient, csrf_sesji, ustawienia):
-    """Wynik zostaje na stronie bez przeładowania (HX-Refresh gubi komunikat), z linkiem do ?miesiac=. Formularz
-    zostaje przy tym samym tokenie: odpowiedź nie podmienia go, a link przeładowuje stronę z nowym."""
+    """Wynik zostaje na stronie bez przeładowania (HX-Refresh gubi komunikat), z linkiem do ?miesiac=. Odpowiedź
+    niesie nowy token pola każdego formularza (hx-swap-oob), więc policz, cofnij i policz znów to nowe operacje."""
     assert _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/2").status_code == 200
     assert (
         _dodaj(klient, csrf_sesji, nazwa="Jan Testowy", udzial="1/2", token="token-jan-0123456789abcdef").status_code
@@ -264,7 +271,8 @@ def test_policz_i_cofnij_zostaja_na_stronie_z_linkiem_do_miesiaca(klient, csrf_s
     assert "HX-Refresh" not in odp.headers
     assert "Policzono zaliczki wspólników za 2027-01: 2." in odp.text
     assert 'href="/wspolnicy-spolki?miesiac=2027-01"' in odp.text
-    assert 'name="token_operacji"' not in odp.text
+    nowy_policz = _nowy_token(odp, "tok-policz")
+    assert nowy_policz != TOKEN_ZMIANY
 
     cofniete = klient.post(
         "/wspolnicy-spolki/cofnij",
@@ -274,7 +282,16 @@ def test_policz_i_cofnij_zostaja_na_stronie_z_linkiem_do_miesiaca(klient, csrf_s
     assert "HX-Refresh" not in cofniete.headers
     assert "Usunięto zaliczki wspólników za 2027-01: 2." in cofniete.text
     assert 'href="/wspolnicy-spolki?miesiac=2027-01"' in cofniete.text
-    assert 'name="token_operacji"' not in cofniete.text
+    assert _nowy_token(cofniete, "tok-cofnij") != "token-cofnij-0123456789abcdef"
+
+    # Po cofnięciu policz znów tokenem z odpowiedzi policzenia: to nowa operacja i zaliczki wracają.
+    ponownie = klient.post(
+        "/wspolnicy-spolki/policz",
+        data={"csrf": csrf_sesji, "token_operacji": nowy_policz, "miesiac": "2027-01"},
+    )
+    assert ponownie.status_code == 200
+    assert "Policzono zaliczki wspólników za 2027-01: 2." in ponownie.text
+    assert _liczba(ustawienia, "SELECT count(*) FROM zaliczka_wspolnika") == 2
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
