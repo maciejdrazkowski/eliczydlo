@@ -6061,7 +6061,7 @@ def zapisz_czynnosc_cywilnoprawna(
     conn: sqlite3.Connection,
     *,
     rodzaj: str,
-    data: date,
+    data: date | None,
     wartosc: str,
     pozyczkodawca: str | None,
     kontekst: Kontekst,
@@ -8832,9 +8832,20 @@ def zapisz_oswiadczenia_estonski(
     uslugi_estonski.zapisz_oswiadczenia(conn, kontekst=kontekst, okres_od=okres_od, odpowiedzi=odpowiedzi)
 
 
-def oswiadczenia_estonski(cfg: Konfiguracja, conn: sqlite3.Connection, *, okres_od: date) -> dict[str, bool]:
+def oswiadczenia_estonski(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, okres_od: date, kontekst: Kontekst
+) -> dict[str, bool]:
+    """Zapisane odpowiedzi na warunki wejścia za okres: ekran i strona zaznaczają je, a brak odpowiedzi to „nie”."""
     uslugi_cit.wymagaj_cit(cfg)
     return uslugi_estonski.oswiadczenia(conn, okres_od=okres_od)
+
+
+def ostatni_okres_oswiadczen_estonski(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, kontekst: Kontekst
+) -> date | None:
+    """Ostatni początek okresu w roku z zapisanymi odpowiedziami: strona podstawia go w pole „od”, a brak to `None`."""
+    uslugi_cit.wymagaj_cit(cfg)
+    return uslugi_estonski.ostatni_okres_oswiadczen(conn, rok=rok)
 
 
 def zapisz_status_roku_estonski(
@@ -9889,6 +9900,12 @@ def zapisz_zakonczenie_dzialalnosci(
     kontekst: Kontekst,
 ) -> uslugi_zakonczenie.WynikZakonczenia:
     return uslugi_zakonczenie.zapisz_zakonczenie(cfg, conn, data_zakonczenia, kontekst=kontekst)
+
+
+def sumy_spisu_zakonczenia(wiersze: tuple[str, ...], *, spis_pusty: bool) -> tuple[Decimal, Decimal]:
+    """Wartość i VAT spisu z natury przed zapisem: pytanie w oknie i podgląd na stronie pokazują to, co zapisze usługa.
+    Czysty odczyt z wierszy i zgody na spis pusty, bez bazy; odmowa jest ta sama co przy zapisie."""
+    return uslugi_zakonczenie.sumy_spisu(wiersze, spis_pusty=spis_pusty)
 
 
 def zapisz_spis_zakonczenia(
@@ -14449,10 +14466,18 @@ def zapisz_zestawienie_ioss(
 
 
 def usun_zestawienie_ioss(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, id_wpisu: int, kontekst: Kontekst
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, id_wpisu: int, pokazany_opis: str, kontekst: Kontekst
 ) -> None:
-    """Usunięcie wpisu zestawienia IOSS. Ta sama funkcja co `oss ioss-zestawienie-usun`."""
-    uslugi_oss.usun_zestawienie_ioss(conn, kontekst=kontekst, id_wpisu=id_wpisu)
+    """Usunięcie wpisu zestawienia IOSS. Ta sama funkcja co `oss ioss-zestawienie-usun`. `pokazany_opis` to opis, który
+    użytkownik widział przed zgodą; usługa odmawia, gdy wpis się od niego różni."""
+    uslugi_oss.usun_zestawienie_ioss(conn, kontekst=kontekst, id_wpisu=id_wpisu, pokazany_opis=pokazany_opis)
+
+
+def opis_wpisu_zestawienia_ioss(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, id_wpisu: int, kontekst: Kontekst
+) -> str:
+    """Opis wpisu zestawienia IOSS przed usunięciem: okno i strona pokazują go w potwierdzeniu. Tylko odczyt."""
+    return uslugi_oss.opis_wpisu_zestawienia_ioss(conn, id_wpisu=id_wpisu)
 
 
 def potwierdz_brak_sprzedazy_ioss(

@@ -26,6 +26,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
+from eliczydlo.podatki import pit37 as podatki_pit37
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki.danina_solidarnosciowa import DaninaSolidarnosciowa
 from tests.conftest import kontekst_testowy, zasiej_pit11_bez_wyplat, zasiej_zbieg_tytulow
@@ -308,6 +309,8 @@ def test_dodanie_z_dialogu_zapisuje_wiersz_i_odswieza_ekran(
         # odmawia (`podatki.pit37.zapisz`), a ten test chce dwóch różnych płatników w jednej sumie daniny.
         self._platnik.setText("Pracodawca Testowy Sp. z o.o.")
         self._nip.setText("1070000434")
+        # Źródło startuje bez wyboru; ten test pomija `_sprobuj_zaakceptowac`, więc wybór ustawia sam.
+        self._zrodlo.setCurrentIndex(self._zrodlo.findData(podatki_pit37.ZRODLO_STOSUNEK_PRACY))
         self._przychod.setText("15000,00")
         self._koszty.setText("3000,00")
         self._dochod.setText("12000,00")
@@ -482,6 +485,7 @@ def test_druga_informacja_tego_samego_platnika_z_potwierdzeniem_w_oknie_wchodzi_
     def _exec_wypelniony(self):
         self._platnik.setText("Drugi pracodawca Testowy Sp. z o.o.")
         self._nip.setText("1070000434")
+        self._zrodlo.setCurrentIndex(self._zrodlo.findData(podatki_pit37.ZRODLO_STOSUNEK_PRACY))
         self._przychod.setText("12000,00")
         self._koszty.setText("0,00")
         self._dochod.setText("12000,00")
@@ -512,3 +516,33 @@ def test_druga_informacja_tego_samego_platnika_z_potwierdzeniem_w_oknie_wchodzi_
         lambda c: c.execute("SELECT COUNT(*) FROM informacja_pit WHERE platnik_nip = '1070000434'").fetchone()[0],
     )
     assert liczba == 2
+
+
+def test_dialog_informacji_nie_przyjmuje_bez_wyboru_zrodla(qtbot, monkeypatch, zapadka_okien_bledu):
+    """Źródło przychodu startuje puste (pozycja „— wybierz —” bez danych). Formularz z kompletem kwot
+    (przychód 15 000, koszty 3 000, dochód 12 000, zaliczka 1 500, składki 1 800) bez wyboru źródła
+    nie zostaje przyjęty, a okno wymienia brakujące pole. Po wyborze źródła ta sama treść idzie dalej."""
+    dialog = ekran_modul._DodajInformacjeDialog(2026)
+    qtbot.addWidget(dialog)
+    dialog._platnik.setText("Pracodawca Testowy Sp. z o.o.")
+    dialog._nip.setText("1070000434")
+    dialog._przychod.setText("15000,00")
+    dialog._koszty.setText("3000,00")
+    dialog._dochod.setText("12000,00")
+    dialog._zaliczka.setText("1500,00")
+    dialog._skladki.setText("1800,00")
+    przyjete: list[bool] = []
+    monkeypatch.setattr(ekran_modul._DodajInformacjeDialog, "accept", lambda self: przyjete.append(True))
+
+    dialog._sprobuj_zaakceptowac()
+
+    assert dialog._zrodlo.currentData() is None
+    assert przyjete == []
+    assert len(zapadka_okien_bledu.statyczne) == 1
+    assert "źródło przychodu" in zapadka_okien_bledu.statyczne[0].tekst
+
+    dialog._zrodlo.setCurrentIndex(dialog._zrodlo.findData(podatki_pit37.ZRODLO_STOSUNEK_PRACY))
+    dialog._sprobuj_zaakceptowac()
+
+    assert przyjete == [True]
+    assert len(zapadka_okien_bledu.statyczne) == 1

@@ -950,8 +950,13 @@ def zapisz_zestawienie_ioss(
         return id_wpisu
 
 
-def usun_zestawienie_ioss(conn: sqlite3.Connection, *, kontekst: Kontekst, id_wpisu: int) -> None:
+def usun_zestawienie_ioss(
+    conn: sqlite3.Connection, *, kontekst: Kontekst, id_wpisu: int, pokazany_opis: str
+) -> None:
     """Usuwa wpis zestawienia IOSS. Za miesiąc ze złożonym VIOSS-DO wpisy się nie usuwa.
+
+    `pokazany_opis` to opis, który użytkownik widział przed zgodą (`opis_wpisu_zestawienia_ioss`). Gdy bieżący wpis ma
+    inny opis, na przykład numer wskazuje inny wpis po ponownym użyciu, usunięcie odmawia przed zmianą czegokolwiek.
 
     Wpis znika z zestawienia, więc dziennik zapisuje jego pełne dane (kraj, stawka, netto, waluta, kurs), żeby
     ślad po sprzedaży został po usunięciu. Korektę w deklaracji za bieżący miesiąc wpisuje się ręcznie
@@ -960,6 +965,11 @@ def usun_zestawienie_ioss(conn: sqlite3.Connection, *, kontekst: Kontekst, id_wp
         wpis = sprzedaz.wpis_zestawienia_ioss(conn, id_wpisu)
         if wpis is None:
             raise OssError(f"Brak wpisu zestawienia IOSS o numerze {id_wpisu}.", kod="ioss.brak_wpisu")
+        if _opis_wpisu(wpis, id_wpisu) != pokazany_opis:
+            raise OssError(
+                f"Wpis zestawienia IOSS nr {id_wpisu} nie jest tym, który pokazano. Otwórz podgląd jeszcze raz.",
+                kod="ioss.opis_sie_zmienil",
+            )
         _sprawdz_okres_zapisu(conn, wpis.rok, wpis.miesiac)
         conn.execute("DELETE FROM ioss_zestawienie WHERE id = ?", (id_wpisu,))
         dziennik.zapisz(
@@ -977,6 +987,23 @@ def usun_zestawienie_ioss(conn: sqlite3.Connection, *, kontekst: Kontekst, id_wp
                 "kurs_pln": None if wpis.kurs_pln is None else str(wpis.kurs_pln),
             },
         )
+
+
+def opis_wpisu_zestawienia_ioss(conn: sqlite3.Connection, *, id_wpisu: int) -> str:
+    """Opis wpisu zestawienia IOSS pokazywany przed jego usunięciem: numer, miesiąc, kraj, stawka i netto z walutą.
+
+    Tylko odczyt. Brak wpisu to odmowa, a nie pusty opis, bo potwierdzenie z pustym opisem nie mówiłoby, co znika."""
+    wpis = sprzedaz.wpis_zestawienia_ioss(conn, id_wpisu)
+    if wpis is None:
+        raise OssError(f"Brak wpisu zestawienia IOSS o numerze {id_wpisu}.", kod="ioss.brak_wpisu")
+    return _opis_wpisu(wpis, id_wpisu)
+
+
+def _opis_wpisu(wpis: sprzedaz.ZestawienieIoss, id_wpisu: int) -> str:
+    return (
+        f"wpis nr {id_wpisu}: {wpis.miesiac:02d}.{wpis.rok}, {wpis.kraj}, stawka {wpis.stawka_panstwa}, "
+        f"netto {wpis.netto} {wpis.waluta}"
+    )
 
 
 def potwierdz_brak_sprzedazy_ioss(

@@ -45,6 +45,7 @@ _POL_IOSS_ZLOZENIE = "ioss_zlozenie"
 _POL_IOSS_ZESTAWIENIE_LISTA = "ioss_zestawienie_lista"
 _POL_IOSS_ZESTAWIENIE_DODAJ = "ioss_zestawienie_dodaj"
 _POL_IOSS_ZESTAWIENIE_USUN = "ioss_zestawienie_usun"
+_POL_IOSS_ZESTAWIENIE_OPIS = "ioss_zestawienie_opis"
 _POL_IOSS_BRAK_SPRZEDAZY = "ioss_brak_sprzedazy"
 _POL_IOSS_BRAK_COFNIECIE = "ioss_brak_sprzedazy_cofnij"
 
@@ -99,6 +100,9 @@ class EkranOss(QWidget):
         super().__init__(parent)
         self._cfg = cfg
         self._watek = watek
+        # Wpis czekający na zgodę przed usunięciem: numer z pola i opis z usługi, potem usunięcie po zgodzie.
+        self._usuwany_ioss_id: int | None = None
+        self._opis_usuwanego_ioss = ""
         self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, self._podmiot_zmieniony)
         # Dane zlecenia w toku, żeby komunikat po zapisie podał, co naprawdę zapisano.
         self._data_rejestracji_w_toku = ""
@@ -441,6 +445,7 @@ class EkranOss(QWidget):
             _POL_IOSS_ZLOZENIE,
             _POL_IOSS_ZESTAWIENIE_LISTA,
             _POL_IOSS_ZESTAWIENIE_DODAJ,
+            _POL_IOSS_ZESTAWIENIE_OPIS,
             _POL_IOSS_ZESTAWIENIE_USUN,
             _POL_IOSS_BRAK_SPRZEDAZY,
             _POL_IOSS_BRAK_COFNIECIE,
@@ -733,12 +738,37 @@ class EkranOss(QWidget):
         if not numer.isdigit():
             self._wynik.setPlainText("Podaj numer wpisu z listy zestawienia (liczbę).")
             return
+        # Najpierw odczyt opisu, usunięcie dopiero po zgodzie: wpis nie znika po samym numerze.
+        self._usuwany_ioss_id = int(numer)
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_IOSS_ZESTAWIENIE_OPIS,
+            polecenia.opis_wpisu_zestawienia_ioss,
+            id_wpisu=self._usuwany_ioss_id,
+            opis="Odczyt wpisu zestawienia IOSS przed usunięciem",
+        )
+
+    def _potwierdz_usuniecie_ioss(self, opis: str) -> None:
+        if self._usuwany_ioss_id is None:
+            return
+        if not potwierdz_nieodwracalne(
+            self,
+            f"Usunąć wpis zestawienia IOSS nr {self._usuwany_ioss_id}?",
+            podtytul="Wpis znika z zestawienia. Ślad po nim zostaje w dzienniku zdarzeń.",
+            skutki=opis,
+        ):
+            self._usuwany_ioss_id = None
+            self._wynik.setPlainText("Usunięcie wpisu IOSS anulowane: wpis zostaje.")
+            return
+        self._opis_usuwanego_ioss = opis
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_IOSS_ZESTAWIENIE_USUN,
             polecenia.usun_zestawienie_ioss,
-            id_wpisu=int(numer),
+            id_wpisu=self._usuwany_ioss_id,
+            pokazany_opis=opis,
             opis="Usunięcie wpisu zestawienia IOSS",
         )
 
@@ -796,8 +826,10 @@ class EkranOss(QWidget):
             self._wynik.setPlainText(f"Złożenie VIOSS-DO odnotowane: wpis rejestru złożeń id={wynik}.")
         elif id_polecenia == _POL_IOSS_ZESTAWIENIE_DODAJ:
             self._wynik.setPlainText(f"Zestawienie IOSS: wpis nr {wynik} zapisany.")
+        elif id_polecenia == _POL_IOSS_ZESTAWIENIE_OPIS:
+            self._potwierdz_usuniecie_ioss(str(wynik))
         elif id_polecenia == _POL_IOSS_ZESTAWIENIE_USUN:
-            self._wynik.setPlainText("Zestawienie IOSS: wpis usunięty.")
+            self._wynik.setPlainText(f"Zestawienie IOSS: usunięto {self._opis_usuwanego_ioss}.")
         elif id_polecenia == _POL_IOSS_BRAK_SPRZEDAZY:
             self._wynik.setPlainText("Brak sprzedaży IOSS potwierdzony.")
         elif id_polecenia == _POL_IOSS_BRAK_COFNIECIE:
