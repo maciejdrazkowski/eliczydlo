@@ -60,6 +60,7 @@ from eliczydlo.podatki import danina_solidarnosciowa
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import obliczenia
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import wspolnicy as podatki_wspolnicy
 from eliczydlo.podatki import rejestr_regul
 
 from eliczydlo.podatki import stawki
@@ -1309,6 +1310,45 @@ def os_podatkow(
         terminy=terminy,
         zalozenie_tempa=ZALOZENIE_TEMPA,
     )
+
+
+@dataclass(frozen=True)
+class DochodRoku:
+    """Dochód roku z zamkniętych miesięcy księgi: kwota albo `None` z powodem, i liczba miesięcy, które weszły do sumy."""
+
+    kwota: Decimal | None
+    zamkniete_miesiace: int
+    powod: str | None
+
+
+def dochod_roku(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, dzisiaj: date) -> DochodRoku:
+    """Dochód roku `rok` z zamkniętych miesięcy księgi, z liczbą tych miesięcy, albo powód, czemu go nie ma.
+
+    Dla JDG ta sama funkcja co w osi podatków (`_dochod_z_ksiegi`), więc karta sytuacji i oś liczą jedną kwotę. To dolne
+    oszacowanie roku: wpisy miesięcy otwartych się w nim nie liczą. Forma spoza skali i liniowego nie ma dochodu z księgi.
+
+    Dla spółki cywilnej to dochód spółki z KPiR od stycznia do ostatniego zamkniętego miesiąca, przed podziałem na
+    wspólników (`podatki.wspolnicy.dochod_spolki_narastajaco`). Udział wspólnika nakłada na nią wołający."""
+    if cfg.forma_prawna == "sp_cywilna":
+        zamkniete = _miesiace_zamkniete(conn, rok, dzisiaj)
+        if not zamkniete:
+            return DochodRoku(
+                kwota=None,
+                zamkniete_miesiace=0,
+                powod=f"Nie ma zamkniętego miesiąca księgi spółki w {rok} roku, więc program nie zna jej dochodu.",
+            )
+        dochod_spolki = podatki_wspolnicy.dochod_spolki_narastajaco(conn, zamkniete[-1])
+        return DochodRoku(kwota=dochod_spolki, zamkniete_miesiace=len(zamkniete), powod=None)
+    uslugi_kpir.wymagaj_kpir(cfg)
+    forma = _forma_na_1_grudnia(conn, rok)
+    zamkniete = _miesiace_zamkniete(conn, rok, dzisiaj)
+    dochod_ksiegi, powod_ksiegi = _dochod_z_ksiegi(conn, rok, zamkniete, forma, cfg.data_zakonczenia)
+    return DochodRoku(kwota=dochod_ksiegi, zamkniete_miesiace=len(zamkniete), powod=powod_ksiegi)
+
+
+def forma_roku(conn: sqlite3.Connection, rok: int) -> str:
+    """Forma opodatkowania z profilu obowiązującego 1 grudnia roku albo `FORMA_NIEZNANA`. Ta sama reguła co oś podatków."""
+    return _forma_na_1_grudnia(conn, rok)
 
 
 def formatuj(dane: DaneOsiPodatkow) -> str:

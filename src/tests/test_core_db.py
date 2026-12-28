@@ -381,7 +381,9 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0492_roznica_korekta_srodka",
         "0493_faktura_zakupu_indeks_brutto",
         "0494_raport_kasy_zw_i_zero",
+        "0499_import_uslug_anulowanie",
         "0500_dostawa_srodka_trwalego",
+        "0501_kurs_oryginalu_korekty",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 
@@ -1562,6 +1564,37 @@ def test_migracja_0500_dostawa_srodka_bez_odpowiedzi_zostaje_null(tmp_path):
     assert conn.execute("SELECT dostawa_srodka_trwalego FROM faktura_sprzedazy").fetchall() == [(None,)]
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute("UPDATE faktura_sprzedazy SET dostawa_srodka_trwalego = 2")
+
+def test_migracja_0499_import_uslug_bez_znacznika_zostaje_aktywny(tmp_path):
+    """0499 dodaje do `rejestr_vat_import_uslug` znacznik anulowania. Import zapisany przed migracją dostaje NULL,
+    czyli nadal wchodzi do JPK; wiersz i jego kwoty zostają takie same. Znacznik przyjmuje tylko niepusty powód."""
+    katalog = tmp_path / "przed0499"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem < "0499":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0499.db")
+    db.migruj(conn, katalog=katalog)
+    conn.execute(
+        "INSERT INTO faktura_zakupu (nr_ksef, numer_faktury, sprzedawca_nip, nabywca_nip, data_wystawienia, "
+        "data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, "
+        "rodzaj_faktury, status_walidacji_xsd, zrodlo) "
+        "VALUES ('KSEF-DE-1', 'DE-1', 'BRAK', '1122003017', '2026-09-08', '2026-09-08', '2026-09-08', "
+        "'2026-09-08', '1000.00', '230.00', '1230.00', 'PLN', '', 'Vat', 'ok', 'ksef')"
+    )
+    conn.execute(
+        "INSERT INTO rejestr_vat_import_uslug (okres, faktura_zakupu_id, nr_kontrahenta, nazwa_kontrahenta, "
+        "dowod_sprzedazy, data_wystawienia, k_27, k_28) "
+        "VALUES ('2026-09', 1, 'BRAK', 'Muster GmbH', 'DE-1', '2026-09-08', '1000.00', '230.00')"
+    )
+    conn.commit()
+    wiersz_przed = conn.execute("SELECT * FROM rejestr_vat_import_uslug").fetchall()
+
+    db.migruj(conn)
+
+    assert conn.execute("SELECT * FROM rejestr_vat_import_uslug").fetchall() == [wiersz_przed[0] + (None, None)]
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("UPDATE rejestr_vat_import_uslug SET anulowany_powod = '   ' WHERE id = 1")
     conn.close()
 
 
