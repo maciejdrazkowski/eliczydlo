@@ -306,6 +306,8 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_anuluj_call_off = QPushButton("Anuluj wysyłkę call-off…")
         self._przycisk_wycofaj_dostawe_art17 = QPushButton("Wycofaj dostawę art. 17…")
         self._przycisk_anuluj_zdarzenie_call_off = QPushButton("Anuluj przejęcie albo powrót call-off…")
+        #: Wycofanie czekające na potwierdzenie storna w innym roku: (id faktury, data, powód).
+        self._wycofanie_czeka: tuple[int, str, str] | None = None
         self._przycisk_powrot_wylaczenia = QPushButton("Powrót towaru z wyłączenia…")
         self._przycisk_ustanie_wylaczenia = QPushButton("Ustanie wyłączenia (WDT)…")
         self._przycisk_otwarte_wylaczenia = QPushButton("Otwarte wyłączenia")
@@ -1126,6 +1128,22 @@ class EkranFakturyZakupu(QWidget):
             self._wiersz_do_zaksiegowania = None
         if id_polecenia in _POLECENIA_ZAJMUJACE:
             self._ustaw_zajety(False)
+        if (
+            id_polecenia == _POL_WYCOFAJ_DOSTAWE_ART17
+            and isinstance(wyjatek, NieprawidloweDaneError)
+            and wyjatek.kod == "rejestr_vat.dostawa_art17_inny_rok"
+            and self._wycofanie_czeka is not None
+        ):
+            # Storno w innym roku: program pyta właściciela i ponawia to samo wycofanie z jego potwierdzeniem.
+            czekajace, self._wycofanie_czeka = self._wycofanie_czeka, None
+            odpowiedz = QMessageBox.question(
+                self,
+                "Wycofanie dostawy z art. 17",
+                f"{wyjatek}\n\nWycofać mimo to?",
+            )
+            if odpowiedz == QMessageBox.StandardButton.Yes:
+                self._wyslij_wycofanie(*czekajace, potwierdzam_inny_rok=True)
+            return
         if id_polecenia == _POL_PULL and isinstance(wyjatek, httpx.TransportError):
             # Stan 6, nie stan 5: `httpx.TransportError` (i jego podklasy —
             # `ConnectError`, `TimeoutException`, ...) znaczy "połączenie się
@@ -2227,6 +2245,11 @@ class EkranFakturyZakupu(QWidget):
         )
         if odpowiedz != QMessageBox.StandardButton.Yes:
             return
+        self._wyslij_wycofanie(wiersz.id, tekst_daty.strip(), powod.strip())
+
+    def _wyslij_wycofanie(self, faktura_id: int, data: str, powod: str, *, potwierdzam_inny_rok: bool = False) -> None:
+        """Jedno wejście do wycofania dostawy: pierwsze wysłanie i ponowienie po potwierdzeniu storna w innym roku."""
+        self._wycofanie_czeka = (faktura_id, data, powod)
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
@@ -2235,12 +2258,13 @@ class EkranFakturyZakupu(QWidget):
                 self._watek,
                 partial(
                     polecenia.wycofaj_dostawe_art17,
-                    faktura_zakupu_id=wiersz.id,
-                    data_storna=tekst_daty.strip(),
-                    powod=powod.strip(),
+                    faktura_zakupu_id=faktura_id,
+                    data_storna=data,
+                    powod=powod,
+                    potwierdzam_inny_rok=potwierdzam_inny_rok,
                 ),
             ),
-            opis=f"{tytul} (id {wiersz.id})",
+            opis=f"Wycofanie dostawy z art. 17 (id {faktura_id})",
         )
 
     def _anuluj_call_off(self) -> None:
