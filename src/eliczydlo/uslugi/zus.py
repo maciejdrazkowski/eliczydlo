@@ -37,6 +37,7 @@ from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.terminarz import model as terminarz_model
+from eliczydlo.zus import kedu
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
@@ -3880,6 +3881,20 @@ def rodzaj_zgloszenia_umowy(umowa: place_kartoteka.UmowaPlacowa) -> str:
     return "ZZA" if umowa.zakres == ("zdrowotne",) else "ZUA"
 
 
+def umowa_zakonczona_zwua(conn: sqlite3.Connection, umowa: place_kartoteka.UmowaPlacowa) -> bool:
+    """Czy z umowy należy się ZWUA: tytuł ma koniec (`obowiazuje_do`), a ta sama osoba nie ma innej umowy z tym samym
+    kodem, która obejmuje dzień po końcu. Wtedy tytuł się nie kończy i ZWUA nie powstaje."""
+    if umowa.obowiazuje_do is None or umowa.kod_tytulu is None:
+        return False
+    dzien_po = umowa.obowiazuje_do + timedelta(days=1)
+    for inna in place_kartoteka.lista_umow(conn):
+        if inna.id == umowa.id or inna.ubezpieczony_id != umowa.ubezpieczony_id or inna.kod_tytulu != umowa.kod_tytulu:
+            continue
+        if inna.obowiazuje_od <= dzien_po and (inna.obowiazuje_do is None or inna.obowiazuje_do >= dzien_po):
+            return False
+    return True
+
+
 def terminy_zgloszen_zus(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[tuple[date, str], ...]:
     """Terminy ZUA albo ZZA (`rodzaj_zgloszenia_umowy`) z umów płacowych z kodem tytułu, w postaci dla `terminy_jednorazowe` (przesuwalne).
 
@@ -3892,6 +3907,15 @@ def terminy_zgloszen_zus(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[t
     wynik: list[tuple[date, str]] = []
     for umowa in place_kartoteka.lista_umow(conn):
         if umowa.kod_tytulu is None:
+            continue
+        if umowa_zakonczona_zwua(conn, umowa):
+            identyfikator = identyfikator_zgloszenia(
+                conn, osoba_id=umowa.ubezpieczony_id, klucz=f"umowa-{umowa.id}",
+                data=umowa.obowiazuje_do + timedelta(days=1), kod_umowy=umowa.kod_tytulu, status_na=umowa.obowiazuje_do,
+            )
+            if not zgloszenie_zlozone(cfg, conn, rodzaj="ZWUA", identyfikator=identyfikator):
+                ustawowy, opis = kedu.termin_wyrejestrowania(umowa.obowiazuje_do, "ZWUA")
+                wynik.append((terminarz_model.przesun_na_dzien_roboczy(ustawowy), f"ZUS ZWUA umowy nr {umowa.id}"))
             continue
         rodzaj = rodzaj_zgloszenia_umowy(umowa)
         identyfikator = identyfikator_zgloszenia(

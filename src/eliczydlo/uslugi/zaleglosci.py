@@ -1300,6 +1300,34 @@ def _zaleglosci_ryczaltu(
         )
 
 
+def _zalegle_zwua_umowy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date, umowa: place_kartoteka.UmowaPlacowa
+) -> list[Zaleglosc]:
+    """ZWUA umowy zakończonej, której termin minął bez odnotowanego złożenia. Okres pozycji to miesiąc końca tytułu,
+    tak jak przy ZWUA właściciela."""
+    ustawowy, _opis = kedu.termin_wyrejestrowania(umowa.obowiazuje_do, "ZWUA")
+    termin = terminarz_model.przesun_na_dzien_roboczy(ustawowy)
+    identyfikator = uslugi_zus.identyfikator_zgloszenia(
+        conn, osoba_id=umowa.ubezpieczony_id, klucz=f"umowa-{umowa.id}",
+        data=umowa.obowiazuje_do + timedelta(days=1), kod_umowy=umowa.kod_tytulu, status_na=umowa.obowiazuje_do,
+    )
+    if termin >= dzisiaj or uslugi_zus.zgloszenie_zlozone(cfg, conn, rodzaj="ZWUA", identyfikator=identyfikator):
+        return []
+    return [
+        _pozycja(
+            f"ZUS ZWUA umowy nr {umowa.id}",
+            "złożenie",
+            umowa.obowiazuje_do.strftime("%Y-%m"),
+            terminarz_model.Termin(data=termin, opis="ZWUA", data_ustawowa=ustawowy),
+            dzisiaj,
+            "Zgłoś: python -m eliczydlo zus wyrejestrowanie --umowa "
+            f"{umowa.id} --przyczyna <kod>; złożone poza programem odnotuj: `zlozenia dodaj --kanal inny --rodzaj ZWUA "
+            f"--identyfikator {identyfikator} --zlozono <data>`. Dla pracownika (grupa 01) tylko zgłoszenie poza programem "
+            "i odnotowanie.",
+        )
+    ]
+
+
 def _zalegle_zgloszenia_zus(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date, *, wlasciciel: bool
 ) -> list[Zaleglosc]:
@@ -1313,7 +1341,15 @@ def _zalegle_zgloszenia_zus(
     przez sam upływ czasu. Okres pozycji to `RRRR-MM` miesiąca, w którym przypada obowiązek."""
     wynik: list[Zaleglosc] = []
     for umowa in place_kartoteka.lista_umow(conn):
-        if umowa.kod_tytulu is None or umowa.obowiazuje_od < cfg.data_rozpoczecia:
+        if umowa.kod_tytulu is None:
+            continue
+        # Umowa zakończona przed początkiem działalności nie ma zgłoszenia do odnotowania: była poza programem.
+        if umowa.obowiazuje_do is not None and umowa.obowiazuje_do < cfg.data_rozpoczecia:
+            continue
+        if uslugi_zus.umowa_zakonczona_zwua(conn, umowa):
+            wynik.extend(_zalegle_zwua_umowy(cfg, conn, dzisiaj, umowa))
+            continue
+        if umowa.obowiazuje_od < cfg.data_rozpoczecia:
             continue
         rodzaj = uslugi_zus.rodzaj_zgloszenia_umowy(umowa)
         ustawowy, _opis = kedu.termin_zgloszenia(umowa.obowiazuje_od, rodzaj)
