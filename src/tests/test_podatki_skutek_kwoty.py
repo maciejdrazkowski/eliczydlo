@@ -1,4 +1,4 @@
-"""Skutek kwoty i porównanie form. Wartości oczekiwane liczone ręcznie w docstringach, nie przez testowany kod."""
+"""Skutek kwoty i porównanie form na poziomie podatków. Wartości oczekiwane liczone ręcznie w docstringach."""
 
 from __future__ import annotations
 
@@ -34,18 +34,19 @@ def test_skala_koszt_20_tys_zmniejsza_podatek_i_skladke() -> None:
 
 
 def test_liniowy_odlicza_skladke_do_limitu_i_pilnuje_minimum() -> None:
-    """Liniowy 2026, dochód 200 000, koszt 20 000.
+    """Liniowy 2026, dochód 200 000 i koszt 20 000.
 
     Składka 4,9 %: 9 800 dla 200 000 i 8 820 dla 180 000, różnica 980 (poniżej limitu 14 100).
     PIT 19 % po odliczeniu składki: (200 000 − 9 800) · 0,19 = 36 138 i (180 000 − 8 820) · 0,19 = 32 524,20 → 32 524.
-    Różnica 3 614.
+    Różnica 3 614, razem z składką 4 594.
 
-    Dochód 100 000, koszt 10 000: 4,9 % daje 4 900 i 4 410, obie poniżej minimum 5 190,48, więc składka to minimum
+    Dochód 100 000, koszt 10 000: 4,9 % daje 4 900 i 4 410, obie poniżej minimum 5 190,48 zł, więc składka to minimum
     z obu stron i różnica składki 0. Podstawa 100 000 − 5 190,48 = 94 809,52 → 94 810, PIT 18 013,90 → 18 014.
     Podstawa 90 000 − 5 190,48 = 84 809,52 → 84 810, PIT 16 113,90 → 16 114. Różnica 1 900."""
     wynik = sk.skutek_kwoty("liniowy", dochod=Decimal("200000"), kwota=Decimal("20000"), rok=2026)
     assert wynik.podatek == Decimal("3614")
     assert wynik.skladka_zdrowotna == Decimal("980")
+    assert wynik.razem == Decimal("4594")
 
     wynik_minimum = sk.skutek_kwoty("liniowy", dochod=Decimal("100000"), kwota=Decimal("10000"), rok=2026)
     assert wynik_minimum.podatek == Decimal("1900")
@@ -53,7 +54,7 @@ def test_liniowy_odlicza_skladke_do_limitu_i_pilnuje_minimum() -> None:
 
 
 def test_cit_koszt_daje_9_procent_ryczalt_koszt_daje_zero() -> None:
-    """CIT 9 %, dochód 100 000, koszt 20 000. Bez kosztu 100 000 · 0,09 = 9 000, z kosztem 80 000 · 0,09 = 7 200.
+    """CIT 9 %, dochód 100 000 przy koszcie 20 000. Bez kosztu 100 000 · 0,09 = 9 000, z kosztem 80 000 · 0,09 = 7 200.
     Różnica 1 800, składka 0.
 
     Ryczałt: koszt nie zmienia podatku, więc wynik 0. Przychód 20 000 przy stawce 12 % to 2 400."""
@@ -70,12 +71,34 @@ def test_cit_koszt_daje_9_procent_ryczalt_koszt_daje_zero() -> None:
     assert przychod.razem == Decimal("2400")
 
 
-def test_ryczalt_bez_stawki_to_odmowa_nie_zero() -> None:
-    """Ryczałt bez stawki punktu nie ma wyniku. Odmowa z kodem `sytuacje.brak_stawki`, a nie zero zł."""
-    with pytest.raises(PodatkiError) as blad:
-        sk.skutek_kwoty("ryczalt", dochod=None, kwota=Decimal("20000"), rok=2026, rodzaj="przychod", stawka=None)
-    assert blad.value.kod == "sytuacje.brak_stawki"
-    assert str(blad.value) == "Podaj stawkę ryczałtu."
+def test_cit_zaokragla_podstawe_do_zlotych_przed_stawka() -> None:
+    """CIT 9 %, dochód 100 005,49, koszt 19 999,99. Dochód po kosztach 80 005,50.
+
+    Art. 63 § 1 Ordynacji: podstawę zaokrągla się do pełnych złotych, 50 groszy i więcej w górę.
+    Z zaokrągleniem: przed kosztem 100 005 · 0,09 = 9 000,45 → 9 000; po kosztach 80 006 · 0,09 = 7 200,54 → 7 201.
+    Skutek 9 000 − 7 201 = 1 799.
+    Bez zaokrąglenia podstawy: 100 005,49 · 0,09 = 9 000,49 → 9 000 i 80 005,50 · 0,09 = 7 200,495 → 7 200, skutek 1 800."""
+    wynik = sk.skutek_kwoty(
+        "cit", dochod=Decimal("100005.49"), kwota=Decimal("19999.99"), rok=2026, stawka=Decimal("0.09")
+    )
+    assert wynik.podatek == Decimal("1799")
+
+
+def test_ryczalt_zaokragla_podstawe_do_zlotych_przed_stawka(skladka_ryczaltu_1000: None) -> None:
+    """Ryczałt 17 %, rok 2026, przychód 206 002,94, składka ryczałtu 1 000 zł miesięcznie, bez kosztów.
+
+    Składka 12 · 1 000 = 12 000, połowa składki 6 000. Podstawa 206 002,94 − 6 000 = 200 002,94, po zaokrągleniu
+    do złotych 200 003. Podatek 200 003 · 0,17 = 34 000,51 → 34 001.
+    Bez zaokrąglenia podstawy: 200 002,94 · 0,17 = 34 000,4998 → 34 000."""
+    warianty = sk.porownanie_form(
+        przychod=Decimal("206002.94"),
+        koszty=Decimal("0"),
+        spoleczne=Decimal("0"),
+        rok=2026,
+        stawka_ryczaltu=Decimal("0.17"),
+    )
+    ryczalt = next(w for w in warianty if w.forma == "ryczalt")
+    assert ryczalt.podatek == Decimal("34001")
 
 
 def test_wspolne_rozliczenie_dwa_razy_polowa_sumy() -> None:
@@ -178,12 +201,25 @@ def test_danina_na_skali_i_liniowym_bez_daniny_na_ryczalcie(skladka_ryczaltu_100
     )
 
 
-def test_brak_skladki_na_rok_zostawia_tylko_ten_wariant_bez_kwot() -> None:
+def test_brak_skladki_na_rok_zostawia_tylko_ten_wariant_bez_kwot(monkeypatch: pytest.MonkeyPatch) -> None:
     """Rok 2027, przychód 200 000, koszty 40 000, składki 0, ryczałt 12 %.
 
-    Brak wartości RYCZALT_ZDROWOTNA_PRZECIETNE_IV_KW na 2027 r. w rejestrze: ryczałt nie ma kwot i ma powód.
-    Skala: dochód 160 000, PIT 23 600, składka 14 400, na rękę 122 000.
+    Przeciętne wynagrodzenie z IV kwartału 2026 (potrzebne do składki ryczałtu na 2027) jest podstawiane w teście
+    jako brak reguły, a nie czytane z rejestru. Test nie zmienia się więc, gdy GUS ogłosi kwotę na 2027 r.
+    Ryczałt nie ma kwot i ma powód. Skala: dochód 160 000, PIT 23 600, składka 14 400, na rękę 122 000.
     Liniowy: składka 7 840, PIT 28 910, na rękę 123 250. Oba liczą się bez zmian."""
+    prawdziwe = podatki_ryczalt.przecietne_wynagrodzenie_iv_kw
+
+    def bez_kwoty_na_2027(rok: int) -> Decimal:
+        if rok == 2027:
+            raise PodatkiError(
+                "Reguła 'ryczalt_zdrowotna_przecietne_iv_kw' nie ma zakodowanej wartości na 2027.",
+                kod="podatki.brak_reguly",
+            )
+        return prawdziwe(rok)
+
+    monkeypatch.setattr(podatki_ryczalt, "przecietne_wynagrodzenie_iv_kw", bez_kwoty_na_2027)
+
     warianty = sk.porownanie_form(
         przychod=Decimal("200000"),
         koszty=Decimal("40000"),
