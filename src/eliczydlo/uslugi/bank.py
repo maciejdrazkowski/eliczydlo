@@ -1382,6 +1382,7 @@ def zatwierdz_propozycje(
     rodzaj_wplaty: str | None = None,
     data_wplaty: str | None = None,
     podzial: Mapping[str, str] | None = None,
+    okres_obrotowy_id: int | None = None,
 ) -> WynikZatwierdzeniaPropozycji:
     """Zatwierdza propozycję wpisu dla pozycji wyciągu. Dla rozpoznanego
     PODATKU i SKŁADKI ZDROWOTNEJ tworzy wpłatę tą samą usługą, którą woła
@@ -1396,6 +1397,9 @@ def zatwierdz_propozycje(
     propozycji (prowizja nie tworzy wpłaty). Dla przelewu, który już jest w ewidencji jako wpłata ręczna, nie
     tworzy drugiej wpłaty: dowiązuje istniejącą. Odmowa podziału przychodzi przed zapisem i podaje podpowiedź z DRA
     za okres, jeśli jest.
+
+    `okres_obrotowy_id` wskazuje okres zaliczki CIT za miesiąc, który dzieli granicę okresów obrotowych; bez niego
+    taka zaliczka jest odmawiana.
 
     `okres`/`rodzaj_wplaty`/`data_wplaty` to POPRAWKI użytkownika:
     puste pole znaczy „weź z propozycji". Okres i rodzaj wpłaty nieznane
@@ -1500,6 +1504,7 @@ def zatwierdz_propozycje(
                             kwota=kwota_czesci,
                             data_tekst=data_koncowa,
                             daty=daty,
+                            okres_obrotowy_id=okres_obrotowy_id,
                         )
                     )
 
@@ -1555,6 +1560,7 @@ def _wplata_z_propozycji(
     kwota: Decimal,
     data_tekst: str,
     daty: set[str],
+    okres_obrotowy_id: int | None = None,
 ) -> WplataZatwierdzenia:
     """Wpłata jednej części przelewu: dowiązuje wpłatę z ewidencji, która już jest tą częścią, albo tworzy nową tą
     samą usługą co ekrany płatności (składki płatnika przez `zaplac_skladki_platnika`, reszta przez `zapisz_wplate`),
@@ -1596,6 +1602,7 @@ def _wplata_z_propozycji(
             okres=okres,
             kwota_tekst=str(kwota),
             uwagi=uwagi,
+            okres_obrotowy_id=okres_obrotowy_id,
         )
     _powiaz_wplate(conn, wplata_id, pozycja_id)
     return WplataZatwierdzenia(wplata_id=wplata_id, rodzaj=rodzaj, kwota=kwota, dowiazana=False, zdanie=zdanie)

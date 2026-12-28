@@ -13056,6 +13056,7 @@ def _polecenie_bank_propozycje_zatwierdz(args: argparse.Namespace) -> int:
             rodzaj_wplaty=args.rodzaj,
             data_wplaty=args.data,
             podzial=_podzial_z_argumentow(args.skladka),
+            okres_obrotowy_id=args.okres_obrotowy,
         )
     except (BankError, NieprawidloweDaneError) as e:
         print(f"BBŁĄD: {e}")
@@ -25883,6 +25884,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "--skladka skladka_zdrowotna=314,96 --skladka skladki_zus_platnika=1500,00 (suma musi równać się przelewowi; "
             "bez wartości domyślnej)"
         ),
+    )
+
+    bank_propozycje_zatwierdz_parser.add_argument(
+        "--okres-obrotowy",
+        type=int,
+        default=None,
+        metavar="N",
+        help="numer okresu obrotowego zaliczki CIT za miesiąc na granicy okresów (bez wartości domyślnej)",
     )
 
     bank_propozycje_odrzuc_parser = bank_propozycje_sub.add_parser(

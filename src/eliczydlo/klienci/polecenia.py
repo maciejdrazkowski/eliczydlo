@@ -9209,6 +9209,7 @@ def zatwierdz_propozycje_bankowa(
     rodzaj_wplaty: str | None = None,
     data_wplaty: str | None = None,
     podzial: Mapping[str, str] | None = None,
+    okres_obrotowy_id: int | None = None,
 ) -> uslugi_bank.WynikZatwierdzeniaPropozycji:
     """Mutacja — `uslugi.bank.zatwierdz_propozycje`: dla podatku tworzy wpłatę
     (albo dowiązuje istniejącą ręczną) tą samą usługą co `podatki wplata
@@ -9224,6 +9225,7 @@ def zatwierdz_propozycje_bankowa(
         rodzaj_wplaty=rodzaj_wplaty,
         data_wplaty=data_wplaty,
         podzial=podzial,
+        okres_obrotowy_id=okres_obrotowy_id,
     )
 
 

@@ -1137,6 +1137,7 @@ def zatwierdz_propozycje(
     pozycja_id: str = Form(""),
     rodzaj_wplaty: str = Form(""),
     okres: str = Form(""),
+    okres_obrotowy: str = Form(""),
     data_wplaty: str = Form(""),
     kwota_skladki_spoleczne: str = Form(""),
     kwota_skladka_zdrowotna: str = Form(""),
@@ -1155,6 +1156,8 @@ def zatwierdz_propozycje(
             status_code=400,
             detail="Rodzaj wpłaty: zaliczka_pit, vat, zaliczka_cit, zaliczka_ryczaltu, zaliczka_pit4, zaliczka_pit8ar, doplata_z_zeznania, skladka_zdrowotna, skladki_spoleczne_wlasciciela, skladki_zus_platnika albo odsetki_zaliczek_pit.",
         )
+    if okres_obrotowy.strip() and not okres_obrotowy.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły numer okresu obrotowego.")
     pozycja = int(pozycja_id)
     with otworz(request, EKRAN) as kon:
 
@@ -1166,6 +1169,7 @@ def zatwierdz_propozycje(
                 kontekst=kon.kontekst(f"strona: zatwierdzenie propozycji wpisu, pozycja wyciągu #{pozycja}"),
                 okres=okres or None,
                 rodzaj_wplaty=rodzaj_wplaty or None,
+                okres_obrotowy_id=int(okres_obrotowy) if okres_obrotowy.strip() else None,
                 data_wplaty=data_wplaty or None,
                 podzial={
                     "skladki_spoleczne_wlasciciela": kwota_skladki_spoleczne,
