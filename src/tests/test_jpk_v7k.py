@@ -317,7 +317,6 @@ def test_p39_czyta_p62_poprzedniej_deklaracji_v7k(conn, cfg, walidator):
         """
     )
 
-    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-12", Decimal("0"))
     wynik = v7k.generuj(conn, cfg, "2026-12", data_wytworzenia=_WYTWORZENIE)
 
     root = etree.fromstring(wynik.xml_bytes)
@@ -338,7 +337,6 @@ def test_p39_czyta_v7m_przy_przejsciu_z_metody_miesiecznej(conn, cfg, walidator)
         """
     )
 
-    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-12", Decimal("0"))
     wynik = v7k.generuj(conn, cfg, "2026-12", data_wytworzenia=_WYTWORZENIE)
 
     root = etree.fromstring(wynik.xml_bytes)
@@ -412,7 +410,6 @@ def test_plik_za_miesiac_1_z_p39_bez_ostrzezenia_gdy_deklaracja_sie_zgadza(conn,
     )
     rv.zasilanie_sprzedaz(conn, faktura_id)
 
-    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-12", Decimal("0"))
     v7k.generuj(conn, cfg, "2026-12", data_wytworzenia=_WYTWORZENIE)
     assert Decimal(_wiersz(conn, "2026-12")["p_51_do_zaplaty"]) == Decimal("130")
     conn.execute(

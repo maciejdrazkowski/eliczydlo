@@ -101,7 +101,7 @@ def _sprawdz(wynik: Any, *, oczekiwane_nieznane: bool | None = None) -> list[tup
 def test_rozliczenie_kpir_wyliczenia_i_platnosci(cfg_conn):  # noqa: F811
     cfg, polaczenie = cfg_conn
     oznacz_podmiot(polaczenie)
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(polaczenie, OKRES, "0", kontekst=kontekst_testowy("scena: nadwyżka P_39"))
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, polaczenie, OKRES, "0", kontekst=kontekst_testowy("scena: nadwyżka P_39"))
     wyliczenia = uslugi_rozliczenie.wyliczenia_miesiaca(cfg, polaczenie, OKRES)
     assert [p.nazwa for p in wyliczenia.pozycje] == ["PIT-36L", "Składka zdrowotna", "VAT"]
     # Składki zdrowotnej nic nie zmniejsza, więc jej karta nie ma kwoty odliczeń. To jedyny myślnik:
@@ -128,7 +128,7 @@ def test_rozliczenie_vat_bez_nadwyzki_otwarcia_to_myslnik_z_powodem(cfg_conn):  
 
 
 def test_rozliczenie_spolka_z_kartoteka_cit(spolka):  # noqa: F811
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(spolka.conn, OKRES, "0", kontekst=kontekst_testowy("scena: nadwyżka P_39"))
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(spolka.cfg, spolka.conn, OKRES, "0", kontekst=kontekst_testowy("scena: nadwyżka P_39"))
     _sprawdz(uslugi_rozliczenie.wyliczenia_miesiaca(spolka.cfg, spolka.conn, OKRES), oczekiwane_nieznane=False)
     _sprawdz(
         uslugi_rozliczenie.platnosci_miesiaca(spolka.cfg, spolka.conn, OKRES, dzisiaj=date(2026, 9, 1)),
@@ -179,8 +179,8 @@ def test_rozliczenie_spolka_cit_nieznany_to_myslnik_i_none(spolka_bez_kartoteki)
 def test_podatki_skladka_platnosci_i_ewidencja_wplat(tmp_path, conn):  # noqa: F811
     oznacz_podmiot(conn)
     oznacz_profil_vat(conn)
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy("scena: nadwyżka P_39"))
     cfg = _cfg(tmp_path)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, OKRES, "0", kontekst=kontekst_testowy("scena: nadwyżka P_39"))
     wplaty.zapisz(
         conn,
         rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,

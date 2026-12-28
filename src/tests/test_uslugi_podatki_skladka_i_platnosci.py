@@ -485,7 +485,7 @@ def test_dane_platnosci_vat_zero_pokazuje_nie_dotyczy(tmp_path, conn):
     # Firma działa od 14.07.2026, więc lipiec nie był cały przed startem: nadwyżkę za sierpień wpisuje człowiek (zero).
     # Zapis nadwyżki to operacja na podmiocie, więc baza testowa musi mieć zapisanego właściciela.
     oznacz_podmiot(conn)
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst_testowy())
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-08", "0", kontekst=kontekst_testowy())
     dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
 
     vat = dane.zobowiazania[2]
@@ -639,7 +639,7 @@ def test_dane_platnosci_po_zakonczeniu_pit_i_skladka_nie_dotycza_a_vat_liczy_sie
         conn, numer="FV/2026/1", data="2026-08-05", pozycje=(("23", "1000.00", "230.00"),)
     )
     rv.zasilanie_sprzedaz(conn, faktura_id)
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst_testowy())
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-08", "0", kontekst=kontekst_testowy())
 
     dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
 
@@ -680,7 +680,7 @@ def test_dane_platnosci_wplata_vat_widoczna_i_zmniejsza_do_zaplaty(tmp_path, con
     )
     rv.zasilanie_sprzedaz(conn, faktura_id)
     # Lipiec nie był cały przed startem (14.07.2026), więc nadwyżkę za sierpień wpisuje człowiek (zero).
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst_testowy())
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-08", "0", kontekst=kontekst_testowy())
 
     dane_przed = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
     assert dane_przed.liczba_uzgodnionych_w_banku == "brak wpłat za okres"
@@ -745,7 +745,7 @@ def test_firma_od_lat_bez_deklaracji_i_wpisu_ma_pit_i_skladke_a_vat_bez_kwoty_z_
     assert vat.kwota == "—"
     assert "jpk nadwyzka-otwarcia --okres 2026-08" in vat.instrukcja_rachunku
 
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst_testowy())
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-08", "0", kontekst=kontekst_testowy())
 
     dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
     assert dane.zobowiazania[2].kwota == "230,00 zł"
@@ -782,7 +782,7 @@ def test_suma_platnosci_z_nieznanym_vat_jest_niepelna_a_nie_zerem(tmp_path, conn
     assert dane.do_zaplaty_razem_dec is None
     assert dane.po_terminie_razem_dec is None
 
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst_testowy())
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-08", "0", kontekst=kontekst_testowy())
 
     dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
     pit, skladka, vat = dane.zobowiazania
