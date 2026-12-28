@@ -18,6 +18,7 @@ pytestmark = pytest.mark.gui
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -1303,6 +1304,41 @@ def test_spozniona_odpowiedz_dla_starego_nip_niczego_nie_wstawia(
     assert dialog._pole_nazwa.text() == ""
     assert dialog._pole_adres_l1.text() == ""
     assert "Alfa" not in dialog._etykieta_weryfikacji.text()
+
+def test_odpiecie_szkicu_nie_nadpisuje_nabywcy_wpisanego_w_formularzu(qtbot, watek_gotowy, pomost_zadan):
+    """Po odpięciu szkicu od zastępowanej faktury formularz zostaje z tym, co człowiek w nim wpisał: ponowny odczyt
+    szkicu nie może przywrócić nabywcy ze szkicu."""
+    cfg, watek = watek_gotowy
+    conn = watek.conn
+    conn.row_factory = sqlite3.Row
+
+    odrzucona = numeracja.zarezerwuj_numer(conn, 2026)
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET status = 'odrzucona', nabywca_nazwa = 'Stara sp. z o.o.' WHERE id = ?",
+        (odrzucona.id,),
+    )
+    szkic = numeracja.zarezerwuj_numer(conn, 2026)
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET nabywca_nazwa = 'Stara sp. z o.o.', nabywca_nip = ?, "
+        "tryb_vat = 'zwolniony_113', brutto = '1000.00', status = 'robocza', zastepuje_fakture_id = ? "
+        "WHERE id = ?",
+        (_NABYWCA_NIP, odrzucona.id, szkic.id),
+    )
+    conn.commit()
+
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
+        dialog = KreatorFakturyDialog(cfg, watek, stan, 2026)
+        qtbot.addWidget(dialog)
+    assert dialog._przycisk_odepnij.isHidden() is False
+
+    dialog._pole_nazwa.setText("Nowa sp. z o.o.")
+    dialog._pokaz_odpiecie(SimpleNamespace(szkic_numer=szkic.numer, odpieta_od_numeru=odrzucona.numer))
+    # Dawny kod czytał szkic ponownie w tle; odczyt wraca sygnałem, więc czekamy, zanim sprawdzimy pole.
+    qtbot.wait(300)
+
+    assert dialog._pole_nazwa.text() == "Nowa sp. z o.o."
+    assert dialog._przycisk_odepnij.isHidden() is True
 
 # --- Stan 1 (Ładowanie) na ekranie Faktury sprzedaży ---
 
