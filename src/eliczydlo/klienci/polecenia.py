@@ -6283,6 +6283,13 @@ def stan_podatkow_lokalnych(
     return uslugi_podatki_lokalne.decyzje(conn, rok)
 
 
+def konce_podatkow_lokalnych(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[uslugi_podatki_lokalne.KoniecObowiazku, ...]:
+    """Zapisane ustania obowiązku podatków lokalnych: okno i strona pokazują je obok decyzji."""
+    return uslugi_podatki_lokalne.zapisane_konce(conn)
+
+
 def potwierdz_zakres_jpk_kr_pd(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int, zakresy: Sequence[str], *, kontekst: Kontekst
 ) -> None:

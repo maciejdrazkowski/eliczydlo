@@ -119,6 +119,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "odpowiedzi_cit8",
         "wiersze_strat_cit8",
         "stan_podatkow_lokalnych",
+        "konce_podatkow_lokalnych",
         "stan_czynnosci_cywilnoprawnych",
         "nieobecnosci_miesiaca_dra",
         "lista_list_plac_ze_stanem",

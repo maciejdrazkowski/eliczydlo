@@ -501,6 +501,20 @@ def _ksef_ponow_wysylke(wynik: Any) -> list[str]:
     return linie
 
 
+def _podsumowanie_email(wynik: dict[str, Any]) -> list[str]:
+    # Te same zdania co `uslugi.podsumowanie.opis_wysylki` (okno i CLI); strona nie ma własnej wersji.
+    zalaczniki = _lista(wynik.get("zalaczniki"))
+    linie = [
+        f"Wysłano: {tekst(wynik.get('temat'))}",
+        f"Odbiorcy: {', '.join(tekst(adres) for adres in _lista(wynik.get('odbiorcy')))}",
+        f"Załącznik: {tekst(zalaczniki[0]) if zalaczniki else ''}",
+        "Dowód: wpis podsumowanie_email_wyslane w dziennik_zdarzen.",
+    ]
+    if wynik.get("uwaga"):
+        linie.append(f"Uwaga: {tekst(wynik.get('uwaga'))}")
+    return linie
+
+
 PODSUMOWANIA: dict[str, Podsumowanie] = {
     "edeklaracje_status_test": _edeklaracje_status_test,
     "edeklaracje_wyslij_test_z_konfiguracji": _edeklaracje_status_test,
@@ -530,6 +544,7 @@ PODSUMOWANIA: dict[str, Podsumowanie] = {
     "faktura_korekta": _faktura_wystaw,
     "faktura_wystaw_z_planu": _faktura_wystaw,
     "aktualizacja_sprawdz": _aktualizacja_sprawdz,
+    "podsumowanie_email": _podsumowanie_email,
 }
 
 

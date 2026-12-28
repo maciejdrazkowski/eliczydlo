@@ -15,10 +15,13 @@ za rok, który już był.
 Decyzja za rok i podatek jest jedna. Korekta zastępuje jej raty, a dawny stan trafia do
 dziennika zdarzeń jako `dane_przed`.
 
-Sprzedaż lokalu albo pojazdu kończy obowiązek od pewnego roku. Właściciel zapisuje ten rok
-(`zapisz_koniec`), a od niego braków nie ma, dopóki nie wpisano decyzji za rok ustania albo
-późniejszy (nowy przedmiot przywraca pilnowanie). Ustanie od roku, za który już jest wpis, program
-odrzuca: obowiązek w tym roku trwa.
+Sprzedaż ostatniego lokalu albo pojazdu tego rodzaju kończy obowiązek od pewnego roku. Właściciel zapisuje
+ten rok (`zapisz_koniec`), a od niego braków nie ma, dopóki nie wpisano decyzji za rok ustania albo późniejszy
+(nowy przedmiot przywraca pilnowanie). Podatek nieruchomości wygasa z upływem miesiąca, w którym ustały
+okoliczności, a podatek za ten rok liczy się proporcjonalnie (art. 6 ust. 4 i 5 ustawy o podatkach i opłatach
+lokalnych); środki transportowe wygasają z końcem miesiąca zbycia albo wyrejestrowania (art. 9 ust. 4). Ustanie
+od roku, za który jest wpis, program odrzuca. Ustanie, za które jest późniejszy wpis, jest nieaktualne i
+zostaje zastąpione nowym.
 """
 
 from __future__ import annotations
@@ -51,6 +54,23 @@ DOKUMENTY: dict[str, str] = {"decyzja": "decyzja gminy", "deklaracja": "deklarac
 
 _ROK_OD = 2000
 _ROK_DO = 2100
+
+#: Zakres zapisu ustania: to samo zdanie w karcie skrzynki, na stronie, w oknie i w pomocy CLI.
+ZASADA_KONCA = (
+    "Zapis dotyczy sytuacji po sprzedaży ostatniego lokalu albo pojazdu tego rodzaju; "
+    "zapisany koniec wyłącza cały podatek tego rodzaju, nie jeden przedmiot."
+)
+
+
+def wskazowka_konca(rok: int) -> str:
+    """Od którego roku zapisać koniec, gdy sprzedaż zdarzyła się w `rok`. Sprzedaż w trakcie roku kończy obowiązek
+    od miesiąca sprzedaży, a podatek za ten rok liczy się do tego miesiąca, więc decyzja za `rok` ma być wpisana
+    przed końcem od `rok + 1`."""
+    return (
+        f"{ZASADA_KONCA} Sprzedaż przed 1 stycznia {rok} r.: koniec od {rok} r. "
+        f"Sprzedaż w {rok} r.: najpierw decyzja albo deklaracja za {rok} r. (podatek liczy się do miesiąca sprzedaży), "
+        f"potem koniec od {rok + 1} r."
+    )
 
 
 @dataclass(frozen=True)
@@ -233,28 +253,31 @@ def zapisz_koniec(
             kod="podatek_lokalny.nieprawidlowy_rok",
         )
     przed = _koniec_podatku(conn, podatek)
-    if przed is not None:
+    if przed is not None and not _ma_wpis_od(conn, podatek, przed.od_roku):
         raise NieprawidloweDaneError(
             f"Obowiązek: {PODATKI[podatek]} ma już zapisane ustanie od {przed.od_roku} r. "
             "Najpierw cofnij je, jeśli to pomyłka.",
             kod="podatek_lokalny.koniec_istnieje",
         )
-    if conn.execute(
-        "SELECT 1 FROM podatek_lokalny_decyzja WHERE podatek = ? AND rok >= ? LIMIT 1", (podatek, od_roku)
-    ).fetchone() is not None:
+    if _ma_wpis_od(conn, podatek, od_roku):
         raise NieprawidloweDaneError(
             f"Za {od_roku} r. albo później jest wpisana decyzja albo deklaracja tego podatku, więc obowiązek "
             "w tym roku trwa. Program nie przyjmuje ustania od roku, za który jest wpis.",
             kod="podatek_lokalny.wpis_od_roku_ustania",
         )
     with operacja(conn, kontekst), transakcja(conn):
-        conn.execute(
-            "INSERT INTO podatek_lokalny_koniec (podatek, od_roku) VALUES (?, ?)", (podatek, od_roku)
-        )
+        if przed is None:
+            conn.execute(
+                "INSERT INTO podatek_lokalny_koniec (podatek, od_roku) VALUES (?, ?)", (podatek, od_roku)
+            )
+        else:
+            # Ustanie z późniejszym wpisem decyzji jest nieaktualne: nowy przedmiot wymaga nowego ustania.
+            conn.execute("UPDATE podatek_lokalny_koniec SET od_roku = ? WHERE podatek = ?", (od_roku, podatek))
         dziennik.zapisz(
             conn,
             OPERACJA_KONIEC,
             ENCJA,
+            dane_przed=None if przed is None else {"podatek": podatek, "od_roku": przed.od_roku},
             dane_po={"podatek": podatek, "od_roku": od_roku},
         )
     return KoniecObowiazku(podatek=podatek, od_roku=od_roku)
@@ -310,6 +333,24 @@ def braki(conn: sqlite3.Connection, dzisiaj: date) -> tuple[Brak, ...]:
         if dzisiaj.year not in lata and any(rok < dzisiaj.year for rok in lata):
             wynik.append(Brak(podatek=podatek, rok=dzisiaj.year))
     return tuple(wynik)
+
+
+def zapisane_konce(conn: sqlite3.Connection) -> tuple[KoniecObowiazku, ...]:
+    """Zapisane ustania obowiązku, po jednym na podatek. Okno, strona i `stan` pokazują je obok decyzji."""
+    wiersze = conn.execute(
+        "SELECT podatek, od_roku FROM podatek_lokalny_koniec ORDER BY podatek"
+    ).fetchall()
+    return tuple(KoniecObowiazku(podatek=podatek, od_roku=od_roku) for podatek, od_roku in wiersze)
+
+
+def _ma_wpis_od(conn: sqlite3.Connection, podatek: str, od_roku: int) -> bool:
+    """Czy jest decyzja albo deklaracja tego podatku za `od_roku` albo późniejszy rok."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM podatek_lokalny_decyzja WHERE podatek = ? AND rok >= ? LIMIT 1", (podatek, od_roku)
+        ).fetchone()
+        is not None
+    )
 
 
 def _koniec_podatku(conn: sqlite3.Connection, podatek: str) -> KoniecObowiazku | None:

@@ -51,7 +51,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from xml.sax.saxutils import escape
-from eliczydlo.bledy import KpirError, NieprawidloweDaneError, nazwa_bledu
+from eliczydlo.bledy import BladProgramuError, KpirError, NieprawidloweDaneError, nazwa_bledu
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent
@@ -831,19 +831,25 @@ def wyslij_email(
     tresc_listu = dane.tekst
     if tresc:
         tresc_listu = tresc.rstrip() + "\n\n" + tresc_listu
-    wynik = uslugi_mail.wyslij_wiadomosc(
-        cfg,
-        conn,
-        temat=_temat(dane),
-        tresc=tresc_listu,
-        zalacznik_nazwa=f"{okres}-podsumowanie.pdf",
-        zalacznik_bajty=zawartosc,
-        zalacznik_typ=("application", "pdf"),
-        odbiorcy=odbiorcy,
-        kontekst=kontekst,
-        rodzaj_wpisu="podsumowanie_email_wyslane",
-        klient=klient,
-    )
+    try:
+        wynik = uslugi_mail.wyslij_wiadomosc(
+            cfg,
+            conn,
+            temat=_temat(dane),
+            tresc=tresc_listu,
+            zalacznik_nazwa=f"{okres}-podsumowanie.pdf",
+            zalacznik_bajty=zawartosc,
+            zalacznik_typ=("application", "pdf"),
+            odbiorcy=odbiorcy,
+            kontekst=kontekst,
+            rodzaj_wpisu="podsumowanie_email_wyslane",
+            klient=klient,
+        )
+    except (BladProgramuError, OSError) as blad:
+        if uwaga:
+            # Poczta zawiodła, a PDF czeka w bazie: właściciel dostaje oba fakty w jednym komunikacie.
+            blad.args = (f"{blad} Uwaga: {uwaga}",)
+        raise
     return replace(wynik, uwaga=uwaga)
 
 

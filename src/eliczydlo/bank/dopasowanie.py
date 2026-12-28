@@ -475,22 +475,38 @@ def uwagi_zakupu_przy_rozstrzygnieciu(conn: sqlite3.Connection, pozycja_id: int,
     if pozycja is None or faktura is None:
         return ""
     uwagi = _uwagi_zakupu(
-        conn, faktura, _opis_do_szukania(pozycja["opis"]), date.fromisoformat(pozycja["data_waluty"])
+        conn,
+        faktura,
+        _opis_do_szukania(pozycja["opis"]),
+        date.fromisoformat(pozycja["data_waluty"]),
+        w_mpp=_zaplata_mpp_przydzialu(conn, pozycja_id, faktura_zakupu_id),
     )
     return uwagi.removeprefix("; ")
 
 
+def _zaplata_mpp_przydzialu(conn: sqlite3.Connection, pozycja_id: int, faktura_zakupu_id: int) -> bool:
+    """Czy zapłata tej faktury z tej pozycji poszła w MPP: znacznik przydziału, a bez przydziału znacznik pozycji."""
+    przydzial = conn.execute(
+        "SELECT zaplata_mpp FROM wyciag_pozycja_przypisanie_zakup WHERE pozycja_id = ? AND faktura_zakupu_id = ?",
+        (pozycja_id, faktura_zakupu_id),
+    ).fetchone()
+    if przydzial is not None:
+        return przydzial[0] == 1
+    pozycja = conn.execute("SELECT zaplata_mpp FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()
+    return pozycja is not None and pozycja[0] == 1
+
+
 def _uwagi_zakupu(
-    conn: sqlite3.Connection, wiersz: sqlite3.Row, opis: str, data_waluty: date
+    conn: sqlite3.Connection, wiersz: sqlite3.Row, opis: str, data_waluty: date, *, w_mpp: bool = False
 ) -> str:
-    """Wszystkie dopiski kontroli przy zakupie, składane w jednym miejscu."""
+    """Wszystkie dopiski kontroli przy zakupie, składane w jednym miejscu. `w_mpp`: zapłata poszła w MPP, więc
+    art. 105a ust. 3 pkt 6 wyłącza obowiązek i uwaga o nim byłaby nieprawdziwa."""
     obowiazek = obowiazek_108g(
         conn, nip=wiersz["sprzedawca_nip"], nr_ksef=wiersz["nr_ksef"], data_platnosci=data_waluty
     )
     zbiorczy = identyfikator_zbiorczy_obejmuje(conn, opis, wiersz["nr_ksef"])
-    return _uwaga_o_tytule(wiersz, opis, data_waluty, obowiazek, zbiorczy=zbiorczy) + _uwaga_mpp_105a(
-        conn, wiersz, data_waluty, opis
-    )
+    uwaga_105a = "" if w_mpp else _uwaga_mpp_105a(conn, wiersz, data_waluty, opis)
+    return _uwaga_o_tytule(wiersz, opis, data_waluty, obowiazek, zbiorczy=zbiorczy) + uwaga_105a
 
 
 def identyfikatory_zbiorcze_w_opisie(conn: sqlite3.Connection, opis: str) -> dict[str, frozenset[str]]:
