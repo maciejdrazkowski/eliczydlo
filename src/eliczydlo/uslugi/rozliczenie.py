@@ -1907,6 +1907,22 @@ def _stan_kroku_wyliczen_vat(cfg: Konfiguracja, conn: sqlite3.Connection, okres:
     return "Zakończone", ""
 
 
+def _stan_kroku_wyliczen_ryczaltu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> tuple[Status, str]:
+    """Krok 4 ryczałtu: zaliczka z `_zaliczka_ryczaltu_kroku6` (w miesiącu 1 i 2 kwartału brak zobowiązania), składka z
+    `_skladka_zdrowotna_jdg` i VAT z `_kwoty_vat_albo_powod`. Odmowa któregokolwiek składnika to "Zablokowane" z powodem,
+    inaczej "Zakończone". PIT-36L ryczałtowca nie istnieje, więc tej gałęzi nie pyta o `dane_zaliczki`."""
+    zaliczka = _zaliczka_ryczaltu_kroku6(cfg, conn, okres, termin="", odbiorca="", rachunek="")
+    if zaliczka is not None and zaliczka.kwota is None:
+        return "Zablokowane", zaliczka.powod_braku_kwoty
+    skladka, powod_skladki = _skladka_zdrowotna_jdg(cfg, conn, okres, _dzis(), None, "")
+    if skladka is None:
+        return "Zablokowane", powod_skladki
+    kwota_vat, _, _, zastrzezenie = _kwoty_vat_albo_powod(conn, cfg, okres)
+    if kwota_vat is None:
+        return "Zablokowane", zastrzezenie
+    return "Zakończone", ""
+
+
 def _jpk_zlozony(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> bool:
     """Czy za `okres` złożono JPK VAT albo VAT nie dotyczy. Brak nierozstrzygniętej próby nie dowodzi złożenia:
     czysty miesiąc bez wysyłki dawał "Zakończone" przy kroku Wysyłki. Złożenie to nieodrzucony wpis w rejestrze złożeń
@@ -2142,6 +2158,8 @@ def _stan_z_bramka(
             f"Brak zakodowanych stawek podatkowych dla {rok} r. — program odmawia "
             "wyliczenia zamiast podstawić wartość zastępczą."
         )
+    elif _forma_ryczalt_okresu(cfg, conn, okres):
+        status_4, powod_4 = _stan_kroku_wyliczen_ryczaltu(cfg, conn, okres)
     elif okres not in kpir_widok.miesiace_dostepne(conn, rok):
         status_4 = "Oczekuje"
         powod_4 = f"Brak wpisów KPiR w {okres} — nie ma z czego wyliczyć zaliczki."
@@ -3240,6 +3258,8 @@ def _wyliczenia_miesiaca_z_bazy(cfg: Konfiguracja, conn: sqlite3.Connection, okr
     koniec_dzialalnosci = _koniec_przed_okresem_albo_brak(cfg, conn, okres)
     if koniec_dzialalnosci is not None:
         return _wyliczenia_miesiaca_po_zakonczeniu(cfg, conn, okres, koniec_dzialalnosci)
+    if _forma_ryczalt_okresu(cfg, conn, okres):
+        return _wyliczenia_miesiaca_ryczaltu(cfg, conn, okres)
     dane, powod_pit = _dane_pit_lub_powod(cfg, conn, okres)
     nazwa_pit, _ = uslugi_podatki.nazwa_i_symbol_zaliczki_pit(cfg, conn, okres, sp_cywilna=False)
     kwoty_vat = _kwoty_vat_albo_powod(conn, cfg, okres)
@@ -3299,6 +3319,89 @@ def _wyliczenia_miesiaca_z_bazy(cfg: Konfiguracja, conn: sqlite3.Connection, okr
         nie_dotyczy=(),
         razem_tekst=razem_tekst,
         wersja_regul=wersja,
+        policzono_ts="",
+        razem=razem,
+    )
+
+
+def _wyliczenia_miesiaca_ryczaltu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> WyliczeniaMiesiaca:
+    """Karta Wyliczeń ryczałtowca: zaliczka PIT-28, składka zdrowotna i VAT. Kwoty te same co w Płatnościach
+    (`_zaliczka_ryczaltu_kroku6`, `_skladka_zdrowotna_jdg`), więc ekrany się nie rozjadą. W miesiącu bez zaliczki
+    kwartalnej karta zaliczki nie występuje, a zdanie o niej idzie do `nie_dotyczy`. Odmowa składnika to karta z
+    myślnikiem i powodem, a suma jest nieznana."""
+    zaliczka = _zaliczka_ryczaltu_kroku6(cfg, conn, okres, termin="", odbiorca="", rachunek="")
+    skladka, powod_skladki = _skladka_zdrowotna_jdg(cfg, conn, okres, _dzis(), None, "")
+    kwoty_vat = _kwoty_vat_albo_powod(conn, cfg, okres)
+
+    pozycje: list[PozycjaWyliczenia] = []
+    razem: Decimal | None = Decimal("0")
+    if zaliczka is not None:
+        nazwa_zaliczki = "Zaliczka ryczałtu za kwartał (PIT-28)" if zaliczka.kwartalna else "Zaliczka ryczałtu (PIT-28)"
+        if zaliczka.kwota is None:
+            pozycje.append(
+                PozycjaWyliczenia(
+                    nazwa=nazwa_zaliczki,
+                    kwota_tekst=_KWOTA_NIEZNANA,
+                    podstawa_tekst="—",
+                    odliczenia_tekst="—",
+                    zastrzezenie=zaliczka.powod_braku_kwoty,
+                )
+            )
+            razem = None
+        else:
+            pozycje.append(
+                PozycjaWyliczenia(
+                    nazwa=nazwa_zaliczki,
+                    kwota_tekst=zaliczka.kwota_tekst,
+                    podstawa_tekst="—",
+                    odliczenia_tekst="—",
+                    zastrzezenie="",
+                    kwota=zaliczka.kwota,
+                )
+            )
+            if razem is not None:
+                razem = razem + zaliczka.kwota
+
+    if skladka is None:
+        pozycje.append(
+            PozycjaWyliczenia(
+                nazwa="Składka zdrowotna",
+                kwota_tekst=_KWOTA_NIEZNANA,
+                podstawa_tekst="—",
+                odliczenia_tekst="—",
+                zastrzezenie=powod_skladki,
+            )
+        )
+        razem = None
+    else:
+        pozycje.append(
+            PozycjaWyliczenia(
+                nazwa="Składka zdrowotna",
+                kwota_tekst=f"{formatuj_kwote(skladka)} zł",
+                podstawa_tekst="—",
+                odliczenia_tekst="—",
+                zastrzezenie="",
+                kwota=skladka,
+            )
+        )
+        if razem is not None:
+            razem = razem + skladka
+
+    pozycje.append(_vat_wyliczenie(kwoty_vat))
+    kwota_vat = kwoty_vat[0]
+    if kwota_vat is None:
+        razem = None
+    elif razem is not None:
+        razem = razem + kwota_vat
+
+    razem_tekst = _KWOTA_NIEZNANA if razem is None else f"{formatuj_kwote(razem)} zł"
+    return WyliczeniaMiesiaca(
+        okres=okres,
+        pozycje=tuple(pozycje),
+        zrodla_kpir=False,
+        nie_dotyczy=_informacja_ryczaltu_kwartalnej(cfg, conn, okres),
+        razem_tekst=razem_tekst,
+        wersja_regul=rejestr_regul.wersja_regul(date.fromisoformat(f"{okres}-01")),
         policzono_ts="",
         razem=razem,
     )
@@ -5831,7 +5934,14 @@ def _podsumowanie_zamkniecia_z_bazy(
         else:
             zamknieto_ts = str(wiersz["zamknieto_ts"] or "")
             suma_kontrolna = str(wiersz["suma_kontrolna_kpir"] or "")
-        pusty = okres not in kpir_widok.miesiace_dostepne(conn, rok)
+        if _forma_ryczalt_okresu(cfg, conn, okres):
+            miesiace_ewidencji = {
+                f"{wiersz.data_uzyskania.year}-{wiersz.data_uzyskania.month:02d}"
+                for wiersz in uslugi_ryczalt.ewidencja(conn, rok).wiersze
+            }
+            pusty = okres not in miesiace_ewidencji
+        else:
+            pusty = okres not in kpir_widok.miesiace_dostepne(conn, rok)
         wersja_regul = rejestr_regul.wersja_regul(date(rok, miesiac, 1))
 
     blokujace = tuple(p for p in stan.problemy if p.blokuje_zamkniecie)
