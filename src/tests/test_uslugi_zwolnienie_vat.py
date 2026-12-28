@@ -1442,6 +1442,25 @@ def test_czynny_od_lat_nad_limitem_nie_daje_utraty_w_roku(conn, tmp_path: Path):
     assert zwolnienie_vat.licznik(cfg, conn, rok=2026, dzisiaj=date(2026, 3, 10)) is None
 
 
+def test_czynny_caly_rok_nie_czyta_wierszy_roku(conn, tmp_path: Path):
+    # Ręcznie: VAT od 1.01.2026 (czynny cały 2026 r.), sprzedaż 2026 r. 300 000,00 zł netto. Zwolnienia w 2026 r. nie
+    # było, więc status na dzień, granica bez zwolnienia i licznik nie czytają wierszy rejestru sprzedaży roku.
+    _profil_czynny_od(conn, date(2026, 1, 1))
+    _sprzedaz(conn, "23", "300000.00", numer="FV/2026/1", data="2026-06-01")
+    cfg = _cfg(tmp_path, status_vat="czynny")
+
+    zapytania: list[str] = []
+    conn.set_trace_callback(zapytania.append)
+    try:
+        assert zwolnienie_vat.status_vat_na_dzien(cfg, conn, date(2026, 9, 1)) == "czynny"
+        assert zwolnienie_vat.licznik(cfg, conn, rok=2026, dzisiaj=date(2026, 9, 1)) is None
+        assert zwolnienie_vat.naliczony_przed_utrata(cfg, conn, 2026) == ()
+    finally:
+        conn.set_trace_callback(None)
+
+    assert not [z for z in zapytania if "rejestr_vat_sprzedaz" in z]
+
+
 def _czynny_do_konca_roku(conn: sqlite3.Connection, *, od: date, do: date) -> None:
     podatki_profil.zapisz(
         conn,
