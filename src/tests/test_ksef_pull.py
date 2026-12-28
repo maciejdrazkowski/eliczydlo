@@ -790,7 +790,7 @@ def test_pull_naprawa_z_nieudanym_zapisem_pliku_zostaje_w_kolejce(cfg, monkeypat
     xml_stary = _fa3_xml("1111111111", "FV/1/08/2026 stara")
     xml_zgodny = _fa3_xml("1111111111", "FV/1/08/2026")
     meta = _meta(KSEF_ZAKUPU, "FV/1/08/2026", "1111111111", "2026-08-02T00:00:00+00:00")
-    _zasiej_wiersz_ze_zlym_skrotem(cfg, meta, xml_stary, xml_zgodny)
+    sciezka_xml = _zasiej_wiersz_ze_zlym_skrotem(cfg, meta, xml_stary, xml_zgodny)
     klient = _klient_faktur([meta], HWM_PIERWSZY, {KSEF_ZAKUPU: (xml_zgodny, _skrot_naglowka(xml_zgodny))}, [])
 
     oryginalny_zapis = plik_wyniku.zapisz_atomowo
@@ -813,11 +813,15 @@ def test_pull_naprawa_z_nieudanym_zapisem_pliku_zostaje_w_kolejce(cfg, monkeypat
         zgodny = conn.execute(
             "SELECT hash_sha256_zgodny FROM faktura_zakupu WHERE nr_ksef = ?", (KSEF_ZAKUPU,)
         ).fetchone()[0]
-        oczekujacych = conn.execute("SELECT COUNT(*) FROM plik_oczekujacy").fetchone()[0]
+        kolejka = [w[0] for w in conn.execute("SELECT sciezka FROM plik_oczekujacy ORDER BY id").fetchall()]
     finally:
         conn.close()
     assert zgodny == 1
-    assert oczekujacych == 1
+    # Dwa osobne pliki: dowód starych bajtów w `skrot-niezgodny/` i naprawiony XML. Każdy ma własną ścieżkę, więc
+    # wiersze się nie łączą. Zapis dowodu pada pierwszy i przerywa resztę zapisów po commicie, ale wiersze zostają.
+    assert len(kolejka) == 2
+    assert sum("skrot-niezgodny" in s for s in kolejka) == 1
+    assert str(sciezka_xml) in kolejka
 
 
 def test_otwarcie_bazy_dopisuje_plik_naprawy_czekajacy_w_kolejce(cfg, monkeypatch):
