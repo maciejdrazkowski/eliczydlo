@@ -448,6 +448,30 @@ def test_zestawienie_jdg_od_srodka_roku_liczy_vat_od_miesiaca_startu(tmp_path, c
     assert dane.wiersze[0].nalezne.kwota == Decimal("460.00")
 
 
+def test_zestawienie_roczne_liczy_zaliczke_raz_na_miesiac(tmp_path, conn, monkeypatch):
+    """Zestawienie za 2026 na 25.03.2026 (liniowy, styczeń–marzec, liczby z docstringu modułu). Wiersz PIT i wiersz
+    składki biorą zaliczkę z tej samej tablicy miesięcznej, więc `dane_zaliczki` idzie raz na miesiąc: 3 wywołania.
+    Przed zmianą każdy wiersz liczył miesiące osobno, czyli 6 wywołań. Kwoty bez zmian: PIT 190,00 zł (0 + 0 + 190),
+    składka 1180,04 zł (314,96 + 432,54 + 432,54)."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn, cfg)
+    wywolania: list[str] = []
+    oryginal = uslugi_podatki.dane_zaliczki
+
+    def licznik(cfg_, conn_, okres):
+        wywolania.append(okres)
+        return oryginal(cfg_, conn_, okres)
+
+    monkeypatch.setattr(uslugi_podatki, "dane_zaliczki", licznik)
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=date(2026, 3, 25))
+
+    assert wywolania == ["2026-01", "2026-02", "2026-03"]
+    assert dane.wiersze[1].nalezne.kwota == Decimal("190.00")
+    assert dane.wiersze[2].nalezne.kwota == Decimal("1180.04")
+
+
 def test_zestawienie_wplacone_odejmuje_od_naleznych(tmp_path, conn):
     """Wpłata VAT 230 zł ZA marzec i PIT 190 zł ZA marzec domykają dwie
     różnice do zera; składka zostaje niedopłacona (1180,04 − 432,54)."""
