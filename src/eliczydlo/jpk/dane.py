@@ -1018,24 +1018,28 @@ def _dodaj_nabycia_sprzedaz(
         )
 
 
-def _dodaj_nabycia_zakup(
-    zakup: list[WierszZakupu], wiersze_zakupu: tuple[rv_nabycie.WierszNabycia, ...], okres: str
-) -> None:
-    """Zakup z nabyć (WNT i import towarów): K_40/K_41 albo K_42/K_43 według środka trwałego. Odmowa przy braku kwot."""
+def _wiersze_nabyc_zakupu(
+    wiersze_zakupu: tuple[rv_nabycie.WierszNabycia, ...], okres: str, *, odmawiaj: bool
+) -> list[WierszZakupu]:
+    """Zakup z nabyć (WNT i import towarów): K_40/K_41 albo K_42/K_43 według środka trwałego. Przy braku kwot JPK odmawia
+    (`odmawiaj=True`), a CSV zakupu pomija taki wiersz (`odmawiaj=False`), bo eksport nie przerywa się na jednym nabyciu."""
+    wiersze: list[WierszZakupu] = []
     for n in rv_nabycie.zgrupuj_dokumenty(wiersze_zakupu, wedlug_srodka_trwalego=True):
         srodek = n.srodek_trwaly
         vat = n.vat_do_odliczenia_pln
         # Wiersze wyżej mają VAT i znacznik (filtr i odmowa wyżej), a grupa tylko je sumuje. Brak wartości to
         # odmowa, nie zero, bo JPK z dziurą w kwotach byłby cichym błędem.
         if srodek is None or vat is None:
+            if not odmawiaj:
+                continue
             raise NieprawidloweDaneError(
                 f"Nabycie {n.dowod} ({n.rodzaj}) z okresu {okres} nie ma kompletu kwot i znacznika środka trwałego, "
                 f"więc JPK za {okres} nie powstaje. Popraw wiersz w rejestrze VAT.",
                 kod="rejestr_vat.nabycie_bez_kwot",
             )
-        zakup.append(
+        wiersze.append(
             WierszZakupu(
-                lp=len(zakup) + 1,
+                lp=len(wiersze) + 1,
                 nr_dostawcy=n.nr_kontrahenta,
                 nazwa_dostawcy=n.nazwa_kontrahenta,
                 dowod_zakupu=n.dowod,
@@ -1054,7 +1058,15 @@ def _dodaj_nabycia_zakup(
                 znacznik=znacznik_nabycia(n.rodzaj),
             )
         )
+    return wiersze
 
+
+def _dodaj_nabycia_zakup(
+    zakup: list[WierszZakupu], wiersze_zakupu: tuple[rv_nabycie.WierszNabycia, ...], okres: str
+) -> None:
+    """Dopisuje do ewidencji zakupu nabycia z `_wiersze_nabyc_zakupu` (JPK: z odmową przy braku kwot)."""
+    for w in _wiersze_nabyc_zakupu(wiersze_zakupu, okres, odmawiaj=True):
+        zakup.append(replace(w, lp=len(zakup) + 1))
 
 
 def zbierz(
