@@ -928,6 +928,135 @@ def _import_bez_wiersza_przy_czynnym(conn: sqlite3.Connection, cfg: Konfiguracja
             )
 
 
+def _dodaj_import_uslug(conn: sqlite3.Connection, okres: str, sprzedaz: list[WierszSprzedazy]) -> None:
+    """Import usług (migracja 0050): strona sprzedażowa K_27/K_28 albo K_29/K_30. Wiersze dopisuje po krajowych,
+    numeracja ciągła. Wycofany import (`anulowany_powod`) nie wchodzi."""
+    # Import usług (migracja 0050): strona sprzedażowa to SprzedazWiersz z
+    # K_27/K_28 albo K_29/K_30. Wiersze idą po krajowych, numeracja ciągła.
+    wiersze_import = conn.execute(
+        "SELECT * FROM rejestr_vat_import_uslug WHERE okres = ? AND anulowany_powod IS NULL ORDER BY faktura_zakupu_id",
+        (okres,),
+    ).fetchall()
+    for w in wiersze_import:
+        kwoty = {k: _dec(w[k]) for k in _KOLUMNY_IMPORT_USLUG_K if w[k] is not None}
+        sprzedaz.append(
+            WierszSprzedazy(
+                lp=len(sprzedaz) + 1,
+                nr_kontrahenta=w["nr_kontrahenta"],
+                nazwa_kontrahenta=w["nazwa_kontrahenta"],
+                dowod_sprzedazy=w["dowod_sprzedazy"],
+                data_wystawienia=w["data_wystawienia"],
+                data_sprzedazy=w["data_sprzedazy"],
+                nr_ksef=None,
+                typ_dokumentu=None,
+                gtu=(),
+                tp=False,
+                kwoty=kwoty,
+                kod_kraju_tin=w["kod_kraju_tin"],
+                znacznik="BFK",
+            )
+        )
+
+
+def _dodaj_dostawy_art17(conn: sqlite3.Connection, okres: str, sprzedaz: list[WierszSprzedazy]) -> None:
+    """Dostawa z art. 17 ust. 1 pkt 5 ustawy o VAT: strona sprzedażowa K_31/K_32. Zakupowa jest w `rejestr_vat_zakup`."""
+    # Dostawa towarów, dla której podatnikiem jest nabywca (art. 17 ust. 1 pkt 5 ustawy o VAT):
+    # strona sprzedażowa to K_31/K_32 (P_31/P_32). Zakupowa jest w `rejestr_vat_zakup` jak każdy zakup.
+    wiersze_art17 = conn.execute(
+        "SELECT * FROM rejestr_vat_dostawa_art17 WHERE okres = ? AND anulowany_powod IS NULL ORDER BY faktura_zakupu_id",
+        (okres,),
+    ).fetchall()
+    for w in wiersze_art17:
+        kwoty = {k: _dec(w[k]) for k in _KOLUMNY_ART17_K if w[k] is not None}
+        sprzedaz.append(
+            WierszSprzedazy(
+                lp=len(sprzedaz) + 1,
+                nr_kontrahenta=w["nr_kontrahenta"],
+                nazwa_kontrahenta=w["nazwa_kontrahenta"],
+                dowod_sprzedazy=w["dowod_sprzedazy"],
+                data_wystawienia=w["data_wystawienia"],
+                data_sprzedazy=w["data_sprzedazy"],
+                nr_ksef=None,
+                typ_dokumentu=None,
+                gtu=(),
+                tp=False,
+                kwoty=kwoty,
+                kod_kraju_tin=w["kod_kraju_tin"],
+                znacznik="BFK",
+            )
+        )
+
+
+def _dodaj_nabycia_sprzedaz(
+    sprzedaz: list[WierszSprzedazy], wiersze_nabyc: tuple[rv_nabycie.WierszNabycia, ...]
+) -> None:
+    """WNT i import towarów (art. 33a): strona sprzedażowa, K_23/K_24 WNT albo K_25/K_26 import."""
+    # WNT i import towarów (art. 33a): jeden wiersz nabycia to strona sprzedażowa
+    # (K_23/K_24 WNT, K_25/K_26 import) i strona zakupowa (K_42/K_43 według prawa do odliczenia).
+    # Numeracja wierszy jak przy importie usług: ciągła w każdej ewidencji.
+    for n in rv_nabycie.zgrupuj_dokumenty(wiersze_nabyc):
+        if n.rodzaj == "WNT":
+            kwoty_sprzedaz = {"k_23": n.netto_pln, "k_24": n.podatek_pln}
+        else:
+            kwoty_sprzedaz = {"k_25": n.netto_pln, "k_26": n.podatek_pln}
+        sprzedaz.append(
+            WierszSprzedazy(
+                lp=len(sprzedaz) + 1,
+                nr_kontrahenta=n.nr_kontrahenta,
+                nazwa_kontrahenta=n.nazwa_kontrahenta,
+                dowod_sprzedazy=n.dowod,
+                data_wystawienia=n.data_wystawienia,
+                data_sprzedazy=None,
+                nr_ksef=None,
+                typ_dokumentu=None,
+                gtu=(),
+                tp=False,
+                kwoty=kwoty_sprzedaz,
+                kod_kraju_tin=n.kod_kraju_tin,
+                znacznik=znacznik_nabycia(n.rodzaj),
+            )
+        )
+
+
+def _dodaj_nabycia_zakup(
+    zakup: list[WierszZakupu], wiersze_zakupu: tuple[rv_nabycie.WierszNabycia, ...], okres: str
+) -> None:
+    """Zakup z nabyć (WNT i import towarów): K_40/K_41 albo K_42/K_43 według środka trwałego. Odmowa przy braku kwot."""
+    for n in rv_nabycie.zgrupuj_dokumenty(wiersze_zakupu, wedlug_srodka_trwalego=True):
+        srodek = n.srodek_trwaly
+        vat = n.vat_do_odliczenia_pln
+        # Wiersze wyżej mają VAT i znacznik (filtr i odmowa wyżej), a grupa tylko je sumuje. Brak wartości to
+        # odmowa, nie zero, bo JPK z dziurą w kwotach byłby cichym błędem.
+        if srodek is None or vat is None:
+            raise NieprawidloweDaneError(
+                f"Nabycie {n.dowod} ({n.rodzaj}) z okresu {okres} nie ma kompletu kwot i znacznika środka trwałego, "
+                f"więc JPK za {okres} nie powstaje. Popraw wiersz w rejestrze VAT.",
+                kod="rejestr_vat.nabycie_bez_kwot",
+            )
+        zakup.append(
+            WierszZakupu(
+                lp=len(zakup) + 1,
+                nr_dostawcy=n.nr_kontrahenta,
+                nazwa_dostawcy=n.nazwa_kontrahenta,
+                dowod_zakupu=n.dowod,
+                data_zakupu=n.data_wystawienia,
+                data_wplywu=None,
+                nr_ksef=None,
+                dokument_zakupu=None,
+                imp=n.rodzaj == "IMP",
+                srodek_trwaly=srodek,
+                kwoty=(
+                    {"k_40": n.netto_pln, "k_41": vat}
+                    if srodek
+                    else {"k_42": n.netto_pln, "k_43": vat}
+                ),
+                kod_kraju_tin=n.kod_kraju_tin,
+                znacznik=znacznik_nabycia(n.rodzaj),
+            )
+        )
+
+
+
 def zbierz(
     conn: sqlite3.Connection,
     okres: str,
@@ -1019,57 +1148,8 @@ def _zbierz(
             )
         )
 
-    # Import usług (migracja 0050): strona sprzedażowa to SprzedazWiersz z
-    # K_27/K_28 albo K_29/K_30. Wiersze idą po krajowych, numeracja ciągła.
-    wiersze_import = conn.execute(
-        "SELECT * FROM rejestr_vat_import_uslug WHERE okres = ? AND anulowany_powod IS NULL ORDER BY faktura_zakupu_id",
-        (okres,),
-    ).fetchall()
-    for w in wiersze_import:
-        kwoty = {k: _dec(w[k]) for k in _KOLUMNY_IMPORT_USLUG_K if w[k] is not None}
-        sprzedaz.append(
-            WierszSprzedazy(
-                lp=len(sprzedaz) + 1,
-                nr_kontrahenta=w["nr_kontrahenta"],
-                nazwa_kontrahenta=w["nazwa_kontrahenta"],
-                dowod_sprzedazy=w["dowod_sprzedazy"],
-                data_wystawienia=w["data_wystawienia"],
-                data_sprzedazy=w["data_sprzedazy"],
-                nr_ksef=None,
-                typ_dokumentu=None,
-                gtu=(),
-                tp=False,
-                kwoty=kwoty,
-                kod_kraju_tin=w["kod_kraju_tin"],
-                znacznik="BFK",
-            )
-        )
-
-    # Dostawa towarów, dla której podatnikiem jest nabywca (art. 17 ust. 1 pkt 5 ustawy o VAT):
-    # strona sprzedażowa to K_31/K_32 (P_31/P_32). Zakupowa jest w `rejestr_vat_zakup` jak każdy zakup.
-    wiersze_art17 = conn.execute(
-        "SELECT * FROM rejestr_vat_dostawa_art17 WHERE okres = ? AND anulowany_powod IS NULL ORDER BY faktura_zakupu_id",
-        (okres,),
-    ).fetchall()
-    for w in wiersze_art17:
-        kwoty = {k: _dec(w[k]) for k in _KOLUMNY_ART17_K if w[k] is not None}
-        sprzedaz.append(
-            WierszSprzedazy(
-                lp=len(sprzedaz) + 1,
-                nr_kontrahenta=w["nr_kontrahenta"],
-                nazwa_kontrahenta=w["nazwa_kontrahenta"],
-                dowod_sprzedazy=w["dowod_sprzedazy"],
-                data_wystawienia=w["data_wystawienia"],
-                data_sprzedazy=w["data_sprzedazy"],
-                nr_ksef=None,
-                typ_dokumentu=None,
-                gtu=(),
-                tp=False,
-                kwoty=kwoty,
-                kod_kraju_tin=w["kod_kraju_tin"],
-                znacznik="BFK",
-            )
-        )
+    _dodaj_import_uslug(conn, okres, sprzedaz)
+    _dodaj_dostawy_art17(conn, okres, sprzedaz)
 
     # Dokumenty wewnętrzne (art. 7 ust. 2, art. 8 ust. 2 ustawy o VAT): dowód bez
     # faktury, więc BFK i TypDokumentu WEW. Dokument bez kwot (VAT nie powstał) nie
@@ -1179,32 +1259,8 @@ def _zbierz(
                 )
             )
 
-    # WNT i import towarów (art. 33a): jeden wiersz nabycia to strona sprzedażowa
-    # (K_23/K_24 WNT, K_25/K_26 import) i strona zakupowa (K_42/K_43 według prawa do odliczenia).
-    # Numeracja wierszy jak przy importie usług: ciągła w każdej ewidencji.
     wiersze_nabyc = rv_nabycie.wiersze_okresu(conn, okres)
-    for n in rv_nabycie.zgrupuj_dokumenty(wiersze_nabyc):
-        if n.rodzaj == "WNT":
-            kwoty_sprzedaz = {"k_23": n.netto_pln, "k_24": n.podatek_pln}
-        else:
-            kwoty_sprzedaz = {"k_25": n.netto_pln, "k_26": n.podatek_pln}
-        sprzedaz.append(
-            WierszSprzedazy(
-                lp=len(sprzedaz) + 1,
-                nr_kontrahenta=n.nr_kontrahenta,
-                nazwa_kontrahenta=n.nazwa_kontrahenta,
-                dowod_sprzedazy=n.dowod,
-                data_wystawienia=n.data_wystawienia,
-                data_sprzedazy=None,
-                nr_ksef=None,
-                typ_dokumentu=None,
-                gtu=(),
-                tp=False,
-                kwoty=kwoty_sprzedaz,
-                kod_kraju_tin=n.kod_kraju_tin,
-                znacznik=znacznik_nabycia(n.rodzaj),
-            )
-        )
+    _dodaj_nabycia_sprzedaz(sprzedaz, wiersze_nabyc)
 
     # Raporty dobowe z kasy (RO, rejestr_vat/raport_kasy.py): sprzedaż zaewidencjonowana kasa
     # bez faktury, więc BFK i TypDokumentu RO. Kontrahent nieznany, więc BRAK.
@@ -1365,38 +1421,7 @@ def _zbierz(
     # Prawo `brak` (art. 88) wiersz wyjmuje z K_40-K_43 wcale, więc odpada przed grupowaniem (rejestr_vat/README.md);
     # grupa dokumentu bierze VAT z pozostałych swoich wierszy.
     wiersze_zakupu = tuple(w for w in wiersze_nabyc if w.vat_do_odliczenia_pln is not None)
-    for n in rv_nabycie.zgrupuj_dokumenty(wiersze_zakupu, wedlug_srodka_trwalego=True):
-        srodek = n.srodek_trwaly
-        vat = n.vat_do_odliczenia_pln
-        # Wiersze wyżej mają VAT i znacznik (filtr i odmowa wyżej), a grupa tylko je sumuje. Brak wartości to
-        # odmowa, nie zero, bo JPK z dziurą w kwotach byłby cichym błędem.
-        if srodek is None or vat is None:
-            raise NieprawidloweDaneError(
-                f"Nabycie {n.dowod} ({n.rodzaj}) z okresu {okres} nie ma kompletu kwot i znacznika środka trwałego, "
-                f"więc JPK za {okres} nie powstaje. Popraw wiersz w rejestrze VAT.",
-                kod="rejestr_vat.nabycie_bez_kwot",
-            )
-        zakup.append(
-            WierszZakupu(
-                lp=len(zakup) + 1,
-                nr_dostawcy=n.nr_kontrahenta,
-                nazwa_dostawcy=n.nazwa_kontrahenta,
-                dowod_zakupu=n.dowod,
-                data_zakupu=n.data_wystawienia,
-                data_wplywu=None,
-                nr_ksef=None,
-                dokument_zakupu=None,
-                imp=n.rodzaj == "IMP",
-                srodek_trwaly=srodek,
-                kwoty=(
-                    {"k_40": n.netto_pln, "k_41": vat}
-                    if srodek
-                    else {"k_42": n.netto_pln, "k_43": vat}
-                ),
-                kod_kraju_tin=n.kod_kraju_tin,
-                znacznik=znacznik_nabycia(n.rodzaj),
-            )
-        )
+    _dodaj_nabycia_zakup(zakup, wiersze_zakupu, okres)
 
     # Miesiąc kwartalnika niesie w ewidencji tylko swoje wiersze, bez P_39: nadwyżka do przeniesienia to
     # pole deklaracji kwartalnej, a ta czyta własny poprzedni kwartał w `zbierz_kwartal`.
