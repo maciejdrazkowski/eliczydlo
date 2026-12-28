@@ -22,10 +22,8 @@ roku miesiąca docelowego (art. 44 ust. 3f ustawy o PIT)."""
 from __future__ import annotations
 
 import calendar
-import contextlib
 import hashlib
 import json
-import os
 import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -39,6 +37,7 @@ from eliczydlo.core import nip as nip_core
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_kwote
+from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.pliki import oznacz_plik_nieaktualny
 from eliczydlo.uslugi.okres_dzialalnosci import (
     koniec_jdg,
@@ -5007,8 +5006,9 @@ def zeznanie_pit36l_xml(
     Plik: `cfg.sciezka("biezace") / rok / "deklaracje" / "{rok}-pit36l.xml"`
     — ten sam katalog co wydruk `podatki pit36l`; kolejne wywołanie
     nadpisuje plik tymi samymi bajtami, jeśli dane się nie zmieniły.
-    Zapis idzie przez plik tymczasowy i `os.replace`, więc przerwany zapis
-    nie zostawia uciętego pliku. Po KAŻDEJ odmowie, błędzie i przerwaniu
+    Plik powstaje dopiero po commicie wpisu dziennika (`zapisz_wpis_z_plikiem`), więc
+    przerwany blok transakcji go nie zostawia; gdy zapis na dysk się nie uda, wyjątkiem jest
+    `PlikWynikuError` i plik czeka na `eliczydlo plik ponow`. Po KAŻDEJ odmowie, błędzie i przerwaniu
     (też `KeyboardInterrupt`) poprzedni plik z tego roku dostaje nazwę `{rok}-pit36l.xml.nieaktualny` (nadpisuje poprzedni
     o tej nazwie), żeby stare kwoty nie leżały pod nazwą aktualnego
     wyjątek niesie o tym notatkę (`__notes__`).
@@ -5155,9 +5155,8 @@ def _zeznanie_pit36l_xml_zapisz(
     )
 
     sciezka_pliku.parent.mkdir(parents=True, exist_ok=True)
-    tymczasowy = sciezka_pliku.with_name(sciezka_pliku.name + ".tmp")
-    # Uzasadnienie i plik idą w jednej transakcji: wiersz bez pliku albo plik bez
-    # wiersza byłby dowodem czegoś, czego nie ma.
+    # Uzasadnienie, wpis dziennika i zeznanie idą w jednej transakcji. Plik zapisuje się po commicie
+    # (`zapisz_wpis_z_plikiem`): wiersz bez pliku albo plik bez wiersza byłby dowodem czegoś, czego nie ma.
     with transakcja(conn):
         if cel_zlozenia == 2 and tekst_uzasadnienia is not None:
             korekta.zapisz(
@@ -5167,13 +5166,14 @@ def _zeznanie_pit36l_xml_zapisz(
                 nadplata=nadplata,
                 uzasadnienie=tekst_uzasadnienia,
             )
-        try:
-            tymczasowy.write_bytes(xml)
-            os.replace(tymczasowy, sciezka_pliku)
-        except BaseException:
-            with contextlib.suppress(OSError):
-                tymczasowy.unlink(missing_ok=True)
-            raise
+        zapisz_wpis_z_plikiem(
+            conn,
+            operacja="zeznanie_pit36l_zapisane",
+            encja="zeznanie",
+            sciezka=sciezka_pliku,
+            bajty=xml,
+            dane_po={"rok": rok, "cel_zlozenia": cel_zlozenia},
+        )
         zeznanie_plik.zapisz(
             conn,
             rodzaj="PIT-36L",
@@ -5378,8 +5378,8 @@ def _zeznanie_pit36_xml_zapisz(
     )
 
     sciezka_pliku.parent.mkdir(parents=True, exist_ok=True)
-    tymczasowy = sciezka_pliku.with_name(sciezka_pliku.name + ".tmp")
-    # Uzasadnienie, plik i skrót zobowiązania idą w jednej transakcji, jak w PIT-36L.
+    # Uzasadnienie, wpis dziennika i skrót zobowiązania idą w jednej transakcji, jak w PIT-36L.
+    # Plik zapisuje się po commicie wpisu (`zapisz_wpis_z_plikiem`).
     with transakcja(conn):
         if cel_zlozenia == 2 and tekst_uzasadnienia is not None:
             korekta.zapisz(
@@ -5389,8 +5389,14 @@ def _zeznanie_pit36_xml_zapisz(
                 nadplata=nadplata,
                 uzasadnienie=tekst_uzasadnienia,
             )
-        tymczasowy.write_bytes(xml)
-        os.replace(tymczasowy, sciezka_pliku)
+        zapisz_wpis_z_plikiem(
+            conn,
+            operacja="zeznanie_pit36_zapisane",
+            encja="zeznanie",
+            sciezka=sciezka_pliku,
+            bajty=xml,
+            dane_po={"rok": rok, "cel_zlozenia": cel_zlozenia},
+        )
         zeznanie_plik.zapisz(
             conn,
             rodzaj="PIT-36",
