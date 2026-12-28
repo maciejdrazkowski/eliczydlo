@@ -1281,3 +1281,25 @@ def test_lista_do_zaplaty_przechodzi_lacze_z_faktura_i_obowiazkiem_108g():
     )
     assert kodek.z_json(kodek.do_json({"wynik": (wynik,)}))["wynik"] == (wynik,)
 
+
+
+def test_przerwana_dosylka_przenosi_przyczyne_przez_lacze():
+    """Dosyłka przerwana po pierwszej wysyłce: wyjątek `DosylkaPrzerwanaError` z przyczyną (`from blad`) trafia do okna
+    po kodeku. Klasa wraca jako ta sama, `pozycje` zostają, a przyczyna przechodzi z treścią i notatkami, nawet gdy jej
+    typ (`Exception` w adnotacji konstruktora) nie jest w rejestrze. Przyczyna jest konkretnym wyjątkiem z sieci, nie
+    ogólnym `Exception`. Ręcznie: jedna pozycja, zero błędów domeny, przyczyna `httpx.ConnectTimeout` z treścią
+    „Przekroczono czas” i notatką „ponów po przerwie”. Na starym kodzie test pada na wartości fikcyjnej `Exception`."""
+    from eliczydlo.uslugi.ksef import DosylkaPrzerwanaError
+
+    przyczyna = httpx.ConnectTimeout("Przekroczono czas")
+    przyczyna.add_note("ponów po przerwie")
+    oryginal = DosylkaPrzerwanaError([], przyczyna, None)
+
+    odtworzony = _wokol(oryginal)
+
+    assert type(odtworzony) is DosylkaPrzerwanaError
+    assert odtworzony.pozycje == []
+    assert str(odtworzony) == str(oryginal)
+    odtworzona_przyczyna = odtworzony.__cause__ if odtworzony.__cause__ is not None else odtworzony.przyczyna
+    assert "Przekroczono czas" in str(odtworzona_przyczyna)
+    assert "ponów po przerwie" in odtworzona_przyczyna.__notes__
