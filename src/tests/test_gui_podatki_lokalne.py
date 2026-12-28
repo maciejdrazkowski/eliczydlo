@@ -72,8 +72,10 @@ def _liczba(sciezka, zapytanie: str) -> int:
         conn.close()
 
 
-def _czekaj_na_stan(qtbot, ekran) -> None:
-    """Stan przychodzi z wątku: lista wpisów albo napis „nie ma wpisanej decyzji” jest już w oknie."""
+def _czekaj_na_stan(qtbot, ekran, rok: int = 2027) -> None:
+    """Okno czyta wpisy wybranego roku, a otwiera się na bieżącym, więc test ustawia rok decyzji przed prośbą o stan.
+    Stan przychodzi z wątku: lista wpisów albo napis „nie ma wpisanej decyzji” jest już w oknie."""
+    ekran._rok.setValue(rok)
     ekran.odswiez_stan()
     qtbot.waitUntil(lambda: ekran._wynik.toPlainText() != "", timeout=5000)
 
@@ -84,6 +86,7 @@ def test_usuniecie_z_okna_zdejmuje_wpis_i_raty(qtbot, watek, monkeypatch):
     ekran = EkranPodatkiLokalne(cfg, watek_)
     qtbot.addWidget(ekran)
     _czekaj_na_stan(qtbot, ekran)
+    qtbot.waitUntil(lambda: ekran._wybor_wpisu.count() == 1, timeout=5000)
     monkeypatch.setattr(ekran_modul.QMessageBox, "question", lambda *_a, **_k: ekran_modul.QMessageBox.StandardButton.Yes)
 
     ekran._wybor_wpisu.setCurrentIndex(0)
@@ -100,6 +103,7 @@ def test_pytanie_przed_usunieciem_nazywa_podatek_rok_i_rate(qtbot, watek, monkey
     ekran = EkranPodatkiLokalne(cfg, watek_)
     qtbot.addWidget(ekran)
     _czekaj_na_stan(qtbot, ekran)
+    qtbot.waitUntil(lambda: ekran._wybor_wpisu.count() == 1, timeout=5000)
     pytania: list[str] = []
 
     def nie(*args, **_kwargs):
