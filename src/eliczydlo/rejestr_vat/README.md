@@ -566,6 +566,8 @@ Wycofanie dostawy po zapisie: `rejestr-vat dostawa-art17-anuluj --id FAKTURA_ID 
 
 Storno w innym roku niż zakup odmawia, dopóki właściciel tego nie potwierdzi: okno pyta i ponawia wycofanie, strona ma do tego pole wyboru, a CLI flagę `--potwierdzam-inny-rok`. Storno w innym miesiącu niż zakup, gdy miesiąc KPiR zakupu jest otwarty, dostaje zdanie o art. 22 ust. 7c: omyłkę koryguje się w miesiącu zakupu. Dostawa opłacona przelewem rozdzielonym na kilka faktur (`wyciag_pozycja_przypisanie_zakup`) odmawia przed zapisem. `bank cofnij-rozdzial-zakupu` zdejmuje przydziały całego przelewu, więc odmowa wymienia pozostałe faktury z tej zapłaty i mówi, że trzeba je rozdzielić ponownie (`bank rozdziel-zakupu`).
 
+Wycofanie importu usług (`rejestr-vat import-uslug-anuluj`) idzie przez tę samą funkcję z rodzajem `import-uslug`, a dostawa z art. 17 z rodzajem `dostawa-art17`. Rodzaj niezgodny z fakturą odmawia przed zapisem i podaje właściwe polecenie (`rejestr_vat.rodzaj_wycofania`). Wiersz rejestru VAT, jeśli jest, dostaje znacznik; import podatnika nieczynnego wiersza nie ma, a jego podatek wykazuje się w VAT-9M, więc zamknięty miesiąc odmawia ze wskazaniem tej deklaracji, nie JPK. Storno kosztu idzie do kol. 8 KPiR jako „import usług wycofany”, a nie „dostawa”.
+
 ## Przemieszczenie towarów i magazyn call-off (`rejestr_vat/przemieszczenia.py`)
 
 Przemieszczenie własnego towaru do innego państwa UE nie ma faktury, więc jego dowodem

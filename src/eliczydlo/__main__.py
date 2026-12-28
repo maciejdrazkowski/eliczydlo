@@ -12306,6 +12306,11 @@ def _polecenie_rejestr_vat_wycofanie_zakupu(args: argparse.Namespace) -> int:
     from eliczydlo.bledy import KpirError, NieprawidloweDaneError, PodatkiError
     from eliczydlo.klienci import polecenia
 
+    # Rodzaj wynika z podpolecenia, a usługa odmawia, gdy faktura jest innego rodzaju (np. importem podanym jako dostawa).
+    rodzaj = {
+        "dostawa-art17-anuluj": polecenia.RODZAJ_DOSTAWA_ART17,
+        "import-uslug-anuluj": polecenia.RODZAJ_IMPORT_USLUG,
+    }[args.rejestr_vat_polecenie]
     cfg, conn = _otworz_baze(args)
     try:
         komunikat = polecenia.wycofaj_zakup_poza_ksef(
@@ -12315,6 +12320,7 @@ def _polecenie_rejestr_vat_wycofanie_zakupu(args: argparse.Namespace) -> int:
             faktura_zakupu_id=args.id,
             data_storna=args.data,
             powod=args.powod,
+            rodzaj=rodzaj,
             potwierdzam_inny_rok=args.potwierdzam_inny_rok,
         )
     except (NieprawidloweDaneError, PodatkiError, KpirError) as e:
@@ -26134,7 +26140,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     _zakup_poza_ksef_argumenty(dostawa_art17_anuluj_parser)
     import_uslug_anuluj_parser = rejestr_vat_sub.add_parser(
         "import-uslug-anuluj",
-        help="wycofanie importu usług spoza KSeF (także od podatnika nieczynnego): wiersz rejestru VAT i storno w KPiR",
+        help="wycofanie importu usług spoza KSeF (także od podatnika nieczynnego): wiersz rejestru VAT, jeśli jest, i storno w KPiR",
     )
     _zakup_poza_ksef_argumenty(import_uslug_anuluj_parser)
     przemieszczenie_parser = rejestr_vat_sub.add_parser(

@@ -866,6 +866,7 @@ def wycofaj_dostawe_art17(
         slowo_potwierdzenia="ANULUJ DOSTAWĘ ART17",
         tytul="Wycofanie dostawy z art. 17",
         kontekst_opis="wycofanie dostawy art. 17",
+        rodzaj=polecenia.RODZAJ_DOSTAWA_ART17,
     )
 
 
@@ -892,6 +893,7 @@ def wycofaj_import_uslug(
         slowo_potwierdzenia="ANULUJ IMPORT USŁUG",
         tytul="Wycofanie importu usług",
         kontekst_opis="wycofanie importu usług",
+        rodzaj=polecenia.RODZAJ_IMPORT_USLUG,
     )
 
 
@@ -907,6 +909,7 @@ def _wycofaj_zakup_poza_ksef_strona(
     slowo_potwierdzenia: str,
     tytul: str,
     kontekst_opis: str,
+    rodzaj: str,
 ) -> Response:
     """Wspólna trasa wycofania zakupu spoza KSeF: ta sama usługa co CLI i okno. Cofnięcia nie ma, więc trasa wymaga
     potwierdzenia `<slowo> <id>` przed zapisem. `potwierdzam_inny_rok` to zaznaczenie "storno wpada w inny rok niż
@@ -923,6 +926,7 @@ def _wycofaj_zakup_poza_ksef_strona(
                 faktura_zakupu_id=id_faktury,
                 data_storna=data_storna,
                 powod=powod,
+                rodzaj=rodzaj,
                 potwierdzam_inny_rok=potwierdzam_inny_rok.strip() == "tak",
             )
             return {"wynik": komunikat}

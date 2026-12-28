@@ -108,6 +108,20 @@ _POL_WYCOFAJ_IMPORT_USLUG = "faktury_zakupu_wycofaj_import_uslug"
 
 def _tytul_wycofania(id_polecenia: str) -> str:
     return "Wycofanie importu usług" if id_polecenia == _POL_WYCOFAJ_IMPORT_USLUG else "Wycofanie dostawy z art. 17"
+
+
+def _rodzaj_wycofania(id_polecenia: str) -> str:
+    return polecenia.RODZAJ_IMPORT_USLUG if id_polecenia == _POL_WYCOFAJ_IMPORT_USLUG else polecenia.RODZAJ_DOSTAWA_ART17
+
+
+def tresc_pytania_wycofania(*, import_uslug: bool, numer: str, data: str) -> str:
+    """Pytanie tak/nie przed wycofaniem zakupu spoza KSeF. Import usług nie jest dostawą z art. 17, a wiersze rejestru VAT
+    dostają znacznik tylko wtedy, gdy są (podatnik nieczynny ich nie ma), więc pytanie mówi o nich warunkowo."""
+    rodzaj = "import usług" if import_uslug else "dostawę z art. 17"
+    return (
+        f"Wycofać {rodzaj} z faktury {numer} ze storno kosztu w miesiącu {data}? "
+        "Wiersze rejestru VAT, jeśli są, dostają znacznik anulowania i wypadają z JPK. Cofnięcia nie ma."
+    )
 _POL_ZAMKNIJ_WYLACZENIE = "faktury_zakupu_zamknij_wylaczenie"
 _POL_USTANIE_WYLACZENIA = "faktury_zakupu_ustanie_wylaczenia"
 _POL_OTWARTE_WYLACZENIA = "faktury_zakupu_otwarte_wylaczenia"
@@ -2254,12 +2268,11 @@ class EkranFakturyZakupu(QWidget):
         if wiersz is None:
             return
         tytul = _tytul_wycofania(id_polecenia)
-        rodzaj = "dostawę z art. 17" if id_polecenia == _POL_WYCOFAJ_DOSTAWE_ART17 else "import usług"
         tekst_daty, ok = QInputDialog.getText(
             self,
             tytul,
             "Data wycofania (RRRR-MM-DD). Storno kosztu wchodzi w ten miesiąc, który musi być otwarty: koszty do ich "
-            "wysokości, nadwyżka do przychodu (kol. 10). Odmowa, gdy miesiąc obowiązku VAT dostawy albo miesiąc storna "
+            "wysokości, nadwyżka do przychodu (kol. 10). Odmowa, gdy miesiąc obowiązku VAT zakupu albo miesiąc storna "
             "jest zamknięty. Zapłaty z wyciągu są rozpinane, a ich różnice kursowe stornują się w miesiącu późniejszej z dat: "
             "wycofania albo zapłaty:",
         )
@@ -2272,8 +2285,11 @@ class EkranFakturyZakupu(QWidget):
         odpowiedz = QMessageBox.question(
             self,
             tytul,
-            f"Wycofać {rodzaj} z faktury {wiersz.numer_faktury} ze storno kosztu w miesiącu {tekst_daty.strip()}? "
-            "Oba wiersze rejestru VAT dostają znacznik anulowania i wypadają z JPK. Cofnięcia nie ma.",
+            tresc_pytania_wycofania(
+                import_uslug=id_polecenia == _POL_WYCOFAJ_IMPORT_USLUG,
+                numer=wiersz.numer_faktury,
+                data=tekst_daty.strip(),
+            ),
         )
         if odpowiedz != QMessageBox.StandardButton.Yes:
             return
@@ -2298,6 +2314,7 @@ class EkranFakturyZakupu(QWidget):
                     faktura_zakupu_id=faktura_id,
                     data_storna=data,
                     powod=powod,
+                    rodzaj=_rodzaj_wycofania(self._wycofanie_pol),
                     potwierdzam_inny_rok=potwierdzam_inny_rok,
                 ),
             ),

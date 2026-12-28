@@ -565,7 +565,13 @@ def ustaw_odliczenie(
             "SELECT art17_dostawa, data_zaplaty, anulowany_powod FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
         ).fetchone()
         if faktura is not None and faktura[2] is not None:
-            # Wycofany import nie ma prawa do odliczenia: wiersz rejestru jest oznaczony, a zakup stoi w KPiR tylko jako storno.
+            # Wycofany zakup nie ma prawa do odliczenia: wiersz rejestru jest oznaczony, a zakup stoi w KPiR tylko jako storno.
+            if faktura[0] == 1:
+                raise NieprawidloweDaneError(
+                    "Dostawa z art. 17 ust. 1 pkt 5 wycofana po zapisie nie ma prawa do odliczenia do zmiany. "
+                    "Wpisz ją ponownie jako nowy zakup.",
+                    kod="rejestr_vat.dostawa_art17_anulowanie",
+                )
             raise NieprawidloweDaneError(
                 "Import usług wycofany po zapisie nie ma prawa do odliczenia do zmiany. Wpisz go ponownie jako nowy zakup.",
                 kod="rejestr_vat.import_uslug_odliczenie",

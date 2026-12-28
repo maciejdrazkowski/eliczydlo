@@ -1245,8 +1245,11 @@ def zaksieguj_korekte_kosztu_vat(
     return WynikKorektyKosztuVat(wpis_id=wpis_id, redukcja=redukcja, przychod=przychod)
 
 
-def zaksieguj_storno_zakupu(conn: sqlite3.Connection, *, faktura_zakupu_id: int, data_zdarzenia: date) -> int:
-    """Storno kosztu wycofanego zakupu (np. dostawa z art. 17). Wpis idzie w miesiącu `data_zdarzenia`,
+def zaksieguj_storno_zakupu(
+    conn: sqlite3.Connection, *, faktura_zakupu_id: int, data_zdarzenia: date, opis_wycofania: str
+) -> int:
+    """Storno kosztu wycofanego zakupu (dostawa z art. 17 albo import usług). `opis_wycofania` idzie do kol. 8 po
+    numerze wpisu, np. „dostawa wycofana” albo „import usług wycofany”. Wpis idzie w miesiącu `data_zdarzenia`,
     a pierwotny wpis zostaje w księdze. Wpis storna ma `zrodlo_typ = 'dowod_wewnetrzny'` i wskazuje fakturę
     zakupu w `storno_faktury_zakupu_id`, więc nie wygląda na księgowanie zakupu.
 
@@ -1322,7 +1325,7 @@ def zaksieguj_storno_zakupu(conn: sqlite3.Connection, *, faktura_zakupu_id: int,
                 data_zdarzenia.isoformat(),
                 pierwotny["kol4_nr_dowodu"],
                 pierwotny["kol5_id_podatkowy_kraj"],
-                f"Storno wpisu {pierwotny['id']}: dostawa wycofana",
+                f"Storno wpisu {pierwotny['id']}: {opis_wycofania}",
                 _fmt(zero),
                 _fmt(przychod),
                 _fmt(przychod),
