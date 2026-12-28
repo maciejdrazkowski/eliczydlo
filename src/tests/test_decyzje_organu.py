@@ -31,7 +31,7 @@ from eliczydlo.uslugi import decyzje_organu, nadplaty
 from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi.zaleglosci import Zaleglosc
-from tests.conftest import oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
 #: Dodawanie i zapis nie czytają konfiguracji (tylko kontekst), więc przekazujemy pusty
 #: obiekt zgodny z sygnaturą.
@@ -45,6 +45,19 @@ _RATY_12000 = [
     ("2027-07-20", "2000"),
     ("2027-08-20", "2000"),
 ]
+
+
+@pytest.fixture
+def cfg_zaplaty(tmp_path) -> Konfiguracja:
+    """Prawdziwa konfiguracja dla `zaplac`: zapis wpłaty (`uslugi.podatki.zapisz_wplate`) i składek płatnika czyta
+    `cfg`. `_CFG = None` wystarcza tylko dla `dodaj` i walidacji, które przerywają przed zapisem."""
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "firma": {"nazwa": "Testowa Sp. z o.o.", "nip": NIP_TESTOWY, "forma_prawna": "sp_zoo"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
+        },
+    )
 
 
 @pytest.fixture
@@ -104,19 +117,19 @@ def test_rata_w_dniu_terminu_nie_jest_jeszcze_zaleglosc(conn, kontekst):
     assert uslugi_zaleglosci._przez_decyzje_organu(conn, [], date(2027, 3, 22)) == []
 
 
-def test_zaplacona_rata_schodzi_z_zaleglosci(conn, kontekst):
+def test_zaplacona_rata_schodzi_z_zaleglosci(conn, kontekst, cfg_zaplaty):
     decyzja_id = _dodaj_vat(conn, kontekst)
     decyzje_organu.zaplac(
-        _CFG, conn, kontekst=kontekst, decyzja_id=decyzja_id, rata_nr=1, data_wplaty="2027-03-21", kwota="2000"
+        cfg_zaplaty, conn, kontekst=kontekst, decyzja_id=decyzja_id, rata_nr=1, data_wplaty="2027-03-21", kwota="2000"
     )
     assert uslugi_zaleglosci._przez_decyzje_organu(conn, [], date(2027, 3, 23)) == []
 
 
-def test_wplata_ponad_rate_jest_odmowa(conn, kontekst):
+def test_wplata_ponad_rate_jest_odmowa(conn, kontekst, cfg_zaplaty):
     decyzja_id = _dodaj_vat(conn, kontekst)
     with pytest.raises(NieprawidloweDaneError, match="przekracza"):
         decyzje_organu.zaplac(
-            _CFG, conn, kontekst=kontekst, decyzja_id=decyzja_id, rata_nr=1, data_wplaty="2027-03-21", kwota="2001"
+            cfg_zaplaty, conn, kontekst=kontekst, decyzja_id=decyzja_id, rata_nr=1, data_wplaty="2027-03-21", kwota="2001"
         )
 
 
@@ -914,7 +927,7 @@ def _rejestr_wplat(conn) -> list[tuple]:
     ]
 
 
-def test_rata_zaplacona_trafia_do_rejestru_wplat_i_nie_schodzi_podwojnie(conn, kontekst):
+def test_rata_zaplacona_trafia_do_rejestru_wplat_i_nie_schodzi_podwojnie(conn, kontekst, cfg_zaplaty):
     # VAT 10 000 zł, decyzja 4 000 zł (rata 1 000 zł, termin 21.03.2027), dziś 23.03.2027. Zapłata raty przez `zaplac` zapisuje
     # wpłatę `vat` w rejestrze i wiąże ją z ratą. Reszta poza decyzją to zaległość 10 000 zł minus decyzja 4 000 zł
     # z wpłatą 1 000 zł już w rejestrze: 6 000 zł. Bez poprawki rejestr nie dostaje wpłaty, a po ręcznym dopisaniu
@@ -926,7 +939,7 @@ def test_rata_zaplacona_trafia_do_rejestru_wplat_i_nie_schodzi_podwojnie(conn, k
     assert _rejestr_wplat(conn) == []
 
     decyzje_organu.zaplac(
-        _CFG, conn, kontekst=kontekst, decyzja_id=decyzja_id, rata_nr=1, data_wplaty="2027-03-21", kwota="1000"
+        cfg_zaplaty, conn, kontekst=kontekst, decyzja_id=decyzja_id, rata_nr=1, data_wplaty="2027-03-21", kwota="1000"
     )
 
     wplaty_rejestru = _rejestr_wplat(conn)
@@ -939,13 +952,13 @@ def test_rata_zaplacona_trafia_do_rejestru_wplat_i_nie_schodzi_podwojnie(conn, k
     assert wiazanie == wplaty_rejestru[0][0]
 
 
-def test_usuniecie_powiazanej_wplaty_zeruje_wiazanie_a_rata_zostaje(conn, kontekst):
+def test_usuniecie_powiazanej_wplaty_zeruje_wiazanie_a_rata_zostaje(conn, kontekst, cfg_zaplaty):
     # Rata zapłacona przez `zaplac`, potem wpłata usunięta z rejestru. `ON DELETE SET NULL` zeruje `wplata_id`, a wiersz
     # raty zostaje, więc zaległość liczy się jak dla raty bez powiązania (1 000 zł odjęte przez samą decyzję, nie przez
     # rejestr). Bez migracji 0509 kolumny nie ma, a test pada na zapytaniu.
     decyzja_id = _dodaj_vat(conn, kontekst)
     decyzje_organu.zaplac(
-        _CFG, conn, kontekst=kontekst, decyzja_id=decyzja_id, rata_nr=1, data_wplaty="2027-03-21", kwota="1000"
+        cfg_zaplaty, conn, kontekst=kontekst, decyzja_id=decyzja_id, rata_nr=1, data_wplaty="2027-03-21", kwota="1000"
     )
     wplata_id = _rejestr_wplat(conn)[0][0]
 
@@ -956,7 +969,7 @@ def test_usuniecie_powiazanej_wplaty_zeruje_wiazanie_a_rata_zostaje(conn, kontek
     assert conn.execute("SELECT COUNT(*) FROM decyzja_organu_wplata").fetchone()[0] == 1
 
 
-def test_rata_zapisana_dla_kazdego_zobowiazania_trafia_w_rodzaj_pozycji(conn, kontekst):
+def test_rata_zapisana_dla_kazdego_zobowiazania_trafia_w_rodzaj_pozycji(conn, kontekst, cfg_zaplaty):
     # Dla zaliczki PIT rata trafia do rodzaju `zaliczka_pit`, a dla ryczałtu do `zaliczka_ryczaltu`: to rozstrzyga
     # `forma_ryczalt_dnia` na pierwszy dzień okresu. Bez poprawki rodzaj wpłaty nie jest zapisywany wcale.
     decyzja_pit = decyzje_organu.dodaj(
@@ -972,7 +985,33 @@ def test_rata_zapisana_dla_kazdego_zobowiazania_trafia_w_rodzaj_pozycji(conn, ko
         raty=[("2027-03-21", "2000")],
     )
     decyzje_organu.zaplac(
-        _CFG, conn, kontekst=kontekst, decyzja_id=decyzja_pit, rata_nr=1, data_wplaty="2027-03-20", kwota="2000"
+        cfg_zaplaty, conn, kontekst=kontekst, decyzja_id=decyzja_pit, rata_nr=1, data_wplaty="2027-03-20", kwota="2000"
     )
 
     assert [w[1] for w in _rejestr_wplat(conn)] == ["zaliczka_pit"]
+
+
+def test_rata_skladek_dra_wchodzi_do_rejestru_skladek_platnika(conn, kontekst, cfg_zaplaty):
+    # Składki płatnika (DRA) za 2026-03: rata 500 zł z terminem 20.04.2027. Zapłata przez `zaplac` idzie przez
+    # `uslugi.place.zaplac_skladki_platnika`, więc wpłata ma rodzaj `skladki_zus_platnika` i okres 2026-03, a wiązanie
+    # trafia na ten sam wiersz. Spółka nie ma składek społecznych JDG poza DRA, więc rodzaj nie idzie w
+    # `skladki_spoleczne_wlasciciela`. Bez `cfg` (`_CFG = None`) zapłata pada na sprawdzeniu spółki.
+    decyzja_id = decyzje_organu.dodaj(
+        cfg_zaplaty,
+        conn,
+        kontekst=kontekst,
+        zobowiazanie="zus-dra",
+        okres="2026-03",
+        rodzaj="zaleglosc",
+        data_decyzji="2027-04-01",
+        doreczono=None,
+        kwota="500",
+        raty=[("2027-04-20", "500")],
+    )
+
+    decyzje_organu.zaplac(
+        cfg_zaplaty, conn, kontekst=kontekst, decyzja_id=decyzja_id, rata_nr=1, data_wplaty="2027-04-19", kwota="500"
+    )
+
+    assert [w[1] for w in _rejestr_wplat(conn)] == ["skladki_zus_platnika"]
+    assert [w[3] for w in _rejestr_wplat(conn)] == ["2026-03"]

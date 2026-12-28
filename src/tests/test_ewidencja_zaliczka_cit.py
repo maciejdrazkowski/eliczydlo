@@ -36,3 +36,16 @@ def test_ewidencja_z_filtrem_rodzaju_nie_dopisuje_zaliczki_cit(rodzaj, spolka): 
     dane = uslugi_podatki.dane_ewidencji_wplat(spolka.cfg, spolka.conn, 2026, rodzaj=rodzaj)
 
     assert wplaty.RODZAJ_ZALICZKA_CIT not in {kod for kod, _nazwa in dane.rodzaje}
+
+
+def test_ewidencja_spolki_ma_oba_rodzaje_po_cit8_a_jdg_nie(tmp_path, conn, spolka):  # noqa: F811
+    # Formularz spółki z o.o. dostaje `doplata_cit8` i `odsetki_zaliczek_cit` pod tym samym warunkiem co zaliczka CIT.
+    # JDG nie płaci CIT, więc tych rodzajów nie ma. Bez poprawki spółka nie widzi ani jednego z dwóch rodzajów.
+    kody = {kod for kod, _nazwa in uslugi_podatki.dane_ewidencji_wplat(spolka.cfg, spolka.conn, 2026).rodzaje}
+    assert {wplaty.RODZAJ_DOPLATA_CIT8, wplaty.RODZAJ_ODSETKI_ZALICZEK_CIT} <= kody
+
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2026, 7, 14))
+    jdg = {kod for kod, _nazwa in uslugi_podatki.dane_ewidencji_wplat(cfg, conn, 2026).rodzaje}
+    assert wplaty.RODZAJ_DOPLATA_CIT8 not in jdg
+    assert wplaty.RODZAJ_ODSETKI_ZALICZEK_CIT not in jdg
