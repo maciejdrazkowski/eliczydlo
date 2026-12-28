@@ -478,9 +478,10 @@ def przeksieguj_wynik(
 def _wymagaj_analityki_tego_samego_rodzaju(conn: sqlite3.Connection, okres: model.OkresObrotowy) -> None:
     """Odmowa, gdy analityka ma rodzaj inny niż konto nadrzędne i stoi na niej saldo na koniec okresu.
 
-    Przeksięgowanie wyniku zeruje tylko konta wynikowe, a analityka o innym rodzaju niż konto, na którym stoi, zostałaby
-    z saldem poza wynikiem i zestawienie przestałoby się domykać po zamknięciu. Odmowa idzie przed przeksięgowaniem, więc
-    niczego nie zapisuje; wskazuje konto, na które trzeba przeksięgować."""
+    Przeksięgowanie wyniku bierze każde konto według własnego rodzaju (`salda_wynikowe`), a nie według konta nadrzędnego.
+    Analityka o innym rodzaju niż konto, na którym stoi, nie ma więc jednego właściwego miejsca: saldo trafiłoby do wyniku
+    albo zostało na bilansie zależnie od rodzaju analityki, a nie od tego, gdzie leży konto. Odmowa idzie przed
+    przeksięgowaniem, więc niczego nie zapisuje; wskazuje konto, na które trzeba przeksięgować saldo."""
     wiersze = conn.execute(
         """
         SELECT a.numer AS analityka, a.rodzaj AS rodzaj_analityki,
@@ -506,8 +507,9 @@ def _wymagaj_analityki_tego_samego_rodzaju(conn: sqlite3.Connection, okres: mode
         raise KsiegiError(
             f"Konto analityczne „{w['analityka']}” ma rodzaj „{w['rodzaj_analityki']}”, a konto nadrzędne "
             f"„{w['nadrzedne']}” ma rodzaj „{w['rodzaj_nadrzednego']}”. Na analityce stoi saldo "
-            f"{z_groszy(int(w['saldo_g']))}, a przeksięgowanie wyniku go nie obejmie. Przeksięguj je na właściwe "
-            "konto przed zamknięciem okresu.",
+            f"{z_groszy(int(w['saldo_g']))}. Przeksięgowanie wyniku liczy takie konto według jego rodzaju, a nie "
+            "według konta nadrzędnego, więc saldo trafiłoby poza miejsce, w którym stoi analityka. Przeksięguj je na "
+            "konto o tym samym rodzaju co konto nadrzędne przed zamknięciem okresu.",
             kod="ksiegi.rodzaj_analityki",
         )
 
