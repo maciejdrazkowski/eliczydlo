@@ -351,3 +351,9 @@ def test_zastepcza_z_formularza_niesie_id_odrzuconej_a_brama_jpk_przepuszcza_okr
     conn.execute("UPDATE faktura_sprzedazy SET status = 'przyjeta' WHERE id = ?", (zastepcza_id,))
     conn.commit()
     uslugi_jpk._wymagaj_zastapienia_odrzuconych(conn, "2026-08", "2026-08")
+
+
+def test_lista_odrzuconych_przyjmuje_kontekst_jak_watki_okna(cfg, conn):
+    """Oba wątki okna wołają każdą funkcję z `kontekst=`. Adapter bez tego parametru pada TypeError przy każdym
+    otwarciu kreatora i ekranu zaliczek. Pusta baza: lista pusta, bez błędu."""
+    assert polecenia.pobierz_odrzucone_faktury(cfg, conn, kontekst=kontekst_testowy("lista odrzuconych")) == []

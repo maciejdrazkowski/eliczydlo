@@ -677,3 +677,34 @@ def test_odrzucenie_ksef_po_sprawdzeniu_stanu_zeruje_command_id(qtbot, kreator, 
     )
 
     assert dialog._ponow_command_id is None
+
+
+def test_lista_zastepowanych_fv_czyta_odrzucona_przez_prawdziwy_watek(
+    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch, mock_ksef_client, zapadka_okien_bledu
+):
+    """Kreator FV pokazuje odrzuconą FV w liście „zastępuje”. Wątek lokalny czyta bazę, którą dostał, więc wiersz
+    dopisany przed otwarciem kreatora jest widoczny. Ręcznie: jedna odrzucona FV, lista ma dwie pozycje."""
+    cfg, watek = watek_gotowy
+    if watek.tryb_zdalny:
+        pytest.skip("okno zdalne czyta kopię zrobioną przy starcie wątku, a nie bazę po zapisie testu")
+    polaczenie = sqlite3.connect(tmp_path / "test.db")
+    try:
+        polaczenie.execute(
+            """
+            INSERT INTO faktura_sprzedazy (
+                numer, rok, nr_w_roku, status, data_wystawienia, data_sprzedazy,
+                sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
+                tryb_vat, netto, vat, brutto, nr_ksef, seria, tryb_wystawienia
+            ) VALUES (
+                'FV/2026/5', 2026, 5, 'odrzucona', '2026-05-20', '2026-05-20',
+                '1122003017', '1111111111', 'Nabywca Testowy', 'ul. Testowa 2, Kraków',
+                'vat', '1000.00', '230.00', '1230.00', NULL, 'FV', 'online'
+            )
+            """
+        )
+        polaczenie.commit()
+    finally:
+        polaczenie.close()
+    dialog, _ = _zbuduj_kreator(qtbot, watek_gotowy, pomost_zadan, monkeypatch, mock_ksef_client)
+    qtbot.waitUntil(lambda: dialog._combo_zastepuje.count() == 2, timeout=5000)
+    assert not zapadka_okien_bledu and not zapadka_okien_bledu.statyczne

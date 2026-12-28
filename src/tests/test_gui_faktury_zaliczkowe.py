@@ -9,6 +9,7 @@ atrapą: prawdziwe wystawienie ZAL poszłoby do KSeF.
 
 from __future__ import annotations
 
+import sqlite3
 from types import SimpleNamespace
 
 import httpx
@@ -787,3 +788,40 @@ def test_wystaw_w_trybie_zdalnym_wysyla_potwierdzone_z_ekranu(qtbot, watek_gotow
     assert id_polecenia == ekran_modul._POL_WYSTAW
     assert isinstance(polecenie, Potwierdzone)
     assert polecenie.polecenie is polecenia.wystaw_zaliczke_z_formularza
+
+
+def _odrzucona_w_bazie(sciezka_bazy, *, seria: str, numer: str) -> int:
+    """Faktura odrzucona przez KSeF, bez zastępstwa, serii `seria`. Ręcznie: netto 1000,00 zł, VAT 230,00 zł,
+    brutto 1230,00 zł, data 2026-05-20."""
+    polaczenie = sqlite3.connect(sciezka_bazy)
+    try:
+        kursor = polaczenie.execute(
+            """
+            INSERT INTO faktura_sprzedazy (
+                numer, rok, nr_w_roku, status, data_wystawienia, data_sprzedazy,
+                sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
+                tryb_vat, netto, vat, brutto, nr_ksef, seria, tryb_wystawienia
+            ) VALUES (
+                ?, 2026, 1, 'odrzucona', '2026-05-20', '2026-05-20',
+                '1122003017', '1111111111', 'Nabywca Testowy', 'ul. Testowa 2, Kraków',
+                'vat', '1000.00', '230.00', '1230.00', NULL, ?, 'online'
+            )
+            """,
+            (numer, seria),
+        )
+        polaczenie.commit()
+        return int(kursor.lastrowid)
+    finally:
+        polaczenie.close()
+
+
+def test_lista_zastepowanych_zal_czyta_odrzucona_przez_prawdziwy_watek(qtbot, watek_gotowy, zapadka_okien_bledu, tmp_path):
+    """Okno zaliczek pokazuje odrzuconą ZAL w liście „zastępuje”. Lista idzie przez wątek bazy, bez atrapy.
+    Ręcznie: jedna odrzucona ZAL, więc lista ma dwie pozycje: „Nie zastępuje żadnej” i ta faktura. Przed poprawką
+    wątek odpowiada TypeError i lista zostaje z jedną pozycją, a okno błędu się otwiera."""
+    cfg, watek = watek_gotowy
+    _odrzucona_w_bazie(tmp_path / "test.db", seria="ZAL", numer="ZAL/2026/1")
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran.show()
+    qtbot.waitUntil(lambda: ekran._zastepuje_zal.count() == 2, timeout=5000)
+    assert not zapadka_okien_bledu and not zapadka_okien_bledu.statyczne
