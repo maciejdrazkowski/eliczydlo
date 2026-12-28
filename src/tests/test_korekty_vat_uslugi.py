@@ -1292,7 +1292,7 @@ def test_pojazd_sprzed_0335_z_etykieta_brak_dostaje_odnotowanie_i_znika_z_termin
 
 
 def test_zmiana_z_data_vat26_w_wierszu_zamyka_pojazd_takze_dla_pozniejszego_wydatku(conn, monkeypatch):
-    """Odtworzenie recenzji: nabycie 50 % z 20.01.2025, zmiana 15.05.2026 na pełne z ewidencją z datą VAT-26 15.05.2026,
+    """Nabycie 50 % z 20.01.2025, zmiana 15.05.2026 na pełne z ewidencją z datą VAT-26 15.05.2026,
     potem paliwo 10.06.2026 (1 000 zł + 230 zł VAT) na 100 % z ewidencją. Zmiana z datą złożenia zamyka pojazd, więc
     paliwo nie ma nowego terminu i pojazd nie wchodzi do terminarza. Przed poprawką paliwo rodziło termin 27.07.2026
     i od 28.07 pojazd był „bez odnotowanej daty”, a to nieprawda: złożenie już jest w wierszu zmiany.
@@ -2986,7 +2986,7 @@ def test_pojazd_po_zmianie_na_50_proc_idzie_do_wyjasnien_przy_korekcie_w_styczni
 
 def test_pojazd_100_zmieniony_na_50_przy_proporcji_1_nie_idzie_do_wyjasnien(conn):
     """Pojazd 100 % (proporcja art. 90 wpisu 1) kupiony 10.03.2026, zmieniony 15.06.2026 na 50 % (częściowe 0,5), przy
-    proporcji roku 2026 równej 1 (cała sprzedaż z prawem). Zlecenie (Y04-06) pomija wiersz, gdy proporcja roku i proporcja
+    proporcji roku 2026 równej 1 (cała sprzedaż z prawem). Wiersz pomija się, gdy proporcja roku i proporcja
     art. 90 wpisu są równe 1: korekta roczna z wpisu jest zerem, bo wiersz zakupu niesie odliczenie z chwili wpisu.
     Warunek liczy się z proporcji wpisu, a nie z udziału po zmianie, więc zmiana na 50 % nie wymusza wyjaśnień.
 
