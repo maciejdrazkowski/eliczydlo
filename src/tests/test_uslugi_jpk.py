@@ -950,6 +950,39 @@ def test_nierozstrzygnieta_proba_blokuje_ponowna_wysylke(tmp_path, conn, konteks
     assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 0
 
 
+@pytest.mark.parametrize("rodzaj", ["v7m", "v7k"])
+def test_druga_wysylka_przy_otwartej_probie_podaje_polecenia_dopytania(
+    tmp_path, conn, kontekst, monkeypatch, rodzaj
+):
+    """Otwarta próba blokuje kolejną wysyłkę za ten okres. Odmowa podaje gotowe polecenia `jpk dopytaj-status`
+    i `jpk zamknij-probe` z okresem i środowiskiem próby, a nie opis tabeli i przerwanego procesu. Na starym
+    kodzie odmowa nie ma tych poleceń, więc asercje na ich treść padają. Kwota nie wchodzi do tego komunikatu."""
+    cfg = _przygotuj_droge(rodzaj, tmp_path, conn, kontekst)
+    _wyslij_przerwana(rodzaj, cfg, conn, kontekst, monkeypatch)
+    okres = _DROGI_DOPYTANIA[rodzaj][0]
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler_nie_wolno)) as client:
+        with pytest.raises(VatJpkError) as blad:
+            if rodzaj == "v7m":
+                uslugi_jpk.wyslij_v7m_i_zapisz(
+                    cfg, conn, okres, srodowisko="test", client=client, kontekst=kontekst
+                )
+            else:
+                uslugi_jpk.wyslij_v7k_i_zapisz(
+                    cfg, conn, okres, srodowisko="test", client=client, kontekst=kontekst
+                )
+
+    assert blad.value.kod == "jpk.nierozstrzygnieta_wysylka"
+    assert f"jpk dopytaj-status --okres {okres} --srodowisko test" in str(blad.value)
+    assert f"jpk zamknij-probe --okres {okres} --srodowisko test --przyjeta NUMER" in str(blad.value)
+    assert f"jpk zamknij-probe --okres {okres} --srodowisko test --potwierdzam-odrzucenie" in str(blad.value)
+    assert "przerwał" not in str(blad.value)
+    assert "zakonczono_ts" not in str(blad.value)
+    # Okno i strona nie wpisują poleceń, tylko mają przyciski o tych samych funkcjach. Odmowa ma je nazwać.
+    assert "Dopytaj bramkę o status wysyłki" in str(blad.value)
+    assert "Zamknij próbę wysyłki" in str(blad.value)
+
+
 def test_nierozstrzygnieta_proba_jest_osobna_dla_kazdego_srodowiska(tmp_path, conn):
     _wstaw_deklaracje(conn, tmp_path, "2026-08")
     conn.execute(
@@ -2452,6 +2485,23 @@ def _wyslij_przerwana(rodzaj: str, cfg, conn, kontekst, monkeypatch) -> None:
                 uslugi_jpk.wyslij_v7k_i_zapisz(
                     cfg, conn, okres, srodowisko="test", client=client, kontekst=kontekst
                 )
+
+
+def test_podglad_v7k_odmawia_gdy_nowsza_wersja_czeka_na_zapis(tmp_path, conn, kontekst):
+    """Na dysku jest JPK_V7K z pierwszej generacji, a nowsza treść czeka w `plik_oczekujacy`. Podgląd ma
+    odmówić kodem `jpk.plik_zalegly_zapis`. Przed poprawką funkcja czytała stary plik bez odmowy."""
+    cfg = _przygotuj_droge("v7k", tmp_path, conn, kontekst)
+    sciezka = conn.execute("SELECT sciezka_xml FROM jpk_v7k_deklaracja WHERE okres = '2026-10'").fetchone()[0]
+    wpis_id = conn.execute("SELECT MAX(id) FROM dziennik_zdarzen").fetchone()[0]
+    conn.execute(
+        "INSERT INTO plik_oczekujacy (wpis_id, sciezka, bajty) VALUES (?, ?, ?)",
+        (wpis_id, sciezka, sqlite3.Binary(b"<JPK>nowsza</JPK>")),
+    )
+    conn.commit()
+
+    with pytest.raises(VatJpkError) as odmowa:
+        uslugi_jpk.podglad_v7k_wygenerowanego(cfg, conn, "2026-10")
+    assert odmowa.value.kod == "jpk.plik_zalegly_zapis"
 
 
 @pytest.mark.parametrize("rodzaj", ["v7m", "v7k"])
