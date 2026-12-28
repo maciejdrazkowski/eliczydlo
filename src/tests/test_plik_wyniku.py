@@ -242,3 +242,20 @@ def test_zalegle_pliki_i_pozycja_diagnostyki_znikaja_po_ponowieniu(conn, tmp_pat
     assert uslugi_eksport.zalegle_pliki(conn) == []
     ok = uslugi_diagnostyka._policz_pozycja_zalegle(conn, sprawdzono_tekst="2026-08-28 12:00")
     assert ok.status == "ok"
+
+
+def test_pozycja_skrzynki_zaleglego_pliku_wskazuje_znany_cel_nawigacji(conn, tmp_path, monkeypatch):
+    """Pozycja Skrzynki o zaległym pliku niesie etykietę celu, którą okno i strona znają (`Centrum systemu`).
+
+    Etykieta z podpunktem nie ma wpisu w `_CELE_SKRZYNKI`, więc test zgodności celów by ją odrzucił.
+    Na starym kodzie etykieta to `Centrum systemu > Diagnostyka`, asercja pada."""
+    from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+
+    monkeypatch.setattr(os, "replace", _cel_otwarty)
+    with pytest.raises(PlikWynikuError):
+        _zapisz(conn, tmp_path / "UPO.xml")
+
+    (pozycja,) = uslugi_skrzynka._pozycje_zalegle_pliki(conn)
+
+    assert pozycja.cel_nawigacji == "Centrum systemu"
+    assert "Zapisz zaległe pliki" in pozycja.naprawa
