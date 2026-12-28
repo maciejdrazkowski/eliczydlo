@@ -573,14 +573,20 @@ def test_nie_odliczam_zdejmuje_karte_i_nie_rusza_p48_ani_korekt(cfg_conn):
     """Scenariusz utraty jak wyżej. Zakup Z0 z 10.03.2026, netto 500,00 zł, VAT 115,00 zł, przed utratą. Decyzja
     „nie odliczam” (zwiazany = 0) ma datę, więc karta `vat-naliczony-przed-utrata` znika, ale VAT nie wchodzi do P_48
     miesiąca utraty. Korekty kwartalne i miesięczne (`korekty_zakupu`) miesięcy 2026-03 i 2026-08 mają być takie jak przed
-    decyzją. Przed zmianą decyzja odmownej nie ma, więc wywołanie z `zwiazany=False` daje TypeError."""
+    decyzją. Przed zmianą decyzja odmownej nie ma, więc wywołanie z `zwiazany=False` daje TypeError.
+
+    Karta grupuje się po okresie rejestru zakupu (art. 86 ust. 10b pkt 1: późniejszy z miesiąca wpływu i miesiąca
+    wykonania). Z0 (wpływ 10.03) ma okres marzec, więc karta `:2026-03`. Z1 (wpływ 03.08, przed utratą 05.08) jest
+    z tego samego scenariusza i też nie ma decyzji, więc ma własną kartę `:2026-08`. Po decyzji na Z0 znika tylko
+    karta marcowa, a sierpniowa zostaje."""
     cfg, conn = cfg_conn
     _scenariusz_utraty(conn)
     z0 = _zakup(conn, numer="F/Z0", wplyw="2026-03-10", netto="500.00", vat="115.00")
     przed_marzec = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, "2026-03")
     przed_sierpien = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, "2026-08")
     assert [p.identyfikator for p in uslugi_skrzynka._pozycje_naliczonego_przed_utrata(cfg, conn, 2026)] == [
-        "vat-naliczony-przed-utrata:2026-03"
+        "vat-naliczony-przed-utrata:2026-03",
+        "vat-naliczony-przed-utrata:2026-08",
     ]
 
     uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(
@@ -588,7 +594,9 @@ def test_nie_odliczam_zdejmuje_karte_i_nie_rusza_p48_ani_korekt(cfg_conn):
     )
 
     assert conn.execute("SELECT zwiazany FROM zakup_zwiazany_ze_sprzedaza").fetchone()[0] == 0
-    assert uslugi_skrzynka._pozycje_naliczonego_przed_utrata(cfg, conn, 2026) == ()
+    assert [p.identyfikator for p in uslugi_skrzynka._pozycje_naliczonego_przed_utrata(cfg, conn, 2026)] == [
+        "vat-naliczony-przed-utrata:2026-08",
+    ]
     assert uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, "2026-03") == przed_marzec
     assert uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, "2026-08") == przed_sierpien
 

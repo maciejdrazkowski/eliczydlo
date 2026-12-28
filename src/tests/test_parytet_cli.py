@@ -819,6 +819,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         # `oss ioss-koniec`: CLI woła adaptery wprost; odmowy daty stoją w usłudze przed zapisem.
         (_MODUL_ADAPTERA, "zapisz_date_zakonczenia_ioss"),
         (_MODUL_ADAPTERA, "cofnij_date_zakonczenia_ioss"),
+        # `jpk uzgodnij`: CLI woła adapter, który przed odczytem rejestru odmawia spółce bez KPiR (wymagaj_ksiege_podatkowej).
+        (_MODUL_ADAPTERA, "uzgodnij_kpir_jpk"),
         (_MODUL_ADAPTERA, "cofnij_brak_sprzedazy_ioss"),
         (_MODUL_ADAPTERA, "lista_zestawienia_ioss"),
         (_MODUL_ADAPTERA, "wystaw_fakture_z_planu"),
