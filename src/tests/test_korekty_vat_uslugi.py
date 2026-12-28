@@ -2984,6 +2984,31 @@ def test_pojazd_po_zmianie_na_50_proc_idzie_do_wyjasnien_przy_korekcie_w_styczni
     ]
 
 
+def test_pojazd_100_zmieniony_na_50_przy_proporcji_1_nie_idzie_do_wyjasnien(conn):
+    """Pojazd 100 % (proporcja art. 90 wpisu 1) kupiony 10.03.2026, zmieniony 15.06.2026 na 50 % (częściowe 0,5), przy
+    proporcji roku 2026 równej 1 (cała sprzedaż z prawem). Zlecenie (Y04-06) pomija wiersz, gdy proporcja roku i proporcja
+    art. 90 wpisu są równe 1: korekta roczna z wpisu jest zerem, bo wiersz zakupu niesie odliczenie z chwili wpisu.
+    Warunek liczy się z proporcji wpisu, a nie z udziału po zmianie, więc zmiana na 50 % nie wymusza wyjaśnień.
+
+    Przed poprawką warunek bierze prawo po zmianie (0,5 ≠ 1) i wiersz trafia do `zmiany_pojazdu`, więc test pada na
+    `wynik.zmiany_pojazdu == ()`."""
+    oznacz_profil_vat(conn, obowiazuje_od=date(2025, 1, 1))
+    for numer, pozycje, data in (
+        ("FV/2026/1", (("23", "100000.00", "23000.00"),), "2026-06-10"),
+    ):
+        rv.zasilanie_sprzedaz(conn, _dodaj_fakture_sprzedazy(conn, numer=numer, pozycje=pozycje, data=data))
+    faktura = _dodaj_fakture_zakupu(conn, netto="9000.00", vat="2070.00", data="2026-03-10", przyjecie_ksef="2026-03-10")
+    _wejscie_pojazdu(
+        conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00007", rodzaj_wiersza="nabycie", udzial_procent=100,
+        ewidencja_przebiegu=True, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
+    )
+    _zmien(conn, faktura, data_zmiany=date(2026, 6, 15), prawo="czesciowe", proporcja=Decimal("0.5"))
+
+    wynik = korekty_vat.korekty_roczne(conn, 2026)
+
+    assert wynik.zmiany_pojazdu == ()
+
+
 def test_pojazd_po_zmianie_na_100_proc_nie_blokuje_jpk_za_styczen(conn):
     # Pojazd 50 % zmieniony w czerwcu 2026 na 100 %: proporcja roku 1 i proporcja po zmianie 1, więc wiersz nie wchodzi do
     # korekty rocznej (K_44 zrobił to w czerwcu) i nie ma pozycji o pojeździe w JPK za styczeń 2027. Przed poprawką rzucało wyjątek.
