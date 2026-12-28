@@ -51,11 +51,12 @@ def _lokalny_uri_mapper(katalog: Path) -> Callable[[str], str]:
     return mapuj
 
 
-@functools.lru_cache
+# Strona (eliczydlo-web.service) ma MemoryMax=256M i MemorySwapMax=0. Cache trzyma skompilowane schematy
+# do restartu procesu, więc ogranicza je do kilku: partia FA(3) kompiluje swój schemat raz, a nieużywane wypadają.
+@functools.lru_cache(maxsize=4)
 def _schema(sciezka: Path) -> xmlschema.XMLSchema:
     """Skompilowana schema dla rozwiązanej ścieżki `sciezka`.
 
-    Kompilacja kosztuje, a pliki schem są wydane razem z pakietem, więc jedna na proces wystarcza.
     Testy, które podmieniają plik pod tą samą ścieżką, muszą wywołać `_schema.cache_clear()`."""
     return xmlschema.XMLSchema(
         str(sciezka),
