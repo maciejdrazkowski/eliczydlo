@@ -439,6 +439,19 @@ def test_pobierz_z_ksef_pokazuje_raport(qtbot, watek_gotowy, pomost_zadan, monke
     assert lista.item(0).text() == "NOWA        KSEF-NOWA-1"
     assert lista.item(1).text() == "KWARANTANNA KSEF-KWAR-1"
 
+def test_zbiorcze_ma_wlasciciela_w_routerze(qtbot, watek_gotowy):
+    """Wyjątek sprawdzenia identyfikatorów zbiorczych wraca na ekran, a nie do `OknoGlowne`.
+
+    Zbiorcze nie zajmuje ekranu, więc nie ma go w `_POLECENIA_ZAJMUJACE`, ale router musi mieć właściciela.
+    Publiczny `zarejestruj` rzuca `ValueError`, gdy id ma już właściciela, więc to sprawdza rejestrację bez
+    zaglądania w prywatny stan routera."""
+    cfg, watek = watek_gotowy
+    ekran = EkranFakturyZakupu(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    with pytest.raises(ValueError, match="RouterBledow"):
+        watek.router_bledow.zarejestruj(ekran_modul._POL_ZBIORCZE, lambda *_: None)
+
+
 def test_zbiorcze_bledy_pokazuje_ostrzezenie_po_zadaniu(qtbot, watek_gotowy, monkeypatch):
     """C104#4. Błąd sprawdzania identyfikatorów zbiorczych zostaje widoczny w oknie: wynik zadania `ksef_zbiorcze`
     pokazuje ostrzeżenie, a nie znika po cichu. Sprawdzenie jest osobnym zadaniem po pobraniu."""
