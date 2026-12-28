@@ -732,6 +732,8 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "korekta_rejestracji_oss",
     "przelicz_wiersze_oss",
     "ustaw_kurs_ebc_oss",
+    "zapisz_kwote_spoza_faktur_oss",
+    "usun_kwote_spoza_faktur_oss",
     "zloz_viu_do",
     "zarejestruj_ioss",
     "zloz_ioss",
