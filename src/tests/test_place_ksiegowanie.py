@@ -1081,3 +1081,32 @@ def test_jdg_natura_pomniejsza_koszt_wpisu_listy_i_liczy_sie_raz(jdg):
     assert Decimal(natura[0]) == Decimal("300.00")
     kol16 = conn.execute("SELECT kol16_razem_wydatki FROM kpir_wpis WHERE id = ?", (wpis_id,)).fetchone()[0]
     assert Decimal(kol16) - Decimal(natura[0]) == Decimal("6000.00")
+
+
+def test_jdg_wpis_listy_bez_wiersza_natury_trafia_do_ostrzezenia(jdg):
+    """Ta sama lista co w `test_jdg_natura_pomniejsza_koszt_wpisu_listy_i_liczy_sie_raz`: pracownik 6000,00 i natura
+    300,00. Po nowym księgowaniu wiersz natury jest, więc ostrzeżenie jest puste. Stan sprzed poprawki to ten sam wpis
+    bez wiersza natury (kasowany ręcznie w teście). Wtedy wpis trafia na listę z natura w pracownikach: 300,00 zł > 0.
+    Funkcja tylko czyta, więc wpis zostaje w KPiR bez zmian."""
+    cfg, conn = jdg
+    umowa = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
+                   kod="011000", kup="podstawowe", pit2=True)
+    _stopa(cfg, conn)
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg, conn, kontekst=kontekst_testowy("lista"), miesiac_tekst=_MIESIAC,
+        data_wyplaty_tekst="2026-12-10", numer_tekst="11/2026",
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst_testowy("pozycja"), lista_id=lista_id, umowa_id=umowa,
+        brutto_tekst="6000,00", natura_tekst="300,00",
+    )
+    uslugi_place.zatwierdz_liste_plac(
+        cfg, conn, kontekst=kontekst_testowy("zatwierdzenie"), lista_id=lista_id, dzisiaj=date(2026, 12, 10),
+    )
+    _zaksieguj(cfg, conn, lista_id)
+    wpis_id = _wpisy_kpir(conn)[0]["id"]
+    assert uslugi_place.wpisy_kpir_listy_bez_natury(conn) == ()
+
+    conn.execute("DELETE FROM wynagrodzenie_natura WHERE kpir_wpis_id = ?", (wpis_id,))
+
+    assert uslugi_place.wpisy_kpir_listy_bez_natury(conn) == (wpis_id,)

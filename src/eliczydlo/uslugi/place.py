@@ -7413,6 +7413,29 @@ def _dowod_zlecenia(lista: ListaPlac, zlecenia: list[PozycjaListy]) -> date:
     return next(iter(daty))
 
 
+def wpisy_kpir_listy_bez_natury(conn: sqlite3.Connection) -> tuple[int, ...]:
+    """Wpisy KPiR list płac JDG, w których część (pracownicy albo zlecenia i zarząd) ma naturę w pozycjach, a wiersza
+    `wynagrodzenie_natura` nie ma. Takie wpisy zaksięgowano przed poprawką natury i liczą naturę w kol. 14 drugi raz.
+    Funkcja tylko czyta: nie zmienia danych. Zwraca id wpisów, żeby użytkownik ustawił naturę ręcznie
+    (`kpir natura`). Część bez natury w pozycjach nie trafia na listę."""
+    wiersze = conn.execute(
+        "SELECT k.id, k.opis, k.zrodlo_id FROM kpir_wpis AS k "
+        "WHERE k.zrodlo_typ = 'dowod_wewnetrzny' AND NOT EXISTS "
+        "(SELECT 1 FROM wynagrodzenie_natura AS n WHERE n.kpir_wpis_id = k.id) ORDER BY k.id"
+    ).fetchall()
+    wynik: list[int] = []
+    for wpis_id, opis, lista_id in wiersze:
+        czesc_pracownicza = str(opis).endswith(": wynagrodzenia pracowników")
+        natura = Decimal("0")
+        for pozycja in lista_plac.pozycje_listy(conn, lista_id):
+            umowa = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
+            if umowa is not None and (umowa.rodzaj == "umowa_o_prace") == czesc_pracownicza:
+                natura += pozycja.natura
+        if natura > 0:
+            wynik.append(int(wpis_id))
+    return tuple(wynik)
+
+
 def _zaksieguj_wpis_kpir(
     conn: sqlite3.Connection, lista: ListaPlac, numer: str, czesc: str, wpis: _WpisKpir
 ) -> int:

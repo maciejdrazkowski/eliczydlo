@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -2276,3 +2277,126 @@ def test_nkup_dwoch_list_dra_ujmuje_kazdy_miesiac_osobno(spolka):
     _zaplac_dra(cfg, conn, okres="2027-01", data_tekst="2027-02-16", kwota_tekst="5034,74")
     okres_2027 = conn.execute("SELECT id FROM okres_obrotowy WHERE nazwa = '2027'").fetchone()[0]
     assert _odwrocenia_nkup(conn) == [(okres_2027, "2027-02-16", 122880), (okres_2027, "2027-02-16", 122880)]
+
+
+def _naleznosc_stala(monkeypatch, kwota: str) -> None:
+    """Przypina należne DRA do `kwota`, zostawiając resztę wyniku `naleznosc_dra` (dataclass `Naleznosc`).
+    Należne właściciela JDG na pełnym ZUS nie są tu liczone ręcznie, więc test podaje je wprost z rachunkiem w docstringu."""
+    oryginal = uslugi_zus.naleznosc_dra
+
+    def z_przypieta_kwota(cfg_, conn_, okres, dzis):
+        return replace(oryginal(cfg_, conn_, okres, dzis), kwota=Decimal(kwota))
+
+    monkeypatch.setattr(uslugi_zus, "naleznosc_dra", z_przypieta_kwota)
+
+
+def test_wplata_jdg_dzien_domkniecia_datuje_kol15_nie_dniem_wpisu(jdg_bez_zatwierdzonej_listy, monkeypatch):
+    """JDG, pracownica 6000,00 za 2026-11 (wypłata 10.12.2026), lista zatwierdzona przed wpłatami. Należne DRA 2026-12
+    przypięte na 2517,37 zł. Rachunek: składki pracownicy E 9,76 % = 585,60, R 1,5 % = 90,00, chorobowe 2,45 % = 147,00,
+    razem 822,60; składki płatnika 1228,80; zdrowotna pracownicy 9 % z (6000,00 − 822,60) = 465,97; razem 2517,37.
+    Wpłata 3000,00 z 01.02.2027 wpisana pierwsza, potem 1876,67 z 25.01.2027. Obie po terminie (15.01.2027).
+    Po dacie: 1876,67 < 2517,37, a 1876,67 + 3000,00 = 4876,67 ≥ 2517,37, więc dzień domknięcia to 01.02.2027.
+    Kol. 15 to składki płatnika listy, 1228,80 zł, w miesiącu wpłaty 2027-02 z datą 01.02.2027. Przed poprawką
+    datą był dzień ostatnio wpisanej wpłaty (25.01.2027), czyli miesiąc 2027-01."""
+    cfg, conn = jdg_bez_zatwierdzonej_listy
+    _naleznosc_stala(monkeypatch, "2517.37")
+    umowa_id = _umowa(cfg, conn, kontekst_testowy("lista płac"), imie="Anna", nazwisko="Testowa")
+    _lista_jednej_osoby(cfg, conn, umowa_id, miesiac="2026-11", wyplata="2026-12-10", numer="11/2026")
+
+    _zaplac(cfg, conn, data_tekst="2027-02-01", kwota_tekst="3000,00")
+    _zaplac(cfg, conn, data_tekst="2027-01-25", kwota_tekst="1876,67")
+
+    wpisy = conn.execute(
+        "SELECT rok, miesiac, data_zdarzenia, kol15_pozostale_wydatki FROM kpir_wpis WHERE kol4_nr_dowodu = 'DRA 2026-12'"
+    ).fetchall()
+    assert [(w[0], w[1], w[2]) for w in wpisy] == [(2027, "2027-02", "2027-02-01")]
+    assert Decimal(wpisy[0][3]) == Decimal("1228.80")
+
+
+def test_zatwierdzenie_nie_odmawia_gdy_naleznosc_rzuca_podatki(jdg_bez_zatwierdzonej_listy, monkeypatch):
+    """JDG, pracownica 6000,00 za 2026-11, lista robocza. Wpłata 5000,00 z 15.01.2027 zapisana przed zatwierdzeniem,
+    więc bez wpisu KPiR. Przy zatwierdzeniu należności DRA rzucają PodatkiError (brak reguły). Zatwierdzenie przechodzi,
+    lista jest zatwierdzona, a zdanie o niepoliczonych należnych jest w uwagach wyniku. Kol. 15 nie powstaje."""
+    cfg, conn = jdg_bez_zatwierdzonej_listy
+    kontekst = kontekst_testowy("lista płac")
+    umowa_id = _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa")
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg, conn, kontekst=kontekst, miesiac_tekst="2026-11", data_wyplaty_tekst="2026-12-10", numer_tekst="11/2026"
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="6000.00", godziny_tekst=None
+    )
+    wplata = _zaplac(cfg, conn, data_tekst="2027-01-15", kwota_tekst="5000,00")
+    assert wplata.kpir_wpis_id is None
+
+    def bez_reguly(cfg_, conn_, okres, dzis):
+        raise PodatkiError("brak reguły DRA na ten okres")
+
+    monkeypatch.setattr(uslugi_zus, "naleznosc_dra", bez_reguly)
+    wynik = uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+
+    assert any("nie da się policzyć" in uwaga for uwaga in wynik.uwagi), wynik.uwagi
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE kol4_nr_dowodu = 'DRA 2026-12'") == 0
+    assert conn.execute("SELECT kpir_wpis_id FROM wplata WHERE id = ?", (wplata.wplata_id,)).fetchone()[0] is None
+
+
+def test_usuniecie_roboczej_listy_odblokowuje_kol15_i_mowi_o_tym(jdg_bez_zatwierdzonej_listy):
+    """JDG, pracownica 6000,00 za 2026-11 (wypłata 10.12.2026), zatwierdzona. Druga lista robocza za 2026-12 z wypłatą
+    28.12.2026 blokuje ujęcie wpłaty DRA 2026-12 (przy zatwierdzeniu A zdanie mówi o roboczej liście). Wpłata 5000,00
+    z 15.01.2027, w terminie, zapisana przed zatwierdzeniem A. Usunięcie roboczej B ujmuje wpłatę: kol. 15 za 2026-11
+    to składki płatnika listy A, 1228,80 zł, z datą 15.01.2027 (rachunek jak w `test_wplata_przed_zatwierdzeniem...`)."""
+    cfg, conn = jdg_bez_zatwierdzonej_listy
+    kontekst = kontekst_testowy("lista płac")
+    umowa_id = _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa")
+    lista_a = uslugi_place.utworz_liste_plac(
+        cfg, conn, kontekst=kontekst, miesiac_tekst="2026-11", data_wyplaty_tekst="2026-12-10", numer_tekst="11/2026"
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_a, umowa_id=umowa_id, brutto_tekst="6000.00", godziny_tekst=None
+    )
+    lista_b = uslugi_place.utworz_liste_plac(
+        cfg, conn, kontekst=kontekst, miesiac_tekst="2026-12", data_wyplaty_tekst="2026-12-28", numer_tekst="12/2026"
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_b, umowa_id=umowa_id, brutto_tekst="6000.00", godziny_tekst=None
+    )
+    _zaplac(cfg, conn, data_tekst="2027-01-15", kwota_tekst="5000,00")
+
+    wynik_a = uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_a)
+    assert any("robocza" in uwaga for uwaga in wynik_a.uwagi), wynik_a.uwagi
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE kol4_nr_dowodu = 'DRA 2026-12'") == 0
+
+    wynik_b = uslugi_place.usun_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_b)
+
+    assert any("ujmowana w KPiR" in uwaga for uwaga in wynik_b.uwagi), wynik_b.uwagi
+    wpis = conn.execute(
+        "SELECT rok, miesiac, data_zdarzenia, kol15_pozostale_wydatki FROM kpir_wpis WHERE kol4_nr_dowodu = 'DRA 2026-12'"
+    ).fetchall()
+    assert [(w[0], w[1], w[2]) for w in wpis] == [(2026, "2026-11", "2027-01-15")]
+    assert Decimal(wpis[0][3]) == Decimal("1228.80")
+
+
+def test_usuniecie_domykajacej_wplaty_zdejmuje_oba_odwrocenia_nkup(spolka):
+    """Spółka, pracownica 6000,00 za 2026-11 (wypłata 05.01.2027) i 2026-12 (wypłata 08.01.2027), jak w
+    `test_nkup_dwoch_list_dra_ujmuje_kazdy_miesiac_osobno`. Nkup 16.02.2027: dwie różnice po 1228,80 zł (122880 gr),
+    z datami 30.11.2026 i 31.12.2026. Pełna wpłata 5034,74 zł tego dnia odwraca oba: dwa odwrócenia po 122880 gr.
+    Usunięcie tej wpłaty zdejmuje oba odwrócenia (żadna inna wpłata nie domyka należnych), a dwie różnice nkup zostają:
+    0 odwróceń, 2 różnice nkup, 2 wiersze `nkup_dra`. Nic nie przywraca, bo wszystkie miesiące są już ujęte."""
+    cfg, conn = spolka
+    kontekst = kontekst_testowy("lista płac")
+    _stopa(cfg, conn, kontekst)
+    umowa_id = _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa")
+    _lista_jednej_osoby(cfg, conn, umowa_id, miesiac="2026-11", wyplata="2027-01-05", numer="11/2026")
+    _lista_jednej_osoby(cfg, conn, umowa_id, miesiac="2026-12", wyplata="2027-01-08", numer="12/2026")
+    uslugi_place.ujmij_nkup_skladek_spolki(
+        cfg, conn, kontekst=kontekst_testowy("nkup"), okres="2027-01", dzisiaj=date(2027, 2, 16)
+    )
+    wynik = _zaplac_dra(cfg, conn, okres="2027-01", data_tekst="2027-02-16", kwota_tekst="5034,74")
+    assert len(_odwrocenia_nkup(conn)) == 2
+
+    uslugi_podatki.usun_wplate(cfg, conn, wynik.wplata_id, kontekst=kontekst_testowy("usunięcie wpłaty"))
+
+    assert _odwrocenia_nkup(conn) == []
+    assert _roznice_nkup(conn) == 2
+    assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 2
+

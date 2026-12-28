@@ -2100,6 +2100,22 @@ def test_wniosek_za_osobe_odmawia_gdy_319_bylo_na_innej_umowie(tmp_path, conn, k
         "VALUES (?, '2026-03', '319', '2026-03-01', '2026-03-10')",
         (pierwsza,),
     )
+    # Zasiłek 311 art. 30a za październik na drugiej umowie (poród 20.11.2025, czyli pierwszy rok trwa): bez niego
+    # odmowa bez 319 też wyglądałaby na „nie ma czego wyrównywać”, więc test sprawdza tylko zasadę 319.
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            druga,
+            kod_swiadczenia="311",
+            wariant_wniosku="art_30a",
+            okres_od_tekst="2026-10-01",
+            okres_do_tekst="2026-10-31",
+            data_porodu_tekst="2025-11-20",
+            wniosek_30a_data_tekst="2025-11-25",
+        ),
+    )
     with pytest.raises(NieprawidloweDaneError, match=r"\(319, art\. 31 ust\. 4\)") as blad:
         uslugi_place.zloz_wniosek_wyrownania_macierzynskiego(
             cfg, conn, kontekst=kontekst, umowa_id=druga, miesiac_naleznosci="2026-12", data_porodu_tekst="2025-11-20"
@@ -2146,6 +2162,22 @@ def test_wniosek_na_umowie_zakonczonej_przed_miesiacem_odmawia_bez_wiersza(tmp_p
     # grudnia, więc odmowa przed zapisem i bez wiersza wniosku.
     cfg = _cfg(tmp_path)
     umowa_a, _ = _osoba_z_dwiema_umowami(cfg, conn, kontekst, "2026-11-30", "2026-12-01")
+    # Zasiłek 311 za listopad na umowie A, która się kończy: bez niego odmowa też byłaby „nie ma czego wyrównywać”.
+    # Ta sama kwota jak w `test_wyrownanie_z_311_na_innej_umowie...`: 3516,32 zł pobrane.
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowa_a,
+            kod_swiadczenia="311",
+            wariant_wniosku="art_30a",
+            okres_od_tekst="2026-11-01",
+            okres_do_tekst="2026-11-30",
+            data_porodu_tekst="2025-11-20",
+            wniosek_30a_data_tekst="2025-11-25",
+        ),
+    )
     with pytest.raises(NieprawidloweDaneError, match="wskaż umowę obowiązującą w tym miesiącu") as blad:
         uslugi_place.zloz_wniosek_wyrownania_macierzynskiego(
             cfg, conn, kontekst=kontekst, umowa_id=umowa_a, miesiac_naleznosci="2026-12", data_porodu_tekst="2025-11-20"
