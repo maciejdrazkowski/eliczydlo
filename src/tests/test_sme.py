@@ -785,8 +785,9 @@ def test_zlozona_informacja_znika_ze_skrzynki(cfg, conn):
 
 def test_skrzynka_w_styczniu_pokazuje_informacje_za_iv_kwartal_roku_poprzedniego(cfg, conn):
     """IV kwartał 2026 kończy się 31.12.2026; termin to 31.01.2027 (niedziela, bez przesunięcia). 10.01.2027 pozycja
-    jest, choć rok w skrzynce to już 2027."""
-    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    jest, choć rok w skrzynce to już 2027. Zwolnienie od 1.10.2026, więc korzystano tylko w IV kwartale: I, II i III
+    kwartał nie objęte zwolnieniem i bez uprzedniego powiadomienia nie dają karty. Pełna lista kart: K4."""
+    _zwolnienie(cfg, conn, od=date(2026, 10, 1))
     _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-11-05", netto="1000.00", kraj="DE", waluta="EUR")
 
     pozycje = uslugi_skrzynka._pozycje_sme(conn, 2027, date(2027, 1, 10))
@@ -1878,18 +1879,22 @@ def test_informacja_po_wpisaniu_kursu_waluty_liczy_przekroczenie_z_historii(cfg,
 
 
 def test_skrzynka_w_styczniu_pokazuje_przeterminowana_informacje_za_iii_kwartal_roku_poprzedniego(cfg, conn):
-    """Dzisiaj 10.01.2027. Korzystano ze zwolnienia w III kwartale 2026 (sprzedaż 1 000,00 euro, limit 100 000 euro
-    nie przekroczony), informacji nie złożono. Termin III kwartału to 31.10.2026, już po terminie, więc pozycja ma wagę
-    Wysoki. Termin ma rok 2026, czyli stary filtr po roku terminu tę pozycję ucinał."""
-    _nadaj_numer(cfg, conn, od="2026-01-01")
+    """Dzisiaj 10.01.2027. Zwolnienie SME od 1.07.2026 (DE, CZ), sprzedaż 1 000,00 euro w sierpniu 2026, limit
+    100 000 euro nie przekroczony, informacji nie złożono. Korzystano ze zwolnienia w III i IV kwartale 2026, w I i II nie.
+    Pełna lista kart Skrzynki: K3 (termin 31.10.2026, już po terminie, waga Wysoki, z treścią o przeterminowaniu) i K4
+    (termin 31.01.2027, jeszcze do złożenia, waga Średni). Termin III kwartału ma rok 2026, czyli stary filtr po roku
+    terminu tę pozycję ucinał."""
+    _nadaj_numer(cfg, conn, od="2026-07-01")
     _sprzedaz_ue(conn, numer="FV/2026/7", dzien="2026-08-10", netto="1000.00")
 
     pozycje = uslugi_skrzynka._pozycje_sme(conn, 2027, date(2027, 1, 10))
 
     informacje = [p for p in pozycje if p.identyfikator.startswith("sme-informacja:")]
-    assert [p.identyfikator for p in informacje] == ["sme-informacja:2026-K3"]
-    assert informacje[0].termin == date(2026, 10, 31)
-    assert informacje[0].waga == "Wysoki"
+    assert [p.identyfikator for p in informacje] == ["sme-informacja:2026-K3", "sme-informacja:2026-K4"]
+    k3 = informacje[0]
+    assert k3.termin == date(2026, 10, 31)
+    assert k3.waga == "Wysoki"
+    assert uslugi_skrzynka._UWAGA_PO_TERMINIE in k3.zdanie
 
 
 def test_skrzynka_w_styczniu_pokazuje_cztery_kwartale_roku_poprzedniego_z_wagami(cfg, conn):
