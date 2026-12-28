@@ -2252,6 +2252,203 @@ def test_zaplata_zlotowka_niepokrywajaca_brutto_pln_zostaje_z_uwaga(
     assert wynik.uwaga is not None
 
 
+def _xml_korekty_zakupu(conn: sqlite3.Connection, numer: str, nr_ksef_korygowanej: str) -> None:
+    """Korekta zakupu z `NrKSeFFaKorygowanej` wskazującym fakturę. Bez tego wskazania korekta nie grupuje się z fakturą."""
+    from tests.test_uslugi_prognoza_gotowki import _SZABLON_XML_KOREKTY_ZAKUPU
+
+    katalog = Path(conn.execute("PRAGMA database_list").fetchone()[2]).parent
+    sciezka = katalog / f"{numer.replace('/', '_').replace(' ', '_')}-korekta.xml"
+    sciezka.write_bytes(_SZABLON_XML_KOREKTY_ZAKUPU.format(numer=numer, nr_ksef=nr_ksef_korygowanej).encode("utf-8"))
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE numer_faktury = ?", (str(sciezka), numer))
+    conn.commit()
+
+
+def _dekret_zakupu_id(conn: sqlite3.Connection, faktura_id: int) -> int:
+    """Czynny dekret dokumentu faktury zakupu."""
+    return int(
+        conn.execute(
+            "SELECT d.id FROM dekret AS d JOIN dokument AS dok ON dok.id = d.dokument_id "
+            "WHERE dok.encja_typ = 'faktura_zakupu' AND dok.encja_id = ? AND d.status = 'zatwierdzony' "
+            "AND d.storno_do_dekretu_id IS NULL",
+            (faktura_id,),
+        ).fetchone()[0]
+    )
+
+
+def _rozrachunek_sprzedazy(conn: sqlite3.Connection, faktura_id: int) -> int:
+    """Rozrachunek zatwierdzonego dekretu faktury sprzedaży."""
+    return int(
+        conn.execute(
+            "SELECT r.id FROM rozrachunek AS r JOIN zapis AS z ON z.id = r.zapis_id "
+            "JOIN dekret AS d ON d.id = z.dekret_id JOIN dokument AS dok ON dok.id = d.dokument_id "
+            "WHERE dok.encja_typ = 'faktura_sprzedazy' AND dok.encja_id = ?",
+            (faktura_id,),
+        ).fetchone()[0]
+    )
+
+
+def _wplata_od_odbiorcy(conn: sqlite3.Connection, konto: str, kwota: str) -> int:
+    """Wpłata odbiorcy na konto rozrachunkowe: Wn 130, Ma `konto`. Zwraca ID jego zapisu rozrachunkowego."""
+    dekret_id = ksiegi_dziennik.zaksieguj(
+        conn,
+        data_operacji=_ZAPLATA,
+        data_zaksiegowania=_ZAPLATA,
+        opis="Wpłata odbiorcy",
+        pozycje=[
+            ksiegi_dziennik.PozycjaDekretu("130", "Wn", Decimal(kwota)),
+            ksiegi_dziennik.PozycjaDekretu(konto, "Ma", Decimal(kwota)),
+        ],
+    )
+    return int(
+        conn.execute("SELECT id FROM zapis WHERE dekret_id = ? AND konto_numer = ?", (dekret_id, konto)).fetchone()[0]
+    )
+
+
+def test_korekta_walutowa_przy_zamknietej_w_ksiegach_fakturze_zostaje_osobno(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Zakup 1230,00 EUR po kursie 4,3100 zł: dekret 5 301,30 zł (1230 x 4,31). Płatność 5 301,30 zł z rachunku w złotych,
+    rozliczona w księgach w całości, bez `kwota_waluty`. Korekta -123,00 EUR (-100,00 netto, -23,00 VAT) wskazuje tę fakturę
+    w XML. Należność grupy: 1230,00 - 123,00 = 1107,00 EUR. Saldo grupy wynosi zero, bo księgi zamknęły rozrachunek
+    (`zamkniete_w_ksiegach` = True), więc korekta nie trafia do `pominiete` i zostaje osobną pozycją -123,00 EUR.
+    Faktura pierwotna znika z prognozy. Test pilnuje, że zero z księgowego zamknięcia nie zdejmuje korekty."""
+    from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza
+
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn, nr_ksef="KSEF-8", numer="FZ 8/2027", waluta="EUR", netto="1000.00", vat="230.00", brutto="1230.00")
+    _zapisz_kurs_faktury(conn, faktura_id, kurs_nbp="4,3100", tabela_nbp="173/A/NBP/2027")
+    _dekret_zakupu_w_eur(cfg, conn, faktura_id)
+    rozrachunek_id = _rozrachunek_zakupu(conn, faktura_id)
+    konto = ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id).konto_numer
+    _wstaw_fakture_zakupu(conn, nr_ksef="KSEF-8-K", numer="FZ 8/2027-K", waluta="EUR", netto="-100.00", vat="-23.00", brutto="-123.00")
+    _xml_korekty_zakupu(conn, "FZ 8/2027-K", "KSEF-8")
+    pozycja_id = _pozycja_wyciagu(
+        conn, kwota="-5301.30", opis="Przelew za FZ 8/2027", hash_pozycji="hash-eur-korekta-osobno",
+        iban="PL61109010140000071219812874", faktura_zakupu_id=faktura_id,
+    )
+    ksiegi_rozrachunki.rozlicz(
+        conn,
+        rozrachunek_id=rozrachunek_id,
+        zapis_id=_wplata_na_konto_dostawcy(conn, konto, "5301.30"),
+        wyciag_pozycja_id=pozycja_id,
+        waluta_pozycji="PLN",
+    )
+
+    assert [(z.numer, z.brutto) for z in uslugi_prognoza._zakupy_prognozy(conn, _TERMIN)] == [
+        ("FZ 8/2027-K", Decimal("-123.00")),
+    ]
+
+
+def test_korekta_zerowa_domknietej_faktury_pln_nie_wraca(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Faktura PLN 1230,00 zł zadekretowana i zapłacona z rachunku w złotych 1230,00 zł, przypisana i rozliczona w księgach.
+    Korekta 0,00 zł wskazuje tę fakturę. Należność grupy: 1230,00 + 0,00 = 1230,00 zł; zapłaty 1230,00 zł; saldo
+    1230,00 - 1230,00 = 0,00 zł. Faktura i korekta 0,00 zł są w `pominiete`, więc prognoza zakupów jest pusta."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn, nr_ksef="KSEF-9", numer="FZ 9/2027")
+    _dekret_zakupu(cfg, conn, faktura_id, odliczenie="pelne", proporcja=None)
+    rozrachunek_id = _rozrachunek_zakupu(conn, faktura_id)
+    konto = ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id).konto_numer
+    _wstaw_fakture_zakupu(conn, nr_ksef="KSEF-9-K", numer="FZ 9/2027-K", netto="0.00", vat="0.00", brutto="0.00")
+    _xml_korekty_zakupu(conn, "FZ 9/2027-K", "KSEF-9")
+    pozycja_id = _pozycja_wyciagu(
+        conn, kwota="-1230.00", opis="Przelew za FZ 9/2027", hash_pozycji="hash-pln-korekta-zero",
+        iban="PL61109010140000071219812874", faktura_zakupu_id=faktura_id,
+    )
+    ksiegi_rozrachunki.rozlicz(
+        conn,
+        rozrachunek_id=rozrachunek_id,
+        zapis_id=_wplata_na_konto_dostawcy(conn, konto, "1230.00"),
+        wyciag_pozycja_id=pozycja_id,
+        waluta_pozycji="PLN",
+    )
+
+    from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza
+
+    assert not uslugi_prognoza._zakupy_prognozy(conn, _TERMIN)
+
+
+def test_faktura_pln_po_stornie_i_ponownym_zadekretowaniu_wraca_bez_starego_rozliczenia(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Ta sama faktura PLN 1230,00 zł z korektą 0,00 zł. Przed stornem cofnięto rozliczenie wpłaty i odpięto wpłatę od
+    faktury (storno odmawia przy rozliczeniu wpłatą). Storno dekretu, potem ponowne zadekretowanie. Nowy rozrachunek nie
+    ma rozliczeń, więc saldo 1230,00 - 0,00 = 1230,00 zł: faktura wraca do prognozy z tą kwotą. Korekta 0,00 zł zostaje
+    w grupie i nie pojawia się osobno. Test pilnuje, że stare rozliczenie nie zdejmuje długu po ponownym zadekretowaniu."""
+    from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
+    from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza
+
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn, nr_ksef="KSEF-10", numer="FZ 10/2027")
+    _dekret_zakupu(cfg, conn, faktura_id, odliczenie="pelne", proporcja=None)
+    rozrachunek_id = _rozrachunek_zakupu(conn, faktura_id)
+    konto = ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id).konto_numer
+    _wstaw_fakture_zakupu(conn, nr_ksef="KSEF-10-K", numer="FZ 10/2027-K", netto="0.00", vat="0.00", brutto="0.00")
+    _xml_korekty_zakupu(conn, "FZ 10/2027-K", "KSEF-10")
+    pozycja_id = _pozycja_wyciagu(
+        conn, kwota="-1230.00", opis="Przelew za FZ 10/2027", hash_pozycji="hash-pln-storno",
+        iban="PL61109010140000071219812874", faktura_zakupu_id=faktura_id,
+    )
+    ksiegi_rozrachunki.rozlicz(
+        conn,
+        rozrachunek_id=rozrachunek_id,
+        zapis_id=_wplata_na_konto_dostawcy(conn, konto, "1230.00"),
+        wyciag_pozycja_id=pozycja_id,
+        waluta_pozycji="PLN",
+    )
+    rozliczenie_id = int(conn.execute("SELECT id FROM rozliczenie_rozrachunku ORDER BY id LIMIT 1").fetchone()[0])
+    ksiegi_rozrachunki.cofnij_rozliczenie(conn, rozliczenie_id=rozliczenie_id)
+    conn.execute("UPDATE wyciag_pozycja SET faktura_zakupu_id = NULL WHERE id = ?", (pozycja_id,))
+    conn.commit()
+
+    ksiegi_dekretacja.stornuj_dekret(
+        conn, dekret_id=_dekret_zakupu_id(conn, faktura_id), data_zaksiegowania=_TERMIN, opis="Storno próbny"
+    )
+    _dekret_zakupu(cfg, conn, faktura_id, odliczenie="pelne", proporcja=None)
+
+    assert conn.execute("SELECT COUNT(*) FROM rozliczenie_rozrachunku").fetchone()[0] == 0
+    assert [(z.numer, z.brutto) for z in uslugi_prognoza._zakupy_prognozy(conn, _TERMIN)] == [
+        ("FZ 10/2027", Decimal("1230.00")),
+    ]
+
+
+def test_sprzedaz_rozliczona_pozycja_nieprzypisana_nie_zostawia_naleznosci_ani_nadplaty(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Faktura sprzedaży 1230,00 zł (1000,00 netto + 230,00 VAT). Wpłata 1230,00 zł na rachunku w złotych, nieprzypisana
+    do faktury, rozliczona rozrachunkiem w księgach. Należność: 1230,00 - 1230,00 = 0,00 zł, więc faktury nie ma w
+    rozrachunkach banku. Po przypisaniu tej samej pozycji do faktury pokrycie liczy się raz (wpłata z wyciągu 1230,00),
+    a rozliczenie tej pozycji nie dolicza się drugi raz: wynik nadal 0,00 zł, nie -1230,00 zł (nadpłata)."""
+    from eliczydlo.bank import rozrachunki as bank_rozrachunki
+
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+        cfg, conn, kontekst=kontekst_testowy("dekretacja sprzedaży"), faktura_id=faktura_id, termin=_TERMIN
+    )
+    rozrachunek_id = _rozrachunek_sprzedazy(conn, faktura_id)
+    konto = ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id).konto_numer
+    pozycja_id = _pozycja_wyciagu(
+        conn, kwota="1230.00", opis="Wpłata odbiorcy FV 1/2027", hash_pozycji="hash-sprzedaz-nieprzypisana",
+        iban="PL61109010140000071219812874",
+    )
+    ksiegi_rozrachunki.rozlicz(
+        conn,
+        rozrachunek_id=rozrachunek_id,
+        zapis_id=_wplata_od_odbiorcy(conn, konto, "1230.00"),
+        wyciag_pozycja_id=pozycja_id,
+        waluta_pozycji="PLN",
+    )
+
+    assert "FV/2027/1" not in [n.numer for n in bank_rozrachunki.zbuduj_raport(conn, _TERMIN).nieoplacone_faktury]
+
+    conn.execute("UPDATE wyciag_pozycja SET faktura_sprzedazy_id = ? WHERE id = ?", (faktura_id, pozycja_id))
+    conn.commit()
+
+    assert "FV/2027/1" not in [n.numer for n in bank_rozrachunki.zbuduj_raport(conn, _TERMIN).nieoplacone_faktury]
+
+
 def test_zwrot_zaliczki_ta_sama_pozycja_rozdzialu_zakupu_odmawia(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
