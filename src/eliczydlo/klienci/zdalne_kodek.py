@@ -263,6 +263,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.kontrahenci:CofnietaZaplata",
     "eliczydlo.uslugi.kursy:WynikUzupelnieniaKursu",
     "eliczydlo.uslugi.kursy:WynikUzupelnieniaKursuSprzedazy",
+    "eliczydlo.klienci.polecenia:WynikOdnotowania",
     "eliczydlo.klienci.polecenia:WynikWznowienia",
     "eliczydlo.klienci.polecenia:WynikXmlSprawozdania",
     "eliczydlo.klienci.polecenia:GotowoscRoku",
