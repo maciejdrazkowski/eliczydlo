@@ -167,3 +167,15 @@ def test_srodowisko_ksef_jest_osobne_dla_kazdego_podmiotu(klient, konto, csrf_se
     assert f"<strong>{inne.upper()}</strong>" in klient.get("/ustawienia").text
     _przelacz(klient, csrf_sesji, NIP_TESTOWY_SPOLKA)
     assert f"<strong>{domyslne.upper()}</strong>" in klient.get("/ustawienia").text
+
+
+def test_przelaczenie_nie_niesie_miesiaca_poprzedniej_firmy(klient, konto, csrf_sesji, dwa_podmioty_jdg_i_spolka):
+    """Miesiąc z poprzedniej firmy może w nowej nie istnieć, więc formularz przełączenia go nie niesie,
+    a po przełączeniu strona otwiera miesiąc domyślny. Bez poprawki formularz miał `?okres=` z nagłówka."""
+    strona = klient.get(f"{URL}?okres=2026-10")
+    assert strona.status_code == 200
+    assert 'action="/centrum/podmioty/przelacz"' in strona.text
+    assert "przelacz?okres=" not in strona.text
+    odp = _przelacz(klient, csrf_sesji, NIP_TESTOWY_SPOLKA)
+    assert odp.status_code == 303
+    assert "okres=" not in odp.headers["location"]
