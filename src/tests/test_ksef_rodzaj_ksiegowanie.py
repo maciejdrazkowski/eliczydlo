@@ -168,7 +168,8 @@ def test_korekta_jdg_z_ksef_ksieguje_koszt_wedlug_przyczyny(cfg, przyczyna, mies
         kpir = conn.execute(
             "SELECT kol15_pozostale_wydatki, kol11_razem_przychod FROM kpir_wpis WHERE id = ?", (wynik.wpis_id,)
         ).fetchone()
-        assert (kpir[0], kpir[1]) == (kol15_korekty, kol11_korekty)
+        # Zero bez znaku zapisuje się w bazie jako "0", więc liczby porównujemy jako `Decimal`.
+        assert (Decimal(kpir[0]), Decimal(kpir[1])) == (Decimal(kol15_korekty), Decimal(kol11_korekty))
         k_43 = conn.execute(
             "SELECT k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (kor_id,)
         ).fetchone()[0]
