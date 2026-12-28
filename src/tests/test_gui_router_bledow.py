@@ -32,6 +32,7 @@ pytestmark = pytest.mark.gui
 from datetime import date
 
 import pytest
+import tomlkit
 from PySide6.QtWidgets import QMessageBox
 
 from eliczydlo.core.config import Konfiguracja
@@ -69,6 +70,9 @@ def _cfg(tmp_path) -> Konfiguracja:
         "podatki": {},
         "jpk": {},
     }
+    # Program nie startuje bez `config.toml` na dysku (`aplikacja.py` czyta go pierwszy), więc scena zapisuje ten
+    # sam plik. Bez niego ekran firmy przy otwarciu okna zgłasza „konfiguracja.nieczytelny”.
+    (tmp_path / "config.toml").write_text(tomlkit.dumps(dane), encoding="utf-8")
     return Konfiguracja(katalog_glowny=tmp_path, dane_surowe=dane)
 
 
