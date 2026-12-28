@@ -16,7 +16,8 @@ pytestmark = pytest.mark.gui
 from PySide6.QtWidgets import QComboBox  # noqa: E402
 
 from eliczydlo.gui import kreator_faktury as kreator_modul  # noqa: E402
-from eliczydlo.gui.kreator_faktury import KreatorFakturyDialog, tresc_wystawienia  # noqa: E402
+from eliczydlo.gui.kreator_faktury import KreatorFakturyDialog  # noqa: E402
+from eliczydlo.uslugi.faktury import tresc_wystawienia  # noqa: E402
 from eliczydlo.gui.stan_aplikacji import StanAplikacji  # noqa: E402
 from eliczydlo.faktury import numeracja  # noqa: E402
 from tests.test_faktury_widok import _zapisz_naglowek_i_pozycje  # noqa: E402
