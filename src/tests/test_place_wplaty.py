@@ -54,6 +54,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.place import lista as place_lista
 from eliczydlo.zlozenia import model as zlozenia_model
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.uslugi import bank as uslugi_bank
 from eliczydlo.uslugi import cit as uslugi_cit
@@ -1290,6 +1291,35 @@ def test_jdg_zamkniety_miesiac_bez_wpisu_z_przyczyna(jdg_z_pracownica):
     assert kpir_wpis_id is None
     assert "2027-01 jest zamknięty" in przyczyna
     assert "DRA 2026-12" in przyczyna
+
+
+def test_ryczaltowiec_zlozenie_dra_z_wynagrodzeniem_zapisuje_przyczyne_bez_wpisu_do_kpir(jdg_z_pracownica):
+    """JDG na ryczałcie, DRA 2026-12 złożona 15.01.2027 z V.02 0,35 zł, bez remanentu za 2027. Ryczałt nie prowadzi
+    KPiR, więc program nie zapisuje wpisu i nie odmawia złożenia: wiersz nosi przyczynę z podpowiedzią. Dziś gałąź
+    KPiR wymaga remanentu za 2027, `KpirError` cofa złożenie."""
+    cfg, conn = jdg_z_pracownica
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+    )
+    kpir_przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis")
+
+    wynik = _zloz_dra_wynik(cfg, conn)
+
+    assert conn.execute("SELECT COUNT(*) FROM zlozenie WHERE id = ?", (wynik.zlozenie_id,)).fetchone()[0] == 1
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis") == kpir_przed
+    kpir_wpis_id, dekret_id, przyczyna, kwota = conn.execute(
+        "SELECT kpir_wpis_id, dekret_id, przyczyna_braku, kwota FROM wynagrodzenie_platnika_dra"
+    ).fetchone()
+    assert (kpir_wpis_id, dekret_id, kwota) == (None, None, "0.35")
+    assert przyczyna == "ryczałt: wpisz wynagrodzenie płatnika za DRA 2026-12 w ewidencji przychodów"
 
 
 def test_jdg_zlozenie_po_zakonczeniu_dzialalnosci_zapisuje_przyczyne_zamiast_odmowy(jdg_z_pracownica):
