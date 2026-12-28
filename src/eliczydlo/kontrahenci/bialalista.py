@@ -406,7 +406,7 @@ def komunikat_kosztu(
     nieustalone_kwoty: list[Platnosc] = []
     #: Indeksy zapłat, które weszły do `wylaczone`: zapłata z obowiązkiem MPP z tej listy nie wyłącza kosztu drugi raz.
     wylaczone_idx: set[int] = set()
-    mpp_idx: list[int] = []
+    mpp_idx: list[tuple[int, Decimal]] = []
     for indeks, p in enumerate(platnosci):
         if p.kwota is None:
             nieustalone_kwoty.append(p)
@@ -421,7 +421,7 @@ def komunikat_kosztu(
         # Obowiązek MPP zapłacony zwykłym przelewem wyłącza koszt niezależnie od rachunku, więc sprawdza się go przed
         # `continue` dla rachunku z wykazu. Kwoty nie dolicza: wyłączenie podaje Skrzynka.
         if p.poza_obowiazkowym_mpp and przed_zmiana and koszt:
-            mpp_idx.append(indeks)
+            mpp_idx.append((indeks, p.kwota))
         if p.w_wykazie or p.zaplata_mpp:
             continue
         # Dostawca nieczynny i MPP nie mają skutku niezależnie od rachunku, więc rozstrzyga się je przed brakiem dnia
@@ -500,18 +500,18 @@ def komunikat_kosztu(
                 "zwiększ przychody (art. 22p ust. 2 ustawy o PIT, art. 15d ust. 2 "
                 "ustawy o CIT)."
             )
-    for indeks in mpp_idx:
+    for indeks, kwota_mpp in mpp_idx:
         p = platnosci[indeks]
-        miesiac = f"{p.data.month:02d}.{p.data.year}"
+        okres_zaplaty = f"{p.data.month:02d}.{p.data.year}"
         if indeks in wylaczone_idx:
             linie.append(
-                f"Zapłata {formatuj_kwote(p.kwota)} zł z {miesiac} na fakturę z obowiązkiem MPP, zapłaconą zwykłym "
+                f"Zapłata {formatuj_kwote(kwota_mpp)} zł z {okres_zaplaty} na fakturę z obowiązkiem MPP, zapłaconą zwykłym "
                 "przelewem, jest już wyłączona z kosztów z innego tytułu (art. 22p ust. 1 pkt 3 ustawy o PIT): tej części "
                 "nie wyłącza się drugi raz."
             )
         else:
             linie.append(
-                f"Zapłata {formatuj_kwote(p.kwota)} zł z {miesiac} na fakturę z obowiązkiem MPP, zapłaconą zwykłym "
+                f"Zapłata {formatuj_kwote(kwota_mpp)} zł z {okres_zaplaty} na fakturę z obowiązkiem MPP, zapłaconą zwykłym "
                 "przelewem: koszt tej części wypada z art. 22p ust. 1 pkt 3 ustawy o PIT (art. 15d ust. 1 pkt 3 ustawy o CIT). "
                 "Wyłączenie dotyczy tylko kosztu pozycji z załącznika nr 15 do ustawy o VAT. Kwotę wyłączenia podaje "
                 "Skrzynka; ten komunikat jej nie liczy i do wyłączeń powyżej niczego nie dolicza."
@@ -532,6 +532,12 @@ def komunikat_kosztu(
         )
     for p in nieustalone_kwoty:
         linie.append(f"Nie ustalono kosztu zapłaty z {p.data.isoformat()}: {p.powod_nieustalenia}")
+        if p.poza_obowiazkowym_mpp and przed_zmiana and koszt:
+            linie.append(
+                f"Zapłata z {p.data.isoformat()} na fakturę z obowiązkiem MPP, zapłaconą zwykłym przelewem: koszt tej części "
+                "wypada z art. 22p ust. 1 pkt 3 ustawy o PIT, ale kwoty zapłaty program nie zna, więc kwoty wyłączenia nie "
+                "podaję. Gdy kwota zapłaty będzie znana, kwotę wyłączenia podaje Skrzynka."
+            )
     if bez_skutku:
         linie.append(
             f"Zapłata {formatuj_kwote(bez_skutku)} zł nie zmienia kosztu: dostawca nie jest "
