@@ -70,7 +70,7 @@ def test_opis_zrodla_mowi_o_kopii_z_serwera_i_jej_godzinie(stan, opis):
 
 
 def test_pas_stanu_pokazuje_wiek_kopii_i_zglasza_klik_odswiez(qtbot):
-    from PySide6.QtWidgets import QPushButton
+    from PySide6.QtWidgets import QLabel
 
     from eliczydlo.gui.szkielet import PasStanu
 
@@ -80,7 +80,9 @@ def test_pas_stanu_pokazuje_wiek_kopii_i_zglasza_klik_odswiez(qtbot):
     _, tekst = napis_pigulki(stan, datetime.now(UTC))
     pas.ustaw(tekst, "uwaga")
     pas.pokaz_odswiez(True)
-    assert "Bez połączenia" in tekst and "7 min temu" in tekst
+    etykieta = pas.findChild(QLabel, "pas_stanu_tekst")
+    assert "Bez połączenia" in etykieta.text() and "7 min temu" in etykieta.text()
+    assert not pas.isHidden()
     with qtbot.waitSignal(pas.odswiez_zadano, timeout=1000):
         pas.przycisk_odswiez.click()
 

@@ -40,6 +40,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi_jpk import PotwierdzenieWysylkiJPKDialog
 from eliczydlo.gui.screens import wysylki_miesiaca as ekran_wysylek
+from eliczydlo.gui.screens import wysylki_miesiaca as ekran_modul
 from eliczydlo.gui.screens.wysylki_miesiaca import EkranWysylkiMiesiaca
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -1251,3 +1252,24 @@ def test_v7k_za_miesiac_3_kwartalu_bez_p39_odmawia_powodem(qtbot, tmp_path, pomo
         watek.zatrzymaj()
         watek.wait()
 
+
+
+def test_spozniona_odpowiedz_starego_miesiaca_nie_zdejmuje_zaslony(qtbot, tmp_path, pomost_zadan):
+    """Zmiana miesiąca przed odpowiedzią: odpowiedź za poprzedni miesiąc nie zdejmuje oczekiwania nowego."""
+    cfg, watek, _sciezka = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = EkranWysylkiMiesiaca(cfg, watek, _stan_aplikacji())
+        qtbot.addWidget(ekran)
+        ekran._pole_okres.setText("2026-09")
+        ekran._pokaz()  # piątka za wrzesień w locie
+        ekran._pole_okres.setText("2026-10")
+        ekran._pokaz()  # piątka za październik; _czeka od nowa
+
+        czeka_przed = set(ekran._czeka)
+        # spóźniona odpowiedź wrześniowej piątki; odrzucenie idzie przed `_pokaz_stan`, więc `object()` jest bezpieczne
+        ekran._wynik_gotowy(ekran_modul._POL_STAN, object())
+
+        assert ekran._czeka == czeka_przed
+    finally:
+        watek.zatrzymaj()
+        watek.wait()

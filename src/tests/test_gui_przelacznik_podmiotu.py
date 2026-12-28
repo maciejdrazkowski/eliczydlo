@@ -53,7 +53,7 @@ from eliczydlo.core import db
 from eliczydlo.gui import aplikacja, logowanie
 from eliczydlo.gui import okno_glowne as okno_glowne_modul
 from eliczydlo.gui import przelaczanie
-from eliczydlo.gui.okno_glowne import OknoGlowne
+from eliczydlo.gui.okno_glowne import _POL_PULPIT, OknoGlowne
 from eliczydlo.gui.przelaczanie import PrzelacznikPodmiotu
 from eliczydlo.gui.screens.centrum_podmioty import EkranCentrumPodmioty
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
@@ -858,9 +858,12 @@ def test_uszkodzony_rejestr_pokazuje_ostrzezenie_w_pasku_naglowka(
         przelacznik.zbuduj_okno()
         okno = przelacznik.okno
         assert okno is not None
-        # Pulpit wraca z wątku asynchronicznie i kończy się „Gotowe” (`status.gotowe`), a potem stopka przechodzi
-        # w „dane na dzień”. Czekamy na stopkę, żeby sprawdzić pasek PO odpowiedzi, a nie przed nią.
-        qtbot.waitUntil(lambda: okno._naglowek.status.stan() == STAN_BLAD, timeout=5000)
+        # Pulpit wraca z wątku asynchronicznie. Ostrzeżenie o rejestrze ustawia się przy budowie, więc samo
+        # czekanie na nie nie dowodzi, że odpowiedź Pulpitu już przyszła. Czekamy na nią przez pomost,
+        # a potem sprawdzamy pasek: gotowe z Pulpitu nie może zasłonić ostrzeżenia.
+        with pomost_zadan.czekaj_na(qtbot, _POL_PULPIT, timeout=5000):
+            pass
+        assert okno._naglowek.status.stan() == STAN_BLAD
         # `pelny_tekst()` to ostrzeżenie w całości; `text()` jest przycięte do szerokości paska.
         assert okno._naglowek.status.pelny_tekst() == ostrzezenie
     finally:

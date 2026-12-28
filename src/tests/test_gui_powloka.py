@@ -961,10 +961,24 @@ def _okno_po_pierwszym_odczycie(qtbot, pomost_zadan, watek_gotowy):
     return okno
 
 
-def test_udany_odczyt_pulpitu_nie_zostawia_bledu_w_pasie_stanu(qtbot, watek_gotowy, pomost_zadan):
-    """Udany odczyt czyści komunikat o błędzie w pasie stanu."""
+def test_udany_odczyt_pulpitu_czysci_blad_w_pasie_stanu(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """Udany odczyt czyści komunikat o błędzie. Najpierw wywołujemy błąd, dopiero potem sukces:
+    sama wartość początkowa pustego pola nie dowodzi, że udany odczyt cokolwiek czyści."""
     okno = _okno_po_pierwszym_odczycie(qtbot, pomost_zadan, watek_gotowy)
+    monkeypatch.setattr(
+        "eliczydlo.gui.okno_glowne.pokaz_blad_domenowy",
+        lambda *args, **kwargs: None,
+    )
+    atrapa = _AtrapaZleceniodawcy()
+    okno.kontekst_powloki.wyslij(atrapa, _POL_PULPIT, lambda: None)
+    okno._blad(_POL_PULPIT, ValueError("błąd testowy pulpitu"))
+    assert okno._tekst_bledu != ""
+
+    with pomost_zadan.czekaj_na(qtbot, _POL_PULPIT):
+        okno._odswiez_dane()
+
     assert okno._tekst_bledu == ""
+    assert okno._pas_stanu.property("rodzaj") != "blad"
 
 
 def test_nieudany_odczyt_pulpitu_pokazuje_blad_w_pasie_stanu(
