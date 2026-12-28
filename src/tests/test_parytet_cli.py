@@ -850,6 +850,9 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zapisz_dane_srodka_nabycia_vat"),
         (_MODUL_ADAPTERA, "zdania_zakupow_bez_zrodla_vat"),
         (_MODUL_ADAPTERA, "zmiana_przeznaczenia_vat"),
+        # `spolka zaliczki uwaga`: CLI woła adapter wprost. Odmowa spółki (`wymagaj_spolki_cywilnej`) idzie przed
+        # wywołaniem `uwaga_zmiany_kpir`, a brama rodzaju księgi odmawia już przed otwarciem bazy.
+        (_MODUL_ADAPTERA, "uwaga_zmiany_kpir_wspolnikow"),
         (_MODUL_ADAPTERA, "popraw_oddanie_korekty_vat"),
         (_MODUL_ADAPTERA, "zastosuj_ulge_zle_dlugi_vat"),
         (_MODUL_ADAPTERA, "zdania_harmonogramu_vat"),
