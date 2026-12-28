@@ -14,6 +14,7 @@ from eliczydlo.bledy import BackupError, BazaError
 import os
 import re
 import sqlite3
+import sys
 import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -307,13 +308,14 @@ def zapewnij_baze_nie_zniknela(cfg: Konfiguracja, sciezka_bazy: Path) -> None:
 
     if pliki_kopii:
         najnowszy = pliki_kopii[-1]
+        polecenie_kopiowania = "copy" if sys.platform == "win32" else "cp"
         wskazowka = (
             f"Najnowsza kopia: {najnowszy}\n"
             f"Sprawdź, czy się nadaje:\n"
             f'    python -m eliczydlo --config <config.toml> backup sprawdz --zrzut "{najnowszy}"\n'
             "Jeżeli sprawdzenie wypadnie dobrze, odtworzenie jest RĘCZNE — "
             "program celowo tego nie robi sam (patrz core/backup.py):\n"
-            f'    copy "{najnowszy}" "{sciezka_bazy}"'
+            f'    {polecenie_kopiowania} "{najnowszy}" "{sciezka_bazy}"'
         )
     else:
         wskazowka = (

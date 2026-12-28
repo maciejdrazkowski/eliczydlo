@@ -9564,7 +9564,10 @@ def _polecenie_backup_sprawdz(args: argparse.Namespace) -> int:
     dokładnie ta sytuacja, w której człowiek sięga po kopię), i sam bieg
     `backup sprawdz` może PODNIEŚĆ SCHEMAT bazy roboczej do najnowszej
     migracji. Kopię z uszkodzonej instalacji odtwarza się wtedy przez
-    `--zrzut` na innej maszynie albo ręcznie."""
+    `--zrzut` na innej maszynie albo ręcznie.
+
+    Wyjątek: gdy podano `--zrzut`, a baza robocza nie istnieje, sprawdzenie idzie bez bazy
+    (`uslugi.backup.sprawdz_zrzut_bez_bazy`). Wtedy nie ma połączenia ani wpisu w dzienniku, bo dziennik leży w tej bazie."""
     from pathlib import Path
 
     from eliczydlo.core import backup
@@ -9576,6 +9579,19 @@ def _polecenie_backup_sprawdz(args: argparse.Namespace) -> int:
         if not zrzut.exists():
             print(f"BŁĄD: nie ma pliku {zrzut}")
             return 1
+
+    if zrzut is not None:
+        cfg_zrzutu = core_config.wczytaj(sciezka_config=args.config)
+        if not cfg_zrzutu.sciezka("baza_danych").exists():
+            try:
+                wynik = uslugi_backup.sprawdz_zrzut_bez_bazy(
+                    cfg_zrzutu, zrzut, Path(args.katalog) if args.katalog else None
+                )
+            except BackupError as e:
+                print(f"BŁĄD: {e}")
+                return 1
+            print(wynik.komunikat)
+            return 0 if wynik.udane else 1
 
     cfg, conn = _otworz_baze(args)
     # Bez `--katalog` usługa zakłada katalog sama i kasuje kopię po sprawdzeniu: kopia zawiera dane firmy.

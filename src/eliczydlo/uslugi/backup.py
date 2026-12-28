@@ -700,6 +700,18 @@ def testuj_odtworzenie(
             return _odtworz_i_zapisz(cfg, conn, sciezka_zrzutu, katalog)
 
 
+def sprawdz_zrzut_bez_bazy(
+    cfg: Konfiguracja, zrzut: Path, katalog_probny: Path | None = None
+) -> WynikProbnegoOdtworzenia:
+    """`backup sprawdz --zrzut`, gdy baza robocza nie istnieje: odtwarza zrzut bez połączenia z bazą i bez wpisu
+    w dzienniku, bo dziennik leży w tej bazie. Katalog jak w `testuj_odtworzenie`: jednorazowy i kasowany po
+    sprawdzeniu, chyba że podano `katalog_probny`."""
+    if katalog_probny is not None:
+        return core_backup.probne_odtworzenie(cfg, zrzut, katalog_probny)
+    with _katalog_probny_jednorazowy(cfg) as katalog:
+        return core_backup.probne_odtworzenie(cfg, zrzut, katalog)
+
+
 def _odmowa_wysylki_do_celow(cfg: Konfiguracja) -> BackupError | None:
     """Odmowa wysyłki zrzutu, gdy żaden cel nie jest aktywny. Pusta lista z
     `core.backup.wyslij_do_celow` znaczy „nic nie wysłano”, nie sukces, więc
