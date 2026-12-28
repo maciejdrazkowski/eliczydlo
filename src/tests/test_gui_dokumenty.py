@@ -41,6 +41,7 @@ from eliczydlo.gui.screens import dokumenty as ekran_modul
 from eliczydlo.gui.screens.dokumenty import EkranDokumenty
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import srodki_trwale
+from eliczydlo.uslugi.dokumenty import DokumentPowiazany
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 ROK = 2026
@@ -972,8 +973,8 @@ def test_odwiazanie_po_potwierdzeniu_zdejmuje_powiazanie_i_pisze_dziennik(
         )
 
         _pokaz_i_czekaj(qtbot, ekran)
-        qtbot.waitUntil(lambda: ekran._tabela_powiazane.rowCount() == 1, timeout=5000)
-        assert "Testowy środek trwały" in ekran._tabela_powiazane.item(0, 4).text()
+        qtbot.waitUntil(lambda: ekran._tabela_powiazane.model().rowCount() == 1, timeout=5000)
+        assert "Testowy środek trwały" in ekran._tabela_powiazane.model().index(0, 4).data()
 
         ekran._tabela_powiazane.selectRow(0)
         assert ekran._przycisk_odwiaz.isEnabled()
@@ -984,7 +985,7 @@ def test_odwiazanie_po_potwierdzeniu_zdejmuje_powiazanie_i_pisze_dziennik(
         assert "FZ/2026/0001" in tresc
         assert "Testowy środek trwały" in tresc
 
-        qtbot.waitUntil(lambda: ekran._tabela_powiazane.rowCount() == 0, timeout=5000)
+        qtbot.waitUntil(lambda: ekran._tabela_powiazane.model().rowCount() == 0, timeout=5000)
         qtbot.waitUntil(lambda: ekran._tabela_lezace.rowCount() == 1, timeout=5000)
         assert _wiersz_powiazania(sciezka_bazy) == ()
         assert _liczba_wpisow_dziennika(sciezka_bazy, "dokument_odwiazany") == 1
@@ -1006,14 +1007,14 @@ def test_odpowiedz_nie_nie_zmienia_powiazania(qtbot, tmp_path, pomost_zadan, mon
         )
 
         _pokaz_i_czekaj(qtbot, ekran)
-        qtbot.waitUntil(lambda: ekran._tabela_powiazane.rowCount() == 1, timeout=5000)
+        qtbot.waitUntil(lambda: ekran._tabela_powiazane.model().rowCount() == 1, timeout=5000)
         ekran._tabela_powiazane.selectRow(0)
         powiazany_przed = _wiersz_powiazania(sciezka_bazy)
 
         ekran._odwiaz()
 
         assert ekran._przycisk_pokaz.isEnabled()
-        assert ekran._tabela_powiazane.rowCount() == 1
+        assert ekran._tabela_powiazane.model().rowCount() == 1
         assert _wiersz_powiazania(sciezka_bazy) == powiazany_przed
         assert _liczba_wpisow_dziennika(sciezka_bazy, "dokument_odwiazany") == 0
     finally:
@@ -1050,7 +1051,7 @@ def test_odmowa_odwiazania_pokazuje_komunikat_i_odblokowuje_ekran(
         )
 
         _pokaz_i_czekaj(qtbot, ekran)
-        qtbot.waitUntil(lambda: ekran._tabela_powiazane.rowCount() == 1, timeout=5000)
+        qtbot.waitUntil(lambda: ekran._tabela_powiazane.model().rowCount() == 1, timeout=5000)
         ekran._tabela_powiazane.selectRow(0)
         powiazany_przed = _wiersz_powiazania(sciezka_bazy)
 
@@ -1065,6 +1066,38 @@ def test_odmowa_odwiazania_pokazuje_komunikat_i_odblokowuje_ekran(
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def test_powiazane_nie_buduja_tekstu_komorek_bez_pokazania_okna(qtbot, watek_gotowy, monkeypatch):
+    """Przy tysiącach powiązanych dokumentów pokazanie okresu tylko podstawia wiersze pod model. Tekst komórki, w tym
+    opis encji, liczy się dopiero wtedy, gdy widok rysuje komórkę, więc bez okna `_opis_encji` nie jest wołane."""
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranDokumenty(cfg, watek)
+    qtbot.addWidget(ekran)
+    wywolania: list[DokumentPowiazany] = []
+
+    def opis(dokument: DokumentPowiazany) -> str:
+        wywolania.append(dokument)
+        return "encja"
+
+    monkeypatch.setattr(ekran_modul, "_opis_encji", opis)
+    powiazane = tuple(
+        DokumentPowiazany(
+            dokument_id=i,
+            rodzaj="faktura_zakupu",
+            numer=f"FZ/{i}",
+            data="2026-01-10",
+            encja_typ="srodek_trwaly",
+            encja_id=i,
+            encja_nazwa="Środek",
+        )
+        for i in range(1000)
+    )
+
+    ekran._pokaz_powiazane(powiazane)
+
+    assert ekran._tabela_powiazane.model().rowCount() == 1000
+    assert wywolania == []
 
 
 def test_teka_dla_ksiegowej_buduje_zip_przez_adapter_okna(
