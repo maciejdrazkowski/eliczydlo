@@ -1650,10 +1650,10 @@ def test_reczna_suma_poprawka_nadpisuje_wpis(tmp_path: Path):
     okres = _okres(conn, uid, "05 90 00", od=date(2026, 7, 13), podstawa="2465.76")
     _ulga(conn, okres, "maly_zus_plus")
 
-    pierwszy, bez_poprzedniej = skladki_spoleczne.zapisz_skladke_reczna(
+    pierwszy, bez_poprzedniej, _ = skladki_spoleczne.zapisz_skladke_reczna(
         conn, miesiac="2026-07", kwota=Decimal("1234.56")
     )
-    drugi, poprzednia = skladki_spoleczne.zapisz_skladke_reczna(
+    drugi, poprzednia, _ = skladki_spoleczne.zapisz_skladke_reczna(
         conn, miesiac="2026-07", kwota=Decimal("1300.00")
     )
     wiersze = conn.execute("SELECT kwota, typeof(kwota) FROM skladka_reczna_miesiaca").fetchall()

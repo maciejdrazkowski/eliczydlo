@@ -387,6 +387,10 @@ def zapisz_okres(
             + ", ".join(SKLADKI) + ".", kod="podatki.okres_ubezpieczenia"
         )
 
+    if conn.execute("SELECT 1 FROM ubezpieczony WHERE id = ?", (ubezpieczony_id,)).fetchone() is None:
+        raise NieprawidloweDaneError(
+            f"Nie ma osoby o numerze {ubezpieczony_id} w kartotece.", kod="podatki.okres_ubezpieczenia"
+        )
     podstawa_baza = _zweryfikuj_podstawe_deklarowana(podstawa_deklarowana)
     with transakcja(conn):
         try:

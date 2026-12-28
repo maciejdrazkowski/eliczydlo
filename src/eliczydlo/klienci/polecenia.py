@@ -3946,6 +3946,7 @@ def zapisz_wydruk_zaliczki(
         od_dzialalnosci=cfg.data_rozpoczecia,
         nip_firmy=cfg.firma_nip,
         koniec_dzialalnosci=kpir_zamkniecie_roku.koniec_dzialalnosci(conn, cfg.data_zakonczenia),
+        dzisiaj=date.today(),
     )
     rok = int(miesiac[:4])
     katalog = cfg.sciezka("biezace") / str(rok) / "deklaracje"
@@ -6028,6 +6029,7 @@ def zakoncz_wspolnika_spolki(
     kontekst: Kontekst,
     wspolnik_id: int,
     obowiazuje_do: str,
+    bez_konca: bool = False,
 ) -> uslugi_spolka.Wspolnik:
     """Zakończenie udziału wspólnika: ta sama usługa co `spolka wspolnik zakoncz`."""
     return uslugi_spolka.zakoncz_wspolnika_z_napisu(
@@ -6036,6 +6038,7 @@ def zakoncz_wspolnika_spolki(
         kontekst=kontekst,
         wspolnik_id=wspolnik_id,
         obowiazuje_do=obowiazuje_do,
+        bez_konca=bez_konca,
     )
 
 

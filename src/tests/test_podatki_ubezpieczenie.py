@@ -1618,11 +1618,14 @@ def test_popraw_podstawe_etatu_za_rozliczony_miesiac_wymaga_potwierdzenia(tmp_pa
     )
 
     with pytest.raises(NieprawidloweDaneError) as blad:
-        ub.popraw_podstawe_etatu(conn, okno_id=wynik.id, kwota=Decimal("5000.00"))
+        ub.popraw_podstawe_etatu(conn, okno_id=wynik.id, miesiac_od="2026-01", miesiac_do=None, kwota=Decimal("5000.00"))
     assert blad.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
     assert [w.kwota for w in ub.lista_podstaw_etatu(conn, uid)] == [Decimal("4950.00")]
 
-    ub.popraw_podstawe_etatu(conn, okno_id=wynik.id, kwota=Decimal("5000.00"), potwierdzam_korekte_dra=True)
+    ub.popraw_podstawe_etatu(
+        conn, okno_id=wynik.id, miesiac_od="2026-01", miesiac_do=None,
+        kwota=Decimal("5000.00"), potwierdzam_korekte_dra=True,
+    )
     assert [w.kwota for w in ub.lista_podstaw_etatu(conn, uid)] == [Decimal("5000.00")]
 
 
@@ -1760,3 +1763,15 @@ def test_usun_podstawe_etatu_przywraca_pelne_skladki_za_wrzesien(tmp_path, conn)
     assert (wynik.emerytalne, wynik.rentowe, wynik.chorobowe, wynik.wypadkowe) == (
         Decimal("1103.27"), Decimal("452.16"), Decimal("138.47"), Decimal("94.39"),
     )
+
+
+def test_okres_dla_nieistniejacej_osoby_odmawia_czytelnie(conn):
+    """Zły numer osoby przy okresie ubezpieczenia daje odmowę z komunikatem, a nie błąd klucza obcego z bazy.
+
+    Ręcznie: w kartotece nie ma osoby 999, więc `zapisz_okres` odmawia przed zapisem i tabela zostaje pusta.
+    Stary kod wpisuje wiersz do `okres_ubezpieczenia`, baza podnosi `sqlite3.IntegrityError`, więc asercja
+    na `NieprawidloweDaneError` pada na nim."""
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _okres(conn, 999)
+    assert blad.value.kod == "podatki.okres_ubezpieczenia"
+    assert conn.execute("SELECT COUNT(*) FROM okres_ubezpieczenia").fetchone()[0] == 0
