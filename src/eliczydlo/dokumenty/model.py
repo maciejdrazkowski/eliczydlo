@@ -57,10 +57,6 @@ class Dokument:
     encja_id: int | None
     dodano_ts: str
 
-    @property
-    def zaksiegowany(self) -> bool:
-        return self.encja_typ is not None
-
 
 _KOLUMNY = """
     id, rodzaj, numer_dokumentu, nr_ksef, kontrahent_nip, data_dokumentu,

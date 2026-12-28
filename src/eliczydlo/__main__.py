@@ -9141,16 +9141,17 @@ def _polecenie_dokumenty_wersje(args: argparse.Namespace) -> int:
     _, conn = _otworz_baze(args)
     try:
         lancuch = uslugi_dokumenty.historia_wersji(conn, args.id)
+        zapisane = [uslugi_dokumenty.zapisany_w_ksiegach(conn, d) for d in lancuch]
     finally:
         conn.close()
 
     if not lancuch:
         print(f"Nie ma dokumentu #{args.id}.")
         return 1
-    for d in lancuch:
+    for d, zapisany in zip(lancuch, zapisane):
         stan = (
             f"zaksięgowany jako {d.encja_typ} #{d.encja_id}"
-            if d.zaksiegowany
+            if zapisany
             else "niezaksięgowany"
         )
         print(f"  wersja {d.wersja}: #{d.id} {d.sciezka} ({stan})")

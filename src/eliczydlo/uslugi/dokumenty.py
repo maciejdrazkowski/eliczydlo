@@ -74,15 +74,17 @@ class WynikRejestracji:
     ostrzezenia: tuple[str, ...]
 
 
-def _opis(dokument: Dokument) -> str:
+def _opis(conn: sqlite3.Connection, dokument: Dokument) -> str:
     czesci = [f"#{dokument.id}", dokument.rodzaj]
     if dokument.numer_dokumentu:
         czesci.append(dokument.numer_dokumentu)
     if dokument.nr_ksef:
         czesci.append(f"KSeF {dokument.nr_ksef}")
     czesci.append(f"dodany {dokument.dodano_ts[:10]}")
-    if dokument.zaksiegowany:
+    if zapisany_w_ksiegach(conn, dokument):
         czesci.append(f"zaksięgowany jako {dokument.encja_typ} #{dokument.encja_id}")
+    elif dokument.encja_typ is not None:
+        czesci.append(f"powiązany z {dokument.encja_typ} #{dokument.encja_id}, NIEZAKSIĘGOWANY")
     else:
         czesci.append("NIEZAKSIĘGOWANY")
     return ", ".join(czesci)
@@ -164,14 +166,14 @@ def zarejestruj_plik(
         if istniejacy is not None:
             raise DuplikatDokumentuError(
                 "Ten sam plik (co do bajtu) już jest w rejestrze: "
-                f"{_opis(istniejacy)}.",
+                f"{_opis(conn, istniejacy)}.",
                 istniejacy,)
         if nr_ksef:
             po_numerze = model.po_nr_ksef(conn, nr_ksef)
             if po_numerze is not None:
                 raise DuplikatDokumentuError(
                     f"Dokument o numerze KSeF {nr_ksef} już jest w rejestrze: "
-                    f"{_opis(po_numerze)}.",
+                    f"{_opis(conn, po_numerze)}.",
                     po_numerze,)
 
         kandydaci = [
@@ -181,7 +183,7 @@ def zarejestruj_plik(
         ]
         ostrzezenia = tuple(
             "MOŻLIWY DUPLIKAT: ten sam numer od tego samego kontrahenta — "
-            f"{_opis(d)}. Sprawdź, zanim zaksięgujesz drugi raz."
+            f"{_opis(conn, d)}. Sprawdź, zanim zaksięgujesz drugi raz."
             for d in kandydaci
         )
 
@@ -269,7 +271,7 @@ def zarejestruj_kopie(
         if istniejacy is not None:
             komunikat = (
                 "Ten sam plik (co do bajtu) już jest w rejestrze: "
-                f"{_opis(istniejacy)}."
+                f"{_opis(conn, istniejacy)}."
             )
             if not Path(istniejacy.sciezka).is_file():
                 komunikat += (
@@ -893,7 +895,7 @@ def ustaw_date(
         dokument = model.po_id(conn, dokument_id)
         if dokument is None:
             raise ValueError(f"Nie ma dokumentu #{dokument_id} w rejestrze.")
-        if dokument.zaksiegowany:
+        if zapisany_w_ksiegach(conn, dokument):
             raise DokumentyError(
                 f"Dokument #{dokument_id} jest już zaksięgowany jako "
                 f"{dokument.encja_typ} #{dokument.encja_id} — jego data jest "
