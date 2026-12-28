@@ -26,7 +26,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote, kwota_groszy, parsuj_kwote
 from eliczydlo.gui import polecenia
-from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy, potwierdz_nieodwracalne
 from eliczydlo.gui.pliki_zdalne import PrzyciskPlikuSerwera, opis_pliku
 from eliczydlo.gui.powloka import NakladkaZajetosci, naglowek_ekranu
 from eliczydlo.gui.uklady import PoleWyboruZawijane, napis_zawijany, uklad_przewijany
@@ -109,7 +109,7 @@ class EkranEstonski(QWidget):
         self._zaliczki.addItem("— bez wyboru (tylko start działalności) —", userData="")
         for kod, nazwa in (("miesieczna", "zaliczki miesięczne"), ("kwartalna", "zaliczki kwartalne")):
             self._zaliczki.addItem(nazwa, userData=kod)
-        self._przycisk_zaw = QPushButton("Złóż zawiadomienie ZAW-RD")
+        self._przycisk_zaw = QPushButton("Zapisz złożone ZAW-RD")
         # Bez domyślnego wyboru: pusta pozycja to brak stawki, a usługa odmawia z nazwą pola.
         self._status_roku = QComboBox()
         self._status_roku.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
@@ -285,6 +285,18 @@ class EkranEstonski(QWidget):
             # Zapisanego zawiadomienia nie da się zmienić, więc stawki nie wybiera program.
             pokaz_blad_domenowy(self, NieprawidloweDaneError("Wybierz stawkę do zawiadomienia ZAW-RD."))
             return
+        # Program niczego nie wysyła do urzędu: zapisuje tylko, że zawiadomienie już złożono, i wpisu nie da się cofnąć.
+        if not potwierdz_nieodwracalne(
+            self,
+            f"Zapisać złożone ZAW-RD za okres od {okres_od.isoformat()}?",
+            podtytul="Program nie wysyła zawiadomienia do urzędu. Zapisuje tylko, że już złożono.",
+            skutki=(
+                f"Okres od {okres_od.isoformat()}, data złożenia {zlozenie.isoformat()}, "
+                f"stawka: {podatki_estonski.ETYKIETY_STATUSU[self._stawka.currentData()]}. "
+                "Wpisu nie da się cofnąć."
+            ),
+        ):
+            return
         self._zaslona.pokaz("Zapisywanie zawiadomienia…")
         self._kontekst.wyslij(
             self._watek, _POL_ZAW, polecenia.zloz_zawiadomienie_estonski,
@@ -356,6 +368,10 @@ class EkranEstonski(QWidget):
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
+        if id_polecenia == _POL_OSW:
+            # Odpowiedzi nie zamykają nakładki: zestawienie może jeszcze czytać.
+            self._pokaz_odpowiedzi(wynik)  # type: ignore[arg-type]
+            return
         self._zaslona.ukryj()
         if id_polecenia == _POL_STAN:
             self._pokaz_stan(wynik)
@@ -368,10 +384,6 @@ class EkranEstonski(QWidget):
             self._otworz_plik.ustaw_plik(wynik.sciezka)  # type: ignore[attr-defined]
         if id_polecenia in _ZAPISY:
             # Ostrzeżenia dotyczą pozycji dopisanej przed tym zapisem. Po kolejnym zapisie (usunięciu, wpłacie,
-        if id_polecenia == _POL_OSW:
-            # Odpowiedzi nie zamykają nakładki: zestawienie może jeszcze czytać.
-            self._pokaz_odpowiedzi(wynik)  # type: ignore[arg-type]
-            return
             # cofnięciu, CIT-8E) już nie opisują listy, więc znikają. Dodanie nowej pozycji je zastępuje.
             if id_polecenia != _POL_PODSTAWA:
                 self._ostrzezenia = ()
@@ -402,6 +414,11 @@ class EkranEstonski(QWidget):
             podstawa_id=pozycja, opis=f"Usunięcie pozycji ryczałtu {pozycja}",
         )
 
+    def _pokaz_odpowiedzi(self, odpowiedzi: dict[str, bool]) -> None:
+        # Brak odpowiedzi na warunek to pole niezaznaczone, tak jak „nie” w zapisie.
+        for kod, pole in self._warunki.items():
+            pole.setChecked(bool(odpowiedzi.get(kod, False)))
+
     def _pokaz_stan(self, zestawienie) -> None:
         linie: list[str] = []
         if not zestawienie.zawiadomienia:
@@ -414,11 +431,6 @@ class EkranEstonski(QWidget):
         else:
             linie.append(
                 f"Stawka za {zestawienie.rok} r.: {podatki_estonski.ETYKIETY_STATUSU[zestawienie.status_stawki]}."
-    def _pokaz_odpowiedzi(self, odpowiedzi: dict[str, bool]) -> None:
-        # Brak odpowiedzi na warunek to pole niezaznaczone, tak jak „nie” w zapisie.
-        for kod, pole in self._warunki.items():
-            pole.setChecked(bool(odpowiedzi.get(kod, False)))
-
             )
         for z in zestawienie.zawiadomienia:
             linie.append(f"ZAW-RD od {z.okres_od.isoformat()}: złożone {z.data_zlozenia.isoformat()}.")
@@ -442,6 +454,9 @@ class EkranEstonski(QWidget):
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
+        if id_polecenia == _POL_OSW:
+            # Po odmowie odczytu następne wejście w pole daty ma spróbować ponownie.
+            self._wczytane_od = None
         self._zaslona.ukryj()
         if getattr(wyjatek, "kod", None) == "podatki.cit8e_plik_istnieje":
             odpowiedz = QMessageBox.question(
@@ -454,20 +469,17 @@ class EkranEstonski(QWidget):
 
     def _zmieniono_rok(self, _wartosc: int) -> None:
         # Ostrzeżenie pozycji z innego roku zysku nie dotyczy zestawienia, które właśnie się pokazuje.
-        if id_polecenia == _POL_OSW:
-            # Po odmowie odczytu następne wejście w pole daty ma spróbować ponownie.
-            self._wczytane_od = None
         self._ostrzezenia = ()
-        self.odswiez_stan()
-
-    def _podmiot_zmieniony(self, entity_id: str) -> None:
-        self._ostrzezenia = ()
-        self._wynik.setPlainText("")
-        for pole in self._warunki.values():
-            pole.setChecked(False)
-        self._zaslona.ukryj()
         # Daty „od” idą za rokiem: warunki i ZAW-RD zawsze zaczynają się od 1 stycznia wybranego roku.
         poczatek = f"{self._rok.value()}-01-01"
         self._od_warunki.setText(poczatek)
         self._od_zaw.setText(poczatek)
+        self.odswiez_stan()
+
+    def _podmiot_zmieniony(self, entity_id: str) -> None:
+        self._ostrzezenia = ()
         self._wczytane_od = None
+        self._wynik.setPlainText("")
+        for pole in self._warunki.values():
+            pole.setChecked(False)
+        self._zaslona.ukryj()

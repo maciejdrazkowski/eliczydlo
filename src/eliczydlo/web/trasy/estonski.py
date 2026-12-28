@@ -19,7 +19,7 @@ from eliczydlo.core.kwoty import kwota_groszy, parsuj_kwote
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import estonski as podatki_estonski
 from eliczydlo.web import formaty, operacje
-from eliczydlo.web.akcje import Wynik, plik_po_operacji, uruchom
+from eliczydlo.web.akcje import Wynik, plik_po_operacji, potwierdz, uruchom
 from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, strona_ekranu
 
 router = APIRouter()
@@ -139,9 +139,12 @@ def zawiadomienie(
     data_zlozenia: str = Form(""),
     stawka: str = Form(""),
     zaliczki: str = Form(""),
+    potwierdzenie: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> Wynik:
         okres_od = _data(od, "od")
+        # ZAW-RD to fakt już złożony w urzędzie, a wpisu nie da się cofnąć: zapis idzie dopiero po frazie z okresem.
+        potwierdz(potwierdzenie, f"ZAPISZ ZŁOŻONE ZAW-RD OD {okres_od.isoformat()}")
         zaw = polecenia.zloz_zawiadomienie_estonski(
             kon.cfg, kon.conn, kontekst=kon.kontekst("strona: estoński, ZAW-RD"),
             okres_od=okres_od, data_zlozenia=_data(data_zlozenia, "data złożenia"),
