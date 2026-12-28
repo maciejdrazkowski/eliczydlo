@@ -635,6 +635,9 @@ MAPA: dict[str, Wpis] = {
 #: Funkcje, które heurystyka nie wykrywa, a mutują (powód obowiązkowy).
 #: Heurystyka łapie zapisy plików i transakcje do dwóch poziomów w głąb.
 DODATKOWE_MUTUJACE: dict[str, str] = {
+    # Eksport rejestru VAT zapisuje plik przez `core.pliki.zapisz_atomowo` (plik tymczasowy i `os.replace`);
+    # heurystyka zna tylko `open("w")` i `write_bytes`, a zapis atomowy leży za dwoma poziomami wywołań.
+    "eksportuj_rejestr_vat": "zapis pliku rejestru VAT przez `core.pliki.zapisz_atomowo`, którego heurystyka nie widzi",
     # Zapis pliku zgłoszenia idzie przez `zgloszenie_zus` -> `zgloszenie_do_ubezpieczen` -> `_zapisz_zgloszenie`;
     # heurystyka sięga dwóch poziomów w głąb, a zapis pliku jest na trzecim.
     "zapisz_zgloszenie_zus": "zapis pliku KEDU w dane/eksport przez usługę zgloszenie_zus",
