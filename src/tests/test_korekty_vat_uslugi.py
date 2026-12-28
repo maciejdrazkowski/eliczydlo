@@ -1233,15 +1233,16 @@ def test_pojazd_zmiana_na_pelne_bez_podstawy_to_odmowa_bez_wpisu(conn):
 
 
 def test_pojazd_z_wydatkiem_pelnym_ma_termin_z_wydatku_zmiana_go_nie_dokleja(conn, monkeypatch):
-    # Pojazd 100 % z ewidencją, wydatek 10.03.2026: termin VAT-26 to 25.04.2026 (dzień po pierwszym wydatku, art. 86a
-    # ust. 12). Zmiana na pełne z ewidencją z datą złożenia VAT-26 w wierszu zmiany nie dokleja drugiego terminu:
-    # dla pojazdu jest jeden termin, wcześniejszy. Zegar na 20.04.2026: termin z wydatku jeszcze nie minął.
+    # Pojazd 100 % z ewidencją, wydatek 10.03.2026: termin VAT-26 to 25.04.2026, a że to sobota, poniedziałek 27.04.2026
+    # (art. 86a ust. 12 i art. 115 OP). Zmiana na pełne z ewidencją 15.04.2026 z datą złożenia VAT-26 w wierszu zmiany
+    # nie dokleja drugiego terminu: dla pojazdu jest jeden termin, wcześniejszy. Zegar na 20.04.2026: zmiana i złożenie
+    # są już w przeszłości, a termin z wydatku jeszcze nie minął.
     _przypnij_zegar(monkeypatch, date(2026, 4, 20))
     oznacz_profil_vat(conn, obowiazuje_od=date(2025, 1, 1))
     faktura = _pojazd_z_wydatkiem(conn, nr_ksef="9999999999-20260310-ABCDEF000301-A1", data="2026-03-10")
     _zmien(
-        conn, faktura, data_zmiany=date(2026, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja",
-        data_zlozenia_vat26=date(2026, 6, 15),
+        conn, faktura, data_zmiany=date(2026, 4, 15), prawo="pelne", podstawa_pelnego="ewidencja",
+        data_zlozenia_vat26=date(2026, 4, 15),
     )
 
     (termin,) = korekty_vat.terminy_vat26(conn)
