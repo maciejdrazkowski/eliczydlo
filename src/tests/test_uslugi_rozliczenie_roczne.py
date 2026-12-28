@@ -45,7 +45,7 @@ from tests.conftest import (
     zasiej_zbieg_tytulow,
 )
 from tests.test_uslugi_rozliczenie import zaksiegowana_faktura_zakupu
-from tests.test_uslugi_ryczalt import _dodaj
+from tests.test_uslugi_ryczalt import _dodaj, _zbuduj_baze
 
 ROK = 2026
 #: Rok bez modułu stawek (`podatki/stawki_2026.py` i `stawki_2027.py`
@@ -630,6 +630,32 @@ def test_zaplacone_zaliczki_liczy_po_okresie_a_nie_po_dacie_wplaty(conn):
     pozycja = uslugi_podatki._pozycja_zaplacone_zaliczki(conn, ROK)
 
     assert "jest 1 wpłat zaliczki PIT za okresy roku 2026, razem 7000,00 zł." in pozycja.powod
+
+
+def test_rok_na_ryczalcie_pokazuje_przychod_i_wplate_zaliczki(tmp_path):
+    """Rok na ryczałcie bez KPiR: przychód z ewidencji ryczałtu (10 000 zł pkt 2b w marcu 2026) wchodzi do przychodów,
+    a zaliczka 500 zł wpłacona za marzec wchodzi do pozycji zaliczek jako zaliczka ryczałtu. KPiR nie ma miesięcy,
+    więc koszty i dochód są puste i ekran pokazuje kreskę."""
+    cfg, conn = _zbuduj_baze(tmp_path, data_rozpoczecia=date(2026, 1, 1))
+    try:
+        _dodaj(cfg, conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU,
+            data_wplaty=date(2026, 4, 20),
+            okres="2026-03",
+            kwota=Decimal("500"),
+        )
+
+        dane = uslugi_podatki.dane_rozliczenia_rocznego(cfg, conn, ROK, dzis=date(2027, 2, 1))
+    finally:
+        conn.close()
+
+    pozycja = next(p for p in dane.pozycje if p.nazwa == uslugi_podatki.POZYCJA_ZAPLACONE_ZALICZKI)
+    assert dane.przychody == "10000,00 zł"
+    assert dane.koszty == ""
+    assert dane.dochod == ""
+    assert "jest 1 wpłat zaliczki ryczałtu za okresy roku 2026, razem 500,00 zł." in pozycja.powod
 
 
 def test_krok_6_grudzien_liczy_wplaty_zrobione_w_styczniu(tmp_path, conn):
