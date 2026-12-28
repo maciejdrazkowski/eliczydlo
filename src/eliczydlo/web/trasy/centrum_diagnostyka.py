@@ -22,6 +22,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
+from eliczydlo.uslugi import eksport as uslugi_eksport
 from eliczydlo.uslugi.diagnostyka import certyfikat_waznosc_tekst
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import uruchom
@@ -134,9 +135,7 @@ def zapisz_zalegle_pliki(request: Request, token_operacji: str = Form("")) -> Re
         zapisane, bledy = polecenia.ponow_zalegle_pliki(
             kon.cfg, kon.conn, kontekst=kon.kontekst("strona: zaległe pliki")
         )
-        linie = [f"Zapisano: {sciezka}." for sciezka in zapisane] or ["Nie ma plików czekających na zapis."]
-        linie += [f"Nie udało się zapisać: {blad}" for blad in bledy]
-        return linie
+        return uslugi_eksport.wiersze_wyniku_zapisu(zapisane, bledy)
 
     # Bez zwolnienia tokenu: zapis pliku z kolejki jest zatwierdzony na dysku, a poprawionego wysłania nie ma.
     # Token odnawia się po każdej odpowiedzi bez `blad` (także z błędami zapisu w `linie`), więc drugie kliknięcie

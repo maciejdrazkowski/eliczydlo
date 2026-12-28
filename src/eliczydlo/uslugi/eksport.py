@@ -43,6 +43,13 @@ def zalegle_pliki(conn: sqlite3.Connection) -> list[Path]:
     return [Path(wiersz[0]) for wiersz in conn.execute("SELECT sciezka FROM plik_oczekujacy ORDER BY id").fetchall()]
 
 
+def wiersze_wyniku_zapisu(zapisane: Sequence[object], bledy: Sequence[object]) -> list[str]:
+    """Linie wyniku „Zaległe pliki” dla okna i strony. Zdanie o pustej kolejce tylko przy pustych obu listach."""
+    if not zapisane and not bledy:
+        return ["Nie ma plików czekających na zapis."]
+    return [f"Zapisano: {sciezka}." for sciezka in zapisane] + [f"Nie udało się zapisać: {blad}" for blad in bledy]
+
+
 def ponow_oczekujace_plikow(
     conn: sqlite3.Connection,
 ) -> tuple[list[Path], list[plik_wyniku.PlikWynikuError]]:

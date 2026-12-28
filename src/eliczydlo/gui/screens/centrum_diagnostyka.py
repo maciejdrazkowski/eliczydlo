@@ -62,6 +62,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi import eksport as uslugi_eksport
 from eliczydlo.uslugi.diagnostyka import StanSystemu, certyfikat_waznosc_tekst
 
 _POL_STAN = "centrum_diagnostyka_stan"
@@ -282,8 +283,7 @@ class EkranCentrumDiagnostyka(QWidget):
                 self._wynik_zalegle.setText("Nie udało się odczytać wyniku zapisu zaległych plików.")
                 return
             zapisane, bledy = wynik
-            linie = [f"Zapisano: {sciezka}." for sciezka in zapisane] or ["Nie ma plików czekających na zapis."]
-            linie += [f"Nie udało się zapisać: {blad}" for blad in bledy]
+            linie = uslugi_eksport.wiersze_wyniku_zapisu(zapisane, bledy)
             self._wynik_zalegle.setText("\n".join(linie))
 
     def _pokaz_stan(self, stan: StanSystemu) -> None:
