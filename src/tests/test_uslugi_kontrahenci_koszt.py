@@ -1489,6 +1489,9 @@ def test_brak_sprawdzenia_na_dzien_zlecenia_nie_wyklucza_i_nie_ostrzega(conn):
     )
     assert "2026-12-22" in wynik.tekst
     assert "art. 117ba" in wynik.tekst
+    # Art. 117ba § 1 OP: solidarnie z dostawcą odpowiada nabywca (użytkownik), a nie dostawca.
+    assert "odpowiadasz jako nabywca solidarnie z dostawcą" in wynik.tekst
+    assert "dostawca odpowiada solidarnie" not in wynik.tekst
     assert "24600,00 zł" in wynik.tekst
     assert "Koszt nie wymaga korekty" not in wynik.tekst
 
