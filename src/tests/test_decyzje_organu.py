@@ -1042,6 +1042,84 @@ def test_decyzja_cit_nie_rozbija_zaleglosci_z_okresem_rocznym(conn, kontekst):
     ]
 
 
+def test_decyzja_za_miesiac_zdejmuje_transze_tego_miesiaca_a_nie_najstarsze(conn, kontekst):
+    """Zaliczka CIT za 2027 w trzech transzach po 5 000 zł: styczeń (termin 22.02.2027), luty (22.03.2027),
+    marzec (20.04.2027). Decyzja za marzec obejmuje 5 000 zł. Ta kwota schodzi z transzy marca, a transze stycznia
+    i lutego zostają ze swoimi terminami, więc odsetki od nich liczą się od 22.02 i 22.03.
+
+    Stary kod zdejmował najstarsze transze, czyli styczeń. Zostałyby terminy 22.03 i 20.04, a odsetki od 22.02 by znikły.
+    Oczekiwane: zostają transze z terminami 22.02.2027 i 22.03.2027, po 5 000 zł każda.
+    """
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31)
+    )
+    decyzje_organu.dodaj(
+        _CFG,
+        conn,
+        kontekst=kontekst,
+        zobowiazanie="zaliczka-cit",
+        okres="2027-03",
+        rodzaj="podatek",
+        data_decyzji="2027-04-21",
+        doreczono=None,
+        kwota="5000",
+        raty=[("2027-05-20", "5000")],
+    )
+    zaliczka = Zaleglosc(
+        obowiazek="Zaliczka CIT",
+        czego_brak="wpłata",
+        okres="2027-01",
+        termin=date(2027, 2, 22),
+        termin_ustawowy=date(2027, 2, 22),
+        dni_po_terminie=0,
+        brakuje=Decimal("15000"),
+        zdanie="Zaliczka CIT za 2027-01.",
+        naprawa="",
+        transze=(
+            (date(2027, 2, 22), Decimal("5000")),
+            (date(2027, 3, 22), Decimal("5000")),
+            (date(2027, 4, 20), Decimal("5000")),
+        ),
+    )
+    (reszta,) = [
+        p for p in uslugi_zaleglosci._przez_decyzje_organu(conn, [zaliczka], date(2027, 6, 1)) if p.obowiazek == "Zaliczka CIT"
+    ]
+    assert reszta.brakuje == Decimal("10000")
+    assert reszta.transze == ((date(2027, 2, 22), Decimal("5000")), (date(2027, 3, 22), Decimal("5000")))
+
+
+def test_pozycja_raty_cit_liczy_odsetki_do_dnia_cit8(conn, kontekst):
+    """Niezapłacona rata 5 000 zł na zaliczkę CIT za 2027-03 (termin 20.04.2027, decyzja z 21.04.2027). Dziś 1.07.2028,
+    CIT-8 za 2027 nie złożony, więc odsetki kończą się w dniu terminu CIT-8: 31.03.2028 (art. 53a OP).
+
+    Liczba: od 20.04.2027 do 31.03.2028 jest 346 dni. 5 000 × 10,5 % × 346 / 365 = 497,67 zł, czyli 498 zł. Stary kod
+    nie ustawiał `odsetki_do` dla rat, więc liczył do dziś: 5 000 × 10,5 % × 438 / 365 = 630 zł.
+    Oczekiwane: odsetki 498 zł.
+    """
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31)
+    )
+    decyzje_organu.dodaj(
+        _CFG,
+        conn,
+        kontekst=kontekst,
+        zobowiazanie="zaliczka-cit",
+        okres="2027-03",
+        rodzaj="podatek",
+        data_decyzji="2027-04-21",
+        doreczono=None,
+        kwota="5000",
+        raty=[("2027-05-20", "5000")],
+    )
+    dzisiaj = date(2028, 7, 1)
+
+    raty = [
+        p for p in uslugi_zaleglosci._pozycje_rat(decyzje_organu.lista(conn)[0], dzisiaj) if p.obowiazek == "Zaliczka CIT"
+    ]
+
+    assert [(p.termin, p.odsetki) for p in raty] == [(date(2027, 4, 20), Decimal("498"))]
+
+
 def test_zaliczka_cit_dopasowuje_sie_po_okresie_obrotowym_a_nie_roku(conn, kontekst):
     """Okres obrotowy 1.07.2026–30.06.2027. Zaliczka CIT za 2026-10 i decyzja za 2027-03 leżą w tym samym okresie,
     więc decyzja obejmuje część pozycji tak jak przy roku kalendarzowym. Porównanie roku dałoby brak dopasowania
