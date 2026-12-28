@@ -10,6 +10,8 @@ from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
 
+import pytest
+
 from eliczydlo.podatki import rejestr_regul as rr
 from eliczydlo.uslugi import zaleglosci as uz
 from eliczydlo.uslugi.sytuacje import wykrywacze as sy_wykrywacze
@@ -692,21 +694,6 @@ def test_tekst_karty_bez_dopisku_nie_dostaje_nawiasu():
     assert sl.wstaw("Kwota: {kwota}.", wyniki, {}) == "Kwota: 24 030,00 zł."
 
 
-def test_podwyzszona_stawka_ujawnione_przez_organ_nie_ma_progu_i_nie_pyta_o_naleznosc():
-    # Art. 56b pkt 1 Ordynacji: zaniżenie ujawnione przez organ w kontroli albo postępowaniu. Progu nie ma.
-    # Rachunek: 3 000 zł × 10,5 % × 1,5 × 26 dni (26.11–21.12.2026) / 365 = 33,66 zł, zaokr. do zł: 34 zł.
-    # Próg podatku 8,70 zł (3 × 2,90 zł) jest przekroczony, więc odsetki są podane. Należność nie jest potrzebna.
-    zaleglosc = _zaleglosc_z_transza(date(2026, 11, 25), kwota=Decimal("3000"))
-    trafienie = _sprawa_z_zaleglosci(zaleglosc, kwota=Decimal("3000"), termin=date(2026, 11, 25))
-
-    wynik = sl.LICZYDLA["podwyzszona_stawka"](
-        _stan_na(date(2026, 12, 21)), trafienie, {}, {"przypadek": "ujawnione_przez_organ"}, {}
-    )
-
-    assert wynik.kwota == Decimal("34")
-    assert wynik.powod == ""
-
-
 def test_podwyzszona_stawka_niezlozona_deklaracja_nie_ma_progu_i_nie_pyta_o_naleznosc():
     # Art. 56b pkt 3 Ordynacji: deklaracja niezłożona i brak zapłaty. Progu nie ma, tak jak przy pkt 1.
     # Ta sama kwota co wyżej: 3 000 zł × 10,5 % × 1,5 × 26 / 365 = 33,66 zł → 34 zł.
@@ -753,19 +740,6 @@ def test_podwyzszona_stawka_bez_przypadku_to_nie_wiadomo_z_powodem():
 
     assert wynik.kwota is None
     assert "art. 56b" in wynik.powod
-
-
-def test_podwyzszona_stawka_spolka_ujawnione_przez_organ_ma_dopisek_o_art_56ba():
-    # Art. 56ba: przy dodatkowym zobowiązaniu z art. 112b odsetek 150 % się nie stosuje, także przy pkt 1 (bez progu).
-    zaleglosc = _zaleglosc_z_transza(date(2026, 11, 25), kwota=Decimal("3000"))
-    trafienie = _sprawa_z_zaleglosci(zaleglosc, kwota=Decimal("3000"), termin=date(2026, 11, 25))
-
-    wynik = sl.LICZYDLA["podwyzszona_stawka"](
-        _stan_na(date(2026, 12, 21), forma="sp_zoo"), trafienie, {}, {"przypadek": "ujawnione_przez_organ"}, {}
-    )
-
-    assert wynik.kwota == Decimal("34")
-    assert wynik.dopisek == "Odsetek 150% nie stosuje się, gdy urząd ustala dodatkowe zobowiązanie VAT."
 
 
 def test_napis_kwoty_ma_odstep_miedzy_tysiacami_a_bez_niego_dla_mniejszych():
@@ -839,4 +813,120 @@ def test_podwyzszona_stawka_korekta_bez_kwoty_sprawy_to_nie_wiadomo_z_powodem():
 
     assert wynik.kwota is None
     assert wynik.powod == "Kwoty tej sytuacji program jeszcze nie zna."
+
+
+def test_podwyzszona_stawka_ujawnione_ponizej_progu_to_nie_wiadomo():
+    """Art. 56b pkt 1 (zaniżenie ujawnione przez organ). Należność 90 000 zł, zaniżenie 3 000 zł, termin 25.11.2026,
+    dzień progu 26.11.2026 (rok 2026). Próg 25 %: 22 500 zł, zaniżenie 3 000 zł go nie przekracza. Próg 5 × 4 806 zł =
+    24 030 zł, też nie. Poniżej progu wynik nieznany, bez kwoty 150 %. Odsetki podstawowe, bez mnożnika, z liczenia
+    `odsetki`: 3 000 × 10,5 % × 26 / 365 = 22,44 zł, zaokr. do zł: 22,00 zł."""
+    zaleglosc = _zaleglosc_z_transza(date(2026, 11, 25), kwota=Decimal("3000"))
+    trafienie = _sprawa_z_zaleglosci(zaleglosc, kwota=Decimal("3000"), termin=date(2026, 11, 25))
+
+    wynik = sl.LICZYDLA["podwyzszona_stawka"](
+        _stan_na(date(2026, 12, 21)),
+        trafienie,
+        {"naleznosc": "90000"},
+        {"naleznosc_z": "naleznosc", "przypadek": "ujawnione_przez_organ", "odsetki_podstawowe": "odsetki"},
+        {"odsetki": sl.Wynik(Decimal("22"), None, None, "")},
+    )
+
+    assert wynik.kwota is None
+    assert wynik.dopisek == sl.NIE_WIADOMO
+    assert "Nie wiadomo, czy odsetki wynoszą 150 %" in wynik.powod
+    assert "22\u00a0500,00 zł" in wynik.powod
+    assert "24\u00a0030,00 zł" in wynik.powod
+    assert "Odsetki podstawowe, bez mnożnika: 22,00 zł." in wynik.powod
+
+
+def test_podwyzszona_stawka_ujawnione_bez_odsetek_podstawowych_nie_podaje_zdania_o_nich():
+    """Gdy karta nie liczy odsetek podstawowych, odmowa nie mówi o nich ani słowem."""
+    zaleglosc = _zaleglosc_z_transza(date(2026, 11, 25), kwota=Decimal("3000"))
+    trafienie = _sprawa_z_zaleglosci(zaleglosc, kwota=Decimal("3000"), termin=date(2026, 11, 25))
+
+    wynik = sl.LICZYDLA["podwyzszona_stawka"](
+        _stan_na(date(2026, 12, 21)),
+        trafienie,
+        {"naleznosc": "90000"},
+        {"naleznosc_z": "naleznosc", "przypadek": "ujawnione_przez_organ"},
+        {},
+    )
+
+    assert wynik.kwota is None
+    assert "Odsetki podstawowe" not in wynik.powod
+
+
+def test_podwyzszona_stawka_ujawnione_powyzej_progu_liczy_150_procent():
+    """Art. 56b pkt 1, zaniżenie 30 000 zł przy należności 90 000 zł: 30 000 > 22 500 zł i 30 000 > 24 030 zł, oba progi
+    spełnione, więc 150 %. Ręcznie: 30 000 × 10,5 % × 1,5 × 26 / 365 = 336,58 zł, zaokr. do zł: 337 zł."""
+    zaleglosc = _zaleglosc_z_transza(date(2026, 11, 25), kwota=Decimal("30000"))
+    trafienie = _sprawa_z_zaleglosci(zaleglosc, kwota=Decimal("30000"), termin=date(2026, 11, 25))
+
+    wynik = sl.LICZYDLA["podwyzszona_stawka"](
+        _stan_na(date(2026, 12, 21)),
+        trafienie,
+        {"naleznosc": "90000"},
+        {"naleznosc_z": "naleznosc", "przypadek": "ujawnione_przez_organ"},
+        {},
+    )
+
+    assert wynik.kwota == Decimal("337")
+    assert wynik.powod == ""
+
+
+def test_podwyzszona_stawka_ujawnione_spolka_ma_dopisek_o_art_56ba():
+    """Spółka, ujawnione przez organ, ponad progiem: 337 zł (jak wyżej) z dopiskiem o art. 56ba."""
+    zaleglosc = _zaleglosc_z_transza(date(2026, 11, 25), kwota=Decimal("30000"))
+    trafienie = _sprawa_z_zaleglosci(zaleglosc, kwota=Decimal("30000"), termin=date(2026, 11, 25))
+
+    wynik = sl.LICZYDLA["podwyzszona_stawka"](
+        _stan_na(date(2026, 12, 21), forma="sp_zoo"),
+        trafienie,
+        {"naleznosc": "90000"},
+        {"naleznosc_z": "naleznosc", "przypadek": "ujawnione_przez_organ"},
+        {},
+    )
+
+    assert wynik.kwota == Decimal("337")
+    assert wynik.dopisek == "Odsetek 150% nie stosuje się, gdy urząd ustala dodatkowe zobowiązanie VAT."
+
+
+@pytest.mark.parametrize(
+    ("liczenie", "odpowiedzi"),
+    [
+        pytest.param("plan_rat", {"pierwsza_rata": "2027-01-21", "liczba_rat": "3"}, id="plan_rat"),
+        pytest.param("bez_odsetek_do", {}, id="bez_odsetek_do"),
+        pytest.param("dzienny_koszt", {}, id="dzienny_koszt"),
+    ],
+)
+def test_straznik_powodu_odsetek_z_decyzji_daje_nie_wiadomo_z_powodem(liczenie, odpowiedzi):
+    """Raty z decyzji albo wpłata po terminie: `powod_odsetek` z wykrywacza zastępuje wynik odsetkowy powodem,
+    bez zera i bez dnia. Powód jest dokładnie ten, który podał wykrywacz."""
+    trafienie = _sprawa_z_zaleglosci(
+        None,
+        kwota=Decimal("3000"),
+        termin=date(2026, 11, 25),
+        powod_odsetek="VAT wpłacono po terminie (05.12.2026).",
+    )
+
+    wynik = sl.LICZYDLA[liczenie](_stan_na(date(2026, 12, 21)), trafienie, odpowiedzi, {}, {})
+
+    assert wynik.kwota is None
+    assert wynik.dzien is None
+    assert wynik.powod == "VAT wpłacono po terminie (05.12.2026)."
+    assert wynik.dopisek == sl.NIE_WIADOMO
+
+
+def test_suma_przenosi_dopiski_skladnikow():
+    """Suma 2 400 zł („najwyżej”, sankcja VAT) i 504 zł (szacunek kosztów egzekucji): 2 400 + 504 = 2 904 zł.
+    Dopisek sumy niesie oba: „najwyżej” przed kwotą, szacunek po niej w nawiasie."""
+    wczesniej = {
+        "sankcja": sl.Wynik(Decimal("2400"), None, None, "", dopisek="najwyżej"),
+        "koszt": sl.Wynik(Decimal("504"), None, None, "", dopisek="szacunek dla jednego tytułu wykonawczego"),
+    }
+
+    wynik = sl.suma(_stan_firmy("jdg_kpir"), _sprawa(None), {}, {"skladniki": "sankcja,koszt"}, wczesniej)
+
+    assert wynik.kwota == Decimal("2904")
+    assert sl.napis(wynik) == "najwyżej 2\u00a0904,00 zł (szacunek dla jednego tytułu wykonawczego)"
 

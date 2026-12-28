@@ -520,11 +520,67 @@ def test_podwyzszona_stawka_korekta_bez_naleznosci_jest_bledem(tmp_path: Path) -
     assert any("odsetki_150" in b and "naleznosc_z" in b for b in bledy), bledy
 
 
-def test_podwyzszona_stawka_ujawnione_przez_organ_bez_naleznosci_jest_w_porzadku(tmp_path: Path) -> None:
-    bledy = _bledy(_karta_z_liczeniami(tmp_path, _liczenie_podwyzszona('["przypadek", "ujawnione_przez_organ"]')))
-    assert bledy == ()
-
-
 def test_podwyzszona_stawka_niezlozona_deklaracja_bez_naleznosci_jest_w_porzadku(tmp_path: Path) -> None:
     bledy = _bledy(_karta_z_liczeniami(tmp_path, _liczenie_podwyzszona('["przypadek", "niezlozona_deklaracja"]')))
     assert bledy == ()
+
+
+def test_podwyzszona_stawka_ujawnione_przez_organ_bez_naleznosci_jest_bledem(tmp_path: Path) -> None:
+    """Art. 56b pkt 1 ma próg 25 % i pięciokrotność (wyliczenia.py), więc bez `naleznosc_z` karta jest błędna."""
+    bledy = _bledy(_karta_z_liczeniami(tmp_path, _liczenie_podwyzszona('["przypadek", "ujawnione_przez_organ"]')))
+    assert any("odsetki_150" in b and "naleznosc_z" in b for b in bledy), bledy
+
+
+def test_odsetki_podstawowe_wskazuje_liczenie_wczesniejsze(tmp_path: Path) -> None:
+    """Parametr `odsetki_podstawowe` nazywa liczenie wcześniejsze w karcie; nazwa nieistniejąca albo późniejsza to błąd."""
+    parametry = '["przypadek", "ujawnione_przez_organ"], ["naleznosc_z", "naleznosc"], ["odsetki_podstawowe", "nieistniejace"]'
+    bledy = _bledy(_karta_z_liczeniami(tmp_path, _liczenie_podwyzszona(parametry)))
+    assert any("odsetki_150" in b and "odsetki_podstawowe" in b for b in bledy), bledy
+
+
+SANKCJA_56B = """
+[[liczenia]]
+nazwa = "sankcja"
+etykieta = "Sankcja"
+rodzaj = "sankcja_vat"
+parametry = []
+wzor = ""
+dane = ""
+"""
+
+SUMA_SANKCJI_I_ODSETEK = """
+[[liczenia]]
+nazwa = "razem"
+etykieta = "Razem"
+rodzaj = "suma"
+parametry = [["skladniki", "sankcja,odsetki_150"]]
+wzor = ""
+dane = ""
+"""
+
+
+def _liczenie_odsetek(parametry: str) -> str:
+    return f"""
+[[liczenia]]
+nazwa = "odsetki_150"
+etykieta = "Odsetki"
+rodzaj = "odsetki"
+parametry = [{parametry}]
+wzor = ""
+dane = ""
+"""
+
+
+def test_suma_sankcji_z_odsetkami_z_mnoznikiem_150_jest_bledem(tmp_path: Path) -> None:
+    """`odsetki` z mnożnikiem `odsetki_podwyzszone_ulamek` to odsetki 150 % jak `podwyzszona_stawka`: art. 56ba."""
+    liczenia = SANKCJA_56B + _liczenie_odsetek('["mnoznik", "odsetki_podwyzszone_ulamek"]') + SUMA_SANKCJI_I_ODSETEK
+    bledy = _bledy(_karta_z_liczeniami(tmp_path, liczenia))
+    assert any("razem" in b and "sankcja_vat" in b for b in bledy), bledy
+
+
+def test_suma_sankcji_z_odsetkami_bez_mnoznika_jest_w_porzadku(tmp_path: Path) -> None:
+    """Zwykłe `odsetki` (stawka bez mnożnika 150 %) nie łączą się z sankcją w błąd."""
+    liczenia = SANKCJA_56B + _liczenie_odsetek('["mnoznik", "odsetki_obnizone_ulamek"]') + SUMA_SANKCJI_I_ODSETEK
+    bledy = _bledy(_karta_z_liczeniami(tmp_path, liczenia))
+    assert not any("razem" in b for b in bledy), bledy
+
