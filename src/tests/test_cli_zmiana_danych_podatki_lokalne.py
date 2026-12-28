@@ -7,12 +7,14 @@ a wpis w dzienniku powstaje tylko przy zielonym przebiegu.
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 
 import pytest
 
 from eliczydlo.__main__ import main
 from eliczydlo.core import db, dziennik
+from eliczydlo.uslugi import zmiana_danych_podmiotu as uslugi_zmiana
 from tests.conftest import NIP_TESTOWY
 
 
@@ -20,7 +22,7 @@ from tests.conftest import NIP_TESTOWY
 def repo(tmp_path: Path) -> Path:
     (tmp_path / "dane").mkdir()
     (tmp_path / "config.toml").write_text(
-        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\n'
+        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\nforma_prawna = "jdg"\n'
         "[podatnik]\n"
         'imie = "Jan"\nnazwisko = "Kowalski"\n'
         'data_urodzenia = "1990-01-01"\nemail = "test@example.com"\n'
@@ -48,11 +50,12 @@ def _liczba_wpisow(repo: Path, operacja: str) -> int:
         conn.close()
 
 
-def test_zmiana_danych_wpisuje_dzien_i_konczy_sie_zerem(repo, capsys):
+def test_zmiana_danych_wpisuje_dzien_i_konczy_sie_zerem(repo, capsys, monkeypatch):
+    monkeypatch.setattr(uslugi_zmiana, "_dzis", lambda: date(2027, 3, 4))
     kod = _uruchom(repo, "podmiot", "zmiana-danych", "--data", "2027-03-03")
 
     assert kod == 0
-    assert "Wpisano zmianę danych z dnia 03.03.2027." in capsys.readouterr().out
+    assert "Termin 10.03.2027 jest w skrzynce pracy i na pulpicie." in capsys.readouterr().out
     assert _liczba_wpisow(repo, "podmiot.zmiana_danych") == 1
 
 
@@ -110,7 +113,7 @@ def test_podatki_lokalne_w_spolce_cywilnej_zapisuja_sie_jak_u_jdg(repo, capsys):
     konfig = repo / "config.toml"
     konfig.write_text(
         konfig.read_text(encoding="utf-8").replace(
-            'nazwa = "Testowa"\n', 'nazwa = "Testowa"\nforma_prawna = "sp_cywilna"\n', 1
+            'forma_prawna = "jdg"\n', 'forma_prawna = "sp_cywilna"\n', 1
         ),
         encoding="utf-8",
     )
@@ -155,6 +158,7 @@ def test_podatki_lokalne_zapisz_bez_kwoty_konczy_sie_jedynka_i_nie_zapisuje(repo
     assert "nie ma wpisanej decyzji" in capsys.readouterr().out
 
 def test_zmiana_danych_termin_w_komunikacie_z_rejestru(repo, capsys, monkeypatch):
+    monkeypatch.setattr(uslugi_zmiana, "_dzis", lambda: date(2027, 3, 4))
     from dataclasses import replace
     from decimal import Decimal
 
@@ -170,5 +174,16 @@ def test_zmiana_danych_termin_w_komunikacie_z_rejestru(repo, capsys, monkeypatch
 
     # Termin zgłoszenia zmiany danych w CEIDG liczy się od dnia zmiany; tekst idzie za rejestrem na ten dzień.
     assert kod == 0
-    assert "Terminy zgłoszeń (14 dni od zmiany) są w skrzynce pracy i na pulpicie." in capsys.readouterr().out
+    assert "Termin 17.03.2027 jest w skrzynce pracy i na pulpicie." in capsys.readouterr().out
 
+
+
+def test_pomoc_zmiany_danych_wymienia_spolke_cywilna_i_nip2(repo, capsys):
+    """Pomoc polecenia mówi o JDG i spółce cywilnej oraz o zgłoszeniu NIP-2 dla spółki. Przed poprawką mówiła tylko o JDG i CEIDG."""
+    with pytest.raises(SystemExit) as koniec:
+        main(["--config", str(repo / "config.toml"), "podmiot", "zmiana-danych", "--help"])
+
+    assert koniec.value.code == 0
+    pomoc = " ".join(capsys.readouterr().out.split())
+    assert "spółki cywilnej" in pomoc
+    assert "NIP-2" in pomoc

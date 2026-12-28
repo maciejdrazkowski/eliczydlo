@@ -14,7 +14,7 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
-from PySide6.QtWidgets import QDialog, QMessageBox
+from PySide6.QtWidgets import QDialog, QLabel, QMessageBox
 
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.screens import lista_plac as ekran_lista
@@ -383,3 +383,16 @@ def test_podstawa_chorobowa_po_sukcesie_odswieza_liste(qtbot, monkeypatch, watek
     ekran._wynik_gotowy(ekran_lista._POL_PODSTAWA_CHOROBOWA, None)
 
     assert odswiezenia == [1]
+
+
+def test_dialog_nieobecnosci_zdanie_o_dniach_przed_praca_widoczne_stale(qtbot):
+    # Zdanie o dniach sprzed rozpoczęcia pracy w programie stoi pod polem, zawija się i jest widoczne bez podpowiedzi.
+    # Przed poprawką tekst był tylko w placeholderze pola, który znika po wpisaniu pierwszego znaku.
+    dialog = ekran_lista._DodajNieobecnoscDialog(())
+    qtbot.addWidget(dialog)
+    dialog.show()
+    zdania = [e for e in dialog.findChildren(QLabel) if "Wlicz też dni chorobowego u Ciebie" in e.text()]
+    assert len(zdania) == 1
+    assert zdania[0].wordWrap()
+    assert zdania[0].isVisible()
+    assert "przed rozpoczęciem pracy w programie" in zdania[0].text()

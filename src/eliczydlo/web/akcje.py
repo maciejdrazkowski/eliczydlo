@@ -165,6 +165,7 @@ def uruchom(
             "linie": wynik.get("linie", []),
             "blok": wynik.get("blok", ""),
             "blad": wynik.get("blad", ""),
+            "ostrzezenie": bool(wynik.get("ostrzezenia")),
             "powtorka": stan == "powtorka",
             "odswiez": odswiez if "blad" not in wynik else "",
             "pobierz": pobierz,

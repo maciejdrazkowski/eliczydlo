@@ -120,11 +120,11 @@ class PotwierdzenieWysylkiDialog(OknoPotwierdzenia):
 class Modal9aDialog(QDialog):
     def __init__(self, tresc_wyjatku: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Art. 9a ust. 3 ustawy o PIT — ryzyko utraty podatku liniowego")
+        self.setWindowTitle("Art. 9a ust. 3 ustawy o PIT, art. 8 ust. 2 ustawy o zryczałtowanym podatku dochodowym — ryzyko utraty formy opodatkowania (liniowy albo ryczałt)")
 
         uklad = QVBoxLayout(self)
 
-        naglowek = QLabel("Ryzyko utraty prawa do podatku liniowego")
+        naglowek = QLabel("Ryzyko utraty formy opodatkowania (liniowy albo ryczałt): art. 9a ust. 3 ustawy o PIT, art. 8 ust. 2 ustawy o zryczałtowanym podatku dochodowym")
         naglowek.setProperty("rola", "tytul-modala")
         naglowek.setWordWrap(True)
         uklad.addWidget(naglowek)

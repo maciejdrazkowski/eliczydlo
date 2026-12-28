@@ -476,6 +476,7 @@ _WYJATKI: tuple[tuple[str, str], ...] = (
     ("eliczydlo.bledy:OknoError", "atrybuty"),
     ("eliczydlo.bledy:OssError", "atrybuty"),
     ("eliczydlo.bledy:VatJpkError", "atrybuty"),
+    ("eliczydlo.jpk.pkpir:BrakDanychKontrahenta", "atrybuty"),
     ("eliczydlo.bledy:VatUeError", "atrybuty"),
     ("eliczydlo.bledy:DokumentyError", "atrybuty"),
     ("eliczydlo.bledy:InicjacjaError", "atrybuty"),

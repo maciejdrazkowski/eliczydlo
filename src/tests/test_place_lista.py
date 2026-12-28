@@ -152,6 +152,16 @@ def test_migracja_0074_tworzy_tabele_z_entity_id(conn):
         assert "entity_id" in kolumny, tabela
 
 
+def test_wyplata_przed_miesiacem_naleznosci_odmawia_bez_listy(tmp_path, conn, kontekst):
+    """Miesiąc należności 2026-12, wypłata 10.01.2026: data sprzed pierwszego dnia należności to błąd roku w dacie
+    wypłaty. Odmowa przed transakcją, więc żadna lista nie powstaje."""
+    cfg = _cfg(tmp_path)
+    with pytest.raises(NieprawidloweDaneError, match="przed miesiącem należności") as blad:
+        _lista(cfg, conn, kontekst, miesiac="2026-12", data_wyplaty="2026-01-10", numer="12/2026")
+    assert blad.value.kod == "place.lista"
+    assert conn.execute("SELECT COUNT(*) FROM lista_plac").fetchone() == (0,)
+
+
 def test_lista_nie_wiaze_kpir_i_dekretu_naraz(conn):
     """Lista trafia do jednego toru ksiąg (0074), także gdy wiązanie KPiR jest
     wpisem pracowniczym albo wpisem zleceń i zarządu (0083). CHECK, a nie kod
