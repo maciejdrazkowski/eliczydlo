@@ -18881,6 +18881,11 @@ def _polecenie_place_lista_pozycje(args: argparse.Namespace) -> int:
             print(
                 f"  należność od uczestnika {p.naleznosc_od_uczestnika} (zaliczka z własnych środków płatnika, nie wypłata)"
             )
+        if p.skladki_fp_fgsp_nieznane:
+            print(
+                "  UWAGA: składki FP, FS i FGŚP nie są policzone (brak stawek w ustawie budżetowej); koszt pracodawcy "
+                f"ich nie obejmuje. Po ustanowieniu stawek: place lista przelicz-fp-fgsp --lista {args.lista}"
+            )
     return 0
 
 
