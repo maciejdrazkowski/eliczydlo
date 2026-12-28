@@ -7,7 +7,9 @@
 {% block akcje %}{{ wybor_okresu(okres) }}{% endblock %}
 {% block tresc %}
 <section aria-labelledby="naglowek-krok1">
-  {% if stan.odmowa %}{{ komunikat("uwaga", stan.odmowa) }}{% endif %}
+  {% if stan.odmowa %}
+  {{ komunikat("uwaga", stan.odmowa) }}
+  {% else %}
   <div class="karta-naglowek">
     <h2 id="naglowek-krok1"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#kontrola"/></svg>Kontrola kroku 1 — {{ stan.okres }}</h2>
     {% if stan.problemy %}{{ plakietka("blad", "do rozwiązania: " ~ stan.liczba_problemow) }}{% else %}{{ plakietka("ok", "bez uwag") }}{% endif %}
@@ -31,6 +33,7 @@
   </div>
   {% else %}
   <p class="pusty-stan"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#ok"/></svg>Krok 1 nie znalazł nieprawidłowości w {{ stan.okres }}.</p>
+  {% endif %}
   {% endif %}
 </section>
 

@@ -283,3 +283,11 @@ def test_ryczalt_po_zapisie_pokazuje_rok_okresu_nie_zegara(zegar_10_stycznia, kl
     )
     assert "Ewidencja — 2026" in odpowiedz.text
     assert "Ewidencja — 2027" not in odpowiedz.text
+
+
+def test_dokumenty_przy_odmowie_nie_pokazuja_czystego_wyniku(zegar_14_grudnia, klient, csrf_sesji):
+    """Miesiąc bez reguł: odczyt kroku 1 odmawia. Strona pokazuje odmowę, a nie „bez uwag” ani „nie znalazł nieprawidłowości”."""
+    odpowiedz = klient.get("/dokumenty?okres=2025-12")
+    assert odpowiedz.status_code < 500
+    assert "bez uwag" not in odpowiedz.text
+    assert "nie znalazł nieprawidłowości" not in odpowiedz.text
