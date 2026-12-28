@@ -12,7 +12,7 @@ w KPiR zostaje zerem, a koszt idzie odpisami.
 from __future__ import annotations
 
 import csv
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -20,6 +20,7 @@ import pytest
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.uslugi import korekty_vat
@@ -246,6 +247,8 @@ def test_korekta_po_zmianie_na_pelne_zmniejsza_koszt_o_vat_objety_limitem_samoch
 def _usluga_grudzien_faktura_styczen(cfg, conn):
     """Usługa wykonana 20.12.2026 (obowiązek w 2026), faktura z 5.01.2027, zapisane prawo „brak”. Netto 1000,00 zł w PLN."""
     oznacz_profil_vat(conn, status_vat="czynny")
+    # Faktura z 2027 księguje się w KPiR 2027, a ten rok potrzebuje własnego remanentu początkowego.
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0"))
     return _dodaj_z_datami(
         cfg,
         conn,
