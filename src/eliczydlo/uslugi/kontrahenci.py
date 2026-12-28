@@ -916,25 +916,19 @@ def _od_miesiecy_wstecz(dzisiaj: date, miesiace: int) -> date:
     return date(rok, miesiac, min(dzisiaj.day, ostatni))
 
 
-def ostrzezenia_przed_zaplata_zakupow(
-    conn: sqlite3.Connection, dzisiaj: date | None = None
-) -> tuple[OstrzezenieZaplaty, ...]:
-    """Faktury zakupu NIEOPLACONE (bez zapłaty albo z resztą do zapłaty), których rachunek
-    z dokumentu ma odmowne sprawdzenie w wykazie MF albo różni się od
-    rachunków, na które płacono temu sprzedawcy. Zapłata jest
-    krokiem nieodwracalnym, więc ostrzeżenie ma przyjść PRZED przelewem,
-    niezależnie od progu 15 000 zł: fałszywy rachunek kosztuje pieniądze
-    także poniżej progu kosztu z art. 22p."""
+def nieoplacone_zakupy(conn: sqlite3.Connection, dzisiaj: date | None = None) -> list[sqlite3.Row]:
+    """Faktury zakupu NIEOPŁACONE w oknie `OKNO_ZAKUPOW_MIESIACE`, bez pominiętych i anulowanych, z resztą do zapłaty.
+    To zbiór źródła „Zapłaty zakupów” w skrzynce i ostrzeżeń przed zapłatą. Wiersze nioszą `sciezka_xml`."""
     if dzisiaj is None:
         dzisiaj = date.today()
     od = _od_miesiecy_wstecz(dzisiaj, OKNO_ZAKUPOW_MIESIACE).isoformat()
     poprzednie = conn.row_factory
     conn.row_factory = sqlite3.Row
     try:
-        # Ten sam predykat „nieopłacona" co `prognoza_gotowki._zakupy_prognozy`:
+        # Ten sam predykat „nieopłacona” co `prognoza_gotowki._zakupy_prognozy`:
         # bez pominięcia; resztę do zapłaty liczy `reszta_zakupu_do_zaplaty` niżej.
         kandydaci = conn.execute(
-            "SELECT f.id, f.numer_faktury, f.sprzedawca_nip, f.sprzedawca_nazwa, f.waluta "
+            "SELECT f.id, f.numer_faktury, f.sprzedawca_nip, f.sprzedawca_nazwa, f.waluta, f.sciezka_xml "
             "FROM faktura_zakupu AS f "
             "WHERE f.data_wystawienia >= ? "
             "  AND f.anulowany_powod IS NULL "
@@ -948,7 +942,7 @@ def ostrzezenia_przed_zaplata_zakupow(
     # Lokalnie: bank importuje kontrahentów przez przelew_mpp, więc import na poziomie modułu tworzy cykl.
     from eliczydlo.bank import rozrachunki as bank_rozrachunki
 
-    nieoplacone = [
+    return [
         f
         for f in kandydaci
         if bank_rozrachunki.reszta_zakupu_do_zaplaty(
@@ -956,6 +950,18 @@ def ostrzezenia_przed_zaplata_zakupow(
         )
         is not None
     ]
+
+
+def ostrzezenia_przed_zaplata_zakupow(
+    conn: sqlite3.Connection, dzisiaj: date | None = None
+) -> tuple[OstrzezenieZaplaty, ...]:
+    """Faktury zakupu NIEOPLACONE (bez zapłaty albo z resztą do zapłaty), których rachunek
+    z dokumentu ma odmowne sprawdzenie w wykazie MF albo różni się od
+    rachunków, na które płacono temu sprzedawcy. Zapłata jest
+    krokiem nieodwracalnym, więc ostrzeżenie ma przyjść PRZED przelewem,
+    niezależnie od progu 15 000 zł: fałszywy rachunek kosztuje pieniądze
+    także poniżej progu kosztu z art. 22p."""
+    nieoplacone = nieoplacone_zakupy(conn, dzisiaj)
     ostrzezenia: list[OstrzezenieZaplaty] = []
     # Zestaw rachunków poprzedniej płatności liczony raz na sprzedawcę:
     # bez tego każda faktura z tym samym NIP czytałaby pliki od nowa.

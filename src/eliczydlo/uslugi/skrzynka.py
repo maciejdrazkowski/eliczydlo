@@ -87,6 +87,7 @@ from __future__ import annotations
 import calendar
 import hashlib
 import sqlite3
+from pathlib import Path
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
@@ -7370,6 +7371,41 @@ def _rok_zakonczony(rok: int, dzisiaj: date) -> int:
     return rok if rok < dzisiaj.year else dzisiaj.year - 1
 
 
+def _brak_pliku_xml(sciezka: str | None) -> bool:
+    """Faktura z wpisaną ścieżką XML, której plik nie leży na dysku. Pusta ścieżka to zakup spoza KSeF bez XML."""
+    return bool(sciezka) and not Path(str(sciezka)).is_file()
+
+
+def _bledy_brakow_xml_zaplat(conn: sqlite3.Connection, dzisiaj: date) -> list[tuple[str, str]]:
+    """Źródła „Zapłaty zakupów” i „Zapłata poza MPP” czytają XML faktur zakupu. Gdy plik wpisany przy fakturze
+    nie istnieje, źródło po cichu pomija tę fakturę. Wpis w `bledy_zrodel` mówi, ile ich jest; pozycje z plików
+    obecnych zostają. Sprawdzenie nie zależy od `certyfikat_sprawdzony`, bo plik leży przy fakturze w bazie."""
+    bledy: list[tuple[str, str]] = []
+    zakupy = sum(1 for w in uslugi_kontrahenci.nieoplacone_zakupy(conn, dzisiaj) if _brak_pliku_xml(w["sciezka_xml"]))
+    if zakupy:
+        bledy.append(("Zapłaty zakupów", _powod_brakow_xml(zakupy)))
+    # Ten sam zbiór co źródło „Zapłata poza MPP”: faktury z płatnością `zaplata_mpp = 0` z wyciągu albo z przydziału.
+    poza_mpp = sum(
+        1
+        for w in conn.execute(
+            "SELECT f.id, f.sciezka_xml FROM faktura_zakupu AS f WHERE f.id IN ("
+            "SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE zaplata_mpp = 0 AND faktura_zakupu_id IS NOT NULL "
+            "UNION SELECT faktura_zakupu_id FROM wyciag_pozycja_przypisanie_zakup WHERE zaplata_mpp = 0)"
+        ).fetchall()
+        if _brak_pliku_xml(w[1])
+    )
+    if poza_mpp:
+        bledy.append(("Zapłata poza MPP", _powod_brakow_xml(poza_mpp)))
+    return bledy
+
+
+def _powod_brakow_xml(ile: int) -> str:
+    return (
+        f"Przy {ile} fakturach zakupu wpisany plik XML nie leży na dysku, więc ich pozycje tego źródła "
+        "nie powstały. Sprawdź ścieżkę przy fakturze albo przywróć plik."
+    )
+
+
 def skrzynka_pracy(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -7476,6 +7512,7 @@ def skrzynka_pracy(
                 pozycje.extend(policz())
             except Exception as blad:  # noqa: BLE001 — izolacja awarii per źródło
                 bledy.append((nazwa, str(blad)))
+        bledy.extend(_bledy_brakow_xml_zaplat(conn, dzisiaj))
 
     pozycje.sort(key=_klucz_sortowania)
     posortowane = tuple(pozycje)
