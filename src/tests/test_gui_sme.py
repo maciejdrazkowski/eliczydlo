@@ -443,3 +443,17 @@ def test_korekta_kursu_euro_z_ekranu_poprawia_wiersz_i_zapisuje_dziennik(qtbot, 
     finally:
         conn.close()
     assert liczba == 1
+
+
+def test_ustaw_okres_przestawia_rok_sme_bez_odczytu(qtbot, watek_jdg, monkeypatch):
+    """Rok SME idzie za miesiącem nagłówka. Sama zmiana nie zleca odczytu: zrobi to okno przy wejściu."""
+    cfg, watek, _sciezka_bazy = watek_jdg
+    ekran = EkranSme(cfg, watek)
+    qtbot.addWidget(ekran)
+    wywolania: list[int] = []
+    monkeypatch.setattr(ekran, "odswiez", lambda: wywolania.append(1))
+
+    ekran.ustaw_okres("2027-01")
+
+    assert ekran._rok.value() == 2027
+    assert wywolania == []
