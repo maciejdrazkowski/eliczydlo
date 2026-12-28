@@ -58,6 +58,7 @@ def koryguj(
     termin: str = Form(""),
     przyczyna_od_wystawienia: str = Form(""),
     data_przyczyny: str = Form(""),
+    potwierdzam_9a: str = Form(""),
 ) -> Response:
     """Krok zlecenia korekty workerowi. `pozycje` to wiersze `LP:NETTO` (jak `--pozycja` w CLI),
     `kwota_zaplaty` dotyczy ZAL; co puste, to brak w zleceniu, a adapter odmawia, gdy zestaw
@@ -86,6 +87,7 @@ def koryguj(
             "termin": termin.strip() or None,
             "przyczyna_od_wystawienia": _PRZYCZYNY_OD_WYSTAWIENIA[przyczyna_od_wystawienia],
             "data_przyczyny": data_przyczyny.strip() or None,
+            "potwierdzono_9a": potwierdzam_9a == "tak",
         }
         try:
             zadanie = kolejka.zlec(

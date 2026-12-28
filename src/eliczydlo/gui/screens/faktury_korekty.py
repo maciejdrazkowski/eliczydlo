@@ -11,6 +11,7 @@ numerem korekty.
 from __future__ import annotations
 
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QFormLayout,
     QLabel,
@@ -71,6 +72,7 @@ class EkranFakturyKorekty(QWidget):
         self._pozycje.setPlaceholderText("LP:NETTO w każdym wierszu, np. 1:900,00 (FV i ROZ)")
         self._kwota_zaplaty = QLineEdit()
         self._kwota_zaplaty.setPlaceholderText("nowa kwota zapłaty brutto (tylko ZAL)")
+        self._potwierdzam_9a = QCheckBox("Potwierdzam art. 9a ust. 3 ustawy o PIT: nabywca jest moim pracodawcą (JDG)")
 
         formularz = QFormLayout()
         formularz.addRow("Numer faktury korygowanej", self._numer)
@@ -82,6 +84,7 @@ class EkranFakturyKorekty(QWidget):
         formularz.addRow("Termin płatności", self._termin)
         formularz.addRow("Pozycje do korekty", self._pozycje)
         formularz.addRow("Nowa kwota zapłaty (ZAL)", self._kwota_zaplaty)
+        formularz.addRow("Art. 9a", self._potwierdzam_9a)
 
         self._przycisk_koryguj = QPushButton("Wystaw korektę")
         self._przycisk_koryguj.clicked.connect(self._koryguj)
@@ -144,6 +147,7 @@ class EkranFakturyKorekty(QWidget):
             termin=self._termin.text() or None,
             przyczyna_od_wystawienia={"nie": False, "tak": True}.get(self._przyczyna_od_wystawienia.currentData()),
             data_przyczyny=self._data_przyczyny.text() or None,
+            potwierdzono_9a=self._potwierdzam_9a.isChecked(),
             opis=f"Korekta faktury {numer}.",
         )
 

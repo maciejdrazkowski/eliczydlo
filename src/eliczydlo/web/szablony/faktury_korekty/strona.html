@@ -29,6 +29,7 @@
     <p class="pole"><label for="pozycje">Pozycje do korekty, po jednej w wierszu, jako LP:NETTO (np. 1:900,00) — dla FV i ROZ</label>
     <textarea id="pozycje" name="pozycje" rows="4"></textarea></p>
     {{ pole("kwota_zaplaty", "Nowa kwota otrzymanej zapłaty brutto (tylko ZAL)", wymagane=False, tryb="decimal") }}
+    <p class="pole"><label><input type="checkbox" id="potwierdzam_9a" name="potwierdzam_9a" value="tak"> Potwierdzam art. 9a ust. 3 ustawy o PIT: nabywca jest moim pracodawcą (JDG)</label></p>
     <label for="potwierdzenie">Aby potwierdzić, wpisz: <code>WYSLIJ {{ srodowisko|upper }} numer faktury korygowanej</code> (np. WYSLIJ {{ srodowisko|upper }} FV/2026/2)</label>
     <input type="text" id="potwierdzenie" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
     <button type="submit" class="nieodwracalny">Wystaw korektę i wyślij do KSeF</button>

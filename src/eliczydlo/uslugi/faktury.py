@@ -2446,6 +2446,7 @@ def koryguj_i_zaksieguj(
     http: httpx.Client | None = None,
     przyczyna_od_wystawienia: bool | None = None,
     data_przyczyny: date | None = None,
+    potwierdzono_9a: bool = False,
     dzisiaj: date,
 ) -> WynikWystawieniaIZaksiegowania:
     """Faktura korygująca sprzedaży FA(3) (`RodzajFaktury=KOR`, seria
@@ -2462,6 +2463,9 @@ def koryguj_i_zaksieguj(
     TypKorekty=1), False, gdy powstała później. Wtedy `data_przyczyny` to dzień, w którym powstała: TypKorekty=1 wymaga
     miesiąca obowiązku faktury, TypKorekty=2 miesiąca korekty. Inna data to odmowa z instrukcją
     (`faktury.korekta._sprawdz_podwyzke_z_innego_miesiaca`).
+
+    `potwierdzono_9a` — potwierdzenie art. 9a z formularza (JDG): zapisuje się w wierszu korekty i w KPiR, a korekta
+    dziedziczy potwierdzenie korygowanej faktury.
 
     `dzisiaj` — dzień wysyłki (wołający podaje dzisiejszą datę): korekta online ma datę wystawienia równą dzisiejszej.
 
@@ -2501,7 +2505,7 @@ def koryguj_i_zaksieguj(
             nabywca_nip=plan.nabywca_nip,
             tryb="online",
             srodowisko=srodowisko,
-            potwierdzono_9a=plan.potwierdzono_9a,
+            potwierdzono_9a=plan.potwierdzono_9a or potwierdzono_9a,
             seria="FK",
             koryguje_fakture_id=plan.korygowana_id,
             typ_korekty=plan.typ_korekty,

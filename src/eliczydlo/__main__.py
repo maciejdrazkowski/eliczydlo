@@ -6270,6 +6270,7 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
             srodowisko=args.srodowisko,
             przyczyna_od_wystawienia={"tak": True, "nie": False}.get(args.przyczyna_od_wystawienia),
             data_przyczyny=args.data_przyczyny,
+            potwierdzono_9a=args.potwierdz_9a,
         )
     except KonfiguracjaError as e:
         return _odmowa_po_otwarciu_bazy(conn, e)
@@ -24623,6 +24624,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "przy `--przyczyna-od-wystawienia nie`: dzień, w którym przyczyna powstała; TypKorekty=1 przyjmuje miesiąc "
             "obowiązku faktury, TypKorekty=2 miesiąc korekty, a inny miesiąc odmawia z instrukcją"
         ),
+    )
+    koryguj_parser.add_argument(
+        "--potwierdz-9a",
+        dest="potwierdz_9a",
+        action="store_true",
+        help="potwierdzenie art. 9a ust. 3 PIT, że nabywca jest pracodawcą (JDG); w księgach spółki flagi nie ma"
     )
     koryguj_parser.add_argument("--srodowisko", choices=["test", "prod"], default=None)
     koryguj_parser.add_argument(

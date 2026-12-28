@@ -208,6 +208,7 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "termin": "str?",
         "przyczyna_od_wystawienia": "bool?",
         "data_przyczyny": "str?",
+        "potwierdzono_9a": "bool?",
     },
     "ksef_rozstrzygnij_probe": {"proba_id": "int"},
     # `oczekiwany_sha256` jest opcjonalny: zadania zlecone przed aktualizacją go nie niosą.

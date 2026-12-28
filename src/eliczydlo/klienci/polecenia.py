@@ -1423,14 +1423,16 @@ def koryguj_fakture(
     http: httpx.Client | None = None,
     przyczyna_od_wystawienia: bool | None = None,
     data_przyczyny: date | None = None,
+    potwierdzono_9a: bool = False,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
-    """WYJĄTEK 9 z dziewięciu od zasady „zero decyzji" tego pliku (lista w nagłówku modułu).
+    """WYJĄTEK 9 z dziewięciu od zasady „zero decyzji” tego pliku (lista w nagłówku modułu).
 
     Korekta FV (`nowe_netto`), ZAL (`nowa_kwota_zaplaty`) albo ROZ (`nowe_netto`) w tym samym
     kształcie co CLI, okno i strona. Tor księgowy wybiera `prowadzi_ksiegi_handlowe`: KPiR
     idzie do `uslugi.faktury.koryguj_i_zaksieguj`, spółka do
     `uslugi.ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr`. Odmowy (także tę, że
     korygowana nie jest przyjęta w KSeF) wykonują usługi PRZED numerem i wysyłką (reguła 8)."""
+    _odmow_9a_w_spolce(cfg, potwierdzono_9a)
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return uslugi_ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
             cfg,
@@ -1464,6 +1466,7 @@ def koryguj_fakture(
         http=http,
         przyczyna_od_wystawienia=przyczyna_od_wystawienia,
         data_przyczyny=data_przyczyny,
+        potwierdzono_9a=potwierdzono_9a,
         dzisiaj=date.today(),
     )
 
@@ -1484,6 +1487,7 @@ def koryguj_fakture_z_formularza(
     http: httpx.Client | None = None,
     przyczyna_od_wystawienia: bool | None = None,
     data_przyczyny: str | None = None,
+    potwierdzono_9a: bool = False,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
     """Korekta z NAPISÓW (okno zdalne, strona i kolejka `faktura_korekta`): napisy zamienia na
     typy PRZED rezerwacją numeru, a potem woła `koryguj_fakture` — ta sama droga co CLI.
@@ -1515,6 +1519,7 @@ def koryguj_fakture_z_formularza(
         http=http,
         przyczyna_od_wystawienia=przyczyna_od_wystawienia,
         data_przyczyny=przyczyna_data,
+        potwierdzono_9a=potwierdzono_9a,
     )
 
 
