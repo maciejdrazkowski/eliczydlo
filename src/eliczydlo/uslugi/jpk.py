@@ -2243,6 +2243,18 @@ _TABELA_DEKLARACJI_PO_RODZAJU: dict[str, str] = {
 }
 
 
+def _wymagaj_zapisanego_pliku(conn: sqlite3.Connection, sciezka: Path, rodzaj: str, okres: str) -> None:
+    """Podgląd i pobranie czytają plik z dysku. Gdy jego nowsza treść czeka w `plik_oczekujacy`, plik na dysku
+    jest starszy niż ostatnia generacja, więc odmowa stoi przed odczytem. Tekst nie mówi o wysyłce, bo
+    podgląd i pobranie nic nie wysyłają."""
+    if zalegly_zapis(conn, sciezka):
+        raise VatJpkError(
+            f"Plik {rodzaj} za {okres} ({sciezka}) ma nowszą wersję, która nie została zapisana na dysku. "
+            "Uruchom `eliczydlo plik ponow`, a potem otwórz podgląd albo pobierz plik ponownie.",
+            kod="jpk.plik_zalegly_zapis",
+        )
+
+
 def sciezka_zapisanego_pliku(conn: sqlite3.Connection, okres: str, rodzaj: str) -> Path:
     """Ścieżka pliku JPK za `okres`, który program zapisał przy generacji. Czyta tylko wiersz deklaracji,
     więc strona oddaje dokładnie ten plik, który wyszedł z generacji, a nie plik wskazany przez wołającego."""
@@ -2255,7 +2267,9 @@ def sciezka_zapisanego_pliku(conn: sqlite3.Connection, okres: str, rodzaj: str) 
             f"Za okres {okres} nie ma zapisanego pliku {rodzaj}. Najpierw zbuduj plik.",
             kod="jpk.brak_wygenerowanego",
         )
-    return Path(wiersz[0])
+    sciezka = Path(wiersz[0])
+    _wymagaj_zapisanego_pliku(conn, sciezka, rodzaj, okres)
+    return sciezka
 
 
 def sciezka_zapisanego_st(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> Path:
@@ -2315,6 +2329,7 @@ def podglad_v7m_wygenerowanego(cfg: Konfiguracja, conn: sqlite3.Connection, okre
             f"(„Generuj JPK_V7M” na ekranie VAT i JPK albo `jpk v7m --okres {okres}`).",
             kod="jpk.brak_wygenerowanego",
         )
+    _wymagaj_zapisanego_pliku(conn, Path(wiersz["sciezka_xml"]), "JPK_V7M", okres)
     try:
         podglad = podglad_v7m_z_pliku(Path(wiersz["sciezka_xml"]))
     except OSError as blad:
@@ -2351,6 +2366,7 @@ def podglad_v7k_wygenerowanego(cfg: Konfiguracja, conn: sqlite3.Connection, okre
             f"(„Generuj JPK_V7K” na ekranie VAT i JPK albo `jpk v7k --okres {okres}`).",
             kod="jpk.brak_wygenerowanego",
         )
+    _wymagaj_zapisanego_pliku(conn, Path(wiersz["sciezka_xml"]), "JPK_V7K", okres)
     try:
         podglad = podglad_v7k_z_pliku(Path(wiersz["sciezka_xml"]))
     except OSError as blad:
@@ -2369,6 +2385,20 @@ def podglad_upo_z_pliku(sciezka: Path) -> jpk_podglad.PodgladUPO:
 
 def podglad_upo_z_bajtow(nazwa_pliku: str, bajty: bytes) -> jpk_podglad.PodgladUPO:
     return jpk_podglad.przejrz_upo(bajty, nazwa_pliku=nazwa_pliku)
+
+
+def _podglad_upo_wiersza(okres: str, srodowisko: str, sciezka_upo: str) -> jpk_podglad.PodgladUPO:
+    """UPO z wiersza wysyłki. Brak pliku to odmowa z nazwą pliku i radą: katalog bywa przeniesiony albo plik
+    usunięty, a surowy błąd systemu plików nie mówi, co zrobić."""
+    try:
+        return podglad_upo_z_pliku(Path(sciezka_upo))
+    except OSError as blad:
+        raise VatJpkError(
+            f"UPO wysyłki za {okres} na bramkę {srodowisko} ({Path(sciezka_upo).name}) nie jest na dysku. "
+            "Jeśli przeniesiono katalog z JPK, przywróć go. W przeciwnym razie uruchom `eliczydlo plik ponow` "
+            "i otwórz podgląd ponownie.",
+            kod="jpk.brak_pliku_upo",
+        ) from blad
 
 
 def podglad_upo_wysylki(
@@ -2413,7 +2443,7 @@ def podglad_upo_wysylki(
                 "i nie ma UPO. Poniżej UPO wcześniejszej wysyłki, która je ma; tamta wysyłka "
                 "nie jest ostatnią."
             )
-        upo = podglad_upo_z_pliku(Path(wiersz["sciezka_upo"]))
+        upo = _podglad_upo_wiersza(okres, srodowisko, wiersz["sciezka_upo"])
         if uwagi:
             return replace(upo, uwaga="\n".join(uwagi))
         return upo
