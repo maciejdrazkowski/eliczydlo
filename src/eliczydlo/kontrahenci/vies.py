@@ -119,6 +119,9 @@ def rozloz_kod_vat(tekst: str) -> tuple[str, str]:
         )
     panstwo, numer = dopasowanie.groups()
     if panstwo not in PANSTWA:
+        if panstwo == "GR":
+            # VIES zna Grecję jako EL, a GR to kod ISO; odmowa ma podać właściwy kod, a nie tylko stwierdzić błąd.
+            raise NieprawidloweDaneError("Grecja ma w VIES kod EL, nie GR.", kod="kontrahenci.vies_zle_panstwo")
         raise NieprawidloweDaneError(
             f"{panstwo!r} nie jest państwem członkowskim UE (północna Irlandia to XI).",
             kod="kontrahenci.vies_zle_panstwo",
