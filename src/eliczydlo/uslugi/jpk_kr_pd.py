@@ -40,6 +40,8 @@ ENCJA_ZAKRESU = "jpk_kr_pd_zakres"
 #: podatkowym ani w planie kont. CIT estoński program wykrywa z kartoteki CIT
 #: (`Znacznik_EST`), więc nie wymaga potwierdzenia.
 ZAKRESY_NIEWYKRYWALNE: tuple[str, ...] = ("zalacznik_3",)
+#: Operacje dziennika, które zapisały plik złożenia pierwotnego za okres.
+_OPERACJE_ZLOZENIA = frozenset({"jpk.kr_pd.generuj", "jpk.kr_pd.nadpisanie"})
 
 
 @dataclass(frozen=True)
@@ -138,6 +140,12 @@ def _wymagaj_ksiag_handlowych(cfg: Konfiguracja) -> None:
         )
 
 
+def _operacje_pliku(conn: sqlite3.Connection, okres_id: int) -> frozenset[str]:
+    """Operacje dziennika za okres dotyczące pliku JPK_KR_PD: złożenie, nadpisanie i korekty."""
+    wpisy = dziennik.wpisy_encji(conn, encja=ENCJA_PLIKU, encja_id=okres_id)
+    return frozenset(str(wpis["operacja"]) for wpis in wpisy)
+
+
 def _potwierdzone_zera(conn: sqlite3.Connection, okres_id: int) -> frozenset[str]:
     potwierdzone: set[str] = set()
     for wpis in dziennik.wpisy_encji(conn, encja=ENCJA_ZER, encja_id=okres_id):
@@ -223,8 +231,15 @@ def generuj(
             )
 
         zlozenie = _sciezka_pliku(cfg, okres)
+        operacje = _operacje_pliku(conn, okres.id)
         if korekta:
-            if not _istnieje_lub_czeka(conn, zlozenie):
+            if zalegly_zapis(conn, zlozenie):
+                raise KsiegiError(
+                    f"Plik złożenia za okres „{okres.nazwa}” ma nowszą wersję, która nie została zapisana na dysku. "
+                    "Uruchom najpierw `eliczydlo plik ponow`, a potem zrób korektę.",
+                    kod="jpk.plik_zalegly_zapis",
+                )
+            if not (zlozenie.exists() or operacje & _OPERACJE_ZLOZENIA):
                 raise KsiegiError(
                     "Korekta wymaga pliku za ten okres, który już zapisano. Za okres nie ma pliku, więc to "
                     "złożenie pierwsze: uruchom bez korekty.",
@@ -233,6 +248,12 @@ def generuj(
             sciezka = _pierwsza_wolna_korekta(conn, zlozenie)
             nadpisano = False
         else:
+            if _najnowszy_plik(conn, zlozenie) != zlozenie or "jpk.kr_pd.korekta" in operacje:
+                raise KsiegiError(
+                    f"Za okres „{okres.nazwa}” jest już korekta JPK_KR_PD. Złożenia pierwotnego po korekcie się "
+                    "nie nadpisuje: urząd ma je jako dowód. Kolejną zmianę zapisuje się jako korektę.",
+                    kod="ksiegi.jpk_kr_pd_jest_korekta",
+                )
             sciezka = zlozenie
             nadpisano = _istnieje_lub_czeka(conn, sciezka)
             if nadpisano and not nadpisz:
