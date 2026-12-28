@@ -482,6 +482,7 @@ def test_cli_dokonczenie_wola_usluge_zgodnie_z_jej_sygnatura(monkeypatch, capsys
             nie_dokonczono=None,
             kpir_wpis_id=3,
             rejestr_vat_id=4,
+            korekta_jpk=None,
             wizualizacja=None,
             eksport=[],
         )
