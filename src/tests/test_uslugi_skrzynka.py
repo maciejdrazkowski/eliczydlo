@@ -329,6 +329,64 @@ def test_miesiac_biezacy_nie_jest_do_zatwierdzenia(
     assert f"zamkniecie:{OKRES}" not in _identyfikatory(wynik)
 
 
+def test_pozycje_zamkniec_nie_czytaja_dane_zamkniec_i_bramka_tylko_dla_miesiaca_z_wpisami(
+    cfg: Konfiguracja, conn: sqlite3.Connection, monkeypatch
+):
+    """Wpisy w lipcu (skończony miesiąc) i w sierpniu (bieżący). Bramka liczy się raz, dla lipca, a `dane_zamkniec`
+    nie jest czytane wcale: liczy blokady bieżącego miesiąca i sumy roku, a skrzynka potrzebuje tylko flagi `zamkniety`.
+    Bez poprawki `dane_zamkniec` zostaje wywołane i test pada na asercji w atrapie."""
+    _dodaj_wpis_kpir(conn, miesiac="2026-07")
+    _dodaj_wpis_kpir(conn, miesiac=OKRES, lp=2)
+
+    def zakaz_dane_zamkniec(*_args, **_kwargs):
+        raise AssertionError("_pozycje_zamkniec nie czyta dane_zamkniec")
+
+    monkeypatch.setattr(skrzynka.uslugi_kpir, "dane_zamkniec", zakaz_dane_zamkniec)
+    wywolania: list[str] = []
+    oryginal = skrzynka.uslugi_rozliczenie.bramka_miesiaca
+
+    def bramka(cfg_, conn_, okres):
+        wywolania.append(okres)
+        return oryginal(cfg_, conn_, okres)
+
+    monkeypatch.setattr(skrzynka.uslugi_rozliczenie, "bramka_miesiaca", bramka)
+
+    pozycje = skrzynka._pozycje_zamkniec(cfg, conn, 2026, OKRES)
+
+    assert wywolania == ["2026-07"]
+    assert [p.identyfikator for p in pozycje] == ["zamkniecie:2026-07"]
+
+
+def test_domkniecie_spolki_pomija_miekko_domkniety_miesiac_bez_bramki(
+    cfg: Konfiguracja, conn: sqlite3.Connection, monkeypatch
+):
+    """Księgi spółki: marzec 2026 ma już miękkie domknięcie, kwiecień nie. Bramka liczy się tylko dla kwietnia, a karta
+    jest jedna. Bez poprawki bramka liczy się także dla marca, bo domknięcie sprawdza się dopiero po bramce."""
+    monkeypatch.setattr(
+        skrzynka.ksiegi_model, "okresy", lambda _conn: [SimpleNamespace(status="otwarty", nazwa="2026")]
+    )
+    monkeypatch.setattr(skrzynka, "_miesiace_z_dekretami", lambda _conn, _okres: ("2026-03", "2026-04"))
+    monkeypatch.setattr(
+        skrzynka.uslugi_rozliczenie,
+        "domkniecie_miekkie_ts",
+        lambda _conn, okres: "2026-07-01T10:00:00" if okres == "2026-03" else "",
+    )
+    wywolania: list[str] = []
+
+    def bramka(_cfg, _conn, okres):
+        wywolania.append(okres)
+        return SimpleNamespace(
+            poza_zakresem_ksiegi=False, mozna_zamknac=True, krok7=SimpleNamespace(status="Oczekuje")
+        )
+
+    monkeypatch.setattr(skrzynka.uslugi_rozliczenie, "bramka_miesiaca", bramka)
+
+    pozycje = skrzynka._pozycje_domkniec_spolki(cfg, conn, OKRES)
+
+    assert wywolania == ["2026-04"]
+    assert [p.identyfikator for p in pozycje] == ["domkniecie:2026-04"]
+
+
 def test_miesiac_bez_wpisow_nie_jest_do_zatwierdzenia(
     cfg: Konfiguracja, conn: sqlite3.Connection
 ):
@@ -1105,13 +1163,8 @@ def test_grudzien_gotowy_do_zamkniecia_zostaje_w_zatwierdzeniu_w_styczniu(
     jawnie wybranym grudniu 2026. Bez poprawki rok 2027 nie niesie grudnia, a jawny grudzień odcina
     sam siebie jako „bieżący” miesiąc."""
 
-    def dane_zamkniec(_cfg, _conn, rok: int):
-        return SimpleNamespace(
-            miesiace=[SimpleNamespace(okres=f"{rok}-{m:02d}", zamkniety=False) for m in range(1, 13)]
-        )
-
     def wpisy(_conn, rok: int):
-        miesiace = [SimpleNamespace(miesiac="2026-12")] if rok == 2026 else []
+        miesiace = [SimpleNamespace(miesiac="2026-12", zamkniety=False)] if rok == 2026 else []
         return SimpleNamespace(miesiace=miesiace)
 
     def stan(_cfg, _conn, okres: str):
@@ -1123,7 +1176,6 @@ def test_grudzien_gotowy_do_zamkniecia_zostaje_w_zatwierdzeniu_w_styczniu(
             krok7=SimpleNamespace(status="Oczekuje"),
         )
 
-    monkeypatch.setattr(skrzynka.uslugi_kpir, "dane_zamkniec", dane_zamkniec)
     monkeypatch.setattr(skrzynka, "stan_ksiegi", wpisy)
     monkeypatch.setattr(skrzynka.uslugi_rozliczenie, "bramka_miesiaca", stan)
 
