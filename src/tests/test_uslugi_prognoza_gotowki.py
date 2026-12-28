@@ -1794,6 +1794,28 @@ def test_zaplata_zerujaca_grupe_pln_zdejmuje_korekte_z_prognozy(tmp_path, conn, 
     assert not uslugi_prognoza._zakupy_prognozy(conn, _NA_DZIEN)
 
 
+def test_nadplata_grupy_pln_zostaje_jedna_pozycja_z_ujemna_kwota(tmp_path, conn):
+    """Faktura PLN 1000,00 zł z korektą +200,00 zł. Należność grupy 1000,00 + 200,00 = 1200,00 zł. Wpłata przypisana
+    do faktury 1300,00 zł. Saldo 1200,00 - 1300,00 = -100,00 zł: nadpłata. Grupa zostaje jedną pozycją -100,00 zł,
+    a korekta nie idzie osobno. Przed poprawką gałąź `saldo < 0` porównywała obiekt `SaldoZakupu` z liczbą i rzucała
+    `TypeError`, więc prognoza nie dochodziła do wyniku."""
+    _rachunek_kartoteki(conn, "PL61109010140000071219812874", "PLN")
+    _faktura_zakupu(conn, numer="FZ/2026/N1", data="2026-11-20", brutto="1000.00")
+    _dopisz_xml_zakupu(conn, tmp_path, "FZ/2026/N1", "2026-12-20")
+    _faktura_zakupu(conn, numer="FZ/2026/N1-K", data="2026-12-01", brutto="200.00")
+    _dopisz_xml_korekty_zakupu(conn, tmp_path, "FZ/2026/N1-K", "KSEF-FZ/2026/N1")
+    bank_model.importuj(conn, [_operacja("PL61109010140000071219812874", "2026-12-03", "-1300.00", "0.00")])
+    conn.execute(
+        "UPDATE wyciag_pozycja SET faktura_zakupu_id = "
+        "(SELECT id FROM faktura_zakupu WHERE numer_faktury = 'FZ/2026/N1') WHERE id = (SELECT MAX(id) FROM wyciag_pozycja)"
+    )
+    conn.commit()
+
+    assert [(z.numer, z.brutto) for z in uslugi_prognoza._zakupy_prognozy(conn, _NA_DZIEN)] == [
+        ("FZ/2026/N1", Decimal("-100.00")),
+    ]
+
+
 def test_zakup_walutowy_czesciowo_oplacony_z_rachunku_eur_zostaje_z_reszta_w_walucie(tmp_path, conn):
     """Zakup 1000,00 EUR, pozycja -400,00 EUR z rachunku w EUR przypisana do faktury. Reszta w walucie faktury:
     1000,00 - 400,00 = 600,00 EUR, faktura zostaje w zakupach. Przed poprawką każda zapłata walutowa dawała
