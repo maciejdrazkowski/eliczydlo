@@ -725,6 +725,8 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_remanent_miesieczny",
     "wycofaj_remanent_miesieczny",
     "zapisz_decyzje_podatku_lokalnego",
+    "zapisz_koniec_podatku_lokalnego",
+    "cofnij_koniec_podatku_lokalnego",
     "policz_zaliczki_wspolnikow",
     "cofnij_zaliczki_wspolnikow",
     "zapisz_czynnosc_cywilnoprawna",

@@ -6930,7 +6930,9 @@ def _pozycje_podatkow_lokalnych(
             cel_nawigacji="Podatki lokalne",
             naprawa=(
                 f"python -m eliczydlo podatki-lokalne zapisz --rok {brak.rok} --podatek {brak.podatek} "
-                "--dokument decyzja --rata RRRR-MM-DD;KWOTA"
+                "--dokument decyzja --rata RRRR-MM-DD;KWOTA; "
+                f"gdy przedmiot sprzedany: python -m eliczydlo podatki-lokalne koniec --podatek {brak.podatek} "
+                f"--od-roku {brak.rok}"
             ),
         )
         for brak in uslugi_podatki_lokalne.braki(conn, dzisiaj)

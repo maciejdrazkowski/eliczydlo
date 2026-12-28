@@ -14,6 +14,11 @@ za rok, który już był.
 
 Decyzja za rok i podatek jest jedna. Korekta zastępuje jej raty, a dawny stan trafia do
 dziennika zdarzeń jako `dane_przed`.
+
+Sprzedaż lokalu albo pojazdu kończy obowiązek od pewnego roku. Właściciel zapisuje ten rok
+(`zapisz_koniec`), a od niego braków nie ma, dopóki nie wpisano decyzji za rok ustania albo
+późniejszy (nowy przedmiot przywraca pilnowanie). Ustanie od roku, za który już jest wpis, program
+odrzuca: obowiązek w tym roku trwa.
 """
 
 from __future__ import annotations
@@ -34,6 +39,8 @@ from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi.wejscie import operacja
 
 OPERACJA = "podatek_lokalny.zapisz_decyzje"
+OPERACJA_KONIEC = "podatek_lokalny.koniec_zapisany"
+OPERACJA_COFNIJ_KONIEC = "podatek_lokalny.koniec_cofniety"
 ENCJA = "podatek_lokalny"
 
 PODATKI: dict[str, str] = {
@@ -65,6 +72,12 @@ class Decyzja:
 class Brak:
     podatek: str
     rok: int
+
+
+@dataclass(frozen=True)
+class KoniecObowiazku:
+    podatek: str
+    od_roku: int
 
 
 def parsuj_raty(tekst: str) -> tuple[Rata, ...]:
@@ -198,17 +211,112 @@ def terminy(conn: sqlite3.Connection) -> list[tuple[date, str]]:
     ]
 
 
+def zapisz_koniec(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    podatek: str,
+    od_roku: int,
+    *,
+    kontekst: Kontekst,
+) -> KoniecObowiazku:
+    """Zapisuje, od którego roku obowiązek podatku ustał (sprzedaż przedmiotu). Odmawia, gdy podatek spoza
+    listy, rok poza zakresem, ustanie już zapisane albo za `od_roku` (lub później) jest wpis decyzji."""
+    _wymagaj_kpir(cfg)
+    if podatek not in PODATKI:
+        raise NieprawidloweDaneError(
+            f"Nieznany podatek {podatek!r}. Dozwolone: {', '.join(PODATKI)}.",
+            kod="podatek_lokalny.nieznany_podatek",
+        )
+    if not _ROK_OD <= od_roku <= _ROK_DO:
+        raise NieprawidloweDaneError(
+            f"Rok ustania obowiązku musi być w zakresie {_ROK_OD} do {_ROK_DO}.",
+            kod="podatek_lokalny.nieprawidlowy_rok",
+        )
+    przed = _koniec_podatku(conn, podatek)
+    if przed is not None:
+        raise NieprawidloweDaneError(
+            f"Obowiązek: {PODATKI[podatek]} ma już zapisane ustanie od {przed.od_roku} r. "
+            "Najpierw cofnij je, jeśli to pomyłka.",
+            kod="podatek_lokalny.koniec_istnieje",
+        )
+    if conn.execute(
+        "SELECT 1 FROM podatek_lokalny_decyzja WHERE podatek = ? AND rok >= ? LIMIT 1", (podatek, od_roku)
+    ).fetchone() is not None:
+        raise NieprawidloweDaneError(
+            f"Za {od_roku} r. albo później jest wpisana decyzja albo deklaracja tego podatku, więc obowiązek "
+            "w tym roku trwa. Program nie przyjmuje ustania od roku, za który jest wpis.",
+            kod="podatek_lokalny.wpis_od_roku_ustania",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        conn.execute(
+            "INSERT INTO podatek_lokalny_koniec (podatek, od_roku) VALUES (?, ?)", (podatek, od_roku)
+        )
+        dziennik.zapisz(
+            conn,
+            OPERACJA_KONIEC,
+            ENCJA,
+            dane_po={"podatek": podatek, "od_roku": od_roku},
+        )
+    return KoniecObowiazku(podatek=podatek, od_roku=od_roku)
+
+
+def cofnij_koniec(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    podatek: str,
+    *,
+    kontekst: Kontekst,
+) -> KoniecObowiazku:
+    """Cofa zapisane ustanie obowiązku (pomyłka albo obowiązek jednak trwa). Odmawia, gdy go nie ma."""
+    _wymagaj_kpir(cfg)
+    if podatek not in PODATKI:
+        raise NieprawidloweDaneError(
+            f"Nieznany podatek {podatek!r}. Dozwolone: {', '.join(PODATKI)}.",
+            kod="podatek_lokalny.nieznany_podatek",
+        )
+    przed = _koniec_podatku(conn, podatek)
+    if przed is None:
+        raise NieprawidloweDaneError(
+            f"Dla {PODATKI[podatek]} nie ma zapisanego ustania obowiązku.",
+            kod="podatek_lokalny.brak_konca",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        conn.execute("DELETE FROM podatek_lokalny_koniec WHERE podatek = ?", (podatek,))
+        dziennik.zapisz(
+            conn,
+            OPERACJA_COFNIJ_KONIEC,
+            ENCJA,
+            dane_przed={"podatek": podatek, "od_roku": przed.od_roku},
+        )
+    return przed
+
+
 def braki(conn: sqlite3.Connection, dzisiaj: date) -> tuple[Brak, ...]:
-    """Podatki, które w poprzednich latach miały wpis, a za bieżący rok go nie ma."""
+    """Podatki, które w poprzednich latach miały wpis, a za bieżący rok go nie ma. Od roku ustania obowiązku
+    braków nie ma, dopóki nie wpisano decyzji za rok ustania albo późniejszy."""
     wynik: list[Brak] = []
     for podatek in PODATKI:
         wiersze = conn.execute(
             "SELECT rok FROM podatek_lokalny_decyzja WHERE podatek = ?", (podatek,)
         ).fetchall()
         lata = [wiersz[0] for wiersz in wiersze]
+        koniec = _koniec_podatku(conn, podatek)
+        if (
+            koniec is not None
+            and dzisiaj.year >= koniec.od_roku
+            and not any(rok >= koniec.od_roku for rok in lata)
+        ):
+            continue
         if dzisiaj.year not in lata and any(rok < dzisiaj.year for rok in lata):
             wynik.append(Brak(podatek=podatek, rok=dzisiaj.year))
     return tuple(wynik)
+
+
+def _koniec_podatku(conn: sqlite3.Connection, podatek: str) -> KoniecObowiazku | None:
+    wiersz = conn.execute(
+        "SELECT od_roku FROM podatek_lokalny_koniec WHERE podatek = ?", (podatek,)
+    ).fetchone()
+    return None if wiersz is None else KoniecObowiazku(podatek=podatek, od_roku=wiersz[0])
 
 
 def _wymagaj_kpir(cfg: Konfiguracja) -> None:

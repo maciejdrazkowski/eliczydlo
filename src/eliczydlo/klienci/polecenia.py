@@ -6134,6 +6134,29 @@ def zapisz_decyzje_podatku_lokalnego(
     )
 
 
+def zapisz_koniec_podatku_lokalnego(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    podatek: str,
+    od_roku: int,
+    *,
+    kontekst: Kontekst,
+) -> uslugi_podatki_lokalne.KoniecObowiazku:
+    """Zapisuje, od którego roku obowiązek podatku lokalnego ustał (sprzedaż przedmiotu): okno, strona i CLI."""
+    return uslugi_podatki_lokalne.zapisz_koniec(cfg, conn, podatek, od_roku, kontekst=kontekst)
+
+
+def cofnij_koniec_podatku_lokalnego(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    podatek: str,
+    *,
+    kontekst: Kontekst,
+) -> uslugi_podatki_lokalne.KoniecObowiazku:
+    """Cofa zapisane ustanie obowiązku podatku lokalnego: okno, strona i CLI."""
+    return uslugi_podatki_lokalne.cofnij_koniec(cfg, conn, podatek, kontekst=kontekst)
+
+
 def stan_podatkow_lokalnych(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
 ) -> tuple[uslugi_podatki_lokalne.Decyzja, ...]:
