@@ -3404,6 +3404,11 @@ def test_wycofanie_dowodu_po_wysylce_bez_wyniku_mowi_o_korekcie(cfg_i_baza):
         conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2026, 10, 20), dokument="CMR 1/2026"
     )
     conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES ('2026-09', 'v7m.xml', '0', '0', '0', '0', '0', '0')"
+    )
+    conn.execute(
         "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji) VALUES ('2026-09', 'prod', 'dane_autoryzujace')"
     )
     conn.commit()
