@@ -43,7 +43,8 @@ def kod_planu(dane: dict[str, object]) -> str:
 def proba(conn: sqlite3.Connection, wykonaj: Callable[[], T]) -> T:
     """Liczy `wykonaj` w bloku, który się wycofuje, i zwraca jego wynik.
 
-    Zapisy do bazy znikają razem z blokiem, a ślady po próbach z `po_wycofaniu` nie zostają. Wyjątek z `wykonaj`
+    Zapisy do bazy znikają razem z blokiem, a ślady po próbach z `po_wycofaniu` nie zostają. Pliki zapisane w próbie
+    też znikają: ich sprzątanie idzie osobną kolejką (`sprzataj_po_wycofaniu`), której `bez_sladow` nie ucina. Wyjątek z `wykonaj`
     leci dalej bez zmian: podgląd, który padł, nie daje wyniku.
     """
     wynik: list[T] = []
