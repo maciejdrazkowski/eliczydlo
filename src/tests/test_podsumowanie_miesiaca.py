@@ -1963,9 +1963,10 @@ def test_ryczalt_podsumowanie_podaje_przychod_z_ewidencji(cfg_conn):
 
 def test_ryczalt_porownanie_z_grudniem_na_skali_bierze_kpir(cfg_conn):
     """Styczeń 2027 na ryczałcie (przychód 40 000 zł z ewidencji), grudzień 2026 na skali (30 000 zł w KPiR).
-    Porównanie przychodu bierze poprzedni miesiąc z tej formy, która w nim obowiązywała: 30 000,00 zł, czyli
-    o 10 000,00 zł więcej, o 33,33% (ręcznie: 10 000 / 30 000). Kod sprzed poprawki bierze poprzedni miesiąc z ewidencji
-    ryczałtu, gdzie grudnia nie ma, więc wychodzi 0,00 zł -> 40 000,00 zł."""
+    Porównanie przychodu bierze poprzedni miesiąc z tej formy, która w nim obowiązywała: 30 000 zł, czyli
+    o 10 000 zł więcej, o 33,33% (ręcznie: 10 000 / 30 000). Kwoty w tekście idą bez odstępu między tysiącami,
+    tak jak w całym podsumowaniu (`formatuj_kwote`). Kod sprzed poprawki bierze poprzedni miesiąc z ewidencji
+    ryczałtu, gdzie grudnia nie ma, więc wychodzi 0,00 zł -> 40000,00 zł."""
     cfg, conn = cfg_conn
     podatki_profil.zapisz(
         conn,
@@ -2004,4 +2005,4 @@ def test_ryczalt_porownanie_z_grudniem_na_skali_bierze_kpir(cfg_conn):
     dane = podsumowanie.dane_podsumowania(cfg, conn, "2027-01", dzisiaj=date(2027, 1, 31))
 
     assert dane.porownania == (Porownanie("Przychód", Decimal("40000"), Decimal("30000")),)
-    assert "Przychód: o 10 000,00 zł więcej niż w poprzednim miesiącu (30 000,00 zł -> 40 000,00 zł) (o 33,33%)." in dane.tekst
+    assert "Przychód: o 10000,00 zł więcej niż w poprzednim miesiącu (30000,00 zł -> 40000,00 zł) (o 33,33%)." in dane.tekst
