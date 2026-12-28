@@ -2308,6 +2308,25 @@ def test_plan_podobnej_z_faktury_w_walucie_albo_oss_odmawia_zapisu(repo, capsys)
     assert _zapytaj(repo, "SELECT count(*) AS n FROM plan_faktury")[0]["n"] == 0
 
 
+def test_plan_podobnej_z_faktury_do_paragonu_odmawia_zapisu(repo, capsys):
+    """Faktura do paragonu ma przychód już w raporcie kasy. Nowa faktura podobna nie ma paragonu, więc księgowałaby
+    ten przychód drugi raz. Zapis planu odmawia kodem `kartoteka.zrodlo_paragon` przed numerem i wskazuje zwykły
+    formularz. Liczby: zero wierszy w `plan_faktury`, bo odmowa pada przed zapisem planu."""
+    _baza_do_wystawienia(repo, capsys)
+    capsys.readouterr()
+    polaczenie = sqlite3.connect(repo / "dane" / "k.db")
+    try:
+        polaczenie.execute("UPDATE faktura_sprzedazy SET faktura_do_paragonu = 1 WHERE numer = 'FV/2026/1'")
+        polaczenie.commit()
+    finally:
+        polaczenie.close()
+    assert _uruchom(repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01", "--jst", "nie", "--gv", "nie") == 1
+    wyjscie = capsys.readouterr().out
+    assert "faktura do paragonu" in wyjscie
+    assert "zwykły formularz" in wyjscie
+    assert _zapytaj(repo, "SELECT count(*) AS n FROM plan_faktury")[0]["n"] == 0
+
+
 def test_szablon_z_kartoteki_wozi_cene_z_chwili_zapisu(repo, capsys):
     """Migawka ceny: szablon z `--z-kartoteki` zapisuje cenę z chwili zapisu. Zmiana ceny w kartotece
     po zapisie nie wchodzi do planu z `cykliczne uruchom`, a na fakturę idzie cena z planu.
