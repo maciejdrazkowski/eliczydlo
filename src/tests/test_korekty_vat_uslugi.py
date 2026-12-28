@@ -39,6 +39,8 @@ from tests.test_rejestr_vat_model import (
     zasiej_obrot_roku_poprzedniego,
 )
 from tests.test_rejestr_vat_nabycie_towarow import _wnt_pln
+from tests.test_ksiegi_roznica_kursowa_zaplaty import _TERMIN as _TERMIN_SPOLKI
+from tests.test_ksiegi_roznica_kursowa_zaplaty import _zadekretuj, _zaplac_z_wyciagu, spolka  # noqa: F401
 
 
 @pytest.fixture
@@ -4312,3 +4314,23 @@ def test_zaplata_zamykajaca_w_ksiegach_po_90_dniu_zostawia_wyjasnienie_wczesniej
     assert wyjasnienia[0].rodzaj == "zaplata_bez_przeliczenia"
     assert f"pozycja {pierwsza}" in wyjasnienia[0].powod
     assert f"pozycja {druga}" not in wyjasnienia[0].powod
+
+
+def test_spolka_zaplata_w_zlotych_zamyka_rozrachunek_bez_wyjasnienia(spolka, monkeypatch) -> None:
+    # Spółka, zakup 1230 EUR (VAT 230 EUR), zadekretowany po kursie 4,3000: zobowiązanie 1230 × 4,30 = 5289,00 zł.
+    # Termin 24.03.2027 (stub z XML). Zapłata 5300 zł z rachunku w złotych 20.03.2027, przed 90. dniem (22.06.2027),
+    # zamyka cały rozrachunek w księgach. Wiersza `roznica_kursowa` nie ma: ten zapis robi tylko ścieżka KPiR.
+    # JPK za 2027-06 (miesiąc 90. dnia): bez K_46 i bez wyjaśnienia. Przed zmianą suma 5300 zł przekracza brutto
+    # 1230 EUR, więc JPK odmawia (`korekty.zaplata_ponad_brutto`).
+    cfg, conn = spolka
+    monkeypatch.setattr(faktury_odtworz, "termin_platnosci_zakupu_z_xml", lambda _conn, _id: _TERMIN_SPOLKI)
+    oznacz_profil_vat(conn, obowiazuje_od=date(2027, 1, 1))
+    faktura_id, _ = _zadekretuj(cfg, conn, kurs="4,3000")
+    _zaplac_z_wyciagu(cfg, conn, faktura_id, "-5300.00")
+    assert conn.execute("SELECT COUNT(*) FROM roznica_kursowa").fetchone()[0] == 0
+    wyjasnienia: list[korekty_vat.WyjasnienieKorekty] = []
+
+    wiersze = korekty_vat._zakup_zle_dlugi(conn, "2027-06", wyjasnienia)
+
+    assert wiersze == []
+    assert wyjasnienia == []
