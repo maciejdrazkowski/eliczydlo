@@ -76,6 +76,7 @@ from eliczydlo.core.kwoty import (
     parsuj_liste_id,
     parsuj_proporcje_ulamek,
 )
+from eliczydlo.faktury.model import STAWKI_RAPORTU_KASY, etykieta_stawki_raportu_kasy
 from eliczydlo.faktury.wystaw import PodsumowaniePonowienia
 from eliczydlo.gui.dialogi import OknoPotwierdzenia, PowlokaEkranu
 from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
@@ -139,6 +140,12 @@ def _wybor_stawek_vat(dzis: date) -> list[tuple[str, str]]:
         (obnizona, f"{obnizona} %"),
         (obnizona_5, f"{obnizona_5} %"),
     ]
+
+
+def _wybor_stawek_raportu_kasy(dzis: date) -> list[tuple[str, str]]:
+    """Stawki raportu kasy do wyboru (`STAWKI_RAPORTU_KASY`): 23, 8 i 5 % z rejestru, 0 % i zw bez znaku %."""
+    return [("", "— wybierz —"), *((s, etykieta_stawki_raportu_kasy(s, dzis)) for s in STAWKI_RAPORTU_KASY)]
+
 
 _ODLICZENIA: tuple[tuple[str, str], ...] = (
     ("pelne", "pełne"),
@@ -1441,7 +1448,7 @@ class RaportKasyDialog(QDialog):
         self._data.setPlaceholderText("RRRR-MM-DD: dzień, którego dotyczy raport")
         self._brutto = QLineEdit()
         self._brutto.setPlaceholderText("suma brutto z raportu, w zł (z VAT)")
-        self._stawka = _lista_wyboru(_wybor_stawek_vat(date.today()))
+        self._stawka = _lista_wyboru(_wybor_stawek_raportu_kasy(date.today()))
         self._druga_kasa = QCheckBox("To druga kasa z tą samą kwotą tego dnia i stawki (potwierdzam)")
         formularz.addRow("Data raportu", self._data)
         formularz.addRow("Suma brutto z raportu", self._brutto)

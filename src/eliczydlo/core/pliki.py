@@ -32,8 +32,11 @@ def oznacz_plik_nieaktualny(sciezka: Path, *, nadpisz_poprzedni: bool = True) ->
     return nieaktualny
 
 
-def zapisz_atomowo(sciezka: Path, bajty: bytes) -> None:
+def zapisz_atomowo(sciezka: Path, bajty: bytes, *, tryb: int | None = None) -> None:
     """Zapisuje plik tak, że czytelnik widzi albo stary plik, albo nowy.
+
+    `tryb` (prawa, np. `0o600`) ustawia się na pliku tymczasowym PRZED podmianą: plik nigdy nie pojawia się
+    z prawami z umask procesu i błąd praw nie zostawia zmienionej treści.
 
     Bajty idą do pliku tymczasowego w tym samym katalogu, są fsyncowane i
     dopiero wtedy `os.replace` podmienia cel. Padnięcie w połowie zostawia
@@ -51,6 +54,8 @@ def zapisz_atomowo(sciezka: Path, bajty: bytes) -> None:
             f.write(bajty)
             f.flush()
             os.fsync(f.fileno())
+        if tryb is not None:
+            os.chmod(tymczasowy, tryb)
         os.replace(tymczasowy, sciezka)
     except BaseException:
         with contextlib.suppress(OSError):

@@ -27,6 +27,7 @@ from eliczydlo.faktury.model import DaneFaktury, DaneZaliczki, Podmiot, PozycjaF
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import v7m
 from eliczydlo.rejestr_vat import model as rv
+from eliczydlo.rejestr_vat import raport_kasy
 from eliczydlo.uslugi import korekty_vat
 from tests.conftest import REPO_ROOT, kontekst_testowy, oznacz_podmiot
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
@@ -403,6 +404,29 @@ def test_polowka_zlotego_p10_half_up_rozni_sie_od_half_even(conn, cfg, walidator
     # P_10 (Deklaracja) jest zaokrąglane do pełnego złotego -> HALF_UP z 0,50
     # daje 1. Pod ROUND_HALF_EVEN dałoby 0 (0 jest parzyste).
     assert b"<P_10>1</P_10>" in wynik.xml_bytes
+
+
+def test_raport_kasy_zw_i_0_procent_wchodza_do_p10_p13_i_k10_k13(conn, cfg, walidator):
+    # RO zw 1000,00 zł (bez podatku) idzie do K_10 i P_10; RO 0 % 500,00 zł do K_13 i P_13. Bez K_19/K_20 i P_19.
+    raport_kasy.zapisz(
+        conn, raport_kasy.przygotuj(data_raportu=date(2026, 10, 5), stawka="zw", brutto=Decimal("1000.00"))
+    )
+    raport_kasy.zapisz(
+        conn, raport_kasy.przygotuj(data_raportu=date(2026, 10, 6), stawka="0", brutto=Decimal("500.00"))
+    )
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
+
+    wynik = v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=datetime(2026, 11, 20, 8, 0, 0))
+
+    assert walidator.waliduj(wynik.xml_bytes).ok is True
+    xml = wynik.xml_bytes
+    assert b"<K_10>1000.00</K_10>" in xml
+    assert b"<K_13>500.00</K_13>" in xml
+    assert b"<P_10>1000</P_10>" in xml
+    assert b"<P_13>500</P_13>" in xml
+    assert b"<K_20>" not in xml
+    assert b"<P_19>" not in xml
+    assert wynik.dane.p_37_suma_podstaw == Decimal("1500")
 
 
 def test_polowki_grosza_pola_laczne_sa_suma_zaokraglonych_pol(conn, cfg, walidator):
