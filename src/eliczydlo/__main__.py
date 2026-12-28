@@ -14647,20 +14647,16 @@ def _polecenie_podatki_mzp_podstawa(args: argparse.Namespace) -> int:
     Kwota WYŁĄCZNIE do zatwierdzenia: zapis robi właściciel przez
     `podatki mzp-zapisz`."""
     from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
-    from decimal import Decimal, InvalidOperation
+    from decimal import Decimal
 
+    from eliczydlo.core.kwoty import parsuj_kwote
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
     def _kwota(napis: str | None) -> Decimal | None:
+        # Ta sama reguła kwot co w oknie i na stronie: zapis niejednoznaczny (200.000) to odmowa, nie 200 zł.
         if napis is None:
             return None
-        try:
-            return Decimal(napis.replace(" ", "").replace("zł", ""))
-        except InvalidOperation:
-            raise SystemExit(
-                f"BŁĄD: kwota „{napis}” nie jest liczbą — zapisz dziesiętnie, "
-                "np. 60000 albo 60000.00."
-            ) from None
+        return parsuj_kwote(napis.replace("zł", ""))
 
     cfg, conn = _otworz_baze(args)
     try:
