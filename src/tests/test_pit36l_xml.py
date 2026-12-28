@@ -854,10 +854,17 @@ def _ksiega_2026(conn: sqlite3.Connection, zdarzenia: list[tuple[str, str]]) -> 
 
 
 def _zeznanie_z_bazy(
-    conn: sqlite3.Connection, *, od_dzialalnosci: date | None = date(2026, 1, 1)
+    conn: sqlite3.Connection,
+    *,
+    od_dzialalnosci: date | None = date(2026, 1, 1),
+    data_zakonczenia: date | None = None,
 ) -> tuple[DaneRoczneP36L, tuple[pit36l_xml.ZaliczkaMiesiaca, ...], bytes]:
-    dane = pit36l_roczny.wylicz(conn, 2026, od_dzialalnosci=od_dzialalnosci)
-    zaliczki = pit36l_xml.zaliczki_miesieczne(conn, 2026, od_dzialalnosci=od_dzialalnosci)
+    dane = pit36l_roczny.wylicz(
+        conn, 2026, od_dzialalnosci=od_dzialalnosci, data_zakonczenia=data_zakonczenia
+    )
+    zaliczki = pit36l_xml.zaliczki_miesieczne(
+        conn, 2026, od_dzialalnosci=od_dzialalnosci, data_zakonczenia=data_zakonczenia
+    )
     stawka = stawki.pobierz_modul_stawek(2026).PIT_LINIOWY_STAWKA
     poz = pit36l_xml.pozycje(
         dane,
@@ -1384,7 +1391,11 @@ def test_zeznanie_pit36l_xml_niesie_kwartalna_zaliczke_za_marzec_po_koncu_lutego
         ze_spisu_zakonczenia=True,
     )
 
-    dane, zaliczki, xml = _zeznanie_z_bazy(conn, od_dzialalnosci=date(2026, 1, 1))
+    # Koniec działalności 28.02.2026 musi być podany wprost (jak w teście zaliczki wyżej): bez niego
+    # koniec_dzialalnosci jest None, miesiące po remanencie dostają zero i marzec się gubi.
+    dane, zaliczki, xml = _zeznanie_z_bazy(
+        conn, od_dzialalnosci=date(2026, 1, 1), data_zakonczenia=date(2026, 2, 28)
+    )
 
     marzec = next(z for z in zaliczki if z.miesiac == 3)
     assert marzec.nalezna == Decimal("3800")
