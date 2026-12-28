@@ -1337,3 +1337,27 @@ def test_storno_odpisu_zbytego_skladnika_jest_odmowa_i_odpis_zostaje(conn: sqlit
 
     assert blad.value.kod == "kpir.storno_zbytego_skladnika"
     assert conn.execute("SELECT COUNT(*) FROM odpis_amortyzacyjny WHERE srodek_trwaly_id = ?", (srodek_id,)).fetchone()[0] == 1
+
+
+def test_zbycie_wskazujace_wpis_bez_przychodu_odmawia_przed_zapisem(conn: sqlite3.Connection):
+    """Wpis odpisu z września ma kol. 15 = 100,00 zł i kol. 11 = 0,00 zł, więc nie zapisał przychodu ze sprzedaży.
+    Zbycie, które go wskazuje jako źródło przychodu, odmawia kodem `kpir.zbycie_niemozliwe` przed zapisem: wpis zbycia
+    z przychodem zero wyszedłby z zawyżoną podstawą składki, a składnik byłby zbyty bez śladu w przychodzie."""
+    srodek_id = _skladnik(conn, "Laptop")
+    srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+    wpis_wrzesniowy = srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-09")
+
+    with pytest.raises(srodki_trwale.KpirError) as blad:
+        srodki_trwale.zbadz_skladnik(
+            conn,
+            srodek_id,
+            data_zbycia=date(2026, 9, 20),
+            przyczyna="S",
+            dokument="Umowa sprzedaży",
+            przychod=Decimal("0"),
+            przychod_z_kpir_wpisu_id=wpis_wrzesniowy,
+        )
+
+    assert blad.value.kod == "kpir.zbycie_niemozliwe"
+    assert f"Wpis id={wpis_wrzesniowy} nie ma przychodu" in str(blad.value)
+    assert conn.execute("SELECT data_zbycia FROM srodek_trwaly WHERE id = ?", (srodek_id,)).fetchone()[0] is None
