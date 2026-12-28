@@ -1103,11 +1103,16 @@ def test_decyzja_za_miesiac_zdejmuje_transze_tego_miesiaca_a_nie_najstarsze(conn
             (date(2027, 4, 20), Decimal("5000")),
         ),
     )
-    (reszta,) = [
-        p for p in uslugi_zaleglosci._przez_decyzje_organu(conn, [zaliczka], date(2027, 6, 1)) if p.obowiazek == "Zaliczka CIT"
-    ]
+    pozycje = uslugi_zaleglosci._przez_decyzje_organu(conn, [zaliczka], date(2027, 6, 1))
+    # Po decyzji zostają dwie zaległości z obowiązkiem „Zaliczka CIT”: reszta zaliczki za 2027-01 i rata 1 decyzji
+    # za 2027-03. Rata nie jest duplikatem, tylko osobnym długiem, więc test wybiera każdą po okresie.
+    # Liczby: 15 000 zł − transza marca 5 000 zł = 10 000 zł reszty; rata 5 000 zł z terminem 20.04.2027 (art. 47 § 3 OP).
+    (reszta,) = [p for p in pozycje if p.obowiazek == "Zaliczka CIT" and p.okres == "2027-01"]
+    (rata,) = [p for p in pozycje if p.obowiazek == "Zaliczka CIT" and p.okres == "2027-03"]
     assert reszta.brakuje == Decimal("10000")
     assert reszta.transze == ((date(2027, 2, 22), Decimal("5000")), (date(2027, 3, 22), Decimal("5000")))
+    assert rata.brakuje == Decimal("5000")
+    assert rata.termin == date(2027, 4, 20)
 
 
 def test_pozycja_raty_cit_liczy_odsetki_do_dnia_cit8(conn, kontekst):
