@@ -1472,10 +1472,10 @@ def test_brak_sprawdzenia_na_dzien_zlecenia_nie_wyklucza_i_nie_ostrzega(conn):
     czy rachunek był w wykazie, więc nie wyłącza kosztu i nie ostrzega. Komunikat wskazuje sprawdzenie na 15.12.2026
     i skutki, gdyby rachunku tego dnia nie było w wykazie: termin ZAW-NR do 22.12.2026, odpowiedzialność z art. 117ba OP
     i 24600,00 zł do wyłączenia w 12.2026 (ręcznie: 24 600 x 24 600 / 24 600 = 24 600)."""
-    faktura_id = _zasiej_fakture(conn, "24600.00", "2026-12-10", "FZ/C305")
+    faktura_id = _zasiej_fakture(conn, "24600.00", "2026-12-10", "FZ/BRAK-SPRAWDZENIA")
     _zasiej_pozytywne_sprawdzenie(conn, _RACHUNEK_SPOZA, "2026-12-14")
     _zasiej_status_vat(conn, "2026-12-15")
-    _zasiej_zaplate_z_wyciagu(conn, faktura_id, "24600.00", "2026-12-15", _RACHUNEK_SPOZA, "h-c305")
+    _zasiej_zaplate_z_wyciagu(conn, faktura_id, "24600.00", "2026-12-15", _RACHUNEK_SPOZA, "h-brak-sprawdzenia")
 
     wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
 
