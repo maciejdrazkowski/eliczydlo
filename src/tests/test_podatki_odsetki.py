@@ -100,3 +100,87 @@ def test_koszt_planu_raty_nierosnace_to_odmowa():
         )
 
     assert blad.value.kod == "odsetki.kolejnosc_rat"
+
+
+def test_koszt_planu_oplata_jedna_stawka_z_dnia_wniosku():
+    # Wniosek 20.02.2026 ma stawkę 11 % (obwieszczenie: 4.12.2025 do 4.03.2026). Opłata liczy się jedną stawką z dnia wniosku:
+    # 8 000 × 11 % × 120 dni × 0,5 / 365 = 144,66 zł, czyli 145 zł. Dni od 20.02 do raty 20.06.2026 to 120 (28 + 31 + 30 + 31).
+    # Odsetki do wniosku: 26 dni po 11 %, 8 000 × 11 % × 26 / 365 = 62,68 zł, czyli 63 zł.
+    # Bez decyzji: 38 dni po 11 % (26.01-4.03) i 108 dni po 10,50 % (5.03-20.06), suma stawek 4,18 + 11,34 = 15,52;
+    # 8 000 × 15,52 / 365 = 340,16 zł, czyli 340 zł.
+    koszt = odsetki.koszt_planu(
+        Decimal("8000"),
+        date(2026, 1, 25),
+        date(2026, 2, 20),
+        [(date(2026, 6, 20), Decimal("8000"))],
+    )
+
+    assert koszt == odsetki.KosztRat(
+        odsetki_do_wniosku=Decimal("63"), oplata=Decimal("145"), bez_decyzji=Decimal("340")
+    )
+
+
+def test_koszt_planu_wniosek_przed_terminem():
+    # Wniosek 20.11.2026 jest przed terminem 25.11.2026, więc odsetki do wniosku są 0. Opłata od 25.11 do raty 24.12 (29 dni):
+    # 8 000 × 10,50 % × 29 × 0,5 / 365 = 33,37 zł, czyli 33 zł. Bez decyzji: 8 000 × 10,50 % × 29 / 365 = 66,74 zł, czyli 67 zł.
+    koszt = odsetki.koszt_planu(
+        Decimal("8000"),
+        date(2026, 11, 25),
+        date(2026, 11, 20),
+        [(date(2026, 12, 24), Decimal("8000"))],
+    )
+
+    assert koszt == odsetki.KosztRat(
+        odsetki_do_wniosku=Decimal("0"), oplata=Decimal("33"), bez_decyzji=Decimal("67")
+    )
+
+
+def test_koszt_planu_maly_plan_bez_decyzji_zero_przez_prog():
+    # 1 000 zł, rata 24.12.2026, 29 dni od 25.11.2026. Bez decyzji: 1 000 × 10,50 % × 29 / 365 = 8,34 zł, czyli 8 zł,
+    # nie przekracza progu 8,70 zł, więc 0. Opłata: 1 000 × 10,50 % × 29 × 0,5 / 365 = 4,17 zł, czyli 4 zł.
+    # Wniosek w dniu terminu: odsetki do wniosku 0.
+    koszt = odsetki.koszt_planu(
+        Decimal("1000"),
+        date(2026, 11, 25),
+        date(2026, 11, 25),
+        [(date(2026, 12, 24), Decimal("1000"))],
+    )
+
+    assert koszt == odsetki.KosztRat(
+        odsetki_do_wniosku=Decimal("0"), oplata=Decimal("4"), bez_decyzji=Decimal("0")
+    )
+
+
+def test_koszt_planu_skladki_maja_prog_z_minimalnego_wynagrodzenia():
+    # Składka 467 zł od 31.12.2026, 365 dni do 31.12.2027, rata w dniu wniosku. 467 × 10,50 % = 49,035 zł, czyli 49 zł.
+    # Próg składek 2027 to 1 % z 4 950 zł = 49,50 zł, więc 49 zł nie przekracza progu: wszystko 0.
+    # Ta sama kwota z progiem podatków (8,70 zł) przekracza go: 49 zł odsetek i 49 zł bez decyzji.
+    raty = [(date(2027, 12, 31), Decimal("467"))]
+
+    skladka = odsetki.koszt_planu(
+        Decimal("467"), date(2026, 12, 31), date(2027, 12, 31), raty, skladki=True
+    )
+    podatek = odsetki.koszt_planu(Decimal("467"), date(2026, 12, 31), date(2027, 12, 31), raty)
+
+    assert skladka == odsetki.KosztRat(Decimal("0"), Decimal("0"), Decimal("0"))
+    assert podatek == odsetki.KosztRat(Decimal("49"), Decimal("0"), Decimal("49"))
+
+
+def test_ostatni_dzien_bez_odsetek_dla_skladki_z_progiem_zus():
+    # 1 000 zł składki od 31.12.2026: odsetki = 1 000 × 10,50 % × n / 365. Przy n = 172 dniach 49,48 zł, czyli 49 zł,
+    # nie przekracza progu 49,50 zł z 2027 r. Przy n = 173 dniach 49,77 zł, czyli 50 zł, przekracza.
+    # Ostatni dzień bez odsetek: 31.12.2026 + 172 dni = 21.06.2027.
+    assert odsetki.ostatni_dzien_bez_odsetek(Decimal("1000"), date(2026, 12, 31), skladki=True) == date(2027, 6, 21)
+
+
+def test_koszt_planu_rata_ujemna_to_odmowa():
+    # Raty 9 000 i -1 000 dają 8 000 zł, czyli sumę równą należności, więc odmowa musi iść z kwoty raty.
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        odsetki.koszt_planu(
+            Decimal("8000"),
+            date(2026, 11, 25),
+            date(2026, 12, 23),
+            [(date(2027, 1, 20), Decimal("9000")), (date(2027, 2, 22), Decimal("-1000"))],
+        )
+
+    assert blad.value.kod == "odsetki.kwota_raty"
