@@ -1209,16 +1209,18 @@ def _parsuj_pozycje_dekretu(wpisy: list[str]):
     for numer_wpisu, wpis in enumerate(wpisy, start=1):
         czesci = wpis.split(":")
         if len(czesci) < 3 or len(czesci) > 4:
-            raise ValueError(
+            raise NieprawidloweDaneError(
                 f"Pozycja {numer_wpisu} („{wpis}”) nie ma formatu "
-                "KONTO:STRONA:KWOTA[:OPIS], np. „200:Wn:1230,00:FV 1/2027”."
+                "KONTO:STRONA:KWOTA[:OPIS], np. „200:Wn:1230,00:FV 1/2027”.",
+                kod="ksiegi.pozycja_format",
             )
         konto_numer, strona, kwota_tekst = czesci[0], czesci[1], czesci[2]
         opis = czesci[3] if len(czesci) == 4 else None
         if strona not in ("Wn", "Ma"):
-            raise ValueError(
+            raise NieprawidloweDaneError(
                 f"Pozycja {numer_wpisu} („{wpis}”) ma stronę „{strona}” — "
-                "dopuszczalne są wyłącznie „Wn” i „Ma”."
+                "dopuszczalne są wyłącznie „Wn” i „Ma”.",
+                kod="ksiegi.pozycja_strona",
             )
         strona_zapisu: Strona = "Wn" if strona == "Wn" else "Ma"
         pozycje.append(
@@ -2843,6 +2845,8 @@ def _polecenie_ksiegi_obroty(args: argparse.Namespace) -> int:
         f"Zestawienie obrotów i sald — okres „{zestawienie.okres.nazwa}”, "
         f"{zestawienie.od.isoformat()} — {zestawienie.na_dzien.isoformat()}{zwiniete}"
     )
+    if zestawienie.ostrzezenie is not None:
+        print(f"UWAGA: {zestawienie.ostrzezenie}")
     print(
         _wiersz_zestawienia(
             [
