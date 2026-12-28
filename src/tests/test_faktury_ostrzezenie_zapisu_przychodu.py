@@ -252,6 +252,37 @@ def test_web_rozstrzygniecie_doszlej_bez_dekretu_spolki_mowi_co_dokonczyc():
     ]
 
 
+def test_web_rozstrzygniecie_doszlej_z_bledem_kolumny3_mowi_ponow_dosylke():
+    """Błąd zapisu kolumny 3 przy rozstrzygnięciu idzie na stronę jak w CLI, nie znika po cichu. Ręcznie: `blad`
+    niepusty, więc jedna linia o kolumnie 3 NIE uzupełnionej, a nie uwaga o braku wpisu."""
+    wynik = {
+        "rozstrzygniecie": {"wynik": "doszla", "numer": "FV/2026/4", "nr_ksef": "KSEF-4", "powod": "w sesji"},
+        "kpir": {"brak_wpisu_kpir": False, "brak_dekretu": False, "blad": "ksef.zapis: zapis kolumny 3"},
+    }
+    assert podsumowania_zadan.podsumuj("ksef_rozstrzygnij_probe", {"wynik": wynik}) == [
+        "Faktura FV/2026/4 JEST w KSeF — numer KSEF-4. w sesji",
+        "Próba zamknięta, faktura oznaczona jako przyjęta.",
+        "NIE DOMKNIĘTO księgowania faktury FV/2026/4: kolumna 3 KPiR NIE uzupełniona: ksef.zapis: zapis kolumny 3. "
+        "Ponowi się przy następnym biegu dosyłki.",
+    ]
+
+
+def test_web_rozstrzygniecie_doszlej_z_bledem_eksportu_mowi_co_dokonczyc():
+    wynik = {
+        "rozstrzygniecie": {"wynik": "doszla", "numer": "FV/2026/4", "nr_ksef": "KSEF-4", "powod": "w sesji"},
+        "kpir": {
+            "brak_wpisu_kpir": False,
+            "brak_dekretu": False,
+            "blad_eksportu": "kolumna 3 KPiR zapisana, eksport KPiR NIE wykonany.",
+        },
+    }
+    assert podsumowania_zadan.podsumuj("ksef_rozstrzygnij_probe", {"wynik": wynik}) == [
+        "Faktura FV/2026/4 JEST w KSeF — numer KSEF-4. w sesji",
+        "Próba zamknięta, faktura oznaczona jako przyjęta.",
+        "NIE DOMKNIĘTO eksportu KPiR faktury FV/2026/4: kolumna 3 KPiR zapisana, eksport KPiR NIE wykonany.",
+    ]
+
+
 def test_web_dosylka_spolki_bez_dekretu_mowi_co_dokonczyc():
     wynik = [
         {

@@ -536,6 +536,36 @@ def test_reczne_rozstrzygniecie_doszla_odswieza_pdf_numerem_ksef(cfg, conn, monk
     assert wynik.wizualizacja.sciezka.stat().st_size > 0
 
 
+def test_reczne_rozstrzygniecie_z_bledem_pdf_zwraca_odmowe_zamiast_wyjatku(cfg, conn, monkeypatch, kontekst):
+    """Ręczne uznanie próby za doszłą zamyka próbę, zanim powstaje PDF. Błąd generacji (`OSError`) nie może wyjść
+    wyjątkiem z już zamkniętej próby: wynik niesie powód odmowy, a dziennik zapisuje ślad do dokończenia.
+
+    Ręcznie: jedna próba, PDF pada, więc `powod_odmowy` jest niepusty i jest jeden wpis `nie_dokonczono`.
+    Na starym kodzie `OSError` wychodzi z `rozstrzygnij_probe_recznie`, a próba jest już zamknięta."""
+    proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
+
+    def generuj_pdf_pada(*args, **kwargs):
+        raise OSError("Brak miejsca na dysku")
+
+    monkeypatch.setattr(uslugi_faktury.wizualizacja, "generuj_pdf", generuj_pdf_pada)
+
+    wynik = uslugi_ksef.rozstrzygnij_probe_recznie(
+        cfg,
+        conn,
+        proba_id,
+        kontekst=kontekst,
+        doszla=True,
+        uzasadnienie="Numer odczytany w aplikacji KSeF.",
+        nr_ksef=_NR_KSEF_RECZNY,
+        potwierdzono=True,
+    )
+
+    assert wynik.rozstrzygniecie.wynik == "doszla"
+    assert wynik.wizualizacja.powod_odmowy
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_dosylka_ksef.nie_dokonczono'"
+    ).fetchone()[0] == 1
+
 
 # ---------------------------------------------------------------------------
 # 4. dokoncz_ksiegowanie dla faktury bez PDF-u (tryb awarii nr 2).
