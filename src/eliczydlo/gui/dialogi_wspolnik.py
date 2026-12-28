@@ -54,6 +54,7 @@ _ZDANIE_PUSTE = (
     "Wpis spółki do KRS zakłada okres wspólnika w kartotece właściciela. Wykreślenie zamyka okres, który trwa. "
     "Składka zdrowotna wspólnika jest odrębna od składki JDG."
 )
+_ZDANIE_BEZ_WYBORU_TYTULU = "Wybierz tytuł składek: JDG albo składki wspólnika. Program nie wybiera go za ciebie."
 _ZDANIE_BEZ_ODPOWIEDZI_CHOROBOWEJ = (
     "Wybierz odpowiedź o dobrowolną chorobową: zgłoszona albo nie zgłoszona. Program nie wybiera jej za ciebie."
 )
@@ -85,10 +86,13 @@ class PanelWspolnika(QGroupBox):
 
         self._wybor_tytulu = QComboBox()
         self._wybor_tytulu.setObjectName("wspolnik_tytul_skladek")
+        # Pierwsza pozycja pusta: tytuł wybiera właściciel, a zapis bez wyboru nie wpisuje JDG.
+        self._wybor_tytulu.addItem("wybierz", "")
         self._wybor_tytulu.addItem("składki z działalności (JDG)", "jdg")
         self._wybor_tytulu.addItem("składki wspólnika (05 43 00)", "wspolnik")
         self._przycisk_tytulu = QPushButton("Zapisz tytuł składek")
         self._przycisk_tytulu.setObjectName("wspolnik_tytul_przycisk")
+        self._tytul_w_zleceniu = ""
 
         self._wybor_chorobowej = QComboBox()
         self._wybor_chorobowej.setObjectName("wspolnik_chorobowa")
@@ -227,6 +231,7 @@ class PanelWspolnika(QGroupBox):
         """Stan jak tuż po zbudowaniu, też po przełączeniu podmiotu."""
         self._pole_wpis.clear()
         self._pole_wykreslenie.clear()
+        self._wybor_tytulu.setCurrentIndex(0)
         self._pole_chorobowa_od.clear()
         self._potwierdzenie_daty.setChecked(False)
         self._potwierdzenie_chorobowej.setChecked(False)
@@ -256,6 +261,10 @@ class PanelWspolnika(QGroupBox):
         )
 
     def _zapisz_tytul(self) -> None:
+        if not (self._wybor_tytulu.currentData() or ""):
+            self._komunikat.setText(_ZDANIE_BEZ_WYBORU_TYTULU)
+            return
+        self._tytul_w_zleceniu = self._wybor_tytulu.currentText()
         self._kontekst.wyslij(
             self._watek,
             _POL_TYTUL,
@@ -366,7 +375,10 @@ class PanelWspolnika(QGroupBox):
         elif id_polecenia == _POL_LISTA_PO_ZAPISIE:
             self._wypelnij_okresy(wynik)
         elif id_polecenia == _POL_TYTUL:
-            self._komunikat.setText(f"Zapisano tytuł składek w okresie wspólnika nr {wynik}.")
+            self._komunikat.setText(
+                f"Zapisano tytuł składek „{self._tytul_w_zleceniu}” w okresie wspólnika nr {wynik}."
+            )
+            self._wybor_tytulu.setCurrentIndex(0)
         elif id_polecenia == _POL_CHOROBOWA:
             self._komunikat.setText(str(wynik))
         elif id_polecenia == _POL_OKRES:
