@@ -1556,6 +1556,22 @@ def _ostrzezenie_wyplaty_walutowej(
     )
 
 
+def _ostrzezenie_faktury_rr(conn: sqlite3.Connection, faktura_zakupu_id: int) -> str | None:
+    """Przelew opłaca wiersz kosztu faktury VAT RR, a zapłaty RR nie ma: samo przypisanie jej nie zapisuje.
+
+    Program nie zapisuje zapłaty RR sam, bo nie zna rachunku ani tytułu rolnika. Mówi więc, co zrobić."""
+    wiersz = conn.execute(
+        "SELECT numer, id FROM faktura_rr WHERE faktura_zakupu_wystawienia_id = ? AND faktura_zakupu_id IS NULL",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if wiersz is None:
+        return None
+    return (
+        f"Faktura VAT RR {wiersz[0]}: przypisanie przelewu nie zapisuje zapłaty RR. "
+        f"Zapisz ją (rr zaplac, id {wiersz[1]}), inaczej nie ma wpisu w rejestrze VAT ani zwrotu."
+    )
+
+
 def zatwierdz_dopasowanie(
     conn: sqlite3.Connection,
     pozycja_id: int,
@@ -1631,6 +1647,10 @@ def zatwierdz_dopasowanie(
         )
         if ostrzezenie is not None:
             ostrzezenia.append(ostrzezenie)
+        if typ == "zakup":
+            ostrzezenie_rr = _ostrzezenie_faktury_rr(conn, faktura_id)
+            if ostrzezenie_rr is not None:
+                ostrzezenia.append(ostrzezenie_rr)
         _sprawdz_fakture_dopasowania(
             conn,
             typ,
