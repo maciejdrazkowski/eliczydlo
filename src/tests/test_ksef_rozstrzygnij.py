@@ -1718,3 +1718,29 @@ def test_pobranie_pokazuje_brak_dekretu_po_wpisanym_numerze(cfg, conn, monkeypat
     assert len(wynik.numery_bledy) == 1
     assert "NIE MA w księgach" in wynik.numery_bledy[0]
     assert "faktury dokoncz-ksiegowanie" in wynik.numery_bledy[0]
+
+
+def test_blad_listy_sesji_nie_udaje_braku_dopasowania(cfg, conn, monkeypatch, kontekst):
+    """Lista faktur sesji odpowiada 500. To awaria KSeF, nie brak numeru. Program nie wpisuje numeru, a wynik
+    pobrania mówi o kodzie HTTP, a nie o „braku numeru albo więcej dopasowań”, bo ta przyczyna jest inna.
+    Przed poprawką każda odpowiedź ≥ 400 zwracała `None` i komunikat zgadywał przyczynę."""
+    _wyslana_bez_numeru(cfg, conn, monkeypatch)
+    monkeypatch.setattr(ksef_auth, "uwierzytelnij", lambda *a, **k: _SesjaMock())
+    _pull_bez_nowych_faktur(monkeypatch)
+
+    def awaria(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith(f"/sessions/{_SESJA_WYSLANEJ}/invoices"):
+            return httpx.Response(500, json={"message": "awaria"})
+        raise AssertionError(f"nieoczekiwane żądanie {request.method} {request.url.path}")
+
+    with httpx.Client(transport=httpx.MockTransport(awaria)) as klient:
+        wynik = uslugi_ksef.pull_i_zapisz(cfg, conn, kontekst=kontekst, http=klient)
+
+    assert wynik.numery_uzupelnione == []
+    assert len(wynik.numery_bledy) == 1
+    assert "500" in wynik.numery_bledy[0]
+    assert "więcej dopasowań" not in wynik.numery_bledy[0]
+    status, nr_ksef = conn.execute(
+        "SELECT status, nr_ksef FROM faktura_sprzedazy WHERE numer = 'FV/2026/1'"
+    ).fetchone()
+    assert (status, nr_ksef) == ("wyslana", None)
