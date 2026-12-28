@@ -1977,11 +1977,12 @@ def test_druga_zloz_deklaracja_za_ten_sam_kwartal_odmawia_i_zostawia_jeden_wpis(
     assert conn.execute("SELECT COUNT(*) FROM zlozenie WHERE rodzaj = 'VIU-DO'").fetchone()[0] == 1
 
 
-def test_kwota_spoza_faktur_z_kropka_tysiecy_odmawia_bez_wpisu(conn):
+def test_kwota_spoza_faktur_z_kropka_tysiecy_odmawia_bez_wpisu(cfg_i_baza, zegar_2027):
     """Kwota „1.000” to 1000 zł, nie 1 zł: zapis z kropką tysięcy odmawia programu i wpisu nie ma.
     Dziś `_dziesietna` czyta „1.000” jako 1,000, zapisuje 1,00 zł i próg OSS liczy się od tej kwoty."""
     from eliczydlo.bledy import NieprawidloweDaneError
 
+    _, conn = cfg_i_baza
     with pytest.raises(NieprawidloweDaneError):
         uslugi_oss.zapisz_kwote_spoza_faktur(
             conn, kontekst=_kontekst(), rok=2027, kwota="1.000", do_dnia=date(2027, 2, 28)
