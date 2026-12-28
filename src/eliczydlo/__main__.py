@@ -20014,10 +20014,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     przypadek_parser.add_argument(
         "--awaria",
-        choices=["awaria", "niedostepnosc", "komunikat"],
+        choices=["awaria", "niedostepnosc", "komunikat", "offline24"],
         default=None,
         help=(
             "przypadek trybu offline; bez tej opcji zostaje obecny. "
+            "offline24 = cofnięcie pomyłkowego przypadku do trybu bez przypadku (art. 106nda), "
             "awaria = ogłoszona w Biuletynie Informacji Publicznej "
             "(art. 106ne ust. 1 w zw. z art. 106nf), niedostepnosc = "
             "niedostępność KSeF (art. 106nh), komunikat = awaria "

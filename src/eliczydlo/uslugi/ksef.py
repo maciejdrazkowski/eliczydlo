@@ -757,6 +757,10 @@ def odrzuc_numer_zajety(
         )
 
 
+#: Pomyłkowy przypadek można cofnąć do offline24 (bez przypadku): kolumna przypadku wraca wtedy do NULL.
+PRZYPADEK_OFFLINE24 = "offline24"
+
+
 def zadeklaruj_przypadek_offline(
     conn: sqlite3.Connection,
     *,
@@ -793,7 +797,10 @@ def zadeklaruj_przypadek_offline(
     następny dzień roboczy po zakończeniu tylko dla faktury wystawionej W OKRESIE
     niedostępności, a art. 106nha tej przenosiny nie przewiduje. Program nie
     zgaduje, kiedy niedostępność się zaczęła, więc bez daty przejście odmawia, a
-    data początku późniejsza niż wystawienie zostawia fakturę na terminie offline24."""
+    data początku późniejsza niż wystawienie zostawia fakturę na terminie offline24.
+
+    `offline_przypadek='offline24'` cofa pomyłkowy przypadek do trybu bez przypadku (kolumna NULL, data czyszczona).
+    Ponowna deklaracja awarii albo niedostępności bez daty zachowuje zapisaną datę, gdy przypadek się nie zmienia."""
     with operacja(conn, kontekst):
         if offline_przypadek is None and zakonczono is None:
             raise KsefError(
@@ -818,12 +825,17 @@ def zadeklaruj_przypadek_offline(
                 kod="ksef.przypadek_offline",
             )
 
-        nowy_przypadek = offline_przypadek or wiersz["offline_przypadek"]
-        if offline_przypadek is not None and offline_przypadek not in PRZYPADKI_OFFLINE:
+        # offline24 to powrót bez przypadku: kolumna wraca do NULL, a nie zostaje przy starym przypadku.
+        if offline_przypadek == PRZYPADEK_OFFLINE24:
+            nowy_przypadek = None
+        else:
+            nowy_przypadek = offline_przypadek or wiersz["offline_przypadek"]
+        if offline_przypadek is not None and offline_przypadek not in (*PRZYPADKI_OFFLINE, PRZYPADEK_OFFLINE24):
             raise KsefError(
                 "Przypadek trybu offline musi być jednym z: awaria "
                 "(art. 106ne ust. 1 i art. 106nf ustawy o VAT), niedostepnosc "
-                "(art. 106nh), komunikat (art. 106ne ust. 3 i art. 106ng). "
+                "(art. 106nh), komunikat (art. 106ne ust. 3 i art. 106ng), "
+                "offline24 (bez przypadku, art. 106nda ust. 1-2). "
                 f"Podano: {offline_przypadek!r}.",
                 kod="ksef.przypadek_offline",
             )
@@ -916,7 +928,15 @@ def zadeklaruj_przypadek_offline(
         # zakończenia: zmiana na 'komunikat' albo 'offline24' (NULL) czyści
         # ją, żeby skrzynka nie liczyła terminu od daty, która przestała
         # cokolwiek znaczyć.
-        nowa_data = zakonczono if nowy_przypadek in ("awaria", "niedostepnosc") else None
+        # Ponowna deklaracja tego samego przypadku bez daty zostawia datę z komunikatu MF, bo jej nie podano.
+        if nowy_przypadek not in ("awaria", "niedostepnosc"):
+            nowa_data = None
+        elif zakonczono is not None:
+            nowa_data = zakonczono
+        elif nowy_przypadek == wiersz["offline_przypadek"] and wiersz["offline_przypadek_zakonczono"]:
+            nowa_data = date.fromisoformat(str(wiersz["offline_przypadek_zakonczono"]))
+        else:
+            nowa_data = None
         with transakcja(conn):
             conn.execute(
                 "UPDATE faktura_sprzedazy SET offline_przypadek = ?, "

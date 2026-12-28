@@ -774,6 +774,7 @@ _PRZYPADKI_OFFLINE_OKNO: tuple[tuple[str, str], ...] = (
     ("awaria", "awaria ogłoszona w Biuletynie Informacji Publicznej (art. 106ne ust. 1)"),
     ("niedostepnosc", "niedostępność KSeF (art. 106nh)"),
     ("komunikat", "komunikat w środkach przekazu, bez dosyłki (art. 106ng)"),
+    ("offline24", "offline24: bez przypadku, termin od daty wystawienia (art. 106nda)"),
 )
 
 
