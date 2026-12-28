@@ -129,6 +129,12 @@ class PanelWspolnika(QGroupBox):
             "Potwierdzam korektę DRA za rozliczone miesiące, które zmiana okresu przelicza"
         )
         self._potwierdzenie_okresu.setObjectName("wspolnik_okres_potwierdzenie")
+        self._tytul_od_poczatku = PoleWyboruZawijane("Popraw tytuł od początku okresu (zamiast od bieżącego miesiąca)")
+        self._tytul_od_poczatku.setObjectName("wspolnik_tytul_od_poczatku")
+        self._potwierdzenie_tytulu = PoleWyboruZawijane(
+            "Potwierdzam korektę DRA za rozliczone miesiące, które zmiana tytułu od początku okresu przelicza"
+        )
+        self._potwierdzenie_tytulu.setObjectName("wspolnik_tytul_potwierdzenie")
 
         self._pole_miesiac = QLineEdit()
         self._pole_miesiac.setObjectName("wspolnik_miesiac")
@@ -197,6 +203,8 @@ class PanelWspolnika(QGroupBox):
         uklad.addLayout(uklad_chorobowej)
         uklad.addLayout(uklad_okresu)
         uklad.addLayout(uklad_poprawki)
+        uklad.addWidget(self._tytul_od_poczatku)
+        uklad.addWidget(self._potwierdzenie_tytulu)
         uklad.addWidget(self._potwierdzenie_okresu)
         uklad.addLayout(uklad_skladka)
         uklad.addWidget(self._komunikat)
@@ -262,6 +270,8 @@ class PanelWspolnika(QGroupBox):
             _POL_TYTUL,
             polecenia.ustaw_tytul_skladek_wspolnika,
             tytul_skladek_tekst=str(self._wybor_tytulu.currentData()),
+            od_poczatku=self._tytul_od_poczatku.isChecked(),
+            potwierdzam_korekte_dra=self._potwierdzenie_tytulu.isChecked(),
             opis="Tytuł składek wspólnika",
         )
 
@@ -369,7 +379,9 @@ class PanelWspolnika(QGroupBox):
         elif id_polecenia == _POL_LISTA_PO_ZAPISIE:
             self._wypelnij_okresy(wynik)
         elif id_polecenia == _POL_TYTUL:
-            self._komunikat.setText(f"Zapisano tytuł składek w okresie wspólnika nr {wynik}.")
+            self._komunikat.setText(str(wynik))
+            self._tytul_od_poczatku.setChecked(False)
+            self._potwierdzenie_tytulu.setChecked(False)
         elif id_polecenia == _POL_CHOROBOWA:
             self._komunikat.setText(str(wynik))
         elif id_polecenia == _POL_OKRES:

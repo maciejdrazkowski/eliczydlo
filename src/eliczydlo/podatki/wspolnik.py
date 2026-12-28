@@ -210,19 +210,27 @@ def zapisz_okres(
         return okres_id
 
 
-def ustaw_tytul_skladek(conn: sqlite3.Connection, *, tytul_skladek: str, dzis: date) -> int:
-    """Zapisuje tytuł składek w najnowszym okresie wspólnika i zwraca jego id.
+def ustaw_tytul_skladek(
+    conn: sqlite3.Connection, *, tytul_skladek: str, dzis: date, od_poczatku: bool = False
+) -> tuple[int, date]:
+    """Zapisuje tytuł składek w najnowszym okresie wspólnika i zwraca jego id oraz miesiąc, od którego działa.
 
     Zmiana obowiązuje od bieżącego miesiąca (`dzis`), więc miesiące już liczone zostają przy swoim tytule.
     Pierwszy wybór w okresie obowiązuje od jego początku: wcześniej nie było tytułu do zmiany. Brak wyboru
-    (brak wiersza) przy zbiegu z JDG blokuje DRA i składki miesiąca, więc wybór jest jedynym sposobem, żeby ten zbieg ruszył."""
+    (brak wiersza) przy zbiegu z JDG blokuje DRA i składki miesiąca, więc wybór jest jedynym sposobem, żeby ten zbieg ruszył.
+    `od_poczatku` zastępuje cały tytuł okresu wyborem obowiązującym od jego początku; odmawia przed zapisem, gdy za
+    miesiąc okresu złożono DRA."""
     _sprawdz_tytul(tytul_skladek)
     najnowszy = okres_do_zgloszenia(conn)
     ma_tytul = conn.execute(
         "SELECT 1 FROM wspolnik_tytul_skladek WHERE okres_id = ? LIMIT 1", (najnowszy.id,)
     ).fetchone() is not None
     start = najnowszy.obowiazuje_od.replace(day=1)
-    od_miesiaca = max(dzis.replace(day=1), start) if ma_tytul else start
+    if od_poczatku:
+        sprawdz_dra_przed_zmiana_tytulu_od_poczatku(conn, najnowszy)
+        od_miesiaca = start
+    else:
+        od_miesiaca = max(dzis.replace(day=1), start) if ma_tytul else start
     if najnowszy.obowiazuje_do is not None and od_miesiaca > najnowszy.obowiazuje_do.replace(day=1):
         raise PodatkiError(
             f"Okres wspólnika kończy się {najnowszy.obowiazuje_do.isoformat()}, a zmiana tytułu działałaby od "
@@ -230,8 +238,21 @@ def ustaw_tytul_skladek(conn: sqlite3.Connection, *, tytul_skladek: str, dzis: d
             kod=KOD_TYTUL_PO_OKRESIE,
         )
     with transakcja(conn):
+        if od_poczatku:
+            conn.execute("DELETE FROM wspolnik_tytul_skladek WHERE okres_id = ?", (najnowszy.id,))
         _zapisz_tytul(conn, okres_id=najnowszy.id, od_miesiaca=od_miesiaca, tytul_skladek=tytul_skladek)
-    return najnowszy.id
+    return najnowszy.id, od_miesiaca
+
+
+def sprawdz_dra_przed_zmiana_tytulu_od_poczatku(conn: sqlite3.Connection, okres: OkresWspolnika) -> None:
+    """Zmiana tytułu od początku okresu przelicza każdy miesiąc okresu, więc za złożoną DRA odmawia przed zapisem."""
+    dra = _dra_zlozona_w_okresie(conn, okres)
+    if dra is not None:
+        raise NieprawidloweDaneError(
+            f"DRA za {dra} już złożono, więc zmiana tytułu od początku okresu zmieniłaby składki złożone w DRA. "
+            "CO ZROBIĆ: wybierz zmianę od bieżącego miesiąca (bez `--od-poczatku`) albo złóż korektę DRA poza programem.",
+            kod=KOD_OKRES_ZGLOSZONY,
+        )
 
 
 def _zapisz_tytul(conn: sqlite3.Connection, *, okres_id: int, od_miesiaca: date, tytul_skladek: str) -> None:
@@ -337,6 +358,17 @@ def _okres_po_id(conn: sqlite3.Connection, okres_id: int) -> OkresWspolnika:
     raise NieprawidloweDaneError(f"Nie ma okresu wspólnika nr {okres_id}.", kod=KOD_BRAK_OKRESU)
 
 
+def _dra_zlozona_w_okresie(conn: sqlite3.Connection, okres: OkresWspolnika) -> str | None:
+    """Pierwszy miesiąc okresu, za który złożono DRA (kanał `zus_dra`, bez odrzuconych). `None`, gdy żadnej nie ma."""
+    do_miesiaca = okres.obowiazuje_do.strftime("%Y-%m") if okres.obowiazuje_do is not None else "9999-12"
+    dra = conn.execute(
+        "SELECT okres FROM zlozenie WHERE kanal = 'zus_dra' AND status <> 'odrzucone' "
+        "AND okres BETWEEN ? AND ? ORDER BY okres LIMIT 1",
+        (okres.obowiazuje_od.strftime("%Y-%m"), do_miesiaca),
+    ).fetchone()
+    return None if dra is None else str(dra[0])
+
+
 def _zgloszony_okres(conn: sqlite3.Connection, okres: OkresWspolnika) -> str | None:
     """Co stoi na przeszkodzie poprawce okresu: ZUA/ZZA/ZWUA przygotowane przez program (wiersz `wspolnik_zgloszenie`)
     albo DRA złożona za miesiąc okresu (rejestr złożeń, kanał `zus_dra`, bez odrzuconych). `None`, gdy nic nie stoi.
@@ -346,14 +378,9 @@ def _zgloszony_okres(conn: sqlite3.Connection, okres: OkresWspolnika) -> str | N
     ).fetchone()
     if zgloszenie is not None:
         return f"{zgloszenie[0]} za ten okres już przygotowano ({zgloszenie[1]})"
-    do_miesiaca = okres.obowiazuje_do.strftime("%Y-%m") if okres.obowiazuje_do is not None else "9999-12"
-    dra = conn.execute(
-        "SELECT okres FROM zlozenie WHERE kanal = 'zus_dra' AND status <> 'odrzucone' "
-        "AND okres BETWEEN ? AND ? ORDER BY okres LIMIT 1",
-        (okres.obowiazuje_od.strftime("%Y-%m"), do_miesiaca),
-    ).fetchone()
+    dra = _dra_zlozona_w_okresie(conn, okres)
     if dra is not None:
-        return f"DRA za {dra[0]} już złożono"
+        return f"DRA za {dra} już złożono"
     return None
 
 

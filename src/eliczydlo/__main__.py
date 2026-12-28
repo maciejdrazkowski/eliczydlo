@@ -14643,6 +14643,13 @@ def _polecenie_podatki_wspolnik_okres(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
     # Bez --od nic nie zapisuje okresu, więc flagi okresu nie mogą zniknąć po cichu: odmowa przed zapisem.
+    if args.od_poczatku and (args.od is not None or args.tytul_skladek is None):
+        print(
+            "BŁĄD: --od-poczatku zmienia tytuł składek od początku najnowszego okresu, więc podaj je z "
+            "--tytul-skladek, bez --od."
+        )
+        return 1
+    korekta_tytulu = args.tytul_skladek is not None and args.od_poczatku
     if args.od is None:
         if args.do is not None:
             print(
@@ -14651,10 +14658,13 @@ def _polecenie_podatki_wspolnik_okres(args: argparse.Namespace) -> int:
             )
             return 1
         if args.chorobowa is None and (
-            args.chorobowa_od is not None or args.potwierdzam_date_z_wniosku or args.potwierdzam_korekte_dra
+            args.chorobowa_od is not None
+            or args.potwierdzam_date_z_wniosku
+            or (args.potwierdzam_korekte_dra and not korekta_tytulu)
         ):
             print(
-                "BŁĄD: --chorobowa-od, --potwierdzam-date-z-wniosku i --potwierdzam-korekte-dra dotyczą chorobowej. "
+                "BŁĄD: --chorobowa-od, --potwierdzam-date-z-wniosku i --potwierdzam-korekte-dra dotyczą chorobowej "
+                "(a --potwierdzam-korekte-dra także tytułu składek z --od-poczatku). "
                 "Podaj też --chorobowa tak|nie albo --od."
             )
             return 1
@@ -14668,13 +14678,15 @@ def _polecenie_podatki_wspolnik_okres(args: argparse.Namespace) -> int:
                 )
                 return 1
             if args.tytul_skladek is not None:
-                id_okresu = uslugi_podatki.ustaw_tytul_skladek_wspolnika(
+                komunikat = uslugi_podatki.ustaw_tytul_skladek_wspolnika(
                     cfg,
                     conn,
                     kontekst=_kontekst(cfg, f"podatki wspolnik-okres --tytul-skladek {args.tytul_skladek}"),
                     tytul_skladek_tekst=args.tytul_skladek,
+                    od_poczatku=args.od_poczatku,
+                    potwierdzam_korekte_dra=args.potwierdzam_korekte_dra,
                 )
-                print(f"Ustawiono tytuł składek {args.tytul_skladek} w okresie wspólnika nr {id_okresu}.")
+                print(komunikat)
             if args.chorobowa is not None:
                 komunikat = uslugi_podatki.ustaw_chorobowa_wspolnika(
                     cfg,
@@ -27367,7 +27379,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     wspolnik_okres_parser.add_argument(
         "--tytul-skladek", default=None, choices=("jdg", "wspolnik"),
-        help="tytuł składek przy zbiegu z JDG: jdg (składki z działalności) albo wspolnik (składki wspólnika, 05 43 00)",
+        help="tytuł składek przy zbiegu z JDG: jdg (składki z działalności) albo wspolnik (składki wspólnika, 05 43 00); "
+        "zmiana od bieżącego miesiąca, a z --od-poczatku od początku okresu",
     )
     wspolnik_okres_parser.add_argument(
         "--chorobowa", default=None, choices=("tak", "nie"),
@@ -27386,8 +27399,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     wspolnik_okres_parser.add_argument(
         "--potwierdzam-korekte-dra", action="store_true",
-        help="potwierdzam korektę DRA za rozliczone miesiące, które zmiana okresu wspólnika albo chorobowej przelicza; "
-        "bez flagi taka zmiana odmawia",
+        help="potwierdzam korektę DRA za rozliczone miesiące, które zmiana okresu wspólnika, tytułu składek od początku "
+        "(z --tytul-skladek i --od-poczatku) albo chorobowej przelicza; bez flagi taka zmiana odmawia",
+    )
+    wspolnik_okres_parser.add_argument(
+        "--od-poczatku", action="store_true",
+        help="zmiana --tytul-skladek działa od początku najnowszego okresu zamiast od bieżącego miesiąca; "
+        "za złożoną DRA odmawia, a rozliczone miesiące wymagają --potwierdzam-korekte-dra",
     )
     wspolnik_okres_parser.add_argument(
         "--do", default=None, metavar="RRRR-MM-DD",

@@ -4950,12 +4950,23 @@ def zapisz_okres_wspolnika(
 
 
 def ustaw_tytul_skladek_wspolnika(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, tytul_skladek_tekst: str
-) -> int:
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    tytul_skladek_tekst: str,
+    od_poczatku: bool = False,
+    potwierdzam_korekte_dra: bool = False,
+) -> str:
     """Okno i strona: wybór tytułu składek przy zbiegu JDG i wspólnictwa (`uslugi.podatki.ustaw_tytul_skladek_wspolnika`),
-    ta sama usługa co CLI `podatki wspolnik-okres --tytul-skladek`."""
+    ta sama usługa co CLI `podatki wspolnik-okres --tytul-skladek`. Zwraca zdanie dla użytkownika."""
     return uslugi_podatki.ustaw_tytul_skladek_wspolnika(
-        cfg, conn, kontekst=kontekst, tytul_skladek_tekst=tytul_skladek_tekst
+        cfg,
+        conn,
+        kontekst=kontekst,
+        tytul_skladek_tekst=tytul_skladek_tekst,
+        od_poczatku=od_poczatku,
+        potwierdzam_korekte_dra=potwierdzam_korekte_dra,
     )
 
 

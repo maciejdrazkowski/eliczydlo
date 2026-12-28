@@ -3369,24 +3369,53 @@ def ustaw_tytul_skladek_wspolnika(
     kontekst: Kontekst,
     tytul_skladek_tekst: str,
     dzis: date | None = None,
-) -> int:
+    od_poczatku: bool = False,
+    potwierdzam_korekte_dra: bool = False,
+) -> str:
     """`podatki wspolnik-okres --tytul-skladek`, okno i strona: wybór tytułu składek przy zbiegu JDG i wspólnictwa
-    w najnowszym okresie wspólnika. Bez wyboru DRA i składki miesiąca w zbiegu odmawiają.
-    Zmiana obowiązuje od bieżącego miesiąca (`dzis`, domyślnie dziś), miesiące już liczone zostają przy swoim tytule."""
+    w najnowszym okresie wspólnika. Bez wyboru DRA i składka miesiąca w zbiegu odmawiają.
+    Zmiana obowiązuje od bieżącego miesiąca (`dzis`, domyślnie dziś), miesiące już liczone zostają przy swoim tytule.
+    `od_poczatku` zmienia tytuł od początku okresu. Rozliczone miesiące (wpłata albo złożona DRA) przelicza tylko
+    z `potwierdzam_korekte_dra`. Zwraca zdanie dla użytkownika."""
     uslugi_kpir.wymagaj_kpir(cfg)
     tytul_skladek = tytul_skladek_tekst.strip()
+    if od_poczatku:
+        okres = podatki_wspolnik.okres_do_zgloszenia(conn)
+        # DRA idzie przed pytaniem o korektę: złożona DRA odmawia bez względu na potwierdzenie.
+        podatki_wspolnik.sprawdz_dra_przed_zmiana_tytulu_od_poczatku(conn, okres)
+        rozliczone = podatki_ubezpieczenie.miesiace_rozliczone_wspolnika(
+            conn, od=okres.obowiazuje_od, do=okres.obowiazuje_do
+        )
+        if rozliczone and not potwierdzam_korekte_dra:
+            raise _odmowa_bez_korekty_tytulu(rozliczone)
     with operacja(conn, kontekst), transakcja(conn):
-        id_okresu = podatki_wspolnik.ustaw_tytul_skladek(
-            conn, tytul_skladek=tytul_skladek, dzis=dzis or date.today()
+        id_okresu, od_miesiaca = podatki_wspolnik.ustaw_tytul_skladek(
+            conn, tytul_skladek=tytul_skladek, dzis=dzis or date.today(), od_poczatku=od_poczatku
         )
         dziennik.zapisz(
             conn,
             operacja="okres_wspolnika_tytul_skladek",
             encja="okres_wspolnika",
             encja_id=id_okresu,
-            dane_po={"tytul_skladek": tytul_skladek},
+            dane_po={"tytul_skladek": tytul_skladek, "od_miesiaca": od_miesiaca.isoformat()},
         )
-        return id_okresu
+    tekst = (
+        f"Zapisano tytuł składek w okresie wspólnika nr {id_okresu} od {od_miesiaca.strftime('%Y-%m')}, "
+        "wcześniejsze miesiące zostają przy poprzednim."
+    )
+    if od_poczatku and rozliczone:
+        return _komunikat_korekty(tekst, rozliczone)
+    return tekst
+
+
+def _odmowa_bez_korekty_tytulu(miesiace: tuple[str, ...]) -> NieprawidloweDaneError:
+    """Zmiana tytułu od początku okresu przelicza rozliczone miesiące, więc idzie tylko z potwierdzeniem korekty DRA."""
+    return NieprawidloweDaneError(
+        f"Zmiana tytułu składek od początku okresu przelicza rozliczone miesiące {', '.join(miesiace)} (wpłacona "
+        "składka albo złożona DRA), więc wymaga potwierdzenia korekty DRA za te miesiące (`--potwierdzam-korekte-dra` "
+        "w CLI; pole potwierdzenia w oknie i na stronie). Bez potwierdzenia nic się nie zmienia.",
+        kod="podatki.korekta_dra_bez_potwierdzenia",
+    )
 
 
 def ustaw_chorobowa_wspolnika(

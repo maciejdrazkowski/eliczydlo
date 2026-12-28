@@ -1262,19 +1262,23 @@ def zamknij_okres_wspolnika_strona(
 def ustaw_tytul_skladek_wspolnika_strona(
     request: Request,
     tytul_skladek: str = Form(""),
+    od_poczatku: bool = Form(False),
+    potwierdzam_korekte_dra: bool = Form(False),
     token_operacji: str = Form(""),
 ) -> Response:
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            id_okresu = polecenia.ustaw_tytul_skladek_wspolnika(
+            tekst = polecenia.ustaw_tytul_skladek_wspolnika(
                 kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst("strona: tytuł składek wspólnika"),
                 tytul_skladek_tekst=tytul_skladek.strip(),
+                od_poczatku=od_poczatku,
+                potwierdzam_korekte_dra=potwierdzam_korekte_dra,
             )
-            return {"tekst": f"Zapisano tytuł składek w okresie wspólnika nr {id_okresu}."}
+            return {"tekst": tekst}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,
