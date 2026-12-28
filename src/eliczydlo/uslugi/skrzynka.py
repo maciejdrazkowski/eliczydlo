@@ -5121,7 +5121,8 @@ def _zawez_do_formy(
 def _pozycja_stawek(
     rok: int, dzisiaj: date, tytul: str, zdanie: str, naprawa: str
 ) -> PozycjaSkrzynki:
-    termin = date(rok, 1, 1)
+    # Termin 1 stycznia dotyczy stawek roku następnego. Rok, który już trwa, nie ma terminu: nie ma czego przegapić.
+    termin = date(rok, 1, 1) if rok > dzisiaj.year else None
     return PozycjaSkrzynki(
         identyfikator=f"stawki:{rok}",
         kategoria="Do decyzji",
@@ -5129,7 +5130,7 @@ def _pozycja_stawek(
         tytul=tytul,
         zdanie=zdanie,
         termin=termin,
-        termin_tekst=_termin_tekst(termin, dzisiaj),
+        termin_tekst=_termin_tekst(termin, dzisiaj) if termin is not None else "",
         zrodlo="Stawki",
         cel_nawigacji="Ustawienia firmy",
         naprawa=naprawa,
