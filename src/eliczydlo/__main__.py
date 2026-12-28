@@ -12890,6 +12890,7 @@ def _polecenie_rejestr_vat_nabycie_wnt(args: argparse.Namespace) -> int:
         wynik = uslugi_towary_ue.zapisz_wnt(
             conn,
             kontekst=_kontekst(cfg, f"rejestr-vat nabycie-wnt {args.dowod}"),
+            wysylka_z_programu=uslugi_kpir.placi_pit_osoby_fizycznej(cfg),
             dowod=args.dowod,
             nazwa_dostawcy=args.dostawca,
             kraj_dostawcy=args.kraj,
@@ -12926,6 +12927,7 @@ def _polecenie_rejestr_vat_nabycie_import(args: argparse.Namespace) -> int:
         wynik = uslugi_towary_ue.zapisz_import(
             conn,
             kontekst=_kontekst(cfg, f"rejestr-vat nabycie-import {args.dowod}"),
+            wysylka_z_programu=uslugi_kpir.placi_pit_osoby_fizycznej(cfg),
             dowod=args.dowod,
             nazwa_dostawcy=args.dostawca,
             data_dopuszczenia=args.data_dopuszczenia,
@@ -12956,6 +12958,7 @@ def _polecenie_rejestr_vat_nabycie_odliczenie(args: argparse.Namespace) -> int:
         uwaga = uslugi_towary_ue.ustaw_odliczenie(
             conn,
             kontekst=_kontekst(cfg, f"rejestr-vat nabycie-odliczenie {args.id}"),
+            wysylka_z_programu=uslugi_kpir.placi_pit_osoby_fizycznej(cfg),
             nabycie_id=args.id,
             odliczenie=args.odliczenie,
             proporcja_szacunkowa=args.proporcja_szacunkowa,
@@ -12978,6 +12981,7 @@ def _polecenie_rejestr_vat_nabycie_korekta(args: argparse.Namespace) -> int:
         wynik = uslugi_towary_ue.zapisz_korekte(
             conn,
             kontekst=_kontekst(cfg, f"rejestr-vat nabycie-korekta {args.id}"),
+            wysylka_z_programu=uslugi_kpir.placi_pit_osoby_fizycznej(cfg),
             nabycie_id=args.id,
             dowod=args.dowod,
             data_wystawienia=args.data_wystawienia,
@@ -13036,6 +13040,7 @@ def _polecenie_rejestr_vat_nabycie_wycofaj(args: argparse.Namespace) -> int:
             uslugi_towary_ue.wycofaj_nabycie(
                 conn,
                 kontekst=_kontekst(cfg, f"rejestr-vat nabycie-wycofaj {args.id}"),
+                wysylka_z_programu=uslugi_kpir.placi_pit_osoby_fizycznej(cfg),
                 nabycie_id=args.id,
                 uzasadnienie=args.uzasadnienie,
             )
