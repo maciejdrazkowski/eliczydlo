@@ -29,7 +29,7 @@ from typing import Any
 
 from fastapi import Form, HTTPException, Request
 
-from eliczydlo.faktury.model import KLUCZE_STAWEK_VAT
+from eliczydlo.faktury.model import KLUCZE_STAWEK_VAT, STAWKI_RAPORTU_KASY, etykieta_stawki_raportu_kasy
 from eliczydlo.kpir.srodki_trwale import KATEGORIE_SAMOCHODU
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki.cit import KLUCZE_LIMITU_CIT
@@ -105,6 +105,14 @@ def stawki_vat_do_wyboru(na_dzien: date) -> list[dict[str, str]]:
     """Stawki 23, 8 i 5 do list wyboru na szablonach: `procent` to napis z rejestru na dzień (`23`),
     bez znaku `%`, bo szablon go dopisuje."""
     return [{"wartosc": s, "procent": rejestr_regul.procent_tekst(KLUCZE_STAWEK_VAT[s], na_dzien)} for s in STAWKI_Z_REJESTRU]
+
+
+def stawki_raportu_kasy_do_wyboru(na_dzien: date) -> list[dict[str, str]]:
+    """Stawki raportu kasy (`STAWKI_RAPORTU_KASY`) do listy wyboru na szablonie: 23, 8 i 5 % z rejestru na dzień,
+    0 %, a zw bez znaku %. Osobna lista, bo zw i 0 % nie wchodzą do `stawki_vat_do_wyboru` faktury."""
+    return [
+        {"wartosc": s, "etykieta": etykieta_stawki_raportu_kasy(s, na_dzien)} for s in STAWKI_RAPORTU_KASY
+    ]
 
 
 def etykieta_stawki(stawka: str, na_dzien: date) -> str:

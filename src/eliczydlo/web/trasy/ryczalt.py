@@ -102,6 +102,7 @@ def _strona(
     wynik_kwartalnej: dict[str, Any] | None = None,
     wynik_pit28: dict[str, Any] | None = None,
     wynik_pit28_xml: dict[str, Any] | None = None,
+    wynik_przychod_roku: dict[str, Any] | None = None,
     status: int = 200,
 ) -> Response:
     # Bez `?rok=` strona pokazuje bieżący rok podatkowy; `?rok=RRRR` wybiera inny.
@@ -133,6 +134,7 @@ def _strona(
         "token_pit28": operacje.nowy_token(),
         "token_pit28_xml": operacje.nowy_token(),
         "token_pit28_xml_plik": operacje.nowy_token(),
+        "token_przychod_roku": operacje.nowy_token(),
         "pkt_4_powiazany_stawka": rejestr_regul.procent_tekst(
             rejestr_regul.RYCZALT_STAWKA_PKT_4_POWIAZANY, rejestr_regul.poczatek(rejestr_regul.RYCZALT_STAWKA_PKT_4_POWIAZANY)
         ),
@@ -163,6 +165,8 @@ def _strona(
         kontekst["wynik_pit28"] = wynik_pit28
     if wynik_pit28_xml is not None:
         kontekst["wynik_pit28_xml"] = wynik_pit28_xml
+    if wynik_przychod_roku is not None:
+        kontekst["wynik_przychod_roku"] = wynik_przychod_roku
     return ekrany.strona_ekranu(request, kon, "ryczalt/ryczalt.html", kontekst, status=status)
 
 
@@ -187,6 +191,7 @@ def post_przychod(
     data_wpisu: str = Form(""),
     podmiot_powiazany: str = Form(""),
     najem_prywatny: str = Form(""),
+    mimo_powtorzenia: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
     """Dopisanie przychodu do ewidencji (ta sama usługa co CLI `ryczalt przychod dodaj`)."""
@@ -204,6 +209,7 @@ def post_przychod(
                 data_wpisu=_data_opcjonalna(data_wpisu),
                 podmiot_powiazany=podmiot_powiazany == "on",
                 najem_prywatny=_najem_z_formularza(najem_prywatny),
+                mimo_powtorzenia=mimo_powtorzenia == "on",
                 kontekst=kon.kontekst("strona: przychód ryczałtu"),
             )
             return {
@@ -266,6 +272,45 @@ def post_korekta(
             request,
             kon,
             wynik_korekty=_widok_wyniku(wynik, stan),
+            status=409 if stan == "w_toku" else 200,
+        )
+
+
+@router.post("/ryczalt/przychod-roku")
+def post_przychod_roku(
+    request: Request,
+    rok: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Potwierdzenie kompletności ewidencji roku (ta sama usługa co CLI `ryczalt przychod-roku potwierdz`)."""
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            try:
+                rok_liczba = int(rok.strip())
+            except ValueError:
+                raise NieprawidloweDaneError("Podaj rok w postaci RRRR.", kod="ryczalt.rok_zly") from None
+            polecenia.potwierdz_przychod_roku_ryczalt(
+                kon.cfg,
+                kon.conn,
+                rok=rok_liczba,
+                kontekst=kon.kontekst("strona: potwierdzenie kompletności ewidencji ryczałtu"),
+            )
+            return {"tekst": f"Potwierdzono kompletność ewidencji ryczałtu za {rok_liczba} r."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "ryczalt_przychod_roku",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
+        return _strona(
+            request,
+            kon,
+            wynik_przychod_roku=_widok_wyniku(wynik, stan),
             status=409 if stan == "w_toku" else 200,
         )
 
@@ -508,9 +553,10 @@ def post_zdrowotna(
                 miesiac=miesiac.strip(),
                 kontekst=kon.kontekst("strona: składka zdrowotna ryczałtu"),
             )
+            powod = f" Powód: {wynik.powod}." if wynik.powod else ""
             return {
                 "tekst": f"Składka zdrowotna za {wynik.miesiac}: {formaty.kwota(wynik.skladka)} "
-                f"(przychody narastająco {formaty.kwota(wynik.przychod_narastajaco)})."
+                f"(przychody narastająco {formaty.kwota(wynik.przychod_narastajaco)}).{powod}"
             }
 
         wynik, stan = operacje.jednorazowo(

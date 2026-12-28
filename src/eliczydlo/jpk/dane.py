@@ -639,6 +639,8 @@ _KOLUMNY_SPRZEDAZ_K = (
 _KOLUMNY_IMPORT_USLUG_K = ("k_27", "k_28", "k_29", "k_30")
 _KOLUMNY_ART17_K = ("k_31", "k_32")
 _KOLUMNY_WEWNETRZNE_K = ("k_15", "k_16", "k_17", "k_18", "k_19", "k_20")
+#: Kolumny K_xx raportu kasy (RO). Zwolniona (K_10) i 0 % (K_13) to też sprzedaż z kasy, a WEW ich nie ma (migracja 0494).
+_KOLUMNY_RAPORTU_KASY = ("k_10", "k_13", "k_15", "k_16", "k_17", "k_18", "k_19", "k_20")
 _KOLUMNY_ZAKUP_K = ("k_40", "k_41", "k_42", "k_43")
 _GTU_POLA = tuple(f"gtu_{i:02d}" for i in range(1, 14))
 
@@ -1181,7 +1183,7 @@ def _zbierz(
         (okres,),
     ).fetchall()
     for w in wiersze_raportow:
-        kwoty = {k: _dec(w[k]) for k in _KOLUMNY_WEWNETRZNE_K if w[k] is not None}
+        kwoty = {k: _dec(w[k]) for k in _KOLUMNY_RAPORTU_KASY if w[k] is not None}
         sprzedaz.append(
             WierszSprzedazy(
                 lp=len(sprzedaz) + 1,

@@ -11,6 +11,7 @@ odczytywany tak samo.
 """
 
 from __future__ import annotations
+import hashlib
 
 import sqlite3
 from datetime import date
@@ -273,6 +274,7 @@ def test_spolka_zmiana_ustawien_w_zamknietym_okresie_odmowa(spolka: Spolka):
             (),
             kontekst=kontekst_testowy("zmiana ustawień"),
             obowiazuje_od_tekst="2026-08-01",
+            oczekiwany_skrot=hashlib.sha256(spolka.plik_config.read_bytes()).hexdigest(),
         )
 
 

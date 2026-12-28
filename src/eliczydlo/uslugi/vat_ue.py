@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import calendar
 import hashlib
+import json
 import re
 import sqlite3
 from dataclasses import dataclass
@@ -26,6 +27,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from eliczydlo.bledy import VatUeError
+from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.kontekst import Kontekst
@@ -73,6 +75,34 @@ class WpisInformacji:
     zlozono: bool
 
 
+@dataclass(frozen=True)
+class PozycjaCallOff:
+    """Pozycja grupy 4, która różni się między złożoną informacją (BYŁO) a rejestrem (JEST). Kwota to obecność: 0 albo 1."""
+
+    kraj: str
+    nr: str
+    flaga: int
+    byl: int
+    jest: int
+
+    def opis(self) -> str:
+        rodzaj = "powrót" if self.flaga == 2 else "wysyłka"
+        return f"{self.kraj} {self.nr} ({rodzaj}): {'doszła' if self.jest else 'zniknęła'}"
+
+
+@dataclass(frozen=True)
+class ListaCallOff:
+    """Pozycje call-off do odnotowania za okres. `kod` to skrót listy: odnotowanie przyjmuje go tylko, gdy rejestr
+    nadal daje tę samą listę."""
+
+    okres: str
+    pozycje: tuple[PozycjaCallOff, ...]
+    kod: str
+
+    def opisy(self) -> tuple[str, ...]:
+        return tuple(p.opis() for p in self.pozycje)
+
+
 def sprawdz_okres(okres: str) -> None:
     m = _RE_OKRES.fullmatch(okres or "")
     if m is None or not 1 <= int(m.group(2)) <= 12:
@@ -104,6 +134,70 @@ def korekta_wymagana(conn: sqlite3.Connection, okres: str) -> bool:
     return bool(roznica_stanow(_pozycje_informacji(conn, zlozona_id), jest.pozycje))
 
 
+def lista_call_off(conn: sqlite3.Connection, okres: str) -> ListaCallOff:
+    """Pozycje call-off do odnotowania za `okres`: BYŁO z ostatniej złożonej informacji, JEST z rejestru. Tylko odczyt.
+
+    Bez złożonej informacji nie ma BYŁO, więc odmowa (`vat_ue.brak_zlozonej`)."""
+    sprawdz_okres(okres)
+    zlozona_id = _ostatnia_zlozona(conn, okres)
+    if zlozona_id is None:
+        raise VatUeError(
+            f"Za {okres} nie ma złożonej informacji VAT-UE, do której można odnotować korektę call-off.",
+            kod="vat_ue.brak_zlozonej",
+        )
+    return _lista_z_stanow(
+        okres,
+        _pozycje_co(_pozycje_informacji(conn, zlozona_id)),
+        _pozycje_co(vat_dane.zbierz(conn, okres).pozycje),
+    )
+
+
+def _polecenie_odnotowania(okres: str, kod: str) -> str:
+    return f"`python -m eliczydlo vat-ue odnotuj-call-off --okres {okres} --potwierdzam {kod}`"
+
+
+def _ostrzezenie_call_off(okres: str, lista: ListaCallOff) -> str:
+    return (
+        f"Ten plik nie ma korekty pozycji call-off (grupa 4): {'; '.join(lista.opisy())}. Złóż ją poza programem, "
+        f"a potem odnotuj: {_polecenie_odnotowania(okres, lista.kod)}, w oknie i na stronie VAT-UE: "
+        "„Odnotuj korektę call-off”."
+    )
+
+
+def _lista_z_stanow(okres: str, co_przed: dict[Klucz, int], co_po: dict[Klucz, int]) -> ListaCallOff:
+    """Pozycje CO, które różnią się między BYŁO i JEST, w porządku pliku. Kod liczy się z tej samej listy, którą
+    człowiek widzi, więc zmiana rejestru po jej pokazaniu zmienia kod."""
+    pozycje = tuple(
+        PozycjaCallOff(
+            kraj=klucz[1],
+            nr=klucz[2],
+            flaga=klucz[3],
+            byl=co_przed.get(klucz, 0),
+            jest=co_po.get(klucz, 0),
+        )
+        for klucz in sorted(set(co_przed) | set(co_po), key=klucz_sortowania)
+        if co_przed.get(klucz, 0) != co_po.get(klucz, 0)
+    )
+    kanoniczny = json.dumps(
+        {"okres": okres, "pozycje": [[p.kraj, p.nr, p.flaga, p.byl, p.jest] for p in pozycje]},
+        sort_keys=True,
+        ensure_ascii=False,
+    )
+    kod = hashlib.sha256(kanoniczny.encode("utf-8")).hexdigest()[:12]
+    return ListaCallOff(okres=okres, pozycje=pozycje, kod=kod)
+
+
+def _pozycje_co(pozycje: dict[Klucz, int]) -> dict[Klucz, int]:
+    return {klucz: kwota for klucz, kwota in pozycje.items() if klucz[0] == GRUPA_CALL_OFF}
+
+
+def _lista_pozycji(pozycje: dict[Klucz, int]) -> list[list[str | int]]:
+    return [
+        [klucz[1], klucz[2], klucz[3], kwota]
+        for klucz, kwota in sorted(pozycje.items(), key=lambda p: klucz_sortowania(p[0]))
+    ]
+
+
 def generuj(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -132,6 +226,10 @@ def generuj(
         )
         podmiot = _podmiot(cfg)
         xsd_dir = cfg.sciezka("xsd")
+        # Stan zapisany w wierszu informacji. VAT-UEK bez pozycji call-off niesie w nim CO ze stanu BYŁO, bo
+        # korekty CO program nie złożył: następne porównanie nadal widzi zmianę CO.
+        pozycje_zapisu = jest.pozycje
+        ostrzezenia_co: tuple[str, ...] = ()
 
         if rodzaj == "VAT-UE":
             xml = vat_xml.buduj_vat_ue(
@@ -156,15 +254,32 @@ def generuj(
                     "stanu BYŁO z tego, co złożono; program nie zgaduje go z rejestru.",
                     kod="vat_ue.brak_zlozonej",
                 )
-            zmiany = roznica_stanow(_pozycje_informacji(conn, zlozona_id), jest.pozycje)
+            pozycje_zlozone = _pozycje_informacji(conn, zlozona_id)
+            zmiany = roznica_stanow(pozycje_zlozone, jest.pozycje)
             if not zmiany:
                 raise VatUeError(
                     f"Stan za {okres} nie różni się od złożonej informacji: korekta nie ma czego składać.",
                     kod="vat_ue.brak_zmian",
                 )
+            lista = _lista_z_stanow(okres, _pozycje_co(pozycje_zlozone), _pozycje_co(jest.pozycje))
+            zmiany = tuple(z for z in zmiany if z[0][0] != GRUPA_CALL_OFF)
+            if not zmiany:
+                raise VatUeError(
+                    f"Za {okres} zmieniły się tylko pozycje call-off (grupa 4), a ich korekty program nie tworzy. "
+                    f"Lista: {'; '.join(lista.opisy())}. Złóż ją poza programem, a potem odnotuj: "
+                    f"{_polecenie_odnotowania(okres, lista.kod)}, w oknie i na stronie VAT-UE: "
+                    "„Odnotuj korektę call-off”.",
+                    kod="vat_ue.call_off_korekta",
+                )
             xml = vat_xml.buduj_vat_uek(
                 xsd_dir=xsd_dir, okres=okres, podmiot=podmiot, kod_urzedu=kod_urzedu, zmiany=zmiany
             )
+            if lista.pozycje:
+                ostrzezenia_co = (_ostrzezenie_call_off(okres, lista),)
+            pozycje_zapisu = {
+                **{klucz: kwota for klucz, kwota in jest.pozycje.items() if klucz[0] != GRUPA_CALL_OFF},
+                **_pozycje_co(pozycje_zlozone),
+            }
 
         sha = hashlib.sha256(xml).hexdigest()
         nr = _liczba_informacji(conn, okres) + 1
@@ -180,7 +295,7 @@ def generuj(
             "VALUES (?, ?, ?, ?, ?, ?)",
             [
                 (informacja_id, klucz[0], klucz[1], klucz[2], klucz[3], kwota)
-                for klucz, kwota in jest.pozycje.items()
+                for klucz, kwota in pozycje_zapisu.items()
             ],
         )
         # Plik idzie na dysk po commicie, atomowo, a wpis dziennika powstaje w tej samej transakcji co wiersz
@@ -195,7 +310,7 @@ def generuj(
             dane_po={"okres": okres, "rodzaj": rodzaj},
         )
 
-    ostrzezenia = jest.ostrzezenia
+    ostrzezenia = (*ostrzezenia_co, *jest.ostrzezenia)
     if jest.wykluczone:
         ostrzezenia = (_ZAPOWIEDZ_KOREKTY_WDT.format(okres=okres), *ostrzezenia)
     return WynikInformacji(
@@ -203,7 +318,7 @@ def generuj(
         rodzaj=rodzaj,
         sciezka_xml=sciezka,
         sha256=sha,
-        stan=tuple(sorted(jest.pozycje.items(), key=lambda p: klucz_sortowania(p[0]))),
+        stan=tuple(sorted(pozycje_zapisu.items(), key=lambda p: klucz_sortowania(p[0]))),
         zmiany=zmiany,
         ostrzezenia=ostrzezenia,
     )
@@ -256,6 +371,86 @@ def odnotuj(
             (zlozenie_id, informacja_id),
         )
     return zlozenie_id
+
+
+def _informacje_do_wyrownania(conn: sqlite3.Connection, okres: str, zlozona_id: int) -> list[int]:
+    """Informacje, których pozycje CO wyrównuje się do rejestru: każda złożona, której złożenie nie jest odrzucone,
+    i każda niezłożona po ostatniej złożonej. Odrzucona VAT-UEK nie jest złożona, więc jej CO nie wchodzi do BYŁO."""
+    return [
+        w[0]
+        for w in conn.execute(
+            "SELECT i.id FROM vat_ue_informacja AS i LEFT JOIN zlozenie AS z ON z.id = i.zlozenie_id "
+            "WHERE i.okres = ? AND ((i.zlozenie_id IS NULL AND i.id > ?) OR z.status <> 'odrzucone') ORDER BY i.id",
+            (okres, zlozona_id),
+        ).fetchall()
+    ]
+
+
+def odnotuj_korekte_call_off(
+    conn: sqlite3.Connection,
+    *,
+    okres: str,
+    kod: str,
+    kontekst: Kontekst,
+) -> ListaCallOff:
+    """Odnotowuje, że korektę pozycji call-off (grupa 4) złożono poza programem. Program jej nie tworzy, więc CO
+    w złożonych informacjach okresu (nieodrzuconych) i w niezłożonych po ostatniej złożonej wyrównuje się do rejestru.
+
+    `kod` to kod listy, którą człowiek widział (`lista_call_off`). Gdy rejestr od niej się różni, odmowa bez zapisu.
+    Zwraca odnotowaną listę pozycji."""
+    sprawdz_okres(okres)
+    if not kod:
+        raise VatUeError(
+            "Potwierdź, że korekta grupy 4 została złożona poza programem: podaj kod listy pokazany przy odmowie "
+            "albo w oknie i na stronie.",
+            kod="vat_ue.brak_potwierdzenia",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        zlozona_id = _ostatnia_zlozona(conn, okres)
+        if zlozona_id is None:
+            raise VatUeError(
+                f"Za {okres} nie ma złożonej informacji VAT-UE, do której można odnotować korektę call-off.",
+                kod="vat_ue.brak_zlozonej",
+            )
+        co_przed = _pozycje_co(_pozycje_informacji(conn, zlozona_id))
+        co_po = _pozycje_co(vat_dane.zbierz(conn, okres).pozycje)
+        lista = _lista_z_stanow(okres, co_przed, co_po)
+        if not lista.pozycje:
+            raise VatUeError(
+                f"Pozycje call-off za {okres} są takie same jak w złożonej informacji: nie ma czego odnotowywać.",
+                kod="vat_ue.brak_zmian",
+            )
+        if kod != lista.kod:
+            raise VatUeError(
+                f"Pozycje call-off za {okres} zmieniły się od listy, którą potwierdzono (kod {kod}). "
+                f"Teraz są: {'; '.join(lista.opisy())}. Sprawdź listę i odnotuj z kodem {lista.kod}.",
+                kod="vat_ue.lista_zmieniona",
+            )
+        informacje = _informacje_do_wyrownania(conn, okres, zlozona_id)
+        for informacja_id in informacje:
+            conn.execute(
+                "DELETE FROM vat_ue_informacja_pozycja WHERE informacja_id = ? AND grupa = ?",
+                (informacja_id, GRUPA_CALL_OFF),
+            )
+            conn.executemany(
+                "INSERT INTO vat_ue_informacja_pozycja (informacja_id, grupa, kraj, nr_vat, flaga, kwota) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                [(informacja_id, klucz[0], klucz[1], klucz[2], klucz[3], kwota) for klucz, kwota in co_po.items()],
+            )
+        dziennik.zapisz(
+            conn,
+            "vat_ue_call_off_odnotowana",
+            "vat_ue_informacja",
+            dane_przed={"okres": okres, "pozycje_call_off": _lista_pozycji(co_przed)},
+            dane_po={
+                "okres": okres,
+                "pozycje_call_off": _lista_pozycji(co_po),
+                "zmienione_informacje": informacje,
+                "kod": lista.kod,
+            },
+            encja_id=zlozona_id,
+        )
+    return lista
 
 
 def stan(conn: sqlite3.Connection, okres: str) -> tuple[WpisInformacji, ...]:

@@ -9457,6 +9457,9 @@ def zapisz_pit4r(
     `zbuduj_pit4r` zostawia katalog nietknięty. Zapisany plik zostawia wpis `pit4r_zapisany`."""
     xml, wydruk = zbuduj_pit4r(cfg, conn, rok=rok, dzisiaj=dzisiaj)
     skrot = hashlib.sha256(xml).hexdigest()
+    uslugi_zlozenia.sprawdz_ponowne_zlozenie(
+        conn, warunek=zlozenia_model.WARUNEK_PIT4R, dokument="PIT-4R", rok=rok, xml=xml, wydruk=wydruk
+    )
     katalog = cfg.sciezka("biezace") / str(rok) / "pit4r"
     sciezka = katalog / f"{skrot[:12]}-PIT-4R_{rok}.xml"
     _zapisz_deklaracje(
@@ -9921,6 +9924,9 @@ def zapisz_pit8ar(
     katalog nietknięty. Zapisany plik zostawia wpis `pit8ar_zapisany`."""
     xml, wydruk = zbuduj_pit8ar(cfg, conn, rok=rok, dzisiaj=dzisiaj, terminowosc=terminowosc)
     skrot = hashlib.sha256(xml).hexdigest()
+    uslugi_zlozenia.sprawdz_ponowne_zlozenie(
+        conn, warunek=zlozenia_model.WARUNEK_PIT8AR, dokument="PIT-8AR", rok=rok, xml=xml, wydruk=wydruk
+    )
     katalog = cfg.sciezka("biezace") / str(rok) / "pit8ar"
     sciezka = katalog / f"{skrot[:12]}-PIT-8AR_{rok}.xml"
     _zapisz_deklaracje(

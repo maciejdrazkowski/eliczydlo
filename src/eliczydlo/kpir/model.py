@@ -1656,7 +1656,8 @@ def zaksieguj_roznice_kursowa(
 ) -> int:
     """Jeden wpis KPiR za różnicę kursową z art. 24c ustawy o PIT. Dodatnia różnica
     przychodu idzie do kol. 10 („pozostałe przychody”), ujemna, czyli koszt, do kol. 15.
-    Miesiąc wpisu to miesiąc zapłaty albo wpływu, bo tam różnica powstaje. Źródłem jest
+    Miesiąc wpisu to miesiąc zapłaty albo wpływu, a przy zakupie zapłaconym przed fakturą miesiąc faktury
+    (`kpir.roznice_kursowe._data_wpisu`), bo wtedy powstaje koszt. Źródłem jest
     para faktura i pozycja wyciągu; wiąże ją wiersz `roznica_kursowa`, więc `zrodlo_id`
     zostaje pusty.
     """

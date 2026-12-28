@@ -17,7 +17,7 @@ import sqlite3
 from datetime import date
 from pathlib import Path
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import dziennik
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
@@ -37,6 +37,7 @@ __all__ = [
     "czy_zlozono_bezokresowo_od",
     "lista",
     "odnotuj",
+    "sprawdz_ponowne_zlozenie",
     "zmien_status",
     "zestawienie",
 ]
@@ -190,3 +191,38 @@ def czy_zlozono(
 def czy_zlozono_bezokresowo_od(conn: sqlite3.Connection, *, rodzaj: str, od: date) -> bool:
     """Czy dokument bezokresowy (VAT-Z, CEIDG-1) złożono od dnia `od` i nieodrzucono."""
     return model.czy_zlozono_bezokresowo_od(conn, rodzaj=rodzaj, od=od)
+
+
+def sprawdz_ponowne_zlozenie(
+    conn: sqlite3.Connection,
+    *,
+    warunek: str,
+    dokument: str,
+    rok: int,
+    xml: bytes,
+    wydruk: str | None = None,
+) -> None:
+    """Odmowa zbudowania zeznania za `rok`, gdy jego złożenie jest już odnotowane, a plik ma inną treść.
+
+    Program nie buduje drugiego zeznania pierwotnego po złożeniu i nie rusza złożonego pliku. Ten sam skrót
+    przechodzi, bo to ten sam plik. Złożenie bez skrótu nie pozwala rozpoznać pliku, więc odmawia każda treść.
+    `wydruk` idzie za tekstem odmowy, żeby właściciel widział nowe kwoty."""
+    okres = str(rok)
+    if not model.zlozono_warunkiem(conn, warunek, okres):
+        return
+    skroty = model.sha256_zlozonych(conn, warunek, okres)
+    if hashlib.sha256(xml).hexdigest() in skroty:
+        return
+    tekst = (
+        f"{dokument} za {rok} ma odnotowane złożenie, a zbudowany teraz plik jest inny. "
+        "Program nie zapisuje drugiego zeznania pierwotnego i nie zmienia złożonego pliku. "
+        "Korektę (cel złożenia 2) złóż poza programem."
+    )
+    if not skroty:
+        tekst += (
+            " Złożenie odnotowano bez skrótu pliku, więc program nie sprawdzi, czy to ten sam plik, "
+            "i nie wydaje go ponownie."
+        )
+    if wydruk is not None:
+        tekst += "\n\n" + wydruk
+    raise PodatkiError(tekst, kod="podatki.zeznanie_zlozone")
