@@ -29771,6 +29771,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_podatki_rachunek_vat(args)
             if args.rachunek_polecenie == "wniosek-lista":
                 return _polecenie_podatki_rachunek_vat(args)
+            if args.rachunek_polecenie == "wniosek-usun":
+                return _polecenie_podatki_rachunek_vat(args)
             if args.rachunek_polecenie == "obnizenie-dodaj":
                 return _polecenie_podatki_rachunek_vat(args)
             if args.rachunek_polecenie == "obnizenie-usun":
