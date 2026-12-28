@@ -202,3 +202,54 @@ def test_zla_cena_jest_odmowa_bez_zapisu(qtbot, przygotuj, monkeypatch):
     qtbot.waitUntil(lambda: bool(odmowy), timeout=5000)
     assert "więcej niż dwa miejsca po przecinku" in odmowy[0]
     assert _zapytanie(sciezka_bazy, "SELECT count(*) FROM wyposazenie") == [(0,)]
+
+
+def _pozycja_w_oknie(qtbot, przygotuj, monkeypatch):
+    cfg, watek, sciezka_bazy = przygotuj()
+    dialog = dialogi_modul.WyposazenieDialog(cfg, watek)
+    qtbot.addWidget(dialog)
+    qtbot.waitUntil(lambda: dialog._tabela.rowCount() == 0, timeout=5000)
+    _formularz_zaakceptowany(monkeypatch, _WARTOSCI_WYPOSAZENIA)
+    komunikaty = _przechwyc_komunikaty(monkeypatch)
+    dialog._dodaj()
+    qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
+    qtbot.waitUntil(lambda: dialog._tabela.rowCount() == 1, timeout=5000)
+    dialog._tabela.setCurrentCell(0, 0)
+    return dialog, sciezka_bazy
+
+
+def test_likwidacja_zapisuje_date_i_pokazuje_zlikwidowano(qtbot, przygotuj, monkeypatch):
+    """Przycisk „Zlikwiduj…” na zaznaczonej pozycji zapisuje datę i przyczynę przez `zlikwiduj_wyposazenie`
+    i pokazuje komunikat „Zlikwidowano”. Dowodem jest wiersz z datą likwidacji, a wiersz zostaje.
+
+    Stary kod nie ma przycisku ani metody `_zlikwiduj`, a jego `_wynik_gotowy` pokazywałby dla takiego wyniku
+    „Dodano pozycję”. Oczekiwane: komunikat „Zlikwidowano pozycję nr 1” i jeden wiersz z 30.06.2026.
+    """
+    dialog, sciezka_bazy = _pozycja_w_oknie(qtbot, przygotuj, monkeypatch)
+
+    _formularz_zaakceptowany(monkeypatch, {"data_likwidacji": "2026-06-30", "przyczyna": "zużycie"})
+    komunikaty = _przechwyc_komunikaty(monkeypatch)
+    dialog._zlikwiduj()
+
+    qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
+    assert komunikaty[0].startswith("Zlikwidowano pozycję nr 1: Monitor 27 cali od 2026-06-30")
+    assert _zapytanie(
+        sciezka_bazy, "SELECT data_likwidacji, przyczyna_likwidacji FROM wyposazenie"
+    ) == [("2026-06-30", "zużycie")]
+
+
+def test_likwidacja_przed_przyjeciem_jest_odmowa_bez_zmiany_wiersza(qtbot, przygotuj, monkeypatch):
+    """Data likwidacji wcześniejsza niż przyjęcie (5.03.2026) to odmowa usługi z komunikatem na oknie i bez zapisu.
+
+    Stary kod nie ma `_zlikwiduj`, więc test pada na braku metody. Oczekiwane: odmowa „wcześniejsza niż data przyjęcia”
+    i kolumna `data_likwidacji` pusta.
+    """
+    dialog, sciezka_bazy = _pozycja_w_oknie(qtbot, przygotuj, monkeypatch)
+
+    _formularz_zaakceptowany(monkeypatch, {"data_likwidacji": "2026-03-01", "przyczyna": "zużycie"})
+    odmowy = _przechwyc_odmowy(monkeypatch)
+    dialog._zlikwiduj()
+
+    qtbot.waitUntil(lambda: bool(odmowy), timeout=5000)
+    assert "wcześniejsza niż data przyjęcia" in odmowy[0]
+    assert _zapytanie(sciezka_bazy, "SELECT data_likwidacji FROM wyposazenie") == [(None,)]
