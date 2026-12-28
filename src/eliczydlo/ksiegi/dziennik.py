@@ -524,7 +524,8 @@ def _odmow_gdy_roznica_po_cit8(conn: sqlite3.Connection, dekret_id: int) -> None
     Wyzwalacz ewidencji różnic (migracja 0507) przerwałby DELETE surowym błędem bazy. Odmowa idzie przed
     pierwszym zapisem storna, więc nic nie zostaje pół zrobione."""
     okresy = sorted({int(r[0]) for r in conn.execute(
-        "SELECT DISTINCT okres_id FROM roznica_podatkowa WHERE dekret_id = ?", (dekret_id,)
+        "SELECT DISTINCT okres_id FROM roznica_podatkowa WHERE dekret_id = ? AND podstawa_prawna IN (?, ?)",
+        (dekret_id, PODSTAWA_NKUP_LIMIT_ODPISU, PODSTAWA_POZNEJ_WYPLATY),
     ).fetchall()})
     for okres_id in okresy:
         okres = model.okres_po_id(conn, okres_id)
@@ -541,8 +542,9 @@ def _odmow_gdy_roznica_poznej_wyplaty_zamknieta(conn: sqlite3.Connection, dekret
     """Storno dekretu listy odmawia, gdy jej różnica wypłaty po terminie leży w okresie zamkniętym.
 
     Różnice (nkup w miesiącu należności i koszt spoza ksiąg w dniu wypłaty) są w `roznica_podatkowa` z dekretem
-    listy. Wyzwalacz z migracji 0037 odrzuciłby ich DELETE dopiero w środku storna. Odmowa przed każdym zapisem
-    mówi, co zostaje, i nie zostawia pół storna. Program nie cofa zamknięcia okresu.
+    listy. Pieczęć okresu tu zostaje z innego powodu niż ewidencja różnic: storno dekretu w zamkniętych księgach
+    zmieniłoby zamknięte zestawienie obrotów, a program tego nie cofa. Ewidencji różnic pieczęć już nie blokuje (migracja
+    0507), więc tę odmowę trzyma sam dekret listy. Odmowa przed każdym zapisem mówi, co zostaje, i nie zostawia pół storna.
     """
     zamkniete = conn.execute(
         "SELECT r.okres_id, r.data_ujecia FROM roznica_podatkowa AS r "
