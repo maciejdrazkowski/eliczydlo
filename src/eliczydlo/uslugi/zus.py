@@ -19,7 +19,7 @@ from pathlib import Path
 
 from eliczydlo.bledy import KonfiguracjaError, KpirError, NieprawidloweDaneError, PodatkiError
 from eliczydlo import __version__
-from eliczydlo.core import dziennik
+from eliczydlo.core import dziennik, plik_wyniku
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.pliki import oznacz_plik_nieaktualny
@@ -3346,12 +3346,28 @@ def _zapisz_zgloszenie(
                 f"pliku {sciezka.name}), a z obecnych danych wychodzi inny plik. Złożony plik zostaje bez zmian.",
                 kod="zus.zgloszenie_zlozone",
             )
-    _zapisz_atomowo(sciezka, xml)
+    sha256 = hashlib.sha256(xml).hexdigest()
+    # Plik idzie na dysk po commicie wpisu dziennika, więc przerwana transakcja nie zostawia ani pliku, ani wpisu.
+    plik_wyniku.zapisz_wpis_z_plikiem(
+        conn,
+        operacja="zgloszenie_zus_zapisane",
+        encja="zgloszenie_zus",
+        sciezka=sciezka,
+        bajty=xml,
+        dane_po={
+            "rodzaj": rodzaj,
+            "plik": sciezka.name,
+            "sha256": sha256,
+            "kod_tytulu": kod_tytulu,
+            "data": data.isoformat(),
+            "termin": termin.isoformat() if termin is not None else None,
+        },
+    )
     return PlikZgloszeniaKedu(
         rodzaj=rodzaj,
         identyfikator=identyfikator,
         sciezka=sciezka,
-        sha256=hashlib.sha256(xml).hexdigest(),
+        sha256=sha256,
         xml=xml,
         kod_tytulu=kod_tytulu,
         data=data,
@@ -3821,19 +3837,6 @@ def zgloszenie_zus(
             dzis=dzis,
             wspolnik=wspolnik,
             okres_id=okres_id,
-        )
-        dziennik.zapisz(
-            conn,
-            operacja="zgloszenie_zus_zapisane",
-            encja="zgloszenie_zus",
-            dane_po={
-                "rodzaj": wynik.rodzaj,
-                "plik": wynik.sciezka.name,
-                "sha256": wynik.sha256,
-                "kod_tytulu": wynik.kod_tytulu,
-                "data": wynik.data.isoformat(),
-                "termin": wynik.termin.isoformat() if wynik.termin is not None else None,
-            },
         )
     return wynik
 
