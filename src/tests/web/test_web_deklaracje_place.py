@@ -333,7 +333,7 @@ def test_adres_pit11_wczytany_adres_osoby_a_zapis_na_osobe_b_odmawia(klient, kon
     assert wiersze(
         ustawienia,
         "SELECT pesel, adres_ulica, adres_nr_domu FROM ubezpieczony WHERE adres_miejscowosc IS NOT NULL ORDER BY pesel",
-    ) == [(PESEL, "Polna", "5"), (PESEL_B, "Lipowa", "7")]
+    ) == [(PESEL_B, "Lipowa", "7"), (PESEL, "Polna", "5")]  # ORDER BY pesel sortuje tekstowo: 44… przed 90…
 
 
 def test_adres_pit11_wczytuje_zapisany_adres_do_formularza(klient, konto, csrf_sesji, ustawienia):
