@@ -1260,6 +1260,39 @@ def test_wnt_srodek_z_danymi_daje_k44_z_proporcji_i_nie_wchodzi_do_k45(cfg_i_baz
     assert korekty_vat.wiersze_okresu(conn, "2027-02")[1] == ()
 
 
+def test_wnt_srodek_z_pelnym_prawem_art90_daje_k44_z_proporcji_100_na_80(cfg_i_baza):
+    # WNT 100 000 zł netto, VAT 23 000 zł, środek trwały z prawem pełnym i źródłem art. 90 (proporcja wstępna 100 %, czyli
+    # odliczone 23 000 zł). Rok oddania 2026, nie nieruchomość, więc okres 5 lat (art. 91 ust. 2).
+    # Proporcja roku 2026: 80 000 zł z prawem z 100 000 zł obrotu, czyli 0,8 (odliczenie 18 400 zł).
+    # Różnica za 2026: 23 000 × (0,8 − 1,0) = −4 600 zł, czyli mniej odliczenia. Pierwszy rok okresu to 2026, więc 1/5 = −920,00 zł.
+    # Przed poprawką nabycie z `pelne` nie niosło źródła, więc K_44 wynosiło zero i pozycja nie wchodziła do korekty.
+    _cfg, conn = cfg_i_baza
+    _faktura(conn, 11, data="2026-06-15", kod="PL", pozycje=(("23", "80000.00"), ("zw", "20000.00")))
+    wynik = nabycie.zapisz_wnt(
+        conn,
+        dowod="DE-SRODEK/2026/1",
+        nazwa_dostawcy="Muster GmbH",
+        kraj_dostawcy="DE",
+        nr_vat_dostawcy="DE123456789",
+        data_dostawy=date(2026, 9, 10),
+        data_wystawienia=date(2026, 9, 10),
+        waluta="PLN",
+        kwota=Decimal("100000"),
+        stawka_vat="23",
+        prawo_do_odliczenia="pelne",
+        srodek_trwaly=True,
+        podstawa_proporcji="art90",
+    )
+    korekty_vat.zapisz_dane_srodka_nabycia(
+        conn, nabycie_id=wynik.id, rok_oddania=2026, miesiac_oddania=None, nieruchomosc=False, kontekst=kontekst_testowy()
+    )
+
+    assert korekty_vat.korekty_roczne(conn, 2026).nabycie == {}
+    assert korekty_vat.wyjasnienia_okresu(conn, "2027-01") == ()
+    zakup = korekty_vat.wiersze_okresu(conn, "2027-01")[1]
+    assert [w.kwoty for w in zakup] == [{"k_44": Decimal("-920.00")}]
+
+
 def test_nota_z_2028_nie_zmienia_k44_za_2026_ani_progu_tego_roku(cfg_i_baza):
     # WNT 100 000 zł netto, VAT 23 000 zł, proporcja 0,5 (odliczone 11 500 zł), środek trwały, rok oddania 2026. K_44 za 2026
     # w 01.2027 to 1/5 z różnicy 6 900 zł = 1 380,00 zł, jak w teście wyżej.
