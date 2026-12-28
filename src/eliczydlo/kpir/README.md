@@ -152,8 +152,8 @@ ustawy o VAT). Ten VAT był kosztem, bo w okresie zwolnienia nie było czego odl
 Wpis dowodu wewnętrznego idzie do miesiąca PO miesiącu utraty, bo objaśnienie każe
 skorygować koszty po zakończeniu miesiąca. Koszty tego miesiąca zmniejszają się
 najwyżej do zera. Nadwyżka idzie do przychodu w kol. 10, tak jak przy korekcie kosztu
-(art. 22 ust. 7d PIT). Drugi wpis za ten sam miesiąc odmawia kodem
-`kpir.korekta_vat_juz_zaksiegowana`. Wyzwalacz to `uslugi.zwolnienie_vat
+(art. 22 ust. 7d PIT). Drugi wpis za ten sam rok utraty odmawia kodem
+`kpir.korekta_vat_juz_zaksiegowana` z Lp. istniejącego wpisu, nawet gdy utrata przesunęła się na inny miesiąc. Wyzwalacz to `uslugi.zwolnienie_vat
 .korekta_kosztow_vat`, który liczy te same zbiory co P_48 miesiąca utraty.
 
 ## Wynagrodzenie w naturze (`kpir natura`)

@@ -1287,21 +1287,29 @@ def korekty_kwartalu(
     }
 
 
+def korekta_vat_po_utracie_w_roku(conn: sqlite3.Connection, rok: int) -> tuple[int, str] | None:
+    """Lp i miesiąc wpisu korekty kosztu o VAT po utracie zwolnienia, którego opis mówi o zakupach ustalonych
+    w `rok`. `None`, gdy go nie ma. Szuka się po roku utraty, nie po miesiącu wpisu: utrata przesunięta o miesiąc
+    wstecz daje inny miesiąc korekty, a ta sama korekta zaksięgowałaby się drugi raz."""
+    wiersz = conn.execute(
+        "SELECT lp, miesiac FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny' "
+        "AND kol8_opis LIKE ?",
+        (f"Korekta kosztu o VAT po utracie zwolnienia%ustalonych w {rok}-%",),
+    ).fetchone()
+    return None if wiersz is None else (int(wiersz[0]), str(wiersz[1]))
+
+
 def _wymagaj_przed_korekta_kosztu(conn: sqlite3.Connection, wiersz: NaliczonyPrzedUtrata, czynnosc: str) -> None:
-    """Korekta kosztu o VAT za miesiąc utraty jest już w KPiR (miesiąc po utracie). Decyzja o związku
-    zmieniłaby P_48 bez odpowiadającej korekty kosztu, a program nie wylicza różnicy, więc odmawia przed
-    zmianą decyzji (zanim P_48 się ruszy)."""
-    miesiac_utraty = wiersz.dzien_utraty.isoformat()[:7]
-    miesiac_korekty = (wiersz.dzien_utraty.replace(day=1) + timedelta(days=32)).replace(day=1).isoformat()[:7]
-    if conn.execute(
-        "SELECT 1 FROM kpir_wpis WHERE miesiac = ? AND zrodlo_typ = 'dowod_wewnetrzny' "
-        "AND kol8_opis LIKE 'Korekta kosztu o VAT po utracie zwolnienia%'",
-        (miesiac_korekty,),
-    ).fetchone() is not None:
+    """Korekta kosztu o VAT za rok utraty jest już w KPiR. Decyzja o związku zmieniłaby P_48 bez odpowiadającej
+    korekty kosztu, a program nie wylicza różnicy, więc odmawia przed zmianą decyzji (zanim P_48 się ruszy)."""
+    rok = wiersz.dzien_utraty.year
+    istniejacy = korekta_vat_po_utracie_w_roku(conn, rok)
+    if istniejacy is not None:
+        lp, miesiac_wpisu = istniejacy
         raise NieprawidloweDaneError(
-            f"Korekta kosztu o VAT za {miesiac_utraty} jest już w KPiR za {miesiac_korekty}. Nie da się "
-            f"{czynnosc} decyzji o związku tego zakupu po jej zaksięgowaniu: program nie wylicza różnicy, "
-            "a P_48 bez odpowiadającej korekty kosztu rozjechałby się z KPiR.",
+            f"Korekta kosztu o VAT po utracie zwolnienia w {rok} jest już w KPiR za {miesiac_wpisu} "
+            f"(Lp. {lp}). Nie da się {czynnosc} decyzji o związku tego zakupu po jej zaksięgowaniu: program nie "
+            "wylicza różnicy, a P_48 bez odpowiadającej korekty kosztu rozjechałby się z KPiR.",
             kod="zwiazek.korekta_juz_zaksiegowana",
         )
 

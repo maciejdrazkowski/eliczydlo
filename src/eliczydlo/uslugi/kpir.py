@@ -1960,13 +1960,11 @@ def zaksieguj_korekte_vat_po_utracie_i_eksportuj(
     # Bramka zakończenia działalności stoi przed każdym wpisem, także przed korektą VAT: wpis w miesiącu
     # po zakończeniu nie ma podstawy (pierwszy dzień miesiąca wpisu porównuje się z końcem KPiR).
     wymagaj_przed_zakonczeniem(cfg, conn, date.fromisoformat(f"{miesiac}-01"))
-    if conn.execute(
-        "SELECT 1 FROM kpir_wpis WHERE miesiac = ? AND zrodlo_typ = 'dowod_wewnetrzny' "
-        "AND kol8_opis LIKE 'Korekta kosztu o VAT po utracie zwolnienia%'",
-        (miesiac,),
-    ).fetchone() is not None:
+    istniejacy = uslugi_zwolnienie_vat.korekta_vat_po_utracie_w_roku(conn, rok)
+    if istniejacy is not None:
+        lp, miesiac_wpisu = istniejacy
         raise NieprawidloweDaneError(
-            f"Korekta kosztu o VAT za {korekta.miesiac_utraty} jest już w KPiR za {miesiac}. "
+            f"Korekta kosztu o VAT za {korekta.miesiac_utraty} jest już w KPiR za {miesiac_wpisu} (Lp. {lp}). "
             "Drugi wpis podwoiłby korektę.",
             kod="kpir.korekta_vat_juz_zaksiegowana",
         )
