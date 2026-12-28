@@ -16,6 +16,7 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import deklaracja, profil as podatki_profil, stawki, wplaty
+from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from tests.conftest import zasiej_koszt_kpir, zasiej_zbieg_tytulow
 
 
@@ -751,3 +752,43 @@ def test_zdanie_o_skladce_podaje_podstawe_skladki_a_nie_dochod_miesiaca(conn: sq
 
     assert "Dochód za 2026-02 (3000,00 zł) wejdzie do" in tresc
     assert "(8000 zł)" not in tresc
+
+
+def test_wydruk_za_miesiac_zakonczenia_nie_pokazuje_skladki_nastepnej(conn: sqlite3.Connection):
+    """Działalność kończy się w środku miesiąca i okres ubezpieczenia zamyka się tego samego dnia. Wydruk za miesiąc
+    zakończenia podaje składkę tego miesiąca, a zdania o składce następnego miesiąca nie ma, bo jej nie będzie.
+
+    Ręcznie: lipiec bez przychodu, składka minimum 432,54 zł. Sierpień przychód 5000 zł, składka 432,54 zł (4,9% z 5000
+    to 245 zł, czyli mniej niż minimum). Koniec działalności 15.08.2026, okres ubezpieczenia do 15.08.2026. Stary kod
+    po policzeniu składki liczy podstawę składki sierpnia bez daty końca, więc okres ma się kończyć 31.08 i wydruk
+    pada na `podatki.brak_okresu_ubezpieczenia`. Asercja na wywołanie `generuj_wydruk` nie przechodzi na starym kodzie."""
+    _profil_liniowy(conn)
+    okres_id = conn.execute("SELECT id FROM okres_ubezpieczenia").fetchone()[0]
+    podatki_ubezpieczenie.zamknij_okres(conn, okres_id=okres_id, obowiazuje_do=date(2026, 8, 15))
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac="2026-08",
+        data_zdarzenia=date(2026, 8, 10),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Kontrahent Testowy",
+        opis="Usługa programistyczna",
+        kwota_netto=Decimal("5000"),
+        nip_pracodawcow=[],
+    )
+
+    tresc = deklaracja.generuj_wydruk(
+        conn,
+        miesiac_startowy="2026-07",
+        miesiac_docelowy="2026-08",
+        nip_firmy="1122003017",
+        koniec_dzialalnosci=date(2026, 8, 15),
+        dzisiaj=date(2026, 8, 28),
+    )
+
+    assert "**Składka zdrowotna za 2026-08**" in tresc
+    assert "wejdzie do składki" not in tresc
