@@ -1684,8 +1684,9 @@ class OknoGlowne(QMainWindow):
 
     def _rozeslij_okres(self) -> None:
         """Miesiąc z nagłówka wchodzi do wszystkich ekranów miesięcznych. Samo wpisanie,
-        bez odczytu: odczyt zleca `odswiez` na widocznym ekranie albo przy wejściu."""
-        for ekran in self._ekrany_miesieczne():
+        bez odczytu: odczyt zleca `odswiez` na widocznym ekranie albo przy wejściu.
+        SME nie jest na liście miesięcznej (czyta rok, nie miesiąc), ale jego rok też idzie za nagłówkiem."""
+        for ekran in (*self._ekrany_miesieczne(), self._ekran_sme):
             ustaw = getattr(ekran, "ustaw_okres", None)
             if ustaw is not None:
                 ustaw(self._okres)
