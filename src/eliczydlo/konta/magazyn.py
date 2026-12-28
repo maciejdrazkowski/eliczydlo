@@ -33,11 +33,13 @@ nie SQLite: testy wygaśnięcia sesji i blokady przesuwają zegar.
 from __future__ import annotations
 
 from eliczydlo.bledy import KontoError
+from eliczydlo.core.transakcja import transakcja
 
 import json
 import os
 import sqlite3
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -645,17 +647,18 @@ def zmien_haslo(conn: sqlite3.Connection, konto_id: int, haslo_hash: str) -> int
     """Nowy skrót hasła; w tej samej transakcji znikają wszystkie sesje
     konta (także zalogowane) i niezużyte linki rejestracji drugiego
     składnika. Zwraca liczbę usuniętych sesji."""
-    conn.execute("BEGIN IMMEDIATE")
-    try:
+    with transakcja(conn):
         if conn.execute("UPDATE konto SET haslo_hash = ? WHERE id = ?", (haslo_hash, konto_id)).rowcount != 1:
             raise KontoError(f"Nie ma konta nr {konto_id}.", kod="konto.magazyn")
         sesje = conn.execute("DELETE FROM sesja WHERE konto_id = ?", (konto_id,)).rowcount
         conn.execute("DELETE FROM link_rejestracji WHERE konto_id = ? AND uzyto_ts IS NULL", (konto_id,))
-    except BaseException:
-        conn.execute("ROLLBACK")
-        raise
-    conn.execute("COMMIT")
     return int(sesje)
+
+
+def jednostka(conn: sqlite3.Connection) -> AbstractContextManager[sqlite3.Connection]:
+    """Jedna transakcja na krok konta. Wołający spoza `konta/` (strona, wiersz poleceń) biorą ją stąd,
+    bo `web/` nie otwiera transakcji bezpośrednio. Funkcje tego modułu wewnątrz zagnieżdżają się przez SAVEPOINT."""
+    return transakcja(conn)
 
 
 def odblokuj_konto(conn: sqlite3.Connection, konto_id: int) -> None:
@@ -715,17 +718,12 @@ def zmien_dane_skladnika(
 
 def zapisz_kody_zapasowe(conn: sqlite3.Connection, konto_id: int, skroty: list[str]) -> None:
     """Nowy komplet kodów zapasowych zastępuje poprzedni (stare przestają działać)."""
-    conn.execute("BEGIN IMMEDIATE")
-    try:
+    with transakcja(conn):
         conn.execute("DELETE FROM kod_zapasowy WHERE konto_id = ?", (konto_id,))
         conn.executemany(
             "INSERT INTO kod_zapasowy (konto_id, skrot) VALUES (?, ?)",
             [(konto_id, skrot) for skrot in skroty],
         )
-    except BaseException:
-        conn.execute("ROLLBACK")
-        raise
-    conn.execute("COMMIT")
 
 
 def niezuzyte_kody_zapasowe(conn: sqlite3.Connection, konto_id: int) -> list[tuple[int, str]]:
@@ -752,16 +750,11 @@ def zuzyj_kod_zapasowy(conn: sqlite3.Connection, kod_id: int, *, teraz: datetime
 def usun_drugie_skladniki(conn: sqlite3.Connection, konto_id: int) -> int:
     """Reset 2FA: znikają TOTP, passkeye, kody zapasowe, linki i sesje konta.
     Zwraca liczbę usuniętych składników (bez kodów)."""
-    conn.execute("BEGIN IMMEDIATE")
-    try:
+    with transakcja(conn):
         usuniete = conn.execute("DELETE FROM drugi_skladnik WHERE konto_id = ?", (konto_id,)).rowcount
         conn.execute("DELETE FROM kod_zapasowy WHERE konto_id = ?", (konto_id,))
         conn.execute("DELETE FROM link_rejestracji WHERE konto_id = ?", (konto_id,))
         conn.execute("DELETE FROM sesja WHERE konto_id = ?", (konto_id,))
-    except BaseException:
-        conn.execute("ROLLBACK")
-        raise
-    conn.execute("COMMIT")
     return int(usuniete)
 
 

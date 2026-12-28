@@ -123,8 +123,10 @@ def zmien_haslo(conn: sqlite3.Connection, login: str, haslo: str, *, teraz: date
         auth_haslo.sprawdz_sile(haslo)
     except NieprawidloweDaneError as blad:
         raise KontoError(str(blad), kod="konto.haslo") from blad
-    usuniete = magazyn.zmien_haslo(conn, konto.id, auth_haslo.skrot(haslo))
-    _serwis(conn, login, f"konto-zmien-haslo: usunięto sesji {usuniete}", teraz=teraz)
+    skrot = auth_haslo.skrot(haslo)
+    with magazyn.jednostka(conn):
+        usuniete = magazyn.zmien_haslo(conn, konto.id, skrot)
+        _serwis(conn, login, f"konto-zmien-haslo: usunięto sesji {usuniete}", teraz=teraz)
     return usuniete
 
 
@@ -138,8 +140,9 @@ def resetuj_2fa(conn: sqlite3.Connection, login: str, *, teraz: datetime) -> Wyn
     """Usuwa wszystkie drugie składniki, kody zapasowe, linki i sesje konta,
     zdejmuje blokadę i wydaje nowy link rejestracji (utrata telefonu)."""
     konto = _konto(conn, login)
-    usuniete = magazyn.usun_drugie_skladniki(conn, konto.id)
-    magazyn.odblokuj_konto(conn, konto.id)
-    link = _nowy_link(conn, konto.id, teraz=teraz)
-    _serwis(conn, login, f"konto-resetuj-2fa: usunięto składników {usuniete}", teraz=teraz)
+    with magazyn.jednostka(conn):
+        usuniete = magazyn.usun_drugie_skladniki(conn, konto.id)
+        magazyn.odblokuj_konto(conn, konto.id)
+        link = _nowy_link(conn, konto.id, teraz=teraz)
+        _serwis(conn, login, f"konto-resetuj-2fa: usunięto składników {usuniete}", teraz=teraz)
     return WynikResetu(usuniete_skladniki=usuniete, link=link)

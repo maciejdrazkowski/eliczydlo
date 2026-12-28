@@ -412,11 +412,12 @@ def zarejestruj_totp(request: Request, kod: str = Form("")) -> Response:
         if krok is None:
             logowanie.odnotuj_rejestracje(conn, login=konto.login, k=k, powod="totp_zly_kod", teraz=teraz, udana=False)
             return przekieruj("/logowanie/rejestracja?blad=1")
-        magazyn.dodaj_drugi_skladnik(conn, konto.id, "totp", {**oczekujacy, "ostatni_krok": krok}, teraz=teraz)
-        dane = {kl: w for kl, w in s.dane.items() if kl != "totp"}
-        _kody_jesli_brak(conn, konto.id, dane)
-        magazyn.zmien_dane_sesji(conn, s.skrot_tokenu, dane)
-        logowanie.odnotuj_rejestracje(conn, login=konto.login, k=k, powod="totp", teraz=teraz, udana=True)
+        with magazyn.jednostka(conn):
+            magazyn.dodaj_drugi_skladnik(conn, konto.id, "totp", {**oczekujacy, "ostatni_krok": krok}, teraz=teraz)
+            dane = {kl: w for kl, w in s.dane.items() if kl != "totp"}
+            _kody_jesli_brak(conn, konto.id, dane)
+            magazyn.zmien_dane_sesji(conn, s.skrot_tokenu, dane)
+            logowanie.odnotuj_rejestracje(conn, login=konto.login, k=k, powod="totp", teraz=teraz, udana=True)
     return przekieruj("/logowanie/rejestracja")
 
 
@@ -462,10 +463,11 @@ def zarejestruj_passkey(request: Request, odpowiedz: dict[str, Any] = Body(...))
         except NieprawidloweDaneError as blad:
             logowanie.odnotuj_rejestracje(conn, login=konto.login, k=k, powod="passkey_odrzucony", teraz=teraz, udana=False)
             return JSONResponse({"blad": str(blad)}, status_code=400)
-        magazyn.dodaj_drugi_skladnik(conn, konto.id, "webauthn", skladnik, teraz=teraz)
-        _kody_jesli_brak(conn, konto.id, dane)
-        magazyn.zmien_dane_sesji(conn, s.skrot_tokenu, dane)
-        logowanie.odnotuj_rejestracje(conn, login=konto.login, k=k, powod="passkey", teraz=teraz, udana=True)
+        with magazyn.jednostka(conn):
+            magazyn.dodaj_drugi_skladnik(conn, konto.id, "webauthn", skladnik, teraz=teraz)
+            _kody_jesli_brak(conn, konto.id, dane)
+            magazyn.zmien_dane_sesji(conn, s.skrot_tokenu, dane)
+            logowanie.odnotuj_rejestracje(conn, login=konto.login, k=k, powod="passkey", teraz=teraz, udana=True)
     return JSONResponse({"przekieruj": "/logowanie/rejestracja"})
 
 
