@@ -581,3 +581,38 @@ def test_zgloszenie_ioss_bez_potwierdzenia_nic_nie_zapisuje(qtbot, watek_oss, mo
         assert conn.execute("SELECT COUNT(*) FROM ioss_rejestracja").fetchone()[0] == 0
     finally:
         conn.close()
+
+
+def test_koniec_ioss_blokuje_przyciski_na_czas_polecenia(qtbot, watek_oss):
+    """Przyciski „Zapisz koniec IOSS” i „Cofnij koniec IOSS” wyłączone na czas polecenia jak pozostałe przyciski IOSS,
+    żeby dwa szybkie kliki nie wysłały dwóch poleceń (drugie kończyło się odmową „nie ma czego cofnąć”).
+    Na starym kodzie te przyciski zostają aktywne, więc asercja padnie."""
+    cfg, watek, _ = watek_oss
+    ekran = EkranOss(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    ekran._ustaw_zajety(True)
+    assert not ekran._przycisk_ioss_koniec.isEnabled()
+    assert not ekran._przycisk_ioss_koniec_cofnij.isEnabled()
+
+    ekran._ustaw_zajety(False)
+    assert ekran._przycisk_ioss_koniec.isEnabled()
+    assert ekran._przycisk_ioss_koniec_cofnij.isEnabled()
+
+
+def test_koniec_ioss_pokazuje_wynik_zapisu_i_cofniecia(qtbot, watek_oss):
+    """Po udanym zapisie okno mówi, jaki dzień końca zapisano; po cofnięciu, że identyfikacja trwa znowu. Bez tego
+    użytkownik nie wie, czy polecenie przeszło. Na starym kodzie `_wynik_gotowy` nie ma gałęzi dla końca IOSS, więc
+    pole wyniku zostaje z poprzednim tekstem."""
+    from datetime import date
+
+    cfg, watek, _ = watek_oss
+    ekran = EkranOss(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    ekran._dzien_konca_w_toku = date(2027, 5, 31)
+    ekran._wynik_gotowy(ekran_oss._POL_IOSS_KONIEC_ZAPIS, None)
+    assert ekran._wynik.toPlainText() == "Koniec identyfikacji IOSS zapisany: 2027-05-31."
+
+    ekran._wynik_gotowy(ekran_oss._POL_IOSS_KONIEC_COFNIJ, None)
+    assert ekran._wynik.toPlainText() == "Koniec identyfikacji IOSS cofnięty: identyfikacja trwa."
