@@ -274,6 +274,8 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_encje_dla_dokumentu",
         "pobierz_encje_do_powiazania",
         "pobierz_wiersze_ksiegi",
+        # Ostrzeżenie o wpisach listy z naturą liczonej dwa razy czyta te same wpisy co lista księgi (tylko odczyt).
+        "ostrzezenie_listy_bez_natury",
         "pobierz_zrodla_wyliczen",
         "pobierz_wiersze_rachunkow",
         "pobierz_wpis_historii",

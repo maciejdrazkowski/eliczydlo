@@ -7419,7 +7419,7 @@ def wpisy_kpir_listy_bez_natury(conn: sqlite3.Connection) -> tuple[int, ...]:
     Funkcja tylko czyta: nie zmienia danych. Zwraca id wpisów, żeby użytkownik ustawił naturę ręcznie
     (`kpir natura`). Część bez natury w pozycjach nie trafia na listę."""
     wiersze = conn.execute(
-        "SELECT k.id, k.opis, k.zrodlo_id FROM kpir_wpis AS k "
+        "SELECT k.id, k.kol8_opis, k.zrodlo_id FROM kpir_wpis AS k "
         "WHERE k.zrodlo_typ = 'dowod_wewnetrzny' AND NOT EXISTS "
         "(SELECT 1 FROM wynagrodzenie_natura AS n WHERE n.kpir_wpis_id = k.id) ORDER BY k.id"
     ).fetchall()
