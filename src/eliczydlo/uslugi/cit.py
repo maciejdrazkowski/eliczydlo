@@ -174,6 +174,13 @@ def ustal_profil(
             podstawa=podstawa,
         )
 
+def usun_ostatni_profil(conn: sqlite3.Connection, *, kontekst: Kontekst) -> None:
+    """Usuwa ostatnią, błędnie wpisaną kartotekę CIT i otwiera poprzednią. Okno, strona i CLI wołają tę samą funkcję;
+    odmowy (brak kartoteki, zamknięty rok obrotowy, ZAW-RD) pochodzą z podatki.cit."""
+    with operacja(conn, kontekst):
+        podatki_cit.usun_ostatni_profil(conn)
+
+
 
 def profil_lub_brak(conn: sqlite3.Connection, *, na_dzien: date) -> ProfilCit | None:
     """Kartoteka obowiązująca danego dnia albo `None`. Czysty odczyt, i

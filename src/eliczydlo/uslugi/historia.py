@@ -110,6 +110,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "cit_strata_odliczenie_usuniete": "Usunięto odliczenie straty CIT",
     "cit_strata_odliczona": "Odliczono stratę CIT",
     "cit_strata_usunieta": "Usunięto stratę CIT",
+    "usuniecie_profilu_cit": "Usunięto profil CIT",
     "cit_strata_zaktualizowana": "Zaktualizowano stratę CIT",
     "cit_strata_zapisana": "Zapisano stratę CIT",
     "cofniecie_rozliczenia": "Cofnięto rozliczenie rozrachunku",

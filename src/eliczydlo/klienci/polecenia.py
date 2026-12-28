@@ -12075,6 +12075,12 @@ def ustal_profil_cit(
     )
 
 
+def usun_profil_cit(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> None:
+    """Usuwa ostatnią, błędnie wpisaną kartotekę CIT i otwiera poprzednią: CLI `cit profil usun`, okno i strona
+    wołają tę samą usługę. Odmowy (brak kartoteki, zamknięty rok obrotowy, ZAW-RD) zwraca usługa."""
+    uslugi_cit.usun_ostatni_profil(conn, kontekst=kontekst)
+
+
 def pobierz_profil_cit(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> DaneProfiluCit | None:

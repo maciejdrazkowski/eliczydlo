@@ -512,6 +512,7 @@ MAPA: dict[str, Wpis] = {
     "usun_wniosek_wyrownania": Wpis("dra_rca_platnika", "5c"),
     "dodaj_roznice_cit": Wpis("cit", "5c"),
     "ustal_profil_cit": Wpis("cit", "5c"),
+    "usun_profil_cit": Wpis("cit", "5c"),
     "usun_roznice_cit": Wpis("cit", "5c"),
     "uzupelnij_roznice_cit": Wpis("cit", "5c"),
     "ujmij_koszt_samochodu": Wpis("cit", "5c"),
