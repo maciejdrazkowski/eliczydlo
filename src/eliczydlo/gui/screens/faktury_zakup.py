@@ -48,6 +48,7 @@ from eliczydlo.gui.dialogi_ksef import (
     RaportPullDialog,
     RegulaZakupuDialog,
     UzupelnijKursZakupuDialog,
+    ZapiszKursOryginaluKorektyDialog,
     ZadekretujFaktureZakupuDialog,
     ZaksiegujZakupDialog,
     ZakupZagranicznyDialog,
@@ -89,6 +90,7 @@ _POL_LISTA = "faktury_zakupu_lista"
 _POL_PULL = "faktury_zakupu_pull"
 _POL_ZAKSIEGUJ = "faktury_zakupu_zaksieguj"
 _POL_KURS = "faktury_zakupu_kurs"
+_POL_KURS_ORYGINALU = "faktury_zakupu_kurs_oryginalu"
 _POL_ZADEKRETUJ = "faktury_zakupu_zadekretuj"
 _POL_POMIN = "faktury_zakupu_pomin"
 _POL_REPREZENTACJA = "faktury_zakupu_reprezentacja"
@@ -137,6 +139,7 @@ _POLECENIA_ZAJMUJACE = (
     _POL_PULL,
     _POL_ZAKSIEGUJ,
     _POL_KURS,
+    _POL_KURS_ORYGINALU,
     _POL_ZADEKRETUJ,
     _POL_POMIN,
     _POL_REPREZENTACJA,
@@ -287,6 +290,9 @@ class EkranFakturyZakupu(QWidget):
         # Faktura w walucie bez kursu NBP nie wejdzie do KPiR; kurs uzupełnia człowiek albo worker z NBP.
         self._przycisk_kurs = QPushButton("Uzupełnij kurs")
         self._przycisk_kurs.setEnabled(False)
+        # Korekta w walucie przelicza się po kursie faktury pierwotnej; gdy jej nie ma w programie, kurs wpisuje człowiek.
+        self._przycisk_kurs_oryginalu = QPushButton("Kurs oryginału korekty")
+        self._przycisk_kurs_oryginalu.setEnabled(False)
         # Reguła 4 w obie strony: jeden podmiot widzi
         # WYŁĄCZNIE przycisk swojego toru księgowego. KPIR i dekret to
         # dwie różne funkcje usługowe (`uslugi.kpir` kontra
@@ -365,6 +371,7 @@ class EkranFakturyZakupu(QWidget):
         pasek.addWidget(self._przycisk_zaksieguj)
         pasek.addWidget(self._przycisk_zadekretuj)
         pasek.addWidget(self._przycisk_kurs)
+        pasek.addWidget(self._przycisk_kurs_oryginalu)
         pasek.addWidget(self._przycisk_zagraniczny)
         pasek.addWidget(self._przycisk_odliczenie_importu)
         pasek.addWidget(self._przycisk_adres_dostawcy)
@@ -462,6 +469,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_zaksieguj.clicked.connect(self._zaksieguj)
         self._przycisk_zadekretuj.clicked.connect(self._zadekretuj)
         self._przycisk_kurs.clicked.connect(self._uzupelnij_kurs)
+        self._przycisk_kurs_oryginalu.clicked.connect(self._uzupelnij_kurs_oryginalu)
         self._przycisk_zagraniczny.clicked.connect(self._dodaj_zagraniczny)
         self._przycisk_odliczenie_importu.clicked.connect(self._ustaw_odliczenie_importu)
         self._przycisk_adres_dostawcy.clicked.connect(self._uzupelnij_adres_dostawcy)
@@ -890,6 +898,10 @@ class EkranFakturyZakupu(QWidget):
             self._ustaw_zajety(False)
             self._pokaz_wynik_kursu(wynik)
             self.odswiez()
+        elif id_polecenia == _POL_KURS_ORYGINALU:
+            self._ustaw_zajety(False)
+            self._pokaz_wynik_kursu_oryginalu(wynik)
+            self.odswiez()
         elif id_polecenia == _POL_PODPOWIEDZ_REGULY:
             self._ustaw_zajety(False)
             wiersz, self._wiersz_do_zaksiegowania = self._wiersz_do_zaksiegowania, None
@@ -1278,6 +1290,14 @@ class EkranFakturyZakupu(QWidget):
         # Kurs potrzebny w walucie obcej, gdy brakuje kursu PIT albo kursu VAT z innego dnia (ta sama
         # reguła co usługa). Zapisany kurs nie jest nadpisywany.
         self._przycisk_kurs.setEnabled(wolny and wiersz is not None and wiersz.potrzebuje_kursu)
+        # Kurs faktury pierwotnej dotyczy tylko korekty KOR albo KOR_ROZ w walucie obcej. Czy oryginał jest w programie,
+        # rozstrzyga usługa i odmawia z powodem, więc przycisk nie zgaduje.
+        self._przycisk_kurs_oryginalu.setEnabled(
+            wolny
+            and wiersz is not None
+            and wiersz.waluta != "PLN"
+            and wiersz.rodzaj_faktury in ("KOR", "KOR_ROZ")
+        )
         # Pominąć wolno tylko fakturę NIEZAKSIĘGOWANĄ (zaksięgowana jest
         # elementem KPiR — wypisanie jej stamtąd to storno, osobna
         # decyzja). Cofnąć wolno zawsze, gdy pominięcie istnieje. Ta sama
@@ -1365,6 +1385,38 @@ class EkranFakturyZakupu(QWidget):
             kurs_vat=None if z_nbp else dialog.kurs_vat() or None,
             tabela_vat=None if z_nbp else dialog.tabela_vat() or None,
             z_nbp=z_nbp,
+        )
+
+    def _uzupelnij_kurs_oryginalu(self) -> None:
+        """Kurs faktury pierwotnej dla korekty: dialog zbiera pięć pól bez wartości domyślnych, potem ta sama usługa
+        co CLI `kurs oryginal-korekty`. Odmowa usługi wraca przez `_blad`, który zdejmuje zajętość ekranu."""
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None or not self._przycisk_kurs_oryginalu.isEnabled():
+            return
+        dialog = ZapiszKursOryginaluKorektyDialog(wiersz, parent=self)
+        if dialog.exec() != ZapiszKursOryginaluKorektyDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_KURS_ORYGINALU,
+            polecenia.zapisz_kurs_oryginalu_korekty,
+            wiersz.id,
+            opis=f"Zapis kursu faktury pierwotnej korekty (id {wiersz.id})",
+            kurs_pit=dialog.kurs_pit(),
+            tabela_pit=dialog.tabela_pit(),
+            kurs_vat=dialog.kurs_vat(),
+            tabela_vat=dialog.tabela_vat(),
+            data_kursu=dialog.data_kursu(),
+        )
+
+    def _pokaz_wynik_kursu_oryginalu(self, wynik) -> None:
+        """Wynik tej samej usługi co CLI: zapisane pięć wartości z tabelami i dniem publikacji."""
+        QMessageBox.information(
+            self,
+            "Kurs faktury pierwotnej zapisany",
+            f"Zapisano kurs faktury pierwotnej korekty: PIT {wynik.kurs_pit} ({wynik.tabela_pit}), "
+            f"VAT {wynik.kurs_vat} ({wynik.tabela_vat}), dzień {wynik.data_kursu}.",
         )
 
     def _pokaz_wynik_kursu(self, wynik) -> None:

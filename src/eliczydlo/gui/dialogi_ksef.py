@@ -998,6 +998,82 @@ class UzupelnijKursZakupuDialog(QDialog):
         return self._pole_tabela_vat.text().strip()
 
 
+class ZapiszKursOryginaluKorektyDialog(QDialog):
+    """Zbiera kurs NBP faktury pierwotnej spoza programu dla korekty w walucie PRZED wywołaniem
+    `polecenia.zapisz_kurs_oryginalu_korekty` (ta sama funkcja co CLI `kurs oryginal-korekty` i strona).
+    Wszystkie pięć pól jest puste na starcie i żadne nie dostaje wartości za użytkownika. Przycisk zapisu
+    włącza się dopiero, gdy wszystkie są wypełnione; poprawność wartości sprawdza usługa."""
+
+    def __init__(self, wiersz: WierszFakturyZakupu, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Kurs faktury pierwotnej korekty")
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(
+            QLabel(
+                f"Korekta {wiersz.numer_faktury} w walucie {wiersz.waluta} przelicza się po kursie faktury "
+                "pierwotnej, której nie ma w programie. Wpisz kurs z tabeli NBP z dnia tej faktury. "
+                "Program nie zgaduje kursu i nie pobiera go z sieci."
+            )
+        )
+        formularz = QFormLayout()
+        self._pole_kurs_pit = QLineEdit()
+        self._pole_kurs_pit.setPlaceholderText("kurs PIT, np. 4,3000")
+        self._pole_tabela_pit = QLineEdit()
+        self._pole_tabela_pit.setPlaceholderText("tabela PIT, np. 173/A/NBP/2026")
+        self._pole_kurs_vat = QLineEdit()
+        self._pole_kurs_vat.setPlaceholderText("kurs VAT, np. 4,3100")
+        self._pole_tabela_vat = QLineEdit()
+        self._pole_tabela_vat.setPlaceholderText("tabela VAT, np. 173/B/NBP/2026")
+        self._pole_data = QLineEdit()
+        self._pole_data.setPlaceholderText("data publikacji tabeli, RRRR-MM-DD")
+        formularz.addRow("Kurs PIT (koszt w KPiR):", self._pole_kurs_pit)
+        formularz.addRow("Tabela PIT:", self._pole_tabela_pit)
+        formularz.addRow("Kurs VAT (rejestr VAT):", self._pole_kurs_vat)
+        formularz.addRow("Tabela VAT:", self._pole_tabela_vat)
+        formularz.addRow("Data kursu:", self._pole_data)
+        uklad.addLayout(formularz)
+
+        self._przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        self._przyciski.button(QDialogButtonBox.StandardButton.Ok).setText("Zapisz kurs")
+        self._przyciski.accepted.connect(self.accept)
+        self._przyciski.rejected.connect(self.reject)
+        uklad.addWidget(self._przyciski)
+
+        for pole in self._pola():
+            pole.textChanged.connect(self._odswiez)
+        self._odswiez()
+
+    def _pola(self) -> tuple[QLineEdit, ...]:
+        return (
+            self._pole_kurs_pit,
+            self._pole_tabela_pit,
+            self._pole_kurs_vat,
+            self._pole_tabela_vat,
+            self._pole_data,
+        )
+
+    def _odswiez(self, *_argumenty: object) -> None:
+        gotowe = all(pole.text().strip() for pole in self._pola())
+        self._przyciski.button(QDialogButtonBox.StandardButton.Ok).setEnabled(gotowe)
+
+    def kurs_pit(self) -> str:
+        return self._pole_kurs_pit.text().strip()
+
+    def tabela_pit(self) -> str:
+        return self._pole_tabela_pit.text().strip()
+
+    def kurs_vat(self) -> str:
+        return self._pole_kurs_vat.text().strip()
+
+    def tabela_vat(self) -> str:
+        return self._pole_tabela_vat.text().strip()
+
+    def data_kursu(self) -> str:
+        return self._pole_data.text().strip()
+
+
 class ParametryZakupuZagranicznego(TypedDict):
     """Argumenty `polecenia.dodaj_zakup_zagraniczny` z formularza (poza
     `cfg`, `conn`, `kontekst` i `kolumna_kosztu`), z typami tej funkcji."""
