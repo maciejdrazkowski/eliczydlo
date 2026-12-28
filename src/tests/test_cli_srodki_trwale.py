@@ -30,7 +30,8 @@ from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kursy import nbp
 from eliczydlo.uslugi import inicjacja
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.test_rejestr_vat_model import plik_xml_zakupu
 
 
 @pytest.fixture
@@ -645,3 +646,67 @@ def test_wiersz_110_bez_potwierdzenia_odmawia_odpisu_a_uzupelnij_go_zdejmuje(rep
     assert _uruchom(repo, "kpir", "srodek-trwaly", "odpis", "--id", "1", "--miesiac", "2026-08") == 0
     kpir = _wiersze_csv(repo / "dane/eksport/kpir-2026.csv")
     assert [w for w in kpir if w["Pozostałe wydatki"] == "1041.67"]
+
+
+def _zakup_srodek_zaksiegowany_w_kpir(repo: Path, *, netto: str, vat: str) -> int:
+    """Zakup z KSeF z flagą środka, zaksięgowany poleceniem `kpir zaksieguj zakup` w 08.2026. Faktura trafia do bazy
+    wprost, bo w tym teście nie ma źródła z KSeF; księgowanie i rejestr VAT idą już przez CLI."""
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        oznacz_podmiot(conn)
+        cur = conn.execute(
+            """
+            INSERT INTO faktura_zakupu (
+                nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+                data_wystawienia, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu,
+                netto, vat, brutto, waluta, sciezka_xml, zrodlo, status_walidacji_xsd
+            ) VALUES ('SRT-1', 'FV/SRT-1', '1112223344', 'Dostawca Testowy', '1122003017',
+                      '2026-08-05', '2026-08-05', '2026-08-05', '2026-08-05',
+                      ?, ?, ?, 'PLN', 'zakup.xml', 'ksef', 'ok')
+            """,
+            (netto, vat, str(Decimal(netto) + Decimal(vat))),
+        )
+        faktura_id = db.wymagany_lastrowid(cur)
+        conn.execute(
+            "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?",
+            (plik_xml_zakupu(conn, f"zakup-{faktura_id}"), faktura_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    assert _uruchom(
+        repo, "kpir", "zaksieguj", "zakup", "--faktura-id", str(faktura_id), "--miesiac", "2026-08",
+        "--kolumna", "15", "--odliczenie", "pelne", "--srodek-trwaly",
+    ) == 0
+    return faktura_id
+
+
+def test_nie_srodek_powyzej_progu_mowi_ile_koszt_wynosi_zero(repo, capsys):
+    # Zakup 15 000,00 zł netto z flagą środka, pełne odliczenie VAT 3 450,00 zł. Powyżej progu 10 000 zł koszt w KPiR
+    # idzie odpisami, więc w kol. 12 do 15 zostaje zero. Koszt, którego program nie dopisze: 15 000,00 zł + 0,00 zł
+    # VAT nieodliczony = 15 000,00 zł.
+    _remanent(repo)
+    faktura_id = _zakup_srodek_zaksiegowany_w_kpir(repo, netto="15000.00", vat="3450.00")
+    capsys.readouterr()
+
+    assert _uruchom(
+        repo, "kpir", "srodek-trwaly", "nie-srodek", "--faktura-id", str(faktura_id),
+        "--uzasadnienie", "materiał zużyty w produkcji",
+    ) == 0
+    wyjscie = capsys.readouterr().out
+    assert "15000" in wyjscie
+    assert "0 zł" in wyjscie
+
+
+def test_nie_srodek_do_10000_zostawia_koszt_bez_zmian(repo, capsys):
+    # Zakup 10 000,00 zł netto z flagą środka: poniżej progu koszt idzie do KPiR w całości, więc nic nie zostaje do
+    # dopisania i komunikat mówi, że koszt się nie zmienia.
+    _remanent(repo)
+    faktura_id = _zakup_srodek_zaksiegowany_w_kpir(repo, netto="10000.00", vat="2300.00")
+    capsys.readouterr()
+
+    assert _uruchom(
+        repo, "kpir", "srodek-trwaly", "nie-srodek", "--faktura-id", str(faktura_id),
+        "--uzasadnienie", "materiał zużyty w produkcji",
+    ) == 0
+    assert "koszt w KPiR bez zmian" in capsys.readouterr().out
