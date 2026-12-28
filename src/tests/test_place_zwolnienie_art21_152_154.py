@@ -312,6 +312,19 @@ def test_zmiana_karty_po_zatwierdzeniu_nie_rusza_punktu_154_na_pozycji(jdg, reje
     assert poz.rodzaj_152_154 == "emeryt_154"
 
 
+def test_pkt_152_rok_pierwszy_spoza_zakresu_odmawia_bez_wiersza(jdg, rejestr_2027):
+    """Pkt 152 liczy cztery lata od roku przeniesienia miejsca zamieszkania, nie wcześniej niż od 2022 r. i nie
+    dalej niż rok po dacie oświadczenia (5.01.2027, więc do 2028 włącznie). Rok 2021, rok 27 i rok 2029 to
+    błędy: zwolnienie z takim rokiem nie dawałoby nic, więc program odmawia i nie zapisuje wiersza."""
+    cfg, conn = jdg
+    umowa = _umowa(cfg, conn, pesel=PESEL_MEZCZYZNA_1990)
+    for rok in ("2021", "27", "2029"):
+        with pytest.raises(NieprawidloweDaneError, match="od 2022") as blad:
+            _oswiadczenie(cfg, conn, umowa, rodzaj="powrot_152", rok_od_tekst=rok)
+        assert blad.value.kod == "place.zwolnienie"
+    assert conn.execute("SELECT COUNT(*) FROM umowa_zwolnienie_art21").fetchone() == (0,)
+
+
 def test_pit8ar_pozycja_sprzed_0343_odmawia_ryczaltu(jdg, rejestr_2027):
     cfg, conn = jdg
     _stopa(cfg, conn)
