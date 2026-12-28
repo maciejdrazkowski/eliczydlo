@@ -791,7 +791,7 @@ def test_przeksztalcenie_bez_data_zakonczenia_zamyka_rok_po_jego_dniu(tmp_path, 
 
 
 def test_rozliczenie_konczy_sie_z_miesiacem_zakonczenia_dzialalnosci(tmp_path, conn):
-    """Uwaga 24: działalność zakończona 30.06.2026 ma rozliczenie czekające na domknięcie czerwca, a nie grudnia.
+    """Działalność zakończona 30.06.2026 ma rozliczenie czekające na domknięcie czerwca, a nie grudnia.
     Ręcznie: 1.07.2026 rok już nie trwa, więc brama pyta o czerwiec 2026 i nie wspomina grudnia; karta brakujących
     elementów ma „Dokumenty za czerwiec 2026”. Przed zakończeniem (29.06) kompletność jest niedostępna do
     zakończenia działalności 30.06, a nie do końca roku."""
