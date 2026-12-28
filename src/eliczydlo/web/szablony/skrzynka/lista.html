@@ -8,8 +8,9 @@
 {% block podtytul %}<p class="podtytul" id="zdanie-stanu">{{ zdanie }}</p>{% endblock %}
 {% block akcje %}{{ wybor_okresu(okres, nawigacja_miesiaca) }}{% endblock %}
 {% block tresc %}
+{% include "operacje/_wynik_strony.html" %}
 <nav class="zakladki kategorie" aria-label="Kategorie">
-  {% for l in liczniki %}<a href="?okres={{ okres_pole }}&amp;kategoria={{ l.nazwa }}"{% if l.wybrana %} aria-current="page" class="aktywna"{% endif %}>{{ l.nazwa }} ({{ l.ile }})</a>{% endfor %}
+  {% for l in liczniki %}<a href="/skrzynka?okres={{ okres_pole }}&amp;kategoria={{ l.nazwa }}"{% if l.wybrana %} aria-current="page" class="aktywna"{% endif %}>{{ l.nazwa }} ({{ l.ile }})</a>{% endfor %}
 </nav>
 {% if ostrzezenie %}<p class="komunikat komunikat-uwaga" role="alert" id="ostrzezenie-zrodel">{{ ostrzezenie }}</p>{% endif %}
 {% if pozycje %}

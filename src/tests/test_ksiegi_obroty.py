@@ -404,6 +404,53 @@ def test_bilans_otwarcia_przenosi_saldo_z_poprzedniego_okresu(
     assert biezacy.suma_bo_wn == biezacy.suma_bo_ma == Decimal("2460.00")
 
 
+def test_ostrzezenie_gdy_poprzedni_okres_nie_jest_zamkniety(
+    conn: sqlite3.Connection,
+):
+    """Przychód 2 000 z 2026 jest w bilansie otwarcia 2027 na koncie 700, a rok 2026 jeszcze
+    nie jest zamknięty, więc wynik nie został przeniesiony. Zestawienie 2027 ma to powiedzieć
+    wprost, bez zmiany liczb. Po zamknięciu 2026 ostrzeżenia nie ma. Status zmienia się
+    bezpośrednio w bazie, bo samo zamknięcie okresu nie jest tu przedmiotem testu."""
+    kontekst = kontekst_testowy("dwa okresy")
+    poprzedni_id = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn,
+        kontekst=kontekst,
+        nazwa="2026",
+        data_od=date(2026, 1, 1),
+        data_do=date(2026, 12, 31),
+    )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2026, 1, 1))
+    biezacy_id = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2027", data_od=_START, data_do=_KONIEC
+    )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=_START)
+    uslugi_ksiegi.zasiej_plan_kont(
+        conn, kontekst=kontekst, obowiazuje_od=date(2026, 1, 1)
+    )
+    _ksieguj(
+        conn,
+        date(2026, 11, 10),
+        "FV 9/2026",
+        [
+            PozycjaDekretu("200", "Wn", Decimal("2460.00")),
+            PozycjaDekretu("700", "Ma", Decimal("2000.00")),
+            PozycjaDekretu("221", "Ma", Decimal("460.00")),
+        ],
+    )
+
+    biezacy = obroty_salda.zestawienie(conn, okres=model.okres_po_id(conn, biezacy_id))
+    biezacy.sprawdz()
+    assert biezacy.ostrzezenie is not None
+    assert "„2026”" in biezacy.ostrzezenie
+    bo = {w.konto_numer: (w.bo_wn, w.bo_ma) for w in biezacy.wiersze}
+    assert bo["700"] == (Decimal("0.00"), Decimal("2000.00"))
+
+    conn.execute("UPDATE okres_obrotowy SET status = 'zamkniety' WHERE id = ?", (poprzedni_id,))
+    conn.commit()
+    zamkniety = obroty_salda.zestawienie(conn, okres=model.okres_po_id(conn, biezacy_id))
+    assert zamkniety.ostrzezenie is None
+
+
 def test_na_dzien_przycina_obroty_okresu(
     conn: sqlite3.Connection, okres: model.OkresObrotowy
 ):
@@ -967,3 +1014,28 @@ def test_csv_ksiegi_konta_z_analityka_ma_inna_nazwe_i_naglowek(
     linie_z = plik_z.read_text(encoding="utf-8").splitlines()
     assert linie_bez[1] == 'ksiega,"Księga główna, konto 200"'
     assert linie_z[1] == 'ksiega,"Księga główna, konto 200, z analityką"'
+
+
+def test_cli_obroty_ostrzega_o_niezamknietym_poprzednim_okresie(repo: Path, capsys):
+    """Okres 2026 otwarty, 2027 z dekretem: zestawienie 2027 wypisuje `UWAGA:` z nazwą 2026 i liczby zostają
+    takie same. Po zamknięciu 2026 (SQL, bo sama procedura zamknięcia nie jest tu przedmiotem testu) uwagi nie ma.
+    Przed poprawką zdanie z usługi nie trafiało do wyjścia CLI, więc asercja na `UWAGA:` pada."""
+    _uruchom(
+        repo, "ksiegi", "okres", "otworz", "--nazwa", "2026",
+        "--od", "2026-01-01", "--do", "2026-12-31",
+    )
+    _przygotuj_cli(repo)
+    capsys.readouterr()
+
+    assert _uruchom(repo, "ksiegi", "obroty", "--okres", "2") == 0
+    wyjscie = capsys.readouterr().out
+    assert "UWAGA: Okres „2026” nie jest zamknięty." in wyjscie
+    assert "zgadza się" in wyjscie
+
+    conn = db.polacz(repo / "dane" / "k.db")
+    conn.execute("UPDATE okres_obrotowy SET status = 'zamkniety' WHERE nazwa = '2026'")
+    conn.commit()
+    conn.close()
+
+    assert _uruchom(repo, "ksiegi", "obroty", "--okres", "2") == 0
+    assert "UWAGA:" not in capsys.readouterr().out

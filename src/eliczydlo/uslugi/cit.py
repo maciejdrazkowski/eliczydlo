@@ -61,6 +61,7 @@ from eliczydlo.kursy import nbp
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.ksiegi.model import OkresObrotowy, RecznyNkup
 from eliczydlo.podatki import cit as podatki_cit
@@ -981,9 +982,9 @@ def ujmij_zly_dlug(
                 "więc korekta nie ma gdzie wejść.",
                 kod="cit.zly_dlug_okres",
             )
-        if okres.status == "zamkniety":
+        if _cit8_zlozony_dla_okresu(conn, okres):
             raise NieprawidloweDaneError(
-                f"Okres „{okres.nazwa}” jest zamknięty, a korekta z art. 18f wchodzi do zeznania za ten "
+                f"Za rok okresu „{okres.nazwa}” złożono CIT-8, a korekta z art. 18f wchodzi do zeznania za ten "
                 "rok. Zeznanie już złożone wymaga korekty, której program nie wystawia.",
                 kod="cit.zly_dlug_okres_zamkniety",
             )
@@ -1022,6 +1023,12 @@ def ujmij_zly_dlug(
                 ),
             )
     return roznica_id
+
+
+def _cit8_zlozony_dla_okresu(conn: sqlite3.Connection, okres: OkresObrotowy) -> bool:
+    """Czy za rok początku okresu złożono CIT-8: ta sama reguła co przy `zapisz_roznice`. Po złożeniu korekta
+    art. 18f nie wchodzi do zeznania, a pieczęć okresu tego nie przesądza."""
+    return zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8, str(okres.data_od.year))
 
 
 def _termin_zaliczki_dla_dnia(
@@ -1122,7 +1129,7 @@ def _ujmij_korekty_odwrotne(
             kod="cit.zly_dlug_ujeto",
         )
     okresy: list[tuple[_WplataZlegoDlugu, date, OkresObrotowy]] = []
-    zamkniete: list[str] = []
+    zlozone_cit8: list[str] = []
     for wplata in oczekujace:
         data = _data_odwrocenia(cfg, conn, wplata, _dzien_90(r), zlozenie_zeznania)
         okres = ksiegi_model.okres_dla_daty(conn, data)
@@ -1132,16 +1139,16 @@ def _ujmij_korekty_odwrotne(
                 "więc korekta nie ma gdzie wejść.",
                 kod="cit.zly_dlug_okres",
             )
-        if okres.status == "zamkniety":
-            # Wpłata z zamkniętego roku nie blokuje nowszych: te idą normalnie, a ta zostaje do korekty zeznania.
-            if okres.nazwa not in zamkniete:
-                zamkniete.append(okres.nazwa)
+        if _cit8_zlozony_dla_okresu(conn, okres):
+            # Wpłata z roku ze złożonym CIT-8 nie blokuje nowszych: te idą normalnie, a ta zostaje do korekty zeznania.
+            if okres.nazwa not in zlozone_cit8:
+                zlozone_cit8.append(okres.nazwa)
             continue
         okresy.append((wplata, data, okres))
     if not okresy:
         raise NieprawidloweDaneError(
-            "Korekty wszystkich wpłat po wpisie wypadają w zamkniętych okresach: "
-            + ", ".join(f"„{nazwa}”" for nazwa in zamkniete)
+            "Korekty wszystkich wpłat po wpisie wypadają w okresach, za których lata złożono CIT-8: "
+            + ", ".join(f"„{nazwa}”" for nazwa in zlozone_cit8)
             + ". Zeznania za te lata wymagają korekty, której program nie wystawia.",
             kod="cit.zly_dlug_okres_zamkniety",
         )
@@ -1198,7 +1205,7 @@ def usun_roznice(
     conn: sqlite3.Connection, *, kontekst: Kontekst, roznica_id: int
 ) -> None:
     """Usuwa wpis ewidencji różnic — wolno, bo to rejestr podatkowy
-    pomocniczy, nie księga. Po zamknięciu okresu odmawia schemat."""
+    pomocniczy, nie księga. Po złożeniu CIT-8 za rok okresu odmawia zdaniem."""
     with operacja(conn, kontekst):
         wiersz = conn.execute(
             "SELECT rozrachunek_id, etap FROM zly_dlug_cit WHERE roznica_id = ?", (roznica_id,)

@@ -2104,6 +2104,19 @@ def miesiac_pierwszego_odpisu(data_przyjecia: date) -> str:
     return f"{rok:04d}-{miesiac_nr:02d}"
 
 
+def komunikat_odpisu_przyszlego_miesiaca(miesiac: str, biezacy: str) -> str | None:
+    """Zdanie odmowy, gdy odpis za `miesiac` ('YYYY-MM') byłby za miesiąc przyszły wobec `biezacy` ('YYYY-MM'),
+    albo `None`. Odpis księguje się za miesiąc miniony albo bieżący: odpis za przyszły miesiąc wchodzi do ewidencji
+    przed czasem, a zbycie składnika przed tym miesiącem odmawia go potem na zawsze (art. 22h ust. 1 pkt 1 ustawy o PIT).
+    Tę samą odmowę wołają tor KPiR i tor ksiąg, każdy ze swoim zegarem."""
+    if miesiac <= biezacy:
+        return None
+    return (
+        f"Odpis za {miesiac} to miesiąc przyszły (bieżący: {biezacy}). Odpis księguje się za miesiąc "
+        "miniony albo bieżący."
+    )
+
+
 @dataclass(frozen=True)
 class PozycjaPlanuOdpisow:
     miesiac: str

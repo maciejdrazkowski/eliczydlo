@@ -390,6 +390,11 @@ class PanelWspolnika(QGroupBox):
             self._potwierdzenie_tytulu.setChecked(False)
         elif id_polecenia == _POL_CHOROBOWA:
             self._komunikat.setText(str(wynik))
+            # Potwierdzenia i data dotyczą zapisanej odpowiedzi: następna zmiana ma wymagać ich od nowa.
+            self._potwierdzenie_daty.setChecked(False)
+            self._potwierdzenie_chorobowej.setChecked(False)
+            self._pole_chorobowa_od.clear()
+            self._wybor_chorobowej.setCurrentIndex(0)
         elif id_polecenia == _POL_OKRES:
             numer, uwagi = cast(tuple[int, tuple[str, ...]], wynik)
             self._komunikat.setText(" ".join((f"Zapisano wpis wspólnika do KRS (okres nr {numer}).", *uwagi)))

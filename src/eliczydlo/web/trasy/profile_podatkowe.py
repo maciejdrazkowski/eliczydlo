@@ -14,19 +14,17 @@ from __future__ import annotations
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
-from eliczydlo.bledy import KolejkaError, NieprawidloweDaneError
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import urzedy as podatki_urzedy
 from eliczydlo.podatki.profil import WYLACZENIA_ART113_UST13
-from eliczydlo.uslugi import kolejka
 from eliczydlo.uslugi.podatki import ProfilPodatkowy
 from eliczydlo.web import operacje
-from eliczydlo.web.akcje import Wynik, data_z_napisu, fragment_historii, uruchom, uzupelnij
+from eliczydlo.web.akcje import Wynik, data_z_napisu, fragment_historii, rok_podatkowy_z_napisu, uruchom, uzupelnij
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
 from eliczydlo.place.zasilki import WARUNEK_ART_22
 from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
-from eliczydlo.uslugi.maly_podatnik import zdanie_kursu
 from eliczydlo.uslugi.podatki import wylaczenia_art113_z_tekstu
 from eliczydlo.uslugi.zaliczki_sposob import zdanie_podstawy
 from eliczydlo.web.formaty import tekst
@@ -185,9 +183,6 @@ def profile_podatkowe(request: Request) -> Response:
             "warunek_art_22": WARUNEK_ART_22,
             "token_usun_zawieszenie": operacje.nowy_token(),
             "token_wznow_zawieszenie": operacje.nowy_token(),
-            "token_kurs": operacje.nowy_token(),
-            "token_zerowa": operacje.nowy_token(),
-            "token_zerowa_cofnij": operacje.nowy_token(),
             "token_podstawa": operacje.nowy_token(),
             "token_przychod": operacje.nowy_token(),
             "sposoby_zaliczek": SPOSOBY_ZALICZEK,
@@ -210,30 +205,11 @@ def historia(request: Request, profil_id: int) -> Response:
     return fragment_historii(request, wpisy, "Brak wpisów historii dla tego profilu.")
 
 
-@router.get(f"{EKRAN.sciezka}/kurs-odczyt")
-def kurs_odczyt(request: Request, rok: str = "") -> Response:
-    """Zapisany kurs euro za rok: czysty odczyt, ta sama funkcja co okno. Bez wpisu to zdanie, nie zero."""
-    try:
-        rok_podatkowy = _rok_z_napisu(rok)
-    except NieprawidloweDaneError as blad:
-        return fragment_zadania(request, None, blad=str(blad), status=400)
-    with otworz(request, EKRAN) as kon:
-        kurs_roku = polecenia.kurs_malego_podatnika(
-            kon.cfg,
-            kon.conn,
-            kontekst=kon.kontekst(f"strona: odczyt kursu euro za {rok_podatkowy}"),
-            rok=rok_podatkowy,
-        )
-    return _fragment_odczytu(
-        request, "Kurs euro dla małego podatnika", zdanie_kursu(kurs_roku, rok_podatkowy)
-    )
-
-
 @router.get(f"{EKRAN.sciezka}/przychod-odczyt")
 def przychod_odczyt(request: Request, rok: str = "") -> Response:
     """Przychód roku do limitu, czyli kwota, jej źródło i obie wartości: czysty odczyt, ta sama funkcja co okno i CLI."""
     try:
-        rok_podatkowy = _rok_z_napisu(rok)
+        rok_podatkowy = rok_podatkowy_z_napisu(rok)
     except NieprawidloweDaneError as blad:
         return fragment_zadania(request, None, blad=str(blad), status=400)
     with otworz(request, EKRAN) as kon:
@@ -250,7 +226,7 @@ def przychod_odczyt(request: Request, rok: str = "") -> Response:
 def podstawa_odczyt(request: Request, rok: str = "") -> Response:
     """Wpisana podstawa zaliczek uproszczonych za rok: czysty odczyt, ta sama funkcja co okno."""
     try:
-        rok_podatkowy = _rok_z_napisu(rok)
+        rok_podatkowy = rok_podatkowy_z_napisu(rok)
     except NieprawidloweDaneError as blad:
         return fragment_zadania(request, None, blad=str(blad), status=400)
     with otworz(request, EKRAN) as kon:
@@ -337,102 +313,6 @@ def _fragment_odczytu(request: Request, tytul: str, zdanie: str) -> Response:
     )
 
 
-def _rok_z_napisu(tekst: str) -> int:
-    """Rok podatkowy z formularza. Tekst, który nie jest liczbą, to odmowa, a nie domyślny rok."""
-    try:
-        return int(tekst.strip())
-    except ValueError as blad:
-        raise NieprawidloweDaneError(
-            "Rok podatkowy musi być liczbą, np. 2027.", kod="web.rok_nieprawidlowy"
-        ) from blad
-
-
-@router.post(f"{EKRAN.sciezka}/kurs")
-def kurs(request: Request, token_operacji: str = Form(""), rok: str = Form("")) -> Response:
-    """Kurs NBP małego podatnika idzie kolejką: strona nie ma sieci, a zapis robi worker tą samą
-    funkcją co `maly-podatnik kurs zapisz`. Ten sam token drugi raz to to samo zadanie."""
-    try:
-        rok_podatkowy = _rok_z_napisu(rok)
-    except NieprawidloweDaneError as blad:
-        return fragment_zadania(request, None, blad=str(blad), status=400)
-    token = operacje.sprawdz_token(token_operacji)
-    with otworz(request, EKRAN) as kon:
-        try:
-            zadanie = kolejka.zlec(
-                kon.conn,
-                token,
-                "maly_podatnik_kurs",
-                {"rok": rok_podatkowy},
-                kontekst=kon.kontekst(f"strona: kurs euro dla małego podatnika na {rok_podatkowy}"),
-            )
-        except KolejkaError as blad:
-            if blad.kod == "kolejka.konflikt_tokenu":
-                # Ten sam token z innym rokiem nie zleca nic. Odpowiedź niesie nowy token (hx-swap-oob), więc
-                # poprawione wysłanie zleca nowe zadanie, a formularz nie zostaje na tym konflikcie.
-                return SZABLONY.TemplateResponse(
-                    request,
-                    "kartoteki/_wynik.html",
-                    {
-                        "tytul": "Kurs euro", "linie": [], "blok": "", "blad": str(blad), "powtorka": False,
-                        "odswiez": "", "odnow": {"id": "tok-wynik-kurs", "token": operacje.nowy_token()},
-                    },
-                    status_code=409,
-                )
-            return fragment_zadania(request, None, blad=str(blad), status=400)
-    return fragment_zadania(request, zadanie)
-
-
-@router.post(f"{EKRAN.sciezka}/zerowa-sprzedaz")
-def zerowa_sprzedaz(request: Request, token_operacji: str = Form(""), rok: str = Form("")) -> Response:
-    """Trwałe potwierdzenie zerowej sprzedaży VAT za rok, bez sieci: ta sama funkcja co
-    `maly-podatnik zerowa-sprzedaz potwierdz`. Odmawia, gdy za rok są wpisy sprzedaży."""
-
-    def wykonaj(kon: KontekstEkranu) -> list[str]:
-        rok_podatkowy = _rok_z_napisu(rok)
-        polecenia.potwierdz_zerowa_sprzedaz_vat(
-            kon.cfg,
-            kon.conn,
-            kontekst=kon.kontekst(f"strona: zerowa sprzedaż VAT za {rok_podatkowy}"),
-            rok=rok_podatkowy,
-        )
-        return [f"Zerowa sprzedaż VAT za {rok_podatkowy} r. zapisana."]
-
-    return uruchom(
-        request,
-        EKRAN,
-        operacja="zerowa_sprzedaz_vat_potwierdz",
-        tytul="Zerowa sprzedaż VAT",
-        token=token_operacji,
-        wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
-    )
-
-
-@router.post(f"{EKRAN.sciezka}/zerowa-sprzedaz/cofnij")
-def zerowa_sprzedaz_cofnij(request: Request, token_operacji: str = Form(""), rok: str = Form("")) -> Response:
-    """Cofnięcie potwierdzenia zerowej sprzedaży za rok: ta sama funkcja co `maly-podatnik zerowa-sprzedaz cofnij`."""
-
-    def wykonaj(kon: KontekstEkranu) -> list[str]:
-        rok_podatkowy = _rok_z_napisu(rok)
-        polecenia.cofnij_zerowa_sprzedaz_vat(
-            kon.cfg,
-            kon.conn,
-            kontekst=kon.kontekst(f"strona: cofnięcie zerowej sprzedaży VAT za {rok_podatkowy}"),
-            rok=rok_podatkowy,
-        )
-        return [f"Potwierdzenie zerowej sprzedaży VAT za {rok_podatkowy} r. cofnięte."]
-
-    return uruchom(
-        request,
-        EKRAN,
-        operacja="zerowa_sprzedaz_vat_cofnij",
-        tytul="Cofnięcie zerowej sprzedaży VAT",
-        token=token_operacji,
-        wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
-    )
-
-
 @router.post(f"{EKRAN.sciezka}/zaliczka-uproszczona")
 def zaliczka_uproszczona(
     request: Request,
@@ -442,7 +322,7 @@ def zaliczka_uproszczona(
     dochod_r2: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
-        rok_podatkowy = _rok_z_napisu(rok)
+        rok_podatkowy = rok_podatkowy_z_napisu(rok)
         polecenia.zapisz_podstawe_zaliczek_uproszczonych(
             kon.cfg,
             kon.conn,
@@ -474,7 +354,7 @@ def przychod_malego(
     """Przychód roku wpisany przez podatnika, gdy program nie zna go z ewidencji: ta sama funkcja co okno i CLI."""
 
     def wykonaj(kon: KontekstEkranu) -> list[str]:
-        rok_podatkowy = _rok_z_napisu(rok)
+        rok_podatkowy = rok_podatkowy_z_napisu(rok)
         polecenia.zapisz_przychod_roku_malego_podatnika(
             kon.cfg,
             kon.conn,
