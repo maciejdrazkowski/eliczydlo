@@ -1848,6 +1848,120 @@ def test_cofniete_rozliczenie_jednej_faktury_rozdzialu_domyka_tylko_ja(
     assert ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_drugiej).rozliczony
 
 
+def _rozrachunek_zakupu(conn: sqlite3.Connection, faktura_id: int) -> int:
+    """Rozrachunek zatwierdzonego dekretu faktury zakupu."""
+    return int(
+        conn.execute(
+            "SELECT r.id FROM rozrachunek AS r JOIN zapis AS z ON z.id = r.zapis_id "
+            "JOIN dekret AS d ON d.id = z.dekret_id JOIN dokument AS dok ON dok.id = d.dokument_id "
+            "WHERE dok.encja_typ = 'faktura_zakupu' AND dok.encja_id = ?",
+            (faktura_id,),
+        ).fetchone()[0]
+    )
+
+
+def _wplata_na_konto_dostawcy(conn: sqlite3.Connection, konto: str, kwota: str) -> int:
+    """Wydatek z banku zaksięgowany na koncie dostawcy: Wn konto, Ma 130. Zwraca ID jego zapisu rozrachunkowego."""
+    dekret_id = ksiegi_dziennik.zaksieguj(
+        conn,
+        data_operacji=_ZAPLATA,
+        data_zaksiegowania=_ZAPLATA,
+        opis="Wpłata na konto dostawcy",
+        pozycje=[
+            ksiegi_dziennik.PozycjaDekretu(konto, "Wn", Decimal(kwota)),
+            ksiegi_dziennik.PozycjaDekretu("130", "Ma", Decimal(kwota)),
+        ],
+    )
+    return int(
+        conn.execute(
+            "SELECT id FROM zapis WHERE dekret_id = ? AND konto_numer = ?", (dekret_id, konto)
+        ).fetchone()[0]
+    )
+
+
+def test_rozlicz_trzecia_faktura_pozycja_rozdzialu_zakupu_odmawia(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Przelew 1845,00 zł rozdzielony na FZ 7/2027 (1230,00 zł) i FZ 8/2027 (615,00 zł). Trzecia faktura zakupu,
+    FZ 9/2027 (615,00 zł), nie jest w tym rozdziale, więc przelew nie może zdjąć jej długu. `rozlicz` z tą pozycją
+    odmawia kodem `ksiegi.pozycja_inna_faktura` przed zapisem, a rozliczeń jest 0."""
+    cfg, conn = spolka
+    pozycja_id, _faktura_1, _faktura_2 = _rozdzial_1845_na_dwie_faktury(cfg, conn)
+    faktura_3 = _wstaw_fakture_zakupu(
+        conn, nr_ksef="KSEF-3", numer="FZ 9/2027", netto="500.00", vat="115.00", brutto="615.00"
+    )
+    _dekret_zakupu(cfg, conn, faktura_3, odliczenie="pelne", proporcja=None)
+    rozrachunek_3 = _rozrachunek_zakupu(conn, faktura_3)
+    konto = ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_3).konto_numer
+    zapis_wplaty = _wplata_na_konto_dostawcy(conn, konto, "615.00")
+
+    with pytest.raises(KsiegiError) as odmowa:
+        ksiegi_rozrachunki.rozlicz(
+            conn,
+            rozrachunek_id=rozrachunek_3,
+            zapis_id=zapis_wplaty,
+            kwota=Decimal("615.00"),
+            wyciag_pozycja_id=pozycja_id,
+            waluta_pozycji="PLN",
+        )
+
+    assert odmowa.value.kod == "ksiegi.pozycja_inna_faktura"
+    assert conn.execute("SELECT COUNT(*) FROM rozliczenie_rozrachunku").fetchone()[0] == 0
+
+
+def test_rozlicz_ponad_przydzial_zakupu_w_pozycji_odmawia(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Przelew 1500,00 zł rozdzielony na FZ 7/2027 (przydział 885,00 zł) i FZ 8/2027 (przydział 615,00 zł).
+    Liczby ręcznie: 885,00 + 615,00 = 1500,00 zł. Rozliczenie FZ 7/2027 kwotą 900,00 zł tą pozycją przekracza jej
+    przydział o 15,00 zł, więc `rozlicz` odmawia kodem `ksiegi.pozycja_wyciagu_wyczerpana` przed zapisem. Wpłata
+    1500,00 zł jest na koncie dostawcy i ma wystarczająco wolnej kwoty, więc odmowa nie wynika z zapisu."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    cfg, conn = spolka
+    faktura_1 = _wstaw_fakture_zakupu(conn)
+    faktura_2 = _wstaw_fakture_zakupu(
+        conn, nr_ksef="KSEF-2", numer="FZ 8/2027", netto="500.00", vat="115.00", brutto="615.00"
+    )
+    _dekret_zakupu(cfg, conn, faktura_1, odliczenie="pelne", proporcja=None)
+    _dekret_zakupu(cfg, conn, faktura_2, odliczenie="pelne", proporcja=None)
+    iban = "PL61109010140000071219812874"
+    if conn.execute("SELECT 1 FROM rachunek_bankowy WHERE iban = ?", (iban,)).fetchone() is None:
+        conn.execute(
+            "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, nazwa_banku, "
+            "waluta, zrodlo, aktywny, domyslny) VALUES ('wlasny', NULL, 'Testowa spółka', ?, NULL, 'PLN', 'recznie', 1, 0)",
+            (iban,),
+        )
+    kursor = conn.execute(
+        "INSERT INTO wyciag_pozycja (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla, "
+        "hash_pozycji) VALUES (?, ?, '-1500.00', 'Przelew za FZ 7/2027 i FZ 8/2027', 'wyciag.mt940', 'mt940', "
+        "'hash-rozdzial-1500')",
+        (iban, _ZAPLATA.isoformat()),
+    )
+    conn.commit()
+    pozycja_id = int(kursor.lastrowid or 0)
+    bank_dopasowanie.rozdziel_zaplate_zakupu(
+        conn, pozycja_id, przydzialy=[(faktura_1, Decimal("885.00")), (faktura_2, Decimal("615.00"))]
+    )
+
+    rozrachunek_1 = _rozrachunek_zakupu(conn, faktura_1)
+    konto = ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_1).konto_numer
+    zapis_wplaty = _wplata_na_konto_dostawcy(conn, konto, "1500.00")
+
+    with pytest.raises(KsiegiError) as odmowa:
+        ksiegi_rozrachunki.rozlicz(
+            conn,
+            rozrachunek_id=rozrachunek_1,
+            zapis_id=zapis_wplaty,
+            kwota=Decimal("900.00"),
+            wyciag_pozycja_id=pozycja_id,
+            waluta_pozycji="PLN",
+        )
+
+    assert odmowa.value.kod == "ksiegi.pozycja_wyciagu_wyczerpana"
+    assert conn.execute("SELECT COUNT(*) FROM rozliczenie_rozrachunku").fetchone()[0] == 0
+
+
 def test_zwrot_zaliczki_ta_sama_pozycja_rozdzialu_zakupu_odmawia(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
