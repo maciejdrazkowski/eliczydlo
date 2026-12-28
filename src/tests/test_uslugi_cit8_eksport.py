@@ -19,6 +19,7 @@ from lxml import etree
 from eliczydlo.bledy import KonfiguracjaError, PodatkiError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import osoba
 from eliczydlo.podatki import cit8_odpowiedzi, wplaty
 from eliczydlo.podatki.wzory_cit8 import wzor_dla_roku
@@ -26,6 +27,7 @@ from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import cit8 as uslugi_cit8
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.uslugi.ksiegi import PozycjaBilansuOtwarcia, PozycjaDekretu
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, potwierdz_stawke_cit_testowo
@@ -581,28 +583,35 @@ def test_ponowny_eksport_po_zlozeniu_cit8_jest_korekta(spolka_2026, monkeypatch)
     pierwszy = uslugi_cit8.eksport(cfg, conn, kontekst=kontekst_testowy("eksport CIT-8"), rok=2026)
     zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2027-03-02", okres="2026")
 
+    # Oba eksporty piszą do tego samego pliku `RRRR-cit8.xml`, więc kod pierwszego zapisu czytamy PRZED drugim eksportem.
+    cel_pierwszego_pliku = _cel_zlozenia(pierwszy.sciezka.read_bytes())
     drugi = uslugi_cit8.eksport(cfg, conn, kontekst=kontekst_testowy("eksport CIT-8"), rok=2026, nadpisz=True)
 
-    assert _cel_zlozenia(pierwszy.sciezka.read_bytes()) == "1"
+    assert cel_pierwszego_pliku == "1"
     assert _cel_zlozenia(drugi.sciezka.read_bytes()) == "2"
     assert (pierwszy.cel, drugi.cel) == ("1", "2")
     assert "Cel złożenia: pierwotne" in uslugi_cit8.wydruk_kontrolny(pierwszy)
     assert "Cel złożenia: korekta" in uslugi_cit8.wydruk_kontrolny(drugi)
 
 
-def test_zlozenie_cit8_za_rok_poczatku_okresu_daje_korekte(spolka_lipiec_2025, monkeypatch):
-    # Okres 1.07.2025–30.06.2026 ma w rejestrze złożeń rok początku 2025, a eksport za 2026 to rok końca.
-    # Złożenie CIT-8 z okresem "2025" dotyczy tego okresu, więc ponowny eksport za 2026 jest korektą.
+def test_zlozenie_cit8_z_rokiem_poczatku_okresu_przypisuje_sie_do_okresu(spolka_lipiec_2025, monkeypatch):
+    """Okres 1.07.2025–30.06.2026 ma w rejestrze złożeń rok początku 2025. Złożenie CIT-8 z okresem "2025"
+    przypisuje się do tego okresu (`okresy_zlozone`), a nie do roku końca 2026.
+
+    Eksport tego okresu za 2026 odmawia: wór CIT-8(35) za 2026 wymaga OkresOd >= 2026-01-01, a okres zaczyna się
+    2025-07-01. Program nie ma wór za 2025 r. (`WZORY` ma tylko 2026), więc plik nie powstaje. Test sprawdza przypisanie
+    i tę odmowę, nie kod celu, bo XML dla tego okresu nie może powstać na obecnym wzorze."""
     conn, katalog = spolka_lipiec_2025
     cfg = _cfg(katalog)
     monkeypatch.setattr(uslugi_cit8, "date", _DzisSierpien2026)
-    pierwszy = uslugi_cit8.eksport(cfg, conn, kontekst=kontekst_testowy("eksport CIT-8"), rok=2026)
+    okres_id = next(o.id for o in ksiegi_model.okresy(conn) if o.data_od == date(2025, 7, 1))
     zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2026-08-05", okres="2025")
 
-    drugi = uslugi_cit8.eksport(cfg, conn, kontekst=kontekst_testowy("eksport CIT-8"), rok=2026, nadpisz=True)
-
-    assert _cel_zlozenia(pierwszy.sciezka.read_bytes()) == "1"
-    assert _cel_zlozenia(drugi.sciezka.read_bytes()) == "2"
+    assert okres_id in uslugi_skrzynka.okresy_zlozone(conn, zlozenia_model.WARUNEK_CIT8)
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit8.eksport(cfg, conn, kontekst=kontekst_testowy("eksport CIT-8"), rok=2026)
+    assert blad.value.kod == "podatki.zeznanie_niezgodne_z_schematem"
+    assert not (cfg.sciezka("eksport") / "2026-cit8.xml").exists()
 
 
 def test_odliczenie_straty_wieksze_od_dochodu_odmawia_bez_pliku(spolka_2026):
