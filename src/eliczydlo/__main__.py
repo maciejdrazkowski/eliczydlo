@@ -11652,7 +11652,9 @@ def _polecenie_rozliczenie_pulpit(args: argparse.Namespace) -> int:
         print(dane.powod_nieliczenia or uslugi_pulpit.NAPIS_LUK_NIE_LICZONYCH)
     else:
         naglowek_bez_wpisow = (
-            "Miesiące bez dekretów"
+            "Miesiące bez przychodu w ewidencji"
+            if dane.ryczalt
+            else "Miesiące bez dekretów"
             if dane.rodzaj_ksiegi == uslugi_ksiegi_dokumenty.RODZAJ_KSIEGI_DEKRETOWANEJ
             else "Miesiące bez wpisów"
         )
