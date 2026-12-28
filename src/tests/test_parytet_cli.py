@@ -84,6 +84,15 @@ _ZAPIS_WEJSCIA_Z_BAJTOW: dict[Klucz, str] = {
     ),
 }
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.ordynacja", "podglad_pisma"): (
+        "podgląd terminu pisma przed zapisem: tylko odczyt bez bazy i zapisu, pokazywany w oknie i na stronie"
+    ),
+    ("eliczydlo.uslugi.ordynacja", "organy_z_pism"): (
+        "podpowiedź organów do pola „organ” w oknie i na stronie: tylko odczyt rejestru pism"
+    ),
+    ("eliczydlo.uslugi.decyzje_organu", "podglad_rat"): (
+        "podgląd rat dokumentu przed zapisem: tylko odczyt bez bazy i zapisu, pokazywany w oknie i na stronie"
+    ),
     ("eliczydlo.klienci.formularze_faktury", "stan_formularza"): (
         "stan formularza przed zapisem dla okna i strony; tylko odczyt, bez transakcji i zapisu. CLI nie ma osobnego stanu: wystawienie z tego samego formularza sprawdza te same reguły przed rezerwacją numeru"
     ),

@@ -94,6 +94,7 @@ _KODY_BRAMKI_KWARTALNEJ: frozenset[str] = frozenset(
 _KODY_NIEZNANEJ: frozenset[str] = _KODY_BRAMKI_KWARTALNEJ | frozenset(
     {
         "podatki.brak_stawek_dla_roku",
+        "podatki.koniec_tytulu_rozjazd",
         "podatki.brak_reguly",
         "podatki.forma_opodatkowania_nieobslugiwana",
         "podatki.brak_okresu_ubezpieczenia",
@@ -107,6 +108,7 @@ _KODY_NIEZNANEJ_VAT: frozenset[str] = frozenset({jpk_dane.KOD_OBNIZENIE_NIEAKTUA
 _KODY_NIEZNANEJ_CIT: frozenset[str] = frozenset(
     {
         "podatki.profil_cit_nieustalony",
+        "podatki.cit_nkup_limitu_nieaktualny",
         "podatki.cit_dzien_poza_okresem",
         "podatki.cit_brak_potwierdzenia_stawki",
         "podatki.cit_status_niepotwierdzony_na_rok",

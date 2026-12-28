@@ -7,6 +7,7 @@ Daty końca i doręczenia liczy `podatki.ordynacja_terminy`, tu ich nie zapisuje
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
@@ -372,6 +373,27 @@ def zapisz_doreczenie_interpretacji(
         )
 
 
+def zapisz_daty_interpretacji(
+    conn: sqlite3.Connection,
+    kontekst: Kontekst,
+    *,
+    wpis_id: int,
+    data_wydania: str | None,
+    data_doreczenia: str | None,
+) -> None:
+    """Wpisuje datę wydania i/albo doręczenia interpretacji z jednego formularza. Obie usługi idą w jednej
+    transakcji: odmowa doręczenia cofa też wydanie wpisane tym samym ruchem, więc nie zostaje połowa zapisu."""
+    if data_wydania is None and data_doreczenia is None:
+        raise NieprawidloweDaneError(
+            "Podaj datę wydania albo doręczenia interpretacji.", kod="ordynacja.brak_daty"
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        if data_wydania is not None:
+            zapisz_wydanie_interpretacji(conn, kontekst, wpis_id=wpis_id, data_wydania=data_wydania)
+        if data_doreczenia is not None:
+            zapisz_doreczenie_interpretacji(conn, kontekst, wpis_id=wpis_id, data_doreczenia=data_doreczenia)
+
+
 def zamknij_wniosek(
     conn: sqlite3.Connection, kontekst: Kontekst, *, wpis_id: int, zamkniecie: str, data_zamkniecia: str
 ) -> None:
@@ -525,6 +547,97 @@ def zapisz_zmiane_interpretacji(
 # --- pisma z terminem (art. 12, 144a, 150 Ordynacji; e-US; e-doręczenia; art. 168 § 1) ---
 
 
+def _sprawdz_pismo_od_organu(
+    *,
+    sposob: str,
+    zdarzenie: date,
+    odebranie: date | None,
+    dowod: date | None,
+    termin_rodzaj: str | None,
+    termin_liczba: int | None,
+    odpowiedz_na: int | None,
+) -> tuple[date, date | None]:
+    """Odmowa dla pisma od organu, zanim cokolwiek trafi do bazy. Zwraca doręczenie i termin do wykonania
+    czynności (`None`, gdy pismo go nie ma). Zapis i podgląd idą tą samą drogą, więc podgląd nie pokaże
+    terminu, którego zapis by odmówił."""
+    if sposob not in podatki_ordynacja.SPOSOBY_OD_ORGANU:
+        raise NieprawidloweDaneError(
+            f"Nieznany sposób doręczenia „{sposob}”. Dozwolone: {', '.join(podatki_ordynacja.SPOSOBY_OD_ORGANU)}.",
+            kod="ordynacja.zly_sposob",
+        )
+    if dowod is not None:
+        raise NieprawidloweDaneError(
+            "Dowód otrzymania dotyczy odpowiedzi do organu, nie pisma od organu.",
+            kod="ordynacja.dowod_nie_dla_pisma_od_organu",
+        )
+    if odpowiedz_na is not None:
+        raise NieprawidloweDaneError(
+            "Pismo od organu nie odpowiada na wezwanie. Odpowiedź wpisz jako „do_organu”.",
+            kod="ordynacja.pismo_od_organu_z_odpowiedzia",
+        )
+    _termin(termin_rodzaj, termin_liczba)
+    if odebranie is not None and sposob not in ("awizo", "e_doreczenie", "e_us"):
+        raise NieprawidloweDaneError(
+            "Data odebrania dotyczy awizo, e-doręczenia albo e-US. Przy doręczeniu bezpośrednim podaj datę doręczenia.",
+            kod="ordynacja.odebranie_nie_dla_sposobu",
+        )
+    if odebranie is not None and odebranie < zdarzenie:
+        raise NieprawidloweDaneError(
+            f"Odebranie {odebranie.isoformat()} jest przed zdarzeniem {zdarzenie.isoformat()}.",
+            kod="ordynacja.odebranie_przed_zdarzeniem",
+        )
+    doreczenie = podatki_ordynacja.doreczenie_pisma_od_organu(sposob, zdarzenie, odebranie)
+    if termin_rodzaj is None or termin_liczba is None:
+        return doreczenie, None
+    try:
+        termin = reguly.termin_pisma(doreczenie, termin_rodzaj, termin_liczba)
+    except (OverflowError, ValueError):
+        raise NieprawidloweDaneError(
+            "Termin wychodzi poza zakres kalendarza. Sprawdź liczbę dni albo miesięcy.",
+            kod="ordynacja.termin_poza_kalendarzem",
+        )
+    return doreczenie, termin
+
+
+@dataclass(frozen=True)
+class PodgladPisma:
+    #: Data doręczenia wg sposobu: awizo, e-US i e-doręczenie liczą się inaczej niż doręczenie bezpośrednie.
+    doreczenie: date
+    #: Koniec terminu do wykonania czynności, `None` gdy pismo go nie ma.
+    termin: date | None
+    zdanie: str
+
+
+def podglad_pisma(
+    *,
+    sposob: str,
+    data_zdarzenia: str,
+    data_odebrania: str | None,
+    termin_rodzaj: str | None,
+    termin_liczba: int | None,
+) -> PodgladPisma:
+    """Pokazuje, co program policzy dla pisma od organu, zanim człowiek je zapisze. Nic nie zapisuje."""
+    zdarzenie = _data(data_zdarzenia, "Data zdarzenia")
+    odebranie = _data_opcjonalna(data_odebrania, "Data odebrania")
+    doreczenie, termin = _sprawdz_pismo_od_organu(
+        sposob=sposob, zdarzenie=zdarzenie, odebranie=odebranie, dowod=None,
+        termin_rodzaj=termin_rodzaj, termin_liczba=termin_liczba, odpowiedz_na=None,
+    )
+    if termin is None:
+        zdanie = f"Doręczenie {doreczenie:%d.%m.%Y}. Pismo bez terminu."
+    else:
+        zdanie = f"Doręczenie {doreczenie:%d.%m.%Y}. Termin do {termin:%d.%m.%Y} (art. 12 Ordynacji)."
+    return PodgladPisma(doreczenie=doreczenie, termin=termin, zdanie=zdanie)
+
+
+def organy_z_pism(conn: sqlite3.Connection) -> tuple[str, ...]:
+    """Różne organy z rejestru pism, najnowszy pierwszy, jako podpowiedź w polu „organ”."""
+    wiersze = conn.execute(
+        "SELECT organ FROM pismo_organu GROUP BY organ ORDER BY MAX(data_zdarzenia) DESC, MAX(id) DESC"
+    ).fetchall()
+    return tuple(w[0] for w in wiersze)
+
+
 def zapisz_pismo_organu(
     conn: sqlite3.Connection,
     kontekst: Kontekst,
@@ -555,42 +668,11 @@ def zapisz_pismo_organu(
     dowod = _data_opcjonalna(dowod_otrzymania, "Data dowodu otrzymania")
     odpowiedz_wartosc: int | None = None
     if kierunek == "od_organu":
-        if sposob not in podatki_ordynacja.SPOSOBY_OD_ORGANU:
-            raise NieprawidloweDaneError(
-                f"Nieznany sposób doręczenia „{sposob}”. Dozwolone: {', '.join(podatki_ordynacja.SPOSOBY_OD_ORGANU)}.",
-                kod="ordynacja.zly_sposob",
-            )
-        if dowod is not None:
-            raise NieprawidloweDaneError(
-                "Dowód otrzymania dotyczy odpowiedzi do organu, nie pisma od organu.",
-                kod="ordynacja.dowod_nie_dla_pisma_od_organu",
-            )
-        if odpowiedz_na is not None:
-            raise NieprawidloweDaneError(
-                "Pismo od organu nie odpowiada na wezwanie. Odpowiedź wpisz jako „do_organu”.",
-                kod="ordynacja.pismo_od_organu_z_odpowiedzia",
-            )
-        _termin(termin_rodzaj, termin_liczba)
-        if odebranie is not None and sposob not in ("awizo", "e_doreczenie", "e_us"):
-            raise NieprawidloweDaneError(
-                "Data odebrania dotyczy awizo, e-doręczenia albo e-US. Przy doręczeniu bezpośrednim podaj datę doręczenia.",
-                kod="ordynacja.odebranie_nie_dla_sposobu",
-            )
-        if odebranie is not None and odebranie < zdarzenie:
-            raise NieprawidloweDaneError(
-                f"Odebranie {odebranie.isoformat()} jest przed zdarzeniem {zdarzenie.isoformat()}.",
-                kod="ordynacja.odebranie_przed_zdarzeniem",
-            )
-        if termin_rodzaj is not None and termin_liczba is not None:
-            # Termin liczy się przed zapisem: odmowa przychodzi zanim cokolwiek trafi do bazy.
-            doreczenie = podatki_ordynacja.doreczenie_pisma_od_organu(sposob, zdarzenie, odebranie)
-            try:
-                reguly.termin_pisma(doreczenie, termin_rodzaj, termin_liczba)
-            except (OverflowError, ValueError):
-                raise NieprawidloweDaneError(
-                    "Termin wychodzi poza zakres kalendarza. Sprawdź liczbę dni albo miesięcy.",
-                    kod="ordynacja.termin_poza_kalendarzem",
-                )
+        # Termin liczy się przed zapisem: odmowa przychodzi zanim cokolwiek trafi do bazy.
+        _sprawdz_pismo_od_organu(
+            sposob=sposob, zdarzenie=zdarzenie, odebranie=odebranie, dowod=dowod,
+            termin_rodzaj=termin_rodzaj, termin_liczba=termin_liczba, odpowiedz_na=odpowiedz_na,
+        )
     else:
         if sposob not in podatki_ordynacja.SPOSOBY_DO_ORGANU:
             raise NieprawidloweDaneError(
