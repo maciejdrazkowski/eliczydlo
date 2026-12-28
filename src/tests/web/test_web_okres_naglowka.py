@@ -229,8 +229,17 @@ def test_style_gornego_wiersza_i_dotyk_44_px():
 _OKRES_TESTOWY = "2026-10"
 
 
+# Nawigacja, której adresy celowo wskazują na inny miesiąc: strzałki ‹ › nagłówka (`okres-naglowka`)
+# i przełącznik roku z dwunastoma miesiącami (`wybor-miesiaca`). Wyjmowane po elemencie `nav`, nie po adresie.
+_NAWIGACJA_INNEGO_MIESIACA = re.compile(
+    r'<nav class="(?:okres-naglowka|wybor-miesiaca)"[^>]*>.*?</nav>', re.S
+)
+
+
 def _wewnetrzne_adresy(tekst: str) -> list[str]:
-    """Wartości `href`, `action`, `hx-post` i `hx-get` wskazujące na ścieżki podmiotu (bez statyki i wylogowania)."""
+    """Wartości `href`, `action`, `hx-post` i `hx-get` wskazujące na ścieżki podmiotu (bez statyki i wylogowania).
+    Nawigacja po miesiącach (`_NAWIGACJA_INNEGO_MIESIACA`) jest pomijana, reszta strony idzie w sprawdzenie."""
+    tekst = _NAWIGACJA_INNEGO_MIESIACA.sub("", tekst)
     adresy = re.findall(r'(?:href|action|hx-post|hx-get)="([^"]*)"', tekst)
     return [
         adres
