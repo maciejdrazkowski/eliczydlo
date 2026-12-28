@@ -1254,8 +1254,10 @@ def _uzupelnij_numery_z_sesji(
             continue
         if nr_ksef is None:
             wynik.numery_bledy.append(
-                f"{numer}: KSeF nie potwierdził jednoznacznie numeru tej faktury w jej sesji (brak numeru albo "
-                "więcej dopasowań). Numer nie został wpisany, faktura zostaje wysłana bez numeru."
+                f"{numer}: KSeF nie potwierdził jednoznacznie numeru tej faktury w jej sesji (brak pozycji ze skrótem "
+                "tej faktury albo więcej dopasowań). Numer nie został wpisany, faktura zostaje wysłana bez numeru. "
+                "CO ZROBIĆ: ponów `ksef pull` później; gdy KSeF nadal nie zwraca skrótu, rozstrzygnij próbę wysyłki "
+                "ręcznie (`ksef rozstrzygnij-recznie`)."
             )
             continue
         wynik.numery_uzupelnione.append(f"{numer}: {nr_ksef}")
