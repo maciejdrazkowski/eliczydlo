@@ -474,6 +474,14 @@ class EkranVatUe(QWidget):
 
     # --- zlecenia ---
 
+    def ustaw_okres(self, okres: str) -> None:
+        """Miesiąc z nagłówka programu wchodzi do pola okresu. Nic nie czyta: odczyt zleca `odswiez`."""
+        self._okres.setText(okres)
+
+    def odswiez(self) -> None:
+        if self._okres.text().strip():
+            self.pokaz_stan()
+
     def pokaz_stan(self) -> None:
         self._ustaw_zajety(True)
         self._kontekst.wyslij(self._watek, _POL_STAN, polecenia.pobierz_informacje_vat_ue, self._okres.text().strip())

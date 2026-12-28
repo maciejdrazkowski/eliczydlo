@@ -487,6 +487,12 @@ class EkranRemanenty(QWidget):
 
     # --- pobieranie danych ---
 
+    def ustaw_okres(self, okres: str) -> None:
+        """Miesiąc z nagłówka programu: rok idzie do pola roku, miesiąc do pola remanentu miesięcznego.
+        Nic nie czyta: odczyt zleca `odswiez`."""
+        self.ustaw_rok(int(okres[:4]))
+        self._pole_miesiac.setText(okres)
+
     def ustaw_rok(self, rok: int) -> None:
         """Rok z miesiąca nagłówka (`OknoGlowne._okres`). Pole go tylko pokazuje, więc ekran nie może mieć
         innego roku niż reszta okna (okno samo mówi, że dwa lata naraz są błędem)."""

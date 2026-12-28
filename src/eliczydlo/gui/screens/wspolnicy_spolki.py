@@ -211,6 +211,14 @@ class EkranWspolnicySpolki(QWidget):
         self._zaslona.pokaz("Czytanie wspólników…")
         self._kontekst.wyslij(self._watek, _POL_WSPOLNICY, polecenia.wspolnicy_spolki)
 
+    def ustaw_okres(self, okres: str) -> None:
+        """Miesiąc z nagłówka programu wchodzi do pola miesięcy. Nic nie czyta: odczyt zleca `odswiez`."""
+        self._miesiac.setText(okres)
+
+    def odswiez(self) -> None:
+        if self._miesiac.text().strip():
+            self.odswiez_zaliczki()
+
     def odswiez_zaliczki(self) -> None:
         self._zaslona.pokaz("Czytanie zaliczek…")
         self._kontekst.wyslij(self._watek, _POL_ZALICZKI, polecenia.zaliczki_wspolnikow, self._miesiac.text().strip())

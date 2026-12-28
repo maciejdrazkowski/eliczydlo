@@ -552,6 +552,23 @@ def test_zakladki_biora_liczniki_wprost_z_uslugi(
     ]
 
 
+def test_ustaw_okres_wpisuje_miesiac_bez_odczytu_a_odswiez_czyta(qtbot, watek_gotowy, monkeypatch):
+    """Miesiąc z nagłówka wchodzi do pola i nic nie czyta; przeliczenie zleca dopiero `odswiez`."""
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranSkrzynka(cfg, watek)
+    qtbot.addWidget(ekran)
+    wyslane: list[tuple[object, ...]] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslane.append(a))
+
+    ekran.ustaw_okres(OKRES)
+
+    assert ekran._pole_okres.text() == OKRES
+    assert wyslane == []
+
+    ekran.odswiez()
+    assert wyslane[0][3] == OKRES
+
+
 def test_nie_ma_zakladki_nowe(qtbot, watek_gotowy):
     """`uslugi.skrzynka.KATEGORIE` ma cztery zakładki, bez „Nowe" — bo
     stan „przeczytane/nowe" wymagałby TABELI, której program nie ma.

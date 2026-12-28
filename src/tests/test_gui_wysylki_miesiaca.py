@@ -995,6 +995,37 @@ def test_odnotowanie_z_kompletem_zamyka_dialog(qtbot, monkeypatch):
     assert dialog.dane()["status"] == "przyjete"
 
 
+def test_ustaw_okres_wpisuje_miesiac_bez_odczytu_a_odswiez_czyta(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Miesiąc z nagłówka wchodzi do pola i nic nie czyta; odczyt zleca dopiero `odswiez`."""
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = EkranWysylkiMiesiaca(cfg, watek, _stan_aplikacji())
+        qtbot.addWidget(ekran)
+        odczyty: list[tuple[object, ...]] = []
+        wyslij_oryginalny = ekran._kontekst.wyslij
+
+        def licznik(*a, **k):
+            odczyty.append(a)
+            return wyslij_oryginalny(*a, **k)
+
+        monkeypatch.setattr(ekran._kontekst, "wyslij", licznik)
+
+        ekran.ustaw_okres(OKRES)
+
+        assert ekran._pole_okres.text() == OKRES
+        assert odczyty == []
+
+        ekran.odswiez()
+        assert odczyty
+        qtbot.waitUntil(
+            lambda: ekran._stan is not None and ekran._wysylki is not None and not ekran._czeka,
+            timeout=5000,
+        )
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def _pokaz_okres_kwartalny(qtbot, ekran, okres: str) -> None:
     ekran._pole_okres.setText(okres)
     ekran._pokaz()

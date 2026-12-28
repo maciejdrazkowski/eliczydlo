@@ -154,11 +154,11 @@ class DialogPostanowienie(QDialog):
 class DialogObnizenie(QDialog):
     """Zapłata podatku z rachunku VAT przed terminem (art. 108d). Termin liczy program z okresu."""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None, *, okres: str = "") -> None:
         super().__init__(parent)
         self.setWindowTitle("Zapłata z rachunku VAT przed terminem")
         self.setMinimumWidth(520)
-        self._okres = QLineEdit()
+        self._okres = QLineEdit(okres)
         self._okres.setObjectName("rachunek_vat_obnizenie_okres")
         self._okres.setPlaceholderText("RRRR-MM")
         self._zobowiazanie = QLineEdit()
@@ -201,8 +201,11 @@ class DialogObnizenie(QDialog):
 class DialogRachunekVat(QDialog):
     """Rejestr wniosków i zapłat z rachunku VAT z przyciskami dodania i postanowienia."""
 
-    def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent: QWidget | None = None) -> None:
+    def __init__(
+        self, cfg: Konfiguracja, watek: WatekBazy, parent: QWidget | None = None, *, okres: str = ""
+    ) -> None:
         super().__init__(parent)
+        self._okres_ekranu = okres
         self.setWindowTitle("Rachunek VAT")
         self.setMinimumSize(980, 480)
         self._watek = watek
@@ -385,7 +388,7 @@ class DialogRachunekVat(QDialog):
         )
 
     def _dodaj_obnizenie(self) -> None:
-        dialog = DialogObnizenie(self)
+        dialog = DialogObnizenie(self, okres=self._okres_ekranu)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         self._kontekst.wyslij(

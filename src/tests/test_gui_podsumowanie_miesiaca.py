@@ -164,6 +164,35 @@ def test_okno_pokazuje_wiersz_sum_z_produkcji(qtbot, tmp_path, pomost_zadan, mon
         watek.wait()
 
 
+def test_ustaw_okres_wpisuje_miesiac_bez_odczytu_a_odswiez_czyta(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Miesiąc z nagłówka wchodzi do pola i nic nie czyta; odczyt zleca dopiero `odswiez`."""
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = EkranPodsumowanieMiesiaca(cfg, watek)
+        qtbot.addWidget(ekran)
+        odczyty: list[tuple[object, ...]] = []
+        wyslij_oryginalny = ekran._kontekst.wyslij
+
+        def licznik(*a, **k):
+            odczyty.append(a)
+            return wyslij_oryginalny(*a, **k)
+
+        monkeypatch.setattr(ekran._kontekst, "wyslij", licznik)
+
+        ekran.ustaw_okres(OKRES)
+
+        assert ekran._pole_okres.text() == OKRES
+        assert odczyty == []
+
+        with pomost_zadan.czekaj_na(qtbot, _POL_DANE):
+            ekran.odswiez()
+        assert len(odczyty) == 1
+        assert ekran._dane is not None
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_dialog_odbiorcow_nie_wysyla_bez_adresata(qtbot):
     dialog = PodsumowanieMailaDialog(OKRES)
     qtbot.addWidget(dialog)

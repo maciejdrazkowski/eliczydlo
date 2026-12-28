@@ -118,6 +118,24 @@ def watek_z_lista(qtbot, tmp_path, pomost_zadan):
     watek.wait()
 
 
+def test_nowa_lista_startuje_z_miesiacem_ekranu(qtbot, watek_z_lista, monkeypatch):
+    """Miesiąc z nagłówka trafia do pola „Miesiąc należności” nowej listy, a lista nie czyta bazy.
+    Ekran nie zgaduje miesiąca: właściciel może go zmienić w oknie."""
+    cfg, watek, _sciezka, _lista_id = watek_z_lista
+    ekran = EkranListaPlac(cfg, watek)
+    qtbot.addWidget(ekran)
+    ekran.ustaw_okres("2026-10")
+    widziane: list[str] = []
+
+    def _exec(self):
+        widziane.append(self._miesiac.text())
+        return None
+
+    monkeypatch.setattr(modul_ekranu._NowaListaDialog, "exec", _exec)
+    ekran._nowa_lista()
+    assert widziane == ["2026-10"]
+
+
 def _czekaj_na_odczyt(qtbot, ekran: EkranListaPlac) -> None:
     qtbot.waitUntil(lambda: not ekran._oczekiwane, timeout=5000)
 
@@ -387,7 +405,7 @@ def test_nowa_lista_zaznacza_nowo_utworzona_a_nie_poprzednia(qtbot, monkeypatch,
     _wybierz_liste(qtbot, ekran, lista_id)
 
     class _DialogNowejListy:
-        def __init__(self, parent=None) -> None:
+        def __init__(self, parent=None, *, miesiac: str = "") -> None:
             pass
 
         def exec(self):

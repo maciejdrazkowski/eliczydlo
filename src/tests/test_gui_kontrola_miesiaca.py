@@ -33,6 +33,7 @@ from eliczydlo.bledy import RozliczenieError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.gui import polecenia
+from eliczydlo.gui.screens import kontrola_miesiaca as ekran_modul
 from eliczydlo.gui.screens.kontrola_miesiaca import EkranKontrolaMiesiaca
 from eliczydlo.gui.watek_bazy import WatekBazy
 
@@ -258,6 +259,23 @@ def test_bramka_zakoncz_wlaczona_gdy_brak_problemow(qtbot, watek_gotowy, pomost_
     assert ekran._tabela_problemow.rowCount() == 0
     assert ekran._przycisk_zakoncz.isEnabled()
     assert "nie znalazła" in ekran._werdykt.text().lower()
+
+def test_ustaw_okres_wpisuje_miesiac_i_czyta_dopiero_przy_odswiez(qtbot, watek_gotowy, monkeypatch):
+    """Miesiąc z nagłówka wchodzi przez `ustaw_okres`: pole pokazuje go od razu, a ukryty ekran nie czyta
+    bazy. Odczyt zleca dopiero `odswiez`."""
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranKontrolaMiesiaca(cfg, watek)
+    qtbot.addWidget(ekran)
+    wyslane: list[tuple] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslane.append(a))
+
+    ekran.ustaw_okres("2026-10")
+
+    assert ekran._pole_okres.text() == "2026-10"
+    assert wyslane == []
+    ekran.odswiez()
+    assert any(a[1] == ekran_modul._POL_STAN and a[3] == "2026-10" for a in wyslane)
+
 
 def _dziennik_ma_wpis_zakonczenia(sciezka_bazy) -> bool:
     conn = db.polacz(sciezka_bazy)

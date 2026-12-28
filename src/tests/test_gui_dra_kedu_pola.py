@@ -62,6 +62,15 @@ def test_zapisz_plik_czysci_date_i_identyfikator_poprzedniego_pliku(
     assert panel._pole_zlozono.text() == ""
 
 
+def test_okres_ekranu_jest_wartoscia_poczatkowa_panelu(qtbot, watek_gotowy):
+    """Dialog otwarty z ekranu startuje od miesiąca ekranu, a nie od miesiąca zegara."""
+    cfg, watek = watek_gotowy
+    panel = PanelDraKedu(cfg, watek, okres="2026-10")
+    qtbot.addWidget(panel)
+
+    assert panel._pole_okres.text() == "2026-10"
+
+
 def test_wyczysc_czysci_identyfikator(qtbot, monkeypatch, watek_gotowy, tmp_path):
     """Po `wyczysc` (zmiana podmiotu) identyfikator z poprzedniej deklaracji nie zostaje w polu."""
     cfg, watek = watek_gotowy

@@ -118,6 +118,26 @@ def _otworz_okres(sciezka_bazy: Path, nip: str) -> None:
 # --- zupełność nawigacji: ekran istnieje TYLKO dla ksiąg handlowych ----
 
 
+def test_ustaw_okres_wpisuje_miesiac_zaliczki_i_nie_liczy(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch):
+    """Miesiąc z nagłówka wchodzi do pola zaliczki przez `ustaw_okres`. Zaliczki nie liczy sama:
+    przycisk „Policz zaliczkę” zostaje w ręku właściciela, więc żadne zlecenie nie idzie."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        wyslane: list[tuple] = []
+        monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslane.append(a))
+
+        ekran.ustaw_okres("2027-01")
+
+        assert ekran._pole_miesiac.text() == "2027-01"
+        assert wyslane == []
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_okno_jdg_nie_buduje_ekranu_cit(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
     """Świeża JDG nie ma pozycji „Podatek CIT" i okno w ogóle nie
     zbudowało dla niej tego ekranu — asercje zupełności nawigacji w

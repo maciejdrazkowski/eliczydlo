@@ -285,6 +285,40 @@ def test_policz_zaliczki_z_ekranu_zapisuje_zaliczke_kazdego_wspolnika(qtbot, pod
         watek.wait()
 
 
+def test_ustaw_okres_wpisuje_miesiac_bez_odczytu_a_odswiez_czyta_zaliczki(qtbot, podmioty, pomost_zadan, monkeypatch):
+    """Miesiąc z nagłówka wchodzi do pola i nic nie czyta; zaliczki zleca dopiero `odswiez`."""
+    _jdg, cywilna = podmioty
+    cfg = core_config.wczytaj(sciezka_config=cywilna.plik_config)
+    watek = WatekBazy(cfg, cfg.sciezka("baza_danych"))
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    try:
+        ekran = EkranWspolnicySpolki(cfg, watek)
+        qtbot.addWidget(ekran)
+        odczyty: list[tuple[object, ...]] = []
+        wyslij_oryginalny = ekran._kontekst.wyslij
+
+        def licznik(*a, **k):
+            odczyty.append(a)
+            return wyslij_oryginalny(*a, **k)
+
+        monkeypatch.setattr(ekran._kontekst, "wyslij", licznik)
+
+        ekran.ustaw_okres("2027-01")
+
+        assert ekran._miesiac.text() == "2027-01"
+        assert odczyty == []
+
+        with pomost_zadan.czekaj_na(qtbot, wspolnicy_modul._POL_ZALICZKI, timeout=10000):
+            ekran.odswiez()
+        assert len(odczyty) == 1
+        assert "2027-01" in ekran._zaliczki.toPlainText()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_poprawka_w_oknie_pokazuje_dane_wybranego_wspolnika_i_nie_zgaduje_formy(qtbot, podmioty, pomost_zadan):
     # Wspólnik na skali: poprawka ma pokazać jego udział, datę i formę, a forma dopisania nie ma wartości domyślnej.
     _jdg, cywilna = podmioty
