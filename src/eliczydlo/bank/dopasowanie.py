@@ -68,7 +68,7 @@ from eliczydlo.bank.przelew_mpp import (
     vat_pln_zakupu_lub_none,
     xml_nieczytelny,
 )
-from eliczydlo.bledy import BankError
+from eliczydlo.bledy import BankError, KsiegiError
 from eliczydlo.core import dziennik
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.transakcja import transakcja
@@ -1243,6 +1243,8 @@ def _przyczyna_braku_kwoty_pln(blad: BankError) -> str:
     (`ZakupXmlError`) i kurs (`rejestr_vat.kurs_vat_brak`), więc reszta to kurs. Dokładny komunikat źródła jest w `str(blad)`."""
     if isinstance(blad.__cause__, ZakupXmlError):
         return "brakuje czytelnego pliku XML zakupu"
+    if isinstance(blad.__cause__, KsiegiError):
+        return rv_model.opis_braku_oryginalu(blad.__cause__.kod)
     return "brakuje kursu"
 
 
