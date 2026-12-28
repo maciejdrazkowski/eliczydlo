@@ -152,9 +152,8 @@ class _PotwierdzZamkniecieMiesiacaDialog(OknoPotwierdzenia):
             f"Zamknięcie miesiąca {okres} jest NIEODWRACALNE.",
             (
                 "Pieczętuje treść księgi tego miesiąca i blokuje dalszą "
-                "edycję jego wpisów. Program nie ma funkcji cofającej "
-                "zamknięcie miesiąca — poprawka po zamknięciu wymaga "
-                "storna, nie edycji wpisu."
+                "edycję jego wpisów. Miesiąc otwiera się z powodem (przyciskiem otwarcia miesiąca), "
+                "dopóki rok nie jest zamknięty. Bez otwarcia poprawka idzie storno, nie edycją wpisu."
             ),
             "Zamknij miesiąc",
         )

@@ -585,7 +585,9 @@ def przyjmij_srodek_trwaly(
         )
         _sprawdz_roznice_w_kpir_przed_przyjeciem(conn, faktura_zakupu_id, data_przyjecia)
 
-    _sprawdz_odpisy_przed_programem(conn, None, wartosc_poczatkowa, odpisy_przed_programem, odpisy_przed_programem_do)
+    odpisy_przed_programem = _sprawdz_odpisy_przed_programem(
+        conn, None, wartosc_poczatkowa, odpisy_przed_programem, odpisy_przed_programem_do, data_przyjecia, metoda
+    )
     with transakcja(conn):
         if wyrownac_oddanie and faktura_zakupu_id is not None:
             _wyrownaj_oddanie_do_ewidencji(conn, faktura_zakupu_id, data_przyjecia)
@@ -622,6 +624,9 @@ def przyjmij_srodek_trwaly(
             ),
         )
         srodek_id = db.wymagany_lastrowid(cur)
+        if odpisy_przed_programem is not None:
+            # Plan z odpisami sprzed programu sprawdza limit rat; odmowa wycofuje cały zapis.
+            plan_odpisow(conn, srodek_id)
         dziennik.zapisz(
             conn,
             operacja="przyjecie_srodka_trwalego",
@@ -1086,8 +1091,8 @@ def uzupelnij_dane_jpk_st(
         przed = conn.execute(
             "SELECT kst, stawka_amortyzacji_roczna, rodzaj_skladnika, data_nabycia, sposob_nabycia, "
             "dokument_przyjecia, wydatki_nabycia, potwierdzenie_placowki, kategoria_samochodu, samochod_osobowy, "
-            "wartosc_poczatkowa, data_przyjecia, odpisy_przed_programem, odpisy_przed_programem_do, data_zbycia "
-            "FROM srodek_trwaly WHERE id = ?",
+            "wartosc_poczatkowa, data_przyjecia, odpisy_przed_programem, odpisy_przed_programem_do, data_zbycia, "
+            "metoda_amortyzacji, stawka_amortyzacji_roczna FROM srodek_trwaly WHERE id = ?",
             (srodek_trwaly_id,),
         ).fetchone()
         if przed is None:
@@ -1101,24 +1106,20 @@ def uzupelnij_dane_jpk_st(
                 )
             zapisana_kwota = przed["odpisy_przed_programem"]
             zapisany_miesiac = przed["odpisy_przed_programem_do"]
-            if zapisana_kwota is not None and (
-                (odpisy_przed_programem is not None and str(odpisy_przed_programem) != zapisana_kwota)
-                or (odpisy_przed_programem_do is not None and odpisy_przed_programem_do != zapisany_miesiac)
-            ):
-                raise KpirError(
-                    f"Odpisy sprzed programu są już ustalone: {zapisana_kwota} zł do {zapisany_miesiac}. Od nich zależy "
-                    "plan i wartość niezamortyzowana, więc program ich nie zmienia.",
-                    kod="kpir.odpisy_przed_ustalone",
-                )
             kwota_efektywna = (
                 odpisy_przed_programem
                 if odpisy_przed_programem is not None
                 else (None if zapisana_kwota is None else Decimal(zapisana_kwota))
             )
             miesiac_efektywny = odpisy_przed_programem_do if odpisy_przed_programem_do is not None else zapisany_miesiac
-            _sprawdz_odpisy_przed_programem(
-                conn, srodek_trwaly_id, Decimal(przed["wartosc_poczatkowa"]), kwota_efektywna, miesiac_efektywny
+            # Poprawka wartości jest dozwolona, dopóki składnik nie jest zbyty: zmiana idzie do dziennika ze stanem przed.
+            # Odpisy zaksięgowane w objętych miesiącach blokuje sprawdzenie, a granice i zakres ma ta sama walidacja.
+            kwota_zapisywana = _sprawdz_odpisy_przed_programem(
+                conn, srodek_trwaly_id, Decimal(przed["wartosc_poczatkowa"]), kwota_efektywna, miesiac_efektywny,
+                date.fromisoformat(przed["data_przyjecia"]), przed["metoda_amortyzacji"],
             )
+            if odpisy_przed_programem is not None:
+                zmiany["odpisy_przed_programem"] = str(kwota_zapisywana)
         if kategoria_samochodu == SAMOCHOD_NIEOSOBOWY:
             if not kst_slownik.symbol_wykazu(przed["kst"]).startswith(kst_slownik.SYMBOL_SAMOCHOD_ELEKTRYCZNY):
                 raise NieprawidloweDaneError(
@@ -1182,6 +1183,9 @@ def uzupelnij_dane_jpk_st(
             f"UPDATE srodek_trwaly SET {ustawienia} WHERE id = ?",
             (*zmiany.values(), srodek_trwaly_id),
         )
+        if "odpisy_przed_programem" in zmiany or "odpisy_przed_programem_do" in zmiany:
+            # Nowy plan musi zmieścić się w limicie rat; odmowa wycofuje poprawkę razem z dziennikiem.
+            plan_odpisow(conn, srodek_trwaly_id)
         dziennik.zapisz(
             conn,
             operacja="uzupelnienie_danych_jpk_st",
@@ -1239,6 +1243,13 @@ def _miesiace_odpisow_ponad_limit(
     return tuple(miesiace)
 
 
+def odpis_po_zbyciu_w_koszcie(conn: sqlite3.Connection, srodek_trwaly_id: int, miesiac: str) -> bool:
+    """Czy rata za `miesiac` leży w miesiącach do zbycia włącznie. Wtedy wartość niezamortyzowana, czyli koszt zbycia,
+    już ją obejmuje: rata, której nie ma w księdze, nie może do niej wejść drugi raz."""
+    wiersz = conn.execute("SELECT data_zbycia FROM srodek_trwaly WHERE id = ?", (srodek_trwaly_id,)).fetchone()
+    return wiersz is not None and wiersz[0] is not None and miesiac <= str(wiersz[0])[:7]
+
+
 def zaksieguj_odpis(conn: sqlite3.Connection, srodek_trwaly_id: int, miesiac: str) -> int:
     """Księguje odpis amortyzacyjny za `miesiac` ('YYYY-MM') do KPIR
     kol. 15 (pozostałe wydatki). Wymaga remanentu roku i otwartego
@@ -1277,6 +1288,12 @@ def zaksieguj_odpis(conn: sqlite3.Connection, srodek_trwaly_id: int, miesiac: st
             raise KpirError(
                 f"Odpis za {miesiac} dla środka trwałego id={srodek_trwaly_id} "
                 "już istnieje.", kod="kpir.odpis_juz_istnieje")
+        if odpis_po_zbyciu_w_koszcie(conn, srodek_trwaly_id, miesiac):
+            zbyto = str(srodek["data_zbycia"])[:10]
+            raise KpirError(
+                f"Za {miesiac} odpis nie wróci do księgi: środek zbyto {zbyto}, a jego wartość niezamortyzowana "
+                "(koszt zbycia) już obejmuje ten miesiąc. Drugi odpis zawyżyłby koszty.",
+                kod="kpir.odpis_po_zbyciu_w_koszcie")
 
         # Kwota bierze się Z PLANU, nie z samej stawki. Rata liczona wprost
         # ze stawki jest równa dla wszystkich miesięcy, a ostatnia ma być
@@ -1633,7 +1650,7 @@ def opis_zapisu_zbycia(zbycie: WynikZbycia) -> str:
         )
     if zbycie.luki:
         zdania.append(
-            "Luka w odpisach za zamknięte miesiące (raty nie wrócą do księgi): "
+            "Luka w odpisach za miesiące, których nie da się już zaksięgować (raty nie wrócą do księgi): "
             + "; ".join(f"{miesiac}: {formatuj_kwote(kwota)} zł" for miesiac, kwota in zbycie.luki)
             + "."
         )
@@ -1756,7 +1773,7 @@ def zbadz_skladnik(
                 raise KpirError(
                     f"Składnik id={srodek_trwaly_id} ma raty za {', '.join(bez_remanentu)} z lat bez remanentu "
                     "początkowego, a program nie zna odpisów z tamtych lat. Podaj ich sumę i ostatni objęty miesiąc: "
-                    f"`srodki-trwale uzupelnij --id {srodek_trwaly_id} --odpisy-przed KWOTA --odpisy-przed-do RRRR-MM`. "
+                    f"`srodki-trwale uzupelnij --id {srodek_trwaly_id} --rok-eksportu RRRR --odpisy-przed KWOTA --odpisy-przed-do RRRR-MM`. "
                     "Bez tego wartość niezamortyzowana byłaby zawyżona, więc nic nie zapisano.",
                     kod="kpir.zbycie_brak_odpisow_przed_programem",
                 )
@@ -2207,16 +2224,24 @@ def da_sie_zaksiegowac_odpis(conn: sqlite3.Connection, miesiac: str) -> bool:
     )
 
 
+#: Największa liczba miesięcy, po których plan dopisuje raty po odpisach sprzed programu. Więcej to odmowa.
+_MAKS_RAT_DOPISANYCH = amortyzacja_stawki.MAKS_MIESIECY_PLANU
+
+
 def _sprawdz_odpisy_przed_programem(
     conn: sqlite3.Connection,
     srodek_trwaly_id: int | None,
     wartosc: Decimal,
     odpisy: Decimal | None,
     do: str | None,
-) -> None:
+    data_przyjecia: date,
+    metoda: str,
+) -> Decimal | None:
     """Odpisy sprzed programu podaje się razem: kwota bez miesiąca i miesiąc bez kwoty nie mówią, które raty objęły.
-    Kwota mieści się między zerem a wartością początkową minus to, co już zaksięgowano. Żaden zaksięgowany odpis nie
-    może leżeć w objętych miesiącach (do `do` włącznie), bo wtedy ta sama rata byłaby policzona dwa razy."""
+    Kwota mieści się między zerem a wartością początkową minus to, co już zaksięgowano, i ma najwyżej dwa miejsca po
+    przecinku. `do` to miesiąc z przeszłości: nie przed miesiącem przyjęcia i nie w bieżącym miesiącu ani później.
+    Żaden zaksięgowany odpis nie może leżeć w objętych miesiącach (do `do` włącznie), bo wtedy ta sama rata byłaby
+    policzona dwa razy. Zwraca kwotę znormalizowaną do grosza (albo None, gdy odpisów nie podano)."""
     if (odpisy is None) != (do is None):
         raise KpirError(
             "Odpisy sprzed programu podaje się razem: kwotę i ostatni objęty miesiąc (RRRR-MM). Jedno bez drugiego "
@@ -2224,8 +2249,31 @@ def _sprawdz_odpisy_przed_programem(
             kod="kpir.odpisy_przed_niepelne",
         )
     if odpisy is None or do is None:
-        return
+        return None
+    if metoda == "jednorazowa":
+        raise KpirError(
+            "Odpisy sprzed programu nie łączą się z metodą jednorazową: cała wartość idzie w jednym odpisie, "
+            "więc program nie wie, która jego część była już w latach przed programem. Podaj metodę liniową albo degresywną.",
+            kod="kpir.odpisy_przed_metoda_jednorazowa",
+        )
+    if odpisy.as_tuple().exponent < -2:
+        raise KpirError(
+            f"Odpisy sprzed programu podaje się z dokładnością do grosza, a podano {odpisy}.",
+            kod="kpir.odpisy_przed_grosze",
+        )
+    odpisy = odpisy.quantize(Decimal("0.01"))
     kpir_model.wymagaj_format_miesiaca(do)
+    if do < data_przyjecia.strftime("%Y-%m"):
+        raise KpirError(
+            f"Odpisy sprzed programu nie mogą obejmować miesięcy przed przyjęciem środka ({do} < "
+            f"{data_przyjecia.strftime('%Y-%m')}). Podaj ostatni miesiąc, za który odpisy były przed programem.",
+            kod="kpir.odpisy_przed_do_przed_przyjeciem",
+        )
+    if do >= zegar.teraz().strftime("%Y-%m"):
+        raise KpirError(
+            f"Odpisy sprzed programu obejmują miesiące już przeszłe: {do} to bieżący albo późniejszy miesiąc.",
+            kod="kpir.odpisy_przed_do_w_przyszlosci",
+        )
     zaksiegowane = Decimal("0")
     if srodek_trwaly_id is not None:
         zaksiegowane = sum(
@@ -2253,20 +2301,23 @@ def _sprawdz_odpisy_przed_programem(
             f"{formatuj_kwote(wartosc - zaksiegowane)} zł: wartość początkowa minus zaksięgowane odpisy.",
             kod="kpir.odpisy_przed_zakres",
         )
+    return odpisy
 
 
 def _rozklad_po_odpisach_przed_programem(
     rozklad: list[tuple[str, Decimal]],
     reszta: Decimal,
     do: str,
+    rata: Decimal,
     zaksiegowane: dict[str, Decimal],
     pomin: Callable[[str], bool],
 ) -> list[tuple[str, Decimal]]:
     """Plan po odpisach sprzed programu. Raty do `do` włącznie odpadają, bo ich kwotę mają te odpisy. Pozostałe mają
     sumować się dokładnie do `reszta` (wartość początkowa minus te odpisy). Raty już zaksięgowane niosą kwotę z księgi
-    i się ich nie rusza. Nadwyżkę obcina się z końca, a niedobór dopisuje w wysokości ostatniej raty od kolejnych
-    miesięcy, z pominięciem zawieszonych; ostatnia dopisana rata jest resztą. Gdy po odrzuceniu nie została żadna rata,
-    rata to ostatnia rata rozkładu, a dopisywanie zaczyna się od miesiąca po `do`."""
+    i się ich nie rusza. Nadwyżkę obcina się z końca. Niedobór: najpierw ostatnią niezaksięgowaną ratę dopełnia się do
+    `rata` (zwykła rata miesięczna, nie końcówka rozkładu), potem dopisuje pełne raty od kolejnych miesięcy, z pominięciem
+    zawieszonych, a na końcu reszta. Gdy po odrzuceniu nie została żadna rata, dopisywanie zaczyna się od miesiąca po `do`.
+    Przejrzanych miesięcy jest co najwyżej `_MAKS_RAT_DOPISANYCH`; więcej to odmowa, nie obcięcie planu."""
     wiersze: list[list[object]] = [
         [miesiac, zaksiegowane.get(miesiac, kwota), miesiac in zaksiegowane]
         for miesiac, kwota in rozklad
@@ -2284,16 +2335,23 @@ def _rozklad_po_odpisach_przed_programem(
         nadwyzka -= ciecie
     wiersze = [w for w in wiersze if Decimal(str(w[1])) > 0 or w[2]]
     brak = reszta - sum((Decimal(str(w[1])) for w in wiersze), Decimal("0"))
+    if brak > 0 and wiersze and not wiersze[-1][2] and Decimal(str(wiersze[-1][1])) < rata:
+        dopelnienie = min(rata - Decimal(str(wiersze[-1][1])), brak)
+        wiersze[-1][1] = Decimal(str(wiersze[-1][1])) + dopelnienie
+        brak -= dopelnienie
     if brak > 0:
-        if wiersze:
-            miesiac_bazowy = str(wiersze[-1][0])
-            rata = Decimal(str(wiersze[-1][1]))
-        else:
-            miesiac_bazowy = do
-            rata = rozklad[-1][1]
+        miesiac_bazowy = str(wiersze[-1][0]) if wiersze else do
         rok, numer = int(miesiac_bazowy[:4]), int(miesiac_bazowy[5:7])
-        while brak > 0 and rata > 0:
+        przejrzane = 0
+        while brak > 0:
             rok, numer = _nastepny_miesiac(rok, numer)
+            przejrzane += 1
+            if przejrzane > _MAKS_RAT_DOPISANYCH:
+                raise KpirError(
+                    f"Odpisy sprzed programu wymagałyby dopisania rat dalej niż {_MAKS_RAT_DOPISANYCH} miesięcy "
+                    "od ostatniej raty planu. Sprawdź kwotę i miesiąc „do”.",
+                    kod="kpir.odpisy_przed_plan_za_dlugi",
+                )
             miesiac = f"{rok:04d}-{numer:02d}"
             if pomin(miesiac):
                 continue
@@ -2365,6 +2423,7 @@ def plan_odpisow(conn: sqlite3.Connection, srodek_trwaly_id: int) -> tuple[Pozyc
             rozklad,
             wartosc - Decimal(srodek["odpisy_przed_programem"]),
             srodek["odpisy_przed_programem_do"],
+            odpis_miesieczny(wartosc, stawka),
             {m: Decimal(w["kwota"]) for m, w in juz_zaksiegowane.items()},
             pomin,
         )
@@ -2459,9 +2518,11 @@ def wykaz_skladnikow_na_dzien(conn: sqlite3.Connection, dzien: date) -> tuple[Wi
     # Wydatki na nabycie to osobna dana (migracja 0309), nie wartość początkowa: darowizna ma 0.
     # Brak wpisu odmawia, a nie podstawia wartości początkowej.
     bez_wydatkow: list[str] = []
-    for srodek_id, nazwa, data_nabycia, wartosc, metoda, wydatki, przed_programem, przed_do in conn.execute(
+    # Samochód osobowy z odpisami sprzed programu: kwota zaliczona do kosztów zależy od limitu z tych lat, a program ich nie zna.
+    samochody_przed: list[str] = []
+    for srodek_id, nazwa, data_nabycia, wartosc, metoda, wydatki, przed_programem, przed_do, kst in conn.execute(
         "SELECT id, nazwa, data_nabycia, wartosc_poczatkowa, metoda_amortyzacji, wydatki_nabycia, "
-        "odpisy_przed_programem, odpisy_przed_programem_do "
+        "odpisy_przed_programem, odpisy_przed_programem_do, kst "
         "FROM srodek_trwaly WHERE data_przyjecia <= ? AND (data_zbycia IS NULL OR data_zbycia > ?)",
         (dzien.isoformat(), dzien.isoformat()),
     ).fetchall():
@@ -2471,12 +2532,16 @@ def wykaz_skladnikow_na_dzien(conn: sqlite3.Connection, dzien: date) -> tuple[Wi
         if wydatki is None:
             bez_wydatkow.append(nazwa)
             continue
-        # Odpisy sprzed programu wchodzą do sumy, gdy ich miesiące są już do dnia wykazu; częściowe nie są znane.
+        # Odpisy sprzed programu wchodzą do sumy i do kosztu, gdy ich miesiące są już do dnia wykazu; częściowe nie są znane.
         przed = Decimal(przed_programem) if przed_do is not None and przed_do <= dzien.strftime("%Y-%m") else Decimal("0")
+        if przed != 0 and kst_slownik.jest_samochod_osobowy(kst, None):
+            samochody_przed.append(nazwa)
         pozycje.append(
             (
                 data_nabycia, nazwa, Decimal(wartosc), metoda,
-                odpisy.get(srodek_id, Decimal("0")) + przed, koszty.get(srodek_id, Decimal("0")), Decimal(wydatki),
+                odpisy.get(srodek_id, Decimal("0")) + przed,
+                koszty.get(srodek_id, Decimal("0")) + przed,
+                Decimal(wydatki),
             )
         )
     if bez_daty:
@@ -2492,6 +2557,13 @@ def wykaz_skladnikow_na_dzien(conn: sqlite3.Connection, dzien: date) -> tuple[Wi
             f"{', '.join(repr(n) for n in bez_wydatkow)}. Podaj je poleceniem `srodki-trwale uzupelnij "
             "--wydatki-nabycia` (kwota 0 dla darowizny), bo wartość początkowa nie jest wydatkiem.",
             kod="kpir.wykaz_brak_wydatkow_nabycia",
+        )
+    if samochody_przed:
+        raise KpirError(
+            "Wykaz nie może podać kwoty odpisów zaliczonej do kosztów dla samochodu osobowego z odpisami sprzed "
+            f"programu: {', '.join(repr(n) for n in samochody_przed)}. Limit kosztu odpisu (art. 23 ust. 1 pkt 4 ustawy o PIT) "
+            "zależy od lat, których program nie zna, więc kwoty nie zgaduje. Wykaz trzeba sporządzić po ustaleniu tej kwoty.",
+            kod="kpir.wykaz_samochod_przed_programem",
         )
     for nazwa, data_przyjecia, cena in conn.execute(
         "SELECT nazwa, COALESCE(data_nabycia, data_przyjecia), cena_nabycia FROM wyposazenie "

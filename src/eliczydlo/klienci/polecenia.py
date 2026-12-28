@@ -3814,7 +3814,7 @@ def uzupelnij_dane_jpk_st(
     potwierdzam_placowke: bool = False,
     odpisy_przed_programem: Decimal | None = None,
     odpisy_przed_programem_do: str | None = None,
-) -> tuple[list[Path], tuple[str, ...]]:
+) -> tuple[list[Path], str]:
     return uslugi_kpir.uzupelnij_dane_jpk_st_i_eksportuj(
         cfg,
         conn,

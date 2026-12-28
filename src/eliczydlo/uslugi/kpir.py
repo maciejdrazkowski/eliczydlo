@@ -2651,6 +2651,21 @@ def _kurs_euro_jednorazowego(rok: int) -> Decimal:
     return wynik.kurs
 
 
+def _odmow_odpisow_przed_programem_dla_spolki(
+    cfg: Konfiguracja, odpisy: Decimal | None, do: str | None
+) -> None:
+    """Spółka z o.o. ma amortyzację w księdze CIT, a nie w KPiR, więc odpisów sprzed programu nie przyjmuje. Odmowa
+    przed zapisem, tym samym predykatem co przy kategorii samochodu (`prowadzi_ksiegi_handlowe`)."""
+    from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+
+    if (odpisy is not None or do is not None) and uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        raise NieprawidloweDaneError(
+            "Odpisów sprzed programu nie podaje się dla spółki z o.o.: jej amortyzację liczy księga podatkowa "
+            "(CIT), a KPiR tego składnika nie planuje.",
+            kod="kpir.odpisy_przed_nie_dla_spolki",
+        )
+
+
 def przyjmij_srodek_trwaly_i_eksportuj(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2694,6 +2709,7 @@ def przyjmij_srodek_trwaly_i_eksportuj(
     biegnie WEWNĄTRZ tej grupy: bramę mają `zaksieguj_odpis_i_eksportuj`
     i `zbadz_skladnik_i_eksportuj`, bo one KSIĘGUJĄ w KPiR.
     """
+    _odmow_odpisow_przed_programem_dla_spolki(cfg, odpisy_przed_programem, odpisy_przed_programem_do)
     if (
         cfg.forma_prawna != "sp_zoo"
         and kategoria_samochodu is None
@@ -2761,6 +2777,43 @@ def przyjmij_srodek_trwaly_i_eksportuj(
         return WynikPrzyjeciaSrodkaTrwalego(srodek_trwaly_id=srodek_id, eksport=eksport)
 
 
+def rada_o_odpisach_w_pelnej_kwocie(conn: sqlite3.Connection, srodek_trwaly_id: int, miesiace: tuple[str, ...]) -> str:
+    """Jedna rada dla okna, strony i CLI: odpisy za `miesiace` poszły w pełnej kwocie, zanim znana była kategoria
+    samochodu. Co zrobić, zależy od miesiąca: otwarty — storno odpisu i ponowny odpis; zamknięty — najpierw otwarcie
+    miesiąca; rok zamknięty albo składnik zbyty — storna nie ma, poprawkę robi się poza programem."""
+    lista = ", ".join(miesiace)
+    zbyty = conn.execute("SELECT data_zbycia FROM srodek_trwaly WHERE id = ?", (srodek_trwaly_id,)).fetchone()[0] is not None
+    wstep = f"Odpisy za {lista} zaksięgowano w pełnej kwocie, zanim znana była kategoria samochodu."
+    if zbyty:
+        return f"{wstep} Składnik jest zbyty, więc storno nie przejdzie: poprawkę trzeba zrobić poza programem."
+    otwarte: list[str] = []
+    zamkniete: list[str] = []
+    rok_zamkniety: list[str] = []
+    for miesiac in miesiace:
+        if kpir_zamkniecie_roku.czy_rok_zamkniety(conn, int(miesiac[:4])):
+            rok_zamkniety.append(miesiac)
+        elif kpir_model.czy_miesiac_zamkniety(conn, miesiac):
+            zamkniete.append(miesiac)
+        else:
+            otwarte.append(miesiac)
+    czesci = [wstep]
+    if otwarte:
+        czesci.append(
+            f"Za {', '.join(otwarte)} miesiąc jest otwarty: stornuj odpis (`srodki-trwale odpis-storno`) "
+            "i zaksięguj go ponownie, żeby koszt liczył się z limitem."
+        )
+    if zamkniete:
+        czesci.append(
+            f"Za {', '.join(zamkniete)} miesiąc jest zamknięty: najpierw go otwórz (`kpir otworz-miesiac --okres RRRR-MM "
+            "--powod …`), potem stornuj odpis i zaksięguj go ponownie."
+        )
+    if rok_zamkniety:
+        czesci.append(
+            f"Za {', '.join(rok_zamkniety)} rok jest zamknięty: storno nie przejdzie, poprawkę trzeba zrobić poza programem."
+        )
+    return " ".join(czesci)
+
+
 def uzupelnij_dane_jpk_st_i_eksportuj(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2777,7 +2830,7 @@ def uzupelnij_dane_jpk_st_i_eksportuj(
     potwierdzam_placowke: bool = False,
     odpisy_przed_programem: Decimal | None = None,
     odpisy_przed_programem_do: str | None = None,
-) -> tuple[list[Path], tuple[str, ...]]:
+) -> tuple[list[Path], str]:
     """Uzupełnia dane kartoteki dla środka już przyjętego: dane wymagane przez JPK_ST(1)
     (migracja 0022), wydatki na nabycie (migracja 0309), od których zależy wykaz, i potwierdzenie placówki
     dla KST 110 (migracja 0351), a dla samochodu osobowego bez kategorii jej dopisanie (art. 23 ust. 1 pkt 4).
@@ -2794,6 +2847,7 @@ def uzupelnij_dane_jpk_st_i_eksportuj(
 
     Zwraca eksport oraz miesiące odpisów zaksięgowanych w pełnej kwocie, bo odpowiedź o samochodzie dopiero
     teraz ustaliła limit. Ekrany pokazują te miesiące z radą: storno odpisu i ponowny odpis."""
+    _odmow_odpisow_przed_programem_dla_spolki(cfg, odpisy_przed_programem, odpisy_przed_programem_do)
     if kategoria_samochodu is not None and kategoria_samochodu != kpir_srodki_trwale.SAMOCHOD_NIEOSOBOWY:
         # Spółka z o.o. limit odpisu liczy z napędu i emisji CO2, a kategorii nie podaje. Tor wybiera ten sam
         # predykat co okno i strona, bez porównywania formy prawnej. Odpowiedź „nie_osobowy” spółka podaje, bo
@@ -2821,7 +2875,8 @@ def uzupelnij_dane_jpk_st_i_eksportuj(
             odpisy_przed_programem_do=odpisy_przed_programem_do,
         )
         eksport = eksportuj_po_zmianie(cfg, conn, rok_eksportu)
-    return eksport, odpisy_w_pelnej_kwocie
+    rada = rada_o_odpisach_w_pelnej_kwocie(conn, srodek_trwaly_id, odpisy_w_pelnej_kwocie) if odpisy_w_pelnej_kwocie else ""
+    return eksport, rada
 
 
 def ustaw_wynagrodzenie_natura(

@@ -1607,7 +1607,13 @@ def _problemy_odpisow(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -
             )
             continue
         for rata in kpir_srodki_trwale.plan_odpisow(conn, srodek_id):
-            if rata.miesiac != okres or rata.zaksiegowany or rata.kwota == 0:
+            # Rata z miesięcy do zbycia, której nie ma w księdze, już siedzi w kosztach zbycia: nie da się jej dopisać.
+            if (
+                rata.miesiac != okres
+                or rata.zaksiegowany
+                or rata.kwota == 0
+                or kpir_srodki_trwale.odpis_po_zbyciu_w_koszcie(conn, srodek_id, rata.miesiac)
+            ):
                 continue
             problemy.append(
                 Problem(

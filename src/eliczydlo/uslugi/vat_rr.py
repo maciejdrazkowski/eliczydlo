@@ -153,7 +153,7 @@ def _wymagany_tekst(tekst: str, pole: str) -> str:
 
 
 _WYJSCIE_ZAMKNIETY_MIESIAC = (
-    "program nie otwiera zamkniętego miesiąca i nie przenosi kosztu na inny. Zgłoś to biuru rachunkowemu, "
+    "program sam nie otwiera zamkniętego miesiąca i nie przenosi kosztu na inny. Zgłoś to biuru rachunkowemu, "
     "bo korekta KPiR za zamknięty miesiąc to decyzja księgowa, nie program."
 )
 _WYJSCIE_ZWROT_ZAMKNIETY_MIESIAC = (

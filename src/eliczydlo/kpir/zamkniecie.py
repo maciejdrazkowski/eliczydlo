@@ -24,15 +24,22 @@ def czy_zamkniety(conn: sqlite3.Connection, okres: str) -> bool:
 
 
 def _wyrownaj_nadwyzke_art22_7d(conn: sqlite3.Connection, okres: str) -> None:
-    """Nadwyżka zmniejszenia kosztu z art. 22 ust. 7d, która weszła do przychodu przed resztami kosztów miesiąca,
-    wraca do kosztów przy zamknięciu. Wyrównanie to wpis wewnętrzny: kol. 10 i kol. 15 maleją o tę samą kwotę, więc
-    przychód i koszt spadają razem. Netuje się tylko tyle, ile koszty miesiąca pokrywają, a reszta zostaje przychodem.
-    Zamknięcie po otwarciu nie podwaja wyrównania: suma nadwyżki zawiera już ujemny wiersz poprzedniego."""
-    rows = conn.execute("SELECT przychod_art22_7d FROM kpir_wpis WHERE miesiac = ?", (okres,)).fetchall()
-    nadwyzka = sum((Decimal(r[0]) for r in rows if r[0] is not None), Decimal("0"))
-    koszty = max(kpir_model.suma_kosztow_do_dochodu(conn, okres), Decimal("0"))
-    x = min(nadwyzka, koszty)
-    if x <= 0:
+    """Nadwyżka zmniejszenia kosztu z art. 22 ust. 7d, która weszła do przychodu przed resztami kosztów miesiąca, wraca do
+    kosztów przy zamknięciu. Wyrównanie to wpis wewnętrzny: kol. 10 i kol. 15 idą o tę samą kwotę, więc przychód i koszt
+    zmieniają się razem. Cel to nadwyżka z zapisanych korekt, ograniczona kosztami miesiąca przed wyrównaniem (nie mniej niż 0).
+    Zamknięcie zapisuje tylko różnicę do celu: ponowne zamknięcie po otwarciu niczego nie podwaja, a storno kosztu
+    po wyrównaniu zwraca nadwyżkę do przychodu (różnica jest wtedy dodatnia)."""
+    marker = f"wyrownanie-art22-7d-{okres}"
+    wiersze = conn.execute(
+        "SELECT przychod_art22_7d, kol4_nr_dowodu FROM kpir_wpis WHERE miesiac = ? AND przychod_art22_7d IS NOT NULL",
+        (okres,),
+    ).fetchall()
+    nadwyzka = sum((Decimal(w[0]) for w in wiersze if w[1] != marker), Decimal("0"))
+    wyrownane = -sum((Decimal(w[0]) for w in wiersze if w[1] == marker), Decimal("0"))
+    koszty_przed = kpir_model.suma_kosztow_do_dochodu(conn, okres) + wyrownane
+    cel = min(nadwyzka, max(koszty_przed, Decimal("0")))
+    delta = cel - wyrownane
+    if delta == 0:
         return
     rok, numer_miesiaca = int(okres[:4]), int(okres[5:7])
     wpis_id = kpir_model._zapisz_wpis(
@@ -40,17 +47,17 @@ def _wyrownaj_nadwyzke_art22_7d(conn: sqlite3.Connection, okres: str) -> None:
         rok=rok,
         miesiac=okres,
         data_zdarzenia=date(rok, numer_miesiaca, calendar.monthrange(rok, numer_miesiaca)[1]),
-        numer_dowodu=f"wyrownanie-art22-7d-{okres}",
+        numer_dowodu=marker,
         opis="Wyrównanie nadwyżki korekt kosztu z art. 22 ust. 7d ustawy o PIT przy zamknięciu miesiąca",
         kol9=Decimal("0"),
-        kol10=-x,
+        kol10=-delta,
         kol14=Decimal("0"),
-        kol15=-x,
+        kol15=-delta,
         zrodlo_id=None,
         operacja="wyrownanie_art22_7d",
-        dane_dziennika={"miesiac": okres, "kwota": str(x)},
+        dane_dziennika={"miesiac": okres, "kwota": str(delta)},
     )
-    kpir_model.zapisz_nadwyzke_art22_7d(conn, wpis_id, -x)
+    kpir_model.zapisz_nadwyzke_art22_7d(conn, wpis_id, -delta)
 
 
 def zamknij_miesiac(conn: sqlite3.Connection, okres: str) -> None:

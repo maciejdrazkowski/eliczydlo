@@ -89,6 +89,7 @@ NAPIS_WSZYSTKIE = "Wszystkie"
 #: Nazwa spoza słownika zostaje surowa: nic nie znika.
 OPISY_OPERACJI: dict[str, str] = {
     "adres_podatnika_zapisany": "Zapisano adres podatnika",
+    "wyrownanie_art22_7d": "Wyrównanie nadwyżki korekt kosztu z art. 22 ust. 7d przy zamknięciu miesiąca",
     "aktualizacja_kopia": "Wykonano kopię przed aktualizacją",
     "aktualizacja_sprawdz": "Sprawdzono dostępność aktualizacji",
     "backup_pliki": "Zapisano pliki kopii zapasowej",

@@ -13526,7 +13526,7 @@ def _polecenie_kpir_srodek_uzupelnij(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        eksport, odpisy_w_pelnej_kwocie = uslugi_kpir.uzupelnij_dane_jpk_st_i_eksportuj(
+        eksport, rada = uslugi_kpir.uzupelnij_dane_jpk_st_i_eksportuj(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "kpir środek trwały uzupełnij"),
@@ -13551,11 +13551,8 @@ def _polecenie_kpir_srodek_uzupelnij(args: argparse.Namespace) -> int:
 
     print(f"Uzupełniono dane środka trwałego id={args.id}.")
     _wypisz_eksport(eksport)
-    if odpisy_w_pelnej_kwocie:
-        print(
-            "Odpisy za " + ", ".join(odpisy_w_pelnej_kwocie) + " zaksięgowano w pełnej kwocie, zanim znana była kategoria "
-            "samochodu. Stornuj je (`srodki-trwale odpis-storno`) i zaksięguj ponownie, żeby koszt liczył się z limitem."
-        )
+    if rada:
+        print(rada)
     conn.close()
     return 0
 
@@ -13988,7 +13985,7 @@ def _polecenie_kpir_srodek_trwaly_zbycie(args: argparse.Namespace) -> int:
     print(f"  amortyzacja kończy się na miesiącu {z.miesiac} (art. 22h ust. 1 pkt 1)")
     for miesiac_luki, kwota_luki in z.luki:
         print(
-            f"  luka w odpisach za zamknięty miesiąc {miesiac_luki}: {kwota_luki} zł "
+            f"  luka w odpisach za miesiąc, którego nie da się już zaksięgować ({miesiac_luki}): {kwota_luki} zł "
             "(raty nie wrócą do księgi)"
         )
     if z.kpir_wpis_id is not None:

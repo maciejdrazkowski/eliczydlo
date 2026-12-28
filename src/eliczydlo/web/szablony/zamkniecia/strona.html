@@ -202,7 +202,7 @@
   {{ potwierdzenie_nieodwracalne(
       "/zamkniecia/miesiac", token_miesiac, "Zamknij miesiąc " ~ okres,
       ["Pieczętuje treść księgi tego miesiąca i blokuje dalszą edycję jego wpisów.",
-       "Program nie ma funkcji cofającej zamknięcie miesiąca — poprawka wymaga storna."],
+       "Miesiąc otwiera się z powodem (`kpir otworz-miesiac`), dopóki rok nie jest zamknięty. Bez otwarcia poprawka wymaga storna."],
       fraza_miesiac, "Zamknij miesiąc", [("okres", okres), ("rok", rok)]) }}
   {% elif furtka %}
   <form method="post" action="/zamkniecia/miesiac-mimo-ostrzezen" class="nieodwracalne">

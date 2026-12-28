@@ -173,7 +173,7 @@ def _instrukcja_storna(
         "faktura jest w rejestrze krajowym i nie ma odpowiednika w księdze — trzeba to domknąć ręcznie.\n"
         f"CO ZROBIĆ: przychód należy do miesiąca {miesiac}. Nie wpisuj go do późniejszego miesiąca, "
         "bo przesunąłby przychód na inny okres podatkowy. Sposób ujęcia w zamkniętym miesiącu rozstrzyga "
-        "biuro albo właściciel, a program nie otwiera zamkniętego miesiąca KPiR.\n"
+        "biuro albo właściciel. Program sam nie otwiera zamkniętego miesiąca KPiR (robi to tylko `kpir otworz-miesiac` z powodem, dopóki rok nie jest zamknięty).\n"
         "DLACZEGO NIE do zamkniętego miesiąca: zamknięcie zapisuje sumę "
         "kontrolną wpisów, a jeżeli za ten miesiąc poszedł już JPK_V7M, "
         "dopisanie rozjechałoby księgę ze złożoną deklaracją.\n"
@@ -1470,7 +1470,7 @@ def _sprawdz_zastapienie_przed_numerem(conn: sqlite3.Connection, odrzucona_id: i
             if kpir_model.czy_miesiac_zamkniety(conn, str(wiersz[0])):
                 raise FakturyError(
                     "Faktura odrzucona przez KSeF była ujęta w KPiR w zamkniętym miesiącu "
-                    f"{wiersz[0]}. Zdjęcie jej ujęcia wymagałoby wpisu w tym miesiącu, a program go nie otwiera.\n"
+                    f"{wiersz[0]}. Zdjęcie jej ujęcia wymagałoby wpisu w tym miesiącu, a program sam go nie otwiera (robi to `kpir otworz-miesiac` z powodem, dopóki rok nie jest zamknięty).\n"
                     "CO ZROBIĆ: nie wystawiaj zastępczej, dopóki miesiąc jest zamknięty, albo uzgodnij z biurem sposób ujęcia.",
                     kod="faktury.zastepcza_w_zamknietym_miesiacu",
                 )

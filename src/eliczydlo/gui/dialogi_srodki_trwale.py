@@ -750,7 +750,7 @@ class UzupelnijDaneJpkStDialog(QDialog):
         return self._pole_wydatki.text().strip()
 
     def potwierdzam_placowke(self) -> bool:
-        """Odznaczone = nie zmieniaj; zaznaczone zapisuje potwierdzenie placówki dla KŨT 110."""
+        """Odznaczone = nie zmieniaj; zaznaczone zapisuje potwierdzenie placówki dla KŚT 110."""
         return self._placowka.isChecked()
 
     def odpisy_przed_programem(self):
