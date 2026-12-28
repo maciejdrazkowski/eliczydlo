@@ -74,7 +74,7 @@ def sprawdz(
             "pokrywających się z czynnościami z umowy o pracę, odbiera "
             "prawo do podatku liniowego za CAŁY rok podatkowy, wstecz. "
             "Przy ryczałcie (art. 8 ust. 2 pkt 1 i 2 ustawy o zryczałtowanym "
-            "podatku dochodowym), dotyczącym usług i sprzedaży towarów oraz wyrobów, "
+            "podatku dochodowym), dotyczącym usług i sprzedaży towarów i wyrobów, "
             "utrata następuje od dnia uzyskania przychodu "
             "do końca roku, także gdy te czynności były wykonywane na etacie "
             "w roku poprzednim. "
