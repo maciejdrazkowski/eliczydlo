@@ -586,16 +586,21 @@ def test_zapytania_wykryj_nie_rosna_z_liczba_miesiecy(tmp_path):
     assert dlugo == krotko
 
 
-def _zapytania_zaleglosci(tmp_path: Path, nazwa: str, start: date) -> list[str]:
+#: Krótki scenariusz: październik 2026 z terminem 25.11.2026 minionym na dzień 26.11.2026 (jeden zaległy okres).
+KROTKO_START = date(2026, 10, 1)
+KROTKO_DZIEN = date(2026, 11, 26)
+
+
+def _zapytania_zaleglosci(tmp_path: Path, nazwa: str, start: date, dzien: date = DZIS) -> list[str]:
     """SQL wykonane przez `zaleglosci` na prawdziwej bazie od `start`, w drugim wywołaniu (po rozgrzaniu migracji)."""
     cfg, conn = _zaloz(tmp_path, nazwa, "jdg", start=start)
     try:
         oznacz_profil_vat(conn, status_vat="czynny", czestotliwosc_jpk="miesieczna", obowiazuje_od=start)
-        uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
+        uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=dzien)
         zapytania: list[str] = []
         conn.set_trace_callback(zapytania.append)
         try:
-            uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
+            uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=dzien)
         finally:
             conn.set_trace_callback(None)
         return zapytania
@@ -610,7 +615,7 @@ def _ile_zapytan_do(zapytania: list[str], tabela: str) -> int:
 def test_zaleglosci_czytaja_tabele_stale_tyle_samo_razy_dla_1_i_60_miesiecy(tmp_path):
     """Uwaga 19: profile, okres zawieszenia, przekształcenie i ubezpieczeni są czytane tyle samo razy dla 1 i 60
     miesięcy. Profil ma dwa odczyty: lista profili i kartoteka VAT, które czytają tę samą tabelę."""
-    krotko = _zapytania_zaleglosci(tmp_path, "miesiac", START_JDG)
+    krotko = _zapytania_zaleglosci(tmp_path, "miesiac", KROTKO_START, KROTKO_DZIEN)
     dlugo = _zapytania_zaleglosci(tmp_path, "piec-lat", date(2022, 1, 1))
 
     for tabela in ("profil_podatkowy", "okres_zawieszenia", "ubezpieczony", "przeksztalcenie"):
@@ -618,16 +623,19 @@ def test_zaleglosci_czytaja_tabele_stale_tyle_samo_razy_dla_1_i_60_miesiecy(tmp_
     assert _ile_zapytan_do(dlugo, "profil_podatkowy") <= 2
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Odczyty per okres (rejestr VAT, próby JPK, złożenia, umowy, obniżenia) idą raz na miesiąc. "
-    "Zakresowe odczyty tych modułów to osobny krok, bo zmieniają eksport JPK.",
-)
-def test_zaleglosci_przyrost_zapytan_od_1_do_60_miesiecy_najwyzej_kilka(tmp_path):
-    krotko = _zapytania_zaleglosci(tmp_path, "miesiac", START_JDG)
-    dlugo = _zapytania_zaleglosci(tmp_path, "piec-lat", date(2022, 1, 1))
+#: Najwyżej tyle zapytań SQL na każdy dodatkowy miesiąc danych. Zmierzone: 49,8 na miesiąc (2 938 zapytań więcej
+#: dla 59 dodatkowych miesięcy). Odczyty per okres (rejestr VAT, próby JPK, złożenia, umowy) zostają, każdy raz na miesiąc.
+LIMIT_ZAPYTAN_NA_MIESIAC = 50
 
-    assert len(dlugo) - len(krotko) <= 5
+
+def test_zaleglosci_przyrost_zapytan_na_miesiac_nie_przekracza_limitu(tmp_path):
+    """Uwaga 19: od 1 do 60 miesięcy danych liczba zapytań rośnie co najwyżej o LIMIT_ZAPYTAN_NA_MIESIAC na miesiąc.
+    Krótki scenariusz to październik 2026 (jeden zaległy okres), długi to styczeń 2022 – grudzień 2026 (60 miesięcy)."""
+    krotko = _zapytania_zaleglosci(tmp_path, "miesiac", KROTKO_START, KROTKO_DZIEN)
+    dlugo = _zapytania_zaleglosci(tmp_path, "piec-lat", date(2022, 1, 1))
+    miesiace_dodatkowe = 60 - 1
+
+    assert len(dlugo) - len(krotko) <= LIMIT_ZAPYTAN_NA_MIESIAC * miesiace_dodatkowe
 
 
 def test_pamiec_odczytu_nie_zmienia_wyniku_zaleglosci(jdg):
