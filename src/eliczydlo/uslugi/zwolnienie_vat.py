@@ -1024,6 +1024,14 @@ class NaliczonyPrzedUtrata:
         return self.data_decyzji is not None and self.zwiazany
 
     @property
+    def opis_decyzji(self) -> str:
+        """Jedno zdanie o decyzji dla okna, strony i wydruku CLI: bez decyzji, „związany” albo „nie odliczam”, z dniem."""
+        if self.data_decyzji is None:
+            return "bez decyzji"
+        rodzaj = "związany" if self.zwiazany else "nie odliczam"
+        return f"{rodzaj}, z dnia {self.data_decyzji.isoformat()}"
+
+    @property
     def dzien_tekst(self) -> str:
         """Dzień zakupu do kolumny tabeli w oknie i na stronie: wpływ, a przy samonaliczeniu dzień obowiązku."""
         if self.data_wplywu is not None:
