@@ -2311,11 +2311,12 @@ _R8_KPIR_BEZ_BRAMY: dict[str, str] = {
     ),
 }
 
-#: Funkcje `uslugi.faktury` pod bramą — 6, wszystkie z toru KPiR.
+#: Funkcje `uslugi.faktury` pod bramą — 7, wszystkie z toru KPiR.
 _R8_FAKTURY_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] = {
     "dokoncz_ksiegowanie": lambda cfg, conn: uslugi_faktury.dokoncz_ksiegowanie(
         cfg, conn, 1, kontekst=kontekst_testowy("reguła 8 faktury")
     ),
+    "wiersz_z_brakami": lambda cfg, conn: uslugi_faktury.wiersz_z_brakami(cfg, conn, 1),
     "zaksieguj_wykonanie_zaliczki": lambda cfg, conn: uslugi_faktury.zaksieguj_wykonanie_zaliczki(
         cfg, conn, (1,), data_wykonania=date(2027, 1, 31), kontekst=kontekst_testowy("reguła 8 faktury")
     ),

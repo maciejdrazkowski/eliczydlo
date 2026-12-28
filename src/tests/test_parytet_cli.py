@@ -84,6 +84,14 @@ _ZAPIS_WEJSCIA_Z_BAJTOW: dict[Klucz, str] = {
     ),
 }
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.faktury", "wiersz_z_brakami"): (
+        "jeden wiersz tabeli faktur z brakami w KPiR po id dla karty faktury w oknie i na stronie; CLI daje "
+        "listę faktur niezaksiegowanych, a nie pojedynczy wiersz"
+    ),
+    ("eliczydlo.uslugi.ksiegi_dokumenty", "wiersz_z_brakami_w_ksiegach"): (
+        "jeden wiersz tabeli faktur z brakami w księgach spółki po id dla karty faktury w oknie i na stronie; CLI daje "
+        "listę faktur niezaksiegowanych, a nie pojedynczy wiersz"
+    ),
     ("eliczydlo.uslugi.sytuacje.silnik", "katalog"): (
         "katalog kart pasujących do formy i VAT: adapter `katalog_sytuacji` dla okna i strony; CLI ma "
         "`sytuacje lista` i `sytuacje pokaz`, które czytają wykrycia i kartę, a nie katalog"
