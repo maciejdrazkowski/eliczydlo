@@ -106,7 +106,7 @@ def test_formularz_ma_wartosci_startowe_okna_a_termin_zalezy_od_toru(klient, csr
     assert html.count('name="poz_nazwa"') == 1
     assert "Dodaj pozycję" in html
     if forma_prawna == "jdg":
-        assert 'name="termin" value="2026-10-01"' in html and "wymagany" not in html
+        assert 'name="termin" value=""' in html and "wymagany" not in html
     else:
         assert 'name="termin" value=""' in html and "wymagany: dekret" in html
     assert "baner-wznowienia" not in html
@@ -472,6 +472,19 @@ def test_ksiegi_handlowe_wymagaja_terminu_platnosci_bez_wartosci_domyslnej(klien
 @JDG
 def test_kpir_przyjmuje_pusty_termin(klient, csrf_sesji, forma_prawna):
     assert klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=_formularz(csrf_sesji, termin="")).status_code == 200
+
+
+@JDG
+def test_podsumowanie_pokazuje_termin_platnosci_albo_brak(klient, csrf_sesji, forma_prawna):
+    """Termin płatności przed wysyłką: pusty formularz to „brak”, wpisany termin to jego data. Bez poprawki kreator
+    podstawiał dzisiejszą datę w formularzu, a podsumowanie nie miało wiersza „Termin płatności”."""
+    bez = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=_formularz(csrf_sesji, termin=""))
+    assert bez.status_code == 200, bez.text
+    assert "Termin płatności brak" in tekst_widoczny(bez.text)
+
+    z_terminem = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=_formularz(csrf_sesji, termin="2026-10-15"))
+    assert z_terminem.status_code == 200, z_terminem.text
+    assert "Termin płatności 2026-10-15" in tekst_widoczny(z_terminem.text)
 
 
 def test_podsumowanie_odrzuca_zepsute_zadanie(klient, csrf_sesji):
