@@ -19,6 +19,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
 from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy
 
@@ -118,6 +119,18 @@ def test_zawieszenie_spolki_wylacza_dzien_dla_skutkow_w_programie(spolka):
     )
     assert podatki_profil.czy_zawieszona(conn, date(2027, 2, 10)) is True
     assert podatki_profil.czy_zawieszona(conn, date(2027, 4, 1)) is False
+
+
+def test_vat_nie_dotyczy_spolki_wymienia_zawieszenie_w_krs(spolka):
+    """Spółka czynna z zawieszeniem wpisanym do KRS na cały luty 2027, bez zdarzeń VAT. Tekst „VAT nie dotyczy”
+    ma podać zawieszenie jako przyczynę, a nie tylko zwolnienie albo brak rejestracji z kartoteki statusu VAT."""
+    cfg, conn = spolka
+    uslugi_zawieszenie.dodaj(
+        cfg, conn, _kontekst(), od_tekst="2027-02-01", do_tekst="2027-02-28", podstawa="wpis KRS 1/2027"
+    )
+    tekst = uslugi_ksiegi_dokumenty.tekst_vat_nie_dotyczy(cfg)
+    assert "zawieszona" in tekst
+    assert "KRS" in tekst
 
 
 def test_zawieszenie_jdg_bez_konca_dalej_dziala(jdg):
