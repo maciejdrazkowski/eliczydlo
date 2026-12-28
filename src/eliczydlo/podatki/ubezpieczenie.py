@@ -262,7 +262,10 @@ def _komunikat_zdublowanego_pesel(conn: sqlite3.Connection, pesel: str) -> str:
     if wiersz is not None and not wiersz[1]:
         return (
             f"Osoba o numerze PESEL {maskuj_pesel(pesel)} jest już w kartotece jako nieaktywna (nr {wiersz[0]}). "
-            f"Nie dodawaj jej drugi raz: przywróć ją poleceniem `podatki osoba-przywroc --ubezpieczony {wiersz[0]}`."
+            f"Nie dodawaj jej drugi raz: przywróć ją poleceniem `podatki osoba-przywroc --ubezpieczony {wiersz[0]}`. "
+            "Jeśli zmieniło się nazwisko, po przywróceniu popraw dane poleceniem "
+            f"`podatki osoba-popraw --ubezpieczony {wiersz[0]} --imie … --nazwisko …` "
+            "albo przyciskiem „Popraw imię i nazwisko”."
         )
     return (
         f"Osoba o numerze PESEL {maskuj_pesel(pesel)} jest już w kartotece — sprawdź, czy to nie duplikat."
@@ -1115,7 +1118,8 @@ def zapisz_ulge(
             raise NieprawidloweDaneError(
                 "Wakacje składkowe (art. 17a ustawy o systemie ubezpieczeń społecznych) wymagają okresu z pełnymi "
                 "składkami społecznymi: zakresu z emerytalną albo zapisanej podstawy dla kodu 05 10. Okres z samą "
-                "zdrowotną nie ma czego zwalniać. Błędny wpis usuwa się w Profilach ubezpieczeniowych (ulga-usun).",
+                "zdrowotną nie ma czego zwalniać. Błędny okres usuwa się przyciskiem „Usuń okres” (`podatki okres-usun`) "
+                "i wpisuje ponownie z pełnym zakresem składek.",
                 kod="podatki.ulga",
             )
         inny = conn.execute(
