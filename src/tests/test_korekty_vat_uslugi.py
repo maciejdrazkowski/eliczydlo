@@ -3339,7 +3339,7 @@ def test_pojazd_50_z_proporcja_60_zmiana_na_pelne_z_ewidencja_daje_korekte_w_gor
     # art. 90 z chwili nabycia (0,6) zostaje (art. 90b ust. 5). Wartość początkowa 1 000 + 230 × 0,7 = 1 161 zł ≤ 15 000 zł,
     # więc okres korekty to 12 miesięcy; od stycznia do czerwca minęło 5, zostało 7.
     # Korekta w górę: 230 × (0,6 − 0,3) × 7/12 = 69 × 7/12 = 40,25 zł w 06.2027. Pojazd z ewidencją i pełnym użyciem
-    # wchodzi do VAT-26 od zmiany: termin 30.06.2027, mimo że prawo zapisane jest jako częściowe z proporcją 0,6.
+    # jest pełne z ewidencją (VAT-26 złożony w czerwcu, bez terminu do odnotowania), mimo że prawo zapisane jest jako częściowe z proporcją 0,6.
     # Informacja nie jest jeszcze złożona, więc zegar na 20.06.2027 pokazuje termin przed upływem.
     _przypnij_zegar(monkeypatch, date(2027, 6, 20))
     oznacz_profil_vat(conn)
@@ -3349,11 +3349,14 @@ def test_pojazd_50_z_proporcja_60_zmiana_na_pelne_z_ewidencja_daje_korekte_w_gor
     prawo, odliczenie, k_43 = _wiersz_zakupu_pojazdu(conn, faktura)
     assert (prawo, Decimal(odliczenie), k_43) == ("czesciowe", Decimal("0.3"), "69.00")
 
-    _zmien(conn, faktura, data_zmiany=date(2027, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja")
+    _zmien(
+        conn, faktura, data_zmiany=date(2027, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja",
+        data_zlozenia_vat26=date(2027, 6, 15),
+    )
 
     assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2027-06": Decimal("40.25")}
-    (termin,) = korekty_vat.terminy_vat26(conn)
-    assert (termin.faktura_zakupu_id, termin.termin, termin.po_terminie) == (faktura, date(2027, 6, 30), False)
+    # Zmiana z datą złożenia VAT-26 w wierszu nie ma terminu do odnotowania (`terminy_vat26`): informacja jest złożona.
+    assert korekty_vat.terminy_vat26(conn) == ()
     zdanie = korekty_vat.zdanie_pojazdu_vat(conn, faktura)
     assert zdanie.startswith(
         f"Pojazd z faktury zakupu #{faktura}: udział 50 % VAT przy zakupie, od 2027-06-15 udział 100 %, "
