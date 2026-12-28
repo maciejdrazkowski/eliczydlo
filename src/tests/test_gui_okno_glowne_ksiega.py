@@ -209,3 +209,20 @@ def test_korekta_vat_z_ksiegi_zapisuje_wpis_i_odswieza_ksiege(
         "Korekta kosztu o VAT zapisana za 2026-09: VAT 115,00 zł, "
         "koszty zmniejszone o 0,00 zł, przychód 115,00 zł."
     ]
+
+
+def test_ostrzezenie_natury_pokazuje_sie_w_karcie_ksiegi_i_chowa_sie_bez_wpisow(qtbot):
+    """Etykieta ostrzeżenia o wpisach listy z naturą liczonej dwa razy: tekst widoczny, gdy `ustaw_ostrzezenie` dostaje
+    zdanie, i ukryty, gdy dostaje `None` (wszystkie wpisy poprawne). Wpisy wykrywa `uslugi.place`; tu sprawdza się tylko
+    wyświetlenie. Przed dodaniem etykiety ekran nie miał `ustaw_ostrzezenie` i test pada na atrybucie."""
+    from eliczydlo.gui.screens.ksiega import EkranKsiega
+
+    ekran = EkranKsiega()
+    qtbot.addWidget(ekran)
+    ekran.ustaw_ostrzezenie("Wpisy KPiR listy płac nr #7 są zaksięgowane przed poprawką natury.")
+    assert ekran._etykieta_ostrzezenia.isVisibleTo(ekran)
+    assert "#7" in ekran._etykieta_ostrzezenia.text()
+
+    ekran.ustaw_ostrzezenie(None)
+    assert not ekran._etykieta_ostrzezenia.isVisibleTo(ekran)
+    assert ekran._etykieta_ostrzezenia.text() == ""
