@@ -16,11 +16,13 @@ import pytest
 
 from eliczydlo.bank import dopasowanie as bank_dopasowanie
 from eliczydlo.bledy import BankError, NieprawidloweDaneError
+from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.test_jpk_v7k import _zapisz_config
 
 _NIP_DOSTAWCY = "1111111111"
 _RACHUNEK_WYKAZ = "61109010140000071219812874"
@@ -28,6 +30,11 @@ _RACHUNEK_SPOZA = "10203040506070809010111213"
 # Konto własne w kartotece z walutą PLN: pozycje wyciągu w testach idą z niego, a waluta jest znana.
 _RACHUNEK_WLASNY_PLN = "PL27114020040000300201355387"
 _RACHUNEK_WLASNY_EUR = "PL02101000710000000000000099"
+
+
+@pytest.fixture
+def cfg(tmp_path: Path):
+    return core_config.wczytaj(sciezka_config=_zapisz_config(tmp_path))
 
 
 @pytest.fixture
@@ -1252,7 +1259,7 @@ def test_zaplata_gotowka_z_przyszlosci_odmowa(conn, monkeypatch):
     assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 1
 
 
-def test_cofnij_ostatnia_zaplate_gotowka_zostawia_slad_w_dzienniku(conn):
+def test_cofnij_ostatnia_zaplate_gotowka_zostawia_slad_w_dzienniku(conn, cfg):
     """Zapłaty gotówką za fakturę 12 000,00 zł: 5 000,00 zł (21.08) i 7 000,00 zł (22.08), suma 12 000,00 zł, bez
     odmowy. Cofnięcie usuwa późniejszą (7 000,00 zł), zostaje 5 000,00 zł, a dziennik niesie jej dawny stan i powód."""
     faktura = _zasiej_fakture(conn, "12000.00", "2026-08-20", "FZ/GOT-3")
@@ -1263,6 +1270,7 @@ def test_cofnij_ostatnia_zaplate_gotowka_zostawia_slad_w_dzienniku(conn):
         "SELECT MAX(id) FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = ?", (faktura,)
     ).fetchone()[0]
     cofnieta = uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
+        cfg,
         conn,
         faktura_zakupu_id=faktura,
         wpis_id=wpis_id,
@@ -1286,12 +1294,12 @@ def test_cofnij_ostatnia_zaplate_gotowka_zostawia_slad_w_dzienniku(conn):
     assert "druga zaplata to pomylka" in slad[0][1]
 
 
-def test_cofnij_bez_zapisu_i_bez_powodu_odmowa(conn):
+def test_cofnij_bez_zapisu_i_bez_powodu_odmowa(conn, cfg):
     faktura = _zasiej_fakture(conn, "1000.00", "2026-08-20", "FZ/GOT-4")
 
     with pytest.raises(NieprawidloweDaneError) as bez_zapisu:
         uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
-            conn, faktura_zakupu_id=faktura, wpis_id=1, powod="pomylka", kontekst=kontekst_testowy("cofnij")
+            cfg, conn, faktura_zakupu_id=faktura, wpis_id=1, powod="pomylka", kontekst=kontekst_testowy("cofnij")
         )
     assert bez_zapisu.value.kod == "zaplata.brak_zapisu"
 
@@ -1299,13 +1307,13 @@ def test_cofnij_bez_zapisu_i_bez_powodu_odmowa(conn):
     wpis_id = conn.execute("SELECT id FROM zaplata_bez_rachunku").fetchone()[0]
     with pytest.raises(NieprawidloweDaneError) as bez_powodu:
         uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
-            conn, faktura_zakupu_id=faktura, wpis_id=wpis_id, powod="   ", kontekst=kontekst_testowy("cofnij")
+            cfg, conn, faktura_zakupu_id=faktura, wpis_id=wpis_id, powod="   ", kontekst=kontekst_testowy("cofnij")
         )
     assert bez_powodu.value.kod == "zaplata.brak_powodu"
     assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 1
 
 
-def test_cofnij_odmawia_gdy_wpis_nie_jest_juz_ostatni(conn):
+def test_cofnij_odmawia_gdy_wpis_nie_jest_juz_ostatni(conn, cfg):
     """Lista pokazała zapłatę 5 000,00 zł (21.08). Potem dopisano 7 000,00 zł (22.08). Cofnięcie starej zapłaty
     odmawia przed zapisem: usunęłoby inną zapłatę, niż użytkownik widział, a obie zostałyby w bazie bez zmian."""
     faktura = _zasiej_fakture(conn, "12000.00", "2026-08-20", "FZ/GOT-5")
@@ -1315,6 +1323,7 @@ def test_cofnij_odmawia_gdy_wpis_nie_jest_juz_ostatni(conn):
 
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
+            cfg,
             conn,
             faktura_zakupu_id=faktura,
             wpis_id=pokazany,

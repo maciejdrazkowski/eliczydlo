@@ -72,7 +72,12 @@ def _faktura_spoza_ksef(conn, *, numer: str, brutto: str) -> None:
     conn.commit()
 
 
-def test_zaplata_gotowka_na_pelna_kwote_zostaje_do_cofniecia(conn):
+@pytest.fixture
+def cfg(tmp_path):
+    return core_config.wczytaj(sciezka_config=_zapisz_config(tmp_path))
+
+
+def test_zaplata_gotowka_na_pelna_kwote_zostaje_do_cofniecia(conn, cfg):
     # Faktura 2 000 zł, poniżej progu, zapłacona gotówką w całości: wypada z „Do zapłaty”, ale zapis zostaje
     # na liście do cofnięcia, żeby pomyłkę dało się cofnąć w oknie i na stronie.
     _faktura_zakupu(conn, nr="KSEF-GOTOWKA", netto="2000.00", data_wystawienia="2026-12-01")
@@ -92,6 +97,7 @@ def test_zaplata_gotowka_na_pelna_kwote_zostaje_do_cofniecia(conn):
     ]
 
     uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
+        cfg,
         conn,
         faktura_zakupu_id=faktura,
         wpis_id=lista[0].wpis_id,
@@ -290,10 +296,9 @@ def _xml_korekty_wskazuje(tmp_path, nazwa: str, nr_ksef_oryginalu: str) -> str:
     return str(sciezka)
 
 
-def test_cofniecie_gotowki_z_zamknietego_miesiaca_odmawia_i_zostawia_wiersz(conn, tmp_path):
+def test_cofniecie_gotowki_z_zamknietego_miesiaca_odmawia_i_zostawia_wiersz(conn, cfg):
     # Gotówka z 10.05.2027 za fakturę, maj zamknięty: cofnięcie gotówki zmieniłoby zamknięte księgi. Odmowa z
     # kodem zamkniętego miesiąca i wiersz zostaje. Przed poprawką cofnięcie przechodziło bez sprawdzenia.
-    cfg = core_config.wczytaj(sciezka_config=_zapisz_config(tmp_path))
     _faktura_zakupu(conn, nr="KSEF-GOTOWKA-MAJ", netto="2000.00", data_wystawienia="2027-05-02")
     faktura = int(conn.execute("SELECT id FROM faktura_zakupu WHERE nr_ksef = 'KSEF-GOTOWKA-MAJ'").fetchone()[0])
     uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
