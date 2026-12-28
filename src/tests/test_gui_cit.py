@@ -37,10 +37,10 @@ import inspect
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
+from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import osoba
 from eliczydlo.core import db
 from eliczydlo.gui import okno_glowne as okno_glowne_modul
@@ -197,6 +197,30 @@ def test_roznice_bez_okresu_mowi_co_zrobic(qtbot, dwa_podmioty_jdg_i_spolka, pom
 # --- mutacja: klik "Policz zaliczkę" dochodzi do uslugi.cit.zaliczka -
 
 
+def _zaliczka_testowa(
+    miesiac: str, *, status: podatki_cit.StatusPodatnika, stawka: Decimal
+) -> podatki_cit.Zaliczka:
+    """Prawdziwy typ wyniku `uslugi.cit.zaliczka`: `podatki.cit.Zaliczka` z prawdziwym `DochodPodatkowy` bez korekt
+    i zerowymi kwotami. Pola `do_zaplaty` i `podstawa` to właściwości klasy, nie atrybuty do podania.
+    Atrapa bez `odliczenie_straty` (które adapter czyta) rzuca AttributeError w wątku roboczym: sygnał końca
+    nie przychodzi i test czeka do timeoutu."""
+    okres = ksiegi_model.OkresObrotowy(
+        id=1, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31), status="otwarty"
+    )
+    dochod = podatki_cit.DochodPodatkowy(
+        okres=okres, na_dzien=date(2027, 1, 31), wynik_rachunkowy=Decimal("0.00"), korekty=()
+    )
+    return podatki_cit.Zaliczka(
+        miesiac=miesiac,
+        dochod=dochod,
+        stawka=stawka,
+        status_podatnika=status,
+        podatek_narastajaco=Decimal("0.00"),
+        zaplacono=Decimal("0.00"),
+        wersja_regul="v-test",
+    )
+
+
 def test_klikniecie_policz_zaliczke_wola_usluge_cit(
     qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
 ):
@@ -221,22 +245,7 @@ def test_klikniecie_policz_zaliczke_wola_usluge_cit(
         monkeypatch.setattr(polecenia, "policz_zaliczke_cit", _spy_adapter)
 
         wolania_uslugi: list[tuple[int, str]] = []
-        falszywy_dochod = SimpleNamespace(
-            wynik_rachunkowy=Decimal("0.00"),
-            suma_korekt=Decimal("0.00"),
-            dochod=Decimal("0.00"),
-        )
-        falszywa_zaliczka = SimpleNamespace(
-            miesiac="2027-01",
-            dochod=falszywy_dochod,
-            stawka=Decimal("0.19"),
-            status_podatnika="pozostaly",
-            podatek_narastajaco=Decimal("0.00"),
-            zaplacono=Decimal("0.00"),
-            do_zaplaty=Decimal("0.00"),
-            podstawa=Decimal("0.00"),
-            wersja_regul="v-test",
-        )
+        falszywa_zaliczka = _zaliczka_testowa("2027-01", status="pozostaly", stawka=Decimal("0.19"))
 
         def _spy_usluga(cfg, conn, *, okres_id, miesiac):
             wolania_uslugi.append((okres_id, miesiac))
@@ -279,22 +288,7 @@ def test_zaliczka_odmowa_po_udanym_miesiacu_czysci_panel(
         ekran = okno._ekran_cit
         assert ekran is not None
 
-        falszywy_dochod = SimpleNamespace(
-            wynik_rachunkowy=Decimal("0.00"),
-            suma_korekt=Decimal("0.00"),
-            dochod=Decimal("0.00"),
-        )
-        falszywa_zaliczka = SimpleNamespace(
-            miesiac="2027-01",
-            dochod=falszywy_dochod,
-            stawka=Decimal("0.19"),
-            status_podatnika="pozostaly",
-            podatek_narastajaco=Decimal("0.00"),
-            zaplacono=Decimal("0.00"),
-            do_zaplaty=Decimal("0.00"),
-            podstawa=Decimal("0.00"),
-            wersja_regul="v-test",
-        )
+        falszywa_zaliczka = _zaliczka_testowa("2027-01", status="pozostaly", stawka=Decimal("0.19"))
         monkeypatch.setattr(
             polecenia.uslugi_cit, "zaliczka", lambda *_a, **_k: falszywa_zaliczka
         )
@@ -367,21 +361,7 @@ def test_zaliczka_bierze_okres_miesiaca_a_nie_ostatni(
 
         def _spy_usluga(cfg, conn_, *, okres_id, miesiac):
             wolania.append(okres_id)
-            return SimpleNamespace(
-                miesiac=miesiac,
-                dochod=SimpleNamespace(
-                    wynik_rachunkowy=Decimal("0.00"),
-                    suma_korekt=Decimal("0.00"),
-                    dochod=Decimal("0.00"),
-                ),
-                stawka=Decimal("0.09"),
-                status_podatnika="maly",
-                podatek_narastajaco=Decimal("0.00"),
-                zaplacono=Decimal("0.00"),
-                do_zaplaty=Decimal("0.00"),
-                podstawa=Decimal("0.00"),
-                wersja_regul="v-test",
-            )
+            return _zaliczka_testowa(miesiac, status="maly", stawka=Decimal("0.09"))
 
         monkeypatch.setattr(polecenia.uslugi_cit, "zaliczka", _spy_usluga)
 
@@ -457,21 +437,7 @@ def test_zaliczka_za_miesiac_z_okresem_zaczynajacym_sie_w_polowie_miesiaca_liczy
 
         def _spy_usluga(cfg, conn_, *, okres_id, miesiac):
             wolania.append((okres_id, miesiac))
-            return SimpleNamespace(
-                miesiac=miesiac,
-                dochod=SimpleNamespace(
-                    wynik_rachunkowy=Decimal("0.00"),
-                    suma_korekt=Decimal("0.00"),
-                    dochod=Decimal("0.00"),
-                ),
-                stawka=Decimal("0.09"),
-                status_podatnika="maly",
-                podatek_narastajaco=Decimal("0.00"),
-                zaplacono=Decimal("0.00"),
-                do_zaplaty=Decimal("0.00"),
-                podstawa=Decimal("0.00"),
-                wersja_regul="v-test",
-            )
+            return _zaliczka_testowa(miesiac, status="maly", stawka=Decimal("0.09"))
 
         monkeypatch.setattr(polecenia.uslugi_cit, "zaliczka", _spy_usluga)
 
