@@ -220,6 +220,41 @@ def test_przydzial_kosztu_idzie_od_wczesniejszej_zaplaty():
     assert wynik.wylaczenia == ((2026, 11, Decimal("20000")),)
 
 
+def test_zaplata_zgodna_zmniejsza_pozostaly_koszt_wiec_pozniejsza_gotowka_nie_wyklucza_nic():
+    """Faktura 15.12.2026: brutto 24 600 zł, koszt 20 000 zł. Przelew 24 600 zł na rachunek z wykazu jest zgodny,
+    więc koszt jest opłacony prawidłowo. Późniejsza gotowka 24 600 zł (bez rachunku) nie ma już czego wyłączyć.
+    Ręcznie: przelew bierze udział 24 600 × 20 000 / 24 600 = 20 000 zł i zostaje 0 zł; gotówka dostaje min(20 000; 0) = 0 zł.
+    Wyłączeń nie ma. Dziś gotówka wyklucza 20 000 zł, a program każe zmniejszyć koszty mimo prawidłowej zapłaty."""
+    wynik = komunikat_kosztu(
+        brutto=Decimal("24600"),
+        koszt=Decimal("20000"),
+        data_wystawienia=_PRZED,
+        platnosci=[
+            _plat(date(2026, 12, 10), "24600", w_wykazie=True),
+            _plat(date(2026, 12, 20), "24600", bez_rachunku=True),
+        ],
+    )
+    assert wynik.wylaczenia == ()
+
+
+def test_pewne_wylaczenie_liczy_sie_przed_zapłata_o_nieustalonym_statusie():
+    """Faktura 15.12.2026: brutto 24 600 zł, koszt 20 000 zł. Przelew 24 600 zł na rachunek spoza wykazu, dostawca
+    o nieznanym statusie VAT (nieustalony) i gotówka 24 600 zł bez rachunku (pewne wyłączenie). Pewne wyłączenie
+    idzie pierwsze: gotówka dostaje 20 000 zł w grudniu, a nieustalony przelew dostaje resztę, czyli min(20 000; 0) = 0 zł.
+    Dziś nieustalony przelew zjada koszt pierwszy, więc gotówka nie wyklucza nic."""
+    wynik = komunikat_kosztu(
+        brutto=Decimal("24600"),
+        koszt=Decimal("20000"),
+        data_wystawienia=_PRZED,
+        platnosci=[
+            _plat(date(2026, 12, 10), "24600", dostawca_czynny=None),
+            _plat(date(2026, 12, 20), "24600", bez_rachunku=True),
+        ],
+    )
+    assert wynik.wylaczenia == ((2026, 12, Decimal("20000")),)
+    assert wynik.nieustalone == ()
+
+
 def test_platnosc_nieznanego_rachunku_jest_traktowana_jak_spoza_wykazu():
     """Brak pozytywnego sprawdzenia w dniu zlecenia to brak wiedzy, nie zgoda:
     przed 1.01.2027 bez ZAW-NR koszt wypada."""
