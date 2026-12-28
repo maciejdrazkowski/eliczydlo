@@ -139,6 +139,10 @@ def test_odczyt_zgodny_z_adapterami_okna(klient, csrf_sesji, baza_ksiegowa, usta
 
 def test_stary_zapis_kontrahenta_jest_oznaczony_jako_przestarzaly(klient, csrf_sesji, baza_ksiegowa):
     _zasiej(baza_ksiegowa)
+    # Data z ekranu to dzień sprawdzenia w historii (`data_statusu`), więc test zapisuje to sprawdzenie.
+    cache_kontrahentow.zapisz_status_na_dzien(
+        baza_ksiegowa, nip="1112223344", dzien=date(2026, 7, 1), status_vat="Czynny", request_id="RID-DAWNY"
+    )
     odp = klient.get("/kontrahenci")
     # zapis z 2026-07-01 przy zegarze strony 2026-10-01 = 92 dni, ponad progiem 30
     assert "2026-07-01 (92 dni temu)" in odp.text and "zweryfikowany dawno" in odp.text
