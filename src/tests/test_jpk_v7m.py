@@ -20,6 +20,7 @@ from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwa
 from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.faktury.fa3 import buduj_fa3
 from eliczydlo.faktury import odtworz as faktury_odtworz
@@ -984,3 +985,32 @@ def test_faktura_offline_odrzucona_w_dosylce_nie_wchodzi_do_jpk_za_okres(conn):
 
     assert dane.sprzedaz == ()
     assert sum((w.kwoty.get("k_19", Decimal("0")) for w in dane.sprzedaz), Decimal("0")) == Decimal("0.00")
+
+
+def test_dwie_korekty_tego_samego_okresu_w_jednej_transakcji_dostaja_osobne_pliki(conn, cfg, walidator):
+    """Dwie korekty tego samego okresu w jednej transakcji: każda dostaje własny plik (`_korekta`, `_korekta2`)
+    i własną treść. Zapis pierwszej czeka w `plik_oczekujacy` do końca transakcji, więc nazwa drugiej musi
+    uwzględnić ten zaległy zapis. Na starym kodzie obie generacje dostają `_korekta`, a druga kasuje bajty pierwszej."""
+    conn.execute(
+        """
+        INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo)
+        VALUES ('inny', 'JPK_V7M', '2026-10', '2026-11-25', 'przyjete', 'program')
+        """
+    )
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
+    with transakcja(conn):
+        pierwsza = v7m.generuj(
+            conn, cfg, "2026-10", data_wytworzenia=datetime(2026, 11, 20, 8, 0, 0), uzasadnienie="Pominięta faktura"
+        )
+        f_druga = _dodaj_fakture_sprzedazy(
+            conn, numer="FV/2026/2", data="2026-10-06", pozycje=(("23", "500.00", "115.00"),)
+        )
+        rv.zasilanie_sprzedaz(conn, f_druga)
+        druga = v7m.generuj(
+            conn, cfg, "2026-10", data_wytworzenia=datetime(2026, 11, 21, 8, 0, 0), uzasadnienie="Druga korekta"
+        )
+    assert pierwsza.sciezka_xml.name == "JPK_V7M_2026-10_korekta.xml"
+    assert druga.sciezka_xml.name == "JPK_V7M_2026-10_korekta2.xml"
+    assert pierwsza.sciezka_xml.read_bytes() == pierwsza.xml_bytes
+    assert druga.sciezka_xml.read_bytes() == druga.xml_bytes
+    assert pierwsza.xml_bytes != druga.xml_bytes
