@@ -415,7 +415,7 @@ def _pozycje_rozliczenia(
         )
 
     if z_brakami_konfiguracji:
-        for brak in stan.braki_konfiguracji:
+        for brak in bramka.braki_konfiguracji:
             pozycje.append(
                 PozycjaSkrzynki(
                     identyfikator=f"konfiguracja:{_skrot(brak)}",
