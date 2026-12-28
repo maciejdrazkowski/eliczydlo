@@ -79,6 +79,34 @@ def test_zrodlo_z_formularza_wpisuje_zrodlo_zakupu_bez_zrodla(klient, csrf_sesji
     assert [tuple(z) for z in zrodla] == [("art90",)]
 
 
+@pokrywa_mutacje("uzupelnij_zrodlo_proporcji_vat")
+def test_zrodlo_z_cyfrowego_numeru_pasujacego_do_dwoch_faktur_to_odmowa(klient, csrf_sesji, baza_ksiegowa):
+    """Napis zapisany cyframi pasuje do dwóch zakupów: numer dostawcy zakupu A równa się numerowi w programie zakupu B.
+    Program odmawia i nic nie zapisuje; wybór po cichu zapisałby źródło w B."""
+    faktura_b = _zakup_bez_zrodla(baza_ksiegowa, "2027-01-04")
+    faktura_a = _dodaj_fakture_zakupu(
+        baza_ksiegowa, nr_ksef="9999999999-20270104-ABCDEF000007-A1", data="2027-01-04", przyjecie_ksef="2027-01-04"
+    )
+    baza_ksiegowa.execute("UPDATE faktura_zakupu SET numer_faktury = ? WHERE id = ?", (str(faktura_b), faktura_a))
+    baza_ksiegowa.commit()
+
+    odp = klient.post(
+        "/vat-jpk/korekty/zrodlo",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu": str(faktura_b),
+            "podstawa": "art90",
+        },
+    )
+
+    assert "pasuje do kilku faktur" in odp.text
+    zrodla = baza_ksiegowa.execute(
+        "SELECT podstawa_czesciowego FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura_b,)
+    ).fetchall()
+    assert [tuple(z) for z in zrodla] == [(None,)]
+
+
 def _zakup_mk_sprzed_reguly(baza, data: str) -> int:
     """Wiersz zakupu od dostawcy na metodzie kasowej (P_16 = 1 w XML) zapisany przed regułą MK: `kasowa = 0`, bez
     DokumentZakupu. Ręcznie: 1000,00 zł netto i 230,00 zł VAT, pełne odliczenie."""
