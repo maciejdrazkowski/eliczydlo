@@ -705,7 +705,13 @@ def _limit_pozycji_wyciagu(
         "SELECT faktura_sprzedazy_id, kwota_grosze FROM wyciag_pozycja_przypisanie WHERE pozycja_id = ?",
         (pozycja_id,),
     ).fetchall()
-    przypisane: set[tuple[str, int]] = {("faktura_sprzedazy", int(p[0])) for p in przydzialy}
+    przydzialy_zakupu = conn.execute(
+        "SELECT faktura_zakupu_id, kwota_grosze FROM wyciag_pozycja_przypisanie_zakup WHERE pozycja_id = ?",
+        (pozycja_id,),
+    ).fetchall()
+    przydzialy_faktur: dict[tuple[str, int], int] = {("faktura_sprzedazy", int(p[0])): int(p[1]) for p in przydzialy}
+    przydzialy_faktur.update({("faktura_zakupu", int(p[0])): int(p[1]) for p in przydzialy_zakupu})
+    przypisane: set[tuple[str, int]] = set(przydzialy_faktur)
     if wiersz[1] is not None:
         przypisane.add(("faktura_sprzedazy", int(wiersz[1])))
     if wiersz[2] is not None:
@@ -734,9 +740,7 @@ def _limit_pozycji_wyciagu(
                 kod="ksiegi.pozycja_uzyta_gdzie_indziej",
             )
         return None
-    przydzial = next(
-        (int(p[1]) for p in przydzialy if faktura == ("faktura_sprzedazy", int(p[0]))), None
-    )
+    przydzial = None if faktura is None else przydzialy_faktur.get(faktura)
     if przydzial is not None and faktura is not None:
         uzyte = rozliczone_z_pozycji(
             conn, pozycja_id=pozycja_id, encja_typ=faktura[0], faktura_id=faktura[1]
