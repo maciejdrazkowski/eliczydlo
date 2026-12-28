@@ -12846,6 +12846,34 @@ def _polecenie_rejestr_vat_dowod_wycofaj(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_rejestr_vat_import_uslug_korekta(args: argparse.Namespace) -> int:
+    """`rejestr-vat import-uslug-korekta`: nota korygująca import usług spoza KSeF. Ta sama funkcja co okno i strona
+    (`klienci.polecenia.korekta_importu_uslug_zagranicznego`)."""
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = polecenia.korekta_importu_uslug_zagranicznego(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"rejestr-vat import-uslug-korekta faktura {args.faktura}"),
+            faktura_zakupu_id=args.faktura,
+            numer=args.numer,
+            data_wystawienia=args.data_wystawienia,
+            data_otrzymania=args.data_otrzymania,
+            data_przyczyny=args.data_przyczyny,
+            przyczyna_korekty=args.przyczyna.replace("-", "_"),
+            kwota_netto_roznicy=args.kwota_roznicy,
+        )
+        print(
+            f"Nota korygująca zapisana: faktura zakupu id={wynik.faktura_zakupu_id} do id={wynik.pierwotna_faktura_zakupu_id}, "
+            f"KPiR {wynik.miesiac_kpir} (wpis id={wynik.kpir_wpis_id}), VAT za {wynik.okres_vat}.{wynik.uwaga_jpk}"
+        )
+    finally:
+        conn.close()
+    return 0
+
+
 def _polecenie_rejestr_vat_import_uslug_odliczenie(args: argparse.Namespace) -> int:
     """`rejestr-vat import-uslug-odliczenie`: prawo do odliczenia importu usług z faktury spoza KSeF
     zapisanej bez niego (sprzed migracji 0216). Ta sama funkcja co okno i strona (`uslugi.zakupy_zagraniczne`)."""
@@ -26477,6 +26505,27 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "KPiR nie; bez tej flagi taka zmiana jest odmawiana",
     )
     _dodaj_proporcje_szacunkowa(import_uslug_odliczenie_parser)
+    korekta_importu_parser = rejestr_vat_sub.add_parser(
+        "import-uslug-korekta",
+        help="nota korygująca import usług spoza KSeF: ujemna różnica netto w walucie faktury",
+    )
+    korekta_importu_parser.add_argument(
+        "--faktura", required=True, type=int, metavar="ID", help="id faktury importu usług (spoza KSeF)"
+    )
+    korekta_importu_parser.add_argument("--numer", required=True, help="numer noty dostawcy")
+    korekta_importu_parser.add_argument("--data-wystawienia", required=True, metavar="RRRR-MM-DD")
+    korekta_importu_parser.add_argument(
+        "--data-otrzymania", required=True, metavar="RRRR-MM-DD", help="dzień otrzymania noty (miesiąc KPiR przy pozostałych)"
+    )
+    korekta_importu_parser.add_argument(
+        "--data-przyczyny", required=True, metavar="RRRR-MM-DD", help="dzień, od którego zmienia się VAT (okres VAT)"
+    )
+    korekta_importu_parser.add_argument(
+        "--przyczyna", required=True, choices=["blad-rachunkowy", "pozostale"], help="przyczyna korekty zakupu"
+    )
+    korekta_importu_parser.add_argument(
+        "--kwota-roznicy", required=True, metavar="ZŁ", help="ujemna różnica netto w walucie faktury, np. =-200,00"
+    )
     dowod_wdt_parser = rejestr_vat_sub.add_parser(
         "dowod-wdt",
         help="dowód wywozu dla faktury WDT albo eksportu: stawka 0 %% w deklaracji tylko z dowodem do terminu",
@@ -30269,6 +30318,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_rejestr_vat_dowod_wycofaj(args)
         if args.rejestr_vat_polecenie == "import-uslug-odliczenie":
             return _polecenie_rejestr_vat_import_uslug_odliczenie(args)
+        if args.rejestr_vat_polecenie == "import-uslug-korekta":
+            return _polecenie_rejestr_vat_import_uslug_korekta(args)
         if args.rejestr_vat_polecenie == "dowod-wdt":
             return _polecenie_rejestr_vat_dowod_wdt(args)
         if args.rejestr_vat_polecenie == "nabycie-korekta":

@@ -1733,7 +1733,7 @@ def test_cli_korekty_importu_uslug_zapisuje_note_i_koszt_800(cfg, tmp_path, caps
         "--data-otrzymania", "2026-09-20",
         "--data-przyczyny", "2026-09-08",
         "--przyczyna", "pozostale",
-        "--kwota-roznicy", "-200,00",
+        "--kwota-roznicy=-200,00",
     ])
 
     assert kod == 0

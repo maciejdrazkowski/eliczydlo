@@ -781,6 +781,7 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         # `faktury propozycja`: CLI woła adapter wprost, a odczyt XML idzie przez usługę propozycji.
         (_MODUL_ADAPTERA, "pobierz_propozycje_faktury"),
         # `sytuacje lista|pokaz`: CLI woła adaptery wprost; odczyt silnika bez odmowy przed usługą.
+        (_MODUL_ADAPTERA, "korekta_importu_uslug_zagranicznego"),
         (_MODUL_ADAPTERA, "pobierz_sytuacje"),
         (_MODUL_ADAPTERA, "pobierz_karte_sytuacji"),
         # `ksiegi rozrachunki`: CLI woła te adaptery wprost, a same idą jedną usługą.
