@@ -120,3 +120,36 @@ def test_status_nie_zostawia_wpisu_w_dzienniku(repo):
     zaśmiecać dziennika zdarzeń wpisem „obejrzano stan miesiąca"."""
     _uruchom(repo, "rozliczenie", "status", "--okres", "2026-08")
     assert _liczba_wpisow_dziennika(repo) == 0
+
+
+def test_blokada_kroku_5_nie_drukuje_wysylki_jako_mozliwej(repo, capsys):
+    """Recenzja: CLI drukowało „można wysłać” z samego `PozycjaWysylki.mozna_wyslac`, choć okno blokuje przycisk przy
+    blokadzie kroku 5. Dowód bez księgowania blokuje wysyłkę JPK_V7M, więc wiersz JPK ma być „nie można wysłać”
+    z powodem, a nie „można wysłać”.
+
+    MUTACJA-DOWOD: powrót do samego `mozna_wyslac` — wiersz JPK pisze „można wysłać”.
+    """
+    dowod = repo / "dowod-krok5.pdf"
+    dowod.write_bytes(b"tresc-dowodu-krok5")
+    assert (
+        _uruchom(
+            repo,
+            "dokumenty",
+            "dodaj",
+            str(dowod),
+            "--rodzaj",
+            "faktura_zakupu",
+            "--data",
+            "2026-08-16",
+        )
+        == 0
+    )
+    capsys.readouterr()
+
+    _uruchom(repo, "rozliczenie", "status", "--okres", "2026-08")
+
+    wydruk = capsys.readouterr().out
+    wiersze_wysylki = [w for w in wydruk.splitlines() if w.strip().startswith(("JPK_V7M:", "JPK_V7K:", "KSeF:"))]
+    assert wiersze_wysylki, wydruk
+    assert all("nie można wysłać" in w for w in wiersze_wysylki if w.strip().startswith("JPK")), wydruk
+    assert "można wysłać" not in " ".join(wiersze_wysylki).replace("nie można wysłać", "")
