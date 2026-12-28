@@ -744,7 +744,7 @@ def test_naprawa_nieustalonej_kwoty_korekty_wskazuje_zlozenia_dodaj_z_kwota(conn
     )
 
 
-def _wysylka_jpk_v7m(conn, wyslano_ts: str, p_51: str | None) -> None:
+def _wysylka_jpk_v7m(conn, wyslano_ts: str, p_51: str | None, numer: str = "REF-1") -> None:
     # Wysyłka ma rodzica: klucz obcy `jpk_v7m_wysylka.okres` wskazuje wiersz deklaracji, który program zapisuje przy
     # generowaniu pliku. P_51 deklaracji nie wpływa na nadpłatę, bo ta bierze kwotę z wysyłki i ze złożenia.
     # Okres ma jeden wiersz deklaracji, a wysyłek może być kilka.
@@ -756,9 +756,23 @@ def _wysylka_jpk_v7m(conn, wyslano_ts: str, p_51: str | None) -> None:
     # Wysyłka programu ma w `zlozono` godzinę. P_51 bywa pusty, gdy wysyłka nie zapisała kwoty.
     conn.execute(
         "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, numer_referencyjny, "
-        "wyslano_ts, p_51_do_zaplaty) VALUES ('2026-12', 'token_eus', 'prod', 'przetworzone', 'REF-1', ?, ?)",
-        (wyslano_ts, p_51),
+        "wyslano_ts, p_51_do_zaplaty) VALUES ('2026-12', 'token_eus', 'prod', 'przetworzone', ?, ?, ?)",
+        (numer, wyslano_ts, p_51),
     )
+
+
+def test_dwie_wysylki_programu_tego_samego_dnia_daja_nadplate_z_pozniejszej(conn):
+    """Dwie wysyłki JPK_V7M tego samego dnia: 10:00 z P_51 2000,00 i 14:00 z P_51 800,00, wpłacono 2000,00.
+    Późniejsza wysyłka zastępuje wcześniejszą, więc należność to 800,00, a nadpłata 2000,00 − 800,00 = 1200,00.
+    Przed poprawką obie wysyłki mają tę samą datę, więc para jest pomijana: `nadplaty.pozycje` zwraca pustą listę
+    i rozpakowanie `(pozycja,) = ...` pada na `ValueError`. Po poprawce: jedna pozycja o kwocie 1200."""
+    _wysylka_jpk_v7m(conn, "2027-02-10T10:00:00.000Z", "2000.00", numer="REF-A")
+    _wysylka_jpk_v7m(conn, "2027-02-10T14:00:00.000Z", "800.00", numer="REF-B")
+    _wplata_vat(conn, "2000", okres="2026-12")
+
+    (pozycja,) = nadplaty.pozycje(conn)
+
+    assert pozycja.kwota == Decimal("1200")
 
 
 def test_korekta_z_godzina_bez_kwoty_bierze_kwote_z_wpisu_z_tego_samego_dnia(conn):
