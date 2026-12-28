@@ -514,6 +514,44 @@ def test_platnosci_bez_kodu_w_configu_bierze_urzad_z_profilu(
     assert odbiorca_pit == "Urząd Skarbowy Testowy, ul. Testowa 1, 00-001 Warszawa"
 
 
+def test_pole_miesiaca_innego_niz_naglowek_pokazuje_wynik(qtbot, watek_gotowy, pomost_zadan):
+    """Nagłówek stoi na 2026-10 (fikstura), pole płatności na 2026-08. Odpowiedź za 2026-08 dotyczy miesiąca,
+    który ekran pokazuje w polu, więc wchodzi do tabeli. Zapadka porównuje z polem, nie z nagłówkiem.
+
+    MUTACJA-DOWOD: porównanie z nagłówkiem (kod sprzed poprawki) odrzuca tę odpowiedź, tabela zostaje pusta
+    i przycisk zostaje wyłączony."""
+    cfg, watek = watek_gotowy
+    ekran = EkranPodatki(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+
+    ekran._pole_miesiac_platnosci.setText("2026-08")
+    with pomost_zadan.czekaj_na(qtbot, podatki_modul._POL_PLATNOSCI, timeout=5000):
+        ekran._przycisk_pokaz_platnosci.click()
+
+    assert ekran._tabela_platnosci.rowCount() == 3
+    assert ekran._przycisk_pokaz_platnosci.isEnabled()
+
+
+def test_zmiana_pola_po_kliknieciu_odrzuca_odpowiedz_i_odblokowuje_przycisk(qtbot, watek_gotowy, pomost_zadan):
+    """Pole płatności zmienione na 2026-09 po kliknięciu, zanim wróci odpowiedź za 2026-08. Odpowiedź za miesiąc,
+    którego pole już nie pokazuje, nie wchodzi do tabeli, a przycisk „Pokaż płatności” wraca do aktywnego,
+    żeby można było policzyć nowy miesiąc.
+
+    MUTACJA-DOWOD: bez odblokowania przycisku w gałęzi odrzucenia przycisk zostaje wyłączony i asercja
+    o `isEnabled` pada."""
+    cfg, watek = watek_gotowy
+    ekran = EkranPodatki(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+
+    ekran._pole_miesiac_platnosci.setText("2026-08")
+    with pomost_zadan.czekaj_na(qtbot, podatki_modul._POL_PLATNOSCI, timeout=5000):
+        ekran._przycisk_pokaz_platnosci.click()
+        ekran._pole_miesiac_platnosci.setText("2026-09")
+
+    assert ekran._tabela_platnosci.rowCount() == 0
+    assert ekran._przycisk_pokaz_platnosci.isEnabled()
+
+
 # --- Stan 3 (pusty pierwotny) ------------------------------
 
 
