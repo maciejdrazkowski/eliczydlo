@@ -5640,7 +5640,7 @@ def ustaw_nadwyzke_otwarcia_jpk(
 ) -> Decimal | None:
     """Nadwyżka z deklaracji złożonej poza programem (P_39) za `okres`: ta sama funkcja usługi co CLI
     `jpk nadwyzka-otwarcia`, okno i strona. Zwraca poprzednio wpisaną kwotę albo None."""
-    return uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, okres, kwota, kontekst=kontekst)
+    return uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, okres, kwota, kontekst=kontekst)
 
 
 def zamknij_probe_jpk(

@@ -110,7 +110,7 @@ def zasiej_przychod(
         # wpisana przez usługę jako zero, a nie domyślne zero. Bez tego zamknięcie miesiąca odmawia przy VAT.
         for miesiac in range(1, 13):
             uslugi_jpk.ustaw_nadwyzke_otwarcia(
-                conn, f"{int(okres[:4])}-{miesiac:02d}", "0", kontekst=kontekst()
+                cfg, conn, f"{int(okres[:4])}-{miesiac:02d}", "0", kontekst=kontekst()
             )
         # PIT-36L roczny liczy się dopiero z kompletnego roku: dwanaście miesięcy zamkniętych.
         # Zamknięcie odmawia miesiąca, który jeszcze trwa (`rozliczenie._miesiac_trwa`), a grudzień
