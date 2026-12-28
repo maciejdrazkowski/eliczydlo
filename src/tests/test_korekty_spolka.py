@@ -31,6 +31,7 @@ from eliczydlo.ksiegi import rozrachunki
 from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
+from eliczydlo.uslugi import diagnostyka
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty
@@ -1667,11 +1668,11 @@ def test_korekta_spolki_blad_pdf_po_ksef_wraca_numerem_ksef(spolka, ksef, monkey
     assert _saldo(conn, "221") == Decimal("-115.00")
 
 
-def test_korekta_spolki_blad_przed_zapisem_nie_obiecuje_dokonczenia(spolka, ksef, monkeypatch) -> None:
+def test_korekta_spolki_blad_przed_zapisem_wskazuje_dokonczenie(spolka, ksef, monkeypatch) -> None:
     """ZAL 1230,00 zł, korekta na 615,00 zł: FK przyjęta w KSeF, a storno faktury pierwotnej pada w transakcji.
     Transakcja wycofuje się w całości: faktura pierwotna zostaje z dekretem (201 = -1000, 221 = -230, jak przed
-    korektą), korekta nie ma dekretu. Wynik niesie numer KSeF i zakaz ponownego wysłania, a komunikat nie wskazuje
-    `faktury dokoncz-ksiegowanie`, bo ta komenda nie stornuje faktury pierwotnej."""
+    korektą), korekta nie ma dekretu. Wynik niesie numer KSeF i zakaz ponownego wysłania, a komunikat wskazuje
+    `faktury dokoncz-ksiegowanie`, które zapisuje storno i nowy dekret korekty razem."""
     cfg, conn = spolka
     zal = _wystaw_zal(cfg, conn, ksef, "1230.00")
 
@@ -1686,6 +1687,241 @@ def test_korekta_spolki_blad_przed_zapisem_nie_obiecuje_dokonczenia(spolka, ksef
     assert korekta.nie_dokonczono is not None
     assert _KSEF_NUMERY[1] in korekta.nie_dokonczono
     assert "NIE WYSTAWIAJ" in korekta.nie_dokonczono
-    assert "faktury dokoncz-ksiegowanie" not in korekta.nie_dokonczono
+    assert "faktury dokoncz-ksiegowanie" in korekta.nie_dokonczono
     assert _saldo(conn, "201") == Decimal("-1000.00")
     assert _saldo(conn, "221") == Decimal("-230.00")
+
+
+def _zal_korekta_bez_dekretu(cfg, conn, ksef, monkeypatch) -> int:
+    """ZAL 1230,00 zł, korekta na 615,00 zł, której storno pada w transakcji: FK jest w KSeF, bez dekretu i bez
+    wiersza rejestru VAT. Atrapa zdjęta po korekcie, więc dokończenie idzie na prawdziwym storno. Zwraca id FK."""
+    zal = _wystaw_zal(cfg, conn, ksef, "1230.00")
+
+    def storno_pada(*_a, **_k):
+        raise sqlite3.OperationalError("baza zablokowana")
+
+    monkeypatch.setattr(ksiegi_dekretacja, "stornuj_dokument", storno_pada)
+    korekta = _korekta_do_615(cfg, conn, ksef, zal)
+    monkeypatch.undo()
+    assert korekta.dekret_id is None
+    assert korekta.nie_dokonczono is not None
+    return korekta.wystawienie.faktura_id
+
+
+def _dokoncz(cfg, conn, faktura_id: int, *, termin: date = _TERMIN):
+    return ksiegi_dokumenty.dokoncz_dekretacje(
+        cfg, conn, faktura_id, kontekst=kontekst_testowy("dokończenie korekty"), termin=termin
+    )
+
+
+@pytest.mark.parametrize("droga", ["bez_awarii", "dokonczona"])
+def test_korekta_zal_dokonczona_daje_stan_jak_bez_awarii(spolka, ksef, monkeypatch, droga) -> None:
+    """ZAL 1230,00 zł, korekta na 615,00 zł (10.04.2027). Ręcznie: wpłata 130 Wn 1230 / 201 Ma 1230 zostaje;
+    ZAL przed korektą 201 Wn 230 / 221 Ma 230; storno 201 Ma 230 / 221 Wn 230; nowy dekret korekty 201 Wn 115 / 221 Ma 115.
+    Salda: 130 = +1230; 201 = -1115; 221 = -115. Wiersz rejestru korekty: netto -500,00, VAT -115,00, okres 2027-04.
+    Droga dokończona (storno padło w transakcji, potem `dokoncz_dekretacje`) ma dać te same salda i ten sam wiersz
+    rejestru, nie zostawia korekty bez dekretu i nie zostawia nieudanej operacji w diagnostyce."""
+    cfg, conn = spolka
+    if droga == "bez_awarii":
+        zal = _wystaw_zal(cfg, conn, ksef, "1230.00")
+        korekta = _korekta_do_615(cfg, conn, ksef, zal)
+        assert korekta.dekret_id is not None
+        fk_id = korekta.wystawienie.faktura_id
+    else:
+        fk_id = _zal_korekta_bez_dekretu(cfg, conn, ksef, monkeypatch)
+        wynik = _dokoncz(cfg, conn, fk_id)
+        assert wynik.nie_dokonczono is None
+        assert wynik.dekret_id is not None
+        assert wynik.rejestr_vat_id is not None
+        assert diagnostyka.nieudane_operacje(conn) == ()
+    assert _saldo(conn, "130") == Decimal("1230.00")
+    assert _saldo(conn, "201") == Decimal("-1115.00")
+    assert _saldo(conn, "221") == Decimal("-115.00")
+    assert _saldo(conn, "700") == Decimal("0")
+    assert _wiersz_rejestru_vat(conn, fk_id) == ("2027-04", Decimal("-500.00"), Decimal("-115.00"))
+    assert [f.faktura_id for f in ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn)] == []
+    _sprawdz_bilans(conn)
+
+
+def test_ponowne_dokonczenie_korekty_nie_ksieguje_drugi_raz(spolka, ksef, monkeypatch) -> None:
+    """Druga próba dokończenia tej samej korekty nie ma czego księgować: odmowa `faktury.brak_niedokonczonej_dekretacji`,
+    zero nowych dekretów, zapisów i wierszy rejestru VAT. Salda po pierwszym dokończeniu bez zmian:
+    201 = -1115 (= -1230 + 115), 221 = -115."""
+    cfg, conn = spolka
+    fk_id = _zal_korekta_bez_dekretu(cfg, conn, ksef, monkeypatch)
+    _dokoncz(cfg, conn, fk_id)
+    dekrety = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+    zapisy = conn.execute("SELECT COUNT(*) FROM zapis").fetchone()[0]
+    wiersze = conn.execute("SELECT COUNT(*) FROM rejestr_vat_sprzedaz").fetchone()[0]
+
+    with pytest.raises(FakturyError) as blad:
+        _dokoncz(cfg, conn, fk_id)
+
+    assert blad.value.kod == "faktury.brak_niedokonczonej_dekretacji"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety
+    assert conn.execute("SELECT COUNT(*) FROM zapis").fetchone()[0] == zapisy
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_sprzedaz").fetchone()[0] == wiersze
+    assert _saldo(conn, "201") == Decimal("-1115.00")
+    assert _saldo(conn, "221") == Decimal("-115.00")
+
+
+def test_dokonczenie_korekty_odmowa_po_wysylce_wraca_wynikiem(spolka, ksef, monkeypatch) -> None:
+    """FV 1000,00 zł netto z 10.03.2027 (VAT 230,00), korekta TypKorekty=1 z 10.04.2027 na 1100,00 zł netto.
+    Storno pada w transakcji, więc FK jest w KSeF bez dekretu. Dokończenie z terminem 01.03.2027, przed datą
+    sprzedaży, odmawia już po wysyłce: wynik niesie numer KSeF, dekretu ani wiersza rejestru nie ma, a salda są jak
+    przed korektą (700 = -1000, 221 = -230, 200.NIP = +1230). Odmowa nie jest wyjątkiem. Ponowne dokończenie z
+    terminem 20.04.2027 księguje korektę: storno 1230 i nowy dekret 1353 (1100 netto + 253 VAT), wiersz rejestru 2027-03
+    z +100,00 i +23,00 (TypKorekty=1 ujmuje w miesiącu faktury pierwotnej)."""
+    cfg, conn = spolka
+    fv = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        _fv_spolki,
+        kontekst=kontekst_testowy("wystawienie FV"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=_TERMIN,
+        tryb="online",
+        seria="FV",
+        http=ksef,
+    )
+
+    def storno_pada(*_a, **_k):
+        raise sqlite3.OperationalError("baza zablokowana")
+
+    monkeypatch.setattr(ksiegi_dekretacja, "stornuj_dokument", storno_pada)
+    korekta = ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta FV"),
+        numer_korygowanej=fv.wystawienie.numer,
+        nowe_netto={1: Decimal("1100.00")},
+        przyczyna="zwiększenie zamówienia",
+        typ_korekty=1,
+        data_wystawienia=date(2027, 4, 10),
+        termin_platnosci=_TERMIN,
+        dzisiaj=date(2027, 4, 10),
+        http=ksef,
+        przyczyna_od_wystawienia=True,
+    )
+    monkeypatch.undo()
+    fk_id = korekta.wystawienie.faktura_id
+    assert korekta.dekret_id is None
+    assert _saldo(conn, "700") == Decimal("-1000.00")
+    assert _saldo(conn, "221") == Decimal("-230.00")
+
+    odmowa = _dokoncz(cfg, conn, fk_id, termin=date(2027, 3, 1))
+    assert odmowa.dekret_id is None
+    assert odmowa.rejestr_vat_id is None
+    assert odmowa.nie_dokonczono is not None
+    assert _KSEF_NUMERY[1] in odmowa.nie_dokonczono
+    assert _saldo(conn, "700") == Decimal("-1000.00")
+    assert _saldo(conn, "221") == Decimal("-230.00")
+    assert _saldo(conn, _KONTO_ODBIORCY) == Decimal("1230.00")
+
+    ponowne = _dokoncz(cfg, conn, fk_id, termin=_TERMIN)
+    assert ponowne.nie_dokonczono is None
+    assert ponowne.dekret_id is not None
+    assert _saldo(conn, "700") == Decimal("-1100.00")
+    assert _saldo(conn, "221") == Decimal("-253.00")
+    assert _saldo(conn, _KONTO_ODBIORCY) == Decimal("1353.00")
+    assert _wiersz_rejestru_vat(conn, fk_id) == ("2027-03", Decimal("100.00"), Decimal("23.00"))
+    _sprawdz_bilans(conn)
+
+
+def _korekta_do_porownania(cfg, conn, ksef, monkeypatch, scenariusz: str, droga: str) -> int:
+    """Korekta KOR (FV 1000,00 zł po TypKorekty=1 na 1100,00 zł) albo KOR_ROZ (ROZ 1000,00 zł po ZAL 615,00 zł,
+    korekta ROZ na 900,00 zł). Droga `dokonczona` zrywa storno w transakcji i dokańcza potem. Zwraca id FK."""
+    if scenariusz == "KOR":
+        pierwotna = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+            cfg,
+            conn,
+            _fv_spolki,
+            kontekst=kontekst_testowy("wystawienie FV"),
+            rok=2027,
+            nabywca_nip=_NIP_ODBIORCY,
+            termin=_TERMIN,
+            tryb="online",
+            seria="FV",
+            http=ksef,
+        )
+        argumenty = dict(
+            nowe_netto={1: Decimal("1100.00")},
+            przyczyna="zwiększenie zamówienia",
+            typ_korekty=1,
+            data_wystawienia=date(2027, 4, 10),
+            dzisiaj=date(2027, 4, 10),
+            przyczyna_od_wystawienia=True,
+        )
+    else:
+        zal = _wystaw_zal(cfg, conn, ksef, "615.00")
+        zal_id = zal.wystawienie.faktura_id
+        pierwotna = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+            cfg,
+            conn,
+            lambda numer: _roz(numer, uslugi_faktury.zaliczki_do_rozliczenia(conn, (zal_id,))),
+            kontekst=kontekst_testowy("wystawienie ROZ"),
+            rok=2027,
+            nabywca_nip=_NIP_ODBIORCY,
+            termin=_TERMIN,
+            tryb="online",
+            seria="ROZ",
+            zaliczki_ids=(zal_id,),
+            http=ksef,
+        )
+        argumenty = dict(
+            nowe_netto={1: Decimal("900.00")},
+            przyczyna="zmniejszenie zamówienia",
+            typ_korekty=2,
+            data_wystawienia=_DATA_KOREKTY,
+            dzisiaj=_DATA_KOREKTY,
+        )
+    if droga == "dokonczona":
+
+        def storno_pada(*_a, **_k):
+            raise sqlite3.OperationalError("baza zablokowana")
+
+        monkeypatch.setattr(ksiegi_dekretacja, "stornuj_dokument", storno_pada)
+    korekta = ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta"),
+        numer_korygowanej=pierwotna.wystawienie.numer,
+        termin_platnosci=_TERMIN,
+        http=ksef,
+        **argumenty,
+    )
+    monkeypatch.undo()
+    if droga == "dokonczona":
+        assert korekta.dekret_id is None
+        _dokoncz(cfg, conn, korekta.wystawienie.faktura_id)
+    else:
+        assert korekta.dekret_id is not None
+    return korekta.wystawienie.faktura_id
+
+
+#: Salda po korekcie, ręcznie. KOR (FV 1000 + 230 → 1100 + 253): 200.NIP = 1230 − 1230 + 1353; 700 = −1000 + 1000 − 1100;
+#: 221 = −230 + 230 − 253. KOR_ROZ (ta sama liczba co w teście korekty ROZ): 130 = +615, 201 = 0, 221 = −207, 700 = −900,
+#: 200.NIP = +492.
+_SALDA_PO_KOREKCIE = {
+    "KOR": {_KONTO_ODBIORCY: "1353.00", "700": "-1100.00", "221": "-253.00"},
+    "KOR_ROZ": {"130": "615.00", "201": "0", "221": "-207.00", "700": "-900.00", _KONTO_ODBIORCY: "492.00"},
+}
+
+
+@pytest.mark.parametrize("scenariusz", ["KOR", "KOR_ROZ"])
+@pytest.mark.parametrize("droga", ["bez_awarii", "dokonczona"])
+def test_dekret_korekty_po_dokonczeniu_jak_przy_wystawieniu(spolka, ksef, monkeypatch, scenariusz, droga) -> None:
+    """Stan księgi po korekcie jest ten sam, czy dekret powstał przy wystawieniu, czy w dokończeniu z XML. Dekret z
+    XML (`odtworz_z_bazy`) ma dać te same pozycje co dekret ze stanu z pamięci (`zbuduj_dane`), więc salda kont
+    i wiersz rejestru są jednakowe na obu drogach."""
+    cfg, conn = spolka
+    fk_id = _korekta_do_porownania(cfg, conn, ksef, monkeypatch, scenariusz, droga)
+    for konto, wartosc in _SALDA_PO_KOREKCIE[scenariusz].items():
+        assert _saldo(conn, konto) == Decimal(wartosc), konto
+    if scenariusz == "KOR":
+        assert _wiersz_rejestru_vat(conn, fk_id) == ("2027-03", Decimal("100.00"), Decimal("23.00"))
+    else:
+        assert _wiersz_rejestru_vat(conn, fk_id) == ("2027-04", Decimal("-100.00"), Decimal("-23.00"))
+    assert [f.faktura_id for f in ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn)] == []
+    _sprawdz_bilans(conn)
