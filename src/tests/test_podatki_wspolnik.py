@@ -468,7 +468,7 @@ def test_niska_warstwa_poprawki_okresu_pyta_o_potwierdzenie_dra_zamiast_odmawiac
     )
     conn.commit()
 
-    with pytest.raises(PodatkiError) as odmowa:
+    with pytest.raises(NieprawidloweDaneError) as odmowa:
         podatki_wspolnik.popraw_okres(conn, okres_id=okres_id, obowiazuje_od=date(2026, 3, 20), obowiazuje_do=None)
     assert odmowa.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
     assert conn.execute("SELECT obowiazuje_od FROM okres_wspolnika WHERE id = ?", (okres_id,)).fetchone()[0] == "2026-03-10"
