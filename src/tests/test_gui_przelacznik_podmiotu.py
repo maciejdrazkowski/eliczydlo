@@ -784,6 +784,8 @@ def test_zapis_w_kolejce_za_zadaniem_przeladowuje_okno_z_nowym_adresem(
     )
     zwolnij = threading.Event()
 
+    # Okno wysyła własne zadania przy budowie ekranów, więc czekam, aż kolejka się opróżni, zanim ustawię kolejkę testu.
+    qtbot.waitUntil(lambda: przelacznik.watek.zadan_w_toku() == 0, timeout=10000)
     with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
         ekran.odswiez()
     ekran._pola["firma.adres"].setText("ul. Testowa 1, 00-001 Warszawa")
