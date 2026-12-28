@@ -1009,28 +1009,15 @@ def _zeznanie_obejmujace_wplate(
 
 
 def _sprawdz_usuniecie_wplaty(conn: sqlite3.Connection, wplata: wplaty.Wplata) -> None:
-    """Odmawia usunięcia wpłaty z dołączonym potwierdzeniem przelewu, wchodzącej do złożonego
-    zeznania rocznego, z wpisem KPiR albo będącej ratą okresu, którego inna rata ma wpis KPiR.
-    Wpłatę z dekretem zapłaty odmowa nie obejmuje: jej usunięcie idzie razem z storno dekretu
-    (`_stornuj_dekret_wplaty`).
+    """Odmawia usunięcia wpłaty wchodzącej do złożonego zeznania rocznego, z wpisem KPiR albo będącej
+    ratą okresu, którego inna rata ma wpis KPiR. Potwierdzenie przelewu nie blokuje usunięcia: potwierdzenie
+    zostaje w rejestrze dokumentów (`_odepnij_potwierdzenia_wplaty`). Wpłatę z dekretem zapłaty odmowa nie
+    obejmuje: jej usunięcie idzie razem z storno dekretu (`_stornuj_dekret_wplaty`).
 
-    Zamknięcie miesiąca KPiR tego nie zmienia: wpłata jest zdarzeniem kasowym, a nie zapisem
-    księgi. Potwierdzenie to dowód zapłaty. Wpłata z nim nie znika z rejestru, bo sprawdza się
-    zarówno `wplata.dokument_id` (plik przy zapisie), jak każde powiązanie dokumentu z wpłatą
-    (`dokument.encja_*`). Odmowa podaje, co zrobić: zmianę zeznania robi się korektą poza programem.
+    Zamknięcie miesiąca KPiR tego nie zmienia: wpłata jest zdarzeniem kasowym, a nie zapisem księgi.
     """
-    if wplata.dokument_id is not None or bool(
-        dokumenty_model.po_encji(conn, encja_typ="wplata", encja_id=wplata.id)
-    ):
-        raise NieprawidloweDaneError(
-            f"Wpłata {wplata.id} ma dołączone potwierdzenie przelewu (plik). Program nie usuwa ani "
-            "nie cofa wpłaty z potwierdzeniem, bo potwierdzenie jest dowodem zapłaty.\n"
-            "CO ZROBIĆ: wpłata zostaje w rejestrze; błędną kwotę albo okres poprawia się korektą "
-            "zeznania poza programem, jeśli wpłata weszła do złożonego zeznania.",
-            kod="podatki.wplata_z_potwierdzeniem",
-        )
     zeznanie = _zeznanie_obejmujace_wplate(
-        conn,
+
         rodzaj=wplata.rodzaj,
         data_wplaty=wplata.data_wplaty,
         okres=wplata.okres,
@@ -1076,6 +1063,20 @@ def _sprawdz_usuniecie_wplaty(conn: sqlite3.Connection, wplata: wplaty.Wplata) -
             "CO ZROBIĆ: wpłata zostaje w rejestrze. Wpis KPiR okresu zostaje, więc raty nie usuwa się osobno.",
             kod="podatki.wplata_rata_okresu_z_wpisem",
         )
+
+
+_ZDANIE_PLIK_ZOSTAJE = (
+    "Potwierdzenie przelewu (plik) zostało w rejestrze dokumentów; można je przypiąć do poprawnej wpłaty."
+)
+
+
+def _odepnij_potwierdzenia_wplaty(conn: sqlite3.Connection, wplata: wplaty.Wplata) -> bool:
+    """Zdejmuje powiązanie potwierdzenia przelewu z usuwaną wpłatą. Plik zostaje w rejestrze dokumentów, bo to
+    dowód zapłaty, który można przypiąć do poprawnej wpłaty. Zwraca `True`, gdy wpłata miała potwierdzenie."""
+    dokumenty = dokumenty_model.po_encji(conn, encja_typ="wplata", encja_id=wplata.id)
+    for dokument in dokumenty:
+        dokumenty_model.odwiaz(conn, dokument.id)
+    return wplata.dokument_id is not None or bool(dokumenty)
 
 
 def _stornuj_dekret_wplaty(cfg: Konfiguracja, conn: sqlite3.Connection, wplata: wplaty.Wplata) -> None:
@@ -1132,6 +1133,7 @@ def usun_wplate(
     w terminie. Zwraca zdanie o nkup (przywrócony albo co zrobić), a `None`, gdy nie ma czego przywracać. `dzisiaj`
     to dzień przywrócenia, domyślnie dziś."""
     zdanie: str | None = None
+    plik_zostaje = False
     with operacja(conn, kontekst), transakcja(conn):
         # Odczyt wewnątrz transakcji: stan, który trafia do `dane_przed`,
         # to stan z chwili usunięcia, nie sprzed `BEGIN IMMEDIATE`.
@@ -1160,6 +1162,7 @@ def usun_wplate(
                 # Cofnięcie w jednej transakcji: storno dekretu zapłaty, potem usunięcie wiersza
                 # wpłaty, czyli zdjęcie powiązania. Odmowa w zamkniętym okresie przerywa całość.
                 _stornuj_dekret_wplaty(cfg, conn, istniejaca)
+            plik_zostaje = _odepnij_potwierdzenia_wplaty(conn, istniejaca)
         wplaty.usun(conn, id_wplaty)
         dziennik.zapisz(
             conn,
@@ -1186,6 +1189,8 @@ def usun_wplate(
             zdanie = uslugi_place.przywroc_nkup_po_usunieciu_wplaty(
                 cfg, conn, kontekst=kontekst, wplata=istniejaca, dzisiaj=dzisiaj or date.today()
             )
+    if plik_zostaje:
+        zdanie = f"{zdanie} {_ZDANIE_PLIK_ZOSTAJE}" if zdanie else _ZDANIE_PLIK_ZOSTAJE
     return zdanie
 
 
