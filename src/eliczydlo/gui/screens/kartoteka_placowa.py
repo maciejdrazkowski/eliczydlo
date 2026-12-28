@@ -905,7 +905,9 @@ class _DaneZgloszeniaOsobyDialog(QDialog):
         przyciski.rejected.connect(self.reject)
 
         # Formularz startuje z zapisanymi danymi z kartoteki: pusty zapis kasuje pole tylko wtedy, gdy użytkownik je wyczyści.
+        # PESEL przychodzi z kartoteki razem z zapisanymi danymi: zmiana na inny PESEL dałaby zapis pod cudzą osobę.
         self._pesel.setText(pesel)
+        self._pesel.setReadOnly(True)
         for pole, klucz in (
             (self._nazwisko_rodowe, "nazwisko_rodowe"),
             (self._obywatelstwo, "obywatelstwo"),
