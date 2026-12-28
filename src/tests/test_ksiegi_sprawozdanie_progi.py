@@ -7,6 +7,7 @@ t.j. DU/2026/522), euro przeliczone kursem 4,3000 do grosza, bez zaokrąglenia d
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -205,6 +206,47 @@ def test_progi_jednostki_zapisuja_zatrudnienie_z_oswiadczenia(spolka, tmp_path: 
     assert ocena.biezacy.zatrudnienie == Decimal("3")
     assert ocena.poprzedni is None
     assert ocena.obowiazek_badania is False
+
+
+def test_zmiana_zatrudnienia_zostawia_w_dzienniku_poprzedni_stan(spolka) -> None:
+    """Zmiana oświadczenia o zatrudnieniu z 3 na 4 etaty zapisuje w dzienniku stan sprzed zmiany: `dane_przed`
+    ma zatrudnienie "3", a `dane_po` "4". Bez wpisu nie da się odtworzyć, co było w sprawozdaniu przed poprawką."""
+    conn, okres_2026, _okres_2027 = spolka
+    kontekst = kontekst_testowy("zatrudnienie")
+    uslugi_ksiegi.zapisz_zatrudnienie(
+        conn, kontekst=kontekst, okres_id=okres_2026, zatrudnienie=Decimal("3"),
+        oswiadczyl="Anna Testowa", dzien=date(2027, 1, 15),
+    )
+    uslugi_ksiegi.zapisz_zatrudnienie(
+        conn, kontekst=kontekst, okres_id=okres_2026, zatrudnienie=Decimal("4"),
+        oswiadczyl="Anna Testowa", dzien=date(2027, 2, 1),
+    )
+    operacja, dane_przed, dane_po = conn.execute(
+        "SELECT operacja, dane_przed, dane_po FROM dziennik_zdarzen "
+        "WHERE operacja = 'sprawozdanie_zatrudnienie' ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    assert operacja == "sprawozdanie_zatrudnienie"
+    assert json.loads(dane_przed)["zatrudnienie"] == "3"
+    assert json.loads(dane_po)["zatrudnienie"] == "4"
+
+
+def test_puste_nazwisko_w_oswiadczeniu_odmawia_zrozumiale_bez_bledu_bazy(spolka) -> None:
+    """Pusta osoba w oświadczeniu o zatrudnieniu i w podpisie to odmowa programu z kodem, a nie wyjątek bazy
+    (CHECK w migracjach 0173 i 0175 odrzucałby ten zapis dopiero po stronie SQLite)."""
+    conn, okres_2026, _okres_2027 = spolka
+    kontekst = kontekst_testowy("puste nazwisko")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ksiegi.zapisz_zatrudnienie(
+            conn, kontekst=kontekst, okres_id=okres_2026, zatrudnienie=Decimal("3"),
+            oswiadczyl="  ", dzien=date(2027, 1, 15),
+        )
+    assert blad.value.kod == "ksiegi.zatrudnienie_oswiadczyl"
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ksiegi.zapisz_podpis_i_badanie(
+            conn, kontekst=kontekst, okres_id=okres_2026, podpisal="", data_podpisu=date(2027, 3, 1),
+            zarzad_jednoosobowy=True,
+        )
+    assert blad.value.kod == "ksiegi.podpis_bez_osoby"
 
 
 def test_brak_podpisu_to_pozycja_do_zrobienia_a_zapis_ja_zdejmuje(spolka, tmp_path: Path) -> None:
