@@ -1744,3 +1744,43 @@ def test_blad_listy_sesji_nie_udaje_braku_dopasowania(cfg, conn, monkeypatch, ko
         "SELECT status, nr_ksef FROM faktura_sprzedazy WHERE numer = 'FV/2026/1'"
     ).fetchone()
     assert (status, nr_ksef) == ("wyslana", None)
+
+
+def test_blad_sekretow_jednej_faktury_nie_przerywa_uzupelnienia_reszty(cfg, conn, monkeypatch, kontekst):
+    """Dwie faktury wysłane bez numeru. Przy pierwszej czytanie sekretu (certyfikat) pada `SekretyError`; druga ma
+    numer w sesji. Pobranie zapisuje błąd przy pierwszej, a drugą uzupełnia. Przed poprawką `SekretyError` nie był
+    łapany i całe pobranie się przerywało, także po udanym uzupełnieniu drugiej."""
+    from eliczydlo.bledy import SekretyError
+
+    _wyslana_bez_numeru(cfg, conn, monkeypatch)
+    skrot_pierwszej = _skrot_faktury(conn)
+    conn.execute(
+        "INSERT INTO faktura_sprzedazy (numer, rok, nr_w_roku, sprzedawca_nip, nabywca_nip, nabywca_nazwa, "
+        "nabywca_adres, tryb_vat, netto, vat, brutto, status, nr_ksef, seria, data_wystawienia, data_sprzedazy, "
+        "ksef_session_ref, typ_korekty, tryb_wystawienia) "
+        "SELECT 'FV/2026/2', 2026, 2, sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres, tryb_vat, netto, vat, "
+        "brutto, 'wyslana', NULL, seria, data_wystawienia, data_sprzedazy, 'SESJA-DRUGA', typ_korekty, tryb_wystawienia "
+        "FROM faktura_sprzedazy WHERE numer = 'FV/2026/1'"
+    )
+    conn.commit()
+    monkeypatch.setattr(ksef_auth, "uwierzytelnij", lambda *a, **k: _SesjaMock())
+    _pull_bez_nowych_faktur(monkeypatch)
+
+    pierwsza_id = conn.execute("SELECT id FROM faktura_sprzedazy WHERE numer = 'FV/2026/1'").fetchone()[0]
+
+    def uzupelnij(cfg_, conn_, faktura_id, *, kontekst, http):
+        if faktura_id == pierwsza_id:
+            raise SekretyError("certyfikat w starym układzie płaskim")
+        return _NR_Z_SESJI
+
+    monkeypatch.setattr(uslugi_ksef, "uzupelnij_nr_ksef_z_sesji", uzupelnij)
+    monkeypatch.setattr(uslugi_ksef, "domknij_ksiegi_po_numerze", lambda *a, **k: ksef_pull.WynikPull.__new__(ksef_pull.WynikPull) and None or type("K", (), {"blad_eksportu": None, "blad": None, "brak_wpisu_kpir": False, "brak_dekretu": False})())
+
+    with httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, json={}))) as klient:
+        wynik = uslugi_ksef.pull_i_zapisz(cfg, conn, kontekst=kontekst, http=klient)
+
+    assert wynik.numery_uzupelnione == [f"FV/2026/2: {_NR_Z_SESJI}"]
+    assert len(wynik.numery_bledy) == 1
+    assert wynik.numery_bledy[0].startswith("FV/2026/1: ")
+    assert "certyfikat" in wynik.numery_bledy[0]
+    assert skrot_pierwszej  # fixtura była poprawna
