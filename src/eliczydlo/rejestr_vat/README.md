@@ -595,7 +595,7 @@ programu: wysyłka nie zmienia nabywcy, a zmianę rozlicza użytkownik poza prog
 
 Wysyłka do magazynu wchodzi do VAT-UE grupy 4 (schema VAT-UE(5) v2-0E) bez kwoty, z
 flagą 1 w miesiącu wysyłki. Powrót towaru to ta sama grupa z flagą 2 (P_Cd = 2) w miesiącu powrotu
-(art. 100 ust. 3 pkt 2), jedna pozycja na kontrahenta i miesiąc. Korekta VAT-UEK tej grupy jest odmową.
+(art. 100 ust. 3 pkt 2), jedna pozycja na kontrahenta i miesiąc. Sama zmiana tej grupy to odmowa VAT-UEK z listą pozycji i kodem; zmiana mieszana idzie plikiem bez grupy 4 z ostrzeżeniem, a korektę pozycji odnotowuje `vat-ue odnotuj-call-off`.
 Migracja 0243 przebudowuje `vat_ue_informacja_pozycja`, żeby CHECK przyjął grupę CO (wzór 0167),
 a 0290 dopuszcza w niej flagę 2.
 

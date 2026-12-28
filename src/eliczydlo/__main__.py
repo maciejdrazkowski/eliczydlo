@@ -10662,13 +10662,29 @@ def _polecenie_vat_ue(args: argparse.Namespace) -> int:
                 stan = "złożona" if wpis.zlozono else "nie złożona"
                 print(f"{wpis.id}  {wpis.rodzaj}  {stan}  sha256={wpis.sha256}  {wpis.sciezka_xml}")
         elif args.vat_ue_polecenie == "odnotuj-call-off":
-            liczba = uslugi_vat_ue.odnotuj_korekte_call_off(
+            if args.potwierdzam is None:
+                lista = uslugi_vat_ue.lista_call_off(conn, args.okres)
+                if not lista.pozycje:
+                    print(f"Pozycje call-off za {args.okres} są zgodne ze złożoną informacją: nie ma czego odnotowywać.")
+                    return 0
+                print(f"Pozycje call-off za {args.okres} (BYŁO z złożonej informacji, JEST z rejestru):")
+                for opis in lista.opisy():
+                    print(f"  {opis}")
+                print(f"Kod listy: {lista.kod}")
+                print(
+                    "Złóż korektę poza programem, a potem odnotuj: "
+                    f"vat-ue odnotuj-call-off --okres {args.okres} --potwierdzam {lista.kod}"
+                )
+                return 0
+            odnotowana = uslugi_vat_ue.odnotuj_korekte_call_off(
                 conn,
                 okres=args.okres,
-                potwierdzono=args.potwierdzam,
+                kod=args.potwierdzam,
                 kontekst=_kontekst(cfg, f"vat-ue odnotuj-call-off {args.okres}"),
             )
-            print(f"Odnotowano korektę call-off za {args.okres}. Zmienione pozycje: {liczba}.")
+            print(f"Odnotowano korektę call-off za {args.okres}. Zmienione pozycje: {len(odnotowana.pozycje)}.")
+            for opis in odnotowana.opisy():
+                print(f"  {opis}")
         else:
             print("BŁĄD: podaj polecenie: generuj, zloz, lista albo odnotuj-call-off.")
             return 2
@@ -26261,7 +26277,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     vat_ue_call_off_parser.add_argument("--okres", required=True, metavar="RRRR-MM")
     vat_ue_call_off_parser.add_argument(
-        "--potwierdzam", action="store_true", help="potwierdzam, że korekta została złożona poza programem"
+        "--potwierdzam",
+        metavar="KOD",
+        default=None,
+        help="kod listy z wypisu bez tej flagi: potwierdza, że korekta złożona poza programem obejmuje dokładnie tę listę",
     )
 
     # --- OSS: sprzedaż na odległość do konsumentów w UE (handler: _polecenie_oss) ---

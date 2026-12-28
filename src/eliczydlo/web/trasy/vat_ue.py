@@ -45,6 +45,19 @@ def _widok_wpisow(kon: KontekstEkranu, okres: str) -> list[dict[str, str]]:
     ]
 
 
+def _widok_call_off(kon: KontekstEkranu, okres: str) -> dict[str, object] | None:
+    """Lista korekty call-off do formularza: None, gdy za okres nie ma złożonej informacji (nie ma stanu BYŁO)."""
+    try:
+        lista = polecenia.pobierz_lista_call_off_vat_ue(
+            kon.cfg, kon.conn, okres, kontekst=kon.kontekst("vat-ue: lista call-off")
+        )
+    except VatUeError as blad:
+        if blad.kod == "vat_ue.brak_zlozonej":
+            return None
+        raise
+    return {"kod": lista.kod, "opisy": lista.opisy()}
+
+
 def _pozycje_wywozu(kon: KontekstEkranu, faktura: str) -> list[str]:
     """Lista pozycji 0 WDT albo 0 EX faktury do wpisu stawki krajowej, ta sama co w oknie i CLI."""
     if not faktura:
@@ -69,6 +82,7 @@ def vat_ue(request: Request, okres: str = "", faktura: str = "") -> Response:
             "okres": napis,
             "rodzaje": RODZAJE,
             "wpisy": _widok_wpisow(kon, napis),
+            "lista_call_off": _widok_call_off(kon, napis),
             "faktura_pozycje": faktura_pozycje,
             "pozycje_wywozu": _pozycje_wywozu(kon, faktura_pozycje),
             "csrf": kon.csrf,
@@ -161,21 +175,23 @@ def odnotuj_call_off(
     request: Request,
     token_operacji: str = Form(""),
     okres: str = Form(""),
+    kod: str = Form(""),
     potwierdzam: str = Form(""),
 ) -> Response:
     napis = okres_z_napisu(okres, "")
 
     def wykonaj(kon: KontekstEkranu) -> list[str]:
-        liczba = polecenia.odnotuj_korekte_call_off_vat_ue(
+        # Bez zaznaczonego potwierdzenia usługa nie dostaje kodu i odmawia, zanim cokolwiek zapisze.
+        opisy = polecenia.odnotuj_korekte_call_off_vat_ue(
             kon.cfg,
             kon.conn,
             napis,
-            potwierdzono=potwierdzam == "tak",
+            kod=kod.strip() if potwierdzam == "tak" else "",
             kontekst=kon.kontekst("vat-ue: korekta call-off"),
         )
-        return [f"Odnotowano korektę call-off za {napis}. Zmienione pozycje: {liczba}."]
+        return [f"Odnotowano korektę call-off za {napis}. Zmienione pozycje: {len(opisy)}.", *opisy]
 
-    # Odmowa (brak potwierdzenia, brak złożonej informacji, brak zmian) nie zostawia wpisu: transakcja się cofa.
+    # Odmowa (brak potwierdzenia, brak złożonej informacji, lista zmieniona, brak zmian) nie zostawia wpisu: transakcja się cofa.
     return uruchom(
         request,
         EKRAN,

@@ -46,7 +46,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat.nabycie import WynikNabycia
-from eliczydlo.uslugi.vat_ue import WpisInformacji, WynikInformacji
+from eliczydlo.uslugi.vat_ue import ListaCallOff, WpisInformacji, WynikInformacji
 
 _POL_STAN = "vat_ue_stan"
 _POL_GENERUJ = "vat_ue_generuj"
@@ -64,6 +64,7 @@ _POL_USUN_NABYCIE = "vat_ue_usun_nabycie"
 _POL_OPIS_NABYCIA = "vat_ue_opis_nabycia"
 _POL_OPIS_DOWODU = "vat_ue_opis_dowodu"
 _POL_ODNOTUJ_CALL_OFF = "vat_ue_odnotuj_call_off"
+_POL_LISTA_CALL_OFF = "vat_ue_lista_call_off"
 
 RODZAJE = ("VAT-UE", "VAT-UEK")
 _KOLUMNY_WPISOW = ("Rodzaj", "SHA-256", "Złożono")
@@ -464,6 +465,7 @@ class EkranVatUe(QWidget):
             _POL_GENERUJ,
             _POL_ODNOTUJ,
             _POL_ODNOTUJ_CALL_OFF,
+            _POL_LISTA_CALL_OFF,
             _POL_WNT,
             _POL_IMPORT,
             _POL_DOWOD,
@@ -510,25 +512,42 @@ class EkranVatUe(QWidget):
         )
 
     def odnotuj_call_off(self) -> None:
-        okres = self._okres.text().strip()
+        # Najpierw lista pozycji z rejestru, którą widać w pytaniu; dopiero po Tak idzie odnotowanie z jej kodem.
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_LISTA_CALL_OFF,
+            polecenia.pobierz_lista_call_off_vat_ue,
+            self._okres.text().strip(),
+        )
+
+    def _potwierdz_call_off(self, lista: ListaCallOff) -> None:
+        if not lista.pozycje:
+            self._ustaw_zajety(False)
+            self._wynik.setPlainText(
+                f"Pozycje call-off za {lista.okres} są zgodne ze złożoną informacją: nie ma czego odnotowywać."
+            )
+            return
         odpowiedz = QMessageBox.question(
             self,
             "Potwierdzenie",
-            f"Czy korekta pozycji call-off za {okres} została złożona poza programem?",
+            f"Czy korekta pozycji call-off za {lista.okres} została złożona poza programem?\n\n"
+            + "\n".join(f"- {opis}" for opis in lista.opisy()),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
         if odpowiedz != QMessageBox.StandardButton.Yes:
+            self._ustaw_zajety(False)
             self._wynik.setPlainText("Nic nie zmieniono.")
             return
         self._ustaw_zajety(True)
-        # Potwierdzenie z dialogu idzie w tym samym wywołaniu co polecenie, bo wpływa na stan BYŁO (zdalnie bez niego odmowa).
+        # Potwierdzenie z dialogu i kod listy idą w tym samym wywołaniu: serwer odmówi, gdy rejestr zmienił się od listy.
         self._kontekst.wyslij(
             self._watek,
             _POL_ODNOTUJ_CALL_OFF,
             potwierdzone_w_dialogu(self._watek, polecenia.odnotuj_korekte_call_off_vat_ue),
-            okres,
-            potwierdzono=True,
+            lista.okres,
+            kod=lista.kod,
             opis="Odnotowanie korekty call-off",
         )
 
@@ -643,8 +662,11 @@ class EkranVatUe(QWidget):
         elif id_polecenia == _POL_ODNOTUJ:
             self._wynik.setPlainText(f"Odnotowano złożenie (wpis {wynik}).")
             self._odswiez_stan()
+        elif id_polecenia == _POL_LISTA_CALL_OFF:
+            self._potwierdz_call_off(cast(ListaCallOff, wynik))
         elif id_polecenia == _POL_ODNOTUJ_CALL_OFF:
-            self._wynik.setPlainText(f"Odnotowano korektę call-off. Zmienione pozycje: {wynik}.")
+            opisy = cast(tuple[str, ...], wynik)
+            self._wynik.setPlainText("\n".join([f"Odnotowano korektę call-off. Zmienione pozycje: {len(opisy)}.", *opisy]))
             self._odswiez_stan()
         elif id_polecenia == _POL_WNT:
             w = cast(WynikNabycia, wynik)

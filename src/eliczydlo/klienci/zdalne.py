@@ -141,6 +141,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "zdania_proporcji_vat",
         "zdania_zakupow_bez_zrodla_vat",
         "pobierz_informacje_vat_ue",
+        "pobierz_lista_call_off_vat_ue",
         "wydruk_kontrolny_vat_ue",
         # Czysta funkcja: zamienia pole GTU z formularza faktury na kody, bez bazy i bez zapisu.
         "kody_gtu_z_formularza",
