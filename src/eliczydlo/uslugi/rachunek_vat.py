@@ -105,6 +105,11 @@ def _data(tekst: str, pole: str) -> date:
         raise NieprawidloweDaneError(f"{pole}: {tekst} nie jest datą.", kod="rachunek_vat.data") from blad
 
 
+def _dzis() -> date:
+    """Dzisiejszy dzień dla odmowy daty z przyszłości. Osobny punkt, żeby testy mogły ustawić zegar."""
+    return date.today()
+
+
 def _kwota_dodatnia(tekst: str, pole: str) -> Decimal:
     try:
         kwota = parsuj_kwote(tekst)
@@ -157,6 +162,10 @@ def dodaj_wniosek(
         )
     kwota_dec = _kwota_dodatnia(kwota, "kwota środków")
     data_dec = _data(data_zlozenia, "data złożenia wniosku")
+    if data_dec > _dzis():
+        raise NieprawidloweDaneError(
+            f"Data złożenia wniosku {data_dec.isoformat()} jest z przyszłości.", kod="rachunek_vat.data"
+        )
     if data_dec < podatki_rachunek_vat.POCZATEK_ART_108B:
         raise NieprawidloweDaneError(
             f"Data złożenia wniosku {data_dec.isoformat()} jest przed wejściem w życie art. 108b ustawy o VAT "
@@ -207,6 +216,10 @@ def zapisz_postanowienie(
             "Wynik: zgoda (postanowienie z kwotą) albo odmowa (decyzja).", kod="rachunek_vat.wynik"
         )
     data_dec = _data(data_postanowienia, "data postanowienia")
+    if data_dec > _dzis():
+        raise NieprawidloweDaneError(
+            f"Data postanowienia {data_dec.isoformat()} jest z przyszłości.", kod="rachunek_vat.data"
+        )
     if data_dec < date.fromisoformat(data_zlozenia_tekst):
         raise NieprawidloweDaneError(
             "Postanowienie nie może być wcześniejsze niż złożenie wniosku.", kod="rachunek_vat.data"
