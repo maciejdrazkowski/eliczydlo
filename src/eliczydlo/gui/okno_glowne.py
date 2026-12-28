@@ -1502,7 +1502,10 @@ class OknoGlowne(QMainWindow):
             self._ekran_pulpit.pokaz_dane(wynik)  # type: ignore[arg-type]
             self._naglowek.status.gotowe("Pulpit zaktualizowany.")
             chwila = self._chwila_danych_pulpitu()
-            self._naglowek.status.setToolTip(f"Dane z {chwila:%H:%M}" if chwila else "")
+            if chwila is not None:
+                self._naglowek.status.setToolTip(
+                    f"{self._naglowek.status.toolTip()}\nDane z {chwila:%H:%M}"
+                )
             self._tekst_bledu = ""
             self._odswiez_pas_stanu()
         elif id_polecenia == _POL_KSIEGA and self._ekran_ksiega is not None:
