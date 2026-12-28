@@ -2386,14 +2386,19 @@ def blokada_remanentu_koncowego(cfg: Konfiguracja, conn: sqlite3.Connection, rok
     """Zdanie, dlaczego remanentu końcowego roku `rok` nie da się teraz zapisać na 31.12, albo "" gdy się da.
 
     Ten sam tekst czyta ekran Zamknięcia, żeby przycisk gasł z powodem przed kliknięciem; domena odmawia tego samego."""
+    # Odmowa zakończenia działalności przed warunkiem daty: taki remanent nigdy się nie zapisze, więc nie ma
+    # sensu mówić, że zapisze się po 31.12.
+    odmowa = kpir_zamkniecie_roku.odmowa_remanentu_koncowego_na_31_12(
+        rok, dni_spisow_zakonczenia(cfg, conn)
+    )
+    if odmowa is not None:
+        return odmowa
     dzis = _dzis()
     if date(rok, 12, 31) > dzis:
         return (
             f"Remanent końcowy na 31.12.{rok} zapisze się dopiero po tym dniu, a dziś jest {dzis.isoformat()}."
         )
-    return kpir_zamkniecie_roku.odmowa_remanentu_koncowego_na_31_12(
-        rok, dni_spisow_zakonczenia(cfg, conn)
-    ) or ""
+    return ""
 
 
 def dni_spisow_zakonczenia(cfg: Konfiguracja, conn: sqlite3.Connection) -> frozenset[date]:
