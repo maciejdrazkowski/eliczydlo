@@ -168,6 +168,14 @@ def _vat_zakupu_pln(
     return _vat_faktury_pln(conn, zakup["faktura_zakupu_id"], do_roku, do_okresu)
 
 
+def _czy_maly_do_roku(conn: sqlite3.Connection, zakup: sqlite3.Row, rok: int) -> bool:
+    """Czy środek jest mały (art. 91 ust. 7a, próg 15 000 zł) według wartości z korektami do roku `rok`.
+    Jedna reguła dla zapisu oddania, zmiany przeznaczenia i odczytu K_44: korekta z późniejszego roku nie
+    zmienia drogi za `rok`. Próg z rejestru reguł jest stały, więc data zakupu nie zmienia wyniku."""
+    prog = rejestr_regul.wartosc(rejestr_regul.VAT_PROG_KORYGOWANIA_SRODKA, date.fromisoformat(zakup["data_zakupu"]))
+    return _wartosc_poczatkowa(conn, zakup, do_roku=rok) <= prog
+
+
 def _wartosc_poczatkowa(
     conn: sqlite3.Connection,
     zakup: sqlite3.Row,
@@ -1301,9 +1309,8 @@ def zapisz_dane_srodka(
                     kod="korekty.brak_roku_oddania",
                 )
             rok_zapis, miesiac_zapis = rok_oddania, miesiac_oddania
-        maly = _wartosc_poczatkowa(conn, zakup) <= rejestr_regul.wartosc(
-            rejestr_regul.VAT_PROG_KORYGOWANIA_SRODKA, date.fromisoformat(zakup["data_zakupu"])
-        )
+        rok_progu = data_ewidencji.year if data_ewidencji is not None else rok_oddania
+        maly = rok_progu is not None and _czy_maly_do_roku(conn, zakup, rok_progu)
         if maly and nieruchomosc is not None:
             raise NieprawidloweDaneError(
                 "Rodzaj nieruchomości wpisuje się tylko przy wartości powyżej 15 000 zł. Korekta środka do "
@@ -1455,11 +1462,8 @@ def zmiana_przeznaczenia(
                 "pozostałych towarów (art. 91 ust. 7b do 7d) nie jest tu liczona.",
                 kod="korekty.nie_srodek_trwaly",
             )
-        wartosc = _wartosc_poczatkowa(conn, zakup)
-        prog_korygowania = rejestr_regul.wartosc(
-            rejestr_regul.VAT_PROG_KORYGOWANIA_SRODKA, date.fromisoformat(zakup["data_zakupu"])
-        )
-        maly = wartosc <= prog_korygowania
+        # Próg z korektami do roku tej zmiany: korekta z późniejszego roku nie wybiera drogi (ta sama reguła co odczyt).
+        maly = _czy_maly_do_roku(conn, zakup, data_zmiany.year)
         if data_zmiany < date.fromisoformat(zakup["data_zakupu"]):
             raise NieprawidloweDaneError(
                 "Data zmiany nie może być wcześniejsza niż data zakupu.",
@@ -1611,11 +1615,18 @@ def zmiana_przeznaczenia(
 
 
 def _czy_maly_srodek(conn: sqlite3.Connection, zakup: sqlite3.Row) -> bool:
-    """Wartość początkowa do progu z rejestru reguł (art. 91 ust. 7c): przy wartości do progu korekta jest jednorazowa."""
-    prog = rejestr_regul.wartosc(
-        rejestr_regul.VAT_PROG_KORYGOWANIA_SRODKA, date.fromisoformat(zakup["data_zakupu"])
-    )
-    return _wartosc_poczatkowa(conn, zakup) <= prog
+    """Czy środek jest mały (art. 91 ust. 7c) według wartości z korektami do roku oddania, zapisanego przy oddaniu.
+    Bez zapisanego roku nie ma progu do porównania, więc to odmowa wołającego, nie zgadywanie."""
+    zapisane = conn.execute(
+        "SELECT rok_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?",
+        (zakup["faktura_zakupu_id"],),
+    ).fetchone()
+    if zapisane is None or zapisane[0] is None:
+        raise NieprawidloweDaneError(
+            "Brak roku oddania, więc nie wiadomo, który próg 15 000 zł stosować (art. 91 ust. 2 i 7a).",
+            kod="korekty.brak_roku_oddania",
+        )
+    return _czy_maly_do_roku(conn, zakup, int(zapisane[0]))
 
 
 def _wymagaj_roku_oddania(rok_oddania: int) -> None:
@@ -4085,10 +4096,8 @@ def _zbycie_w_oknie_korekty(conn: sqlite3.Connection, faktura_zakupu_id: int, dz
     pozycja zostaje: nie wiadomo, czy zbycie jest w oknie, a program nie zgaduje."""
     try:
         dane = _dane_srodka(conn, faktura_zakupu_id)
-        wartosc = _wartosc_poczatkowa(conn, _zakup_z_rejestru(conn, faktura_zakupu_id))
-        maly = wartosc <= rejestr_regul.wartosc(
-            rejestr_regul.VAT_PROG_KORYGOWANIA_SRODKA, date(dane.rok_oddania, 1, 1)
-        )
+        # Próg z korektami do roku oddania, tak samo jak przy zapisie: korekta z roku zbycia nie zmienia okna.
+        maly = _czy_maly_do_roku(conn, _zakup_z_rejestru(conn, faktura_zakupu_id), dane.rok_oddania)
         ostatni_rok = dane.rok_oddania if maly else dane.rok_oddania + _lata_korekty(dane) - 1
     except NieprawidloweDaneError:
         return True
