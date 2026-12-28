@@ -2692,9 +2692,9 @@ def test_pojazd_100_proc_przy_spadku_proporcji_wchodzi_do_korekty_rocznej(conn):
     assert korekty_vat.korekty_roczne(conn, 2026).zakup == {faktura: Decimal("-46.00")}
 
 
-def test_pojazd_po_zmianie_wykorzystania_nie_dostaje_korekty_rocznej_z_wpisu(conn):
-    # Pojazd 100 % z ewidencją kupiony w 2026 (rok 2025 bez zwolnień, proporcja 100 %), zmiana na 50 % w czerwcu.
-    # Wiersz zakupu niesie odliczenie z chwili wpisu, więc korekta roczna za 2026 liczona z niego byłaby zła: odmowa.
+def _pojazd_50_zmieniony_w_czerwcu_2026(conn, *, prawo_po_zmianie: str, proporcja_po_zmianie: Decimal | None,
+                                         podstawa_pelnego: str | None = None):
+    """Pojazd 50 % kupiony 10.03.2026 (rok 2025 i 2026 bez zwolnień, proporcja 100 %), zmiana przeznaczenia 15.06.2026."""
     oznacz_profil_vat(conn)
     for numer, pozycje, data in (
         ("FV/2025/1", (("23", "100000.00", "23000.00"),), "2025-06-10"),
@@ -2702,16 +2702,60 @@ def test_pojazd_po_zmianie_wykorzystania_nie_dostaje_korekty_rocznej_z_wpisu(con
     ):
         rv.zasilanie_sprzedaz(conn, _dodaj_fakture_sprzedazy(conn, numer=numer, pozycje=pozycje, data=data))
     faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-03-10", przyjecie_ksef="2026-03-10")
-    korekty_vat.wejscie_pojazdu(
-        conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100,
-        ewidencja_przebiegu=True, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
+    _wejscie_pojazdu(
+        conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
+        ewidencja_przebiegu=False, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
     )
-    _zmien(conn, faktura, data_zmiany=date(2026, 6, 15), prawo="czesciowe", proporcja=Decimal("0.5"))
+    _zmien(
+        conn, faktura, data_zmiany=date(2026, 6, 15), prawo=prawo_po_zmianie, proporcja=proporcja_po_zmianie,
+        podstawa_pelnego=podstawa_pelnego, data_zlozenia_vat26=date(2026, 6, 15),
+    )
+    return faktura
 
-    with pytest.raises(NieprawidloweDaneError) as blad:
-        korekty_vat.korekty_roczne(conn, 2026)
 
-    assert blad.value.kod == "korekty.pojazd_zmiana_w_korekcie_rocznej"
+def test_pojazd_po_zmianie_wykorzystania_nie_dostaje_korekty_rocznej_z_wpisu(conn):
+    # Pojazd 50 % zmieniony w czerwcu 2026 na 50 % z częściowym prawem: wiersz zakupu niesie odliczenie z chwili wpisu,
+    # więc korekty rocznej z tego wiersza nie liczy się (K_44 idzie w miesiącu zmiany). Po zmianie proporcja nie jest 100 %,
+    # więc pojazd idzie do wyjaśnień jak środek trwały, a K_45 zostaje pusty. Przed poprawką był wyjątek.
+    faktura = _pojazd_50_zmieniony_w_czerwcu_2026(
+        conn, prawo_po_zmianie="czesciowe", proporcja_po_zmianie=Decimal("0.5")
+    )
+
+    wynik = korekty_vat.korekty_roczne(conn, 2026)
+
+    assert wynik.zakup == {}
+    assert [z.wiersz_id for z in wynik.zmiany_pojazdu] == [faktura]
+
+
+def test_pojazd_po_zmianie_na_80_proc_idzie_do_wyjasnien_przy_korekcie_w_styczniu(conn):
+    # Pojazd 50 % zmieniony w czerwcu 2026 na 80 %: proporcja po zmianie 0,8 (nie 1), więc w pierwszym okresie 2027 pozycja
+    # do wyjaśnienia z powodem zmiany przeznaczenia, bez kwoty K_45.
+    faktura = _pojazd_50_zmieniony_w_czerwcu_2026(
+        conn, prawo_po_zmianie="czesciowe", proporcja_po_zmianie=Decimal("0.8")
+    )
+
+    _, zakup, wyjasnienia = korekty_vat._korekty_okresu(conn, "2027-01")
+
+    assert zakup == []
+    assert [(w.rodzaj, w.faktura_id) for w in wyjasnienia if w.rodzaj == "zmiana_przeznaczenia"] == [
+        ("zmiana_przeznaczenia", faktura)
+    ]
+
+
+def test_pojazd_po_zmianie_na_100_proc_nie_blokuje_jpk_za_styczen(conn):
+    # Pojazd 50 % zmieniony w czerwcu 2026 na 100 %: proporcja roku 1 i proporcja po zmianie 1, więc wiersz nie wchodzi do
+    # korekty rocznej (K_44 zrobił to w czerwcu) i nie ma pozycji o pojeździe w JPK za styczeń 2027. Przed poprawką rzucało wyjątek.
+    faktura = _pojazd_50_zmieniony_w_czerwcu_2026(
+        conn, prawo_po_zmianie="pelne", proporcja_po_zmianie=None, podstawa_pelnego="ewidencja"
+    )
+
+    wynik = korekty_vat.korekty_roczne(conn, 2026)
+    _, zakup, wyjasnienia = korekty_vat._korekty_okresu(conn, "2027-01")
+
+    assert wynik.zakup == {}
+    assert wynik.zmiany_pojazdu == ()
+    assert zakup == []
+    assert not [w for w in wyjasnienia if w.faktura_id == faktura]
 
 
 def test_zakup_czesciowy_bez_zrodla_proporcji_idzie_do_wyjasnien_a_nie_do_k45(conn, monkeypatch):
