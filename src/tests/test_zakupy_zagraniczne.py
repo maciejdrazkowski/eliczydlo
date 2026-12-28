@@ -2125,3 +2125,33 @@ def test_nota_na_wycofany_import_to_odmowa_bez_zapisu(cfg, conn):
     assert conn.execute(
         "SELECT COUNT(*) FROM kpir_wpis WHERE storno_faktury_zakupu_id = ?", (pierwotna.faktura_zakupu_id,)
     ).fetchone()[0] == 1
+    assert conn.execute(
+        "SELECT anulowany_powod IS NOT NULL FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ?",
+        (pierwotna.faktura_zakupu_id,),
+    ).fetchone()[0] == 1
+
+
+def test_nota_na_import_wycofany_bez_storna_kpir_to_odmowa_bez_zapisu(cfg, conn):
+    """Import 10 000,00 zł netto z 8.09.2026 wycofany samą kolumną wycofania rejestru (`towar_art17.anuluj_dostawe`),
+    bez storna w KPiR: wiersz rejestru ma znacznik `anulowany_powod`, a KPiR zostaje bez zmian. Nota -200,00 zł na ten
+    import jest odrzucona przed zapisem, bo znacznik wycofania jest sygnałem, który program zapisuje dla importu usług.
+    Ręcznie: 10 000,00 zł netto, nie ma wpisu storna, więc KPiR ma jeden wpis faktury zakupu, a nota nie powstaje."""
+    from eliczydlo.rejestr_vat import towar_art17
+
+    oznacz_profil_vat(conn, status_vat="czynny")
+    pierwotna = _import_niemiec(cfg, conn, kwota_netto="10000.00")
+    towar_art17.anuluj_dostawe(
+        conn, faktura_zakupu_id=pierwotna.faktura_zakupu_id, powod="Pomyłka w kwocie netto", data=date(2026, 9, 8)
+    )
+    assert conn.execute(
+        "SELECT COUNT(*) FROM kpir_wpis WHERE storno_faktury_zakupu_id = ?", (pierwotna.faktura_zakupu_id,)
+    ).fetchone()[0] == 0
+    faktur_przed = conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0]
+    wpisow_przed = conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'").fetchone()[0]
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _korekta_importu(cfg, conn, pierwotna.faktura_zakupu_id, kwota_netto_roznicy="-200.00")
+
+    assert blad.value.kod == "rejestr_vat.korekta_importu_wycofana"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == faktur_przed
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'").fetchone()[0] == wpisow_przed
