@@ -554,3 +554,60 @@ def test_odczyt_zwraca_podatek_i_termin_dla_kazdej_czynnosci(jdg):
         (0, None),
     ]
     assert czynnosci[0].wartosc == Decimal("3500.00")
+
+
+def _pcc_po_terminie(cfg, conn):
+    return [t for t in uslugi_skrzynka.terminy_podmiotu(cfg, conn, DZISIAJ) if t.opis.startswith("Po terminie: PCC")]
+
+
+def test_niezaplacony_pcc_po_terminie_jest_w_skrzynce_do_zaplaty(jdg):
+    """Zakup za 5 000 zł z 1.12.2027, czyli 30 dni przed dzisiaj 31.12.2027: PCC 2 % = 100 zł, termin 15.12.2027.
+    Niezapłacony zostaje w skrzynce jako „Po terminie” z kwotą 100,00 zł. Po oznaczeniu zapłaty pozycji nie ma
+    i termin znika z listy czynności."""
+    cfg, conn = jdg
+    czynnosc = _zapisz(cfg, conn, rodzaj=pcc.ZAKUP_RUCHOMOSCI, data=date(2027, 12, 1), wartosc="5000")
+
+    po_terminie = _pcc_po_terminie(cfg, conn)
+    assert len(po_terminie) == 1
+    assert "100,00 zł" in po_terminie[0].opis
+
+    uslugi_czynnosci.oznacz_zaplacone(
+        cfg, conn, czynnosc_id=czynnosc.id, data=DZISIAJ, kontekst=kontekst_testowy("czynności cywilnoprawne: zapłata"), dzisiaj=DZISIAJ
+    )
+
+    assert _pcc_po_terminie(cfg, conn) == []
+    assert uslugi_czynnosci.terminy(conn) == []
+    assert len([w for w in dziennik.wpisy(conn) if w["operacja"] == uslugi_czynnosci.OPERACJA_ZAPLATY]) == 1
+
+
+def test_oznaczenie_zaplaty_odmawia_przed_zapisem(jdg):
+    cfg, conn = jdg
+    czynnosc = _zapisz(cfg, conn, rodzaj=pcc.ZAKUP_RUCHOMOSCI, data=date(2027, 12, 1), wartosc="5000")
+    kontekst = kontekst_testowy("czynności cywilnoprawne: zapłata")
+
+    for numer, data, kod in (
+        (czynnosc.id, date(2028, 1, 2), "czynnosc.data_z_przyszlosci"),
+        (czynnosc.id, date(2027, 11, 30), "czynnosc.zaplata_przed_czynnoscia"),
+        (999, DZISIAJ, "czynnosc.nieznana"),
+    ):
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_czynnosci.oznacz_zaplacone(cfg, conn, czynnosc_id=numer, data=data, kontekst=kontekst, dzisiaj=DZISIAJ)
+        assert blad.value.kod == kod
+
+    assert conn.execute("SELECT zaplacono FROM czynnosc_cywilnoprawna WHERE id = ?", (czynnosc.id,)).fetchone()[0] is None
+    assert [w for w in dziennik.wpisy(conn) if w["operacja"] == uslugi_czynnosci.OPERACJA_ZAPLATY] == []
+
+
+def test_druga_zaplata_tej_samej_czynnosci_odmawia(jdg):
+    cfg, conn = jdg
+    czynnosc = _zapisz(cfg, conn, rodzaj=pcc.ZAKUP_RUCHOMOSCI, data=date(2027, 12, 1), wartosc="5000")
+    uslugi_czynnosci.oznacz_zaplacone(
+        cfg, conn, czynnosc_id=czynnosc.id, data=date(2027, 12, 10), kontekst=kontekst_testowy("zapłata"), dzisiaj=DZISIAJ
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_czynnosci.oznacz_zaplacone(
+            cfg, conn, czynnosc_id=czynnosc.id, data=date(2027, 12, 11), kontekst=kontekst_testowy("zapłata"), dzisiaj=DZISIAJ
+        )
+
+    assert blad.value.kod == "czynnosc.juz_zaplacona"
