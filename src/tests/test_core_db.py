@@ -381,6 +381,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0492_roznica_korekta_srodka",
         "0493_faktura_zakupu_indeks_brutto",
         "0494_raport_kasy_zw_i_zero",
+        "0497_kpir_przychod_art22_7d",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 
@@ -1442,6 +1443,31 @@ def test_migracja_0491_decyzja_paczki_tabela_pusta_i_wpis_kpir_bez_zmian(tmp_pat
 
     assert conn.execute("SELECT * FROM kpir_wpis").fetchall() == wpis_przed
     assert conn.execute("SELECT COUNT(*) FROM decyzja_paczki").fetchone()[0] == 0
+    conn.close()
+
+
+def test_migracja_0497_nadwyzka_art22_7d_null_dla_wpisu_sprzed_migracji(tmp_path):
+    """0497 dodaje kolumnę nadwyżki z art. 22 ust. 7d. Wpis sprzed migracji dostaje NULL i zostaje taki sam: nie ma
+    z czego odtworzyć nadwyżki, więc zamknięcie miesiąca jej nie wyrównuje."""
+    katalog = tmp_path / "przed0497"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem < "0497":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0497.db")
+    db.migruj(conn, katalog=katalog)
+    conn.execute(
+        "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol8_opis, kol11_razem_przychod, kol10_pozostale_przychody, zrodlo_typ) "
+        "VALUES (2027, 1, '2027-03', '2027-03-05', 'Korekta testowa', '1000.00', '1000.00', 'faktura_zakupu')"
+    )
+    conn.commit()
+    kwoty = "SELECT rok, lp, miesiac, kol10_pozostale_przychody, kol11_razem_przychod FROM kpir_wpis"
+    wpis_przed = conn.execute(kwoty).fetchall()
+
+    db.migruj(conn)
+
+    assert conn.execute(kwoty).fetchall() == wpis_przed
+    assert conn.execute("SELECT przychod_art22_7d FROM kpir_wpis").fetchall() == [(None,)]
     conn.close()
 
 

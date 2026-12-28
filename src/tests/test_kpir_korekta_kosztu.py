@@ -1185,3 +1185,66 @@ def test_korekta_oryginalu_nieznanego_w_programie_odmowa(conn_uslugi: sqlite3.Co
         )
 
     assert blad.value.kod == "kpir.korekta_oryginal_spoza_programu"
+
+
+def _marzec_2027_korekta_i_zakup(conn: sqlite3.Connection, *, korekta_pierwsza: bool) -> None:
+    """Marzec 2027: korekta KOR -1000,00 zł i zakup 1500,00 zł w dowolnej kolejności. Korekta z 12.2026 wchodzi
+    w miesiącu otrzymania, czyli w marcu (art. 22 ust. 7c)."""
+    _remanenty(conn)
+
+    def korekta() -> None:
+        wpis = _wstaw_fakture(
+            conn, nr_ksef="KOR-MAR-1000", netto="-1000.00", rodzaj_faktury="KOR",
+            data_wystawienia="2026-12-28", data_przyjecia_ksef="2027-03-10T08:00:00+00:00",
+        )
+        kpir_model.zaksieguj_fakture_zakupu(conn, wpis, miesiac="2027-03", kolumna_kosztu="15")
+
+    def zakup() -> None:
+        wpis = _wstaw_fakture(
+            conn, nr_ksef="ZAK-MAR-1500", netto="1500.00",
+            data_wystawienia="2027-03-10", data_przyjecia_ksef="2027-03-10T09:00:00+00:00",
+        )
+        kpir_model.zaksieguj_fakture_zakupu(conn, wpis, miesiac="2027-03", kolumna_kosztu="15")
+
+    if korekta_pierwsza:
+        korekta()
+        zakup()
+    else:
+        zakup()
+        korekta()
+
+
+def test_zamkniecie_netuje_nadwyzke_korekty_zapisana_przed_kosztami(conn: sqlite3.Connection):
+    """Ręcznie: korekta w marcu bez kosztów daje przychód 1000,00 zł, bo nie ma czego zmniejszyć. Zakup 1500,00 zł
+    daje koszt 1500,00 zł. Zamknięcie netuje nadwyżkę do wysokości kosztów: x = min(1000, 1500) = 1000,00 zł, więc
+    przychód 1000 - 1000 = 0,00 zł, a koszt 1500 - 1000 = 500,00 zł."""
+    _marzec_2027_korekta_i_zakup(conn, korekta_pierwsza=True)
+    kpir_zamkniecie.zamknij_miesiac(conn, "2027-03")
+
+    assert kpir_model.suma_przychodu(conn, "2027-03") == ZERO
+    assert kpir_model.suma_kosztow_do_dochodu(conn, "2027-03") == Decimal("500.00")
+
+
+def test_kolejnosc_korekty_i_kosztu_daje_po_zamknieciu_ten_sam_wynik(conn: sqlite3.Connection):
+    """Zakup 1500,00 zł przed korektą -1000,00 zł: korekta mieści się w kosztach, więc przychód 0,00 zł i koszt
+    500,00 zł już przed zamknięciem. Zamknięcie tego nie zmienia: nadwyżka 0,00 zł, bez wyrównania."""
+    _marzec_2027_korekta_i_zakup(conn, korekta_pierwsza=False)
+    assert kpir_model.suma_przychodu(conn, "2027-03") == ZERO
+    assert kpir_model.suma_kosztow_do_dochodu(conn, "2027-03") == Decimal("500.00")
+
+    kpir_zamkniecie.zamknij_miesiac(conn, "2027-03")
+
+    assert kpir_model.suma_przychodu(conn, "2027-03") == ZERO
+    assert kpir_model.suma_kosztow_do_dochodu(conn, "2027-03") == Decimal("500.00")
+
+
+def test_ponowne_zamkniecie_po_otwarciu_nie_podwaja_wyrownania(conn: sqlite3.Connection):
+    """Po pierwszym zamknięciu wyrównanie -1000,00 zł zamyka nadwyżkę (suma 1000 - 1000 = 0). Otwarcie i ponowne
+    zamknięcie nie dopisuje drugiego wyrównania, więc wynik zostaje przychód 0,00 zł i koszt 500,00 zł."""
+    _marzec_2027_korekta_i_zakup(conn, korekta_pierwsza=True)
+    kpir_zamkniecie.zamknij_miesiac(conn, "2027-03")
+    kpir_zamkniecie.otworz_miesiac(conn, "2027-03", "poprawka po zamknięciu")
+    kpir_zamkniecie.zamknij_miesiac(conn, "2027-03")
+
+    assert kpir_model.suma_przychodu(conn, "2027-03") == ZERO
+    assert kpir_model.suma_kosztow_do_dochodu(conn, "2027-03") == Decimal("500.00")
