@@ -747,18 +747,16 @@ def test_raport_kasy_zw_zapisuje_k10_bez_podatku(klient, csrf_sesji, ustawienia,
 
 
 @JDG
-def test_raport_kasy_zw_bez_statusu_czynnego_to_odmowa_z_droga_przez_fakture(
+def test_raport_kasy_zw_bez_statusu_czynnego_lub_zwolnionego_to_odmowa(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
 ):
-    """Firma ze statusem innym niż czynny nie zapisuje RO zw: licznik art. 113 nie czyta raportów kasy.
-    Odmowa wskazuje fakturę zwolniony_113 jako drogę dla sprzedaży zwolnionej."""
+    """Firma niezarejestrowana nie zapisuje RO zw: nie ma sprzedaży zwolnionej z art. 113 do wpisania."""
     odp = klient.post(
         "/faktury-sprzedaz/raport-kasy",
         data={**_podstawa(csrf_sesji), "data_raportu": "2026-12-10", "brutto": "1000,00", "stawka": "zw"},
     )
 
-    assert "wymaga statusu czynnego VAT na dzień 2026-12-10, a firma ma status niezarejestrowany" in odp.text
-    assert "zwolniony_113" in odp.text
+    assert "wymaga statusu czynnego albo zwolnionego VAT na dzień 2026-12-10, a firma ma status niezarejestrowany" in odp.text
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_raport_kasy") == 0
 
 

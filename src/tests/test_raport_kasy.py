@@ -83,6 +83,11 @@ _CFG_JDG_BEZ_STATUSU = Konfiguracja(
     katalog_glowny=Path("."),
     dane_surowe={"firma": {"forma_prawna": "jdg"}, "dzialalnosc": {"status_vat": ""}},
 )
+#: JDG zwolniony z VAT (art. 113): jego raport zw wchodzi do licznika limitu zwolnienia.
+_CFG_JDG_ZWOLNIONY = Konfiguracja(
+    katalog_glowny=Path("."),
+    dane_surowe={"firma": {"forma_prawna": "jdg"}, "dzialalnosc": {"status_vat": "zwolniony"}},
+)
 
 
 def _zapisz(conn, **kwargs):
@@ -644,16 +649,26 @@ def test_cli_raport_kasy_zw_zapisuje_k10(repo, capsys):
     assert tuple(wiersz) == ("RO/2026/0001", "1000.00", None)
 
 
-def test_zw_z_firmy_niezarejestrowanej_to_odmowa_z_droga_przez_fakture(conn):
-    """Stawka zw wymaga statusu czynnego VAT na dzień raportu. Licznik limitu z art. 113 nie czyta raportów kasy,
-    więc zwolniony nie zapisuje tu sprzedaży zwolnionej. Odmowa mówi, którą drogą ją wpisać (faktura zwolniony_113)."""
+def test_zw_z_firmy_niezarejestrowanej_to_odmowa(conn):
+    """Stawka zw wymaga statusu czynnego albo zwolnionego VAT na dzień raportu. Firma niezarejestrowana nie ma
+    sprzedaży zwolnionej z art. 113, więc raport zw to odmowa, a nie domysł."""
     with pytest.raises(NieprawidloweDaneError) as blad:
         _zapisz(conn, brutto="1000,00", stawka="zw")
 
-    assert "wymaga statusu czynnego VAT na dzień 2026-12-10, a firma ma status niezarejestrowany" in str(blad.value)
-    assert "Licznik limitu zwolnienia z art. 113 nie liczy raportów kasy" in str(blad.value)
-    assert "zwolniony_113" in str(blad.value)
+    assert "wymaga statusu czynnego albo zwolnionego VAT na dzień 2026-12-10, a firma ma status niezarejestrowany" in str(
+        blad.value
+    )
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_raport_kasy").fetchone()[0] == 0
+
+
+def test_zw_z_firmy_zwolnionej_zapisuje_raport_w_limicie(conn):
+    """Ręcznie: raport zw 1000,00 zł brutto. Stawka zw nie ma VAT, więc netto 1000,00 zł i podatek 0,00 zł.
+    Firma zwolniona z VAT (art. 113) wpisuje tak swoją sprzedaż zwolnioną, a licznik limitu ją liczy.
+    Stary kod odmawiał każdej firmy bez statusu czynnego, więc ten zapis padłby na odmowie `rejestr_vat.raport_kasy`."""
+    _zapisz(conn, cfg=_CFG_JDG_ZWOLNIONY, brutto="1000,00", stawka="zw")
+
+    stawka, netto, podatek = conn.execute("SELECT stawka, netto, podatek FROM rejestr_vat_raport_kasy").fetchone()
+    assert (stawka, Decimal(netto), Decimal(podatek)) == ("zw", Decimal("1000.00"), Decimal("0.00"))
 
 
 def test_zw_bez_ustalonego_statusu_vat_to_odmowa(conn):

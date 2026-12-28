@@ -29,6 +29,7 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import stawki
 from eliczydlo.podatki import status_vat as podatki_status_vat
 from eliczydlo.rejestr_vat import model as rv
+from eliczydlo.rejestr_vat import raport_kasy
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zwolnienie_vat
 from tests.conftest import NIP_TESTOWY
@@ -1605,3 +1606,96 @@ def test_wpis_kpir_bez_faktury_wlicza_sie_do_limitu_zwolnienia(conn, tmp_path: P
     assert dane.bez_faktury == Decimal("180000.00")
     assert dane.przekroczenie is not None
     assert dane.przekroczenie.data == date(2026, 6, 15)
+
+
+def test_raport_kasy_zw_i_23_procent_wchodza_do_limitu(conn, tmp_path: Path):
+    """Ręcznie: raport RO zw 200 000,00 zł brutto (zw nie ma VAT, netto to brutto) z 5.09.2026 i raport RO 23 %
+    61 500,00 zł brutto z 10.09.2026, netto 61 500,00 / 1,23 = 50 000,00 zł. Suma roku 250 000,00 zł > limit
+    240 000,00 zł: przekroczenie w dniu 10.09.2026, bo 200 000 zł samo jeszcze limitu nie przekracza.
+    Stary kod nie czytał `rejestr_vat_raport_kasy`: suma wynosiła 0 zł, a przekroczenia nie było."""
+    _profil_zwolniony(conn)
+    raport_kasy.zapisz(
+        conn, raport_kasy.przygotuj(data_raportu=date(2026, 9, 5), stawka="zw", brutto=Decimal("200000.00"))
+    )
+    raport_kasy.zapisz(
+        conn, raport_kasy.przygotuj(data_raportu=date(2026, 9, 10), stawka="23", brutto=Decimal("61500.00"))
+    )
+
+    dane = zwolnienie_vat._rok(_cfg(tmp_path), conn, ROK)
+
+    assert dane.suma == Decimal("250000.00")
+    assert dane.przekroczenie is not None
+    assert dane.przekroczenie.data == date(2026, 9, 10)
+    assert zwolnienie_vat.sprzedaz_okresow(conn, ("2026-09",)) == Decimal("250000.00")
+
+
+def test_storno_raportu_kasy_nie_zostawia_sprzedazy_w_limicie(conn, tmp_path: Path):
+    """Ręcznie: raport RO zw 200 000,00 zł z 5.09.2026 zostaje stornowany tego samego dnia, więc para (raport + storno)
+    daje 0 zł. Raport RO 23 % 61 500,00 zł brutto z 10.09.2026 to 50 000,00 zł netto. Suma roku 50 000,00 zł, bez
+    przekroczenia. Gdyby storno odejmowało się bez oryginału, suma wyszłaby ujemna; gdyby oryginał liczył się bez storna,
+    przekroczenie padłoby 10.09.2026."""
+    _profil_zwolniony(conn)
+    _id, dowod = raport_kasy.zapisz(
+        conn, raport_kasy.przygotuj(data_raportu=date(2026, 9, 5), stawka="zw", brutto=Decimal("200000.00"))
+    )
+    raport_kasy.storno(conn, dowod, date(2026, 9, 5))
+    raport_kasy.zapisz(
+        conn, raport_kasy.przygotuj(data_raportu=date(2026, 9, 10), stawka="23", brutto=Decimal("61500.00"))
+    )
+
+    dane = zwolnienie_vat._rok(_cfg(tmp_path), conn, ROK)
+
+    assert dane.suma == Decimal("50000.00")
+    assert dane.przekroczenie is None
+
+
+def test_faktura_do_paragonu_nie_liczy_sie_drugi_raz_obok_raportu_kasy(conn, tmp_path: Path):
+    """Ręcznie: faktura do paragonu (FP) zw 100 000,00 zł z 3.09.2026 to sprzedaż już ujęta w raporcie kasy RO
+    150 000,00 zł zw z 5.09.2026 (art. 109 ust. 3d ustawy o VAT). Suma roku to 150 000,00 zł, a 100 000,00 zł FP
+    jest pokazane osobno jako `fp_poza_suma`, bo program nie wie, który raport obejmuje który paragon.
+    Stary kod liczył FP (100 000 zł) i nie liczył raportu: suma 100 000 zł, a pola `fp_poza_suma` nie było."""
+    _profil_zwolniony(conn)
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/7", data="2026-09-03", pozycje=(("zw", "100000.00", "0.00"),)
+    )
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET tryb_vat = 'zwolniony_113', faktura_do_paragonu = 1 WHERE id = ?", (faktura_id,)
+    )
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    raport_kasy.zapisz(
+        conn, raport_kasy.przygotuj(data_raportu=date(2026, 9, 5), stawka="zw", brutto=Decimal("150000.00"))
+    )
+
+    licznik = zwolnienie_vat.licznik(_cfg(tmp_path), conn, rok=ROK, dzisiaj=DZISIAJ)
+
+    assert licznik.uzycie == Decimal("150000.00")
+    assert licznik.fp_poza_suma == Decimal("100000.00")
+
+
+def test_wpis_kpir_z_numerem_raportu_kasy_nie_liczy_sie_drugi_raz(conn, tmp_path: Path):
+    """Ręcznie: raport RO zw 150 000,00 zł z 10.06.2026 (numer RO/2026/0001) i ten sam przychód zaksięgowany w KPiR
+    z numerem dowodu RO/2026/0001. Sprzedaż jest jedna, więc suma roku to 150 000,00 zł, a przychód bez faktury 0 zł.
+    Program nie zna przychodu bez faktury z raportu kasy, bo raport już wchodzi do sumy."""
+    _profil_zwolniony(conn)
+    _id, dowod = raport_kasy.zapisz(
+        conn, raport_kasy.przygotuj(data_raportu=date(2026, 6, 10), stawka="zw", brutto=Decimal("150000.00"))
+    )
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=ROK,
+        miesiac="2026-06",
+        data_zdarzenia=date(2026, 6, 10),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta=NIP_TESTOWY,
+        nazwa_kontrahenta="Kasa",
+        opis="Raport kasy",
+        kwota_netto=Decimal("150000.00"),
+        nip_pracodawcow=[],
+        nr_dowodu=dowod,
+    )
+
+    dane = zwolnienie_vat._rok(_cfg(tmp_path), conn, ROK)
+
+    assert dane.suma == Decimal("150000.00")
+    assert dane.bez_faktury == Decimal("0")
