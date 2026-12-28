@@ -1081,7 +1081,7 @@ def _kurs_korekty_z_oryginalu(conn: sqlite3.Connection, oryginal_id: int) -> Kur
         numer = conn.execute("SELECT numer_faktury FROM faktura_zakupu WHERE id = ?", (oryginal_id,)).fetchone()[0]
         raise KsiegiError(
             f"Korekta w walucie przelicza się po kursie faktury pierwotnej {numer}, a ta faktura nie ma czynnego dekretu "
-            "z kursem. CO ZROBIĆ: najpierw zadekretuj fakturę pierwotną (podaj jej numer), a potem jej korektę. "
+            f"z kursem. CO ZROBIĆ: najpierw zadekretuj fakturę pierwotną {numer}, a potem jej korektę. "
             "Dekret NIE POWSTAŁ.",
             kod="ksiegi.korekta_waluta_bez_oryginalu",
         )
@@ -1599,6 +1599,7 @@ def zadekretuj_fakture_zakupu(
             )
         data_operacji = data_wystawienia
     kurs: KursDekretu | None = None
+    oryginal_kursu: int | None = None
     if str(faktura["waluta"]) != "PLN":
         # Kurs bierze się z dnia operacji, także gdy dekret idzie datą wystawienia: przesunięcie zmienia tylko
         # dzień zapisu, a dzień kursu zostaje ten sam.
@@ -1606,6 +1607,7 @@ def zadekretuj_fakture_zakupu(
         oryginal = rv_model.oryginal_korekty_waluty(conn, faktura_id)
         if oryginal is not None:
             kurs = _kurs_korekty_z_oryginalu(conn, oryginal)
+            oryginal_kursu = oryginal
         else:
             kurs = _kurs_zakupu_w_walucie(faktura, dzien_operacji, kursy_client)
         netto = kursy_nbp.przelicz_na_zlote(netto, kurs.kurs)
@@ -1699,6 +1701,9 @@ def zadekretuj_fakture_zakupu(
                     netto_waluty=_dec(faktura["netto"]),
                     vat_waluty=_dec(faktura["vat"]),
                 )
+            if oryginal_kursu is not None:
+                # Kurs VAT oryginału zostaje na korekcie (migracja 0501), zanim rejestr VAT policzy VAT z tej korekty.
+                rv_model.utrwal_kurs_oryginalu_korekty(conn, faktura_id, oryginal_kursu)
             rejestr_vat_id = rv_model.zasilanie_zakup(
                 conn,
                 faktura_id,

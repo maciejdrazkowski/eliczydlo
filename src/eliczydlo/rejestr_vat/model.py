@@ -758,7 +758,11 @@ def dni_kursu_vat_zakupu(wystawienie: date, wykonanie: date, zaplata: date | Non
 #: Kolumny `faktura_zakupu`, z których liczy się kurs VAT zakupu w walucie.
 _KOLUMNY_KURSU_VAT = (
     "id", "numer_faktury", "waluta", "netto", "vat", "data_wystawienia", "data_wykonania",
-    "data_zaplaty", "kurs_nbp", "kurs_vat", "data_obowiazku",
+    "data_zaplaty", "kurs_nbp", "kurs_vat", "data_obowiazku", "tabela_nbp", "tabela_vat", "oryginal_kurs_vat",
+)
+#: Kolumny kursu faktury pierwotnej zapisane na korekcie przy księgowaniu (migracja 0501).
+_KOLUMNY_KURSU_ORYGINALU = (
+    "oryginal_kurs_pit", "oryginal_tabela_pit", "oryginal_kurs_vat", "oryginal_tabela_vat", "oryginal_data_kursu",
 )
 
 
@@ -848,6 +852,16 @@ def utrwal_data_wykonania_zakupu(
 _RODZAJE_KOREKTY_PO_KURSIE_ORYGINALU = ("KOR", "KOR_ROZ")
 
 
+def opis_braku_oryginalu(kod: str) -> str:
+    """Co dokładnie brakuje przy korekcie w walucie, po kodzie `KsiegiError` z `oryginal_korekty_waluty`. Zdanie
+    pasuje do komunikatów banków i skrzynki; każdy kod ma inną przyczynę i inną poradę."""
+    if kod == "ksiegi.korekta_waluta_bez_xml":
+        return "brakuje pliku XML tej korekty"
+    if kod == "ksiegi.korekta_waluta_inna_waluta":
+        return "faktura pierwotna jest w innej walucie niż korekta"
+    return "brakuje faktury pierwotnej tej korekty"
+
+
 def oryginal_korekty_waluty(conn: sqlite3.Connection, faktura_id: int) -> int | None:
     """Id faktury pierwotnej, po której kursie przelicza się korekta zakupu w walucie obcej, albo `None`.
 
@@ -863,20 +877,107 @@ def oryginal_korekty_waluty(conn: sqlite3.Connection, faktura_id: int) -> int | 
     numer, waluta, rodzaj = wiersz
     if waluta == "PLN" or rodzaj not in _RODZAJE_KOREKTY_PO_KURSIE_ORYGINALU:
         return None
-    numery = faktury_odtworz.korygowane_zakupu_z_xml(conn, faktura_id)
+    try:
+        numery = faktury_odtworz.nr_ksef_korygowanych_zakupu(conn, faktura_id)
+    except faktury_odtworz.ZakupXmlError as blad:
+        raise KsiegiError(
+            f"Korekta {numer} w walucie {waluta} przelicza się po kursie faktury pierwotnej (art. 31b ust. 1 ustawy o VAT), "
+            "a program nie ma jej pliku XML z KSeF albo plik się nie czyta, więc nie wie, która faktura jest pierwotna. "
+            "Nic nie zostało zapisane. Pobierz XML tej korekty z KSeF i zaksięguj ją ponownie.",
+            kod="ksiegi.korekta_waluta_bez_xml",
+        ) from blad
     if len(numery) > 1:
         return None
-    if numery and numery[0] is not None:
-        oryginal = conn.execute("SELECT id, waluta FROM faktura_zakupu WHERE nr_ksef = ?", (numery[0],)).fetchone()
-        if oryginal is not None and oryginal[1] == waluta:
-            return int(oryginal[0])
-    raise KsiegiError(
-        f"Korekta {numer} w walucie {waluta} przelicza się po kursie faktury pierwotnej (art. 31b ust. 1 ustawy o VAT), "
-        "a program jej nie zna. Nic nie zostało zapisane. Pobierz fakturę pierwotną z KSeF i zaksięguj ją przed korektą. "
-        "Spółka prowadząca księgi może zapisać korektę dekretem ręcznym (`ksiegi dekret ksieguj`), który nie zasila "
-        "rejestru VAT.",
-        kod="ksiegi.korekta_waluta_bez_oryginalu",
+    if not numery or numery[0] is None:
+        raise KsiegiError(
+            f"Korekta {numer} w walucie {waluta} nie wskazuje w XML numeru KSeF faktury pierwotnej, więc kursu nie ma "
+            "skąd wziąć. Nic nie zostało zapisane.",
+            kod="ksiegi.korekta_waluta_bez_oryginalu",
+        )
+    nr_ksef = numery[0]
+    oryginal = conn.execute(
+        "SELECT id, waluta, numer_faktury FROM faktura_zakupu WHERE nr_ksef = ?", (nr_ksef,)
+    ).fetchone()
+    if oryginal is None:
+        raise KsiegiError(
+            f"Korekta {numer} w walucie {waluta} przelicza się po kursie faktury pierwotnej {nr_ksef} (art. 31b ust. 1 "
+            "ustawy o VAT), a program jej nie zna. Nic nie zostało zapisane. Pobierz fakturę pierwotną z KSeF "
+            "i zaksięguj ją przed korektą. Spółka prowadząca księgi może zapisać korektę dekretem ręcznym "
+            "(`ksiegi dekret ksieguj`), który nie zasila rejestru VAT.",
+            kod="ksiegi.korekta_waluta_bez_oryginalu",
+        )
+    if oryginal[1] != waluta:
+        raise KsiegiError(
+            f"Korekta {numer} jest w walucie {waluta}, a jej faktura pierwotna {oryginal[2]} w walucie {oryginal[1]}. "
+            "Korekta przelicza się po kursie faktury pierwotnej w tej samej walucie, więc program jej nie "
+            "przeliczy. Nic nie zostało zapisane.",
+            kod="ksiegi.korekta_waluta_inna_waluta",
+        )
+    return int(oryginal[0])
+
+
+def korekty_srodka_w_zlotych(conn: sqlite3.Connection, faktura_zakupu_id: int) -> tuple[Decimal, Decimal]:
+    """(netto, VAT) w złotych korekt zaksięgowanych do środka z tej faktury: KOR i KOR_ROZ ze znacznikiem środka w rejestrze,
+    które w XML wskazują jej numer KSeF. Wiersz korekty nie jest osobnym środkiem: jego kwoty wchodzą do wartości
+    początkowej i VAT oryginału (art. 22g ust. 3 ustawy o PIT, art. 91 ust. 1 ustawy o VAT). Faktura bez numeru KSeF nie ma
+    korekt w tej drodze."""
+    netto = vat = Decimal("0")
+    nr_ksef = conn.execute("SELECT nr_ksef FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)).fetchone()[0]
+    if nr_ksef is None:
+        return netto, vat
+    kandydaci = conn.execute(
+        "SELECT f.id FROM faktura_zakupu f JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = f.id "
+        "WHERE f.rodzaj_faktury IN ('KOR', 'KOR_ROZ') AND r.srodek_trwaly = 1 AND r.anulowany_powod IS NULL "
+        "AND f.anulowany_powod IS NULL AND f.id <> ? ORDER BY f.id",
+        (faktura_zakupu_id,),
+    ).fetchall()
+    for (korekta_id,) in kandydaci:
+        if nr_ksef in faktury_odtworz.korygowane_zakupu_z_xml(conn, int(korekta_id)):
+            netto_korekty, vat_korekty = netto_i_vat_zakupu_pln(conn, int(korekta_id))
+            netto += netto_korekty
+            vat += vat_korekty
+    return netto, vat
+
+
+def utrwal_kurs_oryginalu_korekty(conn: sqlite3.Connection, korekta_id: int, oryginal_id: int) -> dict[str, str | None]:
+    """Zapisuje na korekcie w walucie kurs faktury pierwotnej w kolumnach `oryginal_*` (migracja 0501): kurs PIT z
+    `kurs_nbp` i jego tabelę, kurs VAT z dnia obowiązku oryginału (art. 31a ustawy o VAT) i tabelę tego kursu. Zwraca
+    wartości tych kolumn sprzed zapisu, żeby dziennik mógł je przywrócić przy cofnięciu księgowania. Wołający robi to
+    w tej samej transakcji co księgowanie korekty."""
+    oryginal = dict(
+        zip(
+            _KOLUMNY_KURSU_VAT,
+            conn.execute(
+                f"SELECT {', '.join(_KOLUMNY_KURSU_VAT)} FROM faktura_zakupu WHERE id = ?", (oryginal_id,)
+            ).fetchone(),
+        )
     )
+    tabela_nbp, tabela_vat = conn.execute(
+        "SELECT tabela_nbp, tabela_vat FROM faktura_zakupu WHERE id = ?", (oryginal_id,)
+    ).fetchone()
+    oryginal["tabela_nbp"], oryginal["tabela_vat"] = tabela_nbp, tabela_vat
+    kurs_vat = kurs_vat_zakupu(conn, oryginal)
+    dni = dni_kursu_vat_zakupu(
+        date.fromisoformat(str(oryginal["data_wystawienia"])),
+        data_wykonania_zakupu(conn, oryginal_id),
+        date.fromisoformat(str(oryginal["data_zaplaty"])) if oryginal["data_zaplaty"] else None,
+    )
+    nowe: dict[str, str | None] = {
+        "oryginal_kurs_pit": oryginal["kurs_nbp"],
+        "oryginal_tabela_pit": tabela_nbp,
+        "oryginal_kurs_vat": str(kurs_vat),
+        "oryginal_tabela_vat": tabela_vat if dni.dzien_tabeli_vat != dni.dzien_tabeli_pit else tabela_nbp,
+        "oryginal_data_kursu": dni.dzien_tabeli_vat.isoformat(),
+    }
+    przed_wartosci = conn.execute(
+        f"SELECT {', '.join(_KOLUMNY_KURSU_ORYGINALU)} FROM faktura_zakupu WHERE id = ?", (korekta_id,)
+    ).fetchone()
+    przed = dict(zip(_KOLUMNY_KURSU_ORYGINALU, przed_wartosci))
+    conn.execute(
+        f"UPDATE faktura_zakupu SET {', '.join(f'{k} = ?' for k in _KOLUMNY_KURSU_ORYGINALU)} WHERE id = ?",
+        (*(nowe[k] for k in _KOLUMNY_KURSU_ORYGINALU), korekta_id),
+    )
+    return przed
 
 
 def kurs_vat_zakupu(conn: sqlite3.Connection, faktura: dict[str, str | None]) -> Decimal:
@@ -888,12 +989,28 @@ def kurs_vat_zakupu(conn: sqlite3.Connection, faktura: dict[str, str | None]) ->
     kurs PIT z `kurs_nbp`. Gdy różni się, potrzebny jest kurs VAT zapisany w `kurs_vat`, a
     jego dzień obowiązku (`data_obowiazku`) musi być ten, który wyliczają daty faktury, bo
     zapłata mogła go przesunąć. Brak takiego kursu to odmowa; program nie zgaduje kursu."""
-    oryginal = oryginal_korekty_waluty(conn, int(str(faktura["id"])))
+    # Korekta z kursem faktury pierwotnej zapisanym przy księgowaniu (migracja 0501) liczy się z tego kursu, bez
+    # szukania oryginału. Korekta już w rejestrze bez tego kursu liczy się po własnym kursie, jak przed zmianą.
+    if faktura.get("oryginal_kurs_vat") is not None:
+        return _kurs_z_tekstu(str(faktura["oryginal_kurs_vat"]))
+    zaksiegowana = conn.execute(
+        "SELECT 1 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (int(str(faktura["id"])),)
+    ).fetchone() is not None
+    oryginal = None if zaksiegowana else oryginal_korekty_waluty(conn, int(str(faktura["id"])))
     if oryginal is not None:
         wiersz_oryginalu = conn.execute(
             f"SELECT {', '.join(_KOLUMNY_KURSU_VAT)} FROM faktura_zakupu WHERE id = ?", (oryginal,)
         ).fetchone()
-        return kurs_vat_zakupu(conn, dict(zip(_KOLUMNY_KURSU_VAT, wiersz_oryginalu)))
+        try:
+            return kurs_vat_zakupu(conn, dict(zip(_KOLUMNY_KURSU_VAT, wiersz_oryginalu)))
+        except VatJpkError as blad:
+            if blad.kod != "rejestr_vat.kurs_vat_brak":
+                raise
+            raise VatJpkError(
+                f"Korekta {faktura['numer_faktury']} w walucie {faktura['waluta']} przelicza się po kursie faktury "
+                f"pierwotnej, a ta nie ma kursu VAT. {blad}",
+                kod="rejestr_vat.kurs_vat_brak",
+            ) from blad
     wystawienie = date.fromisoformat(str(faktura["data_wystawienia"]))
     wykonanie = data_wykonania_zakupu(conn, int(str(faktura["id"])))
     zaplata = date.fromisoformat(str(faktura["data_zaplaty"])) if faktura["data_zaplaty"] else None

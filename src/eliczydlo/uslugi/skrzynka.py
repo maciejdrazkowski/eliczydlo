@@ -3749,6 +3749,10 @@ def _naprawa_braku_kwoty_pln(blad: BankError) -> str:
             "wtedy program policzy próg i sankcję w złotych."
         )
     if isinstance(blad.__cause__, KsiegiError):
+        if blad.__cause__.kod == "ksiegi.korekta_waluta_bez_xml":
+            return "Pobierz XML tej korekty z KSeF i zaksięguj ją ponownie; wtedy program policzy próg i sankcję w złotych."
+        if blad.__cause__.kod == "ksiegi.korekta_waluta_inna_waluta":
+            return "Korekta i jej faktura pierwotna mają różne waluty, więc program nie przeliczy korekty tą fakturą. Sprawdź, czy korekta wskazuje właściwą fakturę."
         return "Pobierz z KSeF i zaksięguj fakturę pierwotną tej korekty; wtedy program policzy próg i sankcję w złotych."
     return "Uzupełnij kurs tej faktury; wtedy program policzy próg i sankcję w złotych."
 
