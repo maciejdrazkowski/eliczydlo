@@ -408,6 +408,62 @@ def test_okno_z_dnia_przestepnego_obcina_do_konca_lutego(conn, cfg, tmp_path):
     assert [o.faktura_zakupu_id for o in ostrzezenia] == [graniczna]
 
 
+def _plik_brakujacy(tmp_path: Path) -> str:
+    return str(tmp_path / "nie-ma-takiego.xml")
+
+
+def _zrodla_z_bledem(wynik) -> set[str]:
+    return {nazwa for nazwa, _powod in wynik.bledy_zrodel}
+
+
+def test_nieoplacona_faktura_bez_pliku_xml_daje_blad_zrodla_zakupow(conn, cfg, tmp_path):
+    """Ręcznie: nieopłacona faktura z 10.11.2026, której ścieżka XML wskazuje na plik nieobecny na dysku.
+    Oczekiwane: źródło „Zapłaty zakupów” w `bledy_zrodel`. Stary kod milczy i nie ma żadnego wpisu."""
+    _dodaj_fakture_zakupu(conn, tmp_path, numer="FZ/1", nip="7250001018", rachunek=RACHUNEK_NOWY)
+    conn.execute(
+        "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE numer_faktury = ?", (_plik_brakujacy(tmp_path), "FZ/1")
+    )
+    conn.commit()
+
+    wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 12, 7))
+
+    assert "Zapłaty zakupów" in _zrodla_z_bledem(wynik)
+
+
+def test_zaplata_poza_mpp_bez_pliku_xml_daje_blad_zrodla(conn, cfg, tmp_path):
+    """Ręcznie: faktura zakupu z 10.11.2026 zapłacona przelewem z `zaplata_mpp = 0`, a jej plik XML nie istnieje.
+    Oczekiwane: źródło „Zapłata poza MPP” w `bledy_zrodel`. Stary kod milczy."""
+    faktura = _dodaj_fakture_zakupu(conn, tmp_path, numer="FZ/MPP", nip="7250001018", rachunek=None)
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (_plik_brakujacy(tmp_path), faktura))
+    _dopasuj_do_wyciagu(conn, faktura, "2026-11-20")
+    conn.execute("UPDATE wyciag_pozycja SET zaplata_mpp = 0 WHERE faktura_zakupu_id = ?", (faktura,))
+    conn.commit()
+
+    wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 12, 7))
+
+    assert "Zapłata poza MPP" in _zrodla_z_bledem(wynik)
+
+
+def test_istniejacy_plik_xml_nie_daje_bledu_zrodla_nawet_bez_certyfikatu(conn, cfg, tmp_path):
+    """Ręcznie: nieopłacona faktura z plikiem XML na dysku, certyfikat KSeF nie sprawdzony (kopia z laptopa).
+    Oczekiwane: brak „Zapłaty zakupów” i „Zapłaty poza MPP” w `bledy_zrodel`. Brak pliku ma być jedynym powodem wpisu."""
+    _dodaj_fakture_zakupu(conn, tmp_path, numer="FZ/1", nip="7250001018", rachunek=RACHUNEK_NOWY)
+
+    wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 12, 7), certyfikat_sprawdzony=False)
+
+    assert not {"Zapłaty zakupów", "Zapłata poza MPP"} & _zrodla_z_bledem(wynik)
+
+
+def test_zakup_spoza_ksef_bez_sciezki_xml_nie_daje_bledu_zrodla(conn, cfg, tmp_path):
+    """Ręcznie: nieopłacona faktura spoza KSeF, `sciezka_xml = ''`, bez pliku do sprawdzenia.
+    Oczekiwane: brak wpisu „Zapłaty zakupów” w `bledy_zrodel`, bo pustej ścieżki nie ma czego liczyć."""
+    _dodaj_fakture_zakupu(conn, tmp_path, numer="FZ/SPOZA", nip="7250001018", rachunek=None)
+
+    wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 12, 7))
+
+    assert "Zapłaty zakupów" not in _zrodla_z_bledem(wynik)
+
+
 def test_xml_z_encja_zewnetrzna_nie_jest_rozwijany(conn, cfg, tmp_path):
     """Dokument dostawcy czytany bezpiecznym parserem.
     Encja zewnętrzna nie może wstrzyknąć treści do odczytanego rachunku."""
