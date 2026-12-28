@@ -383,5 +383,19 @@
     "displayAddress": "Dz.U. 2008 nr 237 poz. 1656",
     "status": "akt posiada tekst jednolity",
     "ma_tekst_jednolity": false
+  },
+  "DU/1999/930": {
+    "opis_programowy": "ustawa - Kodeks karny skarbowy",
+    "tytul": "Ustawa z dnia 10 września 1999 r. Kodeks karny skarbowy.",
+    "displayAddress": "Dz.U. 1999 nr 83 poz. 930",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
+  },
+  "DU/2005/1373": {
+    "opis_programowy": "rozporządzenie o naliczaniu odsetek za zwłokę oraz opłaty prolongacyjnej",
+    "tytul": "Rozporządzenie Ministra Finansów z dnia 22 sierpnia 2005 r. w sprawie naliczania odsetek za zwłokę oraz opłaty prolongacyjnej, a także zakresu informacji, które muszą być zawarte w rachunkach",
+    "displayAddress": "Dz.U. 2005 nr 165 poz. 1373",
+    "status": "akt posiada tekst jednolity",
+    "ma_tekst_jednolity": false
   }
 }
