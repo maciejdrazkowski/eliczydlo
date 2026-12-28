@@ -479,6 +479,7 @@ def test_wycofanie_usuwa_czynnosc_i_termin_i_zostawia_slad(jdg):
         "wartosc_grosze": 350000,
         "pozyczkodawca": None,
         "podatek_zl": 70,
+        "zaplacono": None,
     }
 
 
