@@ -3101,8 +3101,12 @@ def test_zwua_umowy_zleceniobiorcy_po_terminie_jest_zaleglosc_i_znika_po_odnotow
     assert [(z.okres, z.termin) for z in zwua] == [("2027-03", date(2027, 3, 8))]
     assert zwua[0].obowiazek == f"ZUS ZWUA umowy nr {umowa}"
 
+    # Identyfikator złożenia to ten sam, który wylicza pozycja: klucz umowy, dzień po końcu tytułu i kod (`identyfikator_zgloszenia`).
+    identyfikator = uslugi_zus.identyfikator_zgloszenia(
+        conn, osoba_id=osoba, klucz=f"umowa-{umowa}", data=date(2027, 3, 2), kod_umowy="041100", status_na=date(2027, 3, 1),
+    )
     zlozenia_model.zapisz(
-        conn, kanal="inny", rodzaj="ZWUA", zlozono="2027-03-05", okres="2027-03", identyfikator=f"umowa-{umowa}"
+        conn, kanal="inny", rodzaj="ZWUA", zlozono="2027-03-05", okres="2027-03", identyfikator=identyfikator
     )
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 3, 12))
     assert not [z for z in wynik.pozycje if z.obowiazek.startswith("ZUS ZWUA umowy nr")]

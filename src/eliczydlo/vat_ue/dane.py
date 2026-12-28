@@ -48,7 +48,6 @@ from eliczydlo.core import odczyt
 from eliczydlo.bledy import VatUeError
 from eliczydlo.faktury.model import prefiks_vat_ue
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
-from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.vat_ue.model import (
     FLAGA_CO_POWROT,
     FLAGA_POSREDNIK,
@@ -98,22 +97,24 @@ def _wiersze_rejestru(conn: sqlite3.Connection) -> tuple[sqlite3.Row, ...]:
     return odczyt.raz(("_wiersze_rejestru", id(conn)), lambda: tuple(conn.execute(_SQL_REJESTR).fetchall()))
 
 
-def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
-    """Stan informacji VAT-UE za `okres` ('RRRR-MM') z rejestru sprzedaży, raz na blok `jeden_odczyt`."""
-    return odczyt.raz(("zbierz", id(conn), okres), lambda: _zbierz_z_bazy(conn, okres))
+def zbierz(
+    conn: sqlite3.Connection, okres: str, *, zerowe: frozenset[int] | None = None, z_uwagami: bool = True
+) -> StanInformacji:
+    """Stan informacji VAT-UE za `okres` ('RRRR-MM') z rejestru sprzedaży.
 
-
-def _zbierz_z_bazy(conn: sqlite3.Connection, okres: str) -> StanInformacji:
-    """Szczegóły w `zbierz`."""
-    rv_przemieszczenia.sprawdz_zaleglosci(conn, okres)
+    `zerowe` to wynik `rv_nabycie.czlonkowie_wywozu_zerowe(conn)`, który wołający z wieloma okresami liczy raz.
+    `z_uwagami=False` pomija uwagi o wywozie, a obowiązek i korekta informacji ich nie czytają."""
     sumy: dict[Klucz, Decimal] = {}
     # WDT wchodzi do informacji za miesiąc powstania obowiązku (art. 100 ust. 3 ustawy o VAT), także gdy
     # podatnik rozlicza się kwartalnie. Korekta zostaje w okresie transakcji pierwotnej (`okres_pozycji`). Dowód
     # wywozu na łańcuch decyduje tylko o stawce 0 %, nie o miesiącu.
-    zerowe = rv_nabycie.czlonkowie_wywozu_zerowe(conn)
+    if zerowe is None:
+        zerowe = rv_nabycie.czlonkowie_wywozu_zerowe(conn)
     # Informacja VAT-UE nie niesie stawki krajowej, więc brak stawki nie odmawia tu okresu, a tylko zostawia uwagę.
-    _wiersze_wywozu, uwagi_wywozu = rv_nabycie.wywoz_do_okresu(conn, okres, dla_jpk=False)
-    pominiete: list[str] = list(uwagi_wywozu)
+    pominiete: list[str] = []
+    if z_uwagami:
+        _wiersze_wywozu, uwagi_wywozu = rv_nabycie.wywoz_do_okresu(conn, okres, dla_jpk=False)
+        pominiete = list(uwagi_wywozu)
     wiersze = _wiersze_rejestru(conn)
     wykluczone: list[str] = []
     for (faktura_id, okres_wiersza, dowod, k_21, k_12, nip, kod_kraju, rodzaj_id,
