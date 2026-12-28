@@ -348,7 +348,7 @@ def test_anulowanie_wew_w_zamknietym_miesiacu_odmawia_i_nie_anuluje(cfg, conn):
         _anuluj(cfg, conn, pomylka.dowod)
 
     assert blad.value.kod == "rejestr_vat.zamkniety_miesiac"
-    assert conn.execute("SELECT anulowany_powod FROM rejestr_vat_wewnetrzny").fetchone() == (None,)
+    assert tuple(conn.execute("SELECT anulowany_powod FROM rejestr_vat_wewnetrzny").fetchone()) == (None,)
 
 
 def test_zamkniety_miesiac_nie_blokuje_zapisu_w_otwartym(cfg, conn):

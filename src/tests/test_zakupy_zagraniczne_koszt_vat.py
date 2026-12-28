@@ -291,7 +291,9 @@ def test_zmiana_wycofana_nie_odswieza_csv(cfg, conn, monkeypatch):
     monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 12, 31, 10, 0, tzinfo=UTC))
     wynik = _usluga_grudzien_faktura_styczen(cfg, conn)
     csv_zakupu = cfg.sciezka("eksport") / "rejestr-vat-zakup-2026.csv"
+    csv_kpir_2027 = cfg.sciezka("eksport") / "kpir-2027.csv"
     przed = csv_zakupu.read_bytes()
+    przed_kpir_2027 = csv_kpir_2027.read_bytes()
 
     with pytest.raises(RuntimeError):
         with transakcja(conn):
@@ -306,6 +308,7 @@ def test_zmiana_wycofana_nie_odswieza_csv(cfg, conn, monkeypatch):
             raise RuntimeError("wycofanie w teście")
 
     assert csv_zakupu.read_bytes() == przed
+    assert csv_kpir_2027.read_bytes() == przed_kpir_2027
 
 
 def test_powrot_do_pojazd_50_po_limicie_nie_liczy_vat_dwa_razy(cfg, conn, zegar_grudzien, monkeypatch):

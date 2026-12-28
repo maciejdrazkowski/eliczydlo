@@ -85,8 +85,13 @@ _CFG_JDG_BEZ_STATUSU = Konfiguracja(
 )
 
 
-def _zapisz(conn, **kwargs):
-    cfg = kwargs.pop("cfg", _CFG_JDG)
+def _w_katalogu(cfg: Konfiguracja, katalog: Path) -> Konfiguracja:
+    """Ta sama konfiguracja z katalogiem eksportu pod `katalog`: eksport po zapisie czyta `[sciezki] eksport`."""
+    return Konfiguracja(katalog_glowny=katalog, dane_surowe=cfg.dane_surowe | {"sciezki": {"eksport": "eksport"}})
+
+
+def _zapisz(conn, tmp_path, **kwargs):
+    cfg = _w_katalogu(kwargs.pop("cfg", _CFG_JDG), tmp_path)
     domyslne = {"kontekst": _kontekst(), "data_raportu": _DATA, "brutto": "1230,00", "stawka": "23"}
     return uslugi_rejestr_vat.zapisz_raport_kasy(cfg, conn, **(domyslne | kwargs))
 
@@ -98,9 +103,9 @@ def test_raport_1230_zl_brutto_23_procent_daje_netto_1000_i_vat_230():
     assert raport.kwoty == {"k_19": Decimal("1000.00"), "k_20": Decimal("230.00")}
 
 
-def test_zapis_raportu_zostawia_wpis_w_dzienniku_z_kwotami(conn):
+def test_zapis_raportu_zostawia_wpis_w_dzienniku_z_kwotami(conn, tmp_path):
     # Raport 1230,00 zł brutto, 23 %: netto 1000,00 zł, VAT 230,00 zł (ręcznie). Zapis idzie do dziennika.
-    wynik = _zapisz(conn)
+    wynik = _zapisz(conn, tmp_path)
 
     wpisy = conn.execute(
         "SELECT encja, encja_id, dane_po FROM dziennik_zdarzen WHERE operacja = 'zapis_raportu_kasy'"
@@ -117,8 +122,8 @@ def test_zapis_raportu_zostawia_wpis_w_dzienniku_z_kwotami(conn):
     assert (Decimal(po["k_19"]), Decimal(po["k_20"])) == (Decimal("1000.00"), Decimal("230.00"))
 
 
-def test_zapis_raportu_nadaje_numer_ro_i_wpisuje_k19_k20(conn):
-    wynik = _zapisz(conn)
+def test_zapis_raportu_nadaje_numer_ro_i_wpisuje_k19_k20(conn, tmp_path):
+    wynik = _zapisz(conn, tmp_path)
 
     assert wynik.dowod == "RO/2026/0001"
     assert (wynik.netto, wynik.podatek, wynik.brutto) == (Decimal("1000.00"), Decimal("230.00"), Decimal("1230.00"))
@@ -128,8 +133,8 @@ def test_zapis_raportu_nadaje_numer_ro_i_wpisuje_k19_k20(conn):
     assert tuple(wiersz) == ("RO/2026/0001", _OKRES, "1000.00", "230.00", None, None)
 
 
-def test_raport_wchodzi_do_jpk_jako_ro_z_kontrahentem_brak(conn):
-    _zapisz(conn)
+def test_raport_wchodzi_do_jpk_jako_ro_z_kontrahentem_brak(conn, tmp_path):
+    _zapisz(conn, tmp_path)
 
     okres = dane.zbierz(conn, _OKRES)
     ro = [w for w in okres.sprzedaz if w.typ_dokumentu == "RO"]
@@ -153,8 +158,8 @@ def test_raport_wchodzi_do_jpk_jako_ro_z_kontrahentem_brak(conn):
     assert ewidencja.find(".//K_20").text == "230.00"
 
 
-def test_faktura_do_paragonu_nie_podwaja_kwoty_w_sumach_deklaracji(conn):
-    _zapisz(conn)
+def test_faktura_do_paragonu_nie_podwaja_kwoty_w_sumach_deklaracji(conn, tmp_path):
+    _zapisz(conn, tmp_path)
     okres = dane.zbierz(conn, _OKRES)
     ro = next(w for w in okres.sprzedaz if w.typ_dokumentu == "RO")
     # Faktura FP tej samej sprzedaży: ten sam wiersz kwot, ale oznaczenie FP.
@@ -168,10 +173,10 @@ def test_faktura_do_paragonu_nie_podwaja_kwoty_w_sumach_deklaracji(conn):
     assert len(z_fp.sprzedaz) == 2
 
 
-def test_prog_20_000_zl_ostrzega_gdy_sprzedaz_konsumentow_przekroczyla_go_w_roku_poprzednim(conn):
-    _zapisz(conn, data_raportu="2025-06-30", brutto="25000,00")
+def test_prog_20_000_zl_ostrzega_gdy_sprzedaz_konsumentow_przekroczyla_go_w_roku_poprzednim(conn, tmp_path):
+    _zapisz(conn, tmp_path, data_raportu="2025-06-30", brutto="25000,00")
 
-    wynik = _zapisz(conn, data_raportu="2026-01-15", brutto="100,00", stawka="8")
+    wynik = _zapisz(conn, tmp_path, data_raportu="2026-01-15", brutto="100,00", stawka="8")
 
     # 25 000 zł brutto przy 23 % to 20 325,20 zł netto (25 000 × 100 / 123): próg liczy się bez VAT.
     assert wynik.uwaga is not None
@@ -180,10 +185,10 @@ def test_prog_20_000_zl_ostrzega_gdy_sprzedaz_konsumentow_przekroczyla_go_w_roku
     assert "DU/2024/1902" in wynik.uwaga
 
 
-def test_prog_nie_ostrzega_gdy_sprzedaz_miesci_sie_w_progu(conn):
-    _zapisz(conn, data_raportu="2025-06-30", brutto="19999,99")
+def test_prog_nie_ostrzega_gdy_sprzedaz_miesci_sie_w_progu(conn, tmp_path):
+    _zapisz(conn, tmp_path, data_raportu="2025-06-30", brutto="19999,99")
 
-    wynik = _zapisz(conn, data_raportu="2026-01-15", brutto="100,00", stawka="8")
+    wynik = _zapisz(conn, tmp_path, data_raportu="2026-01-15", brutto="100,00", stawka="8")
 
     assert wynik.uwaga is None
 
@@ -201,7 +206,7 @@ def _faktura(conn, *, numer, nr, data, rodzaj, status, brutto, netto):
     conn.commit()
 
 
-def test_sprzedaz_konsumentow_liczy_netto_faktury_bez_nip_w_tym_roku(conn):
+def test_sprzedaz_konsumentow_liczy_netto_faktury_bez_nip_w_tym_roku(conn, tmp_path):
     # Do sumy wchodzą netto: faktura bez NIP przyjęta w 2026 (brutto 21 000 zł, netto 21 000 × 100 / 123 = 17 073,17 zł)
     # i raport RO z 2026 (brutto 1 230 zł, netto 1 000,00 zł), razem netto 18 073,17 zł. Brutto dałoby 22 230 zł.
     # Poza sumą: faktura do firmy z NIP, robocza bez NIP, faktura bez NIP z 2025 r. i raport RO z 2025 r.
@@ -221,8 +226,8 @@ def test_sprzedaz_konsumentow_liczy_netto_faktury_bez_nip_w_tym_roku(conn):
         conn, numer="FV/2025/9", nr=9, data="2025-11-03", rodzaj="brak_id", status="przyjeta",
         brutto="9000", netto="7317.07",
     )
-    _zapisz(conn)
-    _zapisz(conn, data_raportu="2025-06-30", brutto="5000,00")
+    _zapisz(conn, tmp_path)
+    _zapisz(conn, tmp_path, data_raportu="2025-06-30", brutto="5000,00")
 
     assert raport_kasy.sprzedaz_konsumentom(conn, 2026) == Decimal("18073.17")
 
@@ -234,11 +239,11 @@ def test_sprzedaz_konsumentow_liczy_netto_faktury_bez_nip_w_tym_roku(conn):
         ("5", "95.24", "4.76", ("95.24", "4.76", None, None)),
     ],
 )
-def test_stawka_8_i_5_trafia_do_wlasnych_kolumn_k(conn, stawka, netto, podatek, k_15_16_17_18):
+def test_stawka_8_i_5_trafia_do_wlasnych_kolumn_k(conn, stawka, netto, podatek, k_15_16_17_18, tmp_path):
     # 100,00 zł brutto. Stawka 8 %: 100 × 100 / 108 = 92,5926, netto 92,59, VAT 7,41.
     # Stawka 5 %: 100 × 100 / 105 = 95,2381, netto 95,24 (zaokrąglenie w górę), VAT 4,76.
     # Zaokrąglenie w dół dałoby przy 5 % netto 95,23, więc test łapie też ROUND_DOWN.
-    wynik = _zapisz(conn, brutto="100,00", stawka=stawka)
+    wynik = _zapisz(conn, tmp_path, brutto="100,00", stawka=stawka)
 
     assert (wynik.netto, wynik.podatek) == (Decimal(netto), Decimal(podatek))
     wiersz = conn.execute("SELECT k_15, k_16, k_17, k_18 FROM rejestr_vat_raport_kasy").fetchone()
@@ -253,9 +258,9 @@ def test_stawka_8_i_5_trafia_do_wlasnych_kolumn_k(conn, stawka, netto, podatek, 
         ("1230,00", "23", "2026-13-01"),
     ],
 )
-def test_brak_stawki_kwoty_lub_daty_to_odmowa_bez_zapisu(conn, brutto, stawka, data_raportu):
+def test_brak_stawki_kwoty_lub_daty_to_odmowa_bez_zapisu(conn, brutto, stawka, data_raportu, tmp_path):
     with pytest.raises(NieprawidloweDaneError):
-        _zapisz(conn, brutto=brutto, stawka=stawka, data_raportu=data_raportu)
+        _zapisz(conn, tmp_path, brutto=brutto, stawka=stawka, data_raportu=data_raportu)
 
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_raport_kasy").fetchone()[0] == 0
 
@@ -273,16 +278,16 @@ def test_raport_z_kwota_z_zerem_na_koncu_przechodzi():
     assert (raport.netto, raport.podatek) == (Decimal("1000.41"), Decimal("230.09"))
 
 
-def test_wynik_raportu_podaje_netto_i_komende_kpir_zeby_przychod_nie_zostal_bez_wpisu(conn):
+def test_wynik_raportu_podaje_netto_i_komende_kpir_zeby_przychod_nie_zostal_bez_wpisu(conn, tmp_path):
     # 1230,00 zł brutto × 100 / 123 = 1000,00 zł netto: ta kwota idzie do KPiR osobnym poleceniem.
-    wynik = _zapisz(conn)
+    wynik = _zapisz(conn, tmp_path)
     assert (
         'kpir zaksieguj przychod --rok 2026 --miesiac 2026-12 --data 2026-12-10 --opis "Raport kasy RO/2026/0001" '
         "--kwota 1000.00 --dowod RO/2026/0001"
     ) in wynik.opis
 
 
-def test_wynik_raportu_ryczaltowca_idzie_do_ewidencji_a_nie_do_kpir(conn):
+def test_wynik_raportu_ryczaltowca_idzie_do_ewidencji_a_nie_do_kpir(conn, tmp_path):
     # Ryczałt od 1.01.2026: przychód idzie do ewidencji przychodów (art. 12 ustawy o ryczałcie), a nie do KPiR,
     # którego ryczałt nie prowadzi. Ręcznie: 1230,00 zł brutto × 100 / 123 = 1000,00 zł netto; punktu art. 12 program nie zgaduje.
     from eliczydlo.podatki import profil as podatki_profil
@@ -298,7 +303,7 @@ def test_wynik_raportu_ryczaltowca_idzie_do_ewidencji_a_nie_do_kpir(conn):
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
         metoda_kasowa=False,
     )
-    wynik = _zapisz(conn)
+    wynik = _zapisz(conn, tmp_path)
 
     assert (
         "netto 1000.00 zł poleceniem `ryczalt przychod dodaj --data 2026-12-10 --kwota 1000.00 "
@@ -307,39 +312,39 @@ def test_wynik_raportu_ryczaltowca_idzie_do_ewidencji_a_nie_do_kpir(conn):
     assert "kpir zaksieguj" not in wynik.opis
 
 
-def test_skrzynka_pokazuje_brak_zwolnienia_gdy_sprzedaz_konsumentow_przekroczyla_prog(conn):
+def test_skrzynka_pokazuje_brak_zwolnienia_gdy_sprzedaz_konsumentow_przekroczyla_prog(conn, tmp_path):
     # 25 000,00 zł brutto w czerwcu 2026 r. przy progu 20 000 zł (ręcznie: 25 000 > 20 000). Przekroczenie w czerwcu:
     # zwolnienie traci moc po lipcu i sierpniu, czyli od 1.09.2026 (§ 5 ust. 1 pkt 1). Od 1.01.2027 zwolnienia też nie ma.
-    _zapisz(conn, data_raportu="2026-06-30", brutto="25000,00", stawka="8")
+    _zapisz(conn, tmp_path, data_raportu="2026-06-30", brutto="25000,00", stawka="8")
     pozycje = skrzynka._pozycje_kasy_limitu(_CFG_JDG_DZIALALNOSC, conn, 2026)
     assert [p.identyfikator for p in pozycje] == ["kasy-limit-od:2026", "kasy-limit:2027"]
     assert pozycje[0].tytul == "Brak zwolnienia z kas od 01.09.2026"
 
 
-def test_przekroczenie_w_marcu_daje_zwolnienie_do_1_czerwca(conn):
+def test_przekroczenie_w_marcu_daje_zwolnienie_do_1_czerwca(conn, tmp_path):
     # 25 000,00 zł brutto w marcu 2026 r. przekracza 20 000 zł narastająco: zwolnienie traci moc po kwietniu i maju,
     # więc kasa jest wymagana od 1.06.2026.
-    _zapisz(conn, data_raportu="2026-03-15", brutto="25000,00", stawka="8")
+    _zapisz(conn, tmp_path, data_raportu="2026-03-15", brutto="25000,00", stawka="8")
     pozycje = skrzynka._pozycje_kasy_limitu(_CFG_JDG_DZIALALNOSC, conn, 2026)
     assert [p.identyfikator for p in pozycje] == ["kasy-limit-od:2026", "kasy-limit:2027"]
     assert pozycje[0].tytul == "Brak zwolnienia z kas od 01.06.2026"
 
 
-def test_przekroczenie_w_roku_widoczne_w_nastepnym_roku_jako_brak_zwolnienia_od_stycznia(conn):
+def test_przekroczenie_w_roku_widoczne_w_nastepnym_roku_jako_brak_zwolnienia_od_stycznia(conn, tmp_path):
     # Suma 2026 r. 25 000,00 zł przekracza próg: w 2027 r. zwolnienia nie ma od 1 stycznia (§ 3 ust. 1 pkt 1).
     # Pozycja w 2027 r. ma tytuł na ten rok, bo zwolnienie w tym roku już nie przysługuje.
-    _zapisz(conn, data_raportu="2026-06-30", brutto="25000,00", stawka="8")
+    _zapisz(conn, tmp_path, data_raportu="2026-06-30", brutto="25000,00", stawka="8")
     pozycje = skrzynka._pozycje_kasy_limitu(_CFG_JDG_DZIALALNOSC, conn, 2027)
     assert [p.identyfikator for p in pozycje] == ["kasy-limit:2027"]
     assert pozycje[0].tytul == "Brak zwolnienia z kas w 2027 r."
 
 
-def test_podatnik_rozpoczety_w_roku_dostaje_date_z_progu_w_proporcji(conn):
+def test_podatnik_rozpoczety_w_roku_dostaje_date_z_progu_w_proporcji(conn, tmp_path):
     # Start 14.07.2026: do 31.12 jest 171 dni, więc próg roku to 20 000 × 171 / 365 = 9 369,86 zł.
     # Sprzedaż 25 000 zł brutto przy 8 % to 23 148,15 zł netto (25 000 × 100 / 108): przekracza próg w sierpniu,
     # więc zwolnienie traci moc po wrześniu i październiku: od 1.11.2026 (§ 5 ust. 1 pkt 2). Suma 2026 r. przekracza
     # ten sam próg, więc od 1.01.2027 zwolnienia nie ma (§ 3 ust. 1 pkt 1 z sumy roku).
-    _zapisz(conn, data_raportu="2026-08-15", brutto="25000,00", stawka="8")
+    _zapisz(conn, tmp_path, data_raportu="2026-08-15", brutto="25000,00", stawka="8")
     pozycje = skrzynka._pozycje_kasy_limitu(_CFG_JDG_ROZPOCZETY_2026, conn, 2026)
     assert [p.identyfikator for p in pozycje] == ["kasy-limit-narastajaco:2026", "kasy-limit:2027"]
     assert pozycje[0].tytul == "Brak zwolnienia z kas od 01.11.2026"
@@ -347,36 +352,36 @@ def test_podatnik_rozpoczety_w_roku_dostaje_date_z_progu_w_proporcji(conn):
     assert "od początku działalności" in pozycje[0].zdanie
 
 
-def test_prog_proporcjonalny_dla_rozpoczetego_w_roku_a_nie_pelne_20_000(conn):
+def test_prog_proporcjonalny_dla_rozpoczetego_w_roku_a_nie_pelne_20_000(conn, tmp_path):
     # Start 14.07.2026: dni 14.07-31.12 to 18 + 31 + 30 + 31 + 30 + 31 = 171, próg za rok 20 000 × 171 / 365 = 9 369,86 zł.
     # Sprzedaż 15 000 zł netto w grudniu (18 450 zł brutto przy 23 %: 18 450 × 100 / 123 = 15 000,00) przekracza próg
     # proporcjonalny, choć nie przekracza 20 000 zł. Przekroczenie w grudniu: zwolnienie traci moc po lutym, od 1.03.2027.
-    _zapisz(conn, data_raportu="2026-12-10", brutto="18450,00", stawka="23")
+    _zapisz(conn, tmp_path, data_raportu="2026-12-10", brutto="18450,00", stawka="23")
     pozycje = skrzynka._pozycje_kasy_limitu(_CFG_JDG_ROZPOCZETY_2026, conn, 2026)
     assert [p.identyfikator for p in pozycje] == ["kasy-limit-narastajaco:2026"]
     assert pozycje[0].tytul == "Brak zwolnienia z kas od 01.03.2027"
     assert "przekroczyła 9369,86 zł w 12.2026" in pozycje[0].zdanie
 
 
-def test_prog_rozpoczetego_w_roku_nie_maleje_w_pierwszych_miesiacach(conn):
+def test_prog_rozpoczetego_w_roku_nie_maleje_w_pierwszych_miesiacach(conn, tmp_path):
     # Start 14.07.2026, próg roku 9 369,86 zł. Lipiec: 6 150 zł brutto przy 23 % to 5 000,00 zł netto (6 150 × 100 / 123),
     # pod progiem roku. Próg liczony do końca lipca (20 000 × 18 / 365 = 986,30 zł) dałby fałszywą utratę zwolnienia.
-    _zapisz(conn, data_raportu="2026-07-31", brutto="6150,00", stawka="23")
+    _zapisz(conn, tmp_path, data_raportu="2026-07-31", brutto="6150,00", stawka="23")
     assert skrzynka._pozycje_kasy_limitu(_CFG_JDG_ROZPOCZETY_2026, conn, 2026) == ()
 
 
-def test_sprzedaz_pod_progiem_proporcjonalnym_nie_daje_pozycji(conn):
+def test_sprzedaz_pod_progiem_proporcjonalnym_nie_daje_pozycji(conn, tmp_path):
     # Ten sam start. Sprzedaż 9 369,86 zł netto (11 524,93 zł brutto przy 23 %: 11 524,93 × 100 / 123 = 9 369,86) jest pod
     # progiem 9 369,863 zł, więc zwolnienie zostaje.
-    _zapisz(conn, data_raportu="2026-12-10", brutto="11524,93", stawka="23")
+    _zapisz(conn, tmp_path, data_raportu="2026-12-10", brutto="11524,93", stawka="23")
     assert skrzynka._pozycje_kasy_limitu(_CFG_JDG_ROZPOCZETY_2026, conn, 2026) == ()
 
 
-def test_start_w_poprzednim_roku_prog_za_rok_nastepny_w_proporcji(conn):
+def test_start_w_poprzednim_roku_prog_za_rok_nastepny_w_proporcji(conn, tmp_path):
     # Start 1.10.2025: próg za 2025 r. 20 000 × 92 / 365 = 5 041,10 zł (dni 1.10-31.12 to 31 + 30 + 31 = 92). Sprzedaż 15 000 zł netto
     # w grudniu 2025 (18 450 zł brutto przy 23 %) przekracza ten próg, więc w 2026 r. zwolnienia nie ma od 1.01.2026.
     # W grudniu wypada też przekroczenie narastające: termin z § 5 to 1.03.2026, co program wypisuje w zdaniu.
-    _zapisz(conn, data_raportu="2025-12-10", brutto="18450,00", stawka="23")
+    _zapisz(conn, tmp_path, data_raportu="2025-12-10", brutto="18450,00", stawka="23")
     pozycje = skrzynka._pozycje_kasy_limitu(_CFG_JDG_START_2025, conn, 2026)
     assert [p.identyfikator for p in pozycje] == ["kasy-limit:2026"]
     assert pozycje[0].tytul == "Brak zwolnienia z kas w 2026 r."
@@ -385,9 +390,9 @@ def test_start_w_poprzednim_roku_prog_za_rok_nastepny_w_proporcji(conn):
     assert "od początku działalności" in pozycje[0].zdanie
 
 
-def test_prog_nie_obejmuje_vat_w_skrzynce(conn):
+def test_prog_nie_obejmuje_vat_w_skrzynce(conn, tmp_path):
     # 22 000 zł brutto przy 23 % to 17 886,18 zł netto (22 000 × 100 / 123): pod progiem 20 000 zł. Brutto by przekroczyło.
-    _zapisz(conn, data_raportu="2026-06-30", brutto="22000,00", stawka="23")
+    _zapisz(conn, tmp_path, data_raportu="2026-06-30", brutto="22000,00", stawka="23")
     assert skrzynka._pozycje_kasy_limitu(_CFG_JDG_DZIALALNOSC, conn, 2026) == ()
 
 
@@ -399,19 +404,19 @@ def zegar_po_raportach(monkeypatch):
 
 
 @pytest.mark.usefixtures("zegar_po_raportach")
-def test_przekroczenie_w_roku_poprzednim_nie_daje_utraty_w_biezacym(conn):
+def test_przekroczenie_w_roku_poprzednim_nie_daje_utraty_w_biezacym(conn, tmp_path):
     # 2026: 25 000 zł brutto w marcu (23 148,15 zł netto przy 8 %) przekracza próg. Od 1.01.2027 zwolnienia nie ma.
     # W 2027 druga sprzedaż w marcu (też 25 000 zł brutto) nie daje pozycji "od 1.06.2027": zwolnienia w 2027 r. i tak nie ma.
-    _zapisz(conn, data_raportu="2026-03-15", brutto="25000,00", stawka="8")
-    _zapisz(conn, data_raportu="2027-03-15", brutto="25000,00", stawka="8")
+    _zapisz(conn, tmp_path, data_raportu="2026-03-15", brutto="25000,00", stawka="8")
+    _zapisz(conn, tmp_path, data_raportu="2027-03-15", brutto="25000,00", stawka="8")
     pozycje = skrzynka._pozycje_kasy_limitu(_CFG_JDG_DZIALALNOSC, conn, 2027)
     assert [p.identyfikator for p in pozycje] == ["kasy-limit:2027"]
 
 
-def test_przekroczenie_w_listopadzie_daje_jedna_pozycje_z_terminem_z_paragrafu_5(conn):
+def test_przekroczenie_w_listopadzie_daje_jedna_pozycje_z_terminem_z_paragrafu_5(conn, tmp_path):
     # 25 000 zł brutto w listopadzie 2026 r. (23 148,15 zł netto przy 8 %): zwolnienie traci moc po grudniu i stycznia,
     # czyli od 1.02.2027 (§ 5 ust. 1 pkt 1). Jedna pozycja z terminem z § 5 i zdaniem, że bezpieczniej mieć kasę od 1.01.2027.
-    _zapisz(conn, data_raportu="2026-11-15", brutto="25000,00", stawka="8")
+    _zapisz(conn, tmp_path, data_raportu="2026-11-15", brutto="25000,00", stawka="8")
     pozycje = skrzynka._pozycje_kasy_limitu(_CFG_JDG_DZIALALNOSC, conn, 2026)
     assert [p.identyfikator for p in pozycje] == ["kasy-limit:2027"]
     assert pozycje[0].tytul == "Brak zwolnienia z kas od 01.02.2027"
@@ -422,12 +427,12 @@ def test_przekroczenie_w_listopadzie_daje_jedna_pozycje_z_terminem_z_paragrafu_5
     assert "01.02.2027" in pozycje_2027[0].zdanie
 
 
-def test_storno_z_pozniejsza_data_cofa_przekroczenie_w_miesiacu_pierwotnym(conn):
+def test_storno_z_pozniejsza_data_cofa_przekroczenie_w_miesiacu_pierwotnym(conn, tmp_path):
     # Marzec 2026: 25 000 zł brutto omyłkowo (23 148,15 zł netto przy 8 %), storno z datą kwietniową. Kwiecień: 2 500 zł brutto
     # (2 314,81 zł netto). Sprzedaż roku po storno to 2 314,81 zł, pod progiem.
-    _zapisz(conn, data_raportu="2026-03-15", brutto="25000,00", stawka="8")
+    _zapisz(conn, tmp_path, data_raportu="2026-03-15", brutto="25000,00", stawka="8")
     raport_kasy.storno(conn, "RO/2026/0001", date(2026, 4, 10))
-    _zapisz(conn, data_raportu="2026-04-20", brutto="2500,00", stawka="8")
+    _zapisz(conn, tmp_path, data_raportu="2026-04-20", brutto="2500,00", stawka="8")
 
     assert skrzynka._pozycje_kasy_limitu(_CFG_JDG_DZIALALNOSC, conn, 2026) == ()
     # Storno koryguje okres błędu (art. 109 ust. 3e ustawy o VAT), więc stoi w marcu obok raportu.
@@ -435,17 +440,17 @@ def test_storno_z_pozniejsza_data_cofa_przekroczenie_w_miesiacu_pierwotnym(conn)
     assert okresy == {"RO/2026/0001": "2026-03", "RO/2026/0002": "2026-03", "RO/2026/0003": "2026-04"}
 
 
-def test_bez_daty_rozpoczecia_pozycja_zamiast_bledu_zrodla(conn):
+def test_bez_daty_rozpoczecia_pozycja_zamiast_bledu_zrodla(conn, tmp_path):
     # Bez [dzialalnosc] data_rozpoczecia program nie liczy proporcji: pozycja to mówi, a źródło nie pada.
-    _zapisz(conn, data_raportu="2026-06-30", brutto="100,00", stawka="8")
+    _zapisz(conn, tmp_path, data_raportu="2026-06-30", brutto="100,00", stawka="8")
     pozycje = skrzynka._pozycje_kasy_limitu(_CFG_JDG, conn, 2026)
     assert [p.identyfikator for p in pozycje] == ["kasy-limit-bez-daty:2026"]
     assert "nie liczy progu w proporcji" in pozycje[0].zdanie
 
 
-def test_skrzynka_bez_pozycji_gdy_sprzedaz_miesci_sie_w_progu(conn):
+def test_skrzynka_bez_pozycji_gdy_sprzedaz_miesci_sie_w_progu(conn, tmp_path):
     # 19 999,99 zł brutto w 2026 r. to poniżej progu 20 000 zł: zwolnienie na 2027 r. zostaje.
-    _zapisz(conn, data_raportu="2026-06-30", brutto="19999,99", stawka="8")
+    _zapisz(conn, tmp_path, data_raportu="2026-06-30", brutto="19999,99", stawka="8")
     assert skrzynka._pozycje_kasy_limitu(_CFG_JDG_DZIALALNOSC, conn, 2026) == ()
 
 
@@ -492,7 +497,7 @@ def test_cli_raport_kasy_zapisuje_ro(repo, capsys):
     assert tuple(wiersz) == ("RO/2026/0001", "1000.00", "230.00")
 
 
-def test_faktura_do_paragonu_przez_rejestr_zapisuje_fp_i_nie_podwaja_sumy(conn):
+def test_faktura_do_paragonu_przez_rejestr_zapisuje_fp_i_nie_podwaja_sumy(conn, tmp_path):
     """Ta sama sprzedaż dwa razy: raport RO z kasy i faktura do paragonu (FP) z tą samą
     kwotą. Przez prawdziwą ścieżkę (`zasilanie_sprzedaz` z flagą FP) wiersz idzie jako FP,
     a `jpk` liczy K_19 i K_20 tylko raz: 1000,00 i 230,00, nie 2000,00 i 460,00."""
@@ -500,7 +505,7 @@ def test_faktura_do_paragonu_przez_rejestr_zapisuje_fp_i_nie_podwaja_sumy(conn):
 
     from eliczydlo.rejestr_vat import model as rv
 
-    _zapisz(conn)
+    _zapisz(conn, tmp_path)
     faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data=_DATA)
     conn.execute("UPDATE faktura_sprzedazy SET faktura_do_paragonu = 1 WHERE id = ?", (faktura_id,))
     conn.commit()
@@ -516,33 +521,33 @@ def test_faktura_do_paragonu_przez_rejestr_zapisuje_fp_i_nie_podwaja_sumy(conn):
 
 
 @pytest.mark.usefixtures("zegar_po_raportach")
-def test_po_wygasnieciu_zwolnienia_raport_kasy_zapisuje_sie_bez_progu(conn):
+def test_po_wygasnieciu_zwolnienia_raport_kasy_zapisuje_sie_bez_progu(conn, tmp_path):
     """DU/2024/1902 § 3 ust. 1 pkt 1: zwolnienie działa nie dłużej niż do 31.12.2027. Od 2028 r.
     w rejestrze reguł nie ma progu, a raport RO ma się zapisać mimo to: brak progu nie blokuje
     ewidencji, bo w 2028 r. nie ma zwolnienia, którego przekroczenie groziłoby utratą."""
-    _zapisz(conn, data_raportu="2027-06-30", brutto="25000,00")
+    _zapisz(conn, tmp_path, data_raportu="2027-06-30", brutto="25000,00")
 
-    wynik = _zapisz(conn, data_raportu="2028-02-01", brutto="100,00", stawka="8")
+    wynik = _zapisz(conn, tmp_path, data_raportu="2028-02-01", brutto="100,00", stawka="8")
 
     assert wynik.uwaga is None
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_raport_kasy").fetchone()[0] == 2
 
 
-def test_ten_sam_raport_wpisany_drugi_raz_odmawia_bez_drugiego_wiersza(conn):
+def test_ten_sam_raport_wpisany_drugi_raz_odmawia_bez_drugiego_wiersza(conn, tmp_path):
     # Ta sama data, stawka 23 i kwota 1230,00 w obu zapisach: drugi wpis podwoiłby sprzedaż w JPK_V7M.
-    _zapisz(conn)
+    _zapisz(conn, tmp_path)
 
     with pytest.raises(NieprawidloweDaneError) as blad:
-        _zapisz(conn)
+        _zapisz(conn, tmp_path)
 
     assert blad.value.kod == "rejestr_vat.raport_kasy"
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_raport_kasy").fetchone()[0] == 1
 
 
-def test_inna_kwota_tego_samego_dnia_to_druga_kasa_z_kolejnym_numerem(conn):
-    _zapisz(conn)
+def test_inna_kwota_tego_samego_dnia_to_druga_kasa_z_kolejnym_numerem(conn, tmp_path):
+    _zapisz(conn, tmp_path)
 
-    wynik = _zapisz(conn, brutto="615,00")
+    wynik = _zapisz(conn, tmp_path, brutto="615,00")
 
     assert wynik.dowod == "RO/2026/0002"
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_raport_kasy").fetchone()[0] == 2
@@ -557,8 +562,8 @@ def test_inna_kwota_tego_samego_dnia_to_druga_kasa_z_kolejnym_numerem(conn):
         ("0", "1230,00", None, "1230.00"),
     ],
 )
-def test_zw_i_zero_procent_trafiaja_do_k10_i_k13_bez_podatku(conn, stawka, brutto, k_10, k_13):
-    wynik = _zapisz(conn, brutto=brutto, stawka=stawka, cfg=_CFG_JDG_CZYNNY)
+def test_zw_i_zero_procent_trafiaja_do_k10_i_k13_bez_podatku(conn, stawka, brutto, k_10, k_13, tmp_path):
+    wynik = _zapisz(conn, tmp_path, brutto=brutto, stawka=stawka, cfg=_CFG_JDG_CZYNNY)
 
     kwota = k_10 or k_13
     assert (wynik.netto, wynik.podatek) == (Decimal(kwota), Decimal("0"))
@@ -575,16 +580,16 @@ def test_odmowa_stawki_wymienia_pelna_liste_z_zerem_i_zw():
         raport_kasy.przygotuj(data_raportu=date(2026, 12, 10), stawka="7", brutto=Decimal("100.00"))
 
 
-def test_pusta_stawka_w_zapisie_wymienia_pelna_liste(conn):
+def test_pusta_stawka_w_zapisie_wymienia_pelna_liste(conn, tmp_path):
     with pytest.raises(NieprawidloweDaneError, match=r"Podaj stawkę VAT raportu: 23, 8, 5, 0, zw\."):
-        _zapisz(conn, stawka="")
+        _zapisz(conn, tmp_path, stawka="")
 
 
-def test_raport_zw_i_23_procent_wchodza_do_jpk_w_k10_i_k19_k20(conn):
+def test_raport_zw_i_23_procent_wchodza_do_jpk_w_k10_i_k19_k20(conn, tmp_path):
     # RO zw 1000,00 zł brutto (netto 1000,00) i RO 23 % 1230,00 zł brutto (netto 1000,00, VAT 230,00).
     # Ręcznie: K_10 = 1000,00, K_19 = 1000,00, K_20 = 230,00, K_13 = 0.
-    _zapisz(conn, brutto="1000,00", stawka="zw", cfg=_CFG_JDG_CZYNNY)
-    _zapisz(conn, brutto="1230,00", stawka="23", data_raportu="2026-12-11")
+    _zapisz(conn, tmp_path, brutto="1000,00", stawka="zw", cfg=_CFG_JDG_CZYNNY)
+    _zapisz(conn, tmp_path, brutto="1230,00", stawka="23", data_raportu="2026-12-11")
 
     okres = dane.zbierz(conn, _OKRES)
 
@@ -594,22 +599,22 @@ def test_raport_zw_i_23_procent_wchodza_do_jpk_w_k10_i_k19_k20(conn):
     assert okres.k_13 == Decimal("0")
 
 
-def test_raport_zw_liczy_sie_do_obrotu_bez_prawa_do_odliczenia(conn):
+def test_raport_zw_liczy_sie_do_obrotu_bez_prawa_do_odliczenia(conn, tmp_path):
     # Rok 2026: zw 1000,00 zł brutto (netto 1000,00) i 23 % 1230,00 zł brutto (netto 1000,00). Z prawem 1000,00,
     # ogółem 2000,00: proporcja roku 2027 liczy się z tego obrotu, więc 50 %, a zwolniona nie idzie do obrotu z prawem.
-    _zapisz(conn, brutto="1000,00", stawka="zw", cfg=_CFG_JDG_CZYNNY)
-    _zapisz(conn, brutto="1230,00", stawka="23", data_raportu="2026-12-11")
+    _zapisz(conn, tmp_path, brutto="1000,00", stawka="zw", cfg=_CFG_JDG_CZYNNY)
+    _zapisz(conn, tmp_path, brutto="1230,00", stawka="23", data_raportu="2026-12-11")
 
     proporcja = korekty_vat.proporcja_roku(conn, 2027)
 
     assert (proporcja.obrot_z_prawem, proporcja.obrot_calkowity) == (Decimal("1000.00"), Decimal("2000.00"))
 
 
-def test_storno_raportu_zw_odwraca_k10(conn):
-    wynik = _zapisz(conn, brutto="1000,00", stawka="zw", cfg=_CFG_JDG_CZYNNY)
+def test_storno_raportu_zw_odwraca_k10(conn, tmp_path):
+    wynik = _zapisz(conn, tmp_path, brutto="1000,00", stawka="zw", cfg=_CFG_JDG_CZYNNY)
 
     uslugi_rejestr_vat.storno_raportu_kasy(
-        _CFG_JDG, conn, kontekst=_kontekst(), dowod=wynik.dowod, data_storna="2026-12-11"
+        _w_katalogu(_CFG_JDG, tmp_path), conn, kontekst=_kontekst(), dowod=wynik.dowod, data_storna="2026-12-11"
     )
 
     assert tuple(
@@ -644,11 +649,11 @@ def test_cli_raport_kasy_zw_zapisuje_k10(repo, capsys):
     assert tuple(wiersz) == ("RO/2026/0001", "1000.00", None)
 
 
-def test_zw_z_firmy_niezarejestrowanej_to_odmowa_z_droga_przez_fakture(conn):
+def test_zw_z_firmy_niezarejestrowanej_to_odmowa_z_droga_przez_fakture(conn, tmp_path):
     """Stawka zw wymaga statusu czynnego VAT na dzień raportu. Licznik limitu z art. 113 nie czyta raportów kasy,
     więc zwolniony nie zapisuje tu sprzedaży zwolnionej. Odmowa mówi, którą drogą ją wpisać (faktura zwolniony_113)."""
     with pytest.raises(NieprawidloweDaneError) as blad:
-        _zapisz(conn, brutto="1000,00", stawka="zw")
+        _zapisz(conn, tmp_path, brutto="1000,00", stawka="zw")
 
     assert "wymaga statusu czynnego VAT na dzień 2026-12-10, a firma ma status niezarejestrowany" in str(blad.value)
     assert "Licznik limitu zwolnienia z art. 113 nie liczy raportów kasy" in str(blad.value)
@@ -656,25 +661,25 @@ def test_zw_z_firmy_niezarejestrowanej_to_odmowa_z_droga_przez_fakture(conn):
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_raport_kasy").fetchone()[0] == 0
 
 
-def test_zw_bez_ustalonego_statusu_vat_to_odmowa(conn):
+def test_zw_bez_ustalonego_statusu_vat_to_odmowa(conn, tmp_path):
     with pytest.raises(NieprawidloweDaneError, match="a firma ma status nieustalony"):
-        _zapisz(conn, brutto="1000,00", stawka="zw", cfg=_CFG_JDG_BEZ_STATUSU)
+        _zapisz(conn, tmp_path, brutto="1000,00", stawka="zw", cfg=_CFG_JDG_BEZ_STATUSU)
 
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_raport_kasy").fetchone()[0] == 0
 
 
-def test_stawka_23_nie_wymaga_statusu_czynnego(conn):
+def test_stawka_23_nie_wymaga_statusu_czynnego(conn, tmp_path):
     """Stawki 23, 8 i 5 % zostają jak były: status VAT ich nie ogranicza, odmowa dotyczy tylko zw."""
-    wynik = _zapisz(conn)
+    wynik = _zapisz(conn, tmp_path)
 
     assert wynik.dowod == "RO/2026/0001"
 
 
-def test_powtorka_raportu_zw_nazywa_stawke_bez_znaku_procent(conn):
-    _zapisz(conn, brutto="1000,00", stawka="zw", cfg=_CFG_JDG_CZYNNY)
+def test_powtorka_raportu_zw_nazywa_stawke_bez_znaku_procent(conn, tmp_path):
+    _zapisz(conn, tmp_path, brutto="1000,00", stawka="zw", cfg=_CFG_JDG_CZYNNY)
 
     with pytest.raises(NieprawidloweDaneError) as blad:
-        _zapisz(conn, brutto="1000,00", stawka="zw", cfg=_CFG_JDG_CZYNNY)
+        _zapisz(conn, tmp_path, brutto="1000,00", stawka="zw", cfg=_CFG_JDG_CZYNNY)
 
     assert "na stawkę zw z kwotą 1000.00 zł" in str(blad.value)
     assert "zw %" not in str(blad.value)

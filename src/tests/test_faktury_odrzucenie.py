@@ -498,12 +498,14 @@ def _sprawdz_jedna_sprzedaz_jdg(conn, odrzucona_id: int, druga_id: int) -> None:
 def test_szkic_zastepczej_nie_domyka_odrzuconej(conn, cfg, monkeypatch):
     """F1 odrzucona, F2 zastępuje ją, ale wysyłka została przerwana i F2 zostaje szkicem (`robocza`). Szkic nie poszedł do
     KSeF, więc nie zastępuje F1: F1 nie ma wskazanej zastępczej i zostaje do załatwienia."""
-    odrzucona_id, _ = _przerwana_zastepcza_jdg(conn, cfg, monkeypatch)
+    odrzucona_id, druga_id = _przerwana_zastepcza_jdg(conn, cfg, monkeypatch)
+    numer_szkicu = conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (druga_id,)).fetchone()[0]
 
     f1 = next(f for f in uslugi_faktury.odrzucone(conn) if f.faktura_id == odrzucona_id)
 
     assert f1.zastapiona_przez is None
     assert f1.do_zalatwienia is True
+    assert f1.szkic == numer_szkicu
 
 
 def test_lancuch_z_odrzucona_zastepcza_domyka_obie_odrzucone(conn, cfg, monkeypatch):
@@ -845,6 +847,36 @@ def test_cli_odrzucone_konczy_sie_jedynka_i_podaje_wyjscie(tmp_path, capsys):
     assert "FV/2026/1" in wyjscie
     assert "P_15" in wyjscie
     assert "--zastepuje FV/2026/1" in wyjscie
+
+
+def test_cli_odrzucone_nazywa_szkic_zastepczej_zamiast_braku(tmp_path, capsys, monkeypatch):
+    """Odrzucona F1 ma szkic zastępczej (`robocza`). Lista nie może pisać „BEZ FAKTURY ZASTĘPCZEJ”: szkic czeka,
+    więc wskazuje go wprost. Przed poprawką lista nie znała numeru szkicu."""
+    from eliczydlo.__main__ import main
+    from eliczydlo.uslugi import faktury as uslugi_faktury
+
+    repo = _repo_z_odrzucona(tmp_path)
+    odrzucona = uslugi_faktury.FakturaOdrzucona(
+        faktura_id=1,
+        numer="FV/2026/1",
+        rok=2026,
+        data_wystawienia="2026-01-05",
+        nabywca_nip="1111111111",
+        nabywca_nazwa="Nabywca testowy",
+        brutto="123.00",
+        powod="P_15",
+        zastapiona_przez=None,
+        seria="FV",
+        szkic="FV/2026/2",
+    )
+    monkeypatch.setattr(uslugi_faktury, "odrzucone", lambda conn: [odrzucona])
+
+    kod = main(["--config", str(repo / "config.toml"), "faktury", "odrzucone"])
+    wyjscie = capsys.readouterr().out
+
+    assert kod == 1
+    assert "szkic FV/2026/2 czeka: dokończ go albo odepnij" in wyjscie
+    assert "BEZ FAKTURY ZASTĘPCZEJ" not in wyjscie
 
 
 def test_cli_zamknij_szkic_wypisuje_zastepstwo_z_uslugi(tmp_path, capsys, monkeypatch):

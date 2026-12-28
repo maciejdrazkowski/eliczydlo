@@ -75,6 +75,7 @@ def _cfg(
     forma: str = "skala",
     status_vat: str = "zwolniony",
     forma_prawna: str = "jdg",
+    data_rozpoczecia: date = date(2026, 1, 1),
 ) -> Konfiguracja:
     return Konfiguracja(
         katalog_glowny=tmp_path,
@@ -93,7 +94,7 @@ def _cfg(
                 "email": "jan@testowy.pl",
             },
             "dzialalnosc": {
-                "data_rozpoczecia": date(2026, 1, 1),
+                "data_rozpoczecia": data_rozpoczecia,
                 "status_vat": status_vat if status_vat != "zwolniony" else "niezarejestrowany",
             },
             "podatki": {"kod_urzedu_skarbowego": "2213"},
@@ -487,6 +488,22 @@ def test_vat_utrata_w_roku_z_profilem_to_pozycja_po_progu(tmp_path, conn):
     assert vat.uzycie == Decimal("241000.00")
     assert vat.prog == LIMIT_VAT_2026
     assert vat.zapas_do_progu == Decimal("-1000.00")
+
+
+def test_vat_przed_startem_dzialalnosci_nie_mowi_o_czynnosci(tmp_path, conn):
+    """Zwolniony, który zaczął działalność 1.01.2027, pyta o rok 2026. Za ten rok nie ma sprzedaży ani limitu, więc pozycja
+    VAT nie dotyczy z powodu daty startu. Przed poprawką powód brzmiał, że podatnik jest czynny, czego nie było."""
+    _profil(conn, forma="skala", status_vat="zwolniony")
+
+    dane = os_podatkow.os_podatkow(
+        _cfg(tmp_path, data_rozpoczecia=date(2027, 1, 1)), conn, ROK, dzisiaj=date(2026, 12, 10)
+    )
+
+    vat = _pozycja(dane, "VAT")
+    assert vat.status == os_podatkow.STATUS_NIE_DOTYCZY
+    assert vat.powod is not None
+    assert "rozpoczęła się 01.01.2027" in vat.powod
+    assert "czynnym" not in vat.powod
 
 
 def test_vat_zuzycie_limitu_widok(tmp_path, conn):

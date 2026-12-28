@@ -526,9 +526,9 @@ def test_numeracja_wew_przemieszczenie_przed_dokumentem_wewnetrznym_dostaje_0002
         odliczenie="tak",
     )
     # Oba dokumenty z jednej numeracji: drugi dostaje 0002, a nie powtórzony 0001.
-    assert conn.execute(
+    assert tuple(conn.execute(
         "SELECT dowod_sprzedazy FROM rejestr_vat_wewnetrzny"
-    ).fetchone() == ("WEW/2027/0002",)
+    ).fetchone()) == ("WEW/2027/0002",)
 
 
 def test_lp_zakupu_jest_ciagly_po_wnt_przemieszczenia(cfg_i_baza):

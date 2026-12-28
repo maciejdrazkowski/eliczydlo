@@ -144,6 +144,24 @@ def test_zapis_i_usuniecie_raportu_kasy_odswiezaja_csv_sprzedazy(spolka):
     assert wynik.dowod not in csv_sprzedazy.read_text(encoding="utf-8")
 
 
+def test_eksport_po_zapisie_przywraca_ustawienie_wierszy_polaczenia(spolka):
+    """Eksport czyta wiersze rejestru jako `sqlite3.Row`, ale po nim połączenie wraca do ustawienia sprzed operacji.
+    Przed poprawką zostawało `Row`, więc kolejne odczyty krotek z tego połączenia przestawały pasować."""
+    cfg, conn = spolka
+    przed = conn.row_factory
+
+    uslugi_rejestr_vat.zapisz_raport_kasy(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("raport kasy"),
+        data_raportu="2026-12-10",
+        brutto="1230,00",
+        stawka="23",
+    )
+
+    assert conn.row_factory is przed
+
+
 def test_eksportuj_wszystko_zwraca_obie_sciezki(conn, tmp_path):
     faktura_sprzedaz_id = _dodaj_fakture_sprzedazy(conn)
     faktura_zakup_id = _dodaj_fakture_zakupu(conn)
