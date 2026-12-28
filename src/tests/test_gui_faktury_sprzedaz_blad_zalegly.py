@@ -20,13 +20,13 @@ pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
 from datetime import date
-from types import SimpleNamespace
 
 import pytest
 from PySide6.QtWidgets import QMessageBox, QWidget
 
 from eliczydlo.bledy import KsefError
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.faktury.widok import WierszFaktury
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.screens.faktury_sprzedaz import _POL_LISTA, _POL_ZDEJMIJ_UJECIE, EkranFakturySprzedazy
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
@@ -132,7 +132,18 @@ def test_odmowa_zdjecia_ujecia_pokazuje_powod_i_oddaje_przycisk(ekran, okna, mon
 
     MUTACJA: usuń `router_bledow.zarejestruj(_POL_ZDEJMIJ_UJECIE, ...)` z `EkranFakturySprzedazy` — odmowa nie wraca
     do okna, przycisk zostaje wyłączony i test czerwienieje."""
-    wiersz = SimpleNamespace(id=7, numer="FV/2026/7", status="odrzucona", sciezka_pdf=None)
+    wiersz = WierszFaktury(
+        id=7,
+        numer="FV/2026/7",
+        data_wystawienia="2026-12-01",
+        nabywca_nazwa=None,
+        nabywca_nip=None,
+        brutto=None,
+        status="odrzucona",
+        status_opis="odrzucona przez KSeF",
+        nr_ksef=None,
+        sciezka_pdf=None,
+    )
     monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: wiersz)
     monkeypatch.setattr(
         QMessageBox, "question", staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes)
