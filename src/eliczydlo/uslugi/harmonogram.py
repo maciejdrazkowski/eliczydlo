@@ -401,7 +401,11 @@ class StanAutomatu:
                 "Zarejestruj zadanie poleceniem z `harmonogram pokaz`, "
                 "a potem uruchom je raz ręcznie."
             )
-            if self.dni_bez_pobrania is not None and self.dni_bez_pobrania <= PROG_MILCZENIA_DNI:
+            if (
+                self.zadanie_w_systemie is False
+                and self.dni_bez_pobrania is not None
+                and self.dni_bez_pobrania <= PROG_MILCZENIA_DNI
+            ):
                 linie.append("Pobrania są, ale same się nie powtórzą.")
         elif (
             not self.przerwany
