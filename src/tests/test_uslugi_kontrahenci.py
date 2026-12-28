@@ -174,3 +174,52 @@ def test_historia_weryfikacji_rachunku_filtruje_po_nip(conn, cfg, kontekst):
     )
     assert len(wynik) == 1
     assert wynik[0].request_id == "MF-A"
+
+
+def test_sprawdz_i_zapisz_cache_normalizuje_nip_z_kreskami(conn, cfg, kontekst):
+    """Y05-27: NIP wklejony z kreskami idzie do wykazu i do cache w postaci samych cyfr.
+
+    MUTACJA-DOWOD: usunięcie normalizacji w `sprawdz` — URL niesie `112-200-30-17`, a cache zapisuje pod kluczem z kreskami.
+    """
+    adresy: list[str] = []
+
+    def _zapamietaj(request: httpx.Request) -> httpx.Response:
+        adresy.append(request.url.path)
+        return _mock_handler_znaleziony(request)
+
+    with httpx.Client(transport=httpx.MockTransport(_zapamietaj)) as client:
+        uslugi_kontrahenci.sprawdz_i_zapisz_cache(
+            cfg, conn, "112-200-30-17", date(2026, 8, 26), client=client, kontekst=kontekst
+        )
+
+    assert adresy == ["/api/search/nip/1122003017"]
+    assert kontrahenci_cache.pobierz(conn, "1122003017") is not None
+    assert kontrahenci_cache.pobierz(conn, "112-200-30-17") is None
+
+
+def test_sprawdz_rachunek_normalizuje_nip_i_zapisuje_pod_czystym_numerem(conn, cfg, kontekst):
+    """Y05-27: pytanie o rachunek idzie pod NIP-em z samych cyfr, a dowód zapisuje się pod tym samym kluczem,
+    więc historia po NIP-ie z kreskami i bez nich to ta sama historia.
+
+    MUTACJA-DOWOD: usunięcie normalizacji w `sprawdz_rachunek` — URL i wpis niosą kreski.
+    """
+    adresy: list[str] = []
+    rachunek = "PL 61 1090 1014 0000 0712 1981 2874"
+
+    def _zapamietaj(request: httpx.Request) -> httpx.Response:
+        adresy.append(request.url.path)
+        return httpx.Response(
+            200,
+            json={"result": {"accountAssigned": "TAK", "requestId": "MF-NIP", "requestDateTime": "27-08-2026 09:15:00"}},
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(_zapamietaj)) as client:
+        uslugi_kontrahenci.sprawdz_rachunek_i_zapisz(
+            cfg, conn, "112-200-30-17", rachunek,
+            na_dzien=date(2026, 8, 27), client=client, kontekst=kontekst,
+        )
+
+    assert "/api/check/nip/1122003017/bank-account/" in adresy[0]
+    wynik = uslugi_kontrahenci.historia_weryfikacji_rachunku(conn, nip="1122003017", rachunek=rachunek)
+    assert [w.request_id for w in wynik] == ["MF-NIP"]
+    assert uslugi_kontrahenci.historia_weryfikacji_rachunku(conn, nip="112-200-30-17", rachunek=rachunek) == ()
