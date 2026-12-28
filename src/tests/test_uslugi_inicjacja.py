@@ -1295,6 +1295,48 @@ def test_dane_logi_po_starcie_okna_bez_configu_nie_blokuja_zalozenia(
     assert (katalog / "dane" / "logi" / "gui.log").is_file()
 
 
+def test_zalozenie_w_istniejacym_katalogu_buduje_w_jego_srodku(
+    tmp_path: Path, rejestr: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cel istnieje (pusty katalog). Budowa idzie do `cel/.zakladanie`, a nie obok: obok katalog mógłby wypaść na
+    innym systemie plików (dowiązanie, punkt montowania) i przenoszenie plików zawiodłoby. Przed poprawką obok
+    powstawał `.<nazwa>.zakladanie`. Asercja o miejscu pada w chwili migracji."""
+    katalog = tmp_path / "pusty"
+    katalog.mkdir()
+    podglad: list[tuple[bool, bool]] = []
+    prawdziwe_migruj = inicjacja.db.migruj
+
+    def migruj_z_podgladem(conn):
+        podglad.append(((katalog / ".zakladanie").is_dir(), (tmp_path / ".pusty.zakladanie").exists()))
+        return prawdziwe_migruj(conn)
+
+    monkeypatch.setattr(inicjacja.db, "migruj", migruj_z_podgladem)
+
+    wynik = _zaloz(tmp_path, rejestr, katalog=katalog)
+
+    assert podglad == [(True, False)]
+    assert wynik.plik_config == katalog / "config.toml"
+    assert wynik.sciezka_bazy.is_file()
+    assert not (katalog / ".zakladanie").exists()
+    assert not (tmp_path / ".pusty.zakladanie").exists()
+
+
+def test_resztka_zakladania_w_katalogu_nie_blokuje_ponowienia(tmp_path: Path, rejestr: Path) -> None:
+    """Po przerwanym zakładaniu w środku katalogu zostaje `.zakladanie` z configiem. Ponowienie ma tę resztkę
+    usunąć i założyć podmiot, a nie odmówić o niepustym katalogu. Przed poprawką odmawiało kodem
+    `inicjacja.katalog_niepusty`."""
+    katalog = tmp_path / "pusty"
+    resztka = katalog / ".zakladanie"
+    resztka.mkdir(parents=True)
+    (resztka / "config.toml").write_text("resztka po przerwaniu\n", encoding="utf-8")
+
+    wynik = _zaloz(tmp_path, rejestr, katalog=katalog)
+
+    assert wynik.plik_config.read_text(encoding="utf-8") != "resztka po przerwaniu\n"
+    assert wynik.sciezka_bazy.is_file()
+    assert not resztka.exists()
+
+
 def test_przerwane_zalozenie_da_sie_powtorzyc_w_tym_samym_katalogu(
     tmp_path: Path, rejestr: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
