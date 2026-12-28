@@ -132,6 +132,22 @@ def test_zmiana_okresu_czysci_plik_i_korekte(ekran, monkeypatch):
     assert not ekran._checkbox_korekta.isChecked()
 
 
+def test_zmiana_okresu_czysci_stary_wynik_zanim_przyjdzie_nowy(ekran, monkeypatch):
+    """Sumy poprzedniego okresu nie zostają na ekranie po wyborze innego. Podgląd nowego okresu może potem odmówić
+    zaległym zapisem, a wtedy na ekranie nie ma starych danych, tylko odmowa w oknie. Przed poprawką tekst zostawał,
+    choć wybrany był inny okres."""
+    monkeypatch.setattr(ekran, "_odswiez_stan", lambda okres_id: None)
+    ekran._wybor_okresu.addItem("— wybierz okres —", None)
+    ekran._wybor_okresu.addItem("2026", 7)
+    ekran._wybor_okresu.addItem("2025", 6)
+    ekran._wybor_okresu.setCurrentIndex(1)
+    ekran._wynik.setPlainText("JPK_KR_PD: 2026-01-01 – 2026-12-31, urząd 2213")
+
+    ekran._wybor_okresu.setCurrentIndex(2)
+
+    assert ekran._wynik.toPlainText() == ""
+
+
 def test_zmiana_podmiotu_czysci_plik_korekte_i_zapis(ekran):
     """Zmiana podmiotu zdejmuje wszystko, co dotyczy poprzedniej spółki: plik, korektę i napis „Zapisano”."""
     ekran._otworz_plik.ustaw_plik("eksport/JPK_KR_PD_2026.xml")

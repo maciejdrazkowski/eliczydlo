@@ -43,6 +43,11 @@ __all__ = [
 ]
 
 
+def dzisiaj() -> date:
+    """Dzisiejszy dzień dla odnotowania złożenia. Testy zamrażają tę funkcję, zamiast przesuwać daty."""
+    return date.today()
+
+
 def odnotuj(
     conn: sqlite3.Connection,
     *,
@@ -109,6 +114,12 @@ def odnotuj(
                 "zapisano go od tego czasu na nowo. Wpis nie powstał. Wygeneruj plik "
                 "jeszcze raz, sprawdź wydruk i odnotuj złożenie pliku, który zaimportowano.", kod="zlozenia.plik_zlozony_zmieniony"
             )
+    model.sprawdz_zlozono(zlozono)
+    if date.fromisoformat(zlozono[:10]) > dzisiaj():
+        raise NieprawidloweDaneError(
+            f"Data złożenia {zlozono!r} jest z przyszłości: złożenia nie odnotowuje się przed dniem, w którym nastąpiło.\n"
+            "CO ZROBIĆ: przepisz datę z potwierdzenia urzędu.", kod="zlozenia.zle_dane"
+        )
     with operacja(conn, kontekst):
         with transakcja(conn):
             id_wpisu = model.zapisz(

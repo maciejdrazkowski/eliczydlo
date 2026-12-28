@@ -717,7 +717,7 @@ def generuj(
         # tego, co poszło do urzędu, i nie wolno go nadpisać. To samo dla pierwotnego, który już
         # poszedł na bramkę produkcyjną (nierozstrzygnięty albo odrzucony).
         sciezka_xml = (
-            v7m.sciezka_korekty(katalog, "JPK_V7K", okres)
+            v7m.sciezka_korekty(conn, katalog, "JPK_V7K", okres)
             if dane.cel_zlozenia == 2
             else v7m.sciezka_pierwotnego(
                 katalog,

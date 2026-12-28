@@ -180,22 +180,25 @@ def _sprawdz_okres_ift(rodzaj: str, okres: str | None) -> None:
     )
 
 
+_NAZWY_MIESIECZNE = {"ZUSDRA": "ZUS DRA", "JPKV7M": "JPK_V7M", "JPKV7K": "JPK_V7K"}
+
+
 def _sprawdz_okres_dra(kanal: str, rodzaj: str, okres: str | None) -> None:
-    """DRA składa się za miesiąc należności. Okres roczny przy DRA wpisałby złożenie, którego rozliczenie
-    z umowami nie umie wskazać miesiąca, więc rejestr odmawia go od razu."""
-    if (
-        kanal == "zus_dra"
-        and klucz_rodzaju(rodzaj) == "ZUSDRA"
-        and okres is not None
-        and not _OKRES_MIESIAC.fullmatch(okres)
-    ):
-        raise NieprawidloweDaneError(
-            f"ZUS DRA składa się za miesiąc (RRRR-MM), podano okres {okres!r}.\n"
-            "CO ZROBIĆ: wpisz miesiąc należności, np. '2026-08'.", kod="zlozenia.zle_dane"
-        )
+    """DRA i JPK składają się za miesiąc. Predykat złożenia szuka po `okres = ?`, więc wpis bez okresu
+    nie zamknąłby żadnego obowiązku, a okres roczny rozliczenia z umowami nie wskaże. Rejestr odmawia go od razu."""
+    klucz = klucz_rodzaju(rodzaj)
+    if not ((kanal == "zus_dra" and klucz == "ZUSDRA") or klucz in ("JPKV7M", "JPKV7K")):
+        return
+    if okres is not None and _OKRES_MIESIAC.fullmatch(okres):
+        return
+    podano = "brak okresu" if okres is None else f"okres {okres!r}"
+    raise NieprawidloweDaneError(
+        f"{_NAZWY_MIESIECZNE.get(klucz, 'ZUS DRA')} składa się za miesiąc (RRRR-MM), podano {podano}.\n"
+        "CO ZROBIĆ: wpisz miesiąc, którego dotyczy złożenie, np. '2026-08'.", kod="zlozenia.zle_dane"
+    )
 
 
-def _sprawdz_zlozono(zlozono: str) -> None:
+def sprawdz_zlozono(zlozono: str) -> None:
     """Data albo znacznik czasu z potwierdzenia urzędu.
 
     Minimum to 'YYYY-MM-DD'; dłuższy zapis (np. '2026-03-02 11:03')
@@ -253,7 +256,7 @@ def zapisz(
     _sprawdz_okres_ift(rodzaj, okres)
     _sprawdz_okres_dra(kanal, rodzaj, okres)
     kwota = _kwota_zapisu(kwota)
-    _sprawdz_zlozono(zlozono)
+    sprawdz_zlozono(zlozono)
     if kanal == "zus_dra" and klucz_rodzaju(rodzaj) != "ZUSDRA":
         raise NieprawidloweDaneError(
             f"Kanał „zus_dra” przyjmuje wyłącznie rodzaj „ZUS DRA”, podano {rodzaj!r}.\n"
