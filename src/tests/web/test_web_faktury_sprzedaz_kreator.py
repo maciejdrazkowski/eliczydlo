@@ -1249,7 +1249,12 @@ def test_zastepcza_z_formularza_przechodzi_przez_kolejke_worker_i_v7m_za_maj(
     baza_ksiegowa.commit()
 
     html = _podsumowanie(klient, csrf_sesji)
-    dane = _dane_wystawienia(csrf_sesji, html, zastepuje_fakture_id=str(odrzucona_id))
+    # Zastępcza ma datę sprzedaży odrzuconej (2026-05-20). Inna data przenosi sprzedaż między okresami i bez
+    # potwierdzenia odmawia przed numerem (`faktury.zastepcza_inna_data_sprzedazy`), a ten test sprawdza przepływ
+    # do V7M za maj, nie zmianę okresu.
+    dane = _dane_wystawienia(
+        csrf_sesji, html, zastepuje_fakture_id=str(odrzucona_id), data_sprzedazy="2026-05-20"
+    )
     assert klient.post("/faktury-sprzedaz/nowa/wystaw", data=dane).status_code == 200
     zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
     # Kolejka kończy zadanie stanem `zakonczone` albo `blad`; przy sukcesie zastępcza ma wiersz z id odrzuconej.
