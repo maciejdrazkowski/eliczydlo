@@ -380,7 +380,7 @@ def naprawa_braku(brak: Brak, dzisiaj: date) -> str:
     """Czym pozycję zdjąć: reguła w rejestrze (program liczy dalej) albo, dopóki
     program jeszcze nie odmawia, potwierdzenie przeglądu (człowiek przyjął do
     wiadomości). Po dniu odmowy potwierdzenie już nie działa, więc go nie podaje."""
-    regula = "Dopisz reguły do rejestru (podatki/rejestr_regul.py i moduł stawki)"
+    regula = "Zaktualizuj program do nowszej wersji, która zawiera stawki na ten rok"
     if dzisiaj >= brak.termin_odmowy:
         return regula
     return (

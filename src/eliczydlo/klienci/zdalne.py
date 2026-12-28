@@ -840,6 +840,8 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     "sprawdz_vies_kontrahenta": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "rozstrzygnij_probe_ksef": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "wykonaj_ksef_pull": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
+    # Sprawdzenie identyfikatorów zbiorczych idzie zapytaniami do KSeF, więc klienta HTTP dokłada serwer.
+    "wykonaj_ksef_zbiorcze": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     # Dosyłka faktur offline: klienta KSeF dokłada serwer, tak jak przy wystawieniu; wysyłka jest nieodwracalna (lista niżej).
     "wykonaj_ksef_dosylke": OpisZapisu(dokladane_na_serwerze=("http",)),
     "ponow_wysylke_zapisanej": OpisZapisu(dokladane_na_serwerze=("http",)),

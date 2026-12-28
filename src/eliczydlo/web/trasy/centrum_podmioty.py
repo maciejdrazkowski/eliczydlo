@@ -39,7 +39,7 @@ def podmioty(request: Request) -> Response:
             ("NIP", opis.podmiot.entity_id),
             ("Księgi", "Księgi rachunkowe" if dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg) else "KPiR"),
             ("Rozmiar bazy", opis.rozmiar_bazy_tekst),
-            ("Integralność bazy", opis.integralnosc),
+            ("Szybka kontrola bazy (bez indeksów)", opis.integralnosc),
             ("Migracje", f"{opis.migracje_zastosowane} z {opis.migracje_dostepne}"),
         ]
         if opis.migracje_zalegle:
