@@ -78,7 +78,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.dialogi_cit8 import PanelCit8
 from eliczydlo.gui import polecenia, styl
-from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.dialogi import PowlokaEkranu, potwierdz_nieodwracalne, pokaz_blad_domenowy
 from eliczydlo.gui.polecenia import (
     DaneEwidencjiRocznejCit,
     DanePotwierdzeniaStawkiCit,
@@ -112,6 +112,7 @@ _POL_ROCZNE = "cit_roczne"
 _POL_WYDRUK_ROCZNE = "cit_wydruk_roczne"
 _POL_OKRESY = "cit_okresy"
 _POL_PROFIL_USTAL = "cit_profil_ustal"
+_POL_PROFIL_USUN = "cit_profil_usun"
 _POL_ROZNICA_DODAJ = "cit_roznica_dodaj"
 _POL_ROZNICA_USUN = "cit_roznica_usun"
 _POL_ROZNICA_UZUPELNIJ = "cit_roznica_uzupelnij"
@@ -337,6 +338,7 @@ class EkranCit(QWidget):
             _POL_WYDRUK_ROCZNE,
             _POL_OKRESY,
             _POL_PROFIL_USTAL,
+            _POL_PROFIL_USUN,
             _POL_ROZNICA_DODAJ,
             _POL_ROZNICA_USUN,
             _POL_ROZNICA_UZUPELNIJ,
@@ -382,6 +384,10 @@ class EkranCit(QWidget):
         self._profil_id: int | None = None
         self._przycisk_ustal_profil = QPushButton("Ustal kartotekę…")
         self._przycisk_ustal_profil.clicked.connect(self._ustal_kartoteke)
+        self._profil_dane: DaneProfiluCit | None = None
+        self._przycisk_usun_profil = QPushButton("Usuń ostatnią kartotekę")
+        self._przycisk_usun_profil.setEnabled(False)
+        self._przycisk_usun_profil.clicked.connect(self._usun_kartoteke)
         self._etykieta_profil_stan = QLabel("")
         self._etykieta_profil_stan.setProperty("rola", "podpis")
         self._etykieta_profil_stan.setWordWrap(True)
@@ -395,6 +401,7 @@ class EkranCit(QWidget):
         naglowek_karty.addWidget(tytul)
         naglowek_karty.addStretch(1)
         naglowek_karty.addWidget(self._przycisk_ustal_profil)
+        naglowek_karty.addWidget(self._przycisk_usun_profil)
         naglowek_karty.addWidget(self._przycisk_art38ae)
         naglowek_karty.addWidget(self._przycisk_odswiez_profil)
 
@@ -423,6 +430,8 @@ class EkranCit(QWidget):
 
     def _pokaz_profil(self, dane: DaneProfiluCit | None) -> None:
         self._profil_obecny = dane is not None
+        self._profil_dane = dane if dane is not None and dane.obowiazuje_od else None
+        self._przycisk_usun_profil.setEnabled(self._profil_dane is not None)
         self._ustaw_stan_przyciskow_zaliczki()
         if dane is None:
             self._profil_id = None
@@ -462,6 +471,15 @@ class EkranCit(QWidget):
         )
         if not zatwierdzono:
             return
+        # Kartoteka wpływa na stawkę każdego roku od tej daty, więc przed zapisem właściciel widzi wszystko naraz.
+        if not potwierdz_nieodwracalne(
+            self,
+            "Zapis kartoteki podatkowej CIT",
+            f"Kartoteka obowiązuje od {od.strip()}",
+            f"Status podatnika: {status}. Częstotliwość zaliczek: {zaliczki}. Podstawa: {podstawa.strip()}. "
+            "Poprzednia kartoteka, jeśli była, zostanie domknięta dniem poprzedzającym.",
+        ):
+            return
         self._przycisk_ustal_profil.setEnabled(False)
         self._etykieta_profil_stan.setText("")
         self._zaslona.pokaz("Zapisywanie kartoteki podatkowej…")
@@ -473,6 +491,26 @@ class EkranCit(QWidget):
             podstawa=podstawa,
         )
         self._kontekst.wyslij(self._watek, _POL_PROFIL_USTAL, polecenie, opis="Kartoteka podatkowa CIT")
+
+    def _usun_kartoteke(self) -> None:
+        """Usuwa ostatnią, błędnie wpisaną kartotekę po potwierdzeniu. Ta sama funkcja co CLI `cit profil usun`
+        i strona; odmowę usługi (zamknięty rok, ZAW-RD) pokazuje etykieta pod przyciskiem."""
+        dane = self._profil_dane
+        if dane is None:
+            return
+        if not potwierdz_nieodwracalne(
+            self,
+            "Usunięcie kartoteki podatkowej CIT",
+            f"Kartoteka od {dane.obowiazuje_od}",
+            f"Zostanie usunięta kartoteka od {dane.obowiazuje_od} (status {dane.status_podatnika}, zaliczki "
+            f"{dane.czestotliwosc_zaliczek}). Poprzednia kartoteka, jeśli była, wraca do obowiązywania bez końca.",
+            napis_potwierdzenia="Usuń kartotekę",
+        ):
+            return
+        self._przycisk_usun_profil.setEnabled(False)
+        self._etykieta_profil_stan.setText("")
+        self._zaslona.pokaz("Usuwanie kartoteki podatkowej…")
+        self._kontekst.wyslij(self._watek, _POL_PROFIL_USUN, polecenia.usun_profil_cit, opis="Usunięcie kartoteki CIT")
 
     def _ustaw_art38ae(self) -> None:
         """Odpowiedź „tak” albo „nie” o działalności z art. 38ae ust. 4 pkt 1 wpisuje człowiek.
@@ -1549,6 +1587,10 @@ class EkranCit(QWidget):
             if not self._oczekujace_profil:
                 self._przycisk_odswiez_profil.setEnabled(True)
                 self._zaslona.ukryj()
+        elif id_polecenia == _POL_PROFIL_USUN:
+            self._zaslona.ukryj()
+            self._etykieta_profil_stan.setText("Usunięto ostatnią kartotekę.")
+            self.odswiez_profil()
         elif id_polecenia == _POL_ROZNICE:
             self._przycisk_odswiez_roznice.setEnabled(True)
             self._zaslona.ukryj()
@@ -1638,8 +1680,9 @@ class EkranCit(QWidget):
         """Odmowa usługi zostaje pod przyciskiem, który ją wywołał, a nie w oknie zasłaniającym
         formularz. Przycisk wraca do stanu sprzed wywołania; zapisu nie ma."""
         self._zaslona.ukryj()
-        if id_polecenia == _POL_PROFIL_USTAL:
+        if id_polecenia in (_POL_PROFIL_USTAL, _POL_PROFIL_USUN):
             self._przycisk_ustal_profil.setEnabled(True)
+            self._przycisk_usun_profil.setEnabled(True)
             self._etykieta_profil_stan.setText(f"Odmowa: {wyjatek}")
             return
         self._ustaw_stan_korekty()
@@ -1650,7 +1693,8 @@ class EkranCit(QWidget):
         if not self._kontekst.przyjmij(id_polecenia):
             return
         if id_polecenia in (
-            _POL_PROFIL_USTAL, _POL_ROZNICA_DODAJ, _POL_ROZNICA_USUN, _POL_ROZNICA_UZUPELNIJ, _POL_NKUP_SAMOCHODU
+            _POL_PROFIL_USTAL, _POL_PROFIL_USUN, _POL_ROZNICA_DODAJ, _POL_ROZNICA_USUN, _POL_ROZNICA_UZUPELNIJ,
+            _POL_NKUP_SAMOCHODU,
         ):
             self._odmowa_pod_przyciskiem(id_polecenia, wyjatek)
             return
