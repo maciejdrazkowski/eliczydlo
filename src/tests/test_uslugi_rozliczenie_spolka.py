@@ -45,7 +45,7 @@ import pytest
 
 import eliczydlo
 from eliczydlo.ksiegi import osoba
-from eliczydlo.bledy import KonfiguracjaError, PodatkiError, VatJpkError
+from eliczydlo.bledy import KonfiguracjaError, KsiegiError, PodatkiError, VatJpkError
 from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -1284,52 +1284,97 @@ def test_zamkniecie_okresu_dluzszego_niz_rok_odmawia_przed_pieczecia(spolka_13_m
 _MIGRACJA_0488 = Path(eliczydlo.__file__).resolve().parent / "core" / "migrations" / "0488_rodzaj_faktury_zakupu_z_ksef.sql"
 
 
-def test_zaliczka_w_koszcie_spolki_znika_po_stornie_dekretu(spolka):
-    """Zaliczka z KSeF zadekretowana na koszt 402, gdy wiersz jeszcze nosił rodzaj `Zal` (pisownia API). Migracja 0488
-    nadaje rodzaj ZAL i zapisuje w dzienniku dekret. Problem `zakup_zaliczka_w_koszcie` blokuje zamknięcie, nie
-    wysyłkę, i znika po stornie dekretu. Liczby ręcznie: zaliczka 1000,00 zł netto, VAT 230,00 zł, brutto 1230,00 zł."""
-    cfg, conn = spolka.cfg, spolka.conn
+def _saldo(conn: sqlite3.Connection, konto: str) -> Decimal:
+    """Saldo konta w złotych (suma Wn minus suma Ma) z tabeli `zapis`."""
+    wn, ma = _obroty(conn, konto)
+    return wn - ma
+
+
+def _obroty(conn: sqlite3.Connection, konto: str) -> tuple[Decimal, Decimal]:
+    wn, ma = conn.execute(
+        "SELECT COALESCE(SUM(CASE WHEN strona = 'Wn' THEN kwota_grosze END), 0), "
+        "COALESCE(SUM(CASE WHEN strona = 'Ma' THEN kwota_grosze END), 0) "
+        "FROM zapis WHERE konto_numer = ?",
+        (konto,),
+    ).fetchone()
+    return Decimal(wn) / 100, Decimal(ma) / 100
+
+
+def _wstaw_zakup_spolki(
+    conn: sqlite3.Connection, *, nr_ksef: str, numer: str, rodzaj: str, netto: str, vat: str, brutto: str
+) -> int:
+    """Faktura zakupu z KSeF z dowodem w rejestrze dokumentów (bez niego nie ma zadekretowania), z podanym rodzajem."""
     cur = conn.execute(
         """
         INSERT INTO faktura_zakupu (
             nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu,
             netto, vat, brutto, waluta, sciezka_xml, rodzaj_faktury, status_walidacji_xsd, zrodlo
-        ) VALUES ('KSEF-ZAL-2026-10', 'FZ/2026/1', '1112223344', 'Dostawca', ?, '2026-10-12',
-                  '2026-10-12T09:00:00+00:00', '2026-10-12', '2026-10-12T09:00:00+00:00',
-                  '1000.00', '230.00', '1230.00', 'PLN', ?, 'Zal', 'ok', 'ksef')
+        ) VALUES (?, ?, '1112223344', 'Dostawca', ?, '2026-10-12', '2026-10-12T09:00:00+00:00', '2026-10-12',
+                  '2026-10-12T09:00:00+00:00', ?, ?, ?, 'PLN', ?, ?, 'ok', 'ksef')
         """,
-        (NIP_TESTOWY, plik_xml_zakupu(conn, "zal-2026-10")),
+        (nr_ksef, numer, NIP_TESTOWY, netto, vat, brutto, plik_xml_zakupu(conn, nr_ksef.lower().replace("-", "_")), rodzaj),
     )
+    faktura_id = db.wymagany_lastrowid(cur)
     conn.execute(
         "INSERT INTO dokument (rodzaj, numer_dokumentu, sciezka, zrodlo, encja_typ, encja_id) "
-        "VALUES ('faktura_zakupu', 'FZ/2026/1', 'zakup.xml', 'ksef', 'faktura_zakupu', ?)",
-        (cur.lastrowid,),
+        "VALUES ('faktura_zakupu', ?, 'zakup.xml', 'ksef', 'faktura_zakupu', ?)",
+        (numer, faktura_id),
     )
     conn.commit()
+    return faktura_id
+
+
+def _zadekretuj_zaliczke_spolki(cfg, conn, faktura_id: int, konto_zaliczek: str) -> None:
+    ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("zaliczka zakupu spółki"),
+        faktura_id=faktura_id,
+        konto_kosztu=None,
+        konto_zaliczek=konto_zaliczek,
+        termin=date(2026, 11, 15),
+        odliczenie="pelne",
+        proporcja=None,
+        srodek_trwaly=False,
+    )
+
+
+def test_zaliczka_w_koszcie_spolki_znika_po_stornie_dekretu(spolka):
+    """Zaliczka z KSeF zadekretowana na koszt 402, gdy wiersz jeszcze nosił rodzaj `Zal` (pisownia API). Migracja 0488
+    nadaje rodzaj ZAL i zapisuje w dzienniku dekret. Problem `zakup_zaliczka_w_koszcie` blokuje zamknięcie, nie
+    wysyłkę, i znika po stornie dekretu. Potem zaliczka wraca z kontem 240: 402 zostaje zerem, a VAT ma jeden wiersz.
+    Liczby ręcznie: zaliczka 1000,00 zł netto, VAT 230,00 zł, brutto 1230,00 zł."""
+    cfg, conn = spolka.cfg, spolka.conn
+    zal_id = _wstaw_zakup_spolki(
+        conn, nr_ksef="KSEF-ZAL-2026-10", numer="FZ/2026/1", rodzaj="Zal", netto="1000.00", vat="230.00", brutto="1230.00"
+    )
     ksiegi_dokumenty.zadekretuj_fakture_zakupu(
         cfg,
         conn,
         kontekst=kontekst_testowy("zakup zaliczki w koszcie"),
-        faktura_id=cur.lastrowid,
+        faktura_id=zal_id,
         konto_kosztu="402",
         termin=date(2026, 11, 15),
         odliczenie="pelne",
         proporcja=None,
         srodek_trwaly=False,
     )
+    assert (_saldo(conn, "402"), _saldo(conn, "222"), _saldo(conn, "240")) == (
+        Decimal("1000.00"), Decimal("230.00"), Decimal("0"),
+    )
+
     conn.executescript(_MIGRACJA_0488.read_text(encoding="utf-8"))
     dekret_id = conn.execute(
         "SELECT json_extract(dane_po, '$.dekret_id') FROM dziennik_zdarzen WHERE operacja = 'ksef_rodzaj_poprawiony'"
     ).fetchone()[0]
     assert dekret_id is not None
-
     problemy = uslugi_rozliczenie._problemy_rodzaju_ksef(conn, "2026-10")
-
     assert [(p.kod, p.numer_dokumentu, p.blokuje_zamkniecie, p.blokuje_wysylke, p.obchodzalna) for p in problemy] == [
         ("zakup_zaliczka_w_koszcie", "FZ/2026/1", True, False, True)
     ]
     assert f"dekret {dekret_id}" in problemy[0].opis
+
     uslugi_ksiegi.stornuj_dekret(
         conn,
         kontekst=kontekst_testowy("storno zaliczki w koszcie"),
@@ -1337,7 +1382,61 @@ def test_zaliczka_w_koszcie_spolki_znika_po_stornie_dekretu(spolka):
         data_zaksiegowania=date(2026, 10, 31),
         opis="zaliczka w koszcie",
     )
+    assert (_saldo(conn, "402"), _saldo(conn, "222"), _saldo(conn, "240")) == (
+        Decimal("0"), Decimal("0"), Decimal("0"),
+    )
     assert uslugi_rozliczenie._problemy_rodzaju_ksef(conn, "2026-10") == []
+
+    _zadekretuj_zaliczke_spolki(cfg, conn, zal_id, konto_zaliczek="240")
+
+    assert (_saldo(conn, "402"), _saldo(conn, "240"), _saldo(conn, "222")) == (
+        Decimal("0"), Decimal("1000.00"), Decimal("230.00"),
+    )
+    wiersze_vat = conn.execute(
+        "SELECT k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (zal_id,)
+    ).fetchall()
+    assert [Decimal(w[0]) for w in wiersze_vat] == [Decimal("230.00")]
+    assert uslugi_rozliczenie._problemy_rodzaju_ksef(conn, "2026-10") == []
+
+
+def test_zaliczka_spolki_na_koncie_240_nie_ma_zapisu_na_402(spolka):
+    """Zaliczka 1230,00 zł brutto z kontem zaliczek 240 (`--konto-zaliczek 240`): saldo 240 = 1000,00, saldo 222 = 230,00,
+    na 402 nie ma żadnego zapisu. Liczby ręcznie: 1000,00 netto, 230,00 VAT naliczony."""
+    cfg, conn = spolka.cfg, spolka.conn
+    zal_id = _wstaw_zakup_spolki(
+        conn, nr_ksef="KSEF-ZAL-240", numer="FZ/2026/240", rodzaj="ZAL", netto="1000.00", vat="230.00", brutto="1230.00"
+    )
+
+    _zadekretuj_zaliczke_spolki(cfg, conn, zal_id, konto_zaliczek="240")
+
+    assert _saldo(conn, "240") == Decimal("1000.00")
+    assert _saldo(conn, "222") == Decimal("230.00")
+    assert _obroty(conn, "402") == (Decimal("0"), Decimal("0"))
+    assert [Decimal(w[0]) for w in conn.execute(
+        "SELECT k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (zal_id,)
+    ).fetchall()] == [Decimal("230.00")]
+
+
+def test_korekta_zaliczki_spolki_jest_odmowa_bez_zmiany_sald(spolka):
+    """Korekta zaliczki `KorZal` -500,00 zł netto w spółce odmawia kodem `ksiegi.zakup_korekta_zaliczki_nieobslugiwana`.
+    Salda 240 i 222 zostają takie jak po zaliczce: 1000,00 i 230,00."""
+    cfg, conn = spolka.cfg, spolka.conn
+    zal_id = _wstaw_zakup_spolki(
+        conn, nr_ksef="KSEF-ZAL-KOR", numer="FZ/2026/2", rodzaj="ZAL", netto="1000.00", vat="230.00", brutto="1230.00"
+    )
+    _zadekretuj_zaliczke_spolki(cfg, conn, zal_id, konto_zaliczek="240")
+    kor_id = _wstaw_zakup_spolki(
+        conn, nr_ksef="KSEF-KORZAL-2026-12", numer="FK/2026/2", rodzaj="KOR_ZAL",
+        netto="-500.00", vat="-115.00", brutto="-615.00",
+    )
+
+    with pytest.raises(KsiegiError) as blad:
+        _zadekretuj_zaliczke_spolki(cfg, conn, kor_id, konto_zaliczek="240")
+
+    assert blad.value.kod == "ksiegi.zakup_korekta_zaliczki_nieobslugiwana"
+    assert (_saldo(conn, "240"), _saldo(conn, "222"), _obroty(conn, "402")) == (
+        Decimal("1000.00"), Decimal("230.00"), (Decimal("0"), Decimal("0")),
+    )
 
 
 def _zaliczka_cit_testowa(*, podatek_narastajaco: str, zaplacono: str):
