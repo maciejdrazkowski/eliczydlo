@@ -332,7 +332,18 @@ def migruj_z_zrzutem(
             zrzut = uslugi_backup.zrzut_przed_migracja(cfg)
     else:
         oczekujace = [p.stem for p in db.dostepne_migracje()]
-    conn = otworz_baze(cfg, zrodlo=zrodlo, tryb_migracji="migruj")
+    try:
+        conn = otworz_baze(cfg, zrodlo=zrodlo, tryb_migracji="migruj")
+    except sqlite3.Error as blad:
+        # Migracja bez zrzutu nie ma jak wrócić, więc komunikat mówi, gdzie zrzut leży albo że nie było z czego go zrobić.
+        gdzie_zrzut = (
+            f"Zrzut sprzed migracji: {zrzut}."
+            if zrzut is not None
+            else "Zrzutu sprzed migracji nie zrobiono: nie było z czego (brak pliku bazy albo nic do migrowania)."
+        )
+        raise BazaError(
+            f"Migracja bazy {sciezka} nie powiodła się: {blad}. {gdzie_zrzut}", kod="baza.migracja_nieudana"
+        ) from blad
     return conn, oczekujace, zrzut
 
 
