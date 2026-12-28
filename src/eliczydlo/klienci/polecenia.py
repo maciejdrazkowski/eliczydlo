@@ -11434,6 +11434,8 @@ class ObrotyISalda:
     zgadza_sie: bool
     #: Okres, którego dotyczy zestawienie; `None`, gdy okresu nie ma.
     okres_id: int | None
+    #: `ZestawienieObrotowISald.ostrzezenie` bez zmian: ekran i strona pokazują ten sam tekst co CLI.
+    ostrzezenie: str | None = None
 
 
 def zapisz_zestawienie_obrotow_csv(
@@ -11535,6 +11537,7 @@ def pobierz_obroty_i_salda(
         sumy=sumy,
         zgadza_sie=zestawienie.zgadza_sie,
         okres_id=okres.id,
+        ostrzezenie=zestawienie.ostrzezenie,
     )
 
 

@@ -2833,6 +2833,8 @@ def _polecenie_ksiegi_obroty(args: argparse.Namespace) -> int:
         f"Zestawienie obrotów i sald — okres „{zestawienie.okres.nazwa}”, "
         f"{zestawienie.od.isoformat()} — {zestawienie.na_dzien.isoformat()}{zwiniete}"
     )
+    if zestawienie.ostrzezenie is not None:
+        print(f"UWAGA: {zestawienie.ostrzezenie}")
     print(
         _wiersz_zestawienia(
             [

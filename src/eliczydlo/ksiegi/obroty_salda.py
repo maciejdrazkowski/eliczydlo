@@ -65,7 +65,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
@@ -73,6 +73,7 @@ from eliczydlo.ksiegi.model import (
     STATUSY_W_KSIEGACH,
     OkresObrotowy,
     konto_syntetyczne,
+    okres_dla_daty,
     z_groszy,
 )
 
@@ -124,6 +125,8 @@ class ZestawienieObrotowISald:
     #: domyślne zachowanie — patrz `zestawienie`.
     syntetycznie: bool
     wiersze: tuple[WierszZestawienia, ...]
+    #: Zdanie dla człowieka, gdy poprzedni okres nie jest zamknięty. Liczby go nie zmieniają.
+    ostrzezenie: str | None = None
 
     def _suma(self, pole: str) -> Decimal:
         return sum((getattr(w, pole) for w in self.wiersze), start=_ZERO)
@@ -345,6 +348,15 @@ def zestawienie(
             )
         )
 
+    poprzedni = okres_dla_daty(conn, okres.data_od - timedelta(days=1))
+    ostrzezenie = None
+    if poprzedni is not None and poprzedni.status != "zamkniety":
+        ostrzezenie = (
+            f"Okres „{poprzedni.nazwa}” nie jest zamknięty. Bilans otwarcia niesie wtedy "
+            "saldo kont wynikowych z tamtego roku, bo wynik nie został przeniesiony "
+            "zamknięciem okresu."
+        )
+
     return ZestawienieObrotowISald(
         okres=okres,
         od=okres.data_od,
@@ -352,4 +364,5 @@ def zestawienie(
         od_okresu_sprawozdawczego=od_sprawozdawczy,
         syntetycznie=syntetycznie,
         wiersze=tuple(wiersze),
+        ostrzezenie=ostrzezenie,
     )
