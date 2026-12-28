@@ -1789,3 +1789,50 @@ def test_zaplata_mpp_bez_znanej_kwoty_nie_znika_z_komunikatu():
     assert "obowiązkiem MPP" in wynik.tekst
     assert "art. 22p ust. 1 pkt 3" in wynik.tekst
     assert "kwoty wyłączenia nie podaję" in wynik.tekst
+
+
+def _ustaw_xml_z_p18a(conn, faktura_id: int, tmp_path: Path, p18a: str) -> None:
+    """Faktura zakupu z XML, w którym P_18A to `p18a` (obowiązek MPP czytany z dokumentu, nie z flagi)."""
+    sciezka = tmp_path / f"fz{faktura_id}.xml"
+    sciezka.write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n<Faktura xmlns="http://crd.gov.pl/wzor/2025/06/25/13775/">'
+        f"<Fa><Adnotacje><P_18A>{p18a}</P_18A></Adnotacje></Fa></Faktura>",
+        encoding="utf-8",
+    )
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(sciezka), faktura_id))
+    conn.commit()
+
+
+@pytest.mark.parametrize(
+    ("zaplata_mpp", "ma_zdanie_pkt_3"),
+    [(None, False), (0, True), (1, False)],
+    ids=["mpp_nieznane", "mpp_nie", "mpp_tak"],
+)
+def test_faktura_mpp_zaplacona_zwyklym_przelewem_przez_usluge(conn, tmp_path, zaplata_mpp, ma_zdanie_pkt_3):
+    """Y05-24 przez `komunikat_kosztu_faktury`: faktura z P_18A = 1 na 40 000,00 zł brutto (netto 32 520,33 zł,
+    VAT 7 479,67 zł), zapłacona jednym przelewem na rachunek spoza wykazu.
+
+    Z `zaplata_mpp = 0` komunikat mówi o wyłączeniu z pkt 3 i nie ma „Koszt nie wymaga korekty”. Z `NULL` (nie wiadomo,
+    czy przelew poszedł w MPP) komunikat mówi, że nie wiadomo, i też nie kończy się „nie wymaga korekty”. Z `1`
+    (MPP) nie ma linii o pkt 3.
+
+    MUTACJA-DOWOD: `not w["zaplata_mpp"]` zamiast `== 0` — przypadek NULL dostaje linię o pkt 3 jak zapłata poza MPP.
+    """
+    faktura_id = _zasiej_fakture(conn, "40000.00", "2026-10-10", "FZ/MPP-USL")
+    _ustaw_xml_z_p18a(conn, faktura_id, tmp_path, "1")
+    _zasiej_status_vat(conn, "2026-10-10")
+    _zasiej_zaplate_z_wyciagu(conn, faktura_id, "40000.00", "2026-10-10", _RACHUNEK_SPOZA, "hMPP-USL")
+    conn.execute(
+        "UPDATE wyciag_pozycja SET zaplata_mpp = ? WHERE faktura_zakupu_id = ?", (zaplata_mpp, faktura_id)
+    )
+    conn.commit()
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
+
+    assert ("art. 22p ust. 1 pkt 3" in wynik.tekst) is ma_zdanie_pkt_3
+    assert "Koszt nie wymaga korekty" not in wynik.tekst
+    if zaplata_mpp is None:
+        assert "nie wiadomo" in wynik.tekst
+    if zaplata_mpp == 0:
+        assert "Wyłączenie dotyczy tylko kosztu pozycji z załącznika nr 15" in wynik.tekst
+        assert wynik.wylaczenia == ()
