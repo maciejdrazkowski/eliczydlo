@@ -1293,7 +1293,7 @@ def kreator_formularz(request: Request) -> Response:
                     "a dla innego odepnij szkic od tej faktury przyciskiem poniżej."
                 )
                 odepnij_od = szkic.zastepuje_numer
-        termin = "" if dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg) else kon.teraz.date().isoformat()
+        termin = ""
         if szkic is not None and szkic.termin_platnosci:
             termin = szkic.termin_platnosci
         # Tryb wystawienia to skutek, nie wybór do odtworzenia z pamięci: wysyłka offline24 idzie inną drogą,
@@ -1469,6 +1469,7 @@ def kreator_podsumowanie(request: Request, f: FormularzFaktury = Depends(formula
             "kurs": _kurs_widoku(f.pola),
             "data_wystawienia": f.pola.get("data_wystawienia", ""),
             "data_sprzedazy": f.pola.get("data_sprzedazy") or f.pola.get("data_wystawienia", ""),
+            "termin": f.termin or "brak",
             "per_stawka": [
                 {"stawka": stawka, "netto": kwota(n, waluta), "vat": kwota(v, waluta), "brutto": kwota(b, waluta)}
                 for stawka, n, v, b in podsumowanie.per_stawka
