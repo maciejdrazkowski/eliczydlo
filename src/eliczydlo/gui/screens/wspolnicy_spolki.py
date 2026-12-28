@@ -238,6 +238,7 @@ class EkranWspolnicySpolki(QWidget):
         wspolnik_id = self._wybor.currentData()
         if wspolnik_id is None:
             return
+        self._komunikat.clear()
         self._zaslona.pokaz("Poprawianie wspólnika…")
         self._kontekst.wyslij(
             self._watek,
@@ -254,6 +255,7 @@ class EkranWspolnicySpolki(QWidget):
         wspolnik_id = self._wybor.currentData()
         if wspolnik_id is None:
             return
+        self._komunikat.clear()
         self._zaslona.pokaz("Kończenie udziału wspólnika…")
         self._kontekst.wyslij(
             self._watek,
@@ -269,6 +271,7 @@ class EkranWspolnicySpolki(QWidget):
         wspolnik_id = self._wybor.currentData()
         if wspolnik_id is None:
             return
+        self._komunikat.clear()
         wybrany = self._wspolnicy_po_id.get(wspolnik_id)
         if not potwierdz_nieodwracalne(
             self,
@@ -356,6 +359,7 @@ class EkranWspolnicySpolki(QWidget):
             self._forma.setCurrentIndex(0)
             self.odswiez_liste()
         elif id_polecenia in (_POL_POPRAW, _POL_ZAKONCZ, _POL_USUN):
+            self._komunikat.clear()
             if id_polecenia == _POL_ZAKONCZ:
                 # Bez końca wspólnik wraca z `obowiazuje_do` puste: inny komunikat niż przy zakończeniu datą.
                 if wynik.obowiazuje_do is None:  # type: ignore[attr-defined]
@@ -378,6 +382,7 @@ class EkranWspolnicySpolki(QWidget):
 
     def _wybrano_wspolnika(self, _indeks: int) -> None:
         """Poprawka pokazuje dane wybranego wspólnika, żeby forma i daty nie wróciły po cichu do wartości domyślnych."""
+        self._komunikat.clear()
         w = self._wspolnicy_po_id.get(self._wybor.currentData())
         if w is None:
             self._popraw_udzial.clear()
@@ -457,6 +462,7 @@ class EkranWspolnicySpolki(QWidget):
         self._wybor.clear()
         self._popraw_udzial.clear()
         self._popraw_od.clear()
+        self._komunikat.clear()
         self._lista.setPlainText("")
         self._zaliczki.setPlainText("")
         self._zaslona.ukryj()
