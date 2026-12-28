@@ -741,8 +741,22 @@ def _slownik_umowy(
 #: oraz należność z umowy. Wpłaty PPK nie wchodzą do podstawy ani kwot DRA (III.B p28 zostaje puste, zob.
 #: zus/kedu_platnika.py), a wpłaty zatwierdzonych list są zapisane na ich pozycjach i zmiana umowy ich nie
 #: przelicza. Kwota należności i odpowiedź „nieokreślona” nie wchodzą do DRA ani do tytułu ubezpieczenia.
+#: KUP, PIT-2 (pit2, pit2_platnikow, wniosek_31c) i zarząd u innego płatnika to dane zaliczki PIT, a nie składek, więc
+#: DRA ich nie czyta (zus/kedu_platnika.py nie odwołuje się do nich).
 _POLA_POZA_DRA: frozenset[str] = frozenset(
-    {"obowiazuje_od", "obowiazuje_do", "ppk", "ppk_rezygnacja", "naleznosc_umowy", "naleznosc_nieokreslona"}
+    {
+        "obowiazuje_od",
+        "obowiazuje_do",
+        "ppk",
+        "ppk_rezygnacja",
+        "naleznosc_umowy",
+        "naleznosc_nieokreslona",
+        "kup",
+        "pit2",
+        "pit2_platnikow",
+        "wniosek_31c",
+        "zarzad_inny_platnik",
+    }
 )
 
 
