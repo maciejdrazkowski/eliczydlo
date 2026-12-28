@@ -281,7 +281,7 @@ odczyty z zapisami bez mapy, więc błąd połączenia tam zostaje oknem.
 i `OdmowaSerweraError`. Po `WynikNierozstrzygniety` nic nie jest ponawiane samo: kreator faktury
 zostawia formularz, wyłącza „Wystaw fakturę”, pokazuje „NIE WIADOMO, czy serwer wystawił tę
 fakturę…” i przycisk „Sprawdź stan polecenia”, który woła `watek.sprawdz_stan_polecenia` (operacja
-`stan` wykonawcy, odpowiedź sygnałem `stan_polecenia`: `brak`, `w_toku` albo `zakonczone`).
+`stan` wykonawcy, odpowiedź sygnałem `stan_polecenia`: `brak`, `w_toku`, `przerwane` albo `zakonczone`).
 Gdy `zakonczone` niesie wpis `faktura_odrzucona_ksef`, kreator czyta ten wpis z kopii i robi to
 samo co po `FakturaOdrzuconaError` z wystawienia: okno odmowy z tym samym tekstem
 (`FakturaOdrzuconaError.z_odmowy`), formularz zostaje, „Wystaw fakturę” znowu aktywne.

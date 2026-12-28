@@ -89,7 +89,7 @@ import tempfile
 import threading
 import unicodedata
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path, PurePath
 from typing import Any, BinaryIO, Final
 
@@ -583,21 +583,92 @@ def _op_plik(wyjscie: _Wyjscie, zadanie: dict[str, Any], cfg_glowny: Konfiguracj
         os.close(fd)
 
 
-def stan_polecenia(wpisy: list[dict[str, Any]]) -> str:
-    """Stan polecenia z jego wpisów w dzienniku: `brak`, `w_toku` (rezerwacja bez zakończenia)
-    albo `zakonczone`. Serwer i udawane łącze w testach liczą go tą funkcją."""
+def stan_polecenia(wpisy: list[dict[str, Any]], proces_zyje: bool) -> str:
+    """Stan polecenia z jego wpisów w dzienniku: `brak`, `zakonczone` albo, gdy rezerwacja nie ma zakończenia,
+    `w_toku` (proces trzyma blokadę pliku polecenia) albo `przerwane` (blokady nie ma, więc proces już nie
+    żyje). Serwer i udawane łącze w testach liczą go tą funkcją."""
     if not wpisy:
         return "brak"
     operacje = {w["operacja"] for w in wpisy}
     if OPERACJA_REZERWACJI in operacje and OPERACJA_ZAKONCZENIA not in operacje:
-        return "w_toku"
+        return "w_toku" if proces_zyje else "przerwane"
     return "zakonczone"
 
 
-def _op_stan(wyjscie: _Wyjscie, zadanie: dict[str, Any], cfg_glowny: Konfiguracja) -> None:
-    cfg = _cfg_podmiotu(cfg_glowny, zadanie)
-    command_id = _command_id(zadanie)
-    conn = _otworz_do_odczytu(cfg.sciezka("baza_danych"))
+def _plik_blokady(cfg: Konfiguracja, command_id: str) -> Path:
+    return cfg.sciezka("baza_danych").parent / f".zdalne-{command_id}.lock"
+
+
+#: Ile razy próbować zająć blokadę, gdy plik pod ścieżką zmienia się w trakcie (poprzedni właściciel go usuwa).
+_PROBY_BLOKADY: Final = 3
+
+
+def _zwalniacz(sciezka: Path, fd: int) -> Callable[[], None]:
+    def zwolnij() -> None:
+        try:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(sciezka)
+        finally:
+            os.close(fd)
+
+    return zwolnij
+
+
+def _zajmij_blokade(cfg: Konfiguracja, command_id: str) -> Callable[[], None]:
+    """Blokada `flock` na pliku polecenia: trzyma ją żądanie zapisu od rezerwacji do końca adaptera.
+
+    Zajęta blokada to odmowa przed adapterem, więc drugie żądanie z tym samym `command_id` nie rusza cudzego
+    pliku. Zwraca funkcję zwalniającą: usuwa plik, a dopiero potem zamyka deskryptor, czyli zwalnia blokadę.
+    Plik usunięty przez poprzedniego właściciela między `open` a `flock` daje blokadę na osieroconym i-węźle,
+    więc po zajęciu sprawdzamy, czy to nadal plik pod tą ścieżką."""
+    import fcntl
+
+    sciezka = _plik_blokady(cfg, command_id)
+    for _ in range(_PROBY_BLOKADY):
+        fd = os.open(sciezka, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            os.close(fd)
+            raise OdmowaWykonawcyError(
+                KOD_COMMAND_ID_ZREALIZOWANY,
+                "Operacja już wykonana, w toku albo częściowo wykonana, odśwież kopię.",
+            ) from None
+        try:
+            to_ten_plik = os.stat(sciezka).st_ino == os.fstat(fd).st_ino
+        except FileNotFoundError:
+            to_ten_plik = False
+        if to_ten_plik:
+            return _zwalniacz(sciezka, fd)
+        os.close(fd)
+    raise OdmowaWykonawcyError(
+        KOD_COMMAND_ID_ZREALIZOWANY,
+        "Operacja już wykonana, w toku albo częściowo wykonana, odśwież kopię.",
+    )
+
+
+def _proces_zyje(cfg: Konfiguracja, command_id: str) -> bool:
+    """Czy jakieś żądanie trzyma blokadę pliku polecenia. Próba `LOCK_NB` wolnej blokady od razu zwalnia;
+    plik ani się nie tworzy, ani nie usuwa."""
+    import fcntl
+
+    try:
+        fd = os.open(_plik_blokady(cfg, command_id), os.O_RDONLY)
+    except FileNotFoundError:
+        return False
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return False
+    finally:
+        os.close(fd)
+
+
+def _wpisy_polecenia(sciezka: Path, command_id: str) -> list[dict[str, Any]]:
+    conn = _otworz_do_odczytu(sciezka)
     try:
         wiersze = conn.execute(
             "SELECT id, ts, operacja, encja, encja_id, source, reason FROM dziennik_zdarzen "
@@ -606,12 +677,29 @@ def _op_stan(wyjscie: _Wyjscie, zadanie: dict[str, Any], cfg_glowny: Konfiguracj
         ).fetchall()
     finally:
         conn.close()
-    wpisy = [
+    return [
         dict(zip(("id", "ts", "operacja", "encja", "encja_id", "source", "reason"), tuple(w), strict=True))
         for w in wiersze
     ]
+
+
+def _op_stan(wyjscie: _Wyjscie, zadanie: dict[str, Any], cfg_glowny: Konfiguracja) -> None:
+    cfg = _cfg_podmiotu(cfg_glowny, zadanie)
+    command_id = _command_id(zadanie)
+    sciezka = cfg.sciezka("baza_danych")
+    wpisy = _wpisy_polecenia(sciezka, command_id)
+    proces_zyje = _proces_zyje(cfg, command_id)
+    if not proces_zyje:
+        # Blokada wolna: proces może właśnie dopisać zakończenie i zwolnić blokadę, więc wpisy czytamy po raz drugi.
+        wpisy = _wpisy_polecenia(sciezka, command_id)
     wyjscie.naglowek(
-        {"ok": True, "op": "stan", "command_id": command_id, "stan": stan_polecenia(wpisy), "wpisy": wpisy}
+        {
+            "ok": True,
+            "op": "stan",
+            "command_id": command_id,
+            "stan": stan_polecenia(wpisy, proces_zyje),
+            "wpisy": wpisy,
+        }
     )
 
 
@@ -757,6 +845,8 @@ def _op_wykonaj(wyjscie: _Wyjscie, zadanie: dict[str, Any], cfg_glowny: Konfigur
         conn: sqlite3.Connection | None = None
         zarezerwowano = False
         if "conn" in sygnatura.parameters:
+            if rodzaj == "zapis":
+                zasoby.callback(_zajmij_blokade(cfg, command_id))
             conn = sesja.otworz_baze(cfg, zrodlo="gui", tryb_migracji="wedlug_configu")
             zasoby.callback(conn.close)
             wiazanie.arguments["conn"] = conn
