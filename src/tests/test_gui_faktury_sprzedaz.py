@@ -46,6 +46,7 @@ from eliczydlo.gui.kreator_faktury import KreatorFakturyDialog
 from eliczydlo.gui.screens.faktury_sprzedaz import EkranFakturySprzedazy
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from tests.atrapy_ksef import atrapa_wysylki
 from tests.conftest import oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 
 _SESSREF = "GUI-MOCK-SESSION-1"
@@ -1046,7 +1047,7 @@ def _lacze_pada_po_zalogowaniu(monkeypatch) -> None:
         raise httpx.ConnectError("Połączenie odrzucone")
 
     monkeypatch.setattr(faktury_wystaw.ksef_auth, "uwierzytelnij", lambda *_a, **_k: None)
-    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", _zerwane)
+    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(_zerwane))
 
 
 def _wypelnij_kreator(dialog: KreatorFakturyDialog) -> None:

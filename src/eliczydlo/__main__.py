@@ -471,9 +471,6 @@ def _polecenie_ksef_pull(args: argparse.Namespace) -> int:
     print(f"naprawa skrótu nieudana (wiersz bez zmian, pobranie nie przerwane): {len(wynik.naprawa_bledy)}")
     for ostrzezenie in wynik.ostrzezenia_bezpieczenstwa:
         print(f"OSTRZEŻENIE (sekrety): {ostrzezenie}")
-    for blad in wynik.zbiorcze_bledy:
-        print(f"OSTRZEŻENIE (identyfikatory zbiorcze): {blad}")
-
     if args.raport:
         for nr in wynik.nowe:
             print(f"  NOWA        {nr}")
@@ -487,6 +484,18 @@ def _polecenie_ksef_pull(args: argparse.Namespace) -> int:
             print(f"  SKRÓT       {opis}")
         for opis in wynik.naprawa_bledy:
             print(f"  NAPRAWA BŁĄD {opis}")
+
+    # Identyfikatory zbiorcze po wydrukowaniu wyniku pobrania: osobne zadanie, jak w oknie i na stronie.
+    # Połączenie pobrania jest już zamknięte, więc sprawdzenie otwiera bazę tak jak każde wejście.
+    conn = sesja.otworz_baze(cfg, zrodlo="cli", tryb_migracji="wedlug_configu")
+    try:
+        zbiorcze = uslugi_ksef.uzupelnij_zbiorcze(
+            cfg, conn, kontekst=_kontekst(cfg, "ksef identyfikatory zbiorcze po pobraniu"), srodowisko=srodowisko
+        )
+    finally:
+        conn.close()
+    for blad in zbiorcze.bledy:
+        print(f"OSTRZEŻENIE (identyfikatory zbiorcze): {blad}")
 
     return 0
 
@@ -12852,6 +12861,7 @@ def _polecenie_rejestr_vat_import_uslug_odliczenie(args: argparse.Namespace) -> 
             vat_zaksiegowany=args.vat_zaksiegowany,
             proporcja_szacunkowa=args.proporcja_szacunkowa,
             data_zaplaty=args.data_zaplaty,
+            koszt_poza_programem=args.koszt_poza_programem,
         )
         print(f"Prawo do odliczenia importu usług zapisane dla faktury zakupu id={args.faktura}: {args.odliczenie}.{uwaga}")
     finally:
@@ -20609,7 +20619,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     _dodaj_proporcje_szacunkowa(zagraniczny_parser)
     zagraniczny_parser.add_argument(
-        "--kolumna", default="15", choices=["12", "13", "14", "15"], help="kolumna kosztu KPIR, domyślnie 15"
+        "--kolumna",
+        default=None,
+        choices=["12", "13", "14", "15"],
+        help="kolumna kosztu KPIR: wymagana przy --towar-art17 (program nie zgaduje), przy imporcie usług domyślnie 15"
     )
     zagraniczny_parser.add_argument(
         "--towar-art17",
@@ -26450,6 +26463,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="data zapłaty faktury, gdy nie podano jej przy zapisie (metoda kasowa, art. 86 ust. 10e ustawy o VAT); "
         "zwiększenie odliczenia wymaga jej, gdy zapłata przypada w kwartale dnia obowiązku albo wcześniej. "
         "Inna data zastępuje zapisaną (stara zostaje w dzienniku), chyba że przesuwa dzień obowiązku: wtedy odmawia",
+    )
+    import_uslug_odliczenie_parser.add_argument(
+        "--koszt-poza-programem",
+        action="store_true",
+        help="zamknięty miesiąc KPiR: potwierdzenie, że korektę kosztu rozliczysz poza programem. Rejestr VAT się zmienia, "
+        "KPiR nie; bez tej flagi taka zmiana jest odmawiana",
     )
     _dodaj_proporcje_szacunkowa(import_uslug_odliczenie_parser)
     dowod_wdt_parser = rejestr_vat_sub.add_parser(

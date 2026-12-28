@@ -50,6 +50,7 @@ from eliczydlo.jpk.bramka import WynikWysylkiJPK
 from eliczydlo.klienci import polecenia as klienci_polecenia
 from eliczydlo.ksef import certyfikaty as ksef_certyfikaty
 from eliczydlo.ksef.pull import WynikPull
+from eliczydlo.ksef.zbiorcze import WynikZbiorczych
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import ksef as uslugi_ksef
@@ -82,6 +83,13 @@ def _repo(
     oznacz_podmiot(polaczenie, nip=NIP_TESTOWY, nazwa="Testowa")
     polaczenie.close()
     return tmp_path
+
+@pytest.fixture(autouse=True)
+def bez_sprawdzania_zbiorczych(monkeypatch):
+    """`ksef pull` sprawdza identyfikatory zbiorcze po wydruku. Testy nie wolno, by ruszyły KSeF, więc
+    atrapa zwraca pusty wynik; test identyfikatorów podmienia ją na własną."""
+    monkeypatch.setattr(uslugi_ksef, "uzupelnij_zbiorcze", lambda *a, **k: WynikZbiorczych())
+
 
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
@@ -189,15 +197,19 @@ def test_pull_srodowisko_test_zgodne_z_domyslnym_nie_wymaga_flagi(repo, capsys, 
     assert _wiersz_dziennika(repo) is None
 
 def test_pull_wypisuje_bledy_identyfikatorow_zbiorczych(repo, capsys, monkeypatch):
-    """C104#4. Błąd sprawdzania identyfikatorów zbiorczych ma być widoczny w wydruku CLI,
-    a nie znikać po cichu, skoro pobranie samo się wykonało."""
+    """C104#4. Błąd sprawdzania identyfikatorów zbiorczych ma być widoczny w wydruku CLI, a nie znikać po cichu,
+    skoro pobranie samo się wykonał. Sprawdzenie idzie osobną usługą po wydrukowaniu wyniku pobrania."""
 
-    def _atrapa(cfg, conn, *, kontekst, srodowisko, od_daty):
-        wynik = WynikPull(srodowisko=srodowisko, okno_od=datetime.now(), okno_do=datetime.now())
-        wynik.zbiorcze_bledy = ["KSeF odrzucił sprawdzenie: HTTP 403"]
+    def _pobranie(cfg, conn, *, kontekst, srodowisko, od_daty):
+        return WynikPull(srodowisko=srodowisko, okno_od=datetime.now(), okno_do=datetime.now())
+
+    def _zbiorcze(cfg, conn, *, kontekst, srodowisko, http=None):
+        wynik = WynikZbiorczych()
+        wynik.bledy = ["KSeF odrzucił sprawdzenie: HTTP 403"]
         return wynik
 
-    monkeypatch.setattr(uslugi_ksef, "pull_i_zapisz", _atrapa)
+    monkeypatch.setattr(uslugi_ksef, "pull_i_zapisz", _pobranie)
+    monkeypatch.setattr(uslugi_ksef, "uzupelnij_zbiorcze", _zbiorcze)
 
     kod = _uruchom(repo, "ksef", "pull")
 
