@@ -24,13 +24,13 @@ def conn(tmp_path):
     polaczenie.close()
 
 
-def _cfg(*, podatnik=None, podatki=None, jpk=None) -> Konfiguracja:
+def _cfg(*, podatnik=None, podatki=None, jpk=None, start: date = date(2026, 7, 14)) -> Konfiguracja:
     dane = {
         "baza": {"migracja_przy_starcie": True},
         "harmonogram": {"system": "schtasks"},
         "firma": {"nazwa": "Test", "nip": "1111111111", "forma_prawna": "jdg"},
         "podatnik": {"imie": "Jan", "nazwisko": "Testowy", **(podatnik or {})},
-        "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+        "dzialalnosc": {"data_rozpoczecia": start},
         "podatki": podatki or {},
         "jpk": jpk or {},
     }
@@ -106,7 +106,7 @@ def test_nowy_podmiot_tylko_bez_zapisow_w_kazdym_roku(conn):
 
 def test_dane_pulpitu_rok_zakonczony_liczy_luki_rok_przyszly_nie(conn):
     """Rok zakończony liczy luki do grudnia, rok bieżący do dziś, rok przyszły wcale."""
-    cfg = _cfg()
+    cfg = _cfg(start=date(2025, 1, 1))
     zakonczony = uslugi_pulpit.dane_pulpitu(conn=conn, cfg=cfg, rok=2025, dzisiaj=date(2026, 8, 26))
     assert zakonczony.miesiace_liczone is True
     assert uslugi_pulpit.dane_pulpitu(conn=conn, cfg=cfg, rok=2026, dzisiaj=date(2026, 8, 26)).miesiace_liczone is True
@@ -170,3 +170,13 @@ def test_zaleglosci_nie_ustalono_puste_gdy_nie_liczono():
     )
     assert dane.zaleglosci is None
     assert dane.zaleglosci_nie_ustalono == ()
+
+
+def test_dane_pulpitu_rok_sprzed_startu_nie_liczy_luk(conn):
+    """Firma założona 14.07.2026: cofnięcie na 2025 nie daje 12 luk ani zachęty do zakładania okresu wstecz."""
+    cfg = _cfg(start=date(2026, 7, 14))
+    wynik = uslugi_pulpit.dane_pulpitu(conn=conn, cfg=cfg, rok=2025, dzisiaj=date(2026, 8, 26))
+    assert wynik.miesiace_bez_wpisow == ()
+    assert wynik.miesiace_liczone is False
+    assert "2026-07-14" in wynik.powod_nieliczenia
+    assert wynik.do_sprawdzenia == 1
