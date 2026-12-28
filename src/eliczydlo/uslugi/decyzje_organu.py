@@ -250,6 +250,17 @@ def dodaj(
         )
 
     with operacja(conn, kontekst), transakcja(conn):
+        istniejaca = conn.execute(
+            "SELECT id FROM decyzja_organu WHERE zobowiazanie = ? AND okres = ? AND rodzaj = ? AND data_decyzji = ?",
+            (zobowiazanie, okres, rodzaj, data_dok.isoformat()),
+        ).fetchone()
+        if istniejaca is not None:
+            raise NieprawidloweDaneError(
+                f"Ta decyzja jest już wpisana (nr {istniejaca[0]}): ten sam obowiązek, okres, rodzaj i data "
+                f"decyzji. Program nie wpisuje jej drugi raz. Jeśli wpis jest błędny, usuń go poleceniem "
+                f"`podatki decyzja usun --id {istniejaca[0]}`.",
+                kod="decyzja.duplikat",
+            )
         cur = conn.execute(
             "INSERT INTO decyzja_organu (zobowiazanie, okres, rodzaj, podstawa, data_decyzji, "
             "doreczono, kwota, oplata_prolongacyjna, uwagi) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
