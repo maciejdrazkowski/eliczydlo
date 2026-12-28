@@ -19,7 +19,7 @@ from eliczydlo.core.kwoty import kwota_groszy, parsuj_kwote
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import estonski as podatki_estonski
 from eliczydlo.web import formaty, operacje
-from eliczydlo.web.akcje import Wynik, plik_po_operacji, uruchom
+from eliczydlo.web.akcje import Wynik, plik_po_operacji, potwierdz, uruchom
 from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, rok_domyslny_ekranu, strona_ekranu
 
 router = APIRouter()
@@ -57,9 +57,20 @@ def estonski(request: Request, rok: str = "") -> Response:
         zestawienie = polecenia.zestawienie_estonski(
             kon.cfg, kon.conn, rok=rok_wybrany, kontekst=kon.kontekst("strona: zestawienie estoński CIT")
         )
+        # Pole „od” idzie za ostatnim zapisanym okresem roku, żeby jego odpowiedzi wróciły na stronę; gdy nic nie
+        # zapisano, to 1 stycznia. Bez zapisu odpowiedź to „nie”.
+        ostatni = polecenia.ostatni_okres_oswiadczen_estonski(
+            kon.cfg, kon.conn, rok=rok_wybrany, kontekst=kon.kontekst("strona: estoński, okres odpowiedzi")
+        )
+        okres_od = ostatni or date(rok_wybrany, 1, 1)
+        odpowiedzi = polecenia.oswiadczenia_estonski(
+            kon.cfg, kon.conn, okres_od=okres_od, kontekst=kon.kontekst("strona: estoński, odpowiedzi")
+        )
         widok = {
             "rok": rok_wybrany,
+            "od": okres_od.isoformat(),
             "warunki": [(o.kod, o.tekst, o.podstawa) for o in podatki_estonski.OSWIADCZENIA],
+            "odpowiedzi": odpowiedzi,
             "statusy": list(podatki_estonski.ETYKIETY_STATUSU.items()),
             "rodzaje": list(podatki_estonski.ETYKIETY_RODZAJU.items()),
             "zawiadomienia": [
@@ -134,9 +145,12 @@ def zawiadomienie(
     data_zlozenia: str = Form(""),
     stawka: str = Form(""),
     zaliczki: str = Form(""),
+    potwierdzenie: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> Wynik:
         okres_od = _data(od, "od")
+        # ZAW-RD to fakt już złożony w urzędzie, a wpisu nie da się cofnąć: zapis idzie dopiero po frazie z okresem.
+        potwierdz(potwierdzenie, f"ZAPISZ ZŁOŻONE ZAW-RD OD {okres_od.isoformat()}")
         zaw = polecenia.zloz_zawiadomienie_estonski(
             kon.cfg, kon.conn, kontekst=kon.kontekst("strona: estoński, ZAW-RD"),
             okres_od=okres_od, data_zlozenia=_data(data_zlozenia, "data złożenia"),

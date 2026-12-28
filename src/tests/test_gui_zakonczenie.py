@@ -25,6 +25,7 @@ from eliczydlo.core import config as core_config  # noqa: E402
 from eliczydlo.core import db  # noqa: E402
 from eliczydlo.core.config import Konfiguracja  # noqa: E402
 from eliczydlo.gui import okno_glowne as okno_glowne_modul  # noqa: E402
+from eliczydlo.gui import polecenia  # noqa: E402
 from eliczydlo.gui.okno_glowne import OknoGlowne  # noqa: E402
 from eliczydlo.gui.stan_aplikacji import StanAplikacji  # noqa: E402
 from eliczydlo.gui import zakonczenie_dzialalnosci as ekran_zakonczenia  # noqa: E402
@@ -357,6 +358,73 @@ def test_okno_wczytuje_zakonczenie_na_remanentach_bez_recznego_odswiez(
         watek.wait()
 
 
+def test_pytanie_o_spis_podaje_wartosc_i_vat_i_bez_zgody_nic_nie_zleca(
+    qtbot, tmp_path, pomost_zadan, uruchom_watek, monkeypatch
+):
+    """Pytanie przed nieodwracalnym spisem podaje wartość i VAT policzone przez usługę, nie samą liczbę pozycji.
+    Ręcznie: jedna pozycja „Towar:1:szt:4000:23:oba”, czyli 1 szt × 4000 zł; zbiór „oba” wchodzi do remanentu, więc
+    wartość 4000,00 zł, a VAT 4000 × 23 % = 920,00 zł. Odpowiedź Nie zostawia spis bez zlecenia do usługi.
+    MUTACJA: w `_zapisz_spis` usuń wywołanie `sumy_spisu_zakonczenia` — test czerwienieje."""
+    cfg, watek = uruchom_watek(tmp_path, z_zakonczeniem=True)
+    conn = db.polacz(tmp_path / "test.db")
+    try:
+        kpir_model.zapisz_remanent_poczatkowy(conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0"))
+    finally:
+        conn.close()
+
+    ekran = _zbuduj_ekran(qtbot, cfg, watek)
+    _czekaj_na_stan(qtbot, pomost_zadan, ekran)
+
+    tresci: list[str] = []
+    zlecone: list[tuple] = []
+    monkeypatch.setattr(ekran_zakonczenia._DialogSpisu, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(ekran_zakonczenia._DialogSpisu, "wiersze", lambda self: ("Towar:1:szt:4000:23:oba",))
+    monkeypatch.setattr(ekran_zakonczenia._DialogSpisu, "spis_pusty", lambda self: False)
+    monkeypatch.setattr(polecenia, "zapisz_spis_zakonczenia", lambda *a, **k: zlecone.append(a))
+
+    def _pytaj(_rodzic, _tytul, tresc, *_a, **_k):
+        tresci.append(tresc)
+        return QMessageBox.StandardButton.No
+
+    monkeypatch.setattr(QMessageBox, "question", _pytaj)
+    ekran._zakonczenie._zapisz_spis()
+
+    assert len(tresci) == 1
+    assert "4000,00" in tresci[0] and "920,00" in tresci[0]
+    assert zlecone == []
+
+
+def test_pusty_spis_bez_zgody_odmawia_przed_pytaniem(qtbot, tmp_path, pomost_zadan, uruchom_watek, monkeypatch):
+    """Brak pozycji bez zgody na spis pusty to odmowa usługi przed pytaniem: okno nie pyta i nic nie zleca.
+    Tak samo odpowiada podgląd na stronie, więc okno i strona mają jedną regułę.
+    MUTACJA: usuń sprawdzenie `bool(wiersze) == spis_pusty` z `sumy_spisu` — pytanie pada, test czerwienieje."""
+    cfg, watek = uruchom_watek(tmp_path, z_zakonczeniem=True)
+    conn = db.polacz(tmp_path / "test.db")
+    try:
+        kpir_model.zapisz_remanent_poczatkowy(conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0"))
+    finally:
+        conn.close()
+
+    ekran = _zbuduj_ekran(qtbot, cfg, watek)
+    _czekaj_na_stan(qtbot, pomost_zadan, ekran)
+
+    odmowy: list[BaseException] = []
+    pytania: list[str] = []
+    zlecone: list[tuple] = []
+    monkeypatch.setattr(ekran_zakonczenia._DialogSpisu, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(ekran_zakonczenia._DialogSpisu, "wiersze", lambda self: ())
+    monkeypatch.setattr(ekran_zakonczenia._DialogSpisu, "spis_pusty", lambda self: False)
+    monkeypatch.setattr(polecenia, "zapisz_spis_zakonczenia", lambda *a, **k: zlecone.append(a))
+    monkeypatch.setattr(ekran_zakonczenia, "pokaz_blad_domenowy", lambda rodzic, wyjatek: odmowy.append(wyjatek))
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: pytania.append(a[2]) or QMessageBox.StandardButton.No)
+    ekran._zakonczenie._zapisz_spis()
+
+    assert len(odmowy) == 1
+    assert getattr(odmowy[0], "kod", "") == "zakonczenie.spis_bez_pozycji_ani_zgody"
+    assert pytania == []
+    assert zlecone == []
+
+
 def test_odmowa_spisu_przywraca_wpisane_pozycje_w_dialogu(
     qtbot, tmp_path, pomost_zadan, uruchom_watek, monkeypatch
 ):
@@ -386,11 +454,13 @@ def test_odmowa_spisu_przywraca_wpisane_pozycje_w_dialogu(
     )
     monkeypatch.setattr(ekran_zakonczenia._DialogSpisu, "spis_pusty", lambda self: False)
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    zlecone: list[tuple] = []
+    monkeypatch.setattr(polecenia, "zapisz_spis_zakonczenia", lambda *a, **k: zlecone.append(a))
 
-    with pomost_zadan.czekaj_na_blad(qtbot, ekran_zakonczenia._POL_ZAPISZ_SPIS):
-        ekran._zakonczenie._zapisz_spis()
-    qtbot.waitUntil(lambda: bool(odmowy), timeout=5000)
+    # Odmowa przychodzi od razu, przed pytaniem: nic nie jest zlecone do wątku bazy, więc nie ma na co czekać.
+    ekran._zakonczenie._zapisz_spis()
     assert "spis_nieliczbowa" in getattr(odmowy[0], "kod", "")
+    assert zlecone == []
 
     # Zapamiętane wiersze po odmowie: kolejny dialog startuje z tekstem z pierwszej próby.
     assert ekran._zakonczenie._spis_w_toku == ((wpisane,), False)

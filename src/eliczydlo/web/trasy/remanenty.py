@@ -87,6 +87,25 @@ _FRAZA_PRZEKSZTALCENIA = "ZAPISZ WPIS PRZEKSZTAŁCENIA"
 _FRAZA_SPISU_PRZEKSZTALCENIA = "ZAPISZ SPIS PRZEKSZTAŁCENIA"
 _FRAZA_KOREKTY_PRZEKSZTALCENIA = "KORYGUJ WPIS PRZEKSZTAŁCENIA"
 _WIERSZE_MAKS = 50
+#: Spis z natury: krok 1 (podgląd, bez zapisu) i krok 2 (zapis trasą poniżej, z frazą). Podgląd liczy sumy usługą.
+_SPISY_NATURY = {
+    "zakonczenie": {
+        "naglowek": "Spis z natury na dzień zakończenia",
+        "akcja": "/remanenty/zakonczenie/spis",
+        "fraza": _FRAZA_SPISU_ZAKONCZENIA,
+        "przycisk": "Zapisz spis z natury na dzień zakończenia",
+    },
+    "przeksztalcenie": {
+        "naglowek": "Spis z natury na dzień wpisu przekształcenia",
+        "akcja": "/remanenty/przeksztalcenie/spis",
+        "fraza": _FRAZA_SPISU_PRZEKSZTALCENIA,
+        "przycisk": "Zapisz spis z natury na dzień wpisu",
+    },
+}
+_KOLUMNY_SPISU = (
+    Kolumna("lp", "Lp", liczba=True),
+    Kolumna("wiersz", "Pozycja, jak wpisano"),
+)
 
 
 def _puste_wiersze(ile: int) -> list[dict[str, str]]:
@@ -141,9 +160,7 @@ def _widok_zakonczenia(kon: KontekstEkranu, kontekst: Any, wyplacone_wspolnikom:
             for w in wykaz
         ],
         "token_zakonczenia": operacje.nowy_token(),
-        "token_spisu": operacje.nowy_token(),
         "fraza_zakonczenia": _FRAZA_ZAKONCZENIA,
-        "fraza_spisu": _FRAZA_SPISU_ZAKONCZENIA,
     }
 
 
@@ -175,9 +192,7 @@ def _widok_przeksztalcenia(kon: KontekstEkranu, kontekst: Any) -> dict[str, Any]
             for w in wykaz
         ],
         "token_przeksztalcenia": operacje.nowy_token(),
-        "token_spisu": operacje.nowy_token(),
         "fraza_przeksztalcenia": _FRAZA_PRZEKSZTALCENIA,
-        "fraza_spisu": _FRAZA_SPISU_PRZEKSZTALCENIA,
         "token_korekty": operacje.nowy_token(),
         "fraza_korekty": _FRAZA_KOREKTY_PRZEKSZTALCENIA,
     }
@@ -675,6 +690,49 @@ def przeksztalcenie_spis(
         return _strona(
             request, kon, "remanenty/strona.html", _widok(kon, kon.rok_biezacy, wynik=opis, wpisane_spisy=wpisany), status=kod
         )
+
+
+def _podglad_spisu(request: Request, rodzaj: str, pozycje: str, spis_pusty: str) -> Response:
+    """Krok 1 spisu z natury: wartość i VAT liczy usługa (`sumy_spisu_zakonczenia`), a pozycje idą tak, jak wpisano.
+    Niczego nie zapisuje. Odmowa pozycji wraca do formularza z wpisanym tekstem, ze statusem 400."""
+    spis = _SPISY_NATURY[rodzaj]
+    wiersze = tuple(linia.strip() for linia in pozycje.splitlines() if linia.strip())
+    with otworz(request, EKRAN) as kon:
+        try:
+            wartosc, podatek_vat = polecenia.sumy_spisu_zakonczenia(wiersze, spis_pusty=bool(spis_pusty))
+        except NieprawidloweDaneError as blad:
+            wynik = {"rodzaj": "blad", "tytul": spis["naglowek"], "tekst": str(blad), "powtorka": ""}
+            widok = _widok(
+                kon, kon.rok_biezacy, wynik=wynik,
+                wpisane_spisy={rodzaj: {"pozycje": pozycje, "spis_pusty": bool(spis_pusty)}},
+            )
+            return _strona(request, kon, "remanenty/strona.html", widok, status=400)
+        kontekst: dict[str, Any] = {
+            "naglowek": spis["naglowek"],
+            "akcja": spis["akcja"],
+            "fraza": spis["fraza"],
+            "przycisk": spis["przycisk"],
+            "kolumny": _KOLUMNY_SPISU,
+            "pozycje": [{"lp": str(nr), "wiersz": w} for nr, w in enumerate(wiersze, start=1)],
+            "pozycje_tekst": "\n".join(wiersze),
+            "spis_pusty": bool(spis_pusty),
+            "wartosc": kwota(wartosc),
+            "vat": kwota(podatek_vat),
+            "token": operacje.nowy_token(),
+        }
+        return _strona(request, kon, "remanenty/podglad_spisu.html", kontekst)
+
+
+@router.post("/remanenty/zakonczenie/spis/podglad")
+def zakonczenie_spis_podglad(request: Request, pozycje: str = Form(""), spis_pusty: str = Form("")) -> Response:
+    """Krok 1 spisu z natury na dzień zakończenia: pozycje i obie sumy z usługi, bez zapisu."""
+    return _podglad_spisu(request, "zakonczenie", pozycje, spis_pusty)
+
+
+@router.post("/remanenty/przeksztalcenie/spis/podglad")
+def przeksztalcenie_spis_podglad(request: Request, pozycje: str = Form(""), spis_pusty: str = Form("")) -> Response:
+    """Krok 1 spisu z natury na dzień wpisu przekształcenia: pozycje i obie sumy z usługi, bez zapisu."""
+    return _podglad_spisu(request, "przeksztalcenie", pozycje, spis_pusty)
 
 
 @router.post("/remanenty/zakonczenie/spis")

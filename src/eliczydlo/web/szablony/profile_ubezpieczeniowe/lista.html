@@ -84,7 +84,7 @@
       {{ pole("podstawa_deklarowana", "Podstawa deklarowana (składek społecznych)", podpowiedz="np. 4 806,00; puste = brak deklaracji") }}
       {{ zaznaczane("zakres_skladek", "Zakres składek", skladki) }}
       {{ wybor("podstawa_zdrowotnej", "Podstawa składki zdrowotnej", podstawy, pusta="wybierz") }}
-      {{ pole("obowiazuje_od", "Obowiązuje od", dzisiaj, typ="date", prefiks="okres-") }}
+      {{ pole("obowiazuje_od", "Obowiązuje od", typ="date", prefiks="okres-") }}
       {{ bez_konca("okres-") }}
     {% endcall %}
   </details>
@@ -153,7 +153,7 @@
       {{ wybor("okres_id", "Okres ubezpieczenia", okresy_do_ulg, pusta="wybierz") }}
       {{ wybor("rodzaj", "Rodzaj", rodzaje_ulg, pusta="wybierz") }}
       {{ wybor("byly_pracodawca", "Na rzecz byłego pracodawcy (ulga na start i preferencyjne składki)", odpowiedzi_pracodawca, wymagane=False, pusta="wybierz") }}
-      {{ pole("obowiazuje_od", "Obowiązuje od", dzisiaj, typ="date", prefiks="ulga-") }}
+      {{ pole("obowiazuje_od", "Obowiązuje od", typ="date", prefiks="ulga-") }}
       {{ bez_konca("ulga-") }}
       {{ pole("podstawa_prawna", "Podstawa prawna", podpowiedz="np. art. 18 ust. 1 ustawy — Prawo przedsiębiorców") }}
     {% endcall %}

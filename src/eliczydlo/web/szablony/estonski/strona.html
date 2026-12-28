@@ -14,10 +14,10 @@
 <section aria-labelledby="naglowek-warunki">
   <div class="karta-naglowek"><h2 id="naglowek-warunki">1. Warunki wejścia w ryczałt</h2></div>
   {% call formularz("/estonski/oswiadczenia", "wynik-estonski-oswiadczenia", tokeny.oswiadczenia, "Zapisz odpowiedzi") %}
-    {{ pole("od", "Początek pierwszego roku w ryczałcie (RRRR-MM-DD)", rok ~ "-01-01", podpowiedz="2027-01-01", prefiks="oswiadczenia-") }}
+    {{ pole("od", "Początek pierwszego roku w ryczałcie (RRRR-MM-DD)", od, podpowiedz="2027-01-01", prefiks="oswiadczenia-") }}
     <p>Zaznacz warunki spełnione. Niezaznaczony warunek to odpowiedź „nie” i blokuje zawiadomienie.</p>
     {% for kod, tekst, podstawa in warunki %}
-    <p class="pole"><label><input type="checkbox" name="{{ kod }}" value="tak"> {{ tekst }} <small>({{ podstawa }})</small></label></p>
+    <p class="pole"><label><input type="checkbox" name="{{ kod }}" value="tak"{% if odpowiedzi.get(kod) %} checked{% endif %}> {{ tekst }} <small>({{ podstawa }})</small></label></p>
     {% endfor %}
   {% endcall %}
 </section>
@@ -37,7 +37,8 @@
       {% endfor %}
     </select></p>
   {% endcall %}
-  {% call formularz("/estonski/zawiadomienie", "wynik-estonski-zawiadomienie", tokeny.zawiadomienie, "Złóż zawiadomienie") %}
+  {% call formularz("/estonski/zawiadomienie", "wynik-estonski-zawiadomienie", tokeny.zawiadomienie, "Zapisz złożone ZAW-RD") %}
+    <p>Program nie wysyła ZAW-RD do urzędu. Zapisuje tylko, że zawiadomienie już złożono, i tego wpisu nie da się cofnąć.</p>
     {{ pole("od", "Początek roku w ryczałcie (RRRR-MM-DD)", rok ~ "-01-01", prefiks="zawiadomienie-") }}
     {{ pole("data_zlozenia", "Data złożenia ZAW-RD (RRRR-MM-DD)", "", podpowiedz="do końca pierwszego miesiąca roku", prefiks="zawiadomienie-") }}
     <p class="pole"><label for="stawka">Status stawki</label>
@@ -53,6 +54,8 @@
       <option value="miesieczna">zaliczki miesięczne</option>
       <option value="kwartalna">zaliczki kwartalne</option>
     </select></p>
+    <label for="zawiadomienie-potwierdzenie">Potwierdzenie: wpisz dokładnie napis <code>ZAPISZ ZŁOŻONE ZAW-RD OD RRRR-MM-DD</code> z datą z pola „Początek roku” wyżej</label>
+    <input type="text" id="zawiadomienie-potwierdzenie" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
   {% endcall %}
 </section>
 <section aria-labelledby="naglowek-podstawa">

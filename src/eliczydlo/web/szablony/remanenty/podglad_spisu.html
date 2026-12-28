@@ -1,0 +1,26 @@
+{% extends "baza.html" %}
+{% from "wspolne/makra.html" import tabela %}
+{% block tytul %}Sprawdź spis z natury{% endblock %}
+{% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
+{% block naglowek_tytul %}{{ naglowek }} — sprawdź przed zapisem{% endblock %}
+{% block akcje %}<a class="przycisk" href="/remanenty"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-lewo"/></svg>Wróć bez zapisu</a>{% endblock %}
+{% block tresc %}
+<section aria-labelledby="naglowek-pozycje">
+  <div class="karta-naglowek"><h2 id="naglowek-pozycje">Pozycje spisu</h2></div>
+  {{ tabela(kolumny, pozycje, "Spis bez towarów: wartość zero.", "pozycje-spisu") }}
+  <p>Wartość do remanentu: {{ wartosc }} zł. Podatek należny VAT z tego spisu: {{ vat }} zł.</p>
+</section>
+<section aria-labelledby="naglowek-zapis">
+  <div class="karta-naglowek"><h2 id="naglowek-zapis">Zapis</h2></div>
+  <form method="post" action="{{ akcja }}" class="spis-zapis nieodwracalne">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token }}">
+    <textarea name="pozycje" hidden>{{ pozycje_tekst }}</textarea>
+    {% if spis_pusty %}<input type="hidden" name="spis_pusty" value="tak">{% endif %}
+    <p class="przytlumiony"><strong>Zapis spisu jest NIEODWRACALNY.</strong> Program nie ma funkcji cofającej zapisany spis. Jeśli pozycje albo sumy są złe, wróć bez zapisu i popraw formularz.</p>
+    <p class="pole"><label for="potwierdzenie-spisu">Aby potwierdzić, wpisz: <code>{{ fraza }}</code></label>
+    <input type="text" id="potwierdzenie-spisu" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false"></p>
+    <button type="submit" class="nieodwracalny">{{ przycisk }}</button>
+  </form>
+</section>
+{% endblock %}

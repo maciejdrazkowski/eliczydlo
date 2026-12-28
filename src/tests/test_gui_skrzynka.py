@@ -1490,6 +1490,7 @@ def test_otwarcie_likwidacji_bez_potwierdzenia_nic_nie_wola(qtbot, monkeypatch, 
     zajęty. `_zajety` ustawia się SYNCHRONICZNIE przed zleceniem do wątku bazy, więc asercja zaraz po kliku
     łapie usunięcie warunku odpowiedzi (bez niego `_zajety` jest True od razu). Liczymy też pytanie: jedno,
     z tytułem „Otwarcie likwidacji”."""
+    from PySide6.QtCore import QDate
     from PySide6.QtWidgets import QMessageBox
 
     cfg, watek, _ = watek_gotowy
@@ -1503,12 +1504,72 @@ def test_otwarcie_likwidacji_bez_potwierdzenia_nic_nie_wola(qtbot, monkeypatch, 
     monkeypatch.setattr(polecenia, "otworz_likwidacje", lambda *_a, **_k: wywolania.append(1))
     monkeypatch.setattr(QMessageBox, "question", pytaj)
     ekran = _ekran(qtbot, cfg, watek)
+    ekran._likwidacja_data.setDate(QDate(2026, 10, 1))
     qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
     ekran._przycisk_likwidacja.click()
 
     assert len(pytania) == 1
     assert pytania[0][1] == "Otwarcie likwidacji"
     assert not ekran._zajety
+    assert wywolania == []
+
+
+def test_otwarcie_likwidacji_bez_daty_to_ostrzezenie_bez_pytania(qtbot, monkeypatch, watek_gotowy):
+    """Dzień otwarcia startuje pusty. Klik bez daty to jedno ostrzeżenie: bez pytania i bez usługi.
+    MUTACJA: przywróć `QDate.currentDate()` w `_zbuduj_likwidacje` — test czerwienieje."""
+    from PySide6.QtWidgets import QMessageBox
+
+    cfg, watek, _ = watek_gotowy
+    wywolania: list[object] = []
+    pytania: list[tuple[object, ...]] = []
+    ostrzezenia: list[str] = []
+
+    def pytaj(*argumenty: object, **_k: object) -> QMessageBox.StandardButton:
+        pytania.append(argumenty)
+        return QMessageBox.StandardButton.Yes
+
+    monkeypatch.setattr(polecenia, "otworz_likwidacje", lambda *_a, **_k: wywolania.append(1))
+    monkeypatch.setattr(QMessageBox, "question", pytaj)
+    monkeypatch.setattr(QMessageBox, "warning", lambda _rodzic, _tytul, tekst, *_a, **_k: ostrzezenia.append(tekst))
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran._likwidacja_podstawa.setText("uchwała 1/2026")
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+    assert ekran._likwidacja_data.wartosc() is None
+
+    ekran._przycisk_likwidacja.click()
+
+    assert len(ostrzezenia) == 1
+    assert "Wybierz dzień otwarcia" in ostrzezenia[0]
+    assert pytania == []
+    assert wywolania == []
+    assert not ekran._zajety
+
+
+def test_otwarcie_likwidacji_z_data_pyta_z_domyslnym_nie(qtbot, monkeypatch, watek_gotowy):
+    """Z datą pytanie dostaje domyślny przycisk „Nie”, więc Enter nie otwiera likwidacji. Odpowiedź Nie nie wola usługi.
+    MUTACJA: usuń `defaultButton=No` z pytania w `_otworz_likwidacje` — test czerwienieje."""
+    from PySide6.QtCore import QDate
+    from PySide6.QtWidgets import QMessageBox
+
+    cfg, watek, _ = watek_gotowy
+    wywolania: list[object] = []
+    pytania: list[tuple[object, ...]] = []
+
+    def pytaj(*argumenty: object, **_k: object) -> QMessageBox.StandardButton:
+        pytania.append(argumenty)
+        return QMessageBox.StandardButton.No
+
+    monkeypatch.setattr(polecenia, "otworz_likwidacje", lambda *_a, **_k: wywolania.append(1))
+    monkeypatch.setattr(QMessageBox, "question", pytaj)
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran._likwidacja_data.setDate(QDate(2026, 10, 1))
+    ekran._likwidacja_podstawa.setText("uchwała 2/2026")
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+
+    ekran._przycisk_likwidacja.click()
+
+    assert len(pytania) == 1
+    assert pytania[0][4] == QMessageBox.StandardButton.No
     assert wywolania == []
 
 
