@@ -96,13 +96,22 @@ from typing import Literal
 from eliczydlo.bank.dopasowanie import waluta_wyciagu
 from eliczydlo.bank.salda import RozjazdSalda
 from eliczydlo.bank.przelew_mpp import kwoty_pln_zakupu, obowiazek_mpp
-from eliczydlo.bledy import BankError, KonfiguracjaError, KpirError, KsiegiError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.bledy import (
+    BankError,
+    KonfiguracjaError,
+    KpirError,
+    KsiegiError,
+    NieprawidloweDaneError,
+    PodatkiError,
+    VatJpkError,
+)
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury.odtworz import ZakupXmlError
 from eliczydlo.core import odczyt
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.kontrahenci.bialalista import ZDANIE_SKUTKU_SPOZA_WYKAZU
+from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
@@ -3759,7 +3768,27 @@ def _naprawa_braku_kwoty_pln(
         if blad.__cause__.kod == "ksiegi.korekta_waluta_inna_waluta":
             return "Korekta i jej faktura pierwotna mają różne waluty, więc program nie przeliczy korekty tą fakturą. Sprawdź, czy korekta wskazuje właściwą fakturę."
         return _zdanie_braku_oryginalu(conn, faktura_id)
+    if (
+        isinstance(blad.__cause__, VatJpkError)
+        and blad.__cause__.kod == "rejestr_vat.kurs_vat_brak"
+        and conn is not None
+        and faktura_id is not None
+    ):
+        oryginal = rv_model.oryginal_korekty_waluty(conn, faktura_id)
+        if oryginal is not None:
+            return _zdanie_kursu_oryginalu(conn, oryginal)
     return "Uzupełnij kurs tej faktury; wtedy program policzy próg i sankcję w złotych."
+
+
+def _zdanie_kursu_oryginalu(conn: sqlite3.Connection, oryginal_id: int) -> str:
+    """Porada przy braku kursu VAT faktury pierwotnej korekty w walucie: uzupełnić trzeba kurs oryginału, bo VAT korekty
+    przelicza się po kursie tej faktury (art. 31a ustawy o VAT), a kurs samej korekty nic nie zmienia."""
+    numer = conn.execute("SELECT numer_faktury FROM faktura_zakupu WHERE id = ?", (oryginal_id,)).fetchone()[0]
+    return (
+        f"Uzupełnij kurs faktury pierwotnej {numer} (id {oryginal_id}): "
+        f"python -m eliczydlo kurs uzupelnij --faktura {oryginal_id} --z-nbp. "
+        "Kurs tej korekty nie wystarczy."
+    )
 
 
 def _zdanie_braku_oryginalu(conn: sqlite3.Connection | None, faktura_id: int | None) -> str:
