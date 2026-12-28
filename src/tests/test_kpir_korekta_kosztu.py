@@ -1619,8 +1619,8 @@ def test_korekta_eur_oryginal_spoza_programu_ksieguje_po_kursie_wpisanym_przez_c
 
 
 def test_kurs_oryginalu_drugi_wpis_zastepuje_pierwszy_i_odrzuca_zle_wartosci(conn_uslugi, cfg, kontekst, tmp_path):
-    """Kurs zero albo ujemny, pusta tabela i drugi zapis tego samego kursu to odmowa `kurs.oryginal_korekty` bez zmiany.
-    Pierwszy poprawny zapis zostaje, bo program nie nadpisuje kursu już zapisanego."""
+    """Kurs zero albo ujemny i pusta tabela to odmowa `kurs.oryginal_korekty` bez zmiany. Dopóki korekta nie jest
+    zaksięgowana, kolejny poprawny wpis zastępuje poprzedni, a poprzednia wartość idzie do dziennika w `dane_przed`."""
     _remanenty(conn_uslugi)
     korekta = _korekta_eur_spoza_programu(conn_uslugi)
 
