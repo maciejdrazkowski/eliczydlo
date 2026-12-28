@@ -598,22 +598,15 @@ def stan_polecenia(wpisy: list[dict[str, Any]], *, proces_zyje: bool) -> str:
 def _op_stan(wyjscie: _Wyjscie, zadanie: dict[str, Any], cfg_glowny: Konfiguracja) -> None:
     cfg = _cfg_podmiotu(cfg_glowny, zadanie)
     command_id = _command_id(zadanie)
-    # Blokadę sprawdza się przed odczytem wpisów: proces zwalnia blokadę dopiero po zapisaniu zakończenia, więc
-    # wolna blokada oznacza, że zakończenie, jeśli było, już jest w dzienniku.
-    proces_zyje = not _blokada_wolna(cfg, command_id)
-    conn = _otworz_do_odczytu(cfg.sciezka("baza_danych"))
-    try:
-        wiersze = conn.execute(
-            "SELECT id, ts, operacja, encja, encja_id, source, reason FROM dziennik_zdarzen "
-            "WHERE command_id = ? ORDER BY id",
-            (command_id,),
-        ).fetchall()
-    finally:
-        conn.close()
-    wpisy = [
-        dict(zip(("id", "ts", "operacja", "encja", "encja_id", "source", "reason"), tuple(w), strict=True))
-        for w in wiersze
-    ]
+    # Kolejność jest wiążąca: najpierw wpisy, potem blokada. Proces zwalnia blokadę dopiero po zapisaniu zakończenia,
+    # więc gdy blokada jest wolna, zakończenie (jeśli było) jest już w dzienniku. Gdy blokada jest wolna, wpisy czytamy
+    # drugi raz i dopiero z nich orzekamy: rezerwacja, która pojawiła się między krokami, dostaje właściwy stan.
+    wpisy = _wpisy_polecenia(cfg, command_id)
+    if _blokada_wolna(cfg, command_id):
+        wpisy = _wpisy_polecenia(cfg, command_id)
+        proces_zyje = False
+    else:
+        proces_zyje = True
     wyjscie.naglowek(
         {
             "ok": True,
@@ -623,6 +616,22 @@ def _op_stan(wyjscie: _Wyjscie, zadanie: dict[str, Any], cfg_glowny: Konfiguracj
             "wpisy": wpisy,
         }
     )
+
+
+def _wpisy_polecenia(cfg: Konfiguracja, command_id: str) -> list[dict[str, Any]]:
+    conn = _otworz_do_odczytu(cfg.sciezka("baza_danych"))
+    try:
+        wiersze = conn.execute(
+            "SELECT id, ts, operacja, encja, encja_id, source, reason FROM dziennik_zdarzen "
+            "WHERE command_id = ? ORDER BY id",
+            (command_id,),
+        ).fetchall()
+    finally:
+        conn.close()
+    return [
+        dict(zip(("id", "ts", "operacja", "encja", "encja_id", "source", "reason"), tuple(w), strict=True))
+        for w in wiersze
+    ]
 
 
 def _zawiera_sciezke(wartosc: Any) -> bool:
