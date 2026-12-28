@@ -36,7 +36,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
-from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy, potwierdz_nieodwracalne
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.powloka import (
     Karta,
@@ -572,6 +572,8 @@ class EkranRyczalt(QWidget):
         self._stan = stan
         self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, self._podmiot_zmieniony)
         self._rok = stan.rok_podatkowy
+        #: Wpisy z ostatniej listy ewidencji, po numerze. Korekta bierze wpis stąd, a nie z przepisanego numeru.
+        self._wpisy: dict[int, PrzychodRyczaltu] = {}
 
         self._naglowek = naglowek_ekranu("Podatki — Ryczałt od przychodów ewidencjonowanych")
         self._zaslona = NakladkaZajetosci(self)
@@ -675,6 +677,7 @@ class EkranRyczalt(QWidget):
     def odswiez(self) -> None:
         """Wołane przez `OknoGlowne._odswiez_dane` po starcie i po zmianie roku w nagłówku."""
         self._rok = self._stan.rok_podatkowy
+        self._wpisy = {}
         if self.tytul_karty is not None:
             self.tytul_karty.setText(f"Ewidencja {self._rok}")
         self._ustaw_zajety(True)
@@ -682,11 +685,13 @@ class EkranRyczalt(QWidget):
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         self._zaslona.ukryj()
+        self._wpisy = {}
         self._tabela.setRowCount(0)
         self._suma.clear()
         self.odswiez()
 
     def _pokaz_dane(self, ewidencja: EwidencjaRyczaltu) -> None:
+        self._wpisy = {w.id: w for w in ewidencja.wiersze}
         self._tabela.setRowCount(len(ewidencja.wiersze))
         for i, w in enumerate(ewidencja.wiersze):
             kolumny = (
@@ -838,9 +843,29 @@ class EkranRyczalt(QWidget):
         except ValueError:
             QMessageBox.warning(self, "Skoryguj wpis", "Nr wpisu musi być liczbą z kolumny „Nr”.")
             return
+        wpis = self._wpisy.get(nr)
+        if wpis is None:
+            QMessageBox.warning(
+                self,
+                "Skoryguj wpis",
+                f"Nr {nr} nie ma w ewidencji {self._rok} r. wyświetlonej na tym ekranie. Wybierz numer z kolumny „Nr”.",
+            )
+            return
         data_uzyskania = dialog.data()
         if data_uzyskania is None:
             QMessageBox.warning(self, "Skoryguj wpis", "Podaj datę uzyskania korekty w formacie RRRR-MM-DD.")
+            return
+        # Korekta zostaje w dzienniku, więc pytanie pokazuje, którego wpisu dotyczy, zanim cokolwiek pójdzie do usługi.
+        if not potwierdz_nieodwracalne(
+            self,
+            f"Skorygować wpis nr {nr}?",
+            podtytul="Korekta to nowy wiersz z kwotą ujemną. Wpis pierwotny zostaje bez zmian i nie da się go cofnąć.",
+            skutki=(
+                f"Wpis nr {nr}: data uzyskania {wpis.data_uzyskania.isoformat()}, dowód {wpis.numer_dowodu}, "
+                f"kwota {formatuj_kwote(wpis.kwota)} zł, stawka {wpis.stawka_procent} %. "
+                f"Korekta na kwotę {dialog.kwota()} zł zapisze się ze znakiem minus."
+            ),
+        ):
             return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
