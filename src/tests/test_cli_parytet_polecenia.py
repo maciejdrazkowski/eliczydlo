@@ -370,3 +370,23 @@ def test_potwierdzenie_z_cli_i_z_polecenia_zapisuje_ten_sam_slad(
     assert potwierdzenia_cli == [_ID_ROZPORZADZENIA_2027]
     assert len(wpisy_cli) == 1
     assert _slad_kalendarza(klient) == (potwierdzenia_cli, wpisy_cli)
+
+
+def test_potwierdz_brak_wyplat_nie_obiecuje_zlozenia_dra(repo, capsys, monkeypatch):
+    """Po potwierdzeniu braku wypłat wydruk mówi o pliku DRA i ePłatniku, a nie o tym, że program
+    sam złoży DRA. Usługę potwierdzenia podmieniam na atrapę: test sprawdza tekst polecenia, a nie
+    cały układ umowy i listy potrzebny do DRA. Przed poprawką wydruk zawierał „złoży DRA”."""
+    from eliczydlo.uslugi import zus as uslugi_zus
+
+    wywolania: list[str] = []
+    monkeypatch.setattr(
+        uslugi_zus,
+        "potwierdz_brak_wyplat",
+        lambda cfg, conn, okres, *, kontekst: wywolania.append(okres),
+    )
+
+    assert _uruchom(repo, "zus", "potwierdz-brak-wyplat", "--okres", "2026-12") == 0
+    assert wywolania == ["2026-12"]
+    wyjscie = capsys.readouterr().out
+    assert "ePłatnik" in wyjscie
+    assert "złoży DRA" not in wyjscie
