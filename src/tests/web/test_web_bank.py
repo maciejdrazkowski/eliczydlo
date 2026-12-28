@@ -354,6 +354,8 @@ def test_rozstrzygniecie_z_ostrzezeniem_zostaje_na_ekranie_z_odsylaczem(klient, 
             "pozycja_id": str(pozycja_id),
             "wybor": "zakup",
             "faktura_id": str(faktura_id),
+            # Faktura ponad progiem MPP bez czytelnego XML: program pyta o MPP, zamiast zgadywać (odpowiedź „nie”).
+            "mpp": "nie",
         },
         headers={"HX-Current-URL": _ADRES_BANKU},
     )

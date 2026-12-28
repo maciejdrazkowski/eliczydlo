@@ -119,7 +119,6 @@ from eliczydlo import __version__
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core import zegar
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.transakcja import po_wycofaniu
 from eliczydlo.core.kwoty import (
     formatuj_kwote,
     formatuj_procent,
@@ -7005,7 +7004,6 @@ def rozdziel_wplate(
         cfg,
         conn,
         pozycja_id,
-        pozycja_id,
         przydzialy=[(faktura_id, parsuj_kwote(kwota)) for faktura_id, kwota in przydzialy],
         kontekst=kontekst,
         zgoda_na_nadplate=zgoda_na_nadplate,
@@ -7172,18 +7170,10 @@ def importuj_mt940_z_bajtow(
     zostaje wyciąg, którego nie ma w bazie."""
     sciezka = _zapisz_kopie_wyciagu(cfg, nazwa_pliku, tresc)
     try:
-        wynik = importuj_mt940_wyciagu(cfg, conn, sciezka, kontekst=kontekst)
+        return importuj_mt940_wyciagu(cfg, conn, sciezka, kontekst=kontekst)
     except BaseException:
         sciezka.unlink(missing_ok=True)
         raise
-    _usun_kopie_po_wycofaniu(conn, sciezka)
-    return wynik
-
-
-def _usun_kopie_po_wycofaniu(conn: sqlite3.Connection, sciezka: Path) -> None:
-    """Gdy import jest częścią większej transakcji, która się wycofa, kopia oryginału nie może zostać na dysku
-    bez wyciągu w bazie. Poza blokiem transakcji rejestracja nic nie robi, bo import już został zatwierdzony."""
-    po_wycofaniu(conn, lambda _awaria: sciezka.unlink(missing_ok=True))
 
 
 def _zapisz_kopie_wyciagu(cfg: Konfiguracja, nazwa_pliku: str, tresc: bytes) -> Path:
@@ -7241,12 +7231,10 @@ def importuj_csv_wyciagu_z_bajtow(
     Zwraca ten sam wynik co `importuj_csv_wyciagu`, bo okno zdalne dostaje wynik zastępcy."""
     sciezka = _zapisz_kopie_wyciagu(cfg, nazwa, zawartosc)
     try:
-        wynik = importuj_csv_wyciagu(cfg, conn, sciezka, kontekst=kontekst, rachunek_wlasny=rachunek_wlasny)
+        return importuj_csv_wyciagu(cfg, conn, sciezka, kontekst=kontekst, rachunek_wlasny=rachunek_wlasny)
     except BaseException:
         sciezka.unlink(missing_ok=True)
         raise
-    _usun_kopie_po_wycofaniu(conn, sciezka)
-    return wynik
 
 
 def ustaw_walute_rachunku(
