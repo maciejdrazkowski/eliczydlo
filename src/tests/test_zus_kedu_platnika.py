@@ -4705,6 +4705,51 @@ def test_podglad_korekty_przy_osobach_odmawia(tmp_path, conn, kontekst):
     assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
 
 
+def test_podglad_i_zapis_ze_skrotem_jdg_z_osoba_daja_ten_sam_plik(tmp_path, conn, kontekst):
+    # Osoba na etacie zamienia DRA właściciela na DRA płatnika. Podgląd i zapis z jego skrótem idą tą samą drogą,
+    # więc plik na dysku ma te same bajty co pokazany wydruk.
+    _profil_liniowy(conn)
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _anna_zatwierdzona(cfg, conn, kontekst)
+
+    podglad = uslugi_zus.podglad_dra(cfg, conn, "2026-12", dzis=DZIS)
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
+
+    zapisany = uslugi_zus.zapisz_dra(cfg, conn, "2026-12", dzis=DZIS, oczekiwany_sha256=podglad.sha256)
+
+    assert isinstance(zapisany, uslugi_zus.PlikDraRcaKedu)
+    assert zapisany.sha256 == podglad.sha256
+    assert zapisany.sciezka.read_bytes() == podglad.xml
+
+
+def test_zapis_jdg_z_osoba_bez_skrotu_odmawia_jak_dotad(tmp_path, conn, kontekst):
+    _profil_liniowy(conn)
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _anna_zatwierdzona(cfg, conn, kontekst)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.zapisz_dra(cfg, conn, "2026-12", dzis=DZIS)
+
+    assert blad.value.kod == "zus.dra_kedu_osoby"
+    assert not uslugi_zus.sciezka_pliku(cfg, "2026-12").exists()
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
+
+
+def test_zapis_ze_starym_skrotem_jdg_z_osoba_odmawia_bez_pliku(tmp_path, conn, kontekst):
+    _profil_liniowy(conn)
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _anna_zatwierdzona(cfg, conn, kontekst)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.zapisz_dra(cfg, conn, "2026-12", dzis=DZIS, oczekiwany_sha256="0" * 64)
+
+    assert blad.value.kod == "zus.dra_podglad_nieaktualny"
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
+
+
 def test_jdg_z_lista_tylko_bez_tytulu_nie_odmawia_dra_wlasciciela(tmp_path, conn, kontekst):
     """W JDG zatwierdzona lista z samą umową o dzieło bez tytułu nie zamyka DRA płatnika, bo blok właściciela
     dokłada się niżej. Test idzie całą drogą do pliku:

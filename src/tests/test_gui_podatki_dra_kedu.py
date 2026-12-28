@@ -119,6 +119,31 @@ def test_przycisk_zapisuje_plik_i_pokazuje_sciezke_sha256_i_wydruk_bez_peselu(
     assert panel._przycisk.isEnabled() and panel._przycisk_odnotuj.isEnabled()
 
 
+def test_zmiana_pola_po_podgladzie_wylacza_zapis(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    """Po „Pokaż DRA” zmiana miesiąca, korekty albo VIII.02 wyłącza „Zapisz plik”: zapis idzie tylko z tym, co pokazano."""
+    _cfg_, watek, ekran, _ = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_dra_kedu
+    panel._pole_okres.setText(OKRES)
+    panel._przycisk.click()
+    qtbot.waitUntil(lambda: panel._przycisk_zapisu.isEnabled(), timeout=10000)
+
+    panel._pole_okres.setText("2026-08")
+    assert not panel._przycisk_zapisu.isEnabled()
+
+    panel._pole_okres.setText(OKRES)
+    panel._przycisk.click()
+    qtbot.waitUntil(lambda: panel._przycisk_zapisu.isEnabled(), timeout=10000)
+    panel._korekta.setChecked(True)
+    assert not panel._przycisk_zapisu.isEnabled()
+
+    panel._korekta.setChecked(False)
+    panel._przycisk.click()
+    qtbot.waitUntil(lambda: panel._przycisk_zapisu.isEnabled(), timeout=10000)
+    panel._pole_stanowisk.setText("2")
+    assert not panel._przycisk_zapisu.isEnabled()
+
+
 def test_odnotowanie_zapisuje_wpis_z_sha256_pliku(qtbot, tmp_path, pomost_zadan, zamknij_watek):
     _cfg_, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
     zamknij_watek.append(watek)

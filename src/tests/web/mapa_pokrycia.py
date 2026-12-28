@@ -242,6 +242,7 @@ MAPA: dict[str, Wpis] = {
     "zapisz_dra_kedu": Wpis("podatki", "3"),
     # Przycisk „Pokaż DRA”: ten sam ekran i etap co zapis, bez pliku na dysku.
     "podglad_dra_kedu": Wpis("podatki", "3"),
+    "podglad_dra_rca_kedu": Wpis("dra_rca_platnika", "5c"),
     # Zgłoszenia ZUS (ZUA, ZZA, ZWUA) w kartotece „Osoby i umowy”, dla każdej formy; okno i strona wołają tę samą usługę.
     "zapisz_zgloszenie_zus": Wpis("kartoteka_placowa", "5"),
     "odnotuj_zlozenie_dra_kedu": Wpis("podatki", "3"),
