@@ -992,7 +992,9 @@ def zasilanie_import_uslug(
                 kod="rejestr_vat.import_uslug_odliczenie",
             )
         # Zapis K_42/K_43 idzie tu w każdej drodze (zapis faktury i zmiana prawa), więc reguła stoi przed nim.
-        sprawdz_kasowy_zakup_faktury(conn, faktura_zakupu_id=faktura_zakupu_id, prawo=prawo)
+        # Nota korygująca idzie za fakturą pierwotną, więc reguła kasowa (zapłata w częściach) jej nie dotyczy.
+        if f["koryguje_faktura_zakupu_id"] is None:
+            sprawdz_kasowy_zakup_faktury(conn, faktura_zakupu_id=faktura_zakupu_id, prawo=prawo)
         proporcja = None if f["proporcja_odliczenia_importu"] is None else Decimal(f["proporcja_odliczenia_importu"])
         rv.waliduj_podstawe(prawo, podstawa_czesciowego)
         vat_do_odliczenia = _vat_do_odliczenia(prawo, proporcja, Decimal(podatek))
