@@ -284,6 +284,9 @@ class KreatorFakturyDialog(QDialog):
         self._nip_sprawdzany: str | None = None
         self._nazwa_z_wykazu: str | None = None
         self._adres_z_wykazu: str | None = None
+        # NIP, nazwa i adres nabywcy ze wznowionego szkicu (dopóki w formularzu są te same) oraz baner bez zdania o zastępowaniu.
+        self._nabywca_szkicu: tuple[str, str, str] | None = None
+        self._baner_bez_zastepowania = ""
         # Punkt wstrzyknięcia klienta HTTP dla testów (`httpx.Client` z
         # mockiem) — ten sam wzorzec co `faktury.wystaw.wystaw(..., http=None)`
         # i `kontrahenci.bialalista.sprawdz(..., client=None)`: `None`
@@ -931,10 +934,8 @@ class KreatorFakturyDialog(QDialog):
         self._ustaw_zajety(False)
         # Szkic nie jest czytany ponownie: wpisane w formularzu pola zostają takie, jakie są.
         self._przycisk_odepnij.setVisible(False)
-        self._banner_wznowienie.setText(
-            f"WZNOWIENIE: istnieje przerwana faktura {wynik.szkic_numer} — poprzednia próba "
-            "wystawienia nie została dokończona. Numer zostanie zachowany, gdy wystawisz fakturę teraz."
-        )
+        # Baner zostaje z tym, co wiadomo o szkicu, bez zdania o zastępowaniu: wskazania już nie ma.
+        self._banner_wznowienie.setText(self._baner_bez_zastepowania)
         QMessageBox.information(
             self,
             "Odpięto od szkicu",
@@ -944,12 +945,9 @@ class KreatorFakturyDialog(QDialog):
 
     # --- wznowienie szkicu ---
 
-    def _pokaz_wznowienie(self, szkic) -> None:
-        if szkic is None:
-            self._przycisk_odepnij.setVisible(False)
-            return
-        self._numer_wznawiany = szkic.numer
-        self._banner_wznowienie.setText(
+    def _tekst_wznowienia(self, szkic, *, zastepuje: bool) -> str:
+        """Baner wznowienia. Zdanie o zastępowanej fakturze tylko przy `zastepuje`: po odpięciu wskazania już nie ma."""
+        return (
             f"WZNOWIENIE: istnieje przerwana faktura {szkic.numer} — poprzednia próba "
             "wystawienia nie została dokończona. Numer zostanie zachowany, gdy wystawisz "
             "fakturę teraz. Dane poniżej wypełniono treścią przerwanego szkicu — sprawdź "
@@ -965,14 +963,25 @@ class KreatorFakturyDialog(QDialog):
                 f" Szkic zastępuje fakturę {szkic.zastepuje_numer} (nabywca "
                 f"{szkic.zastepuje_nabywca_nazwa or 'bez nazwy'}). Wystaw dla tego samego nabywcy, a dla innego "
                 "odepnij szkic od tej faktury przyciskiem „Odepnij od zastępowanej faktury”."
-                if szkic.zastepuje_numer is not None
+                if zastepuje and szkic.zastepuje_numer is not None
                 else ""
             )
             + " GTU i TP nie są zapisane w szkicu: zaznacz je ponownie."
         )
+
+    def _pokaz_wznowienie(self, szkic) -> None:
+        if szkic is None:
+            self._przycisk_odepnij.setVisible(False)
+            return
+        self._numer_wznawiany = szkic.numer
+        self._baner_bez_zastepowania = self._tekst_wznowienia(szkic, zastepuje=False)
+        self._banner_wznowienie.setText(self._tekst_wznowienia(szkic, zastepuje=True))
         self._banner_wznowienie.setVisible(True)
         self._przycisk_odepnij.setVisible(szkic.zastepuje_numer is not None)
 
+        # Przed wpisaniem NIP-u: zapis w `_nip_zmieniony` musi widzieć, że NIP jest ze szkicu.
+        if szkic.nabywca_nip and szkic.nabywca_nazwa:
+            self._nabywca_szkicu = (szkic.nabywca_nip, szkic.nabywca_nazwa, szkic.nabywca_adres_l1)
         if szkic.nabywca_nip:
             self._pole_nip.setText(szkic.nabywca_nip)
         if szkic.nabywca_nazwa:
@@ -1070,6 +1079,21 @@ class KreatorFakturyDialog(QDialog):
         self._nazwa_z_wykazu = None
         self._adres_z_wykazu = None
         self._etykieta_weryfikacji.setText(_ZDANIE_NIESPRAWDZONY)
+        self._dopisz_ostrzezenie_nabywcy_szkicu()
+
+    def _dopisz_ostrzezenie_nabywcy_szkicu(self) -> None:
+        """NIP w formularzu jest inny niż NIP szkicu, a nazwa i adres nadal są ze szkicu: etykieta może to
+        powiedzieć. Pol nie rusza, bo to dane, które właściciel wczytał ze szkicu."""
+        if self._nabywca_szkicu is None:
+            return
+        nip, nazwa, adres_l1 = self._nabywca_szkicu
+        if self._pole_nip.text().strip() == nip:
+            return
+        if self._pole_nazwa.text() != nazwa or self._pole_adres_l1.text() != adres_l1:
+            return
+        self._etykieta_weryfikacji.setText(
+            self._etykieta_weryfikacji.text() + f"\nNazwa i adres pochodzą ze szkicu dla NIP {nip}, sprawdź je"
+        )
 
     def _data_sprzedazy_zmieniona(self, _nowa: QDate) -> None:
         self._data_sprzedazy_ustawiona = True
@@ -1484,6 +1508,13 @@ class KreatorFakturyDialog(QDialog):
         self.faktura_wystawiona.emit()
         self.accept()
 
+    def _zdejmij_stan_nierozstrzygniety_po_potwierdzeniu(self) -> None:
+        """Serwer potwierdził wystawienie, więc los faktury jest znany: zamknięcie kreatora nie pyta o niego.
+        Przycisk pytania o stan znika, ale „Wystaw fakturę” zostaje zablokowane, bo faktura jest już w KSeF;
+        dlatego nie wołamy `_zdejmij_nierozstrzygniete`, które przywraca wysyłkę."""
+        self._nierozstrzygniete = None
+        self._przycisk_sprawdz_stan.setVisible(False)
+
     def _zdejmij_nierozstrzygniete(self) -> None:
         """Stan polecenia rozstrzygnięty tak, że ponowne wystawienie jest bezpieczne:
         kreator wraca do stanu sprzed wysyłki, bez blokady „Wystaw fakturę”."""
@@ -1506,6 +1537,7 @@ class KreatorFakturyDialog(QDialog):
         dane = self._dane_wpisu(wpis)
         numer = dane.get("numer")
         if not numer:
+            self._zdejmij_stan_nierozstrzygniety_po_potwierdzeniu()
             self._etykieta_siec.setText(_ZDANIE_WYSTAWIONA_BEZ_NUMERU)
             self.faktura_wystawiona.emit()
             return
@@ -1548,6 +1580,7 @@ class KreatorFakturyDialog(QDialog):
 
     def _blad_odczytu_wystawienia(self, id_polecenia: object, wyjatek: BaseException) -> None:
         """Faktura powstała (serwer ma wpis o wystawieniu), nie udało się tylko odczytać jej numeru."""
+        self._zdejmij_stan_nierozstrzygniety_po_potwierdzeniu()
         self._etykieta_siec.setText(_ZDANIE_WYSTAWIONA_BEZ_NUMERU)
         self.faktura_wystawiona.emit()
 
@@ -1667,6 +1700,7 @@ class KreatorFakturyDialog(QDialog):
                 "Fakturę można wystawić mimo to; ponów sprawdzenie przyciskiem "
                 f"„Sprawdź NIP”, gdy połączenie wróci.\n\nSzczegóły: {wynik.blad}"
             )
+            self._dopisz_ostrzezenie_nabywcy_szkicu()
             return
         if wynik.znaleziony:
             self._etykieta_weryfikacji.setText(
@@ -1686,6 +1720,7 @@ class KreatorFakturyDialog(QDialog):
             self._etykieta_weryfikacji.setText(
                 self._etykieta_weryfikacji.text() + f"\nOSTRZEŻENIE: {ostrzezenie}"
             )
+        self._dopisz_ostrzezenie_nabywcy_szkicu()
 
     def _pokaz_sukces(self, wynik) -> None:
         wystawienie = wynik.wystawienie
