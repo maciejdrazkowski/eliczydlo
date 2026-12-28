@@ -58,7 +58,6 @@ def _zapisz(klient, csrf, ustawienia, baza_ksiegowa, zmiany=None, token=TOKEN, *
         "csrf": csrf,
         "token_operacji": token,
         "obowiazuje_od": "2026-10-01",
-        "potwierdzam": "1",
         **_aktualne(ustawienia, baza_ksiegowa),
         **(zmiany or {}),
         **dodatkowe,
@@ -188,9 +187,7 @@ def test_wartosc_wstrzykujaca_toml_jest_odrzucona_bez_wpisu(klient, konto, csrf_
     assert liczba_dziennika(ustawienia, "ustawienia_zapisz_dane_firmy") == 0
 
 
-def test_bez_potwierdzenia_puste_pole_i_zla_data_to_odmowy(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
-    bez = _zapisz(klient, csrf_sesji, ustawienia, baza_ksiegowa, {"firma_nazwa": "Inna"}, potwierdzam="")
-    assert "Zaznacz potwierdzenie" in bez.text
+def test_puste_pole_i_zla_data_to_odmowy(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
     puste = _zapisz(klient, csrf_sesji, ustawienia, baza_ksiegowa, {"firma_nazwa": " "}, token=TOKEN + "1")
     assert "nie może zostać puste" in puste.text
     zla_data = _zapisz(klient, csrf_sesji, ustawienia, baza_ksiegowa, {"firma_nazwa": "Inna"}, token=TOKEN + "2", obowiazuje_od="jutro")

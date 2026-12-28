@@ -92,7 +92,6 @@ def zapisz(
     request: Request,
     token_operacji: str = Form(""),
     obowiazuje_od: str = Form(""),
-    potwierdzam: str = Form(""),
     skrot_configu: str = Form(""),
     firma_nazwa: str = Form(""),
     firma_regon: str = Form(""),
@@ -113,10 +112,6 @@ def zapisz(
     }
 
     def wykonaj(kon: KontekstEkranu) -> Wynik:
-        if not potwierdzam:
-            raise ValueError(
-                "Zaznacz potwierdzenie: zmiana wpływa na treść PRZYSZŁYCH faktur i deklaracji."
-            )
         data = obowiazuje_od.strip()
         if not data:
             raise ValueError("Uzupełnij: obowiązuje od.")

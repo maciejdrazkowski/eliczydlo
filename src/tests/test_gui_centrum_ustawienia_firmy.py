@@ -90,7 +90,7 @@ def test_nip_jest_tylko_do_odczytu_i_nie_ma_go_wsrod_zapisywanych_pol(qtbot, wat
     assert ekran._pole_nip.isReadOnly()
 
 
-def test_zmiana_pola_bez_potwierdzenia_nic_nie_zapisuje(
+def test_zapis_bez_zmian_nie_wysyla_polecenia(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch
 ):
     """Brak zmian -> `Zapisz zmiany` nie wysyła żadnego polecenia (nie ma
@@ -123,7 +123,6 @@ def test_zapis_adresu_zapisuje_plik_i_prosi_o_przeladowanie_z_komunikatem(
     _odswiez(qtbot, pomost_zadan, ekran)
 
     ekran._pola["firma.adres"].setText("ul. Testowa 1, 00-001 Warszawa")
-    ekran._potwierdzenie.setChecked(True)
 
     with qtbot.waitSignal(ekran.przeladowanie_zadane, timeout=5000) as sygnal:
         with pomost_zadan.czekaj_na(qtbot, "centrum_ustawienia_firmy_zapisz", timeout=5000):
@@ -151,7 +150,6 @@ def test_wynik_nierozstrzygniety_przy_zapisie_nie_pisze_zapisano(
 
     monkeypatch.setattr(polecenia, "zapisz_ustawienia_firmy", brak_odpowiedzi)
     ekran._pola["firma.adres"].setText("ul. Testowa 1, 00-001 Warszawa")
-    ekran._potwierdzenie.setChecked(True)
 
     with qtbot.waitSignal(ekran.przeladowanie_zadane, timeout=5000) as sygnal:
         with pomost_zadan.czekaj_na_blad(qtbot, "centrum_ustawienia_firmy_zapisz"):
@@ -232,7 +230,6 @@ def test_kod_urzedu_spoza_wykazu_pokazany_z_adnotacja_a_zapis_przechodzi(
         assert zmiany[0].klucz == "jpk.kod_urzedu_skarbowego"
         assert zmiany[0].na_wartosc == "0202"
 
-        ekran._potwierdzenie.setChecked(True)
         with qtbot.waitSignal(ekran.przeladowanie_zadane, timeout=5000):
             with pomost_zadan.czekaj_na(qtbot, "centrum_ustawienia_firmy_zapisz", timeout=5000):
                 ekran._przycisk_zapisz.click()

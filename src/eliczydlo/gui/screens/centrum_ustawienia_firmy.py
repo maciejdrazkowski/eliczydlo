@@ -28,7 +28,6 @@ from datetime import date
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
-    QCheckBox,
     QComboBox,
     QFormLayout,
     QHBoxLayout,
@@ -109,9 +108,7 @@ _ZAKRES_POL: dict[str, str] = {
     ),
 }
 
-_OSTRZEZENIE_ZAPISU = (
-    "Zmiana wpływa na treść PRZYSZŁYCH faktur i deklaracji. Zaznacz, że to rozumiesz, i zapisz."
-)
+_OSTRZEZENIE_ZAPISU = "Zmiana wpływa na treść PRZYSZŁYCH faktur i deklaracji."
 _WYNIK_NIEZNANY = (
     "Wynik zapisu jest nieznany: serwer mógł zapisać zmianę, a odpowiedzi brak. "
     "Okno pobiera świeżą kopię danych firmy; sprawdź je, zanim zapiszesz ponownie."
@@ -181,7 +178,6 @@ class EkranCentrumUstawieniaFirmy(QWidget):
         self._pole_obowiazuje_od.setPlaceholderText("RRRR-MM-DD")
         formularz.addRow("Obowiązuje od:", self._pole_obowiazuje_od)
 
-        self._potwierdzenie = QCheckBox("Rozumiem: zmiana wpływa na przyszłe faktury i deklaracje.")
         self._ostrzezenie_zapisu = QLabel(_OSTRZEZENIE_ZAPISU)
         self._ostrzezenie_zapisu.setWordWrap(True)
 
@@ -202,7 +198,6 @@ class EkranCentrumUstawieniaFirmy(QWidget):
         pojemnik_formularz.setLayout(formularz)
         karta.dodaj(pojemnik_formularz)
         karta.dodaj(self._ostrzezenie_zapisu)
-        karta.dodaj(self._potwierdzenie)
         pojemnik_pasek = QWidget()
         pojemnik_pasek.setLayout(pasek)
         karta.dodaj(pojemnik_pasek)
@@ -291,7 +286,6 @@ class EkranCentrumUstawieniaFirmy(QWidget):
         for pole in self._pola.values():
             pole.clear()
         self._pokaz_kod_urzedu("")
-        self._potwierdzenie.setChecked(False)
         self._banner_polaczenia.hide()
         self._ustaw_zajety(False)
 
@@ -306,7 +300,6 @@ class EkranCentrumUstawieniaFirmy(QWidget):
             self._pokaz_dane(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ZAPISZ:
             self._ustaw_zajety(False)
-            self._potwierdzenie.setChecked(False)
             self._przeladuj_po_zapisie(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ZMIANA:
             self._ustaw_zajety(False)
@@ -435,11 +428,6 @@ class EkranCentrumUstawieniaFirmy(QWidget):
         if not obowiazuje_od:
             QMessageBox.warning(
                 self, "Brak daty", "Podaj datę obowiązywania zmian (RRRR-MM-DD)."
-            )
-            return
-        if not self._potwierdzenie.isChecked():
-            QMessageBox.warning(
-                self, "Brak potwierdzenia", "Zaznacz potwierdzenie: zmiana wpływa na przyszłe faktury i deklaracje."
             )
             return
         self._ustaw_zajety(True)
