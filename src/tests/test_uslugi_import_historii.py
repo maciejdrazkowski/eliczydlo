@@ -304,6 +304,26 @@ def test_ta_sama_faktura_z_inna_data_to_osobny_wiersz(srodowisko):
     assert [w.brutto for w in wiersze] == [Decimal("1446.00"), Decimal("1446.00")]
 
 
+def test_numer_u_innego_nabywcy_w_innym_roku_nie_jest_konfliktem(srodowisko):
+    """Numeracja zaczyna się co rok od nowa, więc "1/03" dla nabywcy A z marca 2024 i "1/03" dla
+    nabywcy B z marca 2025 w jednej partii to dwie różne faktury. Podgląd nie daje uwagi o numerze,
+    a zatwierdzenie wpisuje obie. Kod sprzed poprawki: zatwierdzenie odmawia z `konflikt_numeru`,
+    a podgląd dostaje uwagę o nabywcy A na drugim wierszu."""
+    cfg, conn = srodowisko
+    partia = _partia(
+        ("a.xml", faktura_xml("1/03", data_wystawienia=date(2024, 3, 5))),
+        ("b.xml", faktura_xml("1/03", data_wystawienia=date(2025, 3, 7), nabywca_nip=_NABYWCA_INNY)),
+    )
+
+    podglad = podglad_faktur_fa3(cfg, conn, partia)
+    assert [w.powod for w in podglad.wiersze] == [None, None]
+
+    wynik = zatwierdz_faktury_fa3(cfg, conn, partia, kontekst=kontekst_testowy())
+
+    assert len(wynik.importowane) == 2
+    assert conn.execute("SELECT count(*) FROM faktura_import").fetchone()[0] == 2
+
+
 def test_ten_sam_numer_data_i_nabywca_z_inna_trescia_odmawia(srodowisko):
     cfg, conn = srodowisko
     zatwierdz_faktury_fa3(
