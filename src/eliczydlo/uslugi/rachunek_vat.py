@@ -238,7 +238,9 @@ def zapisz_postanowienie(
         raise NieprawidloweDaneError(
             f"Data postanowienia {data_dec.isoformat()} jest z przyszłości.", kod="rachunek_vat.data"
         )
-    if data_dec < date.fromisoformat(data_zlozenia_tekst):
+    # Wniosek złożony z datą z przyszłości (sprzed poprawki, np. z literówką w roku) nie blokuje postanowienia do tej daty:
+    # dolną granicą jest wcześniejsza z dat, złożenie albo dziś.
+    if data_dec < min(date.fromisoformat(data_zlozenia_tekst), _dzis()):
         raise NieprawidloweDaneError(
             "Postanowienie nie może być wcześniejsze niż złożenie wniosku.", kod="rachunek_vat.data"
         )
