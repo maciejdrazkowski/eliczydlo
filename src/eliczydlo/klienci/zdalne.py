@@ -181,6 +181,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "skladka_zdrowotna_ryczalt_miesiaca",
         "rozliczenie_zdrowotnej_ryczalt_roku",
         "pobierz_dane_profili_podatkowych",
+        "opis_wpisu_kasowego",
         "lista_postepowan_podatkowych",
         "lista_pozyczek_wspolnika",
         "lista_pelnomocnictw",

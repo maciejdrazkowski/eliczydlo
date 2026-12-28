@@ -373,6 +373,14 @@ def _ma_identyfikator_kontrahenta(kol5: str | None) -> bool:
     return kol5 is not None and len(kol5.strip()) > 2
 
 
+def wymaga_odpowiedzi_o_metodzie(*, zrodlo_typ: str | None, kol5: str | None, seria: str | None) -> bool:
+    """Czy wpis KPiR czeka na odpowiedź o metodzie kasowej (art. 14c ust. 4–5 PIT). Tak dla sprzedaży z faktury,
+    której kontrahent ma identyfikator podatkowy, a seria nie jest FV: korekta FK, faktura zaliczkowa ZAL albo
+    rozliczenie ROZ. To ta sama reguła, o którą pyta `_przychod_i_koszt_zawieszony`; odpowiedź o wpisie spoza niej
+    usługa odmawia przed zapisem."""
+    return zrodlo_typ == "faktura_sprzedazy" and _ma_identyfikator_kontrahenta(kol5) and seria not in (None, "FV")
+
+
 def _ocena_sprzedazy_kasowej(
     *,
     seria: str | None,

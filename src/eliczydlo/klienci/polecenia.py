@@ -4606,9 +4606,12 @@ def ustaw_podmiot_powiazany_kontrahenta(
     )
 
 
-def opis_wpisu_kasowego(cfg: Konfiguracja, conn: sqlite3.Connection, *, kpir_wpis_id: int) -> tuple[int, str]:
+def opis_wpisu_kasowego(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, kpir_wpis_id: int
+) -> tuple[int, str]:
     """Opis wpisu KPiR przed odpowiedzią o metodzie kasowej (okno): numer i tekst z Lp., datą, kontrahentem i kwotą,
-    to samo co zdanie po zapisie. Tylko odczyt: nic nie zapisuje, więc nie ma `kontekst`."""
+    to samo co zdanie po zapisie. Tylko odczyt, nic nie zapisuje; `kontekst` jest, bo okno wysyła każdy adapter
+    z `cfg`, `conn` i `kontekst`."""
     wpis = conn.execute(
         "SELECT data_zdarzenia, lp, kol5_id_podatkowy_kraj, kol11_razem_przychod FROM kpir_wpis WHERE id = ?",
         (kpir_wpis_id,),

@@ -24,7 +24,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
-from eliczydlo.podatki import rejestr_regul
+from eliczydlo.podatki import rejestr_regul, skladka_roczna
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place.zasilki import URLOPY_ART_22, WARUNEK_ART_22
 from eliczydlo.uslugi import kpir as uslugi_kpir
@@ -487,12 +487,13 @@ def ustaw_wpis_kasowy(
                 f"Wpis KPiR nr {kpir_wpis_id} z dnia {wpis[0]} nie jest w żadnym okresie zawieszenia. "
                 "Odpowiedź o metodzie kasowej wpisu dotyczy tylko wpisów z datą w zawieszeniu."
             )
-        # Odpowiedź rozstrzyga tylko sprzedaż, której seria nie mówi o metodzie: korekta albo faktura zaliczkowa.
-        # Koszt i zwykła FV mają własną regułę, więc „tak” z pomyłki nie może wyglądać jak potwierdzenie.
-        if wpis[4] != "faktura_sprzedazy" or wpis[5] == "FV":
+        # Odpowiedź dotyczy dokładnie tego, o co pyta roczne rozliczenie (`skladka_roczna.wymaga_odpowiedzi_o_metodzie`).
+        # Każdy inny wpis dostaje odmowę przed zapisem, bo „tak” albo „nie” nie zmieniłoby jego podstawy.
+        if not skladka_roczna.wymaga_odpowiedzi_o_metodzie(zrodlo_typ=wpis[4], kol5=wpis[2], seria=wpis[5]):
             raise NieprawidloweDaneError(
                 f"Wpis KPiR nr {kpir_wpis_id} z dnia {wpis[0]} nie jest sprzedażą, którą rozstrzyga ta odpowiedź: "
-                "dotyczy korekty albo faktury zaliczkowej. Sprawdź numer wpisu w komunikacie o odmowie."
+                "rozstrzyga ją tylko korekta, faktura zaliczkowa albo rozliczenie od kontrahenta z identyfikatorem "
+                "podatkowym. Dla tego wpisu program o metodę nie pyta, więc odpowiedź nie zmieni podstawy składki."
             )
         poprzednio = conn.execute(
             "SELECT kasowy FROM zawieszenie_wpis_kasowy WHERE kpir_wpis_id = ?", (kpir_wpis_id,)

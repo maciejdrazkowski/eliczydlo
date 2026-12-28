@@ -250,7 +250,8 @@ def sprawdz_dra_przed_zmiana_tytulu_od_poczatku(conn: sqlite3.Connection, okres:
     if dra is not None:
         raise NieprawidloweDaneError(
             f"DRA za {dra} już złożono, więc zmiana tytułu od początku okresu zmieniłaby składki złożone w DRA. "
-            "CO ZROBIĆ: wybierz zmianę od bieżącego miesiąca (bez `--od-poczatku`) albo złóż korektę DRA poza programem.",
+            "CO ZROBIĆ: wybierz zmianę od bieżącego miesiąca (bez `--od-poczatku`; w oknie i na stronie odznacz pole "
+            "„Popraw tytuł od początku okresu”) albo złóż korektę DRA poza programem.",
             kod=KOD_OKRES_ZGLOSZONY,
         )
 
