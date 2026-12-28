@@ -405,6 +405,15 @@ def test_skrzynka_pokazuje_pozycje_limitu_dla_zwolnionego(conn, tmp_path: Path):
     assert pozycja.termin is None
 
 
+def test_firma_zaczeta_pozniej_nie_ma_licznika_za_rok_sprzed_startu(conn, tmp_path: Path):
+    """Działalność rusza 1.01.2027, a dziś jest 10.12.2026. Proporcja limitu za 2026 wynosi 0,00 zł i bez tej reguły
+    0,00 z 0,00 zł wyglądałoby jak przekroczenie. Licznik za 2026 jest `None` i Skrzynka nie pokazuje pozycji limitu."""
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2027, 1, 1))
+    assert zwolnienie_vat.licznik(cfg, conn, rok=2026, dzisiaj=date(2026, 12, 10)) is None
+    wynik = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 12, 10))
+    assert not [p for p in wynik.pozycje if p.identyfikator == "vat-limit:2026"]
+
+
 def test_skrzynka_nie_pokazuje_limitu_cynnemu_i_pod_progiem(conn, tmp_path: Path):
     _sprzedaz(conn, "23", "1000.00")  # niezarejestrowany (config), cisza
     wynik = uslugi_skrzynka.skrzynka_pracy(
