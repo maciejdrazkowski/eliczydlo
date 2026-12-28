@@ -291,3 +291,13 @@ def test_dokumenty_przy_odmowie_nie_pokazuja_czystego_wyniku(zegar_14_grudnia, k
     assert odpowiedz.status_code < 500
     assert "bez uwag" not in odpowiedz.text
     assert "nie znalazł nieprawidłowości" not in odpowiedz.text
+
+
+def test_zakladki_lat_importu_historii_niosa_miesiac_naglowka(zegar_14_grudnia, klient, csrf_sesji):
+    """Zakładki lat na imporcie historii prowadzą do tego samego miesiąca co nagłówek, nie do miesiąca startowego."""
+    odpowiedz = klient.get("/import-historii?okres=2026-03")
+    assert odpowiedz.status_code == 200
+    adresy = re.findall(r'href="(/import-historii[^"]*)"', odpowiedz.text)
+    assert adresy, "na imporcie nie ma zakładek lat"
+    gubiace = [a for a in adresy if "okres=2026-03" not in a]
+    assert not gubiace, gubiace

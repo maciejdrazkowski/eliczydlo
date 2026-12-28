@@ -19,6 +19,7 @@ from fastapi import APIRouter, File, Form, Request, Response, UploadFile
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi.import_historii import FRAZA_POTWIERDZENIA
 from eliczydlo.web import ekrany, formaty, operacje
+from eliczydlo.web.adres_okresu import dopisz_okres
 from eliczydlo.web.ekrany import otworz
 from eliczydlo.web.wgrywanie import wczytaj_plik
 
@@ -132,8 +133,11 @@ def _strona(
         | {w.rok for w in rejestr},
         reverse=True,
     )
-    zakladki_lat = [{"etykieta": "wszystkie", "adres": EKRAN.sciezka, "aktywna": rok is None}] + [
-        {"etykieta": str(r), "adres": f"{EKRAN.sciezka}?rok={r}", "aktywna": rok == r} for r in lata
+    zakladki_lat = [
+        {"etykieta": "wszystkie", "adres": dopisz_okres(EKRAN.sciezka, kon.okres), "aktywna": rok is None}
+    ] + [
+        {"etykieta": str(r), "adres": dopisz_okres(f"{EKRAN.sciezka}?rok={r}", kon.okres), "aktywna": rok == r}
+        for r in lata
     ]
     kontekst: dict[str, Any] = {
         "rok_napis": "wszystkie lata" if rok is None else str(rok),

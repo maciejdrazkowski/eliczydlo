@@ -73,8 +73,8 @@ def fakty_wpisu(wpis: Any) -> list[tuple[str, str]]:
     ]
 
 
-def _adres_strony(wartosci: dict[str, str], status: str, numer: int) -> str:
-    return "/historia?" + urlencode({**wartosci, "status": status, "strona": numer})
+def _adres_strony(wartosci: dict[str, str], status: str, numer: int, okres: str) -> str:
+    return "/historia?" + urlencode({**wartosci, "status": status, "strona": numer, "okres": okres})
 
 
 @router.get(EKRAN.sciezka)
@@ -131,9 +131,9 @@ def historia(request: Request) -> Response:
             "zdanie": zdanie_stanu(strona),
             "strona_nr": str(strona.strona),
             "stron": str(strona.liczba_stron),
-            "poprzednia": _adres_strony(wartosci, status, strona.strona - 1) if strona.strona > 1 else "",
+            "poprzednia": _adres_strony(wartosci, status, strona.strona - 1, kon.okres) if strona.strona > 1 else "",
             "nastepna": (
-                _adres_strony(wartosci, status, strona.strona + 1) if strona.strona < strona.liczba_stron else ""
+                _adres_strony(wartosci, status, strona.strona + 1, kon.okres) if strona.strona < strona.liczba_stron else ""
             ),
         },
     )
