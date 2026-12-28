@@ -1444,7 +1444,6 @@ def _argumenty_podsumowania(kon: Any, f: FormularzFaktury) -> tuple[dict[str, An
     }, termin
 
 
-@router.post("/faktury-sprzedaz/nowa/podsumowanie")
 def _numer_zastepowanej(kon: Any, napis_id: str) -> str | None:
     """Numer odrzuconej faktury, którą wybrano w formularzu, do podsumowania i potwierdzenia. Brak wyboru to `None`."""
     if not napis_id:
@@ -1455,6 +1454,7 @@ def _numer_zastepowanej(kon: Any, napis_id: str) -> str | None:
     raise HTTPException(status_code=400, detail="Wybrana odrzucona faktura nie jest już do zastąpienia.")
 
 
+@router.post("/faktury-sprzedaz/nowa/podsumowanie")
 def kreator_podsumowanie(request: Request, f: FormularzFaktury = Depends(formularz_faktury)) -> Response:
     with otworz(request, EKRAN) as kon:
         rok = rok_z_napisu(f.rok, kon.rok_biezacy)
