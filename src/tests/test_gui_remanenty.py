@@ -41,7 +41,8 @@ from eliczydlo.gui.screens import zamkniecia as ekran_zamkniecia
 from eliczydlo.gui.screens.remanenty import EkranRemanenty
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import model as kpir_model
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from eliczydlo.uslugi import kpir as uslugi_kpir
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 ROK = 2026
 
@@ -1003,3 +1004,23 @@ def test_okno_zapisuje_i_wycofuje_remanent_miesieczny_przez_usluge(
         ).fetchone()[0] == 1
     finally:
         conn.close()
+
+
+def test_adapter_blokuje_remanent_koncowy_przed_31_12_z_powodem(tmp_path, monkeypatch):
+    """Przed 31.12 remanent końcowy nie zapisze się dziś, więc ekran ma go zablokować z powodem, zanim kliknięcie.
+    Ręcznie: dziś 2026-12-23, rok 2026, remanentu końcowego nie ma, działalność trwa cały rok.
+    Oczekiwane: blokada_koncowy zawiera „dopiero po tym dniu”, a przycisk na ekranie gaśnie.
+    Na kodzie sprzed poprawki adapter czyta tylko odmowę dni spisu zakończenia, a ta przed 31.12 nie odmawia,
+    więc blokada_koncowy jest pusta i asercja pada."""
+    monkeypatch.setattr(uslugi_kpir, "_dzis", lambda: date(2026, 12, 23))
+    cfg = _cfg(tmp_path)
+    conn = db.polacz(tmp_path / "test.db")
+    try:
+        db.migruj(conn)
+        oznacz_podmiot(conn)
+        remanenty = polecenia.pobierz_remanenty_roku(
+            cfg, conn, ROK, kontekst=kontekst_testowy("test remanentów")
+        )
+    finally:
+        conn.close()
+    assert "dopiero po tym dniu" in remanenty.blokada_koncowy
