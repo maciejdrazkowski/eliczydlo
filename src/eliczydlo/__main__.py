@@ -3168,15 +3168,14 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
             for t in terminy:
                 print(uslugi_korekty_vat.zdanie_terminu_vat26(t))
         elif polecenie == "odnotuj-vat26":
-            numer = "".join(args.numer.split()).upper()
             zdanie = polecenia.odnotuj_vat26_pojazdu(
                 cfg,
                 conn,
-                numer_pojazdu=numer,
+                numer_pojazdu=args.numer,
                 data_zlozenia_tekst=args.data,
                 kontekst=_kontekst(cfg, "korekty-vat odnotuj-vat26"),
             )
-            print(f"Odnotowano złożenie VAT-26 za pojazd {numer} z {args.data.strip()}.")
+            print(f"Odnotowano złożenie VAT-26 za pojazd {args.numer.strip()} z {args.data.strip()}.")
             if zdanie:
                 print(zdanie)
         elif polecenie == "mk":

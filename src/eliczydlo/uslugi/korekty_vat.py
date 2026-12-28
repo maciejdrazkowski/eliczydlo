@@ -13,6 +13,7 @@ Brak danych wymaganych przez przepis to odmowa z komunikatem, nie wartość domy
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -531,6 +532,18 @@ def _zdarzenia_vat26(conn: sqlite3.Connection) -> list[_ZdarzenieVat26]:
     Terminy wybiera `terminy_vat26`."""
     conn.row_factory = sqlite3.Row
     zlozone_pojazdy = {w[0] for w in conn.execute("SELECT numer_pojazdu FROM rejestr_vat_pojazd_vat26").fetchall()}
+    # Zmiana z datą złożenia w swoim wierszu zamyka pojazd od dnia zmiany: wydatki z tego dnia i późniejsze są już
+    # objęte złożoną informacją (art. 86a ust. 14), więc nie otwierają nowego terminu. Wcześniejsze zostają otwarte.
+    zlozenie_od_zmiany: dict[str, date] = {}
+    for w in conn.execute(
+        "SELECT p.numer_pojazdu, z.data_zmiany FROM rejestr_vat_zmiana_przeznaczenia z "
+        "JOIN rejestr_vat_pojazd p ON p.faktura_zakupu_id = z.faktura_zakupu_id "
+        "WHERE z.data_zlozenia_vat26 IS NOT NULL"
+    ).fetchall():
+        dzien_zmiany = date.fromisoformat(w["data_zmiany"])
+        poprzedni = zlozenie_od_zmiany.get(w["numer_pojazdu"])
+        if poprzedni is None or dzien_zmiany < poprzedni:
+            zlozenie_od_zmiany[w["numer_pojazdu"]] = dzien_zmiany
     zdarzenia: list[_ZdarzenieVat26] = []
     for w in conn.execute(
         "SELECT p.faktura_zakupu_id, p.numer_pojazdu, r.data_zakupu, r.dowod_zakupu, r.okres "
@@ -547,7 +560,8 @@ def _zdarzenia_vat26(conn: sqlite3.Connection) -> list[_ZdarzenieVat26]:
                 faktura_zakupu_id=w["faktura_zakupu_id"],
                 dowod=w["dowod_zakupu"],
                 termin=rv_korekty.termin_vat26(dzien, data_wyslania_jpk=wyslano),
-                zlozone=w["numer_pojazdu"] in zlozone_pojazdy,
+                zlozone=w["numer_pojazdu"] in zlozone_pojazdy
+                or (w["numer_pojazdu"] in zlozenie_od_zmiany and dzien >= zlozenie_od_zmiany[w["numer_pojazdu"]]),
             )
         )
     for w in conn.execute(
@@ -629,6 +643,16 @@ def _numer_pojazdu(numer_pojazdu: str) -> str:
     return numer
 
 
+def _numer_pojazdu_do_odnotowania(numer_pojazdu: str) -> str:
+    """Numer pojazdu do odnotowania złożenia VAT-26. Oprócz zwykłego numeru przyjmuje etykietę `brak:<id faktury>`
+    nadaną przez migrację 0335 pojazdom wpisanym przed numerem: taka etykieta już jest w rejestrze, więc przyjmuje się
+    ją dokładnie, bez zmiany wielkości liter. Nowe wpisy pojazdu etykiety nie dostają (`_numer_pojazdu`)."""
+    etykieta = numer_pojazdu.strip()
+    if re.fullmatch(r"brak:\d+", etykieta):
+        return etykieta
+    return _numer_pojazdu(numer_pojazdu)
+
+
 def _wymagaj_pelnego_po_zlozeniu_vat26(conn: sqlite3.Connection, numer: str, data_zakupu: date) -> None:
     """Zakup na 100 % sprzed pierwszego dnia miesiąca złożenia VAT-26, które było po terminie: do tego dnia pojazd
     liczy się jako mieszany (art. 86a ust. 13), więc program nie przyjmuje takiego zakupu z 100 %."""
@@ -684,7 +708,7 @@ def odnotuj_vat26(
     skutku spóźnienia, a przy złożeniu w terminie pusty napis. Odmawia przed zapisem: gdy data jest z przyszłości
     (dzień z zegara programu), gdy pojazdu nie ma w rejestrze VAT albo gdy data dla tego pojazdu jest już zapisana.
     Zapis i wpis w dzienniku są w tej samej transakcji."""
-    numer = _numer_pojazdu(numer_pojazdu)
+    numer = _numer_pojazdu_do_odnotowania(numer_pojazdu)
     if data_zlozenia > zegar.teraz().date():
         raise NieprawidloweDaneError(
             f"Data złożenia VAT-26 ({data_zlozenia.isoformat()}) jest z przyszłości. Odnotować można tylko złożoną informację.",
@@ -1624,11 +1648,12 @@ def zmiana_przeznaczenia(
     _waliduj_prawo(prawo_do_odliczenia, proporcja)
     with operacja(conn, kontekst), transakcja(conn):
         zakup = _zakup_z_rejestru(conn, faktura_zakupu_id)
+        przed = _kwoty_zmian_przed_zapisem(conn, faktura_zakupu_id)
         if _jest_pojazdem(conn, faktura_zakupu_id):
             zmiana_id = _zapisz_zmiane_pojazdu(
                 conn, zakup, data_zmiany, prawo_do_odliczenia, proporcja, podstawa_pelnego, data_zlozenia_vat26
             )
-            return zmiana_id, _zdanie_o_zmianie(conn, faktura_zakupu_id, data_zmiany)
+            return zmiana_id, _zdanie_o_zmianie(conn, faktura_zakupu_id, data_zmiany, przed)
         if podstawa_pelnego is not None:
             raise NieprawidloweDaneError(
                 "Podstawa pełnego odliczenia dotyczy pojazdu. Środek trwały jej nie wymaga.",
@@ -1795,7 +1820,7 @@ def zmiana_przeznaczenia(
             ),
         )
         zmiana_id = int(cur.lastrowid or 0)
-        return zmiana_id, _zdanie_o_zmianie(conn, faktura_zakupu_id, data_zmiany)
+        return zmiana_id, _zdanie_o_zmianie(conn, faktura_zakupu_id, data_zmiany, przed)
 
 
 def _wymagaj_roku_oddania(rok_oddania: int) -> None:
@@ -2562,13 +2587,32 @@ def _zdanie_o_korekcie_jpk(conn: sqlite3.Connection, okres: str) -> str:
     return ""
 
 
-def _zdanie_o_zmianie(conn: sqlite3.Connection, faktura_zakupu_id: int, data_zmiany: date) -> str:
-    """Zdania o korekcie JPK za okresy, w które wchodzi zmiana przeznaczenia. Gdy program jej nie liczy (odmowa bez
+def _kwoty_zmian_przed_zapisem(conn: sqlite3.Connection, faktura_zakupu_id: int) -> dict[str, Decimal] | None:
+    """Kwoty K_44 tej faktury przed zapisem nowej zmiany, do porównania po zapisie. None, gdy program ich nie liczy
+    (odmowa okresu), bo wtedy zdanie sprawdza tylko miesiąc zmiany."""
+    try:
+        return dict(korekty_zmiany_przeznaczenia(conn, faktura_zakupu_id))
+    except NieprawidloweDaneError:
+        return None
+
+
+def _zdanie_o_zmianie(
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    data_zmiany: date,
+    przed: dict[str, Decimal] | None,
+) -> str:
+    """Zdania o korekcie JPK za okresy, których kwota K_44 zmieniła się przez tę zmianę. Okres, który już był w JPK
+    z tą samą kwotą, nie wchodzi do zdania: nic w nim nie trzeba korygować. Gdy program jej nie liczy (odmowa bez
     okresu), zapis zostaje, a zdanie sprawdza tylko miesiąc zmiany."""
     try:
-        okresy = sorted(korekty_zmiany_przeznaczenia(conn, faktura_zakupu_id))
+        po = dict(korekty_zmiany_przeznaczenia(conn, faktura_zakupu_id))
     except NieprawidloweDaneError:
+        po = None
+    if po is None:
         okresy = [_okres_dnia(data_zmiany)]
+    else:
+        okresy = sorted(okres for okres, kwota in po.items() if (przed or {}).get(okres) != kwota)
     zdania = [_zdanie_o_korekcie_jpk(conn, okres) for okres in okresy]
     return " ".join(zdanie for zdanie in zdania if zdanie)
 
