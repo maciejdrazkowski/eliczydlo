@@ -7441,6 +7441,7 @@ def _polecenie_kontrahenci_sprawdz(args: argparse.Namespace) -> int:
     więc uruchomienie tej
     komendy jest realnym sposobem uzupełnienia brakującego adresu, nie
     tylko podglądem."""
+    from eliczydlo.kontrahenci import cache as kontrahenci_cache
     from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 
     na_dzien = date.fromisoformat(args.data) if args.data else date.today()
@@ -7452,6 +7453,8 @@ def _polecenie_kontrahenci_sprawdz(args: argparse.Namespace) -> int:
         na_dzien,
         kontekst=_kontekst(cfg, "kontrahenci sprawdź"),
     )
+    # Wpis czytany przed zamknięciem bazy: po zapisie widać, czy został wpis z tej odpowiedzi, czy nowszy.
+    wiersz = kontrahenci_cache.pobierz(conn, args.nip)
     conn.close()
 
     print(f"NIP {args.nip} na dzień {na_dzien.isoformat()}:")
@@ -7463,7 +7466,15 @@ def _polecenie_kontrahenci_sprawdz(args: argparse.Namespace) -> int:
         print(f"  OSTRZEŻENIE: {ostrzezenie}")
 
     if wynik.znaleziony and wynik.adres:
-        print(f"  zapisano do cache kontrahentów (kontrahenci_cache) na dzień {na_dzien.isoformat()}.")
+        # Zapis wchodzi tylko, gdy nie jest starszy od wpisu w kartotece: wtedy wiersz ma datę dnia sprawdzenia.
+        # Przy starszym sprawdzeniu w kartotece zostaje nowszy wpis, więc nie wolno mówić, że zapisano.
+        if wiersz is not None and wiersz.data_zapisu == na_dzien.isoformat():
+            print(f"  zapisano do cache kontrahentów (kontrahenci_cache) na dzień {na_dzien.isoformat()}.")
+        elif wiersz is not None:
+            print(
+                f"  w kartotece zostaje nowszy wpis z {wiersz.data_zapisu}; "
+                f"odpowiedź z {na_dzien.isoformat()} nie nadpisuje go."
+            )
     return 0
 
 
