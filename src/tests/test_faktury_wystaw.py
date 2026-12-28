@@ -778,6 +778,43 @@ def test_szkic_bez_proby_nie_przyjmuje_innego_nabywcy(conn, cfg, mock_ksef_clien
     assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 1
 
 
+def test_domyslny_rachunek_w_innej_walucie_odmawia_przed_numerem(conn, cfg, mock_ksef_client):
+    """Faktura w PLN z domyślnym rachunkiem EUR wychodzi z obcym IBAN-em. Odmowa idzie przed rezerwacją numeru:
+    żadnego wiersza faktury i żadnej numeracji. Konto PLN przy fakturze walutowej i konto bez waluty przy PLN przechodzą."""
+    conn.execute("UPDATE rachunek_bankowy SET waluta = 'EUR' WHERE domyslny = 1")
+    conn.commit()
+    with pytest.raises(FakturyError) as blad:
+        wystaw.wystaw(
+            cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026, nabywca_nip="1111111111", tryb="offline",
+            srodowisko="test", http=mock_ksef_client,
+        )
+    assert blad.value.kod == "faktury.rachunek_w_innej_walucie"
+    assert "PLN" in str(blad.value) and "EUR" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+    assert numeracja.niedokonczony_szkic(conn, rok=2026) is None
+
+    conn.execute("UPDATE rachunek_bankowy SET waluta = NULL WHERE domyslny = 1")
+    conn.commit()
+    wynik = wystaw.wystaw(
+        cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026, nabywca_nip="1111111111", tryb="offline",
+        srodowisko="test", http=mock_ksef_client,
+    )
+    assert wynik.numer == "FV/2026/1"
+
+
+def test_faktura_w_walucie_przy_koncie_pln_nie_jest_odmawiana_przez_ten_warunek(conn, cfg, mock_ksef_client):
+    """Konto PLN nie blokuje faktury walutowej: ta odmowa nie dotyczy konta PLN, więc kod błędu, jeśli jest, to inny."""
+    conn.execute("UPDATE rachunek_bankowy SET waluta = 'PLN' WHERE domyslny = 1")
+    conn.commit()
+    try:
+        wystaw.wystaw(
+            cfg, conn, zbuduj_dane=lambda numer: replace(_zbuduj_dane(numer), waluta="EUR"),
+            rok=2026, nabywca_nip="1111111111", tryb="offline", srodowisko="test", http=mock_ksef_client,
+        )
+    except FakturyError as blad:
+        assert blad.kod != "faktury.rachunek_w_innej_walucie"
+
+
 def _mock_handler_bl_status_zwolniony(request: httpx.Request) -> httpx.Response:
     """Jak `_mock_handler`, ale biała lista odpowiada realnym statusem
     VAT innym niż 'Czynny'. Dotąd żaden test tego pliku nie sprawdzał tej
