@@ -1362,3 +1362,35 @@ def test_cena_z_kropka_jako_tysiace_odmawia_a_z_przecinkiem_daje_tysiac_zl(cfg, 
 
     wynik = _wystaw(cfg, conn, rolnik_id, ilosc="2", cena="1000,00")
     assert wynik.wartosc_netto == Decimal("2000.00")
+
+
+def test_korekta_z_cena_z_kropka_tysiace_odmawia_bez_zmiany_faktury(cfg, conn):
+    # „1.000” może być tysiącem albo jednym złotym, więc korekta odmawia jak wystawienie. Faktura zostaje bez zmiany.
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id, ilosc="1", cena="7000")
+    with pytest.raises(NieprawidloweDaneError, match="dwa sposoby"):
+        _skoryguj(cfg, conn, wynik.id, ilosc="1", cena="1.000")
+    assert conn.execute("SELECT COUNT(*) FROM faktura_rr WHERE korygowana_id = ?", (wynik.id,)).fetchone()[0] == 0
+    assert _kpir_koszt(conn, "2027-04") == Decimal("7000.00")
+
+
+def test_kazda_funkcja_zapisu_rr_zwraca_eksport_z_plikami_na_dysku(cfg, conn):
+    # Strażnik listy `eksport` w wyniku: wystaw, zapłać, skoryguj, rozlicz i cofnij oddają pliki, które są już na dysku
+    # po zatwierdzeniu. Pusta lista przeszłaby po cichu, bo żaden inny test RR jej nie czyta.
+    def _sprawdz(eksport):
+        assert eksport
+        assert all(plik.exists() for plik in eksport)
+
+    rolnik_id = _rolnik(conn)
+    wystawiona = _wystaw(cfg, conn, rolnik_id, ilosc="1", cena="7000")
+    _sprawdz(wystawiona.eksport)
+    zaplacona = _zaplac(cfg, conn, wystawiona.id)
+    _sprawdz(zaplacona.eksport)
+    korekta = _skoryguj(cfg, conn, wystawiona.id, ilosc="1", cena="700")
+    _sprawdz(korekta.eksport)
+    _sprawdz(_rozlicz(cfg, conn, korekta.id, data_przeplywu=date(2027, 5, 12)).eksport)
+
+    druga = _wystaw(cfg, conn, rolnik_id, ilosc="2", cena="100")
+    _sprawdz(druga.eksport)
+    _sprawdz(_zaplac(cfg, conn, druga.id, tytul_przelewu=None).eksport)
+    _sprawdz(vat_rr.cofnij_zaplate(cfg, conn, kontekst=_kontekst(), faktura_rr_id=druga.id).eksport)

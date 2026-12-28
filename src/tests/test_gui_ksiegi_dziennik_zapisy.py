@@ -262,7 +262,7 @@ def test_blad_eksportu_po_zapisie_nie_otwiera_formularza_drugi_raz(
 ):
     """Dekret zapisany, a eksport po zapisie pada (plik otwarty w Excelu). Dekret jest w dzienniku raz, a formularz
     się nie otwiera ponownie: drugie OK zaksięgowałoby ten sam dekret drugi raz. Komunikat każe sprawdzić dziennik.
-    `RuntimeError` eksportu usługa zamienia na `BazaError`, `OSError` przechodzi bez zmian."""
+    Eksport, który pada (`OSError` albo `RuntimeError`), usługa zamienia na `BazaError` `eksport.po_zapisie`."""
     cfg, watek, sciezka_bazy = przygotuj(z_ksiegami=True)
     ekran = EkranDziennik(cfg, watek)
     qtbot.addWidget(ekran)

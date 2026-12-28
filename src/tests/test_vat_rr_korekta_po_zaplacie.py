@@ -504,3 +504,59 @@ def test_doplata_bez_odliczenia_w_okresie_ze_zlozonym_jpk_nie_ma_zdania_o_korekc
 
     assert rozliczenie.ma_prawo_odliczenia is False
     assert rozliczenie.korekta_jpk is None
+
+
+def _przygotuj_zaplacona_korekte(cfg, conn):
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id, ilosc="1", cena="7000")
+    _zaplac(cfg, conn, wynik.id)
+    return _korekta(cfg, conn, wynik.id, ilosc="1", cena="700", data=date(2027, 5, 5))
+
+
+def test_zwrot_w_kwartale_ze_recznym_wpisem_jpk_v7k_mowi_o_korekcie(cfg, conn):
+    # Ręcznie: wpis JPK_V7K za 2027-10 (kanał inny) niesie deklarację za cały kwartał październik-grudzień. Przepływ
+    # 15.11.2027 wpisuje się w ten kwartał, więc zdanie o korekcie ewidencji musi być.
+    korekta = _przygotuj_zaplacona_korekte(cfg, conn)
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7K', '2027-10', '2027-11-20', 'przyjete', 'recznie')"
+    )
+
+    rozliczenie = _rozlicz(cfg, conn, korekta.id, data_przeplywu=date(2027, 11, 15), dzisiaj=date(2027, 11, 15))
+
+    assert rozliczenie.okres_vat == "2027-11"
+    assert rozliczenie.korekta_jpk is not None
+    assert "korekt" in rozliczenie.korekta_jpk
+
+
+def test_zlozony_jpk_za_pozniejszy_miesiac_nie_daje_zdania_o_korekcie(cfg, conn):
+    # Ręcznie: JPK_V7M za listopad 2027 jest złożony, a zwrot wpisuje się w październik. Złożony późniejszy plik nie jest
+    # korektą ewidencji października, więc zdania nie ma, a wiersz rejestru powstaje.
+    korekta = _przygotuj_zaplacona_korekte(cfg, conn)
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7M', '2027-11', '2027-12-20', 'przyjete', 'recznie')"
+    )
+
+    rozliczenie = _rozlicz(cfg, conn, korekta.id, data_przeplywu=date(2027, 10, 15), dzisiaj=date(2027, 10, 15))
+
+    assert rozliczenie.rejestr_zakup_id is not None
+    assert rozliczenie.korekta_jpk is None
+
+
+def test_wysylka_jpk_bez_wyniku_daje_zdanie_bez_twierdzenia_o_zlozeniu(cfg, conn):
+    # Ręcznie: wysyłka JPK za październik na bramkę produkcyjną nie ma zakończenia, więc nie wiadomo, czy urząd ją przyjął.
+    # Zdanie o korekcie idzie wtedy warunkowo i nie twierdzi, że JPK jest złożony.
+    korekta = _przygotuj_zaplacona_korekte(cfg, conn)
+    conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES ('2027-10', 'v7m.xml', '0', '0', '0', '0', '0', '0')"
+    )
+    conn.execute("INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji) VALUES ('2027-10', 'prod', 'token_eus')")
+
+    rozliczenie = _rozlicz(cfg, conn, korekta.id, data_przeplywu=date(2027, 10, 15), dzisiaj=date(2027, 10, 15))
+
+    assert rozliczenie.korekta_jpk is not None
+    assert "nie ma wyniku" in rozliczenie.korekta_jpk
+    assert "jest już złożony" not in rozliczenie.korekta_jpk

@@ -421,6 +421,35 @@ def test_strona_wystawia_korekte_i_pokazuje_ja_przy_fakturze_pierwotnej(klient, 
     assert "korekta faktury RR/2027/0001" in tekst
 
 
+def test_rozliczenie_korekty_w_okresie_ze_zlozonym_jpk_pokazuje_zdanie_o_korekcie(klient, csrf_sesji, ustawienia):
+    # Wiersz rejestru wpada w paździenik 2026, za który JPK jest złożony: strona musi powiedzieć o korekcie ewidencji
+    # (art. 109 ust. 3e ustawy o VAT), a nie tylko podać numer wiersza.
+    _zaplacona_korekta_2026(klient, csrf_sesji, ustawienia)
+    polaczenie = db.polacz(ustawienia.cfg.sciezka("baza_danych"))
+    try:
+        polaczenie.execute(
+            "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+            "VALUES ('inny', 'JPK_V7M', '2026-10', '2026-11-20', 'przyjete', 'recznie')"
+        )
+        polaczenie.commit()
+    finally:
+        polaczenie.close()
+
+    dobre = klient.post(
+        "/faktury-zakup/rr/rozlicz-korekte",
+        data={
+            **_podstawa(csrf_sesji, TOKEN + "q"),
+            "korekta_rr_id": "2",
+            "rachunek": "",
+            "tytul_przelewu": "",
+            "dokument_zaplaty": "",
+            "data_przeplywu": "2026-10-15",
+        },
+    )
+    assert dobre.status_code == 200
+    assert "art. 109 ust. 3e" in dobre.text
+
+
 @pokrywa_mutacje("cofnij_zaplate_rr")
 def test_strona_cofa_zaplate_i_wraca_formularz_zaplaty(klient, csrf_sesji, ustawienia):
     _wystaw_rr_2027(klient, csrf_sesji, ustawienia)
