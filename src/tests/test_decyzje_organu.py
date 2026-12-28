@@ -56,6 +56,13 @@ def conn(tmp_path):
     polaczenie.close()
 
 
+@pytest.fixture(autouse=True)
+def _dzisiaj_po_wplatach_2027(monkeypatch):
+    """Wpłaty z 21.03.2027 nie są z przyszłości względem dnia biegu: `zaplac` odmawia dat późniejszych niż
+    `dzisiaj()`, więc testy zamrażają dzień na 23.03.2027. `raising=False`: bez zmiany `dzisiaj` nie istnieje."""
+    monkeypatch.setattr(decyzje_organu, "dzisiaj", lambda: date(2027, 3, 23), raising=False)
+
+
 def _dodaj_vat(conn, kontekst: Kontekst, *, doreczono: str | None = None) -> int:
     return decyzje_organu.dodaj(
         _CFG,
@@ -118,6 +125,20 @@ def test_wplata_ponad_rate_jest_odmowa(conn, kontekst):
         decyzje_organu.zaplac(
             _CFG, conn, kontekst=kontekst, decyzja_id=decyzja_id, rata_nr=1, data_wplaty="2027-03-21", kwota="2001"
         )
+
+
+def test_wplata_z_data_z_przyszlosci_jest_odmowa_bez_wiersza(conn, kontekst, monkeypatch):
+    """Dzień biegu 20.03.2027, wpłata z 21.03.2027 to data z przyszłości: rata nie jest zapłacona, a `zaplac`
+    odmawia kodem `decyzja.data` przed zapisem. Ręcznie: 21.03.2027 > 20.03.2027. Dziś wiersz powstaje.
+    Na starym kodzie test jest czerwony: `zaplac` nie rzuca wyjątku, a wiersz wpłaty zostaje zapisany."""
+    monkeypatch.setattr(decyzje_organu, "dzisiaj", lambda: date(2027, 3, 20), raising=False)
+    decyzja_id = _dodaj_vat(conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        decyzje_organu.zaplac(
+            _CFG, conn, kontekst=kontekst, decyzja_id=decyzja_id, rata_nr=1, data_wplaty="2027-03-21", kwota="2000"
+        )
+    assert blad.value.kod == "decyzja.data"
+    assert conn.execute("SELECT count(*) FROM decyzja_organu_wplata").fetchone()[0] == 0
 
 
 def test_zastepuje_pozycje_wplaty_tego_zobowiazania(conn, kontekst):
