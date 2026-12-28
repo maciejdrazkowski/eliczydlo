@@ -24,14 +24,14 @@ stanem:
 from __future__ import annotations
 
 import sqlite3
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.bledy import PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.podatki import profil as podatki_profil
@@ -327,64 +327,6 @@ def test_miesiac_biezacy_nie_jest_do_zatwierdzenia(
     wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=DZISIAJ)
 
     assert f"zamkniecie:{OKRES}" not in _identyfikatory(wynik)
-
-
-def test_pozycje_zamkniec_nie_czytaja_dane_zamkniec_i_bramka_tylko_dla_miesiaca_z_wpisami(
-    cfg: Konfiguracja, conn: sqlite3.Connection, monkeypatch
-):
-    """Wpisy w lipcu (skończony miesiąc) i w sierpniu (bieżący). Bramka liczy się raz, dla lipca, a `dane_zamkniec`
-    nie jest czytane wcale: liczy blokady bieżącego miesiąca i sumy roku, a skrzynka potrzebuje tylko flagi `zamkniety`.
-    Bez poprawki `dane_zamkniec` zostaje wywołane i test pada na asercji w atrapie."""
-    _dodaj_wpis_kpir(conn, miesiac="2026-07")
-    _dodaj_wpis_kpir(conn, miesiac=OKRES, lp=2)
-
-    def zakaz_dane_zamkniec(*_args, **_kwargs):
-        raise AssertionError("_pozycje_zamkniec nie czyta dane_zamkniec")
-
-    monkeypatch.setattr(skrzynka.uslugi_kpir, "dane_zamkniec", zakaz_dane_zamkniec)
-    wywolania: list[str] = []
-    oryginal = skrzynka.uslugi_rozliczenie.bramka_miesiaca
-
-    def bramka(cfg_, conn_, okres):
-        wywolania.append(okres)
-        return oryginal(cfg_, conn_, okres)
-
-    monkeypatch.setattr(skrzynka.uslugi_rozliczenie, "bramka_miesiaca", bramka)
-
-    pozycje = skrzynka._pozycje_zamkniec(cfg, conn, 2026, OKRES)
-
-    assert wywolania == ["2026-07"]
-    assert [p.identyfikator for p in pozycje] == ["zamkniecie:2026-07"]
-
-
-def test_domkniecie_spolki_pomija_miekko_domkniety_miesiac_bez_bramki(
-    cfg: Konfiguracja, conn: sqlite3.Connection, monkeypatch
-):
-    """Księgi spółki: marzec 2026 ma już miękkie domknięcie, kwiecień nie. Bramka liczy się tylko dla kwietnia, a karta
-    jest jedna. Bez poprawki bramka liczy się także dla marca, bo domknięcie sprawdza się dopiero po bramce."""
-    monkeypatch.setattr(
-        skrzynka.ksiegi_model, "okresy", lambda _conn: [SimpleNamespace(status="otwarty", nazwa="2026")]
-    )
-    monkeypatch.setattr(skrzynka, "_miesiace_z_dekretami", lambda _conn, _okres: ("2026-03", "2026-04"))
-    monkeypatch.setattr(
-        skrzynka.uslugi_rozliczenie,
-        "domkniecie_miekkie_ts",
-        lambda _conn, okres: "2026-07-01T10:00:00" if okres == "2026-03" else "",
-    )
-    wywolania: list[str] = []
-
-    def bramka(_cfg, _conn, okres):
-        wywolania.append(okres)
-        return SimpleNamespace(
-            poza_zakresem_ksiegi=False, mozna_zamknac=True, krok7=SimpleNamespace(status="Oczekuje")
-        )
-
-    monkeypatch.setattr(skrzynka.uslugi_rozliczenie, "bramka_miesiaca", bramka)
-
-    pozycje = skrzynka._pozycje_domkniec_spolki(cfg, conn, OKRES)
-
-    assert wywolania == ["2026-04"]
-    assert [p.identyfikator for p in pozycje] == ["domkniecie:2026-04"]
 
 
 def test_miesiac_bez_wpisow_nie_jest_do_zatwierdzenia(
@@ -1163,8 +1105,13 @@ def test_grudzien_gotowy_do_zamkniecia_zostaje_w_zatwierdzeniu_w_styczniu(
     jawnie wybranym grudniu 2026. Bez poprawki rok 2027 nie niesie grudnia, a jawny grudzień odcina
     sam siebie jako „bieżący” miesiąc."""
 
+    def dane_zamkniec(_cfg, _conn, rok: int):
+        return SimpleNamespace(
+            miesiace=[SimpleNamespace(okres=f"{rok}-{m:02d}", zamkniety=False) for m in range(1, 13)]
+        )
+
     def wpisy(_conn, rok: int):
-        miesiace = [SimpleNamespace(miesiac="2026-12", zamkniety=False)] if rok == 2026 else []
+        miesiace = [SimpleNamespace(miesiac="2026-12")] if rok == 2026 else []
         return SimpleNamespace(miesiace=miesiace)
 
     def stan(_cfg, _conn, okres: str):
@@ -1176,6 +1123,7 @@ def test_grudzien_gotowy_do_zamkniecia_zostaje_w_zatwierdzeniu_w_styczniu(
             krok7=SimpleNamespace(status="Oczekuje"),
         )
 
+    monkeypatch.setattr(skrzynka.uslugi_kpir, "dane_zamkniec", dane_zamkniec)
     monkeypatch.setattr(skrzynka, "stan_ksiegi", wpisy)
     monkeypatch.setattr(skrzynka.uslugi_rozliczenie, "bramka_miesiaca", stan)
 
@@ -1299,7 +1247,33 @@ def test_udane_powtorzenie_zdejmuje_nieudana_operacje_z_kolejki(cfg: Konfiguracj
     assert skrzynka._pozycje_nieudanych(conn) == ()
 
 
-def test_certyfikat_offline_wygasa_osobna_pozycja(cfg: Konfiguracja, conn, tmp_path: Path, monkeypatch):
+def test_pierwsze_pobranie_w_toku_nie_jest_milczeniem_automatu(conn):
+    """Start pobrania minutę przed `teraz` (09:00 UTC), bez żadnego udanego pobrania. Program dopiero zaczyna,
+    więc karta „Automat pobierania faktur z KSeF milczy” z poleceniem `ksef pull` nie może się pojawić.
+    Strzażka kontrolna: start dwie godziny wcześniej bez końca to przerwanie i karta nadal ma być.
+
+    MUTACJA-DOWOD: powrót do `_pozycje_automatu` bez sprawdzenia `trwa` daje jedną pozycję w pierwszym przypadku."""
+    teraz = datetime(2026, 8, 29, 9, 0, tzinfo=UTC)
+    conn.execute(
+        "INSERT INTO dziennik_zdarzen (ts, operacja, encja) VALUES (?, 'ksef_pull_start', 'ksef_pull')",
+        ("2026-08-29T08:59:00.000Z",),
+    )
+    conn.commit()
+
+    assert skrzynka._pozycje_automatu(conn, teraz=teraz) == ()
+
+    conn.execute("DELETE FROM dziennik_zdarzen WHERE operacja = 'ksef_pull_start'")
+    conn.execute(
+        "INSERT INTO dziennik_zdarzen (ts, operacja, encja) VALUES (?, 'ksef_pull_start', 'ksef_pull')",
+        ("2026-08-29T07:00:00.000Z",),
+    )
+    conn.commit()
+
+    pozycje = skrzynka._pozycje_automatu(conn, teraz=teraz)
+    assert [p.identyfikator for p in pozycje] == ["automat:ksef-pull"]
+
+
+def test_certyfikat_offline_wygasa_osobna_pozycja(cfg: Konfiguracja, tmp_path: Path, monkeypatch):
     """Uwierzytelniający wygasa 29.08.2027, poza oknem 30 dni: pozycji nie ma. Offline (KOD II) wygasa
     1.09.2026, a dziś 29.08.2026: 3 dni, więc pozycja „Wysoki” z terminem 1.09.2026 i poleceniem
     wniosku offline."""
@@ -1314,11 +1288,10 @@ def test_certyfikat_offline_wygasa_osobna_pozycja(cfg: Konfiguracja, conn, tmp_p
             certyfikat_wygasa_tekst="2027-08-29",
             certyfikat_srodowisko="test",
             offline_wygasa_tekst="2026-09-01",
-            niesprawdzono_w_procesie=False,
         ),
     )
 
-    (pozycja,) = skrzynka._pozycje_certyfikatu_ksef(cfg_ksef, conn, DZISIAJ)
+    (pozycja,) = skrzynka._pozycje_certyfikatu_ksef(cfg_ksef, DZISIAJ)
 
     assert pozycja.identyfikator == "certyfikat-ksef-offline:test"
     assert pozycja.waga == "Wysoki"
@@ -1472,7 +1445,7 @@ def test_config_bez_ksef_nie_ma_pozycji_certyfikatu(tmp_path):
     """Config bez `[ksef]` oznacza program bez KSeF: odmowa właściwości zamienia się w brak pozycji, jak przed zmianą."""
     cfg = Konfiguracja(katalog_glowny=tmp_path, dane_surowe={})
 
-    assert skrzynka._pozycje_certyfikatu_ksef(cfg, None, date(2026, 12, 23)) == ()
+    assert skrzynka._pozycje_certyfikatu_ksef(cfg, date(2026, 12, 23)) == ()
 
 
 def test_miesiac_liczony_raz_na_skrzynke_i_tak_samo_bez_pamieci(cfg, conn, monkeypatch):
@@ -1589,7 +1562,6 @@ def test_zaksiegowana_jedyna_niezaksiegowana_faktura_znika_ze_skrzynki(cfg, conn
     po = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj)
     assert not any(p.identyfikator.startswith(prefiks) for p in po.pozycje)
 
-
 def _licznik_wywolan(monkeypatch, modul, nazwa: str, okres_z_argumentow) -> list:
     """Podmienia funkcję modułu na licznik, który dalej woła oryginał. Zwraca listę okresów z kolejnych wywołań."""
     oryginal = getattr(modul, nazwa)
@@ -1602,66 +1574,67 @@ def _licznik_wywolan(monkeypatch, modul, nazwa: str, okres_z_argumentow) -> list
     monkeypatch.setattr(modul, nazwa, licznik)
     return wywolania
 
-
-def test_skrzynka_liczy_zaleglosci_i_korekty_raz_na_otwarcie(cfg: Konfiguracja, conn: sqlite3.Connection, monkeypatch):
-    """JDG od 2026-01, dwa niezamknięte miesiące z wpisami, dziś 15.03.2026. Zaległości liczą się raz na otwarcie
-    (`_zalegle_zgloszenia_zus`), a korekty art. 89b raz na każdy okres (`_zakup_zle_dlugi`). Bez pamięci zaległości
-    liczą się dwa razy (`_pozycje_zaleglosci` i `_okresy_vat_z_zaleglascia`), a korekty bieżącego okresu co najmniej
-    dwa razy. Test pada na starym kodzie na asercji o długości listy."""
-    from eliczydlo.uslugi import korekty_vat as uslugi_korekty  # noqa: PLC0415
-
-    _dodaj_wpis_kpir(conn, miesiac="2026-01")
-    _dodaj_wpis_kpir(conn, miesiac="2026-02", lp=2)
-    zus = _licznik_wywolan(monkeypatch, skrzynka.uslugi_zaleglosci, "_zalegle_zgloszenia_zus", lambda a, k: 1)
-    zakup = _licznik_wywolan(monkeypatch, uslugi_korekty, "_zakup_zle_dlugi", lambda a, k: a[1])
-
-    skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 3, 15))
-
-    assert len(zus) == 1
-    assert sorted(zakup) == sorted(set(zakup)), f"okres liczony więcej niż raz: {zakup}"
-
-
-def test_skrzynka_problemy_dokumentow_liczone_raz_i_blad_w_obu_zrodlach(cfg: Konfiguracja, conn: sqlite3.Connection, monkeypatch):
-    """Obliczenie problemów miesiąca rzuca dla jednego okresu. Błąd ma trafić do `bledy_zrodel` źródła, a obliczenie
-    wykonuje się raz, także gdy dwa źródła go czytają. Bez `raz()` na `_problemy_dokumenty` obliczenie idzie dwa razy."""
-    _dodaj_wpis_kpir(conn, miesiac="2026-01")
-    wywolania: list[str] = []
-    oryginal = skrzynka.uslugi_rozliczenie._problemy_dokumenty_z_bazy
-
-    def pada(cfg_, conn_, okres, rok):
-        wywolania.append(okres)
-        if okres == "2026-01":
-            raise NieprawidloweDaneError("celowy błąd odczytu okresu", kod="test.celowy")
-        return oryginal(cfg_, conn_, okres, rok)
-
-    monkeypatch.setattr(skrzynka.uslugi_rozliczenie, "_problemy_dokumenty_z_bazy", pada)
-
-    wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 3, 15))
-
-    assert wywolania.count("2026-01") == 1
-    assert "Rozliczenie miesiąca" in [nazwa for nazwa, _ in wynik.bledy_zrodel]
-
-
-def test_skrzynka_z_pamiecia_rowna_sie_zwyklemu_wywolaniu(cfg: Konfiguracja, conn: sqlite3.Connection, monkeypatch):
-    """Pozycje i `bledy_zrodel` przy pamięci odczytu są te same co przy zwykłym wywołaniu każdej funkcji."""
-    from eliczydlo.core import odczyt  # noqa: PLC0415 (test podmienia odczyt.raz)
-
-    _dodaj_wpis_kpir(conn, miesiac="2026-01")
-    _dodaj_wpis_kpir(conn, miesiac="2026-02", lp=2)
-    z_pamiecia = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 3, 15))
-    monkeypatch.setattr(odczyt, "raz", lambda _klucz, licz: licz())
-    bez_pamieci = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 3, 15))
-
-    assert z_pamiecia.pozycje == bez_pamieci.pozycje
-    assert z_pamiecia.bledy_zrodel == bez_pamieci.bledy_zrodel
-
-
 def _zamknij_miesiac(conn: sqlite3.Connection, okres: str) -> None:
     conn.execute(
         "INSERT INTO zamkniecie_miesiaca (okres, suma_kontrolna_kpir) VALUES (?, 'abc')", (okres,)
     )
     conn.commit()
 
+def test_pozycje_zamkniec_nie_czytaja_dane_zamkniec_i_bramka_tylko_dla_miesiaca_z_wpisami(
+    cfg: Konfiguracja, conn: sqlite3.Connection, monkeypatch
+):
+    """Wpisy w lipcu (skończony miesiąc) i w sierpniu (bieżący). Bramka liczy się raz, dla lipca, a `dane_zamkniec`
+    nie jest czytane wcale: liczy blokady bieżącego miesiąca i sumy roku, a skrzynka potrzebuje tylko flagi `zamkniety`.
+    Bez poprawki `dane_zamkniec` zostaje wywołane i test pada na asercji w atrapie."""
+    _dodaj_wpis_kpir(conn, miesiac="2026-07")
+    _dodaj_wpis_kpir(conn, miesiac=OKRES, lp=2)
+
+    def zakaz_dane_zamkniec(*_args, **_kwargs):
+        raise AssertionError("_pozycje_zamkniec nie czyta dane_zamkniec")
+
+    monkeypatch.setattr(skrzynka.uslugi_kpir, "dane_zamkniec", zakaz_dane_zamkniec)
+    wywolania: list[str] = []
+    oryginal = skrzynka.uslugi_rozliczenie.bramka_miesiaca
+
+    def bramka(cfg_, conn_, okres):
+        wywolania.append(okres)
+        return oryginal(cfg_, conn_, okres)
+
+    monkeypatch.setattr(skrzynka.uslugi_rozliczenie, "bramka_miesiaca", bramka)
+
+    pozycje = skrzynka._pozycje_zamkniec(cfg, conn, 2026, OKRES)
+
+    assert wywolania == ["2026-07"]
+    assert [p.identyfikator for p in pozycje] == ["zamkniecie:2026-07"]
+
+def test_domkniecie_spolki_pomija_miekko_domkniety_miesiac_bez_bramki(
+    cfg: Konfiguracja, conn: sqlite3.Connection, monkeypatch
+):
+    """Księgi spółki: marzec 2026 ma już miękkie domknięcie, kwiecień nie. Bramka liczy się tylko dla kwietnia, a karta
+    jest jedna. Bez poprawki bramka liczy się także dla marca, bo domknięcie sprawdza się dopiero po bramce."""
+    monkeypatch.setattr(
+        skrzynka.ksiegi_model, "okresy", lambda _conn: [SimpleNamespace(status="otwarty", nazwa="2026")]
+    )
+    monkeypatch.setattr(skrzynka, "_miesiace_z_dekretami", lambda _conn, _okres: ("2026-03", "2026-04"))
+    monkeypatch.setattr(
+        skrzynka.uslugi_rozliczenie,
+        "domkniecie_miekkie_ts",
+        lambda _conn, okres: "2026-07-01T10:00:00" if okres == "2026-03" else "",
+    )
+    wywolania: list[str] = []
+
+    def bramka(_cfg, _conn, okres):
+        wywolania.append(okres)
+        return SimpleNamespace(
+            poza_zakresem_ksiegi=False, mozna_zamknac=True, krok7=SimpleNamespace(status="Oczekuje")
+        )
+
+    monkeypatch.setattr(skrzynka.uslugi_rozliczenie, "bramka_miesiaca", bramka)
+
+    pozycje = skrzynka._pozycje_domkniec_spolki(cfg, conn, OKRES)
+
+    assert wywolania == ["2026-04"]
+    assert [p.identyfikator for p in pozycje] == ["domkniecie:2026-04"]
 
 def test_zakup_z_zamknietego_miesiaca_wraca_jako_pozycja_ze_wskazaniem_otwartego(cfg, conn):
     """JDG: listopad 2026 zamknięty, zakup wystawiony 30.11.2026 nigdzie niezaksięgowany, dziś 12.12.2026. Skrzynka
@@ -1683,7 +1656,6 @@ def test_zakup_z_zamknietego_miesiaca_wraca_jako_pozycja_ze_wskazaniem_otwartego
     assert len(karty) == 1
     assert "(2026-11)" in karty[0].tytul
     assert "--miesiac 2026-12" in karty[0].naprawa
-
 
 def test_dowody_po_zamknieciu_zwraca_pary_miesiac_problem_raz(cfg, conn, monkeypatch):
     """`dowody_po_zamknieciu` dostaje listę zamkniętych miesięcy i zwraca pary (miesiąc, Problem). Zakup z innego
@@ -1708,3 +1680,33 @@ def test_dowody_po_zamknieciu_zwraca_pary_miesiac_problem_raz(cfg, conn, monkeyp
     assert [m for m, _ in pary] == ["2026-11", "2026-10"]
     assert [p.kod for _, p in pary] == ["zakup_niezaksiegowany", "zakup_niezaksiegowany"]
     assert len(odczyty) == 1
+
+def test_skrzynka_liczy_zaleglosci_i_korekty_raz_na_otwarcie(cfg: Konfiguracja, conn: sqlite3.Connection, monkeypatch):
+    """JDG od 2026-01, dwa niezamknięte miesiące z wpisami, dziś 15.03.2026. Zaległości liczą się raz na otwarcie
+    (`_zalegle_zgloszenia_zus`), a korekty art. 89b raz na każdy okres (`_zakup_zle_dlugi`). Bez pamięci zaległości
+    liczą się dwa razy (`_pozycje_zaleglosci` i `_okresy_vat_z_zaleglascia`), a korekty bieżącego okresu co najmniej
+    dwa razy. Test pada na starym kodzie na asercji o długości listy."""
+    from eliczydlo.uslugi import korekty_vat as uslugi_korekty  # noqa: PLC0415
+
+    _dodaj_wpis_kpir(conn, miesiac="2026-01")
+    _dodaj_wpis_kpir(conn, miesiac="2026-02", lp=2)
+    zus = _licznik_wywolan(monkeypatch, skrzynka.uslugi_zaleglosci, "_zalegle_zgloszenia_zus", lambda a, k: 1)
+    zakup = _licznik_wywolan(monkeypatch, uslugi_korekty, "_zakup_zle_dlugi", lambda a, k: a[1])
+
+    skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 3, 15))
+
+    assert len(zus) == 1
+    assert sorted(zakup) == sorted(set(zakup)), f"okres liczony więcej niż raz: {zakup}"
+
+def test_skrzynka_z_pamiecia_rowna_sie_zwyklemu_wywolaniu(cfg: Konfiguracja, conn: sqlite3.Connection, monkeypatch):
+    """Pozycje i `bledy_zrodel` przy pamięci odczytu są te same co przy zwykłym wywołaniu każdej funkcji."""
+    from eliczydlo.core import odczyt  # noqa: PLC0415 (test podmienia odczyt.raz)
+
+    _dodaj_wpis_kpir(conn, miesiac="2026-01")
+    _dodaj_wpis_kpir(conn, miesiac="2026-02", lp=2)
+    z_pamiecia = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 3, 15))
+    monkeypatch.setattr(odczyt, "raz", lambda _klucz, licz: licz())
+    bez_pamieci = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 3, 15))
+
+    assert z_pamiecia.pozycje == bez_pamieci.pozycje
+    assert z_pamiecia.bledy_zrodel == bez_pamieci.bledy_zrodel

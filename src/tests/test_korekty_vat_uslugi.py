@@ -3794,7 +3794,7 @@ def _dostawa_art17_niemiec(cfg, conn):
         cfg, conn, kontekst=kontekst_testowy(), numer_faktury="DE-ART17-1", nazwa_dostawcy="Dostawca Rhein GmbH",
         adres_dostawcy="Testowa 1, Berlin", kraj_dostawcy="DE", nr_vat_dostawcy="DE123456789", data_wystawienia="2026-09-08",
         data_wykonania="2026-09-08", data_zaplaty="2026-09-08", waluta="PLN", kwota_netto="10000,00",
-        odliczenie="pelne", towar_art17=True, stawka_vat="23", oswiadczenie_art17=True,
+        odliczenie="pelne", towar_art17=True, stawka_vat="23", oswiadczenie_art17=True, kolumna_kosztu="15",
     )
 
 

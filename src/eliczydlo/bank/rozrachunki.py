@@ -424,6 +424,7 @@ def zbuduj_raport(
         "SELECT id, data_waluty, kwota, opis, rachunek_wlasny FROM wyciag_pozycja "
         "WHERE faktura_sprzedazy_id IS NULL AND CAST(kwota AS REAL) > 0 AND data_waluty <= ? "
         "AND id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_przypisanie) "
+        "AND faktura_zakupu_id IS NULL AND id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_przypisanie_zakup) "
         # Ruch zaliczki zajmuje wpłatę od dnia, w którym jego dekret jest czynny, a storno zwalnia ją od dnia storna.
         # Dzień kontrolny decyduje więc o tym, co było na liście w tym dniu, a nie stan dzisiejszy.
         "AND id NOT IN (SELECT z.pozycja_id FROM zaliczka_ruch_wyciagu AS z JOIN dekret AS d ON d.id = z.dekret_id "

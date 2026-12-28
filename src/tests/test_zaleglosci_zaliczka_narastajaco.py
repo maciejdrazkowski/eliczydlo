@@ -437,6 +437,7 @@ def test_ekrany_i_wydruk_zawieszonego_miesiaca_powstaja_bez_kodu_tytulu(tmp_path
         conn,
         miesiac_startowy="2027-01",
         miesiac_docelowy="2027-03",
+        dzisiaj=date(2027, 3, 28),
         nip_firmy=NIP,
         od_dzialalnosci=date(2027, 1, 1),
         koniec_dzialalnosci=None,
