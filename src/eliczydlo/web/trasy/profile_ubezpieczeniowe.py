@@ -17,7 +17,6 @@ from __future__ import annotations
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
-from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.klienci import polecenia
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import data_z_napisu, fragment_historii, koniec_miesiaca_okna, uruchom, uzupelnij
@@ -154,6 +153,14 @@ def profile_ubezpieczeniowe(request: Request) -> Response:
                 }
             )
         osoby_do_wyboru = [(str(o.id), f"{o.imie} {o.nazwisko}") for o in profile]
+        podstawy_do_zmiany = [
+            (
+                str(p.id),
+                f"{o.imie} {o.nazwisko}: od {p.miesiac_od} do {p.miesiac_do or 'nadal'}, {p.kwota_tekst} zł",
+            )
+            for o in profile
+            for p in o.podstawy_etatu
+        ]
         osoby_nieaktywne = [(str(o.id), f"{o.imie} {o.nazwisko}") for o in profile if not o.aktywny]
         kafelki = (
             ("Ubezpieczonych", str(len(profile))),
@@ -168,6 +175,7 @@ def profile_ubezpieczeniowe(request: Request) -> Response:
         {
             "osoby": osoby,
             "osoby_do_wyboru": osoby_do_wyboru,
+            "podstawy_do_zmiany": podstawy_do_zmiany,
             "osoby_nieaktywne": osoby_nieaktywne,
             "okresy_do_ulg": okresy_do_ulg,
             "ulgi_do_usuniecia": ulgi_do_usuniecia,
@@ -184,9 +192,13 @@ def profile_ubezpieczeniowe(request: Request) -> Response:
             "token_osoba": operacje.nowy_token(),
             "token_osoba_dezaktywuj": operacje.nowy_token(),
             "token_osoba_przywroc": operacje.nowy_token(),
+            "token_osoba_popraw": operacje.nowy_token(),
             "token_okres": operacje.nowy_token(),
             "token_ulga": operacje.nowy_token(),
             "token_ulga_usun": operacje.nowy_token(),
+            "token_okres_usun": operacje.nowy_token(),
+            "token_podstawa_etatu_popraw": operacje.nowy_token(),
+            "token_podstawa_etatu_usun": operacje.nowy_token(),
             "token_skladka_reczna": operacje.nowy_token(),
             "token_podstawa_etatu": operacje.nowy_token(),
             "token_podstawa_etatu_zamknij": operacje.nowy_token(),
@@ -274,6 +286,38 @@ def dezaktywuj_osobe(
     )
 
 
+@router.post(f"{EKRAN.sciezka}/osoba-popraw")
+def popraw_osobe(
+    request: Request,
+    token_operacji: str = Form(""),
+    ubezpieczony_id: int = Form(...),
+    imie: str = Form(""),
+    nazwisko: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"imię": imie, "nazwisko": nazwisko})
+        return polecenia.popraw_osobe_ubezpieczenia(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: poprawka danych osoby ubezpieczonej nr {ubezpieczony_id}"),
+            ubezpieczony_id=ubezpieczony_id,
+            imie=imie,
+            nazwisko=nazwisko,
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="ubezpieczony_popraw",
+        skrot_danych=True,
+        odmowa_zwalnia_token=True,
+        tytul="Poprawka danych osoby ubezpieczonej",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
 @router.post(f"{EKRAN.sciezka}/osoba-przywroc")
 def przywroc_osobe(
     request: Request,
@@ -354,10 +398,11 @@ def dodaj_podstawe_etatu(
     miesiac_do: str = Form(""),
     bez_konca: str = Form(""),
     kwota: str = Form(""),
+    potwierdzam_korekte_dra: bool = Form(False),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"miesiąc od": miesiac_od, "kwota": kwota})
-        okno_id = polecenia.zapisz_podstawe_etatu(
+        return polecenia.zapisz_podstawe_etatu(
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: podstawa z etatu osoby nr {ubezpieczony_id} od {miesiac_od.strip()}"),
@@ -365,8 +410,8 @@ def dodaj_podstawe_etatu(
             miesiac_od=miesiac_od.strip(),
             miesiac_do=koniec_miesiaca_okna(miesiac_do, bez_konca),
             kwota_tekst=kwota.strip(),
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
         )
-        return f"Zapisano podstawę z etatu od {miesiac_od.strip()} (okno nr {okno_id})."
 
     return uruchom(
         request,
@@ -392,10 +437,11 @@ def dodaj_ulge(
     bez_konca: str = Form(""),
     podstawa_prawna: str = Form(""),
     byly_pracodawca: str = Form(""),
+    potwierdzam_korekte_dra: bool = Form(False),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"podstawa prawna": podstawa_prawna})
-        ulga_id = polecenia.zapisz_ulge_skladkowa(
+        return polecenia.zapisz_ulge_skladkowa(
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: dodanie ulgi składkowej do okresu nr {okres_id}"),
@@ -405,8 +451,8 @@ def dodaj_ulge(
             obowiazuje_do_tekst=_koniec(obowiazuje_do, bez_konca),
             podstawa_prawna=podstawa_prawna.strip(),
             byly_pracodawca=None if not byly_pracodawca else byly_pracodawca == "tak",
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
         )
-        return f"Zapisano ulgę składkową nr {ulga_id}."
 
     return uruchom(
         request,
@@ -444,6 +490,101 @@ def usun_ulge_skladkowa(
         skrot_danych=True,
         odmowa_zwalnia_token=True,
         tytul="Usunięcie ulgi składkowej",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/okres-usun")
+def usun_okres_ubezpieczenia(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres_id: int = Form(...),
+    potwierdzam_korekte_dra: bool = Form(False),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        return polecenia.usun_okres_ubezpieczenia(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: usunięcie okresu ubezpieczenia nr {okres_id}"),
+            okres_id=okres_id,
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="okres_ubezpieczenia_usun",
+        skrot_danych=True,
+        odmowa_zwalnia_token=True,
+        tytul="Usunięcie okresu ubezpieczenia",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/podstawa-etatu-popraw")
+def popraw_podstawe_etatu(
+    request: Request,
+    token_operacji: str = Form(""),
+    okno_id: int = Form(...),
+    miesiac_od: str = Form(""),
+    miesiac_do: str = Form(""),
+    bez_konca: str = Form(""),
+    kwota: str = Form(""),
+    potwierdzam_korekte_dra: bool = Form(False),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"miesiąc od": miesiac_od, "kwota": kwota})
+        return polecenia.popraw_podstawe_etatu(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: poprawka podstawy z etatu nr {okno_id}"),
+            okno_id=okno_id,
+            miesiac_od=miesiac_od.strip(),
+            miesiac_do=koniec_miesiaca_okna(miesiac_do, bez_konca),
+            kwota_tekst=kwota.strip(),
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="podstawa_etatu_popraw",
+        skrot_danych=True,
+        odmowa_zwalnia_token=True,
+        tytul="Poprawka podstawy z etatu",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/podstawa-etatu-usun")
+def usun_podstawe_etatu(
+    request: Request,
+    token_operacji: str = Form(""),
+    okno_id: int = Form(...),
+    potwierdzam_korekte_dra: bool = Form(False),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        return polecenia.usun_podstawe_etatu(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: usunięcie podstawy z etatu nr {okno_id}"),
+            okno_id=okno_id,
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="podstawa_etatu_usun",
+        skrot_danych=True,
+        odmowa_zwalnia_token=True,
+        tytul="Usunięcie podstawy z etatu",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
@@ -526,17 +667,8 @@ def popraw_podstawe_okresu(
     potwierdzam_korekte_dra: bool = Form(False),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
-        # Puste pole samo nic nie kasuje: usunięcie podstawy wymaga osobnego zaznaczenia.
-        if usun_podstawe and podstawa_deklarowana.strip():
-            raise NieprawidloweDaneError(
-                "Zaznaczono usunięcie podstawy, a pole podstawy nie jest puste. Wyczyść pole albo odznacz usunięcie.",
-                kod="podatki.podstawa_usun_z_kwota",
-            )
-        if not usun_podstawe and not podstawa_deklarowana.strip():
-            raise NieprawidloweDaneError(
-                "Pole podstawy jest puste. Wpisz kwotę albo zaznacz „Usuń zadeklarowaną podstawę”.",
-                kod="podatki.podstawa_pusta",
-            )
+        # Puste pole samo nic nie kasuje: usunięcie podstawy wymaga osobnego zaznaczenia (te same zdania co w oknie).
+        polecenia.sprawdz_zmiane_podstawy_formularza(podstawa_deklarowana, usun_podstawe)
         return polecenia.popraw_podstawe_okresu(
             kon.cfg,
             kon.conn,
@@ -605,17 +737,18 @@ def dodaj_skladke_reczna(
     token_operacji: str = Form(""),
     miesiac: str = Form(""),
     kwota: str = Form(""),
+    potwierdzam_korekte_dra: bool = Form(False),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"miesiąc": miesiac, "suma składek": kwota})
-        wpis_id = polecenia.zapisz_skladke_reczna(
+        return polecenia.zapisz_skladke_reczna(
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: składki za miesiąc {miesiac.strip()}"),
             miesiac=miesiac.strip(),
             kwota_tekst=kwota.strip(),
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
         )
-        return f"Zapisano składki za {miesiac.strip()} (wpis nr {wpis_id})."
 
     return uruchom(
         request,

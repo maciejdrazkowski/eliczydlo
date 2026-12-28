@@ -40,8 +40,14 @@ from eliczydlo.gui.screens.profile_ubezpieczeniowe import (
     _PodstawaOkresuDialog,
     _SkladkaRecznaDialog,
     _UlgaDialog,
+    _UsunOkresDialog,
     _UsunUlgeDialog,
     _ZamknijOkresDialog,
+)
+from eliczydlo.gui.dialogi_ubezpieczenie import (
+    PoprawOsobeDialog,
+    PoprawPodstaweEtatuDialog,
+    UsunPodstaweEtatuDialog,
 )
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -175,7 +181,7 @@ def test_adapter_zapisz_podstawe_etatu_mutuje(watek_gotowy):
     cfg, watek, sciezka_bazy = watek_gotowy
     conn = db.polacz(sciezka_bazy)
     id_osoby = _zapisz_osobe_wprost(conn)
-    okno_id = polecenia.zapisz_podstawe_etatu(
+    komunikat = polecenia.zapisz_podstawe_etatu(
         cfg, conn, kontekst=kontekst_testowy(), ubezpieczony_id=id_osoby,
         miesiac_od="2026-07", miesiac_do=None, kwota_tekst="4806,00",
     )
@@ -183,7 +189,9 @@ def test_adapter_zapisz_podstawe_etatu_mutuje(watek_gotowy):
         "SELECT id, miesiac_od, miesiac_do, kwota FROM podstawa_etatu"
     ).fetchall()
     conn.close()
-    assert [tuple(w) for w in zapisane] == [(okno_id, "2026-07", None, "4806.00")]
+    # Adapter zwraca komunikat usługi, a nie id: bez miesięcy do korekty to sam opis zapisu.
+    assert komunikat.startswith("Zapisano podstawę z etatu od 2026-07 do bez końca (okno nr ")
+    assert [tuple(w)[1:] for w in zapisane] == [("2026-07", None, "4806.00")]
 
 
 def test_adapter_zapisz_profil_ubezpieczonego_mutuje(watek_gotowy):
@@ -272,13 +280,13 @@ def test_adapter_zapisz_ulge_skladkowa_mutuje(watek_gotowy):
     id_osoby = _zapisz_osobe_wprost(conn)
     id_okresu = _zapisz_okres_wprost(conn, ubezpieczony_id=id_osoby)
 
-    id_ulgi = polecenia.zapisz_ulge_skladkowa(
+    komunikat_ulgi = polecenia.zapisz_ulge_skladkowa(
         cfg, conn, kontekst=kontekst_testowy(), okres_ubezpieczenia_id=id_okresu,
         rodzaj="maly_zus_plus", obowiazuje_od_tekst="2026-01-01",
         obowiazuje_do_tekst="2026-12-31", podstawa_prawna="art. 18c ustawy o systemie ubezpieczeń",
         byly_pracodawca=None,
     )
-    assert id_ulgi > 0
+    assert komunikat_ulgi.startswith("Zapisano ulgę składkową nr ")
 
     profile = polecenia.pobierz_dane_profili_ubezpieczeniowych(
         cfg, conn, kontekst=kontekst_testowy(), na_dzien=date(2026, 6, 1)
@@ -685,12 +693,13 @@ def test_adapter_zapisz_skladke_reczna_mutuje(watek_gotowy):
         kwota_tekst="2465,76",
         potwierdzam_korekte_dra=False,
     )
-    id_wpisu = polecenia.zapisz_skladke_reczna(
+    komunikat = polecenia.zapisz_skladke_reczna(
         cfg, conn, kontekst=kontekst_testowy(), miesiac="2026-07", kwota_tekst="1234,56",
     )
     wiersze = conn.execute("SELECT miesiac, kwota FROM skladka_reczna_miesiaca").fetchall()
     conn.close()
-    assert id_wpisu > 0
+    # Adapter zwraca komunikat z usługi (okno pokazuje go w `QMessageBox`), nie identyfikator wiersza.
+    assert komunikat.startswith("Zapisano składki za 2026-07: 1234.56 zł (wpis nr ")
     assert [tuple(w) for w in wiersze] == [("2026-07", "1234.56")]
 
 
@@ -1280,6 +1289,31 @@ def test_popraw_podstawe_otwiera_sie_z_obecna_kwota_okresu(qtbot, tmp_path, pomo
     assert otwarte == ["5652,00"]
 
 
+def test_okno_podstawy_z_kwota_i_usunieciem_odmawia_tym_samym_zdaniem_co_strona(qtbot, monkeypatch):
+    """Kwota razem z zaznaczonym „Usuń zadeklarowaną podstawę” to odmowa w oknie, bez zamknięcia dialogu i bez
+    wysłania do usługi. Zdanie to `ZDANIE_USUN_Z_KWOTA`, to samo co na stronie. Dane: obecna podstawa 5652,00, wpisana
+    6019,80 i zaznaczone usunięcie. Pusta podstawa z zaznaczeniem przechodzi (usunięcie). Ręcznie: jedna odmowa, zero zaakceptowań."""
+    from eliczydlo.klienci.polecenia import ZDANIE_USUN_Z_KWOTA
+
+    dialog = _PodstawaOkresuDialog("Okres", obecna_podstawa="5652,00")
+    qtbot.addWidget(dialog)
+    ostrzezenia: list[str] = []
+    zaakceptowane: list[bool] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a: ostrzezenia.append(a[2]))
+    monkeypatch.setattr(_PodstawaOkresuDialog, "accept", lambda self: zaakceptowane.append(True))
+
+    dialog._podstawa.setText("6019,80")
+    dialog._usun_deklaracje.setChecked(True)
+    dialog._sprobuj_zaakceptowac()
+    assert ostrzezenia == [ZDANIE_USUN_Z_KWOTA]
+    assert zaakceptowane == []
+
+    dialog._podstawa.setText("")
+    dialog._sprobuj_zaakceptowac()
+    assert zaakceptowane == [True]
+    assert ostrzezenia == [ZDANIE_USUN_Z_KWOTA]
+
+
 def test_popraw_podstawe_pusta_przy_deklaracji_odmawia_bez_zaznaczenia(qtbot, monkeypatch):
     """Pusta podstawa przy zadeklarowanej nie usuwa deklaracji po samym OK (Enter). Dialog odmawia, zostaje otwarty,
     a usunięcie wymaga zaznaczenia „Usuń zadeklarowaną podstawę”.
@@ -1378,9 +1412,11 @@ def test_przycisk_zamknij_podstawe_etatu_zapisuje_po_potwierdzeniu_korekty(qtbot
     osoba = _wiersze_bazy(sciezka_bazy, "SELECT id FROM ubezpieczony")[0][0]
     conn = db.polacz(sciezka_bazy)
     try:
+        # Okno od 2026-01 obejmuje już wpłacony czerwiec, więc zapis idzie z potwierdzeniem korekty DRA.
         polecenia.zapisz_podstawe_etatu(
             cfg, conn, kontekst=kontekst_testowy(), ubezpieczony_id=osoba,
             miesiac_od="2026-01", miesiac_do=None, kwota_tekst="4806,00",
+            potwierdzam_korekte_dra=True,
         )
         with pytest.raises(NieprawidloweDaneError, match="potwierdzenia korekty DRA"):
             polecenia.zamknij_podstawe_etatu(
@@ -1507,3 +1543,120 @@ def test_zaznaczenie_osoby_ustawia_jej_przyciski_i_zajetosc_je_wylacza(qtbot, wa
     ekran._ustaw_zajety(False)
     assert ekran._przycisk_dezaktywuj.isEnabled()
     assert not ekran._przycisk_przywroc.isEnabled()
+
+
+def _ekran_z_zaznaczona_podstawa(qtbot, cfg, watek, sciezka_bazy) -> EkranProfileUbezpieczeniowe:
+    """Osoba z oknem podstawy z etatu od 2026-07 bez końca i zaznaczonym wierszem w tabeli podstaw."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        osoba = _zapisz_osobe_wprost(conn)
+        podatki_ubezpieczenie.zapisz_podstawe_etatu(
+            conn, ubezpieczony_id=osoba, miesiac_od="2026-07", miesiac_do=None, kwota=Decimal("4806.00")
+        )
+    finally:
+        conn.close()
+    ekran = EkranProfileUbezpieczeniowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    ekran._tabela_osoby.selectRow(0)
+    qtbot.waitUntil(lambda: ekran._tabela_podstawy.rowCount() == 1, timeout=5000)
+    ekran._tabela_podstawy.selectRow(0)
+    return ekran
+
+
+def test_przycisk_popraw_podstawe_etatu_jest_aktywny_i_zapisuje_zakres_i_kwote(qtbot, watek_okna, monkeypatch):
+    """Uwaga z recenzji: przycisk „Popraw podstawę z etatu…” był wyszarzony, bo nazwa atrybutu była nadpisana przez
+    przycisk okresu. Test: po zaznaczeniu okna przycisk jest włączony, a zatwierdzenie dialogu zmienia miesiące i
+    kwotę w bazie (okno od 2026-07 bez końca na 2026-08..2026-12, kwota 5000 zł)."""
+    cfg, watek, sciezka_bazy = watek_okna
+    ekran = _ekran_z_zaznaczona_podstawa(qtbot, cfg, watek, sciezka_bazy)
+    assert ekran._przycisk_popraw_podstawe_etatu.isEnabled()
+
+    _monkeypatch_dialog(
+        monkeypatch, PoprawPodstaweEtatuDialog,
+        wynik=QDialog.DialogCode.Accepted,
+        miesiac_od="2026-08", miesiac_do="2026-12", kwota="5000,00", potwierdzam_korekte_dra=False,
+    )
+    ekran._popraw_podstawe_etatu()
+
+    qtbot.waitUntil(
+        lambda: _wiersze_bazy(sciezka_bazy, "SELECT miesiac_od, miesiac_do, kwota FROM podstawa_etatu")
+        == [("2026-08", "2026-12", "5000.00")],
+        timeout=5000,
+    )
+
+
+def test_przycisk_usun_podstawe_etatu_usuwa_okno(qtbot, watek_okna, monkeypatch):
+    """Uwaga z recenzji (test dla każdej z czterech nowych akcji): przycisk „Usuń podstawę z etatu…” włączony po
+    zaznaczeniu, zatwierdzenie usuwa okno z bazy."""
+    cfg, watek, sciezka_bazy = watek_okna
+    ekran = _ekran_z_zaznaczona_podstawa(qtbot, cfg, watek, sciezka_bazy)
+    assert ekran._przycisk_usun_podstawe.isEnabled()
+
+    _monkeypatch_dialog(
+        monkeypatch, UsunPodstaweEtatuDialog,
+        wynik=QDialog.DialogCode.Accepted, potwierdzam_korekte_dra=False,
+    )
+    ekran._usun_podstawe_etatu()
+
+    qtbot.waitUntil(
+        lambda: _wiersze_bazy(sciezka_bazy, "SELECT id FROM podstawa_etatu") == [],
+        timeout=5000,
+    )
+
+
+def test_przycisk_usun_okres_zapisuje_usuniecie_po_potwierdzeniu_korekty(qtbot, watek_okna, monkeypatch):
+    """Uwaga z recenzji (test dla każdej z czterech nowych akcji): „Usuń okres…” przy zaznaczonym okresie
+    z zapłaconą składką za czerwiec (miesiąc rozliczony). Bez potwierdzenia usługa odmawia i okres zostaje.
+    Z potwierdzeniem okres znika z bazy."""
+    cfg, watek, sciezka_bazy = watek_okna
+    okres = _okres_z_wplata_za_czerwiec(sciezka_bazy)
+    ekran = _ekran_z_zaznaczonym_okresem(qtbot, cfg, watek)
+    assert ekran._przycisk_usun_okres.isEnabled()
+
+    _monkeypatch_dialog(
+        monkeypatch, _UsunOkresDialog,
+        wynik=QDialog.DialogCode.Accepted, potwierdzam_korekte_dra=False,
+    )
+    ekran._usun_okres()
+    # Odmowa bez potwierdzenia musi dojść do okna, zanim pójdzie drugie zlecenie. Okno odświeża kopię po
+    # odmowie, więc drugie zlecenie przypięte przed tym odświeżeniem serwer odrzuca jako „kopia nieaktualna”.
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+    assert _wiersze_bazy(sciezka_bazy, "SELECT id FROM okres_ubezpieczenia") == [(okres,)]
+
+    _monkeypatch_dialog(
+        monkeypatch, _UsunOkresDialog,
+        wynik=QDialog.DialogCode.Accepted, potwierdzam_korekte_dra=True,
+    )
+    ekran._usun_okres()
+    qtbot.waitUntil(
+        lambda: _wiersze_bazy(sciezka_bazy, "SELECT id FROM okres_ubezpieczenia") == [],
+        timeout=5000,
+    )
+
+
+def test_przycisk_popraw_osobe_zapisuje_imie_i_nazwisko(qtbot, watek_gotowy, monkeypatch):
+    """Uwaga z recenzji (test dla każdej z czterech nowych akcji): „Popraw imię i nazwisko…” przy zaznaczonej
+    osobie zapisuje nowe nazwisko w bazie, a PESEL zostaje bez zmian."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    try:
+        _zapisz_osobe_wprost(conn)
+    finally:
+        conn.close()
+    ekran = EkranProfileUbezpieczeniowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    ekran._tabela_osoby.selectRow(0)
+    assert ekran._przycisk_popraw_osobe.isEnabled()
+
+    _monkeypatch_dialog(
+        monkeypatch, PoprawOsobeDialog,
+        wynik=QDialog.DialogCode.Accepted, imie="Jan", nazwisko="Nowakowski",
+    )
+    ekran._popraw_osobe()
+
+    qtbot.waitUntil(
+        lambda: _wiersze_bazy(sciezka_bazy, "SELECT nazwisko FROM ubezpieczony") == [("Nowakowski",)],
+        timeout=5000,
+    )

@@ -26,12 +26,14 @@ from eliczydlo.terminarz.swieta import ostatni_dzien_roboczy_przed
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rachunek_vat as podatki_rachunek_vat
+from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.wejscie import operacja
 
 __all__ = [
     "ObnizenieVat",
     "WniosekRachunekVat",
+    "WynikObnizenia",
     "brak_wlasnego_rachunku",
     "wlasny_rachunek_bez_waluty",
     "dodaj_obnizenie",
@@ -96,6 +98,22 @@ class ObnizenieVat:
         return self.p_51_niezgodny is not None
 
 
+@dataclass(frozen=True)
+class WynikObnizenia:
+    """Zapisane obniżenie: numer wpisu i uwaga. Uwaga jest pusta, dopóki JPK za okres nie jest przyjęty przez urząd;
+    potem każda zmiana obniżenia idzie do korekty deklaracji, a program to mówi."""
+
+    id: int
+    uwaga: str
+
+
+def _uwaga_o_przyjetym_jpk(conn: sqlite3.Connection, klucz: str, co: str) -> str:
+    """Zdanie o korekcie, gdy urząd przyjął JPK za `klucz`: `co` to zapisane obniżenie albo usunięcie."""
+    if not rv_model.jpk_zlozony_za_okres(conn, klucz):
+        return ""
+    return f"JPK za {klucz} jest już przyjęty przez urząd, więc {co} trzeba wpisać w korekcie deklaracji (P_67)."
+
+
 def _data(tekst: str, pole: str) -> date:
     if not _DATA.fullmatch(tekst or ""):
         raise NieprawidloweDaneError(f"{pole}: podaj datę w formacie RRRR-MM-DD.", kod="rachunek_vat.data")
@@ -103,6 +121,11 @@ def _data(tekst: str, pole: str) -> date:
         return date.fromisoformat(tekst)
     except ValueError as blad:
         raise NieprawidloweDaneError(f"{pole}: {tekst} nie jest datą.", kod="rachunek_vat.data") from blad
+
+
+def _dzis() -> date:
+    """Dzisiejszy dzień dla odmowy daty z przyszłości. Osobny punkt, żeby testy mogły ustawić zegar."""
+    return date.today()
 
 
 def _kwota_dodatnia(tekst: str, pole: str) -> Decimal:
@@ -157,6 +180,10 @@ def dodaj_wniosek(
         )
     kwota_dec = _kwota_dodatnia(kwota, "kwota środków")
     data_dec = _data(data_zlozenia, "data złożenia wniosku")
+    if data_dec > _dzis():
+        raise NieprawidloweDaneError(
+            f"Data złożenia wniosku {data_dec.isoformat()} jest z przyszłości.", kod="rachunek_vat.data"
+        )
     if data_dec < podatki_rachunek_vat.POCZATEK_ART_108B:
         raise NieprawidloweDaneError(
             f"Data złożenia wniosku {data_dec.isoformat()} jest przed wejściem w życie art. 108b ustawy o VAT "
@@ -191,7 +218,8 @@ def zapisz_postanowienie(
     kwota_przekazana: str | None = None,
 ) -> None:
     """Zapisuje postanowienie naczelnika albo decyzję odmowną z dokumentu. `zgoda` wymaga kwoty z
-    postanowienia (art. 108b ust. 3), nie większej niż wnioskowana; odmowa nie ma kwoty."""
+    postanowienia (art. 108b ust. 3), nie większej niż wnioskowana; odmowa nie ma kwoty. Data nie może być wcześniejsza
+    niż złożenie wniosku, chyba że złożenie leży w przyszłości (wniosek sprzed poprawki): wtedy wolno każda data do dziś."""
     wiersz = conn.execute(
         "SELECT kwota, data_zlozenia, wynik FROM wniosek_rachunek_vat WHERE id = ?", (wniosek_id,)
     ).fetchone()
@@ -206,8 +234,16 @@ def zapisz_postanowienie(
         raise NieprawidloweDaneError(
             "Wynik: zgoda (postanowienie z kwotą) albo odmowa (decyzja).", kod="rachunek_vat.wynik"
         )
+    dzis = _dzis()
     data_dec = _data(data_postanowienia, "data postanowienia")
-    if data_dec < date.fromisoformat(data_zlozenia_tekst):
+    if data_dec > dzis:
+        raise NieprawidloweDaneError(
+            f"Data postanowienia {data_dec.isoformat()} jest z przyszłości.", kod="rachunek_vat.data"
+        )
+    # Dolna granica to data złożenia, o ile nie leży w przyszłości. Wniosek z datą z przyszłości (sprzed poprawki,
+    # np. z literówką w roku) przyjmuje każdą datę postanowienia do dziś.
+    data_zlozenia = date.fromisoformat(data_zlozenia_tekst)
+    if data_zlozenia <= dzis and data_dec < data_zlozenia:
         raise NieprawidloweDaneError(
             "Postanowienie nie może być wcześniejsze niż złożenie wniosku.", kod="rachunek_vat.data"
         )
@@ -278,7 +314,7 @@ def dodaj_obnizenie(
     stopa_procent: str,
     zrodlo_stopy: str,
     w_calosci_z_rachunku_vat: bool,
-) -> int:
+) -> WynikObnizenia:
     """Zapisuje zapłatę podatku z rachunku VAT przed terminem (art. 108d ust. 1) i liczy S. Termin zapłaty to
     termin deklaracji za okres (art. 103 ust. 1 ustawy o VAT, art. 12 § 5 OP). Stopę r wpisuje człowiek razem
     z jej źródłem, bo program nie ma stopy NBP. Obniżenie w złotych zaokrąglone jak w art. 108d ust. 2.
@@ -381,7 +417,7 @@ def dodaj_obnizenie(
             encja_id=id_nowy,
             dane_po={"okres": klucz, "dni": dni, "obnizenie": str(kwota_s)},
         )
-    return id_nowy
+    return WynikObnizenia(id=id_nowy, uwaga=_uwaga_o_przyjetym_jpk(conn, klucz, "zapisane obniżenie"))
 
 
 def _okres_rozliczeniowy(okres: str) -> tuple[int, int]:
@@ -439,9 +475,10 @@ def _p51_deklaracji(conn: sqlite3.Connection, klucz: str, kwartalny: bool) -> De
     return Decimal(wiersz[0])
 
 
-def usun_obnizenie(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, obnizenie_id: int) -> None:
+def usun_obnizenie(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, obnizenie_id: int) -> str:
     """Usuwa wpis obniżenia z art. 108d, np. przy pomyłce w okresie, stopie albo kwocie. Dawna treść zostaje
-    w dzienniku (`dane_przed`). Plik JPK z P_67 za ten okres trzeba wygenerować ponownie: wysłanego pliku ten krok nie zmienia."""
+    w dzienniku (`dane_przed`). Plik JPK z P_67 za ten okres trzeba wygenerować ponownie: wysłanego pliku ten krok nie zmienia.
+    Zwraca uwagę o korekcie, gdy JPK za okres jest już przyjęty, a pusty napis w pozostałych przypadkach."""
     with operacja(conn, kontekst), transakcja(conn):
         wiersz = conn.execute(
             "SELECT okres, zobowiazanie, data_zaplaty, termin, dni, stopa_procent, zrodlo_stopy, obnizenie "
@@ -470,6 +507,7 @@ def usun_obnizenie(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kon
                 "obnizenie": wiersz[7],
             },
         )
+    return _uwaga_o_przyjetym_jpk(conn, wiersz[0], "usunięcie obniżenia")
 
 
 def _p51_z_danych(cfg: Konfiguracja, conn: sqlite3.Connection, klucz: str, kwartalny: bool) -> Decimal | None:

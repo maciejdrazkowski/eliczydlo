@@ -6,6 +6,8 @@ wiersz w bazie, plik FA(3) na dysku i wiersze pozycji, żeby
 
 from __future__ import annotations
 
+import hashlib
+import json
 import sqlite3
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -16,8 +18,9 @@ import pytest
 from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury import wezwanie as dokument_wezwania
-from eliczydlo.faktury.model import DaneFaktury, DaneKorekty, Podmiot, PozycjaFaktury
+from eliczydlo.faktury.model import DaneFaktury, DaneKorekty, KursNbp, Podmiot, PozycjaFaktury
 from eliczydlo.faktury.odtworz import buduj_fa3, odtworz_z_bazy
 from eliczydlo.ksiegi import dekretacja, dziennik, osoba, plan_kont
 from eliczydlo.ksiegi import model as ksiegi_model
@@ -167,6 +170,80 @@ def _zasiej_fakture(
     conn.commit()
     return faktura_id
 
+
+
+_KONTRAHENT_UE = Podmiot(
+    nip="123456789", nazwa="Kontrahent GmbH", adres_l1="Berliner Str. 1", adres_l2="10115 Berlin",
+    kod_kraju="DE", rodzaj_id="vat_ue",
+)
+
+
+def _zasiej_fakture_eur(
+    conn: sqlite3.Connection,
+    tmp_path: Path,
+    *,
+    brutto: str,
+    termin: date = TERMIN,
+    data_wystawienia: date = date(2026, 6, 10),
+) -> int:
+    """Faktura sprzedaży w EUR, w trybie VAT: dostawa towaru do nabywcy z numerem VAT UE (DE), stawka 0 WDT,
+    kurs NBP 4,3100 z tabeli 173/A/NBP/2026 (VAT i PIT). Zapisana jak `wystaw`: XML i wiersz bazy zgadzają się
+    co do waluty, kursów i kraju nabywcy, więc odtworzenie faktury nie odmawia przed sprawdzeniem wezwania.
+    Wartość 0 WDT: VAT 0,00, netto i brutto równe kwocie z argumentu."""
+    kurs = KursNbp(waluta="EUR", kurs=Decimal("4.3100"), tabela="173/A/NBP/2026", data_publikacji=date(2026, 6, 9))
+    dane = DaneFaktury(
+        jst=False, gv=False,
+        numer=f"FV/2026/EUR/{brutto}",
+        data_wystawienia=data_wystawienia,
+        data_sprzedazy=data_wystawienia,
+        miejsce_wystawienia="Testowo",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=_KONTRAHENT_UE,
+        tryb_vat="vat",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Dostawa towaru", ilosc=Decimal("1"), jm="szt",
+                cena_netto=Decimal(brutto), stawka_vat="0 WDT",
+            ),
+        ),
+        termin_platnosci=termin,
+        waluta="EUR",
+        kurs=kurs,
+        kurs_pit=kurs,
+    )
+    sciezka_xml = tmp_path / f"FV_EUR_{brutto}.xml"
+    sciezka_xml.write_bytes(buduj_fa3(dane, data_wytworzenia=_WYTWORZENIE))
+    nr_w_roku = int(
+        conn.execute("SELECT COALESCE(MAX(nr_w_roku), 0) + 1 FROM faktura_sprzedazy WHERE rok = 2026").fetchone()[0]
+    )
+    kursor = conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, data_wystawienia, sprzedawca_nip,
+            nabywca_nip, nabywca_nazwa, nabywca_adres, nabywca_kod_kraju, nabywca_rodzaj_id, tryb_vat,
+            netto, vat, brutto, status, sciezka_xml, rachunek_bankowy_iban,
+            waluta, kurs_nbp, tabela_nbp, data_publikacji_kursu, kurs_pit_nbp, tabela_pit_nbp, data_publikacji_pit_kursu
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            dane.numer, 2026, nr_w_roku, data_wystawienia.isoformat(), NIP_TESTOWY,
+            _KONTRAHENT_UE.nip, _KONTRAHENT_UE.nazwa, "Berliner Str. 1, 10115 Berlin", "DE", "vat_ue", "vat",
+            brutto, "0.00", brutto, "przyjeta", str(sciezka_xml), "PL61109010140000071219812874",
+            "EUR", "4.3100", "173/A/NBP/2026", "2026-06-09", "4.3100", "173/A/NBP/2026", "2026-06-09",
+        ),
+    )
+    faktura_id = int(kursor.lastrowid or 0)
+    conn.execute(
+        """
+        INSERT INTO pozycja_faktury_sprzedazy (
+            faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
+            stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15
+        ) VALUES (?, 1, 'Dostawa towaru', '1', 'szt', ?, ?, '0 WDT', '0.00', ?, 0)
+        """,
+        (faktura_id, brutto, brutto, brutto),
+    )
+    conn.commit()
+    return faktura_id
 
 def test_przygotuj_liczy_odsetki_przez_okna_obwieszczen_i_prog_rekompensaty(
     conn, cfg, tmp_path
@@ -888,6 +965,64 @@ def test_data_publikacji_kursu_musi_byc_dniem_z_art_10_ust_1a(conn, cfg, tmp_pat
     assert not wezwania.sciezka_pliku(cfg, "FV/2026/7/1", date.today()).exists()
 
 
+def _numer_faktury(conn, faktura_id: int) -> str:
+    """Numer faktury z bazy: `sciezka_pliku` bierze go stąd, więc sprawdzenie braku PDF dotyczy właściwego pliku."""
+    return str(conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0])
+
+
+def test_przygotuj_i_wystaw_odmawiaja_wezwania_w_walucie_obcej(conn, cfg, tmp_path):
+    """Faktura 1000,00 EUR po terminie, bez wpłat. Wezwanie żądałoby 1000,00 zł za kwotę w euro, a program nie
+    przelicza kwoty w walucie obcej w wezwaniu. Ręcznie: bez kursu nie ma kwoty w złotych, więc odmowa przed PDF
+    i przed wpisem w dzienniku zdarzeń. Dotyczy wezwania od każdej firmy, JDG i spółki z o.o., bo to faktura sprzedaży."""
+    faktura_id = _zasiej_fakture_eur(conn, tmp_path, brutto="1000.00")
+    wpisow_przed = int(conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0])
+
+    with pytest.raises(FakturyError) as przygotowanie:
+        wezwania.przygotuj(cfg, conn, faktura_id, NA_DZIEN, kontekst=kontekst_testowy())
+    assert przygotowanie.value.kod == "wezwanie.waluta"
+
+    with pytest.raises(FakturyError) as wystawienie:
+        _wystaw(cfg, conn, faktura_id, na_dzien=NA_DZIEN, dzien_wystawienia=NA_DZIEN, kontekst=kontekst_testowy())
+    assert wystawienie.value.kod == "wezwanie.waluta"
+
+    assert not wezwania.sciezka_pliku(cfg, _numer_faktury(conn, faktura_id), NA_DZIEN).exists()
+    assert int(conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0]) == wpisow_przed
+
+
+def test_wezwanie_w_walucie_2000_eur_po_terminie_odmawia_zamiast_pdf_na_zlote(conn, cfg, tmp_path):
+    """2000,00 EUR, termin 16.11.2026, naliczenie 26.12.2026. Dziś powstaje PDF na 2 200,14 zł, czyli kwota w euro
+    traktowana jak złotówki z odsetkami. Oczekiwane: odmowa `wezwanie.waluta` przed PDF i wpisem."""
+    faktura_id = _zasiej_fakture_eur(conn, tmp_path, brutto="2000.00", termin=date(2026, 11, 16))
+    dzien = date(2026, 12, 26)
+    wpisow_przed = int(conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0])
+
+    with pytest.raises(FakturyError) as blad:
+        wezwania.przygotuj(cfg, conn, faktura_id, dzien, kontekst=kontekst_testowy())
+    assert blad.value.kod == "wezwanie.waluta"
+    with pytest.raises(FakturyError) as wystawienie:
+        _wystaw(cfg, conn, faktura_id, na_dzien=dzien, dzien_wystawienia=dzien, kontekst=kontekst_testowy())
+    assert wystawienie.value.kod == "wezwanie.waluta"
+    assert not wezwania.sciezka_pliku(cfg, _numer_faktury(conn, faktura_id), dzien).exists()
+    assert int(conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0]) == wpisow_przed
+
+
+@pytest.mark.parametrize("brutto", ["10000.00", "1000.00"])
+def test_wezwanie_w_walucie_po_terminie_odmawia_dla_kwot_eur(conn, cfg, tmp_path, brutto):
+    """Faktura w EUR po terminie, bez wpłat: 10000 EUR i 1000 EUR. Dziś obie dają PDF z żądaniem w złotych
+    (kwota w euro jako złotówki). Oczekiwane: odmowa `wezwanie.waluta`, bez PDF i bez wpisu w dzienniku."""
+    faktura_id = _zasiej_fakture_eur(conn, tmp_path, brutto=brutto)
+    wpisow_przed = int(conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0])
+
+    with pytest.raises(FakturyError) as przygotowanie:
+        wezwania.przygotuj(cfg, conn, faktura_id, NA_DZIEN, kontekst=kontekst_testowy())
+    assert przygotowanie.value.kod == "wezwanie.waluta"
+    with pytest.raises(FakturyError) as blad:
+        _wystaw(cfg, conn, faktura_id, na_dzien=NA_DZIEN, dzien_wystawienia=NA_DZIEN, kontekst=kontekst_testowy())
+    assert blad.value.kod == "wezwanie.waluta"
+    assert not wezwania.sciezka_pliku(cfg, _numer_faktury(conn, faktura_id), NA_DZIEN).exists()
+    assert int(conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0]) == wpisow_przed
+
+
 def test_wystaw_bez_potwierdzenia_zalozen_odmawia_przed_zapisem(conn, cfg, tmp_path):
     """Założenia (przedsiębiorca, nie podmiot publiczny,
     świadczenie spełnione) potwierdza człowiek przy każdym wystawieniu."""
@@ -906,9 +1041,13 @@ def test_wystaw_bez_potwierdzenia_zalozen_odmawia_przed_zapisem(conn, cfg, tmp_p
 
 
 def test_drugie_wystawienie_tego_samego_dnia_nie_nadpisuje_pliku(conn, cfg, tmp_path):
-    """Plik wezwania mógł wyjść do dłużnika, więc drugie
-    wystawienie za tę samą fakturę tego samego dnia odmawia i nie rusza
-    pierwszego dokumentu ani jego wpisu w dzienniku."""
+    """Plik wezwania mógł wyjść do dłużnika, więc drugie wystawienie za tę samą fakturę
+    tego samego dnia zapisuje się obok pierwszego, z przyrostkiem `-2`. Pierwszy dokument
+    i jego wpis w dzienniku zostają bez zmian.
+
+    Przed poprawką drugie wywołanie rzuca `NieprawidloweDaneError` (asercja `_wystaw` bez `pytest.raises`
+    pada na tej odmowie). Po poprawce: `drugi.sciezka` kończy się na `-2.pdf`, bajty pierwszego
+    pliku są te same, a wpisów `wezwanie_wystawiono` jest o jeden więcej."""
     faktura_id = _zasiej_fakture(conn, tmp_path)
     pierwszy = _wystaw(
         cfg, conn, faktura_id, na_dzien=NA_DZIEN, dzien_wystawienia=NA_DZIEN,
@@ -918,11 +1057,40 @@ def test_drugie_wystawienie_tego_samego_dnia_nie_nadpisuje_pliku(conn, cfg, tmp_
     zapis = "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'wezwanie_wystawiono'"
     wpisow = int(conn.execute(zapis).fetchone()[0])
 
-    with pytest.raises(NieprawidloweDaneError, match="nie nadpisuje"):
-        _wystaw(
+    drugi = _wystaw(
+        cfg, conn, faktura_id, na_dzien=NA_DZIEN, dzien_wystawienia=NA_DZIEN,
+        kontekst=kontekst_testowy(),
+    )
+
+    assert drugi.sciezka.name.endswith("-2.pdf")
+    assert drugi.sciezka != pierwszy.sciezka
+    assert pierwszy.sciezka.read_bytes() == bajty
+    assert int(conn.execute(zapis).fetchone()[0]) == wpisow + 1
+
+
+def test_drugie_wystawienie_w_tej_samej_transakcji_dostaje_wolna_nazwe(conn, cfg, tmp_path):
+    """Oba wystawienia w jednym `with transakcja(conn)`: pierwszy plik czeka jeszcze w `plik_oczekujacy`
+    i nie ma go na dysku, więc sprawdzenie samego dysku go nie widzi.
+
+    Przed poprawką drugie wystawienie dostaje tę samą ścieżkę, a po zatwierdzeniu bajty drugiego pliku
+    zastępują pierwszy (asercja `pierwszy.sciezka != drugi.sciezka` pada). Po poprawce: dwie ścieżki,
+    druga kończy się `-2.pdf`, a sha256 pierwszego pliku zgadza się z wpisem jego wystawienia."""
+    faktura_id = _zasiej_fakture(conn, tmp_path)
+    with transakcja(conn):
+        pierwszy = _wystaw(
+            cfg, conn, faktura_id, na_dzien=NA_DZIEN, dzien_wystawienia=NA_DZIEN,
+            kontekst=kontekst_testowy(),
+        )
+        assert not pierwszy.sciezka.exists()
+        drugi = _wystaw(
             cfg, conn, faktura_id, na_dzien=NA_DZIEN, dzien_wystawienia=NA_DZIEN,
             kontekst=kontekst_testowy(),
         )
 
-    assert pierwszy.sciezka.read_bytes() == bajty
-    assert int(conn.execute(zapis).fetchone()[0]) == wpisow
+    assert pierwszy.sciezka != drugi.sciezka
+    assert drugi.sciezka.name.endswith("-2.pdf")
+    wpisy = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'wezwanie_wystawiono' ORDER BY id"
+    ).fetchall()
+    sha_pierwszego = json.loads(wpisy[0][0])["sha256_pdf"]
+    assert hashlib.sha256(pierwszy.sciezka.read_bytes()).hexdigest() == sha_pierwszego

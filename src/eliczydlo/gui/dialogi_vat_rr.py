@@ -15,12 +15,16 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QVBoxLayout,
 )
 
 from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
 from eliczydlo.gui.uklady import napis_zawijany
 from eliczydlo.uslugi.vat_rr import WierszRolnika, WierszRR, etykieta_rolnika, rachunek_do_zapisu
+
+
+_ZDANIE_BRAK_ODPOWIEDZI_KSEF = "Pole „rolnik wskazał nabywcę w KSeF”: wybierz tak albo nie."
 
 
 class RolnikRRDialog(QDialog):
@@ -36,7 +40,11 @@ class RolnikRRDialog(QDialog):
         self._rachunek = QLineEdit()
         self._rachunek.setPlaceholderText("26 cyfr NRB; bez niego zwrot nie wchodzi do odliczenia")
         self._data_oswiadczenia = PoleDatyBezWartosciPoczatkowej()
-        self._wskazany_w_ksef = QCheckBox("Rolnik wskazał nabywcę w KSeF (wtedy faktura idzie przez KSeF)")
+        self._wskazany_w_ksef = QComboBox()
+        self._wskazany_w_ksef.addItem("tak", True)
+        self._wskazany_w_ksef.addItem("nie", False)
+        # Bez domyślnego wyboru: program nie zgaduje, czy rolnik wskazał nabywcę w KSeF (wtedy faktura idzie przez KSeF).
+        self._wskazany_w_ksef.setCurrentIndex(-1)
         formularz = QFormLayout()
         formularz.addRow("Imię i nazwisko / nazwa:", self._nazwa)
         formularz.addRow("Adres:", self._adres)
@@ -44,7 +52,7 @@ class RolnikRRDialog(QDialog):
         formularz.addRow("NIP (zamiast PESEL):", self._nip)
         formularz.addRow("Rachunek NRB rolnika:", self._rachunek)
         formularz.addRow("Data oświadczenia rolnika:", self._data_oswiadczenia)
-        formularz.addRow("", self._wskazany_w_ksef)
+        formularz.addRow("Rolnik wskazał nabywcę w KSeF (wtedy faktura idzie przez KSeF):", self._wskazany_w_ksef)
         przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         przyciski.accepted.connect(self.accept)
         przyciski.rejected.connect(self.reject)
@@ -57,8 +65,10 @@ class RolnikRRDialog(QDialog):
         uklad.addWidget(przyciski)
 
     def parametry(self) -> dict[str, object]:
-        """Argumenty `klienci.polecenia.dodaj_rolnika_rr` bez kontekstu. Data oświadczenia
-        musi być wybrana; bez niej usługa nie ma daty, więc dialog jej nie zgaduje."""
+        """Argumenty `klienci.polecenia.dodaj_rolnika_rr` bez kontekstu. Data oświadczenia i odpowiedź o KSeF
+        muszą być wybrane: bez nich usługa dostałaby brak daty albo ciche „nie”, więc dialog odmawia."""
+        if self._wskazany_w_ksef.currentIndex() < 0:
+            raise ValueError(_ZDANIE_BRAK_ODPOWIEDZI_KSEF)
         data = self._data_oswiadczenia.wartosc()
         return {
             "nazwa": self._nazwa.text(),
@@ -67,8 +77,17 @@ class RolnikRRDialog(QDialog):
             "nip": self._nip.text() or None,
             "rachunek": self._rachunek.text() or None,
             "data_oswiadczenia": data,
-            "wskazany_w_ksef": self._wskazany_w_ksef.isChecked(),
+            "wskazany_w_ksef": self._wskazany_w_ksef.currentData(),
         }
+
+    def accept(self) -> None:
+        # Odpowiedzi rolnika program nie zgaduje: bez wyboru dialog nie zatwierdza się i mówi, czego brakuje.
+        if self._wskazany_w_ksef.currentIndex() < 0:
+            QMessageBox.warning(
+                self, "Rolnik ryczałtowy", _ZDANIE_BRAK_ODPOWIEDZI_KSEF
+            )
+            return
+        super().accept()
 
 
 class WystawRRDialog(QDialog):
