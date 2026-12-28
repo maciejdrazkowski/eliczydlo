@@ -483,45 +483,54 @@ def _napraw_wiersz(
     status_xsd, bledy_xsd = _waliduj_xsd(walidator, xml_bytes)
     # Bajty się zmieniają, więc data wykonania z FA(3) idzie z nowego XML, nie ze starego wiersza.
     data_wykonania = data_wykonania_z_xml(xml_bytes)
-    with transakcja(conn):
-        # Faktura mogła zaksięgować się w trakcie pobierania XML, więc straż z początku funkcji nie wystarcza.
-        if dokumenty_model.zapisany_w_ksiegach(conn, encja_typ="faktura_zakupu", encja_id=faktura_id):
-            wynik.skrot_niezgodny.append(_skrot_zaksiegowanej(nr_ksef))
-            return sesja
-        if stare_bajty is not None and stare_bajty != xml_bytes:
-            _zapisz_dowod_skrotu(
-                conn, sciezka=_sciezka_dowodu_skrotu(cfg, rok, nr_ksef, stare_bajty), nr_ksef=nr_ksef,
-                bajty=stare_bajty, skrot_ksef=skrot_zapisany or "", powod="zastąpiony zgodnymi bajtami z KSeF",
+    try:
+        with transakcja(conn):
+            # Faktura mogła zaksięgować się w trakcie pobierania XML, więc straż z początku funkcji nie wystarcza.
+            if dokumenty_model.zapisany_w_ksiegach(conn, encja_typ="faktura_zakupu", encja_id=faktura_id):
+                wynik.skrot_niezgodny.append(_skrot_zaksiegowanej(nr_ksef))
+                return sesja
+            if stare_bajty is not None and stare_bajty != xml_bytes:
+                _zapisz_dowod_skrotu(
+                    conn, sciezka=_sciezka_dowodu_skrotu(cfg, rok, nr_ksef, stare_bajty), nr_ksef=nr_ksef,
+                    bajty=stare_bajty, skrot_ksef=skrot_zapisany or "", powod="zastąpiony zgodnymi bajtami z KSeF",
+                )
+            conn.execute(
+                "UPDATE faktura_zakupu SET hash_sha256_ksef = ?, hash_sha256_zgodny = 1, "
+                "status_walidacji_xsd = ?, bledy_walidacji_xsd = ?, data_wykonania = ? WHERE id = ?",
+                (skrot_ksef, status_xsd, "; ".join(bledy_xsd) if bledy_xsd else None, data_wykonania, faktura_id),
             )
-        conn.execute(
-            "UPDATE faktura_zakupu SET hash_sha256_ksef = ?, hash_sha256_zgodny = 1, "
-            "status_walidacji_xsd = ?, bledy_walidacji_xsd = ?, data_wykonania = ? WHERE id = ?",
-            (skrot_ksef, status_xsd, "; ".join(bledy_xsd) if bledy_xsd else None, data_wykonania, faktura_id),
-        )
-        for dokument in dokumenty_model.po_encji(conn, encja_typ="faktura_zakupu", encja_id=faktura_id):
-            dokumenty_model.wymien_bajty(conn, dokument.id, hash_sha256=skrot_lokalny, rozmiar_bajtow=len(xml_bytes))
-        zapisz_wpis_z_plikiem(
-            conn, operacja="ksef_pull_naprawa_skrotu", encja="faktura_zakupu", encja_id=faktura_id,
-            sciezka=sciezka, bajty=xml_bytes,
-            dane_przed={
-                "status_walidacji_xsd": status_przed,
-                "hash_sha256_ksef": skrot_zapisany,
-                "hash_sha256_zgodny": 0,
-                "data_wykonania": data_wykonania_przed,
-            },
-            dane_po={
-                "nr_ksef": nr_ksef,
-                "status_walidacji_xsd": status_xsd,
-                "hash_sha256_ksef": skrot_ksef,
-                "hash_sha256_zgodny": 1,
-                "data_wykonania": data_wykonania,
-            },
-        )
+            for dokument in dokumenty_model.po_encji(conn, encja_typ="faktura_zakupu", encja_id=faktura_id):
+                dokumenty_model.wymien_bajty(conn, dokument.id, hash_sha256=skrot_lokalny, rozmiar_bajtow=len(xml_bytes))
+            zapisz_wpis_z_plikiem(
+                conn, operacja="ksef_pull_naprawa_skrotu", encja="faktura_zakupu", encja_id=faktura_id,
+                sciezka=sciezka, bajty=xml_bytes,
+                dane_przed={
+                    "status_walidacji_xsd": status_przed,
+                    "hash_sha256_ksef": skrot_zapisany,
+                    "hash_sha256_zgodny": 0,
+                    "data_wykonania": data_wykonania_przed,
+                },
+                dane_po={
+                    "nr_ksef": nr_ksef,
+                    "status_walidacji_xsd": status_xsd,
+                    "hash_sha256_ksef": skrot_ksef,
+                    "hash_sha256_zgodny": 1,
+                    "data_wykonania": data_wykonania,
+                },
+            )
+    except PlikWynikuError:
+        # Wiersz i wpis dziennika są już zatwierdzone. Wynik księguje się jak przy udanej naprawie, a błąd pliku idzie wyżej.
+        _ksieguj_naprawe(wynik, nr_ksef, status_xsd)
+        raise
+    _ksieguj_naprawe(wynik, nr_ksef, status_xsd)
+    return sesja
+
+
+def _ksieguj_naprawe(wynik: WynikPull, nr_ksef: str, status_xsd: str) -> None:
     if status_xsd == "ok":
         wynik.naprawione.append(nr_ksef)
     else:
         wynik.kwarantanna.append(nr_ksef)
-    return sesja
 
 
 def _wstaw_fakture(
