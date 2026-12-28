@@ -1703,6 +1703,7 @@ class OknoGlowne(QMainWindow):
             self._ekran_wyliczenia_miesiaca,
             self._ekran_wysylki_miesiaca,
             self._ekran_sme,
+            self._ekran_podatki_lokalne,
             self._ekran_platnosci_miesiaca,
             self._ekran_podsumowanie_miesiaca,
             self._ekran_zamkniecie_krok7,

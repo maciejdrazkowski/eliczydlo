@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from eliczydlo.gui import styl
+from eliczydlo.gui.pasek_srodowiska import OPIS_SRODOWISKA, SRODOWISKO_PROD
 from eliczydlo.gui.stan_kopii import StanKopii
 from eliczydlo.gui.powloka import (
     ETYKIETY_FORM_PRAWNYCH,
@@ -202,8 +203,11 @@ class NaglowekProgramu(QWidget):
         pomyłka w nazwie środowiska nie może wyglądać jak bezpieczne testy."""
         if srodowisko == "test":
             self.pigulka_srodowiska.ustaw(STAN_ZAKONCZONO, _KSEF_PROBNY, "sukces")
+            self.pigulka_srodowiska.setToolTip("")
         else:
             self.pigulka_srodowiska.ustaw(STAN_ZABLOKOWANE, _KSEF_PRODUKCJA, "blad")
+            # Zdanie o nieodwracalności wysyłek ma odbiorcę: podpowiedź pigułki produkcji.
+            self.pigulka_srodowiska.setToolTip(OPIS_SRODOWISKA[SRODOWISKO_PROD])
 
     # --- zdarzenia ---
 

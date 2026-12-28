@@ -1063,6 +1063,13 @@ class EkranPodatki(QWidget):
         self._pole_miesiac_platnosci.setText(okres)
         self._pole_miesiac_skladka.setText(okres)
         self._pole_rok_os.setText(okres[:4])
+        # Selektor PIT-36L i panele XML idą za rokiem nagłówka; zmiana roku zdejmuje ich wynik.
+        rok = int(okres[:4])
+        if rok != self._selektor_rok_pit36l.value():
+            self._selektor_rok_pit36l.setRange(dolna_granica_roku(rok, self._cfg.data_rozpoczecia.year), 2100)
+            self._selektor_rok_pit36l.setValue(rok)
+            self.panel_xml_pit36l.ustaw_rok(rok)
+            self.panel_xml_pit36.ustaw_rok(rok)
         self.panel_dra_kedu.ustaw_okres(okres)
         self.panel_dra_rca.ustaw_okres(okres)
         self.panel_wspolnik.ustaw_okres(okres)

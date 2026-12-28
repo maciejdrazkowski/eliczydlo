@@ -483,6 +483,11 @@ class PanelXmlPit36(QGroupBox):
         self._pokaz_wynik(False)
         self._komunikat.setText(komunikat)
 
+    def ustaw_rok(self, rok: int) -> None:
+        """Rok z nagłówka. Zmiana roku przez sygnał `_zmieniono_rok` zdejmuje wynik poprzedniego roku."""
+        self._selektor_rok.setRange(dolna_granica_roku(rok), 2100)
+        self._selektor_rok.setValue(rok)
+
     def _zmieniono_rok(self) -> None:
         self._uniewaznij_wynik(_ZDANIE_PUSTE)
         self._odswiez_ulgi()
