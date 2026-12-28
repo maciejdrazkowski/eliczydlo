@@ -995,6 +995,45 @@ def test_ksef_przeciety_znacznikiem_podpola_zakup_nie_dostaje_uwagi_108g(conn):
     assert "art. 108g" not in kandydat.powod
 
 
+def test_zakupy_bez_numeru_w_opisie_nie_sprawdzaja_numeru_kazdej_faktury(conn, monkeypatch):
+    for i in range(100):
+        faktura_id = _dodaj_fakture_zakupu(
+            conn, nr_ksef=f"9999999999-20260905-ABCDEF{i:06d}-A1", netto="1000.00", vat="230.00"
+        )
+        conn.execute("UPDATE faktura_zakupu SET numer_faktury = ? WHERE id = ?", (f"FZ/{i}", faktura_id))
+    conn.commit()
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("-1230.00"), opis="PRZELEW BEZ NUMERU")
+    wywolania: list[str] = []
+    oryginal = dop._caly_numer
+
+    def _policz(numer: str, opis: str) -> bool:
+        wywolania.append(numer)
+        return oryginal(numer, opis)
+
+    monkeypatch.setattr(dop, "_caly_numer", _policz)
+
+    dop.dopasuj_pozycje(conn, pozycja_id)
+
+    assert wywolania == []
+
+
+def test_zapytanie_po_kwocie_korzysta_z_indeksu_brutto(conn):
+    _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00")
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("-1230.00"), opis="PRZELEW BEZ NUMERU")
+    zapytania: list[str] = []
+
+    conn.set_trace_callback(zapytania.append)
+    try:
+        dop.dopasuj_pozycje(conn, pozycja_id)
+    finally:
+        conn.set_trace_callback(None)
+
+    po_kwocie = [z for z in zapytania if "CAST(brutto AS REAL)" in z]
+    assert po_kwocie, "zapytanie po kwocie nie poszło do bazy"
+    plan = " ".join(str(w[3]) for w in conn.execute("EXPLAIN QUERY PLAN " + po_kwocie[0]).fetchall())
+    assert "idx_faktura_zakupu_brutto" in plan
+
+
 def test_numer_faktury_dostawcy_stoi_w_opisie_jako_calosc():
     assert dop._caly_numer("1/12/2026", "zapłata FV 1/12/2026, dziękuję")
     assert dop._caly_numer("1/12/2026", "FV1/12/2026")
