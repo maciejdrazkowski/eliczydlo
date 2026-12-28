@@ -1061,28 +1061,32 @@ def zapisy_do_rozliczenia(conn: sqlite3.Connection) -> list[ZapisDoRozliczenia]:
     _ustaw_row_factory(conn)
     kandydaci = conn.execute(
         """
-        SELECT z.id, z.konto_numer, z.strona, z.kwota_grosze, z.opis, d.opis AS opis_dekretu, d.data_operacji
+        SELECT z.id, z.konto_numer, z.strona, z.kwota_grosze, z.opis, d.opis AS opis_dekretu, d.data_operacji,
+               ABS(z.kwota_grosze) - COALESCE(u.suma, 0) AS wolne_g
           FROM zapis AS z
           JOIN dekret AS d ON d.id = z.dekret_id
+          JOIN konto AS k ON k.numer = z.konto_numer AND k.zespol = ?
+          LEFT JOIN (
+                SELECT zapis_id, SUM(kwota_grosze) AS suma
+                  FROM rozliczenie_rozrachunku
+                 GROUP BY zapis_id
+          ) AS u ON u.zapis_id = z.id
          WHERE instr(z.konto_numer, '.') > 0
            AND d.status = 'zatwierdzony'
            AND d.storno_do_dekretu_id IS NULL
            AND NOT EXISTS (
                 SELECT 1 FROM rozrachunek AS r WHERE r.zapis_id = z.id
            )
+           AND ABS(z.kwota_grosze) > COALESCE(u.suma, 0)
          ORDER BY d.data_operacji, z.id
-        """
+        """,
+        (ZESPOL_ROZRACHUNKOW,),
     ).fetchall()
     wynik: list[ZapisDoRozliczenia] = []
     for wiersz in kandydaci:
         numer = str(wiersz["konto_numer"])
-        konto = plan_kont.konto(conn, numer)
-        if konto is None or konto.zespol != ZESPOL_ROZRACHUNKOW:
-            continue
         kwota_g = abs(int(wiersz["kwota_grosze"]))
-        wolne_g = kwota_g - _wykorzystano_z_zapisu(conn, int(wiersz["id"]))
-        if wolne_g <= 0:
-            continue
+        wolne_g = int(wiersz["wolne_g"])
         wynik.append(
             ZapisDoRozliczenia(
                 id=int(wiersz["id"]),
