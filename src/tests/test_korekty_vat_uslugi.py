@@ -4838,10 +4838,10 @@ def test_jpk_kwartalny_korekta_w_ostatnim_miesiacu_kwartalu_wchodzi_do_okresu(co
 def test_zakup_droga_z_decyzji_nie_zmienia_sie_po_korekcie_tego_samego_roku_w_dol(conn, tmp_path):
     """Środek 16 000 zł netto i VAT 3 680 zł, prawo `brak`, przyjęty 04.06.2026: wartość 19 680 zł, duży środek.
     Zmiana na pełne 10.07.2027 zapisuje drogę dużą (`nieruchomosc=False`). Korekta z 10.10.2027 (-5 000 zł netto,
-    -1 150 zł VAT) zbija wartość w roku zmiany do 13 530 zł. Droga zapisana przy zmianie zostaje duża, więc raty są
-    z VAT z korektami do roku poprzedniego: 2028-01 i 2029-01 po 3 680 / 5 = 736,00 zł, 2030-01 i 2031-01 po
-    2 530 / 5 = 506,00 zł. Przed poprawką próg liczył korektę z roku zmiany (13 530 zł ≤ 15 000), droga przechodziła na
-    małą i wynik był pusty, bo okno 12 miesięcy kończy się w 06.2027."""
+    -1 150 zł VAT) jest w roku zmiany, więc VAT do roku poprzedniego każdej raty to 3 680 - 1 150 = 2 530 zł.
+    Każda rata to 2 530 / 5 = 506,00 zł: klucze 2028-01, 2029-01, 2030-01 i 2031-01 (ostatnia dostaje resztę, też 506).
+    Wartość w roku zmiany to 13 530 zł, poniżej progu, ale droga jest zapisana przy zmianie i odczyt jej nie przelicza.
+    Przed poprawką próg liczył się drugi raz z tą korektą i wynik był pusty."""
     zakup = _zakup_srodka_bez_odliczenia(
         conn, nr_ksef="ZAK-W2A", netto="16000.00", vat="3680.00", data="2026-06-04", wartosc="19680.00"
     )
@@ -4851,8 +4851,8 @@ def test_zakup_droga_z_decyzji_nie_zmienia_sie_po_korekcie_tego_samego_roku_w_do
     )
 
     assert korekty_vat.korekty_zmiany_przeznaczenia(conn, zakup) == {
-        "2028-01": Decimal("736.00"),
-        "2029-01": Decimal("736.00"),
+        "2028-01": Decimal("506.00"),
+        "2029-01": Decimal("506.00"),
         "2030-01": Decimal("506.00"),
         "2031-01": Decimal("506.00"),
     }
