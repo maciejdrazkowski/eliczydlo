@@ -113,7 +113,6 @@ from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.kontrahenci.bialalista import ZDANIE_SKUTKU_SPOZA_WYKAZU
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
-from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.ksef import widok as ksef_widok
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
