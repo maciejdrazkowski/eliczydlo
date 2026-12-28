@@ -6575,12 +6575,15 @@ def zrob_kopie_przed_aktualizacja(
     wersja_docelowa: str,
     *,
     kontekst: Kontekst,
-) -> ZrzutLokalny:
-    """`aktualizacja kopia` i przycisk okna: zrzut bazy z wpisem
-    `aktualizacja_kopia` przed instalacją nowej wersji."""
-    return uslugi_aktualizacje.kopia_przed_aktualizacja(
+) -> tuple[ZrzutLokalny, tuple[str, ...]]:
+    """`aktualizacja kopia`, przycisk okna i strona: zrzut bazy z wpisem
+    `aktualizacja_kopia` przed instalacją nowej wersji. Zwraca też nazwy zrzutów,
+    które retencja skasowała w tym poleceniu, tak jak zwykła kopia."""
+    zrzut = uslugi_aktualizacje.kopia_przed_aktualizacja(
         cfg, conn, kontekst=kontekst, wersja_docelowa=wersja_docelowa
     )
+    usuniete = uslugi_backup.usuniete_przez_retencje(conn, kontekst.command_id)
+    return zrzut, tuple(usuniete)
 
 
 # --- Centrum systemu: Diagnostyka ---

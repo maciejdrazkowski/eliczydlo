@@ -118,13 +118,14 @@ def kopia_przed_aktualizacja(
     krok nieodwracalny (VACUUM INTO)."""
 
     def wykonaj(kon: KontekstEkranu) -> list[str]:
-        zrzut = polecenia.zrob_kopie_przed_aktualizacja(
+        zrzut, usuniete = polecenia.zrob_kopie_przed_aktualizacja(
             kon.cfg, kon.conn, wersja, kontekst=kon.kontekst("strona: kopia przed aktualizacją")
         )
-        return [
-            f"Kopia przed aktualizacją do {wersja.strip()}: {zrzut.nazwa_pliku} (SHA-256 {zrzut.sha256}).",
-            "Możesz uruchomić instalator nowej wersji.",
-        ]
+        linie = [f"Kopia przed aktualizacją do {wersja.strip()}: {zrzut.nazwa_pliku} (SHA-256 {zrzut.sha256})."]
+        if usuniete:
+            linie.append(f"Retencja usunęła: {', '.join(usuniete)}.")
+        linie.append("Możesz uruchomić instalator nowej wersji.")
+        return linie
 
     return uruchom(
         request,

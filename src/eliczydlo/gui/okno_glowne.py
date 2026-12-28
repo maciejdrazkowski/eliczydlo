@@ -1610,14 +1610,14 @@ class OknoGlowne(QMainWindow):
                 przy_starcie=id_polecenia == _POL_AKTUALIZACJA_START,
             )
         elif id_polecenia == _POL_AKTUALIZACJA_KOPIA:
-            zrzut = cast(ZrzutLokalny, wynik)
-            QMessageBox.information(
-                self,
-                "Kopia przed aktualizacją",
-                f"Zrobiono kopię bazy: {zrzut.nazwa_pliku} "
-                f"(SHA-256 {zrzut.sha256}).\n"
-                "Możesz uruchomić instalator nowej wersji.",
-            )
+            zrzut, usuniete = cast(tuple[ZrzutLokalny, tuple[str, ...]], wynik)
+            linie = [
+                f"Zrobiono kopię bazy: {zrzut.nazwa_pliku} (SHA-256 {zrzut.sha256}).",
+            ]
+            if usuniete:
+                linie.append(f"Retencja usunęła: {', '.join(usuniete)}.")
+            linie.append("Możesz uruchomić instalator nowej wersji.")
+            QMessageBox.information(self, "Kopia przed aktualizacją", "\n".join(linie))
             self._naglowek.status.gotowe("Kopia przed aktualizacją zrobiona.")
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
