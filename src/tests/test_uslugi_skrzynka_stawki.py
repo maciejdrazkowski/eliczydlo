@@ -108,6 +108,19 @@ def test_grudzien_2026_ostrzega_ze_stawkami_fp_fs_nieznanymi_w_2027(
     assert "fs_stawka" in pozycja_spolki.zdanie
 
 
+def test_stawki_roku_biezacego_nie_maja_terminu_po_terminie(cfg: Konfiguracja):  # noqa: F811
+    """Stawki roku, który już trwa (2027 w grudniu 2027), nie mają terminu 1 stycznia: termin minął, a użytkownik nic
+    nie przegapił, więc karta nie pokazuje „po terminie od N dni”. Stawki roku następnego (2028) termin nadal mają.
+    Na starym kodzie roku bieżącego termin to 1.01.2027, czyli „po terminie od 334 dni” (1.01 do 1.12 to 334 dni)."""
+    (biezacy, nastepny) = skrzynka._pozycje_stawek(cfg, GRUDZIEN_2027)
+
+    assert biezacy.identyfikator == "stawki:2027"
+    assert biezacy.termin is None
+    assert biezacy.termin_tekst == ""
+    assert nastepny.identyfikator == "stawki:2028"
+    assert nastepny.termin == date(2028, 1, 1)
+
+
 def test_listopad_ostrzega_o_biezacym_roku_grudzien_o_nastepnym(
     cfg: Konfiguracja,  # noqa: F811
 ):
