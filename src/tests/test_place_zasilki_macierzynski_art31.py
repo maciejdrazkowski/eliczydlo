@@ -63,7 +63,7 @@ def test_319_czesciowo_drugiego_rodzica_wazy_stopy_po_dniach():
 
 def test_wyrownanie_do_100_nie_wchodzi_do_kwoty_miesiecznej():
     # 311 przy wniosku z art. 30a: 81,5 % × 6000 = 4890,00 również z wnioskiem o wyrównanie. Wyrównanie do 100 %
-    # (art. 31 ust. 4) to 18,5 % × 6000 = 1110,00, osobna kwota płatna po pierwszym roku życia dziecka.
+    # (art. 31 ust. 4) to 100 % × 6000 minus pobrane 4890,00 = 1110,00, osobna kwota płatna po pierwszym roku życia dziecka.
     bez = zasilki.kwota_macierzynskiego(
         PODSTAWA, 30, "311", "art_30a", _pola(dni_czesci=None, wymiar=None, nie_wykorzystano=None, wyrownanie=False),
         na_dzien=DZIEN,
@@ -74,7 +74,7 @@ def test_wyrownanie_do_100_nie_wchodzi_do_kwoty_miesiecznej():
     )
     assert bez == Decimal("4890.00")
     assert z == Decimal("4890.00")
-    assert zasilki.kwota_wyrownania_macierzynskiego(PODSTAWA, 30, na_dzien=DZIEN) == Decimal("1110.00")
+    assert zasilki.kwota_wyrownania_macierzynskiego(PODSTAWA, 30, Decimal("4890.00"), na_dzien=DZIEN) == Decimal("1110.00")
 
 
 def test_pierwszy_rok_zycia_przechodzi_na_1_marca_po_29_lutego():
