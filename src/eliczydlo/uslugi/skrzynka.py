@@ -131,6 +131,7 @@ from eliczydlo.terminarz.swieta import dzien_roboczy_numer
 from eliczydlo.terminarz.model import najblizsze
 from eliczydlo.uslugi import bank as uslugi_bank
 from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.jpk import szyfrowanie as jpk_szyfrowanie
 from eliczydlo.uslugi import diagnostyka as uslugi_diagnostyka
 from eliczydlo.uslugi import harmonogram as uslugi_harmonogram
 from eliczydlo.uslugi import kpir as uslugi_kpir
@@ -4247,6 +4248,36 @@ def _pozycja_wygasania_certyfikatu(
     )
 
 
+#: Certyfikat MF do szyfrowania JPK: pozycja pojawia się tyle dni przed wygaśnięciem.
+DNI_OSTRZEZENIA_CERTYFIKATU_MF = 60
+
+
+def _pozycje_certyfikatu_mf(dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
+    """Certyfikat MF produkcyjny do JPK wygasa w `notAfter` z pakietu; pozycja od `DNI_OSTRZEZENIA_CERTYFIKATU_MF`
+    dni przed tą datą. Rada to aktualizacja programu, bo nowy certyfikat przychodzi z nową wersją programu."""
+    wygasa = jpk_szyfrowanie.data_wygasniecia_certyfikatu_mf("prod")
+    dni = (wygasa - dzisiaj).days
+    if dni > DNI_OSTRZEZENIA_CERTYFIKATU_MF:
+        return ()
+    return (
+        PozycjaSkrzynki(
+            identyfikator="certyfikat-mf:prod",
+            kategoria="Terminy",
+            waga="Wysoki" if dni <= 7 else "Średni",
+            tytul="Certyfikat MF do JPK wygasa",
+            zdanie=(
+                f"Certyfikat MF do szyfrowania JPK wygasa {wygasa.isoformat()}. "
+                "Po tym dniu wysyłka JPK jest odmawiana."
+            ),
+            termin=wygasa,
+            termin_tekst=_termin_tekst(wygasa, dzisiaj),
+            zrodlo="JPK",
+            cel_nawigacji="VAT i JPK",
+            naprawa="Zaktualizuj program do wersji z nowym certyfikatem MF, zanim certyfikat wygaśnie.",
+        ),
+    )
+
+
 def _pozycje_automatu(
     conn: sqlite3.Connection, *, teraz: datetime
 ) -> tuple[PozycjaSkrzynki, ...]:
@@ -7424,6 +7455,7 @@ def skrzynka_pracy(
         ("Raty decyzji", lambda: _pozycje_rat_decyzji(conn, dzisiaj)),
         ("Nadpłaty", lambda: _pozycje_nadplat(conn, dzisiaj)),
         ("KSeF", lambda: _pozycje_ksef(conn)),
+        ("Certyfikat MF", lambda: _pozycje_certyfikatu_mf(dzisiaj)),
         *zrodla_certyfikatu,
         ("Dziennik", lambda: _pozycje_nieudanych(conn)),
         ("Automat KSeF", lambda: _pozycje_automatu(conn, teraz=teraz)),
