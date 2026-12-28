@@ -149,7 +149,6 @@ def test_terminy_zus_czytaja_rejestr_zlozen_raz(tmp_path, conn, kontekst, monkey
     """Pięć umów z kodem tytułu: rejestr złożeń czyta się raz na całą listę, a nie raz na każdą umówę.
     Lista terminów ma pięć pozycji, jak przed zmianą. Przed zmianą było pięć odczytów."""
     cfg = _cfg(tmp_path)
-    _dane_osoby(cfg, conn, kontekst)
     for miesiac in range(1, 6):
         uslugi_place.zapisz_umowe_placowa(
             cfg,
@@ -169,6 +168,7 @@ def test_terminy_zus_czytaja_rejestr_zlozen_raz(tmp_path, conn, kontekst, monkey
             dobrowolne_chorobowe=False,
             wymiar_etatu="1/1",
         )
+    _dane_osoby(cfg, conn, kontekst)
     odczyty: list[None] = []
     oryginalna = uslugi_zlozenia.lista
 

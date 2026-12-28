@@ -198,28 +198,6 @@ def test_brak_adresu_to_odmowa_bez_pliku(tmp_path, conn, kontekst):
     assert not katalog.exists() or not any(katalog.iterdir())
 
 
-def _adres_pracownika(cfg, conn, kontekst) -> None:
-    dzis = date.today()
-    przyjmowane = podatki_pit11.kody_urzedow(KATALOG_XSD)
-    kod = next(
-        w.kod
-        for w in urzedy.wczytaj_wykaz(KATALOG_XSD)
-        if w.obowiazuje(dzis) and w.kod in przyjmowane
-    )
-    uslugi_place.ustaw_adres_podatnika(
-        cfg,
-        conn,
-        kontekst=kontekst,
-        pesel=PESEL_PRACOWNIK,
-        miejscowosc="Warszawa",
-        kod_pocztowy="00-950",
-        kod_urzedu=kod,
-        ulica="Testowa",
-        nr_domu="1",
-    )
-    return kod
-
-
 def test_przerwane_wystawienie_nie_zostawia_pliku_i_nastepne_przechodzi(tmp_path, conn, kontekst):
     # Przerwanie po wystawieniu wycofuje rejestr, więc XML nie zostaje na dysku i kolejne wystawienie przechodzi.
     # Przed zmianą plik szedł na dysk przed transakcją: drugie wystawienie odmawiało z "Plik już istnieje".
@@ -700,7 +678,7 @@ def _wyplata_60000_z_zasilkiem(cfg, conn, kontekst, *, kod: str, kwota: str = "3
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
 
 
-def _adres_pracownika(cfg, conn, kontekst, pesel: str = PESEL_PRACOWNIK) -> None:
+def _adres_pracownika(cfg, conn, kontekst, pesel: str = PESEL_PRACOWNIK) -> str:
     dzis = date.today()
     przyjmowane = podatki_pit11.kody_urzedow(KATALOG_XSD)
     kod = next(
@@ -719,6 +697,7 @@ def _adres_pracownika(cfg, conn, kontekst, pesel: str = PESEL_PRACOWNIK) -> None
         ulica="Testowa",
         nr_domu="1",
     )
+    return kod
 
 
 def _xml_pracownika(tmp_path, conn, kontekst, cfg) -> bytes:
