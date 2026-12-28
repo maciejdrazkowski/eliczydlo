@@ -481,6 +481,45 @@ def test_wplata_zapisana_pod_korekta_wraca_po_cofnieciu_rozliczenia_bez_drugiego
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
 
 
+def test_korekta_z_przelomu_roku_eksportuje_oba_lata(spolka, ksef, monkeypatch) -> None:
+    """FV 1000,00 zł netto z 10.03.2027, korekta TypKorekty=1 z 15.01.2028 na 1100,00 zł netto. Storno i nowy dekret
+    księgują się w miesiącu faktury pierwotnej (2027), a korekta jest wystawiona w 2028. Eksport po zmianie ma objąć
+    oba lata, bo plik za 2027 zmienia się razem z korektą. Oczekiwane: `(2027, 2028)`.
+    Bez poprawki eksport dostaje tylko rok wystawienia `(2028,)`, a plik za 2027 zostaje ze starym stanem."""
+    cfg, conn = spolka
+    fv = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        _fv_spolki,
+        kontekst=kontekst_testowy("wystawienie FV"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=_TERMIN,
+        tryb="online",
+        seria="FV",
+        http=ksef,
+    )
+    wywolania: list[tuple[int, ...]] = []
+    monkeypatch.setattr(ksiegi_dokumenty, "eksportuj_po_zmianie", lambda _cfg, _conn, *lata: wywolania.append(lata) or [])
+
+    ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta FV"),
+        numer_korygowanej=fv.wystawienie.numer,
+        nowe_netto={1: Decimal("1100.00")},
+        przyczyna="zwiększenie zamówienia",
+        typ_korekty=1,
+        data_wystawienia=date(2028, 1, 15),
+        termin_platnosci=_TERMIN,
+        dzisiaj=date(2028, 1, 15),
+        http=ksef,
+        przyczyna_od_wystawienia=True,
+    )
+
+    assert wywolania == [(2027, 2028)]
+
+
 def test_korekta_typ_2_ujmuje_skutek_w_miesiacu_korekty(spolka, ksef) -> None:
     """FV 1000,00 zł netto z 10.03.2027, korekta TypKorekty=2 z 10.04.2027 na 900,00 zł netto (spadek o 100,00).
 
