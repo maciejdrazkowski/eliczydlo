@@ -268,7 +268,7 @@ def _haslo_p12(cfg: Konfiguracja, srodowisko: str) -> tuple[bytes | None, str | 
     if not haslo:
         return None, None
     if srodowisko == "demo":
-        # Na demo nie ma rady o szyfrowaniu: wpis jawny jest jedyną drogą, a zaszyfrowany byłby nieczytelny.
+        # Na demo bez rady o szyfrowaniu: polecenie `sekrety zaszyfruj-haslo-p12` przyjmuje tylko test i prod.
         ostrzezenie = f"hasoło do ksef-{srodowisko}.p12 leży w {plik} jawnym tekstem."
     else:
         ostrzezenie = (
