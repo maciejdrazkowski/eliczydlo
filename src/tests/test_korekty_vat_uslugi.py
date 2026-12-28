@@ -4547,7 +4547,7 @@ def test_jednorazowa_korekta_do_15000_zl_liczy_vat_do_okresu_zmiany(conn, tmp_pa
     zakup = _zakup_srodka_bez_odliczenia(
         conn, nr_ksef="ZAK-MIES", netto="10000.00", vat="2300.00", data="2026-06-10", wartosc="12300.00"
     )
-    _zmien(conn, zakup, data_zmiany=date(2026, 9, 10), prawo="pelne")
+    _zmien(conn, zakup, data_zmiany=date(2026, 9, 10), prawo="pelne", nieruchomosc=None)
     _korekta_srodka_w_rejestrze(
         conn, tmp_path, nr_ksef="KOR-MIES", oryginal="ZAK-MIES", netto="-500.00", vat="-115.00", data="2026-11-05"
     )
@@ -4594,7 +4594,7 @@ def test_wiersz_k44_z_zmiany_jednorazowej_niesie_id_faktury_zakupu(conn, tmp_pat
     zakup = _zakup_srodka_bez_odliczenia(
         conn, nr_ksef="ZAK-ID-K44", netto="10000.00", vat="2300.00", data="2026-06-10", wartosc="12300.00"
     )
-    _zmien(conn, zakup, data_zmiany=date(2026, 9, 10), prawo="pelne")
+    _zmien(conn, zakup, data_zmiany=date(2026, 9, 10), prawo="pelne", nieruchomosc=None)
     _korekta_srodka_w_rejestrze(
         conn, tmp_path, nr_ksef="KOR-ID-K44", oryginal="ZAK-ID-K44", netto="-500.00", vat="-115.00", data="2026-11-05"
     )
@@ -4711,7 +4711,7 @@ def test_zmiana_progu_nie_liczy_korekty_z_pozniejszego_roku(conn, tmp_path):
     )
 
     with pytest.raises(NieprawidloweDaneError) as blad:
-        _zmien(conn, zakup, data_zmiany=date(2027, 3, 10), prawo="pelne")
+        _zmien(conn, zakup, data_zmiany=date(2027, 3, 10), prawo="pelne", nieruchomosc=None)
     assert blad.value.kod == "korekty.brak_nieruchomosci"
 
 
@@ -4732,7 +4732,7 @@ def test_zmiana_progu_liczy_korekte_z_roku_zmiany(conn, tmp_path):
         kontekst=kontekst_testowy("zapis oddania"),
     )
 
-    _zmien(conn, zakup, data_zmiany=date(2027, 3, 10), prawo="pelne", rok_oddania=2026, miesiac_oddania=6)
+    _zmien(conn, zakup, data_zmiany=date(2027, 3, 10), prawo="pelne", rok_oddania=2026, miesiac_oddania=6, nieruchomosc=None)
 
     assert conn.execute(
         "SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia WHERE faktura_zakupu_id = ?", (zakup,)
@@ -4904,8 +4904,10 @@ def test_pojazd_prog_z_korekta_po_okresie_zmiany_nie_zmienia_wyniku(conn, tmp_pa
 
 
 def test_popraw_oddanie_w_ewidencji_nie_odmawia_brakiem_roku(conn):
-    """Środek w ewidencji przyjęty 10.03.2026, wartość 10 000 zł netto i 2 300 zł VAT (mały, do 15 000 zł), zmiana
-    10.06.2026 na brak z oddaniem zgodnym z ewidencją. Przy ewidencji zmiana zapisuje rok i miesiąc oddania jako NULL,
+    """Faktura 10 000 zł netto i 2 300 zł VAT z prawem pełnym (VAT odliczony), środek przyjęty w ewidencji 10.03.2026
+    za 10 000 zł. Wartość początkowa dla PIT to netto, bo nieodliczony VAT wynosi zero, więc składnik 10 000 zł zgadza
+    się z fakturą (przy 12 300 zł kontrola `korekty.wartosc_skladnika_nie_faktury` odmawia). Zmiana 10.06.2026 na brak
+    z oddaniem zgodnym z ewidencją. Przy ewidencji zmiana zapisuje rok i miesiąc oddania jako NULL,
     bo biorą się z ewidencji. Poprawa oddania z rokiem 2026 i miesiącem 3 nie może odpowiadać `korekty.brak_roku_oddania`:
     rok z ewidencji wystarcza do progu. Przed poprawką `_czy_maly_srodek` brał zapisany rok (NULL) i odmawiał."""
     oznacz_profil_vat(conn, obowiazuje_od=date(2026, 1, 1))
@@ -4914,7 +4916,7 @@ def test_popraw_oddanie_w_ewidencji_nie_odmawia_brakiem_roku(conn):
     )
     rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne", srodek_trwaly=True)
     srodki_trwale.przyjmij_srodek_trwaly(
-        conn, "Serwer", "340", date(2026, 3, 10), Decimal("12300.00"), faktura_zakupu_id=faktura,
+        conn, "Serwer", "340", date(2026, 3, 10), Decimal("10000.00"), faktura_zakupu_id=faktura,
         sposob_nabycia="D", dokument_przyjecia="FV/POPRAWA",
     )
     _zmien(conn, faktura, data_zmiany=date(2026, 6, 10), prawo="brak", nieruchomosc=None)
