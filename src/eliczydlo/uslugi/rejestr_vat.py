@@ -359,7 +359,9 @@ def anuluj_dokument_wewnetrzny(
             miesiac = conn.execute(
                 "SELECT okres FROM rejestr_vat_wewnetrzny WHERE dowod_sprzedazy = ?", (numer,)
             ).fetchone()[0]
-            _wymagaj_otwartego_miesiaca(cfg, conn, miesiac, "Anulowanie dokumentu WEW", jpk=True, vat_ue=False)
+            _wymagaj_otwartego_miesiaca(
+                cfg, conn, miesiac, "Anulowanie dokumentu WEW", jpk=True, vat_ue=False, wycofanie=True
+            )
             uwaga = _uwaga_korekt(conn, miesiac, jpk=True, vat_ue=False)
     return _dopisz_uwage(f"Anulowano {numer}. Poprawny dokument wystaw od nowa.", uwaga)
 
@@ -982,7 +984,13 @@ def anuluj_przemieszczenie(
             # niesie korektę. Pozostałe przemieszczenia w zamkniętym miesiącu odmawiają jak dotąd.
             if not (rodzaj == "wdt" and call_off_id is not None):
                 _wymagaj_otwartego_miesiaca(
-                    cfg, conn, okres, "Anulowanie przemieszczenia", jpk=rodzaj != "wylaczenie", vat_ue=wdt_lub_wnt
+                    cfg,
+                    conn,
+                    okres,
+                    "Anulowanie przemieszczenia",
+                    jpk=rodzaj != "wylaczenie",
+                    vat_ue=wdt_lub_wnt,
+                    wycofanie=True,
                 )
             uwaga = _uwaga_korekt(conn, okres, jpk=rodzaj != "wylaczenie", vat_ue=wdt_lub_wnt)
     return _dopisz_uwage(f"Anulowano przemieszczenie {numer}.", uwaga)
