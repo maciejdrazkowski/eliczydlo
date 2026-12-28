@@ -11,6 +11,10 @@ import base64
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from pathlib import Path
+from types import SimpleNamespace
+
+import re
 
 import httpx
 import pytest
@@ -30,7 +34,9 @@ from eliczydlo.ksef import dosylka as ksef_dosylka
 from eliczydlo.ksef import ponawianie
 from eliczydlo.ksef import proba as ksef_proba
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
-from tests.conftest import wstaw_rachunek_wlasny_domyslny
+from eliczydlo.uslugi import przeniesienie
+from tests.atrapy_ksef import atrapa_wysylki
+from tests.conftest import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 
 _SESSREF = "DOSYLKA-SESJA-1"
 _UPOREF = "DOSYLKA-UPO-1"
@@ -207,9 +213,9 @@ def test_dosylka_wysyla_fakture_offline_i_aktualizuje_status(conn, cfg, monkeypa
     wyslane: list[bytes] = []
     prawdziwa_wysylka = ksef_dosylka.ksef_wyslij.wyslij_fakture
 
-    def _zapamietaj_wysylke(base_url, sesja, xml, client=None, conn=None):
+    def _zapamietaj_wysylke(base_url, sesja, xml, client=None, conn=None, *, przed_wyslaniem):
         wyslane.append(xml)
-        return prawdziwa_wysylka(base_url, sesja, xml, client=client, conn=conn)
+        return prawdziwa_wysylka(base_url, sesja, xml, client=client, conn=conn, przed_wyslaniem=przed_wyslaniem)
 
     monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", _zapamietaj_wysylke)
 
@@ -471,7 +477,7 @@ def test_dosylka_z_juz_nadanym_numerem_odmawia_i_nie_nadpisuje(conn, cfg, monkey
         raise AssertionError("odmowa partii przyszła za późno: dosyłka już uwierzytelnia albo wysyła")
 
     monkeypatch.setattr(ksef_dosylka.ksef_auth, "uwierzytelnij", _nie_wolno)
-    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", _nie_wolno)
+    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(_nie_wolno))
 
     stary_numer = "TEST-KSEF-STARY-0001"
     conn.execute(
@@ -556,7 +562,7 @@ def test_dosylka_odrzucenie_jednej_faktury_nie_przerywa_partii(conn, cfg, monkey
     def _wyslij_z_kolejki(base_url, sesja, xml, client=None, conn=None):
         return kolejka.pop(0)
 
-    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", _wyslij_z_kolejki)
+    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(_wyslij_z_kolejki))
 
     with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
         wyniki = ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
@@ -625,7 +631,7 @@ def test_dosylka_oddaje_wynik_przyjetej_przed_bledem_kolejnej(conn, cfg, monkeyp
             raise wynik
         return wynik
 
-    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", _wyslij_z_kolejki)
+    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(_wyslij_z_kolejki))
 
     widziane: list[ksef_dosylka.WynikDosylkiFaktury] = []
     with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
@@ -652,7 +658,7 @@ def test_dosylka_faktura_odrzucona_jest_osiagalna_dla_zastepczej(conn, cfg, monk
 
     monkeypatch.setattr(
         ksef_dosylka.ksef_wyslij, "wyslij_fakture",
-        lambda base_url, sesja, xml, client=None, conn=None: _WynikOdrzuconyDosylka(),
+        atrapa_wysylki(lambda base_url, sesja, xml, client=None, conn=None: _WynikOdrzuconyDosylka()),
     )
     with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
         wyniki = ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
@@ -692,9 +698,9 @@ def test_dosylka_nie_wysyla_offline_do_innego_srodowiska(conn, cfg):
     status = conn.execute("SELECT status FROM faktura_sprzedazy").fetchone()[0]
     assert status == "offline"
 
-def test_dosylka_brak_pliku_xml_rzuca_czytelny_blad(conn, cfg):
+def _offline_wynik(conn, cfg):
     with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as klient_wystawienia:
-        wynik = faktury_wystaw.wystaw(
+        return faktury_wystaw.wystaw(
             cfg,
             conn,
             zbuduj_dane=_zbuduj_dane,
@@ -703,11 +709,117 @@ def test_dosylka_brak_pliku_xml_rzuca_czytelny_blad(conn, cfg):
             tryb="offline",
             http=klient_wystawienia,
         )
-    wynik.sciezka_xml.unlink()
 
-    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
-        with pytest.raises(ksef_dosylka.KsefError, match=wynik.numer.replace("/", r"\/")):
-            ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
+
+def _zlicz_wysylki_faktur(wysylki: list[str]) -> httpx.MockTransport:
+    """Mock KSeF, który zapisuje ścieżkę każdego POST-a faktury (`/sessions/online/{ref}/invoices`)."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path.endswith("/invoices"):
+            wysylki.append(request.url.path)
+        return _mock_handler(request)
+
+    return httpx.MockTransport(handler)
+
+
+def test_dosylka_brak_pliku_xml_pomija_fakture_z_powodem_i_wysyla_reszte(conn, cfg):
+    """Faktura, której plik XML zniknął z dysku, nie zatrzymuje partii: dostaje status 'pominieta' z numerem,
+    ścieżką i powodem, a następna faktura idzie do KSeF."""
+    brakujaca = _offline_wynik(conn, cfg)
+    druga = _offline_wynik(conn, cfg)
+    brakujaca.sciezka_xml.unlink()
+
+    wysylki: list[str] = []
+    with httpx.Client(transport=_zlicz_wysylki_faktur(wysylki)) as client:
+        wyniki = ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
+
+    assert len(wysylki) == 1
+    po_id = {w.faktura_id: w for w in wyniki}
+    assert po_id[brakujaca.faktura_id].status == "pominieta"
+    powod = po_id[brakujaca.faktura_id].powod_pominiecia
+    assert brakujaca.numer in powod
+    assert str(brakujaca.sciezka_xml) in powod
+    assert po_id[druga.faktura_id].status == "przyjeta"
+
+
+def _zmien_jedna_cyfre_kwoty(bajty: bytes) -> bytes:
+    """Pierwsza kwota w XML z jedną zmienioną cyfrą po zapisie; reszta bajtów bez zmian."""
+    dopasowanie = re.search(rb">(\d+)\.\d{2}<", bajty)
+    assert dopasowanie is not None, "w XML nie ma kwoty do zmiany"
+    calkowita = dopasowanie.group(1)
+    nowa_cyfra = b"1" if calkowita[:1] != b"1" else b"2"
+    return bajty[: dopasowanie.start(1)] + nowa_cyfra + calkowita[1:] + bajty[dopasowanie.end(1):]
+
+
+def test_dosylka_zmieniony_xml_nie_wychodzi_a_nastepna_faktura_tak(conn, cfg):
+    """Jedna cyfra kwoty zmieniona w pliku po zapisie: jego treść nie zgadza się z dziennikiem, więc nie wychodzi
+    do KSeF. Druga faktura z partii wychodzi."""
+    zmieniona = _offline_wynik(conn, cfg)
+    druga = _offline_wynik(conn, cfg)
+    bajty = zmieniona.sciezka_xml.read_bytes()
+    zmieniona.sciezka_xml.write_bytes(_zmien_jedna_cyfre_kwoty(bajty))
+
+    wysylki: list[str] = []
+    with httpx.Client(transport=_zlicz_wysylki_faktur(wysylki)) as client:
+        wyniki = ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
+
+    assert len(wysylki) == 1
+    po_id = {w.faktura_id: w for w in wyniki}
+    assert po_id[zmieniona.faktura_id].status == "pominieta"
+    assert zmieniona.numer in po_id[zmieniona.faktura_id].powod_pominiecia
+    assert po_id[druga.faktura_id].status == "przyjeta"
+
+
+def test_dosylka_faktura_przyjeta_przez_inny_proces_nie_wychodzi_drugi_raz(conn, cfg, monkeypatch):
+    """Inny proces przyjął pierwszą fakturę między odczytem partii a wysyłką. Status czytany w transakcji z próbą
+    to pokazuje: zero POST-a i zero nowych prób dla tej faktury, a reszta partii idzie dalej."""
+    pierwsza = _offline_wynik(conn, cfg)
+    druga = _offline_wynik(conn, cfg)
+    prawdziwe_uwierzytelnienie = ksef_dosylka.ksef_auth.uwierzytelnij
+
+    def uwierzytelnij_po_zmianie_stanu(*args, **kwargs):
+        conn.execute(
+            "UPDATE faktura_sprzedazy SET status = 'przyjeta', nr_ksef = ? WHERE id = ?",
+            ("INNY-PROCES-1", pierwsza.faktura_id),
+        )
+        conn.commit()
+        return prawdziwe_uwierzytelnienie(*args, **kwargs)
+
+    monkeypatch.setattr(ksef_dosylka.ksef_auth, "uwierzytelnij", uwierzytelnij_po_zmianie_stanu)
+
+    wysylki: list[str] = []
+    with httpx.Client(transport=_zlicz_wysylki_faktur(wysylki)) as client:
+        wyniki = ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
+
+    assert len(wysylki) == 1
+    assert conn.execute(
+        "SELECT COUNT(*) FROM proba_wysylki_ksef WHERE faktura_id = ?", (pierwsza.faktura_id,)
+    ).fetchone()[0] == 0
+    po_id = {w.faktura_id: w for w in wyniki}
+    assert po_id[pierwsza.faktura_id].status == "pominieta"
+    assert "obsłużona przez inny proces" in po_id[pierwsza.faktura_id].powod_pominiecia
+    assert po_id[druga.faktura_id].status == "przyjeta"
+
+
+def test_faktura_offline_po_przeniesieniu_pliku_idzie_do_ksef(conn, cfg, tmp_path):
+    """Plik przeniesiony na inny katalog, a ścieżka w bazie przepisana przez `przeniesienie`: dosyłka wysyła fakturę
+    z nowego miejsca, bo bierze ścieżkę z kolumny faktury, a nie z dziennika."""
+    wynik = _offline_wynik(conn, cfg)
+    oznacz_podmiot(conn)
+    stary_katalog = wynik.sciezka_xml.parent
+    nowy_katalog = tmp_path / "przeniesiony"
+    nowy_katalog.mkdir()
+    wynik.sciezka_xml.rename(nowy_katalog / wynik.sciezka_xml.name)
+    przeniesienie.przepisz_sciezki(
+        cfg, conn, str(stary_katalog), str(nowy_katalog), kontekst=kontekst_testowy(), proba=False
+    )
+
+    wysylki: list[str] = []
+    with httpx.Client(transport=_zlicz_wysylki_faktur(wysylki)) as client:
+        wyniki = ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
+
+    assert len(wysylki) == 1
+    assert [(w.faktura_id, w.status) for w in wyniki] == [(wynik.faktura_id, "przyjeta")]
 
 def test_dosylka_po_429_na_wyslaniu_faktury_zostawia_probe_otwarta(conn, cfg, monkeypatch):
     """HTTP 429 (nawet z `Retry-After`) na POST-cie faktury nie jest
@@ -783,7 +895,7 @@ def test_wiersz_bez_srodowiska_nie_zatrzymuje_partii(conn, cfg, monkeypatch):
         wyslane.append(xml)
         return _WynikPrzyjetyDosylka()
 
-    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", _wyslij)
+    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(_wyslij))
     with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
         wyniki = ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
 
@@ -805,7 +917,7 @@ def test_ustaw_srodowisko_offline_pozwala_wyslac_wiersz_sprzed_migracji(conn, cf
     ).fetchone()[0] == 1
 
     monkeypatch.setattr(
-        ksef_dosylka.ksef_wyslij, "wyslij_fakture", lambda *a, **k: _WynikPrzyjetyDosylka()
+        ksef_dosylka.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(lambda *a, **k: _WynikPrzyjetyDosylka())
     )
     with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
         wyniki = ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
@@ -967,7 +1079,7 @@ def _wyslij_440_dla_pierwszej(monkeypatch, wyslane: list[str]) -> None:
             )
         return type("WynikPrzyjety", (_WynikPrzyjetyDosylka,), {"nr_ksef": f"DOSYLKA-KSEF-{len(wyslane):04d}"})()
 
-    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", _wyslij)
+    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(_wyslij))
 
 
 def test_440_w_partii_nie_zatrzymuje_dosylki_nastepnych(conn, cfg, monkeypatch):
@@ -1012,7 +1124,7 @@ def test_otwarta_proba_440_nie_blokuje_kolejnej_dosylki_po_odrzuceniu(conn, cfg,
     kolejna = _offline_w_srodowisku_test(conn, cfg)
     wyslane.clear()
     monkeypatch.setattr(
-        ksef_dosylka.ksef_wyslij, "wyslij_fakture", lambda *a, **k: _WynikPrzyjetyDosylka()
+        ksef_dosylka.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(lambda *a, **k: _WynikPrzyjetyDosylka())
     )
     with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
         wyniki = ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
@@ -1044,3 +1156,94 @@ def test_otwarta_proba_bez_440_nadal_zatrzymuje_cala_partie(conn, cfg):
     with pytest.raises(KsefError) as blad:
         ksef_dosylka.dosylka(cfg, conn, srodowisko="test")
     assert blad.value.kod == "ksef.nierozstrzygnieta_wysylka"
+
+
+def test_500_na_otwarcie_sesji_nie_zostawia_proby_i_kolejny_bieg_wysyla_obie(conn, cfg):
+    """Sesja, której KSeF nie otworzył (500 na POST /sessions/online), nie zostawia otwartej próby: żadna faktura
+    nie wyszła. Kolejny bieg dosyłki wysyła obie faktury offline."""
+    pierwsza = _offline_w_srodowisku_test(conn, cfg)
+    druga = _offline_w_srodowisku_test(conn, cfg)
+    sesja_odrzucona = [True]
+    wyslane_faktury: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path.endswith("/sessions/online") and sesja_odrzucona[0]:
+            return httpx.Response(500, json={"status": {"code": 500, "description": "blad"}})
+        if request.method == "POST" and request.url.path.endswith("/invoices"):
+            wyslane_faktury.append(request.url.path)
+        return _mock_handler(request)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(KsefError):
+            ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
+    assert _otwarte_proby(conn, pierwsza) == 0
+    assert _otwarte_proby(conn, druga) == 0
+    assert wyslane_faktury == []
+
+    sesja_odrzucona[0] = False
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        wyniki = ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
+    assert len(wyslane_faktury) == 2
+    assert {w.faktura_id: w.status for w in wyniki} == {pierwsza: "przyjeta", druga: "przyjeta"}
+
+
+def _brak_pliku_xml(conn, faktura_id: int) -> None:
+    """Usuwa plik XML faktury, żeby jej treści nie dało się ustalić (pozycja partii zostaje „pominieta")."""
+    Path(conn.execute("SELECT sciezka_xml FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]).unlink()
+
+
+def test_ostrzezenie_bezpieczenstwa_nie_ginie_gdy_pierwsza_faktura_partii_pominieta(conn, cfg, monkeypatch):
+    """Ostrzeżenie o sekrecie (np. hasło do .p12 jawnym tekstem) dostaje pierwsza POZYCJA, która została wysłana.
+    Pozycja „pominieta” nie zajmuje tego miejsca, więc ostrzeżenie idzie do pierwszej przyjętej faktury."""
+    pominieta = _offline_w_srodowisku_test(conn, cfg)
+    _brak_pliku_xml(conn, pominieta)
+    przyjeta = _offline_w_srodowisku_test(conn, cfg)
+    monkeypatch.setattr(
+        ksef_dosylka.ksef_auth,
+        "uwierzytelnij",
+        lambda *a, **k: SimpleNamespace(ostrzezenia_bezpieczenstwa=("Hasło do .p12 zapisane jawnym tekstem.",)),
+    )
+    monkeypatch.setattr(
+        ksef_dosylka.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(lambda *a, **k: _WynikPrzyjetyDosylka())
+    )
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        wyniki = ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
+
+    po_id = {w.faktura_id: w for w in wyniki}
+    assert po_id[pominieta].status == "pominieta"
+    assert po_id[pominieta].ostrzezenia_bezpieczenstwa == ()
+    assert po_id[przyjeta].ostrzezenia_bezpieczenstwa == ("Hasło do .p12 zapisane jawnym tekstem.",)
+
+
+def test_blad_polaczenia_przed_wyslaniem_to_ksef_error_z_numerem_faktury(conn, cfg, monkeypatch):
+    """Zerwane połączenie przed POST-em faktury: nic nie wyszło i nie ma otwartej próby. CLI łapie KsefError,
+    więc komunikat ma nazwać fakturę i powiedzieć, że nie wyszła, zamiast pokazać surowy wyjątek httpx."""
+    faktura = _offline_w_srodowisku_test(conn, cfg)
+    numer = conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (faktura,)).fetchone()[0]
+
+    def wyslij(*args, przed_wyslaniem, **kwargs):
+        raise httpx.ConnectError("zerwane przed POST-em", request=httpx.Request("POST", "https://ksef.test"))
+
+    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", wyslij)
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        with pytest.raises(KsefError) as wyjatek:
+            ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
+    assert wyjatek.value.kod == "ksef.wyslij"
+    komunikat = str(wyjatek.value)
+    assert numer in komunikat
+    assert "nie wyszła do KSeF" in komunikat
+    assert isinstance(wyjatek.value.__cause__, httpx.ConnectError)
+    assert _status_faktury(conn, faktura) == "offline"
+
+
+def test_pominieta_faktura_mowi_ze_nie_wyszla_i_ze_termin_biegnie(conn, cfg, monkeypatch):
+    """Komunikat dosyłki dla faktury offline, która nigdy nie wyszła, musi to powiedzieć wprost i wskazać,
+    co zrobić, bo użytkownik może uznać, że faktura jest już w KSeF."""
+    faktura = _offline_w_srodowisku_test(conn, cfg)
+    _brak_pliku_xml(conn, faktura)
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        wyniki = ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
+    powod = next(w.powod_pominiecia for w in wyniki if w.faktura_id == faktura)
+    assert "nie została wysłana do KSeF" in powod
+    assert "termin" in powod
+

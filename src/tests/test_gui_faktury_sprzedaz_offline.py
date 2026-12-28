@@ -34,6 +34,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import dosylka as ksef_dosylka
 from eliczydlo.uslugi import faktury as uslugi_faktury
+from tests.atrapy_ksef import atrapa_wysylki
 from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
 
 _FIRMA_NIP = "1122003017"
@@ -161,7 +162,7 @@ def _podstaw_ksef(monkeypatch) -> None:
         refresh_token=ksef_auth.TokenSesyjny("REFRESH", wazny),
     )
     monkeypatch.setattr(ksef_dosylka.ksef_auth, "uwierzytelnij", lambda *a, **k: sesja)
-    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", lambda *a, **k: _WynikPrzyjety())
+    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(lambda *a, **k: _WynikPrzyjety()))
 
 
 def _wycisz_okna(monkeypatch) -> None:
