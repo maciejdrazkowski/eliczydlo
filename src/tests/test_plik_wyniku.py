@@ -107,6 +107,27 @@ def test_ponowienie_zapisuje_plik_z_bazy_i_oprozni_kolejke(conn, tmp_path, monke
     assert len(dziennik.wpisy(conn, encja="test_plik")) == 1, "ponowienie nie dopisuje wpisu"
 
 
+def _inna_fabryka_wierszy(kursor, wiersz):
+    return wiersz
+
+
+def test_ponowienie_nie_zmienia_row_factory_wolajacego(conn, tmp_path, monkeypatch):
+    """`ponow_oczekujace` czyta własnym kursorem z `sqlite3.Row`, a połączenie wołającego zostaje z tym, co ustawił.
+    Dziś funkcja przepisuje `conn.row_factory` na stałe i zostawia zmianę w połączeniu."""
+    cel = tmp_path / "JPK.xml"
+    monkeypatch.setattr(os, "replace", _cel_otwarty)
+    with pytest.raises(PlikWynikuError):
+        _zapisz(conn, cel)
+    monkeypatch.undo()
+    conn.row_factory = _inna_fabryka_wierszy
+
+    zapisane, bledy = ponow_oczekujace(conn)
+
+    assert zapisane == [cel]
+    assert bledy == []
+    assert conn.row_factory is _inna_fabryka_wierszy
+
+
 def test_ponowienie_przy_dalszej_awarii_zostawia_wiersz(conn, tmp_path, monkeypatch):
     cel = tmp_path / "JPK.xml"
     monkeypatch.setattr(os, "replace", _cel_otwarty)

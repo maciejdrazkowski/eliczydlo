@@ -16,8 +16,10 @@ import pytest
 
 from eliczydlo.bledy import KsefError, NieprawidloweDaneError
 from eliczydlo.core import config, db
+from eliczydlo.core import plik_wyniku
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.dokumenty import model as dokumenty_model
+from eliczydlo.klienci import sesja as klienci_sesja
 from eliczydlo.ksef import pull as ksef_pull
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import harmonogram
@@ -780,6 +782,68 @@ def test_pull_faktura_zaksiegowana_w_trakcie_pobierania_nie_dostaje_nowych_bajto
         conn.close()
     assert zgodny == 0
     assert hash_dokumentu == _skrot_naglowka(xml_stary)
+
+
+def test_pull_naprawa_z_nieudanym_zapisem_pliku_zostaje_w_kolejce(cfg, monkeypatch):
+    """Wpis i zmiana wiersza są w bazie, a plik XML nie trafił na dysk: pobranie nie pada, tylko zostawia opis
+    w `naprawa_bledy` z informacją, że plik czeka na ponowienie. Wiersz nie wraca do stanu sprzed naprawy.
+
+    Ręcznie: `zapisz_atomowo` rzuca OSError po commicie, więc `PlikWynikuError` wychodzi z naprawy wiersza.
+    Bez obsługi tego błędu w `_napraw_niezgodne_skroty` pull kończy się wyjątkiem (dziś: wyjątek, a nie wynik)."""
+    xml_stary = _fa3_xml("1111111111", "FV/1/08/2026 stara")
+    xml_zgodny = _fa3_xml("1111111111", "FV/1/08/2026")
+    meta = _meta(KSEF_ZAKUPU, "FV/1/08/2026", "1111111111", "2026-08-02T00:00:00+00:00")
+    _zasiej_wiersz_ze_zlym_skrotem(cfg, meta, xml_stary, xml_zgodny)
+    klient = _klient_faktur([meta], HWM_PIERWSZY, {KSEF_ZAKUPU: (xml_zgodny, _skrot_naglowka(xml_zgodny))}, [])
+
+    def zapis_nieudany(sciezka, bajty):
+        raise OSError("dysk jest zablokowany")
+
+    monkeypatch.setattr(plik_wyniku, "zapisz_atomowo", zapis_nieudany)
+    wynik = _pull(cfg, srodowisko="test", client=klient)
+
+    assert wynik.naprawione == []
+    assert len(wynik.naprawa_bledy) == 1
+    assert KSEF_ZAKUPU in wynik.naprawa_bledy[0]
+    assert "plik czeka" in wynik.naprawa_bledy[0]
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        zgodny = conn.execute(
+            "SELECT hash_sha256_zgodny FROM faktura_zakupu WHERE nr_ksef = ?", (KSEF_ZAKUPU,)
+        ).fetchone()[0]
+        oczekujacych = conn.execute("SELECT COUNT(*) FROM plik_oczekujacy").fetchone()[0]
+    finally:
+        conn.close()
+    assert zgodny == 1
+    assert oczekujacych == 1
+
+
+def test_otwarcie_bazy_dopisuje_plik_naprawy_czekajacy_w_kolejce(cfg, monkeypatch):
+    """Po nieudanym zapisie pliku naprawy kolejny start programu (otwarcie bazy) zapisuje plik sam, bez polecenia
+    `plik ponow`. Dziś taki plik zostaje w kolejce do ręcznego ponowienia."""
+    xml_stary = _fa3_xml("1111111111", "FV/1/08/2026 stara")
+    xml_zgodny = _fa3_xml("1111111111", "FV/1/08/2026")
+    meta = _meta(KSEF_ZAKUPU, "FV/1/08/2026", "1111111111", "2026-08-02T00:00:00+00:00")
+    sciezka = _zasiej_wiersz_ze_zlym_skrotem(cfg, meta, xml_stary, xml_zgodny)
+    klient = _klient_faktur([meta], HWM_PIERWSZY, {KSEF_ZAKUPU: (xml_zgodny, _skrot_naglowka(xml_zgodny))}, [])
+
+    def zapis_nieudany(sciezka, bajty):
+        raise OSError("dysk jest zablokowany")
+
+    monkeypatch.setattr(plik_wyniku, "zapisz_atomowo", zapis_nieudany)
+    _pull(cfg, srodowisko="test", client=klient)
+    monkeypatch.undo()
+    assert sciezka.read_bytes() == xml_stary
+
+    klienci_sesja.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu").close()
+
+    assert sciezka.read_bytes() == xml_zgodny
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        oczekujacych = conn.execute("SELECT COUNT(*) FROM plik_oczekujacy").fetchone()[0]
+    finally:
+        conn.close()
+    assert oczekujacych == 0
 
 
 KSEF_NAPRAWA_BLAD = "1111111111-20260801-010080615741-B1"
