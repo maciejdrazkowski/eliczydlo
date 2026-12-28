@@ -161,8 +161,9 @@ def test_szkic_do_wznowienia_odtwarza_naglowek_i_pozycje_z_zalacznikiem_15(conn)
     assert wznowienie.numer == szkic.numer
     assert wznowienie.nabywca_nip == "1111111111"
     assert wznowienie.nabywca_nazwa == "Gmina Testowa"
-    assert wznowienie.nabywca_adres_l1 == "ul. Urzędowa 5"
-    assert wznowienie.nabywca_adres_l2 == "00-002 Testowo"
+    # Bez pliku XML szkicu cały adres (sklejony przecinkiem w bazie) idzie do linii 1, linia 2 zostaje pusta.
+    assert wznowienie.nabywca_adres_l1 == "ul. Urzędowa 5, 00-002 Testowo"
+    assert wznowienie.nabywca_adres_l2 == ""
     assert wznowienie.tryb_vat == "zwolniony_113"
     assert len(wznowienie.pozycje) == 1
     (pozycja,) = wznowienie.pozycje
@@ -170,6 +171,36 @@ def test_szkic_do_wznowienia_odtwarza_naglowek_i_pozycje_z_zalacznikiem_15(conn)
     assert pozycja.ilosc == Decimal("1")
     assert pozycja.cena_netto == Decimal("20000.00")
     assert pozycja.zalacznik_15 is True  # migracja 0011 — znacznik przetrwał zapis/odczyt
+
+
+def test_szkic_odtwarza_dwie_linie_adresu_z_xml_szkicu(conn, tmp_path):
+    """Adres nabywcy zapisany w bazie jest sklejony przecinkiem, więc sam zapis nie mówi, gdzie kończy się linia 1.
+    Linia 1 zawiera własny przecinek: rozcięcie na pierwszym przecinku dałoby w linii 2 'lok. 5, 00-001 Warszawa'.
+    Dwie linie biorą się z XML szkicu (Podmiot2/Adres), który leży na dysku pod `sciezka_xml`."""
+    xml = tmp_path / "szkic.xml"
+    xml.write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<Faktura xmlns="http://crd.gov.pl/wzor/2025/06/25/13775/"><Podmiot2><Adres>'
+        "<KodKraju>PL</KodKraju><AdresL1>ul. Długa 1, lok. 5</AdresL1><AdresL2>00-001 Warszawa</AdresL2>"
+        "</Adres></Podmiot2></Faktura>",
+        encoding="utf-8",
+    )
+    szkic = numeracja.zarezerwuj_numer(conn, 2026)
+    _zapisz_naglowek_i_pozycje(
+        conn,
+        szkic.id,
+        nabywca_nip="1111111111",
+        nabywca_nazwa="Gmina Testowa",
+        nabywca_adres_l1="ul. Długa 1, lok. 5",
+        nabywca_adres_l2="00-001 Warszawa",
+        brutto="20000.00",
+    )
+    conn.execute("UPDATE faktura_sprzedazy SET sciezka_xml = ? WHERE id = ?", (str(xml), szkic.id))
+    conn.commit()
+
+    wznowienie = szkic_do_wznowienia(conn, 2026)
+    assert wznowienie is not None
+    assert (wznowienie.nabywca_adres_l1, wznowienie.nabywca_adres_l2) == ("ul. Długa 1, lok. 5", "00-001 Warszawa")
 
 
 def test_szkic_wznawia_miejsce_termin_rozliczenie_vat_ue_i_zwolnienie_sme(conn):
