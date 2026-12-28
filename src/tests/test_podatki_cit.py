@@ -425,6 +425,25 @@ def test_roznica_amortyzacyjna_bierze_sie_z_kartoteki_a_nie_z_wpisu(spolka) -> N
     assert str(srodek_id) in korekta.opis
 
 
+def test_wiersz_korekty_amortyzacji_nie_niesie_znacznika_wiedzy(spolka) -> None:
+    """Znacznik `[WIEDZA]` opisuje pochodzenie wiedzy w kodzie, a nie treść dla
+    księgowego. Wiersz zestawienia trafia na wydruk, więc podstawa prawna
+    korekty amortyzacji ma w nim stać bez tego znacznika.
+
+    Na kodzie sprzed poprawki wiersz korekty amortyzacji kończy się napisem
+    `nadwyżka odpisu bilansowego kosztem podatkowym nie jest [WIEDZA]`,
+    więc asercja `"WIEDZA" not in tekst` pada."""
+    cfg, conn, okres_id, _ = spolka
+    ewidencja = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id)
+    tekst = [
+        t for _, t, _ in uslugi_cit.wiersze_ewidencji(ewidencja) if "różnica amortyzacji" in t
+    ]
+
+    assert len(tekst) == 1
+    assert "WIEDZA" not in tekst[0]
+    assert "nadwyżka odpisu bilansowego kosztem podatkowym nie jest" in tekst[0]
+
+
 def test_rata_niezaksiegowana_nie_daje_korekty(spolka) -> None:
     """Odpis zaplanowany, lecz niezaksięgowany, nie obniżył wyniku
     rachunkowego o nic — więc nie ma czego prostować.

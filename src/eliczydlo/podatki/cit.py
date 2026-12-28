@@ -1145,7 +1145,7 @@ def korekty_amortyzacji(
                     "art. 16a–16m ustawy o CIT — odpis amortyzacyjny "
                     "stanowi koszt uzyskania przychodu w wysokości "
                     "wynikającej ze stawki PODATKOWEJ; nadwyżka odpisu "
-                    "bilansowego kosztem podatkowym nie jest `[WIEDZA]`"
+                    "bilansowego kosztem podatkowym nie jest"
                 ),
                 roznica_id=None,
             )

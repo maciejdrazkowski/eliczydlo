@@ -387,6 +387,13 @@ def ustaw_internet(conn: sqlite3.Connection, rok: int, *, wydatki: Decimal, rok_
             f"późniejszy niż rok zeznania {rok}.",
             kod="podatki.pit36_ulgi_dane",
         )
+    if rok not in (rok_pierwszego_odliczenia, rok_pierwszego_odliczenia + 1):
+        raise PodatkiError(
+            f"Ulgę internetową odlicza się w roku pierwszego odliczenia ({rok_pierwszego_odliczenia}) "
+            f"i w roku następnym. Zeznanie za {rok} r. nie mieści się w tych latach (art. 26 ust. 6h "
+            "ustawy o PIT), więc nic nie zostało zapisane.",
+            kod="podatki.pit36_ulgi_dane",
+        )
     if not _internet_dozwolony(rok_pierwszego_odliczenia, rok):
         raise PodatkiError(
             f"Ulgi internetowej nie ma w zeznaniu za {rok} r.: uchylono ją od 1.01.2027 (art. 4 ust. 1 ustawy "
