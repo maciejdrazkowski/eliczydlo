@@ -22112,12 +22112,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ksiegi_podpis.add_argument("--podpisal", required=True, help="osoba podpisująca sprawozdanie")
     ksiegi_podpis.add_argument("--dzien", type=_data_argumentu, metavar="YYYY-MM-DD", required=True, help="data podpisu")
     ksiegi_podpis.add_argument(
-        "--dzialalnosc-dzien", metavar="YYYY-MM-DD",
+        "--dzialalnosc-dzien", type=_data_argumentu, metavar="YYYY-MM-DD",
         help="data sporządzenia sprawozdania z działalności",
     )
     ksiegi_podpis.add_argument("--badanie-firma", help="firma audytorska, z którą zawarto umowę o badanie")
     ksiegi_podpis.add_argument(
-        "--badanie-umowa-dzien", metavar="YYYY-MM-DD", help="data umowy o badanie",
+        "--badanie-umowa-dzien", type=_data_argumentu, metavar="YYYY-MM-DD", help="data umowy o badanie",
     )
     ksiegi_podpis.add_argument(
         "--czlonek", metavar="NAZWISKO:oswiadczenie|odmowa", action="append", default=[],
@@ -22463,7 +22463,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "ujmij", help="wpisz korektę z art. 18f dla rozrachunku (zwiększenie albo zmniejszenie)"
     )
     cit_zle_dlugi_ujmij.add_argument("--rozrachunek", type=int, required=True)
-    cit_zle_dlugi_ujmij.add_argument("--na-dzien", default=None, metavar="RRRR-MM-DD")
+    cit_zle_dlugi_ujmij.add_argument("--na-dzien", type=_data_argumentu, default=None, metavar="RRRR-MM-DD")
     cit_zle_dlugi_ujmij.add_argument(
         "--potwierdzam", action="store_true", required=True,
         help="potwierdzam warunki art. 18f ust. 9, 10 i 18 (niewypłacalność, handlowość, brak powiązań)",
@@ -22492,7 +22492,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "nkup", help="ujmij nkup z limitu: leasing (pkt 49a) albo używanie (pkt 51)"
     )
     cit_samochod_nkup.add_argument("--okres", type=int, required=True)
-    cit_samochod_nkup.add_argument("--data", required=True, metavar="RRRR-MM-DD")
+    cit_samochod_nkup.add_argument("--data", type=_data_argumentu, required=True, metavar="RRRR-MM-DD")
     cit_samochod_nkup.add_argument("--rodzaj", required=True, choices=["leasing", "uzywanie"])
     cit_samochod_nkup.add_argument("--kwota", required=True, help="koszt w złotych: netto razem z VAT, którego nie odliczasz (art. 16 ust. 5a ustawy o CIT), zawsze DODATNI")
     cit_samochod_nkup.add_argument("--opis", required=True)
@@ -26247,7 +26247,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "lista", help="wypisz aktualne propozycje wpisów"
     )
     bank_propozycje_lista_parser.add_argument(
-        "--okres", default=None, metavar="RRRR-MM", help="tylko pozycje z miesiąca daty waluty"
+        "--okres", type=_miesiac_argumentu, default=None, metavar="RRRR-MM", help="tylko pozycje z miesiąca daty waluty"
     )
 
     bank_propozycje_zatwierdz_parser = bank_propozycje_sub.add_parser(
