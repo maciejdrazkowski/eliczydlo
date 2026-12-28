@@ -12866,7 +12866,7 @@ def _polecenie_rejestr_vat_dowod_wdt(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        id_dowodu = uslugi_towary_ue.zapisz_dowod(
+        id_dowodu, zdanie = uslugi_towary_ue.zapisz_dowod(
             conn,
             kontekst=_kontekst(cfg, f"rejestr-vat dowod-wdt faktura {args.faktura}"),
             faktura_sprzedazy_id=args.faktura,
@@ -12875,6 +12875,8 @@ def _polecenie_rejestr_vat_dowod_wdt(args: argparse.Namespace) -> int:
             dokument=args.dokument,
         )
         print(f"Dowód wywozu zapisany: id={id_dowodu} dla faktury id={args.faktura}.")
+        if zdanie is not None:
+            print(zdanie)
     finally:
         conn.close()
     return 0

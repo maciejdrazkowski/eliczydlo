@@ -570,7 +570,7 @@ def dowod_wdt(
                 "Podaj numer id faktury sprzedaży (liczbę) przed zapisem dowodu wywozu.",
                 kod="vat_ue.faktura_id",
             )
-        polecenia.zapisz_dowod_wdt_ue(
+        _id_dowodu, zdanie = polecenia.zapisz_dowod_wdt_ue(
             kon.cfg,
             kon.conn,
             int(faktura_id),
@@ -579,7 +579,8 @@ def dowod_wdt(
             dokument,
             kontekst=kon.kontekst("vat-ue: dowód wywozu"),
         )
-        return [f"Dowód wywozu zapisany dla faktury {faktura_id.strip()}."]
+        wynik = [f"Dowód wywozu zapisany dla faktury {faktura_id.strip()}."]
+        return wynik if zdanie is None else [*wynik, zdanie]
 
     # Odmowa przed wpisem albo w wycofanej transakcji: nic nie zostaje, więc poprawiony formularz wraca z tym tokenem.
     return uruchom(

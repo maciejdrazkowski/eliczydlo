@@ -281,8 +281,27 @@ def usun_nabycie(conn: sqlite3.Connection, *, kontekst: Kontekst, nabycie_id: in
 
 
 def _zlozono(conn: sqlite3.Connection, okres: str) -> bool:
-    """Czy za `okres` złożono VAT-UE albo JPK: V7M za ten miesiąc albo V7K z tym miesiącem pliku."""
-    return uslugi_vat_ue.zlozona(conn, okres) or rv_model.jpk_zlozony_za_okres(conn, okres)
+    """Czy za `okres` złożono VAT-UE albo JPK, a także czy wysłano JPK bez wyniku: ta sama reguła co przy zapisie
+    wiersza nabycia (`rv_model.jpk_blokuje_wiersz`), bo wysyłka bez wyniku zmienia plik równie mocno jak złożony."""
+    return uslugi_vat_ue.zlozona(conn, okres) or rv_model.jpk_blokuje_wiersz(conn, okres)
+
+
+def _zdania_korekty_wykazania(
+    conn: sqlite3.Connection,
+    *,
+    przed: tuple[tuple[str, bool], ...],
+    faktura_sprzedazy_id: int,
+) -> list[str]:
+    """Zdania o okresach, których wykazanie dowodu zmieniło się i za które plik jest już złożony albo wysłany bez
+    wyniku. Program nie wysyła korekty, więc zdanie mówi, że zmiana dotrze do pliku dopiero korektą składaną ręcznie."""
+    po = rv_nabycie.wykazanie_dowodu(conn, faktura_sprzedazy_id=faktura_sprzedazy_id)
+    zmienione = sorted({okres for okres, _zerowa in set(przed) ^ set(po)})
+    return [
+        f"Za {okres} złożono już VAT-UE albo JPK, albo wysłano JPK bez wyniku: zmiana dotrze do pliku dopiero korektą, "
+        "którą składa się ręcznie; program jej nie wysyła."
+        for okres in zmienione
+        if _zlozono(conn, okres)
+    ]
 
 
 def _zlozone_pliki(conn: sqlite3.Connection, *, okres: str, okres_informacji: str, wnt: bool) -> str:
@@ -345,9 +364,7 @@ def wycofaj_dowod(
         )
         # Plik zmienia się tylko za okres, którego wykazanie (okres i 0 %) wycofanie przesunęło. Drugi aktywny dowód
         # w tym samym okresie nic nie przesuwa, więc nie ma czego korygować.
-        po = rv_nabycie.wykazanie_dowodu(conn, faktura_sprzedazy_id=faktura_sprzedazy_id)
-        zmienione = sorted({okres for okres, _zerowa in set(przed) ^ set(po)})
-        zlozone = [okres for okres in zmienione if _zlozono(conn, okres)]
+        zdania = _zdania_korekty_wykazania(conn, przed=przed, faktura_sprzedazy_id=faktura_sprzedazy_id)
     tekst = (
         f"Wycofano dowód {rodzaj} faktury id={faktura_sprzedazy_id}. Ta sama dostawa ma jeszcze aktywny dowód na fakturze "
         f"id={inna}, więc dalej liczy się według niego. Jeśli i on jest błędny, wycofaj go osobno."
@@ -357,11 +374,8 @@ def wycofaj_dowod(
         "tylko ze stawką krajową (bez stawki program wskaże brak). Brak dowodu program pokazuje tylko do terminu "
         "deklaracji, w której dowód jeszcze daje 0 %; potem już go nie wskazuje."
     )
-    for okres in zlozone:
-        tekst += (
-            f" Za {okres} złożono już VAT-UE albo JPK: zmiana dotrze do pliku dopiero korektą, "
-            "którą składa się ręcznie; program jej nie wysyła."
-        )
+    for zdanie in zdania:
+        tekst += f" {zdanie}"
     return tekst
 
 
@@ -374,16 +388,19 @@ def zapisz_dowod(
     data_otrzymania: str,
     dokument: str,
     dzisiaj: date | None = None,
-) -> int:
+) -> tuple[int, str | None]:
     """Dowód wywozu dla faktury WDT (`rodzaj='WDT'`) albo eksportu (`'EKS'`). Data otrzymania nie może być
-    z przyszłości: `dzisiaj` to zegar wstrzykiwany do testów, bez niego wzięta jest dzisiejsza data."""
+    z przyszłości: `dzisiaj` to zegar wstrzykiwany do testów, bez niego wzięta jest dzisiejsza data.
+
+    Zwraca id dowodu i zdanie o złożonych plikach, których zmieni się wykazanie (albo `None`, gdy takich nie ma)."""
     if rodzaj not in ("WDT", "EKS"):
         raise NieprawidloweDaneError(
             f"Rodzaj dowodu {rodzaj!r}: wpisz WDT albo EKS.", kod="rejestr_vat.dowod_dane"
         )
     typ: rv_nabycie.RodzajDowodu = "WDT" if rodzaj == "WDT" else "EKS"
     with operacja(conn, kontekst):
-        return rv_nabycie.zapisz_dowod(
+        przed = rv_nabycie.wykazanie_dowodu(conn, faktura_sprzedazy_id=faktura_sprzedazy_id)
+        id_dowodu = rv_nabycie.zapisz_dowod(
             conn,
             faktura_sprzedazy_id=faktura_sprzedazy_id,
             rodzaj=typ,
@@ -391,6 +408,8 @@ def zapisz_dowod(
             dokument=dokument,
             dzisiaj=dzisiaj,
         )
+        zdania = _zdania_korekty_wykazania(conn, przed=przed, faktura_sprzedazy_id=faktura_sprzedazy_id)
+    return id_dowodu, " ".join(zdania) or None
 
 
 def zapisz_korekte(

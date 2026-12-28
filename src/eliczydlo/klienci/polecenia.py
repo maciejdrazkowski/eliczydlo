@@ -14735,8 +14735,9 @@ def zapisz_dowod_wdt_ue(
     dokument: str,
     *,
     kontekst: Kontekst,
-) -> int:
-    """Dowód wywozu dla faktury WDT albo eksportu: stawka 0 % w deklaracji tylko z dowodem do terminu."""
+) -> tuple[int, str | None]:
+    """Dowód wywozu dla faktury WDT albo eksportu: stawka 0 % w deklaracji tylko z dowodem do terminu. Zwraca id
+    dowodu i zdanie o złożonych plikach, których zmieni się wykazanie (albo `None`)."""
     return uslugi_towary_ue.zapisz_dowod(
         conn,
         kontekst=kontekst,

@@ -685,7 +685,9 @@ class EkranVatUe(QWidget):
                 f"{w.opis_odliczenia}. Id nabycia: {w.id}.{w.uwaga_jpk}"
             )
         elif id_polecenia == _POL_DOWOD:
-            self._wynik.setPlainText(f"Dowód wywozu zapisany (id {wynik}).")
+            id_dowodu, zdanie = cast(tuple[int, str | None], wynik)
+            tekst = f"Dowód wywozu zapisany (id {id_dowodu})."
+            self._wynik.setPlainText(tekst if zdanie is None else f"{tekst} {zdanie}")
         elif id_polecenia == _POL_STAWKA:
             self._wynik.setPlainText("Stawka krajowa zapisana.")
         elif id_polecenia == _POL_POZYCJE:
