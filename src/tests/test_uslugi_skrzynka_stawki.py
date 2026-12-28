@@ -108,15 +108,17 @@ def test_grudzien_2026_ostrzega_ze_stawkami_fp_fs_nieznanymi_w_2027(
     assert "fs_stawka" in pozycja_spolki.zdanie
 
 
-def test_listopad_nie_ostrzega_grudzien_ostrzega_o_roku_nastepnym(
+def test_listopad_ostrzega_o_biezacym_roku_grudzien_o_nastepnym(
     cfg: Konfiguracja,  # noqa: F811
 ):
-    """Granica to 1 grudnia: w listopadzie 2027 nic, w grudniu 2027 jedna
-    pozycja o 2028 r. (modułu `stawki_2028` nie ma, rejestr nie zna
-    reguł 2028/2029 ani limitu na 2028 r.)."""
-    assert skrzynka._pozycje_stawek(cfg, LISTOPAD_2027) == ()
+    """Rok bieżący ma pozycję, dopóki jego stawki są niekompletne: w listopadzie 2027 jedna o 2027 r.
+    (rejestr nie ma fp_stawka i fs_stawka na 2027 r.). W grudniu 2027 dochodzi druga o 2028 r.
+    (modułu `stawki_2028` nie ma, rejestr nie zna reguł 2028/2029 ani limitu na 2028 r.)."""
+    (listopad,) = skrzynka._pozycje_stawek(cfg, LISTOPAD_2027)
+    assert listopad.identyfikator == "stawki:2027"
 
-    (pozycja,) = skrzynka._pozycje_stawek(cfg, GRUDZIEN_2027)
+    (biezacy, pozycja) = skrzynka._pozycje_stawek(cfg, GRUDZIEN_2027)
+    assert biezacy.identyfikator == "stawki:2027"
 
     assert pozycja.identyfikator == "stawki:2028"
     assert pozycja.kategoria == "Do decyzji"
@@ -141,6 +143,15 @@ def test_listopad_nie_ostrzega_grudzien_ostrzega_o_roku_nastepnym(
     assert "Monitor Polski" in pozycja.zdanie
     assert "podatki gotowosc --na-dzien 2028-02-01" in pozycja.naprawa
     assert pozycja.cel_nawigacji == "Ustawienia firmy"
+
+
+def test_styczen_bez_stawek_na_biezacy_rok_daje_pozycje(cfg: Konfiguracja):  # noqa: F811
+    """Styczeń 2030 r. dla JDG: moduł `stawki_2030` i reguły 2030 nie istnieją, więc jedna pozycja o braku stawek na
+    2030 r. Przed poprawką źródło działało tylko w grudniu i pytało o rok następny, więc w styczniu lista była pusta."""
+    (pozycja,) = skrzynka._pozycje_stawek(cfg, date(2030, 1, 5))
+
+    assert pozycja.identyfikator == "stawki:2030"
+    assert pozycja.tytul == "Brak stawek podatkowych na 2030 r."
 
 
 def test_jdg_brak_klucza_ktorego_modul_nie_czyta_daje_niekompletne(
@@ -363,10 +374,10 @@ def test_skrzynka_pracy_wnosi_pozycje_stawek_do_listy_i_licznikow(
 ):
     """Pozycja idzie przez agregat: jest na liście, ma pigułkę „Stawki"
     i liczy się w zakładce „Do decyzji". W grudniu 2026 jest wersja o
-    2027 r., w grudniu 2027 o 2028 r."""
+    2027 r., w grudniu 2027 o 2027 i 2028 r."""
     w_grudniu = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=GRUDZIEN_2027)
     ze_stawkami = [p for p in w_grudniu.pozycje if p.zrodlo == "Stawki"]
-    assert [p.identyfikator for p in ze_stawkami] == ["stawki:2028"]
+    assert [p.identyfikator for p in ze_stawkami] == ["stawki:2027", "stawki:2028"]
     assert dict(w_grudniu.liczniki)["Do decyzji"] >= 1
     assert w_grudniu.bledy_zrodel == ()
 
