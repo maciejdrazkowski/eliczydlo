@@ -4595,7 +4595,7 @@ def _pozycja_srodki_trwale(conn: sqlite3.Connection) -> PozycjaListyKontrolnej:
 def _pozycja_zaplacone_zaliczki(
     conn: sqlite3.Connection, rok: int
 ) -> PozycjaListyKontrolnej:
-    """Wpłaty zaliczki PIT za okresy roku `rok` (nie wpłacone w tym roku).
+    """Wpłaty zaliczki PIT i zaliczki ryczałtu za okresy roku `rok` (nie wpłacone w tym roku).
 
     Status jest ZAWSZE „Do weryfikacji”, nigdy „Gotowe” — i to nie jest
     ostrożność, tylko granica tego, co program wie. Ewidencja wpłat jest
@@ -4607,18 +4607,21 @@ def _pozycja_zaplacone_zaliczki(
     pokazuje tu plakietkę 🕐`Do weryfikacji`."""
     # Zaliczka za grudzień zapłacona w styczniu należy do roku okresu (`wplaty.sumy_po_okresach`),
     # więc filtr idzie po okresie, a nie po dacie wpłaty (`wplaty.lista(rok=...)`).
-    lista_wplat = [
-        wplata
-        for wplata in wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT)
-        if wplata.okres[:4] == f"{rok:04d}"
-    ]
-    suma = sum((wplata.kwota for wplata in lista_wplat), Decimal("0"))
+    liczba = 0
+    suma = Decimal("0")
+    nazwy: list[str] = []
+    for rodzaj, nazwa in ((wplaty.RODZAJ_ZALICZKA_PIT, "PIT"), (wplaty.RODZAJ_ZALICZKA_RYCZALTU, "ryczałtu")):
+        wplaty_rodzaju = [w for w in wplaty.lista(conn, rodzaj=rodzaj) if w.okres[:4] == f"{rok:04d}"]
+        if wplaty_rodzaju:
+            nazwy.append(nazwa)
+        liczba += len(wplaty_rodzaju)
+        suma += sum((w.kwota for w in wplaty_rodzaju), Decimal("0"))
     return PozycjaListyKontrolnej(
         nazwa=POZYCJA_ZAPLACONE_ZALICZKI,
         opis=OPISY_POZYCJI[POZYCJA_ZAPLACONE_ZALICZKI],
         status=STATUS_DO_WERYFIKACJI,
         powod=(
-            f"W ewidencji wpłat jest {len(lista_wplat)} wpłat zaliczki PIT za okresy "
+            f"W ewidencji wpłat jest {liczba} wpłat zaliczki {' i '.join(nazwy) or 'PIT'} za okresy "
             f"roku {rok}, razem {formatuj_kwote(suma)} zł. Zgodność z historią "
             "mikrorachunku sprawdza właściciel — program nie czyta rachunku "
             "urzędu i nie potwierdzi, że urząd te wpłaty zaksięgował."
@@ -4907,9 +4910,13 @@ def dane_rozliczenia_rocznego(
         for dokument in uslugi_dokumenty.zalaczniki_roku(conn, rok)
     )
 
-    przychody = (
-        f"{formatuj_kwote(kpir_zamkniecie_roku.suma_przychodu_rok(conn, rok))} zł"
-    )
+    ryczalt = _ryczalt_ma_wpisy(conn, rok)
+    kpir_ma_miesiace = bool(kpir_stan.stan_ksiegi(conn, rok).miesiace)
+    przychod = kpir_zamkniecie_roku.suma_przychodu_rok(conn, rok)
+    if ryczalt:
+        # Rok na ryczałcie nie prowadzi KPiR: jego przychody są w ewidencji ryczałtu.
+        przychod += uslugi_ryczalt.przychod_roku(conn, rok)
+    przychody = f"{formatuj_kwote(przychod)} zł"
     koszty = f"{formatuj_kwote(kpir_zamkniecie_roku.suma_kosztow_rok(conn, rok))} zł"
     try:
         dochod = (
@@ -4922,7 +4929,11 @@ def dane_rozliczenia_rocznego(
         # podstawienie różnicy bez korekty mówiłoby „tyle wynosi”.
         dochod = ""
 
-    pusty = not kpir_stan.stan_ksiegi(conn, rok).miesiace and not _ryczalt_ma_wpisy(conn, rok)
+    if ryczalt and not kpir_ma_miesiace:
+        # Rok na ryczałcie bez miesięcy KPiR nie ma kosztów ani dochodu do podania: ekran pokazuje kreskę.
+        koszty = ""
+        dochod = ""
+    pusty = not kpir_ma_miesiace and not ryczalt
     if pusty:
         powod_pusty = (
             f"Za rok {rok} nie ma jeszcze żadnych wpisów w księdze — "

@@ -1540,6 +1540,11 @@ def przychod_miesiaca(conn: sqlite3.Connection, *, miesiac: str) -> Decimal:
     return _suma_kwot(_wiersze(conn, date(rok, nr, 1), _ostatni_dzien_miesiaca(rok, nr)))
 
 
+def przychod_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
+    """Przychody ewidencji ryczałtu z całego `rok` (wpisy minus korekty). Czysty odczyt, używany przez rozliczenie roczne."""
+    return _suma_kwot(_wiersze(conn, date(rok, 1, 1), date(rok, 12, 31)))
+
+
 def skladka_zdrowotna_miesiaca(conn: sqlite3.Connection, *, miesiac: str) -> SkladkaZdrowotnaRyczaltu:
     """Składka zdrowotna ryczałtu należna za `miesiac` (RRRR-MM), liczona od podstawy progu
     (`przychod_do_progu`) narastająco od stycznia do końca tego miesiąca (art. 81 ust. 2f). Czysty odczyt."""
