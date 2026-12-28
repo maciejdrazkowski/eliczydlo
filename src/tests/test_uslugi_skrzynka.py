@@ -385,6 +385,102 @@ def test_brak_pola_config_daje_pozycje_zablokowana(
     assert all(p.zrodlo == "JPK" for p in braki)
 
 
+class _PrzerwanaWysylka:
+    """Transport, którego rozmowa SMTP przerywa się przed zapisem wyniku: list mógł dojść, a program o tym nie wie."""
+
+    def login(self, user: str, password: str) -> None:
+        return None
+
+    def send_message(self, msg: object) -> dict[str, object]:
+        raise KeyboardInterrupt
+
+    def quit(self) -> tuple[int, bytes]:
+        return (221, b"bye")
+
+
+def _cfg_poczty(cfg: Konfiguracja, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Konfiguracja:
+    kredy = tmp_path / "creds"
+    kredy.mkdir()
+    (kredy / f"{NIP_TESTOWY}.haslo_smtp").write_bytes(b"SEKRET-SMTP")
+    monkeypatch.setenv("CREDENTIALS_DIRECTORY", str(kredy))
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            **cfg.dane_surowe,
+            "sekrety": {"zrodlo": "systemd-credentials"},
+            "mail": {
+                "host": "smtp.test.example",
+                "port": 587,
+                "nadawca": "firma@test.example",
+                "uzytkownik": "firma@test.example",
+                "bezpieczenstwo": "starttls",
+            },
+        },
+    )
+
+
+def _faktura_do_wysylki(conn: sqlite3.Connection, tmp_path: Path) -> int:
+    (tmp_path / "faktura.xml").write_bytes(b"<FA3>oryginal wyslany do KSeF</FA3>")
+    (tmp_path / "faktura.pdf").write_bytes(b"%PDF-1.4 wizualizacja")
+    return int(
+        conn.execute(
+            """
+            INSERT INTO faktura_sprzedazy
+                (numer, rok, nr_w_roku, data_wystawienia, nabywca_nip, nabywca_nazwa,
+                 nabywca_adres, netto, vat, brutto, status, nr_ksef, sciezka_xml, sciezka_pdf)
+            VALUES ('FV/2026/2', 2026, 2, '2026-12-07', '2222222222', 'Nabywca Sp. z o.o.',
+                    'ul. Testowa 1', '1000.00', '230.00', '1230.00', 'przyjeta',
+                    '62850123-20261207-01234567890123456', ?, ?)
+            """,
+            (str(tmp_path / "faktura.xml"), str(tmp_path / "faktura.pdf")),
+        ).lastrowid
+    )
+
+
+def _karty_poczty(wynik: skrzynka.Skrzynka) -> list:
+    return [p for p in wynik.pozycje if p.identyfikator.startswith("kontrola:poczta-bez-wyniku:")]
+
+
+def test_wysylka_bez_wyniku_daje_karte_do_potwierdzenia_i_znika_po_udanej(
+    cfg: Konfiguracja, conn: sqlite3.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Faktura i list przerwane w rozmowie SMTP zostają z samym `.proba` w dzienniku: skrzynka pokazuje dwie karty,
+    każdą z odbiorcą i zdaniem o potwierdzeniu. Udana ponowna wysyłka faktury zapisuje wynik, więc jej karta znika,
+    a karta listu zostaje."""
+    from eliczydlo.uslugi import mail as uslugi_mail
+    from tests.test_mail import AtrapaSMTP
+
+    mail_cfg = _cfg_poczty(cfg, tmp_path, monkeypatch)
+    faktura_id = _faktura_do_wysylki(conn, tmp_path)
+    kontekst = kontekst_testowy("wysylka poczty")
+    with pytest.raises(KeyboardInterrupt):
+        uslugi_mail.wyslij_fakture(
+            mail_cfg, conn, faktura_id=faktura_id, odbiorcy=["odbiorca@test.example"],
+            kontekst=kontekst, klient=_PrzerwanaWysylka(),
+        )
+    with pytest.raises(KeyboardInterrupt):
+        uslugi_mail.wyslij_wiadomosc(
+            mail_cfg, conn, temat="Zestawienie", tresc="W załączeniu.", zalacznik_nazwa="zestawienie.pdf",
+            zalacznik_bajty=b"%PDF-1.4", zalacznik_typ=("application", "pdf"),
+            odbiorcy=["ksiegowa@test.example"], kontekst=kontekst,
+            rodzaj_wpisu="podsumowanie_email_wyslane", klient=_PrzerwanaWysylka(),
+        )
+
+    karty = _karty_poczty(skrzynka.skrzynka_pracy(mail_cfg, conn, dzisiaj=DZISIAJ, okres=OKRES))
+    assert len(karty) == 2
+    assert any("odbiorca@test.example" in p.zdanie for p in karty)
+    assert any("ksiegowa@test.example" in p.zdanie for p in karty)
+
+    uslugi_mail.wyslij_fakture(
+        mail_cfg, conn, faktura_id=faktura_id, odbiorcy=["odbiorca@test.example"],
+        kontekst=kontekst, klient=AtrapaSMTP(),
+    )
+
+    karty = _karty_poczty(skrzynka.skrzynka_pracy(mail_cfg, conn, dzisiaj=DZISIAJ, okres=OKRES))
+    assert len(karty) == 1
+    assert "ksiegowa@test.example" in karty[0].zdanie
+
+
 def _cfg_od(cfg: Konfiguracja, tmp_path: Path, poczatek: date) -> Konfiguracja:
     """Ta sama konfiguracja z innym początkiem działalności, żeby miesiące sprzed pierwszego profilu weszły w zakres."""
     return Konfiguracja(

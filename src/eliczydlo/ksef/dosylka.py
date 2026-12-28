@@ -52,7 +52,7 @@ import httpx
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.plik_wyniku import ZapisPoWysylce, zapisz_wpis_z_plikiem
-from eliczydlo.core.transakcja import transakcja
+from eliczydlo.core.transakcja import aktywna as transakcja_aktywna, transakcja
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import wyslij as ksef_wyslij
@@ -343,6 +343,15 @@ def dosylka(
     if not do_wyslania:
         # Bez uwierzytelnienia i bez żadnego żądania: partia została w całości pominięta.
         return pominiete
+
+    # Ślad każdej wysyłki (próba) musi zostać zatwierdzony razem z wysyłką. W cudzej transakcji zabity proces
+    # cofnąłby go, a faktura wyszłaby do KSeF drugi raz, więc odmowa idzie przed pierwszym żądaniem HTTP.
+    if transakcja_aktywna(conn):
+        raise KsefError(
+            "Dosyłki do KSeF nie wolno uruchomić w bloku transakcji, bo ślad wysyłki musi zostać zatwierdzony razem z "
+            "wysyłką. Nic nie wysłano. CO ZROBIĆ: wywołaj dosyłkę poza `transakcja(conn)`.",
+            kod="ksef.wysylka_w_transakcji",
+        )
 
     sesja = ksef_auth.uwierzytelnij(cfg, srodowisko=srodowisko, client=http, conn=conn)
     base_url = cfg.ksef_base_url(srodowisko)

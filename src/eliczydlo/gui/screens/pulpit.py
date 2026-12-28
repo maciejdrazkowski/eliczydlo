@@ -678,11 +678,13 @@ class EkranPulpit(QWidget):
         # ma i mieć nie powinna, więc dawny napis sugerowałby czytanie
         # z rejestru, którego dane pulpitu (`uslugi.pulpit`) świadomie
         # nie dotykają dla tego rodzaju księgi.
-        self._naglowek_bez_wpisow.setText(
-            "Miesiące bez dekretów"
-            if dane.rodzaj_ksiegi == _KSIEGI_HANDLOWE
-            else "Miesiące bez wpisów"
-        )
+        if dane.ryczalt:
+            naglowek = "Miesiące bez przychodu w ewidencji"
+        elif dane.rodzaj_ksiegi == _KSIEGI_HANDLOWE:
+            naglowek = "Miesiące bez dekretów"
+        else:
+            naglowek = "Miesiące bez wpisów"
+        self._naglowek_bez_wpisow.setText(naglowek)
 
         self._lista_luki.clear()
         if not dane.miesiace_liczone:
@@ -744,6 +746,11 @@ class EkranPulpit(QWidget):
             z_wpisami = dane.miesiace_z_dekretami
             wszystkie = dane.miesiace_w_zakresie
             brak, gotowy = "bez dekretu", "Każdy miesiąc do dziś ma dekret."
+        elif dane.ryczalt:
+            # Ryczałt nie ma KPiR: kompletność liczy usługa z ewidencji przychodów, nie z pustego stanu księgi.
+            z_wpisami = dane.miesiace_z_dekretami
+            wszystkie = dane.miesiace_w_zakresie
+            brak, gotowy = "bez przychodu w ewidencji", "Każdy miesiąc do dziś ma przychód w ewidencji."
         else:
             z_wpisami = len(dane.stan.miesiace)
             wszystkie = z_wpisami + bez_wpisow

@@ -48,8 +48,8 @@ from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.powloka import Karta, NakladkaZajetosci, naglowek_ekranu
 from eliczydlo.gui.uklady import napis_zawijany
 from eliczydlo.gui.watek_bazy import WatekBazy
-from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import urzedy as podatki_urzedy
+from eliczydlo.uslugi import zmiana_danych_podmiotu as uslugi_zmiana
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi.ustawienia import DaneFirmy, WynikZapisu, ZmianaUstawienia, klucz_emaila
 
@@ -202,19 +202,16 @@ class EkranCentrumUstawieniaFirmy(QWidget):
         pojemnik_pasek.setLayout(pasek)
         karta.dodaj(pojemnik_pasek)
 
-        # Zmiana danych w CEIDG i NIP-8 dotyczy JDG; spółka zgłasza zmiany do KRS.
+        # Zmianę danych zgłasza JDG (CEIDG) i spółka cywilna (NIP-2); spółka z o.o. zgłasza zmiany do KRS i tej karty nie ma.
         self._zmiana_jdg = not prowadzi_ksiegi_handlowe(cfg)
         self._pole_dzien_zmiany = QLineEdit()
         self._pole_dzien_zmiany.setPlaceholderText("RRRR-MM-DD")
         self._przycisk_zmiana = QPushButton("Zapisz dzień zmiany")
-        karta_zmiany = Karta("Zmiana danych w CEIDG i NIP-8")
-        karta_zmiany.dodaj(
-            napis_zawijany(
-                f"Zmianę danych zgłasza się wnioskiem o zmianę wpisu w CEIDG w ciągu {rejestr_regul.liczba_tekst(rejestr_regul.ZMIANA_DANYCH_CEIDG_TERMIN_DNI, date.today())} dni od zmiany; "
-                "ten wniosek aktualizuje też dane zgłoszenia NIP. Wpisz dzień zmiany: program pokaże termin "
-                "w skrzynce pracy."
-            )
-        )
+        # Tytuł i objaśnienie zależzą od formy (CEIDG dla JDG, NIP-2 dla spółki cywilnej); liczą je usługa.
+        self._karta_zmiany = uslugi_zmiana.karta(cfg)
+        self._napis_zmiany = napis_zawijany(self._karta_zmiany.objasnienie)
+        karta_zmiany = Karta(self._karta_zmiany.tytul)
+        karta_zmiany.dodaj(self._napis_zmiany)
         karta_zmiany.dodaj(self._pole_dzien_zmiany)
         karta_zmiany.dodaj(self._przycisk_zmiana)
 
@@ -304,11 +301,8 @@ class EkranCentrumUstawieniaFirmy(QWidget):
         elif id_polecenia == _POL_ZMIANA:
             self._ustaw_zajety(False)
             self._pole_dzien_zmiany.clear()
-            QMessageBox.information(
-                self,
-                "Zapisano",
-                f"Wpisano zmianę danych. Termin {rejestr_regul.liczba_tekst(rejestr_regul.ZMIANA_DANYCH_CEIDG_TERMIN_DNI, date.today())} dni od zmiany jest w skrzynce pracy.",
-            )
+            # Zdanie o skutku (termin albo informacja, że minął) składa usługa, nie okno.
+            QMessageBox.information(self, "Zapisano", str(wynik))
 
     def _przeladuj_po_zapisie(self, wynik: WynikZapisu) -> None:
         """Zapis się udał: okno przeładowuje config, a ekran pokazuje, co zapisano (nazwami pól z formularza)."""
@@ -389,7 +383,7 @@ class EkranCentrumUstawieniaFirmy(QWidget):
             _POL_ZMIANA,
             polecenia.zapisz_zmiane_danych_podmiotu,
             dzien,
-            opis=f"Zmiana danych w CEIDG i NIP-8 z dnia {dzien.isoformat()}.",
+            opis=f"{self._karta_zmiany.tytul} z dnia {dzien.isoformat()}.",
         )
 
     def _anuluj(self) -> None:
