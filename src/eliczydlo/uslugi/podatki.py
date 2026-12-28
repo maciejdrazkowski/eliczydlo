@@ -2372,7 +2372,11 @@ def dane_platnosci(
         zobowiazania=zobowiazania,
         do_zaplaty_razem_dec=dec_razem,
         po_terminie_razem_dec=dec_po_terminie,
-        informacje=uslugi_spolka.zdania_zaliczek_wspolnikow(conn, okres) if sp_cywilna else (),
+        informacje=(
+            uslugi_spolka.zdania_zaliczek_wspolnikow(conn, okres)
+            if sp_cywilna
+            else (uslugi_rozliczenie._informacja_ryczaltu_kwartalnej(cfg, conn, okres) if zwykly_ryczalt else ())
+        ),
     )
 
 
