@@ -238,6 +238,28 @@ def test_likwidacja_zapisuje_date_i_pokazuje_zlikwidowano(qtbot, przygotuj, monk
     ) == [("2026-06-30", "zużycie")]
 
 
+def test_zlikwidowana_pozycja_ma_date_w_tabeli_i_zablokowany_przycisk(qtbot, przygotuj, monkeypatch):
+    """Po likwidacji wiersz w oknie pokazuje datę i przyczynę w kolumnie „Likwidacja”, a przycisk „Zlikwiduj…”
+    dla tej zaznaczonej pozycji jest wyłączony, żeby nie dostawać odmowy dopiero po wypełnieniu formularza.
+
+    Stary kod nie ma kolumny likwidacji, a przycisk zostaje aktywny dla zlikwidowanej pozycji. Oczekiwane: w kolumnie 5
+    tekst „2026-06-30, zużycie”, a `_przycisk_zlikwiduj` wyłączony po zaznaczeniu tego wiersza.
+    """
+    dialog, _sciezka_bazy = _pozycja_w_oknie(qtbot, przygotuj, monkeypatch)
+    _formularz_zaakceptowany(monkeypatch, {"data_likwidacji": "2026-06-30", "przyczyna": "zużycie"})
+    komunikaty = _przechwyc_komunikaty(monkeypatch)
+    dialog._zlikwiduj()
+    qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
+    qtbot.waitUntil(lambda: dialog._tabela.rowCount() == 1, timeout=5000)
+
+    dialog.odswiez()
+    qtbot.waitUntil(lambda: dialog._tabela.rowCount() == 1, timeout=5000)
+    dialog._tabela.setCurrentCell(0, 0)
+
+    assert dialog._tabela.item(0, 5).text() == "2026-06-30, zużycie"
+    assert dialog._przycisk_zlikwiduj.isEnabled() is False
+
+
 def test_likwidacja_przed_przyjeciem_jest_odmowa_bez_zmiany_wiersza(qtbot, przygotuj, monkeypatch):
     """Data likwidacji wcześniejsza niż przyjęcie (5.03.2026) to odmowa usługi z komunikatem na oknie i bez zapisu.
 

@@ -972,6 +972,43 @@ def test_wyposazenie_likwidacja_zapisuje_date_i_przyczyne(klient, konto, csrf_se
     ]
 
 
+def test_wyposazenie_zlikwidowana_pozycja_ma_date_w_tabeli(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Po likwidacji tabela ewidencji pokazuje datę i przyczynę w wierszu tej pozycji, a nie tylko znika z listy wyboru.
+
+    Stary kod nie ma kolumny likwidacji w tabeli, więc wiersz wygląda jak czynny. Oczekiwane: w tabeli kolumna
+    „Likwidacja” z datą 2027-06-30 i przyczyną „zużycie”, a numer w kolumnie „Nr” to lp (1), nie id.
+    """
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN + "w",
+        "nazwa": "Monitor 27 cali",
+        "data_nabycia": "2027-03-02",
+        "data_przyjecia": "2027-03-03",
+        "dowod": "FV/2027/11",
+        "cena": "899.00",
+        "uwagi": "",
+    }
+    assert klient.post("/srodki-trwale/wyposazenie", data=dane).status_code == 200
+    pozycja_id = wiersze(ustawienia, "SELECT id FROM wyposazenie")[0][0]
+    assert klient.post(
+        "/srodki-trwale/wyposazenie/zlikwiduj",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "l",
+            "pozycja_id": str(pozycja_id),
+            "data_likwidacji": "2027-06-30",
+            "przyczyna": "zużycie",
+        },
+    ).status_code == 200
+
+    odp = klient.get("/srodki-trwale")
+
+    assert odp.status_code == 200
+    assert 'data-label="Likwidacja"' in odp.text
+    assert "2027-06-30" in odp.text and "zużycie" in odp.text
+    assert '<td data-label="Nr">1</td>' in odp.text
+
+
 def test_wyposazenie_powtorka_pokazuje_ze_wynik_jest_wczesniejszy(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
     # Drugie wysłanie tych samych danych tym samym tokenem (powrót w przeglądarce) nie zapisuje nic i strona to mówi.
     # Inna pozycja z tego samego formularza to nowy zapis, a nie wynik pierwszej.
