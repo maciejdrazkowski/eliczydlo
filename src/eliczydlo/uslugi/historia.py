@@ -197,6 +197,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "faktura_zakupu_pominieta": "Pominięto fakturę zakupu",
     "faktura_zakupu_wycofana_art17": "Wycofano fakturę zakupu z art. 17",
     "faktura_zakupu_zaplata_ustawiona": "Ustawiono datę zapłaty faktury zakupu",
+    "korekta_importu_uslug_zapisana": "Zapisano notę korygującą import usług",
     "faktura_zbudowana": "Zbudowano XML faktury",
     "generacja_jpk_pkpir": "Wygenerowano JPK_PKPIR",
     "generacja_jpk_st": "Wygenerowano JPK_ST",
