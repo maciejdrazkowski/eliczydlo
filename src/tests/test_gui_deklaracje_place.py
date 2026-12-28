@@ -1282,6 +1282,10 @@ def test_usun_pit8ar_bez_zgody_zostawia_wpis_a_skutki_pokazuja_kwote(qtbot, wate
     # 1234,00 zł z odstępem tysięcy (niełamliwa spacja), czyli „1 234,00”.
     assert len(zapytania) == 1
     assert "1\u00a0234,00" in zapytania[0]
+    # Kwota z ręcznego wpisu zniknie, ale zapis odsetek albo dywidendy za ten miesiąc zostaje i PIT-8AR weźmie z niego kwotę.
+    assert "zostanie usunięty" in zapytania[0]
+    assert "zniknie z PIT-8AR" not in zapytania[0]
+    assert "Jeśli za ten miesiąc jest zapis odsetek albo dywidendy" in zapytania[0]
     conn = db.polacz(sciezka_bazy)
     try:
         pozostale = conn.execute("SELECT count(*) FROM pit8ar_przychod").fetchone()[0]
@@ -1330,8 +1334,14 @@ def test_usun_pozyczke_bez_zgody_pokazuje_wspolnika_i_kwote_i_zostawia_wiersz(qt
     # Numer i pytanie systemowe są zatrzymane, żeby test nie czekał na okno, gdyby ścieżka wróciła do starego pytania.
     monkeypatch.setattr(QInputDialog, "getInt", lambda *a, **k: (1, True))
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.No)
-    # Lista pozycji idzie do wyboru: pierwsza pozycja to jedyna pożyczka.
-    monkeypatch.setattr(QInputDialog, "getItem", lambda *a, **k: (a[3][0], True))
+    # Lista pozycji idzie do wyboru: pierwsza pozycja to jedyna pożyczka. Zapamiętujemy opcje, żeby sprawdzić kierunek.
+    opcje: list[list[str]] = []
+
+    def wybor(*a, **k):
+        opcje.append(a[3])
+        return (a[3][0], True)
+
+    monkeypatch.setattr(QInputDialog, "getItem", wybor)
     zapytania: list[tuple[str, str]] = []
 
     def odmowa(rodzic, tytul, podtytul="", skutki="", napis_potwierdzenia=""):
@@ -1346,6 +1356,9 @@ def test_usun_pozyczke_bez_zgody_pokazuje_wspolnika_i_kwote_i_zostawia_wiersz(qt
     assert len(zapytania) == 1
     podtytul, skutki = zapytania[0]
     assert "Jan Testowy" in podtytul + skutki
+    # Kierunek jest w opcji listy i w podtytule, bo dwie pożyczki o tej samej kwocie różnią się tylko kierunkiem.
+    assert "wspólnik pożycza spółce" in opcje[0][0]
+    assert "wspólnik pożycza spółce" in podtytul
     assert "5\u00a0000,00" in podtytul + skutki
     conn = db.polacz(sciezka_bazy)
     try:

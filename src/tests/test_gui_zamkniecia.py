@@ -1695,7 +1695,7 @@ def test_anulowany_remanent_poczatkowy_nic_nie_zapisuje(qtbot, tmp_path, pomost_
 
 def test_brak_sieci_przy_remanencie_pokazuje_okno_a_przy_odczycie_stanu_baner(qtbot, tmp_path, monkeypatch):
     """Brak połączenia przy zapisie remanentu końcowego pokazuje okno błędu, bo zapis mógł nie dojść
-    i użytkownik musi o tym wiedzieć. Brak połączenia przy zwykłym odczycie stanu miesiąca to tylko baner.
+    i użytkownik musi o tym wiedzieć. Brak połączenia przy odczycie stanu miesiąca albo listy miesięcy roku to tylko baner.
     Ręcznie: remanent końcowy → jedno okno, baner ukryty; stan miesiąca → zero okien, baner widoczny.
 
     MUTACJA: `_POL_REMANENT_KONCOWY` z powrotem w `_ODCZYTY_ZAMKNIEC` — pierwszy przypadek daje zero okien i test czerwienieje.
@@ -1717,6 +1717,13 @@ def test_brak_sieci_przy_remanencie_pokazuje_okno_a_przy_odczycie_stanu_baner(qt
     okna.clear()
     ekran._kontekst.wyslij(watek, ekran_modul._POL_STAN_MIESIACA, lambda: None)
     ekran._blad(ekran_modul._POL_STAN_MIESIACA, brak_sieci)
+    assert okna == []
+    assert not ekran._banner_polaczenia.isHidden()
+
+    ekran._banner_polaczenia.hide()
+    okna.clear()
+    ekran._kontekst.wyslij(watek, ekran_modul._POL_MIESIACE_ROKU, lambda: None)
+    ekran._blad(ekran_modul._POL_MIESIACE_ROKU, brak_sieci)
     assert okna == []
     assert not ekran._banner_polaczenia.isHidden()
 

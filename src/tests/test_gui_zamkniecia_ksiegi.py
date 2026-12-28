@@ -13,6 +13,7 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -300,13 +301,13 @@ def _wycena_strata_10() -> Wycena:
     )
 
 
-def _ekran_z_zaznaczona_wycena(qtbot, tmp_path, monkeypatch):
+def _ekran_z_zaznaczona_wycena(qtbot, tmp_path, monkeypatch, wycena=None):
     """Ekran spółki z jedną wyceną zaznaczoną na liście. Zlecenia idą do szpiega zamiast do wątku."""
     cfg = _cfg(tmp_path, forma="sp_zoo", nip=NIP_TESTOWY_SPOLKA)
     watek = WatekBazy(cfg, tmp_path / "test.db")
     ekran = EkranZamkniecia(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
-    ekran._pokaz_wyceny((_wycena_strata_10(),))
+    ekran._pokaz_wyceny((wycena or _wycena_strata_10(),))
     ekran._tabela_wycen.selectRow(0)
     zlecenia: list[object] = []
     monkeypatch.setattr(
@@ -336,6 +337,32 @@ def test_cofnij_wycene_bez_zgody_nic_nie_zleca(qtbot, tmp_path, monkeypatch):
     assert "nr 7" in podtytul
     assert "31.12.2026" in podtytul
     assert "strata 10,00 zł" in podtytul
+    assert zlecenia == []
+
+
+def test_cofnij_wycene_bez_roznicy_nie_pisze_o_stornie(qtbot, tmp_path, monkeypatch):
+    """Wycena bez różnicy nie ma dekretów (`roznica != 0` w `ksiegi.wycena_zobowiazan`), więc potwierdzenie
+    nie zapowiada storna. Ręcznie: 100,00 EUR × 4,2000 = 420,00 zł, księga też 420,00 zł, różnica 0,00 zł.
+    Na starym kodzie podtytuł to „brak 0,00 zł”, więc test pada."""
+    wycena = replace(
+        _wycena_strata_10(), kurs=Decimal("4.2000"), wartosc_bilansowa=Decimal("420.00"), roznica=Decimal("0.00")
+    )
+    ekran, zlecenia = _ekran_z_zaznaczona_wycena(qtbot, tmp_path, monkeypatch, wycena=wycena)
+    pytania: list[tuple[str, str]] = []
+
+    def odmowa(rodzic, tytul, podtytul="", skutki="", napis_potwierdzenia=""):
+        pytania.append((podtytul, skutki))
+        return False
+
+    monkeypatch.setattr(ekran_modul, "potwierdz_nieodwracalne", odmowa, raising=False)
+    ekran._cofnij_wycene()
+
+    assert len(pytania) == 1
+    podtytul, skutki = pytania[0]
+    assert "bez różnicy kursowej" in podtytul
+    assert "brak" not in podtytul
+    assert "dekretów do stornowania nie ma" in skutki
+    assert "Storno" not in skutki
     assert zlecenia == []
 
 
