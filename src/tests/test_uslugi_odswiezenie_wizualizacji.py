@@ -38,6 +38,7 @@ from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksef as uslugi_ksef
+from tests.atrapy_ksef import atrapa_wysylki
 from tests.conftest import oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 
 
@@ -306,7 +307,7 @@ def _przerwij_wysylke_online(cfg, conn, monkeypatch) -> int:
         raise httpx.ReadTimeout("połączenie zerwane w trakcie żądania")
 
     monkeypatch.setattr(faktury_wystaw.ksef_auth, "uwierzytelnij", lambda *a, **k: _SesjaMock())
-    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", padnij)
+    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(padnij))
 
     with pytest.raises(httpx.ReadTimeout):
         with httpx.Client(transport=httpx.MockTransport(_mock_biala_lista_handler)) as klient_bl:

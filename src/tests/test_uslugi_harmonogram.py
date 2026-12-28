@@ -435,6 +435,33 @@ def test_ostatni_wynik_zadania_dociera_do_stanu(conn):
     assert "0 (sukces)" in stan.komunikat
 
 
+def test_kody_trwania_i_braku_uruchomienia_nie_sa_bledem(conn):
+    """267009 (0x41301) to „zadanie właśnie trwa”, 267011 (0x41303) to „jeszcze nie
+    było uruchomione”. Oba znaczą oczekiwanie, nie porażkę, więc komunikaty nie mogą
+    zawierać „BŁĄD”. Kod 1 nadal jest błędem (test wyżej)."""
+    stan = _stan_obu(
+        conn,
+        szczegoly={
+            _ZADANIE_TESTOWE: harmonogram.WynikZadaniaSystemu(
+                istnieje=True, ostatni_wynik=267011
+            ),
+            _ZADANIE_BACKUPU_TESTOWE: harmonogram.WynikZadaniaSystemu(
+                istnieje=True, ostatni_wynik=267009
+            ),
+        },
+    )
+
+    assert "267011 (jeszcze nie było uruchomione)." in stan.komunikat
+    assert "267009 (zadanie właśnie trwa)." in stan.komunikat_backupu
+    assert "BŁĄD" not in stan.komunikat
+    assert "BŁĄD" not in stan.komunikat_backupu
+    # Zadanie, które czeka albo właśnie trwa, nie dostaje rady ręcznego uruchomienia ani zdania o błędzie.
+    assert "Uruchom `ksef pull`" not in stan.komunikat
+    assert "Uruchom `backup zrzut`" not in stan.komunikat_backupu
+    assert "codziennie kończyć się błędem" not in stan.komunikat
+    assert "codziennie kończyć się błędem" not in stan.komunikat_backupu
+
+
 def test_bez_pytania_o_backup_pola_backupu_sa_puste(conn, monkeypatch):
     """Wołający, którzy pytają wyłącznie o KSeF (pulpit, Diagnostyka), nie
     mają zacząć uruchamiać drugiego `schtasks` na każdym odświeżeniu.
@@ -508,6 +535,31 @@ def test_pulpit_ostrzega_o_pobraniu_przerwanym_w_trakcie(conn):
         "Pobieranie faktur z KSeF przerwało się w trakcie — uruchom "
         "`ksef pull` i sprawdź, na czym staje."
     )
+
+
+def test_pull_w_toku_po_wczorajszym_koncu_nie_jest_przerwany(conn):
+    """Koniec pobrania dzień przed `_TERAZ`, start minutę przed nim. Otwarty start
+    młodszy niż 30 minut to pobieranie, które trwa, a nie przerwane.
+    Ręcznie: 1 min < 30 min, więc `trwa` i nie `przerwany`; dni od końca to 1, czyli w progu 3 dni."""
+    _zdarzenie(conn, "ksef_pull_koniec", _TERAZ - timedelta(days=1))
+    _zdarzenie(conn, "ksef_pull_start", _TERAZ - timedelta(minutes=1))
+
+    stan = _stan(conn)
+    assert stan.trwa is True
+    assert stan.przerwany is False
+    assert harmonogram.ostrzezenie_dla_pulpitu(conn, teraz=_TERAZ) is None
+
+
+def test_pull_w_toku_bez_udanego_pobrania_mowi_od_kiedy_trwa(conn):
+    """Sam start minutę przed `_TERAZ` (09:00 UTC), bez udanego pobrania. Pulpit i komunikat
+    mówią, od kiedy pobranie trwa (08:59 UTC), a nie „przerwało się” ani „NIGDY”.
+    Zadanie wciąż pracuje, więc komunikat nie każe uruchamiać `ksef pull` ręcznie."""
+    _zdarzenie(conn, "ksef_pull_start", _TERAZ - timedelta(minutes=1))
+
+    stan = _stan(conn)
+    assert harmonogram.ostrzezenie_dla_pulpitu(conn, teraz=_TERAZ) == "Pobieranie trwa od 08:59 UTC."
+    assert "Pobieranie trwa od 08:59 UTC." in stan.komunikat
+    assert "Uruchom `ksef pull`" not in stan.komunikat
 
 
 def test_pulpit_bez_zadnego_pobrania_mowi_nigdy(conn):
