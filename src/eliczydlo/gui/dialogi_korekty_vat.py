@@ -77,6 +77,8 @@ class PanelKorektVat(QGroupBox):
         self._pojazd_numer.setToolTip("Numer rejestracyjny albo VIN pojazdu.")
         self._pojazd_udzial = QComboBox()
         self._pojazd_udzial.setObjectName("korekty_pojazd_udzial")
+        # Bez domyślnego udziału: 50 % albo 100 % wybiera właściciel, program nie zgaduje odliczenia.
+        self._pojazd_udzial.addItem("udział: wybierz", None)
         for wartosc, napis in _udzialy(date.today()):
             self._pojazd_udzial.addItem(napis, wartosc)
         # Pusta pozycja zamiast domyślnego rodzaju: program nie zgaduje, czy wiersz to nabycie czy wydatek.
@@ -116,6 +118,8 @@ class PanelKorektVat(QGroupBox):
         self._zmiana_od.setPlaceholderText("RRRR-MM-DD")
         self._zmiana_prawo = QComboBox()
         self._zmiana_prawo.setObjectName("korekty_zmiana_prawo")
+        # Bez domyślnego prawa: zmiana przeznaczenia to decyzja, a usługa odmawia pustej wartości.
+        self._zmiana_prawo.addItem("wybierz", "")
         for prawo, napis in _PRAWA:
             self._zmiana_prawo.addItem(napis, prawo)
         self._zmiana_podstawa = QComboBox()
@@ -398,6 +402,9 @@ class PanelKorektVat(QGroupBox):
     def _zapisz_pojazd(self) -> None:
         faktura = self._wskazanie(self._pojazd_faktura.text(), "Numer faktury zakupu")
         if faktura is None:
+            return
+        if self._pojazd_udzial.currentData() in (None, ""):
+            self._wynik.setText("Odmowa: wybierz udział")
             return
         self._przycisk_pojazd.setEnabled(False)
         self._kontekst.wyslij(
