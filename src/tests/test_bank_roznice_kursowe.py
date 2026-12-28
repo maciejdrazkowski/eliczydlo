@@ -31,6 +31,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import roznice_kursowe
 from eliczydlo.kpir import srodki_trwale
+from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.kursy import nbp
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import bank as uslugi_bank
@@ -185,6 +186,28 @@ def test_zakup_zaplata_w_zlotych_daje_koszt_7_20_w_miesiacu_zaplaty(conn):
     assert _przypisanie(conn, pozycja_id) == (faktura_id, None)
     assert _roznice(conn) == [(pozycja_id, "2026-10-12", "775.80", "783.00", None)]
     # Koszt 7,20 zł w kol. 15 w październiku, nie we wrześniu z datą faktury.
+    assert _kpir(conn) == [("2026-10", Decimal("0"), Decimal("7.20"), "dowod_wewnetrzny")]
+
+
+def test_zaplata_w_zamknietym_miesiacu_odmawia_bez_zapisu_i_po_otwarciu_przechodzi(conn):
+    """Faktura 180 EUR (koszt po NBP 775,80 zł) i złotowa zapłata 783,00 zł z 2026-10-12. Ręcznie: 775,80 - 783,00
+    = -7,20 zł, czyli koszt 7,20 zł w kol. 15 października. Zamknięty październik odmawia (kod kpir.miesiac_zamkniety),
+    a odmowa nie zostawia żadnego przypisania ani wpisu. Po otwarciu to samo przypisanie przechodzi."""
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    pozycja_id = _pozycja(conn, kwota="-783.00", data="2026-10-12", opis="Zaplata DA-0001")
+    kpir_zamkniecie.zamknij_miesiac(conn, "2026-10")
+    stan = (_przypisanie(conn, pozycja_id), _roznice(conn), _kpir(conn))
+
+    with pytest.raises(KpirError) as blad:
+        dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup", kwota_waluty=Decimal("180.00"))
+    assert blad.value.kod == "kpir.miesiac_zamkniety"
+    assert (_przypisanie(conn, pozycja_id), _roznice(conn), _kpir(conn)) == stan
+
+    kpir_zamkniecie.otworz_miesiac(conn, "2026-10", "zaplata z pozniejszego wyciagu")
+    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup", kwota_waluty=Decimal("180.00"))
+
+    assert _przypisanie(conn, pozycja_id) == (faktura_id, None)
+    assert _roznice(conn) == [(pozycja_id, "2026-10-12", "775.80", "783.00", None)]
     assert _kpir(conn) == [("2026-10", Decimal("0"), Decimal("7.20"), "dowod_wewnetrzny")]
 
 

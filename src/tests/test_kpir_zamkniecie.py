@@ -10,6 +10,7 @@ from decimal import Decimal
 
 import pytest
 
+from eliczydlo.bledy import KpirError
 from eliczydlo.core import db, dziennik
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie
@@ -128,3 +129,84 @@ def test_zamkniecie_zapisuje_czym_policzono(conn: sqlite3.Connection):
         "SELECT wersja_regul FROM zamkniecie_miesiaca WHERE okres = '2026-07'"
     ).fetchone()
     assert wiersz["wersja_regul"] == rejestr_regul.wersja_regul(date(2026, 7, 1))
+
+
+def _dodaj_fakture_zakupu(conn: sqlite3.Connection, data: str, netto: float, nr_ksef: str) -> int:
+    """Faktura KSeF w PLN bez VAT nieodliczonego: koszt do dochodu równa się netto."""
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, status_walidacji_xsd
+        ) VALUES (?, 'F/2026/12', '1112223344', 'Dostawca', '1122003017', ?, ?, ?, ?, ?, 230.0, 1230.0, 'PLN', 'x.xml', 'ok')
+        """,
+        (nr_ksef, data, data, data, data, netto),
+    )
+    conn.commit()
+    return db.wymagany_lastrowid(cur)
+
+
+def test_otwarcie_miesiaca_pozwala_zaksiegowac_spozniona_fakture(conn: sqlite3.Connection):
+    """Ręcznie: faktura zakupu 1000,00 zł netto z 2026-12-20 wchodzi w grudniu, więc koszt do dochodu grudnia
+    to 1000,00 zł + 0,00 zł VAT nieodliczonego = 1000,00 zł. Przed otwarciem zamknięty grudzień odmawia
+    (kod kpir.miesiac_zamkniety), po otwarciu wpis powstaje i koszt jest 1000,00 zł."""
+    faktura_id = _dodaj_fakture_zakupu(conn, "2026-12-20", 1000.0, "SPOZNIONA-1")
+    zamkniecie.zamknij_miesiac(conn, "2026-12")
+
+    with pytest.raises(KpirError) as blad:
+        kpir_model.zaksieguj_fakture_zakupu(conn, faktura_id, miesiac="2026-12")
+    assert blad.value.kod == "kpir.miesiac_zamkniety"
+
+    zamkniecie.otworz_miesiac(conn, "2026-12", "spozniona faktura")
+    wynik = kpir_model.zaksieguj_fakture_zakupu(conn, faktura_id, miesiac="2026-12")
+
+    assert wynik is not None and wynik.wpis_id is not None
+    assert kpir_model.suma_kosztow_do_dochodu(conn, "2026-12") == Decimal("1000.00")
+    assert zamkniecie.czy_zamkniety(conn, "2026-12") is False
+
+
+def test_otwarcie_miesiaca_po_zamknieciu_roku_odmawia(conn: sqlite3.Connection):
+    """Rok 2026 zapieczętowany: pieczęć roku zamyka też grudzień, więc jego otwarcie odmawia (kod kpir.rok_zamkniety),
+    a pieczęć miesiąca zostaje."""
+    zamkniecie.zamknij_miesiac(conn, "2026-12")
+    conn.execute(
+        "INSERT INTO zamkniecie_roku (rok, suma_kontrolna, dochod_roczny, remanent_poczatkowy, remanent_koncowy) "
+        "VALUES (2026, 'test', '0', '0', '0')"
+    )
+    conn.commit()
+
+    with pytest.raises(KpirError) as blad:
+        zamkniecie.otworz_miesiac(conn, "2026-12", "spozniona faktura")
+    assert blad.value.kod == "kpir.rok_zamkniety"
+    assert zamkniecie.czy_zamkniety(conn, "2026-12") is True
+
+
+def test_otwarcie_miesiaca_niezamknietego_odmawia(conn: sqlite3.Connection):
+    with pytest.raises(KpirError) as blad:
+        zamkniecie.otworz_miesiac(conn, "2026-11", "spozniona faktura")
+    assert blad.value.kod == "kpir.miesiac_nie_zamkniety"
+
+
+def test_otwarcie_miesiaca_bez_powodu_odmawia_przed_zapisem(conn: sqlite3.Connection):
+    zamkniecie.zamknij_miesiac(conn, "2026-12")
+
+    for powod in ("", "   "):
+        with pytest.raises(KpirError) as blad:
+            zamkniecie.otworz_miesiac(conn, "2026-12", powod)
+        assert blad.value.kod == "kpir.powod_pusty"
+    assert zamkniecie.czy_zamkniety(conn, "2026-12") is True
+
+
+def test_otwarcie_miesiaca_zdejmuje_pieczec_i_zapisuje_slad(conn: sqlite3.Connection):
+    """Pusty lipiec: suma sumy kontrolnej to `przychod=0;koszty=0`, bo nie ma żadnego wpisu KPiR. Po otwarciu nie ma
+    pieczęci, a dziennik trzyma sumę sprzed otwarcia i powód."""
+    zamkniecie.zamknij_miesiac(conn, "2026-07")
+    zamkniecie.otworz_miesiac(conn, "2026-07", "spozniona faktura")
+
+    assert zamkniecie.czy_zamkniety(conn, "2026-07") is False
+
+    ostatni = dziennik.wpisy(conn, encja="zamkniecie_miesiaca")[-1]
+    assert ostatni["operacja"] == "otwarcie_miesiaca"
+    assert "przychod=" in ostatni["dane_przed"]
+    assert "spozniona faktura" in ostatni["dane_po"]
