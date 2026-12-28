@@ -27,6 +27,7 @@ from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.formularz_zapisu import FormularzDekretu, FormularzZapisu
 from eliczydlo.gui.screens import ksiegi_dziennik as ekran_modul
 from eliczydlo.gui.screens.ksiegi_dziennik import EkranDziennik
+from eliczydlo.klienci import polecenia as polecenia_modul
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.ksiegi import dziennik, osoba
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
@@ -662,3 +663,33 @@ def _otworz_okres_pierwszy(sciezka_bazy: Path) -> None:
         conn.commit()
     finally:
         conn.close()
+
+
+def test_storno_wplaty_zostajacej_w_rejestrze_pokazuje_zdanie_w_komunikacie(
+    qtbot, przygotuj, pomost_zadan, monkeypatch
+):
+    """Po stornie dekretu wpłaty, której nie da się usunąć, komunikat okna dopisuje zdanie: wpłata zostaje w rejestrze
+    i zapłatę trzeba zaksięgować ponownie. Zdanie czyta `polecenia.zdanie_o_wplacie_po_stornie` po identyfikatorze
+    stornowanego dekretu, tym samym mechanizmem co wynik storna (`wynik_gotowy`). Usługę podmieniam na stałą treść:
+    jej poprawność sprawdza test usługi. Ręcznie: komunikat to zdanie storna i zdanie o wpłacie oddzielone spacją.
+    Przed poprawką okno pokazuje sam komunikat, bez zdania."""
+    cfg, watek, sciezka_bazy = przygotuj(z_ksiegami=True)
+    ekran = EkranDziennik(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, pomost_zadan, ekran)
+    ekran._tabela.selectRow(2)
+    monkeypatch.setattr(
+        polecenia_modul,
+        "zdanie_o_wplacie_po_stornie",
+        lambda cfg_, conn, *, dekret_id_tekst: "Wpłata 7 zostaje w rejestrze i zapłatę trzeba zaksięgować ponownie.",
+    )
+    _formularz_zaakceptowany(monkeypatch, {"data_zaksiegowania_tekst": f"{ROK}-06-30", "opis_storna": "Storno wpłaty"})
+    komunikaty = _przechwyc(monkeypatch, ekran_modul, "information")
+
+    ekran.storno()
+
+    qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
+    assert komunikaty == [
+        "Storno zapisane jako osobny dekret; kwoty dekretu zostały zdjęte z kont. "
+        "Wpłata 7 zostaje w rejestrze i zapłatę trzeba zaksięgować ponownie."
+    ]
