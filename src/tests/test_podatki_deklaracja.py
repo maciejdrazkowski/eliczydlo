@@ -644,3 +644,66 @@ def test_skladka_za_okres_na_ryczalcie_nie_wchodzi_do_odliczenia_liniowca(conn: 
     wynik = deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-08")
 
     assert wynik.skladka_zdrowotna_zaplacona_narastajaco == Decimal("432.54")
+
+
+def test_zaleglosc_pokazuje_sie_w_sekcji_dopiero_po_terminie(conn: sqlite3.Connection):
+    """Wydruk za wrzesień 2026 przed terminem sierpniowych należności (20.09.2026 wypada w niedzielę,
+    więc przesunięty na poniedziałek 21.09.2026) pokazuje je jako „do zapłaty do 21.09.2026” poza
+    sekcją „Zaległości”. Po terminie ta sama kwota jest już zaległością.
+
+    Ręcznie: lipiec bez przychodu, składka minimum 432,54 zł (4,9% dochodu jest mniejsze). Sierpień:
+    przychód 5000 zł, składka należna max(245, 432,54) = 432,54 zł, składka lipcowa zapłacona 20.08,
+    więc zaliczka narastająco round((5000 − 432,54) × 0,19) = round(867,82) = 868 zł.
+    Należne za sierpień: składka 432,54 zł i zaliczka 868 zł, obie niezapłacone.
+
+    Na starym kodzie wywołanie pada na nieznanym argumencie `dzisiaj`, a sekcja zawsze pisze zaległość
+    za poprzedni miesiąc („wymagalne przed 2026-09”), więc asercja `"## Zaległości" not in przed` też by padła.
+    """
+    _profil_liniowy(conn)
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac="2026-08",
+        data_zdarzenia=date(2026, 8, 15),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Kontrahent Testowy",
+        opis="Usługa programistyczna",
+        kwota_netto=Decimal("5000"),
+        nip_pracodawcow=[],
+    )
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 8, 20),
+        okres="2026-07",
+        kwota=Decimal("432.54"),
+    )
+
+    przed = deklaracja.generuj_wydruk(
+        conn,
+        miesiac_startowy="2026-07",
+        miesiac_docelowy="2026-09",
+        nip_firmy="1122003017",
+        koniec_dzialalnosci=None,
+        dzisiaj=date(2026, 9, 10),
+    )
+    assert "do zapłaty do 21.09.2026" in przed
+    assert "## Zaległości" not in przed
+
+    po = deklaracja.generuj_wydruk(
+        conn,
+        miesiac_startowy="2026-07",
+        miesiac_docelowy="2026-09",
+        nip_firmy="1122003017",
+        koniec_dzialalnosci=None,
+        dzisiaj=date(2026, 9, 22),
+    )
+    assert "do zapłaty do" not in po
+    assert "## Zaległości" in po
+    assert "| Składka zdrowotna za okresy wymagalne | **432.54 zł** |" in po
+    assert "| Zaliczki PIT-36L za okresy wymagalne | **868 zł** |" in po
+    assert "wymagalne przed" not in po
