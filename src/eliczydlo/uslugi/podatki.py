@@ -3302,12 +3302,13 @@ def _uwagi_zmiany_okresu(cfg: Konfiguracja, conn: sqlite3.Connection, miesiace: 
 
     uwagi = [f"Za miesiące {', '.join(miesiace)} trzeba złożyć korektę DRA; program jej nie składa."]
     for miesiac in miesiace:
-        sciezka = uslugi_zus.sciezka_pliku_platnika(cfg, miesiac)
         if zlozenia_model.czy_zlozono(
             conn, kanal=uslugi_zus.KANAL_ZLOZENIA, rodzaj=uslugi_zus.RODZAJ_ZLOZENIA, okres=miesiac
-        ) or not sciezka.is_file():
+        ):
             continue
-        uwagi.extend(uslugi_zus.oznacz_plik_dra_nieaktualny(sciezka))
+        for sciezka in uslugi_zus.pliki_dra_za_okres(cfg, miesiac):
+            if sciezka.is_file():
+                uwagi.extend(uslugi_zus.oznacz_plik_dra_nieaktualny(sciezka))
     return tuple(uwagi)
 
 
