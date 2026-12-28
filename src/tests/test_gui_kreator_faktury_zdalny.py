@@ -879,14 +879,13 @@ def test_odmowa_domenowa_w_podsumowaniu_nie_pyta_o_wysylke_z_niesprawdzona_walut
 
     dialog, _watek = kreator_dowolny_watek
     pokazano = _przechwyc_potwierdzenie(monkeypatch)
-    _podstaw_odczyt_rachunku(monkeypatch, FakturyError("Limit zwolnienia z VAT przekroczony."))
     domenowe: list[str] = []
     monkeypatch.setattr(kreator_modul, "pokaz_blad_domenowy", lambda rodzic, wyjatek: domenowe.append(str(wyjatek)))
     monkeypatch.setattr(dialog._kontekst, "wyslij", lambda *a, **k: None)
 
     dialog._przycisk_wystaw.click()
-    dialog._wynik_gotowy(kreator_modul._POL_OSTRZEZENIE_RACHUNKU, SimpleNamespace(ostrzezenie_rachunku=None))
-    dialog._blad(kreator_modul._POL_OSTRZEZENIE_RACHUNKU, FakturyError("Limit zwolnienia z VAT przekroczony."))
+    # Handler zarejestrowany w routerze dla identyfikatora odczytu rachunku, tak jak przy prawdziwym błędzie wątku.
+    dialog._blad_odczytu_rachunku(kreator_modul._POL_OSTRZEZENIE_RACHUNKU, FakturyError("Limit zwolnienia z VAT przekroczony."))
 
     assert pokazano == []
     assert domenowe == ["Limit zwolnienia z VAT przekroczony."]
@@ -918,7 +917,7 @@ def test_domenowa_odmowa_w_podsumowaniu_przywraca_formularz(qtbot, kreator_dowol
 
     dialog._przycisk_wystaw.click()
     assert dialog._wnetrze.isEnabled() is False
-    dialog._blad(kreator_modul._POL_OSTRZEZENIE_RACHUNKU, FakturyError("Limit zwolnienia z VAT przekroczony."))
+    dialog._blad_odczytu_rachunku(kreator_modul._POL_OSTRZEZENIE_RACHUNKU, FakturyError("Limit zwolnienia z VAT przekroczony."))
 
     assert dialog._wnetrze.isEnabled() is True
     assert dialog._przycisk_kurs_vat.isEnabled() is True
