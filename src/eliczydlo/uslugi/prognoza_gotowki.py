@@ -19,7 +19,9 @@ terminów Skrzynki i Pulpitu), zaległości z `uslugi.zaleglosci
   osobno dla każdego rachunku własnego, w kolejności daty księgowania
   (a gdy bank jej nie poda — daty waluty), przy remisie po numerze
   wiersza. Źródłem liczby jest wyłącznie wyciąg; kartoteka
-  `rachunek_bankowy` saldo nie przechowuje.
+  `rachunek_bankowy` saldo nie przechowuje. Gdy późniejsza operacja rachunku
+  nie niesie `saldo_po`, stan po niej nie widać: saldo jest wtedy nieznane z
+  powodem, a nie starym saldem sprzed tej operacji.
 - Zaległości z `uslugi.zaleglosci` są już po terminie, więc płatne
   natychmiast: ich brakujące kwoty wliczają się do wydatków okna 30
   dni, z jednym wyjątkiem. Zaległa składka zdrowotna stoi POZA sumami
@@ -430,11 +432,10 @@ def _salda(conn: sqlite3.Connection) -> tuple[tuple[SaldoRachunku, ...], Decimal
         SELECT w.id, w.rachunek_wlasny, w.saldo_po, w.kwota,
                COALESCE(w.data_ksiegowania, w.data_waluty) AS data_sort
           FROM wyciag_pozycja AS w
-         WHERE w.saldo_po IS NOT NULL
-         ORDER BY w.rachunek_wlasny, data_sort, w.id
+         ORDER BY data_sort, w.id
         """
     ).fetchall()
-    if not wiersze:
+    if not any(w["saldo_po"] is not None for w in wiersze):
         pozycje = conn.execute("SELECT COUNT(*) AS n FROM wyciag_pozycja").fetchone()
         if pozycje is not None and int(pozycje["n"]) > 0:
             return (
@@ -449,32 +450,45 @@ def _salda(conn: sqlite3.Connection) -> tuple[tuple[SaldoRachunku, ...], Decimal
     grupy: dict[str, list[sqlite3.Row]] = {}
     for wiersz in wiersze:
         grupy.setdefault(_klucz_rachunku(str(wiersz["rachunek_wlasny"])), []).append(wiersz)
+    # Najnowsza operacja rachunku liczy się ze wszystkich jego wierszy, a saldo tylko z wierszy, które je niosą.
     najnowsze = {
-        str(g[-1]["rachunek_wlasny"]): (g[-1], _ostatnia_operacja(g)) for g in grupy.values()
+        str(g[-1]["rachunek_wlasny"]): (g[-1], [p for p in g if p["saldo_po"] is not None])
+        for g in grupy.values()
     }
     waluty = _waluty_rachunkow_wlasnych(conn)
 
     salda: list[SaldoRachunku] = []
     znane: list[Decimal] = []
     nieustalone: list[str] = []
-    for rachunek, (ostatni, wiersz) in najnowsze.items():
+    for rachunek, (ostatni, ze_saldem) in najnowsze.items():
         waluta = waluty.get(_klucz_rachunku(rachunek))
         na_dzien = date.fromisoformat(str(ostatni["data_sort"]))
-        if waluta is not None and waluta != "PLN":
-            salda.append(
-                SaldoRachunku(
-                    rachunek=rachunek,
-                    saldo=None,
-                    saldo_tekst="" if wiersz is None else _kwota_w_walucie(_dec(wiersz["saldo_po"]), waluta),
-                    na_dzien=na_dzien,
-                    powod=(
-                        f"rachunek w walucie {waluta} — saldo nie wchodzi do "
-                        "sumy w zł, program nie przelicza go kursem"
-                    ),
+        wiersz = _ostatnia_operacja(ze_saldem)
+        # Saldo nie jest aktualne, gdy rachunek ma operacje bez salda po ostatniej operacji z saldem.
+        if wiersz is None or na_dzien > date.fromisoformat(str(wiersz["data_sort"])):
+            if wiersz is None and not ze_saldem:
+                powod = f"brak salda po operacjach rachunku, ostatnia operacja z {na_dzien.isoformat()}"
+            elif wiersz is None:
+                powod = (
+                    "ostatnia operacja ostatniego dnia nie daje się ustalić: z pliku i z salda zamknięcia dnia "
+                    "poprzedniego nie widać, która była ostatnia"
                 )
-            )
-            continue
-        if wiersz is None:
+            else:
+                powod = (
+                    f"ostatnia operacja z {na_dzien.isoformat()} nie ma salda, a najnowsze saldo jest z "
+                    f"{wiersz['data_sort']}: stanu po tej operacji nie widać"
+                )
+            if waluta is not None and waluta != "PLN":
+                salda.append(
+                    SaldoRachunku(
+                        rachunek=rachunek,
+                        saldo=None,
+                        saldo_tekst="",
+                        na_dzien=na_dzien,
+                        powod=f"{powod}; rachunek w walucie {waluta} — nie wchodzi do sumy w zł",
+                    )
+                )
+                continue
             nieustalone.append(rachunek)
             salda.append(
                 SaldoRachunku(
@@ -482,9 +496,22 @@ def _salda(conn: sqlite3.Connection) -> tuple[tuple[SaldoRachunku, ...], Decimal
                     saldo=None,
                     saldo_tekst="",
                     na_dzien=na_dzien,
-                    powod="ostatnia operacja ostatniego dnia nie daje się ustalić: z pliku i z salda zamknięcia dnia "
-                    "poprzedniego nie widać, która była ostatnia",
+                    powod=powod,
                     waluta_nieustalona=waluta is None,
+                )
+            )
+            continue
+        if waluta is not None and waluta != "PLN":
+            salda.append(
+                SaldoRachunku(
+                    rachunek=rachunek,
+                    saldo=None,
+                    saldo_tekst=_kwota_w_walucie(_dec(wiersz["saldo_po"]), waluta),
+                    na_dzien=na_dzien,
+                    powod=(
+                        f"rachunek w walucie {waluta} — saldo nie wchodzi do "
+                        "sumy w zł, program nie przelicza go kursem"
+                    ),
                 )
             )
             continue
