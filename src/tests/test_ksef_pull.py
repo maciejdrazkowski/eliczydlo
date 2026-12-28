@@ -740,6 +740,48 @@ def test_pull_zaksiegowany_wiersz_z_niezgodnym_skrotem_zostaje_bez_zmian(cfg):
     assert hash_dokumentu == _skrot_naglowka(xml_stary)
 
 
+def test_pull_faktura_zaksiegowana_w_trakcie_pobierania_nie_dostaje_nowych_bajtow(cfg, monkeypatch):
+    """Straż „zaksięgowana” stoi przed pobraniem, ale faktura może zaksięgować się w trakcie GET XML. Wtedy przed
+    UPDATE trzeba sprawdzić ją ponownie: wiersz i plik zostają bez zmian, a skrót idzie do skrot_niezgodny.
+
+    Ręcznie: wiersz ma stary XML z niezgodnym skrótem, GET zwraca zgodny XML, a sam GET ustawia status_ksiegowania.
+    Bez ponownej straży UPDATE podmieniłby bajty i ustawiłby hash_sha256_zgodny = 1."""
+    xml_stary = _fa3_xml("1111111111", "FV/1/08/2026 stara")
+    xml_zgodny = _fa3_xml("1111111111", "FV/1/08/2026")
+    meta = _meta(KSEF_ZAKUPU, "FV/1/08/2026", "1111111111", "2026-08-02T00:00:00+00:00")
+    sciezka = _zasiej_wiersz_ze_zlym_skrotem(cfg, meta, xml_stary, xml_zgodny)
+    pobrane: list[str] = []
+    klient = _klient_faktur([meta], HWM_PIERWSZY, {KSEF_ZAKUPU: (xml_zgodny, _skrot_naglowka(xml_zgodny))}, pobrane)
+    pobieranie_oryginalne = ksef_pull._pobierz_fakture_xml
+
+    def pobierz_i_zaksieguj(http, base_url, sesja, nr_ksef, conn):
+        wynik = pobieranie_oryginalne(http, base_url, sesja, nr_ksef, conn)
+        conn.execute("UPDATE faktura_zakupu SET status_ksiegowania = 'zaksiegowana' WHERE nr_ksef = ?", (nr_ksef,))
+        return wynik
+
+    monkeypatch.setattr(ksef_pull, "_pobierz_fakture_xml", pobierz_i_zaksieguj)
+    wynik = _pull(cfg, srodowisko="test", client=klient)
+
+    assert pobrane == [KSEF_ZAKUPU]
+    assert wynik.naprawione == []
+    assert len(wynik.skrot_niezgodny) == 1
+    assert "zaksięgowana" in wynik.skrot_niezgodny[0]
+    assert sciezka.read_bytes() == xml_stary
+    assert not _dowod_skrotu(cfg, KSEF_ZAKUPU, xml_stary).exists()
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        zgodny = conn.execute(
+            "SELECT hash_sha256_zgodny FROM faktura_zakupu WHERE nr_ksef = ?", (KSEF_ZAKUPU,)
+        ).fetchone()[0]
+        hash_dokumentu = conn.execute(
+            "SELECT hash_sha256 FROM dokument WHERE nr_ksef = ?", (KSEF_ZAKUPU,)
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert zgodny == 0
+    assert hash_dokumentu == _skrot_naglowka(xml_stary)
+
+
 KSEF_NAPRAWA_BLAD = "1111111111-20260801-010080615741-B1"
 KSEF_NAPRAWA_OK = "1111111111-20260801-010080615742-B2"
 KSEF_NOWA = "1111111111-20260803-010080615743-C3"
