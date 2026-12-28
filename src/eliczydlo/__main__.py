@@ -5114,6 +5114,28 @@ def _polecenie_podatki_zwiazek_ustaw(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_podatki_zwiazek_nie_odliczam(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import NieprawidloweDaneError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        polecenia.ustaw_zwiazek_zakupu(
+            cfg,
+            conn,
+            args.faktura_zakupu,
+            kontekst=_kontekst(cfg, f"podatki zwiazek-zakupu nie-odliczam {args.faktura_zakupu}"),
+            zwiazany=False,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(f"Zakup id={args.faktura_zakupu} sprzed utraty nie wchodzi do P_48 miesiąca utraty.")
+    conn.close()
+    return 0
+
+
 def _polecenie_podatki_zwiazek_cofnij(args: argparse.Namespace) -> int:
     from eliczydlo.bledy import NieprawidloweDaneError
     from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
@@ -23539,6 +23561,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--faktura-zakupu", type=int, required=True, metavar="ID",
         help="id zakupu z `podatki zwiazek-zakupu lista`",
     )
+    zwiazek_nie_odliczam = zwiazek_sub.add_parser(
+        "nie-odliczam",
+        help="zakup sprzed utraty nie wchodzi do P_48 miesiąca utraty: karta znika, korekty bez zmian",
+    )
+    zwiazek_nie_odliczam.add_argument(
+        "--faktura-zakupu", type=int, required=True, metavar="ID",
+        help="id zakupu z `podatki zwiazek-zakupu lista`",
+    )
     zwiazek_cofnij = zwiazek_sub.add_parser("cofnij", help="cofnij decyzję o zakupie")
     zwiazek_cofnij.add_argument(
         "--faktura-zakupu", type=int, required=True, metavar="ID",
@@ -29824,6 +29854,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_podatki_zwiazek_lista(args)
             if args.zwiazek_polecenie == "ustaw":
                 return _polecenie_podatki_zwiazek_ustaw(args)
+            if args.zwiazek_polecenie == "nie-odliczam":
+                return _polecenie_podatki_zwiazek_nie_odliczam(args)
             if args.zwiazek_polecenie == "cofnij":
                 return _polecenie_podatki_zwiazek_cofnij(args)
 
