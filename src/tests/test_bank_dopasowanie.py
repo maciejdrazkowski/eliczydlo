@@ -1041,26 +1041,78 @@ def test_zapytanie_po_kwocie_korzysta_z_indeksu_brutto(conn):
     assert "idx_faktura_zakupu_brutto" in plan
 
 
-def _zapytania_dopasowania(conn, pozycja_id: int) -> int:
-    zapytania: list[str] = []
-    conn.set_trace_callback(zapytania.append)
-    try:
-        dop.dopasuj_pozycje(conn, pozycja_id)
-    finally:
-        conn.set_trace_callback(None)
-    return len(zapytania)
+class _LiczacePolaczenie:
+    """Połączenie, które liczy wiersze zwrócone do Pythona przez zapytania o `nr_ksef`."""
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+        self.wiersze = 0
+
+    def execute(self, sql: str, parametry: tuple = ()) -> "_LiczacyKursor | sqlite3.Cursor":
+        kursor = self._conn.execute(sql, parametry)
+        return _LiczacyKursor(kursor, self) if "nr_ksef" in sql else kursor
+
+    def __getattr__(self, nazwa: str):
+        return getattr(self._conn, nazwa)
 
 
-def test_liczba_zapytan_dopasowania_nie_rosnie_z_liczba_faktur_zakupu(conn):
-    # Pomiar zamiast profilu: faktury o innej kwocie i bez numeru w opisie nie mogą dokładać zapytań SQL.
-    for i in range(10):
-        _dodaj_fakture_zakupu(conn, nr_ksef=f"9999999999-20260905-ABCDEF{i:06d}-A1", netto=f"{1000 + i}.00", vat="230.00")
-    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("-9999.00"), opis="PRZELEW BEZ NUMERU")
-    dla_dziesieciu = _zapytania_dopasowania(conn, pozycja_id)
-    for i in range(10, 100):
-        _dodaj_fakture_zakupu(conn, nr_ksef=f"9999999999-20260905-ABCDEF{i:06d}-A1", netto=f"{1000 + i}.00", vat="230.00")
-    dla_stu = _zapytania_dopasowania(conn, pozycja_id)
-    assert dla_dziesieciu == dla_stu
+class _LiczacyKursor:
+    def __init__(self, kursor: sqlite3.Cursor, licznik: _LiczacePolaczenie) -> None:
+        self._kursor = kursor
+        self._licznik = licznik
+
+    def fetchall(self) -> list:
+        wiersze = self._kursor.fetchall()
+        self._licznik.wiersze += len(wiersze)
+        return wiersze
+
+    def fetchone(self):
+        wiersz = self._kursor.fetchone()
+        if wiersz is not None:
+            self._licznik.wiersze += 1
+        return wiersz
+
+
+def test_zapytanie_ksef_pobiera_tylko_faktury_wskazane_w_przelewie(conn):
+    # Sto faktur z numerami KSeF, a w przelewie dwa z nich: do Pythona wraca tylko para, nie cała lista.
+    for i in range(100):
+        _dodaj_fakture_zakupu(conn, nr_ksef=f"9999999999-20260905-ABCDEF{i:06d}-A1", netto="1000.00", vat="230.00")
+    konto = f"9999999999-20260905-ABCDEF{3:06d}-A1"
+    drugi = f"9999999999-20260905-ABCDEF{7:06d}-A1"
+    licznik = _LiczacePolaczenie(conn)
+
+    dop._wiele_faktur_ksef_w_przelewie(licznik, Decimal("2460.00"), f"Platnosc {konto} i {drugi}", "2027-03-01")
+
+    assert licznik.wiersze == 2
+
+
+def test_znacznik_podpola_miedzy_cyfra_a_litera_oddziela_numer_faktury(conn):
+    # Przykład z recenzji: znacznik ~21 stoi między numerem faktury a następnym słowem, więc numer ma zostać oddzielony.
+    assert "FZ/77/2026 dziekujemy" in dop._opis_do_szukania("~20Zaplata FZ/77/2026~21dziekujemy")
+    # Znacznik wciśnięty w środek numeru (`1~212`) znika, a numer zostaje cały.
+    assert dop._opis_do_szukania("FV/2026/1~212") == "FV/2026/12"
+
+
+def test_numer_faktury_za_znacznikiem_podpola_potwierdza_kandydata(conn):
+    fz = _dodaj_fakture_zakupu(conn, nr_ksef="9999999999-20260905-ABCDEF000077-A1", netto="1000.00", vat="230.00")
+    conn.execute("UPDATE faktura_zakupu SET numer_faktury = ? WHERE id = ?", ("FZ/77/2026", fz))
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("-1230.00"), opis="~20Zaplata FZ/77/2026~21dziekujemy")
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+
+    assert kandydat is not None and kandydat.faktura_id == fz
+    assert kandydat.pewnosc == "pewne"
+
+
+def test_ksef_z_znacznikiem_podpola_w_srodku_numeru_nadal_sie_znajduje(conn):
+    fz = _dodaj_fakture_zakupu(conn, nr_ksef="9999999999-20260905-ABCDEF000077-A1", netto="1000.00", vat="230.00")
+    pozycja_id = _dodaj_pozycje(
+        conn, kwota=Decimal("-1230.00"), opis="Platnosc 9999999999-20260905~21-ABCDEF000077-A1"
+    )
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+
+    assert kandydat is not None and kandydat.faktura_id == fz
 
 
 def test_zaplata_rr_bez_wpisu_zapisu_pokazuje_ostrzezenie_z_numerem_rr(cfg_rr, conn_rr):
@@ -1701,3 +1753,51 @@ def test_zatwierdz_korekta_in_minus_przyjmuje_zwrot_a_odmawia_wplywu(conn):
     }
     assert wiersze[zwrot_id]["faktura_sprzedazy_id"] == korekta_id
     assert wiersze[wplyw_id]["faktura_sprzedazy_id"] is None
+
+
+def _rr_do_zaplaty(cfg_rr, conn_rr) -> tuple[int, str, int]:
+    """Faktura RR z kartoteki i pozycja wyciągu na jej brutto, bez wpisu w rejestrze zapisów."""
+    from eliczydlo.bank import model as bank_model
+    from tests.test_vat_rr_uslugi import _rolnik, _wystaw
+
+    _rachunek_wlasny(conn_rr, "PL61109010140000071219812874", "PLN")
+    wynik = _wystaw(cfg_rr, conn_rr, _rolnik(conn_rr))
+    fz_id, numer = conn_rr.execute(
+        "SELECT faktura_zakupu_wystawienia_id, numer FROM faktura_rr WHERE id = ?", (wynik.id,)
+    ).fetchone()
+    brutto = conn_rr.execute("SELECT brutto FROM faktura_zakupu WHERE id = ?", (fz_id,)).fetchone()[0]
+    bank_model.importuj(
+        conn_rr,
+        [
+            bank_model.PozycjaWyciagu(
+                rachunek_wlasny="PL61109010140000071219812874",
+                data_waluty="2027-04-20",
+                kwota=-Decimal(brutto),
+                opis=f"Zaplata {numer}",
+                zrodlo_pliku="wyciag.csv",
+                typ_zrodla="csv",
+            )
+        ],
+    )
+    pozycja_id = conn_rr.execute("SELECT id FROM wyciag_pozycja").fetchone()[0]
+    return fz_id, numer, pozycja_id
+
+
+def test_rozdzial_zaplaty_rr_bez_wpisu_zwraca_ostrzezenie_z_numerem_rr(cfg_rr, conn_rr):
+    fz_id, numer, pozycja_id = _rr_do_zaplaty(cfg_rr, conn_rr)
+    brutto = conn_rr.execute("SELECT brutto FROM faktura_zakupu WHERE id = ?", (fz_id,)).fetchone()[0]
+
+    ostrzezenia = dop.rozdziel_zaplate_zakupu(
+        conn_rr, pozycja_id, przydzialy=[(fz_id, Decimal(brutto))], zaplata_mpp=False
+    )
+
+    assert any("rr zaplac" in zdanie and numer in zdanie for zdanie in ostrzezenia)
+
+
+def test_automat_zaplaty_rr_bez_wpisu_zwraca_ostrzezenie_z_numerem_rr(cfg_rr, conn_rr):
+    fz_id, numer, pozycja_id = _rr_do_zaplaty(cfg_rr, conn_rr)
+
+    raport = dop.dopasuj_wszystkie(conn_rr)
+
+    assert pozycja_id in raport.dopasowane_automatycznie
+    assert any("rr zaplac" in zdanie and numer in zdanie for zdanie in raport.ostrzezenia)

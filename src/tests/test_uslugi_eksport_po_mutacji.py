@@ -807,3 +807,73 @@ def test_odmowa_eksportu_po_dekrecie_zostawia_jeden_dekret_i_mowi_o_sprawdzeniu(
         assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 1
     finally:
         conn.close()
+
+
+def test_kopia_wyciagu_znika_gdy_zewnetrzna_transakcja_sie_wycofa(cfg, conn, tmp_path, kontekst):
+    from eliczydlo.core.transakcja import transakcja
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    kopia = tmp_path / "wyciag.sta"
+    kopia.write_bytes((REPO_ROOT / "src" / "tests" / "fixtures" / "wyciag_syntetyczny_20.sta").read_bytes())
+
+    with pytest.raises(RuntimeError):
+        with transakcja(conn):
+            uslugi_bank.importuj_mt940_z_kopii(cfg, conn, kopia, kontekst=kontekst)
+            raise RuntimeError("awaria po imporcie")
+
+    assert not kopia.exists()
+    assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja").fetchone()[0] == 0
+
+
+def test_kopia_wyciagu_zostaje_po_udanym_imporcie(cfg, conn, tmp_path, kontekst):
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    kopia = tmp_path / "wyciag.sta"
+    kopia.write_bytes((REPO_ROOT / "src" / "tests" / "fixtures" / "wyciag_syntetyczny_20.sta").read_bytes())
+
+    uslugi_bank.importuj_mt940_z_kopii(cfg, conn, kopia, kontekst=kontekst)
+
+    assert kopia.exists()
+    assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja").fetchone()[0] > 0
+
+
+def test_blad_eksportu_wyciagow_nie_blokuje_eksportu_roku_kpir(cfg, conn, monkeypatch):
+    from eliczydlo.uslugi import bank as uslugi_bank
+    from eliczydlo.uslugi import eksport as uslugi_eksport
+
+    def wyciagi_zablokowane(_cfg, _conn):
+        raise OSError("plik wyciągów jest otwarty")
+
+    wywolane: list[int] = []
+
+    def po_zmianie(_cfg, _conn, rok):
+        wywolane.append(rok)
+        return [Path(f"kpir-{rok}.csv")]
+
+    monkeypatch.setattr(uslugi_bank, "eksportuj_wyciagi", wyciagi_zablokowane)
+    monkeypatch.setattr(uslugi_eksport, "eksportuj_po_zmianie", po_zmianie)
+
+    eksport, ostrzezenie = uslugi_bank._eksportuj_po_zapisie(cfg, conn, (2026, 2027))
+
+    assert wywolane == [2026, 2027]
+    assert [plik.name for plik in eksport] == ["kpir-2026.csv", "kpir-2027.csv"]
+    assert ostrzezenie is not None and "wyciągów" in ostrzezenie
+
+
+def test_blad_eksportu_jednego_roku_nie_blokuje_wyciagow_ani_innego_roku(cfg, conn, monkeypatch):
+    from eliczydlo.uslugi import bank as uslugi_bank
+    from eliczydlo.uslugi import eksport as uslugi_eksport
+
+    monkeypatch.setattr(uslugi_bank, "eksportuj_wyciagi", lambda _cfg, _conn: [Path("wyciagi-2026.csv")])
+
+    def po_zmianie(_cfg, _conn, rok):
+        if rok == 2027:
+            raise OSError("zablokowany plik KPiR 2027")
+        return [Path(f"kpir-{rok}.csv")]
+
+    monkeypatch.setattr(uslugi_eksport, "eksportuj_po_zmianie", po_zmianie)
+
+    eksport, ostrzezenie = uslugi_bank._eksportuj_po_zapisie(cfg, conn, (2026, 2027))
+
+    assert [plik.name for plik in eksport] == ["wyciagi-2026.csv", "kpir-2026.csv"]
+    assert ostrzezenie is not None and "2027" in ostrzezenie

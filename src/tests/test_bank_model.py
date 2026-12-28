@@ -512,6 +512,43 @@ def test_mt940_tej_samej_operacji_co_csv_z_referencja_nonref_nie_dubluje_pozycji
     assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja").fetchone()[0] == 1
 
 
+def test_csv_bez_salda_potem_mt940_z_saldem_jest_mozliwym_duplikatem(conn):
+    bank_model.importuj(conn, [_pozycja_wyciagu_csv(saldo_po=None)])
+
+    raport = bank_model.importuj(
+        conn, [_pozycja_wyciagu_csv(typ_zrodla="mt940", zrodlo_pliku="wyciag.sta")]
+    )
+
+    assert len(raport.zaimportowane) == 1
+    assert raport.mozliwe_duplikaty == 1
+    assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja").fetchone()[0] == 2
+
+
+def test_csv_z_innym_saldem_potem_mt940_jest_mozliwym_duplikatem(conn):
+    bank_model.importuj(conn, [_pozycja_wyciagu_csv(saldo_po=Decimal("1500.00"))])
+
+    raport = bank_model.importuj(
+        conn,
+        [_pozycja_wyciagu_csv(typ_zrodla="mt940", saldo_po=Decimal("1400.00"), zrodlo_pliku="wyciag.sta")],
+    )
+
+    assert len(raport.zaimportowane) == 1
+    assert raport.mozliwe_duplikaty == 1
+    assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja").fetchone()[0] == 2
+
+
+def test_mt940_z_saldem_po_csv_z_tym_samym_saldem_jest_parowana_bez_mozliwego_duplikatu(conn):
+    bank_model.importuj(conn, [_pozycja_wyciagu_csv(saldo_po=Decimal("1500.00"))])
+
+    raport = bank_model.importuj(
+        conn, [_pozycja_wyciagu_csv(typ_zrodla="mt940", saldo_po=Decimal("1500"), zrodlo_pliku="wyciag.sta")]
+    )
+
+    assert raport.zaimportowane == ()
+    assert raport.pominiete_duplikaty == 1
+    assert raport.mozliwe_duplikaty == 0
+
+
 def test_pozycja_bez_salda_z_innego_zrodla_jest_importowana_i_liczona_jako_mozliwy_duplikat(conn):
     bank_model.importuj(conn, [_pozycja_wyciagu_csv(saldo_po=None)])
 

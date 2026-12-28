@@ -2300,3 +2300,38 @@ def test_strona_uzupelnia_roznice_kursowa_dla_pary_bez_wpisu_raz(
     assert baza_ksiegowa.execute(
         "SELECT COUNT(*) FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)
     ).fetchone()[0] == 1
+
+
+_OSTRZEZENIE_ZAPISU = "Zapis jest w bazie, ale plik wyciągów nie powstał (test). Uruchom bank eksportuj."
+
+
+@pytest.mark.parametrize(
+    "trasa, funkcja, pola",
+    [
+        ("/bank/rozdziel", "rozdziel_wplate", {"pozycja_id": "1", "przydzialy": "1:1,00"}),
+        ("/bank/cofnij-przypisanie", "cofnij_przypisanie", {"pozycja_id": "1"}),
+        ("/bank/rozdziel-zakupu", "rozdziel_zaplate_zakupu", {"pozycja_id": "1", "przydzialy": "1:1,00"}),
+        ("/bank/cofnij-rozdzial-zakupu", "cofnij_rozdzial_zakupu", {"pozycja_id": "1"}),
+        ("/bank/data-zlecenia", "ustaw_date_zlecenia", {"pozycja_id": "1", "data_zlecenia": "2026-12-01"}),
+        ("/bank/znacznik-mpp", "ustaw_znacznik_mpp", {"pozycja_id": "1", "zaplata_mpp": "tak"}),
+    ],
+)
+def test_ostrzezenie_zapisu_wraca_w_odpowiedzi_bez_przeladowania_widoku(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, monkeypatch, trasa, funkcja, pola
+):
+    """Zapis w bazie jest, a plik eksportu nie powstał: trasa ma pokazać ostrzeżenie w tekście odpowiedzi i zostawić
+    je na ekranie. Przeładowanie widoku (`HX-Refresh`) by je zgubiło, więc go nie ma."""
+    from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi.bank import WynikRozstrzygniecia
+
+    monkeypatch.setattr(
+        polecenia,
+        funkcja,
+        lambda *_args, **_kwargs: WynikRozstrzygniecia(eksport=[], uwagi="", ostrzezenia=[_OSTRZEZENIE_ZAPISU]),
+    )
+
+    odp = klient.post(trasa, data={"csrf": csrf_sesji, "token_operacji": TOKEN, **pola})
+
+    assert odp.status_code == 200, odp.text
+    assert "HX-Refresh" not in odp.headers
+    assert "plik wyciągów nie powstał (test)" in odp.text
