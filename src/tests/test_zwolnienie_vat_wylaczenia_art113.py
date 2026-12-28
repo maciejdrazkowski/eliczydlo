@@ -447,6 +447,7 @@ def test_cli_czynny_z_wylaczeniem_zapisuje_kody(repo):
 
 def _zbycie_auta_z_faktury(conn: sqlite3.Connection, faktura_id: int, data: str, netto: str) -> None:
     """Zbycie środka zaksięgowane z faktury jak w programie: wpis KPiR z faktury i wyłączenie ze składki na tym wpisie."""
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
     kpir_id = kpir_model.zaksieguj_przychod(
         conn,
         rok=2026,

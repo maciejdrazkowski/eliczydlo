@@ -30,6 +30,7 @@ from eliczydlo.core import db
 from eliczydlo.core import zegar
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.jpk import dane, v7m
 from eliczydlo.rejestr_vat import raport_kasy
 from eliczydlo.uslugi import korekty_vat
@@ -83,11 +84,26 @@ _CFG_JDG_BEZ_STATUSU = Konfiguracja(
     katalog_glowny=Path("."),
     dane_surowe={"firma": {"forma_prawna": "jdg"}, "dzialalnosc": {"status_vat": ""}},
 )
-#: JDG zwolniony z VAT (art. 113): jego raport zw wchodzi do licznika limitu zwolnienia.
+#: JDG zwolniony z VAT (art. 113): config.toml zna tylko `czynny` i `niezarejestrowany`, więc zwolnienie idzie
+#: wpisem profilu (`_profil_zwolniony`), a ten config nie niesie statusu zwolnionego.
 _CFG_JDG_ZWOLNIONY = Konfiguracja(
     katalog_glowny=Path("."),
-    dane_surowe={"firma": {"forma_prawna": "jdg"}, "dzialalnosc": {"status_vat": "zwolniony"}},
+    dane_surowe={"firma": {"forma_prawna": "jdg"}, "dzialalnosc": {"status_vat": "czynny"}},
 )
+
+
+def _profil_zwolniony_raportu(conn) -> None:
+    """Profil VAT zwolniony od 1.01.2026 (art. 113): zwolnienie w programie to wpis profilu, nie config.toml."""
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="skala",
+        status_vat="zwolniony",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="2213",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Testowo",
+    )
 
 
 def _zapisz(conn, **kwargs):
@@ -662,6 +678,7 @@ def test_zw_z_firmy_niezarejestrowanej_to_odmowa(conn):
 
 
 def test_zw_z_firmy_zwolnionej_zapisuje_raport_w_limicie(conn):
+    _profil_zwolniony_raportu(conn)
     """Ręcznie: raport zw 1000,00 zł brutto. Stawka zw nie ma VAT, więc netto 1000,00 zł i podatek 0,00 zł.
     Firma zwolniona z VAT (art. 113) wpisuje tak swoją sprzedaż zwolnioną, a licznik limitu ją liczy.
     Stary kod odmawiał każdej firmy bez statusu czynnego, więc ten zapis padłby na odmowie `rejestr_vat.raport_kasy`."""

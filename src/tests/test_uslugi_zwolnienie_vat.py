@@ -1562,7 +1562,8 @@ def test_korekta_typu_2_liczy_sie_w_dniu_wystawienia_korekty_nie_sprzedazy(conn,
     # Data sprzedaży korekty to marzec jak u pierwotnej, więc gdyby ją czytać, korekta zeszłaby się w marcu do 80 000,00 zł
     # i przekroczenie by zniknęło (80 000 + 150 000 = 230 000 zł).
     _profil_zwolniony(conn)
-    pierwotna = _sprzedaz(conn, "23", "100000.00", numer="FV/2026/1", data="2026-03-10")
+    _sprzedaz(conn, "23", "100000.00", numer="FV/2026/1", data="2026-03-10")
+    pierwotna = conn.execute("SELECT id FROM faktura_sprzedazy WHERE numer = 'FV/2026/1'").fetchone()[0]
     _zw_113(conn, numer="FV/2026/2", data="2026-11-05", netto="150000.00")
     kor_id = _dodaj_fakture_sprzedazy(
         conn,
@@ -1595,6 +1596,7 @@ def test_wpis_kpir_bez_faktury_wlicza_sie_do_limitu_zwolnienia(conn, tmp_path: P
     suma narastająco przechodzi limit (90 000 + 180 000). Bez wpisów KPiR suma byłaby 90 000,00 zł i nic by nie
     przekraczała."""
     _profil_zwolniony(conn)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
     _zw_113(conn, numer="FV/2026/1", data="2026-03-10", netto="90000.00")
     kpir_model.zaksieguj_przychod(
         conn,
@@ -1647,6 +1649,7 @@ def test_licznik_pokazuje_czesc_bez_faktury_osobno(conn, tmp_path: Path):
     Suma 150 000,00 zł z limitu 240 000,00 zł, a w tym 60 000,00 zł bez faktury. Licznik pokazuje obie wartości,
     a zdanie o części bez faktury mówi, skąd jest ta kwota."""
     _profil_zwolniony(conn)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
     _zw_113(conn, numer="FV/2026/1", data="2026-03-10", netto="90000.00")
     kpir_model.zaksieguj_przychod(
         conn,
@@ -1756,6 +1759,7 @@ def test_wpis_kpir_z_numerem_raportu_kasy_nie_liczy_sie_drugi_raz(conn, tmp_path
     z numerem dowodu RO/2026/0001. Sprzedaż jest jedna, więc suma roku to 150 000,00 zł, a przychód bez faktury 0 zł.
     Program nie zna przychodu bez faktury z raportu kasy, bo raport już wchodzi do sumy."""
     _profil_zwolniony(conn)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
     _id, dowod = raport_kasy.zapisz(
         conn, raport_kasy.przygotuj(data_raportu=date(2026, 6, 10), stawka="zw", brutto=Decimal("150000.00"))
     )

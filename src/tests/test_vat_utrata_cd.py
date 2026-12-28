@@ -710,8 +710,10 @@ def test_srodek_powyzej_progu_odmawia_a_tanszy_przyjmuje_decyzje(cfg_conn):
     assert "oznacz" not in drogie[0].naprawa
 
     uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, tani, kontekst=kontekst_testowy("tani środek"))
+    # Zakup z miesiąca utraty ma swój VAT w tym samym okresie, więc nie idzie do `dopisane` (jak w
+    # `test_ustalony_zakup_z_sierpnia_wchodzi_do_p48_miesiaca_utraty`). Sprawdzam to, co wchodzi do P_48.
     korekty = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, OKRES)
-    assert tani in korekty.dopisane and drogi not in korekty.dopisane
+    assert tani not in korekty.wykluczone and drogi not in korekty.dopisane
     assert jpk_dane.zbierz(conn, OKRES, korekty=korekty).p_48_podatek_naliczony == Decimal("1840")
 
 
