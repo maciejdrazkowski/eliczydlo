@@ -738,6 +738,46 @@ def test_wznowiony_szkic_nie_mnozy_wpisow_w_rejestrze(conn, cfg, mock_ksef_clien
     assert wiersze[0]["hash_sha256"] == dokumenty_model.skrot(wynik.sciezka_xml.read_bytes())
     assert wiersze[0]["nr_ksef"] == _KSEF_NUMBER
 
+def test_szkic_bez_proby_nie_przyjmuje_innego_nabywcy(conn, cfg, mock_ksef_client, monkeypatch):
+    """Logowanie pada dla nabywcy A, więc szkic A zostaje bez próby wysyłki. Wystawienie dla nabywcy B tej serii ma
+    odmówić `faktury.szkic_innego_nabywcy` przed rezerwacją numeru: wiersz A i jego dane zostają takie same.
+    Ten sam nabywca A z inną kwotą przechodzi i dostaje ten sam numer, bo to poprawka tej samej sprzedaży."""
+    def nie_dziala(*a, **k):
+        raise httpx.ConnectError("KSeF nie odpowiada")
+
+    monkeypatch.setattr(wystaw.ksef_auth, "uwierzytelnij", nie_dziala)
+    with pytest.raises(KsefError):
+        wystaw.wystaw(
+            cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026, nabywca_nip="1111111111", tryb="online",
+            srodowisko="test", http=mock_ksef_client,
+        )
+    przed = conn.execute("SELECT id, numer, nabywca_nip, nabywca_nazwa, netto FROM faktura_sprzedazy").fetchall()
+    assert len(przed) == 1
+
+    with pytest.raises(FakturyError) as blad:
+        wystaw.wystaw(
+            cfg, conn, zbuduj_dane=lambda numer: _zbuduj_dane(numer, nabywca_nip="2222222222"),
+            rok=2026, nabywca_nip="2222222222", tryb="online", srodowisko="test", http=mock_ksef_client,
+        )
+    assert blad.value.kod == "faktury.szkic_innego_nabywcy"
+    assert "Nic nie zapisano" in str(blad.value)
+    assert "zamknij-szkic" in str(blad.value)
+    assert conn.execute("SELECT id, numer, nabywca_nip, nabywca_nazwa, netto FROM faktura_sprzedazy").fetchall() == przed
+    assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_ksef").fetchone()[0] == 0
+
+    monkeypatch.undo()
+    def inna_kwota(numer: str) -> DaneFaktury:
+        dane = _zbuduj_dane(numer)
+        return replace(dane, pozycje=(replace(dane.pozycje[0], cena_netto=Decimal("2000.00")),))
+
+    wynik = wystaw.wystaw(
+        cfg, conn, zbuduj_dane=inna_kwota, rok=2026, nabywca_nip="1111111111", tryb="online",
+        srodowisko="test", http=mock_ksef_client,
+    )
+    assert wynik.numer == "FV/2026/1"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 1
+
+
 def _mock_handler_bl_status_zwolniony(request: httpx.Request) -> httpx.Response:
     """Jak `_mock_handler`, ale biała lista odpowiada realnym statusem
     VAT innym niż 'Czynny'. Dotąd żaden test tego pliku nie sprawdzał tej
