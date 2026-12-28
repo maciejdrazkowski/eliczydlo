@@ -55,6 +55,7 @@ from eliczydlo.uslugi import skrzynka
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi.ksiegi import PozycjaBilansuOtwarcia, PozycjaDekretu
+from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, potwierdz_stawke_cit_testowo
 
 _START = date(2027, 1, 1)
@@ -839,11 +840,10 @@ def test_wynik_rachunkowy_po_zamknieciu_rowna_sie_wynikowi_przed_zamknieciem(spo
     dochod.sprawdz()
 
 
-def test_zamkniety_okres_nie_przyjmuje_nowej_korekty(spolka) -> None:
-    """Dochód roku zamkniętego wszedł do zeznania; korekta dopisana po
-    fakcie zmieniałaby liczbę już złożoną. Usługa odmawia zdaniem, a ostatnią
-    linią jest WYZWALACZ migracji 0037, więc test wchodzi też surowym
-    SQL-em, którego Python nie widzi."""
+def test_zamkniety_okres_przyjmuje_korekte_do_zlozenia_cit8(spolka) -> None:
+    """Pieczęć okresu sama nie blokuje ewidencji różnic: korekta przechodzi, dochód rośnie o kwotę korekty.
+    Po złożeniu CIT-8 za rok usługa odmawia zdaniem, a ostatnią linią jest wyzwalacz migracji,
+    więc test wchodzi też surowym SQL-em, którego Python nie widzi."""
     cfg, conn, okres_id, srodek_id = spolka
     nkup_id, _ = _wpisz_roznice(conn, okres_id)
     _zaksieguj_odpisy_do_zamkniecia(conn, srodek_id)
@@ -851,21 +851,36 @@ def test_zamkniety_okres_nie_przyjmuje_nowej_korekty(spolka) -> None:
         conn, kontekst=kontekst_testowy("zamknięcie 2027"), okres_id=okres_id
     )
 
+    # Pieczęć okresu nie blokuje korekty: blokuje dopiero złożony CIT-8 za rok okresu.
+    przed_korekta = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id).dochod.dochod
+    uslugi_cit.zapisz_roznice(
+        conn,
+        kontekst=kontekst_testowy("korekta w zamkniętym okresie przed CIT-8"),
+        okres_id=okres_id,
+        data_ujecia=date(2027, 11, 30),
+        rodzaj="nkup",
+        kwota=Decimal("100.00"),
+        opis="Dopisana w zamkniętym okresie przed CIT-8",
+        podstawa_prawna="art. 16 ust. 1 ustawy o CIT",
+    )
+    assert uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id).dochod.dochod == przed_korekta + Decimal("100.00")
+
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2028-03-02", okres="2027")
     przed = conn.execute("SELECT COUNT(*) FROM roznica_podatkowa").fetchone()[0]
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_cit.zapisz_roznice(
             conn,
-            kontekst=kontekst_testowy("korekta po zamknięciu"),
+            kontekst=kontekst_testowy("korekta po złożeniu CIT-8"),
             okres_id=okres_id,
             data_ujecia=date(2027, 11, 30),
             rodzaj="nkup",
             kwota=Decimal("100.00"),
-            opis="Dopisana po zamknięciu",
+            opis="Dopisana po złożeniu CIT-8",
             podstawa_prawna="art. 16 ust. 1 ustawy o CIT",
         )
-    assert blad.value.kod == "podatki.cit_roznica_okres_zamkniety"
+    assert blad.value.kod == "podatki.cit_roznica_po_cit8"
     # Kopia istniejącego wiersza spełnia pozostałe warunki tabeli, więc zatrzymuje ją tylko wyzwalacz.
-    with pytest.raises(sqlite3.IntegrityError, match="zamkni"):
+    with pytest.raises(sqlite3.IntegrityError, match="CIT-8"):
         conn.execute(
             "INSERT INTO roznica_podatkowa (okres_id, data_ujecia, rodzaj, kwota_grosze, opis, podstawa_prawna) "
             "SELECT okres_id, data_ujecia, rodzaj, kwota_grosze, opis, podstawa_prawna FROM roznica_podatkowa WHERE id = ?",
