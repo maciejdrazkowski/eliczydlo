@@ -39,9 +39,9 @@ def test_strona_spolki_pokazuje_okres_i_trzy_formularze(klient, konto, zegar, us
     zaloguj(klient, zegar)
     odp = klient.get(f"/zamkniecia?rok={ROK}")
     assert odp.status_code == 200
-    assert 'action="/zamkniecia/okres-otworz"' in odp.text
-    assert 'action="/zamkniecia/okres-zamknij"' in odp.text
-    assert 'action="/zamkniecia/wynik-rozlicz"' in odp.text
+    assert re.search(r'action="/zamkniecia/okres-otworz(?:\?[^"]*)?"', odp.text)
+    assert re.search(r'action="/zamkniecia/okres-zamknij(?:\?[^"]*)?"', odp.text)
+    assert re.search(r'action="/zamkniecia/wynik-rozlicz(?:\?[^"]*)?"', odp.text)
     assert f"{ROK} ({ROK}-01-01" in odp.text
     # Odczyt nic nie zamyka i nic nie zakłada.
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_okresu") == 0
@@ -293,7 +293,7 @@ def test_tor_kpir_nie_ma_okresu_obrotowego_i_akcje_odpowiadaja_404(klient, konto
     csrf = zaloguj(klient, zegar)
     strona = klient.get(f"/zamkniecia?rok={ROK}")
     assert strona.status_code == 200
-    assert 'action="/zamkniecia/okres-zamknij"' not in strona.text
+    assert not re.search(r'action="/zamkniecia/okres-zamknij(?:\?[^"]*)?"', strona.text)
     for sciezka, dane in (
         ("/zamkniecia/okres-otworz", {"nazwa": "x", "od": "2027-01-01", "do": "2027-12-31"}),
         ("/zamkniecia/okres-zamknij", {"okres_id": "1", "potwierdzenie": "ZAMKNIJ OKRES 1"}),

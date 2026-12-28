@@ -66,7 +66,7 @@ def test_strona_pokazuje_wykaz_i_formularz_spisu_gdy_data_jest(klient, konto, ze
     assert f"Działalność kończy się {KONIEC}" in odp.text
     assert "Wykaz składników majątku" in odp.text
     # Formularz spisu najpierw idzie do podglądu; zapis jest dopiero na podglądzie.
-    assert 'action="/remanenty/zakonczenie/spis/podglad"' in odp.text
+    assert re.search(r'action="/remanenty/zakonczenie/spis/podglad(?:\?[^"]*)?"', odp.text)
 
 
 def test_zapis_zakonczenia_gdy_data_juz_jest_w_configu_to_odmowa(klient, konto, zegar, ustawienia, baza_ksiegowa):
@@ -174,7 +174,7 @@ def test_spolka_cywilna_z_data_pyta_o_kwote_wspolnikom_zanim_pokaze_wykaz(klient
 
     assert odp.status_code == 200, odp.text
     assert f"Działalność kończy się {KONIEC}" in odp.text
-    assert 'action="/remanenty/zakonczenie/spis/podglad"' in odp.text
+    assert re.search(r'action="/remanenty/zakonczenie/spis/podglad(?:\?[^"]*)?"', odp.text)
     assert 'name="wyplacone"' in odp.text
     assert "Brak składników majątku na dzień zakończenia." not in odp.text
 
@@ -267,7 +267,7 @@ def test_podglad_spisu_pokazuje_wartosc_i_vat_bez_zapisu(klient, konto, zegar, u
     assert odp.status_code == 200, odp.text
     assert kwota(Decimal("4000")) in odp.text
     assert kwota(Decimal("920")) in odp.text
-    assert 'action="/remanenty/zakonczenie/spis"' in odp.text
+    assert re.search(r'action="/remanenty/zakonczenie/spis(?:\?[^"]*)?"', odp.text)
     assert _remanent_koncowy(baza_ksiegowa) is None
 
 
@@ -282,7 +282,7 @@ def test_podglad_spisu_z_zla_pozycja_odmawia_bez_zapisu(klient, konto, zegar, us
     )
 
     assert odp.status_code == 400, odp.text
-    assert 'action="/remanenty/zakonczenie/spis"' not in odp.text
+    assert not re.search(r'action="/remanenty/zakonczenie/spis(?:\?[^"]*)?"', odp.text)
     assert _remanent_koncowy(baza_ksiegowa) is None
 
 
@@ -303,7 +303,7 @@ def test_podglad_spisu_bez_zgodnosci_pozycji_i_pustego_spisu_odmawia_400(
     odp = klient.post("/remanenty/zakonczenie/spis/podglad", data={"csrf": csrf, **dane})
 
     assert odp.status_code == 400, odp.text
-    assert 'action="/remanenty/zakonczenie/spis"' not in odp.text
+    assert not re.search(r'action="/remanenty/zakonczenie/spis(?:\?[^"]*)?"', odp.text)
     assert _remanent_koncowy(baza_ksiegowa) is None
 
 

@@ -64,8 +64,8 @@ def _przychod(klient, csrf: str, *, punkt: str = "1", kwota: str = "1000,00", to
 def test_strona_pokazuje_formularze_ewidencje_i_punkty(klient, csrf_sesji):
     odp = klient.get("/ryczalt")
     assert odp.status_code == 200
-    assert 'action="/ryczalt/przychod"' in odp.text
-    assert 'action="/ryczalt/jpk-ewp"' in odp.text
+    assert re.search(r'action="/ryczalt/przychod(?:\?[^"]*)?"', odp.text)
+    assert re.search(r'action="/ryczalt/jpk-ewp(?:\?[^"]*)?"', odp.text)
     assert "pkt 8 (program tego punktu nie przyjmuje)" in odp.text
     assert "Ewidencja —" in odp.text
 
@@ -455,7 +455,7 @@ def test_potwierdzenie_kompletnosci_roku_z_formularza_zapisuje_dziennik(klient, 
     # Pola bierze z HTML strony, tak jak przeglądarka: bez ukrytego `csrf` w formularzu POST dostaje 403.
     _przychod(klient, csrf_sesji)
     strona = klient.get("/ryczalt").text
-    forma = re.search(r'<form method="post" action="/ryczalt/przychod-roku">(.*?)</form>', strona, re.S)
+    forma = re.search(r'<form method="post" action="/ryczalt/przychod-roku(?:\?[^"]*)?">(.*?)</form>', strona, re.S)
     assert forma is not None
     csrf = re.search(r'name="csrf" value="([^"]+)"', forma.group(1))
     token = re.search(r'name="token_operacji" value="([^"]+)"', forma.group(1))

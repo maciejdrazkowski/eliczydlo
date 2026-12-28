@@ -212,7 +212,7 @@ def test_wycofaj_vat_odmawia_dekretu_bez_storna_i_nic_nie_zapisuje(
     dekret = int(wiersze(ustawienia, "SELECT min(id) FROM dekret WHERE status = 'zatwierdzony'")[0][0])
 
     strona = klient.get(ADRES)
-    assert 'action="/ksiegi/dziennik/wycofaj-vat"' in strona.text
+    assert re.search(r'action="/ksiegi/dziennik/wycofaj-vat(?:\?[^"]*)?"', strona.text)
 
     odp = klient.post(
         f"{ADRES}/wycofaj-vat",

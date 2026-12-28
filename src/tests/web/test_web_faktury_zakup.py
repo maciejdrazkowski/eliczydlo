@@ -380,7 +380,7 @@ def test_formularz_zaksiegowania_ma_pola_korekty(klient, csrf_sesji, baza_ksiego
     """Formularz `/zaksieguj` niesie przyczynę korekty zakupu z KSeF i potwierdzenie oryginału spoza programu."""
     _zasiej_zakup_w_kpir(ustawienia, baza_ksiegowa)
     html = klient.get("/faktury-zakup/1?rok=2026").text
-    (zaksieguj,) = re.findall(r'action="/faktury-zakup/1/zaksieguj".*?</form>', html, re.S)
+    (zaksieguj,) = re.findall(r'action="/faktury-zakup/1/zaksieguj(?:\?[^"]*)?".*?</form>', html, re.S)
     assert 'name="przyczyna_korekty" value="blad_rachunkowy"' in zaksieguj
     assert 'name="przyczyna_korekty" value="pozostale"' in zaksieguj
     assert 'name="oryginal_spoza_programu" value="tak"' in zaksieguj
@@ -392,7 +392,7 @@ def test_formularz_zadekretowania_nie_ma_pol_korekty(klient, csrf_sesji, baza_ks
     """Trasa `/zadekretuj` nie czyta pól korekty kosztu KPiR, więc nie ma ich w jej formularzu."""
     _zasiej_zakup_z_dowodem(ustawienia, baza_ksiegowa)
     html = klient.get("/faktury-zakup/1?rok=2026").text
-    (zadekretuj,) = re.findall(r'action="/faktury-zakup/1/zadekretuj".*?</form>', html, re.S)
+    (zadekretuj,) = re.findall(r'action="/faktury-zakup/1/zadekretuj(?:\?[^"]*)?".*?</form>', html, re.S)
     assert 'name="przyczyna_korekty"' not in zadekretuj
     assert 'name="oryginal_spoza_programu"' not in zadekretuj
 
@@ -3134,7 +3134,7 @@ def test_oba_przyciski_kursu_nbp_na_zakupie_odswiezaja_token(klient, csrf_sesji,
     dniem albo walutą (409). Oba przyciski dostają więc `data-nowy-token-kurs`, żeby `ui.js` podstawił nowy token po
     każdej odpowiedzi. Bez atrybutu drugi klik trafia w konflikt, którego ekran nie pokazuje."""
     html = klient.get("/faktury-zakup?rok=2026").text
-    przyciski = re.findall(r'<button[^>]*hx-post="/faktury-zakup/kurs-nbp"[^>]*>', html)
+    przyciski = re.findall(r'<button[^>]*hx-post="/faktury-zakup/kurs-nbp(?:\?[^"]*)?"[^>]*>', html)
     assert len(przyciski) == 2, przyciski
     assert all("data-nowy-token-kurs" in przycisk for przycisk in przyciski)
 

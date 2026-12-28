@@ -258,3 +258,11 @@ def test_kazdy_wewnetrzny_adres_na_ekranie_miesiecznym_niesie_okres(klient, csrf
         if brak:
             gubiace[sciezka] = sorted(set(brak))
     assert not gubiace, gubiace
+
+
+def test_zamkniecia_wybor_roku_nie_zostawia_miesiaca_z_innego_roku(zegar_14_grudnia, klient, csrf_sesji):
+    """Zakładka roku 2026 z miesiącem 2025-12 w adresie: sekcja miesiąca i nagłówek zostają w roku 2026."""
+    odpowiedz = klient.get("/zamkniecia?rok=2026&okres=2025-12")
+    assert odpowiedz.status_code == 200
+    naglowek = _naglowek(odpowiedz)
+    assert naglowek.endswith("2026"), naglowek

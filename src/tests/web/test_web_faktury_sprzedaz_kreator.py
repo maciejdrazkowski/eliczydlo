@@ -415,11 +415,11 @@ def test_przyciski_wierszy_dzialaja_bez_js_a_enter_w_polu_wysyla_dalej(klient, c
     przyciski = re.findall(r'<button type="submit"[^>]*>', html)
     assert 'formaction' not in przyciski[0] and 'name="usun"' not in przyciski[0]
     dodaj = next(p for p in przyciski if "dodaj-pozycje" in p)
-    assert 'formaction="/faktury-sprzedaz/nowa/dodaj-pozycje"' in dodaj and "formnovalidate" in dodaj
-    assert 'hx-get="/faktury-sprzedaz/nowa/pozycja"' in dodaj
+    assert re.search(r'formaction="/faktury-sprzedaz/nowa/dodaj-pozycje(?:\?[^"]*)?"', dodaj) and "formnovalidate" in dodaj
+    assert re.search(r'hx-get="/faktury-sprzedaz/nowa/pozycja(?:\?[^"]*)?"', dodaj)
     usun = next(p for p in przyciski if "usun-pozycje" in p)
-    assert 'formaction="/faktury-sprzedaz/nowa/usun-pozycje"' in usun and 'name="usun"' in usun
-    assert 'hx-get="/faktury-sprzedaz/nowa/pozycja/usun"' in usun
+    assert re.search(r'formaction="/faktury-sprzedaz/nowa/usun-pozycje(?:\?[^"]*)?"', usun) and 'name="usun"' in usun
+    assert re.search(r'hx-get="/faktury-sprzedaz/nowa/pozycja/usun(?:\?[^"]*)?"', usun)
 
 
 @DWA_TORY

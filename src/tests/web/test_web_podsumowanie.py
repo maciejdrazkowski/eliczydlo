@@ -71,8 +71,8 @@ def test_podsumowanie_zgodne_z_adapterem(klient, csrf_sesji, ustawienia, baza_ks
     assert dane.baner in tekst
     for akapit in dane.tekst.split("\n\n"):
         assert akapit in tekst, akapit
-    assert 'action="/podsumowanie/pdf"' in odp.text
-    assert 'action="/podsumowanie/email"' in odp.text
+    assert re.search(r'action="/podsumowanie/pdf(?:\?[^"]*)?"', odp.text)
+    assert re.search(r'action="/podsumowanie/email(?:\?[^"]*)?"', odp.text)
 
 
 def test_formularz_pdf_to_zwykly_post_bez_htmx(klient, csrf_sesji, ustawienia, baza_ksiegowa):
@@ -81,7 +81,7 @@ def test_formularz_pdf_to_zwykly_post_bez_htmx(klient, csrf_sesji, ustawienia, b
     zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
     odp = klient.get(f"/podsumowanie?okres={OKRES}")
     assert odp.status_code == 200
-    formularz = re.search(r'<form[^>]*action="/podsumowanie/pdf"[^>]*>', odp.text)
+    formularz = re.search(r'<form[^>]*action="/podsumowanie/pdf(?:\?[^"]*)?"[^>]*>', odp.text)
     assert formularz is not None
     assert 'method="post"' in formularz.group(0)
     assert "hx-post" not in formularz.group(0)

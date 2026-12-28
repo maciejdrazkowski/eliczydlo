@@ -447,7 +447,7 @@ def test_strona_planow_pokazuje_wystawiana_z_wznowieniem(
     html = odp.text
     assert "Plan nr 1" in html and "(stan: wystawiana)" in html
     assert "Wznów przerwane wystawienie" in html
-    assert 'action="/faktury-sprzedaz/plany/1/wystaw"' not in html
+    assert not re.search(r'action="/faktury-sprzedaz/plany/1/wystaw(?:\?[^"]*)?"', html)
 
 
 @pokrywa_mutacje("wznow_plan_faktury")

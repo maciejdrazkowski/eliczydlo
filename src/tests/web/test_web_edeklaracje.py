@@ -119,7 +119,7 @@ def test_karta_roczne_pokazuje_pliki_i_srodowisko_testowe_bez_pola_kwoty(klient,
     assert "Bramka e-Deklaracji: środowisko TESTOWE" in tekst
     assert NIE_JEST_ZLOZENIEM in tekst
     assert "PIT-36L_2026.xml" in tekst and "2026-pit36l.md" not in tekst
-    assert 'action="/podatki/edeklaracje/wyslij"' in odp.text
+    assert re.search(r'action="/podatki/edeklaracje/wyslij(?:\?[^"]*)?"', odp.text)
     assert "kwota_przychodu" not in odp.text.replace("[jpk] kwota_przychodu_", "")
     assert 'type="password"' not in odp.text
 

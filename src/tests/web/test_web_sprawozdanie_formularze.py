@@ -52,7 +52,7 @@ def test_strona_pokazuje_formularze_i_progi(klient, konto, csrf_sesji, spolka_z_
     tekst = tekst_widoczny(strona.text)
     assert "Kategoria jednostki" in tekst
     assert "Zatrudnienie w etatach" in tekst
-    assert 'action="/sprawozdanie/podpis"' in strona.text
+    assert re.search(r'action="/sprawozdanie/podpis(?:\?[^"]*)?"', strona.text)
     assert 'name="czlonkowie_tekst"' in strona.text
     # Dane zasiane w fixturze (rok 2026, bez roku poprzedniego, 5 etatów, przychody 1 000 zł) dają mikro
     # i brak obowiązku badania. Wynik progów musi być na stronie, a nie tylko statyczny nagłówek.
@@ -67,7 +67,7 @@ def test_wybor_okresu_wysyla_formularz_od_razu(klient, konto, csrf_sesji, spolka
     # data-auto), jak w oknie. Bez tego podpis i wydruk szły z okresem pokazanym wcześniej.
     strona = klient.get("/sprawozdanie")
     assert strona.status_code == 200
-    poczatek = strona.text.index('action="/sprawozdanie" data-auto>')
+    poczatek = re.search(r'action="/sprawozdanie(?:\?[^"]*)?" data-auto>', strona.text).start()
     formularz = strona.text[poczatek : strona.text.index("</form>", poczatek)]
     assert 'name="okres_id"' in formularz
 
@@ -238,8 +238,8 @@ def test_zmiana_etatow_pod_tym_samym_tokenem_nadpisuje_a_powtorka_nie_zapisuje(k
 def test_strona_pokazuje_teksty_i_plik_xml(klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna):
     strona = klient.get("/sprawozdanie")
     assert strona.status_code == 200
-    assert 'action="/sprawozdanie/teksty"' in strona.text
-    assert 'action="/sprawozdanie/xml"' in strona.text
+    assert re.search(r'action="/sprawozdanie/teksty(?:\?[^"]*)?"', strona.text)
+    assert re.search(r'action="/sprawozdanie/xml(?:\?[^"]*)?"', strona.text)
     assert 'name="kurs_eur"' in strona.text
 
 

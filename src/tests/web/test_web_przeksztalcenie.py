@@ -148,7 +148,7 @@ def test_podglad_spisu_przeksztalcenia_pokazuje_sumy_bez_zapisu(klient, konto, z
     assert odp.status_code == 200, odp.text
     assert kwota(Decimal("4000")) in odp.text
     assert kwota(Decimal("920")) in odp.text
-    assert 'action="/remanenty/przeksztalcenie/spis"' in odp.text
+    assert re.search(r'action="/remanenty/przeksztalcenie/spis(?:\?[^"]*)?"', odp.text)
     assert baza_ksiegowa.execute("SELECT count(*) FROM remanent WHERE typ = 'koncowy'").fetchone()[0] == 0
 
 

@@ -76,9 +76,9 @@ def test_formularze_zapisu_oss_ida_przez_htmx_do_wyniku_na_stronie(klient, konto
     zaloguj(klient, zegar)
     tekst = klient.get("/oss").text
     for sciezka, cel in _FORMULARZE_ZAPISU:
-        assert f'hx-post="{sciezka}" hx-target="#{cel}"' in tekst, sciezka
+        assert re.search(rf'hx-post="{re.escape(sciezka)}(?:\?[^"]*)?" hx-target="#{re.escape(cel)}"', tekst), sciezka
         assert f'id="{cel}"' in tekst, cel
-        formularz = tekst.split(f'hx-post="{sciezka}"', 1)[1].split("</form>", 1)[0]
+        formularz = tekst[re.search(rf'hx-post="{re.escape(sciezka)}(?:\?[^"]*)?"', tekst).end():].split("</form>", 1)[0]
         assert re.search(r'name="token_operacji" value="[^"]+"', formularz), sciezka
 
 
@@ -92,10 +92,10 @@ def test_strona_oss_pokazuje_prog_i_wszystkie_formularze(klient, konto, zegar):
     odp = klient.get("/oss")
     assert odp.status_code == 200
     assert "Próg 10 000 euro i rejestracja" in odp.text
-    assert 'action="/oss/rejestracja"' in odp.text
-    assert 'action="/oss/kurs-ebc"' in odp.text
-    assert 'action="/oss/zloz"' in odp.text
-    assert 'action="/oss"' in odp.text  # deklaracja i stan są odczytem GET
+    assert re.search(r'action="/oss/rejestracja(?:\?[^"]*)?"', odp.text)
+    assert re.search(r'action="/oss/kurs-ebc(?:\?[^"]*)?"', odp.text)
+    assert re.search(r'action="/oss/zloz(?:\?[^"]*)?"', odp.text)
+    assert re.search(r'action="/oss(?:\?[^"]*)?"', odp.text)  # deklaracja i stan są odczytem GET
 
 
 @pokrywa_mutacje("zarejestruj_oss")
@@ -671,7 +671,7 @@ def test_usuniecie_ioss_najpierw_pokazuje_opis_bez_usuwania(klient, konto, zegar
 
     assert odp.status_code == 200, odp.text
     assert "wpis nr 1: 03.2027, DE, stawka 19, netto 120.00 EUR" in odp.text
-    assert 'action="/oss/ioss-zestawienie-usun"' in odp.text
+    assert re.search(r'action="/oss/ioss-zestawienie-usun(?:\?[^"]*)?"', odp.text)
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM ioss_zestawienie").fetchone()[0] == 1
 
 

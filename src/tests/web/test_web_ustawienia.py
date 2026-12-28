@@ -504,7 +504,7 @@ def test_formularz_wniosku_jest_na_stronie_z_fraza_i_wyborami(klient, konto, csr
     strona = klient.get("/ustawienia")
     assert strona.status_code == 200
     assert "Certyfikat KSeF" in strona.text
-    assert 'action="/ustawienia/certyfikat-wniosek"' in strona.text
+    assert re.search(r'action="/ustawienia/certyfikat-wniosek(?:\?[^"]*)?"', strona.text)
     assert 'value="authentication"' in strona.text and 'value="offline"' in strona.text
     assert 'value="test"' in strona.text and 'value="demo"' in strona.text
     assert FRAZA_WNIOSKU in strona.text

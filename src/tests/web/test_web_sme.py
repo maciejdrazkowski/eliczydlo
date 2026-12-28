@@ -220,7 +220,7 @@ def test_strona_sme_oddaje_formularz_informacji_z_data_nowy_token(klient, konto,
     _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
     strona = klient.get(ADRES)
     assert strona.status_code == 200
-    assert 'action="/sme/informacja" data-nowy-token' in strona.text
+    assert re.search(r'action="/sme/informacja(?:\?[^"]*)?" data-nowy-token', strona.text)
 
 
 def test_informacja_bez_numeru_ex_odmawia_bez_pliku(klient, konto, csrf_sesji, ustawienia):

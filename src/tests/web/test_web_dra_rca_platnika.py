@@ -97,8 +97,8 @@ def test_strona_pokazuje_wymog_i_przyciski_gdy_sa_osoby(klient, csrf_sesji, usta
     tekst = tekst_strony(odp)
     assert "DRA i RCA płatnika za 2026-12 jest wymagana" in tekst
     assert f"Pokaż DRA i RCA płatnika za {OKRES}" in tekst
-    assert 'action="/dra-rca-platnika/podglad"' in odp.text
-    assert 'action="/dra-rca-platnika/wplata"' in odp.text
+    assert re.search(r'action="/dra-rca-platnika/podglad(?:\?[^"]*)?"', odp.text)
+    assert re.search(r'action="/dra-rca-platnika/wplata(?:\?[^"]*)?"', odp.text)
     assert PESEL_WLASCICIEL not in odp.text
 
 
@@ -142,7 +142,7 @@ def test_bez_osob_strona_mowi_ze_dra_nie_jest_wymagana_a_plik_odmawia(
     tekst = tekst_strony(odp)
     assert "DRA i RCA płatnika za 2026-12 nie jest wymagana" in tekst
     assert "brak osób zgłoszonych" in tekst
-    assert 'action="/dra-rca-platnika/plik"' not in odp.text
+    assert not re.search(r'action="/dra-rca-platnika/plik(?:\?[^"]*)?"', odp.text)
 
     odmowa = _post(klient, csrf_sesji, "/dra-rca-platnika/plik", okres=OKRES)
     assert odmowa.status_code == 409
@@ -872,7 +872,7 @@ def test_nieobecnosc_listy_widna_na_dra_i_usuwa_sie_przed_pozycja(klient, csrf_s
     odp = klient.get(f"/dra-rca-platnika?okres={OKRES}")
     assert odp.status_code == 200
     assert "Anna Testowa, kod 331" in tekst_strony(odp)
-    assert 'action="/dra-rca-platnika/nieobecnosc-listy/usun"' in odp.text
+    assert re.search(r'action="/dra-rca-platnika/nieobecnosc-listy/usun(?:\?[^"]*)?"', odp.text)
 
     odp = _post(
         klient, csrf_sesji, "/dra-rca-platnika/nieobecnosc-listy/usun", token=TOKEN_2, okres=OKRES,

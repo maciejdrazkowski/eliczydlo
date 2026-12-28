@@ -16,7 +16,7 @@ from tests.web.mapa_pokrycia import pokrywa_mutacje
 
 TOKEN = "token-natury-0123456789abcdef"
 
-_FORMULARZ_NATURY = re.compile(r'<form method="post" action="/ksiega/natura"[^>]*>(.*?)</form>', re.S)
+_FORMULARZ_NATURY = re.compile(r'<form method="post" action="/ksiega/natura(?:\?[^"]*)?"[^>]*>(.*?)</form>', re.S)
 _POLE_UKRYTE = re.compile(r'<input type="hidden" name="([^"]+)" value="([^"]*)">')
 
 

@@ -11,6 +11,8 @@ MUTACJA-DOWOD: w `web/trasy/kontrola_miesiaca.py`
 
 from __future__ import annotations
 
+import re
+
 from types import SimpleNamespace
 
 import pytest
@@ -38,7 +40,7 @@ def test_widok_kontroli_zgodny_z_adapterem_i_cli(klient, csrf_sesji, ustawienia,
         assert f"{krok.nazwa}: {krok.status}" in tekst
     for problem in stan.kroki[2].problemy:
         assert problem.opis in tekst
-    assert ('action="/kontrola/zakoncz"' in odp.text) == (not stan.kroki[2].problemy)
+    assert bool(re.search(r'action="/kontrola/zakoncz(?:\?[^"]*)?"', odp.text)) == (not stan.kroki[2].problemy)
     _, wyjscie = uruchom_cli(podmiot_web, capsys, "rozliczenie", "status", "--okres", OKRES)
     for krok in stan.kroki:
         assert f"{krok.numer}. {krok.nazwa}: {krok.status}" in wyjscie

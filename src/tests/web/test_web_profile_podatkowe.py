@@ -908,7 +908,7 @@ def test_wybor_profilu_do_metody_kasowej_nie_zaznacza_najnowszego(klient, konto,
     # Każdy z trzech formularzy z listą profili ma własną pustą opcję. Sprawdzamy je osobno, bo liczba
     # na całej stronie rośnie wraz z każdym nowym formularzem z listą profili.
     for akcja in ("/profile-podatkowe/historia", "/profile-podatkowe/popraw", "/profile-podatkowe/metoda-kasowa"):
-        formularz = re.search(rf'<form[^>]*action="{re.escape(akcja)}"[^>]*>(.*?)</form>', strona, re.S)
+        formularz = re.search(rf'<form[^>]*action="{re.escape(akcja)}(?:\?[^"]*)?"[^>]*>(.*?)</form>', strona, re.S)
         assert formularz is not None, akcja
         assert formularz.group(1).count('value="" selected>— wybierz profil —</option>') == 1, akcja
 

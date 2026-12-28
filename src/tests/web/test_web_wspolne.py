@@ -193,7 +193,7 @@ def test_potwierdzenie_nieodwracalne_renderuje_fraze_token_i_csrf():
             "ZAMKNIJ 2026-09", "Zamknij miesiąc", [("miesiac", "2026-09")],
         )
     )
-    assert 'action="/zamknij"' in html
+    assert re.search(r'action="/zamknij(?:\?[^"]*)?"', html)
     assert "<code>ZAMKNIJ 2026-09</code>" in html
     assert 'name="csrf" value="token-csrf-sesji"' in html
     assert 'name="token_operacji" value="token-operacji-0123456789"' in html

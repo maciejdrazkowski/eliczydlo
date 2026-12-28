@@ -5,6 +5,8 @@ więc tu sprawdzam tylko granicę HTTP: odmowę bez tokena, zły numer, zapis ro
 
 from __future__ import annotations
 
+import re
+
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
@@ -371,7 +373,7 @@ def test_strona_pokazuje_zaplate_nieoplaconej_faktury_z_tytulem_z_podpowiedzia(k
 
     tekst = klient.get("/faktury-zakup?rok=2027").text
 
-    assert 'action="/faktury-zakup/rr/zaplac"' in tekst
+    assert re.search(r'action="/faktury-zakup/rr/zaplac(?:\?[^"]*)?"', tekst)
     assert 'id="zap-1-dzien" name="data_zaplaty"' in tekst
     assert 'id="zap-1-forma" name="forma"' in tekst
     assert 'id="zap-1-rachunek" name="rachunek"' in tekst
@@ -389,7 +391,7 @@ def test_strona_wystawia_korekte_i_pokazuje_ja_przy_fakturze_pierwotnej(klient, 
     KOREKTA z numerem faktury korygowanej, a oznaczenie omyłki jest wymagane."""
     _wystaw_rr_2027(klient, csrf_sesji, ustawienia)
     tekst_przed = klient.get("/faktury-zakup?rok=2027").text
-    assert 'action="/faktury-zakup/rr/korekta"' in tekst_przed
+    assert re.search(r'action="/faktury-zakup/rr/korekta(?:\?[^"]*)?"', tekst_przed)
     assert 'name="oczywista_omylka" required' in tekst_przed
     # Korekta przed zapłatą nie ma zwrotu do rozliczenia, więc formularz nie pyta o dzień przepływu.
     assert 'name="data_przeplywu"' not in tekst_przed
@@ -464,7 +466,7 @@ def test_strona_cofa_zaplate_i_wraca_formularz_zaplaty(klient, csrf_sesji, ustaw
             "tytul_przelewu": "Zapłata faktury VAT RR/2027/0001 z 15.04.2027",
         },
     )
-    assert 'action="/faktury-zakup/rr/cofnij-zaplate"' in klient.get("/faktury-zakup?rok=2027").text
+    assert re.search(r'action="/faktury-zakup/rr/cofnij-zaplate(?:\?[^"]*)?"', klient.get("/faktury-zakup?rok=2027").text)
 
     odpowiedz = klient.post(
         "/faktury-zakup/rr/cofnij-zaplate",
@@ -477,8 +479,8 @@ def test_strona_cofa_zaplate_i_wraca_formularz_zaplaty(klient, csrf_sesji, ustaw
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_zakup WHERE dokument_zakupu = 'VAT_RR'") == 0
 
     tekst = klient.get("/faktury-zakup?rok=2027").text
-    assert 'action="/faktury-zakup/rr/cofnij-zaplate"' not in tekst
-    assert 'action="/faktury-zakup/rr/zaplac"' in tekst
+    assert not re.search(r'action="/faktury-zakup/rr/cofnij-zaplate(?:\?[^"]*)?"', tekst)
+    assert re.search(r'action="/faktury-zakup/rr/zaplac(?:\?[^"]*)?"', tekst)
 
 
 def test_strona_po_zaplacie_nie_ma_formularza_i_pokazuje_odliczenie(klient, csrf_sesji, ustawienia):
@@ -498,7 +500,7 @@ def test_strona_po_zaplacie_nie_ma_formularza_i_pokazuje_odliczenie(klient, csrf
 
     tekst = klient.get("/faktury-zakup?rok=2027").text
 
-    assert 'action="/faktury-zakup/rr/zaplac"' not in tekst
+    assert not re.search(r'action="/faktury-zakup/rr/zaplac(?:\?[^"]*)?"', tekst)
     assert "<td>tak</td>" in tekst
 
 
@@ -518,8 +520,8 @@ def test_strona_zakupu_ma_formularze_wystawienia_i_rolnika_rr(klient, csrf_sesji
 
     tekst = klient.get("/faktury-zakup?rok=2027").text
 
-    assert 'action="/faktury-zakup/rr/wystaw"' in tekst
-    assert 'action="/faktury-zakup/rr/rolnik"' in tekst
+    assert re.search(r'action="/faktury-zakup/rr/wystaw(?:\?[^"]*)?"', tekst)
+    assert re.search(r'action="/faktury-zakup/rr/rolnik(?:\?[^"]*)?"', tekst)
     assert 'name="token_operacji" value="' in tekst
     assert 'name="csrf" value="' in tekst
 
@@ -673,7 +675,7 @@ def test_rozliczenie_korekty_zapisuje_wiersz_rejestru_w_okresie_przeplywu(klient
         "2026-05-10",
         1,
     )
-    assert 'action="/faktury-zakup/rr/rozlicz-korekte"' not in klient.get("/faktury-zakup?rok=2026").text
+    assert not re.search(r'action="/faktury-zakup/rr/rozlicz-korekte(?:\?[^"]*)?"', klient.get("/faktury-zakup?rok=2026").text)
 
 
 def test_rozliczenie_korekt_znoszacych_sie_nie_obiecuje_odliczenia(klient, csrf_sesji, ustawienia):

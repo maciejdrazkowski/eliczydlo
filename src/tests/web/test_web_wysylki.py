@@ -294,7 +294,7 @@ def test_dwie_zmiany_statusu_po_kolei_zapisuja_obie_po_przeladowaniu_widoku(klie
 def _token_formularza(html: str, akcja: str) -> str | None:
     """Token z formularza strony, który wysyła na `akcja`."""
     trafienie = re.search(
-        rf'<form[^>]*action="{re.escape(akcja)}".*?name="token_operacji" value="([^"]+)"', html, re.DOTALL
+        rf'<form[^>]*action="{re.escape(akcja)}(?:\?[^"]*)?".*?name="token_operacji" value="([^"]+)"', html, re.DOTALL
     )
     return trafienie.group(1) if trafienie else None
 

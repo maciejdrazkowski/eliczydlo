@@ -10,6 +10,8 @@ Forma prawna: ZUA właściciela tylko w JDG, ZUA pracownika z umowy w obu formac
 
 from __future__ import annotations
 
+import re
+
 import hashlib
 from datetime import date
 from decimal import Decimal
@@ -180,7 +182,7 @@ def test_formularz_zgloszen_jest_na_ekranie_osoby_i_umowy_bez_zpa(klient, csrf_s
     odp = klient.get(URL)
 
     assert odp.status_code == 200
-    assert f'action="{URL_ZGLOSZENIA}"' in odp.text
+    assert re.search(rf'action="{re.escape(URL_ZGLOSZENIA)}(?:\?[^"]*)?"', odp.text)
     assert 'name="rodzaj"' in odp.text and 'name="kod_przyczyny"' in odp.text
     assert 'value="ZPA"' not in odp.text
     assert 'name="data_wpisu"' not in odp.text
@@ -189,7 +191,7 @@ def test_formularz_zgloszen_jest_na_ekranie_osoby_i_umowy_bez_zpa(klient, csrf_s
 
 def test_podatki_nie_maja_juz_formularza_zgloszen(klient, csrf_sesji):
     """Jedna droga do zgłoszenia ZUS: ekran Podatki nie pokazuje formularza z dawnego adresu."""
-    assert 'action="/podatki/zgloszenie-zus"' not in klient.get("/podatki?karta=skladka").text
+    assert not re.search(r'action="/podatki/zgloszenie-zus(?:\?[^"]*)?"', klient.get("/podatki?karta=skladka").text)
 
 
 def test_zwua_bez_kodu_przyczyny_to_odmowa_a_program_nie_wybiera_kodu(klient, csrf_sesji, ustawienia, baza_ksiegowa):

@@ -25,7 +25,7 @@ def test_formularz_ma_przyciski_dokladania_pozycji_dekretu_i_bilansu(
     strona = klient.get(ADRES).text
 
     assert 'hx-get="/ksiegi/dziennik/pozycja?z_opisem=1"' in strona
-    assert 'hx-get="/ksiegi/dziennik/pozycja"' in strona
+    assert re.search(r'hx-get="/ksiegi/dziennik/pozycja(?:\?[^"]*)?"', strona)
     # Sześć wierszy dekretu i sześć bilansu, każdy z ukrytym numerem dla przycisku „Dodaj pozycję”.
     assert strona.count('name="numer_pozycji"') == 12
 

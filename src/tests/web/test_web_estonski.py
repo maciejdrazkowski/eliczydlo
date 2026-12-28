@@ -572,7 +572,7 @@ def test_ekran_ma_wybor_roku_i_pokazuje_wybrany_rok(klient, csrf_sesji, ustawien
     strona = klient.get("/estonski?rok=2027")
 
     assert strona.status_code == 200
-    assert '<form method="get" action="/estonski"' in strona.text
+    assert re.search(r'<form method="get" action="/estonski(?:\?[^"]*)?"', strona.text)
     assert '<input type="number" id="rok-estonski" name="rok" value="2027" required>' in strona.text
     assert "Za 2027 r. nie ma wpisanej podstawy." in strona.text
 

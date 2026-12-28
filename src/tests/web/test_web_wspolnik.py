@@ -148,10 +148,10 @@ def test_strona_podatkow_ma_formularze_wspolnika_i_wybor_w_zgloszeniach(klient, 
     odp = klient.get("/podatki?karta=skladka")
 
     assert odp.status_code == 200
-    assert 'action="/podatki/wspolnik/okres"' in odp.text
-    assert 'action="/podatki/wspolnik/zamknij"' in odp.text
-    assert 'action="/podatki/wspolnik/skladka"' in odp.text
-    assert 'action="/podatki/wspolnik/tytul"' in odp.text
+    assert re.search(r'action="/podatki/wspolnik/okres(?:\?[^"]*)?"', odp.text)
+    assert re.search(r'action="/podatki/wspolnik/zamknij(?:\?[^"]*)?"', odp.text)
+    assert re.search(r'action="/podatki/wspolnik/skladka(?:\?[^"]*)?"', odp.text)
+    assert re.search(r'action="/podatki/wspolnik/tytul(?:\?[^"]*)?"', odp.text)
     assert '<option value="wspolnik">' in odp.text
 
 
@@ -295,10 +295,10 @@ def test_formularze_wspolnika_ida_przez_htmx_do_wlasnego_pola_wyniku(klient, csr
         "/podatki/wspolnik/skladka",
     ]
     for akcja in akcje:
-        formularz = re.search(rf'<form[^>]*action="{re.escape(akcja)}"[^>]*>', tekst)
+        formularz = re.search(rf'<form[^>]*action="{re.escape(akcja)}(?:\?[^"]*)?"[^>]*>', tekst)
         assert formularz is not None, akcja
         znacznik = formularz.group(0)
-        assert f'hx-post="{akcja}"' in znacznik, akcja
+        assert re.search(rf'hx-post="{re.escape(akcja)}(?:\?[^"]*)?"', znacznik), akcja
         cel = re.search(r'hx-target="#([^"]+)"', znacznik)
         assert cel is not None, akcja
         assert f'id="{cel.group(1)}"' in tekst, akcja
@@ -416,4 +416,4 @@ def test_formularz_zgloszen_zus_na_kartotece_ma_wybor_wspolnika(klient, csrf_ses
         '<option value="wspolnik">Wspólnik jednoosobowej spółki z o.o. (ZUA przy tytule wspólnika, ZZA przy tytule jdg, '
         "ZWUA, kod 05 43 00)</option>" in odp.text
     )
-    assert 'action="/kartoteka-placowa/zgloszenie-zus"' in odp.text
+    assert re.search(r'action="/kartoteka-placowa/zgloszenie-zus(?:\?[^"]*)?"', odp.text)

@@ -73,8 +73,8 @@ def test_spolka_widzi_wymog_i_przyciski_na_ekranie_dra_rca(klient, csrf_sesji, u
     assert odp.status_code == 200
     tekst = tekst_strony(odp)
     assert "DRA i RCA płatnika za 2026-12 jest wymagana" in tekst
-    assert 'action="/dra-rca-platnika/podglad"' in odp.text
-    assert 'action="/dra-rca-platnika/wplata"' in odp.text
+    assert re.search(r'action="/dra-rca-platnika/podglad(?:\?[^"]*)?"', odp.text)
+    assert re.search(r'action="/dra-rca-platnika/wplata(?:\?[^"]*)?"', odp.text)
 
 
 @pokrywa_mutacje("podglad_dra_rca_kedu")
@@ -148,7 +148,7 @@ def test_bez_osob_spolka_dostaje_powod_z_uslugi_i_odmowe_pliku(klient, csrf_sesj
     tekst = tekst_strony(odp)
     assert "DRA i RCA płatnika za 2026-12 nie jest wymagana" in tekst
     assert "brak osób zgłoszonych" in tekst
-    assert 'action="/dra-rca-platnika/plik"' not in odp.text
+    assert not re.search(r'action="/dra-rca-platnika/plik(?:\?[^"]*)?"', odp.text)
 
     odmowa = _post(klient, csrf_sesji, "/dra-rca-platnika/plik", okres=OKRES)
     assert odmowa.status_code == 409
