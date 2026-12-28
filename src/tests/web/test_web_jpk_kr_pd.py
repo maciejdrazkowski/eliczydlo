@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
@@ -28,6 +29,8 @@ from tests.web.pomocnicze import zaloguj
 
 TOKEN = "tokenTestowyJpkKrPd01"
 SPOLKA = pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+# Adres formularza może nieść `?okres=`, więc test przyjmuje adres z okresem i bez; cudzysłów zamyka dopasowanie.
+_FORMULARZ_ZAKRESU = re.compile(r'action="/jpk-kr-pd/potwierdz-zakres(\?[^"]*)?"')
 
 
 def _kontekst(ustawienia):
@@ -107,7 +110,7 @@ def test_strona_ma_formularz_potwierdzenia_zakresu(klient, csrf_sesji, ustawieni
     okres_id = _okres(ustawienia, baza_ksiegowa, zamknij=True)
     odp = klient.get(f"/jpk-kr-pd?okres_id={okres_id}")
     assert odp.status_code == 200
-    assert 'action="/jpk-kr-pd/potwierdz-zakres"' in odp.text
+    assert _FORMULARZ_ZAKRESU.search(odp.text) is not None
     assert 'name="zakresy" value="zalacznik_3"' in odp.text
     # Etykieta mówi wprost, co się potwierdza, jak okno, a nie surowy kod zakresu.
     assert "Potwierdzam, że spółka NIE jest jednostką z Załącznika nr 3" in odp.text
@@ -142,7 +145,7 @@ def test_potwierdzenie_zakresu_zostawia_wpis_w_dzienniku(
     okres_id = _okres(ustawienia, baza_ksiegowa, zamknij=True)
     # Spółka potwierdza zakres formularzem na stronie: najpierw strona musi go pokazać, dopiero potem wysyłka.
     strona = klient.get(f"/jpk-kr-pd?okres_id={okres_id}")
-    assert 'action="/jpk-kr-pd/potwierdz-zakres"' in strona.text
+    assert _FORMULARZ_ZAKRESU.search(strona.text) is not None
     assert 'name="zakresy" value="zalacznik_3"' in strona.text
     zapytanie = "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ? AND encja = ? AND encja_id = ?"
     przed = liczba(baza_ksiegowa, zapytanie, "jpk.kr_pd.potwierdz_zakres", "jpk_kr_pd_zakres", okres_id)
