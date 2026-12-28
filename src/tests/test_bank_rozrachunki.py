@@ -356,10 +356,10 @@ def test_termin_z_kolumny_faktury_nie_czyta_xml(conn, monkeypatch):
     from eliczydlo.faktury import odtworz as faktury_odtworz
 
     z_kolumna = _dodaj_fakture_sprzedazy(
-        conn, numer="FV/2026/T1", data="2026-09-01", pozycje=(("23", "1000.00", "230.00"),)
+        conn, numer="FV/2026/91", data="2026-09-01", pozycje=(("23", "1000.00", "230.00"),)
     )
     conn.execute("UPDATE faktura_sprzedazy SET termin_platnosci = '2026-12-01' WHERE id = ?", (z_kolumna,))
-    _dodaj_fakture_sprzedazy(conn, numer="FV/2026/T2", data="2026-09-02", pozycje=(("23", "500.00", "115.00"),))
+    _dodaj_fakture_sprzedazy(conn, numer="FV/2026/92", data="2026-09-02", pozycje=(("23", "500.00", "115.00"),))
     conn.commit()
 
     wywolania: list[int] = []
@@ -373,7 +373,7 @@ def test_termin_z_kolumny_faktury_nie_czyta_xml(conn, monkeypatch):
     raport = rozrachunki.zbuduj_raport(conn, date(2026, 9, 30))
 
     assert len(wywolania) == 1
-    assert {f.numer: f.termin_platnosci for f in raport.nieoplacone_faktury}["FV/2026/T1"] == date(2026, 12, 1)
+    assert {f.numer: f.termin_platnosci for f in raport.nieoplacone_faktury}["FV/2026/91"] == date(2026, 12, 1)
 
 
 def test_reczna_zaplata_kasowa_pomniejsza_naleznosc_raz(conn):
