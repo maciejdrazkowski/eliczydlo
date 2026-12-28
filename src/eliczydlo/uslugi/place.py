@@ -7805,7 +7805,7 @@ def zaplac_skladki_platnika(
             plik=plik,
             dekret_id=dekret_id,
         )
-        odwrocenie_id, uwaga_nkup = _odwroc_nkup_po_wplacie(
+        odwrocenie_id, dzien_odwrocenia, uwaga_nkup = _odwroc_nkup_po_wplacie(
             cfg, conn, kontekst=kontekst, okres=okres, data=data, kwota=kwota
         )
         zdjecie_nkup = _zdejmij_nkup_zaplaconego_w_terminie(cfg, conn, okres=okres, data=data)
@@ -7814,9 +7814,9 @@ def zaplac_skladki_platnika(
         if odwrocenie_id is None and uwaga_nkup is None and zdjecie_nkup is None:
             nieliczalne = _ekwiwalent_blokuje_dra(cfg, conn, okres, data)
     komunikat = f"Wpłata {kwota} zł za DRA {okres} zapisana."
-    if odwrocenie_id is not None:
+    if odwrocenie_id is not None and dzien_odwrocenia is not None:
         komunikat += (
-            f" Nkup za DRA {okres} odwrócony w dniu wpłaty {data:%d.%m.%Y} "
+            f" Nkup za DRA {okres} odwrócony w dniu wpłaty {dzien_odwrocenia:%d.%m.%Y} "
             f"({PODSTAWA_ODWROCENIA_NKUP})."
         )
     if zdjecie_nkup is not None:
@@ -7881,33 +7881,38 @@ def _odwroc_nkup_po_wplacie(
     okres: str,
     data: date,
     kwota: Decimal,
-) -> tuple[int | None, str | None]:
-    """Odwraca nkup DRA `okres` w dniu wpłaty, która domyka należne wpłacone po terminie.
+) -> tuple[int | None, date | None, str | None]:
+    """Odwraca nkup DRA `okres`, gdy wpłaty domknęły należne po terminie. Datą odwrócenia jest dzień domknięcia
+    (`_dzien_domkniecia`), a nie dzień tej wpłaty: wpłaty można wpisać w innej kolejności niż daty.
     Wpłata jest już w `wplata` (ta sama transakcja), więc suma wpłat zawiera `kwota`.
-    Zwraca `(id odwrócenia albo None, zdanie o nkup, którego nie da się sprawdzić, albo None)`.
-    Kolejność sprawdzeń jak w `_zdejmij_nkup_zaplaconego_w_terminie`: termin, nkup, należne, suma."""
+    Zwraca `(id odwrócenia albo None, dzień odwrócenia albo None, zdanie o nkup, którego nie da się sprawdzić, albo None)`.
+    Kolejność sprawdzeń jak w `_zdejmij_nkup_zaplaconego_w_terminie`: nkup, należne, suma, termin."""
     termin = uslugi_zus.termin_dra(cfg, okres)
-    if data <= termin:
-        return None, None
     nkup = _nkup_dra_nieodwrocony(conn, okres)
     if nkup is None:
-        return None, None
+        return None, None, None
     roznica_id, _ = nkup
     try:
         nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, data)
     except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
-        return None, (
+        if data <= termin:
+            return None, None, None
+        return None, None, (
             f"Nkup nr {roznica_id} za DRA {okres} nie został sprawdzony wobec tej wpłaty po terminie, "
             f"bo nie da się policzyć należnych: {blad} Jeśli wpłaty pokrywają całość, odwróć go ręcznie w dniu wpłaty "
             f"{data:%d.%m.%Y}."
         )
     zaplacono = sum((w for w, _, _ in _wplaty_skladek(conn, okres)), Decimal("0"))
     if not ((zaplacono - kwota) < nalezne <= zaplacono):
-        return None, None
+        return None, None, None
     listy = _listy_dra(conn, okres)
     if not listy:
-        return None, None
-    return _zapisz_odwrocenie_nkup(conn, kontekst=kontekst, okres=okres, data=data, listy=listy), None
+        return None, None, None
+    dzien = _dzien_domkniecia(_wplaty_skladek(conn, okres), nalezne)
+    if dzien is None or dzien <= termin:
+        return None, None, None
+    odwrocenie_id = _zapisz_odwrocenie_nkup(conn, kontekst=kontekst, okres=okres, data=dzien, listy=listy)
+    return odwrocenie_id, dzien, None
 
 
 def _nkup_dra_nieodwrocony(conn: sqlite3.Connection, okres: str) -> tuple[int, int] | None:
@@ -8055,6 +8060,17 @@ def _zapisz_odwrocenie_nkup(
     return odwrocenie_id
 
 
+def _dzien_domkniecia(wplaty: list[tuple[Decimal, date, int | None]], nalezne: Decimal) -> date | None:
+    """Pierwsza data, przy której suma wpłat posortowanych po dacie domyka `nalezne`; `None`, gdy cała suma go nie domyka.
+    Kolejność wpisywania wpłat nie ma znaczenia: liczy się dzień, w którym składki się domknęły."""
+    suma = Decimal("0")
+    for kwota, data, _ in sorted(wplaty, key=lambda w: w[1]):
+        suma += kwota
+        if suma >= nalezne:
+            return data
+    return None
+
+
 def _odwroc_nkup_w_dniu_domkniecia(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres: str, nalezne: Decimal
 ) -> int | None:
@@ -8062,13 +8078,7 @@ def _odwroc_nkup_w_dniu_domkniecia(
     transakcji co nkup (art. 15 ust. 4h i art. 16 ust. 1 pkt 57a CIT). Gdy składki jeszcze się nie domknęły, odwraca je
     dopiero wpłata (`_odwroc_nkup_po_wplacie`). Wpłaty w terminie nie dają odwrócenia."""
     termin = uslugi_zus.termin_dra(cfg, okres)
-    dzien: date | None = None
-    suma = Decimal("0")
-    for kwota, data, _ in sorted(_wplaty_skladek(conn, okres), key=lambda w: w[1]):
-        suma += kwota
-        if suma >= nalezne:
-            dzien = data
-            break
+    dzien = _dzien_domkniecia(_wplaty_skladek(conn, okres), nalezne)
     if dzien is None or dzien <= termin:
         return None
     return _zapisz_odwrocenie_nkup(
@@ -8249,6 +8259,7 @@ def _zaplac_skladki_jdg_z_listami(
                     "opłacone w terminie). Ujęcie w KPiR to decyzja właściciela"
                 ),
             )
+        data_zdarzenia = data
         wpisy = _skladki_do_kpir(conn, listy, data.strftime("%Y-%m"), w_terminie=True)
         opis = f"Składki płatnika (DRA {okres}, wpłata {data:%d.%m.%Y})"
     else:
@@ -8269,7 +8280,9 @@ def _zaplac_skladki_jdg_z_listami(
                     "o PIT). Ujęcie w KPiR to decyzja właściciela"
                 ),
             )
-        if zaplacono < nalezne:
+        # Kol. 15 idzie w miesiącu i z datą dnia domknięcia, nie dnia tej wpłaty: wpłaty mogą być wpisane w innej kolejności.
+        dzien = _dzien_domkniecia(wplaty + [(kwota, data, None)], nalezne)
+        if dzien is None:
             return _zapisz_wplate_bez_wpisu(
                 cfg,
                 conn,
@@ -8286,8 +8299,9 @@ def _zaplac_skladki_jdg_z_listami(
                     "drugie w zw. z art. 23 ust. 1 pkt 55a ustawy o PIT)"
                 ),
             )
-        wpisy = _skladki_do_kpir(conn, listy, data.strftime("%Y-%m"), w_terminie=False)
-        opis = f"Składki płatnika (DRA {okres}, wpłata po terminie {data:%d.%m.%Y})"
+        data_zdarzenia = dzien
+        wpisy = _skladki_do_kpir(conn, listy, dzien.strftime("%Y-%m"), w_terminie=False)
+        opis = f"Składki płatnika (DRA {okres}, wpłata po terminie {dzien:%d.%m.%Y})"
 
     zamkniete = [m for m in wpisy if zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, m)]
     kwoty_wpisow = ", ".join(f"{m}: {formatuj_kwote(k)} zł" for m, k in wpisy.items())
@@ -8308,14 +8322,14 @@ def _zaplac_skladki_jdg_z_listami(
 
     kpir_id: int | None = None
     with operacja(conn, kontekst), transakcja(conn):
-        wymagaj_przed_zakonczeniem(cfg, conn, data)
+        wymagaj_przed_zakonczeniem(cfg, conn, data_zdarzenia)
         # Wpłata wskazuje ostatni z wpisów: wpłaty z kol. 15 się nie usuwa, więc jedno wiązanie wystarcza.
         for miesiac_wpisu, kol15 in wpisy.items():
             kpir_id = kpir_model.zaksieguj_skladki_platnika_listy(
                 conn,
                 rok=int(miesiac_wpisu[:4]),
                 miesiac=miesiac_wpisu,
-                data_zdarzenia=data,
+                data_zdarzenia=data_zdarzenia,
                 numer_dowodu=f"DRA {okres}",
                 opis=opis,
                 kol15=kol15,
