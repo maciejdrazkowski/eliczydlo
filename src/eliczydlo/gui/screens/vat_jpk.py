@@ -49,6 +49,7 @@ lokalne, nieznane bramce nic o nich nie ubywa."""
 from __future__ import annotations
 
 import hashlib
+from datetime import date
 from pathlib import Path
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelIndex, Qt
@@ -79,11 +80,13 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki.maly_podatnik import KursMalego
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_jpk import PodgladJPKDialog, PotwierdzenieWysylkiJPKDialog
 from eliczydlo.gui.dialogi_korekty_vat import PanelKorektVat
 from eliczydlo.gui.dialogi_vat_spolki import PanelKartotekiVatSpolki
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
+from eliczydlo.gui.uklady import RzadZawijany
 from eliczydlo.gui.powloka import naglowek_ekranu, zastosuj_wyglad_tabeli
 from eliczydlo.gui.stan_aplikacji import StanAplikacji, dolna_granica_roku
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -105,6 +108,7 @@ from eliczydlo.uslugi.jpk import (
 )
 from eliczydlo.uslugi.korekty_vat import OPCJE_ZWROTU
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
+from eliczydlo.uslugi.maly_podatnik import zdanie_kursu
 
 _POL_STATUS_VAT = "vat_jpk_status_vat"
 _POL_REJESTRY = "vat_jpk_rejestry"
@@ -127,6 +131,10 @@ _POL_PODGLAD_ZAPISU = "vat_jpk_podglad_zapisu"
 _POL_PODGLAD_UPO = "vat_jpk_podglad_upo"
 _POL_PODGLAD_UPO_PLIK = "vat_jpk_podglad_upo_plik"
 _POL_PROG_KOREKTY = "vat_jpk_prog_uzasadnienia_korekty"
+_POL_KURS = "vat_jpk_kurs_malego"
+_POL_KURS_ODCZYT = "vat_jpk_kurs_odczyt"
+_POL_ZEROWA = "vat_jpk_zerowa_sprzedaz"
+_POL_ZEROWA_COFNIJ = "vat_jpk_zerowa_sprzedaz_cofnij"
 
 _NAGLOWKI_SPRZEDAZ = ("Lp", "Kontrahent", "NIP", "Dokument", "Data", "Nr KSeF", "Kwoty wg stawek")
 _NAGLOWKI_ZAKUP = ("Lp", "Dostawca", "NIP", "Dokument", "Data zakupu", "Nr KSeF", "Kwoty wg stawek")
@@ -636,6 +644,34 @@ class EkranVatJpk(QWidget):
         uklad_zakupow.addLayout(pasek_zakupow)
         uklad.addWidget(self._grupa_zakupow)
 
+        # --- kurs euro małego podatnika i zerowa sprzedaż VAT ---
+        # Potwierdzenie i odczyt kursu oraz zerowa sprzedaż są dla każdej formy: JPK_V7K i limit małego podatnika
+        # wymagają ich także od spółki. Te same funkcje co CLI `maly-podatnik` i strona.
+        self._rok_odczytu: int | None = None
+        self._rok_zerowej: int = 0
+        self._przycisk_kurs = QPushButton("Kurs euro małego podatnika…")
+        self._przycisk_kurs_odczyt = QPushButton("Pokaż kurs euro…")
+        self._przycisk_zerowa = QPushButton("Zerowa sprzedaż VAT za rok…")
+        self._przycisk_zerowa_cofnij = QPushButton("Cofnij zerową sprzedaż VAT…")
+        self._przyciski_kursu_i_zerowej = (
+            self._przycisk_kurs,
+            self._przycisk_kurs_odczyt,
+            self._przycisk_zerowa,
+            self._przycisk_zerowa_cofnij,
+        )
+        self._przycisk_kurs.clicked.connect(self._potwierdz_kurs)
+        self._przycisk_kurs_odczyt.clicked.connect(self._pokaz_kurs)
+        self._przycisk_zerowa.clicked.connect(self._potwierdz_zerowa_sprzedaz)
+        self._przycisk_zerowa_cofnij.clicked.connect(self._cofnij_zerowa_sprzedaz)
+        pasek_kursu = RzadZawijany()
+        for przycisk in self._przyciski_kursu_i_zerowej:
+            pasek_kursu.addWidget(przycisk)
+        pasek_kursu.addStretch()
+        grupa_kursu = QGroupBox("Kurs euro i zerowa sprzedaż (limit małego podatnika i JPK_V7K)")
+        uklad_grupy_kursu = QVBoxLayout(grupa_kursu)
+        uklad_grupy_kursu.addLayout(pasek_kursu)
+        uklad.addWidget(grupa_kursu)
+
         # --- JPK_PKPiR za rok ---
 
         self._selektor_rok_pkpir = QSpinBox()
@@ -728,6 +764,8 @@ class EkranVatJpk(QWidget):
         router.zarejestruj(_POL_GENERUJ_PKPIR, self._blad)
         router.zarejestruj(_POL_GENERUJ_ST, self._blad)
         router.zarejestruj(_POL_EKSPORT_REJESTRU, self._blad)
+        for id_kursu in (_POL_KURS, _POL_KURS_ODCZYT, _POL_ZEROWA, _POL_ZEROWA_COFNIJ):
+            router.zarejestruj(id_kursu, self._blad_kursu_i_zerowej)
 
         # Dopiero TERAZ, po podłączeniu `wynik_gotowy`/routera błędów —
         # zlecenie wysłane wcześniej (jak przy pierwszym podejściu do
@@ -1275,6 +1313,9 @@ class EkranVatJpk(QWidget):
         # `_ustaw_przyciski_generowania` (bo ta włącza wszystkie), a
         # `_przelicz_etykieta_status` składa etykietę z pól, nie tekstów.
         self._ustaw_przyciski_generowania()
+        # Kurs i zerowa sprzedaż są od firmy, nie od metody: zaległa odpowiedź z poprzedniej firmy jest odrzucana,
+        # więc przyciski wrócić muszą tutaj, a nie w `_ustaw_przyciski_generowania`, które woła się też w trakcie zlecenia.
+        self._ustaw_zajetosc_kursu(False)
         self._status_vat = None
         self._dodatek_metody = ""
         self._okres_stanu = None
@@ -1464,6 +1505,33 @@ class EkranVatJpk(QWidget):
                 zdanie = f"Nadwyżka za {okres} była {wynik} zł i została zmieniona na {kwota} zł."
             self._pole_nadwyzki.clear()
             QMessageBox.information(self, "Zapisano", f"{zdanie} Wygeneruj JPK za ten okres ponownie.")
+        elif id_polecenia == _POL_ZEROWA:
+            self._ustaw_zajetosc_kursu(False)
+            QMessageBox.information(
+                self,
+                "Zerowa sprzedaż VAT",
+                f"Zerowa sprzedaż VAT za {self._rok_zerowej} r. zapisana. Rozliczenie kwartalne liczy ją jako zero.",
+            )
+        elif id_polecenia == _POL_ZEROWA_COFNIJ:
+            self._ustaw_zajetosc_kursu(False)
+            QMessageBox.information(
+                self,
+                "Zerowa sprzedaż VAT",
+                f"Potwierdzenie zerowej sprzedaży za {self._rok_zerowej} r. cofnięte.",
+            )
+        elif id_polecenia == _POL_KURS:
+            self._ustaw_zajetosc_kursu(False)
+            assert isinstance(wynik, KursMalego)
+            QMessageBox.information(
+                self,
+                "Kurs euro",
+                f"Potwierdzono kurs euro na {wynik.rok} r.: {wynik.kurs} zł "
+                f"(tabela {wynik.tabela}, dzień kursu {wynik.dzien_kursu.isoformat()}).",
+            )
+        elif id_polecenia == _POL_KURS_ODCZYT:
+            self._ustaw_zajetosc_kursu(False)
+            assert self._rok_odczytu is not None and (wynik is None or isinstance(wynik, KursMalego))
+            QMessageBox.information(self, "Kurs euro", zdanie_kursu(wynik, self._rok_odczytu))
         elif id_polecenia == _POL_ZAMKNIJ_PROBE:
             self._przycisk_zamknij_probe.setEnabled(True)
             self._wyczysc_stan_wysylki()
@@ -1580,6 +1648,80 @@ class EkranVatJpk(QWidget):
             f"P_38 (należny): {formatuj_kwote(dane.p_38_podatek_nalezny)} zł — "
             f"{zalezne}"
         )
+
+    def _potwierdz_kurs(self) -> None:
+        # Kurs NBP wpisuje człowiek na żądanie; ta sama funkcja co `maly-podatnik kurs zapisz` i strona.
+        rok, zatwierdzono = QInputDialog.getInt(
+            self, "Kurs euro małego podatnika", "Rok podatkowy:", date.today().year, 2000, 2100
+        )
+        if not zatwierdzono:
+            return
+        self._ustaw_zajetosc_kursu(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_KURS,
+            polecenia.potwierdz_kurs_malego_podatnika,
+            opis=f"Kurs euro dla małego podatnika na {rok}.",
+            rok=rok,
+        )
+
+
+    def _pokaz_kurs(self) -> None:
+        # Odczyt zapisanego kursu: czysty odczyt bez sieci, ta sama funkcja co CLI `maly-podatnik` i strona.
+        rok, zatwierdzono = QInputDialog.getInt(
+            self, "Kurs euro małego podatnika", "Rok podatkowy:", date.today().year, 2000, 2100
+        )
+        if not zatwierdzono:
+            return
+        self._rok_odczytu = rok
+        self._ustaw_zajetosc_kursu(True)
+        self._kontekst.wyslij(self._watek, _POL_KURS_ODCZYT, polecenia.kurs_malego_podatnika, rok=rok)
+
+
+    def _potwierdz_zerowa_sprzedaz(self) -> None:
+        # Zerowa sprzedaż wpisuje człowiek; ta sama funkcja co `maly-podatnik zerowa-sprzedaz potwierdz` i strona.
+        rok, zatwierdzono = QInputDialog.getInt(
+            self, "Zerowa sprzedaż VAT", "Rok, za który sprzedaż była zerowa:", date.today().year - 1, 2000, 2100
+        )
+        if not zatwierdzono:
+            return
+        self._rok_zerowej = rok
+        self._ustaw_zajetosc_kursu(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZEROWA,
+            polecenia.potwierdz_zerowa_sprzedaz_vat,
+            opis=f"Zerowa sprzedaż VAT za {rok} r.",
+            rok=rok,
+        )
+
+
+    def _cofnij_zerowa_sprzedaz(self) -> None:
+        # Cofnięcie tej samej funkcją co `maly-podatnik zerowa-sprzedaz cofnij` i strona.
+        rok, zatwierdzono = QInputDialog.getInt(
+            self, "Zerowa sprzedaż VAT", "Rok, którego potwierdzenie cofasz:", date.today().year - 1, 2000, 2100
+        )
+        if not zatwierdzono:
+            return
+        self._rok_zerowej = rok
+        self._ustaw_zajetosc_kursu(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZEROWA_COFNIJ,
+            polecenia.cofnij_zerowa_sprzedaz_vat,
+            opis=f"Cofnięcie zerowej sprzedaży VAT za {rok} r.",
+            rok=rok,
+        )
+
+    def _ustaw_zajetosc_kursu(self, zajety: bool) -> None:
+        for przycisk in self._przyciski_kursu_i_zerowej:
+            przycisk.setEnabled(not zajety)
+
+    def _blad_kursu_i_zerowej(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._ustaw_zajetosc_kursu(False)
+        pokaz_blad_domenowy(self, wyjatek)
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         #: `_wynik_gotowy`
