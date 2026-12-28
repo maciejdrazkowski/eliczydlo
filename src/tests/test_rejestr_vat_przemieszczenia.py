@@ -364,6 +364,25 @@ def test_wylaczenie_pkt_8_ponad_24_miesiace_to_odmowa(cfg_i_baza, monkeypatch):
     assert _liczba(conn, "rejestr_vat_przemieszczenie") == 1
 
 
+def test_skrzynka_pokazuje_wylaczenie_pkt_8_po_terminie_24_miesiecy(cfg_i_baza):
+    """Wyjazd 2.05.2026 (pkt 8): termin 24 miesięcy to 2.05.2028. Skrzynka liczona 1.06.2028 (zegar z fixture) ma pozycję
+    po terminie z drogą ustania albo powrotu. Ręcznie: od 2.05.2026 do 1.06.2028 mija 25 miesięcy, więc termin 24
+    miesięcy już minął."""
+    cfg, conn = cfg_i_baza
+    _wylaczenie(cfg, conn, data="2026-05-02", punkt="8", wartosc="3000,00")
+
+    wynik = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2028, 6, 1))
+
+    pozycje = [p for p in wynik.pozycje if p.identyfikator.startswith("wylaczenie-pkt-8:")]
+    assert len(pozycje) == 1
+    pozycja = pozycje[0]
+    assert pozycja.kategoria == "Do decyzji"
+    assert pozycja.termin == date(2028, 5, 2)
+    assert "do 2028-05-02" in pozycja.zdanie
+    assert "rejestr-vat wylaczenie ustanie" in pozycja.naprawa
+    assert "rejestr-vat wylaczenie powrot" in pozycja.naprawa
+
+
 def test_wylaczenie_z_punktem_innym_niz_6_7_8_idzie_fakturą(cfg_i_baza):
     cfg, conn = cfg_i_baza
     with pytest.raises(NieprawidloweDaneError, match="pkt 1"):
