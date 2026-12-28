@@ -99,8 +99,10 @@ def test_wszyscy_zwraca_posortowane_po_nip(conn: sqlite3.Connection):
     kontrahenci_cache.zapisz(
         conn, nip="2000000000", nazwa="Druga Firma", adres="ul. Druga 2", status_vat="Czynny"
     )
-    kontrahenci_cache.zapisz(
-        conn, nip="1000000000", nazwa="Pierwsza Firma", adres="ul. Pierwsza 1", status_vat="Zwolniony"
+    kontrahenci_cache.zapisz(conn, nip="1000000000", nazwa="Pierwsza Firma", adres="ul. Pierwsza 1")
+    # Status listy idzie z historii sprawdzeń (Y05-26), a nie z ręcznego zapisu karty: zmieniono źródło danych testu.
+    kontrahenci_cache.zapisz_status_na_dzien(
+        conn, nip="1000000000", dzien=date(2026, 8, 1), status_vat="Zwolniony", request_id="R-PIERWSZA"
     )
 
     wszyscy = kontrahenci_cache.wszyscy(conn)
@@ -109,6 +111,7 @@ def test_wszyscy_zwraca_posortowane_po_nip(conn: sqlite3.Connection):
     assert [w.nip for w in wszyscy] == ["1000000000", "2000000000"]
     assert wszyscy[0].nazwa == "Pierwsza Firma"
     assert wszyscy[0].status_vat == "Zwolniony"
+    assert wszyscy[0].data_statusu == "2026-08-01"
 
 
 def test_wszyscy_data_statusu_z_historii_a_nie_z_recznego_zapisu(conn: sqlite3.Connection):
