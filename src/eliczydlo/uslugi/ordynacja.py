@@ -52,6 +52,22 @@ def _data(tekst: str, nazwa_pola: str) -> date:
     return wynik
 
 
+def dzisiaj() -> date:
+    """Dzień dzisiejszy dla zapisów korespondencji: data z przyszłości to odmowa, bo pismo nie mogło jeszcze wpłynąć.
+    Testy zamrażają tę funkcję, a nie przesuwają daty wpisów."""
+    return date.today()
+
+
+def _nie_z_przyszlosci(data: date, nazwa_pola: str) -> None:
+    dzis = dzisiaj()
+    if data > dzis:
+        raise NieprawidloweDaneError(
+            f"{nazwa_pola} {data:%d.%m.%Y} jest po dniu dzisiejszym ({dzis:%d.%m.%Y}). Program nie wpisuje dat z "
+            "przyszłości. Popraw datę na dzień, który już nastąpił.",
+            kod="ordynacja.data_z_przyszlosci",
+        )
+
+
 def _data_opcjonalna(tekst: str | None, nazwa_pola: str) -> date | None:
     if tekst is None or not str(tekst).strip():
         return None
@@ -669,6 +685,9 @@ def zapisz_pismo_organu(
     odpowiedz_wartosc: int | None = None
     if kierunek == "od_organu":
         # Termin liczy się przed zapisem: odmowa przychodzi zanim cokolwiek trafi do bazy.
+        _nie_z_przyszlosci(zdarzenie, "Data zdarzenia")
+        if odebranie is not None:
+            _nie_z_przyszlosci(odebranie, "Data odebrania")
         _sprawdz_pismo_od_organu(
             sposob=sposob, zdarzenie=zdarzenie, odebranie=odebranie, dowod=dowod,
             termin_rodzaj=termin_rodzaj, termin_liczba=termin_liczba, odpowiedz_na=odpowiedz_na,
@@ -759,6 +778,7 @@ def zapisz_odbior_pisma(conn: sqlite3.Connection, kontekst: Kontekst, *, wpis_id
                 f"Pismo nr {wpis_id} ma już datę odebrania {odebrane_s}.", kod="ordynacja.odbior_juz_jest"
             )
         odebranie = _data(data_odebrania, "Data odebrania")
+        _nie_z_przyszlosci(odebranie, "Data odebrania")
         assert zdarzenie_s is not None  # NOT NULL w migracji 0242
         if odebranie < date.fromisoformat(zdarzenie_s):
             raise NieprawidloweDaneError(
@@ -1059,6 +1079,7 @@ def zapisz_przekazanie_mdr(
                 f"Informacja nr {wpis_id} ma już datę przekazania {przekazano_s}.", kod="ordynacja.mdr_juz_przekazana"
             )
         przekazanie = _data(data_przekazania, "Data przekazania")
+        _nie_z_przyszlosci(przekazanie, "Data przekazania")
         if rodzaj_s == "schemat":
             # CHECK w migracji 0242: schemat ma zawsze datę zdarzenia.
             assert zdarzenie_s is not None
