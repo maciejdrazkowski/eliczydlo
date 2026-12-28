@@ -111,13 +111,18 @@ def suma(
     parametry: Mapping[str, str],
     wczesniej: Mapping[str, Wynik],
 ) -> Wynik:
+    """Suma składników. Dopisek sumy niesie dopiski składników bez powtórek; „najwyżej” idzie pierwsze, bo stoi przed kwotą."""
     razem = Decimal("0")
+    dopiski: list[str] = []
     for nazwa in parametry["skladniki"].split(","):
         skladnik = wczesniej[nazwa]
         if skladnik.kwota is None:
             return Wynik(None, None, None, skladnik.powod, dopisek=skladnik.dopisek)
         razem += skladnik.kwota
-    return Wynik(razem, None, None, "")
+        if skladnik.dopisek and skladnik.dopisek not in dopiski:
+            dopiski.append(skladnik.dopisek)
+    dopiski.sort(key=lambda dopisek: dopisek != _DOPISEK_PRZED_KWOTA)
+    return Wynik(razem, None, None, "", dopisek="; ".join(dopiski))
 
 
 def licznik_jpk(
@@ -189,10 +194,13 @@ _POWOD_SANKCJI_JDG = (
     "Osobie fizycznej, która za ten sam czyn odpowiada z kodeksu karnego skarbowego, urząd nie ustala "
     "dodatkowego zobowiązania VAT. Możliwe są odsetki 150% i grzywna."
 )
-_POWOD_PODWYZSZONEJ_NIESPELNIONE = "Warunki podwyższonej stawki nie są spełnione."
 _DOPISEK_SPOLKA_PODWYZSZONA = (
     "Odsetek 150% nie stosuje się, gdy urząd ustala dodatkowe zobowiązanie VAT."
 )
+
+
+#: Przypadki z progiem 25 % i pięciokrotnością od należności (wspólna lista z rejestrem reguł).
+_PRZYPADKI_Z_PROGIEM = rejestr_regul.PRZYPADKI_Z_PROGIEM_ART_56B
 
 
 def _wielotranszowa(trafienie: Trafienie) -> bool:
@@ -393,8 +401,9 @@ def podwyzszona_stawka(
 ) -> Wynik:
     """Odsetki z mnożnikiem 1,5 (art. 56b Ordynacji) dla czynnego VAT. Parametr `przypadek` z karty mówi, który ustęp:
     przy `korekta` (pkt 2) próg 25 % i pięciokrotność minimalnego wynagrodzenia z dnia po terminie muszą być spełnione
-    naraz, więc należność z odpowiedzi jest potrzebna; przy `ujawnione_przez_organ` (pkt 1) i `niezlozona_deklaracja`
-    (pkt 3) progu nie ma i należność nie jest potrzebna.
+    naraz. Przy `ujawnione_przez_organ` (pkt 1) ten sam rachunek progu, ale czytanie przepisu daje dwa wyniki, więc
+    poniżej progu program nie podaje kwoty 150 % i opisuje spór. Przy `niezlozona_deklaracja` (pkt 3) progu nie ma.
+    Należność z odpowiedzi jest potrzebna przy `korekta` i `ujawnione_przez_organ`.
 
     Dla spółki dopisek mówi, że 150 % się nie stosuje, gdy urząd ustala dodatkowe zobowiązanie VAT (art. 56ba Ordynacji)."""
     powod = _powod_odsetek(trafienie)
@@ -412,8 +421,8 @@ def podwyzszona_stawka(
     przypadek = parametry.get("przypadek", "")
     if przypadek not in rejestr_regul.PRZYPADKI_ART_56B:
         return _nieznane("Nie wiadomo, który przypadek z art. 56b Ordynacji dotyczy tej sprawy.")
-    if przypadek == "korekta":
-        odmowa = _odmowa_progow_korekty(trafienie.kwota, odpowiedzi, parametry, termin)
+    if przypadek in _PRZYPADKI_Z_PROGIEM:
+        odmowa = _progi_art_56b(trafienie.kwota, odpowiedzi, parametry, termin, przypadek, wczesniej)
         if odmowa is not None:
             return odmowa
     mnoznik = rejestr_regul.ODSETKI_PODWYZSZONE_ULAMEK
@@ -429,15 +438,17 @@ def podwyzszona_stawka(
     return wynik
 
 
-def _odmowa_progow_korekty(
+def _progi_art_56b(
     kwota: Decimal,
     odpowiedzi: Mapping[str, str],
     parametry: Mapping[str, str],
     termin: date,
+    przypadek: str,
+    wczesniej: Mapping[str, Wynik],
 ) -> Wynik | None:
-    """Przy korekcie (art. 56b pkt 2) sprawdza oba progi. Zwraca odmowę albo `None`, gdy oba są spełnione.
-
-    `kwota` to kwota sprawy, którą wołający sprawdził jako znaną (brak kwoty kończy się wcześniej, nie tutaj)."""
+    """Sprawdza oba progi art. 56b pkt 2: zaniżenie ponad 25 % należnej i ponad pięciokrotność minimalnego wynagrodzenia
+    z dnia po terminie. Zwraca wynik nieznany, a gdy oba progi są spełnione, `None`. `kwota` to kwota sprawy, którą
+    wołający sprawdził jako znaną (brak kwoty kończy się wcześniej, nie tutaj)."""
     naleznosc_tekst = odpowiedzi.get(parametry["naleznosc_z"], "")
     if not naleznosc_tekst:
         return _nieznane("Podaj należność, wtedy sprawdzimy warunki podwyższonej stawki.")
@@ -453,7 +464,40 @@ def _odmowa_progow_korekty(
     warunki = podatki_kary.warunki_podwyzszonej(kwota, naleznosc, dzien_progu)
     if warunki.procent_ok and warunki.prog_ok:
         return None
-    return _nieznane(_powod_warunkow(warunki, dzien_progu))
+    if przypadek == "korekta":
+        return _nieznane(_powod_warunkow(warunki, dzien_progu))
+    return _nieznane(_powod_sporu_ujawnione(warunki, dzien_progu, _odsetki_podstawowe(parametry, wczesniej)))
+
+
+def _odsetki_podstawowe(parametry: Mapping[str, str], wczesniej: Mapping[str, Wynik]) -> Decimal | None:
+    """Odsetki bez mnożnika z liczenia, którego nazwę karta podaje w `odsetki_podstawowe`. Gdy karta ich nie liczy, `None`."""
+    nazwa = parametry.get("odsetki_podstawowe")
+    if nazwa is None or nazwa not in wczesniej:
+        return None
+    return wczesniej[nazwa].kwota
+
+
+def _powod_sporu_ujawnione(warunki: podatki_kary.WarunkiPodwyzszonej, dzien: date, podstawowe: Decimal | None) -> str:
+    """Odmowa przy zaniżeniu ujawnionym przez organ: dwa odczytania art. 56b, progi z liczbami i brak kwoty 150 %.
+    Gdy karta liczy odsetki podstawowe, zdanie podaje ich kwotę."""
+
+    def stan_warunku(spelniony: bool) -> str:
+        return "spełniony" if spelniony else "niespełniony"
+
+    zdania = [
+        "Nie wiadomo, czy odsetki wynoszą 150 %: przepis i komunikat MF różnie czytają próg dla zaniżenia "
+        "ujawnionego przez organ.",
+        "Według tekstu art. 56b próg 25 % i pięciokrotność stoją po pkt 2 (korekta), więc przy pkt 1 progu nie ma "
+        "i 150 % mogłoby się należeć.",
+        "Według komunikatu MF próg obowiązuje także tutaj: zaniżenie przekracza 25 % kwoty należnej "
+        f"({formatuj_kwote_z_odstepem(warunki.procent_kwota)} zł): {stan_warunku(warunki.procent_ok)}; "
+        f"pięciokrotność minimalnego wynagrodzenia z dnia {dzien:%d.%m.%Y} "
+        f"({formatuj_kwote_z_odstepem(warunki.prog_kwota)} zł): {stan_warunku(warunki.prog_ok)}.",
+        "Program nie podaje kwoty 150 %.",
+    ]
+    if podstawowe is not None:
+        zdania.append(f"Odsetki podstawowe, bez mnożnika: {formatuj_kwote_z_odstepem(podstawowe)} zł.")
+    return " ".join(zdania)
 
 
 def kara(
@@ -628,8 +672,10 @@ def napis(wynik: Wynik, *, z_powodem: bool = False) -> str:
     „kwoty program nie zna”, z powodem, gdy `z_powodem`."""
     if wynik.kwota is not None:
         kwota = f"{formatuj_kwote_z_odstepem(wynik.kwota)} zł"
-        if wynik.dopisek == _DOPISEK_PRZED_KWOTA:
-            return f"{_DOPISEK_PRZED_KWOTA} {kwota}"
+        if wynik.dopisek.startswith(_DOPISEK_PRZED_KWOTA):
+            reszta = wynik.dopisek[len(_DOPISEK_PRZED_KWOTA):].lstrip("; ")
+            tekst = f"{_DOPISEK_PRZED_KWOTA} {kwota}"
+            return f"{tekst} ({reszta})" if reszta else tekst
         if wynik.dopisek:
             return f"{kwota} ({wynik.dopisek})"
         return kwota

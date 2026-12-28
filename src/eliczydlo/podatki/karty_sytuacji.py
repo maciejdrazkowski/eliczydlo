@@ -24,7 +24,11 @@ from pathlib import Path
 from typing import Any, Literal
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
-from eliczydlo.podatki.rejestr_regul import PRZYPADKI_ART_56B
+from eliczydlo.podatki.rejestr_regul import (
+    ODSETKI_PODWYZSZONE_ULAMEK,
+    PRZYPADKI_ART_56B,
+    PRZYPADKI_Z_PROGIEM_ART_56B,
+)
 
 KATALOG_KART = Path(__file__).parent / "karty"
 
@@ -375,6 +379,13 @@ def _podstawy_karty(karta: Karta) -> tuple[PodstawaKarty, ...]:
     return karta.najpierw.podstawy + tuple(p for w in karta.wyjscia for p in w.podstawy)
 
 
+def _rodzaj_efektywny(liczenie: Liczenie) -> str:
+    """Rodzaj liczenia dla art. 56ba: `odsetki` z mnożnikiem 150 % to odsetki 150 % jak `podwyzszona_stawka`."""
+    if liczenie.rodzaj == "odsetki" and dict(liczenie.parametry).get("mnoznik") == ODSETKI_PODWYZSZONE_ULAMEK:
+        return "podwyzszona_stawka"
+    return liczenie.rodzaj
+
+
 def _skladniki_sum(karta: Karta) -> dict[str, tuple[str, ...]]:
     """Nazwy składników każdej sumy karty (parametr `skladniki`, rozdzielony przecinkami)."""
     return {
@@ -435,11 +446,11 @@ def bledy_karty(karta: Karta, *, fakty: frozenset[str], rodzaje_liczen: frozense
             if warunek.ocenia == "czlowiek" and not any(p.fakt == warunek.fakt for p in karta.pytania):
                 zglos(miejsce, f"warunek człowieka bez pytania o fakt {warunek.fakt}")
 
-    for liczenie in karta.liczenia:
+    for i, liczenie in enumerate(karta.liczenia):
         if liczenie.rodzaj not in rodzaje_liczen:
             zglos(f"pole liczenia {liczenie.nazwa}", f"nieznany rodzaj liczenia {liczenie.rodzaj}")
         if liczenie.rodzaj == "podwyzszona_stawka":
-            # Który ustęp art. 56b: od tego zależy, czy jest próg i czy trzeba znać należność.
+            # Który ustęp art. 56b: od tego zależy próg i to, czy trzeba znać należność.
             parametry = dict(liczenie.parametry)
             przypadek = parametry.get("przypadek", "")
             if przypadek not in PRZYPADKI_ART_56B:
@@ -447,15 +458,22 @@ def bledy_karty(karta: Karta, *, fakty: frozenset[str], rodzaje_liczen: frozense
                     f"pole liczenia {liczenie.nazwa}",
                     "podwyzszona_stawka wymaga parametru przypadek: ujawnione_przez_organ, korekta albo niezlozona_deklaracja",
                 )
-            elif przypadek == "korekta" and "naleznosc_z" not in parametry:
+            elif przypadek in PRZYPADKI_Z_PROGIEM_ART_56B and "naleznosc_z" not in parametry:
                 zglos(
                     f"pole liczenia {liczenie.nazwa}",
-                    "przypadek korekta (art. 56b pkt 2) wymaga parametru naleznosc_z, bo próg liczy się od należności",
+                    f"przypadek {przypadek} wymaga parametru naleznosc_z, bo próg 25 % i pięciokrotność liczą się od należności",
+                )
+        if "odsetki_podstawowe" in dict(liczenie.parametry):
+            nazwa = dict(liczenie.parametry)["odsetki_podstawowe"]
+            if nazwa not in {wczesniejsze.nazwa for wczesniejsze in karta.liczenia[:i]}:
+                zglos(
+                    f"pole liczenia {liczenie.nazwa}",
+                    f"odsetki_podstawowe {nazwa} nie wskazuje liczenia wcześniejszego w karcie",
                 )
 
     # Art. 56ba Ordynacji: odsetki 150 % nie stosuje się, gdy ustala się dodatkowe zobowiązanie z art. 112b. Suma
     # nie może więc łączyć sankcji VAT z podwyższoną stawką, ani wprost, ani przez sumy zagnieżdżone.
-    rodzaje = {liczenie.nazwa: liczenie.rodzaj for liczenie in karta.liczenia}
+    rodzaje = {liczenie.nazwa: _rodzaj_efektywny(liczenie) for liczenie in karta.liczenia}
     skladniki = _skladniki_sum(karta)
     for liczenie in karta.liczenia:
         if liczenie.rodzaj != "suma":

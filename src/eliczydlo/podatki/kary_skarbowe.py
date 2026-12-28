@@ -79,8 +79,8 @@ def warunki_podwyzszonej(zanizenie: Decimal, kwota_nalezna: Decimal, dzien: date
     i ponad pięciokrotności minimalnego wynagrodzenia. `dzien` to dzień następujący po upływie terminu płatności;
     minimalne wynagrodzenie bierze się z roku tego dnia.
 
-    Przy pkt 1 (zaniżenie ujawnione przez organ) i pkt 3 (niezłożona deklaracja) progu nie ma, więc ta funkcja
-    dotyczy tylko przypadku `korekta`."""
+    Pkt 3 (niezłożona deklaracja) progu nie ma. Pkt 1 (zaniżenie ujawnione przez organ) liczy tym samym rachunkiem,
+    ale czytanie przepisu daje dwa wyniki; spór opisuje `wyliczenia.podwyzszona_stawka`, nie ta funkcja."""
     minimalne = rejestr_regul.wartosc(rejestr_regul.MINIMALNE_WYNAGRODZENIE, dzien)
     procent = kwota_nalezna * _PROG_ZANIZENIA_UDZIAL
     prog = minimalne * _KROTNOSC_MINIMALNEGO
