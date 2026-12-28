@@ -524,6 +524,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "wynagrodzenie_platnika_ujeto_recznie": "Ujęto wynagrodzenie płatnika ręcznie",
     "wyplata_wspolnika_usuniecie": "Usunięto wypłatę wspólnika",
     "wyposazenie_dodane": "Dodano wyposażenie",
+    "wyposazenie_zlikwidowane": "Zlikwidowano wyposażenie",
     "wyrownanie_macierzynskiego_zlozone": "Złożono wyrównanie macierzyńskiego",
     "wysylka_jpk_v7k": "Zapisano wysyłkę JPK_V7K",
     "wysylka_jpk_v7k.dopytanie": "Dopytano o wynik wysyłki JPK_V7K",

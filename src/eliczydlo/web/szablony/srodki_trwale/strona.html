@@ -258,6 +258,14 @@
     {{ pole("uwagi", "Uwagi", wymagane=False) }}
     <button type="submit">Dodaj wyposażenie</button>
   </form>
+  <form method="post" action="/srodki-trwale/wyposazenie/likwiduj">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_likwidacji_wyposazenia }}">
+    {{ pole("id_pozycji", "Numer pozycji do likwidacji") }}
+    {{ pole("data_likwidacji", "Data likwidacji (RRRR-MM-DD)", podpowiedz="RRRR-MM-DD") }}
+    {{ pole("przyczyna", "Przyczyna likwidacji") }}
+    <button type="submit">Zlikwiduj wyposażenie</button>
+  </form>
 </section>
 {% endif %}
 {% endblock %}
