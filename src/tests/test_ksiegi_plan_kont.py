@@ -130,6 +130,22 @@ def test_analityka_bez_konta_syntetycznego_odmawia(zasiany: sqlite3.Connection):
     assert plan_kont.konto(zasiany, "299.1122003017") is None
 
 
+def test_konto_juz_w_planie_odmawia_zrozumiale(zasiany: sqlite3.Connection):
+    """Konto 130 jest w planie wzorcowym. Drugie dodanie ma odmówić kodem
+    `ksiegi.konto_istnieje`, a nie wypuścić surowy błąd UNIQUE z bazy."""
+    with pytest.raises(KsiegiError) as exc:
+        plan_kont.dodaj_konto(
+            zasiany,
+            numer="130",
+            nazwa="Drugie 130",
+            rodzaj="bilansowe",
+            typ_salda="Wn",
+            obowiazuje_od=_START,
+        )
+    assert exc.value.kod == "ksiegi.konto_istnieje"
+    assert plan_kont.konto(zasiany, "130").nazwa == "Rachunek bieżący"
+
+
 def test_numer_bez_cyfry_zespolu_odmawia(zasiany: sqlite3.Connection):
     with pytest.raises(NieprawidloweDaneError) as exc:
         plan_kont.dodaj_konto(
@@ -181,6 +197,17 @@ def test_konto_z_zapisami_nie_znika(zasiany: sqlite3.Connection):
     assert "100" in {k.numer for k in plan_kont.konta(zasiany, na_dzien=date(2027, 5, 1))}
 
 
+@pytest.mark.parametrize("pusty", ["", "   "])
+def test_pusty_znacznik_jpk_kr_nie_kasuje_starego(zasiany: sqlite3.Connection, pusty: str):
+    """Pusty napis z CLI nie może po cichu wyzerować znacznika: odmowa zostawia
+    stary znacznik na koncie 100."""
+    plan_kont.ustaw_znacznik_jpk_kr(zasiany, numer="100", znacznik="Kasa")
+    with pytest.raises(NieprawidloweDaneError) as exc:
+        plan_kont.ustaw_znacznik_jpk_kr(zasiany, numer="100", znacznik=pusty)
+    assert exc.value.kod == "ksiegi.znacznik_pusty"
+    assert plan_kont.konto(zasiany, "100").znacznik_jpk_kr == "Kasa"
+
+
 def test_zamkniete_konto_nie_przyjmuje_nowego_zapisu(zasiany: sqlite3.Connection):
     plan_kont.zamknij_konto(zasiany, numer="100", obowiazuje_do=date(2027, 6, 30))
     with pytest.raises(KsiegiError) as exc:
@@ -225,3 +252,13 @@ def test_zapis_na_koncie_zamknietym_odmawia_w_ksiegowaniu(zasiany: sqlite3.Conne
     assert exc.value.kod == "ksiegi.konto_zamkniete"
     assert zasiany.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
     assert zasiany.execute("SELECT COUNT(*) FROM zapis").fetchone()[0] == 0
+
+
+def test_zamkniecie_konta_przed_jego_poczatkiem_odmawia_po_polsku(zasiany: sqlite3.Connection):
+    """Komunikat o dacie zamknięcia trafia do człowieka, więc ma poprawną polszczyznę: „obowiązuje”, z ogonkiem.
+    Przed poprawką komunikat miał „obowiazuje” bez ogonka, więc asercja na tę formę pada."""
+    with pytest.raises(NieprawidloweDaneError) as exc:
+        plan_kont.zamknij_konto(zasiany, numer="100", obowiazuje_do=date(2026, 12, 31))
+    assert exc.value.kod == "ksiegi.daty_konta"
+    assert "obowiązuje" in str(exc.value)
+    assert "obowiazuje" not in str(exc.value)

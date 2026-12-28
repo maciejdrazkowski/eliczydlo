@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import sqlite3
 
+import httpx
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
@@ -25,7 +26,7 @@ from PySide6.QtWidgets import (
 
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
-from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.dialogi import ZDANIE_WYSYLKA_NIEZNANA, PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_faktury import WyslijFaktureMailaDialog
 from eliczydlo.gui.dialogi_ksef import (
     DokonczenieKsiegowaniaDialog,
@@ -1025,7 +1026,14 @@ class EkranFakturySprzedazy(QWidget):
         # zostawiałby ekran zajęty i nie dałoby się nawet spróbować
         # ponownie („Odśwież" byłoby wyłączone).
         self._zlecenie_wrocilo()
-        pokaz_blad_domenowy(self, wyjatek)
+        if id_polecenia in (_POL_PONOW, _POL_DOSYLKA) and isinstance(wyjatek, httpx.TransportError):
+            # Zerwane połączenie nie mówi, czy KSeF przyjął fakturę: zdanie zamiast surowego wyjątku transportu.
+            QMessageBox.warning(self, "Wysyłka niedokończona", ZDANIE_WYSYLKA_NIEZNANA)
+        else:
+            pokaz_blad_domenowy(self, wyjatek)
+        # Po błędzie zapisu lista czyta stan od nowa, żeby pokazać, co zdążyło dojść do bazy.
+        if id_polecenia in (_POL_PONOW, _POL_DOSYLKA, _POL_DOKONCZ, _POL_ZAMKNIJ_SZKIC):
+            self.odswiez()
 
     def _zlecenie_wrocilo(self) -> None:
         """Jedna odpowiedź (wynik ALBO błąd) mniej w locie. Zajętość

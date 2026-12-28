@@ -204,6 +204,15 @@ class EkranPodsumowanieMiesiaca(QWidget):
             return None
         return okres
 
+    def odswiez(self) -> None:
+        """Czyta podsumowanie od nowa za okres, który jest na ekranie: po zapisie w innym ekranie i po odswieżeniu kopii.
+        Nic niepokazanego albo ekran w trakcie pracy zostają bez zmian."""
+        dane = self._dane
+        if dane is None or not self._przycisk_pdf.isEnabled():
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(self._watek, _POL_DANE, polecenia.pobierz_podsumowanie, dane.okres)
+
     def _pokaz(self) -> None:
         okres = self._okres()
         if okres is None:

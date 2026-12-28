@@ -82,6 +82,7 @@ class OpisZapisu:
 ODCZYTY_LOKALNE: frozenset[str] = frozenset(
     {
         "dzien_dokumentacji_polityki",
+        "lista_zwrotow_nadplat",
         # Podgląd DRA czyta i liczy bez zapisu pliku (ta sama usługa co zapis, z `zapisz=False`).
         "podglad_dra_kedu",
         # Okno „Rozrachunki…” czyta obie listy jednym odczytem: zdalnie wołany jest adapter, nie funkcja ekranu.
@@ -391,6 +392,8 @@ _KLIENT_HTTP = ("client",)
 #: Zapisy bez argumentów dokładanych na serwerze i bez argumentów plikowych
 #: (wszystkie parametry to napisy, liczby, daty, kwoty i dane formularza).
 _ZAPISY_PROSTE: tuple[str, ...] = (
+    "zapisz_zwrot_nadplaty",
+    "usun_zwrot_nadplaty",
     "zaksieguj_dekret",
     "zaksieguj_wykonanie_zaliczki",
     "cofnij_wykonanie_zaliczki",
@@ -811,6 +814,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_kurs_waluty_sme",
     "zapisz_zlozenie_informacji_sme",
     "zapisz_zwolnienie_sme",
+    "ponow_zalegle_pliki",
     "zaplac_skladki_platnika_z_bajtow",
     "zaplanuj_zmiane_profilu_podatkowego",
     "zarejestruj_zalacznik_roczny_z_bajtow",

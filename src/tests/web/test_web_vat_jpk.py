@@ -48,6 +48,7 @@ from tests.test_vat_utrata_cd import _scenariusz_utraty
 from tests.web.dane_ekranow import ROK, liczba, rok_gotowy_do_zamkniecia
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import zaloguj
+from tests.web.pomocnicze_ekranow import TOKEN as TOKEN_EKRANU, liczba_dziennika, wiersze
 from tests.test_jpk_podglad import (
     _jpk as _jpk_reczny,
     _pola_rekeczne,
@@ -2273,3 +2274,148 @@ def test_spolka_kwartalna_dostaje_v7k_a_nie_v7m(
     assert "kwartalna" in v7m.text
     assert v7k.status_code == 200, v7k.text[:300]
     assert v7k.headers["content-disposition"].startswith("attachment")
+
+@pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
+@pokrywa_mutacje("potwierdz_kurs_malego_podatnika")
+def test_kurs_malego_podatnika_zleca_kolejke_a_worker_zapisuje_kurs(forma_prawna, 
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    """Strona nie ma sieci: POST zleca zadanie `maly_podatnik_kurs`, a kurs zapisuje worker tą samą
+    funkcją co CLI. Dowodem jest wiersz kursu i wpis dziennika po obsłudze kolejki, nie odpowiedź HTTP."""
+    from decimal import Decimal
+
+    from eliczydlo.kursy import nbp
+    from eliczydlo.kursy.nbp import WynikKursu
+    from eliczydlo.podatki.maly_podatnik import OPERACJA_KURS_MALEGO
+    from eliczydlo.worker import petla
+
+    def kurs_dnia(waluta, dzien, client=None):
+        return WynikKursu(
+            waluta="EUR",
+            na_dzien=dzien,
+            kurs=Decimal("4.3770"),
+            tabela="193/A/NBP/2026",
+            data_publikacji=dzien,
+        )
+
+    monkeypatch.setattr(nbp, "kurs_dnia", kurs_dnia)
+    przed = liczba_dziennika(ustawienia, OPERACJA_KURS_MALEGO)
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN_EKRANU + "k", "rok": "2027"}
+
+    odp = klient.post("/vat-jpk/kurs", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    zadania = wiersze(ustawienia, "SELECT rodzaj, parametry FROM kolejka_zadan")
+    assert [(rodzaj, json.loads(parametry)) for rodzaj, parametry in zadania] == [
+        ("maly_podatnik_kurs", {"rok": 2027})
+    ]
+    assert wiersze(ustawienia, "SELECT rok FROM maly_podatnik_kurs WHERE rok = 2027") == []
+
+    # Ten sam token drugi raz to to samo zadanie, bez drugiego wiersza.
+    assert klient.post("/vat-jpk/kurs", data=dane).status_code == 200
+    assert len(wiersze(ustawienia, "SELECT id FROM kolejka_zadan")) == 1
+
+    assert petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa) is not None
+    assert wiersze(ustawienia, "SELECT stan FROM kolejka_zadan") == [("zakonczone",)]
+    assert wiersze(ustawienia, "SELECT kurs, tabela FROM maly_podatnik_kurs WHERE rok = 2027") == [
+        ("4.3770", "193/A/NBP/2026")
+    ]
+    assert liczba_dziennika(ustawienia, OPERACJA_KURS_MALEGO) == przed + 1
+
+
+@pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
+@pokrywa_mutacje("potwierdz_zerowa_sprzedaz_vat")
+def test_zerowa_sprzedaz_ze_strony_zapisuje_potwierdzenie_i_dziennik(forma_prawna, klient, konto, csrf_sesji, ustawienia):
+    """Przycisk na stronie zapisuje zerową sprzedaż za rok bez sieci. Dowodem są wiersz i wpis dziennika."""
+    przed = liczba_dziennika(ustawienia, "zerowa_sprzedaz_vat_potwierdzona")
+    odp = klient.post(
+        "/vat-jpk/zerowa-sprzedaz",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_EKRANU + "z", "rok": "2026"},
+    )
+    assert odp.status_code == 200, odp.text
+    assert wiersze(ustawienia, "SELECT rok FROM zerowa_sprzedaz_vat") == [(2026,)]
+    assert liczba_dziennika(ustawienia, "zerowa_sprzedaz_vat_potwierdzona") == przed + 1
+
+
+@pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
+@pokrywa_mutacje("potwierdz_zerowa_sprzedaz_vat")
+def test_zerowa_sprzedaz_z_wpisem_sprzedazy_odmawia_bez_zapisu(forma_prawna, 
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Raport kasy za 2026 r. (brutto 1230,00 zł) to wpis sprzedaży, więc zero za ten rok nie zostaje potwierdzone."""
+    baza_ksiegowa.execute(
+        "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, "
+        "podatek, k_19, k_20) VALUES ('2026-05', 'RO/2026/0001', '2026-05-31', '23', '1230.00', '1000.00', "
+        "'230.00', '1000.00', '230.00')"
+    )
+    baza_ksiegowa.commit()
+    odp = klient.post(
+        "/vat-jpk/zerowa-sprzedaz",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_EKRANU + "o", "rok": "2026"},
+    )
+    assert "komunikat-blad" in odp.text
+    assert "wpisy sprzedaży" in odp.text
+    assert wiersze(ustawienia, "SELECT rok FROM zerowa_sprzedaz_vat") == []
+
+
+@pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
+@pokrywa_mutacje("cofnij_zerowa_sprzedaz_vat")
+def test_cofnij_zerowa_sprzedaz_ze_strony_usuwa_wiersz_i_zostawia_wpis(forma_prawna, klient, konto, csrf_sesji, ustawienia):
+    klient.post(
+        "/vat-jpk/zerowa-sprzedaz",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_EKRANU + "z", "rok": "2026"},
+    )
+    przed = liczba_dziennika(ustawienia, "zerowa_sprzedaz_vat_cofnieta")
+    odp = klient.post(
+        "/vat-jpk/zerowa-sprzedaz/cofnij",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_EKRANU + "c", "rok": "2026"},
+    )
+    assert odp.status_code == 200, odp.text
+    assert wiersze(ustawienia, "SELECT rok FROM zerowa_sprzedaz_vat") == []
+    assert liczba_dziennika(ustawienia, "zerowa_sprzedaz_vat_cofnieta") == przed + 1
+
+
+def test_kurs_z_nieczytelnym_rokiem_to_400_i_nic_nie_jest_zlecane(klient, konto, csrf_sesji, ustawienia):
+    odp = klient.post(
+        "/vat-jpk/kurs",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_EKRANU + "x", "rok": "dwa tysiące"},
+    )
+    assert odp.status_code == 400
+    assert wiersze(ustawienia, "SELECT id FROM kolejka_zadan") == []
+
+
+def test_konflikt_tokenu_kursu_daje_nowy_token_i_poprawione_wyslanie_zleca(klient, konto, csrf_sesji, ustawienia):
+    """Ten sam token z innym rokiem to konflikt kolejki (409). Odpowiedź niesie nowy token (hx-swap-oob), więc
+    poprawione wysłanie zleca drugie zadanie. Przed poprawką formularz został z tym samym tokenem i każde
+    kolejne wysłanie wracało ten sam konflikt."""
+    token = TOKEN_EKRANU + "k"
+    odp = klient.post("/vat-jpk/kurs", data={"csrf": csrf_sesji, "token_operacji": token, "rok": "2027"})
+    assert odp.status_code == 200
+    odp = klient.post("/vat-jpk/kurs", data={"csrf": csrf_sesji, "token_operacji": token, "rok": "2026"})
+    assert odp.status_code == 409
+    nowy = re.search(r'id="tok-wynik-kurs" name="token_operacji" value="([^"]+)" hx-swap-oob', odp.text)
+    assert nowy is not None and nowy.group(1) != token
+
+    odp = klient.post(
+        "/vat-jpk/kurs", data={"csrf": csrf_sesji, "token_operacji": nowy.group(1), "rok": "2026"}
+    )
+    assert odp.status_code == 200
+    assert [json.loads(p) for (p,) in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan ORDER BY id")] == [
+        {"rok": 2027}, {"rok": 2026},
+    ]
+
+
+def test_strona_vat_i_jpk_ma_cele_odczytu_kursu_i_formularze_zerowej(klient, konto, csrf_sesji):
+    """Kurs euro i zerowa sprzedaż są na stronie VAT i JPK: formularze wołają trasy, a odczyt kursu ma cel odmowy."""
+    tekst = klient.get("/vat-jpk").text
+
+    assert 'id="wynik-kurs-odczyt" aria-live="polite"' in tekst
+    assert "/vat-jpk/zerowa-sprzedaz" in tekst
+    assert '/vat-jpk/kurs"' in tekst
+    # Zerowa sprzedaż dotyczy roku poprzedniego, tak jak okno. Rok kursu to rok podatkowy strony.
+    rok_kursu = re.search(r'id="kurs-rok" name="rok" value="(\d{4})"', tekst)
+    rok_zerowej = re.search(r'id="zerowa-rok" name="rok" value="(\d{4})"', tekst)
+    rok_cofniecia = re.search(r'id="zerowa-cofnij-rok" name="rok" value="(\d{4})"', tekst)
+    assert rok_kursu and rok_zerowej and rok_cofniecia
+    assert int(rok_zerowej.group(1)) == int(rok_kursu.group(1)) - 1
+    assert int(rok_cofniecia.group(1)) == int(rok_kursu.group(1)) - 1

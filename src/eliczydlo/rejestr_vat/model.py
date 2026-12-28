@@ -1200,7 +1200,11 @@ def kwota_wiersza_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> De
     stan = stan_rr_zakupu(conn, faktura_zakupu_id)
     if stan is not None:
         return stan.brutto
-    return brutto_nalezne_zakupu(conn, faktura_zakupu_id)
+    # Zwykła faktura zakupu: `stan_rr_zakupu` już wie, że nie ma wiersza VAT RR, więc brutto idzie wprost z faktury.
+    wiersz = conn.execute("SELECT brutto FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)).fetchone()
+    if wiersz is None:
+        raise VatJpkError(f"Brak faktury zakupu id={faktura_zakupu_id}", kod="rejestr_vat.faktura_nieznana")
+    return Decimal(str(wiersz[0]))
 
 
 def kwoty_zakupu_pln(conn: sqlite3.Connection, faktura_zakupu_id: int) -> tuple[Decimal, Decimal]:

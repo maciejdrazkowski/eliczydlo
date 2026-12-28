@@ -40,6 +40,7 @@ from eliczydlo.core import db
 from eliczydlo.ksiegi import sprawozdanie as ksiegi_sprawozdanie
 from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
+from eliczydlo.ksiegi.model import nr_w_dzienniku_sql
 from eliczydlo.bledy import KsiegiError
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
@@ -509,6 +510,39 @@ def test_drugi_podzial_z_wczesniejsza_data_odmawia_przed_dekretem(spolka) -> Non
     assert conn.execute("SELECT count(*) FROM dekret").fetchone()[0] == dekrety_przed
     zestawienie = uslugi_ksiegi.obroty_i_salda(conn, okres_id=okres_2)
     assert _saldo(zestawienie, "860") == Decimal("0")
+
+
+def test_odmowa_podzialu_podaje_numer_w_dzienniku_i_id(spolka) -> None:
+    """Przeniesienie z 30.06.2028 jest jedynym dekretem roku 2028, więc w dzienniku ma numer, a w bazie
+    id, które liczy wszystkie dekrety od początku ksiąg (dekrety 2027 idą przed nim). Odmowa ma podać
+    oba, bo człowiek szuka dekretu po numerze z dziennika. Przed poprawką komunikat ma samo id jako „nr”."""
+    conn, okres_1, _ = spolka
+    uslugi_ksiegi.zamknij_okres(
+        conn, kontekst=kontekst_testowy("zamknięcie 2027"), okres_id=okres_1
+    )
+    uslugi_ksiegi.rozlicz_wynik_finansowy(
+        conn,
+        kontekst=kontekst_testowy("podział wyniku"),
+        data_operacji=date(2028, 6, 30),
+        konto_docelowe="801",
+        opis="Uchwała nr 1/2028 — zysk na kapitał zapasowy",
+    )
+    dekret_id = conn.execute("SELECT id FROM dekret WHERE data_operacji = '2028-06-30'").fetchone()[0]
+    nr = conn.execute(
+        f"SELECT {nr_w_dzienniku_sql('d')} FROM dekret AS d WHERE d.id = ?", (dekret_id,)
+    ).fetchone()[0]
+    assert nr != dekret_id, "test ma sens tylko wtedy, gdy numer w dzienniku różni się od id"
+
+    with pytest.raises(KsiegiError) as exc:
+        uslugi_ksiegi.rozlicz_wynik_finansowy(
+            conn,
+            kontekst=kontekst_testowy("podział wyniku"),
+            data_operacji=date(2028, 6, 15),
+            konto_docelowe="820",
+            opis="Uchwała nr 2/2028 — poprawiona data",
+        )
+    assert exc.value.kod == "ksiegi.podzial_wyniku_pozniejszy"
+    assert f"dekretem nr {nr} (ID {dekret_id})" in str(exc.value)
 
 
 def test_rozliczenie_odmawia_konta_spoza_820_i_801_bez_dekretu(spolka) -> None:

@@ -38,6 +38,7 @@ roku.py` sprawdza oba znaki wprost.
 
 from __future__ import annotations
 
+import io
 import hashlib
 import json
 import sqlite3
@@ -50,7 +51,7 @@ from typing import Any
 from eliczydlo.bledy import KpirError
 
 from eliczydlo.core import db, dziennik, pamiec_odczytu
-from eliczydlo.core.pliki import pisarz_csv
+from eliczydlo.core.pliki import pisarz_csv, zapisz_atomowo
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import kolumny
 from eliczydlo.kpir import model as kpir_model
@@ -719,27 +720,28 @@ def eksportuj_zamkniecie_roku(conn: sqlite3.Connection, sciezka: Path) -> Path:
     ).fetchall()
 
     sciezka.parent.mkdir(parents=True, exist_ok=True)
-    with sciezka.open("w", encoding="utf-8", newline="") as f:
-        writer = pisarz_csv(f, lineterminator="\n")
+    bufor = io.StringIO(newline="")
+    writer = pisarz_csv(bufor, lineterminator="\n")
+    writer.writerow(
+        [
+            "rok",
+            "zamknieto_ts",
+            "suma_kontrolna",
+            "dochod_roczny",
+            "remanent_poczatkowy",
+            "remanent_koncowy",
+        ]
+    )
+    for w in wiersze:
         writer.writerow(
             [
-                "rok",
-                "zamknieto_ts",
-                "suma_kontrolna",
-                "dochod_roczny",
-                "remanent_poczatkowy",
-                "remanent_koncowy",
+                w["rok"],
+                w["zamknieto_ts"],
+                w["suma_kontrolna"],
+                w["dochod_roczny"],
+                w["remanent_poczatkowy"],
+                w["remanent_koncowy"],
             ]
         )
-        for w in wiersze:
-            writer.writerow(
-                [
-                    w["rok"],
-                    w["zamknieto_ts"],
-                    w["suma_kontrolna"],
-                    w["dochod_roczny"],
-                    w["remanent_poczatkowy"],
-                    w["remanent_koncowy"],
-                ]
-            )
+    zapisz_atomowo(sciezka, bufor.getvalue().encode("utf-8"))
     return sciezka

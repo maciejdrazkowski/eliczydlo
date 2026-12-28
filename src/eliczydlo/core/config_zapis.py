@@ -61,10 +61,14 @@ def _czytaj(plik: Path) -> bytes:
         ) from blad
 
 
+_BOM = b"\xef\xbb\xbf"
+
+
 def _dekoduj(plik: Path, bajty: bytes) -> tuple[str, dict[str, Any]]:
-    """Tekst i dane TOML z bajtów pliku. Błąd kodowania albo składni to odmowa z nazwą pliku."""
+    """Tekst i dane TOML z bajtów pliku. Znacznik BOM (Notatnik, PowerShell) nie jest częścią treści.
+    Błąd kodowania albo składni to odmowa z nazwą pliku."""
     try:
-        tekst = bajty.decode("utf-8")
+        tekst = bajty.decode("utf-8-sig")
         return tekst, tomllib.loads(tekst)
     except (UnicodeDecodeError, tomllib.TOMLDecodeError) as blad:
         raise KonfiguracjaError(
@@ -163,7 +167,8 @@ def zapisz_pola(plik: Path, zmiany: Mapping[str, str | date], *, oczekiwany_skro
     if b"\r\n" in bajty and bajty.count(b"\n") == bajty.count(b"\r\n"):
         # Dopisane wiersze biorą styl pliku, a nie LF z tomlkit.
         nowy_tekst = nowy_tekst.replace("\r\n", "\n").replace("\n", "\r\n")
-    nowe_bajty = nowy_tekst.encode("utf-8")
+    # Zapis oddaje plik w tej samej postaci: BOM, jeśli był, zostaje, a tekst bez BOM dostaje go z powrotem.
+    nowe_bajty = (_BOM if bajty.startswith(_BOM) else b"") + nowy_tekst.encode("utf-8")
     _, dane_nowe = _dekoduj(plik, nowe_bajty)
     _sprawdz_wartosci(plik, dane_nowe, dane_stare, zmiany)
 

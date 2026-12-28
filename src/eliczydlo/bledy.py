@@ -96,6 +96,16 @@ class FakturyError(BladProgramuError):
     """Wystawianie, korekty, księgowanie i odtworzenie faktur."""
 
 
+#: Polecenie zastępcze odrzuconej faktury według serii (przed numerem `/`): zastępuje się ją tym samym
+#: rodzajem dokumentu, bo numer odrzuconej nie wraca do puli.
+POLECENIE_ZASTEPCZEJ: dict[str, str] = {
+    "FV": "faktury wystaw ... --zastepuje {numer}",
+    "ZAL": "faktury zaliczka ... --zastepuje {numer}",
+    "ROZ": "faktury rozliczenie ... --zastepuje {numer}",
+    "FK": "faktury koryguj ... (ponowna korekta tej samej faktury)",
+}
+
+
 class FakturaOdrzuconaError(FakturyError):
     """KSeF odmówił przyjęcia tej faktury.
 
@@ -122,13 +132,13 @@ class FakturaOdrzuconaError(FakturyError):
         """Wyjątek z treścią odmowy: ten sam tekst przy wystawieniu i w oknie,
         które o odmowie dowiaduje się z wpisu dziennika `faktura_odrzucona_ksef`
         (zapis bez odpowiedzi w trybie zdalnym)."""
+        polecenie = POLECENIE_ZASTEPCZEJ[numer.split("/", 1)[0]].format(numer=numer)
         return cls(
             f"KSeF odrzucił fakturę {numer}: "
             f"{powod or 'bez podanego powodu'}. "
             "Faktura NIE istnieje w KSeF i nie została zaksięgowana. Popraw "
             "dane i wystaw fakturę zastępczą — numer odrzuconej nie wraca "
-            f"do puli. Zastępczą wystawia się poleceniem `faktury wystaw ... "
-            f"--zastepuje {numer}`.",
+            f"do puli. Zastępczą wystawia się poleceniem `python -m eliczydlo {polecenie}`.",
             faktura_id=faktura_id,
             numer=numer,
             powod=powod,

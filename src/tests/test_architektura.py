@@ -2163,7 +2163,10 @@ _R8_KPIR_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], objec
         nip_pracodawcow=[],
     ),
     "zaksieguj_zakup_i_eksportuj": lambda cfg, conn: uslugi_kpir.zaksieguj_zakup_i_eksportuj(
-        cfg, conn, 1, kontekst=kontekst_testowy("reguła 8 KPiR"), miesiac=_R8_OKRES
+        cfg, conn, 1, kontekst=kontekst_testowy("reguła 8 KPiR"), miesiac=_R8_OKRES, kolumna_kosztu="15"
+    ),
+    "zaksieguj_zakup": lambda cfg, conn: uslugi_kpir.zaksieguj_zakup(
+        cfg, conn, 1, kontekst=kontekst_testowy("reguła 8 KPiR"), miesiac=_R8_OKRES, kolumna_kosztu="15"
     ),
     "zaksieguj_korekte_vat_po_utracie_i_eksportuj": lambda cfg, conn: uslugi_kpir.zaksieguj_korekte_vat_po_utracie_i_eksportuj(
         cfg, conn, kontekst=kontekst_testowy("reguła 8 KPiR"), rok=2026
@@ -2422,7 +2425,11 @@ _R8_FAKTURY_BEZ_BRAMY: dict[str, str] = {
     ),
     "certyfikat_kod_ii_przy_wystawieniu": (
         "odczyt certyfikatu KOD II przy wystawieniu; brak certyfikatu nie zatrzymuje faktury, wołają ją oba "
-        "tory ksiąg, JDG i spółka"
+        "tory ksiąg, JDG i spnółka"
+    ),
+    "tresc_wystawienia": (
+        "składa zdanie po wystawieniu (numer, status, numer KSeF albo brak z powodem) dla okna, strony i CLI; "
+        "czysta funkcja bez zapisu i bez bramy, a status `wyslana` nie może być opisany jako tryb offline"
     ),
 }
 
