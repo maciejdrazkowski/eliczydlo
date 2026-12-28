@@ -12,6 +12,7 @@ import pytest
 
 from eliczydlo.bank import dopasowanie as dop
 from eliczydlo.bledy import BankError
+from eliczydlo.uslugi import bank_miesiac as bm
 from eliczydlo.uslugi import ksiegi_dokumenty
 from tests.conftest import kontekst_testowy
 from tests.test_uslugi_ksiegi_dokumenty import (  # noqa: F401 (fikstura spolka)
@@ -112,3 +113,25 @@ def test_rozdzial_wydatku_odmawia_pozycji_rozliczonej_w_ksiegach(spolka):
 
     assert blad.value.kod == "bank.rozdzial_rozliczona"
     assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja_przypisanie_zakup").fetchone()[0] == 0
+
+
+def test_cofnij_przelew_odmawia_przypisania_rozliczonego_w_ksiegach_i_nic_nie_zmienia(spolka):
+    """Ta sama odmowa przez listę przelewów miesiąca (`bank cofnij`): usługa wybiera czynność po stanie wyciągu,
+    więc przypisanie rozliczone w księgach dociera do `cofnij_przypisanie` i odmawia bez zmian."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_id, termin=_TERMIN
+    )
+    pozycja_id = _wstaw_pozycje_wyciagu(conn, faktura_id=faktura_id)
+    ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(cfg, conn, kontekst=kontekst_testowy("domkni\u0119cie z wyci\u0105gu"))
+    rozliczen_przed = conn.execute("SELECT COUNT(*) FROM rozliczenie_rozrachunku").fetchone()[0]
+
+    with pytest.raises(BankError) as blad:
+        bm.cofnij_pozycje(cfg, conn, pozycja_id, kontekst=kontekst_testowy("cofni\u0119cie rozliczonej pozycji"))
+
+    assert blad.value.kod == "bank.cofniecie_rozliczone"
+    assert conn.execute("SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] == (
+        faktura_id
+    )
+    assert conn.execute("SELECT COUNT(*) FROM rozliczenie_rozrachunku").fetchone()[0] == rozliczen_przed

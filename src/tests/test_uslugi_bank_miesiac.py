@@ -12,6 +12,7 @@ from decimal import Decimal
 import pytest
 
 from eliczydlo.bank import dopasowanie as dop
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.bledy import BankError, NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.uslugi import bank as uslugi_bank
@@ -19,6 +20,7 @@ from eliczydlo.uslugi import bank_miesiac as bm
 from eliczydlo.uslugi import ksiegi_dokumenty
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje, _rachunek_wlasny
+from tests.test_bank_roznice_kursowe import _faktura_zakupu_zagraniczna
 from tests.test_bank_reguly import NRS_CYFRY, _pozycja, cfg  # noqa: F401  (fixture: JDG z rachunkiem ZUS)
 from tests.test_bank_reszta_zero import _zaplata_gotowka_w_calosci
 from tests.test_korekty_spolka import _korekta_do_615, _wstaw_pozycje_wyciagu, _wystaw_zal, ksef, spolka  # noqa: F401
@@ -30,6 +32,18 @@ def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
     oznacz_podmiot(polaczenie)
+    _rachunek_wlasny(polaczenie, "PL0", "PLN")
+    yield polaczenie
+    polaczenie.close()
+
+
+@pytest.fixture
+def jdg_kpir(tmp_path):
+    """JDG z remanentem: zaksięgowanie różnicy kursowej zakupu zapisuje wiersz KPiR, więc potrzeba remanentu."""
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    kpir_model.zapisz_remanent_poczatkowy(polaczenie, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
     _rachunek_wlasny(polaczenie, "PL0", "PLN")
     yield polaczenie
     polaczenie.close()
@@ -205,6 +219,56 @@ def test_zakup_w_euro_na_rachunku_pln_w_jdg_wymaga_kwoty_w_walucie(cfg, conn):
     ]
 
 
+def test_jdg_zakup_w_euro_zaplacony_w_zlotych_po_czesci_zostaje_60_eur_i_przypisanie_60_zamyka_fakture(cfg, jdg_kpir):
+    # Zakup 100,00 EUR (kurs NBP 4,3100, netto 431,00 zł). Pierwsza zapłata 172,00 zł z rachunku w złotych pokrywa
+    # 40,00 EUR (kwota w walucie zapisana w różnicy kursowej), więc zostaje 60,00 EUR. Druga zapłata 258,00 zł
+    # przypisana z kwotą 60,00 EUR zamyka fakturę, która znika z listy kandydatów. Ręcznie: 100,00 - 40,00 = 60,00.
+    # Przed zmianą saldo w walucie obcej z zapłatą dawało None, czyli „nie wiadomo, ile zostało” zamiast 60,00 EUR.
+    faktura_id = _faktura_zakupu_zagraniczna(
+        jdg_kpir, numer="DA-60", netto="100.00", netto_pln="431.00", kurs="4.3100", data="2026-09-08"
+    )
+    pierwsza = _pozycja_wyciagu(jdg_kpir, kwota="-172.00", opis="zaplata 1", data="2026-11-10")
+    uslugi_bank.zatwierdz_dopasowanie(
+        cfg, jdg_kpir, pierwsza, faktura_id=faktura_id, typ="zakup",
+        kontekst=kontekst_testowy("zaplata 40 EUR"), kwota_waluty=Decimal("40.00"),
+    )
+    druga = _pozycja_wyciagu(jdg_kpir, kwota="-258.00", opis="zaplata 2", data="2026-11-12")
+
+    kandydaci = [k for k in bm.kandydaci_pozycji(cfg, jdg_kpir, druga) if k.faktura_id == faktura_id]
+    assert [(k.reszta_tekst, k.wymaga_kwoty_waluty, k.zgodna_kwota) for k in kandydaci] == [("60,00 EUR", True, False)]
+
+    uslugi_bank.zatwierdz_dopasowanie(
+        cfg, jdg_kpir, druga, faktura_id=faktura_id, typ="zakup",
+        kontekst=kontekst_testowy("zaplata 60 EUR"), kwota_waluty=Decimal("60.00"),
+    )
+    assert _wiersz(bm.pozycje_miesiaca(cfg, jdg_kpir, "2026-11"), druga).stan == "przypisany"
+    trzecia = _pozycja_wyciagu(jdg_kpir, kwota="-1.00", opis="inny przelew", data="2026-11-13")
+    assert faktura_id not in [k.faktura_id for k in bm.kandydaci_pozycji(cfg, jdg_kpir, trzecia)]
+
+
+def test_przypisanie_fk_i_korekty_zakupu_przez_usluge_zapisuje_oba(cfg, conn):
+    # FV 738,00 zł, FK do niej na -369,00 zł: wydatek 369,00 zł przypisany do FK. Korekta zakupu -123,00 zł
+    # (netto -100,00, VAT -23,00) i wpływ 123,00 zł. Każde przypisanie idzie usługą `zatwierdz_dopasowanie`,
+    # czyli tą samą, którą woła [Przypisz]. Test sprawdza zapis obu przypisań i stany pozycji.
+    fv = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/7", pozycje=(("23", "600.00", "138.00"),))
+    fk = _dodaj_fakture_sprzedazy(conn, numer="FK/2026/1", pozycje=(("23", "-300.00", "-69.00"),), koryguje=fv)
+    wydatek = _pozycja_wyciagu(conn, kwota="-369.00", opis="zwrot", data="2026-11-10")
+    korekta_zakupu = _zakup(conn, numer="FZK/1", sufiks="K1", netto="-100.00", vat="-23.00")
+    wplyw = _pozycja_wyciagu(conn, kwota="123.00", opis="wplyw", data="2026-11-11")
+
+    uslugi_bank.zatwierdz_dopasowanie(
+        cfg, conn, wydatek, faktura_id=fk, typ="sprzedaz", kontekst=kontekst_testowy("zwrot do FK")
+    )
+    uslugi_bank.zatwierdz_dopasowanie(
+        cfg, conn, wplyw, faktura_id=korekta_zakupu, typ="zakup", kontekst=kontekst_testowy("wplyw do korekty")
+    )
+
+    assert conn.execute("SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (wydatek,)).fetchone()[0] == fk
+    assert conn.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (wplyw,)).fetchone()[0] == korekta_zakupu
+    stany = {w.pozycja_id: w.stan for w in bm.pozycje_miesiaca(cfg, conn, "2026-11").wiersze}
+    assert stany == {wydatek: "przypisany", wplyw: "przypisany"}
+
+
 def test_zakup_w_euro_w_spolce_nie_wymaga_kwoty_i_po_przypisaniu_bez_kluczy_roznicy(spolka):
     # Ta sama para w sp. z o.o.: różnicę kursową liczy domknięcie rozrachunków, więc kwoty w walucie nie ma.
     # Po przypisaniu czynności nie mają uzupelnij_walute ani popraw_roznice.
@@ -217,11 +281,9 @@ def test_zakup_w_euro_w_spolce_nie_wymaga_kwoty_i_po_przypisaniu_bez_kluczy_rozn
     kandydaci = [k for k in bm.kandydaci_pozycji(cfg, conn, wydatek) if k.faktura_id == faktura_id]
     assert [(k.waluta, k.wymaga_kwoty_waluty, k.zgodna_kwota) for k in kandydaci] == [("EUR", False, False)]
 
-    conn.execute(
-        "UPDATE wyciag_pozycja SET faktura_zakupu_id = ?, pewnosc_dopasowania = 'pewne' WHERE id = ?",
-        (faktura_id, wydatek),
+    uslugi_bank.zatwierdz_dopasowanie(
+        cfg, conn, wydatek, faktura_id=faktura_id, typ="zakup", kontekst=kontekst_testowy("przypisanie w spolce")
     )
-    conn.commit()
     czynnosci = _wiersz(bm.pozycje_miesiaca(cfg, conn, "2026-11"), wydatek).czynnosci
     assert "uzupelnij_walute" not in czynnosci
     assert "popraw_roznice" not in czynnosci
