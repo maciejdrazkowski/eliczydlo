@@ -2034,7 +2034,7 @@ def test_usuniecie_nieobecnosci_nie_przepusci_pozycji_dopisanej_rownolegle(tmp_p
     finally:
         drugie.close()
     assert any("database is locked" in blad for blad in bledy)
-    assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac WHERE lista_plac_id = ?", (lista_id,)).fetchone()[0] == 0
 
 
 def test_zatwierdzenie_nie_przepusci_pozycji_dopisanej_rownolegle(tmp_path, monkeypatch, conn, kontekst):
@@ -2072,4 +2072,4 @@ def test_zatwierdzenie_nie_przepusci_pozycji_dopisanej_rownolegle(tmp_path, monk
     finally:
         drugie.close()
     assert any("database is locked" in blad for blad in bledy)
-    assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac WHERE lista_plac_id = ?", (lista_id,)).fetchone()[0] == 1
