@@ -1561,3 +1561,48 @@ def test_naleznosc_z_bilansu_bez_kwoty_odmowa_nie_dotyczy(spolka) -> None:
         )
     assert blad.value.kod == "cit.zly_dlug_koszt_nie_podano"
     assert _roznice(conn) == []
+
+
+def test_lista_kandydatow_czyta_ewidencje_ulg_jednym_zapytaniem(spolka) -> None:
+    """Pięćdziesiąt zobowiązań z bilansu otwarcia, każde 100,00 zł, bez ujętej ulgi. Każdy ma termin
+    10.01.2027, więc 90. dzień (10.04.2027) minął przed datą listy 01.05.2027: 50 kandydatów na etapie
+    `dzien_90`. Lista czyta `zly_dlug_cit` raz, bez względu na liczbę rozrachunków: 1 zapytanie.
+    Stary kod: `_etapy_ujete` na każdy rozrachunek, czyli 50 zapytań z tabeli ulgi."""
+    cfg, conn, okres_id = spolka
+    konta = [
+        ksiegi_rozrachunki.zapewnij_konto_rozrachunkowe(
+            conn, nip=str(1000000000 + i), obowiazuje_od=_START, konto_syntetyczne="210"
+        )
+        for i in range(50)
+    ]
+    pozycje = [PozycjaBilansuOtwarcia("130", "Wn", Decimal("5000.00"))]
+    pozycje += [PozycjaBilansuOtwarcia(konto, "Ma", Decimal("100.00")) for konto in konta]
+    uslugi_ksiegi.wprowadz_bilans_otwarcia(
+        conn, kontekst=kontekst_testowy("bilans otwarcia"), okres_id=okres_id, pozycje=pozycje
+    )
+    rozrachunki_ids = [
+        uslugi_ksiegi.otworz_rozrachunek(
+            conn,
+            kontekst=kontekst_testowy("rozrachunek z bilansu"),
+            zapis_id=int(
+                conn.execute(
+                    "SELECT z.id FROM zapis AS z JOIN dekret AS d ON d.id = z.dekret_id "
+                    "WHERE d.rodzaj = 'bilans_otwarcia' AND z.konto_numer = ?",
+                    (konto,),
+                ).fetchone()[0]
+            ),
+            termin=_TERMIN_BILANSU,
+        )
+        for konto in konta
+    ]
+
+    zapytania: list[str] = []
+    conn.set_trace_callback(lambda sql: zapytania.append(sql) if "FROM zly_dlug_cit" in sql else None)
+    try:
+        kandydaci = uslugi_cit.kandydaci_zlych_dlugow(conn, na_dzien=date(2027, 5, 1))
+    finally:
+        conn.set_trace_callback(None)
+
+    assert len(zapytania) == 1
+    assert sorted(k.rozrachunek_id for k in kandydaci) == sorted(rozrachunki_ids)
+    assert {k.etap for k in kandydaci} == {"dzien_90"}
