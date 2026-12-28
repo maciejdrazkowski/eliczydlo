@@ -1120,11 +1120,12 @@ def test_grudzien_gotowy_do_zamkniecia_zostaje_w_zatwierdzeniu_w_styczniu(
             braki_konfiguracji=(),
             poza_zakresem_ksiegi=False,
             mozna_zamknac=okres == "2026-12",
+            krok7=SimpleNamespace(status="Oczekuje"),
         )
 
     monkeypatch.setattr(skrzynka.uslugi_kpir, "dane_zamkniec", dane_zamkniec)
     monkeypatch.setattr(skrzynka, "stan_ksiegi", wpisy)
-    monkeypatch.setattr(skrzynka.uslugi_rozliczenie, "stan_miesiaca", stan)
+    monkeypatch.setattr(skrzynka.uslugi_rozliczenie, "bramka_miesiaca", stan)
 
     domyslna = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 10))
     assert "zamkniecie:2026-12" in [p.identyfikator for p in domyslna.pozycje]

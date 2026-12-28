@@ -16,14 +16,16 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import NieprawidloweDaneError, RozliczenieError
 from eliczydlo.core import config as core_config, db
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.rejestr_vat import model as rejestr_vat
 from eliczydlo.uslugi import jpk as uslugi_jpk
+from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from tests.conftest import kontekst_testowy, NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
+from tests.test_uslugi_rozliczenie import zaksiegowana_faktura_zakupu
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 from eliczydlo.podatki import profil as podatki_profil
 
@@ -203,12 +205,16 @@ def test_wysylki_jpk_bez_wygenerowanej_deklaracji_odmawia(cfg_conn):
     assert jpk.mozna_wyslac is False
     assert "wygeneruj" in jpk.powod_odmowy.lower()
 
-def _wstaw_wysylke_jpk(conn, *, srodowisko: str, status: str = "przetworzone") -> None:
+def _wstaw_wysylke_jpk(conn, katalog: Path, *, srodowisko: str, status: str = "przetworzone") -> None:
+    """Skrót wysyłki czyta plik XML z `sciezka_xml`, więc plik istnieje na dysku w `katalog`."""
+    sciezka = katalog / "v7m.xml"
+    sciezka.write_bytes(b"<JPK_V7M/>")
     conn.execute(
         "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, "
         "p_38_podatek_nalezny, p_48_podatek_naliczony, p_51_do_zaplaty, "
         "p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
-        "VALUES ('2026-08', 'v7m.xml', '0', '0', '0', '0', '0', '0')"
+        "VALUES ('2026-08', ?, '0', '0', '0', '0', '0', '0')",
+        (str(sciezka),),
     )
     conn.execute(
         "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status) "
@@ -222,7 +228,7 @@ def test_wysylki_jpk_wysylka_na_bramke_testowa_nie_jest_zlozeniem(cfg_conn, stat
     """Wysyłka testowa nie jest złożeniem (jak w `v_zlozenie`, migracja
     0042): pozycja JPK nie mówi „już wysłana” ani „odrzucona”."""
     cfg, conn = cfg_conn
-    _wstaw_wysylke_jpk(conn, srodowisko="test", status=status)
+    _wstaw_wysylke_jpk(conn, cfg.katalog_glowny, srodowisko="test", status=status)
 
     jpk = uslugi_rozliczenie.wysylki_miesiaca(cfg, conn, "2026-08").pozycje[0]
 
@@ -232,7 +238,7 @@ def test_wysylki_jpk_wysylka_na_bramke_testowa_nie_jest_zlozeniem(cfg_conn, stat
 
 def test_wysylki_jpk_wysylka_prod_blokuje_ponowna_wysylke(cfg_conn):
     cfg, conn = cfg_conn
-    _wstaw_wysylke_jpk(conn, srodowisko="prod")
+    _wstaw_wysylke_jpk(conn, cfg.katalog_glowny, srodowisko="prod")
 
     jpk = uslugi_rozliczenie.wysylki_miesiaca(cfg, conn, "2026-08").pozycje[0]
 
@@ -476,6 +482,38 @@ def test_kwartalnik_w_sierpniu_bez_pozycji_vat_i_z_wierszem_o_wplacie_kwartalnej
     assert wynik.informacje[1].startswith("UWAGA: wiersz kartoteki czynnego podatnika")
     # Wiersz informacyjny nie wchodzi do sum: razem to PIT i składka.
     assert wynik.razem == pit.kwota + skladka.kwota
+
+
+def test_kwartalnik_w_miesiacach_1_i_2_nie_liczy_kwartalu(cfg_conn_kwartalny, monkeypatch):
+    """Kwartał (`jpk_dane.zbierz_kwartal`) liczy się tylko w miesiącu 3. Lipiec i sierpień nie czytają całego
+    kwartału, którego i tak nie płacą: karta VAT to 0,00 zł z zastrzeżeniem o wpłacie za kwartał. Wrzesień liczy
+    kwartał raz."""
+    cfg, conn = cfg_conn_kwartalny
+    wywolania: dict[str, int] = {}
+    oryginal = jpk_dane.zbierz_kwartal
+
+    def licznik(conn_, okres, **kwargs):
+        wywolania[okres] = wywolania.get(okres, 0) + 1
+        return oryginal(conn_, okres, **kwargs)
+
+    monkeypatch.setattr(jpk_dane, "zbierz_kwartal", licznik)
+
+    for okres in ("2026-07", "2026-08"):
+        uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, okres)
+        uslugi_rozliczenie.wyliczenia_miesiaca(cfg, conn, okres)
+    assert wywolania == {}
+
+    karta = next(
+        pozycja
+        for pozycja in uslugi_rozliczenie.wyliczenia_miesiaca(cfg, conn, "2026-08").pozycje
+        if pozycja.nazwa == "VAT"
+    )
+    assert karta.kwota == Decimal("0")
+    assert "Bez wpłaty VAT" in karta.zastrzezenie
+
+    wywolania.clear()
+    uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-09")
+    assert wywolania == {"2026-09": 1}
 
 
 def test_kwartalnik_w_lipcu_ma_ten_sam_wiersz_informacyjny(cfg_conn_kwartalny):
@@ -824,7 +862,7 @@ def test_wysylki_jpk_po_odrzuceniu_prod_xml_sprzed_odrzucenia_blokuje(cfg_conn):
     """R170#4: bramka odrzuciła JPK prod 20.08, a XML pochodzi sprzed odrzucenia (19.08). Plik po odrzuceniu
     jeszcze nie powstał, więc panel blokuje wysyłkę i każe poprawić dane i wygenerować JPK ponownie."""
     cfg, conn = cfg_conn
-    _wstaw_wysylke_jpk(conn, srodowisko="prod", status="odrzucone")
+    _wstaw_wysylke_jpk(conn, cfg.katalog_glowny, srodowisko="prod", status="odrzucone")
     _ustaw_czasy_jpk(conn, wygenerowano="2026-08-19T10:00:00.000Z", wyslano="2026-08-20T10:00:00.000Z")
 
     jpk = uslugi_rozliczenie.wysylki_miesiaca(cfg, conn, "2026-08").pozycje[0]
@@ -833,11 +871,135 @@ def test_wysylki_jpk_po_odrzuceniu_prod_xml_sprzed_odrzucenia_blokuje(cfg_conn):
     assert jpk.powod_odmowy.startswith("Poprzednia wysyłka odrzucona")
 
 
+# --- Bramka miesiąca: problemy i statusy bez liczenia kwot ---
+
+def _liczniki_kwot(monkeypatch) -> dict[str, list[int]]:
+    """Liczniki na VAT i zaliczce PIT. Każde wywołanie idzie dalej do oryginału, więc wynik się nie zmienia."""
+    wywolania: dict[str, list[int]] = {"vat": [], "pit": []}
+
+    def podmien(modul, nazwa: str, klucz: str) -> None:
+        oryginal = getattr(modul, nazwa)
+
+        def licznik(*args, **kwargs):
+            wywolania[klucz].append(1)
+            return oryginal(*args, **kwargs)
+
+        monkeypatch.setattr(modul, nazwa, licznik)
+
+    podmien(uslugi_rozliczenie, "_kwoty_vat_wg_metody", "vat")
+    podmien(uslugi_podatki, "dane_zaliczki", "pit")
+    return wywolania
+
+
+def _bez_odmowy(wywolanie) -> None:
+    """Test liczy wywołania, a nie odmowy: odmowa bramki nie zmienia tego, co się liczy."""
+    try:
+        wywolanie()
+    except RozliczenieError:
+        pass
+
+
+def test_platnosci_licza_kwoty_raz_a_bramki_wcale(cfg_conn, monkeypatch):
+    """`platnosci_miesiaca` liczy VAT i PIT raz (same pozycje). Wysyłka i bramki roku nie liczą kwot wcale."""
+    cfg, conn = cfg_conn
+    zaksiegowana_faktura_zakupu(conn, nr_ksef="KSEF-SIERPIEN-1", data="2026-08-10")
+    wywolania = _liczniki_kwot(monkeypatch)
+
+    uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-08")
+    assert {klucz: len(w) for klucz, w in wywolania.items()} == {"vat": 1, "pit": 1}
+
+    for w in wywolania.values():
+        w.clear()
+    _bez_odmowy(lambda: uslugi_rozliczenie.wysylki_miesiaca(cfg, conn, "2026-08"))
+    _bez_odmowy(lambda: uslugi_rozliczenie.waliduj_gotowosc_wysylki(cfg, conn, "2026-08"))
+    _bez_odmowy(lambda: uslugi_rozliczenie.waliduj_gotowosc_roku(cfg, conn, 2026))
+    assert {klucz: len(w) for klucz, w in wywolania.items()} == {"vat": 0, "pit": 0}
+
+
+def test_jdg_rok_czyta_niezaksiegowane_raz_a_xsd_tylko_w_marcu(cfg_conn, monkeypatch):
+    """JDG (KPiR): bramka roku nie czyta listy zakupów roku wcale (zakup przypada do miesiąca wystawienia), a lista
+    niezaksięgowanych jest jedna na przejście. Faktura z błędem XSD w marcu daje `zakup_kwarantanna_xsd` tylko w 2026-03."""
+    from eliczydlo.core import odczyt
+    from eliczydlo.ksef import widok as ksef_widok
+    from eliczydlo.uslugi import faktury as uslugi_faktury
+    from tests.test_uslugi_rozliczenie import _dodaj_fakture_zakupu
+
+    cfg, conn = cfg_conn
+    _dodaj_fakture_zakupu(conn, numer="FZ/2026/3", data_wystawienia="2026-03-10", status_xsd="blad")
+    wywolania: dict[str, int] = {"roku": 0, "niezaksiegowane": 0}
+    oryginal_roku = ksef_widok.faktury_zakupu_roku
+    oryginal_niezaksiegowane = uslugi_faktury.niezaksiegowane
+
+    def roku(conn_, rok):
+        wywolania["roku"] += 1
+        return oryginal_roku(conn_, rok)
+
+    def niezaksiegowane(cfg_, conn_):
+        wywolania["niezaksiegowane"] += 1
+        return oryginal_niezaksiegowane(cfg_, conn_)
+
+    monkeypatch.setattr(ksef_widok, "faktury_zakupu_roku", roku)
+    monkeypatch.setattr(uslugi_faktury, "niezaksiegowane", niezaksiegowane)
+
+    try:
+        uslugi_rozliczenie.waliduj_gotowosc_roku(cfg, conn, 2026)
+    except RozliczenieError:
+        pass
+    assert wywolania == {"roku": 0, "niezaksiegowane": 1}
+
+    with odczyt.jeden_odczyt(conn):
+        xsd = [
+            (miesiac, p.numer_dokumentu)
+            for miesiac in (f"2026-{m:02d}" for m in range(1, 13))
+            for p in uslugi_rozliczenie.bramka_miesiaca(cfg, conn, miesiac).problemy
+            if p.kod == "zakup_kwarantanna_xsd"
+        ]
+    assert xsd == [("2026-03", "FZ/2026/3")]
+
+
+def test_stan_i_podsumowanie_licza_kwoty_raz(cfg_conn, monkeypatch):
+    """Krok 4 i krok 6 dostają ten sam wynik PIT i VAT z jednego odczytu, więc `stan_miesiaca` liczy je raz.
+    `podsumowanie_zamkniecia` czyta to samo co stan w tym samym odczycie."""
+    cfg, conn = cfg_conn
+    zaksiegowana_faktura_zakupu(conn, nr_ksef="KSEF-SIERPIEN-2", data="2026-08-10")
+    wywolania = _liczniki_kwot(monkeypatch)
+
+    uslugi_rozliczenie.stan_miesiaca(cfg, conn, "2026-08")
+    assert {klucz: len(w) for klucz, w in wywolania.items()} == {"vat": 1, "pit": 1}
+
+    for w in wywolania.values():
+        w.clear()
+    uslugi_rozliczenie.podsumowanie_zamkniecia(cfg, conn, "2026-08")
+    assert {klucz: len(w) for klucz, w in wywolania.items()} == {"vat": 1, "pit": 1}
+
+
+def test_bramka_i_stan_daja_te_same_problemy_i_kroki(cfg_conn):
+    cfg, conn = cfg_conn
+    zaksiegowana_faktura_zakupu(conn, nr_ksef="KSEF-SIERPIEN-1", data="2026-08-10")
+
+    bramka = uslugi_rozliczenie.bramka_miesiaca(cfg, conn, "2026-08")
+    stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, "2026-08")
+
+    assert bramka.problemy == stan.problemy
+    assert bramka.problemy_kroku3 == stan.kroki[2].problemy
+    assert bramka.krok5 == stan.kroki[4]
+    assert bramka.krok7 == stan.kroki[6]
+    assert bramka.mozna_zamknac is stan.mozna_zamknac
+    assert bramka.powod_odmowy_zamkniecia == stan.powod_odmowy_zamkniecia
+    assert bramka.zamkniety is stan.zamkniety
+    assert bramka.poza_zakresem_ksiegi is stan.poza_zakresem_ksiegi
+    assert bramka.braki_konfiguracji == stan.braki_konfiguracji
+
+    platnosci = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-08")
+    assert platnosci.zablokowane is (stan.kroki[4].status == "Zablokowane")
+    assert platnosci.powod_blokady == stan.kroki[4].powod_blokady
+
+
 def test_wysylki_jpk_po_odrzuceniu_prod_nowszy_xml_pozwala_wyslac(cfg_conn):
     """R170#4: po odrzuceniu 20.08 właściciel wygenerował JPK 21.08. Panel pokazuje ponowną wysyłkę
-    (`mozna_wyslac=True`). Przed poprawką w 619f84a08 gałąź „odrzucone” blokowała na stałe."""
+    (`mozna_wyslac=True`)."""
     cfg, conn = cfg_conn
-    _wstaw_wysylke_jpk(conn, srodowisko="prod", status="odrzucone")
+    _wstaw_wysylke_jpk(conn, cfg.katalog_glowny, srodowisko="prod", status="odrzucone")
     _ustaw_czasy_jpk(conn, wygenerowano="2026-08-21T10:00:00.000Z", wyslano="2026-08-20T10:00:00.000Z")
 
     jpk = uslugi_rozliczenie.wysylki_miesiaca(cfg, conn, "2026-08").pozycje[0]

@@ -259,7 +259,7 @@ def _miesiace_z_dekretow(
     `_miesiace_okresow`, a ten sam trzyma się granic okresu."""
     miesiace: set[str] = set()
     for okres in okresy:
-        for wiersz in uslugi_ksiegi.dekrety_okresu(conn, okres.id):
+        for wiersz in uslugi_ksiegi.daty_dekretow(conn, okres.id, okres.data_od, okres.data_do):
             miesiace.add(str(wiersz["data_operacji"])[:7])
     return frozenset(miesiace)
 

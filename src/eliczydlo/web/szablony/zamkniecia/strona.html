@@ -50,6 +50,12 @@
       <option value="">— wybierz okres —</option>
       {% for o in okresy %}<option value="{{ o.id }}">{{ o.etykieta }}</option>{% endfor %}
     </select>
+    <label for="okres-zatwierdzono">Dzień zatwierdzenia sprawozdania</label>
+    <p>Podaj dzień zatwierdzenia sprawozdania. Do tego dnia zdarzenia dotyczące roku ujmuje się w jego księgach (art. 54 ust. 1 ustawy o rachunkowości), a zamknięcia nie da się cofnąć. Jeżeli przed zatwierdzeniem, a po sporządzeniu sprawozdania, dowiesz się o zdarzeniu mającym na nie istotny wpływ, ujmie się je w tym roku i nie wraca do zamkniętego okresu; po zatwierdzeniu trafia do roku, w którym je poznałeś.</p>
+    <p>Jeśli w dzienniku nie ma uchwały za ten rok, program zapisze tę datę jako uchwałę zatwierdzającą sprawozdanie, a od niej liczy 15 dni na złożenie sprawozdania w KRS.</p>
+    <input type="date" id="okres-zatwierdzono" name="zatwierdzono">
+    <p>Okres przed likwidacją albo przed ogłoszeniem upadłości możesz zamknąć bez daty, jeśli zaznaczysz poniżej. Program wtedy nie zapisze uchwały i nie policzy terminu KRS. Źródła prawa rozchodzą się co do tego, czy taki okres wymaga zatwierdzenia, i decyduje jednostka.</p>
+    <label><input type="checkbox" id="okres-bez-zatwierdzenia" name="bez_zatwierdzenia" value="1"> Zamknij bez daty zatwierdzenia (tylko okres przed likwidacją albo upadłością)</label>
     <label for="okres-potwierdz">Aby potwierdzić, wpisz: <code>ZAMKNIJ OKRES</code> i numer wybranego okresu, podany przy nim na liście</label>
     <input type="text" id="okres-potwierdz" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
     <button type="submit" class="nieodwracalny">Zamknij okres</button>
