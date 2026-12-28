@@ -1405,7 +1405,8 @@ def test_cli_korekta_srodka_bez_wiersza_rejestru_pokazuje_stala(tmp_path, capsys
 
     kod = main(
         ["--config", str(tmp_path / "config.toml"), "kpir", "zaksieguj", "zakup",
-         "--faktura-id", str(korekta), "--miesiac", "2026-12", "--kolumna", "15", "--przyczyna-korekty", "pozostale"]
+         "--faktura-id", str(korekta), "--miesiac", "2026-12", "--kolumna", "15", "--odliczenie", "przepis",
+         "--przyczyna-korekty", "pozostale"]
     )
 
     wyjscie = capsys.readouterr().out
