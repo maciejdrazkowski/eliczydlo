@@ -1970,6 +1970,38 @@ def test_poprawka_okresu_i_rodzaju_wygrywa_z_tytulu(cfg, conn):
     assert wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT) == []
 
 
+def test_zaliczka_cit_na_granicy_okresow_zapisuje_okres_wskazany_przy_zatwierdzeniu(cfg, conn):
+    """Luty 2027 dzieli granicę okresów: 2026/2027 kończy się 14.02.2027, likwidacja zaczyna się 15.02.2027.
+    Zaliczka CIT z tytułu `CIT 27M02` bez wskazanego okresu jest odmawiana, a z okresem `przed` zapisuje
+    wpłatę 300,00 zł z tym okresem. Ręcznie: okres 2026/2027 ma nr `przed`, wpłata 300,00 zł.
+    Mutacja nieprzekazująca `okres_obrotowy_id` do `zapisz_wplate` zapisuje wpłatę bez okresu, więc test jest czerwony.
+    Na starym kodzie pierwsze wywołanie z `okres_obrotowy_id` pada na TypeError, bo parametr nie istnieje."""
+    from eliczydlo.ksiegi import model as ksiegi_model
+
+    przed = ksiegi_model.otworz_okres(
+        conn, nazwa="2026/2027", data_od=date(2026, 7, 1), data_do=date(2027, 2, 14), zamkniecie_znane=True
+    )
+    ksiegi_model.otworz_okres(conn, nazwa="likwidacja", data_od=date(2027, 2, 15), data_do=date(2027, 6, 30))
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2026, 7, 1))
+    pozycja_id = _pozycja(
+        conn, kwota=Decimal("-300.00"), opis="CIT 27M02 / NIP 1122003017", rachunek=MIKRO, data_waluty="2027-02-20"
+    )
+    with pytest.raises(NieprawidloweDaneError) as bez_okresu:
+        uslugi_bank.zatwierdz_propozycje(cfg, conn, pozycja_id, kontekst=_kontekst("zaliczka CIT bez okresu"))
+    assert bez_okresu.value.kod == wplaty.KOD_WPLATA_NA_GRANICY
+    assert wplaty.lista(conn) == []
+    wynik = uslugi_bank.zatwierdz_propozycje(
+        cfg,
+        conn,
+        pozycja_id,
+        kontekst=_kontekst("zaliczka CIT z okresem"),
+        okres_obrotowy_id=przed,
+    )
+    assert [w.rodzaj for w in wynik.wplaty] == [wplaty.RODZAJ_ZALICZKA_CIT]
+    wiersz = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_CIT)[0]
+    assert wiersz.okres == "2027-02" and wiersz.okres_obrotowy_id == przed
+
+
 def test_poprawiona_data_wplaty_z_innego_roku_trafia_do_wiersza(cfg, conn):
     """Waluta przelewu 2027-01-02, zapłacono 2026-12-31: właściciel poprawia datę przy zatwierdzeniu.
     Kolumna `data_wplaty` wiersza ma datę poprawkę (2026-12-31), a nie datę waluty (2027-01-02).
