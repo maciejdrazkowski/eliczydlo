@@ -823,6 +823,50 @@ def test_dopisywanie_rat_ma_limit_i_odmawia_przed_zapisem(conn: sqlite3.Connecti
     assert conn.execute("SELECT COUNT(*) FROM srodek_trwaly").fetchone()[0] == 0
 
 
+def test_zaksiegowana_rata_po_poprawce_przed_zostaje_i_suma_rat_rowna_reszcie(conn: sqlite3.Connection):
+    """Ręcznie. Wartość 12 000 zł, stawka 20 %: rata 200 zł. Przyjęcie 10.03.2025, rozkład 2025-04..2030-03 (60 × 200 zł).
+    Odpisy sprzed programu 11 850 zł do 2025-12: reszta 150 zł, więc po 2025-12 zostaje tylko 2026-01 = 150 zł
+    (rata przycięta z końca rozkładu). Księgujemy 2026-01 na 150 zł.
+    Poprawka: odpisy sprzed programu 6 000 zł, reszta 12 000 − 6 000 = 6 000 zł. Zaksięgowane 150 zł zostaje w 2026-01,
+    2026-02..2028-06 po 200 zł (29 × 200 = 5 800 zł), 2028-07 po 50 zł. Razem 150 + 5 800 + 50 = 6 000 zł."""
+    srodek_id = _stary_srodek_2025(
+        conn, odpisy_przed_programem=Decimal("11850"), odpisy_przed_programem_do="2025-12"
+    )
+    srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-01")
+    srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, odpisy_przed_programem=Decimal("6000"))
+
+    ogon = [p for p in srodki_trwale.plan_odpisow(conn, srodek_id) if p.miesiac > "2025-12"]
+
+    assert (ogon[0].miesiac, ogon[0].kwota, ogon[0].zaksiegowany) == ("2026-01", Decimal("150"), True)
+    assert (ogon[-1].miesiac, ogon[-1].kwota) == ("2028-07", Decimal("50"))
+    assert len(ogon) == 31
+    assert all(p.kwota == Decimal("200") for p in ogon[1:-1])
+    assert sum((p.kwota for p in ogon), Decimal("0")) == Decimal("6000")
+
+
+def test_zaksiegowany_odpis_za_miesiac_poza_skroconym_rozkladem_wchodzi_do_planu(conn: sqlite3.Connection):
+    """Ręcznie. Wartość 12 000 zł, stawka 20 %, przyjęcie 10.03.2025, odpisy sprzed programu 1 800 zł do 2025-12
+    (9 rat 2025-04..12). Reszta do rozłożenia 10 200 zł. Remanent 2030 i księgowanie 2030-01 na 200 zł (plan przed
+    zmianą stawki: 2026-01..2030-03 po 200 zł, równo z resztą). Potem stawka za 2028 zmieniona na 40 %: rata 400 zł,
+    rok 2028 = 11 × 400 + 400 w grudniu = 4 800 zł. Rozkład po 2025-12: 2026 = 2 400, 2027 = 2 400, 2028 = 4 800,
+    2029-01..03 = 3 × 200 = 600 zł, razem 10 200 zł, koniec w 2029-03. Zaksięgowane 2030-01 leży poza rozkładem.
+    Suma planu musi wynosić resztę, więc zaksięgowane 200 zł wchodzi do planu, a z końca rozkładu schodzi 200 zł:
+    2029-03 znika, 2029-02 = 200 zł. Oczekiwane: suma 10 200 zł, bez 2029-03, ostatnia pozycja 2030-01 = 200 zł zaksięgowana."""
+    srodek_id = _stary_srodek_2025(conn, odpisy_przed_programem=Decimal("1800"), odpisy_przed_programem_do="2025-12")
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2030, data_spisu=date(2030, 1, 1), wartosc=Decimal("0"))
+    srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2030-01")
+    conn.execute(
+        "INSERT INTO srodek_stawka_roku (srodek_trwaly_id, rok, stawka) VALUES (?, 2028, '0.40')", (srodek_id,)
+    )
+
+    ogon = [p for p in srodki_trwale.plan_odpisow(conn, srodek_id) if p.miesiac > "2025-12"]
+
+    assert sum((p.kwota for p in ogon), Decimal("0")) == Decimal("10200")
+    assert "2029-03" not in [p.miesiac for p in ogon]
+    assert (ogon[-2].miesiac, ogon[-2].kwota) == ("2029-02", Decimal("200"))
+    assert (ogon[-1].miesiac, ogon[-1].kwota, ogon[-1].zaksiegowany) == ("2030-01", Decimal("200"), True)
+
+
 def test_odpisy_przed_programem_przy_degresywnej_zachowuja_sume_reszty(conn: sqlite3.Connection, monkeypatch):
     """Metoda degresywna z odpisami sprzed programu, w zakresie, który program umie policzyć: przyjęcie 10.02.2026,
     współczynnik 2,0 obowiązuje od 1.01.2026 (rejestr). Ręcznie: 12 345,67 zł, stawka 30 %, odpisy sprzed programu
