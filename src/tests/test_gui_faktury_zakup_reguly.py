@@ -133,6 +133,8 @@ def _ekran(qtbot, cfg, watek, pomost_zadan) -> EkranFakturyZakupu:
     stan = StanAplikacji(srodowisko_domyslne="test", entity_id=_NIP_FIRMY)
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
+    # Miesiąc przypięty do danych testu (faktura z sierpnia 2026), nie do zegara maszyny.
+    ekran.ustaw_okres("2026-08")
     # Odświeżenie zleca listę i, dla JDG, reguły i propozycje. Czekamy na
     # komplet: bez tego zaległy wynik reguł wypadłby jako „wynik zaksięgowania”
     # w kolejnym czekaniu (kontrakt pomostu, `czekaj_na` w fikstury_qt).

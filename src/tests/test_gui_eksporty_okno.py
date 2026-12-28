@@ -90,6 +90,8 @@ def uruchom(qtbot, tmp_path, komunikaty):
             watek.start()
         glowne = OknoGlowne(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
         qtbot.addWidget(glowne)
+        # Miesiąc przypięty w teście: bez tego rok okna idzie za zegarem i dane z 2026 znikają od 1 lutego 2027.
+        glowne._zmien_okres(f"{ROK}-09")
         return SimpleNamespace(cfg=cfg, watek=watek, glowne=glowne)
 
     yield _uruchom

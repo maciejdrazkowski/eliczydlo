@@ -87,6 +87,8 @@ class Serwer:
         stan = StanAplikacji(srodowisko_domyslne="test")
         okno = OknoGlowne(watek.cfg_okna, watek, stan)
         self.qtbot.addWidget(okno)
+        # Rok przypięty w teście, żeby nie zależał od zegara maszyny (od 1.02.2027 okno idzie za nim).
+        okno._zmien_okres("2026-12")
         return okno
 
     def zatrzymaj(self, watek: WatekZdalnyTestowy) -> None:
