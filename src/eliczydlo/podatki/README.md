@@ -10,6 +10,8 @@ leżą w `podatki/rejestr_regul.py` z podstawą prawną przy każdej.
 i dzień bez odsetek (`ostatni_dzien_bez_odsetek`). Wszystkie wołają te same funkcje. Próg bierze się z rejestru:
 dla podatków trzy opłaty za polecenie, dla składek 1% minimalnego wynagrodzenia. Opłata prolongacyjna w `koszt_planu`
 liczy się jedną stawką z dnia wniosku: to szacunek, bo art. 57 § 3 OP każe brać stawkę z dnia decyzji, a ten dzień funkcja nie zna.
+`odsetki_stale` (stała stopa podana wprost, bez progu, do grosza) i `dzienny_koszt` (stawka dnia z rejestru) to osobne funkcje w tym module; nie zastępują rachunku zaległości.
+`kary_skarbowe.py` (widełki kar z minimalnego wynagrodzenia, sankcje VAT z art. 112b ustawy o VAT) i `egzekucja.py` (koszty egzekucji z art. 64 ustawy o postępowaniu egzekucyjnym w administracji) liczą z reguł w rejestrze: minimalne wynagrodzenie, stawki sankcji i opłat. Ułamki kar (1/10, 1/3, 5 ×) i próg 25 % z art. 56b są stałymi przepisu w `kary_skarbowe.py`.
 
 ## Koszt samochodu osobowego (KŚT 741)
 
@@ -109,3 +111,13 @@ Stan cywilny za rok ma trzy wartości (`pit36_xml.STANY_CYWILNE`), a próg ulgi 
 - `inny`: próg 56 000 zł z dochodu podatnika, a samotne wychowywanie (art. 6 ust. 4c) to flaga dziecka w `pit36_ulgi`.
 
 Wspólne rozliczenie przy ślubie w trakcie roku jest dozwolone (art. 6 ust. 2 pkt 2) i wymaga danych małżonka; rozliczenie osobne nie wymaga jego dochodu. Brak stanu przy uldze na dzieci to odmowa, a program nie zgaduje progu. Okno, strona i CLI wołają te same funkcje. Stan zapisany przed migracją 0411 zostaje (ta sama tabela `zeznanie_pit36_dane`, przebudowana z nowym CHECK).
+
+## Skutek kwoty i porównanie form (`skutek_kwoty.py`)
+
+`skutek_kwoty` to rok bez kwoty minus rok z kwotą, dla skali, liniowego, ryczałtu i CIT; dodatnia wartość znaczy mniej do zapłaty.
+`porownanie_form` zestawia skalę, liniowy i ryczałt jednoosobowej działalności, rosnąco po łącznym obciążeniu. Rachunek roku robią
+`obliczenia`, `cit` i `ryczalt`, a stawki i progi są z rejestru na dzień roku. `danina` liczy daninę solidarnościową od podstawy
+PIT z progiem i stawką na 1 grudnia roku. Brak reguły na rok to odmowa `podatki.brak_reguly`, nie zero.
+Forma idzie z karty (`forma`), a bez niej z konfiguracji i profilu na 1 grudnia: spółka z o.o. liczy CIT z ewidencji roku, spółka cywilna
+bierze formę i udział wspólnika z odpowiedzi. Udział dzieli kwotę spółki i dochód z księgi, ale nie odpowiedź `dochod_z`, która jest
+dochodem wspólnika. Dochód z księgi to dolne oszacowanie za zamknięte miesiące i tak jest opisany w wyniku.
