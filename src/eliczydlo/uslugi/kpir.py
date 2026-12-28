@@ -293,6 +293,8 @@ class ZapisZakupu:
     ksiegowanie: kpir_model.WynikKsiegowaniaFaktury | None
     #: Zdanie o koszcie korekty bez wpisu KPiR; `None` w pozostałych gałęziach.
     opis_bez_wpisu: str | None
+    #: Zdanie o rozbieżności wpisu człowieka z kursem oryginału; `None`, gdy rozbieżności nie ma.
+    zdanie_rozbieznosci: str | None = None
 
 
 def opis_kosztu_zakupu(wynik: kpir_model.WynikKsiegowaniaFaktury, *, zeznanie_zlozone: bool = False) -> str:
@@ -1582,6 +1584,7 @@ def zaksieguj_zakup(
                     vat_nieodliczony=Decimal("0"),
                     ksiegowanie=None,
                     opis_bez_wpisu=OPIS_KOREKTY_SRODKA_TRWALEGO if srodkiem else OPIS_KOREKTY_TYLKO_VAT,
+                    zdanie_rozbieznosci=zdanie_rozbieznosci,
                 )
             # Korekta z kosztem bierze prawo oryginału, gdy każdy oryginał ma czynny wiersz rejestru. Korekta obniża
             # VAT naliczony oryginału, więc inny wybór przy korekcie to odmowa w `_prawo_korekty_tylko_vat`.
@@ -1641,6 +1644,7 @@ def zaksieguj_zakup(
                     vat_nieodliczony=Decimal("0"),
                     ksiegowanie=None,
                     opis_bez_wpisu=None,
+                    zdanie_rozbieznosci=zdanie_rozbieznosci,
                 )
             rv_id = _zasil_rejestr_vat(
                 conn, faktura_zakupu_id, odliczenie, proporcja, srodek_trwaly, podstawa_czesciowego
@@ -1654,6 +1658,7 @@ def zaksieguj_zakup(
         vat_nieodliczony=vat_nieodliczony,
         ksiegowanie=ksiegowanie,
         opis_bez_wpisu=None,
+        zdanie_rozbieznosci=zdanie_rozbieznosci,
     )
 
 
@@ -1721,7 +1726,7 @@ def zaksieguj_zakup_i_eksportuj(
                 # Korekta tylko VAT zmienia okres odliczenia jak zwykły zakup, więc zdanie o JPK idzie tą samą drogą.
                 # Bez wiersza rejestru nie ma okresu, którego zdanie dotyczy.
                 informacja=_dolacz_zdanie(
-                    zdanie_rozbieznosci,
+                    zapis.zdanie_rozbieznosci,
                     None if zapis.rejestr_vat_id is None else rv_model.ostrzezenie_okresu_zakupu(
                         conn, faktura_zakupu_id, wysylka_z_programu=placi_pit_osoby_fizycznej(cfg)
                     ),
@@ -1774,7 +1779,7 @@ def zaksieguj_zakup_i_eksportuj(
         )
         if blad_progu is not None:
             informacja = blad_progu if informacja is None else f"{informacja} {blad_progu}"
-        informacja = _dolacz_zdanie(zdanie_rozbieznosci, informacja)
+        informacja = _dolacz_zdanie(zapis.zdanie_rozbieznosci, informacja)
         return WynikZaksiegowaniaZakupu(
             wpis_id=ksiegowanie.wpis_id,
             faktura_zakupu_id=faktura_zakupu_id,
