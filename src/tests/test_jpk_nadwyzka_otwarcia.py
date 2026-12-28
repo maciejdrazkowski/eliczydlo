@@ -363,6 +363,7 @@ def test_korekta_kwartalna_z_uzasadnieniem_przyjeta_daje_p39_nastepnego_kwartalu
     sciezka, skrot = _plik_deklaracji(
         tmp_path, "JPK_V7K_2026-03.xml", "230", dodatkowe="<P_ORDZU>Błąd w fakturze nr 12</P_ORDZU>"
     )
+    _deklaracja_v7k(conn, "2026-03", "230")
     _przyjeta_proba(conn, sciezka, skrot, "2026-03", tabela="proba_wysylki_jpk_v7k")
     dane = jpk_dane.zbierz_kwartal(conn, "2026-06", cfg=_CfgStartu(date(2026, 1, 1)))
     assert dane.kwartal_dane.p_39 == Decimal("230")
@@ -441,6 +442,7 @@ def test_ostrzezenie_po_deklaracji_czyta_przeniesiony_plik_poprzedniego_kwartalu
     katalog = cfg.sciezka("biezace") / "2027" / "jpk"
     katalog.mkdir(parents=True)
     _, skrot = _plik_deklaracji(katalog, "JPK_V7K_2027-03.xml", "230")
+    _deklaracja_v7k(conn, "2027-03", "230")
     _przyjeta_proba(
         conn, r"C:\dane\20_BIEZACE\2027\jpk\JPK_V7K_2027-03.xml", skrot, "2027-03", tabela="proba_wysylki_jpk_v7k"
     )
@@ -457,6 +459,7 @@ def test_ostrzezenie_po_deklaracji_bez_pliku_daje_powod_zamiast_wyjatku(conn, tm
     oznacz_podmiot(conn)
     _profil_czynny_od(conn, date(2026, 1, 1), czestotliwosc="kwartalna")
     cfg = _konfiguracja(tmp_path)
+    _deklaracja_v7k(conn, "2027-03", "230")
     _przyjeta_proba(
         conn, r"C:\dane\20_BIEZACE\2027\jpk\JPK_V7K_2027-03.xml", "a" * 64, "2027-03", tabela="proba_wysylki_jpk_v7k"
     )
