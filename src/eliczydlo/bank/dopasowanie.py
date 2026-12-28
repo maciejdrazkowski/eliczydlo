@@ -1132,6 +1132,7 @@ def dopasuj_wszystkie(conn: sqlite3.Connection, *, roznica_w_kpir: bool = True) 
                     conn,
                     operacja="dopasowanie_platnosci",
                     encja="wyciag_pozycja",
+                    encja_id=p["id"],
                     dane_po={"id": p["id"], "typ": kandydat.typ, "faktura_id": kandydat.faktura_id, "powod": kandydat.powod},
                 )
                 dopasowane.append(p["id"])
