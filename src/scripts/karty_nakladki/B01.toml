@@ -84,6 +84,15 @@ fakt = "zawieszenie_w_okresie"
 rowne = ["tak"]
 ocenia = "program"
 
+# Warunki 1.3, 2.3 i 4.1 zostają pytaniami o zdanie: rejestr faktów programu nie ma faktu o roli osoby składającej
+# czynny żal, o zapłacie w terminie wyznaczonym przez urząd ani o okresach bez JPK.
+[[warunek]]
+wyjscie = 6
+numer = 3
+fakt = "forma_firmy"
+rowne = ["sp_cywilna", "sp_zoo"]
+ocenia = "program"
+
 [[licz]]
 numer = 1
 nazwa = "zalegly_vat"
@@ -98,6 +107,7 @@ rodzaj = "odsetki"
 etykieta = "Razem do zapłaty"
 nazwa = "razem"
 rodzaj = "suma"
+parametry = { skladniki = "zalegly_vat,odsetki" }
 wzor = "zaległy VAT plus odsetki za zwłokę"
 dane = "wyniki liczeń zalegly_vat i odsetki"
 
@@ -106,6 +116,7 @@ numer = 3
 nazwa = "odsetki_urzad"
 rodzaj = "odsetki"
 parametry = { mnoznik = "odsetki_podwyzszone_ulamek" }
+wzor = "zaległość × stawka × 150% × dni / 365"
 
 [[licz]]
 numer = 5

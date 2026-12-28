@@ -149,13 +149,6 @@ typ = "wybor"
 odpowiedzi = [["tak", "Tak"], ["nie", "Nie"]]
 po_co = ""
 
-[[pytania]]
-fakt = "b01.w6.3"
-tresc = "Czy to się zgadza: Nie dotyczy osoby fizycznej, która za ten sam czyn odpowiada z KKS (jej dodatkowego zobowiązania w ogóle się nie ustala)."
-typ = "wybor"
-odpowiedzi = [["tak", "Tak"], ["nie", "Nie"]]
-po_co = ""
-
 [[liczenia]]
 nazwa = "zalegly_vat"
 etykieta = "Zaległy VAT za okres"
@@ -177,7 +170,7 @@ nazwa = "odsetki_urzad"
 etykieta = "Odsetki przy ujawnieniu przez urząd"
 rodzaj = "odsetki"
 parametry = [["mnoznik", "odsetki_podwyzszone_ulamek"]]
-wzor = "odsetki × 150%"
+wzor = "zaległość × stawka × 150% × dni / 365"
 dane = "jak wyżej"
 
 [[liczenia]]
@@ -208,7 +201,7 @@ dane = "data wykreślenia podana przez człowieka"
 nazwa = "razem"
 etykieta = "Razem do zapłaty"
 rodzaj = "suma"
-parametry = []
+parametry = [["skladniki", "zalegly_vat,odsetki"]]
 wzor = "zaległy VAT plus odsetki za zwłokę"
 dane = "wyniki liczeń zalegly_vat i odsetki"
 
@@ -757,9 +750,9 @@ ocenia = "czlowiek"
 
 [[wyjscia.warunki]]
 tekst = "Nie dotyczy osoby fizycznej, która za ten sam czyn odpowiada z KKS (jej dodatkowego zobowiązania w ogóle się nie ustala)."
-fakt = "b01.w6.3"
-rowne = ["tak"]
-ocenia = "czlowiek"
+fakt = "forma_firmy"
+rowne = ["sp_cywilna", "sp_zoo"]
+ocenia = "program"
 
 [[wyjscia.warunki]]
 tekst = "Górna granica z przepisu; konkretny procent od oceny urzędu."
