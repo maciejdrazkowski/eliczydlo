@@ -669,3 +669,34 @@ def test_storno_dekretu_wplaty_z_potwierdzeniem_przechodzi_i_zostawia_wplate(spo
         (wplata_id,),
     ).fetchone()[0]
     assert zdarzenia == 1
+
+
+def test_zdanie_o_wplacie_po_stornie_podaje_wplate_ktora_zostaje(spolka, monkeypatch):
+    """Wpłata składek 3815,67 zł zaksięgowana dekretem, potwierdzenie przelewu uniemożliwia jej usunięcie (odmowa
+    `_sprawdz_usuniecie_wplaty` podmieniona). Storno przechodzi, a wpłata dalej wskazuje stornowany dekret, więc odczyt
+    po stornie zwraca zdanie z jej numerem: „Wpłata N zostaje w rejestrze i zapłatę trzeba zaksięgować ponownie.”
+    Dla dekretu bez wpłaty, a także dla dekretu niestornowanego, odczyt zwraca None."""
+    cfg, conn = spolka
+    _zaplac(cfg, conn, data_tekst="2026-12-15", kwota_tekst=_SKLADKI_IX_02)
+    dekret_id = _dekret_ostatniej_wplaty(conn)
+    wplata_id = int(conn.execute("SELECT id FROM wplata WHERE dekret_id = ?", (dekret_id,)).fetchone()[0])
+
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    def _potwierdzenie(conn_, wplata):
+        raise NieprawidloweDaneError("Wpłata ma potwierdzenie przelewu.", kod="podatki.wplata_z_potwierdzeniem")
+
+    monkeypatch.setattr(uslugi_podatki, "_sprawdz_usuniecie_wplaty", _potwierdzenie)
+    assert uslugi_ksiegi.zdanie_o_wplacie_po_stornie(conn, dekret_id) is None
+    uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("storno wpłaty z potwierdzeniem"),
+        dekret_id=dekret_id,
+        data_zaksiegowania=date(2026, 12, 16),
+        opis="storno wpłaty z potwierdzeniem",
+    )
+
+    assert uslugi_ksiegi.zdanie_o_wplacie_po_stornie(conn, dekret_id) == (
+        f"Wpłata {wplata_id} zostaje w rejestrze i zapłatę trzeba zaksięgować ponownie."
+    )
+    assert uslugi_ksiegi.zdanie_o_wplacie_po_stornie(conn, 999999) is None
