@@ -109,12 +109,13 @@ DZIEN_ZALEGLOSCI = date(2027, 1, 25)
 NAZWA_WLASCICIELA = uslugi_rozliczenie.NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA
 
 
-def test_nadplata_platnika_nie_daje_zaleglosci_wlasciciela(jdg_z_pracownica):
+def test_nadplata_platnika_nie_daje_zaleglosci_wlasciciela(jdg_z_pracownica, kontekst):
     """Wpłata 4444,13 zł na DRA płatnika (cała kwota z czasu przed poprawką) przekracza należność 2517,37 zł o 1926,76 zł.
     To nadwyżka składek właściciela wpłaconych jednym rodzajem, więc DRA płatnika nie ma zaległości, a zaległość właściciela
     nie jest wykazana ani z kwotą, ani z odsetkami. Zamiast tego jest wpis do rozdzielenia wpłaty. Rachunek: 4444,13 − 2517,37 = 1926,76."""
     cfg, conn = jdg_z_pracownica
     _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst="4444,13")
+    _zloz_dra_platnika(cfg, conn, kontekst)
 
     zaleglosci = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIEN_ZALEGLOSCI)
 
@@ -125,11 +126,12 @@ def test_nadplata_platnika_nie_daje_zaleglosci_wlasciciela(jdg_z_pracownica):
     assert "rozdziel" in nieustalone[0].powod
 
 
-def test_zaleglosc_wlasciciela_liczy_sie_raz_gdy_platnik_zaplacil_nalezne(jdg_z_pracownica):
+def test_zaleglosc_wlasciciela_liczy_sie_raz_gdy_platnik_zaplacil_nalezne(jdg_z_pracownica, kontekst):
     """Płatnik zapłacił dokładnie 2517,37 zł (należność DRA bez składek właściciela), więc nadwyżki nie ma i zaległość właściciela
     jest pełna: 1926,76 zł, jedna pozycja. DRA płatnika nie ma zaległości. Ręcznie: 2517,37 + 1926,76 = 4444,13 zł = DRA bez zdrowotnej."""
     cfg, conn = jdg_z_pracownica
     _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst="2517,37")
+    _zloz_dra_platnika(cfg, conn, kontekst)
 
     zaleglosci = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIEN_ZALEGLOSCI)
 
