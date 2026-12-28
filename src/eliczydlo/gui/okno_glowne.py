@@ -1174,9 +1174,7 @@ class OknoGlowne(QMainWindow):
         # ma prawa mieć w niej ani jednego wiersza; zlecenie kosztowałoby
         # turę kolejki, żeby nikomu niczego nie pokazać.
         if self._ekran_ksiega is not None:
-            self.kontekst_powloki.wyslij(
-                self._watek, _POL_KSIEGA, polecenia.pobierz_wiersze_ksiegi, rok
-            )
+            self._zlec_ksiege(rok)
         # Rok remanentów bierze się z nagłówka, nie z zegara: ekran dostaje go przy każdym odświeżeniu.
         # To samo odświeżenie wczytuje sekcję zakończenia działalności, która czyta stan z configu i bazy. Bez niego
         # zostaje napis „Wczytywanie stanu…” i wyszarzone przyciski, aż właściciel naciśnie „Pokaż” (C120#3).
@@ -1524,7 +1522,7 @@ class OknoGlowne(QMainWindow):
             self._tekst_bledu = ""
             self._odswiez_pas_stanu()
         elif id_polecenia == _POL_KSIEGA and self._ekran_ksiega is not None:
-            self._ekran_ksiega.ustaw_wiersze(int(self._okres[:4]), wynik)  # type: ignore[arg-type]
+            self._ekran_ksiega.ustaw_wiersze(self._rok_ksiegi, wynik)  # type: ignore[arg-type]
             self._naglowek.status.gotowe("Księga zaktualizowana.")
             self._dopisz_chwile_danych()
         elif id_polecenia == _POL_PRZYCHOD:
@@ -1534,8 +1532,7 @@ class OknoGlowne(QMainWindow):
                     zdanie = f"{zdanie}\n{wynik.ostrzezenie}"
                 QMessageBox.information(self, "Przychód zaksięgowany", zdanie)
             self._naglowek.status.gotowe("Przychód zaksięgowany w KPiR.")
-            self.kontekst_powloki.wyslij(
-                self._watek, _POL_KSIEGA, polecenia.pobierz_wiersze_ksiegi, int(self._okres[:4])
+            self._zlec_ksiege(int(self._okres[:4])
             )
         elif id_polecenia == _POL_WYDRUK:
             if wynik is None:
@@ -1571,8 +1568,7 @@ class OknoGlowne(QMainWindow):
                 self._naglowek.status.gotowe("Eksport zamknięć zakończony.")
         elif id_polecenia == _POL_NATURA:
             self._naglowek.status.gotowe("Wynagrodzenie w naturze zapisane.")
-            self.kontekst_powloki.wyslij(
-                self._watek, _POL_KSIEGA, polecenia.pobierz_wiersze_ksiegi, int(self._okres[:4])
+            self._zlec_ksiege(int(self._okres[:4])
             )
         elif id_polecenia == _POL_KOREKTA_VAT:
             if isinstance(wynik, uslugi_kpir.WynikKorektyVatPoUtracie):
@@ -1586,8 +1582,7 @@ class OknoGlowne(QMainWindow):
                     f"koszty zmniejszone o {formatuj_kwote(wynik.redukcja)} zł, przychód {formatuj_kwote(wynik.przychod)} zł.",
                 )
             self._naglowek.status.gotowe("Korekta kosztu o VAT zapisana w KPiR.")
-            self.kontekst_powloki.wyslij(
-                self._watek, _POL_KSIEGA, polecenia.pobierz_wiersze_ksiegi, int(self._okres[:4])
+            self._zlec_ksiege(int(self._okres[:4])
             )
         elif id_polecenia == _POL_EKSPORT:
             if self._panel_eksportu_ksiegi is not None:
@@ -1665,13 +1660,23 @@ class OknoGlowne(QMainWindow):
         """Miesiąc z nagłówka obowiązuje cały program. Ekrany miesięczne dostają go
         przez `ustaw_okres` i czytają dane za niego. Widoczny ekran odczytuje od razu,
         ukryty dostaje znacznik i czyta dopiero przy wejściu (`_doczytaj`)."""
+        rok_przed = int(self._okres[:4])
         self._okres = okres
         self._naglowek.ustaw_okres(okres)
         self._pasek_powrotu.ustaw(okres, self._okres_startowy)
         self._rozeslij_okres()
+        if int(okres[:4]) != rok_przed:
+            # Pulpit i Księga biorą rok z okna: bez odczytu zostałyby na starym roku.
+            self._odswiez_dane()
+            return
         for ekran in self._ekrany_miesieczne():
             self._do_odswiezenia.add(ekran)
         self._doczytaj(self._stos_ekranow.currentWidget())
+
+    def _zlec_ksiege(self, rok: int) -> None:
+        """Odczyt KPiR za `rok`. Rok zapamiętany tutaj, bo odpowiedź ma opisywać rok zlecenia."""
+        self._rok_ksiegi = rok
+        self.kontekst_powloki.wyslij(self._watek, _POL_KSIEGA, polecenia.pobierz_wiersze_ksiegi, rok)
 
     def _rozeslij_okres(self) -> None:
         """Miesiąc z nagłówka wchodzi do wszystkich ekranów miesięcznych. Samo wpisanie,
