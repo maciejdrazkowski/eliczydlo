@@ -152,6 +152,18 @@ def test_jdg_dostaje_wciaz_osiem_plikow_toru_kpir(
     assert all((katalog / n).is_file() for n in nazwy)
 
 
+def test_jdg_z_dwoma_latami_dostaje_zamkniecia_roczne_raz(
+    jdg: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Eksport po zmianie dla dwóch lat zwraca `zamkniecia-roczne.csv` jeden raz: plik ma wszystkie lata, a lista
+    trafia do człowieka. Przed poprawką funkcja dopisuje go raz na każdy rok, więc liczba 2 zamiast 1 pada na asercji."""
+    cfg, conn = jdg
+
+    pliki = uslugi_eksport.eksportuj_po_zmianie(cfg, conn, _ROK, _ROK + 1)
+
+    assert [p.name for p in pliki].count("zamkniecia-roczne.csv") == 1
+
+
 def test_spolka_dostaje_dziennik_i_obroty(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
