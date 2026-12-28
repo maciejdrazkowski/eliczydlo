@@ -42,7 +42,7 @@ from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi.kpir import wymagaj_ksiege_podatkowej, wymagaj_przed_zakonczeniem
 from eliczydlo.uslugi.prawo_odliczenia import data_zaplaty_nie_z_przyszlosci
-from eliczydlo.uslugi.rejestr_vat import _KOREKTA_JPK
+from eliczydlo.uslugi.rejestr_vat import KOREKTA_JPK, KOREKTA_JPK_WYSYLKA
 from eliczydlo.uslugi.wejscie import operacja
 
 _DZIESIETNA = re.compile(r"^\d+(?:[.,]\d+)?$")
@@ -1472,8 +1472,12 @@ def rozlicz_korekte(
                 (data_przeplywu.isoformat(), 1 if decyzja.ma_prawo else 0, rachunek_wpis, dokument, decyzja.powod, id_korekty),
             )
         conn.execute("UPDATE faktura_rr SET rozliczenie_zakup_id = ? WHERE id = ?", (fz_korekty_id, korekta_id))
-        if prawo != "brak" and rv_model.okres_zamkniety_jpk(conn, okres_vat):
-            korekta_jpk = _KOREKTA_JPK
+        if prawo != "brak":
+            # Zdanie mówi o złożeniu tylko przy JPK, który obejmuje ten okres. Wysyłka bez wyniku dostaje osobne zdanie.
+            if rv_model.jpk_zlozony_za_okres(conn, okres_vat):
+                korekta_jpk = KOREKTA_JPK
+            elif rv_model.wysylka_w_drodze_od(conn, okres_vat):
+                korekta_jpk = KOREKTA_JPK_WYSYLKA
         dziennik.zapisz(
             conn,
             operacja="rr_rozliczenie_korekty",
