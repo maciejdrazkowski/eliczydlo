@@ -116,6 +116,7 @@ ZAPISY_OKNA = frozenset(
         "wyslij_kopie_do_celow",
         "wyslij_zeznanie_testowo_edeklaracje",
         "wykonaj_ksef_pull",
+        "wykonaj_ksef_zbiorcze",
         "wystaw_fakture",
         "zadekretuj_fakture_sprzedazy",
         "zadekretuj_fakture_zakupu",
@@ -139,7 +140,10 @@ ZAPISY_OKNA = frozenset(
         "zamknij_okres_ubezpieczenia",
         "dezaktywuj_osobe_ubezpieczenia",
         "zamknij_podstawe_etatu",
+        "popraw_podstawe_etatu",
+        "usun_podstawe_etatu",
         "przywroc_osobe_ubezpieczenia",
+        "popraw_osobe_ubezpieczenia",
         "popraw_podstawe_okresu",
         "zapisz_podstawe_mzp",
         "zapisz_profil_podatkowy",
@@ -150,6 +154,7 @@ ZAPISY_OKNA = frozenset(
         "zapisz_skladke_reczna",
         "zapisz_ulge_skladkowa",
         "usun_ulge_skladkowa",
+        "usun_okres_ubezpieczenia",
         "zapisz_ustawienia_firmy",
         "zapisz_wplate",
         "ustal_okres_wplaty_cit",
@@ -386,6 +391,11 @@ def test_odczyty_serwera_to_znany_zbior():
         "lista_obnizen_zobowiazania_vat",
         # Potwierdzenie ponowienia czyta numer, środowisko próby i datę P_1 z bazy serwera.
         "podsumowanie_ponowienia",
+        # Sytuacje liczą zaległości (XML zakupów i faktur leżą na serwerze) i skrzynkę pracy
+        # (certyfikat KSeF w sekretach serwera); kopia laptopa tych plików i sekretów nie ma.
+        "pobierz_sytuacje",
+        "pobierz_karte_sytuacji",
+        "katalog_sytuacji",
     }
 
 
@@ -466,8 +476,8 @@ def test_zapisy_nie_obejmuja_funkcji_niemutujacych():
 
 def test_zapisy_okna_z_inwentarza_sa_zapisami_albo_maja_zastepce():
     # Zapisy z inwentarza okna i dopisane później; wszystkie są zapisami okna i trafiają na listę `ZAPISY`.
-    # Złoty zbiór ma 137 zapisów (tabela okna); liczba 136 była nieaktualna od dopisania ostatniego zapisu okna.
-    assert len(ZAPISY_OKNA) == 137
+    # Zbiór ma wszystkie zapisy okna: 137 z tabeli okna, cztery z kartoteki ubezpieczeń i jeden zbiorczy KSeF.
+    assert len(ZAPISY_OKNA) == 142
     assert ZAPISY_OKNA <= MUTUJACE
     assert ZAPISY_OKNA <= set(UZYCIA)
     assert not sorted(ZAPISY_OKNA - set(ZAPISY) - set(ZASTEPOWANE_ZDALNIE))

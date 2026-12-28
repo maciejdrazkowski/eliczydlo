@@ -12,8 +12,10 @@ from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 import pytest
 
 from eliczydlo.core import db
-from eliczydlo.podatki import pit37, wplaty
+from eliczydlo.place import pit11
+from eliczydlo.podatki import pit37, skladki_spoleczne, wplaty
 from eliczydlo.podatki import ubezpieczenie as ub
+from eliczydlo.zlozenia import model as zlozenia_model
 
 #: Dzień, od którego liczy się „trwa” (koniec w tym dniu lub później to jeszcze trwanie). Stały, bez zegara.
 DZIS = date(2026, 12, 22)
@@ -586,7 +588,7 @@ def test_dezaktywacja_odmawia_przy_miesiacu_rozliczonym(conn, monkeypatch):
 
 
 def test_dezaktywacja_przy_otwartym_etacie_wskazuje_zamkniecie_okna_nie_okresu(conn):
-    """Uwaga 9: okres zamknięty 30.06.2026, a okno podstawy z etatu bez końca. Komunikat nie każe zamykać okresu
+    """Okres zamknięty 30.06.2026, a okno podstawy z etatu bez końca. Komunikat nie każe zamykać okresu
     (`okres-zamknij` zamyka tylko okres), tylko podaje polecenie, które zamyka okno etatu."""
     _wlasciciel_z_okresem(conn, od=date(2026, 1, 1), do=date(2026, 6, 30))
     uid = conn.execute("SELECT id FROM ubezpieczony").fetchone()[0]
@@ -754,7 +756,7 @@ def test_dezaktywacja_odmawia_przy_trwajacym_okresie_wspolnika(conn):
 
 
 def test_dezaktywacja_pracownika_z_trwajaca_umowa_placowa_odmawia(conn, tmp_path):
-    """Uwaga 3: listy płac i DRA liczą pracownika z trwającą umówą (`place/` nie czyta `aktywny`), więc
+    """Listy płac i DRA liczą pracownika z trwającą umówą (`place/` nie czyta `aktywny`), więc
     dezaktywacja odmawia i wskazuje zakończenie umowy. Umowę zakłada ten sam zasiew co w test_zus_kedu_platnika."""
     from tests.conftest import kontekst_testowy, oznacz_podmiot
     from tests.test_zus_kedu_platnika import PESEL_PRACOWNIK, _cfg, _umowa
@@ -770,7 +772,7 @@ def test_dezaktywacja_pracownika_z_trwajaca_umowa_placowa_odmawia(conn, tmp_path
 
 
 def test_dezaktywacja_pracownika_z_umowa_z_data_konca_mowi_do_kiedy_trwa(conn, tmp_path):
-    """Uwaga 4: umowa z datą końca nie zamyka się już poleceniem `place umowa zakoncz`, bo ono odmawia umowy z końcem.
+    """Umowa z datą końca nie zamyka się już poleceniem `place umowa zakoncz`, bo ono odmawia umowy z końcem.
     Komunikat podaje więc dzień, do którego umowa trwa, i nie każe jej zamykać. Umowa do 2027-06-30 trwa dziś."""
     from tests.conftest import kontekst_testowy, oznacz_podmiot
     from tests.test_zus_kedu_platnika import PESEL_PRACOWNIK, _cfg, _umowa
@@ -1287,3 +1289,489 @@ def test_granica_60_miesiecy_preferencje_nadal_pelne_miesiace(tmp_path, conn):
     assert blad.value.kod == "podatki.ulga_przerwa_60_miesiecy"
     assert ub.ulgi_okresu(conn, oid) == ()
 
+
+
+def test_wakacje_odmawiaja_przy_okresie_bez_pelnych_skladek(tmp_path, conn):
+    """Okres 05 10 00 tylko ze zdrowotną i bez podstawy: wakacje za lipiec 2026 odmawiają przed zapisem ulgi.
+    Ręcznie: 1.07.2026 do 31.07.2026 to pełny miesiąc (lipiec ma 31 dni), więc format wakacji przechodzi
+    i odmowa wynika wyłącznie z braku składek emerytalnej i podstawy."""
+    uid = _osoba(conn)
+    oid = _okres(conn, uid, kod_tytulu="05 10 00", zakres_skladek=("zdrowotne",))
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.zapisz_ulge(
+            conn,
+            okres_ubezpieczenia_id=oid,
+            rodzaj="wakacje_skladkowe",
+            obowiazuje_od=date(2026, 7, 1),
+            obowiazuje_do=date(2026, 7, 31),
+            podstawa_prawna="art. 17a ustawy o systemie ubezpieczeń społecznych",
+        )
+    assert blad.value.kod == "podatki.ulga"
+    assert ub.ulgi_okresu(conn, oid) == ()
+
+
+def test_odmowa_wakacji_wskazuje_usuniecie_okresu_a_nie_ulgi(tmp_path, conn):
+    """Uwaga z recenzji 17: przy okresie bez pełnych składek odmowa wakacji mówi o `okres-usun`. Nie ma tu ulgi do
+    usunięcia (wakacje się nie zapisały), więc wskazanie `ulga-usun` byłoby mylące. Ten sam przypadek co wyżej,
+    sprawdzony treścią komunikatu: w tekście jest `okres-usun`, nie ma `ulga-usun`."""
+    uid = _osoba(conn)
+    oid = _okres(conn, uid, kod_tytulu="05 10 00", zakres_skladek=("zdrowotne",))
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.zapisz_ulge(
+            conn,
+            okres_ubezpieczenia_id=oid,
+            rodzaj="wakacje_skladkowe",
+            obowiazuje_od=date(2026, 7, 1),
+            obowiazuje_do=date(2026, 7, 31),
+            podstawa_prawna="art. 17a ustawy o systemie ubezpieczeń społecznych",
+        )
+    assert "okres-usun" in str(blad.value)
+    assert "ulga-usun" not in str(blad.value)
+
+
+def test_wakacje_odmawiaja_przy_05_70_z_podstawa_bez_emerytalnej(tmp_path, conn):
+    """Okres 05 70 00 z zapisaną podstawą 5652,00 i zakresem tylko zdrowotnym. Dla kodu preferencyjnego
+    liczy się zakres z emerytalną, więc sama podstawa nie wystarcza: odmowa `podatki.ulga`, bez wiersza."""
+    uid = _osoba(conn)
+    oid = _okres(
+        conn, uid, kod_tytulu="05 70 00", zakres_skladek=("zdrowotne",), podstawa_deklarowana="5652,00"
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.zapisz_ulge(
+            conn,
+            okres_ubezpieczenia_id=oid,
+            rodzaj="wakacje_skladkowe",
+            obowiazuje_od=date(2026, 7, 1),
+            obowiazuje_do=date(2026, 7, 31),
+            podstawa_prawna="art. 17a ustawy o systemie ubezpieczeń społecznych",
+        )
+    assert blad.value.kod == "podatki.ulga"
+    assert ub.ulgi_okresu(conn, oid) == ()
+
+
+@pytest.mark.parametrize(
+    ("kod", "zakres", "podstawa"),
+    [
+        ("05 10 00", ("zdrowotne", "emerytalne", "rentowe"), None),
+        ("05 10 00", ("zdrowotne",), "5652,00"),
+    ],
+)
+def test_wakacje_przechodza_przy_pelnych_skladkach(tmp_path, conn, kod, zakres, podstawa):
+    """Pełny ZUS zapisuje wakacje: albo zakres z emerytalną, albo zapisana podstawa dla kodu 05 10 (reguła `pelny`
+    z `_wakacje_pelny`). Ręcznie: lipiec 2026 to 31 dni, zapis 1.07–31.07, więc zakres jest pełnym miesiącem."""
+    uid = _osoba(conn)
+    oid = _okres(conn, uid, kod_tytulu=kod, zakres_skladek=zakres, podstawa_deklarowana=podstawa)
+    ulga_id = ub.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=oid,
+        rodzaj="wakacje_skladkowe",
+        obowiazuje_od=date(2026, 7, 1),
+        obowiazuje_do=date(2026, 7, 31),
+        podstawa_prawna="art. 17a ustawy o systemie ubezpieczeń społecznych",
+    )
+    assert [u.id for u in ub.ulgi_okresu(conn, oid)] == [ulga_id]
+
+
+def test_wakacje_przy_nieistniejacym_okresie_zachowuja_kod_ulga(tmp_path, conn):
+    """Okres, którego nie ma, dalej odmawia kodem `podatki.ulga` (nie `podatki.okres_ubezpieczenia`)."""
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.zapisz_ulge(
+            conn,
+            okres_ubezpieczenia_id=999999,
+            rodzaj="wakacje_skladkowe",
+            obowiazuje_od=date(2026, 7, 1),
+            obowiazuje_do=date(2026, 7, 31),
+            podstawa_prawna="art. 17a ustawy o systemie ubezpieczeń społecznych",
+        )
+    assert blad.value.kod == "podatki.ulga"
+
+
+def test_podstawa_etatu_za_zlozona_dra_wymaga_potwierdzenia(tmp_path, conn):
+    """Właściciel z okresem od 1.01.2026 bez końca i złożoną DRA za marzec 2027. Podstawa z etatu od 2027-03 bez
+    końca zmienia składkę za ten miesiąc, więc bez potwierdzenia odmawia i nie zapisuje wiersza. Z potwierdzeniem
+    zapisuje jeden wiersz. Ręcznie: 2027-03 należy do okna od 2027-03 bez końca, więc DRA za ten miesiąc jest objęta."""
+    _wlasciciel_z_okresem(conn, od=date(2026, 1, 1), do=None)
+    uid = conn.execute("SELECT id FROM ubezpieczony").fetchone()[0]
+    zlozenia_model.zapisz(
+        conn, kanal="zus_dra", rodzaj="ZUS DRA", okres="2027-03", zlozono="2027-04-20 10:00"
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.zapisz_podstawe_etatu(
+            conn, ubezpieczony_id=uid, miesiac_od="2027-03", miesiac_do=None, kwota=Decimal("4806.00")
+        )
+    assert blad.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
+    assert "2027-03" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM podstawa_etatu").fetchone()[0] == 0
+
+    ub.zapisz_podstawe_etatu(
+        conn,
+        ubezpieczony_id=uid,
+        miesiac_od="2027-03",
+        miesiac_do=None,
+        kwota=Decimal("4806.00"),
+        potwierdzam_korekte_dra=True,
+    )
+    assert conn.execute("SELECT COUNT(*) FROM podstawa_etatu").fetchone()[0] == 1
+
+
+def test_ulga_wakacje_za_zlozona_dra_wymaga_potwierdzenia(tmp_path, conn):
+    """Okres 05 10 z pełnymi składkami od 1.01.2026 bez końca i złożona DRA za marzec 2027. Wakacje składkowe za
+    marzec 2027 zmieniają składkę tego miesiąca, więc bez potwierdzenia odmawia i nie trafia do ulga_skladkowa.
+    Z potwierdzeniem zapisuje się jeden wiersz. Ręcznie: 1.03.2027 do 31.03.2027 to pełny marzec (31 dni)."""
+    _wlasciciel_z_okresem(
+        conn, od=date(2026, 1, 1), do=None, zakres=("zdrowotne", "emerytalne", "rentowe")
+    )
+    oid = conn.execute("SELECT id FROM okres_ubezpieczenia").fetchone()[0]
+    zlozenia_model.zapisz(
+        conn, kanal="zus_dra", rodzaj="ZUS DRA", okres="2027-03", zlozono="2027-04-20 10:00"
+    )
+    wpis = dict(
+        okres_ubezpieczenia_id=oid,
+        rodzaj="wakacje_skladkowe",
+        obowiazuje_od=date(2027, 3, 1),
+        obowiazuje_do=date(2027, 3, 31),
+        podstawa_prawna="art. 17a ustawy o systemie ubezpieczeń społecznych",
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.zapisz_ulge(conn, **wpis)
+    assert blad.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
+    assert ub.ulgi_okresu(conn, oid) == ()
+
+    ulga_id = ub.zapisz_ulge(conn, **wpis, potwierdzam_korekte_dra=True)
+    assert [u.id for u in ub.ulgi_okresu(conn, oid)] == [ulga_id]
+
+
+def test_nowe_okno_podstawy_zamykajace_stare_odmawia_przy_rozliczonym_miesiacu(tmp_path, conn):
+    """Okno otwarte od 2025-01 (bez podstawy wpisanej osobno), wpłata za sierpień 2026, nowe okno 2026-01 do 2026-03
+    bez potwierdzenia. Nowe okno zamyka stare na 2025-12, więc miesiące od 2026-01 zmieniają się: w tym sierpień 2026
+    z wpłatą. Odmowa, a stare okno zostaje bez końca. Ręcznie: sierpień 2026 wypada w zakresie od 2026-01 do końca."""
+    _wlasciciel_z_okresem(conn, od=date(2025, 1, 1), do=None, podstawa_er_z_etatu="4806.00")
+    uid = conn.execute("SELECT id FROM ubezpieczony").fetchone()[0]
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 9, 10),
+        okres="2026-08",
+        kwota=Decimal("1000.00"),
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.zapisz_podstawe_etatu(
+            conn, ubezpieczony_id=uid, miesiac_od="2026-01", miesiac_do="2026-03", kwota=Decimal("5000.00")
+        )
+    assert blad.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
+    assert "2026-08" in str(blad.value)
+    okna = ub.lista_podstaw_etatu(conn, uid)
+    assert [(w.miesiac_od, w.miesiac_do) for w in okna] == [("2025-01", None)]
+
+
+def test_nowe_okno_zamkniete_przed_rozliczonym_miesiacem_przechodzi(tmp_path, conn):
+    """Bez otwartego okna, wpłata za sierpień 2026, nowe okno 2026-01 do 2026-03 bez potwierdzenia. Sierpień leży
+    poza nowym oknem i nic go nie zmienia, więc zapis przechodzi. Ręcznie: 2026-08 > 2026-03, zakres nie obejmuje."""
+    _wlasciciel_z_okresem(conn, od=date(2025, 1, 1), do=None)
+    uid = conn.execute("SELECT id FROM ubezpieczony").fetchone()[0]
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 9, 10),
+        okres="2026-08",
+        kwota=Decimal("1000.00"),
+    )
+
+    ub.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=uid, miesiac_od="2026-01", miesiac_do="2026-03", kwota=Decimal("4806.00")
+    )
+    okna = ub.lista_podstaw_etatu(conn, uid)
+    assert [(w.miesiac_od, w.miesiac_do) for w in okna] == [("2026-01", "2026-03")]
+
+
+def test_drugi_aktywny_wlasciciel_odmawia_a_osoba_wspolpracujaca_przechodzi(tmp_path, conn):
+    """Pierwszy właściciel (12345678903) jest aktywny. Drugi właściciel (87010112349) dostaje odmowę
+    `podatki.ubezpieczony_wlasciciel_dwoch` i nic nie trafia do kartoteki. Osoba współpracująca (90010100016) przechodzi.
+    Cyfry kontrolne sprawdzone ręcznie: 87010112349 i 90010100016 to numery z poprawną sumą, jak w innych testach."""
+    _osoba(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _osoba(conn, pesel="87010112349", imie="Anna", nazwisko="Testowa")
+    assert blad.value.kod == "podatki.ubezpieczony_wlasciciel_dwoch"
+    assert len(ub.lista_ubezpieczonych(conn)) == 1
+
+    _osoba(conn, pesel="90010100016", rola="osoba_wspolpracujaca", imie="Ewa", nazwisko="Testowa")
+    assert sorted(u.rola for u in ub.lista_ubezpieczonych(conn)) == ["osoba_wspolpracujaca", "wlasciciel"]
+
+
+def test_nieaktywny_wlasciciel_nie_blokuje_nowego_wlasciciela(tmp_path, conn):
+    """Poprzedni właściciel jest dezaktywowany (`aktywny = 0`), więc nowy właściciel przechodzi. Sprawdza, że odmowa
+    dotyczy tylko aktywnej osoby w tej roli."""
+    uid = _osoba(conn)
+    conn.execute("UPDATE ubezpieczony SET aktywny = 0 WHERE id = ?", (uid,))
+    _osoba(conn, pesel="87010112349", imie="Anna", nazwisko="Testowa")
+    assert [u.rola for u in ub.lista_ubezpieczonych(conn, tylko_aktywni=True)] == ["wlasciciel"]
+
+
+def test_usun_okres_pozwala_wpisac_poprawny_okres_na_te_same_dni(tmp_path, conn):
+    """Okres 05 10 od 1.03.2026 wpisany z błędnym kodem. Wyzwalacz zakresów nie dopuszcza drugiego okresu na te same
+    dni, więc usunięcie pierwszego musi go zwolnić. Po usunięciu okres 05 70 od 1.03.2026 przechodzi i w kartotece
+    zostaje jeden okres. Ręcznie: okres od 1.03.2026 bez końca nakłada się z każdym innym od tej daty."""
+    uid = _osoba(conn)
+    oid = _okres(conn, uid, kod_tytulu="05 10 00", obowiazuje_od=date(2026, 3, 1), obowiazuje_do=None)
+
+    przed = ub.usun_okres(conn, okres_id=oid)
+    assert przed.kod_tytulu == "051000"
+    _okres(conn, uid, kod_tytulu="05 70 00", obowiazuje_od=date(2026, 3, 1), obowiazuje_do=None)
+    assert [o.kod_tytulu for o in ub.okresy_osoby(conn, uid)] == ["057000"]
+    assert conn.execute("SELECT COUNT(*) FROM zakres_skladek_okresu WHERE okres_ubezpieczenia_id = ?", (oid,)).fetchone()[0] == 0
+
+
+def test_usun_okres_z_ulga_odmawia_bez_zmian(tmp_path, conn):
+    """Okres 05 10 z pełnymi składkami od 1.03.2026 i wakacje za marzec 2026. Usunięcie okresu zostawiłoby ulgę bez
+    okresu, więc odmowa `podatki.okres_ma_ulgi`. Okres i ulga zostają. Ręcznie: 1.03.2026 do 31.03.2026 to pełny marzec."""
+    uid = _osoba(conn)
+    oid = _okres(
+        conn, uid, kod_tytulu="05 10 00", obowiazuje_od=date(2026, 3, 1), obowiazuje_do=None,
+        zakres_skladek=("zdrowotne", "emerytalne", "rentowe"),
+    )
+    ulga_id = ub.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=oid,
+        rodzaj="wakacje_skladkowe",
+        obowiazuje_od=date(2026, 3, 1),
+        obowiazuje_do=date(2026, 3, 31),
+        podstawa_prawna="art. 17a ustawy o systemie ubezpieczeń społecznych",
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.usun_okres(conn, okres_id=oid)
+    assert blad.value.kod == "podatki.okres_ma_ulgi"
+    assert [u.id for u in ub.ulgi_okresu(conn, oid)] == [ulga_id]
+    assert [o.id for o in ub.okresy_osoby(conn, uid)] == [oid]
+
+
+def test_usun_okres_z_rozliczonym_miesiacem_wymaga_potwierdzenia(tmp_path, conn):
+    """Okres 05 10 od 1.03.2026 z wpłatą składek za marzec 2026. Usunięcie zmienia rozliczony miesiąc, więc bez
+    potwierdzenia odmawia i okres zostaje. Z potwierdzeniem okres i jego zakres składek znikają w jednej transakcji."""
+    uid = _osoba(conn)
+    oid = _okres(conn, uid, kod_tytulu="05 10 00", obowiazuje_od=date(2026, 3, 1), obowiazuje_do=None)
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 4, 10),
+        okres="2026-03",
+        kwota=Decimal("1000.00"),
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.usun_okres(conn, okres_id=oid)
+    assert blad.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
+    assert "2026-03" in str(blad.value)
+    assert [o.id for o in ub.okresy_osoby(conn, uid)] == [oid]
+
+    ub.usun_okres(conn, okres_id=oid, potwierdzam_korekte_dra=True)
+    assert ub.okresy_osoby(conn, uid) == ()
+    assert conn.execute("SELECT COUNT(*) FROM zakres_skladek_okresu").fetchone()[0] == 0
+
+
+def test_popraw_osobe_zmienia_imie_i_nazwisko_bez_zmiany_okresow(tmp_path, conn):
+    """Osoba z okresem 05 10 00 od 1.01.2026 i wpłatą za styczeń 2026. Poprawka imienia i nazwiska nie zmienia
+    składek ani okresu, więc przechodzi bez potwierdzenia korekty DRA. PESEL zostaje ten sam."""
+    uid = _osoba(conn, imie="Jna", nazwisko="Testowa")
+    _okres(conn, uid, kod_tytulu="05 10 00", obowiazuje_od=date(2026, 1, 1), obowiazuje_do=None)
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 2, 10),
+        okres="2026-01",
+        kwota=Decimal("1000.00"),
+    )
+
+    przed = ub.popraw_osobe(conn, ubezpieczony_id=uid, imie="Jan", nazwisko="Testowy")
+    assert (przed.imie, przed.nazwisko) == ("Jna", "Testowa")
+    osoba = next(o for o in ub.lista_ubezpieczonych(conn) if o.id == uid)
+    assert (osoba.imie, osoba.nazwisko, osoba.pesel) == ("Jan", "Testowy", "12345678903")
+    assert [o.kod_tytulu for o in ub.okresy_osoby(conn, uid)] == ["051000"]
+
+
+def test_popraw_osobe_odmawia_pustego_imienia_i_nie_zmienia_danych(tmp_path, conn):
+    """Puste imię po obcięciu spacji odmawia, a osoba zostaje z dotychczasowymi danymi."""
+    uid = _osoba(conn, imie="Jan", nazwisko="Testowy")
+    with pytest.raises(NieprawidloweDaneError):
+        ub.popraw_osobe(conn, ubezpieczony_id=uid, imie="   ", nazwisko="Testowy")
+    osoba = next(o for o in ub.lista_ubezpieczonych(conn) if o.id == uid)
+    assert (osoba.imie, osoba.nazwisko) == ("Jan", "Testowy")
+
+
+def test_popraw_podstawe_etatu_za_rozliczony_miesiac_wymaga_potwierdzenia(tmp_path, conn):
+    """Okno podstawy z etatu od 2026-01 z kwotą 4950,00 zł; wpłata składek za styczeń 2026 rozlicza miesiąc.
+    Poprawka kwoty na 5000,00 zł zmienia rozliczony miesiąc, więc bez potwierdzenia odmawia i kwota zostaje 4950,00 zł.
+    Z potwierdzeniem kwota idzie na 5000,00 zł. Rachunku składek nie ma: kwota okna nie wchodzi do wpłaty."""
+    uid = _osoba(conn)
+    wynik = ub.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=uid, miesiac_od="2026-01", miesiac_do=None, kwota=Decimal("4950.00")
+    )
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 2, 10),
+        okres="2026-01",
+        kwota=Decimal("1000.00"),
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.popraw_podstawe_etatu(conn, okno_id=wynik.id, miesiac_od="2026-01", miesiac_do=None, kwota=Decimal("5000.00"))
+    assert blad.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
+    assert [w.kwota for w in ub.lista_podstaw_etatu(conn, uid)] == [Decimal("4950.00")]
+
+    ub.popraw_podstawe_etatu(
+        conn, okno_id=wynik.id, miesiac_od="2026-01", miesiac_do=None,
+        kwota=Decimal("5000.00"), potwierdzam_korekte_dra=True,
+    )
+    assert [w.kwota for w in ub.lista_podstaw_etatu(conn, uid)] == [Decimal("5000.00")]
+
+
+def test_usun_podstawe_etatu_bez_rozliczonych_miesiecy_przechodzi(tmp_path, conn):
+    """Okno podstawy z etatu od 2026-07 bez wpłat i DRA: usunięcie przechodzi bez potwierdzenia i nic nie zostaje."""
+    uid = _osoba(conn)
+    wynik = ub.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=uid, miesiac_od="2026-07", miesiac_do=None, kwota=Decimal("4950.00")
+    )
+
+    ub.usun_podstawe_etatu(conn, okno_id=wynik.id)
+    assert ub.lista_podstaw_etatu(conn, uid) == ()
+
+
+def test_usun_podstawe_etatu_za_rozliczony_miesiac_wymaga_potwierdzenia(tmp_path, conn):
+    """Okno od 2026-01 z wpłatą za styczeń 2026: usunięcie zmienia rozliczony miesiąc. Bez potwierdzenia odmawia, okno
+    zostaje; z potwierdzeniem znika."""
+    uid = _osoba(conn)
+    wynik = ub.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=uid, miesiac_od="2026-01", miesiac_do=None, kwota=Decimal("4950.00")
+    )
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 2, 10),
+        okres="2026-01",
+        kwota=Decimal("1000.00"),
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.usun_podstawe_etatu(conn, okno_id=wynik.id)
+    assert blad.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
+    assert len(ub.lista_podstaw_etatu(conn, uid)) == 1
+
+    ub.usun_podstawe_etatu(conn, okno_id=wynik.id, potwierdzam_korekte_dra=True)
+    assert ub.lista_podstaw_etatu(conn, uid) == ()
+
+
+def test_popraw_podstawe_etatu_przesuwa_miesiac_bez_kolizji_z_samym_soba(tmp_path, conn):
+    """Okno od 2026-02 do 2026-12. Poprawa początku na 2026-01 (o jeden miesiąc wcześniej) przechodzi, bo
+    poprawiane okno nie liczy się jako kolizja. Poprzednie okno na 2025-01..2025-12 nie nachodzi.
+    Rachunek: 2026-01..2026-12 i 2025-01..2025-12 nie mają wspólnego miesiąca, więc nie ma kolizji."""
+    uid = _osoba(conn)
+    _okres(conn, uid, kod_tytulu="05 11 00", obowiazuje_od=date(2026, 1, 1), obowiazuje_do=None)
+    ub.zapisz_podstawe_etatu(conn, ubezpieczony_id=uid, miesiac_od="2025-01", miesiac_do="2025-12", kwota=Decimal("4000.00"))
+    wynik = ub.zapisz_podstawe_etatu(conn, ubezpieczony_id=uid, miesiac_od="2026-02", miesiac_do="2026-12", kwota=Decimal("4500.00"))
+
+    zmiana = ub.popraw_podstawe_etatu(
+        conn, okno_id=wynik.id, miesiac_od="2026-01", miesiac_do="2026-12", kwota=Decimal("4500.00")
+    )
+
+    okno = next(w for w in ub.lista_podstaw_etatu(conn, uid) if w.id == wynik.id)
+    assert (okno.miesiac_od, okno.miesiac_do, okno.kwota) == ("2026-01", "2026-12", Decimal("4500.00"))
+    assert zmiana.przed != zmiana.po
+
+
+def test_popraw_podstawe_etatu_odmawia_nakladania_na_inne_okno(tmp_path, conn):
+    """Okno od 2026-02 i okno od 2025-01 do 2025-12. Próba przesunięcia poprawianego okna na 2025-12..2026-12
+    nachodzi na okno 2025 w 2025-12, więc odmowa `podatki.nakladanie_podstaw_etatu`. Okno zostaje bez zmian."""
+    uid = _osoba(conn)
+    ub.zapisz_podstawe_etatu(conn, ubezpieczony_id=uid, miesiac_od="2025-01", miesiac_do="2025-12", kwota=Decimal("4000.00"))
+    wynik = ub.zapisz_podstawe_etatu(conn, ubezpieczony_id=uid, miesiac_od="2026-02", miesiac_do="2026-12", kwota=Decimal("4500.00"))
+
+    with pytest.raises(PodatkiError) as blad:
+        ub.popraw_podstawe_etatu(conn, okno_id=wynik.id, miesiac_od="2025-12", miesiac_do="2026-12", kwota=Decimal("4500.00"))
+    assert blad.value.kod == "podatki.nakladanie_podstaw_etatu"
+    okno = next(w for w in ub.lista_podstaw_etatu(conn, uid) if w.id == wynik.id)
+    assert (okno.miesiac_od, okno.miesiac_do) == ("2026-02", "2026-12")
+
+
+def test_popraw_podstawe_etatu_bez_zmiany_nie_wymaga_potwierdzenia(tmp_path, conn):
+    """Ta sama kwota i te same miesiące za rozliczony okres (wpłata za lipiec 2026): nic się nie zmienia, więc
+    bez potwierdzenia i bez miesięcy do korekty DRA przechodzi (uwaga z recenzji)."""
+    uid = _osoba(conn)
+    wynik = ub.zapisz_podstawe_etatu(conn, ubezpieczony_id=uid, miesiac_od="2026-07", miesiac_do=None, kwota=Decimal("4806.00"))
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 8, 10),
+        okres="2026-07",
+        kwota=Decimal("1000.00"),
+    )
+
+    zapis = ub.popraw_podstawe_etatu(
+        conn, okno_id=wynik.id, miesiac_od="2026-07", miesiac_do=None, kwota=Decimal("4806.00")
+    )
+    assert zapis.do_korekty == ()
+
+
+def test_zdublowany_pesel_nieaktywnej_osoby_wskazuje_przywrocenie_i_poprawe_nazwiska(tmp_path, conn):
+    """Uwaga z recenzji 16: drugi profil z PESEL-em nieaktywnej osoby odmawia i mówi, jak ją przywrócić i jak
+    poprawić nazwisko po przywróceniu. Rachunek: osoba nr `uid` (PESEL 12345678903 z helpera) dezaktywowana;
+    dodanie tym samym PESEL-em odmawia kodem `podatki.zdublowany_pesel`, a komunikat zawiera polecenia
+    `osoba-przywroc` i `osoba-popraw` z tym samym numerem."""
+    uid = _osoba(conn)
+    conn.execute("UPDATE ubezpieczony SET aktywny = 0 WHERE id = ?", (uid,))
+
+    with pytest.raises(PodatkiError) as blad:
+        _osoba(conn, imie="Anna", nazwisko="Nowak")
+
+    assert blad.value.kod == "podatki.zdublowany_pesel"
+    tekst = str(blad.value)
+    assert f"osoba-przywroc --ubezpieczony {uid}" in tekst
+    assert f"osoba-popraw --ubezpieczony {uid}" in tekst
+
+
+def test_popraw_nazwisko_zmienia_dane_pit11_a_przed_zwraca_stare(tmp_path, conn):
+    """Osoba Jan Kowalski (PESEL 12345678903, fikcyjny z helpera) poprawiona na Nowak. Odczyt danych
+    PIT-11 (`pit11.dane_osoby`) daje Nowak i ten sam PESEL. Stan sprzed zmiany, który usługa wpisuje do dziennika
+    jako `dane_przed`, zwraca silnik: Kowalski. Rachunek: jeden wiersz, nazwisko zmienione, PESEL bez zmian."""
+    uid = _osoba(conn)
+
+    przed = ub.popraw_osobe(conn, ubezpieczony_id=uid, imie="Jan", nazwisko="Nowak")
+
+    assert przed.nazwisko == "Kowalski"
+    assert pit11.dane_osoby(conn, uid) == ("Jan", "Nowak", "12345678903")
+
+
+def test_usun_podstawe_etatu_przywraca_pelne_skladki_za_wrzesien(tmp_path, conn):
+    """Właściciel od 2026-01 bez końca, zakres pełny, podstawa 5652,00 zł, etat 4806,00 zł od 2026-01.
+    Za 2026-09 etat od minimum i zakres z chorobowym odmawia („nie są obowiązkowe”). Po usunięciu okna za wrzesień
+    liczą się pełne składki. Rachunek (podstawa 5652,00): emerytalna 19,52 % = 1103,27; rentowa 8 % = 452,16;
+    chorobowa 2,45 % = 138,474 → 138,47; wypadkowa 1,67 % = 94,3884 → 94,39."""
+    _wlasciciel_z_okresem(
+        conn, od=date(2026, 1, 1), do=None, zakres=PELNY_ZAKRES,
+        podstawa_deklarowana="5652.00", podstawa_er_z_etatu="4806.00",
+    )
+    with pytest.raises(PodatkiError, match="nie są obowiązkowe"):
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")
+    okno = conn.execute("SELECT id FROM podstawa_etatu").fetchone()[0]
+    ub.usun_podstawe_etatu(conn, okno_id=okno, potwierdzam_korekte_dra=True)
+
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")
+
+    assert (wynik.emerytalne, wynik.rentowe, wynik.chorobowe, wynik.wypadkowe) == (
+        Decimal("1103.27"), Decimal("452.16"), Decimal("138.47"), Decimal("94.39"),
+    )
+
+
+def test_okres_dla_nieistniejacej_osoby_odmawia_czytelnie(conn):
+    """Zły numer osoby przy okresie ubezpieczenia daje odmowę z komunikatem, a nie błąd klucza obcego z bazy.
+
+    Ręcznie: w kartotece nie ma osoby 999, więc `zapisz_okres` odmawia przed zapisem i tabela zostaje pusta.
+    Stary kod wpisuje wiersz do `okres_ubezpieczenia`, baza podnosi `sqlite3.IntegrityError`, więc asercja
+    na `NieprawidloweDaneError` pada na nim."""
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _okres(conn, 999)
+    assert blad.value.kod == "podatki.okres_ubezpieczenia"
+    assert conn.execute("SELECT COUNT(*) FROM okres_ubezpieczenia").fetchone()[0] == 0

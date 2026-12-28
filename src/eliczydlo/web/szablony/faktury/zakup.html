@@ -14,7 +14,7 @@
 {% if tor_kpir %}
 <section>
   <h2>Dodaj fakturę zagraniczną (poza KSeF)</h2>
-  <p>Import usług od zagranicznego usługodawcy (dostawa towaru bez siedziby w Polsce, z odwrotnym obciążeniem, idzie tym samym formularzem po zaznaczeniu art. 17): koszt w KPiR w złotych po kursie NBP, podatek należny i naliczony po stawce podstawowej z rejestru reguł (na dzień obowiązku) w rejestrze VAT i JPK_V7M. Dzień obowiązku podatkowego to wcześniejsza z dat wykonania usługi i zapłaty: od niego zależy miesiąc JPK i kurs VAT, a kurs kosztu PIT bierze się z dnia przed wystawieniem. Żadne pole nie ma wartości domyślnej poza kolumną kosztu.</p>
+  <p>Import usług od zagranicznego usługodawcy (dostawa towaru bez siedziby w Polsce, z odwrotnym obciążeniem, idzie tym samym formularzem po zaznaczeniu art. 17): koszt w KPiR w złotych po kursie NBP, podatek należny i naliczony po stawce podstawowej z rejestru reguł (na dzień obowiązku) w rejestrze VAT i JPK_V7M. Dzień obowiązku podatkowego to wcześniejsza z dat wykonania usługi i zapłaty: od niego zależy miesiąc JPK i kurs VAT, a kurs kosztu PIT bierze się z dnia przed wystawieniem. Żadne pole nie ma wartości domyślnej. Bez wyboru kolumny kosztu import usług idzie do kolumny 15, a dostawa towaru z art. 17 wymaga wyboru kolumny.</p>
   <form method="post" action="/faktury-zakup/zagraniczna?okres={{ okres_naglowka }}" hx-post="/faktury-zakup/zagraniczna?okres={{ okres_naglowka }}" hx-target="#wynik-zagraniczna">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zagraniczna }}">
@@ -96,7 +96,7 @@
     </select>
     <label for="z_samochod_wartosc">Wartość samochodu do ubezpieczenia (zł, tylko przy składce)</label>
     <input type="text" id="z_samochod_wartosc" name="samochod_wartosc_ubezpieczenia" inputmode="decimal" placeholder="np. 200000">
-    {{ wybor_segmentow("kolumna_kosztu", "Kolumna kosztu", kolumny_kosztu, "15") }}
+    {{ wybor_segmentow("kolumna_kosztu", "Kolumna kosztu (wymagana przy dostawie towaru art. 17)", kolumny_kosztu, "", False) }}
     <label><input type="checkbox" name="srodek_trwaly" value="tak"> Faktura dotyczy środka trwałego (powyżej 10 000 zł koszt odpisami)</label>
     <label for="z_opis">Opis (opcjonalnie)</label>
     <input type="text" id="z_opis" name="opis">
@@ -131,6 +131,7 @@
     <input type="text" id="oi-data-zaplaty" name="data_zaplaty" inputmode="numeric" placeholder="RRRR-MM-DD">
     <label for="oi-vat-zaksiegowany">VAT w koszcie KPiR, zł (puste, chyba że program o to poprosi)</label>
     <input type="text" id="oi-vat-zaksiegowany" name="vat_zaksiegowany" autocomplete="off">
+    <label><input type="checkbox" name="koszt_poza_programem" value="tak"> Korektę kosztu za zamknięty miesiąc KPiR rozliczam poza programem (bez tego zmiana w zamkniętym miesiącu jest odmawiana)</label>
     <button type="submit">Zapisz prawo do odliczenia</button>
   </form>
   <div id="wynik-odliczenie-importu" aria-live="polite"></div>
@@ -363,6 +364,26 @@
     <button type="submit">Wycofaj dostawę</button>
   </form>
   <div id="wynik-wycofaj-dostawe-art17" aria-live="polite"></div>
+</section>
+
+<section>
+  <h2>Wycofanie importu usług</h2>
+  <p>Import usług spoza KSeF wycofuje się po id faktury zakupu. Wiersz rejestru importu usług, jeśli go jest, dostaje znacznik anulowania z powodem i datą. Przy podatniku nieczynnym wiersza nie ma, a podatek z importu wykazuje się w VAT-9M: jego korektę składa się poza programem, gdy deklaracja jest złożona. KPiR dostaje storno kosztu w miesiącu podanej daty (ten miesiąc musi być otwarty): zmniejsza koszty tego miesiąca najwyżej do ich wysokości, a nadwyżka idzie do przychodu w kol. 10 (art. 22 ust. 7c i 7d PIT). Program odmawia, gdy miesiąc obowiązku VAT importu albo miesiąc storna jest zamknięty, i go nie otwiera. Zapłaty z wyciągu tego importu są rozpinane i wracają do nierozliczonych, a ich różnica kursowa stornuje się w miesiącu późniejszej z dat: wycofania albo zapłaty. Zapłaty gotówkowe bez rachunku zostają przy fakturze, a komunikat podaje je z datą i kwotą. Wiersza nie kasuje się; tę samą fakturę da się potem wpisać ponownie. Nie dotyczy faktur VAT RR ani faktur z KSeF.</p>
+  <form method="post" action="/faktury-zakup/import-uslug/wycofaj" hx-post="/faktury-zakup/import-uslug/wycofaj" hx-target="#wynik-wycofaj-import-uslug">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_wycofaj_import_uslug }}">
+    <label for="wu_faktura">Id faktury zakupu</label>
+    <input type="text" id="wu_faktura" name="faktura_id" required>
+    <label for="wu_data">Data wycofania (RRRR-MM-DD)</label>
+    <input type="text" id="wu_data" name="data_storna" placeholder="2027-05-10" required>
+    <label for="wu_powod">Powód wycofania</label>
+    <input type="text" id="wu_powod" name="powod" required>
+    <label for="wu_potwierdzenie">Potwierdzenie: wpisz ANULUJ IMPORT USŁUG i id faktury, np. ANULUJ IMPORT USŁUG 12</label>
+    <input type="text" id="wu_potwierdzenie" name="potwierdzenie" required>
+    <label><input type="checkbox" name="potwierdzam_inny_rok" value="tak"> Storno wpada w inny rok niż zakup (potwierdzam)</label>
+    <button type="submit">Wycofaj import usług</button>
+  </form>
+  <div id="wynik-wycofaj-import-uslug" aria-live="polite"></div>
 </section>
 
 <section>

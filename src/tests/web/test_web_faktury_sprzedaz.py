@@ -364,10 +364,12 @@ def test_odmowa_kpir_przy_dokonczeniu_bez_zapisu_nie_mowi_dokonczono(
     odpowiedzi = iter(
         [
             SimpleNamespace(
+                faktura=SimpleNamespace(brak_kpir=True, brak_rejestru_vat=True),
                 kpir_wpis_id=None, dekret_id=None, rejestr_vat_id=None,
                 odmowa_kpir="Miesiąc zamknięty.", nie_dokonczono=None, wizualizacja=None,
             ),
             SimpleNamespace(
+                faktura=SimpleNamespace(brak_kpir=True, brak_rejestru_vat=True),
                 kpir_wpis_id=17, dekret_id=None, rejestr_vat_id=None,
                 odmowa_kpir=None, nie_dokonczono=None, wizualizacja=None,
             ),
@@ -380,7 +382,7 @@ def test_odmowa_kpir_przy_dokonczeniu_bez_zapisu_nie_mowi_dokonczono(
     assert "Dokończono" not in pierwsza.text
 
     druga = klient.post(adres, data=_podstawa(csrf_sesji, token=token))
-    assert "Zapisano: wpis KPiR id=17." in druga.text
+    assert "Dokończono księgowanie: wpis KPiR id=17." in druga.text
     assert "nic nie zapisano drugi raz" not in druga.text
 
 

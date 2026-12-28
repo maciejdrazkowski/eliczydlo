@@ -2085,9 +2085,15 @@ def _opis_dokonczenia(wynik: Any) -> str:
         czesci.append(f"dekret {wynik.dekret_id}")
     if wynik.rejestr_vat_id is not None:
         czesci.append(f"rejestr VAT id={wynik.rejestr_vat_id}")
+    niedokonczone = getattr(wynik, "nie_dokonczono", None)
+    # Brak to to, czego nie było przed wywołaniem (`faktura` to stan sprzed niego) i czego wywołanie nie zapisało.
+    # Wpis KPiR albo dekret liczą się osobno od rejestru VAT: JDG ma wpis, spółka dekret.
+    brak_wpisu = wynik.faktura.brak_kpir and getattr(wynik, "kpir_wpis_id", None) is None and getattr(
+        wynik, "dekret_id", None
+    ) is None
+    brak_rejestru = wynik.faktura.brak_rejestru_vat and wynik.rejestr_vat_id is None
     # Pełny zapis po zatwierdzeniu: błąd eksportu albo PDF-u musi być widoczny, bo inaczej wygląda jak sukces.
     uwagi = ""
-    niedokonczone = getattr(wynik, "nie_dokonczono", None)
     if niedokonczone:
         uwagi += f" UWAGA — NIE wszystko dokończone: {niedokonczone}"
     wizualizacja = getattr(wynik, "wizualizacja", None)
@@ -2097,12 +2103,13 @@ def _opis_dokonczenia(wynik: Any) -> str:
     if odmowa and not czesci:
         # Nic nie zapisano: odmowa zwalnia token (`operacje.jednorazowo`), więc poprawiona próba wykona się ponownie.
         raise FakturyError(f"NIE domknięto: KPiR odmówił. {odmowa}{uwagi}", kod="faktury.kpir_odmowa")
-    if czesci:
-        tekst = "Zapisano: " + ", ".join(czesci) + "."
-    else:
-        tekst = "Dokončono księgowanie: nic nie wymagało dopisania."
     if odmowa:
-        tekst = f"NIE domknięto: KPiR odmówił. {odmowa} " + tekst
+        # Część zapisana przy odmowie: zdanie mówi o odmowie i o tym, co weszło, bez słowa „Dokończono”.
+        return f"NIE domknięto: KPiR odmówił. {odmowa} Zapisano: {', '.join(czesci)}.{uwagi}"
+    if niedokonczone and (brak_wpisu or brak_rejestru):
+        tekst = "Księgowanie NIE jest domknięte." + (f" Zapisano: {', '.join(czesci)}." if czesci else "")
+    else:
+        tekst = "Dokończono księgowanie: " + (", ".join(czesci) if czesci else "nic nie wymagało dopisania") + "."
     return tekst + uwagi
 
 

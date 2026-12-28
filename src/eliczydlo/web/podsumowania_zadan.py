@@ -110,7 +110,12 @@ def _ksef_pull(wynik: dict[str, Any]) -> list[str]:
     linie += [f"SKRÓT {opis}" for opis in skrot_niezgodny]
     linie += [f"NAPRAWA BŁĄD {opis}" for opis in _lista(wynik.get("naprawa_bledy"))]
     linie += [f"OSTRZEŻENIE (sekrety): {o}" for o in _lista(wynik.get("ostrzezenia_bezpieczenstwa"))]
-    linie += [f"OSTRZEŻENIE (identyfikatory zbiorcze): {o}" for o in _lista(wynik.get("zbiorcze_bledy"))]
+    return linie
+
+
+def _ksef_zbiorcze(wynik: dict[str, Any]) -> list[str]:
+    linie = [f"Sprawdzono identyfikatory zbiorcze: {tekst(wynik.get('sprawdzone'))}"]
+    linie += [f"OSTRZEŻENIE (identyfikatory zbiorcze): {o}" for o in _lista(wynik.get("bledy"))]
     return linie
 
 
@@ -524,6 +529,7 @@ PODSUMOWANIA: dict[str, Podsumowanie] = {
     "ksef_dosylka": _ksef_dosylka,
     "ksef_ponow_wysylke": _ksef_ponow_wysylke,
     "ksef_pull": _ksef_pull,
+    "ksef_zbiorcze": _ksef_zbiorcze,
     "ksef_rozstrzygnij_probe": _ksef_rozstrzygnij_probe,
     "ksef_zamknij_szkic": _ksef_zamknij_szkic,
     "ksef_wniosek_certyfikat": _ksef_wniosek_certyfikat,

@@ -701,7 +701,8 @@ def test_po_zapisie_formularz_zostaje_przy_tokenie_a_druga_osoba_sie_zapisuje(kl
     inny PESEL) to nowy zapis, a nie wynik pierwszego (skrót danych w kluczu operacji)."""
     odpowiedz = _osoba(klient, csrf_sesji)
     assert _token_oob(odpowiedz.text, "tok-wynik-osoba") is None
-    druga = _osoba(klient, csrf_sesji, imie="Ewa", nazwisko="Druga", pesel="87010112349")
+    # Druga osoba nie jest właścicielem: drugi aktywny właściciel odmawia już przy dodaniu.
+    druga = _osoba(klient, csrf_sesji, imie="Ewa", nazwisko="Druga", pesel="87010112349", rola="pracownik")
     assert "Zapisano profil ubezpieczonego" in druga.text, druga.text
     assert len(wiersze(ustawienia, "SELECT id FROM ubezpieczony")) == 2
 
@@ -760,7 +761,7 @@ def test_historia_osoby_pokazuje_okresy_ulgi_i_podstawy(klient, konto, csrf_sesj
         f"{URL}/mzp",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN + "m", "ubezpieczony_id": str(osoba), "rok": "2027", "kwota": "4000.00"},
     )
-    _osoba(klient, csrf_sesji, token=TOKEN + "o3", imie="Ewa", nazwisko="Druga", pesel="87010112349")
+    _osoba(klient, csrf_sesji, token=TOKEN + "o3", imie="Ewa", nazwisko="Druga", pesel="87010112349", rola="pracownik")
     druga = wiersze(ustawienia, "SELECT id FROM ubezpieczony WHERE imie = 'Ewa'")[0][0]
     _okres(klient, csrf_sesji, druga, token=TOKEN + "o4")
 
@@ -954,15 +955,16 @@ def test_odmowa_bez_imienia_zwalnia_token_i_poprawiony_profil_sie_zapisuje(klien
     assert len(wiersze(ustawienia, "SELECT id FROM ubezpieczony")) == 1
 
 
-@pytest.mark.parametrize(("imie", "pesel", "zapisow", "komunikat"), [
-    ("Ewa", "87010112349", 2, "Zapisano profil ubezpieczonego"),
-    ("Jan", PESEL, 1, "nic nie zapisano drugi raz"),
+@pytest.mark.parametrize(("imie", "pesel", "rola", "zapisow", "komunikat"), [
+    # Druga osoba jako pracownik: drugi właściciel odmawia już przy dodaniu.
+    ("Ewa", "87010112349", "pracownik", 2, "Zapisano profil ubezpieczonego"),
+    ("Jan", PESEL, "wlasciciel", 1, "nic nie zapisano drugi raz"),
 ])
 def test_skrot_danych_profilu_inne_dane_to_zapis_a_te_same_to_powtorka(
-    klient, konto, csrf_sesji, ustawienia, imie, pesel, zapisow, komunikat
+    klient, konto, csrf_sesji, ustawienia, imie, pesel, rola, zapisow, komunikat
 ):
     _osoba(klient, csrf_sesji, token=TOKEN + "sk")
-    drugi = _osoba(klient, csrf_sesji, token=TOKEN + "sk", imie=imie, pesel=pesel)
+    drugi = _osoba(klient, csrf_sesji, token=TOKEN + "sk", imie=imie, pesel=pesel, rola=rola)
     assert komunikat in drugi.text, drugi.text
     assert len(wiersze(ustawienia, "SELECT id FROM ubezpieczony")) == zapisow
 
@@ -1113,3 +1115,117 @@ def test_skrot_danych_pole_wielokrotne_zmienia_klucz_a_csrf_i_token_nie(klient, 
     assert powtorka.status_code == 200
     assert "nic nie zapisano drugi raz" in powtorka.text
     assert len(wiersze(ustawienia, "SELECT id FROM okres_ubezpieczenia")) == 2
+
+
+@pokrywa_mutacje("popraw_osobe_ubezpieczenia")
+def test_popraw_osobe_zmienia_imie_i_nazwisko_i_zapisuje_dziennik(klient, konto, csrf_sesji, ustawienia):
+    """Literówka w nazwisku: poprawka idzie przez `osoba-popraw`, PESEL zostaje, dziennik ma jeden wpis."""
+    _osoba(klient, csrf_sesji)
+    osoba = _id_osoby(ustawienia)
+    odp = klient.post(
+        f"{URL}/osoba-popraw",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "po", "ubezpieczony_id": str(osoba),
+              "imie": "Jan", "nazwisko": "Nowak"},
+    )
+    assert "Poprawiono dane osoby" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT imie, nazwisko, pesel FROM ubezpieczony") == [("Jan", "Nowak", PESEL)]
+    assert liczba_dziennika(ustawienia, "ubezpieczony_poprawiony") == 1
+
+
+@pokrywa_mutacje("popraw_podstawe_etatu")
+def test_popraw_podstawe_etatu_bez_rozliczenia_zmienia_kwote_a_za_rozliczony_miesiac_wymaga_potwierdzenia(
+    klient, konto, csrf_sesji, ustawienia
+):
+    """Okno od 2026-07 bez wpłat: poprawka kwoty przechodzi. Po wpłacie za lipiec ta sama poprawka odmawia,
+    kwota zostaje, a z zaznaczonym potwierdzeniem zapisuje się i dziennik ma wpis."""
+    _osoba(klient, csrf_sesji)
+    _podstawa(klient, csrf_sesji, _id_osoby(ustawienia))
+    okno = wiersze(ustawienia, "SELECT id FROM podstawa_etatu")[0][0]
+
+    odp = klient.post(
+        f"{URL}/podstawa-etatu-popraw",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "pp1", "okno_id": str(okno), "miesiac_od": "2026-07", "bez_konca": "1", "kwota": "5000,00"},
+    )
+    assert "Poprawiono podstawę z etatu" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT kwota FROM podstawa_etatu") == [("5000.00",)]
+
+    _wplata_skladki(ustawienia, "2026-07")
+    odmowa = klient.post(
+        f"{URL}/podstawa-etatu-popraw",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "pp2", "okno_id": str(okno), "miesiac_od": "2026-07", "bez_konca": "1", "kwota": "5100,00"},
+    )
+    assert "Poprawiono podstawę z etatu" not in odmowa.text, odmowa.text
+    assert wiersze(ustawienia, "SELECT kwota FROM podstawa_etatu") == [("5000.00",)]
+
+    klient.post(
+        f"{URL}/podstawa-etatu-popraw",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "pp3", "okno_id": str(okno), "miesiac_od": "2026-07", "bez_konca": "1",
+              "kwota": "5100,00", "potwierdzam_korekte_dra": "1"},
+    )
+    assert wiersze(ustawienia, "SELECT kwota FROM podstawa_etatu") == [("5100.00",)]
+    assert liczba_dziennika(ustawienia, "podstawa_etatu_poprawiona") == 2
+
+
+@pokrywa_mutacje("usun_podstawe_etatu")
+def test_usun_podstawe_etatu_bez_rozliczenia_usuwa_okno(klient, konto, csrf_sesji, ustawienia):
+    """Okno od 2026-07 wpisane przez pomyłkę, bez wpłat: usunięcie przechodzi, okna nie ma, dziennik ma wpis."""
+    _osoba(klient, csrf_sesji)
+    _podstawa(klient, csrf_sesji, _id_osoby(ustawienia))
+    okno = wiersze(ustawienia, "SELECT id FROM podstawa_etatu")[0][0]
+
+    odp = klient.post(
+        f"{URL}/podstawa-etatu-usun",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "pu", "okno_id": str(okno)},
+    )
+    assert "Usunięto podstawę z etatu" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT id FROM podstawa_etatu") == []
+    assert liczba_dziennika(ustawienia, "podstawa_etatu_usunieta") == 1
+
+
+@pokrywa_mutacje("usun_okres_ubezpieczenia")
+def test_usun_okres_za_rozliczony_miesiac_wymaga_potwierdzenia(klient, konto, csrf_sesji, ustawienia):
+    """Okres 05 11 00 od 2026-01-01 z wpłatą za styczeń: bez potwierdzenia okres zostaje, z potwierdzeniem znika."""
+    _osoba(klient, csrf_sesji)
+    _okres(klient, csrf_sesji, _id_osoby(ustawienia))
+    okres = _id_okresu(ustawienia)
+    _wplata_skladki(ustawienia, "2026-01")
+
+    odmowa = klient.post(
+        f"{URL}/okres-usun",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "ou1", "okres_id": str(okres)},
+    )
+    assert "Usunięto okres" not in odmowa.text, odmowa.text
+    assert wiersze(ustawienia, "SELECT id FROM okres_ubezpieczenia") == [(okres,)]
+
+    odp = klient.post(
+        f"{URL}/okres-usun",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "ou2", "okres_id": str(okres),
+              "potwierdzam_korekte_dra": "1"},
+    )
+    assert "Usunięto okres" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT id FROM okres_ubezpieczenia") == []
+    assert liczba_dziennika(ustawienia, "okres_ubezpieczenia_usuniety") == 1
+
+
+def test_formularz_poprawy_osoby_widoczny_przy_samej_aktywnej_osobie(klient, konto, csrf_sesji, ustawienia):
+    """Jedna aktywna osoba, bez żadnej nieaktywnej: strona ma formularz poprawy imienia i nazwiska.
+    Dotąd był pod warunkiem „są osoby nieaktywne”, więc typowy JDG go nie widział."""
+    _osoba(klient, csrf_sesji)
+    strona = klient.get(URL).text
+    assert 'action="/profile-ubezpieczeniowe/osoba-popraw"' in strona
+    assert 'action="/profile-ubezpieczeniowe/osoba-przywroc"' not in strona
+
+
+def test_popraw_albo_usun_podstawe_etatu_jest_poza_sekcja_zamkniecia(klient, konto, csrf_sesji, ustawienia):
+    """Uwaga z recenzji 13: „Popraw albo usuń podstawę z etatu” jest osobną sekcją, nie zagnieżdżoną w „Zamknij
+    podstawę z etatu”. Rachunek: sekcja poprawy zamyka się (`</details>`) przed nagłówkiem sekcji zamknięcia,
+    więc nie jest jej częścią. Przed zmianą poprawka siedziała w środku zamknięcia."""
+    _osoba(klient, csrf_sesji)
+    _podstawa(klient, csrf_sesji, _id_osoby(ustawienia))
+
+    strona = klient.get(URL).text
+
+    popraw = strona.index("<summary>Popraw albo usuń podstawę z etatu</summary>")
+    zamknij = strona.index("<summary>Zamknij podstawę z etatu</summary>")
+    assert popraw < zamknij
+    assert "</details>" in strona[popraw:zamknij]

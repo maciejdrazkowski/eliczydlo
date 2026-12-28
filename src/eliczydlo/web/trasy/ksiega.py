@@ -185,6 +185,8 @@ def eksportuj(request: Request, token_operacji: str = Form(""), rok: str = Form(
             sciezka = polecenia.eksportuj_ksiege(
                 kon.cfg, kon.conn, rok_eksportu, kontekst=kon.kontekst(f"strona: eksport księgi za rok {rok_eksportu}")
             )
+            if sciezka is None:
+                return {"blad": f"Brak wpisów w księdze za rok {rok_eksportu}, plik nie powstał"}
             return {"plik": str(sciezka)}
 
         wynik, stan = operacje.jednorazowo(

@@ -61,6 +61,19 @@ def test_zapis_decyzji_zostawia_raty_i_wpis_w_dzienniku(klient, csrf_sesji, baza
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ?", OPERACJA) == przed + 1
 
 
+@pokrywa_mutacje("zapisz_decyzje_podatku_lokalnego")
+def test_zapis_decyzji_ponowny_zapis_po_innych_ratach_zostawia_pierwsze(klient, csrf_sesji, baza_ksiegowa):
+    """A, B, A z jednym tokenem. Trzeci zapis to nowy zapis, a nie powtórka wyniku B, więc w bazie zostaje decyzja A.
+
+    Bez `ustawia_stan` trzeci zapis dostaje zapamiętany wynik pierwszego, a w bazie zostaje decyzja B."""
+    for raty in ("15.05.2027;1234,56", "15.05.2027;999,00", "15.05.2027;1234,56"):
+        odp = _zapisz(klient, csrf_sesji, raty=raty)
+        assert odp.status_code == 200, odp.text
+    assert baza_ksiegowa.execute("SELECT termin, kwota_grosze FROM podatek_lokalny_rata").fetchall() == [
+        ("2027-05-15", 123456)
+    ]
+
+
 def test_odmowa_bez_dodatniej_kwoty_nie_zostawia_wiersza(klient, csrf_sesji, baza_ksiegowa):
     przed = liczba(baza_ksiegowa, "SELECT count(*) FROM podatek_lokalny_rata")
 
