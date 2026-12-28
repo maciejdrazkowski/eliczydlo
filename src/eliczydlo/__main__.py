@@ -12031,6 +12031,31 @@ def _kwota_argumentu(tekst: str):
         raise argparse.ArgumentTypeError(str(e)) from e
 
 
+def _data_argumentu(tekst: str) -> str:
+    """Typ argumentu daty RRRR-MM-DD. Zwraca napis bez zmiany. Odmowa idzie jako `BladProgramuError`, nie
+    `ValueError`: argparse połyka `ValueError` i kończy kodem 2 bez treści."""
+    from eliczydlo.bledy import BladProgramuError
+
+    try:
+        date.fromisoformat(tekst)
+    except ValueError:
+        raise BladProgramuError(f"{tekst} nie jest datą w zapisie RRRR-MM-DD.") from None
+    return tekst
+
+
+def _miesiac_argumentu(tekst: str) -> str:
+    """Typ argumentu miesiąca RRRR-MM. Sprawdza tą samą funkcją co wpłaty podatków, zwraca napis bez zmiany.
+    Odmowa idzie jako `BladProgramuError` z tą samą treścią i kodem, nie jako `ValueError` (argparse go gubi)."""
+    from eliczydlo.bledy import BladProgramuError, NieprawidloweDaneError
+    from eliczydlo.podatki import wplaty as podatki_wplaty
+
+    try:
+        podatki_wplaty.sprawdz_okres(tekst)
+    except NieprawidloweDaneError as e:
+        raise BladProgramuError(str(e), kod=e.kod) from None
+    return tekst
+
+
 def _polecenie_bank_mpp(args: argparse.Namespace) -> int:
     """`bank mpp` — znacznik MPP zapłaty już dopasowanej do faktury zakupu. Ta sama usługa co okno i strona."""
     from eliczydlo.klienci import polecenia as klienci_polecenia
@@ -19923,6 +19948,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     pull_parser.add_argument(
         "--od-daty",
+        type=_data_argumentu,
         default=None,
         metavar="YYYY-MM-DD",
         help="wymuś początek okna zamiast punktu ciągłości zapisanego w bazie",
@@ -20862,9 +20888,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ksiegi_okres_otworz.add_argument(
         "--nazwa", required=True, help="etykieta dla człowieka, np. „2027”"
     )
-    ksiegi_okres_otworz.add_argument("--od", required=True, metavar="YYYY-MM-DD")
+    ksiegi_okres_otworz.add_argument("--od", type=_data_argumentu, required=True, metavar="YYYY-MM-DD")
     ksiegi_okres_otworz.add_argument(
         "--do",
+        type=_data_argumentu,
         required=True,
         metavar="YYYY-MM-DD",
         help=(
@@ -22162,7 +22189,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "zaliczka", help="zaliczka CIT narastająco do wskazanego miesiąca"
     )
     cit_zaliczka.add_argument("--okres", type=int, required=True)
-    cit_zaliczka.add_argument("--miesiac", required=True, metavar="RRRR-MM")
+    cit_zaliczka.add_argument("--miesiac", type=_miesiac_argumentu, required=True, metavar="RRRR-MM")
 
     cit_roczne = cit_sub.add_parser(
         "roczne", help="zestawienie danych do CIT-8 za cały okres obrotowy"
@@ -22495,7 +22522,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="wpis_krs, zbycie_udzialow, zmiana_krs, umowa_spolki, uchwala_zatwierdzenia albo wykreslenie",
     )
     zdarzenia_dodaj_parser.add_argument(
-        "--data", required=True, metavar="RRRR-MM-DD", help="data zdarzenia (wpisu, zawarcia, zbycia, uchwały)"
+        "--data", type=_data_argumentu, required=True, metavar="RRRR-MM-DD", help="data zdarzenia (wpisu, zawarcia, zbycia, uchwały)"
     )
     zdarzenia_dodaj_parser.add_argument(
         "--forma", choices=("s24", "notarialna"), default=None, help="umowa spółki: s24 albo notarialna"
@@ -22805,6 +22832,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--na-dzien",
         default=None,
         dest="na_dzien",
+        type=_data_argumentu,
         metavar="RRRR-MM-DD",
         help="dzień, na który pytamy o przepisy; domyślnie dzisiaj",
     )
@@ -22836,6 +22864,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--na-dzien",
         default=None,
         dest="na_dzien",
+        type=_data_argumentu,
         metavar="RRRR-MM-DD",
         help="dzień, o którego gotowość pytamy; domyślnie dzisiaj",
     )
@@ -22852,6 +22881,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--na-dzien",
         default=None,
         dest="na_dzien",
+        type=_data_argumentu,
         metavar="YYYY-MM-DD",
         help="dzień, na który liczymy: opis szacunku i miesiąc, do którego sumowane są należne w zestawieniu rocznym; domyślnie dzisiaj",
     )
@@ -23398,7 +23428,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "pokaz", help="pokaż profile i wskaż, który obejmuje wskazany dzień"
     )
     profil_pokaz.add_argument(
-        "--na-dzien", default=None, dest="na_dzien", metavar="RRRR-MM-DD", help="domyślnie dzisiaj"
+        "--na-dzien", type=_data_argumentu, default=None, dest="na_dzien", metavar="RRRR-MM-DD", help="domyślnie dzisiaj"
     )
 
     profil_ustaw = profil_sub.add_parser(
@@ -23465,7 +23495,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="status VAT na dzień: zwolniony, czynny, niezarejestrowany, utrata, nieustalony",
     )
     profil_status.add_argument(
-        "--na-dzien", default=None, dest="na_dzien", metavar="RRRR-MM-DD", help="domyślnie dzisiaj"
+        "--na-dzien", type=_data_argumentu, default=None, dest="na_dzien", metavar="RRRR-MM-DD", help="domyślnie dzisiaj"
     )
 
     zwiazek_parser = podatki_sub.add_parser(
@@ -25148,7 +25178,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     jpk_sub = jpk_parser.add_subparsers(dest="jpk_polecenie")
 
     jpk_v7m_parser = jpk_sub.add_parser("v7m", help="wygeneruj JPK_V7M za okres z rejestrów VAT")
-    jpk_v7m_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
+    jpk_v7m_parser.add_argument("--okres", type=_miesiac_argumentu, required=True, metavar="YYYY-MM")
     jpk_v7m_parser.add_argument(
         "--zwrot",
         choices=["rozliczeniowy-40", "rozliczeniowy-25", "vat-25", "rozliczeniowy-180"],
@@ -25182,7 +25212,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
 
     jpk_wyslij_parser = jpk_sub.add_parser("wyslij", help="wyślij wygenerowany JPK_V7M do e-bramki JPK_VAT")
-    jpk_wyslij_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
+    jpk_wyslij_parser.add_argument("--okres", type=_miesiac_argumentu, required=True, metavar="YYYY-MM")
     jpk_wyslij_parser.add_argument(
         "--oczekiwany-sha256",
         dest="oczekiwany_sha256",
@@ -25225,7 +25255,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "kwartału (mały podatnik, art. 99 ust. 2 i 3 ustawy o VAT)"
         ),
     )
-    jpk_v7k_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
+    jpk_v7k_parser.add_argument("--okres", type=_miesiac_argumentu, required=True, metavar="YYYY-MM")
     jpk_v7k_parser.add_argument(
         "--zwrot",
         choices=["rozliczeniowy-40", "rozliczeniowy-25", "vat-25", "rozliczeniowy-180"],
@@ -25261,7 +25291,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     jpk_wyslij_v7k_parser = jpk_sub.add_parser(
         "wyslij-v7k", help="wyślij wygenerowany plik JPK_V7K do e-bramki JPK_VAT"
     )
-    jpk_wyslij_v7k_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
+    jpk_wyslij_v7k_parser.add_argument("--okres", type=_miesiac_argumentu, required=True, metavar="YYYY-MM")
     jpk_wyslij_v7k_parser.add_argument(
         "--oczekiwany-sha256",
         dest="oczekiwany_sha256",
@@ -25786,7 +25816,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "rozrachunki", help="raport: faktury nieopłacone po terminie i wpłaty bez faktury"
     )
     bank_rozrachunki_parser.add_argument(
-        "--dzien", default=None, metavar="YYYY-MM-DD", help="dzień kontrolny, domyślnie dziś"
+        "--dzien", type=_data_argumentu, default=None, metavar="YYYY-MM-DD", help="dzień kontrolny, domyślnie dziś"
     )
 
     bank_rachunek_parser = bank_sub.add_parser(
@@ -25995,6 +26025,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     prognoza_gotowki_parser.add_argument(
         "--na-dzien",
+        type=_data_argumentu,
         default=None,
         dest="na_dzien",
         metavar="YYYY-MM-DD",
@@ -26546,7 +26577,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     sprawdz_parser = kontrahenci_sub.add_parser("sprawdz", help="sprawdź NIP na białej liście VAT (wykazpodatnikowvat.mf.gov.pl)")
     sprawdz_parser.add_argument("nip")
-    sprawdz_parser.add_argument("--data", default=None, metavar="YYYY-MM-DD", help="domyślnie dziś")
+    sprawdz_parser.add_argument("--data", type=_data_argumentu, default=None, metavar="YYYY-MM-DD", help="domyślnie dziś")
 
     rachunek_parser = kontrahenci_sub.add_parser(
         "sprawdz-rachunek",
@@ -26556,6 +26587,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     rachunek_parser.add_argument("--rachunek", required=True, metavar="NRB", help="numer rachunku z faktury")
     rachunek_parser.add_argument(
         "--data",
+        type=_data_argumentu,
         default=None,
         metavar="YYYY-MM-DD",
         help="dzień zlecenia przelewu — wykaz jest wiążący na TEN dzień (domyślnie dziś)",
@@ -26590,6 +26622,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     kontrahenci_do_zaplaty_parser.add_argument(
         "--data",
+        type=_data_argumentu,
         default=None,
         metavar="RRRR-MM-DD",
         help="dzień planowanej zapłaty (domyślnie dziś); od 1.01.2027 r. komunikat MPP podaje numer KSeF",
@@ -27500,7 +27533,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "wydruk-skladki",
         help="zapisz podsumowanie składki zdrowotnej roku składkowego do pliku",
     )
-    wydruk_skladki_parser.add_argument("--miesiac", required=True, metavar="RRRR-MM")
+    wydruk_skladki_parser.add_argument("--miesiac", type=_miesiac_argumentu, required=True, metavar="RRRR-MM")
     qr_przelew_parser = podatki_sub.add_parser(
         "qr-przelew",
         help=(
