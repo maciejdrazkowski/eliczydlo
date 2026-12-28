@@ -181,6 +181,7 @@ CELE: dict[str, str] = {
     "Dokumenty": "dokumenty",
     "DRA i RCA płatnika": "podatki",
     "Korespondencja z urzędem": "korespondencja_urzedu",
+    "Księgi": "ksiega",
     "Rachunki bankowe": "rachunki_bankowe",
     "Faktury sprzedaży": "faktury_sprzedaz",
     "Faktury zakupu": "faktury_zakup",
