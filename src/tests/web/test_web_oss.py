@@ -178,6 +178,34 @@ def test_korekta_poprawia_date_rejestracji_i_zakonczenie(klient, konto, zegar, u
     ]
 
 
+@pokrywa_mutacje("korekta_rejestracji_oss")
+def test_korekta_ponowny_zapis_po_innym_zakonczeniu_zostawia_pierwsze(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """A, B, A z jednym tokenem. Trzecia korekta to nowy zapis, a nie powtórka wyniku B, więc w bazie zostaje A.
+
+    Bez `ustawia_stan` trzecia korekta dostaje zapamiętany wynik pierwszej, a w bazie zostaje B."""
+    csrf = zaloguj(klient, zegar)
+    klient.post(
+        "/oss/rejestracja",
+        data={
+            "csrf": csrf, "token_operacji": TOKEN, "data_rejestracji": "2026-12-01",
+            "potwierdzenie": "ZAREJESTRUJ OSS OD 2026-12-01",
+        },
+    )
+    for zakonczenie in ("2027-07-01", "2027-08-01", "2027-07-01"):
+        odp = klient.post(
+            "/oss/korekta",
+            data={
+                "csrf": csrf, "token_operacji": "token-oss-korekta-0123456789",
+                "data_rejestracji": "2027-01-01", "data_zakonczenia": zakonczenie,
+                "potwierdzenie": "POPRAW REJESTRACJE OSS",
+            },
+        )
+        assert odp.status_code == 200 and "Data rejestracji i zakończenia w OSS poprawiona." in odp.text, odp.text
+    assert baza_ksiegowa.execute("SELECT data_rejestracji, data_zakonczenia FROM oss_rejestracja").fetchall() == [
+        ("2027-01-01", "2027-07-01")
+    ]
+
+
 @pokrywa_mutacje("przelicz_wiersze_oss")
 def test_przelicz_wiersze_na_stronie_przenosi_stary_wiersz_do_procedury(klient, konto, zegar, ustawienia, baza_ksiegowa):
     """Wiersz sprzed migracji 0343 ma flagę OSS 0 i 1000,00 zł w K_11, choć sprzedaż z 10.02.2027 idzie w procedurze.
@@ -595,6 +623,14 @@ def _zgloszenie_ioss_w_bazie(baza_ksiegowa) -> None:
     baza_ksiegowa.commit()
 
 
+def _ustaw_status_vat_podmiotu(plik_config, status: str) -> None:
+    """Status VAT zapisany w `config.toml` podmiotu. Strona czyta config przy każdym żądaniu."""
+    tekst = plik_config.read_text(encoding="utf-8")
+    zmieniony = tekst.replace('status_vat = "niezarejestrowany"', f'status_vat = "{status}"', 1)
+    assert zmieniony != tekst, "w config podmiotu nie ma pola status_vat do ustawienia"
+    plik_config.write_text(zmieniony, encoding="utf-8")
+
+
 def _wpis_zestawienia_w_bazie(baza_ksiegowa) -> None:
     baza_ksiegowa.execute(
         "INSERT INTO ioss_zestawienie (rok, miesiac, kraj, stawka_panstwa, netto, waluta) "
@@ -622,6 +658,8 @@ def test_zestawienie_ioss_bez_pola_waluta_odmawia_bez_wpisu(klient, konto, zegar
 
 @pokrywa_mutacje("zapisz_zestawienie_ioss")
 def test_zestawienie_ioss_zapisuje_wpis_za_miesiac(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Od 1.01.2027 status VAT z configu decyduje o wpisie: podmiot testowy jest czynnym podatnikiem jawnie.
+    _ustaw_status_vat_podmiotu(ustawienia.cfg.plik_config, "czynny")
     csrf = zaloguj(klient, zegar)
     _zgloszenie_ioss_w_bazie(baza_ksiegowa)
     odp = klient.post(

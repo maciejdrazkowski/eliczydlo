@@ -14488,6 +14488,7 @@ def zarejestruj_ioss(
 ) -> None:
     """Zgłoszenie IOSS (art. 138e ustawy o VAT). Ta sama funkcja co `oss ioss-zgloszenie`."""
     uslugi_oss.zarejestruj_ioss(
+        cfg,
         conn,
         kontekst=kontekst,
         numer_im=numer_im,
@@ -14535,6 +14536,7 @@ def zapisz_zestawienie_ioss(
 ) -> int:
     """Wpis zestawienia miesięcznego IOSS. Ta sama funkcja co `oss ioss-zestawienie-dodaj`. Nic nie wysyła."""
     return uslugi_oss.zapisz_zestawienie_ioss(
+        cfg,
         conn,
         kontekst=kontekst,
         rok=rok,
