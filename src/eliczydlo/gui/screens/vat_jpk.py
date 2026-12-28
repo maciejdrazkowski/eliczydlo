@@ -86,6 +86,7 @@ from eliczydlo.gui.dialogi_jpk import PodgladJPKDialog, PotwierdzenieWysylkiJPKD
 from eliczydlo.gui.dialogi_korekty_vat import PanelKorektVat
 from eliczydlo.gui.dialogi_vat_spolki import PanelKartotekiVatSpolki
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
+from eliczydlo.gui.uklady import RzadZawijany
 from eliczydlo.gui.powloka import naglowek_ekranu, zastosuj_wyglad_tabeli
 from eliczydlo.gui.stan_aplikacji import StanAplikacji, dolna_granica_roku
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -662,7 +663,7 @@ class EkranVatJpk(QWidget):
         self._przycisk_kurs_odczyt.clicked.connect(self._pokaz_kurs)
         self._przycisk_zerowa.clicked.connect(self._potwierdz_zerowa_sprzedaz)
         self._przycisk_zerowa_cofnij.clicked.connect(self._cofnij_zerowa_sprzedaz)
-        pasek_kursu = QHBoxLayout()
+        pasek_kursu = RzadZawijany()
         for przycisk in self._przyciski_kursu_i_zerowej:
             pasek_kursu.addWidget(przycisk)
         pasek_kursu.addStretch()
@@ -1316,6 +1317,9 @@ class EkranVatJpk(QWidget):
         # `_ustaw_przyciski_generowania` (bo ta włącza wszystkie), a
         # `_przelicz_etykieta_status` składa etykietę z pól, nie tekstów.
         self._ustaw_przyciski_generowania()
+        # Kurs i zerowa sprzedaż są od firmy, nie od metody: zaległa odpowiedź z poprzedniej firmy jest odrzucana,
+        # więc przyciski wrócić muszą tutaj, a nie w `_ustaw_przyciski_generowania`, które woła się też w trakcie zlecenia.
+        self._ustaw_zajetosc_kursu(False)
         self._status_vat = None
         self._dodatek_metody = ""
         self._okres_stanu = None

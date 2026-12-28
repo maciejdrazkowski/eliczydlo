@@ -232,6 +232,8 @@ def _widok(
     rok_zakupow = int(okres[:4]) if okres else rok
     widok: dict[str, Any] = {
         "rok": str(rok),
+        # Zerowa sprzedaż dotyczy roku, za który JPK jest składany, czyli poprzedniego (jak w oknie).
+        "rok_zerowej": str(rok - 1),
         "okres": okres or "",
         "okres_nazwa": nazwa_miesiaca(okres) if okres else "",
         # Zakładki miesięcy: bez wybranego okresu pokazują rok poprzedniego miesiąca, bez zaznaczenia.

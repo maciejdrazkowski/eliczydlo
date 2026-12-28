@@ -224,6 +224,16 @@ def migruj(conn: sqlite3.Connection, katalog: Path = MIGRACJE_DIR) -> list[str]:
             if isinstance(blad, sqlite3.IntegrityError):
                 # Naruszenie więzu to odmowa bazy, nie jej uszkodzenie: surowy
                 # `IntegrityError` ekran pokazałby jak uszkodzony plik.
+                if nowo_zastosowane:
+                    # Każda migracja ma własną transakcję, więc wcześniejsze zostały zapisane. Poprzednia wersja
+                    # programu odmówi takiej bazy (nowsza niż program), więc powrót wymaga zrzutu sprzed migracji.
+                    raise BazaError(
+                        f"Migracja {wersja} nie przeszła: {blad}. Zapisały się już migracje: "
+                        f"{', '.join(nowo_zastosowane)}, więc baza nie jest w stanie sprzed przebiegu. "
+                        "CO ZROBIĆ: powrót do poprzedniej wersji programu wymaga zrzutu sprzed migracji "
+                        "z katalogu zrzutów; bez niego baza zostaje w tym stanie.",
+                        kod="baza.migracja_czesciowa",
+                    ) from blad
                 raise BazaError(
                     f"Migracja {wersja} nie przeszła: {blad}. Baza została wycofana i nie jest uszkodzona. "
                     "CO ZROBIĆ: nie przywracaj kopii; popraw dane albo wróć do poprzedniej wersji programu.",

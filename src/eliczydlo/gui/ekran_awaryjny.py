@@ -156,9 +156,17 @@ def _naglowek_startu(wyjatek: BaseException) -> str:
 
 def _nie_przywracaj_kopii(wyjatek: BaseException) -> bool:
     """Baza nowsza, zajęta albo nieudana migracja nie jest uszkodzona: kopia nadpisałaby
-    zdrowe dane. Brak pliku bazy (`baza.zniknieta`) to inna sytuacja: tam kopia ma sens."""
+    zdrowe dane. Brak pliku bazy (`baza.zniknieta`) to inna sytuacja: tam kopia ma sens.
+
+    Częściowa migracja zostawia kroki z powrotem przez zrzut, nie zakaz. Zrzut przed migracją, który
+    nie wyszedł przez uszkodzenie bazy, dostaje kroki odtworzenia: przyczynę szuka się w `__cause__`."""
     if isinstance(wyjatek, BazaError):
-        return wyjatek.kod != "baza.zniknieta"
+        if wyjatek.kod in ("baza.zniknieta", "baza.migracja_czesciowa"):
+            return False
+        if wyjatek.kod == "baza.zrzut_przed_migracja":
+            przyczyna = wyjatek.__cause__
+            return isinstance(przyczyna, sqlite3.OperationalError)
+        return True
     return isinstance(wyjatek, sqlite3.OperationalError)
 
 

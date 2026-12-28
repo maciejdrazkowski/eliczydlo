@@ -3531,7 +3531,7 @@ def _polecenie_maly_podatnik_kurs_zapisz(args: argparse.Namespace) -> int:
 
 def _polecenie_maly_podatnik_zerowa_potwierdz(args: argparse.Namespace) -> int:
     """`maly-podatnik zerowa-sprzedaz potwierdz --rok R`: zapisuje, że sprzedaż VAT za R była zerowa. Ta sama
-    funkcja co przycisk na ekranie profilu i na stronie; odmowa, gdy za R są wpisy sprzedaży."""
+    funkcja co przycisk na ekranie „VAT i JPK” i na stronie; odmowa, gdy za R są wpisy sprzedaży."""
     from eliczydlo.uslugi import maly_podatnik as uslugi_maly
 
     cfg, conn = _otworz_baze(args)
