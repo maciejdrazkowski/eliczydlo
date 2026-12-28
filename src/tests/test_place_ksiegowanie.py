@@ -1014,3 +1014,33 @@ def test_jdg_lista_z_dowodem_po_zakonczeniu_dzialalnosci_to_odmowa_bez_wpisu(jdg
         _zaksieguj(cfg, conn, lista_id)
     assert blad.value.kod == "kpir.po_zakonczeniu"
     assert _wpisy_kpir(conn) == []
+
+
+def test_spolka_natura_nie_wchodzi_do_wn_404_i_dekret_sie_bilansuje(spolka):
+    """Pracownik: gotówka 6000,00 i natura 300,00, czyli brutto pozycji 6300,00. Koszt natury jest już w fakturach,
+    więc Wn 404 to brutto bez natury: 6300,00 − 300,00 = 6000,00 (60000 gr). Przed poprawką Wn 404 bierze 6300,00,
+    a netto nie zawiera natury, więc dekret nie bilansuje się o 300,00 i zaksięgowanie odmawia."""
+    cfg, conn = spolka
+    pracownik = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
+                       kod="011000", kup="podstawowe", pit2=True)
+    _stopa(cfg, conn)
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg, conn, kontekst=kontekst_testowy("lista"), miesiac_tekst=_MIESIAC,
+        data_wyplaty_tekst="2026-12-10", numer_tekst="11/2026",
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst_testowy("pozycja"), lista_id=lista_id, umowa_id=pracownik,
+        brutto_tekst="6000,00", natura_tekst="300,00",
+    )
+    uslugi_place.zatwierdz_liste_plac(
+        cfg, conn, kontekst=kontekst_testowy("zatwierdzenie"), lista_id=lista_id, dzisiaj=date(2026, 12, 10),
+    )
+
+    _zaksieguj(cfg, conn, lista_id)
+
+    dekret_id = conn.execute("SELECT dekret_id FROM lista_plac WHERE id = ?", (lista_id,)).fetchone()[0]
+    obroty = _obroty_dekretu(conn, dekret_id)
+    assert obroty[("404", "Wn")] == 600000
+    wn = sum(v for (_, s), v in obroty.items() if s == "Wn")
+    ma = sum(v for (_, s), v in obroty.items() if s == "Ma")
+    assert wn == ma
