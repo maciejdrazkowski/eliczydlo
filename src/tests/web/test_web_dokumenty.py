@@ -437,7 +437,7 @@ def test_teka_odnawia_token_a_odwiazanie_nie(klient, csrf_sesji):
     po sukcesie zostaje z tym samym tokenem i powtórka z tymi samymi danymi nie wykona go drugi raz."""
     html = klient.get(f"/dokumenty?okres={OKRES}").text
     for akcja, odnawia in (("/dokumenty/odwiaz", False), (f"/dokumenty/teka?okres={OKRES}", True)):
-        formularz = re.search(rf'<form[^>]*action="{re.escape(akcja)}"[^>]*>', html)
+        formularz = re.search(rf'<form[^>]*action="{re.escape(akcja)}[?"][^>]*>', html)
         assert formularz is not None, akcja
         assert ("data-nowy-token" in formularz.group(0)) is odnawia, akcja
 

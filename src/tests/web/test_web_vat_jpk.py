@@ -978,7 +978,7 @@ def test_formularz_podgladu_wysyla_plik_pod_nazwa_z_trasy(
     dawała 422 i martwy przycisk, a test z ręcznie podaną nazwą tego nie widział."""
     csrf = zaloguj(klient, zegar)
     strona = klient.get(f"/vat-jpk?okres={OKRES}").text
-    formularze = re.findall(r'<form method="post" action="/vat-jpk/podglad-plik".*?</form>', strona, re.S)
+    formularze = re.findall(r'<form method="post" action="/vat-jpk/podglad-plik[?"].*?</form>', strona, re.S)
     jpk = [f for f in formularze if 'value="jpk"' in f]
     assert len(jpk) == 1
     nazwy = re.findall(r'<input type="file" id="[^"]*" name="([^"]+)"', jpk[0])

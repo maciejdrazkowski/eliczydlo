@@ -169,8 +169,8 @@ def test_formularz_generowania_ma_pole_tokenu_i_blokade_dwukliku(klient, konto, 
     `hx-sync="this:drop"`, więc drugie kliknięcie w trakcie pracy się nie wysyła. Odnotowanie tego nie ma."""
     zaloguj(klient, zegar)
     odp = klient.get("/vat-ue?okres=2026-09")
-    (generuj,) = re.findall(r'<form[^>]*action="/vat-ue/generuj"[^>]*>', odp.text)
-    (odnotuj,) = re.findall(r'<form[^>]*action="/vat-ue/odnotuj"[^>]*>', odp.text)
+    (generuj,) = re.findall(r'<form[^>]*action="/vat-ue/generuj[?"][^>]*>', odp.text)
+    (odnotuj,) = re.findall(r'<form[^>]*action="/vat-ue/odnotuj[?"][^>]*>', odp.text)
     assert 'hx-sync="this:drop"' in generuj
     assert 'id="tok-vat-ue-generuj"' in odp.text
     assert "hx-sync" not in odnotuj

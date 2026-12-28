@@ -1936,7 +1936,8 @@ class _PolaFormularza(HTMLParser):
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         atrybuty = dict(attrs)
         if tag == "form":
-            self._w_formularzu = atrybuty.get("action") == self._akcja
+            adres = atrybuty.get("action") or ""
+            self._w_formularzu = adres == self._akcja or adres.startswith(self._akcja + "?")
         elif tag == "input" and self._w_formularzu:
             self.pola.append(atrybuty)
 
