@@ -96,28 +96,31 @@ def _lata_zakupu(conn: sqlite3.Connection) -> list[int]:
     return sorted(lata | _lata_przemieszczen(conn, "rodzaj = 'wnt' AND prawo_do_odliczenia IN ('pelne', 'czesciowe')"))
 
 
-def eksportuj_sprzedaz(cfg: Konfiguracja, conn: sqlite3.Connection) -> list[Path]:
+def eksportuj_sprzedaz(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int | None = None) -> list[Path]:
     """Regeneruje `dane/eksport/rejestr-vat-sprzedaz-{rok}.csv` dla każdego roku, w którym jest
-    sprzedaż: faktura, raport kasy, dokument WEW albo WDT/WNT z przemieszczenia. Nic nie drukuje — wołający decyduje, jak
-    pokazać listę plików."""
+    sprzedaż: faktura, raport kasy, dokument WEW albo WDT/WNT z przemieszczenia. Gdy podano `rok`, pisze tylko ten rok,
+    jeśli jest na liście lat. Nic nie drukuje — wołający decyduje, jak pokazać listę plików."""
     from eliczydlo.rejestr_vat import eksport as rv_eksport
 
     eksport_dir = cfg.sciezka("eksport")
     return [
-        rv_eksport.eksportuj_sprzedaz(conn, rok, eksport_dir / f"rejestr-vat-sprzedaz-{rok}.csv")
-        for rok in _lata_sprzedazy(conn)
+        rv_eksport.eksportuj_sprzedaz(conn, lata_rok, eksport_dir / f"rejestr-vat-sprzedaz-{lata_rok}.csv")
+        for lata_rok in _lata_sprzedazy(conn)
+        if rok is None or lata_rok == rok
     ]
 
 
-def eksportuj_zakup(cfg: Konfiguracja, conn: sqlite3.Connection) -> list[Path]:
+def eksportuj_zakup(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int | None = None) -> list[Path]:
     """Regeneruje `dane/eksport/rejestr-vat-zakup-{rok}.csv` dla każdego roku, w którym jest zakup
-    albo WNT z przemieszczenia z prawem do odliczenia. Nic nie drukuje — wołający decyduje, jak pokazać listę plików."""
+    albo WNT z przemieszczenia z prawem do odliczenia. Gdy podano `rok`, pisze tylko ten rok, jeśli jest na liście lat.
+    Nic nie drukuje — wołający decyduje, jak pokazać listę plików."""
     from eliczydlo.rejestr_vat import eksport as rv_eksport
 
     eksport_dir = cfg.sciezka("eksport")
     return [
-        rv_eksport.eksportuj_zakup(conn, rok, eksport_dir / f"rejestr-vat-zakup-{rok}.csv")
-        for rok in _lata_zakupu(conn)
+        rv_eksport.eksportuj_zakup(conn, lata_rok, eksport_dir / f"rejestr-vat-zakup-{lata_rok}.csv")
+        for lata_rok in _lata_zakupu(conn)
+        if rok is None or lata_rok == rok
     ]
 
 
@@ -343,7 +346,8 @@ def _zdanie_zamknietego_miesiaca(okres: str, jpk_zlozony: bool) -> str:
         )
     return (
         f"{poza_programem} Jeśli ten raport zastępuje błędny raport z tego samego dnia, najpierw stornuj błędny "
-        "(`rejestr-vat raport-kasy-storno`): po stornie program przyjmie raport z tego dnia także w zamkniętym miesiącu."
+        "(`rejestr-vat raport-kasy-storno`). Jedno storno przyjmuje jeden raport zastępujący z tego dnia; każdy "
+        "kolejny raport z tego dnia, także na inną stawkę, dopisz w korekcie JPK poza programem."
     )
 
 
@@ -576,6 +580,12 @@ def zapisz_dokument_wewnetrzny(
 
     with operacja(conn, kontekst):
         with transakcja(conn):
+            rok = f"{dzien.year:04d}"
+            zamkniete = frozenset(
+                okres
+                for okres in (f"{rok}-{miesiac:02d}" for miesiac in range(1, 13))
+                if czy_miesiac_zamkniety(cfg, conn, okres)
+            )
             dokument = wewnetrzny.przygotuj(
                 conn,
                 rodzaj=rodzaj,
@@ -586,10 +596,12 @@ def zapisz_dokument_wewnetrzny(
                 ilosc=liczba_sztuk,
                 prawo_do_odliczenia=wybor_odliczenia,
                 ewidencja=wybor_ewidencji,
+                zamkniete_okresy=zamkniete,
             )
             _wymagaj_otwartego_miesiaca(cfg, conn, dokument.okres, "Zapis dokumentu WEW", jpk=True, vat_ue=False)
             rejestr_id, dowod = wewnetrzny.zapisz(conn, dokument)
-            uwaga = _uwaga_korekt(conn, dokument.okres, jpk=True, vat_ue=False)
+            uwagi = (dokument.uwaga_zamknietych, _uwaga_korekt(conn, dokument.okres, jpk=True, vat_ue=False))
+            uwaga = " ".join(u for u in uwagi if u) or None
 
     return WynikDokumentuWewnetrznego(
         rejestr_id=rejestr_id,

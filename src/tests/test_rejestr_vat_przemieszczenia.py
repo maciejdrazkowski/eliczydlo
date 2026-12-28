@@ -1929,7 +1929,11 @@ def test_wew_dowod_po_terminie_stawki_krajowej_daje_dwie_korekty_jak_faktura(cfg
         for p in rv_nabycie.brakujace_wywozu_przemieszczen(conn, date(2027, 7, 2))
         if p.numer_przemieszczenia == "WEW/2027/0001" and p.rodzaj_pozycji == "korekta"
     ]
-    assert [p.naprawa for p in korekty] == ["złóż korektę JPK za 2027-03", "złóż korektę JPK za 2027-05"]
+    # Marzec to okres powstania obowiązku: korekta JPK idzie razem z VAT-UE. Maj to okres stawki krajowej, bez VAT-UE.
+    assert [p.naprawa for p in korekty] == [
+        "złóż korektę JPK za 2027-03; złóż VAT-UE za 2027-03, a jeśli była już złożona, korektę VAT-UEK za 2027-03",
+        "złóż korektę JPK za 2027-05",
+    ]
     # Skrzynka rozróżnia obie korekty: wspólny identyfikator zlałby je w jedną pozycję.
     identyfikatory = [
         p.identyfikator
@@ -1937,6 +1941,67 @@ def test_wew_dowod_po_terminie_stawki_krajowej_daje_dwie_korekty_jak_faktura(cfg
         if p.identyfikator.startswith("wywoz:WEW/2027/0001:korekta")
     ]
     assert identyfikatory == ["wywoz:WEW/2027/0001:korekta", "wywoz:WEW/2027/0001:korekta:2027-05"]
+
+
+def _zloz_w_dniu(conn, rodzaj: str, okres: str, zlozono: str) -> None:
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', ?, ?, ?, 'przyjete', 'recznie')",
+        (rodzaj, okres, zlozono),
+    )
+    conn.commit()
+
+
+def _zloz_vat_ue_w_dniu(conn, okres: str, zlozono: str) -> None:
+    """VAT-UE odnotowana ręcznie z informacją powiązaną ze złożeniem, jak po wysyłce programu."""
+    cur = conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'VAT-UE', ?, ?, 'przyjete', 'recznie')",
+        (okres, zlozono),
+    )
+    conn.execute(
+        "INSERT INTO vat_ue_informacja (okres, rodzaj, sciezka_xml, sha256, zlozenie_id) "
+        "VALUES (?, 'VAT-UE', 'reczna.xml', ?, ?)",
+        (okres, "0" * 64, cur.lastrowid),
+    )
+    conn.commit()
+
+
+def _korekty_wywozu_przemieszczenia(conn, dzisiaj: date) -> list[str]:
+    return [
+        p.identyfikator
+        for p in uslugi_skrzynka._pozycje_wywozu(conn, dzisiaj)
+        if p.identyfikator.startswith("wywoz:WEW/2027/0001:korekta")
+    ]
+
+
+def test_korekta_wywozu_przemieszczenia_znika_po_zlozeniu_po_wpisie_dowodu(cfg_i_baza):
+    # WDT 20 000 zł z 15.02.2027 bez dowodu w terminie. Dowód 1.07.2027 przyszedł po terminach marca i maja, więc są dwie
+    # korekty: marzec (JPK i VAT-UE, bo to okres powstania obowiązku) i maj (sama stawka krajowa, JPK). Złożenia z 2000 r.
+    # są przed wpisem dowodu (wpis to dziś), z 2099 r. po nim. Filtr złożeń działa w skrzynce, a `brakujace_wywozu_przemieszczen`
+    # zwraca obie korekty przez cały czas.
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn, data="2027-02-15")
+    _dowod(conn, data="2027-07-01")
+    dzisiaj = date(2027, 7, 2)
+    wszystkie = "wywoz:WEW/2027/0001:korekta", "wywoz:WEW/2027/0001:korekta:2027-05"
+
+    _zloz_w_dniu(conn, "JPK_V7M", "2027-05", "2000-01-10")
+    assert _korekty_wywozu_przemieszczenia(conn, dzisiaj) == list(wszystkie)
+
+    _zloz_w_dniu(conn, "JPK_V7M", "2027-05", "2099-06-10")
+    assert _korekty_wywozu_przemieszczenia(conn, dzisiaj) == ["wywoz:WEW/2027/0001:korekta"]
+
+    _zloz_w_dniu(conn, "JPK_V7M", "2027-03", "2099-06-10")
+    assert _korekty_wywozu_przemieszczenia(conn, dzisiaj) == ["wywoz:WEW/2027/0001:korekta"]
+
+    _zloz_vat_ue_w_dniu(conn, "2027-03", "2099-06-10")
+    assert _korekty_wywozu_przemieszczenia(conn, dzisiaj) == []
+    korekty = [
+        p for p in rv_nabycie.brakujace_wywozu_przemieszczen(conn, dzisiaj)
+        if p.numer_przemieszczenia == "WEW/2027/0001" and p.rodzaj_pozycji == "korekta"
+    ]
+    assert len(korekty) == 2
 
 
 def test_vat_ue_wew_bez_dowodu_radzi_tylko_dowod_nie_stawke(cfg_i_baza):
@@ -2271,6 +2336,15 @@ def test_wpis_wylaczenia_z_powrotem_w_przyszlosci_jest_odmowa(monkeypatch):
             rodzaj="wylaczenie", data=date(2027, 5, 2), kraj="DE", wartosc=Decimal("3000"), punkt="6",
             data_powrotu=date(2028, 12, 1), opis="Maszyna", ilosc="1 szt.",
         )
+
+
+def test_przemieszczenie_z_data_z_przyszlosci_jest_odmowa_bez_wiersza(cfg_i_baza, monkeypatch):
+    # Dzisiaj 10.05.2027, WDT z datą 10.05.2028. Data przemieszczenia w przyszłości to odmowa przed zapisem.
+    cfg, conn = cfg_i_baza
+    monkeypatch.setattr(rv_przemieszczenia, "_dzisiaj", lambda: date(2027, 5, 10))
+    with pytest.raises(NieprawidloweDaneError, match="w przyszłości"):
+        _wdt(cfg, conn, data="2028-05-10")
+    assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
 
 
 def test_vat_ue_bez_dowodu_pomija_wdt_z_uwaga_i_nie_odmawia(cfg_i_baza):

@@ -626,6 +626,8 @@ def test_przycisk_przemieszczenia_zapisuje_wdt_w_rejestrze(
     K_21 = 20 000,00 zł, bez VAT (art. 13 ust. 3), obowiązek 15.04.2027, więc okres 2027-04."""
     cfg, watek, sciezka_bazy = watek_gotowy
     _zapisz_profil_vat_czynny(sciezka_bazy)
+    # Przemieszczenie z datą 15.03.2027 nie może być z przyszłości, więc dzisiaj stoi w kwietniu 2027, a nie na zegarze maszyny.
+    monkeypatch.setattr("eliczydlo.rejestr_vat.przemieszczenia._dzisiaj", lambda: date(2027, 4, 10))
     ekran = _ekran_odswiezony(qtbot, cfg, watek, pomost_zadan)
 
     def _exec(self) -> QDialog.DialogCode:

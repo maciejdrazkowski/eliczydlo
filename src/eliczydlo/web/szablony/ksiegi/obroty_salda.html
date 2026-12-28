@@ -19,6 +19,7 @@
   {% if not okres %}
   {{ komunikat("uwaga", "Nie ma żadnego okresu obrotowego, więc nie ma czego zestawić. Okres zakłada polecenie `ksiegi okres otworz` (wiersz poleceń programu, poza stroną).") }}
   {% else %}
+  {% if ostrzezenie %}{{ komunikat("uwaga", ostrzezenie) }}{% endif %}
   {% if liczba_kont %}
   {{ tabela(kolumny, wiersze, "", "obroty-salda") }}
   {% if zgadza_sie %}

@@ -209,6 +209,13 @@ def bez_sprawdzania_zbiorczych(monkeypatch):
     monkeypatch.setattr(polecenia, "wykonaj_ksef_zbiorcze", lambda *a, **k: WynikZbiorczych())
 
 
+@pytest.fixture(autouse=True)
+def dzis_przed_terminow_przemieszczen(monkeypatch):
+    """Przemieszczenia z datami 2027 r. nie mogą być z przyszłości względem zegara maszyny. Dzisiaj ustawiam na 1.06.2027,
+    żeby wynik nie zależał od daty uruchomienia. Test, który pinuje zegar sam, nadpisuje to."""
+    monkeypatch.setattr(rv_przemieszczenia, "_dzisiaj", lambda: date(2027, 6, 1))
+
+
 @pokrywa_mutacje("wykonaj_ksef_pull", "wykonaj_ksef_zbiorcze")
 @DWA_TORY
 def test_pobranie_zleca_pull_ze_srodowiskiem_sesji_jeden_raz_na_token(
@@ -1119,6 +1126,8 @@ def test_przemieszczenie_wnt_bez_odliczenia_jest_odmowa_i_brak_zapisu(klient, cs
     odp = klient.post("/faktury-zakup/przemieszczenie", data=dane)
 
     assert odp.status_code == 400, odp.text
+    # Odmowa ma wynikać z braku prawa do odliczenia, a nie z daty: 2027-03-15 mieści się przed datą z fikstury.
+    assert "Podaj, czy przysługuje prawo do odliczenia VAT z tego WNT" in odp.text, odp.text
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_przemieszczenie") == 0
 
 

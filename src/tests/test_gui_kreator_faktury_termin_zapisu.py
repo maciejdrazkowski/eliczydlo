@@ -49,8 +49,6 @@ class _Wynik:
 class _Okno:
     """Atrapa okna: metoda `_pokaz_sukces` z prawdziwej klasy, reszta jako proste atrybuty."""
 
-    _tresc_wystawienia = staticmethod(KreatorFakturyDialog._tresc_wystawienia)
-
     def __init__(self) -> None:
         self.faktura_wystawiona = SimpleNamespace(emit=lambda: None)
         self.zamkniete = False
