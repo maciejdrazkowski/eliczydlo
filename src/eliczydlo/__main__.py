@@ -5692,7 +5692,7 @@ def _wypisz_naglowek_wystawienia(wystawienie, conn, ostrzezenia_limitu=()) -> No
 
 def _wypisz_zapis_wystawienia(wynik, zastrzezenie: str | None) -> None:
     """Część wydruku po wystawieniu dla wyniku z zapisem w KPiR (`WynikWystawieniaIZaksiegowania`): PDF,
-    wpis KPiR, odmowy po wysyłce, termin zapisu, rejestr VAT i eksport. `zastrzezenie` to
+    wpis KPiR, odmowy po wysyłce, zapis przychodu, rejestr VAT i eksport. `zastrzezenie` to
     `zastrzezenie_po_wysylce(wynik)`: brak PDF-u przy zastrzeżeniu nie jest wynikiem, bo zastrzeżenie
     już mówi, co dopisać."""
     if wynik.sciezka_pdf is not None or zastrzezenie is None:
@@ -5707,7 +5707,7 @@ def _wypisz_zapis_wystawienia(wynik, zastrzezenie: str | None) -> None:
     if wynik.nie_dokonczono is not None:
         print(f"  NIE DOKOŃCZONO po wysyłce do KSeF: {wynik.nie_dokonczono}")
     if wynik.ostrzezenie_zapisu is not None:
-        print(f"  OSTRZEŻENIE (termin zapisu KPiR): {wynik.ostrzezenie_zapisu}")
+        print(f"  OSTRZEŻENIE (zapis przychodu): {wynik.ostrzezenie_zapisu}")
     if wynik.rejestr_vat_id is not None:
         print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
     _wypisz_eksport(wynik.eksport)
@@ -17242,7 +17242,7 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
                 f"(kol. 3 = {wystawienie.nr_ksef or '(puste — uzupełni ksef dosylka)'})"
             )
         if wynik.ostrzezenie_zapisu is not None:
-            print(f"  OSTRZEŻENIE (termin zapisu KPiR): {wynik.ostrzezenie_zapisu}")
+            print(f"  OSTRZEŻENIE (zapis przychodu): {wynik.ostrzezenie_zapisu}")
         if wynik.rejestr_vat_id is not None:
             print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
         _wypisz_eksport(wynik.eksport)

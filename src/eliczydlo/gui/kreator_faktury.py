@@ -1781,7 +1781,7 @@ class KreatorFakturyDialog(QDialog):
         if isinstance(wynik, WynikWystawieniaIZaksiegowania) and wynik.ostrzezenie_zapisu:
             QMessageBox.warning(
                 self,
-                "Faktura wystawiona: termin zapisu w KPiR",
+                "Faktura wystawiona: zapis przychodu",
                 wynik.ostrzezenie_zapisu,
             )
         # Plik UPO nie zależy od torów: KPiR i księgi (`WynikWystawieniaIZadekretowania`) niosą to samo pole.

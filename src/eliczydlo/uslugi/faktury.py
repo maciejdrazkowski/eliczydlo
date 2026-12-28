@@ -1415,8 +1415,8 @@ def _ostrzezenie_zapisu_przychodu(dane: DaneFaktury, kpir_wpis_id: int | None, *
     wpisać przychód, bo bez tego zdania przychód faktury zostałby poza ewidencją."""
     if ryczalt:
         return (
-            "Podatnik na ryczałcie: przychód tej faktury nie idzie do KPiR. Wpisz go w ewidencji przychodów "
-            "ryczałtu: `ryczalt przychod dodaj` (dowód: numer faktury; punkt art. 12 podajesz sam)."
+            "Podatnik na ryczałcie: przychód tej faktury nie idzie do KPiR. Wpisz go na ekranie Ryczałt, "
+            "a z wiersza poleceń `ryczalt przychod dodaj` (dowód: numer faktury; punkt art. 12 podajesz sam)."
         )
     if kpir_wpis_id is None:
         return None

@@ -222,7 +222,7 @@ def _faktura_wystaw(wynik: dict[str, Any]) -> list[str]:
     if w.get("ostrzezenie_pliku_upo"):
         linie.append(f"OSTRZEŻENIE (plik UPO, wystawienie zostaje): {w['ostrzezenie_pliku_upo']}")
     if wynik.get("ostrzezenie_zapisu"):
-        linie.append(f"OSTRZEŻENIE (termin zapisu KPiR): {wynik['ostrzezenie_zapisu']}")
+        linie.append(f"OSTRZEŻENIE (zapis przychodu): {wynik['ostrzezenie_zapisu']}")
     if wynik.get("kpir_wpis_id") is not None:
         linie.append(f"Zaksięgowano jako kpir_wpis id={tekst(wynik.get('kpir_wpis_id'))}.")
     if wynik.get("dekret_id") is not None:
