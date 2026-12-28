@@ -786,21 +786,22 @@ def test_konto_139_ze_stara_nazwa_sporzadza_sprawozdanie(tmp_path: Path) -> None
 # ---------------------------------------------------------------------
 
 _PESEL_PRACOWNIKA = "90010100009"  # fikcyjny, cyfra kontrolna zgodna
-_MIESIAC_LISTY = "2027-11"
-_DATA_WYPLATY_LISTY = "2027-12-10"
-_DZIS_LISTY = date(2027, 12, 9)
+_MIESIAC_LISTY = "2026-11"
+_DATA_WYPLATY_LISTY = "2026-12-10"
+_DZIS_LISTY = date(2026, 12, 9)
 
 
-def _zaloz_z_okresem_2027_i_lista(tmp_path: Path, *, brutto: str):
-    """Spółka jak `_zaloz`, rok 2026 zamknięty, a w 2027 zatwierdzona i zaksięgowana lista płac jednego pracownika.
+def _zaloz_z_lista_2026(tmp_path: Path, *, brutto: str, reczny_405: str | None = None):
+    """Spółka jak `_zaloz`: lista płac jednego pracownika za 11/2026, zatwierdzona i zaksięgowana w okresie 2026,
+    a dopiero potem zamknięcie 2026. Rok 2026 wybrany, bo rejestr reguł zna dla niego stawki FP i FGŚP
+    (na 2027 r. program odmawia do ustawy budżetowej).
 
     Lista powstaje usługami płac (`zapisz_umowe_placowa`, `zapisz_stope_wypadkowa`, `utworz_liste_plac`,
     `dodaj_pozycje_listy_plac`, `zatwierdz_liste_plac`, `zaksieguj_liste_plac`), a nie wpisami do tabel.
     Ręcznych dekretów na 405 w tym układzie nie ma: testy dokładają je same.
     """
-    conn, kontekst, okres_2026, okres_2027 = _zaloz(tmp_path, "405.EMER")
+    conn, kontekst, okres_2026, _okres_2027 = _zaloz(tmp_path, "405.EMER")
     _ksieguj_2026(conn, kontekst)
-    uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_2026)
 
     cfg = cfg_spolki(tmp_path)
     kontekst_placowy = kontekst_testowy("płace")
@@ -838,7 +839,7 @@ def _zaloz_z_okresem_2027_i_lista(tmp_path: Path, *, brutto: str):
         kontekst=kontekst_placowy,
         miesiac_tekst=_MIESIAC_LISTY,
         data_wyplaty_tekst=_DATA_WYPLATY_LISTY,
-        numer_tekst="11/2027",
+        numer_tekst="11/2026",
     )
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg,
@@ -852,11 +853,17 @@ def _zaloz_z_okresem_2027_i_lista(tmp_path: Path, *, brutto: str):
     )
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst_placowy, lista_id=lista_id, dzisiaj=_DZIS_LISTY)
     uslugi_place.zaksieguj_liste_plac(cfg, conn, kontekst=kontekst_placowy, lista_id=lista_id)
-    return conn, kontekst, okres_2027, cfg
+    if reczny_405 is not None:
+        # Ręczny zapis na samym 405 wchodzi przed zamknięciem, bo zamknięty okres nie przyjmuje dekretów.
+        _dekret(conn, kontekst, date(2026, 12, 15), "ZUS ręczny na samym 405", [
+            ("405", "Wn", reczny_405), ("130", "Ma", reczny_405),
+        ])
+    uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_2026)
+    return conn, kontekst, okres_2026, cfg
 
 
 def test_lista_plac_na_405_daje_sprawozdanie_a_w_tym_to_skladka_emerytalna(tmp_path: Path) -> None:
-    """Pracownik na umowie o pracę, brutto 6 000,00 zł, lista za 11/2027 zatwierdzona i zaksięgowana. Polityka
+    """Pracownik na umowie o pracę, brutto 6 000,00 zł, lista za 11/2026 zatwierdzona i zaksięgowana. Polityka
     wskazuje 405.EMER, więc składka emerytalna płatnika idzie na tę analitykę, a reszta składek płatnika (rentowe,
     wypadkowe, FP+FS, FGŚ) zostaje na samym 405.
 
@@ -864,9 +871,9 @@ def test_lista_plac_na_405_daje_sprawozdanie_a_w_tym_to_skladka_emerytalna(tmp_p
     585,60 zł. Kwota na samym 405 pochodzi z listy, nie z ręcznego dekretu, więc `ksiegi.sprawozdanie_niepelne` nie
     może zadziałać. Przed poprawką sprawozdanie odmawiało już dla samej listy, bo każda kwota na 405 bez analityki
     była odmową."""
-    conn, _kontekst, okres_2027, cfg = _zaloz_z_okresem_2027_i_lista(tmp_path, brutto="6000,00")
+    conn, _kontekst, okres_2026, cfg = _zaloz_z_lista_2026(tmp_path, brutto="6000,00")
 
-    sprawozdanie = uslugi_ksiegi.sprawozdanie(cfg, conn, okres_id=okres_2027)
+    sprawozdanie = uslugi_ksiegi.sprawozdanie(cfg, conn, okres_id=okres_2026)
 
     rzis = _rzis(sprawozdanie)
     assert rzis["B.V w tym"].tytul == "w tym: emerytalne"
@@ -880,13 +887,10 @@ def test_reczny_dekret_na_405_przy_liscie_nadal_odmawia(tmp_path: Path) -> None:
     Na samym 405 leży kwota z listy (części rentowe, wypadkowe, FP+FS, FGŚ) plus 100,00 zł. Do „z listy” wchodzi
     tylko kwota z dekretu listy, czyli sama część z listy, bez 100,00 zł. Ręcznie: na samym 405 jest
     X + 100,00 zł, z listy X, więc X + 100,00 ≠ X i odmowa `ksiegi.sprawozdanie_niepelne` zostaje."""
-    conn, kontekst, okres_2027, cfg = _zaloz_z_okresem_2027_i_lista(tmp_path, brutto="6000,00")
-    _dekret(conn, kontekst, date(2027, 12, 15), "ZUS ręczny na samym 405", [
-        ("405", "Wn", "100.00"), ("130", "Ma", "100.00"),
-    ])
+    conn, kontekst, okres_2026, cfg = _zaloz_z_lista_2026(tmp_path, brutto="6000,00", reczny_405="100.00")
 
     with pytest.raises(KsiegiError) as blad:
-        uslugi_ksiegi.sprawozdanie(cfg, conn, okres_id=okres_2027)
+        uslugi_ksiegi.sprawozdanie(cfg, conn, okres_id=okres_2026)
     assert blad.value.kod == "ksiegi.sprawozdanie_niepelne"
     assert "405.EMER" in str(blad.value) or "emerytaln" in str(blad.value)
     conn.close()
