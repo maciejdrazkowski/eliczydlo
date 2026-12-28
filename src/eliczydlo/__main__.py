@@ -6290,10 +6290,11 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
         print(f"  Numer {e.numer} jest zużyty i nie wraca do puli.")
         conn.close()
         return 1
-    except (
-        KsefError,
-        PodatkiError,
-    ) as e:
+    except KsefError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    except PodatkiError as e:
         print(f"ODMOWA: {e}")
         conn.close()
         return 1
@@ -19867,12 +19868,26 @@ def main(argv: list[str] | None = None) -> int:
     Każda odmowa programu dziedziczy po `BladProgramuError`. Polecenia, które łapią
     swoje odmowy same, kończą się przed tą klauzulą, a jedna tutaj obejmuje resztę
     bez dublowania `try` przy każdym poleceniu.
-    Zwykły wyjątek (usterka programu) nie jest odmową i zostaje z tracebackiem."""
+    Przerwane połączenie HTTP (httpx) też kończy się komunikatem, bo po otwartej próbie wysyłki
+    wynik jest nieznany i użytkownik musi to usłyszeć. Zwykły wyjątek (usterka programu) nie jest
+    odmową i zostaje z tracebackiem."""
 
     try:
         return _uruchom(argv)
     except BladProgramuError as e:
         print(f"BŁĄD: {e}")
+        return 1
+    except Exception as e:
+        import httpx
+
+        from eliczydlo.bledy import nazwa_bledu
+
+        if not isinstance(e, httpx.HTTPError):
+            raise
+        print(
+            f"BŁĄD: połączenie przerwało się ({nazwa_bledu(e)}: {e}). Jeśli to była wysyłka faktury, wynik jest "
+            "nieznany: nie wystawiaj jej od nowa; próby pokaże `ksef proby`."
+        )
         return 1
 
 

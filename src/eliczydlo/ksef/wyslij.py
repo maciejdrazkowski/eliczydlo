@@ -34,6 +34,13 @@ _HTTP_TIMEOUT_S = 30.0
 _POLL_PROBY = 30
 _POLL_ODSTEP_S = 3.0
 
+#: Zdanie dopisywane do błędów, które przychodzą PO wysłaniu faktury: wynik jest nieznany, więc nie wolno
+#: wystawiać jej drugi raz. Próbę pokazuje `ksef proby`, a rozstrzyga `ksef rozstrzygnij`.
+_ZDANIE_NIEZNANY_WYNIK = (
+    "Nie wiadomo, czy KSeF przyjął fakturę; nie wystawiaj jej od nowa. Próby pokaże `ksef proby`, "
+    "a wynik rozstrzygnij poleceniem `ksef rozstrzygnij --proba N`."
+)
+
 #: Statusy FAKTURY z `SessionInvoiceStatusResponse` (OpenAPI KSeF), przy których
 #: KSeF mówi wprost, że faktury nie przyjął, więc nie ma jej w rejestrze. Każdy
 #: inny kod ≥ 400 zostawia próbę otwartą: 440 to duplikat (`originalKsefNumber`,
@@ -335,7 +342,9 @@ def wyslij_fakture(
             conn=conn,
         )
         if r.status_code >= 400:
-            raise KsefError(f"Zamknięcie sesji nieudane ({r.status_code}): {r.text}", kod="ksef.wyslij")
+            raise KsefError(
+                f"Zamknięcie sesji nieudane ({r.status_code}): {r.text}. {_ZDANIE_NIEZNANY_WYNIK}", kod="ksef.wyslij"
+            )
 
         status_kod: int | None = None
         status_opis: str | None = None
@@ -402,7 +411,7 @@ def wyslij_fakture(
         else:
             raise KsefError(
                 f"Przekroczono limit czasu pollingu statusu sesji ({_POLL_PROBY} prób "
-                f"co {_POLL_ODSTEP_S}s)", kod="ksef.wyslij")
+                f"co {_POLL_ODSTEP_S}s). {_ZDANIE_NIEZNANY_WYNIK}", kod="ksef.wyslij")
 
         nr_ksef = nr_ksef_z_sesji(http, base_url, sesja, session_ref, conn)
 
