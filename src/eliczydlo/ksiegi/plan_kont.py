@@ -292,7 +292,7 @@ def zamknij_konto(
             raise NieprawidloweDaneError(
                 f"Konto „{numer}” miałoby zostać zamknięte "
                 f"({obowiazuje_do.isoformat()}) przed dniem, od którego "
-                f"obowiazuje ({istniejace.obowiazuje_od.isoformat()}).",
+                f"obowiązuje ({istniejace.obowiazuje_od.isoformat()}).",
                 kod="ksiegi.daty_konta",
             )
         conn.execute(
