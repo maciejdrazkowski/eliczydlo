@@ -43,7 +43,7 @@ KOD_ESTONSKI = "sytuacje.estonski_cit"
 KOD_STAWKA_CIT = "podatki.stawka_cit_spoza_rejestru"
 KOD_BRAK_REGULY = "podatki.brak_reguly"
 
-TEKST_ESTONSKI = "Ten rachunek dotyczy zwykłego CIT. Drogi na estońskim CIT program jeszcze nie opisuje."
+TEKST_ESTONSKI = "Ten rachunek dotyczy zwykłego CIT. Drogi na estońskim opisuje karta D09."
 TEKST_BRAK_ZYSKU = "Nie ma zysku do wypłaty."
 POWOD_BRAK_INNYCH_DOCHODOW = "Podaj inne dochody na skali. Gdy ich nie masz, wpisz 0."
 POWOD_BRAK_STAWKI = "Podaj stawkę ryczałtu."
@@ -54,6 +54,8 @@ ZALOZENIE_POWOLANIE = "Naprawdę pełnisz funkcję w zarządzie"
 ZALOZENIE_MIESZANKA = "Pensja do progu skali, reszta dywidendą"
 ZALOZENIE_NAJEM = "Spółka używa Twojej rzeczy, a czynsz jest rynkowy"
 ZALOZENIE_FAKTURA = "Prawdziwa usługa po cenie rynkowej"
+ZALOZENIE_DWOCH_WSPOLNIKOW = "Kwota dla dwóch osób razem; obie pełnią funkcję i nie mają innych dochodów na skali"
+ZALOZENIE_JEDYNEGO_WSPOLNIKA = "Pensja do progu skali, reszta dywidendą; bez innych dochodów na skali"
 
 _ZERO = Decimal("0")
 _GROSZ = Decimal("0.01")
@@ -115,7 +117,7 @@ def _wymagaj_stawki_cit(stawka_cit: Decimal, rok: int) -> None:
     dopuszczalne = (rr.wartosc(rr.CIT_STAWKA_PODSTAWOWA, dzien), rr.wartosc(rr.CIT_STAWKA_OBNIZONA, dzien))
     if stawka_cit not in dopuszczalne:
         raise PodatkiError(
-            f"Stawka CIT {stawka_cit} nie jest stawką z rejestru na {rok}.",
+            f"Stawka CIT {podatki_ryczalt.stawka_procent_tekst(stawka_cit)}% nie jest stawką z rejestru na {rok}.",
             kod=KOD_STAWKA_CIT,
         )
 
@@ -381,7 +383,7 @@ def porownanie_spolki(
         skladka_zdrowotna=2 * skladka_dwoch,
         spoleczne=_ZERO,
         na_reke=_zloty(netto_dwoch),
-        zalozenie=ZALOZENIE_POWOLANIE,
+        zalozenie=ZALOZENIE_DWOCH_WSPOLNIKOW,
     )
 
     spoleczne_bez_fp = spoleczne - fundusz_pracy
@@ -389,7 +391,7 @@ def porownanie_spolki(
         wiersz_jedyny = _brak(
             "jedyny_wspolnik",
             "Jedyny wspólnik: pensja i dywidenda",
-            ZALOZENIE_POWOLANIE,
+            ZALOZENIE_JEDYNEGO_WSPOLNIKA,
             f"Program nie zna jeszcze składki zdrowotnej na {rok}.",
         )
     else:
@@ -409,6 +411,6 @@ def porownanie_spolki(
             skladka_zdrowotna=skladka + zdrowotna_wspolnika,
             spoleczne=spoleczne,
             na_reke=_zloty(netto),
-            zalozenie=ZALOZENIE_POWOLANIE,
+            zalozenie=ZALOZENIE_JEDYNEGO_WSPOLNIKA,
         )
     return _posortuj([wiersz_dwoch, wiersz_jedyny])
