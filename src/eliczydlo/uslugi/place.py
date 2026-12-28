@@ -7415,7 +7415,7 @@ def _zaksieguj_wpis_kpir(
 def _pozycje_dekretu(
     pozycje: list[PozycjaListy], konto_emerytalne: str | None = None
 ) -> list[PozycjaDekretu]:
-    """Dekret listy: Wn 404 brutto, Wn 405 składki płatnika i wpłaty PPK pracodawcy, Ma 230 netto,
+    """Dekret listy: Wn 404 brutto bez świadczeń w naturze (ich koszt jest już w fakturach), Wn 405 składki płatnika i wpłaty PPK pracodawcy, Ma 230 netto,
     Wn 230 należności od uczestnika (zaliczka z własnych środków płatnika), Ma 225 składki ubezpieczonych, zdrowotna i płatnika, Ma 224 zaliczki, Ma 240 wpłaty PPK do
     instytucji (pracodawcy i uczestnika). Netto już jest pomniejszone o wpłatę uczestnika, więc
     dekret się równoważy bez dodatkowego Wn. Zerowe konta pomijane (zapis na zero nie jest operacją)."""
@@ -7432,7 +7432,7 @@ def _pozycje_dekretu(
     ppk_pracodawcy = _suma(pozycje, lambda p: p.ppk_pracodawcy)
     ppk_razem = ppk_pracodawcy + _suma(pozycje, lambda p: p.ppk_uczestnika)
     kwoty: list[tuple[str, Strona, Decimal, str]] = [
-        (KONTO_WYNAGRODZENIA, "Wn", _suma(pozycje, lambda p: p.brutto), "wynagrodzenia brutto"),
+        (KONTO_WYNAGRODZENIA, "Wn", _suma(pozycje, lambda p: p.brutto - p.natura), "wynagrodzenia brutto"),
         (konto_emerytalne or KONTO_SKLADKI_PLATNIKA, "Wn", emerytalne, "składka emerytalna płatnika"),
         (KONTO_SKLADKI_PLATNIKA, "Wn", platnik - emerytalne, "składki płatnika bez emerytalnej"),
         (KONTO_SKLADKI_PLATNIKA, "Wn", ppk_pracodawcy, "wpłaty PPK pracodawcy"),
@@ -7513,7 +7513,7 @@ def _ujmij_pozna_wyplate(
             )
         if lista.data_wyplaty > (termin_pracownika if umowa.rodzaj == "umowa_o_prace" else ostatni):
             spoznione.append(pozycja)
-    kwota = _suma(spoznione, lambda p: p.brutto)
+    kwota = _suma(spoznione, lambda p: p.brutto - p.natura)
     if kwota <= 0:
         return
     rodzaje: tuple[tuple[date, Literal["nkup", "koszt_podatkowy_spoza_ksiag"], str], ...] = (
