@@ -258,7 +258,10 @@ def test_odmowa_limitu_sme_w_stanie_to_wpis_w_bledach_a_nie_wyjatek(cfg, conn, m
 
     monkeypatch.setattr(uslugi_sme, "zastosuj_zwolnienie", odmowa_limitu)
 
-    stan = _stan(cfg, conn, pola={**POLA_VAT, "zwolnienie_sme_kraj": "DE"})
+    # Zwolnienie SME wymaga trybu zwolniony_113, więc pola i pozycja są zwolnione (stawka zw).
+    pozycje_zw = [{"nazwa": "Usługa", "ilosc": "1", "jm": "szt", "cena_netto": "500,00", "stawka_vat": "zw", "zalacznik_15": False}]
+
+    stan = _stan(cfg, conn, pola={**POLA, "zwolnienie_sme_kraj": "DE"}, pozycje=pozycje_zw)
 
     assert stan.bledy == (("faktura", "Ta sprzedaż przekroczyłaby limit zwolnienia SME."),)
     assert stan.sumy is None
