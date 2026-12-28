@@ -157,6 +157,23 @@ def odnotuj(
             return id_wpisu
 
 
+def uzupelnij_sciezke_potwierdzenia(
+    conn: sqlite3.Connection, *, kontekst: Kontekst, id_wpisu: int, sciezka: str
+) -> None:
+    """Dopisuje ścieżkę UPO do wpisu, który jej nie ma (np. wpis z ręcznego odnotowania albo po przerwaniu
+    wysyłki). Zmiana i wpis w dzienniku idą w jednej transakcji."""
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            model.uzupelnij_sciezke_potwierdzenia(conn, id_wpisu=id_wpisu, sciezka=sciezka)
+            dziennik.zapisz(
+                conn,
+                "zlozenie_potwierdzenie_uzupelnione",
+                "zlozenie",
+                dane_po={"id": id_wpisu, "sciezka_potwierdzenia": sciezka},
+                encja_id=id_wpisu,
+            )
+
+
 def zmien_status(
     conn: sqlite3.Connection, *, kontekst: Kontekst, id_wpisu: int, status: str
 ) -> None:
