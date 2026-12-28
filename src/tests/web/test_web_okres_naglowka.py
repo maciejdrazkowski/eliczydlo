@@ -89,7 +89,8 @@ def test_kazdy_odsylacz_menu_niesie_okres(zegar_14_grudnia, klient, csrf_sesji, 
     ]
 
 
-MIESIECZNE_EKRANY = ("/bank", "/wyliczenia", "/wysylki", "/platnosci", "/podsumowanie", "/podatki", "/vat-jpk", "/vat-ue", "/zamkniecie", "/dra-rca-platnika")
+# Ekrany miesięczne z formularzami POST. Wyliczenia i płatności miesiąca nie mają formularzy w szablonach.
+MIESIECZNE_EKRANY = ("/bank", "/wysylki", "/podsumowanie", "/podatki", "/vat-jpk", "/vat-ue", "/zamkniecie", "/dra-rca-platnika")
 
 
 @pytest.mark.parametrize("sciezka", MIESIECZNE_EKRANY)
@@ -97,16 +98,17 @@ def test_formularze_miesieczne_niosa_ukryty_okres_naglowka(zegar_14_grudnia, kli
     odpowiedz = klient.get(f"{sciezka}?okres=2025-12")
     assert odpowiedz.status_code == 200
     formularze = [
-        tresc
-        for tresc in re.findall(r'<form\b[^>]*method="post"[^>]*>(.*?)</form>', odpowiedz.text, re.S)
-        if 'action="/wyloguj"' not in tresc
+        trafienie.group(1)
+        for trafienie in re.finditer(r'<form\b[^>]*method="post"[^>]*>(.*?)</form>', odpowiedz.text, re.S)
+        if 'action="/wyloguj"' not in trafienie.group(0)
     ]
     assert formularze, "strona miesięczna bez formularzy POST"
     for tresc in formularze:
-        if re.search(r'<input[^>]*name="okres"[^>]*type="(text|month|date)"', tresc):
+        znaczniki = re.findall(r'<input\b[^>]*name="okres(?:_ekranu)?"[^>]*>', tresc)
+        if any('type="hidden"' not in znacznik for znacznik in znaczniki):
             continue  # pole okresu wpisywane przez człowieka (np. okres wpłaty), nie nagłówek
-        ukryte = re.findall(r'<input type="hidden" name="okres(?:_ekranu)?" value="([^"]*)"', tresc)
-        assert ukryte == ["2025-12"], tresc[:200]
+        wartosci = [re.search(r'value="([^"]*)"', znacznik).group(1) for znacznik in znaczniki]
+        assert wartosci == ["2025-12"], tresc[:200]
 
 
 def test_post_bierze_rok_z_formularza_a_pusty_rok_z_zegara(zegar_14_grudnia, klient, csrf_sesji):
