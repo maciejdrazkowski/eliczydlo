@@ -211,6 +211,18 @@ class PanelCit8(QGroupBox):
         self._komunikat.setToolTip("")
         # Przycisk pobiera plik zapisany dla roku, który właśnie zniknął z ekranu; bez wyniku nie może wskazywać pliku.
         self._otworz_plik.ustaw_plik(None)
+        # Komunikat „Plik zapisany…” dotyczy wydruku, który właśnie zniknął, więc nie może zostać pod pustym ekranem.
+        if self._komunikat.text().startswith("Plik zapisany"):
+            self._komunikat.setText(_ZDANIE_PUSTE)
+
+    def _uniewaznij_wyniki(self, komunikat: str) -> None:
+        """Zmiana straty albo odpowiedzi zmienia dane zeznania, więc wydruk i plik z eksportu przestają obowiązywać.
+        Ekran ich nie wskazuje, a gdy plik był, komunikat mówi, żeby zapisać go ponownie."""
+        byl_plik = self._otworz_plik._sciezka is not None
+        self._wyczysc_wyniki()
+        if byl_plik:
+            komunikat = f"{komunikat} Plik XML za rok trzeba zapisać ponownie."
+        self._komunikat.setText(komunikat)
 
     def _zapisz_odpowiedz(self) -> None:
         rok = self._rok_zeznania()
@@ -371,23 +383,23 @@ class PanelCit8(QGroupBox):
         if id_polecenia == _POL_STRATY_ODCZYT:
             self._wypelnij_straty(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ODPOWIEDZ:
-            self._komunikat.setText("Odpowiedź zapisana.")
+            self._uniewaznij_wyniki("Odpowiedź zapisana.")
             # Odczyt ma pokazywać stan po zapisie, a nie wartość sprzed niego.
             self._pokaz_odpowiedzi()
         elif id_polecenia == _POL_ODCZYT:
             assert isinstance(wynik, dict)
             self._odczyt.setPlainText(self._tekst_odczytu(wynik))
         elif id_polecenia == _POL_STRATA:
-            self._komunikat.setText("Strata zapisana.")
+            self._uniewaznij_wyniki("Strata zapisana.")
             self._odswiez_straty()
         elif id_polecenia == _POL_ODLICZENIE:
-            self._komunikat.setText("Odliczenie straty zapisane.")
+            self._uniewaznij_wyniki("Odliczenie straty zapisane.")
             self._odswiez_straty()
         elif id_polecenia == _POL_USUNIECIE_ODLICZENIA:
-            self._komunikat.setText("Odliczenie straty usunięte.")
+            self._uniewaznij_wyniki("Odliczenie straty usunięte.")
             self._odswiez_straty()
         elif id_polecenia == _POL_USUNIECIE_STRATY:
-            self._komunikat.setText("Strata usunięta.")
+            self._uniewaznij_wyniki("Strata usunięta.")
             self._odswiez_straty()
         else:
             assert isinstance(wynik, Cit8Wynik)
