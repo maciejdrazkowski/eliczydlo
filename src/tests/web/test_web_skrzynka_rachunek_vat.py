@@ -11,12 +11,21 @@ Termin zapłaty za 01.2027 to 25.02.2027 (czwartek). Zapłata 15.02.2027 to 10 d
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 import pytest
 
+from eliczydlo.core import db
+from eliczydlo.uslugi import rachunek_vat as uslugi_rachunek_vat
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import token_formularza, wiersze
+
+
+@pytest.fixture(autouse=True)
+def dzis_marzec_2027(monkeypatch):
+    """Wnioski i postanowienia z 2027 roku nie mogą mieć daty z przyszłości: testy ustawiają dzień zamiast zegara."""
+    monkeypatch.setattr(uslugi_rachunek_vat, "_dzis", lambda: date(2027, 3, 1))
 
 _AKCJA_WNIOSEK = "/skrzynka/rachunek/wniosek/dodaj"
 _AKCJA_POSTANOWIENIE = "/skrzynka/rachunek/wniosek/postanowienie"
@@ -187,7 +196,9 @@ def test_usuniecie_wpisu_obnizenia_pozwala_wpisac_poprawny_w_tym_samym_okresie(k
         },
         follow_redirects=False,
     )
-    assert usun.status_code == 303
+    # Usunięcie zostaje na stronie wyniku (200), bo niesie przypomnienie o ponownym wygenerowaniu JPK z P_67; 303 je gubiło.
+    assert usun.status_code == 200
+    assert "trzeba wygenerować ponownie" in usun.text
     assert wiersze(ustawienia, "SELECT COUNT(*) FROM obnizenie_zobowiazania_vat") == [(0,)]
 
     assert zapisz("10000").status_code == 303
@@ -228,3 +239,80 @@ def test_usuniecie_obnizenia_zlym_id_to_400(klient, csrf_sesji, ustawienia: Any)
     assert odp.status_code == 400
     assert wiersze(ustawienia, "SELECT * FROM obnizenie_zobowiazania_vat") == przed_obnizenia
     assert wiersze(ustawienia, "SELECT COUNT(*) FROM dziennik_zdarzen") == przed_dziennik
+
+
+def _przyjety_jpk_2027_01(ustawienia: Any) -> None:
+    """JPK za 01.2027 przyjęty przez urząd: wpis ręczny, kanał inny, jak w rejestrze zgłoszeń."""
+    polaczenie = db.polacz(ustawienia.cfg.sciezka("baza_danych"))
+    try:
+        polaczenie.execute(
+            "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+            "VALUES ('inny', 'JPK_V7M', '2027-01', '2027-02-20', 'przyjete', 'recznie')"
+        )
+        polaczenie.commit()
+    finally:
+        polaczenie.close()
+
+
+_DANE_ZAPLATY = {
+    "okres_vat": "2027-01",
+    "zobowiazanie": "10000",
+    "w_calosci_z_rachunku_vat": "tak",
+    "data_zaplaty": "2027-02-15",
+    "stopa_procent": "5,75",
+    "zrodlo_stopy": "komunikat NBP z 11.02.2027, test",
+}
+
+
+@pokrywa_mutacje("dodaj_obnizenie_zobowiazania_vat")
+def test_zaplata_po_przyjetym_jpk_pokazuje_strone_z_korekta_takze_przy_powtorce(klient, csrf_sesji, ustawienia: Any) -> None:
+    """Po przyjętym JPK za 01.2027 zapis zapłaty nie wraca 303 na skrzynkę, bo wtedy zdanie o korekcie znika.
+    Strona wyniku niesie je, a powtórka z tym samym tokenem też. Przed poprawką odpowiedź była 303 bez tekstu."""
+    _przyjety_jpk_2027_01(ustawienia)
+    token = _token(klient, _AKCJA_OBNIZENIE)
+    dane = {"csrf": csrf_sesji, "token_operacji": token, **_DANE_ZAPLATY}
+
+    pierwszy = klient.post(_AKCJA_OBNIZENIE, data=dane, follow_redirects=False)
+    assert pierwszy.status_code == 200
+    assert "w korekcie deklaracji (P_67)" in pierwszy.text
+    # Zakładki miesięcy i kategorii idą pod /skrzynka. Względne `?okres=` na tej stronie szłoby pod trasę POST i dało 405.
+    assert 'href="/skrzynka?okres=' in pierwszy.text
+    assert 'href="?' not in pierwszy.text
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM obnizenie_zobowiazania_vat") == [(1,)]
+
+    powtorka = klient.post(_AKCJA_OBNIZENIE, data=dane, follow_redirects=False)
+    assert powtorka.status_code == 200
+    assert "w korekcie deklaracji (P_67)" in powtorka.text
+    assert "wcześniejszego zapisu" in powtorka.text
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM obnizenie_zobowiazania_vat") == [(1,)]
+
+
+@pokrywa_mutacje("usun_obnizenie_zobowiazania_vat")
+def test_usuniecie_po_przyjetym_jpk_pokazuje_korekte_i_ponowne_wygenerowanie(klient, csrf_sesji, ustawienia: Any) -> None:
+    """Po przyjętym JPK usunięcie wpisu też zostaje na stronie wyniku: zdanie o korekcie i przypomnienie o ponownym
+    wygenerowaniu JPK z P_67. Przypomnienie idzie zawsze, więc usunięcie nie wraca 303 nawet bez uwagi."""
+    _przyjety_jpk_2027_01(ustawienia)
+    zapis = klient.post(
+        _AKCJA_OBNIZENIE,
+        data={"csrf": csrf_sesji, "token_operacji": _token(klient, _AKCJA_OBNIZENIE), **_DANE_ZAPLATY},
+        follow_redirects=False,
+    )
+    assert zapis.status_code == 200
+    [(wpis_id,)] = wiersze(ustawienia, "SELECT id FROM obnizenie_zobowiazania_vat")
+
+    zla_strona = klient.get("/skrzynka")
+    usun = klient.post(
+        _AKCJA_USUN_OBNIZENIE,
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": token_formularza(zla_strona.text, _AKCJA_USUN_OBNIZENIE),
+            "obnizenie_id": str(wpis_id),
+        },
+        follow_redirects=False,
+    )
+    assert usun.status_code == 200
+    assert "w korekcie deklaracji (P_67)" in usun.text
+    assert "trzeba wygenerować ponownie" in usun.text
+    assert 'href="/skrzynka?okres=' in usun.text
+    assert 'href="?' not in usun.text
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM obnizenie_zobowiazania_vat") == [(0,)]
