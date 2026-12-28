@@ -290,6 +290,49 @@ def test_odmowa_gdy_polecenie_niczego_nie_zmienia(conn, kontekst):
     assert odmowa.value.kod == "ksef.przypadek_offline"
 
 
+def test_pomylka_komunikat_cofa_sie_do_offline24_z_terminem_od_wystawienia(conn, kontekst):
+    """Pomyłkowy komunikat da się cofnąć do offline24: przypadek w kolumnie znika (NULL), a termin dosyłki wraca
+    do następnego dnia roboczego po wystawieniu. Ręcznie: wystawienie 10.03.2027 (środa), więc termin to 11.03.2027
+    (czwartek). Przed poprawką offline24 odmawia zdaniem "musi być jednym z", a komunikat zostaje."""
+    faktura = _dodaj_fakture_offline(conn, numer="FV/2027/1", data_wystawienia="2027-03-10")
+    uslugi_ksef.zadeklaruj_przypadek_offline(
+        conn, kontekst=kontekst, faktura_id=faktura, offline_przypadek="komunikat", dzisiaj=date(2027, 3, 15)
+    )
+
+    wynik = uslugi_ksef.zadeklaruj_przypadek_offline(
+        conn, kontekst=kontekst, faktura_id=faktura, offline_przypadek="offline24", dzisiaj=date(2027, 3, 15)
+    )
+
+    wiersz = _wiersz(conn, faktura)
+    assert wiersz["offline_przypadek"] is None
+    assert wiersz["offline_przypadek_zakonczono"] is None
+    assert wynik.offline_przypadek is None
+    assert wynik.termin_dosylki == date(2027, 3, 11)
+
+
+def test_ponowna_awaria_bez_daty_zachowuje_zapisana_date(conn, kontekst):
+    """Ponowna deklaracja tego samego przypadku bez daty nie kasuje daty zakończenia z komunikatu MF, więc termin
+    liczy się z niej dalej. Ręcznie: awaria zakończona 12.03.2027 (piątek), data zostaje 12.03.2027. Przed poprawką
+    druga deklaracja zeruje datę, a termin dosyłki znika."""
+    faktura = _dodaj_fakture_offline(conn, numer="FV/2027/2", data_wystawienia="2027-03-10")
+    uslugi_ksef.zadeklaruj_przypadek_offline(
+        conn,
+        kontekst=kontekst,
+        faktura_id=faktura,
+        offline_przypadek="awaria",
+        zakonczono=date(2027, 3, 12),
+        dzisiaj=date(2027, 3, 15),
+    )
+
+    wynik = uslugi_ksef.zadeklaruj_przypadek_offline(
+        conn, kontekst=kontekst, faktura_id=faktura, offline_przypadek="awaria", dzisiaj=date(2027, 3, 15)
+    )
+
+    assert _wiersz(conn, faktura)["offline_przypadek_zakonczono"] == "2027-03-12"
+    assert wynik.zakonczono == date(2027, 3, 12)
+    assert wynik.termin_dosylki is not None
+
+
 def test_niedostepnosc_bez_poczatku_odmawia_i_nie_zmienia_terminu(conn, kontekst):
     """R164#1. Faktura offline24 z 24.08.2026 (poniedziałek) dostaje 'niedostepnosc' z zakończeniem 27.08.
     Bez daty początku program nie wie, czy faktura powstała w okresie niedostępności (art. 106nh ust. 1),
