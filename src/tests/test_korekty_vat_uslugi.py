@@ -4658,6 +4658,32 @@ def test_jednorazowa_korekta_do_15000_zl_liczy_vat_do_okresu_zmiany(conn, tmp_pa
     assert korekty_vat.korekty_zmiany_przeznaczenia(conn, zakup) == {"2026-09": Decimal("2300.00")}
 
 
+def test_zbycie_srodka_z_pelnym_prawem_i_podstawa_art90_bez_pojazdu_idzie_do_wyjasnien(conn):
+    """Maszyna (nie pojazd) kupiona z pełnym prawem na podstawie art. 90, przyjęta 04.06.2026 za 100 000 zł netto i VAT
+    23 000 zł. Zbycie 15.03.2028 z VAT jest w oknie korekty (art. 91 ust. 4 i 5), więc wyjaśnienie na 2028-03 musi być.
+    Zapytanie o zbycia bierze zakupy `pelne`/`brak` tylko z wpisem w `rejestr_vat_pojazd`, a maszyny takiego wpisu nie mają.
+    Przed poprawką wyjaśnienia nie było, a część roczna była pomijana, więc VAT nie wracał nigdzie."""
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(
+        conn, nr_ksef="ZAK-MASZYNA", netto="100000.00", vat="23000.00", data="2026-06-04", przyjecie_ksef="2026-06-04"
+    )
+    rv.zasilanie_zakup(
+        conn, faktura, prawo_do_odliczenia="pelne", podstawa_czesciowego="art90", srodek_trwaly=True,
+    )
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Maszyna", "340", date(2026, 6, 4), Decimal("100000.00"), faktura_zakupu_id=faktura,
+        sposob_nabycia="D", dokument_przyjecia="FV/1",
+    )
+    conn.execute(
+        "UPDATE srodek_trwaly SET data_zbycia = ?, przyczyna_zbycia = 'S' WHERE id = ?", ("2028-03-15", srodek_id)
+    )
+    conn.commit()
+
+    pozycje = korekty_vat.wyjasnienia_okresu(conn, "2028-03")
+
+    assert ("zbycie_w_okresie_korekty", faktura) in [(p.rodzaj, p.faktura_id) for p in pozycje]
+
+
 def test_zbycie_w_okresie_korekty_bierze_vat_po_korekcie_roku_zbycia(conn, tmp_path):
     """Zakup 20 000 zł netto i VAT 4 600 zł, proporcja 60 %, przyjęty 04.06.2026 za 21 840 zł. Korekta z 2027:
     -5 000 zł netto i -1 150 zł VAT, prawo 60 %. Zbycie 15.03.2028 w okresie korekty. Wyjaśnienie na 2028-03 to VAT
