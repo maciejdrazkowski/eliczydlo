@@ -462,6 +462,8 @@ def test_po_zapisie_skladek_odsylacz_zostaje_na_wspolniku_i_nazywa_go_przy_tabel
     assert odp.status_code == 200, odp.text
     odsylacz = unescape(re.search(r'href="(/wspolnicy-spolki\?[^"]*)"', odp.text).group(1))
     assert odsylacz == "/wspolnicy-spolki?miesiac=2027-01&wybrany=2"
+    assert _liczba(ustawienia, "SELECT count(*) FROM skladki_wspolnika_spolki WHERE miesiac = '2027-01'") == 1
+    assert liczba_dziennika(ustawienia, "spolka.skladki.zapisz") == 1
 
     pokaz = klient.get(odsylacz)
 
@@ -471,6 +473,7 @@ def test_po_zapisie_skladek_odsylacz_zostaje_na_wspolniku_i_nazywa_go_przy_tabel
     assert "<caption>Składki wspólnika: Jan Testowy</caption>" in pokaz.text
 
 
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
 @pytest.mark.parametrize("miesiac", ["01-2027", "2027-13"])
 def test_zly_miesiac_w_adresie_to_komunikat_na_stronie_a_nie_blad_500(klient, csrf_sesji, ustawienia, miesiac):
     """Miesiąc spoza RRRR-MM (w tym `2027-13`) w adresie to komunikat na stronie. Składki i zaliczki czytają rok
