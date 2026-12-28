@@ -240,7 +240,10 @@ def ma_zaplate_zakupu(conn: sqlite3.Connection, faktura_id: int) -> bool:
         "UNION ALL SELECT 1 FROM wyciag_pozycja_przypisanie_zakup WHERE faktura_zakupu_id = ? LIMIT 1",
         (faktura_id, faktura_id),
     ).fetchone()
-    return z_wyciagu is not None or bool(_reczne_zaplaty_zakupu(conn, faktura_id))
+    if z_wyciagu is not None or _reczne_zaplaty_zakupu(conn, faktura_id):
+        return True
+    # Rozliczenie rozrachunku z pozycji bez przypisania też jest zapłatą tej faktury, więc liczy się tą samą funkcją co saldo.
+    return _rozliczone_spoza_przydzialow(conn, "faktura_zakupu", faktura_id, _BEZ_GRANICY) != 0
 
 
 class KandydatZakupu(NamedTuple):
