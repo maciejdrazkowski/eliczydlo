@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Literal, NamedTuple
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
-from eliczydlo.core import dziennik
+from eliczydlo.core import dziennik, odczyt
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury import odtworz as faktury_odtworz
@@ -2766,6 +2766,14 @@ def _raty_w_okresie(conn: sqlite3.Connection, terminy: tuple[date, ...], okres: 
 
 
 def _termin_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> date | None:
+    """Termin z XML faktury zakupu, pamiętany na czas bloku `odczyt`."""
+    return odczyt.raz(
+        ("_termin_zakupu", id(conn), faktura_zakupu_id),
+        lambda: _termin_zakupu_z_xml(conn, faktura_zakupu_id),
+    )
+
+
+def _termin_zakupu_z_xml(conn: sqlite3.Connection, faktura_zakupu_id: int) -> date | None:
     """Termin z XML faktury zakupu. `None` znaczy, że dokument nie ma elementu terminu. Brak ścieżki albo pliku to
     `_BrakXmlZakupuError`: program nie zakłada, że 90 dni nie minęło, i nie pomija faktury po cichu. Plik, który jest,
     ale nie daje się odczytać, to odmowa: bez terminu nie ma 90 dni (art. 89b ust. 1a), a program nie zgaduje."""
@@ -2829,7 +2837,17 @@ def _sprawdz_nie_ponad_brutto(zaplaty: Sequence[tuple[date, Decimal]], brutto: D
 
 def _zaplaty_zakupu_pelne(
     conn: sqlite3.Connection, faktura_zakupu_id: int, brutto: Decimal
-) -> tuple[list[_ZaplataZakupu], list[tuple[str, Decimal]], list[tuple[date, Decimal]]]:
+) -> tuple[tuple[_ZaplataZakupu, ...], tuple[tuple[str, Decimal], ...], tuple[tuple[date, Decimal], ...]]:
+    """Zapłaty za zakup do korekty art. 89b, pamiętane na czas bloku `odczyt`. Szczegóły w `_zaplaty_zakupu_pelne_z_bazy`."""
+    return odczyt.raz(
+        ("_zaplaty_zakupu_pelne", id(conn), faktura_zakupu_id, brutto),
+        lambda: _zaplaty_zakupu_pelne_z_bazy(conn, faktura_zakupu_id, brutto),
+    )
+
+
+def _zaplaty_zakupu_pelne_z_bazy(
+    conn: sqlite3.Connection, faktura_zakupu_id: int, brutto: Decimal
+) -> tuple[tuple[_ZaplataZakupu, ...], tuple[tuple[str, Decimal], ...], tuple[tuple[date, Decimal], ...]]:
     """Zapłaty za zakup do korekty art. 89b: wyciąg, gotówka i ręczne wpisy (wspólne źródło metody kasowej)
     oraz zapłaty z XML faktury (`Platnosc`). Zwraca zapłaty bez cięcia do brutto, uwagi (opis, kwota) o zapłatach
     z XML o innej dacie niż w ewidencji i samą ewidencję (sprawdza ją wołający, `_sprawdz_nie_ponad_brutto`).
@@ -2871,11 +2889,11 @@ def _zaplaty_zakupu_pelne(
                     pozycja.kwota,
                 )
             )
-    return zaplaty, uwagi, ewidencja
+    return tuple(zaplaty), tuple(uwagi), tuple(ewidencja)
 
 
 def _uzgodnij_do_brutto(
-    zaplaty: list[_ZaplataZakupu], brutto: Decimal
+    zaplaty: Sequence[_ZaplataZakupu], brutto: Decimal
 ) -> tuple[list[tuple[date, Decimal]], Decimal]:
     """Zapłaty do brutto i nadwyżka. Gdy suma przekracza brutto, zapłata z XML, która dubluje wpis ewidencji o tej
     samej kwocie, nie jest liczona: zostaje data z ewidencji. Reszta ponad brutto idzie do nadwyżki."""

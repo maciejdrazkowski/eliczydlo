@@ -25,7 +25,10 @@ import re
 import tokenize
 from pathlib import Path
 
-from eliczydlo.gui import styl
+from PySide6.QtGui import QFontDatabase
+from PySide6.QtWidgets import QPushButton
+
+from eliczydlo.gui import aplikacja, styl
 
 _KATALOG_GUI = Path(__file__).resolve().parent.parent / "eliczydlo" / "gui"
 
@@ -260,3 +263,30 @@ def test_arkusz_sklada_sie_i_stosuje(qapp):
 
     qapp.setStyleSheet(tekst)
     assert qapp.styleSheet() == tekst
+
+
+def test_czcionka_z_repo_jest_znana_qt(qapp):
+    """Po `wczytaj_czcionki` Qt zna rodzinę, którą nazywa `KROJ`.
+
+    MUTACJA: zmień nazwę pliku w `_CZCIONKI` na nieistniejący — `wczytaj_czcionki`
+    zapisze ostrzeżenie, a ta asercja spadnie."""
+    aplikacja.wczytaj_czcionki()
+
+    assert "IBM Plex Sans" in QFontDatabase.families()
+    assert styl.KROJ.startswith('"IBM Plex Sans"')
+
+
+@pytest.mark.parametrize("rola", [None, "glowny", "nieodwracalny"])
+def test_przycisk_z_arkuszem_ma_wysokosc_z_tokenu(qapp, qtbot, rola):
+    """Całkowita wysokość przycisku z ramką to `WYSOKOSC_PRZYCISKU`, w każdej roli.
+
+    MUTACJA: w `styl.qss` przy `QPushButton` ustaw pionowy padding `4px` —
+    przycisk urośnie ponad 32 px i test spada."""
+    qapp.setStyleSheet(styl.arkusz())
+    przycisk = QPushButton("Zapisz")
+    qtbot.addWidget(przycisk)
+    if rola is not None:
+        przycisk.setProperty("rola", rola)
+    przycisk.ensurePolished()
+
+    assert przycisk.sizeHint().height() == styl.WYSOKOSC_PRZYCISKU
