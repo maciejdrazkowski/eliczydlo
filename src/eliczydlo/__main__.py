@@ -15038,7 +15038,7 @@ def _polecenie_podatki_skladka_reczna(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        id_wpisu = uslugi_podatki.zapisz_skladke_reczna(
+        komunikat = uslugi_podatki.zapisz_skladke_reczna(
             cfg,
             conn,
             kontekst=_kontekst(cfg, f"podatki skladka-reczna {args.miesiac}"),
@@ -15051,7 +15051,7 @@ def _polecenie_podatki_skladka_reczna(args: argparse.Namespace) -> int:
         return 1
     finally:
         conn.close()
-    print(f"Zapisano składki za {args.miesiac}: {args.kwota} zł (wpis nr {id_wpisu}).")
+    print(komunikat)
     return 0
 
 

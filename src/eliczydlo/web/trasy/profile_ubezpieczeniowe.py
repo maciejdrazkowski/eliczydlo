@@ -738,7 +738,7 @@ def dodaj_skladke_reczna(
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"miesiąc": miesiac, "suma składek": kwota})
-        wpis_id = polecenia.zapisz_skladke_reczna(
+        return polecenia.zapisz_skladke_reczna(
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: składki za miesiąc {miesiac.strip()}"),
@@ -746,7 +746,6 @@ def dodaj_skladke_reczna(
             kwota_tekst=kwota.strip(),
             potwierdzam_korekte_dra=potwierdzam_korekte_dra,
         )
-        return f"Zapisano składki za {miesiac.strip()} (wpis nr {wpis_id})."
 
     return uruchom(
         request,

@@ -1053,6 +1053,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
             _POL_ZAMKNIJ_PODSTAWE_ETATU,
             _POL_DODAJ_ULGE,
             _POL_DODAJ_PODSTAWE,
+            _POL_SKLADKA_RECZNA,
         ):
             # Wynik to komunikat z usługi: przy zmianie z korektą DRA wymienia miesiące do korekty.
             self._ustaw_zajety(False)
@@ -1061,7 +1062,6 @@ class EkranProfileUbezpieczeniowe(QWidget):
         elif id_polecenia in (
             _POL_DODAJ_PROFIL,
             _POL_DODAJ_OKRES,
-            _POL_SKLADKA_RECZNA,
         ):
             self._ustaw_zajety(False)
             self._pokaz()

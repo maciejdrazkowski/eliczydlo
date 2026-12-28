@@ -4977,9 +4977,9 @@ def zapisz_skladke_reczna(
     miesiac: str,
     kwota_tekst: str,
     potwierdzam_korekte_dra: bool = False,
-) -> int:
+) -> str:
     """Składka za pierwszy niepełny miesiąc wpisana ręcznie: okno, strona i
-    CLI `podatki skladka-reczna` przechodzą przez ten adapter."""
+    CLI `podatki skladka-reczna` przechodzą przez ten adapter. Zwraca komunikat z korektą DRA."""
     return uslugi_podatki.zapisz_skladke_reczna(
         cfg,
         conn,

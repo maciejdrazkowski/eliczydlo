@@ -1423,6 +1423,14 @@ def skladka_reczna(
     return Decimal(wiersz[0]) if wiersz else None
 
 
+def miesiace_do_korekty_skladki_recznej(
+    conn: sqlite3.Connection, *, ubezpieczony_id: int, miesiac: str
+) -> tuple[str, ...]:
+    """Miesiące (`RRRR-MM`), które zmiana ręcznej kwoty za `miesiac` przelicza: rozliczone wpłatą albo DRA.
+    Tylko czyta; odmowę wydaje zapis."""
+    return _rozliczone_osoby(conn, ubezpieczony_id=ubezpieczony_id, od=miesiac, do=miesiac)
+
+
 def zapisz_skladke_reczna(
     conn: sqlite3.Connection,
     *,

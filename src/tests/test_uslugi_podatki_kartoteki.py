@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 from datetime import date
+from decimal import Decimal
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 import pytest
@@ -13,6 +14,7 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import wplaty
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.zlozenia import model as zlozenia_model
@@ -656,3 +658,49 @@ def test_historia_zachowuje_usuniety_okres_i_jego_ulgi(tmp_path, conn, kontekst)
     assert "okres_ubezpieczenia_zapisany" in operacje
     assert "okres_ubezpieczenia_usuniety" in operacje
     assert "ulga_skladkowa_zapisana" in operacje
+
+
+def test_zmiana_skladki_recznej_za_rozliczony_miesiac_zapisuje_korekte_w_dzienniku_i_komunikacie(
+    tmp_path, conn, kontekst
+):
+    """Składka ręczna za 2026-07 wpisana na 1234,56 zł, potem zmiana na 1300,00 zł po wpłacie składki właściciela
+    za lipiec 2026 (miesiąc rozliczony). Rachunek: zmiana kwoty przelicza 2026-07, więc bez potwierdzenia odmowa;
+    z potwierdzeniem zapis, komunikat wymienia 2026-07 do korekty DRA, a dziennik ma `miesiace_do_korekty_dra`
+    z tym samym miesiącem. Pierwszy zapis bez wpłaty nie ma korekty (komunikat bez ostrzeżenia)."""
+    cfg = _cfg(tmp_path)
+    osoba = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel="90010100016", rola="wlasciciel"
+    )
+    uslugi_podatki.zapisz_okres_ubezpieczenia(
+        cfg, conn, kontekst=kontekst, ubezpieczony_id=osoba, kod_tytulu="05 11 00",
+        obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst=None,
+        zakres_skladek=("emerytalne", "zdrowotne"), podstawa_zdrowotnej="dochod",
+    )
+    pierwszy = uslugi_podatki.zapisz_skladke_reczna(
+        cfg, conn, kontekst=kontekst, miesiac="2026-07", kwota_tekst="1234,56",
+    )
+    assert "korektę DRA" not in pierwszy, pierwszy
+
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 8, 10),
+        okres="2026-07",
+        kwota=Decimal("1000.00"),
+    )
+    with pytest.raises(NieprawidloweDaneError, match="korekty DRA"):
+        uslugi_podatki.zapisz_skladke_reczna(
+            cfg, conn, kontekst=kontekst, miesiac="2026-07", kwota_tekst="1300,00",
+        )
+
+    zmiana = uslugi_podatki.zapisz_skladke_reczna(
+        cfg, conn, kontekst=kontekst, miesiac="2026-07", kwota_tekst="1300,00",
+        potwierdzam_korekte_dra=True,
+    )
+    assert "korektę DRA" in zmiana and "2026-07" in zmiana, zmiana
+    dane_po = json.loads(
+        conn.execute(
+            "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'skladka_reczna_zapisana' ORDER BY id DESC LIMIT 1"
+        ).fetchone()[0]
+    )
+    assert dane_po["miesiace_do_korekty_dra"] == ["2026-07"]

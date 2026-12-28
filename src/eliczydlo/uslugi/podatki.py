@@ -3670,7 +3670,7 @@ def zapisz_skladke_reczna(
     miesiac: str,
     kwota_tekst: str,
     potwierdzam_korekte_dra: bool = False,
-) -> int:
+) -> str:
     """Kwota składek społecznych za pierwszy niepełny miesiąc, wpisana przez
     właściciela (CLI `podatki skladka-reczna`, okno profilu, strona). Zmiana kwoty za miesiąc już rozliczony
     idzie tylko z `potwierdzam_korekte_dra`.
@@ -3679,7 +3679,7 @@ def zapisz_skladke_reczna(
     uslugi_kpir.wymagaj_kpir(cfg)
     kwota = parsuj_kwote(kwota_tekst)
     with operacja(conn, kontekst), transakcja(conn):
-        id_wpisu, poprzednia = skladki_spoleczne.zapisz_skladke_reczna(
+        id_wpisu, poprzednia, do_korekty = skladki_spoleczne.zapisz_skladke_reczna(
             conn,
             miesiac=miesiac,
             kwota=kwota,
@@ -3692,9 +3692,9 @@ def zapisz_skladke_reczna(
             encja="skladka_reczna_miesiaca",
             encja_id=id_wpisu,
             dane_przed=None if poprzednia is None else {"kwota": f"{poprzednia:.2f}"},
-            dane_po={"miesiac": miesiac, "kwota": f"{kwota:.2f}"},
+            dane_po={"miesiac": miesiac, "kwota": f"{kwota:.2f}", "miesiace_do_korekty_dra": list(do_korekty)},
         )
-        return id_wpisu
+        return _komunikat_korekty(f"Zapisano składki za {miesiac}: {kwota:.2f} zł (wpis nr {id_wpisu}).", do_korekty)
 
 
 def _odmowa_bez_korekty_dra(od: date, miesiace: tuple[str, ...]) -> NieprawidloweDaneError:
