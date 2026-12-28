@@ -261,11 +261,14 @@ class SzkicDoWznowienia:
 
 
 def szkic_do_wznowienia(conn: sqlite3.Connection, rok: int) -> SzkicDoWznowienia | None:
-    """`None`, gdy nie ma niedokończonego szkicu dla `rok` — kreator
+    """`None`, gdy nie ma niedokończonego szkicu dla `rok` ani dla roku poprzedniego — kreator
     wystawia wtedy nową fakturę normalnie. W przeciwnym razie zwraca
     pełną treść do jawnego pokazania w kreatorze, zakres
     zadania punkt 6: "Kreator ma pokazać wznowienie jawnie")."""
     szkic = numeracja.niedokonczony_szkic(conn, rok)
+    if szkic is None:
+        # Przerwana faktura z grudnia zostaje szkicem roku poprzedniego, więc w styczniu wraca tutaj.
+        szkic = numeracja.niedokonczony_szkic(conn, rok - 1)
     if szkic is None:
         return None
 
