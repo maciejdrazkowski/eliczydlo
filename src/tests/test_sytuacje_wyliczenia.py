@@ -516,7 +516,7 @@ def test_koszty_egzekucji_zero_zaplaconego_podatku_daje_zero():
     wynik = sl.LICZYDLA["koszty_egzekucji"](
         _stan_na(date(2026, 12, 28)),
         trafienie,
-        {"upomnienie_z": "upomnienie", "dobrowolnie": "tak"},
+        {"upomnienie": "0"},
         {"odsetki": "odsetki", "upomnienie_z": "upomnienie", "dobrowolnie": "tak"},
         wczesniej,
     )
@@ -534,7 +534,7 @@ def test_koszty_egzekucji_z_odsetkami_i_upomnieniem_dla_8000():
     wynik = sl.LICZYDLA["koszty_egzekucji"](
         _stan_na(date(2026, 12, 28)),
         trafienie,
-        {"upomnienie_z": "upomnienie", "dobrowolnie": "tak"},
+        {"upomnienie": "16"},
         {"odsetki": "odsetki", "upomnienie_z": "upomnienie", "dobrowolnie": "tak"},
         wczesniej,
     )
@@ -542,7 +542,7 @@ def test_koszty_egzekucji_z_odsetkami_i_upomnieniem_dla_8000():
     assert wynik.kwota == Decimal("504.00")
 
 
-def test_koszty_egzekucji_bez_odpowiedzi_o_dobrowolnosc_to_nie_wiadomo():
+def test_koszty_egzekucji_bez_wskazania_dobrowolnosci_to_nie_wiadomo():
     trafienie = _sprawa_z_zaleglosci(
         _zaleglosc_z_transza(date(2026, 11, 25), kwota=Decimal("8000")), kwota=Decimal("8000"), termin=date(2026, 11, 25)
     )
@@ -551,12 +551,13 @@ def test_koszty_egzekucji_bez_odpowiedzi_o_dobrowolnosc_to_nie_wiadomo():
     wynik = sl.LICZYDLA["koszty_egzekucji"](
         _stan_na(date(2026, 12, 28)),
         trafienie,
-        {"upomnienie_z": "upomnienie"},
-        {"odsetki": "odsetki", "upomnienie_z": "upomnienie", "dobrowolnie": "tak"},
+        {"upomnienie": "16"},
+        {"odsetki": "odsetki", "upomnienie_z": "upomnienie", "dobrowolnie": ""},
         wczesniej,
     )
 
     assert wynik.kwota is None
+    assert wynik.powod == "Nie wiadomo, czy zapłata jest dobrowolna."
 
 
 def test_odsetki_stale_zlicza_dni_i_odmawia_zlej_stopy():
@@ -626,10 +627,11 @@ def test_bez_odsetek_do_dla_podatku_z_progiem_trzech_oplat():
 
 
 def test_bez_odsetek_do_dla_skladki_ma_prog_1_proc_minimalnego():
-    # Składka zdrowotna, próg 1 % minimalnego wynagrodzenia (2026): 1 % × 4 806 zł = 48,06 zł.
-    # Składka 2 000 zł, termin 25.11.2026, stawka 10,5 %. Odsetki zaokrąglone do złotego.
-    # n = 84 (17.02.2027): 2 000 × 10,5 % × 84 / 365 = 48,33 zł → 48 zł, nie przekracza progu.
-    # n = 85 (18.02.2027): 48,90 zł → 49 zł, przekracza. Ostatni dzień bez odsetek: 17.02.2027.
+    # Składka zdrowotna: próg 1 % minimalnego wynagrodzenia z roku dnia obliczenia. Dla dni w 2027 r.: 49,50 zł.
+    # Składka 2 000 zł, termin 25.11.2026, stawka 10,5 %, odsetki zaokrąglone do złotego.
+    # n = 84 (17.02.2027): 48,33 zł → 48 zł ≤ 49,50 zł. n = 85 (18.02.2027): 48,90 zł → 49 zł ≤ 49,50 zł.
+    # n = 86 (19.02.2027): 49,48 zł → 49 zł ≤ 49,50 zł. n = 87 (20.02.2027): 50,05 zł → 50 zł > 49,50 zł.
+    # Ostatni dzień bez odsetek: 19.02.2027. (Dni w 2026 r. miały próg 48,06 zł, ale do nich nie dochodzimy.)
     trafienie = _sprawa_z_zaleglosci(
         _zaleglosc_z_transza(date(2026, 11, 25), kwota=Decimal("2000"), obowiazek=uz.OBOWIAZEK_SKLADKA_ZDROWOTNA),
         kwota=Decimal("2000"),
@@ -638,7 +640,7 @@ def test_bez_odsetek_do_dla_skladki_ma_prog_1_proc_minimalnego():
 
     wynik = sl.LICZYDLA["bez_odsetek_do"](_stan_na(date(2026, 12, 21)), trafienie, {}, {}, {})
 
-    assert wynik.dzien == date(2027, 2, 17)
+    assert wynik.dzien == date(2027, 2, 19)
 
 
 def test_dni_robocze_pomijaja_weekendy():
