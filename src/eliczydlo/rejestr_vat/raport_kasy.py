@@ -545,15 +545,20 @@ def _pozycja_nastepnego_roku(
 
 
 def ma_stornowany_raport(conn: sqlite3.Connection, dzien: date) -> bool:
-    """Czy z dnia `dzien` jest w rejestrze stornowany raport. Wiersz storna nosi dzień stornowanego raportu,
-    więc wystarczy wiersz z `koryguje_dowod`."""
-    return (
-        conn.execute(
-            "SELECT 1 FROM rejestr_vat_raport_kasy WHERE data_raportu = ? AND koryguje_dowod IS NOT NULL LIMIT 1",
-            (dzien.isoformat(),),
-        ).fetchone()
-        is not None
-    )
+    """Czy w zamkniętym miesiącu można jeszcze wpisać raport z dnia `dzien`. Każde storno (wiersz z
+    `koryguje_dowod`, nosi dzień stornowanego raportu) daje jedno miejsce, a każdy zwykły raport z tego dnia je zajmuje,
+    jeśli jakieś jest wolne. Liczy się kolejność wierszy, więc raport z drugiej kasy wpisany po zastąpieniu nie
+    zajmuje miejsca, które nie jest wolne. Wynik `True` znaczy, że co najmniej jedno miejsce jest wolne."""
+    wolne = 0
+    for (koryguje,) in conn.execute(
+        "SELECT koryguje_dowod FROM rejestr_vat_raport_kasy WHERE data_raportu = ? ORDER BY id",
+        (dzien.isoformat(),),
+    ):
+        if koryguje is not None:
+            wolne += 1
+        elif wolne > 0:
+            wolne -= 1
+    return wolne > 0
 
 
 def okres_raportu(conn: sqlite3.Connection, dowod: str) -> str:
