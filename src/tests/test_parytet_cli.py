@@ -84,6 +84,9 @@ _ZAPIS_WEJSCIA_Z_BAJTOW: dict[Klucz, str] = {
     ),
 }
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.paczka", "liczba_do_przyjecia"): (
+        "sama liczba do menu; CLI pokazuje całą paczkę poleceniem `paczka pokaz`"
+    ),
     ("eliczydlo.uslugi.sytuacje.silnik", "katalog"): (
         "katalog kart pasujących do formy i VAT: adapter `katalog_sytuacji` dla okna i strony; CLI ma "
         "`sytuacje lista` i `sytuacje pokaz`, które czytają wykrycia i kartę, a nie katalog"
@@ -776,6 +779,8 @@ _MODUL_ADAPTERA = "eliczydlo.klienci.polecenia"
 _ADAPTERY_Z_DROGA_CLI = frozenset(
     {
         (_MODUL_ADAPTERA, "zaloz_podmiot"),
+        # `paczka pokaz`: CLI woła adapter wprost, a skutki liczy usługa w próbie.
+        (_MODUL_ADAPTERA, "pobierz_widok_miesiaca"),
         # `ryczalt przychod-roku potwierdz`: CLI woła adapter wprost, a potwierdzenie idzie jedną usługą.
         (_MODUL_ADAPTERA, "potwierdz_przychod_roku_ryczalt"),
         # `faktury propozycja`: CLI woła adapter wprost, a odczyt XML idzie przez usługę propozycji.

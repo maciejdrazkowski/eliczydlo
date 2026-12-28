@@ -648,6 +648,12 @@ DODATKOWE_MUTUJACE: dict[str, str] = {
     "zapisz_dra_kedu": "zapis pliku KEDU DRA w 20_BIEZACE/<rok>/zus przez usługę zapisz_dra (czwarty poziom)",
 }
 
+#: Podglądy, które liczą skutek w `uslugi.plan_zmiany.proba`. Próba zawsze się wycofuje, więc nic nie zapisują, a
+#: heurystyka widzi w nich `transakcja` i zalicza je do zapisów. Wpis ma powód, a klasyfikator odejmuje go od wyniku.
+PODGLADY_W_PROBIE: dict[str, str] = {
+    "pobierz_widok_miesiaca": "liczy skutek w uslugi.plan_zmiany.proba, która zawsze się wycofuje",
+}
+
 #: Mutujące adaptery bez ekranu na stronie, z powodem. Strona nie zakłada podmiotów:
 #: centrum pokazuje procedurę CLI, a zakładanie działa przed łączem (okno startu).
 BEZ_STRONY: dict[str, str] = {

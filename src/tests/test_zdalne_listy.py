@@ -329,8 +329,22 @@ def test_adaptery_wysylane_przez_okno_maja_cfg_conn_i_kontekst():
     assert not zle, f"adaptery wysyłane przez okno bez cfg, conn i kontekst: {zle}"
 
 
+def test_podglady_w_probie_sa_odczytami_serwera_i_funkcjami_polecen():
+    """Każdy podgląd z `PODGLADY_W_PROBIE` liczy na bazie serwera, więc stoi na `ODCZYTY_SERWERA`, i jest funkcją polecen."""
+    from eliczydlo.klienci import polecenia
+
+    from tests.web.mapa_pokrycia import PODGLADY_W_PROBIE
+
+    for nazwa in PODGLADY_W_PROBIE:
+        assert nazwa in ODCZYTY_SERWERA
+        assert callable(getattr(polecenia, nazwa))
+
+
 def test_odczyty_serwera_to_znany_zbior():
     assert ODCZYTY_SERWERA == {
+        # Paczka miesiąca liczy skutki i stan na bazie serwera, więc okno zdalne czyta je stamtąd.
+        "pobierz_widok_miesiaca",
+        "pobierz_liczbe_do_przyjecia",
         "pobierz_propozycje_faktury",
         "pobierz_stan_kopii",
         "pobierz_diagnostyke",

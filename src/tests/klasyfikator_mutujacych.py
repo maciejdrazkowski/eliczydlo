@@ -24,7 +24,7 @@ from tests.test_architektura import (
     _parsuj,
     _zapisuje_plik,
 )
-from tests.web.mapa_pokrycia import DODATKOWE_MUTUJACE
+from tests.web.mapa_pokrycia import DODATKOWE_MUTUJACE, PODGLADY_W_PROBIE
 
 POLECENIA = PACKAGE_ROOT / "klienci" / "polecenia.py"
 
@@ -172,4 +172,4 @@ def funkcje_mutujace_adaptera() -> set[str]:
             ):
                 wynik.add(nazwa)
                 zmieniono = True
-    return wynik | set(DODATKOWE_MUTUJACE)
+    return (wynik | set(DODATKOWE_MUTUJACE)) - set(PODGLADY_W_PROBIE)
