@@ -4833,3 +4833,71 @@ def test_jpk_kwartalny_korekta_w_ostatnim_miesiacu_kwartalu_wchodzi_do_okresu(co
     _zmien(conn, zakup, data_zmiany=date(2026, 8, 10), prawo="pelne", nieruchomosc=None)
 
     assert korekty_vat.korekty_zmiany_przeznaczenia(conn, zakup) == {"2026-09": Decimal("2185.00")}
+
+
+def test_zakup_droga_z_decyzji_nie_zmienia_sie_po_korekcie_tego_samego_roku_w_dol(conn, tmp_path):
+    """Środek 16 000 zł netto i VAT 3 680 zł, prawo `brak`, przyjęty 04.06.2026: wartość 19 680 zł, duży środek.
+    Zmiana na pełne 10.07.2027 zapisuje drogę dużą (`nieruchomosc=False`). Korekta z 10.10.2027 (-5 000 zł netto,
+    -1 150 zł VAT) zbija wartość w roku zmiany do 13 530 zł. Droga zapisana przy zmianie zostaje duża, więc raty są
+    z VAT z korektami do roku poprzedniego: 2028-01 i 2029-01 po 3 680 / 5 = 736,00 zł, 2030-01 i 2031-01 po
+    2 530 / 5 = 506,00 zł. Przed poprawką próg liczył korektę z roku zmiany (13 530 zł ≤ 15 000), droga przechodziła na
+    małą i wynik był pusty, bo okno 12 miesięcy kończy się w 06.2027."""
+    zakup = _zakup_srodka_bez_odliczenia(
+        conn, nr_ksef="ZAK-W2A", netto="16000.00", vat="3680.00", data="2026-06-04", wartosc="19680.00"
+    )
+    _zmien(conn, zakup, data_zmiany=date(2027, 7, 10), prawo="pelne", nieruchomosc=False)
+    _korekta_srodka_w_rejestrze(
+        conn, tmp_path, nr_ksef="KOR-W2A", oryginal="ZAK-W2A", netto="-5000.00", vat="-1150.00", data="2027-10-10"
+    )
+
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, zakup) == {
+        "2028-01": Decimal("736.00"),
+        "2029-01": Decimal("736.00"),
+        "2030-01": Decimal("506.00"),
+        "2031-01": Decimal("506.00"),
+    }
+
+
+def test_zakup_droga_z_decyzji_nie_zmienia_sie_po_korekcie_tego_samego_roku_w_gore(conn, tmp_path):
+    """Środek 11 000 zł netto i VAT 2 530 zł, prawo `brak`, przyjęty 06.2026: wartość 13 530 zł, mały środek. Zmiana na
+    pełne 10.03.2027 zapisuje drogę małą (`nieruchomosc=None`), jednorazowa korekta w okresie 2027-03. Korekta
+    z 10.10.2027 (+2 000 zł netto, +460 zł VAT) podnosi wartość w roku zmiany do 15 990 zł, czyli powyżej progu.
+    Droga zapisana zostaje mała, więc wynik to jedna pozycja 2 530,00 zł w 2027-03 (2 530 × 1, korekta z października
+    jest po okresie zmiany). Przed poprawką odczyt liczył próg z korektą z roku zmiany, przechodził na drogę dużą
+    i odmawiał `korekty.brak_nieruchomosci`."""
+    oznacz_profil_vat(conn)
+    zakup = _dodaj_fakture_zakupu(
+        conn, nr_ksef="ZAK-W2G", netto="11000.00", vat="2530.00", data="2026-06-04", przyjecie_ksef="2026-06-04"
+    )
+    rv.zasilanie_zakup(conn, zakup, prawo_do_odliczenia="brak", srodek_trwaly=True)
+    srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Serwer", "340", date(2026, 6, 4), Decimal("13530.00"), faktura_zakupu_id=zakup,
+        sposob_nabycia="D", dokument_przyjecia="FV/1",
+    )
+    korekty_vat.zapisz_dane_srodka(
+        conn, faktura_zakupu_id=zakup, rok_oddania=None, miesiac_oddania=None, nieruchomosc=None,
+        kontekst=kontekst_testowy("dane środka"),
+    )
+    _zmien(conn, zakup, data_zmiany=date(2027, 3, 10), prawo="pelne", nieruchomosc=None)
+    _korekta_srodka_w_rejestrze(
+        conn, tmp_path, nr_ksef="KOR-W2G", oryginal="ZAK-W2G", netto="2000.00", vat="460.00", data="2027-10-10"
+    )
+
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, zakup) == {"2027-03": Decimal("2530.00")}
+
+
+def test_pojazd_prog_z_korekta_po_okresie_zmiany_nie_zmienia_wyniku(conn, tmp_path):
+    """Pojazd z art. 90b: 16 000 zł netto, VAT 3 680 zł, udział 50 %, nabycie 10.03.2026, wartość 17 840 zł. Zmiana na
+    pełne 04.2027 daje 1 840 × 47 / 60 = 1 441,33 zł w okresie 2027-04. Korekta z 11.2027 (-4 000 zł netto, -920 zł VAT)
+    jest po okresie zmiany, więc nie wchodzi ani do progu, ani do VAT okresu: wynik pozostaje 1 441,33 zł. Przed
+    poprawką próg liczył korektę z 11.2027 (wartość 13 380 zł), okres skracał się do 12 miesięcy i wynik był 0 zł."""
+    zakup = _pojazd_16000(conn)
+    _zmien(
+        conn, zakup, data_zmiany=date(2027, 4, 10), prawo="pelne", podstawa_pelnego="ewidencja",
+        data_zlozenia_vat26=date(2027, 4, 10),
+    )
+    _korekta_srodka_w_rejestrze(
+        conn, tmp_path, nr_ksef="KOR-W2P", oryginal="ZAK-POJ-16", netto="-4000.00", vat="-920.00", data="2027-11-10"
+    )
+
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, zakup) == {"2027-04": Decimal("1441.33")}
