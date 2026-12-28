@@ -70,7 +70,7 @@ def test_widok_banku_zgodny_z_adapterem(klient, csrf_sesji, ustawienia, baza_ksi
         assert p.opis in tekst and p.data_waluty.isoformat() in tekst
     assert "500,00 zł" in tekst
     # Tor ksiąg handlowych: dodatkowy przycisk; dla KPiR go nie ma i trasa odmawia 404.
-    assert ('action="/bank/domknij-rozrachunki"' in odp.text) == (forma_prawna == "sp_zoo")
+    assert bool(re.search(r'action="/bank/domknij-rozrachunki[?"]', odp.text)) == (forma_prawna == "sp_zoo")
     odmowa = klient.post("/bank/domknij-rozrachunki", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
     assert (odmowa.status_code == 404) == (forma_prawna == "jdg")
 
@@ -83,7 +83,7 @@ def test_formularz_zaliczki_z_wyciagu_tylko_dla_ksiag_handlowych(
     spółki, a dla KPiR trasa odmawia 404, tak jak przycisk w oknie."""
     odp = klient.get(f"/bank?okres={OKRES}")
     assert odp.status_code == 200
-    assert ('action="/bank/zaliczka-z-wyciagu"' in odp.text) == (forma_prawna == "sp_zoo")
+    assert bool(re.search(r'action="/bank/zaliczka-z-wyciagu[?"]', odp.text)) == (forma_prawna == "sp_zoo")
     if forma_prawna == "sp_zoo":
         assert 'id="zal-pozycja_id"' in odp.text and 'id="zal-faktura_id"' in odp.text
         assert 'id="wynik-zaliczki"' in odp.text
@@ -944,7 +944,7 @@ def test_regula_dodanie_i_usuniecie_zapisuje_w_bazie(klient, csrf_sesji, ustawie
         "SELECT wzorzec, rodzaj, etykieta FROM bank_regula WHERE id = 1"
     ).fetchone()
     assert tuple(wiersz) == ("prowizja za prowadzenie", "prowizja", "prowizja bankowa")
-    assert 'action="/bank/regula-usun"' in klient.get(f"/bank?okres={OKRES}").text
+    assert re.search(r'action="/bank/regula-usun[?"]', klient.get(f"/bank?okres={OKRES}").text)
 
     usuniecie = klient.post(
         "/bank/regula-usun",

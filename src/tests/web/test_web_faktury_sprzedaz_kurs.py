@@ -6,6 +6,7 @@ robi worker tą samą funkcją co `kurs uzupelnij --sprzedaz`."""
 from __future__ import annotations
 
 import json
+import re
 
 from tests.web.dane_faktur import TOKEN, liczba, wiersz
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -26,7 +27,7 @@ def _abonament(baza, *, waluta: str = "EUR") -> int:
 @pokrywa_mutacje("uzupelnij_kurs_sprzedazy")
 def test_kurs_sprzedazy_zleca_zadanie_w_kolejce(klient, csrf_sesji, baza_ksiegowa, ustawienia):
     fid = _abonament(baza_ksiegowa)
-    assert f'action="/faktury-sprzedaz/{fid}/kurs"' in klient.get(f"/faktury-sprzedaz/{fid}?rok=2026").text
+    assert re.search(rf'action="/faktury-sprzedaz/{fid}/kurs[?"]', klient.get(f"/faktury-sprzedaz/{fid}?rok=2026").text)
 
     odp = klient.post(f"/faktury-sprzedaz/{fid}/kurs", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
 

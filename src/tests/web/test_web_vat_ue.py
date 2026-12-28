@@ -836,10 +836,10 @@ def test_formularze_korekty_usuniecia_i_wycofania_wysylaja_hx_post_z_celem_poza_
         ("/vat-ue/nabycie-wycofaj", "vat-ue-wycofaj-nabycie-wynik"),
         ("/vat-ue/dowod-wycofaj", "vat-ue-wycofaj-dowod-wynik"),
     ):
-        assert f'hx-post="{akcja}"' in html, akcja
+        assert re.search(rf'hx-post="{re.escape(akcja)}[?"]', html), akcja
         assert f'hx-target="#{cel}"' in html, cel
         # div wyniku stoi za zamknięciem formularza, nie w jego środku
-        formularz = html[html.index(f'hx-post="{akcja}"') :]
+        formularz = html[re.search(rf'hx-post="{re.escape(akcja)}[?"]', html).start() :]
         assert formularz.index(f'id="{cel}"') > formularz.index("</form>"), cel
 
 
@@ -860,9 +860,9 @@ def test_formularz_zapisu_wysyla_hx_post_z_celem_poza_formularzem(klient, konto,
     wyniku za `</form>`. Po odmowie HTMX podmienia tylko wynik, a wpisane pola zostają w przeglądarce."""
     zaloguj(klient, zegar)
     html = klient.get("/vat-ue?okres=2026-09").text
-    assert f'hx-post="{akcja}"' in html, akcja
+    assert re.search(rf'hx-post="{re.escape(akcja)}[?"]', html), akcja
     assert f'hx-target="#{cel}"' in html, cel
-    formularz = html[html.index(f'hx-post="{akcja}"') :]
+    formularz = html[re.search(rf'hx-post="{re.escape(akcja)}[?"]', html).start() :]
     assert formularz.index(f'id="{cel}"') > formularz.index("</form>"), cel
 
 
