@@ -776,7 +776,9 @@ def test_dwie_wysylki_programu_tego_samego_dnia_daja_nadplate_z_pozniejszej(conn
 
 
 def _nadplata_2026_12_1200(conn) -> None:
-    # Korekta z P_51 800,00 zł (ręczny wpis) i wpłata 2000,00 zł: nadpłata 2000,00 − 800,00 = 1200,00 zł.
+    # Deklaracja pierwotna za 2026-12 (25.01.2027) i korekta z P_51 800,00 zł (ręczny wpis, 10.02.2027).
+    # Wpłata 2000,00 zł: nadpłata 2000,00 − 800,00 = 1200,00 zł. Bez deklaracji pierwotnej nie ma pozycji nadpłaty.
+    _zloz_jpk(conn, "2026-12", "2027-01-25")
     _zloz_jpk(conn, "2026-12", "2027-02-10", kwota="800,00")
     _wplata_vat(conn, "2000", okres="2026-12")
 
