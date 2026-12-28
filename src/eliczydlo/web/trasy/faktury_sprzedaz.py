@@ -201,7 +201,6 @@ def faktury_sprzedaz(request: Request) -> Response:
             "token_raport_kasy": operacje.nowy_token(),
             "token_usun_raport_kasy": operacje.nowy_token(),
             "token_storno_raportu_kasy": operacje.nowy_token(),
-            "token_zaplata_kasowa": operacje.nowy_token(),
             "zaplaty": [
                 {
                     "rodzaj": z.rodzaj,
@@ -350,28 +349,34 @@ def storno_raportu_kasy(
     )
 
 
-@router.post("/faktury-sprzedaz/zaplata-kasowa")
+@router.post("/faktury-sprzedaz/{faktura_id}/zaplata-kasowa")
 def zaplata_kasowa(
     request: Request,
+    faktura_id: int,
     token_operacji: str = Form(""),
-    faktura_id: str = Form(""),
     data_zaplaty: str = Form(""),
     kwota: str = Form(""),
 ) -> Response:
-    """Zapłata spoza wyciągu za fakurę na metodzie kasowej (art. 21 ust. 1 ustawy o VAT): ta sama funkcja co
-    `podatki vat-kasowy zaplata` i okno (reguła 4). Pola idą jako napisy; pusty albo zły wybór to odmowa usługi."""
+    """Zapłata spoza wyciągu za fakturę na metodzie kasowej (art. 21 ust. 1 ustawy o VAT): ta sama funkcja co
+    `podatki vat-kasowy zaplata` i okno (reguła 4). Formularz jest na karcie tej faktury, więc numer i nabywca w
+    potwierdzeniu pochodzą z jej wiersza. Pusty albo zły dzień to odmowa usługi, przed zapisem."""
     with otworz(request, EKRAN) as kon:
+        w = _wiersz_faktury(kon, faktura_id)
 
         def wykonaj() -> dict[str, Any]:
+            dzien = dzien_z_formularza(data_zaplaty, "Dzień zapłaty")
             polecenia.zaplac_fakture_kasowo(
                 kon.cfg,
                 kon.conn,
-                kontekst=kon.kontekst("strona: zapłata na metodzie kasowej"),
-                faktura_id=numer_z_formularza(faktura_id, "Faktura"),
-                data_zaplaty=dzien_z_formularza(data_zaplaty, "Dzień zapłaty"),
+                kontekst=kon.kontekst(f"strona: zapłata na metodzie kasowej, id {faktura_id}"),
+                faktura_id=faktura_id,
+                data_zaplaty=dzien,
                 kwota=kwota,
             )
-            return {"wynik": "Zapisano zapłatę spoza wyciągu. Dowód: wpis w dzienniku zdarzeń."}
+            return {
+                "wynik": f"Zapisano zapłatę {kwota.strip()} zł z dnia {dzien.isoformat()} za fakturę {w.numer} "
+                f"({w.nabywca_nazwa})."
+            }
 
         wynik, stan = operacje.jednorazowo(
             kon.ust, "sprzedaz_zaplata_kasowa", token_operacji, wykonaj, odmowa_zwalnia_token=True,
@@ -1650,6 +1655,7 @@ def _strona_szczegolow(
             "token_srodowisko": operacje.nowy_token(),
             "token_rodzaj_zal15": operacje.nowy_token(),
             "token_ponow": operacje.nowy_token(),
+            "token_zaplata_kasowa": operacje.nowy_token(),
             "fraza_ponowienia": fraza_ponowienia(w.srodowisko_proby or "", w.numer),
             "token_zamknij": operacje.nowy_token(),
             "fraza_zamkniecia": polecenia.fraza_zamkniecia_szkicu(w.srodowisko_proby, w.numer),
