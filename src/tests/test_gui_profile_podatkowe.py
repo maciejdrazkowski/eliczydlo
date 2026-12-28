@@ -31,6 +31,7 @@ from eliczydlo.gui.screens.profile_podatkowe import (
     _POL_DANE,
     _POL_METODA,
     _POL_PODMIOT_POWIAZANY,
+    _POL_WPIS_KASOWY,
     _POL_PODSTAWA,
     _POL_POPRAW,
     EkranProfilePodatkowe,
@@ -871,6 +872,74 @@ def test_okno_zapisuje_podmiot_powiazany_kontrahenta(qtbot, watek_gotowy, monkey
             czytanie.close()
 
     qtbot.waitUntil(lambda: _powiazania() == oczekiwane, timeout=5000)
+
+
+def _wpis_kpir_wprost(conn: sqlite3.Connection, data: str, kwota: str) -> int:
+    kursor = conn.execute(
+        "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol8_opis, zrodlo_typ,"
+        " kol11_razem_przychod, kol16_razem_wydatki)"
+        " VALUES (?, 1, ?, ?, 'Wpis testowy', 'faktura_zakupu', ?, '0')",
+        (int(data[:4]), data[:7], data, kwota),
+    )
+    return kursor.lastrowid
+
+
+@pytest.mark.parametrize("wybrany, oczekiwana", [("Tak", 1), ("Nie", 0), ("Anuluj", None)])
+def test_okno_zapisuje_odpowiedz_o_wpisie_kasowym(qtbot, watek_gotowy, monkeypatch, wybrany, oczekiwana):
+    """Przycisk „Metoda kasowa wpisu KPiR…” pyta o numer wpisu, potem o tak albo nie, i zapisuje odpowiedź tą
+    samą funkcją co CLI i strona: wiersz `zawieszenie_wpis_kasowy`. Anuluj nie zapisuje nic."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    _zawieszenie_wprost(conn, "2027-02-01", "2027-03-31")
+    wpis = _wpis_kpir_wprost(conn, "2027-02-10", "-500")
+    conn.commit()
+    conn.close()
+
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+
+    monkeypatch.setattr(QInputDialog, "getText", lambda *args, **kwargs: (str(wpis), True))
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: 0)
+    monkeypatch.setattr(
+        QMessageBox,
+        "clickedButton",
+        lambda self: next(b for b in self.buttons() if b.text() == wybrany),
+    )
+    ekran._przycisk_wpis_kasowy.click()
+
+    def _odpowiedzi() -> list[tuple[int, int]]:
+        czytanie = db.polacz(sciezka_bazy)
+        try:
+            return czytanie.execute("SELECT kpir_wpis_id, kasowy FROM zawieszenie_wpis_kasowy").fetchall()
+        finally:
+            czytanie.close()
+
+    oczekiwane = [] if oczekiwana is None else [(wpis, oczekiwana)]
+    qtbot.waitUntil(lambda: _odpowiedzi() == oczekiwane, timeout=5000)
+
+
+def test_okno_po_odmowie_wpisu_kasowego_odblokowuje_przycisk(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """Wpis spoza zawieszenia to odmowa z komunikatem, a przycisk po niej znów działa: od razu można
+    wpisać poprawny numer, bez ponownego otwierania ekranu."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    _zawieszenie_wprost(conn, "2027-02-01", "2027-03-31")
+    wpis = _wpis_kpir_wprost(conn, "2027-10-05", "100")
+    conn.commit()
+    conn.close()
+
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    monkeypatch.setattr(QInputDialog, "getText", lambda *args, **kwargs: (str(wpis), True))
+    _odpowiedz_w_pytaniu_metody(monkeypatch, "Tak")
+
+    with pomost_zadan.czekaj_na(qtbot, _POL_WPIS_KASOWY, _POL_DANE):
+        ekran._przycisk_wpis_kasowy.click()
+
+    assert any(i == _POL_WPIS_KASOWY for i, _ in pomost_zadan.bledy)
+    qtbot.waitUntil(lambda: ekran._przycisk_wpis_kasowy.isEnabled(), timeout=5000)
 
 
 class _PytanieTakNie:

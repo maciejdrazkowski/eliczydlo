@@ -593,6 +593,58 @@ def test_podmiot_powiazany_bez_tak_albo_nie_to_odmowa(
     assert wiersze(ustawienia, "SELECT COUNT(*) FROM kontrahent_powiazany") == [(0,)]
 
 
+def _wpis_kpir_w_bazie(ustawienia, data: str, kwota: str) -> int:
+    """Wpis KPiR wpisany wprost w bazie strony, bo strona profili nie księguje KPiR."""
+    conn = sesja_bazy.otworz_baze(ustawienia.cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        kursor = conn.execute(
+            "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol8_opis, zrodlo_typ,"
+            " kol11_razem_przychod, kol16_razem_wydatki)"
+            " VALUES (?, 1, ?, ?, 'Wpis testowy', 'faktura_zakupu', ?, '0')",
+            (int(data[:4]), data[:7], data, kwota),
+        )
+        conn.commit()
+        return kursor.lastrowid
+    finally:
+        conn.close()
+
+
+@pokrywa_mutacje("ustaw_wpis_kasowy_zawieszenia")
+def test_wpis_kasowy_ze_strony_zapisuje_odpowiedz_i_dziennik(klient, konto, csrf_sesji, ustawienia):
+    """Korekta albo faktura zaliczkowa w okresie zawieszenia: odpowiedź o metodzie kasowej wpisu trafia do bazy i do
+    dziennika, a strona pokazuje zdanie z usługi, to samo co CLI. Ręcznie: wpis z 10.02.2027 w zawieszeniu 1.02–31.03.2027."""
+    dane_zawieszenia = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN,
+        "od": "2027-02-01",
+        "do": "2027-03-31",
+        "podstawa": "wniosek testowy",
+    }
+    assert klient.post("/profile-podatkowe/zawieszenie", data=dane_zawieszenia).status_code == 200
+    wpis = _wpis_kpir_w_bazie(ustawienia, "2027-02-10", "-500")
+    token = token_formularza(klient.get("/profile-podatkowe").text, "/profile-podatkowe/wpis-kasowy")
+
+    odp = klient.post(
+        "/profile-podatkowe/wpis-kasowy",
+        data={"csrf": csrf_sesji, "token_operacji": token, "kpir_wpis_id": str(wpis), "kasowy": "tak"},
+    )
+    assert odp.status_code == 200 and f"Zapisano metodę kasową wpisu KPiR nr {wpis}: tak." in odp.text
+    assert wiersze(ustawienia, "SELECT kpir_wpis_id, kasowy FROM zawieszenie_wpis_kasowy") == [(wpis, 1)]
+    assert liczba_dziennika(ustawienia, "zawieszenie_wpis_kasowy") == 1
+
+
+@pokrywa_mutacje("ustaw_wpis_kasowy_zawieszenia")
+def test_wpis_kasowy_bez_wpisu_ze_strony_to_odmowa(klient, konto, csrf_sesji, ustawienia):
+    token = token_formularza(klient.get("/profile-podatkowe").text, "/profile-podatkowe/wpis-kasowy")
+    odp = klient.post(
+        "/profile-podatkowe/wpis-kasowy",
+        data={"csrf": csrf_sesji, "token_operacji": token, "kpir_wpis_id": "999", "kasowy": "nie"},
+    )
+    assert odp.status_code == 200 and "komunikat-blad" in odp.text
+    assert "Nie ma wpisu KPiR nr 999." in odp.text
+    assert liczba_dziennika(ustawienia, "zawieszenie_wpis_kasowy") == 0
+
+
 _POSTEPOWANIE = {
     "rodzaj": "kontrola",
     "organ": "Urząd Skarbowy testowy",

@@ -1275,3 +1275,67 @@ def test_zasilek_319_poza_okresem_zawieszenia_nie_odmawia(miesieczny, monkeypatc
         urlopy_tekst="1=rodzicielski",
     )
     assert id_nowy == 1
+
+
+def _wpis_kpir(conn: sqlite3.Connection, data: str, kwota: str) -> int:
+    """Wpis KPiR z datą `data` (RRRR-MM-DD) i kwotą ze znakiem, wpisany wprost jak w testach wyżej."""
+    kursor = conn.execute(
+        "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol8_opis, zrodlo_typ,"
+        " kol11_razem_przychod, kol16_razem_wydatki)"
+        " VALUES (?, 1, ?, ?, 'Wpis testowy', 'faktura_zakupu', ?, '0')",
+        (int(data[:4]), data[:7], data, kwota),
+    )
+    return kursor.lastrowid
+
+
+def test_ustaw_wpis_kasowy_zapisuje_odpowiedz_i_dziennik(miesieczny):
+    """Odpowiedź o metodzie kasowej dla jednego wpisu KPiR w zawieszeniu (korekta albo faktura zaliczkowa,
+    której seria nie mówi o metodzie). Usługa zwraca zdanie, które widzi CLI, okno i strona. Zmiana trafia do
+    dziennika z wartością poprzednią: brak odpowiedzi, potem tak, potem nie."""
+    cfg, conn = miesieczny
+    _wpisz(conn, "2027-02-01", "2027-03-31")
+    wpis = _wpis_kpir(conn, "2027-02-10", "-500")
+
+    zdanie = uslugi_zawieszenie.ustaw_wpis_kasowy(cfg, conn, kontekst_testowy(), kpir_wpis_id=wpis, kasowy=True)
+    assert zdanie == f"Zapisano metodę kasową wpisu KPiR nr {wpis}: tak."
+    assert conn.execute("SELECT kpir_wpis_id, kasowy FROM zawieszenie_wpis_kasowy").fetchall() == [(wpis, 1)]
+
+    uslugi_zawieszenie.ustaw_wpis_kasowy(cfg, conn, kontekst_testowy(), kpir_wpis_id=wpis, kasowy=False)
+    assert conn.execute("SELECT kasowy FROM zawieszenie_wpis_kasowy").fetchall() == [(0,)]
+    assert [
+        (json.loads(przed), json.loads(po))
+        for przed, po in conn.execute(
+            "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'zawieszenie_wpis_kasowy' ORDER BY id"
+        ).fetchall()
+    ] == [({"kasowy": None}, {"kasowy": 1}), ({"kasowy": 1}, {"kasowy": 0})]
+
+
+def test_ustaw_wpis_kasowy_poza_zawieszeniem_to_odmowa(miesieczny):
+    """Odpowiedź dotyczy tylko wpisu z datą w zawieszeniu. Ręcznie: 5.10.2027 jest poza zawieszeniem
+    1.02–31.03.2027, więc wpis nie należy do żadnego okresu zawieszenia i odpowiedź o nim jest odmową bez zapisu."""
+    cfg, conn = miesieczny
+    _wpisz(conn, "2027-02-01", "2027-03-31")
+    wpis = _wpis_kpir(conn, "2027-10-05", "100")
+
+    with pytest.raises(NieprawidloweDaneError, match="nie jest w żadnym okresie zawieszenia"):
+        uslugi_zawieszenie.ustaw_wpis_kasowy(cfg, conn, kontekst_testowy(), kpir_wpis_id=wpis, kasowy=True)
+    assert conn.execute("SELECT COUNT(*) FROM zawieszenie_wpis_kasowy").fetchone()[0] == 0
+
+
+def test_ustaw_wpis_kasowy_nieistniejacego_wpisu_to_odmowa(miesieczny):
+    cfg, conn = miesieczny
+    with pytest.raises(NieprawidloweDaneError, match="Nie ma wpisu KPiR nr 999"):
+        uslugi_zawieszenie.ustaw_wpis_kasowy(cfg, conn, kontekst_testowy(), kpir_wpis_id=999, kasowy=True)
+
+
+def test_cli_wpis_kasowy_pokazuje_zdanie_z_uslugi(tmp_path, capsys):
+    _cfg, conn = _zasiej_podmiot(tmp_path, "miesieczna")
+    oznacz_podmiot(conn)
+    _wpisz(conn, "2027-02-01", "2027-03-31")
+    wpis = _wpis_kpir(conn, "2027-02-10", "-500")
+    conn.commit()
+    conn.close()
+    konfiguracja = ["--config", str(tmp_path / "config.toml")]
+
+    assert main([*konfiguracja, "podatki", "zawieszenie", "wpis-kasowy", "--kpir", str(wpis), "--kasowy", "tak"]) == 0
+    assert f"Zapisano metodę kasową wpisu KPiR nr {wpis}: tak." in capsys.readouterr().out

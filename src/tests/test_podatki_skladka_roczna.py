@@ -1115,3 +1115,73 @@ def test_wydruk_rozbieznosci_podaje_obie_podstawy_bez_poradnika(conn: sqlite3.Co
     assert "| ustawa, art. 81 ust. 2b („w roku kalendarzowym”) | 6 | 2595.24 zł |" in tekst
     assert "| ustawa, art. 79a ust. 1 pkt 2 („w roku składkowym”) | 7 | 3027.78 zł |" in tekst
     assert "poradnik" not in tekst
+
+
+def _zawieszenie_wrzesien_z_metoda_kasowa(conn: sqlite3.Connection) -> None:
+    """Zawieszenie 1–30.09.2026 z odpowiedzią „tak” na pytanie o metodę kasową okresu."""
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa, przychody_kasowe) "
+        "VALUES ('2026-09-01', '2026-09-30', 'wniosek testowy', 1)"
+    )
+
+
+def _korekta_fk_nabywcy_z_nip(conn: sqlite3.Connection, kwota: str) -> int:
+    """Faktura FV/2026/1 z 10.09.2026 i jej korekta FK/2026/2 z 12.09.2026 dla nabywcy z NIP (kol. 5
+    „PL1234567890”). Wpis KPiR korekty niesie kwotę ze znakiem i wskazuje fakturę FK jako źródło."""
+    conn.execute(
+        "INSERT INTO faktura_sprzedazy (id, numer, rok, nr_w_roku, seria, data_wystawienia, "
+        "data_sprzedazy, usluga_budowlana) VALUES (1, 'FV/2026/1', 2026, 1, 'FV', '2026-09-10', '2026-09-10', 0)"
+    )
+    conn.execute(
+        "INSERT INTO faktura_sprzedazy (id, numer, rok, nr_w_roku, seria, data_wystawienia, "
+        "data_sprzedazy, usluga_budowlana, koryguje_fakture_id, typ_korekty) "
+        "VALUES (2, 'FK/2026/2', 2026, 2, 'FK', '2026-09-12', '2026-09-10', 0, 1, 1)"
+    )
+    kursor = conn.execute(
+        "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol5_id_podatkowy_kraj, kol8_opis, "
+        "zrodlo_typ, zrodlo_id, kol11_razem_przychod, kol16_razem_wydatki) "
+        "VALUES (2026, 1, '2026-09', '2026-09-12', 'PL1234567890', 'Korekta FK/2026/2', "
+        "'faktura_sprzedazy', 2, ?, '0')",
+        (kwota,),
+    )
+    return kursor.lastrowid
+
+
+def test_korekta_fk_nabywcy_z_nip_z_odpowiedzia_tak_zostaje_w_podstawie(conn: sqlite3.Connection):
+    """Art. 14c ust. 4 i 5 PIT: seria inna niż FV nie mówi, czy korekta jest z metody kasowej, więc o jej wejściu
+    do podstawy rozstrzyga odpowiedź o tym wpisie. Ręcznie: korekta −500,00 zł z 12.09.2026 w zawieszeniu
+    1–30.09.2026, nabywca z NIP. Przy „tak” nic nie wychodzi z podstawy: wyłączony przychód 0,00 zł, koszt 0,00 zł,
+    więc −500,00 zł zostaje w podstawie rocznej.
+
+    Przed poprawką `_ocena_sprzedazy_kasowej` zwracała `inna_faktura` i funkcja odmawiała
+    (`podatki.zawieszenie_kasowe_nieustalone`), zanim odpowiedź o wpisie mogła cokolwiek zmienić."""
+    _zawieszenie_wrzesien_z_metoda_kasowa(conn)
+    wpis = _korekta_fk_nabywcy_z_nip(conn, "-500")
+    conn.execute("INSERT INTO zawieszenie_wpis_kasowy (kpir_wpis_id, kasowy) VALUES (?, 1)", (wpis,))
+
+    assert skladka_roczna._przychod_i_koszt_zawieszony(conn, 2026) == (Decimal("0"), Decimal("0"))
+
+
+def test_korekta_fk_nabywcy_z_nip_z_odpowiedzia_nie_wychodzi_z_podstawy(conn: sqlite3.Connection):
+    """Ta sama korekta, odpowiedź „nie”: wychodzi z podstawy jak przy odpowiedzi „nie” dla całego okresu.
+    Ręcznie: wyłączony przychód −500,00 zł (ujemny, więc podstawa rośnie o 500,00 zł), koszt 0,00 zł.
+    Na starym kodzie test pada na zapisie odpowiedzi (brak tabeli `zawieszenie_wpis_kasowy`), a gdyby tabela
+    była, na odmowie `podatki.zawieszenie_kasowe_nieustalone` z testu „tak”."""
+    _zawieszenie_wrzesien_z_metoda_kasowa(conn)
+    wpis = _korekta_fk_nabywcy_z_nip(conn, "-500")
+    conn.execute("INSERT INTO zawieszenie_wpis_kasowy (kpir_wpis_id, kasowy) VALUES (?, 0)", (wpis,))
+
+    assert skladka_roczna._przychod_i_koszt_zawieszony(conn, 2026) == (Decimal("-500"), Decimal("0"))
+
+
+def test_korekta_fk_bez_odpowiedzi_odmawia_z_poleceniem_wpisu(conn: sqlite3.Connection):
+    """Bez odpowiedzi o wpisie odmowa nazywa polecenie z numerem tego wpisu, żeby użytkownik wiedział, co wpisać.
+    Przed poprawką komunikat wskazywał tylko `ustaw-kasowe` dla okresu, a korekty FK nie dało się rozstrzygnąć."""
+    _zawieszenie_wrzesien_z_metoda_kasowa(conn)
+    wpis = _korekta_fk_nabywcy_z_nip(conn, "-500")
+
+    with pytest.raises(PodatkiError) as blad:
+        skladka_roczna._przychod_i_koszt_zawieszony(conn, 2026)
+
+    assert blad.value.kod == "podatki.zawieszenie_kasowe_nieustalone"
+    assert f"podatki zawieszenie wpis-kasowy --kpir {wpis} --kasowy tak|nie" in str(blad.value)
