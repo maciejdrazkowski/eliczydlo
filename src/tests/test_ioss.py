@@ -253,7 +253,7 @@ def test_nieustalony_status_odmawia_zgloszenia_z_komunikatem_o_uzupelnieniu(tmp_
         with pytest.raises(OssError, match="nie jest zapisany") as blad:
             _zgloszenie(cfg, conn, data=date(2027, 1, 4))
         assert blad.value.kod == "ioss.zwolnienie_art_113"
-        assert "uzupełnij" in str(blad.value)
+        assert "Uzupełnij profil" in str(blad.value)
         assert "VAT-R" not in str(blad.value)
         assert conn.execute("SELECT COUNT(*) FROM ioss_rejestracja").fetchone()[0] == 0
     finally:
@@ -273,12 +273,13 @@ def test_nieustalony_status_odmawia_wpisu_sprzedazy_z_komunikatem_o_uzupelnieniu
     oznacz_podmiot(conn)
     try:
         _zgloszenie(cfg, conn, data=date(2026, 12, 1))
-        _ustaw_status_vat(plik, "")
+        tekst = plik.read_text(encoding="utf-8")
+        plik.write_text(tekst.replace('status_vat = "czynny"', 'status_vat = ""', 1), encoding="utf-8")
         cfg = core_config.wczytaj(sciezka_config=plik)
         with pytest.raises(OssError, match="nie jest zapisany") as blad:
             _zestawienie(cfg, conn, rok=2027, miesiac=1, netto="100.00")
         assert blad.value.kod == "ioss.zwolnienie_art_113"
-        assert "uzupełnij" in str(blad.value)
+        assert "Uzupełnij profil" in str(blad.value)
         assert conn.execute("SELECT COUNT(*) FROM ioss_zestawienie").fetchone()[0] == 0
     finally:
         conn.close()
