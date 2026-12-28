@@ -30,6 +30,7 @@ from eliczydlo.klienci import polecenia as klienci_polecenia
 from eliczydlo.klienci.wykonawca_zdalny import (
     KOD_COMMAND_ID_ZREALIZOWANY,
     KOD_KOPIA_NIEAKTUALNA,
+    KOD_ZLE_ZADANIE,
     OPERACJA_ZAKONCZENIA,
 )
 from eliczydlo.klienci.zdalny_klient import OdmowaSerweraError
@@ -889,3 +890,36 @@ def test_odmowa_domenowa_w_podsumowaniu_nie_pyta_o_wysylke_z_niesprawdzona_walut
 
     assert pokazano == []
     assert domenowe == ["Limit zwolnienia z VAT przekroczony."]
+
+
+def test_udawane_lacze_odmawia_zapisu_bez_znacznika_kopii_jak_serwer(qtbot, watek_gotowy):
+    """Prawdziwy wykonawca odrzuca zapis bez `wersja_kopii` kodem `zle_zadanie`, zanim cokolwiek zarezerwuje. Udawane
+    łącze ma robić to samo, bo inaczej testy okna przechodzą na ścieżce, której serwer nie ma. Na starym udawanym łączu
+    odmowa kończyła się kodem kopii nieaktualnej, więc asercja na kod pada."""
+    cfg, watek = watek_gotowy
+    if not watek.tryb_zdalny:
+        pytest.skip("test dotyczy łącza zdalnego (ELICZYDLO_TEST_WATEK=zdalny)")
+    with pytest.raises(OdmowaSerweraError) as blad:
+        watek.lacze.wykonaj(
+            cfg.firma_nip, "sprawdz_integralnosc_bazy", (), {}, powod="test", wersja_kopii=None
+        )
+    assert blad.value.kod == KOD_ZLE_ZADANIE
+
+
+def test_domenowa_odmowa_w_podsumowaniu_przywraca_formularz(qtbot, kreator_dowolny_watek, monkeypatch):
+    """Odmowa domenowa przy odczycie rachunku wraca do formularza: pola, kursy i odpięcie są znów aktywne. Bez tego po
+    odmowie (np. limit SME) użytkownik nie mógłby poprawić danych bez zamykania kreatora. Na starym kodzie formularz
+    zostaje nieaktywny, więc asercja `isEnabled() is True` pada."""
+    from eliczydlo.bledy import FakturyError
+
+    dialog, _watek = kreator_dowolny_watek
+    monkeypatch.setattr(kreator_modul, "pokaz_blad_domenowy", lambda rodzic, wyjatek: None)
+    monkeypatch.setattr(dialog._kontekst, "wyslij", lambda *a, **k: None)
+
+    dialog._przycisk_wystaw.click()
+    assert dialog._wnetrze.isEnabled() is False
+    dialog._blad(kreator_modul._POL_OSTRZEZENIE_RACHUNKU, FakturyError("Limit zwolnienia z VAT przekroczony."))
+
+    assert dialog._wnetrze.isEnabled() is True
+    assert dialog._przycisk_kurs_vat.isEnabled() is True
+    assert dialog._przycisk_odepnij.isEnabled() is True
