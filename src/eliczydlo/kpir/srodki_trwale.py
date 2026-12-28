@@ -2324,15 +2324,15 @@ def _rozklad_po_odpisach_przed_programem(
     rozklad: list[tuple[str, Decimal]],
     reszta: Decimal,
     do: str,
-    rata: Decimal,
+    rata_roku: Callable[[str], Decimal],
     zaksiegowane: dict[str, Decimal],
     pomin: Callable[[str], bool],
 ) -> list[tuple[str, Decimal]]:
     """Plan po odpisach sprzed programu. Raty do `do` włącznie odpadają, bo ich kwotę mają te odpisy. Pozostałe mają
     sumować się dokładnie do `reszta` (wartość początkowa minus te odpisy). Raty już zaksięgowane niosą kwotę z księgi
     i się ich nie rusza. Nadwyżkę obcina się z końca. Niedobór: najpierw ostatnią niezaksięgowaną ratę dopełnia się do
-    `rata` (zwykła rata miesięczna, nie końcówka rozkładu), potem dopisuje pełne raty od kolejnych miesięcy, z pominięciem
-    zawieszonych, a na końcu reszta. Gdy po odrzuceniu nie została żadna rata, dopisywanie zaczyna się od miesiąca po `do`.
+    zwykłej raty miesięcznej jej roku (`rata_roku`, ze stawki roku zmienionej na rok, a nie z końcówki rozkładu), potem
+    dopisuje pełne raty od kolejnych miesięcy, z pominięciem zawieszonych, a na końcu reszta. Gdy po odrzuceniu nie została żadna rata, dopisywanie zaczyna się od miesiąca po `do`.
     Przejrzanych miesięcy jest co najwyżej `_MAKS_RAT_DOPISANYCH`; więcej to odmowa, nie obcięcie planu."""
     wiersze: list[list[object]] = [
         [miesiac, zaksiegowane.get(miesiac, kwota), miesiac in zaksiegowane]
@@ -2360,7 +2360,8 @@ def _rozklad_po_odpisach_przed_programem(
         nadwyzka -= ciecie
     wiersze = [w for w in wiersze if Decimal(str(w[1])) > 0 or w[2]]
     brak = reszta - sum((Decimal(str(w[1])) for w in wiersze), Decimal("0"))
-    if brak > 0 and wiersze and not wiersze[-1][2] and Decimal(str(wiersze[-1][1])) < rata:
+    if brak > 0 and wiersze and not wiersze[-1][2]:
+        rata = rata_roku(str(wiersze[-1][0]))
         dopelnienie = min(rata - Decimal(str(wiersze[-1][1])), brak)
         wiersze[-1][1] = Decimal(str(wiersze[-1][1])) + dopelnienie
         brak -= dopelnienie
@@ -2380,7 +2381,7 @@ def _rozklad_po_odpisach_przed_programem(
             miesiac = f"{rok:04d}-{numer:02d}"
             if pomin(miesiac):
                 continue
-            kwota = min(rata, brak)
+            kwota = min(rata_roku(miesiac), brak)
             wiersze.append([miesiac, kwota, False])
             brak -= kwota
     return [(str(w[0]), Decimal(str(w[1]))) for w in wiersze]
@@ -2432,11 +2433,12 @@ def plan_odpisow(conn: sqlite3.Connection, srodek_trwaly_id: int) -> tuple[Pozyc
         )
 
     # Stawki zmienione na rok (art. 22i ust. 9) wchodzą w plan tylko przy metodzie liniowej.
+    stawki_lat = amortyzacja_stawki.stawki_roczne(conn, srodek_trwaly_id)
     rozklad = amortyzacja_stawki.rozklad_metody(
         metoda,
         wartosc,
         stawka,
-        amortyzacja_stawki.stawki_roczne(conn, srodek_trwaly_id),
+        stawki_lat,
         rok,
         miesiac_nr,
         rejestr_regul.AMORT_DEGRESYWNA_WSPOLCZYNNIK,
@@ -2448,7 +2450,7 @@ def plan_odpisow(conn: sqlite3.Connection, srodek_trwaly_id: int) -> tuple[Pozyc
             rozklad,
             wartosc - Decimal(srodek["odpisy_przed_programem"]),
             srodek["odpisy_przed_programem_do"],
-            odpis_miesieczny(wartosc, stawka),
+            lambda miesiac: odpis_miesieczny(wartosc, stawki_lat.get(int(miesiac[:4]), stawka)),
             {m: Decimal(w["kwota"]) for m, w in juz_zaksiegowane.items()},
             pomin,
         )
