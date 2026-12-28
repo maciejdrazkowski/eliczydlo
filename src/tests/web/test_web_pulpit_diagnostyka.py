@@ -300,7 +300,7 @@ def test_diagnostyka_rowna_sie_adapterowi(klient, csrf_sesji, ustawienia, baza_k
     assert _zwin(f"Automat pobierania KSeF: {stan.automat.komunikat}") in tekst
     assert f"Zdarzenia (24h): {stan.zdarzenia_24h}." in tekst or "brak zdarzeń" in tekst
     assert "Certyfikat KSeF" in tekst
-    for incydent in stan.nieudane_operacje or ("Brak zdarzeń w dzienniku.",):
+    for incydent in stan.nieudane_operacje or ("Brak incydentów.",):
         assert _zwin(incydent) in tekst
 
 
@@ -381,3 +381,16 @@ def test_diagnostyka_pokazuje_incydenty_z_dziennika(klient, csrf_sesji, ustawien
     for incydent in stan.nieudane_operacje:
         assert _zwin(incydent) in tekst
     assert "kpir.zaksieguj.nieudana" in tekst
+
+
+def test_diagnostyka_przy_wpisach_bez_bledow_mowi_o_braku_nieudanych(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Dziennik ma wpisy, ale żaden nie jest nieudaną operacją: strona mówi o braku incydentów, nie o braku zdarzeń."""
+    baza_ksiegowa.execute(
+        "INSERT INTO dziennik_zdarzen (operacja, encja, source, reason) VALUES ('kpir.zaksieguj', 'kpir_wpis', 'web', '')"
+    )
+    baza_ksiegowa.commit()
+    stan = polecenia.pobierz_diagnostyke(ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy())
+    assert not stan.nieudane_operacje
+    tekst = tekst_widoczny(klient.get("/centrum/diagnostyka?uruchom=1").text)
+    assert "Brak zdarzeń w dzienniku." not in tekst
+    assert "Brak incydentów." in tekst

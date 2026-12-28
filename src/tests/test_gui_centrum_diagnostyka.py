@@ -95,7 +95,7 @@ def test_pelny_test_wypelnia_piec_pozycji_i_stan_pusty_dziennika(
     # Świeża baza testowa: żadnych zdarzeń nieudanych — stan pusty jako
     # dosłowne zdanie, nie pusta lista.
     assert ekran._lista_incydentow.count() == 1
-    assert ekran._lista_incydentow.item(0).text() == "Brak zdarzeń w dzienniku."
+    assert ekran._lista_incydentow.item(0).text() == "Brak nieudanych operacji w dzienniku."
 
     # Certyfikat KSeF nie istnieje w tym katalogu sekretów testowych —
     # kafel ma powiedzieć "nie znaleziono", nigdy fałszywe "OK".
@@ -314,7 +314,7 @@ def test_awaria_zdarzen_24h_nie_gasi_calego_ekranu(
     }
     assert obszary == {"Migracje", "Automat KSeF", "Certyfikat", "Reguły", "Dysk"}
     assert ekran._lista_incydentow.count() == 1
-    assert ekran._lista_incydentow.item(0).text() == "Brak zdarzeń w dzienniku."
+    assert ekran._lista_incydentow.item(0).text() == "Brak nieudanych operacji w dzienniku."
 
 
 def test_awaria_nieudanych_operacji_nie_gasi_calego_ekranu(
