@@ -40,7 +40,9 @@ class KontrahentLista:
     """Wiersz listy kontrahentów (`wszyscy`): NIP z karty albo tylko z historii sprawdzeń.
 
     `adres` i `data_zapisu` są `None` dla NIP-u, który wykaz sprawdził, ale którego karty w programie nie ma
-    (sprawdzenie bez adresu zapisuje tylko historię). `status_vat` i `data_statusu` pochodzą z najnowszego sprawdzenia.
+    (sprawdzenie bez adresu zapisuje tylko historię). `status_vat` to status z najnowszego sprawdzenia, a gdy go nie ma,
+    ostatni znany status z karty (`kontrahenci_cache.status_vat`, zachowywany przy ręcznej edycji). `data_statusu` to dzień
+    najnowszego sprawdzenia z historii; `None` oznacza, że daty nie ma, nawet gdy status z karty jest znany.
     """
 
     nip: str
@@ -170,7 +172,8 @@ def wszyscy(conn: sqlite3.Connection) -> tuple[KontrahentLista, ...]:
             UNION
             SELECT nip FROM status_vat_dostawcy_na_dzien
         )
-        SELECT n.nip, k.nazwa, k.adres, k.data_zapisu, h.status_vat, h.dzien AS data_statusu
+        SELECT n.nip, k.nazwa, k.adres, k.data_zapisu, COALESCE(h.status_vat, k.status_vat) AS status_vat,
+               h.dzien AS data_statusu
           FROM nipy AS n
           LEFT JOIN kontrahenci_cache AS k ON k.nip = n.nip
           LEFT JOIN status_vat_dostawcy_na_dzien AS h ON h.id = (

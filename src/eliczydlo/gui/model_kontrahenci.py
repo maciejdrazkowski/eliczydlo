@@ -90,7 +90,7 @@ class ModelKontrahenci(QAbstractTableModel):
     def _tekst_daty(self, wiersz: KontrahentLista) -> str:
         # Data to dzień sprawdzenia statusu w wykazie, nie data ręcznej edycji karty: bez sprawdzenia nie ma czego pokazać.
         if wiersz.data_statusu is None:
-            return "nie sprawdzano"
+            return ("nie sprawdzano" if wiersz.status_vat is None else "data nieznana")
         dni = self._dni_temu_wiersza(wiersz)
         if dni is None:
             return wiersz.data_statusu
