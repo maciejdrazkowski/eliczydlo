@@ -994,7 +994,9 @@ def _polecenia_dopytania(okres: str, srodowisko: str) -> str:
         f"bramkę: `jpk dopytaj-status --okres {okres} --srodowisko {srodowisko}`. W przeciwnym razie sprawdź "
         "w e-Urzędzie, czy jest złożona za ten okres. Gdy jest, domknij próbę przez "
         f"`jpk zamknij-probe --okres {okres} --srodowisko {srodowisko} --przyjeta NUMER`; gdy nie ma, "
-        f"przez `jpk zamknij-probe --okres {okres} --srodowisko {srodowisko} --potwierdzam-odrzucenie`."
+        f"przez `jpk zamknij-probe --okres {okres} --srodowisko {srodowisko} --potwierdzam-odrzucenie`. "
+        "W oknie i na stronie to samo robią przyciski „Dopytaj bramkę o status wysyłki” "
+        "i „Zamknij próbę wysyłki”."
     )
 
 
