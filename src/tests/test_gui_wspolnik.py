@@ -108,12 +108,38 @@ def test_tytul_skladek_w_panelu_wybiera_wspolnika_w_najnowszym_okresie(
     panel._wybor_tytulu.setCurrentIndex(panel._wybor_tytulu.findData("wspolnik"))
     panel._przycisk_tytulu.click()
     qtbot.waitUntil(lambda: "Zapisano tytuł składek" in panel._komunikat.text(), timeout=10000)
+    # Komunikat nazywa zapisany tytuł, a lista wraca do „wybierz”, żeby kolejny zapis też był świadomy.
+    assert "składki wspólnika (05 43 00)" in panel._komunikat.text()
+    assert panel._wybor_tytulu.currentData() == ""
 
     polaczenie = sqlite3.connect(sciezka_bazy)
     try:
         assert polaczenie.execute("SELECT tytul_skladek FROM wspolnik_tytul_skladek").fetchone()[0] == "wspolnik"
     finally:
         polaczenie.close()
+
+
+def test_tytul_skladek_bez_wyboru_nie_zapisuje_jdg(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    # Lista tytułu startuje od „wybierz”: klik bez wyboru nie tworzy wpisu i mówi, czego brakuje.
+    # Dziś: zapisuje się tytuł JDG, którego właściciel nie wybrał.
+    cfg, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_wspolnik
+
+    panel._pole_wpis.setText("2027-03-01")
+    panel._przycisk_wpis.click()
+    qtbot.waitUntil(lambda: "Zapisano wpis wspólnika" in panel._komunikat.text(), timeout=10000)
+
+    assert panel._wybor_tytulu.currentData() == ""
+    panel._przycisk_tytulu.click()
+    assert panel._komunikat.text().startswith("Wybierz tytuł składek")
+
+    polaczenie = sqlite3.connect(sciezka_bazy)
+    try:
+        liczba = polaczenie.execute("SELECT COUNT(*) FROM wspolnik_tytul_skladek").fetchone()[0]
+    finally:
+        polaczenie.close()
+    assert liczba == 0
 
 
 def test_skladka_wspolnika_bez_wartosci_na_rok_pokazuje_odmowe_w_panelu(
