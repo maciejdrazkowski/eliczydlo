@@ -26196,7 +26196,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     dostawa_art17_anuluj_parser.add_argument(
         "--data", required=True, metavar="RRRR-MM-DD",
-        help="dzień wycofania; storno wchodzi do KPiR w miesiącu tej daty (musi być otwarty) i zmniejsza koszty tego miesiąca najwyżej do ich wysokości, a nadwyżka idzie do przychodu w kol. 10 (art. 22 ust. 7c i 7d PIT). Program odmawia, gdy miesiąc obowiązku VAT dostawy albo miesiąc storna jest zamknięty, i go nie otwiera. Zapłaty z wyciągu tej dostawy są rozpinane i wracają do nierozliczonych, a ich różnica kursowa stornuje się w miesiącu późniejszej z dat: wycofania albo zapłaty",
+        help="dzień wycofania; storno wchodzi do KPiR w miesiącu tej daty (musi być otwarty) i zmniejsza koszty tego miesiąca najwyżej do ich wysokości, a nadwyżka idzie do przychodu w kol. 10 (art. 22 ust. 7c i 7d PIT). Program odmawia, gdy miesiąc obowiązku VAT dostawy albo miesiąc storna jest zamknięty. Zamknięty miesiąc KPiR otwiera się poleceniem `kpir otworz-miesiac` z powodem, dopóki rok nie jest zamknięty. Zapłaty z wyciągu tej dostawy są rozpinane i wracają do nierozliczonych, a ich różnica kursowa stornuje się w miesiącu późniejszej z dat: wycofania albo zapłaty",
     )
     dostawa_art17_anuluj_parser.add_argument("--powod", required=True, help="dlaczego dostawa jest błędna")
     dostawa_art17_anuluj_parser.add_argument(
