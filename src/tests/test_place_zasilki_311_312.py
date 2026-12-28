@@ -2156,10 +2156,11 @@ def test_wyrownanie_z_311_na_innej_umowie_wchodzi_na_liste_umowy_wniosku(tmp_pat
     wynik = uslugi_place.zloz_wniosek_wyrownania_macierzynskiego(
         cfg, conn, kontekst=kontekst, umowa_id=umowa_b, miesiac_naleznosci="2026-12", data_porodu_tekst="2025-11-20"
     )
-    assert conn.execute(
+    wiersze = conn.execute(
         "SELECT umowa_placowa_id, wyrownanie_macierzynskiego, wyrownanie_miesiac_naleznosci, wniosek_id "
         "FROM nieobecnosc_zus_rsa"
-    ).fetchall() == [(umowa_a, "798.18", "2026-12", wynik.id)]
+    ).fetchall()
+    assert [tuple(w) for w in wiersze] == [(umowa_a, "798.18", "2026-12", wynik.id)]
     assert uslugi_place._zasilek_platnika_umowy(conn, umowa_b, "2026-12") == D("798.18")
     assert uslugi_place._zasilek_platnika_umowy(conn, umowa_a, "2026-12") == D(0)
 
@@ -2221,6 +2222,7 @@ def test_usuniecie_311_z_wyrownaniem_odmawia_gdy_umowa_wniosku_ma_pozycje(tmp_pa
     with pytest.raises(NieprawidloweDaneError, match=f"na liście umowy nr {umowa_b}") as blad:
         uslugi_place.usun_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, nieobecnosc_id=zasilek_id)
     assert blad.value.kod == "place.zasilek"
-    assert conn.execute(
+    wiersze = conn.execute(
         "SELECT id, wniosek_id, wyrownanie_macierzynskiego FROM nieobecnosc_zus_rsa"
-    ).fetchall() == [(zasilek_id, wynik.id, "798.18")]
+    ).fetchall()
+    assert [tuple(w) for w in wiersze] == [(zasilek_id, wynik.id, "798.18")]

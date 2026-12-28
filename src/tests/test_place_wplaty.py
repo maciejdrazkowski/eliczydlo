@@ -76,7 +76,6 @@ from tests.conftest import (
 )
 from tests.test_zus_kedu_platnika import (
     PESEL_ZARZAD,
-    PESEL_ZLECENIUSZ,
     _anna_zatwierdzona,
     _lista,
     _stopa,
@@ -2405,22 +2404,24 @@ def test_zatwierdzenie_nie_odmawia_gdy_naleznosc_rzuca_podatki(jdg_bez_zatwierdz
 
 
 def test_usuniecie_roboczej_listy_odblokowuje_kol15_i_mowi_o_tym(jdg_bez_zatwierdzonej_listy):
-    """JDG. Lista A: pracownica 6000,00 za 2026-11 (wypłata 10.12.2026), zatwierdzana. Lista B: zlecenie innej osoby
-    (brutto 3000,00 zł, za 2026-12, wypłata 28.12.2026), robocza. Wpłata 5000,00 zł z 15.01.2027, w terminie (termin DRA
-    JDG za 2026-12 to 20.01.2027), zapisana przed zatwierdzeniem A.
+    """JDG. Lista A: pracownica 6000,00 za 2026-11 (wypłata 10.12.2026), zatwierdzana. Lista B: robocza, bez pozycji,
+    za 2026-11, wypłata 28.12.2026. Wpłata 5000,00 zł z 15.01.2027, w terminie (termin DRA JDG za 2026-12 to 20.01.2027),
+    zapisana przed zatwierdzeniem A.
 
-    Rachunek kwot dla listy A (ręcznie, składki płatnika jak w `test_wplata_jdg_dzien_domkniecia_datuje_kol15_nie_dniem_wpisu`):
+    Dlaczego lista B jest pusta: druga robocza lista z pozycją tej samej osoby za ten sam miesiąc blokuje zatwierdzenie
+    A (`_sprawdz_inna_robocza_tej_osoby`), a pozycja osoby bez zatwierdzonej listy daje słuszną odmowę należności DRA.
+    Pusta robocza lista z wypłatą w grudniu jest więc jedyną przeszkodą ujęcia kol. 15.
+
+    Rachunek kwot (ręcznie, składki jak w `test_wplata_jdg_dzien_domkniecia_datuje_kol15_nie_dniem_wpisu`):
     E 9,76 % × 6000 = 585,60; R 6,5 % × 6000 = 390,00; W 1,67 % × 6000 = 100,20; FP+FS 2,45 % × 6000 = 147,00;
-    FGŚ 0,1 % × 6000 = 6,00; suma 1228,80 zł = kol. 15 za 2026-11.
-    Należne DRA 2026-12 bez listy B: 2517,37 zł przewidziane z tej samej fixtury (tam przypięte `_naleznosc_stala`,
-    tu NIEprzypięte, więc to przewidywanie, nie pomiar). Wpłata 5000,00 zł pokrywa je w całości.
-    Przy zatwierdzeniu A lista B jest robocza, więc kol. 15 się nie ujmuje (zdanie mówi o roboczej liście).
-    Składki listy B (zlecenie, KUP 20 %) nie są liczone ręcznie: nie wchodzą do kol. 15 za 2026-11 i znikają po usunięciu B.
+    FGŚ 0,1 % × 6000 = 6,00; suma płatnika 1228,80 zł = kol. 15 za 2026-11.
+    Należne DRA 2026-12 po zatwierdzeniu A: składki pracownicy E 585,60 + R 90,00 (1,5 %) + chorobowe 147,00 = 822,60 zł,
+    zdrowotna 9 % z (6000,00 − 822,60) = 465,97 zł; razem 822,60 + 1228,80 + 465,97 = 2517,37 zł. Wpłata 5000,00 zł
+    pokrywa je w całości. Należne nie są przypięte fixturą, więc to rachunek ręczny, nie pomiar.
 
-    Po usunięciu B wpłata zamyka należne na samej liście A, więc kol. 15 za 2026-11 = 1228,80 zł z datą 15.01.2027
-    (dzień domknięcia, w terminie, pracownica idzie do miesiąca należności). Uwaga o usunięciu roboczej listy mówi
-    o ujęciu w KPiR. Rachunek ujęcia po zmianie osoby na B: składki B nie zmieniają kol. 15 za A ani jej daty.
-    Rachunek kwot kol. 15 i wpłaty nie zależy od tego, kto jest na B, o ile B zostaje roboczą listą do chwili zatwierdzenia A."""
+    Przy zatwierdzeniu A kol. 15 się nie ujmuje, bo lista B jest robocza (zdanie mówi o roboczej liście). Po usunięciu B
+    wpłata zamyka należne na samej liście A, więc kol. 15 za 2026-11 = 1228,80 zł z datą 15.01.2027 (dzień domknięcia,
+    w terminie, pracownica idzie do miesiąca należności). Uwaga o usunięciu roboczej listy mówi o ujęciu w KPiR."""
     cfg, conn = jdg_bez_zatwierdzonej_listy
     kontekst = kontekst_testowy("lista płac")
     umowa_id = _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa")
@@ -2430,17 +2431,9 @@ def test_usuniecie_roboczej_listy_odblokowuje_kol15_i_mowi_o_tym(jdg_bez_zatwier
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_a, umowa_id=umowa_id, brutto_tekst="6000.00", godziny_tekst=None
     )
-    # Lista B to inna osoba (zlecenie) z tą samą wypłatą w 2026-12: reguła odmawia zatwierdzenia dwóch roboczych
-    # list tej samej osoby (test_place_zasilek_dwie_listy), więc tu sprawdza się tylko odblokowanie kol. 15.
-    umowa_zlecenia = _umowa(
-        cfg, conn, kontekst, imie="Jan", nazwisko="Zlecenie", pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
-        kod_tytulu="041100", kup="procent20", naleznosc_umowy_tekst="3000,00",
-    )
+    # Lista B bez pozycji: druga robocza lista z pozycją tej samej osoby za ten sam miesiąc blokuje zatwierdzenie A.
     lista_b = uslugi_place.utworz_liste_plac(
-        cfg, conn, kontekst=kontekst, miesiac_tekst="2026-12", data_wyplaty_tekst="2026-12-28", numer_tekst="12/2026"
-    )
-    uslugi_place.dodaj_pozycje_listy_plac(
-        cfg, conn, kontekst=kontekst, lista_id=lista_b, umowa_id=umowa_zlecenia, brutto_tekst="3000.00", godziny_tekst="95"
+        cfg, conn, kontekst=kontekst, miesiac_tekst="2026-11", data_wyplaty_tekst="2026-12-28", numer_tekst="12/2026"
     )
     _zaplac(cfg, conn, data_tekst="2027-01-15", kwota_tekst="5000,00")
 
@@ -2515,9 +2508,10 @@ def test_nkup_miesiac_bez_skladek_platnika_nie_blokuje_reszty_dra(spolka, monkey
     )
 
     assert len(roznice) == 1
-    assert conn.execute(
+    wiersze = conn.execute(
         "SELECT data_ujecia, kwota_grosze FROM roznica_podatkowa WHERE rodzaj = 'nkup'"
-    ).fetchall() == [("2026-11-30", 122880)]
+    ).fetchall()
+    assert [tuple(w) for w in wiersze] == [("2026-11-30", 122880)]
     assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 1
 
 
