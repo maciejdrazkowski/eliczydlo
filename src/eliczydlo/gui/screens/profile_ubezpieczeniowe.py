@@ -82,6 +82,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
 from eliczydlo.gui.dialogi_ubezpieczenie import (
     PodstawaEtatuDialog,
     TEKST_POTWIERDZENIA_KOREKTY,
@@ -225,6 +226,7 @@ def _owin(uklad: QHBoxLayout) -> QWidget:
 
 
 _BRAK_DATY_KONCA = "Podaj datę końca albo zaznacz „Bez daty końca (okres otwarty)”."
+_BRAK_DATY_POCZATKU = "Wybierz datę początku obowiązywania."
 
 
 class _DataOpcjonalnaWidget(QWidget):
@@ -343,8 +345,7 @@ class _OkresUbezpieczeniaDialog(QDialog):
         self._podstawa_deklarowana = QLineEdit()
         self._podstawa_deklarowana.setPlaceholderText("np. 5652,00; puste = bez deklaracji")
 
-        self._obowiazuje_od = QDateEdit(QDate.currentDate())
-        self._obowiazuje_od.setCalendarPopup(True)
+        self._obowiazuje_od = PoleDatyBezWartosciPoczatkowej()
         self._obowiazuje_do = _DataOpcjonalnaWidget(QDate.currentDate())
 
         uklad_formularza = QFormLayout()
@@ -367,6 +368,9 @@ class _OkresUbezpieczeniaDialog(QDialog):
         uklad.addWidget(przyciski)
 
     def _sprobuj_zaakceptowac(self) -> None:
+        if not self._obowiazuje_od.wybrano():
+            QMessageBox.warning(self, "Brak danych", _BRAK_DATY_POCZATKU)
+            return
         if not self._kod_tytulu.text().strip():
             QMessageBox.warning(self, "Brak danych", "Podaj kod tytułu ubezpieczenia.")
             return
@@ -400,7 +404,10 @@ class _OkresUbezpieczeniaDialog(QDialog):
         return str(self._podstawa_zdrowotnej.currentData())
 
     def obowiazuje_od_tekst(self) -> str:
-        return self._obowiazuje_od.date().toString("yyyy-MM-dd")
+        wybrana = self._obowiazuje_od.wartosc()
+        # Dialog nie zamyka się bez daty początku (`_sprobuj_zaakceptowac`), więc tu data zawsze jest.
+        assert wybrana is not None
+        return wybrana.isoformat()
 
     def obowiazuje_do_tekst(self) -> str | None:
         return self._obowiazuje_do.wartosc_tekst()
@@ -418,8 +425,7 @@ class _UlgaDialog(QDialog):
         _wypelnij_combo(self._rodzaj, _RODZAJE_ULG)
         self._byly_pracodawca = QComboBox()
         _wypelnij_combo(self._byly_pracodawca, _ODPOWIEDZI_PRACODAWCA)
-        self._obowiazuje_od = QDateEdit(QDate.currentDate())
-        self._obowiazuje_od.setCalendarPopup(True)
+        self._obowiazuje_od = PoleDatyBezWartosciPoczatkowej()
         self._obowiazuje_do = _DataOpcjonalnaWidget(QDate.currentDate())
         self._podstawa_prawna = QLineEdit()
         self._podstawa_prawna.setPlaceholderText("np. art. 18 ust. 1 ustawy — Prawo przedsiębiorców")
@@ -442,6 +448,9 @@ class _UlgaDialog(QDialog):
         uklad.addWidget(przyciski)
 
     def _sprobuj_zaakceptowac(self) -> None:
+        if not self._obowiazuje_od.wybrano():
+            QMessageBox.warning(self, "Brak danych", _BRAK_DATY_POCZATKU)
+            return
         if not self._podstawa_prawna.text().strip():
             QMessageBox.warning(self, "Brak danych", "Podaj podstawę prawną.")
             return
@@ -458,7 +467,10 @@ class _UlgaDialog(QDialog):
         return None if not odpowiedz else odpowiedz == "tak"
 
     def obowiazuje_od_tekst(self) -> str:
-        return self._obowiazuje_od.date().toString("yyyy-MM-dd")
+        wybrana = self._obowiazuje_od.wartosc()
+        # Dialog nie zamyka się bez daty początku (`_sprobuj_zaakceptowac`), więc tu data zawsze jest.
+        assert wybrana is not None
+        return wybrana.isoformat()
 
     def obowiazuje_do_tekst(self) -> str | None:
         return self._obowiazuje_do.wartosc_tekst()
