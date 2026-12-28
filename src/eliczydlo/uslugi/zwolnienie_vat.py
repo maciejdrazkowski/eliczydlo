@@ -1085,7 +1085,7 @@ def odmowa_zw_po_przekroczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, dane
             if dane.dostawa_srodka_trwalego is True and len(dane.pozycje) > 1:
                 # Dostawa środka z kilkoma pozycjami wchodzi w sumie w całości, więc odmowa mówi, skąd ta kwota.
                 kilka = (
-                    " Faktura dostawy środka ma kilka pozycji, więc wchodzi do sumy w całości, bo program nie zna "
+                    " Faktura z kilkoma pozycjami, która jest dostawą środka, wchodzi do sumy w całości, bo program nie zna "
                     "kwoty samego składnika. Jeśli składnik jest tylko częścią, rozdziel go na osobną fakturę."
                 )
             return (
