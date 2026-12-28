@@ -1224,10 +1224,9 @@ def _ostatni_dziennik_tylko_vat(conn: sqlite3.Connection) -> dict:
 
 
 def test_korekta_srodka_powyzej_progu_bez_kosztu_odmowa(conn_uslugi: sqlite3.Connection, cfg, kontekst, tmp_path):
-    """Oryginał 20 000 zł netto jako środek trwały, zapisany bez wiersza rejestru VAT. Koszt w KPiR to 0 (odpisy),
-    więc korekta -5 000 zł nie ma czego zmniejszyć w KPiR. Dawniej usługa odmawiała (`kpir.korekta_oryginalu_bez_kosztu`).
-    Teraz korekta zmienia tylko VAT, a bez wiersza rejestru nie ma VAT do zmiany: brak wpisu KPiR i brak wiersza rejestru,
-    status zaksiegowana, opis i dziennik z nową stałą. Zmieniono oczekiwanie tego testu (patrz raport C102)."""
+    """Oryginał to 20 000 zł netto jako środek trwały: powyżej progu 10 000 zł koszt w KPiR wynosi 0
+    (odpisy z ewidencji), więc korekta -5 000 zł nie ma czego zmniejszyć. Bez kosztu w KPiR korekta
+    nie może iść jako przychód (art. 22 ust. 7c i 7d ustawy o PIT): usługa odmawia przed zapisem."""
     _remanenty(conn_uslugi)
     _zaksieguj_oryginal(conn_uslugi, nr_ksef="ZAK-SRODEK", netto="20000.00", srodek_trwaly=True)
     korekta = _wstaw_fakture(
@@ -1237,18 +1236,17 @@ def test_korekta_srodka_powyzej_progu_bez_kosztu_odmowa(conn_uslugi: sqlite3.Con
         sciezka_xml=_xml_korekty(tmp_path, "kor-srodek.xml", "ZAK-SRODEK"),
     )
 
-    wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
-        cfg, conn_uslugi, korekta, miesiac="2027-03", kolumna_kosztu="15", przyczyna_korekty="pozostale", kontekst=kontekst
-    )
+    with pytest.raises(KpirError) as blad:
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg, conn_uslugi, korekta, miesiac="2027-03", kolumna_kosztu="15", przyczyna_korekty="pozostale", kontekst=kontekst
+        )
 
-    assert wynik.wpis_id is None
-    assert wynik.rejestr_vat_id is None
-    assert wynik.informacja is None
-    assert wynik.opis_kosztu == uslugi_kpir.OPIS_KOREKTY_SRODKA_TRWALEGO
-    assert conn_uslugi.execute("SELECT status_ksiegowania FROM faktura_zakupu WHERE id = ?", (korekta,)).fetchone()[0] == (
-        "zaksiegowana"
-    )
-    assert _ostatni_dziennik_tylko_vat(conn_uslugi)["powod"] == uslugi_kpir.OPIS_KOREKTY_SRODKA_TRWALEGO
+    assert blad.value.kod == "kpir.korekta_oryginalu_bez_kosztu"
+    liczba = conn_uslugi.execute(
+        "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?",
+        (korekta,),
+    ).fetchone()[0]
+    assert liczba == 0
 
 
 def test_korekta_srodka_powyzej_progu_idzie_tylko_w_vat(conn_uslugi, cfg, kontekst, tmp_path):
@@ -1392,6 +1390,7 @@ def test_cli_korekta_srodka_bez_wiersza_rejestru_pokazuje_stala(tmp_path, capsys
     conn = db.polacz(tmp_path / "dane" / "k.db")
     db.migruj(conn)
     oznacz_podmiot(conn)
+    wstaw_rachunek_wlasny_domyslny(conn)
     _remanenty(conn)
     _zaksieguj_oryginal(conn, nr_ksef="ZAK-SRODEK-VAT", netto="20000.00", srodek_trwaly=True)
     conn.execute("UPDATE faktura_zakupu SET srodek_trwaly_bez_rejestru = 1 WHERE nr_ksef = 'ZAK-SRODEK-VAT'")
@@ -1410,7 +1409,7 @@ def test_cli_korekta_srodka_bez_wiersza_rejestru_pokazuje_stala(tmp_path, capsys
     )
 
     wyjscie = capsys.readouterr().out
-    assert kod == 0
+    assert kod == 0, wyjscie
     assert "Zaksięgowano korektę bez wpisu KPiR i bez wiersza rejestru VAT." in wyjscie
     assert uslugi_kpir.OPIS_KOREKTY_SRODKA_TRWALEGO in wyjscie
     assert "Sprzedawca testowy" not in wyjscie
