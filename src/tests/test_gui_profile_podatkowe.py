@@ -935,7 +935,9 @@ def test_okno_po_odmowie_wpisu_kasowego_odblokowuje_przycisk(qtbot, watek_gotowy
     monkeypatch.setattr(QInputDialog, "getText", lambda *args, **kwargs: (str(wpis), True))
     _odpowiedz_w_pytaniu_metody(monkeypatch, "Tak")
 
-    with pomost_zadan.czekaj_na(qtbot, _POL_WPIS_KASOWY, _POL_DANE):
+    # Odmowa idzie sygnałem `blad` (router -> `_blad`), nie `wynik_gotowy`, i po niej ekran nie odświeża danych:
+    # `_blad` tylko odblokowuje przyciski. Czekanie na wynik z dwoma identyfikatorami nigdy by się nie spełniło.
+    with pomost_zadan.czekaj_na_blad(qtbot, _POL_WPIS_KASOWY):
         ekran._przycisk_wpis_kasowy.click()
 
     assert any(i == _POL_WPIS_KASOWY for i, _ in pomost_zadan.bledy)
