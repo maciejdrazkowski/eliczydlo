@@ -2283,3 +2283,19 @@ def test_wycofanie_importu_z_zywa_nota_to_odmowa_bez_zapisu(cfg, conn):
     assert conn.execute(
         "SELECT anulowany_powod FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ?", (pierwotna.faktura_zakupu_id,)
     ).fetchone()[0] is None
+
+
+def test_wycofana_nota_nie_wchodzi_do_sumy_not(cfg, conn):
+    """Import UE 1000,00 zł netto, VAT 230,00 zł. Nota omyłkowa −1000,00 zł, wycofana. Potem poprawna −200,00 zł.
+    Ręcznie: po poprawnej nocie zostaje 800,00 zł netto i 184,00 zł VAT (23 % z 800,00), czyli K_29 = 800,00,
+    K_30 = 184,00, koszt 800,00 zł. Wycofana nota (−1000,00) nie może zabrać kwoty z sumy, bo wtedy poprawna nota
+    dostaje odmowę „zostało 0,00 zł"."""
+    oznacz_profil_vat(conn, status_vat="czynny")
+    pierwotna = _dodaj(cfg, conn, ("2026-09-08", "DA-1000-W", _DOSTAWCA_A, "PLN", "1000.00", None, None, "1000.00", "230.00"))
+    omylkowa = _korekta_importu(cfg, conn, pierwotna.faktura_zakupu_id, numer="DA-NOTA-OMYLKA", kwota_netto_roznicy="-1000.00")
+    _wycofaj_import(cfg, conn, omylkowa.faktura_zakupu_id, powod="omyłkowa kwota noty")
+
+    _korekta_importu(cfg, conn, pierwotna.faktura_zakupu_id, numer="DA-NOTA-POPRAWNA", kwota_netto_roznicy="-200.00")
+
+    k29 = conn.execute("SELECT SUM(CAST(k_29 AS REAL)) FROM rejestr_vat_import_uslug WHERE anulowany_powod IS NULL").fetchone()[0]
+    assert Decimal(str(round(k29, 2))) == Decimal("800.00")
