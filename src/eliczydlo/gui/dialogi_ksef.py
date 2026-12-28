@@ -682,6 +682,7 @@ class PotwierdzeniePonowieniaDialog(OknoPotwierdzenia):
             napis_potwierdzenia="Ponów wysyłkę",
         )
         # Pole formy pokazuje dialog tylko wtedy, gdy usługa mówi, że ponowienie tej faktury jej wymaga (ZAL w spółce).
+        self._zapisana_forma = ""
         self._forma_zaplaty: QComboBox | None = None
         if podsumowanie.forma_zaplaty_wymagana:
             self._forma_zaplaty = QComboBox()
@@ -699,11 +700,13 @@ class PotwierdzeniePonowieniaDialog(OknoPotwierdzenia):
                 "Faktura ZAL w spółce wymaga formy zapłaty zaliczki: wybierz rachunek, kasę albo mpp. Nic nie wysłano.",
             )
             return
+        # Wybór zapisany przed zamknięciem: `exec` usuwa okno, a wołający czyta formyę po nim.
+        self._zapisana_forma = self._forma_zaplaty.currentText() if self._forma_zaplaty is not None else ""
         super().accept()
 
     def forma_zaplaty(self) -> str:
         """Forma wybrana w dialogu; pusty napis, gdy pola nie ma (faktura bez formy)."""
-        return self._forma_zaplaty.currentText() if self._forma_zaplaty is not None else ""
+        return self._zapisana_forma
 
 
 class ZamknijSzkicDialog(QDialog):

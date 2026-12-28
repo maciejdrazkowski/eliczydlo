@@ -160,6 +160,8 @@ class PotwierdzenieWysylkiJPKDialog(OknoPotwierdzenia):
         # a zdanie pod listą tłumaczy, czym spółka autoryzuje się zamiast
         # danych autoryzujących.
         osoba_fizyczna = forma_prawna == "jdg"
+        # Domyślnie tryb jedynej pozycji listy: pusty napis nie wolno wysłać do usługi.
+        self._zapisany_tryb = _TRYBY_AUTORYZACJI[0][0]
         self._combo_tryb = QComboBox()
         for kod, opis in _TRYBY_AUTORYZACJI:
             self._combo_tryb.addItem(opis, kod)
@@ -177,8 +179,13 @@ class PotwierdzenieWysylkiJPKDialog(OknoPotwierdzenia):
             etykieta_bez_danych.setWordWrap(True)
             self.uklad.insertWidget(wstaw_od, etykieta_bez_danych)
 
+    def accept(self) -> None:
+        # Wybór zapisany przed zamknięciem: `exec` usuwa okno, a wołający czyta tryb po nim.
+        self._zapisany_tryb = self._combo_tryb.currentData()
+        super().accept()
+
     def tryb_autoryzacji(self) -> str:
-        return self._combo_tryb.currentData()
+        return self._zapisany_tryb
 
 
 class PodgladJPKDialog(QDialog):

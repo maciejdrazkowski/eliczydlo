@@ -580,32 +580,50 @@ class ZbadzSkladnikDialog(OknoPotwierdzenia):
         # MIĘDZY banner a rozpychacz.
         self.uklad.insertLayout(3, formularz)
 
+    def accept(self) -> None:
+        """Zapisuje odpowiedzi przed zamknięciem okna. `exec` usuwa okno (`WA_DeleteOnClose`), więc po nim widżety
+        nie istnieją i czytanie pól zawodzi. Odczyty idą z zapisanych wartości."""
+        self._odpowiedzi = {
+            "data_zbycia": self._data_zbycia.date().toPython(),
+            "przyczyna": self._przyczyna.currentData(),
+            "dokument": self._pole_dokument.text().strip(),
+            "powod_innego": self._powod_innego.currentData(),
+            "ubezpieczony": self._ubezpieczony.currentData(),
+            "wpis_kpir_id": self._wpis_faktury.currentData(),
+            # Surowy tekst: błąd kwoty ma wyjść z `przychod()` do wołającego, a nie z `accept`.
+            "przychod": self._pole_przychod.text(),
+        }
+        super().accept()
+
+    def _odpowiedz(self, klucz: str):
+        return self._odpowiedzi[klucz]
+
     def data_zbycia(self):
-        return self._data_zbycia.date().toPython()
+        return self._odpowiedz("data_zbycia")
 
     def przyczyna(self) -> str | None:
         """Kod przyczyny; `None`, gdy użytkownik jej nie wybrał."""
-        return self._przyczyna.currentData()
+        return self._odpowiedz("przyczyna")
 
     def dokument(self) -> str:
-        return self._pole_dokument.text().strip()
+        return self._odpowiedz("dokument")
 
     def powod_innego(self) -> str | None:
         """Powód przy przyczynie „inne”; od niego zależy, czy niezamortyzowana wartość jest kosztem."""
-        return self._powod_innego.currentData()
+        return self._odpowiedz("powod_innego")
 
     def ubezpieczony_dobrowolnie(self) -> bool | None:
         """Odpowiedź o ubezpieczeniu dobrowolnym; `None`, gdy pole nie dotyczy (wtedy usługa pyta, jeśli trzeba)."""
-        return self._ubezpieczony.currentData()
+        return self._odpowiedz("ubezpieczony")
 
     def wpis_kpir_id(self) -> int | None:
         """Id wpisu KPiR faktury z listy; `None` przy sprzedaży bez faktury z programu."""
-        return self._wpis_faktury.currentData()
+        return self._odpowiedz("wpis_kpir_id")
 
     def przychod(self):
         """`Decimal` gotowy z `core.kwoty.parsuj_kwote` — patrz
         `PrzyjmijSrodekDialog.wartosc_poczatkowa` wyżej."""
-        return parsuj_kwote(self._pole_przychod.text())
+        return parsuj_kwote(self._odpowiedz("przychod"))
 
 
 class UzupelnijDaneJpkStDialog(QDialog):

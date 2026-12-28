@@ -1321,7 +1321,7 @@ def _polecenie_ksiegi_likwidacja_otworz(args: argparse.Namespace) -> int:
     else:
         stan_przed = (
             f"jest nadal otwarty: zamknij go poleceniem `ksiegi zamknij --okres {wynik.okres_przed_id} "
-            "--zatwierdzono <data zatwierdzenia>`"
+            "--zatwierdzono <data zatwierdzenia>` albo, bez daty, `--bez-zatwierdzenia`"
         )
     print(
         f"Likwidacja otwarta {wynik.data_otwarcia.isoformat()} (zdarzenie nr {wynik.likwidacja_id}).\n"
@@ -2347,6 +2347,7 @@ def _polecenie_ksiegi_zamknij(args: argparse.Namespace) -> int:
         conn,
         args.okres,
         data_zatwierdzenia=args.zatwierdzono,
+        bez_zatwierdzenia=args.bez_zatwierdzenia,
         kontekst=_kontekst(cfg, f"ksiegi zamknij okres {args.okres}"),
     )
     conn.close()
@@ -21287,10 +21288,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--okres", type=int, required=True,
         help="identyfikator okresu obrotowego (pokazuje go `ksiegi okres lista`)",
     )
-    ksiegi_zamknij.add_argument(
-        "--zatwierdzono", type=date.fromisoformat, required=True, metavar="RRRR-MM-DD",
+    grupa_zatwierdzenia = ksiegi_zamknij.add_mutually_exclusive_group(required=True)
+    grupa_zatwierdzenia.add_argument(
+        "--zatwierdzono", type=date.fromisoformat, metavar="RRRR-MM-DD",
         help=(
             "dzień zatwierdzenia sprawozdania (uchwała); po dniu bilansowym okresu i nie później niż dziś"
+        ),
+    )
+    grupa_zatwierdzenia.add_argument(
+        "--bez-zatwierdzenia", action="store_true",
+        help=(
+            "zamknij okres przed likwidacją albo przed ogłoszeniem upadłości bez daty zatwierdzenia; "
+            "program nie zapisze uchwały ani nie liczy terminu KRS"
         ),
     )
 

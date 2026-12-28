@@ -135,6 +135,7 @@ from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import zdarzenia_podmiotu
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
@@ -1571,12 +1572,39 @@ def _problemy_odpisow(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -
 
     _, ostatni_dzien = _granice_miesiaca(okres)
     srodki = conn.execute(
-        "SELECT id, nazwa, kst FROM srodek_trwaly WHERE data_przyjecia <= ? ORDER BY data_przyjecia, id",
+        "SELECT id, nazwa, kst, rodzaj_skladnika, potwierdzenie_placowki FROM srodek_trwaly "
+        "WHERE data_przyjecia <= ? ORDER BY data_przyjecia, id",
         (ostatni_dzien.isoformat(),),
     ).fetchall()
     problemy: list[Problem] = []
-    for srodek_id, nazwa, kst in srodki:
+    for srodek_id, nazwa, kst, rodzaj_skladnika, potwierdzenie_placowki in srodki:
         if kpir_srodki_trwale.kst_nieamortyzowany(kst):
+            continue
+        if kpir_srodki_trwale.brak_potwierdzenia_placowki(kst, rodzaj_skladnika, potwierdzenie_placowki):
+            # Bez potwierdzenia placówki odpisu nie ma i nie da się go zaksięgować: to nie blokuje miesiąca, tylko
+            # mówi, co zrobić, gdy składnik ma być amortyzowany.
+            problemy.append(
+                Problem(
+                    kod="odpis_placowka_bez_potwierdzenia",
+                    krok=3,
+                    priorytet="Średni",
+                    numer_dokumentu=nazwa,
+                    opis=(
+                        f"Środek trwały „{nazwa}” (KŚT {kst}) nie ma potwierdzenia placówki, więc odpisu za {okres} "
+                        "nie liczy się."
+                    ),
+                    etykieta_akcji="Uzupełnij kartotekę",
+                    cel_nawigacji="Środki trwałe",
+                    blokuje_zamkniecie=False,
+                    blokuje_wysylke=False,
+                    obchodzalna=False,
+                    rozwiazanie=(
+                        f"potwierdź placówkę: `python -m eliczydlo kpir srodki-trwale uzupelnij --id {srodek_id} "
+                        "--rok-eksportu RRRR --potwierdzam-placowke`, w oknie „Uzupełnij kartotekę” albo na stronie "
+                        "środków trwałych"
+                    ),
+                )
+            )
             continue
         for rata in kpir_srodki_trwale.plan_odpisow(conn, srodek_id):
             if rata.miesiac != okres or rata.zaksiegowany or rata.kwota == 0:
@@ -2377,8 +2405,9 @@ def zamknij_okres_obrotowy(
     conn: sqlite3.Connection,
     okres_id: int,
     *,
-    data_zatwierdzenia: date,
+    data_zatwierdzenia: date | None,
     kontekst: Kontekst,
+    bez_zatwierdzenia: bool = False,
 ) -> uslugi_ksiegi.WynikZamknieciaOkresu:
     """„Zamknij okres” (okno, strona, CLI): jedyna droga do pieczęci okresu obrotowego.
 
@@ -2389,10 +2418,11 @@ def zamknij_okres_obrotowy(
     """
     with transakcja(conn):
         okres = ksiegi_model.okres_po_id(conn, okres_id)
-        _sprawdz_zatwierdzenie_sprawozdania(conn, okres, data_zatwierdzenia)
+        _sprawdz_zatwierdzenie_sprawozdania(conn, okres, data_zatwierdzenia, bez_zatwierdzenia=bez_zatwierdzenia)
         waliduj_gotowosc_okresu_obrotowego(cfg, conn, okres)
-        if not _uchwaly_zatwierdzenia(conn, okres):
+        if data_zatwierdzenia is not None and not _uchwaly_zatwierdzenia(conn, okres):
             # Ten wpis dziennika jest zapisem daty zatwierdzenia: bez niego pieczęć nie mówi, kiedy sprawozdanie przyjęto.
+            # Bez daty (okres przed likwidacją albo upadłością) program nie pisze uchwały, więc nie liczy od niej terminu KRS.
             zdarzenia_podmiotu.zapisz_zdarzenie(
                 conn,
                 rodzaj="uchwala_zatwierdzenia",
@@ -2412,13 +2442,62 @@ def _uchwaly_zatwierdzenia(conn: sqlite3.Connection, okres: ksiegi_model.OkresOb
     ]
 
 
+def _okres_przed_likwidacja_lub_upadloscia(conn: sqlite3.Connection, okres: ksiegi_model.OkresObrotowy) -> bool:
+    """Okres, który kończy się dzień przed otwarciem likwidacji, albo przed ogłoszeniem upadłości.
+
+    Dla takiego okresu zamknięcie bez daty zatwierdzenia jest dopuszczalne po wyraźnej zgodzie. Źródła prawa
+    rozchodzą się co do tego, czy taki okres wymaga uchwały, a rozstrzyga jednostka."""
+    if okres.podstawa_zamkniecia == "ogloszenie_upadlosci":
+        return True
+    likwidacja = uslugi_likwidacja.stan(conn)
+    return likwidacja is not None and likwidacja.okres_przed_id == okres.id
+
+
+def _dzis_do_zatwierdzenia() -> date:
+    """Górna granica daty zatwierdzenia. Osobna funkcja, żeby testy mogły ją podmienić bez zegara miesiąca (`_dzis`)."""
+    return _dzis()
+
+
 def _sprawdz_zatwierdzenie_sprawozdania(
-    conn: sqlite3.Connection, okres: ksiegi_model.OkresObrotowy, data_zatwierdzenia: date
+    conn: sqlite3.Connection,
+    okres: ksiegi_model.OkresObrotowy,
+    data_zatwierdzenia: date | None,
+    *,
+    bez_zatwierdzenia: bool = False,
 ) -> None:
     """Sprawozdanie zatwierdza się PO dniu bilansowym i nie w przyszłości. Gdy w dzienniku jest uchwała za ten
     bilans, jej data musi być tą podaną. Odmowa idzie przed bramką i przed pieczęcią (art. 54 ust. 1 i art. 12
-    ust. 4 ustawy o rachunkowości: księgi zamyka się ostatecznie po zatwierdzeniu sprawozdania)."""
+    ust. 4 ustawy o rachunkowości: księgi zamyka się ostatecznie po zatwierdzeniu sprawozdania).
+
+    Bez daty zamyka się tylko okres przed likwidacją albo upadłością i tylko z `bez_zatwierdzenia=True`. Podanie
+    obu naraz to sprzeczność, a nie wybór."""
     kod = "rozliczenie.zatwierdzenie_sprawozdania"
+    if data_zatwierdzenia is None:
+        if bez_zatwierdzenia and _okres_przed_likwidacja_lub_upadloscia(conn, okres):
+            return
+        if bez_zatwierdzenia:
+            raise RozliczenieError(
+                f"Okres „{okres.nazwa}” nie jest okresem przed likwidacją ani przed ogłoszeniem upadłości, więc "
+                "zamknięcie bez daty zatwierdzenia nie wchodzi w grę. Podaj dzień zatwierdzenia sprawozdania.",
+                kod=kod,
+            )
+        if _okres_przed_likwidacja_lub_upadloscia(conn, okres):
+            raise RozliczenieError(
+                f"Okres „{okres.nazwa}” kończy się przed likwidacją albo ogłoszeniem upadłości. Źródła prawa rozchodzą "
+                "się co do tego, czy taki okres wymaga zatwierdzenia sprawozdania, i decyduje jednostka. "
+                "Podaj dzień zatwierdzenia albo zamknij bez daty po wyraźnej zgodzie (`--bez-zatwierdzenia`).",
+                kod=kod,
+            )
+        raise RozliczenieError(
+            f"Okres „{okres.nazwa}” wymaga dnia zatwierdzenia sprawozdania (art. 12 ust. 4 i art. 54 ust. 1 ustawy "
+            "o rachunkowości). Podaj go, zanim zamkniesz okres.",
+            kod=kod,
+        )
+    if bez_zatwierdzenia:
+        raise RozliczenieError(
+            "Podano jednocześnie dzień zatwierdzenia i zgodę na zamknięcie bez niego. Wybierz jedno.",
+            kod=kod,
+        )
     if data_zatwierdzenia <= okres.data_do:
         raise RozliczenieError(
             f"Okres „{okres.nazwa}” ma dzień bilansowy {okres.data_do.isoformat()}. Sprawozdanie zatwierdza się "
@@ -2426,7 +2505,7 @@ def _sprawdz_zatwierdzenie_sprawozdania(
             "sprawozdania (art. 12 ust. 4 i art. 54 ust. 1 ustawy o rachunkowości).",
             kod=kod,
         )
-    dzis = _dzis()
+    dzis = _dzis_do_zatwierdzenia()
     if data_zatwierdzenia > dzis:
         raise RozliczenieError(
             f"Data zatwierdzenia {data_zatwierdzenia.isoformat()} jest późniejsza niż dziś ({dzis.isoformat()}). "

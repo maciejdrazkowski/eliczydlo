@@ -12382,8 +12382,9 @@ def zamknij_okres(
     conn: sqlite3.Connection,
     okres_id: int,
     *,
-    data_zatwierdzenia: date,
+    data_zatwierdzenia: date | None,
     kontekst: Kontekst,
+    bez_zatwierdzenia: bool = False,
 ) -> WynikZamknieciaOkresu:
     """„Zamknij okres” (okno, strona, CLI): ta sama funkcja co `ksiegi zamknij`.
     NIEODWRACALNE: wynik idzie na 860, okres dostaje pieczęć i przestaje przyjmować dekrety.
@@ -12393,7 +12394,12 @@ def zamknij_okres(
     Bramkę i pieczęć składa `uslugi.rozliczenie.zamknij_okres_obrotowy`, więc odmowa jest ta sama
     z każdego klienta. Ten adapter tylko przekazuje wynik dalej."""
     return uslugi_rozliczenie.zamknij_okres_obrotowy(
-        cfg, conn, okres_id, data_zatwierdzenia=data_zatwierdzenia, kontekst=kontekst
+        cfg,
+        conn,
+        okres_id,
+        data_zatwierdzenia=data_zatwierdzenia,
+        kontekst=kontekst,
+        bez_zatwierdzenia=bez_zatwierdzenia,
     )
 
 
