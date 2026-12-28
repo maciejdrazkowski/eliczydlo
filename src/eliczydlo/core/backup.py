@@ -152,7 +152,12 @@ def _usun_osierocone_robocze(katalog_zrzutow: Path, nip: str) -> None:
     na dysku. Sprzątanie przy kolejnym zrzucie, po progu wieku, nie rusza zrzutu, który właśnie trwa."""
     granica = time.time() - _WIEK_OSIEROCONEGO_ROBOCZEGO_S
     for plik in katalog_zrzutow.glob(f".eliczydlo-{nip}-*.tmp"):
-        if plik.stat().st_mtime < granica:
+        try:
+            wiek_ok = plik.stat().st_mtime < granica
+        except FileNotFoundError:
+            # Równoległy zrzut właśnie zamienił lub usunął ten plik: nie jest już osierocony, więc go pomijamy.
+            continue
+        if wiek_ok:
             plik.unlink(missing_ok=True)
 
 
