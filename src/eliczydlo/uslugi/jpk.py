@@ -161,11 +161,12 @@ def _straz_pliku_upo(
     while True:
         nazwa = nazwa_upo(okres, srodowisko, rodzaj=rodzaj, sufiks_korekty=sufiks, numer=numer)
         # `sciezka_upo` zapisana jest bezwzględnie; dopasowanie po nazwie pliku nie zależy od
-        # tego, jaką postać napisu ta ścieżka miała w chwili zapisu.
+        # tego, jaką postać napisu ta ścieżka miała w chwili zapisu. Na Windows ścieżka ma `\\`, więc
+        # dopasowanie idzie po wersji z `/` (`PurePath` na Linuksie nie rozbija `\\`).
         cudzy = conn.execute(
             f"SELECT srodowisko FROM {tabela} "
             "WHERE okres = ? AND srodowisko <> ? AND sciezka_upo IS NOT NULL "
-            "AND (sciezka_upo = ? OR sciezka_upo LIKE '%/' || ?) LIMIT 1",
+            "AND (replace(sciezka_upo, '\\', '/') = ? OR replace(sciezka_upo, '\\', '/') LIKE '%/' || ?) LIMIT 1",
             (okres, srodowisko, nazwa, nazwa),
         ).fetchone()
         if cudzy is not None:
@@ -178,7 +179,7 @@ def _straz_pliku_upo(
             )
         zapisany = conn.execute(
             f"SELECT 1 FROM {tabela} WHERE okres = ? AND srodowisko = ? AND sciezka_upo IS NOT NULL "
-            "AND (sciezka_upo = ? OR sciezka_upo LIKE '%/' || ?) LIMIT 1",
+            "AND (replace(sciezka_upo, '\\', '/') = ? OR replace(sciezka_upo, '\\', '/') LIKE '%/' || ?) LIMIT 1",
             (okres, srodowisko, nazwa, nazwa),
         ).fetchone() is not None
         if not zapisany and not (katalog / nazwa).exists():
@@ -233,8 +234,8 @@ def przenies_stare_upo_testowe(cfg: Konfiguracja, conn: sqlite3.Connection, *, k
             # nie może się przenieść: zostawiłoby ten wiersz bez pliku.
             cudzy = conn.execute(
                 f"SELECT srodowisko FROM {tabela} WHERE id <> ? AND srodowisko <> 'test' "
-                "AND (sciezka_upo = ? OR sciezka_upo LIKE '%/' || ?) LIMIT 1",
-                (wiersz["id"], str(stara), stara.name),
+                "AND (replace(sciezka_upo, '\\', '/') = ? OR replace(sciezka_upo, '\\', '/') LIKE '%/' || ?) LIMIT 1",
+                (wiersz["id"], str(stara).replace("\\", "/"), stara.name),
             ).fetchone()
             if cudzy is not None:
                 raise VatJpkError(
