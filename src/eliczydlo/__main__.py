@@ -13576,6 +13576,29 @@ def _polecenie_bank_rachunek_ustaw_walute(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_bank_rachunek_ustaw_vat(args: argparse.Namespace) -> int:
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        klienci_polecenia.ustaw_rachunek_vat(
+            cfg,
+            conn,
+            args.id,
+            args.rachunek_vat,
+            kontekst=_kontekst(cfg, f"bank rachunek ustaw-vat #{args.id}"),
+        )
+    except BankError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    stan = "rachunek VAT (wpłaty z wyciągu na 131)" if args.rachunek_vat else "zwykły rachunek bieżący (130)"
+    print(f"Rachunek #{args.id}: {stan}.")
+    conn.close()
+    return 0
+
+
 def _polecenie_bank_rachunek_ustaw_domyslny(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import bank as uslugi_bank
 
@@ -13618,6 +13641,8 @@ def _polecenie_bank_rachunek_lista(args: argparse.Namespace) -> int:
             szczegoly += f", bank {w.nazwa_banku}"
         if w.waluta:
             szczegoly += f", waluta {w.waluta}"
+        if w.rachunek_vat:
+            szczegoly += ", rachunek VAT"
         print(f"      {szczegoly}")
         biala_lista = f"biała lista: {w.biala_lista_status}"
         if w.biala_lista_data:
@@ -26094,6 +26119,21 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--waluta", required=True, help="kod ISO 4217 wielkimi literami, np. PLN albo EUR"
     )
 
+    bank_rachunek_ustaw_vat_parser = bank_rachunek_sub.add_parser(
+        "ustaw-vat",
+        help="oznacz rachunek własny jako rachunek VAT (art. 108b) albo zdejmij flagę; wybiera konto 131 dla wpłat z wyciągu",
+    )
+    bank_rachunek_ustaw_vat_parser.add_argument(
+        "--id", type=int, required=True, help="numer rachunku w kartotece"
+    )
+    grupa_vat = bank_rachunek_ustaw_vat_parser.add_mutually_exclusive_group(required=True)
+    grupa_vat.add_argument(
+        "--tak", dest="rachunek_vat", action="store_true", help="rachunek jest rachunkiem VAT"
+    )
+    grupa_vat.add_argument(
+        "--nie", dest="rachunek_vat", action="store_false", help="rachunek jest zwykłym rachunkiem bieżącym"
+    )
+
     bank_rachunek_lista_parser = bank_rachunek_sub.add_parser(
         "lista", help="wypisz kartotekę rachunków bankowych"
     )
@@ -30507,6 +30547,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_bank_rachunek_ustaw_domyslny(args)
             if args.rachunek_polecenie == "ustaw-walute":
                 return _polecenie_bank_rachunek_ustaw_walute(args)
+            if args.rachunek_polecenie == "ustaw-vat":
+                return _polecenie_bank_rachunek_ustaw_vat(args)
             if args.rachunek_polecenie == "lista":
                 return _polecenie_bank_rachunek_lista(args)
             if args.rachunek_polecenie == "dezaktywuj":

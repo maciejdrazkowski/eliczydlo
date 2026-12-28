@@ -7485,6 +7485,19 @@ def ustaw_walute_rachunku(
     uslugi_bank.ustaw_walute_rachunku(conn, rachunek_id, waluta, kontekst=kontekst)
 
 
+def ustaw_rachunek_vat(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rachunek_id: int,
+    rachunek_vat: bool,
+    *,
+    kontekst: Kontekst,
+) -> None:
+    """Flaga rachunku VAT rachunku własnego: okno, strona i `bank rachunek ustaw-vat` wołają tę samą usługę."""
+    del cfg
+    uslugi_bank.ustaw_rachunek_vat(conn, rachunek_id, rachunek_vat, kontekst=kontekst)
+
+
 # --- Kartoteka płacowa: osoby zgłaszane przez płatnika ---
 #
 # `uslugi.place` jest jedyną drogą zapisu umów i stopy wypadkowej. Adaptery

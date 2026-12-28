@@ -361,6 +361,37 @@ def ustaw_walute_rachunku(conn: sqlite3.Connection, rachunek_id: int, waluta: st
     conn.execute("UPDATE rachunek_bankowy SET waluta = ? WHERE id = ?", (waluta, rachunek_id))
 
 
+def ustaw_rachunek_vat(conn: sqlite3.Connection, rachunek_id: int, rachunek_vat: bool) -> None:
+    """Oznacza rachunek własny jako rachunek VAT (art. 108b ustawy o VAT) albo zdejmuje tę flagę. Flaga z kartoteki
+    wybiera konto środków dla ruchów z wyciągu (131 zamiast 130), także gdy żaden wniosek o przekazanie środków nie
+    wskazuje tego rachunku. Odmawia dla nieznanego, dezaktywowanego i obcego (kontrahenta) rachunku oraz dla tej
+    samej wartości, która już stoi w kartotece."""
+    wiersz = conn.execute(
+        "SELECT wlasciciel_typ, aktywny, rachunek_vat FROM rachunek_bankowy WHERE id = ?", (rachunek_id,)
+    ).fetchone()
+    if wiersz is None:
+        raise BankError(f"Nie ma rachunku bankowego #{rachunek_id}.", kod="bank.rachunek_bankowy")
+    wlasciciel_typ, aktywny, obecna = wiersz[0], wiersz[1], bool(wiersz[2])
+    if wlasciciel_typ != "wlasny":
+        raise BankError(
+            f"Rachunek #{rachunek_id} nie jest rachunkiem WŁASNYM (wlasciciel_typ={wlasciciel_typ!r}), "
+            "a flaga VAT dotyczy wyłącznie rachunku własnego.",
+            kod="bank.rachunek_bankowy",
+        )
+    if not aktywny:
+        raise BankError(
+            f"Rachunek #{rachunek_id} jest dezaktywowany; flagę VAT ustawia się na aktywnym.",
+            kod="bank.rachunek_bankowy",
+        )
+    if obecna == rachunek_vat:
+        stan = "tak" if rachunek_vat else "nie"
+        raise BankError(
+            f"Rachunek #{rachunek_id} ma już flagę rachunku VAT ustawioną na {stan}; nic do zmiany.",
+            kod="bank.rachunek_bankowy",
+        )
+    conn.execute("UPDATE rachunek_bankowy SET rachunek_vat = ? WHERE id = ?", (int(rachunek_vat), rachunek_id))
+
+
 def ustaw_domyslny_rachunek(conn: sqlite3.Connection, rachunek_id: int) -> None:
     """Przełącza rachunek domyślny na `rachunek_id` — zdejmuje flagę ze
     starego, ustawia na nowym, w JEDNEJ transakcji otwartej przez

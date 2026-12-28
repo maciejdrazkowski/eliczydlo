@@ -847,6 +847,26 @@ def ustaw_walute_rachunku(
             )
 
 
+def ustaw_rachunek_vat(
+    conn: sqlite3.Connection, rachunek_id: int, rachunek_vat: bool, *, kontekst: Kontekst
+) -> None:
+    """Flaga rachunku VAT rachunku własnego (art. 108b ustawy o VAT). Okno, strona i `bank rachunek ustaw-vat`
+    wołają tę samą usługę. Od flagi zależy konto środków przy ruchach z wyciągu (131 zamiast 130), więc zmiana
+    dotyczy kolejnych zapisów, a zapisów już zaksięgowanych nie rusza."""
+    from eliczydlo.bank import rachunki as bank_rachunki
+
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            bank_rachunki.ustaw_rachunek_vat(conn, rachunek_id, rachunek_vat)
+            dziennik.zapisz(
+                conn,
+                operacja="rachunek_bankowy_ustaw_vat",
+                encja="rachunek_bankowy",
+                encja_id=rachunek_id,
+                dane_po={"rachunek_vat": rachunek_vat},
+            )
+
+
 def ustaw_rachunek_domyslny(
     cfg: Konfiguracja, conn: sqlite3.Connection, rachunek_id: int, *, kontekst: Kontekst
 ) -> None:
@@ -933,6 +953,8 @@ class WierszRachunku:
     biala_lista_data: date | None
     aktywny: bool
     domyslny: bool
+    #: Flaga rachunku VAT z kartoteki (migracja 0524): wybiera konto 131 dla wpłat z wyciągu.
+    rachunek_vat: bool
 
 
 def wiersze_rachunkow(
@@ -986,6 +1008,7 @@ def wiersze_rachunkow(
                 r.zrodlo,
                 r.aktywny,
                 r.domyslny,
+                r.rachunek_vat,
                 w.data_sprawdzenia,
                 w.przypisany
             FROM rachunek_bankowy AS r
@@ -1041,6 +1064,7 @@ def wiersze_rachunkow(
                 ),
                 aktywny=bool(w["aktywny"]),
                 domyslny=bool(w["domyslny"]),
+                rachunek_vat=bool(w["rachunek_vat"]),
             )
         )
     return tuple(wynik)

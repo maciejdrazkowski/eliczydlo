@@ -4103,10 +4103,14 @@ def nadplata_zaliczki(conn: sqlite3.Connection, korzen_id: int) -> Decimal:
 def _konto_srodkow_wyciagu(conn: sqlite3.Connection, rachunek_wlasny: str) -> str:
     """Konto środków pieniężnych, na którym leży rachunek wyciągu: 131 dla rachunku VAT, 130 dla bieżącego.
 
-    Rachunek VAT program zna z wniosku o przekazanie środków z rachunku VAT (art. 108b ustawy o VAT,
-    migracja 0246), bo tam podatnik podaje go jako rachunek VAT. Kartoteka rachunków nie ma osobnej cechy
-    rachunku VAT, więc rachunku, którego żaden wniosek nie wskazał, nie da się odróżnić od bieżącego."""
+    Rachunek VAT to flaga w kartotece (`rachunek_bankowy.rachunek_vat`, migracja 0524), ustawiana przy rachunku
+    własnym. Gdy kartoteka go nie oznacza, program czyta wnioski o przekazanie środków z rachunku VAT (art. 108b
+    ustawy o VAT, migracja 0246), bo tam podatnik podaje go jako rachunek VAT. Rachunku, którego nie oznaczono
+    ani w kartotece, ani we wniosku, nie da się odróżnić od bieżącego, więc dostaje 130."""
     numer = znormalizuj_rachunek_wlasny(rachunek_wlasny)
+    for iban, flaga in conn.execute("SELECT iban, rachunek_vat FROM rachunek_bankowy").fetchall():
+        if flaga and znormalizuj_rachunek_wlasny(str(iban)) == numer:
+            return "131"
     for (rachunek_vat,) in conn.execute("SELECT rachunek_vat FROM wniosek_rachunek_vat").fetchall():
         if znormalizuj_rachunek_wlasny(str(rachunek_vat)) == numer:
             return "131"

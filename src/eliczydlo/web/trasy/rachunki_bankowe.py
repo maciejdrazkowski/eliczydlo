@@ -42,6 +42,7 @@ KOLUMNY = (
     Kolumna("biala_lista", "Biała lista VAT"),
     Kolumna("status", "Status"),
     Kolumna("domyslny", "Domyślny"),
+    Kolumna("rachunek_vat", "Rachunek VAT"),
 )
 
 
@@ -66,6 +67,7 @@ def rachunki_bankowe(request: Request) -> Response:
                     "biala_lista": biala_lista,
                     "status": "Aktywny" if r.aktywny else "NIEAKTYWNY",
                     "domyslny": "Domyślny" if r.domyslny else "",
+                    "rachunek_vat": "Tak" if r.rachunek_vat else "",
                 }
             )
         aktywne = sum(1 for r in rachunki if r.aktywny)
@@ -86,6 +88,12 @@ def rachunki_bankowe(request: Request) -> Response:
         do_waluty = [
             (str(r.rachunek_id), f"{r.wlasciciel_nazwa}, {r.iban}") for r in rachunki if r.aktywny
         ]
+        # Flaga VAT wybiera konto 131 dla wpłat z wyciągu, więc ustawia ją każdy aktywny rachunek własny.
+        do_vat = [
+            (str(r.rachunek_id), f"{r.wlasciciel_nazwa}, {r.iban}")
+            for r in rachunki
+            if r.aktywny and r.wlasciciel_typ == "wlasny"
+        ]
         nazwa_firmy = str(kon.cfg.dane_surowe.get("firma", {}).get("nazwa", ""))
     return strona_ekranu(
         request,
@@ -99,11 +107,13 @@ def rachunki_bankowe(request: Request) -> Response:
             "do_domyslnego": do_domyslnego,
             "do_dezaktywacji": do_dezaktywacji,
             "do_waluty": do_waluty,
+            "do_vat": do_vat,
             "nazwa_firmy": nazwa_firmy,
             "token_dodaj": operacje.nowy_token(),
             "token_domyslny": operacje.nowy_token(),
             "token_dezaktywuj": operacje.nowy_token(),
             "token_waluta": operacje.nowy_token(),
+            "token_vat": operacje.nowy_token(),
         },
     )
 
@@ -191,6 +201,37 @@ def ustaw_walute(
         EKRAN,
         operacja="rachunek_waluta",
         tytul="Waluta rachunku",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odmowa_zwalnia_token=True,
+        odswiez=EKRAN.sciezka,
+        ustawia_stan=True,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/vat")
+def ustaw_rachunek_vat(
+    request: Request, token_operacji: str = Form(""), rachunek_id: int = Form(...), rachunek_vat: str = Form("")
+) -> Response:
+    """Flaga rachunku VAT: ta sama usługa co okno i `bank rachunek ustaw-vat`. Pole wyłączone (brak wartości) to
+    zdjęcie flagi; powtórzenie tej samej wartości to odmowa z powodem, nie cicha zmiana."""
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        polecenia.ustaw_rachunek_vat(
+            kon.cfg,
+            kon.conn,
+            rachunek_id,
+            bool(rachunek_vat),
+            kontekst=kon.kontekst(f"strona: rachunek VAT nr {rachunek_id}"),
+        )
+        stan = "rachunek VAT" if rachunek_vat else "zwykły rachunek bieżący"
+        return f"Rachunek nr {rachunek_id}: {stan}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="rachunek_vat",
+        tytul="Rachunek VAT",
         token=token_operacji,
         wykonaj=wykonaj,
         odmowa_zwalnia_token=True,

@@ -114,6 +114,7 @@ _POL_DODAJ = "rachunki_bankowe_dodaj"
 _POL_USTAW_DOMYSLNY = "rachunki_bankowe_ustaw_domyslny"
 _POL_DEZAKTYWUJ = "rachunki_bankowe_dezaktywuj"
 _POL_USTAW_WALUTE = "rachunki_bankowe_ustaw_walute"
+_POL_USTAW_VAT = "rachunki_bankowe_ustaw_vat"
 
 _KOLUMNY = (
     "Właściciel",
@@ -302,6 +303,37 @@ class _UstawWaluteDialog(QDialog):
         return self._waluta.text().strip()
 
 
+class _UstawFlageVatDialog(QDialog):
+    """Jedno pole: flaga rachunku VAT (art. 108b). Odmowę usługi (np. rachunek obcy albo nieaktywny) pokazuje okno
+    domeny po wysłaniu, nie ten dialog, tak samo jak CLI `bank rachunek ustaw-vat`."""
+
+    def __init__(self, iban: str, obecna: bool, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Rachunek VAT")
+
+        etykieta_info = QLabel(
+            f"Rachunek {iban}: wpłaty i zwroty z wyciągu z rachunku VAT księguje się na konto 131, a z pozostałych na 130."
+        )
+        etykieta_info.setWordWrap(True)
+
+        self._flaga = QCheckBox("To jest rachunek VAT (art. 108b ustawy o VAT)")
+        self._flaga.setChecked(obecna)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(etykieta_info)
+        uklad.addWidget(self._flaga)
+        uklad.addWidget(przyciski)
+
+    def rachunek_vat(self) -> bool:
+        return self._flaga.isChecked()
+
+
 class EkranRachunkiBankowe(QWidget):
     def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent=None) -> None:
         super().__init__(parent)
@@ -377,12 +409,16 @@ class EkranRachunkiBankowe(QWidget):
         self._przycisk_waluta = QPushButton("Ustaw walutę…")
         self._przycisk_waluta.setEnabled(False)
         self._przycisk_waluta.clicked.connect(self._ustaw_walute)
+        self._przycisk_vat = QPushButton("Rachunek VAT…")
+        self._przycisk_vat.setEnabled(False)
+        self._przycisk_vat.clicked.connect(self._ustaw_vat)
 
         pasek_akcji = QHBoxLayout()
         pasek_akcji.addWidget(self._przycisk_dodaj)
         pasek_akcji.addWidget(self._przycisk_domyslny)
         pasek_akcji.addWidget(self._przycisk_dezaktywuj)
         pasek_akcji.addWidget(self._przycisk_waluta)
+        pasek_akcji.addWidget(self._przycisk_vat)
         pasek_akcji.addStretch()
 
         kafelki = QHBoxLayout()
@@ -435,7 +471,14 @@ class EkranRachunkiBankowe(QWidget):
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
-        for id_polecenia in (_POL_LISTA, _POL_DODAJ, _POL_USTAW_DOMYSLNY, _POL_DEZAKTYWUJ, _POL_USTAW_WALUTE):
+        for id_polecenia in (
+            _POL_LISTA,
+            _POL_DODAJ,
+            _POL_USTAW_DOMYSLNY,
+            _POL_DEZAKTYWUJ,
+            _POL_USTAW_WALUTE,
+            _POL_USTAW_VAT,
+        ):
             router.zarejestruj(id_polecenia, self._blad)
 
         # Dopiero TERAZ, po `connect`/rejestracji routera wyżej —
@@ -516,6 +559,9 @@ class EkranRachunkiBankowe(QWidget):
             self._ustaw_zajety(False)
             self._pokaz()
         elif id_polecenia == _POL_USTAW_WALUTE:
+            self._ustaw_zajety(False)
+            self._pokaz()
+        elif id_polecenia == _POL_USTAW_VAT:
             self._ustaw_zajety(False)
             self._pokaz()
 
@@ -632,6 +678,7 @@ class EkranRachunkiBankowe(QWidget):
                 ("Biała lista VAT", biala_lista),
                 ("Status", "Aktywny" if w.aktywny else "NIEAKTYWNY"),
                 ("Domyślny", "Tak" if w.domyslny else "Nie"),
+                ("Rachunek VAT", "Tak" if w.rachunek_vat else "Nie"),
             )
         )
         self._szczegoly_puste.setVisible(False)
@@ -662,6 +709,7 @@ class EkranRachunkiBankowe(QWidget):
         # wyłączony Z POWODEM, zanim właściciel w ogóle kliknie, zamiast
         # pokazać `BankError` dopiero po nieudanej próbie.
         self._przycisk_waluta.setEnabled(w is not None)
+        self._przycisk_vat.setEnabled(w is not None and w.wlasciciel_typ == "wlasny" and w.aktywny)
         mozna_dezaktywowac = w is not None and w.aktywny and not w.domyslny
         self._przycisk_dezaktywuj.setEnabled(mozna_dezaktywowac)
         if w is None or mozna_dezaktywowac:
@@ -681,6 +729,7 @@ class EkranRachunkiBankowe(QWidget):
             self._przycisk_domyslny.setEnabled(False)
             self._przycisk_dezaktywuj.setEnabled(False)
             self._przycisk_waluta.setEnabled(False)
+            self._przycisk_vat.setEnabled(False)
             self._zaslona.pokaz("Wczytywanie danych…")
         else:
             self._selekcja_zmieniona()
@@ -728,6 +777,22 @@ class EkranRachunkiBankowe(QWidget):
             polecenia.ustaw_walute_rachunku,
             w.rachunek_id,
             dialog.waluta(),
+        )
+
+    def _ustaw_vat(self) -> None:
+        w = self._zaznaczony_wiersz()
+        if w is None:
+            return
+        dialog = _UstawFlageVatDialog(w.iban, w.rachunek_vat, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_USTAW_VAT,
+            polecenia.ustaw_rachunek_vat,
+            w.rachunek_id,
+            dialog.rachunek_vat(),
         )
 
     def _dezaktywuj(self) -> None:
