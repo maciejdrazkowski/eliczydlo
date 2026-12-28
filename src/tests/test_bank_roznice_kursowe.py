@@ -339,19 +339,6 @@ def test_faktura_w_zlotych_bez_zmian_nawet_gdy_zaplata_przed_wystawieniem(conn):
     assert _roznice(conn) == []
 
 
-def test_faktura_w_zlotych_bez_zmian_nawet_gdy_zaplata_przed_wystawieniem(conn):
-    """Różnica kursowa dotyczy tylko faktur w walucie obcej: faktura w złotych przypisuje
-    się jak dawniej, bez kursu i bez wpisu w KPiR."""
-    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2", data="2026-09-08")
-    pozycja_id = _pozycja(conn, kwota="1230.00", data="2026-09-05", opis="FV/2026/2")
-
-    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz")
-
-    assert _przypisanie(conn, pozycja_id) == (None, faktura_id)
-    assert _kpir(conn) == []
-    assert _roznice(conn) == []
-
-
 def test_zakup_w_walucie_bez_kursu_bierze_kurs_nbp(conn):
     """Bez podanego kursu program bierze kurs NBP z tabeli (art. 24c ust. 4): 4,2500 z fixture `kurs_nbp`.
     Ta sama kwota co z jawnym kursem: 180,00 x 4,2500 = 765,00 zł, koszt NBP 775,80 zł, przychód 10,80 zł."""
@@ -378,17 +365,26 @@ def test_zakup_w_walucie_z_kursem_na_rachunku_eur_daje_roznice(conn):
     assert _kpir(conn) == [("2026-10", Decimal("10.80"), Decimal("0"), "dowod_wewnetrzny")]
 
 
-def test_zaplata_czesciowa_w_walucie_faktury_odmowa(conn):
+def test_zaplaty_czesciowe_z_rachunku_w_walucie_faktury_licza_kazda_czesc(conn, kurs_nbp):
+    """Zakup 180,00 EUR (netto = brutto), netto_pln 775,80 zł, kurs NBP 4,4000. Z konta w euro 100,00 EUR, potem 80,00 EUR.
+    Pierwsza: część NBP 775,80 x 100 / 180 = 431,00 zł, zapłata 100 x 4,4000 = 440,00 zł, różnica 9,00 zł.
+    Druga: część NBP 775,80 - 431,00 = 344,80 zł, zapłata 80 x 4,4000 = 352,00 zł, różnica 7,20 zł. Razem koszt 16,20 zł."""
+    kurs_nbp["kurs"] = Decimal("4.4000")
     faktura_id = _faktura_zakupu_zagraniczna(conn, netto="180.00")
-    pozycja_id = _pozycja(conn, kwota="-100.00", data="2026-10-12", rachunek="PL1")
+    pierwsza = _pozycja(conn, kwota="-100.00", data="2026-10-12", rachunek="PL1")
+    druga = _pozycja(conn, kwota="-80.00", data="2026-10-13", rachunek="PL1")
 
-    with pytest.raises(BankError) as blad:
-        dop.zatwierdz_dopasowanie(
-            conn, pozycja_id, faktura_id=faktura_id, typ="zakup", kurs_platnosci=Decimal("4.2500")
-        )
+    dop.zatwierdz_dopasowanie(conn, pierwsza, faktura_id=faktura_id, typ="zakup", kurs_platnosci=Decimal("4.4000"))
+    dop.zatwierdz_dopasowanie(conn, druga, faktura_id=faktura_id, typ="zakup", kurs_platnosci=Decimal("4.4000"))
 
-    assert blad.value.kod == "bank.roznica_zaplata_czesciowa"
-    assert _przypisanie(conn, pozycja_id) == (None, None)
+    assert _roznice(conn) == [
+        (pierwsza, "2026-10-12", "431.00", "440.00", "4.4000"),
+        (druga, "2026-10-13", "344.80", "352.00", "4.4000"),
+    ]
+    assert _kpir(conn) == [
+        ("2026-10", Decimal("0"), Decimal("9.00"), "dowod_wewnetrzny"),
+        ("2026-10", Decimal("0"), Decimal("7.20"), "dowod_wewnetrzny"),
+    ]
 
 
 def test_kurs_przy_zlotych_na_rachunku_pln_odmowa(conn):
@@ -603,9 +599,9 @@ def test_kwota_waluty_z_wiecej_niz_dwoma_miejscami_odmowa(conn):
     assert _przypisanie(conn, pozycja_id) == (None, None)
 
 
-def test_zaplata_w_walucie_faktury_po_czesci_w_zlotych_odmowa(conn):
-    """Pierwsza część z konta w złotych już pokryła 90,00 EUR. Przelew z konta w euro na całe 180,00 EUR
-    nie da się przypisać obok niej, bo razem przekroczyłby fakturę."""
+def test_zaplata_w_walucie_faktury_po_czesci_w_zlotych_przekracza_reszte_odmowa(conn):
+    """Pierwsza część z konta w złotych już pokryła 90,00 EUR, więc zostało 90,00 EUR. Przelew z konta w euro
+    na całe 180,00 EUR przekroczyłby fakturę: odmowa z zakresem, bez przypisania i bez zmiany pierwszego wiersza."""
     faktura_id = _faktura_zakupu_zagraniczna(conn)
     pierwsza = _pozycja(conn, kwota="-391.50", data="2026-10-12")
     druga = _pozycja(conn, kwota="-180.00", data="2026-10-13", rachunek="PL1")
@@ -616,7 +612,7 @@ def test_zaplata_w_walucie_faktury_po_czesci_w_zlotych_odmowa(conn):
             conn, druga, faktura_id=faktura_id, typ="zakup", kurs_platnosci=Decimal("4.2500")
         )
 
-    assert blad.value.kod == "bank.roznica_czesci_juz_zaplacone"
+    assert blad.value.kod == "bank.roznica_kwota_waluty_poza_zakresem"
     assert _przypisanie(conn, druga) == (None, None)
     assert [w[0] for w in _roznice(conn)] == [pierwsza]
 
