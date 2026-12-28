@@ -48,6 +48,23 @@ def _liczba_wpisow(repo: Path, operacja: str) -> int:
         conn.close()
 
 
+def test_pomoc_koniec_mowi_o_ostatnim_przedmiocie_i_roku_sprzedazy(capsys):
+    """Pomoc `podatki-lokalne` i `koniec` mówi o sprzedaży ostatniego lokalu albo pojazdu tego rodzaju i podaje oba
+    przypadki roku: sprzedaż przed 1 stycznia R daje R, sprzedaż w roku R daje R+1."""
+    with pytest.raises(SystemExit) as wyjscie:
+        main(["podatki-lokalne", "--help"])
+    assert wyjscie.value.code == 0
+    pomoc_grupy = " ".join(capsys.readouterr().out.split())
+    assert "sprzedaż ostatniego lokalu albo pojazdu tego rodzaju" in pomoc_grupy
+
+    with pytest.raises(SystemExit) as wyjscie:
+        main(["podatki-lokalne", "koniec", "--help"])
+    assert wyjscie.value.code == 0
+    pomoc = " ".join(capsys.readouterr().out.split())
+    assert "Sprzedaż przed 1.01.R daje R." in pomoc
+    assert "Sprzedaż w roku R daje R+1" in pomoc
+
+
 def test_stan_wypisuje_zapisane_ustanie(repo, capsys):
     """`podatki-lokalne stan` pokazuje zapisane ustanie obowiązku przed decyzjami, tak jak okno i strona."""
     assert _uruchom(repo, "podatki-lokalne", "koniec", "--podatek", "nieruchomosci", "--od-roku", "2027") == 0

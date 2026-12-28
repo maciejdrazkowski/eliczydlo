@@ -398,7 +398,8 @@ def test_wskazowka_konca_rozdziela_sprzedaz_przed_rokiem_i_w_roku():
 
     assert uslugi_pl.ZASADA_KONCA in tekst
     assert "Sprzedaż przed 1 stycznia 2027 r.: koniec od 2027 r." in tekst
-    assert "Sprzedaż w 2027 r.: najpierw decyzja albo deklaracja za 2027 r." in tekst
+    assert "Sprzedaż w 2027 r.: najpierw wpisz albo skoryguj decyzję lub deklarację za 2027 r." in tekst
+    assert "korekta, jeśli wpis już jest" in tekst
     assert "potem koniec od 2028 r." in tekst
 
 
