@@ -65,6 +65,17 @@
     {% endcall %}
   </details>
   {% endif %}
+  {% if osoby_do_wyboru %}
+  <details class="sekcja">
+    <summary>Popraw imię i nazwisko</summary>
+    <p class="przytlumiony">Poprawia literówkę w imieniu lub nazwisku. PESEL, okresy i składki zostają bez zmian.</p>
+    {% call formularz("/profile-ubezpieczeniowe/osoba-popraw", "wynik-osoba-popraw", token_osoba_popraw, "Zapisz dane osoby") %}
+      {{ wybor("ubezpieczony_id", "Osoba", osoby_do_wyboru, prefiks="popraw-", pusta="wybierz") }}
+      {{ pole("imie", "Imię", prefiks="popraw-") }}
+      {{ pole("nazwisko", "Nazwisko", prefiks="popraw-") }}
+    {% endcall %}
+  </details>
+  {% endif %}
   {% if osoby_nieaktywne %}
   <details class="sekcja">
     <summary>Przywróć osobę</summary>
@@ -99,8 +110,29 @@
       {{ pole("miesiac_do", "Miesiąc do", wymagane=False, podpowiedz="RRRR-MM, ostatni miesiąc włącznie") }}
       <p class="pole"><label class="zaznacz"><input type="checkbox" name="bez_konca" value="1"> Okno trwa (bez końca)</label></p>
       {{ pole("kwota", "Kwota za miesiąc (zł)", podpowiedz="np. 4950,00; rzeczywista podstawa z etatu za miesiąc; poniżej minimalnego wynagrodzenia program odmawia") }}
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_korekte_dra" value="1"> Potwierdzam korektę DRA za rozliczone miesiące, które ta zmiana przelicza (bez zaznaczenia zmiana takich miesięcy odmawia)</label></p>
     {% endcall %}
     </details>
+  {% endif %}
+  {% if osoby_do_wyboru %}
+  {% if podstawy_do_zmiany %}
+  <details class="sekcja">
+    <summary>Popraw albo usuń podstawę z etatu</summary>
+    <p class="przytlumiony">Poprawia kwotę albo usuwa okno wpisane przez pomyłkę. Miesiące okna zostają przy poprawce. Rozliczone miesiące okna zmienia tylko potwierdzenie korekty DRA.</p>
+    {% call formularz("/profile-ubezpieczeniowe/podstawa-etatu-popraw", "wynik-podstawa-etatu-popraw", token_podstawa_etatu_popraw, "Popraw kwotę okna") %}
+      {{ wybor("okno_id", "Okno podstawy", podstawy_do_zmiany, prefiks="popraw-podstawa-", pusta="wybierz") }}
+      {{ pole("miesiac_od", "Miesiąc od", podpowiedz="RRRR-MM", prefiks="popraw-podstawa-") }}
+      {{ pole("miesiac_do", "Miesiąc do", wymagane=False, podpowiedz="RRRR-MM, ostatni miesiąc włącznie", prefiks="popraw-podstawa-") }}
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="bez_konca" value="1"> Okno trwa (bez końca)</label></p>
+      {{ pole("kwota", "Nowa kwota za miesiąc (zł)", prefiks="popraw-podstawa-") }}
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_korekte_dra" value="1"> Potwierdzam korektę DRA za rozliczone miesiące okna (bez zaznaczenia poprawka odmawia)</label></p>
+    {% endcall %}
+    {% call formularz("/profile-ubezpieczeniowe/podstawa-etatu-usun", "wynik-podstawa-etatu-usun", token_podstawa_etatu_usun, "Usuń okno") %}
+      {{ wybor("okno_id", "Okno podstawy", podstawy_do_zmiany, prefiks="usun-podstawa-", pusta="wybierz") }}
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_korekte_dra" value="1"> Potwierdzam korektę DRA za rozliczone miesiące okna (bez zaznaczenia usunięcie odmawia)</label></p>
+    {% endcall %}
+  </details>
+  {% endif %}
   {% endif %}
   {% if osoby_do_wyboru %}
   <details class="sekcja">
@@ -156,9 +188,18 @@
       {{ pole("obowiazuje_od", "Obowiązuje od", typ="date", prefiks="ulga-") }}
       {{ bez_konca("ulga-") }}
       {{ pole("podstawa_prawna", "Podstawa prawna", podpowiedz="np. art. 18 ust. 1 ustawy — Prawo przedsiębiorców") }}
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_korekte_dra" value="1"> Potwierdzam korektę DRA za rozliczone miesiące, które ta zmiana przelicza (bez zaznaczenia zmiana takich miesięcy odmawia)</label></p>
     {% endcall %}
   </details>
   {% endif %}
+  <details class="sekcja">
+    <summary>Usuń okres wpisany przez pomyłkę</summary>
+    <p class="przytlumiony">Usuwa okres ubezpieczenia razem z jego składkami. Okres z ulgami odmawia: najpierw usuń ulgę poniżej. Okres z rozliczonym miesiącem usuwa się tylko z potwierdzeniem korekty DRA.</p>
+    {% call formularz("/profile-ubezpieczeniowe/okres-usun", "wynik-okres-usun", token_okres_usun, "Usuń okres") %}
+      {{ wybor("okres_id", "Okres ubezpieczenia", okresy_do_ulg, prefiks="usun-okres-", pusta="wybierz") }}
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_korekte_dra" value="1"> Potwierdzam korektę DRA za rozliczone miesiące, które usunięcie okresu przelicza (bez zaznaczenia usunięcie odmawia)</label></p>
+    {% endcall %}
+  </details>
   {% if ulgi_do_usuniecia %}
   <details class="sekcja">
     <summary>Usuń błędnie zapisaną ulgę</summary>
@@ -175,6 +216,7 @@
     {% call formularz("/profile-ubezpieczeniowe/skladka-reczna", "wynik-skladka-reczna", token_skladka_reczna, "Zapisz składki za miesiąc") %}
       {{ pole("miesiac", "Miesiąc", podpowiedz="RRRR-MM, np. 2026-07") }}
       {{ pole("kwota", "Suma składek (zł)", podpowiedz="np. 1 234,56") }}
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_korekte_dra" value="1"> Potwierdzam korektę DRA za rozliczony miesiąc, którego kwota się zmienia (bez zaznaczenia zmiana odmawia)</label></p>
     {% endcall %}
   </details>
 </section>
