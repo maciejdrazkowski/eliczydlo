@@ -16,7 +16,9 @@ from lxml import etree
 
 from eliczydlo.bledy import VatJpkError
 from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.jpk import pkpir as jpk_pkpir
+from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.kpir import model as kpir_model
 
 _NR_KSEF = "1234567890-20261005-ABCDEF123456-A1"
@@ -240,3 +242,22 @@ def test_k3a_przychodu_zagranicznego_bez_faktury_odmawia_zamiast_numeru_kpir(con
     with pytest.raises(VatJpkError) as blad:
         _wiersz_jpk(conn, wpis_id)
     assert blad.value.kod == "jpk.brak_adresu_kontrahenta"
+
+
+def test_krajowy_nip_sprawdzony_bez_karty_odmawia_jak_brak_wiersza(conn, tmp_path):
+    """Sprawdzenie NIP-u bez adresu zapisuje tylko historię (`status_vat_dostawcy_na_dzien`), a karty nie ma.
+    K_5B bierze adres z karty, więc JPK odmawia tym samym kodem i zdaniem co przy braku rekordu w ogóle.
+
+    MUTACJA-DOWOD: odczyt adresu z historii (zamiast odmowy) — `_ustal_adres` nie podnosi wyjątku.
+    """
+    kontrahenci_cache.zapisz_status_na_dzien(
+        conn, nip="1234567890", dzien=date(2026, 8, 26), status_vat="Czynny", request_id="MF-K5B"
+    )
+    cfg = Konfiguracja(katalog_glowny=tmp_path, dane_surowe={})
+
+    with pytest.raises(VatJpkError) as blad:
+        jpk_pkpir._ustal_adres(conn, cfg, lp=1, rok=2026, kol5_id_podatkowy_kraj="PL1234567890")
+
+    assert blad.value.kod == "jpk.brak_adresu_kontrahenta"
+    assert "NIP 1234567890" in str(blad.value)
+    assert "kontrahenci sprawdz 1234567890" in str(blad.value)
