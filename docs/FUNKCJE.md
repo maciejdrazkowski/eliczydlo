@@ -199,6 +199,10 @@ Poniższe obowiązki są poza programem. Tam, gdzie program zna przypadek i nie 
     - Odmowa obejmuje też VAT należny z tego dokumentu: WNT K_23/K_24, import towarów K_25/K_26, import usług od K_27 do K_30, dostawa z art. 17 K_31/K_32.
     - Program go nie wpisuje. VAT należny trzeba wykazać na czas w okresie obowiązku, bez względu na zapłatę.
     - Odmowa importu usług i dostawy z art. 17 zatrzymuje także koszt w KPiR. Jego też trzeba ująć poza programem (środek trwały przez ewidencję i odpisy).
+    - Zakup z importu usług albo dostawy z art. 17 wpisany w okresie ze złożonym JPK (albo wysłanym bez wyniku) nie jest odmawiany. Opis VAT mówi, że wpis dotrze do pliku dopiero korektą ewidencji w ciągu 14 dni (art. 109 ust. 3e ustawy o VAT). Przy wysyłce z programu zdanie podaje `jpk wyslij --okres RRRR-MM`; bez niej kończy się zdaniem o podpisie i wysyłce poza programem.
+    - Program wysyła korektę JPK sam tylko dla JDG (`placi_pit_osoby_fizycznej`), bo bramka przyjmuje dane autoryzujące wyłącznie od osoby fizycznej. Spółka cywilna i spółka z o.o. dostają zdanie o podpisie i wysyłce poza programem.
+    - Korektę VAT-UE program zawsze zostawia do złożenia poza programem. Zdanie o VAT-UE nie podaje `jpk wyslij`.
+    - WDT z przemieszczenia, którego miesiąc obowiązku nie ma metody JPK (brak częstotliwości w kartotece), odmawia z numerem WEW. Nie wpada do kolejnego miesiąca po zgadywaniu.
     - Odrzucone WNT nie wchodzi też do informacji VAT-UE z programu. Wykaż je w VAT-UE za miesiąc obowiązku.
   - Zakupy wpisane przed tą regułą:
     - Zostają w rejestrze. Budowa JPK_V7K nie odmawia i niczego nie przelicza.
