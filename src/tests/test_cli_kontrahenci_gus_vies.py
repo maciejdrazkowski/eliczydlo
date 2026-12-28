@@ -239,3 +239,54 @@ def test_vies_awaria_sieci_konczy_sie_jedynka(repo, capsys, monkeypatch):
     wyjscie = capsys.readouterr().out
     assert "nie wiadomo" in wyjscie
     assert "OSTRZEŻENIE" in wyjscie
+
+
+def _atrapa_wykazu_znaleziony(_request: httpx.Request) -> httpx.Response:
+    """Biała lista zna podmiot z adresem i statusem VAT; ten sam kształt co w testach usługi."""
+    return httpx.Response(
+        200,
+        json={
+            "result": {
+                "subject": {
+                    "name": "Gmina Testowa",
+                    "statusVat": "Czynny",
+                    "workingAddress": "ul. Urzędowa 5, 00-002 Testowo",
+                    "accountNumbers": [],
+                }
+            }
+        },
+    )
+
+
+def test_sprawdz_na_dzien_wstecz_nie_mowi_ze_zapisano_gdy_kartoteka_ma_nowszy_wpis(repo, capsys, monkeypatch):
+    """Kartoteka ma wpis z 10.01.2026. Sprawdzenie na 15.12.2026 jest nowsze, więc zapis wchodzi. Tu odwrotnie:
+    wpis w kartotece ma datę 20.12.2026 (ręczny zapis), a sprawdzenie dotyczy 15.12.2026. Warunek zapisu pomija
+    starszą datę, więc wiersz zostaje bez zmian i CLI nie może drukować „zapisano”.
+    Przed poprawką CLI drukuje „zapisano … na dzień 2026-12-15” bez sprawdzenia wiersza."""
+    _zasiej_cache(repo)
+    polaczenie = sqlite3.connect(repo / "dane" / "k.db")
+    polaczenie.execute("UPDATE kontrahenci_cache SET data_zapisu = '2026-12-20' WHERE nip = ?", (_NIP_KONTRAHENTA,))
+    polaczenie.commit()
+    polaczenie.close()
+    _bez_sieci(monkeypatch, httpx.MockTransport(_atrapa_wykazu_znaleziony))
+
+    assert _uruchom(repo, "kontrahenci", "sprawdz", _NIP_KONTRAHENTA, "--data", "2026-12-15") == 0
+
+    wyjscie = capsys.readouterr().out
+    assert "zapisano do cache kontrahentów" not in wyjscie
+    assert "nowszy wpis z 2026-12-20" in wyjscie
+    nazwa, adres, status_vat, data_zapisu = _wiersz_cache(repo)
+    assert data_zapisu == "2026-12-20"
+
+
+def test_sprawdz_na_dzien_z_nowszym_wpisem_zapisuje_i_mowi_zapisano(repo, capsys, monkeypatch):
+    """Sprawdzenie na 15.12.2026 przy wpisie z 10.01.2026: zapis wchodzi, data wiersza to 15.12.2026, a CLI drukuje
+    „zapisano”. Ta gałąź nie może się zmienić przez poprawkę daty wstecznej."""
+    _zasiej_cache(repo)
+    _bez_sieci(monkeypatch, httpx.MockTransport(_atrapa_wykazu_znaleziony))
+
+    assert _uruchom(repo, "kontrahenci", "sprawdz", _NIP_KONTRAHENTA, "--data", "2026-12-15") == 0
+
+    wyjscie = capsys.readouterr().out
+    assert "zapisano do cache kontrahentów (kontrahenci_cache) na dzień 2026-12-15" in wyjscie
+    assert _wiersz_cache(repo)[3] == "2026-12-15"
