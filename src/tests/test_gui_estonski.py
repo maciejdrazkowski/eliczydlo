@@ -221,9 +221,47 @@ def test_ekran_wczytuje_zapisane_odpowiedzi_i_przesuwa_daty_z_rokiem(qtbot, dwa_
         watek.wait()
 
 
-def test_zawiadomienie_z_ekranu_zapisuje_zaw_i_wybor_ryczaltu(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
+def test_zawiadomienie_bez_potwierdzenia_nie_zapisuje_zaw(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch):
+    """Przycisk „Zapisz złożone ZAW-RD” pyta najpierw, czy właściciel wie, że program niczego nie wysyła, a wpis
+    jest nieodwracalny. Odpowiedź Nie zostawia tabelę bez wiersza. Skutki w pytaniu: okres, data i stawka.
+    MUTACJA: usuń `potwierdz_nieodwracalne` z `_zloz_zawiadomienie` — test czerwienieje."""
     dwa = dwa_podmioty_jdg_i_spolka
     _przygotuj(dwa.spolka)
+    skutki: list[str] = []
+
+    def _nie(*_a, **kwargs):
+        skutki.append(kwargs["skutki"])
+        return False
+
+    monkeypatch.setattr(estonski_modul, "potwierdz_nieodwracalne", _nie)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_estonski
+        ekran._od_zaw.setText("2026-01-01")
+        ekran._data_zlozenia.setText("2026-01-20")
+        ekran._stawka.setCurrentIndex(ekran._stawka.findData("maly"))
+        ekran._przycisk_zaw.click()
+
+        assert len(skutki) == 1
+        assert "2026-01-01" in skutki[0] and "2026-01-20" in skutki[0]
+        assert podatki_estonski.ETYKIETY_STATUSU["maly"] in skutki[0]
+        conn = db.polacz(dwa.spolka.sciezka_bazy)
+        try:
+            assert conn.execute("SELECT COUNT(*) FROM estonski_zawiadomienie").fetchone()[0] == 0
+        finally:
+            conn.close()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_zawiadomienie_z_ekranu_zapisuje_zaw_i_wybor_ryczaltu(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
+):
+    dwa = dwa_podmioty_jdg_i_spolka
+    _przygotuj(dwa.spolka)
+    # Zgoda w potwierdzeniu: bez niej zawiadomienie nie zapisuje się (patrz test poniżej).
+    monkeypatch.setattr(estonski_modul, "potwierdz_nieodwracalne", lambda *_a, **_k: True)
     okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
     try:
         ekran = okno._ekran_estonski

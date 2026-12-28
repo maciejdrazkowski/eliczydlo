@@ -58,6 +58,9 @@ def _zapisz_warunki(klient, csrf: str, *, odpowiedzi: dict[str, str] | None = No
     return klient.post("/estonski/oswiadczenia", data=dane)
 
 
+_FRAZA_ZAW = "ZAPISZ ZŁOŻONE ZAW-RD OD 2026-01-01"
+
+
 def _zloz_zawiadomienie(klient, csrf: str, *, data_zlozenia: str = "2026-01-20"):
     return klient.post(
         "/estonski/zawiadomienie",
@@ -67,8 +70,31 @@ def _zloz_zawiadomienie(klient, csrf: str, *, data_zlozenia: str = "2026-01-20")
             "od": "2026-01-01",
             "data_zlozenia": data_zlozenia,
             "stawka": "maly",
+            "potwierdzenie": _FRAZA_ZAW,
         },
     )
+
+
+@SPOLKA
+def test_zawiadomienie_bez_frazy_nie_zapisuje_zaw(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    """Bez frazy z okresem odmowa przed zapisem: ZAW-RD to fakt z urzędu, więc program wymaga jawnego potwierdzenia."""
+    _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
+    _zapisz_warunki(klient, csrf_sesji)
+
+    odp = klient.post(
+        "/estonski/zawiadomienie",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "zaw",
+            "od": "2026-01-01",
+            "data_zlozenia": "2026-01-20",
+            "stawka": "maly",
+            "potwierdzenie": "TAK",
+        },
+    )
+
+    assert f"Wpisz dokładnie: {_FRAZA_ZAW}" in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM estonski_zawiadomienie") == 0
 
 
 @SPOLKA
@@ -565,7 +591,7 @@ def test_spolka_rozpoczynajaca_bez_kartoteki_wybiera_zaliczki_na_stronie(
         "/estonski/zawiadomienie",
         data={
             "csrf": csrf_sesji, "token_operacji": TOKEN + "zaw", "od": "2026-01-01",
-            "data_zlozenia": "2026-01-20", "stawka": "maly", "zaliczki": "kwartalna",
+            "data_zlozenia": "2026-01-20", "stawka": "maly", "zaliczki": "kwartalna", "potwierdzenie": _FRAZA_ZAW,
         },
     )
 
