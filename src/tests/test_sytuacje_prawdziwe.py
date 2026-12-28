@@ -236,7 +236,8 @@ def test_wyrejestrowanie_15_11_zachowuje_b01_za_listopad(jdg_goly):
     faktura = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2", data="2026-11-05", pozycje=(("23", "10000.00", "2300.00"),))
     rv.zasilanie_sprzedaz(conn, faktura)
 
-    wynik = silnik.wykryj(cfg, conn, dzisiaj=DZIS)
+    # Termin JPK za listopad to 25.12.2026, przesunięty na dzień roboczy (28.12). Dzień po nim, żeby zaległość była.
+    wynik = silnik.wykryj(cfg, conn, dzisiaj=date(2027, 1, 5))
 
     klucze = [w.klucz for w in wynik.wiersze] + [i.klucz for w in wynik.wiersze for i in w.inne]
     assert "JPK_V7M:2026-11" in klucze
@@ -454,20 +455,13 @@ def test_brak_zapisu_na_prawdziwych_zaleglosciach(jdg):
     assert conn.total_changes == przed
 
 
-def test_spolka_cywilna_z_kartoteka_dostaje_b01(tmp_path):
-    """Uwaga 15: spółka cywilna z kartoteką VAT (status z kartoteki spółki, nie z profilu JDG) dostaje B01."""
-    cfg, conn = _zaloz(tmp_path, "cywilna", "sp_cywilna")
+def test_spolka_cywilna_z_profilem_dostaje_b01(tmp_path):
+    """Uwaga 15: spółka cywilna prowadzi KPiR, więc jej status VAT idzie z profilu (kartoteka spółki już tu nie wchodzi).
+    Czynny profil od października daje B01 za październik."""
+    cfg, conn = _zaloz(tmp_path, "cywilna", "sp_cywilna", start=START_JDG)
     try:
-        uslugi_vat_spolki.ustal(
-            cfg,
-            conn,
-            kontekst=kontekst_testowy("sytuacje: kartoteka spółki cywilnej"),
-            obowiazuje_od=date(2026, 1, 1),
-            status_vat="czynny",
-            podstawa="zgłoszenie VAT-R",
-            czestotliwosc_jpk="miesieczna",
-            metoda_kasowa=False,
-        )
+        zapisz_nadwyzke_otwarcia(conn, "2026-10", Decimal("0"))
+        oznacz_profil_vat(conn, status_vat="czynny", czestotliwosc_jpk="miesieczna", obowiazuje_od=START_JDG)
         _faktura_vat_pazdziernik(conn)
 
         wynik = silnik.wykryj(cfg, conn, dzisiaj=DZIS)

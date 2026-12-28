@@ -50,8 +50,6 @@ class Stan:
         self.conn = conn
         self.dzisiaj = dzisiaj
         self._skrzynka_podana = skrzynka
-        self._formy: dict[date, str | None] = {}
-        self._vat: dict[date, str] = {}
 
     @cached_property
     def zaleglosci(self) -> uslugi_zaleglosci.Zaleglosci:
@@ -88,16 +86,26 @@ class Stan:
             return self._skrzynka_podana
         return uslugi_skrzynka.skrzynka_pracy(self.cfg, self.conn, dzisiaj=self.dzisiaj)
 
+    @cached_property
+    def profile(self) -> tuple[podatki_profil.ProfilPodatkowy, ...]:
+        """Wszystkie profile jednym odczytem. Forma i status każdego dnia rozstrzyga się w pamięci: zapytanie na dzień
+        dawałoby tyle zapytań, ile dni oceny, czyli rosłoby z liczbą miesięcy (uwaga 19)."""
+        return tuple(podatki_profil.lista(self.conn))
+
+    @cached_property
+    def okresy_vat(self) -> tuple[podatki_status_vat.OkresVat, ...] | None:
+        """Kartoteki statusu VAT (profil JDG i kartoteka spółki) jednym odczytem. `None`, gdy program odmawia ich
+        zestawienia, i wtedy każdy dzień to `nieustalony`."""
+        try:
+            return podatki_status_vat.okresy(self.conn)
+        except BladProgramuError:
+            return None
+
     def forma_na(self, dzien: date) -> str | None:
         """Forma podmiotu na `dzien`: `sp_cywilna` i `sp_zoo` z configu, JDG z profilu. Brak profilu to `None`."""
-        if dzien not in self._formy:
-            self._formy[dzien] = self._forma(dzien)
-        return self._formy[dzien]
-
-    def _forma(self, dzien: date) -> str | None:
         if self.cfg.forma_prawna in ("sp_cywilna", "sp_zoo"):
             return self.cfg.forma_prawna
-        profil = podatki_profil.na_dzien_albo_brak(self.conn, dzien)
+        profil = podatki_profil.na_dzien_z_listy(self.profile, dzien)
         if profil is None:
             return None
         if profil.forma_opodatkowania == "ryczalt":
@@ -109,15 +117,13 @@ class Stan:
     def vat_na(self, dzien: date) -> str:
         """Status VAT na `dzien` z kartoteki, która go obejmuje: profilu JDG albo kartoteki spółki.
 
-        Czyta `podatki.status_vat.na_dzien`, więc obie kartoteki są brane pod uwagę. Brak okresu obejmującego dzień
+        Rozstrzygnięcie jest w `podatki.status_vat.na_dzien_z_listy` (ta sama reguła co `na_dzien`), więc obie kartoteki są brane pod uwagę. Brak okresu obejmującego dzień
         albo odmowa programu to `nieustalony`. Status z konfiguracji nie wchodzi: to wartość domyślna."""
-        if dzien not in self._vat:
-            try:
-                okres = podatki_status_vat.na_dzien(self.conn, dzien)
-            except BladProgramuError:
-                okres = None
-            self._vat[dzien] = "nieustalony" if okres is None else okres.status_vat
-        return self._vat[dzien]
+        okresy = self.okresy_vat
+        if okresy is None:
+            return "nieustalony"
+        okres = podatki_status_vat.na_dzien_z_listy(okresy, dzien)
+        return "nieustalony" if okres is None else okres.status_vat
 
     def dzien_oceny(self, okres: str) -> date:
         """Dzień, na który ocenia się formę i VAT pozycji JPK za miesiąc `okres`: ostatni dzień tego miesiąca, w którym firma
