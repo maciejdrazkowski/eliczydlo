@@ -1575,6 +1575,28 @@ def _wyplata_zakupu(conn, faktura, data, kwota):
     conn.commit()
 
 
+def test_korekty_nabywcy_okresu_parsuje_kazdy_xml_zakupu_raz(conn, tmp_path, monkeypatch):
+    # Trzy faktury zakupu z XML: dwa odczyty zaległości nie parsują plików drugi raz, więc licznik `etree.fromstring`
+    # ma wynieść 3 (jedno parsowanie na plik), a nie 6. Pamięć odczytu czyści się przed testem.
+    oznacz_profil_vat(conn)
+    faktury_odtworz._platnosc_z_pliku_pamiec.cache_clear()
+    for _ in range(3):
+        _zakup_z_xml(conn, tmp_path, "")
+    liczba = {"n": 0}
+    oryginalny_fromstring = faktury_odtworz.etree.fromstring
+
+    def licznik(*args, **kwargs):
+        liczba["n"] += 1
+        return oryginalny_fromstring(*args, **kwargs)
+
+    monkeypatch.setattr(faktury_odtworz.etree, "fromstring", licznik)
+    korekty_vat.korekty_nabywcy_okresu(conn, "2027-04")
+    korekty_vat.korekty_nabywcy_okresu(conn, "2027-04")
+
+    assert liczba["n"] == 3
+    faktury_odtworz._platnosc_z_pliku_pamiec.cache_clear()
+
+
 def test_zakup_zaplata_gotowka_w_terminie_znosi_k46(conn, monkeypatch):
     oznacz_profil_vat(conn)
     # Zakup 1230 zł brutto, termin 10.01.2027, 90 dni do 10.04.2027, koniec miesiąca 30.04. Zapłata
