@@ -4,6 +4,7 @@
 {% block akcje %}<a class="przycisk" href="/faktury-sprzedaz?rok={{ rok }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-lewo"/></svg>Faktury sprzedaży {{ rok }}</a>{% endblock %}
 {% block tresc %}
 {% if baner_wznowienia %}<p class="komunikat komunikat-uwaga" role="status" id="baner-wznowienia">{{ baner_wznowienia }}</p>{% endif %}
+{% if odnosnik_wznowienia %}<p><a class="przycisk" href="{{ okres_w(odnosnik_wznowienia[0]) }}">{{ odnosnik_wznowienia[1] }}</a></p>{% endif %}
 {% if odepnij_od %}
 <form method="post" action="/faktury-sprzedaz/nowa/odepnij-zastepowana?okres={{ okres_naglowka }}" hx-post="/faktury-sprzedaz/nowa/odepnij-zastepowana?okres={{ okres_naglowka }}" hx-target="#odepnij-wynik" class="pole">
   <input type="hidden" name="csrf" value="{{ csrf }}">

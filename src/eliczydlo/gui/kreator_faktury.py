@@ -965,6 +965,16 @@ class KreatorFakturyDialog(QDialog):
 
     def _zdanie_wznowienia(self, szkic, *, wypelniono: bool) -> str:
         """Początek banera wznowienia. Gdy formularz nie niesie treści szkicu, baner tego nie udaje."""
+        if szkic.rok != self._rok_serii():
+            # Szkic z innego roku nie zmienia się w tym roku: nowa faktura dostaje nowy numer. Obiecanie zachowania
+            # numeru byłoby nieprawdą, więc baner mówi wprost, co się stanie.
+            tekst = (
+                f"WZNOWIENIE: przerwana faktura {szkic.numer} z roku {szkic.rok} zostaje nietknięta. "
+                "Wystawienie w tym roku nada nowy numer i nie zastąpi szkicu."
+            )
+            if szkic.data_wystawienia is not None:
+                tekst += " Przycisk „Wczytaj szkic” przenosi treść szkicu do formularza z datą jego roku."
+            return tekst
         poczatek = (
             f"WZNOWIENIE: istnieje przerwana faktura {szkic.numer} — poprzednia próba "
             "wystawienia nie została dokończona. Numer zostanie zachowany, gdy wystawisz "
@@ -983,6 +993,8 @@ class KreatorFakturyDialog(QDialog):
 
     def _tekst_wznowienia(self, szkic, *, zastepuje: bool, wypelniono: bool = True) -> str:
         """Baner wznowienia. Zdanie o zastępowanej fakturze tylko przy `zastepuje`: po odpięciu wskazania już nie ma."""
+        if szkic.rok != self._rok_serii():
+            return self._zdanie_wznowienia(szkic, wypelniono=False)
         return (
             self._zdanie_wznowienia(szkic, wypelniono=wypelniono)
             + (
@@ -1005,8 +1017,10 @@ class KreatorFakturyDialog(QDialog):
         """Przycisk „Wczytaj szkic”: treść szkicu z innego roku do formularza. Data szkicu wraca do jego roku, więc
         seria i numer się zgadzają."""
         szkic = self._szkic_do_wczytania
-        if szkic is None:
+        if szkic is None or szkic.data_wystawienia is None:
             return
+        # Data wraca do roku szkicu przed banerem, więc baner liczy się już w roku serii szkicu.
+        self._data_wystawienia.setDate(QDate.fromString(szkic.data_wystawienia, "yyyy-MM-dd"))
         self._rok_szkicu_zapytanie = szkic.rok
         self._pokaz_wznowienie(szkic, ustaw_formularz=True)
 
@@ -1035,7 +1049,7 @@ class KreatorFakturyDialog(QDialog):
         self._baner_bez_zastepowania = self._tekst_wznowienia(szkic, zastepuje=False, wypelniono=ustaw_formularz)
         self._banner_wznowienie.setText(self._tekst_wznowienia(szkic, zastepuje=True, wypelniono=ustaw_formularz))
         self._banner_wznowienie.setVisible(True)
-        self._przycisk_odepnij.setVisible(szkic.zastepuje_numer is not None)
+        self._przycisk_odepnij.setVisible(szkic.zastepuje_numer is not None and szkic.rok == self._rok_serii())
         # Bez wypełnienia formularza treść szkicu wczytuje przycisk. Szkic bez daty nie ma czego wczytać: jego seria
         # nie miałaby roku, z którym zgodzi się data formularza.
         self._szkic_do_wczytania = None if ustaw_formularz else szkic

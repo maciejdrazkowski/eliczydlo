@@ -1142,6 +1142,7 @@ def _ctx_kreatora(
     znaczniki: dict[str, Any] | None = None,
     baner_wznowienia: str = "",
     odepnij_od: str = "",
+    odnosnik_wznowienia: tuple[str, str] | None = None,
     blad: str = "",
 ) -> dict[str, Any]:
     # Jeden pusty wiersz na start; kolejne dokłada „Dodaj pozycję” (fragment z serwera).
@@ -1165,6 +1166,7 @@ def _ctx_kreatora(
         "kontrahenci": [{"nip": k.nip, "nazwa": k.nazwa or ""} for k in kontrahenci],
         "tor_ksiegi": dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg),
         "baner_wznowienia": baner_wznowienia,
+        "odnosnik_wznowienia": odnosnik_wznowienia,
         "odepnij_od": odepnij_od,
         "token_odepnij": operacje.nowy_token(),
         "blad": blad,
@@ -1242,6 +1244,16 @@ def kreator_formularz(request: Request) -> Response:
         pola = _pola_startowe(kon)
         wiersze: list[dict[str, str]] = []
         nip, baner, odepnij_od = "", "", ""
+        odnosnik: tuple[str, str] | None = None
+        if szkic is not None and szkic.rok != rok:
+            # Szkic z innego roku nie wypełnia formularza: jego data i seria należą do tamtego roku, a wystawienie
+            # tutaj nadałoby nowy numer obok przerwanej faktury. Odnośnik otwiera kreator na roku szkicu.
+            baner = (
+                f"WZNOWIENIE: przerwana faktura {szkic.numer} z roku {szkic.rok} zostaje nietknięta. "
+                "Wystawienie w tym roku nada nowy numer i nie zastąpi szkicu. Aby dokończyć szkic, otwórz go poniżej."
+            )
+            odnosnik = (f"/faktury-sprzedaz/nowa?rok={szkic.rok}", f"Dokończ szkic z {szkic.rok} roku")
+            szkic = None
         if szkic is not None:
             nip = szkic.nabywca_nip or ""
             pola["nabywca_nazwa"] = szkic.nabywca_nazwa or ""
@@ -1315,6 +1327,7 @@ def kreator_formularz(request: Request) -> Response:
             znaczniki={"tp": "nie", "gtu": (), "tryb": tryb},
             baner_wznowienia=baner,
             odepnij_od=odepnij_od,
+            odnosnik_wznowienia=odnosnik,
         )
     return strona_ekranu(request, kon, "faktury/kreator.html", kontekst)
 
