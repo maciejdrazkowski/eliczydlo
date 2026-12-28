@@ -2045,7 +2045,7 @@ def test_anuluj_podglad_nie_zapisuje_i_nie_rusza_przycisku_wyslij(
     f_zakup = _dodaj_fakture_zakupu(watek.conn, netto="1000.00", vat="230.00", data="2026-10-10")
     rv.zasilanie_zakup(watek.conn, f_zakup, prawo_do_odliczenia="pelne")
 
-    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
     qtbot.waitUntil(
         lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(),

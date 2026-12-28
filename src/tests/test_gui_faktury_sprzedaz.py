@@ -1256,7 +1256,7 @@ def test_zmiana_nip_kasuje_nazwe_i_adres_z_wykazu_i_sprawdzenie_nowego_wstawia_s
     """Nazwa i adres wstawione z wykazu dla poprzedniego NIP-u znikają po zmianie NIP-u, a sprawdzenie
     nowego NIP-u wstawia dane nowego kontrahenta."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     _wykaz_z_nazwa_wedlug_nip(monkeypatch)
 
     with _klient_zrywajacy_polaczenie() as klient:
@@ -1284,7 +1284,7 @@ def test_spozniona_odpowiedz_dla_starego_nip_niczego_nie_wstawia(
     """Odpowiedź wykazu dla NIP-u, który w polu został już zmieniony, nie wypełnia nazwy, adresu ani etykiety.
     Zmiana pola następuje, zanim wynik zostanie przetworzony w pętli zdarzeń."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     _wykaz_z_nazwa_wedlug_nip(monkeypatch)
 
     with _klient_zrywajacy_polaczenie() as klient:
@@ -1326,7 +1326,7 @@ def test_odpiecie_szkicu_nie_nadpisuje_nabywcy_wpisanego_w_formularzu(qtbot, wat
     )
     conn.commit()
 
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
         dialog = KreatorFakturyDialog(cfg, watek, stan, 2026)
         qtbot.addWidget(dialog)
@@ -1347,7 +1347,7 @@ def test_odpiecie_szkicu_nie_nadpisuje_nabywcy_wpisanego_w_formularzu(qtbot, wat
 def test_zmiana_nip_nie_rusza_nazwy_wpisanej_recznie(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
     """Czego nie robić: nazwa poprawiona ręcznie przetrwa zmianę NIP-u. Z wykazu znika tylko to, czego człowiek nie ruszył."""
     cfg, watek = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     _wykaz_z_nazwa_wedlug_nip(monkeypatch)
 
     with _klient_zrywajacy_polaczenie() as klient:
@@ -1378,7 +1378,7 @@ def _szkic_z_nabywca_w_formularzu(qtbot, watek_gotowy, pomost_zadan) -> KreatorF
         (_NABYWCA_NIP, szkic.id),
     )
     conn.commit()
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    stan = StanAplikacji(srodowisko_domyslne="test")
     with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
         dialog = KreatorFakturyDialog(cfg, watek, stan, 2026)
         qtbot.addWidget(dialog)
