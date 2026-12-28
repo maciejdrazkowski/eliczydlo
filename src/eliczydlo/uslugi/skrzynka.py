@@ -97,6 +97,7 @@ from eliczydlo.bank.dopasowanie import waluta_wyciagu
 from eliczydlo.bank.salda import RozjazdSalda
 from eliczydlo.bank.przelew_mpp import kwoty_pln_zakupu, obowiazek_mpp
 from eliczydlo.bledy import BankError, KonfiguracjaError, KpirError, KsiegiError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury.odtworz import ZakupXmlError
 from eliczydlo.core import odczyt
 from eliczydlo.core.config import Konfiguracja
@@ -3740,9 +3741,13 @@ def _procent(udzial: Decimal) -> str:
     return f"{formatuj_kwote(udzial * 100)} %"
 
 
-def _naprawa_braku_kwoty_pln(blad: BankError) -> str:
+def _naprawa_braku_kwoty_pln(
+    blad: BankError, *, conn: sqlite3.Connection | None = None, faktura_id: int | None = None
+) -> str:
     """Co uzupełnić, gdy nie wiadomo kwoty faktury w złotych. Przyczyna jest w `__cause__` błędu z `kwoty_pln_zakupu`:
-    nieczytelny albo brakujący XML naprawia się przywróceniem pliku, a brak kursu uzupełnieniem kursu. Tekst nie zgaduje."""
+    nieczytelny albo brakujący XML naprawia się przywróceniem pliku, a brak kursu uzupełnieniem kursu. Tekst nie zgaduje.
+    Przy korekcie bez faktury pierwotnej w programie `conn` i `faktura_id` (korekta) pozwalają podać numer KSeF oryginału
+    z XML i id korekty, czyli którą fakturę zaksięgować."""
     if isinstance(blad.__cause__, ZakupXmlError):
         return (
             "Przywróć plik XML tej faktury z własnej kopii katalogu faktur albo pobierz go z aplikacji KSeF po numerze KSeF; "
@@ -3753,8 +3758,21 @@ def _naprawa_braku_kwoty_pln(blad: BankError) -> str:
             return "Pobierz XML tej korekty z KSeF i zaksięguj ją ponownie; wtedy program policzy próg i sankcję w złotych."
         if blad.__cause__.kod == "ksiegi.korekta_waluta_inna_waluta":
             return "Korekta i jej faktura pierwotna mają różne waluty, więc program nie przeliczy korekty tą fakturą. Sprawdź, czy korekta wskazuje właściwą fakturę."
-        return "Pobierz z KSeF i zaksięguj fakturę pierwotną tej korekty; wtedy program policzy próg i sankcję w złotych."
+        return _zdanie_braku_oryginalu(conn, faktura_id)
     return "Uzupełnij kurs tej faktury; wtedy program policzy próg i sankcję w złotych."
+
+
+def _zdanie_braku_oryginalu(conn: sqlite3.Connection | None, faktura_id: int | None) -> str:
+    """Porada przy korekcie bez faktury pierwotnej: numer KSeF z XML korekty i id korekty, o ile je wiadomo."""
+    if conn is None or faktura_id is None:
+        return "Pobierz z KSeF i zaksięguj fakturę pierwotną tej korekty; wtedy program policzy próg i sankcję w złotych."
+    numery = faktury_odtworz.nr_ksef_korygowanych_zakupu(conn, faktura_id)
+    nr_ksef = next((n for n in numery if n is not None), None)
+    if nr_ksef is None:
+        return "Pobierz z KSeF i zaksięguj fakturę pierwotną tej korekty; wtedy program policzy próg i sankcję w złotych."
+    return (
+        f"Zaksięguj fakturę pierwotną {nr_ksef} (korekta id {faktura_id}); wtedy program policzy próg i sankcję w złotych."
+    )
 
 
 def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
@@ -3812,7 +3830,7 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
                     termin_tekst="",
                     zrodlo="Bank",
                     cel_nawigacji="Bank",
-                    naprawa=_naprawa_braku_kwoty_pln(blad),
+                    naprawa=_naprawa_braku_kwoty_pln(blad, conn=conn, faktura_id=wiersz["faktura_id"]),
                 )
             )
             continue
