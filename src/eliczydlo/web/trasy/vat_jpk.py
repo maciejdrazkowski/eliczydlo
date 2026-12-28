@@ -858,7 +858,7 @@ def korekty_dane_srodka_nabycia(
     usługa co CLI i okno."""
 
     def wykonaj(kon: KontekstEkranu) -> str:
-        polecenia.zapisz_dane_srodka_nabycia_vat(
+        zdanie_jpk = polecenia.zapisz_dane_srodka_nabycia_vat(
             kon.cfg,
             kon.conn,
             nabycie_id=nabycie,
@@ -867,7 +867,7 @@ def korekty_dane_srodka_nabycia(
             nieruchomosc_tekst=nieruchomosc,
             kontekst=kon.kontekst(f"strona: dane środka z nabycia, nabycie {nabycie}"),
         )
-        return "Dane środka z nabycia zapisane. Korekta z proporcji wejdzie do K_44 w pierwszym okresie roku po roku, za który się liczy."
+        return f"Dane środka z nabycia zapisane. Korekta z proporcji wejdzie do K_44 w pierwszym okresie roku po roku, za który się liczy. {zdanie_jpk}".rstrip()
 
     return uruchom(
         request,
@@ -895,7 +895,7 @@ def korekty_dane_srodka(
     faktura = _wskazanie_faktury(faktura_zakupu, "Numer faktury zakupu")
 
     def wykonaj(kon: KontekstEkranu) -> str:
-        polecenia.zapisz_dane_srodka_vat(
+        zdanie_jpk = polecenia.zapisz_dane_srodka_vat(
             kon.cfg,
             kon.conn,
             faktura_zakupu_id=faktura,
@@ -904,7 +904,7 @@ def korekty_dane_srodka(
             nieruchomosc_tekst=nieruchomosc,
             kontekst=kon.kontekst(f"strona: dane środka, faktura zakupu {faktura}"),
         )
-        return "Dane środka zapisane. Korekta z proporcji wejdzie do K_44 w pierwszym okresie roku po roku, za który się liczy."
+        return f"Dane środka zapisane. Korekta z proporcji wejdzie do K_44 w pierwszym okresie roku po roku, za który się liczy. {zdanie_jpk}".rstrip()
 
     return uruchom(
         request,
@@ -937,7 +937,7 @@ def korekty_zmiana(
     faktura = _wskazanie_faktury(faktura_zakupu, "Numer faktury zakupu")
 
     def wykonaj(kon: KontekstEkranu) -> str:
-        zmiana_id = polecenia.zmiana_przeznaczenia_vat(
+        zmiana_id, zdanie_jpk = polecenia.zmiana_przeznaczenia_vat(
             kon.cfg,
             kon.conn,
             faktura_zakupu_id=faktura,
@@ -962,7 +962,9 @@ def korekty_zmiana(
             # Zmiana jest już zapisana. Odmowa harmonogramu nie może zwolnić tokenu (`odmowa_zwalnia_token`),
             # bo poprawiony formularz zapisałby tę zmianę drugi raz, więc harmonogram idzie w komunikacie.
             zdania = (f"Harmonogramu nie da się policzyć: {blad}",)
-        return f"Zmiana przeznaczenia zapisana (id {zmiana_id}) od {data_zmiany.strip()}. " + " ".join(zdania)
+        return f"Zmiana przeznaczenia zapisana (id {zmiana_id}) od {data_zmiany.strip()}. " + " ".join(
+            zdanie for zdanie in (zdanie_jpk, *zdania) if zdanie
+        )
 
     # Wynik niesie harmonogram z kwotami, więc przeładowanie strony by go zgubiło: zostaje odsyłacz. Skrót danych
     # odróżnia kolejną zmianę z tego formularza od powtórki, a odmowa przed zapisem zwalnia token.
@@ -1024,13 +1026,13 @@ def korekty_ulga(
     faktura = _wskazanie_faktury(faktura_sprzedazy, "Numer faktury sprzedaży")
 
     def wykonaj(kon: KontekstEkranu) -> str:
-        okres = polecenia.zastosuj_ulge_zle_dlugi_vat(
+        okres, zdanie_jpk = polecenia.zastosuj_ulge_zle_dlugi_vat(
             kon.cfg,
             kon.conn,
             faktura_sprzedazy_id=faktura,
             kontekst=kon.kontekst(f"strona: ulga na złe długi, faktura sprzedaży {faktura}"),
         )
-        return f"Ulga zastosowana. Korekta podatku należnego wejdzie do JPK za {okres}."
+        return f"Ulga zastosowana. Korekta podatku należnego wejdzie do JPK za {okres}. {zdanie_jpk}".rstrip()
 
     return uruchom(
         request,

@@ -5521,11 +5521,11 @@ def zapisz_dane_srodka_vat(
     miesiac_oddania_tekst: str,
     nieruchomosc_tekst: str,
     kontekst: Kontekst,
-) -> None:
+) -> str:
     """Rok oddania, miesiąc i rodzaj środka tej faktury zakupu (art. 91 ust. 1-3 i ust. 7a). Okno, strona i CLI
     `korekty-vat dane-srodka` podają napisy z formularza i wołają tę funkcję. Rok i miesiąc są potrzebne, gdy
-    środka nie ma w ewidencji; rodzaj przy wartości powyżej 15 000 zł."""
-    uslugi_korekty_vat.zapisz_dane_srodka(
+    środka nie ma w ewidencji; rodzaj przy wartości powyżej 15 000 zł. Zwraca zdanie o korekcie JPK (pusty napis, gdy nie)."""
+    return uslugi_korekty_vat.zapisz_dane_srodka(
         conn,
         faktura_zakupu_id=uslugi_korekty_vat.wskaz_fakture(conn, "zakup", faktura_zakupu_id),
         rok_oddania=_rok_oddania_z_tekstu(rok_oddania_tekst),
@@ -5544,10 +5544,11 @@ def zapisz_dane_srodka_nabycia_vat(
     miesiac_oddania_tekst: str,
     nieruchomosc_tekst: str,
     kontekst: Kontekst,
-) -> None:
+) -> str:
     """Rok oddania, miesiąc i rodzaj środka z WNT albo importu towarów (art. 91 ust. 1-3). Okno, strona i CLI
-    `korekty-vat dane-srodka-nabycia` podają napisy z formularza i wołają tę funkcję, tak jak przy zakupie."""
-    uslugi_korekty_vat.zapisz_dane_srodka_nabycia(
+    `korekty-vat dane-srodka-nabycia` podają napisy z formularza i wołają tę funkcję, tak jak przy zakupie.
+    Zwraca zdanie o korekcie JPK (pusty napis, gdy nie)."""
+    return uslugi_korekty_vat.zapisz_dane_srodka_nabycia(
         conn,
         nabycie_id=_id_nabycia_z_wartosci(nabycie_id),
         rok_oddania=_rok_oddania_z_tekstu(rok_oddania_tekst),
@@ -5582,8 +5583,9 @@ def zmiana_przeznaczenia_vat(
     podstawa_pelnego_tekst: str = "",
     data_vat26_tekst: str = "",
     kontekst: Kontekst,
-) -> int:
-    """Zmiana prawa do odliczenia środka trwałego (art. 91 ust. 7a i 7b). Zwraca id wpisu zmiany.
+) -> tuple[int, str]:
+    """Zmiana prawa do odliczenia środka trwałego (art. 91 ust. 7a i 7b). Zwraca id wpisu zmiany i zdanie o korekcie
+    JPK (pusty napis, gdy nie).
     Data w formacie RRRR-MM-DD, proporcja jako procent (pusta przy `pelne` i `brak`). Rok oddania
     jest potrzebny tylko, gdy środka nie ma w ewidencji (pusty przy ewidencji). Miesiąc oddania (1-12)
     potrzebny jest przy wartości do 15 000 zł, a nieruchomość (`tak` albo `nie`) przy wyższej.
@@ -5659,9 +5661,10 @@ def zastosuj_ulge_zle_dlugi_vat(
     faktura_sprzedazy_id: int | str,
     kontekst: Kontekst,
     dzisiaj: date | None = None,
-) -> str:
+) -> tuple[str, str]:
     """Ulga na złe długi (art. 89a) dla faktury sprzedaży. Zwraca okres `RRRR-MM` JPK, w którym
-    korekta wejdzie. Ta sama usługa co CLI `korekty-vat ulga-zle-dlugi`, okno i strona."""
+    korekta wejdzie, i zdanie o korekcie, gdy ten JPK jest już złożony. Ta sama usługa co CLI
+    `korekty-vat ulga-zle-dlugi`, okno i strona."""
     return uslugi_korekty_vat.zastosuj_ulge_zle_dlugi(
         conn,
         faktura_sprzedazy_id=uslugi_korekty_vat.wskaz_fakture(conn, "sprzedaz", faktura_sprzedazy_id),

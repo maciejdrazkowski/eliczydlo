@@ -1120,7 +1120,7 @@ def zapisz_dane_srodka_nabycia(
     miesiac_oddania: int | None,
     nieruchomosc: bool | None,
     kontekst: Kontekst,
-) -> None:
+) -> str:
     """Zapisuje rok oddania, miesiąc i rodzaj środka z WNT albo importu towarów (art. 91 ust. 1 i 3). Nabycie nie ma
     ewidencji, więc rok i miesiąc podaje człowiek. Ta sama reguła co dla zakupu: brak roku to odmowa, a rodzaj i
     miesiąc według progu 15 000 zł (art. 91 ust. 2 i 7c). Zmiana zapisanych danych to poprawka, z śladem w dzienniku."""
@@ -1180,13 +1180,13 @@ def zapisz_dane_srodka_nabycia(
                 encja_id=nabycie_id,
                 dane_po=po,
             )
-            return
+            return _zdanie_o_srodku(conn, rok_oddania)
         if (zapisane["rok_oddania"], zapisane["miesiac_oddania"], zapisane["nieruchomosc"]) == (
             rok_oddania,
             miesiac_oddania,
             nieruchomosc_zapis,
         ):
-            return
+            return _zdanie_o_srodku(conn, rok_oddania)
         przed = {
             "nabycie_id": nabycie_id,
             "rok_oddania": zapisane["rok_oddania"],
@@ -1207,6 +1207,7 @@ def zapisz_dane_srodka_nabycia(
             dane_przed=przed,
             dane_po=po,
         )
+    return _zdanie_o_srodku(conn, rok_oddania)
 
 
 def zapisz_dane_srodka(
@@ -1217,7 +1218,7 @@ def zapisz_dane_srodka(
     miesiac_oddania: int | None,
     nieruchomosc: bool | None,
     kontekst: Kontekst,
-) -> None:
+) -> str:
     """Zapisuje rok oddania, miesiąc i rodzaj środka tej faktury: to, czego ewidencja nie niesie. Korekta z proporcji
     (K_44, art. 91 ust. 1 i 3) i zmiana przeznaczenia czytają te dane stąd. Rok i miesiąc z ewidencji nie są
     przepisywane do wiersza, bo bierze je ewidencja. Zmiana zapisanych danych to poprawka: przechodzi tylko przed
@@ -1311,13 +1312,13 @@ def zapisz_dane_srodka(
                 encja_id=faktura_zakupu_id,
                 dane_po=po,
             )
-            return
+            return _zdanie_o_srodku(conn, rok_skuteczny)
         if (zapisane["rok_oddania"], zapisane["miesiac_oddania"], zapisane["nieruchomosc"]) == (
             rok_zapis,
             miesiac_zapis,
             nieruchomosc_zapis,
         ):
-            return
+            return _zdanie_o_srodku(conn, rok_skuteczny)
         przed = {
             "faktura_zakupu_id": faktura_zakupu_id,
             "rok_oddania": rok_skuteczny if data_ewidencji is not None else zapisane["rok_oddania"],
@@ -1339,6 +1340,7 @@ def zapisz_dane_srodka(
             dane_przed=przed,
             dane_po=po,
         )
+    return _zdanie_o_srodku(conn, rok_skuteczny)
 
 
 def _lata_korekty(dane: DaneSrodkaKorekty) -> int:
@@ -1385,7 +1387,7 @@ def zmiana_przeznaczenia(
     podstawa_pelnego: str | None = None,
     data_zlozenia_vat26: date | None = None,
     kontekst: Kontekst,
-) -> int:
+) -> tuple[int, str]:
     """Zapisuje zmianę prawa do odliczenia środka trwałego. Wartość początkowa powyżej 15 000 zł
     to korekta wieloletnia (art. 91 ust. 7a): rok oddania i rodzaj środka są wymagane, a korekta idzie
     do K_44 w pierwszym okresie roku następnego, przez pozostałe lata okresu. Wartość do 15 000 zł
@@ -1393,14 +1395,15 @@ def zmiana_przeznaczenia(
     wyłączna (pełne albo brak). Rok i miesiąc biorą się z ewidencji, jeśli środek tam jest.
     Przy pojeździe na pełne z ewidencją przebiegu `data_zlozenia_vat26` to dzień złożenia aktualizacji VAT-26
     (art. 86a ust. 14); spóźnienie przesuwa skutek zmiany (ust. 13), patrz `_zapisz_zmiane_pojazdu`.
-    Zwraca id wiersza zmiany."""
+    Zwraca id wiersza zmiany i zdanie o korekcie JPK za okresy, które już poszły do urzędu (pusty napis, gdy nie)."""
     _waliduj_prawo(prawo_do_odliczenia, proporcja)
     with operacja(conn, kontekst), transakcja(conn):
         zakup = _zakup_z_rejestru(conn, faktura_zakupu_id)
         if _jest_pojazdem(conn, faktura_zakupu_id):
-            return _zapisz_zmiane_pojazdu(
+            zmiana_id = _zapisz_zmiane_pojazdu(
                 conn, zakup, data_zmiany, prawo_do_odliczenia, proporcja, podstawa_pelnego, data_zlozenia_vat26
             )
+            return zmiana_id, _zdanie_o_zmianie(conn, faktura_zakupu_id, data_zmiany)
         if podstawa_pelnego is not None:
             raise NieprawidloweDaneError(
                 "Podstawa pełnego odliczenia dotyczy pojazdu. Środek trwały jej nie wymaga.",
@@ -1569,7 +1572,8 @@ def zmiana_przeznaczenia(
                 str(proporcja) if proporcja is not None else None,
             ),
         )
-        return int(cur.lastrowid or 0)
+        zmiana_id = int(cur.lastrowid or 0)
+        return zmiana_id, _zdanie_o_zmianie(conn, faktura_zakupu_id, data_zmiany)
 
 
 def _czy_maly_srodek(conn: sqlite3.Connection, zakup: sqlite3.Row) -> bool:
@@ -2155,9 +2159,10 @@ def zastosuj_ulge_zle_dlugi(
     faktura_sprzedazy_id: int,
     dzisiaj: date,
     kontekst: Kontekst,
-) -> str:
+) -> tuple[str, str]:
     """Stosuje ulgę na złe długi do faktury sprzedaży i zwraca okres `RRRR-MM` JPK, w którym
-    korekta podatku należnego wejdzie ze znakiem minus (art. 89a ust. 1 i 3).
+    korekta podatku należnego wejdzie ze znakiem minus (art. 89a ust. 1 i 3), oraz zdanie o korekcie, gdy ten JPK
+    jest już złożony (pusty napis, gdy nie).
 
     Odmowa, gdy: nie upłynęło 90 dni od terminu płatności (ust. 1a); faktura jest zapłacona w całości (zapłaty
     z wyciągu i ręczne sumują się do brutto do dnia ulgi); nie ma terminu w dokumencie (program nie zgaduje kredytu);
@@ -2285,10 +2290,46 @@ def zastosuj_ulge_zle_dlugi(
                 "(sprzedaż 0 %, zwolniona albo bez VAT).",
                 kod="korekty.brak_podatku_naleznego",
             )
-        return okres
+        return okres, _zdanie_o_korekcie_jpk(conn, okres)
 
 
 # --- Wiersze korekt okresu dla ewidencji JPK ---
+
+
+_ZDANIE_KOREKTY_JPK = "Za {okres} JPK jest już złożony, więc trzeba złożyć korektę tego okresu."
+
+
+def _zdanie_o_korekcie_jpk(conn: sqlite3.Connection, okres: str) -> str:
+    """Zdanie dla okresu, za który JPK jest już złożony albo wysłany bez wyniku: taka zmiana idzie korektą JPK,
+    a nie zwykłą pozycją. Pusty napis, gdy okres jeszcze nie poszedł do urzędu."""
+    if rv.jpk_zlozony_od(conn, okres) or rv.wysylka_w_drodze_od(conn, okres):
+        return _ZDANIE_KOREKTY_JPK.format(okres=okres)
+    return ""
+
+
+def _zdanie_o_zmianie(conn: sqlite3.Connection, faktura_zakupu_id: int, data_zmiany: date) -> str:
+    """Zdania o korekcie JPK za okresy, w które wchodzi zmiana przeznaczenia. Gdy program jej nie liczy (odmowa bez
+    okresu), zapis zostaje, a zdanie sprawdza tylko miesiąc zmiany."""
+    try:
+        okresy = sorted(korekty_zmiany_przeznaczenia(conn, faktura_zakupu_id))
+    except NieprawidloweDaneError:
+        okresy = [_okres_dnia(data_zmiany)]
+    zdania = [_zdanie_o_korekcie_jpk(conn, okres) for okres in okresy]
+    return " ".join(zdanie for zdanie in zdania if zdanie)
+
+
+def _zdanie_o_srodku(conn: sqlite3.Connection, rok: int | None) -> str:
+    """Zdanie o korekcie JPK za pierwszy okres roku następującego po oddaniu (K_44 z proporcji, art. 91 ust. 3).
+    Bez roku nie ma okresu do wskazania. Bez metody JPK program nie wie, który to okres: wtedy pusty napis."""
+    if rok is None:
+        return ""
+    try:
+        okres = _pierwszy_okres_roku(conn, rok + 1)
+    except NieprawidloweDaneError as blad:
+        if blad.kod == "korekty.brak_metody_jpk":
+            return ""
+        raise
+    return _zdanie_o_korekcie_jpk(conn, okres)
 
 
 def _koniec_miesiaca(okres: str) -> date:

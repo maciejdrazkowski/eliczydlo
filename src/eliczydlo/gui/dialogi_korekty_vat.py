@@ -592,14 +592,18 @@ class PanelKorektVat(QGroupBox):
             self._wynik.setText(str(wynik))
         elif pole == _POL_DANE:
             self._wynik.setText(
-                "Dane środka zapisane. Korekta z proporcji wejdzie do K_44 w pierwszym okresie roku po roku, za który się liczy."
+                f"Dane środka zapisane. Korekta z proporcji wejdzie do K_44 w pierwszym okresie roku po roku, za który się liczy. {wynik}".rstrip()
             )
         elif pole == _POL_DANE_NABYCIE:
             self._wynik.setText(
-                "Dane środka z nabycia zapisane. Korekta z proporcji wejdzie do K_44 w pierwszym okresie roku po roku, za który się liczy."
+                f"Dane środka z nabycia zapisane. Korekta z proporcji wejdzie do K_44 w pierwszym okresie roku po roku, za który się liczy. {wynik}".rstrip()
             )
         elif pole == _POL_ZMIANA:
-            self._wynik.setText(f"Zmiana przeznaczenia zapisana (id {wynik}). Korekta idzie do K_44 w JPK.")
+            assert isinstance(wynik, tuple)
+            zmiana_id, zdanie_jpk = wynik
+            self._wynik.setText(
+                f"Zmiana przeznaczenia zapisana (id {zmiana_id}). Korekta idzie do K_44 w JPK. {zdanie_jpk}".rstrip()
+            )
         elif pole == _POL_ODDANIE:
             self._wynik.setText("Oddanie korekty wyrównane do ewidencji. Zapisz teraz środek, jeśli jeszcze nie jest w ewidencji.")
         elif pole in (_POL_PROPORCJA, _POL_HARMONOGRAM, _POL_ZRODLO_LISTA, _POL_MK_LISTA):
@@ -613,7 +617,11 @@ class PanelKorektVat(QGroupBox):
                 or ZDANIE_BRAKU_TERMINOW_VAT26
             )
         else:
-            self._wynik.setText(f"Ulga zastosowana. Korekta podatku należnego wejdzie do JPK za {wynik}.")
+            assert isinstance(wynik, tuple)
+            okres, zdanie_jpk = wynik
+            self._wynik.setText(
+                f"Ulga zastosowana. Korekta podatku należnego wejdzie do JPK za {okres}. {zdanie_jpk}".rstrip()
+            )
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         pole = self._pole(id_polecenia)

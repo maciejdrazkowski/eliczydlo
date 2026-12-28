@@ -3061,7 +3061,7 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
             )
             print(zdanie)
         elif polecenie == "zmiana-przeznaczenia":
-            zmiana_id = polecenia.zmiana_przeznaczenia_vat(
+            zmiana_id, zdanie_jpk = polecenia.zmiana_przeznaczenia_vat(
                 cfg,
                 conn,
                 faktura_zakupu_id=args.faktura_zakup,
@@ -3076,6 +3076,8 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
                 kontekst=_kontekst(cfg, "korekty-vat zmiana-przeznaczenia"),
             )
             print(f"Zmiana przeznaczenia zapisana (id {zmiana_id}) od {args.od}.")
+            if zdanie_jpk:
+                print(zdanie_jpk)
             for zdanie in polecenia.zdania_harmonogramu_vat(
                 cfg,
                 conn,
@@ -3094,7 +3096,7 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
             )
             print(f"Oddanie korekty faktury zakupu #{args.faktura_zakup} wyrównane.")
         elif polecenie == "dane-srodka":
-            polecenia.zapisz_dane_srodka_vat(
+            zdanie_jpk = polecenia.zapisz_dane_srodka_vat(
                 cfg,
                 conn,
                 faktura_zakupu_id=args.faktura_zakup,
@@ -3104,8 +3106,10 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
                 kontekst=_kontekst(cfg, "korekty-vat dane-srodka"),
             )
             print("Dane środka zapisane.")
+            if zdanie_jpk:
+                print(zdanie_jpk)
         elif polecenie == "dane-srodka-nabycia":
-            polecenia.zapisz_dane_srodka_nabycia_vat(
+            zdanie_jpk = polecenia.zapisz_dane_srodka_nabycia_vat(
                 cfg,
                 conn,
                 nabycie_id=args.nabycie,
@@ -3115,8 +3119,10 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
                 kontekst=_kontekst(cfg, "korekty-vat dane-srodka-nabycia"),
             )
             print("Dane środka z nabycia zapisane.")
+            if zdanie_jpk:
+                print(zdanie_jpk)
         elif polecenie == "ulga-zle-dlugi":
-            okres = polecenia.zastosuj_ulge_zle_dlugi_vat(
+            okres, zdanie_jpk = polecenia.zastosuj_ulge_zle_dlugi_vat(
                 cfg,
                 conn,
                 faktura_sprzedazy_id=args.faktura_sprzedaz,
@@ -3126,6 +3132,8 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
                 f"Ulga na złe długi zastosowana. Korekta podatku należnego (K_19/K_20 ze znakiem "
                 f"minus) wejdzie do JPK za {okres}."
             )
+            if zdanie_jpk:
+                print(zdanie_jpk)
         elif polecenie == "proporcja":
             for zdanie in polecenia.zdania_proporcji_vat(
                 cfg, conn, args.rok, kontekst=_kontekst(cfg, "korekty-vat proporcja")
