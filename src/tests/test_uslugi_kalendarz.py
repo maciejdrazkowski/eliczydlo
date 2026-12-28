@@ -51,6 +51,7 @@ from eliczydlo.uslugi import oss as uslugi_oss
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy, oznacz_podmiot
 from tests.test_jpk_v7m import _zapisz_config
+from tests.test_uslugi_skrzynka_spolka import _spolka_po_pierwszym_roku
 from tests.test_vat_ue import _zestaw_wrzesniowy
 
 SRC = Path(__file__).resolve().parents[1]
@@ -431,3 +432,23 @@ def test_opis_wyniku_ma_okres_liczbe_sciezke_i_skrot() -> None:
     assert "niczego nie wysyła" in opis
     assert not opis.endswith("\n")
     assert not opis.endswith("\n")
+
+
+@pytest.fixture
+def spolka_zalegla_2026(tmp_path: Path):
+    """Spółka z zamkniętym 2026 bez złożeń CIT-8 i sprawozdania: od 1.04.2027 oba terminy są zaległe."""
+    yield from _spolka_po_pierwszym_roku(tmp_path, "kalendarz-zalegla", "maly")
+
+
+def test_eksport_2027_bez_po_terminie_i_bez_dubli(spolka_zalegla_2026) -> None:
+    """Eksport za cały 2027 r. nie wpisuje pozycji „Po terminie” (kalendarz liczy zestaw z dnia próbki bez
+    zaległych), a każdy termin występuje raz. CIT-8 za 2026 z terminem 31.03.2027 wchodzi jako zwykły termin,
+    bo w tym dniu jeszcze nie minął.
+
+    To strażnik regresji: stary kod nie ma pozycji „Po terminie”, więc test przechodzi także na nim."""
+    podmiot = spolka_zalegla_2026
+    wynik = uslugi_kalendarz.terminy_w_okresie(podmiot.cfg, podmiot.conn, date(2027, 1, 1), date(2027, 12, 31))
+
+    assert not [t for t in wynik if t.opis.startswith("Po terminie")]
+    assert len({(t.data_ustawowa, t.opis) for t in wynik}) == len(wynik)
+    assert [t for t in wynik if t.data == date(2027, 3, 31) and t.opis.startswith("CIT-8 za okres obrotowy „2026”")]
