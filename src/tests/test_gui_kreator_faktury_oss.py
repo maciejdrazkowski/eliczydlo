@@ -147,10 +147,8 @@ def _szkic_2026(watek) -> numeracja.SzkicFaktury:
 
 def test_zmiana_daty_w_tym_samym_roku_nie_nadpisuje_wpisanych_wartosci(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
     """Szkic 2026 z datą 2026-08-20. Użytkownik zmienia datę wystawienia na 2026-08-25 i wpisuje inną cenę.
-    Odpowiedź wątku na szukanie szkicu (po zmianie daty) nie może ani cofnąć daty, ani nadpisać ceny.
-
-    Test celowo nie podmienia `_szukaj_szkicu`. Zmiana dnia w tym samym roku nie zleca szukania, więc nie ma
-    odpowiedzi, na którą trzeba czekać: test sprawdza, że zapytanie nie idzie, a wpisane wartości zostają."""
+    Zmiana dnia w tym samym roku nie zleca szukania szkicu: podsłuch wysyłki pokazuje, że żadne zapytanie o szkic
+    nie idzie, a wpisane wartości zostają."""
     cfg, watek = watek_gotowy
     _szkic_2026(watek)
     dialog = _kreator(qtbot, pomost_zadan, cfg, watek)
@@ -158,21 +156,33 @@ def test_zmiana_daty_w_tym_samym_roku_nie_nadpisuje_wpisanych_wartosci(qtbot, wa
     assert dialog._data_wystawienia.date() == QDate(2026, 8, 20)
     rok_zapytania = dialog._rok_szkicu_zapytanie
 
+    wyslane: list[object] = []
+    oryginalne_wyslij = dialog._kontekst.wyslij
+
+    def podsluchuj(watek_, id_polecenia, *args, **kwargs):
+        wyslane.append(id_polecenia)
+        return oryginalne_wyslij(watek_, id_polecenia, *args, **kwargs)
+
+    monkeypatch.setattr(dialog._kontekst, "wyslij", podsluchuj)
     dialog._data_wystawienia.setDate(QDate(2026, 8, 25))
+    dialog._data_wystawienia.userDateChanged.emit(QDate(2026, 8, 25))
     dialog._tabela_pozycji.item(0, kreator_modul._INDEKS_CENA).setText("250,00")
     qtbot.wait(50)
 
+    assert kreator_modul._POL_SZKIC not in wyslane
     assert dialog._rok_szkicu_zapytanie == rok_zapytania == 2026
     assert dialog._data_wystawienia.date() == QDate(2026, 8, 25)
     assert dialog._tabela_pozycji.item(0, kreator_modul._INDEKS_CENA).text() == "250,00"
     assert dialog._banner_wznowienie.isVisible()
 
 
-def test_przejscie_na_rok_bez_szkicu_chowa_baner_i_zeruje_numer(qtbot, watek_gotowy, pomost_zadan):
-    """Szkic w 2026, potem data w 2027 bez szkicu: baner znika, numer wznawiany się zeruje,
-    a wpisana data zostaje."""
+def test_przejscie_na_rok_bez_szkicu_pokazuje_szkic_poprzedniego_roku_bez_wypelniania(
+    qtbot, watek_gotowy, pomost_zadan
+):
+    """Szkic w 2026, potem data w 2027 bez szkicu 2027: baner pokazuje szkic 2026 jako przerwaną fakturę, ale
+    formularz nie dostaje jego treści, a baner tego nie udaje. Wpisana data zostaje."""
     cfg, watek = watek_gotowy
-    _szkic_2026(watek)
+    numer_2026 = _szkic_2026(watek).numer
     dialog = _kreator(qtbot, pomost_zadan, cfg, watek)
     dialog.show()  # `isVisible` odzwierciedla łańcuch widoczności tylko dla pokazanego okna
     assert dialog._banner_wznowienie.isVisible()
@@ -183,9 +193,31 @@ def test_przejscie_na_rok_bez_szkicu_chowa_baner_i_zeruje_numer(qtbot, watek_got
         dialog._data_wystawienia.setDate(QDate(2027, 1, 5))
         dialog._data_wystawienia.userDateChanged.emit(QDate(2027, 1, 5))
 
-    assert not dialog._banner_wznowienie.isVisible()
-    assert dialog._numer_wznawiany is None
+    assert dialog._banner_wznowienie.isVisible()
+    assert numer_2026 in dialog._banner_wznowienie.text()
+    assert "Formularz nie zawiera treści tego szkicu" in dialog._banner_wznowienie.text()
+    assert dialog._przycisk_wczytaj_szkic.isVisibleTo(dialog)
     assert dialog._data_wystawienia.date() == QDate(2027, 1, 5)
+
+
+def test_wczytaj_szkic_z_poprzedniego_roku_przenosi_tresc_i_date(qtbot, watek_gotowy, pomost_zadan):
+    """Po zmianie roku na 2027 szkic 2026 wczytany przyciskiem wraca do swojej daty 2026-08-20, więc seria
+    zgadza się z numerem, a baner mówi już, że formularz niesie treść szkicu."""
+    cfg, watek = watek_gotowy
+    szkic = _szkic_2026(watek)
+    dialog = _kreator(qtbot, pomost_zadan, cfg, watek)
+    dialog.show()
+    with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
+        dialog._data_wystawienia.setDate(QDate(2027, 1, 5))
+        dialog._data_wystawienia.userDateChanged.emit(QDate(2027, 1, 5))
+
+    dialog._przycisk_wczytaj_szkic.click()
+
+    assert dialog._data_wystawienia.date() == QDate(2026, 8, 20)
+    assert dialog._rok_serii() == 2026
+    assert szkic.numer in dialog._banner_wznowienie.text()
+    assert "Dane poniżej wypełniono treścią przerwanego szkicu" in dialog._banner_wznowienie.text()
+    assert not dialog._przycisk_wczytaj_szkic.isVisibleTo(dialog)
 
 
 def test_odpowiedz_szkicu_za_inny_rok_nie_pokazuje_banera(qtbot, watek_gotowy, pomost_zadan):
