@@ -401,10 +401,12 @@ def test_zapisz_profil_kod_w_wykazie_nazwa_niezgodna_ma_ostrzezenie(tmp_path, co
         adres_urzedu="ul. Testowa 1",
     )
 
-    assert len(wynik.ostrzezenia) == 1
+    # Dwa ostrzeżenia: nazwa urzędu niezgodna z wykazem (pierwsze) i luka przed profilem od 1.01.2026.
+    assert len(wynik.ostrzezenia) == 2
     assert "1435" in wynik.ostrzezenia[0]
     assert "PIERWSZY URZĄD SKARBOWY WARSZAWA-ŚRÓDMIEŚCIE" in wynik.ostrzezenia[0]
     assert "US w Bolesławcu" in wynik.ostrzezenia[0]
+    assert "2026-09-01" in wynik.ostrzezenia[1]
 
 
 def test_zapisz_profil_kod_w_wykazie_nazwa_zgodna_bez_wzgledu_na_wielkosc_liter_brak_ostrzezenia(
@@ -425,7 +427,10 @@ def test_zapisz_profil_kod_w_wykazie_nazwa_zgodna_bez_wzgledu_na_wielkosc_liter_
         adres_urzedu="ul. Testowa 1",
     )
 
-    assert wynik.ostrzezenia == ()
+    # Start 1.01.2026, pierwszy profil od 1.09.2026: sierpień i wcześniej bez profilu. Nazwa urzędu zgodna z wykazem,
+    # więc jedynym ostrzeżeniem jest luka, a nie niezgodność nazwy.
+    assert len(wynik.ostrzezenia) == 1
+    assert "2026-09-01" in wynik.ostrzezenia[0] and "2026-01-01" in wynik.ostrzezenia[0]
 
 
 def test_zapisz_profil_kod_spoza_wykazu_brak_ostrzezenia_bo_nie_bylo_czego_sprawdzic(
@@ -449,7 +454,9 @@ def test_zapisz_profil_kod_spoza_wykazu_brak_ostrzezenia_bo_nie_bylo_czego_spraw
         adres_urzedu="ul. Testowa 1",
     )
 
-    assert wynik.ostrzezenia == ()
+    # Kod spoza wykazu nie daje ostrzeżenia o nazwie. Jedynym ostrzeżeniem jest luka przed pierwszym profilem.
+    assert len(wynik.ostrzezenia) == 1
+    assert "2026-09-01" in wynik.ostrzezenia[0]
 
 
 def test_zaplanuj_zmiane_profilu_kod_w_wykazie_nazwa_niezgodna_ma_ostrzezenie(tmp_path, conn, kontekst):
@@ -727,7 +734,7 @@ def test_zmiana_skladki_recznej_za_rozliczony_miesiac_zapisuje_korekte_w_dzienni
 
 
 def test_popraw_osobe_nazwisko_w_dziennik_przed_i_po_pesel_bez_zmian(tmp_path, conn, kontekst):
-    """Y14-17 test 1: zmiana nazwiska Testowy na Nowak. PESEL 90010100016 (fikcyjny) zostaje; dziennik ma stare
+    """Test zmiany nazwiska: zmiana nazwiska Testowy na Nowak. PESEL 90010100016 (fikcyjny) zostaje; dziennik ma stare
     nazwisko w `dane_przed` i nowe w `dane_po` (operacja `ubezpieczony_poprawiony`). Rachunek: jeden wiersz
     dziennika, odczyt z bazy zwraca `Nowak` i ten sam PESEL."""
     cfg = _cfg(tmp_path)
@@ -821,3 +828,26 @@ def test_dziennik_poprawki_podstawy_z_etatu_ma_osobe_i_kwoty_przed_i_po(tmp_path
     assert json.loads(przed)["kwota"] == "4806.00"
     assert json.loads(po)["ubezpieczony_id"] == osoba
     assert json.loads(po)["kwota"] == "5000.00"
+
+
+def test_usluga_profil_od_startu_dopisany_przed_pozniejszym_dostaje_koniec(tmp_path, conn, kontekst):
+    """Start 1.01.2026 z konfiguracji. Profil liniowy od 1.09.2026, potem profil liniowy od startu. Usługa zapisu zamyka
+    nowy profil 31.08.2026 zamiast odmawiać nakładania. Oba profile zostają w kartotece."""
+    cfg = _cfg(tmp_path)
+    argumenty = dict(
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Pierwszy Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Testowa 1",
+    )
+    uslugi_podatki.zapisz_profil_podatkowy(cfg, conn, kontekst=kontekst, obowiazuje_od_tekst="2026-09-01", **argumenty)
+    uslugi_podatki.zapisz_profil_podatkowy(cfg, conn, kontekst=kontekst, obowiazuje_od_tekst="2026-01-01", **argumenty)
+    conn.commit()
+
+    profile = sorted(podatki_profil.lista(conn), key=lambda p: p.obowiazuje_od)
+    assert [(p.obowiazuje_od, p.obowiazuje_do) for p in profile] == [
+        (date(2026, 1, 1), date(2026, 8, 31)),
+        (date(2026, 9, 1), None),
+    ]

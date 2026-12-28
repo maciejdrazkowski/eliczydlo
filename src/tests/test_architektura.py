@@ -1780,6 +1780,12 @@ _R8_JAWNIE_WSPOLNE: dict[str, Callable[[Konfiguracja, sqlite3.Connection], objec
     ),
     # Wiersz wpłaty dla obu form (składki płatnika, zaliczki): bez bramy, jak `zapisz_wplate`.
     "zapisz_wiersz_wplaty": lambda cfg, conn: _r8_zapisz_wiersz_wplaty(conn),
+    # Ostrzeżenie o powtórzonej wpłacie czyta tylko ewidencję wpłat (rodzaj, okres, kwota) i niczego nie odmawia.
+    # Nie przyjmuje konfiguracji ani formy, więc przepuszcza obie formy: spółkę (składki płatnika z dekretem)
+    # i JDG (składki płatnika w kol. 15). Wołają je zapis wpłaty i zatwierdzenie składek płatnika.
+    "ostrzezenie_powtorki_wplaty": lambda cfg, conn: uslugi_podatki.ostrzezenie_powtorki_wplaty(
+        conn, id_wplaty=0, rodzaj="zaliczka_cit", okres=_R8_OKRES, kwota=Decimal("1000.00")
+    ),
     "ustal_okres_wplaty_cit": lambda cfg, conn: _r8_ustal_okres_wplaty(cfg, conn),
     "usun_wplate": lambda cfg, conn: uslugi_podatki.usun_wplate(
         cfg,
@@ -2059,8 +2065,8 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 53 and len(_R8_JAWNIE_WSPOLNE) == 23, (
-        "Zestawienie wylicza 53 funkcje pod bramą i 23 jawnie wspólne; "
+    assert len(_R8_POD_BRAMA) == 53 and len(_R8_JAWNIE_WSPOLNE) == 24, (
+        "Zestawienie wylicza 53 funkcje pod bramą i 24 jawnie wspólne; "
         "usunięcie okresu ubezpieczenia `usun_okres_ubezpieczenia` jest pod bramą, bo jego CLI jest w bramie KPiR; "
         "poprawka osoby `popraw_osobe_ubezpieczenia` oraz poprawka i usunięcie podstawy z etatu "
         "(`popraw_podstawe_etatu`, `usun_podstawe_etatu`) są wspólne jak zapis podstawy, bo ich CLI jest poza bramą; "

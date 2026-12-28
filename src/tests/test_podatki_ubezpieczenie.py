@@ -588,7 +588,7 @@ def test_dezaktywacja_odmawia_przy_miesiacu_rozliczonym(conn, monkeypatch):
 
 
 def test_dezaktywacja_przy_otwartym_etacie_wskazuje_zamkniecie_okna_nie_okresu(conn):
-    """Uwaga 9: okres zamknięty 30.06.2026, a okno podstawy z etatu bez końca. Komunikat nie każe zamykać okresu
+    """Okres zamknięty 30.06.2026, a okno podstawy z etatu bez końca. Komunikat nie każe zamykać okresu
     (`okres-zamknij` zamyka tylko okres), tylko podaje polecenie, które zamyka okno etatu."""
     _wlasciciel_z_okresem(conn, od=date(2026, 1, 1), do=date(2026, 6, 30))
     uid = conn.execute("SELECT id FROM ubezpieczony").fetchone()[0]
@@ -756,7 +756,7 @@ def test_dezaktywacja_odmawia_przy_trwajacym_okresie_wspolnika(conn):
 
 
 def test_dezaktywacja_pracownika_z_trwajaca_umowa_placowa_odmawia(conn, tmp_path):
-    """Uwaga 3: listy płac i DRA liczą pracownika z trwającą umówą (`place/` nie czyta `aktywny`), więc
+    """Listy płac i DRA liczą pracownika z trwającą umówą (`place/` nie czyta `aktywny`), więc
     dezaktywacja odmawia i wskazuje zakończenie umowy. Umowę zakłada ten sam zasiew co w test_zus_kedu_platnika."""
     from tests.conftest import kontekst_testowy, oznacz_podmiot
     from tests.test_zus_kedu_platnika import PESEL_PRACOWNIK, _cfg, _umowa
@@ -772,7 +772,7 @@ def test_dezaktywacja_pracownika_z_trwajaca_umowa_placowa_odmawia(conn, tmp_path
 
 
 def test_dezaktywacja_pracownika_z_umowa_z_data_konca_mowi_do_kiedy_trwa(conn, tmp_path):
-    """Uwaga 4: umowa z datą końca nie zamyka się już poleceniem `place umowa zakoncz`, bo ono odmawia umowy z końcem.
+    """Umowa z datą końca nie zamyka się już poleceniem `place umowa zakoncz`, bo ono odmawia umowy z końcem.
     Komunikat podaje więc dzień, do którego umowa trwa, i nie każe jej zamykać. Umowa do 2027-06-30 trwa dziś."""
     from tests.conftest import kontekst_testowy, oznacz_podmiot
     from tests.test_zus_kedu_platnika import PESEL_PRACOWNIK, _cfg, _umowa
@@ -1733,7 +1733,7 @@ def test_zdublowany_pesel_nieaktywnej_osoby_wskazuje_przywrocenie_i_poprawe_nazw
 
 
 def test_popraw_nazwisko_zmienia_dane_pit11_a_przed_zwraca_stare(tmp_path, conn):
-    """Y14-17 test 1: osoba Jan Kowalski (PESEL 12345678903, fikcyjny z helpera) poprawiona na Nowak. Odczyt danych
+    """Test zmiany nazwiska: osoba Jan Kowalski (PESEL 12345678903, fikcyjny z helpera) poprawiona na Nowak. Odczyt danych
     PIT-11 (`pit11.dane_osoby`) daje Nowak i ten sam PESEL. Stan sprzed zmiany, który usługa wpisuje do dziennika
     jako `dane_przed`, zwraca silnik: Kowalski. Rachunek: jeden wiersz, nazwisko zmienione, PESEL bez zmian."""
     uid = _osoba(conn)
@@ -1745,7 +1745,7 @@ def test_popraw_nazwisko_zmienia_dane_pit11_a_przed_zwraca_stare(tmp_path, conn)
 
 
 def test_usun_podstawe_etatu_przywraca_pelne_skladki_za_wrzesien(tmp_path, conn):
-    """Y07-30 test 2: właściciel od 2026-01 bez końca, zakres pełny, podstawa 5652,00 zł, etat 4806,00 zł od 2026-01.
+    """Test składek po usunięciu etatu: właściciel od 2026-01 bez końca, zakres pełny, podstawa 5652,00 zł, etat 4806,00 zł od 2026-01.
     Za 2026-09 etat od minimum i zakres z chorobowym odmawia („nie są obowiązkowe”). Po usunięciu okna za wrzesień
     liczą się pełne składki. Rachunek (podstawa 5652,00): emerytalna 19,52 % = 1103,27; rentowa 8 % = 452,16;
     chorobowa 2,45 % = 138,474 → 138,47; wypadkowa 1,67 % = 94,3884 → 94,39."""

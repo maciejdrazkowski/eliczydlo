@@ -1421,7 +1421,7 @@ def test_przycisk_zamknij_podstawe_etatu_zapisuje_po_potwierdzeniu_korekty(qtbot
 
 
 def test_odmowa_dezaktywacji_z_okna_zdejmuje_zaslone_i_zostawia_przyciski(qtbot, watek_okna, monkeypatch):
-    """Uwaga 7 (średnia): zlecenie „Dezaktywuj osobę” bez wpisu w krotce routera nie dochodzi do `_blad`, więc
+    """Zlecenie „Dezaktywuj osobę” bez wpisu w krotce routera nie dochodzi do `_blad`, więc
     zasłona „Wczytywanie danych…” zostaje, a przyciski wyłączone. Tu osoba ma okres bez końca, więc usługa
     odmawia. Po odmowie zasłona ma być zdjęta, przyciski włączone, a osoba nadal aktywna.
 
@@ -1448,7 +1448,7 @@ def test_odmowa_dezaktywacji_z_okna_zdejmuje_zaslone_i_zostawia_przyciski(qtbot,
 
 
 def test_przywrocenie_osoby_z_okna_wraca_do_aktywnych(qtbot, watek_okna):
-    """Uwaga 2: przycisk „Przywróć osobę…” przy nieaktywnej osobie idzie tą samą usługą co CLI i strona.
+    """Przycisk „Przywróć osobę…” przy nieaktywnej osobie idzie tą samą usługą co CLI i strona.
     Po przywróceniu wiersz w bazie ma `aktywny = 1`, a przycisk przywracania znika.
 
     MUTACJA: usuń `_POL_PRZYWROC_OSOBE` z krotki `router.zarejestruj` w `gui/screens/profile_ubezpieczeniowe.py`
@@ -1477,7 +1477,7 @@ def test_przywrocenie_osoby_z_okna_wraca_do_aktywnych(qtbot, watek_okna):
 
 
 def test_zaznaczenie_osoby_ustawia_jej_przyciski_i_zajetosc_je_wylacza(qtbot, watek_okna):
-    """Uwaga 1: sam wybór osoby ustawia trzy przyciski zależne od jej stanu. Aktywna: „Dezaktywuj osobę…” włączony,
+    """Sam wybór osoby ustawia trzy przyciski zależne od jej stanu. Aktywna: „Dezaktywuj osobę…” włączony,
     „Przywróć osobę…” wyłączony. Nieaktywna: odwrotnie. „Zamknij podstawę z etatu…” włączony przy każdej osobie.
     Zmiana zaznaczenia je przestawia, a w trakcie zajętości (zasłona „Wczytywanie danych…”) wszystkie trzy są wyłączone.
 
