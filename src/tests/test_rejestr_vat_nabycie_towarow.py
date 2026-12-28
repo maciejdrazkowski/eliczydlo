@@ -1293,6 +1293,32 @@ def test_wnt_srodek_z_pelnym_prawem_art90_daje_k44_z_proporcji_100_na_80(cfg_i_b
     assert [w.kwoty for w in zakup] == [{"k_44": Decimal("-920.00")}]
 
 
+def test_wnt_proporcja_art90_100_zapisuje_zrodlo_przez_usluge(cfg_i_baza):
+    # Droga publiczna WNT (`uslugi.towary_ue.zapisz_wnt`) z wyborem `proporcja-art90` bez obrotów: szacunek 100 % (art. 90 ust. 8)
+    # daje prawo pełne i źródło `szacunek_ust8`. Korekta roczna czyta źródło z wiersza, więc gubienie go w usłudze zostawiłoby
+    # wiersz bez podstawy. Asercja idzie na wiersz rejestru, a nie na wartości podane wprost do warstwy rejestru.
+    _cfg, conn = cfg_i_baza
+    wynik = uslugi_towary_ue.zapisz_wnt(
+        conn,
+        kontekst=kontekst_testowy(),
+        dowod="DE-SZAC/2026/1",
+        nazwa_dostawcy="Muster GmbH",
+        kraj_dostawcy="DE",
+        nr_vat_dostawcy="DE123456789",
+        data_dostawy="2026-09-10",
+        data_wystawienia="2026-09-10",
+        waluta="PLN",
+        kwota="100000",
+        stawka_vat="23",
+        odliczenie="proporcja-art90",
+        proporcja_szacunkowa="1",
+    )
+
+    assert conn.execute(
+        "SELECT prawo_do_odliczenia, podstawa_proporcji FROM rejestr_vat_nabycie_towarow WHERE id = ?", (wynik.id,)
+    ).fetchone() == ("pelne", "szacunek_ust8")
+
+
 def test_zmiana_prawa_z_art90_zapisuje_podstawe_w_dzienniku(cfg_i_baza):
     # WNT z pełnym prawem i źródłem art. 90, potem zmiana prawa bez proporcji. Zmiana kasuje `podstawa_proporcji`, więc
     # dziennik ma pokazać ją przed zmianą i po niej. Przed poprawką pole nie było w dzienniku wcale.
