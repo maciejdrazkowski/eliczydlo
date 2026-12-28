@@ -6612,10 +6612,14 @@ def _polecenie_podatki_lokalne_zapisz(args: argparse.Namespace) -> int:
 
 
 def _polecenie_podatki_lokalne_usun(args: argparse.Namespace) -> int:
-    """Usuwa wpis podatku lokalnego razem z ratami; stan przed usunięciem idzie do dziennika."""
+    """Usuwa wpis podatku lokalnego razem z ratami; stan przed usunięciem idzie do dziennika. Bez `--potwierdzam`
+    odmawia i nie rusza bazy."""
     from eliczydlo.bledy import BladProgramuError
     from eliczydlo.uslugi import podatki_lokalne as uslugi_podatki_lokalne
 
+    if not args.potwierdzam:
+        print("BŁĄD: usunięcie zdejmuje raty z terminów. Dodaj --potwierdzam, żeby je wykonać.")
+        return 1
     cfg, conn = _otworz_baze(args)
     try:
         uslugi_podatki_lokalne.usun(cfg, conn, args.id, kontekst=_kontekst(cfg, "podatki-lokalne usun"))
@@ -25502,6 +25506,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pl_stan.add_argument("--rok", type=int, required=True)
     pl_usun = podatki_lokalne_sub.add_parser("usun", help="usuń wpis razem z ratami; stan idzie do dziennika")
     pl_usun.add_argument("--id", type=int, required=True, help="numer wpisu z `podatki-lokalne stan`")
+    pl_usun.add_argument(
+        "--potwierdzam", action="store_true", help="wymagane: usunięcie zdejmuje raty z terminów"
+    )
 
     # --- czynności cywilnoprawne JDG i spółki cywilnej (PCC z zakupu i pożyczki, wpisuje człowiek) ---
     from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
