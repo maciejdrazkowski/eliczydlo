@@ -2085,18 +2085,25 @@ def _opis_dokonczenia(wynik: Any) -> str:
         czesci.append(f"dekret {wynik.dekret_id}")
     if wynik.rejestr_vat_id is not None:
         czesci.append(f"rejestr VAT id={wynik.rejestr_vat_id}")
-    tekst = "Dokończono księgowanie: " + (", ".join(czesci) if czesci else "nic nie wymagało dopisania") + "."
-    odmowa = getattr(wynik, "odmowa_kpir", None)
-    if odmowa:
-        tekst = f"NIE domknięto: KPiR odmówił. {odmowa} " + tekst
     # Pełny zapis po zatwierdzeniu: błąd eksportu albo PDF-u musi być widoczny, bo inaczej wygląda jak sukces.
+    uwagi = ""
     niedokonczone = getattr(wynik, "nie_dokonczono", None)
     if niedokonczone:
-        tekst += f" UWAGA — NIE wszystko dokończone: {niedokonczone}"
+        uwagi += f" UWAGA — NIE wszystko dokończone: {niedokonczone}"
     wizualizacja = getattr(wynik, "wizualizacja", None)
     if wizualizacja is not None and wizualizacja.powod_odmowy:
-        tekst += f" UWAGA — PDF NIE ZOSTAŁ ODŚWIEŻONY: {wizualizacja.powod_odmowy}"
-    return tekst
+        uwagi += f" UWAGA — PDF NIE ZOSTAŁ ODŚWIEŻONY: {wizualizacja.powod_odmowy}"
+    odmowa = getattr(wynik, "odmowa_kpir", None)
+    if odmowa and not czesci:
+        # Nic nie zapisano: odmowa zwalnia token (`operacje.jednorazowo`), więc poprawiona próba wykona się ponownie.
+        raise FakturyError(f"NIE domknięto: KPiR odmówił. {odmowa}{uwagi}", kod="faktury.kpir_odmowa")
+    if czesci:
+        tekst = "Zapisano: " + ", ".join(czesci) + "."
+    else:
+        tekst = "Dokončono księgowanie: nic nie wymagało dopisania."
+    if odmowa:
+        tekst = f"NIE domknięto: KPiR odmówił. {odmowa} " + tekst
+    return tekst + uwagi
 
 
 def _oznaczenia_dokonczenia(
