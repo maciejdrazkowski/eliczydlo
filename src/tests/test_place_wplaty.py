@@ -2243,9 +2243,10 @@ def test_nkup_dwoch_list_dra_ujmuje_kazdy_miesiac_osobno(spolka):
     żeby obie listy weszły do jednej DRA.
     Składki płatnika na listę, ręcznie: E 9,76 % = 585,60, R 6,5 % = 390,00, W 1,67 % = 100,20, FP+FS 2,45 % = 147,00,
     FGŚ 0,1 % = 6,00; razem 1228,80 zł. Składki pracownicy: E 9,76 % = 585,60, R 1,5 % = 90,00, chorobowe 2,45 % = 147,00;
-    razem 822,60 zł. Należne DRA na listę: 822,60 + 1228,80 = 2051,40 zł, za dwie listy 4102,80 zł.
+    razem 822,60 zł. Składka zdrowotna pracownicy 9 % z (6000,00 − 822,60) = 5177,40 × 9 % = 465,966 → 465,97 zł,
+    w DRA. Należne DRA na listę: 822,60 + 1228,80 + 465,97 = 2517,37 zł, za dwie listy 5034,74 zł.
     Nkup ujmuje się dzisiaj (16.02.2027, po terminie) jako dwie różnice po 1228,80 zł: z datą 30.11.2026 (koniec
-    miesiąca 2026-11) i z datą 31.12.2026 (koniec 2026-12). Pełna wpłata 4102,80 zł tego dnia domyka należne, więc
+    miesiąca 2026-11) i z datą 31.12.2026 (koniec 2026-12). Pełna wpłata 5034,74 zł tego dnia domyka należne, więc
     odwracają się oba nkup: dwa odwrócenia po 122880 gr w okresie 2027, z datą 16.02.2027.
     Przed poprawką jedna różnica 2457,60 zł z datą 31.12.2026 i jedno odwrócenie."""
     cfg, conn = spolka
@@ -2254,7 +2255,7 @@ def test_nkup_dwoch_list_dra_ujmuje_kazdy_miesiac_osobno(spolka):
     umowa_id = _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa")
     _lista_jednej_osoby(cfg, conn, umowa_id, miesiac="2026-11", wyplata="2027-01-05", numer="11/2026")
     _lista_jednej_osoby(cfg, conn, umowa_id, miesiac="2026-12", wyplata="2027-01-08", numer="12/2026")
-    assert uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, "2027-01", date(2027, 2, 16)) == Decimal("4102.80")
+    assert uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, "2027-01", date(2027, 2, 16)) == Decimal("5034.74")
 
     uslugi_place.ujmij_nkup_skladek_spolki(
         cfg, conn, kontekst=kontekst_testowy("nkup"), okres="2027-01", dzisiaj=date(2027, 2, 16)
@@ -2263,6 +2264,6 @@ def test_nkup_dwoch_list_dra_ujmuje_kazdy_miesiac_osobno(spolka):
         "SELECT data_ujecia, kwota_grosze FROM roznica_podatkowa WHERE rodzaj = 'nkup' ORDER BY data_ujecia"
     ).fetchall() == [("2026-11-30", 122880), ("2026-12-31", 122880)]
 
-    _zaplac_dra(cfg, conn, okres="2027-01", data_tekst="2027-02-16", kwota_tekst="4102,80")
+    _zaplac_dra(cfg, conn, okres="2027-01", data_tekst="2027-02-16", kwota_tekst="5034,74")
     okres_2027 = conn.execute("SELECT id FROM okres_obrotowy WHERE nazwa = '2027'").fetchone()[0]
     assert _odwrocenia_nkup(conn) == [(okres_2027, "2027-02-16", 122880), (okres_2027, "2027-02-16", 122880)]
