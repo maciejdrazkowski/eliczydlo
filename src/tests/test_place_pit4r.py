@@ -47,6 +47,8 @@ NS = "{http://crd.gov.pl/wzor/2023/11/07/12978/}"
 # Dzieci `OsobaFizyczna` (TIdentyfikatorOsobyFizycznej2) są w przestrzeni typów wspólnych.
 ETD = "{http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/DefinicjeTypy/}"
 XSD_DIR: Path = SCHEMATY_XSD_DOMYSLNE
+# Odpowiedź „wpłacono w terminie” za każdy miesiąc. Tam, gdzie test nie bada terminowości, odpowiedź zastępuje wpłaty PIT-4; miesiące bez podatku są ignorowane.
+TERMINOWO_WSZYSTKIE = ",".join(f"{miesiac:02d}:tak" for miesiac in range(1, 13))
 
 
 def _cfg(tmp_path, *, forma: str = "sp_zoo") -> Konfiguracja:
@@ -344,7 +346,9 @@ def test_odmowa_bez_kodu_urzedu_w_configu(tmp_path, conn, kontekst):
         dane_surowe={**cfg.dane_surowe, "jpk": {"kod_urzedu_skarbowego": ""}},
     )
     with pytest.raises(KonfiguracjaError, match="kod_urzedu_skarbowego"):
-        uslugi_place.zbuduj_pit4r(bez_kodu, conn, rok=2026, dzisiaj=date(2027, 1, 15))
+        uslugi_place.zbuduj_pit4r(
+            bez_kodu, conn, rok=2026, dzisiaj=date(2027, 1, 15), terminowosc=TERMINOWO_WSZYSTKIE
+        )
 
 
 # --- XSD: walidacja jest prawdziwa, nie tylko wywołana -----------------------
@@ -390,7 +394,9 @@ def test_wiersze_wymagaja_dwunastu_miesiecy():
 
 def test_odnotowanie_zapisuje_pit4r_z_sha256_pliku(tmp_path, conn, kontekst):
     cfg = _rok_2026(tmp_path, conn, kontekst, z_zleceniem=True)
-    xml, _wydruk = uslugi_place.zbuduj_pit4r(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15))
+    xml, _wydruk = uslugi_place.zbuduj_pit4r(
+        cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15), terminowosc=TERMINOWO_WSZYSTKIE
+    )
     plik = tmp_path / "PIT-4R-2026.xml"
     plik.write_bytes(xml)
     id_wpisu = uslugi_place.odnotuj_pit4r(
@@ -408,7 +414,9 @@ def test_odnotowanie_z_bajtow_liczy_sha256_z_tych_samych_bajtow(tmp_path, conn, 
     # Łącze: bajty z laptopa. Wykonawca zapisuje je w biezace/<rok>/pit4r/ i liczy SHA-256
     # z tych bajtów (nie od człowieka); nazwa pliku ma 12 znaków skrótu.
     cfg = _rok_2026(tmp_path, conn, kontekst, z_zleceniem=True)
-    xml, _wydruk = uslugi_place.zbuduj_pit4r(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15))
+    xml, _wydruk = uslugi_place.zbuduj_pit4r(
+        cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15), terminowosc=TERMINOWO_WSZYSTKIE
+    )
     id_wpisu = polecenia.odnotuj_pit4r_z_bajtow(
         cfg,
         conn,
@@ -496,9 +504,13 @@ def test_wiersz_12_to_wiersz_10_minus_wiersz_11_za_kazdy_miesiac():
 
 def test_po_zlozeniu_pit4r_ten_sam_plik_przechodzi_a_zmieniona_lista_odmawia(tmp_path, conn, kontekst):
     cfg = _rok_2026(tmp_path, conn, kontekst, z_zleceniem=False)
-    pierwszy = uslugi_place.zapisz_pit4r(cfg, conn, kontekst=kontekst, rok=2026, dzisiaj=date(2027, 1, 15))
+    pierwszy = uslugi_place.zapisz_pit4r(
+        cfg, conn, kontekst=kontekst, rok=2026, dzisiaj=date(2027, 1, 15), terminowosc=TERMINOWO_WSZYSTKIE
+    )
     uslugi_place.odnotuj_pit4r(conn, kontekst=kontekst, rok=2026, plik=pierwszy.sciezka, zlozono="2027-01-29 10:00")
-    powtorny = uslugi_place.zapisz_pit4r(cfg, conn, kontekst=kontekst, rok=2026, dzisiaj=date(2027, 1, 15))
+    powtorny = uslugi_place.zapisz_pit4r(
+        cfg, conn, kontekst=kontekst, rok=2026, dzisiaj=date(2027, 1, 15), terminowosc=TERMINOWO_WSZYSTKIE
+    )
     assert powtorny.sha256 == pierwszy.sha256
     # Nowa lista za wrzesień (wypłata 10.10.2026) dokłada zaliczkę do roku, więc zbudowany teraz plik ma inne kwoty.
     umowa_pracownika = conn.execute("SELECT MIN(id) FROM umowa_placowa").fetchone()[0]
@@ -507,79 +519,85 @@ def test_po_zlozeniu_pit4r_ten_sam_plik_przechodzi_a_zmieniona_lista_odmawia(tmp
         cfg, conn, kontekst=kontekst, lista_id=lista_ix, umowa_id=umowa_pracownika, brutto_tekst="6000,00"
     )
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_ix)
-    _xml, wydruk_nowy = uslugi_place.zbuduj_pit4r(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15))
+    _xml, wydruk_nowy = uslugi_place.zbuduj_pit4r(
+        cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15), terminowosc=TERMINOWO_WSZYSTKIE
+    )
     with pytest.raises(PodatkiError) as blad:
-        uslugi_place.zapisz_pit4r(cfg, conn, kontekst=kontekst, rok=2026, dzisiaj=date(2027, 1, 15))
+        uslugi_place.zapisz_pit4r(
+            cfg, conn, kontekst=kontekst, rok=2026, dzisiaj=date(2027, 1, 15), terminowosc=TERMINOWO_WSZYSTKIE
+        )
     assert blad.value.kod == "podatki.zeznanie_zlozone"
     assert wydruk_nowy in str(blad.value)
     assert sorted(p.name for p in (cfg.sciezka("biezace") / "2026" / "pit4r").glob("*.xml")) == [pierwszy.sciezka.name]
 
 
 def test_pit4r_nie_potraca_wynagrodzenia_za_miesiac_zaplaconego_po_terminie(tmp_path, conn, kontekst):
-    """Podatek za październik z listy to 291 zł. Wpłacono go 20.11.2026 w kwocie 290 zł, czyli w terminie, a wynagrodzenie
-    płatnika to 291 × 0,003 = 0,873 zł → 1 zł (art. 63 § 1 Ordynacji podatkowej). Podatek za listopad to też 291 zł;
-    termin to 20.12.2026, niedziela, więc 21.12.2026. Wpłacono go 05.01.2027 w całości, po terminie, więc wynagrodzenie
-    za listopad to 0 zł (art. 28 § 1 Ordynacji podatkowej). Przed poprawką program potrąca 1 zł także za listopad."""
+    """Listy: za październik (wypłata 10.11.2026) i za listopad (wypłata 10.12.2026), po 291 zł podatku każda.
+    PIT-4R wykazuje miesiąc wypłaty, więc podatek z wypłaty 10.11 to listopad (wpłata PIT-4 okres 2026-11, termin 20.12.2026,
+    niedziela, więc 21.12.2026). Wpłacono go 18.12.2026 w kwocie 290 zł, czyli w terminie: wynagrodzenie płatnika
+    291 × 0,003 = 0,873 zł → 1 zł (art. 63 § 1 Ordynacji podatkowej). Podatek z wypłaty 10.12 to grudzień (okres 2026-12,
+    termin 20.01.2027). Wpłacono go 05.02.2027 w całości, po terminie, więc wynagrodzenie za grudzień to 0 zł
+    (art. 28 § 1 Ordynacji podatkowej). Przed poprawką program potrąca 1 zł także za grudzień."""
     cfg = _rok_2026(tmp_path, conn, kontekst, z_zleceniem=False)
     podatki_wplaty.zapisz(
-        conn, rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT4, data_wplaty=date(2026, 11, 20), okres="2026-10",
+        conn, rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT4, data_wplaty=date(2026, 12, 18), okres="2026-11",
         kwota=Decimal("290"),
     )
     podatki_wplaty.zapisz(
-        conn, rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT4, data_wplaty=date(2027, 1, 5), okres="2026-11",
+        conn, rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT4, data_wplaty=date(2027, 2, 5), okres="2026-12",
         kwota=Decimal("291"),
     )
     xml, _wydruk = uslugi_place.zbuduj_pit4r(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15))
     pola = _pola(xml)
-    assert pola["P_143"] == "1"
-    assert pola["P_144"] == "0"
+    assert pola["P_144"] == "1"
+    assert pola["P_145"] == "0"
 
 
 def test_pit4r_odmawia_miesiaca_z_podatkiem_bez_wplaty_i_odpowiedzi(tmp_path, conn, kontekst):
-    """Listopad ma podatek 291 zł, a nie ma ani wpłaty PIT-4, ani odpowiedzi MM:tak/MM:nie. Program nie wie, czy wpłacono
-    w terminie, więc nie zbuduje PIT-4R. Październik wpłacono w terminie (290 zł), więc tylko listopad jest brakiem."""
+    """Podatek z wypłaty 10.12 (grudzień, 291 zł) nie ma ani wpłaty PIT-4, ani odpowiedzi MM:tak/MM:nie. Program nie wie,
+    czy wpłacono w terminie, więc nie zbuduje PIT-4R. Podatek z wypłaty 10.11 wpłacono w terminie (290 zł), więc tylko grudzień jest brakiem."""
     cfg = _rok_2026(tmp_path, conn, kontekst, z_zleceniem=False)
     podatki_wplaty.zapisz(
-        conn, rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT4, data_wplaty=date(2026, 11, 20), okres="2026-10",
+        conn, rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT4, data_wplaty=date(2026, 12, 18), okres="2026-11",
         kwota=Decimal("290"),
     )
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_place.zbuduj_pit4r(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15))
     assert blad.value.kod == "place.pit4r_terminowosc"
-    assert "Za miesiące 11 (2026 r.) nie ma zapisanej wpłaty PIT-4" in str(blad.value)
+    assert "Za miesiące 12 (2026 r.) nie ma zapisanej wpłaty PIT-4" in str(blad.value)
 
 
 def test_pit4r_odpowiedz_nie_zeruje_wynagrodzenia_bez_wplaty(tmp_path, conn, kontekst):
-    """Odpowiedź `11:nie` przy braku wpłaty za listopad daje wynagrodzenie 0 zł. Październik ma odpowiedź `10:tak` i wpłatę
-    290 zł w terminie, więc zostaje 1 zł (291 × 0,003 = 0,873 zł → 1 zł)."""
+    """Odpowiedź `12:nie` przy braku wpłaty za grudzień daje wynagrodzenie 0 zł. Listopad (wypłata 10.11) ma odpowiedź
+    `11:tak` i wpłatę 290 zł w terminie, więc zostaje 1 zł (291 × 0,003 = 0,873 zł → 1 zł)."""
     cfg = _rok_2026(tmp_path, conn, kontekst, z_zleceniem=False)
     podatki_wplaty.zapisz(
-        conn, rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT4, data_wplaty=date(2026, 11, 20), okres="2026-10",
+        conn, rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT4, data_wplaty=date(2026, 12, 18), okres="2026-11",
         kwota=Decimal("290"),
     )
     xml, _wydruk = uslugi_place.zbuduj_pit4r(
-        cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15), terminowosc="10:tak,11:nie"
+        cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15), terminowosc="11:tak,12:nie"
     )
     pola = _pola(xml)
-    assert pola["P_143"] == "1"
-    assert pola["P_144"] == "0"
+    assert pola["P_144"] == "1"
+    assert pola["P_145"] == "0"
 
 
 def test_pit4r_odpowiedz_sprzeczna_z_wplata_odmawia(tmp_path, conn, kontekst):
-    """Listopad wpłacono 05.01.2027, po terminie, więc zapisana wpłata mówi „nie”. Odpowiedź `11:tak` jest sprzeczna,
+    """Grudzień wpłacono 05.02.2027, po terminie, więc zapisana wpłata mówi „nie”. Odpowiedź `12:tak` jest sprzeczna,
     program nie wybiera między nimi i odmawia."""
     cfg = _rok_2026(tmp_path, conn, kontekst, z_zleceniem=False)
     podatki_wplaty.zapisz(
-        conn, rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT4, data_wplaty=date(2026, 11, 20), okres="2026-10",
+        conn, rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT4, data_wplaty=date(2026, 12, 18), okres="2026-11",
         kwota=Decimal("290"),
     )
     podatki_wplaty.zapisz(
-        conn, rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT4, data_wplaty=date(2027, 1, 5), okres="2026-11",
+        conn, rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT4, data_wplaty=date(2027, 2, 5), okres="2026-12",
         kwota=Decimal("291"),
     )
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_place.zbuduj_pit4r(
-            cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15), terminowosc="10:tak,11:tak"
+            cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15), terminowosc="11:tak,12:tak"
         )
     assert blad.value.kod == "place.pit4r_terminowosc"
-    assert "Odpowiedź dla miesiąca 11 mówi „tak”" in str(blad.value)
+    assert "Odpowiedź dla miesiąca 12 mówi „tak”" in str(blad.value)
