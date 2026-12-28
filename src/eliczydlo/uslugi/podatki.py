@@ -3675,7 +3675,15 @@ def popraw_okres_wspolnika(
         )
         for _rodzaj, sciezka in zgloszenia:
             po_zatwierdzeniu(conn, _oznacz_nieaktualny_po_zatwierdzeniu(sciezka))
-    return id_okresu, _uwagi_zmiany_okresu(cfg, conn, do_korekty)
+    return id_okresu, (*_uwagi_zdjetych_zgloszen(zgloszenia), *_uwagi_zmiany_okresu(cfg, conn, do_korekty))
+
+
+def _uwagi_zdjetych_zgloszen(zgloszenia: tuple[tuple[str, str], ...]) -> tuple[str, ...]:
+    """Zdanie o każdym zgłoszeniu zdjętym z bazy przy poprawce z flagą: rodzaj, plik po zmianie nazwy i co dalej."""
+    return tuple(
+        f"Zdjęto {rodzaj} za ten okres; plik {Path(sciezka).name}.nieaktualny. Przygotuj zgłoszenie ponownie."
+        for rodzaj, sciezka in zgloszenia
+    )
 
 
 def _oznacz_nieaktualny_po_zatwierdzeniu(sciezka: str) -> Callable[[], None]:
