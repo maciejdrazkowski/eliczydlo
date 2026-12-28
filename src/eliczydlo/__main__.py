@@ -16008,6 +16008,8 @@ def _polecenie_rr(args: argparse.Namespace) -> int:
                     f"Rozliczono korektę VAT RR {rozliczenie.numer} ({rozliczenie.rodzaj}, zmiana zwrotu "
                     f"{rozliczenie.zmiana_zwrotu} zł): {skutek}. Powód: {rozliczenie.powod}."
                 )
+                if rozliczenie.korekta_jpk is not None:
+                    print(rozliczenie.korekta_jpk)
                 return 0
             if args.rr_polecenie == "lista":
                 wiersze = adaptery.lista_faktur_rr(
