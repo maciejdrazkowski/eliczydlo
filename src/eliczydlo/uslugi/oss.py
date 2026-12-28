@@ -19,13 +19,14 @@ from decimal import Decimal, InvalidOperation
 
 from eliczydlo.bledy import NieprawidloweDaneError, OssError, VatJpkError
 from eliczydlo.core import dziennik, zegar
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.model import KRAJE_UE
 from eliczydlo.oss import sprzedaz
 from eliczydlo.oss.model import czy_numer_im, koniec_kwartalu, koniec_miesiaca, zaokr
-from eliczydlo.podatki import status_vat as podatki_status_vat
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi.wejscie import operacja
@@ -41,9 +42,10 @@ RODZAJ_ZLOZENIA_IOSS = "VIOSS-DO"
 OD_KIEDY_ZWOLNIENIE_WYLACZA_IOSS = date(2027, 1, 1)
 
 
-def _zwolnienie_art_113(conn: sqlite3.Connection, dzien: date) -> bool:
-    okres = podatki_status_vat.na_dzien(conn, dzien)
-    return okres is not None and okres.status_vat in ("zwolniony", "niezarejestrowany")
+def _zwolnienie_art_113(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date) -> bool:
+    """Status VAT na `dzien`: profil albo kartoteka spółki, a bez nich config. Nieustalony też odmawia,
+    bo program nie wie, czy podmiot nie jest zwolniony."""
+    return podatki_profil.status_vat_biezacy(cfg, conn, dzien) in ("zwolniony", "niezarejestrowany", "nieustalony")
 
 
 def zarejestruj(
@@ -658,6 +660,7 @@ def wydruk_deklaracji(dekl: sprzedaz.Deklaracja, nip: str, termin: date) -> str:
 
 
 def zarejestruj_ioss(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
@@ -689,7 +692,7 @@ def zarejestruj_ioss(
                 "Podatnik jest już zgłoszony do IOSS. Zmiana numeru IM nie wchodzi w tej wersji programu.",
                 kod="ioss.juz_zgloszony",
             )
-        if data_zgloszenia >= OD_KIEDY_ZWOLNIENIE_WYLACZA_IOSS and _zwolnienie_art_113(conn, data_zgloszenia):
+        if data_zgloszenia >= OD_KIEDY_ZWOLNIENIE_WYLACZA_IOSS and _zwolnienie_art_113(cfg, conn, data_zgloszenia):
             raise OssError(
                 "Od 1.01.2027 procedura importu IOSS nie przysługuje podatnikowi zwolnionemu z VAT z art. 113 ust. 1 "
                 "i 9 ustawy o VAT (art. 138b ust. 1a). Zapisany status VAT to w tym dniu „zwolniony” albo „niezarejestrowany” "
@@ -875,6 +878,7 @@ def _sprawdz_okres_zapisu(conn: sqlite3.Connection, rok: int, miesiac: int) -> N
 
 
 def zapisz_zestawienie_ioss(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
@@ -932,7 +936,7 @@ def zapisz_zestawienie_ioss(
         # Zwolnienie z początku albo z końca miesiąca odmawia wpisu: zmiana statusu w połowie miesiąca nie jest
         # tu obsługiwana, więc program nie zgaduje, którą część miesiąca dotyczy.
         if poczatek >= OD_KIEDY_ZWOLNIENIE_WYLACZA_IOSS and (
-            _zwolnienie_art_113(conn, poczatek) or _zwolnienie_art_113(conn, koniec_miesiaca(rok, miesiac))
+            _zwolnienie_art_113(cfg, conn, poczatek) or _zwolnienie_art_113(cfg, conn, koniec_miesiaca(rok, miesiac))
         ):
             raise OssError(
                 f"Za {miesiac:02d}.{rok} zapisany status VAT to „zwolniony” albo „niezarejestrowany”: od 1.01.2027 procedura importu IOSS nie "
