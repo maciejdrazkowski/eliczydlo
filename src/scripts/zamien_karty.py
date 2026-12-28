@@ -5,7 +5,7 @@
 Każdy kod czyta obowiązkową nakładkę scripts/karty_nakladki/<KOD>.toml, w której człowiek
 nadaje wyjściom fakty, pytania, liczenia i kroki. Cytaty z podstaw sprawdza w tekście aktu
 z ELI: cytat, którego nie ma, wstrzymuje tylko swoje wyjście. Karta, której zamiana albo
-kontrola się nie powiodła, nie zapisuje pliku; reszta partii idzie dalej. Na końcu indeks.json
+kontrola się nie powiodła, nie zapisuje pliku, a jej stary plik z wyniku znika; reszta partii idzie dalej. Na końcu indeks.json
 z wszystkich kart w katalogu wyjściowym. Kod wyjścia 1, gdy choć jedna karta nie przeszła.
 
 Skrypt pobiera ustawy z ELI, więc działa tylko u wykonawcy, nie w testach i nie w programie.
@@ -70,6 +70,14 @@ WSTRZYMANE = "Wstrzymane: nie potwierdziliśmy cytatu z {jednostka} w tekście a
 URZAD = re.compile(r"urz|organ|sąd|ZUS|kontrol|decyzj", re.IGNORECASE)
 #: Pozycja aktu w napisie nazwy: „DU 2026 poz. 1213”, „Dz.U. 2026 poz. 622”, „MP 2026 poz. 1”.
 POZYCJA = re.compile(r"(Dz\.\s*U\.|DU|MP)\s+(\d{4})\s+poz\.\s*(\d+)")
+# Dozwolone klucze tabel nakładki. Klucz spoza listy to błąd, a nie cicha dowolność.
+POLA_NAJPIERW = frozenset({"tekst", "do_kiedy", "ile", "tekst_bez_kwoty", "ile_bez_kwoty", "podstawa"})
+POLA_PODSTAWY_NAJPIERW = frozenset({"akt", "jednostka", "cytat"})
+POLA_PYTANIA = frozenset({"fakt", "tresc", "typ", "odpowiedzi", "po_co"})
+POLA_WARUNKU = frozenset({"wyjscie", "numer", "fakt", "rowne", "ocenia"})
+POLA_WARUNKU_DODATKOWEGO = frozenset({"wyjscie", "tekst", "fakt", "rowne", "ocenia"})
+POLA_KROKU = frozenset({"wyjscie", "numer", "operacja", "dane"})
+POLA_LICZ = frozenset({"numer", "etykieta", "nazwa", "rodzaj", "parametry", "wzor", "dane"})
 
 
 class BladKarty(Exception):
@@ -268,6 +276,18 @@ def _bez_roku(kod: str, pole: str, tekst: str) -> None:
         raise BladKarty(f"{kod}, pole {pole}: data bez roku ({dopasowanie.group(0)}); podaj rok albo {{termin}}")
 
 
+def _wpisy(kod: str, tabela: Mapping[str, Any], nazwa: str, dozwolone: frozenset[str]) -> list[Any]:
+    """Tablica tabel z nakładki (`[[nazwa]]`): każdy wpis to tabela o kluczach z listy dozwolonych."""
+    wpisy = _lista(tabela, kod, nazwa)
+    for wpis in wpisy:
+        if not isinstance(wpis, dict):
+            raise BladKarty(f"{kod}: wpis {nazwa} nie jest tabelą")
+        for klucz in wpis:
+            if klucz not in dozwolone:
+                raise BladKarty(f"{kod}: {nazwa} ma nieznane pole {klucz}")
+    return wpisy
+
+
 def _sprawdz_nakladke(kod: str, nakladka: Mapping[str, Any]) -> None:
     for pole in nakladka:
         if pole not in NAKLADKA_POLA:
@@ -275,23 +295,58 @@ def _sprawdz_nakladke(kod: str, nakladka: Mapping[str, Any]) -> None:
     for pole in WYMAGANE_W_NAKLADCE:
         if pole not in nakladka:
             raise BladKarty(f"{kod}: nakładka nie ma pola {pole}")
+    najpierw = nakladka["najpierw"]
+    if not isinstance(najpierw, dict):
+        raise BladKarty(f"{kod}: najpierw nie jest tabelą")
+    for klucz in najpierw:
+        if klucz not in POLA_NAJPIERW:
+            raise BladKarty(f"{kod}: najpierw ma nieznane pole {klucz}")
     for pole in WYMAGANE_W_NAKLADCE_NAJPIERW:
-        if pole not in nakladka["najpierw"]:
+        if pole not in najpierw:
             raise BladKarty(f"{kod}: nakładka nie ma pola najpierw.{pole}")
+    _wpisy(kod, najpierw, "podstawa", POLA_PODSTAWY_NAJPIERW)
+    _wpisy(kod, nakladka, "pytanie", POLA_PYTANIA)
+    _wpisy(kod, nakladka, "warunek", POLA_WARUNKU)
+    _wpisy(kod, nakladka, "warunek_dodatkowy", POLA_WARUNKU_DODATKOWEGO)
+    _wpisy(kod, nakladka, "krok", POLA_KROKU)
+    _wpisy(kod, nakladka, "licz", POLA_LICZ)
+
+
+def _sprawdz_uzycie(kod: str, nakladka: Mapping[str, Any], dane: Mapping[str, Any]) -> None:
+    """Każdy wpis nakładki o warunku albo kroku ma swój element w JSON; inaczej wpis zniknąłby bez śladu."""
+    warianty = _lista(dane, kod, "warianty")
+    for pole, lista_json in (("warunek", "warunki"), ("krok", "kroki")):
+        for wpis in _lista(nakladka, kod, pole):
+            nr = wpis.get("wyjscie")
+            if not isinstance(nr, int) or not 1 <= nr <= len(warianty):
+                raise BladKarty(f"{kod}: wpis {pole} ma wyjscie {nr}, a karta ma {len(warianty)} wyjść")
+            numer = wpis.get("numer")
+            if not isinstance(numer, int) or not 1 <= numer <= len(_lista(warianty[nr - 1], kod, lista_json)):
+                raise BladKarty(f"{kod} wyjście {nr}: wpis {pole} nr {numer} nie ma odpowiadającego elementu w JSON")
+    for wpis in _lista(nakladka, kod, "warunek_dodatkowy"):
+        nr = wpis.get("wyjscie")
+        if not isinstance(nr, int) or not 1 <= nr <= len(warianty):
+            raise BladKarty(f"{kod}: wpis warunek_dodatkowy ma wyjscie {nr}, a karta ma {len(warianty)} wyjść")
 
 
 def _podstawa(
     kod: str,
+    miejsce: str,
     akt: str,
     jednostka: str,
     cytat: str,
     akty: CzytnikAktow,
     w_karcie: dict[str, str],
+    raport: list[str],
 ) -> tuple[dict[str, Any], bool]:
-    """Podstawa karty i to, czy cytat stoi w tekście aktu."""
+    """Podstawa karty i to, czy cytat stoi w tekście aktu. Uwagi o cytacie i nowelizacjach trafiają do raportu."""
     eli = akty.rozpoznaj(akt, kod, w_karcie)
     tekst, nowelizacje = akty.tekst(eli)
     wynik = sprawdz_cytat(cytat, jednostka, tekst, [akty.tekst_aktu(n) for n in nowelizacje])
+    if wynik.znaleziony and not wynik.wycinana and sp.JEDNOSTKA.match(jednostka) is not None:
+        raport.append(f"{kod} {miejsce}: cytat z {jednostka} nie stoi w tej jednostce albo jej nie da się wyciąć; w akcie jest, skrót brzmienia pusty")
+    if nowelizacje:
+        raport.append(f"{kod} {miejsce}: po tekście jednolitym {eli} są nowelizacje {', '.join(nowelizacje)}; sprawdź, czy zmieniły {jednostka}")
     podstawa = {"eli": eli, "jednostka": jednostka, "cytat": cytat, "skrot": wynik.skrot, "wycinana": wynik.wycinana}
     return podstawa, wynik.znaleziony
 
@@ -406,7 +461,7 @@ def _wyjscie(
     wstrzymane = ""
     for tekst in _lista(wariant, kod, "podstawy"):
         akt, jednostka, cytat = _trzy_czesci(kod, f"wyjście {nr}", str(tekst))
-        podstawa, znaleziony = _podstawa(kod, akt, jednostka, cytat, akty, w_karcie)
+        podstawa, znaleziony = _podstawa(kod, f"wyjście {nr}", akt, jednostka, cytat, akty, w_karcie, raport)
         podstawy.append(podstawa)
         if not znaleziony:
             raport.append(f"{kod} wyjście {nr}: cytat z {jednostka} nie stoi w tekście aktu: „{cytat}”")
@@ -446,6 +501,8 @@ def _liczenia(kod: str, dane: Mapping[str, Any], nakladka: Mapping[str, Any]) ->
     wynik: list[dict[str, Any]] = []
     for nr, wyliczenie in enumerate(zrodlowe, start=1):
         etykieta = str(_wymagany(wyliczenie, kod, "co", f"wyliczenie {nr}"))
+        wzor = str(_wymagany(wyliczenie, kod, "wzor", f"wyliczenie {nr}"))
+        dane = str(_wymagany(wyliczenie, kod, "dane", f"wyliczenie {nr}"))
         indeks = next(
             (
                 i
@@ -462,14 +519,18 @@ def _liczenia(kod: str, dane: Mapping[str, Any], nakladka: Mapping[str, Any]) ->
             nazwa = str(_wymagany(wpis, kod, "nazwa", f"licz wyliczenia {nr}"))
             rodzaj = str(wpis.get("rodzaj", "wzor"))
             parametry = wpis.get("parametry", {})
+            # Nakładka może zastąpić etykietę, wzór i dane z JSON, np. gdy przepis poda wzór inaczej niż wynik badania.
+            etykieta = str(wpis.get("etykieta", etykieta))
+            wzor = str(wpis.get("wzor", wzor))
+            dane = str(wpis.get("dane", dane))
         wynik.append(
             {
                 "nazwa": nazwa,
                 "etykieta": etykieta,
                 "rodzaj": rodzaj,
                 "parametry": _pary(parametry),
-                "wzor": str(_wymagany(wyliczenie, kod, "wzor", f"wyliczenie {nr}")),
-                "dane": str(_wymagany(wyliczenie, kod, "dane", f"wyliczenie {nr}")),
+                "wzor": wzor,
+                "dane": dane,
             }
         )
     for i, wpis in enumerate(wpisy):
@@ -508,6 +569,7 @@ def zamien(
     for pole in WYMAGANE_W_JSON:
         if pole not in dane:
             raise BladKarty(f"{kod}: JSON karty nie ma pola {pole}")
+    _sprawdz_uzycie(kod, nakladka, dane)
 
     raport: list[str] = []
     w_karcie: dict[str, str] = {}
@@ -527,7 +589,7 @@ def zamien(
         akt = str(_wymagany(wpis, kod, "akt", "najpierw.podstawa"))
         jednostka = str(_wymagany(wpis, kod, "jednostka", "najpierw.podstawa"))
         cytat = str(_wymagany(wpis, kod, "cytat", "najpierw.podstawa"))
-        podstawa, znaleziony = _podstawa(kod, akt, jednostka, cytat, akty, w_karcie)
+        podstawa, znaleziony = _podstawa(kod, "najpierw", akt, jednostka, cytat, akty, w_karcie, raport)
         if not znaleziony:
             raise BladKarty(f"{kod}: najpierw, cytat z {jednostka} nie stoi w tekście aktu: „{cytat}”")
         najpierw_podstawy.append(podstawa)
@@ -616,6 +678,14 @@ def zapisz_indeks(katalog: Path) -> None:
     (katalog / "indeks.json").write_text(json.dumps(wpisy, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
 
 
+def _usun_stary_plik(kod: str) -> None:
+    """Poprzednia wersja karty nie może zostać w wydaniu, skoro nowa nie powstała: cytaty były już inne."""
+    plik = KARTY_WYNIK / f"{kod}.toml"
+    if plik.exists():
+        plik.unlink()
+        print(f"{kod}: stary plik {kod}.toml usunięto z wyniku, nowy nie powstał")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Zamienia wynik badania kart na TOML z kontrolą cytatów w ELI.")
     parser.add_argument("--zrodlo", required=True, type=Path, help="katalog z <kod>.json")
@@ -636,12 +706,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         except (BladKarty, sp.BladZrodla, OSError, ValueError) as blad:
             print(f"{kod}: {blad}")
             niezaliczone += 1
+            _usun_stary_plik(kod)
+            continue
+        except (KeyError, TypeError, AttributeError) as blad:
+            print(f"{kod}: zły kształt danych karty ({type(blad).__name__}: {blad})")
+            niezaliczone += 1
+            _usun_stary_plik(kod)
             continue
         for linia in raport:
             print(f"{kod}: {linia}")
         if karta["stan"] != "do_pokazania":
             print(f"{kod}: karta nie przeszła kontroli, pliku nie zapisano")
             niezaliczone += 1
+            _usun_stary_plik(kod)
             continue
         KARTY_WYNIK.mkdir(parents=True, exist_ok=True)
         (KARTY_WYNIK / f"{kod}.toml").write_text(toml_tekst(karta), encoding="utf-8", newline="\n")
