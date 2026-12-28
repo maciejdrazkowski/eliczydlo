@@ -2211,3 +2211,28 @@ def test_eksport_roku_bierze_lata_z_importu_usług_bez_wycofanych(cfg, conn):
     pliki = uslugi_rejestr_vat.eksportuj_sprzedaz(cfg, conn)
 
     assert [p.name for p in pliki] == ["rejestr-vat-sprzedaz-2026.csv"]
+
+
+def test_csv_zakupu_ma_k42_k43_importu_uslug_jak_jpk(cfg, conn, tmp_path):
+    """Import usług UE 1000,00 zł netto, VAT 230,00 zł, pełne odliczenie, miesiąc 2026-09. Ręcznie: K_42 = 1000,00 i
+    K_43 = 230,00. JPK za 2026-09 i wiersze CSV zakupu za ten miesiąc muszą dać tę samą sumę K_42 i K_43."""
+    import csv
+    from decimal import Decimal
+
+    from eliczydlo.rejestr_vat import eksport as rv_eksport
+
+    oznacz_profil_vat(conn, status_vat="czynny")
+    _dodaj(cfg, conn, ("2026-09-08", "DA-CSV-ZAKUP-1", _DOSTAWCA_A, "PLN", "1000.00", None, None, "1000.00", "230.00"))
+
+    dane = jpk_dane.zbierz(conn, "2026-09")
+    k42_jpk = sum((w.kwoty.get("k_42", Decimal("0")) for w in dane.zakup), Decimal("0"))
+    k43_jpk = sum((w.kwoty.get("k_43", Decimal("0")) for w in dane.zakup), Decimal("0"))
+
+    sciezka = rv_eksport.eksportuj_zakup_okres(conn, "2026-09", tmp_path / "zakup.csv")
+    with sciezka.open(encoding="utf-8", newline="") as f:
+        wiersze = [w for w in csv.DictReader(f) if w["dowod_zakupu"] == "DA-CSV-ZAKUP-1"]
+    k42_csv = sum((Decimal(w["k_42"]) for w in wiersze if w["k_42"]), Decimal("0"))
+    k43_csv = sum((Decimal(w["k_43"]) for w in wiersze if w["k_43"]), Decimal("0"))
+
+    assert (k42_csv, k43_csv) == (Decimal("1000.00"), Decimal("230.00"))
+    assert (k42_csv, k43_csv) == (k42_jpk, k43_jpk)
