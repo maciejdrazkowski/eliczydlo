@@ -518,7 +518,7 @@ FP w trybie `vat` tylko ze stawkami z `STAWKI_RAPORTU_KASY` (23, 8, 5, 0 % i zw)
 raport kasy jej nie niesie, a wiersz FP nie wchodzi do sum K_xx. W zwolnieniu (`zwolniony_113`) FP niesie `zw`;
 zwolniony nie składa JPK_V7M, a pozycja `zw` w trybie `vat` to odmowa (`sprawdz_tryb_stawek`).
 
-Raport kasy na stawkę `zw` (K_10, bez podatku) zapisuje tylko podatnik ze statusem czynnym VAT na dzień raportu. Licznik limitu zwolnienia z art. 113 nie czyta raportów kasy, więc zwolniony dostaje odmowę (`uslugi.rejestr_vat._wymagaj_czynnego_vat_raportu`), która wskazuje fakturę w trybie `zwolniony_113` ze stawką `zw`. Stawki 23, 8, 5 i 0 % nie mają tego warunku.
+Raport kasy na stawkę `zw` (K_10, bez podatku) zapisuje podatnik ze statusem czynnym albo zwolnionym VAT na dzień raportu (`uslugi.rejestr_vat._wymagaj_statusu_raportu_zw`). Licznik limitu zwolnienia z art. 113 czyta raporty kasy wszystkich stawek, także storno, w miesiącu raportu. Faktura do paragonu nie wchodzi do licznika, bo jej sprzedaż jest w raporcie kasy; jej kwota pojawia się przy limicie osobno.
 
 Próg zwolnienia z obowiązku kas (`KASY_LIMIT_SPRZEDAZY_KONSUMENTOM`, 20 000 zł netto,
 DU/2024/1902 § 3 ust. 1 pkt 1, zwolnienie nie dłużej niż do 31.12.2027) liczy się z netto

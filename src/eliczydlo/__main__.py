@@ -26039,7 +26039,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--stawka",
         required=True,
         choices=list(STAWKI_RAPORTU_KASY),
-        help="stawka VAT sprzedaży w raporcie: 23, 8, 5 albo 0 %%; zw dla sprzedaży zwolnionej z VAT, tylko przy statusie czynnym VAT na dzień raportu",
+        help="stawka VAT sprzedaży w raporcie: 23, 8, 5 albo 0 %%; zw dla sprzedaży zwolnionej z VAT, tylko przy statusie czynnym albo zwolnionym VAT na dzień raportu",
     )
     raport_kasy_parser.add_argument(
         "--potwierdzam-druga-kase",
