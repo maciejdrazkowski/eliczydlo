@@ -2124,7 +2124,7 @@ def test_usuniecie_wplaty_przed_terminem_nie_ujmuje_nkup_i_nic_o_nim_nie_mowi(sp
     assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 0
 
 
-# --- Y09-08, Y09-09, Y09-10: kolejność wpłat, zapis równoległy i wpis przy zatwierdzeniu -----------------------
+# --- kolejność wpłat, zapis równoległy i wpis przy zatwierdzeniu -----------------------
 
 
 def test_odwrocenie_nkup_datowane_dniem_domkniecia_nie_dniem_wpisu(spolka_z_lista):

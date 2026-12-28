@@ -1976,7 +1976,7 @@ def test_319_na_pol_etatu_nie_daje_pelnego_podwyzszenia_do_1000(tmp_path, conn, 
     assert _dziennik_zasilku(conn)["podwyzszenie_art_31_3a"] == "275.16"
 
 
-# --- Y09-07: zmiana w bazie i zmiana nazwy pliku DRA w jednej transakcji --------------------------------------
+# --- zmiana w bazie i zmiana nazwy pliku DRA w jednej transakcji --------------------------------------
 
 
 def _plik_dra_na_dysku(cfg, okres: str) -> Path:
