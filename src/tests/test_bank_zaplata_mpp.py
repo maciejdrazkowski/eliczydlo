@@ -995,3 +995,35 @@ def test_dopasowanie_bez_ksiegi_i_bez_xml_zostaje_przy_kursie():
     """Brak kursu VAT bez przyczyny z korekty to nadal kurs: przyczyna z kodu nie zmienia zwykłej faktury."""
     z_kursem = BankError("brak kursu", kod="bank.mpp_brak_kursu")
     assert dop._przyczyna_braku_kwoty_pln(z_kursem) == "brakuje kursu"
+
+
+def _wstaw_oryginal_eur(conn, nr_ksef: str) -> int:
+    """Faktura pierwotna w EUR w programie, bez kursu VAT (kolumna `kurs_vat` zostaje pusta)."""
+    cur = conn.execute(
+        "INSERT INTO faktura_zakupu (nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip, "
+        "data_wystawienia, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu, netto, vat, brutto, waluta, "
+        "status_walidacji_xsd) VALUES (?, 'FZ/R3', '1112223344', 'Dostawca', '1122003017', '2027-03-10', "
+        "'2027-03-10T10:00:00+00:00', '2027-03-10', '2027-03-10', '100.00', '23.00', '123.00', 'EUR', 'ok')",
+        (nr_ksef,),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+def test_naprawa_braku_kursu_vat_oryginalu_podaje_numer_i_polecenie(conn, tmp_path):
+    """Korekta w EUR z fakturą pierwotną w programie, której brakuje kursu VAT. Naprawa wskazuje tę fakturę po numerze
+    i id oraz polecenie `kurs uzupelnij --faktura <id> --z-nbp`, a nie kurs korekty, który by nic nie zmienił. Przed
+    poprawką zdanie brzmiało „Uzupełnij kurs tej faktury”."""
+    from eliczydlo.bledy import VatJpkError
+
+    oryginal = _wstaw_oryginal_eur(conn, "ZAK-R3")
+    korekta = _wstaw_korekte_eur_bez_oryginalu(conn, tmp_path, nr_ksef_oryginalu="ZAK-R3")
+    z_kursem_vat = BankError("brak kwoty w złotych", kod="bank.mpp_brak_kursu")
+    z_kursem_vat.__cause__ = VatJpkError("brak kursu VAT", kod="rejestr_vat.kurs_vat_brak")
+
+    naprawa = skrzynka._naprawa_braku_kwoty_pln(z_kursem_vat, conn=conn, faktura_id=korekta)
+
+    assert "FZ/R3" in naprawa
+    assert f"id {oryginal}" in naprawa
+    assert f"kurs uzupelnij --faktura {oryginal} --z-nbp" in naprawa
+    assert "Uzupełnij kurs tej faktury" not in naprawa
