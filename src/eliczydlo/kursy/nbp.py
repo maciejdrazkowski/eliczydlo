@@ -142,7 +142,8 @@ def pobierz(
     (patrz `kurs_dnia`) i nigdy nie schodzi wstecz.
     `nie_pozniej_niz_dzien=True` bierze tabelę ogłoszoną na `na_dzien` albo,
     gdy tego dnia NBP nie ogłosił tabeli, najbliższą wcześniejszą (patrz
-    `kurs_obowiazujacy`)."""
+    `kurs_obowiazujacy`). Wyjątek: dzisiejszy dzień roboczy bez tabeli to `blad`,
+    a nie tabela z dnia wcześniejszego."""
     kod = waluta.strip().upper()
     if not _KOD_WALUTY.fullmatch(kod):
         raise NieprawidloweDaneError(
@@ -188,8 +189,10 @@ def pobierz(
                             waluta=kod,
                             na_dzien=na_dzien,
                             blad=(
-                                "tabela na dziś nie jest jeszcze ogłoszona. Program nie "
-                                "bierze kursu z wcześniejszego dnia zamiast dzisiejszego."
+                                "tabela na dziś nie jest jeszcze ogłoszona (NBP zwykle ogłasza "
+                                "ją w dni robocze około 12:15). Program nie bierze kursu z "
+                                "wcześniejszego dnia zamiast dzisiejszego. Uruchom wycenę "
+                                "ponownie po 12:15."
                             ),
                         )
                     # Brak publikacji w tym dniu (weekend, święta) —

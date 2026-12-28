@@ -235,6 +235,7 @@ def test_kurs_obowiazujacy_dzis_bez_tabeli_odmawia(monkeypatch):
     assert wynik.tabela is None
     assert wynik.blad is not None
     assert "tabela na dziś nie jest jeszcze ogłoszona" in wynik.blad
+    assert "12:15" in wynik.blad, "komunikat ma podpowiedzieć, o której tabela wychodzi i co zrobić"
     dni = [u.split("/tables/A/")[1].split("/")[0] for u in zapytania]
     assert dni == ["2026-12-01"], "odmowa bez schodzenia wstecz do 2026-11-30"
 
@@ -249,6 +250,22 @@ def test_kurs_obowiazujacy_sobota_bez_tabeli_schodzi_do_piatku(monkeypatch):
     assert wynik.kurs == Decimal("4.4673")
     assert wynik.tabela == "231/A/NBP/2026"
     assert wynik.data_publikacji == _PIATEK
+
+
+def test_kurs_obowiazujacy_swieto_w_dzien_roboczy_nie_odmawia(monkeypatch):
+    """Środa 2026-11-11 to Święto Niepodległości: dzień roboczy według kalendarza, ale nie dzień publikacji.
+    Brak tabeli tego dnia to zwykłe schodzenie wstecz, nie odmowa: bierzemy tabelę z wtorku 2026-11-10."""
+    sroda = date(2026, 11, 11)
+    monkeypatch.setattr(nbp, "_dzis", lambda: sroda)
+    zapytania: list[str] = []
+    tabele = {"2026-11-10": ("230/A/NBP/2026", {"EUR": "4.4001"})}
+    wynik = nbp.kurs_obowiazujacy("EUR", sroda, client=httpx.Client(transport=_transport(tabele, zapytania)))
+    assert wynik.blad is None
+    assert wynik.kurs == Decimal("4.4001")
+    assert wynik.tabela == "230/A/NBP/2026"
+    assert wynik.data_publikacji == date(2026, 11, 10)
+    dni = [u.split("/tables/A/")[1].split("/")[0] for u in zapytania]
+    assert dni == ["2026-11-11", "2026-11-10"]
 
 
 # --- uslugi: sklejka ze śladem w dzienniku ---------------------------------
