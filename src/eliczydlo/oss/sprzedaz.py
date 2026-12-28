@@ -328,6 +328,11 @@ def _sprawdz_kwote_na_dzien(
     odmawia i prosi o kwotę narastająco na ten dzień."""
     if zagraniczna:
         return
+    wpis_za_dzien = conn.execute(
+        "SELECT 1 FROM oss_kwota_spoza_faktur WHERE rok = ? AND do_dnia = ?", (dzien.year, dzien.isoformat())
+    ).fetchone()
+    if wpis_za_dzien is not None:
+        return  # kwota na ten dzień jest wpisana wprost, nie ma czego zgadywać
     nastepny = _wpis_kwoty_po(conn, dzien.year, dzien)
     if nastepny is None:
         return
