@@ -8,8 +8,10 @@ poniżej — oznaczony `@pytest.mark.rclone_test`, uruchamiany ręcznie
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sqlite3
+import time
 
 import pytest
 
@@ -105,6 +107,32 @@ def test_zrob_snapshot_bez_sekcji_backup_odmawia_przed_polaczeniem_z_baza(
     # dotknąć dysku (poza samym importem modułu).
     assert not (tmp_path / "dane" / "backup").exists()
     assert list(tmp_path.iterdir()) == []
+
+
+def test_zrob_snapshot_sprzata_robocze_po_zabitym_procesie_starsze_niz_doba(cfg):
+    """Y14-09: zabity proces nie wykona `except`, więc plik roboczy `.eliczydlo-<NIP>-*.tmp` zostaje na zawsze,
+    a zawiera kopię ksiąg z PESEL. Przy zrzucie stare (ponad dobę) znikają, świeży zostaje, bo może należeć do
+    zrzutu w toku.
+
+    MUTACJA-DOWOD: usunięcie `_usun_osierocone_robocze` z `zrob_snapshot` — stary plik zostaje.
+    """
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    db.migruj(conn)
+    conn.close()
+    katalog = cfg.katalog_glowny / backup.katalog_zrzutow_lokalny(cfg)
+    katalog.mkdir(parents=True, exist_ok=True)
+    nip = backup.segment_podmiotu(cfg)
+    stary = katalog / f".eliczydlo-{nip}-x.db.abc.tmp"
+    swiezy = katalog / f".eliczydlo-{nip}-y.db.def.tmp"
+    stary.write_bytes(b"ucieta kopia")
+    swiezy.write_bytes(b"zrzut w toku")
+    dwa_dni_temu = time.time() - 2 * 24 * 60 * 60
+    os.utime(stary, (dwa_dni_temu, dwa_dni_temu))
+
+    backup.zrob_snapshot(cfg)
+
+    assert not stary.exists()
+    assert swiezy.exists()
 
 
 def test_zrob_snapshot_tworzy_plik_z_danymi(cfg):
