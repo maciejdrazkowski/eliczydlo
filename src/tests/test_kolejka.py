@@ -300,6 +300,27 @@ def test_wyjatek_adaptera_konczy_jedno_zadanie_bledem(cfg, conn, monkeypatch):
     assert zadanie.wynik == {"blad": "RuntimeError: biała lista niedostępna"}
 
 
+def test_zadanie_wysylki_niesie_skrot(conn):
+    """Skrót pokazanego pliku wraca z kolejki jako argument wysyłki, a zadanie bez skrótu (sprzed aktualizacji)
+    nadal przechodzi przyjęcie, bo pole jest opcjonalne."""
+    skrot = "a" * 64
+    kolejka.zlec(
+        conn, TOKEN, "jpk_wyslij_v7m", {"okres": "2026-08", "srodowisko": "test", "oczekiwany_sha256": skrot},
+        kontekst=kontekst_testowy(),
+    )
+    zadanie = kolejka.stan(conn, TOKEN)
+    assert zadanie is not None
+    assert kolejka.argumenty(zadanie.rodzaj, zadanie.parametry)["oczekiwany_sha256"] == skrot
+
+    kolejka.zlec(
+        conn, "b" * 32, "jpk_wyslij_v7m", {"okres": "2026-08", "srodowisko": "test"},
+        kontekst=kontekst_testowy(),
+    )
+    bez_skrotu = kolejka.stan(conn, "b" * 32)
+    assert bez_skrotu is not None
+    assert "oczekiwany_sha256" not in kolejka.argumenty(bez_skrotu.rodzaj, bez_skrotu.parametry)
+
+
 def test_worker_odmawia_faktury_bez_parametrow_wpisanej_z_pominieciem_zlec(cfg, conn):
     conn.execute(
         "INSERT INTO kolejka_zadan (token_operacji, rodzaj, parametry) VALUES (?, 'faktura_wystaw', '{}')",

@@ -21,6 +21,7 @@ from eliczydlo.core import db
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksiegi import osoba
+from eliczydlo.podatki import status_vat as podatki_status_vat
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
@@ -147,6 +148,22 @@ def test_usuniecie_raportu_z_zamknietego_miesiaca_odmawia(spolka) -> None:
     assert blad.value.kod == "rejestr_vat.raport_kasy_zamkniety"
     assert _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_raport_kasy") == 1
     assert _liczba(conn, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'usuniecie_raportu_kasy'") == 0
+
+
+def test_raport_zw_w_dekrecie_spolki_nie_ma_pozycji_vat_z_kwota_zero(spolka) -> None:
+    """Zwolniona nie ma VAT należnego, więc dekret nie dostaje pozycji VAT (zapis z kwotą zero jest zabroniony).
+    Ręcznie: 1000,00 zł zw, netto i brutto 1000,00 zł. Przy 23 % VAT należny 230,00 zł jest w dekrecie."""
+    cfg, conn = spolka
+    # RO zw wymaga statusu czynnego VAT na dzień raportu (kartoteka statusu spółki).
+    podatki_status_vat.ustal_spolki(
+        conn, obowiazuje_od=_START, status_vat="czynny", podstawa="VAT-R przyjęty (test)"
+    )
+    zw = _zapisz(cfg, conn, brutto="1000,00", stawka="zw")
+    dwadziescia_trzy = _zapisz(cfg, conn, data_raportu="2026-12-11")
+
+    assert "<konto VAT należnego>" not in zw.ksiegowanie
+    assert "<konto przychodu>:Ma:1000" in zw.ksiegowanie
+    assert "<konto VAT należnego>:Ma:230" in dwadziescia_trzy.ksiegowanie
 
 
 def test_wynik_raportu_spolki_idzie_dekretem_a_nie_do_kpir(spolka) -> None:

@@ -26,8 +26,11 @@ import sqlite3
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
+import httpx
+from lxml import etree
 from PySide6.QtWidgets import QDialog, QInputDialog, QLabel, QMessageBox
 
 from eliczydlo.bledy import VatJpkError
@@ -40,7 +43,9 @@ from eliczydlo.gui.screens import wysylki_miesiaca as ekran_wysylek
 from eliczydlo.gui.screens.wysylki_miesiaca import EkranWysylkiMiesiaca
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.jpk import do_bajtow
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import jpk as uslugi_jpk
@@ -152,6 +157,37 @@ def test_pobierz_wysylki_miesiaca_ma_dwie_pozycje_jpk_i_ksef(tmp_path, conn, kon
 # --- Ekran (przez wątek roboczy) ----------------------------------------
 
 
+def _przygotuj_miesiac_z_plikiem(cfg):
+    """Sprzedaż 1000,00 zł netto i VAT 230,00 zł w sierpniu, zaksięgowana w KPiR, i plik JPK_V7M za OKRES, który
+    program zapisał z zerową nadwyżką z poprzedniego okresu. Wysyłka sprawdza księgę przed skrótem, więc bez
+    zaksięgowania przychodu usługa odmówiłaby innym powodem niż ten, który test chce sprawdzić."""
+
+    def przygotuj(conn: sqlite3.Connection, _cfg) -> None:
+        f_sprzedaz = _dodaj_fakture_sprzedazy(
+            conn, numer="FV/2026/8", data="2026-08-05", pozycje=(("23", "1000.00", "230.00"),)
+        )
+        rv.zasilanie_sprzedaz(conn, f_sprzedaz)
+        kpir_model.zapisz_remanent_poczatkowy(conn, rok=ROK, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+        kpir_model.zaksieguj_przychod(
+            conn,
+            rok=ROK,
+            miesiac=OKRES,
+            data_zdarzenia=date(2026, 8, 5),
+            kraj_kontrahenta="PL",
+            nip_kontrahenta="1111111111",
+            nazwa_kontrahenta="Gmina Testowa",
+            opis="Faktura FV/2026/8",
+            kwota_netto=Decimal("1000.00"),
+            nip_pracodawcow=[],
+            nr_ksef=None,
+            zrodlo_id=f_sprzedaz,
+        )
+        _zapisz_nadwyzke_otwarcia_testu(conn, OKRES, Decimal("0"))
+        uslugi_jpk.generuj_v7m(cfg, conn, OKRES, kontekst=kontekst_testowy())
+
+    return przygotuj
+
+
 def _uruchom_watek(qtbot, pomost_zadan, tmp_path, cfg_kwargs=None, przygotuj=None, czestotliwosc_jpk="miesieczna"):
     cfg = _cfg(tmp_path, **(cfg_kwargs or {}))
     sciezka_bazy = tmp_path / "test.db"
@@ -161,7 +197,7 @@ def _uruchom_watek(qtbot, pomost_zadan, tmp_path, cfg_kwargs=None, przygotuj=Non
     oznacz_podmiot(conn_setup)
     oznacz_profil_vat(conn_setup, czestotliwosc_jpk=czestotliwosc_jpk)
     if przygotuj is not None:
-        przygotuj(conn_setup)
+        przygotuj(conn_setup, cfg)
     conn_setup.close()
 
     watek = WatekBazy(cfg, sciezka_bazy)
@@ -214,7 +250,7 @@ def test_blokada_pokazuje_problem_i_pelny_tekst_rozwiazania_z_faktura_id(
         qtbot,
         pomost_zadan,
         tmp_path,
-        przygotuj=lambda conn: _dodaj_niezaksiegowana_fakture_sprzedazy(
+        przygotuj=lambda conn, _cfg: _dodaj_niezaksiegowana_fakture_sprzedazy(
             conn, numer=f"FS/{ROK}/1", data_wystawienia=f"{OKRES}-15"
         ),
     )
@@ -277,8 +313,7 @@ def test_wyslij_woloa_adapter_z_poprawnymi_argumentami(
         pomost_zadan,
         tmp_path,
         cfg_kwargs={"srodowisko_jpk": "prod"},
-        # Wysyłka odmawia bez znanego P_39, więc scena podaje jawne zero (brak nadwyżki).
-        przygotuj=lambda conn: uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy()),
+        przygotuj=_przygotuj_miesiac_z_plikiem(_cfg(tmp_path)),
     )
     try:
         ekran = EkranWysylkiMiesiaca(cfg, watek, _stan_aplikacji())
@@ -287,6 +322,8 @@ def test_wyslij_woloa_adapter_z_poprawnymi_argumentami(
         _pokaz_i_czekaj(qtbot, ekran)
         assert ekran._wysylki is not None
         jpk, ksef = ekran._wysylki.pozycje
+        skrot = jpk.skrot
+        assert skrot is not None
         ekran._wysylki = replace(ekran._wysylki, pozycje=(replace(jpk, mozna_wyslac=True), ksef))
         ekran._ustaw_stan_przyciskow()
         assert ekran._przycisk_wyslij.isEnabled()
@@ -301,15 +338,88 @@ def test_wyslij_woloa_adapter_z_poprawnymi_argumentami(
 
         wolania = []
 
-        def _zaslepka(cfg, conn, okres, *, kontekst, srodowisko, tryb_autoryzacji, client=None):
-            wolania.append((okres, srodowisko, tryb_autoryzacji))
+        def _zaslepka(cfg, conn, okres, *, kontekst, srodowisko, tryb_autoryzacji, client=None, oczekiwany_sha256=None):
+            wolania.append((okres, srodowisko, tryb_autoryzacji, oczekiwany_sha256))
             return None
 
         monkeypatch.setattr(polecenia, "wyslij_jpk_v7m", _zaslepka)
 
         ekran._wyslij()
         qtbot.waitUntil(lambda: len(wolania) == 1, timeout=5000)
-        assert wolania[0] == (OKRES, "prod", "dane_autoryzujace")
+        assert wolania[0] == (OKRES, "prod", "dane_autoryzujace", skrot)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_wyslij_po_nowej_generacji_odmawia_przed_bramka(
+    qtbot, tmp_path, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """Pokaż, potem plik za ten sam okres powstaje na nowo (inne bajty), potem wyślij. Ekran wiąże wysyłkę ze
+    skrótem z chwili Pokaż, więc usługa odmawia kodem `jpk.inny_plik_niz_potwierdzony` przed wierszem próby,
+    a bramka nie dostaje żadnego żądania. Nowa deklaracja jest poprawna (ta sama treść, inna data wytworzenia,
+    zapisana tak jak generator), więc bez porównania skrótu przeszłaby zgodność z rejestrami i poszła do bramki."""
+    cfg = _cfg(tmp_path)
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, przygotuj=_przygotuj_miesiac_z_plikiem(cfg)
+    )
+    cfg.dane_surowe.setdefault("jpk", {}).setdefault("bramka", {})["base_url_test"] = "https://mock-bramka.test"
+    zadania_http: list[str] = []
+
+    def _bramka(request: httpx.Request) -> httpx.Response:
+        zadania_http.append(str(request.url))
+        raise AssertionError(f"żądanie nie powinno dojść do bramki: {request.url}")
+
+    try:
+        with httpx.Client(transport=httpx.MockTransport(_bramka)) as client:
+            ekran = EkranWysylkiMiesiaca(cfg, watek, _stan_aplikacji())
+            ekran._http_klient_testowy = client
+            qtbot.addWidget(ekran)
+            _pokaz_i_czekaj(qtbot, ekran)
+            assert ekran._wysylki is not None
+            assert ekran._wysylki.pozycje[0].skrot is not None
+
+            polaczenie = db.polacz(sciezka_bazy)
+            try:
+                (sciezka,) = polaczenie.execute(
+                    "SELECT sciezka_xml FROM jpk_v7m_deklaracja WHERE okres = ?", (OKRES,)
+                ).fetchone()
+            finally:
+                polaczenie.close()
+            plik = Path(sciezka)
+            drzewo = etree.fromstring(plik.read_bytes())
+            drzewo.find(".//{*}DataWytworzeniaJPK").text = "2026-08-31T23:59:58Z"
+            plik.write_bytes(do_bajtow(drzewo))
+
+            monkeypatch.setattr(
+                PotwierdzenieWysylkiJPKDialog, "exec", lambda self: QDialog.DialogCode.Accepted
+            )
+            monkeypatch.setattr(
+                PotwierdzenieWysylkiJPKDialog, "tryb_autoryzacji", lambda self: "dane_autoryzujace"
+            )
+            bledy: list[str] = []
+            wyslij_oryginal = uslugi_jpk.wyslij_v7m_i_zapisz
+
+            def _zapamietaj_blad(*args, **kwargs):
+                try:
+                    return wyslij_oryginal(*args, **kwargs)
+                except VatJpkError as blad:
+                    bledy.append(blad.kod)
+                    raise
+
+            monkeypatch.setattr(uslugi_jpk, "wyslij_v7m_i_zapisz", _zapamietaj_blad)
+
+            ekran._wyslij()
+            qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=5000)
+
+        assert bledy == ["jpk.inny_plik_niz_potwierdzony"]
+        assert "zmienił się od potwierdzenia" in zapadka_okien_bledu[0].tekst
+        assert zadania_http == []
+        polaczenie = db.polacz(sciezka_bazy)
+        try:
+            assert polaczenie.execute("SELECT COUNT(*) FROM proba_wysylki_jpk").fetchone()[0] == 0
+        finally:
+            polaczenie.close()
     finally:
         watek.zatrzymaj()
         watek.wait()
@@ -359,8 +469,8 @@ def test_blad_polaczenia_przy_wysylce_pokazuje_zdanie_nie_dialog(
         qtbot,
         pomost_zadan,
         tmp_path,
-        # Wysyłka odmawia bez znanego P_39, więc scena podaje jawne zero (brak nadwyżki).
-        przygotuj=lambda conn: uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy()),
+        # Wysyłka potwierdza skrót wygenerowanego pliku, więc scena ma plik JPK_V7M za okres.
+        przygotuj=_przygotuj_miesiac_z_plikiem(_cfg(tmp_path)),
     )
     try:
         ekran = EkranWysylkiMiesiaca(cfg, watek, _stan_aplikacji())
@@ -374,7 +484,7 @@ def test_blad_polaczenia_przy_wysylce_pokazuje_zdanie_nie_dialog(
 
         wywolania_wysylki = _sledz_pobierz_wysylki(monkeypatch)
 
-        def _padnij_siecia(cfg, conn, okres, *, kontekst, srodowisko, tryb_autoryzacji, client=None):
+        def _padnij_siecia(cfg, conn, okres, *, kontekst, srodowisko, tryb_autoryzacji, client=None, oczekiwany_sha256=None):
             raise VatJpkError(
                 "Wynik wysyłki JPK za 2026-08 jest nieznany. NIE wysyłaj jej ponownie.",
                 kod=uslugi_jpk.KOD_WYNIK_NIEZNANY,
@@ -433,8 +543,8 @@ def test_blad_domenowy_przy_wysylce_pokazuje_dialog_i_odswieza(
         qtbot,
         pomost_zadan,
         tmp_path,
-        # Wysyłka odmawia bez znanego P_39, więc scena podaje jawne zero (brak nadwyżki).
-        przygotuj=lambda conn: uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy()),
+        # Wysyłka potwierdza skrót wygenerowanego pliku, więc scena ma plik JPK_V7M za okres.
+        przygotuj=_przygotuj_miesiac_z_plikiem(_cfg(tmp_path)),
     )
     try:
         ekran = EkranWysylkiMiesiaca(cfg, watek, _stan_aplikacji())
@@ -446,7 +556,7 @@ def test_blad_domenowy_przy_wysylce_pokazuje_dialog_i_odswieza(
 
         wywolania_wysylki = _sledz_pobierz_wysylki(monkeypatch)
 
-        def _odrzuc(cfg, conn, okres, *, kontekst, srodowisko, tryb_autoryzacji, client=None):
+        def _odrzuc(cfg, conn, okres, *, kontekst, srodowisko, tryb_autoryzacji, client=None, oczekiwany_sha256=None):
             raise RuntimeError("Bramka odrzuciła deklarację: XML niepoprawny")
 
         monkeypatch.setattr(polecenia, "wyslij_jpk_v7m", _odrzuc)
@@ -610,7 +720,7 @@ def test_rejestr_zlozen_pokazuje_dra_zlozona_poza_programem(
     urzędu poszedł — a milczenie czytało się jak „nie złożono"."""
     from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 
-    def przygotuj(conn):
+    def przygotuj(conn, _cfg):
         uslugi_zlozenia.odnotuj(
             conn,
             kontekst=kontekst_testowy("test ekranu"),
@@ -689,7 +799,7 @@ def test_odnotowanie_zlozenia_z_okna_zapisuje_wpis_recznie(
         watek.wait()
 
 
-def _zasil_fakture_ze_zwrotem(conn: sqlite3.Connection) -> None:
+def _zasil_fakture_ze_zwrotem(conn: sqlite3.Connection, _cfg) -> None:
     """Należny 230, naliczony 500: P_53 = 270. Zwrot idzie w P_54, więc P_62 zostaje zerem (C119#1)."""
     rv.zasilanie_sprzedaz(
         conn,
@@ -711,10 +821,10 @@ def test_potwierdzenie_wysylki_pokazuje_p54_zamiast_p62_przy_zwrocie(
     przeniesienie 270,00 w P_62 byłoby zdaniem o treści pliku, którego w nim nie ma."""
     cfg = _cfg(tmp_path)
 
-    def przygotuj(conn: sqlite3.Connection) -> None:
+    def przygotuj(conn: sqlite3.Connection, _cfg) -> None:
         # Nadwyżka z poprzedniego okresu jest jawnym zerem: generator bez P_39 odmawia.
-        uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy())
-        _zasil_fakture_ze_zwrotem(conn)
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, OKRES, "0", kontekst=kontekst_testowy())
+        _zasil_fakture_ze_zwrotem(conn, _cfg)
         uslugi_jpk.generuj_v7m(
             cfg, conn, OKRES, kontekst=kontekst_testowy(), zwrot_termin="rozliczeniowy-25"
         )
@@ -783,7 +893,7 @@ def _przygotuj_kwartal_ze_zwrotem(tmp_path):
     należny 230 i zwrot 270, więc kwota 270 w potwierdzeniu kwartalnym byłaby kwotą miesięczną."""
     cfg = _cfg(tmp_path)
 
-    def przygotuj(conn: sqlite3.Connection) -> None:
+    def przygotuj(conn: sqlite3.Connection, _cfg) -> None:
         rv.zasilanie_sprzedaz(
             conn,
             _dodaj_fakture_sprzedazy(
@@ -856,15 +966,19 @@ def test_potwierdzenie_v7k_idzie_kwartalnym_adapterem_z_kwotami_kwartalu(
         )
         wolania: list[tuple] = []
 
-        def _zaslepka_v7k(cfg, conn, okres, *, kontekst, srodowisko, tryb_autoryzacji, client=None):
-            wolania.append((okres, srodowisko, tryb_autoryzacji))
+        def _zaslepka_v7k(cfg, conn, okres, *, kontekst, srodowisko, tryb_autoryzacji, client=None, oczekiwany_sha256=None):
+            wolania.append((okres, srodowisko, tryb_autoryzacji, oczekiwany_sha256))
             return None
 
         monkeypatch.setattr(polecenia, "wyslij_jpk_v7k", _zaslepka_v7k)
 
+        # Skrót zapamiętany przed wysyłką: po wyniku wysyłki ekran czyści `_wysylki` i czyta stan od nowa (`_pokaz`),
+        # więc czytanie go po `waitUntil` ścigałoby się z tym odświeżeniem.
+        skrot_pokazany = ekran._wysylki.pozycje[0].skrot
         ekran._wyslij()
         qtbot.waitUntil(lambda: len(wolania) == 1, timeout=5000)
-        assert wolania[0] == (OKRES_KWARTALU, "test", "dane_autoryzujace")
+        assert wolania[0] == (OKRES_KWARTALU, "test", "dane_autoryzujace", skrot_pokazany)
+        assert wolania[0][3] is not None
         assert v7m == []
     finally:
         watek.zatrzymaj()
@@ -877,7 +991,9 @@ def test_anulowanie_dialogu_nie_zleca_wysylki(qtbot, tmp_path, pomost_zadan, mon
     Wysyłka jest zaślepiona licznikiem. Po odrzuceniu ekran zleca odczyt stanu, a kolejka wątku
     wykonuje zlecenia po kolei: gdy ten odczyt wróci, każde wcześniejsze zlecenie wysyłki już by się wykonało.
     Wynik: zero wywołań bramki i zero prób w `proba_wysylki_jpk`."""
-    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, przygotuj=_przygotuj_miesiac_z_plikiem(_cfg(tmp_path))
+    )
     try:
         ekran = EkranWysylkiMiesiaca(cfg, watek, _stan_aplikacji())
         qtbot.addWidget(ekran)
@@ -916,7 +1032,7 @@ def test_zmiana_statusu_z_okna_woła_te_sama_usluge_co_cli(
     `zlozenia status`): wpis zostaje, a w bazie zmienia się tylko status."""
     from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 
-    def przygotuj(conn):
+    def przygotuj(conn, _cfg):
         uslugi_zlozenia.odnotuj(
             conn,
             kontekst=kontekst_testowy("test ekranu"),
@@ -1006,13 +1122,28 @@ def _pokaz_okres_kwartalny(qtbot, ekran, okres: str) -> None:
     )
 
 
-def _przygotuj_sprzedaz_pazdziernik(conn: sqlite3.Connection) -> None:
+def _przygotuj_sprzedaz_pazdziernik(conn: sqlite3.Connection, _cfg) -> None:
     rv.zasilanie_sprzedaz(
         conn,
         _dodaj_fakture_sprzedazy(
             conn, numer="FV/2026/10", data="2026-10-05", pozycje=(("23", "1000.00", "230.00"),)
         ),
     )
+
+
+def _przygotuj_ewidencje_v7k_pazdziernik(cfg):
+    """Sprzedaż października i plik JPK_V7K za ten miesiąc (ewidencja, bez deklaracji). Wysyłka potwierdza skrót
+    tego pliku, więc bez zapisanego pliku scena nie dochodzi do potwierdzenia."""
+
+    def przygotuj(conn: sqlite3.Connection, _cfg) -> None:
+        _przygotuj_sprzedaz_pazdziernik(conn, _cfg)
+        # Limit małego podatnika w 2026 liczy się potwierdzonym kursem euro (reguła 5: program nie zgaduje).
+        podatki_maly.zapisz_kurs(
+            conn, rok=2026, kurs=Decimal("4.2500"), tabela="193/A/NBP/2025", data_publikacji=date(2025, 10, 1)
+        )
+        uslugi_jpk.generuj_v7k(cfg, conn, f"{ROK}-10", kontekst=kontekst_testowy())
+
+    return przygotuj
 
 
 def test_v7k_za_miesiac_1_kwartalu_wysyla_bez_p39(qtbot, tmp_path, pomost_zadan, monkeypatch):
@@ -1023,7 +1154,7 @@ def test_v7k_za_miesiac_1_kwartalu_wysyla_bez_p39(qtbot, tmp_path, pomost_zadan,
         qtbot,
         pomost_zadan,
         tmp_path,
-        przygotuj=_przygotuj_sprzedaz_pazdziernik,
+        przygotuj=_przygotuj_ewidencje_v7k_pazdziernik(_cfg(tmp_path)),
         czestotliwosc_jpk="kwartalna",
     )
     try:

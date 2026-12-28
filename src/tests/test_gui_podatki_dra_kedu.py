@@ -88,6 +88,13 @@ def bez_okien(monkeypatch):
     return okna
 
 
+def _zapisz_przez_podglad(qtbot, panel) -> None:
+    """Zapis po podglądzie: „Pokaż DRA”, a dopiero potem „Zapisz plik” z jego skrótem."""
+    panel._przycisk.click()
+    qtbot.waitUntil(lambda: panel._przycisk_zapisu.isEnabled(), timeout=10000)
+    panel._przycisk_zapisu.click()
+
+
 def test_przycisk_zapisuje_plik_i_pokazuje_sciezke_sha256_i_wydruk_bez_peselu(
     qtbot, tmp_path, pomost_zadan, zamknij_watek
 ):
@@ -97,7 +104,7 @@ def test_przycisk_zapisuje_plik_i_pokazuje_sciezke_sha256_i_wydruk_bez_peselu(
     assert panel._wydruk.isHidden() and not panel._przycisk_odnotuj.isEnabled()
 
     panel._pole_okres.setText(OKRES)
-    panel._przycisk.click()
+    _zapisz_przez_podglad(qtbot, panel)
     qtbot.waitUntil(lambda: panel.ostatni_plik is not None, timeout=10000)
 
     plik = cfg.sciezka("biezace") / "2026" / "zus" / f"{OKRES}-dra-01-kedu.xml"
@@ -112,12 +119,37 @@ def test_przycisk_zapisuje_plik_i_pokazuje_sciezke_sha256_i_wydruk_bez_peselu(
     assert panel._przycisk.isEnabled() and panel._przycisk_odnotuj.isEnabled()
 
 
+def test_zmiana_pola_po_podgladzie_wylacza_zapis(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    """Po „Pokaż DRA” zmiana miesiąca, korekty albo VIII.02 wyłącza „Zapisz plik”: zapis idzie tylko z tym, co pokazano."""
+    _cfg_, watek, ekran, _ = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_dra_kedu
+    panel._pole_okres.setText(OKRES)
+    panel._przycisk.click()
+    qtbot.waitUntil(lambda: panel._przycisk_zapisu.isEnabled(), timeout=10000)
+
+    panel._pole_okres.setText("2026-08")
+    assert not panel._przycisk_zapisu.isEnabled()
+
+    panel._pole_okres.setText(OKRES)
+    panel._przycisk.click()
+    qtbot.waitUntil(lambda: panel._przycisk_zapisu.isEnabled(), timeout=10000)
+    panel._korekta.setChecked(True)
+    assert not panel._przycisk_zapisu.isEnabled()
+
+    panel._korekta.setChecked(False)
+    panel._przycisk.click()
+    qtbot.waitUntil(lambda: panel._przycisk_zapisu.isEnabled(), timeout=10000)
+    panel._pole_stanowisk.setText("2")
+    assert not panel._przycisk_zapisu.isEnabled()
+
+
 def test_odnotowanie_zapisuje_wpis_z_sha256_pliku(qtbot, tmp_path, pomost_zadan, zamknij_watek):
     _cfg_, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
     zamknij_watek.append(watek)
     panel = ekran.panel_dra_kedu
     panel._pole_okres.setText(OKRES)
-    panel._przycisk.click()
+    _zapisz_przez_podglad(qtbot, panel)
     qtbot.waitUntil(lambda: panel.ostatni_plik is not None, timeout=10000)
     sha = panel.ostatni_plik.sha256
 
@@ -138,7 +170,7 @@ def test_odnotowanie_pliku_zmienionego_po_wydruku_to_odmowa(
     zamknij_watek.append(watek)
     panel = ekran.panel_dra_kedu
     panel._pole_okres.setText(OKRES)
-    panel._przycisk.click()
+    _zapisz_przez_podglad(qtbot, panel)
     qtbot.waitUntil(lambda: panel.ostatni_plik is not None, timeout=10000)
     panel.ostatni_plik.sciezka.write_bytes(b"inny plik")
 
@@ -180,7 +212,7 @@ def test_wyczysc_przywraca_stan_poczatkowy(qtbot, tmp_path, pomost_zadan, zamkni
     zamknij_watek.append(watek)
     panel = ekran.panel_dra_kedu
     panel._pole_okres.setText(OKRES)
-    panel._przycisk.click()
+    _zapisz_przez_podglad(qtbot, panel)
     qtbot.waitUntil(lambda: panel.ostatni_plik is not None, timeout=10000)
 
     panel.wyczysc()
@@ -198,7 +230,7 @@ def test_korekta_zaznaczona_bez_zmian_danych_odmawia_i_nie_zapisuje_numeru_02(
     zamknij_watek.append(watek)
     panel = ekran.panel_dra_kedu
     panel._pole_okres.setText(OKRES)
-    panel._przycisk.click()
+    _zapisz_przez_podglad(qtbot, panel)
     qtbot.waitUntil(lambda: panel.ostatni_plik is not None, timeout=10000)
     panel._pole_zlozono.setText("2026-10-15")
     panel._przycisk_odnotuj.click()

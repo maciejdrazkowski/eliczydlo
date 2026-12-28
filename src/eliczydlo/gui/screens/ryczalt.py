@@ -68,6 +68,7 @@ from eliczydlo.uslugi.ryczalt import (
 
 _POL_LISTA = "ryczalt_ewidencja"
 _POL_DODAJ = "ryczalt_dodaj_przychod"
+_POL_PRZYCHOD_ROKU = "ryczalt_przychod_roku"
 _POL_JPK = "ryczalt_jpk_ewp"
 _POL_KORYGUJ = "ryczalt_korekta"
 _POL_NAJEM = "ryczalt_najem_ustaw"
@@ -121,6 +122,7 @@ class _PrzychodDialog(QDialog):
         self._najem.addItem("wybierz dla punktu 4", None)
         self._najem.addItem("nie, działalność (lit. b-g)", False)
         self._najem.addItem("tak, najem prywatny", True)
+        self._mimo = QCheckBox("Wpisz mimo to (drugi wpis tej samej faktury: ten sam numer, punkt i data)")
 
         formularz = QFormLayout()
         formularz.addRow("Data uzyskania przychodu", self._data)
@@ -130,6 +132,7 @@ class _PrzychodDialog(QDialog):
         formularz.addRow(self._wpis_inny, self._data_wpisu)
         formularz.addRow(self._podmiot)
         formularz.addRow("Najem prywatny (art. 6 ust. 1a): wymagane dla punktu 4", self._najem)
+        formularz.addRow(self._mimo)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -162,6 +165,9 @@ class _PrzychodDialog(QDialog):
     def najem_prywatny(self) -> bool | None:
         wartosc = self._najem.currentData()
         return None if wartosc is None else bool(wartosc)
+
+    def mimo_powtorzenia(self) -> bool:
+        return self._mimo.isChecked()
 
 
 class _MiesiacDialog(QDialog):
@@ -513,10 +519,13 @@ def tekst_zaliczki(zaliczka: ZaliczkaRyczaltu) -> str:
 
 def tekst_skladki(skladka: SkladkaZdrowotnaRyczaltu) -> str:
     """Składka zdrowotna za miesiąc z przychodami narastająco do końca miesiąca (art. 81 ust. 2f)."""
-    return (
+    tekst = (
         f"Składka zdrowotna za {skladka.miesiac}: {formatuj_kwote(skladka.skladka)} zł "
         f"(przychody narastająco {formatuj_kwote(skladka.przychod_narastajaco)} zł)."
     )
+    if skladka.powod:
+        tekst += f" Powód: {skladka.powod}."
+    return tekst
 
 
 def tekst_rocznej(roczna: RozliczenieZdrowotnejRyczaltu) -> str:
@@ -598,6 +607,8 @@ class EkranRyczalt(QWidget):
         self._przycisk_pit28.clicked.connect(self._pit28)
         self._przycisk_pit28_xml = QPushButton("Zeznanie PIT-28 (XML)…")
         self._przycisk_pit28_xml.clicked.connect(self._pit28_xml)
+        self._przycisk_przychod_roku = QPushButton("Potwierdź kompletność roku…")
+        self._przycisk_przychod_roku.clicked.connect(self._potwierdz_przychod_roku)
 
         # Jedenaście przycisków z długimi napisami zawija się w kilka linii, zamiast żądać szerokości okna.
         pasek_akcji = RzadZawijany()
@@ -612,6 +623,7 @@ class EkranRyczalt(QWidget):
         pasek_akcji.addWidget(self._przycisk_kwartalna)
         pasek_akcji.addWidget(self._przycisk_pit28)
         pasek_akcji.addWidget(self._przycisk_pit28_xml)
+        pasek_akcji.addWidget(self._przycisk_przychod_roku)
         pasek_akcji.addStretch()
 
         self._panel_jpk = PanelPlikowSerwera(watek, self, nazwa_rodzaju="JPK_EWP(4)")
@@ -654,6 +666,7 @@ class EkranRyczalt(QWidget):
             _POL_KWARTALNA,
             _POL_PIT28,
             _POL_PIT28_XML,
+            _POL_PRZYCHOD_ROKU,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
@@ -716,6 +729,24 @@ class EkranRyczalt(QWidget):
             data_wpisu=dialog.data_wpisu(),
             podmiot_powiazany=dialog.podmiot_powiazany(),
             najem_prywatny=dialog.najem_prywatny(),
+            mimo_powtorzenia=dialog.mimo_powtorzenia(),
+        )
+
+    def _potwierdz_przychod_roku(self) -> None:
+        odpowiedz = QMessageBox.question(
+            self,
+            "Potwierdź kompletność ewidencji",
+            f"Potwierdzasz, że ewidencja ryczałtu za {self._rok} r. ma cały przychód z działalności, "
+            "także za miesiące przed pierwszym wpisem? Program sam tego nie sprawdza.",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PRZYCHOD_ROKU,
+            polecenia.potwierdz_przychod_roku_ryczalt,
+            rok=self._rok,
         )
 
     def _zaliczka(self) -> None:
@@ -896,6 +927,12 @@ class EkranRyczalt(QWidget):
                 "Zapisano przychód",
                 f"Zapisano wpis nr {wpis.id}: punkt {wpis.punkt}, stawka {wpis.stawka_procent} %, "
                 f"kwota {formatuj_kwote(wpis.kwota)}.",
+            )
+            self.odswiez()
+        elif id_polecenia == _POL_PRZYCHOD_ROKU:
+            self._ustaw_zajety(False)
+            QMessageBox.information(
+                self, "Potwierdzono", f"Potwierdzono kompletność ewidencji ryczałtu za {self._rok} r."
             )
             self.odswiez()
         elif id_polecenia == _POL_KORYGUJ:

@@ -22,8 +22,6 @@ decyduje, jak je pokazać.
 from __future__ import annotations
 
 import calendar
-import hashlib
-import json
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -104,6 +102,7 @@ from eliczydlo.ksiegi.rozrachunki import (
 )
 from eliczydlo.rejestr_vat.model import PodstawaCzesciowego, PrawoDoOdliczenia
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+from eliczydlo.uslugi import plan_zmiany
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi.wejscie import operacja
@@ -2300,12 +2299,6 @@ def _dane_planu(
     }
 
 
-def _kod_planu(dane: dict[str, object]) -> str:
-    """Pierwsze 12 znaków sha256 z kanonicznego JSON planu: dwa podglądy tego samego stanu dają ten sam kod."""
-    kanoniczny = json.dumps(dane, sort_keys=True, ensure_ascii=False)
-    return hashlib.sha256(kanoniczny.encode("utf-8")).hexdigest()[:12]
-
-
 def _tekst_podgladu(
     srodek_trwaly_id: int,
     naped: str,
@@ -2409,7 +2402,7 @@ def _plan_naprawy_limitu(conn: sqlite3.Connection, *, srodek_trwaly_id: int) -> 
     naprawy, decyzje, zamkniete = _podzial_odpisow(przeglad)
     reczne = _reczne_w_planie(conn, naprawy, decyzje)
     dane = _dane_planu(srodek_trwaly_id, naped, emisja_co2, naprawy, decyzje, zamkniete, przeglad.bez_reguly, reczne)
-    kod = _kod_planu(dane)
+    kod = plan_zmiany.kod_planu(dane)
     tekst = _tekst_podgladu(
         srodek_trwaly_id, naped, emisja_co2, naprawy, decyzje, zamkniete, przeglad.bez_reguly, reczne, kod
     )

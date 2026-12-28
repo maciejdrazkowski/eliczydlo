@@ -124,7 +124,7 @@ def _dwoch_wspolnikow_i_zaliczki(cfg, conn) -> None:
 
 def test_krok_6_spolki_cywilnej_to_tylko_vat_bez_odmowy_i_bez_pit(cfg, conn):
     # Brak deklaracji za sierpień w programie: P_39 września wpisuje człowiek, tu zero (program nie zgaduje).
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy("nadwyżka P_39 września"))
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, OKRES, "0", kontekst=kontekst_testowy("nadwyżka P_39 września"))
     wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, OKRES, dzisiaj=DZISIAJ)
 
     assert [p.rodzaj for p in wynik.pozycje] == [wplaty.RODZAJ_VAT]
@@ -140,7 +140,7 @@ def test_krok_6_spolki_cywilnej_to_tylko_vat_bez_odmowy_i_bez_pit(cfg, conn):
 
 def test_krok_6_zaliczki_wspolnikow_sa_informacja_bez_sumy_i_bez_qr(cfg, conn):
     # Brak deklaracji za sierpień w programie: P_39 września wpisuje człowiek, tu zero (program nie zgaduje).
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy("nadwyżka P_39 września"))
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, OKRES, "0", kontekst=kontekst_testowy("nadwyżka P_39 września"))
     _przychod_wrzesien(conn)
     _dwoch_wspolnikow_i_zaliczki(cfg, conn)
 
@@ -167,7 +167,7 @@ def test_krok_6_bez_policzonych_zaliczek_mowi_co_zrobic_a_nie_podaje_zera(cfg, c
 
 def test_dane_platnosci_spolki_cywilnej_vat_i_informacja_o_zaliczkach(cfg, conn):
     # Brak deklaracji za sierpień w programie: P_39 września wpisuje człowiek, tu zero (program nie zgaduje).
-    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy("nadwyżka P_39 września"))
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, OKRES, "0", kontekst=kontekst_testowy("nadwyżka P_39 września"))
     _przychod_wrzesien(conn)
     _dwoch_wspolnikow_i_zaliczki(cfg, conn)
 

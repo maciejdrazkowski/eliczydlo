@@ -90,6 +90,10 @@ def repo(tmp_path: Path) -> Path:
 def _uruchom(repo: Path, *argv: str) -> int:
     return main(["--config", str(repo / "config.toml"), *argv])
 
+
+#: Skrót pliku podany w testach wysyłki na produkcji (64 znaki szesnastkowe, dane testowe).
+SKROT = "a" * 64
+
 def _wiersz_dziennika(repo: Path):
     """Ślad jednorazowego nadpisania środowiska z CLI. Operacja jest
     OSOBNA od `ksef_zmiana_srodowiska` (trwałe przełączenie z okna
@@ -417,6 +421,8 @@ def test_jpk_wyslij_z_flaga_nie_zapisuje_sladu_ksef(repo, capsys, monkeypatch):
         "--srodowisko",
         "prod",
         "--potwierdzam-srodowisko",
+        "--oczekiwany-sha256",
+        SKROT,
     )
 
     assert kod == 0
@@ -578,7 +584,7 @@ def test_jpk_v7k_odwrotna_konfiguracja_bez_flag_idzie_na_jpk_a_nie_ksef(tmp_path
     wywolania: list[str] = []
     monkeypatch.setattr(uslugi_jpk, "wyslij_v7k_i_zapisz", _atrapa_v7k(wywolania))
 
-    kod = _uruchom(repo, "jpk", "wyslij-v7k", "--okres", "2026-09")
+    kod = _uruchom(repo, "jpk", "wyslij-v7k", "--okres", "2026-09", "--oczekiwany-sha256", SKROT)
 
     assert kod == 0
     assert wywolania == ["prod"]
@@ -606,6 +612,8 @@ def test_jpk_wyslij_z_flaga_zapisuje_slad_jpk_test_na_prod(repo, capsys, monkeyp
         "--srodowisko",
         "prod",
         "--potwierdzam-srodowisko",
+        "--oczekiwany-sha256",
+        SKROT,
     )
 
     assert kod == 0
@@ -634,6 +642,8 @@ def test_jpk_wyslij_wysylka_poszla_a_zapis_upo_nie_slad_zostaje(repo, capsys, mo
         "--srodowisko",
         "prod",
         "--potwierdzam-srodowisko",
+        "--oczekiwany-sha256",
+        SKROT,
     )
 
     assert kod == 1
@@ -763,7 +773,7 @@ def test_jpk_wyslij_bez_flagi_idzie_na_jpk_gdy_ksef_test(tmp_path, capsys, monke
     wywolania: list[str] = []
     monkeypatch.setattr(uslugi_jpk, "wyslij_v7m_i_zapisz", _atrapa_v7k(wywolania))
 
-    kod = _uruchom(repo, "jpk", "wyslij", "--okres", "2026-11")
+    kod = _uruchom(repo, "jpk", "wyslij", "--okres", "2026-11", "--oczekiwany-sha256", SKROT)
 
     assert kod == 0
     assert wywolania == ["prod"]
@@ -772,6 +782,86 @@ def test_jpk_wyslij_bez_flagi_idzie_na_jpk_gdy_ksef_test(tmp_path, capsys, monke
     assert uslugi_jpk.UWAGA_SRODOWISKO_TEST not in wydruk
     assert _wiersz_operacji(repo, "jpk_srodowisko_jednorazowe") is None
     assert _wiersz_operacji(repo, "ksef_srodowisko_jednorazowe") is None
+
+
+def _atrapa_z_skrotem(przekazane: list[str]):
+    """Atrapa V7M, która zapisuje skrót przekazany do usługi i zwraca udaną wysyłkę jak `_atrapa_jpk_udana`."""
+
+    def _atrapa(cfg, conn, okres, **kwargs):
+        przekazane.append(kwargs["oczekiwany_sha256"])
+        return _atrapa_jpk_udana(cfg, conn, okres, **kwargs)
+
+    return _atrapa
+
+
+def _atrapa_v7k_z_skrotem(przekazane: list[str]):
+    """Atrapa V7K z zapisem skrótu, tak jak `_atrapa_z_skrotem`, ale na drodze kwartalnej."""
+
+    def _atrapa(cfg, conn, okres, **kwargs):
+        przekazane.append(kwargs["oczekiwany_sha256"])
+        return _atrapa_v7k([])(cfg, conn, okres, **kwargs)
+
+    return _atrapa
+
+
+def test_jpk_wyslij_prod_bez_skrotu_odmawia_przed_usluga(repo, capsys, monkeypatch):
+    """Na produkcji `jpk wyslij` bez `--oczekiwany-sha256` odmawia, zanim cokolwiek pójdzie do urzędu. Bez skrótu
+    nie wiadomo, który plik człowiek potwierdził. Odmowa nie zostawia śladu jednorazowego środowiska."""
+    wywolania: list[str] = []
+    monkeypatch.setattr(uslugi_jpk, "wyslij_v7m_i_zapisz", _atrapa_z_skrotem(wywolania))
+
+    kod = _uruchom(repo, "jpk", "wyslij", "--okres", "2026-08", "--srodowisko", "prod", "--potwierdzam-srodowisko")
+
+    assert kod == 1
+    assert wywolania == []
+    assert "--oczekiwany-sha256" in capsys.readouterr().out
+    assert _wiersz_operacji(repo, "jpk_srodowisko_jednorazowe") is None
+
+
+def test_jpk_v7k_prod_bez_skrotu_odmawia_przed_usluga(tmp_path, capsys, monkeypatch):
+    """`jpk wyslij-v7k` na produkcji (środowisko z `[jpk]`) bez skrótu odmawia przed usługą tak samo jak V7M."""
+    repo = _repo(tmp_path, srodowisko_domyslne="test", jpk_srodowisko_domyslne="prod")
+    wywolania: list[str] = []
+    monkeypatch.setattr(uslugi_jpk, "wyslij_v7k_i_zapisz", _atrapa_v7k_z_skrotem(wywolania))
+
+    kod = _uruchom(repo, "jpk", "wyslij-v7k", "--okres", "2026-09")
+
+    assert kod == 1
+    assert wywolania == []
+    assert "--oczekiwany-sha256" in capsys.readouterr().out
+
+
+def test_jpk_wyslij_prod_ze_skrotem_podaje_go_do_uslugi(repo, monkeypatch):
+    """Skrót z opcji idzie do usługi bez zmian. To ona porównuje go z plikiem na dysku przed wierszem próby."""
+    przekazane: list[str] = []
+    monkeypatch.setattr(uslugi_jpk, "wyslij_v7m_i_zapisz", _atrapa_z_skrotem(przekazane))
+
+    kod = _uruchom(
+        repo,
+        "jpk",
+        "wyslij",
+        "--okres",
+        "2026-08",
+        "--srodowisko",
+        "prod",
+        "--potwierdzam-srodowisko",
+        "--oczekiwany-sha256",
+        SKROT,
+    )
+
+    assert kod == 0
+    assert przekazane == [SKROT]
+
+
+def test_jpk_v7k_prod_ze_skrotem_podaje_go_do_uslugi(tmp_path, monkeypatch):
+    repo = _repo(tmp_path, srodowisko_domyslne="test", jpk_srodowisko_domyslne="prod")
+    przekazane: list[str] = []
+    monkeypatch.setattr(uslugi_jpk, "wyslij_v7k_i_zapisz", _atrapa_v7k_z_skrotem(przekazane))
+
+    kod = _uruchom(repo, "jpk", "wyslij-v7k", "--okres", "2026-09", "--oczekiwany-sha256", SKROT)
+
+    assert kod == 0
+    assert przekazane == [SKROT]
 
 
 def test_pull_bez_raport_pokazuje_zdanie_o_fakturze_nieznanego_rodzaju(repo, capsys, monkeypatch):

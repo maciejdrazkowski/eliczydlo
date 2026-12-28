@@ -13,7 +13,6 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import hashlib
-import json
 import os
 import re
 import sqlite3
@@ -67,6 +66,7 @@ from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 from eliczydlo.uslugi import ksiegi_dokumenty
+from eliczydlo.uslugi import plan_zmiany
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 from eliczydlo.uslugi import zamkniecie_okresu
@@ -5020,14 +5020,6 @@ class _WycofajSymulacje(Exception):
         self.wynik = wynik
 
 
-class _WycofajPodglad(Exception):
-    """Koniec podglądu: plan jest policzony, a blok `transakcja` ma się wycofać."""
-
-    def __init__(self, plan: _Plan) -> None:
-        super().__init__("podgląd przeliczenia")
-        self.plan = plan
-
-
 class _BladPozycji(Exception):
     """Odmowa dodania jednej pozycji w symulacji. Niesie jej id, żeby podgląd ją nazwał."""
 
@@ -5483,11 +5475,6 @@ def _kanoniczny_plan(
     }
 
 
-def _kod_planu(kanoniczny: dict[str, object]) -> str:
-    kanon = json.dumps(kanoniczny, sort_keys=True, ensure_ascii=False)
-    return hashlib.sha256(kanon.encode("utf-8")).hexdigest()[:12]
-
-
 def _droga_reczna(conn: sqlite3.Connection, lista: ListaPlac, lancuch: list[PozycjaListy]) -> str:
     """Ręczna droga dla całej osoby, gdy zapisu nie da się odtworzyć: usunąć jej pozycje od ostatniej, potem dodać je
     od nowa w kolejności zapisu. Gotówka do wpisania to brutto bez natury i bez ekwiwalentu, bo zapisane brutto zawiera
@@ -5663,7 +5650,7 @@ def _plan_listy(
         zmiany=zmiany_posortowane,
         bez_zmian=bez_zmian_posortowane,
         nie_wchodza=nie_wchodza_posortowane,
-        kod=_kod_planu(kanoniczny),
+        kod=plan_zmiany.kod_planu(kanoniczny),
         tekst=_tekst_planu(lista.id, zmiany_posortowane, bez_zmian_posortowane, nie_wchodza_posortowane),
     )
     return _Plan(publiczny=publiczny, do_przeliczenia=tuple(do_przeliczenia))
@@ -5674,13 +5661,13 @@ def przelicz_liste_plac(
 ) -> PlanPrzeliczeniaListy:
     """Podgląd przeliczenia roboczej listy: każdą pozycję liczy od nowa tym samym kodem co dodanie, a nic nie zapisuje.
     Cały przebieg idzie w bloku, który się wycofuje, więc dziennik i wiersze wracają do stanu sprzed wywołania."""
-    try:
-        with transakcja(conn):
-            lista = _robocza_lista(conn, lista_id)
-            plan = _plan_listy(cfg, conn, kontekst=kontekst, lista=lista)
-            raise _WycofajPodglad(plan)
-    except _WycofajPodglad as koniec:
-        return koniec.plan.publiczny
+
+    def _podglad() -> _Plan:
+        lista = _robocza_lista(conn, lista_id)
+        return _plan_listy(cfg, conn, kontekst=kontekst, lista=lista)
+
+    plan = plan_zmiany.proba(conn, _podglad)
+    return plan.publiczny
 
 
 def zatwierdz_przeliczenie_listy_plac(
@@ -9470,6 +9457,9 @@ def zapisz_pit4r(
     `zbuduj_pit4r` zostawia katalog nietknięty. Zapisany plik zostawia wpis `pit4r_zapisany`."""
     xml, wydruk = zbuduj_pit4r(cfg, conn, rok=rok, dzisiaj=dzisiaj)
     skrot = hashlib.sha256(xml).hexdigest()
+    uslugi_zlozenia.sprawdz_ponowne_zlozenie(
+        conn, warunek=zlozenia_model.WARUNEK_PIT4R, dokument="PIT-4R", rok=rok, xml=xml, wydruk=wydruk
+    )
     katalog = cfg.sciezka("biezace") / str(rok) / "pit4r"
     sciezka = katalog / f"{skrot[:12]}-PIT-4R_{rok}.xml"
     _zapisz_deklaracje(
@@ -9934,6 +9924,9 @@ def zapisz_pit8ar(
     katalog nietknięty. Zapisany plik zostawia wpis `pit8ar_zapisany`."""
     xml, wydruk = zbuduj_pit8ar(cfg, conn, rok=rok, dzisiaj=dzisiaj, terminowosc=terminowosc)
     skrot = hashlib.sha256(xml).hexdigest()
+    uslugi_zlozenia.sprawdz_ponowne_zlozenie(
+        conn, warunek=zlozenia_model.WARUNEK_PIT8AR, dokument="PIT-8AR", rok=rok, xml=xml, wydruk=wydruk
+    )
     katalog = cfg.sciezka("biezace") / str(rok) / "pit8ar"
     sciezka = katalog / f"{skrot[:12]}-PIT-8AR_{rok}.xml"
     _zapisz_deklaracje(

@@ -96,8 +96,8 @@ def test_strona_pokazuje_wymog_i_przyciski_gdy_sa_osoby(klient, csrf_sesji, usta
     assert odp.status_code == 200
     tekst = tekst_strony(odp)
     assert "DRA i RCA płatnika za 2026-12 jest wymagana" in tekst
-    assert f"Plik DRA i RCA płatnika za {OKRES}" in tekst
-    assert 'action="/dra-rca-platnika/plik"' in odp.text
+    assert f"Pokaż DRA i RCA płatnika za {OKRES}" in tekst
+    assert 'action="/dra-rca-platnika/podglad"' in odp.text
     assert 'action="/dra-rca-platnika/wplata"' in odp.text
     assert PESEL_WLASCICIEL not in odp.text
 
@@ -189,7 +189,8 @@ def test_pobranie_oddaje_plik_i_odmawia_przy_innym_sha256(klient, csrf_sesji, us
 
     inny = _post(klient, csrf_sesji, "/dra-rca-platnika/pobierz", okres=OKRES, sha256="0" * 64)
     assert inny.status_code == 409
-    assert "inny SHA-256" in tekst_strony(inny) and sha in tekst_strony(inny)
+    assert "zmieniły się od podglądu" in tekst_strony(inny)
+    assert plik.read_bytes() == odp.content
 
 
 @pokrywa_mutacje("odnotuj_zlozenie_dra_rca_kedu")

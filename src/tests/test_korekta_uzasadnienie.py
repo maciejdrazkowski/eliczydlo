@@ -17,9 +17,13 @@ import pytest
 from lxml import etree
 
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
-from eliczydlo.bledy import PodatkiError
+from eliczydlo.bledy import PodatkiError, VatJpkError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.core import zegar
+from eliczydlo.klienci import sesja as sesja_bazy
+from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import v7m
@@ -28,6 +32,7 @@ from eliczydlo.podatki.rejestr_regul import Podstawa
 from eliczydlo.podatki.wzory_pit36l import wzor_dla_roku
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.zlozenia import model as zlozenia_model
+from tests.conftest import oznacz_podmiot
 from tests.test_pit36l_xml import _DZIS, _PODATNIK, _config, _dane, _zaliczki, _zbuduj_rok_2026
 
 _DZIEN = date(2026, 12, 20)
@@ -48,6 +53,8 @@ def jdg(tmp_path: Path):
     cfg = core_config.wczytaj(sciezka_config=_config(tmp_path))
     polaczenie = db.polacz(cfg.sciezka("baza_danych"))
     db.migruj(polaczenie)
+    # Zapis z podglądu idzie przez `operacja`, która odmawia bazy bez właściciela (jak w `test_uslugi_jpk`).
+    oznacz_podmiot(polaczenie)
     yield cfg, polaczenie
     polaczenie.close()
 
@@ -452,6 +459,69 @@ def test_jpk_korekta_z_uzasadnieniem_pisze_plik_i_zapisuje_wiersz(jdg, monkeypat
     ((rodzaj, okres, nadplata, tekst),) = _wiersze_uzasadnien(conn)
     assert (rodzaj, okres, tekst) == ("JPK_V7M", "2026-10", "Zawyżony podatek naliczony")
     assert Decimal(str(nadplata)) == Decimal("10001")
+
+
+def _profil_miesieczny(conn) -> None:
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+
+def _zapis_z_podgladu(cfg, conn, *, data: datetime, sha256: str, uzasadnienie: str | None = None):
+    return uslugi_jpk.generuj_v7m(
+        cfg,
+        conn,
+        _OKRES,
+        kontekst=sesja_bazy.nowy_kontekst(cfg.firma_nip, zrodlo="test", powod="test"),
+        data_wytworzenia=data,
+        uzasadnienie=uzasadnienie,
+        oczekiwany_sha256=sha256,
+    )
+
+
+def test_zapis_z_podgladu_sprawdza_korekte_takze_na_dzis(jdg, monkeypatch):
+    """Data wytworzenia z podglądu może być wsteczna. 30.09.2026 jest przed progiem, więc korekta z nadpłatą
+    10 001 zł bez uzasadnienia przeszłaby tę kontrolę. Zapis sprawdza ją także na dzisiejszy dzień i odmawia przed plikiem."""
+    cfg, conn = jdg
+    _profil_miesieczny(conn)
+    _jpk_z_nadplata(conn, monkeypatch, "10001")
+    monkeypatch.setattr(zegar, "teraz", lambda: datetime(2026, 12, 28, 10, 0, 0).astimezone())
+
+    with pytest.raises(PodatkiError) as blad:
+        _zapis_z_podgladu(cfg, conn, data=datetime(2026, 9, 30, 12, 0, 0), sha256="0" * 64)
+
+    assert blad.value.kod == "podatki.korekta_bez_uzasadnienia"
+    assert _wiersze_uzasadnien(conn) == []
+    assert list(cfg.sciezka("biezace").rglob("*.xml")) == []
+
+
+def test_zapis_z_podgladu_z_uzasadnieniem_przechodzi_kontrole_na_dzis(jdg, monkeypatch):
+    """Z uzasadnieniem kontrola na dziś przechodzi, więc zapis dochodzi do porównania skrótu. Skrót z innych danych
+    odmawia z kodem `jpk.podglad_nieaktualny`."""
+    cfg, conn = jdg
+    _profil_miesieczny(conn)
+    _jpk_z_nadplata(conn, monkeypatch, "10001")
+    monkeypatch.setattr(zegar, "teraz", lambda: datetime(2026, 12, 28, 10, 0, 0).astimezone())
+
+    with pytest.raises(VatJpkError) as blad:
+        _zapis_z_podgladu(
+            cfg,
+            conn,
+            data=datetime(2026, 9, 30, 12, 0, 0),
+            sha256="0" * 64,
+            uzasadnienie=" Zawyżony podatek naliczony ",
+        )
+
+    assert blad.value.kod == "jpk.podglad_nieaktualny"
+    assert _wiersze_uzasadnien(conn) == []
+    assert list(cfg.sciezka("biezace").rglob("*.xml")) == []
 
 
 def _przyjety_plik_v7m(conn, *, proba_p51: str | None, rejestr_p51: str | None) -> None:

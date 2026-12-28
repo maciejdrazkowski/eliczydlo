@@ -321,6 +321,7 @@ def popraw_kurs_waluty(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odmowa_zwalnia_token=True,
+        ustawia_stan=True,
     )
 
 
@@ -365,6 +366,7 @@ def popraw_kurs(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odmowa_zwalnia_token=True,
+        ustawia_stan=True,
     )
 
 

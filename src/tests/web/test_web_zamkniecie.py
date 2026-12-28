@@ -60,7 +60,7 @@ def test_widok_zamkniecia_zgodny_z_adapterem(klient, csrf_sesji, ustawienia, baz
         )
         # P_39 września czeka na nadwyżkę z sierpnia, a deklaracji za sierpień w programie nie ma:
         # wpis zerem (jak `jpk nadwyzka-otwarcia --kwota 0`), bo program nie zgaduje.
-        uslugi_jpk.ustaw_nadwyzke_otwarcia(baza_ksiegowa, OKRES, "0", kontekst=kontekst())
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(ustawienia.cfg, baza_ksiegowa, OKRES, "0", kontekst=kontekst())
     pods = polecenia.pobierz_podsumowanie_zamkniecia(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=kontekst())
     odp = klient.get(f"/zamkniecie?okres={OKRES}")
     assert odp.status_code == 200

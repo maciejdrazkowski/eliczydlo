@@ -113,7 +113,25 @@ def _wymog_i_plik(qtbot, panel, okres: str = OKRES) -> None:
     panel._przycisk_wymogu.click()
     qtbot.waitUntil(lambda: panel._przycisk.isEnabled(), timeout=10000)
     panel._przycisk.click()
+    qtbot.waitUntil(lambda: panel._przycisk_zapisu.isEnabled(), timeout=10000)
+    panel._przycisk_zapisu.click()
     qtbot.waitUntil(lambda: panel.ostatni_plik is not None, timeout=10000)
+
+
+def test_zmiana_miesiaca_po_podgladzie_wylacza_zapis(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    """Po podglądzie zmiana miesiąca albo VIII.02 wyłącza „Zapisz plik”: zapis idzie tylko z tym, co pokazano."""
+    _cfg_, watek, ekran, _ = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_dra_rca
+    panel._pole_okres.setText(OKRES)
+    panel._przycisk_wymogu.click()
+    qtbot.waitUntil(lambda: panel._przycisk.isEnabled(), timeout=10000)
+    panel._przycisk.click()
+    qtbot.waitUntil(lambda: panel._przycisk_zapisu.isEnabled(), timeout=10000)
+
+    panel._pole_stanowisk.setText("2")
+
+    assert not panel._przycisk_zapisu.isEnabled()
 
 
 def test_wymog_i_plik_z_osobami_pokazuja_sumy_i_sha256_bez_peselu(

@@ -2483,7 +2483,7 @@ def test_jpk_bez_stawki_krajowej_nie_zapisuje_pliku_ani_wiersza(tmp_path, czesto
     cfg, conn = _baza_z_profilem_vat(tmp_path, "czynny", czestotliwosc_jpk=czestotliwosc)
     try:
         _wdt(cfg, conn, wartosc="10000,00")
-        uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, okres, "0", kontekst=_kontekst())
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, okres, "0", kontekst=_kontekst())
 
         with pytest.raises(VatJpkError) as blad:
             generuj(cfg, conn, okres, kontekst=_kontekst())

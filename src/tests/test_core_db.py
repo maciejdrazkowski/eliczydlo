@@ -376,6 +376,10 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0487_sytuacje",
         "0488_rodzaj_faktury_zakupu_z_ksef",
         "0489_regula_konta_zakupu",
+        "0490_kwota_spoza_faktur_oss",
+        "0491_decyzja_paczki",
+        "0492_roznica_korekta_srodka",
+        "0494_raport_kasy_zw_i_zero",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 
@@ -1414,6 +1418,48 @@ def test_migracja_0487_sytuacje_tabele_puste_i_wpis_kpir_bez_zmian(tmp_path):
     for tabela in ("sytuacja_odpowiedz", "sytuacja_decyzja", "sytuacja_dowod"):
         assert conn.execute(f"SELECT COUNT(*) FROM {tabela}").fetchone()[0] == 0
     conn.close()
+
+
+def test_migracja_0491_decyzja_paczki_tabela_pusta_i_wpis_kpir_bez_zmian(tmp_path):
+    """0491 dodaje pustą tabelę decyzji paczki. Baza z wpisem KPiR sprzed tej migracji dostaje ją, a wpis zostaje taki
+    sam: migracja niczego nie przenosi ani nie przelicza."""
+    katalog = tmp_path / "przed0491"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem < "0491":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0491.db")
+    db.migruj(conn, katalog=katalog)
+    conn.execute(
+        "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol8_opis, kol11_razem_przychod, zrodlo_typ) "
+        "VALUES (2026, 1, '2026-10', '2026-10-05', 'Usługa testowa', '1000.00', 'faktura_sprzedazy')"
+    )
+    conn.commit()
+    wpis_przed = conn.execute("SELECT * FROM kpir_wpis").fetchall()
+
+    db.migruj(conn)
+
+    assert conn.execute("SELECT * FROM kpir_wpis").fetchall() == wpis_przed
+    assert conn.execute("SELECT COUNT(*) FROM decyzja_paczki").fetchone()[0] == 0
+    conn.close()
+
+
+def test_decyzja_paczki_jedna_czynna_na_klucz_i_nip_podmiotu(conn):
+    """Druga czynna decyzja dla tego samego klucza odpada na indeksie `decyzja_paczki_czynna_klucz`. Decyzja zastąpiona
+    przechodzi, a jej `entity_id` dostaje NIP podmiotu z wyzwalacza, tak jak w tabelach z migracji 0061."""
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    wstaw = (
+        "INSERT INTO decyzja_paczki (klucz, odcisk_danych, powod, stan) VALUES ('zakup:41', 'abc123', 'pytanie', ?)"
+    )
+    conn.execute(wstaw, ("czynna",))
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(wstaw, ("czynna",))
+    conn.execute(wstaw, ("zastapiona",))
+
+    nip = conn.execute("SELECT entity_id FROM podmiot").fetchone()[0]
+    assert conn.execute("SELECT entity_id FROM decyzja_paczki WHERE stan = 'zastapiona'").fetchone()[0] == nip
+    assert conn.execute("SELECT COUNT(*) FROM decyzja_paczki").fetchone()[0] == 2
 
 
 def test_sytuacja_decyzja_jedna_pierwsza_decyzja_na_karte_i_klucz(conn):

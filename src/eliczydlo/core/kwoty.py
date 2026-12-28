@@ -119,17 +119,25 @@ def _liczba_procentowa(tekst: str) -> Decimal:
 
 def parsuj_procent(tekst: str) -> Decimal:
     """Zamienia napis wpisany jako procent (np. `"20"`, `"20%"`,
-    `"20,5"`) na ułamek `Decimal` (`0.20`, `0.205`) — potrzebne przy
-    wpisywaniu stawki amortyzacji rocznej środka trwałego
-    (`kpir.srodki_trwale.przyjmij_srodek_trwaly` wymaga ułamka w
-    przedziale (0, 1], nie liczby procentowej) i proporcji odliczenia
-    VAT (`rejestr_vat.model.zasilanie_zakup` wymaga ułamka w (0, 1)).
+    `"20,5"`) na ułamek `Decimal` (`0.20`, `0.205`). Używa tego stawka
+    amortyzacji rocznej środka trwałego, która wymaga ułamka w przedziale
+    (0, 1] (`kpir.srodki_trwale.przyjmij_srodek_trwaly`). Proporcje odliczenia
+    VAT mają osobną funkcję: `parsuj_proporcje_procent`.
+
+    Liczba bez znaku % poniżej 1 jest dwuznaczna: `0,2` mogłoby znaczyć 0,2 %
+    albo 20 %. Program tego nie zgaduje i odmawia.
 
     Ten sam wzorzec granicy cienkiego klienta co `parsuj_kwote`: GUI podaje napis wpisany przez użytkownika i
     dostaje z powrotem gotowy `Decimal` — dzielenie przez 100 jest
     konwersją jednostki (procent -> ułamek), nie regułą księgową, więc
     mieszka tutaj, po tej samej stronie granicy co `parsuj_kwote`."""
-    return _liczba_procentowa(tekst) / Decimal("100")
+    liczba = _liczba_procentowa(tekst)
+    if "%" not in tekst and Decimal("0") < liczba < Decimal("1"):
+        raise NieprawidloweDaneError(
+            f"Stawka „{tekst.strip()}” bez znaku % to mniej niż 1 %. Wpisz procent: 20 to 20 %, czyli „20” albo „20%”.",
+            kod="kwoty.proporcja_dwuznaczna",
+        )
+    return liczba / Decimal("100")
 
 
 def parsuj_proporcje_procent(tekst: str) -> Decimal:

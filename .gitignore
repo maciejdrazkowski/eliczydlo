@@ -69,3 +69,6 @@ __pycache__/
 *.egg-info/
 build/
 dist/
+
+# Kopia config.toml sprzed zapisu z okna i strony (core/config_zapis.py): dane firmy i JPK, nie do repo.
+*.toml.poprzedni

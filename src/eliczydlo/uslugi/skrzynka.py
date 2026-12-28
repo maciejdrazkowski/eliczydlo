@@ -161,7 +161,6 @@ from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
-from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
 from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
 from eliczydlo.uslugi import zmiana_danych_podmiotu as uslugi_zmiana_danych
 from eliczydlo.uslugi import zus as uslugi_zus
@@ -6096,7 +6095,8 @@ def _pozycja_vat_ue(za: str, rodzaj: str, dzisiaj: date) -> PozycjaSkrzynki:
         tytul = f"VAT-UEK za {za}: złożona informacja nie zgadza się z rejestrem"
         zdanie = (
             f"Za {za} rejestr VAT ma inne kwoty niż złożona informacja VAT-UE, więc trzeba złożyć korektę "
-            "VAT-UEK (art. 101 ustawy o VAT). Najpierw sprawdź, czy złożenie nie zostało odrzucone przez urząd."
+            "VAT-UEK (art. 101 ustawy o VAT). Zmianę samej pozycji call-off (grupa 4) składa się poza programem "
+            "i odnotowuje na ekranie VAT-UE. Najpierw sprawdź, czy złożenie nie zostało odrzucone przez urząd."
         )
     return PozycjaSkrzynki(
         identyfikator=f"vat-ue:{za}",
@@ -7295,7 +7295,7 @@ def _pozycje_pkd(
     zmieniony w konfiguracji wymaga potwierdzenia od nowa."""
     if dzisiaj < date(2027, 1, 1) or uslugi_zdarzenia.pkd_potwierdzony(cfg, conn):
         return ()
-    pkd = uslugi_ustawienia.dane_firmy(cfg).pkd.strip()
+    pkd = uslugi_zdarzenia.kod_pkd(cfg)
     if pkd:
         zdanie = (
             f"Od 1.01.2027 obowiązuje PKD 2025. Potwierdź, że firma ma kod {pkd} "

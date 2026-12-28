@@ -1957,7 +1957,10 @@ def rr_rozlicz_korekte(
                 skutek = "korekty po zapłacie znoszą się nawzajem, bez wiersza rejestru."
             else:
                 skutek = f"odliczenie w okresie {wynik.okres_vat}."
-            return {"wynik": f"Rozliczono korektę VAT RR {wynik.numer} ({wynik.rodzaj}): {skutek}"}
+            tekst = f"Rozliczono korektę VAT RR {wynik.numer} ({wynik.rodzaj}): {skutek}"
+            if wynik.korekta_jpk is not None:
+                tekst += f" {wynik.korekta_jpk}"
+            return {"wynik": tekst}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,

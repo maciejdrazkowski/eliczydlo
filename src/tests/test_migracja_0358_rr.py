@@ -8,11 +8,19 @@ Liczby ręcznie: faktura RR 10 t po 1000 zł, zwrot 700 zł, brutto 10 700 zł, 
 
 from __future__ import annotations
 
+import pytest
+from datetime import UTC, datetime
 from eliczydlo.core import db
 from eliczydlo.uslugi import vat_rr
 from tests.test_vat_rr_uslugi import _kontekst, _rolnik, _wystaw, _zaplac, cfg, conn  # noqa: F401 (fixtury RR)
 
 NUMER = "RR/2027/0001"
+
+
+@pytest.fixture(autouse=True)
+def _zegar_po_zaplatach_2027(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Zapłaty RR z 2027 r. są z przyszłości dla zegara CI (2026 r.), więc zegar programu stoi po nich."""
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 12, 31, 10, 0, tzinfo=UTC))
 
 
 def _wiazanie_wystawienia_z_migracji_0358() -> str:

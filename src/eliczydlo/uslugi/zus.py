@@ -219,8 +219,23 @@ def wakacje_wlasciciela(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str)
     return tryb.budzet_suma != 0
 
 
+#: Odmowa zapisu, gdy dane DRA zmieniły się od podglądu, który użytkownik widział. Wcześniejszy plik tej odmowy nie rusza.
+KOD_PODGLAD_NIEAKTUALNY = "zus.dra_podglad_nieaktualny"
+
+
+def _zmieniono_od_podgladu(e: BaseException) -> bool:
+    return isinstance(e, NieprawidloweDaneError) and e.kod == KOD_PODGLAD_NIEAKTUALNY
+
+
 def dra_kedu(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, dzis: date, korekta: bool = False
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    dzis: date,
+    korekta: bool = False,
+    zapisz: bool = True,
+    oczekiwany_sha256: str | None = None,
 ) -> PlikDraKedu | PlikDraRcaKedu:
     """Plik KEDU 5.7 z deklaracją ZUS DRA nr 01 za `okres` ('RRRR-MM'),
     zwalidowany XSD przed zapisem (AGENTS.md, reguła twarda 8). W styczniu albo
@@ -265,7 +280,10 @@ def dra_kedu(
     przy złożonej deklaracji przechodzi tylko plik zgodny z jej skrótem. Wcześniejszy
     `….nieaktualny` nie jest nadpisywany (kolejny dostaje `.2`, `.3`, …). Strata w miesiącu poprzedzającym: w XI dochód 0,00,
     podstawa minimalna, składka minimalna (`kedu.dochod_do_bloku_xi`, FAQ
-    ZUS); zero daje już `podatki.deklaracja.dochod_podstawy_skladki`."""
+    ZUS); zero daje już `podatki.deklaracja.dochod_podstawy_skladki`.
+
+    `zapisz=False` liczy i odmawia tak samo, ale nie rusza plików (`podglad_dra`). `oczekiwany_sha256` odmawia zapisu
+    (`zus.dra_podglad_nieaktualny`), gdy plik wyszedłby inny niż pokazany podgląd."""
     kedu.sprawdz_format_okresu(okres)
     uslugi_kpir.wymagaj_kpir(cfg)
     zlozone = _numery_zlozone(conn, okres)
@@ -332,16 +350,100 @@ def dra_kedu(
                     "a korekty takiej deklaracji program nie numeruje. Plik nie powstał.",
                     kod="zus.dra_wakacje_korekta",
                 )
-            return dra_rca_kedu_platnika(cfg, conn, okres, dzis=dzis)
+            return dra_rca_kedu_platnika(
+                cfg, conn, okres, dzis=dzis, zapisz=zapisz, oczekiwany_sha256=oczekiwany_sha256
+            )
         wynik = _dra_kedu_zapisz(
-            cfg, conn, okres, dzis, sciezka=sciezka, numer=numer, ostatnia=ostatnia, korekta=korekta
+            cfg,
+            conn,
+            okres,
+            dzis,
+            sciezka=sciezka,
+            numer=numer,
+            ostatnia=ostatnia,
+            korekta=korekta,
+            zapisz=zapisz,
+            oczekiwany_sha256=oczekiwany_sha256,
         )
     except BaseException as e:
-        _oznacz_nieaktualny(e, conn, okres, sciezka)
+        # Podgląd nie ma pliku do oznaczenia, a odmowa ze starym skrótem zostawia plik, który już leży na dysku.
+        if zapisz and not _zmieniono_od_podgladu(e):
+            _oznacz_nieaktualny(e, conn, okres, sciezka)
         raise
-    # Poza `try`: nowy plik już leży na dysku, więc błąd zmiany nazwy starego pliku nie może go oznaczyć jako nieaktualny.
-    _przenies_druga_droge_nieaktualny(cfg, conn, okres, zapisano_platnika=False)
+    if zapisz:
+        # Poza `try`: nowy plik już leży na dysku, więc błąd zmiany nazwy starego pliku nie może go oznaczyć jako nieaktualny.
+        _przenies_druga_droge_nieaktualny(cfg, conn, okres, zapisano_platnika=False)
     return wynik
+
+
+def podglad_dra(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    dzis: date,
+    korekta: bool = False,
+    stanowiska_fep_tekst: str = "",
+) -> PlikDraKedu | PlikDraRcaKedu:
+    """DRA za `okres` bez zapisu pliku: te same kwoty i te same odmowy co zapis, ale nic nie ląduje na dysku.
+    Zapis z `oczekiwany_sha256` tego podglądu daje ten sam plik; gdy dane się zmieniły, odmawia.
+
+    Korekta idzie zawsze przez `dra_kedu`, bo `dra_rca_kedu_platnika` nie ma korekty: odmowy `zus.dra_kedu_osoby`
+    i `zus.dra_wakacje_korekta` są wtedy właściwą odpowiedzią. Bez korekty DRA z osobami (`wymog_dra_rca`) idzie przez
+    `dra_rca_kedu_platnika`, reszta przez `dra_kedu`."""
+    return _droga_dra(
+        cfg, conn, okres, dzis=dzis, korekta=korekta, stanowiska_fep_tekst=stanowiska_fep_tekst,
+        zapisz=False, oczekiwany_sha256=None,
+    )
+
+
+def _droga_dra(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    dzis: date,
+    korekta: bool,
+    stanowiska_fep_tekst: str,
+    zapisz: bool,
+    oczekiwany_sha256: str | None,
+) -> PlikDraKedu | PlikDraRcaKedu:
+    """Wybór drogi DRA: właściciel (`dra_kedu`) albo płatnik z osobami (`dra_rca_kedu_platnika`). Podgląd i zapis
+    z oczekiwanym skrótem idą tym samym warunkiem, więc zapisuje się dokładnie to, co pokazano."""
+    if korekta:
+        return dra_kedu(
+            cfg, conn, okres, dzis=dzis, korekta=True, zapisz=zapisz, oczekiwany_sha256=oczekiwany_sha256
+        )
+    if wymog_dra_rca(conn, okres, wakacje=wakacje_wlasciciela(cfg, conn, okres)).wymagana:
+        return dra_rca_kedu_platnika(
+            cfg, conn, okres, dzis=dzis, stanowiska_fep_tekst=stanowiska_fep_tekst,
+            zapisz=zapisz, oczekiwany_sha256=oczekiwany_sha256,
+        )
+    return dra_kedu(cfg, conn, okres, dzis=dzis, zapisz=zapisz, oczekiwany_sha256=oczekiwany_sha256)
+
+
+def zapisz_dra(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    dzis: date,
+    korekta: bool = False,
+    stanowiska_fep_tekst: str = "",
+    oczekiwany_sha256: str | None = None,
+) -> PlikDraKedu | PlikDraRcaKedu:
+    """Zapis DRA dla okna, strony i CLI. Bez `oczekiwany_sha256` zostaje dzisiejsza odmowa `dra_kedu` (DRA z osobami
+    nie idzie bez podglądu). Z skrótem podglądu idzie ta sama droga co `podglad_dra`."""
+    if oczekiwany_sha256 is None:
+        return dra_kedu(cfg, conn, okres, dzis=dzis, korekta=korekta)
+    return _droga_dra(
+        cfg, conn, okres, dzis=dzis, korekta=korekta, stanowiska_fep_tekst=stanowiska_fep_tekst,
+        zapisz=True, oczekiwany_sha256=oczekiwany_sha256,
+    )
+
+
+def _wiersz_zapisu(sciezka: Path, zapisano: bool) -> str:
+    return f"Zapisano: {sciezka}" if zapisano else "Podgląd: pliku jeszcze nie zapisano."
 
 
 def skladki_zus_wlasciciela_do_zaplaty(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date) -> Decimal:
@@ -773,6 +875,8 @@ def _dra_kedu_zapisz(
     numer: int,
     ostatnia: int | None,
     korekta: bool,
+    zapisz: bool,
+    oczekiwany_sha256: str | None,
 ) -> PlikDraKedu:
     """Zapis DRA z jej numerem. Po złożonej deklaracji zmiana danych idzie korektą, a złożony plik zostaje.
 
@@ -814,7 +918,14 @@ def _dra_kedu_zapisz(
             "Zmiany po złożeniu zgłasza się korektą (`zus dra-kedu --korekta`); złożony plik zostaje bez zmian.",
             kod="zus.dra_zlozona_inna",
         )
-    _zapisz_atomowo(sciezka, wynik.xml)
+    if oczekiwany_sha256 is not None and wynik.sha256 != oczekiwany_sha256.lower():
+        raise NieprawidloweDaneError(
+            f"Dane DRA za {okres} zmieniły się od podglądu albo podgląd jest z innego dnia. Nic nie zapisano. "
+            "Pokaż podgląd jeszcze raz.",
+            kod=KOD_PODGLAD_NIEAKTUALNY,
+        )
+    if zapisz:
+        _zapisz_atomowo(sciezka, wynik.xml)
     return wynik
 
 
@@ -830,10 +941,11 @@ def _wiersz_dochodu(dochod_podstawy: Decimal) -> str:
     return tekst
 
 
-def opis_wyniku(wynik: PlikDraKedu | PlikDraRcaKedu) -> str:
-    """Tekst po zapisie — ten sam dla konsoli, okna i strony."""
+def opis_wyniku(wynik: PlikDraKedu | PlikDraRcaKedu, *, zapisano: bool = True) -> str:
+    """Tekst po zapisie — ten sam dla konsoli, okna i strony. Przy podglądzie (`zapisano=False`) zamiast ścieżki
+    jest zdanie, że pliku jeszcze nie ma."""
     if isinstance(wynik, PlikDraRcaKedu):
-        return opis_wyniku_platnika(wynik)
+        return opis_wyniku_platnika(wynik, zapisano=zapisano)
     return "\n".join(
         (
             f"ZUS DRA {wynik.numer:02d} za {wynik.okres} (KEDU 5.7){', korekta' if wynik.numer > 1 else ''}, "
@@ -850,7 +962,7 @@ def opis_wyniku(wynik: PlikDraKedu | PlikDraRcaKedu) -> str:
             *_wiersze_rocznego(wynik.doplata_roczna, wynik.zwrot_roczny),
             *_wiersz_cz2(wynik.dra_cz2, wynik.okres, dokument="DRA", pkt=2),
             *((wynik.ostrzezenie,) if wynik.ostrzezenie else ()),
-            f"Zapisano: {wynik.sciezka}",
+            _wiersz_zapisu(wynik.sciezka, zapisano),
             f"SHA-256: {wynik.sha256}",
             ZDANIE_IMPORT_EPLATNIKA,
         )
@@ -2705,7 +2817,14 @@ def potwierdz_brak_wyplat(
 
 
 def dra_rca_kedu_platnika(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, dzis: date, stanowiska_fep_tekst: str = ""
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    dzis: date,
+    stanowiska_fep_tekst: str = "",
+    zapisz: bool = True,
+    oczekiwany_sha256: str | None = None,
 ) -> PlikDraRcaKedu:
     """Plik KEDU 5.7 płatnika z osobami zgłoszonymi za `okres` (miesiąc wypłaty
     zatwierdzonych list): ZUSDRA z sumami, ZUSRCA z blokiem III na każdą parę osoba + kod
@@ -2744,12 +2863,21 @@ def dra_rca_kedu_platnika(
             kod="zus.dra_rca_kedu",
             korekty=korekty_rsa(cfg, conn, zasilki_zus_przy_dra(conn, okres)),
         )
-        _zapisz_atomowo(sciezka, xml)
+        if oczekiwany_sha256 is not None and skrot != oczekiwany_sha256.lower():
+            raise NieprawidloweDaneError(
+                f"Dane DRA za {okres} zmieniły się od podglądu albo podgląd jest z innego dnia. Nic nie zapisano. "
+                "Pokaż podgląd jeszcze raz.",
+                kod=KOD_PODGLAD_NIEAKTUALNY,
+            )
+        if zapisz:
+            _zapisz_atomowo(sciezka, xml)
     except BaseException as e:
-        _oznacz_nieaktualny(e, conn, okres, sciezka)
+        if zapisz and not _zmieniono_od_podgladu(e):
+            _oznacz_nieaktualny(e, conn, okres, sciezka)
         raise
-    # Poza `try`, jak w `dra_kedu`: nowy plik już leży na dysku, więc błąd zmiany nazwy starego pliku go nie oznacza.
-    _przenies_druga_droge_nieaktualny(cfg, conn, okres, zapisano_platnika=True)
+    if zapisz:
+        # Poza `try`, jak w `dra_kedu`: nowy plik już leży na dysku, więc błąd zmiany nazwy starego pliku go nie oznacza.
+        _przenies_druga_droge_nieaktualny(cfg, conn, okres, zapisano_platnika=True)
     skladki = sum((o.skladki_spoleczne() for o in dane.osoby), _ZERO)
     fp_fgsp = dane.fp_fs + dane.fgsp
     ix02 = kedu_platnika.kwota_do_zaplaty(dane)
@@ -2791,7 +2919,7 @@ def dra_rca_kedu_platnika(
     )
 
 
-def opis_wyniku_platnika(wynik: PlikDraRcaKedu) -> str:
+def opis_wyniku_platnika(wynik: PlikDraRcaKedu, *, zapisano: bool = True) -> str:
     """Tekst po zapisie DRA płatnika: sumy bloków i ścieżka. Nazwiska są tylko przy złożonych DRA do korekty."""
     return "\n".join(
         (
@@ -2825,7 +2953,7 @@ def opis_wyniku_platnika(wynik: PlikDraRcaKedu) -> str:
                 else ""
             ),
             *_wiersz_cz2(wynik.cz2, wynik.okres, dokument="RCA", pkt=1),
-            f"Zapisano: {wynik.sciezka}",
+            _wiersz_zapisu(wynik.sciezka, zapisano),
             f"SHA-256: {wynik.sha256}",
             ZDANIE_IMPORT_EPLATNIKA,
         )

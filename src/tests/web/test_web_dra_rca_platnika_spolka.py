@@ -73,8 +73,32 @@ def test_spolka_widzi_wymog_i_przyciski_na_ekranie_dra_rca(klient, csrf_sesji, u
     assert odp.status_code == 200
     tekst = tekst_strony(odp)
     assert "DRA i RCA płatnika za 2026-12 jest wymagana" in tekst
-    assert 'action="/dra-rca-platnika/plik"' in odp.text
+    assert 'action="/dra-rca-platnika/podglad"' in odp.text
     assert 'action="/dra-rca-platnika/wplata"' in odp.text
+
+
+@pokrywa_mutacje("podglad_dra_rca_kedu")
+def test_podglad_platnika_bez_pliku_z_osobami(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    _przygotuj(ustawienia, baza_ksiegowa)
+    katalog = _plik(ustawienia.cfg).parent
+    przed = {p.name: p.read_bytes() for p in katalog.iterdir()} if katalog.exists() else {}
+
+    odp = _post(klient, csrf_sesji, "/dra-rca-platnika/podglad", okres=OKRES)
+
+    assert odp.status_code == 200, odp.text
+    assert "Podgląd: pliku jeszcze nie zapisano." in tekst_strony(odp)
+    assert ({p.name: p.read_bytes() for p in katalog.iterdir()} if katalog.exists() else {}) == przed
+    assert not _plik(ustawienia.cfg).exists()
+
+
+def test_podglad_platnika_bez_osob_odmawia_jak_zapis(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    _przygotuj(ustawienia, baza_ksiegowa, z_osobami=False)
+
+    odmowa = _post(klient, csrf_sesji, "/dra-rca-platnika/podglad", okres=OKRES)
+
+    assert odmowa.status_code == 409
+    assert "nie powstał" in tekst_strony(odmowa)
+    assert not _plik(ustawienia.cfg).exists()
 
 
 def test_zasilek_platnika_bez_pozycji_panel_i_odmowa_maja_to_samo_zdanie(

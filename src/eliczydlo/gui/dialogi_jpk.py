@@ -104,6 +104,8 @@ class PotwierdzenieWysylkiJPKDialog(OknoPotwierdzenia):
         #: fałszywym twierdzeniem o treści tego pliku. `False` zmienia
         #: treść potwierdzenia na zdanie o pliku z samą ewidencją.
         z_deklaracja: bool = True,
+        #: SHA-256 bajtów pliku, które pójdą do bramki. Pokazujemy pierwsze 12 znaków; pusty napis to brak wiersza.
+        skrot: str = "",
     ) -> None:
         skutki = f"Okres: {okres}\n"
         if dane.cel_zlozenia == 2:
@@ -115,8 +117,8 @@ class PotwierdzenieWysylkiJPKDialog(OknoPotwierdzenia):
                 f"Podatek należny (P_38): {formatuj_kwote(dane.p_38_podatek_nalezny)} zł\n"
                 f"Podatek naliczony (P_48): {formatuj_kwote(dane.p_48_podatek_naliczony)} zł"
             )
-            if dane.p_51_do_zaplaty:
-                skutki += f"\nDo zapłaty (P_51): {formatuj_kwote(dane.p_51_do_zaplaty)} zł"
+            # P_51 jest w pliku z deklaracją także wtedy, gdy wynosi zero, więc potwierdzenie pokazuje go zawsze.
+            skutki += f"\nDo zapłaty (P_51): {formatuj_kwote(dane.p_51_do_zaplaty)} zł"
             if dane.zwrot_termin is not None and dane.p_54_zwrot:
                 # Nadwyżka zwracana idzie w P_54, a P_62 zostaje zerem. Pokazanie P_62 obok
                 # byłoby zdaniem o treści pliku, której nie ma (C119#1).
@@ -138,6 +140,8 @@ class PotwierdzenieWysylkiJPKDialog(OknoPotwierdzenia):
             )
         if rodzaj not in ("JPK_V7M", "JPK_V7K"):
             raise ValueError(f"Nieznany rodzaj pliku JPK: {rodzaj!r}")
+        if skrot:
+            skutki += f"\nSkrót SHA-256 pliku (pierwsze 12 znaków): {skrot[:12]}"
         skutki += f"\nŚrodowisko: {srodowisko.upper()}"
         if srodowisko == "test":
             skutki += f"\n{_uwaga_bramki_testowej(rodzaj)}"

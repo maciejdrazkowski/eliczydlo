@@ -82,6 +82,8 @@ class OpisZapisu:
 ODCZYTY_LOKALNE: frozenset[str] = frozenset(
     {
         "dzien_dokumentacji_polityki",
+        # Podgląd DRA czyta i liczy bez zapisu pliku (ta sama usługa co zapis, z `zapisz=False`).
+        "podglad_dra_kedu",
         # Okno „Rozrachunki…” czyta obie listy jednym odczytem: zdalnie wołany jest adapter, nie funkcja ekranu.
         # Pojedynczych odczytów rozrachunków (lista, rozliczenia, wiekowanie) okno nie woła, więc nie stoją na liście.
         "rozrachunki_i_zapisy",
@@ -139,6 +141,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "zdania_proporcji_vat",
         "zdania_zakupow_bez_zrodla_vat",
         "pobierz_informacje_vat_ue",
+        "pobierz_lista_call_off_vat_ue",
         "wydruk_kontrolny_vat_ue",
         # Czysta funkcja: zamienia pole GTU z formularza faktury na kody, bez bazy i bez zapisu.
         "kody_gtu_z_formularza",
@@ -282,7 +285,6 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "uzgodnij_kpir_jpk",
         "wydruk_kontrolny_dra_kedu",
         "wydruk_kontrolny_zgloszenia_zus",
-        "wydruk_kontrolny_dra_rca_kedu",
         "wydruk_kod_qr_przelewu",
         "wymog_dra_rca_platnika",
         "wydruk_kontrolny_xml_pit36l",
@@ -324,6 +326,12 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         "podglad_jpk_kr_pd",
         "podglad_jpk_wygenerowanego",
         "podglad_jpk_v7k_wygenerowanego",
+        # Podgląd przed zapisem składa bajty z zakupów zapisanych na serwerze. Laptop nie ma tych plików XML,
+        # policzyłby inny skrót, więc skrót i kwoty liczy serwer.
+        "podglad_przed_jpk_v7m",
+        "podglad_przed_jpk_v7k",
+        # Skrót pliku wygenerowanego na serwerze: potwierdzenie wysyłki pokazuje ten sam skrót, który wysyłka sprawdzi.
+        "skrot_jpk_wygenerowanego",
         "podglad_upo_wysylki",
         # PIT-11 leży w `biezace/<rok>/pit11` na serwerze; kopia laptopa tego katalogu nie ma.
         "plik_pit11",
@@ -420,6 +428,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zloz_wniosek_wyrownania_macierzynskiego",
     "usun_wniosek_wyrownania",
     "dodaj_przychod_ryczalt",
+    "potwierdz_przychod_roku_ryczalt",
     "zaksieguj_przychod",
     "drukuj_ksiege",
     "eksportuj_srodki_trwale",
@@ -498,6 +507,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "odnotuj_zlozenie_dra_rca_kedu",
     "potwierdz_brak_wyplat_zus",
     "odnotuj_zlozenie_vat_ue",
+    "odnotuj_korekte_call_off_vat_ue",
     "zmien_status_zlozenia",
     "odrzuc_propozycje_bankowa",
     "odrzuc_propozycje_reguly",
@@ -618,6 +628,9 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_zgloszenie_zus",
     "zapisz_dra_kedu",
     "zapisz_dra_rca_kedu",
+    # Podgląd płatnika woła `dra_rca_kedu_platnika(zapisz=False)`, a klasyfikator widzi tam zapis (`_zapisz_atomowo`
+    # pod warunkiem), więc idzie na serwer jak zapis.
+    "podglad_dra_rca_kedu",
     "zapisz_informacje_pit11",
     "zapisz_jpk_ewp",
     "zapisz_ekwiwalent_urlopu_listy",
@@ -726,6 +739,8 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "korekta_rejestracji_oss",
     "przelicz_wiersze_oss",
     "ustaw_kurs_ebc_oss",
+    "zapisz_kwote_spoza_faktur_oss",
+    "usun_kwote_spoza_faktur_oss",
     "zloz_viu_do",
     "zarejestruj_ioss",
     "zloz_ioss",
@@ -975,6 +990,9 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         # Wycofanie dostawy z art. 17 zostawia wiersze rejestru VAT ze znacznikiem, wypada z JPK i stornuje koszt w KPiR,
         # a cofnięcia nie ma, więc potwierdza się je przed zapisem.
         "wycofaj_dostawe_art17",
+        # Odnotowanie korekty call-off zmienia stan BYŁO, z którego liczy się korekta VAT-UEK, a cofnięcia nie ma,
+        # więc potwierdza się je przed zapisem.
+        "odnotuj_korekte_call_off_vat_ue",
     }
 )
 

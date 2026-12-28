@@ -240,6 +240,7 @@ MAPA: dict[str, Wpis] = {
     "usun_ulge_pit36": Wpis("podatki", "3"),
     # --- plik DRA w KEDU 5.7 i odnotowanie jego złożenia ---
     "zapisz_dra_kedu": Wpis("podatki", "3"),
+    # Przycisk „Pokaż DRA”: ten sam ekran i etap co zapis, bez pliku na dysku.
     # Zgłoszenia ZUS (ZUA, ZZA, ZWUA) w kartotece „Osoby i umowy”, dla każdej formy; okno i strona wołają tę samą usługę.
     "zapisz_zgloszenie_zus": Wpis("kartoteka_placowa", "5"),
     "odnotuj_zlozenie_dra_kedu": Wpis("podatki", "3"),
@@ -339,6 +340,8 @@ MAPA: dict[str, Wpis] = {
     "korekta_rejestracji_oss": Wpis("oss", "4"),
     "przelicz_wiersze_oss": Wpis("oss", "4"),
     "ustaw_kurs_ebc_oss": Wpis("oss", "4"),
+    "zapisz_kwote_spoza_faktur_oss": Wpis("oss", "4"),
+    "usun_kwote_spoza_faktur_oss": Wpis("oss", "4"),
     "zloz_viu_do": Wpis("oss", "4"),
     "zarejestruj_ioss": Wpis("oss", "4"),
     "zloz_ioss": Wpis("oss", "4"),
@@ -347,6 +350,7 @@ MAPA: dict[str, Wpis] = {
     "potwierdz_brak_sprzedazy_ioss": Wpis("oss", "4"),
     "cofnij_brak_sprzedazy_ioss": Wpis("oss", "4"),
     "odnotuj_zlozenie_vat_ue": Wpis("vat_ue", "4"),
+    "odnotuj_korekte_call_off_vat_ue": Wpis("vat_ue", "4"),
     "zapisz_wnt_ue": Wpis("vat_ue", "4"),
     "zapisz_import_ue": Wpis("vat_ue", "4"),
     "ustaw_odliczenie_nabycia_ue": Wpis("vat_ue", "4"),
@@ -485,6 +489,7 @@ MAPA: dict[str, Wpis] = {
     # odnotowanie, wpłata składek płatnika (E3c), nkup spółki. Testy w
     # `test_gui_dra_rca_platnika.py` i `web/test_web_dra_rca_platnika*.py`.
     "zapisz_dra_rca_kedu": Wpis("dra_rca_platnika", "5c"),
+    "podglad_dra_rca_kedu": Wpis("dra_rca_platnika", "5c"),
     "odnotuj_zlozenie_dra_rca_kedu": Wpis("dra_rca_platnika", "5c"),
     # Potwierdzenie braku wypłat w miesiącu DRA: ten sam panel, co plik DRA płatnika.
     "potwierdz_brak_wyplat_zus": Wpis("dra_rca_platnika", "5c"),
@@ -583,6 +588,7 @@ MAPA: dict[str, Wpis] = {
     "ustaw_najem_prywatny_ryczalt": Wpis("ryczalt", "2"),
     "ustaw_dane_kontrahenta_ryczalt": Wpis("ryczalt", "2"),
     "zapisz_jpk_ewp": Wpis("ryczalt", "2"),
+    "potwierdz_przychod_roku_ryczalt": Wpis("ryczalt", "2"),
     # Estoński CIT: okno, strona i CLI `estonski` wołają te same funkcje adaptera.
     "zapisz_oswiadczenia_estonski": Wpis("estonski", "5e"),
     "zapisz_status_roku_estonski": Wpis("estonski", "5e"),
@@ -631,6 +637,9 @@ DODATKOWE_MUTUJACE: dict[str, str] = {
     "zapisz_zgloszenie_zus": "zapis pliku KEDU w dane/eksport przez usługę zgloszenie_zus",
     "drukuj_ksiege": "zapis PDF w 20_BIEZACE przez `kpir_wydruk.zbuduj_pdf`; heurystyka nie widzi zapisu w bibliotece PDF",
     "pdf_faktury_rr": "zapis PDF faktury VAT RR w 20_BIEZACE/<rok>/vat-rr przez bibliotekę PDF; heurystyka nie widzi zapisu",
+    # Zapis DRA idzie zapisz_dra_kedu -> zapisz_dra -> _droga_dra -> dra_kedu -> _zapisz_atomowo: plik jest na czwartym
+    # poziomie, poza zasięgiem heurystyki.
+    "zapisz_dra_kedu": "zapis pliku KEDU DRA w 20_BIEZACE/<rok>/zus przez usługę zapisz_dra (czwarty poziom)",
 }
 
 #: Mutujące adaptery bez ekranu na stronie, z powodem. Strona nie zakłada podmiotów:

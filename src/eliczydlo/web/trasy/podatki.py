@@ -979,9 +979,9 @@ def plik_xml_pit36(
 # --- DRA w KEDU 5.7 ---
 #
 # Plik KEDU z deklaracją ZUS DRA za miesiąc, ten sam kształt co plik XML
-# PIT-36L wyżej: `POST /podatki/dra-kedu` zapisuje plik (ta sama funkcja co
-# CLI `zus dra-kedu`) i pokazuje wydruk kontrolny z SHA-256,
-# `POST /podatki/dra-kedu/pobierz` oddaje plik (409 przy innym SHA-256).
+# PIT-36L wyżej: `POST /podatki/dra-kedu/podglad` pokazuje wydruk bez zapisu,
+# `POST /podatki/dra-kedu` zapisuje plik (z SHA-256 podglądu, odmowa przy zmianie danych),
+# `POST /podatki/dra-kedu/pobierz` oddaje plik (409 przy zmianie danych od podglądu, bez nadpisania).
 # Plik niesie PESEL, nazwisko i datę urodzenia płatnika, ale wydruk ich nie
 # pokazuje, a wynik nie idzie do `web.db`. Trzeci POST,
 # `/podatki/dra-kedu/odnotuj`, zapisuje w rejestrze złożeń import pliku do
@@ -1002,16 +1002,22 @@ def _strona_dra(
     blad: str = "",
     status: int = 200,
     korekta: bool = False,
+    zapisano: bool = True,
+    stanowiska_fep: str = "",
 ) -> Response:
     kontekst: dict[str, Any] = {
         "okres": okres,
         "korekta": "1" if korekta else "",
         "blad": blad,
-        "wydruk": polecenia.wydruk_kontrolny_dra_kedu(wynik) if wynik is not None else "",
+        "wydruk": polecenia.wydruk_kontrolny_dra_kedu(wynik, zapisano=zapisano) if wynik is not None else "",
+        "zapisano": zapisano,
+        # VIII.02 wraca do formularzy, bo zapis i pobranie muszą dać te same bajty co podgląd.
+        "stanowiska_fep": stanowiska_fep,
         "sciezka": str(wynik.sciezka) if wynik is not None else "",
         "sha256": wynik.sha256 if wynik is not None else "",
         "zdanie_importu": polecenia.ZDANIE_IMPORT_DRA_KEDU,
         "token_pobrania": operacje.nowy_token(),
+        "token_zapisu": operacje.nowy_token(),
         "token_odnotowania": operacje.nowy_token(),
         "dzis": kon.teraz.date().isoformat(),
         "powrot": "/podatki" + _adres(okres, "skladka"),
@@ -1019,12 +1025,50 @@ def _strona_dra(
     return strona_ekranu(request, kon, "podatki/dra_kedu.html", kontekst, status=status)
 
 
-@router.post("/podatki/dra-kedu")
-def plik_dra_kedu(
-    request: Request, okres: str = Form(""), token_operacji: str = Form(""), korekta: str = Form("")
+@router.post("/podatki/dra-kedu/podglad")
+def podglad_dra_kedu(
+    request: Request, okres: str = Form(""), korekta: str = Form(""), stanowiska_fep: str = Form("")
 ) -> Response:
+    """Pokazuje DRA bez zapisu pliku (ta sama funkcja co CLI `zus dra-kedu --podglad`). Zapis idzie osobnym POST-em
+    na `/podatki/dra-kedu` z SHA-256 tego podglądu, więc plik na dysku ma dokładnie to, co pokazano."""
     okres_dra = okres_formularza(okres)
     korekta_dra = korekta == "1"
+    with otworz(request, EKRAN) as kon:
+        try:
+            wynik = polecenia.podglad_dra_kedu(
+                kon.cfg,
+                kon.conn,
+                okres_dra,
+                kontekst=kon.kontekst(f"strona: podgląd DRA KEDU za {okres_dra}"),
+                korekta=korekta_dra,
+                stanowiska_fep_tekst=stanowiska_fep,
+            )
+        except ODMOWY_DOMENOWE as blad:
+            odmowa = odmowa_xml(blad, wstep=_ODMOWA_DRA, polecenie_cli="zus dra-kedu --podglad")
+            return _strona_dra(
+                request, kon, okres_dra, blad=odmowa, status=409, korekta=korekta_dra, zapisano=False,
+                stanowiska_fep=stanowiska_fep,
+            )
+        return _strona_dra(
+            request, kon, okres_dra, wynik=wynik, korekta=korekta_dra, zapisano=False,
+            stanowiska_fep=stanowiska_fep,
+        )
+
+
+@router.post("/podatki/dra-kedu")
+def plik_dra_kedu(
+    request: Request,
+    okres: str = Form(""),
+    token_operacji: str = Form(""),
+    korekta: str = Form(""),
+    sha256: str = Form(""),
+    stanowiska_fep: str = Form(""),
+) -> Response:
+    """Zapis pliku DRA. Z `sha256` (skrót podglądu) zapis odmawia, gdy dane DRA się zmieniły od podglądu."""
+    okres_dra = okres_formularza(okres)
+    korekta_dra = korekta == "1"
+    if sha256 and not SKROT_SHA256.fullmatch(sha256):
+        raise HTTPException(status_code=400, detail="Zły skrót SHA-256 podglądu.")
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
         try:
@@ -1034,11 +1078,17 @@ def plik_dra_kedu(
                 okres_dra,
                 kontekst=kon.kontekst(f"strona: plik DRA KEDU za {okres_dra}"),
                 korekta=korekta_dra,
+                stanowiska_fep_tekst=stanowiska_fep,
+                oczekiwany_sha256=sha256 or None,
             )
         except ODMOWY_DOMENOWE as blad:
             odmowa = odmowa_xml(blad, wstep=_ODMOWA_DRA, polecenie_cli="zus dra-kedu")
-            return _strona_dra(request, kon, okres_dra, blad=odmowa, status=409, korekta=korekta_dra)
-        return _strona_dra(request, kon, okres_dra, wynik=wynik, korekta=korekta_dra)
+            return _strona_dra(
+                request, kon, okres_dra, blad=odmowa, status=409, korekta=korekta_dra, stanowiska_fep=stanowiska_fep
+            )
+        return _strona_dra(
+            request, kon, okres_dra, wynik=wynik, korekta=korekta_dra, stanowiska_fep=stanowiska_fep
+        )
 
 
 @router.post("/podatki/dra-kedu/pobierz")
@@ -1048,10 +1098,10 @@ def pobierz_dra_kedu(
     sha256: str = Form(""),
     token_operacji: str = Form(""),
     korekta: str = Form(""),
+    stanowiska_fep: str = Form(""),
 ) -> Response:
-    """Oddaje plik DRA zapisany na nowo tą samą funkcją; inny SHA-256 niż na
-    wydruku, który widział właściciel, to 409 z nowym wydrukiem zamiast
-    pliku (jak przy pliku XML PIT-36L)."""
+    """Oddaje plik DRA, który właściciel widział na wydruku. Zmiana danych od podglądu daje 409 przed zapisem:
+    plik na dysku zostaje nietknięty, a wydruk się nie zmienia."""
     okres_dra = okres_formularza(okres)
     korekta_dra = korekta == "1"
     if not SKROT_SHA256.fullmatch(sha256):
@@ -1065,22 +1115,13 @@ def pobierz_dra_kedu(
                 okres_dra,
                 kontekst=kon.kontekst(f"strona: pobranie pliku DRA KEDU za {okres_dra}"),
                 korekta=korekta_dra,
+                stanowiska_fep_tekst=stanowiska_fep,
+                oczekiwany_sha256=sha256,
             )
         except ODMOWY_DOMENOWE as blad:
             odmowa = odmowa_xml(blad, wstep=_ODMOWA_DRA, polecenie_cli="zus dra-kedu")
-            return _strona_dra(request, kon, okres_dra, blad=odmowa, status=409, korekta=korekta_dra)
-        if wynik.sha256 != sha256:
             return _strona_dra(
-                request,
-                kon,
-                okres_dra,
-                wynik=wynik,
-                blad=(
-                    "Dane zmieniły się od wygenerowania pliku (inny SHA-256) — plik zapisano na nowo. "
-                    "Sprawdź wydruk kontrolny poniżej i pobierz plik jeszcze raz."
-                ),
-                status=409,
-                korekta=korekta_dra,
+                request, kon, okres_dra, blad=odmowa, status=409, korekta=korekta_dra, stanowiska_fep=stanowiska_fep
             )
         return odpowiedz_plikiem(wynik.sciezka, korzenie=dozwolone_korzenie(kon.cfg))
 
@@ -1266,8 +1307,15 @@ def popraw_okres_wspolnika_strona(
     okres_id: int = Form(...),
     obowiazuje_od: str = Form(""),
     obowiazuje_do: str = Form(""),
+    okres_trwa: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
+    # Pusta data nie znaczy okresu bez końca: okres trwa tylko przy zaznaczeniu, a data razem z zaznaczeniem to sprzeczność.
+    wykreslenie = obowiazuje_do.strip()
+    if okres_trwa and wykreslenie:
+        raise HTTPException(status_code=400, detail="Okres trwa i wykreślenie z KRS: zaznacz jedno, nie oba.")
+    if not okres_trwa and not wykreslenie:
+        raise HTTPException(status_code=400, detail="Podaj wykreślenie z KRS albo zaznacz „okres trwa”.")
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
@@ -1277,7 +1325,7 @@ def popraw_okres_wspolnika_strona(
                 kontekst=kon.kontekst("strona: poprawa okresu wspólnika"),
                 okres_id=okres_id,
                 obowiazuje_od_tekst=obowiazuje_od.strip(),
-                obowiazuje_do_tekst=obowiazuje_do.strip(),
+                obowiazuje_do_tekst=wykreslenie,
             )
             return {"tekst": f"Poprawiono okres wspólnika nr {id_okresu}."}
 

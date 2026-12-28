@@ -26,6 +26,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.serialization import Encoding
 from cryptography.x509.oid import NameOID
 
+from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
@@ -36,8 +37,9 @@ from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ksef as uslugi_ksef
+from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot, REPO_ROOT, wstaw_rachunek_wlasny_domyslny
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, REPO_ROOT, wstaw_rachunek_wlasny_domyslny
 from tests.test_rejestr_vat_model import plik_xml_zakupu
 
 _SESSREF = "USLUGI-SESJA-1"
@@ -704,3 +706,49 @@ def test_odmowa_eksportu_po_zapisie_remanentu_zostaje_w_bazie_i_jest_bazaerror(c
         assert inne.execute("SELECT count(*) FROM remanent WHERE rok = 2026 AND typ = 'poczatkowy'").fetchone()[0] == 1
     finally:
         inne.close()
+
+
+def test_odmowa_eksportu_po_dekrecie_zostawia_jeden_dekret_i_mowi_o_sprawdzeniu(tmp_path, capsys, monkeypatch):
+    """Dekret zapisuje się przed eksportem. Gdy eksport odmówi (`PermissionError` z plików), polecenie kończy się
+    kodem 1 i mówi, żeby sprawdzić, czy zapis już jest. W bazie zostaje dokładnie jeden dekret, bo nic nie zapisuje go drugi raz."""
+    from eliczydlo.uslugi import eksport as uslugi_eksport
+
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 12, 31, 10, 0, tzinfo=timezone.utc))
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie spółki"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=date(2027, 1, 1),
+        forma_prawna="sp_zoo",
+    )
+    plik = wynik.plik_config
+    assert main([
+        "--config", str(plik), "ksiegi", "okres", "otworz",
+        "--nazwa", "2027", "--od", "2027-01-01", "--do", "2027-12-31",
+    ]) == 0
+    assert main([
+        "--config", str(plik), "ksiegi", "osoba", "ustal", "--nazwa", "Anna Testowa", "--od", "2027-01-01",
+    ]) == 0
+    assert main(["--config", str(plik), "ksiegi", "konto", "zasiej", "--od", "2027-01-01"]) == 0
+
+    def _zablokowany_plik(*_args, **_kwargs):
+        raise PermissionError("plik zablokowany")
+
+    monkeypatch.setattr(uslugi_eksport, "_eksportuj_pliki", _zablokowany_plik)
+    capsys.readouterr()
+
+    assert main([
+        "--config", str(plik), "ksiegi", "dekret", "ksieguj",
+        "--data-operacji", "2027-03-10", "--data-ksiegowania", "2027-03-10",
+        "--opis", "Sprzedaż próbna",
+        "--pozycja", "765:Wn:100,00",
+        "--pozycja", "130:Ma:100,00",
+    ]) == 1
+    assert "sprawdź, czy jest już zapisana" in capsys.readouterr().out
+
+    conn = db.polacz(tmp_path / "spolka" / "dane" / "eliczydlo.db")
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 1
+    finally:
+        conn.close()

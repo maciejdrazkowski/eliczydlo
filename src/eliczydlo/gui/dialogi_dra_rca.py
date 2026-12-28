@@ -1,7 +1,8 @@
 """Panel „DRA i RCA płatnika” na ekranie Podatki, obok panelu DRA właściciela.
 
 Każdy przycisk woła adapter z `gui/polecenia` (ten sam, co CLI i strona):
-wymóg (`wymog_dra_rca_platnika`), plik KEDU z osobami (`zapisz_dra_rca_kedu`),
+wymóg (`wymog_dra_rca_platnika`), podgląd DRA z osobami (`podglad_dra_kedu`), plik KEDU z osobami
+(`zapisz_dra_rca_kedu` z SHA-256 podglądu),
 odnotowanie złożenia, wpłata składek (`zaplac_skladki_platnika`, czyli `place
 wplata`), nkup spółki (`ujmij_nkup_skladek_spolki`) i kod QR składek na rachunek
 ZUS (`zapisz_kod_qr_przelewu` z `RODZAJ_QR_SKLADEK_PLATNIKA`), zasiłek ZUS do ZUSRSA (kody 311, 312, 313,
@@ -55,9 +56,10 @@ from eliczydlo.uslugi.place import (
 )
 from eliczydlo.uslugi.przelew_qr import KodPrzelewu
 from eliczydlo.uslugi.wynagrodzenie_platnika import WynikZlozeniaDra
-from eliczydlo.uslugi.zus import PlikDraRcaKedu, WymogDraRca
+from eliczydlo.uslugi.zus import PlikDraKedu, PlikDraRcaKedu, WymogDraRca
 
 _POL_WYMOG = "dra_rca_wymog"
+_POL_PODGLAD = "dra_rca_podglad"
 _POL_PLIK = "dra_rca_plik"
 _POL_ODNOTUJ = "dra_rca_odnotuj"
 _POL_UJETO_RECZNIE = "dra_rca_ujeto_recznie"
@@ -73,6 +75,7 @@ _POL_NIEOBECNOSCI = "dra_rca_nieobecnosci"
 _POL_USUN_NIEOBECNOSC = "dra_rca_usun_nieobecnosc"
 _POLECENIA = (
     _POL_WYMOG,
+    _POL_PODGLAD,
     _POL_PLIK,
     _POL_ODNOTUJ,
     _POL_UJETO_RECZNIE,
@@ -91,9 +94,9 @@ _POLECENIA = (
 _KOLUMNY_NIEOBECNOSCI = ("Osoba", "Kod", "Okres", "Wpis", "Usuwanie")
 
 _ZDANIE_PUSTE = (
-    "Najpierw sprawdź wymóg dla wybranego miesiąca. Plik powstaje po kliknięciu: "
-    "program zapisuje deklarację ZUS DRA z osobami zgłoszonymi (ZUSDRA, a ZUSRCA i ZUSRSA, gdy są osoby i nieobecności) "
-    "z zatwierdzonych list płac, sprawdza ją schematem XSD i pokazuje wydruk kontrolny."
+    "Najpierw sprawdź wymóg dla wybranego miesiąca, potem pokaż DRA: program liczy sumy i niczego nie zapisuje. "
+    "Plik KEDU zapisujesz z pokazanego wydruku (ZUSDRA, a ZUSRCA i ZUSRSA, gdy są osoby i nieobecności), "
+    "a zmiana danych od podglądu odmawia zapisu."
 )
 
 
@@ -110,6 +113,8 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, lambda _entity_id: self.wyczysc())
         self.ostatni_plik: PlikDraRcaKedu | None = None
         self._okres_pliku = ""
+        self._wysylany: tuple[str, str] = ("", "")
+        self._podglad_sha256 = ""
 
         self._pole_okres = QLineEdit(QDate.currentDate().addMonths(-1).toString("yyyy-MM"))
         self._pole_okres.setObjectName("dra_rca_okres")
@@ -137,12 +142,16 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._wymog.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
 
         # --- plik KEDU ---
-        self._przycisk = QPushButton("Plik DRA i RCA płatnika za miesiąc")
+        self._przycisk = QPushButton("Pokaż DRA i RCA płatnika za miesiąc")
         self._przycisk.setObjectName("dra_rca_przycisk")
         self._przycisk.setEnabled(False)
+        self._przycisk_zapisu = QPushButton("Zapisz plik DRA i RCA płatnika")
+        self._przycisk_zapisu.setObjectName("dra_rca_zapisz")
+        self._przycisk_zapisu.setEnabled(False)
 
         uklad_pliku = QHBoxLayout()
         uklad_pliku.addWidget(self._przycisk)
+        uklad_pliku.addWidget(self._przycisk_zapisu)
         uklad_pliku.addStretch()
 
         self._komunikat = QLabel(_ZDANIE_PUSTE)
@@ -471,7 +480,10 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._pokaz_wynik(False)
 
         self._przycisk_wymogu.clicked.connect(self._sprawdz_wymog)
-        self._przycisk.clicked.connect(self._zapisz_plik)
+        self._przycisk.clicked.connect(self._pokaz_plik)
+        self._przycisk_zapisu.clicked.connect(self._zapisz_plik)
+        self._pole_okres.textChanged.connect(self._pola_zmienione)
+        self._pole_stanowisk.textChanged.connect(self._pola_zmienione)
         self._przycisk_odnotuj.clicked.connect(self._odnotuj)
         self._przycisk_ujeto.clicked.connect(self._ujmij_reczne)
         self._przycisk_brak_wyplat.clicked.connect(self._potwierdz_brak_wyplat)
@@ -515,6 +527,9 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._wynik_qr.clear()
         self._pokaz_wynik(False)
         self._przycisk.setEnabled(False)
+        self._przycisk_zapisu.setEnabled(False)
+        self._wysylany = ("", "")
+        self._podglad_sha256 = ""
         self._przycisk_wymogu.setEnabled(True)
         self._przycisk_wplaty.setEnabled(True)
         self._przycisk_zasilku.setEnabled(True)
@@ -638,9 +653,43 @@ class PanelDraRcaPlatnika(QGroupBox):
             **argument,
         )
 
-    def _zapisz_plik(self) -> None:
-        okres = self._okres()
+    def _biezace(self) -> tuple[str, str]:
+        """Miesiąc i VIII.02 z formularza w tej chwili."""
+        return self._okres(), self._pole_stanowisk.text().strip()
+
+    def _pola_zmienione(self) -> None:
+        """Zmiana miesiąca albo VIII.02 po podglądzie unieważnia go: zapis idzie tylko z tym, co pokazano."""
+        if not self._przycisk_zapisu.isEnabled():
+            return
+        self._przycisk_zapisu.setEnabled(False)
+        self._podglad_sha256 = ""
+        self._komunikat.setText("Zmieniono pola po podglądzie. Pokaż DRA jeszcze raz, żeby zapisać plik.")
+
+    def _pokaz_plik(self) -> None:
+        okres, stanowiska = self._biezace()
+        self._wysylany = (okres, stanowiska)
         self._przycisk.setEnabled(False)
+        self._przycisk_zapisu.setEnabled(False)
+        self._podglad_sha256 = ""
+        self.ostatni_plik = None
+        self._otworz_plik.ustaw_plik(None)
+        self._przycisk_odnotuj.setEnabled(False)
+        self._wynik_odnotowania.clear()
+        self._kontekst.wyslij(
+            self._watek,
+            self._id(_POL_PODGLAD),
+            polecenia.podglad_dra_rca_kedu,
+            okres,
+            stanowiska_fep_tekst=stanowiska,
+            opis=f"Podgląd DRA i RCA płatnika za {okres}",
+        )
+
+    def _zapisz_plik(self) -> None:
+        okres, stanowiska = self._wysylany
+        sha256 = self._podglad_sha256
+        self._przycisk.setEnabled(False)
+        self._przycisk_zapisu.setEnabled(False)
+        self._podglad_sha256 = ""
         self.ostatni_plik = None
         self._otworz_plik.ustaw_plik(None)
         self._przycisk_odnotuj.setEnabled(False)
@@ -650,7 +699,8 @@ class PanelDraRcaPlatnika(QGroupBox):
             self._id(_POL_PLIK),
             polecenia.zapisz_dra_rca_kedu,
             okres,
-            stanowiska_fep_tekst=self._pole_stanowisk.text(),
+            stanowiska_fep_tekst=stanowiska,
+            oczekiwany_sha256=sha256,
             opis=f"Plik DRA i RCA płatnika za {okres}",
         )
 
@@ -806,6 +856,7 @@ class PanelDraRcaPlatnika(QGroupBox):
         elif pole == _POL_PLIK:
             assert isinstance(wynik, PlikDraRcaKedu)
             self._przycisk.setEnabled(True)
+            self._przycisk_zapisu.setEnabled(False)
             self.ostatni_plik = wynik
             self._okres_pliku = wynik.okres
             self._komunikat.setText(
@@ -815,8 +866,21 @@ class PanelDraRcaPlatnika(QGroupBox):
             self._sciezka.setText(f"Plik: {plik}")
             self._otworz_plik.ustaw_plik(wynik.sciezka)
             self._sha256.setText(f"SHA-256: {wynik.sha256}")
-            self._wydruk.setPlainText(polecenia.wydruk_kontrolny_dra_rca_kedu(wynik))
+            self._wydruk.setPlainText(polecenia.wydruk_kontrolny_dra_kedu(wynik))
             self._pokaz_wynik(True)
+        elif pole == _POL_PODGLAD:
+            assert isinstance(wynik, (PlikDraKedu, PlikDraRcaKedu))
+            self._przycisk.setEnabled(True)
+            self._podglad_sha256 = wynik.sha256
+            self._przycisk_zapisu.setEnabled(self._biezace() == self._wysylany)
+            self._komunikat.setText(
+                "Podgląd nie zapisuje pliku. Sprawdź wydruk; „Zapisz plik” zapisze dokładnie to, co widać."
+            )
+            self._sciezka.clear()
+            self._sha256.setText(f"SHA-256 podglądu: {wynik.sha256}")
+            self._wydruk.setPlainText(polecenia.wydruk_kontrolny_dra_kedu(wynik, zapisano=False))
+            self._pokaz_wynik(True)
+            self._pasek_odnotowania.setVisible(False)
         elif pole == _POL_ODNOTUJ:
             assert isinstance(wynik, WynikZlozeniaDra)
             self._wynik_odnotowania.setText(wynik.zdanie)
@@ -903,7 +967,15 @@ class PanelDraRcaPlatnika(QGroupBox):
             self._przycisk.setEnabled(True)
             self.ostatni_plik = None
             self._okres_pliku = ""
+            self._przycisk_zapisu.setEnabled(False)
+            self._podglad_sha256 = ""
             self._komunikat.setText(f"Plik DRA i RCA płatnika nie powstał. {tekst}")
+            self._pokaz_wynik(False)
+        elif pole == _POL_PODGLAD:
+            self._przycisk.setEnabled(True)
+            self._przycisk_zapisu.setEnabled(False)
+            self._podglad_sha256 = ""
+            self._komunikat.setText(f"Podgląd DRA i RCA płatnika nie powstał. {tekst}")
             self._pokaz_wynik(False)
         elif pole == _POL_ODNOTUJ:
             self._przycisk_odnotuj.setEnabled(self.ostatni_plik is not None)

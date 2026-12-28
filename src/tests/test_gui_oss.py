@@ -18,6 +18,7 @@ from eliczydlo.gui.screens.oss import (  # noqa: E402
     _POL_DEKLARACJA,
     _POL_KOREKTA,
     _POL_KURS,
+    _POL_KWOTA_SPOZA,
     _POL_REJESTRACJA,
     _POL_STAN,
     _POL_ZLOZENIE,
@@ -221,6 +222,76 @@ def test_kurs_i_zlozenie_przez_okno_zapisuja_wiersze(qtbot, watek_oss, pomost_za
         assert conn.execute("SELECT rodzaj, okres FROM zlozenie WHERE rodzaj = 'VIU-DO'").fetchall() == [
             ("VIU-DO", "2027-03")
         ]
+    finally:
+        conn.close()
+
+
+def test_kwota_spoza_faktur_w_oknie_zapisuje_kwote_do_dnia(qtbot, watek_oss, pomost_zadan, monkeypatch):
+    from datetime import UTC, datetime
+
+    cfg, watek, sciezka_bazy = watek_oss
+    ekran = EkranOss(cfg, watek)
+    qtbot.addWidget(ekran)
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 3, 31, 10, 0, tzinfo=UTC))
+
+    ekran._rok_kwoty.setText("2027")
+    ekran._kwota_spoza.setText("41000,00")
+    ekran._do_dnia_kwoty.setText("2027-02-28")
+    with pomost_zadan.czekaj_na(qtbot, _POL_KWOTA_SPOZA, timeout=5000):
+        ekran.zapisz_kwote_spoza_faktur()
+    assert "Kwota sprzedaży spoza faktur zapisana." in ekran._wynik.toPlainText()
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        assert conn.execute("SELECT rok, do_dnia FROM oss_kwota_spoza_faktur").fetchall() == [(2027, "2027-02-28")]
+    finally:
+        conn.close()
+
+
+def test_kwota_spoza_faktur_odmowa_wraca_na_ekran(qtbot, watek_oss, pomost_zadan, monkeypatch):
+    """Odmowa usługi (dzień po dzisiejszym) wraca na ekran: przycisk jest znowu aktywny, a wynik mówi, co poprawić."""
+    from datetime import UTC, datetime
+
+    cfg, watek, _ = watek_oss
+    ekran = EkranOss(cfg, watek)
+    qtbot.addWidget(ekran)
+    monkeypatch.setattr(ekran_oss, "pokaz_blad_domenowy", lambda *_a, **_k: None)
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 3, 31, 10, 0, tzinfo=UTC))
+
+    ekran._rok_kwoty.setText("2027")
+    ekran._kwota_spoza.setText("41000,00")
+    ekran._do_dnia_kwoty.setText("2027-12-31")
+    with pomost_zadan.czekaj_na_blad(qtbot, _POL_KWOTA_SPOZA, timeout=5000):
+        ekran.zapisz_kwote_spoza_faktur()
+    assert "jest po dzisiejszym dniu" in ekran._wynik.toPlainText()
+    assert ekran._przycisk_kwota_spoza.isEnabled(), "odmowa nie może zostawić ekranu zajętego"
+
+
+def test_kwota_spoza_faktur_cofniecie_w_oknie(qtbot, watek_oss, pomost_zadan, monkeypatch):
+    from datetime import UTC, datetime
+
+    from eliczydlo.gui.screens.oss import _POL_KWOTA_USUN
+
+    cfg, watek, sciezka_bazy = watek_oss
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 3, 31, 10, 0, tzinfo=UTC))
+    conn = db.polacz(sciezka_bazy)
+    try:
+        conn.execute("INSERT INTO oss_kwota_spoza_faktur (rok, do_dnia, kwota) VALUES (2027, '2027-02-28', '41000.00')")
+        conn.commit()
+    finally:
+        conn.close()
+    ekran = EkranOss(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    ekran._rok_kwoty.setText("2027")
+    ekran._do_dnia_kwoty.setText("2027-02-28")
+    with pomost_zadan.czekaj_na(qtbot, _POL_KWOTA_USUN, timeout=5000):
+        ekran.usun_kwote_spoza_faktur()
+    assert "cofnięty" in ekran._wynik.toPlainText()
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM oss_kwota_spoza_faktur").fetchone()[0] == 0
     finally:
         conn.close()
 

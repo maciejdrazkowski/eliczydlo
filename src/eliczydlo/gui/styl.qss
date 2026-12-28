@@ -382,7 +382,7 @@ QLabel[rola="podtytul-ekranu"] {
 
    Stan nie jest niesiony samym kolorem liter na tle paska, tylko
    plakietką z własnym, barwionym tłem — i to jest różnica funkcjonalna,
-   nie ozdobna: barwiony napis o wysokości 12 px w pasku pełnym innych
+   nie ozdobna: barwiony napis o wysokości {ROZMIAR_DROBNY}px w pasku pełnym innych
    napisów ginie, a plakietka o wysokości {WYSOKOSC_PIGULKI}px nie ginie.
    Stan `bezczynny` bierze regułę bazową (neutralne wypełnienie) i to jest
    zamierzone — bezczynność nie jest zdarzeniem. */
@@ -420,7 +420,7 @@ QComboBox[rola="podmiot"] {
    Wypełnienie `POWIERZCHNIA`, nie `AKCENT_TLO`: awatar nie jest akcją do
    wykonania, tylko wejściem do menu — na makiecie `10` jest szary, a nie
    niebieski. Napis to inicjały, więc `font-weight: bold` przy
-   `ROZMIAR_DROBNY` — dwie litery mają być czytelne w kółku 36 px. */
+   `ROZMIAR_DROBNY` — dwie litery mają być czytelne w kółku {SREDNICA_AWATARA}px. */
 
 QToolButton[rola="awatar"] {
     min-width: {SREDNICA_AWATARA}px;

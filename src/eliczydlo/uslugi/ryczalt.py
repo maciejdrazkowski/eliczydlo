@@ -47,7 +47,9 @@ from eliczydlo.podatki import ryczalt as podatki_ryczalt
 from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.terminarz import model as terminarz_model
+from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi.wejscie import operacja
+from eliczydlo.zlozenia import model as zlozenia_model
 
 if TYPE_CHECKING:
     from eliczydlo.core.config import Konfiguracja
@@ -319,9 +321,33 @@ def _suma_pkt_4_roku(conn: sqlite3.Connection, rok: int, do: date) -> Decimal:
     return sum((Decimal(str(r[0])) for r in rows), Decimal("0"))
 
 
-def _sprawdz_kolejnosc_pkt_4(conn: sqlite3.Connection, data_uzyskania: date) -> None:
+def _maks_sumy_pkt_4_od(conn: sqlite3.Connection, rok: int, od: date) -> Decimal:
+    """Najwyższa suma narastająca punktu 4 w roku od dnia `od` do końca roku (z wpisami korygującymi). Korekta
+    ujemna obniża sumę dopiero od swojej daty, więc maksimum bierze każdy dzień, od którego suma jest wyżej."""
+    rows = conn.execute(
+        "SELECT data_uzyskania, kwota FROM ryczalt_przychod WHERE punkt = ? AND data_uzyskania BETWEEN ? AND ?",
+        (podatki_ryczalt.PUNKT_PROGOWY, date(rok, 1, 1).isoformat(), date(rok, 12, 31).isoformat()),
+    ).fetchall()
+    przed = Decimal("0")
+    dni: dict[date, Decimal] = {}
+    for data_wiersza, kwota in rows:
+        dzien = date.fromisoformat(str(data_wiersza))
+        if dzien < od:
+            przed += Decimal(str(kwota))
+        else:
+            dni[dzien] = dni.get(dzien, Decimal("0")) + Decimal(str(kwota))
+    suma = przed + dni.get(od, Decimal("0"))
+    maks = suma
+    for dzien in sorted(d for d in dni if d > od):
+        suma += dni[dzien]
+        maks = max(maks, suma)
+    return maks
+
+
+def _sprawdz_kolejnosc_pkt_4(conn: sqlite3.Connection, data_uzyskania: date, dodawana: Decimal) -> None:
     """Stawka punktu 4 zależy od progu narastającego w roku, a stawka wiersza jest zapisana przy wpisie.
-    Wpis wsteczny przed istniejącym wierszem punktu 4 zmieniłby progi tych wierszy, więc odmawiamy."""
+    Wpis wsteczny przed istniejącym wierszem punktu 4 zmieniłby stawki tych wierszy, gdy najwyższa suma narastająca
+    od jego daty z nim przekracza próg, więc wtedy odmawiamy. Pod progiem wszystkie wiersze mają tę samą stawkę."""
     row = conn.execute(
         "SELECT MAX(data_uzyskania) FROM ryczalt_przychod WHERE punkt = ? AND data_uzyskania BETWEEN ? AND ?",
         (
@@ -330,12 +356,18 @@ def _sprawdz_kolejnosc_pkt_4(conn: sqlite3.Connection, data_uzyskania: date) -> 
             date(data_uzyskania.year, 12, 31).isoformat(),
         ),
     ).fetchone()
-    if row[0] is not None and date.fromisoformat(str(row[0])) > data_uzyskania:
-        raise NieprawidloweDaneError(
-            f"Ewidencja ma już przychód punktu 4 z późniejszej daty niż {data_uzyskania.isoformat()}. "
-            "Punkt 4 wpisuje się chronologicznie: próg 100 000 zł i stawka każdego wiersza zależą od kolejności.",
-            kod="ryczalt.pkt_4_kolejnosc",
-        )
+    if row[0] is None or date.fromisoformat(str(row[0])) <= data_uzyskania:
+        return
+    maks = _maks_sumy_pkt_4_od(conn, data_uzyskania.year, data_uzyskania)
+    if maks + dodawana <= podatki_ryczalt.prog_pkt_4(data_uzyskania):
+        return
+    raise NieprawidloweDaneError(
+        f"Ewidencja ma już przychód punktu 4 z późniejszej daty niż {data_uzyskania.isoformat()}, a ten wpis "
+        "podnosi sumę narastającą ponad próg 100 000 zł i zmieniłby stawki wierszy z późniejszą datą. "
+        "Punkt 4 wpisuje się chronologicznie. Druga część tej samej faktury (ten sam numer, punkt i data) wpisuje "
+        "się z flagą „wpisz mimo to”, która zwalnia tylko powtórkę numeru, nie próg.",
+        kod="ryczalt.pkt_4_kolejnosc",
+    )
 
 
 def _stawka_wpisu_z_bazy(
@@ -349,7 +381,7 @@ def _stawka_wpisu_z_bazy(
     """Stawka nowego wpisu: dla punktu 4 z przychodami punktu 4 wcześniej w roku."""
     przed = Decimal("0")
     if punkt == podatki_ryczalt.PUNKT_PROGOWY:
-        _sprawdz_kolejnosc_pkt_4(conn, data_uzyskania)
+        _sprawdz_kolejnosc_pkt_4(conn, data_uzyskania, kwota)
         przed = _suma_pkt_4_roku(conn, data_uzyskania.year, data_uzyskania)
     return podatki_ryczalt.stawka_wpisu(
         punkt,
@@ -373,11 +405,13 @@ def dodaj_przychod(
     dzisiaj: date,
     podmiot_powiazany: bool = False,
     najem_prywatny: bool | None = None,
+    mimo_powtorzenia: bool = False,
 ) -> PrzychodRyczaltu:
     """Dopisuje przychód do ewidencji. Odmawia przed zapisem, gdy punkt jest poza tą
     wersją (8), kwota lub numer dowodu są złe, data wpisu jest z przyszłości,
     data uzyskania jest po dacie wpisu, flaga podmiotu powiązanego nie pasuje do punktu,
-    wpis punktu 4 przekracza próg, data uzyskania jest po końcu księgi JDG albo profil nie ma formy ryczałtu."""
+    wpis punktu 4 przekracza próg, data uzyskania jest po końcu księgi JDG albo profil nie ma formy ryczałtu.
+    Ta sama faktura (numer, punkt, data uzyskania) drugi raz odmawia, chyba że `mimo_powtorzenia` potwierdza wpis."""
     punkt_znormalny = punkt.strip().lower()
     _sprawdz_cechy_najmu(punkt_znormalny, najem_prywatny)
     kwota, numer = _sprawdz_wpis(kwota, numer_dowodu, "przychodu")
@@ -385,6 +419,8 @@ def dodaj_przychod(
     _wymaga_przed_koncem_ksiegi(cfg, conn, data_uzyskania)
     with operacja(conn, kontekst):
         with transakcja(conn):
+            if not mimo_powtorzenia:
+                _sprawdz_powtorzenie(conn, numer=numer, punkt=punkt_znormalny, data_uzyskania=data_uzyskania)
             # Stawka czytana w tej samej transakcji co zapis: suma punktu 4 odczytana przed
             # BEGIN IMMEDIATE pozwalała dwóm równoległym wpisom dostać tę samą stawkę.
             stawka = _stawka_wpisu_z_bazy(
@@ -434,6 +470,24 @@ def dodaj_przychod(
         korygowany_id=None,
         podmiot_powiazany=podmiot_powiazany,
         najem_prywatny=najem_prywatny,
+    )
+
+
+def _sprawdz_powtorzenie(conn: sqlite3.Connection, *, numer: str, punkt: str, data_uzyskania: date) -> None:
+    """Ta sama faktura (numer, punkt i data uzyskania) jest już w ewidencji, więc kolejny wpis zdublowałby przychód.
+    Punkt jest w kluczu, bo faktura z dwiema stawkami to dwa wpisy. Kwota jest poza kluczem, bo przepisana z błędem też dublowałaby."""
+    row = conn.execute(
+        "SELECT kwota FROM ryczalt_przychod WHERE numer_dowodu = ? AND punkt = ? AND data_uzyskania = ? "
+        "AND korygowany_id IS NULL LIMIT 1",
+        (numer, punkt, data_uzyskania.isoformat()),
+    ).fetchone()
+    if row is None:
+        return
+    raise NieprawidloweDaneError(
+        f"Dowód {numer} (punkt {punkt}, uzyskanie {data_uzyskania.isoformat()}) jest już w ewidencji na kwotę "
+        f"{Decimal(str(row[0]))} zł. Drugi wpis zdublowałby przychód.\n"
+        "CO ZROBIĆ: jeśli to naprawdę inna sprzedaż o tym samym numerze, potwierdź wpis flagą „wpisz mimo to”.",
+        kod="ryczalt.przychod_powtorzony",
     )
 
 
@@ -561,7 +615,8 @@ def skoryguj_przychod(
             # Poza blokiem `with` mypy nie zawęża `wpis` do wartości (menedżer kontekstu może
             # połknąć wyjątek), więc wpis czytamy tu, gdzie jest pewny.
             if wpis.punkt == podatki_ryczalt.PUNKT_PROGOWY:
-                _sprawdz_kolejnosc_pkt_4(conn, data_uzyskania)
+                # Korekta tylko obniża przychód, więc liczy się obecna suma roku bez dodawania.
+                _sprawdz_kolejnosc_pkt_4(conn, data_uzyskania, Decimal("0"))
             # Próg liczy się w roku, na który przypada korekta. Podział między stawki ma sens tylko w roku wpisu,
             # bo tam leży nadwyżka, z której schodzi kwota. Korekta w późniejszym roku zmniejsza przychód roku,
             # w którym wystawiono fakturę korygującą (art. 14 ust. 1m ustawy o PIT), a stawka wiersza wynika z rodzaju
@@ -1103,6 +1158,8 @@ class SkladkaZdrowotnaRyczaltu:
     #: Stawka składki (9 %), z którą liczy się `skladka`.
     stopa: Decimal
     skladka: Decimal
+    #: Powód zerowej składki, gdy miesiąc jest zawieszony w całości; `None`, gdy składka jest liczona.
+    powod: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1310,6 +1367,32 @@ def _przychod_roku_znany(conn: sqlite3.Connection, rok: int) -> bool:
     return wpis is not None
 
 
+#: Encja dziennika dla potwierdzenia kompletności przychodu roku (art. 21 ust. 1b), wzorem `podmiot.pkd`.
+_ENCJA_PRZYCHODU_ROKU = "ryczalt_przychod_roku"
+
+
+def _przychod_roku_potwierdzony(conn: sqlite3.Connection, rok: int) -> bool:
+    return any(json.loads(str(w["dane_po"]))["rok"] == rok for w in dziennik.wpisy(conn, _ENCJA_PRZYCHODU_ROKU))
+
+
+def potwierdz_przychod_roku(conn: sqlite3.Connection, *, rok: int, kontekst: Kontekst) -> None:
+    """Człowiek potwierdza, że ewidencja ryczałtu za `rok` ma cały przychód z działalności, choć pierwszy wpis jest
+    po stycznii. Bez tego potwierdzenia suma roku nie wchodzi do limitu wpłat kwartalnych następnego roku."""
+    pierwszy = miesiac_pierwszego_przychodu(conn, rok=rok)
+    if pierwszy is None:
+        raise NieprawidloweDaneError(
+            f"Ewidencja ryczałtu za {rok} r. nie ma wpisów, więc nie ma czego potwierdzać.",
+            kod="ryczalt.przychod_roku_brak_wpisow",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        dziennik.zapisz(
+            conn,
+            operacja="ryczalt_przychod_roku_potwierdzony",
+            encja=_ENCJA_PRZYCHODU_ROKU,
+            dane_po={"rok": rok, "pierwszy_miesiac": pierwszy},
+        )
+
+
 def _podstawa_wplat_kwartalnych(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, kurs_euro: Decimal | None
 ) -> str:
@@ -1332,12 +1415,23 @@ def _podstawa_wplat_kwartalnych(
                 kod="ryczalt.kurs_wymagany",
             )
         kurs_euro = potwierdzony.kurs
-    if not _przychod_roku_znany(conn, rok - 1):
+    pierwszy = miesiac_pierwszego_przychodu(conn, rok=rok - 1)
+    if not _przychod_roku_znany(conn, rok - 1) or pierwszy is None:
         raise PodatkiError(
             f"Program nie zna całego przychodu za {rok - 1} r.: rok nie był w całości na ryczałcie z ewidencją "
             "w programie. Limit 200 000 euro liczy przychody z działalności prowadzonej samodzielnie "
             "(art. 21 ust. 1b), więc program nie zgaduje sumy. Wpłaty kwartalne nie są przyznane, zostają miesięczne.",
             kod="ryczalt.przychod_roku_poprzedniego_nieznany",
+        )
+    oczekiwany = max(date(rok - 1, 1, 1), cfg.data_rozpoczecia)
+    if pierwszy > f"{oczekiwany:%Y-%m}" and not _przychod_roku_potwierdzony(conn, rok - 1):
+        raise PodatkiError(
+            f"Ewidencja ryczałtu za {rok - 1} r. ma pierwszy przychód dopiero w {pierwszy}, a działalność na "
+            f"ryczałcie była od {oczekiwany:%Y-%m}. Program nie wie, czy przychody wcześniejszych miesięcy są poza "
+            f"ewidencją, więc suma z ewidencji od {pierwszy} wymaga potwierdzenia kompletności. Potwierdź ją "
+            f"przyciskiem „Potwierdź kompletność roku” w oknie albo na stronie Ryczałt, wybierając rok {rok - 1}, "
+            f"albo poleceniem `ryczalt przychod-roku potwierdz --rok {rok - 1}`.",
+            kod="ryczalt.przychod_roku_do_potwierdzenia",
         )
     limit_zl = przelicz_na_zlote(_LIMIT_WPLAT_KWARTALNYCH_EURO, kurs_euro)
     przychod = _przychod_roku_do_limitu(conn, rok - 1)
@@ -1349,7 +1443,7 @@ def _podstawa_wplat_kwartalnych(
         )
     return (
         f"przychód {rok - 1} r. {przychod} zł nie przekracza 200 000 euro "
-        f"({limit_zl} zł przy kursie {kurs_euro})"
+        f"({limit_zl} zł przy kursie {kurs_euro}), suma z ewidencji od {pierwszy}"
     )
 
 
@@ -1455,13 +1549,16 @@ def skladka_zdrowotna_miesiaca(conn: sqlite3.Connection, *, miesiac: str) -> Skl
     do_progu = przychod_do_progu(conn, do_miesiaca=miesiac)
     podstawa = podatki_ryczalt.podstawa_zdrowotna_ryczalt_miesieczna(rok, do_progu)
     stopa = podatki_ryczalt.stawka_zdrowotna_ryczalt(rok)
+    # Zawieszenie obejmujące cały miesiąc zeruje składkę, jak w zaległościach; zawieszenie części miesiąca jej nie rusza.
+    zawieszony = podatki_profil.zawieszony_caly_okres(conn, date(rok, nr, 1), _ostatni_dzien_miesiaca(rok, nr))
     return SkladkaZdrowotnaRyczaltu(
         miesiac=miesiac,
         przychod_narastajaco=przychod,
         przychod_do_progu=do_progu,
         podstawa=podstawa,
         stopa=stopa,
-        skladka=podatki_ryczalt.skladka_zdrowotna_ryczalt_miesieczna(rok, do_progu),
+        skladka=Decimal("0") if zawieszony else podatki_ryczalt.skladka_zdrowotna_ryczalt_miesieczna(rok, do_progu),
+        powod="działalność zawieszona cały miesiąc" if zawieszony else None,
     )
 
 
@@ -1663,6 +1760,9 @@ def zeznanie_pit28_xml(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int,
     try:
         return _zeznanie_pit28_xml_zapisz(cfg, conn, rok=rok, dzis=dzis, sciezka_pliku=sciezka_pliku)
     except BaseException as e:
+        if zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_PIT28, str(rok)):
+            # Złożony plik zostaje na dysku: nazwa `.nieaktualny` znaczyłaby, że już nie jest tym, który poszedł.
+            raise
         try:
             nieaktualny = oznacz_plik_nieaktualny(sciezka_pliku)
         except OSError as blad_nazwy:
@@ -1762,6 +1862,9 @@ def _zeznanie_pit28_xml_zapisz(
         )
     )
     xml = pit28_xml.buduj_xml(obl, podatnik, rok=rok, katalog_xsd=cfg.sciezka("xsd"))
+    uslugi_zlozenia.sprawdz_ponowne_zlozenie(
+        conn, warunek=zlozenia_model.WARUNEK_PIT28, dokument="PIT-28", rok=rok, xml=xml
+    )
     sciezka_pliku.parent.mkdir(parents=True, exist_ok=True)
     tymczasowy = sciezka_pliku.with_name(sciezka_pliku.name + ".tmp")
     tymczasowy.write_bytes(xml)

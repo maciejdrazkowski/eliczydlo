@@ -4671,6 +4671,85 @@ def test_zlozony_plik_drugiej_drogi_zostaje_pod_swoja_nazwa(tmp_path):
     assert not komplet.with_name(komplet.name + ".nieaktualny").exists()
 
 
+def test_podglad_dra_platnika_bez_pliku(tmp_path, conn, kontekst):
+    # Podgląd spółki z zatwierdzoną listą: katalog zus zostaje pusty, a kwoty są te same co w późniejszym zapisie.
+    cfg = _cfg(tmp_path)
+    _trzy_osoby_zatwierdzone(cfg, conn, kontekst)
+    katalog = uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").parent
+
+    podglad = uslugi_zus.podglad_dra(cfg, conn, "2026-12", dzis=DZIS)
+
+    assert not katalog.exists() or not any(katalog.iterdir())
+    assert isinstance(podglad, uslugi_zus.PlikDraRcaKedu)
+    zapisany = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    assert podglad.ix02 == zapisany.ix02
+    assert podglad.sha256 == zapisany.sha256
+
+
+def test_podglad_korekty_przy_osobach_odmawia(tmp_path, conn, kontekst):
+    # Korekta wymaga złożonej DRA (tu odnotowanej bez pliku). Przy osobach na etacie odmowa `zus.dra_kedu_osoby`
+    # przychodzi przed zapisem, więc podgląd nie zostawia żadnego pliku.
+    _profil_liniowy(conn)
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _anna_zatwierdzona(cfg, conn, kontekst)
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="zus_dra", rodzaj="ZUS DRA", okres="2026-12", zlozono="2027-01-15 10:00",
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.podglad_dra(cfg, conn, "2026-12", dzis=DZIS, korekta=True)
+
+    assert blad.value.kod == "zus.dra_kedu_osoby"
+    assert not uslugi_zus.sciezka_pliku(cfg, "2026-12", 2).exists()
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
+
+
+def test_podglad_i_zapis_ze_skrotem_jdg_z_osoba_daja_ten_sam_plik(tmp_path, conn, kontekst):
+    # Osoba na etacie zamienia DRA właściciela na DRA płatnika. Podgląd i zapis z jego skrótem idą tą samą drogą,
+    # więc plik na dysku ma te same bajty co pokazany wydruk.
+    _profil_liniowy(conn)
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _anna_zatwierdzona(cfg, conn, kontekst)
+
+    podglad = uslugi_zus.podglad_dra(cfg, conn, "2026-12", dzis=DZIS)
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
+
+    zapisany = uslugi_zus.zapisz_dra(cfg, conn, "2026-12", dzis=DZIS, oczekiwany_sha256=podglad.sha256)
+
+    assert isinstance(zapisany, uslugi_zus.PlikDraRcaKedu)
+    assert zapisany.sha256 == podglad.sha256
+    assert zapisany.sciezka.read_bytes() == podglad.xml
+
+
+def test_zapis_jdg_z_osoba_bez_skrotu_odmawia_jak_dotad(tmp_path, conn, kontekst):
+    _profil_liniowy(conn)
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _anna_zatwierdzona(cfg, conn, kontekst)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.zapisz_dra(cfg, conn, "2026-12", dzis=DZIS)
+
+    assert blad.value.kod == "zus.dra_kedu_osoby"
+    assert not uslugi_zus.sciezka_pliku(cfg, "2026-12").exists()
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
+
+
+def test_zapis_ze_starym_skrotem_jdg_z_osoba_odmawia_bez_pliku(tmp_path, conn, kontekst):
+    _profil_liniowy(conn)
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _anna_zatwierdzona(cfg, conn, kontekst)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.zapisz_dra(cfg, conn, "2026-12", dzis=DZIS, oczekiwany_sha256="0" * 64)
+
+    assert blad.value.kod == "zus.dra_podglad_nieaktualny"
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
+
+
 def test_jdg_z_lista_tylko_bez_tytulu_nie_odmawia_dra_wlasciciela(tmp_path, conn, kontekst):
     """W JDG zatwierdzona lista z samą umową o dzieło bez tytułu nie zamyka DRA płatnika, bo blok właściciela
     dokłada się niżej. Test idzie całą drogą do pliku:

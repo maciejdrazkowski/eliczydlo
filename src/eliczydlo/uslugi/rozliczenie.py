@@ -96,6 +96,7 @@ from eliczydlo.bledy import (
     NieprawidloweDaneError,
     PodatkiError,
     RozliczenieError,
+    VatJpkError,
 )
 from eliczydlo.core import dziennik
 from eliczydlo.core import odczyt, zegar
@@ -3008,6 +3009,9 @@ class PozycjaWysylki:
     etapy: tuple[EtapWysylki, ...]
     mozna_wyslac: bool
     powod_odmowy: str
+    #: SHA-256 pliku JPK na dysku w chwili liczenia widoku. Wysyłka wiąże się z tym skrótem, a nie z plikiem,
+    #: który powstanie później; `None` dla pozycji bez pliku (KSeF, brak wygenerowanego JPK).
+    skrot: str | None = None
 
 
 @dataclass(frozen=True)
@@ -3023,6 +3027,14 @@ class WysylkiMiesiaca:
     zablokowane: bool
     powod_blokady: str
     cele_nawigacji: tuple[str, ...]
+
+
+def _skrot_do_wysylki(conn: sqlite3.Connection, okres: str, rodzaj: str) -> tuple[str | None, str]:
+    """SHA-256 pliku za okres. Gdy plik nie daje się wczytać, zwraca powód zamiast skrótu: pozycja wtedy nie wysyła."""
+    try:
+        return uslugi_jpk.skrot_wygenerowanego(conn, okres, rodzaj=rodzaj), ""
+    except VatJpkError as blad:
+        return None, str(blad)
 
 
 def _otwarta_proba(conn: sqlite3.Connection, okres: str, tabela_proby: uslugi_jpk.TabelaProby) -> sqlite3.Row | None:
@@ -3066,6 +3078,7 @@ def _pozycja_jpk_vat(
         f"SELECT sciezka_xml, wygenerowano_ts FROM {tabela_deklaracji} WHERE okres = ?", (okres,)
     ).fetchone()
     wygenerowany = deklaracja is not None and deklaracja["sciezka_xml"]
+    skrot, blad_skrotu = _skrot_do_wysylki(conn, okres, rodzaj) if wygenerowany else (None, "")
 
     wiersz = conn.execute(
         f"SELECT status, sciezka_upo, komunikat_bledu, wyslano_ts "
@@ -3159,12 +3172,17 @@ def _pozycja_jpk_vat(
         )
     else:
         podpis = "Deklaracja podatkowa"
+    if mozna_wyslac and skrot is None:
+        # Wysyłka porównuje plik ze skrótem z tej pozycji. Bez skrótu nie ma czego potwierdzić.
+        mozna_wyslac = False
+        powod_odmowy = blad_skrotu or f"Nie da się odczytać pliku {rodzaj} za {okres}. Wygeneruj go ponownie."
     return PozycjaWysylki(
         nazwa=rodzaj,
         podpis=podpis,
         etapy=etapy,
         mozna_wyslac=mozna_wyslac,
         powod_odmowy=powod_odmowy,
+        skrot=skrot,
     )
 
 
