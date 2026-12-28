@@ -11,12 +11,20 @@ Termin zapłaty za 01.2027 to 25.02.2027 (czwartek). Zapłata 15.02.2027 to 10 d
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 import pytest
 
+from eliczydlo.uslugi import rachunek_vat as uslugi_rachunek_vat
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import token_formularza, wiersze
+
+
+@pytest.fixture(autouse=True)
+def dzis_marzec_2027(monkeypatch):
+    """Wnioski i postanowienia z 2027 roku nie mogą mieć daty z przyszłości: testy ustawiają dzień zamiast zegara."""
+    monkeypatch.setattr(uslugi_rachunek_vat, "_dzis", lambda: date(2027, 3, 1), raising=False)
 
 _AKCJA_WNIOSEK = "/skrzynka/rachunek/wniosek/dodaj"
 _AKCJA_POSTANOWIENIE = "/skrzynka/rachunek/wniosek/postanowienie"

@@ -52,6 +52,13 @@ def conn(tmp_path: Path):
     polaczenie.close()
 
 
+@pytest.fixture(autouse=True)
+def dzis_marzec_2027(monkeypatch):
+    """Wniosek i postanowienie nie mogą mieć daty z przyszłości. Testy tej części pracują w 2027 roku, więc
+    ustawiają dzień zamiast zegara."""
+    monkeypatch.setattr(ur, "_dzis", lambda: date(2027, 3, 1), raising=False)
+
+
 @pytest.fixture
 def cfg(tmp_path: Path) -> Konfiguracja:
     return Konfiguracja(
@@ -138,6 +145,29 @@ def _wniosek(conn, cfg, kontekst, *, kwota: str = "5000", data: str = "2027-01-1
         kwota=kwota,
         data_zlozenia=data,
     )
+
+
+def test_wniosek_z_data_zlozenia_z_przyszlosci_jest_odmawiany(conn, cfg, kontekst):
+    """Dziś to 01.03.2027 (`dzis_marzec_2027`), a wniosek ma datę 15.01.2028, czyli 10 miesięcy po dniu dzisiejszym.
+    Odmowa to `rachunek_vat.data` przed zapisem: zero wierszy. Przed poprawką wniosek się zapisywał."""
+    with pytest.raises(NieprawidloweDaneError, match="z przyszłości") as blad:
+        _wniosek(conn, cfg, kontekst, data="2028-01-15")
+
+    assert blad.value.kod == "rachunek_vat.data"
+    assert ur.wnioski(conn) == ()
+
+
+def test_postanowienie_z_data_z_przyszlosci_jest_odmawiane(conn, cfg, kontekst):
+    """Postanowienie datowane 15.01.2028, przy dziś 01.03.2027: odmowa `rachunek_vat.data`, wniosek zostaje bez wyniku.
+    Przed poprawką postanowienie się zapisywało."""
+    wid = _wniosek(conn, cfg, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match="z przyszłości") as blad:
+        ur.zapisz_postanowienie(
+            cfg, conn, kontekst=kontekst, wniosek_id=wid, data_postanowienia="2028-01-15", wynik="odmowa",
+        )
+
+    assert blad.value.kod == "rachunek_vat.data"
+    assert [w.wynik for w in ur.wnioski(conn)] == [None]
 
 
 def test_wniosek_bez_postanowienia_jest_pozycja_skrzynki_od_dnia_terminu(conn, cfg, kontekst):

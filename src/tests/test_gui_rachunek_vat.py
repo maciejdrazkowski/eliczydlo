@@ -31,6 +31,7 @@ from eliczydlo.gui.dialogi_rachunek_vat import (
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import jpk as uslugi_jpk
+from eliczydlo.uslugi import rachunek_vat as uslugi_rachunek_vat
 from tests.conftest import kontekst_testowy, oznacz_podmiot
 
 _RACHUNEK_VAT = "PL61109010140000071219812874"
@@ -64,6 +65,12 @@ def _watek(qtbot, tmp_path: Path, pomost_zadan) -> tuple[Konfiguracja, WatekBazy
     with qtbot.waitSignal(watek.gotowy, timeout=5000):
         watek.start()
     return cfg, watek
+
+
+@pytest.fixture(autouse=True)
+def dzis_marzec_2027(monkeypatch):
+    """Wnioski i postanowienia z 2027 roku nie mogą mieć daty z przyszłości: testy ustawiają dzień zamiast zegara."""
+    monkeypatch.setattr(uslugi_rachunek_vat, "_dzis", lambda: date(2027, 3, 1), raising=False)
 
 
 @pytest.fixture
