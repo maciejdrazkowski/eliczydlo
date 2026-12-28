@@ -164,7 +164,7 @@ def test_otwarta_proba_po_odrzuceniu_blokuje_panel_mimo_nowego_xml(tmp_path, con
     )
     conn.commit()
 
-    pozycja = rozliczenie._pozycja_jpk_vat(conn, "2026-08", kwartalna=False)
+    pozycja = rozliczenie._pozycja_jpk_vat(conn, "2026-08", kwartalna=False, srodowisko_domyslne="test")
 
     assert pozycja.mozna_wyslac is False
     assert pozycja.powod_odmowy.startswith("Nierozstrzygnięta poprzednia próba wysyłki na bramkę 'prod'")
@@ -178,7 +178,7 @@ def test_odrzucenie_nowsze_niz_xml_nadal_blokuje_panel(tmp_path, conn):
     _wstaw_deklaracje(conn, tmp_path, "2026-08")
     _odrzucenie_w_rejestrze(conn, "2026-08", "2999-01-01T00:00:00.000Z")
 
-    pozycja = rozliczenie._pozycja_jpk_vat(conn, "2026-08", kwartalna=False)
+    pozycja = rozliczenie._pozycja_jpk_vat(conn, "2026-08", kwartalna=False, srodowisko_domyslne="test")
 
     assert pozycja.mozna_wyslac is False
     assert pozycja.powod_odmowy == "Poprzednia wysyłka odrzucona — popraw dane i wygeneruj JPK ponownie."
