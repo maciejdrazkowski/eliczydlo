@@ -25,6 +25,7 @@ from eliczydlo.ksef import wyslij as ksef_wyslij
 from eliczydlo.uslugi import kolejka
 from eliczydlo.web import podsumowania_zadan
 from eliczydlo.worker import petla
+from tests.atrapy_ksef import atrapa_wysylki
 from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.narzedzia_html import tekst_widoczny
@@ -96,7 +97,7 @@ def wysylki(monkeypatch) -> list[bytes]:
             status_opis="OK",
         )
 
-    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", _wyslij)
+    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", atrapa_wysylki(_wyslij))
     return zapisane
 
 
