@@ -52,14 +52,18 @@ class PanelDraKedu(QGroupBox):
     """Grupa „Plik DRA (KEDU 5.7)” z polem miesiąca, przyciskiem, komunikatem
     (sukces albo odmowa), ścieżką, SHA-256, wydrukiem i odnotowaniem złożenia."""
 
-    def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent: QWidget | None = None) -> None:
+    def __init__(
+        self, cfg: Konfiguracja, watek: WatekBazy, parent: QWidget | None = None, okres: str | None = None
+    ) -> None:
         super().__init__("Plik DRA (KEDU 5.7) do ePłatnika", parent)
         self._watek = watek
         self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, lambda _entity_id: self.wyczysc())
         self.ostatni_plik: PlikDraKedu | PlikDraRcaKedu | None = None
         self._okres_pliku = ""
 
-        self._pole_okres = QLineEdit(QDate.currentDate().addMonths(-1).toString("yyyy-MM"))
+        self._pole_okres = QLineEdit(
+            okres if okres is not None else QDate.currentDate().addMonths(-1).toString("yyyy-MM")
+        )
         self._pole_okres.setObjectName("dra_kedu_okres")
         self._pole_okres.setToolTip("Miesiąc deklaracji w formacie RRRR-MM.")
         self._przycisk = QPushButton("Plik DRA (KEDU) za miesiąc")
