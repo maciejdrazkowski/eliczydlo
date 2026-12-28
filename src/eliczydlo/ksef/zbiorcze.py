@@ -33,6 +33,8 @@ _IDENTYFIKATOROW_W_ZAPYTANIU = 10  # limit API na jedno zapytanie o członków
 #: zapisuje ją w wyniku i idzie do następnej faktury. Każdy inny błąd API przerywa pętlę.
 KOD_BLEDU_FAKTURY = "ksef.zbiorcze_faktura"
 _KODY_BLEDU_FAKTURY = frozenset({400, 404})
+#: Odpowiedzi odczytu identyfikatorów, które znaczą „zestaw nie ma jeszcze identyfikatora”, a nie błąd.
+_BRAK_IDENTYFIKATORA = frozenset({404})
 #: Faktura bez identyfikatora wraca do sprawdzania co dzień, dopóki jest świeża. Dostawca
 #: może wygenerować identyfikator po wystawieniu, więc jednorazowe sprawdzenie by go minęło.
 #: Starsze faktury nie wracają, żeby każde pobranie nie odpytywało całego archiwum.
@@ -71,8 +73,15 @@ def do_sprawdzenia(conn: sqlite3.Connection, dzisiaj: date) -> list[str]:
 
 
 def _identyfikatory_faktury(
-    http: httpx.Client, base_url: str, sesja: SesjaKSeF, nr_ksef: str, conn: sqlite3.Connection
+    http: httpx.Client,
+    base_url: str,
+    sesja: SesjaKSeF,
+    nr_ksef: str,
+    conn: sqlite3.Connection,
+    *,
+    pusty_dla: frozenset[int] = frozenset(),
 ) -> list[str]:
+    """Identyfikatory zbiorcze faktury. Statusy z `pusty_dla` znaczą brak identyfikatorów zamiast błędu."""
     wynik: list[str] = []
     kursor: str | None = None
     while True:
@@ -90,6 +99,8 @@ def _identyfikatory_faktury(
             wyjatek=_blad_zbiorczych,
             conn=conn,
         )
+        if r.status_code in pusty_dla:
+            return wynik
         if r.status_code >= 400:
             raise KsefError(
                 f"GET /collective-identifiers/ksef/{nr_ksef} nieudane ({r.status_code}): {r.text}",
@@ -286,12 +297,19 @@ def _istniejacy_w_ksef(
     Taki zostaje po biegu, który wysłał POST i przerwał się przed zapisem: drugi POST dałby drugi identyfikator
     dla tych samych faktur. Odczyty idą przez te same funkcje co `uzupelnij`, a błąd transportu wraca jako `KsefError`."""
     try:
-        for kandydat in _identyfikatory_faktury(http, base_url, sesja, numery[0], conn):
+        for kandydat in _identyfikatory_faktury(
+            http, base_url, sesja, numery[0], conn, pusty_dla=_BRAK_IDENTYFIKATORA
+        ):
             pary = _czlonkowie(http, base_url, sesja, [kandydat], conn)
             if {nr for identyfikator, nr in pary if identyfikator == kandydat} == set(numery):
                 return kandydat
-    except httpx.HTTPError as blad:
-        raise KsefError(f"Odczyt identyfikatorów zbiorczych w KSeF nieudany: {blad}", kod="ksef.zbiorcze") from None
+    except (KsefError, httpx.HTTPError, ValueError) as blad:
+        # ValueError to odpowiedź 200 bez JSON: nie wiadomo, czy zestaw ma identyfikator, więc drugi POST odpada.
+        raise KsefError(
+            "Nie udało się sprawdzić w KSeF, czy ten zestaw faktur ma już identyfikator zbiorczy, "
+            f"więc nic nie wysłano ({blad}). Spróbuj ponownie za chwilę.",
+            kod="ksef.zbiorcze_sprawdzenie",
+        ) from blad
     return None
 
 
