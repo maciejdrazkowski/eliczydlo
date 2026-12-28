@@ -1133,6 +1133,8 @@ class SkladkaZdrowotnaRyczaltu:
     #: Stawka składki (9 %), z którą liczy się `skladka`.
     stopa: Decimal
     skladka: Decimal
+    #: Powód zerowej składki, gdy miesiąc jest zawieszony w całości; `None`, gdy składka jest liczona.
+    powod: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1521,13 +1523,16 @@ def skladka_zdrowotna_miesiaca(conn: sqlite3.Connection, *, miesiac: str) -> Skl
     do_progu = przychod_do_progu(conn, do_miesiaca=miesiac)
     podstawa = podatki_ryczalt.podstawa_zdrowotna_ryczalt_miesieczna(rok, do_progu)
     stopa = podatki_ryczalt.stawka_zdrowotna_ryczalt(rok)
+    # Zawieszenie obejmujące cały miesiąc zeruje składkę, jak w zaległościach; zawieszenie części miesiąca jej nie rusza.
+    zawieszony = podatki_profil.zawieszony_caly_okres(conn, date(rok, nr, 1), _ostatni_dzien_miesiaca(rok, nr))
     return SkladkaZdrowotnaRyczaltu(
         miesiac=miesiac,
         przychod_narastajaco=przychod,
         przychod_do_progu=do_progu,
         podstawa=podstawa,
         stopa=stopa,
-        skladka=podatki_ryczalt.skladka_zdrowotna_ryczalt_miesieczna(rok, do_progu),
+        skladka=Decimal("0") if zawieszony else podatki_ryczalt.skladka_zdrowotna_ryczalt_miesieczna(rok, do_progu),
+        powod="działalność zawieszona cały miesiąc" if zawieszony else None,
     )
 
 
