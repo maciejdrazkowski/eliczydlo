@@ -7,7 +7,7 @@ sprawdza tekst bloku, a nie zmianę pliku. Przypadki z datą w configu są w
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -140,3 +140,18 @@ def test_odmowa_daty_przed_startem_zwalnia_token_i_poprawiona_data_zapisuje_zako
     assert poprawiona.status_code == 200, poprawiona.text
     assert "data_zakonczenia = " in poprawiona.text and "2026-12-31" in poprawiona.text
     assert _liczba_dziennika(baza_ksiegowa, "dzialalnosc_zakonczenie") == przed + 1
+
+
+def test_zapis_zakonczenia_po_zmianie_roku_zostaje_w_roku_okresu(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Zegar 10.01.2027, nagłówek grudzień 2026. Zapis daty z `?okres=2026-12` odświeża wykaz za 2026, nie za 2027."""
+    zegar.teraz = datetime(2027, 1, 10, 10, 0, 0, tzinfo=UTC)
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post(
+        "/remanenty/zakonczenie/data?okres=2026-12",
+        data={"csrf": csrf, "token_operacji": TOKEN, "data": "2026-12-31", "potwierdzenie": FRAZA},
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "Remanenty 2026" in odp.text
+    assert "Remanenty 2027" not in odp.text

@@ -580,7 +580,7 @@ def zakonczenie_data(
             odmowa_zwalnia_token=True,
         )
         opis, kod = widok_wyniku(wynik, stan, "Zakończenie działalności")
-        return _strona(request, kon, "remanenty/strona.html", _widok(kon, kon.rok_biezacy, wynik=opis), status=kod)
+        return _strona(request, kon, "remanenty/strona.html", _widok(kon, kon.rok_okresu, wynik=opis), status=kod)
 
 
 @router.post("/remanenty/przeksztalcenie/data")
@@ -615,7 +615,7 @@ def przeksztalcenie_data(
             odmowa_zwalnia_token=True,
         )
         opis, kod = widok_wyniku(wynik, stan, "Wpis przekształcenia")
-        return _strona(request, kon, "remanenty/strona.html", _widok(kon, kon.rok_biezacy, wynik=opis), status=kod)
+        return _strona(request, kon, "remanenty/strona.html", _widok(kon, kon.rok_okresu, wynik=opis), status=kod)
 
 
 @router.post("/remanenty/przeksztalcenie/korekta")
@@ -651,7 +651,7 @@ def przeksztalcenie_korekta(
             odmowa_zwalnia_token=True,
         )
         opis, kod = widok_wyniku(wynik, stan, "Korekta wpisu przekształcenia")
-        return _strona(request, kon, "remanenty/strona.html", _widok(kon, kon.rok_biezacy, wynik=opis), status=kod)
+        return _strona(request, kon, "remanenty/strona.html", _widok(kon, kon.rok_okresu, wynik=opis), status=kod)
 
 
 @router.post("/remanenty/przeksztalcenie/spis")
@@ -688,7 +688,7 @@ def przeksztalcenie_spis(
         opis, kod = widok_wyniku(wynik, stan, "Spis z natury na dzień przekształcenia")
         wpisany = {"przeksztalcenie": {"pozycje": pozycje, "spis_pusty": bool(spis_pusty)}} if kod != 200 else None
         return _strona(
-            request, kon, "remanenty/strona.html", _widok(kon, kon.rok_biezacy, wynik=opis, wpisane_spisy=wpisany), status=kod
+            request, kon, "remanenty/strona.html", _widok(kon, kon.rok_okresu, wynik=opis, wpisane_spisy=wpisany), status=kod
         )
 
 
@@ -703,7 +703,7 @@ def _podglad_spisu(request: Request, rodzaj: str, pozycje: str, spis_pusty: str)
         except NieprawidloweDaneError as blad:
             wynik = {"rodzaj": "blad", "tytul": spis["naglowek"], "tekst": str(blad), "powtorka": ""}
             widok = _widok(
-                kon, kon.rok_biezacy, wynik=wynik,
+                kon, kon.rok_okresu, wynik=wynik,
                 wpisane_spisy={rodzaj: {"pozycje": pozycje, "spis_pusty": bool(spis_pusty)}},
             )
             return _strona(request, kon, "remanenty/strona.html", widok, status=400)
@@ -769,5 +769,5 @@ def zakonczenie_spis(
         opis, kod = widok_wyniku(wynik, stan, "Spis z natury na dzień zakończenia")
         wpisany = {"zakonczenie": {"pozycje": pozycje, "spis_pusty": bool(spis_pusty)}} if kod != 200 else None
         return _strona(
-            request, kon, "remanenty/strona.html", _widok(kon, kon.rok_biezacy, wynik=opis, wpisane_spisy=wpisany), status=kod
+            request, kon, "remanenty/strona.html", _widok(kon, kon.rok_okresu, wynik=opis, wpisane_spisy=wpisany), status=kod
         )
