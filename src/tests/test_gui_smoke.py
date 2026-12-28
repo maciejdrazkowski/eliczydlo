@@ -321,6 +321,8 @@ def test_etykiety_celow_z_uslug_maja_klucz():
     from eliczydlo.uslugi.spolka_cywilna import FORMA_SPOLKI_CYWILNEJ
 
     handlowe = cele_skrzynki(KSIEGI_HANDLOWE, "sp_zoo")
+    # Karta korekty progu OSS ma cel na ekranie OSS; ten wpis jest we wspólnym słowniku, więc widzi go każda forma.
+    assert handlowe["OSS"] == "oss"
     assert handlowe["Dziennik"] == "dziennik"
     assert handlowe["Księgi"] == "obroty_salda"
     assert handlowe["Księgi rachunkowe"] == "zamkniecia"
