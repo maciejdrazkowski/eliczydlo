@@ -239,6 +239,8 @@ class SzkicDoWznowienia:
     usluga_budowlana: bool
     usluga_art19a_5pkt4: bool
     usluga_okresowa: bool
+    #: Dostawa własnego środka trwałego: `None` to brak odpowiedzi, nie „nie”.
+    dostawa_srodka_trwalego: bool | None
     potwierdzenie_wywozu: bool
     #: Okres rozliczeniowy usługi z art. 19a ust. 5 pkt 4 albo ust. 3 i 4 (ISO); `None`, gdy szkic go nie niesie.
     okres_od: str | None
@@ -272,7 +274,7 @@ def szkic_do_wznowienia(conn: sqlite3.Connection, rok: int) -> SzkicDoWznowienia
     conn.row_factory = sqlite3.Row
     naglowek = conn.execute(
         "SELECT nabywca_nip, nabywca_nazwa, nabywca_adres, tryb_vat, data_wystawienia, data_sprzedazy, waluta, "
-        "nabywca_kod_kraju, nabywca_rodzaj_id, usluga_budowlana, usluga_art19a_5pkt4, usluga_okresowa, "
+        "nabywca_kod_kraju, nabywca_rodzaj_id, usluga_budowlana, usluga_art19a_5pkt4, usluga_okresowa, dostawa_srodka_trwalego, "
         "potwierdzenie_wywozu, okres_od, okres_do, usluga_art19a_ust3_4, vat_ue_posrednik, faktura_do_paragonu, "
         "miejsce_wystawienia, termin_platnosci, nabywca_rozlicza_podatek, vat_ue_ostatni, "
         "zwolnienie_sme_kraj, tryb_wystawienia "
@@ -331,6 +333,7 @@ def szkic_do_wznowienia(conn: sqlite3.Connection, rok: int) -> SzkicDoWznowienia
         usluga_budowlana=bool(naglowek["usluga_budowlana"]),
         usluga_art19a_5pkt4=bool(naglowek["usluga_art19a_5pkt4"]),
         usluga_okresowa=bool(naglowek["usluga_okresowa"]),
+        dostawa_srodka_trwalego=None if naglowek["dostawa_srodka_trwalego"] is None else bool(naglowek["dostawa_srodka_trwalego"]),
         potwierdzenie_wywozu=bool(naglowek["potwierdzenie_wywozu"]),
         okres_od=naglowek["okres_od"],
         okres_do=naglowek["okres_do"],

@@ -149,6 +149,8 @@ class PolaFaktury:
     usluga_art19a_5pkt4: bool = False
     #: Usługa rozliczana w okresach rozliczeniowych (art. 14 ust. 1e PIT): przychód na koniec okresu.
     usluga_okresowa: bool = False
+    #: Dostawa własnego środka trwałego (art. 113 ust. 2 pkt 3): `None` to brak odpowiedzi, nie „nie”.
+    dostawa_srodka_trwalego: bool | None = None
     #: Usługa albo dostawa z art. 19a ust. 3 i 4 rozliczana okresami: człowiek wskazuje ją jawnie. Wymaga okresu od i do.
     usluga_art19a_ust3_4: bool = False
     #: Potwierdzenie wywozu poza UE dla eksportu 0 EX do nabywcy z UE (art. 2 pkt 8 lit. a ustawy o VAT).
@@ -641,6 +643,7 @@ def przygotuj_dane_faktury(
             usluga_budowlana=bool(pola.usluga_budowlana),
             usluga_art19a_5pkt4=bool(pola.usluga_art19a_5pkt4),
             usluga_okresowa=bool(pola.usluga_okresowa),
+            dostawa_srodka_trwalego=pola.dostawa_srodka_trwalego,
             usluga_art19a_ust3_4=bool(pola.usluga_art19a_ust3_4),
             okres_od=okres_od,
             okres_do=okres_do,
@@ -775,6 +778,18 @@ def wartosc_logiczna(pole: str, wartosc: object) -> bool:
     return wartosc
 
 
+def odpowiedz_tak_nie(pole: str, wartosc: object) -> bool | None:
+    """Odpowiedź „tak”/„nie” z formularza. Brak albo pusty napis to brak odpowiedzi (`None`), a nie „nie”: program
+    nie zgaduje dostawy własnego środka trwałego."""
+    if wartosc is None or wartosc == "":
+        return None
+    if isinstance(wartosc, bool):
+        return wartosc
+    if wartosc in ("tak", "nie"):
+        return wartosc == "tak"
+    raise BladFormularzaFakturyError(pole, f"oczekiwano tak, nie albo braku odpowiedzi, otrzymano {wartosc!r}.")
+
+
 def przygotuj_dane_z_formularza(
     cfg: Konfiguracja,
     *,
@@ -834,6 +849,7 @@ def przygotuj_dane_z_formularza(
             potwierdzenie_wywozu=wartosc_logiczna("potwierdzenie_wywozu", pola.get("potwierdzenie_wywozu", False)),
             usluga_art19a_ust3_4=wartosc_logiczna("usluga_art19a_ust3_4", pola.get("usluga_art19a_ust3_4", False)),
             usluga_okresowa=wartosc_logiczna("usluga_okresowa", pola.get("usluga_okresowa", False)),
+            dostawa_srodka_trwalego=odpowiedz_tak_nie("dostawa_srodka_trwalego", pola.get("dostawa_srodka_trwalego")),
             okres_od=pola.get("okres_od") or None,
             okres_do=pola.get("okres_do") or None,
             termin_platnosci=termin,

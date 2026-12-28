@@ -172,6 +172,21 @@ def test_szkic_do_wznowienia_odtwarza_naglowek_i_pozycje_z_zalacznikiem_15(conn)
     assert pozycja.zalacznik_15 is True  # migracja 0011 — znacznik przetrwał zapis/odczyt
 
 
+def test_szkic_wznawia_odpowiedz_o_dostawie_srodka_a_brak_zostaje_brakiem(conn):
+    """Ręcznie: odpowiedź „tak” zapisana na szkicu wraca jako `True`, a szkic bez odpowiedzi (`NULL`, jak po migracji
+    0500) wraca jako `None`, a nie `False`. Wznowienie nie zgaduje „nie”."""
+    szkic = numeracja.zarezerwuj_numer(conn, 2026)
+    _zapisz_naglowek_i_pozycje(
+        conn, szkic.id, nabywca_nip="1111111111", nabywca_nazwa="Gmina Testowa",
+        nabywca_adres_l1="ul. Urzędowa 5", nabywca_adres_l2="00-002 Testowo", brutto="20000.00",
+    )
+    conn.execute("UPDATE faktura_sprzedazy SET dostawa_srodka_trwalego = 1 WHERE id = ?", (szkic.id,))
+    assert szkic_do_wznowienia(conn, 2026).dostawa_srodka_trwalego is True
+
+    conn.execute("UPDATE faktura_sprzedazy SET dostawa_srodka_trwalego = NULL WHERE id = ?", (szkic.id,))
+    assert szkic_do_wznowienia(conn, 2026).dostawa_srodka_trwalego is None
+
+
 def test_szkic_wznawia_miejsce_termin_rozliczenie_vat_ue_i_zwolnienie_sme(conn):
     # Migracja 0336: pola nagłówka zapisane przed wysyłką wracają do wznowienia. Dane wpisane ręcznie w teście,
     # wartości takie, jak je zapisałby formularz (termin RRRR-MM-DD, „tak”/„nie”, kraj SME dwuliterowy).

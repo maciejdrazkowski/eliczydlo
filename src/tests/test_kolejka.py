@@ -1043,3 +1043,20 @@ def test_worker_wysyla_fakture_email_smtp(cfg, conn, tmp_path, monkeypatch):
         "faktura_email_wyslana",
         "kolejka_zakonczono",
     ]
+
+
+def test_zadanie_wystawienia_bez_odpowiedzi_o_dostawie_srodka_nadal_sie_wykonuje(conn):
+    """Zadanie zapisane przed dodaniem odpowiedzi o dostawie środka nie ma tego klucza w `pola`. Kolejka go nie wymaga
+    i zwraca parametry bez zmian, a usługa czyta brak jako `None`, nie jako „nie”. Ręcznie: zadanie bez klucza to
+    dokładnie `PARAMETRY_FAKTURY`, więc porównanie z nim pokazuje, że nic nie zostało dopisane."""
+    stare = dict(PARAMETRY_FAKTURY)
+    zadanie = kolejka.zlec(conn, TOKEN, "faktura_wystaw", stare, kontekst=kontekst_testowy())
+    assert "dostawa_srodka_trwalego" not in kolejka.argumenty("faktura_wystaw", zadanie.parametry)["pola"]
+
+
+def test_zadanie_wystawienia_z_pusta_odpowiedzia_przechodzi_bez_zmian(conn):
+    """Pusta odpowiedź z formularza (`""`) to brak odpowiedzi i kolejka przyjmuje ją jak napis, bez zamiany na „nie”."""
+    parametry = dict(PARAMETRY_FAKTURY)
+    parametry["pola"] = {**PARAMETRY_FAKTURY["pola"], "dostawa_srodka_trwalego": ""}
+    zadanie = kolejka.zlec(conn, TOKEN, "faktura_wystaw", parametry, kontekst=kontekst_testowy())
+    assert kolejka.argumenty("faktura_wystaw", zadanie.parametry)["pola"]["dostawa_srodka_trwalego"] == ""

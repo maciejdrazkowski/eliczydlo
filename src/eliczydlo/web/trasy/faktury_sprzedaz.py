@@ -1495,6 +1495,8 @@ def kreator_podsumowanie(request: Request, f: FormularzFaktury = Depends(formula
         ukryte = [("rok", str(rok)), ("nabywca_nip", f.nabywca_nip), ("termin", f.termin), ("tryb", f.tryb)]
         ukryte += [(k, v) for k, v in f.pola_widoku.items()]
         ukryte += [("tp", "tak" if f.tp else "nie"), ("zbycie_srodka_trwalego", "tak" if f.zbycie_srodka_trwalego else "nie")]
+        # Odpowiedź o dostawie środka idzie dalej jak była: pusta (brak odpowiedzi) zostaje pusta, a nie staje się „nie”.
+        ukryte += [("dostawa_srodka_trwalego", str(f.pola.get("dostawa_srodka_trwalego", "")))]
         ukryte += [("gtu", k) for k in f.gtu]
         for w in f.wiersze_widoku:
             ukryte += [

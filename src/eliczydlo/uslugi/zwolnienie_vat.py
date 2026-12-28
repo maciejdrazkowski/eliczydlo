@@ -221,6 +221,16 @@ class LicznikZwolnienia:
     #: Część `uzycie` z przychodu KPiR bez faktury (Y04-36); program nie odróżnia jej od sprzedaży, więc pokazuje ją osobno.
     w_tym_bez_faktury: Decimal = Decimal("0")
 
+    def zdanie_bez_faktury(self) -> str:
+        """Zdanie o części `uzycie` z przychodu KPiR bez faktury, albo `""`, gdy jej nie ma. Program nie odróżnia
+        tej sprzedaży od sprzedaży z faktur w sumie, więc mówi, ile jej jest; dla ryczałtu to przychód ewidencji."""
+        if self.w_tym_bez_faktury == _ZERO:
+            return ""
+        return (
+            f" W tym {formatuj_kwote(self.w_tym_bez_faktury)} zł przychodu zaksięgowanego w KPiR bez faktury "
+            "(program nie rozróżnia tej sprzedaży od sprzedaży z faktur w sumie)."
+        )
+
     @property
     def procent(self) -> Decimal | None:
         """Zużycie w procentach limitu, w dół do pełnego procentu (w górę
@@ -361,6 +371,13 @@ def _wiersze_bez_faktury(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, .
         "ORDER BY k.data_zdarzenia, k.id",
         (rok,),
     ).fetchall()
+    ryczalt = conn.execute(
+        "SELECT r.data_uzyskania, r.numer_dowodu, r.kwota FROM ryczalt_przychod r "
+        "WHERE r.korygowany_id IS NULL AND substr(r.data_uzyskania, 1, 4) = ? "
+        "AND NOT EXISTS (SELECT 1 FROM rejestr_vat_sprzedaz s WHERE s.dowod_sprzedazy = r.numer_dowodu) "
+        "ORDER BY r.data_uzyskania, r.id",
+        (f"{rok:04d}",),
+    ).fetchall()
     return tuple(
         _Wiersz(
             id=0,
@@ -369,18 +386,26 @@ def _wiersze_bez_faktury(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, .
             netto=Decimal(str(kwota)),
             bez_faktury=True,
         )
-        for dzien, numer, kwota in wiersze
+        for dzien, numer, kwota in (*wiersze, *ryczalt)
     )
 
 
 def _suma_bez_faktury_okresow(conn: sqlite3.Connection, okresy: tuple[str, ...]) -> Decimal:
-    """Suma przychodu KPiR bez faktury (kol. 9) w podanych miesiącach `RRRR-MM`, z tymi samymi warunkami co wiersze."""
+    """Suma przychodu bez faktury w podanych miesiącach `RRRR-MM`: KPiR (kol. 9) i ewidencja ryczałtu, z tymi samymi warunkami co wiersze."""
     znaki = ", ".join("?" for _ in okresy)
     suma = _ZERO
     for (kwota,) in conn.execute(
         "SELECT k.kol9_wartosc_sprzedanych_towarow FROM kpir_wpis k "
         f"WHERE k.miesiac IN ({znaki}) AND k.zrodlo_typ = 'faktura_sprzedazy' AND k.zrodlo_id IS NULL "
         "AND NOT EXISTS (SELECT 1 FROM rejestr_vat_sprzedaz r WHERE r.dowod_sprzedazy = k.kol4_nr_dowodu)",
+        tuple(okresy),
+    ).fetchall():
+        suma += Decimal(str(kwota))
+    # Ryczałt datuje się miesiącem data_uzyskania, tak samo jak wiersze KPiR miesiącem zdarzenia.
+    for (kwota,) in conn.execute(
+        "SELECT r.kwota FROM ryczalt_przychod r WHERE r.korygowany_id IS NULL "
+        f"AND substr(r.data_uzyskania, 1, 7) IN ({znaki}) "
+        "AND NOT EXISTS (SELECT 1 FROM rejestr_vat_sprzedaz s WHERE s.dowod_sprzedazy = r.numer_dowodu)",
         tuple(okresy),
     ).fetchall():
         suma += Decimal(str(kwota))
@@ -993,11 +1018,18 @@ def odmowa_zw_po_przekroczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, dane
     if status in ("zwolniony", "niezarejestrowany"):
         suma_po = _suma(tuple(w for w in rok.wiersze if w.dzien <= dzien)) + _netto_do_limitu(dane)
         if suma_po > rok.limit:
+            kilka = ""
+            if dane.dostawa_srodka_trwalego is True and len(dane.pozycje) > 1:
+                # Dostawa środka z kilkoma pozycjami wchodzi w sumie w całości, więc odmowa mówi, skąd ta kwota.
+                kilka = (
+                    " Faktura dostawy środka ma kilka pozycji, więc wchodzi do sumy w całości, bo program nie zna "
+                    "kwoty samego składnika. Jeśli składnik jest tylko częścią, rozdziel go na osobną fakturę."
+                )
             return (
                 "Ta sprzedaż przekroczyłaby limit zwolnienia z VAT: suma narastająco po niej "
                 f"{formatuj_kwote(suma_po)} z {formatuj_kwote(rok.limit)} zł. Według rejestru, "
                 "bez wyłączeń z art. 113 ust. 2. Od tej czynności zwolnienie traci moc "
-                "(art. 113 ust. 5), więc faktura podlega VAT i nie wystawia się jej jako zwolnionej."
+                "(art. 113 ust. 5), więc faktura podlega VAT i nie wystawia się jej jako zwolnionej." + kilka
             )
     return None
 

@@ -718,7 +718,7 @@ def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
     — migracja 0017, znacznik FP `faktura_do_paragonu` — migracja 0141, waluta i kursy NBP — migracja 0065) z bazy."""
     conn.row_factory = sqlite3.Row
     naglowek = conn.execute(
-        "SELECT sciezka_xml, usluga_budowlana, usluga_art19a_5pkt4, usluga_art19a_ust3_4, usluga_okresowa, "
+        "SELECT sciezka_xml, usluga_budowlana, usluga_art19a_5pkt4, usluga_art19a_ust3_4, usluga_okresowa, dostawa_srodka_trwalego, "
         "potwierdzenie_wywozu, faktura_do_paragonu, "
         "rachunek_bankowy_iban, "
         "rachunek_bankowy_bank, regula_sum, waluta, kurs_nbp, tabela_nbp, data_publikacji_kursu, "
@@ -772,6 +772,8 @@ def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
         usluga_art19a_5pkt4=bool(naglowek["usluga_art19a_5pkt4"]),
         usluga_art19a_ust3_4=bool(naglowek["usluga_art19a_ust3_4"]),
         usluga_okresowa=bool(naglowek["usluga_okresowa"]),
+        # NULL to brak odpowiedzi z przed migracji 0500 albo z formularza bez wyboru; nie zamieniamy go na „nie”.
+        dostawa_srodka_trwalego=None if naglowek["dostawa_srodka_trwalego"] is None else bool(naglowek["dostawa_srodka_trwalego"]),
         potwierdzenie_wywozu=bool(naglowek["potwierdzenie_wywozu"]),
         oss_wierszy=oss_wierszy,
         rachunek_iban=naglowek["rachunek_bankowy_iban"],
