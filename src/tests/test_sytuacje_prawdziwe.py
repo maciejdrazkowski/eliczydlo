@@ -100,8 +100,9 @@ def test_wykryj_i_otworz_nie_zapisuja_nic(jdg):
     assert plan_zmiany.kod_planu(json.loads(widok.stan_kodu)) == widok.kod_stanu
 
 
-def test_zaplata_vat_po_terminie_daje_odsetki_od_daty_zaplaty(jdg):
-    # VAT 8 000 zł zapłacony 10.12.2026, po terminie 25.11.2026: odsetki do dnia zapłaty, nie zero.
+def test_zaplata_vat_po_terminie_daje_nie_wiadomo_z_data_zaplaty(jdg):
+    """VAT 8 000 zł zapłacony 10.12.2026, po terminie 25.11.2026. Zaległości nie ma, więc kwota to 0 i odsetki są
+    „nie wiadomo” z powodem, z datą ostatniej wpłaty. Program nie odtwarza kwoty należnej."""
     cfg, conn = jdg
     _faktura_vat_pazdziernik(conn)
     wplaty.zapisz(
@@ -119,8 +120,9 @@ def test_zaplata_vat_po_terminie_daje_odsetki_od_daty_zaplaty(jdg):
     widok = silnik.otworz(cfg, conn, kod="B01", klucz=KLUCZ, dzisiaj=DZIS)
 
     liczby = dict(widok.liczby)
-    assert liczby["Odsetki na dziś"] == "35,00 zł"
-    assert liczby["Odsetki na dziś"] != "0,00 zł"
+    assert liczby["Odsetki na dziś"] == "nie wiadomo"
+    assert "VAT za 2026-10 wpłacono po terminie (10.12.2026)." in widok.komunikat
+    assert "Program nie zna kwoty odsetek: policz je od kwoty wpłaconej po terminie do dnia wpłaty." in widok.komunikat
     assert "rosną co dzień" not in widok.najpierw
 
 

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import calendar
 import sqlite3
-from datetime import date
+from datetime import date, timedelta
 from functools import cached_property
 
 from eliczydlo.bank import rozrachunki as bank_rozrachunki
@@ -17,11 +17,12 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.podatki import ordynacja as podatki_ordynacja
 from eliczydlo.podatki import postepowania as podatki_postepowania
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import status_vat as podatki_status_vat
+from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
-from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 
 
 def dzien_okresu(okres: str | None, dzisiaj: date) -> date:
@@ -73,6 +74,11 @@ class Stan:
         return uslugi_zawieszenie.lista(self.conn)
 
     @cached_property
+    def wplaty_vat(self) -> list[podatki_wplaty.Wplata]:
+        """Wpłaty VAT z ewidencji, z datami. Czytane raz dla całego stanu, a nie na każdy okres (ruling 19)."""
+        return podatki_wplaty.lista(self.conn, rodzaj=podatki_wplaty.RODZAJ_VAT)
+
+    @cached_property
     def rozrachunki(self) -> bank_rozrachunki.RaportRozrachunkow:
         return bank_rozrachunki.zbuduj_raport(self.conn, self.dzisiaj)
 
@@ -101,15 +107,30 @@ class Stan:
         return None
 
     def vat_na(self, dzien: date) -> str:
-        """Status VAT na `dzien`. Brak profilu obejmującego dzień albo odmowa programu to `nieustalony`.
+        """Status VAT na `dzien` z kartoteki, która go obejmuje: profilu JDG albo kartoteki spółki.
 
-        Status z konfiguracji bez profilu nie wchodzi: to wartość domyślna, a brak faktu ma być „nie wiadomo”."""
+        Czyta `podatki.status_vat.na_dzien`, więc obie kartoteki są brane pod uwagę. Brak okresu obejmującego dzień
+        albo odmowa programu to `nieustalony`. Status z konfiguracji nie wchodzi: to wartość domyślna."""
         if dzien not in self._vat:
-            if podatki_profil.na_dzien_albo_brak(self.conn, dzien) is None:
-                self._vat[dzien] = "nieustalony"
-            else:
-                try:
-                    self._vat[dzien] = uslugi_zwolnienie_vat.status_vat_na_dzien(self.cfg, self.conn, dzien)
-                except BladProgramuError:
-                    self._vat[dzien] = "nieustalony"
+            try:
+                okres = podatki_status_vat.na_dzien(self.conn, dzien)
+            except BladProgramuError:
+                okres = None
+            self._vat[dzien] = "nieustalony" if okres is None else okres.status_vat
         return self._vat[dzien]
+
+    def vat_okresu(self, okres: str) -> str:
+        """Status VAT okresu `RRRR-MM` dla pozycji JPK: `czynny`, gdy firma była czynna w którymkolwiek dniu miesiąca.
+
+        Przy wyrejestrowaniu w środku miesiąca miesiąc ma dni czynności, więc obowiązek trwa, a status z ostatniego dnia
+        by go nie pokazał. Dni sprawdzane są od końca, a pierwszy czynny decyduje. Gdy żaden dzień nie jest czynny, zostaje status
+        ostatniego dnia okresu (np. zwolniony czy niezarejestrowany), a brak okresu to `nieustalony`."""
+        ostatni = dzien_okresu(okres, self.dzisiaj)
+        pierwszy = ostatni.replace(day=1)
+        dzien = ostatni
+        ostatni_status = self.vat_na(ostatni)
+        while dzien >= pierwszy:
+            if self.vat_na(dzien) == "czynny":
+                return "czynny"
+            dzien -= timedelta(days=1)
+        return ostatni_status

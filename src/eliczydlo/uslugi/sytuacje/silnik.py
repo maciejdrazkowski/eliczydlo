@@ -143,14 +143,25 @@ def _tekst_braku(dzien: date, dzisiaj: date) -> str:
     return f"Nie wiemy, jak firma rozliczała się w {dzien:%m.%Y}. Uzupełnij profil podatkowy."
 
 
-def pasuje_do_firmy(wpis: ks.WpisIndeksu, stan: Stan, dzien: date) -> tuple[bool, tuple[str, str] | None]:
-    """Czy karta dotyczy podmiotu na `dzien`.
+def pasuje_do_firmy(
+    wpis: ks.WpisIndeksu,
+    stan: Stan,
+    dzien: date,
+    *,
+    okres: str | None = None,
+) -> tuple[bool, tuple[str, str] | None]:
+    """Czy karta dotyczy podmiotu na `dzien` (dzień oceny sytuacji, `dzien_oceny`).
 
-    Gdy forma jest nieznana, a karta nie obejmuje wszystkich form, albo VAT jest nieustalony, a karta nie jest
-    „każdy”, karta nie wchodzi i zwraca jeden wpis do „nie sprawdzono”: (nazwa pola, zdanie)."""
+    Dla pozycji z okresem JPK (`okres`) status VAT to „czynny w którymkolwiek dniu okresu” (`jpk_dotyczy_okresu`),
+    a nie status jednego dnia: firma wyrejestrowana w środku miesiąca ma obowiązek za ten miesiąc. Brak takiej
+    odpowiedzi to „nieustalony”. Gdy forma jest nieznana, a karta nie obejmuje wszystkich form, albo VAT jest
+    nieustalony, a karta nie jest „kazdy”, karta nie wchodzi i zwraca jeden wpis do „nie sprawdzono”: (nazwa pola, zdanie)."""
     forma = stan.forma_na(dzien)
-    vat = stan.vat_na(dzien)
     kazdy_vat = wpis.vat == "kazdy"
+    if okres is not None:
+        vat = stan.vat_okresu(okres)
+    else:
+        vat = stan.vat_na(dzien)
     if forma is None and frozenset(wpis.formy) != _WSZYSTKIE_FORMY:
         return False, ("Forma firmy", _tekst_braku(dzien, stan.dzisiaj))
     if vat == "nieustalony" and not kazdy_vat:
@@ -196,16 +207,29 @@ def _stale(trafienie: sy_wykrywacze.Trafienie, dzisiaj: date) -> dict[str, str]:
     }
 
 
-def _najpierw_tekst(karta: ks.Karta, trafienie: sy_wykrywacze.Trafienie) -> tuple[str, str]:
-    """Tekst i „ile” pierwszego ekranu. Przy kwocie zero idą pola bez kwoty, bo zero nie jest zaległością."""
+def _najpierw_tekst(karta: ks.Karta, trafienie: sy_wykrywacze.Trafienie) -> tuple[str, str, str]:
+    """Tekst, „ile” i „do kiedy” pierwszego ekranu, z trzema przypadkami kwoty (uwagi 7 i 12).
+
+    Kwota zero (VAT zapłacony, nadwyżka): pola bez kwoty i bez zdania o rosnących odsetkach. Kwota nieznana (`None`,
+    odmowa wyliczenia): te same pola bez kwoty, a w `ile` zdanie z powodem zamiast liczb. Kwota znana: pełne pola."""
     if trafienie.kwota == Decimal("0"):
-        return karta.najpierw.tekst_bez_kwoty, karta.najpierw.ile_bez_kwoty
-    return karta.najpierw.tekst, karta.najpierw.ile
+        return karta.najpierw.tekst_bez_kwoty, karta.najpierw.ile_bez_kwoty, _do_kiedy_bez_odsetek(karta)
+    if trafienie.kwota is None:
+        powod = trafienie.powod_kwoty or "Program nie zna tej kwoty."
+        return karta.najpierw.tekst_bez_kwoty, powod, _do_kiedy_bez_odsetek(karta)
+    return karta.najpierw.tekst, karta.najpierw.ile, karta.najpierw.do_kiedy
 
 
-def _kwota_napis(wyniki: Mapping[str, sl.Wynik]) -> str:
-    kwota = wyniki.get("kwota_sprawy")
-    return sl.napis(kwota) if kwota is not None else "kwoty program nie zna"
+def _do_kiedy_bez_odsetek(karta: ks.Karta) -> str:
+    """Termin bez zdania o rosnących odsetkach: przy zerze i przy nieznanej kwocie program nie wie, że odsetki idą."""
+    return karta.najpierw.do_kiedy.replace(" Odsetki rosną co dzień.", "").replace("Odsetki rosną co dzień.", "")
+
+
+def _kwota_napis(wyniki: Mapping[str, sl.Wynik], trafienie: sy_wykrywacze.Trafienie) -> str:
+    """Kwota wiersza: z trafienia (uwaga 5), bo rodzaj `kwota_sprawy` nie ma nazwy w karcie. Nieznana to napis z powodem."""
+    if trafienie.kwota is None:
+        return "kwoty program nie zna"
+    return sl.napis(sl.Wynik(trafienie.kwota, None, None, ""))
 
 
 def _wiersz(karty: Sequence[sy_wykrywacze.Trafienie], stan: Stan) -> WierszSytuacji:
@@ -215,11 +239,11 @@ def _wiersz(karty: Sequence[sy_wykrywacze.Trafienie], stan: Stan) -> WierszSytua
     karta = ks.karta(najstarszy.karta)
     wyniki = sl.policz(karta, stan, najstarszy, {})
     if ks.karta_wazna(karta, dzisiaj) and not _najpierw_wstrzymane(karta):
-        tekst, _ile = _najpierw_tekst(karta, najstarszy)
+        tekst, _ile, _do_kiedy = _najpierw_tekst(karta, najstarszy)
         najpierw = sl.wstaw(tekst, wyniki, _stale(najstarszy, dzisiaj))
     else:
         najpierw = TEKST_NIEAKTUALNA_NAJPIERW
-    kwota = _kwota_napis(wyniki)
+    kwota = _kwota_napis(wyniki, najstarszy)
     return WierszSytuacji(
         karta=karta.kod,
         klucz=najstarszy.klucz,
@@ -271,7 +295,9 @@ def wykryj(
             if wpis_karty is None:
                 zglos(trafienie.karta, "Tej karty nie ma w tej wersji programu.")
                 continue
-            pasuje, powod = pasuje_do_firmy(wpis_karty, stan, _dzien_trafienia(trafienie, dzisiaj))
+            pasuje, powod = pasuje_do_firmy(
+                wpis_karty, stan, dzien_oceny(trafienie, dzisiaj), okres=trafienie.okres
+            )
             if powod is not None:
                 zglos(wpis_karty.kod, powod[1])
             if pasuje:
@@ -299,8 +325,12 @@ def wykryj(
     )
 
 
-def _dzien_trafienia(trafienie: sy_wykrywacze.Trafienie, dzisiaj: date) -> date:
-    """Dzień, na który sprawdza się formę i VAT trafienia: koniec jego okresu albo dziś."""
+def dzien_oceny(trafienie: sy_wykrywacze.Trafienie, dzisiaj: date) -> date:
+    """Dzień, na który ocenia się formę i VAT sytuacji: koniec jej okresu, a dla okresu bez daty dziś.
+
+    Jedna reguła dla `wykryj` i `otworz`, żeby karta z listy i karta otwarta nie rozchodziły się co do formy. Dla
+    pozycji JPK nie odrzuca się trafienia po statusie z końca miesiąca: przy wyrejestrowaniu w środku miesiąca
+    okres nadal ma dni czynności, a jego obowiązek trwa (`jpk_dotyczy_okresu` ocenia cały okres)."""
     return dzien_okresu(trafienie.okres, dzisiaj)
 
 
@@ -409,23 +439,53 @@ def _widok_nieaktualny(
     )
 
 
+def trafienie_reczne(kod: str, klucz: str, dzisiaj: date) -> sy_wykrywacze.Trafienie | None:
+    """Trafienie zgłoszone przez człowieka: klucz `zgloszona:RRRR-MM-DD` (uwaga 10), bez wykrywacza.
+
+    Kwota jest nieznana, bo sprawy zgłoszonej przez człowieka program nie wylicza sam: powod to zdanie o tym, czego brakuje.
+    Inne klucze idzą przez wykrywacze. Zwraca `None`, gdy klucz nie ma tej postaci albo data jest zła."""
+    prefiks = "zgloszona:"
+    if not klucz.startswith(prefiks):
+        return None
+    try:
+        termin = date.fromisoformat(klucz[len(prefiks):])
+    except ValueError:
+        return None
+    return sy_wykrywacze.Trafienie(
+        karta=kod,
+        klucz=klucz,
+        okres=None,
+        termin=termin,
+        kwota=None,
+        pozycja_skrzynki=None,
+        podejrzenie=True,
+        powod_kwoty="Kwoty tej sprawy program nie zna: podaj ją w karcie, wtedy policzymy odsetki.",
+    )
+
+
 def otworz(cfg: Konfiguracja, conn: sqlite3.Connection, *, kod: str, klucz: str, dzisiaj: date) -> WidokKarty:
-    """Widok karty dla jednej sytuacji. Bez odpowiedzi człowieka wyjścia, które od nich zależą, nie są możliwe."""
+    """Widok karty dla jednej sytuacji. Bez odpowiedzi człowieka wyjścia, które od nich zależzą, nie są możliwe.
+
+    Najpierw szuka się trafienia po kluczu, potem ocenia forma i VAT dnia tego trafienia (`dzien_oceny`): ta sama reguła,
+    co w `wykryj`, więc karta z listy i karta otwarta nie rozchodzą się co do dnia."""
     karta = ks.karta(kod)
     stan = Stan(cfg, conn, dzisiaj)
     wpis = next(w for w in ks.indeks() if w.kod == kod)
-    pasuje, powod = pasuje_do_firmy(wpis, stan, dzisiaj)
+    trafienie = next((t for t in _trafienia(kod, stan) if t.klucz == klucz), None)
+    if trafienie is None:
+        trafienie = trafienie_reczne(kod, klucz, dzisiaj)
+    if trafienie is None:
+        return _widok_nieaktualny(karta, klucz, dzisiaj, None, {}, "Tego sygnału program już nie widzi.", ks.karta_wazna(karta, dzisiaj))
+
+    pasuje, powod = pasuje_do_firmy(wpis, stan, dzien_oceny(trafienie, dzisiaj), okres=trafienie.okres)
     if not pasuje:
         if powod is not None:
             raise BladProgramuError(powod[1], kod="sytuacje.brak_profilu")
         formy = ", ".join(NAZWY_FORM[f] for f in karta.formy)
         raise BladProgramuError(f"Ta karta dotyczy innych firm: {formy}.", kod="sytuacje.nie_dla_tej_firmy")
 
-    trafienie = next((t for t in _trafienia(kod, stan) if t.klucz == klucz), None)
     brzmienia = _brzmienia()
     wazna = ks.karta_wazna(karta, dzisiaj)
-    if trafienie is None:
-        return _widok_nieaktualny(karta, klucz, dzisiaj, None, {}, "Tego sygnału program już nie widzi.", wazna)
     wyniki = sl.policz(karta, stan, trafienie, {})
     if not wazna or _najpierw_wstrzymane(karta):
         komunikat = ks.TEKST_NIEAKTUALNA.format(
@@ -451,7 +511,7 @@ def otworz(cfg: Konfiguracja, conn: sqlite3.Connection, *, kod: str, klucz: str,
     uzyte_w_liczeniach = {wartosc for liczenie in karta.liczenia for _, wartosc in liczenie.parametry}
     do_policzenia = tuple(p for p in karta.pytania if p.fakt in uzyte_w_liczeniach)
     liczby = tuple((liczenie.etykieta, sl.napis(wyniki[liczenie.nazwa], z_powodem=True)) for liczenie in karta.liczenia)
-    tekst_najpierw, tekst_ile = _najpierw_tekst(karta, trafienie)
+    tekst_najpierw, tekst_ile, tekst_do_kiedy = _najpierw_tekst(karta, trafienie)
     stan_dane = {
         "karta": karta.kod,
         "klucz": klucz,
@@ -468,7 +528,7 @@ def otworz(cfg: Konfiguracja, conn: sqlite3.Connection, *, kod: str, klucz: str,
         klucz=klucz,
         tytul=karta.tytul,
         najpierw=sl.wstaw(tekst_najpierw, wyniki, stale),
-        do_kiedy=sl.wstaw(karta.najpierw.do_kiedy, wyniki, stale),
+        do_kiedy=sl.wstaw(tekst_do_kiedy, wyniki, stale),
         ile=sl.wstaw(tekst_ile, wyniki, stale),
         sytuacja=karta.sytuacja,
         pytania=pytania,

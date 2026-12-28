@@ -71,13 +71,34 @@ def ze_skrzynki(stan: Stan, karta: str, przedrostek: str) -> tuple[Trafienie, ..
     return tuple(trafienia)
 
 
+def _ostatnia_wplata_vat_po_terminie(stan: Stan, okres: str, termin: date) -> date | None:
+    """Dzień ostatniej wpłaty VAT za `okres`, jeśli była po terminie; w terminie albo bez wpłaty `None`.
+
+    Ewidencja niesie daty wpłat, a `zaleglosci` ich nie ma: wpłata po terminie zamyka zaległość, więc bez tej
+    ewidencji pozycji VAT nie byłoby wcale."""
+    daty = [w.data_wplaty for w in stan.wplaty_vat if w.okres == okres]
+    if not daty:
+        return None
+    ostatnia = max(daty)
+    return ostatnia if ostatnia > termin else None
+
+
 def b01(stan: Stan) -> tuple[Trafienie, ...]:
-    """Brak złożenia JPK_V7M albo JPK_V7K. Kwota to VAT do zapłaty za ten okres, a bez pozycji VAT zero, gdy
-    VAT jest zapłacony albo jest nadwyżka, i odmowa, gdy program nie umie policzyć wpłaty."""
+    """Brak złożenia JPK_V7M albo JPK_V7K, z kwotą VAT za okres.
+
+    Kwota: niezapłacony VAT za okres to `brakuje` z pozycji (odsetki liczy karta z terminu). Zapłata w terminie daje 0.
+    Zapłata VAT po terminie zamyka zaległość, więc pozycji nie ma: kwota to 0 z powodem „nie wiadomo” i datą wpłaty,
+    bez odtwarzania kwoty należnej (uwaga 9). Raty VAT za okres dokładają się do kwoty; tu kwota jest „nie wiadomo”
+    z powodem (uwaga 11). Wpisy JPK z `nie_sprawdzono` idą pod B01 z okresem i powodem (uwaga 4)."""
     vat_za_okres = {
         pozycja.okres: pozycja
         for pozycja in stan.zaleglosci.pozycje
         if pozycja.obowiazek in ("VAT", "VAT (kwartał)") and pozycja.czego_brak == "wpłata"
+    }
+    raty_vat = {
+        pozycja.okres
+        for pozycja in stan.zaleglosci.pozycje
+        if pozycja.obowiazek in ("VAT", "VAT (kwartał)") and pozycja.czego_brak.startswith("wpłata raty")
     }
     odmowy = {wpis.okres: wpis for wpis in stan.zaleglosci.nie_sprawdzono if wpis.obowiazek == "wpłata VAT"}
     trafienia: list[Trafienie] = []
@@ -94,6 +115,17 @@ def b01(stan: Stan) -> tuple[Trafienie, ...]:
         elif okres in odmowy:
             kwota = None
             powod = odmowy[okres].powod
+        if okres in raty_vat:
+            kwota = None
+            powod = "Raty VAT za ten okres są w decyzji organu, a program nie łączy ich z kwotą okresu: sprawdź decyzję."
+        if okres not in vat_za_okres and okres not in odmowy and okres not in raty_vat:
+            po_terminie = _ostatnia_wplata_vat_po_terminie(stan, okres, pozycja.termin)
+            if po_terminie is not None:
+                kwota = None
+                powod = (
+                    f"VAT za {okres} wpłacono po terminie ({po_terminie:%d.%m.%Y}). Program nie zna kwoty odsetek: "
+                    f"policz je od kwoty wpłaconej po terminie do dnia wpłaty."
+                )
         trafienia.append(
             Trafienie(
                 karta="B01",
