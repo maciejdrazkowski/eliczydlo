@@ -3,7 +3,7 @@ zaliczka CIT na mikrorachunek podatkowy, zaliczka PIT-4 płatnika na mikrorachun
 składka zdrowotna i składki DRA na rachunek składkowy ZUS. Składek społecznych
 właściciela kod nie obejmuje (`TEKST_SKLADKI_SPOLECZNE_BEZ_KODU`).
 
-Zobowiązanie bierze z `uslugi.rozliczenie.platnosci_miesiaca` — tego
+Zobowiązanie bierze z `uslugi.rozliczenie.zobowiazania_miesiaca` — tego
 samego źródła, z którego korzysta ekran kroku 6 w oknie i na stronie, więc
 kod kieruje przelew DOKŁADNIE na kwotę „do zapłaty” z tego ekranu
 (należność minus zarejestrowane wpłaty), nigdy na drugą, niezależnie
@@ -51,7 +51,7 @@ __all__ = [
     "sciezka_pliku",
 ]
 
-#: Okres to wyłącznie RRRR-MM: `platnosci_miesiaca` rozbiera go na rok i
+#: Okres to wyłącznie RRRR-MM: `zobowiazania_miesiaca` rozbiera go na rok i
 #: miesiąc, a komunikat odmowy obiecuje jeden format.
 _OKRES = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 
@@ -74,7 +74,7 @@ TEKST_SKLADKI_SPOLECZNE_BEZ_KODU = (
 
 #: Symbol formularza w tytule płatności kodu (pole 11, limit 32 znaków),
 #: dla każdego rodzaju wpłaty, którego zobowiązanie umie wyliczyć
-#: `uslugi.rozliczenie.platnosci_miesiaca`, poza zaliczką PIT: ta zależy od
+#: `uslugi.rozliczenie.zobowiazania_miesiaca`, poza zaliczką PIT: ta zależy od
 #: formy opodatkowania i idzie przez `uslugi.podatki.symbol_zaliczki_pit`. VAT MIESIĘCZNY
 #: idzie pod symbolem JPK-V7M z `podatki.mikrorachunek` (ten sam, co tytuł
 #: kroku 6); VAT KWARTALNY idzie pod JPK-V7K, zob. `_tytul_kodu`. Zaliczka CIT
@@ -164,7 +164,7 @@ def _pozycja(
     takiego zobowiązania nie ma (zaliczka CIT na KPiR, składka zdrowotna
     w spółce, PIT w spółce, zaliczka PIT-4 albo DRA spółki bez zatwierdzonej listy płac).
     Zobowiązania płatnika mają tu tę samą drogę co pozostałe: kwota, termin i odbiorca
-    pochodzą z `platnosci_miesiaca`, nie z osobnego liczenia."""
+    pochodzą z `zobowiazania_miesiaca`, nie z osobnego liczenia."""
     pozycje = uslugi_rozliczenie.zobowiazania_miesiaca(
         cfg, conn, okres, dzisiaj=dzisiaj
     ).pozycje
