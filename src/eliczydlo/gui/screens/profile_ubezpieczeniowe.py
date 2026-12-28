@@ -1418,6 +1418,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
             opis=f"Składki społeczne za {dialog.miesiac()} wpisane ręcznie.",
             miesiac=dialog.miesiac(),
             kwota_tekst=dialog.kwota(),
+            potwierdzam_korekte_dra=dialog.potwierdzam_korekte_dra(),
         )
 
     def _zamknij_okres(self) -> None:

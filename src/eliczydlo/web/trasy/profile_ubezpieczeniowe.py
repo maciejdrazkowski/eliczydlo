@@ -595,6 +595,7 @@ def dodaj_skladke_reczna(
     token_operacji: str = Form(""),
     miesiac: str = Form(""),
     kwota: str = Form(""),
+    potwierdzam_korekte_dra: bool = Form(False),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"miesiąc": miesiac, "suma składek": kwota})
@@ -604,6 +605,7 @@ def dodaj_skladke_reczna(
             kontekst=kon.kontekst(f"strona: składki za miesiąc {miesiac.strip()}"),
             miesiac=miesiac.strip(),
             kwota_tekst=kwota.strip(),
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
         )
         return f"Zapisano składki za {miesiac.strip()} (wpis nr {wpis_id})."
 

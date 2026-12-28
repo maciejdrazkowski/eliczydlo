@@ -3631,16 +3631,22 @@ def zapisz_skladke_reczna(
     kontekst: Kontekst,
     miesiac: str,
     kwota_tekst: str,
+    potwierdzam_korekte_dra: bool = False,
 ) -> int:
     """Kwota składek społecznych za pierwszy niepełny miesiąc, wpisana przez
-    właściciela (CLI `podatki skladka-reczna`, okno profilu, strona).
+    właściciela (CLI `podatki skladka-reczna`, okno profilu, strona). Zmiana kwoty za miesiąc już rozliczony
+    idzie tylko z `potwierdzam_korekte_dra`.
     Odblokowuje zaliczkę PIT i kartę składki zdrowotnej za ten miesiąc; DRA
     za ten miesiąc nie powstaje. Zapis trafia do dziennika zdarzeń."""
     uslugi_kpir.wymagaj_kpir(cfg)
     kwota = parsuj_kwote(kwota_tekst)
     with operacja(conn, kontekst), transakcja(conn):
         id_wpisu, poprzednia = skladki_spoleczne.zapisz_skladke_reczna(
-            conn, miesiac=miesiac, kwota=kwota, data_zakonczenia=koniec_jdg(cfg, conn)
+            conn,
+            miesiac=miesiac,
+            kwota=kwota,
+            data_zakonczenia=koniec_jdg(cfg, conn),
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
         )
         dziennik.zapisz(
             conn,

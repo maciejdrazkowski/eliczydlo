@@ -1338,10 +1338,14 @@ def zapisz_skladke_reczna(
     miesiac: str,
     kwota: Decimal,
     data_zakonczenia: date | None = None,
+    potwierdzam_korekte_dra: bool = False,
 ) -> tuple[int, Decimal | None]:
     """Zapisuje kwotę składek społecznych za `miesiac` wpisaną przez
     właściciela. Zwraca id wpisu i kwotę poprzednią (None przy pierwszym
     zapisie).
+
+    Zmiana kwoty już wpisanej za miesiąc rozliczony (wpłata albo złożona DRA) przelicza ten miesiąc, więc idzie
+    tylko z `potwierdzam_korekte_dra`. Pierwszy zapis i zapis tej samej kwoty nie wymagają potwierdzenia.
 
     Przyjmuje tylko miesiąc, którego program nie liczy sam, czyli odmowę za
     pierwszy niepełny miesiąc. Za miesiąc liczony z kartoteki kwota byłaby
@@ -1372,6 +1376,14 @@ def zapisz_skladke_reczna(
     poprzednia = podatki_ubezpieczenie.skladka_reczna(
         conn, ubezpieczony_id=wlasciciel, miesiac=miesiac
     )
+    if poprzednia is not None and poprzednia != kwota:
+        do_korekty = podatki_ubezpieczenie._rozliczone_osoby(
+            conn, ubezpieczony_id=wlasciciel, od=miesiac, do=miesiac
+        )
+        if do_korekty and not potwierdzam_korekte_dra:
+            raise podatki_ubezpieczenie._odmowa_bez_potwierdzenia_korekty(
+                do_korekty, f"Zmiana kwoty składek za {miesiac} na {kwota:.2f} zł zmienia"
+            )
     id_wpisu = podatki_ubezpieczenie.zapisz_skladke_reczna(
         conn, ubezpieczony_id=wlasciciel, miesiac=miesiac, kwota=kwota
     )

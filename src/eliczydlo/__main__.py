@@ -14867,6 +14867,7 @@ def _polecenie_podatki_skladka_reczna(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, f"podatki skladka-reczna {args.miesiac}"),
             miesiac=args.miesiac,
             kwota_tekst=args.kwota,
+            potwierdzam_korekte_dra=args.potwierdzam_korekte_dra,
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -27163,6 +27164,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     skladka_reczna_parser.add_argument("--miesiac", required=True, metavar="RRRR-MM")
     skladka_reczna_parser.add_argument(
         "--kwota", required=True, metavar="ZŁ", help="suma czterech składników, np. 1234.56"
+    )
+    skladka_reczna_parser.add_argument(
+        "--potwierdzam-korekte-dra", action="store_true",
+        help="potwierdzam korektę DRA, gdy zmieniana kwota dotyczy rozliczonego miesiąca; bez flagi zapis odmawia",
     )
 
     podstawa_etatu_parser = podatki_sub.add_parser(

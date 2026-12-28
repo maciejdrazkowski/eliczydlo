@@ -177,6 +177,7 @@
     {% call formularz("/profile-ubezpieczeniowe/skladka-reczna", "wynik-skladka-reczna", token_skladka_reczna, "Zapisz składki za miesiąc") %}
       {{ pole("miesiac", "Miesiąc", podpowiedz="RRRR-MM, np. 2026-07") }}
       {{ pole("kwota", "Suma składek (zł)", podpowiedz="np. 1 234,56") }}
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_korekte_dra" value="1"> Potwierdzam korektę DRA za rozliczony miesiąc, którego kwota się zmienia (bez zaznaczenia zmiana odmawia)</label></p>
     {% endcall %}
   </details>
 </section>

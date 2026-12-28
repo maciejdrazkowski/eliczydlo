@@ -4848,6 +4848,7 @@ def zapisz_skladke_reczna(
     kontekst: Kontekst,
     miesiac: str,
     kwota_tekst: str,
+    potwierdzam_korekte_dra: bool = False,
 ) -> int:
     """Składka za pierwszy niepełny miesiąc wpisana ręcznie: okno, strona i
     CLI `podatki skladka-reczna` przechodzą przez ten adapter."""
@@ -4857,6 +4858,7 @@ def zapisz_skladke_reczna(
         kontekst=kontekst,
         miesiac=miesiac,
         kwota_tekst=kwota_tekst,
+        potwierdzam_korekte_dra=potwierdzam_korekte_dra,
     )
 
 
