@@ -410,7 +410,7 @@ def test_przesuniecie_progu_zostaje_w_liscie_po_potwierdzeniu(cfg_i_baza):
               stawka_panstwa=None, zrodlo=None)
     dostawa = _dane(pozycje=(_pozycja("23", oss=OssPozycja("wsto")),), nabywca_kod="DE",
                     data=date(2027, 3, 1), cena=Decimal("5000"))
-    assert sprzedaz.przesuniete_numery(conn, dostawa) == ("FV/2027/1",)
+    assert sprzedaz.przesuniete_numery(conn, date(2027, 3, 1), Decimal("5000")) == ("FV/2027/1",)
 
 
 def test_potwierdz_korekte_progu_zdejmuje_pozycje_a_numer_spoza_listy_odmawia(cfg_i_baza):
