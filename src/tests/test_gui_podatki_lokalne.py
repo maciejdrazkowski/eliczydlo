@@ -1,5 +1,5 @@
-"""Okno: ekran „Podatki lokalne”, usunięcie wpisu z ratami. Przycisk woła tę samą usługę co strona i CLI,
-więc test sprawdza SKUTEK w bazie (zniknięcie wpisu i rat), a odmowa wraca przez `router_bledow`.
+"""Okno: ekran „Podatki lokalne”, usunięcie wpisu z ratami. Wpis wybiera się z listy wpisów wybranego roku,
+a pytanie przed usunięciem nazywa podatek, rok i liczbę rat. Przycisk woła tę samą usługę co strona i CLI.
 `QT_QPA_PLATFORM=offscreen` ustawione domyślnie w `conftest.py`.
 """
 
@@ -72,40 +72,56 @@ def _liczba(sciezka, zapytanie: str) -> int:
         conn.close()
 
 
+def _czekaj_na_stan(qtbot, ekran) -> None:
+    """Stan przychodzi z wątku: lista wpisów albo napis „nie ma wpisanej decyzji” jest już w oknie."""
+    ekran.odswiez_stan()
+    qtbot.waitUntil(lambda: ekran._wynik.toPlainText() != "", timeout=5000)
+
+
 def test_usuniecie_z_okna_zdejmuje_wpis_i_raty(qtbot, watek, monkeypatch):
     cfg, watek_, sciezka = watek
-    numer = _wpisz_decyzje(cfg, sciezka)
+    _wpisz_decyzje(cfg, sciezka)
     ekran = EkranPodatkiLokalne(cfg, watek_)
     qtbot.addWidget(ekran)
+    _czekaj_na_stan(qtbot, ekran)
     monkeypatch.setattr(ekran_modul.QMessageBox, "question", lambda *_a, **_k: ekran_modul.QMessageBox.StandardButton.Yes)
 
-    ekran._numer_wpisu.setValue(numer)
+    ekran._wybor_wpisu.setCurrentIndex(0)
     ekran._usun()
 
     qtbot.waitUntil(lambda: _liczba(sciezka, "SELECT count(*) FROM podatek_lokalny_decyzja") == 0, timeout=5000)
     assert _liczba(sciezka, "SELECT count(*) FROM podatek_lokalny_rata") == 0
 
 
-def test_odmowa_usuniecia_zostawia_przycisk_do_ponowienia(qtbot, watek, monkeypatch):
-    """Numer, którego nie ma, wraca jako odmowa przez `router_bledow` i nie rusza bazy. Przycisk dalej działa:
-    po poprawnym numerze usunięcie przechodzi bez ponownego otwierania okna."""
+def test_pytanie_przed_usunieciem_nazywa_podatek_rok_i_rate(qtbot, watek, monkeypatch):
+    """Pytanie podaje podatek, rok i liczbę rat, a nie sam numer. Odpowiedź „Nie” nic nie rusza."""
     cfg, watek_, sciezka = watek
-    numer = _wpisz_decyzje(cfg, sciezka)
-    bledy = []
-    monkeypatch.setattr(ekran_modul, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: bledy.append(wyjatek))
-    monkeypatch.setattr(ekran_modul.QMessageBox, "question", lambda *_a, **_k: ekran_modul.QMessageBox.StandardButton.Yes)
+    _wpisz_decyzje(cfg, sciezka)
     ekran = EkranPodatkiLokalne(cfg, watek_)
     qtbot.addWidget(ekran)
+    _czekaj_na_stan(qtbot, ekran)
+    pytania: list[str] = []
 
-    ekran._numer_wpisu.setValue(numer + 1000)
+    def nie(*args, **_kwargs):
+        pytania.append(args[2])
+        return ekran_modul.QMessageBox.StandardButton.No
+
+    monkeypatch.setattr(ekran_modul.QMessageBox, "question", nie)
+    ekran._wybor_wpisu.setCurrentIndex(0)
     ekran._usun()
 
-    qtbot.waitUntil(lambda: len(bledy) == 1, timeout=5000)
-    assert bledy[0].kod == "podatek_lokalny.brak_decyzji"
+    assert len(pytania) == 1
+    assert "podatek od nieruchomości" in pytania[0]
+    assert "rok 2027" in pytania[0]
+    assert "rat: 2" in pytania[0]
     assert _liczba(sciezka, "SELECT count(*) FROM podatek_lokalny_decyzja") == 1
-    assert ekran._przycisk_usun.isEnabled()
 
-    ekran._numer_wpisu.setValue(numer)
-    ekran._usun()
 
-    qtbot.waitUntil(lambda: _liczba(sciezka, "SELECT count(*) FROM podatek_lokalny_decyzja") == 0, timeout=5000)
+def test_bez_wpisow_usuniecie_jest_nieaktywne(qtbot, watek):
+    cfg, watek_, _sciezka = watek
+    ekran = EkranPodatkiLokalne(cfg, watek_)
+    qtbot.addWidget(ekran)
+    _czekaj_na_stan(qtbot, ekran)
+
+    assert "nie ma wpisanej decyzji" in ekran._wynik.toPlainText()
+    assert not ekran._przycisk_usun.isEnabled()
