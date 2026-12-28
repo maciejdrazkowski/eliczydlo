@@ -304,9 +304,9 @@ def test_okres_obrotowy_odmawia_wplaty_innej_niz_zaliczka_cit_i_nic_nie_zmienia(
     assert liczba_dziennika(baza_ksiegowa, "wplata_okres_ustalony") == 0
 
 
-def test_usuniecie_wplaty_z_potwierdzeniem_odmawia_na_stronie_i_zostawia_wiersz(klient, csrf_sesji, baza_ksiegowa, ustawienia):
-    """Wpłata z dołączonym potwierdzeniem nie znika: strona odmawia z komunikatem o korekcie, a wiersz
-    i wpis w dzienniku zostają. Ta sama bramka co CLI i okno, bo wszystkie wołają `usun_wplate`."""
+def test_usuniecie_wplaty_z_potwierdzeniem_usuwa_wiersz_a_plik_zostaje_w_rejestrze(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    """Wpłata z dołączonym potwierdzeniem znika jak każda inna (błędną kwotę trzeba wpisać od nowa), a plik zostaje
+    w rejestrze dokumentów. Strona pokazuje ten sam komunikat co CLI i okno, bo wszystkie wołają `usun_wplate`."""
     potwierdzenie = ustawienia.cfg.sciezka("baza_danych").parent / "potwierdzenie.pdf"
     potwierdzenie.write_bytes(b"%PDF przelew")
     uslugi_podatki.zapisz_wplate(
@@ -318,10 +318,10 @@ def test_usuniecie_wplaty_z_potwierdzeniem_odmawia_na_stronie_i_zostawia_wiersz(
 
     odp = klient.post("/podatki/wplata/usun", data={"csrf": csrf_sesji, "token_operacji": TOKEN, "id_wplaty": str(id_wplaty)})
     assert odp.status_code == 200
-    assert "Usunięto wpłatę" not in odp.text
-    assert "potwierdzenie" in odp.text and "CO ZROBIĆ" in odp.text.upper()
-    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM wplata") == [(1,)]
-    assert liczba_dziennika(baza_ksiegowa, "wplata_usunieta") == 0
+    assert "Usunięto wpłatę" in odp.text and "w rejestrze dokumentów" in odp.text
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM wplata") == [(0,)]
+    assert wiersze(baza_ksiegowa, "SELECT encja_typ, encja_id FROM dokument") == [(None, None)]
+    assert liczba_dziennika(baza_ksiegowa, "wplata_usunieta") == 1
 
 
 def test_zla_wplata_wraca_jako_odmowa_bez_wiersza_a_zly_ksztalt_to_400(klient, csrf_sesji, baza_ksiegowa):

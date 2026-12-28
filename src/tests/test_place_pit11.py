@@ -1545,7 +1545,7 @@ def test_pozycja_bez_rodzaju_w_partii_pomija_tylko_te_osobe_z_poleceniem(tmp_pat
 
 
 def test_druga_partia_pomija_wydana_i_wystawia_druga_osobie(tmp_path, conn, kontekst):
-    """Uwaga 12. Pracownik dostaje PIT-11 pojedynczo (po PESEL-u). Zbiorcza partia bez PESEL-u nie odmawia z powodu
+    """Pracownik dostaje PIT-11 pojedynczo (po PESEL-u). Zbiorcza partia bez PESEL-u nie odmawia z powodu
     jego wydanej informacji: pracownik jest w `pominiete` z tym samym wierszem co na liście, a zleceniobiorca z tej
     samej listy dostaje plik. Ręcznie: lista za 11.2026, pracownik 6000,00, zleceniobiorca 3000,00 (90 godzin)."""
     cfg = _cfg(tmp_path)
