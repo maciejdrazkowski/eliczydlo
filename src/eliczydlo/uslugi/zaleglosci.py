@@ -723,7 +723,36 @@ def _pasuje_do_decyzji(zobowiazanie: str, zaleglosc: Zaleglosc) -> bool:
     return zaleglosc.obowiazek == uslugi_decyzje.NAZWY_ZOBOWIAZAN[zobowiazanie]
 
 
-def _pozycje_rat(decyzja: uslugi_decyzje.DecyzjaOrganu, dzisiaj: date) -> list[Zaleglosc]:
+def _miesiac_terminu_decyzji(conn: sqlite3.Connection, decyzja: uslugi_decyzje.DecyzjaOrganu) -> str:
+    """Miesiąc, od którego liczy się termin zaległej raty. Zaliczka CIT kwartalna płacona jest za kwartał, więc
+    termin to 20. dnia po ostatnim miesiącu kwartału (art. 25 ust. 1c CIT). Miesięczna i pozostałe zobowiązania
+    mają termin od miesiąca decyzji. Brak okresu obrotowego dla miesiąca decyzji to odmowa z kartą, nie zgadywanie."""
+    if decyzja.zobowiazanie != "zaliczka-cit":
+        return decyzja.okres
+    okres = ksiegi_model.okres_dla_daty(conn, _pierwszy_dzien(decyzja.okres))
+    if okres is None or uslugi_cit.czestotliwosc_zaliczek(conn, okres_id=okres.id) != "kwartalna":
+        return decyzja.okres
+    return zaliczki_sposob.miesiac_3_kwartalu(_pierwszy_dzien(decyzja.okres))
+
+
+def _pierwszy_dzien(okres: str) -> date:
+    return date(int(okres[:4]), int(okres[5:7]), 1)
+
+
+def _koniec_okresu_decyzji(conn: sqlite3.Connection, decyzja: uslugi_decyzje.DecyzjaOrganu) -> date:
+    """Koniec okresu obrotowego, do którego należy miesiąc decyzji zaliczki CIT. Od niego liczy się CIT-8 (art. 53a OP)."""
+    okres = ksiegi_model.okres_dla_daty(conn, _pierwszy_dzien(decyzja.okres))
+    if okres is None:
+        raise KsiegiError(
+            f"Miesiąc {decyzja.okres} nie należy do żadnego okresu obrotowego, więc nie wiadomo, do kiedy liczyć odsetki.",
+            kod="decyzja.okres_bez_okresu",
+        )
+    return okres.data_do
+
+
+def _pozycje_rat(
+    conn: sqlite3.Connection, decyzja: uslugi_decyzje.DecyzjaOrganu, dzisiaj: date
+) -> list[Zaleglosc]:
     """Zaległe raty decyzji, już po przesunięciu zobowiązania na raty. Pozycja to rata,
     a nie cała kwota dokumentu.
 
@@ -761,10 +790,11 @@ def _pozycje_rat(decyzja: uslugi_decyzje.DecyzjaOrganu, dzisiaj: date) -> list[Z
         )
         return [_z_odsetkami(pozycja, dzisiaj)]
     pozycje: list[Zaleglosc] = []
+    okres_terminu = _miesiac_terminu_decyzji(conn, decyzja)
     for rata in niezaplacone:
         if rata.termin >= dzisiaj:
             continue
-        termin_zaleglosci = _termin_art_47_par_3(decyzja.zobowiazanie, decyzja.okres)
+        termin_zaleglosci = _termin_art_47_par_3(decyzja.zobowiazanie, okres_terminu)
         if termin_zaleglosci >= dzisiaj:
             continue
         pozycja = Zaleglosc(
@@ -782,6 +812,7 @@ def _pozycje_rat(decyzja: uslugi_decyzje.DecyzjaOrganu, dzisiaj: date) -> list[Z
                 f"termin to {termin_zaleglosci:%d.%m.%Y} (art. 47 § 3 OP)."
             ),
             naprawa=dodatek_naprawy.replace("{nr}", str(rata.nr)),
+            odsetki_do=_odsetki_do_cit8(conn, _koniec_okresu_decyzji(conn, decyzja), dzisiaj) if decyzja.zobowiazanie == "zaliczka-cit" else None,
         )
         pozycje.append(_z_odsetkami(pozycja, dzisiaj))
     return pozycje
@@ -838,15 +869,37 @@ def _okres_pasuje_do_decyzji(
     return decyzja.okres == zaleglosc.okres
 
 
+def _zdejmij_transze_miesiaca(
+    transze: tuple[tuple[date, Decimal], ...], termin_miesiaca: date, objeta: Decimal
+) -> tuple[tuple[date, Decimal], ...]:
+    """Decyzja za miesiąc zdejmuje transzę tego miesiąca (termin `termin_miesiaca`). Nadwyżka ponad tę transzę
+    schodzi z kolejnych, od najstarszej. Dwa okresy dzielące miesiąc nie mogą zdjąć tej samej kwoty dwa razy,
+    więc kwota decyzji jest odejmowana raz (`_przez_decyzje_organu`)."""
+    wlasna = [(t, k) for t, k in transze if t == termin_miesiaca]
+    kolejne = [(t, k) for t, k in transze if t != termin_miesiaca]
+    zdjecie_wlasne = min(sum((k for _t, k in wlasna), Decimal("0")), objeta)
+    nadwyzka = objeta - zdjecie_wlasne
+    wlasne_po = _zdejmij_najstarsze(tuple(wlasna), zdjecie_wlasne)
+    kolejne_po = _zdejmij_najstarsze(tuple(kolejne), nadwyzka)
+    return tuple(sorted(wlasne_po + kolejne_po, key=lambda para: para[0]))
+
+
 def _reszta_po_decyzjach(
     zaleglosc: Zaleglosc,
     reszta: Decimal,
     objeta: Decimal,
     dzisiaj: date,
+    transze: tuple[tuple[date, Decimal], ...] | None = None,
 ) -> Zaleglosc:
     """Część zobowiązania nieobjęta decyzją. Zostaje z terminem ustawowym pozycji, bo decyzja
-    przesunęła tylko kwotę, którą obejmuje. Odsetki liczone są od reszty, nie od całej kwoty."""
+    przesunęła tylko kwotę, którą obejmuje. Odsetki liczone są od reszty, nie od całej kwoty.
+
+    `transze` podaje wołający, gdy kwota ma zdjąć transzę konkretnego miesiąca (zaliczka CIT). Brak `transze`
+    to dotychczasowe zdjęcie najstarszych transz."""
     dni = (dzisiaj - zaleglosc.termin).days
+    nowe_transze = (
+        transze if transze is not None else _zdejmij_najstarsze(zaleglosc.transze, objeta)
+    )
     zdanie = (
         f"{zaleglosc.obowiazek} za {zaleglosc.okres}: w ewidencji wpłat brakuje "
         f"{formatuj_kwote(reszta)} zł, termin {zaleglosc.termin:%d.%m.%Y} minął "
@@ -857,7 +910,7 @@ def _reszta_po_decyzjach(
         replace(
             zaleglosc,
             brakuje=reszta,
-            transze=_zdejmij_najstarsze(zaleglosc.transze, objeta),
+            transze=nowe_transze,
             dni_po_terminie=dni,
             odsetki=None,
             odsetki_odmowa=None,
@@ -887,22 +940,56 @@ def _przez_decyzje_organu(
     aktywne = [d for d in uslugi_decyzje.lista(conn) if d.data_decyzji <= dzisiaj]
     okresy = ksiegi_model.okresy(conn)
     zostaw: list[Zaleglosc] = []
+    # Decyzja odejmuje swoją kwotę tylko raz. Miesiąc dzielący dwa okresy obrotowe pasuje do pozycji obu okresów,
+    # więc decyzję przypisuje się do pierwszej pasującej pozycji, a nie do każdej.
+    przypisane: set[int] = set()
     for z in pozycje:
         objete = [
             d
             for d in aktywne
-            if _pasuje_do_decyzji(d.zobowiazanie, z) and _okres_pasuje_do_decyzji(d, z, okresy)
+            if d.id not in przypisane and _pasuje_do_decyzji(d.zobowiazanie, z) and _okres_pasuje_do_decyzji(d, z, okresy)
         ]
         if not objete:
             zostaw.append(z)
             continue
+        przypisane.update(d.id for d in objete)
         objeta = _kwota_zdjeta(z, objete)
         reszta = (z.brakuje or Decimal("0")) - objeta
         if reszta > 0:
-            zostaw.append(_reszta_po_decyzjach(z, reszta, objeta, dzisiaj))
+            zostaw.append(
+                _reszta_po_decyzjach(
+                    z,
+                    reszta,
+                    objeta,
+                    dzisiaj,
+                    transze=_zdejmij_transze_decyzji(conn, z, objete, objeta),
+                )
+            )
     for decyzja in aktywne:
-        zostaw.extend(_pozycje_rat(decyzja, dzisiaj))
+        zostaw.extend(_pozycje_rat(conn, decyzja, dzisiaj))
     return zostaw
+
+
+def _zdejmij_transze_decyzji(
+    conn: sqlite3.Connection,
+    zaleglosc: Zaleglosc,
+    objete: list[uslugi_decyzje.DecyzjaOrganu],
+    objeta: Decimal,
+) -> tuple[tuple[date, Decimal], ...] | None:
+    """Transze po zdjęciu decyzji. Dla zaliczki CIT decyzja za miesiąc zdejmuje transzę tego miesiąca, a nadwyżkę z
+    kolejnych (uwaga 2). Dla pozostałych zobowiązań zostaje dotychczasowe zdejmowanie najstarszych (`None`)."""
+    if zaleglosc.obowiazek != "Zaliczka CIT" or not zaleglosc.transze:
+        return None
+    termin_miesiaca = max(
+        (
+            _termin_art_47_par_3("zaliczka-cit", _miesiac_terminu_decyzji(conn, d))
+            for d in objete
+        ),
+        default=None,
+    )
+    if termin_miesiaca is None:
+        return None
+    return _zdejmij_transze_miesiaca(zaleglosc.transze, termin_miesiaca, objeta)
 
 
 def _z_przedawnieniem(zaleglosc: Zaleglosc, dzisiaj: date) -> Zaleglosc:

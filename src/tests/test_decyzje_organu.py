@@ -1114,7 +1114,7 @@ def test_pozycja_raty_cit_liczy_odsetki_do_dnia_cit8(conn, kontekst):
     dzisiaj = date(2028, 7, 1)
 
     raty = [
-        p for p in uslugi_zaleglosci._pozycje_rat(decyzje_organu.lista(conn)[0], dzisiaj) if p.obowiazek == "Zaliczka CIT"
+        p for p in uslugi_zaleglosci._pozycje_rat(conn, decyzje_organu.lista(conn)[0], dzisiaj) if p.obowiazek == "Zaliczka CIT"
     ]
 
     assert [(p.termin, p.odsetki) for p in raty] == [(date(2027, 4, 20), Decimal("498"))]
@@ -1147,7 +1147,7 @@ def test_kwartalna_zaliczka_cit_ma_termin_od_ostatniego_miesiaca_kwartalu(conn, 
 
     raty = [
         p
-        for p in uslugi_zaleglosci._pozycje_rat(decyzje_organu.lista(conn)[0], date(2028, 7, 1))
+        for p in uslugi_zaleglosci._pozycje_rat(conn, decyzje_organu.lista(conn)[0], date(2028, 7, 1))
         if p.obowiazek == "Zaliczka CIT"
     ]
 
