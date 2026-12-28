@@ -1426,6 +1426,7 @@ class EkranCit(QWidget):
                 ("Wynik rachunkowy", dane.wynik_rachunkowy),
                 ("Suma korekt", dane.suma_korekt),
                 ("Dochód podatkowy", dane.dochod),
+                ("Odliczona strata z lat ubiegłych", dane.odliczona_strata),
                 ("Podstawa opodatkowania", dane.podstawa),
                 ("Podatek narastająco", dane.podatek_narastajaco),
                 ("Zaliczki zapłacone", dane.zaplacono),
