@@ -47,8 +47,6 @@ from eliczydlo.klienci.polecenia import PodmiotRejestru
 from eliczydlo.klienci.korzenie_plikow import dozwolone_korzenie
 from eliczydlo.klienci.wykonawca_zdalny import (
     KOD_BRAK_POTWIERDZENIA,
-    KOD_COMMAND_ID_ZREALIZOWANY,
-    KOD_KOPIA_NIEAKTUALNA,
     KOD_PODMIOT,
     OdmowaWykonawcyError,
     _wewnatrz_korzeni,
@@ -221,17 +219,6 @@ class UdawaneLacze:
             if rodzaj == "zapis":
                 if self.przed_zapisem is not None:
                     self.przed_zapisem()
-                # Serwer sprawdza zrealizowane polecenie przed znacznikiem kopii (`_sprawdz_swiezosc`).
-                zrealizowane = conn.execute(
-                    "SELECT 1 FROM dziennik_zdarzen WHERE command_id = ? LIMIT 1", (command_id,)
-                ).fetchone()
-                if zrealizowane is not None:
-                    raise OdmowaSerweraError(
-                        KOD_COMMAND_ID_ZREALIZOWANY,
-                        "Operacja już wykonana, w toku albo częściowo wykonana, odśwież kopię.",
-                    )
-                if wersja_kopii != znacznik_swiezosci(conn):
-                    raise OdmowaSerweraError(KOD_KOPIA_NIEAKTUALNA, "Kopia nieaktualna: odśwież kopię.")
                 if nazwa in zdalne.WYMAGAJA_POTWIERDZENIA and not potwierdzenie:
                     raise OdmowaSerweraError(KOD_BRAK_POTWIERDZENIA, "Zapis wymaga potwierdzenia.")
             kontekst = Kontekst(
@@ -264,7 +251,7 @@ class UdawaneLacze:
                     # Wykonawca rezerwuje command_id przed adapterem i zamyka po nim, też po błędzie
                     # (`klienci/wykonawca_zdalny.py`), więc dziennik serwera rośnie nawet przy odmowie.
                     if rodzaj == "zapis":
-                        _zarezerwuj(conn, kontekst, nazwa)
+                        _zarezerwuj(conn, kontekst, nazwa, self.sciezka_bazy, wersja_kopii)
                     try:
                         wynik = adapter(*wiazanie.args, **wywolanie)
                     except BaseException as blad_adaptera:

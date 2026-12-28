@@ -1336,9 +1336,8 @@ def test_nieudany_adapter_zostawia_polecenie_zakonczone_a_command_id_zajety(
 def test_rownolegle_zadanie_z_tym_samym_command_id_nie_wykonuje_adaptera_drugi_raz(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Dwa równoległe żądania z tym samym `command_id` przechodzą kontrolę wstępną
-    (`_sprawdz_swiezosc`), zanim którekolwiek zarezerwuje `command_id`: bariera trzyma je między tymi
-    krokami, a potem każde idzie do rezerwacji naraz. Rezerwacja w transakcji z blokadą zapisu musi
+    """Dwa równoległe żądania z tym samym `command_id` dochodzą do rezerwacji, zanim którekolwiek ją
+    zrobi: bariera trzyma je przed `_zarezerwuj`, a potem każde idzie do rezerwacji naraz. Rezerwacja w transakcji z blokadą zapisu musi
     odrzucić drugie, więc adapter wykonuje się raz. Gdyby sprawdzenie przenieśić przed transakcję, oba
     żądania wstawią rezerwację i adapter pójdzie dwa razy."""
     command_id = str(uuid.uuid4())
@@ -1348,9 +1347,9 @@ def test_rownolegle_zadanie_z_tym_samym_command_id_nie_wykonuje_adaptera_drugi_r
     bariera = threading.Barrier(2, timeout=10)
     prawdziwe_zarezerwuj = wykonawca_zdalny._zarezerwuj
 
-    def czekaj_i_zarezerwuj(conn, kontekst, nazwa):  # noqa: ANN001
+    def czekaj_i_zarezerwuj(conn, kontekst, nazwa, sciezka_bazy, wersja_kopii):  # noqa: ANN001
         bariera.wait()
-        prawdziwe_zarezerwuj(conn, kontekst, nazwa)
+        prawdziwe_zarezerwuj(conn, kontekst, nazwa, sciezka_bazy, wersja_kopii)
 
     def adapter(cfg, conn, *, kontekst):  # noqa: ANN001
         wywolania.append(1)
