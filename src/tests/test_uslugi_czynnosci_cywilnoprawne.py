@@ -420,6 +420,26 @@ def test_data_z_przyszlosci_jest_odmawiana_przed_zapisem(jdg):
     assert [w for w in dziennik.wpisy(conn) if w["operacja"] == uslugi_czynnosci.OPERACJA] == []
 
 
+def test_brak_daty_czynnosci_jest_odmowa_a_nie_bledem_porownania(jdg):
+    """Bez daty usługa odmawia komunikatem o dacie zanim porówna ją z dniem dzisiejszym (zamiast TypeError).
+    Zero wierszy i zero wpisów w dzienniku."""
+    cfg, conn = jdg
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_czynnosci.zapisz(
+            cfg,
+            conn,
+            rodzaj=pcc.ZAKUP_RUCHOMOSCI,
+            data=None,
+            wartosc="3500",
+            dzisiaj=date(2026, 12, 22),
+            kontekst=kontekst_testowy("czynności cywilnoprawne"),
+        )
+    assert blad.value.kod == "czynnosc.brak_daty"
+    assert "Wybierz datę czynności" in str(blad.value)
+    assert _liczba(conn) == 0
+    assert [w for w in dziennik.wpisy(conn) if w["operacja"] == uslugi_czynnosci.OPERACJA] == []
+
+
 def test_czynnosc_z_dzisiejszym_dniem_przechodzi_z_terminem(jdg):
     """Dziś 22.12.2026, zakup 3 500 zł tego dnia: PCC 2 % z 3 500 = 70 zł, zapłata 14 dni od 22.12.2026,
     czyli 05.01.2027 (wtorek, dzień roboczy, bez przesunięcia)."""

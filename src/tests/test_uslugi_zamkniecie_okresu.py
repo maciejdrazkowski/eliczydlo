@@ -36,9 +36,11 @@ from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
 from eliczydlo.uslugi import zamkniecie_okresu
+from eliczydlo.uslugi import zdarzenia_podmiotu
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, potwierdz_stawke_cit_testowo
 from tests.test_rejestr_vat_model import plik_xml_zakupu
 
@@ -471,7 +473,11 @@ def test_zamknij_okres_obrotowy_wymienia_zakup_bez_xml_raz(spolka, monkeypatch, 
     okres_id = uslugi_ksiegi.okresy(spolka.conn)[0].id
     with pytest.raises(uslugi_rozliczenie.RozliczenieError) as blad:
         uslugi_rozliczenie.zamknij_okres_obrotowy(
-            spolka.cfg, spolka.conn, okres_id, kontekst=kontekst_testowy("zamknięcie okresu 2026")
+            spolka.cfg,
+            spolka.conn,
+            okres_id,
+            data_zatwierdzenia=date(2027, 2, 1),
+            kontekst=kontekst_testowy("zamknięcie okresu 2026"),
         )
     assert blad.value.kod == "rozliczenie.rok_niegotowy"
     komunikat = str(blad.value)
@@ -497,9 +503,102 @@ def test_zaliczka_bez_xml_datowana_wystawieniem_nie_blokuje_roku_przed_nim(spolk
 
     okres_id = uslugi_ksiegi.okresy(spolka.conn)[0].id
     uslugi_rozliczenie.zamknij_okres_obrotowy(
-        spolka.cfg, spolka.conn, okres_id, kontekst=kontekst_testowy("zamknięcie okresu 2026")
+        spolka.cfg,
+        spolka.conn,
+        okres_id,
+        data_zatwierdzenia=date(2027, 2, 1),
+        kontekst=kontekst_testowy("zamknięcie okresu 2026"),
     )
     assert uslugi_ksiegi.okresy(spolka.conn)[0].status == "zamkniety"
+
+
+def _uchwaly_w_dzienniku(conn: sqlite3.Connection) -> list[tuple[str, str]]:
+    return [
+        (z.data.isoformat(), z.bilans.isoformat())
+        for z in zdarzenia_podmiotu.odczytaj(conn, "uchwala_zatwierdzenia")
+    ]
+
+
+def test_zatwierdzenie_w_dniu_bilansowym_albo_wczesniej_odmawia(spolka, monkeypatch):
+    """Sprawozdanie zatwierdza się po dniu bilansowym. Data równa dniu bilansowemu albo wcześniejsza
+    odmawia przed bramką i przed pieczęcią, a nic nie zapisuje."""
+    monkeypatch.setattr(uslugi_rozliczenie, "_dzis_do_zatwierdzenia", lambda: date(2027, 6, 20))
+    okres_id = uslugi_ksiegi.okresy(spolka.conn)[0].id
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError) as odmowa:
+        uslugi_rozliczenie.zamknij_okres_obrotowy(
+            spolka.cfg, spolka.conn, okres_id, data_zatwierdzenia=_KONIEC, kontekst=kontekst_testowy("zamknięcie")
+        )
+    assert odmowa.value.kod == "rozliczenie.zatwierdzenie_sprawozdania"
+    assert "2026-12-31" in str(odmowa.value)
+    assert uslugi_ksiegi.okresy(spolka.conn)[0].status == "otwarty"
+    assert _uchwaly_w_dzienniku(spolka.conn) == []
+
+
+def test_zatwierdzenie_z_przyszlosci_odmawia(spolka, monkeypatch):
+    monkeypatch.setattr(uslugi_rozliczenie, "_dzis_do_zatwierdzenia", lambda: date(2027, 6, 20))
+    okres_id = uslugi_ksiegi.okresy(spolka.conn)[0].id
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError) as odmowa:
+        uslugi_rozliczenie.zamknij_okres_obrotowy(
+            spolka.cfg,
+            spolka.conn,
+            okres_id,
+            data_zatwierdzenia=date(2027, 6, 21),
+            kontekst=kontekst_testowy("zamknięcie"),
+        )
+    assert odmowa.value.kod == "rozliczenie.zatwierdzenie_sprawozdania"
+    assert uslugi_ksiegi.okresy(spolka.conn)[0].status == "otwarty"
+    assert _uchwaly_w_dzienniku(spolka.conn) == []
+
+
+def test_zatwierdzenie_zapisuje_date_uchwaly_i_zamyka_okres(spolka, monkeypatch):
+    monkeypatch.setattr(uslugi_rozliczenie, "_dzis_do_zatwierdzenia", lambda: date(2027, 6, 20))
+    okres_id = uslugi_ksiegi.okresy(spolka.conn)[0].id
+    uslugi_rozliczenie.zamknij_okres_obrotowy(
+        spolka.cfg,
+        spolka.conn,
+        okres_id,
+        data_zatwierdzenia=date(2027, 6, 20),
+        kontekst=kontekst_testowy("zamknięcie"),
+    )
+    assert uslugi_ksiegi.okresy(spolka.conn)[0].status == "zamkniety"
+    assert _uchwaly_w_dzienniku(spolka.conn) == [("2027-06-20", "2026-12-31")]
+
+
+def test_zatwierdzenie_wybiera_najpozniejsza_uchwale_i_nie_dopisuje_trzeciej(spolka, monkeypatch):
+    """Dwie uchwały dla tego samego bilansu: liczy się późniejsza. Zamknięcie z wcześniejszą datą odmawia,
+    z późniejszą przechodzi, a żaden wpis nie dopisuje się trzeci raz."""
+    monkeypatch.setattr(uslugi_rozliczenie, "_dzis_do_zatwierdzenia", lambda: date(2027, 6, 20))
+    kontekst = kontekst_testowy("uchwały")
+    for data in (date(2027, 6, 10), date(2027, 6, 20)):
+        zdarzenia_podmiotu.zapisz_zdarzenie(
+            spolka.conn,
+            rodzaj="uchwala_zatwierdzenia",
+            data=data,
+            bilans_tekst="2026-12-31",
+            kontekst=kontekst,
+        )
+    okres_id = uslugi_ksiegi.okresy(spolka.conn)[0].id
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError) as odmowa:
+        uslugi_rozliczenie.zamknij_okres_obrotowy(
+            spolka.cfg,
+            spolka.conn,
+            okres_id,
+            data_zatwierdzenia=date(2027, 6, 10),
+            kontekst=kontekst_testowy("zamknięcie"),
+        )
+    assert odmowa.value.kod == "rozliczenie.zatwierdzenie_sprawozdania"
+    assert "2027-06-20" in str(odmowa.value)
+    assert uslugi_ksiegi.okresy(spolka.conn)[0].status == "otwarty"
+
+    uslugi_rozliczenie.zamknij_okres_obrotowy(
+        spolka.cfg,
+        spolka.conn,
+        okres_id,
+        data_zatwierdzenia=date(2027, 6, 20),
+        kontekst=kontekst_testowy("zamknięcie"),
+    )
+    assert uslugi_ksiegi.okresy(spolka.conn)[0].status == "zamkniety"
+    assert len(_uchwaly_w_dzienniku(spolka.conn)) == 2
 
 
 def test_korekta_zaliczki_bez_xml_zachowuje_droge_reczna_w_komunikacie(spolka, monkeypatch, tmp_path):
@@ -517,7 +616,11 @@ def test_korekta_zaliczki_bez_xml_zachowuje_droge_reczna_w_komunikacie(spolka, m
     okres_id = uslugi_ksiegi.okresy(spolka.conn)[0].id
     with pytest.raises(uslugi_rozliczenie.RozliczenieError) as odmowa:
         uslugi_rozliczenie.zamknij_okres_obrotowy(
-            spolka.cfg, spolka.conn, okres_id, kontekst=kontekst_testowy("zamknięcie okresu 2026")
+            spolka.cfg,
+            spolka.conn,
+            okres_id,
+            data_zatwierdzenia=date(2027, 2, 1),
+            kontekst=kontekst_testowy("zamknięcie okresu 2026"),
         )
     assert odmowa.value.kod == "rozliczenie.rok_niegotowy"
     assert "Droga ręczna" in str(odmowa.value)
@@ -790,8 +893,8 @@ def _klient_nbp_eur(*, dzien: str, kurs: str) -> httpx.Client:
 
 def test_zamkniecie_2027_odmawia_faktury_w_walucie_wykonanej_w_zamknietym_2026(spolka, monkeypatch):
     """Faktura w EUR wykonana 22.12.2026 (okres 2026 zamknięty), wystawiona 5.01.2027 bez dekretu. Dekret datuje ją
-    wystawieniem, więc zamknięcie 2027 musi ją wymienić i odmówić. Przed poprawką predykat wykluczał walutę, kontrola
-    liczyła dzień operacji w zamkniętym 2026 i faktura znikała bez odmowy."""
+    wystawieniem, więc zamknięcie 2027 musi ją wymienić i odmówić. Predykat nie wyklucza waluty, a kontrola
+    nie liczy dnia operacji w zamkniętym 2026, bo wtedy faktura znikniełaby bez odmowy."""
     monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 1, 2))
     _zamknij_okres_2026(spolka)
     _otworz_okres_2027(spolka)
@@ -939,3 +1042,125 @@ def test_rok_z_korekta_zaliczki_zamyka_sie_po_pominieciu_z_powodem(spolka, monke
     _zamknij_okres_2026(spolka)
     assert _okres_po_nazwie(spolka, "2026").status == "zamkniety"
     assert spolka.conn.execute("SELECT COUNT(*) FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()[0] == 1
+
+
+def _okres_2026_id(spolka: Spolka) -> int:
+    return uslugi_ksiegi.okresy(spolka.conn)[0].id
+
+
+def _zamknij_z_zatwierdzeniem(spolka: Spolka, *, data_zatwierdzenia: date | None, bez_zatwierdzenia: bool = False):
+    return uslugi_rozliczenie.zamknij_okres_obrotowy(
+        spolka.cfg,
+        spolka.conn,
+        _okres_2026_id(spolka),
+        data_zatwierdzenia=data_zatwierdzenia,
+        bez_zatwierdzenia=bez_zatwierdzenia,
+        kontekst=kontekst_testowy("zamknięcie okresu"),
+    )
+
+
+def _ustaw_podstawe_upadlosci(spolka: Spolka) -> None:
+    """Okres ma podstawę zamknięcia „ogłoszenie upadłości”, czyli okres kończy się dzień przed ogłoszeniem."""
+    spolka.conn.execute(
+        "UPDATE okres_obrotowy SET podstawa_zamkniecia = 'ogloszenie_upadlosci' WHERE id = ?",
+        (_okres_2026_id(spolka),),
+    )
+
+
+def _ustaw_likwidacje(spolka: Spolka) -> None:
+    """Likwidacja otwarta 1.01.2027: okres 2026 staje się „okresem przed likwidacją”. Otwarcie idzie przez usługę
+    `likwidacja.otworz`, bo baza nie pozwala zmieniać otwarcia zwykłym zapisem."""
+    uslugi_likwidacja.otworz(
+        spolka.cfg,
+        spolka.conn,
+        kontekst_testowy("otwarcie likwidacji"),
+        data_tekst="2027-01-01",
+        podstawa="uchwała 1/2027 o likwidacji",
+        dzis=date(2027, 1, 2),
+    )
+
+
+def test_granica_zatwierdzenia_ma_wlasny_zegar(spolka, monkeypatch):
+    """Górna granica daty zatwierdzenia korzysta z osobnej funkcji zegara. Zegar miesiąca (`_dzis`) jej nie dotyczy."""
+    monkeypatch.setattr(uslugi_rozliczenie, "_dzis_do_zatwierdzenia", lambda: date(2027, 1, 10))
+    okres = uslugi_ksiegi.okresy(spolka.conn)[0]
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError) as odmowa:
+        uslugi_rozliczenie._sprawdz_zatwierdzenie_sprawozdania(
+            spolka.conn, okres, date(2027, 1, 20), bez_zatwierdzenia=False
+        )
+    assert odmowa.value.kod == "rozliczenie.zatwierdzenie_sprawozdania"
+    uslugi_rozliczenie._sprawdz_zatwierdzenie_sprawozdania(
+        spolka.conn, okres, date(2027, 1, 10), bez_zatwierdzenia=False
+    )
+
+
+def test_okres_z_upadloscia_zamyka_sie_bez_daty_bez_uchwaly(spolka):
+    """Okres przed ogłoszeniem upadłości zamyka się bez daty po świadomym potwierdzeniu. Program nie dopisuje
+    uchwały, więc nie liczy od niej terminu na KRS."""
+    _ustaw_podstawe_upadlosci(spolka)
+    _zamknij_z_zatwierdzeniem(spolka, data_zatwierdzenia=None, bez_zatwierdzenia=True)
+    assert _okres_po_nazwie(spolka, "2026").status == "zamkniety"
+    assert _uchwaly_w_dzienniku(spolka.conn) == []
+
+
+def test_okres_z_upadloscia_z_data_pisze_uchwale_jak_zwykly(spolka, monkeypatch):
+    """Podana data działa jak przy zwykłym okresie: jest sprawdzana i zapisywana jako uchwała."""
+    monkeypatch.setattr(uslugi_rozliczenie, "_dzis_do_zatwierdzenia", lambda: date(2027, 6, 20))
+    _ustaw_podstawe_upadlosci(spolka)
+    _zamknij_z_zatwierdzeniem(spolka, data_zatwierdzenia=date(2027, 6, 20))
+    assert _okres_po_nazwie(spolka, "2026").status == "zamkniety"
+    assert _uchwaly_w_dzienniku(spolka.conn) == [("2027-06-20", "2026-12-31")]
+
+
+def test_okres_przed_likwidacja_bez_daty_zamyka_sie_bez_uchwaly(spolka):
+    _ustaw_likwidacje(spolka)
+    _zamknij_z_zatwierdzeniem(spolka, data_zatwierdzenia=None, bez_zatwierdzenia=True)
+    assert _okres_po_nazwie(spolka, "2026").status == "zamkniety"
+    assert _uchwaly_w_dzienniku(spolka.conn) == []
+
+
+def test_okres_przed_likwidacja_z_data_pisze_uchwale_jak_zwykly(spolka, monkeypatch):
+    monkeypatch.setattr(uslugi_rozliczenie, "_dzis_do_zatwierdzenia", lambda: date(2027, 6, 20))
+    _ustaw_likwidacje(spolka)
+    _zamknij_z_zatwierdzeniem(spolka, data_zatwierdzenia=date(2027, 6, 20))
+    assert _okres_po_nazwie(spolka, "2026").status == "zamkniety"
+    assert _uchwaly_w_dzienniku(spolka.conn) == [("2027-06-20", "2026-12-31")]
+
+
+def test_okres_przed_likwidacja_bez_daty_i_bez_potwierdzenia_odmawia(spolka):
+    """Bez daty i bez potwierdzenia odmowa mówi, że w tej sprawie źródła są rozbieżne i decyduje jednostka.
+    Odmowa nie powołuje art. 12 ust. 4 dla tego okresu."""
+    _ustaw_likwidacje(spolka)
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError) as odmowa:
+        _zamknij_z_zatwierdzeniem(spolka, data_zatwierdzenia=None)
+    assert odmowa.value.kod == "rozliczenie.zatwierdzenie_sprawozdania"
+    assert "decyduje jednostka" in str(odmowa.value)
+    assert "art. 12 ust. 4" not in str(odmowa.value)
+    assert _okres_po_nazwie(spolka, "2026").status == "otwarty"
+
+
+def test_zwykly_okres_bez_daty_odmawia_nawet_z_potwierdzeniem(spolka):
+    """Potwierdzenie bez daty działa tylko dla okresu przed likwidacją albo upadłością. Pozostałe okresy wymagają daty."""
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError) as odmowa:
+        _zamknij_z_zatwierdzeniem(spolka, data_zatwierdzenia=None, bez_zatwierdzenia=True)
+    assert odmowa.value.kod == "rozliczenie.zatwierdzenie_sprawozdania"
+    assert "art. 12 ust. 4" in str(odmowa.value)
+    assert _okres_po_nazwie(spolka, "2026").status == "otwarty"
+    assert _uchwaly_w_dzienniku(spolka.conn) == []
+
+
+def test_zwykly_okres_bez_zadnej_decyzji_odmawia(spolka):
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError) as odmowa:
+        _zamknij_z_zatwierdzeniem(spolka, data_zatwierdzenia=None)
+    assert odmowa.value.kod == "rozliczenie.zatwierdzenie_sprawozdania"
+    assert _okres_po_nazwie(spolka, "2026").status == "otwarty"
+
+
+def test_data_i_bez_zatwierdzenia_razem_odmawia(spolka, monkeypatch):
+    monkeypatch.setattr(uslugi_rozliczenie, "_dzis_do_zatwierdzenia", lambda: date(2027, 6, 20))
+    _ustaw_podstawe_upadlosci(spolka)
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError) as odmowa:
+        _zamknij_z_zatwierdzeniem(spolka, data_zatwierdzenia=date(2027, 6, 20), bez_zatwierdzenia=True)
+    assert odmowa.value.kod == "rozliczenie.zatwierdzenie_sprawozdania"
+    assert _okres_po_nazwie(spolka, "2026").status == "otwarty"
+    assert _uchwaly_w_dzienniku(spolka.conn) == []

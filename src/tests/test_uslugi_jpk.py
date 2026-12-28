@@ -22,6 +22,7 @@ from lxml import etree
 
 from eliczydlo.bledy import KonfiguracjaError, VatJpkError
 from eliczydlo.core import db
+from eliczydlo.core import dziennik
 from eliczydlo.core.config import JPK_BRAMKA_ADRESY, Konfiguracja
 from eliczydlo.jpk import bramka as jpk_bramka
 from eliczydlo.jpk import szyfrowanie as jpk_szyfrowanie
@@ -30,6 +31,7 @@ from eliczydlo.jpk import v7k as jpk_v7k
 from eliczydlo.jpk import v7m as jpk_v7m
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.rejestr_vat import model as rv
 from tests.test_oss import _sprzedaz
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
@@ -662,6 +664,47 @@ def test_v7m_odmawia_przy_odrzuconej_offline_w_obiegu_i_nazywa_ja(tmp_path, conn
     assert info.value.kod == "jpk.odrzucona_bez_zastepstwa"
     assert "FV/2026/22" in str(info.value)
     assert "offline, odrzucone przy dosyłce" in str(info.value)
+
+
+def test_v7m_przechodzi_po_zamknieciu_szkicu_offline_bez_proby(tmp_path, conn, kontekst):
+    """Szkic `robocza` offline, który nigdy nie wyszedł do KSeF, zamknięty bez próby wysyłki trafia na listę odrzuconych,
+    ale nie był w obiegu: nie ma ujęcia do zdjęcia, więc bramka nie odmawia i JPK za sierpień powstaje."""
+    cfg = _cfg(tmp_path)
+    _przygotuj_kpir(conn)
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-08", Decimal("0"))
+    szkic_id = _wstaw_fakture(
+        conn, numer="FV/2026/23", nr_w_roku=23, status="robocza", tryb="offline", offline_przypadek="awaria",
+    )
+    ksef_rozstrzygnij.zamknij_szkic_nie_do_ponowienia(
+        cfg, conn, szkic_id, uzasadnienie="nabywca się pomylił", potwierdzono=True,
+    )
+    assert conn.execute("SELECT status FROM faktura_sprzedazy WHERE id = ?", (szkic_id,)).fetchone()[0] == "odrzucona"
+
+    uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
+
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 1
+
+
+def test_v7m_odmawia_przy_offline_odrzuconej_po_probie_zamknietej_w_dzienniku(tmp_path, conn, kontekst):
+    """Offline odrzucona faktura, której zamknięcie ma wpis `faktura_szkic_zamkniety` z próbą (`proba_id`), była w obiegu:
+    bramka nadal odmawia. Wyjątek dotyczy tylko zamknięcia bez próby."""
+    cfg = _cfg(tmp_path)
+    _przygotuj_kpir(conn)
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-08", Decimal("0"))
+    faktura_id = _faktura_odrzucona(conn, numer="FV/2026/24", nr_w_roku=24, tryb="offline", offline_przypadek="awaria")
+    dziennik.zapisz(
+        conn, "faktura_szkic_zamkniety", "faktura_sprzedazy",
+        dane_przed={"status": "robocza", "proby": [7]},
+        dane_po={"status": "odrzucona", "faktura_id": faktura_id, "numer": "FV/2026/24", "proba_id": 7,
+                 "proby": [7], "srodowisko": "test", "sposob": "reczny", "powod": "test", "uzasadnienie": "test"},
+        encja_id=faktura_id,
+    )
+
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
+
+    assert info.value.kod == "jpk.odrzucona_bez_zastepstwa"
+    assert "FV/2026/24" in str(info.value)
 
 
 def test_v7m_przechodzi_gdy_odrzucona_ma_zastepstwo(tmp_path, conn, kontekst):

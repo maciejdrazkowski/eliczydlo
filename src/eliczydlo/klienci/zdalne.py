@@ -94,6 +94,8 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         # Pulpit bez połączenia: ten sam ekran z kopii laptopa. Zaległości VAT bez XML zakupu są zgłoszone z powodem.
         "pobierz_dane_pulpitu_z_kopii",
         "pobierz_zalegle_terminy",
+        # Podgląd spisu liczy wartość i VAT z samych wierszy (bez bazy): okno i strona czytają go też na kopii.
+        "sumy_spisu_zakonczenia",
         # Urząd i sprawy: czyste odczyty z bazy i podglądy bez zapisu (pisma, raty, lista spraw).
         "pobierz_sprawy_urzedu",
         "podglad_pisma",
@@ -165,6 +167,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "wydruk_ioss",
         "ewidencja_ioss",
         "lista_zestawienia_ioss",
+        "opis_wpisu_zestawienia_ioss",
         "pobierz_dane_pit36l_roczny",
         "pokaz_ulgi_pit36",
         "lista_decyzji_organu",
@@ -316,6 +319,8 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         "pobierz_stan_przeksztalcenia",
         "pobierz_wykaz_przeksztalcenia",
         "zestawienie_estonski",
+        "oswiadczenia_estonski",
+        "ostatni_okres_oswiadczen_estonski",
         "pobierz_stan_zakonczenia",
         "pobierz_diagnostyke",
         "pobierz_opis_srodowiska",
@@ -346,6 +351,8 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         # Podsumowanie zamknięcia niesie artefakty (JPK, eksport KPiR), a `gotowy` sprawdza dysk serwera,
         # gdzie te pliki leżą; kopia laptopa ich nie ma, więc odczyt idzie na serwer.
         "pobierz_podsumowanie_zamkniecia",
+        # Pobranie artefaktu z tej listy wysyła plik z dysku serwera, więc lista artefaktów też idzie na serwer.
+        "pobierz_artefakty_miesiaca",
         # Lista dat zdarzeń z numerami wpisów do wycofania: numer ma być ten sam, który widzi serwer.
         "zdarzenia_podmiotu_z_id",
         # Próba wysyłki leży w bazie serwera; w kopii okna mogłoby jej jeszcze nie być.

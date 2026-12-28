@@ -89,6 +89,7 @@ from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_decyzje_organu import DialogDecyzjeOrganu
 from eliczydlo.gui.dialogi_rachunek_vat import DialogRachunekVat
+from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
     STAN_NIEZNANY,
@@ -1106,8 +1107,8 @@ class EkranSkrzynka(QWidget):
         Zamyka księgi dniem przed datą."""
         grupa = QGroupBox("Otwarcie likwidacji")
         formularz = QFormLayout(grupa)
-        self._likwidacja_data = QDateEdit(QDate.currentDate())
-        self._likwidacja_data.setCalendarPopup(True)
+        # Dzień otwarcia startuje pusty: skraca okres obrotowy, więc program nie podstawia dnia za właściciela.
+        self._likwidacja_data = PoleDatyBezWartosciPoczatkowej()
         self._likwidacja_podstawa = QLineEdit()
         self._likwidacja_podstawa.setPlaceholderText("numer uchwały wspólników albo wpis do KRS")
         formularz.addRow("Dzień otwarcia", self._likwidacja_data)
@@ -1124,14 +1125,23 @@ class EkranSkrzynka(QWidget):
         """Potwierdzenie, bo operacja skraca okres obrotowy i nie cofa się z poziomu okna."""
         if self._zajety:
             return
-        qdata = self._likwidacja_data.date()
-        data = date(qdata.year(), qdata.month(), qdata.day())
+        data = self._likwidacja_data.wartosc()
+        if data is None:
+            QMessageBox.warning(
+                self,
+                "Otwarcie likwidacji",
+                "Wybierz dzień otwarcia likwidacji. Program nie zakłada tej daty.",
+            )
+            return
         dzien_przed = data - timedelta(days=1)
+        # Domyślny przycisk to Nie: Enter nie otwiera likwidacji, tylko świadome Tak.
         odpowiedz = QMessageBox.question(
             self,
             "Otwarcie likwidacji",
             f"Okres obrotowy zostanie skrócony do dnia {dzien_przed.isoformat()}, a od {data.isoformat()} "
             "prowadzone będą księgi likwidacji. Zamknięcie skróconego okresu to osobna czynność. Kontynuować?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
         )
         if odpowiedz != QMessageBox.StandardButton.Yes:
             return

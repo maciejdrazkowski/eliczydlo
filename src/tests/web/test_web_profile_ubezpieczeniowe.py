@@ -706,6 +706,20 @@ def test_po_zapisie_formularz_zostaje_przy_tokenie_a_druga_osoba_sie_zapisuje(kl
     assert len(wiersze(ustawienia, "SELECT id FROM ubezpieczony")) == 2
 
 
+def test_pola_poczatku_okresu_i_ulgi_na_stronie_sa_puste(klient, konto, csrf_sesji, ustawienia):
+    """Pole „Obowiązuje od” okresu i ulgi startuje bez wartości: strona nie podstawia dzisiejszej daty,
+    którą da się zapisać bez patrzenia. Pole jest wymagane, więc pusta wartość nie wysyła zapisu."""
+    _osoba(klient, csrf_sesji)
+    _okres(klient, csrf_sesji, _id_osoby(ustawienia))
+
+    strona = klient.get(URL).text
+
+    dla_okresu = re.search(r'id="okres-obowiazuje_od"[^>]*value="([^"]*)"', strona)
+    dla_ulgi = re.search(r'id="ulga-obowiazuje_od"[^>]*value="([^"]*)"', strona)
+    assert dla_okresu is not None and dla_okresu.group(1) == ""
+    assert dla_ulgi is not None and dla_ulgi.group(1) == ""
+
+
 def test_w_toku_nie_odnawia_tokenu(klient, konto, csrf_sesji, ustawienia, web_db):
     """Trwająca operacja (`w_toku`) nie dostaje nowego tokenu: wysłanie z nowym tokenem wykonałoby ją drugi raz."""
     klucz = f"ubezpieczony_dodaj:{TOKEN}w"

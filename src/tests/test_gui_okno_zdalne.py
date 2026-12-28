@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import tomlkit
 
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
@@ -54,6 +55,9 @@ def _cfg(tmp_path: Path, forma_prawna: str = "jdg", nip: str = NIP_TESTOWY) -> K
         "jpk": {},
         "backup": {"zrzuty_katalog_lokalny": "dane/backup"},
     }
+    # Program nie startuje bez `config.toml` na dysku (`aplikacja.py` czyta go pierwszy), więc scena zapisuje ten
+    # sam plik. Bez niego ekran firmy przy otwarciu okna zgłasza „konfiguracja.nieczytelny”.
+    (tmp_path / "config.toml").write_text(tomlkit.dumps(dane), encoding="utf-8")
     return Konfiguracja(katalog_glowny=tmp_path, dane_surowe=dane)
 
 
@@ -403,7 +407,7 @@ def test_po_odzyskaniu_polaczenia_odswiez_kopie_zdejmuje_stan_bez_polaczenia(ser
         lambda: all(e._banner_polaczenia.isHidden() for e in _ekrany_serwera(okno)), timeout=60000
     )
     assert okno._ekran_centrum_podmioty._tabela.rowCount() == 1
-    assert okno._ekran_centrum_ustawienia_firmy._pola["firma.nip"].text() == NIP_TESTOWY
+    assert okno._ekran_centrum_ustawienia_firmy._pole_nip.text() == NIP_TESTOWY
     assert list(zapadka_okien_bledu) == []
 
 

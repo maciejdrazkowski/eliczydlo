@@ -22,7 +22,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import QDialog, QMessageBox
 
 from eliczydlo.core import db
@@ -936,6 +936,7 @@ def test_dialog_ulgi_nie_przyjmuje_dzisiejszej_daty_konca_bez_wyboru(qtbot, monk
     monkeypatch.setattr(QMessageBox, "warning", lambda *a: ostrzezenia.append(a[2]))
     dialog = _UlgaDialog("okres 12.2026")
     qtbot.addWidget(dialog)
+    dialog._obowiazuje_od.setDate(QDate(2026, 1, 1))
     dialog._podstawa_prawna.setText("art. 18a u.s.u.s.")
 
     dialog._sprobuj_zaakceptowac()
@@ -990,6 +991,7 @@ def test_dialog_okresu_nie_przyjmuje_dzisiejszej_daty_konca_bez_wyboru(qtbot, mo
     monkeypatch.setattr(QMessageBox, "warning", lambda *a: ostrzezenia.append(a[2]))
     dialog = _OkresUbezpieczeniaDialog("Anna Testowa")
     qtbot.addWidget(dialog)
+    dialog._obowiazuje_od.setDate(QDate(2026, 1, 1))
     dialog._kod_tytulu.setText("05 10 00")
     dialog._lista_skladek.item(0).setCheckState(Qt.CheckState.Checked)
 
@@ -1000,6 +1002,50 @@ def test_dialog_okresu_nie_przyjmuje_dzisiejszej_daty_konca_bez_wyboru(qtbot, mo
     dialog._obowiazuje_do._otwarty.setChecked(True)
     dialog._sprobuj_zaakceptowac()
     assert dialog.result() == QDialog.DialogCode.Accepted
+
+
+def test_okres_bez_wybranej_daty_poczatku_nie_przyjmuje_sie(qtbot, monkeypatch):
+    """Początek okresu startuje pusty. Dialog z kompletem pól (kod tytułu, składka, koniec „bez daty końca”)
+    bez daty początku nie zamyka się i ostrzega o dacie; po wybraniu 1.01.2027 przechodzi i zwraca datę ISO.
+    MUTACJA: przywróć `QDate.currentDate()` jako początek w `_OkresUbezpieczeniaDialog` — test czerwienieje."""
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a: ostrzezenia.append(a[2]))
+    dialog = _OkresUbezpieczeniaDialog("Anna Testowa")
+    qtbot.addWidget(dialog)
+    assert not dialog._obowiazuje_od.wybrano()
+    dialog._kod_tytulu.setText("05 10 00")
+    dialog._lista_skladek.item(0).setCheckState(Qt.CheckState.Checked)
+    dialog._obowiazuje_do._otwarty.setChecked(True)
+
+    dialog._sprobuj_zaakceptowac()
+    assert dialog.result() != QDialog.DialogCode.Accepted
+    assert "początku" in ostrzezenia[0]
+
+    dialog._obowiazuje_od.setDate(QDate(2027, 1, 1))
+    dialog._sprobuj_zaakceptowac()
+    assert dialog.result() == QDialog.DialogCode.Accepted
+    assert dialog.obowiazuje_od_tekst() == "2027-01-01"
+
+
+def test_ulga_bez_wybranej_daty_poczatku_nie_przyjmuje_sie(qtbot, monkeypatch):
+    """Ulga ma ten sam warunek co okres: bez daty początku odmowa z ostrzeżeniem, po dacie zapis przechodzi.
+    MUTACJA: przywróć `QDate.currentDate()` jako początek w `_UlgaDialog` — test czerwienieje."""
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a: ostrzezenia.append(a[2]))
+    dialog = _UlgaDialog("okres 12.2026")
+    qtbot.addWidget(dialog)
+    assert not dialog._obowiazuje_od.wybrano()
+    dialog._podstawa_prawna.setText("art. 18a u.s.u.s.")
+    dialog._obowiazuje_do._otwarty.setChecked(True)
+
+    dialog._sprobuj_zaakceptowac()
+    assert dialog.result() != QDialog.DialogCode.Accepted
+    assert "początku" in ostrzezenia[0]
+
+    dialog._obowiazuje_od.setDate(QDate(2027, 1, 1))
+    dialog._sprobuj_zaakceptowac()
+    assert dialog.result() == QDialog.DialogCode.Accepted
+    assert dialog.obowiazuje_od_tekst() == "2027-01-01"
 
 
 def test_dialog_okresu_z_podstawa_z_przecinkiem_zapisuje_okres(qtbot, watek_gotowy):

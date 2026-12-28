@@ -17,7 +17,6 @@ from datetime import date
 from decimal import Decimal
 
 from PySide6.QtCore import QDate
-from PySide6.QtWidgets import QDialog
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -29,7 +28,7 @@ from eliczydlo.ksiegi import osoba
 from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
-from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy, oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, exec_bez_petli, kontekst_testowy, oznacz_podmiot
 
 ROK = 2026
 _WYNIK = Decimal("600.00")  # przychody 1000,00 netto minus usługa obca 400,00 netto
@@ -212,8 +211,11 @@ def test_okno_otwiera_zamyka_z_pieczecia_i_rozlicza_wynik_na_801(
     monkeypatch.setattr(
         ekran_modul.QMessageBox, "question", lambda *a, **k: ekran_modul.QMessageBox.StandardButton.Yes
     )
+    # Prawdziwy `exec`: okno dostaje datę zatwierdzenia i klika potwierdzenie, a ekran czyta datę dopiero po `exec`.
     monkeypatch.setattr(
-        ekran_modul._PotwierdzZamkniecieOkresuDialog, "exec", lambda self: QDialog.DialogCode.Accepted
+        ekran_modul._PotwierdzZamkniecieOkresuDialog,
+        "exec",
+        exec_bez_petli(lambda okno: okno._pole_zatwierdzenia.setDate(QDate(ROK + 1, 2, 1))),
     )
     try:
         ekran = EkranZamkniecia(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
