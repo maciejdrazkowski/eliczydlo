@@ -57,7 +57,32 @@ def test_web_wypisuje_ostrzezenie_z_wyniku_wystawienia():
         "ostrzezenie_zapisu": "Przychód za 2026-11 zapisano po terminie: do 21.12.2026.",
     }
     linie = podsumowania_zadan._faktura_wystaw(wynik)
-    assert "OSTRZEŻENIE (termin zapisu KPiR): Przychód za 2026-11 zapisano po terminie: do 21.12.2026." in linie
+    assert "OSTRZEŻENIE (zapis przychodu): Przychód za 2026-11 zapisano po terminie: do 21.12.2026." in linie
+
+
+def test_ryczalt_zdanie_nazywa_ekran_przed_komenda():
+    """Ryczałtowiec nie wpisuje przychodu do KPiR, więc zdanie mówi, gdzie go wpisać: najpierw ekran Ryczałt,
+    a komenda jest drugą drogą. Brak wpisu KPiR nie ma tu znaczenia."""
+    tekst = uslugi_faktury._ostrzezenie_zapisu_przychodu(_dane("2026-11-05"), kpir_wpis_id=None, ryczalt=True)
+    assert tekst is not None
+    assert "ekranie Ryczałt" in tekst
+    assert "`ryczalt przychod dodaj`" in tekst
+    assert tekst.index("ekranie Ryczałt") < tekst.index("`ryczalt przychod dodaj`")
+
+
+def test_web_ryczalt_ma_naglowek_zapisu_przychodu_a_nie_kpir():
+    """Podsumowanie zadania ryczałtowca: nagłówek mówi o zapisie przychodu, nie o terminie KPiR, a zdanie idzie z
+    `_ostrzezenie_zapisu_przychodu` z `ryczalt=True`."""
+    tekst = uslugi_faktury._ostrzezenie_zapisu_przychodu(_dane("2026-11-05"), kpir_wpis_id=None, ryczalt=True)
+    wynik = {
+        "wystawienie": {"numer": "FV/1/2026", "status": "wysłana", "nr_ksef": None},
+        "ostrzezenie_zapisu": tekst,
+    }
+    linie = [linia for linia in podsumowania_zadan._faktura_wystaw(wynik) if "ryczałcie" in linia]
+    assert len(linie) == 1
+    assert linie[0].startswith("OSTRZEŻENIE (zapis przychodu): Podatnik na ryczałcie")
+    assert "termin zapisu KPiR" not in linie[0]
+    assert "ekranie Ryczałt" in linie[0]
 
 
 # Wystawienie przez usługę (tryb offline, bez KSeF): wiąże `_ostrzezenie_zapisu_przychodu` z wynikiem

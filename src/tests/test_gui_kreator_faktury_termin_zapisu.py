@@ -19,7 +19,7 @@ from types import SimpleNamespace
 from eliczydlo.gui import kreator_faktury as kreator_modul
 from eliczydlo.gui.kreator_faktury import KreatorFakturyDialog
 
-_TYTUL_TERMINU = "Faktura wystawiona: termin zapisu w KPiR"
+_TYTUL_TERMINU = "Faktura wystawiona: zapis przychodu"
 _OSTRZEZENIE = "Przychód za 2026-11 zapisano po terminie: do 21.12.2026."
 
 

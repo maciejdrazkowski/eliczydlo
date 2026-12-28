@@ -1243,7 +1243,7 @@ def test_cli_rozliczenie_ryczaltowca_drukuje_ostrzezenie_ewidencji(tmp_path, mon
 
     wydruk = capsys.readouterr().out
     assert kod == 0
-    assert f"OSTRZEŻENIE (termin zapisu KPiR): {ostrzezenie}" in wydruk
+    assert f"OSTRZEŻENIE (zapis przychodu): {ostrzezenie}" in wydruk
     assert "zaliczka nie jest przychodem" not in wydruk
 
 
