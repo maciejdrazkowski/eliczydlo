@@ -629,6 +629,33 @@ def test_samo_zerwanie_pollingu_konczy_sie_timeoutem_z_numerem_oddanym_wczesniej
     assert oddane == [_REF]
 
 
+def test_czekanie_na_status_konczy_sie_limitem_czasu_przed_wyczerpaniem_prob(tmp_path, monkeypatch):
+    """Każde pytanie o Status zrywa się po 60 s zegara, a budżet to 10 prób. Łączny limit
+    czasu (120 s) przerywa pętlę po drugim pytaniu: najwyżej 3 wywołania GET i ten sam
+    TimeoutError co po wyczerpaniu prób. Pytanie o Status ma krótszy limit odpowiedzi (15 s),
+    wysyłka pliku zostaje przy 60 s."""
+    zegar = [0.0]
+    monkeypatch.setattr(bramka.time, "monotonic", lambda: zegar[0])
+    atrapa = AtrapaBramki(statusy=[httpx.Response(200, json={})])
+    obsluga = atrapa.handler
+    pytania: list[httpx.Request] = []
+
+    def zrywaj_status_po_minucie(request: httpx.Request) -> httpx.Response:
+        if request.url.path.startswith("/api/Storage/Status/"):
+            pytania.append(request)
+            zegar[0] += 60.0
+            raise httpx.ReadTimeout("brak odpowiedzi", request=request)
+        return obsluga(request)
+
+    atrapa.handler = zrywaj_status_po_minucie
+
+    with pytest.raises(TimeoutError, match="czytelnego statusu"):
+        _wyslij(tmp_path, atrapa, proby_pollingu=10)
+
+    assert 1 <= len(pytania) <= 3
+    assert pytania[0].extensions["timeout"]["read"] == 15.0
+
+
 def test_numer_referencyjny_oddany_zaraz_po_init_upload(tmp_path):
     """Callback `po_init_upload` dostaje numer przed FinishUpload i przed pollingiem,
     więc wynik nierozstrzygnięty nadal niesie numer do zapisu w wierszu próby."""

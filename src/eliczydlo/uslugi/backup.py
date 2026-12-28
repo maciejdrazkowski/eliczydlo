@@ -31,14 +31,17 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import shutil
 import sqlite3
 import tempfile
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
 
 from eliczydlo.bledy import BackupError, nazwa_bledu
@@ -49,6 +52,8 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.uslugi.wejscie import operacja
+
+log = logging.getLogger(__name__)
 
 __all__ = [
     "CelBackupu",
@@ -167,6 +172,14 @@ class StanKopii:
     ostatnie_odtworzenie: str
 
 
+@lru_cache(maxsize=256)
+def _skrot_zrzutu(sciezka: Path, rozmiar: int, mtime_ns: int) -> str:
+    """Skrót liczony raz na pozycję (ścieżka, rozmiar, mtime). Zmiana pliku zmienia klucz, więc stare wpisy
+    nie wracają; `rozmiar` i `mtime_ns` są w kluczu tylko po to, żeby pamięć podążała za plikiem."""
+    _ = (rozmiar, mtime_ns)
+    return _sha256_pliku(sciezka)
+
+
 def _zrzut_lokalny(sciezka: Path) -> ZrzutLokalny:
     stan = sciezka.stat()
     return ZrzutLokalny(
@@ -175,7 +188,7 @@ def _zrzut_lokalny(sciezka: Path) -> ZrzutLokalny:
             "%Y-%m-%d %H:%M UTC"
         ),
         rozmiar_tekst=_rozmiar_tekst(stan.st_size),
-        sha256=_sha256_pliku(sciezka),
+        sha256=_skrot_zrzutu(sciezka, stan.st_size, stan.st_mtime_ns),
         wyslany_do=(),
     )
 
@@ -364,7 +377,13 @@ def stan_kopii(
     )
 
 
-def zrob_kopie(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> ZrzutLokalny:
+def zrob_kopie(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    po_zrzucie: Callable[[ZrzutLokalny], None] | None = None,
+) -> ZrzutLokalny:
     """`+ Utwórz kopię` / `backup zrzut` — `core.backup.zrob_snapshot`,
     wpis w dzienniku i retencja starych zrzutów.
 
@@ -378,6 +397,9 @@ def zrob_kopie(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Konteks
     wiersza `backup_zrzut` — najpierw powstaje nowa kopia i jej ślad,
     potem dopiero cokolwiek znika.
 
+    `po_zrzucie` woła się po wpisie `backup_zrzut`, a PRZED retencją: wysyłka
+    i wpisy wołającego zostają, nawet gdy retencja nie może nic skasować.
+
     Błąd retencji leci dalej i kończy polecenie kodem różnym od zera. Nic
     przez to nie ginie: plik zrzutu już jest na dysku, a wiersz
     `backup_zrzut` już jest zatwierdzony — wyjątek mówi wyłącznie tyle, że
@@ -388,6 +410,8 @@ def zrob_kopie(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Konteks
         with transakcja(conn):
             dziennik.zapisz(conn, "backup_zrzut", "backup", dane_po={"plik": sciezka.name})
         zrzut = _zrzut_lokalny(sciezka)
+        if po_zrzucie is not None:
+            po_zrzucie(zrzut)
         zastosuj_retencje(cfg, conn, kontekst=kontekst)
         return zrzut
 
@@ -547,6 +571,12 @@ def usuniete_przez_retencje(conn: sqlite3.Connection, command_id: str) -> list[s
     return [str(nazwa) for nazwa in json.loads(wiersz[0]).get("usuniete", [])]
 
 
+#: `PRAGMA integrity_check(N)` zwraca najwyżej N usterek, a bez argumentu N = 100. Lista ma być pełna, więc N to
+#: największa wartość całkowita, jaką SQLite przyjmuje. Komunikat o obcięciu zostaje jako zabezpieczenie na
+#: wypadek, gdyby lista się do niej zbliżyła.
+_LIMIT_USTEREK = 2**31 - 1
+
+
 def sprawdz_integralnosc(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> str:
@@ -555,7 +585,14 @@ def sprawdz_integralnosc(
     to lista znalezionych uszkodzeń (SQLite), po wierszu."""
     _ = cfg  # sygnatura jak w pozostałych akcjach ekranu; integrity_check czyta `conn`
     with operacja(conn, kontekst):
-        wynik = str(conn.execute("PRAGMA integrity_check").fetchone()[0])
+        try:
+            usterki = [str(w[0]) for w in conn.execute(f"PRAGMA integrity_check({_LIMIT_USTEREK})").fetchall()]
+        except sqlite3.DatabaseError as blad:
+            # SQLite potrafi nie zwrócić listy, tylko rzucić błąd (np. uszkodzony schemat). To też usterka.
+            usterki = [str(blad)]
+        if len(usterki) >= _LIMIT_USTEREK:
+            usterki.append(f"Lista usterek jest ucięta na {_LIMIT_USTEREK} wierszach: są kolejne usterki.")
+        wynik = "\n".join(usterki)
         with transakcja(conn):
             # `wynik` w dzienniku to `ok` albo `blad`; tekst PRAGMA idzie osobnym polem, żeby było widać, co wykazało.
             dziennik.zapisz(
@@ -565,6 +602,17 @@ def sprawdz_integralnosc(
                 dane_po={"wynik": "ok" if wynik == "ok" else "blad", "szczegol": wynik},
             )
         return wynik
+
+
+def opis_integralnosci(wynik: str) -> str:
+    """Tekst dla okna, strony i konsoli: zdrowa baza albo lista usterek z instrukcją odtworzenia."""
+    if wynik == "ok":
+        return "Baza jest zdrowa: PRAGMA integrity_check nie znalazł usterek."
+    return (
+        "PRAGMA integrity_check znalazł usterki w bazie:\n"
+        f"{wynik}\n"
+        "Nie zapisuj dalej, odtwórz z kopii sprzed uszkodzenia."
+    )
 
 
 def _zrzut_probny(cfg: Konfiguracja) -> Path:
@@ -593,6 +641,24 @@ def _zrzut_probny(cfg: Konfiguracja) -> Path:
     return Path(shutil.move(str(sciezka), str(cel)))
 
 
+#: Katalog `sprawdzenie-*` starszy niż ta liczba sekund zostaje po przerwanej próbie, bo proces zginął między
+#: `mkdtemp` a `rmtree`. Świeży katalog to trwająca próba i zostaje.
+_WIEK_STARYCH_PROBNYCH_S = 3600
+
+
+def _usun_stare_probne(baza: Path) -> None:
+    """Kasuje przerwane kopie próbne z `baza`. Błąd usunięcia nie przerywa nowej próby: idzie do logu ze ścieżką,
+    bo kopia zawiera dane firmy i ktoś musi ją skasować ręcznie."""
+    teraz = time.time()
+    for katalog in baza.glob("sprawdzenie-*"):
+        if not katalog.is_dir() or teraz - katalog.stat().st_mtime < _WIEK_STARYCH_PROBNYCH_S:
+            continue
+        try:
+            shutil.rmtree(katalog)
+        except OSError as blad:
+            log.warning("Nie udało się usunąć starej kopii próbnej %s (%s). Usuń ją ręcznie.", katalog, blad)
+
+
 @contextmanager
 def _katalog_probny_jednorazowy(cfg: Konfiguracja) -> Iterator[Path]:
     """Pusty katalog założony na JEDNO sprawdzenie w `dane/probne-odtworzenie/`. Po wyjściu z bloku znika razem
@@ -601,6 +667,7 @@ def _katalog_probny_jednorazowy(cfg: Konfiguracja) -> Iterator[Path]:
     baza leżą poza nim."""
     baza = cfg.katalog_glowny / "dane" / "probne-odtworzenie"
     baza.mkdir(parents=True, exist_ok=True)
+    _usun_stare_probne(baza)
     katalog = Path(tempfile.mkdtemp(prefix="sprawdzenie-", dir=baza))
     try:
         yield katalog
@@ -614,6 +681,25 @@ def _katalog_probny_jednorazowy(cfg: Konfiguracja) -> Iterator[Path]:
             ) from blad
 
 
+def _zapisz_nieudane_odtworzenie(conn: sqlite3.Connection, blad: BackupError, dane: dict[str, str]) -> None:
+    """Wpis `.nieudana` z nazwą błędu i komunikatem; `dane` dokładają tylko to, co już istnieje (zrzut)."""
+    with transakcja(conn):
+        dziennik.zapisz(
+            conn,
+            f"{_OPERACJA_TESTU_ODTWORZENIA}.nieudana",
+            "backup",
+            dane_po={"blad": nazwa_bledu(blad), "komunikat": str(blad), **dane},
+        )
+
+
+def _blad_kopiowania(blad: OSError) -> BackupError:
+    """Brak miejsca albo odmowa zapisu kopii próbnej może dotknąć każdego kroku, więc idzie jako ten sam typ co reszta."""
+    return BackupError(
+        f"Nie udało się zapisać kopii próbnej: {blad}",
+        kod="backup.odtworzenie_kopiowanie",
+    )
+
+
 def _odtworz_i_zapisz(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -624,18 +710,15 @@ def _odtworz_i_zapisz(
     try:
         wynik = core_backup.probne_odtworzenie(cfg, sciezka_zrzutu, katalog_probny)
     except BackupError as blad:
-        with transakcja(conn):
-            dziennik.zapisz(
-                conn,
-                f"{_OPERACJA_TESTU_ODTWORZENIA}.nieudana",
-                "backup",
-                dane_po={
-                    "blad": nazwa_bledu(blad),
-                    "komunikat": str(blad),
-                    "sciezka_zrzutu": sciezka_zrzutu.name,
-                },
-            )
+        _zapisz_nieudane_odtworzenie(conn, blad, {"sciezka_zrzutu": sciezka_zrzutu.name})
         raise
+    except FileNotFoundError:
+        # Brak pliku zrzutu to błąd wołającego (zły wybór kopii), nie zapisu na dysku: idzie dalej bez zmiany typu.
+        raise
+    except OSError as blad:
+        bledy = _blad_kopiowania(blad)
+        _zapisz_nieudane_odtworzenie(conn, bledy, {"sciezka_zrzutu": sciezka_zrzutu.name})
+        raise bledy from blad
     nazwa_operacji = (
         _OPERACJA_TESTU_ODTWORZENIA if wynik.udane else f"{_OPERACJA_TESTU_ODTWORZENIA}.nieudana"
     )
@@ -693,7 +776,15 @@ def testuj_odtworzenie(
     (i kafel na ekranie „Centrum systemu > Backup") pokazuje próbę,
     która się nie powiodła, jako udane odtworzenie."""
     with operacja(conn, kontekst):
-        sciezka_zrzutu = zrzut if zrzut is not None else _zrzut_probny(cfg)
+        try:
+            sciezka_zrzutu = zrzut if zrzut is not None else _zrzut_probny(cfg)
+        except BackupError as blad:
+            _zapisz_nieudane_odtworzenie(conn, blad, {})
+            raise
+        except OSError as blad:
+            bledy = _blad_kopiowania(blad)
+            _zapisz_nieudane_odtworzenie(conn, bledy, {})
+            raise bledy from blad
         if katalog_probny is not None:
             return _odtworz_i_zapisz(cfg, conn, sciezka_zrzutu, katalog_probny)
         with _katalog_probny_jednorazowy(cfg) as katalog:

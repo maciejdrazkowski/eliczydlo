@@ -2,7 +2,7 @@
   {% if blad %}
   <p class="komunikat komunikat-blad" role="alert"><strong>{{ tytul }}:</strong> {{ blad }}</p>
   {% else %}
-  <p class="komunikat komunikat-ok"><strong>{{ tytul }}:</strong></p>
+  <p class="komunikat komunikat-{% if ostrzezenie %}uwaga{% else %}ok{% endif %}"><strong>{{ tytul }}:</strong></p>
   {% for linia in linie %}<p>{{ linia }}</p>{% endfor %}
   {% if blok %}<pre>{{ blok }}</pre>{% endif %}
   {% if odswiez %}<p><a class="przycisk" href="{{ odswiez }}">Odśwież widok</a></p>{% endif %}

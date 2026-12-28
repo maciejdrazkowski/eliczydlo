@@ -17,6 +17,7 @@ nocne. Wysyłki nie ma nigdzie — żadnego `--wyslij`, zero rclone."""
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import tempfile
 from datetime import UTC, datetime, timedelta
@@ -25,6 +26,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.__main__ import main
+from eliczydlo.core import backup as core_backup
 from eliczydlo.core import config as core_config
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import backup as uslugi_backup
@@ -244,6 +246,59 @@ def test_odmowa_kasowania_konczy_komunikatem_i_kodem_1_nie_tracebackiem(
         assert not (katalog / nazwa).exists()
         assert nazwa in wypisane
     assert (katalog / proby[2]).exists()
+
+
+def test_wysylka_zostaje_w_dzienniku_gdy_retencja_nie_moze_skasowac(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys
+):
+    """Kopia wysłana do chmury ma wpis `backup_wyslij` także wtedy, gdy retencja nie może skasować starego zrzutu.
+
+    Stary kod kończył `zrob_kopie` retencją, więc `PermissionError` przy kasowaniu rzucało `BackupError` jeszcze
+    przed `wyslij`: polecenie wracało kodem 1 bez wysyłki i bez wiersza w dzienniku. Oczekiwane: kod 1 i dokładnie
+    jeden wiersz `backup_wyslij` z nazwą nowego zrzutu. Dziś: wiersza `backup_wyslij` nie ma.
+    """
+    # Pierwsze uruchomienie zakłada bazę. Ślady zrzutów wstawione przed nią wyglądałyby na utratę bazy
+    # (`db.zapewnij_baze_nie_zniknela` odmawia założenia nowej), więc test zaczyna od zwykłej kopii.
+    assert _uruchom(repo, "backup", "zrzut") == 0
+
+    with (repo / "config.toml").open("a", encoding="utf-8") as plik:
+        plik.write(
+            '\n[[backup.cele]]\nnazwa = "google-drive"\ntyp = "cloud"\nsciezka = "gdrive-crypt:"\n'
+            "szyfrowanie_wymagane = true\naktywny = true\n"
+        )
+
+    katalog = _cfg(repo).katalog_glowny / "dane" / "backup"
+    katalog.mkdir(parents=True, exist_ok=True)
+    najstarszy = datetime.now(UTC) - timedelta(days=uslugi_backup.PROG_RETENCJI_DNI + 40)
+    for i in range(13):
+        znacznik = (najstarszy + timedelta(days=i)).strftime("%Y%m%d") + "T030000Z"
+        (katalog / f"eliczydlo-{NIP_TESTOWY}-{znacznik}.db").write_bytes(b"atrapa")
+
+    wyslane_zrzuty: list[str] = []
+
+    def _atrapa_wyslij_do_celow(cfg_arg, zrzut_arg, katalog_eksportu=None):
+        wyslane_zrzuty.append(zrzut_arg.name)
+        return ("cel",)
+
+    monkeypatch.setattr(core_backup, "wyslij_do_celow", _atrapa_wyslij_do_celow)
+
+    prawdziwy_unlink = Path.unlink
+
+    def _unlink_odmawiajacy(self: Path, *args, **kwargs) -> None:
+        if self.parent == katalog and self.suffix == ".db":
+            raise PermissionError(13, "Plik otwarty przez inny proces")
+        prawdziwy_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", _unlink_odmawiajacy)
+    kod = _uruchom(repo, "backup", "zrzut", "--wyslij")
+    monkeypatch.undo()
+
+    assert kod == 1, "odmowa kasowania powinna zakończyć polecenie kodem 1"
+    wysylki = _wiersze(repo, "backup_wyslij")
+    assert len(wysylki) == 1, "kopia wysłana do chmury nie ma wpisu w dzienniku"
+    zrzuty = _wiersze(repo, "backup_zrzut")
+    assert json.loads(wysylki[0]["dane_po"])["zrzut"] == json.loads(zrzuty[-1]["dane_po"])["plik"]
+    assert wyslane_zrzuty == [json.loads(zrzuty[-1]["dane_po"])["plik"]]
 
 
 def test_harmonogram_sprawdz_mowi_skad_kod_1(

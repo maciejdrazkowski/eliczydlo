@@ -405,11 +405,14 @@ def test_korekta_bez_wymiaru_na_pelny_etat_bez_pliku_dra_odmawia(tmp_path, conn,
 
 
 def test_korekta_bez_wymiaru_z_inna_zmiana_przy_zlozonej_dra_odmawia(tmp_path, conn, kontekst):
-    # Wymiar 1/1 jak wyżej, ale z inną zmianą pola (PIT-2): to już zmiana złożonej deklaracji, więc DRA blokuje.
+    # Wymiar NULL -> 1/1 razem z PIT-2 w jednym zapisie. Sam wpis wymiaru przechodzi (reguła wpisu 1/1), ale gdy zapis
+    # zmienia też inne pole, wraca pod regułę DRA: zmiana wymiaru rusza okres złożonej deklaracji. Odmowa
+    # podpowiada, żeby najpierw zapisać sam wymiar, a PIT-2 osobno.
     cfg = _cfg(tmp_path)
     umowa_id = _umowa_bez_wymiaru_z_zlozona_dra(cfg, conn, kontekst, wymiar_w_dra="1/1")
-    with pytest.raises(NieprawidloweDaneError, match="rozliczony w DRA"):
+    with pytest.raises(NieprawidloweDaneError, match="rozliczony w DRA") as blad:
         _skoryguj(cfg, conn, kontekst, umowa_id, pit2=True)
+    assert "Najpierw zapisz sam wymiar 1/1" in str(blad.value)
     assert conn.execute("SELECT wymiar_etatu, pit2 FROM umowa_placowa").fetchone() == (None, 0)
 
 
@@ -1014,23 +1017,31 @@ def test_zmiana_podanej_kwoty_zlecenia_przy_zlozonej_dra_przechodzi(tmp_path, co
     assert Decimal(str(conn.execute("SELECT naleznosc_umowy FROM umowa_placowa").fetchone()[0])) == Decimal("250")
 
 
-def test_zmiana_kup_zlecenia_przy_zlozonej_dra_nadal_odmawia(tmp_path, conn, kontekst):
-    """Kwota 200,00 jest już w umowie, więc zmiana KUP to zmiana pól, a nie uzupełnienie odpowiedzi o kwotę.
-    Złożona DRA za listopad 2026 obejmuje tę umowę, więc korekta jest odmową, a KUP zostaje bez zmian."""
+def test_zmiana_kup_i_pit2_przy_zlozonej_dra_przechodzi_a_dra_zostaje_bajt_w_bajt(tmp_path, conn, kontekst):
+    """Umowa o pracę z wymiarem 1/1, lista za 2026-11 (5000,00) weszła do złożonej DRA za 2026-12, jak w
+    `_umowa_bez_wymiaru_z_zlozona_dra`. Korekta samego KUP (podstawowe na podwyzszone) i osobno PIT-2 (nie na tak)
+    nie zmienia żadnego pola, które DRA czyta, więc obie przechodzą. DRA za 2026-12 zbudowana ponownie ma te
+    same bajty co złożona. Przed poprawką obie korekty odmawiały: zmiana pola rusza cały okres, w którym DRA
+    je wykazuje."""
     cfg = _cfg(tmp_path)
-    umowa_id = _zlecenie_z_zlozona_dra_za_listopad(cfg, conn, kontekst, naleznosc_umowy_tekst="200,00")
-    with pytest.raises(NieprawidloweDaneError, match="rozliczony w DRA") as blad:
-        _skoryguj(
-            cfg,
-            conn,
-            kontekst,
-            umowa_id,
-            rodzaj="umowa_zlecenia",
-            kod_tytulu="041100",
-            kup="brak",
-            wymiar_etatu=None,
-            obowiazuje_od_tekst="2026-01-01",
-            naleznosc_umowy_tekst="200,00",
-        )
-    assert blad.value.kod == "place.dra"
-    assert conn.execute("SELECT kup FROM umowa_placowa").fetchone() == ("procent20",)
+    _stopa_od_2025(cfg, conn, kontekst)
+    umowa_id = _osoba(cfg, conn, kontekst, 1, obowiazuje_od_tekst="2025-01-01", wymiar_etatu="1/1")
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(umowa_id, "5000.00")])
+    zlozona = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    uslugi_zlozenia.odnotuj(
+        conn,
+        kontekst=kontekst,
+        kanal="zus_dra",
+        rodzaj="ZUS DRA",
+        okres="2026-12",
+        zlozono="2026-12-15",
+        plik_zlozony=zlozona.sciezka,
+    )
+    zlozone_bajty = zlozona.sciezka.read_bytes()
+
+    _skoryguj(cfg, conn, kontekst, umowa_id, kup="podwyzszone")
+    _skoryguj(cfg, conn, kontekst, umowa_id, kup="podwyzszone", pit2=True)
+
+    assert conn.execute("SELECT kup, pit2 FROM umowa_placowa").fetchone() == ("podwyzszone", 1)
+    ponownie = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    assert ponownie.xml == zlozone_bajty
