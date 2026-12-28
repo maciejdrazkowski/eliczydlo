@@ -280,3 +280,37 @@ def test_ksef_pull_odmawia_gdy_baza_nowsza_niz_program(tmp_path: Path, capsys):
     finally:
         conn.close()
     assert po == przed
+
+
+def test_cli_backup_sprawdz_zrzutu_bez_bazy_brak_miejsca_daje_komunikat_bez_sladu(tmp_path: Path, capsys, monkeypatch):
+    """Baza zniknęła, zrzut jest, a zapis kopii próbnej się nie udaje (brak miejsca). Komunikat ma być zwykłym
+    błędem programu, kod 1, bez śladu stosu. Ręcznie: `OSError` z `probne_odtworzenie` przechodzi przez
+    `_blad_kopiowania` do `BackupError`. Przed poprawką `OSError` ucieka z `main()` jako wyjątek, więc asercja
+    kodu wyjścia i brak „Traceback” pada."""
+    from eliczydlo.core import backup as core_backup_mod
+    from eliczydlo.uslugi import backup as uslugi_backup
+
+    (tmp_path / "config.toml").write_text(
+        _tekst_configu() + '[backup]\nzrzuty_katalog_lokalny = "dane/backup"\n', encoding="utf-8"
+    )
+    cfg = core_config.wczytaj(sciezka_config=str(tmp_path / "config.toml"))
+    sciezka_bazy = tmp_path / "dane" / "k.db"
+    conn = db.polacz(sciezka_bazy)
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    conn.close()
+    kopia = core_backup_mod.zrob_snapshot(cfg)
+    sciezka_bazy.unlink()
+
+    def brak_miejsca(*_args, **_kwargs):
+        raise OSError("brak miejsca na dysku")
+
+    monkeypatch.setattr(core_backup_mod, "probne_odtworzenie", brak_miejsca)
+    assert uslugi_backup.sprawdz_zrzut_bez_bazy is not None
+
+    kod = main(["--config", str(tmp_path / "config.toml"), "backup", "sprawdz", "--zrzut", str(kopia)])
+
+    wydruk = capsys.readouterr().out
+    assert kod == 1
+    assert "Traceback" not in wydruk
+    assert "brak miejsca" in wydruk or "kopii próbnej" in wydruk
