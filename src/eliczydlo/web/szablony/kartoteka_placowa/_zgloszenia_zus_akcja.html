@@ -21,7 +21,7 @@
     <label>Przyczyna wyrejestrowania (tylko ZWUA)
       <select name="kod_przyczyny">
         <option value="">wybierz kod przyczyny</option>
-        {% for kod in zgloszenia_zus.przyczyny %}<option value="{{ kod }}">kod {{ kod }}</option>{% endfor %}
+        {% for kod, opis in zgloszenia_zus.przyczyny.items() %}<option value="{{ kod }}">kod {{ kod }}: {{ opis }}</option>{% endfor %}
       </select>
     </label>
     <label>Numer okresu właściciela (tylko ZWUA; puste to najnowszy zakończony tytuł)

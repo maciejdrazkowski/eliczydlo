@@ -296,3 +296,24 @@ def _liczba_wpisow_wycofania(repo: Path) -> int:
         return len([w for w in dziennik.wpisy(conn) if w["operacja"] == uslugi_czynnosci.OPERACJA_WYCOFANIA])
     finally:
         conn.close()
+
+
+def test_zapis_i_lista_podaja_numer_do_wycofania(repo, capsys):
+    """Numer czynności stoi w wydruku zapisu i listy, bo `wycofaj --id` przyjmuje ten numer.
+    Przed poprawką oba wydruki nie miały numeru, więc użytkownik nie wiedział, co podać."""
+    assert _uruchom(
+        repo,
+        "czynnosci-cywilnoprawne", "zapisz",
+        "--rodzaj", "zakup_od_osoby_prywatnej",
+        "--data", "2027-03-10",
+        "--wartosc", "3500",
+    ) == 0
+    numer = uslugi_czynnosci_id(repo)
+    wyjscie_zapisu = capsys.readouterr().out
+    assert f"nr {numer}" in wyjscie_zapisu
+
+    assert _uruchom(repo, "czynnosci-cywilnoprawne", "lista") == 0
+    wyjscie_listy = capsys.readouterr().out
+    assert f"nr {numer}" in wyjscie_listy
+
+    assert _uruchom(repo, "czynnosci-cywilnoprawne", "wycofaj", "--id", str(numer), "--potwierdzam") == 0

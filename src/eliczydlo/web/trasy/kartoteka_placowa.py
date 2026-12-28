@@ -717,14 +717,16 @@ def zakoncz_fep_strona(
 
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"do dnia FEP": do_dnia})
-        polecenia.zakoncz_znacznik_fep(
+        wynik = polecenia.zakoncz_znacznik_fep(
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: zakończenie FEP umowy nr {umowa_id}"),
             umowa_id=umowa_id,
             do_dnia_tekst=do_dnia.strip(),
         )
-        return f"Zakończono znacznik FEP w umowie nr {umowa_id} do {do_dnia.strip()}."
+        return " ".join(
+            [f"Zakończono znacznik FEP w umowie nr {umowa_id} do {do_dnia.strip()}.", *wynik.uwagi]
+        )
 
     return uruchom(
         request,
@@ -755,7 +757,7 @@ def zwolnienie_art21_strona(
         zwolnienie = None if rodzaj == "brak" else rodzaj
         if zwolnienie is not None:
             uzupelnij({"rodzaj zwolnienia": rodzaj, "data oświadczenia": data_oswiadczenia})
-        polecenia.ustaw_zwolnienie_art21_umowy(
+        wynik = polecenia.ustaw_zwolnienie_art21_umowy(
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: zwolnienie z art. 21 umowy nr {umowa_id}"),
@@ -767,7 +769,7 @@ def zwolnienie_art21_strona(
         )
         if zwolnienie is None:
             return f"Skasowano zwolnienie z art. 21 ust. 1 pkt 152–154 w umowie nr {umowa_id}."
-        return f"Zapisano zwolnienie z art. 21 ust. 1 pkt 152–154 w umowie nr {umowa_id}."
+        return " ".join([f"Zapisano zwolnienie z art. 21 ust. 1 pkt 152–154 w umowie nr {umowa_id}.", *wynik.uwagi])
 
     return uruchom(
         request,
@@ -1230,7 +1232,7 @@ def potwierdz_iwa_strona(
             kontekst=kon.kontekst("strona: potwierdzenie ciągłości ZUS-IWA"),
             rok_tekst=rok,
         )
-        return f"Potwierdzono ciągłość zgłoszenia w ZUS za {rok.strip()} r."
+        return f"Potwierdzono ciągłość zgłoszenia w ZUS za {rok.strip()} r. Rok był już zakończony."
 
     return uruchom(
         request,

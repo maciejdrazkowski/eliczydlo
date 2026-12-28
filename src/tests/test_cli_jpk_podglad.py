@@ -314,3 +314,14 @@ def test_podglad_nie_jest_zdarzeniem(repo: Path):
     po = polaczenie.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0]
     polaczenie.close()
     assert po == przed
+
+
+@pytest.mark.parametrize("polecenie", ["podglad", "podglad-upo"])
+def test_podglad_brakujacego_pliku_podaje_sciezke_bez_sladu_stosu(repo, capsys, polecenie):
+    """Literówka w `--plik` to zdanie „BŁĄD:” z nazwą pliku i kod 1. Przed poprawką
+    `FileNotFoundError` wychodził z `main()` jako wyjątek, a test padał na nim, nie na kodzie."""
+    sciezka = repo / "brak.xml"
+    assert _uruchom(repo, "jpk", polecenie, "--plik", str(sciezka)) == 1
+    wyjscie = capsys.readouterr().out
+    assert "BŁĄD:" in wyjscie
+    assert "brak.xml" in wyjscie

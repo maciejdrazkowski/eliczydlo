@@ -9,6 +9,7 @@
 {% block tresc %}
 {{ komunikat("uwaga" if status_vat != "czynny" else "ok", baner) }}
 {% if blad %}{{ komunikat("blad", blad) }}{% endif %}
+{% if uwaga_decyzji %}{{ komunikat("uwaga", uwaga_decyzji) }}{% endif %}
 {% if sciezka_zapisu %}
   {% set tekst_zapisu = "Plik JPK zapisano: " ~ sciezka_zapisu ~ "." %}
   {% if uwagi_pozycji %}{% set tekst_zapisu = tekst_zapisu ~ " Uwagi o pozycjach: " ~ (uwagi_pozycji | join(" ")) %}{% endif %}

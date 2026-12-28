@@ -180,6 +180,26 @@ def data_ksiegowa_zakupu(conn: sqlite3.Connection, faktura: WierszFakturyZakupu)
     return faktura.data_operacji
 
 
+def ujete_faktury_zakupu(conn: sqlite3.Connection) -> set[int]:
+    """Identyfikatory faktur zakupu, które mają czynny dekret w księgach.
+
+    Ta sama reguła co `ksiegi.dekretacja.dekret_dokumentu`: dekret nie storno i nie anulowany. Lista zakupów
+    i plik indeksu zakupów czytają status z tej jednej funkcji, żeby nie liczyły go dwa razy."""
+    return {
+        int(w[0])
+        for w in conn.execute(
+            """
+            SELECT DISTINCT dk.encja_id
+              FROM dokument AS dk
+              JOIN dekret AS d ON d.dokument_id = dk.id
+             WHERE dk.encja_typ = 'faktura_zakupu'
+               AND d.storno_do_dekretu_id IS NULL
+               AND d.status IN ('roboczy', 'zatwierdzony')
+            """
+        ).fetchall()
+    }
+
+
 def _status_ksiegowania(w: sqlite3.Row) -> str:
     """Czy faktura zakupu jest ujęta w księgach.
 
@@ -317,20 +337,7 @@ def _wiersze_zakupu(
     nie rozróżnia — `w["id"]` przy `SELECT *` z `LEFT JOIN` brałby
     którąkolwiek, milcząco."""
     conn.row_factory = sqlite3.Row
-    # Ta sama reguła co `ksiegi.dekretacja.dekret_dokumentu`: dekret nie storno i nie anulowany.
-    ujete = {
-        int(w[0])
-        for w in conn.execute(
-            """
-            SELECT DISTINCT dk.encja_id
-              FROM dokument AS dk
-              JOIN dekret AS d ON d.dokument_id = dk.id
-             WHERE dk.encja_typ = 'faktura_zakupu'
-               AND d.storno_do_dekretu_id IS NULL
-               AND d.status IN ('roboczy', 'zatwierdzony')
-            """
-        ).fetchall()
-    }
+    ujete = ujete_faktury_zakupu(conn)
     wiersze = conn.execute(
         f"""
         SELECT f.id AS id, f.nr_ksef, f.numer_faktury, f.sprzedawca_nip,

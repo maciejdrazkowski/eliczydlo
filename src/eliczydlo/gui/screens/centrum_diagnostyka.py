@@ -1,8 +1,8 @@
 """Ekran „Centrum systemu > Diagnostyka".
 
-`uslugi.diagnostyka.stan_systemu` agreguje dokładnie pięć obszarów, o
+`uslugi.diagnostyka.stan_systemu` agreguje dokładnie sześć obszarów, o
 których program naprawdę coś wie (migracje, automat pobierania KSeF,
-certyfikat/tokeny, reguły przepisowe, dysk). Ekran nie pokazuje
+certyfikat/tokeny, reguły przepisowe, dysk, zaległe pliki). Ekran nie pokazuje
 `PostgreSQL`, `Outbox/inbox`, `Dead-letter queue`, `correlation_id`,
 numeracji incydentów ani bazy wiedzy naprawczej — to architektura
 brokera komunikatów, której ten program nie ma i nie planuje.
@@ -62,9 +62,11 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi import eksport as uslugi_eksport
 from eliczydlo.uslugi.diagnostyka import StanSystemu, certyfikat_waznosc_tekst
 
 _POL_STAN = "centrum_diagnostyka_stan"
+_POL_ZALEGLE = "centrum_diagnostyka_zalegle"
 
 _NAGLOWKI_WYNIKI = ("Obszar", "Status", "Szczegóły", "Sprawdzono")
 
@@ -166,6 +168,12 @@ class EkranCentrumDiagnostyka(QWidget):
 
         self._przycisk_test = QPushButton("▷ Uruchom pełny test")
         self._przycisk_test.setProperty("rola", "glowny")
+        self._przycisk_zalegle = QPushButton("Zapisz zaległe pliki")
+        self._przycisk_zalegle.setToolTip(
+            "Zapisuje ponownie pliki, których zapis nie wyszedł na dysk (np. zamknięty w Excelu)."
+        )
+        self._wynik_zalegle = QLabel("")
+        self._wynik_zalegle.setWordWrap(True)
         self._przycisk_eksport = QPushButton("⤓ Eksportuj zredagowany pakiet diagnostyczny")
         # Wyłączony NA STAŁE (stan 7) — patrz docstring modułu.
         self._przycisk_eksport.setEnabled(False)
@@ -174,12 +182,14 @@ class EkranCentrumDiagnostyka(QWidget):
         pasek = QHBoxLayout()
         pasek.addWidget(self._przycisk_test)
         pasek.addWidget(self._przycisk_eksport)
+        pasek.addWidget(self._przycisk_zalegle)
         pasek.addStretch()
 
         karta_srodowisko = Karta("Środowisko i sekrety")
         pojemnik_pasek = QWidget()
         pojemnik_pasek.setLayout(pasek)
         karta_srodowisko.dodaj(pojemnik_pasek)
+        karta_srodowisko.dodaj(self._wynik_zalegle)
         for kafel in (
             self._kafel_automat,
             self._kafel_certyfikat,
@@ -216,13 +226,19 @@ class EkranCentrumDiagnostyka(QWidget):
         uklad.addWidget(przewijanie)
 
         self._przycisk_test.clicked.connect(self.odswiez)
+        self._przycisk_zalegle.clicked.connect(self.zapisz_zalegle)
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         self._watek.router_bledow.zarejestruj(_POL_STAN, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_ZALEGLE, self._blad)
 
     def odswiez(self) -> None:
         self._ustaw_zajety(True)
         self._kontekst.wyslij(self._watek, _POL_STAN, polecenia.pobierz_diagnostyke)
+
+    def zapisz_zalegle(self) -> None:
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(self._watek, _POL_ZALEGLE, polecenia.ponow_zalegle_pliki)
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         """Przełączenie podmiotu czyści widok NATYCHMIAST — każdy
@@ -235,6 +251,7 @@ class EkranCentrumDiagnostyka(QWidget):
         tu do czasu, aż właściciel sam kliknie „Uruchom pełny test" —
         bez zdania wyglądałaby jak wynik testu dla NOWEGO podmiotu."""
         self._tabela_wyniki.setRowCount(0)
+        self._wynik_zalegle.setText("")
         self._etykieta_wyniki_puste.setText(_ZDANIE_WYNIKI_NIEURUCHOMIONE)
         self._stos_wyniki.setCurrentWidget(self._pusty_wyniki)
         self._lista_incydentow.clear()
@@ -260,6 +277,14 @@ class EkranCentrumDiagnostyka(QWidget):
             self._ustaw_zajety(False)
             self._banner_polaczenia.hide()
             self._pokaz_stan(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_ZALEGLE:
+            self._ustaw_zajety(False)
+            if not isinstance(wynik, tuple) or len(wynik) != 2:
+                self._wynik_zalegle.setText("Nie udało się odczytać wyniku zapisu zaległych plików.")
+                return
+            zapisane, bledy = wynik
+            linie = uslugi_eksport.wiersze_wyniku_zapisu(zapisane, bledy)
+            self._wynik_zalegle.setText("\n".join(linie))
 
     def _pokaz_stan(self, stan: StanSystemu) -> None:
         # Zdanie stanu 3 znika DOPIERO tutaj, po odebraniu wyniku — nie w
@@ -376,6 +401,7 @@ class EkranCentrumDiagnostyka(QWidget):
 
     def _ustaw_zajety(self, zajety: bool) -> None:
         self._przycisk_test.setEnabled(not zajety)
+        self._przycisk_zalegle.setEnabled(not zajety)
         # `_przycisk_eksport` NIE jest tu dotykany — zostaje wyłączony na
         # stałe niezależnie od stanu „zajęty" (patrz docstring modułu).
         if zajety:

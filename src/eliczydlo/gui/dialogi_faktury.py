@@ -72,6 +72,8 @@ class PotwierdzenieWysylkiDialog(OknoPotwierdzenia):
         *,
         tryb: str,
         rownowartosc_zl: tuple[Decimal, Decimal, Decimal] | None = None,
+        ostrzezenie_rachunku: str | None = None,
+        brak_odczytu_rachunku: str | None = None,
     ) -> None:
         # `tryb` bez wartości domyślnej: online wysyła od razu, offline24 tylko wystawia i dosyła później.
         # Potwierdzenie miało zawsze mówić o natychmiastowej wysyłce, więc tryb musi być podany.
@@ -90,6 +92,13 @@ class PotwierdzenieWysylkiDialog(OknoPotwierdzenia):
             + f"Kwota brutto: {formatuj_kwote(sumy.brutto)} {'zł' if waluta == 'PLN' else waluta}\n"
             + (f"W tym podatek państwa konsumenta: {formatuj_kwote(podatek_panstwa)}\n" if podatek_panstwa else "")
             + rownowartosc
+            + (f"Uwaga, rachunek firmy: {ostrzezenie_rachunku}\n" if ostrzezenie_rachunku else "")
+            + (
+                f"Nie udało się sprawdzić waluty rachunku firmy: {brak_odczytu_rachunku}. "
+                "Decyzja, czy wysłać fakturę mimo tego, należy do Ciebie.\n"
+                if brak_odczytu_rachunku
+                else ""
+            )
             + f"P_18A: {sumy.mpp_obowiazkowy_opis}\n"
             f"Środowisko: {srodowisko.upper()}\n"
             + (
@@ -111,11 +120,11 @@ class PotwierdzenieWysylkiDialog(OknoPotwierdzenia):
 class Modal9aDialog(QDialog):
     def __init__(self, tresc_wyjatku: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Art. 9a ust. 3 ustawy o PIT — ryzyko utraty podatku liniowego")
+        self.setWindowTitle("Art. 9a ust. 3 ustawy o PIT, art. 8 ust. 2 ustawy o zryczałtowanym podatku dochodowym — ryzyko utraty formy opodatkowania (liniowy albo ryczałt)")
 
         uklad = QVBoxLayout(self)
 
-        naglowek = QLabel("Ryzyko utraty prawa do podatku liniowego")
+        naglowek = QLabel("Ryzyko utraty formy opodatkowania (liniowy albo ryczałt): art. 9a ust. 3 ustawy o PIT, art. 8 ust. 2 ustawy o zryczałtowanym podatku dochodowym")
         naglowek.setProperty("rola", "tytul-modala")
         naglowek.setWordWrap(True)
         uklad.addWidget(naglowek)

@@ -315,6 +315,9 @@ def _fikcyjna_wartosc(adnotacja: Any, modul: types.ModuleType, nazwa_pola: str =
                 if p.init
             }
         )
+    if adnotacja is Exception:
+        # Przyczyna przerwanej dosyłki (`from blad`) to konkretny wyjątek z warstwy HTTP, nie ogólny `Exception`.
+        return httpx.ConnectTimeout("Przekroczono czas")
     raise AssertionError(f"Brak wartości fikcyjnej dla typu {adnotacja!r}")
 
 def _identyczne(a: Any, b: Any) -> bool:
@@ -677,6 +680,34 @@ def test_cofnieta_zaplata_przechodzi_lacze_tam_i_z_powrotem(uwaga):
     assert type(odtworzony) is CofnietaZaplata
     assert odtworzony.kwota == Decimal("123.45") and odtworzony.uwaga == uwaga
     assert kodek.zakoduj(wynik)["k"] == "eliczydlo.uslugi.kontrahenci.CofnietaZaplata"
+
+
+@pytest.mark.parametrize("poprzedni", [False, True])
+def test_wynik_kursu_oryginalu_przechodzi_lacze_tam_i_z_powrotem(poprzedni):
+    """`zapisz_kurs_oryginalu_korekty` oddaje `WynikKursuOryginalu`: nowy `wpis` (typ `KursOryginaluWpisany`) i
+    `poprzedni`, który jest `None` przy pierwszym wpisie. Okno i strona zdalne czytają z niego zdanie o zastąpieniu,
+    więc typy pól muszą być w `_DANE`, a wartość wraca bez zmiany. Pole `poprzedni` jest opcjonalne, stąd dwa przypadki."""
+    from eliczydlo.rejestr_vat.model import KursOryginaluWpisany
+    from eliczydlo.uslugi.kursy import WynikKursuOryginalu
+
+    wpis = KursOryginaluWpisany(
+        kurs_pit="4.3000", tabela_pit="173/A/NBP/2026", kurs_vat="4.3100", tabela_vat="173/B/NBP/2026",
+        data_kursu="2026-12-23",
+    )
+    stary = KursOryginaluWpisany(
+        kurs_pit="4.2000", tabela_pit="172/A/NBP/2026", kurs_vat="4.2500", tabela_vat="172/B/NBP/2026",
+        data_kursu="2026-12-22",
+    )
+    wynik = WynikKursuOryginalu(wpis=wpis, poprzedni=stary if poprzedni else None)
+
+    odtworzony = _wokol(wynik)
+    assert _identyczne(wynik, odtworzony)
+    assert type(odtworzony) is WynikKursuOryginalu
+    assert type(odtworzony.wpis) is KursOryginaluWpisany
+    assert odtworzony.wpis == wpis
+    assert odtworzony.poprzedni == (stary if poprzedni else None)
+    assert odtworzony.zdanie_o_zastapieniu == wynik.zdanie_o_zastapieniu
+    assert kodek.zakoduj(wynik)["k"] == "eliczydlo.uslugi.kursy.WynikKursuOryginalu"
 
 
 def test_golden_ksztalt_wiadomosci_dla_znanego_wyniku():
@@ -1251,3 +1282,53 @@ def test_pola_sytuacji_przechodza_przez_kodek():
     odtworzony = _wokol(widok)
     assert odtworzony == widok
     assert odtworzony.sygnal_brak is True
+
+
+def test_lista_do_zaplaty_przechodzi_lacze_z_faktura_i_obowiazkiem_108g():
+    """`pobierz_do_zaplaty` oddaje `PlatnoscDoZaplaty` z `FakturaDoSprawdzenia`, `Obowiazek108g` i `TytulZbiorczy`
+    w polach. Okno połączone z serwerem dostaje tę listę łączem, więc każdy z tych typów musi być w rejestrze kodeka.
+    Dziś te typy nie mają wpisu w `_DANE` i wynik nie daje się zakodować (`kodek.typ_nieobslugiwany`)."""
+    from decimal import Decimal
+
+    from eliczydlo.bank.dopasowanie import Obowiazek108g
+    from eliczydlo.uslugi.kontrahenci import FakturaDoSprawdzenia, PlatnoscDoZaplaty
+
+    faktura = FakturaDoSprawdzenia(
+        faktura_zakupu_id=7,
+        numer_faktury="FV/1/2026",
+        sprzedawca_nip="1111111111",
+        sprzedawca_nazwa="Dostawca testowy",
+        brutto=Decimal("1230.00"),
+        data_wystawienia="2026-12-10",
+        waluta="PLN",
+        brutto_pln=Decimal("1230.00"),
+        nr_ksef="KSEF-TESTOWY-1",
+    )
+    wynik = PlatnoscDoZaplaty(
+        faktura=faktura,
+        tytul_przelewu="KSEF-TESTOWY-1",
+        komunikat_mpp=None,
+        obowiazek_108g=Obowiazek108g("nie", "przepis obowiązuje od 1.01.2027, a płatność jest wcześniejsza"),
+    )
+    assert kodek.z_json(kodek.do_json({"wynik": (wynik,)}))["wynik"] == (wynik,)
+
+
+
+def test_przerwana_dosylka_przenosi_przyczyne_przez_lacze():
+    """Dosyłka przerwana po pierwszej wysyłce: `DosylkaPrzerwanaError` trafia do okna po kodeku jako ta sama klasa,
+    z zachowanymi `pozycje` i treścią. Przyczyna (`from blad`) nie jest atrybutem wyjątku, więc przechodzi przez treść
+    (`_tresc_przerwanej_dosylki`: nazwa i treść przyczyny). Przyczyna to `httpx.ConnectTimeout` z treścią „Przekroczono
+    czas”. Ręcznie: zero pozycji, treść zawiera „Dosyłka przerwana” i „Przekroczono czas”. Na starym kodzie test pada
+    na wartości fikcyjnej `Exception` w adnotacji konstruktora."""
+    from eliczydlo.uslugi.ksef import DosylkaPrzerwanaError
+
+    przyczyna = httpx.ConnectTimeout("Przekroczono czas")
+    oryginal = DosylkaPrzerwanaError([], przyczyna, None)
+
+    odtworzony = _wokol(oryginal)
+
+    assert type(odtworzony) is DosylkaPrzerwanaError
+    assert odtworzony.pozycje == []
+    assert str(odtworzony) == str(oryginal)
+    assert "Dosyłka przerwana" in str(odtworzony)
+    assert "Przekroczono czas" in str(odtworzony)

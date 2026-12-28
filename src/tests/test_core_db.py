@@ -383,10 +383,67 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0494_raport_kasy_zw_i_zero",
         "0499_import_uslug_anulowanie",
         "0501_kurs_oryginalu_korekty",
+        "0506_decyzja_organu_zaliczka_cit",
         "0507_roznica_granica_cit8",
         "0508_zeznanie_pit36_dziecko_pelnoletnie",
+        "0511_nadplata_zwrot",
+        "0518_indeks_dekret_dokument",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
+
+
+def _schemat_decyzji(conn: sqlite3.Connection) -> dict[str, object]:
+    """Klucze obce, indeksy i wyzwalacze tabel decyzji organu: to samo musi być przed przebudową i po niej."""
+    tabele = ("decyzja_organu", "decyzja_organu_rata", "decyzja_organu_wplata")
+    schemat: dict[str, object] = {
+        tabela: {
+            "klucze_obce": conn.execute(f"PRAGMA foreign_key_list({tabela})").fetchall(),
+            "indeksy": conn.execute(f"PRAGMA index_list({tabela})").fetchall(),
+        }
+        for tabela in tabele
+    }
+    schemat["wyzwalacze"] = conn.execute(
+        "SELECT name, tbl_name, sql FROM sqlite_master WHERE type = 'trigger' "
+        "AND tbl_name LIKE 'decyzja_organu%' ORDER BY name"
+    ).fetchall()
+    return schemat
+
+
+def test_migracja_0506_przebudowa_decyzji_zachowuje_raty_i_schemat(tmp_path):
+    """0506 dodaje `zaliczka-cit` do CHECK w `decyzja_organu`. Przebudowa tabeli nadrzędnej przy włączonych kluczach
+    obcych skasowałaby raty przez ON DELETE CASCADE, więc baza z decyzją i dwiema ratami sprzed migracji musi mieć
+    je po niej, a klucze obce, indeksy i wyzwalacze mają być takie same. Stary schemat nie przyjmował `zaliczka-cit`."""
+    katalog = tmp_path / "przed0506"
+    katalog.mkdir()
+    for plik in db.MIGRACJE_DIR.glob("*.sql"):
+        if int(plik.name[:4]) < 506:
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "k.db")
+    db.migruj(conn, katalog)
+    conn.execute(
+        "INSERT INTO decyzja_organu (zobowiazanie, okres, rodzaj, podstawa, data_decyzji, kwota) "
+        "VALUES ('vat', '2027-01', 'podatek', 'art. 67a § 1 pkt 1 OP', '2027-02-10', '1200.00')"
+    )
+    decyzja_id = conn.execute("SELECT id FROM decyzja_organu").fetchone()[0]
+    conn.executemany(
+        "INSERT INTO decyzja_organu_rata (decyzja_id, nr, termin_podany, termin, kwota) "
+        "VALUES (?, ?, '2027-03-20', '2027-03-20', '600.00')",
+        [(decyzja_id, 1), (decyzja_id, 2)],
+    )
+    przed = _schemat_decyzji(conn)
+
+    shutil.copy(db.MIGRACJE_DIR / "0506_decyzja_organu_zaliczka_cit.sql", katalog / "0506_decyzja_organu_zaliczka_cit.sql")
+    db.migruj(conn, katalog)
+
+    assert conn.execute("SELECT zobowiazanie FROM decyzja_organu").fetchall() == [("vat",)]
+    assert conn.execute(
+        "SELECT COUNT(*) FROM decyzja_organu_rata WHERE decyzja_id = ?", (decyzja_id,)
+    ).fetchone() == (2,)
+    assert _schemat_decyzji(conn) == przed
+    conn.execute(
+        "INSERT INTO decyzja_organu (zobowiazanie, okres, rodzaj, podstawa, data_decyzji, kwota) "
+        "VALUES ('zaliczka-cit', '2027-01', 'podatek', 'art. 67a § 1 pkt 1 OP', '2027-02-10', '300.00')"
+    )
 
 
 def test_migracja_0426_dodaje_znaczniki_jst_gv_do_istniejacego_szablonu(tmp_path):
@@ -1760,3 +1817,16 @@ def test_migracja_0356_strata_bez_odliczenia_przed_programem_dostaje_zero(tmp_pa
     wynik = dict(conn.execute("SELECT rok_powstania, jednorazowe_przed_programem FROM strata_z_lat").fetchall())
     assert wynik == {2024: 0, 2023: 0, 2022: None}
     assert straty.wczytaj_strate(conn, 1).jednorazowe_przed_programem is False
+
+
+def test_migracja_0518_indeks_dekret_dokument_zawaza_wyszukiwanie_po_dokumencie(conn: sqlite3.Connection):
+    """Wyszukiwanie dekretów po `dokument_id` idzie po indeksie `idx_dekret_dokument`, a nie skanuje tabeli.
+
+    Na starym kodzie indeksu nie ma, więc plan zapytania to `SCAN dekret` i asercja na nazwę indeksu pada."""
+    db.migruj(conn)
+    plan = " | ".join(
+        w[3] for w in conn.execute("EXPLAIN QUERY PLAN SELECT id FROM dekret WHERE dokument_id = 1").fetchall()
+    )
+
+    assert "idx_dekret_dokument" in plan
+    assert "SCAN dekret" not in plan

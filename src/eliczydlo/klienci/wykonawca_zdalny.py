@@ -34,7 +34,7 @@ Operacje (`op`):
 - `wykonaj`: adapter z `ZAPISY` albo `ODCZYTY_SERWERA`;
 - `plik`: bajty pliku z `dozwolone_korzenie`;
 - `stan`: wpisy dziennika z danym `command_id` i stan polecenia (`brak`,
-  `w_toku`, `zakonczone`).
+  `w_toku`, `przerwane`, `zakonczone`).
 
 Znacznik świeżości
 ------------------
@@ -326,7 +326,7 @@ def _config_do_wyslania(cfg: Konfiguracja) -> str:
             + ", ".join(sekrety)
             + "), więc nie jedzie na laptop. Przenieś wartości do poświadczeń serwera.",
         )
-    return cfg.plik_config.read_bytes().decode("utf-8")
+    return cfg.plik_config.read_bytes().decode("utf-8-sig")
 
 
 # --- żądanie ----------------------------------------------------------------
@@ -583,20 +583,42 @@ def _op_plik(wyjscie: _Wyjscie, zadanie: dict[str, Any], cfg_glowny: Konfiguracj
         os.close(fd)
 
 
-def stan_polecenia(wpisy: list[dict[str, Any]]) -> str:
-    """Stan polecenia z jego wpisów w dzienniku: `brak`, `w_toku` (rezerwacja bez zakończenia)
-    albo `zakonczone`. Serwer i udawane łącze w testach liczą go tą funkcją."""
+def stan_polecenia(wpisy: list[dict[str, Any]], *, proces_zyje: bool) -> str:
+    """Stan polecenia z jego wpisów w dzienniku: `brak`, `w_toku` (rezerwacja bez zakończenia, proces żyje),
+    `przerwane` (rezerwacja bez zakończenia, a proces już nie trzyma blokady) albo `zakonczone`. Serwer i udawane
+    łącze w testach liczą go tą funkcją. Żyjący proces bez wpisów to polecenie w toku, jeszcze przed rezerwacją."""
     if not wpisy:
-        return "brak"
+        return "w_toku" if proces_zyje else "brak"
     operacje = {w["operacja"] for w in wpisy}
     if OPERACJA_REZERWACJI in operacje and OPERACJA_ZAKONCZENIA not in operacje:
-        return "w_toku"
+        return "w_toku" if proces_zyje else "przerwane"
     return "zakonczone"
 
 
 def _op_stan(wyjscie: _Wyjscie, zadanie: dict[str, Any], cfg_glowny: Konfiguracja) -> None:
     cfg = _cfg_podmiotu(cfg_glowny, zadanie)
     command_id = _command_id(zadanie)
+    # Kolejność jest wiążąca: najpierw wpisy, potem blokada. Proces zwalnia blokadę dopiero po zapisaniu zakończenia,
+    # więc gdy blokada jest wolna, zakończenie (jeśli było) jest już w dzienniku. Gdy blokada jest wolna, wpisy czytamy
+    # drugi raz i dopiero z nich orzekamy: rezerwacja, która pojawiła się między krokami, dostaje właściwy stan.
+    wpisy = _wpisy_polecenia(cfg, command_id)
+    if _blokada_wolna(cfg, command_id):
+        wpisy = _wpisy_polecenia(cfg, command_id)
+        proces_zyje = False
+    else:
+        proces_zyje = True
+    wyjscie.naglowek(
+        {
+            "ok": True,
+            "op": "stan",
+            "command_id": command_id,
+            "stan": stan_polecenia(wpisy, proces_zyje=proces_zyje),
+            "wpisy": wpisy,
+        }
+    )
+
+
+def _wpisy_polecenia(cfg: Konfiguracja, command_id: str) -> list[dict[str, Any]]:
     conn = _otworz_do_odczytu(cfg.sciezka("baza_danych"))
     try:
         wiersze = conn.execute(
@@ -606,13 +628,10 @@ def _op_stan(wyjscie: _Wyjscie, zadanie: dict[str, Any], cfg_glowny: Konfiguracj
         ).fetchall()
     finally:
         conn.close()
-    wpisy = [
+    return [
         dict(zip(("id", "ts", "operacja", "encja", "encja_id", "source", "reason"), tuple(w), strict=True))
         for w in wiersze
     ]
-    wyjscie.naglowek(
-        {"ok": True, "op": "stan", "command_id": command_id, "stan": stan_polecenia(wpisy), "wpisy": wpisy}
-    )
 
 
 def _zawiera_sciezke(wartosc: Any) -> bool:
@@ -757,13 +776,14 @@ def _op_wykonaj(wyjscie: _Wyjscie, zadanie: dict[str, Any], cfg_glowny: Konfigur
         conn: sqlite3.Connection | None = None
         zarezerwowano = False
         if "conn" in sygnatura.parameters:
-            if rodzaj == "zapis":
-                _sprawdz_swiezosc(cfg, command_id, wersja_kopii)
             conn = sesja.otworz_baze(cfg, zrodlo="gui", tryb_migracji="wedlug_configu")
             zasoby.callback(conn.close)
             wiazanie.arguments["conn"] = conn
             if rodzaj == "zapis":
-                _zarezerwuj(conn, kontekst, nazwa)
+                # Blokada na całe polecenie: zajęta znaczy, że inny proces je wykonuje, więc odmowa idzie przed adapterem.
+                # Zwalniana po `_zakoncz`, także przy odmowie rezerwacji; żądanie bez blokady jej nie rusza.
+                zasoby.callback(_zwolnij_blokade, _zajmij_blokade(cfg, command_id))
+                _zarezerwuj(conn, kontekst, nazwa, cfg.sciezka("baza_danych"), wersja_kopii)
                 zarezerwowano = True
         wywolanie = dict(wiazanie.kwargs)
         if "kontekst" in sygnatura.parameters:
@@ -787,10 +807,64 @@ def _op_wykonaj(wyjscie: _Wyjscie, zadanie: dict[str, Any], cfg_glowny: Konfigur
     wyjscie.naglowek({"ok": True, "op": "wykonaj", "command_id": command_id, "wynik": wynik})
 
 
-def _zarezerwuj(conn: sqlite3.Connection, kontekst: Kontekst, nazwa: str) -> None:
+def _plik_blokady(cfg: Konfiguracja, command_id: str) -> Path:
+    """Plik blokady polecenia obok bazy. `command_id` to kanoniczny UUID, więc nazwa pliku jest bezpieczna."""
+    return cfg.sciezka("baza_danych").parent / f".zdalne-{command_id}.lock"
+
+
+def _zajmij_blokade(cfg: Konfiguracja, command_id: str) -> tuple[int, Path]:
+    """Blokada `flock` na czas całego polecenia. Zajęta znaczy, że inny proces wykonuje to samo `command_id`."""
+    import fcntl
+
+    sciezka = _plik_blokady(cfg, command_id)
+    fd = os.open(sciezka, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(fd)
+        raise OdmowaWykonawcyError(
+            KOD_COMMAND_ID_ZREALIZOWANY,
+            "Operacja już wykonana, w toku albo częściowo wykonana, odśwież kopię.",
+        ) from None
+    return fd, sciezka
+
+
+def _zwolnij_blokade(blokada: tuple[int, Path]) -> None:
+    """Usuwa plik, póki blokada jest nasza, potem zamyka deskryptor; zamknięcie zwalnia `flock`."""
+    fd, sciezka = blokada
+    try:
+        sciezka.unlink(missing_ok=True)
+    finally:
+        os.close(fd)
+
+
+def _blokada_wolna(cfg: Konfiguracja, command_id: str) -> bool:
+    """Próba `LOCK_NB` na istniejącym pliku blokady. Brak pliku to wolna blokada."""
+    import fcntl
+
+    try:
+        fd = os.open(_plik_blokady(cfg, command_id), os.O_RDONLY)
+    except FileNotFoundError:
+        return True
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    finally:
+        os.close(fd)
+    return True
+
+
+def _zarezerwuj(
+    conn: sqlite3.Connection, kontekst: Kontekst, nazwa: str, sciezka_bazy: Path, wersja_kopii: str
+) -> None:
     """Rezerwuje `command_id` wpisem w dzienniku, w krótkiej transakcji z
     blokadą zapisu: drugie równoległe żądanie z tym samym `command_id` czeka na
-    blokadę, widzi wpis i odmawia, zanim wywoła adapter."""
+    blokadę, widzi wpis i odmawia, zanim wywoła adapter.
+
+    Świeżość kopii sprawdza się w tej samej transakcji, po otwarciu bazy: zapis zatwierdzony przez inny proces
+    po odczycie kopii odmawia tu, a nie wykonuje się na danych, których okno nie widziało. Znacznik czyta osobne
+    połączenie tylko do odczytu, które widzi stan zatwierdzony."""
     with ustaw(kontekst), transakcja(conn):
         zajety = conn.execute(
             "SELECT 1 FROM dziennik_zdarzen WHERE command_id = ? LIMIT 1", (kontekst.command_id,)
@@ -800,6 +874,8 @@ def _zarezerwuj(conn: sqlite3.Connection, kontekst: Kontekst, nazwa: str) -> Non
                 KOD_COMMAND_ID_ZREALIZOWANY,
                 "Operacja już wykonana, w toku albo częściowo wykonana, odśwież kopię.",
             )
+        if _znacznik_pliku(sciezka_bazy) != wersja_kopii:
+            raise OdmowaWykonawcyError(KOD_KOPIA_NIEAKTUALNA, "Kopia nieaktualna: odśwież kopię i powtórz operację.")
         dziennik.zapisz(conn, OPERACJA_REZERWACJI, _ENCJA_POLECENIA, dane_po={"nazwa": nazwa})
 
 
@@ -819,24 +895,6 @@ def _zakoncz(conn: sqlite3.Connection, kontekst: Kontekst, nazwa: str, blad: Bas
             )
     except Exception:  # noqa: BLE001 - zapis pomocniczy, wynik adaptera ważniejszy
         log.exception("zdalnie: nie dopisano zakończenia polecenia %s", kontekst.command_id)
-
-
-def _sprawdz_swiezosc(cfg: Konfiguracja, command_id: str, wersja_kopii: str) -> None:
-    sciezka = cfg.sciezka("baza_danych")
-    conn = _otworz_do_odczytu(sciezka)
-    try:
-        zrobione = conn.execute(
-            "SELECT 1 FROM dziennik_zdarzen WHERE command_id = ? LIMIT 1", (command_id,)
-        ).fetchone()
-    finally:
-        conn.close()
-    if zrobione is not None:
-        raise OdmowaWykonawcyError(
-            KOD_COMMAND_ID_ZREALIZOWANY,
-            "Operacja już wykonana, w toku albo częściowo wykonana, odśwież kopię.",
-        )
-    if _znacznik_pliku(sciezka) != wersja_kopii:
-        raise OdmowaWykonawcyError(KOD_KOPIA_NIEAKTUALNA, "Kopia nieaktualna: odśwież kopię i powtórz operację.")
 
 
 _OPERACJE: Final = {

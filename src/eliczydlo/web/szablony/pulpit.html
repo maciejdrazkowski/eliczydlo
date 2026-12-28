@@ -74,7 +74,7 @@
   </div>
   <div class="stan-podsumowanie">
     <p><span>Miesiące z wpisami</span> <strong>{% if kafle.liczone %}{{ kafle.z_wpisami }} z {{ kafle.wszystkie }}{% else %}NIE WIADOMO{% endif %}</strong></p>
-    {% if kafle.liczone %}<p>{{ kafle.bez_wpisow }} mies. bez ani jednego wpisu</p>{% else %}<p>{{ kafle.napis_nieliczone }}</p>{% endif %}
+    {% if kafle.liczone %}<p>{{ kafle.napis_bez }}</p>{% else %}<p>{{ kafle.napis_nieliczone }}</p>{% endif %}
   </div>
   {% if miesiace %}
   <div class="tabela-przewijana">

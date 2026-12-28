@@ -766,7 +766,7 @@ def zus_iwa_roczny(
         if rok not in potwierdzone:
             opis += (
                 f". Sprawdź, czy płatnik był zgłoszony w ZUS nieprzerwanie od 1 stycznia do 31 grudnia "
-                f"{rok} r. i przez co najmniej 1 dzień w styczniu (art. 31 ust. 7); potwierdź to na "
+                f"{rok} r. i przez co najmniej 1 dzień w styczniu (art. 31 ust. 7); potwierdź to po 31.12.{rok} r. na "
                 "karcie kartoteki płacowej"
             )
         wynik.append((date(rok + 1, 1, 31), opis))
