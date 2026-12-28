@@ -50,6 +50,7 @@ _PYTANIE_ROZLICZENIA = "Które zaliczki rozlicza ta faktura?"
 _PYTANIE_MAJATKU = "Reguła wskazuje środek trwały albo samochód. Uzupełnij dane w pełnym oknie."
 _PYTANIE_ZAMKNIETEGO = "Miesiąc faktury jest zamknięty. W którym miesiącu ująć koszt?"
 _PYTANIE_WYDATKU = "Co to za wydatek?"
+_PYTANIE_KOLUMNY = "W której kolumnie ująć koszt?"
 _ZDANIE_BRAK_KURSU = "Brak kursu NBP. Uzupełnij kurs przy fakturze."
 _ZDANIE_HISTORIA_PUSTA = "Reguła nie ma jeszcze historii"
 _ZDANIE_TAK_SAMO = "Tak samo jak poprzednio"
@@ -158,15 +159,16 @@ def _pomin(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, a
     )
 
 
-def _warianty_wydatku(faktura: ksef_widok.WierszFakturyZakupu, okres: str) -> tuple[model.Wariant, ...]:
-    """Drogi z pytania „Co to za wydatek?”: kolumny kosztu, reprezentacja, nie księguję, pełne okno."""
+def _warianty_wydatku(faktura: ksef_widok.WierszFakturyZakupu, miesiac: str) -> tuple[model.Wariant, ...]:
+    """Drogi z pytania o kolumnę (także „Co to za wydatek?”): kolumny kosztu, reprezentacja, nie księguję, pełne
+    okno. `miesiac` to miesiąc ujęcia, który zapis dostanie."""
 
     def zapis(kod: str, etykieta: str, kolumna: str, *dodatkowe: tuple[str, str]) -> model.Wariant:
         return model.Wariant(
             kod=kod,
             etykieta=etykieta,
             operacja=OPERACJA,
-            argumenty=_argumenty(faktura.id, okres, kolumna, "przepis", None, None) + dodatkowe,
+            argumenty=_argumenty(faktura.id, miesiac, kolumna, "przepis", None, None) + dodatkowe,
             skutek=None,
             otworz=None,
             odmowa=None,
@@ -198,12 +200,83 @@ def _warianty_wydatku(faktura: ksef_widok.WierszFakturyZakupu, okres: str) -> tu
     )
 
 
-def _warianty_miesiaca(
-    cfg: Konfiguracja, conn: sqlite3.Connection, faktura: ksef_widok.WierszFakturyZakupu
-) -> tuple[model.Wariant, ...]:
-    """Do trzech najbliższych otwartych miesięcy roku faktury, po miesiącu faktury.
+#: Kolumna, prawo do odliczenia, proporcja i podstawa częściowego odliczenia z reguły albo historii.
+_Propozycja = tuple[str, str, Decimal | None, str | None]
 
-    Wariant nie niesie kolumny kosztu: ten krok jej nie zna. `wykonaj` odmawia wtedy z „Wybierz kolumnę kosztu.”."""
+
+def _propozycja_kolumny(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura: ksef_widok.WierszFakturyZakupu,
+    reguly: Mapping[str, kpir_reguly.RegulaZakupu],
+    historia: Mapping[str, kpir_reguly.HistoriaSprzedawcy],
+) -> _Propozycja | None:
+    """Propozycja tak jak w `_z_reguly` i `_z_historii`. `None`, gdy żadnej nie ma, gdy to korekta albo zaliczka (idą
+    przez okno) albo gdy prawa nie da się ustalić. Wtedy wybór miesiąca zostawia pytanie o kolumnę."""
+    if faktura.rodzaj_faktury in kpir_model.RODZAJE_KOREKTY_ZAKUPU or faktura.rodzaj_faktury in ("ZAL", "ROZ"):
+        return None
+    nip = _nip(faktura)
+    regula = reguly.get(nip) if nip is not None else None
+    if regula is not None:
+        if regula.srodek_trwaly or regula.podstawa_czesciowego == "pojazd_86a":
+            return None
+        kolumna = regula.kolumna_kosztu
+        prawo = regula.prawo_do_odliczenia
+        proporcja: Decimal | None = regula.proporcja
+        podstawa: str | None = regula.podstawa_czesciowego
+    else:
+        wpis = historia.get(nip) if nip is not None else None
+        if wpis is None or len(wpis.decyzje) != 1:
+            return None
+        (decyzja,) = wpis.decyzje
+        kolumna, prawo, proporcja_txt, srodek, podstawa = decyzja
+        if srodek or podstawa == "pojazd_86a":
+            return None
+        proporcja = Decimal(proporcja_txt) if proporcja_txt is not None else None
+    try:
+        odliczenie, _bez_prawa = _prawo(cfg, conn, faktura.id, prawo)
+    except NieprawidloweDaneError:
+        return None
+    if odliczenie != "czesciowe":
+        return (kolumna, odliczenie, None, None)
+    return (kolumna, odliczenie, proporcja, podstawa)
+
+
+def _wariant_miesiaca(
+    faktura: ksef_widok.WierszFakturyZakupu, miesiac: str, propozycja: _Propozycja | None
+) -> model.Wariant:
+    """Wariant „Ująć w miesiąc”. Z propozycją kolumny to pełny zapis. Bez niej zapamiętuje sam miesiąc (`operacja`
+    pusta), a kolumnę pyta osobne pytanie po tej odpowiedzi."""
+    if propozycja is None:
+        return model.Wariant(
+            kod=f"miesiac_{miesiac}",
+            etykieta=f"Ująć w {miesiac}",
+            operacja="",
+            argumenty=(("faktura_id", str(faktura.id)), ("miesiac", miesiac), ("odliczenie", "przepis")),
+            skutek=None,
+            otworz=None,
+            odmowa=None,
+        )
+    kolumna, odliczenie, proporcja, podstawa = propozycja
+    return model.Wariant(
+        kod=f"miesiac_{miesiac}",
+        etykieta=f"Ująć w {miesiac}",
+        operacja=OPERACJA,
+        argumenty=_argumenty(faktura.id, miesiac, kolumna, odliczenie, proporcja, podstawa),
+        skutek=None,
+        otworz=None,
+        odmowa=None,
+    )
+
+
+def _warianty_miesiaca(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura: ksef_widok.WierszFakturyZakupu,
+    propozycja: _Propozycja | None,
+) -> tuple[model.Wariant, ...]:
+    """Do trzech najbliższych otwartych miesięcy roku faktury, po miesiącu faktury. Wariant niesie kolumnę tylko wtedy,
+    gdy reguła albo historia ją podaje (`_propozycja_kolumny`)."""
     rok = faktura.data_wystawienia[:4]
     po_fakturze = faktura.data_wystawienia[:7]
     wynik: list[model.Wariant] = []
@@ -211,17 +284,7 @@ def _warianty_miesiaca(
         kandydat = f"{rok}-{numer:02d}"
         if kandydat <= po_fakturze or zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, kandydat):
             continue
-        wynik.append(
-            model.Wariant(
-                kod=f"miesiac_{kandydat}",
-                etykieta=f"Ująć w {kandydat}",
-                operacja=OPERACJA,
-                argumenty=(("faktura_id", str(faktura.id)), ("miesiac", kandydat), ("odliczenie", "przepis")),
-                skutek=None,
-                otworz=None,
-                odmowa=None,
-            )
-        )
+        wynik.append(_wariant_miesiaca(faktura, kandydat, propozycja))
         if len(wynik) == 3:
             break
     return tuple(wynik)
@@ -280,15 +343,16 @@ def _pozycja(
                 pytanie=f"Faktura zmieniła się po Twojej uwadze: {czynna.uwaga}",
                 warianty=_warianty_wydatku(faktura, okres),
             )
-        if czynna.operacja is None:
+        if not czynna.operacja:
+            miesiac = dict(czynna.argumenty)["miesiac"]
             return _zbuduj(
                 faktura,
                 odcisk,
                 grupa="pytanie",
-                podstawa="odpowiedź bez operacji",
-                pytanie=_PYTANIE_WYDATKU,
-                warianty=_warianty_wydatku(faktura, okres),
-                uwaga=czynna.uwaga,
+                podstawa="miesiąc wybrany, kolumna do wyboru",
+                pytanie=_PYTANIE_KOLUMNY,
+                warianty=_warianty_wydatku(faktura, miesiac),
+                uwaga=f"Koszt ujmiesz w {miesiac}.",
             )
         return _zbuduj(
             faktura,
@@ -314,13 +378,14 @@ def _pozycja(
                     "Koszt tej faktury zostaje do ujęcia tylko przez korektę."
                 ),
             )
+        propozycja = _propozycja_kolumny(cfg, conn, faktura, reguly, historia)
         return _zbuduj(
             faktura,
             odcisk,
             grupa="pytanie",
             podstawa="miesiąc zamknięty",
             pytanie=_PYTANIE_ZAMKNIETEGO,
-            warianty=_warianty_miesiaca(cfg, conn, faktura),
+            warianty=_warianty_miesiaca(cfg, conn, faktura, propozycja),
         )
 
     if faktura.rodzaj_faktury in kpir_model.RODZAJE_KOREKTY_ZAKUPU:

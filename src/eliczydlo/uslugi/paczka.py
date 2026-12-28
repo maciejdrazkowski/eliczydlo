@@ -286,8 +286,8 @@ def zapisz_decyzje(
                     odcisk_danych=pozycja.odcisk_danych,
                     powod=powod,
                     uwaga=tekst,
-                    operacja=wybrany.operacja or None,
-                    argumenty=argumenty if wybrany.operacja else (),
+                    operacja=wybrany.operacja,
+                    argumenty=argumenty,
                     zapamietaj=False,
                 ),
             )
