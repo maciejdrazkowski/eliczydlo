@@ -122,6 +122,8 @@ _POL_ZAPISZ_SKLADKA = "podatki_zapisz_skladka"
 _POL_EDEKLARACJE_WYSLIJ = "podatki_edeklaracje_wyslij_test"
 _POL_EDEKLARACJE_STATUS = "podatki_edeklaracje_status_test"
 _POL_OS_PODATKOW = "podatki_os_podatkow"
+#: Polecenia liczone za miesiąc z nagłówka; odpowiedź za inny miesiąc jest odrzucana.
+_POLECENIA_MIESIECZNE = frozenset({_POL_ZALICZKA, _POL_PLATNOSCI, _POL_SKLADKA_ZDROWOTNA})
 
 #: Kolejność kolumn tabeli ewidencji — id trzymany w danych pierwszej
 #: kolumny (Qt.UserRole), nie pokazywany jako liczba do przepisywania.
@@ -271,6 +273,10 @@ class EkranPodatki(QWidget):
         super().__init__(parent)
         self._cfg = cfg
         self._okres_miesiaca = uslugi_okres.miesiac_startowy(cfg, date.today())
+        #: Miesiąc, za który zlecono ostatnie obliczenia zaliczki, płatności i składki. Odpowiedź za inny miesiąc nie wchodzi na ekran.
+        self._okres_zlecen: str | None = None
+        #: Rok, za który zlecono oś progów (pole roku może się zmienić przed odpowiedzią).
+        self._rok_zlecenia_os: int | None = None
         self._watek = watek
         #: Powłoka okna — wiązana LENIWIE, przy pierwszym
         #: zleceniu (patrz `dialogi.PowlokaEkranu`). Od tej pory każde
@@ -904,6 +910,7 @@ class EkranPodatki(QWidget):
             )
             return
         self._przycisk_przelicz.setEnabled(False)
+        self._okres_zlecen = miesiac
         self._kontekst.wyslij(
             self._watek, _POL_ZALICZKA, polecenia.pobierz_dane_zaliczki, miesiac
         )
@@ -924,6 +931,7 @@ class EkranPodatki(QWidget):
             QMessageBox.warning(self, "Brak danych", "Podaj miesiąc (RRRR-MM).")
             return
         self._przycisk_pokaz_platnosci.setEnabled(False)
+        self._okres_zlecen = miesiac
         self._kontekst.wyslij(
             self._watek, _POL_PLATNOSCI, polecenia.pobierz_dane_platnosci, miesiac
         )
@@ -944,6 +952,7 @@ class EkranPodatki(QWidget):
             )
             return
         self._przycisk_przelicz_skladke.setEnabled(False)
+        self._okres_zlecen = miesiac
         self._kontekst.wyslij(
             self._watek,
             _POL_SKLADKA_ZDROWOTNA,
@@ -992,6 +1001,7 @@ class EkranPodatki(QWidget):
             QMessageBox.warning(self, "Brak danych", "Podaj rok (RRRR).")
             return
         self._przycisk_os.setEnabled(False)
+        self._rok_zlecenia_os = int(rok_tekst)
         self._kontekst.wyslij(self._watek, _POL_OS_PODATKOW, polecenia.pobierz_os_podatkow, int(rok_tekst))
 
     def _wyczysc_os(self) -> None:
@@ -1068,8 +1078,15 @@ class EkranPodatki(QWidget):
         Zmieniony miesiąc zrzuca tabele płatności i osi, żeby pod nowym miesiącem nie zostały
         kwoty starego. Pola zaliczki i składki już pokazują nowy miesiąc."""
         if okres != self._okres_miesiaca:
-            self._tabela_platnosci.setRowCount(0)
-            self._tabela_os.setRowCount(0)
+            # Wyniki poprzedniego miesiąca nie zostają pod nowym: zaliczka, płatności, składka i oś wracają do pustego stanu,
+            # a zapisy wydruku wyłączają się, dopóki nie ma nowego wyniku za nowy miesiąc.
+            self._wyczysc_zaliczke()
+            self._wyczysc_platnosci()
+            self._wyczysc_skladke()
+            self._wyczysc_os()
+            self._etykieta_os_naglowek.setText(_ZDANIE_OS_NIEPOLICZONE)
+            self._przycisk_zapisz_zaliczke.setEnabled(False)
+            self._przycisk_zapisz_skladke.setEnabled(False)
         self._okres_miesiaca = okres
         self._pole_miesiac.setText(okres)
         self._pole_miesiac_platnosci.setText(okres)
@@ -1384,6 +1401,12 @@ class EkranPodatki(QWidget):
         # Zapadka na zaległe odpowiedzi — pierwsza instrukcja metody,
         # przed jakimkolwiek wpisem na ekran (patrz `kontekst_powloki.py`).
         if not self._kontekst.przyjmij(id_polecenia):
+            return
+        # Obliczenie zlecone za inny miesiąc niż bieżący nagłówek nie wchodzi na ekran (jak w dialogach DRA).
+        if id_polecenia in _POLECENIA_MIESIECZNE and self._okres_zlecen != self._okres_miesiaca:
+            return
+        # Oś progów zlecona za inny rok niż ostatnio zlecony rok nie wchodzi na ekran.
+        if id_polecenia == _POL_OS_PODATKOW and self._rok_zlecenia_os != getattr(wynik, "rok", None):
             return
         if id_polecenia == _POL_ZALICZKA:
             self._przycisk_przelicz.setEnabled(True)
