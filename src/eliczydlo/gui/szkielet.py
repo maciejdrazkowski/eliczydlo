@@ -5,18 +5,18 @@ zmienia, a `OknoGlowne` rozsyła go do ekranów miesięcznych. Ekrany nie mają
 własnego selektora miesiąca, więc nie ma tu drugiego miejsca, w którym
 miesiąc mógłby się rozjechać.
 
-Klasy nie liczą niczego. Miesiąc jest napisem RRRR-MM, a wszystkie kwoty
-pochodzą z usług (`uslugi.*`), nie z widżetów.
+Nagłówek składa się z istniejących klas `gui.powloka` (wybór podmiotu,
+pigułka formy, menu użytkownika, status synchronizacji), więc ich zachowanie
+zostaje bez zmian. Klasy nie liczą niczego: kwoty pochodzą z usług (`uslugi.*`).
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 
-from PySide6.QtCore import QPoint, Signal
+from PySide6.QtCore import Signal
 from PySide6.QtGui import QKeySequence, QShortcut, QWheelEvent
 from PySide6.QtWidgets import (
-    QComboBox,
     QHBoxLayout,
     QLabel,
     QMenu,
@@ -25,6 +25,18 @@ from PySide6.QtWidgets import (
 )
 
 from eliczydlo.gui import styl
+from eliczydlo.gui.powloka import (
+    ETYKIETY_FORM_PRAWNYCH,
+    STAN_OCZEKUJE,
+    STAN_ZABLOKOWANE,
+    STAN_ZAKONCZONO,
+    EtykietaElidowana,
+    MenuUzytkownika,
+    PigulkaStanu,
+    StatusSynchronizacji,
+    WyborPodmiotu,
+    separator,
+)
 
 #: Wysokość górnego wiersza z firmą i miesiącem (zlecenie E02).
 WYSOKOSC_NAGLOWKA_PROGRAMU = 48
@@ -69,8 +81,8 @@ def sasiedni_okres(okres: str, o_ile: int) -> str:
 
 
 class NaglowekProgramu(QWidget):
-    """Górny wiersz okna: firma z listą, ‹ miesiąc ›, miejsce na pole zdarzenia,
-    stan pracy i napis środowiska KSeF.
+    """Górny wiersz okna: firma (marka, wybór podmiotu, forma prawna), ‹ miesiąc ›,
+    miejsce na pole zdarzenia, status pracy, napis KSeF i menu użytkownika.
 
     Klik w nazwę miesiąca otwiera menu z dwunastoma miesiącami roku okresu.
     Alt+← i Alt+→ przesuwają miesiąc o jeden. Kółko myszy nic nie zmienia, bo
@@ -84,19 +96,26 @@ class NaglowekProgramu(QWidget):
 
     def __init__(
         self,
+        nazwa_firmy: str,
         podmioty: Sequence[tuple[str, str]],
+        srodowisko: str = "test",
         parent: QWidget | None = None,
     ) -> None:
         """`podmioty`: pary (identyfikator, etykieta), w kolejności listy."""
         super().__init__(parent)
+        self.setProperty("rola", "naglowek")
         self.setFixedHeight(WYSOKOSC_NAGLOWKA_PROGRAMU)
         self._okres = ""
 
-        self._firma = QComboBox()
-        self._firma.setObjectName("firma_naglowka")
-        for identyfikator, etykieta in podmioty:
-            self._firma.addItem(etykieta, identyfikator)
-        self._firma.activated.connect(self._firma_wybrana)
+        self._nazwa = EtykietaElidowana(nazwa_firmy, styl.SZEROKOSC_MARKI_MIN)
+        self._nazwa.setProperty("rola", "marka")
+
+        # Pigułka formy prawnej jest pusta, dopóki `ustaw_forme_prawna` nie poda wartości.
+        self.pigulka_formy = PigulkaStanu(STAN_OCZEKUJE)
+        self.pigulka_formy.setVisible(False)
+
+        self.wybor_podmiotu = WyborPodmiotu(podmioty)
+        self.wybor_podmiotu.podmiot_wybrany.connect(self.firma_wybrana)
 
         self.przycisk_wstecz = QPushButton("‹")
         self.przycisk_wstecz.setObjectName("okres_wstecz")
@@ -115,21 +134,28 @@ class NaglowekProgramu(QWidget):
         self._miejsce_zdarzenia = QWidget()
         self._miejsce_zdarzenia.setObjectName("miejsce_zdarzenia")
 
-        self._stan_pracy = QLabel()
-        self._stan_pracy.setObjectName("stan_pracy_naglowka")
-        self._ksef = QLabel()
-        self._ksef.setObjectName("ksef_naglowka")
+        self.status = StatusSynchronizacji()
+
+        self.pigulka_srodowiska = PigulkaStanu()
+        self.ustaw_srodowisko(srodowisko)
+
+        self.menu_uzytkownika = MenuUzytkownika(nazwa_firmy)
 
         uklad = QHBoxLayout(self)
-        uklad.setContentsMargins(styl.ODSTEP_L, styl.ODSTEP_XS, styl.ODSTEP_L, styl.ODSTEP_XS)
+        uklad.setContentsMargins(styl.ODSTEP_L, styl.ODSTEP_S, styl.ODSTEP_L, styl.ODSTEP_S)
         uklad.setSpacing(styl.ODSTEP_S)
-        uklad.addWidget(self._firma)
+        uklad.addWidget(self._nazwa)
+        uklad.addWidget(self.pigulka_formy)
+        uklad.addWidget(self.wybor_podmiotu)
+        uklad.addWidget(separator(poziomy=False))
         uklad.addWidget(self.przycisk_wstecz)
         uklad.addWidget(self._miesiac)
         uklad.addWidget(self.przycisk_dalej)
         uklad.addWidget(self._miejsce_zdarzenia, 1)
-        uklad.addWidget(self._stan_pracy)
-        uklad.addWidget(self._ksef)
+        uklad.addWidget(self.status)
+        uklad.addWidget(self.pigulka_srodowiska)
+        uklad.addWidget(separator(poziomy=False))
+        uklad.addWidget(self.menu_uzytkownika)
 
         # QShortcut z kontekstem okna: skrót działa, gdy fokus jest w dowolnym
         # ekranie tego okna, nie tylko w samym nagłówku.
@@ -144,12 +170,6 @@ class NaglowekProgramu(QWidget):
     def tekst_miesiaca(self) -> str:
         return self._miesiac.text()
 
-    def tekst_ksef(self) -> str:
-        return self._ksef.text()
-
-    def stan_pracy(self) -> QLabel:
-        return self._stan_pracy
-
     def miejsce_zdarzenia(self) -> QWidget:
         return self._miejsce_zdarzenia
 
@@ -160,20 +180,25 @@ class NaglowekProgramu(QWidget):
         self._okres = okres
         self._miesiac.setText(nazwa_miesiaca(okres))
 
-    def ustaw_firme(self, nazwa: str, nip: str) -> None:
-        """Wybiera firmę o podanym NIP-ie. Brakującą dopisuje, bez emitowania sygnału."""
-        poprzednio = self._firma.blockSignals(True)
-        try:
-            indeks = self._firma.findData(nip)
-            if indeks < 0:
-                self._firma.addItem(nazwa, nip)
-                indeks = self._firma.count() - 1
-            self._firma.setCurrentIndex(indeks)
-        finally:
-            self._firma.blockSignals(poprzednio)
+    def ustaw_nazwe_firmy(self, nazwa: str) -> None:
+        self._nazwa.ustaw_tekst(nazwa)
+
+    def ustaw_forme_prawna(self, forma: str) -> None:
+        """Forma prawna bieżącego podmiotu. Pusta wartość chowa pigułkę."""
+        if not forma:
+            self.pigulka_formy.setVisible(False)
+            return
+        self.pigulka_formy.ustaw(STAN_OCZEKUJE, ETYKIETY_FORM_PRAWNYCH.get(forma, forma), None)
+        self.pigulka_formy.setVisible(True)
+
+    def ustaw_osobe(self, nazwa: str) -> None:
+        self.menu_uzytkownika.ustaw_osobe(nazwa)
 
     def ustaw_srodowisko(self, srodowisko: str) -> None:
-        self._ksef.setText(_KSEF_PRODUKCJA if srodowisko == "prod" else _KSEF_PROBNY)
+        if srodowisko == "prod":
+            self.pigulka_srodowiska.ustaw(STAN_ZABLOKOWANE, _KSEF_PRODUKCJA, "blad")
+        else:
+            self.pigulka_srodowiska.ustaw(STAN_ZAKONCZONO, _KSEF_PROBNY, "sukces")
 
     # --- zdarzenia ---
 
@@ -189,9 +214,6 @@ class NaglowekProgramu(QWidget):
         self._miesiac.setText(nazwa_miesiaca(nowy))
         self.okres_zmieniony.emit(nowy)
 
-    def _firma_wybrana(self, indeks: int) -> None:
-        self.firma_wybrana.emit(str(self._firma.itemData(indeks)))
-
     def _pokaz_rok(self) -> None:
         """Menu z dwunastoma miesiącami roku okresu. Wybór ustawia miesiąc
         i emituje `okres_zmieniony`. Nie czeka na menu, żeby test i zdarzenia
@@ -204,7 +226,7 @@ class NaglowekProgramu(QWidget):
             okres = f"{rok:04d}-{miesiac:02d}"
             akcja = menu.addAction(nazwa_miesiaca(okres))
             akcja.triggered.connect(lambda _=False, o=okres: self._wybierz(o))
-        punkt = self._miesiac.mapToGlobal(QPoint(0, self._miesiac.height()))
+        punkt = self._miesiac.mapToGlobal(self._miesiac.rect().bottomLeft())
         menu.popup(punkt)
         self._menu_roku = menu
 
@@ -214,12 +236,16 @@ class NaglowekProgramu(QWidget):
         self.okres_zmieniony.emit(okres)
 
 
-class PasStanu(QLabel):
-    """Pas pod nagłówkiem na wiek kopii i uwagi. Pusty tekst chowa pas.
+class PasStanu(QWidget):
+    """Pas pod nagłówkiem: wiek kopii, KSeF próbny, uwagi o stanie pracy.
 
-    `rodzaj`: „uwaga” (kolor ostrzeżenia) albo „blad”. Każdy inny rodzaj to
-    błąd wywołującego i rzuca wyjątek, a nie cichy domyślny kolor.
+    Pusty tekst chowa pas. `rodzaj`: „uwaga” (kolor ostrzeżenia) albo „blad”.
+    Każdy inny rodzaj to błąd wywołującego i rzuca wyjątek, a nie cichy
+    domyślny kolor. Przycisk „Odśwież kopię” pokazuje się tylko wtedy, gdy
+    okno pracuje na kopii z serwera (`pokaz_odswiez`).
     """
+
+    odswiez_zadano = Signal()
 
     _RODZAJE = ("uwaga", "blad")
 
@@ -228,20 +254,38 @@ class PasStanu(QLabel):
         self.setObjectName("pas_stanu")
         self.setFixedHeight(WYSOKOSC_PASA)
         self.setProperty("rola", "pas-stanu")
+
+        self._tekst = QLabel()
+        self._tekst.setObjectName("pas_stanu_tekst")
+        self._odswiez = QPushButton("Odśwież kopię")
+        self._odswiez.setObjectName("pas_stanu_odswiez")
+        self._odswiez.setFlat(True)
+        self._odswiez.setVisible(False)
+        self._odswiez.clicked.connect(self.odswiez_zadano)
+
+        uklad = QHBoxLayout(self)
+        uklad.setContentsMargins(styl.ODSTEP_L, 0, styl.ODSTEP_L, 0)
+        uklad.setSpacing(styl.ODSTEP_S)
+        uklad.addWidget(self._tekst)
+        uklad.addWidget(self._odswiez)
+        uklad.addStretch(1)
         self.setVisible(False)
 
     def ustaw(self, tekst: str, rodzaj: str) -> None:
         if rodzaj not in self._RODZAJE:
             raise ValueError(f"Nieznany rodzaj pasa stanu: {rodzaj!r} — dozwolone: {self._RODZAJE}")
         if not tekst:
-            self.clear()
+            self._tekst.clear()
             self.setVisible(False)
             return
         self.setProperty("rodzaj", rodzaj)
         self.style().unpolish(self)
         self.style().polish(self)
-        self.setText(tekst)
+        self._tekst.setText(tekst)
         self.setVisible(True)
+
+    def pokaz_odswiez(self, widoczny: bool) -> None:
+        self._odswiez.setVisible(widoczny)
 
 
 class PasekPowrotu(QWidget):
