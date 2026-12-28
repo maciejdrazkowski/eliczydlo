@@ -34,7 +34,7 @@ from eliczydlo.bledy import (
     KpirError,
     NieprawidloweDaneError,
 )
-from eliczydlo.core import config as core_config, db, dziennik
+from eliczydlo.core import config as core_config, db, dziennik, plik_wyniku
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
 from eliczydlo.podatki import profil as podatki_profil
@@ -1452,6 +1452,39 @@ def test_email_pdf_w_zalaczniku_i_wpisy_dziennika(cfg_mail):
     opis = podsumowanie.opis_wysylki(wynik)
     assert "Wysłano: Podsumowanie miesiąca lipiec 2026 (wstępne)" in opis
     assert "podsumowanie_email_wyslane" in opis
+
+
+def test_email_przy_zablokowanym_pliku_wysyla_list_i_zostawia_plik_do_ponowienia(cfg_mail, monkeypatch):
+    """PDF nie daje się zapisać na dysku (np. otwarty w innym programie), a jego bajty czekają w `plik_oczekujacy`.
+    List z tym PDF-em wychodzi mimo to, a wynik niesie uwagę o ponowieniu. Przed poprawką `PlikWynikuError`
+    wychodził przed wysyłką: atrapa dostała zero listów i wyjątek zamiast wyniku."""
+    cfg, conn = cfg_mail
+    _wpis(conn, okres=LIPCIE, przychod="1000.00")
+    atrapa = AtrapaSMTP()
+
+    def plik_zablokowany(sciezka, bajty, **_):
+        raise OSError("plik otwarty w innym programie")
+
+    monkeypatch.setattr(plik_wyniku, "zapisz_atomowo", plik_zablokowany)
+
+    wynik = podsumowanie.wyslij_email(
+        cfg,
+        conn,
+        LIPCIE,
+        odbiorcy=("wlasciciel@example.test",),
+        kontekst=kontekst_testowy("test wysyłki przy zablokowanym pliku"),
+        klient=atrapa,
+        dzisiaj=date(2026, 9, 1),
+    )
+
+    (list_,) = atrapa.wyslane
+    zalaczniki = [
+        czesc.get_filename() for czesc in list_.walk() if czesc.get_content_disposition() == "attachment"
+    ]
+    assert zalaczniki == ["2026-07-podsumowanie.pdf"]
+    assert "plik ponow" in wynik.uwaga
+    assert "plik ponow" in podsumowanie.opis_wysylki(wynik)
+    assert conn.execute("SELECT COUNT(*) FROM plik_oczekujacy").fetchone()[0] == 1
 
 
 class _SerwerNieodpowiada(AtrapaSMTP):
