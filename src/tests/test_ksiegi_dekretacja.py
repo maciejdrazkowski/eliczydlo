@@ -22,6 +22,7 @@ jednym zdaniu, dlaczego każda jest osobna:
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -31,6 +32,7 @@ import pytest
 
 from eliczydlo.bledy import KsiegiError
 from eliczydlo.core import db
+from eliczydlo.core import dziennik as core_dziennik
 from eliczydlo.ksiegi import dekretacja, model, plan_kont, rozrachunki, osoba
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi import osoba
@@ -489,3 +491,57 @@ def test_storno_ogolne_odmawia_przy_rozliczonym_rozrachunku(conn: sqlite3.Connec
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekretow_przed
     assert rozrachunki.rozrachunek(conn, wynik.rozrachunek_id).rozliczono == Decimal("400.00")
     assert rozrachunki.rozrachunek(conn, wynik.rozrachunek_id).pozostalo == Decimal("830.00")
+
+
+# =====================================================================
+# Konto analityczne obowiązuje od początku konta nadrzędnego
+# =====================================================================
+
+
+def test_faktura_wczesniejsza_niz_pierwsza_dla_kontrahenta_sie_dekretuje(conn: sqlite3.Connection):
+    """Konto analityczne `200.NIP` dostaje początek konta nadrzędnego (1.01.2027), a nie datę pierwszej faktury.
+    Ręcznie: faktura z 5.03.2027 zakłada konto, potem faktura tego samego NIP-u z 20.02.2027 (wcześniejsza)
+    musi się zadekretować. Oba dekrety powstają, a konto obowiązuje od 1.01.2027, czyli nie później niż 20.02.2027."""
+    pierwsza = _zadekretuj_sprzedaz(
+        conn, data_operacji=date(2027, 3, 5), data_zaksiegowania=date(2027, 3, 5), opis="FV 1/2027"
+    )
+    wczesniejsza = _zadekretuj_sprzedaz(
+        conn, data_operacji=date(2027, 2, 20), data_zaksiegowania=date(2027, 2, 20), opis="FV 2/2027"
+    )
+
+    assert pierwsza.dekret_id != wczesniejsza.dekret_id
+    assert ksiegi_dziennik.dekret(conn, wczesniejsza.dekret_id)["status"] == "zatwierdzony"
+    konto = plan_kont.konto(conn, _KONTO_ODBIORCY)
+    assert konto is not None
+    assert konto.obowiazuje_od == _START
+
+
+def test_konto_zalozone_pozniej_cofa_poczatek_przy_kolejnej_fakturze(conn: sqlite3.Connection):
+    """Konto założone przed tym programem albo z datą pierwszej faktury (5.03.2027) wraca do początku konta
+    nadrzędnego przy najbliższym zapewnieniu konta. Ręcznie: konto 200.NIP z 5.03.2027, faktura z 20.02.2027 ma
+    zostać zapisana, a w dzienniku zdarzeń zostaje wpis z datą przed (5.03.2027) i po (1.01.2027)."""
+    nadrzedne = plan_kont.konto(conn, "200")
+    assert nadrzedne is not None
+    plan_kont.dodaj_konto(
+        conn,
+        numer=_KONTO_ODBIORCY,
+        nazwa="Odbiorca sp. z o.o.",
+        rodzaj=nadrzedne.rodzaj,
+        typ_salda=nadrzedne.typ_salda,
+        obowiazuje_od=date(2027, 3, 5),
+    )
+
+    numer = rozrachunki.zapewnij_konto_rozrachunkowe(
+        conn, nip=_NIP_KONTRAHENTA, obowiazuje_od=date(2027, 2, 20), nazwa="Odbiorca sp. z o.o."
+    )
+
+    assert numer == _KONTO_ODBIORCY
+    konto = plan_kont.konto(conn, _KONTO_ODBIORCY)
+    assert konto is not None and konto.obowiazuje_od == _START
+    wpisy = core_dziennik.wpisy_encji(
+        conn, encja="konto", encja_id=conn.execute("SELECT id FROM konto WHERE numer = ?", (numer,)).fetchone()[0]
+    )
+    poczatek = [w for w in wpisy if w["operacja"] == "zmiana_poczatku_konta"]
+    assert len(poczatek) == 1
+    assert json.loads(poczatek[0]["dane_przed"])["obowiazuje_od"] == "2027-03-05"
+    assert json.loads(poczatek[0]["dane_po"])["obowiazuje_od"] == "2027-01-01"
