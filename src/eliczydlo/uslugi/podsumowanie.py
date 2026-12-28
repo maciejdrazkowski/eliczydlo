@@ -55,7 +55,7 @@ from eliczydlo.bledy import KpirError, NieprawidloweDaneError, nazwa_bledu
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent
-from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
+from eliczydlo.core.plik_wyniku import PlikWynikuError, zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir.stan import StanKsiegi, stan_ksiegi
 from eliczydlo.podatki import profil as podatki_profil
@@ -807,26 +807,31 @@ def wyslij_email(
     dane = dane_podsumowania(cfg, conn, okres, dzisiaj=dzisiaj)
     zawartosc = _buduj_pdf(dane)
     sciezka = sciezka_pdf(cfg, okres)
-    with operacja(conn, kontekst):
-        with transakcja(conn):
-            zapisz_wpis_z_plikiem(
-                conn,
-                operacja="podsumowanie_pdf_zapisane",
-                encja="podsumowanie",
-                sciezka=sciezka,
-                bajty=zawartosc,
-                dane_po={
-                    "okres": okres,
-                    "wstepne": dane.wstepne,
-                    "sciezka": str(sciezka),
-                    "sha256": hashlib.sha256(zawartosc).hexdigest(),
-                    "powod": "załącznik wysyłki e-mail",
-                },
-            )
+    uwaga = ""
+    try:
+        with operacja(conn, kontekst):
+            with transakcja(conn):
+                zapisz_wpis_z_plikiem(
+                    conn,
+                    operacja="podsumowanie_pdf_zapisane",
+                    encja="podsumowanie",
+                    sciezka=sciezka,
+                    bajty=zawartosc,
+                    dane_po={
+                        "okres": okres,
+                        "wstepne": dane.wstepne,
+                        "sciezka": str(sciezka),
+                        "sha256": hashlib.sha256(zawartosc).hexdigest(),
+                        "powod": "załącznik wysyłki e-mail",
+                    },
+                )
+    except PlikWynikuError as blad:
+        # Wpis i bajty PDF-u są w bazie, więc list z tym samym załącznikiem wychodzi, a plik czeka na ponowienie.
+        uwaga = str(blad)
     tresc_listu = dane.tekst
     if tresc:
         tresc_listu = tresc.rstrip() + "\n\n" + tresc_listu
-    return uslugi_mail.wyslij_wiadomosc(
+    wynik = uslugi_mail.wyslij_wiadomosc(
         cfg,
         conn,
         temat=_temat(dane),
@@ -839,6 +844,7 @@ def wyslij_email(
         rodzaj_wpisu="podsumowanie_email_wyslane",
         klient=klient,
     )
+    return replace(wynik, uwaga=uwaga)
 
 
 def opis_wysylki(wynik: uslugi_mail.WynikWysylkiWiadomosci) -> str:
@@ -849,4 +855,6 @@ def opis_wysylki(wynik: uslugi_mail.WynikWysylkiWiadomosci) -> str:
         f"Załącznik: {wynik.zalaczniki[0]}",
         "Dowód: wpis podsumowanie_email_wyslane w dziennik_zdarzen.",
     ]
+    if wynik.uwaga:
+        linie.append(f"Uwaga: {wynik.uwaga}")
     return "\n".join(linie)

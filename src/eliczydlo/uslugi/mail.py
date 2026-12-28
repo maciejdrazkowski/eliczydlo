@@ -553,6 +553,8 @@ class WynikWysylkiWiadomosci:
     temat: str
     odbiorcy: tuple[str, ...]
     zalaczniki: tuple[str, ...]
+    #: Zdanie dla właściciela, gdy list wyszedł, a plik załącznika na dysku nie powstał (np. `plik ponow`).
+    uwaga: str = ""
 
 
 def _wiadomosc_z_zalacznikiem(
