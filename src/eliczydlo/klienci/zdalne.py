@@ -410,6 +410,8 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "rozdziel_zaplate_zakupu",
     "cofnij_rozdzial_zakupu",
     "cofnij_brak_dopasowania",
+    "zapisz_rozstrzygniecie_mpp",
+    "cofnij_rozstrzygniecie_mpp",
     "cofnij_pominiecie_faktury_zakupu",
     "cofnij_zwiazek_zakupu",
     "dezaktywuj_rachunek",

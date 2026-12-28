@@ -11815,6 +11815,62 @@ def _polecenie_bank_cofnij_brak(args: argparse.Namespace) -> int:
     return 0
 
 
+_RODZAJE_MPP_CLI = ("koszt_skorygowany", "dostawca_rozliczyl_vat")
+
+
+def _polecenie_bank_mpp_rozstrzygnij(args: argparse.Namespace) -> int:
+    """`bank mpp-rozstrzygnij` — zapisuje rozstrzygnięcie zapłaty poza MPP (koszt skorygowany albo dostawca rozliczył
+    VAT), tak jak okno i strona. Odmowa to BŁĄD."""
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        polecenia.zapisz_rozstrzygniecie_mpp(
+            conn,
+            args.pozycja,
+            args.faktura,
+            rodzaj=args.rodzaj,
+            data=args.data,
+            kontekst=_kontekst(
+                cfg,
+                f"bank mpp-rozstrzygnij --pozycja {args.pozycja} --faktura {args.faktura} --rodzaj {args.rodzaj}",
+            ),
+        )
+    except (BankError, KpirError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(f"Zapłata {args.pozycja} za fakturę {args.faktura}: zapisano rozstrzygnięcie „{args.rodzaj}”.")
+    conn.close()
+    return 0
+
+
+def _polecenie_bank_mpp_cofnij(args: argparse.Namespace) -> int:
+    """`bank mpp-cofnij` — cofa rozstrzygnięcie zapłaty poza MPP; karta wraca. Odmowa (brak takiego rozstrzygnięcia) to BŁĄD."""
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        polecenia.cofnij_rozstrzygniecie_mpp(
+            conn,
+            args.pozycja,
+            args.faktura,
+            rodzaj=args.rodzaj,
+            kontekst=_kontekst(
+                cfg, f"bank mpp-cofnij --pozycja {args.pozycja} --faktura {args.faktura} --rodzaj {args.rodzaj}"
+            ),
+        )
+    except (BankError, KpirError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(f"Zapłata {args.pozycja} za fakturę {args.faktura}: cofnięto rozstrzygnięcie „{args.rodzaj}”.")
+    conn.close()
+    return 0
+
+
 def _przydzial_z_napisu(napis: str) -> tuple[int, str]:
     """`ID:KWOTA` z `bank rozdziel --faktura`: id faktury sprzedaży i kwota z wpłaty, jako tekst."""
     from eliczydlo.bledy import BankError
@@ -25771,6 +25827,20 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     bank_cofnij_brak_parser.add_argument("--pozycja", type=int, required=True, metavar="ID", help="id pozycji wyciągu")
 
+    for nazwa_mpp, pomoc_mpp in (
+        ("mpp-rozstrzygnij", "zapisz rozstrzygnięcie zapłaty poza MPP (koszt skorygowany albo dostawca rozliczył VAT)"),
+        ("mpp-cofnij", "cofnij rozstrzygnięcie zapłaty poza MPP: karta wraca"),
+    ):
+        bank_mpp_parser = bank_sub.add_parser(nazwa_mpp, help=pomoc_mpp)
+        bank_mpp_parser.add_argument("--pozycja", type=int, required=True, metavar="ID", help="id zapłaty z wyciągu")
+        bank_mpp_parser.add_argument("--faktura", type=int, required=True, metavar="ID", help="id faktury zakupu")
+        bank_mpp_parser.add_argument("--rodzaj", required=True, choices=_RODZAJE_MPP_CLI)
+        if nazwa_mpp == "mpp-rozstrzygnij":
+            bank_mpp_parser.add_argument(
+                "--data", required=True, type=date.fromisoformat, metavar="RRRR-MM-DD",
+                help="dzień, który potwierdza rozstrzygnięcie (program go nie wyznacza)",
+            )
+
     bank_sub.add_parser("eksportuj", help="zregeneruj dane/eksport/wyciagi-{rok}.csv")
 
     bank_rozrachunki_parser = bank_sub.add_parser(
@@ -30147,6 +30217,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_bank_rozstrzygnij(args)
         if args.bank_polecenie == "cofnij-brak":
             return _polecenie_bank_cofnij_brak(args)
+        if args.bank_polecenie == "mpp-rozstrzygnij":
+            return _polecenie_bank_mpp_rozstrzygnij(args)
+        if args.bank_polecenie == "mpp-cofnij":
+            return _polecenie_bank_mpp_cofnij(args)
         if args.bank_polecenie == "rozdziel":
             return _polecenie_bank_rozdziel(args)
         if args.bank_polecenie == "cofnij-przypisanie":

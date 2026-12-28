@@ -671,6 +671,33 @@ def cofnij_rozdzial_zakupu(
         return WynikRozstrzygniecia(eksport=eksport, uwagi="", ostrzezenia=[*_dopisz(ostrzezenie)])
 
 
+def zapisz_rozstrzygniecie_mpp(
+    conn: sqlite3.Connection,
+    pozycja_id: int,
+    faktura_id: int,
+    *,
+    rodzaj: str,
+    data: date,
+    kontekst: Kontekst,
+) -> None:
+    """Rozstrzygnięcie zapłaty poza MPP (`bank mpp-rozstrzygnij`, okno i strona): ta sama funkcja. Zasady i odmowy:
+    `bank.dopasowanie.zapisz_rozstrzygniecie_mpp`."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    with operacja(conn, kontekst):
+        bank_dopasowanie.zapisz_rozstrzygniecie_mpp(conn, pozycja_id, faktura_id, rodzaj=rodzaj, data=data)
+
+
+def cofnij_rozstrzygniecie_mpp(
+    conn: sqlite3.Connection, pozycja_id: int, faktura_id: int, *, rodzaj: str, kontekst: Kontekst
+) -> None:
+    """Cofa rozstrzygnięcie zapłaty poza MPP (`bank mpp-cofnij`, okno i strona). Odmawia, gdy go nie ma."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    with operacja(conn, kontekst):
+        bank_dopasowanie.usun_rozstrzygniecie_mpp(conn, pozycja_id, faktura_id, rodzaj=rodzaj)
+
+
 def oznacz_bez_dopasowania(conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst) -> None:
     """Rozstrzyga JEDNĄ niepewną pozycję jako „żaden kandydat nie
     pasuje" — druga z dwóch czynności rozstrzygnięcia (
