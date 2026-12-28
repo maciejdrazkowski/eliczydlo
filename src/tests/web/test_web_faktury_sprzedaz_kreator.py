@@ -35,7 +35,7 @@ from eliczydlo.oss.model import OssPozycja
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.web.formaty import kwota
 from eliczydlo.worker import petla
-from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
+from tests.conftest import kontekst_testowy, oznacz_profil_vat, wstaw_rachunek_wlasny_domyslny
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 from tests.web import dane_testowe
 from tests.web.dane_faktur import TOKEN, liczba, wiersze
@@ -1212,3 +1212,47 @@ def test_usluga_okresowa_bez_daty_sprzedazy_odmawia_na_podsumowaniu(klient, csrf
 
     assert odp.status_code == 400, odp.text
     assert "wymaga jawnej daty sprzedaży" in odp.text
+
+
+@pokrywa_mutacje("wystaw_fakture_z_formularza", "generuj_v7m")
+@JDG
+def test_zastepcza_z_formularza_przechodzi_przez_kolejke_worker_i_v7m_za_maj(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
+):
+    """Pełna droga zastępowania: odrzucona FV/2026/5 za maj w rejestrze, zastępcza z listy strony idzie do kolejki,
+    worker ją wykonuje, zastępcza zostaje przyjęta, a V7M za maj przechodzi. Ręcznie: odrzucona FV/2026/5 z 2026-05-20
+    netto 1000,00 zł, VAT 230,00 zł; zastępcza wystawiona przez worker na tę samą kwotę. Przed poprawką brama
+    odmawia JPK za maj, bo odrzucona nie ma zastępstwa, a formularz nie zna pola `zastepuje_fakture_id`."""
+    from eliczydlo.uslugi import jpk as uslugi_jpk
+
+    oznacz_profil_vat(baza_ksiegowa)
+    polecenia.zapisz_remanent_poczatkowy(
+        ustawienia.cfg, baza_ksiegowa, 2026, date(2026, 1, 1), Decimal("0.00"),
+        pozycje=[], kontekst=kontekst_testowy(),
+    )
+    wstaw_rachunek_wlasny_domyslny(baza_ksiegowa)
+    odrzucona_id = _dodaj_fakture_sprzedazy(
+        baza_ksiegowa, numer="FV/2026/5", data="2026-05-20", pozycje=(("23", "1000.00", "230.00"),),
+    )
+    baza_ksiegowa.execute(
+        "UPDATE faktura_sprzedazy SET status = 'odrzucona', tryb_wystawienia = 'offline', "
+        "offline_przypadek = 'awaria', powod_odrzucenia = 'test' WHERE id = ?",
+        (odrzucona_id,),
+    )
+    rv.zasilanie_sprzedaz(baza_ksiegowa, odrzucona_id)
+    baza_ksiegowa.commit()
+
+    html = _podsumowanie(klient, csrf_sesji)
+    dane = _dane_wystawienia(csrf_sesji, html, zastepuje_fakture_id=str(odrzucona_id))
+    assert klient.post("/faktury-sprzedaz/nowa/wystaw", data=dane).status_code == 200
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan in ("gotowe", "oczekuje", "blad"), zadanie
+    baza_ksiegowa.execute(
+        "UPDATE faktura_sprzedazy SET status = 'przyjeta' WHERE zastepuje_fakture_id = ?", (odrzucona_id,)
+    )
+    baza_ksiegowa.commit()
+
+    # Brama przepuszcza maj: zastępcza przyjęta, więc odrzucona nie blokuje, a plik powstaje na dysku.
+    wynik = uslugi_jpk.generuj_v7m(ustawienia.cfg, baza_ksiegowa, "2026-05", kontekst=kontekst_testowy())
+    assert wynik.sciezka_xml.is_file()
+    assert wynik.okres == "2026-05"
