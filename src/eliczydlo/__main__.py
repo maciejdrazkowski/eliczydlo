@@ -21293,7 +21293,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         metavar="KWOTA",
         help=(
             "umorzenie składnika na dzień przejęcia do ksiąg, od 0 do wartości początkowej; wymagane, gdy składnik "
-            "przyjęto przed pierwszym okresem obrotowym, także 0, gdy odpisów nie było; bez podania zostaje zapisane"
+            "wypada przed pierwszym miesiącem ksiąg, także 0, gdy odpisów nie było; bez podania zostaje zapisane"
         ),
     )
     ksiegi_amortyzacja_stawka.add_argument(

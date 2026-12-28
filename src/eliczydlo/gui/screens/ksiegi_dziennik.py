@@ -148,7 +148,7 @@ _POLA_STAWKA = (
     Pole(
         "umorzenie_poczatkowe_tekst",
         "Umorzenie sprzed ksiąg",
-        "wymagane, gdy składnik przyjęto przed pierwszym okresem; 0, gdy odpisów nie było",
+        "wymagane, gdy pierwsza rata wypada przed pierwszym miesiącem ksiąg; 0, gdy odpisów nie było",
         opcjonalne=True,
     ),
 )
