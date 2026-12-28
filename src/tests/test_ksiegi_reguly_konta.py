@@ -125,6 +125,21 @@ def test_historia_jednego_dostawcy(spolka):  # noqa: F811
     assert historia.liczba == 2
 
 
+def test_historia_nie_podaje_zrodla_przy_prawie_pelnym(spolka):  # noqa: F811
+    # Wiersz z pełnym prawem i źródłem art. 90 (proporcja 100 %) nie niesie źródła do propozycji reguły: `zapisz_regule`
+    # odrzuca źródło przy prawie innym niż częściowe, więc propozycja z historii też go nie może mieć. Przed poprawką
+    # historia przenosiła `art90` i reguły nie dało się zapisać.
+    cfg, conn = spolka
+    faktura = _faktura(conn, "FZ-ART90/1", "1000.00")
+    _zakup(cfg, conn, faktura)
+    conn.execute("UPDATE rejestr_vat_zakup SET podstawa_czesciowego = 'art90' WHERE faktura_zakupu_id = ?", (faktura,))
+    conn.commit()
+
+    historia = reguly_konta.historia_sprzedawcow(conn)[_NIP_DOSTAWCY]
+
+    assert historia.decyzje == frozenset({("402", "pelne", None, None)})
+
+
 def test_storno_wypada_z_historii(spolka):  # noqa: F811
     cfg, conn = spolka
     _zakup(cfg, conn, _faktura(conn, "FZ-STO/1", "1000.00"))
