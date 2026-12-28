@@ -154,6 +154,9 @@ class RozliczenieRoczneSkladki:
     #: Składki społeczne właściciela zapłacone w roku dochodu (kasowo), odjęte od
     #: dochodu przed `roczna_podstawa` (art. 81 ust. 2 ustawy o świadczeniach).
     skladki_spoleczne_odliczone: Decimal
+    #: Miesiące roku dochodu, za które składka społeczna nie jest zapłacona w całości. Odlicza się tylko
+    #: wpłacone kwoty; zeznanie PIT za ten rok za zaległość odmawia, a wydruk i DRA ją pokazują.
+    skladki_niezaplacone: tuple[str, ...]
     #: Przychód ze zbycia składników majątku za rok dochodu — art. 14
     #: ust. 2 pkt 1 i 19 ustawy o PIT. Wyłączony z `roczna_podstawa`,
     #: chyba że `zbycie_wliczone`.
@@ -742,12 +745,19 @@ def wylicz(
     # (art. 81 ust. 2 ustawy o świadczeniach opieki zdrowotnej), kasowo.
     # Ten sam koniec roku co w PIT (remanent końcowy, `waliduj_kompletnosc_roku` wyżej już go wymaga).
     # Bez `miesiac_koncowy` zakres sięgał grudnia i odmawiał za miesiące po zakończeniu działalności.
-    skladki_spoleczne_odliczone = skladki_spoleczne.odliczenie_zaplacone_w_roku(
-        conn,
+    miesiace_roku = skladki_spoleczne.miesiace_zakresu_roku(
         rok=rok_dochodu,
         miesiac_startowy=zamkniecie_roku.miesiac_startowy_roku(conn, rok_dochodu),
         miesiac_koncowy=zamkniecie_roku.miesiac_koncowy_roku(conn, rok_dochodu),
-        data_zakonczenia=data_zakonczenia,
+    )
+    skladki_niezaplacone = tuple(
+        miesiac
+        for miesiac, _naleznosc, _zaplacone in skladki_spoleczne.niezaplacone_miesiace(
+            conn, rok=rok_dochodu, miesiace=miesiace_roku, data_zakonczenia=data_zakonczenia
+        )
+    )
+    skladki_spoleczne_odliczone = skladki_spoleczne.odliczenie_z_wplat_w_roku(
+        conn, rok=rok_dochodu, data_zakonczenia=data_zakonczenia
     )
     roczna_podstawa = roczna_podstawa - skladki_spoleczne_odliczone
     roczna_podstawa = max(roczna_podstawa, Decimal("0"))
@@ -806,6 +816,7 @@ def wylicz(
         rok_dochodu=rok_dochodu,
         roczna_podstawa=roczna_podstawa,
         skladki_spoleczne_odliczone=skladki_spoleczne_odliczone,
+        skladki_niezaplacone=skladki_niezaplacone,
         przychod_zbycia_majatku=przychod_zbycia,
         koszt_zbycia_majatku=koszt_zbycia,
         zbycie_wliczone=wlicz_zbycie_majatku,
@@ -878,6 +889,15 @@ def formatuj_wydruk(r: RozliczenieRoczneSkladki) -> str:
             "i pochłania ewentualny zwrot nadpłaty (art. 81 ust. 2q).\n"
         )
     )
+    sekcja_niezaplaconych = (
+        ""
+        if not r.skladki_niezaplacone
+        else (
+            f"\nSkładka społeczna nie jest zapłacona w całości za: {', '.join(r.skladki_niezaplacone)}. "
+            "Odliczono tylko wpłacone kwoty. Zeznanie PIT za ten rok odmawia, dopóki składka nie jest zapłacona "
+            "w całości (art. 26 ust. 1 pkt 2 lit. a ustawy o PIT).\n"
+        )
+    )
     if r.przychod_zbycia_majatku == 0 and r.koszt_zbycia_majatku == 0:
         sekcja_zbycia = ""
     elif r.zbycie_wliczone:
@@ -948,7 +968,7 @@ w ZUS DRA (blok XII) albo w ZUS RCA (blok III.F, JDG z pracownikami, za kwiecie�
 | | | **razem** | **{r.suma_skladek_naleznych} zł** |
 
 {akapit_styczen} Zapłacono według ewidencji wpłat: {r.suma_skladek_zaplaconych} zł.
-{sekcja_zaleglosci}
+{sekcja_zaleglosci}{sekcja_niezaplaconych}
 ## Składka roczna ({podstawa_stawki})
 
 | Pozycja | Kwota |

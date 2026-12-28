@@ -1668,7 +1668,7 @@ def _zdanie_o_rocznym_na_ryczalcie(okres: str) -> str:
 
 def _roczne_rozliczenie_wlasciciela(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date
-) -> kedu.RocznaSkladkaWlasciciela | None:
+) -> tuple[kedu.RocznaSkladkaWlasciciela | None, tuple[str, ...]]:
     """Roczne rozliczenie składki zdrowotnej właściciela za rok składkowy zaczoęty w roku poprzedzającym
     kwiecień. Wykazuje je DRA właściciela w bloku XII (poradnik ZUS DRA: „w ZUS DRA (blok XII), jeżeli prowadzisz
     działalność gospodarczą jednoosobowo”) albo RCA III.F płatnika z osobami („w ZUS RCA (blok III.F), jeżeli
@@ -1678,11 +1678,11 @@ def _roczne_rozliczenie_wlasciciela(
     nie na kodzie miesiąca DRA, bo ten przy zbiegu ze wspólnikiem to 05 43. Bez działalności w roku, którego
     dotyczy rozliczenie, nie ma czego rozliczać: zwraca `None`, a DRA idzie bez bloku XII."""
     if _brak_rocznego_rozliczenia(cfg, conn, int(okres[:4]) - 1):
-        return None
+        return None, ()
     # Działalność dopiero od następnego roku (start 1.01 albo w połowie stycznia): za rok kalendarzowy, którego
     # dotyczy rozliczenie roczne, nie było działalności ani dnia, przy każdej formie, więc DRA idzie bez bloku XII.
     if cfg.data_rozpoczecia > date(int(okres[:4]) - 1, 12, 31):
-        return None
+        return None, ()
     formy = _formy_roku_skladkowego(cfg, conn, int(okres[:4]) - 1)
     # Sam styczeń na ryczałcie (zmiana formy od nowego roku) nie czyni roku ryczałtowym: ma niżej własną odmowę.
     styczen = f"{okres[:4]}-01"
@@ -1707,7 +1707,7 @@ def _roczne_rozliczenie_wlasciciela(
             "Plik nie powstał.",
             kod="zus.dra_roczne_zmiana_na_ryczalt",
         )
-    return kedu.RocznaSkladkaWlasciciela(
+    roczna = kedu.RocznaSkladkaWlasciciela(
         rok=rozliczenie.rok_skladkowy,
         dochod=rozliczenie.roczna_podstawa,
         # Poradnik ZUS DRA (rozdział o rocznej podstawie): podstawa ustalona z dochodu nie może być
@@ -1718,6 +1718,7 @@ def _roczne_rozliczenie_wlasciciela(
         zbycie_wliczone=rozliczenie.zbycie_wliczone,
         forma=rozliczenie.forma_roku,
     )
+    return roczna, rozliczenie.skladki_niezaplacone
 
 
 _KODY_ROCZNEJ_NA_RYCZALCIE = ("zus.dra_roczne_ryczalt", "zus.dra_roczne_zmiana_na_ryczalt")
@@ -1730,11 +1731,23 @@ def _roczna_dla_dra(
     każdą odmową rocznego. Kwota zostaje miesięczna przy odmowie rocznego na ryczałcie: należność nie staje, a zdanie mówi,
     że dopłaty rocznej w niej nie ma. Pozostałe odmowy idą wyjątkiem w obu trybach."""
     try:
-        return _roczne_rozliczenie_wlasciciela(cfg, conn, okres, dzis), ""
+        roczna, niezaplacone = _roczne_rozliczenie_wlasciciela(cfg, conn, okres, dzis)
     except NieprawidloweDaneError as blad:
         if do_pliku or blad.kod not in _KODY_ROCZNEJ_NA_RYCZALCIE:
             raise
         return None, _uwaga_bez_rocznego(blad.kod, okres)
+    return roczna, _uwaga_niezaplaconych(niezaplacone)
+
+
+def _uwaga_niezaplaconych(miesiace: tuple[str, ...]) -> str:
+    """Zdanie przy kwocie DRA za kwiecień, gdy składka społeczna właściciela za rok dochodu nie jest zapłacona w całości."""
+    if not miesiace:
+        return ""
+    return (
+        f"Składka społeczna właściciela nie jest zapłacona w całości za: {', '.join(miesiace)}. "
+        "Roczne rozliczenie odlicza tylko wpłacone kwoty. CO ZROBIĆ: dopisz brakującą wpłatę poleceniem "
+        "`podatki wplata dodaj` i przelicz DRA za kwiecień."
+    )
 
 
 def _uwaga_bez_rocznego(kod: str, okres: str) -> str:

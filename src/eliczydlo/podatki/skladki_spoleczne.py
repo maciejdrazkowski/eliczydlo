@@ -1225,21 +1225,40 @@ def sprawdz_zaplacone_za_miesiace(
     Program nie odlicza składki, której nie ma w rejestrze. Brakującą wpłatę dopisuje się
     poleceniem `podatki wplata dodaj`.
     """
+    niezaplacone = niezaplacone_miesiace(conn, rok=rok, miesiace=miesiace, data_zakonczenia=data_zakonczenia)
+    if niezaplacone:
+        rodzaj = wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA
+        miesiac, naleznosc, zaplacone = niezaplacone[0]
+        raise PodatkiError(
+            f"Składka społeczna właściciela za {miesiac} jest należna w kwocie "
+            f"{naleznosc} zł, a zapisane wpłaty za ten okres to {zaplacone} zł. "
+            "Składki nie odlicza się bez pełnej wpłaty, więc zeznanie roku "
+            "nie zostanie policzone. CO ZROBIĆ: dopisz brakującą wpłatę poleceniem "
+            f"`podatki wplata dodaj --rodzaj {rodzaj} --okres {miesiac} --data RRRR-MM-DD "
+            "--kwota KWOTA`.",
+            kod=KOD_SKLADKA_NIEOPLACONA,
+        )
+
+
+def niezaplacone_miesiace(
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    miesiace: Iterable[str],
+    data_zakonczenia: date | None = None,
+) -> tuple[tuple[str, Decimal, Decimal], ...]:
+    """Miesiące z `miesiace` roku `rok`, za które składka należna nie jest zapłacona w całości: (miesiąc, należna,
+    zapłacona). Nie odmawia. Zeznanie (`sprawdz_zaplacone_za_miesiace`) odmawia na pierwszym z nich, a roczne rozliczenie
+    składki tylko je pokazuje."""
     rodzaj = wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA
     zaplacone_za_okres = wplaty.sumy_po_okresach(conn, rodzaj=rodzaj, rok=rok)
+    wynik: list[tuple[str, Decimal, Decimal]] = []
     for miesiac in miesiace:
         naleznosc = odliczenie_miesiaca(conn, miesiac, data_zakonczenia=data_zakonczenia).odliczenie_pit
         zaplacone = zaplacone_za_okres.get(miesiac, Decimal("0"))
         if naleznosc > 0 and zaplacone < naleznosc:
-            raise PodatkiError(
-                f"Składka społeczna właściciela za {miesiac} jest należna w kwocie "
-                f"{naleznosc} zł, a zapisane wpłaty za ten okres to {zaplacone} zł. "
-                "Składki nie odlicza się bez pełnej wpłaty, więc zeznanie roku "
-                "nie zostanie policzone. CO ZROBIĆ: dopisz brakującą wpłatę poleceniem "
-                f"`podatki wplata dodaj --rodzaj {rodzaj} --okres {miesiac} --data RRRR-MM-DD "
-                "--kwota KWOTA`.",
-                kod=KOD_SKLADKA_NIEOPLACONA,
-            )
+            wynik.append((miesiac, naleznosc, zaplacone))
+    return tuple(wynik)
 
 
 def _odliczenie_za_okresy(
@@ -1288,19 +1307,32 @@ def odliczenie_zaplacone_w_roku(
     Wpłata za miesiąc do zakończenia, dokonana już po zakończeniu w tym samym roku, nadal wchodzi do
     odliczenia (liczy się dzień wpłaty).
     """
-    rodzaj = wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA
-    koniec = miesiac_koncowy or f"{rok:04d}-12"
     sprawdz_zaplacone_za_miesiace(
         conn,
         rok=rok,
-        miesiace=[
-            miesiac
-            for miesiac in (f"{rok:04d}-{m:02d}" for m in range(1, 13))
-            if miesiac_startowy <= miesiac <= koniec
-        ],
+        miesiace=miesiace_zakresu_roku(rok=rok, miesiac_startowy=miesiac_startowy, miesiac_koncowy=miesiac_koncowy),
         data_zakonczenia=data_zakonczenia,
     )
+    return odliczenie_z_wplat_w_roku(conn, rok=rok, data_zakonczenia=data_zakonczenia, pamiec=pamiec)
 
+
+def miesiace_zakresu_roku(*, rok: int, miesiac_startowy: str, miesiac_koncowy: str | None = None) -> tuple[str, ...]:
+    """Miesiące roku `rok` od `miesiac_startowy` do `miesiac_koncowy` włącznie; bez końca sięgają grudnia."""
+    koniec = miesiac_koncowy or f"{rok:04d}-12"
+    return tuple(m for m in (f"{rok:04d}-{n:02d}" for n in range(1, 13)) if miesiac_startowy <= m <= koniec)
+
+
+def odliczenie_z_wplat_w_roku(
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    data_zakonczenia: date | None = None,
+    pamiec: PamiecMiesiecy | None = None,
+) -> Decimal:
+    """Odliczenie kasowe z wpłat składek roku `rok` bez bramki zapłaty: za każdy okres najwyżej należna składka,
+    pomniejszona o to, co odliczyły lata wcześniejsze. Nie odmawia za zaległość. Bramkę PIT stawia
+    `odliczenie_zaplacone_w_roku`, a roczne rozliczenie składki zaległość tylko pokazuje (`niezaplacone_miesiace`)."""
+    rodzaj = wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA
     wplacone_w_roku = wplaty.sumy_za_okresy_wplaconych_w_roku(conn, rodzaj=rodzaj, rok=rok)
     return _odliczenie_za_okresy(
         conn, rok=rok, zaplacone_za_okres=wplacone_w_roku, data_zakonczenia=data_zakonczenia, pamiec=pamiec
