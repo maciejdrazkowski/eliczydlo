@@ -1292,8 +1292,10 @@ def _dane_korekty_wsto(*, netto_przed: str, netto_po: str, data: date) -> DaneFa
     pozycja = _pozycja("23", oss=OssPozycja("wsto"))
     po = replace(pozycja, cena_netto=Decimal(netto_po))
     przed = replace(pozycja, cena_netto=Decimal(netto_przed), stan_przed=True)
+    # Wiersz „przed” wolno tylko w fakturze korygującej, więc korekta idzie do konstrukcji razem z pozycjami.
     return replace(
-        _dane(pozycje=(po, przed), nabywca_kod="DE", data=data),
+        _dane(pozycje=(po,), nabywca_kod="DE", data=data),
+        pozycje=(po, przed),
         korekta=DaneKorekty(
             przyczyna="Obniżenie ceny", typ=1, data_wystawienia_korygowanej=date(2027, 2, 10),
             numer_korygowanej="FV/2027/1", nr_ksef_korygowanej="KSEF-2027-1",
