@@ -683,4 +683,4 @@ def test_zastepowana_z_innej_serii_odmawia_przed_kolejka(cfg, conn):
             zastepuje_fakture_id=zastepowana,
         )
     assert blad.value.kod == "faktury.zastepcza_innej_serii"
-    assert _liczba(conn, "SELECT count(*) FROM faktura_sprzedazy WHERE seria = 'ZAL'") == 0
+    assert conn.execute("SELECT count(*) FROM faktura_sprzedazy WHERE seria = 'ZAL'").fetchone()[0] == 0
