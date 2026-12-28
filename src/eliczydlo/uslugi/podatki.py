@@ -3623,7 +3623,11 @@ def popraw_okres_wspolnika(
         raise _odmowa_bez_korekty_wspolnika(do_korekty)
     with operacja(conn, kontekst), transakcja(conn):
         id_okresu = podatki_wspolnik.popraw_okres(
-            conn, okres_id=okres_id, obowiazuje_od=obowiazuje_od, obowiazuje_do=obowiazuje_do
+            conn,
+            okres_id=okres_id,
+            obowiazuje_od=obowiazuje_od,
+            obowiazuje_do=obowiazuje_do,
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
         )
         dziennik.zapisz(
             conn,
@@ -3659,7 +3663,7 @@ def usun_okres_wspolnika(
     if do_korekty and not potwierdzam_korekte_dra:
         raise _odmowa_bez_korekty_wspolnika(do_korekty)
     with operacja(conn, kontekst), transakcja(conn):
-        id_okresu = podatki_wspolnik.usun_okres(conn, okres_id=okres_id)
+        id_okresu = podatki_wspolnik.usun_okres(conn, okres_id=okres_id, potwierdzam_korekte_dra=potwierdzam_korekte_dra)
         dziennik.zapisz(
             conn,
             operacja="okres_wspolnika_usuniety",
