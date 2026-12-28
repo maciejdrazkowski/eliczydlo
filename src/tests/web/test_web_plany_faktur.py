@@ -1084,3 +1084,13 @@ def test_zmiana_znacznikow_szablonu_na_stronie_wymienia_plany_czekajace(klient, 
     assert "Plany czekające z tego szablonu dostały te odpowiedzi: nr 1." in tekst_widoczny(odp.text)
     pola_planu = json.loads(baza_ksiegowa.execute("SELECT pola FROM plan_faktury WHERE id = 1").fetchone()[0])
     assert pola_planu["jst_nip"] == "1234563218"
+
+
+def test_wznowienie_planu_pokazuje_opis_z_wyniku_bez_surowego_json():
+    """Zadanie `faktura_wznow_planu` niesie `WynikWznowienia.opis` (zdanie dla właściciela). Podsumowanie
+    podaje to zdanie dosłownie, a nie pustą listę, która zostawiała tylko zwinięty JSON.
+    Oczekiwane ręcznie: opis z wyniku, bez przeróbek."""
+    from eliczydlo.web.podsumowania_zadan import podsumuj
+
+    wynik = {"wynik": {"plan_id": 3, "stan": "wystawiana", "opis": "CO ZROBIĆ: ponów wysyłkę, potem wznów."}}
+    assert podsumuj("faktura_wznow_planu", wynik) == ["CO ZROBIĆ: ponów wysyłkę, potem wznów."]
