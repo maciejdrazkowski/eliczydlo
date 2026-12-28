@@ -39,6 +39,7 @@ from eliczydlo.rejestr_vat import import_uslug
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import korekty_vat
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 from eliczydlo.uslugi import zakupy_zagraniczne
 from eliczydlo.uslugi import zlozenia
 from tests.conftest import NIP_TESTOWY, REPO_ROOT, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
@@ -1575,3 +1576,53 @@ def test_brak_remanentu_po_zapisie_faktury_cofa_koszt_i_rejestry(cfg, conn, monk
     assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ <> 'remanent_poczatkowy'").fetchone()[0] == 0
     for tabela in ("rejestr_vat_import_uslug", "rejestr_vat_zakup"):
         assert conn.execute(f"SELECT COUNT(*) FROM {tabela}").fetchone()[0] == 0, tabela
+
+
+def test_wycofanie_importu_uslug_i_ponowny_wpis_pod_tym_samym_numerem(cfg, conn):
+    """Import usług netto 1000,00 zł z pomyłką (DE-BRAK-1, 08.09.2026), wycofanie tego samego dnia, ponowny wpis
+    tego samego numeru z netto 100,00 zł. Ręcznie: VAT 23 % od 100,00 zł = 23,00 zł; KPiR wrzesień:
+    1000,00 zł koszt, minus 1000,00 zł storno, plus 100,00 zł nowy koszt = 100,00 zł.
+    JPK za wrzesień ma K_27/K_28 tylko z nowego wpisu, a stary wiersz rejestru ma znacznik wycofania."""
+    oznacz_profil_vat(conn, status_vat="czynny")
+    pierwszy = _import_niemiec(cfg, conn, kwota_netto="1000.00")
+    uslugi_rejestr_vat.wycofaj_zakup_poza_ksef(
+        cfg,
+        conn,
+        kontekst=_kontekst(),
+        faktura_zakupu_id=pierwszy.faktura_zakupu_id,
+        data_storna="2026-09-08",
+        powod="Pomyłka w kwocie netto",
+    )
+    _import_niemiec(cfg, conn, kwota_netto="100.00")
+
+    assert conn.execute(
+        "SELECT k_27, k_28, anulowany_powod IS NOT NULL FROM rejestr_vat_import_uslug ORDER BY id"
+    ).fetchall() == [("1000.00", "230.00", 1), ("100.00", "23.00", 0)]
+    wynik = _jpk(conn, cfg, "2026-09")
+    assert [(w["K_27"], w["K_28"]) for w in _wiersze_xml(wynik.xml_bytes, "SprzedazWiersz")
+            if w["DowodSprzedazy"] == "DE-BRAK-1"] == [("100.00", "23.00")]
+    assert _koszty_kpir(conn, "2026-09") == Decimal("100.00")
+
+
+def test_wycofanie_importu_bez_daty_obowiazku_bierze_miesiac_z_wiersza_rejestru(cfg, conn):
+    """Import usług netto 10 000,00 zł z 08.09.2026 bez daty obowiązku w fakturze (pusta po zapisie). Wycofanie
+    przechodzi, a miesiąc i rok VAT biorą się z okresu wiersza `rejestr_vat_import_uslug`: 2026-09."""
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _import_niemiec(cfg, conn, numer_faktury="DE-BRAK-2")
+    conn.execute("UPDATE faktura_zakupu SET data_obowiazku = NULL WHERE id = ?", (wynik.faktura_zakupu_id,))
+
+    komunikat = uslugi_rejestr_vat.wycofaj_zakup_poza_ksef(
+        cfg,
+        conn,
+        kontekst=_kontekst(),
+        faktura_zakupu_id=wynik.faktura_zakupu_id,
+        data_storna="2026-09-08",
+        powod="Pomyłka w dacie",
+    )
+
+    assert "za 2026-09" in komunikat
+    assert "import usług" in komunikat
+    assert conn.execute(
+        "SELECT anulowany_powod IS NOT NULL FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ?",
+        (wynik.faktura_zakupu_id,),
+    ).fetchone() == (1,)
