@@ -1514,6 +1514,13 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
         podstawa_prawna="art. 18 ust. 1 ustawy — Prawo przedsiębiorców",
         byly_pracodawca=False,
     ),
+    "usun_okres_ubezpieczenia": lambda cfg, conn: uslugi_podatki.usun_okres_ubezpieczenia(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8"),
+        okres_id=1,
+        potwierdzam_korekte_dra=False,
+    ),
     "usun_ulge_skladkowa": lambda cfg, conn: uslugi_podatki.usun_ulge_skladkowa(
         cfg,
         conn,
@@ -1597,6 +1604,46 @@ def _osoba_r8(conn: sqlite3.Connection) -> int:
     """Osoba w kartotece spółki, bo kartoteka podstaw odmawia zapisu dla nieistniejącego id."""
     return podatki_ubezpieczenie.zapisz_ubezpieczonego(
         conn, imie="Ewa", nazwisko="Testowa", pesel="87010112349", rola="pracownik"
+    )
+
+
+def _okno_etatu_r8(cfg: Konfiguracja, conn: sqlite3.Connection) -> int:
+    """Zakłada okno podstawy z etatu osobie spółki i zwraca jego id, bo poprawka i usunięcie biorą okno po id."""
+    uid = _osoba_r8(conn)
+    uslugi_podatki.zapisz_podstawe_etatu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8"),
+        ubezpieczony_id=uid,
+        miesiac_od="2026-07",
+        miesiac_do=None,
+        kwota_tekst="4806,00",
+    )
+    return int(conn.execute("SELECT id FROM podstawa_etatu WHERE ubezpieczony_id = ?", (uid,)).fetchone()[0])
+
+
+def _popraw_etat_r8(cfg: Konfiguracja, conn: sqlite3.Connection) -> str:
+    """Poprawka kwoty okna bez rozliczonych miesięcy: nowe miesiące są te same, więc usługa idzie bez korekty DRA."""
+    return uslugi_podatki.popraw_podstawe_etatu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8"),
+        okno_id=_okno_etatu_r8(cfg, conn),
+        miesiac_od="2026-07",
+        miesiac_do=None,
+        kwota_tekst="5000,00",
+        potwierdzam_korekte_dra=False,
+    )
+
+
+def _usun_etat_r8(cfg: Konfiguracja, conn: sqlite3.Connection) -> str:
+    """Usunięcie okna bez rozliczonych miesięcy: nie zmienia składek, więc przechodzi bez korekty DRA."""
+    return uslugi_podatki.usun_podstawe_etatu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8"),
+        okno_id=_okno_etatu_r8(cfg, conn),
+        potwierdzam_korekte_dra=False,
     )
 
 
@@ -1686,6 +1733,18 @@ _R8_JAWNIE_WSPOLNE: dict[str, Callable[[Konfiguracja, sqlite3.Connection], objec
     ),
     # Zamknięcie otwartego okna: ostatni miesiąc podaje właściciel, program nie zgaduje końca.
     "zamknij_podstawe_etatu": _zamknij_etat_r8,
+    # Poprawka danych osoby zmienia tylko imię i nazwisko: PESEL i okresy zostają, więc bez bramy i bez korekty DRA.
+    "popraw_osobe_ubezpieczenia": lambda cfg, conn: uslugi_podatki.popraw_osobe_ubezpieczenia(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8"),
+        ubezpieczony_id=_osoba_r8(conn),
+        imie="Ewa",
+        nazwisko="Nowak",
+    ),
+    # Poprawka i usunięcie okna podstawy z etatu: tak jak zapis okna, bez bramy KPiR (CLI jest poza bramą).
+    "popraw_podstawe_etatu": _popraw_etat_r8,
+    "usun_podstawe_etatu": _usun_etat_r8,
     "lista_podstaw_etatu": lambda cfg, conn: uslugi_podatki.lista_podstaw_etatu(
         cfg, conn, ubezpieczony_id=_osoba_r8(conn)
     ),
@@ -2006,8 +2065,11 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 52 and len(_R8_JAWNIE_WSPOLNE) == 21, (
-        "Zestawienie wylicza 52 funkcje pod bramą i 21 jawnie wspólnych; "
+    assert len(_R8_POD_BRAMA) == 53 and len(_R8_JAWNIE_WSPOLNE) == 24, (
+        "Zestawienie wylicza 53 funkcje pod bramą i 24 jawnie wspólne; "
+        "usunięcie okresu ubezpieczenia `usun_okres_ubezpieczenia` jest pod bramą, bo jego CLI jest w bramie KPiR; "
+        "poprawka osoby `popraw_osobe_ubezpieczenia` oraz poprawka i usunięcie podstawy z etatu "
+        "(`popraw_podstawe_etatu`, `usun_podstawe_etatu`) są wspólne jak zapis podstawy, bo ich CLI jest poza bramą; "
         "nazwa i symbol zaliczki PIT z formy profilu (`nazwa_i_symbol_zaliczki_pit`) jest pod bramą, "
         "bo symbol zaliczki bierze z `symbol_zaliczki_pit`, a ta odmawia spółce; "
         "dochodzą pod bramę: `pit_kwartal_po_zakonczeniu` (kwartalna zaliczka PIT osoby fizycznej) "
@@ -3409,7 +3471,12 @@ def _naruszenia_16(korzen: Path) -> list[str]:
     naruszenia = []
     for sciezka in pliki:
         wzgledna = sciezka.relative_to(korzen).as_posix()
-        drzewo = srodowisko.parse(sciezka.read_text(encoding="utf-8"))
+        try:
+            drzewo = srodowisko.parse(sciezka.read_text(encoding="utf-8"))
+        except jinja2.TemplateSyntaxError as blad:
+            # Szablon, którego jinja2 nie parsuje, nie ma drzewa do sprawdzenia: nazwa pliku idzie do asercji.
+            naruszenia.append(f"{wzgledna}:{blad.lineno} błąd składni: {blad.message}")
+            continue
         for wezel in drzewo.find_all(operatory):
             naruszenia.append(f"{wzgledna}:{wezel.lineno} {type(wezel).__name__}")
         for wezel in drzewo.find_all(nodes.Filter):

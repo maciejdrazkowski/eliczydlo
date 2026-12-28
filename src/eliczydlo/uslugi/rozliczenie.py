@@ -684,6 +684,24 @@ def _niezaksiegowane(
     )
 
 
+def _rozwiazanie_ksiegi_sprzedazy(conn: sqlite3.Connection, faktura: uslugi_faktury.FakturaNiezaksiegowana) -> str:
+    """Podpowiedź dla faktury sprzedaży bez dekretu w księgach spółki. Korekta (FK) niesie storno pierwotnej, więc
+    ręczny dekret sprzedaży jej nie zrobi: odmawia. Dokończenie zapisuje storno i dekret razem."""
+    if uslugi_ksiegi_dokumenty.seria_faktury_sprzedazy(conn, faktura.faktura_id) == "FK":
+        return (
+            f"dokończ księgowanie korekty {faktura.numer} — polecenie zapisuje storno i dekret razem, "
+            "a drugiej korekty nie wystawiaj:\n        python -m eliczydlo "
+            f"{uslugi_ksiegi_dokumenty.polecenie_dokonczenia(faktura.faktura_id)}"
+        )
+    return (
+        f"zadekretuj fakturę {faktura.numer} w dzienniku — "
+        "dekret wiąże ją z księgami i zdejmuje tę blokadę:\n"
+        "        python -m eliczydlo ksiegi dekret sprzedaz "
+        f"--faktura-id {faktura.faktura_id} "
+        "--konto-przychodu KONTO --termin RRRR-MM-DD"
+    )
+
+
 def _problemy_dokumenty(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, rok: int
 ) -> list[Problem]:
@@ -1502,13 +1520,7 @@ def _problemy_kontrola(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) 
                 blokuje_wysylke=True,
                 obchodzalna=False,
                 rozwiazanie=(
-                    (
-                        f"zadekretuj fakturę {faktura.numer} w dzienniku — "
-                        "dekret wiąże ją z księgami i zdejmuje tę blokadę:\n"
-                        "        python -m eliczydlo ksiegi dekret sprzedaz "
-                        f"--faktura-id {faktura.faktura_id} "
-                        "--konto-przychodu KONTO --termin RRRR-MM-DD"
-                    )
+                    _rozwiazanie_ksiegi_sprzedazy(conn, faktura)
                     if ksiegi_handlowe
                     else (
                         "Dokończ księgowanie na ekranie Faktury sprzedaży albo "
