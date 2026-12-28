@@ -22844,7 +22844,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         dest="na_dzien",
         metavar="YYYY-MM-DD",
-        help="dzień szacunku w opisie; domyślnie dzisiaj",
+        help="dzień, na który liczymy: opis szacunku i miesiąc, do którego sumowane są należne w zestawieniu rocznym; domyślnie dzisiaj",
     )
 
     zaliczka_parser = podatki_sub.add_parser(
