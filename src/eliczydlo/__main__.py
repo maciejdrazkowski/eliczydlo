@@ -6740,7 +6740,8 @@ def _jpk_kr_pd_potwierdz_zakres(args: argparse.Namespace) -> int:
 
 
 def _polecenie_podmiot_zmiana_danych(args: argparse.Namespace) -> int:
-    """Wpis dnia zmiany danych JDG: od niego program liczy termin 7 dni na wniosek w CEIDG."""
+    """Wpis dnia zmiany danych JDG i spółki cywilnej: od niego program liczy termin 7 dni na wniosek w CEIDG
+    (JDG) albo zgłoszenie NIP-2 (spółka cywilna)."""
     from datetime import date
 
     from eliczydlo.bledy import BladProgramuError
@@ -6753,18 +6754,14 @@ def _polecenie_podmiot_zmiana_danych(args: argparse.Namespace) -> int:
         return 1
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_zmiana_danych.zapisz(
+        zdanie = uslugi_zmiana_danych.zapisz(
             cfg, conn, data, kontekst=_kontekst(cfg, "podmiot zmiana-danych")
         )
     except BladProgramuError as blad:
         print(f"BŁĄD: {blad}")
         conn.close()
         return 1
-    print(f"Wpisano zmianę danych z dnia {data:%d.%m.%Y}.")
-    print(
-        f"Terminy zgłoszeń ({rejestr_regul.liczba_tekst(rejestr_regul.ZMIANA_DANYCH_CEIDG_TERMIN_DNI, data)} dni od zmiany) "
-        "są w skrzynce pracy i na pulpicie."
-    )
+    print(zdanie)
     conn.close()
     return 0
 
@@ -11874,7 +11871,9 @@ def _polecenie_rozliczenie_pulpit(args: argparse.Namespace) -> int:
         print(dane.powod_nieliczenia or uslugi_pulpit.NAPIS_LUK_NIE_LICZONYCH)
     else:
         naglowek_bez_wpisow = (
-            "Miesiące bez dekretów"
+            "Miesiące bez przychodu w ewidencji"
+            if dane.ryczalt
+            else "Miesiące bez dekretów"
             if dane.rodzaj_ksiegi == uslugi_ksiegi_dokumenty.RODZAJ_KSIEGI_DEKRETOWANEJ
             else "Miesiące bez wpisów"
         )
@@ -27623,7 +27622,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     podmiot_sub.add_parser("lista", help="wypisz podmioty znane programowi")
     podmiot_zmiana = podmiot_sub.add_parser(
-        "zmiana-danych", help="wpisz dzień zmiany danych JDG (termin wniosku w CEIDG, wpis w dzienniku zdarzeń)"
+        "zmiana-danych",
+        help="wpisz dzień zmiany danych JDG i spółki cywilnej (termin wniosku w CEIDG albo zgłoszenia NIP-2, wpis w dzienniku zdarzeń)",
+        description="Wpisuje dzień zmiany danych JDG albo spółki cywilnej. JDG zgłasza zmianę wnioskiem o zmianę wpisu w CEIDG, spółka cywilna zgłoszeniem NIP-2 (art. 9 ust. 1 ustawy o zasadach ewidencji i identyfikacji podatników i płatników) w tym samym terminie. Spółka z o.o. tej drogi nie ma.",
     )
     podmiot_zmiana.add_argument("--data", required=True, metavar="RRRR-MM-DD", help="dzień zmiany danych")
     podmiot_sub.add_parser(
