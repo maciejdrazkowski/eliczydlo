@@ -701,6 +701,9 @@ def licznik(
     Dla czynnego dziś podatnika zwraca tylko utratę w roku: jego zwolnienie już
     nie działa, więc licznik zużycia byłby pozorem. Status czytany przez
     `podatki.profil.status_vat_biezacy` na `dzisiaj`."""
+    # Rok przed rozpoczęciem działalności nie ma sprzedaży ani limitu: zero z zera nie jest przekroczeniem.
+    if cfg.data_rozpoczecia.year > rok:
+        return None
     utrata_poprzednia = utrata_z_roku_poprzedniego(cfg, conn, rok=rok)
     if utrata_poprzednia is not None:
         return utrata_poprzednia
