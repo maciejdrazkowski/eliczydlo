@@ -28,7 +28,7 @@ from eliczydlo.core import db, stop_9a
 from eliczydlo.bledy import FakturyError, KonfiguracjaError, KsefError, SekretyError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import numeracja, wystaw
-from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
+from eliczydlo.faktury.model import DaneFaktury, KursNbp, Podmiot, PozycjaFaktury
 from eliczydlo.ksef.auth import SesjaKSeF, TokenSesyjny
 
 from tests.conftest import oznacz_profil_vat, wstaw_rachunek_wlasny_domyslny
@@ -803,16 +803,17 @@ def test_domyslny_rachunek_w_innej_walucie_odmawia_przed_numerem(conn, cfg, mock
 
 
 def test_faktura_w_walucie_przy_koncie_pln_nie_jest_odmawiana_przez_ten_warunek(conn, cfg, mock_ksef_client):
-    """Konto PLN nie blokuje faktury walutowej: ta odmowa nie dotyczy konta PLN, więc kod błędu, jeśli jest, to inny."""
+    """Konto PLN nie blokuje faktury walutowej: faktura EUR z kontem PLN powstaje."""
     conn.execute("UPDATE rachunek_bankowy SET waluta = 'PLN' WHERE domyslny = 1")
     conn.commit()
-    try:
-        wystaw.wystaw(
-            cfg, conn, zbuduj_dane=lambda numer: replace(_zbuduj_dane(numer), waluta="EUR"),
-            rok=2026, nabywca_nip="1111111111", tryb="offline", srodowisko="test", http=mock_ksef_client,
-        )
-    except FakturyError as blad:
-        assert blad.kod != "faktury.rachunek_w_innej_walucie"
+    kurs = KursNbp(waluta="EUR", kurs=Decimal("4.2500"), tabela="171/A/NBP/2026", data_publikacji=date(2026, 8, 24))
+    kurs_pit = KursNbp(waluta="EUR", kurs=Decimal("4.2600"), tabela="172/A/NBP/2026", data_publikacji=date(2026, 8, 24))
+    wynik = wystaw.wystaw(
+        cfg, conn,
+        zbuduj_dane=lambda numer: replace(_zbuduj_dane(numer), waluta="EUR", kurs=kurs, kurs_pit=kurs_pit),
+        rok=2026, nabywca_nip="1111111111", tryb="offline", srodowisko="test", http=mock_ksef_client,
+    )
+    assert wynik.numer == "FV/2026/1"
 
 
 def _mock_handler_bl_status_zwolniony(request: httpx.Request) -> httpx.Response:
