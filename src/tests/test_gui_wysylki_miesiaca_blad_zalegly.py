@@ -5,7 +5,7 @@ nie ma prawa pokazać okna komunikatu ANI nadpisać baneru opisem stanu,
 który nie dotyczy podmiotu widocznego już na ekranie.
 
 Ten ekran jest jednym z dwóch najgorszych przypadków: `_blad`
-dla `_POL_STAN` wpisuje TRWAŁY baner „Błąd odczytu — stan blokad
+dla `_POL_WYSYLKI` wpisuje TRWAŁY baner „Błąd odczytu — stan blokad
 nieznany" w `_baner` — dokładnie ten napis rozstrzyga, czy wysyłka
 JPK_V7M/KSeF jest zablokowana wcześniejszymi krokami. Bez zapadki
 zaległy błąd podmiotu A mógłby nadpisać tym napisem baner podmiotu B,
@@ -34,7 +34,7 @@ from PySide6.QtWidgets import QMessageBox, QWidget
 
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
-from eliczydlo.gui.screens.wysylki_miesiaca import _POL_STAN, EkranWysylkiMiesiaca
+from eliczydlo.gui.screens.wysylki_miesiaca import _POL_WYSYLKI, EkranWysylkiMiesiaca
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 
@@ -129,14 +129,14 @@ def test_zalegly_blad_po_zmianie_podmiotu_nie_zmienia_baneru_ani_nie_pokazuje_ok
     z początku `_blad` (`gui/screens/wysylki_miesiaca.py`) — ten test
     czerwienieje (baner się nadpisuje ORAZ okno się pojawia — jedna
     czerwona asercja wystarczy, obie mierzą ten sam defekt)."""
-    ekran._kontekst.wyslij(ekran._watek, _POL_STAN, lambda: None)
+    ekran._kontekst.wyslij(ekran._watek, _POL_WYSYLKI, lambda: None)
 
     okno_z_powloka.kontekst_powloki.przelacz_podmiot(NIP_B)
 
     tekst_biezacy = "Brak blokad wysyłki dla 2026-08."
     ekran._baner.setText(tekst_biezacy)
 
-    ekran._blad(_POL_STAN, RuntimeError("błąd z poprzedniego podmiotu"))
+    ekran._blad(_POL_WYSYLKI, RuntimeError("błąd z poprzedniego podmiotu"))
 
     assert okna == [], f"zaległy błąd pokazał komunikat: {okna}"
     assert ekran._baner.text() == tekst_biezacy, (

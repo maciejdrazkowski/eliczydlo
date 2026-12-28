@@ -49,6 +49,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import jpk as uslugi_jpk
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 
@@ -575,9 +576,8 @@ def test_blad_domenowy_przy_wysylce_pokazuje_dialog_i_odswieza(
 def test_blad_odczytu_stanu_po_udanym_pokazie_nie_zostawia_brak_blokad(
     qtbot, tmp_path, pomost_zadan, monkeypatch, zapadka_okien_bledu
 ):
-    """Stan 5 dla `_POL_STAN`: „Brak blokad wysyłki" sprzed błędu nie może
-    zostać widoczne jako aktualne — to jest dokładnie to ryzyko: „nic nie
-    blokuje" czytane tam, gdzie program po prostu nie wie."""
+    """Stan blokad jest w odpowiedzi wysyłki: błąd jego liczenia zdejmuje „Brak blokad wysyłki” sprzed
+    błędu, bo „nic nie blokuje” czytane tam, gdzie program po prostu nie wie."""
     cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
     try:
         ekran = EkranWysylkiMiesiaca(cfg, watek, _stan_aplikacji())
@@ -586,11 +586,96 @@ def test_blad_odczytu_stanu_po_udanym_pokazie_nie_zostawia_brak_blokad(
         _pokaz_i_czekaj(qtbot, ekran)
         assert "Brak blokad" in ekran._baner.text()
 
+        def _wybuchnij(cfg, conn, okres):
+            raise RuntimeError("baza zwróciła błąd")
+
+        monkeypatch.setattr(uslugi_rozliczenie, "stan_miesiaca", _wybuchnij)
+
+        ekran._pokaz()
+        qtbot.waitUntil(
+            lambda: ekran._dane_jpk is not None and len(zapadka_okien_bledu) == 1 and not ekran._czeka,
+            timeout=5000,
+        )
+
+        assert ekran._stan is None
+        assert ekran._wysylki is None
+        tekst = ekran._baner.text().lower()
+        # Nie samo "brak blokad" (nowe zdanie stanu 5 świadomie je CYTUJE,
+        # zaprzeczając) — konkretny, stary napis z `_pokaz_stan` dla stanu
+        # czystego, żeby dowód nie kolidował z własną treścią zaprzeczenia.
+        assert "brak blokad wysyłki dla" not in tekst
+        assert "błąd odczytu" in tekst
+        assert not ekran._przycisk_wyslij.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_pokaz_liczy_stan_raz_i_nie_czyta_kwartalu_u_podatnika_miesiecznego(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """Jedno „Pokaż” u podatnika miesięcznego: `stan_miesiaca` jeden raz (stan jest w odpowiedzi wysyłki),
+    dane kwartału ani razu (JPK_V7M ich nie potrzebuje).
+
+    MUTACJA-DOWOD: bezwarunkowe zlecenie `pobierz_dane_kwartalu_v7k` w `_pokaz` — lista wywołań kwartału nie jest pusta.
+    """
+    stan_wolania: list[str] = []
+    kwartal_wolania: list[str] = []
+    oryginalny_stan = uslugi_rozliczenie.stan_miesiaca
+    oryginalne_kwartal = polecenia.pobierz_dane_kwartalu_v7k
+
+    def _policz_stan(cfg, conn, okres):
+        stan_wolania.append(okres)
+        return oryginalny_stan(cfg, conn, okres)
+
+    def _policz_kwartal(cfg, conn, okres, *, kontekst):
+        kwartal_wolania.append(okres)
+        return oryginalne_kwartal(cfg, conn, okres, kontekst=kontekst)
+
+    monkeypatch.setattr(uslugi_rozliczenie, "stan_miesiaca", _policz_stan)
+    monkeypatch.setattr(polecenia, "pobierz_dane_kwartalu_v7k", _policz_kwartal)
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = EkranWysylkiMiesiaca(cfg, watek, _stan_aplikacji())
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+
+        assert stan_wolania == [OKRES]
+        assert kwartal_wolania == []
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_v7k_bez_danych_kwartalu_nie_pozwala_wyslac(
+    qtbot, tmp_path, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """JPK_V7K bez danych kwartału nie daje się wysłać: błąd `pobierz_dane_kwartalu_v7k` wyłącza przycisk,
+    a wysyłka nie spada na kwoty miesięczne.
+
+    Ręcznie: kwartałowiec po „Pokaż” ma dane kwartału z błędem, więc `_dane_kwartalu` jest puste i przycisk
+    wysyłki jest wyłączony nawet przy wymuszonym `mozna_wyslac=True` pozycji.
+
+    MUTACJA-DOWOD: usunięcie warunku `_dane_kwartalu` z `mozna_wyslac` — przycisk zostaje aktywny.
+    """
+    cfg, watek, _ = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        przygotuj=_przygotuj_ewidencje_v7k_pazdziernik(_cfg(tmp_path)),
+        czestotliwosc_jpk="kwartalna",
+    )
+    try:
+        ekran = EkranWysylkiMiesiaca(cfg, watek, _stan_aplikacji())
+        qtbot.addWidget(ekran)
+
         def _wybuchnij(cfg, conn, okres, *, kontekst):
             raise RuntimeError("baza zwróciła błąd")
 
-        monkeypatch.setattr(polecenia, "pobierz_stan_rozliczenia_miesiaca", _wybuchnij)
+        monkeypatch.setattr(polecenia, "pobierz_dane_kwartalu_v7k", _wybuchnij)
 
+        ekran._pole_okres.setText(f"{ROK}-10")
         ekran._pokaz()
         qtbot.waitUntil(
             lambda: ekran._wysylki is not None
@@ -600,14 +685,7 @@ def test_blad_odczytu_stanu_po_udanym_pokazie_nie_zostawia_brak_blokad(
             timeout=5000,
         )
 
-        assert ekran._stan is None
-        tekst = ekran._baner.text().lower()
-        # Nie samo "brak blokad" (nowe zdanie stanu 5 świadomie je CYTUJE,
-        # zaprzeczając) — konkretny, stary napis z `_pokaz_stan` dla stanu
-        # czystego, żeby dowód nie kolidował z własną treścią zaprzeczenia.
-        assert "brak blokad wysyłki dla" not in tekst
-        assert "błąd odczytu" in tekst
-        # JPK wygenerowany, a wyłącza przycisk tylko brak stanu (R080#1).
+        assert ekran._dane_kwartalu is None
         _wymus_mozna_wyslac(ekran)
         assert not ekran._przycisk_wyslij.isEnabled()
     finally:
@@ -637,9 +715,7 @@ def test_blad_odczytu_wysylek_pokazuje_zdanie_w_panelu_nie_puste_pole(
 
         ekran._pokaz()
         qtbot.waitUntil(
-            lambda: ekran._stan is not None
-            and ekran._dane_jpk is not None
-            and len(zapadka_okien_bledu) == 1,
+            lambda: ekran._dane_jpk is not None and len(zapadka_okien_bledu) == 1 and not ekran._czeka,
             timeout=5000,
         )
 
@@ -1011,7 +1087,7 @@ def test_anulowanie_dialogu_nie_zleca_wysylki(qtbot, tmp_path, pomost_zadan, mon
         )
 
         ekran._wyslij()
-        with pomost_zadan.czekaj_na(qtbot, ekran_wysylek._POL_STAN):
+        with pomost_zadan.czekaj_na(qtbot, ekran_wysylek._POL_WYSYLKI):
             ekran._pokaz()
 
         assert wywolania == []
