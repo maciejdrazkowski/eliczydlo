@@ -727,6 +727,9 @@ def test_odmowa_eksportu_po_dekrecie_zostawia_jeden_dekret_i_mowi_o_sprawdzeniu(
         "--config", str(plik), "ksiegi", "okres", "otworz",
         "--nazwa", "2027", "--od", "2027-01-01", "--do", "2027-12-31",
     ]) == 0
+    assert main([
+        "--config", str(plik), "ksiegi", "osoba", "ustal", "--nazwa", "Anna Testowa", "--od", "2027-01-01",
+    ]) == 0
     assert main(["--config", str(plik), "ksiegi", "konto", "zasiej", "--od", "2027-01-01"]) == 0
 
     def _zablokowany_plik(*_args, **_kwargs):

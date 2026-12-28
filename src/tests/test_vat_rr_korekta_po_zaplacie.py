@@ -454,7 +454,7 @@ def test_faktura_sprzed_migracji_0244_nie_konczy_korekty_typeerrorem(cfg, conn):
 def _zloz_jpk_za(conn: sqlite3.Connection, okres: str) -> None:
     conn.execute(
         "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
-        "VALUES ('jpk_v7m', 'JPK_V7M', ?, '2027-11-25', 'przyjete', 'program')",
+        "VALUES ('inny', 'JPK_V7M', ?, '2027-11-25', 'przyjete', 'recznie')",
         (okres,),
     )
 
