@@ -139,6 +139,8 @@ def zapisz_zalegle_pliki(request: Request, token_operacji: str = Form("")) -> Re
         return linie
 
     # Bez zwolnienia tokenu: zapis pliku z kolejki jest zatwierdzony na dysku, a poprawionego wysłania nie ma.
+    # Token odnawia się po każdej odpowiedzi bez `blad` (także z błędami zapisu w `linie`), więc drugie kliknięcie
+    # z przycisku trafia w nową operację, a nie w zapamiętany wynik pierwszego.
     return uruchom(
         request,
         EKRAN,
@@ -148,4 +150,5 @@ def zapisz_zalegle_pliki(request: Request, token_operacji: str = Form("")) -> Re
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         skrot_danych=True,
+        id_tokenu="tok-zalegle",
     )
