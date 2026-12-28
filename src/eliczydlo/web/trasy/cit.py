@@ -140,6 +140,10 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
         "miesiac": miesiac or "",
         "okres_id": "" if okres_id is None else str(okres_id),
         "token_profil_ustal": operacje.nowy_token(),
+        "token_profil_usun": operacje.nowy_token(),
+        "fraza_usun_profil": (
+            f"USUŃ KARTOTEKĘ {profil.obowiazuje_od}" if profil is not None and profil.obowiazuje_od else ""
+        ),
         "token_roznica": operacje.nowy_token(),
         "token_roznica_usun": operacje.nowy_token(),
         "zaliczki_bez_okresu": [
@@ -326,6 +330,39 @@ def ustal_profil(
             skrot_danych=request.state.skrot_danych,
         )
     return _odpowiedz_zapisu(request, "Kartoteka podatkowa", wynik, stan)
+
+
+@router.post("/cit/profil/usun")
+def usun_profil(
+    request: Request,
+    token_operacji: str = Form(""),
+    potwierdzenie: str = Form(""),
+):
+    """Usuwa ostatnią, błędnie wpisaną kartotekę CIT. Fraza „USUŃ KARTOTEKĘ {obowiazuje_od}” jest składana po stronie
+    serwera: bez zgodnej frazy odpowiedź 409 i nic się nie zapisuje. Ta sama usługa co okno i CLI."""
+    from eliczydlo.bledy import NieprawidloweDaneError
+
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            profil = polecenia.pobierz_profil_cit(
+                kon.cfg, kon.conn, kontekst=kon.kontekst("strona: kartoteka CIT przed usunięciem")
+            )
+            oczekiwana = f"USUŃ KARTOTEKĘ {profil.obowiazuje_od}" if profil is not None and profil.obowiazuje_od else None
+            if oczekiwana is None or potwierdzenie.strip() != oczekiwana:
+                raise NieprawidloweDaneError(
+                    "Usunięcie kartoteki wymaga wpisania frazy z datą obowiązującej kartoteki.",
+                    kod="podatki.cit_profil_fraza",
+                )
+            polecenia.usun_profil_cit(kon.cfg, kon.conn, kontekst=kon.kontekst("strona: usunięcie kartoteki CIT"))
+            return {"komunikat": "Usunięto ostatnią kartotekę CIT."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "cit_profil_usun", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
+    return _odpowiedz_zapisu(request, "Usunięcie kartoteki podatkowej", wynik, stan)
 
 
 @router.post("/cit/roznica/dodaj")
