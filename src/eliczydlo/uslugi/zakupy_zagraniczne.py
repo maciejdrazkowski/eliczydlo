@@ -364,11 +364,14 @@ def _proporcja_inna(zapisana: str | None, nowa: Decimal | None) -> bool:
     return (None if zapisana is None else Decimal(zapisana)) != nowa
 
 
-def _wpis_kpir_faktury(conn: sqlite3.Connection, faktura_zakupu_id: int) -> tuple[int, str]:
-    """Rok i miesiąc wpisu KPiR, którym koszt faktury wszedł do księgi (wpis z dziennika księgowania).
-    Okres obowiązku VAT należy do rejestru; korekta kosztu wraca do miesiąca, w którym stoi ten koszt."""
+def _wpis_kpir_faktury(
+    conn: sqlite3.Connection, faktura_zakupu_id: int
+) -> tuple[int, str, kpir_srodki_trwale.SamochodZakupu | None]:
+    """Rok, miesiąc i limit samochodu wpisu KPiR, którym koszt faktury wszedł do księgi (wpis z dziennika księgowania).
+    Okres obowiązku VAT należy do rejestru; korekta kosztu wraca do miesiąca, w którym stoi ten koszt. Limit
+    samochodu to ten, który przy księgowaniu zapisano we wpisie; `None` bez samochodu albo gdy wpis go nie ma."""
     wiersz = conn.execute(
-        "SELECT k.rok, k.miesiac FROM dziennik_zdarzen d "
+        "SELECT k.rok, k.miesiac, k.samochod_rodzaj, k.samochod_wartosc_ubezpieczenia FROM dziennik_zdarzen d "
         "JOIN kpir_wpis k ON k.id = json_extract(d.dane_po, '$.kpir_wpis_id') "
         "WHERE d.operacja = 'ksiegowanie_faktury_zakupu' AND d.encja = 'kpir_wpis' "
         "AND json_extract(d.dane_po, '$.faktura_zakupu_id') = ?",
@@ -380,7 +383,24 @@ def _wpis_kpir_faktury(conn: sqlite3.Connection, faktura_zakupu_id: int) -> tupl
             "jest koszt. Program tego nie zgaduje.",
             kod="kpir.brak_zapisu_vat",
         )
-    return int(wiersz[0]), str(wiersz[1])
+    rodzaj = wiersz[2]
+    if rodzaj is None or rodzaj == kpir_srodki_trwale.RODZAJ_BEZ_LIMITU:
+        samochod = None
+    else:
+        wartosc = None if wiersz[3] is None else Decimal(wiersz[3])
+        samochod = kpir_srodki_trwale.SamochodZakupu(rodzaj=rodzaj, wartosc_ubezpieczenia=wartosc)
+    return int(wiersz[0]), str(wiersz[1]), samochod
+
+
+def _koszt_po_limicie(
+    baza: Decimal, vat_w_koszcie: Decimal, samochod: kpir_srodki_trwale.SamochodZakupu | None, miesiac: str
+) -> Decimal:
+    """Koszt zakupu z VAT nieodliczonym `vat_w_koszcie` po limicie samochodu, tak jak przy księgowaniu: limit liczy się
+    od netto razem z VAT nieodliczonym (`kpir.model`). Bez samochodu koszt to ich suma, a limit z miesiąca księgowania."""
+    kwota = baza + vat_w_koszcie
+    if samochod is None:
+        return kwota
+    return kpir_srodki_trwale.koszt_samochodu_zakupu(kwota, samochod, date.fromisoformat(f"{miesiac}-01"))
 
 
 def _korekta_kosztu_po_zmianie(
@@ -397,6 +417,7 @@ def _korekta_kosztu_po_zmianie(
     (`kpir.model.zaksieguj_korekte_kosztu_vat`, ten sam mechanizm co korekta po utracie zwolnienia). Zmniejszenie
     kosztu ponad koszty miesiąca idzie do przychodu (art. 22 ust. 7d ustawy o PIT), tak jak tam.
     VAT, który przestaje być odliczony, wchodzi do kosztu; VAT, który wraca do odliczenia, z kosztu schodzi.
+    Przy samochodzie z limitem (pkt 46, 46a, 47) zmiana kosztu to różnica kosztów po limicie, a nie sam VAT.
     Miesiąc korekty: przy poprawie błędu to miesiąc KPiR, w którym stoi koszt faktury (rejestr VAT zostaje
     w miesiącu obowiązku). Gdy zmianę wywoła dopisana zapłata przy metodzie kasowej (`miesiac_zaplaty`, RRRR-MM), a jest
     późniejsza niż miesiąc kosztu, korekta idzie w miesiąc zapłaty: przyczyną nie był błąd, lecz dokument
@@ -409,7 +430,8 @@ def _korekta_kosztu_po_zmianie(
     Zwraca parę: rok wpisu KPiR, gdy powstał (inaczej `None`), oraz zdanie o korekcie poza programem (inaczej pusty
     tekst). Pusta para, gdy nic nie trzeba było korygować."""
     wiersz = conn.execute(
-        "SELECT status_ksiegowania, podatek_import_pln, numer_faktury FROM faktura_zakupu WHERE id = ?",
+        "SELECT status_ksiegowania, podatek_import_pln, numer_faktury, netto_pln, vat_obcy_pln, vat_obcy_do_kosztow "
+        "FROM faktura_zakupu WHERE id = ?",
         (faktura_zakupu_id,),
     ).fetchone()
     if wiersz is None or wiersz[0] != "zaksiegowana" or wiersz[1] is None:
@@ -417,9 +439,10 @@ def _korekta_kosztu_po_zmianie(
     podatek = Decimal(wiersz[1])
     v_przed = _vat_zaksiegowany(conn, faktura_zakupu_id, podatek, vat_podany)
     v_po = _vat_nieodliczony_wg_prawa(podatek, prawo, None if proporcja is None else str(proporcja))
-    # Dodatnia kwota zmniejsza koszt (VAT znów odliczony), ujemna go zwiększa (VAT przestał być odliczony).
-    zmiana = v_przed - v_po
-    if zmiana == 0:
+    # Dodatnia zmiana zmniejsza VAT w koszcie (VAT znów odliczony), ujemna go zwiększa (VAT przestał być odliczony).
+    # Ta różnica idzie do dziennika, bo po niej liczy się VAT w koszcie.
+    zmiana_vat = v_przed - v_po
+    if zmiana_vat == 0:
         return None, ""
     # Środek trwały: korekta zmieniłaby jego wartość początkową, więc taką zmianę program odmawia. Zmiana zerowa
     # (np. pierwszy wybór prawa, który niczego w koszcie nie zmienia) przechodzi bez korekty.
@@ -432,10 +455,22 @@ def _korekta_kosztu_po_zmianie(
             "jego wartość początkową. Program nie liczy takiej korekty: rozstrzyga ją się ręcznie.",
             kod="kpir.korekta_srodka_trwalego",
         )
+    # Koszt w KPiR liczy się po limicie samochodu z wpisu pierwotnego (ten sam miesiąc co koszt), więc zmiana kosztu
+    # może być mniejsza niż zmiana VAT. Bez samochodu obie są równe.
+    baza = Decimal(wiersz[3]) + (Decimal(wiersz[4]) if wiersz[5] else Decimal("0"))
+    rok, miesiac, samochod = _wpis_kpir_faktury(conn, faktura_zakupu_id)
+    zmiana_kosztu = _koszt_po_limicie(baza, v_przed, samochod, miesiac) - _koszt_po_limicie(
+        baza, v_po, samochod, miesiac
+    )
+    if zmiana_kosztu == 0:
+        raise NieprawidloweDaneError(
+            f"Zmiana VAT o {abs(zmiana_vat)} zł po limicie samochodu zaokrągla się w koszcie do zera, więc korekty "
+            "nie da się zapisać. Nic nie zapisano.",
+            kod="kpir.korekta_zaokragla_sie_do_zera",
+        )
     dzis = zegar.teraz().date()
-    kwota = abs(zmiana)
-    kierunek = "zmniejszenie" if zmiana > 0 else "zwiększenie"
-    rok, miesiac = _wpis_kpir_faktury(conn, faktura_zakupu_id)
+    kwota = abs(zmiana_kosztu)
+    kierunek = "zmniejszenie" if zmiana_kosztu > 0 else "zwiększenie"
     if miesiac_zaplaty is not None and miesiac_zaplaty > miesiac:
         rok, miesiac = int(miesiac_zaplaty[:4]), miesiac_zaplaty
     if kpir_model.czy_miesiac_zamkniety(conn, miesiac):
@@ -454,7 +489,7 @@ def _korekta_kosztu_po_zmianie(
             dane_po={
                 "faktura_zakupu_id": faktura_zakupu_id,
                 "miesiac": miesiac,
-                "kwota_vat": f"{zmiana:.2f}",
+                "kwota_vat": f"{zmiana_vat:.2f}",
             },
         )
         zdanie = (
@@ -467,7 +502,8 @@ def _korekta_kosztu_po_zmianie(
         rok=rok,
         miesiac=miesiac,
         data_zdarzenia=dzis,
-        kwota_vat=zmiana,
+        kwota_vat=zmiana_vat,
+        kwota_kosztu=zmiana_kosztu,
         faktura_zakupu_id=faktura_zakupu_id,
         opis=(
             f"Korekta kosztu o VAT importu usług (zmiana prawa do odliczenia), faktura {wiersz[2]}: "
