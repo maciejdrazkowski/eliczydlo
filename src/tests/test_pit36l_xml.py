@@ -1259,6 +1259,8 @@ def test_kwartalna_zaliczka_za_marzec_po_koncu_lutego_wchodzi_do_naleznych_i_zap
         okres="2026-03",
         kwota=Decimal("3800"),
     )
+    for m in (1, 2):
+        zamkniecie.zamknij_miesiac(conn, f"2026-{m:02d}")
     zamkniecie_roku.zapisz_remanent_koncowy(
         conn,
         rok=2026,
@@ -1315,6 +1317,8 @@ def test_zeznanie_pit36l_xml_niesie_kwartalna_zaliczke_za_marzec_po_koncu_lutego
         okres="2026-03",
         kwota=Decimal("3800"),
     )
+    for m in (1, 2):
+        zamkniecie.zamknij_miesiac(conn, f"2026-{m:02d}")
     zamkniecie_roku.zapisz_remanent_koncowy(
         conn,
         rok=2026,
