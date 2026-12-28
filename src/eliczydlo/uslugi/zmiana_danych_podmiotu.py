@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from dataclasses import dataclass
 from datetime import date, timedelta
 
 from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
@@ -129,3 +130,41 @@ def _zmiany(conn: sqlite3.Connection) -> list[tuple[date, str | None]]:
 def _dane_po(wpis: sqlite3.Row) -> dict[str, str]:
     dane: dict[str, str] = json.loads(wpis["dane_po"])
     return dane
+
+
+@dataclass(frozen=True)
+class KartaZmiany:
+    """Napisy karty zmiany danych dla formy podmiotu. Okno i strona biorą je stąd, więc spółka cywilna nie czyta o CEIDG."""
+
+    #: Nagłówek karty i tytuł zadania w oknie.
+    tytul: str
+    #: Objaśnienie pod formularzem: dokument, termin i to, co program pokaże po zapisie.
+    objasnienie: str
+    #: Nazwa operacji w powodzie wpisu w dzienniku.
+    nazwa_operacji: str
+
+
+def karta(cfg: Konfiguracja, dzisiaj: date | None = None) -> KartaZmiany:
+    """Karta dla formy z configu. Bez pola formy zostaje opis CEIDG, jak przed tym polem: stary config go nie ma."""
+    dni = rejestr_regul.liczba_tekst(
+        rejestr_regul.ZMIANA_DANYCH_CEIDG_TERMIN_DNI, _dzis() if dzisiaj is None else dzisiaj
+    )
+    # Formę czytamy z surowego configu, jak `prowadzi_ksiegi_handlowe`: `cfg.forma_prawna` odmawia na starych configach.
+    if cfg.dane_surowe.get("firma", {}).get("forma_prawna") == "sp_cywilna":
+        return KartaZmiany(
+            tytul="Zmiana danych w NIP-2",
+            objasnienie=(
+                f"Zmianę danych trzeba zgłosić NIP-2 w ciągu {dni} dni od zmiany (art. 9 ust. 1 ustawy o zasadach "
+                "ewidencji i identyfikacji podatników i płatników). Wpisz dzień zmiany: program pokaże termin w skrzynce pracy."
+            ),
+            nazwa_operacji="zmiana danych w NIP-2",
+        )
+    return KartaZmiany(
+        tytul="Zmiana danych w CEIDG i NIP-8",
+        objasnienie=(
+            f"Zmianę danych (także rachunku firmowego) zgłasza się wnioskiem o zmianę wpisu w CEIDG w ciągu {dni} dni "
+            "od zmiany; ten wniosek aktualizuje też dane zgłoszenia NIP. Wpisz dzień zmiany: program pokaże termin "
+            "w skrzynce pracy."
+        ),
+        nazwa_operacji="zmiana danych w CEIDG i NIP-8",
+    )

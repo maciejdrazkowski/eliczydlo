@@ -48,8 +48,8 @@ from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.powloka import Karta, NakladkaZajetosci, naglowek_ekranu
 from eliczydlo.gui.uklady import napis_zawijany
 from eliczydlo.gui.watek_bazy import WatekBazy
-from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import urzedy as podatki_urzedy
+from eliczydlo.uslugi import zmiana_danych_podmiotu as uslugi_zmiana
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi.ustawienia import DaneFirmy, WynikZapisu, ZmianaUstawienia, klucz_emaila
 
@@ -202,28 +202,15 @@ class EkranCentrumUstawieniaFirmy(QWidget):
         pojemnik_pasek.setLayout(pasek)
         karta.dodaj(pojemnik_pasek)
 
-        # Zmiana danych w CEIDG i NIP-8 dotyczy JDG; spółka zgłasza zmiany do KRS.
+        # Zmianę danych zgłasza JDG (CEIDG) i spółka cywilna (NIP-2); spółka z o.o. zgłasza zmiany do KRS i tej karty nie ma.
         self._zmiana_jdg = not prowadzi_ksiegi_handlowe(cfg)
         self._pole_dzien_zmiany = QLineEdit()
         self._pole_dzien_zmiany.setPlaceholderText("RRRR-MM-DD")
         self._przycisk_zmiana = QPushButton("Zapisz dzień zmiany")
-        dni = rejestr_regul.liczba_tekst(rejestr_regul.ZMIANA_DANYCH_CEIDG_TERMIN_DNI, date.today())
-        # Spółka cywilna nie ma wpisu w CEIDG, tylko zgłoszenie NIP-2 w tym samym terminie. Formy czytamy z
-        # surowego configu, jak `prowadzi_ksiegi_handlowe`, bo `cfg.forma_prawna` odmawia na starych configach.
-        if cfg.dane_surowe.get("firma", {}).get("forma_prawna") == "sp_cywilna":
-            tytul_karty = "Zmiana danych w NIP-2"
-            dokument = (
-                f"Zmianę danych trzeba zgłosić NIP-2 w ciągu {dni} dni od zmiany "
-                "(art. 9 ust. 1 ustawy o zasadach ewidencji i identyfikacji podatników i płatników). "
-            )
-        else:
-            tytul_karty = "Zmiana danych w CEIDG i NIP-8"
-            dokument = (
-                f"Zmianę danych zgłasza się wnioskiem o zmianę wpisu w CEIDG w ciągu {dni} dni od zmiany; "
-                "ten wniosek aktualizuje też dane zgłoszenia NIP. "
-            )
-        self._napis_zmiany = napis_zawijany(dokument + "Wpisz dzień zmiany: program pokaże termin w skrzynce pracy.")
-        karta_zmiany = Karta(tytul_karty)
+        # Tytuł i objaśnienie zależzą od formy (CEIDG dla JDG, NIP-2 dla spółki cywilnej); liczą je usługa.
+        self._karta_zmiany = uslugi_zmiana.karta(cfg)
+        self._napis_zmiany = napis_zawijany(self._karta_zmiany.objasnienie)
+        karta_zmiany = Karta(self._karta_zmiany.tytul)
         karta_zmiany.dodaj(self._napis_zmiany)
         karta_zmiany.dodaj(self._pole_dzien_zmiany)
         karta_zmiany.dodaj(self._przycisk_zmiana)
@@ -396,7 +383,7 @@ class EkranCentrumUstawieniaFirmy(QWidget):
             _POL_ZMIANA,
             polecenia.zapisz_zmiane_danych_podmiotu,
             dzien,
-            opis=f"Zmiana danych w CEIDG i NIP-8 z dnia {dzien.isoformat()}.",
+            opis=f"{self._karta_zmiany.tytul} z dnia {dzien.isoformat()}.",
         )
 
     def _anuluj(self) -> None:

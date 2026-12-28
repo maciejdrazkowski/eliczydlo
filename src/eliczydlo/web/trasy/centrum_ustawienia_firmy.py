@@ -20,8 +20,8 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
-from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import urzedy as podatki_urzedy
+from eliczydlo.uslugi import zmiana_danych_podmiotu as uslugi_zmiana
 from eliczydlo.uslugi.ustawienia import ZmianaUstawienia, klucz_emaila
 from eliczydlo.web import ekrany_gui, operacje
 from eliczydlo.web.akcje import Wynik, uruchom
@@ -82,7 +82,7 @@ def ustawienia_firmy(request: Request) -> Response:
             "urzedy": opcje_urzedow,
             "jdg": dostepny(ekrany_gui.TOR_KPIR, kon.cfg),
             "token_zmiany": operacje.nowy_token(),
-            "termin_dni": rejestr_regul.liczba_tekst(rejestr_regul.ZMIANA_DANYCH_CEIDG_TERMIN_DNI, kon.teraz.date()),
+            "karta_zmiany": uslugi_zmiana.karta(kon.cfg, kon.teraz.date()),
         },
     )
 
@@ -165,11 +165,12 @@ def zmiana_danych(
         if not napis:
             raise ValueError("Uzupełnij: dzień zmiany danych.")
         data = date.fromisoformat(napis)
+        karta = uslugi_zmiana.karta(kon.cfg, kon.teraz.date())
         zdanie = polecenia.zapisz_zmiane_danych_podmiotu(
             kon.cfg,
             kon.conn,
             data,
-            kontekst=kon.kontekst(f"strona: zmiana danych w CEIDG i NIP-8 z {data.isoformat()}"),
+            kontekst=kon.kontekst(f"strona: {karta.nazwa_operacji} z {data.isoformat()}"),
         )
         return Wynik((zdanie,))
 
@@ -177,7 +178,8 @@ def zmiana_danych(
         request,
         EKRAN,
         operacja="zmiana_danych_podmiotu_zapisz",
-        tytul="Zmiana danych w CEIDG i NIP-8",
+        # Tytuł błędu ustawia się przed odczytem configu, więc jest wspólny dla każdej formy; forma jest w karcie i w powodzie.
+        tytul="Zmiana danych podmiotu",
         odmowa_zwalnia_token=True,
         skrot_danych=True,
         token=token_operacji,
