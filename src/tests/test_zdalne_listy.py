@@ -324,6 +324,7 @@ def test_adaptery_wysylane_przez_okno_maja_cfg_conn_i_kontekst():
 
 def test_odczyty_serwera_to_znany_zbior():
     assert ODCZYTY_SERWERA == {
+        "pobierz_propozycje_faktury",
         "pobierz_stan_kopii",
         "pobierz_diagnostyke",
         "pobierz_opis_srodowiska",

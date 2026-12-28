@@ -763,3 +763,15 @@ def _kurs_miesiaca(
     return dzien_ebc, ebc
 
 
+
+
+def ostrzezenie_progu(conn: sqlite3.Connection, dane: DaneFaktury) -> str | None:
+    """Ostrzeżenie, że dostawa przesunie próg OSS na wystawione wcześniej faktury (art. 22a ust. 2).
+
+    Tylko ta odmowa ma potwierdzenie, więc tylko ona jest ostrzeżeniem. Pozostałe odmowy OSS (np. brak
+    stawki państwa) nie są ostrzeżeniem: podsumowanie ich nie pokazuje, a odmawia wystawienie przed numerem."""
+    try:
+        sprawdz_sprzedaz(conn, dane)
+    except OssError as blad:
+        return str(blad) if blad.kod == "oss.prog_przesuniety" else None
+    return None

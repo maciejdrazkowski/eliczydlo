@@ -84,6 +84,30 @@ _ZAPIS_WEJSCIA_Z_BAJTOW: dict[Klucz, str] = {
     ),
 }
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.ordynacja", "podglad_pisma"): (
+        "podgląd terminu pisma przed zapisem: tylko odczyt bez bazy i zapisu, pokazywany w oknie i na stronie"
+    ),
+    ("eliczydlo.uslugi.ordynacja", "organy_z_pism"): (
+        "podpowiedź organów do pola „organ” w oknie i na stronie: tylko odczyt rejestru pism"
+    ),
+    ("eliczydlo.uslugi.decyzje_organu", "podglad_rat"): (
+        "podgląd rat dokumentu przed zapisem: tylko odczyt bez bazy i zapisu, pokazywany w oknie i na stronie"
+    ),
+    ("eliczydlo.klienci.formularze_faktury", "stan_formularza"): (
+        "stan formularza przed zapisem dla okna i strony; tylko odczyt, bez transakcji i zapisu. CLI nie ma osobnego stanu: wystawienie z tego samego formularza sprawdza te same reguły przed rezerwacją numeru"
+    ),
+    ("eliczydlo.klienci.formularze_faktury", "policz_podsumowanie"): (
+        "sumy, MPP, art. 9a i próg OSS z formularza; tylko odczyt. Wspólne liczenie stanu i podglądu przed wysyłką, a wystawienie z CLI sprawdza te same odmowy przed numerem"
+    ),
+    ("eliczydlo.klienci.formularze_faktury", "ostrzezenie_9a"): (
+        "ostrzeżenie art. 9a dla nabywcy z listy pracodawców; tylko odczyt konfiguracji. Wystawienie z CLI sprawdza art. 9a samo, przed rezerwacją numeru"
+    ),
+    ("eliczydlo.klienci.formularze_faktury", "data_terminu"): (
+        "czysta zamiana napisu terminu płatności z formularza na datę, bez bazy i zapisu. Nie ma własnego polecenia; odmowa złego formatu wraca z wystawienia z formularza"
+    ),
+    ("eliczydlo.uslugi.formularz_faktury", "stali_klienci"): (
+        "lista stałych klientów do wyboru w oknie i na stronie; tylko odczyt tabeli faktur. CLI nie ma osobnej listy"
+    ),
     ("eliczydlo.klienci.formularze_faktury", "_znacznik_podmiotu"): (
         "odpowiedź JST albo GV z nagłówka planu w podglądzie; bez bazy i zapisu. CLI wystawia z planu tą samą regułą "
         "przez `przygotuj_dane_faktury` i dostaje tę samą odmowę"
@@ -111,11 +135,6 @@ _TYLKO_OKNO: dict[Klucz, str] = {
     ("eliczydlo.uslugi.kpir", "powod_trwania_roku"): (
         "zdanie z powodem, że rok jeszcze trwa; tylko odczyt, bez transakcji i zapisu. Okno i strona pokazują je "
         "przy roku w toku. CLI dostaje tę samą odmowę z `zamknij_rok_i_eksportuj`, która sprawdza ją przed zapisem."
-    ),
-    ("eliczydlo.oss.sprzedaz", "sprawdz_sprzedaz"): (
-        "sprawdzenie progu OSS tylko czyta (SELECT, bez transakcji i zapisu). Podsumowanie kreatora woła je "
-        "przez `_ostrzezenie_przesuniecia_oss` przed numerem. CLI dochodzi do niej przez `faktury.wystaw.wystaw` "
-        "(`faktury wystaw`, ZAL i ROZ), a nie wprost z adaptera, więc wynik i odmowa są te same co w oknie"
     ),
     ("eliczydlo.uslugi.kpir", "blokada_remanentu_koncowego"): (
         "odczyt powodu blokady przycisku remanentu końcowego; tylko odczyt. "
@@ -273,12 +292,8 @@ _TYLKO_OKNO: dict[Klucz, str] = {
     ),
     ("eliczydlo.core.stop_9a", "sprawdz"): (
         "ostrzeżenie art. 9a na podglądzie planu i formularza, w oknie i na stronie "
-        "(`_ostrzezenie_9a`); sprawdzenie tylko czyta nabywcę, a wystawienie z CLI sprawdza art. 9a samo "
+        "(`formularze_faktury.ostrzezenie_9a`); sprawdzenie tylko czyta nabywcę, a wystawienie z CLI sprawdza art. 9a samo "
         "(`uslugi.faktury.sprawdz_przed_numerem`, przed rezerwacją numeru)"
-    ),
-    ("eliczydlo.faktury.model", "podsumuj_pozycje"): (
-        "sumy na ekranie potwierdzenia faktury przed wysyłką; CLI wystawia "
-        "fakturę od razu, a te same sumy liczy `faktury.model` przy budowie XML"
     ),
     ("eliczydlo.faktury.model", "podsumuj_zaliczke"): (
         "sumy ZAL na podglądzie potwierdzenia w oknie i na stronie (`podsumuj_zaliczkowa_z_formularza`); "
@@ -742,6 +757,8 @@ _MODUL_ADAPTERA = "eliczydlo.klienci.polecenia"
 _ADAPTERY_Z_DROGA_CLI = frozenset(
     {
         (_MODUL_ADAPTERA, "zaloz_podmiot"),
+        # `faktury propozycja`: CLI woła adapter wprost, a odczyt XML idzie przez usługę propozycji.
+        (_MODUL_ADAPTERA, "pobierz_propozycje_faktury"),
         # `ksiegi rozrachunki`: CLI woła te adaptery wprost, a same idą jedną usługą.
         (_MODUL_ADAPTERA, "rozrachunki_lista"),
         (_MODUL_ADAPTERA, "rozliczenia_rozrachunku"),
