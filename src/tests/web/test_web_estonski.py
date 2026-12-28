@@ -97,6 +97,23 @@ def test_selecty_stawki_i_rodzaju_zaczynaja_od_pustego_wyboru(
     assert re.search(r'<select id="rodzaj"[^>]*>\s*<option value="" selected disabled>', odp.text)
 
 
+@SPOLKA
+def test_strona_zaznacza_zapisane_odpowiedzi_za_rok(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    """Zapisane „tak” za 2026-01-01 wraca na stronę za 2026 jako zaznaczone pola. Za 2027 nic nie zapisano,
+    więc żadne pole nie jest zaznaczone. Bez odczytu przy GET pola zawsze były puste."""
+    _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
+    _zapisz_warunki(klient, csrf_sesji, odpowiedzi={"brak_sprawozdan_msr": "tak", "brak_wylaczen_art_28k": "tak"})
+
+    za_2026 = klient.get("/estonski?rok=2026").text
+    za_2027 = klient.get("/estonski?rok=2027").text
+
+    assert sorted(re.findall(r'name="(\w+)" value="tak" checked>', za_2026)) == [
+        "brak_sprawozdan_msr",
+        "brak_wylaczen_art_28k",
+    ]
+    assert re.findall(r'name="(\w+)" value="tak" checked>', za_2027) == []
+
+
 def test_jdg_nie_ma_ekranu_estonski(klient, konto, zegar, ustawienia, baza_ksiegowa):
     zaloguj(klient, zegar)
     assert klient.get("/estonski").status_code == 404

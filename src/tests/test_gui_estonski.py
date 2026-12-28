@@ -175,6 +175,52 @@ def _przygotuj(wynik, *, zawiadomienie: bool = False, podstawa: bool = False) ->
         conn.close()
 
 
+_ZAZNACZONE_TAK = ("brak_sprawozdan_msr", "brak_wylaczen_art_28k")
+
+
+def _zapisz_dwa_tak(wynik) -> None:
+    """Dwa warunki „tak” za 2026-01-01, reszta „nie”. Zapis tą samą usługą co przycisk i CLI."""
+    conn = db.polacz(wynik.sciezka_bazy)
+    try:
+        spolka_pozostala_do_2025(conn, wynik.entity_id)
+        uslugi_estonski.zapisz_oswiadczenia(
+            conn,
+            kontekst=kontekst_testowy("oświadczenia", nip=wynik.entity_id),
+            okres_od=_OKRES,
+            odpowiedzi={o.kod: o.kod in _ZAZNACZONE_TAK for o in podatki_estonski.OSWIADCZENIA},
+        )
+    finally:
+        conn.close()
+
+
+def test_ekran_wczytuje_zapisane_odpowiedzi_i_przesuwa_daty_z_rokiem(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
+    """Zapisane „tak” za 2026-01-01 wracają na ekran jako zaznaczone pola, a warunki bez zapisu zostają puste.
+    Zmiana roku na 2027 przesuwa oba pola dat na 2027-01-01 i wczytuje odpowiedzi tego okresu, w którym
+    nic nie zapisano, więc wszystkie pola są puste.
+    MUTACJA: usuń `setChecked` z `_pokaz_odpowiedzi` — test czerwienieje."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _zapisz_dwa_tak(dwa.spolka)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_estonski
+        assert ekran is not None
+        ekran._rok.setValue(2026)
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_STAN, estonski_modul._POL_OSW, timeout=10000):
+            ekran.odswiez_stan()
+        assert ekran._warunki["brak_sprawozdan_msr"].isChecked()
+        assert ekran._warunki["brak_wylaczen_art_28k"].isChecked()
+        assert not ekran._warunki["zatrudnienie_lub_wydatki"].isChecked()
+
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_STAN, estonski_modul._POL_OSW, timeout=10000):
+            ekran._rok.setValue(2027)
+        assert ekran._od_warunki.text() == "2027-01-01"
+        assert ekran._od_zaw.text() == "2027-01-01"
+        assert not ekran._warunki["brak_sprawozdan_msr"].isChecked()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_zawiadomienie_z_ekranu_zapisuje_zaw_i_wybor_ryczaltu(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
     dwa = dwa_podmioty_jdg_i_spolka
     _przygotuj(dwa.spolka)
