@@ -2188,9 +2188,11 @@ def _zdarzenie_vat_w_zawieszeniu(
     dokumentach wewnętrznych ujętych w JPK, uldze na złe długi i zmianie przeznaczenia. Sprzedaż
     w zawieszeniu wystawia się tylko jako korekta FK (`faktury.wystaw._sprawdz_sprzedaz_poza_zawieszeniem`),
     więc korekta FK w pełnym miesiącu zawieszenia też znosi zwolnienie. Zwykłe zakupy tu nie liczą się,
-    bo ust. 7b nie wymienia odliczenia naliczonego. Korekty z `rejestr_vat_srodek_korekty` nie są ujęte,
+    bo ust. 7b nie wymienia odliczenia naliczonego. Korekta zakupu na minus zmniejsza odliczenie w okresie korekty, więc
+    się liczy (wiersz zwykłego zakupu z ujemnym VAT w K_41 albo K_43); na metodzie kasowej rozstrzyga ją ujemna kwota
+    z `vat_kasowy.zakupy_okresu`. Korekty z `rejestr_vat_srodek_korekty` nie są ujęte,
     bo ich okres wynika z daty oddania, a nie z kolumny okresu. Korekty art. 89a i 89b (zwrot ulgi, K_46 i K_47)
-    nie mają wiersza okresu, więc pyta się o nie dynamicznie (`korekty_vat.czy_korekty_zle_dlugi_w_okresie`). Pkt 1 (zwrot) jest uchylony."""
+    nie mają wiersza okresu, więc pyta się o nie dynamicznie razem z K_44 i K_45 (`korekty_vat.czy_korekty_w_okresie`). Pkt 1 (zwrot) jest uchylony."""
     pierwszy, ostatni = _miesiace_okresu_jpk(conn, okres, od_dzialalnosci)
     zapytania = (
         "SELECT 1 FROM rejestr_vat_import_uslug WHERE okres BETWEEN ? AND ?",
@@ -2200,6 +2202,8 @@ def _zdarzenie_vat_w_zawieszeniu(
         "SELECT 1 FROM rejestr_vat_wewnetrzny WHERE okres BETWEEN ? AND ? "
         "AND powod_braku_vat IS NULL AND anulowany_powod IS NULL",
         "SELECT 1 FROM rejestr_vat_sprzedaz WHERE okres BETWEEN ? AND ?",
+        "SELECT 1 FROM rejestr_vat_zakup WHERE okres BETWEEN ? AND ? AND anulowany_powod IS NULL AND kasowa = 0 "
+        "AND (k_41 LIKE '-%' OR k_43 LIKE '-%')",
         "SELECT 1 FROM rejestr_vat_raport_kasy WHERE okres BETWEEN ? AND ?",
         "SELECT 1 FROM rejestr_vat_zle_dlugi WHERE okres BETWEEN ? AND ?",
         "SELECT 1 FROM rejestr_vat_zmiana_przeznaczenia WHERE substr(data_zmiany, 1, 7) BETWEEN ? AND ?",
@@ -2223,7 +2227,11 @@ def _zdarzenie_vat_w_zawieszeniu(
         if vat_kasowy.wiersze_okresu(conn, okres_miesiaca):
             return True, ""
         try:
-            if korekty_vat.czy_korekty_zle_dlugi_w_okresie(conn, okres_miesiaca):
+            if korekty_vat.czy_korekty_w_okresie(conn, okres_miesiaca):
+                return True, ""
+            # Zakup kasowy rozstrzyga tylko ujemna kwota w jego okresie: korekta na minus zmniejsza odliczenie.
+            zakupy = vat_kasowy.zakupy_okresu(conn, okres_miesiaca)
+            if any(kwota < 0 for _wiersz, kwoty in zakupy for kwota in kwoty.values()):
                 return True, ""
         except NieprawidloweDaneError as blad:
             # Odmowa z danych korekt (np. nieczytelny XML faktury) nie może zgubić JPK ani przewrócić listy: okres zostaje

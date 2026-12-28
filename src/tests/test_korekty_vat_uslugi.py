@@ -1672,8 +1672,8 @@ def test_zakup_bez_zaplaty_daje_korekte_89b_wiec_zawieszenie_jej_nie_zwalnia(con
         "<Platnosc><TerminPlatnosci><Termin>2027-01-10</Termin></TerminPlatnosci></Platnosc>",
     )
 
-    assert korekty_vat.czy_korekty_zle_dlugi_w_okresie(conn, "2027-04") is True
-    assert korekty_vat.czy_korekty_zle_dlugi_w_okresie(conn, "2027-05") is False
+    assert korekty_vat.czy_korekty_w_okresie(conn, "2027-04") is True
+    assert korekty_vat.czy_korekty_w_okresie(conn, "2027-05") is False
 
 
 def test_zakup_zaplata_w_ostatnim_dniu_okresu_90_dnia_nie_daje_k46_ani_k47(conn, monkeypatch, tmp_path):
@@ -3186,7 +3186,7 @@ def test_nieczytelny_xml_zakupu_daje_odmowe_predykatu_z_powodem_a_zawieszenie_ni
     )
 
     with pytest.raises(NieprawidloweDaneError) as blad:
-        korekty_vat.czy_korekty_zle_dlugi_w_okresie(conn, "2027-04")
+        korekty_vat.czy_korekty_w_okresie(conn, "2027-04")
     assert blad.value.kod == "korekty.brak_terminu_zakupu"
 
     dotyczy, powod = podatki_profil.jpk_dotyczy_okresu_z_powodem(cfg, conn, "2027-04", date(2026, 1, 1))
