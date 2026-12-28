@@ -379,6 +379,42 @@ def test_sprawdz_integralnosc_zdrowej_bazy_daje_ok_i_zapisuje_dziennik(
 # --- testuj_odtworzenie (mutacja: katalog + dziennik) -----------------------
 
 
+def test_sprawdz_integralnosc_zwraca_wszystkie_usterki(
+    cfg: Konfiguracja, conn: sqlite3.Connection, kontekst: Kontekst
+):
+    """Każda usterka idzie do wyniku, a nie tylko pierwszy wiersz `PRAGMA integrity_check`.
+
+    Tabela z CHECK i dwiema wstawionymi złamanymi wierszami (przy wyłączonych ograniczeniach) daje dwie linie o CHECK.
+    Stary kod brał `fetchone()`, więc wynik miał jedną linię. Oczekiwane: dokładnie dwie linie, obie o CHECK constraint.
+    """
+    conn.execute("CREATE TABLE t(x INTEGER CHECK(x > 0))")
+    conn.execute("PRAGMA ignore_check_constraints = 1")
+    conn.execute("INSERT INTO t(x) VALUES (-1)")
+    conn.execute("INSERT INTO t(x) VALUES (-2)")
+    conn.execute("PRAGMA ignore_check_constraints = 0")
+
+    wynik = uslugi_backup.sprawdz_integralnosc(cfg, conn, kontekst=kontekst)
+
+    linie = wynik.splitlines()
+    assert len(linie) == 2
+    assert all("CHECK constraint" in linia for linia in linie)
+
+
+def test_opis_integralnosci_rozroznia_zdrowa_i_uszkodzona_baze():
+    """Zdrowa baza dostaje zdanie o zdrowiu, uszkodzona listę usterek i instrukcję odtworzenia.
+
+    Stary kod nie znał opisu, więc o uszkodzeniu komunikat był surowym tekstem SQLite bez instrukcji. Oczekiwane:
+    w opisie wszystkie usterki i zdanie "nie zapisuj dalej, odtwórz z kopii sprzed uszkodzenia".
+    """
+    assert "zdrow" in uslugi_backup.opis_integralnosci("ok").lower()
+
+    opis = uslugi_backup.opis_integralnosci("row 12 missing from index\nCHECK constraint failed in t")
+
+    assert "row 12 missing from index" in opis
+    assert "CHECK constraint failed in t" in opis
+    assert "nie zapisuj dalej, odtwórz z kopii sprzed uszkodzenia" in opis
+
+
 def test_testuj_odtworzenie_sukces_zapisuje_dziennik_i_widoczny_w_stan_kopii(
     cfg: Konfiguracja, conn: sqlite3.Connection, kontekst: Kontekst, tmp_path: Path
 ):
