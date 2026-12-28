@@ -440,8 +440,8 @@ def test_potwierdz_korekte_progu_zdejmuje_pozycje_a_numer_spoza_listy_odmawia(cf
                if p.identyfikator.startswith("oss-korekta:")]
     assert [p.identyfikator for p in pozycje] == ["oss-korekta:FV/2027/1"]
     # Karta mówi o dostawie z WCZEŚNIEJSZĄ datą: to ona przesuwa próg na fakturę wystawioną wcześniej krajowo.
-    assert "dostawą z wcześniejszą datą" in pozycje[0].zdanie
-    assert "dostawą z późniejszą datą" not in pozycje[0].zdanie
+    assert "dostawa z wcześniejszą datą" in pozycje[0].zdanie
+    assert "dostawa z późniejszą datą" not in pozycje[0].zdanie
     assert pozycje[0].cel_nawigacji == "OSS"
 
     uslugi_oss.potwierdz_korekte_progu(conn, numer="FV/2027/1", kontekst=_kontekst())
