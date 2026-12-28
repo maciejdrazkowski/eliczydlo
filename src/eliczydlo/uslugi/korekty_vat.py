@@ -3213,7 +3213,9 @@ UDZIAL_NIEZNANY = "nieznany"
 
 
 class NieznanyUdzial(NamedTuple):
-    """Wiersz bez zapisanego udziału pojazdu, z częściowym prawem. Korekta roczna go nie liczy, tylko wskazuje."""
+    """Wiersz, którego korekta roczna nie liczy, tylko wskazuje: z częściowym prawem bez zapisanego udziału pojazdu
+    (`KorektyRoczne.nieznane`) albo pojazd po zmianie przeznaczenia, którego proporcja po zmianie nie jest 100 %
+    (`KorektyRoczne.zmiany_pojazdu`)."""
 
     strona: Literal["zakup", "nabycie"]
     wiersz_id: int
@@ -3223,11 +3225,13 @@ class NieznanyUdzial(NamedTuple):
 
 class KorektyRoczne(NamedTuple):
     """Korekta roczna art. 91 ust. 1 za rok: kwota K_45 po id wiersza zakupu, po id nabycia (WNT, IMP) i wiersze
-    z nieznanym udziałem pojazdu, do wyjaśnienia przy korekcie."""
+    z nieznanym udziałem pojazdu, do wyjaśnienia przy korekcie. `zmiany_pojazdu` to pojazdy po zmianie przeznaczenia,
+    których proporcja po zmianie nie jest 100 % (przy 100 % korekta idzie przez K_44, a wiersz pomija)."""
 
     zakup: dict[int, Decimal]
     nabycie: dict[int, Decimal]
     nieznane: tuple[NieznanyUdzial, ...]
+    zmiany_pojazdu: tuple[NieznanyUdzial, ...] = ()
 
 
 def _udzial_wiersza(udzial_wpisu: str | None, udzial_wiersza: str | None) -> Decimal | str:
@@ -3326,18 +3330,27 @@ def korekty_roczne(conn: sqlite3.Connection, rok: int) -> KorektyRoczne:
     zakup: dict[int, Decimal] = {}
     nabycie: dict[int, Decimal] = {}
     nieznane: list[NieznanyUdzial] = []
+    zmiany_pojazdu: list[NieznanyUdzial] = []
     for faktura_id, prawo, proporcja_wstepna, udzial_wiersza, udzial_wpisu in wiersze_zakupu:
-        if udzial_wpisu is not None and conn.execute(
-            "SELECT 1 FROM rejestr_vat_zmiana_przeznaczenia WHERE faktura_zakupu_id = ?", (faktura_id,)
-        ).fetchone() is not None:
-            # Zmiana wykorzystania zmienia odliczenie pojazdu, a wiersz zakupu niesie odliczenie z chwili wpisu. Korekta
-            # z tego wiersza byłaby liczona od złego stanu, więc program odmawia zamiast ją policzyć.
-            raise NieprawidloweDaneError(
-                f"Pojazd z faktury zakupu #{faktura_id} zmienił wykorzystanie, a korekta roczna art. 91 ust. 1 liczy się "
-                "z odliczenia z chwili wpisu. Program nie zgaduje tej kwoty.",
-                kod="korekty.pojazd_zmiana_w_korekcie_rocznej",
-            )
         vat = rv.netto_i_vat_zakupu_pln(conn, faktura_id)[1]
+        ostatnia_zmiana = (
+            conn.execute(
+                "SELECT prawo_do_odliczenia, proporcja_odliczenia FROM rejestr_vat_zmiana_przeznaczenia "
+                "WHERE faktura_zakupu_id = ? ORDER BY data_zmiany DESC, id DESC LIMIT 1",
+                (faktura_id,),
+            ).fetchone()
+            if udzial_wpisu is not None
+            else None
+        )
+        if ostatnia_zmiana is not None:
+            # Zmiana wykorzystania zmienia odliczenie pojazdu, a wiersz zakupu niesie odliczenie z chwili wpisu. Korekta
+            # roczna z tego wiersza byłaby zła, więc pojazd po zmianie na 100 % w obu latach pomija się (korekta idzie
+            # przez K_44), a w pozostałych przypadkach idzie do wyjaśnień jak środek trwały.
+            if proporcja_roku_zakonczonego != _JEDEN or _udzial_prawa(ostatnia_zmiana[0], ostatnia_zmiana[1]) != _JEDEN:
+                zmiany_pojazdu.append(
+                    NieznanyUdzial("zakup", int(faktura_id), _dowod(conn, "zakup", faktura_id), vat)
+                )
+            continue
         udzial = _udzial_wiersza(udzial_wpisu, udzial_wiersza)
         if isinstance(udzial, str):
             nieznane.append(NieznanyUdzial("zakup", int(faktura_id), _dowod(conn, "zakup", faktura_id), vat))
@@ -3354,7 +3367,7 @@ def korekty_roczne(conn: sqlite3.Connection, rok: int) -> KorektyRoczne:
         roznica = _roznica_roczna(vat, _dec(proporcja_wstepna), udzial, proporcja_roku_zakonczonego)
         if roznica != _ZERO:
             nabycie[int(nabycie_id)] = roznica
-    return KorektyRoczne(zakup, nabycie, tuple(nieznane))
+    return KorektyRoczne(zakup, nabycie, tuple(nieznane), tuple(zmiany_pojazdu))
 
 
 #: Powody wyjaśnień korekty z proporcji (K_44), gdy kwoty nie da się policzyć.
@@ -3794,6 +3807,20 @@ def _wyjasnienie_udzialu(okres: str, nieznany: NieznanyUdzial) -> WyjasnienieKor
     )
 
 
+def _wyjasnienie_zmiany_pojazdu(okres: str, zmiana: NieznanyUdzial) -> WyjasnienieKorekty:
+    """Pozycja przy korekcie rocznej dla pojazdu po zmianie przeznaczenia, którego proporcja nie jest 100 %: tak jak
+    dla środka trwałego, bo korekta z proporcji i zmiana dotyczą tego samego odliczenia."""
+    return WyjasnienieKorekty(
+        okres=okres,
+        rodzaj="zmiana_przeznaczenia",
+        strona=zmiana.strona,
+        faktura_id=zmiana.wiersz_id,
+        dowod=zmiana.dowod,
+        kwota=zmiana.vat,
+        powod=_POWOD_ZMIANY_PRZEZNACZENIA,
+    )
+
+
 def _korekty_roczne_okresu(conn: sqlite3.Connection, okres: str) -> KorektyRoczne:
     """Korekty roczne (K_45) wchodzące w `okres`: pierwszy okres roku następnego (art. 91 ust. 3). Podatnik
     miesięczny składa go w styczniu, kwartalny w deklaracji za pierwszy kwartał (marzec). Bez metody JPK z profilu
@@ -3803,7 +3830,7 @@ def _korekty_roczne_okresu(conn: sqlite3.Connection, okres: str) -> KorektyRoczn
         return pusta
     rok = int(okres[:4]) - 1
     kwoty = korekty_roczne(conn, rok)
-    if not (kwoty.zakup or kwoty.nabycie or kwoty.nieznane):
+    if not (kwoty.zakup or kwoty.nabycie or kwoty.nieznane or kwoty.zmiany_pojazdu):
         return pusta
     kwartalny = podatki_profil.jpk_kwartalny(conn, f"{rok + 1:04d}-01", date.min)
     if kwartalny is None:
@@ -3842,6 +3869,8 @@ def _korekty_okresu(
         zakup.append(_wiersz_nabycia(conn, nabycie_id, {"k_45": kwota}))
     for nieznany in roczne.nieznane:
         wyjasnienia.append(_wyjasnienie_udzialu(okres, nieznany))
+    for zmiana in roczne.zmiany_pojazdu:
+        wyjasnienia.append(_wyjasnienie_zmiany_pojazdu(okres, zmiana))
     for strona, id_wiersza, kwota in _korekty_proporcji_srodkow(conn, okres, wyjasnienia):
         if strona == "nabycie":
             zakup.append(_wiersz_nabycia(conn, id_wiersza, {"k_44": kwota}))
