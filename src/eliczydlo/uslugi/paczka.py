@@ -100,21 +100,35 @@ def _pozycje_okresu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> 
     return wynik
 
 
+#: Ile pozycji liczy się w jednej zewnętrznej próbie. Zapisy porcji znikają przed następną, więc transakcja nie rośnie
+#: z liczbą zakupów w miesiącu.
+PORCJA_SKUTKOW = 100
+
+
 def _policz_skutki(
     cfg: Konfiguracja, conn: sqlite3.Connection, kontekst: Kontekst, pozycje: tuple[model.PozycjaPaczki, ...]
 ) -> tuple[model.PozycjaPaczki, ...]:
-    """Skutki wszystkich pozycji w jednej zewnętrznej próbie. Każda pozycja z operacją ma własną próbę wewnętrzną,
-    w której najpierw wykonują się pozycje, od których zależy, a potem ona sama."""
-    return proba(conn, lambda: _skutki_w_probie(cfg, conn, kontekst, pozycje))
-
-
-def _skutki_w_probie(
-    cfg: Konfiguracja, conn: sqlite3.Connection, kontekst: Kontekst, pozycje: tuple[model.PozycjaPaczki, ...]
-) -> tuple[model.PozycjaPaczki, ...]:
+    """Skutki pozycji w porcjach po `PORCJA_SKUTKOW`. Zależności liczą się na całej paczce, więc podział na porcje nie
+    zmienia tego, od czego co zależy. Każda pozycja z operacją ma własną próbę wewnętrzną, w której najpierw wykonują
+    się pozycje, od których zależy, a potem ona sama."""
     po_blokadzie = tuple(_zablokuj_zalezne(pozycje))
     paczka = {p.klucz: p for p in po_blokadzie}
     wynik: list[model.PozycjaPaczki] = []
-    for p in po_blokadzie:
+    for start in range(0, len(po_blokadzie), PORCJA_SKUTKOW):
+        porcja = po_blokadzie[start : start + PORCJA_SKUTKOW]
+        wynik.extend(proba(conn, lambda porcja=porcja: _skutki_w_probie(cfg, conn, kontekst, porcja, paczka)))
+    return tuple(wynik)
+
+
+def _skutki_w_probie(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    kontekst: Kontekst,
+    porcja: tuple[model.PozycjaPaczki, ...],
+    paczka: dict[str, model.PozycjaPaczki],
+) -> tuple[model.PozycjaPaczki, ...]:
+    wynik: list[model.PozycjaPaczki] = []
+    for p in porcja:
         if p.operacja is None:
             wynik.append(p)
             continue

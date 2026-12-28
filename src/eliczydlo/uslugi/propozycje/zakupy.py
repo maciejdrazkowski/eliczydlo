@@ -19,10 +19,10 @@ from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.ksef import widok as ksef_widok
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import reguly as kpir_reguly
+from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat.model import PodstawaCzesciowego, PrawoDoOdliczenia
 from eliczydlo.uslugi import kpir as uslugi_kpir
-from eliczydlo.uslugi import zamkniecie_okresu
 from eliczydlo.uslugi.propozycje import model
 
 RODZAJ = "zakup"
@@ -79,7 +79,7 @@ def zbierz(
 
 
 def komunikat(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> str:
-    """Zdanie dla miesiąca, w którym jest zakup podatnika ryczałtu (ujmie go krok A12). Pusty, gdy takiego nie ma."""
+    """Zdanie dla miesiąca, w którym jest zakup podatnika ryczałtu, którego paczka jeszcze nie ujmuje. Pusty, gdy takiego nie ma."""
     del cfg
     for faktura in ksef_widok.faktury_zakupu_roku(conn, int(okres[:4])):
         if faktura.mozna_zaksiegowac and faktura.data_wystawienia[:7] == okres and _ryczalt(conn, faktura):
@@ -170,13 +170,16 @@ def _pozycja(
     miesiac = faktura.data_wystawienia[:7]
     if miesiac != okres:
         rok = int(faktura.data_wystawienia[:4])
-        if _rok_zamkniety(cfg, conn, rok):
+        if _rok_zamkniety(conn, rok):
             return _zbuduj(
                 faktura,
                 odcisk,
                 grupa="zablokowana",
                 podstawa="rok zamknięty",
-                uwaga=f"Cały rok {rok} jest zamknięty, więc koszt tej faktury nie wejdzie do KPiR w tym roku.",
+                uwaga=(
+                    f"Rok {rok} jest zamknięty, więc otwarcie jego miesiąca nie zadziała. "
+                    "Koszt tej faktury zostaje do ujęcia tylko przez korektę."
+                ),
             )
         return _zbuduj(faktura, odcisk, grupa="pytanie", podstawa="miesiąc zamknięty", pytanie=_PYTANIE_ZAMKNIETEGO)
 
@@ -408,8 +411,8 @@ def _netto_w_zlotych(conn: sqlite3.Connection) -> dict[int, Decimal | None]:
     return wynik
 
 
-def _rok_zamkniety(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> bool:
-    return all(zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, f"{rok}-{m:02d}") for m in range(1, 13))
+def _rok_zamkniety(conn: sqlite3.Connection, rok: int) -> bool:
+    return kpir_zamkniecie_roku.czy_rok_zamkniety(conn, rok)
 
 
 def _ryczalt(conn: sqlite3.Connection, faktura: ksef_widok.WierszFakturyZakupu) -> bool:
