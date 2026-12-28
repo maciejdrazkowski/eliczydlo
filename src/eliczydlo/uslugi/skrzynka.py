@@ -501,7 +501,7 @@ def _pozycje_domkniec_spolki(
     `kpir zamknij` (skrzynka podpowiadała polecenie, które
     spółce odmówi) ani `ksiegi zamknij` (to zamknęłoby cały rok).
 
-    Miesiąc już domknięty odpada: `stan_miesiaca` stawia wtedy krok 7 na
+    Miesiąc już domknięty odpada (miękkie domknięcie już przed bramką): `stan_miesiaca` stawia wtedy krok 7 na
     „Zakończone" (czyta ślad `rozliczenie_miesiac_domkniety`), a pozycja,
     która nie znika po wykonaniu czynności, uczy przewijania skrzynki bez
     czytania."""
@@ -520,6 +520,9 @@ def _pozycje_domkniec_spolki(
         if miesiac in widziane or miesiac >= okres_biezacy or uslugi_zaleglosci.okres_po_koncu(miesiac, koniec):
             continue
         widziane.add(miesiac)
+        # Miękko domknięty miesiąc ma już ślad w dzienniku, więc bramki nie liczy wcale.
+        if uslugi_rozliczenie.domkniecie_miekkie_ts(conn, miesiac):
+            continue
         bramka = uslugi_rozliczenie.bramka_miesiaca(cfg, conn, miesiac)
         if bramka.poza_zakresem_ksiegi or not bramka.mozna_zamknac:
             continue
@@ -640,44 +643,53 @@ def _pozycje_zamkniec(
     kandydatów i kategoria `Do zatwierdzenia` byłaby pusta zawsze.
 
     Podmiot na księgach rachunkowych idzie GAŁĘZIĄ OBOK
-    (`_pozycje_domkniec_spolki`), a nie tędy: `uslugi.kpir.dane_zamkniec`
-    i `kpir.stan.stan_ksiegi` czytają wyłącznie tor podatkowej księgi,
-    więc na bazie spółki dawały pustkę nie do odróżnienia od „nic nie
-    czeka"."""
+    (`_pozycje_domkniec_spolki`), a nie tędy: `kpir.stan.stan_ksiegi`
+    czyta wyłącznie tor podatkowej księgi, więc na bazie spółki dawała
+    pustkę nie do odróżnienia od „nic nie czeka".
+
+    Miesiące czyta się z `stan_ksiegi` dla roku poprzedniego i bieżącego: to
+    jedyne miejsce, skąd bierze się zarówno lista miesięcy z wpisami, jak i
+    flaga `zamkniety`. `dane_zamkniec` nie jest tu czytane, bo liczy blokady
+    bieżącego miesiąca i sumy roku, a skrzynka ich nie potrzebuje."""
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return _pozycje_domkniec_spolki(cfg, conn, okres_biezacy)
 
     # Poprzedni rok też: grudzień niezamkniętego roku nie może zniknąć 1 stycznia.
-    wiersze = [w for r in (rok - 1, rok) for w in uslugi_kpir.dane_zamkniec(cfg, conn, r).miesiace]
-    miesiace_z_wpisami = {m.miesiac for r in (rok - 1, rok) for m in stan_ksiegi(conn, r).miesiace}
+    # Miesiące sprzed `data_rozpoczecia` odpadają: porównanie "RRRR-MM" jest leksykograficznie poprawne.
+    poczatek = cfg.data_rozpoczecia.isoformat()[:7]
     koniec = uslugi_zaleglosci.koniec_podmiotu(cfg, conn)
     pozycje: list[PozycjaSkrzynki] = []
-    for wiersz in wiersze:
-        if wiersz.zamkniety or wiersz.okres >= okres_biezacy or uslugi_zaleglosci.okres_po_koncu(wiersz.okres, koniec):
-            continue
-        if wiersz.okres not in miesiace_z_wpisami:
-            continue
-        bramka = uslugi_rozliczenie.bramka_miesiaca(cfg, conn, wiersz.okres)
-        if bramka.poza_zakresem_ksiegi or not bramka.mozna_zamknac:
-            continue
-        pozycje.append(
-            PozycjaSkrzynki(
-                identyfikator=f"zamkniecie:{wiersz.okres}",
-                kategoria="Do zatwierdzenia",
-                waga="Wysoki",
-                tytul=f"Miesiąc {wiersz.okres} gotowy do zamknięcia",
-                zdanie=(
-                    f"Miesiąc {wiersz.okres} ma wpisy, przeszedł wszystkie "
-                    "sprawdzenia i nie jest zamknięty — zostaje decyzja o "
-                    "zapieczętowaniu księgi."
-                ),
-                termin=None,
-                termin_tekst="",
-                zrodlo="Zamknięcia",
-                cel_nawigacji="Zamknięcia",
-                naprawa=f"python -m eliczydlo kpir zamknij --okres {wiersz.okres}",
+    for r in (rok - 1, rok):
+        for miesiac in stan_ksiegi(conn, r).miesiace:
+            okres = miesiac.miesiac
+            if (
+                miesiac.zamkniety
+                or okres < poczatek
+                or okres >= okres_biezacy
+                or uslugi_zaleglosci.okres_po_koncu(okres, koniec)
+            ):
+                continue
+            bramka = uslugi_rozliczenie.bramka_miesiaca(cfg, conn, okres)
+            if bramka.poza_zakresem_ksiegi or not bramka.mozna_zamknac:
+                continue
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"zamkniecie:{okres}",
+                    kategoria="Do zatwierdzenia",
+                    waga="Wysoki",
+                    tytul=f"Miesiąc {okres} gotowy do zamknięcia",
+                    zdanie=(
+                        f"Miesiąc {okres} ma wpisy, przeszedł wszystkie "
+                        "sprawdzenia i nie jest zamknięty — zostaje decyzja o "
+                        "zapieczętowaniu księgi."
+                    ),
+                    termin=None,
+                    termin_tekst="",
+                    zrodlo="Zamknięcia",
+                    cel_nawigacji="Zamknięcia",
+                    naprawa=f"python -m eliczydlo kpir zamknij --okres {okres}",
+                )
             )
-        )
     return tuple(pozycje)
 
 

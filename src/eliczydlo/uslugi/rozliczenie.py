@@ -610,7 +610,7 @@ def _miesiace_okresu_obrotowego(okres: ksiegi_model.OkresObrotowy) -> list[str]:
 ZDARZENIE_DOMKNIECIE_MIESIACA = "rozliczenie_miesiac_domkniety"
 
 
-def _domkniecie_miekkie_ts(conn: sqlite3.Connection, okres: str) -> str:
+def domkniecie_miekkie_ts(conn: sqlite3.Connection, okres: str) -> str:
     """Znacznik czasu ostatniego miękkiego domknięcia `okres` albo pusty
     napis — czysty odczyt `dziennik_zdarzen`.
 
@@ -2068,7 +2068,7 @@ def _bramka_miesiaca_z_bazy(cfg: Konfiguracja, conn: sqlite3.Connection, okres: 
             f"niespełnion{'y' if len(blokujace_zamkniecie) == 1 else 'e'} — rozwiąż "
             f"problemy z listy kontrolnej przed {czynnosc}m miesiąca."
         )
-    elif ksiegi_handlowe and _domkniecie_miekkie_ts(conn, okres):
+    elif ksiegi_handlowe and domkniecie_miekkie_ts(conn, okres):
         # Miękkie domknięcie NIE jest pieczęcią: `mozna_zamknac`
         # zostaje prawdą, bo dopisanie dekretu do tego miesiąca dalej jest
         # dozwolone, a powtórne domknięcie dopisuje kolejny ślad. Status
@@ -5813,7 +5813,7 @@ def _podsumowanie_zamkniecia_z_bazy(
             zamknieto_ts = str(pieczec["zamknieto_ts"] or "")
             suma_kontrolna = str(pieczec["suma_kontrolna"] or "")
         else:
-            zamknieto_ts = _domkniecie_miekkie_ts(conn, okres)
+            zamknieto_ts = domkniecie_miekkie_ts(conn, okres)
             suma_kontrolna = ""
         pusty = okres_obrotowy is None or not _dekrety_miesiaca(
             conn, okres, okres_obrotowy
