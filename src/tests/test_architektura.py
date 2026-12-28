@@ -1825,6 +1825,11 @@ _R8_JAWNIE_WSPOLNE: dict[str, Callable[[Konfiguracja, sqlite3.Connection], objec
     ),
     # Ewidencja wpłat jest jedna dla obu form: lista zaliczek CIT czekających na okres czyta ją bez formy prawnej.
     "zaliczki_cit_bez_okresu": lambda cfg, conn: uslugi_podatki.zaliczki_cit_bez_okresu(conn),
+    # Okresy do wyboru przy zaliczce CIT za miesiąc na granicy okresów: odczyt bez odmowy. Dla każdej formy bez
+    # księgi handlowej (JDG, spółka cywilna) zwraca pustą listę, więc nie odmawia i nie pokazuje okresów.
+    "okresy_zaliczki_cit_miesiaca": lambda cfg, conn: uslugi_podatki.okresy_zaliczki_cit_miesiaca(
+        cfg, conn, _R8_OKRES
+    ),
 }
 
 
@@ -2065,8 +2070,8 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 53 and len(_R8_JAWNIE_WSPOLNE) == 24, (
-        "Zestawienie wylicza 53 funkcje pod bramą i 24 jawnie wspólne; "
+    assert len(_R8_POD_BRAMA) == 53 and len(_R8_JAWNIE_WSPOLNE) == 25, (
+        "Zestawienie wylicza 53 funkcje pod bramą i 25 jawnie wspólnych; "
         "usunięcie okresu ubezpieczenia `usun_okres_ubezpieczenia` jest pod bramą, bo jego CLI jest w bramie KPiR; "
         "poprawka osoby `popraw_osobe_ubezpieczenia` oraz poprawka i usunięcie podstawy z etatu "
         "(`popraw_podstawe_etatu`, `usun_podstawe_etatu`) są wspólne jak zapis podstawy, bo ich CLI jest poza bramą; "
