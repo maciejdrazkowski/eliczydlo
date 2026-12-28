@@ -625,3 +625,152 @@ def test_migracja_0351_zostawia_stare_wiersze_bez_potwierdzenia(tmp_path):
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute("UPDATE srodek_trwaly SET potwierdzenie_placowki = 2")
     conn.close()
+
+
+def _stary_srodek_2025(conn: sqlite3.Connection, **nadpisania) -> int:
+    """Środek przyjęty 10.03.2025, przed prowadzeniem KPiR w programie: remanent jest tylko za 2026 (fixture),
+    więc raty 2025 nie wrócą do księgi. Wartość 12 000 zł, stawka 20 %: rata 200 zł, pierwsza za 2025-04."""
+    dane = {
+        "nazwa": "Stary sprzęt",
+        "kst": "491",
+        "data_przyjecia": date(2025, 3, 10),
+        "wartosc_poczatkowa": Decimal("12000"),
+        "stawka_amortyzacji_roczna": Decimal("0.20"),
+    }
+    dane.update(nadpisania)
+    return srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        dane.pop("nazwa"),
+        dane.pop("kst"),
+        dane.pop("data_przyjecia"),
+        dane.pop("wartosc_poczatkowa"),
+        dane.pop("stawka_amortyzacji_roczna"),
+        **dane,
+    )
+
+
+def test_zbycie_starego_srodka_z_odpisami_przed_programem_przechodzi(conn: sqlite3.Connection):
+    # Ręcznie: 12 000 zł x 20 % / 12 = 200 zł miesięcznie, rata od 2025-04. Przed programem 9 rat 2025-04..12 = 1 800 zł.
+    # W programie zaksięgowano 2026-01..03 = 3 x 200 = 600 zł. Wartość niezamortyzowana: 12 000 - 1 800 - 600 = 9 600 zł.
+    srodek_id = _stary_srodek_2025(
+        conn, odpisy_przed_programem=Decimal("1800"), odpisy_przed_programem_do="2025-12"
+    )
+    for miesiac in ("2026-01", "2026-02", "2026-03"):
+        srodki_trwale.zaksieguj_odpis(conn, srodek_id, miesiac)
+
+    wiersz = srodki_trwale.wszystkie_srodki_trwale(conn)[0]
+    assert wiersz.dotychczasowe_odpisy == Decimal("2400")
+    assert wiersz.wartosc_netto == Decimal("9600")
+
+    wynik = srodki_trwale.zbadz_skladnik(
+        conn, srodek_id, data_zbycia=date(2026, 3, 15),
+        przyczyna=srodki_trwale.PRZYCZYNA_ODPLATNE_ZBYCIE, dokument="FV/3/2026", przychod=Decimal("5000"),
+    )
+
+    assert wynik.wartosc_niezamortyzowana == Decimal("9600")
+    assert wynik.luki == ()
+    assert conn.execute("SELECT data_zbycia FROM srodek_trwaly WHERE id = ?", (srodek_id,)).fetchone()[0] == "2026-03-15"
+
+
+def test_plan_po_odpisach_przed_programem_sumuje_sie_do_reszty(conn: sqlite3.Connection):
+    # Ręcznie: 12 000 - 1 800 = 10 200 zł. Rozkład 60 rat po 200 zł (2025-04..2030-03) po odrzuceniu 9 rat z 2025
+    # daje 51 rat po 200 zł = 10 200 zł, więc nie ma czego obcinać ani dopisywać.
+    srodek_id = _stary_srodek_2025(
+        conn, odpisy_przed_programem=Decimal("1800"), odpisy_przed_programem_do="2025-12"
+    )
+
+    plan = srodki_trwale.plan_odpisow(conn, srodek_id)
+
+    assert all(p.miesiac > "2025-12" for p in plan)
+    assert plan[0].miesiac == "2026-01"
+    assert plan[-1].miesiac == "2030-03"
+    assert sum((p.kwota for p in plan), Decimal("0")) == Decimal("10200")
+
+
+def test_plan_dopisuje_raty_gdy_odpisy_przed_programem_sa_mniejsze(conn: sqlite3.Connection):
+    # Ręcznie: 12 000 - 1 000 = 11 000 zł. Po odrzuceniu 2025 zostaje 51 rat po 200 zł = 10 200 zł, brakuje 800 zł,
+    # czyli 4 raty po 200 zł: 2030-04..2030-07. Suma po 2025-12 = 11 000 zł.
+    srodek_id = _stary_srodek_2025(
+        conn, odpisy_przed_programem=Decimal("1000"), odpisy_przed_programem_do="2025-12"
+    )
+
+    plan = srodki_trwale.plan_odpisow(conn, srodek_id)
+
+    assert plan[-1].miesiac == "2030-07"
+    assert len(plan) == 55
+    assert sum((p.kwota for p in plan), Decimal("0")) == Decimal("11000")
+
+
+def test_plan_obcina_nadwyzke_z_konca(conn: sqlite3.Connection):
+    # Ręcznie: 12 000 - 2 000 = 10 000 zł. Po odrzuceniu 2025 zostaje 10 200 zł, nadwyżka 200 zł obcięta z końca:
+    # ostatnia rata 2030-03 znika, a 2030-02 zostaje. Suma 10 000 zł.
+    srodek_id = _stary_srodek_2025(
+        conn, odpisy_przed_programem=Decimal("2000"), odpisy_przed_programem_do="2025-12"
+    )
+
+    plan = srodki_trwale.plan_odpisow(conn, srodek_id)
+
+    assert plan[-1].miesiac == "2030-02"
+    assert sum((p.kwota for p in plan), Decimal("0")) == Decimal("10000")
+
+
+def test_zbycie_z_luka_w_zamknietym_miesiacu_pokazuje_miesiac_i_kwote(conn: sqlite3.Connection):
+    # Ręcznie: 12 000 zł x 20 % / 12 = 200 zł. Przyjęty 15.07.2026, pierwsza rata 2026-08. Sierpień zaksięgowany, wrzesień
+    # zamknięty bez raty (luka, nie wraca do księgi), październik zaksięgowany. Niezamortyzowana: 12 000 - 200 - 200 = 11 600 zł.
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Laptop", "491", date(2026, 7, 15), Decimal("12000"), Decimal("0.20"),
+    )
+    srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+    conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2026-09')")
+    conn.commit()
+    srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-10")
+
+    wynik = srodki_trwale.zbadz_skladnik(
+        conn, srodek_id, data_zbycia=date(2026, 10, 20),
+        przyczyna=srodki_trwale.PRZYCZYNA_ODPLATNE_ZBYCIE, dokument="FV/10/2026", przychod=Decimal("5000"),
+    )
+
+    assert wynik.luki == (("2026-09", Decimal("200.00")),)
+    assert wynik.wartosc_niezamortyzowana == Decimal("11600")
+    opis = srodki_trwale.opis_zapisu_zbycia(wynik)
+    assert "2026-09" in opis
+    assert "200,00" in opis
+
+
+def test_zbycie_starego_srodka_bez_odpisow_przed_programem_odmawia(conn: sqlite3.Connection):
+    # Raty 2025-04..12 nie mają remanentu i nie ma pola odpisów przed programem: nie da się ich zaksięgować, więc
+    # zbycie nie może zawyżyć wartości niezamortyzowanej. Odmowa przed zapisem, a zbycie nie zostaje w ewidencji.
+    srodek_id = _stary_srodek_2025(conn)
+
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.zbadz_skladnik(
+            conn, srodek_id, data_zbycia=date(2026, 3, 15),
+            przyczyna=srodki_trwale.PRZYCZYNA_ODPLATNE_ZBYCIE, dokument="FV/3/2026", przychod=Decimal("5000"),
+        )
+
+    assert blad.value.kod == "kpir.zbycie_brak_odpisow_przed_programem"
+    assert "odpisy-przed" in str(blad.value)
+    assert conn.execute("SELECT data_zbycia FROM srodek_trwaly WHERE id = ?", (srodek_id,)).fetchone()[0] is None
+
+
+@pytest.mark.parametrize(
+    ("odpisy", "do"),
+    [(Decimal("1800"), None), (None, "2025-12")],
+)
+def test_odpisy_przed_programem_bez_drugiej_daty_odmawia_przed_zapisem(conn: sqlite3.Connection, odpisy, do):
+    # Oba pola są wymagane razem: kwota bez miesiąca nie mówi, które raty objęła, a miesiąc bez kwoty nic nie mówi.
+    with pytest.raises(KpirError) as blad:
+        _stary_srodek_2025(conn, odpisy_przed_programem=odpisy, odpisy_przed_programem_do=do)
+
+    assert blad.value.kod == "kpir.odpisy_przed_niepelne"
+    assert conn.execute("SELECT COUNT(*) FROM srodek_trwaly").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("odpisy", [Decimal("12001"), Decimal("-1")])
+def test_odpisy_przed_programem_poza_zakresem_odmawia_przed_zapisem(conn: sqlite3.Connection, odpisy):
+    # Kwota od 0 do wartości początkowej (przy przyjęciu nic nie jest jeszcze zaksięgowane).
+    with pytest.raises(KpirError) as blad:
+        _stary_srodek_2025(conn, odpisy_przed_programem=odpisy, odpisy_przed_programem_do="2025-12")
+
+    assert blad.value.kod == "kpir.odpisy_przed_zakres"
+    assert conn.execute("SELECT COUNT(*) FROM srodek_trwaly").fetchone()[0] == 0

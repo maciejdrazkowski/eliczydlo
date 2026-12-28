@@ -785,3 +785,61 @@ def test_miesiace_po_zakonczeniu_dzialalnosci_nie_daja_odmowy_ani_ostrzezenia(co
     korzen = etree.fromstring(wynik.xml_bytes)
     assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_14") == "300.00"
     assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_15") == "300.00"
+
+
+def test_odpisy_przed_programem_wchodza_do_G15_bez_ostrzezen(conn, cfg):
+    """Środek 12 000 zł, stawka 20 %, przyjęty 10.03.2025, przed programem odpisy 1 800 zł do 2025-12 (9 rat po 200 zł).
+    W 2026 zaksięgowano raty 01–03 po 200 zł i zbyto go 15.03.2026. Ręcznie: G_14 = 3 x 200 = 600,00 zł;
+    G_15 = 1 800 + 600 = 2 400,00 zł (narastająco, odpisy przed programem wchodzą do G_15, nie do G_14).
+    Raty 2025-04..12 są w odpisach przed programem, więc plan ich nie ma i nie ma ostrzeżeń."""
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    srodek_id = _przyjmij_laptop(
+        conn,
+        kst="491",
+        data_przyjecia=date(2025, 3, 10),
+        data_nabycia=date(2025, 3, 5),
+        wartosc_poczatkowa=Decimal("12000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+        odpisy_przed_programem=Decimal("1800"),
+        odpisy_przed_programem_do="2025-12",
+    )
+    _dopisz_odpisy(conn, srodek_id, {"2026-01": "200.00", "2026-02": "200.00", "2026-03": "200.00"})
+    srodki_trwale.zbadz_skladnik(
+        conn, srodek_id, data_zbycia=date(2026, 3, 15),
+        przyczyna=srodki_trwale.PRZYCZYNA_ODPLATNE_ZBYCIE, dokument="FV/3/2026", przychod=Decimal("5000"),
+    )
+
+    wynik = st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
+
+    assert wynik.ostrzezenia == ()
+    korzen = etree.fromstring(wynik.xml_bytes)
+    assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_14") == "600.00"
+    assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_15") == "2400.00"
+
+
+def test_plan_po_odpisach_przed_programem_bez_zaleglosci_w_G14_i_G15(conn, cfg):
+    """Środek 12 000 zł, stawka 30 %, przyjęty 10.02.2025 (pierwsza rata za 2025-03), przed programem odpisy 3 000 zł
+    do 2025-12 (10 rat po 300 zł). W 2026 zaksięgowano 12 rat po 300 zł. Ręcznie: G_14 = 12 x 300 = 3 600,00 zł;
+    G_15 = 3 000 + 3 600 = 6 600,00 zł. Plan po 2025-12 sumuje się do 9 000 zł (12 000 - 3 000), czyli 2026 r. i 18 rat
+    po nim, a rat 2026 nie trzeba dopisywać, bo są zaksięgowane."""
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    srodek_id = _przyjmij_laptop(
+        conn,
+        data_przyjecia=date(2025, 2, 10),
+        data_nabycia=date(2025, 2, 5),
+        wartosc_poczatkowa=Decimal("12000"),
+        stawka_amortyzacji_roczna=Decimal("0.30"),
+        odpisy_przed_programem=Decimal("3000"),
+        odpisy_przed_programem_do="2025-12",
+    )
+    _dopisz_odpisy(conn, srodek_id, {f"2026-{m:02d}": "300.00" for m in range(1, 13)})
+
+    plan = srodki_trwale.plan_odpisow(conn, srodek_id)
+    assert sum((p.kwota for p in plan if p.miesiac > "2025-12"), Decimal("0")) == Decimal("9000")
+
+    wynik = st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
+
+    assert wynik.ostrzezenia == ()
+    korzen = etree.fromstring(wynik.xml_bytes)
+    assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_14") == "3600.00"
+    assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_15") == "6600.00"
