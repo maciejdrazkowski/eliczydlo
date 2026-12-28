@@ -152,6 +152,11 @@ def widok_wiersza(w: Any, rok: str) -> dict[str, Any]:
     }
 
 
+def _rok_z_zapytania(request: Request, domyslny: int) -> int | None:
+    napis = request.query_params.get("rok")
+    return rok_z_napisu(napis, domyslny) if napis else None
+
+
 def _wiersz_faktury(kon: Any, faktura_id: int) -> Any:
     """Wiersz faktury z adaptera po id; 404, gdy jej nie ma."""
     w = polecenia.pobierz_fakture_sprzedazy(
@@ -1663,6 +1668,7 @@ def _strona_szczegolow(
         "srodowisko_proby": w.srodowisko_proby,
     }
     tor_ksiegi = dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg)
+    rok = _rok_z_zapytania(request, kon.rok_biezacy)
     rok_widoku = str(rok) if rok is not None else str(kon.rok_biezacy)
     # Sekcja rodzaju zał. 15 dotyczy tylko faktury, która weszła do obrotu: szkic nie ma rodzaju do oznaczenia.
     zal15_pozycje = (
