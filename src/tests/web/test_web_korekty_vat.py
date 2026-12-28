@@ -649,6 +649,40 @@ def test_ulga_na_zle_dlugi_bez_terminu_nie_zapisuje_korekty(klient, csrf_sesji, 
 
 
 @pokrywa_mutacje("zastosuj_ulge_zle_dlugi_vat")
+def test_ulga_w_zlozonym_okresie_jpk_pokazuje_zdanie_i_nie_przeladowuje_strony(klient, csrf_sesji, baza_ksiegowa, monkeypatch):
+    """Ulga, której okres (2026-05) ma już złożony JPK, niesie zdanie o korekcie JPK. Strona ma je pokazać: odpowiedź
+    z napisem nie może nieść `HX-Refresh`, bo przeładowanie zgubiłoby zdanie, zanim ktoś je przeczyta (przy ostrzeżeniu
+    odpowiedź zostaje, jak w `Wynik.ostrzezenia`).
+
+    Faktura z 29.01.2026, termin płatności 2.02.2026, okres ulgi 2026-05 (ta sama fixtura co test wyżej). JPK za 2026-05
+    złożony 25.06.2026: wiersz `zlozenie` z rodzajem JPK_V7M i statusem przyjete. Przed poprawką zdanie nie wraca
+    w odpowiedzi strony (napis bez zdania) i odpowiedź dostaje HX-Refresh."""
+    monkeypatch.setattr(faktury_odtworz, "termin_platnosci_z_xml", lambda _conn, _id: date(2026, 2, 2))
+    monkeypatch.setattr(zegar, "teraz", lambda: datetime(2026, 7, 1, 10, 0).astimezone())
+    faktura = _dodaj_fakture_sprzedazy(baza_ksiegowa, data="2026-01-29")
+    rv.zasilanie_sprzedaz(baza_ksiegowa, faktura)
+    baza_ksiegowa.execute(
+        "UPDATE faktura_sprzedazy SET nabywca_rodzaj_id = 'nip', brutto = ?, "
+        "weryfikacja_bialej_listy = ? WHERE id = ?",
+        ("1230.00", '{"status_vat": "Czynny"}', faktura),
+    )
+    baza_ksiegowa.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7M', '2026-05', '2026-06-25', 'przyjete', 'recznie')"
+    )
+    baza_ksiegowa.commit()
+
+    odp = klient.post(
+        "/vat-jpk/korekty/ulga",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "faktura_sprzedazy": str(faktura)},
+    )
+
+    assert odp.status_code == 200
+    assert "Korekta podatku należnego wejdzie do JPK za 2026-05." in odp.text
+    assert "Za 2026-05 JPK jest już złożony, więc trzeba złożyć korektę tego okresu." in odp.text
+    assert "HX-Refresh" not in odp.headers
+
+
 def test_ulga_na_zle_dlugi_z_formularza_zapisuje_wiersz_w_okresie_z_terminu(klient, csrf_sesji, baza_ksiegowa, monkeypatch):
     # Faktura z 29.01.2026: netto 1 000,00 zł, VAT 230,00 zł (23 %), brutto 1 230,00 zł, nabywca NIP czynny na wykazie.
     # Termin płatności 2.02.2026 z XML. 90 dni od terminu: luty 26 dni (do 28.02), marzec 31, kwiecień 30, maj 3,

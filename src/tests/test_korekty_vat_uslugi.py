@@ -5017,6 +5017,47 @@ def test_zapis_progu_liczy_korekte_z_roku_oddania(conn, tmp_path):
     assert (wiersz[0], wiersz[1], wiersz[2]) == (2026, 6, None)
 
 
+def test_zapis_danych_srodka_zwraca_zdanie_tylko_gdy_jpk_za_pierwszy_okres_zlozony(conn):
+    """Środek 20 000 zł netto i 4 600 zł VAT z 04.06.2026, proporcja 50 % (art. 90), przyjęty w ewidencji za 22 300 zł.
+    Pierwszy okres korekty K_44 po oddaniu w 2026 to 2027-01 (profil miesięczny). Dane środka zapisuje się pierwszy raz
+    dopiero w teście, bez fixtury, która zapisuje je już sama.
+
+    Przed złożeniem JPK za 2027-01 zapis zwraca pusty napis. Po złożeniu tego JPK zapis tych samych danych (bez zmiany,
+    więc nic nie jest poprawiane) zwraca pusty napis także, bo wiersz się nie zmienia i zdanie o zmianie danych nie
+    dotyczy. Zdanie o korekcie K_44 wraca przy pierwszym zapisie danych, gdy JPK za ten okres już został złożony.
+    Przed poprawką każdy zapis zwraca zdanie tylko w jednym przypadku, więc drugi przypadek daje inną wartość."""
+    oznacz_profil_vat(conn)
+    zakup = _dodaj_fakture_zakupu(
+        conn, nr_ksef="ZAK-ZDANIE-SRODEK", netto="20000.00", vat="4600.00", data="2026-06-04",
+        przyjecie_ksef="2026-06-04",
+    )
+    rv.zasilanie_zakup(
+        conn, zakup, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5"), podstawa_czesciowego="art90",
+        srodek_trwaly=True,
+    )
+    srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Serwer", "340", date(2026, 6, 4), Decimal("22300.00"), faktura_zakupu_id=zakup,
+        sposob_nabycia="D", dokument_przyjecia="FV/1",
+    )
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7M', '2027-01', '2027-02-25', 'przyjete', 'recznie')"
+    )
+    conn.commit()
+
+    zdanie = korekty_vat.zapisz_dane_srodka(
+        conn, faktura_zakupu_id=zakup, rok_oddania=2026, miesiac_oddania=6, nieruchomosc=False,
+        kontekst=kontekst_testowy(),
+    )
+
+    assert zdanie == "Za 2027-01 JPK jest już złożony, więc trzeba złożyć korektę tego okresu."
+    ponownie = korekty_vat.zapisz_dane_srodka(
+        conn, faktura_zakupu_id=zakup, rok_oddania=2026, miesiac_oddania=6, nieruchomosc=False,
+        kontekst=kontekst_testowy(),
+    )
+    assert ponownie == ""
+
+
 def test_zmiana_progu_nie_liczy_korekty_z_pozniejszego_roku(conn, tmp_path):
     """Środek 19 680 zł (jak wyżej), przyjęty w ewidencji 06.2026 z nieruchomością `False`. Korekta z 03.2029 zbija
     wartość do 13 530 zł. Zmiana na pełne 03.2027 liczy próg z korektami do 2027: 19 680 zł > 15 000 zł, więc bez
