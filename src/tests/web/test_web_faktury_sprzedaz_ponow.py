@@ -375,3 +375,84 @@ def test_dwa_zadania_ponowienia_tego_samego_szkicu_wysylaja_raz(baza_ksiegowa, u
     assert wiersze(
         baza_ksiegowa, "SELECT status, nr_ksef FROM faktura_sprzedazy WHERE id = ?", faktura_id
     ) == [("przyjeta", _NR_KSEF)]
+
+
+TOKEN_NR_KSEF = "token-nr-ksef-0123456789abcdef"
+_NR_RECZNY_WEB = "1122003017-20260826-0A1B2C3D4E5F-7B"
+
+
+def _wyslana_bez_numeru_web(conn, cfg, wysylki, monkeypatch) -> int:
+    """Faktura po przerwanej wysyłce, której KSeF nie potwierdził numerem: `wyslana` bez numeru KSeF."""
+    faktura_id = _szkic_z_zamknieta_proba(conn, cfg, wysylki, monkeypatch)
+    conn.execute("UPDATE faktura_sprzedazy SET status = 'wyslana', nr_ksef = NULL WHERE id = ?", (faktura_id,))
+    conn.commit()
+    return faktura_id
+
+
+def test_formularz_numeru_ksef_widoczny_tylko_dla_wyslanej_bez_numeru(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, wysylki, monkeypatch
+):
+    """Formularz „Wpisz numer KSeF” jest na stronie faktury wyłącznie dla faktury `wyslana` bez numeru. Dla faktury
+    z numerem formularza nie ma, bo wpis nie nadpisuje numeru."""
+    faktura_id = _wyslana_bez_numeru_web(baza_ksiegowa, ustawienia.cfg, wysylki, monkeypatch)
+    odp = klient.get(f"/faktury-sprzedaz/{faktura_id}")
+    assert odp.status_code == 200
+    assert f'action="/faktury-sprzedaz/{faktura_id}/nr-ksef"' in odp.text
+
+    baza_ksiegowa.execute("UPDATE faktura_sprzedazy SET nr_ksef = ? WHERE id = ?", (_NR_RECZNY_WEB, faktura_id))
+    baza_ksiegowa.commit()
+    odp = klient.get(f"/faktury-sprzedaz/{faktura_id}")
+    assert f'action="/faktury-sprzedaz/{faktura_id}/nr-ksef"' not in odp.text
+
+
+@pokrywa_mutacje("wpisz_nr_ksef_reczny")
+def test_wpis_numeru_z_tokenem_zapisuje_numer_i_zamyka_probe(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, wysylki, monkeypatch
+):
+    """Poprawny numer z formularzem i tokenem zapisuje się: faktura `przyjeta` z numerem, a przerwana próba zamknięta
+    z zapisem, że numer wpisał człowiek."""
+    faktura_id = _wyslana_bez_numeru_web(baza_ksiegowa, ustawienia.cfg, wysylki, monkeypatch)
+
+    odp = klient.post(
+        f"/faktury-sprzedaz/{faktura_id}/nr-ksef",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_NR_KSEF, "nr_ksef": _NR_RECZNY_WEB},
+    )
+
+    assert odp.status_code == 200
+    status, nr = wiersze(baza_ksiegowa, "SELECT status, nr_ksef FROM faktura_sprzedazy WHERE id = ?", faktura_id)[0]
+    assert (status, nr) == ("przyjeta", _NR_RECZNY_WEB)
+    szczegoly = wiersze(baza_ksiegowa, "SELECT szczegoly FROM proba_wysylki_ksef WHERE faktura_id = ?", faktura_id)[0][0]
+    assert "wpisany ręcznie" in szczegoly
+
+
+def test_wpis_zlego_numeru_nic_nie_zmienia(klient, csrf_sesji, ustawienia, baza_ksiegowa, wysylki, monkeypatch):
+    """Przepisany znak (zła suma kontrolna) nie zmienia faktury ani próby: status `wyslana`, bez numeru, próba otwarta
+    i nie zamknięta. Usługa odmawia przed zapisem."""
+    faktura_id = _wyslana_bez_numeru_web(baza_ksiegowa, ustawienia.cfg, wysylki, monkeypatch)
+    zly = _NR_RECZNY_WEB[:-1] + "C"
+
+    odp = klient.post(
+        f"/faktury-sprzedaz/{faktura_id}/nr-ksef",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_NR_KSEF, "nr_ksef": zly},
+    )
+
+    assert odp.status_code == 200
+    status, nr = wiersze(baza_ksiegowa, "SELECT status, nr_ksef FROM faktura_sprzedazy WHERE id = ?", faktura_id)[0]
+    assert (status, nr) == ("wyslana", None)
+    assert wiersze(
+        baza_ksiegowa, "SELECT COUNT(*) FROM proba_wysylki_ksef WHERE faktura_id = ? AND zakonczono_ts IS NULL", faktura_id
+    )[0][0] == 1
+
+
+def test_wpis_bez_tokenu_odmawia_i_nic_nie_zapisuje(klient, csrf_sesji, ustawienia, baza_ksiegowa, wysylki, monkeypatch):
+    """Zlecenie bez tokenu operacji nie idzie do usługi, więc nic się nie zmienia. Token chroni przed podwójnym
+    zapisem przy ponownym wysłaniu formularza."""
+    faktura_id = _wyslana_bez_numeru_web(baza_ksiegowa, ustawienia.cfg, wysylki, monkeypatch)
+
+    klient.post(
+        f"/faktury-sprzedaz/{faktura_id}/nr-ksef",
+        data={"csrf": csrf_sesji, "token_operacji": "", "nr_ksef": _NR_RECZNY_WEB},
+    )
+
+    status, nr = wiersze(baza_ksiegowa, "SELECT status, nr_ksef FROM faktura_sprzedazy WHERE id = ?", faktura_id)[0]
+    assert (status, nr) == ("wyslana", None)
