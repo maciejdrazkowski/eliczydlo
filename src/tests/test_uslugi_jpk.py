@@ -1627,6 +1627,7 @@ def test_v7m_ze_zwrotem_przechodzi_kontrole_zgodnosci_i_idzie(tmp_path, conn, ko
         _dodaj_fakture_zakupu(conn, netto="2500.00", vat="500.00", data="2026-08-10"),
         kontekst=kontekst,
         miesiac="2026-08",
+        kolumna_kosztu="15",
         odliczenie="pelne",
     )
     uslugi_jpk.ustaw_nadwyzke_otwarcia(cfg, conn, "2026-08", "0", kontekst=kontekst)

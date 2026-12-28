@@ -2163,7 +2163,10 @@ _R8_KPIR_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], objec
         nip_pracodawcow=[],
     ),
     "zaksieguj_zakup_i_eksportuj": lambda cfg, conn: uslugi_kpir.zaksieguj_zakup_i_eksportuj(
-        cfg, conn, 1, kontekst=kontekst_testowy("reguła 8 KPiR"), miesiac=_R8_OKRES
+        cfg, conn, 1, kontekst=kontekst_testowy("reguła 8 KPiR"), miesiac=_R8_OKRES, kolumna_kosztu="15"
+    ),
+    "zaksieguj_zakup": lambda cfg, conn: uslugi_kpir.zaksieguj_zakup(
+        cfg, conn, 1, kontekst=kontekst_testowy("reguła 8 KPiR"), miesiac=_R8_OKRES, kolumna_kosztu="15"
     ),
     "zaksieguj_korekte_vat_po_utracie_i_eksportuj": lambda cfg, conn: uslugi_kpir.zaksieguj_korekte_vat_po_utracie_i_eksportuj(
         cfg, conn, kontekst=kontekst_testowy("reguła 8 KPiR"), rok=2026
