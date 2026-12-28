@@ -36,6 +36,7 @@ przechodziłby tam, gdzie program się wywraca.
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -1205,7 +1206,8 @@ def test_stan_i_pulpit_nie_licza_numerow_dziennika(spolka) -> None:
     finally:
         conn.set_trace_callback(None)
 
-    assert not [z for z in zapytania if "nr_k" in z]
+    # Samo "nr_k" trafia też w kolumnę nr_ksef listy faktur zakupu; szukamy aliasu podzapytania numeru.
+    assert not [z for z in zapytania if re.search(r"\bnr_k\b", z)]
     roboczy = [p for p in stan.problemy if p.kod == "dekret_roboczy"]
     assert len(roboczy) == 1
     assert roboczy[0].numer_dokumentu == f"dekret {numer_roboczego}"
