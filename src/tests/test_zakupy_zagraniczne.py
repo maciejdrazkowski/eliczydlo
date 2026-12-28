@@ -2359,3 +2359,18 @@ def test_wynik_noty_po_zamknietym_miesiacu_niesie_zdanie_o_poprawie_kosztu(cfg, 
 
     assert "Popraw koszt za 2026-08 w rozliczeniu PIT" in wynik.koszt_opis
     assert "200,00 zł" in wynik.koszt_opis
+
+
+def test_nota_z_data_przyczyny_przed_importem_to_odmowa_bez_zapisu(cfg, conn):
+    """Import UE 1000,00 zł netto z 8.09.2026. Nota −200,00 zł z literówką w roku: data przyczyny 8.09.2025. K_29 −200,00
+    i K_30 −46,00 (ręcznie: 23 % z 200,00) trafiłyby do rejestru za wrzesień 2025, przed powstaniem importu. Program
+    odmawia przed zapisem i nie zmienia bazy."""
+    oznacz_profil_vat(conn, status_vat="czynny")
+    faktura = _dodaj(cfg, conn, ("2026-09-08", "DA-1000-D", _DOSTAWCA_A, "PLN", "1000.00", None, None, "1000.00", "230.00"))
+    faktur_przed = conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0]
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _korekta_importu(cfg, conn, faktura.faktura_zakupu_id, data_przyczyny=date(2025, 9, 8))
+
+    assert blad.value.kod == "rejestr_vat.korekta_importu_data"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == faktur_przed
