@@ -217,12 +217,13 @@ def test_rozstrzygniecie_z_rachunku_walutowego_zleca_kurs_workerowi(
 
 
 @pokrywa_mutacje("uzupelnij_roznice_kursowa")
-def test_roznica_za_srodek_zlotowa_bez_zgody_odmawia_a_po_zgodzie_zostawia_ostrzezenie(
+def test_roznica_za_srodek_zlotowa_bez_zgody_odmawia_a_po_zgodzie_koryguje_wartosc_srodka(
     klient, csrf_sesji, baza_ksiegowa
 ):
     """Zapłata z rachunku w złotych 783,00 zł za 180,00 EUR, środek przyjęty 12.10, zapłata też 12.10. Różnica
     783,00 - 775,80 = 7,20 zł koryguje cenę nabycia (art. 22g ust. 5), więc bez zgody strona odmawia, a po zgodzie
-    wiersz powstaje bez wpisu KPiR, a ostrzeżenie z kwotą 7,20 zł zostaje na ekranie (bez przeładowania, które by je zgubiło).
+    wiersz powstaje bez wpisu KPiR, a wartość początkowa środka rośnie o 7,20 zł (art. 22g ust. 5). Ostrzeżenie zostaje
+    tylko wtedy, gdy środka nie da się skorygować, więc tu go nie ma.
     Rachunek PL0 jest w złotych, więc kurs NBP nie jest potrzebny i zlecenie idzie od razu, bez kolejki."""
     _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
     faktura_id = _faktura_zakupu_zagraniczna(baza_ksiegowa)
@@ -243,13 +244,16 @@ def test_roznica_za_srodek_zlotowa_bez_zgody_odmawia_a_po_zgodzie_zostawia_ostrz
         "/bank/roznica-uzupelnij", data={**dane, "token_operacji": TOKEN + "b", "potwierdz_srodek": "tak"}
     )
     assert po_zgodzie.status_code == 200
-    assert "OSTRZEŻENIE" in po_zgodzie.text and "7,20" in po_zgodzie.text
+    assert "zaksięgowana, KPiR przeliczony" in po_zgodzie.text
+    assert "OSTRZEŻENIE" not in po_zgodzie.text
     assert "HX-Refresh" not in po_zgodzie.headers
     wiersz = baza_ksiegowa.execute(
         "SELECT wartosc_nbp_pln, wartosc_platnosci_pln, kpir_wpis_id FROM roznica_kursowa WHERE pozycja_id = ?",
         (pozycja_id,),
     ).fetchall()
     assert [tuple(w) for w in wiersz] == [("775.80", "783.00", None)]
+    assert baza_ksiegowa.execute("SELECT korekta_srodka FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)).fetchone()[0] == "7.20"
+    assert baza_ksiegowa.execute("SELECT wartosc_poczatkowa FROM srodek_trwaly WHERE faktura_zakupu_id = ?", (faktura_id,)).fetchone()[0] == "783.00"
 
 
 @pokrywa_mutacje("zatwierdz_dopasowanie")
