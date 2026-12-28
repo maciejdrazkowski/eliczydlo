@@ -1517,7 +1517,39 @@ def test_jeden_rachunek_w_dwoch_zapisach_liczy_sie_raz(conn):
     salda, razem, _ = uslugi_prognoza._salda(conn)
 
     assert len(salda) == 1
+    assert salda[0].na_dzien == date(2026, 12, 21)
     assert razem == Decimal("520.00")
+
+
+def test_saldo_starsze_niz_nowsza_operacja_bez_salda_jest_nieznane_z_powodem(conn):
+    """Saldo 1 000,00 zł po 30.11, a 05.12 operacja bez salda: stanu po 05.12 nie widać, więc saldo i suma są
+    nieznane, a powód niesie obie daty. Przed poprawką odrzucone wiersze bez salda zostawiały saldo 1 000,00 zł ze starej daty."""
+    _pozycja(conn, rachunek="PLAAAA", data="2026-11-30", kwota="100.00", saldo="1000.00")
+    _pozycja(conn, rachunek="PLAAAA", data="2026-12-05", kwota="50.00", saldo=None)
+
+    salda, razem, _ = uslugi_prognoza._salda(conn)
+
+    assert len(salda) == 1
+    assert salda[0].saldo is None
+    assert salda[0].na_dzien == date(2026, 12, 5)
+    assert "2026-12-05" in salda[0].powod and "2026-11-30" in salda[0].powod
+    assert razem is None
+
+
+def test_rachunek_walutowy_bez_salda_stoi_na_liscie_i_nie_zmienia_sumy_zl(conn):
+    """Rachunek PLN z saldem 1 000,00 zł i rachunek EUR bez żadnego salda. EUR ma na liście saldo `None` z powodem,
+    bez tekstu salda, a suma w zł zostaje znana: 1 000,00 zł. Przed poprawką rachunku EUR nie było na liście."""
+    _rachunek_kartoteki(conn, "PL61109010140000071219812874", "PLN")
+    _rachunek_kartoteki(conn, "DE89370400440532013000", "EUR")
+    _pozycja(conn, rachunek="PL61109010140000071219812874", data="2026-12-01", kwota="100.00", saldo="1000.00")
+    _pozycja(conn, rachunek="DE89370400440532013000", data="2026-12-01", kwota="20.00", saldo=None)
+
+    salda, razem, _ = uslugi_prognoza._salda(conn)
+
+    eur = [s for s in salda if s.rachunek == "DE89370400440532013000"]
+    assert [(s.saldo, s.saldo_tekst) for s in eur] == [(None, "")]
+    assert eur[0].powod
+    assert razem == Decimal("1000.00")
 
 
 def test_pozycja_samych_odsetek_jest_odsetkami_a_nie_wplata_zero_zl(monkeypatch):
