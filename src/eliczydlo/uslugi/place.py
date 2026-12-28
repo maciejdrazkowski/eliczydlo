@@ -1880,7 +1880,12 @@ def ustaw_zwolnienie_art21(
 
 
 def potwierdz_ciaglosc_zgloszenia_iwa(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok_tekst: str
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok_tekst: str,
+    dzisiaj: date | None = None,
 ) -> None:
     """Człowiek potwierdza, że płatnik był zgłoszony w ZUS nieprzerwanie od 1 stycznia do 31 grudnia
     roku i przez co najmniej 1 dzień w styczniu (art. 31 ust. 7 ustawy o ubezpieczeniach wypadkowych).
@@ -1890,6 +1895,12 @@ def potwierdz_ciaglosc_zgloszenia_iwa(
     if len(tekst) != 4 or not tekst.isdigit() or not 2000 <= int(tekst) <= 2999:
         raise NieprawidloweDaneError("Rok to cztery cyfry, np. 2027.", kod="place.rok")
     rok = int(tekst)
+    dzis = dzisiaj if dzisiaj is not None else date.today()
+    if rok >= dzis.year:
+        raise NieprawidloweDaneError(
+            f"Rok {rok} się jeszcze nie skończył (dziś {dzis:%d.%m.%Y}). Ciągłość potwierdza się za zakończony rok.",
+            kod="place.iwa",
+        )
     with operacja(conn, kontekst), transakcja(conn):
         if rok in kartoteka.lata_z_potwierdzona_ciagloscia(conn):
             raise NieprawidloweDaneError(
