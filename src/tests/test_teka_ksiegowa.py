@@ -23,10 +23,12 @@ import pytest
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.ksiegi import dekretacja, model, osoba, plan_kont
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.uslugi import teka as uslugi_teka
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.test_rejestr_vat_model import plik_xml_zakupu
 
 
 @pytest.fixture
@@ -290,6 +292,117 @@ def test_faktura_wpada_do_teki_okresu_z_rejestru_a_nie_z_daty_wystawienia(
         assert "faktury/FV_2026_11_9.pdf" in teka.namelist()
     with zipfile.ZipFile(grudzien_wynik.sciezka_zip) as teka:
         assert not any("FV_2026_11_9" in n for n in teka.namelist())
+
+
+def _dodaj_zakup_niezaksiegowany(conn: sqlite3.Connection, *, numer: str, data: str, sciezka_xml: Path) -> int:
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu
+            (nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, status_walidacji_xsd)
+        VALUES (?, ?, '1111111111', 'Dostawca', ?, ?, ?, ?, ?, '100.00', '23.00', '123.00',
+                'PLN', ?, 'ok')
+        """,
+        (f"9999999999-{numer.replace('/', '-')}-TEKA", numer, NIP_TESTOWY, data, data, data, data, data,
+         str(sciezka_xml)),
+    )
+    conn.commit()
+    return int(cur.lastrowid or 0)
+
+
+def test_niezaksiegowana_faktura_zakupu_jest_brakiem_a_pominieta_nie(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """Faktura zakupu z 2026-10 bez dekretu idzie na listę braków jako `niezaksięgowana`. Pominięta z tego
+    samego miesiąca (`pominiecie_faktury_zakupu`) nie idzie. Kod sprzed poprawki: lista braków nie ma żadnego
+    wpisu o FV/9, więc asercja na jeden wpis pada."""
+    xml_9 = tmp_path / "FZ_2026_10_9.xml"
+    xml_9.write_bytes(b"<Faktura>zakup</Faktura>")
+    xml_10 = tmp_path / "FZ_2026_10_10.xml"
+    xml_10.write_bytes(b"<Faktura>zakup</Faktura>")
+    _dodaj_zakup_niezaksiegowany(conn, numer="FV/9", data="2026-10-12", sciezka_xml=xml_9)
+    id_pominietej = _dodaj_zakup_niezaksiegowany(
+        conn, numer="FV/10", data="2026-10-14", sciezka_xml=xml_10
+    )
+    conn.execute(
+        "INSERT INTO pominiecie_faktury_zakupu (faktura_zakupu_id, powod) VALUES (?, 'zakup prywatny')",
+        (id_pominietej,),
+    )
+    conn.commit()
+
+    _, braki = uslugi_teka._wpisy_faktur_zakupu(conn, "2026-10")
+
+    assert [b for b in braki if "FV/9" in b] == ["faktura zakupu FV/9: niezaksięgowana"]
+    assert not any("FV/10" in b for b in braki)
+
+
+@pytest.fixture
+def spolka_2026(tmp_path: Path):
+    polaczenie = db.polacz(tmp_path / "spolka.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie, nip=NIP_TESTOWY)
+    model.otworz_okres(polaczenie, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31))
+    osoba.ustal(polaczenie, nazwa="Anna Testowa", od=date(2026, 1, 1))
+    plan_kont.zasiej_plan_kont(polaczenie, obowiazuje_od=date(2026, 1, 1))
+    yield polaczenie
+    polaczenie.close()
+
+
+def test_zakup_z_czynnym_dekretem_spolki_nie_jest_brakiem(
+    spolka_2026: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """Spółka dekretuje zakup w dzienniku, a kolumna `status_ksiegowania` zostaje `niezaksiegowana`. Zakup
+    z czynnym dekretem nie idzie na listę braków. Filtr po samej kolumnie wpisałby go na listę, więc ten test
+    pilnuje, że stan liczy się z dekretu. Ręcznie: zakup z 10.10.2026, brutto 1230,00 zł, dekret zatwierdzony
+    nie jest storno."""
+    conn = spolka_2026
+    xml = plik_xml_zakupu(conn, "zakup-teka-spolka")
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, status_walidacji_xsd
+        ) VALUES (?, 'FV/2026/10/5', '1111111111', 'Dostawca sp. z o.o.', ?, '2026-10-10',
+                  '2026-10-10', '2026-10-10', '2026-10-10', '1000.00', '230.00', '1230.00',
+                  'PLN', ?, 'ok')
+        """,
+        ("9999999999-FV-2026-10-5-ABCDEF123456-Z1", NIP_TESTOWY, str(xml)),
+    )
+    faktura = int(cur.lastrowid or 0)
+    dokument = conn.execute(
+        """
+        INSERT INTO dokument (rodzaj, numer_dokumentu, kontrahent_nip, data_dokumentu, hash_sha256,
+                              sciezka, zrodlo, encja_typ, encja_id)
+        VALUES ('faktura_zakupu', 'FV/2026/10/5', '1111111111', '2026-10-10', 'hash-teka-spolka',
+                'hash-teka-spolka.xml', 'ksef', 'faktura_zakupu', ?)
+        """,
+        (faktura,),
+    ).lastrowid
+    dekretacja.zadekretuj(
+        conn,
+        wzor=dekretacja.schemat("zakup_krajowy"),
+        kwoty=dekretacja.KwotyDokumentu(
+            netto=Decimal("1000.00"), vat=Decimal("230.00"), brutto=Decimal("1230.00")
+        ),
+        data_operacji=date(2026, 10, 10),
+        data_zaksiegowania=date(2026, 10, 10),
+        opis="zakup teka",
+        nip="1111111111",
+        nazwa_kontrahenta="Dostawca sp. z o.o.",
+        dokument_id=int(dokument or 0),
+        termin=date(2026, 10, 24),
+        konta={"koszt": "402"},
+    )
+    conn.commit()
+    assert conn.execute(
+        "SELECT status_ksiegowania FROM faktura_zakupu WHERE id = ?", (faktura,)
+    ).fetchone()[0] == "niezaksiegowana"
+
+    _, braki = uslugi_teka._wpisy_faktur_zakupu(conn, "2026-10")
+
+    assert not any("FV/2026/10/5" in b for b in braki)
 
 
 def test_zly_miesiac_odmawia(conn: sqlite3.Connection, cfg: Konfiguracja) -> None:
