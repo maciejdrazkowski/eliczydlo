@@ -468,6 +468,7 @@ def test_cofniecie_gotowki_rr_w_kontrahentach_odmawia_a_rr_cofnij_zaplate_cofa_c
 
     with pytest.raises(NieprawidloweDaneError, match=f"rr cofnij-zaplate --id {wynik.id}") as blad:
         kontrahenci.cofnij_zaplate_bez_rachunku(
+            cfg,
             conn, faktura_zakupu_id=fz_id, wpis_id=wpis_id, powod="pomyłka", kontekst=_kontekst()
         )
 
@@ -502,6 +503,7 @@ def test_wystawienie_rr_z_gotowka_na_zakupie_odmawia_w_obu_drogach_cofniecia(cfg
 
     with pytest.raises(NieprawidloweDaneError, match=f"rr cofnij-zaplate --id {wynik.id}"):
         kontrahenci.cofnij_zaplate_bez_rachunku(
+            cfg,
             conn, faktura_zakupu_id=fz_wystawienia, wpis_id=wpis_id, powod="pomyłka", kontekst=_kontekst()
         )
 

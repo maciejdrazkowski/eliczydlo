@@ -721,16 +721,23 @@ class ZamknijSzkicDialog(QDialog):
     uzasadnienia i pisemnej frazy z numerem i środowiskiem próby. Przycisk czeka, aż oba pola będą wpisane.
     Odpytanie KSeF i decyzję podejmuje usługa, nie dialog: dialog tylko zbiera i pokazuje skutek."""
 
-    def __init__(self, numer: str, srodowisko: str, fraza: str, parent: QWidget | None = None) -> None:
+    def __init__(self, numer: str, srodowisko: str | None, fraza: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._fraza = fraza
         self.setWindowTitle(f"Zamknij szkic: {numer}")
         uklad = QVBoxLayout(self)
-        skutki = QLabel(
-            f"Faktura {numer} zostanie odrzucona z powodem i nie wejdzie do obrotu. Zastępczą wystawia się osobno.\n"
-            f"Środowisko próby: {srodowisko.upper()}. Przed zamknięciem program zapyta KSeF o każdą próbę tego szkicu.\n"
-            "Gdy KSeF zna fakturę, nie odpowiada albo od próby nie minęło 30 minut, nic nie zostanie zapisane."
-        )
+        if srodowisko is None:
+            # Szkic bez próby wysyłki: nie ma środowiska ani pytania KSeF, bo do KSeF nic nie wyszło.
+            skutki = QLabel(
+                f"Faktura {numer} nie była wysyłana do KSeF. Zostanie odrzucona z powodem i nie wejdzie do obrotu, "
+                "a jej numer nie wróci do puli."
+            )
+        else:
+            skutki = QLabel(
+                f"Faktura {numer} zostanie odrzucona z powodem i nie wejdzie do obrotu. Zastępczą wystawia się osobno.\n"
+                f"Środowisko próby: {srodowisko.upper()}. Przed zamknięciem program zapyta KSeF o każdą próbę tego szkicu.\n"
+                "Gdy KSeF zna fakturę, nie odpowiada albo od próby nie minęło 30 minut, nic nie zostanie zapisane."
+            )
         skutki.setWordWrap(True)
         uklad.addWidget(skutki)
         if srodowisko == "prod":
@@ -738,7 +745,10 @@ class ZamknijSzkicDialog(QDialog):
 
         formularz = QFormLayout()
         self._pole_uzasadnienie = QLineEdit()
-        self._pole_uzasadnienie.setPlaceholderText("co sprawdzono w aplikacji KSeF i dlaczego szkicu nie da się ponowić")
+        self._pole_uzasadnienie.setPlaceholderText(
+            "dlaczego szkic nie będzie dokończony" if srodowisko is None
+            else "co sprawdzono w aplikacji KSeF i dlaczego szkicu nie da się ponowić"
+        )
         self._pole_fraza = QLineEdit()
         self._pole_fraza.setPlaceholderText(fraza)
         formularz.addRow("Uzasadnienie:", self._pole_uzasadnienie)

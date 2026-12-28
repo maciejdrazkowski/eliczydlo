@@ -194,11 +194,9 @@ to szkic zostaje z tym samym numerem, a plan `wystawiana` czeka na ponowienie wy
 potem na wznowienie. Plan z fakturą w toku nie da się porzucić
 (`faktury plan odrzuc` odmawia), bo mogła już wyjść do KSeF.
 
-Szkic zamknięty poleceniem `faktury zamknij-szkic` (opis w `ksef/README.md`) przy wznowieniu daje plan `odrzucona`.
-Komunikat mówi, że szkic zamknięto po próbie, która nie doszła. Rozpoznanie idzie po wpisie dziennika
-`faktura_szkic_zamkniety` tej faktury, nie po powodzie. Z tego planu nie wystawi się drugiej faktury: `odrzucona` nie
-wraca do `czeka`, a szkic z próbą wysyłki tam nie wraca (`cofnij_plan_do_czeka`). Zastępczą wystawia się poleceniem
-`faktury wystaw ... --zastepuje NUMER`, z nowym numerem.
+Szkic zamknięty poleceniem `faktury zamknij-szkic` (opis w `ksef/README.md`) przy wznowieniu daje plan `odrzucona`. Z tego planu nie wystawi się drugiej faktury: `odrzucona` nie wraca do `czeka`, a szkic z próbą wysyłki tam nie wraca (`cofnij_plan_do_czeka`).
+
+Komunikat ma dwa warianty. Rozpoznaje je wpis dziennika `faktura_szkic_zamkniety` i to, czy była próba wysyłki, nie powód. Po próbie, która nie doszła, komunikat mówi o zamknięciu po próbie wysyłki, a zastępczą wystawia się poleceniem `faktury wystaw ... --zastepuje NUMER`, z nowym numerem. Bez próby (szkic nie wyszedł do KSeF) komunikat mówi o zamknięciu bez wysyłki do KSeF: `--zastepuje` pojawia się tylko wtedy, gdy szkic zastępował inną fakturę, a w pozostałych przypadkach wystawia się nową fakturę bez zastępowania. Szkic bez próby wysyłki z zapisanym nabywcą zamyka się bez pytania KSeF w każdym trybie. Wystawienie dla innego nabywcy albo z inną korygowaną fakturą odmawia `faktury.szkic_innego_nabywcy` przed rezerwacją numeru, a odpięcie wskazania zastępowanej zdejmuje też nabywcę szkicu bez próby.
 
 Daty: `--data-wystawienia` nie rusza daty sprzedaży. Data przychodu w PIT to wcześniejsza z dat
 sprzedaży i wystawienia (art. 14 ust. 1c ustawy o PIT), a data sprzedaży trafia na fakturę

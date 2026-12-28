@@ -156,6 +156,7 @@ from eliczydlo.faktury.wystaw import (
     PodsumowaniePonowienia,
     TrybWystawienia,
     WynikPonowienia,
+    polecenie_zamiast_zamknietego_szkicu,
 )
 from eliczydlo.jpk import uzgodnienie as jpk_uzgodnienie
 from eliczydlo.jpk.bramka import TrybAutoryzacji
@@ -2006,21 +2007,28 @@ def wznow_plan_faktury(
             "do `czeka`; wystawienie weźmie ten sam numer.",
         )
     if status == "odrzucona":
-        zamknieto_szkic = ksef_rozstrzygnij.szkic_zamkniety_po_probie(conn, faktura_id)
+        zamknieto_szkic = ksef_rozstrzygnij.zamknieto_szkic(conn, faktura_id)
         uslugi_kartoteka.oznacz_odrzucona(conn, plan_id, kontekst=kontekst)
         if zamknieto_szkic:
             # Szkic zamknięty poleceniem `faktury zamknij-szkic` nie był odrzucony przez KSeF: próba nie doszła,
             # a program zamknął szkic po sprawdzeniu w KSeF. Plan dostaje ten sam stan co po odrzuceniu przez KSeF,
             # bo szkic z próbą wysyłki nie wraca do `czeka` (`cofnij_plan_do_czeka`), stan `odrzucona` nie ma wyjścia.
+            po_probie = ksef_proba.ma_probe(conn, faktura_id)
+            if po_probie:
+                poczatek = (
+                    f"Szkic {numer} zamknięto po próbie wysyłki, która nie doszła do KSeF (`faktury zamknij-szkic`)."
+                )
+            else:
+                poczatek = f"Szkic {numer} zamknięto bez wysyłki do KSeF (`faktury zamknij-szkic`)."
+            zastepstwo = polecenie_zamiast_zamknietego_szkicu(conn, faktura_id, po_probie=po_probie)
             return WynikWznowienia(
                 plan_id,
                 "odrzucona",
                 faktura_id,
                 numer,
-                f"Szkic {numer} zamknięto po próbie wysyłki, która nie doszła do KSeF (`faktury zamknij-szkic`). "
+                f"{poczatek} "
                 f"Plan nr {plan_id} oznaczono `odrzucona` i nie wraca do `czeka`, więc ten plan nie wystawi drugiej "
-                f"faktury. Ponowne wystawienie tej sprzedaży: `python -m eliczydlo faktury wystaw ... --zastepuje "
-                f"{numer}` z danymi zastępczej, z nowym numerem.",
+                f"faktury. {zastepstwo}",
             )
         return WynikWznowienia(
             plan_id,
@@ -2470,9 +2478,11 @@ def rozstrzygnij_probe_ksef_recznie(
     )
 
 
-def fraza_zamkniecia_szkicu(srodowisko: str, numer: str) -> str:
-    """Pisemne potwierdzenie zamknięcia szkicu po próbie: okno, strona i CLI budują ten sam napis. Nazywa
-    środowisko próby, bo dla `prod` to decyzja o produkcyjnym numerze faktury."""
+def fraza_zamkniecia_szkicu(srodowisko: str | None, numer: str) -> str:
+    """Pisemne potwierdzenie zamknięcia szkicu: okno, strona i CLI budują ten sam napis. Nazywa środowisko próby,
+    bo dla `prod` to decyzja o produkcyjnym numerze faktury. Szkic bez próby nie ma środowiska, więc fraza go nie nazywa."""
+    if not srodowisko:
+        return f"ZAMKNIJ SZKIC {numer}"
     return f"ZAMKNIJ SZKIC {srodowisko.upper()} {numer}"
 
 
@@ -3218,6 +3228,18 @@ def pobierz_do_zaplaty(
     return uslugi_kontrahenci.do_zaplaty(conn, data_platnosci)
 
 
+def pobierz_faktura_do_zaplaty(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    *,
+    data_platnosci: date,
+    kontekst: Kontekst,
+) -> uslugi_kontrahenci.PlatnoscDoZaplaty | None:
+    """Pozycja jednej faktury z listy „Do zapłaty”: ta sama funkcja co `do_zaplaty`, ale bez budowania całej listy."""
+    return uslugi_kontrahenci.faktura_do_zaplaty(conn, faktura_zakupu_id, data_platnosci)
+
+
 def pobierz_faktury_do_sprawdzenia_rachunku(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> list[FakturaDoSprawdzenia]:
@@ -3282,6 +3304,30 @@ def zapisz_zawiadomienie_zaw_nr(
     )
 
 
+def pobierz_zawiadomienia_zaw_nr(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[uslugi_kontrahenci.ZawiadomienieZawNr, ...]:
+    """Ta sama funkcja usługowa co `kontrahenci zaw-nr-lista` w wierszu poleceń."""
+    return uslugi_kontrahenci.lista_zawiadomien_zaw_nr(conn)
+
+
+def usun_zawiadomienie_zaw_nr(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    zawiadomienie_id: int,
+    powod: str,
+    *,
+    kontekst: Kontekst,
+) -> None:
+    """Ta sama funkcja usługowa co `kontrahenci zaw-nr-usun` w wierszu poleceń. Powód jest obowiązkowy."""
+    uslugi_kontrahenci.usun_zawiadomienie_zaw_nr(
+        conn,
+        zawiadomienie_id=zawiadomienie_id,
+        powod=powod,
+        kontekst=kontekst,
+    )
+
+
 def zapisz_zaplate_bez_rachunku(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3310,10 +3356,11 @@ def cofnij_zaplate_bez_rachunku(
     powod: str,
     *,
     kontekst: Kontekst,
-) -> Decimal:
+) -> uslugi_kontrahenci.CofnietaZaplata:
     """Cofa zapłatę gotówką `wpis_id` tej faktury, pokazaną użytkownikowi; usługa odmawia, gdy nie jest to ostatni wpis
     faktury. Powód zostaje w dzienniku. Zwraca cofniętą kwotę."""
     return uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
+        cfg,
         conn,
         faktura_zakupu_id=faktura_zakupu_id,
         wpis_id=wpis_id,

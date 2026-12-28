@@ -7275,6 +7275,8 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
         print(f"  {faktura.numer_faktury} — {faktura.sprzedawca_nazwa} ({nip_dostawcy})")
         print(f"    brutto {faktura.opis_brutto}, wystawiona {faktura.data_wystawienia}")
         print("    " + pozycja.oznaczenie_sprawdzenia)
+        for ostrzezenie in pozycja.ostrzezenia:
+            print(f"    UWAGA: {ostrzezenie}")
         # Bez NIP sprzedawcy (import usług, WNT) nie ma czego sprawdzić w wykazie MF, więc polecenia też nie ma.
         if faktura.sprzedawca_nip:
             kwota_polecenia = "" if faktura.brutto_pln is None else f"--kwota {faktura.brutto_pln} "
@@ -7333,6 +7335,44 @@ def _polecenie_kontrahenci_zaw_nr(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_kontrahenci_zaw_nr_lista(args: argparse.Namespace) -> int:
+    """`kontrahenci zaw-nr-lista`: zapisane zawiadomienia ZAW-NR z numerem wpisu, potrzebnym do `zaw-nr-usun`."""
+    from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+
+    _cfg, conn = _otworz_baze(args)
+    try:
+        wpisy = uslugi_kontrahenci.lista_zawiadomien_zaw_nr(conn)
+    finally:
+        conn.close()
+    if not wpisy:
+        print("Nie ma zapisanych zawiadomień ZAW-NR.")
+        return 0
+    for wpis in wpisy:
+        print(f"id={wpis.id}  NIP {wpis.nip}  rachunek {wpis.rachunek}  złożono {wpis.data_zlozenia.isoformat()}")
+    return 0
+
+
+def _polecenie_kontrahenci_zaw_nr_usun(args: argparse.Namespace) -> int:
+    """`kontrahenci zaw-nr-usun --id --powod`: usuwa błędnie wpisane zawiadomienie ZAW-NR. Koszt wraca do oceny bez niego."""
+    from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_kontrahenci.usun_zawiadomienie_zaw_nr(
+            conn,
+            zawiadomienie_id=args.id,
+            powod=args.powod,
+            kontekst=_kontekst(cfg, "kontrahenci zaw-nr-usun"),
+        )
+    except ValueError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Usunięto zawiadomienie ZAW-NR nr {args.id}. Koszt wraca do oceny bez niego.")
+    return 0
+
+
 def _polecenie_kontrahenci_zaplata_bez_rachunku(args: argparse.Namespace) -> int:
     """`kontrahenci zaplata-bez-rachunku --faktura --kwota --data`: zapisuje
     zapłatę bez rachunku płatniczego i od razu pokazuje komunikat kosztu
@@ -7385,7 +7425,8 @@ def _polecenie_kontrahenci_zaplata_bez_rachunku_cofnij(args: argparse.Namespace)
                     return 1
             print(f"BŁĄD: Faktura zakupu o id={args.faktura} nie ma zapłaty bez rachunku do cofnięcia.")
             return 1
-        kwota = uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
+        cofnieta = uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
+            cfg,
             conn,
             faktura_zakupu_id=args.faktura,
             wpis_id=args.wpis,
@@ -7397,7 +7438,9 @@ def _polecenie_kontrahenci_zaplata_bez_rachunku_cofnij(args: argparse.Namespace)
         return 1
     finally:
         conn.close()
-    print(f"Cofnięto zapłatę bez rachunku {formatuj_kwote(kwota)} zł za fakturę id={args.faktura}.")
+    print(f"Cofnięto zapłatę bez rachunku {formatuj_kwote(cofnieta.kwota)} zł za fakturę id={args.faktura}.")
+    if cofnieta.uwaga:
+        print(cofnieta.uwaga)
     return 0
 
 
@@ -8006,7 +8049,6 @@ def _polecenie_faktury_zamknij_szkic(args: argparse.Namespace) -> int:
     ponowić, zamyka się jako `odrzucona` po ponownym zapytaniu KSeF. Ta sama usługa co okno i strona
     (`klienci.polecenia.zamknij_szkic_nie_do_ponowienia`). Bramka `prod` jak przy ponowieniu: bez flagi odmowa przed KSeF."""
     from eliczydlo.bledy import BladProgramuError
-    from eliczydlo.faktury import wystaw as faktury_wystaw
     from eliczydlo.klienci import polecenia as klienci_polecenia
 
     cfg, conn = _otworz_baze(args)
@@ -8016,10 +8058,13 @@ def _polecenie_faktury_zamknij_szkic(args: argparse.Namespace) -> int:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
-    print(
-        f"Zamykanie szkicu {podsumowanie.numer} (id={args.id}): próba w środowisku "
-        f"{podsumowanie.srodowisko or 'brak próby'}."
-    )
+    if podsumowanie.srodowisko is None:
+        print(f"Zamykanie szkicu {podsumowanie.numer} (id={args.id}): faktura nie była wysyłana do KSeF.")
+    else:
+        print(
+            f"Zamykanie szkicu {podsumowanie.numer} (id={args.id}): próba w środowisku "
+            f"{podsumowanie.srodowisko}."
+        )
     if podsumowanie.srodowisko == "prod" and not args.potwierdzam_srodowisko:
         print(
             "ODMOWA: próba poszła do środowiska prod. Podaj --potwierdzam-srodowisko, żeby jawnie potwierdzić "
@@ -8041,13 +8086,12 @@ def _polecenie_faktury_zamknij_szkic(args: argparse.Namespace) -> int:
         conn.close()
         return 1
     rozstrzygniecie = wynik.rozstrzygniecie
-    seria = conn.execute("SELECT seria FROM faktura_sprzedazy WHERE id = ?", (rozstrzygniecie.faktura_id,)).fetchone()[0]
     conn.close()
-    print(f"Szkic {rozstrzygniecie.numer} (id={rozstrzygniecie.faktura_id}) zamknięty jako odrzucona.")
     print(
-        "  faktura nie jest w obrocie; zamiast niej wystaw poleceniem "
-        f"`python -m eliczydlo {faktury_wystaw.POLECENIE_ZASTEPCZEJ[seria].format(numer=rozstrzygniecie.numer)}`."
+        f"Szkic {rozstrzygniecie.numer} (id={rozstrzygniecie.faktura_id}) zamknięty jako odrzucona. "
+        "Faktura nie jest w obrocie."
     )
+    print(f"  {wynik.zamiast}")
     return 0
 
 
@@ -24376,8 +24420,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         choices=["tak", "nie"],
         default=None,
         help=(
-            "przy podwyżce w innym miesiącu niż faktura korygowana (TypKorekty=2) wymagane: "
-            "`tak`, gdy przyczyna istniała przy wystawieniu (odmowa z TypKorekty=1), `nie`, gdy powstała później"
+            "przy podwyżce w innym miesiącu niż faktura korygowana wymagane: `tak`, gdy przyczyna istniała przy "
+            "wystawieniu (tylko TypKorekty=1), `nie`, gdy powstała później; przy `nie` podaj --data-przyczyny"
         ),
     )
     koryguj_parser.add_argument(
@@ -24387,8 +24431,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         metavar="YYYY-MM-DD",
         help=(
-            "przy `--przyczyna-od-wystawienia nie` w miesiącu innym niż korekta: dzień, w którym przyczyna "
-            "powstała; program nie zgaduje okresu, a inny miesiąc niż korekty odmawia z instrukcją"
+            "przy `--przyczyna-od-wystawienia nie`: dzień, w którym przyczyna powstała; TypKorekty=1 przyjmuje miesiąc "
+            "obowiązku faktury, TypKorekty=2 miesiąc korekty, a inny miesiąc odmawia z instrukcją"
         ),
     )
     koryguj_parser.add_argument("--srodowisko", choices=["test", "prod"], default=None)
@@ -24512,13 +24556,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zamknij_szkic_parser = faktury_sub.add_parser(
         "zamknij-szkic",
         help=(
-            "zamknij szkic po próbie bez wyniku, którego nie da się ponowić (brak albo zmiana XML): "
-            "po ponownym zapytaniu KSeF faktura staje się odrzucona i można wystawić zastępczą"
+            "zamknij szkic, którego nie da się ponowić: po próbie bez wyniku (brak albo zmiana XML) program najpierw "
+            "pyta KSeF, a po zamknięciu faktura staje się odrzucona i można wystawić zastępczą; szkic bez próby "
+            "wysyłki (nie wyszedł do KSeF) zamyka się bez pytania KSeF, także offline, i nic nie zastępuje"
         ),
     )
     zamknij_szkic_parser.add_argument("--id", type=int, required=True, metavar="ID", help="id szkicu faktury sprzedaży")
     zamknij_szkic_parser.add_argument(
-        "--uzasadnienie", required=True, help="co sprawdzono i dlaczego szkicu nie da się ponowić"
+        "--uzasadnienie",
+        required=True,
+        help=(
+            "co sprawdzono i dlaczego szkicu nie da się ponowić; przy szkicu bez próby wysyłki wystarczy powód "
+            "(bez pytania KSeF)"
+        ),
     )
     zamknij_szkic_parser.add_argument(
         "--potwierdzam",
@@ -26335,6 +26385,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
         metavar="YYYY-MM-DD",
         help="dzień złożenia zawiadomienia (wymagany: data złożenia to fakt, program jej nie zgaduje)",
     )
+
+    kontrahenci_sub.add_parser(
+        "zaw-nr-lista",
+        help="pokaż zapisane zawiadomienia ZAW-NR z numerami wpisów do usunięcia",
+    )
+    zaw_nr_usun_parser = kontrahenci_sub.add_parser(
+        "zaw-nr-usun",
+        help="usuń błędnie wpisane zawiadomienie ZAW-NR (powód zostaje w dzienniku)",
+    )
+    zaw_nr_usun_parser.add_argument("--id", type=int, required=True, metavar="ID", help="numer wpisu z zaw-nr-lista")
+    zaw_nr_usun_parser.add_argument("--powod", required=True, help="dlaczego usuwasz wpis, obowiązkowo")
 
     zaplata_parser = kontrahenci_sub.add_parser(
         "zaplata-bez-rachunku",
@@ -29762,6 +29823,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
         getattr(args, "kontrahenci_polecenie", None) == "zaw-nr"
     ):
         return _polecenie_kontrahenci_zaw_nr(args)
+
+    if args.polecenie == "kontrahenci" and (
+        getattr(args, "kontrahenci_polecenie", None) == "zaw-nr-lista"
+    ):
+        return _polecenie_kontrahenci_zaw_nr_lista(args)
+
+    if args.polecenie == "kontrahenci" and (
+        getattr(args, "kontrahenci_polecenie", None) == "zaw-nr-usun"
+    ):
+        return _polecenie_kontrahenci_zaw_nr_usun(args)
 
     if args.polecenie == "kontrahenci" and (
         getattr(args, "kontrahenci_polecenie", None) == "zaplata-bez-rachunku"
