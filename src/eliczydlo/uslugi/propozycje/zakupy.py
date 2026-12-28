@@ -23,10 +23,14 @@ from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat.model import PodstawaCzesciowego, PrawoDoOdliczenia
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import ksef as uslugi_ksef
+from eliczydlo.uslugi import zamkniecie_okresu
+from eliczydlo.uslugi.decyzje_paczki import DecyzjaPaczki
 from eliczydlo.uslugi.propozycje import model
 
 RODZAJ = "zakup"
 OPERACJA = "kpir zaksieguj zakup"
+OPERACJA_POMIN = "ksef pomin"
 
 _OKNO = model.Wariant(
     kod="okno",
@@ -60,13 +64,14 @@ def zbierz(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     okres: str,
-    decyzje: Mapping[str, object],
+    decyzje: Mapping[str, DecyzjaPaczki],
     wczesniejsze: tuple[model.PozycjaPaczki, ...],
 ) -> tuple[model.PozycjaPaczki, ...]:
     """Pozycje zakupów miesiąca `okres` (otwartego). Czysty odczyt: reguły i historia po jednym odczycie każda.
 
-    `decyzje` i `wczesniejsze` czytają dopiero kolejne rodzaje (przychody, bank); zakupy ich nie potrzebują."""
-    del decyzje, wczesniejsze
+    Czynna decyzja człowieka o tym samym odcisku idzie przed regułami. `wczesniejsze` czytają dopiero kolejne rodzaje
+    (przychody, bank); zakupy ich nie potrzebują."""
+    del wczesniejsze
     reguly = {r.sprzedawca_nip: r for r in kpir_reguly.reguly(conn)}
     historia = kpir_reguly.historia_sprzedawcow(conn)
     netto = _netto_w_zlotych(conn)
@@ -74,7 +79,7 @@ def zbierz(
     for faktura in _kandydaci(cfg, conn, okres):
         if _ryczalt(conn, faktura):
             continue
-        pozycje.append(_pozycja(cfg, conn, okres, faktura, reguly, historia, netto.get(faktura.id)))
+        pozycje.append(_pozycja(cfg, conn, okres, faktura, reguly, historia, netto.get(faktura.id), decyzje))
     return tuple(pozycje)
 
 
@@ -97,6 +102,8 @@ def wykonaj(
 ) -> model.Skutek:
     """Zapisuje pozycję przez tę samą usługę co `kpir zaksieguj zakup` i zwraca skutek. Wołana w próbie, więc
     wszystko, co zapisze, zniknie razem z nią."""
+    if operacja == OPERACJA_POMIN:
+        return _pomin(cfg, conn, kontekst=kontekst, argumenty=argumenty)
     if operacja != OPERACJA:
         raise NieprawidloweDaneError(f"Nieznana operacja paczki: {operacja}.", kod="paczka.nieznana_operacja")
     kolumna = argumenty.get("kolumna")
@@ -107,10 +114,13 @@ def wykonaj(
     proporcja = Decimal(argumenty["proporcja"]) if "proporcja" in argumenty else None
     podstawa = cast(PodstawaCzesciowego | None, argumenty.get("podstawa_czesciowego"))
     miesiac = argumenty["miesiac"]
+    faktura_id = int(argumenty["faktura_id"])
+    if argumenty.get("reprezentacja") == "tak":
+        _oznacz_reprezentacje(cfg, conn, kontekst, faktura_id)
     zapis = uslugi_kpir.zaksieguj_zakup(
         cfg,
         conn,
-        int(argumenty["faktura_id"]),
+        faktura_id,
         kontekst=kontekst,
         miesiac=miesiac,
         kolumna_kosztu=kolumna,
@@ -124,6 +134,97 @@ def wykonaj(
         zaplata=None,
         zdania=(f"Kolumna {kolumna}, {miesiac}",),
     )
+
+
+def _oznacz_reprezentacje(cfg: Konfiguracja, conn: sqlite3.Connection, kontekst: Kontekst, faktura_id: int) -> None:
+    """Zakup z reprezentacją nie ma kosztu w KPiR. Oznaczenie idzie przed zapisem w tej samej próbie; gdy faktura
+    jest już oznaczona, nie wołam go drugi raz."""
+    wiersz = conn.execute("SELECT COALESCE(reprezentacja, 0) FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()
+    if wiersz is not None and int(wiersz[0]) == 1:
+        return
+    uslugi_kpir.oznacz_zakup_jako_reprezentacje(cfg, conn, kontekst=kontekst, faktura_zakupu_id=faktura_id, reprezentacja=True)
+
+
+def _pomin(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, argumenty: Mapping[str, str]) -> model.Skutek:
+    """„Nie księguję”: pominięcie faktury przez tę samą usługę co `ksef pomin`. Pusty powód odmawia tam."""
+    uslugi_ksef.pomin_fakture_zakupu(
+        cfg, conn, int(argumenty["faktura_id"]), powod=argumenty.get("powod", ""), kontekst=kontekst
+    )
+    return model.Skutek(
+        koszt=Decimal("0.00"),
+        vat_odliczony=Decimal("0.00"),
+        zaplata=None,
+        zdania=("Faktura nie wejdzie do księgi",),
+    )
+
+
+def _warianty_wydatku(faktura: ksef_widok.WierszFakturyZakupu, okres: str) -> tuple[model.Wariant, ...]:
+    """Drogi z pytania „Co to za wydatek?”: kolumny kosztu, reprezentacja, nie księguję, pełne okno."""
+
+    def zapis(kod: str, etykieta: str, kolumna: str, *dodatkowe: tuple[str, str]) -> model.Wariant:
+        return model.Wariant(
+            kod=kod,
+            etykieta=etykieta,
+            operacja=OPERACJA,
+            argumenty=_argumenty(faktura.id, okres, kolumna, "przepis", None, None) + dodatkowe,
+            skutek=None,
+            otworz=None,
+            odmowa=None,
+        )
+
+    return (
+        zapis("kolumna_12", "Towar lub materiały", "12"),
+        zapis("kolumna_13", "Transport i koszty zakupu", "13"),
+        zapis("kolumna_15", "Pozostałe koszty", "15"),
+        zapis("reprezentacja", "Reprezentacja", "15", ("reprezentacja", "tak")),
+        model.Wariant(
+            kod="nie_ksieguje",
+            etykieta="Nie księguję",
+            operacja=OPERACJA_POMIN,
+            argumenty=(("faktura_id", str(faktura.id)),),
+            skutek=None,
+            otworz=None,
+            odmowa=None,
+        ),
+        model.Wariant(
+            kod="pelne_okno",
+            etykieta="Samochód albo sprzęt",
+            operacja="",
+            argumenty=(),
+            skutek=None,
+            otworz="faktury_zakup",
+            odmowa=None,
+        ),
+    )
+
+
+def _warianty_miesiaca(
+    cfg: Konfiguracja, conn: sqlite3.Connection, faktura: ksef_widok.WierszFakturyZakupu
+) -> tuple[model.Wariant, ...]:
+    """Do trzech najbliższych otwartych miesięcy roku faktury, po miesiącu faktury.
+
+    Wariant nie niesie kolumny kosztu: ten krok jej nie zna. `wykonaj` odmawia wtedy z „Wybierz kolumnę kosztu.”."""
+    rok = faktura.data_wystawienia[:4]
+    po_fakturze = faktura.data_wystawienia[:7]
+    wynik: list[model.Wariant] = []
+    for numer in range(1, 13):
+        kandydat = f"{rok}-{numer:02d}"
+        if kandydat <= po_fakturze or zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, kandydat):
+            continue
+        wynik.append(
+            model.Wariant(
+                kod=f"miesiac_{kandydat}",
+                etykieta=f"Ująć w {kandydat}",
+                operacja=OPERACJA,
+                argumenty=(("faktura_id", str(faktura.id)), ("miesiac", kandydat), ("odliczenie", "przepis")),
+                skutek=None,
+                otworz=None,
+                odmowa=None,
+            )
+        )
+        if len(wynik) == 3:
+            break
+    return tuple(wynik)
 
 
 def _kandydaci(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> list[ksef_widok.WierszFakturyZakupu]:
@@ -152,6 +253,7 @@ def _pozycja(
     reguly: Mapping[str, kpir_reguly.RegulaZakupu],
     historia: Mapping[str, kpir_reguly.HistoriaSprzedawcy],
     netto_zl: Decimal | None,
+    decyzje: Mapping[str, DecyzjaPaczki],
 ) -> model.PozycjaPaczki:
     odcisk = model.odcisk(
         {
@@ -167,6 +269,37 @@ def _pozycja(
             "rodzaj_faktury": faktura.rodzaj_faktury,
         }
     )
+    czynna = decyzje.get(f"zakup:{faktura.id}")
+    if czynna is not None:
+        if czynna.odcisk_danych != odcisk:
+            return _zbuduj(
+                faktura,
+                odcisk,
+                grupa="pytanie",
+                podstawa="faktura zmieniła się po odpowiedzi",
+                pytanie=f"Faktura zmieniła się po Twojej uwadze: {czynna.uwaga}",
+                warianty=_warianty_wydatku(faktura, okres),
+            )
+        if czynna.operacja is None:
+            return _zbuduj(
+                faktura,
+                odcisk,
+                grupa="pytanie",
+                podstawa="odpowiedź bez operacji",
+                pytanie=_PYTANIE_WYDATKU,
+                warianty=_warianty_wydatku(faktura, okres),
+                uwaga=czynna.uwaga,
+            )
+        return _zbuduj(
+            faktura,
+            odcisk,
+            grupa="do_sprawdzenia",
+            podstawa="odpowiedź człowieka",
+            operacja=czynna.operacja,
+            argumenty=czynna.argumenty,
+            uwaga=czynna.uwaga,
+        )
+
     miesiac = faktura.data_wystawienia[:7]
     if miesiac != okres:
         rok = int(faktura.data_wystawienia[:4])
@@ -181,7 +314,14 @@ def _pozycja(
                     "Koszt tej faktury zostaje do ujęcia tylko przez korektę."
                 ),
             )
-        return _zbuduj(faktura, odcisk, grupa="pytanie", podstawa="miesiąc zamknięty", pytanie=_PYTANIE_ZAMKNIETEGO)
+        return _zbuduj(
+            faktura,
+            odcisk,
+            grupa="pytanie",
+            podstawa="miesiąc zamknięty",
+            pytanie=_PYTANIE_ZAMKNIETEGO,
+            warianty=_warianty_miesiaca(cfg, conn, faktura),
+        )
 
     if faktura.rodzaj_faktury in kpir_model.RODZAJE_KOREKTY_ZAKUPU:
         return _zbuduj(
@@ -222,7 +362,14 @@ def _pozycja(
         _kolumna, _odliczenie, _proporcja, srodek, podstawa = decyzja
         if not srodek and podstawa != "pojazd_86a":
             return _z_historii(cfg, conn, okres, faktura, odcisk, decyzja, netto_zl)
-    return _zbuduj(faktura, odcisk, grupa="pytanie", podstawa="brak reguły i historii", pytanie=_PYTANIE_WYDATKU)
+    return _zbuduj(
+        faktura,
+        odcisk,
+        grupa="pytanie",
+        podstawa="brak reguły i historii",
+        pytanie=_PYTANIE_WYDATKU,
+        warianty=_warianty_wydatku(faktura, okres),
+    )
 
 
 def _z_reguly(
