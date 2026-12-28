@@ -2097,6 +2097,11 @@ def _zaplacono_z_wyciagu(conn: sqlite3.Connection, faktura_zakupu_id: int, walut
         "SELECT kwota_grosze FROM wyciag_pozycja_przypisanie_zakup WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
     ).fetchall():
         suma += Decimal(grosze).scaleb(-2)
+    # Rozliczenie rozrachunku z pozycji bez przypisania do tej faktury zapłaciło ją w księgach (tylko w złotych).
+    if waluta_faktury == "PLN":
+        suma += bank_rozrachunki.rozliczone_spoza_przydzialow_zbiorczo(
+            conn, "faktura_zakupu", [faktura_zakupu_id]
+        ).get(faktura_zakupu_id, Decimal(0))
     return suma
 
 
@@ -2227,6 +2232,10 @@ def _zaplacono_pln_zbiorczo(conn: sqlite3.Connection, ids: Sequence[int]) -> dic
             porcja,
         ).fetchall():
             suma[faktura_id] += Decimal(grosze).scaleb(-2)
+        for faktura_id, kwota in bank_rozrachunki.rozliczone_spoza_przydzialow_zbiorczo(
+            conn, "faktura_zakupu", porcja
+        ).items():
+            suma[faktura_id] += kwota
         for faktura_id, kwota in conn.execute(
             f"SELECT faktura_zakupu_id, kwota FROM zaplata_bez_rachunku WHERE faktura_zakupu_id IN ({znaki}) "
             f"UNION ALL SELECT faktura_zakupu_id, kwota_brutto FROM vat_kasowy_zaplata_zakup "

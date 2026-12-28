@@ -176,24 +176,38 @@ _POLA_FAKTURY = {
 }
 
 
-def _rozliczone_spoza_przydzialow(conn: sqlite3.Connection, encja_typ: str, faktura_id: int, granica: str) -> Decimal:
-    """Suma rozliczeń rozrachunku tej faktury z pozycji wyciągu, których ta faktura nie ma ani w polu faktury, ani
-    w przydziale. Pozycja przypisana do faktury liczy się już w jej wpłatach, więc tu jej nie ma: liczy się raz.
-    Pozycje późniejsze niż `granica` się nie liczą. Kwota w złotych (grosze zapisu, więc przeliczona z groszy)."""
+def rozliczone_spoza_przydzialow_zbiorczo(
+    conn: sqlite3.Connection, encja_typ: str, faktura_ids: Sequence[int], granica: str = _BEZ_GRANICY
+) -> dict[int, Decimal]:
+    """Dla każdej faktury z `faktura_ids`: suma rozliczeń jej rozrachunku z pozycji wyciągu, których ta faktura nie ma
+    ani w polu faktury, ani w przydziale. Pozycja przypisana do faktury liczy się już w jej wpłatach, więc tu jej nie ma:
+    liczy się raz. Pozycje późniejsze niż `granica` się nie liczą. Kwota w złotych (grosze zapisu przeliczone na złote).
+    Jedno zapytanie na całą listę; faktury bez takich rozliczeń nie występują w wyniku."""
+    if not faktura_ids:
+        return {}
     kolumna, przydzial = _POLA_FAKTURY[encja_typ]
-    wiersz = conn.execute(
-        "SELECT COALESCE(SUM(rr.kwota_grosze), 0) FROM rozliczenie_rozrachunku AS rr "
+    znaki = ", ".join("?" for _ in faktura_ids)
+    wynik: dict[int, Decimal] = {}
+    for faktura_id, grosze in conn.execute(
+        "SELECT dok.encja_id, COALESCE(SUM(rr.kwota_grosze), 0) FROM rozliczenie_rozrachunku AS rr "
         "JOIN rozrachunek AS r ON r.id = rr.rozrachunek_id "
         "JOIN zapis AS z ON z.id = r.zapis_id "
         "JOIN dekret AS d ON d.id = z.dekret_id "
         "JOIN dokument AS dok ON dok.id = d.dokument_id "
         "JOIN wyciag_pozycja AS p ON p.id = rr.wyciag_pozycja_id "
-        "WHERE dok.encja_typ = ? AND dok.encja_id = ? AND p.data_waluty <= ? "
-        f"AND (p.{kolumna} IS NULL OR p.{kolumna} <> ?) "
-        f"AND NOT EXISTS (SELECT 1 FROM {przydzial} AS a WHERE a.pozycja_id = p.id AND a.{kolumna} = ?)",
-        (encja_typ, faktura_id, granica, faktura_id, faktura_id),
-    ).fetchone()
-    return _dec(wiersz[0]).scaleb(-2)
+        f"WHERE dok.encja_typ = ? AND dok.encja_id IN ({znaki}) AND p.data_waluty <= ? "
+        f"AND (p.{kolumna} IS NULL OR p.{kolumna} <> dok.encja_id) "
+        f"AND NOT EXISTS (SELECT 1 FROM {przydzial} AS a WHERE a.pozycja_id = p.id AND a.{kolumna} = dok.encja_id) "
+        "GROUP BY dok.encja_id",
+        (encja_typ, *faktura_ids, granica),
+    ).fetchall():
+        wynik[int(faktura_id)] = _dec(grosze).scaleb(-2)
+    return wynik
+
+
+def _rozliczone_spoza_przydzialow(conn: sqlite3.Connection, encja_typ: str, faktura_id: int, granica: str) -> Decimal:
+    """Pojedyncza faktura: ta sama funkcja zbiorcza, bez drugiej drogi do tej samej sumy."""
+    return rozliczone_spoza_przydzialow_zbiorczo(conn, encja_typ, [faktura_id], granica).get(faktura_id, Decimal("0"))
 
 
 def _brutto_pln_zakupu(conn: sqlite3.Connection, faktura_id: int) -> Decimal | None:
