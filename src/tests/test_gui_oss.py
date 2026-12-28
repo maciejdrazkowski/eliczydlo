@@ -378,7 +378,9 @@ def test_zestawienie_ioss_w_oknie_dodaje_wpis_i_pokazuje_go(qtbot, watek_oss, po
 
 
 def _wpis_zestawienia_ioss_w_bazie(sciezka_bazy, netto: str) -> None:
-    """Wpis zestawienia za marzec 2027: DE, stawka 19 %, netto w EUR (dane fikcyjne)."""
+    """Wpis zestawienia za marzec 2027: DE, stawka 19 %, netto w EUR (dane fikcyjne). Usunięcie wymaga zgłoszenia IOSS
+    z datą przed tym miesiącem, więc zgłoszenie idzie do bazy razem z wpisem."""
+    _zgloszenie_ioss_w_bazie(sciezka_bazy)
     conn = db.polacz(sciezka_bazy)
     try:
         conn.execute(
