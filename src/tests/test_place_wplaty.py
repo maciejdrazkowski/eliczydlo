@@ -2117,3 +2117,101 @@ def test_usuniecie_wplaty_przed_terminem_nie_ujmuje_nkup_i_nic_o_nim_nie_mowi(sp
     assert zdanie is None
     assert _roznice_nkup(conn) == 0
     assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 0
+
+
+# --- Y09-08, Y09-09, Y09-10: kolejność wpłat, zapis równoległy i wpis przy zatwierdzeniu -----------------------
+
+
+def test_odwrocenie_nkup_datowane_dniem_domkniecia_nie_dniem_wpisu(spolka_z_lista):
+    """Nkup 1769,70 za DRA 2026-12 (termin spółki 15.01.2027), należne 3815,67. Wpłata 3000,00 z 25.01.2027, potem
+    815,67 z 20.01.2027. Po posortowaniu wpłat 815,67 (20.01) daje 815,67, a dopiero 3000,00 (25.01) daje 3815,67,
+    więc dniem domknięcia jest 25.01.2027. Odwrócenie nkup ma tę datę, a nie dzień wpisania drugiej wpłaty (20.01).
+    Ręcznie: 815,67 + 3000,00 = 3815,67, czyli należne z testów wyżej (nkup 1769,70 to 1228,80 + 540,90)."""
+    cfg, conn = spolka_z_lista
+    _ujmij_nkup_2026_12(cfg, conn)
+    _zaplac(cfg, conn, data_tekst="2027-01-25", kwota_tekst="3000,00")
+    druga = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst="815,67")
+    assert "odwrócony w dniu wpłaty 25.01.2027" in druga.komunikat
+    assert [(data, kwota) for _, data, kwota in _odwrocenia_nkup(conn)] == [("2027-01-25", 176970)]
+
+
+def test_odwrocenie_nkup_przy_wplacie_w_terminie_dniem_domkniecia_po_terminie(spolka_z_lista):
+    """Ta sama należność 3815,67. Wpłata 3000,00 z 25.01.2027, potem 815,67 z 10.01.2027, czyli w terminie. Sama wpłata
+    w terminie nie domyka należnych (815,67 < 3815,67), domykają je obie. Dniem domknięcia jest 25.01.2027, nie 10.01.2027,
+    a nkup 1769,70 zł (176970 gr) odwraca się wtedy jeden raz."""
+    cfg, conn = spolka_z_lista
+    _ujmij_nkup_2026_12(cfg, conn)
+    _zaplac(cfg, conn, data_tekst="2027-01-25", kwota_tekst="3000,00")
+    _zaplac(cfg, conn, data_tekst="2027-01-10", kwota_tekst="815,67")
+    assert [(data, kwota) for _, data, kwota in _odwrocenia_nkup(conn)] == [("2027-01-25", 176970)]
+
+
+@pytest.fixture
+def jdg_bez_zatwierdzonej_listy(tmp_path: Path):
+    """JDG z właścicielem na pełnym ZUS, bez zatwierdzonej listy (lista za 2026-11 zostaje robocza)."""
+    cfg = _cfg_dra(tmp_path, forma="jdg")
+    cfg.dane_surowe["zus"]["rachunek_skladkowy"] = _RACHUNEK_ZUS
+    conn = db.polacz(tmp_path / "jdg.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    oznacz_profil_vat(conn)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=_START, wartosc=Decimal("0"))
+    _wlasciciel_jdg(conn)
+    yield cfg, conn
+    conn.close()
+
+
+def test_dwie_wplaty_dra_rownolegle_nie_podwajaja_kol15(tmp_path, monkeypatch, jdg_z_pracownica_5000):
+    """JDG, pracownica 5000 zł, lista zatwierdzona. Składki płatnika 20,48 % = 1024,00 zł, kol. 15 za DRA 2026-12 jeden raz.
+    W chwili, gdy pierwsza wpłata czyta należność, druga wpłata tej samej kwoty idzie drugim połączeniem z małym
+    busy_timeout. Po poprawce pierwsza wpłata trzyma blokadę zapisu od odczytu listy, więc druga dostaje
+    `database is locked`, a KPiR ma jeden wpis z dowodem `DRA 2026-12`. Przed poprawką obie wpłaty odczytują listy
+    przed zapisem i powstają dwa wpisy kol. 15."""
+    cfg, conn = jdg_z_pracownica_5000
+    kwota = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=date(2027, 1, 20)).do_zaplaty
+    drugie = db.polacz(tmp_path / "jdg.db", busy_timeout_ms=100)
+    bledy: list[str] = []
+    wstrzyknieto: list[bool] = []
+    oryginal = uslugi_zus.naleznosc_dra
+
+    def z_rownoleglym_zapisem(cfg_, polaczenie, okres, data):
+        wynik = oryginal(cfg_, polaczenie, okres, data)
+        if not wstrzyknieto:
+            wstrzyknieto.append(True)
+            try:
+                _zaplac(cfg, drugie, data_tekst="2027-01-20", kwota_tekst=str(kwota))
+            except Exception as blad:  # noqa: BLE001 — błąd drugiego zapisu jest wynikiem tego testu
+                bledy.append(str(blad))
+        return wynik
+
+    monkeypatch.setattr(uslugi_zus, "naleznosc_dra", z_rownoleglym_zapisem)
+    try:
+        _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=str(kwota))
+    finally:
+        drugie.close()
+    assert any("database is locked" in blad for blad in bledy)
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE kol4_nr_dowodu = 'DRA 2026-12'") == 1
+
+
+def test_wplata_przed_zatwierdzeniem_listy_dostaje_kol15_przy_zatwierdzeniu(jdg_bez_zatwierdzonej_listy):
+    """JDG, pracownica 6000,00 za 2026-11 (wypłata 10.12.2026), lista jeszcze robocza. Wpłata DRA 2026-12 w kwocie
+    składek płatnika z tej listy 1228,80 zł (585,60 + 390,00 + 100,20 + 147,00 + 6,00, ręcznie: 9,76 %, 6,50 %, 1,67 %,
+    2,45 %, 0,10 % z 6000) wpisana przed zatwierdzeniem zapisuje się bez wpisu KPiR, bo program nie ma z czego liczyć kol. 15.
+    Zatwierdzenie listy dopisuje wpis `DRA 2026-12` w miesiącu 2026-11 i wiąże wpłatę z tym wpisem. Przed poprawką
+    zatwierdzenie nie czyta wpłat i wpisu nie ma."""
+    cfg, conn = jdg_bez_zatwierdzonej_listy
+    kontekst = kontekst_testowy("lista płac")
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista(cfg, conn, kontekst)
+    umowa_id = _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        brutto_tekst="6000.00", godziny_tekst=_godziny_zlecenia(conn, umowa_id, "6000.00"),
+    )
+    wplata = _zaplac(cfg, conn, data_tekst="2027-01-15", kwota_tekst="1228,80")
+    assert wplata.kpir_wpis_id is None
+
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE kol4_nr_dowodu = 'DRA 2026-12'") == 1
+    assert conn.execute("SELECT kpir_wpis_id FROM wplata WHERE id = ?", (wplata.wplata_id,)).fetchone()[0] is not None
