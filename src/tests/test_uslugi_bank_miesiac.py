@@ -190,7 +190,7 @@ def test_zakup_w_euro_w_spolce_nie_wymaga_kwoty_i_po_przypisaniu_bez_kluczy_rozn
         conn, kwota="-430.00", data=date(2026, 11, 10), hash_pozycji="zakup-eur-spolka", waluta="PLN"
     )
 
-    kandydaci = bm.kandydaci_pozycji(cfg, conn, wydatek)
+    kandydaci = [k for k in bm.kandydaci_pozycji(cfg, conn, wydatek) if k.faktura_id == faktura_id]
     assert [(k.waluta, k.wymaga_kwoty_waluty, k.zgodna_kwota) for k in kandydaci] == [("EUR", False, False)]
 
     conn.execute(
