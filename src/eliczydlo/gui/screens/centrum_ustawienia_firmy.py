@@ -207,14 +207,24 @@ class EkranCentrumUstawieniaFirmy(QWidget):
         self._pole_dzien_zmiany = QLineEdit()
         self._pole_dzien_zmiany.setPlaceholderText("RRRR-MM-DD")
         self._przycisk_zmiana = QPushButton("Zapisz dzień zmiany")
-        karta_zmiany = Karta("Zmiana danych w CEIDG i NIP-8")
-        karta_zmiany.dodaj(
-            napis_zawijany(
-                f"Zmianę danych zgłasza się wnioskiem o zmianę wpisu w CEIDG w ciągu {rejestr_regul.liczba_tekst(rejestr_regul.ZMIANA_DANYCH_CEIDG_TERMIN_DNI, date.today())} dni od zmiany; "
-                "ten wniosek aktualizuje też dane zgłoszenia NIP. Wpisz dzień zmiany: program pokaże termin "
-                "w skrzynce pracy."
+        dni = rejestr_regul.liczba_tekst(rejestr_regul.ZMIANA_DANYCH_CEIDG_TERMIN_DNI, date.today())
+        # Spółka cywilna nie ma wpisu w CEIDG, tylko zgłoszenie NIP-2 w tym samym terminie. Formy czytamy z
+        # surowego configu, jak `prowadzi_ksiegi_handlowe`, bo `cfg.forma_prawna` odmawia na starych configach.
+        if cfg.dane_surowe.get("firma", {}).get("forma_prawna") == "sp_cywilna":
+            tytul_karty = "Zmiana danych w NIP-2"
+            dokument = (
+                f"Zmianę danych trzeba zgłosić NIP-2 w ciągu {dni} dni od zmiany "
+                "(art. 9 ust. 1 ustawy o zasadach ewidencji i identyfikacji podatników i płatników). "
             )
-        )
+        else:
+            tytul_karty = "Zmiana danych w CEIDG i NIP-8"
+            dokument = (
+                f"Zmianę danych zgłasza się wnioskiem o zmianę wpisu w CEIDG w ciągu {dni} dni od zmiany; "
+                "ten wniosek aktualizuje też dane zgłoszenia NIP. "
+            )
+        self._napis_zmiany = napis_zawijany(dokument + "Wpisz dzień zmiany: program pokaże termin w skrzynce pracy.")
+        karta_zmiany = Karta(tytul_karty)
+        karta_zmiany.dodaj(self._napis_zmiany)
         karta_zmiany.dodaj(self._pole_dzien_zmiany)
         karta_zmiany.dodaj(self._przycisk_zmiana)
 
@@ -304,11 +314,8 @@ class EkranCentrumUstawieniaFirmy(QWidget):
         elif id_polecenia == _POL_ZMIANA:
             self._ustaw_zajety(False)
             self._pole_dzien_zmiany.clear()
-            QMessageBox.information(
-                self,
-                "Zapisano",
-                f"Wpisano zmianę danych. Termin {rejestr_regul.liczba_tekst(rejestr_regul.ZMIANA_DANYCH_CEIDG_TERMIN_DNI, date.today())} dni od zmiany jest w skrzynce pracy.",
-            )
+            # Zdanie o skutku (termin albo informacja, że minął) składa usługa, nie okno.
+            QMessageBox.information(self, "Zapisano", str(wynik))
 
     def _przeladuj_po_zapisie(self, wynik: WynikZapisu) -> None:
         """Zapis się udał: okno przeładowuje config, a ekran pokazuje, co zapisano (nazwami pól z formularza)."""
