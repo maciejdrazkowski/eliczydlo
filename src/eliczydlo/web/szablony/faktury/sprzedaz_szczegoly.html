@@ -163,7 +163,7 @@
   <div id="wynik-kurs" aria-live="polite"></div>
 </section>
 {% endif %}
-{% if f.status == 'wyslana' and not f.nr_ksef %}
+{% if f.wpis_numeru_mozliwy %}
 <section>
   <h3>Wpisz numer KSeF</h3>
   <p class="przytlumiony">Faktura jest wysłana, ale KSeF nie zwrócił jej numeru. Gdy „ksef pull” go nie daje, przepisz numer

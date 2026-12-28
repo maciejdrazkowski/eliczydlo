@@ -1608,6 +1608,7 @@ def _strona_szczegolow(
         "brutto": kwota(w.brutto, oznaczenie_waluty(w.waluta)),
         "status": w.status_opis,
         "nr_ksef": tekst(w.nr_ksef),
+        "wpis_numeru_mozliwy": w.wpis_numeru_mozliwy,
         "ksiegi": f"BRAK: {w.braki_ksiegowania}" if w.braki_ksiegowania else "komplet",
         "ma_pdf": bool(w.sciezka_pdf),
         "braki": bool(w.braki_ksiegowania),

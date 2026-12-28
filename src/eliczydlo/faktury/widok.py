@@ -83,6 +83,9 @@ class WierszFaktury:
     #: wysyłki (z zapisanym nabywcą) zamyka się w każdym trybie. Szkic po próbie wymaga trybu online, a jego ostatnia
     #: próba jest otwarta albo zamknięta jako „nie doszła”.
     zamkniecie_mozliwe: bool = False
+    #: Ręczny wpis numeru KSeF: faktura jest `wyslana` i nie ma numeru. Liczy to SQL z kodu statusu, bo szablon
+    #: dostaje `status_opis` i nie może porównać go z kodem.
+    wpis_numeru_mozliwy: bool = False
     #: Środowisko ostatniej próby tej faktury (`proba_wysylki_ksef.srodowisko`). Ponowienie idzie tam, a potwierdzenie
     #: na stronie i w oknie je nazywa. None, gdy faktura nie była wysyłana.
     srodowisko_proby: str | None = None
@@ -121,6 +124,7 @@ def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...
                 )
             )
         ) AS zamkniecie_mozliwe,
+        (f.status = 'wyslana' AND f.nr_ksef IS NULL) AS wpis_numeru_mozliwy,
         (
             SELECT p.srodowisko FROM proba_wysylki_ksef AS p
             WHERE p.faktura_id = f.id ORDER BY p.id DESC LIMIT 1
@@ -155,6 +159,7 @@ def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...
             seria=w["seria"],
             ponowienie_mozliwe=bool(w["ponowienie_mozliwe"]),
             zamkniecie_mozliwe=bool(w["zamkniecie_mozliwe"]),
+            wpis_numeru_mozliwy=bool(w["wpis_numeru_mozliwy"]),
             srodowisko_proby=w["srodowisko_proby"],
         )
         for w in wiersze

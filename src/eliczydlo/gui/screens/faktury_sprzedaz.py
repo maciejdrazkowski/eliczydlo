@@ -1270,7 +1270,7 @@ class EkranFakturySprzedazy(QWidget):
         self._kontekst.wyslij(
             self._watek,
             _POL_WPISZ_NR,
-            polecenia.wpisz_nr_ksef_reczny,
+            potwierdzone_w_dialogu(self._watek, polecenia.wpisz_nr_ksef_reczny),
             wiersz.id,
             tekst.strip(),
             opis=f"Ręczny wpis numeru KSeF faktury sprzedaży {wiersz.numer}",

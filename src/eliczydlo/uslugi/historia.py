@@ -166,6 +166,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "faktura_korygujaca_zaksiegowana": "Zaksięgowano fakturę korygującą",
     "faktura_korygujaca_zaksiegowanie": "Księgowanie faktury korygującej",
     "faktura_nr_ksef_z_sesji": "Zapisano numer KSeF z sesji",
+    "faktura_nr_ksef_reczny": "Wpisano ręcznie numer KSeF faktury",
     "faktura_numer_zajety_recznie": "Ręcznie oznaczono numer faktury jako zajęty",
     "faktura_odpieto_zastepowana": "Odpięto fakturę zastępowaną",
     "faktura_odrzucona_ksef": "KSeF odrzucił fakturę",

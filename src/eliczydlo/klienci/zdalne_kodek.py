@@ -290,6 +290,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.pulpit:DanePulpitu",
     "eliczydlo.uslugi.ksef:WynikDosylkiPozycji",
     "eliczydlo.uslugi.ksef:WynikRozstrzygnieciaProby",
+    "eliczydlo.uslugi.ksef:WynikWpisuNumeruKsef",
     "eliczydlo.uslugi.ksef:ZadeklarowanyPrzypadek",
     "eliczydlo.uslugi.ksiegi_dokumenty:DomkniecieRozrachunku",
     "eliczydlo.uslugi.ksiegi_dokumenty:KursDekretu",
