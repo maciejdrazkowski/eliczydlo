@@ -245,6 +245,22 @@ def _widok_wplat(dane: Any) -> dict[str, Any]:
     }
 
 
+def _widok_zwrotow(zwroty: Any) -> list[dict[str, Any]]:
+    """Zwroty nadpłat VAT: kwotę i datę liczy usługa, strona tylko je pokazuje."""
+    return [
+        {
+            "id": str(z.id),
+            "rodzaj": z.rodzaj,
+            "okres": z.okres,
+            "data": z.data.isoformat(),
+            "kwota": z.kwota_tekst,
+            "sposob": z.sposob,
+            "token": operacje.nowy_token(),
+        }
+        for z in zwroty
+    ]
+
+
 def _widok_progi(dane: Any) -> dict[str, Any]:
     """Oś podatków i progów roku — te same `DaneOsiPodatkow` co okno i CLI
     `podatki os-progi`. Pozycje bez liczb („nieznany", „nie dotyczy", „prawo
@@ -398,6 +414,8 @@ def _strona(
         "kolumny_platnosci": KOLUMNY_PLATNOSCI,
         "kolumny_miesiecy": KOLUMNY_MIESIECY_SKLADKI,
         "token_wplaty": operacje.nowy_token(),
+        "token_zwrotu": operacje.nowy_token(),
+        "zwroty": _widok_zwrotow(polecenia.lista_zwrotow_nadplat(kon.cfg, kon.conn, kontekst=kp)),
         "token_pit36l_xml": operacje.nowy_token(),  # 
         "prog_uzasadnienia_korekty": kwota(
             polecenia.pobierz_prog_uzasadnienia_korekty(
@@ -495,6 +513,73 @@ def zapisz_wplate(
         wynik, stan = operacje.jednorazowo(
             kon.ust,
             "podatki_wplata",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
+    return odpowiedz_wyniku(request, "Ewidencja wpłat", wynik, stan)
+
+
+@router.post("/podatki/zwrot-nadplaty")
+def zapisz_zwrot(
+    request: Request,
+    token_operacji: str = Form(""),
+    rodzaj: str = Form(""),
+    okres: str = Form(""),
+    data_zwrotu: str = Form(""),
+    kwota_zwrotu: str = Form(""),
+    sposob: str = Form(""),
+) -> Response:
+    """Odnotowanie zwrotu albo zaliczenia nadpłaty VAT. Ta sama usługa co okno i `podatki wplata zwrot`:
+    odmowa (np. kwota ponad nadpłatę) wraca jako komunikat, a zapis zostaje bez zmian."""
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            zdanie = polecenia.zapisz_zwrot_nadplaty(
+                kon.cfg,
+                kon.conn,
+                rodzaj=rodzaj.strip(),
+                okres=okres.strip(),
+                data_tekst=data_zwrotu,
+                kwota_tekst=kwota_zwrotu,
+                sposob=sposob.strip(),
+                kontekst=kon.kontekst(f"strona: zwrot nadpłaty {rodzaj.strip()} za {okres.strip()}"),
+            )
+            return {"tekst": f"{zdanie} Odśwież stronę, aby zobaczyć przeliczone kwoty."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "podatki_zwrot_nadplaty",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
+    return odpowiedz_wyniku(request, "Ewidencja wpłat", wynik, stan)
+
+
+@router.post("/podatki/zwrot-nadplaty/usun")
+def usun_zwrot(
+    request: Request, id_zwrotu: str = Form(""), token_operacji: str = Form("")
+) -> Response:
+    """Usunięcie odnotowanego zwrotu nadpłaty. Ta sama usługa co okno i `podatki wplata zwrot-usun`."""
+    if not id_zwrotu.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator zwrotu.")
+    numer = int(id_zwrotu)
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            zdanie = polecenia.usun_zwrot_nadplaty(
+                kon.cfg, kon.conn, id_zwrotu=numer, kontekst=kon.kontekst(f"strona: usunięcie zwrotu nadpłaty (id {numer})")
+            )
+            return {"tekst": f"{zdanie} Odśwież stronę, aby zobaczyć przeliczone kwoty."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            f"podatki_zwrot_usun:{numer}",
             token_operacji,
             wykonaj,
             skrot_danych=request.state.skrot_danych,
@@ -1148,7 +1233,7 @@ def odnotuj_dra_kedu(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            id_wpisu = polecenia.odnotuj_zlozenie_dra_kedu(
+            zdanie = polecenia.odnotuj_zlozenie_dra_kedu(
                 kon.cfg,
                 kon.conn,
                 okres_dra,
@@ -1158,8 +1243,7 @@ def odnotuj_dra_kedu(
                 oczekiwany_sha256=sha256,
             )
             return {
-                "tekst": f"Odnotowano złożenie ZUS DRA za {okres_dra} (wpis #{id_wpisu} w rejestrze "
-                f"złożeń, SHA-256 pliku {sha256})."
+                "tekst": f"{zdanie} SHA-256 pliku {sha256}."
             }
 
         wynik, stan = operacje.jednorazowo(

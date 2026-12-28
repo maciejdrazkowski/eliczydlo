@@ -33,6 +33,7 @@ from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.plik_wyniku import zalegly_zapis, zapisz_wpis_z_plikiem
+from eliczydlo.core.pliki import zapisz_atomowo
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import bramka as jpk_bramka
@@ -690,8 +691,8 @@ def _wymagaj_przeliczonych_wierszy_oss(conn: sqlite3.Connection, okres: str, mie
     co w `oss przelicz-wiersze` (`uslugi.oss.plan_przeliczenia`)."""
     zaleglosci = [
         zmiana
-        for zmiana in uslugi_oss.plan_przeliczenia(conn)
-        if zmiana.okres in miesiace and rv_model.powod_zamkniecia_okresu(conn, zmiana.okres) is None
+        for zmiana in uslugi_oss.plan_przeliczenia(conn, okresy=miesiace)
+        if rv_model.powod_zamkniecia_okresu(conn, zmiana.okres) is None
     ]
     if not zaleglosci:
         return
@@ -823,7 +824,7 @@ def _wymagaj_brak_zaleglego_zapisu(conn: sqlite3.Connection, sciezka: Path, rodz
     if zalegly_zapis(conn, sciezka):
         raise VatJpkError(
             f"Plik {rodzaj} za {okres} ({sciezka}) ma nowszą wersję, która nie została zapisana na dysku. "
-            "Nic nie wysłano. Uruchom `eliczydlo plik ponow`, a potem wyślij deklarację ponownie.",
+            "Nic nie wysłano. W Centrum systemu > Diagnostyka naciśnij „Zapisz zaległe pliki” (albo uruchom `eliczydlo plik ponow`), a potem wyślij deklarację ponownie.",
             kod="jpk.plik_zalegly_zapis",
         )
 
@@ -986,16 +987,27 @@ _TABELE_V7K = _TabeleWysylki("proba_wysylki_jpk_v7k", "jpk_v7k_wysylka", "wysylk
 KOD_WYNIK_NIEZNANY = "jpk.wynik_nieznany"
 
 
+def _polecenia_dopytania(okres: str, srodowisko: str) -> str:
+    """Gotowe polecenia CLI: dopytanie bramki o wynik nierozstrzygniętej wysyłki albo zamknięcie próby.
+    Komunikat o wyniku nieznanym i odmowa drugiej wysyłki podają je tym samym zdaniem."""
+    return (
+        "Gdy próba ma numer referencyjny, dopytaj "
+        f"bramkę: `jpk dopytaj-status --okres {okres} --srodowisko {srodowisko}`. W przeciwnym razie sprawdź "
+        "w e-Urzędzie, czy jest złożona za ten okres. Gdy jest, domknij próbę przez "
+        f"`jpk zamknij-probe --okres {okres} --srodowisko {srodowisko} --przyjeta NUMER`; gdy nie ma, "
+        f"przez `jpk zamknij-probe --okres {okres} --srodowisko {srodowisko} --potwierdzam-odrzucenie`. "
+        "W oknie i na stronie to samo robią przyciski „Dopytaj bramkę o status wysyłki” "
+        "i „Zamknij próbę wysyłki”."
+    )
+
+
 def _komunikat_wynik_nieznany(okres: str, srodowisko: str, blad: Exception) -> str:
     """Treść dla człowieka po wysyłce bez rozstrzygnięcia: deklaracja mogła dojść do urzędu, więc
     wysyłki nie wolno powtórzyć. Próba zostaje otwarta i kolejna wysyłka za ten okres jest zablokowana."""
     return (
         f"Wynik wysyłki JPK za {okres} jest nieznany ({type(blad).__name__}: {blad}). "
-        "Deklaracja mogła dojść do urzędu. NIE wysyłaj jej ponownie. Gdy próba ma numer referencyjny, dopytaj "
-        f"bramkę: `jpk dopytaj-status --okres {okres} --srodowisko {srodowisko}`. W przeciwnym razie sprawdź "
-        "w e-Urzędzie, czy jest złożona za ten okres. Gdy jest, domknij próbę przez "
-        f"`jpk zamknij-probe --okres {okres} --srodowisko {srodowisko} --przyjeta NUMER`; gdy nie ma, "
-        f"przez `jpk zamknij-probe --okres {okres} --srodowisko {srodowisko} --potwierdzam-odrzucenie`."
+        "Deklaracja mogła dojść do urzędu. NIE wysyłaj jej ponownie. "
+        f"{_polecenia_dopytania(okres, srodowisko)}"
     )
 
 
@@ -1197,15 +1209,11 @@ def wyslij_v7m_i_zapisz(
             if wiszaca is not None:
                 raise VatJpkError(
                     f"Deklaracja JPK_V7M za {okres} była już wysyłana "
-                    f"({wiszaca['srodowisko']}, {wiszaca['rozpoczeto_ts']}) i program nie "
-                    "zna wyniku tej próby — proces przerwał się w trakcie żądania.\n"
+                    f"({wiszaca['srodowisko']}, {wiszaca['rozpoczeto_ts']}), a wynik tej próby nie jest "
+                    "rozstrzygnięty.\n"
                     "NIE WOLNO wysłać jej ponownie na ślepo: jeżeli tamta wysyłka doszła, "
                     "w urzędzie powstałaby druga deklaracja za ten sam okres.\n"
-                    "CO ZROBIĆ: sprawdź w e-Urzędzie Skarbowym, czy deklaracja za "
-                    f"{okres} jest zarejestrowana. Ślad próby (z treścią błędu, jeżeli "
-                    f"jakiś wrócił) to wiersz id={wiszaca['id']} w tabeli "
-                    "`proba_wysylki_jpk`; dopóki nie ma w nim `zakonczono_ts`, program "
-                    "nie wyśle deklaracji drugi raz.", kod="jpk.nierozstrzygnieta_wysylka"
+                    f"{_polecenia_dopytania(okres, srodowisko)}", kod="jpk.nierozstrzygnieta_wysylka"
                 )
 
             # Bramka na TREŚĆ księgi (V-9): deklaracja złożona z księgi, do
@@ -1399,15 +1407,11 @@ def wyslij_v7k_i_zapisz(
             if wiszaca is not None:
                 raise VatJpkError(
                     f"Deklaracja JPK_V7K za {okres} była już wysyłana "
-                    f"({wiszaca['srodowisko']}, {wiszaca['rozpoczeto_ts']}) i program nie "
-                    "zna wyniku tej próby — proces przerwał się w trakcie żądania.\n"
+                    f"({wiszaca['srodowisko']}, {wiszaca['rozpoczeto_ts']}), a wynik tej próby nie jest "
+                    "rozstrzygnięty.\n"
                     "NIE WOLNO wysłać jej ponownie na ślepo: jeżeli tamta wysyłka doszła, "
                     "w urzędzie powstałaby druga deklaracja za ten sam okres.\n"
-                    "CO ZROBIĆ: sprawdź w e-Urzędzie Skarbowym, czy plik JPK_V7K za "
-                    f"{okres} jest zarejestrowany. Ślad próby (z treścią błędu, jeżeli "
-                    f"jakiś wrócił) to wiersz id={wiszaca['id']} w tabeli "
-                    "`proba_wysylki_jpk_v7k`; dopóki nie ma w nim `zakonczono_ts`, program "
-                    "nie wyśle pliku drugi raz.", kod="jpk.nierozstrzygnieta_wysylka"
+                    f"{_polecenia_dopytania(okres, srodowisko)}", kod="jpk.nierozstrzygnieta_wysylka"
                 )
 
             # Bramka na TREŚĆ księgi (V-9) — miesiąc pliku, tak samo jak przy
@@ -2144,6 +2148,21 @@ def generuj_v7k(
         )
 
 
+def _zachowaj_poprzedni_plik(sciezka: Path, bajty: bytes) -> None:
+    """Plik JPK za rok ma stałą nazwę, więc ponowna generacja nadpisuje poprzednią treść. Plik mógł
+    już pójść do urzędu, dlatego zanim nowa treść trafi na dysk, stare bajty zostają w pierwszej
+    wolnej nazwie `{stem}-poprzedni-N.xml`. Główna nazwa zostaje bez zmian."""
+    if not sciezka.exists():
+        return
+    stare = sciezka.read_bytes()
+    if stare == bajty:
+        return
+    n = 1
+    while (kopia := sciezka.with_name(f"{sciezka.stem}-poprzedni-{n}{sciezka.suffix}")).exists():
+        n += 1
+    zapisz_atomowo(kopia, stare)
+
+
 def generuj_pkpir(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2181,6 +2200,7 @@ def generuj_pkpir(
             data_wytworzenia=data_wytworzenia,
             nazwa_spolki=cfg.firma_nazwa if cfg.forma_prawna == "sp_cywilna" else None,
         )
+        _zachowaj_poprzedni_plik(wynik.sciezka_xml, wynik.xml_bytes)
         zapisz_wpis_z_plikiem(
             conn,
             operacja="generacja_jpk_pkpir",
@@ -2222,6 +2242,7 @@ def generuj_st(
             data_wytworzenia=data_wytworzenia,
             nazwa_spolki=cfg.firma_nazwa if cfg.forma_prawna == "sp_cywilna" else None,
         )
+        _zachowaj_poprzedni_plik(wynik.sciezka_xml, wynik.xml_bytes)
         zapisz_wpis_z_plikiem(
             conn,
             operacja="generacja_jpk_st",
@@ -2242,6 +2263,18 @@ _TABELA_DEKLARACJI_PO_RODZAJU: dict[str, str] = {
 }
 
 
+def _wymagaj_zapisanego_pliku(conn: sqlite3.Connection, sciezka: Path, rodzaj: str, okres: str) -> None:
+    """Podgląd i pobranie czytają plik z dysku. Gdy jego nowsza treść czeka w `plik_oczekujacy`, plik na dysku
+    jest starszy niż ostatnia generacja, więc odmowa stoi przed odczytem. Tekst nie mówi o wysyłce, bo
+    podgląd i pobranie nic nie wysyłają."""
+    if zalegly_zapis(conn, sciezka):
+        raise VatJpkError(
+            f"Plik {rodzaj} za {okres} ({sciezka}) ma nowszą wersję, która nie została zapisana na dysku. "
+            "Uruchom `eliczydlo plik ponow`, a potem otwórz podgląd albo pobierz plik ponownie.",
+            kod="jpk.plik_zalegly_zapis",
+        )
+
+
 def sciezka_zapisanego_pliku(conn: sqlite3.Connection, okres: str, rodzaj: str) -> Path:
     """Ścieżka pliku JPK za `okres`, który program zapisał przy generacji. Czyta tylko wiersz deklaracji,
     więc strona oddaje dokładnie ten plik, który wyszedł z generacji, a nie plik wskazany przez wołającego."""
@@ -2254,7 +2287,9 @@ def sciezka_zapisanego_pliku(conn: sqlite3.Connection, okres: str, rodzaj: str) 
             f"Za okres {okres} nie ma zapisanego pliku {rodzaj}. Najpierw zbuduj plik.",
             kod="jpk.brak_wygenerowanego",
         )
-    return Path(wiersz[0])
+    sciezka = Path(wiersz[0])
+    _wymagaj_zapisanego_pliku(conn, sciezka, rodzaj, okres)
+    return sciezka
 
 
 def sciezka_zapisanego_st(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> Path:
@@ -2265,7 +2300,7 @@ def sciezka_zapisanego_st(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int)
     if zalegly_zapis(conn, sciezka):
         raise VatJpkError(
             f"Plik JPK_ST za {rok} ({sciezka}) ma nowszą wersję, która nie została zapisana na dysku. "
-            "Uruchom `eliczydlo plik ponow`, a potem pobierz plik ponownie.",
+            "W Centrum systemu > Diagnostyka naciśnij „Zapisz zaległe pliki” (albo uruchom `eliczydlo plik ponow`), a potem pobierz plik ponownie.",
             kod="jpk.plik_zalegly_zapis",
         )
     if not sciezka.is_file():
@@ -2314,6 +2349,7 @@ def podglad_v7m_wygenerowanego(cfg: Konfiguracja, conn: sqlite3.Connection, okre
             f"(„Generuj JPK_V7M” na ekranie VAT i JPK albo `jpk v7m --okres {okres}`).",
             kod="jpk.brak_wygenerowanego",
         )
+    _wymagaj_zapisanego_pliku(conn, Path(wiersz["sciezka_xml"]), "JPK_V7M", okres)
     try:
         podglad = podglad_v7m_z_pliku(Path(wiersz["sciezka_xml"]))
     except OSError as blad:
@@ -2350,6 +2386,7 @@ def podglad_v7k_wygenerowanego(cfg: Konfiguracja, conn: sqlite3.Connection, okre
             f"(„Generuj JPK_V7K” na ekranie VAT i JPK albo `jpk v7k --okres {okres}`).",
             kod="jpk.brak_wygenerowanego",
         )
+    _wymagaj_zapisanego_pliku(conn, Path(wiersz["sciezka_xml"]), "JPK_V7K", okres)
     try:
         podglad = podglad_v7k_z_pliku(Path(wiersz["sciezka_xml"]))
     except OSError as blad:
@@ -2368,6 +2405,21 @@ def podglad_upo_z_pliku(sciezka: Path) -> jpk_podglad.PodgladUPO:
 
 def podglad_upo_z_bajtow(nazwa_pliku: str, bajty: bytes) -> jpk_podglad.PodgladUPO:
     return jpk_podglad.przejrz_upo(bajty, nazwa_pliku=nazwa_pliku)
+
+
+def _podglad_upo_wiersza(okres: str, srodowisko: str, sciezka_upo: str) -> jpk_podglad.PodgladUPO:
+    """UPO z wiersza wysyłki. Brak pliku to odmowa z nazwą pliku i radą: katalog bywa przeniesiony albo plik
+    usunięty, a surowy błąd systemu plików nie mówi, co zrobić."""
+    try:
+        return podglad_upo_z_pliku(Path(sciezka_upo))
+    except OSError as blad:
+        raise VatJpkError(
+            f"UPO wysyłki za {okres} na bramkę {srodowisko} ({Path(sciezka_upo).name}) nie jest na dysku. "
+            "Jeśli przeniesiono katalog z JPK, przywróć go. W przeciwnym razie "
+            "w Centrum systemu > Diagnostyka naciśnij „Zapisz zaległe pliki” (albo uruchom `eliczydlo plik ponow`) "
+            "i otwórz podgląd ponownie.",
+            kod="jpk.brak_pliku_upo",
+        ) from blad
 
 
 def podglad_upo_wysylki(
@@ -2412,7 +2464,7 @@ def podglad_upo_wysylki(
                 "i nie ma UPO. Poniżej UPO wcześniejszej wysyłki, która je ma; tamta wysyłka "
                 "nie jest ostatnią."
             )
-        upo = podglad_upo_z_pliku(Path(wiersz["sciezka_upo"]))
+        upo = _podglad_upo_wiersza(okres, srodowisko, wiersz["sciezka_upo"])
         if uwagi:
             return replace(upo, uwaga="\n".join(uwagi))
         return upo

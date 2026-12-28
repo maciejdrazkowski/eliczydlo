@@ -135,6 +135,9 @@ class WierszFakturyZakupu:
     #: (art. 31a ustawy o VAT). Ekran i strona pokazują uzupełnienie tylko wtedy; ta sama reguła co usługa
     #: `uslugi.kursy.uzupelnij_kurs_zakupu`.
     potrzebuje_kursu: bool = False
+    #: Zapisany kurs w walucie, który wolno poprawić ręcznie (`rejestr_vat.model.zakup_kurs_mozna_poprawic`):
+    #: zakup nie jest zaksięgowany, nie ma wiersza rejestru VAT ani różnicy kursowej. Ekran pokazuje "Popraw kurs".
+    kurs_do_poprawy: bool = False
     #: Czynny dekret w księgach handlowych (`ksiegi.dekretacja.dekret_dokumentu`). Dekretacja nie zmienia
     #: `status_ksiegowania` (to pole należy do KPiR), więc bez tej flagi ekran oferowałby zadekretowaną fakturę ponownie.
     ujeta_w_ksiegach: bool = False
@@ -177,6 +180,26 @@ def data_ksiegowa_zakupu(conn: sqlite3.Connection, faktura: WierszFakturyZakupu)
     return faktura.data_operacji
 
 
+def ujete_faktury_zakupu(conn: sqlite3.Connection) -> set[int]:
+    """Identyfikatory faktur zakupu, które mają czynny dekret w księgach.
+
+    Ta sama reguła co `ksiegi.dekretacja.dekret_dokumentu`: dekret nie storno i nie anulowany. Lista zakupów
+    i plik indeksu zakupów czytają status z tej jednej funkcji, żeby nie liczyły go dwa razy."""
+    return {
+        int(w[0])
+        for w in conn.execute(
+            """
+            SELECT DISTINCT dk.encja_id
+              FROM dokument AS dk
+              JOIN dekret AS d ON d.dokument_id = dk.id
+             WHERE dk.encja_typ = 'faktura_zakupu'
+               AND d.storno_do_dekretu_id IS NULL
+               AND d.status IN ('roboczy', 'zatwierdzony')
+            """
+        ).fetchall()
+    }
+
+
 def _status_ksiegowania(w: sqlite3.Row) -> str:
     """Czy faktura zakupu jest ujęta w księgach.
 
@@ -201,6 +224,12 @@ def _potrzebuje_kursu(conn: sqlite3.Connection, w: sqlite3.Row) -> bool:
         return rv_model.kurs_vat_brakuje(conn, w)
     except ZakupXmlError:
         return True
+
+
+def _kurs_do_poprawy(conn: sqlite3.Connection, w: sqlite3.Row) -> bool:
+    """Faktura w walucie z zapisanym kursem PIT, którego jeszcze nie wzięły rozliczenia. Ta sama reguła co
+    `uslugi.kursy.uzupelnij_kurs_zakupu`, która przy poprawce odmawia dla pozostałych."""
+    return w["waluta"] != "PLN" and w["kurs_nbp"] is not None and rv_model.zakup_kurs_mozna_poprawic(conn, int(w["id"]))
 
 
 def _data_wykonania_do_listy(conn: sqlite3.Connection, w: sqlite3.Row) -> str | None:
@@ -308,20 +337,7 @@ def _wiersze_zakupu(
     nie rozróżnia — `w["id"]` przy `SELECT *` z `LEFT JOIN` brałby
     którąkolwiek, milcząco."""
     conn.row_factory = sqlite3.Row
-    # Ta sama reguła co `ksiegi.dekretacja.dekret_dokumentu`: dekret nie storno i nie anulowany.
-    ujete = {
-        int(w[0])
-        for w in conn.execute(
-            """
-            SELECT DISTINCT dk.encja_id
-              FROM dokument AS dk
-              JOIN dekret AS d ON d.dokument_id = dk.id
-             WHERE dk.encja_typ = 'faktura_zakupu'
-               AND d.storno_do_dekretu_id IS NULL
-               AND d.status IN ('roboczy', 'zatwierdzony')
-            """
-        ).fetchall()
-    }
+    ujete = ujete_faktury_zakupu(conn)
     wiersze = conn.execute(
         f"""
         SELECT f.id AS id, f.nr_ksef, f.numer_faktury, f.sprzedawca_nip,
@@ -380,6 +396,7 @@ def _wiersze_zakupu(
             waluta=w["waluta"],
             kurs_nbp=w["kurs_nbp"],
             potrzebuje_kursu=_potrzebuje_kursu(conn, w),
+            kurs_do_poprawy=_kurs_do_poprawy(conn, w),
             ujeta_w_ksiegach=w["id"] in ujete,
             adres_dostawcy_brak=w["zrodlo"] == "poza_ksef" and not (w["sprzedawca_adres"] or "").strip(),
             data_wykonania=wykonania[w["id"]],

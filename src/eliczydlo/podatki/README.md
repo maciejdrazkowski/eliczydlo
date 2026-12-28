@@ -10,6 +10,8 @@ leżą w `podatki/rejestr_regul.py` z podstawą prawną przy każdej.
 i dzień bez odsetek (`ostatni_dzien_bez_odsetek`). Wszystkie wołają te same funkcje. Próg bierze się z rejestru:
 dla podatków trzy opłaty za polecenie, dla składek 1% minimalnego wynagrodzenia. Opłata prolongacyjna w `koszt_planu`
 liczy się jedną stawką z dnia wniosku: to szacunek, bo art. 57 § 3 OP każe brać stawkę z dnia decyzji, a ten dzień funkcja nie zna.
+`odsetki_stale` (stała stopa podana wprost, bez progu, do grosza) i `dzienny_koszt` (stawka dnia z rejestru) to osobne funkcje w tym module; nie zastępują rachunku zaległości.
+`kary_skarbowe.py` (widełki kar z minimalnego wynagrodzenia, sankcje VAT z art. 112b ustawy o VAT) i `egzekucja.py` (koszty egzekucji z art. 64 ustawy o postępowaniu egzekucyjnym w administracji) liczą z reguł w rejestrze: minimalne wynagrodzenie, stawki sankcji i opłat. Ułamki kar (1/10, 1/3, 5 ×) i próg 25 % z art. 56b są stałymi przepisu w `kary_skarbowe.py`.
 
 ## Koszt samochodu osobowego (KŚT 741)
 
@@ -38,7 +40,7 @@ Napęd i emisję CO2 wpisujesz w karcie środka (okno: „Dane samochodu…”) 
 poleceniem `ksiegi amortyzacja samochod --srodek ID --naped ... --emisja-co2 ...`.
 Odpisy zaksięgowane przed takim wpisem albo po jego zmianie poprawia się poleceniem
 `ksiegi amortyzacja limit-samochodu --srodek ID`: bez `--zatwierdz` pokazuje podgląd, a z kodem z podglądu zapisuje wszystkie
-poprawki naraz. Okres z innym tytułem na dekrecie odpisu i okres zamknięty program zostawia człowiekowi.
+poprawki naraz. Okres z innym tytułem na dekrecie odpisu i odpis za rok ze złożonym CIT-8 program zostawia człowiekowi.
 Samochód spalinowy bez emisji dostaje odmowę: limit zależy od emisji, a program
 nie zgaduje jej z dokumentu. Leasing bez danych też jest odmawiany, bez wiersza.
 
@@ -83,7 +85,7 @@ kwota kosztowa poza zakresem albo zerowa (`cit.zly_dlug_koszt_zakres`); kwota ko
 podana dla należności albo etapu rozliczenia (`cit.zly_dlug_koszt_nie_dotyczy`); warunki niepotwierdzone (`cit.zly_dlug_warunki`); 90. dzień
 jeszcze nie minął (`cit.zly_dlug_przed_90`); od wystawienia minęły 2 lata
 licząc od końca roku (`cit.zly_dlug_2_lata`, ust. 10 pkt 2); rozrachunek już
-zapłacony w chwili pierwszego wpisu, także po 90. dniu (`cit.zly_dlug_zaplacony`); gdy zapłata przyszła po złożeniu zeznania, korektę zeznania zrób poza programem; okres zamknięty
+zapłacony w chwili pierwszego wpisu, także po 90. dniu (`cit.zly_dlug_zaplacony`); gdy zapłata przyszła po złożeniu zeznania, korektę zeznania zrób poza programem; za rok ze złożonym CIT-8
 (`cit.zly_dlug_okres_zamkniety`), bo korekta wchodzi do zeznania za ten rok.
 
 Każdy wpis to wiersz `roznica_podatkowa` plus wiersz w `zly_dlug_cit`
@@ -109,3 +111,17 @@ Stan cywilny za rok ma trzy wartości (`pit36_xml.STANY_CYWILNE`), a próg ulgi 
 - `inny`: próg 56 000 zł z dochodu podatnika, a samotne wychowywanie (art. 6 ust. 4c) to flaga dziecka w `pit36_ulgi`.
 
 Wspólne rozliczenie przy ślubie w trakcie roku jest dozwolone (art. 6 ust. 2 pkt 2) i wymaga danych małżonka; rozliczenie osobne nie wymaga jego dochodu. Brak stanu przy uldze na dzieci to odmowa, a program nie zgaduje progu. Okno, strona i CLI wołają te same funkcje. Stan zapisany przed migracją 0411 zostaje (ta sama tabela `zeznanie_pit36_dane`, przebudowana z nowym CHECK).
+
+## Skutek kwoty i porównanie form (`skutek_kwoty.py`)
+
+`skutek_kwoty` to rok bez kwoty minus rok z kwotą, dla skali, liniowego, ryczałtu i CIT; dodatnia wartość znaczy mniej do zapłaty.
+`porownanie_form` zestawia skalę, liniowy i ryczałt jednoosobowej działalności, rosnąco po łącznym obciążeniu. Rachunek roku robią
+`obliczenia`, `cit` i `ryczalt`, a stawki i progi są z rejestru na dzień roku. `danina` liczy daninę solidarnościową od podstawy
+PIT z progiem i stawką na 1 grudnia roku. Brak reguły na rok to odmowa `podatki.brak_reguly`, nie zero.
+Forma idzie z karty (`forma`), a bez niej z konfiguracji i profilu na 1 grudnia: spółka z o.o. liczy CIT z ewidencji roku, spółka cywilna
+bierze formę i udział wspólnika z odpowiedzi. Udział dzieli kwotę spółki i dochód z księgi, ale nie odpowiedź `dochod_z`, która jest
+dochodem wspólnika. Dochód z księgi to dolne oszacowanie za zamknięte miesiące i tak jest opisany w wyniku.
+
+## Drogi wypłaty zysku (`drogi_wyplaty.py`)
+
+`drogi_wyplaty` liczy kwotę na rękę dla dywidendy, powołania, mieszanki (pensja do progu skali, reszta dywidendą), najmu od spółki i faktury z JDG na ryczałcie, malejąco po kwocie na rękę. Kwota to zysk przed wypłatą i przed CIT. `porownanie_spolki` zestawia spółkę z dwoma wspólnikami i z jedynym wspólnikiem. `pelny_zus_roczny` liczy pełny ZUS spółki z Funduszem Pracy. Stawki z rejestru na rok; brak reguły całej drogi to odmowa, brak reguły jednego wiersza (składka zdrowotna JDG, składka zdrowotna wspólnika) to pusty wiersz z powodem. Zaokrąglenie tylko wyniku na rękę, raz, na końcu. Zastrzeżenie „to nie jest porada” dołącza ekran przy wyświetlaniu.
