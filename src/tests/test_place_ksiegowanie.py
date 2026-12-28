@@ -1014,3 +1014,18 @@ def test_jdg_lista_z_dowodem_po_zakonczeniu_dzialalnosci_to_odmowa_bez_wpisu(jdg
         _zaksieguj(cfg, conn, lista_id)
     assert blad.value.kod == "kpir.po_zakonczeniu"
     assert _wpisy_kpir(conn) == []
+
+
+def test_jdg_zaksiegowanie_listy_odswieza_eksport_kpir(jdg):
+    """Lista za 2026-11 z pracownikiem 6000,00 zł, zatwierdzona i zaksięgowana w JDG. Zaksięgowanie zapisuje wpis
+    KPiR, więc plik `kpir-2026.csv` w `eksport` zostaje odświeżony i zawiera opis listy („Lista płac nr 11/2026”).
+    Przed poprawką po zaksięgowaniu pliku nie ma wcale: funkcja go nie zapisuje."""
+    cfg, conn = jdg
+    umowa = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
+                   kod="011000", kup="podstawowe", pit2=False)
+    lista_id = _lista_zatwierdzona(cfg, conn, [(umowa, "6000.00")], data_wyplaty="2026-12-10")
+
+    _zaksieguj(cfg, conn, lista_id)
+
+    plik = cfg.sciezka("eksport") / "kpir-2026.csv"
+    assert "Lista płac nr 11/2026" in plik.read_bytes().decode("utf-8")
