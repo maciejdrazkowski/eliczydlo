@@ -237,6 +237,53 @@ def test_zgloszenie_od_2027_bez_profilu_odmawia_przy_statusie_z_configu(tmp_path
         conn.close()
 
 
+def test_nieustalony_status_odmawia_zgloszenia_z_komunikatem_o_uzupelnieniu(tmp_path):
+    """Status VAT nie jest wpisany: w configu pusty `status_vat`, brak profilu. Program nie zgaduje statusu,
+    więc zgłoszenie z 4.01.2027 odmawia (`ioss.zwolnienie_art_113`), nic nie zapisuje, a komunikat mówi,
+    że status nie jest zapisany i trzeba go uzupełnić. Nie mówi o VAT-R ani o statusie „zwolniony”, bo
+    to nie jest przyczyna. Na obecnym kodzie komunikat mówi o „zwolniony” albo „niezarejestrowany”,
+    więc asercja na treść pada (`match`)."""
+    plik = _zapisz_config(tmp_path)
+    _ustaw_status_vat(plik, "")
+    cfg = core_config.wczytaj(sciezka_config=plik)
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    try:
+        with pytest.raises(OssError, match="nie jest zapisany") as blad:
+            _zgloszenie(cfg, conn, data=date(2027, 1, 4))
+        assert blad.value.kod == "ioss.zwolnienie_art_113"
+        assert "uzupełnij" in str(blad.value)
+        assert "VAT-R" not in str(blad.value)
+        assert conn.execute("SELECT COUNT(*) FROM ioss_rejestracja").fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
+def test_nieustalony_status_odmawia_wpisu_sprzedazy_z_komunikatem_o_uzupelnieniu(tmp_path):
+    """Ten sam przypadek przy wpisie zestawienia za styczeń 2027: odmowa, zero wierszy w `ioss_zestawienie`,
+    komunikat o niezapisanym statusie zamiast „zwolniony” albo „niezarejestrowany”. Zgłoszenie za 2026 przechodzi,
+    bo przed 1.01.2027 status nie ma znaczenia. Na obecnym kodzie komunikat mówi o „zwolniony”,
+    więc asercja `match` pada."""
+    plik = _zapisz_config(tmp_path)
+    _ustaw_status_vat(plik, "czynny")
+    cfg = core_config.wczytaj(sciezka_config=plik)
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    try:
+        _zgloszenie(cfg, conn, data=date(2026, 12, 1))
+        _ustaw_status_vat(plik, "")
+        cfg = core_config.wczytaj(sciezka_config=plik)
+        with pytest.raises(OssError, match="nie jest zapisany") as blad:
+            _zestawienie(cfg, conn, rok=2027, miesiac=1, netto="100.00")
+        assert blad.value.kod == "ioss.zwolnienie_art_113"
+        assert "uzupełnij" in str(blad.value)
+        assert conn.execute("SELECT COUNT(*) FROM ioss_zestawienie").fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
 def test_zgloszenie_od_2027_profil_zwolniony_przed_configiem_czynny(cfg_i_baza):
     """Status na dzień zdarzenia: config mówi „czynny”, ale profil od 2026 r. mówi „zwolniony”.
     Profil wygrywa, więc zgłoszenie z 4.01.2027 jest odmową. Ten test przechodzi też na starym kodzie,
