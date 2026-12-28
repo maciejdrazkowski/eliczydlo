@@ -361,6 +361,11 @@ class PanelWspolnika(QGroupBox):
             self._komunikat.setText(f"Zapisano tytuł składek w okresie wspólnika nr {wynik}.")
         elif id_polecenia == _POL_CHOROBOWA:
             self._komunikat.setText(str(wynik))
+            # Potwierdzenia i data dotyczą zapisanej odpowiedzi: następna zmiana ma wymagać ich od nowa.
+            self._potwierdzenie_daty.setChecked(False)
+            self._potwierdzenie_chorobowej.setChecked(False)
+            self._pole_chorobowa_od.clear()
+            self._wybor_chorobowej.setCurrentIndex(0)
         elif id_polecenia == _POL_OKRES:
             self._komunikat.setText(f"Zapisano wpis wspólnika do KRS (okres nr {wynik}).")
             self._wczytaj_okresy_po_zapisie()
