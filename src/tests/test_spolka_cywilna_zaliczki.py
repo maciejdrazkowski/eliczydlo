@@ -235,6 +235,7 @@ def test_skladki_za_miesiac_zamrozone_po_zaliczce_za_ten_miesiac_lub_pozniejszy(
     _przychod(conn, "2027-01", "20000.00")
     _dwoch_wspolnikow(cfg, conn, skladki_zero=False)
     _skladki_zero(cfg, conn, ("2027-01", "2027-02"))
+    uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
     uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-02")
 
     with pytest.raises(NieprawidloweDaneError) as blad:
@@ -253,6 +254,7 @@ def test_skladki_za_miesiac_po_ostatniej_zaliczce_sa_dozwolone(conn, cfg):
     _przychod(conn, "2027-01", "20000.00")
     _dwoch_wspolnikow(cfg, conn, skladki_zero=False)
     _skladki_zero(cfg, conn, ("2027-01", "2027-02"))
+    uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
     uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-02")
 
     wpis = uslugi_spolka.zapisz_skladki_z_napisu(
@@ -385,32 +387,50 @@ def test_pit_jdg_przepuszcza_jdg_i_ksiegi_handlowe_odmawia_obu_bram(tmp_path):
 
 
 def test_zaliczka_za_wczesniejszy_miesiac_po_pozniejszym_odmawia(conn, cfg):
-    """Zaliczka za marzec zawiera dochód od stycznia, więc styczeń policzony po niej byłby drugi raz."""
-    _przychod(conn, "2027-01", "20000.00")
+    """Zaliczka za późniejszy miesiąc zawiera dochód od stycznia, więc zaliczka za wcześniejszy miesiąc policzona po niej
+    opodatkowałaby ten dochód drugi raz. Styczeń bez dochodu nie ma luki, więc luty i marzec przechodzą, a styczeń odmawia."""
+    _przychod(conn, "2027-02", "20000.00")
     _dwoch_wspolnikow(cfg, conn)
-    uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-03")
+    for miesiac in ("2027-02", "2027-03"):
+        uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac=miesiac)
 
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
 
     assert blad.value.kod == "spolka.zaliczka_wczesniejszy_miesiac"
-    assert conn.execute("SELECT DISTINCT miesiac FROM zaliczka_wspolnika").fetchall()[0][0] == "2027-03"
+    miesiace = [m for (m,) in conn.execute("SELECT DISTINCT miesiac FROM zaliczka_wspolnika ORDER BY miesiac").fetchall()]
+    assert miesiace == ["2027-02", "2027-03"]
 
 
-def test_zaliczka_za_luty_po_marcu_odmawia_bez_drugiego_zapisu(conn, cfg):
-    """Kolejność z recenzji: najpierw marzec, potem luty. Zaliczka za marzec już obejmuje dochód od stycznia do marca,
-    więc zaliczka za luty policzona po niej opodatkowałaby ten sam dochód drugi raz. Odmowa idzie przed zapisem:
-    zostaje tylko zaliczka za marzec."""
+def test_zaliczka_za_marzec_bez_stycznia_i_lutego_odmawia_z_obiema_lukami(conn, cfg):
+    """Dochód od stycznia 20 000 zł, zaliczka za marzec bez zaliczek za styczeń i luty. Dochód narastający w obu
+    miesiącach jest dodatni, więc zaliczka za marzec odjęłaby tylko zapisane zaliczki i nie objęłaby po cichu całego
+    roku. Odmowa idzie przed zapisem i wymienia oba miesiące."""
     _przychod(conn, "2027-01", "20000.00")
     _dwoch_wspolnikow(cfg, conn)
-    uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-03")
 
     with pytest.raises(NieprawidloweDaneError) as blad:
-        uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-02")
+        uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-03")
 
-    assert blad.value.kod == "spolka.zaliczka_wczesniejszy_miesiac"
-    miesiace = [m for (m,) in conn.execute("SELECT DISTINCT miesiac FROM zaliczka_wspolnika").fetchall()]
-    assert miesiace == ["2027-03"]
+    assert blad.value.kod == "spolka.zaliczki_luka"
+    assert "2027-01" in str(blad.value)
+    assert "2027-02" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM zaliczka_wspolnika").fetchone()[0] == 0
+
+
+def test_zaliczka_za_marzec_po_styczniu_wymienia_tylko_brakujacy_luty(conn, cfg):
+    """Styczeń policzony, luty pominięty, zaliczka za marzec: odmowa wymienia tylko luty, bo styczeń ma zaliczkę."""
+    _przychod(conn, "2027-01", "20000.00")
+    _dwoch_wspolnikow(cfg, conn)
+    uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-03")
+
+    assert blad.value.kod == "spolka.zaliczki_luka"
+    assert "2027-02" in str(blad.value)
+    assert "2027-01" not in str(blad.value)
+    assert [m for (m,) in conn.execute("SELECT DISTINCT miesiac FROM zaliczka_wspolnika").fetchall()] == ["2027-01"]
 
 
 def test_cofniecie_od_ostatniego_miesiaca_i_ponowne_liczenie(conn, cfg):
