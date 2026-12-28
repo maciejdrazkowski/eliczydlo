@@ -189,6 +189,34 @@ def test_korekta_poprawia_date_rejestracji_i_zakonczenie(klient, konto, zegar, u
     ]
 
 
+@pokrywa_mutacje("korekta_rejestracji_oss")
+def test_korekta_ponowny_zapis_po_innym_zakonczeniu_zostawia_pierwsze(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """A, B, A z jednym tokenem. Trzecia korekta to nowy zapis, a nie powtórka wyniku B, więc w bazie zostaje A.
+
+    Bez `ustawia_stan` trzecia korekta dostaje zapamiętany wynik pierwszej, a w bazie zostaje B."""
+    csrf = zaloguj(klient, zegar)
+    klient.post(
+        "/oss/rejestracja",
+        data={
+            "csrf": csrf, "token_operacji": TOKEN, "data_rejestracji": "2026-12-01",
+            "potwierdzenie": "ZAREJESTRUJ OSS OD 2026-12-01",
+        },
+    )
+    for zakonczenie in ("2027-07-01", "2027-08-01", "2027-07-01"):
+        odp = klient.post(
+            "/oss/korekta",
+            data={
+                "csrf": csrf, "token_operacji": "token-oss-korekta-0123456789",
+                "data_rejestracji": "2027-01-01", "data_zakonczenia": zakonczenie,
+                "potwierdzenie": "POPRAW REJESTRACJE OSS",
+            },
+        )
+        assert odp.status_code == 200 and "Data rejestracji i zakończenia w OSS poprawiona." in odp.text, odp.text
+    assert baza_ksiegowa.execute("SELECT data_rejestracji, data_zakonczenia FROM oss_rejestracja").fetchall() == [
+        ("2027-01-01", "2027-07-01")
+    ]
+
+
 @pokrywa_mutacje("przelicz_wiersze_oss")
 def test_przelicz_wiersze_na_stronie_przenosi_stary_wiersz_do_procedury(klient, konto, zegar, ustawienia, baza_ksiegowa):
     """Wiersz sprzed migracji 0343 ma flagę OSS 0 i 1000,00 zł w K_11, choć sprzedaż z 10.02.2027 idzie w procedurze.
