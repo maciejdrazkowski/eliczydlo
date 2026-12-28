@@ -4781,7 +4781,7 @@ _KLUCZE_WSPOLNE = frozenset(
 
 
 def _pozycje_stawek(cfg: Konfiguracja, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
-    """Od 1 grudnia: czy program policzy każdy miesiąc roku następnego.
+    """Rok bieżący, dopóki jego stawki są niekompletne, a od 1 grudnia także rok następny: czy program policzy każdy miesiąc.
 
     Pierwsza odmowa z braku stawek przychodzi w styczniu (DRA za styczeń)
     albo lutym (zaliczka za styczeń), czyli gdy kwotę już trzeba zapłacić.
@@ -4797,12 +4797,15 @@ def _pozycje_stawek(cfg: Konfiguracja, dzisiaj: date) -> tuple[PozycjaSkrzynki, 
     osoba fizyczna przez moduł `stawki_{rok}` (PIT, składka zdrowotna, ZUS),
     spółka wprost z rejestru (CIT, limit zwolnienia z VAT i kwota świadczenia rodzicielskiego). Brak jednej drogi
     nie zamyka drugiej."""
-    if dzisiaj.month != 12:
-        return ()
-    rok = dzisiaj.year + 1
-    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
-        return _stawki_spolki(rok, dzisiaj)
-    return _stawki_osoby_fizycznej(rok, dzisiaj)
+    lata = (dzisiaj.year, dzisiaj.year + 1) if dzisiaj.month == 12 else (dzisiaj.year,)
+    spolka = uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
+    pozycje: list[PozycjaSkrzynki] = []
+    for rok in lata:
+        if spolka:
+            pozycje.extend(_stawki_spolki(rok, dzisiaj))
+        else:
+            pozycje.extend(_stawki_osoby_fizycznej(rok, dzisiaj))
+    return tuple(pozycje)
 
 
 def _stawki_osoby_fizycznej(rok: int, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
