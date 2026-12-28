@@ -50,6 +50,7 @@ from eliczydlo.ksiegi.model import OkresObrotowy
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import rejestr_regul, wplaty
 from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.uslugi import cit8 as uslugi_cit8
 from eliczydlo.uslugi import skrzynka
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
@@ -692,6 +693,31 @@ def test_zaliczka_odejmuje_wplaty_faktyczne_a_pusty_rejestr_znaczy_nie_zaplacono
     po = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-12")
     assert po.zaplacono == Decimal("400.00")
     assert po.do_zaplaty == _PODATEK_9 - Decimal("400.00")
+
+
+def test_zaliczka_odejmuje_odliczona_strate_jak_zeznanie(spolka) -> None:
+    """Dane z roku 2027 jak w tym pliku: dochód narastająco do grudnia 2027 wynosi 7 400,00 zł (`_DOCHOD_PODATKOWY`),
+    stawka 9%.
+
+    Strata z 2025 r. 1 000,00 zł, odliczona w 2027 r. 500,00 zł (50% straty, nie jednorazowo).
+    Podstawa: 7 400 − 500 = 6 900,00 zł. Podatek: 6 900 × 9% = 621,00 zł.
+    Bez odliczenia zaliczka dawałaby podstawę 7 400 zł i podatek 666,00 zł (`_PODATEK_9`), czyli zaległość,
+    której zeznanie nie potwierdza.
+    Zaliczka za grudzień ma ten sam podatek co zestawienie roczne."""
+    cfg, conn, okres_id, _ = spolka
+    kontekst = kontekst_testowy("strata z lat ubiegłych")
+    uslugi_cit8.zapisz_strate(cfg, conn, kontekst=kontekst, rok_powstania=2025, kwota_tekst="1000.00")
+    uslugi_cit8.odlicz_strate(
+        cfg, conn, kontekst=kontekst, rok_powstania=2025, rok=2027, kwota_tekst="500.00", jednorazowe=False
+    )
+
+    zaliczka_grudzien = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-12")
+    ewidencja = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id)
+
+    assert zaliczka_grudzien.odliczenie_straty == Decimal("500.00")
+    assert zaliczka_grudzien.podstawa == Decimal("6900")
+    assert zaliczka_grudzien.podatek_narastajaco == Decimal("621.00")
+    assert zaliczka_grudzien.podatek_narastajaco == ewidencja.podatek_nalezny
 
 
 def test_zaliczka_narastajaco_widzi_tylko_korekty_do_tego_miesiaca(spolka) -> None:
