@@ -803,6 +803,14 @@ def _podpowiedz_dla_faktury(
 
 
 def _polecenie_paczka(args: argparse.Namespace) -> int:
+    """Grupa `paczka`: każde podpolecenie ma jawną gałąź, tak jak grupy `sytuacje` i `ordynacja`."""
+    if args.paczka_polecenie == "pokaz":
+        return _paczka_pokaz(args)
+    print("BŁĄD: podaj polecenie: paczka pokaz --okres RRRR-MM")
+    return 2
+
+
+def _paczka_pokaz(args: argparse.Namespace) -> int:
     """`paczka pokaz --okres RRRR-MM`: grupy paczki miesiąca w kolejności Pytania, Do sprawdzenia, Zablokowane,
     Z reguły. Nic nie zapisuje; skutki liczą się w próbie, która się wycofuje."""
     from eliczydlo.bledy import BladProgramuError
@@ -810,9 +818,6 @@ def _polecenie_paczka(args: argparse.Namespace) -> int:
     from eliczydlo.klienci import polecenia as klienci_polecenia
     from eliczydlo.uslugi.propozycje import model
 
-    if args.paczka_polecenie is None:
-        print("BŁĄD: podaj polecenie: paczka pokaz --okres RRRR-MM")
-        return 2
     cfg, conn = _otworz_baze(args)
     try:
         widok = klienci_polecenia.pobierz_widok_miesiaca(
