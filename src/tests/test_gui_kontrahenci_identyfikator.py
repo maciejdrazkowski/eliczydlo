@@ -90,7 +90,7 @@ def test_dwoch_dostawcow_pokazuje_odmowe_i_nie_zleca(okno, monkeypatch):
 
 
 def test_zgodne_zaznaczenie_po_potwierdzeniu_zleca_identyfikatory_faktur(okno, monkeypatch):
-    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(ekran_kontrahentow, "potwierdz_nieodwracalne", lambda *a, **k: True)
     _zaznacz(okno, [_platnosc(1, "FV/A", "1111111111"), _platnosc(2, "FV/B", "1111111111")])
 
     EkranKontrahenci._generuj_identyfikator(okno)
@@ -109,9 +109,24 @@ def test_zgodne_zaznaczenie_po_potwierdzeniu_zleca_identyfikatory_faktur(okno, m
 
 
 def test_odpowiedz_nie_nie_zleca_nic(okno, monkeypatch):
-    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.No)
+    """Pytanie idzie przez `potwierdz_nieodwracalne` (przycisk domyślny „Anuluj”), a odmowa nie zleca nic.
+    Pytanie pada dokładnie raz i niesie środowisko, dostawcę, liczbę faktur oraz napis „Wygeneruj w KSeF”.
+    Na starym kodzie pytał `QMessageBox.question`, więc ta atrapa nie była wołana i asercja na licznik pada.
+    """
+    pytania: list[tuple[str, str, str, str]] = []
+
+    def atrapa(rodzic, tytul, podtytul="", skutki="", napis_potwierdzenia=""):
+        pytania.append((tytul, podtytul, skutki, napis_potwierdzenia))
+        return False
+
+    monkeypatch.setattr(ekran_kontrahentow, "potwierdz_nieodwracalne", atrapa)
     _zaznacz(okno, [_platnosc(1, "FV/A", "1111111111"), _platnosc(2, "FV/B", "1111111111")])
 
     EkranKontrahenci._generuj_identyfikator(okno)
 
+    assert len(pytania) == 1
+    _tytul, podtytul, skutki, napis = pytania[0]
+    assert "prod" in podtytul
+    assert "2 faktur" in skutki and "Dostawca testowy" in skutki
+    assert napis == "Wygeneruj w KSeF"
     assert okno.wyslane == []
