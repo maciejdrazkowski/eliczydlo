@@ -22,7 +22,7 @@ import hashlib
 import html
 import json
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -197,6 +197,50 @@ def test_nie_odliczam_na_stronie_zostawia_p48_bez_zmian(klient, konto, zegar, us
         ustawienia.cfg, baza_ksiegowa, okres_sierpien, kontekst=_kontekst(ustawienia)
     )
     assert dane.p_48_podatek_naliczony == Decimal("690")
+
+
+def test_strona_pokazuje_zwiazany_albo_nie_odliczam_i_ukrywa_zbedny_przycisk(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, monkeypatch
+):
+    """Ta sama scena co test wyżej (zakup F/Z1 z VAT 920,00 zł, decyzja 28.12.2026). Po „związany” strona pokazuje
+    „związany, z dnia 2026-12-28” i przycisk „Cofnij decyzję”, bez „Nie odliczam”. Po „nie odliczam” pokazuje
+    „nie odliczam, z dnia 2026-12-28”, bez przycisku „Cofnij decyzję” i bez zbędnego „Nie odliczam”, bo decyzja już jest.
+    Na starym kodzie strona pisze „Cofnij decyzję z 2026-12-28” dla obu i pokazuje „Nie odliczam” zawsze, więc asercje
+    na tekst i na brak przycisku padają."""
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="zwolniony",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy W Bolesławcu",
+        adres_urzedu="ul. Testowa 1",
+    )
+    z1 = _scenariusz_utraty(baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2026, 12, 28, 10, 0, tzinfo=timezone.utc))
+    klient.post(
+        "/vat-jpk/zwiazek-zakupu",
+        data=_dane(csrf, okres=OKRES, faktura_zakupu_id=str(z1), akcja="ustaw"),
+    )
+    tekst_zwiazany = klient.get(f"/vat-jpk?okres={OKRES}").text
+    assert "związany, z dnia 2026-12-28" in tekst_zwiazany
+    assert "Cofnij decyzję" in tekst_zwiazany
+    assert ">Nie odliczam<" not in tekst_zwiazany
+
+    klient.post(
+        "/vat-jpk/zwiazek-zakupu",
+        data=_dane(csrf, okres=OKRES, faktura_zakupu_id=str(z1), akcja="cofnij"),
+    )
+    klient.post(
+        "/vat-jpk/zwiazek-zakupu",
+        data=_dane(csrf, okres=OKRES, faktura_zakupu_id=str(z1), akcja="nie_odliczam"),
+    )
+    tekst_nie = klient.get(f"/vat-jpk?okres={OKRES}").text
+    assert "nie odliczam, z dnia 2026-12-28" in tekst_nie
+    assert "Cofnij decyzję" not in tekst_nie
+    assert ">Nie odliczam<" not in tekst_nie
 
 
 def test_widok_okresu_zgadza_sie_z_adapterem_a_wysylka_nie_dotyczy(klient, konto, zegar, ustawienia, baza_ksiegowa):
