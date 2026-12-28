@@ -476,7 +476,8 @@ def zapisz_kurs_oryginalu_korekty(
         _wymagaj_niezaksiegowanej_korekty(conn, faktura_id, numer)
         _wymagaj_oryginalu_spoza_programu(conn, faktura_id, numer)
         _wymagaj_poprawnych_kursow(kurs_pit=kurs_pit, tabela_pit=tabela_pit, kurs_vat=kurs_vat, tabela_vat=tabela_vat)
-        if rv_model.wpisany_kurs_oryginalu(conn, faktura_id) is not None:
+        # Ktorakolwiek z pieciu kolumn niesie wartosc, to program albo wczesniejszy wpis; nie nadpisujemy zadnej.
+        if _kurs_oryginalu_zapisany(conn, faktura_id):
             raise NieprawidloweDaneError(
                 f"Korekta {numer} ma już wpisany kurs faktury pierwotnej. Program go nie nadpisuje. Nic nie zostało "
                 "zapisane.",
@@ -491,7 +492,9 @@ def zapisz_kurs_oryginalu_korekty(
         )
         zapisano = conn.execute(
             "UPDATE faktura_zakupu SET oryginal_kurs_pit = ?, oryginal_tabela_pit = ?, oryginal_kurs_vat = ?, "
-            "oryginal_tabela_vat = ?, oryginal_data_kursu = ? WHERE id = ? AND oryginal_kurs_vat IS NULL",
+            "oryginal_tabela_vat = ?, oryginal_data_kursu = ? WHERE id = ? AND oryginal_kurs_pit IS NULL "
+            "AND oryginal_tabela_pit IS NULL AND oryginal_kurs_vat IS NULL AND oryginal_tabela_vat IS NULL "
+            "AND oryginal_data_kursu IS NULL",
             (wpis.kurs_pit, wpis.tabela_pit, wpis.kurs_vat, wpis.tabela_vat, wpis.data_kursu, faktura_id),
         ).rowcount
         if zapisano != 1:
@@ -518,16 +521,27 @@ def _numer_faktury_zakupu(conn: sqlite3.Connection, faktura_id: int) -> str:
 
 
 def _zaksiegowana(conn: sqlite3.Connection, faktura_id: int) -> bool:
-    """Wpis KPiR albo dekret żywy (roboczy lub zatwierdzony) znaczy, że korekta weszła już do ksiąg. Dekret
-    stornowany się nie liczy."""
+    """Wpis KPiR, wiersz rejestru VAT albo dekret żywy (roboczy lub zatwierdzony) znaczy, że korekta weszła już do
+    ksiąg. Dekret stornowany się nie liczy. Rejestr VAT dokłada się tu, bo po nim program liczy kurs korekty (`utrwal`)."""
     wiersz = conn.execute(
         "SELECT 1 FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ? "
+        "UNION ALL SELECT 1 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ? "
         "UNION ALL SELECT 1 FROM dekret AS d JOIN dokument AS k ON k.id = d.dokument_id "
         "WHERE k.encja_typ = 'faktura_zakupu' AND k.encja_id = ? AND d.storno_do_dekretu_id IS NULL "
         "AND d.status IN ('roboczy', 'zatwierdzony') LIMIT 1",
-        (faktura_id, faktura_id),
+        (faktura_id, faktura_id, faktura_id),
     ).fetchone()
     return wiersz is not None
+
+
+def _kurs_oryginalu_zapisany(conn: sqlite3.Connection, faktura_id: int) -> bool:
+    """Czy którakolwiek z pięciu kolumn `oryginal_*` (migracja 0501) ma wartość."""
+    wiersz = conn.execute(
+        "SELECT oryginal_kurs_pit, oryginal_tabela_pit, oryginal_kurs_vat, oryginal_tabela_vat, oryginal_data_kursu "
+        "FROM faktura_zakupu WHERE id = ?",
+        (faktura_id,),
+    ).fetchone()
+    return any(wartosc is not None for wartosc in wiersz)
 
 
 def kurs_oryginalu_potrzebny(conn: sqlite3.Connection, faktura_id: int) -> bool:

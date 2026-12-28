@@ -30,6 +30,10 @@ import eliczydlo
 from eliczydlo.bledy import KsiegiError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+import re
+
+import httpx
+
 from eliczydlo.faktury.fa3 import buduj_fa3
 from eliczydlo.faktury.model import DaneFaktury, DaneKorekty, DaneZaliczki, Podmiot, PozycjaFaktury
 from eliczydlo.kpir import model as kpir_model
@@ -672,5 +676,72 @@ def test_korekta_z_kosztem_z_ksef_bierze_prawo_oryginalu(cfg):
         )
 
         assert _k_43(conn, kor_id) == Decimal("-115.00")
+    finally:
+        conn.close()
+
+
+def _kurs_tabeli_eur(request: httpx.Request) -> httpx.Response:
+    """Atrapa tabeli NBP A: 4,3000 dla dnia roboczego przed fakturą (9.10.2026), 4,5000 dla dnia przed korektą (27.11.2026)."""
+    kursy = {"2026-10-09": 4.3, "2026-11-27": 4.5}
+    for dzien, kurs in kursy.items():
+        if request.url.path.endswith(f"/{dzien}/"):
+            return httpx.Response(
+                200,
+                json=[{"table": "A", "no": "000/A/NBP/2026", "effectiveDate": dzien,
+                       "rates": [{"currency": "euro", "code": "EUR", "mid": kurs}]}],
+            )
+    return httpx.Response(404, json={"code": 404, "message": "Brak tabeli"})
+
+
+def _w_euro(xml: bytes) -> bytes:
+    """Ten sam FA(3) z walutą EUR na każdym `KodWaluty`; skrót nagłówka liczy się już z tego XML."""
+    return re.sub(rb"<KodWaluty>[A-Z]{3}</KodWaluty>", b"<KodWaluty>EUR</KodWaluty>", xml)
+
+
+def test_korekta_walutowa_z_ksef_idzie_po_kursie_oryginalu(cfg):
+    """Oryginał w EUR (invoiceType `Vat`): 10 000 EUR netto i 2 300 EUR VAT z 12.10.2026, kurs 4,3000 z tabeli 9.10.2026.
+    Korekta -1 000 EUR netto i -230 EUR VAT (`Kor`) z 30.11.2026, kurs 4,5000 z tabeli 27.11.2026, obie z KSeF przez pull,
+    obie w 2026-10, korekta z przyczyną `blad_rachunkowy`. Ręcznie: koszt korekty = -1 000 x 4,3000 = -4 300,00 zł (kol. 15),
+    K_42 = -4 300,00 zł, K_43 = -230 x 4,3000 = -989,00 zł. Przed poprawką korekta idzie po własnym kursie 4,5000:
+    kol. 15 = -4 500,00 zł, K_43 = -1 035,00 zł, więc asercja na kol. 15 pada."""
+    xml_fv = _w_euro(_xml_faktury_zakupu("FV/2026/10", date(2026, 10, 12)))
+    xml_kor = _w_euro(_xml_korekty_zakupu("FK/2026/11", date(2026, 11, 30)))
+    meta_fv = _meta_faktury(_KSEF_FV, "FV/2026/10", "2026-10-12", "Vat", 10000.0, 2300.0, 12300.0)
+    meta_kor = _meta_faktury(_KSEF_KOR, "FK/2026/11", "2026-11-30", "Kor", -1000.0, -230.0, -1230.0)
+    meta_kor["acquisitionDate"] = "2026-12-01T10:00:05+00:00"
+    meta_kor["invoicingDate"] = "2026-12-01T10:00:00+00:00"
+    for meta in (meta_fv, meta_kor):
+        meta["currency"] = "EUR"
+    client = _klient_faktur(
+        [meta_fv, meta_kor], _HWM,
+        {_KSEF_FV: (xml_fv, _skrot_naglowka(xml_fv)), _KSEF_KOR: (xml_kor, _skrot_naglowka(xml_kor))},
+        [],
+    )
+    kursy = httpx.Client(transport=httpx.MockTransport(_kurs_tabeli_eur))
+    wynik = _pull(cfg, srodowisko="test", client=client, kursy_client=kursy)
+    assert sorted(wynik.nowe) == sorted([_KSEF_FV, _KSEF_KOR])
+
+    conn = _przygotuj_ksiegi(cfg)
+    try:
+        fv_id = _id_faktury(conn, _KSEF_FV)
+        kor_id = _id_faktury(conn, _KSEF_KOR)
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg, conn, fv_id, kontekst=kontekst_testowy("zakup FV"), miesiac="2026-10",
+            kolumna_kosztu="15", odliczenie="pelne",
+        )
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg, conn, kor_id, kontekst=kontekst_testowy("korekta"), miesiac="2026-10",
+            kolumna_kosztu="15", odliczenie="pelne", przyczyna_korekty="blad_rachunkowy",
+        )
+
+        kol15 = conn.execute(
+            "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?",
+            (kor_id,),
+        ).fetchone()[0]
+        assert Decimal(str(kol15)) == Decimal("-4300.00")
+        k_42, k_43 = conn.execute(
+            "SELECT k_42, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (kor_id,)
+        ).fetchone()
+        assert (Decimal(str(k_42)), Decimal(str(k_43))) == (Decimal("-4300.00"), Decimal("-989.00"))
     finally:
         conn.close()

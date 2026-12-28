@@ -367,6 +367,9 @@ def zakupy_bez_przyjetego_srodka(conn: sqlite3.Connection) -> tuple[ZakupSrodkaD
     otwarte: list[ZakupSrodkaDoPrzyjecia] = []
     for faktura_id, numer, sprzedawca, data_wystawienia, prawo, proporcja in wiersze:
         netto, vat = rv_model.netto_i_vat_zakupu_pln(conn, faktura_id)
+        netto_korekt, vat_korekt = rv_model.korekty_srodka_w_zlotych(conn, faktura_id)
+        netto += netto_korekt
+        vat += vat_korekt
         wartosc = netto + rv_model.vat_nieodliczony(
             vat,
             prawo,

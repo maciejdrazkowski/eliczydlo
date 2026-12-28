@@ -1790,17 +1790,19 @@ def _ocena_zaplat(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Komunikat
                 raise
             # Brak pliku XML i brak kursu to dwie różne przyczyny: tekst nazywa tę, która zachodzi.
             if isinstance(blad.__cause__, KsiegiError):
-                przyczyna = "bez faktury pierwotnej korekty"
+                przyczyna = rv_model.opis_braku_oryginalu(blad.__cause__.kod)
+                opis = f"Nie ustalono kosztu: {przyczyna}, więc nie wiadomo, czy transakcja przekracza 15 000 zł."
             else:
                 przyczyna = "bez czytelnego pliku XML" if _brak_xml_przy_kwocie_pln(blad) else "bez kursu NBP"
+                opis = (
+                    f"Nie ustalono kosztu: faktura jest w walucie obcej {przyczyna}, więc nie wiadomo, "
+                    "czy transakcja przekracza 15 000 zł."
+                )
             return KomunikatKosztu(
                 wylaczenia=(),
                 nieustalone=(),
                 ostrzezenia=(),
-                tekst=(
-                    f"Nie ustalono kosztu: faktura jest w walucie obcej {przyczyna}, więc nie wiadomo, "
-                    f"czy transakcja przekracza 15 000 zł. {blad}"
-                ),
+                tekst=f"{opis} {blad}",
             )
         # Import usług, WNT i dostawa rozliczana przez nabywcę: sprzedawca nie jest tu czynnym podatnikiem VAT.
         rozlicza_nabywca = bool(faktura["art17_dostawa"]) or (faktura["kraj_dostawcy"] or "PL") != "PL"

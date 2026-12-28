@@ -336,6 +336,8 @@ def test_odczyty_serwera_to_znany_zbior():
         "pobierz_stan_przeksztalcenia",
         "pobierz_wykaz_przeksztalcenia",
         "zestawienie_estonski",
+        "oswiadczenia_estonski",
+        "ostatni_okres_oswiadczen_estonski",
         # Stan zakończenia czyta datę z configu serwera, tak jak dane firmy.
         "pobierz_stan_zakonczenia",
         "pobierz_podmioty_rejestru",
@@ -384,6 +386,11 @@ def test_odczyty_serwera_to_znany_zbior():
         "lista_obnizen_zobowiazania_vat",
         # Potwierdzenie ponowienia czyta numer, środowisko próby i datę P_1 z bazy serwera.
         "podsumowanie_ponowienia",
+        # Sytuacje liczą zaległości (XML zakupów i faktur leżą na serwerze) i skrzynkę pracy
+        # (certyfikat KSeF w sekretach serwera); kopia laptopa tych plików i sekretów nie ma.
+        "pobierz_sytuacje",
+        "pobierz_karte_sytuacji",
+        "katalog_sytuacji",
     }
 
 
@@ -464,6 +471,7 @@ def test_zapisy_nie_obejmuja_funkcji_niemutujacych():
 
 def test_zapisy_okna_z_inwentarza_sa_zapisami_albo_maja_zastepce():
     # Zapisy z inwentarza okna i dopisane później; wszystkie są zapisami okna i trafiają na listę `ZAPISY`.
+    # Złoty zbiór ma 137 zapisów (tabela okna); liczba 136 była nieaktualna od dopisania ostatniego zapisu okna.
     assert len(ZAPISY_OKNA) == 137
     assert ZAPISY_OKNA <= MUTUJACE
     assert ZAPISY_OKNA <= set(UZYCIA)
@@ -715,6 +723,13 @@ def test_pulpit_bez_sieci_ma_wariant_z_kopii():
     assert rodzaj_wywolania("pobierz_dane_pulpitu_z_kopii") == "odczyt_lokalny"
     assert "pobierz_zalegle_terminy" in ODCZYTY_LOKALNE
     assert "pobierz_zalegle_terminy" not in ODCZYTY_SERWERA
+
+
+def test_sumy_spisu_czyta_sie_z_kopii():
+    """Podgląd spisu liczy wartość i VAT z samych wierszy spisu (bez bazy i bez serwera), więc działa na kopii
+    bez połączenia: okno i strona mają go w ODCZYTY_LOKALNE, a nie w odmowie."""
+    assert "sumy_spisu_zakonczenia" in ODCZYTY_LOKALNE
+    assert rodzaj_wywolania("sumy_spisu_zakonczenia") == "odczyt_lokalny"
 
 
 # --- klasyfikator: tryb "x" i prywatny pomocnik ------------------------------

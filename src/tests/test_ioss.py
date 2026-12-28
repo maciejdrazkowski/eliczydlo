@@ -901,10 +901,20 @@ def test_usun_wpis_i_blokada_po_zlozeniu_viosdo(cfg_i_baza):
     cfg, conn = cfg_i_baza
     _zgloszenie(conn)
     wpis_id = _zestawienie(conn)
-    uslugi_oss.usun_zestawienie_ioss(conn, kontekst=_kontekst(), id_wpisu=wpis_id)
+    uslugi_oss.usun_zestawienie_ioss(
+            conn,
+            kontekst=_kontekst(),
+            id_wpisu=wpis_id,
+            pokazany_opis=uslugi_oss.opis_wpisu_zestawienia_ioss(conn, id_wpisu=wpis_id),
+        )
     assert uslugi_oss.zestawienia_ioss(conn, 2027, 3) == ()
     with pytest.raises(OssError) as blad:
-        uslugi_oss.usun_zestawienie_ioss(conn, kontekst=_kontekst(), id_wpisu=wpis_id)
+        uslugi_oss.usun_zestawienie_ioss(
+            conn,
+            kontekst=_kontekst(),
+            id_wpisu=wpis_id,
+            pokazany_opis=uslugi_oss.opis_wpisu_zestawienia_ioss(conn, id_wpisu=wpis_id),
+        )
     assert blad.value.kod == "ioss.brak_wpisu"
     wpis_id = _zestawienie(conn)
     uslugi_oss.zloz_deklaracje_ioss(
@@ -914,7 +924,12 @@ def test_usun_wpis_i_blokada_po_zlozeniu_viosdo(cfg_i_baza):
         _zestawienie(conn, netto="5.00")
     assert blad.value.kod == "ioss.okres_zlozony"
     with pytest.raises(OssError) as blad:
-        uslugi_oss.usun_zestawienie_ioss(conn, kontekst=_kontekst(), id_wpisu=wpis_id)
+        uslugi_oss.usun_zestawienie_ioss(
+            conn,
+            kontekst=_kontekst(),
+            id_wpisu=wpis_id,
+            pokazany_opis=uslugi_oss.opis_wpisu_zestawienia_ioss(conn, id_wpisu=wpis_id),
+        )
     assert blad.value.kod == "ioss.okres_zlozony"
     assert len(uslugi_oss.zestawienia_ioss(conn, 2027, 3)) == 1
 
@@ -924,7 +939,12 @@ def test_usuniety_wpis_zestawienia_zostawia_slad_z_pelnymi_danymi(cfg_i_baza):
     cfg, conn = cfg_i_baza
     _zgloszenie(conn)
     wpis_id = _zestawienie(conn, kraj="DE", stawka="19", netto="3000.00")
-    uslugi_oss.usun_zestawienie_ioss(conn, kontekst=kontekst_testowy(), id_wpisu=wpis_id)
+    uslugi_oss.usun_zestawienie_ioss(
+        conn,
+        kontekst=kontekst_testowy(),
+        id_wpisu=wpis_id,
+        pokazany_opis=uslugi_oss.opis_wpisu_zestawienia_ioss(conn, id_wpisu=wpis_id),
+    )
     assert conn.execute("SELECT COUNT(*) FROM ioss_zestawienie").fetchone()[0] == 0
     slady = conn.execute(
         "SELECT dane_przed FROM dziennik_zdarzen WHERE operacja = 'ioss_zestawienie_usuniete' AND encja_id = ?",
@@ -932,6 +952,47 @@ def test_usuniety_wpis_zestawienia_zostawia_slad_z_pelnymi_danymi(cfg_i_baza):
     ).fetchall()
     assert len(slady) == 1
     assert "DE" in slady[0][0] and "3000.00" in slady[0][0] and "19" in slady[0][0]
+
+
+def test_opis_wpisu_zestawienia_podaje_miesiac_kraj_stawke_i_netto(cfg_i_baza):
+    """Opis pokazywany przed usunięciem: numer, miesiąc MM.RRRR, kraj, stawka i netto z walutą.
+    Rachunek: wpis za marzec 2027, DE, stawka 19, netto 3000,00 EUR (dane fikcyjne); napis ma te same liczby.
+    MUTACJA: zamień `wpis.miesiac` na `wpis.rok` w opisie — test czerwienieje."""
+    cfg, conn = cfg_i_baza
+    _zgloszenie(conn)
+    wpis_id = _zestawienie(conn, miesiac=3, kraj="DE", stawka="19", netto="3000.00", waluta="EUR")
+    assert uslugi_oss.opis_wpisu_zestawienia_ioss(conn, id_wpisu=wpis_id) == (
+        f"wpis nr {wpis_id}: 03.2027, DE, stawka 19, netto 3000.00 EUR"
+    )
+    # Opis nie zmienia wpisu: odczyt przed potwierdzeniem zostawia zestawienie bez zmian.
+    assert len(uslugi_oss.zestawienia_ioss(conn, 2027, 3)) == 1
+
+
+def test_opis_brakujacego_wpisu_zestawienia_to_odmowa(cfg_i_baza):
+    """Brak wpisu o numerze to odmowa z kodem, a nie pusty opis, który okno zatwierdziłoby."""
+    cfg, conn = cfg_i_baza
+    _zgloszenie(conn)
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.opis_wpisu_zestawienia_ioss(conn, id_wpisu=999)
+    assert blad.value.kod == "ioss.brak_wpisu"
+
+
+def test_usuniecie_z_innym_opisem_odmawia_przed_usunieciem(cfg_i_baza):
+    """Usługa porównuje pokazany opis z bieżącym wpisem: gdy opis się nie zgadza, wpis zostaje.
+    Ręcznie: wpis 3.2027 DE, stawka 19, netto 3000,00 EUR; pokazany opis mówi PL, więc nie pasuje.
+    MUTACJA: usuń porównanie opisów z `usun_zestawienie_ioss` — test czerwienieje."""
+    cfg, conn = cfg_i_baza
+    _zgloszenie(conn)
+    wpis_id = _zestawienie(conn, miesiac=3, kraj="DE", stawka="19", netto="3000.00", waluta="EUR")
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.usun_zestawienie_ioss(
+            conn,
+            kontekst=_kontekst(),
+            id_wpisu=wpis_id,
+            pokazany_opis=f"wpis nr {wpis_id}: 03.2027, PL, stawka 19, netto 3000.00 EUR",
+        )
+    assert blad.value.kod == "ioss.opis_sie_zmienil"
+    assert len(uslugi_oss.zestawienia_ioss(conn, 2027, 3)) == 1
 
 
 def test_wpis_i_potwierdzenie_braku_sprzedazy_wykluczaja_sie(cfg_i_baza):

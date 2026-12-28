@@ -5291,4 +5291,7 @@ def test_korekta_walutowa_bez_oryginalu_w_programie_odmawia_przed_dekretem(
         _dekret_zakupu_w_eur(cfg, conn, kor)
 
     assert blad.value.kod == "ksiegi.korekta_waluta_bez_oryginalu"
+    # Komunikat podaje numer faktury pierwotnej, a nie instrukcję dla programisty ("podaj jej numer").
+    assert "zadekretuj fakturę pierwotną FZ 9/2027" in str(blad.value)
+    assert "podaj jej numer" not in str(blad.value)
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed

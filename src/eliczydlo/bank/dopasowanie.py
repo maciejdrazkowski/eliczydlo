@@ -1244,7 +1244,7 @@ def _przyczyna_braku_kwoty_pln(blad: BankError) -> str:
     if isinstance(blad.__cause__, ZakupXmlError):
         return "brakuje czytelnego pliku XML zakupu"
     if isinstance(blad.__cause__, KsiegiError):
-        return "brakuje faktury pierwotnej tej korekty"
+        return rv_model.opis_braku_oryginalu(blad.__cause__.kod)
     return "brakuje kursu"
 
 

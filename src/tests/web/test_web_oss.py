@@ -63,7 +63,6 @@ _FORMULARZE_ZAPISU = (
     ("/oss/zloz", "wynik-oss-zloz"),
     ("/oss/ioss-zgloszenie", "wynik-oss-ioss-zgloszenie"),
     ("/oss/ioss-zestawienie-dodaj", "wynik-oss-ioss-zestawienie-dodaj"),
-    ("/oss/ioss-zestawienie-usun", "wynik-oss-ioss-zestawienie-usun"),
     ("/oss/ioss-brak-sprzedazy", "wynik-oss-ioss-brak-sprzedazy"),
     ("/oss/ioss-brak-sprzedazy-cofnij", "wynik-oss-ioss-brak-sprzedazy-cofnij"),
     ("/oss/ioss-zloz", "wynik-oss-ioss-zloz"),
@@ -635,10 +634,66 @@ def test_zestawienie_ioss_usuwa_wpis_po_numerze(klient, konto, zegar, ustawienia
     _wpis_zestawienia_w_bazie(baza_ksiegowa)
     odp = klient.post(
         "/oss/ioss-zestawienie-usun",
-        data={"csrf": csrf, "token_operacji": TOKEN, "id_wpisu": "1"},
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "id_wpisu": "1",
+            "pokazany_opis": "wpis nr 1: 03.2027, DE, stawka 19, netto 120.00 EUR",
+            "potwierdzenie": "USU\u0143 WPIS IOSS 1",
+        },
     )
-    assert "Zestawienie IOSS: wpis nr 1 usuni\u0119ty." in odp.text
+    # Wynik niesie opis usuniętego wpisu: miesiąc, kraj, stawkę i netto (120,00 EUR z `_wpis_zestawienia_w_bazie`).
+    assert "Zestawienie IOSS: usuni\u0119to wpis nr 1: 03.2027, DE, stawka 19, netto 120.00 EUR." in odp.text
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM ioss_zestawienie").fetchone()[0] == 0
+
+
+@pokrywa_mutacje("usun_zestawienie_ioss")
+def test_zestawienie_ioss_bez_frazy_nie_usuwa_wpisu(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Usunięcie idzie tylko po wpisaniu frazy z numerem wpisu; bez niej odmowa i wpis zostaje.
+    csrf = zaloguj(klient, zegar)
+    _zgloszenie_ioss_w_bazie(baza_ksiegowa)
+    _wpis_zestawienia_w_bazie(baza_ksiegowa)
+    odp = klient.post(
+        "/oss/ioss-zestawienie-usun",
+        data={"csrf": csrf, "token_operacji": TOKEN, "id_wpisu": "1", "potwierdzenie": "USU\u0143"},
+    )
+    assert "Wpisz dok\u0142adnie: USU\u0143 WPIS IOSS 1" in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM ioss_zestawienie").fetchone()[0] == 1
+
+
+def test_usuniecie_ioss_najpierw_pokazuje_opis_bez_usuwania(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Pierwszy krok pokazuje miesiąc, kraj, stawkę i netto wpisu, a wpis zostaje. Usuwa dopiero formularz z frazą.
+    Ręcznie: wpis z `_wpis_zestawienia_w_bazie` to 03.2027, DE, stawka 19, netto 120,00 EUR."""
+    csrf = zaloguj(klient, zegar)
+    _zgloszenie_ioss_w_bazie(baza_ksiegowa)
+    _wpis_zestawienia_w_bazie(baza_ksiegowa)
+    odp = klient.post("/oss/ioss-zestawienie-usun/podglad", data={"csrf": csrf, "id_wpisu": "1"})
+
+    assert odp.status_code == 200, odp.text
+    assert "wpis nr 1: 03.2027, DE, stawka 19, netto 120.00 EUR" in odp.text
+    assert 'action="/oss/ioss-zestawienie-usun"' in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM ioss_zestawienie").fetchone()[0] == 1
+
+
+def test_usuniecie_ioss_z_innym_opisem_niz_pokazany_odmawia(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Opis z formularza, który nie zgadza się z wpisem w bazie (tu: kraj PL zamiast DE), odmawia przed usunięciem.
+    Usuwa to usługa, a nie trasa, więc odmowa idzie tak samo z okna i z CLI."""
+    csrf = zaloguj(klient, zegar)
+    _zgloszenie_ioss_w_bazie(baza_ksiegowa)
+    _wpis_zestawienia_w_bazie(baza_ksiegowa)
+    odp = klient.post(
+        "/oss/ioss-zestawienie-usun",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "id_wpisu": "1",
+            "pokazany_opis": "wpis nr 1: 03.2027, PL, stawka 19, netto 120.00 EUR",
+            "potwierdzenie": "USU\u0143 WPIS IOSS 1",
+        },
+    )
+
+    assert "nie jest tym, który pokazano" in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM ioss_zestawienie").fetchone()[0] == 1
 
 
 @pokrywa_mutacje("potwierdz_brak_sprzedazy_ioss")

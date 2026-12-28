@@ -1003,6 +1003,11 @@ def test_data_publikacji_kursu_musi_byc_dniem_z_art_10_ust_1a(conn, cfg, tmp_pat
     assert not wezwania.sciezka_pliku(cfg, "FV/2026/7/1", date.today()).exists()
 
 
+def _numer_faktury(conn, faktura_id: int) -> str:
+    """Numer faktury z bazy: `sciezka_pliku` bierze go stąd, więc sprawdzenie braku PDF dotyczy właściwego pliku."""
+    return str(conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0])
+
+
 def test_przygotuj_i_wystaw_odmawiaja_wezwania_w_walucie_obcej(conn, cfg, tmp_path):
     """Faktura 1000,00 EUR po terminie, bez wpłat. Wezwanie żądałoby 1000,00 zł za kwotę w euro, a program nie
     przelicza kwoty w walucie obcej w wezwaniu. Ręcznie: bez kursu nie ma kwoty w złotych, więc odmowa przed PDF
@@ -1018,7 +1023,7 @@ def test_przygotuj_i_wystaw_odmawiaja_wezwania_w_walucie_obcej(conn, cfg, tmp_pa
         _wystaw(cfg, conn, faktura_id, na_dzien=NA_DZIEN, dzien_wystawienia=NA_DZIEN, kontekst=kontekst_testowy())
     assert wystawienie.value.kod == "wezwanie.waluta"
 
-    assert not wezwania.sciezka_pliku(cfg, "FV/2026/7/1", NA_DZIEN).exists()
+    assert not wezwania.sciezka_pliku(cfg, _numer_faktury(conn, faktura_id), NA_DZIEN).exists()
     assert int(conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0]) == wpisow_przed
 
 
@@ -1032,7 +1037,10 @@ def test_wezwanie_w_walucie_2000_eur_po_terminie_odmawia_zamiast_pdf_na_zlote(co
     with pytest.raises(FakturyError) as blad:
         wezwania.przygotuj(cfg, conn, faktura_id, dzien, kontekst=kontekst_testowy())
     assert blad.value.kod == "wezwanie.waluta"
-    assert not wezwania.sciezka_pliku(cfg, "FV/2026/7/1", dzien).exists()
+    with pytest.raises(FakturyError) as wystawienie:
+        _wystaw(cfg, conn, faktura_id, na_dzien=dzien, dzien_wystawienia=dzien, kontekst=kontekst_testowy())
+    assert wystawienie.value.kod == "wezwanie.waluta"
+    assert not wezwania.sciezka_pliku(cfg, _numer_faktury(conn, faktura_id), dzien).exists()
     assert int(conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0]) == wpisow_przed
 
 
@@ -1043,10 +1051,13 @@ def test_wezwanie_w_walucie_po_terminie_odmawia_dla_kwot_eur(conn, cfg, tmp_path
     faktura_id = _zasiej_fakture_eur(conn, tmp_path, brutto=brutto)
     wpisow_przed = int(conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0])
 
+    with pytest.raises(FakturyError) as przygotowanie:
+        wezwania.przygotuj(cfg, conn, faktura_id, NA_DZIEN, kontekst=kontekst_testowy())
+    assert przygotowanie.value.kod == "wezwanie.waluta"
     with pytest.raises(FakturyError) as blad:
         _wystaw(cfg, conn, faktura_id, na_dzien=NA_DZIEN, dzien_wystawienia=NA_DZIEN, kontekst=kontekst_testowy())
     assert blad.value.kod == "wezwanie.waluta"
-    assert not wezwania.sciezka_pliku(cfg, "FV/2026/7/1", NA_DZIEN).exists()
+    assert not wezwania.sciezka_pliku(cfg, _numer_faktury(conn, faktura_id), NA_DZIEN).exists()
     assert int(conn.execute("SELECT count(*) FROM dziennik_zdarzen").fetchone()[0]) == wpisow_przed
 
 

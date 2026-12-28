@@ -88,6 +88,19 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "odczyt, czy szczegóły korekty w walucie pokazują formularz kursu faktury pierwotnej: tylko odczyt bez zapisu, "
         "pokazywany na stronie; CLI wpisuje kurs poleceniem `kurs oryginal-korekty`"
     ),
+    ("eliczydlo.uslugi.sytuacje.silnik", "katalog"): (
+        "katalog kart pasujących do formy i VAT: adapter `katalog_sytuacji` dla okna i strony; CLI ma "
+        "`sytuacje lista` i `sytuacje pokaz`, które czytają wykrycia i kartę, a nie katalog"
+    ),
+    ("eliczydlo.uslugi.oss", "opis_wpisu_zestawienia_ioss"): (
+        "odczyt opisu wpisu zestawienia IOSS przed potwierdzeniem usunięcia w oknie i na stronie; CLI usuwa po numerze"
+    ),
+    ("eliczydlo.uslugi.estonski", "ostatni_okres_oswiadczen"): (
+        "ostatni okres roku z zapisanymi odpowiedziami na warunki ryczałtu: strona podstawia go w pole „od”; tylko odczyt"
+    ),
+    ("eliczydlo.uslugi.zakonczenie", "sumy_spisu"): (
+        "podgląd spisu z natury przed zapisem: wartość i VAT z pozycji, tylko odczyt bez bazy; pokazywany w oknie i na stronie"
+    ),
     ("eliczydlo.uslugi.kontrahenci", "faktura_do_zaplaty"): (
         "pozycja jednej faktury z listy „Do zapłaty”, którą okno i strona biorą przy wyborze faktury: tylko odczyt; "
         "CLI pokazuje całą listę przez `kontrahenci do-zaplaty`"
@@ -771,6 +784,9 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "potwierdz_przychod_roku_ryczalt"),
         # `faktury propozycja`: CLI woła adapter wprost, a odczyt XML idzie przez usługę propozycji.
         (_MODUL_ADAPTERA, "pobierz_propozycje_faktury"),
+        # `sytuacje lista|pokaz`: CLI woła adaptery wprost; odczyt silnika bez odmowy przed usługą.
+        (_MODUL_ADAPTERA, "pobierz_sytuacje"),
+        (_MODUL_ADAPTERA, "pobierz_karte_sytuacji"),
         # `ksiegi rozrachunki`: CLI woła te adaptery wprost, a same idą jedną usługą.
         (_MODUL_ADAPTERA, "rozrachunki_lista"),
         (_MODUL_ADAPTERA, "rozliczenia_rozrachunku"),

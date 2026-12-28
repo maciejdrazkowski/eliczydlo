@@ -121,7 +121,7 @@ def zapisz(
     conn: sqlite3.Connection,
     *,
     rodzaj: str,
-    data: date,
+    data: date | None,
     wartosc: str,
     pozyczkodawca: str | None = None,
     dzisiaj: date,
@@ -130,8 +130,13 @@ def zapisz(
     """Wpisuje czynność i zwraca ją z podatkiem policzonym na dzień czynności. Odmowa przed
     zapisem, gdy brakuje danej, której przepis wymaga, gdy przepis tej czynności nie
     obejmuje tego programu, albo gdy data czynności jest po `dzisiaj` (wywołujący podaje dzień
-    swojego zegara, usługa nie czyta zegara)."""
+    swojego zegara, usługa nie czyta zegara). Brak daty (`None`) to odmowa, bo PCC i termin zależy od dnia."""
     _wymagaj_kpir(cfg)
+    if data is None:
+        raise NieprawidloweDaneError(
+            "Wybierz datę czynności. Program nie zakłada dnia, bo od daty zależy PCC i termin zapłaty.",
+            kod="czynnosc.brak_daty",
+        )
     if rodzaj not in RODZAJE:
         raise NieprawidloweDaneError(
             f"Nieznany rodzaj czynności {rodzaj!r}. Dozwolone: {', '.join(RODZAJE)}.",
