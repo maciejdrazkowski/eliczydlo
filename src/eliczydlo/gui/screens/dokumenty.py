@@ -90,7 +90,7 @@ import re
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QDate
+from PySide6.QtCore import QAbstractTableModel, QDate, QModelIndex, QPersistentModelIndex, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -104,6 +104,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QTableView,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -162,6 +163,7 @@ _KOLUMNY_LEZACE = ("Stan", "Rodzaj", "Numer", "Kontrahent NIP", "Data dokumentu"
 _KOLUMNY_DUPLIKATY = ("Dokument A", "Dokument B", "Kontrahent / numer", "Powód")
 _KOLUMNY_UMOW = ("Id", "Rodzaj", "Nazwa", "Kontrahent", "Numer", "Wygasa", "Stan")
 _KOLUMNY_POWIAZANE = ("Id dokumentu", "Rodzaj", "Numer", "Data dokumentu", "Encja")
+_INDEKS_ENCJI_POWIAZANEGO = 4
 _WYBORY_RODZAJU_UMOWY: tuple[tuple[str, str], ...] = tuple((rodzaj, rodzaj) for rodzaj in RODZAJE_UMOW)
 _WYBORY_TAK_NIE: tuple[tuple[str, str], ...] = (("tak", "tak"), ("nie", "nie"))
 _POLA_UMOWY = (
@@ -208,6 +210,44 @@ def _kwota_encji(encja: EncjaDoPowiazania) -> str:
 def _opis_encji(dokument: DokumentPowiazany) -> str:
     opis = f"{opis_encji(dokument.encja_typ)} nr {dokument.encja_id}"
     return f"{opis} ({dokument.encja_nazwa})" if dokument.encja_nazwa else opis
+
+
+class _ModelPowiazanych(QAbstractTableModel):
+    """Lista powiązanych dokumentów tylko do odczytu. Tekst komórki liczy się dopiero, gdy widok ją rysuje,
+    więc historia z tysiącami dokumentów nie zamraża okna przy pokazaniu okresu."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._wiersze: tuple[DokumentPowiazany, ...] = ()
+
+    def ustaw_wiersze(self, wiersze: tuple[DokumentPowiazany, ...]) -> None:
+        self.beginResetModel()
+        self._wiersze = wiersze
+        self.endResetModel()
+
+    def rowCount(self, parent: QModelIndex | QPersistentModelIndex = QModelIndex()) -> int:  # noqa: N802
+        if parent.isValid():
+            return 0
+        return len(self._wiersze)
+
+    def columnCount(self, parent: QModelIndex | QPersistentModelIndex = QModelIndex()) -> int:  # noqa: N802
+        if parent.isValid():
+            return 0
+        return len(_KOLUMNY_POWIAZANE)
+
+    def headerData(self, sekcja, orientacja, rola=Qt.ItemDataRole.DisplayRole):  # noqa: N802
+        if orientacja == Qt.Orientation.Horizontal and rola == Qt.ItemDataRole.DisplayRole:
+            return _KOLUMNY_POWIAZANE[sekcja]
+        return None
+
+    def data(self, index: QModelIndex | QPersistentModelIndex, rola=Qt.ItemDataRole.DisplayRole):  # noqa: N802
+        if not index.isValid() or rola != Qt.ItemDataRole.DisplayRole:
+            return None
+        dokument = self._wiersze[index.row()]
+        kolumna = index.column()
+        if kolumna == _INDEKS_ENCJI_POWIAZANEGO:
+            return _opis_encji(dokument)
+        return (str(dokument.dokument_id), dokument.rodzaj, dokument.numer, dokument.data)[kolumna]
 
 
 def _opis_dokumentu(dokument: Dokument) -> str:
@@ -653,8 +693,9 @@ class EkranDokumenty(QWidget):
         karta_duplikaty.uklad.addLayout(pasek_duplikaty)
 
         # --- dokumenty już powiązane z encją: tu zdejmuje się błędne powiązanie (poza okresem, jak rejestr umów) ---
-        self._tabela_powiazane = QTableWidget(0, len(_KOLUMNY_POWIAZANE))
-        self._tabela_powiazane.setHorizontalHeaderLabels(_KOLUMNY_POWIAZANE)
+        self._model_powiazane = _ModelPowiazanych()
+        self._tabela_powiazane = QTableView()
+        self._tabela_powiazane.setModel(self._model_powiazane)
         zastosuj_wyglad_tabeli(self._tabela_powiazane)
         self._tabela_powiazane.selectionModel().selectionChanged.connect(
             self._selekcja_powiazane_zmieniona
@@ -814,7 +855,7 @@ class EkranDokumenty(QWidget):
         self._tabela_problemow.setRowCount(0)
         self._tabela_lezace.setRowCount(0)
         self._tabela_duplikaty.setRowCount(0)
-        self._tabela_powiazane.setRowCount(0)
+        self._model_powiazane.ustaw_wiersze(())
         self._etykieta_powiazane.setText("")
         self._tabela_umow.setRowCount(0)
         self._umowy = ()
@@ -985,17 +1026,7 @@ class EkranDokumenty(QWidget):
 
     def _pokaz_powiazane(self, powiazane: tuple[DokumentPowiazany, ...]) -> None:
         self._powiazane = powiazane
-        self._tabela_powiazane.setRowCount(len(powiazane))
-        for wiersz, dokument in enumerate(powiazane):
-            kolumny = (
-                str(dokument.dokument_id),
-                dokument.rodzaj,
-                dokument.numer,
-                dokument.data,
-                _opis_encji(dokument),
-            )
-            for kolumna, tekst in enumerate(kolumny):
-                self._tabela_powiazane.setItem(wiersz, kolumna, QTableWidgetItem(tekst))
+        self._model_powiazane.ustaw_wiersze(powiazane)
         self._etykieta_powiazane.setText(
             "Nie ma dokumentów powiązanych z encjami."
             if not powiazane
