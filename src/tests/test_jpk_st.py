@@ -847,7 +847,7 @@ def test_plan_po_odpisach_przed_programem_bez_zaleglosci_w_G14_i_G15(conn, cfg):
 
 
 def test_jpk_st_nie_zada_raty_zbytego_skladnika_z_luki_po_otwarciu_miesiaca(conn, cfg):
-    """Uwaga 3. Ręcznie: 12 000 zł, stawka 20 %, rata 200 zł, przyjęty 15.07.2026, pierwsza rata 2026-08. Odpisy 2026-08
+    """Ręcznie: 12 000 zł, stawka 20 %, rata 200 zł, przyjęty 15.07.2026, pierwsza rata 2026-08. Odpisy 2026-08
     i 2026-10 zaksięgowane (400 zł), 2026-09 zamknięty bez raty (luka 200 zł). Zbycie 20.10.2026, więc rata 2026-09 leży
     w miesiącach do zbycia włącznie i po otwarciu miesiąca nie wraca do księgi (`odpis_po_zbyciu_w_koszcie`).
     JPK_ST za 2026 nie może jej żądać: `srodek-trwaly odpis` by odmówił, a plik zostałby zablokowany na zawsze.

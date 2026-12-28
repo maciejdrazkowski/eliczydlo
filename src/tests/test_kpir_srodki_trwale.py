@@ -1191,7 +1191,7 @@ def test_zbycie_przyjmuje_odpisy_sprzed_programu_konczace_sie_w_miesiacu_zbycia(
 
 
 def test_wykaz_dla_samochodu_elektrycznego_z_kategoria_odmawia_powyzej_limitu(conn: sqlite3.Connection):
-    """Uwaga 4, KŚT 745 z kategorią. Ręcznie: samochód elektryczny kat. a, limit 225 000 zł (art. 23 ust. 1 pkt 4 lit. a).
+    """KŚT 745 z kategorią. Ręcznie: samochód elektryczny kat. a, limit 225 000 zł (art. 23 ust. 1 pkt 4 lit. a).
     Wartość 300 000 zł > 225 000 zł, więc koszt odpisu jest ograniczony i program nie zna kwoty zaliczonej do kosztów
     z lat sprzed programu: wykaz odmawia. W starym kodzie `jest_samochod_osobowy(kst, None)` nie widzi kategorii,
     więc wykaz dolicza pełne odpisy i nie odmawia (asercja pada)."""
@@ -1206,7 +1206,7 @@ def test_wykaz_dla_samochodu_elektrycznego_z_kategoria_odmawia_powyzej_limitu(co
 
 
 def test_wykaz_dla_taniego_samochodu_741_nie_odmawia_gdy_koszt_mieści_sie_w_limicie(conn: sqlite3.Connection):
-    """Uwaga 4, KŚT 741 poniżej limitu. Ręcznie: samochód osobowy 12 000 zł, kategoria a (limit 225 000 zł).
+    """KŚT 741 poniżej limitu. Ręcznie: samochód osobowy 12 000 zł, kategoria a (limit 225 000 zł).
     Odpisy sprzed programu 1 800 zł (9 × 200 zł do 2025-12) mieszczą się w limicie, więc koszt jest pełny i znany:
     zaliczone do kosztów 1 800 zł, nie ma powodu do odmowy. Stara odpowiedź (odmowa dla każdego 741 z odpisami)
     zablokowałaby wykaz całej firmy."""
