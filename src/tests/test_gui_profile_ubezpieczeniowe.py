@@ -39,12 +39,11 @@ from eliczydlo.gui.screens.profile_ubezpieczeniowe import (
     _PodstawaMzpDialog,
     _PodstawaOkresuDialog,
     _SkladkaRecznaDialog,
-    _PoprawPodstaweEtatuDialog,
     _UlgaDialog,
-    _UsunPodstaweEtatuDialog,
     _UsunUlgeDialog,
     _ZamknijOkresDialog,
 )
+from eliczydlo.gui.dialogi_ubezpieczenie import PoprawPodstaweEtatuDialog, UsunPodstaweEtatuDialog
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
@@ -1543,7 +1542,7 @@ def test_przycisk_popraw_podstawe_etatu_jest_aktywny_i_zapisuje_zakres_i_kwote(q
     assert ekran._przycisk_popraw_podstawe_etatu.isEnabled()
 
     _monkeypatch_dialog(
-        monkeypatch, _PoprawPodstaweEtatuDialog,
+        monkeypatch, PoprawPodstaweEtatuDialog,
         wynik=QDialog.DialogCode.Accepted,
         miesiac_od="2026-08", miesiac_do="2026-12", kwota="5000,00", potwierdzam_korekte_dra=False,
     )
@@ -1564,7 +1563,7 @@ def test_przycisk_usun_podstawe_etatu_usuwa_okno(qtbot, watek_okna, monkeypatch)
     assert ekran._przycisk_usun_podstawe.isEnabled()
 
     _monkeypatch_dialog(
-        monkeypatch, _UsunPodstaweEtatuDialog,
+        monkeypatch, UsunPodstaweEtatuDialog,
         wynik=QDialog.DialogCode.Accepted, potwierdzam_korekte_dra=False,
     )
     ekran._usun_podstawe_etatu()

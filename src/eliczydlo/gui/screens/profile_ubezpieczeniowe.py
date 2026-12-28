@@ -85,7 +85,10 @@ from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
 from eliczydlo.gui.dialogi_ubezpieczenie import (
     PodstawaEtatuDialog,
+    PoprawOsobeDialog,
+    PoprawPodstaweEtatuDialog,
     TEKST_POTWIERDZENIA_KOREKTY,
+    UsunPodstaweEtatuDialog,
     ZamknijPodstaweEtatuDialog,
 )
 from eliczydlo.gui.powloka import (
@@ -618,128 +621,6 @@ class _PodstawaOkresuDialog(QDialog):
 
     def potwierdzam_korekte_dra(self) -> bool:
         return self._potwierdzenie_korekty.isChecked()
-
-
-class _PoprawPodstaweEtatuDialog(QDialog):
-    """„Popraw podstawę z etatu”: miesiące od–do i kwota za miesiąc okna. Rozliczone miesiące, które przelicza stary
-    albo nowy zakres, zmienia tylko potwierdzenie korekty DRA."""
-
-    def __init__(self, opis_okna: str, miesiac_od: str, miesiac_do: str, kwota: str, parent=None) -> None:
-        super().__init__(parent)
-        self.setWindowTitle("Popraw podstawę z etatu")
-        self._miesiac_od = QLineEdit(miesiac_od)
-        self._miesiac_od.setPlaceholderText("RRRR-MM")
-        self._miesiac_do = QLineEdit(miesiac_do)
-        self._miesiac_do.setPlaceholderText("RRRR-MM, ostatni miesiąc włącznie")
-        self._trwa = QCheckBox("Okno trwa (bez końca)")
-        self._trwa.setChecked(not miesiac_do)
-        self._miesiac_do.setEnabled(not self._trwa.isChecked())
-        self._trwa.toggled.connect(lambda zaznaczony: self._miesiac_do.setEnabled(not zaznaczony))
-        self._kwota = QLineEdit(kwota)
-        self._potwierdzenie_korekty = QCheckBox(TEKST_POTWIERDZENIA_KOREKTY)
-
-        uklad_formularza = QFormLayout()
-        uklad_formularza.addRow("Okno:", QLabel(opis_okna))
-        uklad_formularza.addRow("Miesiąc od:", self._miesiac_od)
-        uklad_formularza.addRow("Miesiąc do:", self._miesiac_do)
-        uklad_formularza.addRow("", self._trwa)
-        uklad_formularza.addRow("Kwota za miesiąc (zł):", self._kwota)
-        uklad_formularza.addRow("", self._potwierdzenie_korekty)
-
-        przyciski = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
-        )
-        przyciski.accepted.connect(self._sprobuj_zaakceptowac)
-        przyciski.rejected.connect(self.reject)
-
-        uklad = QVBoxLayout(self)
-        uklad.addLayout(uklad_formularza)
-        uklad.addWidget(przyciski)
-
-    def _sprobuj_zaakceptowac(self) -> None:
-        if not self._miesiac_od.text().strip() or not self._kwota.text().strip():
-            QMessageBox.warning(self, "Brak danych", "Podaj miesiąc początku i kwotę.")
-            return
-        if not self._trwa.isChecked() and not self._miesiac_do.text().strip():
-            QMessageBox.warning(
-                self, "Brak danych", "Podaj miesiąc końca albo zaznacz „Okno trwa (bez końca)”."
-            )
-            return
-        self.accept()
-
-    def miesiac_od(self) -> str:
-        return self._miesiac_od.text().strip()
-
-    def miesiac_do(self) -> str | None:
-        return None if self._trwa.isChecked() else self._miesiac_do.text().strip()
-
-    def kwota(self) -> str:
-        return self._kwota.text().strip()
-
-    def potwierdzam_korekte_dra(self) -> bool:
-        return self._potwierdzenie_korekty.isChecked()
-
-
-class _UsunPodstaweEtatuDialog(QDialog):
-    """„Usuń podstawę z etatu”: okno wpisane przez pomyłkę. Rozliczone miesiące okna zmienia tylko potwierdzenie korekty DRA."""
-
-    def __init__(self, opis_okna: str, parent=None) -> None:
-        super().__init__(parent)
-        self.setWindowTitle("Usuń podstawę z etatu")
-        self._potwierdzenie_korekty = QCheckBox(TEKST_POTWIERDZENIA_KOREKTY)
-
-        uklad_formularza = QFormLayout()
-        uklad_formularza.addRow("Okno:", QLabel(opis_okna))
-        uklad_formularza.addRow("", self._potwierdzenie_korekty)
-
-        przyciski = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
-        )
-        przyciski.accepted.connect(self.accept)
-        przyciski.rejected.connect(self.reject)
-
-        uklad = QVBoxLayout(self)
-        uklad.addLayout(uklad_formularza)
-        uklad.addWidget(przyciski)
-
-    def potwierdzam_korekte_dra(self) -> bool:
-        return self._potwierdzenie_korekty.isChecked()
-
-
-class _PoprawOsobeDialog(QDialog):
-    """„Popraw dane osoby”: literówka w imieniu albo nazwisku. PESEL i okresy zostają."""
-
-    def __init__(self, imie: str, nazwisko: str, parent=None) -> None:
-        super().__init__(parent)
-        self.setWindowTitle("Popraw imię i nazwisko")
-        self._imie = QLineEdit(imie)
-        self._nazwisko = QLineEdit(nazwisko)
-
-        uklad_formularza = QFormLayout()
-        uklad_formularza.addRow("Imię:", self._imie)
-        uklad_formularza.addRow("Nazwisko:", self._nazwisko)
-
-        przyciski = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
-        )
-        przyciski.accepted.connect(self._sprobuj_zaakceptowac)
-        przyciski.rejected.connect(self.reject)
-
-        uklad = QVBoxLayout(self)
-        uklad.addLayout(uklad_formularza)
-        uklad.addWidget(przyciski)
-
-    def _sprobuj_zaakceptowac(self) -> None:
-        if not self._imie.text().strip() or not self._nazwisko.text().strip():
-            QMessageBox.warning(self, "Brak danych", "Podaj imię i nazwisko.")
-            return
-        self.accept()
-
-    def imie(self) -> str:
-        return self._imie.text().strip()
-
-    def nazwisko(self) -> str:
-        return self._nazwisko.text().strip()
 
 
 class _UsunUlgeDialog(QDialog):
@@ -1665,7 +1546,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
         okno = self._zaznaczona_podstawa_etatu()
         if okno is None:
             return
-        dialog = _PoprawPodstaweEtatuDialog(
+        dialog = PoprawPodstaweEtatuDialog(
             f"od {okno.miesiac_od} do {okno.miesiac_do or 'nadal'}",
             miesiac_od=okno.miesiac_od,
             miesiac_do=okno.miesiac_do or "",
@@ -1691,7 +1572,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
         okno = self._zaznaczona_podstawa_etatu()
         if okno is None:
             return
-        dialog = _UsunPodstaweEtatuDialog(
+        dialog = UsunPodstaweEtatuDialog(
             f"od {okno.miesiac_od} do {okno.miesiac_do or 'nadal'}, {okno.kwota_tekst} zł", parent=self
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
@@ -1845,7 +1726,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
         osoba = self._zaznaczona_osoba()
         if osoba is None:
             return
-        dialog = _PoprawOsobeDialog(osoba.imie, osoba.nazwisko, parent=self)
+        dialog = PoprawOsobeDialog(osoba.imie, osoba.nazwisko, parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         self._ustaw_zajety(True)
