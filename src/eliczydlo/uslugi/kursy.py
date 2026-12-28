@@ -93,6 +93,25 @@ class WynikUzupelnieniaKursu:
     kurs_vat: Decimal | None = None
     tabela_vat: str | None = None
     data_publikacji_vat: date | None = None
+    #: `True`, gdy wpis zastąpił kurs PIT, który już był w fakturze (poprawka, nie pierwszy wpis).
+    poprawiono_pit: bool = False
+    #: `True`, gdy wpis zastąpił kurs VAT, który już był w fakturze.
+    poprawiono_vat: bool = False
+
+    @property
+    def poprawiono(self) -> bool:
+        return self.poprawiono_pit or self.poprawiono_vat
+
+
+def _wymagaj_poprawialnego_kursu(conn: sqlite3.Connection, faktura_id: int, numer: str) -> None:
+    """Odmowa, gdy zakup wszedł już do rozliczeń. Sprawdza się przed siecią i ponownie w transakcji zapisu,
+    bo między tymi chwilami mogło przyjść księgowanie z innego procesu."""
+    if not rv_model.zakup_kurs_mozna_poprawic(conn, faktura_id):
+        raise NieprawidloweDaneError(
+            f"Faktura {numer} ma już kurs zapisany w rozliczeniach (zaksięgowana, wiersz rejestru VAT albo różnica "
+            "kursowa), więc program go nie zmienia.",
+            kod="kurs.juz_jest",
+        )
 
 
 def uzupelnij_kurs_zakupu(
@@ -117,7 +136,10 @@ def uzupelnij_kurs_zakupu(
     dnia kursu PIT. Rejestr VAT przelicza VAT i netto zakupu właśnie tym kursem, więc bez niego
     zakup się nie zaksięguje. Kurs VAT można też wpisać ręcznie (`kurs_vat_reczny`, `tabela_vat_reczna`),
     tak jak kurs PIT, bo tabela A NBP nie ma walut z tabeli B. Brak kursu albo błąd sieci to odmowa bez zapisu.
-    Netto w złotych liczy się tak samo jak przy odbiorze, więc KPiR dostaje tę samą kwotę."""
+    Netto w złotych liczy się tak samo jak przy odbiorze, więc KPiR dostaje tę samą kwotę.
+
+    Wpis ręczny poprawia kurs już zapisany (PIT albo VAT), dopóki zakup nie wszedł do rozliczeń (`rejestr_vat.model.zakup_kurs_mozna_poprawic`).
+    Poprawka zapisuje poprzedni kurs w dzienniku. Tryb `z_nbp` nie nadpisuje zapisanego kursu."""
     reczny_pit = kurs is not None or tabela is not None
     reczny_vat = kurs_vat_reczny is not None or tabela_vat_reczna is not None
     if z_nbp and (reczny_pit or reczny_vat):
@@ -136,7 +158,7 @@ def uzupelnij_kurs_zakupu(
     try:
         wiersz = conn.execute(
             "SELECT id, numer_faktury, waluta, netto, data_wystawienia, data_wykonania, data_zaplaty, "
-            "kurs_nbp, tabela_nbp, netto_pln, kurs_vat, data_obowiazku "
+            "kurs_nbp, tabela_nbp, netto_pln, kurs_vat, tabela_vat, data_obowiazku "
             "FROM faktura_zakupu WHERE id = ?",
             (faktura_id,),
         ).fetchone()
@@ -150,11 +172,6 @@ def uzupelnij_kurs_zakupu(
             kod="kurs.faktura_pln",
         )
     pit_zapisany = wiersz["kurs_nbp"] is not None
-    if reczny_pit and pit_zapisany:
-        raise NieprawidloweDaneError(
-            f"Faktura {wiersz['numer_faktury']} ma już kurs NBP; program nie nadpisuje zapisanego kursu.",
-            kod="kurs.juz_jest",
-        )
 
     # Dzień wykonania z tego samego czytnika co rejestr VAT: zakup z KSeF bez daty czyta XML, a brak albo zły XML to odmowa.
     # Sam ręczny kurs PIT zależy od dnia wystawienia, więc pliku nie potrzebuje i nie dopisuje kursu VAT. O kurs VAT
@@ -172,7 +189,18 @@ def uzupelnij_kurs_zakupu(
         wykonanie,
         date.fromisoformat(wiersz["data_zaplaty"]) if wiersz["data_zaplaty"] else None,
     )
-    pit_potrzebny = not pit_zapisany
+    # Ręczny wpis poprawia kurs już zapisany, gdy dzień tabeli VAT różni się od dnia PIT (jak przy braku kursu VAT).
+    # Poprawkę wolno tylko przed wejściem zakupu do rozliczeń; reszta idzie do zwykłej odmowy niżej.
+    poprawka_pit = reczny_pit and pit_zapisany
+    kurs_vat_zapisany = wiersz["kurs_vat"] is not None
+    poprawka_vat = reczny_vat and kurs_vat_zapisany and dni.dzien_tabeli_vat != dni.dzien_tabeli_pit
+    # Zapisany kurs VAT z nieaktualnym dniem obowiązku zastępuje też pobranie z NBP, więc idzie przez tę samą blokadę.
+    nadpisanie_vat_nbp = z_nbp and vat_potrzebny and kurs_vat_zapisany
+    nadpisuje = poprawka_pit or poprawka_vat or nadpisanie_vat_nbp
+    if nadpisuje:
+        _wymagaj_poprawialnego_kursu(conn, faktura_id, wiersz["numer_faktury"])
+    vat_potrzebny = vat_potrzebny or poprawka_vat
+    pit_potrzebny = not pit_zapisany or poprawka_pit
     if reczny_vat and not vat_potrzebny:
         raise NieprawidloweDaneError(
             f"Faktura {wiersz['numer_faktury']} nie potrzebuje kursu VAT: "
@@ -242,12 +270,14 @@ def uzupelnij_kurs_zakupu(
             kurs_vat, tabela_vat = kurs_vat_reczny, tabela_vat_reczna.strip()
 
         with transakcja(conn):
+            if nadpisuje:
+                _wymagaj_poprawialnego_kursu(conn, faktura_id, wiersz["numer_faktury"])
             if pit_potrzebny:
                 kurs_tekst = str(kurs_pit).replace(".", ",")
                 zapisano = conn.execute(
                     "UPDATE faktura_zakupu SET kurs_nbp = ?, tabela_nbp = ?, netto_pln = ? "
-                    "WHERE id = ? AND kurs_nbp IS NULL",
-                    (kurs_tekst, tabela_pit, str(netto_pln), faktura_id),
+                    "WHERE id = ? AND kurs_nbp IS ?",
+                    (kurs_tekst, tabela_pit, str(netto_pln), faktura_id, wiersz["kurs_nbp"]),
                 ).rowcount
                 # Sieć trwa poza transakcją, więc drugie uzupełnienie tej faktury mogło zapisać kurs
                 # w międzyczasie. Wtedy UPDATE nic nie zmienia: odmowa wycofuje transakcję, a dziennik
@@ -263,6 +293,15 @@ def uzupelnij_kurs_zakupu(
                     operacja="faktura_zakupu_kurs_uzupelniony",
                     encja="faktura_zakupu",
                     encja_id=faktura_id,
+                    dane_przed=(
+                        {
+                            "kurs_nbp": wiersz["kurs_nbp"],
+                            "tabela_nbp": wiersz["tabela_nbp"],
+                            "netto_pln": wiersz["netto_pln"],
+                        }
+                        if poprawka_pit
+                        else None
+                    ),
                     dane_po={
                         "kurs_nbp": kurs_tekst,
                         "tabela_nbp": tabela_pit,
@@ -283,6 +322,15 @@ def uzupelnij_kurs_zakupu(
                     operacja="faktura_zakupu_kurs_vat_uzupelniony",
                     encja="faktura_zakupu",
                     encja_id=faktura_id,
+                    dane_przed=(
+                        {
+                            "kurs_vat": wiersz["kurs_vat"],
+                            "tabela_vat": wiersz["tabela_vat"],
+                            "data_obowiazku": wiersz["data_obowiazku"],
+                        }
+                        if kurs_vat_zapisany
+                        else None
+                    ),
                     dane_po={
                         "kurs_vat": kurs_vat_tekst,
                         "tabela_vat": tabela_vat,
@@ -304,6 +352,8 @@ def uzupelnij_kurs_zakupu(
         kurs_vat=kurs_vat,
         tabela_vat=tabela_vat,
         data_publikacji_vat=publikacja_vat,
+        poprawiono_pit=poprawka_pit,
+        poprawiono_vat=nadpisanie_vat_nbp or poprawka_vat,
     )
 
 
