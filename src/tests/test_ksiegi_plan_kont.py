@@ -130,6 +130,22 @@ def test_analityka_bez_konta_syntetycznego_odmawia(zasiany: sqlite3.Connection):
     assert plan_kont.konto(zasiany, "299.1122003017") is None
 
 
+def test_konto_juz_w_planie_odmawia_zrozumiale(zasiany: sqlite3.Connection):
+    """Konto 130 jest w planie wzorcowym. Drugie dodanie ma odmówić kodem
+    `ksiegi.konto_istnieje`, a nie wypuścić surowy błąd UNIQUE z bazy."""
+    with pytest.raises(KsiegiError) as exc:
+        plan_kont.dodaj_konto(
+            zasiany,
+            numer="130",
+            nazwa="Drugie 130",
+            rodzaj="bilansowe",
+            typ_salda="Wn",
+            obowiazuje_od=_START,
+        )
+    assert exc.value.kod == "ksiegi.konto_istnieje"
+    assert plan_kont.konto(zasiany, "130").nazwa == "Rachunek bieżący"
+
+
 def test_numer_bez_cyfry_zespolu_odmawia(zasiany: sqlite3.Connection):
     with pytest.raises(NieprawidloweDaneError) as exc:
         plan_kont.dodaj_konto(
