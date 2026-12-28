@@ -436,7 +436,7 @@ python -m eliczydlo bank propozycje zatwierdz --pozycja ID [--okres RRRR-MM] [--
     wymaga podziału: `--skladka` raz na każdy rodzaj składki z przelewu (np. `--skladka skladki_spoleczne_wlasciciela=1500,00
     --skladka skladka_zdrowotna=500,00`). Suma kwot musi równać się całemu przelewowi co do grosza, inaczej odmowa bez zapisu.
     Każdy rodzaj daje osobną wpłatę w ewidencji, a wszystkie należą do jednej decyzji. Odmowa przy braku
-    `--skladka` podaje podpowiedź z DRA za okres (składki płatnika i zdrowotną, bez społecznych właściciela), jeśli DRA za ten miesiąc jest złożona. Wpłata
+    `--skladka` podaje podpowiedź z DRA za okres (składki płatnika, zdrowotną i społeczne właściciela), jeśli DRA za ten miesiąc jest złożona. Wpłata
     ręczna o tym samym rodzaju, kwocie, dacie i okresie zostaje dowiązana, nie
     dublowana. Odmowę `bank.wplata_bliska` daje wpłata tego samego rodzaju, która
     zgadza się kwotą i datą naraz przy innym okresie, albo ma ten sam okres i zgadza
