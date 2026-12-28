@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 import httpx
 from lxml import etree
 
-from eliczydlo.bledy import BankError, NieprawidloweDaneError
+from eliczydlo.bledy import BankError, KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import dziennik, sekrety
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -1674,7 +1674,10 @@ def _ocena_zaplat(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Komunikat
             if blad.kod not in ("bank.mpp_brak_kursu", "zaplata.brak_kursu_nbp"):
                 raise
             # Brak pliku XML i brak kursu to dwie różne przyczyny: tekst nazywa tę, która zachodzi.
-            przyczyna = "bez czytelnego pliku XML" if _brak_xml_przy_kwocie_pln(blad) else "bez kursu NBP"
+            if isinstance(blad.__cause__, KsiegiError):
+                przyczyna = "bez faktury pierwotnej korekty"
+            else:
+                przyczyna = "bez czytelnego pliku XML" if _brak_xml_przy_kwocie_pln(blad) else "bez kursu NBP"
             return KomunikatKosztu(
                 wylaczenia=(),
                 nieustalone=(),

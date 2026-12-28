@@ -96,7 +96,7 @@ from typing import Literal
 from eliczydlo.bank.dopasowanie import waluta_wyciagu
 from eliczydlo.bank.salda import RozjazdSalda
 from eliczydlo.bank.przelew_mpp import kwoty_pln_zakupu, obowiazek_mpp
-from eliczydlo.bledy import BankError, KonfiguracjaError, KpirError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.bledy import BankError, KonfiguracjaError, KpirError, KsiegiError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.faktury.odtworz import ZakupXmlError
 from eliczydlo.core import odczyt
 from eliczydlo.core.config import Konfiguracja
@@ -3743,6 +3743,8 @@ def _naprawa_braku_kwoty_pln(blad: BankError) -> str:
             "Przywróć plik XML tej faktury z własnej kopii katalogu faktur albo pobierz go z aplikacji KSeF po numerze KSeF; "
             "wtedy program policzy próg i sankcję w złotych."
         )
+    if isinstance(blad.__cause__, KsiegiError):
+        return "Pobierz z KSeF i zaksięguj fakturę pierwotną tej korekty; wtedy program policzy próg i sankcję w złotych."
     return "Uzupełnij kurs tej faktury; wtedy program policzy próg i sankcję w złotych."
 
 

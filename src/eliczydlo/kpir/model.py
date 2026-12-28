@@ -28,6 +28,7 @@ from eliczydlo.core import db, dziennik, stop_9a
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import kolumny
+from eliczydlo.kursy.nbp import przelicz_na_zlote
 #: Kolumny kosztu pochodzą z `kolumny.KOLUMNY_KOSZTU` (jedno źródło
 #: prawdy razem z `kpir.reguly`, które tymi samymi czterema wartościami
 #: zapisuje reguły księgowania zakupu).
@@ -612,6 +613,23 @@ def _opis_zakupu(prefiks: str, nazwa: str, ogon: str) -> str:
     return prefiks + nazwa + ogon
 
 
+def _kurs_oryginalu_korekty(conn: sqlite3.Connection, oryginal_id: int) -> tuple[str, str]:
+    """Kurs NBP i tabela faktury pierwotnej, po których liczy się koszt jej korekty w walucie obcej.
+
+    Brak kursu u oryginału to odmowa z numerem i id: program nie zgaduje kursu korekty."""
+    numer, kurs, tabela = conn.execute(
+        "SELECT numer_faktury, kurs_nbp, tabela_nbp FROM faktura_zakupu WHERE id = ?", (oryginal_id,)
+    ).fetchone()
+    if kurs is None:
+        raise KpirError(
+            f"Faktura pierwotna {numer} (id {oryginal_id}) nie ma kursu NBP, a korekta w walucie przelicza się po jej "
+            f"kursie (art. 31b ust. 1 ustawy o VAT). Uzupełnij kurs poleceniem `kurs uzupelnij --faktura {oryginal_id} "
+            f"--z-nbp` albo `kurs uzupelnij --faktura {oryginal_id} --kurs KURS --tabela TABELA`.",
+            kod="kpir.brak_kursu_nbp",
+        )
+    return str(kurs), str(tabela)
+
+
 def zaksieguj_fakture_zakupu(
     conn: sqlite3.Connection,
     faktura_zakupu_id: int,
@@ -759,6 +777,16 @@ def zaksieguj_fakture_zakupu(
                 )
 
         poza_ksef = row["zrodlo"] == "poza_ksef"
+        # Korekta w walucie obcej z fakturą pierwotną w programie liczy koszt po kursie tej faktury (art. 31b ust. 1
+        # ustawy o VAT), a nie po własnym kursie. Import w ciele: `rejestr_vat.model` importuje księgi, więc na górze
+        # zamknąłby się cykl.
+        kurs_oryginalu: tuple[str, str] | None = None
+        if not poza_ksef and korekta and row["waluta"] != "PLN":
+            from eliczydlo.rejestr_vat import model as rv_model
+
+            oryginal = rv_model.oryginal_korekty_waluty(conn, faktury_zakupu_id)
+            if oryginal is not None:
+                kurs_oryginalu = _kurs_oryginalu_korekty(conn, oryginal)
         # Nieodliczony VAT spoza KSeF to VAT importu usług (art. 23 ust. 1 pkt 43 lit. a ustawy
         # o PIT), więc wymaga importu na fakturze. Polski VAT sprzedawcy idzie wyłącznie przez
         # `vat_obcy_do_kosztow`, nie tym argumentem.
@@ -781,6 +809,8 @@ def zaksieguj_fakture_zakupu(
         else:
             if row["waluta"] == "PLN":
                 kwota_netto = _dec(row["netto"])
+            elif kurs_oryginalu is not None:
+                kwota_netto = przelicz_na_zlote(_dec(row["netto"]), Decimal(kurs_oryginalu[0].replace(",", ".")))
             else:
                 if row["netto_pln"] is None or row["kurs_nbp"] is None:
                     raise KpirError(
@@ -899,10 +929,11 @@ def zaksieguj_fakture_zakupu(
             kol3 = row["nr_ksef"]
             kol5 = f"PL{row['sprzedawca_nip']}" if row["sprzedawca_nip"] else None
             # Opis podaje kurs, z którego wyszła kwota w złotych, tak jak przy zakupie spoza KSeF.
+            kurs_pokaz, tabela_pokaz = kurs_oryginalu if kurs_oryginalu is not None else (row["kurs_nbp"], row["tabela_nbp"])
             ogon_kurs = (
                 ""
                 if row["waluta"] == "PLN"
-                else f", {_fmt(_dec(row['netto']))} {row['waluta']} × {row['kurs_nbp']} (tabela {row['tabela_nbp']})"
+                else f", {_fmt(_dec(row['netto']))} {row['waluta']} × {kurs_pokaz} (tabela {tabela_pokaz})"
             )
             opis_zdarzenia = _opis_zakupu(
                 "Zakup — ", _nazwa_sprzedawcy(row), ogon_kurs + ogon_vat + ogon_progu + ogon_korekty
