@@ -143,7 +143,7 @@ def test_kopia_tworzy_plik_wpis_dziennika_i_jeden_skutek_na_token(klient, konto,
 @pokrywa_mutacje("sprawdz_integralnosc_bazy")
 def test_integralnosc_zwraca_wynik_pragmy_i_slad(klient, konto, csrf_sesji, ustawienia):
     odp = _post(klient, csrf_sesji, "integralnosc")
-    assert "Wynik PRAGMA integrity_check: ok" in odp.text
+    assert "Baza jest zdrowa" in odp.text
     n = [r[0] for r in wiersze(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'backup_sprawdz_integralnosc'")]
     assert n[0] >= 1
 
@@ -304,7 +304,7 @@ def test_integralnosc_bez_przeladowania_pokazuje_wynik_i_daje_nowy_token(klient,
 
     assert odp.status_code == 200, odp.text
     assert "HX-Refresh" not in odp.headers
-    assert "Wynik PRAGMA integrity_check: ok" in odp.text
+    assert "Baza jest zdrowa" in odp.text
     bez_nowego_tokenu(odp.text)
 
 
