@@ -1239,7 +1239,8 @@ def usun_roznice(
 def roznice(
     conn: sqlite3.Connection, *, okres_id: int, do_dnia: date | None = None
 ) -> list[RoznicaPodatkowa]:
-    """Wpisy ewidencji różnic okresu. Czysty odczyt."""
+    """Wpisy ewidencji różnic okresu. Czysty odczyt. Nieznany numer okresu to odmowa, a nie pusta lista."""
+    ksiegi_model.okres_po_id(conn, okres_id)
     return podatki_cit.roznice(conn, okres_id=okres_id, do_dnia=do_dnia)
 
 
