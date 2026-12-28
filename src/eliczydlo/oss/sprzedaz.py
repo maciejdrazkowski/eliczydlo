@@ -397,7 +397,7 @@ def przesuniete_faktury(conn: sqlite3.Connection, dzien: date, wartosc: Decimal)
         "ORDER BY f.data_sprzedazy, f.numer",
         [*RODZAJE_PROGOWE, STAWKA_VAT_POZA_KRAJEM, *STATUSY_WYSTAWIONE, dzien.isoformat()],
     ).fetchall()
-    przesuniete: list[str] = []
+    przesuniete: list[tuple[str, date]] = []
     for numer, data_txt in kandydaci:
         data = date.fromisoformat(data_txt)
         prog = prog_pln_na_dzien(data)
