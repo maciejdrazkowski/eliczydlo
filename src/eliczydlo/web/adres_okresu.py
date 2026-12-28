@@ -28,7 +28,8 @@ def dopisz_okres(adres: str, okres: str) -> str:
     if czesci.path.startswith(_BEZ_MIESIACA[0]) or czesci.path == _BEZ_MIESIACA[1]:
         return adres
     zapytanie = parse_qsl(czesci.query, keep_blank_values=True)
-    if any(klucz == "okres" for klucz, _ in zapytanie):
+    # Adres, który już niesie miesiąc (`okres` albo `miesiac` ekranu), nie dostaje drugiego: jeden adres, jeden miesiąc.
+    if any(klucz in ("okres", "miesiac") for klucz, _ in zapytanie):
         return adres
     zapytanie.append(("okres", okres))
     return urlunsplit(("", "", czesci.path, urlencode(zapytanie), czesci.fragment))
