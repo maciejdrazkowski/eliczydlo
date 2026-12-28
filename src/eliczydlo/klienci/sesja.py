@@ -43,11 +43,11 @@ from urllib.parse import quote
 
 from eliczydlo.bledy import BackupError, BazaError, KonfiguracjaError, OknoError
 from eliczydlo.core import db
-from eliczydlo.core import plik_wyniku
 from eliczydlo.core import podmiot as core_podmiot
 from eliczydlo.core.config import Konfiguracja, wczytaj_config_serwera_do_odczytu
 from eliczydlo.core.kontekst import Kontekst, ZrodloPolecenia
 from eliczydlo.core.sekrety import ZRODLO_SYSTEMD
+from eliczydlo.uslugi import eksport as uslugi_eksport
 from eliczydlo.uslugi import podmiot as uslugi_podmiot
 
 #: `wedlug_configu` — o migracji decyduje `[baza] migracja_przy_starcie`
@@ -219,7 +219,7 @@ def otworz_baze(
         db.zapewnij_baze_nie_wyprzedzila_programu(conn)
         uslugi_podmiot.zapewnij_podmiot(cfg, conn)
         # Pliki, których zapis przerwał się wcześniej, dopisują się przy starcie. Błędy zostają w kolejce.
-        plik_wyniku.ponow_oczekujace(conn)
+        uslugi_eksport.ponow_oczekujace_plikow(conn)
     except BaseException:
         try:
             conn.close()
