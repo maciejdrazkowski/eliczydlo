@@ -1091,7 +1091,8 @@ def _sprawdz_usuniecie_wplaty(conn: sqlite3.Connection, wplata: wplaty.Wplata) -
 
 
 _ZDANIE_PLIK_ZOSTAJE = (
-    "Potwierdzenie przelewu (plik) zostało w rejestrze dokumentów; można je przypiąć do poprawnej wpłaty."
+    "Potwierdzenie przelewu (plik) zostało w rejestrze dokumentów. Przypiąć je można, dołączając ten sam plik "
+    "przy wpisywaniu poprawnej wpłaty: `podatki wplata dodaj --plik`."
 )
 
 
