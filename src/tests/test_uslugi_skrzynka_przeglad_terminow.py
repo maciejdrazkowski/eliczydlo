@@ -299,6 +299,61 @@ def test_odnotowane_pit4r_i_pit11_do_urzedu_znikaja_z_terminow(spolka_maly_2026,
     assert [o for o in po if o.startswith("PIT-11 za 2026 r.") and "do podatnika" in o]
 
 
+def test_pit4r_i_pit11_do_urzedu_po_terminie_znikaja_po_zlozeniu(spolka_maly_2026, monkeypatch):
+    """Zatwierdzona lista 2026 z wypłatą, bez złożeń. Termin PIT-4R i PIT-11 do urzędu to 31.01.2027, niedziela, więc
+    termin po przesunięciu to 1.02.2027 (art. 12 § 5 Ordynacji podatkowej). Dzisiaj 2.02.2027: oba terminy minęły i są
+    na liście jako „Po terminie” z poleceniem odnotowania. Złożony PIT-4R zdejmuje tylko PIT-4R; PIT-11 do urzędu zostaje.
+
+    Stary kod nie wpisuje rocznych PIT po terminie, więc pierwsza asercja pada na pustej liście."""
+    monkeypatch.setattr(skrzynka, "_lata_wyplat_zatwierdzonych", lambda _conn: {2026})
+    podmiot = spolka_maly_2026
+    dzisiaj = date(2027, 2, 2)
+
+    def zalegle() -> list:
+        return [
+            t
+            for t in skrzynka.terminy_podmiotu(podmiot.cfg, podmiot.conn, dzisiaj)
+            if t.opis.startswith("Po terminie: PIT")
+        ]
+
+    assert [t.data for t in zalegle() if t.opis.startswith("Po terminie: PIT-4R za 2026 r.")] == [date(2027, 2, 1)]
+    assert [
+        t.data
+        for t in zalegle()
+        if t.opis.startswith("Po terminie: PIT-11 za 2026 r.") and "do urzędu skarbowego" in t.opis
+    ] == [date(2027, 2, 1)]
+
+    zlozenia_model.zapisz(podmiot.conn, kanal="inny", rodzaj="PIT-4R", zlozono="2027-01-29", okres="2026")
+
+    po = zalegle()
+    assert not [t for t in po if t.opis.startswith("Po terminie: PIT-4R")]
+    assert [t for t in po if t.opis.startswith("Po terminie: PIT-11 za 2026 r.") and "do urzędu skarbowego" in t.opis]
+
+
+def test_cit8e_zalegly_ma_po_terminie_i_znika_po_zlozeniu(spolka_ryczalt_od_2025):
+    """CIT-8E za 2025 (ryczałt, art. 28r ust. 1 ustawy o CIT) ma termin 31.03.2026, wtorek. Dzisiaj 1.04.2026 termin
+    minął, więc pozycja zostaje jako „Po terminie” z poleceniem `zlozenia dodaj --rodzaj CIT-8E --okres 2025`.
+    Złożenie zdejmuje pozycję.
+
+    Stary kod odrzucał termin przed dzisiaj, więc lista miała zero wpisów i pierwsza asercja padała."""
+    podmiot = spolka_ryczalt_od_2025
+
+    def zalegle() -> list:
+        return [
+            t
+            for t in skrzynka.terminy_podmiotu(podmiot.cfg, podmiot.conn, date(2026, 4, 1))
+            if t.opis.startswith("Po terminie: CIT-8E za 2025 r.")
+        ]
+
+    zal = zalegle()
+    assert [t.data for t in zal] == [date(2026, 3, 31)]
+    assert "--rodzaj CIT-8E --okres 2025" in zal[0].naprawa
+
+    zlozenia_model.zapisz(podmiot.conn, kanal="inny", rodzaj="CIT-8E", zlozono="2026-03-20", okres="2025")
+
+    assert zalegle() == []
+
+
 def _wyplata_odsetek_2026(conn: sqlite3.Connection) -> None:
     """Odsetki wspólnika z wypłatą 10.06.2026 i pobranym PIT 19 % (190 zł od 1000 zł): rok 2026 ma podatek zryczałtowany."""
     conn.execute(
