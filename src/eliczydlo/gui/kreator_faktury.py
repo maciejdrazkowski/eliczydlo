@@ -1453,6 +1453,16 @@ class KreatorFakturyDialog(QDialog):
                 "Serwer nadal wykonuje to polecenie. Poczekaj chwilę i sprawdź jeszcze raz; "
                 "nie wystawiaj faktury ponownie."
             )
+        elif stan == "przerwane":
+            # Proces serwera padł po rezerwacji i nie zapisał zakończenia, więc nie ma czego dokończyć. Nie wiadomo,
+            # czy wysyłka doszła do KSeF, dlatego „Wystaw fakturę” zostaje wyłączone (przez `_siec_niedostepna`), a okno
+            # tylko pokazuje kopię do sprawdzenia. Zamknięcie zostaje możliwe, z pytaniem w `reject`.
+            self._przycisk_sprawdz_stan.setVisible(False)
+            if isinstance(self._watek, WatekZdalny):
+                self._watek.odswiez_kopie()
+            self._etykieta_siec.setText(
+                "Serwer przerwał polecenie. Sprawdź listę faktur i próby KSeF w odświeżonej kopii przed ponownym wystawieniem"
+            )
         else:
             self._przycisk_sprawdz_stan.setVisible(False)
             if isinstance(self._watek, WatekZdalny):
