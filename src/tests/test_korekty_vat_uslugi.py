@@ -4901,3 +4901,28 @@ def test_pojazd_prog_z_korekta_po_okresie_zmiany_nie_zmienia_wyniku(conn, tmp_pa
     )
 
     assert korekty_vat.korekty_zmiany_przeznaczenia(conn, zakup) == {"2027-04": Decimal("1441.33")}
+
+
+def test_popraw_oddanie_w_ewidencji_nie_odmawia_brakiem_roku(conn):
+    """Środek w ewidencji przyjęty 10.03.2026, wartość 10 000 zł netto i 2 300 zł VAT (mały, do 15 000 zł), zmiana
+    10.06.2026 na brak z oddaniem zgodnym z ewidencją. Przy ewidencji zmiana zapisuje rok i miesiąc oddania jako NULL,
+    bo biorą się z ewidencji. Poprawa oddania z rokiem 2026 i miesiącem 3 nie może odpowiadać `korekty.brak_roku_oddania`:
+    rok z ewidencji wystarcza do progu. Przed poprawką `_czy_maly_srodek` brał zapisany rok (NULL) i odmawiał."""
+    oznacz_profil_vat(conn, obowiazuje_od=date(2026, 1, 1))
+    faktura = _dodaj_fakture_zakupu(
+        conn, nr_ksef="ZAK-N1", netto="10000.00", vat="2300.00", data="2026-03-10", przyjecie_ksef="2026-03-10"
+    )
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne", srodek_trwaly=True)
+    srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Serwer", "340", date(2026, 3, 10), Decimal("12300.00"), faktura_zakupu_id=faktura,
+        sposob_nabycia="D", dokument_przyjecia="FV/N1",
+    )
+    _zmien(conn, faktura, data_zmiany=date(2026, 6, 10), prawo="brak", nieruchomosc=None)
+
+    korekty_vat.popraw_oddanie_korekty(
+        conn, faktura_zakupu_id=faktura, rok_oddania=2026, miesiac_oddania=3, kontekst=kontekst_testowy()
+    )
+
+    assert tuple(conn.execute(
+        "SELECT rok_oddania, miesiac_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
+    ).fetchone()) == (None, None)
