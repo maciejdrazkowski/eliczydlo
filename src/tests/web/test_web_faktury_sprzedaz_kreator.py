@@ -25,16 +25,20 @@ import re
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury.model import podsumuj_pozycje
 from eliczydlo.klienci import formularze_faktury, polecenia
+from eliczydlo.ksef import auth as ksef_auth
+from eliczydlo.ksef import wyslij as ksef_wyslij
 from eliczydlo.oss.model import OssPozycja
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.web.formaty import kwota
 from eliczydlo.worker import petla
+from tests.atrapy_ksef import atrapa_wysylki
 from tests.conftest import kontekst_testowy, oznacz_profil_vat, wstaw_rachunek_wlasny_domyslny
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 from tests.web import dane_testowe
@@ -1234,6 +1238,20 @@ def test_zastepcza_z_formularza_przechodzi_przez_kolejke_worker_i_v7m_za_maj(
     odrzucona_id = _dodaj_fakture_sprzedazy(
         baza_ksiegowa, numer="FV/2026/5", data="2026-05-20", pozycje=(("23", "1000.00", "230.00"),),
     )
+    # Wysyłka online idzie do KSeF, a w testach sieć jest zablokowana. KSeF zastępuje atrapa, tak jak w
+    # `test_web_faktury_sprzedaz_ponow.py`. Bez niej worker kończył zadanie błędem połączenia (`KsefError`), zanim
+    # doszło do wystawienia zastępczej.
+    monkeypatch.setattr(
+        ksef_auth, "uwierzytelnij", lambda *_a, **_k: SimpleNamespace(ostrzezenia_bezpieczenstwa=())
+    )
+
+    def _wyslij(_base_url, _sesja, xml_bytes, client=None, conn=None):
+        return ksef_wyslij.WynikWysylki(
+            session_ref="ZAST-SESJA", nr_ksef="ZAST-KSEF-0001", upo_ref=None, upo_xml=None,
+            status_kod=200, status_opis="OK",
+        )
+
+    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", atrapa_wysylki(_wyslij))
     # Faktura najpierw wystawiona offline i wpisana do rejestru, dopiero potem odrzucona przez KSeF. Rejestr VAT
     # nie przyjmuje faktur w stanie odrzuconym, więc odwrotna kolejność zgłasza VatJpkError.
     baza_ksiegowa.execute(
