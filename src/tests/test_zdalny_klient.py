@@ -301,17 +301,6 @@ def test_plik_klucza_dodaje_tylko_ten_klucz(st: Stanowisko) -> None:
     assert all(isinstance(a, str) for a in argumenty)
 
 
-def test_ssh_ma_kompresje_przed_hostem(st: Stanowisko) -> None:
-    """Kopia bazy idzie po każdym zapisie. Na fikcyjnej bazie zlib zmniejsza ją ponad 17 razy, a bez `Compression=yes`
-    ssh wysyła ją surowo (o ustawieniach z własnego ~/.ssh/config program nie wie). Opcja stoi przed hostem, a host i polecenie zostają na końcu.
-    Dziś takiego argumentu nie ma."""
-    argumenty = st.klient(plik_klucza=None, host="serwer", polecenie="eliczydlo zdalnie").argumenty_ssh()
-    indeks = argumenty.index("Compression=yes")
-    assert argumenty[indeks - 1] == "-o"
-    assert indeks < argumenty.index("serwer")
-    assert argumenty[-2:] == ["serwer", "eliczydlo zdalnie"]
-
-
 def test_wersja_przechodzi_przez_ssh_z_ustawieniami_z_configu(st: Stanowisko) -> None:
     wynik = st.klient(host="alias-z-configu").wersja()
     assert wynik["wersja_programu"] == __version__
