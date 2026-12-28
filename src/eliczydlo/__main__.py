@@ -24006,8 +24006,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         choices=["tak", "nie"],
         default=None,
         help=(
-            "przy podwyżce w innym miesiącu niż faktura korygowana (TypKorekty=2) wymagane: "
-            "`tak`, gdy przyczyna istniała przy wystawieniu (odmowa z TypKorekty=1), `nie`, gdy powstała później"
+            "przy podwyżce w innym miesiącu niż faktura korygowana wymagane: `tak`, gdy przyczyna istniała przy "
+            "wystawieniu (tylko TypKorekty=1), `nie`, gdy powstała później; przy `nie` podaj --data-przyczyny"
         ),
     )
     koryguj_parser.add_argument(
@@ -24017,8 +24017,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         metavar="YYYY-MM-DD",
         help=(
-            "przy `--przyczyna-od-wystawienia nie` w miesiącu innym niż korekta: dzień, w którym przyczyna "
-            "powstała; program nie zgaduje okresu, a inny miesiąc niż korekty odmawia z instrukcją"
+            "przy `--przyczyna-od-wystawienia nie`: dzień, w którym przyczyna powstała; TypKorekty=1 przyjmuje miesiąc "
+            "obowiązku faktury, TypKorekty=2 miesiąc korekty, a inny miesiąc odmawia z instrukcją"
         ),
     )
     koryguj_parser.add_argument("--srodowisko", choices=["test", "prod"], default=None)

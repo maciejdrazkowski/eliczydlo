@@ -2345,7 +2345,9 @@ def _przygotuj_korekte(
     if rv_model.okres_zamkniety_jpk(conn, okres_vat):
         raise FakturyError(
             f"JPK obejmujący okres {okres_vat} jest złożony albo wysłany bez znanego wyniku, a korekta ma "
-            "skutek w tym okresie. Wymagałaby korekty złożonego JPK, której program nie robi.",
+            "skutek w tym okresie. Wymagałaby korekty złożonego JPK, której program nie robi. "
+            f"CO ZROBIĆ: wystaw w KSeF poza programem korektę z TypKorekty={typ_korekty}, nadaj jej numer spoza serii FK "
+            f"programu, potem ujmij ją w korekcie JPK_V7 za {okres_vat}. Nic nie zostało wysłane.",
             kod="faktury.korekta_niedozwolona")
 
     # ROZ: korekta rozlicza te same zaliczki co korygowana (lista zamrożona w `rozliczenie_zaliczki`).
@@ -2406,10 +2408,11 @@ def koryguj_i_zaksieguj(
     pozycji (`NrWierszaFa` faktury korygowanej). Ilość, jednostka, nazwa i
     stawka zostają; cena jednostkowa wynika z nowej wartości.
 
-    `przyczyna_od_wystawienia` — przy podwyżce w innym miesiącu niż obowiązek podatkowy faktury (TypKorekty=2)
-    obowiązkowe: True, gdy przyczyna istniała już przy wystawieniu (odmowa, wskazuje TypKorekty=1), False, gdy
-    powstała później. Wtedy `data_przyczyny` to dzień, w którym powstała, i musi być w miesiącu korekty.
-    Inny miesiąc to odmowa z instrukcją (`faktury.korekta._sprawdz_podwyzke_z_innego_miesiaca`).
+    `przyczyna_od_wystawienia` — przy podwyżce w innym miesiącu niż obowiązek podatkowy faktury (TypKorekty=1 i 2)
+    obowiązkowe: True, gdy przyczyna istniała już przy wystawieniu (TypKorekty=1 przechodzi, TypKorekty=2 wskazuje
+    TypKorekty=1), False, gdy powstała później. Wtedy `data_przyczyny` to dzień, w którym powstała: TypKorekty=1 wymaga
+    miesiąca obowiązku faktury, TypKorekty=2 miesiąca korekty. Inna data to odmowa z instrukcją
+    (`faktury.korekta._sprawdz_podwyzke_z_innego_miesiaca`).
 
     `dzisiaj` — dzień wysyłki (wołający podaje dzisiejszą datę): korekta online ma datę wystawienia równą dzisiejszej.
 

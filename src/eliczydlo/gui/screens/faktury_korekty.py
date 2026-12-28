@@ -58,7 +58,7 @@ class EkranFakturyKorekty(QWidget):
         # Tylko przy podwyżce w innym miesiącu niż faktura korygowana; brak wyboru odmawia usługa.
         self._przyczyna_od_wystawienia = QComboBox()
         self._przyczyna_od_wystawienia.addItem("nie dotyczy (korekta nie podwyższa w innym miesiącu)", "")
-        self._przyczyna_od_wystawienia.addItem("nie: przyczyna powstała później (TypKorekty 2)", "nie")
+        self._przyczyna_od_wystawienia.addItem("nie: przyczyna powstała później (podaj datę)", "nie")
         self._przyczyna_od_wystawienia.addItem("tak: przyczyna istniała od wystawienia (korekta z TypKorekty 1)", "tak")
         # Data, w której przyczyna powstała: tylko przy "nie" i innym miesiącu niż korekta (program nie zgaduje).
         self._data_przyczyny = QLineEdit()
