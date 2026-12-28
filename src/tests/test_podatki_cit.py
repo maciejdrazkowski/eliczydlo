@@ -51,6 +51,7 @@ from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import rejestr_regul, wplaty
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import skrzynka
+from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi.ksiegi import PozycjaBilansuOtwarcia, PozycjaDekretu
@@ -510,13 +511,49 @@ def test_zaliczka_wymienia_miesiace_z_planem_bez_odpisu_w_ksiegach(spolka) -> No
     (a styczeń, jeśli plan zaczyna się od niego), a kwiecień–czerwiec nie. Lista jest posortowana
     i kończy się na miesiącu zaliczki."""
     cfg, conn, okres_id, _ = spolka
-    wynik = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-07")
+    uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-07")
 
-    miesiace = wynik.miesiace_do_zaksiegowania
+    miesiace = uslugi_cit.miesiace_do_zaksiegowania(conn, okres_id=okres_id, miesiac="2027-07")
     assert miesiace == tuple(sorted(set(miesiace)))
     assert {"2027-02", "2027-03", "2027-07"} <= set(miesiace)
     assert not {"2027-04", "2027-05", "2027-06"} & set(miesiace)
     assert all("2027-01" <= m <= "2027-07" for m in miesiace)
+
+
+def test_podatek_poprzedniej_zaliczki_to_koniec_poprzedniego_miesiaca_zaliczkowego(spolka) -> None:
+    """Zaliczka za kwiecień odejmuje podatek narastająco do końca marca, czyli poprzedniej zaliczki, a nie do lutego.
+    Do 31.03 dochód to 10 000 zł (sprzedaż 10.03, odpisy dopiero od kwietnia), podatek 9 % = 900 zł.
+    Za styczeń poprzedniej zaliczki nie ma, więc zero."""
+    cfg, conn, okres_id, _ = spolka
+    stawka = Decimal("0.09")
+    assert uslugi_cit.podatek_do_poprzedniej_zaliczki(
+        cfg, conn, okres_id=okres_id, miesiac="2027-04", stawka=stawka
+    ) == Decimal("900")
+    assert uslugi_cit.podatek_do_poprzedniej_zaliczki(
+        cfg, conn, okres_id=okres_id, miesiac="2027-01", stawka=stawka
+    ) == Decimal("0")
+
+
+def test_zaliczki_miesieczne_licza_dochod_raz_na_miesiac(spolka, monkeypatch) -> None:
+    """Zaliczki za styczeń, luty i marzec (terminy 20.02, 20.03 i 20.04, więc 24.04 obejmuje wszystkie trzy). Każda
+    liczy dochód narastająco do swojego miesiąca raz: 1 + 1 + 1 = 3 wywołania `dochod_podatkowy`.
+    Przed zmianą zaliczka za luty i marzec liczyła też poprzedni miesiąc: 1 + 2 + 2 = 5 wywołań.
+    Dochód do 31.01 i 28.02 to 0 zł, do 31.03 to 10 000 zł, czyli podatek 900 zł. Próg z art. 25 ust. 18 to 1 000 zł,
+    więc 900 zł nie jest zaległością i lista pozycji zostaje pusta."""
+    cfg, conn, _, _ = spolka
+    wolania: list[date | None] = []
+    oryginal = podatki_cit.dochod_podatkowy
+
+    def _licznik(conn_, *, okres, na_dzien=None):
+        wolania.append(na_dzien)
+        return oryginal(conn_, okres=okres, na_dzien=na_dzien)
+
+    monkeypatch.setattr(podatki_cit, "dochod_podatkowy", _licznik)
+    pozycje, nie_sprawdzono = uslugi_zaleglosci._zalegle_zaliczki_cit(cfg, conn, date(2027, 4, 25))
+
+    assert wolania == [date(2027, 1, 31), date(2027, 2, 28), date(2027, 3, 31)]
+    assert pozycje == []
+    assert nie_sprawdzono == []
 
 
 # ---------------------------------------------------------------------
