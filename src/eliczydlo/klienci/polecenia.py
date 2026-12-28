@@ -197,6 +197,7 @@ from eliczydlo.kpir.reguly import PropozycjaReguly, RegulaZakupu
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.ksiegi import polityka as ksiegi_polityka
+from eliczydlo.ksiegi import reguly_konta as ksiegi_reguly_konta
 from eliczydlo.ksiegi.wycena_zobowiazan import Wycena, WynikWyceny
 from eliczydlo.ksiegi.zamkniecie import WynikZamknieciaOkresu
 from eliczydlo.ksef import certyfikaty as ksef_certyfikaty
@@ -293,6 +294,7 @@ from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi import vat_kasowy as uslugi_vat_kasowy
 from eliczydlo.uslugi import aktualizacje as uslugi_aktualizacje
 from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje_organu
+from eliczydlo.uslugi import sprawy_urzedu as uslugi_sprawy_urzedu
 from eliczydlo.uslugi import rachunek_vat as uslugi_rachunek_vat
 from eliczydlo.uslugi.decyzje_organu import DecyzjaOrganu
 from eliczydlo.uslugi.aktualizacje import WynikSprawdzenia
@@ -2788,6 +2790,52 @@ def usun_regule_zakupu(
     """Mutacja — `uslugi.kpir.usun_regule_zakupu`; nieznane id to odmowa
     `kpir.regula_nieznana`, nie ciche nicnierobienie."""
     uslugi_kpir.usun_regule_zakupu(cfg, conn, regula_id, kontekst=kontekst)
+
+
+def dodaj_regule_konta(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    sprzedawca_nip: str,
+    konto_numer: str,
+    odliczenie: str,
+    proporcja: Decimal | None = None,
+    podstawa_czesciowego: str | None = None,
+) -> int:
+    """Mutacja — `uslugi.ksiegi.dodaj_regule_konta`; ten sam zapis co `ksiegi reguly-konta dodaj`.
+
+    Prawo do odliczenia jest wyborem z listy: wartość spoza niej to odmowa przed zapisem.
+    Proporcję i źródło proporcji sprawdza domena, a nie klient."""
+    return uslugi_ksiegi.dodaj_regule_konta(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        sprzedawca_nip=sprzedawca_nip,
+        konto_numer=_wymagany(konto_numer, "konto"),
+        prawo=cast(
+            PrawoDoOdliczenia,
+            _wybor_z_listy("odliczenie", odliczenie, ("pelne", "czesciowe", "brak")),
+        ),
+        proporcja=proporcja,
+        podstawa=cast(PodstawaCzesciowego | None, podstawa_czesciowego),
+    )
+
+
+def usun_regule_konta(
+    cfg: Konfiguracja, conn: sqlite3.Connection, regula_id: int, *, kontekst: Kontekst
+) -> None:
+    """Mutacja — `uslugi.ksiegi.usun_regule_konta`; nieznane id to odmowa, nie ciche nicnierobienie."""
+    uslugi_ksiegi.usun_regule_konta(cfg, conn, kontekst=kontekst, regula_id=regula_id)
+
+
+def pobierz_reguly_konta(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> list[ksiegi_reguly_konta.RegulaKonta]:
+    """Czysty odczyt reguł konta kosztu zakupu spółki (`uslugi.ksiegi.pobierz_reguly_konta`);
+    sygnatura jednolita z resztą wątku roboczego, więc `kontekst` jest tu nieużywany."""
+    del kontekst
+    return uslugi_ksiegi.pobierz_reguly_konta(cfg, conn)
 
 
 def odrzuc_propozycje_reguly(
@@ -15573,3 +15621,73 @@ def lista_mdr(
 ) -> tuple[podatki_ordynacja.Mdr, ...]:
     """Rejestr informacji MDR (ekran, strona i CLI): czysty odczyt."""
     return tuple(podatki_ordynacja.lista_mdr(conn))
+
+
+def zapisz_daty_interpretacji(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wpis_id: int,
+    data_wydania: str | None = None,
+    data_doreczenia: str | None = None,
+) -> None:
+    """„Wpisz daty interpretacji” (trasa w F23): ta sama funkcja co `uslugi.ordynacja.zapisz_daty_interpretacji`."""
+    del cfg
+    uslugi_ordynacja.zapisz_daty_interpretacji(
+        conn, kontekst, wpis_id=wpis_id, data_wydania=data_wydania, data_doreczenia=data_doreczenia
+    )
+
+
+def podglad_pisma(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    sposob: str,
+    data_zdarzenia: str,
+    data_odebrania: str | None = None,
+    termin_rodzaj: str | None = None,
+    termin_liczba: int | None = None,
+) -> uslugi_ordynacja.PodgladPisma:
+    """Podgląd pisma od organu przed zapisem: doręczenie i termin, których zapis by użył. Nic nie zapisuje."""
+    del cfg, conn, kontekst
+    return uslugi_ordynacja.podglad_pisma(
+        sposob=sposob,
+        data_zdarzenia=data_zdarzenia,
+        data_odebrania=data_odebrania,
+        termin_rodzaj=termin_rodzaj,
+        termin_liczba=termin_liczba,
+    )
+
+
+def organy_z_pism(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> tuple[str, ...]:
+    """Podpowiedź organów do pola „organ” pisma: różne organy z rejestru pism, najnowszy pierwszy."""
+    del cfg, kontekst
+    return uslugi_ordynacja.organy_z_pism(conn)
+
+
+def podglad_rat(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    kwota: str,
+    raty: Sequence[tuple[str, str]],
+) -> uslugi_decyzje_organu.PodgladRat:
+    """Podgląd rat dokumentu przed zapisem: suma, różnica do kwoty i terminy po przesunięciu. Nic nie zapisuje."""
+    del cfg, conn, kontekst
+    return uslugi_decyzje_organu.podglad_rat(kwota=kwota, raty=raty)
+
+
+def pobierz_sprawy_urzedu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    dzisiaj: date | None = None,
+) -> tuple[uslugi_sprawy_urzedu.Sprawa, ...]:
+    """Jedna lista spraw urzędu (ekran „Urząd i sprawy”, strona i CLI `sprawy lista`): ta sama funkcja co
+    `uslugi.sprawy_urzedu.lista`. `dzisiaj` domyślnie dzień z zegara komputera."""
+    del kontekst
+    return uslugi_sprawy_urzedu.lista(cfg, conn, dzisiaj or date.today())

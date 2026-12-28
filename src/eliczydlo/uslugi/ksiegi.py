@@ -54,6 +54,7 @@ from eliczydlo.ksiegi import osoba as ksiegi_osoba
 from eliczydlo.ksiegi import obroty_salda as ksiegi_obroty_salda
 from eliczydlo.ksiegi import plan_kont as ksiegi_plan_kont
 from eliczydlo.ksiegi import polityka as ksiegi_polityka
+from eliczydlo.ksiegi import reguly_konta as ksiegi_reguly_konta
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.ksiegi import wycena_zobowiazan as ksiegi_wycena
 from eliczydlo.ksiegi import sprawozdanie as ksiegi_sprawozdanie
@@ -86,6 +87,7 @@ from eliczydlo.ksiegi.polityka import (
 from eliczydlo.ksiegi.sprawozdanie import DaneProgow, Sprawozdanie, WierszSprawozdania
 from eliczydlo.ksiegi.zamkniecie import WynikZamknieciaOkresu
 from eliczydlo.kpir import kst as kpir_kst
+from eliczydlo.kpir.reguly import znormalizuj_nip
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.kursy.nbp import WynikKursu, przelicz_na_zlote
 from eliczydlo.place import kartoteka as place_kartoteka
@@ -100,7 +102,9 @@ from eliczydlo.ksiegi.rozrachunki import (
     ZgodnoscZKsiega,
     zapis_z_dekretu_storna,
 )
+from eliczydlo.rejestr_vat.model import PodstawaCzesciowego, PrawoDoOdliczenia
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -132,7 +136,10 @@ __all__ = [
     "ZgodnoscZKsiega",
     "cofnij_rozliczenie",
     "dodaj_konto",
+    "dodaj_regule_konta",
     "dekrety_okresu",
+    "pobierz_reguly_konta",
+    "usun_regule_konta",
     "eksportuj_ksiege_glowna",
     "eksportuj_sprawozdanie",
     "eksportuj_zestawienie",
@@ -510,6 +517,86 @@ def dodaj_konto(
             obowiazuje_od=obowiazuje_od,
             znacznik_jpk_kr=znacznik_jpk_kr,
         )
+
+
+def dodaj_regule_konta(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    sprzedawca_nip: str,
+    konto_numer: str,
+    prawo: PrawoDoOdliczenia,
+    proporcja: Decimal | None = None,
+    podstawa: PodstawaCzesciowego | None = None,
+) -> int:
+    """Zapisuje regułę konta kosztu zakupu spółki. Reguła podpowiada przy dekretacji i nigdy nie księguje sama."""
+    uslugi_ksiegi_dokumenty.wymagaj_ksiegi_handlowe(cfg)
+    # Spółka bez prawa do odliczenia (zwolnienie, brak rejestracji VAT) może mieć tylko „brak”: reguła z
+    # odliczeniem podpowiadałaby VAT wbrew art. 88 ust. 4 ustawy o VAT. Status bierze się z dnia dzisiejszego.
+    if prawo != "brak" and uslugi_zwolnienie_vat.prawo_domyslne_zakupu(cfg, conn, _dzis()) == "brak":
+        raise KsiegiError(
+            "Spółka nie ma prawa do odliczenia VAT (zwolnienie albo brak rejestracji), więc reguła konta może "
+            "mieć tylko prawo „brak”.",
+            kod="ksiegi.regula_konta_odliczenie",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        regula_id = ksiegi_reguly_konta.wstaw(
+            conn,
+            sprzedawca_nip=sprzedawca_nip,
+            konto_numer=konto_numer,
+            prawo=prawo,
+            proporcja=proporcja,
+            podstawa=podstawa,
+            dzien=_dzis(),
+        )
+        core_dziennik.zapisz(
+            conn,
+            operacja="regula_konta_zakupu_dodana",
+            encja="regula_konta_zakupu",
+            encja_id=regula_id,
+            dane_po={
+                "sprzedawca_nip": znormalizuj_nip(sprzedawca_nip),
+                "konto_numer": konto_numer,
+                "prawo_do_odliczenia": prawo,
+                "proporcja": None if proporcja is None else str(proporcja),
+                "podstawa_czesciowego": podstawa,
+            },
+        )
+    return regula_id
+
+
+def usun_regule_konta(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, regula_id: int
+) -> None:
+    """Usuwa regułę konta kosztu zakupu; dziennik zostaje z jej stanem sprzed usunięcia."""
+    uslugi_ksiegi_dokumenty.wymagaj_ksiegi_handlowe(cfg)
+    with operacja(conn, kontekst), transakcja(conn):
+        przed = next(
+            (r for r in ksiegi_reguly_konta.reguly(conn).values() if r.id == regula_id), None
+        )
+        ksiegi_reguly_konta.usun(conn, regula_id)
+        core_dziennik.zapisz(
+            conn,
+            operacja="regula_konta_zakupu_usunieta",
+            encja="regula_konta_zakupu",
+            encja_id=regula_id,
+            dane_przed=None if przed is None else {
+                "sprzedawca_nip": przed.sprzedawca_nip,
+                "konto_numer": przed.konto_numer,
+                "prawo_do_odliczenia": przed.prawo,
+                "proporcja": None if przed.proporcja is None else str(przed.proporcja),
+                "podstawa_czesciowego": przed.podstawa,
+            },
+        )
+
+
+def pobierz_reguly_konta(
+    cfg: Konfiguracja, conn: sqlite3.Connection
+) -> list[ksiegi_reguly_konta.RegulaKonta]:
+    """Zapisane reguły konta kosztu zakupu spółki po NIP sprzedawcy. Odczyt; poza spółką odmowa bramy."""
+    uslugi_ksiegi_dokumenty.wymagaj_ksiegi_handlowe(cfg)
+    return list(ksiegi_reguly_konta.reguly(conn).values())
 
 
 def zamknij_konto(
@@ -2567,6 +2654,9 @@ def wyjscie_bez_xml_zakupu(conn: sqlite3.Connection, faktura: ksef_widok.WierszF
     Korekta zaliczki (KOR_ZAL) nie ma dekretu, więc idzie drogą ręczną."""
     if faktura.rodzaj_faktury == "KOR_ZAL":
         return f"{PRZYWROC_XML_ZAKUPU}, potem: {uslugi_ksiegi_dokumenty.droga_korekty_zaliczki(conn, faktura.id)}"
+    if faktura.rodzaj_faktury == "ZAL":
+        # Zaliczka nie ma dnia wykonania ani kosztu, więc jej dekret idzie na konto zaliczek, nie na konto kosztu.
+        return f"{PRZYWROC_XML_ZAKUPU}, potem zadekretuj `ksiegi dekret zakup --faktura-id {faktura.id} --konto-zaliczek KONTO`"
     return (
         f"{PRZYWROC_XML_ZAKUPU}, potem zadekretuj `ksiegi dekret zakup --faktura-id {faktura.id}`. "
         "Gdy takiej kopii nie ma: "

@@ -230,6 +230,7 @@ class RaportPullDialog(QDialog):
 
         uklad.addWidget(QLabel(f"Pominięte (już znane): {wynik.juz_znane_pominiete}"))
         uklad.addWidget(QLabel(f"Konflikt z rejestrem dokumentów (nie wstawiono): {len(wynik.konflikty_rejestru)}"))
+        uklad.addWidget(QLabel(f"Nieznany rodzaj faktury (nie wstawiono): {len(wynik.nieznany_rodzaj)}"))
         uklad.addWidget(QLabel(f"Skrót nie zgadza się z KSeF (bez zmian w bazie, osobno od XSD): {len(wynik.skrot_niezgodny)}"))
         uklad.addWidget(QLabel(f"Naprawione (zgodny skrót z KSeF): {len(wynik.naprawione)}"))
         # Ten sam komunikat co w CLI (`__main__.py`) i na stronie, z wielką literą jak pozostałe etykiety okna.
@@ -255,7 +256,7 @@ class RaportPullDialog(QDialog):
             uklad.addWidget(etykieta_zbiorcze)
 
         if (
-            wynik.nowe or wynik.kwarantanna or wynik.konflikty_rejestru or wynik.skrot_niezgodny
+            wynik.nowe or wynik.kwarantanna or wynik.konflikty_rejestru or wynik.nieznany_rodzaj or wynik.skrot_niezgodny
             or wynik.naprawione or wynik.naprawa_bledy
         ):
             lista = QListWidget()
@@ -266,6 +267,8 @@ class RaportPullDialog(QDialog):
                 lista.addItem(f"KWARANTANNA {nr}")
             for opis in wynik.konflikty_rejestru:
                 lista.addItem(f"KONFLIKT    {opis}")
+            for opis in wynik.nieznany_rodzaj:
+                lista.addItem(f"NIEZNANY RODZAJ {opis}")
             for nr in wynik.naprawione:
                 lista.addItem(f"NAPRAWIONA  {nr}")
             for opis in wynik.skrot_niezgodny:
