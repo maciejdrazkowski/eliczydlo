@@ -71,12 +71,7 @@ def cfg_podmiotu(ust: UstawieniaWeb, entity_id: str) -> Konfiguracja:
     Główna firma czyta `config.toml` z dysku przy każdym żądaniu, bo zapis z ekranu ustawień zmienia ten plik
     i następna faktura ma już nowe dane. Konfiguracja w pamięci (bez pliku) zostaje jak była."""
     if entity_id == ust.cfg.firma_nip:
-        if ust.cfg.sciezka_config is None:
-            return ust.cfg
-        cfg = core_config.wczytaj(sciezka_config=ust.cfg.plik_config)
-        if cfg.firma_nip != entity_id:
-            raise HTTPException(status_code=409, detail="Plik ustawień opisuje inną firmę. Uruchom program ponownie.")
-        return cfg
+        return ust.cfg
     for wpis in rejestr_podmiotow.wczytaj():
         if wpis.entity_id == entity_id:
             cfg = core_config.wczytaj(sciezka_config=wpis.plik_config)

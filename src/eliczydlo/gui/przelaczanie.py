@@ -258,7 +258,6 @@ class PrzelacznikPodmiotu(QObject):
         )
         okno = OknoGlowne(self._cfg, self._watek, self._stan, podmioty=pozycje)
         okno.zadano_przelaczenie_podmiotu.connect(self.przelacz)
-        okno.zadano_przeladowanie_configu.connect(self.przeladuj_config)
         if ostrzezenie:
             okno.pokaz_ostrzezenie_startowe(ostrzezenie)
         self._okno = okno

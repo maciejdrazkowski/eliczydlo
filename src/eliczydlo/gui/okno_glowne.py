@@ -794,7 +794,6 @@ class OknoGlowne(QMainWindow):
         self._ekran_ustawienia = EkranUstawienia(cfg, watek, stan)
         self._ekran_centrum_podmioty = EkranCentrumPodmioty(cfg, watek)
         self._ekran_centrum_ustawienia_firmy = EkranCentrumUstawieniaFirmy(cfg, watek)
-        self._ekran_centrum_ustawienia_firmy.przeladowanie_zadane.connect(self.zadano_przeladowanie_configu)
         self._ekran_centrum_backup = EkranCentrumBackup(cfg, watek)
         self._ekran_centrum_diagnostyka = EkranCentrumDiagnostyka(cfg, watek)
         self._ekran_skrzynka = EkranSkrzynka(cfg, watek)
