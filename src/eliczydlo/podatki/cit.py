@@ -104,6 +104,7 @@ from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.ksiegi.model import OkresObrotowy, na_grosze, z_groszy
 from eliczydlo.kursy.nbp import przelicz_euro
 from eliczydlo.podatki import cit8_odpowiedzi, cit_straty, rejestr_regul, wplaty
+from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.terminarz.swieta import swieta_ustawowe
 
 _ZLOTY = Decimal("1")
@@ -637,11 +638,12 @@ def zapisz_roznice(
             "korekty bierze się z jej RODZAJU, nie ze znaku kwoty — minus "
             "odwróciłby korektę po cichu.", kod="podatki.cit_roznica"
         )
-    if ksiegi_zamkniecie.czy_zamkniety(conn, okres_id):
+    rok = ksiegi_model.okres_po_id(conn, okres_id).data_od.year
+    if zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8, str(rok)):
         raise NieprawidloweDaneError(
-            "Okres obrotowy jest zamknięty: ewidencji różnic podatkowych już się w nim nie zmienia, więc korekty "
-            "nie da się tu dopisać. Gdy CIT-8 za ten rok jest złożony, złóż jego korektę poza programem.",
-            kod="podatki.cit_roznica_okres_zamkniety",
+            f"Za {rok} rok złożono CIT-8: ewidencji różnic podatkowych już się w tym okresie nie zmienia, więc "
+            "korekty nie da się tu dopisać. Korektę CIT-8 złóż poza programem.",
+            kod="podatki.cit_roznica_po_cit8",
         )
     grosze = na_grosze(kwota)
 
@@ -698,9 +700,8 @@ def usun_roznice(conn: sqlite3.Connection, roznica_id: int) -> None:
     zdarzeniem gospodarczym, które trzeba zachować w historii; sama
     księga pozostaje nietknięta i dopisywalna.
 
-    Granicą jest ZAMKNIĘCIE OKRESU, nie ten kod: po zamknięciu usunięcie
-    odbija się o wyzwalacz migracji 0037, bo dochód roku zamkniętego
-    wszedł już do zeznania.
+    Granicą jest ZŁOŻONY CIT-8 za rok okresu, a nie zamknięcie okresu: po jego złożeniu
+    wyzwalacz z migracji o ewidencji różnic odrzuca usunięcie, bo dochód roku wszedł już do zeznania.
 
     Brak wiersza o tym `id` jest błędem, nie cichym powodzeniem —
     inaczej literówka w numerze wyglądałaby jak udane usunięcie."""
