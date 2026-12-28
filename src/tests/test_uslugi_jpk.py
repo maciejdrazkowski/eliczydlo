@@ -2428,6 +2428,23 @@ def _wyslij_przerwana(rodzaj: str, cfg, conn, kontekst, monkeypatch) -> None:
                 )
 
 
+def test_podglad_v7k_odmawia_gdy_nowsza_wersja_czeka_na_zapis(tmp_path, conn, kontekst):
+    """Na dysku jest JPK_V7K z pierwszej generacji, a nowsza treść czeka w `plik_oczekujacy`. Podgląd ma
+    odmówić kodem `jpk.plik_zalegly_zapis`. Przed poprawką funkcja czytała stary plik bez odmowy."""
+    cfg = _przygotuj_droge("v7k", tmp_path, conn, kontekst)
+    sciezka = conn.execute("SELECT sciezka_xml FROM jpk_v7k_deklaracja WHERE okres = '2026-10'").fetchone()[0]
+    wpis_id = conn.execute("SELECT MAX(id) FROM dziennik_zdarzen").fetchone()[0]
+    conn.execute(
+        "INSERT INTO plik_oczekujacy (wpis_id, sciezka, bajty) VALUES (?, ?, ?)",
+        (wpis_id, sciezka, sqlite3.Binary(b"<JPK>nowsza</JPK>")),
+    )
+    conn.commit()
+
+    with pytest.raises(VatJpkError) as odmowa:
+        uslugi_jpk.podglad_v7k_wygenerowanego(cfg, conn, "2026-10")
+    assert odmowa.value.kod == "jpk.plik_zalegly_zapis"
+
+
 @pytest.mark.parametrize("rodzaj", ["v7m", "v7k"])
 def test_dopytanie_po_przerwanej_wysylce_zapisuje_przyjecie_i_upo(
     tmp_path, conn, kontekst, monkeypatch, rodzaj
