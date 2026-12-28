@@ -1808,3 +1808,35 @@ def test_cofniecie_rozliczenia_z_storna_odmawia(conn: sqlite3.Connection):
     assert exc.value.kod == "ksiegi.rozliczenie_storna"
     assert rozr.rozrachunek(conn, rid).pozostalo == Decimal("0")
     assert len(rozr.rozliczenia(conn, rid)) == 1
+
+
+def test_storno_dekretu_z_dwoma_rozrachunkami_na_tym_samym_koncie(conn: sqlite3.Connection):
+    """Dekret: koszt 300,00 zł (Wn 400) i dwa zobowiązania wobec tego samego dostawcy, Ma 100,00 zł i Ma 200,00 zł na
+    210.NIP, każde z własnym rozrachunkiem. Storno przenosi pozycje w kolejności lp, więc każdy rozrachunek domyka
+    zapis storna o swoim lp. Ręcznie: po stornie oba rozrachunki mają pozostało 0,00 zł. Przed poprawką drugi
+    rozrachunek szukał zapisu storna na tym samym koncie, trafiał w zapis pierwszej pozycji, a storno się wycofywało."""
+    konto = _konto(conn, _NIP_B, syntetyczne="210")
+    dekret_id = dziennik.zaksieguj(
+        conn,
+        data_operacji=_OPERACJA,
+        data_zaksiegowania=_OPERACJA,
+        opis="FZ 2/2027",
+        pozycje=[
+            PozycjaDekretu("400", "Wn", Decimal("300.00")),
+            PozycjaDekretu(konto, "Ma", Decimal("100.00")),
+            PozycjaDekretu(konto, "Ma", Decimal("200.00")),
+        ],
+    )
+    rozrachunki_dekretu = [
+        rozr.otworz_rozrachunek(conn, zapis_id=int(z["id"]), termin=_TERMIN)
+        for z in dziennik.zapisy(conn, dekret_id)
+        if z["konto_numer"] == konto
+    ]
+    assert len(rozrachunki_dekretu) == 2
+
+    _storno_z_klienta(conn, dekret_id)
+
+    assert [rozr.rozrachunek(conn, rid).pozostalo for rid in rozrachunki_dekretu] == [
+        Decimal("0.00"),
+        Decimal("0.00"),
+    ]
