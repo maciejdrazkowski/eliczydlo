@@ -13,8 +13,20 @@ from types import SimpleNamespace
 import pytest
 
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import db
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import korekty_vat, prawo_odliczenia
+from tests.conftest import oznacz_podmiot
+from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
 
 
 def _proporcja(monkeypatch, wartosc):
@@ -54,13 +66,21 @@ def test_pojazd_50_przy_proporcji_zero_to_brak_odliczenia(monkeypatch):
     assert prawo_odliczenia.prawo_do_odliczenia(None, "pojazd-50", 2026) == ("brak", None, None, Decimal("0.5"))
 
 
-def test_proporcja_art90_bez_sprzedazy_zwolnionej_to_pelne_takze_ponizej_progu(monkeypatch):
+def test_proporcja_art90_bez_sprzedazy_zwolnionej_to_pelne_takze_ponizej_progu(conn):
     """Rok poprzedni i bieżący: 20 000 zł obrotu, całość z prawem. Proporcja 100 % wynika z danych, więc nie ma
     czego szacować."""
-    monkeypatch.setattr(korekty_vat, "_obroty_roku", lambda conn, rok: (Decimal("20000"), Decimal("20000")))
-    monkeypatch.setattr(korekty_vat, "_vat_nieodliczony_roku", lambda conn, rok: Decimal("0"))
+    # Bieżący rok czyta się z bazy (`_sprzedaz_bez_zwolnien`): zwolnienie w 2026 zmieniłoby wynik na szacunek, więc
+    # test daje prawdziwe faktury obu lat zamiast podstawiać obroty.
+    rv.zasilanie_sprzedaz(
+        conn,
+        _dodaj_fakture_sprzedazy(conn, numer="FV/2025/1", pozycje=(("23", "20000.00", "4600.00"),), data="2025-06-10"),
+    )
+    rv.zasilanie_sprzedaz(
+        conn,
+        _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "20000.00", "4600.00"),), data="2026-06-10"),
+    )
 
-    assert prawo_odliczenia.prawo_do_odliczenia(None, "proporcja-art90", 2026) == ("pelne", None, "art90", None)
+    assert prawo_odliczenia.prawo_do_odliczenia(conn, "proporcja-art90", 2026) == ("pelne", None, "art90", None)
 
 
 def test_proporcja_art90_zero_daje_brak_ze_zrodlem_art90(monkeypatch):
