@@ -268,3 +268,35 @@ def test_cofniecie_wykonania_przez_cli_pyta_bez_potwierdzenia_i_stornuje_z_potwi
     finally:
         conn.close()
     assert [(m, Decimal(k)) for m, k in wpisy] == [("2026-08", Decimal("1000.00")), ("2026-08", Decimal("-1000.00"))]
+
+
+def test_lista_zaliczek_z_przychodem_przez_cli_pokazuje_wykonana_i_pusta_po_cofnieciu(jdg, capsys):
+    """Zaliczka 1230,00 zł brutto (1000,00 zł netto) wykonana 26.08.2026. `faktury cofnij-wykonanie-lista` wypisuje ją z
+    numerem, kwotą netto i miesiącem KPiR, którego dotyczy storno. Po cofnięciu z potwierdzeniem lista jest pusta. Przed
+    poprawką podpolecenia nie ma: argparse kończy się kodem 2 i komunikatem o nieznanym poleceniu."""
+    assert main([
+        "--config", str(jdg), "faktury", "zaliczka", "--rok", "2026", "--data", "2026-08-25",
+        "--kwota-zaplaty", "1230.00", "--stawka", "23", "--data-otrzymania", "2026-08-25",
+        *_JDG_WSPOLNE,
+    ]) == 0
+    conn = db.polacz(jdg.parent / "dane" / "k.db")
+    try:
+        zal_id = conn.execute("SELECT id FROM faktura_sprzedazy WHERE seria = 'ZAL'").fetchone()[0]
+    finally:
+        conn.close()
+    assert main([
+        "--config", str(jdg), "faktury", "wykonanie-zaliczki", "--zaliczka", str(zal_id), "--data", "2026-08-26",
+    ]) == 0
+    capsys.readouterr()
+
+    assert main(["--config", str(jdg), "faktury", "cofnij-wykonanie-lista"]) == 0
+    wyjscie = capsys.readouterr().out
+    assert "1000.00" in wyjscie and "2026-08" in wyjscie, wyjscie
+
+    assert main([
+        "--config", str(jdg), "faktury", "cofnij-wykonanie", "--zaliczka", str(zal_id), "--powod", "pomyłka",
+        "--potwierdzam",
+    ]) == 0
+    capsys.readouterr()
+    assert main(["--config", str(jdg), "faktury", "cofnij-wykonanie-lista"]) == 0
+    assert "brak" in capsys.readouterr().out.lower()
