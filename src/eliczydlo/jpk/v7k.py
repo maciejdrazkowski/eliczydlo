@@ -519,11 +519,15 @@ def ostrzezenie_zmiany_po_deklaracji(
 ) -> str:
     """Plik za miesiąc 1 lub 2 nie niesie deklaracji, więc kwoty kwartału mogą się zmienić po złożeniu
     deklaracji, a urząd o tym nie wie. Gdy za ostatni miesiąc kwartału jest przyjęte złożenie, a przeliczone kwoty
-    różnią się od zapisanych, zwraca ostrzeżenie o korekcie pliku za ten ostatni miesiąc, bo tylko tam jest deklaracja.
-    Przeliczenie idzie za ostatni miesiąc z zapisanym terminem zwrotu i tymi samymi korektami, bo plik za miesiąc 1 albo 2
+    różnią się od kwot przyjętego pliku, zwraca ostrzeżenie o korekcie pliku za ten ostatni miesiąc, bo tylko tam jest
+    deklaracja.
+
+    Porównanie idzie z przyjętym plikiem, a nie z wierszem `jpk_v7k_deklaracja`: szkic po ponownej generacji nadpisuje
+    ten wiersz nowymi kwotami, więc różnica by zniknęła. Wiersz służy dopiero wtedy, gdy programu nie było przyjęcia.
+    Przeliczenie idzie za ostatni miesiąc z terminem zwrotu z pliku i tymi samymi korektami, bo plik za miesiąc 1 albo 2
     nie ma P_39 z poprzedniej deklaracji ani zwrotu, więc porównanie z nim dałoby fałszywe wezwanie.
-    Gdy P_39 kwartału nie da się ustalić (np. przyjęty plik poprzedniego kwartału nie jest czytelny pod zapisaną
-    ścieżką), zwraca ten powód jako ostrzeżenie zamiast wyjątku."""
+    Gdy P_39 kwartału nie da się ustalić albo plik nie daje się odczytać, zwraca powód zamiast wyjątku. Gdy po wysyłce
+    złożono poza programem złożenie przyjęte, nie porównuje się z plikiem ani z wierszem."""
     if dane.z_deklaracja:
         return ""
     _, ostatni = podatki_postepowania.okres_kwartalu(okres)
@@ -531,13 +535,18 @@ def ostrzezenie_zmiany_po_deklaracji(
         f"SELECT 1 FROM v_zlozenie WHERE ({WARUNEK_JPK_V7K}) AND okres = ? AND status = 'przyjete' LIMIT 1",
         (ostatni,),
     ).fetchone()
+    if zlozono is None:
+        return ""
+    przyjety = jpk_dane.pola_przyjetego_pliku(conn, ostatni, "proba_wysylki_jpk_v7k", cfg=cfg)
+    if przyjety is not None:
+        return _ostrzezenie_z_przyjetego_pliku(conn, ostatni, przyjety, korekty, cfg)
     wiersz = conn.execute(
         "SELECT p_37_suma_podstaw, p_38_podatek_nalezny, p_48_podatek_naliczony, p_51_do_zaplaty, "
         "p_53_nadwyzka_naliczonego, p_62_do_przeniesienia, zwrot_termin FROM jpk_v7k_deklaracja "
         "WHERE okres = ? AND z_deklaracja = 1",
         (ostatni,),
     ).fetchone()
-    if zlozono is None or wiersz is None:
+    if wiersz is None:
         return ""
     *zapisana, zwrot_zapisany = tuple(wiersz)
     if any(v is None for v in zapisana):
@@ -557,11 +566,57 @@ def ostrzezenie_zmiany_po_deklaracji(
     )
     if all(Decimal(str(z)) == p for z, p in zip(zapisana, przeliczone, strict=True)):
         return ""
-    return (
-        f"UWAGA: deklaracja kwartalna za {ostatni} została już złożona z innymi kwotami, niż liczy teraz "
-        f"program. Plik za ten miesiąc nie niesie deklaracji, więc skoryguj też plik za {ostatni} (ostatni miesiąc "
-        "kwartału), inaczej w urzędzie zostanie stara deklaracja."
-    )
+    return _ZDANIE_ZMIANA_PO_DEKLARACJI.format(ostatni=ostatni)
+
+
+#: Pola kwot deklaracji porównywane z przeliczeniem (P_37, P_38, P_48, P_51, P_53, P_62), jak w sekcji pliku.
+_POLA_KWOT_DEKLARACJI = ("P_37", "P_38", "P_48", "P_51", "P_53", "P_62")
+_ZDANIE_ZMIANA_PO_DEKLARACJI = (
+    "UWAGA: deklaracja kwartalna za {ostatni} została już złożona z innymi kwotami, niż liczy teraz "
+    "program. Plik za ten miesiąc nie niesie deklaracji, więc skoryguj też plik za {ostatni} (ostatni miesiąc "
+    "kwartału), inaczej w urzędzie zostanie stara deklaracja."
+)
+
+
+def _zwrot_z_pliku(pola: Mapping[str, Decimal]) -> str | None:
+    """Zwrot nadwyżki wybrany w przyjętym pliku: pole P_xx z mapy `ZWROTY_NADWYZKI` ustawione na 1."""
+    for zwrot, pole in jpk_dane.ZWROTY_NADWYZKI.items():
+        if pola.get(pole, Decimal("0")) != 0:
+            return zwrot
+    return None
+
+
+def _ostrzezenie_z_przyjetego_pliku(
+    conn: sqlite3.Connection,
+    ostatni: str,
+    przyjety: jpk_dane.PolaPrzyjetegoPliku,
+    korekty: Mapping[str, jpk_dane.KorektyZakupu] | None,
+    cfg: Konfiguracja,
+) -> str:
+    """Porównanie przeliczenia z kwotami przyjętego pliku za ostatni miesiąc kwartału."""
+    if przyjety.pozniejsze_zlozenie:
+        return (
+            f"UWAGA: deklaracji kwartalnej za {ostatni} nie da się porównać z przyjętym plikiem: po jego wysyłce "
+            "złożono poza programem późniejsze złożenie. Sprawdź deklarację w urzędzie, nie porównuj jej z plikiem "
+            "ani z wierszem programu."
+        )
+    if przyjety.pola is None:
+        return f"UWAGA: deklaracji kwartalnej za {ostatni} nie da się porównać z przyjętym plikiem. {przyjety.powod}"
+    zwrot = _zwrot_z_pliku(przyjety.pola)
+    przeliczona = jpk_dane.zbierz_kwartal(conn, ostatni, korekty=korekty, zwrot_termin=zwrot, cfg=cfg).kwartal_dane
+    if przeliczona.p_39_powod:
+        return f"UWAGA: deklaracji kwartalnej za {ostatni} nie da się teraz przeliczyć. {przeliczona.p_39_powod}"
+    przeliczone = {
+        "P_37": przeliczona.p_37_suma_podstaw,
+        "P_38": przeliczona.p_38_podatek_nalezny,
+        "P_48": przeliczona.p_48_podatek_naliczony,
+        "P_51": przeliczona.p_51_do_zaplaty,
+        "P_53": przeliczona.p_53_nadwyzka_naliczonego,
+        "P_62": przeliczona.p_62_do_przeniesienia,
+    }
+    if all(przyjety.pola.get(pole, Decimal("0")) == przeliczone[pole] for pole in _POLA_KWOT_DEKLARACJI):
+        return ""
+    return _ZDANIE_ZMIANA_PO_DEKLARACJI.format(ostatni=ostatni)
 
 
 def xml_kwartalu(
