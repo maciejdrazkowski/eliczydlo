@@ -51,6 +51,7 @@ jako dopasowanie, tylko zgłaszany do przejrzenia z uzasadnieniem
 from __future__ import annotations
 
 import re
+import json
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -950,13 +951,28 @@ def dopasuj_pozycje(conn: sqlite3.Connection, pozycja_id: int) -> Kandydat | Non
 
 #: Pozycje wyciągu, których kwotę rozliczenia rozrachunków zdjęły w całości (suma `rozliczenie_rozrachunku` po
 #: `wyciag_pozycja_id` dochodzi do kwoty pozycji). Jedno miejsce dla listy nierozliczonych i dla `sprawdz_niezajeta`.
-_SQL_ROZLICZONE_W_KSIEGACH = (
-    "SELECT r.wyciag_pozycja_id FROM rozliczenie_rozrachunku AS r "
-    "JOIN wyciag_pozycja AS p ON p.id = r.wyciag_pozycja_id "
-    "WHERE r.wyciag_pozycja_id IS NOT NULL "
-    "GROUP BY r.wyciag_pozycja_id "
-    "HAVING SUM(r.kwota_grosze) >= ROUND(ABS(CAST(p.kwota AS REAL)) * 100)"
-)
+def _zajete_rozliczeniem(conn: sqlite3.Connection, pozycja_id: int | None = None) -> set[int]:
+    """Pozycje wyciągu, które rozrachunki zajęły w księgach. Pozycja w PLN jest zajęta, gdy suma jej rozliczeń
+    dochodzi do kwoty pozycji. Pozycja z innego rachunku, albo z rachunkiem nieznanym, jest zajęta od pierwszego
+    rozliczenia: rozliczenie jest w złotych, a kwoty pozycji w innej walucie nie da się z nim porównać.
+    `pozycja_id` ogranicza sprawdzenie do jednej pozycji."""
+    sql = (
+        "SELECT p.id, p.kwota, p.rachunek_wlasny, SUM(r.kwota_grosze) FROM rozliczenie_rozrachunku AS r "
+        "JOIN wyciag_pozycja AS p ON p.id = r.wyciag_pozycja_id "
+    )
+    parametry: tuple[object, ...] = ()
+    if pozycja_id is not None:
+        sql += "WHERE p.id = ? "
+        parametry = (pozycja_id,)
+    sql += "GROUP BY p.id"
+    zajete: set[int] = set()
+    for pid, kwota, rachunek, suma in conn.execute(sql, parametry).fetchall():
+        if waluta_wyciagu(conn, rachunek) != "PLN":
+            zajete.add(int(pid))
+            continue
+        if int(suma) >= int((abs(Decimal(str(kwota))) * 100).to_integral_value()):
+            zajete.add(int(pid))
+    return zajete
 
 
 def _wiersze_nierozliczone(conn: sqlite3.Connection, *, okres: str | None = None) -> list[sqlite3.Row]:
@@ -986,12 +1002,12 @@ def _wiersze_nierozliczone(conn: sqlite3.Connection, *, okres: str | None = None
         "id NOT IN (SELECT pozycja_id FROM bank_propozycja_decyzja)",
         "id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_przypisanie)",
         "id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_przypisanie_zakup)",
-        f"id NOT IN ({_SQL_ROZLICZONE_W_KSIEGACH})",
+        "id NOT IN (SELECT value FROM json_each(?))",
         # Ruch zaliczki zablokowuje pozycję tylko, dopóki jego dekret jest czynny: storno zwalnia wpłatę.
         "id NOT IN (SELECT z.pozycja_id FROM zaliczka_ruch_wyciagu AS z JOIN dekret AS d ON d.id = z.dekret_id "
         "WHERE d.status = 'zatwierdzony' AND d.storno_do_dekretu_id IS NULL)",
     ]
-    parametry: list[object] = []
+    parametry: list[object] = [json.dumps(sorted(_zajete_rozliczeniem(conn)))]
     if okres is not None:
         warunki.append("substr(data_waluty, 1, 7) = ?")
         parametry.append(okres)
@@ -1197,10 +1213,14 @@ def sprawdz_niezajeta(conn: sqlite3.Connection, pozycja_id: int) -> None:
             f"`bank cofnij-przypisanie --pozycja {pozycja_id}`, a potem rozstrzygnij pozycję od nowa.",
             kod="bank.pozycja_juz_rozstrzygnieta",
         )
-    if conn.execute(f"SELECT 1 WHERE ? IN ({_SQL_ROZLICZONE_W_KSIEGACH})", (pozycja_id,)).fetchone() is not None:
+    if pozycja_id in _zajete_rozliczeniem(conn, pozycja_id):
+        rozliczenie = conn.execute(
+            "SELECT id FROM rozliczenie_rozrachunku WHERE wyciag_pozycja_id = ? ORDER BY id LIMIT 1", (pozycja_id,)
+        ).fetchone()
         raise BankError(
-            f"Pozycja wyciągu id={pozycja_id} jest już rozliczona w księgach (rozrachunki). Najpierw cofnij rozliczenie "
-            "rozrachunku poleceniem `ksiegi rozrachunki cofnij --rozliczenie`, a dopiero potem rozstrzygaj pozycję.",
+            f"Pozycja wyciągu id={pozycja_id} jest już rozliczona w księgach (rozliczenie id={rozliczenie[0]}). "
+            f"Najpierw cofnij je poleceniem `ksiegi rozrachunki cofnij --rozliczenie {rozliczenie[0]}`, a dopiero potem "
+            "rozstrzygaj pozycję.",
             kod="bank.pozycja_juz_rozstrzygnieta",
         )
     if conn.execute(
@@ -1546,8 +1566,7 @@ def _reszta_przed_platnoscia(conn: sqlite3.Connection, typ: str, faktura_id: int
     # Kwota wiersza, a nie stan bieżący: korekta RR po zapłacie zmienia resztę dopiero przez wiersz VATRRK.
     # Korekta zakupu ma brutto ujemne, więc wielkości porównuje się bez znaku, tak jak przy sprzedaży.
     brutto = abs(rv_model.kwota_wiersza_zakupu(conn, faktura_id))
-    saldo, _uwaga = rozrachunki.saldo_zakupu_do_zaplaty(conn, faktura_id, brutto, _PLN)
-    return saldo
+    return rozrachunki.saldo_zakupu_do_zaplaty(conn, faktura_id, brutto, _PLN).saldo
 
 
 def _powod_reszty(kwota: Decimal, zostalo: Decimal | None) -> str:

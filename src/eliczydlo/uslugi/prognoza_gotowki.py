@@ -999,17 +999,17 @@ def _zakupy_prognozy(
         naleznosc = brutto_po_id[pierwotna_id] + sum((brutto_po_id[k] for k in korekty), Decimal("0"))
         # Saldo liczy się z należności po korekcie, więc zapłata równa należności zeruje całą grupę. Bez zapłat
         # saldo to sama należność, także ujemna, gdy korekta jest większa od faktury.
-        saldo, _uwaga = bank_rozrachunki.saldo_zakupu_do_zaplaty(conn, pierwotna_id, naleznosc, waluty[pierwotna_id])
-        if saldo is None:
+        saldo = bank_rozrachunki.saldo_zakupu_do_zaplaty(conn, pierwotna_id, naleznosc, waluty[pierwotna_id])
+        if saldo.saldo is None:
             # Zapłaty w walucie obcej nie odejmują się w prognozie: faktura i korekty zostają osobno.
             continue
-        if saldo == 0:
+        if saldo.saldo == 0:
             pominiete.add(pierwotna_id)
-            # Gdy księgi zamknęły pierwotną fakturę, korekty zostają osobnymi pozycjami, jak przy sprzedaży.
-            if not bank_rozrachunki.zamknieta_w_ksiegach_zakupu(conn, pierwotna_id):
+            # Zero z rozliczenia w księgach faktury walutowej zostawia korekty osobnymi pozycjami, jak przy sprzedaży.
+            if not saldo.zamkniete_w_ksiegach:
                 pominiete.update(korekty)
-        elif saldo > 0 and brutto_po_id[pierwotna_id] > 0:
-            wlaczone[pierwotna_id] = saldo
+        elif saldo.saldo > 0 and brutto_po_id[pierwotna_id] > 0:
+            wlaczone[pierwotna_id] = saldo.saldo
             pominiete.update(korekty)
         elif saldo < 0 and bank_rozrachunki.ma_zaplate_zakupu(conn, pierwotna_id):
             # Nadpłata: zapłaty przekraczają należność po korekcie. Jedna pozycja z ujemną różnicą; sama faktura
@@ -1027,10 +1027,9 @@ def _zakupy_prognozy(
                 conn, int(w["id"]), brutto_po_id[int(w["id"])], str(w["waluta"])
             )
             if brutto is not None and str(w["waluta"]).strip().upper() != "PLN":
-                _saldo, uwaga = bank_rozrachunki.saldo_zakupu_do_zaplaty(
+                niepewne = bank_rozrachunki.saldo_zakupu_do_zaplaty(
                     conn, int(w["id"]), brutto_po_id[int(w["id"])], str(w["waluta"])
-                )
-                niepewne = uwaga is not None
+                ).uwaga is not None
         if brutto is None:
             continue
         termin, powod = _termin_zakupu(conn, int(w["id"]))
@@ -1040,7 +1039,7 @@ def _zakupy_prognozy(
                 sprzedawca=str(w["sprzedawca_nazwa"] or ""),
                 brutto=brutto,
                 brutto_tekst=_kwota_w_walucie(brutto, str(w["waluta"]))
-                + (", zapłata częściowa nieprzeliczona" if niepewne else ""),
+                + (", zapłata nieprzeliczona na walutę faktury" if niepewne else ""),
                 waluta=str(w["waluta"]),
                 termin=termin,
                 okno=_okno_terminu(termin, na_dzien),
