@@ -1160,6 +1160,8 @@ class EkranPodatki(QWidget):
         # Zaległa odpowiedź z tymi przyciskami odrzucana jest zapadką w `_wynik_gotowy`/`_blad`, więc przycisk
         # wraca tylko stąd. Bez tego zostaje wyłączony do restartu programu.
         self._przycisk_na_ryczalt.setEnabled(True)
+        self._przycisk_zapisz_zwrot.setEnabled(True)
+        self._przycisk_usun_zwrot.setEnabled(True)
         self._przycisk_os.setEnabled(True)
         self._wyczysc_os()
         # Numer referencyjny bramki należy do podmiotu, który go wysłał.
