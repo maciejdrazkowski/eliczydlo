@@ -54,6 +54,13 @@ def conn(tmp_path: Path):
     polaczenie.close()
 
 
+@pytest.fixture(autouse=True)
+def dzis_marzec_2027(monkeypatch):
+    """Wniosek i postanowienie nie mogą mieć daty z przyszłości. Testy tej części pracują w 2027 roku, więc
+    ustawiają dzień zamiast zegara."""
+    monkeypatch.setattr(ur, "_dzis", lambda: date(2027, 3, 1))
+
+
 @pytest.fixture
 def cfg(tmp_path: Path) -> Konfiguracja:
     return Konfiguracja(
@@ -229,6 +236,29 @@ def test_usun_wniosek_ze_zgoda_wymaga_potwierdzenia_i_zapisuje_dane_przed(conn, 
     assert "5000" in dane_przed
 
 
+def test_wniosek_z_data_zlozenia_z_przyszlosci_jest_odmawiany(conn, cfg, kontekst):
+    """Dziś to 01.03.2027 (`dzis_marzec_2027`), a wniosek ma datę 15.01.2028, czyli 10 miesięcy po dniu dzisiejszym.
+    Odmowa to `rachunek_vat.data` przed zapisem: zero wierszy. Przed poprawką wniosek się zapisywał."""
+    with pytest.raises(NieprawidloweDaneError, match="z przyszłości") as blad:
+        _wniosek(conn, cfg, kontekst, data="2028-01-15")
+
+    assert blad.value.kod == "rachunek_vat.data"
+    assert ur.wnioski(conn) == ()
+
+
+def test_postanowienie_z_data_z_przyszlosci_jest_odmawiane(conn, cfg, kontekst):
+    """Postanowienie datowane 15.01.2028, przy dziś 01.03.2027: odmowa `rachunek_vat.data`, wniosek zostaje bez wyniku.
+    Przed poprawką postanowienie się zapisywało."""
+    wid = _wniosek(conn, cfg, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match="z przyszłości") as blad:
+        ur.zapisz_postanowienie(
+            cfg, conn, kontekst=kontekst, wniosek_id=wid, data_postanowienia="2028-01-15", wynik="odmowa",
+        )
+
+    assert blad.value.kod == "rachunek_vat.data"
+    assert [w.wynik for w in ur.wnioski(conn)] == [None]
+
+
 def test_wniosek_bez_postanowienia_jest_pozycja_skrzynki_od_dnia_terminu(conn, cfg, kontekst):
     wid = _wniosek(conn, cfg, kontekst)
     [wniosek] = ur.wnioski(conn)
@@ -273,7 +303,7 @@ def test_odmowa_nie_ma_kwoty_i_drugie_postanowienie_jest_odmawiane(conn, cfg, ko
     )
     with pytest.raises(NieprawidloweDaneError, match="już postanowienie"):
         ur.zapisz_postanowienie(
-            cfg, conn, kontekst=kontekst, wniosek_id=wid, data_postanowienia="2027-03-02", wynik="odmowa",
+            cfg, conn, kontekst=kontekst, wniosek_id=wid, data_postanowienia="2027-03-01", wynik="odmowa",
         )
 
 
@@ -400,8 +430,48 @@ def test_obnizenie_odmawia_zaplaty_sprzed_poczatku_okresu(conn, cfg, kontekst):
     assert ur.obnizenia(cfg, conn) == ()
 
 
+def _deklaracja_p51_10000(conn) -> None:
+    conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES ('2027-01', 'jpk.xml', '0', '0', '0', '10000', '0', '0')"
+    )
+    conn.commit()
+
+
+def test_obnizenie_po_przyjetym_jpk_niesie_uwage_o_korekcie(conn, cfg, kontekst):
+    """JPK za 01.2027 przyjęty przez urząd (złożenie 20.02.2027), P_51 deklaracji 10 000 zł. Obniżenie z Z = 10 000 zł
+    zgodnym z P_51 zapisuje się (16 zł, jak wyżej), a wynik niesie zdanie o korekcie: ten JPK jest już u urzędu, więc P_67
+    trafi do korekty deklaracji. Przed poprawką wynik to sam numer wpisu, bez żadnej uwagi.
+
+    MUTACJA-DOWÓD: bez poprawki `dodaj_obnizenie` zwraca `int`, więc `.uwaga` nie istnieje i test pada na atrybucie."""
+    _deklaracja_p51_10000(conn)
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7M', '2027-01', '2027-02-20', 'przyjete', 'recznie')"
+    )
+    conn.commit()
+
+    wynik = _obnizenie(conn, cfg, kontekst, zobowiazanie="10000", data_zaplaty="2027-02-15")
+
+    assert wynik.uwaga.startswith("JPK za 2027-01 jest już przyjęty")
+    assert "w korekcie deklaracji (P_67)" in wynik.uwaga
+    assert [o.obnizenie for o in ur.obnizenia(cfg, conn)] == [Decimal("16")]
+
+
+def test_obnizenie_bez_przyjetego_jpk_nie_ma_uwagi(conn, cfg, kontekst):
+    """Ten sam wpis, ale JPK za 01.2027 nie jest w rejestrze złożeń: uwaga pusta, zapis bez zmian.
+    Przed poprawką nie było uwagi ani w wyniku, ani w ogóle."""
+    _deklaracja_p51_10000(conn)
+
+    wynik = _obnizenie(conn, cfg, kontekst, zobowiazanie="10000", data_zaplaty="2027-02-15")
+
+    assert wynik.uwaga == ""
+    assert [o.obnizenie for o in ur.obnizenia(cfg, conn)] == [Decimal("16")]
+
+
 def test_usuniecie_obnizenia_pozwala_wpisac_poprawiony(conn, cfg, kontekst):
-    wid = _obnizenie(conn, cfg, kontekst, zobowiazanie="10000")
+    wid = _obnizenie(conn, cfg, kontekst, zobowiazanie="10000").id
     ur.usun_obnizenie(cfg, conn, kontekst=kontekst, obnizenie_id=wid)
     assert ur.obnizenia(cfg, conn) == ()
     # 20 000 x 5,75 % x 10 / 360 = 31,94 zł, zaokrąglone do 32 zł.
@@ -593,12 +663,47 @@ def test_drugi_zapis_postanowienia_po_sprawdzeniu_nie_nadpisuje_pierwszego(conn,
     monkeypatch.setattr(ur, "_data", wyscig)
     with pytest.raises(NieprawidloweDaneError, match="ma już postanowienie"):
         ur.zapisz_postanowienie(
-            cfg, conn, kontekst=kontekst, wniosek_id=wid, data_postanowienia="2027-03-02",
+            cfg, conn, kontekst=kontekst, wniosek_id=wid, data_postanowienia="2027-03-01",
             wynik="zgoda", kwota_przekazana="100",
         )
     [wniosek] = ur.wnioski(conn)
     assert wniosek.wynik == "odmowa"
     assert wniosek.kwota_przekazana is None
+
+
+def test_wniosek_z_data_z_przyszlosci_przyjmuje_postanowienie_do_dzis(conn, cfg, kontekst, monkeypatch):
+    """Wniosek złożony przed poprawką, z literówką w roku (złożenie 2028-01-15), nie ma dolnej granicy z datą złożenia,
+    bo ta leży w przyszłości. Dziś jest 2027-03-01: postanowienie z 2027-02-28 przechodzi, a z 2027-03-02 odmawia się jako
+    z przyszłości. Przed poprawką dolną granicą była data złożenia, więc 2027-02-28 padało na „wcześniejsze niż złożenie”."""
+    monkeypatch.setattr(ur, "_dzis", lambda: date(2028, 2, 1))
+    wid = _wniosek(conn, cfg, kontekst, data="2028-01-15")
+    monkeypatch.setattr(ur, "_dzis", lambda: date(2027, 3, 1))
+
+    with pytest.raises(NieprawidloweDaneError, match="z przyszłości"):
+        ur.zapisz_postanowienie(
+            cfg, conn, kontekst=kontekst, wniosek_id=wid, data_postanowienia="2027-03-02", wynik="odmowa",
+        )
+    ur.zapisz_postanowienie(
+        cfg, conn, kontekst=kontekst, wniosek_id=wid, data_postanowienia="2027-02-28", wynik="odmowa",
+    )
+    [wniosek] = ur.wnioski(conn)
+    assert wniosek.wynik == "odmowa"
+
+
+def test_postanowienie_przed_zlozeniem_normalnego_wniosku_jest_odmawiane(conn, cfg, kontekst):
+    """Wniosek złożony 2027-01-15, dziś 2027-03-01: data złożenia nadal jest dolną granicą. Postanowienie z 2027-01-14
+    odmawia się jako wcześniejsze niż złożenie; z 2027-01-15 przechodzi. Ta granica działa bez zmian po poprawce."""
+    wid = _wniosek(conn, cfg, kontekst)
+
+    with pytest.raises(NieprawidloweDaneError, match="wcześniejsze niż złożenie"):
+        ur.zapisz_postanowienie(
+            cfg, conn, kontekst=kontekst, wniosek_id=wid, data_postanowienia="2027-01-14", wynik="odmowa",
+        )
+    ur.zapisz_postanowienie(
+        cfg, conn, kontekst=kontekst, wniosek_id=wid, data_postanowienia="2027-01-15", wynik="odmowa",
+    )
+    [wniosek] = ur.wnioski(conn)
+    assert wniosek.wynik == "odmowa"
 
 
 def test_rachunek_w_walucie_obcej_nie_spelnia_art_108e(conn):

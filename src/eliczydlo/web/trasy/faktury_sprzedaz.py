@@ -1545,8 +1545,8 @@ def kreator_wystaw(
         if podsumowanie.ostrzezenie_9a and potwierdzam_9a != "tak":
             raise HTTPException(
                 status_code=400,
-                detail="Nabywca jest na liście pracodawców (art. 9a ust. 3 ustawy o PIT): zaznacz świadome "
-                "potwierdzenie ryzyka utraty podatku liniowego albo nie wystawiaj faktury.",
+                detail="Nabywca jest na liście pracodawców (art. 9a ust. 3 ustawy o PIT, art. 8 ust. 2 ustawy o zryczałtowanym podatku dochodowym): zaznacz świadome "
+                "potwierdzenie ryzyka utraty formy opodatkowania (liniowy albo ryczałt) albo nie wystawiaj faktury.",
             )
         if podsumowanie.ostrzezenie_oss and potwierdzam_przesuniecie_oss != "tak":
             raise HTTPException(
@@ -1998,12 +1998,15 @@ def wezwanie_propozycja(request: Request, faktura_id: int, na_dzien: str = Query
 
 
 def _opis_wezwania(wynik: Any) -> str:
-    return (
+    opis = (
         f"Zapisano {wynik.sciezka} (zaległość {kwota(wynik.zaleglosc)}, "
         f"odsetki {kwota(wynik.odsetki)}, razem {kwota(wynik.razem)}, "
         f"termin zapłaty {wynik.termin_zaplaty.isoformat()}). Dowód: wpis "
         "wezwanie_wystawiono w dzienniku zdarzeń."
     )
+    if wynik.zdanie_o_wczesniejszych is not None:
+        opis = f"{opis} {wynik.zdanie_o_wczesniejszych}"
+    return opis
 
 
 @router.post("/faktury-sprzedaz/{faktura_id}/wezwanie/wystaw")

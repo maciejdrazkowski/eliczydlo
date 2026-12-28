@@ -196,6 +196,31 @@ def bez_sladow(conn: sqlite3.Connection) -> Generator[None]:
         del stan.po_wycofaniu[ile_sladow:]
 
 
+def _zalegly_zapis(blad: BaseException) -> bool:
+    """Czy to zaległy zapis pliku z `plik_wyniku`. Sprawdzane po nazwie klasy w łańcuchu dziedziczenia:
+    `plik_wyniku` importuje ten moduł, więc import tej klasy wprost dałby cykl."""
+    return any(klasa.__name__ == "PlikWynikuError" for klasa in type(blad).__mro__)
+
+
+def _wykonaj_po_commicie(akcje: list[Callable[[], Any]]) -> None:
+    """Wykonuje akcje po commicie. Awaria jednej nie zabiera pozostałych: błędy zbiera, a po ostatniej akcji
+    podnosi jeden. Pierwszeństwo ma błąd, który nie jest zaległym zapisem pliku, bo ten ma własną drogę naprawy
+    (`plik ponow`). Pozostałe błędy trafiają do notatek podniesionego wyjątku."""
+    bledy: list[Exception] = []
+    for akcja in akcje:
+        try:
+            akcja()
+        except Exception as blad:  # noqa: BLE001 — każda akcja dostaje swoją szansę, błąd wraca niżej
+            bledy.append(blad)
+    if not bledy:
+        return
+    glowny = next((b for b in bledy if not _zalegly_zapis(b)), bledy[0])
+    for pozostaly in bledy:
+        if pozostaly is not glowny:
+            glowny.add_note(f"Kolejny błąd po zatwierdzeniu: {type(pozostaly).__name__}: {pozostaly}")
+    raise glowny
+
+
 @contextmanager
 def transakcja(conn: sqlite3.Connection) -> Generator[sqlite3.Connection]:
     """Jedna transakcja na jedną operację biznesową.
@@ -309,5 +334,4 @@ def transakcja(conn: sqlite3.Connection) -> Generator[sqlite3.Connection]:
     stan.glebokosc = poziom
     # Sprzątanie zatwierdzonego bloku nie idzie: jego pliki mają zostać, bo ich wiersze są w bazie.
     zatwierdzenia, _, _ = _zdejmij_kolejki()
-    for akcja in zatwierdzenia:
-        akcja()
+    _wykonaj_po_commicie(zatwierdzenia)

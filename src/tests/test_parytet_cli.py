@@ -782,6 +782,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "pobierz_propozycje_faktury"),
         # `sytuacje lista|pokaz`: CLI woła adaptery wprost; odczyt silnika bez odmowy przed usługą.
         (_MODUL_ADAPTERA, "pobierz_sytuacje"),
+        # `plik ponow`: CLI woła adapter; usługa `uslugi.eksport.ponow_oczekujace_plikow` idzie przez niego.
+        (_MODUL_ADAPTERA, "ponow_zalegle_pliki"),
         (_MODUL_ADAPTERA, "pobierz_karte_sytuacji"),
         # `sytuacje odpowiedz|wybierz|odloz|nie-dotyczy|zakoncz`: CLI woła adaptery wprost; odmowy (karta, wyjście, termin) są w usłudze przed zapisem.
         (_MODUL_ADAPTERA, "zapisz_odpowiedz_sytuacji"),
@@ -803,6 +805,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "stornuj_odpis"),
         (_MODUL_ADAPTERA, "zloz_viu_do"),
         (_MODUL_ADAPTERA, "wydruk_viu_do"),
+        # `jpk uzgodnij`: CLI woła adapter, a ten idzie tą samą usługą co okno i strona (kontrola KPiR przed odczytem).
+        (_MODUL_ADAPTERA, "uzgodnij_kpir_jpk"),
         (_MODUL_ADAPTERA, "stan_oss"),
         (_MODUL_ADAPTERA, "zarejestruj_ioss"),
         (_MODUL_ADAPTERA, "zloz_ioss"),
@@ -970,6 +974,11 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "usun_wpis_wspolnika"),
         # `faktury zaliczkowa`: `__main__.py` woła adapter wprost; adapter czyta konta schematu wpłaty zaliczki.
         (_MODUL_ADAPTERA, "wystaw_zaliczke_lub_rozliczenie"),
+        # `podatki wplata zwrot|zwrot-lista|zwrot-usun`: CLI woła adaptery wprost; zapis zwrotu idzie jedną usługą
+        # (odmowa przed zapisem), lista i usunięcie też idą przez `uslugi.nadplaty`.
+        (_MODUL_ADAPTERA, "zapisz_zwrot_nadplaty"),
+        (_MODUL_ADAPTERA, "lista_zwrotow_nadplat"),
+        (_MODUL_ADAPTERA, "usun_zwrot_nadplaty"),
     }
 )
 

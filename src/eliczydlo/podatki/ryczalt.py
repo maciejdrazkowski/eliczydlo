@@ -26,7 +26,8 @@ KOD_PKT_4_PROG = "ryczalt.pkt_4_przekracza_prog"
 #: Punkt 4 ma stawkę zależną od progu narastającego w roku, więc nie ma stałej stawki
 #: w `STAWKI_PUNKTOW`; `stawka_wpisu` liczy ją z przychodów punktu 4 wcześniej w roku.
 PUNKT_PROGOWY = "4"
-#: Punkt 1 lit. b: najem, dzierżawa i własność intelektualna od podmiotu powiązanego.
+#: Punkt 1 lit. b (17 %) dotyczy tylko najmu, dzierżawy i podobnych umów o własność intelektualną od podmiotu
+#: powiązanego. Zwykły najem rzeczy lub lokalu idzie w punkcie 4.
 PUNKT_1B = "1b"
 
 #: Punkty art. 12 ust. 1 o stałej stawce, które ewidencja przyjmuje, z kluczem stawki
@@ -134,8 +135,9 @@ def stawka_wpisu(
     if punkt == PUNKT_1B:
         if not podmiot_powiazany:
             raise PodatkiError(
-                "Punkt 1 lit. b dotyczy wyłącznie najmu, dzierżawy i własności intelektualnej "
-                "od podmiotu powiązanego. Zaznacz flagę podmiotu powiązanego.",
+                "Punkt 1 lit. b (17%) dotyczy tylko najmu, dzierżawy i podobnych umów o własność "
+                "intelektualną od podmiotu powiązanego. Jeżeli to taka umowa: Zaznacz flagę "
+                "podmiotu powiązanego. Zwykły najem rzeczy lub lokalu wpisz w punkcie 4.",
                 kod=KOD_1B_BEZ_FLAGI,
             )
         return _stawka_obowiazujaca(

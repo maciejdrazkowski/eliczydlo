@@ -16,8 +16,8 @@ kopertę kontekstu i wpis w dzienniku, nie nową logikę domenową.
 `zrob_snapshot`, `probne_odtworzenie` i `wyslij_do_celow` NIE dotykają
 przekazanego `conn` — zrzut i odtworzenie pracują na OSOBNYM połączeniu
 SQLite, wysyłka w ogóle poza SQLite (rclone). Potrafią trwać sekundy do
-minut (`core.backup._RCLONE_TIMEOUT_S = 300`; oba zajmują WątekBazy na
-minuty). Trzymanie
+minut (przelew do chmury ma limit `core.backup._RCLONE_TIMEOUT_TRANSFERU_S`, 3 h; oba zajmują WątekBazy na
+minuty albo godziny). Trzymanie
 `BEGIN IMMEDIATE` przez ten czas blokowałoby każdego innego pisarza na
 `conn` bez żadnego zysku — `conn` nic jeszcze nie zapisał, więc nie ma
 czego wycofywać. Wzorzec jest więc taki sam jak w
