@@ -1493,6 +1493,27 @@ def test_zaplanowana_zmiana_z_okna_przejmuje_nip_a_zaznaczenie_go_czysci(
     assert [tuple(w) for w in wiersze] == [("2026-01-01", "1234567890"), ("2027-01-01", oczekiwany)]
 
 
+def test_zaplanowana_zmiana_nie_obiecuje_braku_przeliczenia_wstecz(qtbot, watek_gotowy, monkeypatch):
+    """Podtytuł okna zaplanowania zmiany mówi, że data wsteczna przelicza także miesiące bez złożonego pliku.
+    Dawny tekst obiecywał „Nie przeliczamy wstecz”, czego program nie robi. Przed poprawką asercja o obietnicy
+    pada, bo stary podtytuł ją zawiera."""
+    cfg, watek, _sciezka_bazy = watek_gotowy
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    teksty: list[str] = []
+
+    def zamknij(dialog) -> QDialog.DialogCode:
+        teksty.extend(etykieta.text() for etykieta in dialog.findChildren(QLabel))
+        return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(_ProfilDialog, "exec", zamknij)
+    ekran._zaplanuj_zmiane()
+    tekst = " ".join(teksty)
+    assert "Nie przeliczamy wstecz" not in tekst
+    assert "nie złożono" in tekst
+
+
 def test_korekta_startuje_zapisana_metoda_kasowa_a_czyszczenie_jest_zaznaczeniem(qtbot, watek_gotowy):
     """Korekta pokazuje zapisaną metodę kasową (przed poprawką pola nie było w korekcie),
     a wyczyszczenie NIP to osobne zaznaczenie, nie pusty tekst. Puste pole NIP zostawia zapisany NIP."""
