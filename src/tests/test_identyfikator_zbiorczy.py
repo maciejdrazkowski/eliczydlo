@@ -10,6 +10,8 @@ członkowie to dokładnie te numery KSeF, które API zwróciło w odpowiedzi."""
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 from datetime import date
 from pathlib import Path
@@ -21,9 +23,19 @@ import pytest
 from eliczydlo.bank import przelew_zbiorczy
 from eliczydlo.bledy import KsefError, NieprawidloweDaneError
 from eliczydlo.core import db
+from eliczydlo.ksef import pull as ksef_pull
 from eliczydlo.ksef import zbiorcze
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+from eliczydlo.uslugi import ksef as uslugi_ksef
 from tests.conftest import oznacz_podmiot
+from tests.test_ksef_pull import (  # noqa: F401  (fixtury i atrapy pobrania z KSeF, jak w testach pobrania)
+    _auth_handlers,
+    _fa3_xml,
+    _meta,
+    _pull,
+    _staly_zegar_pull,
+    cfg,
+)
 
 NIP_DOSTAWCY = "1111111111"
 NIP_INNEGO = "2222222222"
@@ -96,6 +108,103 @@ def _api(identyfikatory: dict[str, list[str]], czlonkowie: dict[str, list[str]],
         raise AssertionError(f"nieoczekiwane wywołanie: {request.method} {sciezka}")
 
     return handler
+
+
+def _bez_auth_do_handlera(handler):
+    """Logowanie do KSeF (atrapa tokenu) idzie przed `handler`; identyfikatory zbiorcze zostają przy `handler`."""
+
+    def obsluga(request: httpx.Request) -> httpx.Response:
+        if "/collective-identifiers/" not in request.url.path:
+            odpowiedz = _auth_handlers(request)
+            if odpowiedz is not None:
+                return odpowiedz
+        return handler(request)
+
+    return obsluga
+
+
+def _uslugowo(cfg, conn, kontekst, handler, monkeypatch, dzisiaj: date = DZIS):
+    """Sprawdzenie identyfikatorów przez usługę, którą woła zadanie po pobraniu (nie przez `zbiorcze.uzupelnij`)."""
+    monkeypatch.setattr(uslugi_ksef, "_dzisiaj", lambda: dzisiaj)
+    oznacz_podmiot(conn)
+    with httpx.Client(transport=httpx.MockTransport(_bez_auth_do_handlera(handler))) as http:
+        return uslugi_ksef.uzupelnij_zbiorcze(cfg, conn, kontekst=kontekst, srodowisko="test", http=http)
+
+
+_NUMERY_POBRANIA = ("FV/1/08/2026", "FV/2/08/2026", "FV/3/08/2026")
+
+
+def _klient_pobrania(zapytania_zbiorcze: list[str]) -> httpx.Client:
+    """Trzy faktury zakupu w KSeF bez identyfikatora. Każde zapytanie o identyfikator zbiorczy trafia do listy."""
+    metadane = [
+        _meta(f"1111111111-20260801-0100806157{41 + i}-A{i + 1}", numer, "1111111111", "2026-08-02T00:00:00+00:00")
+        for i, numer in enumerate(_NUMERY_POBRANIA)
+    ]
+    xmle = {m["ksefNumber"]: _fa3_xml("1111111111", numer) for m, numer in zip(metadane, _NUMERY_POBRANIA)}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "/collective-identifiers/" in request.url.path:
+            zapytania_zbiorcze.append(request.url.path)
+            return httpx.Response(200, json={"collectiveIdentifiers": [], "invoices": []})
+        odpowiedz = _auth_handlers(request)
+        if odpowiedz is not None:
+            return odpowiedz
+        if request.url.path.endswith("/invoices/query/metadata"):
+            return httpx.Response(
+                200,
+                json={
+                    "hasMore": False,
+                    "isTruncated": False,
+                    "permanentStorageHwmDate": "2026-08-02T00:00:00+00:00",
+                    "invoices": metadane,
+                },
+            )
+        for nr_ksef, xml in xmle.items():
+            if request.url.path.endswith(f"/invoices/ksef/{nr_ksef}"):
+                skrot = base64.b64encode(hashlib.sha256(xml).digest()).decode()
+                return httpx.Response(
+                    200, content=xml, headers={"content-type": "application/xml", "x-ms-meta-hash": skrot}
+                )
+        raise AssertionError(f"nieoczekiwane wywołanie: {request.method} {request.url}")
+
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_pull_nie_sprawdza_identyfikatorow_zbiorczych(cfg, monkeypatch):
+    """Pobranie zapisuje faktury i CSV, a identyfikatory zbiorcze sprawdza osobne zadanie. Pull nie woła
+    `uzupelnij` i nie wysyła żadnego GET /collective-identifiers."""
+
+    def nie_wolno(*_args, **_kwargs):
+        raise AssertionError("pobranie nie może sprawdzać identyfikatorów zbiorczych")
+
+    monkeypatch.setattr(zbiorcze, "uzupelnij", nie_wolno)
+    zapytania: list[str] = []
+    wynik = _pull(cfg, srodowisko="test", client=_klient_pobrania(zapytania))
+
+    assert len(wynik.nowe) == len(_NUMERY_POBRANIA)
+    assert zapytania == []
+    assert ksef_pull.sciezka_csv(cfg).is_file()
+
+
+def test_uzupelnij_zbiorcze_sprawdza_trzy_faktury_po_pobraniu(cfg, kontekst, monkeypatch):
+    """Zadanie po pobraniu pyta o identyfikator dla każdej z trzech niesprawdzonych faktur, a wynik mówi, ile sprawdzono."""
+    _pull(cfg, srodowisko="test", client=_klient_pobrania([]))
+    zapytania: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        zapytania.append(f"{request.method} {request.url.path}")
+        return httpx.Response(200, json={"collectiveIdentifiers": []})
+
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        wynik = _uslugowo(cfg, conn, kontekst, handler, monkeypatch, dzisiaj=date(2026, 8, 26))
+    finally:
+        conn.close()
+
+    assert wynik.sprawdzone == len(_NUMERY_POBRANIA)
+    assert wynik.bledy == []
+    assert len(zapytania) == len(_NUMERY_POBRANIA)
+    assert all(z.startswith("GET /api/v2/collective-identifiers/ksef/") for z in zapytania)
 
 
 def _uzupelnij(conn, handler, dzisiaj: date = DZIS) -> zbiorcze.WynikZbiorczych:
@@ -221,13 +330,13 @@ def test_faktura_spoza_bazy_daje_odmowe(conn):
     assert blad.value.kod == "bank.zbiorczy_brak_faktury"
 
 
-def test_blad_api_zostaje_w_wyniku_i_nie_przerywa(conn):
+def test_blad_api_zostaje_w_wyniku_i_nie_przerywa(conn, cfg, kontekst, monkeypatch):
     numery = _trzy_faktury(conn)
 
     def odmowa(request: httpx.Request) -> httpx.Response:
         return httpx.Response(403, json={"status": 403, "title": "Brak uprawnień"})
 
-    wynik = _uzupelnij(conn, odmowa)
+    wynik = _uslugowo(cfg, conn, kontekst, odmowa, monkeypatch)
 
     assert wynik.sprawdzone == 0
     assert len(wynik.bledy) == 1
@@ -237,6 +346,44 @@ def test_blad_api_zostaje_w_wyniku_i_nie_przerywa(conn):
         "SELECT COUNT(*) FROM faktura_zakupu WHERE zbiorcze_sprawdzono IS NULL"
     ).fetchone()[0]
     assert nieopisane == len(numery)
+
+
+def test_zerwanie_polaczenia_zostaje_w_wyniku_i_nie_wychodzi_z_wyjatkiem(conn, cfg, kontekst, monkeypatch):
+    numery = _trzy_faktury(conn)
+
+    def zerwanie(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("zerwane", request=request)
+
+    wynik = _uslugowo(cfg, conn, kontekst, zerwanie, monkeypatch)
+
+    assert wynik.sprawdzone == 0
+    assert len(wynik.bledy) == 1
+    assert wynik.bledy[0].startswith("KSEF-1:")
+    nieopisane = conn.execute(
+        "SELECT COUNT(*) FROM faktura_zakupu WHERE zbiorcze_sprawdzono IS NULL"
+    ).fetchone()[0]
+    assert nieopisane == len(numery)
+
+
+def test_404_jednej_faktury_nie_zatrzymuje_sprawdzania_pozostalych(conn, cfg, kontekst, monkeypatch):
+    _zasiej(conn, "KSEF-1")
+    _zasiej(conn, "KSEF-2")
+    zdrowe = _api(identyfikatory={}, czlonkowie={}, zapytania=[])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and request.url.path.endswith("/KSEF-1"):
+            return httpx.Response(404, json={"status": 404, "title": "Nie znaleziono"})
+        return zdrowe(request)
+
+    wynik = _uslugowo(cfg, conn, kontekst, handler, monkeypatch)
+
+    assert wynik.sprawdzone == 1
+    assert len(wynik.bledy) == 1
+    assert wynik.bledy[0].startswith("KSEF-1:")
+    sprawdzono = conn.execute(
+        "SELECT zbiorcze_sprawdzono FROM faktura_zakupu WHERE nr_ksef = 'KSEF-2'"
+    ).fetchone()[0]
+    assert sprawdzono == DZIS.isoformat()
 
 
 def test_lista_do_zaplaty_dokleja_tytul_zbiorczy_tylko_do_wspolnego_dostawcy(conn):
@@ -498,3 +645,44 @@ def test_do_sprawdzenia_pomija_fakture_starsza_niz_90_dni_i_objeta_identyfikator
     conn.commit()
 
     assert zbiorcze.do_sprawdzenia(conn, DZIS) == ["GRANICA-90"]
+
+
+def test_bez_faktur_do_sprawdzenia_nie_loguje_sie_w_ksef(cfg, kontekst, monkeypatch, conn):
+    """Pusta lista do sprawdzenia kończy się przed uwierzytelnieniem: pobranie bez nowych faktur nie loguje się
+    drugi raz i nie ma czego raportować."""
+    monkeypatch.setattr(uslugi_ksef, "_dzisiaj", lambda: DZIS)
+
+    def nie_loguj(*_args, **_kwargs):
+        raise AssertionError("bez faktur do sprawdzenia nie ma logowania do KSeF")
+
+    monkeypatch.setattr(uslugi_ksef.ksef_auth, "uwierzytelnij", nie_loguj)
+    with httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(500))) as http:
+        wynik = uslugi_ksef.uzupelnij_zbiorcze(cfg, conn, kontekst=kontekst, srodowisko="test", http=http)
+    assert wynik.bledy == []
+    assert wynik.sprawdzone == 0
+
+
+@pytest.mark.parametrize(
+    ("blad", "fragment"),
+    [
+        (KsefError("KSeF odrzucił logowanie: HTTP 401", kod="ksef.auth"), "HTTP 401"),
+        (httpx.ConnectError("brak połączenia z KSeF"), "brak połączenia z KSeF"),
+    ],
+    ids=["ksef", "httpx"],
+)
+def test_odmowa_uwierzytelnienia_wraca_w_bledach_a_nie_wyjatkiem(conn, cfg, kontekst, monkeypatch, blad, fragment):
+    """Nieudane uwierzytelnienie przy sprawdzaniu identyfikatorów dopisuje błąd do wyniku. Pobranie już się
+    udało, więc wyjątek z zadania po pobraniu nie może zrobić z tego błędu pobrania."""
+    monkeypatch.setattr(uslugi_ksef, "_dzisiaj", lambda: DZIS)
+    _zasiej(conn, "KSEF-1")
+
+    def odmowa(*_args, **_kwargs):
+        raise blad
+
+    monkeypatch.setattr(uslugi_ksef.ksef_auth, "uwierzytelnij", odmowa)
+    with httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(500))) as http:
+        wynik = uslugi_ksef.uzupelnij_zbiorcze(cfg, conn, kontekst=kontekst, srodowisko="test", http=http)
+    assert len(wynik.bledy) == 1
+    assert fragment in wynik.bledy[0]
+    assert wynik.sprawdzone == 0
+
