@@ -91,7 +91,7 @@ def test_zamknij_konto_ustawia_date_a_pusta_data_nie_zapisuje(
 
     pusta = klient.post(
         f"{ADRES}/zamknij",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "numer": "130", "obowiazuje_do_tekst": ""},
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "numer": "400", "obowiazuje_do_tekst": ""},
     )
     assert "Uzupełnij" in pusta.text
     assert wiersze(ustawienia, "SELECT obowiazuje_do FROM konto WHERE numer = ?", ("400",)) == [(None,)]
