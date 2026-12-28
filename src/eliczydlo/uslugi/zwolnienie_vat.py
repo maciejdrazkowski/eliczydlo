@@ -391,7 +391,7 @@ def _wiersze_bez_faktury(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, .
 
 
 def _suma_bez_faktury_okresow(conn: sqlite3.Connection, okresy: tuple[str, ...]) -> Decimal:
-    """Suma przychodu KPiR bez faktury (kol. 9) w podanych miesiącach `RRRR-MM`, z tymi samymi warunkami co wiersze."""
+    """Suma przychodu bez faktury w podanych miesiącach `RRRR-MM`: KPiR (kol. 9) i ewidencja ryczałtu, z tymi samymi warunkami co wiersze."""
     znaki = ", ".join("?" for _ in okresy)
     suma = _ZERO
     for (kwota,) in conn.execute(
