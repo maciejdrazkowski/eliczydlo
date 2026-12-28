@@ -2299,3 +2299,21 @@ def test_wycofana_nota_nie_wchodzi_do_sumy_not(cfg, conn):
 
     k29 = conn.execute("SELECT SUM(CAST(k_29 AS REAL)) FROM rejestr_vat_import_uslug WHERE anulowany_powod IS NULL").fetchone()[0]
     assert Decimal(str(round(k29, 2))) == Decimal("800.00")
+
+
+def test_zmiana_odliczenia_pierwotnej_z_zywa_nota_to_odmowa(cfg, conn):
+    """Import UE 1000,00 zł netto, VAT 230,00 zł, pełne odliczenie. Nota −200,00 zł: K_43 noty = −46,00 (23 % z 200,00).
+    Zmiana prawa pierwotnej na „brak” zabrałaby K_43 pierwotnej, a nota zostałaby z K_43 = −46,00. Koszt KPiR byłby
+    1000 + 230 − 200 = 1030,00 zamiast 984,00 zł. Program odmawia przed zapisem, bo nie przelicza kwot not."""
+    oznacz_profil_vat(conn, status_vat="czynny")
+    pierwotna = _dodaj(cfg, conn, ("2026-09-08", "DA-1000-O", _DOSTAWCA_A, "PLN", "1000.00", None, None, "1000.00", "230.00"))
+    _korekta_importu(cfg, conn, pierwotna.faktura_zakupu_id, data_przyczyny=date(2026, 9, 8))
+    zakup_przed = conn.execute("SELECT k_42, k_43, prawo_do_odliczenia FROM rejestr_vat_zakup ORDER BY id").fetchall()
+
+    with pytest.raises(NieprawidloweDaneError):
+        zakupy_zagraniczne.ustaw_odliczenie(
+            cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=pierwotna.faktura_zakupu_id,
+            odliczenie="brak", rodzaj_zmiany="poprawa_bledu",
+        )
+
+    assert conn.execute("SELECT k_42, k_43, prawo_do_odliczenia FROM rejestr_vat_zakup ORDER BY id").fetchall() == zakup_przed
