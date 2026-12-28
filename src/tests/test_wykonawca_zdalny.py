@@ -1346,9 +1346,9 @@ def test_rownolegle_zadanie_z_tym_samym_command_id_nie_wykonuje_adaptera_drugi_r
     bariera = threading.Barrier(2, timeout=10)
     prawdziwe_zarezerwuj = wykonawca_zdalny._zarezerwuj
 
-    def czekaj_i_zarezerwuj(conn, kontekst, nazwa):  # noqa: ANN001
+    def czekaj_i_zarezerwuj(conn, kontekst, nazwa, *reszta):  # noqa: ANN001
         bariera.wait()
-        prawdziwe_zarezerwuj(conn, kontekst, nazwa)
+        prawdziwe_zarezerwuj(conn, kontekst, nazwa, *reszta)
 
     def adapter(cfg, conn, *, kontekst):  # noqa: ANN001
         wywolania.append(1)
@@ -1601,3 +1601,40 @@ def test_odmowa_adaptera_daje_w_historii_wpis_nieudany(repo: Path, monkeypatch: 
         (wykonawca_zdalny.OPERACJA_ZAKONCZENIA, False),
     }
     assert [w.operacja for w in nieudane] == [wykonawca_zdalny.OPERACJA_ZAKONCZENIA]
+
+
+def test_kopia_zmieniona_po_odczycie_odmawia_przed_adapterem_i_bez_rezerwacji(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Drugi proces dopisuje rachunek między otwarciem bazy przez wykonawcę a rezerwacją. Świeżość kopii liczy się
+    przy rezerwacji, w transakcji z blokadą pisarza, więc zapis odmawia przed adapterem: adapter nie wywołany, brak
+    wpisu rezerwacji, odmowa „kopia nieaktualna”. Ręcznie: przed zapisem dziennik ma W wierszy, po odmowie też W."""
+    from eliczydlo.klienci import sesja
+
+    znacznik = _znacznik(repo)
+    wywolania = _podstaw_adapter(monkeypatch, "sprawdz_integralnosc_bazy")
+    prawdziwe_otworz = sesja.otworz_baze
+    command_id = str(uuid.uuid4())
+    wierszy = _dziennik_wierszy(repo)
+
+    def otworz_i_dopisz_z_drugiego_polaczenia(*args: Any, **kwargs: Any) -> sqlite3.Connection:
+        polaczenie = prawdziwe_otworz(*args, **kwargs)
+        obcy = sqlite3.connect(repo / "dane" / "k.db")
+        try:
+            obcy.execute(
+                "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nazwa, iban, nazwa_banku, zrodlo, aktywny, "
+                "domyslny) VALUES ('wlasny', 'Obca firma', ?, 'Bank testowy', 'recznie', 1, 0)",
+                (IBAN_TESTOWY,),
+            )
+            obcy.commit()
+        finally:
+            obcy.close()
+        return polaczenie
+
+    monkeypatch.setattr(sesja, "otworz_baze", otworz_i_dopisz_z_drugiego_polaczenia)
+    _, naglowek = _wykonaj(repo, "sprawdz_integralnosc_bazy", command_id=command_id, wersja_kopii=znacznik)
+
+    _odmowa(naglowek, KOD_KOPIA_NIEAKTUALNA)
+    assert wywolania == []
+    assert _dziennik_command(repo, command_id) == 0
+    assert _dziennik_wierszy(repo) == wierszy
