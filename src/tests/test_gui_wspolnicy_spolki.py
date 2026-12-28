@@ -22,6 +22,7 @@ from pathlib import Path
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.gui.okno_glowne import OknoGlowne
+from eliczydlo.gui import dialogi_wspolnik as panel_modul
 from eliczydlo.gui.screens import wspolnicy_spolki as wspolnicy_modul
 from eliczydlo.gui.screens.wspolnicy_spolki import _POL_DODAJ, _POL_WSPOLNICY, EkranWspolnicySpolki
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
@@ -475,6 +476,39 @@ def test_zniknieciu_wybranego_wspolnika_czysci_skladki_i_do(qtbot, podmioty, pom
         assert ekran._skladki_spoleczne.text() == ""
         assert ekran._skladki_zdrowotna.text() == ""
         assert ekran._do.text() == ""
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_panel_wspolnika_zmiana_miesiaca_czysci_komunikat_i_odrzuca_spozniona_skladke(
+    qtbot, podmioty, pomost_zadan
+):
+    """Składka policzona za sierpień nie zostaje w komunikacie po przejściu na wrzesień, a spóźniona odpowiedź
+    składki za sierpień nie wpisuje się pod nowy miesiąc (jak w dialogach DRA)."""
+    from eliczydlo.gui.dialogi_wspolnik import PanelWspolnika
+
+    _jdg, cywilna = podmioty
+    cfg = core_config.wczytaj(sciezka_config=cywilna.plik_config)
+    watek = WatekBazy(cfg, cfg.sciezka("baza_danych"))
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    try:
+        panel = PanelWspolnika(cfg, watek, okres="2026-08")
+        qtbot.addWidget(panel)
+
+        panel._komunikat.setText("Składka zdrowotna za sierpień: 432,54 zł")
+        panel._zlecony_okres_skladki = "2026-08"
+
+        panel.ustaw_okres("2026-09")
+
+        assert panel._komunikat.text() == ""
+        assert panel._pole_miesiac.text() == "2026-09"
+
+        # Spóźniona odpowiedź składki za sierpień, już po przejściu na wrzesień: nie wpisuje się.
+        panel._wynik_gotowy(panel_modul._POL_SKLADKA, "Składka za sierpień: 999,99 zł")
+        assert panel._komunikat.text() == ""
     finally:
         watek.zatrzymaj()
         watek.wait()
