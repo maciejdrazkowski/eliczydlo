@@ -15768,10 +15768,15 @@ def _polecenie_diagnostyka_stan(args: argparse.Namespace) -> int:
         conn.close()
     for pozycja in stan.pozycje:
         print(f"[{pozycja.status:5}] {pozycja.obszar}: {pozycja.szczegoly}")
-    print(f"Zdarzenia z ostatniej doby: {stan.zdarzenia_24h}")
-    if stan.nieudane_operacje:
+    if stan.zdarzenia_blad:
+        print(f"Zdarzenia z ostatniej doby: nie udało się sprawdzić ({stan.zdarzenia_blad}).")
+    else:
+        print(f"Zdarzenia z ostatniej doby: {stan.zdarzenia_24h}")
+    if stan.nieudane_operacje_blad:
+        print(f"Nieudane operacje: nie udało się sprawdzić ({stan.nieudane_operacje_blad}).")
+    elif stan.nieudane_operacje:
         print("Nieudane operacje: " + ", ".join(stan.nieudane_operacje))
-    return 0
+    return 1 if stan.zdarzenia_blad or stan.nieudane_operacje_blad else 0
 
 
 def _polecenie_kpir_eksportuj_ksiega(args: argparse.Namespace) -> int:
