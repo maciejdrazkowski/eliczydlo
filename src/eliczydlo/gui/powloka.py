@@ -1889,6 +1889,14 @@ _STAN_PIGULKI_KOPII = {
 
 
 
+#: Napis awatara, gdy z podanej nazwy nie da się wyjąć ANI JEDNEJ litery.
+#: Znak zapytania jest świadomy: awatar ma wtedy powiedzieć „nie wiem,
+#: czyj to program", a nie pokazać wymyśloną literę. To ta sama reguła, co
+#: „NIE WIADOMO" w `WYGLAD_KROKU` — brak danej nie ma prawa wyglądać jak
+#: dana.
+INICJALY_NIEZNANE = "?"
+
+
 def inicjaly(nazwa: str, maks: int = 2) -> str:
     """Pierwsze litery pierwszych `maks` członów nazwy, wielkimi literami.
 
