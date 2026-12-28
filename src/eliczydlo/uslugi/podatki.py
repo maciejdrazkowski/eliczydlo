@@ -3380,8 +3380,9 @@ def ustaw_tytul_skladek_wspolnika(
         okres = podatki_wspolnik.okres_do_zgloszenia(conn)
         # DRA idzie przed pytaniem o korektę: złożona DRA odmawia bez względu na potwierdzenie.
         podatki_wspolnik.sprawdz_dra_przed_zmiana_tytulu_od_poczatku(conn, okres)
-        rozliczone = podatki_ubezpieczenie.miesiace_rozliczone_wspolnika(
-            conn, od=okres.obowiazuje_od, do=okres.obowiazuje_do
+        # Korekta DRA dotyczy tylko rozliczonych miesięcy, w których tytuł się zmienia: reszta liczy się tak samo.
+        rozliczone = _rozliczone_z_inna_zmiana_tytulu(
+            conn, okres, tytul_skladek=tytul_skladek, dzis=dzis or date.today()
         )
         if rozliczone and not potwierdzam_korekte_dra:
             raise _odmowa_bez_korekty_tytulu(rozliczone)
@@ -3396,13 +3397,52 @@ def ustaw_tytul_skladek_wspolnika(
             encja_id=id_okresu,
             dane_po={"tytul_skladek": tytul_skladek, "od_miesiaca": od_miesiaca.isoformat()},
         )
-    tekst = (
+    if od_poczatku:
+        # Przy zmianie od początku wszystkie miesiące okresu dostają nowy tytuł, więc zdanie nie mówi o poprzednich.
+        tekst = f"Zapisano tytuł składek w okresie wspólnika nr {id_okresu} od początku okresu ({od_miesiaca.strftime('%Y-%m')})."
+        uwagi = _oznacz_niezlozone_dra(cfg, conn, rozliczone_do_korekty=rozliczone)
+        return _komunikat_korekty(" ".join((tekst, *uwagi)), rozliczone)
+    return (
         f"Zapisano tytuł składek w okresie wspólnika nr {id_okresu} od {od_miesiaca.strftime('%Y-%m')}, "
         "wcześniejsze miesiące zostają przy poprzednim."
     )
-    if od_poczatku and rozliczone:
-        return _komunikat_korekty(tekst, rozliczone)
-    return tekst
+
+
+def _oznacz_niezlozone_dra(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rozliczone_do_korekty: tuple[str, ...]
+) -> tuple[str, ...]:
+    """Pliki DRA przygotowane, ale niezłożone, za miesiące zmienione przez tytuł od początku okresu, dostają nazwę
+    `.nieaktualny`. Złożonej DRA ta funkcja nie rusza: za nią odmawia już `sprawdz_dra_przed_zmiana_tytulu_od_poczatku`.
+    Zwraca zdania o ewentualnych błędach zmiany nazwy."""
+    from eliczydlo.uslugi import zus as uslugi_zus
+
+    uwagi: list[str] = []
+    for miesiac in rozliczone_do_korekty:
+        if zlozenia_model.czy_zlozono(
+            conn, kanal=uslugi_zus.KANAL_ZLOZENIA, rodzaj=uslugi_zus.RODZAJ_ZLOZENIA, okres=miesiac
+        ):
+            continue
+        for sciezka in uslugi_zus.pliki_dra_za_okres(cfg, miesiac):
+            if sciezka.is_file():
+                uwagi.extend(uslugi_zus.oznacz_plik_dra_nieaktualny(sciezka))
+    return tuple(uwagi)
+
+
+def _rozliczone_z_inna_zmiana_tytulu(
+    conn: sqlite3.Connection, okres: podatki_wspolnik.OkresWspolnika, *, tytul_skladek: str, dzis: date
+) -> tuple[str, ...]:
+    """Rozliczone miesiące okresu, dla których nowy tytuł różni się od tytułu obowiązującego przed zmianą.
+    Tytuł od początku okresu przelicza tylko te miesiące; miesiąc z tym samym tytułem zostaje bez zmiany."""
+    rozliczone = podatki_ubezpieczenie.miesiace_rozliczone_wspolnika(
+        conn, od=okres.obowiazuje_od, do=okres.obowiazuje_do
+    )
+    zmienione: list[str] = []
+    for miesiac in rozliczone:
+        rok, mies = int(miesiac[:4]), int(miesiac[5:7])
+        przed = podatki_wspolnik.tytul_skladek_na_miesiac(conn, okres.id, date(rok, mies, 1))
+        if przed != tytul_skladek:
+            zmienione.append(miesiac)
+    return tuple(zmienione)
 
 
 def _odmowa_bez_korekty_tytulu(miesiace: tuple[str, ...]) -> NieprawidloweDaneError:
