@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import json
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -125,6 +126,27 @@ class WynikWezwania:
     kurs_tabela: str | None
     kurs_dzien: date | None
     termin_zaplaty: date
+
+
+@dataclass(frozen=True)
+class OstatnieWezwanie:
+    """Ostatnie wystawione wezwanie faktury: dzień z wpisu dziennika i ścieżka do zapisanego PDF-u."""
+
+    data: date
+    sciezka: str
+
+
+def ostatnie_wezwanie(conn: sqlite3.Connection, faktura_id: int) -> OstatnieWezwanie | None:
+    """Najnowszy wpis `wezwanie_wystawiono` dla faktury (encja `wezwanie`). `None`, gdy wezwania nie wystawiono."""
+    wiersz = conn.execute(
+        "SELECT ts, dane_po FROM dziennik_zdarzen "
+        "WHERE operacja = 'wezwanie_wystawiono' AND encja = 'wezwanie' AND encja_id = ? "
+        "ORDER BY id DESC LIMIT 1",
+        (faktura_id,),
+    ).fetchone()
+    if wiersz is None:
+        return None
+    return OstatnieWezwanie(data=date.fromisoformat(wiersz[0][:10]), sciezka=json.loads(wiersz[1])["sciezka"])
 
 
 def _faktura_row(conn: sqlite3.Connection, faktura_id: int) -> sqlite3.Row:

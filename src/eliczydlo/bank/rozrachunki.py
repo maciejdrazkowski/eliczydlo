@@ -43,6 +43,7 @@ def _dec(wartosc: object) -> Decimal:
 
 @dataclass(frozen=True)
 class FakturaNieoplacona:
+    faktura_id: int
     numer: str
     nabywca_nazwa: str
     brutto: Decimal
@@ -400,6 +401,7 @@ def zbuduj_raport(
             powod_bez_terminu = "faktura nie ma elementu TerminPlatnosci w XML"
         nieoplacone.append(
             FakturaNieoplacona(
+                faktura_id=int(f["id"]),
                 numer=f["numer"],
                 nabywca_nazwa=f["nabywca_nazwa"] or "",
                 brutto=_dec(f["brutto"]),

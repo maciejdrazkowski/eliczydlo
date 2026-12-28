@@ -24,6 +24,7 @@ sieci, dokładnie jak bramki KSeF i e-Deklaracji na `httpx.MockTransport`.
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import re
 import smtplib
@@ -524,6 +525,26 @@ def _wyslij_smtp(
         raise
     _zamknij(polaczenie)
     return odrzucone
+
+
+def poprzedni_odbiorcy(conn: sqlite3.Connection, nabywca_nip: str) -> tuple[str, ...]:
+    """Odbiorcy z najnowszej udanej wysyłki faktury tego nabywcy (wpis `faktura_email_wyslana`). Wpisy `.proba`
+    i `.nieudana` się nie liczą. Pusty NIP daje pustą krotkę: bez nabywcy nie ma czego podpowiadać."""
+    if not nabywca_nip:
+        return ()
+    wiersz = conn.execute(
+        """
+        SELECT d.dane_po FROM dziennik_zdarzen AS d
+        JOIN faktura_sprzedazy AS f ON f.id = d.encja_id
+        WHERE d.operacja = 'faktura_email_wyslana' AND d.encja = 'faktura_sprzedazy'
+          AND f.nabywca_nip = ?
+        ORDER BY d.id DESC LIMIT 1
+        """,
+        (nabywca_nip,),
+    ).fetchone()
+    if wiersz is None:
+        return ()
+    return tuple(json.loads(wiersz[0])["odbiorcy"])
 
 
 def _zapisz_nieudana(
