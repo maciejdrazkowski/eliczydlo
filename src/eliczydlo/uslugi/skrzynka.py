@@ -330,9 +330,13 @@ POWOD_KOREKTA_NIESPRAWDZONA = (
 
 
 #: Dopisek do karty odpowiedzi, gdy doręczenie jest zastępcze: termin liczy się od tej daty, więc prosi o odbiór.
-_DOPISEK_DORECZENIE_ZASTEPCZE = (
-    " Przyjęto doręczenie zastępcze: po wcześniejszym odbiorze termin mija wcześniej, więc wpisz datę odbioru."
-)
+def _dopisek_doreczenie_zastepcze(pismo_id: int) -> str:
+    """Dopisek do karty odpowiedzi, gdy doręczenie jest zastępcze: termin liczy się od tej daty, więc prosi o odbiór
+    i podaje polecenie z numerem pisma."""
+    return (
+        " Przyjęto doręczenie zastępcze: po wcześniejszym odbiorze termin mija wcześniej, więc wpisz datę odbioru "
+        f"(`python -m eliczydlo ordynacja pismo odbior --id {pismo_id} --data RRRR-MM-DD`)."
+    )
 
 
 def _termin_tekst(termin: date, dzisiaj: date) -> str:
@@ -7323,7 +7327,7 @@ def _pozycje_korespondencji(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj
         if any(o.zachowany is True for o in odpowiedzi):
             continue
         niezachowana = any(o.zachowany is False for o in odpowiedzi)
-        dopisek = _DOPISEK_DORECZENIE_ZASTEPCZE if w.doreczenie_zastepcze else ""
+        dopisek = _dopisek_doreczenie_zastepcze(w.id) if w.doreczenie_zastepcze else ""
         if niezachowana:
             pozycje.append(
                 PozycjaSkrzynki(
