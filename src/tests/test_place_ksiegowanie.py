@@ -1044,3 +1044,40 @@ def test_spolka_natura_nie_wchodzi_do_wn_404_i_dekret_sie_bilansuje(spolka):
     wn = sum(v for (_, s), v in obroty.items() if s == "Wn")
     ma = sum(v for (_, s), v in obroty.items() if s == "Ma")
     assert wn == ma
+
+
+def test_jdg_natura_pomniejsza_koszt_wpisu_listy_i_liczy_sie_raz(jdg):
+    """Pracownik na umowie o pracę: gotówka 6000,00 i natura 300,00, czyli brutto pozycji 6300,00.
+    Kol. 14 wpisu KPiR listy wynosi 6300,00, bo natura jest częścią wynagrodzenia. Koszt samej natury (rzeczy)
+    jest już w fakturach, czyli w innych wpisach, więc wiersz natury 300,00 pomniejsza koszt do dochodu tego wpisu:
+    kol. 16 6300,00 − natura 300,00 = 6000,00 (600000 gr), czyli tyle, ile wynosi gotówka. Przed poprawką wiersza
+    natury nie ma, koszt do dochodu wynosi 6300,00 i natura liczy się dwa razy."""
+    cfg, conn = jdg
+    umowa = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
+                   kod="011000", kup="podstawowe", pit2=True)
+    _stopa(cfg, conn)
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg, conn, kontekst=kontekst_testowy("lista"), miesiac_tekst=_MIESIAC,
+        data_wyplaty_tekst="2026-12-10", numer_tekst="11/2026",
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst_testowy("pozycja"), lista_id=lista_id, umowa_id=umowa,
+        brutto_tekst="6000,00", natura_tekst="300,00",
+    )
+    uslugi_place.zatwierdz_liste_plac(
+        cfg, conn, kontekst=kontekst_testowy("zatwierdzenie"), lista_id=lista_id, dzisiaj=date(2026, 12, 10),
+    )
+
+    _zaksieguj(cfg, conn, lista_id)
+
+    wpisy = _wpisy_kpir(conn)
+    assert len(wpisy) == 1
+    wpis_id = wpisy[0]["id"]
+    assert Decimal(wpisy[0]["kol14_wynagrodzenia"]) == Decimal("6300")
+    natura = conn.execute(
+        "SELECT kwota FROM wynagrodzenie_natura WHERE kpir_wpis_id = ?", (wpis_id,)
+    ).fetchone()
+    assert natura is not None, "wpis listy nie ma wiersza wynagrodzenia w naturze"
+    assert Decimal(natura[0]) == Decimal("300.00")
+    kol16 = conn.execute("SELECT kol16_razem_wydatki FROM kpir_wpis WHERE id = ?", (wpis_id,)).fetchone()[0]
+    assert Decimal(kol16) - Decimal(natura[0]) == Decimal("6000.00")
