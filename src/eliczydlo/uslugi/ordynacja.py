@@ -847,6 +847,18 @@ def uniewaznij_wpis(
                 f"Wpis nr {wpis_id} ({nazwa}) jest już unieważniony ({uniewazniono_s}).",
                 kod="ordynacja.juz_uniewazniono",
             )
+        if rejestr == "pismo":
+            odpowiedzi = conn.execute(
+                "SELECT id FROM pismo_organu WHERE odpowiedz_na = ? AND uniewazniono IS NULL ORDER BY id",
+                (wpis_id,),
+            ).fetchall()
+            if odpowiedzi:
+                numery = ", ".join(str(w[0]) for w in odpowiedzi)
+                raise NieprawidloweDaneError(
+                    f"Wezwanie nr {wpis_id} ma odpowiedź (pismo nr {numery}). Najpierw unieważnij odpowiedź, "
+                    "a potem wezwanie.",
+                    kod="ordynacja.wezwanie_ma_odpowiedz",
+                )
         data_u = _data(data_uniewaznienia, "Data unieważnienia")
         conn.execute(
             f"UPDATE {tabela} SET uniewazniono = ?, powod_uniewazniania = ? WHERE id = ?",

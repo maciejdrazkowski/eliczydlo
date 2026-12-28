@@ -218,3 +218,76 @@ def test_eksport_wyciagow_oddaje_csv_z_dysku(klient, konto, zegar, ustawienia, b
     plik = ustawienia.cfg.sciezka("eksport") / f"wyciagi-{ROK}.csv"
     assert odp.content == plik.read_bytes()
     assert "przelew za fakture eksport" in plik.read_text(encoding="utf-8")
+
+
+def _cfg_eksportu_roku(tmp_path):
+    from eliczydlo.core.config import Konfiguracja
+
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": "1122003017", "nazwa": "Testowa", "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2025, 1, 1)},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+            "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},
+        },
+    )
+
+
+def test_eksport_rejestru_sprzedazy_za_rok_pisze_tylko_ten_rok(tmp_path, monkeypatch):
+    """Rejestr sprzedaży za 2027 zapisuje tylko 2027. Lata 2025 i 2026 się nie przepisują, więc otwarty plik z innego
+    roku nie przerywa eksportu. Stub 2025 zachowuje się jak katalog pod nazwą pliku (`IsADirectoryError`).
+    Przed poprawką usługa przepisywała wszystkie lata: stub zostaje wołany trzy razy i eksport pada na 2025."""
+    from eliczydlo.rejestr_vat import eksport as rv_eksport
+    from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
+    from tests.conftest import kontekst_testowy
+
+    cfg = _cfg_eksportu_roku(tmp_path)
+    conn = db.polacz(tmp_path / "eksport.db")
+    wywolania: list[int] = []
+
+    def _sprzedaz(_conn, rok, sciezka):
+        wywolania.append(rok)
+        if rok == 2025:
+            raise IsADirectoryError(sciezka)
+        return sciezka
+
+    monkeypatch.setattr(uslugi_rejestr_vat, "_lata_sprzedazy", lambda _conn: [2025, 2026, 2027])
+    monkeypatch.setattr(rv_eksport, "eksportuj_sprzedaz", _sprzedaz)
+    try:
+        plik = polecenia.eksportuj_rejestr_vat(cfg, conn, kontekst=kontekst_testowy(), rodzaj="sprzedaz", rok=2027)
+    finally:
+        conn.close()
+
+    assert wywolania == [2027]
+    assert plik is not None and plik.name == "rejestr-vat-sprzedaz-2027.csv"
+
+
+def test_eksport_wyciagow_za_rok_pisze_tylko_ten_rok(tmp_path, monkeypatch):
+    """Wyciągi za 2027 zapisują tylko 2027. Stub 2025 pada jak przy otwartym pliku z innego roku.
+    Przed poprawką adapter regenerował trzy lata i wybierał jeden plik, więc eksport padał na 2025."""
+    from eliczydlo.bank import eksport as bank_eksport
+    from eliczydlo.uslugi import bank as uslugi_bank
+    from tests.conftest import kontekst_testowy
+
+    cfg = _cfg_eksportu_roku(tmp_path)
+    conn = db.polacz(tmp_path / "eksport.db")
+    wywolania: list[int] = []
+
+    def _wyciagi(_conn, rok, sciezka):
+        wywolania.append(rok)
+        if rok == 2025:
+            raise IsADirectoryError(sciezka)
+        return sciezka
+
+    monkeypatch.setattr(uslugi_bank, "_lata_w_wyciagach", lambda _conn: [2025, 2026, 2027])
+    monkeypatch.setattr(bank_eksport, "eksportuj_wyciagi", _wyciagi)
+    try:
+        plik = polecenia.eksportuj_wyciagi(cfg, conn, kontekst=kontekst_testowy(), rok=2027)
+    finally:
+        conn.close()
+
+    assert wywolania == [2027]
+    assert plik is not None and plik.name == "wyciagi-2027.csv"
