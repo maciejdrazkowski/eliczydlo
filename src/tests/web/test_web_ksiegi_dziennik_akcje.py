@@ -11,6 +11,7 @@ from datetime import date
 
 import pytest
 
+from eliczydlo.ksiegi import osoba as ksiegi_osoba
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import kontekst_testowy
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -119,6 +120,51 @@ def test_osoba_idzie_do_okresu_wybranego_na_stronie(
     assert odp.status_code == 200
     assert "Osoba odpowiedzialna za zapisy od 2026-01-01: Jan Próbny." in odp.text
     assert wiersze(ustawienia, "SELECT nazwa, od FROM osoba_odpowiedzialna_ksiag") == [("Jan Próbny", "2026-01-01")]
+
+
+@pokrywa_mutacje("ustal_osobe_odpowiedzialna")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_zmiana_osoby_w_srodku_roku_zapisuje_sie_z_wybrana_data(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Okres 2027. Ręcznie: Anna Testowa obowiązuje od 2027-01-01 (bez daty, od początku okresu), a Bogdan
+    Testowy od 2027-07-01 (z datą z formularza). Dekret z 2027-06-10 należy do Anny, dekret z 2027-08-10 do Bogdana.
+    Druga osoba w tym samym okresie nie jest odmową, bo ma inny dzień obowiązywania."""
+    zasiej_ksiegi(baza_ksiegowa, ustawienia.cfg.firma_nip)
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        baza_ksiegowa,
+        kontekst=kontekst_testowy(reason="okres 2027 na stronie", nip=ustawienia.cfg.firma_nip),
+        nazwa="2027",
+        data_od=date(2027, 1, 1),
+        data_do=date(2027, 12, 31),
+    )
+    baza_ksiegowa.execute("DELETE FROM osoba_odpowiedzialna_ksiag")
+    baza_ksiegowa.commit()
+
+    pierwsza = klient.post(
+        "/ksiegi/dziennik/osoba",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "nazwa": "Anna Testowa"},
+    )
+    assert pierwsza.status_code == 200, pierwsza.text
+    assert "Osoba odpowiedzialna za zapisy od 2027-01-01: Anna Testowa." in pierwsza.text
+
+    zmiana = klient.post(
+        "/ksiegi/dziennik/osoba",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": "token-operacji-0f1e2d3c4b5a6978",
+            "nazwa": "Bogdan Testowy",
+            "obowiazuje_od": "2027-07-01",
+        },
+    )
+    assert zmiana.status_code == 200, zmiana.text
+    assert "Osoba odpowiedzialna za zapisy od 2027-07-01: Bogdan Testowy." in zmiana.text
+    assert wiersze(ustawienia, "SELECT nazwa, od FROM osoba_odpowiedzialna_ksiag ORDER BY od") == [
+        ("Anna Testowa", "2027-01-01"),
+        ("Bogdan Testowy", "2027-07-01"),
+    ]
+    assert ksiegi_osoba.wymagaj_obowiazujacej(baza_ksiegowa, date(2027, 6, 10)) == "Anna Testowa"
+    assert ksiegi_osoba.wymagaj_obowiazujacej(baza_ksiegowa, date(2027, 8, 10)) == "Bogdan Testowy"
 
 
 @pokrywa_mutacje("wydruk_dziennika")
