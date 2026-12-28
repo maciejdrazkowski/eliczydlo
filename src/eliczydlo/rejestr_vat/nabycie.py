@@ -379,6 +379,7 @@ def _zapisz(
     potwierdzono_korekte_jpk: bool = False,
     zamyka_korekte: tuple[Decimal, Decimal] | None = None,
     data_zaplaty: date | None = None,
+    podstawa_proporcji: str | None = None,
 ) -> WynikNabycia:
     """Wiersz nabycia. Z `koryguje_id` to korekta: kwota dodatnia to wielkość zmniejszenia, wiersz niesie
     kwoty ujemne tej samej stawki, prawa i znacznika środka trwałego co nabycie pierwotne.
@@ -462,8 +463,8 @@ def _zapisz(
                     data_wystawienia, data_obowiazku, waluta, kwota_waluty, kurs, tabela_nbp,
                     netto_pln, stawka_vat, podatek_pln,
                     prawo_do_odliczenia, proporcja_odliczenia, vat_do_odliczenia_pln, srodek_trwaly,
-                    koryguje_id, udzial_pojazdu, data_zaplaty
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    koryguje_id, udzial_pojazdu, data_zaplaty, podstawa_proporcji
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     okres, rodzaj, kod_kraju_tin, nr_kontrahenta, nazwa, dowod_n,
@@ -476,6 +477,7 @@ def _zapisz(
                     koryguje_id,
                     str(udzial_pojazdu) if udzial_pojazdu is not None else None,
                     skuteczna_zaplata.isoformat() if skuteczna_zaplata is not None else None,
+                    podstawa_proporcji,
                 ),
             )
         except sqlite3.IntegrityError as blad:
@@ -549,6 +551,7 @@ def zapisz_wnt(
     udzial_pojazdu: Decimal | None = None,
     potwierdzono_korekte_jpk: bool = False,
     data_zaplaty: date | None = None,
+    podstawa_proporcji: str | None = None,
 ) -> WynikNabycia:
     """WNT: nabycie towaru od dostawcy z innego państwa UE (art. 9 ust. 1 i art. 10
     ustawy o VAT). Obowiązek podatkowy: z chwilą wystawienia faktury, najpóźniej
@@ -590,6 +593,7 @@ def zapisz_wnt(
         udzial_pojazdu=udzial_pojazdu,
         potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
         data_zaplaty=data_zaplaty,
+        podstawa_proporcji=podstawa_proporcji,
     )
 
 
@@ -607,6 +611,7 @@ def zapisz_import(
     udzial_pojazdu: Decimal | None = None,
     potwierdzono_korekte_jpk: bool = False,
     data_zaplaty: date | None = None,
+    podstawa_proporcji: str | None = None,
 ) -> WynikNabycia:
     """Import towarów rozliczany w deklaracji (art. 33a ust. 1 ustawy o VAT).
 
@@ -634,6 +639,7 @@ def zapisz_import(
         udzial_pojazdu=udzial_pojazdu,
         potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
         data_zaplaty=data_zaplaty,
+        podstawa_proporcji=podstawa_proporcji,
     )
 
 
@@ -674,6 +680,7 @@ def ustaw_odliczenie(
     srodek_trwaly: bool | None = None,
     udzial_pojazdu: Decimal | None = None,
     data_zaplaty: date | None = None,
+    podstawa_proporcji: str | None = None,
 ) -> tuple[str, ...]:
     """Wpisuje prawo do odliczenia nabyciu zapisanemu bez niego (wiersz sprzed wyboru przy zapisie)
     albo je zmienia. Podatek należny (K_24, K_26) i netto zostają bez zmian. `srodek_trwaly` None zostawia
@@ -736,13 +743,14 @@ def ustaw_odliczenie(
             conn.execute(
                 "UPDATE rejestr_vat_nabycie_towarow "
                 "SET prawo_do_odliczenia = ?, proporcja_odliczenia = ?, vat_do_odliczenia_pln = ?, srodek_trwaly = ?, "
-                "udzial_pojazdu = ? WHERE id = ?",
+                "udzial_pojazdu = ?, podstawa_proporcji = ? WHERE id = ?",
                 (
                     prawo_do_odliczenia,
                     nowa_proporcja,
                     nowy_vat,
                     _bool_na_kolumne(nowy_srodek_wiersza),
                     nowy_udzial,
+                    podstawa_proporcji,
                     w[0],
                 ),
             )
@@ -1349,6 +1357,7 @@ def zapisz_korekte(
             koryguje_id=nabycie_id,
             srodek_trwaly=None if pierwotne["srodek_trwaly"] is None else bool(pierwotne["srodek_trwaly"]),
             udzial_pojazdu=pierwotne["udzial_pojazdu"],
+            podstawa_proporcji=pierwotne["podstawa_proporcji"],
             potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
             zamyka_korekte=zamyka_korekte,
         )

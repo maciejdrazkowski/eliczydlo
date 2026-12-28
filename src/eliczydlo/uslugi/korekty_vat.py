@@ -3306,20 +3306,23 @@ def korekty_roczne(conn: sqlite3.Connection, rok: int) -> KorektyRoczne:
         "FROM rejestr_vat_zakup r LEFT JOIN rejestr_vat_pojazd p ON p.faktura_zakupu_id = r.faktura_zakupu_id "
         "WHERE r.okres >= ? AND r.okres <= ? AND r.srodek_trwaly = 0 AND r.anulowany_powod IS NULL "
         "AND (p.faktura_zakupu_id IS NOT NULL OR (r.prawo_do_odliczenia = 'czesciowe' "
-        "AND (r.udzial_pojazdu IS NOT NULL OR r.podstawa_czesciowego IN ('art90', 'szacunek_ust8')))) "
+        "AND (r.udzial_pojazdu IS NOT NULL OR r.podstawa_czesciowego IN ('art90', 'szacunek_ust8'))) "
+        "OR (r.prawo_do_odliczenia IN ('pelne', 'brak') AND r.podstawa_czesciowego IN ('art90', 'szacunek_ust8'))) "
         "ORDER BY r.faktura_zakupu_id",
         (f"{rok:04d}-01", f"{rok:04d}-12"),
     ).fetchall()
     wiersze_nabycia = conn.execute(
-        "SELECT id, dowod, podatek_pln, proporcja_odliczenia, udzial_pojazdu FROM rejestr_vat_nabycie_towarow "
-        "WHERE okres >= ? AND okres <= ? AND prawo_do_odliczenia = 'czesciowe' "
-        "AND COALESCE(srodek_trwaly, 0) = 0 AND proporcja_odliczenia IS NOT NULL AND wycofane_dnia IS NULL ORDER BY id",
+        "SELECT id, dowod, podatek_pln, prawo_do_odliczenia, proporcja_odliczenia, udzial_pojazdu "
+        "FROM rejestr_vat_nabycie_towarow "
+        "WHERE okres >= ? AND okres <= ? AND (prawo_do_odliczenia = 'czesciowe' AND proporcja_odliczenia IS NOT NULL "
+        "OR prawo_do_odliczenia IN ('pelne', 'brak') AND podstawa_proporcji IS NOT NULL) "
+        "AND COALESCE(srodek_trwaly, 0) = 0 AND wycofane_dnia IS NULL ORDER BY id",
         (f"{rok:04d}-01", f"{rok:04d}-12"),
     ).fetchall()
     if not wiersze_zakupu and not wiersze_nabycia:
         return KorektyRoczne({}, {}, ())
     znane = any(w[4] is not None or w[3] != UDZIAL_NIEZNANY for w in wiersze_zakupu) or any(
-        w[4] != UDZIAL_NIEZNANY for w in wiersze_nabycia
+        w[5] != UDZIAL_NIEZNANY for w in wiersze_nabycia
     )
     # Proporcja roku potrzebna tylko wierszom o znanym udziale. Same wiersze „nieznany” nie wymagają obrotu.
     proporcja_roku_zakonczonego = _proporcja_roku_zakonczonego(conn, rok) if znane else _ZERO
@@ -3345,13 +3348,13 @@ def korekty_roczne(conn: sqlite3.Connection, rok: int) -> KorektyRoczne:
         roznica = _roznica_roczna(vat, _udzial_prawa(prawo, proporcja_wstepna), udzial, proporcja_roku_zakonczonego)
         if roznica != _ZERO:
             zakup[int(faktura_id)] = roznica
-    for nabycie_id, dowod, podatek, proporcja_wstepna, udzial_wiersza in wiersze_nabycia:
+    for nabycie_id, dowod, podatek, prawo, proporcja_wstepna, udzial_wiersza in wiersze_nabycia:
         vat = _dec(podatek)
         udzial = _udzial_wiersza(None, udzial_wiersza)
         if isinstance(udzial, str):
             nieznane.append(NieznanyUdzial("nabycie", int(nabycie_id), str(dowod), vat))
             continue
-        roznica = _roznica_roczna(vat, _dec(proporcja_wstepna), udzial, proporcja_roku_zakonczonego)
+        roznica = _roznica_roczna(vat, _udzial_prawa(prawo, proporcja_wstepna), udzial, proporcja_roku_zakonczonego)
         if roznica != _ZERO:
             nabycie[int(nabycie_id)] = roznica
     return KorektyRoczne(zakup, nabycie, tuple(nieznane))

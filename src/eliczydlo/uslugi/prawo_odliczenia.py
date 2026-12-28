@@ -58,7 +58,8 @@ def prawo_do_odliczenia(
     `pojazd-50` to udział z rejestru stawek (dziś połowa VAT, art. 86a ust. 1) razy proporcja art. 90 roku
     odliczenia, tak samo jak wpis pojazdu (`korekty_vat.odliczenie_pojazdu`), ze źródłem `pojazd_86a`.
     `proporcja-art90` to współczynnik z obrotu roku poprzedniego (`korekty_vat.proporcja_roku_albo_szacunek`,
-    źródło `art90`). Źródło jest tylko przy `czesciowe`; przy `pelne` i `brak` jest `None`.
+    źródło `art90`). Źródło jest przy `czesciowe` i przy `proporcja-art90`, które wyszło 100 % albo 0 %; przy jawnym
+    `pelne` i `brak` jest `None`, bo proporcji nie ma.
 
     Gdy program proporcji nie zna, oba wybory przyjmują proporcję wyliczoną szacunkowo, którą podaje człowiek
     w `proporcja_szacunkowa` (art. 90 ust. 8; przy `proporcja-art90` źródło `szacunek_ust8`), a bez niej
@@ -89,9 +90,9 @@ def prawo_do_odliczenia(
             conn, rok, proporcja_szacunkowa, "rejestr_vat.nabycie_proporcja"
         )
         if proporcja_art90 == 1:
-            return Wybor("pelne", None, None, None)
+            return Wybor("pelne", None, zrodlo, None)
         if proporcja_art90 == 0:
-            return Wybor("brak", None, None, None)
+            return Wybor("brak", None, zrodlo, None)
         return Wybor("czesciowe", proporcja_art90, zrodlo, None)
     raise NieprawidloweDaneError(
         f"Wybierz prawo do odliczenia VAT: {', '.join(ODLICZENIA)}. Brak wyboru to odmowa zapisu.",

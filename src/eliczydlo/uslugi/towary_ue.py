@@ -21,7 +21,7 @@ from eliczydlo.podatki.momenty import obowiazek_wdt
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
-from eliczydlo.uslugi.prawo_odliczenia import data_zaplaty_nie_z_przyszlosci, prawo_do_odliczenia
+from eliczydlo.uslugi.prawo_odliczenia import Wybor, data_zaplaty_nie_z_przyszlosci, prawo_do_odliczenia
 from eliczydlo.uslugi.wejscie import operacja
 
 def _data(nazwa: str, tekst: str) -> date:
@@ -68,6 +68,12 @@ def _opcjonalna_data(nazwa: str, tekst: str | None) -> date | None:
 def _data_zaplaty(tekst: str | None) -> date | None:
     """Data zapłaty nabycia; pusta to brak. Data z przyszłości odmawia wspólną funkcją z `uslugi.prawo_odliczenia`."""
     return data_zaplaty_nie_z_przyszlosci(_opcjonalna_data("Data zapłaty", tekst))
+
+
+def _podstawa_proporcji(wybor: Wybor) -> str | None:
+    """Źródło proporcji 100 % albo 0 % (art. 90) zapisuje się przy prawie `pelne` albo `brak`, bo korekta roczna
+    czyta je stamtąd. Przy częściowym prawie proporcja i jej źródło nie idą do nabycia."""
+    return wybor.podstawa if wybor.prawo in ("pelne", "brak") else None
 
 
 def _przyczyna_od_wystawienia(tekst: str | None) -> bool | None:
@@ -128,6 +134,7 @@ def zapisz_wnt(
         )
         return rv_nabycie.zapisz_wnt(
             conn,
+            podstawa_proporcji=_podstawa_proporcji(wybor),
             dowod=dowod,
             nazwa_dostawcy=nazwa_dostawcy,
             kraj_dostawcy=kraj_dostawcy,
@@ -175,6 +182,7 @@ def zapisz_import(
         )
         return rv_nabycie.zapisz_import(
             conn,
+            podstawa_proporcji=_podstawa_proporcji(wybor),
             dowod=dowod,
             nazwa_dostawcy=nazwa_dostawcy,
             data_dopuszczenia=dopuszczenie,
@@ -216,6 +224,7 @@ def ustaw_odliczenie(
         okresy = rv_nabycie.ustaw_odliczenie(
             conn,
             nabycie_id=nabycie_id,
+            podstawa_proporcji=_podstawa_proporcji(wybor),
             prawo_do_odliczenia=wybor.prawo,
             proporcja=wybor.proporcja,
             udzial_pojazdu=wybor.udzial,

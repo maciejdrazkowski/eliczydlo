@@ -1136,7 +1136,11 @@ def _wiersz_zgodny(
         and proporcja_w_wierszu == proporcja
         and bool(wiersz["srodek_trwaly"]) == srodek_trwaly
         and all(_kwota_z_wiersza(wiersz[kolumna]) == kwota for kolumna, kwota in oczekiwane_k.items())
-        and wiersz["podstawa_czesciowego"] == podstawa_czesciowego
+        and (
+            wiersz["podstawa_czesciowego"] == podstawa_czesciowego
+            # Przy pełnym albo braku prawa źródła proporcji może nie być w wierszu sprzed tej zmiany, a wtedy wiersz nie jest sprzeczny.
+            or (prawo_do_odliczenia in ("pelne", "brak") and wiersz["podstawa_czesciowego"] is None)
+        )
         and bool(wiersz["kasowa"]) == kasowa
         and (wiersz["dokument_zakupu"] == "MK") == dostawca_kasowy
     )
@@ -1650,9 +1654,14 @@ OPISY_PODSTAW_CZESCIOWEGO: dict[str, str] = {
 }
 
 
+#: Źródła proporcji, które mogą stać przy prawie `pelne` albo `brak`: proporcja 100 % albo 0 % z art. 90.
+_PODSTAWY_PELNEGO_I_BRAKU = ("art90", "szacunek_ust8")
+
+
 def waliduj_podstawe(prawo_do_odliczenia: str | None, podstawa: str | None) -> None:
-    """Źródło proporcji: przy `czesciowe` wymagane, przy każdym innym prawie zabronione. Program nie zgaduje
-    źródła, więc brak to odmowa z podaniem, co wybrać."""
+    """Źródło proporcji: przy `czesciowe` wymagane. Przy `pelne` i `brak` dopuszczalne jest tylko źródło z
+    proporcji 100 % albo 0 % (`art90`, `szacunek_ust8`), a brak źródła jest w porządku. Program nie zgaduje
+    źródła, więc brak przy `czesciowe` to odmowa z podaniem, co wybrać."""
     if prawo_do_odliczenia == "czesciowe":
         if podstawa is None:
             raise VatJpkError(
@@ -1667,10 +1676,12 @@ def waliduj_podstawe(prawo_do_odliczenia: str | None, podstawa: str | None) -> N
                 kod="rejestr_vat.podstawa_zla",
             )
         return
+    if prawo_do_odliczenia in ("pelne", "brak") and podstawa in (None, *_PODSTAWY_PELNEGO_I_BRAKU):
+        return
     if podstawa is not None:
         raise VatJpkError(
-            f"Źródło proporcji {podstawa!r} dotyczy wyłącznie częściowego prawa do odliczenia, a podano prawo "
-            f"{prawo_do_odliczenia!r}.",
+            f"Źródło proporcji {podstawa!r} nie pasuje do prawa {prawo_do_odliczenia!r}. Przy pełnym albo braku "
+            f"prawa dozwolone są {', '.join(_PODSTAWY_PELNEGO_I_BRAKU)}, a przy częściowym wszystkie źródła.",
             kod="rejestr_vat.podstawa_zla",
         )
 
