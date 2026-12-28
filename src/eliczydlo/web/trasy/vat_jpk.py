@@ -50,7 +50,7 @@ from eliczydlo.web.ekrany import (
 )
 from eliczydlo.web.formaty import kwota, opis_odmowy
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_wyniku_pliku
-from eliczydlo.web.akcje import rok_podatkowy_z_napisu, uruchom
+from eliczydlo.web.akcje import Wynik, rok_podatkowy_z_napisu, uruchom
 from eliczydlo.web.okres import okres_z_napisu
 from eliczydlo.web.okres_miesiaca import (
     nawigacja_okresu,
@@ -868,7 +868,7 @@ def korekty_dane_srodka_nabycia(
     """Rok oddania, miesiąc i rodzaj środka z WNT albo importu towarów do korekty z proporcji (art. 91 ust. 1-3). Ta sama
     usługa co CLI i okno."""
 
-    def wykonaj(kon: KontekstEkranu) -> str:
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
         zdanie_jpk = polecenia.zapisz_dane_srodka_nabycia_vat(
             kon.cfg,
             kon.conn,
@@ -878,7 +878,7 @@ def korekty_dane_srodka_nabycia(
             nieruchomosc_tekst=nieruchomosc,
             kontekst=kon.kontekst(f"strona: dane środka z nabycia, nabycie {nabycie}"),
         )
-        return f"Dane środka z nabycia zapisane. Korekta z proporcji wejdzie do K_44 w pierwszym okresie roku po roku, za który się liczy. {zdanie_jpk}".rstrip()
+        return Wynik(linie=(f"Dane środka z nabycia zapisane. Korekta z proporcji wejdzie do K_44 w pierwszym okresie roku po roku, za który się liczy. {zdanie_jpk}".rstrip(),), ostrzezenia=bool(zdanie_jpk))
 
     return uruchom(
         request,
@@ -905,7 +905,7 @@ def korekty_dane_srodka(
     """Rok oddania, miesiąc i rodzaj środka do korekty z proporcji (art. 91 ust. 1-3). Ta sama usługa co CLI."""
     faktura = _wskazanie_faktury(faktura_zakupu, "Numer faktury zakupu")
 
-    def wykonaj(kon: KontekstEkranu) -> str:
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
         zdanie_jpk = polecenia.zapisz_dane_srodka_vat(
             kon.cfg,
             kon.conn,
@@ -915,7 +915,7 @@ def korekty_dane_srodka(
             nieruchomosc_tekst=nieruchomosc,
             kontekst=kon.kontekst(f"strona: dane środka, faktura zakupu {faktura}"),
         )
-        return f"Dane środka zapisane. Korekta z proporcji wejdzie do K_44 w pierwszym okresie roku po roku, za który się liczy. {zdanie_jpk}".rstrip()
+        return Wynik(linie=(f"Dane środka zapisane. Korekta z proporcji wejdzie do K_44 w pierwszym okresie roku po roku, za który się liczy. {zdanie_jpk}".rstrip(),), ostrzezenia=bool(zdanie_jpk))
 
     return uruchom(
         request,
@@ -1070,14 +1070,17 @@ def korekty_ulga(
     """Ulga na złe długi (art. 89a) dla faktury sprzedaży. Ta sama usługa co CLI."""
     faktura = _wskazanie_faktury(faktura_sprzedazy, "Numer faktury sprzedaży")
 
-    def wykonaj(kon: KontekstEkranu) -> str:
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
         okres, zdanie_jpk = polecenia.zastosuj_ulge_zle_dlugi_vat(
             kon.cfg,
             kon.conn,
             faktura_sprzedazy_id=faktura,
             kontekst=kon.kontekst(f"strona: ulga na złe długi, faktura sprzedaży {faktura}"),
         )
-        return f"Ulga zastosowana. Korekta podatku należnego wejdzie do JPK za {okres}. {zdanie_jpk}".rstrip()
+        return Wynik(
+            linie=(f"Ulga zastosowana. Korekta podatku należnego wejdzie do JPK za {okres}. {zdanie_jpk}".rstrip(),),
+            ostrzezenia=bool(zdanie_jpk),
+        )
 
     return uruchom(
         request,
