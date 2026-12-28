@@ -4103,8 +4103,8 @@ _POWOD_SRODKA_NABYCIA = (
     "(art. 91 ust. 1 i 2) program nie liczy i nie zgaduje kwoty. Rozlicz ją ręcznie w K_44 za każdy rok okresu korekty."
 )
 _POWOD_SRODKA_NABYCIA_BEZ_DANYCH = (
-    "Środek trwały z WNT albo importu towarów z częściowym prawem bez danych środka: korekty z proporcji (art. 91 ust. 1 "
-    "i 2) program nie liczy i nie zgaduje kwoty. Rok oddania i rodzaj wpisz poleceniem `korekty-vat dane-srodka-nabycia`."
+    "Środek trwały z WNT albo importu towarów bez danych środka (prawo częściowe, a przy pełnym albo braku prawa podstawa "
+    "z art. 90 albo szacunku): korekty z proporcji (art. 91 ust. 1 i 2) program nie liczy i nie zgaduje kwoty. Rok oddania i rodzaj wpisz poleceniem `korekty-vat dane-srodka-nabycia`."
 )
 
 
@@ -4143,7 +4143,8 @@ def _zbycia_srodkow_w_okresie(conn: sqlite3.Connection, okres: str, wyjasnienia:
         "JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = s.faktura_zakupu_id AND r.anulowany_powod IS NULL "
         "WHERE s.data_zbycia IS NOT NULL "
         "AND (r.prawo_do_odliczenia = 'czesciowe' OR (r.prawo_do_odliczenia IN ('pelne', 'brak') "
-        "AND r.faktura_zakupu_id IN (SELECT faktura_zakupu_id FROM rejestr_vat_pojazd))) ORDER BY s.faktura_zakupu_id"
+        "AND (r.podstawa_czesciowego IN ('art90', 'szacunek_ust8') "
+        "OR r.faktura_zakupu_id IN (SELECT faktura_zakupu_id FROM rejestr_vat_pojazd)))) ORDER BY s.faktura_zakupu_id"
     ).fetchall()
     for faktura_id, data_przyjecia, data_zbycia in wiersze:
         faktura_id = int(faktura_id)
