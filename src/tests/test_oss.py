@@ -13,6 +13,7 @@ import pytest
 from eliczydlo.bledy import OssError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.core import dziennik
 from eliczydlo.core import zegar
 from eliczydlo.faktury.model import DaneFaktury, DaneKorekty, DaneZaliczki, KursNbp, Podmiot, PozycjaFaktury
 from eliczydlo.klienci import formularze_faktury, polecenia
@@ -426,11 +427,19 @@ def test_potwierdz_korekte_progu_zdejmuje_pozycje_a_numer_spoza_listy_odmawia(cf
                     data=date(2027, 3, 1), cena=Decimal("5000"))
     with pytest.raises(OssError):
         sprzedaz.sprawdz_sprzedaz(conn, dostawa)
+    # Lista przesuniętych powstaje przy wystawieniu z potwierdzeniem: ten sam wpis, jaki zapisuje wystawienie.
+    dziennik.zapisz(
+        conn, operacja="faktura_potwierdzenie_prog_oss", encja="faktura_sprzedazy", dane_po={"numery": ["FV/2027/1"]}
+    )
+    conn.commit()
     pozycje = [p for p in uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 4, 1)).pozycje
                if p.identyfikator.startswith("oss-korekta:")]
     assert [p.identyfikator for p in pozycje] == ["oss-korekta:FV/2027/1"]
 
     uslugi_oss.potwierdz_korekte_progu(conn, numer="FV/2027/1", kontekst=_kontekst())
+    pozycje = [p for p in uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 4, 1)).pozycje
+               if p.identyfikator.startswith("oss-korekta:")]
+    assert pozycje == []
     wpisy = conn.execute(
         "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'oss.korekta_potwierdzona'"
     ).fetchall()

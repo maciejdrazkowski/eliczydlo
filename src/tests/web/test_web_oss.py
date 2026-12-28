@@ -11,14 +11,13 @@ czerwony `test_zlozenie_bez_roku_odmawia_i_nic_nie_zapisuje`.
 
 from __future__ import annotations
 
-import json
 import re
 from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
 
-from eliczydlo.core import db
+from eliczydlo.core import db, dziennik
 from eliczydlo.rejestr_vat import model as rejestr_vat
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import zaloguj
@@ -90,10 +89,11 @@ def _rejestracja_w_bazie(baza_ksiegowa, data: str = "2026-12-01") -> None:
 
 def _przesuniecie_progu_w_bazie(baza_ksiegowa, numer: str) -> None:
     """Wpis `faktura_potwierdzenie_prog_oss` z numerami przesuniętych faktur w `dane_po`, jak zapisuje wystawienie."""
-    baza_ksiegowa.execute(
-        "INSERT INTO dziennik_zdarzen (operacja, encja, dane_po) VALUES ('faktura_potwierdzenie_prog_oss', "
-        "'faktura_sprzedazy', ?)",
-        (json.dumps({"numery": [numer]}),),
+    dziennik.zapisz(
+        baza_ksiegowa,
+        operacja="faktura_potwierdzenie_prog_oss",
+        encja="faktura_sprzedazy",
+        dane_po={"numery": [numer]},
     )
     baza_ksiegowa.commit()
 
