@@ -1732,11 +1732,20 @@ class ZakupZagranicznyDialog(QDialog):
 
     def accept(self) -> None:
         """Brak daty zapłaty i znacznika „niezapłacona” zatrzymuje się przed zamknięciem: okno zostaje z wpisanymi
-        danymi, a nie znika razem z formularzem (reguła 5, bez wartości domyślnej)."""
+        danymi, a nie znika razem z formularzem (reguła 5, bez wartości domyślnej). Tak samo dostawa towaru z art. 17
+        bez kolumny kosztu: usługa odmawia, ale dopiero po zamknięciu, więc okno pyta przed nim."""
         try:
             self.parametry()
         except NieprawidloweDaneError as blad:
             QMessageBox.warning(self, "Brak daty zapłaty", str(blad))
+            return
+        if self._towar_art17.isChecked() and self.kolumna_kosztu() is None:
+            QMessageBox.warning(
+                self,
+                "Brak kolumny kosztu",
+                "Dostawa towaru z art. 17 wymaga kolumny kosztu KPiR: wybierz ja w polu „Kolumna kosztu”. "
+                "Formularz zostaje z wpisanymi danymi.",
+            )
             return
         super().accept()
 

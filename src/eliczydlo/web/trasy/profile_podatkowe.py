@@ -24,6 +24,7 @@ from eliczydlo.uslugi.podatki import ProfilPodatkowy
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import Wynik, data_z_napisu, fragment_historii, uruchom, uzupelnij
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
+from eliczydlo.place.zasilki import WARUNEK_ART_22
 from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
 from eliczydlo.uslugi.maly_podatnik import zdanie_kursu
 from eliczydlo.uslugi.podatki import wylaczenia_art113_z_tekstu
@@ -181,7 +182,7 @@ def profile_podatkowe(request: Request) -> Response:
             "opcje_zawieszen": opcje_zawieszen,
             "kolumny_zawieszen": KOLUMNY_ZAWIESZEN,
             "token_zawieszenie": operacje.nowy_token(),
-            "warunek_art_22": uslugi_zawieszenie.WARUNEK_ART_22,
+            "warunek_art_22": WARUNEK_ART_22,
             "token_usun_zawieszenie": operacje.nowy_token(),
             "token_wznow_zawieszenie": operacje.nowy_token(),
             "token_kurs": operacje.nowy_token(),
