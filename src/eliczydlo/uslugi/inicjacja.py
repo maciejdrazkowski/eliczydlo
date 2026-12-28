@@ -628,6 +628,11 @@ def _jest_sladem_logu_okna(sciezka: Path) -> bool:
     return [p.name for p in sciezka.iterdir()] == ["logi"]
 
 
+#: Katalog roboczy zakładania, gdy cel już istnieje. Resztka po przerwanym zakładaniu leży w nim i nie blokuje
+#: ponowienia, bo to nazwa, którą sam program zakłada.
+_ZAKLADANIE_W_CELU = ".zakladanie"
+
+
 def _zapewnij_wolny_katalog(katalog: Path) -> None:
     """Katalog nowego podmiotu ma być pusty albo nie istnieć.
 
@@ -646,7 +651,9 @@ def _zapewnij_wolny_katalog(katalog: Path) -> None:
             f"{katalog} istnieje i nie jest katalogiem. Wskaż katalog, w "
             "którym ma zamieszkać nowy podmiot.", kod="inicjacja.katalog_zajety"
         )
-    zawartosc = sorted(p.name for p in katalog.iterdir() if not _jest_sladem_logu_okna(p))
+    zawartosc = sorted(
+        p.name for p in katalog.iterdir() if not _jest_sladem_logu_okna(p) and p.name != _ZAKLADANIE_W_CELU
+    )
     if zawartosc:
         raise InicjacjaError(
             f"Katalog {katalog} nie jest pusty (jest w nim m.in. "
@@ -900,7 +907,8 @@ def _zbuduj_w_zakladaniu(
     nazwa: str,
     forma_prawna: str,
 ) -> tuple[str, ...]:
-    """Config, zmigrowana baza i ślad w dzienniku powstają w katalogu roboczym obok docelowego.
+    """Config, zmigrowana baza i ślad w dzienniku powstają w katalogu roboczym: obok docelowego albo, gdy cel już
+    istnieje, w jego środku.
 
     Ścieżki w configu są względne do jego katalogu, więc po przeniesieniu nadal wskazują właściwe pliki.
     W dzienniku zapisuje się katalog docelowy, bo to tam podmiot będzie działał."""
@@ -944,9 +952,10 @@ def _zbuduj_w_zakladaniu(
 def _przenies_zakladanie(zakladanie: Path, katalog: Path) -> None:
     """Przenosi gotowy katalog podmiotu na miejsce docelowe.
 
-    Gdy katalog docelowy nie istnieje, idzie cały jednym `os.replace`. Gdy istnieje (zostały w nim
-    tylko logi okna), przenoszą się same pliki, a `config.toml` na końcu: przerwane w połowie zostawia
-    pliki bez configu, więc ponowienie nie trafia na odmowę o niepustym katalogu."""
+    Gdy katalog docelowy nie istnieje, idzie cały jednym `os.replace`. Gdy istnieje, przenoszą się same
+    pliki, a `config.toml` na końcu. Przenoszenie nie jest atomowe: przerwane w połowie zostawia część
+    plików w katalogu docelowym. Ponowienie wtedy odmówi (katalog nie jest pusty), chyba że zostały same
+    logi okna, więc resztki trzeba usunąć ręcznie."""
     if not katalog.exists():
         os.replace(zakladanie, katalog)
         return
@@ -991,8 +1000,9 @@ def zaloz_podmiot(
 
     Wszystkie odmowy padają PRZED pierwszym zapisem na dysk. Kolejność
     sprawdzeń jest częścią kontraktu: forma prawna, NIP, koperta, rejestr,
-    katalog, config nadrzędny — dopiero potem budowa. Podmiot powstaje w katalogu roboczym obok docelowego
-    i trafia na miejsce dopiero gotowy, więc przerwane zakładanie nie zostawia configu w katalogu docelowym. Forma stoi na
+    katalog, config nadrzędny — dopiero potem budowa. Podmiot powstaje w katalogu roboczym (obok docelowego, a gdy
+    cel istnieje, w jego środku) i trafia na miejsce dopiero gotowy, więc przerwane zakładanie nie zostawia
+    `config.toml` w katalogu docelowym. Forma stoi na
     początku, bo od niej zależy CAŁA reszta pliku: procedura, która
     odmówiłaby jej dopiero po zapisaniu configu, zostawiłaby na dysku
     podmiot bez rozpoznawalnej księgi."""
@@ -1076,7 +1086,12 @@ def zaloz_podmiot(
         sekrety_katalog=sekrety_katalog,
     )
     katalog.parent.mkdir(parents=True, exist_ok=True)
-    zakladanie = katalog.parent / f".{katalog.name}.zakladanie"
+    if katalog.exists():
+        # Cel istnieje (pusty katalog, dowiązanie, punkt montowania): budowa idzie w jego środku. Obok mogłaby
+        # wypaść na innym systemie plików, a wtedy przenoszenie plików zawiodłoby.
+        zakladanie = katalog / _ZAKLADANIE_W_CELU
+    else:
+        zakladanie = katalog.parent / f".{katalog.name}.zakladanie"
     if zakladanie.exists():
         shutil.rmtree(zakladanie)
     zakladanie.mkdir()
