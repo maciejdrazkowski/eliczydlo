@@ -77,9 +77,7 @@ def odsetki(
             kwota = Decimal(kwota_tekst.replace(",", "."))
         except InvalidOperation:
             return _nieznane(f"Kwota „{kwota_tekst}” nie jest liczbą.")
-        wynik = podatki_odsetki.odsetki_od_kwoty(
-            kwota, date.fromisoformat(termin_tekst), dzisiaj, mnoznik=mnoznik
-        )
+        wynik = podatki_odsetki.odsetki_od_kwoty(kwota, date.fromisoformat(termin_tekst), dzisiaj, mnoznik=mnoznik)
         return Wynik(wynik, None, None, "")
     if trafienie.kwota == Decimal("0"):
         return Wynik(Decimal("0"), None, None, "")
@@ -102,11 +100,12 @@ def suma(
     return Wynik(razem, None, None, "")
 
 
-def _poprzedni_okres(okres: str) -> str:
-    rok, miesiac = int(okres[:4]), int(okres[5:7]) - 1
-    if miesiac == 0:
-        rok, miesiac = rok - 1, 12
-    return f"{rok:04d}-{miesiac:02d}"
+def _indeks_okresu(okres: str, kwartalny: bool) -> int:
+    """Numer kolejny miesiąca (V7M) albo kwartału (V7K) w `RRRR-MM`: przylegające okresy różnią się o 1."""
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    if kwartalny:
+        return rok * 4 + (miesiac - 1) // 3
+    return rok * 12 + miesiac - 1
 
 
 def licznik_jpk(
@@ -116,20 +115,29 @@ def licznik_jpk(
     parametry: Mapping[str, str],
     wczesniej: Mapping[str, Wynik],
 ) -> Wynik:
-    """Liczba kolejnych okresów bez złożenia, liczona wstecz od okresu trafienia."""
+    """Liczba kolejnych okresów bez złożenia, w których leży trafienie. JPK_V7M liczy miesiące, a JPK_V7K kwartały.
+
+    Okres przylega do sąsiedniego, gdy jest następny miesiąc (albo kwartał) bez złożenia tego samego JPK. Wynik to
+    długość całego ciągu, a nie liczba okresów wstecz, więc wiersz z najstarszym okresem podaje cały ciąg."""
     if trafienie.okres is None:
         return _nieznane("Brak okresu, za który liczyć okresy bez złożenia.")
     obowiazek = trafienie.klucz.split(":")[0]
-    bez_zlozenia = {
-        pozycja.okres
+    kwartalny = obowiazek == "JPK_V7K"
+    brak = {
+        _indeks_okresu(pozycja.okres, kwartalny)
         for pozycja in stan.zaleglosci.pozycje
         if pozycja.obowiazek == obowiazek and pozycja.czego_brak == "złożenie"
     }
-    liczba = 0
-    okres = trafienie.okres
-    while okres in bez_zlozenia:
-        liczba += 1
-        okres = _poprzedni_okres(okres)
+    srodek = _indeks_okresu(trafienie.okres, kwartalny)
+    if srodek not in brak:
+        return Wynik(None, None, 0, "Ten okres ma złożenie, więc nie liczy się do okresów bez JPK.")
+    dol = srodek
+    while dol - 1 in brak:
+        dol -= 1
+    gora = srodek
+    while gora + 1 in brak:
+        gora += 1
+    liczba = gora - dol + 1
     return Wynik(None, None, liczba, f"Kolejne okresy bez złożenia: {liczba}.")
 
 
@@ -216,6 +224,15 @@ def napis(wynik: Wynik, *, z_powodem: bool = False) -> str:
 _SYMBOL = re.compile(r"\{(\w+)\}")
 
 
-def wstaw(tekst: str, wyniki: Mapping[str, Wynik]) -> str:
-    """Podstawia w tekście karty wyniki liczeń w miejsce `{nazwa}`."""
-    return _SYMBOL.sub(lambda dopasowanie: napis(wyniki[dopasowanie.group(1)]) if dopasowanie.group(1) in wyniki else dopasowanie.group(0), tekst)
+def wstaw(tekst: str, wyniki: Mapping[str, Wynik], stale: Mapping[str, str]) -> str:
+    """Podstawia w tekście karty `{nazwę}`: najpierw wartości stałe (`okres`, `termin`, `dzis`), potem wyniki liczeń."""
+
+    def podmien(dopasowanie: re.Match[str]) -> str:
+        nazwa = dopasowanie.group(1)
+        if nazwa in stale:
+            return stale[nazwa]
+        if nazwa in wyniki:
+            return napis(wyniki[nazwa])
+        return dopasowanie.group(0)
+
+    return _SYMBOL.sub(podmien, tekst)

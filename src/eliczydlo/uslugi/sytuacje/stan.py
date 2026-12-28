@@ -101,10 +101,15 @@ class Stan:
         return None
 
     def vat_na(self, dzien: date) -> str:
-        """Status VAT na `dzien`, a `nieustalony`, gdy program odmawia jego ustalenia."""
+        """Status VAT na `dzien`. Brak profilu obejmującego dzień albo odmowa programu to `nieustalony`.
+
+        Status z konfiguracji bez profilu nie wchodzi: to wartość domyślna, a brak faktu ma być „nie wiadomo”."""
         if dzien not in self._vat:
-            try:
-                self._vat[dzien] = uslugi_zwolnienie_vat.status_vat_na_dzien(self.cfg, self.conn, dzien)
-            except BladProgramuError:
+            if podatki_profil.na_dzien_albo_brak(self.conn, dzien) is None:
                 self._vat[dzien] = "nieustalony"
+            else:
+                try:
+                    self._vat[dzien] = uslugi_zwolnienie_vat.status_vat_na_dzien(self.cfg, self.conn, dzien)
+                except BladProgramuError:
+                    self._vat[dzien] = "nieustalony"
         return self._vat[dzien]

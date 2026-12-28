@@ -1,0 +1,83 @@
+"""Liczenia kart sytuacji bez bazy: licznik okresów bez JPK i podstawianie tekstu.
+
+Okresy są zestawione ręcznie: JPK_V7M liczy miesiące, JPK_V7K kwartały. Zdarzenia spoza ciągu nie mieszają się
+z sąsiednimi, a okres ze złożeniem nie liczy się wcale.
+"""
+
+from __future__ import annotations
+
+from decimal import Decimal
+from types import SimpleNamespace
+
+from eliczydlo.uslugi.sytuacje import wykrywacze as sy_wykrywacze
+from eliczydlo.uslugi.sytuacje import wyliczenia as sl
+
+
+def _stan(*brakujace: tuple[str, str]):
+    """Stan z pozycjami „złożenie” bez złożenia: (obowiązek, okres)."""
+    pozycje = tuple(SimpleNamespace(obowiazek=o, czego_brak="złożenie", okres=okres) for o, okres in brakujace)
+    return SimpleNamespace(zaleglosci=SimpleNamespace(pozycje=pozycje))
+
+
+def _trafienie(klucz: str, okres: str | None) -> sy_wykrywacze.Trafienie:
+    return sy_wykrywacze.Trafienie(
+        karta="B01", klucz=klucz, okres=okres, termin=None, kwota=Decimal("0"), pozycja_skrzynki=None
+    )
+
+
+def _licznik(stan, trafienie: sy_wykrywacze.Trafienie) -> sl.Wynik:
+    return sl.licznik_jpk(stan, trafienie, {}, {}, {})
+
+
+def test_licznik_miesiecy_liczy_caly_ciag_przylegajacych():
+    stan = _stan(("JPK_V7M", "2026-08"), ("JPK_V7M", "2026-09"), ("JPK_V7M", "2026-10"))
+
+    assert _licznik(stan, _trafienie("JPK_V7M:2026-10", "2026-10")).liczba == 3
+    assert _licznik(stan, _trafienie("JPK_V7M:2026-08", "2026-08")).liczba == 3
+
+
+def test_przerwa_w_ciagu_dzieli_okresy():
+    stan = _stan(("JPK_V7M", "2026-07"), ("JPK_V7M", "2026-09"))
+
+    assert _licznik(stan, _trafienie("JPK_V7M:2026-09", "2026-09")).liczba == 1
+
+
+def test_licznik_kwartalny_liczy_kwartaly_a_nie_miesiace():
+    # Trzy miesiące jednego kwartału to jeden kwartał bez złożenia JPK_V7K.
+    stan = _stan(("JPK_V7K", "2026-07"), ("JPK_V7K", "2026-08"), ("JPK_V7K", "2026-09"))
+
+    assert _licznik(stan, _trafienie("JPK_V7K:2026-09", "2026-09")).liczba == 1
+
+
+def test_licznik_kwartalny_sasiednie_kwartaly_sie_licza():
+    # Lipiec (III kwartał) i październik (IV kwartał) to dwa przylegające kwartały bez złożenia.
+    stan = _stan(("JPK_V7K", "2026-07"), ("JPK_V7K", "2026-10"))
+
+    assert _licznik(stan, _trafienie("JPK_V7K:2026-10", "2026-10")).liczba == 2
+
+
+def test_okres_ze_zlozeniem_nie_liczy_sie():
+    stan = _stan(("JPK_V7M", "2026-08"))
+
+    wynik = _licznik(stan, _trafienie("JPK_V7M:2026-09", "2026-09"))
+
+    assert wynik.liczba == 0
+
+
+def test_brak_okresu_daje_nieznane_z_powodem():
+    wynik = _licznik(_stan(), _trafienie("JPK_V7M", None))
+
+    assert wynik.liczba is None
+    assert wynik.powod
+
+
+def test_wstaw_podstawia_wartosci_stale_i_nie_zgaduje_brakow():
+    tekst = sl.wstaw("JPK za {okres} i {nieznany}", {}, {"okres": "2026-10"})
+
+    assert tekst == "JPK za 2026-10 i {nieznany}"
+
+
+def test_zero_to_zero_zl_a_nieznane_to_kwoty_program_nie_zna():
+    assert sl.napis(sl.Wynik(Decimal("0"), None, None, "")) == "0,00 zł"
+    assert sl.napis(sl.Wynik(None, None, None, "Powód")) == "kwoty program nie zna"
+    assert sl.napis(sl.Wynik(None, None, None, "Powód"), z_powodem=True) == "kwoty program nie zna. Powód"
