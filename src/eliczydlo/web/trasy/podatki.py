@@ -1667,7 +1667,7 @@ def dodaj_ulge_pit36_strona(
     data_urodzenia: str = Form(""),
     pesel: str = Form(""),
     miesiace: str = Form(""),
-    odlicza: str = Form("podatnik"),
+    odlicza: str = Form(""),
     samotnie_wychowuje: str = Form(""),
     ma_orzeczenie: str = Form(""),
     data_wplaty: str = Form(""),
@@ -1675,7 +1675,7 @@ def dodaj_ulge_pit36_strona(
     rodzaj_darowizny: str = Form(""),
     nazwa: str = Form(""),
     identyfikator: str = Form(""),
-    kraj: str = Form("PL"),
+    kraj: str = Form(""),
     wydatki: str = Form(""),
     rok_pierwszego: str = Form(""),
 ) -> Response:
