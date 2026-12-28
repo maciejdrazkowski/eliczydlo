@@ -792,3 +792,55 @@ def test_wydruk_za_miesiac_zakonczenia_nie_pokazuje_skladki_nastepnej(conn: sqli
 
     assert "**Składka zdrowotna za 2026-08**" in tresc
     assert "wejdzie do składki" not in tresc
+
+
+def test_naleznosci_z_terminem_w_przyszlosci_sa_do_zaplaty_nie_zaleglosci(conn: sqlite3.Connection):
+    """Wydruk za maj 2026 zrobiony w kwietniu pokazuje należności marca i kwietnia jako „do zapłaty do” ich
+    terminów, a nie jako zaległość. Dzień równy terminowi to jeszcze „w terminie”. Dzień po terminie marca
+    zamienia marcową należność w zaległość.
+
+    Ręcznie: przychód marca 5000 zł. Składka co miesiąc minimum 432,54 zł (4,9% z 5000 to 245 zł). Zaliczka marca
+    round(5000 × 0,19) = 950 zł, zaliczka kwietnia 0 zł. Nic nie wpłacono. Termin marca to 20.04.2026 (poniedziałek),
+    termin kwietnia 20.05.2026. Stary kod wypisuje obie należności jako „Zaległości” bez względu na datę, więc
+    asercja `"## Do zapłaty w terminie" in w_terminie` pada na nim."""
+    _profil_liniowy(conn)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 3, 14), wartosc=Decimal("0"))
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac="2026-03",
+        data_zdarzenia=date(2026, 3, 15),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Kontrahent Testowy",
+        opis="Usługa programistyczna",
+        kwota_netto=Decimal("5000"),
+        nip_pracodawcow=[],
+    )
+
+    def wydruk(dzisiaj: date) -> str:
+        return deklaracja.generuj_wydruk(
+            conn,
+            miesiac_startowy="2026-03",
+            miesiac_docelowy="2026-05",
+            nip_firmy="1122003017",
+            koniec_dzialalnosci=None,
+            dzisiaj=dzisiaj,
+        )
+
+    w_terminie = wydruk(date(2026, 4, 10))
+    assert "## Do zapłaty w terminie" in w_terminie
+    assert "| Składka zdrowotna za 2026-04, do zapłaty do 20.05.2026 | **432.54 zł** |" in w_terminie
+    assert "| Składka zdrowotna za 2026-03, do zapłaty do 20.04.2026 | **432.54 zł** |" in w_terminie
+    assert "| Zaliczka PIT-36L za 2026-03, do zapłaty do 20.04.2026 | **950 zł** |" in w_terminie
+    assert "## Zaległości" not in w_terminie
+
+    w_dniu_terminu = wydruk(date(2026, 4, 20))
+    assert "| Zaliczka PIT-36L za 2026-03, do zapłaty do 20.04.2026 | **950 zł** |" in w_dniu_terminu
+    assert "## Zaległości" not in w_dniu_terminu
+
+    po_terminie = wydruk(date(2026, 4, 21))
+    assert "do zapłaty do 20.04.2026" not in po_terminie
+    assert "## Zaległości" in po_terminie
+    assert "| Zaliczki PIT-36L za okresy wymagalne | **950 zł** |" in po_terminie
+    assert "| Składka zdrowotna za okresy wymagalne | **432.54 zł** |" in po_terminie
