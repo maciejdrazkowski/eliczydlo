@@ -338,6 +338,30 @@ def test_wysylki_ksef_robocza_i_odrzucona_nie_sa_zakonczone(cfg_conn):
     assert "1 niewysłanych" in ksef.etapy[2].opis
     assert "1 odrzuconych" in ksef.etapy[2].opis
 
+def test_odrzucona_faktura_z_zastepcza_nie_psuje_wysylki_ksef(cfg_conn):
+    """Faktura sprzedaży odrzucona przez KSeF, za którą jest już zastępcza przyjęta (zastępcza wskazuje ją w
+    `zastepuje_fakture_id`), obie z sierpnia 2026. Wysłanie i UPO są zakończone, a opis liczy jedną fakturę przyjętą.
+    Przed poprawką odrzucona liczyła się jako błąd: etapy w „blad” z opisem „1 odrzuconych przez KSeF”."""
+    cfg, conn = cfg_conn
+    _wstaw_fakture_sprzedazy_ksef(conn, numer="FV/2026/8/1", nr=1, data="2026-08-05", status="odrzucona")
+    _wstaw_fakture_sprzedazy_ksef(conn, numer="FV/2026/8/2", nr=2, data="2026-08-06", status="przyjeta")
+    odrzucona_id = conn.execute("SELECT id FROM faktura_sprzedazy WHERE numer = ?", ("FV/2026/8/1",)).fetchone()[0]
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET zastepuje_fakture_id = ? WHERE numer = ?", (odrzucona_id, "FV/2026/8/2")
+    )
+    conn.commit()
+
+    ksef = uslugi_rozliczenie.wysylki_miesiaca(cfg, conn, "2026-08").pozycje[1]
+
+    assert {e.nazwa: e.status for e in ksef.etapy} == {
+        "Walidacja": "zakonczony",
+        "Zatwierdzenie": "zakonczony",
+        "Wysłanie": "zakonczony",
+        "UPO / poświadczenie": "zakonczony",
+    }
+    assert ksef.etapy[2].opis == "Wszystkie 1 faktur przyjęte przez KSeF."
+
+
 def _wstaw_otwarta_probe_ksef(conn, *, numer: str, data_wystawienia: str | None) -> None:
     """Faktura + próba KSeF bez `zakonczono_ts` — wzorem
     `_wstaw_fakture_niekompletna`, ale z parametryzowaną datą
