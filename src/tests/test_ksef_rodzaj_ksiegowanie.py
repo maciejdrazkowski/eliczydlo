@@ -503,7 +503,7 @@ def test_podsumowanie_pobrania_pokazuje_fakture_nieznanego_rodzaju():
         "naprawa_bledy": [], "ostrzezenia_bezpieczenstwa": [], "zbiorcze_bledy": [], "nieznany_rodzaj": [opis],
     }
 
-    linie = podsumuj("ksef_pull", wynik)
+    linie = podsumuj("ksef_pull", {"wynik": wynik})
 
     assert "Nieznany rodzaj faktury (nie wstawiono): 1." in linie
     assert "Konflikt z rejestrem dokumentów (nie wstawiono): 0." in linie
