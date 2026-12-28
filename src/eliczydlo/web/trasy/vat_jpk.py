@@ -790,7 +790,7 @@ def korekty_mk_uzupelnij(
     faktura_zakupu: str = Form(""),
 ) -> Response:
     """MK i metoda kasowa zakupu od dostawcy na metodzie kasowej. Ta sama usługa co CLI `korekty-vat mk uzupelnij`."""
-    faktura = _numer_formularza(faktura_zakupu, "Numer faktury zakupu")
+    faktura = _wskazanie_faktury(faktura_zakupu, "Numer faktury zakupu")
 
     def wykonaj(kon: KontekstEkranu) -> str:
         return polecenia.uzupelnij_mk_zakupu_vat(
@@ -820,7 +820,7 @@ def korekty_zrodlo_uzupelnij(
     podstawa: str = Form(""),
 ) -> Response:
     """Źródło proporcji zakupu częściowego sprzed migracji 0407. Ta sama usługa co CLI `korekty-vat zrodlo uzupelnij`."""
-    faktura = _numer_formularza(faktura_zakupu, "Numer faktury zakupu")
+    faktura = _wskazanie_faktury(faktura_zakupu, "Numer faktury zakupu")
 
     def wykonaj(kon: KontekstEkranu) -> str:
         return polecenia.uzupelnij_zrodlo_proporcji_vat(
