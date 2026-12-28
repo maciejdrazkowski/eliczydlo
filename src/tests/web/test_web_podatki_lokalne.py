@@ -134,9 +134,10 @@ def test_cofniecie_konca_obowiazku_kasuje_wiersz_i_zostawia_wpis(klient, csrf_se
     assert json.loads(dane_przed) == {"podatek": "nieruchomosci", "od_roku": 2027}
 
 
-def test_strona_podpowiada_pierwszy_rok_bez_obowiazku_o_jeden_wiekszy(klient):
+def test_strona_podpowiada_pierwszy_rok_bez_obowiazku_o_jeden_wiekszy(klient, csrf_sesji):
     """Pole „Pierwszy rok bez obowiązku” podpowiada rok przeglądanego roku + 1: sprzedaż w roku R kończy obowiązek
-    od R+1, po wpisie decyzji za R. Dla `?rok=2026` pole podpowiada `value="2027"`."""
+    od R+1, po wpisie decyzji za R. Dla `?rok=2026` pole podpowiada `value="2027"`. Strona wymaga zalogowania
+    (`csrf_sesji`); bez niego klient dostaje przekierowanie bez treści."""
     strona = klient.get("/podatki-lokalne?rok=2026").text
 
     assert 'id="rok-koniec" name="rok" value="2027"' in strona
