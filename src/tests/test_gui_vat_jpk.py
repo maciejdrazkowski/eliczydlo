@@ -38,6 +38,7 @@ from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import jpk as uslugi_jpk
+from eliczydlo.uslugi.jpk import PodgladV7
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from tests.conftest import REPO_ROOT, XSD_DIR, oznacz_profil_vat
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
@@ -1222,6 +1223,26 @@ def test_korekta_jpk_v7m_przekazuje_uzasadnienie_z_pola_do_adaptera(
         raise VatJpkError("atrapa adaptera: generowanie zatrzymane")
 
     monkeypatch.setattr(polecenia, "generuj_jpk_v7m", atrapa)
+
+    def podglad_atrapa(cfg_, conn, okres, **kwargs):
+        # Podgląd jest osobnym krokiem przed zapisem. Ten test sprawdza przekazanie uzasadnienia, więc podgląd
+        # zwraca je bez walidacji korekty (scenariusz nie ma złożenia, a przy pierwszym złożeniu uzasadnienie odmawia).
+        return PodgladV7(
+            okres=okres,
+            rodzaj="JPK_V7M",
+            data_wytworzenia="2026-09-05T10:00:00+02:00",
+            sha256="0" * 64,
+            cel_zlozenia=2,
+            p_38=None,
+            p_48=None,
+            p_51=None,
+            p_53=None,
+            zwrot_termin=None,
+            uzasadnienie=kwargs["uzasadnienie"],
+            uwagi=(),
+        )
+
+    monkeypatch.setattr(polecenia, "podglad_przed_jpk_v7m", podglad_atrapa)
     _pokaz_okres(qtbot, ekran, "2026-10")
     ekran._pole_uzasadnienia.setText("  Zawyżony podatek naliczony ")
 

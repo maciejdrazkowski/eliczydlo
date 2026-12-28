@@ -1623,6 +1623,8 @@ class EkranVatJpk(QWidget):
             self._przycisk_generuj_pkpir.setEnabled(True)
         elif id_polecenia == _POL_GENERUJ_ST:
             self._przycisk_generuj_st.setEnabled(True)
+        elif id_polecenia == _POL_PODGLAD_ZAPISU:
+            self._ustaw_przyciski_generowania()
         else:
             return
         pokaz_blad_domenowy(self, wyjatek)
