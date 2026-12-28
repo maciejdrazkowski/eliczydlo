@@ -27,6 +27,7 @@ from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.bledy import NieprawidloweDaneError, RozliczenieError
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
+from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import rozliczenie
 from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 
@@ -317,6 +318,23 @@ def test_braki_konfiguracji_to_nie_problemy_procesu(conn):
     assert len(stan.braki_konfiguracji) == 5
     assert stan.problemy == ()
     assert stan.mozna_zamknac is True
+
+def test_pominieta_faktura_zakupu_z_bledem_xsd_nie_blokuje_kontroli_miesiaca(conn, tmp_path):
+    """Faktura zakupu z błędem XSD, którą właściciel pominął („nie księguję”), nie wisi już w kwarantannie: kontrola
+    miesiąca 2026-08 zamyka się bez odmowy i zostawia wpis `kontrola_miesiaca.zakonczona`. Przed poprawką ta sama faktura
+    daje `rozliczenie.kontrola_niegotowa`, bo `_problemy_kontrola` liczy ją jako kwarantannę mimo pominięcia."""
+    cfg = Konfiguracja(katalog_glowny=tmp_path, dane_surowe=dict(_cfg().dane_surowe))
+    _dodaj_fakture_zakupu(conn, numer="FZ/POM/1", data_wystawienia="2026-08-10", status_xsd="blad")
+    faktura_id = conn.execute("SELECT id FROM faktura_zakupu WHERE numer_faktury = ?", ("FZ/POM/1",)).fetchone()[0]
+    uslugi_ksef.pomin_fakture_zakupu(cfg, conn, faktura_id, powod="test", kontekst=kontekst_testowy())
+
+    rozliczenie.oznacz_kontrole_zakonczona(cfg, conn, OKRES, kontekst=kontekst_testowy())
+
+    liczba = conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'kontrola_miesiaca.zakonczona'"
+    ).fetchone()[0]
+    assert liczba == 1
+
 
 def test_miesiac_przed_rozpoczeciem_dzialalnosci(conn):
     stan = rozliczenie.stan_miesiaca(_cfg(date(2026, 7, 14)), conn, "2026-05")
