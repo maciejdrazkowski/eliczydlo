@@ -2126,23 +2126,21 @@ def _raty_zmiany_powyzej_progu(
     rok_oddania: int,
     lata: int,
 ) -> dict[str, Decimal]:
-    """Raty K_44 jednej zmiany powyżej progu (art. 91 ust. 3 i 7a). Klucz `RRRR-01` dostaje rozłożoną kwotę z VAT
-    z korektami do roku poprzedniego, nie wcześniej niż rok zmiany (W1). Przykład z testu: VAT 4 600 zł, zmiana w 2027
-    na pełne, korekta w 2029 zmniejsza VAT do 3 450 zł. Raty: 2028-01 = 2029-01 = 4 600 / 5 = 920,00 zł,
-    2030-01 = 2031-01 = 3 450 / 5 = 690,00 zł. Wartość do progu liczy się z korektami do roku zmiany (W2)."""
+    """Raty K_44 jednej zmiany dużego środka (art. 91 ust. 3 i 7a). Droga (duży środek) jest już rozstrzygnięta
+    zapisaną decyzją zmiany, więc próg tu się nie liczy. Klucz `RRRR-01` dostaje ratę z VAT do roku poprzedniego,
+    nie wcześniej niż rok zmiany. Przykład z testu: VAT 4 600 zł, zmiana w 2027 na pełne, korekta w 2029 zmniejsza VAT
+    do 3 450 zł. Raty: 2028-01 = 2029-01 = 4 600 / 5 = 920,00 zł, 2030-01 = 2031-01 = 3 450 / 5 = 690,00 zł."""
     zmiana, udzial, nowy = pozycja
     rok_zmiany = int(zmiana["data_zmiany"][:4])
-    wartosc = _wartosc_poczatkowa(conn, zakup, do_roku=rok_zmiany)
     wynik: dict[str, Decimal] = {}
-    # Klucze `RRRR-01` z `korekty_art91_ust7a` idą od roku zmiany do końca okresu, czyli od roku zmiany + 1 do roku końca.
+    # Klucze `RRRR-01` z harmonogramu idą od roku zmiany + 1 do roku końca okresu.
     for rok_raty in range(rok_zmiany + 1, rok_oddania + lata + 1):
         klucz = f"{rok_raty:04d}-01"
         vat = _vat_zakupu_pln(conn, zakup, do_roku=max(rok_raty - 1, rok_zmiany))
         roznica = _zaokr(vat * (nowy - udzial))
         if roznica == _ZERO:
             continue
-        kwota = rv_korekty.korekty_art91_ust7a(
-            wartosc_poczatkowa=wartosc,
+        kwota = rv_korekty.harmonogram_art91_ust7a(
             vat=abs(roznica),
             rok_oddania=rok_oddania,
             lata=lata,
