@@ -28,6 +28,7 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -142,6 +143,19 @@ def segment_podmiotu(cfg: Konfiguracja) -> str:
         ) from blad
 
 
+#: Plik roboczy starszy niż ta granica nie może należeć do zrzutu w toku: zrzut kończy się w minutach.
+_WIEK_OSIEROCONEGO_ROBOCZEGO_S = 24 * 60 * 60
+
+
+def _usun_osierocone_robocze(katalog_zrzutow: Path, nip: str) -> None:
+    """Zabity proces nie wykona `except` z `zrob_snapshot`, więc jego plik roboczy (pełna kopia ksiąg) zostaje
+    na dysku. Sprzątanie przy kolejnym zrzucie, po progu wieku, nie rusza zrzutu, który właśnie trwa."""
+    granica = time.time() - _WIEK_OSIEROCONEGO_ROBOCZEGO_S
+    for plik in katalog_zrzutow.glob(f".eliczydlo-{nip}-*.tmp"):
+        if plik.stat().st_mtime < granica:
+            plik.unlink(missing_ok=True)
+
+
 def zrob_snapshot(cfg: Konfiguracja, sciezka_bazy: Path | None = None) -> Path:
     """Robi bezpieczny zrzut bazy `VACUUM INTO` — działa nawet przy
     otwartym połączeniu, nie blokuje programu. Zwraca ścieżkę zrzutu.
@@ -160,6 +174,7 @@ def zrob_snapshot(cfg: Konfiguracja, sciezka_bazy: Path | None = None) -> Path:
     katalog_zrzutow.mkdir(parents=True, exist_ok=True)
 
     nip = segment_podmiotu(cfg)
+    _usun_osierocone_robocze(katalog_zrzutow, nip)
     znacznik = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     cel = katalog_zrzutow / f"eliczydlo-{nip}-{znacznik}.db"
     # Znacznik ma rozdzielczość sekundy, a `VACUUM INTO` ODMAWIA zapisu do
