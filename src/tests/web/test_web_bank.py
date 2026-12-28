@@ -620,7 +620,7 @@ def _wgraj_csv(klient, csrf, tresc, rachunek="", token=TOKEN):
     )
 
 
-@pokrywa_mutacje("importuj_csv_wyciagu_z_bajtow", "importuj_csv_wyciagu")
+@pokrywa_mutacje("importuj_csv_wyciagu_z_bajtow")
 def test_upload_csv_importuje_pozycje_i_zapisuje_kopie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Wyciąg CSV ze strony: pozycja trafia do `wyciag_pozycja` z typem `csv`, a oryginał zostaje
     w `bank/wyciagi`. Numer rachunku własnego idzie z formularza, bo eksport go nie ma."""
