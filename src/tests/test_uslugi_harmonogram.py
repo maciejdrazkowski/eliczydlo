@@ -532,6 +532,31 @@ def test_pulpit_ostrzega_o_pobraniu_przerwanym_w_trakcie(conn):
     )
 
 
+def test_pull_w_toku_po_wczorajszym_koncu_nie_jest_przerwany(conn):
+    """Koniec pobrania dzień przed `_TERAZ`, start minutę przed nim. Otwarty start
+    młodszy niż 30 minut to pobieranie, które trwa, a nie przerwane.
+    Ręcznie: 1 min < 30 min, więc `trwa` i nie `przerwany`; dni od końca to 1, czyli w progu 3 dni."""
+    _zdarzenie(conn, "ksef_pull_koniec", _TERAZ - timedelta(days=1))
+    _zdarzenie(conn, "ksef_pull_start", _TERAZ - timedelta(minutes=1))
+
+    stan = _stan(conn)
+    assert stan.trwa is True
+    assert stan.przerwany is False
+    assert harmonogram.ostrzezenie_dla_pulpitu(conn, teraz=_TERAZ) is None
+
+
+def test_pull_w_toku_bez_udanego_pobrania_mowi_od_kiedy_trwa(conn):
+    """Sam start minutę przed `_TERAZ` (09:00 UTC), bez udanego pobrania. Pulpit i komunikat
+    mówią, od kiedy pobranie trwa (08:59 UTC), a nie „przerwało się” ani „NIGDY”.
+    Zadanie wciąż pracuje, więc komunikat nie każe uruchamiać `ksef pull` ręcznie."""
+    _zdarzenie(conn, "ksef_pull_start", _TERAZ - timedelta(minutes=1))
+
+    stan = _stan(conn)
+    assert harmonogram.ostrzezenie_dla_pulpitu(conn, teraz=_TERAZ) == "Pobieranie trwa od 08:59 UTC."
+    assert "Pobieranie trwa od 08:59 UTC." in stan.komunikat
+    assert "Uruchom `ksef pull`" not in stan.komunikat
+
+
 def test_pulpit_bez_zadnego_pobrania_mowi_nigdy(conn):
     """Pusty dziennik pulla to gałąź NIGDY, nie „brak ostrzeżenia”."""
     ostrzezenie = harmonogram.ostrzezenie_dla_pulpitu(conn, teraz=_TERAZ)
