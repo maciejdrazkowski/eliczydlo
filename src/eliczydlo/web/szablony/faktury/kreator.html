@@ -255,9 +255,9 @@
       <fieldset>
         <legend>Dostawa własnego środka trwałego (art. 113 ust. 2 pkt 3 ustawy o VAT)</legend>
         <div class="segmenty-radio">
-          <label><input type="radio" name="dostawa_srodka_trwalego" value=""{% if z.dostawa_srodka_trwalego not in ["tak", "nie"] %} checked{% endif %}><span>Brak odpowiedzi</span></label>
-          <label><input type="radio" name="dostawa_srodka_trwalego" value="nie"{% if z.dostawa_srodka_trwalego == "nie" %} checked{% endif %}><span>Nie</span></label>
-          <label><input type="radio" name="dostawa_srodka_trwalego" value="tak"{% if z.dostawa_srodka_trwalego == "tak" %} checked{% endif %}><span>Tak</span></label>
+          <label><input type="radio" name="dostawa_srodka_trwalego" value=""{% if p.dostawa_srodka_trwalego not in ["tak", "nie"] %} checked{% endif %}><span>Brak odpowiedzi</span></label>
+          <label><input type="radio" name="dostawa_srodka_trwalego" value="nie"{% if p.dostawa_srodka_trwalego == "nie" %} checked{% endif %}><span>Nie</span></label>
+          <label><input type="radio" name="dostawa_srodka_trwalego" value="tak"{% if p.dostawa_srodka_trwalego == "tak" %} checked{% endif %}><span>Tak</span></label>
         </div>
         <details class="dlaczego"><summary>Dlaczego?</summary><p>Zbycie własnego środka trwałego z zaznaczeniem „Tak” nie wchodzi do limitu zwolnienia z VAT, gdy faktura ma jedną pozycję. Z kilkoma pozycjami wchodzi w całości. Brak odpowiedzi program pokazuje jako brak i nie zakłada „nie”.</p></details>
       </fieldset>

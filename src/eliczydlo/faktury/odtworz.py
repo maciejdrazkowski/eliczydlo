@@ -414,6 +414,7 @@ def dane_z_fa3(
     waluta: str = "PLN",
     kurs: KursNbp | None = None,
     kurs_pit: KursNbp | None = None,
+    dostawa_srodka_trwalego: bool | None = None,
 ) -> DaneFaktury:
     """Odtwarza `DaneFaktury` z bajtów XML FA(3) wygenerowanego przez
     `faktury.fa3.buduj_fa3` dla tej samej faktury.
@@ -428,7 +429,10 @@ def dane_z_fa3(
 
     `waluta`, `kurs`, `kurs_pit` — z bazy (kolumny `faktura_sprzedazy`). XML niesie `KodWaluty` i `KursWaluty`
     na wierszu, ale bez tabeli NBP i daty publikacji, więc kursów z samego XML nie da się odtworzyć. `KodWaluty`
-    musi zgadzać się z `waluta`, a faktura obca bez `kurs` to odmowa."""
+    musi zgadzać się z `waluta`, a faktura obca bez `kurs` to odmowa.
+
+    `dostawa_srodka_trwalego` — flaga z kolumny `faktura_sprzedazy`. Programu nie ma w XML FA(3), więc nie da się jej
+    odtworzyć z bajtów; wołający podaje ją z bazy. `None` to brak odpowiedzi, nie „nie”."""
     root = etree.fromstring(xml_bytes)
 
     naglowek = _wymagany(root.find("f:Naglowek", _NS), "Naglowek")
@@ -551,6 +555,7 @@ def dane_z_fa3(
         okres_od=okres_od,
         okres_do=okres_do,
         usluga_okresowa=usluga_okresowa,
+        dostawa_srodka_trwalego=dostawa_srodka_trwalego,
         potwierdzenie_wywozu=potwierdzenie_wywozu,
         rachunek_iban=rachunek_iban,
         rachunek_bank=rachunek_bank,

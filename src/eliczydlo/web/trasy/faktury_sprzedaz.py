@@ -1253,6 +1253,9 @@ def kreator_formularz(request: Request) -> Response:
             pola["usluga_art19a_5pkt4"] = "tak" if szkic.usluga_art19a_5pkt4 else "nie"
             pola["usluga_art19a_ust3_4"] = "tak" if szkic.usluga_art19a_ust3_4 else "nie"
             pola["usluga_okresowa"] = "tak" if szkic.usluga_okresowa else "nie"
+            pola["dostawa_srodka_trwalego"] = (
+                "" if szkic.dostawa_srodka_trwalego is None else "tak" if szkic.dostawa_srodka_trwalego else "nie"
+            )
             pola["potwierdzenie_wywozu"] = "tak" if szkic.potwierdzenie_wywozu else "nie"
             pola["okres_od"] = szkic.okres_od or ""
             pola["okres_do"] = szkic.okres_do or ""

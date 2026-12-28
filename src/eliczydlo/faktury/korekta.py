@@ -364,6 +364,9 @@ def przygotuj_korekte_zaliczki(
             usluga_art19a_5pkt4=korygowana.usluga_art19a_5pkt4,
             usluga_art19a_ust3_4=korygowana.usluga_art19a_ust3_4,
             usluga_okresowa=korygowana.usluga_okresowa,
+            # Dostawa własnego środka to cecha sprzedaży, którą korekta koryguje: flaga idzie z korygowanej, a brak
+            # odpowiedzi (`None`) zostaje brakiem.
+            dostawa_srodka_trwalego=korygowana.dostawa_srodka_trwalego,
             # Okres z art. 19a ust. 5 pkt 4 idzie z korygowanej: korekta dotyczy tej samej usługi i tego samego okresu.
             okres_od=korygowana.okres_od,
             okres_do=korygowana.okres_do,
@@ -471,6 +474,9 @@ def przygotuj_korekte(
             usluga_art19a_5pkt4=korygowana.usluga_art19a_5pkt4,
             usluga_art19a_ust3_4=korygowana.usluga_art19a_ust3_4,
             usluga_okresowa=korygowana.usluga_okresowa,
+            # Dostawa własnego środka to cecha sprzedaży, którą korekta koryguje: flaga idzie z korygowanej, a brak
+            # odpowiedzi (`None`) zostaje brakiem.
+            dostawa_srodka_trwalego=korygowana.dostawa_srodka_trwalego,
             # Okres z art. 19a ust. 5 pkt 4 idzie z korygowanej: korekta dotyczy tej samej usługi i tego samego okresu.
             okres_od=korygowana.okres_od,
             okres_do=korygowana.okres_do,
