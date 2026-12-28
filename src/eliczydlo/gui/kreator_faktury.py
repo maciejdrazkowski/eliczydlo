@@ -1585,6 +1585,19 @@ class KreatorFakturyDialog(QDialog):
                 "numer i ostrzeżenia pokażą się po niej.",
             )
             return
+        # Wynik nierozstrzygnięty: bez zamknięcia kreatora nie da się zapytać o stan polecenia, więc zamknięcie
+        # wymaga potwierdzenia, a domyślna odpowiedź to Nie.
+        if self._nierozstrzygniete is not None:
+            odpowiedz = QMessageBox.question(
+                self,
+                "Nieznany los faktury",
+                "Po zamknięciu nie da się sprawdzić stanu tego polecenia. Zanim wystawisz ponownie, zajrzyj na "
+                "listę faktur. Zamknąć?",
+                buttons=QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                defaultButton=QMessageBox.StandardButton.No,
+            )
+            if odpowiedz != QMessageBox.StandardButton.Yes:
+                return
         super().reject()
 
     def _ustaw_zajety(self, zajety: bool, komunikat: str = "") -> None:
