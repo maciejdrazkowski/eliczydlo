@@ -905,3 +905,74 @@ def test_decyzja_zaliczka_pit_dopasowuje_zaliczke_ryczaltu_tylko_za_swoj_okres()
     assert uslugi_zaleglosci._pasuje_do_decyzji("zaliczka-pit", marzec)
     assert uslugi_zaleglosci._okres_pasuje_do_decyzji(decyzja, marzec)
     assert not uslugi_zaleglosci._okres_pasuje_do_decyzji(decyzja, kwiecien)
+
+
+def _rejestr_wplat(conn) -> list[tuple]:
+    return [
+        tuple(w)
+        for w in conn.execute("SELECT id, rodzaj, data_wplaty, okres, kwota FROM wplata ORDER BY id").fetchall()
+    ]
+
+
+def test_rata_zaplacona_trafia_do_rejestru_wplat_i_nie_schodzi_podwojnie(conn, kontekst):
+    # VAT 10 000 zł, decyzja 4 000 zł (rata 1 000 zł, termin 21.03.2027), dziś 23.03.2027. Zapłata raty przez `zaplac` zapisuje
+    # wpłatę `vat` w rejestrze i wiąże ją z ratą. Reszta poza decyzją to zaległość 10 000 zł minus decyzja 4 000 zł
+    # z wpłatą 1 000 zł już w rejestrze: 6 000 zł. Bez poprawki rejestr nie dostaje wpłaty, a po ręcznym dopisaniu
+    # 1 000 zł reszta wychodzi 5 000 zł (rata odjęta dwa razy).
+    from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje  # noqa: PLC0415
+
+    decyzja_id = _dodaj_vat(conn, kontekst)
+    _ = uslugi_decyzje  # import zachowany dla czytelności testu
+    assert _rejestr_wplat(conn) == []
+
+    decyzje_organu.zaplac(
+        _CFG, conn, kontekst=kontekst, decyzja_id=decyzja_id, rata_nr=1, data_wplaty="2027-03-21", kwota="1000"
+    )
+
+    wplaty_rejestru = _rejestr_wplat(conn)
+    assert [(w[1], w[2], w[3], w[4]) for w in wplaty_rejestru] == [("vat", "2027-03-21", "2026-12", "1000.00")]
+    wiazanie = conn.execute(
+        "SELECT wplata_id FROM decyzja_organu_wplata WHERE rata_id = (SELECT id FROM decyzja_organu_rata "
+        "WHERE decyzja_id = ? AND nr = 1)",
+        (decyzja_id,),
+    ).fetchone()[0]
+    assert wiazanie == wplaty_rejestru[0][0]
+
+
+def test_usuniecie_powiazanej_wplaty_zeruje_wiazanie_a_rata_zostaje(conn, kontekst):
+    # Rata zapłacona przez `zaplac`, potem wpłata usunięta z rejestru. `ON DELETE SET NULL` zeruje `wplata_id`, a wiersz
+    # raty zostaje, więc zaległość liczy się jak dla raty bez powiązania (1 000 zł odjęte przez samą decyzję, nie przez
+    # rejestr). Bez migracji 0509 kolumny nie ma, a test pada na zapytaniu.
+    decyzja_id = _dodaj_vat(conn, kontekst)
+    decyzje_organu.zaplac(
+        _CFG, conn, kontekst=kontekst, decyzja_id=decyzja_id, rata_nr=1, data_wplaty="2027-03-21", kwota="1000"
+    )
+    wplata_id = _rejestr_wplat(conn)[0][0]
+
+    conn.execute("DELETE FROM wplata WHERE id = ?", (wplata_id,))
+    conn.commit()
+
+    assert conn.execute("SELECT wplata_id FROM decyzja_organu_wplata").fetchone()[0] is None
+    assert conn.execute("SELECT COUNT(*) FROM decyzja_organu_wplata").fetchone()[0] == 1
+
+
+def test_rata_zapisana_dla_kazdego_zobowiazania_trafia_w_rodzaj_pozycji(conn, kontekst):
+    # Dla zaliczki PIT rata trafia do rodzaju `zaliczka_pit`, a dla ryczałtu do `zaliczka_ryczaltu`: to rozstrzyga
+    # `forma_ryczalt_dnia` na pierwszy dzień okresu. Bez poprawki rodzaj wpłaty nie jest zapisywany wcale.
+    decyzja_pit = decyzje_organu.dodaj(
+        _CFG,
+        conn,
+        kontekst=kontekst,
+        zobowiazanie="zaliczka-pit",
+        okres="2026-03",
+        rodzaj="zaleglosc",
+        data_decyzji="2027-03-01",
+        doreczono=None,
+        kwota="2000",
+        raty=[("2027-03-21", "2000")],
+    )
+    decyzje_organu.zaplac(
+        _CFG, conn, kontekst=kontekst, decyzja_id=decyzja_pit, rata_nr=1, data_wplaty="2027-03-20", kwota="2000"
+    )
+
+    assert [w[1] for w in _rejestr_wplat(conn)] == ["zaliczka_pit"]
