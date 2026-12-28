@@ -564,7 +564,7 @@ def _tresci_modala_wyniku(okno: OknoGlowne, monkeypatch: pytest.MonkeyPatch) -> 
 
 
 def test_nowa_wersja_w_oknie_zdalnym_kaze_najpierw_wdrozyc_serwer(serwer, monkeypatch):
-    """Okno „Nowa wersja programu” i pasek przy starcie w oknie zdalnym mówią, że najpierw trzeba wdrożyć serwer."""
+    """Okno „Nowa wersja programu” i pasek przy starcie w oknie zdalnym mówią, że po zrobieniu kopii trzeba wdrożyć serwer."""
     watek = serwer.uruchom()
     okno = serwer.okno(watek)
     _czekaj_na_dane_startowe(serwer, okno)
@@ -576,7 +576,8 @@ def test_nowa_wersja_w_oknie_zdalnym_kaze_najpierw_wdrozyc_serwer(serwer, monkey
     assert len(tresci) == 1
     assert "Po zrobieniu kopii wdróż tę wersję na serwerze, a nowe okno zainstaluj obok starego (docs/INSTALACJA-SERWERA.md)." in tresci[0]
     assert "Najpierw" not in tresci[0]
-    assert "Po zrobieniu kopii wdróż tę wersję na serwerze" in okno._naglowek.status.text()
+    # Pasek skraca napis wielokropkiem; pełny tekst zostaje w `pelny_tekst()`, a to on niesie zdanie.
+    assert "Po zrobieniu kopii wdróż tę wersję na serwerze" in okno._naglowek.status.pelny_tekst()
 
 
 def test_nowa_wersja_w_oknie_lokalnym_nie_wspomina_serwera(serwer, monkeypatch):
@@ -591,4 +592,4 @@ def test_nowa_wersja_w_oknie_lokalnym_nie_wspomina_serwera(serwer, monkeypatch):
 
     assert len(tresci) == 1
     assert "serwer" not in tresci[0]
-    assert "serwer" not in okno._naglowek.status.text()
+    assert "serwer" not in okno._naglowek.status.pelny_tekst()
