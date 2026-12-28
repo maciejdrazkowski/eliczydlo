@@ -457,6 +457,31 @@ def _rachunek_wlasny_domyslny(conn: sqlite3.Connection) -> tuple[str, str | None
     return wiersz[0], wiersz[1], wiersz[2]
 
 
+def ostrzezenie_waluty_rachunku(conn: sqlite3.Connection, waluta: str) -> str | None:
+    """Ostrzeżenie przed wysyłką, gdy domyślny rachunek nie jest w walucie faktury: wydruk pokazałby rachunek
+    w innej walucie. Brak domyślnego rachunku daje `None`, bo `_rachunek_wlasny_domyslny` odmawia tym samym przed
+    numerem. Waluta NULL przy fakturze obcej to osobny przypadek: program nie wie, w jakiej walucie jest rachunek."""
+    wiersz = conn.execute(
+        "SELECT waluta FROM rachunek_bankowy WHERE wlasciciel_typ = 'wlasny' AND aktywny = 1 AND domyslny = 1"
+    ).fetchone()
+    if wiersz is None:
+        return None
+    waluta_rachunku = wiersz[0]
+    if waluta_rachunku is None:
+        if waluta == "PLN":
+            return None
+        return (
+            f"Program nie zna waluty domyślnego rachunku firmy, a faktura jest w {waluta}. Wydruk może pokazać "
+            "rachunek w innej walucie: ustaw walutę rachunku w kartotece."
+        )
+    if waluta_rachunku == waluta:
+        return None
+    return (
+        f"Domyślny rachunek firmy jest w walucie {waluta_rachunku}, a faktura w {waluta}. Wydruk pokaże rachunek "
+        "w innej walucie niż faktura."
+    )
+
+
 def _odmow_przy_ukladzie_plaskim_certyfikatu(cfg: Konfiguracja, srodowisko: str) -> None:
     """Certyfikat KSeF w starym, płaskim układzie katalogu sekretów odmawia przed rezerwacją
     numeru (reguła twarda 8). Ta sama reguła co `ksef.auth`, która bez tego odmawiałaby dopiero

@@ -48,6 +48,7 @@ from eliczydlo.bledy import (
 from eliczydlo.core import config as core_config
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.core.stop_9a import sprawdz as stop_9a_sprawdz
+from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.oss import sprzedaz as oss_sprzedaz
 from eliczydlo.oss.model import OssPozycja
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
@@ -899,6 +900,9 @@ class PodsumowanieFaktury:
     ostrzezenie_oss: str | None
     #: Podatek państwa konsumenta (OSS, IOSS), zawarty w `brutto`.
     vat_panstwa: Decimal
+    #: Rachunek domyślny nie jest w walucie faktury (albo jego waluty program nie zna przy fakturze obcej).
+    #: Nie blokuje wystawienia; `None`, gdy waluty się zgadzają.
+    ostrzezenie_rachunku: str | None
     #: Równowartość w złotych po kursie VAT (gdy waluta nie jest PLN), liczona jak w rejestrze VAT.
     netto_pln: Decimal | None = None
     vat_pln: Decimal | None = None
@@ -979,6 +983,7 @@ def policz_podsumowanie(
         ostrzezenie_9a=ostrzezenie_9a(cfg, nabywca_nip),
         ostrzezenie_oss=oss_sprzedaz.ostrzezenie_progu(conn, dane_podgladu),
         vat_panstwa=sumy.vat_panstwa,
+        ostrzezenie_rachunku=faktury_wystaw.ostrzezenie_waluty_rachunku(conn, waluta),
         netto_pln=None if dane_waluty is None else dane_waluty.netto_pln,
         vat_pln=None if dane_waluty is None else dane_waluty.vat_pln,
         brutto_pln=None if dane_waluty is None else dane_waluty.brutto_pln,

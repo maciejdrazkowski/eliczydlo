@@ -5843,6 +5843,14 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
         conn.close()
         print(f"BŁĄD: {e}")
         return 1
+    # Rachunek domyślny w innej walucie nie blokuje wystawienia, ale wydruk pokazałby inny rachunek niż
+    # faktura. Ten sam tekst niesie `PodsumowanieFaktury.ostrzezenie_rachunku`, z którego czyta też strona.
+    ostrzezenie_rachunku = faktury_wystaw.ostrzezenie_waluty_rachunku(
+        conn, str(args.waluta or "PLN").strip().upper()
+    )
+    if ostrzezenie_rachunku is not None:
+        print(f"OSTRZEŻENIE: {ostrzezenie_rachunku}")
+
     if tor_ksiag:
         return _wystaw_fakture_w_ksiegach(
             cfg,

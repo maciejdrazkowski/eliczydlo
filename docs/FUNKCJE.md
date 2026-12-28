@@ -161,6 +161,7 @@ albo `faktury cykliczne uruchom` (szablony). Odpowiedzi na JST i GV (`--jst`, `-
 bo stara faktura ich nie przenosi. Wystawia ją dopiero zatwierdzenie: `faktury wystaw-z-planu`,
 strona Faktury sprzedaży albo lista planów. Odmowy przed numerem (rachunek własny, zamknięty miesiąc,
 art. 9a, otwarta próba KSeF) nie zużywają numeru, a ta sama logika działa w CLI, oknie i na stronie.
+Gdy domyślny rachunek firmy nie jest w walucie faktury (a przy fakturze w walucie obcej nie ma waluty rachunku w kartotece), CLI i strona przed wysyłką pokazują ostrzeżenie, że wydruk pokaże rachunek w innej walucie. Ostrzeżenie nie blokuje wystawienia.
 Stany, daty i odmowy: `src/eliczydlo/faktury/README.md`, sekcja „Plany faktur (kartoteka)”.
 
 Propozycja faktury dla stałego klienta (`faktury propozycja --nip NIP`): program bierze pozycje, termin płatności i adres sprzedawcy z jego ostatniej wystawionej faktury FV, a niczego nie zapisuje. Znaczniki JST, GV, GTU, TP i znaczniki usług z tej faktury są tylko wypisane do potwierdzenia, bo formularz ich nie zaznacza: odpowiedź podaje się w nowym formularzu od nowa. Przy walucie innej niż PLN i przy sprzedaży OSS propozycja nie niesie pozycji.
