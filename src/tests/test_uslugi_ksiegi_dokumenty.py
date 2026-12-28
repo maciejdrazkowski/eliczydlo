@@ -2196,6 +2196,39 @@ def test_kontrahent_przypisana_i_rozliczona_pozycja_liczy_sie_raz(
     assert uslugi_kontrahenci._zaplacono_pln_zbiorczo(conn, [faktura_id]) == {faktura_id: Decimal("500.00")}
 
 
+def test_do_zaplaty_nie_pokazuje_faktury_rozliczonej_pozycja_bez_przypisania(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Zakup PLN 500,00 zł zadekretowany, bez zapłaty na liście: 500,00 zł do zapłaty. Potem rozliczenie rozrachunku
+    pozycją wyciągu -500,00 zł bez przypisania do faktury. Saldo 500,00 - 500,00 = 0,00 zł, więc faktura nie jest na liście
+    „Do zapłaty” (`do_zaplaty`), a `faktura_do_zaplaty` daje `None`. Kontrola przed rozliczeniem: faktura na liście jest,
+    więc asercja o zniknięciu coś dowodzi. Przed poprawką `_stan_zaplat` nie znał rozliczeń spoza przydziałów,
+    faktura została na liście z 500,00 zł i dałaby się zapłacić drugi raz."""
+    from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn, numer="FZ 7/2027", netto="400.00", vat="100.00", brutto="500.00")
+    _dekret_zakupu(cfg, conn, faktura_id, odliczenie="pelne", proporcja=None)
+    assert "FZ 7/2027" in [p.faktura.numer_faktury for p in uslugi_kontrahenci.do_zaplaty(conn, _TERMIN)]
+
+    rozrachunek_id = _rozrachunek_zakupu(conn, faktura_id)
+    konto = ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id).konto_numer
+    pozycja_id = _pozycja_wyciagu(
+        conn, kwota="-500.00", opis="Przelew bez przypisania", hash_pozycji="hash-do-zaplaty-bez-przypisania",
+        iban="PL61109010140000071219812874",
+    )
+    ksiegi_rozrachunki.rozlicz(
+        conn,
+        rozrachunek_id=rozrachunek_id,
+        zapis_id=_wplata_na_konto_dostawcy(conn, konto, "500.00"),
+        wyciag_pozycja_id=pozycja_id,
+        waluta_pozycji="PLN",
+    )
+
+    assert "FZ 7/2027" not in [p.faktura.numer_faktury for p in uslugi_kontrahenci.do_zaplaty(conn, _TERMIN)]
+    assert uslugi_kontrahenci.faktura_do_zaplaty(conn, faktura_id, _TERMIN) is None
+
+
 def test_prognoza_pln_rozliczona_w_ksiegach_znika_z_zakupow(
     tmp_path: Path, spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
