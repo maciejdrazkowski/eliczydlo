@@ -6,6 +6,7 @@ a nie sam kod odpowiedzi. Odmowa nie zostawia wiersza.
 
 from __future__ import annotations
 
+import re
 from datetime import date
 
 import pytest
@@ -249,3 +250,31 @@ def test_zaplacenie_przed_czynnoscia_odmawia_i_nie_zapisuje(klient, csrf_sesji, 
 
     assert "jest przed czynnością" in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna WHERE zaplacono IS NOT NULL") == 0
+
+
+def test_zapis_po_terminie_pokazuje_ostrzezenie(klient, csrf_sesji):
+    """Zakup z 10.03.2027 ma termin 24.03.2027; zegar testów stoi na 31.12.2027, więc termin minął."""
+    odp = _zapisz(klient, csrf_sesji, rodzaj="zakup_od_osoby_prywatnej", wartosc="3500")
+
+    assert odp.status_code == 200
+    assert "Termin zapłaty minął 24.03.2027" in odp.text
+
+
+def test_tabela_pokazuje_dzien_zaplaty_po_zapisie(klient, csrf_sesji, baza_ksiegowa):
+    _zapisz(klient, csrf_sesji, rodzaj="zakup_od_osoby_prywatnej", wartosc="3500")
+    numer = liczba(baza_ksiegowa, "SELECT id FROM czynnosc_cywilnoprawna")
+    _zaplacone(klient, csrf_sesji, czynnosc_id=str(numer), data="2027-03-20")
+
+    strona = klient.get("/czynnosci-cywilnoprawne")
+
+    assert strona.status_code == 200
+    assert "<th>Zapłacono</th>" in strona.text
+    assert "20.03.2027" in strona.text
+
+
+def test_pola_formularzy_maja_unikalne_id(klient, csrf_sesji):
+    """Makro `pole` daje id = nazwa, więc sekcja zapłaty i sekcja wycofania nie mogą mieć tych samych id."""
+    strona = klient.get("/czynnosci-cywilnoprawne")
+
+    identyfikatory = re.findall(r'id="(data|czynnosc_id|potwierdzenie)"', strona.text)
+    assert len(identyfikatory) == len(set(identyfikatory)), identyfikatory

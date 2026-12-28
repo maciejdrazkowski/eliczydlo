@@ -337,3 +337,30 @@ def test_odmowa_zaplaty_zostawia_czynnosc_na_liscie_zaplaty(qtbot, watek, monkey
     assert bledy[0].kod == "czynnosc.zaplata_przed_czynnoscia"
     assert ekran._przycisk_zaplaty.isEnabled()
     assert ekran._wybor_zaplaty.count() == 1
+
+
+def test_ostrzezenie_po_terminie_widac_po_zapisie(qtbot, watek):
+    cfg, watek_, sciezka = watek
+    ekran = EkranCzynnosciCywilnoprawne(cfg, watek_)
+    qtbot.addWidget(ekran)
+    ekran._rodzaj.setCurrentIndex(ekran._rodzaj.findData("zakup_od_osoby_prywatnej"))
+    ekran._data.setDate(QDate(2027, 3, 10))
+    ekran._wartosc.setText("3500")
+    ekran._zapisz()
+
+    qtbot.waitUntil(lambda: ekran._wartosc.text() == "", timeout=5000)
+    assert "minął 24.03.2027" in ekran._ostrzezenie.text()
+
+
+def test_ostrzezenie_nie_pojawia_sie_w_terminie(qtbot, watek, monkeypatch):
+    monkeypatch.setattr(uslugi_czynnosci, "dzisiaj", lambda: date(2027, 3, 15))
+    cfg, watek_, sciezka = watek
+    ekran = EkranCzynnosciCywilnoprawne(cfg, watek_)
+    qtbot.addWidget(ekran)
+    ekran._rodzaj.setCurrentIndex(ekran._rodzaj.findData("zakup_od_osoby_prywatnej"))
+    ekran._data.setDate(QDate(2027, 3, 10))
+    ekran._wartosc.setText("3500")
+    ekran._zapisz()
+
+    qtbot.waitUntil(lambda: ekran._wartosc.text() == "", timeout=5000)
+    assert ekran._ostrzezenie.text() == ""

@@ -611,3 +611,75 @@ def test_druga_zaplata_tej_samej_czynnosci_odmawia(jdg):
         )
 
     assert blad.value.kod == "czynnosc.juz_zaplacona"
+
+
+def test_zaplata_czynnosci_bez_pcc_odmawia_przed_zapisem(jdg):
+    """Zakup 3000 zł jest w zwolnieniu (PCC 0 zł, bez terminu), pożyczka udzielona przez JDG nie ma podatku.
+    Nie ma więc czego oznaczyć: odmowa przed zapisem, bez wiersza zapłaty i bez wpisu w dzienniku."""
+    cfg, conn = jdg
+    zwolniona = _zapisz(cfg, conn, rodzaj=pcc.ZAKUP_RUCHOMOSCI, data=date(2027, 3, 10), wartosc="3000")
+    udzielona = _zapisz(cfg, conn, rodzaj=pcc.POZYCZKA_UDZIELONA, data=date(2027, 3, 10), wartosc="5000")
+    assert zwolniona.termin is None and udzielona.termin is None
+
+    for numer in (zwolniona.id, udzielona.id):
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_czynnosci.oznacz_zaplacone(
+                cfg, conn, czynnosc_id=numer, data=DZISIAJ, kontekst=kontekst_testowy("zapłata"), dzisiaj=DZISIAJ
+            )
+        assert blad.value.kod == "czynnosc.bez_podatku"
+
+    assert conn.execute("SELECT count(*) FROM czynnosc_cywilnoprawna WHERE zaplacono IS NOT NULL").fetchone()[0] == 0
+    assert [w for w in dziennik.wpisy(conn) if w["operacja"] == uslugi_czynnosci.OPERACJA_ZAPLATY] == []
+
+
+def test_wycofanie_zaplaconej_czynnosci_zostawia_dzien_zaplaty_w_dzienniku(jdg):
+    """Zakup 3500 zł, zapłata 20.03.2027, potem wycofanie. Zwracana czynność i wpis wycofania niosą dzień zapłaty
+    (`zaplacono` w `dane_przed`), a nie tylko osobny wpis o zapłacie."""
+    cfg, conn = jdg
+    czynnosc = _zapisz(cfg, conn, rodzaj=pcc.ZAKUP_RUCHOMOSCI, data=date(2027, 3, 10), wartosc="3500")
+    uslugi_czynnosci.oznacz_zaplacone(
+        cfg, conn, czynnosc_id=czynnosc.id, data=date(2027, 3, 20), kontekst=kontekst_testowy("zapłata"), dzisiaj=DZISIAJ
+    )
+
+    usunieta = uslugi_czynnosci.wycofaj(
+        cfg, conn, czynnosc_id=czynnosc.id, kontekst=kontekst_testowy("wycofanie zapłaconej")
+    )
+
+    assert usunieta.zaplacono == date(2027, 3, 20)
+    wpis = [w for w in dziennik.wpisy(conn) if w["operacja"] == uslugi_czynnosci.OPERACJA_WYCOFANIA][-1]
+    assert json.loads(wpis["dane_przed"])["zaplacono"] == "2027-03-20"
+
+
+def test_ostrzezenie_po_terminie_mowi_o_minietym_terminie(jdg):
+    """Zakup z 10.03.2027 ma termin 24.03.2027 (środa). W dniu terminu ostrzeżenia nie ma, dzień później już jest.
+    Czynność bez PCC nie dostaje ostrzeżenia nigdy."""
+    cfg, conn = jdg
+    czynnosc = _zapisz(cfg, conn, rodzaj=pcc.ZAKUP_RUCHOMOSCI, data=date(2027, 3, 10), wartosc="3500")
+    zwolniona = _zapisz(cfg, conn, rodzaj=pcc.ZAKUP_RUCHOMOSCI, data=date(2027, 3, 10), wartosc="3000")
+
+    assert uslugi_czynnosci.ostrzezenie_po_terminie(czynnosc, date(2027, 3, 24)) is None
+    ostrzezenie = uslugi_czynnosci.ostrzezenie_po_terminie(czynnosc, date(2027, 3, 25))
+    assert ostrzezenie is not None and "minął 24.03.2027" in ostrzezenie
+    assert uslugi_czynnosci.ostrzezenie_po_terminie(zwolniona, date(2028, 1, 1)) is None
+
+
+def test_pcc_po_terminie_nie_wchodzi_do_zestawu_bez_zaleglosci(jdg):
+    """Kalendarz i prognoza biorą terminy z `po_terminie=False`: zaległy PCC tam nie wchodzi, a w skrzynce jest."""
+    cfg, conn = jdg
+    _zapisz(cfg, conn, rodzaj=pcc.ZAKUP_RUCHOMOSCI, data=date(2027, 3, 10), wartosc="3500")
+
+    bez_zaleglosci = uslugi_skrzynka.terminy_podmiotu(cfg, conn, DZISIAJ, po_terminie=False)
+
+    assert not any(t.opis.startswith("Po terminie: PCC") for t in bez_zaleglosci)
+    assert len(_pcc_po_terminie(cfg, conn)) == 1
+
+
+def test_polecenie_naprawy_po_terminie_prosi_o_dzien_zaplaty(jdg):
+    """Polecenie naprawy w skrzynce nie wstawia dzisiejszej daty jako dnia zapłaty: użytkownik wpisuje dzień, który
+    faktycznie zapłacił."""
+    cfg, conn = jdg
+    _zapisz(cfg, conn, rodzaj=pcc.ZAKUP_RUCHOMOSCI, data=date(2027, 3, 10), wartosc="3500")
+
+    [pozycja] = _pcc_po_terminie(cfg, conn)
+
+    assert pozycja.naprawa.endswith("--data RRRR-MM-DD")
