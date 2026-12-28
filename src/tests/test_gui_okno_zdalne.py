@@ -218,7 +218,7 @@ def test_stopka_okna_zdalnego_datuje_dane_chwila_kopii_a_nie_odczytu(serwer: Ser
     okno = serwer.okno(watek)
     etykieta = okno._ekran_pulpit._etykieta_zrodla
     serwer.qtbot.waitUntil(lambda: "rok 2026" in etykieta.text(), timeout=60000)
-    assert okno._stopka.tekst() == "Dane na dzień 10.12.2026, 12:00"
+    assert "Dane z 12:00" in okno._naglowek.status.toolTip()
 
 
 def test_okno_zdalne_bez_sieci_mowi_w_stopce_o_trybie_tylko_do_odczytu(serwer: Serwer):

@@ -146,7 +146,9 @@ class NaglowekProgramu(QWidget):
         uklad.setSpacing(styl.ODSTEP_S)
         uklad.addWidget(self._nazwa)
         uklad.addWidget(self.pigulka_formy)
-        uklad.addWidget(self.wybor_podmiotu)
+        # Lista firm bierze wolne miejsce nagłówka: ona ma najdłuższą treść (NIP i nazwa),
+        # więc przy 1180 px chudnie i skraca się od końca nazwy, a NIP zostaje.
+        uklad.addWidget(self.wybor_podmiotu, 1)
         uklad.addWidget(separator(poziomy=False))
         uklad.addWidget(self.przycisk_wstecz)
         uklad.addWidget(self._miesiac)
@@ -259,6 +261,7 @@ class PasStanu(QWidget):
 
         self._tekst = QLabel()
         self._tekst.setObjectName("pas_stanu_tekst")
+        self._tekst.setWordWrap(True)
         self._odswiez = QPushButton("Odśwież kopię")
         self._odswiez.setObjectName("pas_stanu_odswiez")
         self._odswiez.setFlat(True)
