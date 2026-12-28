@@ -31,6 +31,10 @@ import os  # noqa: E402
 import httpx  # noqa: E402
 import pytest  # noqa: E402
 
+from eliczydlo.core import zegar as _zegar_programu  # noqa: E402
+
+#: Oryginał `zegar.teraz` zapamiętany przy imporcie conftest, zanim jakikolwiek test go podmieni.
+_ORYGINALNY_TERAZ = _zegar_programu.teraz
 from eliczydlo.podatki import rejestr_regul, stawki  # noqa: E402
 from eliczydlo.uslugi import inicjacja, rejestr_podmiotow  # noqa: E402
 from eliczydlo.uslugi import przeksztalcenie as uslugi_przeksztalcenie  # noqa: E402
@@ -549,7 +553,13 @@ def _data_zaplaty_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> None:
     które podmieniają tę funkcję same."""
     from eliczydlo.uslugi import prawo_odliczenia
 
-    monkeypatch.setattr(prawo_odliczenia, "dzisiaj", lambda: date(2027, 12, 31))
+    def dzisiaj_testu() -> date:
+        """Zegar nietknięty przez test: koniec 2027 r. Zegar podmieniony przez test: dzień z tego zegara."""
+        if _zegar_programu.teraz is _ORYGINALNY_TERAZ:
+            return date(2027, 12, 31)
+        return _zegar_programu.teraz().date()
+
+    monkeypatch.setattr(prawo_odliczenia, "dzisiaj", dzisiaj_testu)
 
 
 @pytest.fixture(autouse=True)

@@ -26,6 +26,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import import_uslug
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.uslugi import korekty_vat
+from eliczydlo.uslugi import prawo_odliczenia
 from eliczydlo.uslugi import towary_ue as uslugi_towary_ue
 from eliczydlo.uslugi import zakupy_zagraniczne
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
@@ -716,6 +717,7 @@ def test_data_zaplaty_w_zlym_formacie_odmawia_bez_wiersza(cfg, conn, monkeypatch
 
 def test_data_zaplaty_z_jutra_odmawia_w_wnt_i_imporcie_bez_wiersza(cfg, conn, monkeypatch):
     monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 3, 20, 10, 0, tzinfo=UTC))
+    monkeypatch.setattr(prawo_odliczenia, "dzisiaj", lambda: date(2027, 3, 20))
     przed = _liczniki(conn)
 
     with pytest.raises(NieprawidloweDaneError) as blad_wnt:
@@ -730,6 +732,7 @@ def test_data_zaplaty_z_jutra_odmawia_w_wnt_i_imporcie_bez_wiersza(cfg, conn, mo
 
 def test_data_zaplaty_z_jutra_odmawia_przy_zmianie_prawa_i_zostawia_prawo(cfg, conn, monkeypatch):
     monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 3, 20, 10, 0, tzinfo=UTC))
+    monkeypatch.setattr(prawo_odliczenia, "dzisiaj", lambda: date(2027, 3, 20))
     wynik = _wnt_przez_usluge(conn, data_zaplaty="2027-03-20")
 
     with pytest.raises(NieprawidloweDaneError) as blad:
@@ -759,6 +762,7 @@ def test_data_zaplaty_z_dzisiaj_przechodzi_i_zapisuje_date(cfg, conn, monkeypatc
 
 def test_import_i_art17_z_zaplata_z_przyszlosci_odmawiaja_tym_samym_zdaniem_co_wnt(cfg, conn, monkeypatch):
     monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 3, 20, 10, 0, tzinfo=UTC))
+    monkeypatch.setattr(prawo_odliczenia, "dzisiaj", lambda: date(2027, 3, 20))
     przed = _liczniki(conn)
 
     with pytest.raises(NieprawidloweDaneError) as blad_wnt:
@@ -1181,6 +1185,7 @@ def test_data_z_przyszlosci_odmawia_przy_zmianie_i_zostawia_prawo(cfg, conn, mon
     _metoda_kasowa(conn, True)
     wynik = _zakup(cfg, conn, odliczenie="brak")
     monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 3, 20, 10, 0, tzinfo=UTC))
+    monkeypatch.setattr(prawo_odliczenia, "dzisiaj", lambda: date(2027, 3, 20))
     przed = _liczniki(conn)
 
     with pytest.raises(NieprawidloweDaneError) as blad:

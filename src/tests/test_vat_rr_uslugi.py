@@ -26,6 +26,7 @@ from eliczydlo.core import db
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.faktury import rr_pdf
 from eliczydlo.jpk import pkpir, v7m
+from eliczydlo.uslugi import prawo_odliczenia
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import model as rv_model
@@ -1284,6 +1285,8 @@ def test_zaplata_z_przyszlosci_odmawia_przed_zapisem(cfg, conn, monkeypatch):
     # Zegar 1.04.2027, przelew z 2.04.2027: odmowa zanim cokolwiek się zapisze. Faktura zostaje bez zapłaty,
     # a rejestr VAT nie dostaje wiersza, także dla formy przelew z tytułem.
     monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 4, 1, 10, 0, tzinfo=UTC))
+    # Bramka daty zapłaty czyta dzień z `prawo_odliczenia.dzisiaj`, a fixture w conftest ustawia go na koniec 2027 r.
+    monkeypatch.setattr(prawo_odliczenia, "dzisiaj", lambda: date(2027, 4, 1))
     rolnik_id = _rolnik(conn)
     wynik = _wystaw(cfg, conn, rolnik_id, data_nabycia=date(2027, 4, 1), data_wystawienia=date(2027, 4, 1))
 
