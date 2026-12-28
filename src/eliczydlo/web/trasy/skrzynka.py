@@ -412,7 +412,7 @@ def kalendarz(
 
 
 def _odpowiedz_obnizenia(
-    request: Request, kon: KontekstEkranu, wynik: dict[str, Any], stan: str, *, tytul: str, zawsze: bool
+    request: Request, kon: KontekstEkranu, wynik: dict[str, Any], stan: operacje.StanOperacji, *, tytul: str, zawsze: bool
 ) -> Response:
     """Wynik zapisu albo usunięcia obniżenia z art. 108d. 303 na skrzynkę gubi tekst, więc program zostawia go na stronie,
     gdy ma coś do powiedzenia ponad potwierdzenie: zdanie o korekcie deklaracji po przyjętym JPK (`uwaga`) albo, przy
