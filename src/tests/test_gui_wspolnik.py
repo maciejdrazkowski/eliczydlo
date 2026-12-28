@@ -275,3 +275,18 @@ def test_wybor_okresu_wstawia_jego_daty_do_poprawki(qtbot, tmp_path, pomost_zada
     panel._przycisk_popraw.click()
     qtbot.waitUntil(lambda: "Poprawiono okres wspólnika" in panel._komunikat.text(), timeout=10000)
     assert _wiersze_okresow(sciezka_bazy) == [("2027-03-02", "2027-06-30")]
+
+
+def test_potwierdzenie_korekty_dra_czysci_sie_po_udanym_zapisie(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    """Potwierdzenie korekty DRA dotyczy jednej zmiany. Po udanym wpisie pole wraca do odznaczonego, więc kolejna
+    zmiana bez zaznaczenia dostaje odmowę, a nie cichą zgodę na przeliczenie rozliczonych miesięcy.
+    MUTACJA-DOWÓD: bez czyszczenia w gałęzi zapisu pole po odpowiedzi nadal pokazuje zaznaczenie."""
+    cfg, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_wspolnik
+
+    panel._pole_wpis.setText("2027-03-01")
+    panel._potwierdzenie_okresu.setChecked(True)
+    panel._przycisk_wpis.click()
+    qtbot.waitUntil(lambda: "Zapisano wpis wspólnika" in panel._komunikat.text(), timeout=10000)
+    assert panel._potwierdzenie_okresu.isChecked() is False

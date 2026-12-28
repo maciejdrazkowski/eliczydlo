@@ -72,7 +72,10 @@ class WpisInformacji:
     rodzaj: str
     sciezka_xml: str
     sha256: str
+    #: Złożona i nieodrzucona: ona jest stanem BYŁO.
     zlozono: bool
+    #: Złożona, ale urząd ją odrzucił. Nie wchodzi do BYŁO, więc `zlozono` jest wtedy False.
+    odrzucone: bool = False
 
 
 @dataclass(frozen=True)
@@ -113,9 +116,11 @@ def sprawdz_okres(okres: str) -> None:
 
 
 def informacja_wymagana(conn: sqlite3.Connection, okres: str) -> bool:
-    """Czy za `okres` są WDT albo usługi art. 28b na rzecz podatnika UE, także wykluczone bez dowodu wywozu."""
+    """Czy za `okres` jest pozycja VAT-UE: WDT albo usługa art. 28b, która wchodzi do pliku. WDT wypadnięte bez
+    dowodu wywozu nie wymaga informacji, bo `generuj` dla samych takich dostaw odmawia. Brak dowodu przed terminem
+    pokazuje skrzynka jako brak dowodu wywozu, a po dowodzie dostawa wchodzi jako pozycja."""
     jest = vat_dane.zbierz(conn, okres)
-    return bool(jest.pozycje or jest.wykluczone)
+    return bool(jest.pozycje)
 
 
 def zlozona(conn: sqlite3.Connection, okres: str) -> bool:
@@ -339,6 +344,7 @@ def odnotuj(
     skrócie to odmowa (`zlozenia.plik_zlozony_zmieniony`). Zwraca id wpisu
     w `zlozenie`."""
     sprawdz_okres(okres)
+    _sprawdz_zlozenie_po_okresie(okres, zlozono)
     skrot = sha256.lower()
     with operacja(conn, kontekst), transakcja(conn):
         wiersz = conn.execute(
@@ -371,6 +377,23 @@ def odnotuj(
             (zlozenie_id, informacja_id),
         )
     return zlozenie_id
+
+
+def _sprawdz_zlozenie_po_okresie(okres: str, zlozono: str) -> None:
+    """Informację VAT-UE składa się po zakończeniu miesiąca, więc data z formularza nie może być wcześniejsza niż
+    ostatni dzień okresu. Złą datę zapisu odrzuca `uslugi_zlozenia.odnotuj`, a tu pomijamy sprawdzenie."""
+    try:
+        zlozono_dnia = date.fromisoformat(zlozono[:10])
+    except ValueError:
+        return
+    koniec = date(int(okres[:4]), int(okres[5:7]), calendar.monthrange(int(okres[:4]), int(okres[5:7]))[1])
+    if zlozono_dnia <= koniec:
+        raise VatUeError(
+            f"Informacja VAT-UE za {okres} składa się po zakończeniu miesiąca, a podana data złożenia to "
+            f"{zlozono_dnia.isoformat()}, przy końcu okresu {koniec.isoformat()}. Odnotuj złożenie tej daty, "
+            "która przypada po końcu miesiąca.",
+            kod="vat_ue.zlozenie_przed_koncem_okresu",
+        )
 
 
 def _informacje_do_wyrownania(conn: sqlite3.Connection, okres: str, zlozona_id: int) -> list[int]:
@@ -454,16 +477,24 @@ def odnotuj_korekte_call_off(
 
 
 def stan(conn: sqlite3.Connection, okres: str) -> tuple[WpisInformacji, ...]:
-    """Wygenerowane informacje za okres, od najstarszej. Czyta bez zmian."""
+    """Wygenerowane informacje za okres, od najstarszej. Czyta bez zmian. Status złożenia decyduje o `zlozono` i
+    `odrzucone` tak samo jak w `_ostatnia_zlozona`: odrzucone złożenie nie jest złożeniem."""
     sprawdz_okres(okres)
     wiersze = conn.execute(
-        "SELECT id, okres, rodzaj, sciezka_xml, sha256, zlozenie_id FROM vat_ue_informacja "
-        "WHERE okres = ? ORDER BY id",
+        "SELECT i.id, i.okres, i.rodzaj, i.sciezka_xml, i.sha256, z.status "
+        "FROM vat_ue_informacja AS i LEFT JOIN zlozenie AS z ON z.id = i.zlozenie_id "
+        "WHERE i.okres = ? ORDER BY i.id",
         (okres,),
     ).fetchall()
     return tuple(
         WpisInformacji(
-            id=w[0], okres=w[1], rodzaj=w[2], sciezka_xml=w[3], sha256=w[4], zlozono=w[5] is not None
+            id=w[0],
+            okres=w[1],
+            rodzaj=w[2],
+            sciezka_xml=w[3],
+            sha256=w[4],
+            zlozono=w[5] is not None and w[5] != "odrzucone",
+            odrzucone=w[5] == "odrzucone",
         )
         for w in wiersze
     )
