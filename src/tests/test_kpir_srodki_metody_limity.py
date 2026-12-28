@@ -1424,3 +1424,25 @@ def test_obnizona_stawka_745_osobowego_porownuje_z_pozycja_pozostale(conn: sqlit
             kategoria_samochodu="a", rodzaj_stawki="obnizona",
         )
     assert blad.value.kod == "kpir.stawka_nie_obnizona"
+
+
+def test_uzupelnienie_kategorii_741_z_wersji_010_zwraca_miesiace_w_pelnej_kwocie(conn: sqlite3.Connection):
+    """KŚT 741 z wersji 0.1.0: migracja 0485 ustawiła `samochod_osobowy = 1`, a kategorii nie ma. Dwa odpisy poszły
+    w pełnej kwocie. Ręcznie: 300 000,00 zł x 20 % / 12 = 5 000,00 zł miesięcznie, więc za 2026-08 i 2026-09 koszt to
+    10 000,00 zł. Limit kategorii a to 225 000 zł, więc oba miesiące są ponad limitem i wracają do uzupełnienia.
+    Przed poprawką warunek patrzył na `samochod_osobowy` i lista nie powstawała: funkcja nic nie zwracała."""
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Samochod osobowy", "741", date(2026, 7, 15), Decimal("300000"), Decimal("0.20"),
+        kategoria_samochodu="a",
+    )
+    srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+    srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-09")
+    conn.execute(
+        "UPDATE srodek_trwaly SET kategoria_samochodu = NULL, samochod_osobowy = 1 WHERE id = ?", (srodek_id,)
+    )
+    conn.commit()
+
+    miesiace = srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, kategoria_samochodu="a")
+
+    assert miesiace == ("2026-08", "2026-09")
+    assert _ostatni_dziennik_uzupelnienia(conn)["odpisy_w_pelnej_kwocie"] == ["2026-08", "2026-09"]
