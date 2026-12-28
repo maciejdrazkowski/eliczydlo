@@ -786,8 +786,11 @@ def test_zapis_w_kolejce_za_zadaniem_przeladowuje_okno_z_nowym_adresem(
 
     # Okno wysyła własne zadania przy budowie ekranów, więc czekam, aż kolejka się opróżni, zanim ustawię kolejkę testu.
     qtbot.waitUntil(lambda: przelacznik.watek.zadan_w_toku() == 0, timeout=10000)
-    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+    # Czekam na odczyt tego ekranu, a nie na pierwszy wynik: ten, który wraca najpierw, może być odczytem okna.
+    with pomost_zadan.czekaj_na(qtbot, "centrum_ustawienia_firmy_dane", timeout=5000):
         ekran.odswiez()
+    # Odczyt zajmuje przycisk zapisu, a klik w zajęty przycisk nic nie robi: czekam, aż odpowiedź dojdzie do ekranu.
+    qtbot.waitUntil(lambda: ekran._przycisk_zapisz.isEnabled(), timeout=5000)
     ekran._pola["firma.adres"].setText("ul. Testowa 1, 00-001 Warszawa")
     # Zadanie w tle idzie pierwsze, zapis za nim: kolejka jest FIFO, a liczby zadań nie porównuję, bo okno dorzuca własne.
     przelacznik.watek.wykonaj("zadanie-w-tle", lambda cfg, conn, kontekst: zwolnij.wait(2), opis="test kolejki")
