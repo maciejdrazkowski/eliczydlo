@@ -1234,3 +1234,20 @@ def test_faktura_vat_rr_nie_trafia_na_liste_do_zaplaty(klient, csrf_sesji, baza_
     assert strona.status_code == 200, strona.text
     assert 'value="7">FV/ZAKUP/DUZA, ' in strona.text
     assert "RR/2027/0001" not in strona.text
+
+
+def test_karta_bez_historii_ze_statusem_jest_oznaczona_i_nie_pokazuje_daty(klient, csrf_sesji, baza_ksiegowa):
+    """Karta ze statusem sprzed historii sprawdzeń: strona pokazuje „data nieznana” i plakietkę „zweryfikowany dawno”,
+    a nie datę z karty udającą sprawdzenie.
+
+    MUTACJA-DOWOD: `przestarzaly=False` dla przypadku bez `data_statusu` — plakietka znika.
+    """
+    _zasiej(baza_ksiegowa)
+    baza_ksiegowa.execute("DELETE FROM status_vat_dostawcy_na_dzien WHERE nip = '1112223344'")
+    baza_ksiegowa.commit()
+
+    odp = klient.get("/kontrahenci")
+
+    assert "data nieznana" in odp.text
+    assert "zweryfikowany dawno" in odp.text
+    assert "2026-07-01 (92 dni temu)" not in odp.text
