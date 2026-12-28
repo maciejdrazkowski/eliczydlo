@@ -345,6 +345,12 @@ def _rok_skladania_biezacy() -> int:
     return date.today().year
 
 
+def _dzisiaj() -> date:
+    """Dzień, w którym układana jest lista czynności. Osobna funkcja, jak
+    `_rok_skladania_biezacy`, żeby test mogł podać inny dzień."""
+    return date.today()
+
+
 def _platforma_biezaca() -> str:
     """Platforma procesu, z której `zbuduj_config` bierze domyślny wybór.
 
@@ -781,13 +787,26 @@ def _czynnosci_wlasciciela(
             "więc zaliczki liczy `spolka zaliczki policz` dopiero z listą wspólników."
         )
     if cfg.rodzaj_ksiegi == "kpir":
+        if cfg.data_rozpoczecia.year < _dzisiaj().year:
+            # Rok startu działalności nie jest rokiem pierwszej księgi w programie,
+            # więc rok i datę księgi wpisuje właściciel.
+            rok, data = "<rok>", "<RRRR-MM-DD>"
+            o_miejscach = (
+                " `<rok>` to rok pierwszej księgi prowadzonej w programie, "
+                "`<RRRR-MM-DD>` to jej pierwszy dzień."
+            )
+        else:
+            rok, data = str(cfg.data_rozpoczecia.year), cfg.data_rozpoczecia.isoformat()
+            o_miejscach = ""
         czynnosci.append(
             "Wprowadź spis z natury na dzień otwarcia (remanent początkowy, "
-            f'pozycja 1 KPIR): eliczydlo --config "{plik}" kpir remanent '
-            f"--rok {cfg.data_rozpoczecia.year} --data {cfg.data_rozpoczecia.isoformat()} "
-            "--wartosc <kwota> --spis-pusty. Zamiast --spis-pusty podaj --pozycja "
-            "NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA dla każdego towaru; wartość musi być ich sumą. "
-            "Remanent zerowy też jest remanentem — ma być wpisany świadomie."
+            f'pozycja 1 KPIR). Bez towarów: eliczydlo --config "{plik}" kpir remanent '
+            f"--rok {rok} --data {data} --wartosc 0 --spis-pusty. "
+            f'Z towarami: eliczydlo --config "{plik}" kpir remanent '
+            f"--rok {rok} --data {data} --wartosc <kwota> --pozycja NAZWA:ILOSC:JM:CENA. "
+            "Każdy towar to osobne --pozycja, a wartość musi być ich sumą."
+            + o_miejscach
+            + " Remanent zerowy też jest remanentem — ma być wpisany świadomie."
         )
         czynnosci.append(
             f'Otwórz podmiot: eliczydlo --config "{plik}" kpir status. '

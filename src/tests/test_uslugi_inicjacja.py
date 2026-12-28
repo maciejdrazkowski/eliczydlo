@@ -260,6 +260,7 @@ def test_czynnosci_wlasciciela_wymieniaja_to_czego_program_nie_zrobi(
     gotowymi ścieżkami — wykonanie połowy z nich po cichu byłoby gorsze
     niż milczenie."""
     monkeypatch.setattr(inicjacja, "_platforma_biezaca", lambda: "win32")
+    monkeypatch.setattr(inicjacja, "_dzisiaj", lambda: DATA_STARTU)
     wynik = _zaloz(tmp_path, rejestr)
     tekst = "\n".join(wynik.czynnosci_wlasciciela)
 
@@ -273,9 +274,74 @@ def test_czynnosci_wlasciciela_wymieniaja_to_czego_program_nie_zrobi(
     )
 
 
+def test_remanent_starej_firmy_nie_wpisuje_roku_startu(
+    tmp_path: Path, rejestr: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Firma JDG od 1 marca 2015 r., lista układana 28 grudnia 2026 r. Ręcznie:
+    2015 < 2026, więc w poleceniach remanentu nie ma `2015` ani `2015-03-01`,
+    tylko miejsca `<rok>` i `<RRRR-MM-DD>`. Dwa polecenia: bez towarów kończy się
+    `--wartosc 0 --spis-pusty.`, z towarami `--wartosc <kwota> --pozycja NAZWA:ILOSC:JM:CENA.`
+    Stara postać `<kwota> --spis-pusty` znika."""
+    monkeypatch.setattr(inicjacja, "_dzisiaj", lambda: date(2026, 12, 28))
+    wynik = _zaloz(tmp_path, rejestr, data_rozpoczecia=date(2015, 3, 1))
+    tekst = "\n".join(wynik.czynnosci_wlasciciela)
+    remanenty = re.findall(r"kpir remanent ([^.\n]+)\.", tekst)
+
+    assert len(remanenty) == 2
+    for polecenie in remanenty:
+        assert "2015" not in polecenie
+    assert "kpir remanent --rok <rok> --data <RRRR-MM-DD> --wartosc 0 --spis-pusty." in tekst
+    assert (
+        "kpir remanent --rok <rok> --data <RRRR-MM-DD> --wartosc <kwota> "
+        "--pozycja NAZWA:ILOSC:JM:CENA."
+    ) in tekst
+    assert "<kwota> --spis-pusty" not in tekst
+    assert "`<rok>` to rok pierwszej księgi prowadzonej w programie" in tekst
+
+
+def test_remanent_firmy_z_biezacego_roku_nosi_rok_i_date_startu(
+    tmp_path: Path, rejestr: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Start 1 września 2026 r., lista układana 28 grudnia 2026 r. Ręcznie: rok startu
+    jest bieżący, więc polecenia nioszą `--rok 2026 --data 2026-09-01` i nie ma miejsc
+    `<rok>` ani `<RRRR-MM-DD>`."""
+    monkeypatch.setattr(inicjacja, "_dzisiaj", lambda: date(2026, 12, 28))
+    wynik = _zaloz(tmp_path, rejestr)
+    tekst = "\n".join(wynik.czynnosci_wlasciciela)
+
+    assert "kpir remanent --rok 2026 --data 2026-09-01 --wartosc 0 --spis-pusty." in tekst
+    assert (
+        "kpir remanent --rok 2026 --data 2026-09-01 --wartosc <kwota> "
+        "--pozycja NAZWA:ILOSC:JM:CENA."
+    ) in tekst
+    assert "<rok>" not in tekst
+
+
+def test_remanent_starej_firmy_przechodzi_przez_parser(
+    tmp_path: Path, rejestr: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Oba polecenia remanentu z miejscami `<rok>` i `<RRRR-MM-DD>` przechodzą przez
+    parser, gdy wypełni się je rokiem i datą startu firmy (2015, 2015-03-01).
+    Odmowa domeny (kod 1) jest dopuszczalna, odmowa składni (`SystemExit`) nie."""
+    monkeypatch.setattr(inicjacja, "_dzisiaj", lambda: date(2026, 12, 28))
+    wynik = _zaloz(tmp_path, rejestr, data_rozpoczecia=date(2015, 3, 1))
+    remanenty = [
+        argv for argv in _polecenia_z_listy(wynik.czynnosci_wlasciciela) if "remanent" in argv
+    ]
+
+    assert len(remanenty) == 2
+    for argv in remanenty:
+        try:
+            main(argv)
+        except SystemExit as e:
+            pytest.fail(f"parser odrzucił polecenie z listy: {argv} (kod {e.code})")
+
+
 #: Puste miejsca w poleceniach z listy i wartości, którymi test je wypełnia.
 _PODSTAWIENIA = {
     "<kwota>": "0",
+    "<rok>": "2015",
+    "<RRRR-MM-DD>": "2015-03-01",
     "<id>": "1",
     "<nazwa>": "2026",
     "<koniec>": "2027-08-31",

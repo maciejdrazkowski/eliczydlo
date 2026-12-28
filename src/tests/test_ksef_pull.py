@@ -1286,7 +1286,8 @@ def test_pobranie_padniete_po_starcie_pokazuje_sie_na_pulpicie_jako_przerwane(cf
     with pytest.raises(KsefError):
         _pull(cfg, srodowisko="test", client=httpx.Client(transport=httpx.MockTransport(handler)))
 
-    teraz = datetime.now(timezone.utc)
+    # Start zapisał się przed chwilą; przesunięcie o 31 min odtwarza pobranie, które już nie trwa.
+    teraz = datetime.now(timezone.utc) + timedelta(minutes=31)
     conn = db.polacz(cfg.sciezka("baza_danych"))
     try:
         stan = harmonogram.stan_automatu(
