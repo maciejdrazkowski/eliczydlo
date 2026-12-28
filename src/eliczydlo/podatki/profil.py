@@ -2293,7 +2293,7 @@ def jpk_dotyczy_okresu_z_powodem(
     od_dzialalnosci: date,
 ) -> tuple[bool | None, str]:
     """Ten sam predykat co `jpk_dotyczy_okresu`, z powodem. Powód jest niepusty tylko przy `None` z zawieszenia, gdy
-    odmowy z danych korekt art. 89a i 89b nie da się rozstrzygnąć. Generator JPK odmawia z tym powodem; listy pokazują
+    odmowy z danych korekt (art. 89a i 89b, K_44, K_45 i kasowych korekt zakupu) nie da się rozstrzygnąć. Generator JPK odmawia z tym powodem; listy pokazują
     okres jako nierozstrzygnięty i nie przepadają w całości."""
     if _zawieszony_caly_okres_jpk(conn, okres, od_dzialalnosci):
         zdarzenie, powod = _zdarzenie_vat_w_zawieszeniu(conn, okres, od_dzialalnosci)

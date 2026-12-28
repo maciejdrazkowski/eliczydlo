@@ -1757,7 +1757,8 @@ def _uwaga_niezaplaconych(miesiace: tuple[str, ...]) -> str:
     return (
         f"Składka społeczna właściciela nie jest zapłacona w całości za: {', '.join(miesiace)}. "
         "Roczne rozliczenie odlicza tylko wpłacone kwoty. CO ZROBIĆ: dopisz brakującą wpłatę poleceniem "
-        "`podatki wplata dodaj` i przelicz DRA za kwiecień."
+        "`podatki wplata dodaj`; wpłata z dniem w roku dochodu wchodzi do odliczenia tej składki, a wpłata późniejsza "
+        "wejdzie do odliczenia w roku zapłaty, a nie w tej DRA."
     )
 
 
