@@ -1673,3 +1673,48 @@ def test_brak_numeru_w_sesji_mowi_ze_faktura_zostaje_bez_numeru(cfg, conn, monke
         "SELECT status, nr_ksef FROM faktura_sprzedazy WHERE numer = 'FV/2026/1'"
     ).fetchone()
     assert (status, nr_ksef) == ("wyslana", None)
+
+
+def test_pobranie_pokazuje_brak_wpisu_kpir_po_wpisanym_numerze(cfg, conn, monkeypatch, kontekst):
+    """Numer z sesji zapisany, ale faktury nie ma w KPiR: księga niedomknięta. Pobranie ma to pokazać, z drogą
+    dokończenia, tak jak okno i strona. Przed poprawką flaga `brak_wpisu_kpir` ginęła w wyniku pobrania."""
+    from eliczydlo.uslugi import ksef as uslugi_ksef
+    from eliczydlo.uslugi.ksef import UzupelnienieKolumny3
+
+    _wyslana_bez_numeru(cfg, conn, monkeypatch)
+    monkeypatch.setattr(ksef_auth, "uwierzytelnij", lambda *a, **k: _SesjaMock())
+    _pull_bez_nowych_faktur(monkeypatch)
+    monkeypatch.setattr(
+        uslugi_ksef, "domknij_ksiegi_po_numerze",
+        lambda *a, **k: UzupelnienieKolumny3(brak_wpisu_kpir=True),
+    )
+
+    with _klient_sesji([{"ksefNumber": _NR_Z_SESJI, "invoiceHash": _skrot_faktury(conn)}]) as klient:
+        wynik = uslugi_ksef.pull_i_zapisz(cfg, conn, kontekst=kontekst, http=klient)
+
+    assert wynik.numery_uzupelnione == [f"FV/2026/1: {_NR_Z_SESJI}"]
+    assert len(wynik.numery_bledy) == 1
+    assert wynik.numery_bledy[0].startswith("FV/2026/1: ")
+    assert "NIE MA w KPiR" in wynik.numery_bledy[0]
+    assert "faktury dokoncz-ksiegowanie" in wynik.numery_bledy[0]
+
+
+def test_pobranie_pokazuje_brak_dekretu_po_wpisanym_numerze(cfg, conn, monkeypatch, kontekst):
+    """Spółka: numer zapisany, faktury nie ma w księgach (brak dekretu). Ten sam komunikat co przy brak_wpisu_kpir."""
+    from eliczydlo.uslugi import ksef as uslugi_ksef
+    from eliczydlo.uslugi.ksef import UzupelnienieKolumny3
+
+    _wyslana_bez_numeru(cfg, conn, monkeypatch)
+    monkeypatch.setattr(ksef_auth, "uwierzytelnij", lambda *a, **k: _SesjaMock())
+    _pull_bez_nowych_faktur(monkeypatch)
+    monkeypatch.setattr(
+        uslugi_ksef, "domknij_ksiegi_po_numerze",
+        lambda *a, **k: UzupelnienieKolumny3(brak_dekretu=True),
+    )
+
+    with _klient_sesji([{"ksefNumber": _NR_Z_SESJI, "invoiceHash": _skrot_faktury(conn)}]) as klient:
+        wynik = uslugi_ksef.pull_i_zapisz(cfg, conn, kontekst=kontekst, http=klient)
+
+    assert len(wynik.numery_bledy) == 1
+    assert "NIE MA w księgach" in wynik.numery_bledy[0]
+    assert "faktury dokoncz-ksiegowanie" in wynik.numery_bledy[0]
