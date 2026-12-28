@@ -562,6 +562,37 @@ def test_wystawienie_zleca_zadanie_z_napisami_formularza_jeden_raz_na_token(
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
 
 
+@pokrywa_mutacje("wystaw_fakture_z_formularza")
+@JDG
+def test_zastepowanie_odrzuconej_niesie_jej_id_i_potwierdzenie_daty_do_zadania(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Faktura FV/2026/5 wystawiona offline i odrzucona przez KSeF: 1000,00 zł netto, VAT 230,00 zł, brutto
+    1230,00 zł, data 2026-05-20. Lista „zastępuje odrzuconą” na stronie pokazuje ją, a wybrana w formularzu
+    trafia do zadania jako `zastepuje_fakture_id` z jej id, razem z potwierdzeniem innej daty sprzedaży."""
+    odrzucona_id = _dodaj_fakture_sprzedazy(
+        baza_ksiegowa, numer="FV/2026/5", data="2026-05-20", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    baza_ksiegowa.execute(
+        "UPDATE faktura_sprzedazy SET status = 'odrzucona', tryb_wystawienia = 'offline', "
+        "powod_odrzucenia = 'test' WHERE id = ?",
+        (odrzucona_id,),
+    )
+    baza_ksiegowa.commit()
+    assert "FV/2026/5" in klient.get("/faktury-sprzedaz/nowa").text
+
+    html = _podsumowanie(klient, csrf_sesji)
+    dane = _dane_wystawienia(
+        csrf_sesji, html, zastepuje_fakture_id=str(odrzucona_id), potwierdzono_zmiane_daty="tak"
+    )
+    odp = klient.post("/faktury-sprzedaz/nowa/wystaw", data=dane)
+    assert odp.status_code == 200, odp.text
+
+    (parametry,) = [json.loads(w[0]) for w in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")]
+    assert parametry["zastepuje_fakture_id"] == odrzucona_id
+    assert parametry["potwierdzono_zmiane_daty"] is True
+
+
 @DWA_TORY
 def test_srodowisko_idzie_z_sesji_a_nie_z_formularza(klient, csrf_sesji, ustawienia, forma_prawna):
     html = _podsumowanie(klient, csrf_sesji)
