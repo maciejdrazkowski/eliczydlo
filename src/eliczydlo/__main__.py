@@ -12156,27 +12156,25 @@ def _kwota_argumentu(tekst: str):
 
 
 def _data_argumentu(tekst: str) -> str:
-    """Typ argumentu daty RRRR-MM-DD. Zwraca napis bez zmiany. Odmowa idzie jako `BladProgramuError`, nie
-    `ValueError`: argparse połyka `ValueError` i kończy kodem 2 bez treści."""
-    from eliczydlo.bledy import BladProgramuError
-
+    """Typ argumentu daty RRRR-MM-DD. Zwraca napis bez zmiany. Odmowa idzie do argparse jako
+    `ArgumentTypeError`: argparse kończy kodem 2 i podaje nazwę argumentu z treścią. `ValueError` gubi treść."""
     try:
         date.fromisoformat(tekst)
     except ValueError:
-        raise BladProgramuError(f"{tekst} nie jest datą w zapisie RRRR-MM-DD.") from None
+        raise argparse.ArgumentTypeError(f"{tekst} nie jest datą w zapisie RRRR-MM-DD.") from None
     return tekst
 
 
 def _miesiac_argumentu(tekst: str) -> str:
     """Typ argumentu miesiąca RRRR-MM. Sprawdza tą samą funkcją co wpłaty podatków, zwraca napis bez zmiany.
-    Odmowa idzie jako `BladProgramuError` z tą samą treścią i kodem, nie jako `ValueError` (argparse go gubi)."""
-    from eliczydlo.bledy import BladProgramuError, NieprawidloweDaneError
+    Odmowa idzie do argparse jako `ArgumentTypeError` z tą samą treścią (kod 2 z nazwą argumentu)."""
+    from eliczydlo.bledy import NieprawidloweDaneError
     from eliczydlo.podatki import wplaty as podatki_wplaty
 
     try:
         podatki_wplaty.sprawdz_okres(tekst)
     except NieprawidloweDaneError as e:
-        raise BladProgramuError(str(e), kod=e.kod) from None
+        raise argparse.ArgumentTypeError(str(e)) from None
     return tekst
 
 
@@ -20553,7 +20551,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "remanent-miesieczny-wycofaj",
         help="wycofaj błędnie zapisany remanent na koniec miesiąca (--miesiac RRRR-MM)",
     )
-    remanent_miesieczny_wycofaj_parser.add_argument("--miesiac", required=True, metavar="RRRR-MM")
+    remanent_miesieczny_wycofaj_parser.add_argument("--miesiac", type=_miesiac_argumentu, required=True, metavar="RRRR-MM")
     remanent_miesieczny_wycofaj_parser.add_argument(
         "--potwierdzam",
         action="store_true",
@@ -20564,7 +20562,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     remanent_parser.add_argument("--rok", type=int, required=True)
     remanent_parser.add_argument(
-        "--data",
+        "--data", type=_data_argumentu,
         required=True,
         metavar="YYYY-MM-DD",
         help="data spisu: w roku remanentu albo 31.12 roku poprzedniego (spis na koniec roku poprzedniego)",
@@ -21036,7 +21034,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     remanent_koncowy_parser.add_argument("--rok", type=int, required=True)
     remanent_koncowy_parser.add_argument(
-        "--data",
+        "--data", type=_data_argumentu,
         required=True,
         metavar="YYYY-MM-DD",
         help="data spisu; musi być 31.12 danego roku (§ 20 ust. 1 rozporządzenia DU/2025/1299)",
@@ -21307,7 +21305,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "zasiej", help="załóż plan kont z pliku wzorcowego (raz, na pustej księdze)"
     )
     ksiegi_konto_zasiej.add_argument(
-        "--od",
+        "--od", type=_data_argumentu,
         required=True,
         metavar="YYYY-MM-DD",
         help="dzień, od którego konta obowiązują (zwykle pierwszy dzień pierwszego okresu)",
@@ -21324,7 +21322,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     ksiegi_konto_lista = ksiegi_konto_sub.add_parser("lista", help="pokaż plan kont")
     ksiegi_konto_lista.add_argument(
-        "--na-dzien",
+        "--na-dzien", type=_data_argumentu,
         default=None,
         metavar="YYYY-MM-DD",
         help="pokaż wyłącznie konta czynne tego dnia (pominięty — cały plan, także zamknięte)",
@@ -21341,7 +21339,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ksiegi_konto_dodaj.add_argument(
         "--typ-salda", required=True, choices=["Wn", "Ma", "dwustronne"]
     )
-    ksiegi_konto_dodaj.add_argument("--od", required=True, metavar="YYYY-MM-DD")
+    ksiegi_konto_dodaj.add_argument("--od", type=_data_argumentu, required=True, metavar="YYYY-MM-DD")
     ksiegi_konto_dodaj.add_argument(
         "--znacznik-jpk-kr",
         default=None,
@@ -21352,7 +21350,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "zamknij", help="wycofaj konto z użycia datą (konto z zapisami nie znika)"
     )
     ksiegi_konto_zamknij.add_argument("--numer", required=True)
-    ksiegi_konto_zamknij.add_argument("--do", required=True, metavar="YYYY-MM-DD")
+    ksiegi_konto_zamknij.add_argument("--do", type=_data_argumentu, required=True, metavar="YYYY-MM-DD")
 
     ksiegi_konto_znacznik = ksiegi_konto_sub.add_parser(
         "znacznik", help="przypisz kontu znacznik JPK_KR_PD"
@@ -21374,13 +21372,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "ksieguj", help="zaksięguj dekret (utworzenie i zatwierdzenie w jednej operacji)"
     )
     ksiegi_dekret_ksieguj.add_argument(
-        "--data-operacji",
+        "--data-operacji", type=_data_argumentu,
         required=True,
         metavar="YYYY-MM-DD",
         help="dzień operacji gospodarczej — to ON wyznacza okres obrotowy",
     )
     ksiegi_dekret_ksieguj.add_argument(
-        "--data-ksiegowania", required=True, metavar="YYYY-MM-DD"
+        "--data-ksiegowania", type=_data_argumentu, required=True, metavar="YYYY-MM-DD"
     )
     ksiegi_dekret_ksieguj.add_argument("--opis", required=True)
     ksiegi_dekret_ksieguj.add_argument(
@@ -21444,7 +21442,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--konto-przychodu", required=True, dest="konto_przychodu"
     )
     ksiegi_dekret_sprzedaz.add_argument(
-        "--termin", required=True, metavar="YYYY-MM-DD"
+        "--termin", type=_data_argumentu, required=True, metavar="YYYY-MM-DD"
     )
     ksiegi_dekret_sprzedaz.add_argument(
         "--forma-zaplaty", choices=["rachunek", "kasa", "mpp"], default=None,
@@ -21490,7 +21488,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="dzień wykonania w zamkniętym okresie: zaksięguj datą wystawienia w okresie bieżącym",
     )
     ksiegi_dekret_zakup.add_argument(
-        "--termin", required=True, metavar="YYYY-MM-DD"
+        "--termin", type=_data_argumentu, required=True, metavar="YYYY-MM-DD"
     )
     ksiegi_dekret_zakup.add_argument(
         "--odliczenie",
@@ -21538,7 +21536,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     ksiegi_dekret_storno.add_argument("--dekret", type=int, required=True)
     ksiegi_dekret_storno.add_argument(
-        "--data-ksiegowania", required=True, metavar="YYYY-MM-DD"
+        "--data-ksiegowania", type=_data_argumentu, required=True, metavar="YYYY-MM-DD"
     )
     ksiegi_dekret_storno.add_argument("--opis", required=True)
 
@@ -21577,10 +21575,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
     ksiegi_rozrachunki_domknij.add_argument(
-        "--od", default=None, metavar="YYYY-MM-DD", help="dolna granica daty wyciągu (domyślnie bez granicy)"
+        "--od", type=_data_argumentu, default=None, metavar="YYYY-MM-DD", help="dolna granica daty wyciągu (domyślnie bez granicy)"
     )
     ksiegi_rozrachunki_domknij.add_argument(
-        "--do", default=None, metavar="YYYY-MM-DD", help="górna granica daty wyciągu (domyślnie bez granicy)"
+        "--do", type=_data_argumentu, default=None, metavar="YYYY-MM-DD", help="górna granica daty wyciągu (domyślnie bez granicy)"
     )
     ksiegi_rozrachunki_lista = ksiegi_rozrachunki_sub.add_parser(
         "lista",
@@ -21596,7 +21594,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--konto", default=None, help="konto syntetyczne, np. 200 albo 210"
     )
     ksiegi_rozrachunki_lista.add_argument(
-        "--na-dzien",
+        "--na-dzien", type=_data_argumentu,
         default=None,
         metavar="YYYY-MM-DD",
         help="stan na dzień: liczą się tylko zapisy i rozliczenia datowane do tego dnia",
@@ -21662,7 +21660,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--rodzaj", choices=["naleznosc", "zobowiazanie"], required=True
     )
     ksiegi_rozrachunki_wiekowanie.add_argument(
-        "--na-dzien", required=True, metavar="YYYY-MM-DD"
+        "--na-dzien", type=_data_argumentu, required=True, metavar="YYYY-MM-DD"
     )
     ksiegi_rozrachunki_wiekowanie.add_argument(
         "--konto", default=None, help="konto syntetyczne, np. 200 albo 210"
@@ -21794,11 +21792,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "ustal", help="zapisz politykę obowiązującą od wskazanego dnia"
     )
     ksiegi_polityka_ustal.add_argument(
-        "--od", required=True, metavar="YYYY-MM-DD",
+        "--od", type=_data_argumentu, required=True, metavar="YYYY-MM-DD",
         help="pierwszy dzień roku obrotowego, od którego działa polityka (musi istnieć okres)",
     )
     ksiegi_polityka_ustal.add_argument(
-        "--uchwala-data", required=True, metavar="YYYY-MM-DD",
+        "--uchwala-data", type=_data_argumentu, required=True, metavar="YYYY-MM-DD",
         help=(
             "data uchwały organu zatwierdzającego; może być późniejsza niż --od, "
             "bo zmiana działa od pierwszego dnia roku obrotowego"
@@ -21860,7 +21858,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="wydruk dokumentacji przyjętych zasad rachunkowości (UoR art. 10)",
     )
     ksiegi_polityka_dokumentacja.add_argument(
-        "--na-dzien", required=True, metavar="YYYY-MM-DD",
+        "--na-dzien", type=_data_argumentu, required=True, metavar="YYYY-MM-DD",
         help="dzień, na który opisywana jest polityka i plan kont",
     )
 
@@ -21868,7 +21866,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "pokaz", help="polityka obowiązująca danego dnia i lista uproszczeń"
     )
     ksiegi_polityka_pokaz.add_argument(
-        "--na-dzien", metavar="YYYY-MM-DD", help="domyślnie dzisiaj"
+        "--na-dzien", type=_data_argumentu, metavar="YYYY-MM-DD", help="domyślnie dzisiaj"
     )
 
     ksiegi_zamknij = ksiegi_sub.add_parser(
@@ -21938,7 +21936,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "podziale wyniku — czynność roku NASTĘPNEGO"
         ),
     )
-    ksiegi_wynik.add_argument("--data", required=True, metavar="YYYY-MM-DD")
+    ksiegi_wynik.add_argument("--data", type=_data_argumentu, required=True, metavar="YYYY-MM-DD")
     ksiegi_wynik.add_argument(
         "--konto", required=True, metavar="NUMER",
         help=(
@@ -22016,7 +22014,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ksiegi_zatrudnienie.add_argument("--okres", type=int, required=True)
     ksiegi_zatrudnienie.add_argument("--etaty", metavar="ILOSC", required=True)
     ksiegi_zatrudnienie.add_argument("--oswiadczyl", required=True, help="osoba składająca oświadczenie")
-    ksiegi_zatrudnienie.add_argument("--dzien", metavar="YYYY-MM-DD", required=True)
+    ksiegi_zatrudnienie.add_argument("--dzien", type=_data_argumentu, metavar="YYYY-MM-DD", required=True)
 
     ksiegi_status_roku = ksiegi_sub.add_parser(
         "status-roku",
@@ -22030,7 +22028,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--kategoria", required=True, choices=["mikro", "mala", "inna"], help="status roku poprzedniego",
     )
     ksiegi_status_roku.add_argument("--osoba", required=True, help="osoba, która ustaliła status")
-    ksiegi_status_roku.add_argument("--dzien", metavar="YYYY-MM-DD", required=True, help="dzień ustalenia statusu")
+    ksiegi_status_roku.add_argument("--dzien", type=_data_argumentu, metavar="YYYY-MM-DD", required=True, help="dzień ustalenia statusu")
 
     ksiegi_podpis = ksiegi_sub.add_parser(
         "podpis",
@@ -22038,7 +22036,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     ksiegi_podpis.add_argument("--okres", type=int, required=True)
     ksiegi_podpis.add_argument("--podpisal", required=True, help="osoba podpisująca sprawozdanie")
-    ksiegi_podpis.add_argument("--dzien", metavar="YYYY-MM-DD", required=True, help="data podpisu")
+    ksiegi_podpis.add_argument("--dzien", type=_data_argumentu, metavar="YYYY-MM-DD", required=True, help="data podpisu")
     ksiegi_podpis.add_argument(
         "--dzialalnosc-dzien", metavar="YYYY-MM-DD",
         help="data sporządzenia sprawozdania z działalności",
@@ -22070,7 +22068,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="identyfikator okresu obrotowego (pokazuje go `ksiegi okres lista`)",
     )
     ksiegi_obroty.add_argument(
-        "--na-dzien",
+        "--na-dzien", type=_data_argumentu,
         default=None,
         metavar="YYYY-MM-DD",
         help=(
@@ -22096,7 +22094,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ksiegi_ksiega.add_argument("--okres", type=int, required=True)
     ksiegi_ksiega.add_argument("--konto", required=True, metavar="NUMER")
     ksiegi_ksiega.add_argument(
-        "--na-dzien", default=None, metavar="YYYY-MM-DD"
+        "--na-dzien", type=_data_argumentu, default=None, metavar="YYYY-MM-DD"
     )
     ksiegi_ksiega.add_argument(
         "--z-analityka",
@@ -22122,7 +22120,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     ksiegi_osoba_ustal.add_argument("--nazwa", required=True)
     ksiegi_osoba_ustal.add_argument(
-        "--od",
+        "--od", type=_data_argumentu,
         required=True,
         metavar="YYYY-MM-DD",
         help="pierwszy dzień obowiązywania; dekret zaksięgowany od tego dnia dostaje tę osobę",
@@ -22138,7 +22136,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     ksiegi_wydruk_dziennika.add_argument("--okres", type=int, required=True)
     ksiegi_wydruk_dziennika.add_argument(
-        "--data-sporzadzenia",
+        "--data-sporzadzenia", type=_data_argumentu,
         default=None,
         metavar="YYYY-MM-DD",
         help="data sporządzenia wydruku (art. 13 ust. 4 pkt 2); pominięta znaczy dzisiaj",
@@ -22243,7 +22241,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "pokaz", help="kartoteka obowiązująca danego dnia razem ze stawką"
     )
     cit_profil_pokaz.add_argument(
-        "--na-dzien", dest="na_dzien", default=None, metavar="RRRR-MM-DD"
+        "--na-dzien", type=_data_argumentu, dest="na_dzien", default=None, metavar="RRRR-MM-DD"
     )
 
     cit_stawka_parser = cit_sub.add_parser(
@@ -22386,12 +22384,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     cit_zle_dlugi_kandydaci = cit_zle_dlugi_sub.add_parser(
         "kandydaci", help="rozrachunki, przy których ulga czeka na wpis człowieka"
     )
-    cit_zle_dlugi_kandydaci.add_argument("--na-dzien", default=None, metavar="RRRR-MM-DD")
+    cit_zle_dlugi_kandydaci.add_argument("--na-dzien", type=_data_argumentu, default=None, metavar="RRRR-MM-DD")
     cit_zle_dlugi_ujmij = cit_zle_dlugi_sub.add_parser(
         "ujmij", help="wpisz korektę z art. 18f dla rozrachunku (zwiększenie albo zmniejszenie)"
     )
     cit_zle_dlugi_ujmij.add_argument("--rozrachunek", type=int, required=True)
-    cit_zle_dlugi_ujmij.add_argument("--na-dzien", default=None, metavar="RRRR-MM-DD")
+    cit_zle_dlugi_ujmij.add_argument("--na-dzien", type=_data_argumentu, default=None, metavar="RRRR-MM-DD")
     cit_zle_dlugi_ujmij.add_argument(
         "--potwierdzam", action="store_true", required=True,
         help="potwierdzam warunki art. 18f ust. 9, 10 i 18 (niewypłacalność, handlowość, brak powiązań)",
@@ -22741,7 +22739,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="publikacje kalendarza na dzień: ok, brak albo potwierdzony przegląd",
     )
     monitoring_stan_parser.add_argument(
-        "--na-dzien",
+        "--na-dzien", type=_data_argumentu,
         default=None,
         dest="na_dzien",
         metavar="RRRR-MM-DD",
@@ -23985,7 +23983,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
     skladka_roczna_parser.add_argument(
-        "--na-dzien",
+        "--na-dzien", type=_data_argumentu,
         default=None,
         metavar="YYYY-MM-DD",
         help=(
@@ -25303,7 +25301,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--id", type=int, required=True, help="numer dokumentu w rejestrze"
     )
     dokumenty_ustaw_date_parser.add_argument(
-        "--data", required=True, metavar="YYYY-MM-DD", help="nowa data dokumentu"
+        "--data", type=_data_argumentu, required=True, metavar="YYYY-MM-DD", help="nowa data dokumentu"
     )
 
     dokumenty_powiaz_parser = dokumenty_sub.add_parser(
@@ -26239,7 +26237,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "decyzje", help="wypisz rozstrzygnięte propozycje (numer pozycji do „propozycje cofnij”)"
     )
     bank_propozycje_decyzje_parser.add_argument(
-        "--okres", default=None, metavar="RRRR-MM", help="tylko pozycje z miesiąca daty waluty"
+        "--okres", type=_miesiac_argumentu, default=None, metavar="RRRR-MM", help="tylko pozycje z miesiąca daty waluty"
     )
 
     bank_regula_parser = bank_sub.add_parser(
@@ -26903,7 +26901,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zaw_nr_parser.add_argument("--nip", required=True, help="NIP dostawcy, do którego zapłacono")
     zaw_nr_parser.add_argument("--rachunek", required=True, metavar="NRB", help="rachunek, na który zapłacono")
     zaw_nr_parser.add_argument(
-        "--data",
+        "--data", type=_data_argumentu,
         required=True,
         metavar="YYYY-MM-DD",
         help="dzień złożenia zawiadomienia (wymagany: data złożenia to fakt, program jej nie zgaduje)",
@@ -26927,7 +26925,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zaplata_parser.add_argument("--faktura", type=int, required=True, metavar="ID", help="id faktury zakupu")
     zaplata_parser.add_argument("--kwota", required=True, help="kwota zapłaty, dodatnia")
     zaplata_parser.add_argument(
-        "--data",
+        "--data", type=_data_argumentu,
         required=True,
         metavar="YYYY-MM-DD",
         help="dzień zapłaty gotówką, WYMAGANY: od niego zależy miesiąc wyłączenia kosztu, program nie podstawia dzisiejszej daty",
