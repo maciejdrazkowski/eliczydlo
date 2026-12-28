@@ -1515,6 +1515,12 @@ def zaksieguj_zakup_i_eksportuj(
                         conn, faktura_zakupu_id, odliczenie, proporcja,
                         True if srodkiem else srodek_trwaly, podstawa_czesciowego,
                     )
+                else:
+                    # Bez czynnego wiersza rejestru korekta nie przechodzi przez `zasilanie_zakup`, więc jej kurs z oryginału
+                    # zapisuje się tutaj. Netto w złotych i różnice kursowe liczą się wtedy po kursie oryginału.
+                    kurs_oryginalu = rv_model.kurs_korekty_z_oryginalu(conn, faktura_zakupu_id)
+                    if kurs_oryginalu is not None:
+                        rv_model.zapisz_kurs_korekty(conn, faktura_zakupu_id, kurs_oryginalu)
                 conn.execute(
                     "UPDATE faktura_zakupu SET status_ksiegowania = 'zaksiegowana' WHERE id = ?",
                     (faktura_zakupu_id,),
