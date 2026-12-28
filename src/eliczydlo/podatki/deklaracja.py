@@ -1419,6 +1419,9 @@ składek za siebie i nie składasz za siebie DRA (art. 36a ust. 2 i 3 ustawy o s
 społecznych).
 """
     else:
+        # Zdanie o DRA podaje podstawę składki z `dochod_podstawy_skladki`, tę samą, którą liczy składka
+        # miesiąca następnego: dochód miesiąca `w.dochod` do niej nie wchodzi (narastanie i odliczenia).
+        dochod_do_skladki = dochod_podstawy_skladki(conn, w.miesiac, od_dzialalnosci=od_dzialalnosci)
         skladki_wiersz = (
             f"{w.skladki_spoleczne_miesiac} zł (odliczenie za {w.miesiac}, kod tytułu "
             f"{podatki_kody_tytulu.do_czytania_albo_brak(w.kod_tytulu_skladek)})"
@@ -1435,7 +1438,7 @@ społecznych).
 Podstawą jest dochód narastająco od początku roku do miesiąca **poprzedzającego**
 ten, za który składka jest należna (art. 81 ust. 2c ustawy o świadczeniach opieki
 zdrowotnej) — dlatego w wierszu wyżej stoi {w.miesiac_podstawy_skladki}, a nie
-{w.miesiac}. Dochód za {w.miesiac} ({w.dochod} zł) wejdzie do składki za
+{w.miesiac}. Dochód za {w.miesiac} ({formatuj_kwote(dochod_do_skladki)} zł) wejdzie do składki za
 miesiąc następny.
 
 Złożenie DRA: plik KEDU z programu (`zus dra-kedu --okres {w.miesiac}`) i
