@@ -273,22 +273,30 @@ def test_cli_odmawia_dekretu_niezbilansowanego(repo: Path, capsys):
         conn.close()
 
 
-def test_cli_odmawia_pozycji_o_nieznanej_stronie(repo: Path):
+def test_cli_odmawia_pozycji_o_nieznanej_stronie(repo: Path, capsys):
+    """Strona inna niż Wn i Ma to odmowa domenowa: kod wyjścia 1 i komunikat, bez śladu stosu. Dekret nie powstaje."""
     _uruchom(
         repo, "ksiegi", "okres", "otworz", "--nazwa", "2027",
         "--od", "2027-01-01", "--do", "2027-12-31",
     )
     _uruchom(repo, "ksiegi", "osoba", "ustal", "--nazwa", "Anna Testowa", "--od", "2027-01-01")
     _uruchom(repo, "ksiegi", "konto", "zasiej", "--od", "2027-01-01")
-    with pytest.raises(ValueError, match="stronę"):
-        _uruchom(
-            repo, "ksiegi", "dekret", "ksieguj",
-            "--data-operacji", "2027-03-01",
-            "--data-ksiegowania", "2027-03-01",
-            "--opis", "zła strona",
-            "--pozycja", "200:Debet:100,00",
-            "--pozycja", "700:Ma:100,00",
-        )
+    capsys.readouterr()
+
+    assert _uruchom(
+        repo, "ksiegi", "dekret", "ksieguj",
+        "--data-operacji", "2027-03-01",
+        "--data-ksiegowania", "2027-03-01",
+        "--opis", "zła strona",
+        "--pozycja", "200:Debet:100,00",
+        "--pozycja", "700:Ma:100,00",
+    ) == 1
+    assert "stronę" in capsys.readouterr().out
+    conn = _baza(repo)
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+    finally:
+        conn.close()
 
 
 def test_cli_storno_i_lista(repo: Path, capsys):

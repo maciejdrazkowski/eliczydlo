@@ -214,9 +214,10 @@ def test_usuniecie_wplaty_z_potwierdzeniem_usuwa_wiersz_a_plik_zostaje_w_rejestr
         conn.close()
 
 
-def test_wplata_z_recznym_powiazaniem_dokumentu_tez_odmawia_usuniecia(repo, capsys):
+def test_wplata_z_recznym_powiazaniem_dokumentu_tez_usuwa_wplate_a_plik_zostaje(repo, capsys):
     """Powiązanie z ekranu Dokumenty (`dokumenty powiaz`) ustawia tylko `dokument.encja_*`, nie
-    `wplata.dokument_id`. Odmowa liczy oba wskazania, więc wpłata z takim dokumentem też zostaje."""
+    `wplata.dokument_id`. Usunięcie wpłaty z takim dokumentem przechodzi jak przy potwierdzeniu przelewu: wiersz
+    znika, powiązanie się odpina, a plik zostaje w rejestrze dokumentów. Ręcznie: jedna wpłata, bez zeznania i wpisu KPiR."""
     assert _dodaj(repo) == 0
     _cfg, conn = _baza(repo)
     try:
@@ -232,12 +233,14 @@ def test_wplata_z_recznym_powiazaniem_dokumentu_tez_odmawia_usuniecia(repo, caps
         conn.close()
     capsys.readouterr()
 
-    assert _uruchom(repo, "podatki", "wplata", "usun", "--id", str(wpl.id)) == 1
+    assert _uruchom(repo, "podatki", "wplata", "usun", "--id", str(wpl.id)) == 0
+    assert f"Usunięto wpłatę nr {wpl.id}." in capsys.readouterr().out
 
     _cfg, conn = _baza(repo)
     try:
-        assert [w.id for w in wplaty.lista(conn)] == [wpl.id]
+        assert len(wplaty.lista(conn)) == 0
         dokument = dokumenty_model.po_id(conn, dokument_id)
-        assert (dokument.encja_typ, dokument.encja_id) == ("wplata", wpl.id)
+        assert dokument is not None
+        assert (dokument.encja_typ, dokument.encja_id) == (None, None)
     finally:
         conn.close()
