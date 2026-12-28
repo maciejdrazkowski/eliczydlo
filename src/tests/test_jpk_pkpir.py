@@ -338,6 +338,103 @@ def test_kontrahent_spoza_cache_generator_odmawia(conn: sqlite3.Connection, cfg)
     assert f"kontrahenci sprawdz {_NIP_DOSTAWCY}" in tekst
 
 
+_NIPY_ZAKUPOW_BEZ_CACHE = ("1112223344", "2223334455", "3334445566")
+_NR_KSEF_SPRZEDAZY = "1234567890-20260310-ABCDEF123456-A1"
+
+
+def _rok_z_zakupami_bez_cache_i_sprzedaza_z_faktury(conn: sqlite3.Connection) -> int:
+    """Rok 2026: trzy zakupy KSeF od NIP-ów, których nie ma w `kontrahenci_cache`, i sprzedaż krajowa
+    z faktury, której nabywca też nie jest w cache. Wpisy w 2026-03, miesiące 7-12 zamknięte jak
+    w `_zbuduj_rok_syntetyczny`."""
+    rok = 2026
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=rok, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    for nip in _NIPY_ZAKUPOW_BEZ_CACHE:
+        cur = conn.execute(
+            """
+            INSERT INTO faktura_zakupu (
+                nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+                data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+                data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, status_walidacji_xsd
+            ) VALUES (?, ?, ?, 'Dostawca Testowy', '1122003017',
+                      '2026-03-05', '2026-03-05', '2026-03-05', '2026-03-05',
+                      '100.00', '23.00', '123.00', 'PLN', 'x.xml', 'ok')
+            """,
+            (f"{nip}-20260305-ABCDEF123456-A1", f"FZ/{nip}", nip),
+        )
+        conn.commit()
+        kpir_model.zaksieguj_fakture_zakupu(
+            conn, db.wymagany_lastrowid(cur), miesiac="2026-03", kolumna_kosztu="15"
+        )
+
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
+            sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
+            tryb_vat, netto, vat, brutto, status, nr_ksef,
+            waluta, netto_pln_kpir, nabywca_kod_kraju, nabywca_rodzaj_id
+        ) VALUES (
+            'FV/2026/2', 2026, 2, '2026-03-10', '2026-03-10',
+            '1122003017', ?, 'Gmina Testowa', ?,
+            'vat', '1000.00', '230.00', '1230.00', 'przyjeta', ?,
+            'PLN', '1000.00', 'PL', 'nip'
+        )
+        """,
+        (_NIP_GMINY, _ADRES_GMINY, _NR_KSEF_SPRZEDAZY),
+    )
+    conn.commit()
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=rok,
+        miesiac="2026-03",
+        data_zdarzenia=date(2026, 3, 10),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta=_NIP_GMINY,
+        nazwa_kontrahenta="Gmina Testowa",
+        opis="Usługi doradcze wg umowy 2/2026",
+        kwota_netto=Decimal("1000.00"),
+        nip_pracodawcow=[],
+        nr_ksef=_NR_KSEF_SPRZEDAZY,
+        zrodlo_id=db.wymagany_lastrowid(cur),
+    )
+
+    for miesiac_nr in range(7, 13):
+        zamkniecie.zamknij_miesiac(conn, f"2026-{miesiac_nr:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(
+        conn, rok=rok, data_spisu=date(2026, 12, 31), wartosc=Decimal("800.00")
+    )
+    return rok
+
+
+
+def test_brakujace_kontrahenci_w_jednym_bledzie_a_sprzedaz_z_faktury(conn: sqlite3.Connection, cfg):
+    """Trzy zakupy od NIP-ów bez wpisu w cache i sprzedaż krajowa, której nabywcy też brakuje w cache.
+    Generator zgłasza jeden błąd z trzema NIP-ami zakupów, bez NIP-u sprzedaży, a sprzedaż bierze
+    nazwę i adres nabywcy z faktury. Po uzupełnieniu cache trzech NIP-ów zakupów dane się zbierają, a sprzedaż zostaje z faktury."""
+    rok = _rok_z_zakupami_bez_cache_i_sprzedaza_z_faktury(conn)
+
+    with pytest.raises(VatJpkError) as wyjatek:
+        pkpir.zbierz(conn, cfg, rok)
+
+    tekst = str(wyjatek.value)
+    for nip in _NIPY_ZAKUPOW_BEZ_CACHE:
+        assert nip in tekst
+    assert _NIP_GMINY not in tekst
+    assert tekst.count("kontrahenci sprawdz ") == len(_NIPY_ZAKUPOW_BEZ_CACHE)
+
+    for nip in _NIPY_ZAKUPOW_BEZ_CACHE:
+        kontrahenci_cache.zapisz(
+            conn, nip=nip, nazwa=f"Dostawca {nip}", adres=_ADRES_DOSTAWCY, na_dzien=date(2026, 8, 20),
+        )
+    dane = pkpir.zbierz(conn, cfg, rok)
+
+    sprzedaz = [w for w in dane.wiersze if w.kol6_nazwa == "Gmina Testowa"]
+    assert len(sprzedaz) == 1
+    assert sprzedaz[0].kol7_adres == _ADRES_GMINY
+
+
 def test_brak_adresu_firmy_w_konfiguracji_blokuje(conn: sqlite3.Connection, cfg_bez_adresu_firmy):
     """wiersz bez kontrahenta wymaga
     config.toml [firma] adres — pusty/nieustawiony podnosi
