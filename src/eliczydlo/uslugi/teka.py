@@ -33,6 +33,7 @@ from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.pliki import pisarz_csv
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.ksef import widok as ksef_widok
 from eliczydlo.podatki import status_vat as kartoteka_vat
 from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
 from eliczydlo.rejestr_vat import eksport as rv_eksport
@@ -124,8 +125,22 @@ def _faktury_zakupu_okresu(conn: sqlite3.Connection, okres: str) -> list[sqlite3
     ).fetchall()
 
 
+def _braki_niezaksiegowanych_zakupow(conn: sqlite3.Connection, okres: str) -> list[str]:
+    """Faktury zakupu wystawione w `okres`, których nie ujęto w księgach. Stan bierze się z listy zakupów, bo
+    `status_ksiegowania` z czynnym dekretem (spółka) zostaje `niezaksiegowana`; pominięte i wycofane odpadają."""
+    return [
+        f"faktura zakupu {w.numer_faktury}: niezaksięgowana"
+        for w in ksef_widok.faktury_zakupu_roku(conn, int(okres[:4]))
+        if w.data_wystawienia[:7] == okres
+        and w.status_ksiegowania == "niezaksiegowana"
+        and not w.wycofana
+        and not w.pominieta
+    ]
+
+
 def _wpisy_faktur_zakupu(conn: sqlite3.Connection, okres: str) -> tuple[list[_Wpis], list[str]]:
-    """XML każdej faktury zakupu okresu. Brak pliku idzie do `braki`, nie do cichego pominięcia."""
+    """XML każdej faktury zakupu okresu. Brak pliku idzie do `braki`, nie do cichego pominięcia.
+    Niezaksięgowane faktury okresu też idą do `braki`."""
     wpisy: list[_Wpis] = []
     braki: list[str] = []
     for w in _faktury_zakupu_okresu(conn, okres):
@@ -144,7 +159,7 @@ def _wpisy_faktur_zakupu(conn: sqlite3.Connection, okres: str) -> tuple[list[_Wp
                 rodzaj="faktura zakupu XML",
             )
         )
-    return wpisy, braki
+    return wpisy, [*braki, *_braki_niezaksiegowanych_zakupow(conn, okres)]
 
 
 def _wpisy_rejestrow(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> list[_Wpis]:
