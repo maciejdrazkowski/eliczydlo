@@ -34,7 +34,7 @@ from eliczydlo.ksef.auth import SesjaKSeF, TokenSesyjny
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksef as uslugi_ksef
 
-from tests.conftest import kontekst_testowy, oznacz_profil_vat, wstaw_rachunek_wlasny_domyslny
+from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat, wstaw_rachunek_wlasny_domyslny
 
 _SESSREF = "MOCK-SESSION-REF-1"
 _AUTHREF = "MOCK-AUTH-REF-1"
@@ -864,7 +864,10 @@ def _wstaw_odrzucona_zastepowana(conn) -> int:
 
 
 def _zamknij_szkic_bez_proby_przez_usluge(cfg, conn, szkic_id, mock_ksef_client, monkeypatch):
-    """Zamknięcie jak `faktury zamknij-szkic`: usługa z kontekstem, bez logowania i bez zapytania KSeF."""
+    """Zamknięcie jak `faktury zamknij-szkic`: usługa z kontekstem, bez logowania i bez zapytania KSeF. Usługa odmawia
+    pracy na bazie bez właściciela, więc test go zapisuje (jak każdy test mutujący przez usługę)."""
+    oznacz_podmiot(conn)
+
     def bez_ksef(*a, **k):
         raise AssertionError("zamknięcie szkicu bez próby nie loguje się do KSeF")
 
