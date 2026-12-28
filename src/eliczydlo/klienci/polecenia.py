@@ -9291,10 +9291,13 @@ def pobierz_zlozenia_miesiaca(
 ) -> tuple[uslugi_zlozenia.Zlozenie, ...]:
     """Czysty odczyt rejestru złożeń za okres (ZUS, e-Deklaracje, CEIDG).
 
-    Tor JPK i KSeF ma na tym ekranie własne panele, więc czytamy samą
-    tabelę `zlozenie`, nie widok `v_zlozenie` — inaczej JPK pokazywałby
-    się dwa razy."""
-    return uslugi_zlozenia.lista(conn, okres=okres)
+    Lista miesiąca pokazuje złożenia za ten miesiąc, roczne za rok, który go obejmuje (PIT-36L za 2026 jest na liście
+    każdego miesiąca 2026), i bez okresu (CEIDG-1), bo tych nie wolno ukryć. Tor JPK i KSeF ma na tym ekranie własne
+    panele, więc czytamy samą tabelę `zlozenie`, nie widok `v_zlozenie` — inaczej JPK pokazywałby się dwa razy."""
+    rok = okres[:4]
+    roczne = () if rok == okres else uslugi_zlozenia.lista(conn, okres=rok)
+    bez_okresu = tuple(z for z in uslugi_zlozenia.lista(conn) if z.okres is None)
+    return uslugi_zlozenia.lista(conn, okres=okres) + roczne + bez_okresu
 
 
 def odnotuj_zlozenie(
