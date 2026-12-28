@@ -34,6 +34,7 @@ import sqlite3
 import subprocess
 import sys
 import textwrap
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -43,6 +44,7 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.terminarz import ics as terminarz_ics
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import decyzje_organu
 from eliczydlo.uslugi import inicjacja
@@ -412,6 +414,40 @@ def test_plik_ma_raty_decyzji_w_dniach_terminu(cfg_zapisow) -> None:
     assert len(raty) == 2
     assert any("Rata 1 z 2" in w and ":20261116T" in w for w in raty)
     assert any("Rata 2 z 2" in w and ":20261215T" in w for w in raty)
+
+
+def test_eksport_roku_nie_ma_zdublowanych_uid(cfg_zapisow) -> None:
+    """Pełny rok terminow z eksportu: każdy wpis ma swój UID. Dwa terminy o tej samej dacie ustawowej i tej samej
+    pierwszej linii opisu zlewałyby się w jeden wpis, więc test pilnuje realnego zestawu za 2026 r."""
+    cfg, conn = cfg_zapisow
+    _zestaw_wrzesniowy(conn)
+    uslugi_oss.zarejestruj(conn, kontekst=kontekst_testowy(), data_rejestracji=date(2026, 1, 1))
+    wynik = uslugi_kalendarz.zapisz_kalendarz(
+        cfg, conn, "2026-01-01", "2026-12-31", kontekst=kontekst_testowy(), wytworzone=_WYTWORZONE
+    )
+    uidy = [
+        linia.split(":", 1)[1]
+        for wydarzenie in _wydarzenia(wynik.sciezka.read_bytes())
+        for linia in wydarzenie.split("\r\n")
+        if linia.startswith("UID:")
+    ]
+    assert len(uidy) >= 2
+    assert len(set(uidy)) == len(uidy)
+
+
+def test_pit4_z_pozycja_bez_rodzaju_ma_uid_terminu_bez_komunikatu(monkeypatch) -> None:
+    """Termin PIT-4 za miesiąc z pozycją bez rodzaju dostaje komunikat po nowej linii. Gdy pozycja dostanie rodzaj,
+    kolejny eksport ma zaktualizować ten sam wpis, a nie dodać drugiego, więc UID nie zależy od komunikatu."""
+    monkeypatch.setattr(uslugi_skrzynka.place_lista, "zaliczki_pit4_po_miesiacu_wyplaty", lambda conn: {})
+    monkeypatch.setattr(uslugi_skrzynka.place_lista, "okresy_bez_rodzaju", lambda conn: {"2026-12": (1,)})
+    monkeypatch.setattr(
+        uslugi_skrzynka.place_lista, "komunikat_bez_rodzaju", lambda okres, pozycje: "Podaj rodzaj umowy."
+    )
+    ((data, opis),) = uslugi_skrzynka._terminy_pit4(None)
+    bazowy = terminarz_model.termin_pit4("2026-12")
+    assert "Podaj rodzaj umowy." in opis
+    assert terminarz_ics.uid_dla(replace(bazowy, opis=opis)) == terminarz_ics.uid_dla(bazowy)
+    assert data == bazowy.data_ustawowa
 
 
 def test_opis_wyniku_ma_okres_liczbe_sciezke_i_skrot() -> None:

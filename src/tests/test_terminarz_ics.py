@@ -32,6 +32,7 @@ from datetime import UTC, date, datetime
 import pytest
 
 from eliczydlo.terminarz import ics
+from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.terminarz.model import Termin
 from tests.conftest import REPO_ROOT
 
@@ -222,6 +223,32 @@ def test_cudzyslow_przy_nazwie_okresu_nie_zmienia_uid() -> None:
     nowy = Termin(data=dzien, opis="CIT-8 za okres obrotowy „Rok obrotowy 2026”", data_ustawowa=dzien)
     skrot = hashlib.sha256(dawny.encode("utf-8")).hexdigest()[:16]
     assert ics.uid_dla(nowy) == f"termin-2027-03-31-{skrot}@eliczydlo.pl"
+
+
+def test_dopisek_po_nowej_linii_nie_zmienia_uid() -> None:
+    """Termin z dopiskiem po znaku nowej linii (np. „Zeznanie złożone”) i ten sam termin bez dopisku to jeden wpis w kalendarzu.
+    UID liczy się z pierwszej linii opisu. Dziś skrót idzie z całego opisu, więc dopisek zmienia UID i ponowny eksport
+    dubluje termin."""
+    dzien = date(2027, 3, 31)
+    goly = Termin(data=dzien, opis="CIT-8 za 2026", data_ustawowa=dzien)
+    z_dopiskiem = Termin(data=dzien, opis="CIT-8 za 2026\nZeznanie złożone", data_ustawowa=dzien)
+    skrot = hashlib.sha256("CIT-8 za 2026".encode("utf-8")).hexdigest()[:16]
+    assert ics.uid_dla(goly) == f"termin-2027-03-31-{skrot}@eliczydlo.pl"
+    assert ics.uid_dla(z_dopiskiem) == ics.uid_dla(goly)
+
+
+def test_uid_terminu_jpk_z_uwaga_i_bez_niej_jest_ten_sam() -> None:
+    """JPK_PKPiR za rok mieszany dostaje uwagę w opisie. Wpis w kalendarzu ma zostać ten sam, więc UID nie zależy od uwagi.
+    Termin ma datę ustawową 30.04.2027."""
+    data_goly, opis_goly = terminarz_model.termin_jpk_kpir(2026)
+    data_uwaga, opis_uwaga = terminarz_model.termin_jpk_kpir(
+        2026, "Od roku 2027 JPK_V7M dla pozostałych podatników"
+    )
+    assert data_goly == data_uwaga == date(2027, 4, 30)
+    assert opis_uwaga != opis_goly
+    assert ics.uid_dla(Termin(data=data_uwaga, opis=opis_uwaga, data_ustawowa=data_uwaga)) == ics.uid_dla(
+        Termin(data=data_goly, opis=opis_goly, data_ustawowa=data_goly)
+    )
 
 
 def test_ten_sam_zestaw_w_innej_kolejnosci_daje_te_same_bajty() -> None:
