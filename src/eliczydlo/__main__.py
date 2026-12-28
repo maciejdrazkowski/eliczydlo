@@ -3018,6 +3018,9 @@ def _polecenie_cit_profil_usun(args: argparse.Namespace) -> int:
     from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
     from eliczydlo.klienci import polecenia
 
+    if not args.potwierdzam_usuniecie:
+        print("ODMOWA: podaj --potwierdzam-usuniecie, żeby potwierdzić usunięcie kartoteki (bez cofnięcia).")
+        return 1
     cfg, conn = _otworz_baze(args)
     try:
         polecenia.usun_profil_cit(cfg, conn, kontekst=_kontekst(cfg, "cit profil usun"))
@@ -22223,7 +22226,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
 
     cit_profil_usun = cit_profil_sub.add_parser(
-        "usun", help="usuń ostatnią, błędnie wpisaną kartotekę i otwórz poprzednią"
+        "usun", help="usuń ostatnią, błędnie wpisaną kartotekę i otwórz poprzednią (bez cofnięcia)"
+    )
+    cit_profil_usun.add_argument(
+        "--potwierdzam-usuniecie",
+        action="store_true",
+        help="potwierdzam usunięcie kartoteki: nie ma jej cofnięcia w programie; bez tej flagi odmowa",
     )
     cit_profil_pokaz = cit_profil_sub.add_parser(
         "pokaz", help="kartoteka obowiązująca danego dnia razem ze stawką"
