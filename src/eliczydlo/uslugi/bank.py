@@ -33,7 +33,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from datetime import date
@@ -63,7 +63,7 @@ if TYPE_CHECKING:
         WierszDoPrzejrzenia,
         ZaplataBezDatyZlecenia,
     )
-    from eliczydlo.bank.model import WyciagBankowy
+    from eliczydlo.bank.model import PozycjaWyciagu, WyciagBankowy
 
 
 _LOG = logging.getLogger(__name__)
@@ -101,6 +101,10 @@ class WynikImportu:
     ostrzezenie_eksportu: str | None = None
     # Pozycje bez salda, które wyglądają jak wiersz z drugiego źródła (CSV albo MT940): program je importuje.
     mozliwe_duplikaty: int = 0
+    # Rachunek własny z pliku (None, gdy pozycje idą z wielu rachunków) i miesiące RRRR-MM z dat waluty.
+    # Zostają też wtedy, gdy eksport się nie udał: zapis jest w bazie.
+    rachunek: str | None = None
+    okresy: tuple[str, ...] = ()
 
 
 PREFIKS_BLEDU_EKSPORTU = "Zapis jest w bazie, ale "
@@ -172,6 +176,13 @@ def _z_kopii(conn: sqlite3.Connection, kopia: Path, importuj: Callable[[], Wynik
         raise
 
 
+def _rachunek_i_okresy(pozycje: Sequence["PozycjaWyciagu"]) -> tuple[str | None, tuple[str, ...]]:
+    """Rachunek własny pliku i posortowane miesiące RRRR-MM z dat waluty. Rachunek jest tylko wtedy, gdy jeden."""
+    rachunki = {p.rachunek_wlasny for p in pozycje}
+    okresy = tuple(sorted({str(p.data_waluty)[:7] for p in pozycje}))
+    return (rachunki.pop() if len(rachunki) == 1 else None), okresy
+
+
 def _wynik_po_imporcie(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -180,6 +191,8 @@ def _wynik_po_imporcie(
     pominiete_duplikaty: int,
     liczba_pozycji: int,
     mozliwe_duplikaty: int,
+    rachunek: str | None,
+    okresy: tuple[str, ...],
 ) -> WynikImportu:
     eksport, ostrzezenie = eksportuj_po_zapisie(cfg, conn)
     return WynikImportu(
@@ -189,6 +202,8 @@ def _wynik_po_imporcie(
         eksport=eksport,
         ostrzezenie_eksportu=ostrzezenie,
         mozliwe_duplikaty=mozliwe_duplikaty,
+        rachunek=rachunek,
+        okresy=okresy,
     )
 
 
@@ -258,6 +273,7 @@ def _importuj_mt940(
             pozycje = [p for wyciag in wyciagi for p in wyciag.pozycje]
             raport = bank_model.importuj(conn, pozycje)
             bank_model.zapisz_wyciagi(conn, wyciagi)
+    rachunek, okresy = _rachunek_i_okresy(pozycje)
     return _wynik_po_imporcie(
         cfg,
         conn,
@@ -265,6 +281,8 @@ def _importuj_mt940(
         pominiete_duplikaty=raport.pominiete_duplikaty,
         liczba_pozycji=raport.liczba_pozycji,
         mozliwe_duplikaty=raport.mozliwe_duplikaty,
+        rachunek=rachunek,
+        okresy=okresy,
     )
 
 
@@ -313,6 +331,7 @@ def _importuj_csv(
             rachunek_wlasny_domyslny=rachunek_wlasny,
         )
         raport = bank_model.importuj(conn, pozycje)
+    rachunek, okresy = _rachunek_i_okresy(pozycje)
     return _wynik_po_imporcie(
         cfg,
         conn,
@@ -320,6 +339,8 @@ def _importuj_csv(
         pominiete_duplikaty=raport.pominiete_duplikaty,
         liczba_pozycji=raport.liczba_pozycji,
         mozliwe_duplikaty=raport.mozliwe_duplikaty,
+        rachunek=rachunek,
+        okresy=okresy,
     )
 
 

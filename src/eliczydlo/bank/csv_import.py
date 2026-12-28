@@ -337,7 +337,7 @@ def parsuj(
             raise NieprawidloweDaneError(
                 f"Wiersz {nr_wiersza}: brak numeru rachunku własnego — podaj kolumnę w profilu "
                 "(kolumna_rachunek_wlasny) albo parametr rachunek_wlasny_domyslny. "
-                f"Treść wiersza: {surowy!r}", kod="bank.csv_zly_wiersz"
+                f"Treść wiersza: {surowy!r}", kod="bank.csv_brak_rachunku"
             )
 
         opis = re.sub(r"\s+", " ", (wiersz.get(profil.kolumna_opis) or "")).strip()
