@@ -572,6 +572,53 @@ def test_reczne_rozstrzygniecie_z_bledem_pdf_zwraca_odmowe_zamiast_wyjatku(cfg, 
 # ---------------------------------------------------------------------------
 
 
+def test_dosylka_przerwana_po_numerze_ksef_da_sie_dokonczyc(cfg, conn, monkeypatch, kontekst, tmp_path):
+    """Dosyłka przerwana po nadaniu numeru KSeF (eksport KPiR przerwany w `_uzupelnij_kolumne3`) zostawia fakturę
+    'przyjeta' z numerem i kolumną 3, ale bez PDF-u z numerem i bez eksportu. Przerwanie nie zapisuje śladą, więc
+    `faktury.dokoncz_ksiegowanie` nie widzi tej faktury (`brak_niedokonczonego_ksiegowania`). Po poprawce ślad
+    `do_domkniecia` zostaje w dzienniku i dokończenie dopisuje PDF z numerem KSeF oraz eksport z numerem KSeF w kolumnie 3.
+
+    Ręcznie: eksport przerwany `KeyboardInterrupt`, więc pliku CSV nie ma numeru KSeF. Po dokończeniu numer jest."""
+    with httpx.Client(transport=httpx.MockTransport(_mock_biala_lista_handler)) as klient_bl:
+        wynik_wystawienia = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            _zbuduj_dane,
+            kontekst=kontekst,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="offline",
+            http=klient_bl,
+        )
+    faktura_id = wynik_wystawienia.wystawienie.faktura_id
+    plik = tmp_path / "eksport" / "kpir-2026.csv"
+    assert b"WIZ-DOSYLKA-KSEF-0001" not in plik.read_bytes()
+
+    def eksport_przerwany(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(uslugi_ksef, "eksportuj_po_zmianie", eksport_przerwany)
+    handler = _mock_dosylka_handler("WIZ-DOSYLKA-SESJA", "WIZ-DOSYLKA-KSEF-0001", "WIZ-DOSYLKA-UPO")
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(KeyboardInterrupt):
+            uslugi_ksef.dosylka_i_eksportuj(cfg, conn, kontekst=kontekst, srodowisko="test", http=client)
+
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT status, nr_ksef FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()
+    assert (wiersz["status"], wiersz["nr_ksef"]) == ("przyjeta", "WIZ-DOSYLKA-KSEF-0001")
+    assert b"WIZ-DOSYLKA-KSEF-0001" not in plik.read_bytes()
+
+    wynik = uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
+
+    assert wynik.wizualizacja.zapisano is True
+    assert wynik.wizualizacja.powod_odmowy is None
+    assert wynik.wizualizacja.sciezka is not None and wynik.wizualizacja.sciezka.is_file()
+    assert plik in wynik.eksport
+    assert b"WIZ-DOSYLKA-KSEF-0001" in plik.read_bytes()
+
+
 def test_dokoncz_ksiegowanie_generuje_pdf_ktorego_wczesniej_nie_bylo(cfg, conn, kontekst):
     """Faktura wystawiona przez `faktury.wystaw` NISKIEGO POZIOMU (z
     pominięciem `uslugi.faktury.wystaw_i_zaksieguj`) odpowiada dokładnie
