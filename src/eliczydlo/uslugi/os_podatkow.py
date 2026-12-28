@@ -1309,6 +1309,16 @@ def os_podatkow(
     )
 
 
+def dochod_roku(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, dzisiaj: date) -> tuple[Decimal | None, str | None]:
+    """Dochód roku `rok` z zamkniętych miesięcy księgi albo powód, czemu go nie ma. Ta sama funkcja co w osi
+    podatków (`_dochod_z_ksiegi`), więc karta sytuacji i oś liczą jedną kwotę. Forma spoza skali i liniowego
+    nie ma dochodu z księgi, wtedy oba pola są puste."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    forma = _forma_na_1_grudnia(conn, rok)
+    zamkniete = _miesiace_zamkniete(conn, rok, dzisiaj)
+    return _dochod_z_ksiegi(conn, rok, zamkniete, forma, cfg.data_zakonczenia)
+
+
 def formatuj(dane: DaneOsiPodatkow) -> str:
     """Wydruk czytelny dla człowieka — konsola, pole tekstowe okna i odpowiedź
     CLI. Ta funkcja NICZEGO nie liczy: kwoty bierze gotowe z pozycji i tylko

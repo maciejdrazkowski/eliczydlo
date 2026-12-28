@@ -47,8 +47,13 @@ RODZAJE_LICZEN: frozenset[str] = frozenset(
         "dni_robocze",
         "odsetki_stale",
         "udzial",
+        "skutek_kwoty",
+        "wspolne_rozliczenie",
+        "porownanie_form",
     }
 )
+# Rodzaje liczeń, które dają tabelę wierszy zamiast jednej kwoty. Karta ma najwyżej jedną tabelę.
+RODZAJE_TABEL: frozenset[str] = frozenset({"porownanie_form"})
 
 # Nazwy liczeń, które wolno użyć w tekście bez własnego liczenia.
 NAZWY_STALE_W_TEKSCIE: frozenset[str] = frozenset({"okres", "termin", "dzis"})
@@ -434,6 +439,9 @@ def bledy_karty(karta: Karta, *, fakty: frozenset[str], rodzaje_liczen: frozense
                 zglos(miejsce, f"warunek programu z faktem spoza listy programu: {warunek.fakt}")
             if warunek.ocenia == "czlowiek" and not any(p.fakt == warunek.fakt for p in karta.pytania):
                 zglos(miejsce, f"warunek człowieka bez pytania o fakt {warunek.fakt}")
+
+    if sum(1 for liczenie in karta.liczenia if liczenie.rodzaj in RODZAJE_TABEL) > 1:
+        bledy.append(f"{karta.kod}: karta ma dwie tabele")
 
     for liczenie in karta.liczenia:
         if liczenie.rodzaj not in rodzaje_liczen:

@@ -111,3 +111,10 @@ Stan cywilny za rok ma trzy wartości (`pit36_xml.STANY_CYWILNE`), a próg ulgi 
 - `inny`: próg 56 000 zł z dochodu podatnika, a samotne wychowywanie (art. 6 ust. 4c) to flaga dziecka w `pit36_ulgi`.
 
 Wspólne rozliczenie przy ślubie w trakcie roku jest dozwolone (art. 6 ust. 2 pkt 2) i wymaga danych małżonka; rozliczenie osobne nie wymaga jego dochodu. Brak stanu przy uldze na dzieci to odmowa, a program nie zgaduje progu. Okno, strona i CLI wołają te same funkcje. Stan zapisany przed migracją 0411 zostaje (ta sama tabela `zeznanie_pit36_dane`, przebudowana z nowym CHECK).
+
+## Skutek kwoty i porównanie form (`skutek_kwoty.py`)
+
+`skutek_kwoty` to rok bez kwoty minus rok z kwotą, dla skali, liniowego, ryczałtu i CIT; dodatnia wartość znaczy mniej do zapłaty.
+`porownanie_form` zestawia skalę, liniowy i ryczałt jednoosobowej działalności, rosnąco po łącznym obciążeniu. Rachunek roku robią
+`obliczenia`, `cit` i `ryczalt`, a stawki i progi są z rejestru na dzień roku. `danina` liczy daninę solidarnościową od podstawy
+PIT z progiem i stawką na 1 grudnia roku. Brak reguły na rok to odmowa `podatki.brak_reguly`, nie zero.

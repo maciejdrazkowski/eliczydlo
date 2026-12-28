@@ -11,19 +11,32 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from typing import cast
 
 from eliczydlo.bledy import BladProgramuError
-from eliczydlo.core.kwoty import formatuj_kwote_z_odstepem, parsuj_kwote
+from eliczydlo.core.kwoty import formatuj_kwote, formatuj_kwote_z_odstepem, parsuj_kwote
 from eliczydlo.podatki import egzekucja as podatki_egzekucja
 from eliczydlo.podatki import karty_sytuacji as ks
 from eliczydlo.podatki import kary_skarbowe as podatki_kary
 from eliczydlo.podatki import odsetki as podatki_odsetki
 from eliczydlo.podatki import ordynacja_terminy
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.podatki import skutek_kwoty as podatki_skutek
 from eliczydlo.terminarz import swieta as terminarz_swieta
+from eliczydlo.uslugi import os_podatkow as uslugi_os_podatkow
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi.sytuacje.stan import Stan, dzien_okresu
 from eliczydlo.uslugi.sytuacje.wykrywacze import Trafienie
+
+
+@dataclass(frozen=True)
+class WierszTabeli:
+    """Jeden wiersz porównania form: `na_reke` to gotowy napis kwoty, a przy braku kwoty pusty napis z `powod`."""
+
+    nazwa: str
+    na_reke: str
+    warunek: str
+    powod: str = ""
 
 
 @dataclass(frozen=True)
@@ -33,6 +46,8 @@ class Wynik:
     liczba: int | None
     powod: str
     dopisek: str = ""
+    wiersze: tuple[WierszTabeli, ...] = ()
+    zalozenia: str = ""
 
 
 def _nieznane(powod: str) -> Wynik:
@@ -178,6 +193,7 @@ def wzor(
 
 
 _GROSZ = Decimal("0.01")
+_ZLOTY = Decimal("1")
 _LICZBY_RAT = ("3", "6", "12")
 _JDG = ("jdg_kpir", "jdg_ryczalt")
 _FORMY_SPOLEK = ("sp_cywilna", "sp_zoo")
@@ -579,6 +595,173 @@ def udzial(
     return Wynik((trafienie.kwota * ulamek).quantize(_GROSZ, rounding=ROUND_HALF_UP), None, None, "")
 
 
+_NAZWY_FORM: Mapping[str, str] = {"skala": "Skala podatkowa", "liniowy": "Podatek liniowy", "ryczalt": "Ryczałt"}
+_FORMY_SKUTKU: tuple[str, ...] = ("skala", "liniowy", "ryczalt", "cit")
+_RODZAJE_KWOTY: tuple[str, ...] = ("koszt", "przychod")
+_ZALEZY_OD_WSPOLNIKA = "Skutek zależy od podatku każdego wspólnika."
+_ZALOZENIA_TABELI = (
+    "Porównanie dotyczy jednoosobowej działalności na rok {rok}: skali, podatku liniowego i ryczałtu. "
+    "Nie obejmuje spółki z o.o., która płaci CIT i ma osobny wynik, ani spółki cywilnej, bo podatek płaci każdy wspólnik. "
+    "Nie uwzględnia ulg ani dochodów spoza tej działalności. Ryczałt bez podanej stawki w tabeli nie występuje."
+)
+
+
+def _rok_sprawy(stan: Stan, trafienie: Trafienie) -> int:
+    """Rok, za który liczy się sprawę: rok okresu, a bez okresu rok terminu, a na końcu rok dzisiejszy."""
+    if trafienie.okres:
+        return int(trafienie.okres[:4])
+    if trafienie.termin is not None:
+        return trafienie.termin.year
+    return stan.dzisiaj.year
+
+
+def _ulamek(tekst: str) -> Decimal:
+    """Stawka jako ułamek od 0 do 1 (0,12 dla 12 %). Zły zapis to odmowa, nie zgadywanie."""
+    try:
+        wartosc = Decimal(tekst.strip().replace(",", "."))
+    except InvalidOperation as blad:
+        raise BladProgramuError(f"Stawka „{tekst}” nie jest liczbą.") from blad
+    if not wartosc.is_finite() or not Decimal("0") <= wartosc <= Decimal("1"):
+        raise BladProgramuError("Stawkę podaje się jako ułamek od 0 do 1, np. 0,12 dla 12 %.")
+    return wartosc
+
+
+def _stawka(odpowiedzi: Mapping[str, str], parametry: Mapping[str, str]) -> Decimal | None:
+    """Stawka z odpowiedzi (`stawka_z`) albo ze stałej w karcie (`stawka`). Brak obu to `None`, a wołający decyduje."""
+    if "stawka_z" in parametry:
+        tekst = odpowiedzi.get(parametry["stawka_z"], "")
+        return _ulamek(tekst) if tekst else None
+    if "stawka" in parametry:
+        return _ulamek(parametry["stawka"])
+    return None
+
+
+def _odpowiedz_kwoty(odpowiedzi: Mapping[str, str], klucz: str, co: str) -> Decimal:
+    """Kwota z odpowiedzi człowieka. Brak odpowiedzi to odmowa z tekstem, czego program potrzebuje."""
+    tekst = odpowiedzi.get(klucz, "")
+    if not tekst:
+        raise BladProgramuError(f"Podaj {co}, wtedy policzymy.")
+    return parsuj_kwote(tekst)
+
+
+def _dochod_roku(stan: Stan, odpowiedzi: Mapping[str, str], parametry: Mapping[str, str], rok: int) -> Decimal:
+    """Dochód roku: odpowiedź człowieka z kwotą (`dochod_z`) ma pierwszeństwo, a bez niej dochód z księgi.
+
+    Księgę czyta ta sama funkcja co oś podatków. Brak dochodu z księgi to odmowa z jej powodem, nigdy zero."""
+    klucz = parametry.get("dochod_z", "")
+    if klucz and odpowiedzi.get(klucz, ""):
+        return parsuj_kwote(odpowiedzi[klucz])
+    dochod, powod = uslugi_os_podatkow.dochod_roku(stan.cfg, stan.conn, rok, dzisiaj=stan.dzisiaj)
+    if dochod is None:
+        raise BladProgramuError(
+            powod or "Program nie zna dochodu tej formy z księgi.",
+            kod="sytuacje.brak_dochodu",
+        )
+    return dochod
+
+
+def skutek_kwoty(
+    stan: Stan,
+    trafienie: Trafienie,
+    odpowiedzi: Mapping[str, str],
+    parametry: Mapping[str, str],
+    wczesniej: Mapping[str, Wynik],
+) -> Wynik:
+    """Skutek kwoty sprawy w podatku i składce na rok sprawy (`podatki.skutek_kwoty`): rok bez kwoty minus rok z kwotą.
+
+    Parametry: `forma` (skala, liniowy, ryczalt, cit) albo `forma_z` (odpowiedź, np. dla spółki cywilnej), `rodzaj`
+    (koszt, przychod), `stawka` albo `stawka_z` (ułamek, dla ryczałtu i CIT), `dochod_z` (odpowiedź z dochodem), a dla
+    spółki cywilnej `udzial_z` z udziałem wspólnika: bez odpowiedzi na udział i formę wynik to zdanie o wspólniku."""
+    if trafienie.kwota is None:
+        return _nieznane(trafienie.powod_kwoty or "Program nie zna tej kwoty.")
+    rok = _rok_sprawy(stan, trafienie)
+    udzial: Decimal | None = None
+    if "udzial_z" in parametry:
+        udzial_tekst = odpowiedzi.get(parametry["udzial_z"], "")
+        forma_tekst = odpowiedzi.get(parametry.get("forma_z", ""), "")
+        if not udzial_tekst or not forma_tekst:
+            return Wynik(None, None, None, _ZALEZY_OD_WSPOLNIKA, dopisek=_ZALEZY_OD_WSPOLNIKA)
+        udzial = _ulamek(udzial_tekst)
+        forma = forma_tekst
+    else:
+        forma = parametry["forma"]
+    if forma not in _FORMY_SKUTKU:
+        raise BladProgramuError(f"Nie ma skutku kwoty dla formy „{forma}”.", kod="sytuacje.forma_nieobslugiwana")
+    rodzaj = parametry["rodzaj"]
+    if rodzaj not in _RODZAJE_KWOTY:
+        raise BladProgramuError(f"Nieznany rodzaj kwoty: „{rodzaj}”.", kod="sytuacje.rodzaj_kwoty")
+    dochod: Decimal | None = None
+    if forma != "ryczalt":
+        dochod = _dochod_roku(stan, odpowiedzi, parametry, rok)
+        if udzial is not None:
+            dochod = dochod * udzial
+    wynik = podatki_skutek.skutek_kwoty(
+        cast(podatki_skutek.Forma, forma),
+        dochod=dochod,
+        kwota=trafienie.kwota,
+        rok=rok,
+        rodzaj=cast(podatki_skutek.Rodzaj, rodzaj),
+        stawka=_stawka(odpowiedzi, parametry),
+    )
+    dopisek = (
+        f"podatek {formatuj_kwote_z_odstepem(wynik.podatek)} zł, składka zdrowotna "
+        f"{formatuj_kwote_z_odstepem(wynik.skladka_zdrowotna)} zł; dodatnia kwota to mniej do zapłaty"
+    )
+    return Wynik(wynik.razem, None, None, "", dopisek=dopisek)
+
+
+def wspolne_rozliczenie(
+    stan: Stan,
+    trafienie: Trafienie,
+    odpowiedzi: Mapping[str, str],
+    parametry: Mapping[str, str],
+    wczesniej: Mapping[str, Wynik],
+) -> Wynik:
+    """Oszczędność podatku ze wspólnego rozliczenia z małżonkiem na skali (`podatki.wspolne_rozliczenie`).
+
+    Dochód własny z `dochod_z` albo z księgi, dochód małżonka z odpowiedzi (`dochod_malzonka_z`)."""
+    rok = _rok_sprawy(stan, trafienie)
+    dochod = _dochod_roku(stan, odpowiedzi, parametry, rok)
+    malzonka = _odpowiedz_kwoty(odpowiedzi, parametry["dochod_malzonka_z"], "dochód małżonka")
+    oszczednosc = podatki_skutek.wspolne_rozliczenie(dochod, malzonka, rok)
+    return Wynik(oszczednosc.quantize(_ZLOTY, rounding=ROUND_HALF_UP), None, None, "")
+
+
+def porownanie_form(
+    stan: Stan,
+    trafienie: Trafienie,
+    odpowiedzi: Mapping[str, str],
+    parametry: Mapping[str, str],
+    wczesniej: Mapping[str, Wynik],
+) -> Wynik:
+    """Porównanie form na rok sprawy: skala, liniowy i ryczałt, z obciążeniem i kwotą na rękę (`podatki.porownanie_form`).
+
+    Kwoty roku idą z odpowiedzi: `przychod_z`, `koszty_z`, `spoleczne_z` i `fundusz_pracy_z` (0, gdy go nie płacisz).
+    `stawka_z` albo `stawka` to stawka ryczałtu; bez niej ryczałt nie wchodzi do tabeli. Wiersze idą od najwyższej
+    kwoty na rękę, a wiersze bez kwoty na końcu z powodem."""
+    rok = _rok_sprawy(stan, trafienie)
+    warianty = podatki_skutek.porownanie_form(
+        przychod=_odpowiedz_kwoty(odpowiedzi, parametry["przychod_z"], "przychód roku"),
+        koszty=_odpowiedz_kwoty(odpowiedzi, parametry["koszty_z"], "koszty roku"),
+        spoleczne=_odpowiedz_kwoty(odpowiedzi, parametry["spoleczne_z"], "składki społeczne roku"),
+        rok=rok,
+        stawka_ryczaltu=_stawka(odpowiedzi, parametry),
+        fundusz_pracy=_odpowiedz_kwoty(
+            odpowiedzi, parametry["fundusz_pracy_z"], "składki na Fundusz Pracy (wpisz 0, jeśli ich nie płacisz)"
+        ),
+    )
+    wiersze = tuple(
+        WierszTabeli(
+            nazwa=_NAZWY_FORM[wariant.forma],
+            na_reke="" if wariant.na_reke is None else f"{formatuj_kwote(wariant.na_reke)} zł",
+            warunek=wariant.warunek,
+            powod=wariant.powod,
+        )
+        for wariant in warianty
+    )
+    return Wynik(None, None, None, "", wiersze=wiersze, zalozenia=_ZALOZENIA_TABELI.format(rok=rok))
+
+
 LICZYDLA: Mapping[
     str,
     Callable[[Stan, Trafienie, Mapping[str, str], Mapping[str, str], Mapping[str, Wynik]], Wynik],
@@ -599,6 +782,9 @@ LICZYDLA: Mapping[
     "dni_robocze": dni_robocze,
     "odsetki_stale": odsetki_stale,
     "udzial": udzial,
+    "skutek_kwoty": skutek_kwoty,
+    "wspolne_rozliczenie": wspolne_rozliczenie,
+    "porownanie_form": porownanie_form,
 }
 
 
