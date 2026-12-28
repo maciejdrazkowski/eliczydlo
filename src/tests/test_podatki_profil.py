@@ -204,12 +204,15 @@ def test_popraw_samego_posrednika_przy_zlozonym_jpk_przechodzi_a_zmiana_urzedu_o
     pid = _zapisz(conn, forma_opodatkowania="liniowy")
     zlozenia_model.zapisz(conn, kanal="inny", rodzaj="JPK_V7M", zlozono="2026-04-25", status="przyjete", okres="2026-03")
 
-    _, po = profil.popraw(conn, profil_id=pid, posrednik_art2pkt25b=True, **_KOREKTA)
+    _, po = profil.popraw(
+        conn, profil_id=pid, forma_opodatkowania="liniowy", posrednik_art2pkt25b=True, **_KOREKTA,
+    )
 
     assert po.posrednik_art2pkt25b is True
     with pytest.raises(PodatkiError, match="JPK_V7M za 2026-03"):
         profil.popraw(
-            conn, profil_id=pid, posrednik_art2pkt25b=True, **{**_KOREKTA, "kod_urzedu_skarbowego": "2213"},
+            conn, profil_id=pid, forma_opodatkowania="liniowy", posrednik_art2pkt25b=True,
+            **{**_KOREKTA, "kod_urzedu_skarbowego": "2213"},
         )
     assert conn.execute("SELECT kod_urzedu_skarbowego FROM profil_podatkowy WHERE id = ?", (pid,)).fetchone()[0] == "1435"
 
