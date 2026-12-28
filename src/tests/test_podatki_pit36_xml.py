@@ -1514,6 +1514,11 @@ def test_dziecko_odliczane_przez_malzonka_osobno_nie_wchodzi_do_ulgi_podatnika(c
     )
     assert _pozycja(xml, "P_306") == "1288"
     assert _pit_o_pozycja(xml, "P_50") == "1112.04"
+    # PIT/O podatnika wykazuje tylko jego dziecko (P_48 = 1). Ulga na drugie dziecko jest w zeznaniu małżonka.
+    assert _pit_o_pozycja(xml, "P_48") == "1"
+    korzen = etree.fromstring(xml)
+    for nazwa in ("P_48B", "P_51", "P_E6", "P_E8"):
+        assert korzen.findall(f".//{NS_PIT_O}{nazwa}") == [], nazwa
 
 
 def _xml_z_stanem(
