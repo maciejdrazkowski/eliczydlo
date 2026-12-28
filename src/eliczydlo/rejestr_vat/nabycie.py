@@ -973,11 +973,14 @@ def wycofaj_nabycie(conn: sqlite3.Connection, *, nabycie_id: int, uzasadnienie: 
     return wiersz[0]
 
 
-def wykazanie_dowodu(conn: sqlite3.Connection, *, faktura_sprzedazy_id: int) -> tuple[tuple[str, bool], ...]:
-    """Wykazanie łańcucha dostawy z dowodem wywozu: pary (okres, czy 0 %) dla dowodu tego łańcucha i dla jego braku
-    (dowód `None`, czyli powrót do stawki krajowej). Liczy się dla łańcucha, do którego należy faktura: wycofanie
-    dowodu zmienia dowód całego łańcucha. Puste, gdy faktura nie jest w łańcuchu z K_21 albo K_22. Liczy się przed
-    wycofaniem i po nim, żeby porównać, co się zmieniło."""
+def stan_wykazania(conn: sqlite3.Connection, *, faktura_sprzedazy_id: int) -> tuple[tuple[str, bool], ...]:
+    """Okresy, w których łańcuch dostawy jest wykazany teraz, i czy ze stawką 0 % (True) czy krajową (False), przy
+    bieżących dowodach. Jeden wariant na ogniwo: z dowodem, gdy jest aktywny, albo bez niego. Dzięki temu po zapisie
+    dowodu znika okres ze stawką krajową, a po wycofaniu wraca, i porównanie przed i po pokazuje wszystkie okresy,
+    których plik się zmienia.
+
+    Dla eksportu z dowodem po terminie dodaje się korektę 0 % za okres otrzymania (art. 41 ust. 9): okres następny
+    zostaje ze stawką krajową, a korekta idzie w miesiącu (kwartale) dowodu. Puste, gdy faktura nie jest w łańcuchu."""
     for lancuch in _lancuchy(conn):
         if faktura_sprzedazy_id not in lancuch.czlonkowie:
             continue
@@ -985,24 +988,13 @@ def wykazanie_dowodu(conn: sqlite3.Connection, *, faktura_sprzedazy_id: int) -> 
         for ogniwo in lancuch.ogniwa:
             rodzaj = _rodzaj_wiersza(ogniwo)
             dowod = lancuch.dowody.get(rodzaj)
-            if dowod is None:
-                continue
-            for wariant in (dowod, None):
-                wykazanie.extend(_umiejscowienia(conn, lancuch, ogniwo, wariant))
-        return tuple(dict.fromkeys(wykazanie))
-    return ()
-
-
-def wykazanie_bez_dowodu(conn: sqlite3.Connection, *, faktura_sprzedazy_id: int) -> tuple[tuple[str, bool], ...]:
-    """Wykazanie łańcucha, gdy żaden dowód nie jest aktywny: każde ogniwo idzie ze stawką krajową (dowód `None`).
-    `wykazanie_dowodu` pomija ogniwa bez dowodu, więc przed pierwszym dowodem zwraca pusto i eksport złożony ze stawką
-    krajową (np. za październik) wypada z porównania przed i po zapisie."""
-    for lancuch in _lancuchy(conn):
-        if faktura_sprzedazy_id not in lancuch.czlonkowie:
-            continue
-        wykazanie: list[tuple[str, bool]] = []
-        for ogniwo in lancuch.ogniwa:
-            wykazanie.extend(_umiejscowienia(conn, lancuch, ogniwo, None))
+            wykazanie.extend(_umiejscowienia(conn, lancuch, ogniwo, dowod))
+            if rodzaj == "EKS" and dowod is not None:
+                kwartalny = okres_kwartalny(conn, lancuch.okres)
+                wykazane = wykazania(rodzaj, lancuch.okres, kwartalny=kwartalny, dowod=dowod)
+                if not wykazane[0].zerowa:
+                    korekta = okres_korekty(rodzaj, lancuch.okres, kwartalny=kwartalny, dowod=dowod)
+                    wykazanie.append((korekta, True))
         return tuple(dict.fromkeys(wykazanie))
     return ()
 

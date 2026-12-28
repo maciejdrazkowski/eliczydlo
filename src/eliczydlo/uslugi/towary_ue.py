@@ -302,7 +302,7 @@ def _zdania_korekty_wykazania(
 ) -> list[str]:
     """Zdania o okresach, których wykazanie dowodu zmieniło się i za które plik jest już złożony albo wysłany bez
     wyniku. Program nie wysyła korekty, więc zdanie mówi, że zmiana dotrze do pliku dopiero korektą składaną ręcznie."""
-    po = rv_nabycie.wykazanie_dowodu(conn, faktura_sprzedazy_id=faktura_sprzedazy_id)
+    po = rv_nabycie.stan_wykazania(conn, faktura_sprzedazy_id=faktura_sprzedazy_id)
     zmienione = sorted({okres for okres, _zerowa in set(przed) ^ set(po)})
     return [
         f"Za {okres} złożono już VAT-UE albo JPK, albo wysłano JPK bez wyniku: zmiana dotrze do pliku dopiero korektą, "
@@ -363,7 +363,7 @@ def wycofaj_dowod(
     za okres z dowodem albo za okres, do którego dostawa wraca ze stawką krajową, dostaje komunikat o korekcie,
     bo program jej nie wysyła. Ta sama funkcja dla CLI, okna i strony."""
     with operacja(conn, kontekst):
-        przed = rv_nabycie.wykazanie_dowodu(conn, faktura_sprzedazy_id=faktura_sprzedazy_id)
+        przed = rv_nabycie.stan_wykazania(conn, faktura_sprzedazy_id=faktura_sprzedazy_id)
         rodzaj = rv_nabycie.wycofaj_dowod(
             conn, faktura_sprzedazy_id=faktura_sprzedazy_id, uzasadnienie=uzasadnienie
         )
@@ -407,11 +407,7 @@ def zapisz_dowod(
         )
     typ: rv_nabycie.RodzajDowodu = "WDT" if rodzaj == "WDT" else "EKS"
     with operacja(conn, kontekst):
-        # Przed pierwszym dowodem wykazanie jest bez dowodu (stawka krajowa), a nie puste: inaczej okres wysyłki z
-        # tą stawką wyglądałby jak zmieniony.
-        przed = rv_nabycie.wykazanie_dowodu(conn, faktura_sprzedazy_id=faktura_sprzedazy_id) or (
-            rv_nabycie.wykazanie_bez_dowodu(conn, faktura_sprzedazy_id=faktura_sprzedazy_id)
-        )
+        przed = rv_nabycie.stan_wykazania(conn, faktura_sprzedazy_id=faktura_sprzedazy_id)
         id_dowodu = rv_nabycie.zapisz_dowod(
             conn,
             faktura_sprzedazy_id=faktura_sprzedazy_id,
