@@ -580,7 +580,50 @@ def test_usuniecie_w_zamknietym_miesiacu_odmawia_i_wpis_zostaje(spolka, monkeypa
         )
 
     assert blad.value.kod == "dywidenda.okres_zamkniety"
+    assert "otwarciu okresu" not in str(blad.value)
     assert len(_wiersze(conn, "dywidenda")) == 1
+
+
+@pytest.mark.parametrize("rodzaj", ["PIT-8AR", "IFT-1R"])
+def test_zapis_dywidendy_w_zlozonej_deklaracji_odmawia_przed_wpisem(spolka, rodzaj):
+    """Wypłata 15.07.2027 wchodzi do PIT-8AR i IFT-1R za 2027 r. Złożona deklaracja odmawia przed zapisem,
+    tak jak cofnięcie: wiersza nie ma."""
+    cfg, conn = spolka
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj=rodzaj, okres="2027", zlozono="2028-01-20", status="przyjete")
+
+    with pytest.raises(PodatkiError) as blad:
+        _dywidenda(cfg, conn)
+
+    assert blad.value.kod == "dywidenda.zlozona_deklaracja"
+    assert _wiersze(conn, "dywidenda") == []
+
+
+def test_zapis_odsetek_w_zlozonym_pit8ar_odmawia_przed_wpisem(spolka):
+    cfg, conn = spolka
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="PIT-8AR", okres="2027", zlozono="2028-01-20", status="przyjete")
+
+    with pytest.raises(PodatkiError) as blad:
+        _odsetki(cfg, conn)
+
+    assert blad.value.kod == "dywidenda.zlozona_deklaracja"
+    assert _wiersze(conn, "odsetki_wspolnika") == []
+
+
+def test_zapis_w_zamknietym_miesiacu_odmawia_dla_dywidendy_i_odsetek(spolka, monkeypatch):
+    cfg, conn = spolka
+    monkeypatch.setattr(zamkniecie_okresu, "czy_miesiac_zamkniety", lambda cfg, conn, miesiac: True)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _dywidenda(cfg, conn)
+    assert blad.value.kod == "dywidenda.okres_zamkniety"
+    assert "otwarciu okresu" not in str(blad.value)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _odsetki(cfg, conn)
+    assert blad.value.kod == "dywidenda.okres_zamkniety"
+
+    assert _wiersze(conn, "dywidenda") == []
+    assert _wiersze(conn, "odsetki_wspolnika") == []
 
 
 def test_wplata_od_wyplaty_dywidendy_jest_w_skrzynce_do_terminu(spolka):
