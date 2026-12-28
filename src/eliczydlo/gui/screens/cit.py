@@ -101,6 +101,7 @@ from eliczydlo.gui.powloka import (
 )
 from eliczydlo.gui.uklady import PoleWyboruZawijane, RzadZawijany, uklad_przewijany
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi.podatki import ZaliczkaCitBezOkresu
 
@@ -510,7 +511,12 @@ class EkranCit(QWidget):
         self._przycisk_usun_profil.setEnabled(False)
         self._etykieta_profil_stan.setText("")
         self._zaslona.pokaz("Usuwanie kartoteki podatkowej…")
-        self._kontekst.wyslij(self._watek, _POL_PROFIL_USUN, polecenia.usun_profil_cit, opis="Usunięcie kartoteki CIT")
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PROFIL_USUN,
+            potwierdzone_w_dialogu(self._watek, polecenia.usun_profil_cit),
+            opis="Usunięcie kartoteki CIT",
+        )
 
     def _ustaw_art38ae(self) -> None:
         """Odpowiedź „tak” albo „nie” o działalności z art. 38ae ust. 4 pkt 1 wpisuje człowiek.
