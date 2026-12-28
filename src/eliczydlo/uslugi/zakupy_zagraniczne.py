@@ -1367,8 +1367,18 @@ def dodaj_korekte_importu_uslug(
                 )
             zakup = _jeden(conn, "SELECT * FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,))
             import_wiersz = _jeden(
-                conn, "SELECT 1 FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+                conn,
+                "SELECT 1 FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ? AND anulowany_powod IS NULL",
+                (faktura_zakupu_id,),
             )
+            if import_wiersz is None and _jeden(
+                conn, "SELECT 1 FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+            ) is not None:
+                raise NieprawidloweDaneError(
+                    f"Import usług id={faktura_zakupu_id} jest wycofany: nie ma czego korygować notą. Wycofany wiersz "
+                    "zostaje w rejestrze tylko jako ślad.",
+                    kod="rejestr_vat.korekta_importu_wycofana",
+                )
             if pierwotna["zrodlo"] != "poza_ksef" or import_wiersz is None or zakup is None:
                 raise NieprawidloweDaneError(
                     f"Faktura zakupu id={faktura_zakupu_id} nie jest importem usług spoza KSeF (albo usługa jest "
