@@ -997,6 +997,37 @@ def test_status_nie_nadpisuje_istniejacej_sciezki_potwierdzenia(
     assert conn.execute("SELECT sciezka_potwierdzenia FROM zlozenie").fetchone()[0] == "/dane/stare-UPO.xml"
 
 
+def test_niepelna_wysylka_w_dzienniku_odmawia_przed_zapisem_upo(
+    tmp_path, conn, plik_xml, produkcja_wlaczona_w_tescie
+):
+    """Wysyłka w dzienniku bez `zlozono` (dane sprzed poprawki albo uszkodzone) i bez wiersza rejestru.
+    Sprawdzenie statusu ma odmówić zdaniem dla człowieka PRZED zapisem: nie ma pliku UPO, zdarzenia
+    `edeklaracje_wynik` ani wiersza `zlozenie`. Przed poprawką nie ma odmowy: asercja `pytest.raises`
+    pada, bo wynik i UPO zapisują się po cichu, a wiersz rejestru nie powstaje."""
+    wynik = _wyslij(_cfg(tmp_path), conn, plik_xml, _przyjecie(), srodowisko="prod", okres="2026")
+    upo = wynik.sciezka_upo
+    assert upo is not None
+    upo.unlink()
+    conn.execute("DELETE FROM zlozenie")
+    conn.execute(
+        "UPDATE dziennik_zdarzen SET dane_po = json_remove(dane_po, '$.zlozono') "
+        "WHERE operacja = 'edeklaracje_wysylka_rozpoczeta'"
+    )
+    conn.commit()
+    wynikow_przed = conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'edeklaracje_wynik'"
+    ).fetchone()[0]
+
+    with pytest.raises(DeklaracjeError, match="pola: zlozono"):
+        _sprawdz_status_prod(tmp_path, conn, plik_xml)
+
+    assert not upo.exists()
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'edeklaracje_wynik'"
+    ).fetchone()[0] == wynikow_przed
+    assert conn.execute("SELECT COUNT(*) FROM zlozenie").fetchone()[0] == 0
+
+
 def test_wynik_z_testu_nie_staje_sie_zlozeniem_nawet_przy_prod_w_argumencie(conn):
     """Zapis złożenia patrzy na środowisko z wyniku bramki."""
     testowy = bramka.WynikBramki(
