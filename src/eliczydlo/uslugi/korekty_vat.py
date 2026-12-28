@@ -2804,7 +2804,8 @@ def _jest_importem_uslug(conn: sqlite3.Connection, faktura_zakupu_id: int) -> bo
     a nie przez zapłatę z terminu, więc K_46 nie dotyczy."""
     return (
         conn.execute(
-            "SELECT 1 FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+            "SELECT 1 FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ? AND anulowany_powod IS NULL",
+            (faktura_zakupu_id,),
         ).fetchone()
         is not None
     )

@@ -820,7 +820,9 @@ def test_wycofana_faktura_po_stornie_nie_daje_pozycji_kosztu(conn, cfg, tmp_path
     _ksieguj(conn, cfg, faktura, odliczenie="pelne")
     pozycja = _platnosc(conn, data="2027-01-05")
     _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=False)
-    kpir_model.zaksieguj_storno_zakupu(conn, faktura_zakupu_id=faktura, data_zdarzenia=date(2026, 12, 28))
+    kpir_model.zaksieguj_storno_zakupu(
+        conn, faktura_zakupu_id=faktura, data_zdarzenia=date(2026, 12, 28), opis_wycofania="dostawa wycofana"
+    )
     conn.execute(
         "UPDATE faktura_zakupu SET anulowany_powod = 'błędna faktura', anulowano_data = '2026-12-28' WHERE id = ?",
         (faktura,),
