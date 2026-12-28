@@ -6,7 +6,7 @@
 urzędu, wykaz kodów, ostrzeżenie o rozjeździe nazwy urzędu) jest
 wołana przez `gui.polecenia.pobierz_platnosci_miesiaca_z_kodem` (odczyt
 z powodami braku kodu QR), tak samo jak `pobierz_wyliczenia_miesiaca`
-/`pobierz_wysylki_miesiaca` dla kroków 4 i 5.
+/`pobierz_stan_i_wysylki_miesiaca` dla kroków 4 i 5.
 
 ## Odczyt plus jedna akcja: „Kod QR" w wierszu
 

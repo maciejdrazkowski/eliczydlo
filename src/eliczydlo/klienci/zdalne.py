@@ -371,7 +371,7 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         "pobierz_wyliczenia_miesiaca",
         "pobierz_platnosci_miesiaca_z_kodem",
         "pobierz_stan_rozliczenia_miesiaca",
-        "pobierz_wysylki_miesiaca",
+        "pobierz_stan_i_wysylki_miesiaca",
         "pobierz_gotowosc_roku",
         "pobierz_prognoze_gotowki",
         "pobierz_ile_odlozyc",

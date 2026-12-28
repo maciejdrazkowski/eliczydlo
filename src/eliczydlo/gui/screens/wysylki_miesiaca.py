@@ -506,7 +506,7 @@ class EkranWysylkiMiesiaca(QWidget):
         self._czeka = {_POL_WYSYLKI, _POL_DANE_JPK, _POL_ZLOZENIA}
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
-            self._watek, _POL_WYSYLKI, polecenia.pobierz_wysylki_miesiaca, okres
+            self._watek, _POL_WYSYLKI, polecenia.pobierz_stan_i_wysylki_miesiaca, okres
         )
         self._kontekst.wyslij(
             self._watek, _POL_DANE_JPK, polecenia.pobierz_dane_okresu_jpk, okres
@@ -547,8 +547,10 @@ class EkranWysylkiMiesiaca(QWidget):
         if id_polecenia in _ODCZYTY_WYSYLEK:
             self._banner_polaczenia.hide()
         if id_polecenia == _POL_WYSYLKI:
-            wysylki: WysylkiMiesiaca = wynik  # type: ignore[assignment]
-            self._pokaz_stan(wysylki.stan)
+            if not isinstance(wynik, tuple) or len(wynik) != 2:
+                raise TypeError("pobierz_stan_i_wysylki_miesiaca zwraca parę (stan, wysylki)")
+            stan, wysylki = wynik
+            self._pokaz_stan(stan)
             self._pokaz_wysylki(wysylki)
             # Kwoty kwartału tylko dla JPK_V7K: potwierdzenie tej wysyłki pokazuje kwoty DEKLARACJI KWARTALNEJ
             # (`zbierz_kwartal`), nie miesięczne sumy `pobierz_dane_okresu_jpk`. Bez nich wysyłka jest wyłączona.

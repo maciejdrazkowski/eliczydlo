@@ -92,10 +92,10 @@ def wysylki(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
         okres = okres_ekranu(request, kon.teraz)
         kontekst_polecenia = kon.kontekst("wysyłki miesiąca")
-        dane, odmowa_wysylek = odczyt_lub_odmowa(
-            lambda: polecenia.pobierz_wysylki_miesiaca(kon.cfg, kon.conn, okres, kontekst=kontekst_polecenia)
+        stan_i_wysylki, odmowa_wysylek = odczyt_lub_odmowa(
+            lambda: polecenia.pobierz_stan_i_wysylki_miesiaca(kon.cfg, kon.conn, okres, kontekst=kontekst_polecenia)
         )
-        stan = dane.stan if dane is not None else None
+        stan, dane = stan_i_wysylki if stan_i_wysylki is not None else (None, None)
         zlozenia, odmowa_zlozen = odczyt_lub_odmowa(
             lambda: polecenia.pobierz_zlozenia_miesiaca(kon.cfg, kon.conn, okres, kontekst=kontekst_polecenia)
         )

@@ -3329,17 +3329,13 @@ class WysylkiMiesiaca:
     `pozycje` ma DWA wiersze — JPK (V7M albo V7K wg metody z profilu) i
     KSeF. „PIT-36L / zaliczka” i
     „ZUS DRA” nie są wysyłkami z tego ekranu (program nie wysyła ich
-    sam z procesu miesiąca), a KSeF jest realną wysyłką faktur.
-
-    `stan` to ten sam `stan_miesiaca`, z którego wyliczone są blokady; ekran Wysyłki bierze z niego pasek kroków
-    i tabelę problemów, więc stan miesiąca liczy się w tej odpowiedzi raz."""
+    sam z procesu miesiąca), a KSeF jest realną wysyłką faktur."""
 
     okres: str
     pozycje: tuple[PozycjaWysylki, ...]
     zablokowane: bool
     powod_blokady: str
     cele_nawigacji: tuple[str, ...]
-    stan: StanRozliczenia
 
 
 def _skrot_do_wysylki(conn: sqlite3.Connection, okres: str, rodzaj: str) -> tuple[str | None, str]:
@@ -3624,25 +3620,38 @@ def _pozycja_ksef(conn: sqlite3.Connection, okres: str) -> PozycjaWysylki:
 
 
 def wysylki_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> WysylkiMiesiaca:
-    """Składa dwie realne ścieżki wysyłki (JPK wg metody z profilu —
-    V7M albo V7K, i KSeF) w jeden model widoku (ekran Wysyłki, krok 5).
+    """Wysyłki krok 5 bez liczenia kwot: `zablokowane`/`powod_blokady`/`cele_nawigacji` czytają gotową
+    `bramka_miesiaca(cfg, conn, okres)`, która składa problemy kroków 1–3 bez VAT i PIT. Ekran, który potrzebuje
+    także stanu miesiąca, woła `stan_i_wysylki_miesiaca` i nie łączy tych dwóch funkcji."""
+    bramka = bramka_miesiaca(cfg, conn, okres)
+    return _wysylki_z_blokad(cfg, conn, okres, krok5=bramka.krok5, problemy=bramka.problemy)
 
-    `zablokowane`/`powod_blokady`/`cele_nawigacji` NIE liczą blokad od
-    nowa: czytają je z `stan_miesiaca` (krok 5 paska i `problemy`), który
-    liczy się raz i wraca w polu `stan`. `cele_nawigacji` to zbiór
-    `Problem.cel_nawigacji` z płaskiej listy problemów (ekran buduje z niego
-    odsyłacze „Przejdź do: Bank / Kontrola”). Druga funkcja licząca te
-    same blokady rozjechałaby się z bramką `waliduj_gotowosc_wysylki`."""
+
+def stan_i_wysylki_miesiaca(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
+) -> tuple[StanRozliczenia, WysylkiMiesiaca]:
+    """Stan miesiąca i wysyłki krok 5 z JEDNEGO liczenia stanu. Ekran Wysyłek pokazuje pasek kroków, tabelę
+    problemów i przyciski wysyłek naraz, a `stan_miesiaca` liczy kwoty VAT i PIT, więc liczy go raz, a wysyłki
+    budują się z tego samego wyniku. Wysyłki są takie jak w `wysylki_miesiaca`."""
     stan = stan_miesiaca(cfg, conn, okres)
     krok5 = next(krok for krok in stan.kroki if krok.numer == 5)
+    return stan, _wysylki_z_blokad(cfg, conn, okres, krok5=krok5, problemy=stan.problemy)
 
+
+def _wysylki_z_blokad(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    krok5: StanKroku,
+    problemy: tuple[Problem, ...],
+) -> WysylkiMiesiaca:
     return WysylkiMiesiaca(
         okres=okres,
         pozycje=(_pozycja_jpk(conn, cfg, okres), _pozycja_ksef(conn, okres)),
         zablokowane=krok5.status == "Zablokowane",
         powod_blokady=krok5.powod_blokady,
-        cele_nawigacji=tuple(sorted({p.cel_nawigacji for p in stan.problemy if p.blokuje_wysylke})),
-        stan=stan,
+        cele_nawigacji=tuple(sorted({p.cel_nawigacji for p in problemy if p.blokuje_wysylke})),
     )
 
 

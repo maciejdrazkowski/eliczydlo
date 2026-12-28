@@ -9294,16 +9294,13 @@ def pobierz_wyliczenia_miesiaca(
 # --- Wysyłki ---
 
 
-def pobierz_wysylki_miesiaca(
+def pobierz_stan_i_wysylki_miesiaca(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
-) -> uslugi_rozliczenie.WysylkiMiesiaca:
-    """Czysty odczyt — `uslugi.rozliczenie.wysylki_miesiaca` sama czyta
-    `stan_miesiaca` dla `zablokowane`/`powod_blokady`/`cele_nawigacji`,
-    więc ekran NIE liczy tych trzech pól drugi raz z osobna. Akcja
-    wysyłki (`wyslij_jpk_v7m`) i dane do dialogu potwierdzenia
-    (`pobierz_dane_okresu_jpk`) już istnieją — ten adapter jest jedynym
-    nowym potrzebnym pod ten ekran."""
-    return uslugi_rozliczenie.wysylki_miesiaca(cfg, conn, okres)
+) -> tuple[uslugi_rozliczenie.StanRozliczenia, uslugi_rozliczenie.WysylkiMiesiaca]:
+    """Czysty odczyt ekranu Wysyłki (krok 5) jednym poleceniem: stan miesiąca i wysyłki z jednego liczenia stanu
+    (`uslugi.rozliczenie.stan_i_wysylki_miesiaca`). Akcja wysyłki (`wyslij_jpk_v7m`) i dane do dialogu
+    potwierdzenia (`pobierz_dane_okresu_jpk`) już istnieją; ten adapter jest jedynym nowym pod ten ekran."""
+    return uslugi_rozliczenie.stan_i_wysylki_miesiaca(cfg, conn, okres)
 
 
 def pobierz_zlozenia_miesiaca(
@@ -9378,7 +9375,7 @@ def pobierz_platnosci_miesiaca(
     sama czyta `stan_miesiaca` dla `zablokowane`/`powod_blokady` (krok 5,
     Wysyłki — NIE krok 6, decyzja w jej docstringu), więc ten adapter
     nie liczy nic drugi raz, tak samo jak `pobierz_wyliczenia_miesiaca`/
-    `pobierz_wysylki_miesiaca` wyżej.
+    `pobierz_stan_i_wysylki_miesiaca` wyżej.
 
     Krok 6 „Płatności” (kreator „Rozliczenie miesiąca") korzysta z
     własnej funkcji usługowej, a ten adapter jest jej jedynym wołającym
@@ -10265,7 +10262,7 @@ def pobierz_podsumowanie_zamkniecia(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
 ) -> uslugi_rozliczenie.PodsumowanieZamkniecia:
     """Czysty odczyt — komplet ekranu kroku 7 jednym poleceniem, tak samo
-    jak `pobierz_wyliczenia_miesiaca`/`pobierz_wysylki_miesiaca` wyżej dla
+    jak `pobierz_wyliczenia_miesiaca`/`pobierz_stan_i_wysylki_miesiaca` wyżej dla
     kroków 4 i 5."""
     return uslugi_rozliczenie.podsumowanie_zamkniecia(cfg, conn, okres)
 
