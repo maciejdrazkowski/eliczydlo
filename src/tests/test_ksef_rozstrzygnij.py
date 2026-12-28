@@ -1623,3 +1623,53 @@ def test_rozstrzygnij_recznie_odmawia_numeru_ze_zla_suma_i_nic_nie_zapisuje(cfg,
     assert conn.execute(
         "SELECT zakonczono_ts FROM proba_wysylki_ksef WHERE id = ?", (proba,)
     ).fetchone()["zakonczono_ts"] is None
+
+
+def test_blad_ksiegi_po_wpisanym_numerze_nie_mowi_ze_numer_nie_zostal_wpisany(cfg, conn, monkeypatch, kontekst):
+    """Numer z sesji jest jednoznaczny i zapisany (status `przyjeta`). Potem domknięcie księgi pada. Komunikat błędu
+    ma nazwać ten błąd, a nie zdanie „numer nie został wpisany, faktura zostaje wysłana bez numeru”, które jest
+    nieprawdziwe. Przed poprawką zdanie o braku numeru stało przy każdym wpisie `numery_bledy`."""
+    from eliczydlo.uslugi import ksef as uslugi_ksef
+    from eliczydlo.uslugi.ksef import UzupelnienieKolumny3
+
+    _wyslana_bez_numeru(cfg, conn, monkeypatch)
+    monkeypatch.setattr(ksef_auth, "uwierzytelnij", lambda *a, **k: _SesjaMock())
+    _pull_bez_nowych_faktur(monkeypatch)
+    monkeypatch.setattr(
+        uslugi_ksef, "domknij_ksiegi_po_numerze",
+        lambda *a, **k: UzupelnienieKolumny3(blad_eksportu="eksport KPiR nie wyszedł"),
+    )
+
+    with _klient_sesji([{"ksefNumber": _NR_Z_SESJI, "invoiceHash": _skrot_faktury(conn)}]) as klient:
+        wynik = uslugi_ksef.pull_i_zapisz(cfg, conn, kontekst=kontekst, http=klient)
+
+    assert wynik.numery_uzupelnione == [f"FV/2026/1: {_NR_Z_SESJI}"]
+    assert len(wynik.numery_bledy) == 1
+    assert wynik.numery_bledy[0].startswith("FV/2026/1: ")
+    assert "eksport KPiR nie wyszedł" in wynik.numery_bledy[0]
+    assert "nie został wpisany" not in wynik.numery_bledy[0]
+    assert "zostaje wysłana bez numeru" not in wynik.numery_bledy[0]
+    status, nr_ksef = conn.execute(
+        "SELECT status, nr_ksef FROM faktura_sprzedazy WHERE numer = 'FV/2026/1'"
+    ).fetchone()
+    assert (status, nr_ksef) == ("przyjeta", _NR_Z_SESJI)
+
+
+def test_brak_numeru_w_sesji_mowi_ze_faktura_zostaje_bez_numeru(cfg, conn, monkeypatch, kontekst):
+    """Sesja nie ma pozycji o skrócie tej faktury, więc numeru nie ma. Numer nie został wpisany, faktura zostaje
+    `wysłana` bez numeru i komunikat to mówi. Zdanie o braku numeru jest tu prawdziwe, bo numeru naprawdę nie ma."""
+    _wyslana_bez_numeru(cfg, conn, monkeypatch)
+    monkeypatch.setattr(ksef_auth, "uwierzytelnij", lambda *a, **k: _SesjaMock())
+    _pull_bez_nowych_faktur(monkeypatch)
+
+    with _klient_sesji([{"ksefNumber": _NR_Z_SESJI, "invoiceHash": "SKROT-CUDZEJ"}]) as klient:
+        wynik = uslugi_ksef.pull_i_zapisz(cfg, conn, kontekst=kontekst, http=klient)
+
+    assert wynik.numery_uzupelnione == []
+    assert len(wynik.numery_bledy) == 1
+    assert "nie został wpisany" in wynik.numery_bledy[0]
+    assert "zostaje wysłana bez numeru" in wynik.numery_bledy[0]
+    status, nr_ksef = conn.execute(
+        "SELECT status, nr_ksef FROM faktura_sprzedazy WHERE numer = 'FV/2026/1'"
+    ).fetchone()
+    assert (status, nr_ksef) == ("wyslana", None)
