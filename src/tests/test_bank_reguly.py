@@ -1672,6 +1672,19 @@ def test_pit28_blokuje_usuniecie_skladki_zdrowotnej_i_spolecznej(cfg, conn):
     assert spoleczne in _id_wplat(conn, wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA)
 
 
+def test_sp_cywilna_nie_ma_zaliczki_cit():
+    """Spółka cywilna nie jest podatnikiem CIT (art. 1 ustawy o CIT), więc z wyciągu nie zapisze
+    zaliczki CIT. Ręcznie: ('vat', 'zaliczka_pit4', 'zaliczka_pit8ar'). Spółka z o.o. zostaje z CIT.
+
+    MUTACJA-DOWOD: powrót do wspólnej listy spółek daje `zaliczka_cit` i czerwieni pierwszy assert."""
+    assert bank_reguly.rodzaje_podatku_dla_formy("sp_cywilna") == (
+        "vat",
+        "zaliczka_pit4",
+        "zaliczka_pit8ar",
+    )
+    assert "zaliczka_cit" in bank_reguly.rodzaje_podatku_dla_formy("sp_zoo")
+
+
 def test_zaliczka_cit_wchodzi_do_cit8_za_rok_poczatku_okresu_obrotowego(cfg, conn):
     """Zaliczka CIT liczy się per okres do ewidencji CIT-8 za rok początku okresu obrotowego. CIT-8 za
     poprzedni rok nie blokuje zaliczki bieżącego roku."""

@@ -18,6 +18,7 @@ from __future__ import annotations
 import sqlite3
 from datetime import UTC, date, datetime, time, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from cryptography import x509
@@ -419,6 +420,7 @@ def test_stan_systemu_izoluje_awarie_jednego_obszaru(
         raise RuntimeError("automat padł")
 
     monkeypatch.setattr(harmonogram, "stan_automatu", _wybuchnij)
+    monkeypatch.setattr(diagnostyka.shutil, "disk_usage", _dysk_z_miejscem(50))
 
     stan = diagnostyka.stan_systemu(
         cfg, conn, teraz=datetime(2026, 8, 28, 12, 0, tzinfo=UTC), pytaj_system=False
@@ -433,6 +435,47 @@ def test_stan_systemu_izoluje_awarie_jednego_obszaru(
     assert migracje_pozycja.status == "ok"
     dysk_pozycja = next(p for p in stan.pozycje if p.obszar == "Dysk")
     assert dysk_pozycja.status == "ok"
+
+
+def _dysk_z_miejscem(wolne_gib: int):
+    """Zastępuje `shutil.disk_usage`: dysk 100 GiB, z czego `wolne_gib` GiB wolnych."""
+    gib = 1024**3
+    return lambda _sciezka: SimpleNamespace(
+        total=100 * gib, used=(100 - wolne_gib) * gib, free=wolne_gib * gib
+    )
+
+
+def test_dysk_uwaga_gdy_wolnego_miejsca_mniej_niz_jeden_gib(
+    cfg: Konfiguracja, monkeypatch: pytest.MonkeyPatch
+):
+    """Brak pliku bazy, więc próg to 1 GiB = 1073741824 B. Zero wolnego
+    miejsca daje 'uwaga' z tekstem o zwolnieniu miejsca; 50 GiB wolnego daje 'ok'."""
+    monkeypatch.setattr(diagnostyka.shutil, "disk_usage", _dysk_z_miejscem(0))
+    pozycja = diagnostyka._policz_pozycja_dysk(cfg, sprawdzono_tekst="teraz")
+    assert pozycja.status == "uwaga"
+    assert "Zwolnij miejsce: zapis i kopia mogą się nie udać." in pozycja.szczegoly
+
+    monkeypatch.setattr(diagnostyka.shutil, "disk_usage", _dysk_z_miejscem(50))
+    pozycja = diagnostyka._policz_pozycja_dysk(cfg, sprawdzono_tekst="teraz")
+    assert pozycja.status == "ok"
+    assert "Zwolnij miejsce" not in pozycja.szczegoly
+
+
+def test_dysk_prog_rosnie_z_rozmiarem_bazy(cfg: Konfiguracja, monkeypatch: pytest.MonkeyPatch):
+    """Baza 3 GiB (rzadki plik) daje próg 2 × 3 GiB = 6 GiB. Przy 2 GiB wolnych
+    to 'uwaga', mimo że 2 GiB przekracza próg 1 GiB; przy 10 GiB wolnych to 'ok'."""
+    sciezka = cfg.sciezka("baza_danych")
+    sciezka.parent.mkdir(parents=True, exist_ok=True)
+    with sciezka.open("wb") as plik:
+        plik.truncate(3 * 1024**3)
+
+    monkeypatch.setattr(diagnostyka.shutil, "disk_usage", _dysk_z_miejscem(2))
+    pozycja = diagnostyka._policz_pozycja_dysk(cfg, sprawdzono_tekst="teraz")
+    assert pozycja.status == "uwaga"
+
+    monkeypatch.setattr(diagnostyka.shutil, "disk_usage", _dysk_z_miejscem(10))
+    pozycja = diagnostyka._policz_pozycja_dysk(cfg, sprawdzono_tekst="teraz")
+    assert pozycja.status == "ok"
 
 
 def test_stan_systemu_izoluje_awarie_pozycji_liczonej_przez_pozycja_bezpiecznie(
@@ -537,6 +580,7 @@ def test_stan_systemu_izoluje_awarie_zdarzen_od(
         raise sqlite3.OperationalError("no such table: dziennik_zdarzen")
 
     monkeypatch.setattr(diagnostyka, "zdarzenia_od", _wybuchnij)
+    monkeypatch.setattr(diagnostyka.shutil, "disk_usage", _dysk_z_miejscem(50))
     _wstaw_zdarzenie(conn, "2026-08-28T09:00:00.000Z", "backup_wyslij.nieudana")
 
     stan = diagnostyka.stan_systemu(

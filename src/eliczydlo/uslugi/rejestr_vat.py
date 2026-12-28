@@ -1084,8 +1084,9 @@ def _rozepnij_zaplaty(
     for roznica_id, pozycja_id, wpis_id, _, korekta, srodek_id in roznice:
         if wpis_id is not None:
             dzien_storna = dni_storn[roznica_id]
-            kol10, kol15 = conn.execute(
-                "SELECT kol10_pozostale_przychody, kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?", (wpis_id,)
+            kol10, kol15, lp_wpisu, rok_wpisu = conn.execute(
+                "SELECT kol10_pozostale_przychody, kol15_pozostale_wydatki, lp, rok FROM kpir_wpis WHERE id = ?",
+                (wpis_id,),
             ).fetchone()
             zero = Decimal("0")
             # Koszt storna dzieli pulę kosztów miesiąca ze storno zakupu, więc nie schodzi poniżej zera.
@@ -1095,7 +1096,7 @@ def _rozepnij_zaplaty(
                 miesiac=dzien_storna.strftime("%Y-%m"),
                 data_zdarzenia=dzien_storna,
                 numer_dowodu=numer,
-                opis=f"Storno różnicy kursowej wpisu {wpis_id}: dostawa wycofana",
+                opis=f"Storno różnicy kursowej wpisu Lp. {lp_wpisu} z {rok_wpisu}: dostawa wycofana",
                 kol10=zero - Decimal(kol10),
                 koszt=Decimal(kol15),
             )

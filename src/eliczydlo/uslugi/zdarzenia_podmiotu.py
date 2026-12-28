@@ -136,6 +136,11 @@ def _wymagaj_umowy(
                 "Umowa S24 wymaga opłat sądowych i notarialnych (także 0 zł). Brak danej to odmowa.",
                 kod="podmiot.umowa_brak_oplat",
             )
+        if oplaty_grosze < 0:
+            raise NieprawidloweDaneError(
+                "Opłaty nie mogą być ujemne: podstawa PCC byłaby zawyżona.",
+                kod="podmiot.umowa_ujemne_oplaty",
+            )
         if oplaty_grosze > kapital_grosze:
             raise NieprawidloweDaneError(
                 "Opłaty większe niż kapitał: podstawa PCC byłaby ujemna.",

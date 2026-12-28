@@ -24,7 +24,7 @@ stanem:
 from __future__ import annotations
 
 import sqlite3
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
@@ -1248,6 +1248,32 @@ def test_udane_powtorzenie_zdejmuje_nieudana_operacje_z_kolejki(cfg: Konfiguracj
     )
     conn.commit()
     assert skrzynka._pozycje_nieudanych(conn) == ()
+
+
+def test_pierwsze_pobranie_w_toku_nie_jest_milczeniem_automatu(conn):
+    """Start pobrania minutę przed `teraz` (09:00 UTC), bez żadnego udanego pobrania. Program dopiero zaczyna,
+    więc karta „Automat pobierania faktur z KSeF milczy” z poleceniem `ksef pull` nie może się pojawić.
+    Strzażka kontrolna: start dwie godziny wcześniej bez końca to przerwanie i karta nadal ma być.
+
+    MUTACJA-DOWOD: powrót do `_pozycje_automatu` bez sprawdzenia `trwa` daje jedną pozycję w pierwszym przypadku."""
+    teraz = datetime(2026, 8, 29, 9, 0, tzinfo=UTC)
+    conn.execute(
+        "INSERT INTO dziennik_zdarzen (ts, operacja, encja) VALUES (?, 'ksef_pull_start', 'ksef_pull')",
+        ("2026-08-29T08:59:00.000Z",),
+    )
+    conn.commit()
+
+    assert skrzynka._pozycje_automatu(conn, teraz=teraz) == ()
+
+    conn.execute("DELETE FROM dziennik_zdarzen WHERE operacja = 'ksef_pull_start'")
+    conn.execute(
+        "INSERT INTO dziennik_zdarzen (ts, operacja, encja) VALUES (?, 'ksef_pull_start', 'ksef_pull')",
+        ("2026-08-29T07:00:00.000Z",),
+    )
+    conn.commit()
+
+    pozycje = skrzynka._pozycje_automatu(conn, teraz=teraz)
+    assert [p.identyfikator for p in pozycje] == ["automat:ksef-pull"]
 
 
 def test_certyfikat_offline_wygasa_osobna_pozycja(cfg: Konfiguracja, tmp_path: Path, monkeypatch):

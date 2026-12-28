@@ -145,13 +145,24 @@ def zakoncz_wspolnika_z_napisu(
     kontekst: Kontekst,
     wspolnik_id: int,
     obowiazuje_do: str,
+    bez_konca: bool = False,
 ) -> Wspolnik:
-    """Zakończenie udziału wspólnika (CLI, okno i strona): ostatni dzień, który wpisuje człowiek."""
+    """Zakończenie udziału wspólnika (CLI, okno i strona): ostatni dzień, który wpisuje człowiek. Bez daty
+    tylko z `bez_konca=True` (usunięcie omyłkowego końca); pusty tekst bez tego wyboru dalej odmawia."""
     wymagaj_spolki_cywilnej(cfg)
+    if bez_konca:
+        if obowiazuje_do.strip():
+            raise NieprawidloweDaneError(
+                "Wybrano udział bez końca, a jednocześnie podano datę końca. Zostaw jedno z dwojga.",
+                kod="spolka.okres_zly",
+            )
+        koniec = None
+    else:
+        koniec = _data_okresu(obowiazuje_do, "Obowiązuje do")
     return podatki_wspolnicy.zakoncz_wspolnika(
         conn,
         wspolnik_id=wspolnik_id,
-        obowiazuje_do=_data_okresu(obowiazuje_do, "Obowiązuje do"),
+        obowiazuje_do=koniec,
         kontekst=kontekst,
     )
 
