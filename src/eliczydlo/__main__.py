@@ -22598,6 +22598,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "lista", help="pokaż zapisane zaliczki wspólników za miesiąc"
     )
     spolka_zaliczki_lista_parser.add_argument("--miesiac", required=True, metavar="RRRR-MM", help="miesiąc zaliczki")
+    spolka_zaliczki_uwaga_parser = spolka_zaliczki_sub.add_parser(
+        "uwaga", help="pokaż uwagę, gdy KPiR zmieniła się po policzeniu zaliczek wspólników za miesiąc"
+    )
+    spolka_zaliczki_uwaga_parser.add_argument("--miesiac", required=True, metavar="RRRR-MM", help="miesiąc zaliczki")
 
     sprawy_parser = subparsers.add_parser(
         "sprawy", help="jedna lista spraw urzędu: pisma, kontrole, raty, interpretacje, MDR i pełnomocnictwa z terminem"
@@ -30696,6 +30700,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_spolka_zaliczki_cofnij(args)
         if args.spolka_polecenie == "zaliczki" and args.spolka_zaliczki_polecenie == "lista":
             return _polecenie_spolka_zaliczki_lista(args)
+        if args.spolka_polecenie == "zaliczki" and args.spolka_zaliczki_polecenie == "uwaga":
+            return _polecenie_spolka_zaliczki_uwaga(args)
 
     if args.polecenie == "podmiot" and args.podmiot_polecenie == "zmiana-danych":
         return _polecenie_podmiot_zmiana_danych(args)
@@ -30986,6 +30992,28 @@ def _polecenie_spolka_zaliczki_lista(args: argparse.Namespace) -> int:
         print(f"Brak zapisanych zaliczek wspólników za {args.miesiac}.")
     for z in wynik:
         print(f"{z.miesiac}  {z.nazwa}  zaliczka {formatuj_kwote(z.zaliczka)} zł")
+    conn.close()
+    return 0
+
+
+def _polecenie_spolka_zaliczki_uwaga(args: argparse.Namespace) -> int:
+    # Ta sama funkcja adaptera, którą pokazują okno i strona: uwaga o zmianie KPiR po policzeniu zaliczek.
+    from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uwaga = polecenia.uwaga_zmiany_kpir_wspolnikow(
+            cfg,
+            conn,
+            args.miesiac,
+            kontekst=_kontekst(cfg, f"spolka zaliczki uwaga --miesiac {args.miesiac}"),
+        )
+    except (KonfiguracjaError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(uwaga if uwaga is not None else f"Brak uwagi o zmianie KPiR za {args.miesiac}.")
     conn.close()
     return 0
 

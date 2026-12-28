@@ -15,7 +15,7 @@ from fractions import Fraction
 from eliczydlo.bledy import KonfiguracjaError, KpirError, NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
+from eliczydlo.core.kwoty import formatuj_kwote_z_odstepem, parsuj_kwote
 from eliczydlo.podatki import wspolnicy as podatki_wspolnicy
 # Typy wspólnika są częścią interfejsu tej usługi: okno, strona i CLI odwołują się do nich przez `uslugi_spolka`.
 from eliczydlo.podatki.wspolnicy import SkladkiWspolnika as SkladkiWspolnika
@@ -318,7 +318,7 @@ def zdania_zaliczek_wspolnikow(conn: sqlite3.Connection, miesiac: str) -> tuple[
         )
     zdania = tuple(
         f"Zaliczka PIT wspólnika {z.nazwa} ({z.udzial.numerator}/{z.udzial.denominator}) za {miesiac}: "
-        f"{formatuj_kwote(z.zaliczka)} zł. Wpłaca ją wspólnik na swój mikrorachunek podatkowy, "
+        f"{formatuj_kwote_z_odstepem(z.zaliczka)} zł. Wpłaca ją wspólnik na swój mikrorachunek podatkowy, "
         f"kwota nie wchodzi do zobowiązań spółki. {z.opis_odliczen}"
         for z in zaliczki_miesiaca
     )
