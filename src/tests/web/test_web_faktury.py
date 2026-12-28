@@ -34,7 +34,7 @@ def test_lista_faktur_sprzedazy_rowna_sie_adapterowi(klient, csrf_sesji, ustawie
             kwota(w.brutto),
             w.status_opis,
             tekst(w.nr_ksef),
-            f"BRAK: {w.braki_ksiegowania}" if w.braki_ksiegowania else "komplet",
+            f"BRAK: {w.braki_ksiegowania}" if w.braki_ksiegowania else ("—" if w.status == "robocza" else "komplet"),
         ]
         for w in wiersze
     ]
