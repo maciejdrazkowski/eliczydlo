@@ -208,6 +208,17 @@ def odlicz_strate(
                 f"Brak straty za {rok_powstania}. Wpisz ją najpierw poleceniem `cit cit8 strata`.",
                 kod="podatki.cit_strata_brak",
             )
+        zrodlo = conn.execute("SELECT zrodlo FROM cit_strata WHERE id = ?", (strata.id,)).fetchone()[0]
+        if zrodlo == "zamkniety_rok":
+            okres = _okres_roku(conn, rok_powstania)
+            dochod = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres.id).dochod.dochod
+            strata_z_ksiag = max(-dochod, _ZERO)
+            if strata_z_ksiag != strata.kwota:
+                raise PodatkiError(
+                    f"Strata za {rok_powstania} w tabeli strat ({strata.kwota} zł) różni się od wyniku ksiąg "
+                    f"({strata_z_ksiag} zł). Ponownie wyeksportuj CIT-8 za {rok_powstania}, a potem odlicz stratę.",
+                    kod="podatki.cit_strata_niezgodna",
+                )
         istniejace = [o for o in cit_straty.odliczenia(conn) if o.strata_id == strata.id]
         cit_straty.sprawdz_odliczenie(strata, istniejace, rok=rok, kwota=kwota, jednorazowe=jednorazowe)
         conn.execute(
