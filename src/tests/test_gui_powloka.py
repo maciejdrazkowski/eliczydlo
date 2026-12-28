@@ -995,6 +995,7 @@ def test_odswiezenie_czysci_podpowiedz_z_data_danych(qtbot, watek_gotowy, pomost
 
     with pomost_zadan.czekaj_na(qtbot, _POL_PULPIT, _POL_KSIEGA):
         okno._odswiez_dane()
+        # Zmierzone natychmiast po zleceniu, zanim wróci wątek: data nie może przetrwać zmiany.
         assert okno._chwila_pulpitu is None
 
 

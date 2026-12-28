@@ -96,6 +96,7 @@ from eliczydlo.gui.screens.zamkniecie_krok7 import EkranZamkniecieKrok7
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.stan_kopii import StanKopii, napis_pigulki
 from eliczydlo.gui.szkielet import NaglowekProgramu, PasekPowrotu, PasStanu
+from eliczydlo.podatki.momenty import czas_w_polsce
 from eliczydlo.uslugi import okres as uslugi_okres
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import WatekZdalny
@@ -1493,7 +1494,7 @@ class OknoGlowne(QMainWindow):
             return None
         pobrano = self._watek.aktualny_stan_kopii.pobrano
         assert pobrano is not None, "okno zdalne ma kopię z datą, zanim odczyta Pulpit"
-        return pobrano.astimezone()
+        return czas_w_polsce(pobrano.isoformat())
 
     def _dopisz_chwile_danych(self) -> None:
         """Podpowiedź statusu niesie datę danych Pulpitu. Data leży w polu okna, więc
