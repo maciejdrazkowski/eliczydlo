@@ -10513,6 +10513,7 @@ def _polecenie_podatki_pit36_ulgi(args: argparse.Namespace) -> int:
                 "odlicza": args.odlicza,
                 "samotnie_wychowuje": pit36_ulgi.flaga_z_tekstu(args.samotnie_wychowuje, "samotne wychowywanie dziecka"),
                 "ma_orzeczenie": pit36_ulgi.flaga_z_tekstu(args.ma_orzeczenie, "orzeczenie dziecka"),
+                "pelnoletnie_ust6": pit36_ulgi.pelnoletnie_z_tekstu(args.pelnoletnie_ust6),
             }
         elif args.rodzaj == "ikze":
             dane = {"data_wplaty": args.data, "kwota": parsuj_kwote(args.kwota)}
@@ -23615,6 +23616,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pit36_ulgi_parser.add_argument(
         "--ma-orzeczenie", choices=["tak", "nie"], default=None,
         help="dziecko: orzeczenie z art. 26 ust. 7d (art. 27f ust. 2e); bez wpisu program nie zgaduje",
+    )
+    pit36_ulgi_parser.add_argument(
+        "--pelnoletnie-ust6", choices=["nie", "pkt2", "pkt3"], default=None,
+        help="dziecko pełnoletnie uczące się: nie, pkt2 albo pkt3 (art. 6 ust. 4c pkt 2 albo 3, art. 27f ust. 6); bez wpisu program nie zgaduje",
     )
     pit36_ulgi_parser.add_argument("--data", default=None, help="wpłaty na IKZE, RRRR-MM-DD")
     pit36_ulgi_parser.add_argument("--kwota", default=None, help="kwota w zł z groszami")

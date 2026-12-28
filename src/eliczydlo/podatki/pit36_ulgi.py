@@ -71,6 +71,9 @@ class Dziecko:
     samotnie_wychowuje: bool | None = None
     #: Dziecko ma orzeczenie z art. 26 ust. 7d (art. 27f ust. 2e); `None` = nie wpisano.
     ma_orzeczenie: bool | None = None
+    #: Pełnoletnie uczące się dziecko (art. 6 ust. 4c pkt 2 albo 3, ulga z art. 27f ust. 6): 0 nie, 2 pkt 2, 3 pkt 3;
+    #: `None` = nie wpisano, program tego nie zgaduje.
+    pelnoletnie_ust6: int | None = None
 
 
 @dataclass(frozen=True)
@@ -120,6 +123,8 @@ class UlgaNaDzieci:
     dzieci: tuple[DzieckoObliczone, ...]
     przysluguje_podatnik: Decimal
     przysluguje_malzonek: Decimal
+    #: Pytanie do człowieka, które wyjaśnia wynik (np. próg zerujący ulgę); pusty, gdy nie ma czego wyjaśniać.
+    uwaga: str = ""
 
 
 def _kwota_grosze(kwota: Decimal) -> int:
@@ -143,10 +148,11 @@ def _wczytaj_dzieci(conn: sqlite3.Connection, rok: int) -> tuple[Dziecko, ...]:
             odlicza=w[6],
             samotnie_wychowuje=None if w[7] is None else bool(w[7]),
             ma_orzeczenie=None if w[8] is None else bool(w[8]),
+            pelnoletnie_ust6=w[9],
         )
         for w in conn.execute(
             "SELECT id, imie, nazwisko, data_urodzenia, pesel, miesiace, odlicza, "
-            "samotnie_wychowuje, ma_orzeczenie "
+            "samotnie_wychowuje, ma_orzeczenie, pelnoletnie_ust6 "
             "FROM zeznanie_pit36_dziecko WHERE rok = ? ORDER BY data_urodzenia, id",
             (rok,),
         )
@@ -230,6 +236,20 @@ def flaga_z_tekstu(tekst: str | None, nazwa: str) -> bool | None:
     raise PodatkiError(f"{nazwa}: wpisz tak albo nie.", kod="podatki.pit36_ulgi_dane")
 
 
+def pelnoletnie_z_tekstu(tekst: str | None) -> int | None:
+    """Odpowiedź o pełnoletnie uczące się dziecko z formularza lub wiersza poleceń: `nie`, `pkt2` albo `pkt3`
+    (art. 6 ust. 4c pkt 2 albo 3 ustawy o PIT). Pusty tekst to brak odpowiedzi (`None`), a nie „nie”."""
+    if tekst is None or tekst.strip() == "":
+        return None
+    kody = {"nie": 0, "pkt2": 2, "pkt3": 3}
+    wartosc = tekst.strip().lower()
+    if wartosc not in kody:
+        raise PodatkiError(
+            "Pełnoletnie dziecko: wpisz nie, pkt2 albo pkt3.", kod="podatki.pit36_ulgi_dane"
+        )
+    return kody[wartosc]
+
+
 def dodaj_dziecko(
     conn: sqlite3.Connection,
     rok: int,
@@ -242,6 +262,7 @@ def dodaj_dziecko(
     odlicza: str,
     samotnie_wychowuje: bool | None = None,
     ma_orzeczenie: bool | None = None,
+    pelnoletnie_ust6: int | None = None,
 ) -> None:
     if odlicza not in (ODLICZA_PODATNIK, ODLICZA_MALZONEK):
         raise PodatkiError(
@@ -254,6 +275,10 @@ def dodaj_dziecko(
         )
     if pesel is not None and (len(pesel) != 11 or not pesel.isdigit()):
         raise PodatkiError("PESEL dziecka: 11 cyfr.", kod="podatki.pit36_ulgi_dane")
+    if pelnoletnie_ust6 not in (None, 0, 2, 3):
+        raise PodatkiError(
+            "Pełnoletnie dziecko: odpowiedź to nie, pkt2 albo pkt3.", kod="podatki.pit36_ulgi_dane"
+        )
     imie_tekst = _sprawdz_tekst(imie, "imię dziecka")
     nazwisko_tekst = _sprawdz_tekst(nazwisko, "nazwisko dziecka")
     data_tekst = _sprawdz_date(data_urodzenia, "data urodzenia dziecka")
@@ -268,11 +293,12 @@ def dodaj_dziecko(
         odlicza=odlicza,
         samotnie_wychowuje=samotnie_wychowuje,
         ma_orzeczenie=ma_orzeczenie,
+        pelnoletnie_ust6=pelnoletnie_ust6,
     )
     _grupy_dzieci([*_wczytaj_dzieci(conn, rok), nowy], rok)
     conn.execute(
         "INSERT INTO zeznanie_pit36_dziecko (rok, imie, nazwisko, data_urodzenia, pesel, miesiace, odlicza, "
-        "samotnie_wychowuje, ma_orzeczenie) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "samotnie_wychowuje, ma_orzeczenie, pelnoletnie_ust6) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             rok,
             imie_tekst,
@@ -283,6 +309,7 @@ def dodaj_dziecko(
             odlicza,
             None if samotnie_wychowuje is None else int(samotnie_wychowuje),
             None if ma_orzeczenie is None else int(ma_orzeczenie),
+            pelnoletnie_ust6,
         ),
     )
 
@@ -395,16 +422,32 @@ def _limit_darowizn(dochod: Decimal, rok: int) -> Decimal:
     return dochod * rejestr_regul.wartosc(rejestr_regul.PIT_DAROWIZNA_PROCENT, date(rok, 12, 1))
 
 
-def _miesiace_maloletnosci(data_urodzenia: date, rok: int) -> int:
-    """Ile miesięcy roku dziecko było małoletnie od urodzenia: miesiąc liczy się, gdy 1. dnia miesiąca
-    jest nie wcześniej niż miesiąc urodzenia i dziecko nie ma jeszcze 18 lat (art. 27f ust. 1 i 2)."""
+def _miesiace_do_wieku(data_urodzenia: date, rok: int, lata: int) -> int:
+    """Ile miesięcy roku dziecko jest poniżej `lata` od urodzenia: miesiąc liczy się, gdy 1. dnia miesiąca
+    jest nie wcześniej niż miesiąc urodzenia i dziecko nie ma jeszcze `lata` lat."""
     try:
-        dzien_18 = data_urodzenia.replace(year=data_urodzenia.year + 18)
+        dzien_graniczny = data_urodzenia.replace(year=data_urodzenia.year + lata)
     except ValueError:
-        # 29 lutego w roku bez 29 lutego: osiemnaste urodziny wypadają 1 marca.
-        dzien_18 = date(data_urodzenia.year + 18, 3, 1)
+        # 29 lutego w roku bez 29 lutego: urodziny wypadają 1 marca.
+        dzien_graniczny = date(data_urodzenia.year + lata, 3, 1)
     poczatek = data_urodzenia.replace(day=1)
-    return sum(1 for m in range(1, 13) if poczatek <= date(rok, m, 1) < dzien_18)
+    return sum(1 for m in range(1, 13) if poczatek <= date(rok, m, 1) < dzien_graniczny)
+
+
+def _miesiace_maloletnosci(data_urodzenia: date, rok: int) -> int:
+    """Miesiące małoletniości dziecka w roku (art. 27f ust. 1 i 2): do 18 lat."""
+    return _miesiace_do_wieku(data_urodzenia, rok, 18)
+
+
+def _limit_miesiecy_ulgi(dziecko: Dziecko, rok: int) -> int:
+    """Najwyższa liczba miesięcy ulgi dziecka za `rok` (art. 27f ust. 1, 2 i 6). Bez odpowiedzi albo z „nie” liczy się
+    małoletność jak dotychczas. Z odpowiedzią „pkt 2” albo „pkt 3” to 12 miesięcy, a przy „pkt 3” (do 25. roku życia)
+    odpadają miesiące, w których 1. dnia miesiąca dziecko ma już 25 lat (jak przy 18 latach)."""
+    if dziecko.pelnoletnie_ust6 in (None, 0):
+        return _miesiace_maloletnosci(dziecko.data_urodzenia, rok)
+    if dziecko.pelnoletnie_ust6 == 2:
+        return 12
+    return _miesiace_do_wieku(dziecko.data_urodzenia, rok, 25)
 
 
 def _ten_sam_czlowiek(a: Dziecko, b: Dziecko) -> bool:
@@ -471,8 +514,15 @@ def _sprawdz_grupe(grupa: list[Dziecko], rok: int) -> None:
                 "Podział miesięcy jest możliwy tylko między podatnika i małżonka.",
                 kod="podatki.ulga_dziecko_dubel",
             )
+    if len({d.pelnoletnie_ust6 for d in grupa} - {None}) > 1:
+        raise PodatkiError(
+            f"Wpisy tego samego dziecka (id {ids}) mają sprzeczne odpowiedzi, czy dziecko jest pełnoletnie uczące się "
+            "(art. 6 ust. 4c pkt 2 albo 3). Program nie zgaduje, która jest prawdziwa: usuń jeden z wpisów "
+            f"(`podatki pit36-ulgi usun --rok {rok} --rodzaj dziecko --id N`, N z listy) i dodaj go ponownie.",
+            kod="podatki.ulga_dziecko_wpisy_sprzeczne",
+        )
     miesiace_razem = sum(d.miesiace for d in grupa)
-    maks = _miesiace_maloletnosci(grupa[0].data_urodzenia, rok)
+    maks = _limit_miesiecy_ulgi(replace(grupa[0], pelnoletnie_ust6=_pelnoletnie_grupy(grupa)), rok)
     # Pojedynczy wpis sprawdza ulga_na_dzieci z osobnym komunikatem o pełnoletności, więc tu tylko sumy wpisów.
     if len(grupa) > 1 and miesiace_razem > maks:
         raise PodatkiError(
@@ -490,6 +540,12 @@ def _sprawdz_grupe(grupa: list[Dziecko], rok: int) -> None:
             "ponownie z właściwą odpowiedzią.",
             kod="podatki.ulga_dziecko_wpisy_sprzeczne",
         )
+
+
+def _pelnoletnie_grupy(grupa: Sequence[Dziecko]) -> int | None:
+    """Odpowiedź o pełnoletnie uczące się dziecko dla całego dziecka; sprzeczności odrzuca `_sprawdz_grupe`."""
+    odpowiedzi = {d.pelnoletnie_ust6 for d in grupa} - {None}
+    return odpowiedzi.pop() if odpowiedzi else None
 
 
 def _polacz_flagi(grupa: Sequence[Dziecko]) -> tuple[bool | None, bool | None]:
@@ -546,6 +602,29 @@ def _prog_dochodu_jednego_dziecka(
     return prog
 
 
+_UWAGA_PROG_PELNOLETNIE = (
+    "Próg dochodu zeruje ulgę na jedno dziecko. Pełnoletnie uczące się dziecko też się liczy do liczby "
+    "dzieci (art. 27f ust. 6): jeśli je utrzymujesz, dopisz je. Przy dwójgu dzieci progu dochodu nie ma (ust. 2 pkt 2)."
+)
+
+
+def _komunikat_miesiecy(lp: int, rok: int, miesiace: int, max_miesiecy: int, odpowiedz: int | None) -> str:
+    opis = f"Dziecko nr {lp} w zeznaniu za {rok}: {miesiace} miesięcy ulgi, a w roku dziecko może mieć ulgę w "
+    if odpowiedz is None:
+        return (
+            f"{opis}{max_miesiecy} miesiącach (dziecko było małoletnie, od miesiąca urodzenia do 18 lat). "
+            "Ulga na pełnoletnie dziecko (art. 27f ust. 6) wymaga odpowiedzi, czy dziecko spełnia art. 6 ust. 4c pkt 2 "
+            "albo 3 ustawy o PIT: wpisz ją jako `--pelnoletnie-ust6 nie|pkt2|pkt3`; dla dziecka małoletniego popraw "
+            "liczbę miesięcy."
+        )
+    if odpowiedz == 0:
+        return f"{opis}{max_miesiecy} miesiącach (od miesiąca urodzenia do 18 lat). Popraw liczbę miesięcy."
+    return (
+        f"{opis}{max_miesiecy} miesiącach (art. 27f ust. 6 w związku z art. 6 ust. 4c pkt {odpowiedz} ustawy o PIT; "
+        "dla pkt 3 do ukończenia 25. roku życia). Popraw liczbę miesięcy."
+    )
+
+
 def ulga_na_dzieci(
     dzieci: Sequence[Dziecko],
     *,
@@ -565,17 +644,6 @@ def ulga_na_dzieci(
     próg, kolejność i liczbę dzieci ustala dziecko.
     """
     uprawnione = sorted((d for d in dzieci if d.miesiace > 0), key=lambda d: (d.data_urodzenia, d.id))
-    for lp, dziecko in enumerate(uprawnione, start=1):
-        max_miesiecy = _miesiace_maloletnosci(dziecko.data_urodzenia, rok)
-        if dziecko.miesiace > max_miesiecy:
-            raise PodatkiError(
-                f"Dziecko nr {lp} w zeznaniu za {rok}: {dziecko.miesiace} miesięcy ulgi, a w roku "
-                f"dziecko było małoletnie w {max_miesiecy} miesiącach (od miesiąca urodzenia do 18 lat). "
-                "Ulga na pełnoletnie dziecko "
-                "(art. 27f ust. 6) nie jest w programie; popraw liczbę miesięcy.",
-                kod="podatki.ulga_dziecko_miesiace",
-            )
-
     if malzonek_wpisany:
         dochod_rodzicow = dochod_podatnika + dochod_malzonka
     else:
@@ -583,6 +651,16 @@ def ulga_na_dzieci(
     grupy = _grupy_dzieci(uprawnione, rok)
     if not grupy:
         return UlgaNaDzieci(dzieci=(), przysluguje_podatnik=_ZERO, przysluguje_malzonek=_ZERO)
+    # Kolejność `lp` to miejsce dziecka w grupie, a nie wpisu: wpisy jednego dziecka liczy się razem.
+    for lp, grupa in enumerate(grupy, start=1):
+        odpowiedz = _pelnoletnie_grupy(grupa)
+        for dziecko in grupa:
+            max_miesiecy = _limit_miesiecy_ulgi(replace(dziecko, pelnoletnie_ust6=odpowiedz), rok)
+            if dziecko.miesiace > max_miesiecy:
+                raise PodatkiError(
+                    _komunikat_miesiecy(lp, rok, dziecko.miesiace, max_miesiecy, odpowiedz),
+                    kod="podatki.ulga_dziecko_miesiace",
+                )
     if len(grupy) == 1:
         samotnie, orzeczenie = _polacz_flagi(grupy[0])
         prog = _prog_dochodu_jednego_dziecka(
@@ -592,7 +670,9 @@ def ulga_na_dzieci(
             dochod_rodzicow=dochod_rodzicow,
         )
         if prog is not None and dochod_rodzicow > prog:
-            return UlgaNaDzieci(dzieci=(), przysluguje_podatnik=_ZERO, przysluguje_malzonek=_ZERO)
+            return UlgaNaDzieci(
+                dzieci=(), przysluguje_podatnik=_ZERO, przysluguje_malzonek=_ZERO, uwaga=_UWAGA_PROG_PELNOLETNIE
+            )
 
     stawka_1_2 = rejestr_regul.wartosc(rejestr_regul.PIT_ULGA_DZIECKO_KWOTA_1_2, date(rok, 12, 1))
     stawka_3 = rejestr_regul.wartosc(rejestr_regul.PIT_ULGA_DZIECKO_KWOTA_3, date(rok, 12, 1))

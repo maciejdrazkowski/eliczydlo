@@ -12952,6 +12952,7 @@ def dodaj_ulge_pit36(
     odlicza: str = "podatnik",
     samotnie_wychowuje: str = "",
     ma_orzeczenie: str = "",
+    pelnoletnie_ust6: str = "",
     data_wplaty: str = "",
     kwota: str = "",
     rodzaj_darowizny: str = "",
@@ -12973,6 +12974,7 @@ def dodaj_ulge_pit36(
             "odlicza": odlicza,
             "samotnie_wychowuje": pit36_ulgi.flaga_z_tekstu(samotnie_wychowuje, "samotne wychowywanie dziecka"),
             "ma_orzeczenie": pit36_ulgi.flaga_z_tekstu(ma_orzeczenie, "orzeczenie dziecka"),
+            "pelnoletnie_ust6": pit36_ulgi.pelnoletnie_z_tekstu(pelnoletnie_ust6),
         }
     elif rodzaj == "ikze":
         dane = {"data_wplaty": data_wplaty, "kwota": parsuj_kwote(kwota)}

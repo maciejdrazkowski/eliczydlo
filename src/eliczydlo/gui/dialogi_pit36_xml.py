@@ -78,6 +78,7 @@ _RODZAJE_ULGI: tuple[tuple[str, str], ...] = (
 _POLA_ULGI: dict[str, tuple[str, ...]] = {
     "dziecko": (
         "imie", "nazwisko", "data_urodzenia", "pesel", "miesiace", "odlicza", "samotnie_wychowuje", "ma_orzeczenie",
+        "pelnoletnie_ust6",
     ),
     "ikze": ("data_wplaty", "kwota"),
     "darowizna": ("rodzaj_darowizny", "nazwa", "identyfikator", "kraj", "kwota"),
@@ -92,6 +93,7 @@ _ETYKIETY_POL_ULGI: dict[str, str] = {
     "odlicza": "Ulgę odlicza",
     "samotnie_wychowuje": "Podatnik samotnie wychowuje dziecko (art. 6 ust. 4c)",
     "ma_orzeczenie": "Dziecko ma orzeczenie (art. 26 ust. 7d)",
+    "pelnoletnie_ust6": "Dziecko pełnoletnie uczące się (art. 6 ust. 4c pkt 2 albo 3)",
     "data_wplaty": "Data wpłaty na IKZE (RRRR-MM-DD)",
     "kwota": "Kwota (zł, z groszami)",
     "rodzaj_darowizny": "Rodzaj darowizny",
@@ -106,6 +108,7 @@ _WYBORY_ULGI: dict[str, tuple[tuple[str, str], ...]] = {
     "odlicza": (("podatnik", "podatnik"), ("malzonek", "małżonek")),
     "samotnie_wychowuje": (("tak", "tak"), ("nie", "nie")),
     "ma_orzeczenie": (("tak", "tak"), ("nie", "nie")),
+    "pelnoletnie_ust6": (("nie", "nie"), ("pkt2", "pkt 2"), ("pkt3", "pkt 3")),
     "rodzaj_darowizny": (
         ("pozytku", "pozytku"),
         ("kultu", "kultu"),
