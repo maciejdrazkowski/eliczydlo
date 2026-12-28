@@ -233,6 +233,19 @@ def _braki_nabyc(conn: sqlite3.Connection, okres: str) -> list[str]:
             f"rejestr VAT za {okres}, {opis} bez prawa do odliczenia: zakup nie wchodzi do CSV, JPK ich nie wykazuje "
             f"(wierszy: {len(grupa)}, netto {formatuj_kwote(netto)} zł, VAT {formatuj_kwote(vat)} zł)."
         )
+    # Prawo wybrane, ale bez znacznika środka trwałego (wiersz sprzed migracji 0321): CSV zakupu tego nabycia nie
+    # pokazuje, więc teka musi je zgłosić z poleceniem naprawy, a nie zamilknąć.
+    bez_znacznika = [
+        w for w in rv_nabycie.wiersze_okresu(conn, okres)
+        if w.vat_do_odliczenia_pln is not None and w.srodek_trwaly is None
+    ]
+    if bez_znacznika:
+        vat_bez = sum((w.vat_do_odliczenia_pln for w in bez_znacznika), Decimal("0"))
+        braki.append(
+            f"rejestr VAT za {okres}, nabycie bez znacznika środka trwałego: zakup nie wchodzi do CSV "
+            f"(wierszy: {len(bez_znacznika)}, VAT do odliczenia {formatuj_kwote(vat_bez)} zł). Ustaw znacznik poleceniem "
+            "`rejestr-vat nabycie-odliczenie`."
+        )
     return braki
 
 
