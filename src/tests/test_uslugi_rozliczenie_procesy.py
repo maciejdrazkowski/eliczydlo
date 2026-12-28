@@ -957,6 +957,25 @@ def test_jdg_rok_czyta_niezaksiegowane_raz_a_xsd_tylko_w_marcu(cfg_conn, monkeyp
     assert xsd == [("2026-03", "FZ/2026/3")]
 
 
+def test_stan_i_wysylki_licza_kwoty_raz_i_daja_ta_sama_wysylke(cfg_conn, monkeypatch):
+    """Ekran Wysyłek potrzebuje stanu miesiąca i wysyłek w jednej odpowiedzi. `stan_i_wysylki_miesiaca` liczy kwoty
+    raz (w stanie), a wysyłki budują się z tego samego stanu i wychodzą tak samo jak z `wysylki_miesiaca`.
+
+    MUTACJA-DOWOD: liczenie wysyłek przez drugie `stan_miesiaca` (w `_wysylki_z_blokad`) — licznik VAT daje 2.
+    """
+    cfg, conn = cfg_conn
+    zaksiegowana_faktura_zakupu(conn, nr_ksef="KSEF-SIERPIEN-3", data="2026-08-10")
+    wywolania = _liczniki_kwot(monkeypatch)
+
+    stan, wysylki = uslugi_rozliczenie.stan_i_wysylki_miesiaca(cfg, conn, "2026-08")
+    assert {klucz: len(w) for klucz, w in wywolania.items()} == {"vat": 1, "pit": 1}
+
+    assert wysylki.okres == "2026-08"
+    assert wysylki.zablokowane is (stan.kroki[4].status == "Zablokowane")
+    assert wysylki.powod_blokady == stan.kroki[4].powod_blokady
+    assert wysylki == uslugi_rozliczenie.wysylki_miesiaca(cfg, conn, "2026-08")
+
+
 def test_stan_i_podsumowanie_licza_kwoty_raz(cfg_conn, monkeypatch):
     """Krok 4 i krok 6 dostają ten sam wynik PIT i VAT z jednego odczytu, więc `stan_miesiaca` liczy je raz.
     `podsumowanie_zamkniecia` czyta to samo co stan w tym samym odczycie."""
