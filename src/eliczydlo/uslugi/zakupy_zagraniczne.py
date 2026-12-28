@@ -1402,7 +1402,12 @@ def dodaj_korekte_importu_uslug(
                     kod="rejestr_vat.korekta_importu_srodek",
                 )
 
-            noty = _wiersze(conn, "SELECT * FROM faktura_zakupu WHERE koryguje_faktura_zakupu_id = ? ORDER BY id", (faktura_zakupu_id,))
+            # Wycofana nota nie wchodzi do sumy: jej kwoty już nie są w rejestrze ani w JPK.
+            noty = _wiersze(
+                conn,
+                "SELECT * FROM faktura_zakupu WHERE koryguje_faktura_zakupu_id = ? AND anulowany_powod IS NULL ORDER BY id",
+                (faktura_zakupu_id,),
+            )
             suma = {pole: sum((Decimal(str(n[pole])) for n in noty), Decimal("0")) for pole in _KWOTY_NOT}
             zostalo_netto = Decimal(pierwotna["netto"]) + suma["netto"]
             if -roznica > zostalo_netto:
