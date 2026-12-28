@@ -439,10 +439,10 @@ def test_brakujace_kontrahenci_w_jednym_bledzie_a_sprzedaz_z_faktury(conn: sqlit
 
 
 def test_odmowy_adresu_i_bez_faktury_zbieraja_sie_z_brakami_nip(conn: sqlite3.Connection, cfg):
-    """Trzy wiersze bez danych kontrahenta naraz. lp=1: przychód z kodem kraju DE bez faktury sprzedaży jako źródła.
-    lp=2: zakup spoza KSeF od dostawcy DE bez adresu. lp=3: wiersz z NIP-em, którego nie ma w cache. Jeden błąd musi
-    wymieniać wszystkie trzy. Przed poprawką odmowy z lp=1 i lp=2 przerywały generowanie od razu, więc lp=3 wychodził
-    dopiero w kolejnej próbie."""
+    """Trzy wiersze bez danych kontrahenta naraz, po remanencie początkowym (lp=1). Pierwszy: przychód z kodem
+    kraju DE bez faktury sprzedaży jako źródła. Drugi: zakup spoza KSeF od dostawcy DE bez adresu. Trzeci:
+    wiersz z NIP-em, którego nie ma w cache. Jeden błąd musi wymieniać wszystkie trzy wiersze. Przed poprawką
+    odmowy z pierwszego i drugiego wiersza przerywały generowanie od razu, więc trzeci wychodził dopiero w kolejnej próbie."""
     kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
     cur = conn.execute(
         """
@@ -460,11 +460,15 @@ def test_odmowy_adresu_i_bez_faktury_zbieraja_sie_z_brakami_nip(conn: sqlite3.Co
     conn.commit()
     faktura_id = db.wymagany_lastrowid(cur)
     wiersze = (
-        (1, "DE123456789", "dowod_wewnetrzny", None),
-        (2, None, "faktura_zakupu", faktura_id),
-        (3, "PL1112223344", "dowod_wewnetrzny", None),
+        ("DE123456789", "dowod_wewnetrzny", None),
+        (None, "faktura_zakupu", faktura_id),
+        ("PL1112223344", "dowod_wewnetrzny", None),
     )
-    for lp, kol5, zrodlo_typ, zrodlo_id in wiersze:
+    # Remanent początkowy zajmuje lp=1, więc numer bierzemy z bazy w chwili wstawienia, a nie z góry.
+    lpy: list[int] = []
+    for kol5, zrodlo_typ, zrodlo_id in wiersze:
+        lp = conn.execute("SELECT COALESCE(MAX(lp), 0) + 1 FROM kpir_wpis WHERE rok = 2026").fetchone()[0]
+        lpy.append(lp)
         conn.execute(
             """
             INSERT INTO kpir_wpis (
@@ -486,9 +490,8 @@ def test_odmowy_adresu_i_bez_faktury_zbieraja_sie_z_brakami_nip(conn: sqlite3.Co
         pkpir.zbierz(conn, cfg, 2026)
 
     tekst = str(wyjatek.value)
-    assert "lp=1" in tekst
-    assert "lp=2" in tekst
-    assert "lp=3" in tekst
+    for lp in lpy:
+        assert f"lp={lp}" in tekst
     assert "1112223344" in tekst
     assert f"kpir zaksieguj adres-dostawcy --faktura {faktura_id} --adres ADRES" in tekst
 
