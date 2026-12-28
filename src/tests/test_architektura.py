@@ -2105,6 +2105,9 @@ _R8_KPIR_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], objec
     "zamknij_miesiac_i_eksportuj": lambda cfg, conn: uslugi_kpir.zamknij_miesiac_i_eksportuj(
         cfg, conn, _R8_OKRES, kontekst=kontekst_testowy("reguła 8 KPiR")
     ),
+    "otworz_miesiac_i_eksportuj": lambda cfg, conn: uslugi_kpir.otworz_miesiac_i_eksportuj(
+        cfg, conn, _R8_OKRES, powod="reguła 8 KPiR", kontekst=kontekst_testowy("reguła 8 KPiR")
+    ),
     "zamknij_rok_i_eksportuj": lambda cfg, conn: uslugi_kpir.zamknij_rok_i_eksportuj(
         cfg, conn, 2027, kontekst=kontekst_testowy("reguła 8 KPiR")
     ),

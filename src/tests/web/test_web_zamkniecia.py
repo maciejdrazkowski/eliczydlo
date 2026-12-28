@@ -163,6 +163,65 @@ def test_zamkniecie_miesiaca_mimo_ostrzezen_wymaga_uzasadnienia_i_zapisuje_je(
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE dane_po LIKE ?", "%Sprawdzone: to nie są duplikaty%") >= 1
 
 
+@pokrywa_mutacje("otworz_miesiac")
+def test_otwarcie_miesiaca_zdejmuje_pieczec_i_zapisuje_powod_w_dzienniku(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Zamknięty miesiąc otwiera się POST-em z powodem: wiersz pieczęci znika, a dziennik niesie powód.
+    Ta sama usługa co CLI i okno (`polecenia.otworz_miesiac`), więc skutek sprawdza odczyt bazy."""
+    wpis_kosztowy(baza_ksiegowa, f"{ROK}-01")
+    csrf = zaloguj(klient, zegar)
+    zamkniecie = klient.post(
+        "/zamkniecia/miesiac",
+        data={"csrf": csrf, "token_operacji": TOKEN, "okres": f"{ROK}-01", "rok": str(ROK), "potwierdzenie": f"ZAMKNIJ {ROK}-01"},
+    )
+    assert zamkniecie.status_code == 200, zamkniecie.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_miesiaca WHERE okres = ?", f"{ROK}-01") == 1
+
+    odp = klient.post(
+        "/zamkniecia/miesiac/otworz",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN_2,
+            "okres": f"{ROK}-01",
+            "rok": str(ROK),
+            "potwierdzenie": f"OTWORZ {ROK}-01",
+            "powod": "spozniona faktura",
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_miesiaca WHERE okres = ?", f"{ROK}-01") == 0
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM kpir_wpis WHERE miesiac = ? AND miesiac_zamkniety = 1", f"{ROK}-01") == 0
+    assert liczba(
+        baza_ksiegowa,
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ? AND dane_po LIKE ?",
+        "otwarcie_miesiaca",
+        "%spozniona faktura%",
+    ) == 1
+
+
+def test_otwarcie_miesiaca_bez_powodu_to_400_i_nic_nie_zmienia(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    wpis_kosztowy(baza_ksiegowa, f"{ROK}-01")
+    csrf = zaloguj(klient, zegar)
+    klient.post(
+        "/zamkniecia/miesiac",
+        data={"csrf": csrf, "token_operacji": TOKEN, "okres": f"{ROK}-01", "rok": str(ROK), "potwierdzenie": f"ZAMKNIJ {ROK}-01"},
+    )
+    odp = klient.post(
+        "/zamkniecia/miesiac/otworz",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN_2,
+            "okres": f"{ROK}-01",
+            "rok": str(ROK),
+            "potwierdzenie": f"OTWORZ {ROK}-01",
+            "powod": "   ",
+        },
+    )
+    assert odp.status_code == 400
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_miesiaca WHERE okres = ?", f"{ROK}-01") == 1
+
+
 @pokrywa_mutacje("zamknij_rok")
 def test_zamkniecie_roku_na_piaskownicy_zostawia_wiersz_dziennik_i_eksport(
     klient, konto, zegar, ustawienia, baza_ksiegowa

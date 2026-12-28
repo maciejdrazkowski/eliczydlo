@@ -304,6 +304,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "oss_rejestracja_skorygowana": "Skorygowano rejestrację OSS",
     "oss_rejestracja_zapisana": "Zapisano rejestrację OSS",
     "otwarcie_likwidacji": "Otwarto likwidację",
+    "otwarcie_miesiaca": "Otwarto miesiąc KPiR",
     "otwarcie_okresu_obrotowego": "Otwarto okres obrotowy",
     "otwarcie_rozrachunku": "Otwarto rozrachunek",
     "pelnomocnictwo_dodane": "Dodano pełnomocnictwo",

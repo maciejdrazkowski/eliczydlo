@@ -144,6 +144,9 @@ def _widok(
         "fraza_miesiac": "",
         "token_miesiac": operacje.nowy_token(),
         "token_mimo": operacje.nowy_token(),
+        "token_otworz_miesiac": operacje.nowy_token(),
+        "fraza_otworz_miesiac": "",
+        "zamkniety_miesiac": False,
         "token_rok": operacje.nowy_token(),
         "warunki_roku": [],
         "werdykt_roku": "",
@@ -223,6 +226,8 @@ def _widok(
         )
         widok["problemy_obchodzalne"] = [p.opis for p in blokujace] if widok["furtka"] else []
         widok["fraza_miesiac"] = f"ZAMKNIJ {stan.okres}"
+        widok["zamkniety_miesiac"] = stan.zamkniety
+        widok["fraza_otworz_miesiac"] = f"OTWORZ {stan.okres}"
     gotowosc = polecenia.pobierz_gotowosc_roku(kon.cfg, kon.conn, rok, kontekst=kontekst)
     widok["warunki_roku"] = [
         {
@@ -366,6 +371,46 @@ def zamknij_miesiac_mimo(
             odmowa_zwalnia_token=True,
         )
         opis, kod = widok_wyniku(wynik, stan, f"Zamknięcie miesiąca {okres} mimo ostrzeżeń")
+        return _strona(request, kon, rok_i, okres, wynik=opis, status=kod)
+
+
+@router.post("/zamkniecia/miesiac/otworz")
+def otworz_miesiac(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres: str = Form(""),
+    rok: str = Form(""),
+    potwierdzenie: str = Form(""),
+    powod: str = Form(""),
+) -> Response:
+    with otworz(request, EKRAN) as kon:
+        _tylko_kpir(kon)
+        okres = okres_z_napisu(okres)
+        rok_i = rok_z_napisu(rok, kon.rok_biezacy)
+        sprawdz_potwierdzenie(potwierdzenie, f"OTWORZ {okres}")
+        powod_otwarcia = powod.strip()
+        if not powod_otwarcia:
+            raise HTTPException(status_code=400, detail="Powód otwarcia miesiąca jest obowiązkowy.")
+
+        def wykonaj() -> dict[str, Any]:
+            pliki = polecenia.otworz_miesiac(
+                kon.cfg,
+                kon.conn,
+                okres,
+                powod=powod_otwarcia,
+                kontekst=kon.kontekst(f"strona: otwarcie miesiąca {okres}"),
+            )
+            return {"tekst": f"Miesiąc {okres} otwarty. Eksporty: {_nazwy(pliki)}."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "otworz_miesiac",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
+        opis, kod = widok_wyniku(wynik, stan, f"Otwarcie miesiąca {okres}")
         return _strona(request, kon, rok_i, okres, wynik=opis, status=kod)
 
 

@@ -9636,6 +9636,17 @@ def zamknij_miesiac(
     )
 
 
+def otworz_miesiac(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    powod: str,
+    kontekst: Kontekst,
+) -> list[Path]:
+    return uslugi_kpir.otworz_miesiac_i_eksportuj(cfg, conn, okres, powod=powod, kontekst=kontekst)
+
+
 @dataclass(frozen=True)
 class WynikDomknieciaMiesiaca:
     """Skutek kliknięcia „Zamknij miesiąc" w kroku 7 — JEDEN kształt dla

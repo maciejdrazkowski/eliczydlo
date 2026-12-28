@@ -281,6 +281,7 @@ MAPA: dict[str, Wpis] = {
     "domknij_miesiac": Wpis("zamkniecie_krok7", "3"),
     # --- etap: zamknięcia, rok, środki trwałe, VAT/JPK ---
     "zamknij_miesiac": Wpis("zamkniecia", "4"),
+    "otworz_miesiac": Wpis("zamkniecia", "4"),
     "zamknij_rok": Wpis("zamkniecia", "4"),
     # Okres obrotowy spółki (księgi handlowe): ta sama funkcja co `ksiegi okres otworz`, `ksiegi zamknij`, `ksiegi wynik-rozlicz`.
     "otworz_okres_obrotowy": Wpis("zamkniecia", "4"),

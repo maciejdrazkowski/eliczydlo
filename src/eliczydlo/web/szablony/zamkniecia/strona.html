@@ -220,6 +220,21 @@
     <button type="submit" class="nieodwracalny">Zamknij mimo ostrzeżeń</button>
   </form>
   {% endif %}
+  {% if zamkniety_miesiac %}
+  <form method="post" action="/zamkniecia/miesiac/otworz" class="otworz-miesiac">
+    <h3>Otwórz miesiąc {{ okres }}</h3>
+    <p>Zdejmuje pieczęć zamknięcia, żeby zaksięgować spóźnioną fakturę albo zapłatę. Odmawia, gdy rok jest zamknięty. Powód i poprzednia suma kontrolna idą do dziennika zdarzeń.</p>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_otworz_miesiac }}">
+    <input type="hidden" name="okres" value="{{ okres }}">
+    <input type="hidden" name="rok" value="{{ rok }}">
+    <label for="powod-otwarcia">Powód (wymagany)</label>
+    <textarea id="powod-otwarcia" name="powod" rows="2" required></textarea>
+    <label for="potwierdzenie-otwarcia">Aby potwierdzić, wpisz: <code>{{ fraza_otworz_miesiac }}</code></label>
+    <input type="text" id="potwierdzenie-otwarcia" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button type="submit">Otwórz miesiąc</button>
+  </form>
+  {% endif %}
   {% else %}
   <p class="pusty-stan"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#kalendarz"/></svg>Rok {{ rok }} nie ma jeszcze żadnych wpisów KPIR — nie ma czego zamykać.</p>
   {% endif %}

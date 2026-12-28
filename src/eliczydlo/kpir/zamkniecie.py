@@ -14,6 +14,7 @@ from eliczydlo.bledy import KpirError
 from eliczydlo.core import dziennik
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.podatki import rejestr_regul
 
 
@@ -99,6 +100,45 @@ def zamknij_miesiac(conn: sqlite3.Connection, okres: str) -> None:
                 "liczba_wpisow": len(wpisy),
                 "wersja_regul": wersja,
             },
+        )
+
+
+def otworz_miesiac(conn: sqlite3.Connection, okres: str, powod: str) -> None:
+    """Zdejmuje pieczęć zamknięcia z miesiąca `okres`, żeby spóźniona faktura albo zapłata z tego miesiąca dało się
+    zaksięgować. Odmawia, gdy rok jest zamknięty: pieczęć roku obejmuje też ten miesiąc, więc jego zdjęcie
+    podważałoby zamknięty rok. Powód jest obowiązkowy, bo trafia do dziennika razem z sumą kontrolną i wersją
+    reguł, którymi miesiąc był zapieczętowany. Odmowa idzie przed jakimkolwiek zapisem."""
+    kpir_model.wymagaj_format_miesiaca(okres)
+    if not powod.strip():
+        raise KpirError("Podaj powód otwarcia miesiąca. Trafi do dziennika zdarzeń.", kod="kpir.powod_pusty")
+    with transakcja(conn):
+        conn.row_factory = sqlite3.Row
+        pieczec = conn.execute(
+            "SELECT zamknieto_ts, suma_kontrolna_kpir, wersja_regul FROM zamkniecie_miesiaca WHERE okres = ?",
+            (okres,),
+        ).fetchone()
+        if pieczec is None:
+            raise KpirError(f"Miesiąc {okres} nie jest zamknięty.", kod="kpir.miesiac_nie_zamkniety")
+        rok = int(okres[:4])
+        if kpir_zamkniecie_roku.czy_rok_zamkniety(conn, rok):
+            raise KpirError(
+                f"Rok {rok} jest zamknięty. Miesiąca nie otwiera się po zamknięciu roku.",
+                kod="kpir.rok_zamkniety",
+            )
+
+        conn.execute("DELETE FROM zamkniecie_miesiaca WHERE okres = ?", (okres,))
+        conn.execute("UPDATE kpir_wpis SET miesiac_zamkniety = 0 WHERE miesiac = ?", (okres,))
+        dziennik.zapisz(
+            conn,
+            operacja="otwarcie_miesiaca",
+            encja="zamkniecie_miesiaca",
+            dane_przed={
+                "okres": okres,
+                "suma_kontrolna_kpir": pieczec["suma_kontrolna_kpir"],
+                "wersja_regul": pieczec["wersja_regul"],
+                "zamknieto_ts": pieczec["zamknieto_ts"],
+            },
+            dane_po={"okres": okres, "powod": powod.strip()},
         )
 
 

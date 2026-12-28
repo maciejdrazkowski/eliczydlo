@@ -2075,6 +2075,26 @@ def zamknij_miesiac_i_eksportuj(
         return eksportuj_po_zmianie(cfg, conn, int(okres[:4]))
 
 
+def otworz_miesiac_i_eksportuj(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    powod: str,
+    kontekst: Kontekst,
+) -> list[Path]:
+    """Otwarcie zamkniętego miesiąca KPiR, jedyna droga do tego z CLI, okna i strony.
+
+    Otwarcie dopuszcza spóźnioną fakturę albo zapłatę z tego miesiąca. Zamknięcie roku zostaje nienaruszone:
+    `kpir.zamkniecie.otworz_miesiac` odmawia, gdy rok jest zamknięty. Bramka KPiR jest tu wprost, jak przy
+    zamknięciu, a eksporty idą po zmianie tak samo."""
+    wymagaj_ksiege_podatkowej(cfg)
+    kpir_model.wymagaj_format_miesiaca(okres)
+    with operacja(conn, kontekst), transakcja(conn):
+        kpir_zamkniecie.otworz_miesiac(conn, okres, powod)
+        return eksportuj_po_zmianie(cfg, conn, int(okres[:4]))
+
+
 @dataclass(frozen=True)
 class WynikOdpisu:
     kpir_wpis_id: int

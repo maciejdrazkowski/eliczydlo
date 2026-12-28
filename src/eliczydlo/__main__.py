@@ -1123,6 +1123,31 @@ def _polecenie_kpir_zamknij(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_kpir_otworz_miesiac(args: argparse.Namespace) -> int:
+    """`kpir otworz-miesiac --okres RRRR-MM --powod TEKST`: ta sama usługa co okno i strona
+    (`klienci.polecenia.otworz_miesiac`). Odmowa idzie przed zapisem i kończy się kodem 1."""
+    from eliczydlo.uslugi import kpir as uslugi_kpir
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        eksport = uslugi_kpir.otworz_miesiac_i_eksportuj(
+            cfg,
+            conn,
+            args.okres,
+            powod=args.powod,
+            kontekst=_kontekst(cfg, "kpir otworz miesiąc"),
+        )
+    except KpirError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(f"Miesiąc {args.okres} otwarty — wpisy można dopisywać. Pieczęć zamknięcia zdjęta, ślad w dzienniku.")
+    _wypisz_eksport(eksport)
+    conn.close()
+    return 0
+
+
 def _polecenie_kpir_natura(args: argparse.Namespace) -> int:
     """`kpir natura --wpis ID --kwota KWOTA`: wynagrodzenie w naturze, którego koszt jest też w innej
     kolumnie wpisu (objaśnienie 22 pkt 2 lit. b). Ta sama funkcja co okno i strona."""
@@ -20541,6 +20566,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="co sprawdzono przed obejściem blokady — wymagane razem z --mimo-ostrzezen",
     )
 
+    otworz_parser = kpir_sub.add_parser(
+        "otworz-miesiac",
+        help="otwórz zamknięty miesiąc, żeby zaksięgować spóźnioną fakturę albo zapłatę (rok musi być otwarty)",
+    )
+    otworz_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
+    otworz_parser.add_argument(
+        "--powod", required=True, help="dlaczego miesiąc się otwiera; trafia do dziennika zdarzeń"
+    )
+
     status_parser = kpir_sub.add_parser("status", help="pokaż stan księgi (remanent, miesiące, sumy)")
     status_parser.add_argument("--rok", type=int, default=None)
 
@@ -29191,6 +29225,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_kpir_reguly_zakupu_odrzuc(args)
         if args.kpir_polecenie == "zamknij":
             return _polecenie_kpir_zamknij(args)
+        if args.kpir_polecenie == "otworz-miesiac":
+            return _polecenie_kpir_otworz_miesiac(args)
         if args.kpir_polecenie == "natura":
             return _polecenie_kpir_natura(args)
         if args.kpir_polecenie == "status":

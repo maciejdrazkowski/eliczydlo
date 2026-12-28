@@ -55,6 +55,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QMessageBox,
@@ -108,6 +109,7 @@ from eliczydlo.uslugi.rozliczenie import Problem, StanRozliczenia
 _POL_MIESIACE_ROKU = "zamkniecia_miesiace_roku"
 _POL_STAN_MIESIACA = "zamkniecia_stan_miesiaca"
 _POL_ZAMKNIJ_MIESIAC = "zamkniecia_zamknij_miesiac"
+_POL_OTWORZ_MIESIAC = "zamkniecia_otworz_miesiac"
 _POL_GOTOWOSC_ROKU = "zamkniecia_gotowosc_roku"
 _POL_ZAMKNIJ_ROK = "zamkniecia_zamknij_rok"
 _POL_REMANENT_POCZATKOWY = "zamkniecia_remanent_poczatkowy"
@@ -807,6 +809,10 @@ class EkranZamkniecia(QWidget):
         self._przycisk_zamknij_miesiac.setEnabled(False)
         self._przycisk_zamknij_miesiac.clicked.connect(self._zamknij_miesiac)
 
+        self._przycisk_otworz_miesiac = QPushButton("Otwórz miesiąc…")
+        self._przycisk_otworz_miesiac.setEnabled(False)
+        self._przycisk_otworz_miesiac.clicked.connect(self._otworz_miesiac)
+
         self._przycisk_mimo_ostrzezen = QPushButton("Zamknij mimo ostrzeżeń…")
         self._przycisk_mimo_ostrzezen.setVisible(False)
         self._przycisk_mimo_ostrzezen.clicked.connect(self._zamknij_miesiac_mimo_ostrzezen)
@@ -817,6 +823,7 @@ class EkranZamkniecia(QWidget):
         pasek_miesiac.addStretch()
         pasek_miesiac.addWidget(self._przycisk_mimo_ostrzezen)
         pasek_miesiac.addWidget(self._przycisk_zamknij_miesiac)
+        pasek_miesiac.addWidget(self._przycisk_otworz_miesiac)
 
         # --- Sekcja: zamknięcie roku ---
         # jak wyżej — rola zamiast surowego `<b>`.
@@ -922,6 +929,7 @@ class EkranZamkniecia(QWidget):
         router.zarejestruj(_POL_MIESIACE_ROKU, self._blad)
         router.zarejestruj(_POL_STAN_MIESIACA, self._blad)
         router.zarejestruj(_POL_ZAMKNIJ_MIESIAC, self._blad)
+        router.zarejestruj(_POL_OTWORZ_MIESIAC, self._blad)
         router.zarejestruj(_POL_GOTOWOSC_ROKU, self._blad)
         router.zarejestruj(_POL_ZAMKNIJ_ROK, self._blad)
         router.zarejestruj(_POL_REMANENT_POCZATKOWY, self._blad)
@@ -1005,6 +1013,9 @@ class EkranZamkniecia(QWidget):
         elif id_polecenia == _POL_ZAMKNIJ_MIESIAC:
             self._ustaw_zajety(False)
             self._pokaz_wynik_zamkniecia_miesiaca(wynik)  # type: ignore[arg-type]
+            self.odswiez()
+        elif id_polecenia == _POL_OTWORZ_MIESIAC:
+            self._ustaw_zajety(False)
             self.odswiez()
         elif id_polecenia == _POL_GOTOWOSC_ROKU:
             self._ustaw_zajety(False)
@@ -1241,6 +1252,8 @@ class EkranZamkniecia(QWidget):
         self._przycisk_zamknij_miesiac.setToolTip(
             "" if mozna_miesiac or stan is None else stan.powod_odmowy_zamkniecia
         )
+        # Otwarcie dotyczy tylko zamkniętego miesiąca. Odmowę roku zwraca usługa z powodem.
+        self._przycisk_otworz_miesiac.setEnabled(not zajety and stan is not None and stan.zamkniety)
 
         # Furtka pokazuje się WYŁĄCZNIE, gdy WSZYSTKIE blokujące problemy
         # są obchodzalne — patrz docstring modułu.
@@ -1364,6 +1377,29 @@ class EkranZamkniecia(QWidget):
             potwierdzone_w_dialogu(self._watek, polecenia.zamknij_miesiac),
             stan.okres,
             opis=f"Zamknięcie miesiąca {stan.okres}.",
+        )
+
+    def _otworz_miesiac(self) -> None:
+        stan = self._stan_miesiaca
+        if stan is None or not stan.zamkniety:
+            return
+        if not self._stan_zgodny_z_selektorem(stan):
+            return
+        powod, zatwierdzono = QInputDialog.getText(
+            self,
+            "Otwórz miesiąc",
+            f"Dlaczego otwierasz miesiąc {stan.okres}? Powód trafi do dziennika zdarzeń:",
+        )
+        if not zatwierdzono or not powod.strip():
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_OTWORZ_MIESIAC,
+            potwierdzone_w_dialogu(self._watek, polecenia.otworz_miesiac),
+            stan.okres,
+            powod=powod.strip(),
+            opis=f"Otwarcie miesiąca {stan.okres}.",
         )
 
     def _zamknij_miesiac_mimo_ostrzezen(self) -> None:

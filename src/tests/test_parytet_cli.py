@@ -989,6 +989,7 @@ def test_analiza_widzi_wywolania_obu_plikow():
     assert len(z_adaptera) > 100, len(z_adaptera)
     assert len(z_cli) > 100, len(z_cli)
     assert ("eliczydlo.uslugi.kpir", "zamknij_miesiac_i_eksportuj") in z_cli
+    assert ("eliczydlo.uslugi.kpir", "otworz_miesiac_i_eksportuj") in z_cli
 
 
 def test_modul_handlerow_cli_liczy_sie_jako_droga_z_cli():
