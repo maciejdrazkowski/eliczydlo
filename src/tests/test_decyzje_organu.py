@@ -1260,6 +1260,45 @@ def test_decyzja_cit_za_miesiac_bez_okresu_obrotowego_jest_odmowa(conn, kontekst
     assert decyzje_organu.lista(conn) == ()
 
 
+def test_decyzja_cit_bez_kartoteki_nie_wywraca_zaleglosci(conn, kontekst):
+    """Decyzja zapisana, gdy spółka miała kartotekę CIT, a potem kartoteki zabrakło, nie wywraca listy zaległości.
+
+    Częstotliwość zaliczek z kartoteki wyznacza termin raty, więc bez niej decyzji nie da się rozstrzygnąć. Program
+    jej nie stosuje: zaliczka CIT za 2027-01 zostaje w pełnej kwocie 20 000 zł, a na liście jest wpis do rozstrzygnięcia
+    z powodem o kartotece CIT. Z decyzją 5 000 zł pozycja wyniosłaby 15 000 zł; tej kwoty program nie podaje.
+
+    Stary kod czytał częstotliwość w `_pozycje_rat` i rzucał `PodatkiError` z całej funkcji, więc lista się nie otwierała.
+    Oczekiwane: brak wyjątku, pozycja 20 000 zł, jeden wpis `nie_sprawdzono` dla zaliczki CIT z "kartoteki CIT" w powodzie.
+    """
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31)
+    )
+    _kartoteka_cit(conn, kontekst)
+    decyzje_organu.dodaj(
+        _CFG,
+        conn,
+        kontekst=kontekst,
+        zobowiazanie="zaliczka-cit",
+        okres="2027-03",
+        rodzaj="podatek",
+        data_decyzji="2027-04-21",
+        doreczono=None,
+        kwota="5000",
+        raty=[("2027-05-20", "5000")],
+    )
+    conn.execute("DELETE FROM profil_cit")
+    nie_sprawdzono: list[uslugi_zaleglosci.Nieustalone] = []
+
+    pozycje = uslugi_zaleglosci._przez_decyzje_organu(
+        conn, [_zaliczka_cit_2027_01(termin=date(2027, 2, 22))], date(2027, 6, 1), nie_sprawdzono
+    )
+
+    assert [(p.obowiazek, p.brakuje) for p in pozycje if p.obowiazek == "Zaliczka CIT"] == [
+        ("Zaliczka CIT", Decimal("20000"))
+    ]
+    assert [n.okres for n in nie_sprawdzono if "kartoteki CIT" in n.powod] == ["2027-03"]
+
+
 def test_decyzja_cit_bez_kartoteki_jest_odmowa(conn, kontekst):
     """Zaliczka CIT za miesiąc z okresem obrotowym, ale bez kartoteki CIT spółki. Częstotliwość zaliczek (a z niej termin
     raty kwartalnej) czyta się z kartoteki, więc zapis odmawia przed wpisem. Inaczej jedna taka decyzja wywracałaby całą

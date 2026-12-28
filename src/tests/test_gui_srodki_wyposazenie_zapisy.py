@@ -154,7 +154,7 @@ def test_dodanie_wyposazenia_zapisuje_wiersz_i_wpis_dziennika(qtbot, przygotuj, 
     ) == [(1,)]
     qtbot.waitUntil(lambda: dialog._tabela.rowCount() == 1, timeout=5000)
     assert dialog._tabela.item(0, 1).text() == "Monitor 27 cali"
-    assert dialog._tabela.item(0, 5).text() == "1200.00"
+    assert dialog._tabela.item(0, 6).text() == "1200.00"
 
 
 def test_przyjecie_przed_nabyciem_jest_odmowa_bez_wiersza_i_wpisu(qtbot, przygotuj, monkeypatch):
