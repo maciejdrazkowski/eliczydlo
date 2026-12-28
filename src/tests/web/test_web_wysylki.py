@@ -80,7 +80,7 @@ def test_widok_wysylek_zgodny_z_adapterem(klient, csrf_sesji, ustawienia, baza_k
         for etap in pozycja.etapy:
             # Na ekranie etykieta po polsku, nie klucz usługi (`zakonczony`, `w_toku`).
             assert f"{etap.nazwa}: {ETYKIETY_ETAPOW[etap.status]}" in tekst
-    # Rejestr złożeń z TEGO okresu (`zlozenie` bez okresu nie należy do żadnego miesiąca).
+    # Rejestr złożeń z tego miesiąca, rocznych za jego rok i bez okresu: ta sama funkcja co okno i CLI.
     zlozenia = polecenia.pobierz_zlozenia_miesiaca(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=kontekst())
     for z in zlozenia:
         assert z.rodzaj in tekst
