@@ -16009,11 +16009,19 @@ def zapisz_odpowiedz_sytuacji(
     klucz: str,
     fakt: str,
     wartosc: str,
+    dzisiaj: date | None = None,
 ) -> int:
     """Zapisuje odpowiedź człowieka na pytanie karty sytuacji (`sytuacje odpowiedz`, okno i strona przez łącze).
-    Ta sama usługa co `uslugi.sytuacje.zapis.odpowiedz`."""
+    Ta sama usługa co `uslugi.sytuacje.zapis.odpowiedz`. `dzisiaj` domyślnie dzień z zegara komputera."""
     return uslugi_sytuacje_zapis.odpowiedz(
-        cfg, conn, kontekst=kontekst, karta=karta, klucz=klucz, fakt=fakt, wartosc=wartosc
+        cfg,
+        conn,
+        kontekst=kontekst,
+        karta=karta,
+        klucz=klucz,
+        fakt=fakt,
+        wartosc=wartosc,
+        dzisiaj=dzisiaj or date.today(),
     )
 
 

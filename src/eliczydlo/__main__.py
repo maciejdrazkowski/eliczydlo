@@ -61,7 +61,9 @@ if TYPE_CHECKING:
     from decimal import Decimal
     from pathlib import Path
 
+    from eliczydlo.podatki import karty_sytuacji as ks
     from eliczydlo.uslugi.sytuacje.silnik import WidokKarty, Wykryte
+    from eliczydlo.uslugi.sytuacje.stan import DecyzjaSprawy
 
     import httpx
 
@@ -4572,10 +4574,11 @@ def _drukuj_liste_sytuacji(wykryte: Wykryte) -> None:
                 f"--klucz {inny.klucz} --na-dzien {dzien}"
             )
     if wykryte.schowane:
+        sprawy = [(wiersz, klucz) for wiersz in wykryte.schowane for klucz in (wiersz.klucz, *(i.klucz for i in wiersz.inne))]
         print()
-        print(f"Schowane ({len(wykryte.schowane)})")
-        for wiersz in wykryte.schowane:
-            print(f"  {wiersz.tytul} [{wiersz.karta} {wiersz.klucz}]")
+        print(f"Schowane ({len(sprawy)})")
+        for wiersz, klucz in sprawy:
+            print(f"  {wiersz.tytul} [{wiersz.karta} {klucz}]")
     if wykryte.nie_sprawdzono:
         print()
         print("Czego nie sprawdziliśmy:")
@@ -4586,6 +4589,42 @@ def _drukuj_liste_sytuacji(wykryte: Wykryte) -> None:
         print("Nie widzimy spraw, które wymagają decyzji.")
     print()
     print(wykryte.zastrzezenie)
+
+
+_TYP_PYTANIA_TEKST = {"wybor": "wybór", "data": "data", "kwota": "kwota"}
+_RODZAJ_DECYZJI_TEKST = {
+    "wybrane": "wybrane wyjście",
+    "odlozone": "odłożona",
+    "nie_dotyczy": "nie dotyczy",
+    "zakonczone": "zakończona",
+}
+
+
+def _drukuj_decyzje_sytuacji(decyzja: DecyzjaSprawy) -> None:
+    """Ostatnia decyzja w sprawie: co wybrano, kiedy zapisano i do kiedy sprawa jest odsunięta."""
+    opis = _RODZAJ_DECYZJI_TEKST[decyzja.rodzaj]
+    if decyzja.wyjscie:
+        opis = f"{opis} {decyzja.wyjscie}"
+    print(f"Decyzja: {opis}, zapisana {decyzja.dzien:%d.%m.%Y}")
+    if decyzja.przypomnij_od is not None:
+        print(f"Odłożona do: {decyzja.przypomnij_od:%d.%m.%Y}")
+
+
+def _drukuj_pytanie_sytuacji(widok: WidokKarty, pytanie: ks.Pytanie) -> None:
+    """Pytanie z faktem, typem, dozwolonymi wartościami i gotowym poleceniem zapisu, żeby cała sprawa szła z wiersza poleceń."""
+    print(f"  {pytanie.tresc}")
+    print(f"    fakt: {pytanie.fakt} ({_TYP_PYTANIA_TEKST[pytanie.typ]})")
+    if pytanie.typ == "wybor":
+        wartosci = ", ".join(f"{kod} ({etykieta})" for kod, etykieta in pytanie.odpowiedzi)
+    elif pytanie.typ == "data":
+        wartosci = "RRRR-MM-DD"
+    else:
+        wartosci = "kwota w złotych, np. 1500,00"
+    print(f"    dozwolone wartości: {wartosci}, nie_wiem (nie wiem)")
+    print(
+        f"    odpowiedź: sytuacje odpowiedz --karta {widok.kod} --klucz {widok.klucz} "
+        f"--fakt {pytanie.fakt} --wartosc WARTOSC"
+    )
 
 
 def _drukuj_karte_sytuacji(widok: WidokKarty) -> None:
@@ -4634,10 +4673,16 @@ def _drukuj_karte_sytuacji(widok: WidokKarty) -> None:
         print("Wstrzymane:")
         for kod, powod in widok.wstrzymane:
             print(f"  {kod}: {powod}")
+    if widok.decyzja is not None:
+        _drukuj_decyzje_sytuacji(widok.decyzja)
     if widok.pytania:
         print("Pytania:")
         for pytanie in widok.pytania:
-            print(f"  {pytanie.tresc}")
+            _drukuj_pytanie_sytuacji(widok, pytanie)
+    if widok.do_policzenia:
+        print("Pytania potrzebne do liczenia:")
+        for pytanie in widok.do_policzenia:
+            _drukuj_pytanie_sytuacji(widok, pytanie)
     _linia("Kiedy do doradcy", widok.kiedy_do_doradcy)
     print(f"Kod stanu: {widok.kod_stanu}")
     print(widok.zastrzezenie)

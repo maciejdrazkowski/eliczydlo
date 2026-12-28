@@ -90,7 +90,7 @@ class Stan:
 
     @cached_property
     def wplaty_vat(self) -> list[podatki_wplaty.Wplata]:
-        """Wpłaty VAT z ewidencji, z datami. Czytane raz dla całego stanu, a nie na każdy okres (ruling 19)."""
+        """Wpłaty VAT z ewidencji, z datami. Czytane raz dla całego stanu, a nie na każdy okres."""
         return podatki_wplaty.lista(self.conn, rodzaj=podatki_wplaty.RODZAJ_VAT)
 
     @cached_property
@@ -106,7 +106,7 @@ class Stan:
     @cached_property
     def profile(self) -> tuple[podatki_profil.ProfilPodatkowy, ...]:
         """Wszystkie profile jednym odczytem. Forma i status każdego dnia rozstrzyga się w pamięci: zapytanie na dzień
-        dawałoby tyle zapytań, ile dni oceny, czyli rosłoby z liczbą miesięcy (uwaga 19)."""
+        dawałoby tyle zapytań, ile dni oceny, czyli rosłoby z liczbą miesięcy."""
         return tuple(podatki_profil.lista(self.conn))
 
     @cached_property
@@ -194,7 +194,6 @@ class Stan:
         return self._decyzje_spraw.get((karta, klucz))
 
     def sprawy_do_dolozenia(self) -> frozenset[tuple[str, str]]:
-        """Sprawy, na które człowiek odpowiedział albo których ostatnia decyzja to „wybrane”. Silnik dokłada je do listy
-        nawet bez sygnału, bo człowiek już w nie wszedł."""
-        wybrane = {klucz for klucz, decyzja in self._decyzje_spraw.items() if decyzja.rodzaj == "wybrane"}
-        return frozenset(set(self._odpowiedzi_spraw) | wybrane)
+        """Sprawy, w które człowiek już wszedł: odpowiedział na pytanie albo zapisał jakąkolwiek decyzję. Silnik
+        dokłada je do listy nawet bez sygnału, żeby decyzja nie znikała razem z sygnałem."""
+        return frozenset(set(self._odpowiedzi_spraw) | set(self._decyzje_spraw))

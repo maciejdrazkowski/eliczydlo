@@ -11,6 +11,7 @@ import json
 import re
 import sqlite3
 from collections.abc import Mapping
+from dataclasses import asdict
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
@@ -48,15 +49,21 @@ def odpowiedz(
     klucz: str,
     fakt: str,
     wartosc: str,
+    dzisiaj: date,
 ) -> int:
-    """Zapisuje odpowiedź człowieka na pytanie karty. Wartość musi pasować do typu pytania; `nie_wiem` pasuje do każdego."""
-    del cfg
+    """Zapisuje odpowiedź człowieka na pytanie karty. Wartość musi pasować do typu pytania; `nie_wiem` pasuje do każdego.
+    Sprawa musi istnieć na `dzisiaj`: odpowiedź na klucz bez sygnału i bez wcześniejszego wejścia to odmowa, a nie nowa sprawa."""
     silnik.sprawdz_klucz(klucz)
     pytanie = next((p for p in ks.karta(karta).pytania if p.fakt == fakt), None)
     if pytanie is None:
         raise NieprawidloweDaneError(f"Karta {karta} nie pyta o „{fakt}”.", kod="sytuacje.brak_pytania")
     zapisana = _wartosc_odpowiedzi(pytanie, wartosc)
     with operacja(conn, kontekst), transakcja(conn):
+        widok = silnik.otworz(cfg, conn, kod=karta, klucz=klucz, dzisiaj=dzisiaj)
+        if widok.sygnal_brak:
+            raise BladProgramuError(
+                f"Tej sytuacji nie ma na dzień {silnik.dzien_tekst(dzisiaj)}.", kod="sytuacje.brak_sygnalu"
+            )
         cur = conn.execute(
             "INSERT INTO sytuacja_odpowiedz (karta, klucz, fakt, wartosc) VALUES (?, ?, ?, ?)",
             (karta, klucz, fakt, zapisana),
@@ -132,6 +139,7 @@ def zdecyduj(
                     "wyjscie": wyjscie_zapisu,
                     "przypomnij_od": None if przypomnij is None else przypomnij.isoformat(),
                     "kod_stanu": widok.kod_stanu,
+                    "uzasadnienie": uzasadnienie,
                 },
             )
     except sqlite3.IntegrityError as blad:
@@ -152,9 +160,11 @@ def _wartosc_odpowiedzi(pytanie: ks.Pytanie, wartosc: str) -> str:
         return wartosc
     if pytanie.typ == "kwota":
         try:
-            return formatuj_kwote(parsuj_kwote(wartosc))
+            kwota: Decimal | None = parsuj_kwote(wartosc)
         except BladProgramuError:
-            pass
+            kwota = None
+        if kwota is not None and kwota >= 0:
+            return formatuj_kwote(kwota)
     raise BladProgramuError(f"Ta odpowiedź nie pasuje do pytania „{pytanie.tresc}”.", kod="sytuacje.zla_odpowiedz")
 
 
@@ -318,17 +328,32 @@ def _sprawdz_odlozenie(
     przypomnij: date | None,
     dzisiaj: date,
 ) -> None:
-    """Odłożenie nie wychodzi poza ważność karty i, dla sprawy po terminie, nie dalej niż o kilka dni."""
+    """Granica odłożenia: dzień musi być późniejszy niż dziś; sprawa z terminem w przyszłości nie wychodzi za termin;
+    sprawa po terminie najwyżej o `DNI_ODLOZENIA_PO_TERMINIE` dni od dziś. Osobno: nie dalej niż ważność karty."""
     if przypomnij is None:
         return
+    if przypomnij <= dzisiaj:
+        raise BladProgramuError(
+            f"Odłożyć można tylko na dzień późniejszy niż dziś, {silnik.dzien_tekst(dzisiaj)}.",
+            kod="sytuacje.odlozenie_nie_w_przyszlosci",
+        )
     wpis = ks.karta(karta)
     if przypomnij > wpis.wazna_do:
         raise BladProgramuError(
-            f"Termin mija {silnik.dzien_tekst(wpis.wazna_do)}. Wybierz wcześniejszy dzień.",
+            f"Karta jest ważna do {silnik.dzien_tekst(wpis.wazna_do)}. Wybierz wcześniejszy dzień.",
             kod="sytuacje.termin_karty",
         )
     termin = silnik.termin_sprawy(cfg, conn, kod=karta, klucz=klucz, dzisiaj=dzisiaj)
-    if termin is not None and termin < dzisiaj and przypomnij > dzisiaj + timedelta(days=DNI_ODLOZENIA_PO_TERMINIE):
+    if termin is None:
+        return
+    if termin >= dzisiaj:
+        if przypomnij > termin:
+            raise BladProgramuError(
+                f"Termin mija {silnik.dzien_tekst(termin)}. Wybierz wcześniejszy dzień.",
+                kod="sytuacje.odlozenie_za_termin",
+            )
+        return
+    if przypomnij > dzisiaj + timedelta(days=DNI_ODLOZENIA_PO_TERMINIE):
         raise BladProgramuError(
             f"Sprawę po terminie można odłożyć najwyżej o {DNI_ODLOZENIA_PO_TERMINIE} dni.",
             kod="sytuacje.odlozenie_po_terminie",
@@ -336,20 +361,13 @@ def _sprawdz_odlozenie(
 
 
 def _tresc_wyjscia(wyjscie: silnik.WidokWyjscia) -> dict[str, Any]:
-    return {
-        "kod": wyjscie.kod,
-        "nazwa": wyjscie.nazwa,
-        "stan": wyjscie.stan,
-        "kroki": list(wyjscie.kroki),
-        "do_kiedy": wyjscie.do_kiedy,
-        "koszt": wyjscie.koszt,
-        "co_zamyka": wyjscie.co_zamyka,
-        "ryzyko": wyjscie.ryzyko,
-    }
+    """Całe wyjście, jakie człowiek widział: warunki, pewność, podstawy, rozstrzygnięcia, dowody i skutki."""
+    return asdict(wyjscie)
 
 
 def _obraz(widok: silnik.WidokKarty, wyjscie: str | None) -> str:
-    """Obraz decyzji: stan karty, na którym człowiek ją podjął, z treścią wybranego wyjścia."""
+    """Obraz decyzji: stan karty, na którym człowiek ją podjął, z treścią wybranego wyjścia i zastrzeżeniem."""
     dane: dict[str, Any] = json.loads(widok.stan_kodu)
+    dane["zastrzezenie"] = widok.zastrzezenie
     dane["wyjscie"] = None if wyjscie is None else _tresc_wyjscia(next(w for w in widok.wyjscia if w.kod == wyjscie))
-    return json.dumps(dane, sort_keys=True, ensure_ascii=False)
+    return json.dumps(dane, sort_keys=True, ensure_ascii=False, default=str)
