@@ -10,6 +10,8 @@ pull z KSeF i zaksięgowanie idą przez `self._kontekst.wyslij`
 
 from __future__ import annotations
 
+from datetime import date
+
 from functools import partial
 import httpx
 from PySide6.QtCore import QUrl
@@ -63,6 +65,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.uslugi import okres as uslugi_okres
 from eliczydlo.gui.uklady import RzadZawijany, uklad_przewijany
 from eliczydlo.gui.watek_bazy import Polecenie, WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
@@ -212,6 +215,7 @@ class EkranFakturyZakupu(QWidget):
     ) -> None:
         super().__init__(parent)
         self._cfg = cfg
+        self._okres_miesiaca = uslugi_okres.miesiac_startowy(cfg, date.today())
         self._watek = watek
         #: Tryb zdalny: XML leży na serwerze i jest pobierany przed otwarciem.
         self._pobieracz = PobieraczPlikow(watek, self) if watek.tryb_zdalny else None
@@ -804,8 +808,13 @@ class EkranFakturyZakupu(QWidget):
             opis=f"Odrzucenie propozycji reguły dla NIP {p.sprzedawca_nip}",
         )
 
+    def ustaw_okres(self, okres: str) -> None:
+        """Miesiąc z nagłówka okna. Zapisuje go i zaznacza ekran do odświeżenia;
+        odczyt robi `odswiez`, który okno woła na widocznym ekranie."""
+        self._okres_miesiaca = okres
+
     def odswiez(self) -> None:
-        rok = self._stan.rok_podatkowy
+        rok = int(self._okres_miesiaca[:4])
         self._naglowek.setText(f"Faktury zakupu — rok {rok}")
         # "Odśwież" jest jedynym gestem "spróbuj ponownie" wskazanym w
         # komunikacie stanu 6 (`_ustaw_siec_niedostepna`) — kliknięcie
@@ -1083,7 +1092,7 @@ class EkranFakturyZakupu(QWidget):
     def _pokaz_pusto_lub_nie(self, wiersze) -> None:
         self._lista_pusta = not wiersze
         if self._lista_pusta:
-            rok = self._stan.rok_podatkowy
+            rok = int(self._okres_miesiaca[:4])
             self._pusty_stan.ustaw(
                 STAN_INFORMACJA,
                 "pusty-dokumenty",

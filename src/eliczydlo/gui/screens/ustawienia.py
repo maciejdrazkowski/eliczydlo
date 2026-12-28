@@ -50,6 +50,8 @@ złożony w tym samym momencie zabrałby drugie miejsce limitu."""
 
 from __future__ import annotations
 
+from datetime import date
+
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QComboBox,
@@ -70,6 +72,7 @@ from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy, potwierdz_
 from eliczydlo.gui.dialogi_ksef import PotwierdzenieZmianySrodowiskaDialog
 from eliczydlo.gui.powloka import Karta, naglowek_ekranu
 from eliczydlo.gui.stan_aplikacji import SRODOWISKA, StanAplikacji, dolna_granica_roku
+from eliczydlo.uslugi import okres as uslugi_okres
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.ksef.certyfikaty import (
     ETYKIETY_TYPU,
@@ -100,6 +103,7 @@ class EkranUstawienia(QWidget):
     ) -> None:
         super().__init__(parent)
         self._cfg = cfg
+        self._okres_miesiaca = uslugi_okres.miesiac_startowy(cfg, date.today())
         self._watek = watek
         self._stan = stan
         #: Powłoka okna — patrz `dialogi.PowlokaEkranu`. Ten
@@ -108,7 +112,7 @@ class EkranUstawienia(QWidget):
         self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip)
 
         self._selektor_roku = QSpinBox()
-        rok_stanu = stan.rok_podatkowy
+        rok_stanu = int(self._okres_miesiaca[:4])
         self._selektor_roku.setRange(dolna_granica_roku(rok_stanu, cfg.data_rozpoczecia.year), 2100)
         self._selektor_roku.setValue(rok_stanu)
 
@@ -168,7 +172,16 @@ class EkranUstawienia(QWidget):
         self._watek.router_bledow.zarejestruj(_POL_ZMIEN_SRODOWISKO, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_WNIOSEK_CERTYFIKAT, self._blad_wniosku)
 
-        self._odswiez_status_stawek(stan.rok_podatkowy)
+        self._odswiez_status_stawek(int(self._okres_miesiaca[:4]))
+
+    def ustaw_okres(self, okres: str) -> None:
+        """Miesiąc z nagłówka okna. Zapisuje go i zaznacza ekran do odświeżenia;
+        odczyt robi `odswiez`, który okno woła na widocznym ekranie."""
+        self._okres_miesiaca = okres
+
+    def odswiez(self) -> None:
+        """Status stawek za rok miesiąca z nagłówka."""
+        self._odswiez_status_stawek(int(self._okres_miesiaca[:4]))
 
     def _odswiez_status_stawek(self, rok: int) -> None:
         if czy_dostepne(rok):

@@ -45,6 +45,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.uslugi import okres as uslugi_okres
 from eliczydlo.gui.uklady import RzadZawijany, napis_zawijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import rejestr_regul
@@ -552,17 +553,18 @@ def _data_wpisu_z_pola(wpis_inny: QCheckBox, data_wpisu: QDateEdit) -> date | No
 
 
 class EkranRyczalt(QWidget):
-    """Rok ewidencji bierze się z nagłówka (`stan.rok_podatkowy`), jak na ekranie Podatki.
+    """Rok ewidencji bierze się z nagłówka (`int(self._okres_miesiaca[:4])`), jak na ekranie Podatki.
     Dane ćciągane są w `odswiez`, które woła `OknoGlowne._odswiez_dane`. Konstruktor
     niczego nie zleca: wtedy powłoka okna jeszcze nie jest podpięta i wątek dostałby prywatną."""
 
     def __init__(self, cfg: Konfiguracja, watek: WatekBazy, stan: StanAplikacji, parent=None) -> None:
         super().__init__(parent)
         self._cfg = cfg
+        self._okres_miesiaca = uslugi_okres.miesiac_startowy(cfg, date.today())
         self._watek = watek
         self._stan = stan
         self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, self._podmiot_zmieniony)
-        self._rok = stan.rok_podatkowy
+        self._rok = int(self._okres_miesiaca[:4])
 
         self._naglowek = naglowek_ekranu("Podatki — Ryczałt od przychodów ewidencjonowanych")
         self._zaslona = NakladkaZajetosci(self)
@@ -659,9 +661,15 @@ class EkranRyczalt(QWidget):
 
     # --- pobieranie danych ---
 
+    def ustaw_okres(self, okres: str) -> None:
+        """Miesiąc z nagłówka okna. Zapisuje go i zaznacza ekran do odświeżenia;
+        odczyt robi `odswiez`, który okno woła na widocznym ekranie."""
+        self._okres_miesiaca = okres
+        self._rok = int(okres[:4])
+
     def odswiez(self) -> None:
         """Wołane przez `OknoGlowne._odswiez_dane` po starcie i po zmianie roku w nagłówku."""
-        self._rok = self._stan.rok_podatkowy
+        self._rok = int(self._okres_miesiaca[:4])
         if self.tytul_karty is not None:
             self.tytul_karty.setText(f"Ewidencja {self._rok}")
         self._ustaw_zajety(True)

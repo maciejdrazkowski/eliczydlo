@@ -48,6 +48,8 @@ lokalnej."""
 
 from __future__ import annotations
 
+from datetime import date
+
 from pathlib import Path
 
 from PySide6.QtCore import QDate, Qt
@@ -94,6 +96,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.stan_aplikacji import StanAplikacji, dolna_granica_roku
+from eliczydlo.uslugi import okres as uslugi_okres
 from eliczydlo.gui.uklady import uklad_przewijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import PlikZLaptopa
@@ -266,6 +269,7 @@ class EkranPodatki(QWidget):
     ) -> None:
         super().__init__(parent)
         self._cfg = cfg
+        self._okres_miesiaca = uslugi_okres.miesiac_startowy(cfg, date.today())
         self._watek = watek
         #: Powłoka okna — wiązana LENIWIE, przy pierwszym
         #: zleceniu (patrz `dialogi.PowlokaEkranu`). Od tej pory każde
@@ -526,8 +530,8 @@ class EkranPodatki(QWidget):
         # --- PIT-36L roczny ---
 
         self._selektor_rok_pit36l = QSpinBox()
-        self._selektor_rok_pit36l.setRange(dolna_granica_roku(stan.rok_podatkowy, self._cfg.data_rozpoczecia.year), 2100)
-        self._selektor_rok_pit36l.setValue(stan.rok_podatkowy)
+        self._selektor_rok_pit36l.setRange(dolna_granica_roku(int(self._okres_miesiaca[:4]), self._cfg.data_rozpoczecia.year), 2100)
+        self._selektor_rok_pit36l.setValue(int(self._okres_miesiaca[:4]))
         self._przycisk_pit36l = QPushButton("Policz PIT-36L roczny")
         self._przycisk_zapisz_pit36l = QPushButton("Zapisz wydruk (.md)")
         self._przycisk_zapisz_pit36l.setEnabled(False)
@@ -690,7 +694,7 @@ class EkranPodatki(QWidget):
         # `podatki os-progi` i strona), plus terminy podatkowe do 31 grudnia
         # z terminarza programu. Sekcja CZeka na własny przycisk — `odswiez`
         # nie zleca jej niczego (te same powody co „Płatności" wyżej).
-        self._pole_rok_os = QLineEdit(str(stan.rok_podatkowy))
+        self._pole_rok_os = QLineEdit(str(int(self._okres_miesiaca[:4])))
         self._pole_rok_os.setToolTip("Rok podatkowy osi progów (format RRRR).")
         self._przycisk_os = QPushButton("Pokaż oś")
         pasek_os = QHBoxLayout()
@@ -729,10 +733,10 @@ class EkranPodatki(QWidget):
         uklad_grupy_os.addWidget(self._etykieta_os_terminy)
         uklad.addWidget(grupa_os)
         # --- plik XML zeznania PIT-36L (panel w osobnym module) ---
-        self.panel_xml_pit36l = PanelXmlPit36l(cfg, watek, stan.rok_podatkowy)
+        self.panel_xml_pit36l = PanelXmlPit36l(cfg, watek, int(self._okres_miesiaca[:4]))
         uklad.addWidget(self.panel_xml_pit36l)
         # --- zeznanie PIT-36 (skala) i jego dane: adres, małżonek (panel w osobnym module) ---
-        self.panel_xml_pit36 = PanelXmlPit36(cfg, watek, stan.rok_podatkowy)
+        self.panel_xml_pit36 = PanelXmlPit36(cfg, watek, int(self._okres_miesiaca[:4]))
         uklad.addWidget(self.panel_xml_pit36)
         # --- wysyłka testowa świeżo zapisanego pliku (ten sam dialog co wyżej) ---
         self._plik_xml_do_wyslania: ZeznaniePit36LXml | None = None
@@ -1045,6 +1049,15 @@ class EkranPodatki(QWidget):
                 f"Terminy z terminarza programu do 31.12.{dane.rok}: brak pozycji w terminarzu."
             )
 
+    def ustaw_okres(self, okres: str) -> None:
+        """Miesiąc z nagłówka okna. Zapisuje go i zaznacza ekran do odświeżenia;
+        odczyt robi `odswiez`, który okno woła na widocznym ekranie."""
+        self._okres_miesiaca = okres
+        self._pole_miesiac.setText(okres)
+        self._pole_miesiac_platnosci.setText(okres)
+        self._pole_miesiac_skladka.setText(okres)
+        self._pole_rok_os.setText(okres[:4])
+
     def odswiez(self) -> None:
         """Ciągnie ewidencję wpłat. Wołane przez `OknoGlowne` po starcie
         wątku bazy — ten sam wzorzec, co `EkranKontrahenci.odswiez` i
@@ -1128,7 +1141,7 @@ class EkranPodatki(QWidget):
             self._watek,
             _POL_WPLATY_LISTA,
             polecenia.pobierz_ewidencje_wplat,
-            self._stan.rok_podatkowy,
+            int(self._okres_miesiaca[:4]),
         )
 
     def _zapisz_wplate(self) -> None:

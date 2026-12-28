@@ -10,6 +10,8 @@ tak samo jak `okno_glowne.OknoGlowne` dla Pulpitu i Księgi.
 
 from __future__ import annotations
 
+from datetime import date
+
 import sqlite3
 
 from PySide6.QtCore import QUrl
@@ -56,6 +58,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.uslugi import okres as uslugi_okres
 from eliczydlo.gui.uklady import RzadZawijany, uklad_przewijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.faktury import zastrzezenie_po_wysylce
@@ -104,6 +107,7 @@ class EkranFakturySprzedazy(QWidget):
     ) -> None:
         super().__init__(parent)
         self._cfg = cfg
+        self._okres_miesiaca = uslugi_okres.miesiac_startowy(cfg, date.today())
         self._watek = watek
         #: Tryb zdalny: PDF leży na serwerze i jest pobierany przed otwarciem.
         self._pobieracz = PobieraczPlikow(watek, self) if watek.tryb_zdalny else None
@@ -411,8 +415,13 @@ class EkranFakturySprzedazy(QWidget):
     def przycisk_nowa(self) -> QPushButton:
         return self._przycisk_nowa
 
+    def ustaw_okres(self, okres: str) -> None:
+        """Miesiąc z nagłówka okna. Zapisuje go i zaznacza ekran do odświeżenia;
+        odczyt robi `odswiez`, który okno woła na widocznym ekranie."""
+        self._okres_miesiaca = okres
+
     def odswiez(self) -> None:
-        rok = self._stan.rok_podatkowy
+        rok = int(self._okres_miesiaca[:4])
         self._naglowek.setText(f"Faktury sprzedaży — rok {rok}")
         # Stan 1 (Ładowanie) — DWA zlecenia, więc licznik, nie flaga:
         # zdjęcie zajętości na pierwszej odpowiedzi odblokowywałoby ekran,
@@ -980,7 +989,7 @@ class EkranFakturySprzedazy(QWidget):
 
     def _pokaz_pusto_lub_nie(self, faktury) -> None:
         if not faktury:
-            rok = self._stan.rok_podatkowy
+            rok = int(self._okres_miesiaca[:4])
             self._pusty_stan.ustaw(
                 STAN_INFORMACJA,
                 "pusty-dokumenty",
@@ -1317,7 +1326,7 @@ class EkranFakturySprzedazy(QWidget):
         )
 
     def _otworz_kreator(self) -> None:
-        rok = self._stan.rok_podatkowy
+        rok = int(self._okres_miesiaca[:4])
         dialog = KreatorFakturyDialog(
             self._cfg,
             self._watek,

@@ -48,6 +48,8 @@ lokalne, nieznane bramce nic o nich nie ubywa."""
 
 from __future__ import annotations
 
+from datetime import date
+
 from pathlib import Path
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelIndex, Qt
@@ -84,6 +86,7 @@ from eliczydlo.gui.dialogi_vat_spolki import PanelKartotekiVatSpolki
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.powloka import naglowek_ekranu, zastosuj_wyglad_tabeli
 from eliczydlo.gui.stan_aplikacji import StanAplikacji, dolna_granica_roku
+from eliczydlo.uslugi import okres as uslugi_okres
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.jpk.dane import ZWROTY_NADWYZKI, DaneOkresuJPK
@@ -325,6 +328,7 @@ class EkranVatJpk(QWidget):
     ) -> None:
         super().__init__(parent)
         self._cfg = cfg
+        self._okres_miesiaca = uslugi_okres.miesiac_startowy(cfg, date.today())
         self._watek = watek
         #: Powłoka okna — wiązana LENIWIE, przy pierwszym
         #: zleceniu (patrz `dialogi.PowlokaEkranu`). Od tej pory każde
@@ -540,8 +544,8 @@ class EkranVatJpk(QWidget):
         uklad_grupy_okres.addLayout(pasek_upo)
         # Eksport rejestru za rok (plik roczny), nie za okres: ta sama funkcja co `rejestr-vat eksportuj-*`.
         self._selektor_rok_rejestrow = QSpinBox()
-        self._selektor_rok_rejestrow.setRange(dolna_granica_roku(stan.rok_podatkowy, self._cfg.data_rozpoczecia.year), 2100)
-        self._selektor_rok_rejestrow.setValue(stan.rok_podatkowy)
+        self._selektor_rok_rejestrow.setRange(dolna_granica_roku(int(self._okres_miesiaca[:4]), self._cfg.data_rozpoczecia.year), 2100)
+        self._selektor_rok_rejestrow.setValue(int(self._okres_miesiaca[:4]))
         self._przycisk_eksport_sprzedaz = QPushButton("Eksportuj rejestr sprzedaży")
         self._przycisk_eksport_sprzedaz.clicked.connect(lambda: self._eksportuj_rejestr("sprzedaz"))
         self._przycisk_eksport_zakup = QPushButton("Eksportuj rejestr zakupu")
@@ -591,8 +595,8 @@ class EkranVatJpk(QWidget):
         # --- JPK_PKPiR za rok ---
 
         self._selektor_rok_pkpir = QSpinBox()
-        self._selektor_rok_pkpir.setRange(dolna_granica_roku(stan.rok_podatkowy, self._cfg.data_rozpoczecia.year), 2100)
-        self._selektor_rok_pkpir.setValue(stan.rok_podatkowy)
+        self._selektor_rok_pkpir.setRange(dolna_granica_roku(int(self._okres_miesiaca[:4]), self._cfg.data_rozpoczecia.year), 2100)
+        self._selektor_rok_pkpir.setValue(int(self._okres_miesiaca[:4]))
         self._przycisk_generuj_pkpir = QPushButton("Generuj JPK_PKPiR")
         self._etykieta_pkpir = QLabel()
         self._etykieta_pkpir.setWordWrap(True)
@@ -626,8 +630,8 @@ class EkranVatJpk(QWidget):
         # jako zwykły błąd domenowy, a naprawa idzie przez „Uzupełnij
         # metadane JPK_ST…" na ekranie Środki trwałe.
         self._selektor_rok_st = QSpinBox()
-        self._selektor_rok_st.setRange(dolna_granica_roku(stan.rok_podatkowy, self._cfg.data_rozpoczecia.year), 2100)
-        self._selektor_rok_st.setValue(stan.rok_podatkowy)
+        self._selektor_rok_st.setRange(dolna_granica_roku(int(self._okres_miesiaca[:4]), self._cfg.data_rozpoczecia.year), 2100)
+        self._selektor_rok_st.setValue(int(self._okres_miesiaca[:4]))
         self._przycisk_generuj_st = QPushButton("Generuj JPK_ST")
         self._etykieta_st = QLabel()
         self._etykieta_st.setWordWrap(True)
@@ -697,6 +701,22 @@ class EkranVatJpk(QWidget):
         self._pole_okres.textChanged.connect(self._okres_zmieniony)
         self._zapytaj_o_status_vat()
         self._zapytaj_o_prog_uzasadnienia()
+
+    def ustaw_okres(self, okres: str) -> None:
+        """Miesiąc z nagłówka okna. Zapisuje go i zaznacza ekran do odświeżenia;
+        odczyt robi `odswiez`, który okno woła na widocznym ekranie."""
+        self._okres_miesiaca = okres
+        self._pole_okres.blockSignals(True)
+        self._pole_okres.setText(okres)
+        self._pole_okres.blockSignals(False)
+        self._okres_zmieniony(okres)
+        for selektor in (self._selektor_rok_rejestrow, self._selektor_rok_pkpir, self._selektor_rok_st):
+            selektor.setValue(int(okres[:4]))
+
+    def odswiez(self) -> None:
+        """Dane za miesiąc z nagłówka: to samo co przycisk „Pokaż rejestry”, gdy jest okres."""
+        if self._pole_okres.text().strip():
+            self._pokaz_rejestry()
 
     @staticmethod
     def _dopasuj_naglowki(tabela: QTableView, liczba_kolumn: int) -> None:

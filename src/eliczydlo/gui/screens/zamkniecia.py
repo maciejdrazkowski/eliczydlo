@@ -86,6 +86,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.uslugi import okres as uslugi_okres
 from eliczydlo.gui.uklady import PoleWyboruZawijane, napis_zawijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
@@ -696,6 +697,7 @@ class EkranZamkniecia(QWidget):
     ) -> None:
         super().__init__(parent)
         self._cfg = cfg
+        self._okres_miesiaca = uslugi_okres.miesiac_startowy(cfg, date.today())
         self._watek = watek
         self._stan = stan
         self._kontekst = PowlokaEkranu(
@@ -878,9 +880,14 @@ class EkranZamkniecia(QWidget):
 
     # --- pobieranie danych ---
 
+    def ustaw_okres(self, okres: str) -> None:
+        """Miesiąc z nagłówka okna. Zapisuje go i zaznacza ekran do odświeżenia;
+        odczyt robi `odswiez`, który okno woła na widocznym ekranie."""
+        self._okres_miesiaca = okres
+
     def odswiez(self) -> None:
         self._ustaw_zajety(True)
-        rok = self._stan.rok_podatkowy
+        rok = int(self._okres_miesiaca[:4])
         self._kontekst.wyslij(
             self._watek, _POL_MIESIACE_ROKU, polecenia.pobierz_miesiace_roku, rok
         )
@@ -1075,7 +1082,7 @@ class EkranZamkniecia(QWidget):
                 STAN_INFORMACJA,
                 "pusty-dokumenty",
                 naglowek=(
-                    f"Rok {self._stan.rok_podatkowy} nie ma jeszcze żadnych "
+                    f"Rok {int(self._okres_miesiaca[:4])} nie ma jeszcze żadnych "
                     "wpisów KPIR — nie ma czego zamykać."
                 ),
             )
