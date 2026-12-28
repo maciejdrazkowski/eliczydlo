@@ -540,11 +540,12 @@ def test_pelna_historia_osoby_ma_okresy_i_ulgi_takze_usunieta(tmp_path, conn, ko
     okres_id = uslugi_podatki.dane_profili_ubezpieczeniowych(
         cfg, conn, na_dzien=date(2026, 6, 1)
     )[0].okresy[0].id
-    ulga_id = uslugi_podatki.zapisz_ulge_skladkowa(
+    uslugi_podatki.zapisz_ulge_skladkowa(
         cfg, conn, kontekst=kontekst, okres_ubezpieczenia_id=okres_id, rodzaj="ulga_na_start",
         obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst="2026-06-30",
         podstawa_prawna="art. 18 ust. 1", byly_pracodawca=False,
     )
+    ulga_id = conn.execute("SELECT id FROM ulga_skladkowa").fetchone()[0]
     uslugi_podatki.usun_ulge_skladkowa(
         cfg, conn, kontekst=kontekst, ulga_id=ulga_id, potwierdzam_korekte_dra=True
     )

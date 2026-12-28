@@ -1408,7 +1408,7 @@ class EkranKartotekaPlacowa(QWidget):
                 )
             if id_polecenia in (_POL_PODSTAWA_ETATU, _POL_ZAMKNIJ_PODSTAWE_ETATU) and self._osoba_podstaw is not None:
                 self._wczytaj_podstawy(self._osoba_podstaw)
-            if id_polecenia == _POL_ZAMKNIJ_PODSTAWE_ETATU:
+            if id_polecenia in (_POL_PODSTAWA_ETATU, _POL_ZAMKNIJ_PODSTAWE_ETATU):
                 # Wynik to komunikat z usługi: przy zmianie z korektą DRA wymienia miesiące do korekty.
                 QMessageBox.information(self, "Zapisano", str(wynik))
             return
@@ -1712,6 +1712,7 @@ class EkranKartotekaPlacowa(QWidget):
             miesiac_od=dialog.miesiac_od(),
             miesiac_do=dialog.miesiac_do(),
             kwota_tekst=dialog.kwota(),
+            potwierdzam_korekte_dra=dialog.potwierdzam_korekte_dra(),
         )
 
     def _zamknij_podstawe_etatu(self) -> None:

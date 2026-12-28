@@ -175,7 +175,7 @@ def test_adapter_zapisz_podstawe_etatu_mutuje(watek_gotowy):
     cfg, watek, sciezka_bazy = watek_gotowy
     conn = db.polacz(sciezka_bazy)
     id_osoby = _zapisz_osobe_wprost(conn)
-    okno_id = polecenia.zapisz_podstawe_etatu(
+    komunikat = polecenia.zapisz_podstawe_etatu(
         cfg, conn, kontekst=kontekst_testowy(), ubezpieczony_id=id_osoby,
         miesiac_od="2026-07", miesiac_do=None, kwota_tekst="4806,00",
     )
@@ -183,7 +183,9 @@ def test_adapter_zapisz_podstawe_etatu_mutuje(watek_gotowy):
         "SELECT id, miesiac_od, miesiac_do, kwota FROM podstawa_etatu"
     ).fetchall()
     conn.close()
-    assert [tuple(w) for w in zapisane] == [(okno_id, "2026-07", None, "4806.00")]
+    # Adapter zwraca komunikat usługi, a nie id: bez miesięcy do korekty to sam opis zapisu.
+    assert komunikat.startswith("Zapisano podstawę z etatu nr ")
+    assert [tuple(w)[1:] for w in zapisane] == [("2026-07", None, "4806.00")]
 
 
 def test_adapter_zapisz_profil_ubezpieczonego_mutuje(watek_gotowy):
@@ -272,13 +274,13 @@ def test_adapter_zapisz_ulge_skladkowa_mutuje(watek_gotowy):
     id_osoby = _zapisz_osobe_wprost(conn)
     id_okresu = _zapisz_okres_wprost(conn, ubezpieczony_id=id_osoby)
 
-    id_ulgi = polecenia.zapisz_ulge_skladkowa(
+    komunikat_ulgi = polecenia.zapisz_ulge_skladkowa(
         cfg, conn, kontekst=kontekst_testowy(), okres_ubezpieczenia_id=id_okresu,
         rodzaj="maly_zus_plus", obowiazuje_od_tekst="2026-01-01",
         obowiazuje_do_tekst="2026-12-31", podstawa_prawna="art. 18c ustawy o systemie ubezpieczeń",
         byly_pracodawca=None,
     )
-    assert id_ulgi > 0
+    assert komunikat_ulgi.startswith("Zapisano ulgę składkową nr ")
 
     profile = polecenia.pobierz_dane_profili_ubezpieczeniowych(
         cfg, conn, kontekst=kontekst_testowy(), na_dzien=date(2026, 6, 1)

@@ -354,10 +354,11 @@ def dodaj_podstawe_etatu(
     miesiac_do: str = Form(""),
     bez_konca: str = Form(""),
     kwota: str = Form(""),
+    potwierdzam_korekte_dra: bool = Form(False),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"miesiąc od": miesiac_od, "kwota": kwota})
-        okno_id = polecenia.zapisz_podstawe_etatu(
+        return polecenia.zapisz_podstawe_etatu(
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: podstawa z etatu osoby nr {ubezpieczony_id} od {miesiac_od.strip()}"),
@@ -365,8 +366,8 @@ def dodaj_podstawe_etatu(
             miesiac_od=miesiac_od.strip(),
             miesiac_do=koniec_miesiaca_okna(miesiac_do, bez_konca),
             kwota_tekst=kwota.strip(),
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
         )
-        return f"Zapisano podstawę z etatu od {miesiac_od.strip()} (okno nr {okno_id})."
 
     return uruchom(
         request,
@@ -392,10 +393,11 @@ def dodaj_ulge(
     bez_konca: str = Form(""),
     podstawa_prawna: str = Form(""),
     byly_pracodawca: str = Form(""),
+    potwierdzam_korekte_dra: bool = Form(False),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"podstawa prawna": podstawa_prawna})
-        ulga_id = polecenia.zapisz_ulge_skladkowa(
+        return polecenia.zapisz_ulge_skladkowa(
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: dodanie ulgi składkowej do okresu nr {okres_id}"),
@@ -405,8 +407,8 @@ def dodaj_ulge(
             obowiazuje_do_tekst=_koniec(obowiazuje_do, bez_konca),
             podstawa_prawna=podstawa_prawna.strip(),
             byly_pracodawca=None if not byly_pracodawca else byly_pracodawca == "tak",
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
         )
-        return f"Zapisano ulgę składkową nr {ulga_id}."
 
     return uruchom(
         request,

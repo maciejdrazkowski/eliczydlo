@@ -4794,10 +4794,12 @@ def zapisz_podstawe_etatu(
     miesiac_od: str,
     miesiac_do: str | None,
     kwota_tekst: str,
-) -> int:
+    potwierdzam_korekte_dra: bool = False,
+) -> str:
     """Podstawa emerytalna i rentowa z etatu za miesiące: okno profilu, strona i
     CLI `podatki podstawa-etatu` przechodzą przez ten adapter. Kartoteka podstaw
-    jest niezależna od okresów ubezpieczenia, bo kwota zmienia się co rok."""
+    jest niezależna od okresów ubezpieczenia, bo kwota zmienia się co rok. Zwraca
+    komunikat z miesiącami do korekty DRA."""
     return uslugi_podatki.zapisz_podstawe_etatu(
         cfg,
         conn,
@@ -4806,6 +4808,7 @@ def zapisz_podstawe_etatu(
         miesiac_od=miesiac_od,
         miesiac_do=miesiac_do,
         kwota_tekst=kwota_tekst,
+        potwierdzam_korekte_dra=potwierdzam_korekte_dra,
     )
 
 
@@ -4985,13 +4988,14 @@ def zapisz_ulge_skladkowa(
     obowiazuje_do_tekst: str | None,
     podstawa_prawna: str,
     byly_pracodawca: bool | None,
-) -> int:
+    potwierdzam_korekte_dra: bool = False,
+) -> str:
     """„+ Dodaj ulgę" — TRZECIA i ostatnia z osobnych
     czynności właściciela w tej kartotece: osoba -> okres -> ulga, każda
     swoim przyciskiem, nigdy jedna pod etykietą innej (ten sam test
     uczciwości, którym rozstrzygnęło „Dodaj profil" vs „Zaplanuj
     zmianę"). `podatki.ulga`/`podatki.ulga_przekracza_limit`/
-    `podatki.brak_reguly` przechodzą bez zmian."""
+    `podatki.brak_reguly` przechodzą bez zmian. Zwraca komunikat z miesiącami do korekty DRA."""
     return uslugi_podatki.zapisz_ulge_skladkowa(
         cfg,
         conn,
@@ -5002,6 +5006,7 @@ def zapisz_ulge_skladkowa(
         obowiazuje_do_tekst=obowiazuje_do_tekst,
         podstawa_prawna=podstawa_prawna,
         byly_pracodawca=byly_pracodawca,
+        potwierdzam_korekte_dra=potwierdzam_korekte_dra,
     )
 
 

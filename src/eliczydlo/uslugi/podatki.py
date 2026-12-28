@@ -3533,13 +3533,15 @@ def zapisz_ulge_skladkowa(
     obowiazuje_do_tekst: str | None,
     podstawa_prawna: str,
     byly_pracodawca: bool | None,
-) -> int:
+    potwierdzam_korekte_dra: bool = False,
+) -> str:
     """Zapisuje ulgę składkową danego okresu. Dla `rodzaj='ulga_na_start'`
     odmawia, gdy okres przekracza sześć miesięcy (art. 18 ust. 1 ustawy —
     Prawo przedsiębiorców) — `podatki.ubezpieczenie.zapisz_ulge`, stan
     7(b) ekranu Profile ubezpieczeniowe. `byly_pracodawca` to odpowiedź
     właściciela dla ulgi na start i składek preferencyjnych (`None` przy
-    Małym ZUS Plus)."""
+    Małym ZUS Plus). Rozliczone miesiące, które ulga przelicza, idą tylko z
+    `potwierdzam_korekte_dra`. Zwraca komunikat z miesiącami do korekty DRA."""
     uslugi_kpir.wymagaj_kpir(cfg)
     obowiazuje_od = _parsuj_date_pola(
         obowiazuje_od_tekst,
@@ -3565,6 +3567,11 @@ def zapisz_ulge_skladkowa(
             podstawa_prawna=podstawa_prawna,
             byly_pracodawca=byly_pracodawca,
             data_rozpoczecia=cfg.data_rozpoczecia,
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
+        )
+        # Ulga nie zmienia rozliczonych miesięcy (zależą od wpłat i DRA), więc liczenie po zapisie daje ten sam wynik.
+        do_korekty = podatki_ubezpieczenie.miesiace_do_korekty_ulgi(
+            conn, okres_ubezpieczenia_id=okres_ubezpieczenia_id, od=obowiazuje_od, do=obowiazuje_do
         )
         dziennik.zapisz(
             conn,
@@ -3577,9 +3584,10 @@ def zapisz_ulge_skladkowa(
                 "obowiazuje_od": obowiazuje_od.isoformat(),
                 "podstawa_prawna": podstawa_prawna,
                 "byly_pracodawca": byly_pracodawca,
+                "miesiace_do_korekty_dra": list(do_korekty),
             },
         )
-        return id_nowy
+        return _komunikat_korekty(f"Zapisano ulgę składkową nr {id_nowy}.", do_korekty)
 
 
 def usun_ulge_skladkowa(
@@ -3861,12 +3869,15 @@ def zapisz_podstawe_etatu(
     miesiac_od: str,
     miesiac_do: str | None,
     kwota_tekst: str,
-) -> int:
+    potwierdzam_korekte_dra: bool = False,
+) -> str:
     """Podstawa emerytalna i rentowa z etatu za miesiące `miesiac_od`–`miesiac_do`
     (CLI `podatki podstawa-etatu`, okno profilu, strona). Zmiana od miesiąca
     zamyka otwarte okno osoby miesiąc wcześniej; dziennik ma stan przed i po.
+    Rozliczone miesiące, które zmiana przelicza, idą tylko z `potwierdzam_korekte_dra`.
     Kartoteka jest o osobie, nie o formie prawnej: zleceniobiorca spółki w zbiegu z etatem
-    ma tę samą podstawę co zleceniobiorca JDG, więc bramy KPiR tu nie ma."""
+    ma tę samą podstawę co zleceniobiorca JDG, więc bramy KPiR tu nie ma. Zwraca komunikat
+    z miesiącami do korekty DRA."""
     kwota = parsuj_kwote(kwota_tekst)
     with operacja(conn, kontekst), transakcja(conn):
         zapis = podatki_ubezpieczenie.zapisz_podstawe_etatu(
@@ -3875,6 +3886,7 @@ def zapisz_podstawe_etatu(
             miesiac_od=miesiac_od,
             miesiac_do=miesiac_do,
             kwota=kwota,
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
         )
         dziennik.zapisz(
             conn,
@@ -3891,9 +3903,10 @@ def zapisz_podstawe_etatu(
                 "miesiac_do": miesiac_do,
                 "kwota": f"{kwota:.2f}",
                 "okna": [_okno_do_dziennika(p) for p in zapis.po],
+                "miesiace_do_korekty_dra": list(zapis.do_korekty),
             },
         )
-        return zapis.id
+        return _komunikat_korekty(f"Zapisano podstawę z etatu nr {zapis.id}.", zapis.do_korekty)
 
 
 def zamknij_podstawe_etatu(

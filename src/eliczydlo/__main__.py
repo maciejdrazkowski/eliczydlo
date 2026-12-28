@@ -14783,7 +14783,7 @@ def _polecenie_podatki_ulga_skladkowa(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        nowy_id = uslugi_podatki.zapisz_ulge_skladkowa(
+        komunikat = uslugi_podatki.zapisz_ulge_skladkowa(
             cfg,
             conn,
             kontekst=_kontekst(cfg, f"podatki ulga-skladkowa {args.rodzaj} od {args.od}"),
@@ -14793,13 +14793,14 @@ def _polecenie_podatki_ulga_skladkowa(args: argparse.Namespace) -> int:
             obowiazuje_do_tekst=args.do,
             podstawa_prawna=args.podstawa_prawna,
             byly_pracodawca=None if args.byly_pracodawca is None else args.byly_pracodawca == "tak",
+            potwierdzam_korekte_dra=args.potwierdzam_korekte_dra,
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
         conn.close()
-    print(f"Zapisano ulgę składkową nr {nowy_id} ({args.rodzaj}) od {args.od}.")
+    print(komunikat)
     return 0
 
 
@@ -15127,7 +15128,7 @@ def _polecenie_podatki_podstawa_etatu(args: argparse.Namespace) -> int:
         if args.od is None or args.kwota is None:
             print("BŁĄD: dodanie okna podstawy wymaga --od RRRR-MM i --kwota KWOTA (albo --lista).")
             return 1
-        id_okna = polecenia.zapisz_podstawe_etatu(
+        komunikat = polecenia.zapisz_podstawe_etatu(
             cfg,
             conn,
             kontekst=_kontekst(cfg, f"podatki podstawa-etatu od {args.od}"),
@@ -15135,13 +15136,14 @@ def _polecenie_podatki_podstawa_etatu(args: argparse.Namespace) -> int:
             miesiac_od=args.od,
             miesiac_do=args.do or None,
             kwota_tekst=args.kwota,
+            potwierdzam_korekte_dra=args.potwierdzam_korekte_dra,
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
         conn.close()
-    print(f"Zapisano podstawę z etatu od {args.od}: {args.kwota} zł (okno nr {id_okna}).")
+    print(komunikat)
     return 0
 
 
@@ -27140,6 +27142,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ulga_parser.add_argument("--do", default=None, metavar="RRRR-MM-DD")
     ulga_parser.add_argument("--podstawa-prawna", required=True)
     ulga_parser.add_argument(
+        "--potwierdzam-korekte-dra", action="store_true",
+        help="potwierdzam korektę DRA za rozliczone miesiące, które ulga przelicza; bez flagi zapis odmawia",
+    )
+    ulga_parser.add_argument(
         "--byly-pracodawca",
         choices=("tak", "nie"),
         default=None,
@@ -27181,6 +27187,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--kwota", default=None, metavar="KWOTA",
         help="emerytalna i rentowa podstawa z etatu za miesiąc, np. 4950,00; nie niższa "
         "niż minimalne wynagrodzenie miesiąca (art. 9 ust. 1a u.s.u.s.)",
+    )
+
+    podstawa_etatu_parser.add_argument(
+        "--potwierdzam-korekte-dra", action="store_true",
+        help="potwierdzam korektę DRA za rozliczone miesiące, które nowe okno przelicza; bez flagi zapis odmawia",
     )
 
     podstawa_etatu_zamknij_parser = podatki_sub.add_parser(

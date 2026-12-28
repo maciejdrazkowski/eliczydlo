@@ -745,14 +745,31 @@ def ulga_o_id(conn: sqlite3.Connection, ulga_id: int) -> UlgaSkladkowa:
     raise NieprawidloweDaneError(f"Ulga składkowa nr {ulga_id} nie istnieje.", kod="podatki.ulga")
 
 
-def miesiace_do_korekty_usuniecia(conn: sqlite3.Connection, *, ulga: UlgaSkladkowa) -> tuple[str, ...]:
-    """Rozliczone miesiące (wpłata albo złożona DRA), które usunięcie ulgi przelicza: te, które ulga pokrywała."""
-    okres = okres_o_id(conn, ulga.okres_ubezpieczenia_id)
-    koniec = ulga.obowiazuje_do or date.max
+def _miesiace_rozliczone_w_przedziale(
+    conn: sqlite3.Connection, *, okres: OkresUbezpieczenia, od: date, do: date | None
+) -> tuple[str, ...]:
+    """Rozliczone miesiące okresu, które wypadają w przedziale `od`..`do` (`do=None` to brak końca). Wspólny filtr
+    dla usunięcia ulgi i dla dopisania ulgi: zmiana przelicza tylko miesiące, które ulga pokrywa."""
     return tuple(
         miesiac
         for miesiac in miesiace_rozliczone(conn, okres=okres)
-        if _pierwszy_dzien(miesiac) <= koniec and _ostatni_dzien(miesiac) >= ulga.obowiazuje_od
+        if _ostatni_dzien(miesiac) >= od and (do is None or _pierwszy_dzien(miesiac) <= do)
+    )
+
+
+def miesiace_do_korekty_ulgi(
+    conn: sqlite3.Connection, *, okres_ubezpieczenia_id: int, od: date, do: date | None
+) -> tuple[str, ...]:
+    """Rozliczone miesiące (wpłata albo złożona DRA), które zapis ulgi od `od` do `do` przelicza. Tylko czyta."""
+    return _miesiace_rozliczone_w_przedziale(
+        conn, okres=okres_o_id(conn, okres_ubezpieczenia_id), od=od, do=do
+    )
+
+
+def miesiace_do_korekty_usuniecia(conn: sqlite3.Connection, *, ulga: UlgaSkladkowa) -> tuple[str, ...]:
+    """Rozliczone miesiące (wpłata albo złożona DRA), które usunięcie ulgi przelicza: te, które ulga pokrywała."""
+    return miesiace_do_korekty_ulgi(
+        conn, okres_ubezpieczenia_id=ulga.okres_ubezpieczenia_id, od=ulga.obowiazuje_od, do=ulga.obowiazuje_do
     )
 
 
@@ -945,8 +962,12 @@ def zapisz_ulge(
     podstawa_prawna: str,
     byly_pracodawca: bool | None = None,
     data_rozpoczecia: date | None = None,
+    potwierdzam_korekte_dra: bool = False,
 ) -> int:
     """Zapisuje ulgę składkową i zwraca jej `id`.
+
+    Ulga pokrywająca miesiące rozliczone (wpłata albo złożona DRA) zmienia je, więc zapis idzie tylko z
+    `potwierdzam_korekte_dra`; bez niego odmawia przed INSERT.
 
     `byly_pracodawca=None` to brak odpowiedzi: dla ulg z tym pytaniem odmawia, a dla pozostałych jest bez znaczenia.
 
@@ -1082,6 +1103,11 @@ def zapisz_ulge(
         _wymagaj_limitu_ulgi(
             conn, okres_ubezpieczenia_id, rodzaj, obowiazuje_od, liczona_od or obowiazuje_od, obowiazuje_do
         )
+    rozliczone = miesiace_do_korekty_ulgi(
+        conn, okres_ubezpieczenia_id=okres_ubezpieczenia_id, od=obowiazuje_od, do=obowiazuje_do
+    )
+    if rozliczone and not potwierdzam_korekte_dra:
+        raise _odmowa_bez_potwierdzenia_korekty(rozliczone, f"Ulga „{rodzaj}” zmienia")
     with transakcja(conn):
         kursor = conn.execute(
             "INSERT INTO ulga_skladkowa "
@@ -1380,6 +1406,8 @@ class ZapisPodstawyEtatu:
     #: wcześniej, więc dziennik musi pokazać oba stany.
     przed: tuple[PodstawaEtatu, ...]
     po: tuple[PodstawaEtatu, ...]
+    #: Rozliczone miesiące, które zapis przelicza (korekta DRA). Puste, gdy nic nie przelicza.
+    do_korekty: tuple[str, ...] = ()
 
 
 def _miesiac_z_tekstu(tekst: str, nazwa: str) -> str:
@@ -1445,11 +1473,15 @@ def zapisz_podstawe_etatu(
     miesiac_od: str,
     miesiac_do: str | None,
     kwota: Decimal,
+    potwierdzam_korekte_dra: bool = False,
 ) -> ZapisPodstawyEtatu:
     """Dodaje okno podstawy z etatu. Zmiana pensji od `miesiac_od` zamyka
     otwarte okno tej osoby, które zaczęło się wcześniej, na miesiąc przed
     `miesiac_od`. Okno, które w jakimkolwiek miesiącu nachodzi na inne (poza
-    zamykanym), to odmowa: jeden miesiąc ma jedną podstawę."""
+    zamykanym), to odmowa: jeden miesiąc ma jedną podstawę.
+
+    Rozliczone miesiące (wpłata albo złożona DRA), które nowe okno zmienia, idą tylko z
+    `potwierdzam_korekte_dra`. Liczy się przed zapisem: po zamknięciu okna zakres wyszedłby inny."""
     od = _miesiac_z_tekstu(miesiac_od, "Miesiąc od")
     do = None if miesiac_do is None else _miesiac_z_tekstu(miesiac_do, "Miesiąc do")
     if do is not None and do < od:
@@ -1483,6 +1515,13 @@ def zapisz_podstawe_etatu(
                 kod="podatki.nakladanie_podstaw_etatu",
             )
 
+    do_korekty = _rozliczone_osoby(
+        conn, ubezpieczony_id=ubezpieczony_id, od=od, do=None if do_zamkniecia is not None else do
+    )
+    if do_korekty and not potwierdzam_korekte_dra:
+        raise _odmowa_bez_potwierdzenia_korekty(
+            do_korekty, f"Nowa podstawa z etatu od {od} zmienia"
+        )
     with transakcja(conn):
         if do_zamkniecia is not None:
             conn.execute(
@@ -1496,7 +1535,7 @@ def zapisz_podstawe_etatu(
         )
         id_nowy = wymagany_lastrowid(kursor)
     return ZapisPodstawyEtatu(
-        id=id_nowy, przed=przed, po=lista_podstaw_etatu(conn, ubezpieczony_id)
+        id=id_nowy, przed=przed, po=lista_podstaw_etatu(conn, ubezpieczony_id), do_korekty=do_korekty
     )
 
 

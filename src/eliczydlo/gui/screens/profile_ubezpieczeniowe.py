@@ -430,6 +430,8 @@ class _UlgaDialog(QDialog):
         uklad_formularza.addRow("Obowiązuje od:", self._obowiazuje_od)
         uklad_formularza.addRow("Obowiązuje do:", self._obowiazuje_do)
         uklad_formularza.addRow("Podstawa prawna:", self._podstawa_prawna)
+        self._potwierdzenie_korekty = QCheckBox(TEKST_POTWIERDZENIA_KOREKTY)
+        uklad_formularza.addRow("", self._potwierdzenie_korekty)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -452,6 +454,9 @@ class _UlgaDialog(QDialog):
 
     def rodzaj(self) -> str:
         return str(self._rodzaj.currentData())
+
+    def potwierdzam_korekte_dra(self) -> bool:
+        return self._potwierdzenie_korekty.isChecked()
 
     def byly_pracodawca(self) -> bool | None:
         odpowiedz = str(self._byly_pracodawca.currentData())
@@ -967,6 +972,8 @@ class EkranProfileUbezpieczeniowe(QWidget):
             _POL_DEZAKTYWUJ_OSOBE,
             _POL_PRZYWROC_OSOBE,
             _POL_ZAMKNIJ_PODSTAWE_ETATU,
+            _POL_DODAJ_ULGE,
+            _POL_DODAJ_PODSTAWE,
         ):
             # Wynik to komunikat z usługi: przy zmianie z korektą DRA wymienia miesiące do korekty.
             self._ustaw_zajety(False)
@@ -975,9 +982,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
         elif id_polecenia in (
             _POL_DODAJ_PROFIL,
             _POL_DODAJ_OKRES,
-            _POL_DODAJ_ULGE,
             _POL_SKLADKA_RECZNA,
-            _POL_DODAJ_PODSTAWE,
         ):
             self._ustaw_zajety(False)
             self._pokaz()
@@ -1378,6 +1383,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
             obowiazuje_do_tekst=dialog.obowiazuje_do_tekst(),
             podstawa_prawna=dialog.podstawa_prawna(),
             byly_pracodawca=dialog.byly_pracodawca(),
+            potwierdzam_korekte_dra=dialog.potwierdzam_korekte_dra(),
         )
 
     def _dodaj_podstawe_etatu(self) -> None:
@@ -1397,6 +1403,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
             miesiac_od=dialog.miesiac_od(),
             miesiac_do=dialog.miesiac_do(),
             kwota_tekst=dialog.kwota(),
+            potwierdzam_korekte_dra=dialog.potwierdzam_korekte_dra(),
         )
 
     def _dodaj_skladke_reczna(self) -> None:

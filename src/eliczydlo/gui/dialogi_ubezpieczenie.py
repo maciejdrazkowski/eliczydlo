@@ -49,12 +49,14 @@ class PodstawaEtatuDialog(QDialog):
         self._trwa.toggled.connect(lambda zaznaczony: self._miesiac_do.setEnabled(not zaznaczony))
         self._kwota = QLineEdit()
         self._kwota.setPlaceholderText("np. 4950,00; rzeczywista podstawa z etatu za miesiąc; poniżej minimalnego wynagrodzenia program odmawia")
+        self._potwierdzenie_korekty = QCheckBox(TEKST_POTWIERDZENIA_KOREKTY)
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Miesiąc od:", self._miesiac_od)
         uklad_formularza.addRow("Miesiąc do:", self._miesiac_do)
         uklad_formularza.addRow("", self._trwa)
         uklad_formularza.addRow("Kwota za miesiąc (zł):", self._kwota)
+        uklad_formularza.addRow("", self._potwierdzenie_korekty)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -94,6 +96,9 @@ class PodstawaEtatuDialog(QDialog):
 
     def kwota(self) -> str:
         return self._kwota.text().strip()
+
+    def potwierdzam_korekte_dra(self) -> bool:
+        return self._potwierdzenie_korekty.isChecked()
 
 
 class ZamknijPodstaweEtatuDialog(QDialog):
