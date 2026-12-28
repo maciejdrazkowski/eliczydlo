@@ -887,6 +887,31 @@ def test_odczyt_zaplat_bez_daty_pomija_zwrot_mpp_i_fakture_do_progu(conn, tmp_pa
     assert [z.pozycja_id for z in dop.zaplaty_bez_daty_zlecenia(conn)] == [wazna]
 
 
+def test_odczyt_zaplat_bez_daty_nie_liczy_kwoty_w_zlotych_faktur_ponizej_progu(conn, tmp_path, monkeypatch):
+    """Trzy zapłaty bez daty zlecenia za faktury PLN po 100,00 zł (poniżej progu 15 000 zł) i jedna za fakturę
+    20 000,00 zł. Liczby ręcznie: tylko 20 000,00 zł > 15 000,00 zł, więc na liście jest tylko ona, a kwotę w złotych
+    liczy się raz. Przed poprawką każda z czterech zapłat wołała `kwoty_pln_zakupu`, czyli 4 wywołania."""
+    for n in range(3):
+        faktura = _zakup(conn, tmp_path, numer=f"FZ-MAL{n}", brutto="100.00", vat="16.26")
+        _przypnij_do_faktury(conn, _platnosc(conn, data=f"2027-01-{10 + n:02d}", kwota="-100.00"), faktura)
+    faktura_duza = _zakup(conn, tmp_path, numer="FZ-DUZA", brutto="20000.00", vat="3252.03")
+    duza = _platnosc(conn, data="2027-01-20", kwota="-20000.00")
+    _przypnij_do_faktury(conn, duza, faktura_duza)
+
+    wywolania: list[int] = []
+    prawdziwa = dop.kwoty_pln_zakupu
+
+    def liczona(conn_, faktura_id):
+        wywolania.append(faktura_id)
+        return prawdziwa(conn_, faktura_id)
+
+    monkeypatch.setattr(dop, "kwoty_pln_zakupu", liczona)
+    zaplaty = dop.zaplaty_bez_daty_zlecenia(conn)
+
+    assert wywolania == [faktura_duza]
+    assert [(z.pozycja_id, z.kwota) for z in zaplaty] == [(duza, Decimal("-20000.00"))]
+
+
 def _data_zlecenia_pozycji(conn, pozycja_id: int) -> str | None:
     return conn.execute("SELECT data_zlecenia FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0]
 
