@@ -170,8 +170,8 @@ def test_cli_licznik_pokazuje_czesc_bez_faktury_osobno(repo, capsys):
     _zasil_limit(repo)
     _uruchom(
         repo, "kpir", "przychod", "--rok", "2026", "--miesiac", "2026-08", "--data", "2026-08-20",
-        "--kontrahent-nip", "1111111111", "--kontrahent-nazwa", "Klient bez faktury",
-        "--kontrahent-kraj", "PL", "--opis", "Sprzedaż bez faktury", "--kwota-netto", "5000.00",
+        "--nip", "1111111111", "--nazwa", "Klient bez faktury", "--opis", "Sprzedaż bez faktury",
+        "--kwota", "5000.00",
     )
     capsys.readouterr()
 
