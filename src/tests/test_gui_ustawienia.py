@@ -147,8 +147,9 @@ def test_rok_z_modulem_stawek_pokazuje_dostepnosc(qtbot, watek_gotowy):
     pokazać zdanie potwierdzające, nie ostrzeżenie."""
     cfg, watek = watek_gotowy
     ekran = EkranUstawienia(cfg, watek, _stan(entity_id="STAWKI-DOSTEPNE"))
-    ekran.ustaw_okres("2026-03")
     qtbot.addWidget(ekran)
+    ekran.ustaw_okres("2026-03")
+    ekran.odswiez()
 
     assert ekran._status_stawek.text() == "dostępne dla 2026"
 
