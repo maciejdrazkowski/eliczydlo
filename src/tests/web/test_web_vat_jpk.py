@@ -1440,6 +1440,35 @@ def test_formularz_wysylki_pokazuje_date_i_sumy_zapisanego_pliku(
     assert "P_51: <strong>230 zł</strong>" in sekcja.group(0)
 
 
+def test_otwarcie_strony_nie_zbiera_okresu_drugi_raz_dla_udzialu_mpp(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, zamrozone_wytworzenie, firma_czynna, monkeypatch
+):
+    """Sprzedaż za wrzesień 2026: 1000,00 zł netto i 230,00 zł VAT, plik za wrzesień zapisany. Otwarcie strony pokazuje
+    sumy z tego pliku i nie liczy udziału MPP z art. 108c ust. 2 (pełne zebranie okresu), bo strona go nie wyświetla.
+    Licznik `rachunek_vat.udzial_mpp_okresu` ma zero wywołań, a sekcja nadal pokazuje P_51 z pliku."""
+    from eliczydlo.uslugi import rachunek_vat as uslugi_rachunek_vat
+
+    _zasiej_sprzedaz_23(baza_ksiegowa, 1, "2026-09-10", "1000.00", "230.00")
+    csrf = zaloguj(klient, zegar)
+    assert klient.post("/vat-jpk/generuj-v7m", data=_dane(csrf, okres=OKRES)).status_code == 200
+    wywolania: list[str] = []
+    oryginal = uslugi_rachunek_vat.udzial_mpp_okresu
+
+    def licznik(cfg, conn, okres):
+        wywolania.append(okres)
+        return oryginal(cfg, conn, okres)
+
+    monkeypatch.setattr(uslugi_rachunek_vat, "udzial_mpp_okresu", licznik)
+
+    strona = klient.get(f"/vat-jpk?okres={OKRES}")
+
+    assert strona.status_code == 200
+    assert wywolania == []
+    sekcja = re.search(r'id="zapisany-plik-v7m".*?</section>', strona.text, re.S)
+    assert sekcja is not None
+    assert "P_51: <strong>230 zł</strong>" in sekcja.group(0)
+
+
 def test_formularz_wysylki_v7m_niesie_skrot_zapisanego_pliku(
     klient, konto, zegar, ustawienia, baza_ksiegowa, zamrozone_wytworzenie, firma_czynna
 ):
