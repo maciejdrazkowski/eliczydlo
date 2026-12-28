@@ -1453,7 +1453,7 @@ def _zalegle_zwua_umowy(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date, umowa: place_kartoteka.UmowaPlacowa
 ) -> list[Zaleglosc]:
     """ZWUA umowy zakończonej, której termin minął bez odnotowanego złożenia. Okres pozycji to miesiąc końca tytułu,
-    tak jak przy ZWUA właściciela."""
+    tak jak przy ZWUA właściciela. Tytuł grupy 01 (pracownik) nie ma pliku z programu: generator go odmawia."""
     ustawowy, _opis = kedu.termin_wyrejestrowania(umowa.obowiazuje_do, "ZWUA")
     termin = terminarz_model.przesun_na_dzien_roboczy(ustawowy)
     identyfikator = uslugi_zus.identyfikator_zgloszenia(
@@ -1462,6 +1462,18 @@ def _zalegle_zwua_umowy(
     )
     if termin >= dzisiaj or uslugi_zus.zgloszenie_zlozone(cfg, conn, rodzaj="ZWUA", identyfikator=identyfikator):
         return []
+    # Kod tytułu z grupy 01 to pracownik (załącznik nr 24 do KEDU): wyrejestrowanie wymaga bloku V, którego program nie wypełnia.
+    if umowa.kod_tytulu.startswith("01"):
+        naprawa = (
+            "Pracownik (grupa 01): zgłoś poza programem, a złożone odnotuj: `zlozenia dodaj --kanal inny --rodzaj ZWUA "
+            f"--identyfikator {identyfikator} --zlozono <data>`."
+        )
+    else:
+        naprawa = (
+            "Zgłoś: python -m eliczydlo zus wyrejestrowanie --umowa "
+            f"{umowa.id} --przyczyna <kod>; złożone poza programem odnotuj: `zlozenia dodaj --kanal inny --rodzaj ZWUA "
+            f"--identyfikator {identyfikator} --zlozono <data>`."
+        )
     return [
         _pozycja(
             f"ZUS ZWUA umowy nr {umowa.id}",
@@ -1469,10 +1481,7 @@ def _zalegle_zwua_umowy(
             umowa.obowiazuje_do.strftime("%Y-%m"),
             terminarz_model.Termin(data=termin, opis="ZWUA", data_ustawowa=ustawowy),
             dzisiaj,
-            "Zgłoś: python -m eliczydlo zus wyrejestrowanie --umowa "
-            f"{umowa.id} --przyczyna <kod>; złożone poza programem odnotuj: `zlozenia dodaj --kanal inny --rodzaj ZWUA "
-            f"--identyfikator {identyfikator} --zlozono <data>`. Dla pracownika (grupa 01) tylko zgłoszenie poza programem "
-            "i odnotowanie.",
+            naprawa,
         )
     ]
 
