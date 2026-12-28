@@ -798,6 +798,8 @@ def _problemy_dokumenty(
                 else (
                     uslugi_ksiegi_dokumenty.droga_korekty_zaliczki(conn, faktura.id)
                     if ksiegi_handlowe and faktura.rodzaj_faktury == "KOR_ZAL"
+                    else _ZALICZKA_W_WALUCIE_OBCEJ_BEZ_DEKRETU
+                    if ksiegi_handlowe and faktura.rodzaj_faktury == "ZAL" and faktura.waluta != "PLN"
                     else (
                     (
                         "zadekretuj tę fakturę w dzienniku — dopóki nie wejdzie "
@@ -831,6 +833,15 @@ def _problemy_dokumenty(
     problemy.extend(_problemy_duplikatow(conn, okres))
     problemy.extend(_problemy_rodzaju_ksef(conn, okres))
     return problemy
+
+
+#: Niezaksięgowana zaliczka w walucie obcej: program jej nie zadekretuje na konto zaliczek, więc nie podaje polecenia
+#: z `--konto-zaliczek`, którego by odmówił. Blokada miesiąca zostaje do chwili, gdy zapis trafi do ksiąg.
+_ZALICZKA_W_WALUCIE_OBCEJ_BEZ_DEKRETU = (
+    "Zaliczka w walucie obcej: program nie zadekretuje jej na konto zaliczek "
+    "(`ksiegi.zaliczka_waluta_obca_nieobslugiwana`). Zaksięguj ją poza programem; "
+    "dopóki nie wejdzie do ksiąg, blokuje domknięcie miesiąca i wysyłkę."
+)
 
 
 def _rozwiazanie_zaliczki_w_koszcie(
