@@ -716,6 +716,9 @@ def _pasuje_do_decyzji(zobowiazanie: str, zaleglosc: Zaleglosc) -> bool:
             # Po złożeniu zeznania niezapłacona zaliczka siedzi w należności z zeznania (jej część `zaliczkowa`).
             return zaleglosc.zaliczkowa > 0
         # Zaliczka PIT-4 to podatek pobrany pracownikom, osobne zobowiązanie płatnika.
+        # Zaliczka ryczałtu ma własną nazwę z terminarza, więc pasuje do decyzji zaliczki PIT osobno.
+        if zaleglosc.obowiazek == terminarz_model.opis_formy("ryczalt").zaliczka:
+            return True
         return zaleglosc.obowiazek.startswith("Zaliczka PIT") and zaleglosc.obowiazek != "Zaliczka PIT-4"
     if zobowiazanie == "zus-dra":
         # Składki właściciela poza DRA to też należność na rachunek składkowy ZUS.
@@ -812,8 +815,10 @@ def _okres_pasuje_do_decyzji(decyzja: uslugi_decyzje.DecyzjaOrganu, zaleglosc: Z
     """Zaliczka PIT jest jedną pozycją na rok, narastająco (art. 44 ust. 15 ustawy o PIT), więc
     decyzja za jeden miesiąc obejmuje część kwoty tej pozycji. Dopasowuje się więc po roku, a kwota
     decyzji schodzi z kwoty pozycji. Pozostałe zobowiązania dopasowują się po okresie."""
-    if decyzja.zobowiazanie in ("zaliczka-pit", "doplata-zeznania"):
+    ryczalt = zaleglosc.obowiazek == terminarz_model.opis_formy("ryczalt").zaliczka
+    if decyzja.zobowiazanie in ("zaliczka-pit", "doplata-zeznania") and not ryczalt:
         # Dopłata z zeznania idzie za rok (RRRR), a jej pozycja ma okres RRRR-12, więc dopasowanie też po roku.
+        # Zaliczka ryczałtu nie jest narastająca, więc dopasowuje się po pełnym okresie miesiąca.
         return decyzja.okres[:4] == zaleglosc.okres[:4]
     return decyzja.okres == zaleglosc.okres
 
