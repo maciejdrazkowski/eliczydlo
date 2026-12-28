@@ -363,6 +363,7 @@ def test_wyslij_po_nowej_generacji_odmawia_przed_bramka(
     cfg, watek, sciezka_bazy = _uruchom_watek(
         qtbot, pomost_zadan, tmp_path, przygotuj=_przygotuj_miesiac_z_plikiem(cfg)
     )
+    cfg.dane_surowe.setdefault("jpk", {}).setdefault("bramka", {})["base_url_test"] = "https://mock-bramka.test"
     zadania_http: list[str] = []
 
     def _bramka(request: httpx.Request) -> httpx.Response:
@@ -483,7 +484,7 @@ def test_blad_polaczenia_przy_wysylce_pokazuje_zdanie_nie_dialog(
 
         wywolania_wysylki = _sledz_pobierz_wysylki(monkeypatch)
 
-        def _padnij_siecia(cfg, conn, okres, *, kontekst, srodowisko, tryb_autoryzacji, client=None):
+        def _padnij_siecia(cfg, conn, okres, *, kontekst, srodowisko, tryb_autoryzacji, client=None, oczekiwany_sha256=None):
             raise VatJpkError(
                 "Wynik wysyłki JPK za 2026-08 jest nieznany. NIE wysyłaj jej ponownie.",
                 kod=uslugi_jpk.KOD_WYNIK_NIEZNANY,
@@ -555,7 +556,7 @@ def test_blad_domenowy_przy_wysylce_pokazuje_dialog_i_odswieza(
 
         wywolania_wysylki = _sledz_pobierz_wysylki(monkeypatch)
 
-        def _odrzuc(cfg, conn, okres, *, kontekst, srodowisko, tryb_autoryzacji, client=None):
+        def _odrzuc(cfg, conn, okres, *, kontekst, srodowisko, tryb_autoryzacji, client=None, oczekiwany_sha256=None):
             raise RuntimeError("Bramka odrzuciła deklarację: XML niepoprawny")
 
         monkeypatch.setattr(polecenia, "wyslij_jpk_v7m", _odrzuc)
@@ -1133,6 +1134,10 @@ def _przygotuj_ewidencje_v7k_pazdziernik(cfg):
 
     def przygotuj(conn: sqlite3.Connection) -> None:
         _przygotuj_sprzedaz_pazdziernik(conn)
+        # Limit małego podatnika w 2026 liczy się potwierdzonym kursem euro (reguła 5: program nie zgaduje).
+        podatki_maly.zapisz_kurs(
+            conn, rok=2026, kurs=Decimal("4.2500"), tabela="193/A/NBP/2025", data_publikacji=date(2025, 10, 1)
+        )
         uslugi_jpk.generuj_v7k(cfg, conn, f"{ROK}-10", kontekst=kontekst_testowy())
 
     return przygotuj
