@@ -19,10 +19,10 @@ CREATE TABLE IF NOT EXISTS regula_konta_zakupu (
     podstawa_czesciowego TEXT CHECK (podstawa_czesciowego IS NULL OR podstawa_czesciowego IN (
         'art90', 'szacunek_ust8', 'pojazd_86a', 'prewspolczynnik_86_2a'
     )),
-    CHECK (prawo_do_odliczenia = 'czesciowe'
-           OR (proporcja_odliczenia IS NULL AND podstawa_czesciowego IS NULL)),
     utworzono_ts TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    entity_id TEXT NOT NULL DEFAULT ''
+    entity_id TEXT NOT NULL DEFAULT '',
+    CHECK (prawo_do_odliczenia = 'czesciowe'
+           OR (proporcja_odliczenia IS NULL AND podstawa_czesciowego IS NULL))
 );
 
 -- Ten sam wzorzec znacznika podmiotu co w migracji 0061 (wyzwalacz, nie DEFAULT,
