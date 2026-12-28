@@ -1022,3 +1022,25 @@ def test_zaliczka_bez_okresu_nie_ma_domyslnego_okresu_na_stronie(
     tekst = klient.get("/cit").text
     assert 'name="okres_obrotowy" required>' in tekst
     assert '<option value="" selected>— wybierz okres —</option><option value="1">nr 1: 2026/2027</option>' in tekst
+
+
+@SPOLKA
+def test_stawka_kurs_i_samochod_nie_wybieraja_okresu_za_uzytkownika(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Stawka, kurs z art. 38ae i limit samochodu nie wybierają okresu za użytkownika: pierwsza opcja to pusta
+    „— wybierz okres obrotowy —”, a nie najnowszy okres. Dane: dwa okresy obrotowe, GET /cit bez okres_id.
+    Ręcznie: w każdym z trzech selectów pierwsza opcja ma value="" i nie jest zaznaczona."""
+    _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        baza_ksiegowa,
+        kontekst=_kontekst(ustawienia),
+        nazwa=str(ROK + 1),
+        data_od=date(ROK + 1, 1, 1),
+        data_do=date(ROK + 1, 12, 31),
+    )
+    tekst = html.unescape(klient.get("/cit").text)
+    for select_id in ("stawka-okres", "kurs-38ae-okres", "samochod-okres"):
+        poczatek = tekst.index(f'<select id="{select_id}"')
+        pierwsza = tekst[poczatek:].split("<option", 2)[1]
+        assert pierwsza.startswith(' value="">— wybierz okres obrotowy —</option>'), (select_id, pierwsza)
