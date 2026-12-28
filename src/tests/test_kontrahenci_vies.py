@@ -224,6 +224,14 @@ def test_grecja_ma_kod_el_nie_gr():
     assert "EL" in vies.PANSTWA
 
 
+def test_grecja_odmowa_podaje_kod_el():
+    """Grecja ma w VIES kod EL, a numer z faktury greckiej zaczyna się od GR. Odmowa dla GR ma to powiedzieć wprost,
+    bo sama informacja, że GR nie jest państwem UE, zostawia użytkownika bez następnego kroku.
+    Dziś komunikat dla GR to ten sam ogólny tekst co dla każdego innego zbioru liter."""
+    with pytest.raises(NieprawidloweDaneError, match="Grecja ma w VIES kod EL"):
+        vies.rozloz_kod_vat("GR123456789")
+
+
 def test_zapytanie_to_post_z_nipem_firmy_jako_pytajacym():
     wyslane: list[httpx.Request] = []
 
