@@ -700,3 +700,46 @@ def test_zdanie_o_wplacie_po_stornie_podaje_wplate_ktora_zostaje(spolka, monkeyp
         f"Wpłata {wplata_id} zostaje w rejestrze i zapłatę trzeba zaksięgować ponownie."
     )
     assert uslugi_ksiegi.zdanie_o_wplacie_po_stornie(conn, 999999) is None
+
+
+def test_storno_dekretu_wynagrodzenia_dra_zostawia_pozycje_w_skrzynce(spolka):
+    """Dekret wynagrodzenia płatnika DRA (V.02) stornowany: wiersz `wynagrodzenie_platnika_dra` przestaje wskazywać
+    dekret i dostaje przyczynę braku „dekret N stornowany”, żeby Skrzynka pokazała pozycję. Przed poprawką `dekret_id`
+    zostawał wskazany, a przyczyna była pusta. Wiersz wstawiony wprost, bo droga przez pełną listę płac nie jest tu
+    przedmiotem testu."""
+    cfg, conn = spolka
+    dekret_id = ksiegi_dziennik.zaksieguj(
+        conn,
+        data_operacji=date(2026, 12, 15),
+        data_zaksiegowania=date(2026, 12, 15),
+        opis="DRA V.02",
+        pozycje=[
+            PozycjaDekretu("400", "Wn", Decimal("500.00")),
+            PozycjaDekretu("225", "Ma", Decimal("500.00")),
+        ],
+    )
+    zlozenie_id = int(
+        conn.execute(
+            "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+            "VALUES ('zus_dra', 'ZUS DRA', '2026-12', '2027-01-10', 'przyjete', 'program')"
+        ).lastrowid
+        or 0
+    )
+    conn.execute(
+        "INSERT INTO wynagrodzenie_platnika_dra (okres, zlozenie_id, dekret_id) VALUES ('2026-12', ?, ?)",
+        (zlozenie_id, dekret_id),
+    )
+
+    uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("storno wynagrodzenia DRA"),
+        dekret_id=dekret_id,
+        data_zaksiegowania=date(2026, 12, 16),
+        opis="storno wynagrodzenia DRA",
+    )
+
+    wiersz = conn.execute(
+        "SELECT dekret_id, przyczyna_braku FROM wynagrodzenie_platnika_dra WHERE okres = '2026-12'"
+    ).fetchone()
+    assert wiersz[0] is None
+    assert wiersz[1] == f"dekret {dekret_id} stornowany"
