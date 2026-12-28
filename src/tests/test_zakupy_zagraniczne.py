@@ -1745,3 +1745,18 @@ def test_cli_korekty_importu_uslug_zapisuje_note_i_koszt_800(cfg, tmp_path, caps
         assert _koszty_kpir(baza, "2026-09") == Decimal("800.00")
     finally:
         baza.close()
+
+
+def test_zakup_w_zamknietym_miesiacu_mowi_ze_wpisu_nie_da_sie_wycofac(cfg, conn):
+    # Import 1000,00 zł netto z 8.09.2026 zaksięgowany, potem miesiąc 2026-09 zamknięty. Obowiązku nie da się przesunąć,
+    # więc zakup wchodzi, a opis VAT mówi, że wpisu zamkniętego miesiąca nie da się wycofać: zostaje korekta.
+    oznacz_profil_vat(conn, status_vat="czynny")
+    conn.execute(
+        "INSERT INTO zamkniecie_miesiaca (okres, suma_kontrolna_kpir, wersja_regul) VALUES ('2026-09', 'test', 1)"
+    )
+    conn.commit()
+
+    wynik = _dodaj(cfg, conn, ("2026-09-08", "DA-ZAMK-1", _DOSTAWCA_A, "PLN", "1000.00", None, None, "1000.00", "230.00"))
+
+    assert "zamkniętego miesiąca KPiR" in wynik.opis_vat
+    assert "nie da się wycofać" in wynik.opis_vat
