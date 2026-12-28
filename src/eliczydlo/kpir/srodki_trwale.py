@@ -2508,7 +2508,7 @@ class WierszWykazu:
 
 
 def _odmawia_wykazu_samochod_przed(
-    kst: str, kategoria: str | None, data_przyjecia: date, wartosc: Decimal
+    kst: str, kategoria: str | None, data_przyjecia: date, wartosc: Decimal, dzien: date
 ) -> bool:
     """Czy składnik z odpisami sprzed programu blokuje wykaz. Dla samochodu osobowego kwota zaliczona do kosztów zależy
     od limitu z art. 23 ust. 1 pkt 4, którego program nie zna dla lat sprzed programu. Gdy wartość mieści się w limicie
@@ -2516,11 +2516,11 @@ def _odmawia_wykazu_samochod_przed(
     więc odmawia tylko przy wartości powyżej niego. Symbol 745 bez kategorii nie jest samochodem osobowym."""
     if not kst_slownik.jest_samochod_osobowy(kst, kategoria):
         return False
+    # Klucz idzie za datą wprowadzenia (art. 30 ustawy z 2.12.2021), a wartość czytamy na dzień wykazu, najwcześniej
+    # od 1.01.2026, bo reguły limitów zaczynają obowiązywać wtedy.
     klucz = klucz_limitu_kategorii(kategoria or "c", data_przyjecia)
-    if not rejestr_regul.obowiazuje_klucz(klucz, data_przyjecia):
-        # Brak limitu na datę przyjęcia (np. kat. a–b przed 2026): program nie zgaduje kwoty, więc wykaz odmawia.
-        return True
-    return wartosc > rejestr_regul.wartosc(klucz, data_przyjecia)
+    dzien_odczytu = max(dzien, rejestr_regul.NOWE_LIMITY_SAMOCHODU_OD)
+    return wartosc > rejestr_regul.wartosc(klucz, dzien_odczytu)
 
 
 def wykaz_skladnikow_na_dzien(conn: sqlite3.Connection, dzien: date) -> tuple[WierszWykazu, ...]:
@@ -2567,7 +2567,9 @@ def wykaz_skladnikow_na_dzien(conn: sqlite3.Connection, dzien: date) -> tuple[Wi
             continue
         # Odpisy sprzed programu wchodzą do sumy i do kosztu, gdy ich miesiące są już do dnia wykazu; częściowe nie są znane.
         przed = Decimal(przed_programem) if przed_do is not None and przed_do <= dzien.strftime("%Y-%m") else Decimal("0")
-        if przed != 0 and _odmawia_wykazu_samochod_przed(kst, kategoria, date.fromisoformat(data_przyjecia), Decimal(wartosc)):
+        if przed != 0 and _odmawia_wykazu_samochod_przed(
+            kst, kategoria, date.fromisoformat(data_przyjecia), Decimal(wartosc), dzien
+        ):
             samochody_przed.append(nazwa)
         pozycje.append(
             (

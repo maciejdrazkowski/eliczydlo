@@ -1110,3 +1110,27 @@ def test_wykaz_dla_taniego_samochodu_741_nie_odmawia_gdy_koszt_mieści_sie_w_lim
     srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, data_nabycia=date(2025, 3, 1), wydatki_nabycia=Decimal("12000"))
     (wiersz,) = srodki_trwale.wykaz_skladnikow_na_dzien(conn, date(2026, 6, 30))
     assert wiersz.zaliczone_do_kosztow == Decimal("1800")
+
+
+def test_wykaz_bez_kategorii_samochodu_przyjety_w_2025_liczy_limit_lit_c_przed_2026(conn: sqlite3.Connection):
+    """Samochód osobowy bez kategorii, wprowadzony 10.03.2025. Klucz idzie za datą wprowadzenia: lit. c przed 2026 ma
+    150 000 zł (art. 30 ustawy z 2.12.2021), a wartość czytamy na dzień wykazu, 30.06.2026. Ręcznie: 120 000 zł
+    mieści się w 150 000 zł, więc wykaz nie odmawia (1 800 zł odpisów zaliczone do kosztów). 160 000 zł przekracza
+    150 000 zł, więc wykaz odmawia."""
+    tani = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Tani", "741", date(2025, 3, 10), Decimal("120000"), Decimal("0.20"),
+        odpisy_przed_programem=Decimal("1800"), odpisy_przed_programem_do="2025-12",
+    )
+    srodki_trwale.uzupelnij_dane_jpk_st(conn, tani, data_nabycia=date(2025, 3, 1), wydatki_nabycia=Decimal("120000"))
+    (wiersz,) = srodki_trwale.wykaz_skladnikow_na_dzien(conn, date(2026, 6, 30))
+    assert wiersz.zaliczone_do_kosztow == Decimal("1800")
+
+    drogi = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Drogi", "741", date(2025, 3, 10), Decimal("160000"), Decimal("0.20"),
+        odpisy_przed_programem=Decimal("1800"), odpisy_przed_programem_do="2025-12",
+    )
+    srodki_trwale.uzupelnij_dane_jpk_st(conn, drogi, data_nabycia=date(2025, 3, 1), wydatki_nabycia=Decimal("160000"))
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.wykaz_skladnikow_na_dzien(conn, date(2026, 6, 30))
+    assert blad.value.kod == "kpir.wykaz_samochod_przed_programem"
+    assert "Drogi" in str(blad.value)
