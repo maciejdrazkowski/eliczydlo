@@ -311,6 +311,8 @@ def test_zaliczka_sprzedazy_w_walucie_odmawia_przed_i_po_wystawieniu(conn):
     """Faktura zaliczkowa sprzedaży (seria ZAL) w euro: wpływ przed wystawieniem i po nim odmawia tak jak zaliczka zakupu.
     Zaliczka nie jest przychodem w dniu wpływu, a program jej nie rozlicza, więc żadna data różnicy nie wchodzi w grę."""
     faktura_id = _faktura_sprzedazy_zagraniczna(conn, numer="ZAL/2026/1")
+    conn.execute("UPDATE faktura_sprzedazy SET seria = 'ZAL' WHERE id = ?", (faktura_id,))
+    conn.commit()
     przed = _pozycja(conn, kwota="1000.00", data="2026-09-05", rachunek="PL1", opis="ZAL/2026/1")
     po = _pozycja(conn, kwota="1000.00", data="2026-09-10", rachunek="PL1", opis="ZAL/2026/1")
 
