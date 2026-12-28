@@ -4281,6 +4281,12 @@ def _pozycje_certyfikatu_mf(dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
 def _pozycje_automatu(
     conn: sqlite3.Connection, *, teraz: datetime
 ) -> tuple[PozycjaSkrzynki, ...]:
+    # Pierwsze pobranie, które właśnie trwa, nie jest milczeniem automatu: karta z poleceniem ręcznego pobrania by to psuła.
+    stan = uslugi_harmonogram.stan_automatu(
+        conn, teraz=teraz, nazwa_zadania_podmiotu="", zapytaj_system=lambda: None
+    )
+    if stan.trwa and stan.ostatni_udany_pull is None:
+        return ()
     ostrzezenie = uslugi_harmonogram.ostrzezenie_dla_pulpitu(conn, teraz=teraz)
     if ostrzezenie is None:
         return ()

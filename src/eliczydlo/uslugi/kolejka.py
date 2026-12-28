@@ -56,6 +56,7 @@ __all__ = [
 RODZAJE: frozenset[str] = frozenset(
     {
         "ksef_pull",
+        "ksef_zbiorcze",
         "ksef_dosylka",
         "ksef_ponow_wysylke",
         "ksef_zamknij_szkic",
@@ -135,6 +136,7 @@ RODZAJE_BEZ_DEKODERA: dict[str, str] = {
 #: testach (`client`, `http`, `klient`) kolejka nie przyjmuje.
 PARAMETRY: dict[str, dict[str, str]] = {
     "ksef_pull": {"srodowisko": "str", "od_daty": "data?"},
+    "ksef_zbiorcze": {"srodowisko": "str?"},
     "ksef_dosylka": {"srodowisko": "str?"},
     # Forma zapłaty idzie tylko dla ZAL w księgach spółki; zadanie bez niej nie dostaje klucza.
     "ksef_ponow_wysylke": {"faktura_id": "int", "forma_zaplaty": "str?"},

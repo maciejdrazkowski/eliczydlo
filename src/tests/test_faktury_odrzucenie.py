@@ -34,6 +34,7 @@ from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.ksef import wyslij as ksef_wyslij
 from eliczydlo.ksef.auth import SesjaKSeF, TokenSesyjny
 from eliczydlo.uslugi import faktury as uslugi_faktury
+from tests.atrapy_ksef import atrapa_wysylki
 from tests.conftest import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -148,7 +149,7 @@ def _podmien_wysylke(monkeypatch, wyniki: list) -> None:
     monkeypatch.setattr(
         faktury_wystaw.ksef_auth, "uwierzytelnij", lambda *a, **k: _sesja_ksef_prawdziwa()
     )
-    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", wyslij)
+    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", atrapa_wysylki(wyslij))
     monkeypatch.setattr(
         faktury_wystaw.bialalista,
         "sprawdz",
