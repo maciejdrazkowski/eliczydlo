@@ -274,6 +274,59 @@ def _istniejacy_identyfikator(conn: sqlite3.Connection, numery: tuple[str, ...])
     return None
 
 
+def _istniejacy_w_ksef(
+    http: httpx.Client,
+    base_url: str,
+    sesja: SesjaKSeF,
+    numery: tuple[str, ...],
+    conn: sqlite3.Connection,
+) -> str | None:
+    """Identyfikator, który KSeF już zna i który obejmuje dokładnie te faktury.
+
+    Taki zostaje po biegu, który wysłał POST i przerwał się przed zapisem: drugi POST dałby drugi identyfikator
+    dla tych samych faktur. Odczyty idą przez te same funkcje co `uzupelnij`, a błąd transportu wraca jako `KsefError`."""
+    try:
+        for kandydat in _identyfikatory_faktury(http, base_url, sesja, numery[0], conn):
+            pary = _czlonkowie(http, base_url, sesja, [kandydat], conn)
+            if {nr for identyfikator, nr in pary if identyfikator == kandydat} == set(numery):
+                return kandydat
+    except httpx.HTTPError as blad:
+        raise KsefError(f"Odczyt identyfikatorów zbiorczych w KSeF nieudany: {blad}", kod="ksef.zbiorcze") from None
+    return None
+
+
+def _wyslij_zestaw(
+    http: httpx.Client,
+    base_url: str,
+    sesja: SesjaKSeF,
+    numery: tuple[str, ...],
+    conn: sqlite3.Connection,
+) -> str:
+    """`POST /collective-identifiers` dla zestawu. Zwraca identyfikator przydzielony przez KSeF."""
+    r = ponawianie.wywolaj_z_ponowieniem(
+        lambda: http.post(
+            f"{base_url}/collective-identifiers",
+            json={"invoices": [{"ksefNumber": nr} for nr in numery]},
+            headers=dict(sesja.naglowek_autoryzacji),
+        ),
+        metoda="POST",
+        sciezka="/collective-identifiers",
+        wyjatek=_blad_zbiorczych,
+        conn=conn,
+    )
+    if r.status_code >= 400:
+        raise KsefError(
+            f"POST /collective-identifiers nieudane ({r.status_code}): {r.text}", kod="ksef.zbiorcze"
+        )
+    identyfikator = r.json().get("collectiveIdentifierNumber")
+    if not isinstance(identyfikator, str) or len(identyfikator) != 35:
+        raise KsefError(
+            "KSeF nie zwrócił identyfikatora zbiorczego o długości 35 znaków; nic nie zapisano.",
+            kod="ksef.zbiorcze",
+        )
+    return identyfikator
+
+
 def generuj(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -285,7 +338,8 @@ def generuj(
     """Generuje identyfikator zbiorczy KSeF dla faktur zakupu jednego sprzedawcy (`POST
     /collective-identifiers`) i zapisuje go wraz z członkami.
 
-    Wysyłka jest nieodwracalna, więc zestaw sprawdza się przed uwierzytelnieniem i wywołaniem.
+    Wysyłka jest nieodwracalna, więc zestaw sprawdza się przed uwierzytelnieniem i wywołaniem. Przed POST-em
+    pyta KSeF, czy nie ma już identyfikatora na ten zestaw (przerwany bieg), i wtedy go przejmuje.
     Odmowa API nie zostawia wiersza w bazie. Żądanie idzie przez `ponawianie` jak każde wywołanie
     KSeF, ale bez ponowień: POST tworzy identyfikator, więc 429 zwraca się jako wynik, a nie
     powtarza na ślepo."""
@@ -303,30 +357,12 @@ def generuj(
     klient = http or httpx.Client(timeout=_TIMEOUT_GENEROWANIA_S)
     try:
         sesja = auth.uwierzytelnij(cfg, srodowisko=srodowisko, client=klient, conn=conn)
-        r = ponawianie.wywolaj_z_ponowieniem(
-            lambda: klient.post(
-                f"{base_url}/collective-identifiers",
-                json={"invoices": [{"ksefNumber": nr} for nr in numery]},
-                headers=dict(sesja.naglowek_autoryzacji),
-            ),
-            metoda="POST",
-            sciezka="/collective-identifiers",
-            wyjatek=_blad_zbiorczych,
-            conn=conn,
-        )
+        identyfikator = _istniejacy_w_ksef(klient, base_url, sesja, numery, conn)
+        if identyfikator is None:
+            identyfikator = _wyslij_zestaw(klient, base_url, sesja, numery, conn)
     finally:
         if wlasny_klient:
             klient.close()
-    if r.status_code >= 400:
-        raise KsefError(
-            f"POST /collective-identifiers nieudane ({r.status_code}): {r.text}", kod="ksef.zbiorcze"
-        )
-    identyfikator = r.json().get("collectiveIdentifierNumber")
-    if not isinstance(identyfikator, str) or len(identyfikator) != 35:
-        raise KsefError(
-            "KSeF nie zwrócił identyfikatora zbiorczego o długości 35 znaków; nic nie zapisano.",
-            kod="ksef.zbiorcze",
-        )
 
     with transakcja(conn):
         conn.executemany(

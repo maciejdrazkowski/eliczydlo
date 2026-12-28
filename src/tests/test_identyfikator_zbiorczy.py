@@ -450,8 +450,9 @@ def test_generuje_identyfikator_dla_trzech_faktur_i_zapisuje_czlonkow(conn, bez_
     assert wynik.identyfikator == INNY_IDENTYFIKATOR
     assert wynik.nr_ksef == tuple(numery)
     assert [f["ksefNumber"] for f in zadane] == numery
-    # Jedno wywołanie API na cały zestaw; `payment` nie idzie, bo kwoty nie są wiążące dla tego kroku.
-    assert zapytania == ["POST /collective-identifiers"]
+    # Przed POST-em jeden odczyt, czy KSeF nie zna już identyfikatora; potem jedno POST na cały zestaw.
+    # `payment` nie idzie, bo kwoty nie są wiążące dla tego kroku.
+    assert zapytania == ["GET /collective-identifiers/ksef/KSEF-1", "POST /collective-identifiers"]
     assert all("payment" not in f for f in zadane)
     czlonkowie = conn.execute(
         "SELECT identyfikator, nr_ksef FROM ksef_identyfikator_zbiorczy ORDER BY nr_ksef"
