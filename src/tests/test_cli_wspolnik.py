@@ -195,7 +195,7 @@ def test_wspolnik_popraw_bez_do_odmawia_a_trwa_zapisuje_brak_wykreslenia(repo, m
     assert _zapytaj(repo, sql)[0]["obowiazuje_do"] == "2027-06-30"
 
     assert _uruchom(repo, "podatki", "wspolnik-popraw", "--id", str(numer), "--od", "2027-03-01", "--do", "") == 1
-    assert "BŁĄD" in capsys.readouterr().out
+    assert "BŁĄD: Podaj datę końca (RRRR-MM-DD) albo słowo trwa, gdy nie ma końca." in capsys.readouterr().out
     assert _zapytaj(repo, sql)[0]["obowiazuje_do"] == "2027-06-30"
 
     assert _uruchom(repo, "podatki", "wspolnik-popraw", "--id", str(numer), "--od", "2027-03-01", "--do", "trwa") == 0

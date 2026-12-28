@@ -14441,7 +14441,7 @@ def _okres_do_z_argumentu(napis: str) -> str | None:
         return None
     if not napis.strip():
         raise NieprawidloweDaneError(
-            "Podaj datę wykreślenia (RRRR-MM-DD) albo słowo trwa, gdy okres nie jest zakończony.",
+            "Podaj datę końca (RRRR-MM-DD) albo słowo trwa, gdy nie ma końca.",
             kod="podatki.okres_do",
         )
     return napis
@@ -23159,7 +23159,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "pit36-dane",
         help=(
             "dane zeznania PIT-36 za rok, których program nie zna: adres zamieszkania i małżonek "
-            "przy wspólnym rozliczeniu (`ustaw` zastępuje wpis za rok, `pokaz` wypisuje go)"
+            "przy wspólnym rozliczeniu (`ustaw` zmienia podane pola, pominięte zostają z zapisanego zeznania; `pokaz` wypisuje wpis)"
         ),
     )
     pit36_dane_parser.add_argument("akcja", choices=["ustaw", "pokaz"])

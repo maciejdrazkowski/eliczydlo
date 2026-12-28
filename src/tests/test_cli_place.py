@@ -286,6 +286,7 @@ def test_stopa_skoryguj_bez_do_odmawia_i_nie_kasuje_konca(repo, capsys):
         "--id", str(stopa_id), "--od", "2026-01-01", "--do", "",
         "--stopa", "1,80", "--podstawa", "informacja ZUS 2026",
     ) == 1
+    assert "ODMOWA: Podaj datę końca (RRRR-MM-DD) albo słowo trwa, gdy nie ma końca." in capsys.readouterr().out
     assert [tuple(w) for w in _zapytaj(repo, sql)] == [("1.67", "2026-06-30")]
 
     assert _uruchom(
