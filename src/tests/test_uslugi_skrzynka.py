@@ -38,6 +38,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import decyzje_organu
 from eliczydlo.uslugi import harmonogram as uslugi_harmonogram
+from eliczydlo.uslugi import nadplaty as uslugi_nadplaty
 from eliczydlo.uslugi import skrzynka
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 
@@ -382,6 +383,102 @@ def test_brak_pola_config_daje_pozycje_zablokowana(
     assert braki
     assert all(p.kategoria == "Zablokowane" for p in braki)
     assert all(p.zrodlo == "JPK" for p in braki)
+
+
+class _PrzerwanaWysylka:
+    """Transport, którego rozmowa SMTP przerywa się przed zapisem wyniku: list mógł dojść, a program o tym nie wie."""
+
+    def login(self, user: str, password: str) -> None:
+        return None
+
+    def send_message(self, msg: object) -> dict[str, object]:
+        raise KeyboardInterrupt
+
+    def quit(self) -> tuple[int, bytes]:
+        return (221, b"bye")
+
+
+def _cfg_poczty(cfg: Konfiguracja, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Konfiguracja:
+    kredy = tmp_path / "creds"
+    kredy.mkdir()
+    (kredy / f"{NIP_TESTOWY}.haslo_smtp").write_bytes(b"SEKRET-SMTP")
+    monkeypatch.setenv("CREDENTIALS_DIRECTORY", str(kredy))
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            **cfg.dane_surowe,
+            "sekrety": {"zrodlo": "systemd-credentials"},
+            "mail": {
+                "host": "smtp.test.example",
+                "port": 587,
+                "nadawca": "firma@test.example",
+                "uzytkownik": "firma@test.example",
+                "bezpieczenstwo": "starttls",
+            },
+        },
+    )
+
+
+def _faktura_do_wysylki(conn: sqlite3.Connection, tmp_path: Path) -> int:
+    (tmp_path / "faktura.xml").write_bytes(b"<FA3>oryginal wyslany do KSeF</FA3>")
+    (tmp_path / "faktura.pdf").write_bytes(b"%PDF-1.4 wizualizacja")
+    return int(
+        conn.execute(
+            """
+            INSERT INTO faktura_sprzedazy
+                (numer, rok, nr_w_roku, data_wystawienia, nabywca_nip, nabywca_nazwa,
+                 nabywca_adres, netto, vat, brutto, status, nr_ksef, sciezka_xml, sciezka_pdf)
+            VALUES ('FV/2026/2', 2026, 2, '2026-12-07', '2222222222', 'Nabywca Sp. z o.o.',
+                    'ul. Testowa 1', '1000.00', '230.00', '1230.00', 'przyjeta',
+                    '62850123-20261207-01234567890123456', ?, ?)
+            """,
+            (str(tmp_path / "faktura.xml"), str(tmp_path / "faktura.pdf")),
+        ).lastrowid
+    )
+
+
+def _karty_poczty(wynik: skrzynka.Skrzynka) -> list:
+    return [p for p in wynik.pozycje if p.identyfikator.startswith("kontrola:poczta-bez-wyniku:")]
+
+
+def test_wysylka_bez_wyniku_daje_karte_do_potwierdzenia_i_znika_po_udanej(
+    cfg: Konfiguracja, conn: sqlite3.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Faktura i list przerwane w rozmowie SMTP zostają z samym `.proba` w dzienniku: skrzynka pokazuje dwie karty,
+    każdą z odbiorcą i zdaniem o potwierdzeniu. Udana ponowna wysyłka faktury zapisuje wynik, więc jej karta znika,
+    a karta listu zostaje."""
+    from eliczydlo.uslugi import mail as uslugi_mail
+    from tests.test_mail import AtrapaSMTP
+
+    mail_cfg = _cfg_poczty(cfg, tmp_path, monkeypatch)
+    faktura_id = _faktura_do_wysylki(conn, tmp_path)
+    kontekst = kontekst_testowy("wysylka poczty")
+    with pytest.raises(KeyboardInterrupt):
+        uslugi_mail.wyslij_fakture(
+            mail_cfg, conn, faktura_id=faktura_id, odbiorcy=["odbiorca@test.example"],
+            kontekst=kontekst, klient=_PrzerwanaWysylka(),
+        )
+    with pytest.raises(KeyboardInterrupt):
+        uslugi_mail.wyslij_wiadomosc(
+            mail_cfg, conn, temat="Zestawienie", tresc="W załączeniu.", zalacznik_nazwa="zestawienie.pdf",
+            zalacznik_bajty=b"%PDF-1.4", zalacznik_typ=("application", "pdf"),
+            odbiorcy=["ksiegowa@test.example"], kontekst=kontekst,
+            rodzaj_wpisu="podsumowanie_email_wyslane", klient=_PrzerwanaWysylka(),
+        )
+
+    karty = _karty_poczty(skrzynka.skrzynka_pracy(mail_cfg, conn, dzisiaj=DZISIAJ, okres=OKRES))
+    assert len(karty) == 2
+    assert any("odbiorca@test.example" in p.zdanie for p in karty)
+    assert any("ksiegowa@test.example" in p.zdanie for p in karty)
+
+    uslugi_mail.wyslij_fakture(
+        mail_cfg, conn, faktura_id=faktura_id, odbiorcy=["odbiorca@test.example"],
+        kontekst=kontekst, klient=AtrapaSMTP(),
+    )
+
+    karty = _karty_poczty(skrzynka.skrzynka_pracy(mail_cfg, conn, dzisiaj=DZISIAJ, okres=OKRES))
+    assert len(karty) == 1
+    assert "ksiegowa@test.example" in karty[0].zdanie
 
 
 def _cfg_od(cfg: Konfiguracja, tmp_path: Path, poczatek: date) -> Konfiguracja:
@@ -1217,6 +1314,57 @@ def test_nadplata_z_korekty_jest_w_skrzynce_z_kwota_i_terminem(
     assert pozycja.termin == date(2027, 4, 12)
 
 
+def _scena_nadplaty_2026_12(conn: sqlite3.Connection) -> None:
+    """Ta sama scena co w teście karty nadpłaty: VAT 2000,00 zł za 2026-12, korekta z P_51 800,00 zł."""
+    for dzien, kwota in (("2027-01-25", None), ("2027-02-10", "800")):
+        conn.execute(
+            "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo, kwota) "
+            "VALUES ('inny', 'JPK_V7M', '2026-12', ?, 'przyjete', 'recznie', ?)",
+            (dzien, kwota),
+        )
+    conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES ('2026-12', 'v7m.xml', '0', '0', '0', '800', '0', '0')"
+    )
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_VAT,
+        data_wplaty=date(2027, 1, 20),
+        okres="2026-12",
+        kwota=Decimal("2000"),
+        uwagi=None,
+        dokument_id=None,
+        dekret_id=None,
+        kpir_wpis_id=None,
+    )
+
+
+def _karty_nadplat(cfg: Konfiguracja, conn: sqlite3.Connection) -> list[skrzynka.PozycjaSkrzynki]:
+    wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 3, 1))
+    return [p for p in wynik.pozycje if p.identyfikator.startswith("nadplata:")]
+
+
+def test_zwrot_nadplaty_zmniejsza_karte_i_pelny_zwrot_ja_zdejmuje(cfg: Konfiguracja, conn: sqlite3.Connection):
+    """Nadpłata 2000,00 − 800,00 = 1200,00 zł. Zwrot 500,00 zł zostawia na karcie 700,00 zł (1200 − 500).
+    Drugi zwrot 700,00 zł zjada resztę (700 − 700 = 0), więc karty nie ma.
+    Przed poprawką `odnotuj_zwrot` nie istnieje (AttributeError), a karta zostaje na 1200,00 zł."""
+    _scena_nadplaty_2026_12(conn)
+
+    uslugi_nadplaty.odnotuj_zwrot(
+        conn, kontekst_testowy(), rodzaj="JPK_V7M", okres="2026-12", data=date(2027, 3, 2),
+        kwota=Decimal("500"), sposob="zwrot",
+    )
+    (karta,) = _karty_nadplat(cfg, conn)
+    assert karta.tytul == "Zwrot nadpłaty VAT za 2026-12: 700,00 zł"
+
+    uslugi_nadplaty.odnotuj_zwrot(
+        conn, kontekst_testowy(), rodzaj="JPK_V7M", okres="2026-12", data=date(2027, 3, 4),
+        kwota=Decimal("700"), sposob="zwrot",
+    )
+    assert _karty_nadplat(cfg, conn) == []
+
+
 def test_wplata_pit_nie_wstawia_miesiaca_sprzed_rozpoczecia_dzialalnosci(
     cfg: Konfiguracja, conn: sqlite3.Connection, tmp_path: Path
 ):
@@ -1556,7 +1704,8 @@ def test_zaksiegowana_jedyna_niezaksiegowana_faktura_znika_ze_skrzynki(cfg, conn
     assert any(p.identyfikator.startswith(prefiks) for p in przed.pozycje)
 
     uslugi_kpir.zaksieguj_zakup_i_eksportuj(
-        cfg, conn, faktura, kontekst=kontekst_testowy(), miesiac="2026-08", odliczenie="pelne"
+        cfg, conn, faktura, kontekst=kontekst_testowy(), miesiac="2026-08", kolumna_kosztu="15",
+        odliczenie="pelne"
     )
 
     po = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj)

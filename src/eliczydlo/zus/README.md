@@ -82,7 +82,7 @@ producent, symbol, wersja, katalog_xsd)` zwraca bajty KEDU z ZWUA:
   13.01.2019 r.), więc blok IV p2 dostaje dzień późniejszy;
 - `kod_przyczyny`: kod z `KODY_PRZYCZYN_WYREJESTROWANIA` (blok IV p3, wykaz z załącznika nr 24 do
   DU/2026/518, pkt VII): 100 ustanie tytułu, 500 zgon, 600 inna, 700 zawieszenie działalności,
-  750 zawieszenie statusu marynarza, 800 przejście zakładu pracy. Program nie wybiera przyczyny;
+  750 zawieszenie statusu marynarza, 800 przejście zakładu pracy lub jego części na innego pracodawcę. Program nie wybiera przyczyny;
 - kod tytułu z grupy 01 (pracownik) odmawia kodem `zus.zgloszenie_brak_bloku_v`: blok V (rozwiązanie
   stosunku pracy) nie jest wypełniany.
 

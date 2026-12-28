@@ -19,7 +19,9 @@ terminów Skrzynki i Pulpitu), zaległości z `uslugi.zaleglosci
   osobno dla każdego rachunku własnego, w kolejności daty księgowania
   (a gdy bank jej nie poda — daty waluty), przy remisie po numerze
   wiersza. Źródłem liczby jest wyłącznie wyciąg; kartoteka
-  `rachunek_bankowy` saldo nie przechowuje.
+  `rachunek_bankowy` saldo nie przechowuje. Gdy późniejsza operacja rachunku
+  nie niesie `saldo_po`, stan po niej nie widać: saldo jest wtedy nieznane z
+  powodem, a nie starym saldem sprzed tej operacji.
 - Zaległości z `uslugi.zaleglosci` są już po terminie, więc płatne
   natychmiast: ich brakujące kwoty wliczają się do wydatków okna 30
   dni, z jednym wyjątkiem. Zaległa składka zdrowotna stoi POZA sumami
@@ -60,6 +62,11 @@ Gdy takiego miesiąca w księdze nie ma, albo silnik kwot odmówił w
 miesiącu źródłowym, pozycja zostaje bez kwoty z powodem. Program nie
 cofa się wtedy do starszego miesiąca: to byłoby zgadywanie. Kwoty z
 zamkniętych miesięcy są kwotami księgi, nie szacunkiem.
+
+Miesiąc, który już minął, a nadal jest otwarty (przed bieżącym), zachowuje
+kwotę wyliczoną z dokumentów, gdy jest ona większa od szacunku albo gdy
+szacunku nie da się ustalić. Pozostałe pozycje takiego miesiąca dostają
+większą z obu kwot. Prognoza wtedy wpisuje „miesiąc YYYY-MM niezamknięty”.
 """
 
 from __future__ import annotations
@@ -427,11 +434,10 @@ def _salda(conn: sqlite3.Connection) -> tuple[tuple[SaldoRachunku, ...], Decimal
         SELECT w.id, w.rachunek_wlasny, w.saldo_po, w.kwota,
                COALESCE(w.data_ksiegowania, w.data_waluty) AS data_sort
           FROM wyciag_pozycja AS w
-         WHERE w.saldo_po IS NOT NULL
-         ORDER BY w.rachunek_wlasny, data_sort, w.id
+         ORDER BY data_sort, w.id
         """
     ).fetchall()
-    if not wiersze:
+    if not any(w["saldo_po"] is not None for w in wiersze):
         pozycje = conn.execute("SELECT COUNT(*) AS n FROM wyciag_pozycja").fetchone()
         if pozycje is not None and int(pozycje["n"]) > 0:
             return (
@@ -446,32 +452,45 @@ def _salda(conn: sqlite3.Connection) -> tuple[tuple[SaldoRachunku, ...], Decimal
     grupy: dict[str, list[sqlite3.Row]] = {}
     for wiersz in wiersze:
         grupy.setdefault(_klucz_rachunku(str(wiersz["rachunek_wlasny"])), []).append(wiersz)
+    # Najnowsza operacja rachunku liczy się ze wszystkich jego wierszy, a saldo tylko z wierszy, które je niosą.
     najnowsze = {
-        str(g[-1]["rachunek_wlasny"]): (g[-1], _ostatnia_operacja(g)) for g in grupy.values()
+        str(g[-1]["rachunek_wlasny"]): (g[-1], [p for p in g if p["saldo_po"] is not None])
+        for g in grupy.values()
     }
     waluty = _waluty_rachunkow_wlasnych(conn)
 
     salda: list[SaldoRachunku] = []
     znane: list[Decimal] = []
     nieustalone: list[str] = []
-    for rachunek, (ostatni, wiersz) in najnowsze.items():
+    for rachunek, (ostatni, ze_saldem) in najnowsze.items():
         waluta = waluty.get(_klucz_rachunku(rachunek))
         na_dzien = date.fromisoformat(str(ostatni["data_sort"]))
-        if waluta is not None and waluta != "PLN":
-            salda.append(
-                SaldoRachunku(
-                    rachunek=rachunek,
-                    saldo=None,
-                    saldo_tekst="" if wiersz is None else _kwota_w_walucie(_dec(wiersz["saldo_po"]), waluta),
-                    na_dzien=na_dzien,
-                    powod=(
-                        f"rachunek w walucie {waluta} — saldo nie wchodzi do "
-                        "sumy w zł, program nie przelicza go kursem"
-                    ),
+        wiersz = _ostatnia_operacja(ze_saldem)
+        # Saldo nie jest aktualne, gdy rachunek ma operacje bez salda po ostatniej operacji z saldem.
+        if wiersz is None or na_dzien > date.fromisoformat(str(wiersz["data_sort"])):
+            if wiersz is None and not ze_saldem:
+                powod = f"brak salda po operacjach rachunku, ostatnia operacja z {na_dzien.isoformat()}"
+            elif wiersz is None:
+                powod = (
+                    "ostatnia operacja ostatniego dnia nie daje się ustalić: z pliku i z salda zamknięcia dnia "
+                    "poprzedniego nie widać, która była ostatnia"
                 )
-            )
-            continue
-        if wiersz is None:
+            else:
+                powod = (
+                    f"ostatnia operacja z {na_dzien.isoformat()} nie ma salda, a najnowsze saldo jest z "
+                    f"{wiersz['data_sort']}: stanu po tej operacji nie widać"
+                )
+            if waluta is not None and waluta != "PLN":
+                salda.append(
+                    SaldoRachunku(
+                        rachunek=rachunek,
+                        saldo=None,
+                        saldo_tekst="",
+                        na_dzien=na_dzien,
+                        powod=f"{powod}; rachunek w walucie {waluta} — nie wchodzi do sumy w zł",
+                    )
+                )
+                continue
             nieustalone.append(rachunek)
             salda.append(
                 SaldoRachunku(
@@ -479,9 +498,22 @@ def _salda(conn: sqlite3.Connection) -> tuple[tuple[SaldoRachunku, ...], Decimal
                     saldo=None,
                     saldo_tekst="",
                     na_dzien=na_dzien,
-                    powod="ostatnia operacja ostatniego dnia nie daje się ustalić: z pliku i z salda zamknięcia dnia "
-                    "poprzedniego nie widać, która była ostatnia",
+                    powod=powod,
                     waluta_nieustalona=waluta is None,
+                )
+            )
+            continue
+        if waluta is not None and waluta != "PLN":
+            salda.append(
+                SaldoRachunku(
+                    rachunek=rachunek,
+                    saldo=None,
+                    saldo_tekst=_kwota_w_walucie(_dec(wiersz["saldo_po"]), waluta),
+                    na_dzien=na_dzien,
+                    powod=(
+                        f"rachunek w walucie {waluta} — saldo nie wchodzi do "
+                        "sumy w zł, program nie przelicza go kursem"
+                    ),
                 )
             )
             continue
@@ -738,7 +770,10 @@ def _wplaty_prognozy(
     z ostatniego ZAMKNIĘTEGO miesiąca (`_zrodlo_szacunku`), a brak takiego
     miesiąca albo odmowa silnika w źródle zdejmuje pozycję do „bez kwoty”
     z powodem. Podstawienie kwoty innego miesiąca przy odmowie silnika byłoby
-    zgadywaniem, którego szacunek nie pokrywa."""
+    zgadywaniem, którego szacunek nie pokrywa. Miesiąc, który już minął, a nadal
+    jest otwarty, zachowuje wyliczoną kwotę, gdy jest dodatnia i większa od szacunku
+    albo gdy szacunku nie ma. Wyliczone 0,00 zł bez szacunku nie jest kwotą i idzie
+    do „bez kwoty” z powodem."""
     zamkniete: dict[str, bool] = {}
 
     def zamkniety(okres: str) -> bool:
@@ -770,7 +805,14 @@ def _wplaty_prognozy(
         # miesiąc otwarty nie podmienia ich kwotą z zamkniętego miesiąca.
         wplaty.extend(p for p in wplaty_miesiaca if p.z_listy_plac)
         wplaty_miesiaca = tuple(p for p in wplaty_miesiaca if not p.z_listy_plac)
+        # Miesiąc, który już minął, a nadal jest otwarty: wyliczona kwota z dokumentów idzie przed szacunkiem,
+        # gdy jest od niego większa; bez szacunku zostaje sama wyliczona, jeśli jest dodatnia. Zero nie jest kwotą:
+        # bez szacunku idzie na listę „bez kwoty” z powodem. Powód mówi, że miesiąc nie jest zamknięty.
+        miniony = okres < _miesiac_daty(na_dzien)
+        if miniony and wplaty_miesiaca:
+            powody.append(f"Wpłaty za {okres}: miesiąc {okres} niezamknięty")
         for pozycja in wplaty_miesiaca:
+            wyliczona = pozycja.kwota if miniony else None
             # Zaliczka kwartalna i VAT kwartalny szacuje się z ostatniego zamkniętego końca kwartału, nie z
             # miesiąca środkowego (tam kwoty nie ma). Pozostałe pozycje z ostatniego zamkniętego miesiąca.
             if pozycja.kwartalna:
@@ -782,6 +824,9 @@ def _wplaty_prognozy(
             if zrodlo is None:
                 # Brak zamkniętego miesiąca w księdze: nie ma z czego oszacować
                 # kwoty, a stała z miesiąca otwartego byłaby zgadywaniem.
+                if wyliczona is not None and wyliczona > 0:
+                    wplaty.append(pozycja)
+                    continue
                 bez_kwoty.append(
                     PozycjaBezKwoty(
                         rodzaj="wpłata",
@@ -801,6 +846,9 @@ def _wplaty_prognozy(
             if powod_zrodla:
                 # Odmowa silnika w miesiącu źródłowym: pozycja zostaje bez kwoty
                 # z tym powodem, bez cofania się do starszego miesiąca.
+                if wyliczona is not None and wyliczona > 0:
+                    wplaty.append(pozycja)
+                    continue
                 bez_kwoty.append(
                     PozycjaBezKwoty(
                         rodzaj="wpłata",
@@ -816,6 +864,9 @@ def _wplaty_prognozy(
                 (w for w in wplaty_zrodla if w.nazwa == pozycja.nazwa.split(" — ")[0]), None
             )
             if wzor is None or wzor.kwota is None:
+                if wyliczona is not None and wyliczona > 0:
+                    wplaty.append(pozycja)
+                    continue
                 bez_kwoty.append(
                     PozycjaBezKwoty(
                         rodzaj="wpłata",
@@ -826,6 +877,9 @@ def _wplaty_prognozy(
                         termin=pozycja.termin,
                     )
                 )
+                continue
+            if wyliczona is not None and wyliczona > wzor.kwota:
+                wplaty.append(pozycja)
                 continue
             zaplacono = pozycja.zaplacono or Decimal("0")
             pozostalo = max(wzor.kwota - zaplacono, Decimal("0"))
@@ -999,29 +1053,39 @@ def _zakupy_prognozy(
         naleznosc = brutto_po_id[pierwotna_id] + sum((brutto_po_id[k] for k in korekty), Decimal("0"))
         # Saldo liczy się z należności po korekcie, więc zapłata równa należności zeruje całą grupę. Bez zapłat
         # saldo to sama należność, także ujemna, gdy korekta jest większa od faktury.
-        saldo, _uwaga = bank_rozrachunki.saldo_zakupu_do_zaplaty(conn, pierwotna_id, naleznosc, waluty[pierwotna_id])
-        if saldo is None:
-            # Zapłaty w walucie obcej nie odejmują się w prognozie: faktura i korekty zostają osobno.
+        saldo = bank_rozrachunki.saldo_zakupu_do_zaplaty(conn, pierwotna_id, naleznosc, waluty[pierwotna_id])
+        kwota = saldo.saldo
+        if kwota is None:
+            # Saldo nieznane („nie wiadomo, ile zostało”): zapłaty w walucie obcej nie odejmują się w prognozie,
+            # więc faktura i korekty zostają osobno, a wiersz pokazuje brutto z uwagą.
             continue
-        if saldo == 0:
-            pominiete.update({pierwotna_id, *korekty})
-        elif saldo > 0 and brutto_po_id[pierwotna_id] > 0:
-            wlaczone[pierwotna_id] = saldo
+        if kwota == 0:
+            pominiete.add(pierwotna_id)
+            # Zero z rozliczenia w księgach faktury walutowej zostawia korekty osobnymi pozycjami, jak przy sprzedaży.
+            if not saldo.zamkniete_w_ksiegach:
+                pominiete.update(korekty)
+        elif kwota > 0 and brutto_po_id[pierwotna_id] > 0:
+            wlaczone[pierwotna_id] = kwota
             pominiete.update(korekty)
-        elif saldo < 0 and bank_rozrachunki.ma_zaplate_zakupu(conn, pierwotna_id):
+        elif kwota < 0 and bank_rozrachunki.ma_zaplate_zakupu(conn, pierwotna_id):
             # Nadpłata: zapłaty przekraczają należność po korekcie. Jedna pozycja z ujemną różnicą; sama faktura
             # bez odjęcia zapłat pokazałaby kwotę do zapłaty, której nie ma.
-            wlaczone[pierwotna_id] = saldo
+            wlaczone[pierwotna_id] = kwota
             pominiete.update(korekty)
     wynik: list[ZakupNieoplaccony] = []
     for w in wiersze:
         if int(w["id"]) in pominiete:
             continue
         brutto = wlaczone.get(int(w["id"]))
+        niepewne = False
         if brutto is None:
             brutto = bank_rozrachunki.reszta_zakupu_do_zaplaty(
                 conn, int(w["id"]), brutto_po_id[int(w["id"])], str(w["waluta"])
             )
+            if brutto is not None and str(w["waluta"]).strip().upper() != "PLN":
+                niepewne = bank_rozrachunki.saldo_zakupu_do_zaplaty(
+                    conn, int(w["id"]), brutto_po_id[int(w["id"])], str(w["waluta"])
+                ).uwaga is not None
         if brutto is None:
             continue
         termin, powod = _termin_zakupu(conn, int(w["id"]))
@@ -1030,7 +1094,8 @@ def _zakupy_prognozy(
                 numer=str(w["numer_faktury"]),
                 sprzedawca=str(w["sprzedawca_nazwa"] or ""),
                 brutto=brutto,
-                brutto_tekst=_kwota_w_walucie(brutto, str(w["waluta"])),
+                brutto_tekst=_kwota_w_walucie(brutto, str(w["waluta"]))
+                + (", zapłata nieprzeliczona na walutę faktury" if niepewne else ""),
                 waluta=str(w["waluta"]),
                 termin=termin,
                 okno=_okno_terminu(termin, na_dzien),

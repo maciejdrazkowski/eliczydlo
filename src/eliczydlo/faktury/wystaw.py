@@ -58,7 +58,7 @@ from eliczydlo.core import dziennik, sekrety
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.plik_wyniku import ZapisPoWysylce, zapisz_wpis_z_plikiem
 from eliczydlo.core.stop_9a import sprawdz as stop_9a_sprawdz
-from eliczydlo.core.transakcja import transakcja
+from eliczydlo.core.transakcja import aktywna as transakcja_aktywna, transakcja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.faktury import numeracja
@@ -68,7 +68,15 @@ from eliczydlo.oss import sprzedaz as oss_sprzedaz
 from eliczydlo.kontrahenci import bialalista
 from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import wyslij as ksef_wyslij
-from eliczydlo.bledy import FakturaOdrzuconaError, FakturyError, KsefError, PodatkiError, SekretyError, nazwa_bledu
+from eliczydlo.bledy import (
+    POLECENIE_ZASTEPCZEJ,
+    FakturaOdrzuconaError,
+    FakturyError,
+    KsefError,
+    PodatkiError,
+    SekretyError,
+    nazwa_bledu,
+)
 from eliczydlo.ksef.proba import (
     ma_probe,
     odmow_gdy_inna_tresc,
@@ -165,12 +173,6 @@ class WynikWystawienia:
 
 
 #: Polecenie, którym wystawia się nową fakturę danej serii w miejsce odrzuconej.
-POLECENIE_ZASTEPCZEJ: dict[str, str] = {
-    "FV": "faktury wystaw ... --zastepuje {numer}",
-    "ZAL": "faktury zaliczka ... --zastepuje {numer}",
-    "ROZ": "faktury rozliczenie ... --zastepuje {numer}",
-    "FK": "faktury koryguj ... (ponowna korekta tej samej faktury)",
-}
 
 #: Polecenie nowej faktury bez zastępowania (szkic, który nikogo nie zastępował, nie był w obiegu).
 POLECENIE_NOWEJ: dict[str, str] = {
@@ -455,6 +457,40 @@ def _rachunek_wlasny_domyslny(conn: sqlite3.Connection) -> tuple[str, str | None
             "albo tym samym ekranem. Domyślny rachunek jest dokładnie jeden, własny i aktywny.",
             kod="faktury.brak_domyslnego_rachunku")
     return wiersz[0], wiersz[1], wiersz[2]
+
+
+def ostrzezenie_waluty_rachunku(conn: sqlite3.Connection, waluta: str) -> str | None:
+    """Ostrzeżenie przed wysyłką, gdy domyślny rachunek firmy ma inną walutę niż faktura. Wydruk pokaże rachunek
+    w jego walucie, więc właściciel musi to wiedzieć przed wysłaniem. Rachunek bez zapisanej waluty (NULL to waluta
+    nieznana, nie PLN) przy fakturze obcej też dostaje ostrzeżenie. Brak domyślnego rachunku nie jest tu błędem:
+    odmowę wystawienia robi `_rachunek_wlasny_domyslny`. Czysty odczyt."""
+    wiersz = conn.execute(
+        "SELECT waluta FROM rachunek_bankowy WHERE wlasciciel_typ = 'wlasny' AND aktywny = 1 AND domyslny = 1"
+    ).fetchone()
+    if wiersz is None:
+        return None
+    waluta_rachunku = wiersz[0]
+    if waluta_rachunku is None:
+        if waluta == "PLN":
+            return None
+        return (
+            f"Program nie zna waluty domyślnego rachunku firmy, a faktura jest w walucie {waluta}. "
+            "Nie wiadomo, w jakiej walucie wydrukowany będzie rachunek do zapłaty."
+        )
+    if waluta_rachunku == waluta:
+        return None
+    if waluta_rachunku != "PLN":
+        # Wystawienie odmawia takiego rachunku przed numerem (`faktury.rachunek_w_innej_walucie`), więc ostrzeżenie
+        # nie może zapowiadać wydruku, którego nie będzie.
+        return (
+            f"Domyślny rachunek firmy jest w walucie {waluta_rachunku}, a faktura w walucie {waluta}. "
+            "Wystawienie odmówi, dopóki rachunek domyślny nie będzie w walucie faktury albo w PLN. "
+            "CO ZROBIĆ: ustaw inny rachunek domyślny poleceniem `bank rachunek ustaw-domyslny --id N`."
+        )
+    return (
+        f"Domyślny rachunek firmy jest w walucie {waluta_rachunku}, a faktura w walucie {waluta}. "
+        f"Na wydruku pojawi się rachunek w walucie {waluta_rachunku}."
+    )
 
 
 def _odmow_przy_ukladzie_plaskim_certyfikatu(cfg: Konfiguracja, srodowisko: str) -> None:
@@ -907,6 +943,14 @@ def _wyslij_szkic(
     Kolejność jest wiążąca. Logowanie stoi przed zapisem zamiaru: gdy KSeF nie działa albo certyfikat jest zły,
     nic nie wyszło, więc faktura nie czeka na rozstrzygnięcie. Zamiar zatwierdza się przed żądaniem HTTP, bo
     wysyłki nie da się cofnąć. `ponowienie` dopisuje do dziennika ślad, że poszła zapisana treść bez formularza."""
+    # Zamiar wysyłki trwa tylko wtedy, gdy zatwierdza go zewnętrzna transakcja, a nie savepoint. Wewnątrz cudzej
+    # transakcji zabity proces cofnąłby ślad wysłania, więc odmowa idzie przed pierwszym żądaniem HTTP.
+    if transakcja_aktywna(conn):
+        raise KsefError(
+            f"Faktury {szkic.numer} nie wysłano do KSeF: wysyłka działa poza blokiem transakcji, bo jej ślad musi "
+            "zostać zatwierdzony razem z wysyłką. CO ZROBIĆ: wywołaj wystawienie poza `transakcja(conn)`.",
+            kod="ksef.wysylka_w_transakcji",
+        )
     # Logowanie stoi przed zapisem zamiaru, tak jak w dosyłce: gdy KSeF nie działa albo certyfikat jest zły,
     # nic nie wyszło, więc faktura nie czeka na rozstrzygnięcie.
     try:

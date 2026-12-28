@@ -1383,6 +1383,118 @@ def test_lista_pokazuje_pdf_do_dokonczenia_i_znika_po_domknieciu(conn, cfg, monk
     assert brak_na_liscie() == ""
 
 
+def _usun_pdf_bez_sladu(conn, faktura_id: int) -> Path:
+    """Proces zabity po zatwierdzeniu: PDF z bazy nie ma na dysku, a dziennik nie ma wpisu `.nie_dokonczono`."""
+    sciezka = Path(conn.execute("SELECT sciezka_pdf FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0])
+    sciezka.unlink()
+    return sciezka
+
+
+def _braki_ksiegowania(cfg, conn, faktura_id: int) -> str:
+    return next(
+        w.braki_ksiegowania
+        for w in uslugi_faktury.wiersze_roku_z_brakami(cfg, conn, 2026)
+        if w.id == faktura_id
+    )
+
+
+def test_usuniety_pdf_po_zatwierdzeniu_domyka_sie_bez_drugiego_wpisu(conn, cfg, kontekst):
+    """Zapis w KSeF i w księgach pełny, PDF zniknął z dysku bez śladu w dzienniku. Lista pokazuje brak PDF-u, a
+    `dokoncz-ksiegowanie` odtwarza PDF bez drugiego wpisu KPiR i rejestru VAT."""
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        wynik = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            _zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            http=client,
+            kontekst=kontekst,
+        )
+    faktura_id = wynik.wystawienie.faktura_id
+    pdf = _usun_pdf_bez_sladu(conn, faktura_id)
+    kpir_przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'")
+    rejestr_przed = _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_sprzedaz")
+    assert _braki_ksiegowania(cfg, conn, faktura_id) == uslugi_faktury.BRAK_PDF_LUB_EKSPORT
+
+    domkniecie = uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
+
+    assert pdf.is_file()
+    assert domkniecie.kpir_wpis_id is None and domkniecie.rejestr_vat_id is None
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == kpir_przed
+    assert _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_sprzedaz") == rejestr_przed
+
+
+def test_usuniety_pdf_korekty_domyka_sie_bez_drugiego_wpisu(conn, cfg, kontekst):
+    """Ten sam przypadek dla faktury korygującej: po domknięciu PDF korekty wraca, a KPiR i rejestr VAT zostają bez zmian."""
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        pierwotna = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            _zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            http=client,
+            kontekst=kontekst,
+        )
+        kor = uslugi_faktury.koryguj_i_zaksieguj(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            numer_korygowanej=pierwotna.dane.numer,
+            nowe_netto={1: Decimal("800.00")},
+            przyczyna="Zmniejszenie sprzedaży",
+            typ_korekty=2,
+            data_wystawienia=date(2026, 8, 25),
+            dzisiaj=date(2026, 8, 25),
+            srodowisko="test",
+            http=client,
+        )
+    faktura_id = kor.wystawienie.faktura_id
+    pdf = _usun_pdf_bez_sladu(conn, faktura_id)
+    kpir_przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'")
+    rejestr_przed = _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_sprzedaz")
+
+    uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
+
+    assert pdf.is_file()
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == kpir_przed
+    assert _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_sprzedaz") == rejestr_przed
+
+
+def test_dokoncz_nie_ksieguje_drugi_raz_gdy_wpis_kpir_juz_powstal(conn, cfg, kontekst, monkeypatch):
+    """Lista braków liczy się przed transakcją. Gdy drugi proces zaksięgował fakturę między odczytem a zapisem,
+    dokończenie widzi wpis w transakcji i nie dopisuje drugiego przychodu."""
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        wynik = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            _zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            http=client,
+            kontekst=kontekst,
+        )
+    faktura_id = wynik.wystawienie.faktura_id
+    _usun_pdf_bez_sladu(conn, faktura_id)
+    znaleziona = uslugi_faktury.faktura_do_domkniecia_po_zatwierdzeniu(cfg, conn, faktura_id)
+    assert znaleziona is not None
+    stara_lista = replace(znaleziona, brak_kpir=True)
+    monkeypatch.setattr(uslugi_faktury, "faktura_do_domkniecia_po_zatwierdzeniu", lambda *_: stara_lista)
+    kpir_przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'")
+
+    domkniecie = uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
+
+    assert domkniecie.kpir_wpis_id is None
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == kpir_przed
+
+
 def test_wznow_planu_domyka_pdf_po_bledzie_zatwierdzenia(conn, cfg, monkeypatch, kontekst):
     """Plan zostaje `wystawiana`, gdy zapis po zatwierdzeniu nie jest pełny (błąd PDF-u). `faktury plan wznow`
     domyka wtedy PDF bez ponownej wysyłki i bez drugiego wpisu KPiR, a plan przechodzi do `wystawiona`."""

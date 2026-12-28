@@ -82,6 +82,7 @@ class OpisZapisu:
 ODCZYTY_LOKALNE: frozenset[str] = frozenset(
     {
         "dzien_dokumentacji_polityki",
+        "lista_zwrotow_nadplat",
         # Podgląd DRA czyta i liczy bez zapisu pliku (ta sama usługa co zapis, z `zapisz=False`).
         "podglad_dra_kedu",
         # Okno „Rozrachunki…” czyta obie listy jednym odczytem: zdalnie wołany jest adapter, nie funkcja ekranu.
@@ -199,8 +200,9 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "lista_okresow_wspolnika",
         "pobierz_dane_zaliczki",
         "pobierz_decyzje_propozycji_bankowe",
-        "pobierz_do_zaplaty",
         "pobierz_faktura_do_zaplaty",
+        # Pytanie o wysyłkę pokazuje sumy i ostrzeżenie o walucie rachunku; odczyt idzie z kopii laptopa.
+        "podsumuj_fakture_z_formularza",
         "pobierz_dokumenty_lezace",
         "pobierz_dokumenty_powiazane",
         "pobierz_dziennik",
@@ -311,6 +313,8 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
 
 ODCZYTY_SERWERA: frozenset[str] = frozenset(
     {
+        # Komunikat MPP i tytuł przelewu biorą P_18A i numer KSeF z XML zakupu, którego kopia laptopa nie niesie.
+        "pobierz_do_zaplaty",
         # Czyta P_16 z XML zakupów, których plików może nie być na laptopie, więc idzie przez serwer.
         "zdania_zakupow_bez_mk_vat",
         "stan_metody_jpk",
@@ -390,6 +394,8 @@ _KLIENT_HTTP = ("client",)
 #: Zapisy bez argumentów dokładanych na serwerze i bez argumentów plikowych
 #: (wszystkie parametry to napisy, liczby, daty, kwoty i dane formularza).
 _ZAPISY_PROSTE: tuple[str, ...] = (
+    "zapisz_zwrot_nadplaty",
+    "usun_zwrot_nadplaty",
     "zaksieguj_dekret",
     "zaksieguj_wykonanie_zaliczki",
     "stornuj_dekret",
@@ -619,6 +625,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zaksieguj_fakture_zakupu",
     "zaksieguj_liste_plac",
     "zaksieguj_odpis",
+    "zapisz_kurs_oryginalu_korekty",
     "stornuj_odpis",
     "ustaw_wynagrodzenie_natura",
     "ustaw_przekazanie_ppk_listy",
@@ -634,6 +641,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "ustaw_znaczniki_szablonu_cyklicznego",
     "odepnij_zastepowana_od_szkicu",
     "dodaj_wyposazenie",
+    "zlikwiduj_wyposazenie",
     "dodaj_umowe",
     "dodaj_umowe_z_bajtow",
     "zamknij_umowe",
@@ -810,6 +818,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_kurs_waluty_sme",
     "zapisz_zlozenie_informacji_sme",
     "zapisz_zwolnienie_sme",
+    "ponow_zalegle_pliki",
     "zaplac_skladki_platnika_z_bajtow",
     "zaplanuj_zmiane_profilu_podatkowego",
     "zarejestruj_zalacznik_roczny_z_bajtow",

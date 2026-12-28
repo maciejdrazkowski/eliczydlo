@@ -306,6 +306,19 @@ def zapisz(
     return id_wiersza
 
 
+def uzupelnij_sciezke_potwierdzenia(conn: sqlite3.Connection, *, id_wpisu: int, sciezka: str) -> None:
+    """Wpisuje ścieżkę potwierdzenia (UPO) do wiersza, który jej jeszcze nie ma. Istniejącej ścieżki nie rusza:
+    wiersz z UPO już wskazuje dokument, który mógł wyjść do urzędu."""
+    kursor = conn.execute(
+        "UPDATE zlozenie SET sciezka_potwierdzenia = ? WHERE id = ? AND sciezka_potwierdzenia IS NULL",
+        (sciezka, id_wpisu),
+    )
+    if kursor.rowcount != 1:
+        raise NieprawidloweDaneError(
+            f"Wpis złożenia {id_wpisu} ma już ścieżkę potwierdzenia albo go nie ma.", kod="zlozenia.zle_dane"
+        )
+
+
 def zmien_status(conn: sqlite3.Connection, *, id_wpisu: int, status: str) -> None:
     """Zmienia stan wpisu rejestru, np. `odrzucone`, gdy urząd odrzucił dokument.
 
@@ -509,8 +522,9 @@ def daty_zlozen_warunkiem(conn: sqlite3.Connection, warunek: str, okres: str) ->
 def sha256_ostatniego_zlozenia(conn: sqlite3.Connection, warunek: str, okres: str) -> str | None:
     """SHA-256 pliku z ostatniego nieodrzuconego złożenia spełniającego `warunek` za `okres`.
 
-    None, gdy złożenia nie ma, gdy ostatnie nie ma pliku, albo gdy złożenia z tą samą datą mają różne
-    pliki: program nie zgaduje, który plik poszedł do urzędu. `warunek` to wyłącznie stała SQL z tego modułu."""
+    None, gdy złożenia nie ma, gdy ostatnie nie ma pliku, albo gdy złożenia z tego samego dnia mają różne
+    pliki i nie da się ustalić, które było ostatnie: program nie zgaduje, który plik poszedł do urzędu.
+    `warunek` to wyłącznie stała SQL z tego modułu."""
     wiersze = conn.execute(
         f"SELECT zlozono, sha256_pliku FROM v_zlozenie WHERE ({warunek}) AND okres = ? "
         "AND status <> 'odrzucone' ORDER BY zlozono DESC",
@@ -518,7 +532,14 @@ def sha256_ostatniego_zlozenia(conn: sqlite3.Connection, warunek: str, okres: st
     ).fetchall()
     if not wiersze:
         return None
-    najnowsze = {sha for zlozono, sha in wiersze if zlozono == wiersze[0][0]}
+    # Ostatni dzień złożenia. Wpis z godziną jest dokładniejszy: gdy wszystkie wpisy dnia mają godzinę,
+    # liczy się najpóźniejsza, a gdy któryś ma samą datę, kolejność nie jest znana i bierze się cały dzień.
+    dzien = wiersze[0][0][:10]
+    z_dnia = [(zlozono, sha) for zlozono, sha in wiersze if zlozono[:10] == dzien]
+    if all(len(zlozono) > 10 for zlozono, _ in z_dnia):
+        najpozniej = max(zlozono for zlozono, _ in z_dnia)
+        z_dnia = [(zlozono, sha) for zlozono, sha in z_dnia if zlozono == najpozniej]
+    najnowsze = {sha for _, sha in z_dnia}
     if len(najnowsze) != 1:
         return None
     return najnowsze.pop()

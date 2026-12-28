@@ -94,6 +94,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia, styl
+from eliczydlo.gui.bez_polaczenia import BannerBezPolaczenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.model_kontrahenci import ModelKontrahenci
 from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
@@ -406,6 +407,8 @@ class EkranKontrahenci(QWidget):
         pasek_cofniecia.addStretch()
         self._werdykt_kosztu = QLabel()
         self._werdykt_kosztu.setWordWrap(True)
+        #: Numer faktury, której dotyczy werdykt kosztu: odpowiedź może przyjść po zmianie zaznaczenia.
+        self._numer_kosztu: str = ""
 
         # ---: Rachunki i biała lista VAT ---
         self._etykieta_liczniki = QLabel()
@@ -472,6 +475,10 @@ class EkranKontrahenci(QWidget):
         karta_lista.dodaj(self._stos_lista)
 
         karta_do_zaplaty = Karta("Do zapłaty — rachunki do sprawdzenia")
+        self._banner_do_zaplaty = BannerBezPolaczenia(
+            "Lista „Do zapłaty” wróci po przywróceniu połączenia i odświeżeniu.", parent=self
+        )
+        karta_do_zaplaty.dodaj(self._banner_do_zaplaty)
         karta_do_zaplaty.dodaj(self._etykieta_liczniki)
         karta_do_zaplaty.dodaj(self._tabela_do_zaplaty)
         karta_do_zaplaty.dodaj(self._etykieta_zbiorcze)
@@ -659,6 +666,7 @@ class EkranKontrahenci(QWidget):
                 self._stos_lista.setCurrentWidget(self._pusty_stan)
             self._kafelek_lista.ustaw(str(self._model.rowCount()))
         elif id_polecenia == _POL_DO_ZAPLATY:
+            self._banner_do_zaplaty.hide()
             self._ustaw_do_zaplaty(wynik)
         elif id_polecenia == _POL_WIERSZE_KONTRAHENTOW:
             self._ustaw_rachunki(wynik)  # type: ignore[arg-type]
@@ -746,6 +754,8 @@ class EkranKontrahenci(QWidget):
         # już opuścił) pokazywałby okno komunikatu opisujące podmiot,
         # który nie jest już na ekranie.
         if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_DO_ZAPLATY and self._banner_do_zaplaty.pokaz_gdy_brak_polaczenia(wyjatek):
             return
         if id_polecenia in (
             _POL_SPRAWDZ,
@@ -1039,6 +1049,7 @@ class EkranKontrahenci(QWidget):
 
     def _wyczysc_pola_faktury(self) -> None:
         """Pola zapisów dotyczą jednej faktury: po zapisie albo zmianie zaznaczenia nie mogą przejść na inną."""
+        self._werdykt_kosztu.setText("")
         self._pole_rachunek.clear()
         self._data_zaw_nr.wyczysc_wybor()
         self._pole_kwota_zaplaty.clear()
@@ -1235,6 +1246,7 @@ class EkranKontrahenci(QWidget):
 
     def _pokaz_komunikat_kosztu_faktury(self, faktura_zakupu_id: int, numer: str) -> None:
         """Komunikat kosztu dla faktury z podanym id, nie dla zaznaczenia: po odświeżeniu listy zaznaczenia już nie ma."""
+        self._numer_kosztu = numer
         self._kontekst.wyslij(
             self._watek,
             _POL_KOMUNIKAT_KOSZTU,
@@ -1244,7 +1256,7 @@ class EkranKontrahenci(QWidget):
         )
 
     def _pokaz_komunikat_kosztu(self, wynik: KomunikatKosztu) -> None:
-        self._werdykt_kosztu.setText(wynik.tekst)
+        self._werdykt_kosztu.setText(f"Koszt faktury {self._numer_kosztu}: {wynik.tekst}")
 
     def _pokaz_wynik_rachunku(self, wynik) -> None:
         """Komunikat idzie na ekran W CAŁOŚCI — niesie instrukcję ZAW-NR

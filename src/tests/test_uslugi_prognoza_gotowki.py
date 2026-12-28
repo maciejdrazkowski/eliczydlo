@@ -383,6 +383,81 @@ def test_kwoty_z_platnosci_miesiaca_szacunek_dla_miesiaca_otwartego(tmp_path, co
     assert dane.okno_90.prognoza == Decimal("-987.62")
 
 
+def _wplata_vat(okres: str, kwota: Decimal) -> uslugi_prognoza.WplataPrognozy:
+    return uslugi_prognoza.WplataPrognozy(
+        nazwa="VAT",
+        okres=okres,
+        termin=date(2026, 12, 20),
+        okno="30",
+        kwota=kwota,
+        zaplacono=None,
+        pozostalo=kwota,
+        szacunek=False,
+        status="do zapłaty",
+        odbiorca="",
+        rachunek="",
+        tytul_przelewu="",
+    )
+
+
+@pytest.mark.parametrize(
+    ("wyliczona", "szacunek", "oczekiwane"),
+    [
+        # Wyliczona większa od szacunku: idzie wyliczona, pozycja nie jest szacunkiem.
+        (Decimal("12000.00"), Decimal("2000.00"), (Decimal("12000.00"), False)),
+        # Szacunek większy od wyliczonej: idzie szacunek. Zlecenie „zawsze wyliczona” przeszłoby pierwszy przypadek,
+        # a ten by padł.
+        (Decimal("2000.00"), Decimal("12000.00"), (Decimal("12000.00"), True)),
+        # Remis: kwota jest ta sama, ale pozycja zostaje oznaczona jako szacunek, a nie pewna wpłata.
+        (Decimal("5000.00"), Decimal("5000.00"), (Decimal("5000.00"), True)),
+    ],
+    ids=["wyliczona_wieksza", "szacunek_wiekszy", "remis"],
+)
+def test_miniony_miesiac_otwarty_bierze_wieksza_z_wyliczonej_i_szacunku(
+    tmp_path, conn, monkeypatch, wyliczona, szacunek, oczekiwane
+):
+    """Listopad 2026 minął i nadal jest otwarty; zamknięty jest październik, z którego bierze się szacunek. VAT z listopada
+    ma kwotę wyliczoną z dokumentów; prognoza bierze z dwóch kwot większą, a uwagi wymieniają niezamknięty miesiąc.
+    Przed poprawką każdy przypadek dawał szacunek, bo wyliczona kwota była ignorowana."""
+    kwoty = {"2026-11": wyliczona, "2026-10": szacunek}
+
+    def wplaty_miesiaca(cfg_, conn_, okres, na_dzien, tryb):
+        if okres not in kwoty:
+            return (), (), ""
+        return (_wplata_vat(okres, kwoty[okres]),), (), ""
+
+    monkeypatch.setattr(uslugi_prognoza, "_wplaty_miesiaca", wplaty_miesiaca)
+    monkeypatch.setattr(
+        uslugi_prognoza, "_zamknietosc_okresu", lambda cfg_, conn_, okres: okres == "2026-10"
+    )
+
+    dane = uslugi_prognoza.prognoza_gotowki(_cfg(tmp_path), conn, dzisiaj=_NA_DZIEN)
+
+    vat_listopad = [w for w in dane.wplaty if w.nazwa == "VAT" and w.okres == "2026-11"]
+    assert [(w.kwota, w.szacunek) for w in vat_listopad] == [oczekiwane]
+    assert "Wpłaty za 2026-11: miesiąc 2026-11 niezamknięty" in dane.uwagi
+
+
+def test_miniony_miesiac_otwarty_z_zerem_bez_zrodla_idzie_bez_kwoty(tmp_path, conn, monkeypatch):
+    """Listopad minął i jest otwarty, wyliczona kwota to 0,00 zł, a w księdze nie ma zamkniętego miesiąca do szacunku.
+    Zero nie jest kwotą: VAT stoi na liście „bez kwoty” z dotychczasowym powodem, a nie jako pewna wpłata 0,00 zł
+    (status „oplacone” w oknie i na stronie). Przed poprawką wyliczone 0,00 zł trafiało do wpłat."""
+
+    def wplaty_miesiaca(cfg_, conn_, okres, na_dzien, tryb):
+        if okres != "2026-11":
+            return (), (), ""
+        return (_wplata_vat(okres, Decimal("0.00")),), (), ""
+
+    monkeypatch.setattr(uslugi_prognoza, "_wplaty_miesiaca", wplaty_miesiaca)
+    monkeypatch.setattr(uslugi_prognoza, "_zamknietosc_okresu", lambda cfg_, conn_, okres: False)
+
+    dane = uslugi_prognoza.prognoza_gotowki(_cfg(tmp_path), conn, dzisiaj=_NA_DZIEN)
+
+    assert [w for w in dane.wplaty if w.nazwa == "VAT" and w.okres == "2026-11"] == []
+    bez_kwoty = [p for p in dane.bez_kwoty if p.rodzaj == "wpłata" and "VAT za 2026-11" in p.opis]
+    assert len(bez_kwoty) == 1
+    assert "zamknij miesiąc w kroku 7" in bez_kwoty[0].opis
+
 def test_bez_profilu_config_czynny_metoda_nieznana_w_uwagach(tmp_path, conn):
     """Config „czynny", profilów brak: VAT dotyczy z configu, ale metody z
     profilu wybrać się nie da, więc okres trafia do `nie_sprawdzono` i do
@@ -1478,7 +1553,39 @@ def test_jeden_rachunek_w_dwoch_zapisach_liczy_sie_raz(conn):
     salda, razem, _ = uslugi_prognoza._salda(conn)
 
     assert len(salda) == 1
+    assert salda[0].na_dzien == date(2026, 12, 21)
     assert razem == Decimal("520.00")
+
+
+def test_saldo_starsze_niz_nowsza_operacja_bez_salda_jest_nieznane_z_powodem(conn):
+    """Saldo 1 000,00 zł po 30.11, a 05.12 operacja bez salda: stanu po 05.12 nie widać, więc saldo i suma są
+    nieznane, a powód niesie obie daty. Przed poprawką odrzucone wiersze bez salda zostawiały saldo 1 000,00 zł ze starej daty."""
+    _pozycja(conn, rachunek="PLAAAA", data="2026-11-30", kwota="100.00", saldo="1000.00")
+    _pozycja(conn, rachunek="PLAAAA", data="2026-12-05", kwota="50.00", saldo=None)
+
+    salda, razem, _ = uslugi_prognoza._salda(conn)
+
+    assert len(salda) == 1
+    assert salda[0].saldo is None
+    assert salda[0].na_dzien == date(2026, 12, 5)
+    assert "2026-12-05" in salda[0].powod and "2026-11-30" in salda[0].powod
+    assert razem is None
+
+
+def test_rachunek_walutowy_bez_salda_stoi_na_liscie_i_nie_zmienia_sumy_zl(conn):
+    """Rachunek PLN z saldem 1 000,00 zł i rachunek EUR bez żadnego salda. EUR ma na liście saldo `None` z powodem,
+    bez tekstu salda, a suma w zł zostaje znana: 1 000,00 zł. Przed poprawką rachunku EUR nie było na liście."""
+    _rachunek_kartoteki(conn, "PL61109010140000071219812874", "PLN")
+    _rachunek_kartoteki(conn, "DE89370400440532013000", "EUR")
+    _pozycja(conn, rachunek="PL61109010140000071219812874", data="2026-12-01", kwota="100.00", saldo="1000.00")
+    _pozycja(conn, rachunek="DE89370400440532013000", data="2026-12-01", kwota="20.00", saldo=None)
+
+    salda, razem, _ = uslugi_prognoza._salda(conn)
+
+    eur = [s for s in salda if s.rachunek == "DE89370400440532013000"]
+    assert [(s.saldo, s.saldo_tekst) for s in eur] == [(None, "")]
+    assert eur[0].powod
+    assert razem == Decimal("1000.00")
 
 
 def test_pozycja_samych_odsetek_jest_odsetkami_a_nie_wplata_zero_zl(monkeypatch):
@@ -1772,6 +1879,80 @@ def test_zakup_oplacony_pozycja_wyciagu_zdejmuje_fakture_z_zakupow_i_wydatkow(tm
     assert po.zakupy == ()
     assert po.okno_30.wydatki == przed.okno_30.wydatki - Decimal("123.00")
     assert po.okno_90.wydatki == przed.okno_90.wydatki - Decimal("123.00")
+
+
+@pytest.mark.parametrize("brutto_korekty, wplata", [("200.00", "1200.00"), ("-200.00", "800.00")])
+def test_zaplata_zerujaca_grupe_pln_zdejmuje_korekte_z_prognozy(tmp_path, conn, brutto_korekty, wplata):
+    """Faktura zakupu 1 000,00 zł z korektą +200,00 zł albo -200,00 zł. Należność po korekcie to 1 000 + 200 = 1 200 zł
+    albo 1 000 - 200 = 800 zł, a wpłata przypisana do faktury to dokładnie ta kwota: saldo zero. Dla faktury PLN zero zawsze
+    zdejmuje fakturę razem z korektami, więc w prognozie nie ma ani faktury, ani korekty."""
+    _rachunek_kartoteki(conn, "PL61109010140000071219812874", "PLN")
+    _faktura_zakupu(conn, numer="FZ/2026/P1", data="2026-11-20", brutto="1000.00")
+    _dopisz_xml_zakupu(conn, tmp_path, "FZ/2026/P1", "2026-12-20")
+    _faktura_zakupu(conn, numer="FZ/2026/P1-K", data="2026-12-01", brutto=brutto_korekty)
+    _dopisz_xml_korekty_zakupu(conn, tmp_path, "FZ/2026/P1-K", "KSEF-FZ/2026/P1")
+    bank_model.importuj(conn, [_operacja("PL61109010140000071219812874", "2026-12-03", f"-{wplata}", "0.00")])
+    conn.execute(
+        "UPDATE wyciag_pozycja SET faktura_zakupu_id = "
+        "(SELECT id FROM faktura_zakupu WHERE numer_faktury = 'FZ/2026/P1') WHERE id = (SELECT MAX(id) FROM wyciag_pozycja)"
+    )
+    conn.commit()
+
+    assert not uslugi_prognoza._zakupy_prognozy(conn, _NA_DZIEN)
+
+
+def test_nadplata_grupy_pln_zostaje_jedna_pozycja_z_ujemna_kwota(tmp_path, conn):
+    """Faktura PLN 1000,00 zł z korektą +200,00 zł. Należność grupy 1000,00 + 200,00 = 1200,00 zł. Wpłata przypisana
+    do faktury 1300,00 zł. Saldo 1200,00 - 1300,00 = -100,00 zł: nadpłata. Grupa zostaje jedną pozycją -100,00 zł,
+    a korekta nie idzie osobno. Przed poprawką gałąź `saldo < 0` porównywała obiekt `SaldoZakupu` z liczbą i rzucała
+    `TypeError`, więc prognoza nie dochodziła do wyniku."""
+    _rachunek_kartoteki(conn, "PL61109010140000071219812874", "PLN")
+    _faktura_zakupu(conn, numer="FZ/2026/N1", data="2026-11-20", brutto="1000.00")
+    _dopisz_xml_zakupu(conn, tmp_path, "FZ/2026/N1", "2026-12-20")
+    _faktura_zakupu(conn, numer="FZ/2026/N1-K", data="2026-12-01", brutto="200.00")
+    _dopisz_xml_korekty_zakupu(conn, tmp_path, "FZ/2026/N1-K", "KSEF-FZ/2026/N1")
+    bank_model.importuj(conn, [_operacja("PL61109010140000071219812874", "2026-12-03", "-1300.00", "0.00")])
+    conn.execute(
+        "UPDATE wyciag_pozycja SET faktura_zakupu_id = "
+        "(SELECT id FROM faktura_zakupu WHERE numer_faktury = 'FZ/2026/N1') WHERE id = (SELECT MAX(id) FROM wyciag_pozycja)"
+    )
+    conn.commit()
+
+    assert [(z.numer, z.brutto) for z in uslugi_prognoza._zakupy_prognozy(conn, _NA_DZIEN)] == [
+        ("FZ/2026/N1", Decimal("-100.00")),
+    ]
+
+
+def test_zakup_walutowy_czesciowo_oplacony_z_rachunku_eur_zostaje_z_reszta_w_walucie(tmp_path, conn):
+    """Zakup 1000,00 EUR, pozycja -400,00 EUR z rachunku w EUR przypisana do faktury. Reszta w walucie faktury:
+    1000,00 - 400,00 = 600,00 EUR, faktura zostaje w zakupach. Przed poprawką każda zapłata walutowa dawała
+    `None`, więc faktura znikała z prognozy."""
+    _rachunek_kartoteki(conn, "PL61109010140000071219812874", "EUR")
+    _faktura_zakupu(conn, numer="FZ/2026/EUR1", data="2026-12-01", brutto="1000.00")
+    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR' WHERE numer_faktury = 'FZ/2026/EUR1'")
+    conn.commit()
+    bank_model.importuj(conn, [_operacja("PL61109010140000071219812874", "2026-12-03", "-400.00", "600.00")])
+    pozycja_id = conn.execute("SELECT MAX(id) FROM wyciag_pozycja").fetchone()[0]
+    conn.execute(
+        "UPDATE wyciag_pozycja SET faktura_zakupu_id = "
+        "(SELECT id FROM faktura_zakupu WHERE numer_faktury = 'FZ/2026/EUR1') WHERE id = ?",
+        (pozycja_id,),
+    )
+    conn.commit()
+
+    zakupy = uslugi_prognoza._zakupy_prognozy(conn, _NA_DZIEN)
+
+    assert [(z.numer, z.brutto, z.waluta) for z in zakupy] == [("FZ/2026/EUR1", Decimal("600.00"), "EUR")]
+
+
+def test_korekta_ujemna_bez_zaplaty_zostaje_w_zakupach_z_ujemna_kwota(tmp_path, conn):
+    """Samodzielna korekta -200,00 zł bez zapłaty i bez faktury pierwotnej w grupie: zostaje w zakupach z ujemną kwotą,
+    jak przed poprawką (reszta bez zapłat to brutto, także ujemne)."""
+    _faktura_zakupu(conn, numer="FZ/2026/KOR", data="2026-12-02", brutto="-200.00")
+
+    zakupy = uslugi_prognoza._zakupy_prognozy(conn, _NA_DZIEN)
+
+    assert [(z.numer, z.brutto) for z in zakupy] == [("FZ/2026/KOR", Decimal("-200.00"))]
 
 
 def test_zaliczka_cit_powyzej_progu_wchodzi_do_wplat_i_wydatkow_okna_30(tmp_path):

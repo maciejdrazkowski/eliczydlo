@@ -33,6 +33,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
+from eliczydlo.core import plik_wyniku as core_plik_wyniku
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
@@ -125,6 +126,17 @@ class WynikWezwania:
     kurs_tabela: str | None
     kurs_dzien: date | None
     termin_zaplaty: date
+    wczesniejsze_tego_dnia: int = 0
+
+    @property
+    def zdanie_o_wczesniejszych(self) -> str | None:
+        """Zdanie o wcześniejszych wezwaniach za tę fakturę z tego dnia. Konsola, okno i strona biorą je stąd."""
+        if not self.wczesniejsze_tego_dnia:
+            return None
+        return (
+            "Za tę fakturę z tego dnia są już wcześniejsze wezwania ("
+            f"{self.wczesniejsze_tego_dnia}); ich pliki zostają bez zmian."
+        )
 
 
 def _faktura_row(conn: sqlite3.Connection, faktura_id: int) -> sqlite3.Row:
@@ -256,16 +268,13 @@ def _propozycja(
             "powstaje dla faktury podstawowej.",
             kod="wezwanie.korekta",
         )
-    if not dane.nabywca.nip.strip():
-        # Odmowa obejmuje każdego nabywcę bez polskiego NIP, także z numerem
-        # VAT UE: program nie czyta z dokumentu identyfikatora zagranicznego,
+    if dane.nabywca.rodzaj_id != "nip" or not dane.nabywca.nip.strip():
+        # Odmowa obejmuje każdego nabywcę bez polskiego NIP, także z numerem VAT UE albo
+        # innym identyfikatorem: program nie czyta z dokumentu identyfikatora zagranicznego,
         # więc nie ustali, czy taki nabywca jest przedsiębiorcą.
         raise FakturyError(
-            f"Faktura {wiersz['numer']} nie ma polskiego NIP nabywcy w dokumencie "
-            "(brak elementu NIP albo BrakID). Nabywca może być przedsiębiorcą z "
-            "numerem VAT UE, ale program tego identyfikatora nie czyta, więc nie "
-            "stwierdzi statusu przedsiębiorcy (art. 2 ustawy) i wezwanie z odsetkami "
-            "nie powstanie.",
+            "Nabywca nie ma polskiego NIP. Program nie stwierdzi statusu przedsiębiorcy po "
+            "numerze zagranicznym, więc wezwanie z odsetkami napisz poza programem.",
             kod="wezwanie.brak_nip",
         )
     if dane.termin_platnosci is None:
@@ -348,6 +357,25 @@ def przygotuj(
     del cfg, kontekst
     _, propozycja = _propozycja(conn, faktura_id, na_dzien or date.today())
     return propozycja
+
+
+def _zajety(conn: sqlite3.Connection, cel: Path) -> bool:
+    """Miejsce zajęte przez wezwanie: plik na dysku albo zapis czekający w `plik_oczekujacy`
+    (bajty jeszcze nie trafiły na dysk, a wpis dziennika już istnieje)."""
+    return cel.exists() or core_plik_wyniku.zalegly_zapis(conn, cel)
+
+
+def _pierwsza_wolna_sciezka(conn: sqlite3.Connection, domyslna: Path) -> tuple[Path, int]:
+    """Pierwsza wolna nazwa `<...>.pdf`, potem `<...>-2.pdf`, `-3.pdf` itd. Zwraca też liczbę
+    wcześniejszych wezwań za tę fakturę z tego dnia (zajętych nazw przed wolną)."""
+    if not _zajety(conn, domyslna):
+        return domyslna, 0
+    numer = 2
+    while True:
+        kandydat = domyslna.with_name(f"{domyslna.stem}-{numer}{domyslna.suffix}")
+        if not _zajety(conn, kandydat):
+            return kandydat, numer - 1
+        numer += 1
 
 
 def sciezka_pliku(cfg: Konfiguracja, numer: str, dzien_wystawienia: date) -> Path:
@@ -465,14 +493,20 @@ def wystaw(
             rekompensata_zl = wezwanie.rekompensata_zl(
                 propozycja.rekompensata_euro, kurs
             )
-        cel = sciezka or sciezka_pliku(cfg, propozycja.numer, wystawiono)
-        if cel.exists():
-            raise NieprawidloweDaneError(
-                f"Wezwanie za fakturę {propozycja.numer} z dnia "
-                f"{wystawiono.isoformat()} już jest w pliku {cel}. Program nie "
-                "nadpisuje dokumentu, który mógł wyjść do dłużnika: zmień dzień "
-                "wystawienia albo przenieś stary plik."
+        if sciezka is None:
+            cel, wczesniejsze_tego_dnia = _pierwsza_wolna_sciezka(
+                conn, sciezka_pliku(cfg, propozycja.numer, wystawiono)
             )
+        else:
+            cel, wczesniejsze_tego_dnia = sciezka, 0
+            if _zajety(conn, cel):
+                raise NieprawidloweDaneError(
+                    f"Wezwanie za fakturę {propozycja.numer} z dnia "
+                    f"{wystawiono.isoformat()} już jest w pliku {cel}. Program nie "
+                    "nadpisuje dokumentu, który mógł wyjść do dłużnika: zmień dzień "
+                    "wystawienia albo przenieś stary plik; zaległy zapis zapisz "
+                    "poleceniem `eliczydlo plik ponow`."
+                )
         dokument = wezwanie.DaneWezwania(
             wierzyciel_nazwa=dane.sprzedawca.nazwa,
             wierzyciel_nip=dane.sprzedawca.nip,
@@ -554,6 +588,7 @@ def wystaw(
         kurs_tabela=tabela_nbp,
         kurs_dzien=dzien_kursu,
         termin_zaplaty=termin_zaplaty,
+        wczesniejsze_tego_dnia=wczesniejsze_tego_dnia,
     )
 
 
@@ -576,6 +611,8 @@ def opis_wyniku(wynik: WynikWezwania) -> str:
         f"Zapisano: {wynik.sciezka}",
         "Dowód: wpis wezwanie_wystawiono w dzienniku zdarzeń.",
     ]
+    if wynik.zdanie_o_wczesniejszych is not None:
+        linie.insert(-2, wynik.zdanie_o_wczesniejszych)
     return "\n".join(linie)
 
 
