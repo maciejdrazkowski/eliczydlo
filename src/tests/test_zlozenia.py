@@ -191,6 +191,43 @@ def test_odmawia_nieznanego_kanalu_i_statusu(conn: sqlite3.Connection) -> None:
         )
 
 
+_SHA_A = "a" * 64
+_SHA_B = "b" * 64
+
+
+def _zlozenie_dra(conn: sqlite3.Connection, zlozono: str, sha: str) -> None:
+    model.zapisz(
+        conn,
+        kanal="zus_dra",
+        rodzaj="ZUS DRA",
+        okres="2027-04",
+        identyfikator="01 04-2027",
+        zlozono=zlozono,
+        status="przyjete",
+        zrodlo="recznie",
+        sha256_pliku=sha,
+    )
+
+
+def test_sha_ostatniego_zlozenia_bez_godziny_z_tego_samego_dnia_to_brak_skrotu(conn: sqlite3.Connection) -> None:
+    """Dwa złożenia tego samego dnia: jedno z godziną (plik A), drugie bez godziny (plik B). Nie wiadomo, które
+    poszło ostatnie, więc skrót jest nieznany (None). Przed poprawką porównanie napisów wybrało plik A, bo
+    "2027-04-30 10:00" jest napisowo większe od "2027-04-30"."""
+    _zlozenie_dra(conn, "2027-04-30 10:00", _SHA_A)
+    _zlozenie_dra(conn, "2027-04-30", _SHA_B)
+
+    assert model.sha256_ostatniego_zlozenia(conn, model.WARUNEK_DRA, "2027-04") is None
+
+
+def test_sha_ostatniego_zlozenia_z_godzinami_bierze_pozniejsze_z_dnia(conn: sqlite3.Connection) -> None:
+    """Oba złożenia mają godzinę: liczy się późniejsze (11:00, plik B), także gdy wpisano je w odwrotnej
+    kolejności. Ta gałąź poprawki też przechodzi przed poprawką; test pilnuje, że nowa reguła jej nie psuje."""
+    _zlozenie_dra(conn, "2027-04-30 11:00", _SHA_B)
+    _zlozenie_dra(conn, "2027-04-30 10:00", _SHA_A)
+
+    assert model.sha256_ostatniego_zlozenia(conn, model.WARUNEK_DRA, "2027-04") == _SHA_B
+
+
 def test_zestawienie_laczy_zus_z_torem_jpk(conn: sqlite3.Connection) -> None:
     conn.execute(
         "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, "
