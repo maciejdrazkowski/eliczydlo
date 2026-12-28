@@ -138,6 +138,8 @@ AKTY_BAZOWE: Mapping[str, AktBazowy] = {
     # Terminy sprawozdania i zamknięcia roku nie mają kluczy w rejestrze reguł.
     # Art. 16 KKS (czynny żal) i inne przepisy karnoskarbowe cytowane przez karty sytuacji podatkowych.
     "DU/1999/930": AktBazowy("ustawa - Kodeks karny skarbowy"),
+    # Opłaty egzekucyjne (art. 64) z reguł EGZEKUCJA_* w rejestrze reguł.
+    "DU/1966/151": AktBazowy("ustawa o postępowaniu egzekucyjnym w administracji"),
     # Rozporządzenie o odsetkach za zwłokę: karty cytują obwieszczenie o jego tekście jednolitym (DU/2021/703), więc akt bazowy.
     "DU/2005/1373": AktBazowy("rozporządzenie o naliczaniu odsetek za zwłokę oraz opłaty prolongacyjnej"),
     "DU/1994/591": AktBazowy("ustawa o rachunkowości"),
@@ -879,6 +881,27 @@ def zapisz_odnosniki(stan: Mapping[str, StanAktu], sciezka: Path) -> None:
     sciezka.write_text(json.dumps(do_zapisu, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
 
 
+def _dopisz_wpisy(sciezka: Path, nowe: Mapping[str, StanAktu]) -> None:
+    """Dopisuje wpisy aktów spoza pliku tak, że istniejące wiersze zostają co do bajtu.
+
+    Plik jest drukowany z wcięciem jednym znakiem, a wpis aktu zaczyna się wierszem ` "ELI": {`. Nowe wpisy wstawia
+    się przed pierwszym wpisem pliku, w porządku rosnącym. Pełny zapis (`zapisz_odnosniki`) sortuje plik sam.
+    """
+    linie = sciezka.read_text(encoding="utf-8").split("\n")
+    poczatek = linie.index("{")
+    blok: list[str] = []
+    for eli in sorted(nowe):
+        pozycja = nowe[eli]
+        tekst = json.dumps(
+            {eli: {"z_dnia": pozycja.z_dnia, "w_zyciu_od": pozycja.w_zyciu_od, "odnosniki": sorted(pozycja.odnosniki)}},
+            indent=1,
+            ensure_ascii=False,
+        )
+        blok.extend(tekst.split("\n")[1:-1])
+        blok[-1] += ","
+    sciezka.write_text("\n".join(linie[: poczatek + 1] + blok + linie[poczatek + 1 :]), encoding="utf-8", newline="\n")
+
+
 def _odnosniki_z_pliku(raport: Raport) -> dict[str, StanAktu]:
     try:
         return wczytaj_odnosniki(PLIK_ODNOSNIKOW)
@@ -899,7 +922,9 @@ def zapisz_odnosniki_aktow(
 
     Do pamięci trafiają tylko odnośniki `przyjete`, czyli te, które człowiek obejrzał w zgłoszeniu i podał
     w poleceniu. Nowy odnośnik, którego nie podano, nie trafia do pliku: zapisany wyciszyłby zgłoszenie na zawsze.
-    Wtedy plik zostaje bez zmian, a raport wymienia nieprzyjęte odnośniki.
+    Gdy stare akty mają nieprzyjęte odnośniki, wpisy starych aktów zostają w pliku co do bajtu, a zapisuje się tylko
+    wpis aktu, którego w pliku jeszcze nie było. Bez takiego aktu plik zostaje bez zmian. Raport wymienia nieprzyjęte
+    odnośniki w obu przypadkach.
 
     Akt, którego metadanych nie da się odczytać, zostaje z dotychczasowym wpisem, żeby błąd źródła
     nie wyczyścił pamięci i nie wywołał fali zgłoszeń przy następnym biegu.
@@ -944,11 +969,20 @@ def zapisz_odnosniki_aktow(
         raport.ostrzezenia.append(f"w metadanych aktów bazowych nie ma podanych odnośników: {', '.join(sorted(nieznane))}")
     if nieprzyjete:
         raport.ostrzezenia.append(
-            "nie zapisano odnośników: nowe, a nie podane w poleceniu: "
+            "nie zapisano odnośników starych aktów: nowe, a nie podane w poleceniu: "
             f"{', '.join(sorted(nieprzyjete))}. Obejrzyj ich zgłoszenia i uruchom `--zapisz-odnosniki` "
-            "z tymi, które przyjąłeś; plik zostaje bez zmian."
+            "z tymi, które przyjąłeś."
         )
-    if nieznane or nieprzyjete:
+    if nieznane:
+        return
+    if nieprzyjete:
+        if not zainicjowane:
+            return
+        # Wpisy starych aktów wracają z pliku bez zmian, więc ich nieprzyjęte odnośniki nie trafiają do pamięci.
+        _dopisz_wpisy(PLIK_ODNOSNIKOW, {eli: nowy[eli] for eli, _ in zainicjowane})
+        for eli, ile in zainicjowane:
+            raport.sprawdzone.append(f"{eli}: zainicjowano wpis aktu w {PLIK_ODNOSNIKOW.name}, odnośników: {ile}")
+        raport.sprawdzone.append(f"zapisano wpis nowego aktu w {PLIK_ODNOSNIKOW.name}, stare akty bez zmian")
         return
     zapisz_odnosniki(nowy, PLIK_ODNOSNIKOW)
     for eli, ile in zainicjowane:

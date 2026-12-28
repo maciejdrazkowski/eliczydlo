@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
@@ -16,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.core import dziennik
+from eliczydlo.core import pliki as core_pliki
 from eliczydlo.jpk import kr_pd
 from eliczydlo.ksiegi import osoba
 from eliczydlo.klienci import sesja as sesja_bazy
@@ -27,6 +29,8 @@ from tests.web.pomocnicze import zaloguj
 
 TOKEN = "tokenTestowyJpkKrPd01"
 SPOLKA = pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+# Adres formularza może nieść `?okres=`, więc test przyjmuje adres z okresem i bez; cudzysłów zamyka dopasowanie.
+_FORMULARZ_ZAKRESU = re.compile(r'action="/jpk-kr-pd/potwierdz-zakres(\?[^"]*)?"')
 
 
 def _kontekst(ustawienia):
@@ -106,7 +110,7 @@ def test_strona_ma_formularz_potwierdzenia_zakresu(klient, csrf_sesji, ustawieni
     okres_id = _okres(ustawienia, baza_ksiegowa, zamknij=True)
     odp = klient.get(f"/jpk-kr-pd?okres_id={okres_id}")
     assert odp.status_code == 200
-    assert 'action="/jpk-kr-pd/potwierdz-zakres"' in odp.text
+    assert _FORMULARZ_ZAKRESU.search(odp.text) is not None
     assert 'name="zakresy" value="zalacznik_3"' in odp.text
     # Etykieta mówi wprost, co się potwierdza, jak okno, a nie surowy kod zakresu.
     assert "Potwierdzam, że spółka NIE jest jednostką z Załącznika nr 3" in odp.text
@@ -141,7 +145,7 @@ def test_potwierdzenie_zakresu_zostawia_wpis_w_dzienniku(
     okres_id = _okres(ustawienia, baza_ksiegowa, zamknij=True)
     # Spółka potwierdza zakres formularzem na stronie: najpierw strona musi go pokazać, dopiero potem wysyłka.
     strona = klient.get(f"/jpk-kr-pd?okres_id={okres_id}")
-    assert 'action="/jpk-kr-pd/potwierdz-zakres"' in strona.text
+    assert _FORMULARZ_ZAKRESU.search(strona.text) is not None
     assert 'name="zakresy" value="zalacznik_3"' in strona.text
     zapytanie = "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ? AND encja = ? AND encja_id = ?"
     przed = liczba(baza_ksiegowa, zapytanie, "jpk.kr_pd.potwierdz_zakres", "jpk_kr_pd_zakres", okres_id)
@@ -286,3 +290,42 @@ def test_generuj_zapisuje_plik_a_nadpisanie_wymaga_zgody(
     assert liczba(baza_ksiegowa, zapis, "jpk.kr_pd.nadpisanie") == 1
     assert liczba(baza_ksiegowa, zapis, "jpk.kr_pd.generuj") == przed + 1
     assert [p.name for p in _pliki_kr_pd(ustawienia)] == [nazwa]
+
+
+def _przygotuj_okres_do_generowania(klient, csrf: str, ustawienia, baza) -> int:
+    """Zamknięty okres z dekretami, zera RPD i zakres potwierdzone na stronie, jak przed generowaniem."""
+    okres_id = _okres(ustawienia, baza, zamknij=False)
+    kontekst = _kontekst(ustawienia)
+    for numer, znacznik in (("100", "BABIII1c1_SPKR"), ("400", "RPBVII"), ("700", "RPAI_RKAI_POZ"), ("860", "BPAVI")):
+        uslugi_ksiegi.ustaw_znacznik_jpk_kr(baza, kontekst=kontekst, numer=numer, znacznik=znacznik)
+    _dodaj_dekrety_testowe(baza, kontekst)
+    uslugi_ksiegi.zamknij_okres(baza, kontekst=kontekst, okres_id=okres_id)
+    assert _potwierdz(klient, csrf, okres_id, list(kr_pd.POLA_RPD)).status_code == 200
+    assert _potwierdz_zakres(klient, csrf, okres_id, ["zalacznik_3"]).status_code == 200
+    return okres_id
+
+
+@SPOLKA
+def test_nadpisanie_z_nieudanym_zapisem_pokazuje_przyczyne_a_nie_podglad(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
+):
+    """Zapis przy nadpisaniu pada na pliku. Odmowa generowania ma mówić, że wpis jest, a plik nie został zapisany
+    i jak go domknąć. Podgląd tego samego okresu odmawia z `jpk.plik_zalegly_zapis`, ale ta odmowa nie może zastąpić
+    odmowy z generowania. Przed poprawką strona pokazywała „a potem pobierz plik ponownie” zamiast przyczyny zapisu."""
+    okres_id = _przygotuj_okres_do_generowania(klient, csrf_sesji, ustawienia, baza_ksiegowa)
+    assert _generuj(klient, csrf_sesji, okres_id).status_code == 200
+
+    def padnij(_zrodlo, _cel):
+        raise OSError("przerwano")
+
+    monkeypatch.setattr(core_pliki.os, "replace", padnij)
+    odp = klient.post(
+        "/jpk-kr-pd/generuj",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "okres_id": str(okres_id), "nadpisz": "1"},
+    )
+
+    assert odp.status_code == 409
+    assert "NIE został zapisany" in odp.text
+    assert "Zamknij program, który może go blokować" in odp.text
+    assert "Zapisz zaległe pliki" in odp.text
+    assert "pobierz plik ponownie" not in odp.text

@@ -197,7 +197,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "faktura_zakupu_kurs_vat_uzupelniony": "Uzupełniono kurs VAT faktury zakupu",
     "faktura_zakupu_pominiecie_cofniete": "Cofnięto pominięcie faktury zakupu",
     "faktura_zakupu_pominieta": "Pominięto fakturę zakupu",
-    "faktura_zakupu_wycofana_art17": "Wycofano fakturę zakupu z art. 17",
+    "faktura_zakupu_wycofana_art17": "Wycofano fakturę zakupu spoza KSeF",
     "faktura_zakupu_zaplata_ustawiona": "Ustawiono datę zapłaty faktury zakupu",
     "faktura_zbudowana": "Zbudowano XML faktury",
     "generacja_jpk_pkpir": "Wygenerowano JPK_PKPIR",
@@ -241,6 +241,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "korekta_kosztu_vat_poza_programem": "Zapisano korektę kosztu VAT poza programem (zamknięty miesiąc KPiR)",
     "korekta_rr": "Zapisano korektę faktury VAT RR",
     "korekta_statusu_vat_spolki": "Skorygowano status VAT spółki",
+    "korekta_vat_bez_zmiany_kosztu": "Zmieniono VAT w koszcie bez zmiany kosztu KPiR (zaokrąglenie po limicie samochodu)",
     "kurs_ebc_waluty_skorygowany": "Skorygowano kurs EBC",
     "kurs_ebc_waluty_zapisany": "Zapisano kurs EBC",
     "kurs_euro_sme_skorygowany": "Skorygowano kurs euro (SME)",
@@ -292,6 +293,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "odsetki_wspolnika_wpis": "Dodano wpis odsetek wspólnika",
     "ogloszenie_likwidacji": "Zapisano ogłoszenie o likwidacji",
     "okres_ubezpieczenia_podstawa": "Zmieniono podstawę okresu ubezpieczenia",
+    "okres_ubezpieczenia_usuniety": "Usunięto okres ubezpieczenia",
     "okres_ubezpieczenia_zamkniety": "Zamknięto okres ubezpieczenia",
     "okres_ubezpieczenia_zapisany": "Zapisano okres ubezpieczenia",
     "okres_wspolnika_chorobowa": "Zmieniono chorobowe okresu wspólnika",
@@ -343,6 +345,8 @@ OPISY_OPERACJI: dict[str, str] = {
     "podmiot.zdarzenie.zmiana_krs": "Zapisano zmianę danych w KRS",
     "podmiot.zmiana_danych": "Zmieniono dane podmiotu",
     "podstawa_etatu_zamknieta": "Zamknięto podstawę etatu",
+    "podstawa_etatu_poprawiona": "Poprawiono podstawę z etatu",
+    "podstawa_etatu_usunieta": "Usunięto podstawę z etatu",
     "podstawa_etatu_zapisana": "Zapisano podstawę etatu",
     "podstawa_mzp_zapisana": "Zapisano podstawę MZP",
     "podsumowanie_email_wyslane": "Wysłano podsumowanie e-mailem",
@@ -387,7 +391,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "rejestr_vat.call_off_zdarzenie.anulowanie": "Anulowano zdarzenie wysyłki call-off",
     "rejestr_vat.dokument_wewnetrzny.anulowanie": "Anulowano dokument wewnętrzny rejestru VAT",
     "rejestr_vat.dokument_wewnetrzny.zapis": "Zapisano dokument wewnętrzny rejestru VAT",
-    "rejestr_vat.dostawa_art17_anulowanie": "Anulowano dostawę z art. 17 w rejestrze VAT",
+    "rejestr_vat.dostawa_art17_anulowanie": "Anulowano zakup spoza KSeF w rejestrze VAT",
     "rejestr_vat.przemieszczenie.anulowanie": "Anulowano przemieszczenie w rejestrze VAT",
     "rejestr_vat.przemieszczenie.dowod": "Zapisano dowód przemieszczenia w rejestrze VAT",
     "rejestr_vat.przemieszczenie.stawka": "Zmieniono stawkę przemieszczenia w rejestrze VAT",
@@ -469,6 +473,7 @@ OPISY_OPERACJI: dict[str, str] = {
     "szablon_cykliczny_znaczniki": "Zapisano znaczniki szablonu cyklicznego",
     "teka_ksiegowa": "Przygotowano tekę dla księgowej",
     "ubezpieczony_dezaktywowany": "Dezaktywowano ubezpieczonego",
+    "ubezpieczony_poprawiony": "Poprawiono dane osoby ubezpieczonej",
     "ubezpieczony_przywrocony": "Przywrócono ubezpieczonego",
     "ubezpieczony_zapisany": "Zapisano ubezpieczonego",
     "ulga_pit36_dodana": "Dodano ulgę PIT-36",
@@ -539,6 +544,8 @@ OPISY_OPERACJI: dict[str, str] = {
     "zamkniecie_miesiaca.mimo_ostrzezen": "Zamknięto miesiąc mimo ostrzeżeń",
     "zamkniecie_okresu_obrotowego": "Zamknięto okres obrotowy",
     "zamkniecie_roku": "Zamknięto rok",
+    "nadplata_zwrot_odnotowany": "Odnotowano zwrot nadpłaty VAT",
+    "nadplata_zwrot_usuniety": "Usunięto zwrot nadpłaty VAT",
     "zapis_raportu_kasy": "Zapisano raport kasy",
     "zapis_roznicy_podatkowej": "Zapisano różnicę podatkową",
     "zaplata_bez_rachunku": "Zapisano zapłatę bez rachunku",
@@ -560,10 +567,13 @@ OPISY_OPERACJI: dict[str, str] = {
     "zerowa_sprzedaz_vat_cofnieta": "Cofnięto zerową sprzedaż VAT",
     "zerowa_sprzedaz_vat_potwierdzona": "Potwierdzono zerową sprzedaż VAT",
     "zeznanie_pit36.dziecko.scalenie_powtorki": "Scalono powtórzone wpisy dziecka w PIT-36",
+    "zeznanie_pit36_zapisane": "Zapisano XML PIT-36",
+    "zeznanie_pit36l_zapisane": "Zapisano XML PIT-36L",
     "zfss_dobrowolny_ustawiony": "Ustawiono dobrowolny ZFŚS",
     "zgloszenie_zus_zapisane": "Zapisano zgłoszenie ZUS",
     "zlozenie_odnotowane": "Odnotowano złożenie",
     "zlozenie_status_zmieniony": "Zmieniono status złożenia",
+    "zlozenie_potwierdzenie_uzupelnione": "Uzupełniono potwierdzenie złożenia",
     "zmiana_rolnika_rr": "Zmieniono dane rolnika ryczałtowego",
     "zmiana_stawki_amortyzacji_na_rok": "Zmieniono stawkę amortyzacji na rok",
     "znacznik_fep_ustawiony": "Ustawiono znacznik FEP",
@@ -774,6 +784,8 @@ ETYKIETY_ENCJI: dict[str, str] = {
     "zawiadomienie_zaw_nr": "Zawiadomienie ZAW-NR",
     "zdarzenie_podmiotu": "Zdarzenie spółki",
     "zerowa_sprzedaz_vat": "Zerowa sprzedaż VAT",
+    "zeznanie": "Zeznanie roczne",
+    "nadplata_zwrot": "Zwrot nadpłaty VAT",
     "zeznanie_pit36_dane": "Dane zeznania PIT-36",
     "zeznanie_pit36_dziecko": "Dziecko w zeznaniu PIT-36",
     "zeznanie_pit36_ulga": "Ulga w zeznaniu PIT-36",
@@ -1238,7 +1250,17 @@ def dostepne_okresy(conn: sqlite3.Connection) -> tuple[str, ...]:
     """'RRRR-MM' każdego miesiąca czasu polskiego, w którym cokolwiek się zdarzyło —
     od najnowszego. Zawartość rozwijanej listy „Okres” bierze się ze STANU dziennika,
     nie z kalendarza: miesiąc bez zdarzeń nie ma czego pokazać i nie ma po co być do wyboru."""
-    okresy = {okres for ts in _kolumna(conn, "SELECT DISTINCT ts FROM dziennik_zdarzen") if (okres := _okres_lokalny(ts))}
+    # Przesunięcie Polski to pełne godziny, więc obcięcie znacznika do godziny
+    # (zachowując jego strefę) nie zmienia miesiąca w czasie polskim, a zwija
+    # tysiące wpisów z tej samej godziny do jednego klucza. Znacznik bez strefy
+    # daje klucz, którego `czas_w_polsce` nie przyjmuje, więc nadal odpada.
+    klucze = _kolumna(
+        conn,
+        "SELECT DISTINCT substr(ts,1,13) || ':00:00' || "
+        "CASE WHEN ts LIKE '%Z' THEN 'Z' ELSE substr(ts,-6) END "
+        "FROM dziennik_zdarzen",
+    )
+    okresy = {okres for klucz in klucze if (okres := _okres_lokalny(klucz))}
     return tuple(sorted(okresy, reverse=True))
 
 

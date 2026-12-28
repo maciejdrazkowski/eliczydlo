@@ -78,6 +78,9 @@ tekstowych w dane/eksport/. Kroki odtworzenia:
 """
 
 
+_KROK_NIE_PRZYWRACAJ_KOPII = "Wykonaj to, co mówi opis wyżej. Nie przywracaj kopii."
+
+
 _KROKI_PIERWSZEGO_STARTU = """Bez config.toml program nie wie, która firma i która baza mają być otwarte.
 Zacznij od jednej z dróg powyżej:
 
@@ -151,6 +154,36 @@ def _naglowek_startu(wyjatek: BaseException) -> str:
     return "Aplikacja nie może wystartować — baza danych jest niedostępna."
 
 
+def _uszkodzenie_w_lancuchu(wyjatek: BaseException) -> bool:
+    """Czy w łańcuchu przyczyn jest uszkodzenie bazy: `sqlite3.DatabaseError` poza `OperationalError`.
+
+    `OperationalError` to zablokowana albo pełna baza, nie uszkodzony plik. Łańcuch idzie do końca, bo
+    zrzut opakowuje błąd SQLite w `BackupError`, a ten ponownie w `BazaError`."""
+    biezacy: BaseException | None = wyjatek
+    while biezacy is not None:
+        if isinstance(biezacy, sqlite3.DatabaseError) and not isinstance(biezacy, sqlite3.OperationalError):
+            return True
+        biezacy = biezacy.__cause__
+    return False
+
+
+def _nie_przywracaj_kopii(wyjatek: BaseException) -> bool:
+    """Baza nowsza, zajęta, z nieudanym zrzutem albo nieudaną migracją nie jest uszkodzona: kopia nadpisałaby
+    zdrowe dane. Brak pliku bazy (`baza.zniknieta`) to inna sytuacja: tam kopia ma sens.
+
+    Częściowa migracja daje kroki odtworzenia, bo zrzut sprzed przebiegu jest w katalogu zrzutów. Zrzut przed
+    migracją daje kroki tylko przy uszkodzeniu bazy w całym łańcuchu przyczyn; każdy inny powód to zakaz."""
+    if isinstance(wyjatek, BazaError):
+        if wyjatek.kod == "baza.zniknieta":
+            return False
+        if wyjatek.kod == "baza.migracja_czesciowa":
+            return False
+        if wyjatek.kod == "baza.zrzut_przed_migracja":
+            return not _uszkodzenie_w_lancuchu(wyjatek)
+        return True
+    return isinstance(wyjatek, sqlite3.OperationalError)
+
+
 def _kroki_startu(wyjatek: BaseException) -> tuple[str, str]:
     """Etykieta i treść kroków pod opisem. Brak configu, błędny config i niedostępna
     baza to różne sytuacje, więc różne procedury."""
@@ -160,6 +193,8 @@ def _kroki_startu(wyjatek: BaseException) -> tuple[str, str]:
         return "Jak zacząć:", _KROKI_PIERWSZEGO_STARTU
     if isinstance(wyjatek, KonfiguracjaError):
         return "Co poprawić:", _KROKI_BLEDNEGO_CONFIGU
+    if _nie_przywracaj_kopii(wyjatek):
+        return "Co zrobić:", _KROK_NIE_PRZYWRACAJ_KOPII
     return "Kroki odtworzenia:", _KROKI_ODTWORZENIA
 
 

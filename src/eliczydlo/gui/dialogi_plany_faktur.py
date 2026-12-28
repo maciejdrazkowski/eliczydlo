@@ -178,6 +178,8 @@ class PlanyFakturDialog(QDialog):
         self._pole_okres_do = QLineEdit()
         self._pole_okres_do.setPlaceholderText("RRRR-MM-DD, równy dacie sprzedaży")
         self._pole_potwierdzenie_wywozu = QCheckBox("Potwierdzam wywóz poza UE (0 EX do nabywcy z UE)")
+        #: Plan, dla którego wpisano okres i wywóz: zmiana zaznaczenia na inny plan je czyści.
+        self._plan_id_pol: int | None = None
         zatwierdzenie = QHBoxLayout()
         zatwierdzenie.addWidget(QLabel("Okres rozliczeniowy od (art. 19a ust. 3 i 4 albo 5 pkt 4):"))
         zatwierdzenie.addWidget(self._pole_okres_od)
@@ -294,6 +296,12 @@ class PlanyFakturDialog(QDialog):
     def _selekcja_zmieniona(self) -> None:
         plan = self._zaznaczony_plan()
         if plan is not None:
+            if plan.id != self._plan_id_pol:
+                # Okres i wywóz wpisane dla jednego planu nie idą na fakturę innego. Odświeżenie tego samego planu ich nie rusza.
+                self._pole_okres_od.clear()
+                self._pole_okres_do.clear()
+                self._pole_potwierdzenie_wywozu.setChecked(False)
+                self._plan_id_pol = plan.id
             self._pole_data_sprzedazy.setText(str(plan.pola["data_sprzedazy"]))
         # Zajętość okna (trwa zlecenie) nie zależy od zaznaczenia: bez niej wznowienie innego planu odblokowałoby się w trakcie wysyłki.
         self._odswiez_przyciski(self._zajety)

@@ -82,6 +82,7 @@ class OpisZapisu:
 ODCZYTY_LOKALNE: frozenset[str] = frozenset(
     {
         "dzien_dokumentacji_polityki",
+        "lista_zwrotow_nadplat",
         # Podgląd DRA czyta i liczy bez zapisu pliku (ta sama usługa co zapis, z `zapisz=False`).
         "podglad_dra_kedu",
         # Okno „Rozrachunki…” czyta obie listy jednym odczytem: zdalnie wołany jest adapter, nie funkcja ekranu.
@@ -390,6 +391,8 @@ _KLIENT_HTTP = ("client",)
 #: Zapisy bez argumentów dokładanych na serwerze i bez argumentów plikowych
 #: (wszystkie parametry to napisy, liczby, daty, kwoty i dane formularza).
 _ZAPISY_PROSTE: tuple[str, ...] = (
+    "zapisz_zwrot_nadplaty",
+    "usun_zwrot_nadplaty",
     "zaksieguj_dekret",
     "zaksieguj_wykonanie_zaliczki",
     "stornuj_dekret",
@@ -495,7 +498,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "anuluj_zdarzenie_call_off",
     "zapisz_dowod_przemieszczenia",
     "zapisz_stawke_przemieszczenia",
-    "wycofaj_dostawe_art17",
+    "wycofaj_zakup_poza_ksef",
     "zapisz_kontrahenta",
     "dodaj_pozycje_listy_plac",
     "dokoncz_ksiegowanie",
@@ -655,8 +658,10 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_kod_qr_przelewu",
     "zapisz_okres_ubezpieczenia",
     "zamknij_okres_ubezpieczenia",
+    "usun_okres_ubezpieczenia",
     "dezaktywuj_osobe_ubezpieczenia",
     "przywroc_osobe_ubezpieczenia",
+    "popraw_osobe_ubezpieczenia",
     "popraw_podstawe_okresu",
     "zapisz_podstawe_mzp",
     "zapisz_okres_wspolnika",
@@ -668,6 +673,8 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "ustaw_chorobowa_wspolnika",
     "zapisz_podstawe_etatu",
     "zamknij_podstawe_etatu",
+    "popraw_podstawe_etatu",
+    "usun_podstawe_etatu",
     "zapisz_wniosek_pit11",
     "zapisz_pit4r",
     "zapisz_pit8ar",
@@ -805,6 +812,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_kurs_waluty_sme",
     "zapisz_zlozenie_informacji_sme",
     "zapisz_zwolnienie_sme",
+    "ponow_zalegle_pliki",
     "zaplac_skladki_platnika_z_bajtow",
     "zaplanuj_zmiane_profilu_podatkowego",
     "zarejestruj_zalacznik_roczny_z_bajtow",
@@ -1008,7 +1016,7 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "korekta_przeksztalcenia",
         # Wycofanie dostawy z art. 17 zostawia wiersze rejestru VAT ze znacznikiem, wypada z JPK i stornuje koszt w KPiR,
         # a cofnięcia nie ma, więc potwierdza się je przed zapisem.
-        "wycofaj_dostawe_art17",
+        "wycofaj_zakup_poza_ksef",
         # Odnotowanie korekty call-off zmienia stan BYŁO, z którego liczy się korekta VAT-UEK, a cofnięcia nie ma,
         # więc potwierdza się je przed zapisem.
         "odnotuj_korekte_call_off_vat_ue",

@@ -188,6 +188,7 @@ def test_punkt_1b_bez_flagi_odmawia_zdaniem_i_nie_zapisuje(repo, capsys):
     wyjscie = capsys.readouterr().out
     assert "BŁĄD:" in wyjscie
     assert "Zaznacz flagę podmiotu powiązanego" in wyjscie
+    assert "wpisz w punkcie 4" in wyjscie
     assert _wiersze_w_bazie(repo) == 0
 
 

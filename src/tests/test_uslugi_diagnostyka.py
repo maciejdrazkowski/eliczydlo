@@ -352,6 +352,7 @@ def test_stan_systemu_pozycje_w_ustalonej_kolejnosci(cfg: Konfiguracja, conn: sq
         "Certyfikat",
         "Reguły",
         "Dysk",
+        "Zaległe pliki",
     ]
     for pozycja in stan.pozycje:
         assert pozycja.status in ("ok", "uwaga", "brak")
@@ -576,7 +577,7 @@ def test_stan_systemu_izoluje_awarie_zdarzen_od(
     """: `zdarzenia_od` czyta `dziennik_zdarzen` na tym samym `conn`
     co „Migracje" czyta `schema_migrations` — awaria tej samej klasy
     (jedna tabela, jedno zapytanie), więc izolowana tak samo. Dowód od
-    strony właściciela: pięć kafli `pozycje` I `nieudane_operacje`
+    strony właściciela: sześć kafli `pozycje` I `nieudane_operacje`
     (inne zapytanie, ta sama tabela) zostają policzone mimo awarii —
     ekran nie gaśnie w całości."""
 
@@ -595,7 +596,7 @@ def test_stan_systemu_izoluje_awarie_zdarzen_od(
     assert stan.zdarzenia_24h == 0  # pusty wypełniacz, nie fakt „zero zdarzeń"
 
     # Właściciel, który otworzył ten ekran szukając awarii, wciąż widzi
-    # wszystkie pięć kafli i listę incydentów — tylko licznik zdarzeń
+    # wszystkie sześć kafli i listę incydentów — tylko licznik zdarzeń
     # doby milczy.
     assert [p.obszar for p in stan.pozycje] == [
         "Migracje",
@@ -603,6 +604,7 @@ def test_stan_systemu_izoluje_awarie_zdarzen_od(
         "Certyfikat",
         "Reguły",
         "Dysk",
+        "Zaległe pliki",
     ]
     migracje_pozycja = next(p for p in stan.pozycje if p.obszar == "Migracje")
     assert migracje_pozycja.status == "ok"
@@ -616,7 +618,7 @@ def test_stan_systemu_izoluje_awarie_nieudanych_operacji(
     cfg: Konfiguracja, conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
 ):
     """Lustrzane odbicie testu wyżej: `nieudane_operacje` pada, reszta
-    (pięć kafli I `zdarzenia_24h`, inne zapytanie na tej samej tabeli)
+    (sześć kafli I `zdarzenia_24h`, inne zapytanie na tej samej tabeli)
     liczy się jak zwykle — obie awarie są niezależne, jedna nie ciągnie
     drugiej."""
 
@@ -827,15 +829,28 @@ def test_automat_ksef_uwaga_dopiero_po_progu_ciszy(
 
 
 @pytest.mark.parametrize(
-    ("pole", "wiersz"),
+    ("pole", "wiersz", "wiersz_zdarzen"),
     [
-        ("zdarzenia_blad", "Zdarzenia z ostatniej doby: nie udało się sprawdzić (database is locked)."),
-        ("nieudane_operacje_blad", "Nieudane operacje: nie udało się sprawdzić (database is locked)."),
+        (
+            "zdarzenia_blad",
+            "Zdarzenia z ostatniej doby: nie udało się sprawdzić (database is locked).",
+            None,
+        ),
+        # Odczyt zdarzeń się udał, więc zero w tym wierszu jest prawdziwe; błąd dotyczy tylko listy nieudanych operacji.
+        (
+            "nieudane_operacje_blad",
+            "Nieudane operacje: nie udało się sprawdzić (database is locked).",
+            "Zdarzenia z ostatniej doby: 0",
+        ),
     ],
 )
-def test_cli_diagnostyka_stan_pokazuje_blad_odczytu_i_zwraca_1(tmp_path, capsys, monkeypatch, pole, wiersz):
+def test_cli_diagnostyka_stan_pokazuje_blad_odczytu_i_zwraca_1(
+    tmp_path, capsys, monkeypatch, pole, wiersz, wiersz_zdarzen
+):
     """Nieczytelny dziennik albo lista nieudanych operacji to błąd, nie zero: CLI pokazuje powód i kończy kodem 1.
     Każde z dwóch pól ma własną gałąź w `_polecenie_diagnostyka_stan`, więc test idzie po obu.
+    Dla `zdarzenia_blad` zero w wierszu zdarzeń jest zakazane, bo odczyt się nie udał. Dla `nieudane_operacje_blad`
+    odczyt zdarzeń się udał i wiersz pokazuje prawdziwe zero.
     Na starym kodzie CLI wypisuje „Zdarzenia z ostatniej doby: 0” albo nic o błędzie i kończy kodem 0."""
     plik = _zapisz_config(tmp_path)
     prawdziwy = diagnostyka.stan_systemu
@@ -847,4 +862,7 @@ def test_cli_diagnostyka_stan_pokazuje_blad_odczytu_i_zwraca_1(tmp_path, capsys,
     assert main(["--config", str(plik), "diagnostyka", "stan"]) == 1
     wyjscie = capsys.readouterr().out.splitlines()
     assert wiersz in wyjscie
-    assert "Zdarzenia z ostatniej doby: 0" not in wyjscie
+    if wiersz_zdarzen is None:
+        assert "Zdarzenia z ostatniej doby: 0" not in wyjscie
+    else:
+        assert wiersz_zdarzen in wyjscie

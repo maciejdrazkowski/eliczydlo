@@ -108,6 +108,11 @@ def potwierdz_zerowa_sprzedaz(conn: sqlite3.Connection, *, kontekst: Kontekst, r
     Odmawia, gdy za `rok` jest jakikolwiek wpis sprzedaży (rejestr sprzedaży albo raport kasy): wtedy liczy się
     ewidencja, a zero potwierdzone ręką by ją przesłaniało. Odmawia też, gdy potwierdzenie już jest. Wszystko w jednej
     transakcji z dziennikiem."""
+    if not 2000 <= rok <= 2999:
+        raise PodatkiError(
+            f"Rok zerowej sprzedaży VAT ({rok}) jest poza zakresem 2000-2999.",
+            kod="podatki.zerowa_sprzedaz_rok",
+        )
     with operacja(conn, kontekst):
         with transakcja(conn):
             if podatki_maly.ewidencja_sprzedazy_roku(conn, rok):

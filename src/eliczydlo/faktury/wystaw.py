@@ -68,7 +68,15 @@ from eliczydlo.oss import sprzedaz as oss_sprzedaz
 from eliczydlo.kontrahenci import bialalista
 from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import wyslij as ksef_wyslij
-from eliczydlo.bledy import FakturaOdrzuconaError, FakturyError, KsefError, PodatkiError, SekretyError, nazwa_bledu
+from eliczydlo.bledy import (
+    POLECENIE_ZASTEPCZEJ,
+    FakturaOdrzuconaError,
+    FakturyError,
+    KsefError,
+    PodatkiError,
+    SekretyError,
+    nazwa_bledu,
+)
 from eliczydlo.ksef.proba import (
     ma_probe,
     odmow_gdy_inna_tresc,
@@ -165,12 +173,6 @@ class WynikWystawienia:
 
 
 #: Polecenie, którym wystawia się nową fakturę danej serii w miejsce odrzuconej.
-POLECENIE_ZASTEPCZEJ: dict[str, str] = {
-    "FV": "faktury wystaw ... --zastepuje {numer}",
-    "ZAL": "faktury zaliczka ... --zastepuje {numer}",
-    "ROZ": "faktury rozliczenie ... --zastepuje {numer}",
-    "FK": "faktury koryguj ... (ponowna korekta tej samej faktury)",
-}
 
 #: Polecenie nowej faktury bez zastępowania (szkic, który nikogo nie zastępował, nie był w obiegu).
 POLECENIE_NOWEJ: dict[str, str] = {

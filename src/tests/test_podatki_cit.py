@@ -50,10 +50,13 @@ from eliczydlo.ksiegi.model import OkresObrotowy
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import rejestr_regul, wplaty
 from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.uslugi import cit8 as uslugi_cit8
 from eliczydlo.uslugi import skrzynka
+from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi.ksiegi import PozycjaBilansuOtwarcia, PozycjaDekretu
+from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, potwierdz_stawke_cit_testowo
 
 _START = date(2027, 1, 1)
@@ -510,13 +513,62 @@ def test_zaliczka_wymienia_miesiace_z_planem_bez_odpisu_w_ksiegach(spolka) -> No
     (a styczeń, jeśli plan zaczyna się od niego), a kwiecień–czerwiec nie. Lista jest posortowana
     i kończy się na miesiącu zaliczki."""
     cfg, conn, okres_id, _ = spolka
-    wynik = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-07")
+    uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-07")
 
-    miesiace = wynik.miesiace_do_zaksiegowania
+    miesiace = uslugi_cit.miesiace_do_zaksiegowania(conn, okres_id=okres_id, miesiac="2027-07")
     assert miesiace == tuple(sorted(set(miesiace)))
     assert {"2027-02", "2027-03", "2027-07"} <= set(miesiace)
     assert not {"2027-04", "2027-05", "2027-06"} & set(miesiace)
     assert all("2027-01" <= m <= "2027-07" for m in miesiace)
+
+
+def test_podatek_poprzedniej_zaliczki_to_koniec_poprzedniego_miesiaca_zaliczkowego(spolka) -> None:
+    """Zaliczka za kwiecień odejmuje podatek narastająco do końca marca, czyli poprzedniej zaliczki, a nie do lutego.
+    Do 31.03 dochód to 10 000 zł (sprzedaż 10.03, odpisy dopiero od kwietnia), podatek 9 % = 900 zł.
+    Za styczeń poprzedniej zaliczki nie ma, więc zero."""
+    cfg, conn, okres_id, _ = spolka
+    stawka = Decimal("0.09")
+    assert uslugi_cit.podatek_do_poprzedniej_zaliczki(
+        cfg, conn, okres_id=okres_id, miesiac="2027-04", stawka=stawka
+    ) == Decimal("900")
+    assert uslugi_cit.podatek_do_poprzedniej_zaliczki(
+        cfg, conn, okres_id=okres_id, miesiac="2027-01", stawka=stawka
+    ) == Decimal("0")
+
+
+def test_zaliczki_miesieczne_licza_dochod_raz_na_miesiac(spolka, monkeypatch) -> None:
+    """Zaliczki za styczeń, luty i marzec (terminy 20.02, 20.03 i 20.04, więc 24.04 obejmuje wszystkie trzy). Każda
+    liczy dochód narastająco do swojego miesiąca raz: 1 + 1 + 1 = 3 wywołania `dochod_podatkowy`.
+    Przed zmianą zaliczka za luty i marzec liczyła też poprzedni miesiąc: 1 + 2 + 2 = 5 wywołań.
+    Dochód do 31.01 i 28.02 to 0 zł, do 31.03 to 10 000 zł, czyli podatek 900 zł. Próg z art. 25 ust. 18 to 1 000 zł,
+    więc 900 zł nie jest zaległością i lista pozycji zostaje pusta."""
+    cfg, conn, _, _ = spolka
+    wolania: list[date | None] = []
+    oryginal = podatki_cit.dochod_podatkowy
+
+    def _licznik(conn_, *, okres, na_dzien=None):
+        wolania.append(na_dzien)
+        return oryginal(conn_, okres=okres, na_dzien=na_dzien)
+
+    monkeypatch.setattr(podatki_cit, "dochod_podatkowy", _licznik)
+    pozycje, nie_sprawdzono = uslugi_zaleglosci._zalegle_zaliczki_cit(cfg, conn, date(2027, 4, 25))
+
+    assert wolania == [date(2027, 1, 31), date(2027, 2, 28), date(2027, 3, 31)]
+    assert pozycje == []
+    assert nie_sprawdzono == []
+
+
+def test_zaliczka_za_miesiac_po_okresie_odmawia_zamiast_kwoty_na_koniec_okresu(spolka) -> None:
+    """Okres 2026 kończy się 31.12.2026, a zaliczka za marzec 2027 do niego nie należy. Przed poprawką miesiąc był
+    przycinany do 31.12.2026 i zaliczka liczyła się na ten dzień, z wpłatami z 2027 w sumie. Teraz odmowa z kodem
+    `podatki.cit_miesiac_poza_okresem`, zanim program sięgnie do dochodu."""
+    _, conn, _, _ = spolka
+    okres = OkresObrotowy(
+        id=1, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31), status="otwarty"
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        podatki_cit.zaliczka(conn, okres=okres, miesiac="2027-03", poczatek_dzialalnosci=None)
+    assert blad.value.kod == "podatki.cit_miesiac_poza_okresem"
 
 
 # ---------------------------------------------------------------------
@@ -713,6 +765,44 @@ def test_zaliczka_odejmuje_wplaty_faktyczne_a_pusty_rejestr_znaczy_nie_zaplacono
     assert po.do_zaplaty == _PODATEK_9 - Decimal("400.00")
 
 
+def test_zaliczka_odejmuje_odliczona_strate_jak_zeznanie(spolka) -> None:
+    """Dane z roku 2027 jak w tym pliku: dochód narastająco do grudnia 2027 wynosi 7 400,00 zł (`_DOCHOD_PODATKOWY`),
+    stawka 9%.
+
+    Strata z 2025 r. 1 000,00 zł, odliczona w 2027 r. 500,00 zł (50% straty, nie jednorazowo).
+    Podstawa: 7 400 − 500 = 6 900,00 zł. Podatek: 6 900 × 9% = 621,00 zł.
+    Bez odliczenia zaliczka dawałaby podstawę 7 400 zł i podatek 666,00 zł (`_PODATEK_9`), czyli zaległość,
+    której zeznanie nie potwierdza.
+    Zaliczka za grudzień ma ten sam podatek co zestawienie roczne.
+
+    Wynik rachunkowy 6 900,00 zł (10 000 − 2 000 − 500 + 300 − 900, `_WYNIK_RACHUNKOWY`). Program dolicza sam korektę
+    amortyzacji +300 zł (odpisy podatkowe 600 zł wobec bilansowych 900 zł), więc bez korekt ewidencyjnych dochód to 7 200 zł.
+    `_wpisz_roznice` dodaje NKUP +500 zł i odejmuje przychód niepodatkowy −300 zł: dochód 7 200 + 500 − 300 = 7 400,00 zł,
+    podstawa po odliczeniu straty 7 400 − 500 = 6 900,00 zł, podatek 6 900 × 9% = 621,00 zł."""
+    cfg, conn, okres_id, _ = spolka
+    _wpisz_roznice(conn, okres_id)
+    kontekst = kontekst_testowy("strata z lat ubiegłych")
+    uslugi_cit8.zapisz_strate(cfg, conn, kontekst=kontekst, rok_powstania=2025, kwota_tekst="1000.00")
+    uslugi_cit8.odlicz_strate(
+        cfg, conn, kontekst=kontekst, rok_powstania=2025, rok=2027, kwota_tekst="500.00", jednorazowe=False
+    )
+
+    zaliczka_grudzien = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-12")
+    ewidencja = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id)
+
+    assert zaliczka_grudzien.odliczenie_straty == Decimal("500.00")
+    assert zaliczka_grudzien.podstawa == Decimal("6900")
+    assert zaliczka_grudzien.podatek_narastajaco == Decimal("621.00")
+    assert zaliczka_grudzien.podatek_narastajaco == ewidencja.podatek_nalezny
+    # Podatek poprzedniej zaliczki (narastająco do listopada) równa się podatkowi narastająco za listopad.
+    # Zaliczka za grudzień odejmuje dokładnie ten podatek, więc usunięcie straty z tej funkcji zmieniłoby wynik.
+    listopad = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-11")
+    poprzedni = uslugi_cit.podatek_do_poprzedniej_zaliczki(
+        cfg, conn, okres_id=okres_id, miesiac="2027-11", stawka=Decimal("0.09")
+    )
+    assert poprzedni == listopad.podatek_narastajaco
+
+
 def test_zaliczka_narastajaco_widzi_tylko_korekty_do_tego_miesiaca(spolka) -> None:
     """Zaliczka za maj liczy dochód narastająco DO maja — korekta z
     czerwca nie ma prawa do niej wejść. Inaczej suma miesięcy nie
@@ -832,11 +922,10 @@ def test_wynik_rachunkowy_po_zamknieciu_rowna_sie_wynikowi_przed_zamknieciem(spo
     dochod.sprawdz()
 
 
-def test_zamkniety_okres_nie_przyjmuje_nowej_korekty(spolka) -> None:
-    """Dochód roku zamkniętego wszedł do zeznania; korekta dopisana po
-    fakcie zmieniałaby liczbę już złożoną. Usługa odmawia zdaniem, a ostatnią
-    linią jest WYZWALACZ migracji 0037, więc test wchodzi też surowym
-    SQL-em, którego Python nie widzi."""
+def test_zamkniety_okres_przyjmuje_korekte_do_zlozenia_cit8(spolka) -> None:
+    """Pieczęć okresu sama nie blokuje ewidencji różnic: korekta przechodzi, dochód rośnie o kwotę korekty.
+    Po złożeniu CIT-8 za rok usługa odmawia zdaniem, a ostatnią linią jest wyzwalacz migracji,
+    więc test wchodzi też surowym SQL-em, którego Python nie widzi."""
     cfg, conn, okres_id, srodek_id = spolka
     nkup_id, _ = _wpisz_roznice(conn, okres_id)
     _zaksieguj_odpisy_do_zamkniecia(conn, srodek_id)
@@ -844,21 +933,36 @@ def test_zamkniety_okres_nie_przyjmuje_nowej_korekty(spolka) -> None:
         conn, kontekst=kontekst_testowy("zamknięcie 2027"), okres_id=okres_id
     )
 
+    # Pieczęć okresu nie blokuje korekty: blokuje dopiero złożony CIT-8 za rok okresu.
+    przed_korekta = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id).dochod.dochod
+    uslugi_cit.zapisz_roznice(
+        conn,
+        kontekst=kontekst_testowy("korekta w zamkniętym okresie przed CIT-8"),
+        okres_id=okres_id,
+        data_ujecia=date(2027, 11, 30),
+        rodzaj="nkup",
+        kwota=Decimal("100.00"),
+        opis="Dopisana w zamkniętym okresie przed CIT-8",
+        podstawa_prawna="art. 16 ust. 1 ustawy o CIT",
+    )
+    assert uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id).dochod.dochod == przed_korekta + Decimal("100.00")
+
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2028-03-02", okres="2027")
     przed = conn.execute("SELECT COUNT(*) FROM roznica_podatkowa").fetchone()[0]
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_cit.zapisz_roznice(
             conn,
-            kontekst=kontekst_testowy("korekta po zamknięciu"),
+            kontekst=kontekst_testowy("korekta po złożeniu CIT-8"),
             okres_id=okres_id,
             data_ujecia=date(2027, 11, 30),
             rodzaj="nkup",
             kwota=Decimal("100.00"),
-            opis="Dopisana po zamknięciu",
+            opis="Dopisana po złożeniu CIT-8",
             podstawa_prawna="art. 16 ust. 1 ustawy o CIT",
         )
-    assert blad.value.kod == "podatki.cit_roznica_okres_zamkniety"
+    assert blad.value.kod == "podatki.cit_roznica_po_cit8"
     # Kopia istniejącego wiersza spełnia pozostałe warunki tabeli, więc zatrzymuje ją tylko wyzwalacz.
-    with pytest.raises(sqlite3.IntegrityError, match="zamkni"):
+    with pytest.raises(sqlite3.IntegrityError, match="CIT-8"):
         conn.execute(
             "INSERT INTO roznica_podatkowa (okres_id, data_ujecia, rodzaj, kwota_grosze, opis, podstawa_prawna) "
             "SELECT okres_id, data_ujecia, rodzaj, kwota_grosze, opis, podstawa_prawna FROM roznica_podatkowa WHERE id = ?",
@@ -910,23 +1014,29 @@ def test_miesiace_kwartalnych_zaliczek_wedlug_kwartalow_kalendarzowych() -> None
     )
 
 
-def test_data_ujecia_musi_lezec_w_okresie(spolka) -> None:
-    """Korekta z grudnia 2028 przypisana do okresu 2027 weszłaby do
-    dochodu roku, w którym się nie zdarzyła — a zaliczki liczone
-    narastająco „do miesiąca" po prostu by jej nie zobaczyły."""
+@pytest.mark.parametrize("data_ujecia", [date(2026, 12, 31), date(2028, 12, 1)])
+def test_data_ujecia_musi_lezec_w_okresie(spolka, data_ujecia) -> None:
+    """Korekta dzień przed okresem 2027 (31.12.2026) albo dzień po nim (1.12.2028) nie wchodzi do dochodu tego roku:
+    zaliczki liczone narastająco „do miesiąca” po prostu by jej nie zobaczyły. Wyzwalacz 0037 odrzucał ją dotąd
+    jako `sqlite3.IntegrityError`. Teraz program odmawia kodem `podatki.cit_roznica` z zakresem dat, bez nowego wiersza.
+    Zakres okresu 2027 to 01.01.2027–31.12.2027."""
     cfg, conn, okres_id, _ = spolka
-    with pytest.raises(sqlite3.IntegrityError):
+    przed = conn.execute("SELECT COUNT(*) FROM roznica_podatkowa").fetchone()[0]
+    with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_cit.zapisz_roznice(
             conn,
-            kontekst=kontekst_testowy("korekta z innego roku"),
+            kontekst=kontekst_testowy("korekta spoza okresu"),
             okres_id=okres_id,
-            data_ujecia=date(2028, 12, 1),
+            data_ujecia=data_ujecia,
             rodzaj="nkup",
             kwota=Decimal("100.00"),
             opis="Poza okresem",
             podstawa_prawna="art. 16 ust. 1 ustawy o CIT",
         )
-    conn.rollback()
+    assert blad.value.kod == "podatki.cit_roznica"
+    assert "01.01.2027" in str(blad.value)
+    assert "31.12.2027" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM roznica_podatkowa").fetchone()[0] == przed
 
 
 # ---------------------------------------------------------------------
@@ -1089,3 +1199,47 @@ def test_pozostaly_z_kwartalnym_wierszem_sprzed_zakazu_liczy_zaliczki_miesieczni
     assert brak is None
     assert termin == (date(2027, 2, 20), "Zaliczka CIT za 2027-01 (narastająco)")
     assert skrzynka._termin_zaliczki_okresu(cfg, conn, okres, date(2027, 1, 10), date(2026, 12, 31)) == (None, None)
+
+
+def test_usuniecie_korekty_w_zamknietym_okresie_przechodzi_do_zlozenia_cit8(spolka) -> None:
+    """Okres 2027 zamknięty pieczęcią, CIT-8 za 2027 jeszcze niezłożony: korekta NKUP 100,00 zł dopisana przed
+    złożeniem da się usunąć (pieczęć nie blokuje). Po złożeniu CIT-8 usunięcie odmawia zdaniem
+    (`podatki.cit_roznica_po_cit8`), wiersz zostaje, a surowy DELETE dostaje błąd wyzwalacza z migracji 0507.
+
+    Liczby: dochód przed korektą D, po korekcie D + 100,00 zł; po usunięciu znów D; po złożeniu CIT-8 wiersz
+    nadal jest, więc liczba wierszy ewidencji wynosi 1 więcej niż przed korektą.
+    """
+    cfg, conn, okres_id, _srodek = spolka
+    przed = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id).dochod.dochod
+    roznica_id = uslugi_cit.zapisz_roznice(
+        conn,
+        kontekst=kontekst_testowy("korekta przed złożeniem CIT-8"),
+        okres_id=okres_id,
+        data_ujecia=date(2027, 11, 30),
+        rodzaj="nkup",
+        kwota=Decimal("100.00"),
+        opis="Dopisana przed złożeniem CIT-8",
+        podstawa_prawna="art. 16 ust. 1 ustawy o CIT",
+    )
+    assert uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id).dochod.dochod == przed + Decimal("100.00")
+
+    uslugi_cit.usun_roznice(conn, kontekst=kontekst_testowy("usunięcie korekty"), roznica_id=roznica_id)
+    assert uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id).dochod.dochod == przed
+
+    roznica_id = uslugi_cit.zapisz_roznice(
+        conn,
+        kontekst=kontekst_testowy("korekta przed złożeniem CIT-8, druga"),
+        okres_id=okres_id,
+        data_ujecia=date(2027, 11, 30),
+        rodzaj="nkup",
+        kwota=Decimal("100.00"),
+        opis="Dopisana przed złożeniem CIT-8, druga",
+        podstawa_prawna="art. 16 ust. 1 ustawy o CIT",
+    )
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="CIT-8", zlozono="2028-03-02", okres="2027")
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit.usun_roznice(conn, kontekst=kontekst_testowy("usunięcie po CIT-8"), roznica_id=roznica_id)
+    assert blad.value.kod == "podatki.cit_roznica_po_cit8"
+    assert conn.execute("SELECT COUNT(*) FROM roznica_podatkowa WHERE id = ?", (roznica_id,)).fetchone()[0] == 1
+    with pytest.raises(sqlite3.IntegrityError, match="CIT-8"):
+        conn.execute("DELETE FROM roznica_podatkowa WHERE id = ?", (roznica_id,))

@@ -220,7 +220,7 @@ def _wpis_jpk(conn: sqlite3.Connection, okres: str) -> tuple[_Wpis | None, list[
 _RODZAJE_POZA_REJESTREM: tuple[tuple[str, str], ...] = (
     (
         "import usług: w CSV rejestru ich nie ma, JPK zbiera je osobno",
-        "SELECT COUNT(*) FROM rejestr_vat_import_uslug WHERE okres = ?",
+        "SELECT COUNT(*) FROM rejestr_vat_import_uslug WHERE okres = ? AND anulowany_powod IS NULL",
     ),
     (
         "dostawy z art. 17 ust. 1 pkt 5 ustawy o VAT: w CSV rejestru ich nie ma, JPK zbiera je osobno",
