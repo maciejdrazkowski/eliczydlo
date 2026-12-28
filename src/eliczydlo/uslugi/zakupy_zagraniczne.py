@@ -38,6 +38,7 @@ from pathlib import Path
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core import dziennik
 from eliczydlo.core import zegar
+from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote, parsuj_proporcje_ulamek
 from eliczydlo.core.transakcja import transakcja
@@ -1222,3 +1223,304 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
         vat_9m_pln=vat_9m,
         termin_vat_9m=_termin_vat_9m(zakup.data_obowiazku) if vat_9m is not None else None,
     )
+
+
+@dataclass(frozen=True)
+class WynikKorektyImportuUslug:
+    """Nota korygująca import usług spoza KSeF: wiersz noty, wpis KPiR i zdanie o JPK."""
+
+    faktura_zakupu_id: int
+    pierwotna_faktura_zakupu_id: int
+    kpir_wpis_id: int
+    miesiac_kpir: str
+    okres_vat: str
+    netto_pln: Decimal
+    podatek_pln: Decimal
+    uwaga_jpk: str
+
+
+_GROSZ = Decimal("0.01")
+
+#: Kolumny faktury zakupu, które nota dostaje z pierwotnej albo wylicza. Kolejność bez znaczenia dla bazy.
+_KOLUMNY_NOTY: tuple[str, ...] = (
+    "nr_ksef", "numer_faktury", "sprzedawca_nip", "sprzedawca_nazwa", "nabywca_nip",
+    "data_wystawienia", "data_przyjecia_ksef", "data_nadania_numeru", "data_trwalego_zapisu",
+    "netto", "vat", "brutto", "waluta", "sciezka_xml", "zrodlo", "kraj_dostawcy", "dostawca_nr_vat",
+    "kurs_nbp", "tabela_nbp", "data_zaplaty", "netto_pln", "vat_obcy_pln", "vat_obcy_do_kosztow",
+    "podatek_import_pln", "data_wykonania", "data_obowiazku", "kurs_vat", "tabela_vat", "netto_vat_pln",
+    "usluga_zwolniona", "prawo_do_odliczenia_importu", "proporcja_odliczenia_importu", "sprzedawca_adres",
+    "reprezentacja", "koryguje_faktura_zakupu_id",
+)
+
+#: Kwoty faktury, które nota sumuje z poprzednimi notami tego samego importu (w walucie i w złotych).
+_KWOTY_NOT: tuple[str, ...] = ("netto", "vat", "netto_pln", "vat_obcy_pln", "netto_vat_pln", "podatek_import_pln")
+
+
+def _grosz(kwota: Decimal) -> Decimal:
+    return kwota.quantize(_GROSZ, rounding=ROUND_HALF_UP)
+
+
+def _dec_lub_jeden(wartosc: object) -> Decimal:
+    """Kurs bez wartości oznacza złote (faktura w PLN nie ma kursu)."""
+    return Decimal("1") if wartosc is None else Decimal(str(wartosc))
+
+
+def _jeden(conn: sqlite3.Connection, sql: str, parametry: tuple[object, ...]) -> sqlite3.Row | None:
+    """Pierwszy wiersz z nazwami kolumn. Ustawia `row_factory` na kursorze, nie na połączeniu wołającego."""
+    kursor = conn.cursor()
+    kursor.row_factory = sqlite3.Row
+    return kursor.execute(sql, parametry).fetchone()
+
+
+def _wiersze(conn: sqlite3.Connection, sql: str, parametry: tuple[object, ...]) -> list[sqlite3.Row]:
+    kursor = conn.cursor()
+    kursor.row_factory = sqlite3.Row
+    return kursor.execute(sql, parametry).fetchall()
+
+
+def _slad_ksiegowania(conn: sqlite3.Connection, faktura_zakupu_id: int) -> sqlite3.Row | None:
+    """Wpis KPiR faktury pierwotnej z dziennika: kolumna kosztu, miesiąc i limit samochodu (z wpisu KPiR)."""
+    return _jeden(
+        conn,
+        "SELECT json_extract(d.dane_po, '$.kolumna_kosztu') AS kolumna, k.id AS wpis_id, k.rok AS rok, "
+        "k.miesiac AS miesiac, k.samochod_rodzaj AS samochod_rodzaj "
+        "FROM dziennik_zdarzen d JOIN kpir_wpis k ON k.id = json_extract(d.dane_po, '$.kpir_wpis_id') "
+        "WHERE d.operacja = 'ksiegowanie_faktury_zakupu' AND d.encja = 'kpir_wpis' "
+        "AND json_extract(d.dane_po, '$.faktura_zakupu_id') = ?",
+        (faktura_zakupu_id,),
+    )
+
+
+def dodaj_korekte_importu_uslug(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_zakupu_id: int,
+    numer: str,
+    data_wystawienia: date,
+    data_otrzymania: date,
+    data_przyczyny: date,
+    przyczyna_korekty: str,
+    kwota_netto_roznicy: Decimal | str,
+) -> WynikKorektyImportuUslug:
+    """Nota korygująca import usług spoza KSeF, o ujemnej różnicy netto w walucie faktury.
+
+    Nota to osobny dokument: własny wiersz `faktura_zakupu` z ujemnym netto i podatkiem, wskazujący fakturę pierwotną
+    (`koryguje_faktura_zakupu_id`). Pierwotnej faktury i jej wierszy nie zmienia, a nowego kursu nie pobiera.
+    Kurs, tabela, prawo do odliczenia, proporcja, podstawa częściowego i udział pojazdu idą z pierwotnej. Stawka
+    wynika z pierwotnej: podatek noty to jej podstawa VAT razy podatek i podstawa pierwotnej. Nota domykająca
+    pierwotną do zera bierze resztę groszy z sum.
+
+    Miesiąc KPiR to miesiąc otrzymania noty, a przy `blad_rachunkowy` miesiąc kosztu pierwotnej (gdy ten miesiąc jest
+    zamknięty, wpis idzie w miesiącu otrzymania, jak przy korekcie z KSeF). Okres VAT wynika z `data_przyczyny`.
+
+    Odmowy przed pierwszym zapisem: pierwotna nie jest importem usług spoza KSeF, pierwotna jest notą, różnica nie jest
+    ujemna, suma not przekroczyłaby netto pierwotnej, pierwotna jest środkiem trwałym, pierwotną objął limit kosztu
+    samochodu, nie ma śladu księgowania albo kolumny kosztu, miesiąc KPiR jest zamknięty, a numer noty już istnieje.
+    Zwraca wynik z zdaniem o JPK jak przy zakupie zagranicznym.
+    """
+    roznica = Decimal(str(kwota_netto_roznicy))
+    if przyczyna_korekty not in kpir_model.PRZYCZYNY_KOREKTY_ZAKUPU:
+        raise NieprawidloweDaneError(
+            f"Nieznana przyczyna korekty {przyczyna_korekty!r}: dopuszczone "
+            f"{', '.join(kpir_model.PRZYCZYNY_KOREKTY_ZAKUPU)}.",
+            kod="rejestr_vat.korekta_importu_przyczyna",
+        )
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            pierwotna = _jeden(conn, "SELECT * FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,))
+            if pierwotna is None:
+                raise NieprawidloweDaneError(
+                    f"Brak faktury zakupu id={faktura_zakupu_id}.", kod="rejestr_vat.korekta_importu_brak"
+                )
+            zakup = _jeden(conn, "SELECT * FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,))
+            import_wiersz = _jeden(
+                conn, "SELECT 1 FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+            )
+            if pierwotna["zrodlo"] != "poza_ksef" or import_wiersz is None or zakup is None:
+                raise NieprawidloweDaneError(
+                    f"Faktura zakupu id={faktura_zakupu_id} nie jest importem usług spoza KSeF (albo usługa jest "
+                    "zwolniona u usługodawcy), więc nie ma czego korygować notą.",
+                    kod="rejestr_vat.korekta_importu_nie_import",
+                )
+            if pierwotna["koryguje_faktura_zakupu_id"] is not None:
+                raise NieprawidloweDaneError(
+                    "Notę wystawia się do faktury pierwotnej, nie do innej noty.", kod="rejestr_vat.korekta_importu_nota"
+                )
+            if roznica >= 0:
+                raise NieprawidloweDaneError(
+                    "Różnica netto noty musi być ujemna: nota zmniejsza import.",
+                    kod="rejestr_vat.korekta_importu_dodatnia",
+                )
+            if zakup["srodek_trwaly"]:
+                raise NieprawidloweDaneError(
+                    "Pierwotna faktura jest środkiem trwałym: nota wymaga osobnego ujęcia, którego program nie robi.",
+                    kod="rejestr_vat.korekta_importu_srodek",
+                )
+
+            noty = _wiersze(conn, "SELECT * FROM faktura_zakupu WHERE koryguje_faktura_zakupu_id = ? ORDER BY id", (faktura_zakupu_id,))
+            suma = {pole: sum((Decimal(str(n[pole])) for n in noty), Decimal("0")) for pole in _KWOTY_NOT}
+            zostalo_netto = Decimal(pierwotna["netto"]) + suma["netto"]
+            if -roznica > zostalo_netto:
+                raise NieprawidloweDaneError(
+                    f"Suma not przekroczyłaby netto faktury pierwotnej: zostało {zostalo_netto} zł, nota zmniejsza o "
+                    f"{-roznica} zł.",
+                    kod="rejestr_vat.korekta_importu_przekroczenie",
+                )
+            domyka = -roznica == zostalo_netto
+
+            slad = _slad_ksiegowania(conn, faktura_zakupu_id)
+            if slad is None or slad["kolumna"] is None:
+                raise NieprawidloweDaneError(
+                    f"Brak zapisu księgowania faktury id={faktura_zakupu_id} z kolumną kosztu, więc nie wiadomo, "
+                    "gdzie w KPiR jest koszt. Program tego nie zgaduje.",
+                    kod="kpir.brak_zapisu_vat",
+                )
+            if slad["samochod_rodzaj"] not in (None, kpir_model.SAMOCHOD_BEZ_LIMITU):
+                raise NieprawidloweDaneError(
+                    "Pierwotną objął limit kosztu samochodu (leasing albo ograniczenie). Nota dostałaby ten sam ułamek, "
+                    "a program tego nie liczy dla noty.",
+                    kod="rejestr_vat.korekta_importu_limit",
+                )
+            podstawa_vat = Decimal(pierwotna["netto_vat_pln"])
+            if podstawa_vat == 0:
+                raise NieprawidloweDaneError(
+                    "Faktura pierwotna ma zerową podstawę VAT importu, więc nie da się wyliczyć stawki noty.",
+                    kod="rejestr_vat.korekta_importu_podstawa",
+                )
+
+            kurs_nbp = _dec_lub_jeden(pierwotna["kurs_nbp"])
+            kurs_vat = _dec_lub_jeden(pierwotna["kurs_vat"])
+            vat_pierwotnej = Decimal(pierwotna["vat"])
+            podatek_pierwotnej = Decimal(pierwotna["podatek_import_pln"])
+
+            if domyka:
+                vat_waluta = -(vat_pierwotnej + suma["vat"])
+                netto_pln = -(Decimal(pierwotna["netto_pln"]) + suma["netto_pln"])
+                vat_obcy_pln = -(Decimal(pierwotna["vat_obcy_pln"]) + suma["vat_obcy_pln"])
+                netto_vat_pln = -(podstawa_vat + suma["netto_vat_pln"])
+                podatek = -(podatek_pierwotnej + suma["podatek_import_pln"])
+            else:
+                vat_waluta = _grosz(roznica * vat_pierwotnej / Decimal(pierwotna["netto"]))
+                netto_pln = _grosz(roznica * kurs_nbp)
+                vat_obcy_pln = _grosz(vat_waluta * kurs_nbp)
+                netto_vat_pln = _grosz(roznica * kurs_vat)
+                podatek = _grosz(netto_vat_pln * podatek_pierwotnej / podstawa_vat)
+
+            miesiac_otrzymania = data_otrzymania.strftime("%Y-%m")
+            if przyczyna_korekty == "blad_rachunkowy":
+                if kpir_model.czy_miesiac_zamkniety(conn, slad["miesiac"]):
+                    miesiac_wpisu, zamkniety_pierwotny = miesiac_otrzymania, slad["miesiac"]
+                else:
+                    miesiac_wpisu, zamkniety_pierwotny = slad["miesiac"], None
+                korekta_bledu = True
+            else:
+                miesiac_wpisu, zamkniety_pierwotny, korekta_bledu = miesiac_otrzymania, None, False
+            kpir_model.wymagaj_miesiac_otwarty(conn, miesiac_wpisu)
+
+            nr_ksef = f"{pierwotna['nr_ksef']}-KOR-{numer}"
+            if _jeden(conn, "SELECT id FROM faktura_zakupu WHERE nr_ksef = ?", (nr_ksef,)) is not None:
+                raise NieprawidloweDaneError(
+                    f"Nota o numerze {numer} do faktury id={faktura_zakupu_id} jest już w programie. Drugi raz jej nie dodaję.",
+                    kod="rejestr_vat.korekta_importu_duplikat",
+                )
+
+            okres_vat = data_przyczyny.strftime("%Y-%m")
+            wartosci: dict[str, object] = {
+                "nr_ksef": nr_ksef,
+                "numer_faktury": numer,
+                "sprzedawca_nip": None,
+                "sprzedawca_nazwa": pierwotna["sprzedawca_nazwa"],
+                "nabywca_nip": pierwotna["nabywca_nip"],
+                "data_wystawienia": data_wystawienia.isoformat(),
+                "data_przyjecia_ksef": data_otrzymania.isoformat(),
+                "data_nadania_numeru": data_wystawienia.isoformat(),
+                "data_trwalego_zapisu": data_wystawienia.isoformat(),
+                "netto": str(roznica),
+                "vat": str(vat_waluta),
+                "brutto": str(roznica + vat_waluta),
+                "waluta": pierwotna["waluta"],
+                "sciezka_xml": "",
+                "zrodlo": "poza_ksef",
+                "kraj_dostawcy": pierwotna["kraj_dostawcy"],
+                "dostawca_nr_vat": pierwotna["dostawca_nr_vat"],
+                "kurs_nbp": pierwotna["kurs_nbp"],
+                "tabela_nbp": pierwotna["tabela_nbp"],
+                "data_zaplaty": pierwotna["data_zaplaty"],
+                "netto_pln": str(netto_pln),
+                "vat_obcy_pln": str(vat_obcy_pln),
+                "vat_obcy_do_kosztow": pierwotna["vat_obcy_do_kosztow"],
+                "podatek_import_pln": str(podatek),
+                "data_wykonania": data_przyczyny.isoformat(),
+                "data_obowiazku": data_przyczyny.isoformat(),
+                "kurs_vat": pierwotna["kurs_vat"],
+                "tabela_vat": pierwotna["tabela_vat"],
+                "netto_vat_pln": str(netto_vat_pln),
+                "usluga_zwolniona": pierwotna["usluga_zwolniona"],
+                "prawo_do_odliczenia_importu": pierwotna["prawo_do_odliczenia_importu"],
+                "proporcja_odliczenia_importu": pierwotna["proporcja_odliczenia_importu"],
+                "sprzedawca_adres": pierwotna["sprzedawca_adres"],
+                "reprezentacja": pierwotna["reprezentacja"],
+                "koryguje_faktura_zakupu_id": faktura_zakupu_id,
+            }
+            kolumny = ", ".join(_KOLUMNY_NOTY)
+            znaki = ", ".join("?" for _ in _KOLUMNY_NOTY)
+            cur = conn.execute(
+                f"INSERT INTO faktura_zakupu ({kolumny}) VALUES ({znaki})",
+                tuple(wartosci[k] for k in _KOLUMNY_NOTY),
+            )
+            nota_id = wymagany_lastrowid(cur)
+
+            _, rejestr_zakup_id = import_uslug.zasilanie_import_uslug(
+                conn,
+                nota_id,
+                srodek_trwaly=False,
+                podstawa_czesciowego=zakup["podstawa_czesciowego"],
+                udzial_pojazdu=None if zakup["udzial_pojazdu"] is None else Decimal(str(zakup["udzial_pojazdu"])),
+            )
+            if rejestr_zakup_id is None:
+                raise RuntimeError("Zasilenie noty nie zwróciło wiersza zakupu: to błąd programu, nie danych.")
+            k_43 = _jeden(conn, "SELECT k_43 FROM rejestr_vat_zakup WHERE id = ?", (rejestr_zakup_id,))
+            vat_do_odliczenia = Decimal("0") if k_43 is None or k_43["k_43"] is None else Decimal(str(k_43["k_43"]))
+            vat_nieodliczony = podatek - vat_do_odliczenia
+
+            ksiegowanie = kpir_model.zaksieguj_fakture_zakupu(
+                conn,
+                nota_id,
+                miesiac=miesiac_wpisu,
+                kolumna_kosztu=str(slad["kolumna"]),
+                srodek_trwaly=False,
+                vat_nieodliczony=vat_nieodliczony,
+                korekta_bledu=korekta_bledu,
+                miesiac_pierwotny_zamkniety=zamkniety_pierwotny,
+                samochod_rodzaj=kpir_model.SAMOCHOD_BEZ_LIMITU,
+            )
+            if ksiegowanie is None:
+                raise RuntimeError("Księgowanie noty zwróciło brak wpisu: to błąd programu, nie danych.")
+
+            dziennik.zapisz(
+                conn,
+                operacja="korekta_importu_uslug_zapisana",
+                encja="faktura_zakupu",
+                encja_id=nota_id,
+                dane_po={
+                    "koryguje_faktura_zakupu_id": faktura_zakupu_id,
+                    "data_otrzymania": data_otrzymania.isoformat(),
+                    "przyczyna_korekty": przyczyna_korekty,
+                    "kwota_netto_roznicy": str(roznica),
+                    "okres_vat": okres_vat,
+                    "miesiac_kpir": miesiac_wpisu,
+                },
+            )
+            uwaga = _zdanie_o_zlozonym_okresie_zakupu(cfg, conn, okres_vat)
+            return WynikKorektyImportuUslug(
+                faktura_zakupu_id=nota_id,
+                pierwotna_faktura_zakupu_id=faktura_zakupu_id,
+                kpir_wpis_id=ksiegowanie.wpis_id,
+                miesiac_kpir=miesiac_wpisu,
+                okres_vat=okres_vat,
+                netto_pln=netto_pln,
+                podatek_pln=podatek,
+                uwaga_jpk=uwaga,
+            )
