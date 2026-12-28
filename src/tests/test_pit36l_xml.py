@@ -1274,3 +1274,61 @@ def test_kwartalna_zaliczka_za_marzec_po_koncu_lutego_wchodzi_do_naleznych_i_zap
     assert dane.zaliczki_zaplacone_rocznie == Decimal("3800")
     assert dane.zaliczki_nalezne_rocznie == Decimal("3800")
     assert dane.kwota_do_doplaty == Decimal("0")
+
+
+def test_zeznanie_pit36l_xml_niesie_kwartalna_zaliczke_za_marzec_po_koncu_lutego(conn):
+    """Ten sam scenariusz co w teście wyżej (liniowiec, koniec 28.02.2026, przychód 20 000 zł, zaliczka za marzec
+    3 800 zł wpłacona 20.04). Ręcznie: 19 % × 20 000 zł = 3 800 zł. Oczekiwane: XML przechodzi XSD (`buduj_xml` waliduje),
+    a zaliczka za marzec (miesiąc 3) jest w zaliczkach miesięcznych należna 3 800 zł i zapłacona 3 800 zł. Pozycje
+    XML są w `_zeznanie_z_bazy`; porównanie dotyczy sumy zaliczek w zeznaniu, a nie pojedynczego pola XML, bo
+    numery pozycji zależą od wzoru roku."""
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania="liniowy",
+        status_vat="niezarejestrowany",
+        czestotliwosc_jpk="miesieczna",
+        zaliczki_sposob="kwartalne",
+        wczesniejsza_dzialalnosc=False,
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+    )
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac="2026-01",
+        data_zdarzenia=date(2026, 1, 10),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="9990001122",
+        nazwa_kontrahenta="Kontrahent",
+        opis="Faktura",
+        kwota_netto=Decimal("20000"),
+        nip_pracodawcow=[],
+    )
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(2026, 4, 20),
+        okres="2026-03",
+        kwota=Decimal("3800"),
+    )
+    zamkniecie_roku.zapisz_remanent_koncowy(
+        conn,
+        rok=2026,
+        data_spisu=date(2026, 2, 28),
+        wartosc=Decimal("0"),
+        pozycje=[],
+        dni_spisu_zakonczenia=frozenset({date(2026, 2, 28)}),
+        ze_spisu_zakonczenia=True,
+    )
+
+    dane, zaliczki, xml = _zeznanie_z_bazy(conn, od_dzialalnosci=date(2026, 1, 1))
+
+    marzec = next(z for z in zaliczki if z.miesiac == 3)
+    assert marzec.nalezna == Decimal("3800")
+    assert marzec.zaplacona == Decimal("3800")
+    assert sum((z.nalezna for z in zaliczki), Decimal("0")) == dane.zaliczki_nalezne_rocznie
+    assert WalidatorXSD(SCHEMATY_XSD_DOMYSLNE / wzor_dla_roku(2026).plik_xsd).waliduj(xml).ok
