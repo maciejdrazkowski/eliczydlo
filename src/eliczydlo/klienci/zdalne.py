@@ -233,6 +233,9 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "przychody_pit8ar",
         "pobierz_plan_faktury",
         "pobierz_plany_faktur",
+        # Stan formularza i lista stałych klientów czytają tylko bazę kopii, bez XML.
+        "pobierz_stalych_klientow",
+        "pobierz_stan_formularza_faktury",
         "pobierz_polityke_rachunkowosci",
         "pobierz_podpowiedz_reguly_zakupu",
         "pobierz_podsumowanie",
@@ -312,6 +315,8 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         "pobierz_diagnostyke",
         "pobierz_opis_srodowiska",
         "pobierz_podmioty_rejestru",
+        # Propozycja czyta XML ostatniej faktury nabywcy, a ten plik leży na serwerze.
+        "pobierz_propozycje_faktury",
         "pobierz_stan_kopii",
         # Podglądy plików JPK czytają pliki zapisane na serwerze, nie na laptopie: JPK_KR_PD
         # generuje serwer do `biezace/<rok>/jpk`, a kopia laptopa tego katalogu nie ma.

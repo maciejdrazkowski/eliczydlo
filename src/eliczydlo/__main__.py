@@ -8126,6 +8126,37 @@ def _polecenie_faktury_email(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_faktury_propozycja(args: argparse.Namespace) -> int:
+    """`faktury propozycja --nip` — propozycja faktury dla stałego nabywcy z jego ostatniej faktury FV.
+    Pozycje, termin i adres idą z tej faktury; JST, GV, GTU, TP i znaczniki usług wypisuje się do potwierdzenia,
+    bo formularz ich nie zaznacza. Niczego nie zapisuje."""
+    from eliczydlo.bledy import FakturyError
+    from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi import formularz_faktury as uslugi_formularz
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        try:
+            propozycja = polecenia.pobierz_propozycje_faktury(
+                cfg,
+                conn,
+                args.nip,
+                date.today(),
+                kontekst=_kontekst(cfg, f"faktury propozycja {args.nip}"),
+            )
+        # ValueError: odtworzenie XML ostatniej faktury z bazy (brak pliku, zły XML) to zwykły ValueError.
+        except (FakturyError, ValueError) as e:
+            print(f"BŁĄD: {e}")
+            return 1
+    finally:
+        conn.close()
+    if propozycja is None:
+        print(f"BŁĄD: Nabywca {args.nip} nie ma wystawionej faktury FV, więc nie ma z czego przygotować propozycji.")
+        return 1
+    print(uslugi_formularz.opis_propozycji(propozycja))
+    return 0
+
+
 def _polecenie_faktury_wezwanie(args: argparse.Namespace) -> int:
     """`faktury wezwanie` — wyliczenie wezwania do zapłaty dla
     nieopłaconej faktury sprzedaży: odsetki ustawowe za opóźnienie
@@ -24270,6 +24301,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         metavar="RRRR-MM-DD",
         help="dzień naliczenia odsetek (bez niego dziś)",
     )
+    propozycja_parser = faktury_sub.add_parser(
+        "propozycja",
+        help=(
+            "propozycja faktury dla stałego nabywcy z jego ostatniej faktury FV "
+            "(pozycje, termin, adres); JST, GV, GTU, TP i znaczniki usług tylko do potwierdzenia; niczego nie zapisuje"
+        ),
+    )
+    propozycja_parser.add_argument("--nip", required=True, metavar="NIP", help="NIP nabywcy, np. 1111111111")
     wezwanie_wystaw_parser = faktury_sub.add_parser(
         "wezwanie-wystaw",
         help="zapisz wezwanie do zapłaty (PDF) z wpisem w dzienniku zdarzeń",
@@ -29149,6 +29188,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "teka":
         return _polecenie_faktury_teka(args)
+
+    if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "propozycja":
+        return _polecenie_faktury_propozycja(args)
 
     if args.polecenie == "faktury" and (
         getattr(args, "faktury_polecenie", None) == "wezwanie"

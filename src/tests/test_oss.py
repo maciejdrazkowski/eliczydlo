@@ -15,7 +15,7 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core import zegar
 from eliczydlo.faktury.model import DaneFaktury, DaneKorekty, DaneZaliczki, KursNbp, Podmiot, PozycjaFaktury
-from eliczydlo.klienci import polecenia
+from eliczydlo.klienci import formularze_faktury, polecenia
 from eliczydlo.oss import model as oss_model
 from eliczydlo.oss import sprzedaz
 from eliczydlo.oss.model import OssPozycja
@@ -795,13 +795,13 @@ def test_wiersz_poleceniowy_przyjmuje_pola_oss_a_nieznane_pole_odmawia():
     from eliczydlo.bledy import BladFormularzaFakturyError
     from eliczydlo.klienci import polecenia
 
-    wiersze = polecenia._wiersze_pozycji_z_formularza(
+    wiersze = formularze_faktury.wiersze_pozycji_z_formularza(
         [{"nazwa": "Towar", "ilosc": "1", "jm": "szt", "cena_netto": "8000", "stawka_vat": "np I",
           "oss_rodzaj": "wsto", "oss_stawka_panstwa": "19", "oss_zrodlo_stawki": "DE: 19 %"}]
     )
     assert wiersze[0].oss_rodzaj == "wsto"
     with pytest.raises(BladFormularzaFakturyError):
-        polecenia._wiersze_pozycji_z_formularza(
+        formularze_faktury.wiersze_pozycji_z_formularza(
             [{"nazwa": "Towar", "ilosc": "1", "jm": "szt", "cena_netto": "8000", "stawka_vat": "np I",
               "oss_nieznane": "x"}]
         )
@@ -813,7 +813,7 @@ def test_wiersz_z_samym_oss_bez_nazwy_i_ceny_to_odmowa_a_nie_pominiecie():
     from eliczydlo.bledy import BladFormularzaFakturyError
     from eliczydlo.klienci import formularze_faktury
 
-    wiersze = polecenia._wiersze_pozycji_z_formularza(
+    wiersze = formularze_faktury.wiersze_pozycji_z_formularza(
         [
             {"nazwa": "Towar", "ilosc": "1", "jm": "szt", "cena_netto": "8000", "stawka_vat": "np I",
              "oss_rodzaj": "wsto", "oss_stawka_panstwa": "19", "oss_zrodlo_stawki": "DE: 19 %"},
