@@ -8164,60 +8164,61 @@ def _zaplac_skladki_jdg(
     uwagi: str | None,
     plik: Path | None,
 ) -> WynikWplatyPlatnika:
-    listy = _listy_dra(conn, okres)
-    if not listy:
-        with operacja(conn, kontekst), transakcja(conn):
-            wplata_id = _zapisz_wplate_skladek(
-                cfg, conn, kontekst=kontekst, data=data, okres=okres, kwota=kwota, uwagi=uwagi, plik=plik
+    with operacja(conn, kontekst), transakcja(conn):
+        listy = _listy_dra(conn, okres)
+        if not listy:
+            with operacja(conn, kontekst), transakcja(conn):
+                wplata_id = _zapisz_wplate_skladek(
+                    cfg, conn, kontekst=kontekst, data=data, okres=okres, kwota=kwota, uwagi=uwagi, plik=plik
+                )
+            return WynikWplatyPlatnika(
+                wplata_id,
+                None,
+                f"Wpłata {kwota} zł za DRA {okres} zapisana. Brak zatwierdzonej listy z wypłatą "
+                "w tym miesiącu: nie ma składek płatnika do ujęcia w KPiR.",
             )
-        return WynikWplatyPlatnika(
-            wplata_id,
-            None,
-            f"Wpłata {kwota} zł za DRA {okres} zapisana. Brak zatwierdzonej listy z wypłatą "
-            "w tym miesiącu: nie ma składek płatnika do ujęcia w KPiR.",
-        )
 
-    # Kol. 15 za DRA już stoi w KPiR: wpłata dopisuje tylko siebie. Sprawdzenie idzie przed liczeniem należności,
-    # bo wtedy ekwiwalent sprzed poprawki nie oznacza braku wpisu, tylko wpis już zrobiony.
-    wplaty = _wplaty_skladek(conn, okres)
-    if any(kpir is not None for _, _, kpir in wplaty):
-        with operacja(conn, kontekst), transakcja(conn):
-            wplata_id = _zapisz_wplate_skladek(
-                cfg, conn, kontekst=kontekst, data=data, okres=okres, kwota=kwota, uwagi=uwagi, plik=plik
+        # Kol. 15 za DRA już stoi w KPiR: wpłata dopisuje tylko siebie. Sprawdzenie idzie przed liczeniem należności,
+        # bo wtedy ekwiwalent sprzed poprawki nie oznacza braku wpisu, tylko wpis już zrobiony.
+        wplaty = _wplaty_skladek(conn, okres)
+        if any(kpir is not None for _, _, kpir in wplaty):
+            with operacja(conn, kontekst), transakcja(conn):
+                wplata_id = _zapisz_wplate_skladek(
+                    cfg, conn, kontekst=kontekst, data=data, okres=okres, kwota=kwota, uwagi=uwagi, plik=plik
+                )
+            return WynikWplatyPlatnika(
+                wplata_id, None, _komunikat_wplaty_przy_zaksiegowanej_kol15(conn, listy, okres, kwota)
             )
-        return WynikWplatyPlatnika(
-            wplata_id, None, _komunikat_wplaty_przy_zaksiegowanej_kol15(conn, listy, okres, kwota)
+        try:
+            naleznosc = uslugi_zus.naleznosc_dra(cfg, conn, okres, data)
+        except NieprawidloweDaneError as blad:
+            if blad.kod != "zus.dra_rca_ekwiwalent_sprzed_poprawki":
+                raise
+            # Wpłata to fakt z banku: zapisujemy ją nawet wtedy, gdy DRA nie da się zestawić z ekwiwalentem sprzed
+            # poprawki bez podstawy. Bez należności program nie wie, czy wpłata pokrywa całość, więc kol. 15 nie idzie.
+            # Pozostałe odmowy nadal zatrzymują zapis wpłaty, jak dotąd.
+            return _zapisz_wplate_bez_wpisu(
+                cfg,
+                conn,
+                kontekst,
+                uwagi=uwagi,
+                plik=plik,
+                okres=okres,
+                data=data,
+                kwota=kwota,
+                przyczyna=(
+                    f"należności DRA za {okres} nie da się policzyć ({blad}), więc program nie wie, czy wpłata pokrywa "
+                    "całość. Ujęcie w KPiR to decyzja właściciela, po zestawieniu DRA"
+                ),
+            )
+        wynik = _zaplac_skladki_jdg_z_listami(
+            cfg, conn, kontekst=kontekst, okres=okres, data=data, kwota=kwota, uwagi=uwagi, plik=plik,
+            listy=listy, wplaty=wplaty, nalezne=naleznosc.kwota,
         )
-    try:
-        naleznosc = uslugi_zus.naleznosc_dra(cfg, conn, okres, data)
-    except NieprawidloweDaneError as blad:
-        if blad.kod != "zus.dra_rca_ekwiwalent_sprzed_poprawki":
-            raise
-        # Wpłata to fakt z banku: zapisujemy ją nawet wtedy, gdy DRA nie da się zestawić z ekwiwalentem sprzed
-        # poprawki bez podstawy. Bez należności program nie wie, czy wpłata pokrywa całość, więc kol. 15 nie idzie.
-        # Pozostałe odmowy nadal zatrzymują zapis wpłaty, jak dotąd.
-        return _zapisz_wplate_bez_wpisu(
-            cfg,
-            conn,
-            kontekst,
-            uwagi=uwagi,
-            plik=plik,
-            okres=okres,
-            data=data,
-            kwota=kwota,
-            przyczyna=(
-                f"należności DRA za {okres} nie da się policzyć ({blad}), więc program nie wie, czy wpłata pokrywa "
-                "całość. Ujęcie w KPiR to decyzja właściciela, po zestawieniu DRA"
-            ),
-        )
-    wynik = _zaplac_skladki_jdg_z_listami(
-        cfg, conn, kontekst=kontekst, okres=okres, data=data, kwota=kwota, uwagi=uwagi, plik=plik,
-        listy=listy, wplaty=wplaty, nalezne=naleznosc.kwota,
-    )
-    # Dopłata roczna (ryczałt bez rocznego rozliczenia) nie wchodzi do należności: komunikat wpisuje to jawnie.
-    if not naleznosc.uwaga:
-        return wynik
-    return dataclasses.replace(wynik, komunikat=f"{wynik.komunikat} {naleznosc.uwaga}")
+        # Dopłata roczna (ryczałt bez rocznego rozliczenia) nie wchodzi do należności: komunikat wpisuje to jawnie.
+        if not naleznosc.uwaga:
+            return wynik
+        return dataclasses.replace(wynik, komunikat=f"{wynik.komunikat} {naleznosc.uwaga}")
 
 
 def _zaplac_skladki_jdg_z_listami(
