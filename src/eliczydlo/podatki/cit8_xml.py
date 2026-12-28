@@ -54,6 +54,8 @@ class DaneCit8:
     podmiot: PodmiotCit8
     okres_od: date
     okres_do: date
+    #: Kod celu złożenia (`etd:TCelZlozenia`): "1" zeznanie pierwotne, "2" korekta.
+    cel_zlozenia: str
     #: Pozycje sekcji PozycjeSzczegolowe, klucz `P_…` (także `P_142_1`).
     pozycje: Mapping[str, Wartosc]
     #: Rzędy załącznika CIT-8/O; `None`, gdy załącznika nie ma.
@@ -126,7 +128,7 @@ def buduj_xml(dane: DaneCit8, *, katalog_xsd: Path) -> bytes:
         wersjaSchemy="1-0E",
     )
     el(naglowek, "WariantFormularza", wzor.wariant)
-    el(naglowek, "CelZlozenia", "1", poz="P_7")
+    el(naglowek, "CelZlozenia", dane.cel_zlozenia, poz="P_7")
     el(naglowek, "OkresOd", dane.okres_od.isoformat(), poz="P_4")
     el(naglowek, "OkresDo", dane.okres_do.isoformat(), poz="P_5")
     el(naglowek, "KodUrzedu", podmiot.kod_urzedu)

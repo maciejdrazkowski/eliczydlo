@@ -104,6 +104,7 @@ from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.ksiegi.model import OkresObrotowy, na_grosze, z_groszy
 from eliczydlo.kursy.nbp import przelicz_euro
 from eliczydlo.podatki import cit8_odpowiedzi, cit_straty, rejestr_regul, wplaty
+from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.terminarz.swieta import swieta_ustawowe
 
 _ZLOTY = Decimal("1")
@@ -695,11 +696,12 @@ def zapisz_roznice(
             "korekty bierze się z jej RODZAJU, nie ze znaku kwoty — minus "
             "odwróciłby korektę po cichu.", kod="podatki.cit_roznica"
         )
-    if ksiegi_zamkniecie.czy_zamkniety(conn, okres_id):
+    rok = ksiegi_model.okres_po_id(conn, okres_id).data_od.year
+    if zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8, str(rok)):
         raise NieprawidloweDaneError(
-            "Okres obrotowy jest zamknięty: ewidencji różnic podatkowych już się w nim nie zmienia, więc korekty "
-            "nie da się tu dopisać. Gdy CIT-8 za ten rok jest złożony, złóż jego korektę poza programem.",
-            kod="podatki.cit_roznica_okres_zamkniety",
+            f"Za {rok} rok złożono CIT-8: ewidencji różnic podatkowych już się w tym okresie nie zmienia, więc "
+            "korekty nie da się tu dopisać. Korektę CIT-8 złóż poza programem.",
+            kod="podatki.cit_roznica_po_cit8",
         )
     okres = ksiegi_model.okres_po_id(conn, okres_id)
     if not okres.data_od <= data_ujecia <= okres.data_do:
@@ -763,13 +765,26 @@ def usun_roznice(conn: sqlite3.Connection, roznica_id: int) -> None:
     zdarzeniem gospodarczym, które trzeba zachować w historii; sama
     księga pozostaje nietknięta i dopisywalna.
 
-    Granicą jest ZAMKNIĘCIE OKRESU, nie ten kod: po zamknięciu usunięcie
-    odbija się o wyzwalacz migracji 0037, bo dochód roku zamkniętego
-    wszedł już do zeznania.
+    Granicą jest ZŁOŻONY CIT-8 za rok okresu, a nie zamknięcie okresu: po jego złożeniu
+    wyzwalacz z migracji o ewidencji różnic odrzuca usunięcie, bo dochód roku wszedł już do zeznania.
 
     Brak wiersza o tym `id` jest błędem, nie cichym powodzeniem —
     inaczej literówka w numerze wyglądałaby jak udane usunięcie."""
     with transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT okres_id FROM roznica_podatkowa WHERE id = ?", (roznica_id,)
+        ).fetchone()
+        if wiersz is None:
+            raise PodatkiError(
+                f"Nie ma korekty dochodu o numerze {roznica_id} — nic nie usunięto.", kod="podatki.roznica_nieznana"
+            )
+        okres = ksiegi_model.okres_po_id(conn, int(wiersz[0]))
+        if zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8, str(okres.data_od.year)):
+            raise PodatkiError(
+                f"Za {okres.data_od.year} rok złożono CIT-8, więc korekta {roznica_id} weszła do zeznania. "
+                "Program jej nie usuwa; korektę CIT-8 składa się poza programem. Nic nie usunięto.",
+                kod="podatki.cit_roznica_po_cit8",
+            )
         # Nkup z odwróceniem nie usuwa się: klucz obcy `odwrocenie_nkup.nkup_roznica_id` blokuje
         # DELETE. Odmowa wskazuje korektę odwracającą, którą trzeba usunąć najpierw.
         odwrocenie = conn.execute(
@@ -2135,10 +2150,12 @@ class Zaliczka:
     #: Zwolnienie z zaliczek na starcie (art. 25 ust. 11–16): odpowiedź człowieka
     #: „korzysta” za rok okresu. Zaliczki tego roku są zerem.
     zwolniona_z_zaliczek: bool = False
+    #: Strata z lat ubiegłych odliczona w roku okresu (`_odliczenie_straty`), już odjęta od podstawy zaliczki.
+    odliczenie_straty: Decimal = Decimal("0")
 
     @property
     def podstawa(self) -> Decimal:
-        return podstawa_opodatkowania(self.dochod.dochod)
+        return podstawa_opodatkowania(self.dochod.dochod - self.odliczenie_straty)
 
     def naleznosc_za_miesiac(self, podatek_poprzedni: Decimal) -> Decimal:
         """Zaliczka należna za okres tej zaliczki, bez odjęcia wpłat: podatek narastająco do `miesiac` minus
@@ -2214,6 +2231,14 @@ def _wymagaj_okresu_wplat_na_granicy(
         )
 
 
+def _odliczenie_straty(conn: sqlite3.Connection, rok: int) -> Decimal:
+    """Suma straty z lat ubiegłych odliczonej w `rok` (tabela strat CIT)."""
+    return sum(
+        (kwota for _strata, kwota, _wczesniej in cit_straty.odliczenia_roku(conn, rok)),
+        Decimal("0"),
+    )
+
+
 def podatek_do_poprzedniej_zaliczki(
     conn: sqlite3.Connection, *, okres: OkresObrotowy, miesiac: str | None, stawka: Decimal
 ) -> Decimal:
@@ -2225,7 +2250,8 @@ def podatek_do_poprzedniej_zaliczki(
     koniec = _ostatni_dzien_miesiaca(rok, mies)
     dochod = dochod_podatkowy(conn, okres=okres, na_dzien=koniec)
     dochod.sprawdz()
-    return podatek(podstawa_opodatkowania(dochod.dochod), stawka=stawka)
+    odliczenie = _odliczenie_straty(conn, okres.data_do.year)
+    return podatek(podstawa_opodatkowania(dochod.dochod - odliczenie), stawka=stawka)
 
 
 def zaliczka(
@@ -2275,6 +2301,7 @@ def zaliczka(
     )
     dochod = dochod_podatkowy(conn, okres=okres, na_dzien=na_dzien)
     dochod.sprawdz()
+    odliczenie = _odliczenie_straty(conn, okres.data_do.year)
 
     return Zaliczka(
         miesiac=miesiac,
@@ -2282,8 +2309,9 @@ def zaliczka(
         stawka=stawka,
         status_podatnika=karta.status_podatnika,
         podatek_narastajaco=podatek(
-            podstawa_opodatkowania(dochod.dochod), stawka=stawka
+            podstawa_opodatkowania(dochod.dochod - odliczenie), stawka=stawka
         ),
+        odliczenie_straty=odliczenie,
         zaplacono=wplaty.suma_zaplacona_za_okresy_do(
             conn,
             rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
@@ -2413,10 +2441,7 @@ def ewidencja_roczna(
         # Odmowa kotwicy to błąd programu z komunikatem, a nie ślad stosu: wołający pokazuje go pod odbiorcę.
         raise PodatkiError(str(blad), kod="podatki.cit_kotwica_niezgodna") from blad
     ostatni = f"{okres.data_do.year:04d}-{okres.data_do.month:02d}"
-    odliczenie = sum(
-        (kwota for _strata, kwota, _wczesniej in cit_straty.odliczenia_roku(conn, okres.data_do.year)),
-        Decimal("0"),
-    )
+    odliczenie = _odliczenie_straty(conn, okres.data_do.year)
     return EwidencjaRoczna(
         okres=okres,
         status_podatnika=karta.status_podatnika,

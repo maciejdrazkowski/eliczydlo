@@ -30,7 +30,10 @@ from PySide6.QtWidgets import QDialog
 from eliczydlo.core import db
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi_jpk import PodgladJPKDialog, PotwierdzenieWysylkiJPKDialog
+from eliczydlo.gui.screens import vat_jpk as vat_modul
 from eliczydlo.gui.screens.vat_jpk import EkranVatJpk, OknoPodgladuJpk
+from eliczydlo.kursy import nbp
+from eliczydlo.kursy.nbp import WynikKursu
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
@@ -41,6 +44,7 @@ from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi.jpk import PodgladV7
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from tests.conftest import REPO_ROOT, XSD_DIR, oznacz_profil_vat
+from tests.test_gui_faktury_zakup import _z_dysku
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 from tests.test_uslugi_zwolnienie_vat import _sprzedaz_przed_i_po_15_wrzesnia
 from tests.test_jpk_podglad import (
@@ -2161,3 +2165,128 @@ def test_rejestry_pokazuja_znacznik_dokumentu_spoza_ksef_zamiast_off(qtbot, nr_k
 
     assert model_sprzedazy.data(model_sprzedazy.index(0, kolumna_ksef)) == oczekiwany
     assert model_zakupu.data(model_zakupu.index(0, kolumna_ksef)) == oczekiwany
+
+
+def _ekran_vat(qtbot, watek_gotowy):
+    """Ekran VAT i JPK na świeżej bazie; czeka na koniec sprawdzenia statusu VAT w konstruktorze."""
+    cfg, watek = watek_gotowy
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(), timeout=5000)
+    return ekran
+
+
+def test_okno_potwierdza_kurs_przez_watek_z_cfg(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
+    ekran = _ekran_vat(qtbot, watek_gotowy)
+
+    monkeypatch.setattr(vat_modul.QInputDialog, "getInt", lambda *a, **k: (2027, True))
+    monkeypatch.setattr(vat_modul.QMessageBox, "information", lambda *a, **k: None)
+    monkeypatch.setattr(
+        nbp,
+        "kurs_dnia",
+        lambda waluta, dzien, client=None: WynikKursu(
+            waluta="EUR",
+            na_dzien=dzien,
+            kurs=Decimal("4.3770"),
+            tabela="193/A/NBP/2026",
+            data_publikacji=dzien,
+        ),
+    )
+
+    with pomost_zadan.czekaj_na(qtbot, vat_modul._POL_KURS, timeout=5000):
+        ekran._potwierdz_kurs()
+
+    wiersz = _z_dysku(
+        tmp_path / "test.db",
+        lambda c: c.execute("SELECT rok, kurs, tabela FROM maly_podatnik_kurs WHERE rok = 2027").fetchone(),
+    )
+    assert tuple(wiersz) == (2027, "4.3770", "193/A/NBP/2026")
+
+
+def test_okno_potwierdza_i_cofa_zerowa_sprzedaz_przez_watek(
+    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Okno zapisuje zerową sprzedaż za rok przez wątek tą samą funkcją co CLI i cofa ją tak samo."""
+    ekran = _ekran_vat(qtbot, watek_gotowy)
+    monkeypatch.setattr(vat_modul.QInputDialog, "getInt", lambda *a, **k: (2026, True))
+    # Po zapisie okno pokazuje komunikat z rokiem; prawdziwe okno modalne zatrzymałoby test.
+    monkeypatch.setattr(vat_modul.QMessageBox, "information", lambda *a, **k: None)
+
+    with pomost_zadan.czekaj_na(qtbot, vat_modul._POL_ZEROWA, timeout=5000):
+        ekran._potwierdz_zerowa_sprzedaz()
+    lata = _z_dysku(tmp_path / "test.db", lambda c: c.execute("SELECT rok FROM zerowa_sprzedaz_vat").fetchall())
+    assert [tuple(wiersz) for wiersz in lata] == [(2026,)]
+
+    with pomost_zadan.czekaj_na(qtbot, vat_modul._POL_ZEROWA_COFNIJ, timeout=5000):
+        ekran._cofnij_zerowa_sprzedaz()
+    assert _z_dysku(tmp_path / "test.db", lambda c: c.execute("SELECT COUNT(*) FROM zerowa_sprzedaz_vat").fetchone()[0]) == 0
+
+
+def test_okno_mowi_za_ktory_rok_zapisano_i_cofnieto_zerowa_sprzedaz(
+    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Po zapisaniu i cofnięciu zerowej sprzedaży okno mówi, za który rok, jak CLI. Ekran nie ma tabeli
+    ani kafelka, który by to pokazał, więc bez komunikatu nie widać, czy i za jaki rok zapisano potwierdzenie.
+
+    MUTACJA-DOWÓD: usunięcie gałęzi `_POL_ZEROWA` w `_wynik_gotowy` zostawia `pokazane` puste i asercja czerwieni się."""
+    ekran = _ekran_vat(qtbot, watek_gotowy)
+    pokazane: list[str] = []
+    monkeypatch.setattr(vat_modul.QInputDialog, "getInt", lambda *a, **k: (2026, True))
+    monkeypatch.setattr(vat_modul.QMessageBox, "information", lambda *a, **k: pokazane.append(a[2]))
+
+    with pomost_zadan.czekaj_na(qtbot, vat_modul._POL_ZEROWA, timeout=5000):
+        ekran._potwierdz_zerowa_sprzedaz()
+    qtbot.waitUntil(lambda: len(pokazane) == 1, timeout=5000)
+    assert pokazane[-1] == "Zerowa sprzedaż VAT za 2026 r. zapisana. Rozliczenie kwartalne liczy ją jako zero."
+
+    with pomost_zadan.czekaj_na(qtbot, vat_modul._POL_ZEROWA_COFNIJ, timeout=5000):
+        ekran._cofnij_zerowa_sprzedaz()
+    qtbot.waitUntil(lambda: len(pokazane) == 2, timeout=5000)
+    assert pokazane[-1] == "Potwierdzenie zerowej sprzedaży za 2026 r. cofnięte."
+
+
+def test_okno_pokazuje_zapisany_kurs_i_brak_kursu(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
+    # Odczyt kursu idzie przez wątek tą samą funkcją co CLI `maly-podatnik kurs pokaz`; brak wpisu to zdanie.
+    ekran = _ekran_vat(qtbot, watek_gotowy)
+    pokazane: list[str] = []
+    monkeypatch.setattr(vat_modul.QMessageBox, "information", lambda *a, **k: pokazane.append(a[2]))
+    monkeypatch.setattr(vat_modul.QInputDialog, "getInt", lambda *a, **k: (2027, True))
+    monkeypatch.setattr(
+        nbp,
+        "kurs_dnia",
+        lambda waluta, dzien, client=None: WynikKursu(
+            waluta="EUR",
+            na_dzien=dzien,
+            kurs=Decimal("4.3770"),
+            tabela="193/A/NBP/2026",
+            data_publikacji=dzien,
+        ),
+    )
+    with pomost_zadan.czekaj_na(qtbot, vat_modul._POL_KURS, timeout=5000):
+        ekran._potwierdz_kurs()
+
+    with pomost_zadan.czekaj_na(qtbot, vat_modul._POL_KURS_ODCZYT, timeout=5000):
+        ekran._pokaz_kurs()
+    assert "Kurs euro na 2027 r.: 4.3770 zł (tabela 193/A/NBP/2026" in pokazane[-1]
+
+    monkeypatch.setattr(vat_modul.QInputDialog, "getInt", lambda *a, **k: (2028, True))
+    with pomost_zadan.czekaj_na(qtbot, vat_modul._POL_KURS_ODCZYT, timeout=5000):
+        ekran._pokaz_kurs()
+    assert pokazane[-1] == "Nie ma potwierdzonego kursu euro za 2028 r."
+
+
+def test_zmiana_podmiotu_w_trakcie_kursu_wlacza_przyciski_kursu_i_zerowej(qtbot, watek_gotowy):
+    """Przyciski kursu i zerowej sprzedaży są wyłączone na czas zlecenia. Po zmianie podmiotu zaległa
+    odpowiedź jest odrzucana przez `przyjmij`, więc bez włączenia przyciski zostałyby martwe bez komunikatu.
+    Przed poprawką `_podmiot_zmieniony` ich nie włączał i ten test pada."""
+    cfg, watek = watek_gotowy
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(), timeout=5000)
+
+    ekran._ustaw_zajetosc_kursu(True)
+    assert not any(przycisk.isEnabled() for przycisk in ekran._przyciski_kursu_i_zerowej)
+
+    ekran._podmiot_zmieniony("222")
+
+    assert all(przycisk.isEnabled() for przycisk in ekran._przyciski_kursu_i_zerowej)
