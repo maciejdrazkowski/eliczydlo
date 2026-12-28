@@ -1228,4 +1228,5 @@ def test_odmowa_podaje_numer_lp_i_polecenie_kazdego_wpisu(conn: sqlite3.Connecti
     assert f"podatki zawieszenie wpis-kasowy --kpir {pierwszy} --kasowy tak|nie" in komunikat
     assert f"wpis KPiR nr {drugi} (Lp. 2, 2026-09-20, kontrahent PL1234567890, przychód 3000 zł" in komunikat
     assert f"podatki zawieszenie wpis-kasowy --kpir {drugi} --kasowy tak|nie" in komunikat
-    assert " albo " not in komunikat
+    # „albo” z powodu („korekta albo faktura zaliczkowa”) zostaje; zakazany jest spójnik między poleceniami.
+    assert "albo podatki" not in komunikat
