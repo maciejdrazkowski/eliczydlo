@@ -8604,17 +8604,20 @@ def ujmij_nkup_skladek_spolki(
     Różnica i wiązanie `nkup_dra` idą w JEDNEJ transakcji: błąd przy wiązaniu nie zostawia
     różnicy bez DRA, którą odwrócenie po wpłacie by nie znalazło. Zwraca id różnic: jedna na miesiąc
     należności, w kolejności miesięcy."""
-    listy, termin, nalezne = _sprawdz_warunki_nkup_dra(cfg, conn, okres=okres, dzisiaj=dzisiaj)
-    return _ujmij_nkup_skladek(
-        cfg,
-        conn,
-        kontekst=kontekst,
-        okres=okres,
-        plan=_plan_nkupu_dra(conn, listy),
-        termin=termin,
-        nalezne=nalezne,
-        tylko_brakujace=False,
-    )
+    # Odczyty decydujące o nkup (warunki, listy, plan) są w tej samej transakcji co zapis: `transakcja` otwiera
+    # BEGIN IMMEDIATE, więc równoległa wpłata nie zmieni należnych między odczytem a zapisem.
+    with transakcja(conn):
+        listy, termin, nalezne = _sprawdz_warunki_nkup_dra(cfg, conn, okres=okres, dzisiaj=dzisiaj)
+        return _ujmij_nkup_skladek(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            okres=okres,
+            plan=_plan_nkupu_dra(conn, listy),
+            termin=termin,
+            nalezne=nalezne,
+            tylko_brakujace=False,
+        )
 
 
 def _okres_nkup_listy(conn: sqlite3.Connection, listy: list[ListaPlac]) -> tuple[ksiegi_model.OkresObrotowy, date]:
