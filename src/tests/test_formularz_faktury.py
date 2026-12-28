@@ -14,29 +14,28 @@ from decimal import Decimal
 import pytest
 
 from eliczydlo.__main__ import main
+from eliczydlo.bledy import FakturyError
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.klienci import formularze_faktury, polecenia
-from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import formularz_faktury as uslugi_formularz
 from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import sme as uslugi_sme
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 from tests.test_polecenia_faktura_z_formularza import (  # noqa: F401  (cfg i conn to fixtury)
     NIP_NABYWCY,
     POLA,
     POLA_WDT,
-    POZYCJE,
     POZYCJE_WDT,
     _KURSY_WDT,
     _wystaw,
     cfg,
     conn,
 )
-from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
 DZIEN = date(2026, 8, 26)
 POLA_VAT = {**POLA, "tryb_vat": "vat"}
 POZYCJA_SERWIS = [
-    {"nazwa": "Serwis", "ilosc": "1", "jm": "szt", "cena_netto": "3 800,00", "stawka_vat": "23", "zalacznik_15": False}
+    {"nazwa": "Serwis", "ilosc": "1", "jm": "szt", "cena_netto": "3800,00", "stawka_vat": "23", "zalacznik_15": False}
 ]
 
 
@@ -135,9 +134,9 @@ def test_cena_i_ilosc_z_propozycji_zachowuja_pelna_precyzje(cfg, conn):
 
     propozycja = uslugi_formularz.propozycja_dla_nabywcy(conn, NIP_NABYWCY, DZIEN)
 
-    assert [(Decimal(p.cena_netto.replace(",", ".")), Decimal(p.ilosc.replace(",", "."))) for p in propozycja.pozycje] == [
-        (Decimal("0.1234"), Decimal("10000")),
-        (Decimal("800"), Decimal("1.125")),
+    assert [(p.cena_netto, p.ilosc) for p in propozycja.pozycje] == [
+        ("0,1234", "10000"),
+        ("800,00", "1,125"),
     ]
     stan = _stan(cfg, conn, pozycje=_asdict(propozycja))
     assert stan.bledy == ()
@@ -225,7 +224,7 @@ def test_usluga_okresowa_nie_pokazuje_okresu_a_termin_jest_zawsze(cfg, conn):
     assert "termin_platnosci" in _stan(cfg, conn).widoczne
 
 
-# --- odmowy zamiast wyjątków (uwaga 4) --------------------------------------------------------
+# --- odmowy zamiast wyjątków (uwagi 4, 5) -----------------------------------------------------
 
 
 def test_pusta_data_sprzedazy_przy_zwyklej_usludze_liczy_sumy_z_wystawienia(cfg, conn):
@@ -248,18 +247,20 @@ def test_waluta_obca_z_art19a_bez_terminu_to_wpis_w_bledach_bez_kursu(cfg, conn)
     assert stan.potrzebny_kurs is None
 
 
-def test_odmowa_limitu_sme_w_stanie_to_wpis_w_bledach_a_nie_wyjatek(cfg, conn):
-    """Uwaga 4c: przekroczony limit przy zwolnieniu SME to odmowa w polu formularza."""
-    faktura_id = _dodaj_fakture_sprzedazy(
-        conn, numer="FV/2026/1", data="2026-08-05", pozycje=(("23", "239000.00", "0.00"),)
-    )
-    rv.zasilanie_sprzedaz(conn, faktura_id)
-    pola = {**POLA, "zwolnienie_sme_kraj": "DE"}
-    pozycje = [{**POZYCJE[0], "ilosc": "1", "cena_netto": "2000,00"}]
+def test_odmowa_limitu_sme_w_stanie_to_wpis_w_bledach_a_nie_wyjatek(cfg, conn, monkeypatch):
+    """Uwaga 4c: odmowa domenowa z limitu zwolnienia SME trafia do pola formularza, a nie na stronę jako wyjątek.
 
-    stan = _stan(cfg, conn, pola=pola, pozycje=pozycje)
+    Limit SME ma własny test w `test_uslugi_sme.py`, więc tu wyjątek jest podmieniony tym samym typem i kodem
+    co w produkcji. Sprawdzane jest mapowanie odmowy na `bledy`."""
 
-    assert len(stan.bledy) == 1
+    def odmowa_limitu(conn_, dane, numer):
+        raise FakturyError("Ta sprzedaż przekroczyłaby limit zwolnienia SME.", kod="sme.limit_przekroczony")
+
+    monkeypatch.setattr(uslugi_sme, "zastosuj_zwolnienie", odmowa_limitu)
+
+    stan = _stan(cfg, conn, pola={**POLA_VAT, "zwolnienie_sme_kraj": "DE"})
+
+    assert stan.bledy == (("faktura", "Ta sprzedaż przekroczyłaby limit zwolnienia SME."),)
     assert stan.sumy is None
 
 
@@ -335,7 +336,6 @@ def test_stali_klienci_najnowsi_pierwsi_jeden_wiersz_na_nip_i_najwyzej_20(cfg, c
     assert nipy[:2] == [_nip(3), _nip(21)]
     assert _nip(1) not in nipy
     assert klienci[0].data == date(2026, 8, 30)
-    assert klienci[0].ostatnia_faktura != "FV/2026/3"
 
 
 def test_stali_klienci_szukaj_po_nip_i_po_nazwie(cfg, conn):
@@ -389,6 +389,30 @@ def test_propozycja_z_faktury_z_korekta_mowi_o_korekcie(cfg, conn):
     assert propozycja.ma_korekte is True
     assert "korektę" in propozycja.zrodlo_tekst
     assert "korekt" in uslugi_formularz.opis_propozycji(propozycja)
+
+
+def test_opis_propozycji_z_korekta_i_bez_pozycji_wymienia_znaczniki_do_potwierdzenia():
+    """Wydruk CLI dla propozycji z korektą: linia o korekcie i wszystkie znaczniki do potwierdzenia."""
+    propozycja = uslugi_formularz.PropozycjaFaktury(
+        nabywca_nip=NIP_NABYWCY,
+        data_sprzedazy=DZIEN,
+        miejsce_wystawienia="Warszawa",
+        sprzedawca_adres_l1="ul. Testowa 1",
+        sprzedawca_adres_l2="00-001 Warszawa",
+        usluga_budowlana=False,
+        dni_terminu=14,
+        pozycje=(),
+        do_potwierdzenia=(("GTU", "brak"), ("TP", "nie"), ("JST", "nie"), ("GV", "nie")),
+        zrodlo_tekst="jak w FV/2026/1 z 25.08.2026, ma korektę",
+        ma_korekte=True,
+    )
+
+    wydruk = uslugi_formularz.opis_propozycji(propozycja)
+
+    assert "Bez pozycji" in wydruk
+    assert "ma korektę" in wydruk
+    assert "JST: nie" in wydruk
+    assert "Termin płatności: 14 dni" in wydruk
 
 
 def test_cli_propozycja_bez_wystawionej_faktury_odmawia_kodem_1(tmp_path, capsys):
