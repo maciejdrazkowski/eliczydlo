@@ -532,7 +532,8 @@ def test_status_roku_poprzedniego_odmawia_bez_kategorii_osoby_i_zmiany_w_zamknie
         conn, kontekst=kontekst_testowy("status"), okres_id=okres_2027,
         kategoria="mikro", osoba="Anna Testowa", dzien=date(2027, 12, 31),
     )
-    assert conn.execute("SELECT kategoria FROM status_poprzedniego_roku").fetchall() == [("mikro",)]
+    # Krotki, nie `sqlite3.Row`: usługi ustawiają `conn.row_factory`, a Row nie równa się krotce.
+    assert [tuple(w) for w in conn.execute("SELECT kategoria FROM status_poprzedniego_roku").fetchall()] == [("mikro",)]
     # Zmiana po pierwszym wpisie odmawia, a wpis zostaje bez zmian.
     with pytest.raises(KsiegiError) as blad:
         uslugi_ksiegi.ustaw_status_roku_poprzedniego(
@@ -540,4 +541,5 @@ def test_status_roku_poprzedniego_odmawia_bez_kategorii_osoby_i_zmiany_w_zamknie
             kategoria="mala", osoba="Anna Testowa", dzien=date(2027, 12, 31),
         )
     assert blad.value.kod == "ksiegi.status_roku_zamkniety"
-    assert conn.execute("SELECT kategoria FROM status_poprzedniego_roku").fetchall() == [("mikro",)]
+    # Krotki, nie `sqlite3.Row`: usługi ustawiają `conn.row_factory`, a Row nie równa się krotce.
+    assert [tuple(w) for w in conn.execute("SELECT kategoria FROM status_poprzedniego_roku").fetchall()] == [("mikro",)]

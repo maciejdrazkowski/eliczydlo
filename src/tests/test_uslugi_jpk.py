@@ -1731,14 +1731,16 @@ def test_korekta_v7m_w_czasie_kontroli_odmawia_przed_proba(tmp_path, conn, konte
 
 def test_korekta_v7k_w_czasie_kontroli_odmawia_przed_proba(tmp_path, conn, kontekst, monkeypatch):
     """Jak w V7M, dla kwartalnej deklaracji: korekta za IV kwartał 2026 wygenerowana po złożeniu, potem kontrola VAT
-    za ten kwartał. Wysyłka odmawia przed wierszem próby i przed bramką."""
+    za ten kwartał. Deklaracja kwartalna jest za ostatni miesiąc kwartału (2026-12), więc przygotowanie i wysyłka
+    idą na 2026-12, a odmowa musi przyjść z kontroli, nie z braku deklaracji. Wysyłka odmawia przed wierszem próby
+    i przed bramką."""
     _przypnij_zegar(monkeypatch)
     cfg = _cfg(tmp_path)
     _profil_v7k(conn, czestotliwosc="kwartalna")
-    uslugi_jpk.generuj_v7k(cfg, conn, "2026-10", kontekst=kontekst)
+    uslugi_jpk.generuj_v7k(cfg, conn, "2026-12", kontekst=kontekst)
     with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(b"<UPO>PIERWOTNE</UPO>"))) as client:
-        uslugi_jpk.wyslij_v7k_i_zapisz(cfg, conn, "2026-10", srodowisko="prod", client=client, kontekst=kontekst)
-    uslugi_jpk.generuj_v7k(cfg, conn, "2026-10", kontekst=kontekst, uzasadnienie="Korekta po pierwszym złożeniu")
+        uslugi_jpk.wyslij_v7k_i_zapisz(cfg, conn, "2026-12", srodowisko="prod", client=client, kontekst=kontekst)
+    uslugi_jpk.generuj_v7k(cfg, conn, "2026-12", kontekst=kontekst, uzasadnienie="Korekta po pierwszym złożeniu")
     conn.execute(
         "INSERT INTO postepowanie_podatkowe (rodzaj, organ, podatek, okres_od, okres_do, data_wszczecia) "
         "VALUES ('kontrola', 'Urząd Skarbowy testowy', 'VAT', '2026-10', '2026-12', '2026-11-05')"
@@ -1748,7 +1750,7 @@ def test_korekta_v7k_w_czasie_kontroli_odmawia_przed_proba(tmp_path, conn, konte
 
     with httpx.Client(transport=httpx.MockTransport(_mock_handler_nie_wolno)) as client:
         with pytest.raises(PodatkiError) as blad:
-            uslugi_jpk.wyslij_v7k_i_zapisz(cfg, conn, "2026-10", srodowisko="prod", client=client, kontekst=kontekst)
+            uslugi_jpk.wyslij_v7k_i_zapisz(cfg, conn, "2026-12", srodowisko="prod", client=client, kontekst=kontekst)
 
     assert blad.value.kod == "podatki.korekta_zawieszona_postepowaniem"
     assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_jpk_v7k").fetchone()[0] == proby_przed
