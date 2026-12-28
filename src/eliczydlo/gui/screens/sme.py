@@ -255,6 +255,12 @@ class EkranSme(QWidget):
         # wątku roboczego nie może trafić w zero słuchaczy.
         self.odswiez()
 
+    def ustaw_okres(self, okres: str) -> None:
+        """Rok z miesiąca nagłówka. Bez sygnału: odczyt zleca `odswiez`, który okno woła przy wejściu."""
+        self._rok.blockSignals(True)
+        self._rok.setValue(int(okres[:4]))
+        self._rok.blockSignals(False)
+
     def odswiez(self) -> None:
         self._ustaw_zajety(True)
         self._zaslona.pokaz("Wczytywanie zwolnienia SME…")
