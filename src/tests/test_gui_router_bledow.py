@@ -113,7 +113,7 @@ def test_blad_wlasnego_polecenia_otwartego_ekranu_pokazuje_dokladnie_jedno_okno(
 
     wywolania = _licz_okna(monkeypatch)
 
-    with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
+    with pomost_zadan.czekaj_na_blad(qtbot, _POL_SPRAWDZ):
         watek.wykonaj(_POL_SPRAWDZ, _polecenie_z_bledem)
     qtbot.waitUntil(lambda: len(wywolania) >= 1, timeout=5000)
 
@@ -135,7 +135,7 @@ def test_blad_bez_wlasciciela_pokazuje_dokladnie_jedno_okno_z_okna_glownego(
 
     wywolania = _licz_okna(monkeypatch)
 
-    with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
+    with pomost_zadan.czekaj_na_blad(qtbot, "id_polecenia_ktorego_nikt_nie_rozpoznaje"):
         watek.wykonaj("id_polecenia_ktorego_nikt_nie_rozpoznaje", _polecenie_z_bledem)
     qtbot.waitUntil(lambda: len(wywolania) >= 1, timeout=5000)
 
@@ -162,7 +162,7 @@ def test_blad_ekranu_a_gdy_widoczny_jest_ekran_b_pokazuje_dokladnie_jedno_okno(
 
     wywolania = _licz_okna(monkeypatch)
 
-    with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
+    with pomost_zadan.czekaj_na_blad(qtbot, _POL_SPRAWDZ):
         watek.wykonaj(_POL_SPRAWDZ, _polecenie_z_bledem)
     qtbot.waitUntil(lambda: len(wywolania) >= 1, timeout=5000)
 
