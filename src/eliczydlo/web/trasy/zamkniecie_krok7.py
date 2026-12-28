@@ -7,8 +7,8 @@ kroków, kwoty miesiąca, artefakty (pliki do pobrania) i jedna mutacja —
 miesiąca ksiąg rachunkowych); strona jej nie wybiera, tylko dobiera
 napisy i frazę potwierdzenia przez `ekrany.dostepny`.
 
-Operacja jest nieodwracalna (KPiR: program nie ma funkcji otwierającej
-miesiąc z powrotem), więc formularz wymaga pisemnego potwierdzenia
+Na KPiR zamknięcie pieczętuje księgę, a miesiąc otwiera się z powodem (`kpir otworz-miesiac`), dopóki
+rok nie jest zamknięty. Formularz wymaga pisemnego potwierdzenia
 (`ZAMKNIJ RRRR-MM`, dla ksiąg handlowych `DOMKNIJ RRRR-MM`) i tokenu
 operacji. Bramkę (`mozna_zamknac`, miesiąc już zamknięty, poza zakresem
 księgi) sprawdza usługa wewnątrz `domknij_miesiac` i jej odmowa wraca

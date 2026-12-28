@@ -1054,6 +1054,23 @@ def test_wykaz_odmawia_samochodu_powyzej_limitu_z_odpisami_sprzed_programu(conn:
     assert "kwoty odpisów zaliczonej do kosztów" in str(blad.value)
 
 
+def test_wykaz_odmawia_745_osobowego_powyzej_limitu_z_odpisami_sprzed_programu(conn: sqlite3.Connection):
+    """KST 745 z kategorią a jest samochodem osobowym (art. 23 ust. 1 pkt 4), tak jak 741. Ręcznie: wartość 300 000 zł
+    przekracza limit kategorii a 225 000 zł, więc kwota odpisów sprzed programu zaliczona do kosztów zależy od limitów
+    z lat bez programu. Wykaz odmawia przed podaniem kwoty."""
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Osobowy elektryczny", "745", date(2025, 3, 10), Decimal("300000"), Decimal("0.20"),
+        kategoria_samochodu="a", odpisy_przed_programem=Decimal("1800"), odpisy_przed_programem_do="2025-12",
+    )
+    srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, data_nabycia=date(2025, 3, 1), wydatki_nabycia=Decimal("300000"))
+
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.wykaz_skladnikow_na_dzien(conn, date(2026, 6, 30))
+
+    assert blad.value.kod == "kpir.wykaz_samochod_przed_programem"
+    assert "Osobowy elektryczny" in str(blad.value)
+
+
 def test_wykaz_podaje_odpisy_sprzed_programu_taniego_samochodu(conn: sqlite3.Connection):
     """Samochód kategorii a za 12 000 zł jest poniżej limitu 225 000 zł: cały koszt odpisów sprzed programu (9 × 200 zł =
     1 800 zł) jest znany, więc wykaz go podaje i nie odmawia całego wykazu firmy."""
