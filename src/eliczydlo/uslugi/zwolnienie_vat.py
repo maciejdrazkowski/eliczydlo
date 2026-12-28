@@ -1365,7 +1365,10 @@ def ustaw_zwiazek_zakupu(
     with operacja(conn, kontekst):
         with transakcja(conn):
             wiersz = _zakup_przed_utrata(cfg, conn, faktura_zakupu_id, ustawienie=zwiazany)
-            _wymagaj_przed_korekta_kosztu(conn, wiersz, "ustawić")
+            # Brama dotyczy tylko decyzji, która zmienia P_48 (`zwiazany`). „Nie odliczam” nie rusza P_48 ani korekty,
+            # więc po zaksięgowaniu korekty kosztu przechodzi.
+            if zwiazany:
+                _wymagaj_przed_korekta_kosztu(conn, wiersz, "ustawić")
             if wiersz.data_decyzji is not None:
                 raise NieprawidloweDaneError(
                     f"Zakup {wiersz.dowod} ma już decyzję z dnia {wiersz.data_decyzji.isoformat()}."
@@ -1404,7 +1407,8 @@ def cofnij_zwiazek_zakupu(
     with operacja(conn, kontekst):
         with transakcja(conn):
             wiersz = _zakup_przed_utrata(cfg, conn, faktura_zakupu_id, ustawienie=False)
-            _wymagaj_przed_korekta_kosztu(conn, wiersz, "cofnąć")
+            if wiersz.zwiazany:
+                _wymagaj_przed_korekta_kosztu(conn, wiersz, "cofnąć")
             if wiersz.data_decyzji is None:
                 raise NieprawidloweDaneError(
                     f"Zakup {wiersz.dowod} nie ma decyzji do cofnięcia."
