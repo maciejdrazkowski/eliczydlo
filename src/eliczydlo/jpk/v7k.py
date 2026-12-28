@@ -654,6 +654,8 @@ def generuj(
     _wymagaj_sprzedazy_roku_w_limicie(conn, okres)
     with transakcja(conn):
         dane = jpk_dane.zbierz_kwartal(conn, okres, cfg=cfg, korekty=korekty, zwrot_termin=zwrot_termin)
+        # Odmowa stawek stoi przed plikiem i przed wierszem, więc nie zostaje ani plik, ani wiersz.
+        jpk_dane.wymagaj_stawek_krajowych(dane.odmowy_pliku, okres, skutek="Nic nie zapisano")
         # Plik za ostatni miesiąc kwartału niesie deklarację z P_39. Plik za miesiąc 1 albo 2 P_39 nie potrzebuje.
         if dane.z_deklaracja:
             dane.kwartal_dane.wymagaj_p_39()

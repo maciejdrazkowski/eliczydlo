@@ -1687,7 +1687,7 @@ def test_odmowa_z_innego_miesiaca_kwartalu_nie_blokuje_pliku_bez_deklaracji(
 
     def generuj(*_a, **_k):
         if not pobranie:
-            # Generator odmawia przed zapisem, gdy odmowa należy do pliku (`uslugi.jpk._wymagaj_stawek_krajowych`).
+            # Generator odmawia przed zapisem, gdy odmowa należy do pliku (`jpk.dane.wymagaj_stawek_krajowych`).
             raise VatJpkError(
                 f"Za {okres} nie można złożyć JPK: dostawy bez stawki krajowej albo z niepotwierdzoną stawką należą do "
                 f"tego pliku. Nic nie zapisano. Uzupełnij:\n- {odmowa_sierpnia}",

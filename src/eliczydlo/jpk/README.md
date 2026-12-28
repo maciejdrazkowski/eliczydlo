@@ -50,7 +50,7 @@ WDT albo eksport (z faktury albo z przemieszczenia), który za okres wchodzi ze 
 potwierdzonej stawki (migracja 0285), stoi w `DaneOkresuJPK.odmowy_pozycji` z numerem dokumentu i poleceniem
 `rejestr-vat stawka-krajowa` (faktura) albo `rejestr-vat przemieszczenie-stawka` (przemieszczenie). Zbieranie danych
 nie rzuca wyjątku, więc podgląd, uzgodnienie i rozliczenia działają dalej. Odmawia dopiero tworzenie pliku:
-`uslugi.jpk.generuj_v7m` i `generuj_v7k`, a także wysyłka, przed zapisem pliku i wiersza deklaracji (kod
+`jpk.v7m.generuj` i `jpk.v7k.generuj` (wołane przez `uslugi.jpk.generuj_v7m` i `generuj_v7k`), a także wysyłka, przed zapisem pliku i wiersza deklaracji (kod
 `jpk.brak_stawki_krajowej`). Plik bez takiej dostawy zaniżałby podatek (art. 42 ust. 12 ustawy o VAT).
 W JPK_V7K plik za miesiąc 1 albo 2 kwartału zbiera tylko własną ewidencję, więc odmowa pozycji z miesiąca 3 (np. eksport
 bez dowodu i ze stawką do potwierdzenia, wchodzący w grudniu) nie blokuje tych plików. Plik za miesiąc 3, który niesie

@@ -30,7 +30,7 @@ from typing import Any, Literal
 from lxml import etree
 
 from eliczydlo.bank.przelew_mpp import kwota_vat_w_opisie
-from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
+from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, VatJpkError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury.model import prefiks_vat_ue
@@ -922,6 +922,18 @@ def _import_bez_wiersza_przy_czynnym(conn: sqlite3.Connection, cfg: Konfiguracja
                 f"rejestr-vat import-uslug-odliczenie --faktura {fid} --odliczenie pelne|pojazd-50|proporcja-art90|brak.",
                 kod="rejestr_vat.import_uslug_bez_wiersza",
             )
+
+
+def wymagaj_stawek_krajowych(odmowy: tuple[str, ...], okres: str, *, skutek: str) -> None:
+    """Pliku nie ma, dopóki w danych okresu jest dostawa bez stawki krajowej albo z niepotwierdzoną: bez niej
+    plik zaniża podatek należny, a program stawki nie zgaduje (art. 41 ust. 7a i art. 42 ust. 12 ustawy o VAT).
+    Podgląd i rozliczenia czytają te same dane i działają dalej."""
+    if odmowy:
+        raise VatJpkError(
+            f"Za {okres} nie można złożyć JPK: dostawy bez stawki krajowej albo z niepotwierdzoną stawką należą do "
+            f"tego pliku. {skutek}. Uzupełnij:\n" + "\n".join(f"- {odmowa}" for odmowa in odmowy),
+            kod="jpk.brak_stawki_krajowej",
+        )
 
 
 def zbierz(

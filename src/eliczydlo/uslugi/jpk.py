@@ -828,18 +828,6 @@ def _wymagaj_brak_zaleglego_zapisu(conn: sqlite3.Connection, sciezka: Path, rodz
         )
 
 
-def _wymagaj_stawek_krajowych(odmowy: tuple[str, ...], okres: str, *, skutek: str) -> None:
-    """Pliku nie ma, dopóki w danych okresu jest dostawa bez stawki krajowej albo z niepotwierdzoną: bez niej
-    plik zaniża podatek należny, a program stawki nie zgaduje (art. 41 ust. 7a i art. 42 ust. 12 ustawy o VAT).
-    Podgląd i rozliczenia czytają te same dane i działają dalej."""
-    if odmowy:
-        raise VatJpkError(
-            f"Za {okres} nie można złożyć JPK: dostawy bez stawki krajowej albo z niepotwierdzoną stawką należą do "
-            f"tego pliku. {skutek}. Uzupełnij:\n" + "\n".join(f"- {odmowa}" for odmowa in odmowy),
-            kod="jpk.brak_stawki_krajowej",
-        )
-
-
 def _wymagaj_zgodnosci_pliku_v7m(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, xml_bytes: bytes
 ) -> None:
@@ -851,7 +839,7 @@ def _wymagaj_zgodnosci_pliku_v7m(
     # Odmowa stoi tu też, przed wierszem próby.
     _wymagaj_przeliczonych_wierszy_oss(conn, okres, (okres,))
     korekty = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
-    _wymagaj_stawek_krajowych(
+    jpk_dane.wymagaj_stawek_krajowych(
         jpk_dane.zbierz(conn, okres, cfg=cfg, korekty=korekty).odmowy_pozycji, okres, skutek="Nic nie wysłano"
     )
     zwrot = zwrot_zapisany_v7m(conn, okres)
@@ -876,7 +864,7 @@ def _wymagaj_zgodnosci_pliku_v7k(
     """Odpowiednik `_wymagaj_zgodnosci_pliku_v7m` dla JPK_V7K (kwartalna deklaracja, ten sam powód)."""
     _wymagaj_przeliczonych_wierszy_oss(conn, okres, _miesiace_pliku_v7k(okres))
     korekty = uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
-    _wymagaj_stawek_krajowych(
+    jpk_dane.wymagaj_stawek_krajowych(
         jpk_dane.zbierz_kwartal(conn, okres, cfg=cfg, korekty=korekty).odmowy_pliku, okres, skutek="Nic nie wysłano"
     )
     zwrot = zwrot_zapisany_v7k(conn, okres)
@@ -1838,7 +1826,7 @@ def _zbuduj_v7m(
     _wymagaj_przeliczonych_wierszy_oss(conn, okres, (okres,))
     korekty = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
     dane = jpk_dane.zbierz(conn, okres, cfg=cfg, korekty=korekty, zwrot_termin=zwrot_termin)
-    _wymagaj_stawek_krajowych(dane.odmowy_pozycji, okres, skutek="Nic nie zapisano")
+    jpk_dane.wymagaj_stawek_krajowych(dane.odmowy_pozycji, okres, skutek="Nic nie zapisano")
     dane.wymagaj_p_39()
     podatki_postepowania.sprawdz_korekty(
         conn,
@@ -1881,7 +1869,7 @@ def _zbuduj_v7k(
     _wymagaj_przeliczonych_wierszy_oss(conn, okres, _miesiace_pliku_v7k(okres))
     korekty = uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
     dane = jpk_dane.zbierz_kwartal(conn, okres, cfg=cfg, korekty=korekty, zwrot_termin=zwrot_termin)
-    _wymagaj_stawek_krajowych(dane.odmowy_pliku, okres, skutek="Nic nie zapisano")
+    jpk_dane.wymagaj_stawek_krajowych(dane.odmowy_pliku, okres, skutek="Nic nie zapisano")
     podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=int(okres[:4]), od_dzialalnosci=cfg.data_rozpoczecia)
     jpk_v7k._wymagaj_miesiecznego_nie_kwartalnego(conn, okres)
     jpk_v7k._wymagaj_sprzedazy_roku_w_limicie(conn, okres)
@@ -2052,10 +2040,6 @@ def generuj_v7m(
         _wymagaj_zastapienia_odrzuconych(conn, okres, okres)
         _wymagaj_przeliczonych_wierszy_oss(conn, okres, (okres,))
         korekty = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
-        # Przed generacją, bo ona zapisuje plik i wiersz deklaracji.
-        _wymagaj_stawek_krajowych(
-            jpk_dane.zbierz(conn, okres, cfg=cfg, korekty=korekty).odmowy_pozycji, okres, skutek="Nic nie zapisano"
-        )
         if oczekiwany_sha256 is not None and data_wytworzenia is not None:
             dane, _, bajty = _zbuduj_v7m(
                 cfg, conn, okres, wytworzenie=data_wytworzenia, zwrot_termin=zwrot_termin, uzasadnienie=uzasadnienie
@@ -2112,12 +2096,6 @@ def generuj_v7k(
         _wymagaj_zastapienia_odrzuconych(conn, *podatki_postepowania.okres_kwartalu(okres))
         _wymagaj_przeliczonych_wierszy_oss(conn, okres, _miesiace_pliku_v7k(okres))
         korekty = uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
-        # Przed generacją, bo ona zapisuje plik i wiersz deklaracji.
-        _wymagaj_stawek_krajowych(
-            jpk_dane.zbierz_kwartal(conn, okres, cfg=cfg, korekty=korekty).odmowy_pliku,
-            okres,
-            skutek="Nic nie zapisano",
-        )
         if oczekiwany_sha256 is not None and data_wytworzenia is not None:
             dane, _, bajty, _ = _zbuduj_v7k(
                 cfg, conn, okres, wytworzenie=data_wytworzenia, zwrot_termin=zwrot_termin, uzasadnienie=uzasadnienie

@@ -671,6 +671,8 @@ def generuj(
     generowaniu poprzedni, poprawny plik byłby już nadpisany."""
     with transakcja(conn):
         dane = jpk_dane.zbierz(conn, okres, cfg=cfg, korekty=korekty, zwrot_termin=zwrot_termin)
+        # Odmowa stawek stoi przed plikiem i przed wierszem, więc nie zostaje ani plik, ani wiersz.
+        jpk_dane.wymagaj_stawek_krajowych(dane.odmowy_pozycji, okres, skutek="Nic nie zapisano")
         # Deklaracja V7M niesie P_39. Bez niego odmowa przed plikiem i przed wierszem w bazie.
         dane.wymagaj_p_39()
         wytworzenie = data_wytworzenia or zegar.teraz()
