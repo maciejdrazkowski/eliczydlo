@@ -1411,13 +1411,19 @@ def wymagaj_aktualnego_nkup_limitu(conn: sqlite3.Connection, *, okres_id: int, d
     if not zalegle:
         return
     szczegoly = ", ".join(f"składnik {srodek_id} za {miesiac}" for srodek_id, miesiac in zalegle)
-    polecenia = " albo ".join(
+    podglad = " oraz ".join(
         f"`ksiegi amortyzacja limit-samochodu --srodek {srodek_id}`"
         for srodek_id in sorted({srodek_id for srodek_id, _ in zalegle})
     )
     raise PodatkiError(
-        f"Nkup z limitu samochodu jest liczony od starej stawki: {szczegoly}. Program nie policzy podatku z "
-        f"nieaktualnego nkup. CO ZROBIĆ: popraw go poleceniem {polecenia}, a potem policz ponownie.",
+        "Nkup z limitu na dekretach odpisów nie zgadza się z wyliczeniem: "
+        f"{szczegoly}. Program nie policzy podatku ani nie zamknie okresu z tego nkupu. "
+        "CO ZROBIĆ: naprawić trzeba każdy z wymienionych składników. Dla każdego najpierw zobacz podgląd "
+        f"poleceniem {podglad}, a potem zatwierdź naprawę tym samym poleceniem z `--zatwierdz KOD`, gdzie KOD to "
+        "kod z podglądu. Jeśli w tym okresie stoi ręczny koszt bez numeru dekretu (`cit roznica lista --okres N`), "
+        "usuń go przed zatwierdzeniem naprawy, bo inaczej koszt wejdzie dwa razy. "
+        "Ten sam podgląd jest w oknie w przycisku „Napraw limit samochodu…” na ekranie Środki trwałe "
+        "i na stronie w sekcji „Napraw limit samochodu” na karcie składnika. Po naprawie policz ponownie.",
         kod="podatki.cit_nkup_limitu_nieaktualny",
     )
 
