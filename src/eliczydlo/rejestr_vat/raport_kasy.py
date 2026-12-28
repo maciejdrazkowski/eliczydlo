@@ -279,7 +279,9 @@ def storno(conn: sqlite3.Connection, dowod: str, data_storna: date) -> tuple[int
 
 def _sprzedaz_miesieczna(conn: sqlite3.Connection, rok: int) -> dict[str, Decimal]:
     """Netto sprzedaży konsumentom roku `rok` po miesiącach (`RRRR-MM`): raporty RO oraz faktury do nabywcy
-    bez NIP (`brak_id`) wystawione i przyjęte w tym roku. Storno (`koryguje_dowod`) idzie do miesiąca raportu,
+    bez NIP (`brak_id`) wystawione i przyjęte w tym roku. Faktury liczą się tylko w PLN i bez faktury do paragonu:
+    walutowa sprzedaż konsumentowi bez NIP to sprzedaż poza krajem (art. 2 pkt 22 ustawy o VAT), a faktura do paragonu
+    jest już w raporcie RO. Storno (`koryguje_dowod`) idzie do miesiąca raportu,
     który równoważy, więc pomyłka zapisana w miesiącu X nie przekracza progu w żadnym innym miesiącu. Sumuje się w Pythonie, bo kwoty są w TEXT,
     a SQLite sumuje je jako zmiennoprzecinkowe."""
     wiersze = [
@@ -292,7 +294,7 @@ def _sprzedaz_miesieczna(conn: sqlite3.Connection, rok: int) -> dict[str, Decima
         *conn.execute(
             "SELECT substr(data_wystawienia, 1, 7), netto FROM faktura_sprzedazy WHERE nabywca_rodzaj_id = 'brak_id' "
             f"AND status IN ({', '.join('?' for _ in _STATUSY_WYSTAWIONE)}) "
-            "AND substr(data_wystawienia, 1, 4) = ?",
+            "AND substr(data_wystawienia, 1, 4) = ? AND waluta = 'PLN' AND faktura_do_paragonu = 0",
             (*_STATUSY_WYSTAWIONE, f"{rok:04d}"),
         ).fetchall(),
     ]
