@@ -807,7 +807,10 @@ def ustaw_najem_prywatny(
     conn: sqlite3.Connection, *, kontekst: Kontekst, id_wpisu: int, najem_prywatny: bool
 ) -> PrzychodRyczaltu:
     """Ustala cechę najmu prywatnego wpisu punktu 4 sprzed migracji 0252, której program nie zna.
-    Wpis z ustaloną cechą nie zmienia się: odmawia, gdy cecha już jest, i gdy wpis ma inny punkt.
+    Cecha dotyczy grupy: wpisu pierwotnego i jego korekt (`korygowany_id`). Wywołanie z numerem korekty
+    ustala cechę całej grupy, o ile wpis pierwotny ją ma albo ustala się ją na nim (odmowa, gdy pierwotny
+    nie ma cechy, a podano numer korekty). Zmieniają się tylko wiersze z NULL, zapisanej wartości nie
+    nadpisuje się. Odmawia, gdy w grupie nie ma NULL-a albo gdy któryś wiersz ma inną wartość niż podana.
     Zmiana cechy zapisanego wpisu to sprawa księgi, nie edycji. Zwraca wpis po zapisie."""
     with operacja(conn, kontekst):
         with transakcja(conn):
@@ -821,20 +824,44 @@ def ustaw_najem_prywatny(
                     f"Cecha najmu prywatnego dotyczy punktu 4, a wpis nr {id_wpisu} ma punkt {wpis.punkt}.",
                     kod="ryczalt.najem_nie_dotyczy",
                 )
-            if wpis.najem_prywatny is not None:
+            pierwotny = wpis if wpis.korygowany_id is None else _wpis_o_id(conn, wpis.korygowany_id)
+            if pierwotny is None:
                 raise NieprawidloweDaneError(
-                    f"Wpis nr {id_wpisu} ma już ustaloną cechę najmu prywatnego.", kod="ryczalt.najem_ustalony"
+                    f"Nie ma wpisu pierwotnego nr {wpis.korygowany_id}, którego korektą jest wpis nr {id_wpisu}.",
+                    kod="ryczalt.korekta_brak_wpisu",
                 )
+            if wpis.korygowany_id is not None and pierwotny.najem_prywatny is None:
+                raise NieprawidloweDaneError(
+                    f"Wpis nr {id_wpisu} jest korektą wpisu nr {pierwotny.id}, który nie ma cechy najmu prywatnego. "
+                    f"CO ZROBIĆ: ustal ją na wpisie nr {pierwotny.id} poleceniem "
+                    f"`ryczalt przychod najem-ustaw --id {pierwotny.id} --najem tak|nie`.",
+                    kod="ryczalt.korekta_korekty",
+                )
+            grupa = conn.execute(
+                "SELECT id, najem_prywatny FROM ryczalt_przychod WHERE id = ? OR korygowany_id = ? ORDER BY id",
+                (pierwotny.id, pierwotny.id),
+            ).fetchall()
+            if all(cecha is not None for _, cecha in grupa):
+                raise NieprawidloweDaneError(
+                    f"Wpis nr {pierwotny.id} ma już ustaloną cechę najmu prywatnego.", kod="ryczalt.najem_ustalony"
+                )
+            if any(cecha is not None and cecha != int(najem_prywatny) for _, cecha in grupa):
+                raise NieprawidloweDaneError(
+                    f"Wpis nr {pierwotny.id} i jego korekty mają już cechę najmu prywatnego, a podano inną.",
+                    kod="ryczalt.najem_ustalony",
+                )
+            zmienione = [id_ for id_, cecha in grupa if cecha is None]
             conn.execute(
-                "UPDATE ryczalt_przychod SET najem_prywatny = ? WHERE id = ?",
-                (int(najem_prywatny), id_wpisu),
+                "UPDATE ryczalt_przychod SET najem_prywatny = ? "
+                "WHERE (id = ? OR korygowany_id = ?) AND najem_prywatny IS NULL",
+                (int(najem_prywatny), pierwotny.id, pierwotny.id),
             )
             dziennik.zapisz(
                 conn,
                 operacja="ryczalt_najem_ustal",
                 encja="ryczalt_przychod",
-                encja_id=id_wpisu,
-                dane_po={"najem_prywatny": "tak" if najem_prywatny else "nie"},
+                encja_id=pierwotny.id,
+                dane_po={"najem_prywatny": "tak" if najem_prywatny else "nie", "zmienione_id": zmienione},
             )
             return replace(wpis, najem_prywatny=najem_prywatny)
 
