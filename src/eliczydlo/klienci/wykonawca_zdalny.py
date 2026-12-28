@@ -34,7 +34,7 @@ Operacje (`op`):
 - `wykonaj`: adapter z `ZAPISY` albo `ODCZYTY_SERWERA`;
 - `plik`: bajty pliku z `dozwolone_korzenie`;
 - `stan`: wpisy dziennika z danym `command_id` i stan polecenia (`brak`,
-  `w_toku`, `zakonczone`).
+  `w_toku`, `przerwane`, `zakonczone`).
 
 Znacznik świeżości
 ------------------
