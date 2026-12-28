@@ -693,6 +693,13 @@ def zapisz_roznice(
             "nie da się tu dopisać. Gdy CIT-8 za ten rok jest złożony, złóż jego korektę poza programem.",
             kod="podatki.cit_roznica_okres_zamkniety",
         )
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    if not okres.data_od <= data_ujecia <= okres.data_do:
+        raise NieprawidloweDaneError(
+            f"Data ujęcia {data_ujecia:%d.%m.%Y} nie leży w okresie obrotowym „{okres.nazwa}” "
+            f"({okres.data_od:%d.%m.%Y}–{okres.data_do:%d.%m.%Y}): korekta nie ma w nim czego ujmować.",
+            kod="podatki.cit_roznica",
+        )
     grosze = na_grosze(kwota)
 
     with transakcja(conn):
@@ -1786,6 +1793,9 @@ def _ocena_art38ae(
     poczatek_stawki = None
     if poprzedni is not None:
         poczatek_stawki = _poczatek_stawki_z_poprzedniego(conn, poprzedni, poczatek_dzialalnosci)
+    # Odpowiedź „nie” zamyka przepis bez progu, więc kurs progu nie jest potrzebny. Ust. 3 zostaje dalej.
+    if poczatek_stawki is None and karta is not None and karta.dzialalnosc_38ae == "nie":
+        return _Ocena("nie", "")
     if poprzedni is not None and przychod > 0:
         kurs = _kurs_progu_art38ae(conn, poprzedni)
         prog = _prog_zl(
@@ -2117,27 +2127,20 @@ class Zaliczka:
     #: Zwolnienie z zaliczek na starcie (art. 25 ust. 11–16): odpowiedź człowieka
     #: „korzysta” za rok okresu. Zaliczki tego roku są zerem.
     zwolniona_z_zaliczek: bool = False
-    #: Miesiące okresu do `miesiac` włącznie, w których plan ma ratę bilansową, a księgi jej nie mają.
-    #: Tylko informacja dla człowieka: taki miesiąc nie zmienia dochodu, dopóki nie zostanie
-    #: zaksięgowany.
-    miesiace_do_zaksiegowania: tuple[str, ...] = ()
-    #: Podatek narastająco do końca poprzedniej zaliczki tego okresu (miesiąca przy zaliczkach miesięcznych,
-    #: końca kwartału przy kwartalnych), `0` przed pierwszą zaliczką okresu. Potrzebny tylko do `naleznosc_za_miesiac`.
-    podatek_narastajaco_poprzedni: Decimal = Decimal("0")
 
     @property
     def podstawa(self) -> Decimal:
         return podstawa_opodatkowania(self.dochod.dochod)
 
-    @property
-    def naleznosc_za_miesiac(self) -> Decimal:
+    def naleznosc_za_miesiac(self, podatek_poprzedni: Decimal) -> Decimal:
         """Zaliczka należna za okres tej zaliczki, bez odjęcia wpłat: podatek narastająco do `miesiac` minus
-        podatek narastająco do poprzedniej zaliczki okresu, nie mniej niż zero. Przy zaliczkach miesięcznych to
-        jeden miesiąc, przy kwartalnych cały kwartał (zaliczka za trzy miesiące). `do_zaplaty` odejmuje wpłaty, więc
-        po zapłaceniu zaliczki wynosi zero; szacunek miesiąca otwartego potrzebuje kwoty należnej, nie reszty."""
+        `podatek_poprzedni` (podatek narastająco do końca poprzedniej zaliczki, patrz
+        `podatek_do_poprzedniej_zaliczki`), nie mniej niż zero. Przy zaliczkach miesięcznych to jeden miesiąc, przy
+        kwartalnych cały kwartał (zaliczka za trzy miesiące). `do_zaplaty` odejmuje wpłaty, więc po zapłaceniu
+        zaliczki wynosi zero; szacunek miesiąca otwartego potrzebuje kwoty należnej, nie reszty."""
         if self.zwolniona_z_zaliczek:
             return Decimal("0")
-        return max(self.podatek_narastajaco - self.podatek_narastajaco_poprzedni, Decimal("0"))
+        return max(self.podatek_narastajaco - podatek_poprzedni, Decimal("0"))
 
     def nalezna_za_miesiac(self, zaplacono_przed: Decimal) -> Decimal:
         """Zaliczka należna za ten miesiąc, gdy przed nią wpłacono `zaplacono_przed`
@@ -2203,11 +2206,11 @@ def _wymagaj_okresu_wplat_na_granicy(
         )
 
 
-def _podatek_narastajaco_do_miesiaca(
+def podatek_do_poprzedniej_zaliczki(
     conn: sqlite3.Connection, *, okres: OkresObrotowy, miesiac: str | None, stawka: Decimal
 ) -> Decimal:
-    """Podatek narastająco do końca `miesiac` w tym samym okresie. `None`, gdy przed bieżącą zaliczką nie ma
-    wcześniejszego miesiąca zaliczkowego: narastanie zaczyna się od początku okresu, więc zero."""
+    """Podatek narastająco do końca `miesiac` w tym samym okresie, czyli poprzedniej zaliczki. `None`, gdy przed
+    bieżącą zaliczką nie ma wcześniejszego miesiąca zaliczkowego: narastanie zaczyna się od początku okresu, więc zero."""
     if miesiac is None:
         return Decimal("0")
     rok, mies = int(miesiac[:4]), int(miesiac[5:7])
@@ -2223,7 +2226,6 @@ def zaliczka(
     okres: OkresObrotowy,
     miesiac: str,
     poczatek_dzialalnosci: date | None,
-    poprzedni_miesiac: str | None,
 ) -> Zaliczka:
     """Zaliczka CIT narastająco za miesiące od początku okresu do
     `miesiac` ('YYYY-MM') włącznie.
@@ -2238,6 +2240,15 @@ def zaliczka(
     Zaliczki zapłacone liczone są PER OKRES (`suma_zaplacona_za_okresy_do`),
     a nie po dacie przelewu: zaliczka za grudzień jest płatna w roku
     następnym i mimo to należy do rozliczenia roku, którego dotyczy."""
+    # Miesiąc po końcu okresu nie należy do niego: przycięcie do `data_do` liczyłoby zaliczkę na koniec okresu,
+    # a wpłaty bez okresu wzięłyby też wpłaty następnego roku. Okres kończący się w środku miesiąca przycina się.
+    if miesiac > _rrrr_mm(okres.data_do):
+        raise NieprawidloweDaneError(
+            f"Miesiąc {miesiac} jest po końcu okresu obrotowego {okres.data_od.isoformat()} – "
+            f"{okres.data_do.isoformat()}, więc zaliczka za ten miesiąc do niego nie należy. Zaliczkę liczy się "
+            "w okresie, do którego należy jej miesiąc.",
+            kod="podatki.cit_miesiac_poza_okresem",
+        )
     koniec = _ostatni_dzien_miesiaca(int(miesiac[:4]), int(miesiac[5:7]))
     na_dzien = min(koniec, okres.data_do)
     _wymagaj_dzien_w_okresie(okres, na_dzien)
@@ -2265,9 +2276,6 @@ def zaliczka(
         podatek_narastajaco=podatek(
             podstawa_opodatkowania(dochod.dochod), stawka=stawka
         ),
-        podatek_narastajaco_poprzedni=_podatek_narastajaco_do_miesiaca(
-            conn, okres=okres, miesiac=poprzedni_miesiac, stawka=stawka
-        ),
         zaplacono=wplaty.suma_zaplacona_za_okresy_do(
             conn,
             rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
@@ -2280,17 +2288,17 @@ def zaliczka(
         prog_nie_wplacania=_prog_nie_wplacania(na_dzien),
         # Odpowiedzi CIT-8 idą pod rokiem końca okresu, tak jak `uslugi/cit8.py::_okres_roku` (okres 2026-07 do 2027-06 to rok 2027).
         zwolniona_z_zaliczek=cit8_odpowiedzi.zwolnienie_z_zaliczek(conn, rok=okres.data_do.year),
-        miesiace_do_zaksiegowania=_miesiace_do_zaksiegowania(conn, okres=okres, na_dzien=na_dzien),
     )
 
 
-def _miesiace_do_zaksiegowania(
+def miesiace_do_zaksiegowania(
     conn: sqlite3.Connection, *, okres: OkresObrotowy, na_dzien: date
 ) -> tuple[str, ...]:
     """Miesiące od początku okresu do `na_dzien` włącznie, w których składnik ma ratę bilansową
     (czyli odpis da się jeszcze zaksięgować), a odpisu nie ma w księgach. Miesiąc po końcu planu
     bilansowego nie jest na liście: nie ma czego zaksięgować, więc jego koszt podatkowy wchodzi do
-    korekty już teraz (patrz `korekty_amortyzacji`)."""
+    korekty już teraz (patrz `korekty_amortyzacji`). Tylko informacja dla człowieka: taki miesiąc nie zmienia
+    dochodu, dopóki nie zostanie zaksięgowany."""
     od = f"{okres.data_od.year:04d}-{okres.data_od.month:02d}"
     granica = f"{na_dzien.year:04d}-{na_dzien.month:02d}"
     miesiace: set[str] = set()
@@ -2537,8 +2545,10 @@ __all__ = [
     "ewidencja_roczna",
     "historia_profili",
     "korekty_amortyzacji",
+    "miesiace_do_zaksiegowania",
     "miesiace_zaliczek",
     "podatek",
+    "podatek_do_poprzedniej_zaliczki",
     "podstawa_opodatkowania",
     "profil",
     "profil_lub_brak",
