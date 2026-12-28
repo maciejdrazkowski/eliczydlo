@@ -1290,3 +1290,29 @@ def test_cli_dostawa_art17_w_innym_roku_bez_flagi_podpowiada_flage(cfg, tmp_path
     kod = main(konfig + wycofanie + ["--potwierdzam-inny-rok"])
 
     assert kod == 0, capsys.readouterr().out
+
+
+def test_storno_zakupu_opisuje_lp_i_rok_wpisu_a_nie_numer_wiersza(cfg, conn):
+    """Opis storna podaje Lp i rok wpisu zakupu, które człowiek widzi w księdze, a nie wewnętrzny id wiersza.
+
+    Ręcznie: wpis 99 z września 2026 jest pierwszym wierszem tabeli, więc dostaje id 1. Zakup w październiku dostaje
+    Lp 100 (Lp liczone jest w obrębie roku, MAX(lp)+1 = 100) i id 2. Opis storna ma więc brzmieć
+    „Storno wpisu Lp. 100 z 2026: dostawa wycofana”. Stary kod wpisuje id 2, więc asercja na ten opis pada na nim."""
+    conn.execute(
+        "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol8_opis, kol9_wartosc_sprzedanych_towarow, "
+        "kol10_pozostale_przychody, kol11_razem_przychod, kol12_zakup_towarow, kol13_koszty_uboczne_zakupu, "
+        "kol14_wynagrodzenia, kol15_pozostale_wydatki, kol16_razem_wydatki, kol18_koszty_br, zrodlo_typ) "
+        "VALUES (2026, 99, '2026-09', '2026-09-02', 'Wpis wcześniejszy', '0', '0', '0', '0', '0', '0', "
+        "'0', '0', '0', 'dowod_wewnetrzny')"
+    )
+    conn.commit()
+    wynik = _dodaj(cfg, conn)
+
+    [(zakup_id, zakup_lp)] = _rzad(conn, "SELECT id, lp FROM kpir_wpis WHERE miesiac = '2026-10' ORDER BY id")
+    assert zakup_lp != zakup_id, "scenariusz wymaga, żeby Lp zakupu różniło się od id wiersza"
+
+    _wycofaj(cfg, conn, wynik.faktura_zakupu_id, data="2026-11-03")
+
+    assert _rzad(conn, "SELECT kol8_opis FROM kpir_wpis WHERE storno_faktury_zakupu_id IS NOT NULL") == [
+        (f"Storno wpisu Lp. {zakup_lp} z 2026: dostawa wycofana",)
+    ]
