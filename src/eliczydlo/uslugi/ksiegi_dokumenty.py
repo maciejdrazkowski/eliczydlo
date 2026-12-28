@@ -1953,6 +1953,19 @@ class WynikWystawieniaIZadekretowania:
     nie_dokonczono: str | None = None
 
 
+@dataclass(frozen=True)
+class _DatyKorekty:
+    """Daty dekretów korekty: data operacji (dekret korekty) i data zaksięgowania (dzień wystawienia korekty)."""
+
+    operacji: date
+    zaksiegowania: date
+
+
+def _data_operacji_korekty(typ_korekty: int, data_operacji_glownego: date, data_wystawienia: date) -> date:
+    """Typ 2 ujmuje skutek w miesiącu korekty, a typ 1 w miesiącu operacji faktury pierwotnej (art. 12 ust. 3j CIT)."""
+    return data_wystawienia if typ_korekty == 2 else data_operacji_glownego
+
+
 def _sprawdz_dekret_przed_numerem(
     conn: sqlite3.Connection,
     *,
@@ -1960,7 +1973,7 @@ def _sprawdz_dekret_przed_numerem(
     dane: DaneFaktury,
     termin: date | None,
     konta: Mapping[str, str] | None,
-    data_zdarzenia: date | None = None,
+    korekta: _DatyKorekty | None = None,
     schemat_wplaty: str = "zaliczka_wplata",
 ) -> None:
     """Dekret faktury spółki sprawdzony PRZED rezerwacją numeru i wysyłką (reguła 8).
@@ -1970,14 +1983,14 @@ def _sprawdz_dekret_przed_numerem(
     odpowiedzialna na dzień zaksięgowania, konta schematu czynne w dniu operacji, termin rozrachunku
     nie wcześniejszy niż sprzedaż. Brak konta albo NIP-u odmawia `zbuduj_pozycje` (czysta).
 
-    `data_zdarzenia` to dzień wystawienia korekty: wtedy dekret datuje się nim, jak w `_zadekretuj_fakture`."""
+    `korekta` niesie daty dekretu korekty (operacji i zaksięgowania); bez niego daty bierze się z faktury."""
     netto_zaliczek = sum((z.zaliczka.netto for z in dane.rozliczone_zaliczki), Decimal("0.00"))
     kwoty_dokumentu = KwotyDokumentu(
         netto=dane.netto, vat=dane.vat, brutto=dane.brutto, vat_panstwa=dane.vat_panstwa
     )
-    data_sprzedazy = dane.data_sprzedazy if data_zdarzenia is None else data_zdarzenia
+    data_sprzedazy = dane.data_sprzedazy if korekta is None else korekta.operacji
     data_zaksiegowania = (
-        max(dane.data_sprzedazy, dane.data_wystawienia) if data_zdarzenia is None else data_zdarzenia
+        max(dane.data_sprzedazy, dane.data_wystawienia) if korekta is None else korekta.zaksiegowania
     )
     if seria in ("FV", "ROZ"):
         _wymagaj_termin_nie_przed_sprzedaza(termin, data_sprzedazy)
@@ -1988,10 +2001,10 @@ def _sprawdz_dekret_przed_numerem(
             ("sprzedaz_krajowa", kwoty_dokumentu, data_sprzedazy, data_zaksiegowania, dane.nabywca.nip)
         ]
     elif seria == "ZAL" and dane.zaliczka is not None:
-        data_zaplaty = dane.zaliczka.data_otrzymania if data_zdarzenia is None else data_zdarzenia
+        data_zaplaty = dane.zaliczka.data_otrzymania if korekta is None else korekta.operacji
         data_zaksiegowania_zal = max(data_zaplaty, dane.data_wystawienia)
         kroki = [("zaliczka_faktura", kwoty_dokumentu, data_zaplaty, data_zaksiegowania_zal, None)]
-        if data_zdarzenia is None:
+        if korekta is None:
             # Wpłatę zaliczki księguje tylko wystawienie; korekta jej nie rusza (patrz koryguj_zadekretuj_i_zasil_rejestr).
             kroki.insert(0, (schemat_wplaty, kwoty_dokumentu, data_zaplaty, data_zaksiegowania_zal, None))
     elif seria == "ROZ" and termin is not None:
@@ -2062,7 +2075,7 @@ def _zadekretuj_fakture(
     dokument_id: int,
     termin: date | None,
     konta: Mapping[str, str] | None,
-    data_zdarzenia: date | None = None,
+    korekta: _DatyKorekty | None = None,
     schemat_wplaty: str = "zaliczka_wplata",
 ) -> tuple[ksiegi_dekretacja.WynikDekretacji, tuple[int, ...]]:
     """Dekret faktury spółki i jego dekrety pomocnicze, wszystko w tej samej transakcji.
@@ -2082,11 +2095,11 @@ def _zadekretuj_fakture(
     kwoty = KwotyDokumentu(
         netto=dane.netto, vat=dane.vat, brutto=dane.brutto, vat_panstwa=dane.vat_panstwa
     )
-    # Korekta (`data_zdarzenia`) datuje wszystkie swoje dekrety dniem wystawienia korekty;
-    # bez niej daty bierze się z faktury, jak przy wystawieniu.
-    data_sprzedazy = dane.data_sprzedazy if data_zdarzenia is None else data_zdarzenia
+    # Korekta (`korekta`) niesie datę operacji i datę zaksięgowania swoich dekretów; bez niej daty bierze się z faktury,
+    # jak przy wystawieniu.
+    data_sprzedazy = dane.data_sprzedazy if korekta is None else korekta.operacji
     data_zaksiegowania = (
-        max(dane.data_sprzedazy, dane.data_wystawienia) if data_zdarzenia is None else data_zdarzenia
+        max(dane.data_sprzedazy, dane.data_wystawienia) if korekta is None else korekta.zaksiegowania
     )
     if seria == "FV":
         dekret = ksiegi_dekretacja.zadekretuj(
@@ -2110,11 +2123,11 @@ def _zadekretuj_fakture(
                 f"Faktura ZAL {numer} nie niesie kwoty zaliczki, więc nie ma czego zadekretować.",
                 kod="ksiegi.dokument_niespojny",
             )
-        data_zaplaty = zaliczka.data_otrzymania if data_zdarzenia is None else data_zdarzenia
+        data_zaplaty = zaliczka.data_otrzymania if korekta is None else korekta.operacji
         data_zaksiegowania_zal = max(data_zaplaty, dane.data_wystawienia)
-        # Korekta (`data_zdarzenia`) nie zapisuje wpłaty: ta zostaje tak, jak ją zaksięgowano przy wystawieniu.
+        # Korekta (`korekta`) nie zapisuje wpłaty: ta zostaje tak, jak ją zaksięgowano przy wystawieniu.
         wplaty_ids: tuple[int, ...] = ()
-        if data_zdarzenia is None:
+        if korekta is None:
             wplata = ksiegi_dekretacja.zadekretuj(
                 conn,
                 wzor=ksiegi_dekretacja.schemat(schemat_wplaty),
@@ -2681,6 +2694,8 @@ class _PrzedZapisemKorekty:
     pomocniczy_id: int | None
     #: Korekta do 0,00: storno zwraca cały dokument, więc nowego dekretu nie ma.
     zerowa: bool
+    #: Data operacji dekretu faktury pierwotnej, czynnego przed korektą.
+    data_operacji_glownego: date
 
 
 @dataclass(frozen=True)
@@ -2701,6 +2716,7 @@ def _sprawdz_korekte_przed_zapisem(
     lp_zmienione: tuple[int, ...],
     termin_platnosci: date | None,
     data_wystawienia: date,
+    typ_korekty: int,
     konta: Mapping[str, str] | None,
 ) -> _PrzedZapisemKorekty:
     """Odmowy zapisu korekty w księgach spółki. Wołane PRZED rezerwacją numeru i wysyłką (reguła 8); przy dokończeniu
@@ -2747,12 +2763,15 @@ def _sprawdz_korekte_przed_zapisem(
             dekret_pomocniczy_id=pomocniczy_id,
         )
 
-    # Storno zachowuje datę operacji dekretu stornowanego, a dziennik odmawia zamkniętego okresu dopiero
-    # po wysyłce. Okresy storna i nowego dekretu sprawdza się więc PRZED numerem (reguła 8).
-    daty_do_storna = [date.fromisoformat(str(glowny["data_operacji"]))]
+    # Dziennik odmawia zamkniętego okresu dopiero po wysyłce, więc okresy storna i nowego dekretu sprawdza się PRZED
+    # numerem (reguła 8). Storno zdejmuje dekret w jego okresie operacji, a przy typie 2 dostaje też dzień wystawienia.
+    data_operacji_glownego = date.fromisoformat(str(glowny["data_operacji"]))
+    daty_do_storna = [data_operacji_glownego]
     if pomocniczy_id is not None:
         wiersz_pomocniczego = conn.execute("SELECT data_operacji FROM dekret WHERE id = ?", (pomocniczy_id,)).fetchone()
         daty_do_storna.append(date.fromisoformat(str(wiersz_pomocniczego[0])))
+    if typ_korekty == 2:
+        daty_do_storna.append(data_wystawienia)
     for dzien_storna in daty_do_storna:
         ksiegi_model.wymagaj_okres_otwarty(conn, dzien_storna)
     # Sumy korekty są różnicą „po minus przed”, więc zero po korekcie to suma z brutto dokumentu korygowanego.
@@ -2770,12 +2789,16 @@ def _sprawdz_korekte_przed_zapisem(
             dane=stan,
             termin=termin_platnosci,
             konta=konta,
-            data_zdarzenia=data_wystawienia,
+            korekta=_DatyKorekty(
+                operacji=_data_operacji_korekty(typ_korekty, data_operacji_glownego, data_wystawienia),
+                zaksiegowania=data_wystawienia,
+            ),
         )
     return _PrzedZapisemKorekty(
         dokument_korygowanej=dokument_korygowanej,
         pomocniczy_id=pomocniczy_id,
         zerowa=zerowa,
+        data_operacji_glownego=data_operacji_glownego,
     )
 
 
@@ -2808,6 +2831,10 @@ def _zaksieguj_korekte(
     # zostać po nim, bo zostawiłoby podwójne saldo. Pomocniczy (ROZ) idzie PRZED głównym, jak w
     # dosyłce: `stornuj_dekret` pomocniczego zdejmuje rozliczenie zaliczki, a storno głównego
     # domyka jego rozrachunek.
+    # Typ 2 ujmuje skutek w miesiącu korekty: storno dostaje dzień wystawienia. Typ 1 zostaje w miesiącu operacji
+    # faktury pierwotnej, więc storno dziedziczy jej datę (`None`), a nowy dekret ma tę samą datę.
+    op_storna = data_wystawienia if typ_korekty == 2 else None
+    op_korekty = _data_operacji_korekty(typ_korekty, sprawdzona.data_operacji_glownego, data_wystawienia)
     storno_pomocniczego: int | None = None
     if sprawdzona.pomocniczy_id is not None:
         storno_pomocniczego = ksiegi_dekretacja.stornuj_dekret(
@@ -2815,12 +2842,14 @@ def _zaksieguj_korekte(
             dekret_id=sprawdzona.pomocniczy_id,
             data_zaksiegowania=data_wystawienia,
             opis=f"Storno dekretu pomocniczego faktury {numer_korygowanej} w korekcie {dane.numer}",
+            data_operacji=op_storna,
         )
     storno_glownego = ksiegi_dekretacja.stornuj_dokument(
         conn,
         dokument_id=sprawdzona.dokument_korygowanej,
         data_zaksiegowania=data_wystawienia,
         opis=f"Storno faktury {numer_korygowanej} w korekcie {dane.numer}",
+        data_operacji=op_storna,
     )
     dekret: ksiegi_dekretacja.WynikDekretacji | None
     dekrety_dodatkowe: tuple[int, ...]
@@ -2836,7 +2865,7 @@ def _zaksieguj_korekte(
             dokument_id=dokument_nowej,
             termin=termin_platnosci,
             konta=konta,
-            data_zdarzenia=data_wystawienia,
+            korekta=_DatyKorekty(operacji=op_korekty, zaksiegowania=data_wystawienia),
         )
     _zapisz_pomocnicze(
         conn,
@@ -2957,6 +2986,7 @@ def _dokoncz_korekte_spolki(
             lp_zmienione=lp_zmienione,
             termin_platnosci=termin,
             data_wystawienia=data_wystawienia,
+            typ_korekty=int(wiersz["typ_korekty"]),
             konta=None,
         )
         gtu_rejestru: frozenset[str] = frozenset()
@@ -3051,6 +3081,7 @@ def koryguj_zadekretuj_i_zasil_rejestr(
         lp_zmienione=lp_zmienione,
         termin_platnosci=termin_platnosci,
         data_wystawienia=data_wystawienia,
+        typ_korekty=typ_korekty,
         konta=konta,
     )
 

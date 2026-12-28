@@ -811,11 +811,13 @@ def stornuj_dokument(
     dokument_id: int,
     data_zaksiegowania: date,
     opis: str,
+    data_operacji: date | None = None,
 ) -> int:
     """Storno czerwone dekretu tego dokumentu razem z jego skutkami w
     rozrachunkach.
 
     Zwraca identyfikator dekretu storna. Skutki w rozrachunkach: `stornuj_dekret`.
+    `data_operacji` to datę operacji storna; bez niej storno dziedziczy ją po dekrecie.
     """
     with transakcja(conn):
         pierwotny = dekret_dokumentu(conn, dokument_id)
@@ -830,6 +832,7 @@ def stornuj_dokument(
             dekret_id=int(pierwotny["id"]),
             data_zaksiegowania=data_zaksiegowania,
             opis=opis,
+            data_operacji=data_operacji,
         )
 
 
@@ -839,6 +842,7 @@ def stornuj_dekret(
     dekret_id: int,
     data_zaksiegowania: date,
     opis: str,
+    data_operacji: date | None = None,
 ) -> int:
     """Storno czerwone dekretu razem z tym, co na nim wisi. Zwraca id dekretu storna.
 
@@ -893,6 +897,7 @@ def stornuj_dekret(
             dekret_id=dekret_id,
             data_zaksiegowania=data_zaksiegowania,
             opis=opis,
+            data_operacji=data_operacji,
         )
         # Różnica kursowa zapłaty idzie razem z nią. Jej storno przechodzi dopiero po stornie zapłaty, bo
         # `dziennik.stornuj_czerwonym` odmawia storna różnicy, której zapłata stoi jeszcze w księgach.

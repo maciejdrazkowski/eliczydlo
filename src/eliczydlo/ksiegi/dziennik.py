@@ -720,6 +720,7 @@ def stornuj_czerwonym(
     dekret_id: int,
     data_zaksiegowania: date,
     opis: str,
+    data_operacji: date | None = None,
 ) -> int:
     """Storno CZERWONE zatwierdzonego dekretu.
 
@@ -730,8 +731,9 @@ def stornuj_czerwonym(
     zaksięgowane pierwotnie i czym to poprawiono.
 
     Storno dziedziczy DATĘ OPERACJI po dekrecie pierwotnym (korekta
-    dotyczy tej samej operacji gospodarczej), a własną datę
-    zaksięgowania dostaje z argumentu.
+    dotyczy tej samej operacji gospodarczej), chyba że wołający poda
+    własną `data_operacji` (korekta ujmująca skutek w miesiącu korekty).
+    Własną datę zaksięgowania dostaje z argumentu.
 
     Dziedziczy też RODZAJ (migracja 0035), i to nie jest kosmetyka:
     storno bilansu otwarcia z rodzajem `zwykly` zdejmowałoby z obrotów
@@ -791,7 +793,9 @@ def stornuj_czerwonym(
         ).fetchone()
         storno_id = utworz_dekret_roboczy(
             conn,
-            data_operacji=date.fromisoformat(str(wiersz["data_operacji"])),
+            data_operacji=(
+                date.fromisoformat(str(wiersz["data_operacji"])) if data_operacji is None else data_operacji
+            ),
             data_zaksiegowania=data_zaksiegowania,
             opis=opis,
             pozycje=odwrotne,
