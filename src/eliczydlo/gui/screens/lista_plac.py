@@ -831,10 +831,11 @@ class EkranListaPlac(QWidget):
                 if uwagi:
                     QMessageBox.information(self, "Pozycja listy płac", "\n".join(uwagi))
             if id_polecenia in (_POL_ZATWIERDZ, _POL_USUN_LISTE, _POL_USUN_POZYCJE):
-                # Zapis jest zrobiony. Plik DRA, którego nazwy nie udało się zmienić, to ostrzeżenie w wyniku, a nie odmowa.
+                # Zapis jest zrobiony. Uwagi w wyniku (plik DRA, korekta PIT-11) to ostrzeżenia, a nie odmowa.
                 assert isinstance(wynik, WynikZmiany)
                 if wynik.uwagi:
-                    QMessageBox.warning(self, "Plik DRA", "\n".join(wynik.uwagi))
+                    tytul = "Zatwierdzenie listy płac" if id_polecenia == _POL_ZATWIERDZ else "Plik DRA"
+                    QMessageBox.warning(self, tytul, "\n".join(wynik.uwagi))
             if id_polecenia == _POL_DODAJ_NIEOBECNOSC:
                 _pokaz_wynik_nieobecnosci(self, wynik)  # type: ignore[arg-type]
             if id_polecenia == _POL_DODAJ_EKWIWALENT:

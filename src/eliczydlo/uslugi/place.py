@@ -7236,8 +7236,29 @@ def zatwierdz_liste_plac(
             },
         )
     return WynikZmiany(
-        uwagi=uslugi_zus.oznacz_pliki_bez_zasilku_platnika(cfg, conn, lista.miesiac_naleznosci, okres_wyplaty)
+        uwagi=(
+            *uslugi_zus.oznacz_pliki_bez_zasilku_platnika(cfg, conn, lista.miesiac_naleznosci, okres_wyplaty),
+            *_uwagi_korekty_pit11(conn, pozycje, lista.data_wyplaty.year),
+        )
     )
+
+
+def _uwagi_korekty_pit11(conn: sqlite3.Connection, pozycje: list[PozycjaListy], rok: int) -> tuple[str, ...]:
+    """Osoby z tej listy, którym informacja PIT-11 za rok wypłaty jest już wydana. Zatwierdzona wypłata nie ma
+    w wydanej informacji, więc trzeba wystawić korektę. Jedna uwaga na osobę, także gdy osoba ma kilka pozycji."""
+    uwagi: list[str] = []
+    widziane: set[int] = set()
+    for pozycja in pozycje:
+        umowa = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
+        if umowa is None or umowa.ubezpieczony_id in widziane:
+            continue
+        widziane.add(umowa.ubezpieczony_id)
+        if place_pit11.informacja_wydana(conn, rok, umowa.ubezpieczony_id):
+            uwagi.append(
+                f"{umowa.imie} {umowa.nazwisko}: informacja PIT-11 za {rok} r. jest już wydana, a ta wypłata "
+                f"do niej nie wchodzi. Wystaw korektę PIT-11 za {rok} r. (place pit11 z --pesel i korektą)."
+            )
+    return tuple(uwagi)
 
 
 def ustaw_przekazanie_ppk_listy(
