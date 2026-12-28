@@ -430,6 +430,8 @@ def zbuduj_raport(
         if kwota_pozycji is None:
             continue
         data_wyst = date.fromisoformat(f["data_wystawienia"])
+        termin: date | None
+        powod_bez_terminu: str | None
         try:
             # Termin z kolumny zapisanej przy wystawieniu; XML tylko dla faktur bez niej (starsze, bez terminu).
             if f["termin_platnosci"] is not None:

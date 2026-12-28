@@ -298,7 +298,7 @@ def zamknij_konto(
         # Import tu, a nie na górze: `ksiega_glowna` sama importuje ten moduł, więc na górze powstałby cykl.
         from eliczydlo.ksiegi.ksiega_glowna import saldo_konta
 
-        saldo = saldo_konta(conn, numer, obowiazuje_do)
+        saldo = saldo_konta(conn, konto_numer=numer, na_dzien=obowiazuje_do)
         okres = okres_dla_daty(conn, obowiazuje_do)
         # Konto wynikowe zamknięte na ostatni dzień okresu wyzeruje przeksięgowanie roku, więc saldo nie blokuje.
         wyzeruje_rok = istniejace.rodzaj == "wynikowe" and okres is not None and okres.data_do == obowiazuje_do
