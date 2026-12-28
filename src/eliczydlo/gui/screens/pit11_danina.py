@@ -13,7 +13,8 @@ roku, nie usterką.
 
 from __future__ import annotations
 
-from datetime import date
+from collections import deque
+from collections.abc import Callable
 from typing import Any, TYPE_CHECKING
 
 from PySide6.QtCore import Qt
@@ -38,6 +39,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from eliczydlo.core import zegar
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia, styl
@@ -186,6 +188,8 @@ class EkranPit11Danina(QWidget):
         self._danina: DaninaSolidarnosciowa | None = None
         self._w_toku = False
         self._oczekuje: set[object] = set()
+        #: Rok każdego zlecenia lista i danina, w kolejności wysłania (odpowiedzi wracają po kolei).
+        self._lata_zadan: dict[object, deque[int]] = {}
 
         self._naglowek = naglowek_ekranu("Podatki i deklaracje — PIT-11 i danina")
         self._zaslona = NakladkaZajetosci(self)
@@ -193,9 +197,10 @@ class EkranPit11Danina(QWidget):
         self._rok = QSpinBox()
         # Najwyżej rok bieżący: `pit37.sprawdz_rok` odmawia roku przyszłego, więc spinbox
         # go nie oferuje. Dolna granica to zakres ekranu (lata przed 2020 nie są w jego oknie).
-        self._rok.setRange(2020, date.today().year)
+        # Zegar programu (`core.zegar`), nie data systemowa: spinbox i domyślny rok liczą się z tego samego czasu co usługi.
+        self._rok.setRange(2020, zegar.teraz().year)
         # Informacja od płatnika dotyczy roku minionego, więc okno otwiera się na rok poprzedni.
-        self._rok.setValue(date.today().year - 1)
+        self._rok.setValue(zegar.teraz().year - 1)
 
         self._tabela = QTableWidget(0, len(_KOLUMNY))
         self._tabela.setHorizontalHeaderLabels(_KOLUMNY)
@@ -294,8 +299,21 @@ class EkranPit11Danina(QWidget):
         self._danina = None
         self._panel_wydruku.wyczysc()
         self._oczekuje = {_POL_LISTA, _POL_DANINA}
-        self._kontekst.wyslij(self._watek, _POL_LISTA, polecenia.pobierz_informacje_pit11, rok)
-        self._kontekst.wyslij(self._watek, _POL_DANINA, polecenia.pobierz_dane_danina_solidarnosciowa, rok)
+        self._wyslij_za_rok(_POL_LISTA, polecenia.pobierz_informacje_pit11, rok)
+        self._wyslij_za_rok(_POL_DANINA, polecenia.pobierz_dane_danina_solidarnosciowa, rok)
+
+    def _wyslij_za_rok(self, id_polecenia: object, polecenie: Callable[..., Any], rok: int) -> None:
+        # Zmiana roku w spinboxie nie podbija rewizji podmiotu, więc `przyjmij` przepuściłby odpowiedź za stary rok.
+        # Rok zapisujemy przy wysłaniu i porównujemy przy odbiorze (`_odpowiedz_nieaktualna`).
+        self._lata_zadan.setdefault(id_polecenia, deque()).append(rok)
+        self._kontekst.wyslij(self._watek, id_polecenia, polecenie, rok)
+
+    def _odpowiedz_nieaktualna(self, id_polecenia: object) -> bool:
+        kolejka = self._lata_zadan.get(id_polecenia)
+        if not kolejka:
+            return False
+        # Zdejmujemy rok najstarszego zlecenia nawet wtedy, gdy odpowiedź zaraz odrzucimy, żeby kolejka nie rozjechała się.
+        return kolejka.popleft() != self._rok_wybrany()
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         # Zlecenie z poprzedniego podmiotu odrzuca `przyjmij`; tu czyścimy stan, żeby
@@ -312,7 +330,8 @@ class EkranPit11Danina(QWidget):
     # --- routing wyników ---
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
-        if not self._kontekst.przyjmij(id_polecenia):
+        nieaktualna = self._odpowiedz_nieaktualna(id_polecenia)
+        if not self._kontekst.przyjmij(id_polecenia) or nieaktualna:
             return
         if id_polecenia == _POL_LISTA:
             self._pokaz_informacje(wynik)  # type: ignore[arg-type]
@@ -375,7 +394,8 @@ class EkranPit11Danina(QWidget):
         QMessageBox.information(self, "Wydruk zapisany", f"Plik: {plik}")
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
-        if not self._kontekst.przyjmij(id_polecenia):
+        nieaktualna = self._odpowiedz_nieaktualna(id_polecenia)
+        if not self._kontekst.przyjmij(id_polecenia) or nieaktualna:
             return
         self._gotowe(id_polecenia)
         pokaz_blad_domenowy(self, wyjatek)
@@ -387,7 +407,8 @@ class EkranPit11Danina(QWidget):
         if not isinstance(wyjatek, polecenia.KLASY_ODMOWY_DANINY):
             self._blad(id_polecenia, wyjatek)
             return
-        if not self._kontekst.przyjmij(id_polecenia):
+        nieaktualna = self._odpowiedz_nieaktualna(id_polecenia)
+        if not self._kontekst.przyjmij(id_polecenia) or nieaktualna:
             return
         self._danina = None
         self._gotowe(id_polecenia)
