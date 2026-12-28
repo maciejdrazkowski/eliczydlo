@@ -772,3 +772,24 @@ def test_jpk_wyslij_bez_flagi_idzie_na_jpk_gdy_ksef_test(tmp_path, capsys, monke
     assert uslugi_jpk.UWAGA_SRODOWISKO_TEST not in wydruk
     assert _wiersz_operacji(repo, "jpk_srodowisko_jednorazowe") is None
     assert _wiersz_operacji(repo, "ksef_srodowisko_jednorazowe") is None
+
+
+def test_pull_bez_raport_pokazuje_zdanie_o_fakturze_nieznanego_rodzaju(repo, capsys, monkeypatch):
+    """Faktura o nieznanym rodzaju nie trafiła do bazy. Użytkownik ma to zobaczyć także bez `--raport`, z numerem KSeF
+    i powodem, a nie tylko w liczniku."""
+    opis = "1111111111-N1: KSeF podał nieznany rodzaj faktury 'Nowy'; faktura nie trafiła do bazy."
+
+    def _atrapa(cfg, conn, *, kontekst, srodowisko, od_daty):
+        wynik = WynikPull(srodowisko=srodowisko, okno_od=datetime.now(), okno_do=datetime.now())
+        wynik.nieznany_rodzaj = [opis]
+        return wynik
+
+    monkeypatch.setattr(uslugi_ksef, "pull_i_zapisz", _atrapa)
+
+    kod = _uruchom(repo, "ksef", "pull")
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0
+    assert "nieznany rodzaj faktury (nie wstawiono): 1" in wyjscie
+    assert f"NIEZNANY RODZAJ {opis}" in wyjscie
+    assert "konflikt z rejestrem dokumentów (nie wstawiono): 0" in wyjscie
