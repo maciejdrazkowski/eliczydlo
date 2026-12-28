@@ -400,6 +400,64 @@ def test_sprawdz_integralnosc_zwraca_wszystkie_usterki(
     assert all("CHECK constraint" in linia for linia in linie)
 
 
+class _PolaczenieZBlednaKontrola(sqlite3.Connection):
+    """Połączenie, w którym kontrola integralności rzuca błąd SQLite zamiast zwrócić listę usterek."""
+
+    def execute(self, sql, *args, **kwargs):
+        if sql.startswith("PRAGMA integrity_check"):
+            raise sqlite3.DatabaseError("database disk image is malformed")
+        return super().execute(sql, *args, **kwargs)
+
+
+def test_sprawdz_integralnosc_blad_sqlite_idzie_do_opisu_i_dziennika(
+    cfg: Konfiguracja, conn: sqlite3.Connection, kontekst: Kontekst
+):
+    """SQLite może nie zwrócić listy usterek, tylko rzucić `DatabaseError` (np. przy uszkodzonym schemacie). Wtedy
+    treść błędu idzie do wyniku jako usterka, z instrukcją odtworzenia, i zostaje w dzienniku.
+
+    Stary kod nie łapał `DatabaseError`: wyjątek wychodził z usługi bez opisu i bez wpisu w dzienniku. Oczekiwane:
+    `sprawdz_integralnosc` zwraca tekst błędu, `opis_integralnosci` mówi „Nie zapisuj dalej”, a dziennik ma wpis
+    z `dane_po.wynik` = `blad`. Dziś: wyjątek bez wpisu.
+    """
+    sciezka = conn.execute("PRAGMA database_list").fetchone()[2]
+    conn.close()
+    polaczenie = sqlite3.connect(sciezka, factory=_PolaczenieZBlednaKontrola)
+    try:
+        wynik = uslugi_backup.sprawdz_integralnosc(cfg, polaczenie, kontekst=kontekst)
+        wpisy = polaczenie.execute(
+            "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'backup_sprawdz_integralnosc'"
+        ).fetchall()
+    finally:
+        polaczenie.close()
+
+    assert "malformed" in wynik
+    assert "Nie zapisuj dalej" in uslugi_backup.opis_integralnosci(wynik)
+    assert len(wpisy) == 1
+    assert json.loads(wpisy[0][0])["wynik"] == "blad"
+
+
+def test_sprawdz_integralnosc_ucieta_lista_mowi_o_obcieciu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, kontekst: Kontekst
+):
+    """Lista usterek ma limit 1000 wierszy. Przy większej liczbie opis mówi, że lista jest ucięta, zamiast udawać,
+    że to wszystko.
+
+    Stary kod czytał `PRAGMA integrity_check` z domyślnym limitem 100 wierszy i nie sygnalizował obcięcia. Tu
+    wstawiam 1100 wierszy łamiących CHECK. Oczekiwane: dokładnie 1000 linii usterek i linia z informacją o obcięciu.
+    Dziś: 100 linii i brak informacji.
+    """
+    conn.execute("CREATE TABLE t(x INTEGER CHECK(x > 0))")
+    conn.execute("PRAGMA ignore_check_constraints = 1")
+    conn.executemany("INSERT INTO t(x) VALUES (?)", [(-1,)] * 1100)
+    conn.execute("PRAGMA ignore_check_constraints = 0")
+
+    wynik = uslugi_backup.sprawdz_integralnosc(cfg, conn, kontekst=kontekst)
+
+    linie = wynik.splitlines()
+    assert sum("CHECK constraint" in linia for linia in linie) == 1000
+    assert any("ucięta" in linia for linia in linie)
+
+
 def test_opis_integralnosci_rozroznia_zdrowa_i_uszkodzona_baze():
     """Zdrowa baza dostaje zdanie o zdrowiu, uszkodzona listę usterek i instrukcję odtworzenia.
 
