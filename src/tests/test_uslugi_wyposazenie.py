@@ -172,3 +172,95 @@ def test_spolka_cywilna_prowadzi_kpir_wiec_ma_ewidencje_wyposazenia(conn: sqlite
     pozycja = _dodaj(conn, forma="sp_cywilna")
     assert pozycja.nazwa == "Monitor 27 cali"
     assert _stan(conn) == (1, 1)
+
+
+def test_zlikwidowana_pozycja_ma_date_i_przyczyne(conn: sqlite3.Connection) -> None:
+    """Likwidacja zapisuje datę i przyczynę na tym samym wierszu, nie usuwa go i nie zmienia `lp`.
+    Ręcznie: monitor przyjęty 2026-05-10 (lp 1), likwidacja 2026-06-30, przyczyna „zużycie”.
+    Oczekiwane: lp 1 zostaje, data_likwidacji 2026-06-30, przyczyna „zużycie”, wiersz nadal w liście.
+    Na kodzie sprzed poprawki funkcji `zlikwiduj` nie ma, więc test pada na wywołaniu."""
+    pozycja = _dodaj(conn, nazwa="Monitor", data_przyjecia="2026-05-10", data_nabycia="2026-05-08")
+    uslugi_wyposazenie.zlikwiduj(
+        _konfiguracja("jdg"),
+        conn,
+        kontekst=kontekst_testowy("likwidacja wyposażenia"),
+        id_pozycji=pozycja.id,
+        data_likwidacji="2026-06-30",
+        przyczyna_likwidacji="zużycie",
+    )
+    pozycje = uslugi_wyposazenie.lista(conn)
+    assert [(p.lp, p.nazwa, p.data_likwidacji, p.przyczyna_likwidacji) for p in pozycje] == [
+        (1, "Monitor", "2026-06-30", "zużycie"),
+    ]
+
+
+def test_likwidacja_zostawia_slad_w_dzienniku(conn: sqlite3.Connection) -> None:
+    """Likwidacja jest zdarzeniem w księdze zdarzeń: wpis `wyposazenie_zlikwidowane` na tę samą pozycję.
+    Ręcznie: jedna pozycja, jedna likwidacja, jeden wpis.
+    Na kodzie sprzed poprawki wpisu nie ma, bo funkcji nie ma, więc asercja na liczbę wpisów pada."""
+    pozycja = _dodaj(conn, data_przyjecia="2026-05-10", data_nabycia="2026-05-08")
+    uslugi_wyposazenie.zlikwiduj(
+        _konfiguracja("jdg"),
+        conn,
+        kontekst=kontekst_testowy("likwidacja wyposażenia"),
+        id_pozycji=pozycja.id,
+        data_likwidacji="2026-06-30",
+        przyczyna_likwidacji="zużycie",
+    )
+    wpisy = conn.execute(
+        "SELECT encja, encja_id FROM dziennik_zdarzen WHERE operacja = 'wyposazenie_zlikwidowane'"
+    ).fetchall()
+    assert wpisy == [("wyposazenie", pozycja.id)]
+
+
+@pytest.mark.parametrize(
+    ("data_likwidacji", "przyczyna", "fragment"),
+    [
+        ("2026-04-30", "zużycie", "przed datą przyjęcia"),  # przed datą przyjęcia 2026-05-10
+        ("2026-06-30", "   ", "przyczyna_likwidacji"),  # przyczyna pusta
+        ("", "zużycie", "data_likwidacji"),  # brak daty
+    ],
+)
+def test_zla_likwidacja_to_odmowa_bez_sladu(conn: sqlite3.Connection, data_likwidacji, przyczyna, fragment) -> None:
+    """Odmowa likwidacji zatrzymuje operację w całości: wiersz bez zmian i zero wpisów dziennika.
+    Ręcznie: przyjęcie 2026-05-10, a likwidacja z datą wcześniejszą, pustą przyczyną albo brakiem daty.
+    Na kodzie sprzed poprawki funkcji nie ma (AttributeError), więc test pada."""
+    pozycja = _dodaj(conn, data_przyjecia="2026-05-10", data_nabycia="2026-05-08")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_wyposazenie.zlikwiduj(
+            _konfiguracja("jdg"),
+            conn,
+            kontekst=kontekst_testowy("likwidacja wyposażenia"),
+            id_pozycji=pozycja.id,
+            data_likwidacji=data_likwidacji,
+            przyczyna_likwidacji=przyczyna,
+        )
+    assert fragment in str(blad.value)
+    assert uslugi_wyposazenie.lista(conn)[0].data_likwidacji is None
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'wyposazenie_zlikwidowane'"
+    ).fetchone()[0] == 0
+
+
+def test_zlikwidowana_pozycja_nie_trafia_na_wykaz_po_dniu_likwidacji(conn: sqlite3.Connection) -> None:
+    """Wykaz składników na 31.12.2026 pomija zlikwidowaną pozycję i zostawia aktywną.
+    Ręcznie: monitor przyjęty 2026-05-10 i zlikwidowany 2026-06-30 (poza wykazem), klawiatura 120,50 przyjęta
+    2026-09-12 bez likwidacji (w wykazie). Oczekiwane: na 31.12.2026 tylko klawiatura, wydatki 120,50,
+    zaliczone do kosztów 120,50, bez odpisów.
+    Na kodzie sprzed poprawki monitor nie ma likwidacji, więc wykaz zawiera dwie pozycje i asercja pada."""
+    from eliczydlo.kpir import srodki_trwale
+
+    monitor = _dodaj(conn, nazwa="Monitor", data_przyjecia="2026-05-10", data_nabycia="2026-05-08")
+    _dodaj(conn, nazwa="Klawiatura", cena_nabycia="120.50", data_przyjecia="2026-09-12", data_nabycia="2026-09-10")
+    uslugi_wyposazenie.zlikwiduj(
+        _konfiguracja("jdg"),
+        conn,
+        kontekst=kontekst_testowy("likwidacja wyposażenia"),
+        id_pozycji=monitor.id,
+        data_likwidacji="2026-06-30",
+        przyczyna_likwidacji="zużycie",
+    )
+    wykaz = srodki_trwale.wykaz_skladnikow_na_dzien(conn, date(2026, 12, 31))
+    assert [(w.nazwa, str(w.wydatki), str(w.zaliczone_do_kosztow), str(w.suma_odpisow)) for w in wykaz] == [
+        ("Klawiatura", "120.50", "120.50", "0"),
+    ]

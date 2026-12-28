@@ -67,6 +67,7 @@ from eliczydlo.faktury.model import (
     TrybVAT,
     sprawdz_fakture_do_paragonu,
 )
+from eliczydlo.faktury.wystaw import ostrzezenie_waluty_rachunku
 
 if TYPE_CHECKING:
     import sqlite3
@@ -903,6 +904,8 @@ class PodsumowanieFaktury:
     netto_pln: Decimal | None = None
     vat_pln: Decimal | None = None
     brutto_pln: Decimal | None = None
+    #: Ostrzeżenie, że domyślny rachunek firmy ma inną walutę niż faktura (albo nieznaną), `None` gdy zgodne.
+    ostrzezenie_rachunku: str | None = None
 
 
 def ostrzezenie_9a(cfg: Konfiguracja, nabywca_nip: str) -> str | None:
@@ -982,6 +985,7 @@ def policz_podsumowanie(
         netto_pln=None if dane_waluty is None else dane_waluty.netto_pln,
         vat_pln=None if dane_waluty is None else dane_waluty.vat_pln,
         brutto_pln=None if dane_waluty is None else dane_waluty.brutto_pln,
+        ostrzezenie_rachunku=ostrzezenie_waluty_rachunku(conn, waluta),
     )
 
 

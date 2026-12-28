@@ -72,6 +72,8 @@ class PotwierdzenieWysylkiDialog(OknoPotwierdzenia):
         *,
         tryb: str,
         rownowartosc_zl: tuple[Decimal, Decimal, Decimal] | None = None,
+        ostrzezenie_rachunku: str | None = None,
+        brak_odczytu_rachunku: str | None = None,
     ) -> None:
         # `tryb` bez wartości domyślnej: online wysyła od razu, offline24 tylko wystawia i dosyła później.
         # Potwierdzenie miało zawsze mówić o natychmiastowej wysyłce, więc tryb musi być podany.
@@ -90,6 +92,13 @@ class PotwierdzenieWysylkiDialog(OknoPotwierdzenia):
             + f"Kwota brutto: {formatuj_kwote(sumy.brutto)} {'zł' if waluta == 'PLN' else waluta}\n"
             + (f"W tym podatek państwa konsumenta: {formatuj_kwote(podatek_panstwa)}\n" if podatek_panstwa else "")
             + rownowartosc
+            + (f"Uwaga, rachunek firmy: {ostrzezenie_rachunku}\n" if ostrzezenie_rachunku else "")
+            + (
+                f"Nie udało się sprawdzić waluty rachunku firmy: {brak_odczytu_rachunku}. "
+                "Decyzja, czy wysłać fakturę mimo tego, należy do Ciebie.\n"
+                if brak_odczytu_rachunku
+                else ""
+            )
             + f"P_18A: {sumy.mpp_obowiazkowy_opis}\n"
             f"Środowisko: {srodowisko.upper()}\n"
             + (

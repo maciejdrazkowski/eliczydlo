@@ -124,6 +124,7 @@ MAPA: dict[str, Wpis] = {
     "zmien_stan_pozycji_kartoteki": Wpis("faktury_sprzedaz", "2"),
     # Ewidencja wyposażenia na stronie środków trwałych (ta sama usługa co CLI `wyposazenie dodaj`).
     "dodaj_wyposazenie": Wpis("srodki_trwale", "2"),
+    "zlikwiduj_wyposazenie": Wpis("srodki_trwale", "2"),
     "wykonaj_ksef_pull": Wpis("faktury_zakup", "2"),
     "wykonaj_ksef_zbiorcze": Wpis("faktury_zakup", "2"),
     "zaksieguj_fakture_zakupu": Wpis("faktury_zakup", "2"),

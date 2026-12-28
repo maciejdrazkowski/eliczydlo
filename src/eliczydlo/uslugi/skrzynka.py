@@ -5469,15 +5469,14 @@ def _pozycje_sme(conn: sqlite3.Connection, rok: int, dzisiaj: date) -> tuple[Poz
                     naprawa="Wpisz kurs EBC tej waluty poleceniem `sme kurs-waluty` albo na ekranie SME.",
                 )
             )
-    # Przekroczenie roku poprzedniego pokazuje się, dopóki termin 15 dni roboczych (art. 113b ust. 17) wypada
-    # w bieżącym roku albo później. Rok bez limitu w rejestrze nie ma przekroczeń (`przekroczenie` daje `None`).
+    # Przekroczenie roku poprzedniego pokazuje się, dopóki informacja za jego kwartał nie jest odnotowana jako złożona,
+    # także gdy termin 15 dni roboczych (art. 113b ust. 17) wypadł już w roku poprzednim. Rok bez limitu w rejestrze nie
+    # ma przekroczeń (`przekroczenie` daje `None`).
     for rok_przekroczenia in (rok - 1, rok):
         przekroczenie = uslugi_sme.przekroczenie(conn, rok_przekroczenia)
         if przekroczenie is None:
             continue
         termin = uslugi_sme.termin_przekroczenia(przekroczenie.sprzedaz.dzien)
-        if termin.year < rok:
-            continue
         kwartal_przekroczenia = _kwartal_daty(przekroczenie.sprzedaz.dzien)
         if uslugi_sme.informacja_zlozona(conn, rok=rok_przekroczenia, kwartal=kwartal_przekroczenia) is not None:
             continue
@@ -5506,10 +5505,12 @@ def _pozycje_sme(conn: sqlite3.Connection, rok: int, dzisiaj: date) -> tuple[Poz
         )
 
     # Informacja kwartalna za kwartał roku poprzedniego (IV kwartał wypada w styczniu) i za kwartały bieżącego
-    # roku. Pokazuje się od końca kwartału do końca roku jej terminu, także gdy Skrzynka liczona jest za rok
+    # roku. Pokazuje się od końca kwartału, także gdy Skrzynka liczona jest za rok
     # kwartału (IV kwartał 2026 ma termin 31.01.2027 i w styczniu 2027 jest dalej do złożenia). Po terminie
-    # zostaje jako przeterminowana, do końca roku terminu. Informacja złożona i odnotowana przez człowieka
-    # (`sme zlozenie`) znika ze Skrzynki.
+    # zostaje jako przeterminowana, aż człowiek odnotuje jej złożenie. Informacja złożona i odnotowana przez człowieka
+    # (`sme zlozenie`) znika ze Skrzynki. Pętla sięga tylko roku poprzedniego: starsze kwartały nie wracają, bo
+    # pozycje za nie są już poza zakresem tego widoku. Niezłożona informacja z dawniejszego roku wymaga osobnego
+    # przeglądu przez człowieka (`sme zlozenie`), a program jej nie szuka.
     for rok_kwartalu in (rok - 1, rok):
         for kwartal in (1, 2, 3, 4):
             poczatek, koniec = uslugi_sme.granice_kwartalu(rok_kwartalu, kwartal)
@@ -5523,7 +5524,7 @@ def _pozycje_sme(conn: sqlite3.Connection, rok: int, dzisiaj: date) -> tuple[Poz
                 termin_kw = termin_przed
             else:
                 termin_kw = uslugi_sme.termin_informacji_kwartalnej(rok_kwartalu, kwartal)
-            if koniec >= dzisiaj or termin_kw.year < rok:
+            if koniec >= dzisiaj:
                 continue
             if uslugi_sme.informacja_zlozona(conn, rok=rok_kwartalu, kwartal=kwartal) is not None:
                 continue

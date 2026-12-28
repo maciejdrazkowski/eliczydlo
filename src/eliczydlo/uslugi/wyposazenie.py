@@ -83,6 +83,40 @@ def dodaj(
             return pozycja
 
 
+def zlikwiduj(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    id_pozycji: int | None,
+    data_likwidacji: str | None,
+    przyczyna_likwidacji: str | None,
+) -> None:
+    """Likwiduje pozycję ewidencji: wiersz zostaje, a wykaz składników pomija ją od dnia likwidacji.
+
+    Ta sama brama co w `dodaj`: ewidencja towarzyszy KPiR, więc podmiot na księgach handlowych dostaje odmowę
+    przed zapisem. Likwidacja nie księguje niczego w KPiR. Wpis dziennika powstaje w tej samej transakcji co zmiana."""
+    uslugi_kpir.wymagaj_ksiege_podatkowej(cfg)
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            model.zlikwiduj(
+                conn,
+                id_pozycji=id_pozycji,
+                data_likwidacji=data_likwidacji,
+                przyczyna_likwidacji=przyczyna_likwidacji,
+            )
+            dziennik.zapisz(
+                conn,
+                "wyposazenie_zlikwidowane",
+                "wyposazenie",
+                dane_po={
+                    "data_likwidacji": data_likwidacji,
+                    "przyczyna_likwidacji": przyczyna_likwidacji,
+                },
+                encja_id=id_pozycji,
+            )
+
+
 def lista(conn: sqlite3.Connection) -> tuple[Wyposazenie, ...]:
     """Ewidencja wyposażenia w kolejności liczby porządkowej."""
     return model.lista(conn)
