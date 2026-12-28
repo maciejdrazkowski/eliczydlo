@@ -12,6 +12,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
+from eliczydlo.podatki import koniec_lokalnych
 from eliczydlo.uslugi import podatki_lokalne as uslugi_podatki_lokalne
 from eliczydlo.web import formaty, operacje
 from eliczydlo.web.akcje import Wynik, uruchom
@@ -41,7 +42,7 @@ def podatki_lokalne(request: Request, rok: str = "") -> Response:
         widok = {
             "rok": rok_wybrany,
             "rok_koniec": rok_wybrany + 1,
-            "wskazowka": uslugi_podatki_lokalne.wskazowka_konca(rok_wybrany),
+            "wskazowka": koniec_lokalnych.wskazowka_konca(rok_wybrany),
             "konce": [
                 f"{uslugi_podatki_lokalne.PODATKI[koniec.podatek]}: obowiązek ustał od {koniec.od_roku} r."
                 for koniec in konce

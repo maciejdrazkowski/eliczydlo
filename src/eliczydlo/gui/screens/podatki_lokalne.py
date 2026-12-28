@@ -27,6 +27,7 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.powloka import NakladkaZajetosci, naglowek_ekranu
 from eliczydlo.gui.uklady import RzadZawijany
+from eliczydlo.podatki import koniec_lokalnych
 from eliczydlo.uslugi import podatki_lokalne as uslugi_podatki_lokalne
 
 _POL_STAN = "podatki_lokalne.stan"
@@ -73,7 +74,7 @@ class EkranPodatkiLokalne(QWidget):
         self._przycisk_koniec = QPushButton("Obowiązek ustał: zapisz pierwszy rok bez obowiązku")
         self._przycisk_cofnij_koniec = QPushButton("Cofnij ustanie obowiązku dla wybranego podatku")
         self._przycisk_odswiez = QPushButton("Odśwież")
-        self._wskazowka = QLabel(uslugi_podatki_lokalne.wskazowka_konca(self._rok.value()))
+        self._wskazowka = QLabel(koniec_lokalnych.wskazowka_konca(self._rok.value()))
         self._wskazowka.setWordWrap(True)
         self._konce = QLabel("Zapisane ustania obowiązku: brak.")
         self._konce.setWordWrap(True)
@@ -147,7 +148,7 @@ class EkranPodatkiLokalne(QWidget):
     def _zaktualizuj_koniec(self, rok: int) -> None:
         """Ustanie zaczyna się domyślnie od roku po przeglądanym, a wskazówka mówi, jak zapisać sprzedaż w tym roku."""
         self._rok_koniec.setValue(rok + 1)
-        self._wskazowka.setText(uslugi_podatki_lokalne.wskazowka_konca(rok))
+        self._wskazowka.setText(koniec_lokalnych.wskazowka_konca(rok))
 
     def _zapisz(self) -> None:
         self._zaslona.pokaz("Zapisywanie decyzji…")

@@ -25849,16 +25849,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pl_stan = podatki_lokalne_sub.add_parser("stan", help="pokaż decyzje i raty za rok")
     pl_stan.add_argument("--rok", type=int, required=True)
     pl_koniec = podatki_lokalne_sub.add_parser(
-        "koniec", help="zapisz rok, od którego obowiązek podatku ustał (sprzedaż lokalu albo pojazdu)"
+        "koniec", help="zapisz rok, od którego obowiązek podatku ustał (sprzedaż ostatniego lokalu albo pojazdu tego rodzaju)"
     )
     pl_koniec.add_argument("--podatek", required=True, help="nieruchomosci albo srodki_transportowe")
-    from eliczydlo.uslugi.podatki_lokalne import ZASADA_KONCA
+    from eliczydlo.podatki.koniec_lokalnych import ZASADA_KONCA
 
     pl_koniec.add_argument(
         "--od-roku",
         type=int,
         required=True,
-        help=f"pierwszy rok bez obowiązku. {ZASADA_KONCA} Sprzedaż w roku R daje R+1, po wpisie decyzji za R.",
+        help=(
+            f"pierwszy rok bez obowiązku. {ZASADA_KONCA} Sprzedaż przed 1.01.R daje R. "
+            "Sprzedaż w roku R daje R+1, po wpisaniu albo skorygowaniu decyzji za R."
+        ),
     )
     pl_cofnij_koniec = podatki_lokalne_sub.add_parser("cofnij-koniec", help="cofnij zapisane ustanie obowiązku")
     pl_cofnij_koniec.add_argument("--podatek", required=True, help="nieruchomosci albo srodki_transportowe")

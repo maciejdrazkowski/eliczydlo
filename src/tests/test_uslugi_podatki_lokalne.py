@@ -14,6 +14,7 @@ import pytest
 from eliczydlo.bledy import BazaError, KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db, dziennik
+from eliczydlo.podatki import koniec_lokalnych
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import podatki_lokalne as uslugi_pl
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
@@ -394,9 +395,9 @@ def test_sprzedaz_w_roku_wymaga_decyzji_za_ten_rok_a_koniec_od_nastepnego(jdg):
 def test_wskazowka_konca_rozdziela_sprzedaz_przed_rokiem_i_w_roku():
     """Ta sama treść idzie do karty skrzynki, strony, okna i pomocy CLI. Sprzedaż przed 1 stycznia daje koniec od tego
     roku, a sprzedaż w roku daje decyzję za ten rok i koniec od następnego."""
-    tekst = uslugi_pl.wskazowka_konca(2027)
+    tekst = koniec_lokalnych.wskazowka_konca(2027)
 
-    assert uslugi_pl.ZASADA_KONCA in tekst
+    assert koniec_lokalnych.ZASADA_KONCA in tekst
     assert "Sprzedaż przed 1 stycznia 2027 r.: koniec od 2027 r." in tekst
     assert "Sprzedaż w 2027 r.: najpierw wpisz albo skoryguj decyzję lub deklarację za 2027 r." in tekst
     assert "korekta, jeśli wpis już jest" in tekst
@@ -414,7 +415,7 @@ def test_karta_braku_podaje_cudzyslow_przy_racie_i_polecenie_konca(jdg):
 
     assert '--rata "RRRR-MM-DD;KWOTA".' in naprawa
     assert "KWOTA;" not in naprawa
-    assert uslugi_pl.ZASADA_KONCA in naprawa
+    assert koniec_lokalnych.ZASADA_KONCA in naprawa
     assert "podatki-lokalne koniec --podatek nieruchomosci --od-roku RRRR" in naprawa
 
 

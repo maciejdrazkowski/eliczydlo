@@ -19,7 +19,9 @@ Sprzedaż ostatniego lokalu albo pojazdu tego rodzaju kończy obowiązek od pewn
 ten rok (`zapisz_koniec`), a od niego braków nie ma, dopóki nie wpisano decyzji za rok ustania albo późniejszy
 (nowy przedmiot przywraca pilnowanie). Podatek nieruchomości wygasa z upływem miesiąca, w którym ustały
 okoliczności, a podatek za ten rok liczy się proporcjonalnie (art. 6 ust. 4 i 5 ustawy o podatkach i opłatach
-lokalnych); środki transportowe wygasają z końcem miesiąca zbycia albo wyrejestrowania (art. 9 ust. 4). Ustanie
+lokalnych). Środki transportowe: obowiązek ciąży na poprzednim właścicielu do końca miesiąca zbycia (art. 9 ust. 3),
+wygasa z końcem miesiąca wyrejestrowania albo czasowego wycofania z ruchu (art. 9 ust. 5), a za rok, w którym powstał
+albo wygasł, liczy się proporcjonalnie do miesięcy (art. 11 ust. 3). Ustanie
 od roku, za który jest wpis, program odrzuca. Ustanie, za które jest późniejszy wpis, jest nieaktualne i
 zostaje zastąpione nowym.
 """
@@ -54,24 +56,6 @@ DOKUMENTY: dict[str, str] = {"decyzja": "decyzja gminy", "deklaracja": "deklarac
 
 _ROK_OD = 2000
 _ROK_DO = 2100
-
-#: Zakres zapisu ustania: to samo zdanie w karcie skrzynki, na stronie, w oknie i w pomocy CLI.
-ZASADA_KONCA = (
-    "Zapis dotyczy sytuacji po sprzedaży ostatniego lokalu albo pojazdu tego rodzaju; "
-    "zapisany koniec wyłącza cały podatek tego rodzaju, nie jeden przedmiot."
-)
-
-
-def wskazowka_konca(rok: int) -> str:
-    """Od którego roku zapisać koniec, gdy sprzedaż zdarzyła się w `rok`. Sprzedaż w trakcie roku kończy obowiązek
-    od miesiąca sprzedaży, a podatek za ten rok liczy się do tego miesiąca, więc decyzja za `rok` ma być wpisana
-    przed końcem od `rok + 1`."""
-    return (
-        f"{ZASADA_KONCA} Sprzedaż przed 1 stycznia {rok} r.: koniec od {rok} r. "
-        f"Sprzedaż w {rok} r.: najpierw decyzja albo deklaracja za {rok} r. (podatek liczy się do miesiąca sprzedaży), "
-        f"potem koniec od {rok + 1} r."
-    )
-
 
 @dataclass(frozen=True)
 class Rata:

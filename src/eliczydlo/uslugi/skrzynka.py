@@ -152,6 +152,7 @@ from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
+from eliczydlo.podatki import koniec_lokalnych
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import podatki_lokalne as uslugi_podatki_lokalne
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
@@ -7112,7 +7113,7 @@ def _pozycje_podatkow_lokalnych(
                 f"python -m eliczydlo podatki-lokalne zapisz --rok {brak.rok} --podatek {brak.podatek} "
                 '--dokument decyzja --rata "RRRR-MM-DD;KWOTA". '
                 "Gdy przedmiot sprzedany: "
-                f"{uslugi_podatki_lokalne.wskazowka_konca(brak.rok)} "
+                f"{koniec_lokalnych.wskazowka_konca(brak.rok)} "
                 f"Polecenie: python -m eliczydlo podatki-lokalne koniec --podatek {brak.podatek} --od-roku RRRR."
             ),
         )
