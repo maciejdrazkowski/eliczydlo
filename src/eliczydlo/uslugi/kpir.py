@@ -2184,6 +2184,14 @@ def zamknij_miesiac_i_eksportuj(
         return eksportuj_po_zmianie(cfg, conn, int(okres[:4]))
 
 
+@dataclass(frozen=True)
+class WynikOtwarciaMiesiaca:
+    """Wynik otwarcia miesiąca: zapisane eksporty i zdania ostrzeżeń dla użytkownika (okno, strona i CLI pokazują je tak samo)."""
+
+    pliki: list[Path]
+    ostrzezenia: tuple[str, ...]
+
+
 def otworz_miesiac_i_eksportuj(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2191,17 +2199,27 @@ def otworz_miesiac_i_eksportuj(
     *,
     powod: str,
     kontekst: Kontekst,
-) -> list[Path]:
+) -> WynikOtwarciaMiesiaca:
     """Otwarcie zamkniętego miesiąca KPiR, jedyna droga do tego z CLI, okna i strony.
 
     Otwarcie dopuszcza spóźnioną fakturę albo zapłatę z tego miesiąca. Zamknięcie roku zostaje nienaruszone:
     `kpir.zamkniecie.otworz_miesiac` odmawia, gdy rok jest zamknięty. Bramka KPiR jest tu wprost, jak przy
-    zamknięciu, a eksporty idą po zmianie tak samo."""
+    zamknięciu, a eksporty idą po zmianie tak samo. Gdy JPK_V7M za ten miesiąc jest złożony, otwarcie
+    rejestru VAT tego miesiąca wymaga korekty JPK, o czym mowi zdanie w `ostrzezenia`."""
     wymagaj_ksiege_podatkowej(cfg)
     kpir_model.wymagaj_format_miesiaca(okres)
     with operacja(conn, kontekst), transakcja(conn):
         kpir_zamkniecie.otworz_miesiac(conn, okres, powod)
-        return eksportuj_po_zmianie(cfg, conn, int(okres[:4]))
+        ostrzezenia: list[str] = []
+        if uslugi_rozliczenie.jpk_v7m_zlozony(conn, okres):
+            ostrzezenia.append(
+                f"JPK_V7M za {okres} jest już złożony: otwarcie miesiąca otworzy też rejestr VAT tego miesiąca, "
+                "więc po dopisaniu wpisów trzeba złożyć korektę JPK_V7M za ten okres."
+            )
+        return WynikOtwarciaMiesiaca(
+            pliki=eksportuj_po_zmianie(cfg, conn, int(okres[:4])),
+            ostrzezenia=tuple(ostrzezenia),
+        )
 
 
 @dataclass(frozen=True)

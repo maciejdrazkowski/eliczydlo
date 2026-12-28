@@ -393,14 +393,15 @@ def otworz_miesiac(
             raise HTTPException(status_code=400, detail="Powód otwarcia miesiąca jest obowiązkowy.")
 
         def wykonaj() -> dict[str, Any]:
-            pliki = polecenia.otworz_miesiac(
+            wynik_otwarcia = polecenia.otworz_miesiac(
                 kon.cfg,
                 kon.conn,
                 okres,
                 powod=powod_otwarcia,
                 kontekst=kon.kontekst(f"strona: otwarcie miesiąca {okres}"),
             )
-            return {"tekst": f"Miesiąc {okres} otwarty. Eksporty: {_nazwy(pliki)}."}
+            tekst = f"Miesiąc {okres} otwarty. Eksporty: {_nazwy(wynik_otwarcia.pliki)}."
+            return {"tekst": " ".join([tekst, *wynik_otwarcia.ostrzezenia])}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,

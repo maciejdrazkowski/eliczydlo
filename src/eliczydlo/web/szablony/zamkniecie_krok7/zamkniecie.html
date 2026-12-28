@@ -84,7 +84,7 @@
       {% endif %}
       <p>Program tylko PODEJRZEWA, nie WIE, i nie ma gdzie zapisać „obejrzałem, w porządku”. Domknięcie mimo ostrzeżeń zapisze w dzienniku, wbrew czemu poszło.</p>
       {% if not ksiegi_handlowe %}
-      <p>Zamknięcie miesiąca {{ okres }} pieczętuje księgę i blokuje dalszą edycję jego wpisów. Miesiąc otwiera się z powodem (`kpir otworz-miesiac`), dopóki rok nie jest zamknięty; bez otwarcia poprawka wymaga storna, nie edycji wpisu.</p>
+      <p>Zamknięcie miesiąca {{ okres }} pieczętuje księgę i blokuje dalszą edycję jego wpisów. Miesiąc otwiera się z powodem, przyciskiem „Otwórz miesiąc” na ekranie Zamknięcia, dopóki rok nie jest zamknięty; bez otwarcia poprawka wymaga storna, nie edycji wpisu.</p>
       {% endif %}
       <ul>{% for opis in pods.problemy_obchodzalne %}<li>{{ opis }}</li>{% endfor %}</ul>
       <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -109,7 +109,7 @@
           fraza, "Domknij miesiąc", [("okres", okres)]) }}
     {% else %}
       {{ potwierdzenie_nieodwracalne("/zamkniecie/zamknij", token, "Zamknij miesiąc " ~ okres,
-          ["Zamknięcie miesiąca " ~ okres ~ " piecze księgę.",
+          ["Zamknięcie miesiąca " ~ okres ~ " pieczętuje księgę.",
            "Blokuje dalszą edycję wpisów tego miesiąca. Miesiąc otwiera się z powodem, dopóki rok nie jest zamknięty; bez otwarcia poprawka wymaga storna, nie edycji wpisu.",
            "Suma kontrolna powstanie dopiero przy zapisie i będzie widoczna na tym ekranie po zamknięciu."],
           fraza, "Zamknij miesiąc", [("okres", okres)]) }}

@@ -1645,7 +1645,7 @@ def _problemy_odpisow(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -
             )
             continue
         for rata in kpir_srodki_trwale.plan_odpisow(conn, srodek_id):
-            # Rata z miesięcy do zbycia, której nie ma w księdze, już siedzi w kosztach zbycia: nie da się jej dopisać.
+            # Rata z miesięcy do zbycia, której nie ma w księdze, jest w koszcie zbycia tylko wtedy, gdy zbycie zaksięgowało koszt.
             if (
                 rata.miesiac != okres
                 or rata.zaksiegowany
@@ -1939,6 +1939,12 @@ def _jpk_zlozony(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> boo
         return False
     warunek = zlozenia_model.WARUNEK_JPK_V7K if kwartalna else zlozenia_model.WARUNEK_JPK
     return zlozenia_model.zlozono_warunkiem(conn, warunek, okres)
+
+
+def jpk_v7m_zlozony(conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy za miesiąc `okres` (RRRR-MM) złożono JPK_V7M: nieodrzucone złożenie w rejestrze złożeń. Ten sam warunek
+    co bramka zamknięcia, więc otwarcie miesiąca i przegląd nie rośnią się w ocenie złożenia."""
+    return zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_JPK, okres)
 
 
 def _miesiac_trwa(okres: str) -> bool:

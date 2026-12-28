@@ -1151,7 +1151,7 @@ def _polecenie_kpir_otworz_miesiac(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        eksport = uslugi_kpir.otworz_miesiac_i_eksportuj(
+        wynik = uslugi_kpir.otworz_miesiac_i_eksportuj(
             cfg,
             conn,
             args.okres,
@@ -1164,7 +1164,9 @@ def _polecenie_kpir_otworz_miesiac(args: argparse.Namespace) -> int:
         return 1
 
     print(f"Miesiąc {args.okres} otwarty — wpisy można dopisywać. Pieczęć zamknięcia zdjęta, ślad w dzienniku.")
-    _wypisz_eksport(eksport)
+    for ostrzezenie in wynik.ostrzezenia:
+        print(f"UWAGA: {ostrzezenie}")
+    _wypisz_eksport(wynik.pliki)
     conn.close()
     return 0
 
@@ -12448,7 +12450,7 @@ def _zakup_poza_ksef_argumenty(anuluj_parser: argparse.ArgumentParser) -> None:
     )
     anuluj_parser.add_argument(
         "--data", required=True, metavar="RRRR-MM-DD",
-        help="dzień wycofania; storno wchodzi do KPiR w miesiącu tej daty (musi być otwarty) i zmniejsza koszty tego miesiąca najwyżej do ich wysokości, a nadwyżka idzie do przychodu w kol. 10 (art. 22 ust. 7c i 7d PIT). Program odmawia, gdy miesiąc obowiązku VAT zakupu albo miesiąc storna jest zamknięty. Zamknięty miesiąc KPiR otwiera się poleceniem `kpir otworz-miesiąc` z powodem, dopóki rok nie jest zamknięty. Zapłaty z wyciągu tego zakupu są rozpinane i wracają do nierozliczonych, a ich różnica kursowa stornuje się w miesiącu późniejszej z dat: wycofania albo zapłaty",
+        help="dzień wycofania; storno wchodzi do KPiR w miesiącu tej daty (musi być otwarty) i zmniejsza koszty tego miesiąca najwyżej do ich wysokości, a nadwyżka idzie do przychodu w kol. 10 (art. 22 ust. 7c i 7d PIT). Program odmawia, gdy miesiąc obowiązku VAT zakupu albo miesiąc storna jest zamknięty. Zamknięty miesiąc KPiR otwiera się poleceniem `kpir otworz-miesiac` z powodem, dopóki rok nie jest zamknięty. Zapłaty z wyciągu tego zakupu są rozpinane i wracają do nierozliczonych, a ich różnica kursowa stornuje się w miesiącu późniejszej z dat: wycofania albo zapłaty",
     )
     anuluj_parser.add_argument("--powod", required=True, help="dlaczego zakup jest błędny")
     anuluj_parser.add_argument(

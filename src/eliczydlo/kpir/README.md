@@ -98,9 +98,10 @@ rachunkowym idzie w miesiąc kosztu pierwotnego tak jak zmniejszająca: poprawa 
 Zmniejszenie kosztu z art. 22 ust. 7c (przyczyna `pozostale`) nie schodzi poniżej zera: to, czego nie da się odjąć od kosztów
 miesiąca (kol. 12, 13 i 16 wpisów już zapisanych w chwili księgowania), idzie do
 przychodu w kol. 10 (art. 22 ust. 7d). Część, którą koszty miesiąca pokrywają, odejmuje się
-od kolumny kosztu wybranej przy księgowaniu korekty. Późniejszy zakup w tym
-miesiącu nie przelicza już zapisanej korekty: dochód wychodzi taki sam, zmienia się
-tylko podział między kol. 10 a kol. 12 do 16.
+od kolumny kosztu wybranej przy księgowaniu korekty. Zamknięcie miesiąca wyrównuje zapisaną nadwyżkę
+z kosztami miesiąca wpisem wyrównania w kol. 10 i 15 (`wyrownanie_art22_7d`), więc dochód wychodzi zgodny z art. 22 ust. 7d.
+Ponowne zamknięcie po `kpir otworz-miesiac` tego wyrównania nie podwaja. Wpisy sprzed migracji 0497 nie mają zapisanej
+nadwyżki i nie są wyrównywane.
 
 ## Reguły księgowania zakupu (`kpir reguly-zakupu`)
 

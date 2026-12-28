@@ -9797,7 +9797,7 @@ def otworz_miesiac(
     *,
     powod: str,
     kontekst: Kontekst,
-) -> list[Path]:
+) -> uslugi_kpir.WynikOtwarciaMiesiaca:
     return uslugi_kpir.otworz_miesiac_i_eksportuj(cfg, conn, okres, powod=powod, kontekst=kontekst)
 
 

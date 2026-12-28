@@ -1244,10 +1244,18 @@ def _miesiace_odpisow_ponad_limit(
 
 
 def odpis_po_zbyciu_w_koszcie(conn: sqlite3.Connection, srodek_trwaly_id: int, miesiac: str) -> bool:
-    """Czy rata za `miesiac` leży w miesiącach do zbycia włącznie. Wtedy wartość niezamortyzowana, czyli koszt zbycia,
-    już ją obejmuje: rata, której nie ma w księdze, nie może do niej wejść drugi raz."""
-    wiersz = conn.execute("SELECT data_zbycia FROM srodek_trwaly WHERE id = ?", (srodek_trwaly_id,)).fetchone()
-    return wiersz is not None and wiersz[0] is not None and miesiac <= str(wiersz[0])[:7]
+    """Czy rata za `miesiac` jest już w koszcie zbycia. Tak tylko wtedy, gdy zbycie zaksięgowało wartość niezamortyzowaną
+    w kosztach (wpis zbycia z kol. 15 większym od zera) i rata leży w miesiącach do zbycia włącznie. Zbycie bez kosztu
+    (kradzież, niedobór, cele osobiste, likwidacja przez zmianę działalności) koszt zbycia zostawia zerem, więc rata do
+    miesiąca zbycia wolno jeszcze zaksięgować po otwarciu miesiąca i nie jest to błąd."""
+    wiersz = conn.execute(
+        "SELECT s.data_zbycia, w.kol15_pozostale_wydatki FROM srodek_trwaly s "
+        "LEFT JOIN kpir_wpis w ON w.id = s.kpir_wpis_zbycia_id WHERE s.id = ?",
+        (srodek_trwaly_id,),
+    ).fetchone()
+    if wiersz is None or wiersz[0] is None or miesiac > str(wiersz[0])[:7]:
+        return False
+    return wiersz[1] is not None and Decimal(wiersz[1]) > 0
 
 
 def zaksieguj_odpis(conn: sqlite3.Connection, srodek_trwaly_id: int, miesiac: str) -> int:

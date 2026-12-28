@@ -99,6 +99,7 @@ from eliczydlo.ksiegi.wycena_zobowiazan import Wycena, WynikWyceny
 from eliczydlo.ksiegi.zamkniecie import WynikZamknieciaOkresu
 from eliczydlo.uslugi.kpir import (
 
+    WynikOtwarciaMiesiaca,
     WynikRemanentu,
     WynikRemanentuKoncowego,
     WynikZamknieciaRokuIEksportu,
@@ -149,10 +150,10 @@ class _PotwierdzZamkniecieMiesiacaDialog(OknoPotwierdzenia):
         super().__init__(
             parent,
             f"Zamknij miesiąc {okres}",
-            f"Zamknięcie miesiąca {okres} piecze księgę.",
+            f"Zamknięcie miesiąca {okres} pieczętuje księgę.",
             (
-                "Blokuje dalszą edycję wpisów tego miesiąca. Miesiąc otwiera się z powodem (przyciskiem "
-                "otwarcia miesiąca), dopóki rok nie jest zamknięty. Bez otwarcia poprawka idzie storno, nie edycją wpisu."
+                "Blokuje dalszą edycję wpisów tego miesiąca. Miesiąc otwiera się z powodem, przyciskiem "
+                "„Otwórz miesiąc”, dopóki rok nie jest zamknięty. Bez otwarcia poprawka wymaga storna, nie edycji wpisu."
             ),
             "Zamknij miesiąc",
         )
@@ -1014,7 +1015,7 @@ class EkranZamkniecia(QWidget):
             self.odswiez()
         elif id_polecenia == _POL_OTWORZ_MIESIAC:
             self._ustaw_zajety(False)
-            if isinstance(wynik, list):
+            if isinstance(wynik, WynikOtwarciaMiesiaca):
                 self._pokaz_wynik_otwarcia_miesiaca(wynik)
             self.odswiez()
         elif id_polecenia == _POL_GOTOWOSC_ROKU:
@@ -1099,14 +1100,13 @@ class EkranZamkniecia(QWidget):
             "Zamknięcie zapisane. Wyeksportowano: " + self._opis_plikow(sciezki),
         )
 
-    def _pokaz_wynik_otwarcia_miesiaca(self, sciezki: list[Path]) -> None:
+    def _pokaz_wynik_otwarcia_miesiaca(self, wynik: WynikOtwarciaMiesiaca) -> None:
         # Eksport po otwarciu idzie do panelu plików, tak jak po zamknięciu, a użytkownik widzi, że miesiąc jest otwarty.
-        self._panel_eksportu.ustaw_pliki(sciezki)
-        QMessageBox.information(
-            self,
-            "Miesiąc otwarty",
-            "Otwarcie zapisane. Wyeksportowano: " + self._opis_plikow(sciezki),
-        )
+        self._panel_eksportu.ustaw_pliki(wynik.pliki)
+        tekst = "Otwarcie zapisane. Wyeksportowano: " + self._opis_plikow(wynik.pliki)
+        for ostrzezenie in wynik.ostrzezenia:
+            tekst += "\n\n" + ostrzezenie
+        QMessageBox.information(self, "Miesiąc otwarty", tekst)
 
     def _pokaz_wynik_zamkniecia_roku(self, wynik: WynikZamknieciaRokuIEksportu) -> None:
         self._panel_eksportu.ustaw_pliki(wynik.eksport)
@@ -1399,7 +1399,10 @@ class EkranZamkniecia(QWidget):
             "Otwórz miesiąc",
             f"Dlaczego otwierasz miesiąc {stan.okres}? Powód trafi do dziennika zdarzeń:",
         )
-        if not zatwierdzono or not powod.strip():
+        if not zatwierdzono:
+            return
+        if not powod.strip():
+            QMessageBox.warning(self, "Otwórz miesiąc", "Podaj powód otwarcia miesiąca.")
             return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(

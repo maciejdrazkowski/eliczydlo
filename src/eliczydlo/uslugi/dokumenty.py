@@ -907,7 +907,7 @@ def ustaw_date(
                 raise DokumentyError(
                     f"{etykieta} data dokumentu #{dokument_id} ({wartosc}) należy "
                     f"do miesiąca {wartosc[:7]}, a ten jest już zamknięty. "
-                    f"{'Okres obrotowy spółki się nie otwiera' if prowadzi_ksiegi_handlowe(cfg) else 'Zamknięty miesiąc otwiera się poleceniem `kpir otworz-miesiac` z powodem'}; "
+                    f"{'Okres obrotowy spółki się nie otwiera' if prowadzi_ksiegi_handlowe(cfg) else 'Zamknięty miesiąc otwiera się poleceniem `kpir otworz-miesiac` z powodem, dopóki rok nie jest zamknięty'}; "
                     "zmiana daty nie może go obejść w żadną stronę.", kod="dokumenty.data_w_zamknietym_miesiacu")
 
         stara_data = dokument.data_dokumentu

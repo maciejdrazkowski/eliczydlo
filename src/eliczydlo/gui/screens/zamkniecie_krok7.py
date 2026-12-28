@@ -230,7 +230,7 @@ class _PotwierdzZamkniecieKroku7Dialog(OknoPotwierdzenia):
         super().__init__(
             parent,
             f"Zamknij miesiąc {okres}",
-            f"Zamknięcie miesiąca {okres} ({_nazwa_miesiaca(okres)}) piecze księgę.",
+            f"Zamknięcie miesiąca {okres} ({_nazwa_miesiaca(okres)}) pieczętuje księgę.",
             (
                 "Pieczętuje treść księgi tego miesiąca i blokuje dalszą edycję "
                 "jego wpisów. Miesiąc otwiera się z powodem, dopóki rok nie jest zamknięty. "

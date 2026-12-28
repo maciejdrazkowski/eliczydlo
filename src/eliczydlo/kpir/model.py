@@ -267,7 +267,7 @@ def wymagaj_miesiac_otwarty(conn: sqlite3.Connection, miesiac: str) -> None:
         raise KpirError(
             f"Miesiąc {miesiac} jest zamknięty — nie można dopisać nowego "
             "wpisu KPIR. Jedyny dozwolony wyjątek to uzupełnienie kolumny 3 "
-            "(nr KSeF) na już istniejącym wpisie — kpir.zamkniecie. Miesiąc otwiera się poleceniem `kpir otworz-miesiac --okres RRRR-MM --powod …`, dopóki rok nie jest zamknięty.", kod="kpir.miesiac_zamkniety")
+            "(nr KSeF) na już istniejącym wpisie — kpir.zamkniecie. Miesiąc otwiera się poleceniem `kpir otworz-miesiac --okres RRRR-MM --powod …` (w oknie przyciskiem „Otwórz miesiąc” na ekranie Zamknięcia, na stronie przyciskiem „Otwórz miesiąc” tamtże), dopóki rok nie jest zamknięty.", kod="kpir.miesiac_zamkniety")
 
 
 def _nastepny_lp(conn: sqlite3.Connection, rok: int) -> int:

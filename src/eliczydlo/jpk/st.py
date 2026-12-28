@@ -320,8 +320,9 @@ def zbierz(conn: sqlite3.Connection, rok: int) -> DaneRokuST:
             (Decimal(o["kwota"]) for o in odpisy if o["miesiac"][:4] == str(rok)),
             _ZERO,
         )
-        # Odpisy sprzed programu wchodzą do G_15 narastająco od roku, w którym kończą się ich miesiące. G_14 ich nie ma:
-        # to odpisy z lat, w których program nie prowadził KPiR.
+        # Odpisy sprzed programu wchodzą do G_15 narastająco od roku, w którym kończą się ich miesiące. G_14 ich nie ma
+        # (zlecenie: G_14 bez zmian). Gdy ich miesiące kończą się w roku pliku, G_14 jest zaniżony o ich część za ten rok:
+        # taką sytuację zgłasza ostrzeżenie z `_kontroluj_odpisy`.
         przed_programem = (
             _dec(s["odpisy_przed_programem"])
             if s["odpisy_przed_programem_do"] and int(s["odpisy_przed_programem_do"][:4]) <= rok
@@ -541,13 +542,19 @@ def _kontroluj_odpisy(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> 
     ).fetchall()
     do_zaksiegowania: list[str] = []
     bez_mozliwosci: list[str] = []
+    przed_programem_w_roku: list[str] = []
     for srodek in srodki:
         srodek_id = int(srodek[0])
+        przed = conn.execute(
+            "SELECT odpisy_przed_programem, odpisy_przed_programem_do FROM srodek_trwaly WHERE id = ?", (srodek_id,)
+        ).fetchone()
+        if przed[0] is not None and przed[1] is not None and str(przed[1])[:4] == str(rok) and _dec(przed[0]) > _ZERO:
+            przed_programem_w_roku.append(f"{srodek[1]} (id={srodek_id}) do {przed[1]}: {przed[0]} zł")
         for rata in kpir_srodki_trwale.plan_odpisow(conn, srodek_id):
             if rata.miesiac <= koniec and not rata.zaksiegowany and rata.kwota != 0:
                 if koniec_ksiegi is not None and date.fromisoformat(f"{rata.miesiac}-01") > koniec_ksiegi:
                     continue
-                # Rata z miesięcy do zbycia włącznie nie wraca do księgi po zbyciu (`odpis_po_zbyciu_w_koszcie`),
+                # Rata z miesięcy do zbycia włącznie nie wraca do księgi, gdy zbycie zaksięgowało koszt (`odpis_po_zbyciu_w_koszcie`),
                 # więc JPK_ST jej nie żąda: polecenie `srodek-trwaly odpis` by ją odmówiło.
                 if kpir_srodki_trwale.odpis_po_zbyciu_w_koszcie(conn, srodek_id, rata.miesiac):
                     bez_mozliwosci.append(f"{srodek[1]} (id={srodek_id}) {rata.miesiac}")
@@ -563,14 +570,23 @@ def _kontroluj_odpisy(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> 
             "--miesiac <RRRR-MM>` i wygeneruj plik ponownie. Plik nie został zapisany.",
             kod="jpk.st_odpisy_niezaksiegowane",
         )
-    if not bez_mozliwosci:
-        return ()
-    return (
-        f"Odpisów: {len(bez_mozliwosci)}, nie da się już zaksięgować (miesiąc zamknięty albo brak "
-        "remanentu za rok), więc nie ma ich w pliku. Sumy G_14 i G_15 liczą tylko zaksięgowane odpisy (G_15 dodatkowo odpisy sprzed programu): "
-        + "; ".join(bez_mozliwosci)
-        + ". Sprawdź to przed złożeniem pliku.",
-    )
+    ostrzezenia: list[str] = []
+    if przed_programem_w_roku:
+        ostrzezenia.append(
+            "Odpisy sprzed programu za miesiące " + str(rok) + " wchodzą do G_15, ale nie do G_14 (zlecenie: G_14 bez zmian), "
+            "więc G_14 za " + str(rok) + " jest zaniżony o ich część. Sprawdź przed złożeniem pliku: "
+            + "; ".join(przed_programem_w_roku)
+            + "."
+        )
+    if bez_mozliwosci:
+        ostrzezenia.append(
+            f"Odpisów: {len(bez_mozliwosci)}, nie da się już zaksięgujć (miesiąc zamknięty, brak "
+            "remanentu za rok albo rata jest już w koszcie zbycia), więc nie ma ich w pliku. Sumy G_14 i G_15 liczą tylko "
+            "zaksięgowane odpisy (G_15 dodatkowo odpisy sprzed programu): "
+            + "; ".join(bez_mozliwosci)
+            + ". Sprawdź to przed złożeniem pliku."
+        )
+    return tuple(ostrzezenia)
 
 
 @dataclass(frozen=True)
