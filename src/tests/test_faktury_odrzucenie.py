@@ -495,6 +495,45 @@ def _sprawdz_jedna_sprzedaz_jdg(conn, odrzucona_id: int, druga_id: int) -> None:
     ).fetchone()[0] == odrzucona_id
 
 
+def test_szkic_zastepczej_nie_domyka_odrzuconej(conn, cfg, monkeypatch):
+    """F1 odrzucona, F2 zastępuje ją, ale wysyłka została przerwana i F2 zostaje szkicem (`robocza`). Szkic nie poszedł do
+    KSeF, więc nie zastępuje F1: F1 nie ma wskazanej zastępczej i zostaje do załatwienia."""
+    odrzucona_id, _ = _przerwana_zastepcza_jdg(conn, cfg, monkeypatch)
+
+    f1 = next(f for f in uslugi_faktury.odrzucone(conn) if f.faktura_id == odrzucona_id)
+
+    assert f1.zastapiona_przez is None
+    assert f1.do_zalatwienia is True
+
+
+def test_lancuch_z_odrzucona_zastepcza_domyka_obie_odrzucone(conn, cfg, monkeypatch):
+    """F1 offline odrzucona. Z1 zastępuje F1 online i dostaje odmowę, więc Z1 jest odrzucona. Z2 zastępuje Z1 i zostaje
+    przyjęta. Odrzucona zastępcza nadal liczy się jako zastępująca: F1 i Z1 są domknięte, nic nie zostaje do załatwienia."""
+    odrzucona_id = _offline_odrzucona_w_dosylce(conn, cfg, monkeypatch)
+    _podmien_wysylke(monkeypatch, [_WynikOdrzucony()])
+    with pytest.raises(faktury_wystaw.FakturaOdrzuconaError):
+        uslugi_faktury.wystaw_i_zaksieguj(
+            cfg, conn, _zbuduj_dane,
+            kontekst=kontekst_testowy("wystawienie", nip="1122003017"),
+            rok=2026, nabywca_nip=_NIP_NABYWCY, tryb="online", srodowisko="test",
+            zastepuje_fakture_id=odrzucona_id,
+        )
+    z1_id = conn.execute("SELECT id FROM faktura_sprzedazy WHERE numer = 'FV/2026/2'").fetchone()[0]
+
+    _podmien_wysylke(monkeypatch, [_WynikPrzyjety()])
+    uslugi_faktury.wystaw_i_zaksieguj(
+        cfg, conn, _zbuduj_dane,
+        kontekst=kontekst_testowy("wystawienie", nip="1122003017"),
+        rok=2026, nabywca_nip=_NIP_NABYWCY, tryb="online", srodowisko="test",
+        zastepuje_fakture_id=z1_id,
+    )
+
+    stan = {f.numer: f for f in uslugi_faktury.odrzucone(conn)}
+    assert set(stan) == {"FV/2026/1", "FV/2026/2"}
+    assert stan["FV/2026/1"].do_zalatwienia is False
+    assert stan["FV/2026/2"].do_zalatwienia is False
+
+
 def test_wznowienie_przerwanej_zastepczej_z_flaga_przechodzi(conn, cfg, monkeypatch):
     """Szkic zastępczej wznawiany z `--zastepuje` przechodzi. Wcześniej szkic liczył się jako druga zastępcza
     i odmowa brzmiała „ma już fakturę zastępczą”. Wznowiony szkic dostaje to samo id.
