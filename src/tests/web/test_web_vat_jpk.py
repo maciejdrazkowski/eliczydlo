@@ -1330,6 +1330,27 @@ def test_formularz_wysylki_v7m_niesie_skrot_zapisanego_pliku(
     assert f"<code>{skrot[:12]}</code>" in strona.text
 
 
+def test_formularz_wysylki_v7k_niesie_skrot_zapisanego_pliku(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, zamrozone_wytworzenie
+):
+    """Ukryte pole `sha256` formularza V7K niesie pełny SHA-256 pliku kwartalnego, który program zapisał, a ekran
+    pokazuje jego pierwsze 12 znaków. Wysyłka porówna ten skrót z bajtami na dysku, więc pole nie może być stałą."""
+    _kwartalnik_czynny(baza_ksiegowa)
+    _nadwyzka_zero(baza_ksiegowa, ustawienia)
+    csrf = zaloguj(klient, zegar)
+    assert klient.post("/vat-jpk/generuj-v7k", data=_dane(csrf, okres=OKRES)).status_code == 200
+    sciezka = baza_ksiegowa.execute(
+        "SELECT sciezka_xml FROM jpk_v7k_deklaracja WHERE okres = ?", (OKRES,)
+    ).fetchone()[0]
+    skrot = hashlib.sha256(Path(sciezka).read_bytes()).hexdigest()
+
+    strona = klient.get(f"/vat-jpk?okres={OKRES}")
+
+    assert strona.status_code == 200
+    assert f'name="sha256" value="{skrot}"' in strona.text
+    assert f"<code>{skrot[:12]}</code>" in strona.text
+
+
 def _kwartalnik_czynny(baza_ksiegowa) -> None:
     podatki_profil.zapisz(
         baza_ksiegowa,
