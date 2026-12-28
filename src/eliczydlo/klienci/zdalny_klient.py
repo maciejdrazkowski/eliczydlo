@@ -218,6 +218,9 @@ class KlientZdalny:
             "ServerAliveInterval=15",
             "-o",
             "ServerAliveCountMax=3",
+            # Kopia bazy idzie łączem po każdym zapisie, więc kompresja zmniejsza ten ruch; SHA-256 liczy się po rozpakowaniu.
+            "-o",
+            "Compression=yes",
             "-o",
             "ClearAllForwardings=yes",
             # Połączenie ma być bezpośrednie: przy masterze z ~/.ssh/config klient
@@ -563,7 +566,15 @@ class KlientZdalny:
             if not nazwa or nazwa in (".", ".."):
                 raise OknoError("Serwer nie podał nazwy pliku.", wyslano=True, kod="okno.brak_polaczenia")
             cel = katalog / nazwa
-            plik.replace(cel)
+            try:
+                plik.replace(cel)
+            except OSError as blad:
+                # Plik docelowy bywa otwarty w innym programie; wtedy podmiana się nie udaje, a użytkownik musi wiedzieć który.
+                raise OknoError(
+                    f"Nie zapisano pliku {cel}: zamknij go w programie, który go otworzył, i pobierz ponownie ({blad}).",
+                    wyslano=True,
+                    kod="okno.plik_zajety",
+                ) from blad
         return cel
 
     def pobierz_kopie(
