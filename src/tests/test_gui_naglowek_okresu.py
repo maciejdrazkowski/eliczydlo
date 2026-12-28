@@ -117,3 +117,22 @@ def test_zmiana_roku_w_naglowku_odswieza_ksiege_za_nowy_rok_w_obie_strony(okno_j
         okno._zmien_okres("2026-12")
     assert okno._okres == "2026-12"
     assert okno._ekran_ksiega._rok == 2026
+
+
+def test_po_zapisie_widoczny_ekran_czyta_a_ukryty_czeka(okno_jdg, qtbot, pomost_zadan, monkeypatch):
+    """Po zapisie widoczny ekran czyta od razu, ekran ukryty zostaje oznaczony do odczytu przy wejściu."""
+    okno = okno_jdg
+    odczyty: list[str] = []
+    odswiez_podatkow = EkranPodatki.odswiez
+
+    def odswiez_w_podatkach(self) -> None:
+        odczyty.append("podatki")
+        odswiez_podatkow(self)
+
+    monkeypatch.setattr(EkranPodatki, "odswiez", odswiez_w_podatkach)
+    okno._pokaz_ekran("bank")
+    with pomost_zadan.czekaj_na(qtbot, _POL_PULPIT):
+        okno.odswiez_po_zapisie()
+
+    assert okno._ekran_podatki in okno._do_odswiezenia
+    assert odczyty == []

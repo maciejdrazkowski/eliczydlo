@@ -1715,6 +1715,11 @@ class OknoGlowne(QMainWindow):
         )
         return tuple(ekran for ekran in kandydaci if ekran is not None)
 
+    def odswiez_po_zapisie(self) -> None:
+        """Po zapisie danych: widoczny ekran i Pulpit czytają od nowa, reszta ekranów miesięcznych
+        jest oznaczona do odczytu i doczyta się przy wejściu."""
+        self._odswiez_dane()
+
     def _doczytaj(self, ekran: Any) -> None:
         """Ekran oznaczony jako nieaktualny czyta dane dopiero, gdy go pokazano."""
         if ekran in self._do_odswiezenia:
