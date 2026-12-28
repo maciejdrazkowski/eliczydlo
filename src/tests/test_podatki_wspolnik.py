@@ -456,6 +456,30 @@ def test_poprawka_okresu_po_przygotowaniu_zus_odmawia_bez_zmian(conn):
     assert conn.execute("SELECT obowiazuje_od FROM okres_wspolnika WHERE id = ?", (okres_id,)).fetchone()[0] == "2027-03-01"
 
 
+def test_niska_warstwa_poprawki_okresu_pyta_o_potwierdzenie_dra_zamiast_odmawiac_na_stale(conn, kontekst):
+    """Okres od 10.03.2026, DRA za 2026-03 złożona. Niższa warstwa `popraw_okres` ma odmówić bez potwierdzenia
+    korekty DRA (kod `korekta_dra_bez_potwierdzenia`, ten sam co w usługach), a z potwierdzeniem zapisać nowy
+    początek 2026-03-20. Na starym kodzie gałąź DRA odmawia zawsze (`KOD_OKRES_ZGLOSZONY`), więc potwierdzenie
+    nic nie zmienia i asercja na zapis pada."""
+    _wlasciciel(conn)
+    okres_id = podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2026, 3, 10), obowiazuje_do=None)
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="zus_dra", rodzaj="ZUS DRA", okres="2026-03", zlozono="2026-04-10 10:00"
+    )
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as odmowa:
+        podatki_wspolnik.popraw_okres(conn, okres_id=okres_id, obowiazuje_od=date(2026, 3, 20), obowiazuje_do=None)
+    assert odmowa.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
+    assert conn.execute("SELECT obowiazuje_od FROM okres_wspolnika WHERE id = ?", (okres_id,)).fetchone()[0] == "2026-03-10"
+
+    podatki_wspolnik.popraw_okres(
+        conn, okres_id=okres_id, obowiazuje_od=date(2026, 3, 20), obowiazuje_do=None, potwierdzam_korekte_dra=True
+    )
+    conn.commit()
+    assert conn.execute("SELECT obowiazuje_od FROM okres_wspolnika WHERE id = ?", (okres_id,)).fetchone()[0] == "2026-03-20"
+
+
 def test_poprawka_okresu_bez_zgloszenia_przesuwa_tytul_z_poczatkiem(conn):
     """Zły dzień wpisu 2027-03-01 zamiast 2027-04-01 (bez zgłoszenia): po poprawie tytuł JDG jest od kwietnia."""
     _wlasciciel(conn)
