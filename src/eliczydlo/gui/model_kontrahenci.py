@@ -83,15 +83,20 @@ class ModelKontrahenci(QAbstractTableModel):
         return Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
 
     def _dni_temu_wiersza(self, wiersz: KontrahentCache) -> int | None:
-        return _dni_temu(wiersz.data_zapisu, date.today())
+        if wiersz.data_statusu is None:
+            return None
+        return _dni_temu(wiersz.data_statusu, date.today())
 
     def _tekst_daty(self, wiersz: KontrahentCache) -> str:
+        # Data to dzień sprawdzenia statusu w wykazie, nie data ręcznej edycji karty: bez sprawdzenia nie ma czego pokazać.
+        if wiersz.data_statusu is None:
+            return "nie sprawdzano"
         dni = self._dni_temu_wiersza(wiersz)
         if dni is None:
-            return wiersz.data_zapisu
+            return wiersz.data_statusu
         if dni <= 0:
-            return f"{wiersz.data_zapisu} (dziś)"
-        return f"{wiersz.data_zapisu} ({dni} dni temu)"
+            return f"{wiersz.data_statusu} (dziś)"
+        return f"{wiersz.data_statusu} ({dni} dni temu)"
 
     def _wartosc_komorki(self, wiersz: KontrahentCache, kolumna: int) -> str:
         mapowanie = (

@@ -31,6 +31,9 @@ class KontrahentCache:
     #:, ekran Kontrahenci). `None` dla wpisów zapisanych PRZED tą
     #: migracją, dla których program nie ma skąd odtworzyć tej wartości.
     status_vat: str | None = None
+    #: Dzień ostatniego sprawdzenia statusu w wykazie (z `status_vat_dostawcy_na_dzien`); `None`, gdy nie było sprawdzenia.
+    #: Tylko `wszyscy` go wypełnia, bo to on czyta historię.
+    data_statusu: str | None = None
 
 
 def zapisz(
@@ -143,7 +146,27 @@ def wszyscy(conn: sqlite3.Connection) -> tuple[KontrahentCache, ...]:
     trzyma jeden wiersz na NIP (najnowszy stan, patrz `zapisz`), więc
     to jest zarazem pełna lista i pełna historia, jaką program ma."""
     conn.row_factory = sqlite3.Row
+    # Status i data sprawdzenia biorą się z historii `status_vat_dostawcy_na_dzien`, nie z wiersza cache: ręczny zapis
+    # karty kontrahenta (`zapisz`) nadpisuje `data_zapisu`, a zapytanie wstecz nie może zastąpić świeższego stanu.
     wiersze = conn.execute(
-        "SELECT nip, nazwa, adres, data_zapisu, status_vat FROM kontrahenci_cache ORDER BY nip"
+        """
+        SELECT k.nip, k.nazwa, k.adres, k.data_zapisu, h.status_vat, h.dzien AS data_statusu
+          FROM kontrahenci_cache AS k
+          LEFT JOIN status_vat_dostawcy_na_dzien AS h ON h.id = (
+              SELECT s.id FROM status_vat_dostawcy_na_dzien AS s
+               WHERE s.nip = k.nip
+               ORDER BY s.dzien DESC, s.id DESC LIMIT 1)
+         ORDER BY k.nip
+        """
     ).fetchall()
-    return tuple(_z_wiersza(w) for w in wiersze)
+    return tuple(
+        KontrahentCache(
+            nip=w["nip"],
+            nazwa=w["nazwa"],
+            adres=w["adres"],
+            data_zapisu=w["data_zapisu"],
+            status_vat=w["status_vat"],
+            data_statusu=w["data_statusu"],
+        )
+        for w in wiersze
+    )

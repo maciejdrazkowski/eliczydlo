@@ -17044,7 +17044,8 @@ def _polecenie_kontrahenci_lista(args: argparse.Namespace) -> int:
         return 0
     for k in kontrahenci:
         status = k.status_vat or "status VAT nieznany"
-        print(f"{k.nip}  {k.nazwa or '(bez nazwy)'} — {k.adres} [{status}, {k.data_zapisu}]")
+        sprawdzono = k.data_statusu or "nie sprawdzano"
+        print(f"{k.nip}  {k.nazwa or '(bez nazwy)'} — {k.adres} [{status}, {sprawdzono}]")
     return 0
 
 

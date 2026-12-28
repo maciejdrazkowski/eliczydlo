@@ -169,7 +169,10 @@ def kontrahenci(request: Request) -> Response:
         )
         widok_listy = []
         for k in lista:
-            data, przestarzaly = tekst_daty(k.data_zapisu, dzisiaj)
+            # Data to dzień sprawdzenia statusu w wykazie, nie data ręcznej edycji karty.
+            data, przestarzaly = (
+                tekst_daty(k.data_statusu, dzisiaj) if k.data_statusu is not None else ("nie sprawdzano", False)
+            )
             widok_listy.append(
                 {
                     "nip": k.nip,
