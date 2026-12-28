@@ -364,6 +364,7 @@ def test_odczyty_serwera_to_znany_zbior():
         "przygotuj_wezwanie_do_zaplaty",
         # Patrz klienci/zdalne.py: podsumowanie zamknięcia czyta artefakty z dysku serwera.
         "pobierz_podsumowanie_zamkniecia",
+        "pobierz_artefakty_miesiaca",
         "zdarzenia_podmiotu_z_id",
         # Nierozstrzygnięta próba wysyłki jest w bazie serwera, a kopia okna może jej jeszcze nie mieć.
         "otwarte_proby_wysylki_jpk",

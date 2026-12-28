@@ -54,7 +54,7 @@ def _podmien_platnosci(monkeypatch, rodzaj: str, kwota: str) -> None:
     )
     monkeypatch.setattr(
         uslugi_przelew_qr.uslugi_rozliczenie,
-        "platnosci_miesiaca",
+        "zobowiazania_miesiaca",
         lambda *_, **__: SimpleNamespace(pozycje=(pozycja,)),
     )
 

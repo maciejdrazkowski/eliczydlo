@@ -217,7 +217,7 @@ def test_rozstrzygniecie_z_rachunku_walutowego_zleca_kurs_workerowi(
 
 
 @pokrywa_mutacje("uzupelnij_roznice_kursowa")
-def test_roznica_za_srodek_zlotowa_bez_zgody_odmawia_a_po_zgodzie_zostawia_ostrzezenie(
+def test_roznica_za_srodek_zlotowa_bez_zgody_odmawia_a_po_zgodzie_koryguje_wartosc_srodka(
     klient, csrf_sesji, baza_ksiegowa
 ):
     """Zapłata z rachunku w złotych 783,00 zł za 180,00 EUR, środek przyjęty 12.10, zapłata też 12.10. Różnica
@@ -243,8 +243,12 @@ def test_roznica_za_srodek_zlotowa_bez_zgody_odmawia_a_po_zgodzie_zostawia_ostrz
         "/bank/roznica-uzupelnij", data={**dane, "token_operacji": TOKEN + "b", "potwierdz_srodek": "tak"}
     )
     assert po_zgodzie.status_code == 200
-    assert "OSTRZEŻENIE" in po_zgodzie.text and "7,20" in po_zgodzie.text
-    assert "HX-Refresh" not in po_zgodzie.headers
+    # Od korekty wartości środka (plan61, f675b44d1) różnica idzie w wartość początkową środka, a nie w ostrzeżenie.
+    assert "OSTRZEŻENIE" not in po_zgodzie.text
+    korekta = baza_ksiegowa.execute(
+        "SELECT korekta_srodka, korekta_srodka_id FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchone()
+    assert Decimal(str(korekta[0])) == Decimal("7.20") and korekta[1] is not None
     wiersz = baza_ksiegowa.execute(
         "SELECT wartosc_nbp_pln, wartosc_platnosci_pln, kpir_wpis_id FROM roznica_kursowa WHERE pozycja_id = ?",
         (pozycja_id,),
@@ -354,6 +358,8 @@ def test_rozstrzygniecie_z_ostrzezeniem_zostaje_na_ekranie_z_odsylaczem(klient, 
             "pozycja_id": str(pozycja_id),
             "wybor": "zakup",
             "faktura_id": str(faktura_id),
+            # Faktura ponad progiem MPP bez czytelnego XML: program pyta o MPP, zamiast zgadywać (odpowiedź „nie”).
+            "mpp": "nie",
         },
         headers={"HX-Current-URL": _ADRES_BANKU},
     )
@@ -2298,3 +2304,38 @@ def test_strona_uzupelnia_roznice_kursowa_dla_pary_bez_wpisu_raz(
     assert baza_ksiegowa.execute(
         "SELECT COUNT(*) FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)
     ).fetchone()[0] == 1
+
+
+_OSTRZEZENIE_ZAPISU = "Zapis jest w bazie, ale plik wyciągów nie powstał (test). Uruchom bank eksportuj."
+
+
+@pytest.mark.parametrize(
+    "trasa, funkcja, pola",
+    [
+        ("/bank/rozdziel", "rozdziel_wplate", {"pozycja_id": "1", "przydzialy": "1:1,00"}),
+        ("/bank/cofnij-przypisanie", "cofnij_przypisanie", {"pozycja_id": "1"}),
+        ("/bank/rozdziel-zakupu", "rozdziel_zaplate_zakupu", {"pozycja_id": "1", "przydzialy": "1:1,00"}),
+        ("/bank/cofnij-rozdzial-zakupu", "cofnij_rozdzial_zakupu", {"pozycja_id": "1"}),
+        ("/bank/data-zlecenia", "ustaw_date_zlecenia", {"pozycja_id": "1", "data_zlecenia": "2026-12-01"}),
+        ("/bank/znacznik-mpp", "ustaw_znacznik_mpp", {"pozycja_id": "1", "zaplata_mpp": "tak"}),
+    ],
+)
+def test_ostrzezenie_zapisu_wraca_w_odpowiedzi_bez_przeladowania_widoku(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, monkeypatch, trasa, funkcja, pola
+):
+    """Zapis w bazie jest, a plik eksportu nie powstał: trasa ma pokazać ostrzeżenie w tekście odpowiedzi i zostawić
+    je na ekranie. Przeładowanie widoku (`HX-Refresh`) by je zgubiło, więc go nie ma."""
+    from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi.bank import WynikRozstrzygniecia
+
+    monkeypatch.setattr(
+        polecenia,
+        funkcja,
+        lambda *_args, **_kwargs: WynikRozstrzygniecia(eksport=[], uwagi="", ostrzezenia=[_OSTRZEZENIE_ZAPISU]),
+    )
+
+    odp = klient.post(trasa, data={"csrf": csrf_sesji, "token_operacji": TOKEN, **pola})
+
+    assert odp.status_code == 200, odp.text
+    assert "HX-Refresh" not in odp.headers
+    assert "plik wyciągów nie powstał (test)" in odp.text

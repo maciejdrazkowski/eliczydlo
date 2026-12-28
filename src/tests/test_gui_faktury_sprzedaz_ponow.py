@@ -34,7 +34,7 @@ from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.ksef import wyslij as ksef_wyslij
 from tests.atrapy_ksef import atrapa_wysylki
-from tests.conftest import wstaw_rachunek_wlasny_domyslny
+from tests.conftest import exec_bez_petli, wstaw_rachunek_wlasny_domyslny
 
 _FIRMA_NIP = "1122003017"
 _NABYWCA_NIP = "1111111111"
@@ -391,11 +391,12 @@ def test_okno_przekazuje_wybrana_forme_zaplaty_do_ponowienia(qtbot, watek_ponow,
         forma_zaplaty_wymagana=True,
     )
 
-    def _wybierz_kase(self):
-        self._forma_zaplaty.setCurrentText("kasa")
-        return QDialog.DialogCode.Accepted
-
-    monkeypatch.setattr(dialogi_ksef.PotwierdzeniePonowieniaDialog, "exec", _wybierz_kase)
+    # Prawdziwy `exec`: forma wybrana przed kliknięciem, a ekran czyta ją dopiero po `exec`.
+    monkeypatch.setattr(
+        dialogi_ksef.PotwierdzeniePonowieniaDialog,
+        "exec",
+        exec_bez_petli(lambda okno: okno._forma_zaplaty.setCurrentText("kasa")),
+    )
     ekran._pokaz_potwierdzenie_ponowienia(z_forma)
 
     (a, k), = [(a, k) for a, k in wyslane if a[1] == ekran_modul._POL_PONOW]

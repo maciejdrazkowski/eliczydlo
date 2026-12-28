@@ -1864,14 +1864,16 @@ def test_produkcja_wiersz_sum_w_mailu(cfg_mail, monkeypatch):
 
 def _awaria_platnosci(monkeypatch: pytest.MonkeyPatch, *, okres: str) -> None:
     """Krok 6 rzuca wyjątek tylko dla `okres`; pozostałe miesiące liczy prawdziwa funkcja."""
-    prawdziwa = uslugi_rozliczenie.platnosci_miesiaca
+    # Podmiana idzie pod `zobowiazania_miesiaca`, z której liczą się pozycje. Prawdziwa funkcja musi być spoza
+    # podmiany, inaczej woła samą siebie.
+    prawdziwa = uslugi_rozliczenie.zobowiazania_miesiaca
 
-    def _platnosci(cfg, conn, miesiac, *, dzisiaj=None):
+    def _zobowiazania(cfg, conn, miesiac, *, dzisiaj=None):
         if miesiac == okres:
             raise RuntimeError("awaria wyliczeń testowa")
         return prawdziwa(cfg, conn, miesiac, dzisiaj=dzisiaj)
 
-    monkeypatch.setattr(uslugi_rozliczenie, "platnosci_miesiaca", _platnosci)
+    monkeypatch.setattr(uslugi_rozliczenie, "zobowiazania_miesiaca", _zobowiazania)
 
 
 def test_awaria_wyliczen_biezacego_miesiaca_zostawia_ksiege_i_uwage(cfg_conn, monkeypatch):
@@ -1886,6 +1888,9 @@ def test_awaria_wyliczen_biezacego_miesiaca_zostawia_ksiege_i_uwage(cfg_conn, mo
     assert dane.ksiega.przychod == Decimal("1000.00")
     assert dane.ksiega.koszty == Decimal("200.00")
     assert dane.ksiega.dochod == Decimal("800.00")
+    # Awaria jednego miesiąca to jedna uwaga. Drugi miesiąc liczy się normalnie, bez rekurencji.
+    assert sum("nie wypisano" in uwaga for uwaga in dane.uwagi) == 1
+    assert not any("RecursionError" in uwaga for uwaga in dane.uwagi)
     assert dane.zobowiazania == ()
     assert dane.sumy is None
     assert any(

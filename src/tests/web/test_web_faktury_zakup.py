@@ -33,6 +33,7 @@ from eliczydlo.kursy import nbp
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.ksiegi import osoba
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksef.pull import WynikPull
 from eliczydlo.ksef.zbiorcze import WynikZbiorczych
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
@@ -98,6 +99,18 @@ def _zasiej_zakup_w_kpir(ustawienia, baza) -> None:
     dane_testowe.zasiej_kpir(ustawienia.cfg, baza)
     wstaw_fakture_zakupu(baza)
     _zapisz_xml_zakupu(ustawienia, baza)
+
+
+def _ustaw_kpir(ustawienia, kpir: dict[str, Any]) -> None:
+    """Ustawia `[kpir]` podmiotu: w pamięci dla wywołań usług w tym teście, w `config.toml` dla strony i trasy.
+    Główna firma czyta `config.toml` przy każdym żądaniu (`cfg_podmiotu`), więc sama zmiana `dane_surowe`
+    do strony nie dociera."""
+    ustawienia.cfg.dane_surowe["kpir"] = kpir
+    sciezka = ustawienia.cfg.plik_config
+    tekst = sciezka.read_text(encoding="utf-8")
+    assert "\n[kpir]\n" not in tekst, "szablon podmiotu nie ma jeszcze sekcji [kpir]"
+    linie = "".join(f"{klucz} = {json.dumps(wartosc)}\n" for klucz, wartosc in kpir.items())
+    sciezka.write_text(f"{tekst}\n[kpir]\n{linie}", encoding="utf-8")
 
 
 @DWA_TORY
@@ -2105,7 +2118,7 @@ def test_regula_usunieta_na_stronie_znika_i_zostawia_pelny_stan_w_dzienniku(
 def test_propozycja_odrzucona_na_stronie_zostaje_w_bazie_i_nie_wraca(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
-    ustawienia.cfg.dane_surowe["kpir"] = {"prog_reguly_zakupu": 2}
+    _ustaw_kpir(ustawienia, {"prog_reguly_zakupu": 2})
     dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
     for numer in (1, 2):
         faktura_id = wstaw_fakture_zakupu(
@@ -2545,7 +2558,7 @@ def test_odrzucenie_propozycji_bez_propozycji_zwalnia_token_i_poprawka_sie_uda(
 ):
     """Odrzucenie propozycji, której jeszcze nie ma, to odmowa przed zapisem. Ten sam formularz z tym samym tokenem
     i tymi samymi danymi wykonuje się po powstaniu propozycji: to dowód zwolnienia tokenu."""
-    ustawienia.cfg.dane_surowe["kpir"] = {"prog_reguly_zakupu": 2}
+    _ustaw_kpir(ustawienia, {"prog_reguly_zakupu": 2})
     dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
     dane = _podstawa(csrf_sesji, "token-propozycja-odrzuc-poprawka")
 
@@ -2647,7 +2660,7 @@ def test_strona_zakupu_pokazuje_prog_z_configu_w_odmianie_albo_wylaczenie(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, kpir, zdanie
 ):
     """Zdanie pod nagłówkiem reguł składa trasa z configu: próg z odmianą, a bez progu informacja o wyłączeniu."""
-    ustawienia.cfg.dane_surowe["kpir"] = kpir
+    _ustaw_kpir(ustawienia, kpir)
     dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
 
     odp = klient.get("/faktury-zakup?rok=2026")
@@ -2668,7 +2681,7 @@ def test_strona_zakupu_z_blednym_progiem_sie_wyswietla_i_mowi_co_poprawic(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, prog, poczatek_tresci_odmowy
 ):
     """Błędny próg nie wywraca strony: odpowiedź to 200, a zdanie pod nagłówkiem niesie treść odmowy z configu."""
-    ustawienia.cfg.dane_surowe["kpir"] = {"prog_reguly_zakupu": prog}
+    _ustaw_kpir(ustawienia, {"prog_reguly_zakupu": prog})
     dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
 
     odp = klient.get("/faktury-zakup?rok=2026")
@@ -2684,7 +2697,7 @@ def test_zaksieguj_z_blednym_progiem_pokazuje_potwierdzenie_zapisu(
 ):
     """Użytkownik z błędnym progiem w configu dostaje potwierdzenie zapisu: zakup jest w KPiR i w rejestrze VAT,
     a odpowiedź strony mówi też, co poprawić w configu."""
-    ustawienia.cfg.dane_surowe["kpir"] = {"prog_reguly_zakupu": prog}
+    _ustaw_kpir(ustawienia, {"prog_reguly_zakupu": prog})
     _zasiej_zakup_w_kpir(ustawienia, baza_ksiegowa)
     przed = liczba(ustawienia, "SELECT count(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'")
 
@@ -2701,7 +2714,7 @@ def test_zaksieguj_z_blednym_progiem_pokazuje_potwierdzenie_zapisu(
 def test_strona_zakupu_spolki_nie_czyta_progu(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
     """Spółka nie prowadzi reguł KPiR, więc zły próg w configu jej nie dotyczy: strona zakupów odpowiada
     i nie ma w niej zdania o progu."""
-    ustawienia.cfg.dane_surowe["kpir"] = {"prog_reguly_zakupu": "3"}
+    _ustaw_kpir(ustawienia, {"prog_reguly_zakupu": "3"})
 
     odp = klient.get("/faktury-zakup?rok=2026")
 
@@ -3435,3 +3448,36 @@ def test_podwojne_wyslanie_tych_samych_danych_zapisuje_raz(klient, csrf_sesji, b
     assert drugi.status_code == 200, drugi.text
     assert "nic nie zapisano drugi raz" in drugi.text
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'") == 1
+
+
+@pokrywa_mutacje("wycofaj_dostawe_art17")
+@JDG
+def test_wycofanie_dostawy_w_innym_roku_wymaga_zaznaczenia_na_stronie(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Storno w 2027 r. dostawy z zakupu w 2026 r. odmawia bez zaznaczonego pola `potwierdzam_inny_rok`, a odmowa niczego
+    nie zapisuje. Z zaznaczeniem wycofanie idzie."""
+    _zapisz_dostawe_art17_zagraniczna(klient, csrf_sesji, ustawienia, baza_ksiegowa)
+    kpir_model.zapisz_remanent_poczatkowy(baza_ksiegowa, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0"))
+    dane = {
+        "faktura_id": "1",
+        "data_storna": "2027-01-05",
+        "powod": "pomyłka",
+        "potwierdzenie": "ANULUJ DOSTAWĘ ART17 1",
+    }
+
+    odmowa = klient.post(
+        "/faktury-zakup/dostawa-art17/wycofaj", data={**dane, **_podstawa(csrf_sesji, "token-inny-rok-bez-pola")}
+    )
+
+    assert odmowa.status_code == 400, odmowa.text
+    assert "inny rok" in odmowa.text
+    assert wiersz(ustawienia, "SELECT anulowany_powod FROM rejestr_vat_dostawa_art17") == (None,)
+
+    zgoda = klient.post(
+        "/faktury-zakup/dostawa-art17/wycofaj",
+        data={**dane, **_podstawa(csrf_sesji, "token-inny-rok-z-polem"), "potwierdzam_inny_rok": "tak"},
+    )
+
+    assert zgoda.status_code == 200, zgoda.text
+    assert wiersz(ustawienia, "SELECT anulowany_powod FROM rejestr_vat_dostawa_art17") != (None,)

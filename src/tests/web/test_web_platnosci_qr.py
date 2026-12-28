@@ -11,6 +11,8 @@ składkowego ZUS) to 409 z treścią odmowy i bez pliku.
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -187,14 +189,26 @@ def test_odmowa_wyrownanego_zobowiazania_i_zlego_rodzaju(klient, csrf_sesji, ust
     assert "nieznany" in zly.text
 
 
+def _ustaw_status_vat(ustawienia, wartosc: str) -> None:
+    """Zapisuje `[dzialalnosc] status_vat` do `config.toml` i w pamięci dla usług w teście. Główna firma czyta
+    ten plik przy każdym żądaniu (`cfg_podmiotu`), więc sama zmiana `dane_surowe` do trasy nie dociera."""
+    ustawienia.cfg.dane_surowe.setdefault("dzialalnosc", {})["status_vat"] = wartosc
+    sciezka = ustawienia.cfg.plik_config
+    tekst, n = re.subn(
+        r'(?m)^status_vat = "[^"]*"', f'status_vat = "{wartosc}"', sciezka.read_text(encoding="utf-8"), count=1
+    )
+    assert n == 1, "w [dzialalnosc] nie ma status_vat"
+    sciezka.write_text(tekst, encoding="utf-8")
+
+
 def test_bez_profilu_kod_qr_vat_to_409_i_zaden_plik(
     klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, capsys
 ):
     """Bez profilu metoda VAT jest nieznana (tri-stan): kwoty nie ma, więc odmowa (409) ma nazwać profil,
     a pliku PNG nie może być. Config piaskownicy mówi „niezarejestrowany”, a wtedy program odmawia wcześniej,
-    z innym powodem („VAT nie dotyczy”). Dlatego status ustawiamy na „czynny” w tym samym obiekcie configu,
-    który czyta aplikacja (`ustawienia.cfg`)."""
-    ustawienia.cfg.dane_surowe.setdefault("dzialalnosc", {})["status_vat"] = "czynny"
+    z innym powodem („VAT nie dotyczy”). Dlatego status ustawiamy na „czynny” w `config.toml`, który aplikacja czyta
+    przy każdym żądaniu."""
+    _ustaw_status_vat(ustawienia, "czynny")
     _zasiej_vat(baza_ksiegowa, ustawienia.cfg, z_profilem=False)
 
     odp = _post(klient, csrf_sesji, "/platnosci/qr-przelew", okres=OKRES, rodzaj="vat")

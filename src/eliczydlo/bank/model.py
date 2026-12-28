@@ -47,6 +47,15 @@ kwotę, co w praktyce zawsze zachodzi dla realnego przelewu).
   samego kontrahenta) — bo różnią się saldem bieżącym (druga ma saldo
   powiększone/pomniejszone o kwotę pierwszej), więc mają różny hash i
   OBIE zostają zaimportowane. To jest zamierzone — to NIE są duplikaty.
+- Dwie identyczne operacje w jednym pliku z tym samym saldem po (saldo po
+  zwrocie wraca do wartości sprzed) — numer wystąpienia w pliku je rozróżnia:
+  pierwsza dostaje hash bazowy, kolejna hash z numerem. Ponowny import pliku
+  nie dopisuje nic.
+- Ta sama operacja z CSV i z MT940 (inny opis, inna referencja, np. `NONREF`
+  w MT940 i brak referencji w CSV): gdy wiersz z innego `typ_zrodla` o tym
+  samym rachunku, dacie waluty, kwocie i saldzie już jest w bazie, pozycja z
+  pliku jest duplikatem. Pary liczy się w kolejności pliku. Pozycja bez salda
+  NIE jest pomijana: jest importowana i liczona w `mozliwe_duplikaty`.
 
 ### Jakiej klasy duplikatów NIE wykrywa
 
@@ -135,6 +144,8 @@ class RaportImportu:
     zaimportowane: tuple[int, ...]  # id nowo wstawionych wierszy wyciag_pozycja
     pominiete_duplikaty: int
     liczba_pozycji: int
+    # Pozycje bez salda zaimportowane mimo zgodnego wiersza z innego źródła (CSV i MT940): decyzja należy do człowieka.
+    mozliwe_duplikaty: int = 0
 
 
 def _normalizuj(tekst: str | None) -> str:
@@ -229,6 +240,25 @@ def _ile_pod_starym_kluczem(conn: sqlite3.Connection, pozycja: PozycjaWyciagu) -
     return zgodne
 
 
+def _salda_innego_zrodla(conn: sqlite3.Connection, pozycja: PozycjaWyciagu) -> list[Decimal | None]:
+    """Salda po operacjach wierszy innego `typ_zrodla` o tym samym rachunku, dacie waluty i kwocie, jeden wpis na wiersz.
+
+    Opis i referencja nie wchodzą w porównanie, bo CSV i MT940 zapisują je inaczej. Kwotę i saldo porównuje wołający
+    jako `Decimal`: baza trzyma je jako tekst, a `1500.00` i `1500` to ta sama wartość.
+    Wymaga `row_factory = sqlite3.Row` na połączeniu (ustawia go `importuj`)."""
+    salda: list[Decimal | None] = []
+    for wiersz in conn.execute(
+        "SELECT rachunek_wlasny, kwota, saldo_po FROM wyciag_pozycja WHERE data_waluty = ? AND typ_zrodla <> ?",
+        (pozycja.data_waluty, pozycja.typ_zrodla),
+    ).fetchall():
+        if (
+            _rachunek_z_zapisu(wiersz["rachunek_wlasny"]) == pozycja.rachunek_wlasny
+            and Decimal(wiersz["kwota"]) == pozycja.kwota
+        ):
+            salda.append(Decimal(wiersz["saldo_po"]) if wiersz["saldo_po"] is not None else None)
+    return salda
+
+
 def importuj(conn: sqlite3.Connection, pozycje: list[PozycjaWyciagu]) -> RaportImportu:
     """Zapisuje `pozycje` do `wyciag_pozycja`, pomijając te, których
     `klucz_idempotencji` już istnieje w bazie (ponowny import tego
@@ -244,19 +274,20 @@ def importuj(conn: sqlite3.Connection, pozycje: list[PozycjaWyciagu]) -> RaportI
     conn.row_factory = sqlite3.Row
     nowe_id: list[int] = []
     pominiete = 0
-    # Bez salda dwie prawdziwe takie same operacje mają jeden klucz (referencja banku też może się powtórzyć).
-    # Druga w tym samym pliku dostaje więc numer kolejny, a ponowny import tego pliku daje te same numery i nic nie dopisuje.
-    # Pierwsze wystąpienie ma hash bazowy, więc wiersze zapisane wcześniej nie zmieniają klucza.
+    mozliwe = 0
+    # Dwie takie same pozycje w jednym pliku (data, kwota, saldo, opis i referencja) to dwie operacje: druga dostaje
+    # numer kolejny. Ponowny import tego pliku daje te same numery i nic nie dopisuje. Pierwsze wystąpienie ma hash
+    # bazowy, więc wiersze zapisane wcześniej nie zmieniają klucza.
     wystapienia: dict[str, int] = {}
+    # Zgodność z innym źródłem liczy się po samej treści bez opisu i referencji: para z parą, w kolejności pliku.
+    wystapienia_krzyzowe: dict[tuple[str, str, Decimal, Decimal], int] = {}
     with transakcja(conn):
         for pozycja in pozycje:
             bazowy = klucz_idempotencji(pozycja)
+            numer = wystapienia[bazowy] = wystapienia.get(bazowy, 0) + 1
             hash_pozycji = bazowy
-            numer = 1
-            if pozycja.saldo_po is None:
-                numer = wystapienia[bazowy] = wystapienia.get(bazowy, 0) + 1
-                if numer > 1:
-                    hash_pozycji = hashlib.sha256(f"{bazowy}|{numer}".encode()).hexdigest()
+            if numer > 1:
+                hash_pozycji = hashlib.sha256(f"{bazowy}|{numer}".encode()).hexdigest()
             istniejaca = conn.execute(
                 "SELECT id FROM wyciag_pozycja WHERE hash_pozycji = ?", (hash_pozycji,)
             ).fetchone()
@@ -265,6 +296,19 @@ def importuj(conn: sqlite3.Connection, pozycje: list[PozycjaWyciagu]) -> RaportI
             if istniejaca is not None or _ile_pod_starym_kluczem(conn, pozycja) >= numer:
                 pominiete += 1
                 continue
+            salda_innego = _salda_innego_zrodla(conn, pozycja)
+            if pozycja.saldo_po is not None:
+                klucz_krzyzowy = (pozycja.rachunek_wlasny, pozycja.data_waluty, pozycja.kwota, pozycja.saldo_po)
+                numer_krzyzowy = wystapienia_krzyzowe[klucz_krzyzowy] = wystapienia_krzyzowe.get(klucz_krzyzowy, 0) + 1
+                # Ta sama operacja z drugiego źródła (CSV, MT940) zapisana już w bazie: wpis tej pary pomijamy.
+                if numer_krzyzowy <= sum(1 for saldo in salda_innego if saldo == pozycja.saldo_po):
+                    pominiete += 1
+                    continue
+                # Niesparowana, a inne źródło ma tę operację bez salda albo z innym saldem: możliwy duplikat.
+                if any(saldo is None or saldo != pozycja.saldo_po for saldo in salda_innego):
+                    mozliwe += 1
+            elif salda_innego:
+                mozliwe += 1
 
             cur = conn.execute(
                 """
@@ -307,6 +351,7 @@ def importuj(conn: sqlite3.Connection, pozycje: list[PozycjaWyciagu]) -> RaportI
         zaimportowane=tuple(nowe_id),
         pominiete_duplikaty=pominiete,
         liczba_pozycji=len(pozycje),
+        mozliwe_duplikaty=mozliwe,
     )
 
 def hash_wyciagu(wyciag: WyciagBankowy) -> str:
