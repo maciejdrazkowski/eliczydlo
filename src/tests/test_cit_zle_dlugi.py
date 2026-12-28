@@ -1136,6 +1136,31 @@ def test_zaplata_po_zlozeniu_zeznania_odwraca_korekte_w_dniu_wplaty(spolka) -> N
     assert uslugi_cit.dochod_podatkowy(conn, okres_id=okres_id).suma_korekt == Decimal("1000.00")
 
 
+def test_zaplacony_rozrachunek_z_2025_nie_wymaga_reguly_i_zostaje_jeden_kandydat(spolka, monkeypatch) -> None:
+    """Zobowiązanie z 2025 zapłacone w całości i zobowiązanie z 2026 niezapłacone po 90 dniach. Okres 2025 nie jest
+    otwarty w tym podmiocie, więc listę rozrachunków podstawiam. Zapłacony nie ma niezapłaconej kwoty, więc ulga go
+    nie dotyczy i nie powinien pytać o regułę z daty operacji. Termin 10.04.2026 + 90 dni = 09.07.2026.
+    Oczekiwane: dokładnie jeden kandydat, z rozrachunku 2026. Przed poprawką rozrachunek z 2025 zgłaszał
+    `podatki.brak_reguly`, bo okna reguł CIT zaczynały się 1.01.2026."""
+    _cfg, conn, _okres_id = spolka
+    zaplacony = ksiegi_rozrachunki.Rozrachunek(
+        id=1, zapis_id=1, dekret_id=1, numer_dekretu=None, konto_numer="202", kontrahent_nip="1234563218",
+        rodzaj="zobowiazanie", data_operacji=date(2025, 3, 10), termin=date(2025, 4, 10),
+        kwota=Decimal("1230.00"), rozliczono=Decimal("1230.00"), opis="Faktura z 2025",
+    )
+    niezaplacony = ksiegi_rozrachunki.Rozrachunek(
+        id=2, zapis_id=2, dekret_id=2, numer_dekretu=None, konto_numer="202", kontrahent_nip="1234563218",
+        rodzaj="zobowiazanie", data_operacji=date(2026, 3, 10), termin=date(2026, 4, 10),
+        kwota=Decimal("1230.00"), rozliczono=Decimal("0"), opis="Faktura z 2026",
+    )
+    monkeypatch.setattr(ksiegi_rozrachunki, "rozrachunki", lambda _conn, **_kwargs: [zaplacony, niezaplacony])
+
+    (kandydat,) = uslugi_cit.kandydaci_zlych_dlugow(conn, na_dzien=date(2026, 7, 9))
+
+    assert kandydat.rozrachunek_id == 2
+    assert kandydat.etap == "dzien_90"
+
+
 def test_kandydat_przed_wpisem_pokazuje_saldo_niezaplacone(spolka) -> None:
     """Etap 'dzien_90' pokazuje saldo niezapłacone 1230,00 zł, a nie kwotę ulgi: kwotę zwiększenia ustala koszt
     wpisany przy ujmowaniu, więc przed wpisem program jej nie zna (C110#6)."""

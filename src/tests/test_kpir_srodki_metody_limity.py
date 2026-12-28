@@ -11,7 +11,7 @@ from decimal import Decimal
 
 import pytest
 
-from eliczydlo.bledy import KpirError, NieprawidloweDaneError
+from eliczydlo.bledy import KpirError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.kpir import kst as kst_slownik
 from eliczydlo.kpir import model as kpir_model
@@ -855,15 +855,15 @@ def test_degresywna_nie_dla_grupy_1(conn: sqlite3.Connection):
     assert blad.value.kod == "kpir.metoda_niedozwolona"
 
 
-def test_degresywna_przed_2026_odmawia_bez_zapisu(conn: sqlite3.Connection):
-    # Współczynnik 2,0 jest w rejestrze od 1.01.2026, a pierwszy odpis od lipca 2025 nie ma czym się
+def test_degresywna_przed_2018_odmawia_bez_zapisu(conn: sqlite3.Connection):
+    # Współczynnik 2,0 jest w rejestrze od 1.01.2018, a pierwszy odpis za 2017 rok nie ma czym się
     # policzyć. Odmowa idzie przed INSERT-em, bo zapisany wiersz psuł listę wszystkich środków.
     with pytest.raises(KpirError) as blad:
         srodki_trwale.przyjmij_srodek_trwaly(
             conn,
             "Maszyna",
             "491",
-            date(2025, 6, 10),
+            date(2017, 6, 10),
             Decimal("100000"),
             Decimal("0.14"),
             metoda="degresywna",
@@ -888,6 +888,45 @@ def test_degresywna_przyjecie_w_grudniu_2025_liczy_sie_od_roku_2026(conn: sqlite
     rok_2026 = [p for p in plan if p.miesiac.startswith("2026-")]
     assert len(rok_2026) == 12
     assert sum((p.kwota for p in rok_2026), Decimal("0")) == Decimal("28000.00")
+
+
+def test_degresywna_przyjecie_w_2025_przechodzi_i_plan_liczy_od_2025(conn: sqlite3.Connection):
+    # Współczynnik 2,0 obowiązuje od 1.01.2018, więc odpis za 2025 rok ma go w rejestrze. Stawka 30 % z Wykazu
+    # dla KŚT 491 (pozycja 487). Przed poprawką odmowa `kpir.degresywna_brak_wspolczynnika` przy przyjęciu w 2025.
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        "Maszyna",
+        "491",
+        date(2025, 6, 10),
+        Decimal("100000"),
+        Decimal("0.30"),
+        metoda="degresywna",
+    )
+    plan = srodki_trwale.plan_odpisow(conn, srodek_id)
+    assert plan[0].miesiac.startswith("2025-")
+
+
+def test_wnip_licencja_z_2025_przechodzi_z_okresem_z_rejestru(conn: sqlite3.Connection):
+    # Okres odpisów od licencji na program nie krótszy niż 24 miesiące (art. 22m ust. 1 pkt 1), od 1.01.2018.
+    # Stawka 0,50 daje 1 / 0,50 = 2 lata, czyli dokładnie minimum. Przed poprawką brak reguły dla 2025 roku.
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        "Licencja",
+        "491",
+        date(2025, 6, 1),
+        Decimal("9000"),
+        Decimal("0.50"),
+        rodzaj_skladnika="wnip",
+        rodzaj_wnip="licencja_program",
+    )
+    assert srodek_id > 0
+
+
+def test_okres_wnip_przed_2018_nadal_bez_reguly():
+    # Reguła licencji na program startuje 1.01.2018, więc 31.12.2017 zostaje bez odpowiedzi.
+    with pytest.raises(PodatkiError) as blad:
+        rejestr_regul.wartosc(rejestr_regul.WNIP_OKRES_LICENCJA_PROGRAM, date(2017, 12, 31))
+    assert blad.value.kod == "podatki.brak_reguly"
 
 
 # --- zawieszenie (art. 22c pkt 5) i wykaz na dzień zakończenia (art. 24 ust. 3a) ---
