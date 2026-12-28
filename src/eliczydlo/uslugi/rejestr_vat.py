@@ -85,28 +85,31 @@ def _lata_zakupu(conn: sqlite3.Connection) -> list[int]:
     return sorted(lata | _lata_przemieszczen(conn, "rodzaj = 'wnt' AND prawo_do_odliczenia IN ('pelne', 'czesciowe')"))
 
 
-def eksportuj_sprzedaz(cfg: Konfiguracja, conn: sqlite3.Connection) -> list[Path]:
+def eksportuj_sprzedaz(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int | None = None) -> list[Path]:
     """Regeneruje `dane/eksport/rejestr-vat-sprzedaz-{rok}.csv` dla każdego roku, w którym jest
-    sprzedaż: faktura, raport kasy, dokument WEW albo WDT/WNT z przemieszczenia. Nic nie drukuje — wołający decyduje, jak
-    pokazać listę plików."""
+    sprzedaż: faktura, raport kasy, dokument WEW albo WDT/WNT z przemieszczenia. Gdy podano `rok`, pisze tylko ten rok,
+    jeśli jest na liście lat. Nic nie drukuje — wołający decyduje, jak pokazać listę plików."""
     from eliczydlo.rejestr_vat import eksport as rv_eksport
 
     eksport_dir = cfg.sciezka("eksport")
     return [
-        rv_eksport.eksportuj_sprzedaz(conn, rok, eksport_dir / f"rejestr-vat-sprzedaz-{rok}.csv")
-        for rok in _lata_sprzedazy(conn)
+        rv_eksport.eksportuj_sprzedaz(conn, lata_rok, eksport_dir / f"rejestr-vat-sprzedaz-{lata_rok}.csv")
+        for lata_rok in _lata_sprzedazy(conn)
+        if rok is None or lata_rok == rok
     ]
 
 
-def eksportuj_zakup(cfg: Konfiguracja, conn: sqlite3.Connection) -> list[Path]:
+def eksportuj_zakup(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int | None = None) -> list[Path]:
     """Regeneruje `dane/eksport/rejestr-vat-zakup-{rok}.csv` dla każdego roku, w którym jest zakup
-    albo WNT z przemieszczenia z prawem do odliczenia. Nic nie drukuje — wołający decyduje, jak pokazać listę plików."""
+    albo WNT z przemieszczenia z prawem do odliczenia. Gdy podano `rok`, pisze tylko ten rok, jeśli jest na liście lat.
+    Nic nie drukuje — wołający decyduje, jak pokazać listę plików."""
     from eliczydlo.rejestr_vat import eksport as rv_eksport
 
     eksport_dir = cfg.sciezka("eksport")
     return [
-        rv_eksport.eksportuj_zakup(conn, rok, eksport_dir / f"rejestr-vat-zakup-{rok}.csv")
-        for rok in _lata_zakupu(conn)
+        rv_eksport.eksportuj_zakup(conn, lata_rok, eksport_dir / f"rejestr-vat-zakup-{lata_rok}.csv")
+        for lata_rok in _lata_zakupu(conn)
+        if rok is None or lata_rok == rok
     ]
 
 

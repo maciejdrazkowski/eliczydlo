@@ -36,6 +36,7 @@ komunikatów."""
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import sqlite3
 import time
@@ -51,6 +52,7 @@ from eliczydlo.bledy import DeklaracjeError, NieprawidloweDaneError, Odpytywanie
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.pliki import zapisz_atomowo
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.edeklaracje import bramka
 from eliczydlo.edeklaracje.bramka import DaneAutoryzujace, WynikBramki
@@ -197,58 +199,49 @@ def _zapisz_wynik(
     wynik: WynikBramki,
     ref_id: str,
     sciezka_xml: Path,
-    rodzaj: str,
-    okres: str | None,
-    teraz: datetime,
-    odnotuj: bool,
-    sha256_pliku: str | None = None,
 ) -> WynikWyslania:
     """Plik UPO jest zapisywany PRZED zdarzeniem w dzienniku, żeby dziennik
     podawał ścieżkę tylko pliku, który istnieje. Błąd zapisu (`OSError`) nie
     gubi wyniku: zdarzenie i wiersz `zlozenie` (prod) powstają bez ścieżki,
-    z przyczyną w `blad_zapisu_upo`; UPO można pobrać ponownie `status`."""
+    z przyczyną w `blad_zapisu_upo`; UPO można pobrać ponownie `status`.
+
+    Zdarzenie `edeklaracje_wynik` i rejestr złożeń idą w jednej transakcji:
+    przerwanie między nimi nie zostawia jednego bez drugiego."""
     srodowisko = wynik.srodowisko
+    # Dane do rejestru czytamy PRZED jakimkolwiek zapisem: niepełna wysyłka odmawia, a nie zostawia UPO bez wyniku.
+    dane_rejestru = _dane_do_rejestru(conn, ref_id) if srodowisko == "prod" else None
     docelowa: Path | None = None
     blad_zapisu: str | None = None
     if wynik.przyjete and wynik.upo_xml is not None:
         docelowa = sciezka_upo(sciezka_xml, srodowisko, ref_id)
         try:
             docelowa.parent.mkdir(parents=True, exist_ok=True)
-            docelowa.write_bytes(wynik.upo_xml)
+            zapisz_atomowo(docelowa, wynik.upo_xml)
         except OSError as blad:
             blad_zapisu = f"{type(blad).__name__}: {blad.strerror or blad}"
             docelowa = None
 
-    _dziennik(
-        conn,
-        kontekst,
-        "edeklaracje_wynik",
-        {
-            "srodowisko": srodowisko,
-            "adres": wynik.adres,
-            "ref_id": ref_id,
-            "status": wynik.status,
-            "status_opis": wynik.status_opis,
-            "przyjete": wynik.przyjete,
-            "sciezka_upo": str(docelowa) if docelowa else None,
-            "blad_zapisu_upo": blad_zapisu,
-        },
-    )
-
     odnotowano = False
-    if odnotuj and srodowisko == "prod":
-        _odnotuj_zlozenie(
+    with operacja(conn, kontekst), transakcja(conn):
+        dziennik.zapisz(
             conn,
-            kontekst,
-            wynik=wynik,
-            ref_id=ref_id,
-            sciezka_upo=docelowa,
-            sha256_pliku=sha256_pliku,
-            rodzaj=rodzaj,
-            okres=okres,
-            teraz=teraz,
+            "edeklaracje_wynik",
+            "edeklaracje_wysylka",
+            dane_po={
+                "srodowisko": srodowisko,
+                "adres": wynik.adres,
+                "ref_id": ref_id,
+                "status": wynik.status,
+                "status_opis": wynik.status_opis,
+                "przyjete": wynik.przyjete,
+                "sciezka_upo": str(docelowa) if docelowa else None,
+                "blad_zapisu_upo": blad_zapisu,
+            },
         )
-        odnotowano = True
+        if srodowisko == "prod":
+            odnotowano = _rejestr_zlozenia(
+                conn, kontekst, wynik=wynik, ref_id=ref_id, sciezka_upo=docelowa, dane=dane_rejestru
+            )
 
     return WynikWyslania(
         srodowisko=srodowisko,
@@ -264,6 +257,137 @@ def _zapisz_wynik(
         blad_zadania=wynik.blad_zadania,
         blad_zapisu_upo=blad_zapisu,
     )
+
+
+def _rejestr_zlozenia(
+    conn: sqlite3.Connection,
+    kontekst: Kontekst,
+    *,
+    wynik: WynikBramki,
+    ref_id: str,
+    sciezka_upo: Path | None,
+    dane: _DaneWysylki | None,
+) -> bool:
+    """Wiersz `zlozenie` dla produkcji. Brakujący dopisuje z `dane` (wysyłka z dziennika, czytana przed zapisem:
+    rodzaj, okres, skrót i chwila złożenia z wysyłki, nie z tej chwili); istniejący zmienia status, ale tylko
+    na `przyjete` albo `odrzucone`. Zwraca, czy wiersz powstał albo zmienił stan."""
+    wiersz = conn.execute(
+        "SELECT id, status, sciezka_potwierdzenia FROM zlozenie WHERE kanal = ? AND identyfikator = ?",
+        (KANAL, ref_id),
+    ).fetchone()
+    if wiersz is None:
+        if dane is None:
+            return False
+        _odnotuj_zlozenie(
+            conn,
+            kontekst,
+            wynik=wynik,
+            ref_id=ref_id,
+            sciezka_upo=sciezka_upo,
+            sha256_pliku=dane.sha256_pliku,
+            rodzaj=dane.rodzaj,
+            okres=dane.okres,
+            teraz=dane.zlozono,
+        )
+        return True
+    zmieniono = False
+    nowy = "przyjete" if wynik.przyjete else "odrzucone" if wynik.odrzucone else None
+    # Status zmienia się tylko z „wyslane”: ręcznie ustawione „odrzucone” albo „przyjete” zostaje.
+    if nowy is not None and wiersz[1] == "wyslane":
+        uslugi_zlozenia.zmien_status(conn, kontekst=kontekst, id_wpisu=wiersz[0], status=nowy)
+        zmieniono = True
+    # Pusta ścieżka potwierdzenia dostaje UPO z tego wyniku; istniejącej ścieżki nie rusza.
+    if sciezka_upo is not None and not wiersz[2]:
+        uslugi_zlozenia.uzupelnij_sciezke_potwierdzenia(
+            conn, kontekst=kontekst, id_wpisu=wiersz[0], sciezka=str(sciezka_upo)
+        )
+        zmieniono = True
+    return zmieniono
+
+
+@dataclass(frozen=True)
+class _DaneWysylki:
+    """Pola wysyłki z dziennika, z których powstaje wiersz `zlozenie`."""
+
+    rodzaj: str
+    okres: str
+    sha256_pliku: str
+    zlozono: datetime
+
+
+def _tekst(dane: object, klucz: str) -> str | None:
+    """Wartość pola jako tekst. None, gdy pola nie ma, ma inny typ albo dane nie są słownikiem."""
+    if not isinstance(dane, dict):
+        return None
+    wartosc = dane.get(klucz)
+    return wartosc if isinstance(wartosc, str) else None
+
+
+def _chwila_zlozenia(tekst: str | None) -> datetime | None:
+    if tekst is None:
+        return None
+    try:
+        return datetime.strptime(tekst, "%Y-%m-%d %H:%M")
+    except ValueError:
+        return None
+
+
+def _dane_do_rejestru(conn: sqlite3.Connection, ref_id: str) -> _DaneWysylki | None:
+    """Dane do wiersza `zlozenie` dla numeru, którego wiersza jeszcze nie ma. Wysyłka z numerem to zdarzenie
+    `edeklaracje_numer_referencyjny` i `edeklaracje_wysylka_rozpoczeta` z tej samej operacji (ten sam `command_id`).
+
+    Zwraca None, gdy wiersz już jest albo wysyłki z tym numerem nie ma w dzienniku: wtedy wiersza nie dopisuje się.
+    Wysyłka z niepełnymi albo błędnymi polami odmawia zdaniem dla człowieka: wynik i UPO bez wiersza rejestru
+    byłyby po cichu niekompletne, więc odmowa idzie PRZED ich zapisem."""
+    if (
+        conn.execute(
+            "SELECT 1 FROM zlozenie WHERE kanal = ? AND identyfikator = ?", (KANAL, ref_id)
+        ).fetchone()
+        is not None
+    ):
+        return None
+    numer = conn.execute(
+        "SELECT command_id FROM dziennik_zdarzen "
+        "WHERE operacja = 'edeklaracje_numer_referencyjny' AND json_extract(dane_po, '$.ref_id') = ? "
+        "ORDER BY id DESC LIMIT 1",
+        (ref_id,),
+    ).fetchone()
+    if numer is None or numer[0] is None:
+        return None
+    wysylka = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen "
+        "WHERE operacja = 'edeklaracje_wysylka_rozpoczeta' AND command_id = ? "
+        "ORDER BY id DESC LIMIT 1",
+        (numer[0],),
+    ).fetchone()
+    if wysylka is None:
+        return None
+    dane = json.loads(wysylka[0])
+    rodzaj = _tekst(dane, "rodzaj")
+    okres = _tekst(dane, "okres")
+    sha256 = _tekst(dane, "sha256_pliku")
+    zlozono = _chwila_zlozenia(_tekst(dane, "zlozono"))
+    if rodzaj is None or okres is None or sha256 is None or zlozono is None:
+        brak = [
+            nazwa
+            for nazwa, wartosc in (
+                ("rodzaj", rodzaj),
+                ("okres", okres),
+                ("sha256_pliku", sha256),
+                ("zlozono", zlozono),
+            )
+            if wartosc is None
+        ]
+        raise DeklaracjeError(
+            f"Odpowiedź bramki nie została zapisana: w dzienniku wysyłki o numerze {ref_id} brakuje albo są "
+            f"błędne pola: {', '.join(brak)}. Bez nich program nie dopisze wiersza rejestru złożeń. "
+            "Sprawdź złożenie w urzędzie i odnotuj je poleceniem: "
+            f"python -m eliczydlo zlozenia dodaj --kanal edeklaracje --identyfikator {ref_id} "
+            "--rodzaj <nazwa dokumentu> --zlozono <RRRR-MM-DD GG:MM> --okres <okres>. "
+            "Potem sprawdź status ponownie.",
+            kod="edeklaracje.rejestr_niepelny",
+        )
+    return _DaneWysylki(rodzaj=rodzaj, okres=okres, sha256_pliku=sha256, zlozono=zlozono)
 
 
 def _odnotuj_zlozenie(
@@ -365,6 +489,7 @@ def wyslij_zeznanie(
             "okres": okres,
             "plik": str(sciezka_xml),
             "sha256_pliku": sha256_pliku,
+            "zlozono": teraz.strftime("%Y-%m-%d %H:%M"),
         },
     )
 
@@ -406,11 +531,6 @@ def wyslij_zeznanie(
         wynik=wynik,
         ref_id=wynik.ref_id,
         sciezka_xml=sciezka_xml,
-        rodzaj=rodzaj,
-        okres=okres,
-        teraz=teraz,
-        odnotuj=True,
-        sha256_pliku=sha256_pliku,
     )
 
 
@@ -427,9 +547,10 @@ def sprawdz_status_zeznania(
     client: httpx.Client | None = None,
 ) -> WynikWyslania:
     """Jedno `requestUPO` dla numeru z wcześniejszej wysyłki; zapisuje UPO
-    obok `sciezka_xml`, gdy bramka je już wydała. Wiersza `zlozenie` nie
-    tworzy nigdy (robi to wysyłka), żeby ponowne sprawdzenie nie dublowało
-    wpisu."""
+    obok `sciezka_xml`, gdy bramka je już wydała. Dla produkcji uzupełnia
+    brakujący wiersz `zlozenie` z danych wysyłki w dzienniku albo zmienia
+    jego status na `przyjete` / `odrzucone`; wiersz z tą samą wartością się
+    nie dubluje. `rodzaj` i `teraz` nie wpływają na wiersz."""
     bramka.sprawdz_czy_wolno_wyslac(srodowisko)
     if srodowisko == "prod" and okres is None:
         raise DeklaracjeError(
@@ -443,8 +564,4 @@ def sprawdz_status_zeznania(
         wynik=wynik,
         ref_id=ref_id,
         sciezka_xml=sciezka_xml,
-        rodzaj=rodzaj,
-        okres=okres,
-        teraz=teraz or datetime.now(),
-        odnotuj=False,
     )

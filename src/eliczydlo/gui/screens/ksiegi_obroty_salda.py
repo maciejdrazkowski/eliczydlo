@@ -177,6 +177,9 @@ class EkranObrotySalda(QWidget):
         self._etykieta_werdykt = QLabel("")
         self._etykieta_werdykt.setObjectName("obroty_salda_werdykt")
         self._etykieta_werdykt.setWordWrap(True)
+        # Ostrzeżenie o poprzednim okresie, który nie jest zamknięty; liczby go nie zmieniają.
+        self._etykieta_ostrzezenie = QLabel("")
+        self._etykieta_ostrzezenie.setWordWrap(True)
 
         # Naprawa  — świadomie BEZ `rola="glowny"`, patrz
         # identyczny komentarz w `ksiegi_plan_kont.py`.
@@ -197,6 +200,7 @@ class EkranObrotySalda(QWidget):
         karta_tabeli.dodaj(self._stos, 1)
         karta_tabeli.dodaj(self._etykieta_stan)
         karta_tabeli.dodaj(self._etykieta_werdykt)
+        karta_tabeli.dodaj(self._etykieta_ostrzezenie)
 
         # Eksport do CSV: zestawienie za ostatni okres (ten sam okres co tabela) i księga jednego konta.
         self._przycisk_csv = QPushButton("Zapisz zestawienie (CSV)")
@@ -342,6 +346,7 @@ class EkranObrotySalda(QWidget):
         self._etykieta_okres.setText("Okres obrotowy: —")
         self._etykieta_stan.setText("")
         self._etykieta_werdykt.setText("")
+        self._etykieta_ostrzezenie.setText("")
         self._panel_eksportu.ustaw_pliki([])
         self._przycisk_odswiez.setEnabled(True)
         self._zaslona.ukryj()
@@ -387,6 +392,7 @@ class EkranObrotySalda(QWidget):
 
     def _pokaz(self, zestawienie: ObrotyISalda) -> None:
         self._ustaw_szczegoly(None)
+        self._etykieta_ostrzezenie.setText(zestawienie.ostrzezenie or "")
         if not zestawienie.okres_nazwa:
             self._wiersze = ()
             self._etykieta_okres.setText("Okres obrotowy: —")
@@ -488,4 +494,5 @@ class EkranObrotySalda(QWidget):
         self._zaslona.ukryj()
         self._etykieta_stan.setText("Nie udało się wczytać zestawienia.")
         self._etykieta_werdykt.setText("")
+        self._etykieta_ostrzezenie.setText("")
         pokaz_blad_domenowy(self, wyjatek)

@@ -3736,7 +3736,11 @@ def _pozycje_nadplat(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSk
                 termin_tekst=_termin_tekst(nadplata.termin, dzisiaj),
                 zrodlo="Terminarz",
                 cel_nawigacji="Podatki i deklaracje",
-                naprawa="Sprawdź rachunek; zwrot wykonuje urząd (art. 77 § 1 OP), program go nie zapisuje.",
+                naprawa=(
+                    "Sprawdź rachunek; zwrot wykonuje urząd (art. 77 § 1 OP). Gdy urząd zwróci albo zaliczy "
+                    f"pieniądze, zapisz to: podatki wplata zwrot --rodzaj {nadplata.rodzaj} --okres {nadplata.okres} "
+                    "--data <data> --kwota <kwota> --sposob zwrot|zaliczenie."
+                ),
             )
         )
     return tuple(pozycje)
