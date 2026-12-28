@@ -1152,6 +1152,19 @@ def test_internet_2027_z_pierwszym_odliczeniem_w_2027_odmawia_zapisu(conn):
     assert conn.execute("SELECT COUNT(*) FROM zeznanie_pit36_internet").fetchone()[0] == 1
 
 
+def test_internet_poza_rokiem_pierwszego_odliczenia_i_nastepnym_odmawia(conn):
+    """Ulgę internetową odlicza się w roku pierwszego odliczenia i w roku następnym, więc zapis za 2026 r.
+    z pierwszym odliczeniem w 2024 r. nie ma czego wpisać: odmowa, zamiast wiersza, który potem cicho
+    daje zero (`ulga_internetowa`).
+
+    Ręcznie: 2026 nie należy do (2024, 2025), więc tabela zostaje pusta. Stary kod zapisuje wiersz,
+    więc asercja `COUNT(*) == 0` pada na nim."""
+    with pytest.raises(PodatkiError) as blad:
+        pit36_ulgi.ustaw_internet(conn, 2026, wydatki=Decimal("760"), rok_pierwszego_odliczenia=2024)
+    assert blad.value.kod == "podatki.pit36_ulgi_dane"
+    assert conn.execute("SELECT COUNT(*) FROM zeznanie_pit36_internet").fetchone()[0] == 0
+
+
 def test_wplaty_ikze_ponad_limit_2026_odmawiaja():
     # Limit 2026 z obwieszczenia MRPiPS (M.P. 2025 poz. 1156, pkt 2): 16 956 zł.
     ulgi = _ulgi(
