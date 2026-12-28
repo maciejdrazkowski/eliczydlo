@@ -383,6 +383,81 @@ def test_kwoty_z_platnosci_miesiaca_szacunek_dla_miesiaca_otwartego(tmp_path, co
     assert dane.okno_90.prognoza == Decimal("-987.62")
 
 
+def _wplata_vat(okres: str, kwota: Decimal) -> uslugi_prognoza.WplataPrognozy:
+    return uslugi_prognoza.WplataPrognozy(
+        nazwa="VAT",
+        okres=okres,
+        termin=date(2026, 12, 20),
+        okno="30",
+        kwota=kwota,
+        zaplacono=None,
+        pozostalo=kwota,
+        szacunek=False,
+        status="do zapłaty",
+        odbiorca="",
+        rachunek="",
+        tytul_przelewu="",
+    )
+
+
+@pytest.mark.parametrize(
+    ("wyliczona", "szacunek", "oczekiwane"),
+    [
+        # Wyliczona większa od szacunku: idzie wyliczona, pozycja nie jest szacunkiem.
+        (Decimal("12000.00"), Decimal("2000.00"), (Decimal("12000.00"), False)),
+        # Szacunek większy od wyliczonej: idzie szacunek. Zlecenie „zawsze wyliczona” przeszłoby pierwszy przypadek,
+        # a ten by padł.
+        (Decimal("2000.00"), Decimal("12000.00"), (Decimal("12000.00"), True)),
+        # Remis: kwota jest ta sama, ale pozycja zostaje oznaczona jako szacunek, a nie pewna wpłata.
+        (Decimal("5000.00"), Decimal("5000.00"), (Decimal("5000.00"), True)),
+    ],
+    ids=["wyliczona_wieksza", "szacunek_wiekszy", "remis"],
+)
+def test_miniony_miesiac_otwarty_bierze_wieksza_z_wyliczonej_i_szacunku(
+    tmp_path, conn, monkeypatch, wyliczona, szacunek, oczekiwane
+):
+    """Listopad 2026 minął i nadal jest otwarty; zamknięty jest październik, z którego bierze się szacunek. VAT z listopada
+    ma kwotę wyliczoną z dokumentów; prognoza bierze z dwóch kwot większą, a uwagi wymieniają niezamknięty miesiąc.
+    Przed poprawką każdy przypadek dawał szacunek, bo wyliczona kwota była ignorowana."""
+    kwoty = {"2026-11": wyliczona, "2026-10": szacunek}
+
+    def wplaty_miesiaca(cfg_, conn_, okres, na_dzien, tryb):
+        if okres not in kwoty:
+            return (), (), ""
+        return (_wplata_vat(okres, kwoty[okres]),), (), ""
+
+    monkeypatch.setattr(uslugi_prognoza, "_wplaty_miesiaca", wplaty_miesiaca)
+    monkeypatch.setattr(
+        uslugi_prognoza, "_zamknietosc_okresu", lambda cfg_, conn_, okres: okres == "2026-10"
+    )
+
+    dane = uslugi_prognoza.prognoza_gotowki(_cfg(tmp_path), conn, dzisiaj=_NA_DZIEN)
+
+    vat_listopad = [w for w in dane.wplaty if w.nazwa == "VAT" and w.okres == "2026-11"]
+    assert [(w.kwota, w.szacunek) for w in vat_listopad] == [oczekiwane]
+    assert "Wpłaty za 2026-11: miesiąc 2026-11 niezamknięty" in dane.uwagi
+
+
+def test_miniony_miesiac_otwarty_z_zerem_bez_zrodla_idzie_bez_kwoty(tmp_path, conn, monkeypatch):
+    """Listopad minął i jest otwarty, wyliczona kwota to 0,00 zł, a w księdze nie ma zamkniętego miesiąca do szacunku.
+    Zero nie jest kwotą: VAT stoi na liście „bez kwoty” z dotychczasowym powodem, a nie jako pewna wpłata 0,00 zł
+    (status „oplacone” w oknie i na stronie). Przed poprawką wyliczone 0,00 zł trafiało do wpłat."""
+
+    def wplaty_miesiaca(cfg_, conn_, okres, na_dzien, tryb):
+        if okres != "2026-11":
+            return (), (), ""
+        return (_wplata_vat(okres, Decimal("0.00")),), (), ""
+
+    monkeypatch.setattr(uslugi_prognoza, "_wplaty_miesiaca", wplaty_miesiaca)
+    monkeypatch.setattr(uslugi_prognoza, "_zamknietosc_okresu", lambda cfg_, conn_, okres: False)
+
+    dane = uslugi_prognoza.prognoza_gotowki(_cfg(tmp_path), conn, dzisiaj=_NA_DZIEN)
+
+    assert [w for w in dane.wplaty if w.nazwa == "VAT" and w.okres == "2026-11"] == []
+    bez_kwoty = [p for p in dane.bez_kwoty if p.rodzaj == "wpłata" and "VAT za 2026-11" in p.opis]
+    assert len(bez_kwoty) == 1
+    assert "zamknij miesiąc w kroku 7" in bez_kwoty[0].opis
+
 def test_bez_profilu_config_czynny_metoda_nieznana_w_uwagach(tmp_path, conn):
     """Config „czynny", profilów brak: VAT dotyczy z configu, ale metody z
     profilu wybrać się nie da, więc okres trafia do `nie_sprawdzono` i do
@@ -1478,7 +1553,39 @@ def test_jeden_rachunek_w_dwoch_zapisach_liczy_sie_raz(conn):
     salda, razem, _ = uslugi_prognoza._salda(conn)
 
     assert len(salda) == 1
+    assert salda[0].na_dzien == date(2026, 12, 21)
     assert razem == Decimal("520.00")
+
+
+def test_saldo_starsze_niz_nowsza_operacja_bez_salda_jest_nieznane_z_powodem(conn):
+    """Saldo 1 000,00 zł po 30.11, a 05.12 operacja bez salda: stanu po 05.12 nie widać, więc saldo i suma są
+    nieznane, a powód niesie obie daty. Przed poprawką odrzucone wiersze bez salda zostawiały saldo 1 000,00 zł ze starej daty."""
+    _pozycja(conn, rachunek="PLAAAA", data="2026-11-30", kwota="100.00", saldo="1000.00")
+    _pozycja(conn, rachunek="PLAAAA", data="2026-12-05", kwota="50.00", saldo=None)
+
+    salda, razem, _ = uslugi_prognoza._salda(conn)
+
+    assert len(salda) == 1
+    assert salda[0].saldo is None
+    assert salda[0].na_dzien == date(2026, 12, 5)
+    assert "2026-12-05" in salda[0].powod and "2026-11-30" in salda[0].powod
+    assert razem is None
+
+
+def test_rachunek_walutowy_bez_salda_stoi_na_liscie_i_nie_zmienia_sumy_zl(conn):
+    """Rachunek PLN z saldem 1 000,00 zł i rachunek EUR bez żadnego salda. EUR ma na liście saldo `None` z powodem,
+    bez tekstu salda, a suma w zł zostaje znana: 1 000,00 zł. Przed poprawką rachunku EUR nie było na liście."""
+    _rachunek_kartoteki(conn, "PL61109010140000071219812874", "PLN")
+    _rachunek_kartoteki(conn, "DE89370400440532013000", "EUR")
+    _pozycja(conn, rachunek="PL61109010140000071219812874", data="2026-12-01", kwota="100.00", saldo="1000.00")
+    _pozycja(conn, rachunek="DE89370400440532013000", data="2026-12-01", kwota="20.00", saldo=None)
+
+    salda, razem, _ = uslugi_prognoza._salda(conn)
+
+    eur = [s for s in salda if s.rachunek == "DE89370400440532013000"]
+    assert [(s.saldo, s.saldo_tekst) for s in eur] == [(None, "")]
+    assert eur[0].powod
+    assert razem == Decimal("1000.00")
 
 
 def test_pozycja_samych_odsetek_jest_odsetkami_a_nie_wplata_zero_zl(monkeypatch):
