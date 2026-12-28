@@ -1786,7 +1786,7 @@ class StatusSynchronizacji(EtykietaElidowana):
 
     Ten komponent jest plakietką z
     własnym, barwionym tłem, i to jest różnica funkcjonalna, nie ozdobna:
-    napis wysoki na `ROZMIAR_DROBNY` (12 px) w pasku pełnym innych napisów
+    napis wysoki na `ROZMIAR_DROBNY` (13 px) w pasku pełnym innych napisów
     ginie, plakietka wysoka na `WYSOKOSC_PIGULKI` (30 px) nie ginie.
     Kształt daje arkusz (`QLabel[rola="status"]`), ten moduł go nie zna.
 
