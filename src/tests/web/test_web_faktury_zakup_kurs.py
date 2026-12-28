@@ -183,3 +183,47 @@ def test_kurs_vat_niezaplaconej_zleca_kurs_z_dnia_wykonania(klient, csrf_sesji, 
         "waluta": "EUR",
         "na_dzien": "2026-07-30",
     }
+
+
+def _kurs_pit_bez_vat(baza):
+    """Faktura EUR z kursem PIT 4,31. Wykonanie 7.09, więc dzień tabeli VAT (4.09) różni się od dnia PIT i kursu VAT brakuje."""
+    wstaw_fakture_zakupu(baza, waluta="EUR")
+    baza.execute(
+        "UPDATE faktura_zakupu SET data_wystawienia = '2026-09-08', data_wykonania = '2026-09-07', "
+        "kurs_nbp = '4,31', tabela_nbp = '173/A/NBP/2026', netto_pln = '431.00' WHERE id = 1"
+    )
+    baza.commit()
+
+
+def test_strona_pokazuje_poprawe_pit_gdy_brakuje_jeszcze_kursu_vat(klient, csrf_sesji, baza_ksiegowa):
+    _kurs_pit_bez_vat(baza_ksiegowa)
+
+    html = klient.get("/faktury-zakup/1?rok=2026").text
+
+    assert 'name="kurs" inputmode="decimal"' in html
+    assert 'name="kurs" inputmode="decimal" required' not in html
+
+
+def test_strona_przyjmuje_sam_kurs_vat_gdy_kurs_pit_zapisany(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    _kurs_pit_bez_vat(baza_ksiegowa)
+    dane = {**_podstawa(csrf_sesji), "tryb": "reczny", "kurs_vat": "4,30", "tabela_vat": "173/B/NBP/2026"}
+
+    odp = klient.post("/faktury-zakup/1/kurs", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    assert wiersz(ustawienia, "SELECT kurs_nbp, kurs_vat, tabela_vat FROM faktura_zakupu WHERE id = 1") == (
+        "4,31",
+        "4,30",
+        "173/B/NBP/2026",
+    )
+
+
+def test_strona_zglasza_poprawiono_przy_poprawce_kursu_pit(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    _kurs_pit_bez_vat(baza_ksiegowa)
+    dane = {**_podstawa(csrf_sesji), "tryb": "reczny", "kurs": "4,20", "tabela": "174/A/NBP/2026"}
+
+    odp = klient.post("/faktury-zakup/1/kurs", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    assert "Poprawiono kurs" in odp.text
+    assert wiersz(ustawienia, "SELECT kurs_nbp, tabela_nbp FROM faktura_zakupu WHERE id = 1") == ("4,20", "174/A/NBP/2026")
