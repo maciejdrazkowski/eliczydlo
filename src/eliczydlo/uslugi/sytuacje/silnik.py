@@ -611,7 +611,12 @@ def otworz(
         pytania_tabeli = tuple((p, odp.get(p.fakt, "")) for p in karta.pytania if p.fakt in fakty_tabeli)
         break
     do_policzenia = tuple(p for p in karta.pytania if p.fakt in uzyte_w_liczeniach and p.fakt not in fakty_tabeli)
-    liczby = tuple((liczenie.etykieta, sl.napis(wyniki[liczenie.nazwa], z_powodem=True)) for liczenie in karta.liczenia)
+    # Udana tabela idzie do widoku jako wiersze, a nie jako jedna kwota: w Liczbach zostają kwoty i odmowy z powodem.
+    liczby = tuple(
+        (liczenie.etykieta, sl.napis(wyniki[liczenie.nazwa], z_powodem=True))
+        for liczenie in karta.liczenia
+        if not (liczenie.rodzaj in ks.RODZAJE_TABEL and wyniki[liczenie.nazwa].wiersze)
+    )
     tekst_najpierw, tekst_ile, tekst_do_kiedy = _najpierw_tekst(karta, trafienie)
     kwoty_stanu = {liczenie.etykieta: _kwota_tekst(wyniki[liczenie.nazwa]) for liczenie in karta.liczenia}
     kwoty_stanu.update({f"tabela: {wiersz.nazwa}": wiersz.na_reke for wiersz in wiersze_tabeli})

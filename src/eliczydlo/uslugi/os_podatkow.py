@@ -1309,14 +1309,30 @@ def os_podatkow(
     )
 
 
-def dochod_roku(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, dzisiaj: date) -> tuple[Decimal | None, str | None]:
-    """Dochód roku `rok` z zamkniętych miesięcy księgi albo powód, czemu go nie ma. Ta sama funkcja co w osi
-    podatków (`_dochod_z_ksiegi`), więc karta sytuacji i oś liczą jedną kwotę. Forma spoza skali i liniowego
-    nie ma dochodu z księgi, wtedy oba pola są puste."""
+@dataclass(frozen=True)
+class DochodRoku:
+    """Dochód roku z zamkniętych miesięcy księgi: kwota albo `None` z powodem, i liczba miesięcy, które weszły do sumy."""
+
+    kwota: Decimal | None
+    zamkniete_miesiace: int
+    powod: str | None
+
+
+def dochod_roku(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, dzisiaj: date) -> DochodRoku:
+    """Dochód roku `rok` z zamkniętych miesięcy księgi, z liczbą tych miesięcy, albo powód, czemu go nie ma.
+
+    Ta sama funkcja co w osi podatków (`_dochod_z_ksiegi`), więc karta sytuacji i oś liczą jedną kwotę. To dolne
+    oszacowanie roku: wpisy miesięcy otwartych się w nim nie liczą. Forma spoza skali i liniowego nie ma dochodu z księgi."""
     uslugi_kpir.wymagaj_kpir(cfg)
     forma = _forma_na_1_grudnia(conn, rok)
     zamkniete = _miesiace_zamkniete(conn, rok, dzisiaj)
-    return _dochod_z_ksiegi(conn, rok, zamkniete, forma, cfg.data_zakonczenia)
+    kwota, powod = _dochod_z_ksiegi(conn, rok, zamkniete, forma, cfg.data_zakonczenia)
+    return DochodRoku(kwota=kwota, zamkniete_miesiace=len(zamkniete), powod=powod)
+
+
+def forma_roku(conn: sqlite3.Connection, rok: int) -> str:
+    """Forma opodatkowania z profilu obowiązującego 1 grudnia roku albo `FORMA_NIEZNANA`. Ta sama reguła co oś podatków."""
+    return _forma_na_1_grudnia(conn, rok)
 
 
 def formatuj(dane: DaneOsiPodatkow) -> str:

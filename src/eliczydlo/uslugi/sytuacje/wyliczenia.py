@@ -15,6 +15,7 @@ from typing import cast
 
 from eliczydlo.bledy import BladProgramuError
 from eliczydlo.core.kwoty import formatuj_kwote, formatuj_kwote_z_odstepem, parsuj_kwote
+from eliczydlo.ksiegi.model import OkresObrotowy
 from eliczydlo.podatki import egzekucja as podatki_egzekucja
 from eliczydlo.podatki import karty_sytuacji as ks
 from eliczydlo.podatki import kary_skarbowe as podatki_kary
@@ -23,6 +24,8 @@ from eliczydlo.podatki import ordynacja_terminy
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import skutek_kwoty as podatki_skutek
 from eliczydlo.terminarz import swieta as terminarz_swieta
+from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import os_podatkow as uslugi_os_podatkow
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi.sytuacje.stan import Stan, dzien_okresu
@@ -597,14 +600,16 @@ def udzial(
 
 
 _NAZWY_FORM: Mapping[str, str] = {"skala": "Skala podatkowa", "liniowy": "Podatek liniowy", "ryczalt": "Ryczałt"}
-_FORMY_SKUTKU: tuple[str, ...] = ("skala", "liniowy", "ryczalt", "cit")
 _RODZAJE_KWOTY: tuple[str, ...] = ("koszt", "przychod")
 _ZALEZY_OD_WSPOLNIKA = "Skutek zależy od podatku każdego wspólnika."
 _ZALOZENIA_TABELI = (
     "Porównanie dotyczy jednoosobowej działalności na rok {rok}: skali, podatku liniowego i ryczałtu. "
     "Nie obejmuje spółki z o.o., która płaci CIT i ma osobny wynik, ani spółki cywilnej, bo podatek płaci każdy wspólnik. "
-    "Nie uwzględnia ulg ani dochodów spoza tej działalności. Ryczałt bez podanej stawki w tabeli nie występuje."
+    "Nie uwzględnia ulg ani dochodów spoza tej działalności. Ryczałt bez podanej stawki w tabeli nie występuje. "
+    "Szacunek: składka zdrowotna liczona jest jako roczne minimum, czyli 12 razy składka minimalna z 1 marca roku, "
+    "a rok składkowy zaczyna się w lutym, więc kwota może różnić się od rozliczenia rocznego."
 )
+_FORMY_WSPOLNIKA = ("skala", "liniowy", "ryczalt")
 
 
 def _rok_sprawy(stan: Stan, trafienie: Trafienie) -> int:
@@ -645,20 +650,121 @@ def _odpowiedz_kwoty(odpowiedzi: Mapping[str, str], klucz: str, co: str) -> Deci
     return parsuj_kwote(tekst)
 
 
-def _dochod_roku(stan: Stan, odpowiedzi: Mapping[str, str], parametry: Mapping[str, str], rok: int) -> Decimal:
-    """Dochód roku: odpowiedź człowieka z kwotą (`dochod_z`) ma pierwszeństwo, a bez niej dochód z księgi.
+def _forma_podmiotu(stan: Stan, rok: int, parametry: Mapping[str, str]) -> str:
+    """Forma, na której liczy się skutek firmy inna niż spółka cywilna.
 
-    Księgę czyta ta sama funkcja co oś podatków. Brak dochodu z księgi to odmowa z jej powodem, nigdy zero."""
+    Karta może narzucić formę parametrem `forma`. Bez niego spółka z o.o. liczy CIT, a jednoosobowa działalność
+    bierze skalę, liniowy albo ryczałt z profilu obowiązującego 1 grudnia roku. Brak profilu to odmowa z powodem,
+    nigdy forma domyślna."""
+    forma_prawna = stan.cfg.forma_prawna
+    if forma_prawna == "sp_cywilna":
+        raise BladProgramuError(
+            "Spółka cywilna nie płaci własnego podatku, liczy się on u wspólników.",
+            kod="sytuacje.forma_wspolnika",
+        )
+    if forma_prawna == "sp_zoo":
+        if parametry.get("forma", "cit") != "cit":
+            raise BladProgramuError("Spółka z o.o. płaci CIT, a karta liczy inną formę.", kod="sytuacje.forma_nie_dotyczy")
+        return "cit"
+    if forma_prawna != "jdg":
+        raise BladProgramuError(f"Nie ma skutku kwoty dla formy prawnej „{forma_prawna}”.", kod="sytuacje.forma_nieobslugiwana")
+    if "forma" in parametry:
+        if parametry["forma"] == "cit":
+            raise BladProgramuError("CIT płaci spółka z o.o., a nie jednoosobowa działalność.", kod="sytuacje.forma_nie_dotyczy")
+        return parametry["forma"]
+    forma = uslugi_os_podatkow.forma_roku(stan.conn, rok)
+    if forma == uslugi_os_podatkow.FORMA_NIEZNANA:
+        raise BladProgramuError(
+            f"Nie wiadomo, jaką formą opodatkowania była firma na 1 grudnia {rok}. Uzupełnij profil podatkowy.",
+            kod="sytuacje.brak_formy",
+        )
+    return forma
+
+
+def _udzial_i_forma_wspolnika(parametry: Mapping[str, str], odpowiedzi: Mapping[str, str]) -> tuple[str, Decimal] | None:
+    """Forma i udział wspólnika spółki cywilnej z odpowiedzi człowieka, albo `None`, gdy któregoś brakuje."""
+    udzial_tekst = odpowiedzi.get(parametry.get("udzial_z", ""), "")
+    forma_tekst = odpowiedzi.get(parametry.get("forma_z", ""), "")
+    if not udzial_tekst or not forma_tekst:
+        return None
+    if forma_tekst not in _FORMY_WSPOLNIKA:
+        raise BladProgramuError(
+            f"Forma wspólnika „{forma_tekst}” nie jest jedną z: skala, liniowy, ryczałt.",
+            kod="sytuacje.forma_nieobslugiwana",
+        )
+    return forma_tekst, _ulamek(udzial_tekst)
+
+
+def _okres_roku(stan: Stan, rok: int) -> OkresObrotowy:
+    """Jedyny okres obrotowy, który obejmuje `rok`. Brak albo kilka okresów to odmowa: CIT nie ma wtedy jednego rachunku."""
+    obejmujace = [
+        okres
+        for okres in uslugi_ksiegi.okresy(stan.conn)
+        if okres.data_od <= date(rok, 12, 31) and okres.data_do >= date(rok, 1, 1)
+    ]
+    if len(obejmujace) != 1:
+        raise BladProgramuError(
+            f"Nie wiadomo, który okres obrotowy obejmuje rok {rok}. Sprawdź okresy obrotowe w księgach.",
+            kod="sytuacje.okres_roku",
+        )
+    return obejmujace[0]
+
+
+def _dochod(
+    stan: Stan,
+    odpowiedzi: Mapping[str, str],
+    parametry: Mapping[str, str],
+    rok: int,
+    udzial: Decimal | None,
+) -> tuple[Decimal, str]:
+    """Dochód, od którego liczy się skutek, i zdanie o jego źródle.
+
+    Odpowiedź z kwotą (`dochod_z`) to dochód tego, kogo dotyczy karta, więc nie dzieli się przez udział. Dochód z księgi
+    to dochód spółki: przy udziale wspólnika mnoży się go przez udział. Brak dochodu z księgi to odmowa z jej powodem,
+    nigdy zero."""
     klucz = parametry.get("dochod_z", "")
     if klucz and odpowiedzi.get(klucz, ""):
-        return parsuj_kwote(odpowiedzi[klucz])
-    dochod, powod = uslugi_os_podatkow.dochod_roku(stan.cfg, stan.conn, rok, dzisiaj=stan.dzisiaj)
-    if dochod is None:
-        raise BladProgramuError(
-            powod or "Program nie zna dochodu tej formy z księgi.",
-            kod="sytuacje.brak_dochodu",
+        return parsuj_kwote(odpowiedzi[klucz]), "dochód podany przez Ciebie"
+    dochod = uslugi_os_podatkow.dochod_roku(stan.cfg, stan.conn, rok, dzisiaj=stan.dzisiaj)
+    if dochod.kwota is None:
+        raise BladProgramuError(dochod.powod or "Program nie zna dochodu tej formy z księgi.", kod="sytuacje.brak_dochodu")
+    if udzial is None:
+        kwota = dochod.kwota
+        opis = f"dochód z księgi {formatuj_kwote_z_odstepem(kwota)} zł"
+    else:
+        kwota = dochod.kwota * udzial
+        opis = (
+            f"dochód z księgi spółki {formatuj_kwote_z_odstepem(dochod.kwota)} zł, "
+            f"z udziałem wspólnika {formatuj_kwote_z_odstepem(kwota)} zł"
         )
-    return dochod
+    zdanie = f"{opis} za {dochod.zamkniete_miesiace} zamkniętych miesięcy; to nie cały rok, wpisz dochód roczny, jeśli go znasz"
+    return kwota, zdanie
+
+
+def _wynik_skutku(wynik: podatki_skutek.SkutekKwoty, rok: int, zdanie: str) -> Wynik:
+    czesci = [
+        f"Szacunek za rok {rok}: podatek {formatuj_kwote_z_odstepem(wynik.podatek)} zł, "
+        f"składka zdrowotna {formatuj_kwote_z_odstepem(wynik.skladka_zdrowotna)} zł",
+        "dodatnia kwota to mniej do zapłaty",
+    ]
+    if zdanie:
+        czesci.append(zdanie)
+    return Wynik(wynik.razem, None, None, "", dopisek="; ".join(czesci))
+
+
+def _skutek_cit(stan: Stan, rok: int, rodzaj: str, kwota: Decimal) -> Wynik:
+    """CIT spółki z o.o.: podstawa i stawka z ewidencji roku, ta sama usługa co zestawienie CIT-8."""
+    okres = _okres_roku(stan, rok)
+    ewidencja = uslugi_cit.ewidencja_roczna(stan.cfg, stan.conn, okres_id=okres.id)
+    wynik = podatki_skutek.skutek_kwoty(
+        "cit",
+        dochod=ewidencja.podstawa_opodatkowania,
+        kwota=kwota,
+        rok=rok,
+        rodzaj=cast(podatki_skutek.Rodzaj, rodzaj),
+        stawka=ewidencja.stawka,
+    )
+    return _wynik_skutku(wynik, rok, "CIT liczy się od podstawy z ewidencji, a strata z lat ubiegłych zostaje bez zmiany")
 
 
 def skutek_kwoty(
@@ -670,45 +776,47 @@ def skutek_kwoty(
 ) -> Wynik:
     """Skutek kwoty sprawy w podatku i składce na rok sprawy (`podatki.skutek_kwoty`): rok bez kwoty minus rok z kwotą.
 
-    Parametry: `forma` (skala, liniowy, ryczalt, cit) albo `forma_z` (odpowiedź, np. dla spółki cywilnej), `rodzaj`
-    (koszt, przychod), `stawka` albo `stawka_z` (ułamek, dla ryczałtu i CIT), `dochod_z` (odpowiedź z dochodem), a dla
-    spółki cywilnej `udzial_z` z udziałem wspólnika: bez odpowiedzi na udział i formę wynik to zdanie o wspólniku."""
+    Forma: w spółce cywilnej z odpowiedzi (`forma_z`, `udzial_z`), w pozostałych przypadkach z karty (`forma`) albo
+    z konfiguracji i profilu. Udział wspólnika dzieli kwotę spółki i dochód z księgi. Parametry: `rodzaj` (koszt, przychod),
+    `stawka` albo `stawka_z` (ułamek, dla ryczałtu), `dochod_z` (odpowiedź z dochodem wspólnika albo firmy)."""
     if trafienie.kwota is None:
         return _nieznane(trafienie.powod_kwoty or "Program nie zna tej kwoty.")
-    rok = _rok_sprawy(stan, trafienie)
-    udzial: Decimal | None = None
-    if "udzial_z" in parametry:
-        udzial_tekst = odpowiedzi.get(parametry["udzial_z"], "")
-        forma_tekst = odpowiedzi.get(parametry.get("forma_z", ""), "")
-        if not udzial_tekst or not forma_tekst:
-            return Wynik(None, None, None, _ZALEZY_OD_WSPOLNIKA, dopisek=_ZALEZY_OD_WSPOLNIKA)
-        udzial = _ulamek(udzial_tekst)
-        forma = forma_tekst
-    else:
-        forma = parametry["forma"]
-    if forma not in _FORMY_SKUTKU:
-        raise BladProgramuError(f"Nie ma skutku kwoty dla formy „{forma}”.", kod="sytuacje.forma_nieobslugiwana")
     rodzaj = parametry["rodzaj"]
     if rodzaj not in _RODZAJE_KWOTY:
         raise BladProgramuError(f"Nieznany rodzaj kwoty: „{rodzaj}”.", kod="sytuacje.rodzaj_kwoty")
-    dochod: Decimal | None = None
-    if forma != "ryczalt":
-        dochod = _dochod_roku(stan, odpowiedzi, parametry, rok)
-        if udzial is not None:
-            dochod = dochod * udzial
+    rok = _rok_sprawy(stan, trafienie)
+    udzial: Decimal | None = None
+    if stan.cfg.forma_prawna == "sp_cywilna":
+        wspolnik = _udzial_i_forma_wspolnika(parametry, odpowiedzi)
+        if wspolnik is None:
+            return Wynik(None, None, None, _ZALEZY_OD_WSPOLNIKA, dopisek=_ZALEZY_OD_WSPOLNIKA)
+        forma, udzial = wspolnik
+    else:
+        forma = _forma_podmiotu(stan, rok, parametry)
+    kwota = trafienie.kwota if udzial is None else trafienie.kwota * udzial
+    if forma == "cit":
+        return _skutek_cit(stan, rok, rodzaj, kwota)
+    if forma not in _FORMY_WSPOLNIKA:
+        raise BladProgramuError(f"Nie ma skutku kwoty dla formy „{forma}”.", kod="sytuacje.forma_nieobslugiwana")
+    if forma == "ryczalt":
+        wynik = podatki_skutek.skutek_kwoty(
+            "ryczalt",
+            dochod=None,
+            kwota=kwota,
+            rok=rok,
+            rodzaj=cast(podatki_skutek.Rodzaj, rodzaj),
+            stawka=_stawka(odpowiedzi, parametry),
+        )
+        return _wynik_skutku(wynik, rok, "")
+    dochod, zdanie = _dochod(stan, odpowiedzi, parametry, rok, udzial)
     wynik = podatki_skutek.skutek_kwoty(
         cast(podatki_skutek.Forma, forma),
         dochod=dochod,
-        kwota=trafienie.kwota,
+        kwota=kwota,
         rok=rok,
         rodzaj=cast(podatki_skutek.Rodzaj, rodzaj),
-        stawka=_stawka(odpowiedzi, parametry),
     )
-    dopisek = (
-        f"podatek {formatuj_kwote_z_odstepem(wynik.podatek)} zł, składka zdrowotna "
-        f"{formatuj_kwote_z_odstepem(wynik.skladka_zdrowotna)} zł; dodatnia kwota to mniej do zapłaty"
-    )
-    return Wynik(wynik.razem, None, None, "", dopisek=dopisek)
+    return _wynik_skutku(wynik, rok, zdanie)
 
 
 def wspolne_rozliczenie(
@@ -718,14 +826,22 @@ def wspolne_rozliczenie(
     parametry: Mapping[str, str],
     wczesniej: Mapping[str, Wynik],
 ) -> Wynik:
-    """Oszczędność podatku ze wspólnego rozliczenia z małżonkiem na skali (`podatki.wspolne_rozliczenie`).
+    """Oszczędność podatku ze wspólnego rozliczenia z małżonkiem (`podatki.wspolne_rozliczenie`).
 
-    Dochód własny z `dochod_z` albo z księgi, dochód małżonka z odpowiedzi (`dochod_malzonka_z`)."""
+    Dotyczy wyłącznie skali podatkowej. Na liniowym i ryczałcie oszczędności nie ma, więc program odmawia.
+    Dochód własny z `dochod_z` albo z księgi, dochód małżonka z `dochod_malzonka_z`."""
     rok = _rok_sprawy(stan, trafienie)
-    dochod = _dochod_roku(stan, odpowiedzi, parametry, rok)
+    forma = _forma_podmiotu(stan, rok, parametry)
+    if forma != "skala":
+        raise BladProgramuError(
+            "Wspólne rozliczenie z małżonkiem dotyczy tylko skali podatkowej. Na podatku liniowym i ryczałcie tej oszczędności nie ma.",
+            kod="sytuacje.wspolne_nie_dotyczy",
+        )
+    dochod, zdanie = _dochod(stan, odpowiedzi, parametry, rok, None)
     malzonka = _odpowiedz_kwoty(odpowiedzi, parametry["dochod_malzonka_z"], "dochód małżonka")
-    oszczednosc = podatki_skutek.wspolne_rozliczenie(dochod, malzonka, rok)
-    return Wynik(oszczednosc.quantize(_ZLOTY, rounding=ROUND_HALF_UP), None, None, "")
+    oszczednosc = podatki_skutek.wspolne_rozliczenie(dochod, malzonka, rok).quantize(_ZLOTY, rounding=ROUND_HALF_UP)
+    dopisek = f"Szacunek za rok {rok}: różnica podatku na skali przy wspólnym rozliczeniu"
+    return Wynik(oszczednosc, None, None, "", dopisek=f"{dopisek}; {zdanie}")
 
 
 def porownanie_form(

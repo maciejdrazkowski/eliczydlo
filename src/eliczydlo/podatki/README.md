@@ -118,3 +118,6 @@ Wspólne rozliczenie przy ślubie w trakcie roku jest dozwolone (art. 6 ust. 2 p
 `porownanie_form` zestawia skalę, liniowy i ryczałt jednoosobowej działalności, rosnąco po łącznym obciążeniu. Rachunek roku robią
 `obliczenia`, `cit` i `ryczalt`, a stawki i progi są z rejestru na dzień roku. `danina` liczy daninę solidarnościową od podstawy
 PIT z progiem i stawką na 1 grudnia roku. Brak reguły na rok to odmowa `podatki.brak_reguly`, nie zero.
+Forma idzie z karty (`forma`), a bez niej z konfiguracji i profilu na 1 grudnia: spółka z o.o. liczy CIT z ewidencji roku, spółka cywilna
+bierze formę i udział wspólnika z odpowiedzi. Udział dzieli kwotę spółki i dochód z księgi, ale nie odpowiedź `dochod_z`, która jest
+dochodem wspólnika. Dochód z księgi to dolne oszacowanie za zamknięte miesiące i tak jest opisany w wyniku.

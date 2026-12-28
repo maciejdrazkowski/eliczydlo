@@ -4,7 +4,8 @@ Skutek to rok bez kwoty minus rok z kwotą: dodatnia wartość znaczy mniej do z
 istniejące moduły (`obliczenia` dla skali i liniowego, `cit` dla CIT, `ryczalt` dla ryczałtu), a stawki i progi
 biorą się z rejestru reguł na dzień roku. Brak reguły na rok to odmowa z kodem `podatki.brak_reguly`, a nie zero.
 
-Składka zdrowotna jest co najmniej dwunastokrotnością minimalnej składki z 1 marca roku, na skali i na liniowym.
+Składka zdrowotna na skali i liniowym to co najmniej dwunastokrotność minimalnej składki z 1 marca roku.
+Podstawy opodatkowania zaokrągla się do pełnych złotych przed stawką (art. 63 § 1 Ordynacji podatkowej).
 """
 
 from __future__ import annotations
@@ -77,11 +78,6 @@ def _minimum_skladki(rok: int) -> Decimal:
     return 12 * rr.wartosc(rr.SKLADKA_ZDROWOTNA_MINIMUM, date(rok, 3, 1))
 
 
-def _skladka_roczna(dochod: Decimal, *, stawka: Decimal, rok: int) -> Decimal:
-    obliczona = (max(dochod, _ZERO) * stawka).quantize(_GROSZ, rounding=ROUND_HALF_UP)
-    return max(obliczona, _minimum_skladki(rok))
-
-
 def _skala(dochod: Decimal, rok: int) -> tuple[Decimal, Decimal]:
     """Podatek z daniną i składka roczna na skali. Składka 9 % dochodu, bez odliczenia od podstawy."""
     dzien = date(rok, 1, 1)
@@ -92,8 +88,11 @@ def _skala(dochod: Decimal, rok: int) -> tuple[Decimal, Decimal]:
         prog=rr.wartosc(rr.PIT_SKALA_PROG, dzien),
         kwota_zmniejszajaca_roczna=rr.wartosc(rr.PIT_SKALA_KWOTA_ZMNIEJSZAJACA_ROCZNA, dzien),
     )
-    skladka = _skladka_roczna(
-        dochod, stawka=rr.wartosc(rr.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA, dzien), rok=rok
+    # Funkcja dla składki miesięcznej liczy tu roczną: dochód roku i minimum roczne z 1 marca.
+    skladka = obliczenia.skladka_zdrowotna_miesieczna(
+        dochod,
+        stawka=rr.wartosc(rr.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA, dzien),
+        minimum=_minimum_skladki(rok),
     )
     return pit + danina(max(dochod, _ZERO), rok), skladka
 
@@ -101,8 +100,10 @@ def _skala(dochod: Decimal, rok: int) -> tuple[Decimal, Decimal]:
 def _liniowy(dochod: Decimal, rok: int) -> tuple[Decimal, Decimal]:
     """Podatek z daniną i składka roczna na liniowym. Składka 4,9 % odliczana od podstawy do limitu rocznego."""
     dzien = date(rok, 1, 1)
-    skladka = _skladka_roczna(
-        dochod, stawka=rr.wartosc(rr.SKLADKA_ZDROWOTNA_STAWKA, dzien), rok=rok
+    skladka = obliczenia.skladka_zdrowotna_miesieczna(
+        dochod,
+        stawka=rr.wartosc(rr.SKLADKA_ZDROWOTNA_STAWKA, dzien),
+        minimum=_minimum_skladki(rok),
     )
     limit = rr.wartosc(rr.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY, dzien)
     pit = obliczenia.zaliczka_narastajaco_calkowita(
@@ -123,7 +124,8 @@ def _podatek_i_skladka(forma: Forma, dochod: Decimal, *, stawka: Decimal | None,
     if forma == "cit":
         if stawka is None:
             raise PodatkiError("Podaj stawkę CIT.", kod=KOD_BRAK_STAWKI)
-        return podatki_cit.podatek(max(dochod, _ZERO), stawka=stawka), _ZERO
+        # CIT liczy podatek od podstawy zaokrąglonej do złotych (art. 63 § 1 Ordynacji), a nie od dochodu z groszami.
+        return podatki_cit.podatek(podatki_cit.podstawa_opodatkowania(dochod), stawka=stawka), _ZERO
     raise PodatkiError(f"Nie ma skutku kwoty dla formy {forma}.", kod="sytuacje.forma_nieobslugiwana")
 
 
@@ -138,9 +140,10 @@ def skutek_kwoty(
 ) -> SkutekKwoty:
     """Skutek kwoty w podatku i składce za `rok`: rok bez kwoty minus rok z kwotą.
 
-    `rodzaj` `koszt` odejmuje kwotę od dochodu, `przychod` dodaje ją. Ryczałt nie zna dochodu, więc
-    `dochod` może być `None`: koszt nie zmienia podatku, przychód daje `stawka` razy kwota, bez składki.
-    Dla skali, liniowego i CIT `dochod` jest wymagany. Brak stawki ryczałtu albo CIT to odmowa, nie zero."""
+    `rodzaj` `koszt` odejmuje kwotę od dochodu, `przychod` dodaje ją. Dla CIT `dochod` to podstawa z ewidencji
+    przed kwotą, a strata z lat ubiegłych zostaje jak była. Ryczałt nie zna dochodu, więc `dochod` może być `None`:
+    koszt nie zmienia podatku, przychód daje `stawka` razy kwota, bez składki. Dla skali, liniowego i CIT `dochod`
+    jest wymagany. Brak stawki ryczałtu albo CIT to odmowa, nie zero."""
     if rodzaj == "koszt":
         zmiana = -kwota
     elif rodzaj == "przychod":
@@ -153,7 +156,8 @@ def skutek_kwoty(
             raise PodatkiError("Podaj stawkę ryczałtu.", kod=KOD_BRAK_STAWKI)
         if rodzaj == "koszt":
             return SkutekKwoty(_ZERO, _ZERO, _ZERO)
-        podatek = (kwota * stawka).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+        podstawa = kwota.quantize(_ZLOTY, rounding=ROUND_HALF_UP)
+        podatek = (podstawa * stawka).quantize(_ZLOTY, rounding=ROUND_HALF_UP)
         return SkutekKwoty(podatek, _ZERO, podatek)
 
     if dochod is None:
@@ -260,7 +264,8 @@ def porownanie_form(
             skladka_miesieczna = podatki_ryczalt.skladka_zdrowotna_ryczalt_miesieczna(rok, podstawa_skladki)
             skladka = 12 * skladka_miesieczna
             udzial = rr.wartosc(rr.RYCZALT_ZDROWOTNA_ODLICZENIE_UDZIAL, date(rok, 1, 1))
-            podstawa = podstawa_skladki - skladka * udzial
+            # Podstawa do stawki zaokrąglona do złotych przed mnożeniem, tak jak przy pozostałych podstawach.
+            podstawa = (podstawa_skladki - skladka * udzial).quantize(_ZLOTY, rounding=ROUND_HALF_UP)
             podatek = max((stawka_ryczaltu * podstawa).quantize(_ZLOTY, rounding=ROUND_HALF_UP), _ZERO)
         except PodatkiError as blad:
             if blad.kod != KOD_BRAK_REGULY:
