@@ -3829,9 +3829,10 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
         zaplata = abs(Decimal(wiersz["kwota"]))
         brutto = Decimal(wiersz["brutto"])
         faktura_id = wiersz["faktura_id"]
-        powod_braku_kwoty = _powod_braku_kwoty_waluty(
-            waluta_wyciagu(conn, wiersz["rachunek_wlasny"]), wiersz["waluta"]
-        )
+        # Kwota z wyciągu jest w walucie rachunku, więc zdanie nazywa tę walutę; nieznana waluta to sama liczba.
+        waluta = waluta_wyciagu(conn, wiersz["rachunek_wlasny"])
+        kwota_zaplaty = formatuj_kwote(zaplata) if waluta is None else _kwota_z_waluty(zaplata, waluta)
+        powod_braku_kwoty = _powod_braku_kwoty_waluty(waluta, wiersz["waluta"])
         # Koszt wyłącza się z wpłat razem co najwyżej do brutto faktury: płatność ponad brutto nie dokłada
         # części kosztu. Przy różnych walutach płatności i brutto nie ma wspólnej miary, więc limitu nie liczy się
         # (kwoty i tak nie są podawane, patrz `powod_braku_kwoty`).
@@ -3854,7 +3855,7 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
                     waga="Wysoki",
                     tytul=f"Zapłata poza MPP za fakturę {numer}: ryzyko sankcji do {formatuj_kwote(sankcja)} zł",
                     zdanie=(
-                        f"Zapłata {formatuj_kwote(zaplata)} zł z dnia {platnosc.isoformat()} za fakturę {numer} "
+                        f"Zapłata {kwota_zaplaty} z dnia {platnosc.isoformat()} za fakturę {numer} "
                         "poszła zwykłym przelewem, a faktura podlega MPP (art. 108a ust. 1a ustawy o VAT). "
                         "Dodatkowe zobowiązanie to 30 % podatku od pozycji z załącznika nr 15, co najwyżej "
                         f"{formatuj_kwote(sankcja)} zł (art. 108a ust. 7). Wyłączenia z ust. 8 program nie widzi: "
