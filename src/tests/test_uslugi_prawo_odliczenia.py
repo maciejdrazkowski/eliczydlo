@@ -7,6 +7,7 @@ Obrót i proporcję podstawiamy monkeypatchem `_obroty_roku` i `proporcja_roku`,
 Udział pojazdu (połowa) przychodzi z rejestru stawek.
 """
 
+from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -18,6 +19,19 @@ from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import korekty_vat, prawo_odliczenia
 from tests.conftest import oznacz_podmiot
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
+
+
+def test_zaplata_z_przyszlosci_nie_radzi_zostawic_pola_puste_bo_data_jest_wymagana(monkeypatch):
+    # `vat-kasowy zaplata --data` wymaga daty, więc komunikat nie może radzić zostawienia pola pustego. Ta sama bramka
+    # obsługuje pole opcjonalne (towary UE), gdzie "nie wpisuj" znaczy to samo co pusty wpis.
+    monkeypatch.setattr(prawo_odliczenia, "dzisiaj", lambda: date(2026, 9, 1))
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        prawo_odliczenia.data_zaplaty_nie_z_przyszlosci(date(2026, 9, 2))
+
+    assert blad.value.kod == "rejestr_vat.data_zaplaty_przyszla"
+    assert "zostaw pole puste" not in str(blad.value)
+    assert "nie wpisuj jej" in str(blad.value)
 
 
 @pytest.fixture
