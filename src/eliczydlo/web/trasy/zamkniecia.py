@@ -549,6 +549,8 @@ def zamknij_okres(
     token_operacji: str = Form(""),
     okres_id: str = Form(""),
     potwierdzenie: str = Form(""),
+    zatwierdzono: str = Form(""),
+    bez_zatwierdzenia: str = Form(""),
 ) -> Response:
     with otworz(request, EKRAN) as kon:
         _tylko_ksiegi_handlowe(kon)
@@ -556,6 +558,22 @@ def zamknij_okres(
             raise HTTPException(status_code=400, detail="Wybierz okres z listy.")
         id_okresu = int(okres_id)
         sprawdz_potwierdzenie(potwierdzenie, f"ZAMKNIJ OKRES {id_okresu}")
+        # Dokładnie jedno z dwóch: data zatwierdzenia albo zgoda na zamknięcie bez niej. Odmowa idzie przed zapisem.
+        bez_daty = bez_zatwierdzenia.strip() != ""
+        data_zatwierdzenia: date | None = None
+        if not bez_daty:
+            try:
+                data_zatwierdzenia = date.fromisoformat(zatwierdzono.strip())
+            except ValueError:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Podaj dzień zatwierdzenia sprawozdania w formacie RRRR-MM-DD.",
+                ) from None
+        elif zatwierdzono.strip():
+            raise HTTPException(
+                status_code=400,
+                detail="Podaj albo dzień zatwierdzenia, albo zgodę na zamknięcie bez niego, nie obie.",
+            )
 
         def wykonaj() -> dict[str, Any]:
             wynik_zamkniecia = polecenia.zamknij_okres(
@@ -563,12 +581,20 @@ def zamknij_okres(
                 kon.conn,
                 kontekst=kon.kontekst(f"strona: zamknięcie okresu {id_okresu}"),
                 okres_id=id_okresu,
+                data_zatwierdzenia=data_zatwierdzenia,
+                bez_zatwierdzenia=bez_daty,
             )
             return {
                 "tekst": (
                     f"Okres „{wynik_zamkniecia.okres.nazwa}” zamknięty. Wynik finansowy: "
                     f"{formatuj_kwote(wynik_zamkniecia.wynik_finansowy)}, przeksięgowany na konto 860. "
-                    f"Pieczęć: {wynik_zamkniecia.suma_kontrolna}."
+                    f"Pieczęć: {wynik_zamkniecia.suma_kontrolna}. "
+                    + (
+                        f"Data {data_zatwierdzenia.isoformat()} jest w dzienniku zdarzeń jako uchwała zatwierdzająca "
+                        "sprawozdanie; od niej liczy się 15 dni na złożenie sprawozdania w KRS."
+                        if data_zatwierdzenia is not None
+                        else "Zamknięto bez daty zatwierdzenia: program nie zapisał uchwały i nie liczy od niej terminu KRS."
+                    )
                 )
             }
 

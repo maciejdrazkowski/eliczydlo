@@ -304,6 +304,8 @@ def test_proba_niedoszla_zamyka_szkic_i_nie_zmienia_wiersza_proby(cfg, conn, wys
     assert wynik.rozstrzygniecie.wynik == "odrzucona"
     assert conn.execute("SELECT status FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0] == "odrzucona"
     assert _wiersz_proby(conn, faktura_id) == proba_przed, "zamknięta próba zostaje z historią: wynik i czas bez zmian"
+    numer = conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
+    assert f"--zastepuje {numer}" in wynik.zamiast, "po próbie zastępczą wystawia się za numer szkicu"
     assert zapytania["liczba"] == 1
     assert len(wysylki) == 1, "zamknięcie szkicu nie wysyła faktury"
 

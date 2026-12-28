@@ -33,7 +33,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.ksef import wyslij as ksef_wyslij
-from tests.conftest import wstaw_rachunek_wlasny_domyslny
+from tests.conftest import exec_bez_petli, wstaw_rachunek_wlasny_domyslny
 
 _FIRMA_NIP = "1122003017"
 _NABYWCA_NIP = "1111111111"
@@ -390,11 +390,12 @@ def test_okno_przekazuje_wybrana_forme_zaplaty_do_ponowienia(qtbot, watek_ponow,
         forma_zaplaty_wymagana=True,
     )
 
-    def _wybierz_kase(self):
-        self._forma_zaplaty.setCurrentText("kasa")
-        return QDialog.DialogCode.Accepted
-
-    monkeypatch.setattr(dialogi_ksef.PotwierdzeniePonowieniaDialog, "exec", _wybierz_kase)
+    # Prawdziwy `exec`: forma wybrana przed kliknięciem, a ekran czyta ją dopiero po `exec`.
+    monkeypatch.setattr(
+        dialogi_ksef.PotwierdzeniePonowieniaDialog,
+        "exec",
+        exec_bez_petli(lambda okno: okno._forma_zaplaty.setCurrentText("kasa")),
+    )
     ekran._pokaz_potwierdzenie_ponowienia(z_forma)
 
     (a, k), = [(a, k) for a, k in wyslane if a[1] == ekran_modul._POL_PONOW]
@@ -477,3 +478,38 @@ def test_zatwierdzone_zamkniecie_szkicu_zleca_uzasadnienie_i_potwierdzenie(qtbot
     assert k["uzasadnienie"] == "sprawdzono w aplikacji KSeF"
     assert k["potwierdzono"] is True
     assert len(zapisane) == 1, "zamknięcie szkicu nie wysyła faktury (zleca tylko zapytanie i zapis)"
+
+
+def test_zamknij_szkic_bez_proby_dialog_i_fraza_bez_srodowiska(qtbot):
+    """Szkic bez próby: fraza to `ZAMKNIJ SZKIC NUMER`, a dialog nie wspomina środowiska próby i zatwierdza się
+    dopiero z uzasadnieniem i tą frazą."""
+    fraza = polecenia.fraza_zamkniecia_szkicu(None, "FV/2026/1")
+    assert fraza == "ZAMKNIJ SZKIC FV/2026/1"
+    dialog = dialogi_ksef.ZamknijSzkicDialog("FV/2026/1", None, fraza)
+    qtbot.addWidget(dialog)
+
+    etykiety = [etykieta.text() for etykieta in dialog.findChildren(QLabel)]
+    assert any("nie była wysyłana do KSeF" in tekst for tekst in etykiety)
+    assert not any("Środowisko" in tekst for tekst in etykiety), etykiety
+
+    przycisk = dialog._przyciski.button(QDialogButtonBox.StandardButton.Ok)
+    dialog._pole_uzasadnienie.setText("nabywca się pomylił")
+    assert not przycisk.isEnabled(), "bez frazy nic nie zatwierdza"
+    dialog._pole_fraza.setText(fraza)
+    assert przycisk.isEnabled()
+
+
+def test_okno_po_zamknieciu_szkicu_pokazuje_zastepstwo_z_uslugi(monkeypatch):
+    """Okno po zamknięciu pokazuje zdanie o zastępstwie z usługi, tak jak CLI i strona."""
+    pokazane: list[str] = []
+    monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda _rodzic, _tytul, tekst: pokazane.append(tekst))
+    wynik = SimpleNamespace(
+        rozstrzygniecie=SimpleNamespace(numer="FV/2026/1", powod="Szkic FV/2026/1 zamknięto bez wysyłki"),
+        zamiast="Szkic nie był wysłany do KSeF: wystaw nową fakturę poleceniem `faktury wystaw ...`, nic nie zastępuje.",
+    )
+
+    EkranFakturySprzedazy._pokaz_wynik_zamkniecia_szkicu(SimpleNamespace(), wynik)
+
+    assert len(pokazane) == 1
+    assert "wystaw nową fakturę" in pokazane[0]
+    assert "zamknięty jako odrzucony" in pokazane[0]

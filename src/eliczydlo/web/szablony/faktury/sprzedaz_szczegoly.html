@@ -58,15 +58,23 @@
 {% if f.zamkniecie %}
 <section>
   <h3>Zamknij szkic</h3>
+  {% if f.srodowisko_proby %}
   <p class="przytlumiony">Próby wysyłki tej faktury nie da się ponowić, więc zamknięcie odrzuci szkic z powodem. Program najpierw zapyta KSeF o każdą próbę tego szkicu: gdy KSeF zna fakturę, gdy nie odpowiada albo gdy od próby nie minęło 30 minut, zamknięcie się nie uda i nic się nie zapisze. Po zamknięciu faktura nie jest w obrocie; zastępuje ją nowe wystawienie tej serii z zastępczą.</p>
   {% if f.srodowisko_proby == "prod" %}
   <p class="przytlumiony"><strong>Środowisko produkcyjne: zamknięcie dotyczy produkcyjnego KSeF.</strong></p>
+  {% endif %}
+  {% else %}
+  <p class="przytlumiony">Faktura {{ f.numer }} nie była wysyłana do KSeF. Zostanie odrzucona z powodem i nie wejdzie do obrotu, a jej numer nie wróci do puli.</p>
   {% endif %}
   <p class="przytlumiony">Potwierdź, wpisując dokładnie: <strong>{{ fraza_zamkniecia }}</strong>.</p>
   <form method="post" action="/faktury-sprzedaz/{{ f.id }}/zamknij-szkic?okres={{ okres_naglowka }}" hx-post="/faktury-sprzedaz/{{ f.id }}/zamknij-szkic?okres={{ okres_naglowka }}" hx-target="#wynik-zamknij">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zamknij }}">
+    {% if f.srodowisko_proby %}
     <label for="uzasadnienie-zamknij">Uzasadnienie: co sprawdzono w aplikacji KSeF i dlaczego szkicu nie da się ponowić</label>
+    {% else %}
+    <label for="uzasadnienie-zamknij">Uzasadnienie: dlaczego szkic nie będzie dokończony</label>
+    {% endif %}
     <input type="text" id="uzasadnienie-zamknij" name="uzasadnienie" autocomplete="off" required>
     <label for="potwierdzenie-zamknij">Potwierdzenie</label>
     <input type="text" id="potwierdzenie-zamknij" name="potwierdzenie" autocomplete="off" required>

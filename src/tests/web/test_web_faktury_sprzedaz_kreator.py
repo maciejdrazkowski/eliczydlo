@@ -28,6 +28,7 @@ from decimal import Decimal
 
 import pytest
 
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury.model import podsumuj_pozycje
 from eliczydlo.klienci import formularze_faktury, polecenia
 from eliczydlo.oss.model import OssPozycja
@@ -480,18 +481,18 @@ def test_podsumowanie_odrzuca_zepsute_zadanie(klient, csrf_sesji):
     assert klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=zly_znacznik).status_code == 400
 
 
-def _z_9a(ustawienia) -> None:
-    """Nabywca na liście pracodawców (`[podatki].nip_pracodawcow`). Strona czyta
-    config głównego podmiotu z pamięci (`zaleznosci.cfg_podmiotu`), więc
-    zmieniamy go tam, nie w pliku."""
-    ustawienia.cfg.dane_surowe.setdefault("podatki", {})["nip_pracodawcow"] = [NIP]
+def _z_9a(monkeypatch) -> None:
+    """Nabywca na liście pracodawców (`[podatki].nip_pracodawcow`). Strona czyta `config.toml` z dysku przy
+    każdym żądaniu (`zaleznosci.cfg_podmiotu`), więc zapis w pamięci by zginął. Podmieniamy właściwość klasy,
+    jak w pozostałych testach z pracodawcą."""
+    monkeypatch.setattr(Konfiguracja, "nip_pracodawcow", property(lambda _self: [NIP]))
 
 
 @JDG
 def test_art_9a_pokazuje_ostrzezenie_a_wysylka_bez_zaznaczenia_to_400(
-    klient, csrf_sesji, ustawienia, forma_prawna
+    klient, csrf_sesji, ustawienia, forma_prawna, monkeypatch
 ):
-    _z_9a(ustawienia)
+    _z_9a(monkeypatch)
     podsumowanie = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=_formularz(csrf_sesji))
     assert podsumowanie.status_code == 200 and "ostrzezenie-9a" in podsumowanie.text
     assert 'name="potwierdzam_9a"' in podsumowanie.text
