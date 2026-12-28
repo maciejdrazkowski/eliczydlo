@@ -514,10 +514,8 @@ def test_wnt_jest_na_liscie_z_kwotami_a_wycofane_nie(
         cfg, conn, rok=2026, miesiac=12, kontekst=kontekst_testowy()
     )
 
-    assert wynik.braki == (
-        "rejestr VAT za 2026-12, WNT: w CSV rejestru ich nie ma, JPK zbiera je osobno "
-        "(wierszy: 1, netto 43000,00 zł, VAT 9890,00 zł).",
-    )
+    # Po punkcie 4 CSV zakupu ma WNT z prawem do odliczenia, więc brak nie dotyczy tego wpisu: teka nie wymienia go.
+    assert wynik.braki == ()
 
 
 def test_czesc_zaplaty_za_fakture_z_innego_okresu_jest_na_liscie(
