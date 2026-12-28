@@ -67,7 +67,7 @@ from eliczydlo.ksef.certyfikaty import WynikWniosku
 from tests.conftest import NIP_TESTOWY
 
 
-def _stan(rok: int = 2026, srodowisko: str = "test", *, entity_id: str) -> StanAplikacji:
+def _stan(srodowisko: str = "test", *, entity_id: str) -> StanAplikacji:
     return StanAplikacji(srodowisko_domyslne=srodowisko, entity_id=entity_id)
 
 
@@ -146,7 +146,8 @@ def test_rok_z_modulem_stawek_pokazuje_dostepnosc(qtbot, watek_gotowy):
     eliczydlo/podatki/stawki_*.py` przed napisaniem tego testu), ma
     pokazać zdanie potwierdzające, nie ostrzeżenie."""
     cfg, watek = watek_gotowy
-    ekran = EkranUstawienia(cfg, watek, _stan(rok=2026, entity_id="STAWKI-DOSTEPNE"))
+    ekran = EkranUstawienia(cfg, watek, _stan(entity_id="STAWKI-DOSTEPNE"))
+    ekran.ustaw_okres("2026-03")
     qtbot.addWidget(ekran)
 
     assert ekran._status_stawek.text() == "dostępne dla 2026"
@@ -158,7 +159,8 @@ def test_rok_bez_modulu_stawek_pokazuje_zdanie_z_nazwanym_rokiem(qtbot, watek_go
     — nigdy wyjątek na ekranie, nigdy cichą wartość zastępczą. 2099
     wybrany, bo żaden moduł stawek dziś tak daleko nie sięga."""
     cfg, watek = watek_gotowy
-    ekran = EkranUstawienia(cfg, watek, _stan(rok=2099, entity_id="STAWKI-BRAK"))
+    ekran = EkranUstawienia(cfg, watek, _stan(entity_id="STAWKI-BRAK"))
+    ekran.ustaw_okres("2099-01")
     qtbot.addWidget(ekran)
 
     tekst = ekran._status_stawek.text()
