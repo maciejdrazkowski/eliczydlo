@@ -667,8 +667,10 @@ def _zakupy_miesiaca(conn: sqlite3.Connection, okres: str) -> tuple[ksef_widok.W
     )
 
 
-def _niezaksiegowane(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[ksef_widok.WierszFakturyZakupu, ...]:
-    """Faktury bez wpisu raz na blok `jeden_odczyt`. Tor ksiąg pyta o dekret, KPiR o wpis w KPiR."""
+def _niezaksiegowane(
+    cfg: Konfiguracja, conn: sqlite3.Connection
+) -> tuple[uslugi_faktury.FakturaNiezaksiegowana, ...]:
+    """Faktury sprzedaży bez wpisu raz na blok `jeden_odczyt`. Tor ksiąg pyta o dekret, KPiR o wpis w KPiR."""
     return odczyt.raz(
         ("_niezaksiegowane", id(conn), id(cfg)),
         lambda: tuple(
