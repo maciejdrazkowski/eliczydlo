@@ -22,10 +22,8 @@ roku miesiąca docelowego (art. 44 ust. 3f ustawy o PIT)."""
 from __future__ import annotations
 
 import calendar
-import contextlib
 import hashlib
 import json
-import os
 import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -39,6 +37,7 @@ from eliczydlo.core import nip as nip_core
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_kwote
+from eliczydlo.core.plik_wyniku import PlikWynikuError, porzuc_oczekujace, zapisz_wpis_z_plikiem
 from eliczydlo.core.pliki import oznacz_plik_nieaktualny
 from eliczydlo.uslugi.okres_dzialalnosci import (
     koniec_jdg,
@@ -2382,15 +2381,14 @@ def _uzgodnione_w_banku(conn: sqlite3.Connection, okres: str) -> str:
 OSTRZEZENIE_PROFIL_NIE_STERUJE_SILNIKIEM = (
     "Program czyta formę opodatkowania zapisaną w tym profilu — dla "
     "liniowego i dla skali — i tą formą liczy zaliczkę PIT oraz miesięczną "
-    "składkę zdrowotną. Trzy rzeczy zostają NIEPOKRYTE: (1) ryczałt — "
-    "program odmawia policzenia, bo stawka zależy od rodzaju działalności, "
-    "którego ten profil nie przechowuje; (2) wydruk miesięcznej zaliczki "
-    "istnieje wyłącznie dla liniowego — dla skali tę jedną kwotę trzeba na "
+    "składkę zdrowotną. Dwie rzeczy zostają NIEPOKRYTE: (1) wydruk miesięcznej "
+    "zaliczki istnieje wyłącznie dla liniowego — dla skali tę jedną kwotę trzeba na "
     "razie policzyć ręcznie z ekranu (roczne rozliczenie PIT dla skali ma "
     "już osobny, własny wydruk — to inny dokument niż ten, o którym mowa "
-    "tutaj); (3) roczne rozliczenie składki zdrowotnej liczy się dla roku w "
-    "jednej formie, liniowym albo skali; rok z mieszanką form i ryczałt program "
-    "odmawia policzenia, zamiast zrobić to niewłaściwym wzorem. Zapisanie profilu "
+    "tutaj); (2) roczne rozliczenie składki zdrowotnej liczy się dla roku w "
+    "jednej formie, liniowym albo skali; rok z mieszanką form program "
+    "odmawia policzenia, zamiast zrobić to niewłaściwym wzorem. Ryczałt czyta "
+    "formę i wpłaty z tego profilu, a liczy go ekran Ryczałt. Zapisanie profilu "
     "nie jest też potwierdzeniem, że wybrana forma jest w ogóle skutecznie "
     "wybrana w urzędzie — to decyzja właściciela, nie ta kartoteka."
 )
@@ -3622,7 +3620,11 @@ def popraw_okres_wspolnika(
         raise _odmowa_bez_korekty_wspolnika(do_korekty)
     with operacja(conn, kontekst), transakcja(conn):
         id_okresu = podatki_wspolnik.popraw_okres(
-            conn, okres_id=okres_id, obowiazuje_od=obowiazuje_od, obowiazuje_do=obowiazuje_do
+            conn,
+            okres_id=okres_id,
+            obowiazuje_od=obowiazuje_od,
+            obowiazuje_do=obowiazuje_do,
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
         )
         dziennik.zapisz(
             conn,
@@ -3658,7 +3660,7 @@ def usun_okres_wspolnika(
     if do_korekty and not potwierdzam_korekte_dra:
         raise _odmowa_bez_korekty_wspolnika(do_korekty)
     with operacja(conn, kontekst), transakcja(conn):
-        id_okresu = podatki_wspolnik.usun_okres(conn, okres_id=okres_id)
+        id_okresu = podatki_wspolnik.usun_okres(conn, okres_id=okres_id, potwierdzam_korekte_dra=potwierdzam_korekte_dra)
         dziennik.zapisz(
             conn,
             operacja="okres_wspolnika_usuniety",
@@ -5393,8 +5395,9 @@ def zeznanie_pit36l_xml(
     Plik: `cfg.sciezka("biezace") / rok / "deklaracje" / "{rok}-pit36l.xml"`
     — ten sam katalog co wydruk `podatki pit36l`; kolejne wywołanie
     nadpisuje plik tymi samymi bajtami, jeśli dane się nie zmieniły.
-    Zapis idzie przez plik tymczasowy i `os.replace`, więc przerwany zapis
-    nie zostawia uciętego pliku. Po KAŻDEJ odmowie, błędzie i przerwaniu
+    Plik powstaje dopiero po commicie wpisu dziennika (`zapisz_wpis_z_plikiem`), więc
+    przerwany blok transakcji go nie zostawia; gdy zapis na dysk się nie uda, wyjątkiem jest
+    `PlikWynikuError` i plik czeka na `eliczydlo plik ponow`. Po KAŻDEJ odmowie, błędzie i przerwaniu
     (też `KeyboardInterrupt`) poprzedni plik z tego roku dostaje nazwę `{rok}-pit36l.xml.nieaktualny` (nadpisuje poprzedni
     o tej nazwie), żeby stare kwoty nie leżały pod nazwą aktualnego
     wyjątek niesie o tym notatkę (`__notes__`).
@@ -5436,6 +5439,11 @@ def zeznanie_pit36l_xml(
             cfg, conn, rok, dzis, sciezka_pliku, cel_zlozenia, uzasadnienie
         )
     except BaseException as e:
+        # Złożony pierwotny plik zostaje na dysku z bajtami, które poszły do urzędu (jak PIT-28 w `ryczalt`).
+        if cel_zlozenia == 1 and zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_PIT36L, str(rok)):
+            raise
+        if not isinstance(e, PlikWynikuError):
+            porzuc_oczekujace(conn, sciezka_pliku)
         try:
             nieaktualny = oznacz_plik_nieaktualny(sciezka_pliku)
         except OSError as blad_nazwy:
@@ -5542,9 +5550,8 @@ def _zeznanie_pit36l_xml_zapisz(
     )
 
     sciezka_pliku.parent.mkdir(parents=True, exist_ok=True)
-    tymczasowy = sciezka_pliku.with_name(sciezka_pliku.name + ".tmp")
-    # Uzasadnienie i plik idą w jednej transakcji: wiersz bez pliku albo plik bez
-    # wiersza byłby dowodem czegoś, czego nie ma.
+    # Uzasadnienie, wpis dziennika i zeznanie idą w jednej transakcji. Plik zapisuje się po commicie
+    # (`zapisz_wpis_z_plikiem`): wiersz bez pliku albo plik bez wiersza byłby dowodem czegoś, czego nie ma.
     with transakcja(conn):
         if cel_zlozenia == 2 and tekst_uzasadnienia is not None:
             korekta.zapisz(
@@ -5554,13 +5561,14 @@ def _zeznanie_pit36l_xml_zapisz(
                 nadplata=nadplata,
                 uzasadnienie=tekst_uzasadnienia,
             )
-        try:
-            tymczasowy.write_bytes(xml)
-            os.replace(tymczasowy, sciezka_pliku)
-        except BaseException:
-            with contextlib.suppress(OSError):
-                tymczasowy.unlink(missing_ok=True)
-            raise
+        zapisz_wpis_z_plikiem(
+            conn,
+            operacja="zeznanie_pit36l_zapisane",
+            encja="zeznanie",
+            sciezka=sciezka_pliku,
+            bajty=xml,
+            dane_po={"rok": rok, "cel_zlozenia": cel_zlozenia},
+        )
         zeznanie_plik.zapisz(
             conn,
             rodzaj="PIT-36L",
@@ -5661,6 +5669,11 @@ def zeznanie_pit36_xml(
             cfg, conn, rok, dzis, sciezka_pliku, cel_zlozenia, uzasadnienie
         )
     except BaseException as e:
+        # Złożony pierwotny plik zostaje na dysku z bajtami, które poszły do urzędu (jak PIT-28 w `ryczalt`).
+        if cel_zlozenia == 1 and zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_PIT36, str(rok)):
+            raise
+        if not isinstance(e, PlikWynikuError):
+            porzuc_oczekujace(conn, sciezka_pliku)
         try:
             nieaktualny = oznacz_plik_nieaktualny(sciezka_pliku)
         except OSError as blad_nazwy:
@@ -5767,8 +5780,8 @@ def _zeznanie_pit36_xml_zapisz(
     )
 
     sciezka_pliku.parent.mkdir(parents=True, exist_ok=True)
-    tymczasowy = sciezka_pliku.with_name(sciezka_pliku.name + ".tmp")
-    # Uzasadnienie, plik i skrót zobowiązania idą w jednej transakcji, jak w PIT-36L.
+    # Uzasadnienie, wpis dziennika i skrót zobowiązania idą w jednej transakcji, jak w PIT-36L.
+    # Plik zapisuje się po commicie wpisu (`zapisz_wpis_z_plikiem`).
     with transakcja(conn):
         if cel_zlozenia == 2 and tekst_uzasadnienia is not None:
             korekta.zapisz(
@@ -5778,8 +5791,14 @@ def _zeznanie_pit36_xml_zapisz(
                 nadplata=nadplata,
                 uzasadnienie=tekst_uzasadnienia,
             )
-        tymczasowy.write_bytes(xml)
-        os.replace(tymczasowy, sciezka_pliku)
+        zapisz_wpis_z_plikiem(
+            conn,
+            operacja="zeznanie_pit36_zapisane",
+            encja="zeznanie",
+            sciezka=sciezka_pliku,
+            bajty=xml,
+            dane_po={"rok": rok, "cel_zlozenia": cel_zlozenia},
+        )
         zeznanie_plik.zapisz(
             conn,
             rodzaj="PIT-36",

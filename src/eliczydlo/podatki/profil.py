@@ -2214,7 +2214,7 @@ def _zdarzenie_vat_w_zawieszeniu(
     nie mają wiersza okresu, więc pyta się o nie dynamicznie (`korekty_vat.czy_korekty_zle_dlugi_w_okresie`). Pkt 1 (zwrot) jest uchylony."""
     pierwszy, ostatni = _miesiace_okresu_jpk(conn, okres, od_dzialalnosci)
     zapytania = (
-        "SELECT 1 FROM rejestr_vat_import_uslug WHERE okres BETWEEN ? AND ?",
+        "SELECT 1 FROM rejestr_vat_import_uslug WHERE okres BETWEEN ? AND ? AND anulowany_powod IS NULL",
         "SELECT 1 FROM rejestr_vat_dostawa_art17 WHERE okres BETWEEN ? AND ? AND anulowany_powod IS NULL",
         "SELECT 1 FROM rejestr_vat_nabycie_towarow WHERE okres BETWEEN ? AND ? AND wycofane_dnia IS NULL",
         "SELECT 1 FROM rejestr_vat_przemieszczenie WHERE rodzaj IN ('wdt', 'wnt') AND anulowany_powod IS NULL AND okres BETWEEN ? AND ?",

@@ -274,6 +274,11 @@ _OBOWIAZKI_SKLADKOWE = frozenset(
     {"ZUS DRA", OBOWIAZEK_SKLADKA_ZDROWOTNA, uslugi_rozliczenie.NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA}
 )
 
+
+def czy_skladkowy(obowiazek: str) -> bool:
+    """Czy obowiązek to składka ZUS albo zdrowotna: od niej odsetki mają próg z 1 % minimalnego wynagrodzenia."""
+    return obowiazek in _OBOWIAZKI_SKLADKOWE
+
 #: Pierwszy rok zeznania, za który moduł sprawdza złożenie PIT-36L.
 #: Wcześniej program nie przygotowywał zeznania.
 _PIERWSZY_ROK_ZEZNANIA_PIT36L = 2026
