@@ -275,6 +275,15 @@ def _naleznosc_faktury(
     ):
         pokryte += Decimal(przydzial[0]).scaleb(-2)
         przydzialy += 1
+    # Ręczne zapłaty (ewidencja VAT kasowego) pokrywają fakturę jak wpłaty, ze znakiem brutto faktury.
+    kierunek = Decimal("1") if brutto > 0 else Decimal("-1")
+    reczne = 0
+    for reczna in conn.execute(
+        "SELECT kwota_brutto FROM vat_kasowy_zaplata WHERE faktura_sprzedazy_id = ? AND data_zaplaty <= ?",
+        (faktura["id"], granica),
+    ):
+        pokryte += kierunek * _dec(reczna[0])
+        reczne += 1
     for w in wplaty:
         waluta_rachunku = waluta_wyciagu(conn, w["rachunek_wlasny"]) or waluta
         if waluta_rachunku == waluta:
@@ -303,7 +312,7 @@ def _naleznosc_faktury(
     reszta = naleznosc - pokryte
     if reszta == 0:
         return None, True, None, None
-    if (wplaty or przydzialy) and (reszta > 0) != (brutto > 0):
+    if (wplaty or przydzialy or reczne) and (reszta > 0) != (brutto > 0):
         # Nadpłata: korekty wchodzą w nią, więc nie są osobnymi pozycjami, a na liście stoi kwota do zwrotu.
         if brutto > 0 and reszta < 0:
             return None, True, -reszta, None

@@ -1523,11 +1523,6 @@ def _sprawdz_fakture_dopasowania(
             )
 
 
-def _suma_kwot(conn: sqlite3.Connection, sql: str, faktura_id: int) -> Decimal:
-    """Suma kolumny kwot (Decimal jako TEXT) z zapytania po jednej fakturze. Pusta suma to zero."""
-    return sum((_dec(wiersz[0]) for wiersz in conn.execute(sql, (faktura_id,)).fetchall()), Decimal("0"))
-
-
 def _reszta_przed_platnoscia(conn: sqlite3.Connection, typ: str, faktura_id: int, data_waluty: date) -> Decimal | None:
     """Ile zostaje do zapłaty za fakturę w złotych przed nową płatnością, w wielkości ze znakiem kierunku faktury.
     Dodatnie: tyle jeszcze nie zapłacono. Zero: nic nie zostało (gotówką, korektą, w księgach albo przydziałem).
@@ -1542,11 +1537,10 @@ def _reszta_przed_platnoscia(conn: sqlite3.Connection, typ: str, faktura_id: int
         saldo, _uwaga = rozrachunki.saldo_faktury_sprzedazy(conn, wiersz, korekty_do=data_waluty)
         if saldo is None:
             return None
-        reczne = _suma_kwot(conn, "SELECT kwota_brutto FROM vat_kasowy_zaplata WHERE faktura_sprzedazy_id = ?", faktura_id)
-        # Korekta zmniejszająca ma należność ujemną, więc jej zostało liczy się w kierunku zwrotu. Ręczna zapłata
-        # to zawsze wielkość dodatnia, więc odejmuje się ją od zostało w tym samym kierunku.
+        # Korekta zmniejszająca ma należność ujemną, więc jej zostało liczy się w kierunku zwrotu. Ręczne zapłaty
+        # już są w `saldo_faktury_sprzedazy` (`rozrachunki._naleznosc_faktury`), więc tu nie odejmuje się ich drugi raz.
         kierunek = Decimal("1") if _dec(wiersz["brutto"]) > 0 else Decimal("-1")
-        return kierunek * saldo - reczne
+        return kierunek * saldo
     from eliczydlo.bank import rozrachunki  # lokalnie: tak samo jak przy sprzedaży
 
     # Kwota wiersza, a nie stan bieżący: korekta RR po zapłacie zmienia resztę dopiero przez wiersz VATRRK.
