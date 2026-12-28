@@ -1346,10 +1346,14 @@ def formatuj(dane: DaneOsiPodatkow) -> str:
     if dane.terminy:
         linie.append(f"Terminy z terminarza programu do 31.12.{dane.rok}:")
         for t in dane.terminy:
-            wiersz = f"  {t.data.isoformat()}  {t.opis}"
+            # `opis` bywa wielolinijkowy (dopisek po znaku nowej linii). Kolejne linie wcinamy jak w CLI (`__main__`),
+            # a „(ustawowo …)” idzie przy pierwszej linii, bo to ona niesie datę.
+            pierwsza, *dalsze = t.opis.splitlines() or [""]
+            wiersz = f"  {t.data.isoformat()}  {pierwsza}"
             if t.data_ustawowa != t.data:
                 wiersz += f" (ustawowo {t.data_ustawowa.isoformat()})"
             linie.append(wiersz)
+            linie.extend(f"                {linia.strip()}" for linia in dalsze if linia.strip())
     else:
         linie.append(
             f"Terminy z terminarza programu do 31.12.{dane.rok}: brak pozycji "
