@@ -34,6 +34,7 @@ from eliczydlo.ksef import widok as ksef_widok
 from eliczydlo.podatki import deklaracja
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
+from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat import import_uslug
 from eliczydlo.rejestr_vat import model as rv
@@ -1230,6 +1231,34 @@ def test_cli_wypisuje_zdanie_o_zlozonym_jpk(cfg, tmp_path, capsys):
     ])
     assert kod == 0
     assert "JPK za 2026-09 jest już złożony albo wysłany" in capsys.readouterr().out
+
+
+def test_cli_koszt_poza_programem_przechodzi_do_uslugi(cfg, tmp_path, capsys):
+    """Import 10 000 zł netto z 8.09.2026, VAT 23 % = 2 300 zł (ręcznie), pełne odliczenie, potem zamknięty wrzesień.
+    Zmiana na „brak” bez `--koszt-poza-programem` kończy się odmową z kodem 1 i podpowiedzią flagi. Z flagą kod 0,
+    a wynik niesie korektę kosztu 2 300 zł: cały VAT z pełnego odliczenia wchodzi do kosztu."""
+    sciezka_bazy = cfg.sciezka("baza_danych")
+    sciezka_bazy.parent.mkdir(parents=True, exist_ok=True)
+    baza = db.polacz(sciezka_bazy)
+    db.migruj(baza)
+    zasiej_zbieg_tytulow(baza)
+    oznacz_podmiot(baza)
+    oznacz_profil_vat(baza, status_vat="czynny")
+    kpir_model.zapisz_remanent_poczatkowy(baza, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    wynik = _dodaj(cfg, baza, _IMPORT_10000, odliczenie="pelne")
+    kpir_zamkniecie.zamknij_miesiac(baza, "2026-09")
+    baza.close()
+    polecenie = [
+        "--config", str(tmp_path / "config.toml"),
+        "rejestr-vat", "import-uslug-odliczenie", "--faktura", str(wynik.faktura_zakupu_id),
+        "--odliczenie", "brak", "--rodzaj", "poprawa-bledu",
+    ]
+
+    assert main(polecenie) == 1
+    assert "--koszt-poza-programem" in capsys.readouterr().out
+
+    assert main([*polecenie, "--koszt-poza-programem"]) == 0
+    assert "2300.00 zł" in capsys.readouterr().out
 
 
 # Import usług od dostawcy spoza UE z numerem bez prefiksu (same cyfry) i adresem z faktury (K_5B). Dane syntetyczne.

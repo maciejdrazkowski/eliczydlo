@@ -1134,6 +1134,11 @@ def test_storno_roznicy_idzie_w_miesiacu_zaplaty_gdy_zaplata_jest_pozniej_niz_wy
         ("-10000.00", "2026-10"),
     ]
     assert _rzad(conn, "SELECT count(*) FROM roznica_kursowa") == [(0,)]
+    # Opis storna podaje Lp i rok wpisu różnicy (ten sam numer, który człowiek widzi w księdze), a nie id wiersza.
+    lp_roznicy = _rzad(conn, "SELECT lp FROM kpir_wpis WHERE kol15_pozostale_wydatki = '15.00'")[0][0]
+    assert _rzad(conn, "SELECT kol8_opis FROM kpir_wpis WHERE kol15_pozostale_wydatki = '-15.00'") == [
+        (f"Storno różnicy kursowej wpisu Lp. {lp_roznicy} z 2026: dostawa wycofana",)
+    ]
 
 
 def test_storno_roznicy_i_zakupu_w_tym_samym_miesiacu_dziela_koszty_raz(cfg, conn):
