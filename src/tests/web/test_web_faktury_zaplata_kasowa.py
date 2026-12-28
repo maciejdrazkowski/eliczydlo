@@ -63,17 +63,20 @@ def test_zaplata_sprzedazy_kasowej_zapisuje_wiersz_i_dziennik(klient, csrf_sesji
     faktura_id = _faktura_sprzedazy_kasowa(baza_ksiegowa)
 
     odp = klient.post(
-        "/faktury-sprzedaz/zaplata-kasowa",
+        f"/faktury-sprzedaz/{faktura_id}/zaplata-kasowa",
         data={
             "csrf": csrf_sesji,
             "token_operacji": TOKEN_SPRZEDAZ,
-            "faktura_id": str(faktura_id),
             "data_zaplaty": "2027-05-10",
             "kwota": "4000,00",
         },
     )
     assert odp.status_code == 200
-    assert "Zapisano zapłatę" in tekst_widoczny(odp.text)
+    # Potwierdzenie podaje numer i nabywcę faktury, której dotyczy zapłata (z karty tej faktury).
+    assert (
+        "Zapisano zapłatę 4000,00 zł z dnia 2027-05-10 za fakturę FV/2027/1 (Gmina Testowa)."
+        in tekst_widoczny(odp.text)
+    )
     assert wiersze(
         baza_ksiegowa,
         "SELECT faktura_sprzedazy_id, data_zaplaty, kwota_brutto FROM vat_kasowy_zaplata",
@@ -85,16 +88,33 @@ def test_zaplata_sprzedazy_kasowej_zapisuje_wiersz_i_dziennik(klient, csrf_sesji
 
 
 @pokrywa_mutacje("zaplac_fakture_kasowo")
+def test_formularz_zaplaty_kasowej_jest_na_karcie_faktury_a_nie_na_liscie(klient, csrf_sesji, baza_ksiegowa):
+    """Zapłatę kasową wpisuje się z karty konkretnej faktury: karta ma formularz pod adresem tej faktury i bez pola
+    id, a lista go nie ma. Przed poprawką lista wymagała ręcznego id, więc pomyłka numeru trafiała w inną fakturę."""
+    _profil_kasowy(baza_ksiegowa)
+    faktura_id = _faktura_sprzedazy_kasowa(baza_ksiegowa)
+
+    karta = klient.get(f"/faktury-sprzedaz/{faktura_id}?rok=2027")
+    assert karta.status_code == 200, karta.text
+    assert f'action="/faktury-sprzedaz/{faktura_id}/zaplata-kasowa"' in karta.text
+    assert 'name="faktura_id"' not in karta.text
+
+    lista = klient.get("/faktury-sprzedaz?rok=2027")
+    assert lista.status_code == 200, lista.text
+    assert 'action="/faktury-sprzedaz/zaplata-kasowa"' not in lista.text
+    assert 'id="zk_faktura"' not in lista.text
+
+
+@pokrywa_mutacje("zaplac_fakture_kasowo")
 def test_zaplata_faktury_spoza_metody_kasowej_wraca_400_i_nic_nie_zapisuje(klient, csrf_sesji, baza_ksiegowa):
     _profil_kasowy(baza_ksiegowa)
     faktura_id = _dodaj_fakture_sprzedazy(conn=baza_ksiegowa, numer="FV/2027/2", data="2027-03-16")
 
     odp = klient.post(
-        "/faktury-sprzedaz/zaplata-kasowa",
+        f"/faktury-sprzedaz/{faktura_id}/zaplata-kasowa",
         data={
             "csrf": csrf_sesji,
             "token_operacji": TOKEN_SPRZEDAZ_ODMOWA,
-            "faktura_id": str(faktura_id),
             "data_zaplaty": "2027-05-10",
             "kwota": "4000,00",
         },
@@ -176,11 +196,10 @@ TOKEN_COFNIJ = "token-cofnij-zaplate-sprzedaz-0123456789"
 
 def _zapisz_zaplate_sprzedazy(klient, csrf_sesji, faktura_id: int, kwota: str) -> None:
     odp = klient.post(
-        "/faktury-sprzedaz/zaplata-kasowa",
+        f"/faktury-sprzedaz/{faktura_id}/zaplata-kasowa",
         data={
             "csrf": csrf_sesji,
             "token_operacji": TOKEN_SPRZEDAZ,
-            "faktura_id": str(faktura_id),
             "data_zaplaty": "2027-05-10",
             "kwota": kwota,
         },
