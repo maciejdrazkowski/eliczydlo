@@ -87,7 +87,11 @@ def eksportuj_po_zmianie(cfg: Konfiguracja, conn: sqlite3.Connection, *lata: int
     Eksport idzie zwykle po zatwierdzeniu zapisu w bazie, więc odmowa w jego trakcie nie znaczy, że nic nie zapisano.
     Wychodzi jako `BazaError`: strona nie pozwala wtedy ponowić operacji z tego samego formularza
     (`web.operacje.jednorazowo`), a odmowy sprzed zapisu zostają zwykłymi odmowami. Zapis plików pod blokadą
-    albo bez miejsca to `OSError`, więc też idzie tą drogą."""
+    albo bez miejsca to `OSError`, więc też idzie tą drogą.
+
+    Eksporty rejestru czytają wiersze jako `sqlite3.Row`. Ustawienie połączenia wraca po eksporcie, także gdy
+    eksport się nie uda, żeby wołający czytał wyniki tak jak przed zapisem."""
+    poprzednia_fabryka = conn.row_factory
     try:
         return _eksportuj_pliki(cfg, conn, *lata)
     except BazaError:
@@ -97,6 +101,8 @@ def eksportuj_po_zmianie(cfg: Konfiguracja, conn: sqlite3.Connection, *lata: int
             f"Eksport plików księgi nie powstał: {blad} Zanim powtórzysz operację, sprawdź, czy jest już zapisana.",
             kod="eksport.po_zapisie",
         ) from blad
+    finally:
+        conn.row_factory = poprzednia_fabryka
 
 
 def _eksportuj_pliki(cfg: Konfiguracja, conn: sqlite3.Connection, *lata: int) -> list[Path]:
