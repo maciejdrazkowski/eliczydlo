@@ -46,7 +46,7 @@ from eliczydlo.core.kwoty import (
     parsuj_udzial_procent,
 )
 from eliczydlo.gui import polecenia, styl
-from eliczydlo.gui.dialogi import PowlokaEkranu, potwierdz_nieodwracalne, pokaz_blad_domenowy
+from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy, potwierdz_nieodwracalne
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, PobieraczPlikow, opis_pliku
 from eliczydlo.gui.powloka import (
     Karta,
