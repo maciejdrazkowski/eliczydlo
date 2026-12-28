@@ -2353,3 +2353,35 @@ def _korekta_srodka_z_wpisem_czlowieka(conn, cfg, kontekst, tmp_path, *, nr_ksef
     )
     conn.commit()
     return korekta
+
+
+def test_cli_korekta_srodka_bez_czynnego_wiersza_pokazuje_zdanie_o_rozbieznosci(tmp_path, capsys):
+    """CLI `kpir zaksieguj zakup` dla korekty środka bez czynnego wiersza rejestru VAT oryginału, z wcześniejszym wpisem
+    człowieka (PIT 4,2000, VAT 4,2500). Wynik niesie zdanie o rozbieżności i CLI ma je wypisać, bo człowiek musi wiedzieć,
+    że jego wpis przegrał. Przed poprawką CLI wypisywało tylko opis kosztu.
+    Ręcznie: korekta -1 000 EUR x 4,3000 = -4 300,00 zł netto (kurs PIT oryginału). Kurs VAT oryginału to 4,3000, bo
+    dzień tabeli VAT (3.12) jest ten sam co dzień tabeli PIT, a oryginał ma `kurs_nbp` 4,3000.
+    Gałąź bez czynnego wiersza nie wywołuje `zasilanie_zakup`, więc anulowany wiersz nie daje tu odmowy."""
+    from eliczydlo.__main__ import main
+
+    cfg = _zapisz_config_cli(tmp_path)
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    wstaw_rachunek_wlasny_domyslny(conn)
+    korekta = _korekta_srodka_z_wpisem_czlowieka(
+        conn, cfg, kontekst_testowy("cli srodek"), tmp_path, nr_ksef="CLI-EUR",
+    )
+    conn.close()
+
+    kod = main(
+        ["--config", str(tmp_path / "config.toml"), "kpir", "zaksieguj", "zakup",
+         "--faktura-id", str(korekta), "--miesiac", "2026-12", "--kolumna", "15", "--odliczenie", "pelne",
+         "--przyczyna-korekty", "pozostale"]
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0, wyjscie
+    assert "Zaksięgowano korektę bez wpisu KPiR i bez wiersza rejestru VAT." in wyjscie
+    assert "Wpisany ręcznie kurs faktury pierwotnej (PIT 4.2000, VAT 4.2500)" in wyjscie
+    assert "różni się od kursu z programu (PIT 4.3000, VAT 4.3000)" in wyjscie
