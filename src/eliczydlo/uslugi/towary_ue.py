@@ -281,9 +281,17 @@ def usun_nabycie(conn: sqlite3.Connection, *, kontekst: Kontekst, nabycie_id: in
 
 
 def _zlozono(conn: sqlite3.Connection, okres: str) -> bool:
-    """Czy za `okres` złożono VAT-UE albo JPK, a także czy wysłano JPK bez wyniku: ta sama reguła co przy zapisie
-    wiersza nabycia (`rv_model.jpk_blokuje_wiersz`), bo wysyłka bez wyniku zmienia plik równie mocno jak złożony."""
-    return uslugi_vat_ue.zlozona(conn, okres) or rv_model.jpk_blokuje_wiersz(conn, okres)
+    """Czy za własny `okres` złożono VAT-UE albo JPK, albo wysłano JPK bez wyniku.
+
+    Liczy się tylko okres wiersza dowodu. `rv_model.jpk_blokuje_wiersz` bierze też późniejsze pliki (`jpk_zlozony_od`),
+    więc zgłaszałby wrzesień po złożeniu tylko października. Docstring `jpk_zlozony_od` każe liczyć późniejszy
+    plik tylko przy metodzie kasowej, a kod tego nie sprawdza. Tego nie zmieniam tutaj: ta funkcja zasila też zapis wiersza
+    nabycia, a to rozstrzyga prowadzący."""
+    return (
+        uslugi_vat_ue.zlozona(conn, okres)
+        or rv_model.jpk_zlozony_za_okres(conn, okres)
+        or rv_model.wysylka_bez_wyniku_za_okres(conn, okres)
+    )
 
 
 def _zdania_korekty_wykazania(

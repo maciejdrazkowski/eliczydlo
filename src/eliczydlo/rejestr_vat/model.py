@@ -1265,6 +1265,24 @@ def wysylka_w_drodze_od(conn: sqlite3.Connection, okres: str) -> bool:
     return v7k is not None
 
 
+def wysylka_bez_wyniku_za_okres(conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy wysyłka JPK za własny `okres` (albo kwartał V7K, który go niesie) na bramkę produkcyjną nie ma wyniku.
+
+    Węższe niż `wysylka_w_drodze_od`: próba za późniejszy miesiąc nie niesie wiersza z `okres`, więc go nie zamyka."""
+    v7m = conn.execute(
+        "SELECT 1 FROM proba_wysylki_jpk WHERE srodowisko = 'prod' AND zakonczono_ts IS NULL AND okres = ? LIMIT 1",
+        (okres,),
+    ).fetchone()
+    if v7m is not None:
+        return True
+    v7k = conn.execute(
+        "SELECT 1 FROM proba_wysylki_jpk_v7k WHERE srodowisko = 'prod' AND zakonczono_ts IS NULL "
+        f"AND {_V7K_NIESIE_WIERSZ} LIMIT 1",
+        (okres, _koniec_kwartalu(okres)),
+    ).fetchone()
+    return v7k is not None
+
+
 def powod_zamkniecia_okresu(conn: sqlite3.Connection, okres: str) -> str | None:
     """Dlaczego wiersz za `okres` nie przelicza się sam: złożono JPK, który go niesie, albo wysyłka JPK nie ma wyniku.
     `None`, gdy okres jest otwarty."""
