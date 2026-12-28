@@ -11,6 +11,7 @@ w KPiR zostaje zerem, a koszt idzie odpisami.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -18,12 +19,15 @@ import pytest
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
+from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.uslugi import korekty_vat
+from eliczydlo.uslugi import zakupy_zagraniczne
 from tests.conftest import oznacz_profil_vat
 from tests.test_zakupy_zagraniczne import (
     _DOSTAWCA_A,
     _IMPORT_10000,
     _dodaj,
+    _kontekst,
     _koszty_kpir,
     cfg,
     conn,
@@ -108,3 +112,89 @@ def test_import_pojazd_50_bez_rodzaju_samochodu_odmawia_bez_wiersza(cfg, conn, m
         samochod=kpir_srodki_trwale.SamochodZakupu(rodzaj="bez_limitu"),
     )
     assert _koszty_kpir(conn, wynik.okres) == Decimal("11150.00")
+
+
+# Import z grudnia 2026: zmiana prawa w miesiącu importu, więc bez pytania o rodzaj zmiany. Zegar ustalony na sztywno,
+# żeby wynik nie zależał od dnia, w którym biegną testy.
+_REKLAMA_GRUDZIEN = ("2026-12-20", "DA-POZA-1", _DOSTAWCA_A, "PLN", "1000.00", None, None, "1230.00", "230.00")
+
+
+@pytest.fixture
+def zegar_grudzien(monkeypatch):
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2026, 12, 20, 10, 0, tzinfo=UTC))
+
+
+def _import_w_zamknietym_grudniu(cfg, conn) -> int:
+    """Reklama 1000 zł netto, VAT 23 % = 230 zł, pełne odliczenie; potem zamknięty grudzień KPiR."""
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _dodaj(cfg, conn, _REKLAMA_GRUDZIEN, odliczenie="pelne")
+    kpir_zamkniecie.zamknij_miesiac(conn, "2026-12")
+    return wynik.faktura_zakupu_id
+
+
+def test_zamkniety_miesiac_z_potwierdzeniem_zmienia_rejestr_a_nie_kpir(cfg, conn, zegar_grudzien):
+    # Ręcznie: pełne → brak. VAT 230 zł przestaje być odliczony i wchodzi do kosztu, czyli koszt rośnie o 230 zł.
+    # Miesiąc 2026-12 jest zamknięty: rejestr VAT przechodzi na brak (K_43 = 0), koszt w KPiR zostaje 1000 zł,
+    # a korekta −230 zł (zwiększenie kosztu) idzie do dziennika operacją poza programem, nie do KPiR.
+    faktura_id = _import_w_zamknietym_grudniu(cfg, conn)
+
+    uwaga = zakupy_zagraniczne.ustaw_odliczenie(
+        cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=faktura_id, odliczenie="brak",
+        koszt_poza_programem=True,
+    )
+
+    assert "230.00 zł" in uwaga
+    assert "2026-12" in uwaga
+    conn.row_factory = None
+    assert conn.execute("SELECT prawo_do_odliczenia FROM rejestr_vat_zakup").fetchone() == ("brak",)
+    assert Decimal(conn.execute("SELECT k_43 FROM rejestr_vat_zakup").fetchone()[0] or "0") == Decimal("0")
+    assert _koszty_kpir(conn, "2026-12") == Decimal("1000.00")
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny'").fetchone()[0] == 0
+    wpisy = conn.execute(
+        "SELECT json_extract(dane_po, '$.kwota_vat'), json_extract(dane_po, '$.faktura_zakupu_id') "
+        "FROM dziennik_zdarzen WHERE operacja = 'korekta_kosztu_vat_poza_programem'"
+    ).fetchall()
+    assert [(Decimal(kwota), id_faktury) for kwota, id_faktury in wpisy] == [(Decimal("-230.00"), faktura_id)]
+
+
+def test_zamkniety_miesiac_bez_potwierdzenia_odmawia_i_nic_nie_zmienia(cfg, conn, zegar_grudzien):
+    # Bez `koszt_poza_programem` korekta do zamkniętego grudnia to odmowa przed zmianą rejestru. Odmowa podaje,
+    # czym potwierdzić, i nic nie zostaje zapisane.
+    faktura_id = _import_w_zamknietym_grudniu(cfg, conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        zakupy_zagraniczne.ustaw_odliczenie(
+            cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=faktura_id, odliczenie="brak"
+        )
+
+    assert blad.value.kod == "kpir.miesiac_zamkniety"
+    assert "--koszt-poza-programem" in str(blad.value)
+    conn.row_factory = None
+    assert conn.execute("SELECT prawo_do_odliczenia FROM rejestr_vat_zakup").fetchone() == ("pelne",)
+    assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'korekta_kosztu_vat_poza_programem'").fetchone()[0] == 0
+
+
+def test_druga_zmiana_z_potwierdzeniem_podaje_roznice_od_poprzedniego_stanu(cfg, conn, zegar_grudzien):
+    # Pełne → brak: dziennik −230 zł. Brak → pełne: VAT 230 zł znów odliczony, więc z kosztu schodzi 230 zł.
+    # Po pierwszej zmianie VAT w koszcie to 230 zł, po drugiej 0, więc różnica to 230 zł, a nie 460 zł.
+    # Suma dziennika wraca do zera, koszt do 1000 zł.
+    faktura_id = _import_w_zamknietym_grudniu(cfg, conn)
+    zakupy_zagraniczne.ustaw_odliczenie(
+        cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=faktura_id, odliczenie="brak",
+        koszt_poza_programem=True,
+    )
+
+    uwaga = zakupy_zagraniczne.ustaw_odliczenie(
+        cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=faktura_id, odliczenie="pelne",
+        koszt_poza_programem=True,
+    )
+
+    assert "230.00 zł" in uwaga
+    conn.row_factory = None
+    kwoty = conn.execute(
+        "SELECT json_extract(dane_po, '$.kwota_vat') FROM dziennik_zdarzen "
+        "WHERE operacja = 'korekta_kosztu_vat_poza_programem' ORDER BY id"
+    ).fetchall()
+    assert [Decimal(k) for (k,) in kwoty] == [Decimal("-230.00"), Decimal("230.00")]
+    assert conn.execute("SELECT prawo_do_odliczenia FROM rejestr_vat_zakup").fetchone() == ("pelne",)
+    assert _koszty_kpir(conn, "2026-12") == Decimal("1000.00")
